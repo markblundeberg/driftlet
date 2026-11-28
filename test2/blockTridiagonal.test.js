@@ -334,9 +334,10 @@ test('BlockTridiagonal.solveT matches Mᵀ x = b for non-uniform blocks (both le
         }
       }
       for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) {
-        // Make block 0 ill-conditioned when forceRight is true so bothWays picks fromRight.
-        const diag = forceRight && i === 0 ? 1e-6 : 3;
-        const v = (r === c ? diag : 0) + rand() * 0.4;
+        // With forceRight, block 0's second unknown is in no row of its own block, nor its
+        // second row in any column: singular alone, held through block 1, so the left sweep
+        // loses that column and bothWays keeps the factorisation from the right.
+        const v = forceRight && i === 0 && (r === 1 || c === 1) ? 0 : (r === c ? 3 : 0) + rand() * 0.4;
         bt.B[bt.offB[i] + r * m + c] = v;
         M[bt.offX[i] + r][bt.offX[i] + c] = v;
       }
@@ -350,6 +351,7 @@ test('BlockTridiagonal.solveT matches Mᵀ x = b for non-uniform blocks (both le
       }
     }
     bt.factor();
+    assert.equal(bt.fromRight, forceRight);
     const b = Float64Array.from({ length: N }, () => rand());
     const x = bt.solveT(b);
     let maxErr = 0;
@@ -427,4 +429,125 @@ test('ComplexBlockTridiagonal.solveT and solveH match Mᵀ x = b and Mᴴ x = b'
     errH = Math.max(errH, Math.hypot(ar - br[c], ai - bi[c]));
   }
   assert.ok(errH < 1e-13, `solveH residual ${errH}`);
+});
+
+// A floating chain of width-1 blocks: every pivot is its whole block, so the in-block pivot ratio
+// reads 1 throughout, while the last pivot is the rounding of g − g (all digits lost).
+function chain(sys, g, leak) {
+  const n = sys.n;
+  for (let i = 0; i < n; i++) {
+    sys.B[i] = (i > 0 ? g(i) : 0) + (i < n - 1 ? g(i + 1) : 0) + leak(i);
+    if (i > 0) sys.A[i] = -g(i);
+    if (i < n - 1) sys.C[i] = -g(i + 1);
+  }
+}
+const uneven = i => 0.1 * (1 + 0.37 * Math.sin(i));
+
+test('digits lost are measured in every factorisation, where the in-block pivot ratio is blind', () => {
+  const floating = new BlockTridiagonal({}, 9, 1);
+  chain(floating, uneven, () => 0);
+  floating.factor();
+  assert.equal(floating.minPivotRatio, 1);
+  assert.ok(floating.digitsLost >= 15, `floating: ${floating.digitsLost}`);
+  assert.equal(floating.worstBlock, 8);
+  assert.equal(floating.worstColumn, 0);
+  assert.ok(floating.lostColumns >= 1);
+  assert.deepEqual(floating.cancellation(), { digits: floating.digitsLost, block: 8 });
+  // held: a leak of 1e-3 of the conductances keeps all but about three digits
+  const held = new BlockTridiagonal({}, 9, 1);
+  chain(held, uneven, () => 1e-4);
+  held.factor();
+  assert.ok(held.digitsLost > 2 && held.digitsLost < 4.5, `held: ${held.digitsLost}`);
+  assert.equal(held.lostColumns, 0);
+});
+
+test('bothWays: a column lost to rounding in a width-1 chain factorises the mirror image instead', () => {
+  // A regular chain whose block 5, eliminated from the left, cancels to 2ε of its terms (b₅ set
+  // to a₅·c₄/W₄ as the sweep computes it, times 1 + 2ε): all its digits lost. From the right that
+  // block subtracts its other neighbour, and nothing cancels. The kept factorisation is the mirror
+  // image's own, so solve and solveT agree bit for bit with the mirrored system solved from the left.
+  const n = 12, rand = rng(31), a = [], b = [], c = [];
+  for (let i = 0; i < n; i++) {
+    a.push(0.5 + rand());
+    b.push(3 + rand());
+    c.push(0.5 + rand());
+  }
+  let w = b[0];
+  for (let i = 1; i < 5; i++) w = b[i] - a[i] * (c[i - 1] / w);
+  b[5] = a[5] * (c[4] / w) * (1 + 2 * Number.EPSILON);
+  const fill = (sys, flip) => {
+    for (let i = 0; i < n; i++) {
+      const j = flip ? n - 1 - i : i;
+      sys.B[j] = b[i];
+      if (i > 0) (flip ? sys.C : sys.A)[j] = a[i];
+      if (i < n - 1) (flip ? sys.A : sys.C)[j] = c[i];
+    }
+  };
+  const sys = new BlockTridiagonal({}, n, 1), left = new BlockTridiagonal({}, n, 1), mirror = new BlockTridiagonal({}, n, 1);
+  fill(sys, false);
+  fill(left, false);
+  fill(mirror, true);
+  sys.bothWays = true;
+  sys.factor();
+  left.factor();
+  mirror.factor();
+  assert.ok(left.lostColumns > 0 && left.digitsLost >= 15, `left: ${left.digitsLost}`);
+  assert.equal(left.worstBlock, 5);
+  assert.equal(sys.fromRight, true);
+  assert.equal(sys.lostColumns, 0);
+  assert.ok(sys.digitsLost < 3, `kept: ${sys.digitsLost}`);
+  const rhs = Float64Array.from({ length: n }, (_, k) => Math.sin(3 * k + 1));
+  const flip = v => Float64Array.from(v).reverse();
+  for (const method of ['solve', 'solveT']) {
+    const x = sys[method](rhs), y = mirror[method](flip(rhs));
+    assert.deepEqual(Array.from(x), Array.from(flip(y)), method);
+  }
+});
+
+test('complex factorisation: digits lost, pivot ratio, and Smith division at extreme scales', () => {
+  const sys = new ComplexBlockTridiagonal({}, 9, 1);
+  for (let i = 0; i < 9; i++) {
+    const g = uneven(i), h = uneven(i + 1);
+    sys.Br[i] = (i > 0 ? g : 0) + (i < 8 ? h : 0);
+    sys.Bi[i] = 0.5 * sys.Br[i];
+    if (i > 0) { sys.Ar[i] = -g; sys.Ai[i] = -0.5 * g; }
+    if (i < 8) { sys.Cr[i] = -h; sys.Ci[i] = -0.5 * h; }
+  }
+  sys.factor();
+  assert.equal(sys.minPivotRatio, 1);
+  assert.ok(sys.digitsLost >= 15, `complex floating: ${sys.digitsLost}`);
+  assert.equal(sys.worstBlock, 8);
+  // [[s(2+i)]] x = s(1+i): x = 0.6 + 0.2i, where |d|² would overflow or underflow
+  for (const scale of [1, 1e-170, 1e160]) {
+    const one = new ComplexBlockTridiagonal({}, 1, 1);
+    one.Br[0] = 2 * scale;
+    one.Bi[0] = scale;
+    one.factor();
+    const xr = new Float64Array(1), xi = new Float64Array(1);
+    one.solve(Float64Array.of(scale), Float64Array.of(scale), xr, xi);
+    assert.ok(Math.abs(xr[0] - 0.6) < 1e-15 && Math.abs(xi[0] - 0.2) < 1e-15, `scale ${scale}: ${xr[0]} + ${xi[0]}i`);
+    const [tr, ti] = one.solveT(Float64Array.of(scale), Float64Array.of(scale));
+    assert.ok(Math.abs(tr[0] - 0.6) < 1e-15 && Math.abs(ti[0] - 0.2) < 1e-15, `scale ${scale}, T`);
+  }
+});
+
+test('storage views and the magnitudes B was formed from', () => {
+  const sizes = [2, 1, 2], L = { A: new Float64Array(2 * 2 + 1 * 2 + 2 * 1), B: new Float64Array(4 + 1 + 4), C: new Float64Array(2 * 1 + 1 * 2 + 2 * 2) };
+  const sys = new BlockTridiagonal({}, 3, sizes, L);
+  assert.equal(sys.B, L.B);
+  assert.throws(() => new BlockTridiagonal({}, 3, sizes, { ...L, B: new Float64Array(3) }), /storage.B/);
+  L.B.set([4, 1, 1, 5, 6, 3, 0, 1, 4]);
+  L.A.set([0, 0, 0, 0, 1, 1, 0.5, 0.5]);
+  L.C.set([1, 0.5, 0.5, 1, 0, 0, 0, 0]);
+  sys.factor();
+  const x = Float64Array.of(1, -2, 3, 0.5, 2), b = sys.multiply(x);
+  assert.ok(maxAbsDiff(sys.solve(b), x) < 1e-14);
+  // one block formed elsewhere by a subtraction that cancelled: its entry 1, from terms of 1e12
+  const one = new BlockTridiagonal({}, 1, 1);
+  one.B[0] = 1;
+  one.factor();
+  assert.equal(one.digitsLost, 0);
+  one.Bmag = Float64Array.of(1e12);
+  one.factor();
+  assert.ok(Math.abs(one.digitsLost - 12) < 1e-12);
 });

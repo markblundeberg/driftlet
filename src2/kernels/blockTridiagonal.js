@@ -21,6 +21,39 @@
 // `bothWays`, a factorisation from the left that loses a column that way is done from the right
 // too (a copy of the system with its blocks in reverse order), and that one kept where it loses
 // nothing: a device and its mirror image are then factorised the same way round (see factor).
+//
+// Digits lost (src2): every factorisation carries, beside each entry of W_i and of its LU, the
+// sum of the magnitudes it was formed from, and records the worst pivot's log₁₀(Σ|terms|/|pivot|)
+// in `digitsLost`, with its block and column (`worstBlock`, `worstColumn`). A pivot that has lost
+// about 15.6 digits is rounding alone, whatever the blocks' own sizes: a floating chain's last
+// pivot is 1e-16 of what formed it while its in-block ratio (minPivotRatio) reads 1. The lost-
+// column test, the static pivots and the reverse sweep all read these magnitudes, in every block.
+// `Bmag`, when set, gives the magnitudes B itself was formed from (the bordered Schur complement
+// D − C·A⁻¹B passes them; not reversed by bothWays). The optional `storage` argument supplies A,
+// B, C (complex: Ar, Ai, Br, Bi, Cr, Ci) as views the caller fills, of the lengths layout() gives.
+
+/** Offsets of every block and vector segment for n blocks of sizes m (a number or one per block). */
+export function blockLayout(n, m) {
+  return layout(n, m, 'blockLayout');
+}
+
+function storageArray(storage, key, length) {
+  if (!storage) return new Float64Array(length);
+  const a = storage[key];
+  if (!(a instanceof Float64Array) || a.length !== length) throw new RangeError(`storage.${key} must be a Float64Array of ${length}`);
+  return a;
+}
+
+// |re + i·im| without overflow or underflow, and without Math.hypot (which allocates in V8).
+export function modulus(re, im) {
+  const a = Math.abs(re), b = Math.abs(im), m = a > b ? a : b;
+  if (m > 1e150 || m < 1e-150) {
+    if (!(m > 0) || m === Infinity) return a + b;
+    const r = (a > b ? b : a) / m;
+    return m * Math.sqrt(1 + r * r);
+  }
+  return Math.sqrt(a * a + b * b);
+}
 
 // Offsets of every block and vector segment for block sizes `sizes`.
 function layout(n, m, name) {
@@ -54,8 +87,9 @@ export class BlockTridiagonal {
    * @param {object} owner workspace holding this mutable factor
    * @param {number} n number of block rows (nodes)
    * @param {number | ArrayLike<number>} m block size (unknowns per node), or one size per node
+   * @param {{A: Float64Array, B: Float64Array, C: Float64Array}} [storage] views to use for A, B, C
    */
-  constructor(owner, n, m) {
+  constructor(owner, n, m, storage) {
     if (!owner || typeof owner !== 'object') throw new TypeError('LU requires a workspace owner');
     this.owner = owner;
     const L = layout(n, m, 'BlockTridiagonal');
@@ -71,26 +105,36 @@ export class BlockTridiagonal {
     /** Total number of unknowns. */
     this.size = L.offX[n];
     /** Sub-diagonal blocks A_i (coupling to node i−1). */
-    this.A = new Float64Array(L.offA[n]);
+    this.A = storageArray(storage, 'A', L.offA[n]);
     /** Diagonal blocks B_i. */
-    this.B = new Float64Array(L.offB[n]);
+    this.B = storageArray(storage, 'B', L.offB[n]);
     /** Super-diagonal blocks C_i (coupling to node i+1). */
-    this.C = new Float64Array(L.offC[n]);
+    this.C = storageArray(storage, 'C', L.offC[n]);
+    /** Optional magnitudes B was formed from (see the head of this file). */
+    this.Bmag = null;
 
     this._lu = new Float64Array(L.offB[n]); // LU factors of W_i = B_i − A_i C'_{i−1}
     this._piv = new Int32Array(this.size);
     this._cp = new Float64Array(L.offC[n]); // C'_i = W_i⁻¹ C_i
     this._y = new Float64Array(this.size);
     this._tmp = new Float64Array(L.maxM);
+    this._mag = new Float64Array(L.maxM * L.maxM); // the magnitudes beside one block's W and LU
     this.factored = false;
     /** Smallest |pivot| / (largest |entry| of its block) seen in the last factor(). */
     this.minPivotRatio = Infinity;
-    /** The block found exactly singular by the last factor(), or −1. */
+    /** Worst log₁₀(Σ|terms| / |pivot|) of the last factor(), before any pivot was perturbed. */
+    this.digitsLost = 0;
+    /** Block and column of that pivot (−1 when no pivot lost any digit). */
+    this.worstBlock = -1;
+    this.worstColumn = -1;
+    /** The block found exactly singular by the last factor(), or −1, and its column. */
     this.singularBlock = -1;
+    this.singularColumn = -1;
     /**
-     * Static pivoting: an exactly zero pivot (all its candidates cancelled to nothing) is
-     * replaced by 1e-15 of its block's largest entry rather than thrown on, for a caller that
-     * refines its solves (and counted in `perturbedPivots`).
+     * Static pivoting: a pivot that cancelled to nothing, or to 1e-18 of the magnitudes it was
+     * formed from, is replaced by 1e-15 of them (of its block's largest entry, if they are 0)
+     * rather than thrown on, for a caller that refines its solves (and counted in
+     * `perturbedPivots`). A block that is all zeros still throws. digitsLost is read before.
      */
     this.staticPivots = false;
     /** How many pivots the last factor() replaced. */
@@ -98,7 +142,7 @@ export class BlockTridiagonal {
     /**
      * Where the factorisation from the left loses a column to round-off (or a block is
      * singular), factorise from the right as well, and keep that one where it loses nothing (see
-     * factor; with staticPivots, which is where columns are looked at).
+     * factor).
      */
     this.bothWays = false;
     /** How many of the last factor()'s pivot columns cancelled to round-off (see factor). */
@@ -147,7 +191,7 @@ export class BlockTridiagonal {
     // refused (round 9's mirror property: a reacting solution with its bath on the right, pivot
     // ratio 3e-40 where the other way round has 7e-4, and Newton's first update 1e29 thermal
     // units).
-    const rev = this._reversed();
+    const rev = this._reversed(), n = this.n;
     try {
       rev.factor();
     } catch (err) {
@@ -160,7 +204,11 @@ export class BlockTridiagonal {
     this.minPivotRatio = rev.minPivotRatio;
     this.perturbedPivots = rev.perturbedPivots;
     this.lostColumns = rev.lostColumns;
+    this.digitsLost = rev.digitsLost;
+    this.worstBlock = rev.worstBlock < 0 ? -1 : n - 1 - rev.worstBlock; // (columns are not reordered)
+    this.worstColumn = rev.worstColumn;
     this.singularBlock = -1;
+    this.singularColumn = -1;
   }
 
   // The same system with its blocks in reverse order (block i as n − 1 − i: B as it is, A and C
@@ -178,56 +226,120 @@ export class BlockTridiagonal {
     return rev;
   }
 
-  // From the left: the block Thomas factorisation itself.
+  // From the left: the block Thomas factorisation itself, the magnitudes carried beside it.
   _factorFromLeft() {
-    const { n, A, B, C, sizes, offA, offB, offC, offX } = this;
-    const lu = this._lu, piv = this._piv, cp = this._cp, tmp = this._tmp;
-    let minRatio = Infinity;
-    this.singularBlock = -1;
+    const { n, A, B, C, sizes, offA, offB, offC, offX, Bmag } = this;
+    const lu = this._lu, piv = this._piv, cp = this._cp, tmp = this._tmp, S = this._mag;
+    let minRatio = Infinity, worst = 1;
+    this.singularBlock = this.singularColumn = this.worstBlock = this.worstColumn = -1;
     this.perturbedPivots = 0;
     this.lostColumns = 0;
+    this.digitsLost = 0;
+    this.factored = false;
 
     for (let i = 0; i < n; i++) {
       const m = sizes[i], o = offB[i];
       if (m === 0) continue;
-      // W_i = B_i − A_i C'_{i−1}
-      if (i === 0 || sizes[i - 1] === 0) {
-        for (let k = 0; k < m * m; k++) lu[o + k] = B[o + k];
-      } else {
+      // W_i = B_i − A_i C'_{i−1}, and S the sum of the magnitudes each entry is formed from
+      for (let k = 0; k < m * m; k++) {
+        lu[o + k] = B[o + k];
+        S[k] = Bmag ? Bmag[o + k] : Math.abs(B[o + k]);
+      }
+      if (i > 0 && sizes[i - 1] > 0) {
         // Row by row, skipping A's zeros (a gate or a local unknown has none to its neighbours):
         // the same sums, subtracted in the same order.
         const mp = sizes[i - 1], oa = offA[i], op = offC[i - 1]; // C'_{i−1}: mp × m
         for (let r = 0; r < m; r++) {
-          const or = o + r * m;
-          for (let c = 0; c < m; c++) lu[or + c] = B[or + c];
+          const or = o + r * m, sr = r * m;
           for (let k = 0; k < mp; k++) {
             const a = A[oa + r * mp + k];
             if (a === 0) continue;
             const ok = op + k * m;
-            for (let c = 0; c < m; c++) lu[or + c] -= a * cp[ok + c];
+            for (let c = 0; c < m; c++) {
+              const t = a * cp[ok + c];
+              lu[or + c] -= t;
+              S[sr + c] += Math.abs(t);
+            }
           }
         }
       }
-      const perturbedBefore = this.perturbedPivots;
-      this.singularColumn = 0;
-      let ratio = luFactor(lu, o, piv, offX[i], m, this);
-      // A pivot far below the entries it's formed from may be round-off alone (the level of a
-      // region that only the blocks after it hold): its value, 7e-32 or 3e-16 or 0 as the
-      // unknowns happen to be listed, then scales all that follows (by 1e31, and the next block
-      // lost its own pivot outright). Redone with each entry's magnitudes carried (see
-      // cancellation), a pivot 1e-18 of them, all its digits lost, is perturbed like one that
-      // cancelled to exactly nothing. (At 1e-15 it can still hold a digit Newton needs: a port's
-      // steady solve wandered instead of converging.)
-      // (the block redone from scratch: its pivots counted there, not twice; Neon's review, 3.1)
-      if (this.staticPivots && ratio < 1e-12) {
-        this.perturbedPivots = perturbedBefore;
-        ratio = this._noisyPivots(i);
-      }
-      if (!(ratio > 0)) {
-        this.factored = false;
-        this.singularBlock = i;
+      let maxEntry = 0;
+      for (let k = 0; k < m * m; k++) maxEntry = Math.max(maxEntry, Math.abs(lu[o + k]));
+      if (!(maxEntry > 0)) {
+        this.singularBlock = this.worstBlock = i;
+        this.singularColumn = this.worstColumn = 0;
+        this.digitsLost = Infinity;
         throw new Error(`BlockTridiagonal: diagonal block ${i} is singular`);
       }
+      // LU with partial pivoting, the magnitudes following each row exchange and elimination
+      let minPivot = Infinity;
+      for (let k = 0; k < m; k++) {
+        let best = k, bestVal = Math.abs(lu[o + k * m + k]), col = S[k * m + k];
+        for (let r = k + 1; r < m; r++) {
+          const v = Math.abs(lu[o + r * m + k]);
+          if (v > bestVal) { best = r; bestVal = v; }
+          if (S[r * m + k] > col) col = S[r * m + k];
+        }
+        piv[offX[i] + k] = best;
+        if (best !== k) {
+          for (let c = 0; c < m; c++) {
+            let t = lu[o + k * m + c];
+            lu[o + k * m + c] = lu[o + best * m + c];
+            lu[o + best * m + c] = t;
+            t = S[k * m + c];
+            S[k * m + c] = S[best * m + c];
+            S[best * m + c] = t;
+          }
+        }
+        const sum = S[k * m + k];
+        if (sum > worst * bestVal) {
+          worst = bestVal === 0 ? Infinity : sum / bestVal;
+          this.worstBlock = i;
+          this.worstColumn = k;
+        }
+        // (every candidate round-off against what the column was formed from: the blocks so far
+        // singular, whichever row the pivot is taken from; see factor. Counted from 1e-15, not the
+        // 1e-18 below which a pivot is perturbed: a closed compartment's level lost to round-off
+        // left pivots 2e-17 to 6e-15 of their terms, solves of backward error up to 0.24, and the
+        // other way round was never tried, a mirrored membrane cell taking 112 factorisations for
+        // the 104 written the other way (Neon's review, 3.1). Not higher: from 1e-14 a floating MOS
+        // gate's inversion layer, a population held weakly, counts as lost, and the right one kept
+        // lets it drift; see factor.)
+        if (bestVal <= 1e-15 * col) this.lostColumns++;
+        // A pivot far below the entries it's formed from may be round-off alone (the level of a
+        // region that only the blocks after it hold): its value, 7e-32 or 3e-16 or 0 as the
+        // unknowns happen to be listed, then scales all that follows (by 1e31, and the next block
+        // lost its own pivot outright). With static pivots, a pivot 1e-18 of its magnitudes, all
+        // its digits lost, is perturbed like one that cancelled to exactly nothing. (At 1e-15 it
+        // can still hold a digit Newton needs: a port's steady solve wandered instead of
+        // converging.)
+        if (bestVal === 0 || (this.staticPivots && bestVal <= 1e-18 * sum)) {
+          if (!this.staticPivots) {
+            this.singularBlock = i;
+            this.singularColumn = k;
+            this.digitsLost = Infinity;
+            throw new Error(`BlockTridiagonal: diagonal block ${i} is singular`);
+          }
+          const size = sum > 0 ? 1e-15 * sum : 1e-15 * maxEntry;
+          lu[o + k * m + k] = lu[o + k * m + k] < 0 ? -size : size;
+          bestVal = size;
+          this.perturbedPivots++;
+        }
+        if (bestVal < minPivot) minPivot = bestVal;
+        const inv = 1 / lu[o + k * m + k];
+        for (let r = k + 1; r < m; r++) {
+          const f = (lu[o + r * m + k] *= inv);
+          if (f !== 0) {
+            const af = Math.abs(f);
+            for (let c = k + 1; c < m; c++) {
+              lu[o + r * m + c] -= f * lu[o + k * m + c];
+              S[r * m + c] += af * S[k * m + c];
+            }
+          }
+        }
+      }
+      this.digitsLost = Math.log10(worst);
+      const ratio = minPivot / maxEntry;
       if (ratio < minRatio) minRatio = ratio;
       // C'_i = W_i⁻¹ C_i, column by column
       if (i < n - 1) {
@@ -240,82 +352,9 @@ export class BlockTridiagonal {
         }
       }
     }
+    this.digitsLost = Math.log10(worst);
     this.minPivotRatio = minRatio;
     this.factored = true;
-  }
-
-  // Block i again, its W and LU with the magnitudes each entry is formed from (as cancellation()
-  // does), perturbing pivots 1e-18 of theirs. Returns the block's pivot ratio.
-  _noisyPivots(i) {
-    const { A, B, sizes, offA, offB, offC, offX } = this, cp = this._cp, lu = this._lu, piv = this._piv;
-    const m = sizes[i], mp = i > 0 ? sizes[i - 1] : 0, oa = offA[i], o = offB[i], oc = i > 0 ? offC[i - 1] : 0;
-    const S = (this._mag ??= new Float64Array(this._tmp.length * this._tmp.length));
-    for (let r = 0; r < m; r++) {
-      for (let c = 0; c < m; c++) {
-        let v = B[o + r * m + c], sum = Math.abs(v);
-        for (let k = 0; k < mp; k++) {
-          const a = A[oa + r * mp + k];
-          if (a === 0) continue;
-          const t = a * cp[oc + k * m + c];
-          v -= t;
-          sum += Math.abs(t);
-        }
-        lu[o + r * m + c] = v;
-        S[r * m + c] = sum;
-      }
-    }
-    let maxEntry = 0;
-    for (let k = 0; k < m * m; k++) maxEntry = Math.max(maxEntry, Math.abs(lu[o + k]));
-    if (maxEntry === 0) return 0;
-    let minPivot = Infinity;
-    for (let k = 0; k < m; k++) {
-      let best = k, bestVal = Math.abs(lu[o + k * m + k]), col = S[k * m + k];
-      for (let r = k + 1; r < m; r++) {
-        const v = Math.abs(lu[o + r * m + k]);
-        if (v > bestVal) { best = r; bestVal = v; }
-        if (S[r * m + k] > col) col = S[r * m + k];
-      }
-      // (every candidate round-off against what the column was formed from: the blocks so far
-      // singular, whichever row the pivot is taken from; see factor. Counted from 1e-15, not the
-      // 1e-18 below which a pivot is perturbed: a closed compartment's level lost to round-off
-      // left pivots 2e-17 to 6e-15 of their terms, solves of backward error up to 0.24, and the
-      // other way round was never tried, a mirrored membrane cell taking 112 factorisations for
-      // the 104 written the other way (Neon's review, 3.1). Not higher: from 1e-14 a floating MOS
-      // gate's inversion layer, a population held weakly, counts as lost, and the right one kept
-      // lets it drift; see factor.)
-      if (bestVal <= 1e-15 * col) this.lostColumns++;
-      piv[offX[i] + k] = best;
-      if (best !== k) {
-        for (let c = 0; c < m; c++) {
-          let t = lu[o + k * m + c];
-          lu[o + k * m + c] = lu[o + best * m + c];
-          lu[o + best * m + c] = t;
-          t = S[k * m + c];
-          S[k * m + c] = S[best * m + c];
-          S[best * m + c] = t;
-        }
-      }
-      const sum = S[k * m + k];
-      if (bestVal <= 1e-18 * sum || bestVal === 0) {
-        const size = sum > 0 ? 1e-15 * sum : 1e-15 * maxEntry;
-        bestVal = size;
-        lu[o + k * m + k] = lu[o + k * m + k] < 0 ? -size : size;
-        this.perturbedPivots++;
-      }
-      if (bestVal < minPivot) minPivot = bestVal;
-      const inv = 1 / lu[o + k * m + k];
-      for (let r = k + 1; r < m; r++) {
-        const f = (lu[o + r * m + k] *= inv);
-        if (f !== 0) {
-          const af = Math.abs(f);
-          for (let c = k + 1; c < m; c++) {
-            lu[o + r * m + c] -= f * lu[o + k * m + c];
-            S[r * m + c] += af * S[k * m + c];
-          }
-        }
-      }
-    }
-    return minPivot / maxEntry;
   }
 
   /**
@@ -408,61 +447,14 @@ export class BlockTridiagonal {
    * and of its LU (with the same partial pivoting), the sum of the magnitudes it was formed from
    * is carried, and each pivot is compared with its sum: log₁₀(Σ|terms| / |pivot|). Many digits
    * lost means a nearly singular system, such as a stiff chain held only weakly at its ends,
-   * whose level then rests on the lost digits. Costs about as much as a factorisation. After a
+   * whose level then rests on the lost digits. The factorisation itself carries them (src2), so
+   * this only reads them back: the kept factorisation's, in this system's block numbering. After a
    * factorisation that failed on a singular block, it covers the blocks up to that one.
    * @returns {{ digits: number, block: number }}
    */
   cancellation() {
-    if (this.fromRight && this.factored) {
-      const { digits, block } = this._rev.cancellation();
-      return { digits, block: block < 0 ? -1 : this.n - 1 - block };
-    }
     if (!this.factored && !(this.singularBlock >= 0)) throw new Error('BlockTridiagonal: call factor() before cancellation()');
-    const { A, B, sizes, offA, offB, offC } = this, cp = this._cp;
-    const n = this.factored ? this.n : this.singularBlock + 1;
-    const mx = sizes.reduce((a, v) => Math.max(a, v), 0);
-    const w = new Float64Array(mx * mx), S = new Float64Array(mx * mx);
-    let worst = 1, block = -1;
-    for (let i = 0; i < n; i++) {
-      const m = sizes[i], mp = i > 0 ? sizes[i - 1] : 0, oa = offA[i], ob = offB[i], oc = i > 0 ? offC[i - 1] : 0;
-      for (let r = 0; r < m; r++) {
-        for (let c = 0; c < m; c++) {
-          let v = B[ob + r * m + c], sum = Math.abs(v);
-          for (let k = 0; k < mp; k++) {
-            const t = A[oa + r * mp + k] * cp[oc + k * m + c];
-            v -= t;
-            sum += Math.abs(t);
-          }
-          w[r * m + c] = v;
-          S[r * m + c] = sum;
-        }
-      }
-      for (let k = 0; k < m; k++) {
-        let p = k;
-        for (let r = k + 1; r < m; r++) if (Math.abs(w[r * m + k]) > Math.abs(w[p * m + k])) p = r;
-        if (p !== k) {
-          for (let c = 0; c < m; c++) {
-            [w[k * m + c], w[p * m + c]] = [w[p * m + c], w[k * m + c]];
-            [S[k * m + c], S[p * m + c]] = [S[p * m + c], S[k * m + c]];
-          }
-        }
-        const piv = Math.abs(w[k * m + k]), sum = S[k * m + k];
-        if (sum > worst * piv) {
-          worst = piv === 0 ? Infinity : sum / piv;
-          block = i;
-        }
-        if (piv === 0) continue;
-        for (let r = k + 1; r < m; r++) {
-          const f = w[r * m + k] / w[k * m + k];
-          if (f === 0) continue;
-          for (let c = k + 1; c < m; c++) {
-            w[r * m + c] -= f * w[k * m + c];
-            S[r * m + c] += Math.abs(f) * S[k * m + c];
-          }
-        }
-      }
-    }
-    return { digits: Math.log10(worst), block };
+    return { digits: this.digitsLost, block: this.worstBlock };
   }
 
   /** out = M·x using the stored (unfactored) blocks. For residual checks and tests. */
@@ -481,48 +473,6 @@ export class BlockTridiagonal {
     }
     return out;
   }
-}
-
-// In-place LU with partial pivoting of the m×m block at a[o…]. Row swaps are recorded in
-// piv[p…]. Returns min |pivot| / max |entry| (0 if singular).
-function luFactor(a, o, piv, p, m, perturb = null) {
-  let maxEntry = 0;
-  for (let k = 0; k < m * m; k++) {
-    const v = Math.abs(a[o + k]);
-    if (v > maxEntry) maxEntry = v;
-  }
-  if (maxEntry === 0) return 0;
-  let minPivot = Infinity;
-  for (let k = 0; k < m; k++) {
-    let best = k, bestVal = Math.abs(a[o + k * m + k]);
-    for (let r = k + 1; r < m; r++) {
-      const v = Math.abs(a[o + r * m + k]);
-      if (v > bestVal) { best = r; bestVal = v; }
-    }
-    piv[p + k] = best;
-    if (bestVal === 0) {
-      if (!perturb?.staticPivots) {
-        if (perturb) perturb.singularColumn = k;
-        return 0;
-      }
-      bestVal = a[o + best * m + k] = 1e-15 * maxEntry;
-      perturb.perturbedPivots++;
-    }
-    if (bestVal < minPivot) minPivot = bestVal;
-    if (best !== k) {
-      for (let c = 0; c < m; c++) {
-        const t = a[o + k * m + c];
-        a[o + k * m + c] = a[o + best * m + c];
-        a[o + best * m + c] = t;
-      }
-    }
-    const inv = 1 / a[o + k * m + k];
-    for (let r = k + 1; r < m; r++) {
-      const f = (a[o + r * m + k] *= inv);
-      if (f !== 0) for (let c = k + 1; c < m; c++) a[o + r * m + c] -= f * a[o + k * m + c];
-    }
-  }
-  return minPivot / maxEntry;
 }
 
 // Solve (LU) x = b in place, b in vec[0…m).
@@ -585,8 +535,9 @@ export class ComplexBlockTridiagonal {
    * @param {object} owner workspace holding this mutable factor
    * @param {number} n number of block rows (nodes)
    * @param {number | ArrayLike<number>} m block size, or one size per node
+   * @param {object} [storage] views to use for Ar, Ai, Br, Bi, Cr, Ci
    */
-  constructor(owner, n, m) {
+  constructor(owner, n, m, storage) {
     if (!owner || typeof owner !== 'object') throw new TypeError('LU requires a workspace owner');
     this.owner = owner;
     const L = layout(n, m, 'ComplexBlockTridiagonal');
@@ -598,46 +549,123 @@ export class ComplexBlockTridiagonal {
     this.offC = L.offC;
     this.offX = L.offX;
     this.size = L.offX[n];
-    for (const k of ['Ar', 'Ai']) this[k] = new Float64Array(L.offA[n]);
-    for (const k of ['Br', 'Bi', '_lr', '_li']) this[k] = new Float64Array(L.offB[n]);
-    for (const k of ['Cr', 'Ci', '_cr', '_ci']) this[k] = new Float64Array(L.offC[n]);
+    for (const k of ['Ar', 'Ai']) this[k] = storageArray(storage, k, L.offA[n]);
+    for (const k of ['Br', 'Bi']) this[k] = storageArray(storage, k, L.offB[n]);
+    for (const k of ['Cr', 'Ci']) this[k] = storageArray(storage, k, L.offC[n]);
+    for (const k of ['_lr', '_li']) this[k] = new Float64Array(L.offB[n]);
+    for (const k of ['_cr', '_ci']) this[k] = new Float64Array(L.offC[n]);
+    /** Optional magnitudes B was formed from (see the head of this file). */
+    this.Bmag = null;
+    this._mag = new Float64Array(L.maxM * L.maxM);
     this._piv = new Int32Array(this.size);
     this._yr = new Float64Array(this.size);
     this._yi = new Float64Array(this.size);
     this._tr = new Float64Array(L.maxM);
     this._ti = new Float64Array(L.maxM);
+    this.factored = false;
+    /** As for BlockTridiagonal; magnitudes are |re| + |im| (at most √2 of the modulus). */
+    this.minPivotRatio = Infinity;
+    this.digitsLost = 0;
+    this.worstBlock = this.worstColumn = -1;
+    this.singularBlock = this.singularColumn = -1;
+    /** (no reverse sweep or static pivots here: an exactly zero pivot throws) */
+    this.fromRight = false;
   }
 
   clear() {
     for (const k of ['Ar', 'Ai', 'Br', 'Bi', 'Cr', 'Ci']) this[k].fill(0);
+    this.factored = false;
   }
 
   factor() {
     const { n, Ar, Ai, Br, Bi, Cr, Ci, _lr: lr, _li: li, _cr: cr, _ci: ci, _piv: piv, _tr: tr, _ti: ti } = this;
-    const { sizes, offA, offB, offC, offX } = this;
+    const { sizes, offA, offB, offC, offX, Bmag } = this, S = this._mag;
+    let minRatio = Infinity, worst = 1;
+    this.singularBlock = this.singularColumn = this.worstBlock = this.worstColumn = -1;
+    this.digitsLost = 0;
+    this.factored = false;
     for (let i = 0; i < n; i++) {
       const m = sizes[i], o = offB[i];
       if (m === 0) continue;
       const mp = i > 0 ? sizes[i - 1] : 0, oa = offA[i], op = i > 0 ? offC[i - 1] : 0;
+      let maxEntry = 0;
       for (let r = 0; r < m; r++) {
         for (let c = 0; c < m; c++) {
           let sr = Br[o + r * m + c], si = Bi[o + r * m + c];
+          let sm = Bmag ? Bmag[o + r * m + c] : Math.abs(sr) + Math.abs(si);
           for (let k = 0; k < mp; k++) {
             const ar = Ar[oa + r * mp + k], ai = Ai[oa + r * mp + k];
+            if (ar === 0 && ai === 0) continue;
             const pr = cr[op + k * m + c], pi = ci[op + k * m + c];
-            sr -= ar * pr - ai * pi;
-            si -= ar * pi + ai * pr;
+            const tr = ar * pr - ai * pi, ti = ar * pi + ai * pr;
+            sr -= tr;
+            si -= ti;
+            sm += Math.abs(tr) + Math.abs(ti);
           }
           lr[o + r * m + c] = sr;
           li[o + r * m + c] = si;
+          S[r * m + c] = sm;
+          maxEntry = Math.max(maxEntry, modulus(sr, si));
         }
       }
-      const failed = cluFactor(lr, li, o, piv, offX[i], m);
-      if (failed >= 0) {
-        this.singularBlock = i;
-        this.singularColumn = failed;
-        throw new Error(`ComplexBlockTridiagonal: diagonal block ${i} is singular`);
+      let minPivot = Infinity;
+      for (let k = 0; k < m; k++) {
+        let best = k, bestVal = modulus(lr[o + k * m + k], li[o + k * m + k]);
+        for (let r = k + 1; r < m; r++) {
+          const v = modulus(lr[o + r * m + k], li[o + r * m + k]);
+          if (v > bestVal) { best = r; bestVal = v; }
+        }
+        piv[offX[i] + k] = best;
+        if (best !== k) {
+          for (let c = 0; c < m; c++) {
+            const a = o + k * m + c, b = o + best * m + c;
+            let t = lr[a]; lr[a] = lr[b]; lr[b] = t;
+            t = li[a]; li[a] = li[b]; li[b] = t;
+            t = S[k * m + c]; S[k * m + c] = S[best * m + c]; S[best * m + c] = t;
+          }
+        }
+        const sum = S[k * m + k];
+        if (sum > worst * bestVal) {
+          worst = bestVal === 0 ? Infinity : sum / bestVal;
+          this.worstBlock = i;
+          this.worstColumn = k;
+        }
+        if (bestVal === 0) {
+          this.singularBlock = i;
+          this.singularColumn = k;
+          this.digitsLost = Infinity;
+          throw new Error(`ComplexBlockTridiagonal: diagonal block ${i} is singular`);
+        }
+        if (bestVal < minPivot) minPivot = bestVal;
+        // 1/d by Smith's method (no |d|², which overflows or underflows far from unit scale)
+        const dr = lr[o + k * m + k], di = li[o + k * m + k];
+        let invr, invi;
+        if (Math.abs(dr) >= Math.abs(di)) {
+          const q = di / dr, den = dr + di * q;
+          invr = 1 / den;
+          invi = -q / den;
+        } else {
+          const q = dr / di, den = di + dr * q;
+          invr = q / den;
+          invi = -1 / den;
+        }
+        for (let r = k + 1; r < m; r++) {
+          const xr = lr[o + r * m + k], xi = li[o + r * m + k];
+          const fr = xr * invr - xi * invi, fi = xr * invi + xi * invr;
+          lr[o + r * m + k] = fr;
+          li[o + r * m + k] = fi;
+          if (fr === 0 && fi === 0) continue;
+          const af = Math.abs(fr) + Math.abs(fi);
+          for (let c = k + 1; c < m; c++) {
+            const ur = lr[o + k * m + c], ui = li[o + k * m + c];
+            lr[o + r * m + c] -= fr * ur - fi * ui;
+            li[o + r * m + c] -= fr * ui + fi * ur;
+            S[r * m + c] += af * S[k * m + c];
+          }
+        }
       }
+      this.digitsLost = Math.log10(worst);
+      if (minPivot / maxEntry < minRatio) minRatio = minPivot / maxEntry;
       if (i < n - 1) {
         const mn = sizes[i + 1], oc = offC[i];
         for (let c = 0; c < mn; c++) {
@@ -653,6 +681,15 @@ export class ComplexBlockTridiagonal {
         }
       }
     }
+    this.digitsLost = Math.log10(worst);
+    this.minPivotRatio = minRatio;
+    this.factored = true;
+  }
+
+  /** As BlockTridiagonal.cancellation(), read back from the last factor(). */
+  cancellation() {
+    if (!this.factored && !(this.singularBlock >= 0)) throw new Error('ComplexBlockTridiagonal: call factor() before cancellation()');
+    return { digits: this.digitsLost, block: this.worstBlock };
   }
 
   /** Solve for (re, im) right-hand sides; results written to outRe/outIm. */
@@ -742,45 +779,17 @@ export class ComplexBlockTridiagonal {
   }
 }
 
-// Return the failed pivot column, or -1 on success.
-function cluFactor(ar, ai, o, piv, p, m) {
-  for (let k = 0; k < m; k++) {
-    let best = k, bestVal = Math.hypot(ar[o + k * m + k], ai[o + k * m + k]);
-    for (let r = k + 1; r < m; r++) {
-      const v = Math.hypot(ar[o + r * m + k], ai[o + r * m + k]);
-      if (v > bestVal) {
-        best = r;
-        bestVal = v;
-      }
-    }
-    piv[p + k] = best;
-    if (bestVal === 0) return k;
-    if (best !== k) {
-      for (let c = 0; c < m; c++) {
-        let t = ar[o + k * m + c];
-        ar[o + k * m + c] = ar[o + best * m + c];
-        ar[o + best * m + c] = t;
-        t = ai[o + k * m + c];
-        ai[o + k * m + c] = ai[o + best * m + c];
-        ai[o + best * m + c] = t;
-      }
-    }
-    const dr = ar[o + k * m + k], di = ai[o + k * m + k], d2 = dr * dr + di * di;
-    const invr = dr / d2, invi = -di / d2;
-    for (let r = k + 1; r < m; r++) {
-      const xr = ar[o + r * m + k], xi = ai[o + r * m + k];
-      const fr = xr * invr - xi * invi, fi = xr * invi + xi * invr;
-      ar[o + r * m + k] = fr;
-      ai[o + r * m + k] = fi;
-      if (fr === 0 && fi === 0) continue;
-      for (let c = k + 1; c < m; c++) {
-        const ur = ar[o + k * m + c], ui = ai[o + k * m + c];
-        ar[o + r * m + c] -= fr * ur - fi * ui;
-        ai[o + r * m + c] -= fr * ui + fi * ur;
-      }
-    }
+// (vr, vi)[at] = (xr + i·xi) / (dr + i·di), by Smith's method.
+function divide(xr, xi, dr, di, vr, vi, at) {
+  if (Math.abs(dr) >= Math.abs(di)) {
+    const q = di / dr, den = dr + di * q;
+    vr[at] = (xr + xi * q) / den;
+    vi[at] = (xi - xr * q) / den;
+  } else {
+    const q = dr / di, den = di + dr * q;
+    vr[at] = (xr * q + xi) / den;
+    vi[at] = (xi * q - xr) / den;
   }
-  return -1;
 }
 
 function cluSolve(ar, ai, o, piv, p, m, vr, vi, s) {
@@ -812,9 +821,7 @@ function cluSolve(ar, ai, o, piv, p, m, vr, vi, s) {
       xr -= ur * vr[s + c] - ui * vi[s + c];
       xi -= ur * vi[s + c] + ui * vr[s + c];
     }
-    const dr = ar[o + r * m + r], di = ai[o + r * m + r], d2 = dr * dr + di * di;
-    vr[s + r] = (xr * dr + xi * di) / d2;
-    vi[s + r] = (xi * dr - xr * di) / d2;
+    divide(xr, xi, ar[o + r * m + r], ai[o + r * m + r], vr, vi, s + r);
   }
 }
 
@@ -826,9 +833,7 @@ function cluSolveT(ar, ai, o, piv, p, m, vr, vi, s) {
       xr -= ur * vr[s + c] - ui * vi[s + c];
       xi -= ur * vi[s + c] + ui * vr[s + c];
     }
-    const dr = ar[o + r * m + r], di = ai[o + r * m + r], d2 = dr * dr + di * di;
-    vr[s + r] = (xr * dr + xi * di) / d2;
-    vi[s + r] = (xi * dr - xr * di) / d2;
+    divide(xr, xi, ar[o + r * m + r], ai[o + r * m + r], vr, vi, s + r);
   }
   for (let r = m - 2; r >= 0; r--) {
     let xr = vr[s + r], xi = vi[s + r];
