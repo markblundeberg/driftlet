@@ -1,49 +1,38 @@
-// Internal factor storage. Given a compact ordering and promoted coordinates,
-// allocate [A B; C D] in factor order. B is column-major; C and D are row-major.
-// A and the dense Schur LU are owned by this split. Its solve gathers and
-// scatters through the same permutation. The physical operator stays in its
-// original ordering, including when every interior coordinate is promoted.
-import { BlockTridiagonal, ComplexBlockTridiagonal } from './kernels/blockTridiagonal.js';
+// Internal factor storage for the bordered operator.
+//
+// Layout(sizes, size, promoted) orders the compact slots for factoring: the interior slots not
+// promoted, node by node, then the border (terminals, laws' y) and then the promoted slots, in
+// promotion order. dest(row, col) is where entry (row, col) of the physical operator lives in a
+// Border's flat store, which holds [A's sub, diagonal and super blocks | B | C | D]: B is
+// column-major (h columns of n), C and D are row-major. The physical operator keeps its own
+// ordering; a layout is a symmetric permutation of it.
+//
+// Border(layout, complex) owns, for one layout, the store (re, and im only for a complex
+// operator), its low words for compensated expansion, the block-tridiagonal LU of A (whose A, B, C
+// are views into the store), W = A⁻¹B, the Schur complement's LU and the solve buffers. It is made
+// once and refilled by every expansion: factor, factorBorder, solve and solveReverse allocate
+// nothing. A real Border solves the real and imaginary parts of a right-hand side one after the
+// other with its real LU.
+//
+// factorBorder() forms S = D − C·W with, beside it, the magnitudes |D| + Σ|C·W| it is formed from,
+// so the Schur LU's digitsLost sees the cancellation of the subtraction itself (a floating chain's
+// promoted level cancels to rounding there). schurDigits is that LU's digitsLost (0 without border).
+import { BlockTridiagonal, ComplexBlockTridiagonal, blockLayout } from './kernels/blockTridiagonal.js';
 
-export function pair(length) {
-  return { re: new Float64Array(length), im: new Float64Array(length) };
-}
-
-function solveLU(lu, complex, rhs, out, imaginary) {
-  if (complex) lu.solve(rhs.re, rhs.im, out.re, out.im);
-  else {
-    lu.solve(rhs.re, out.re);
-    if (imaginary) lu.solve(rhs.im, out.im);
-    else out.im.fill(0);
-  }
-}
-
-// Solve an algebraic transpose in place. Conjugating the RHS and result
-// gives the Hermitian solve while reusing both the LU and its workspace.
-function solveReverse(lu, complex, v, conjugate, imaginary) {
-  if (!complex) {
-    lu.solveT(v.re, v.re);
-    if (imaginary) lu.solveT(v.im, v.im);
-    else v.im.fill(0);
-    return;
-  }
-  if (conjugate) for (let k = 0; k < v.im.length; k++) v.im[k] = -v.im[k];
-  lu.solveT(v.re, v.im, v.re, v.im);
-  if (conjugate) for (let k = 0; k < v.im.length; k++) v.im[k] = -v.im[k];
-}
-
-export class Border {
-  constructor(sizes, size, promoted, complex) {
-    const Kernel = complex ? ComplexBlockTridiagonal : BlockTridiagonal;
-    this.complex = complex;
+export class Layout {
+  constructor(sizes, size, promoted) {
+    this.size = size;
+    this.promoted = Int32Array.from(promoted);
     this.index = new Int32Array(size);
     this.order = new Int32Array(size);
     this.node = new Int32Array(size);
+    const isPromoted = new Uint8Array(size);
+    for (const slot of promoted) isPromoted[slot] = 1;
     const widths = Int32Array.from(sizes);
     let k = 0, n = 0;
     for (let j = 0; j < sizes.length; j++) {
       for (let c = 0; c < sizes[j]; c++, k++) {
-        if (promoted.has(k)) widths[j]--;
+        if (isPromoted[k]) widths[j]--;
         else {
           this.node[n] = j;
           this.order[n++] = k;
@@ -55,118 +44,192 @@ export class Border {
     for (; k < size; k++) this.order[n++] = k;
     for (const slot of promoted) this.order[n++] = slot;
     for (let i = 0; i < size; i++) this.index[this.order[i]] = i;
-    this.A = new Kernel(this, widths.length, widths);
-    this.A.bothWays = !complex;
-    this.B = pair(this.h * this.n);
-    this.C = pair(this.h * this.n);
-    this.D = pair(this.h * this.h);
+    this.widths = widths;
+    this.blocks = blockLayout(widths.length, widths);
+    const b = this.blocks, nodes = widths.length, h = this.h;
+    this.kA = 0;
+    this.kB = b.offA[nodes];
+    this.kC = this.kB + b.offB[nodes];
+    this.bB = this.kC + b.offC[nodes];
+    this.bC = this.bB + h * n;
+    this.bD = this.bC + h * n;
+    this.total = this.bD + h * h;
   }
 
-  add(row, col, re, im) {
-    const r = this.index[row], c = this.index[col];
-    const { n, h, A } = this;
-    let block, offset;
-    if (r >= n) {
-      block = c >= n ? this.D : this.C;
-      offset = c >= n ? (r - n) * h + c - n : (r - n) * n + c;
-    } else if (c >= n) {
-      block = this.B;
-      offset = (c - n) * n + r;
+  /** Offset in a Border's store of physical entry (row, col). */
+  dest(row, col) {
+    const r = this.index[row], c = this.index[col], { n, h, blocks } = this;
+    if (r >= n) return c >= n ? this.bD + (r - n) * h + c - n : this.bC + (r - n) * n + c;
+    if (c >= n) return this.bB + (c - n) * n + r;
+    const i = this.node[r], j = this.node[c];
+    const base = i === j ? this.kB + blocks.offB[i] : i > j ? this.kA + blocks.offA[i] : this.kC + blocks.offC[i];
+    return base + (r - blocks.offX[i]) * blocks.sizes[j] + c - blocks.offX[j];
+  }
+}
+
+function part(store, from, to) {
+  return store ? store.subarray(from, to) : null;
+}
+
+export class Border {
+  constructor(layout, complex) {
+    const L = layout, { n, h } = L;
+    this.layout = L;
+    this.complex = complex;
+    this.n = n;
+    this.h = h;
+    this.order = L.order;
+    this.re = new Float64Array(L.total);
+    this.reLo = new Float64Array(L.total);
+    this.im = complex ? new Float64Array(L.total) : null;
+    this.imLo = complex ? new Float64Array(L.total) : null;
+    const { re, im } = this, nodes = L.widths.length;
+    if (complex) {
+      this.A = new ComplexBlockTridiagonal(this, nodes, L.widths, {
+        Ar: re.subarray(L.kA, L.kB), Ai: im.subarray(L.kA, L.kB),
+        Br: re.subarray(L.kB, L.kC), Bi: im.subarray(L.kB, L.kC),
+        Cr: re.subarray(L.kC, L.bB), Ci: im.subarray(L.kC, L.bB),
+      });
     } else {
-      const i = this.node[r], j = this.node[c];
-      const base = i === j ? A.offB[i] : i > j ? A.offA[i] : A.offC[i];
-      offset = base + (r - A.offX[i]) * A.sizes[j] + c - A.offX[j];
-      if (this.complex) {
-        (i === j ? A.Br : i > j ? A.Ar : A.Cr)[offset] += re;
-        (i === j ? A.Bi : i > j ? A.Ai : A.Ci)[offset] += im;
-      } else {
-        (i === j ? A.B : i > j ? A.A : A.C)[offset] += re;
-      }
-      return;
+      this.A = new BlockTridiagonal(this, nodes, L.widths, {
+        A: re.subarray(L.kA, L.kB), B: re.subarray(L.kB, L.kC), C: re.subarray(L.kC, L.bB),
+      });
+      // as 1.x does: static pivots (a pivot of rounding perturbed, not thrown on) with the
+      // reverse sweep, which then runs wherever the left one loses a column
+      this.A.staticPivots = true;
+      this.A.bothWays = true;
     }
-    block.re[offset] += re;
-    block.im[offset] += im;
+    this.B = { re: re.subarray(L.bB, L.bC), im: part(im, L.bB, L.bC) };
+    this.C = { re: re.subarray(L.bC, L.bD), im: part(im, L.bC, L.bD) };
+    this.D = { re: re.subarray(L.bD, L.total), im: part(im, L.bD, L.total) };
+    this.W = { re: new Float64Array(n * h), im: complex ? new Float64Array(n * h) : null };
+    this.inner = { re: new Float64Array(n), im: complex ? new Float64Array(n) : null };
+    this.outer = { re: new Float64Array(h), im: complex ? new Float64Array(h) : null };
+    if (h) {
+      this.schur = complex ? new ComplexBlockTridiagonal(this, 1, h) : new BlockTridiagonal(this, 1, h);
+      this.schur.Bmag = new Float64Array(h * h);
+    }
+    this.schurDigits = 0;
+  }
+
+  /** Zero the store and its low words before an expansion. */
+  clear() {
+    this.re.fill(0);
+    this.reLo.fill(0);
+    if (this.complex) {
+      this.im.fill(0);
+      this.imLo.fill(0);
+    }
+  }
+
+  /** Round each compensated entry once: store = store + low word. */
+  fold() {
+    const { re, reLo, im, imLo } = this;
+    for (let k = 0; k < re.length; k++) re[k] += reLo[k];
+    if (im) for (let k = 0; k < im.length; k++) im[k] += imLo[k];
   }
 
   factorBorder() {
-    const { n, h, A, B, C, D, complex } = this;
-    this.inner = pair(n);
-    this.outer = pair(h);
+    const { n, h, A, B, C, D, W, complex } = this;
+    this.schurDigits = 0;
     if (!h) return;
-    // One column of W = A^-1 B at a time. The Schur matrix is a single
-    // pivoted block, so the same real/complex pivot rules cover the border.
-    const Kernel = complex ? ComplexBlockTridiagonal : BlockTridiagonal;
-    const S = this.schur = new Kernel(this, 1, h);
-    const sr = complex ? S.Br : S.B;
-    sr.set(D.re);
-    if (complex) S.Bi.set(D.im);
-    this.W = pair(n * h);
+    // One column of W = A⁻¹B at a time; S = D − C·W with the magnitudes it is formed from.
+    const S = this.schur, mag = S.Bmag, sr = complex ? S.Br : S.B, si = complex ? S.Bi : null;
     for (let j = 0; j < h; j++) {
-      const col = j * n;
-      this.inner.re.set(B.re.subarray(col, col + n));
-      this.inner.im.set(B.im.subarray(col, col + n));
-      solveLU(A, complex, this.inner, this.inner, complex);
-      this.W.re.set(this.inner.re, col);
-      this.W.im.set(this.inner.im, col);
-      for (let i = 0; i < h; i++) {
-        let re = sr[i * h + j], im = D.im[i * h + j];
-        for (let k = 0; k < n; k++) {
-          const cr = C.re[i * n + k], ci = C.im[i * n + k];
-          const wr = this.inner.re[k], wi = this.inner.im[k];
-          re -= cr * wr - ci * wi;
-          im -= cr * wi + ci * wr;
+      const col = j * n, wr = W.re.subarray(col, col + n);
+      wr.set(B.re.subarray(col, col + n));
+      if (complex) {
+        const wi = W.im.subarray(col, col + n);
+        wi.set(B.im.subarray(col, col + n));
+        A.solve(wr, wi, wr, wi);
+      } else A.solve(wr, wr);
+    }
+    for (let i = 0; i < h; i++) {
+      for (let j = 0; j < h; j++) {
+        const at = i * h + j, row = i * n, col = j * n;
+        let re = D.re[at], m = Math.abs(re);
+        if (!complex) {
+          for (let k = 0; k < n; k++) {
+            const t = C.re[row + k] * W.re[col + k];
+            re -= t;
+            m += Math.abs(t);
+          }
+          sr[at] = re;
+        } else {
+          let im = D.im[at];
+          m += Math.abs(im);
+          for (let k = 0; k < n; k++) {
+            const cr = C.re[row + k], ci = C.im[row + k], wr = W.re[col + k], wi = W.im[col + k];
+            const tr = cr * wr - ci * wi, ti = cr * wi + ci * wr;
+            re -= tr;
+            im -= ti;
+            m += Math.abs(tr) + Math.abs(ti);
+          }
+          sr[at] = re;
+          si[at] = im;
         }
-        sr[i * h + j] = re;
-        if (complex) S.Bi[i * h + j] = im;
+        mag[at] = m;
       }
     }
     S.factor();
+    this.schurDigits = S.digitsLost;
   }
 
-  solveReverse(rhs, out, conjugate, imaginary) {
-    const { n, h, inner, outer, C, W, order, complex } = this;
-    const sign = conjugate ? -1 : 1;
-    // y = S^-H (rhs_border - W^H rhs_interior).
+  // x = K⁻¹ rhs for one real component (src, dst Float64Arrays in physical order; may alias).
+  _solveReal(src, dst) {
+    const { n, h, C, W, order } = this, inner = this.inner.re, outer = this.outer.re;
+    for (let k = 0; k < n; k++) inner[k] = src[order[k]];
+    this.A.solve(inner, inner);
     for (let j = 0; j < h; j++) {
-      let re = rhs.re[order[n + j]], im = rhs.im[order[n + j]];
-      for (let k = 0; k < n; k++) {
-        const wr = W.re[j * n + k], wi = sign * W.im[j * n + k];
-        re -= wr * rhs.re[order[k]] - wi * rhs.im[order[k]];
-        im -= wr * rhs.im[order[k]] + wi * rhs.re[order[k]];
-      }
-      outer.re[j] = re;
-      outer.im[j] = im;
+      let s = src[order[n + j]];
+      const row = j * n;
+      for (let k = 0; k < n; k++) s -= C.re[row + k] * inner[k];
+      outer[j] = s;
     }
-    if (h) solveReverse(this.schur, complex, outer, conjugate, imaginary);
-    // x = A^-H (rhs_interior - C^H y).
-    for (let k = 0; k < n; k++) {
-      let re = rhs.re[order[k]], im = rhs.im[order[k]];
-      for (let j = 0; j < h; j++) {
-        const cr = C.re[j * n + k], ci = sign * C.im[j * n + k];
-        re -= cr * outer.re[j] - ci * outer.im[j];
-        im -= cr * outer.im[j] + ci * outer.re[j];
-      }
-      inner.re[k] = re;
-      inner.im[k] = im;
-    }
-    solveReverse(this.A, complex, inner, conjugate, imaginary);
-    for (let k = 0; k < n; k++) {
-      out.re[order[k]] = inner.re[k];
-      out.im[order[k]] = inner.im[k];
-    }
+    if (h) this.schur.solve(outer, outer);
     for (let j = 0; j < h; j++) {
-      out.re[order[n + j]] = outer.re[j];
-      out.im[order[n + j]] = outer.im[j];
+      const y = outer[j], col = j * n;
+      if (y !== 0) for (let k = 0; k < n; k++) inner[k] -= W.re[col + k] * y;
+      dst[order[n + j]] = y;
     }
+    for (let k = 0; k < n; k++) dst[order[k]] = inner[k];
   }
 
+  // x = K⁻ᵀ rhs for one real component.
+  _solveRealT(src, dst) {
+    const { n, h, C, W, order } = this, inner = this.inner.re, outer = this.outer.re;
+    // y = S⁻ᵀ (rhs_border − Wᵀ rhs_interior)
+    for (let j = 0; j < h; j++) {
+      let s = src[order[n + j]];
+      const col = j * n;
+      for (let k = 0; k < n; k++) s -= W.re[col + k] * src[order[k]];
+      outer[j] = s;
+    }
+    if (h) this.schur.solveT(outer, outer);
+    // x = A⁻ᵀ (rhs_interior − Cᵀ y)
+    for (let k = 0; k < n; k++) inner[k] = src[order[k]];
+    for (let j = 0; j < h; j++) {
+      const y = outer[j], row = j * n;
+      if (y !== 0) for (let k = 0; k < n; k++) inner[k] -= C.re[row + k] * y;
+    }
+    this.A.solveT(inner, inner);
+    for (let k = 0; k < n; k++) dst[order[k]] = inner[k];
+    for (let j = 0; j < h; j++) dst[order[n + j]] = outer[j];
+  }
+
+  /** out = K⁻¹ rhs; rhs and out are {re, im} in physical order. imaginary: rhs.im is present. */
   solve(rhs, out, imaginary) {
-    const { n, h, inner, outer, C, W, order } = this;
+    if (!this.complex) {
+      this._solveReal(rhs.re, out.re);
+      if (imaginary) this._solveReal(rhs.im, out.im);
+      return;
+    }
+    const { n, h, C, W, order, inner, outer } = this;
     for (let k = 0; k < n; k++) {
       inner.re[k] = rhs.re[order[k]];
       inner.im[k] = rhs.im[order[k]];
     }
-    solveLU(this.A, this.complex, inner, inner, imaginary);
+    this.A.solve(inner.re, inner.im, inner.re, inner.im);
     for (let j = 0; j < h; j++) {
       let re = rhs.re[order[n + j]], im = rhs.im[order[n + j]];
       for (let k = 0; k < n; k++) {
@@ -177,7 +240,7 @@ export class Border {
       outer.re[j] = re;
       outer.im[j] = im;
     }
-    if (h) solveLU(this.schur, this.complex, outer, outer, imaginary);
+    if (h) this.schur.solve(outer.re, outer.im, outer.re, outer.im);
     for (let j = 0; j < h; j++) {
       out.re[order[n + j]] = outer.re[j];
       out.im[order[n + j]] = outer.im[j];
@@ -190,6 +253,54 @@ export class Border {
     for (let k = 0; k < n; k++) {
       out.re[order[k]] = inner.re[k];
       out.im[order[k]] = inner.im[k];
+    }
+  }
+
+  /**
+   * out = K⁻ᵀ rhs, or K⁻ᴴ rhs with conjugate. Conjugating the RHS and result gives the Hermitian
+   * solve from the algebraic transpose, reusing both LUs and their workspace.
+   */
+  solveReverse(rhs, out, conjugate, imaginary) {
+    if (!this.complex) {
+      // (a real K: Kᴴ = Kᵀ, and the two parts solve apart)
+      this._solveRealT(rhs.re, out.re);
+      if (imaginary) this._solveRealT(rhs.im, out.im);
+      return;
+    }
+    const { n, h, C, W, order, inner, outer } = this;
+    const sign = conjugate ? -1 : 1;
+    // y = S⁻ᵀ (rhs_border − Wᵀ rhs_interior), conjugated throughout for H
+    for (let j = 0; j < h; j++) {
+      let re = rhs.re[order[n + j]], im = sign * rhs.im[order[n + j]];
+      for (let k = 0; k < n; k++) {
+        const wr = W.re[j * n + k], wi = W.im[j * n + k];
+        const vr = rhs.re[order[k]], vi = sign * rhs.im[order[k]];
+        re -= wr * vr - wi * vi;
+        im -= wr * vi + wi * vr;
+      }
+      outer.re[j] = re;
+      outer.im[j] = im;
+    }
+    if (h) this.schur.solveT(outer.re, outer.im, outer.re, outer.im);
+    // x = A⁻ᵀ (rhs_interior − Cᵀ y)
+    for (let k = 0; k < n; k++) {
+      let re = rhs.re[order[k]], im = sign * rhs.im[order[k]];
+      for (let j = 0; j < h; j++) {
+        const cr = C.re[j * n + k], ci = C.im[j * n + k];
+        re -= cr * outer.re[j] - ci * outer.im[j];
+        im -= cr * outer.im[j] + ci * outer.re[j];
+      }
+      inner.re[k] = re;
+      inner.im[k] = im;
+    }
+    this.A.solveT(inner.re, inner.im, inner.re, inner.im);
+    for (let k = 0; k < n; k++) {
+      out.re[order[k]] = inner.re[k];
+      out.im[order[k]] = sign * inner.im[k];
+    }
+    for (let j = 0; j < h; j++) {
+      out.re[order[n + j]] = outer.re[j];
+      out.im[order[n + j]] = sign * outer.im[j];
     }
   }
 }

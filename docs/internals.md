@@ -43,14 +43,20 @@ The package entry points still load `src/`.
 - `forms.js` evaluates indexed sums from high and low words. Each constitutive input can carry
   a difference or an affinity as one form. `dual.js` differentiates scalar expressions in a
   fixed set of these local inputs using caller-owned registers.
-- `operator.js` compiles row scatters and input forms once. Bind the current steady and
-  storage slopes with real or complex weights, plus unweighted constraint slopes. The bound
-  operator owns its coefficients and can outlive the next bind. Its action contracts each form
-  before multiplying by its coefficient. Its adjoint reverses the maps and conjugates the weights.
-- `border.js` stores the expanded ragged blocks and border. The factorization promotes a
-  failed interior pivot's row and column together within a caller-set exchange budget. Each
-  split owns its block and Schur factors. Forward, transpose and adjoint solves share those
-  factors and check every row against the corresponding action.
+- `operator.js` compiles row scatters and input forms once, into flat index arrays and, per
+  exchange layout, the destination of every expanded entry. Binding fills the plan's one
+  coefficient array (imaginary parts only when a weight has one), so a later bind expires the
+  operator bound before. Its action contracts each form before multiplying by its coefficient,
+  keeping the roundings of the form, of that product and of the scatter. Its adjoint reverses the
+  maps and conjugates the weights. `solve` refines a (hi, lo) iterate against that action. It
+  stops on a forward estimate as well as on the rows, and returns its best iterate with the numbers
+  it measured and a reason. `plan.storage()` applies the storage part alone.
+- `border.js` lays out one exchange (interior, border, promoted slots) and holds its factor
+  storage, made once and refilled by each expansion. The interior is block LU with static pivots
+  and the reverse sweep. The border is a Schur complement formed beside the magnitudes it cancels.
+  The kernel measures the digits each pivot lost: a pivot that lost 14 exchanges its slot into the
+  border, and a factor still losing 15 is refused as singular. Forward, transpose and adjoint
+  solves share those factors.
 
 ## From a definition to a solution
 

@@ -110,7 +110,11 @@ test('dense equivalence to independent residual finite differences', () => {
     const v = floats([1, -2, 7, 5, -4, 8]);
     near(dense(op.expand()), oracle, 2e-10);
     near(op.apply(v, zeros(6)), product(oracle, v), 4e-10);
-    near(op.solve(product(oracle, v), zeros(6)), v, 4e-10);
+    const report = op.solve(product(oracle, v), zeros(6));
+    near(report.x, v, 4e-10);
+    // a well-conditioned fixture needs no refinement: a broken factor would hide behind it
+    assert.equal(report.steps, 0, `seed ${seed}`);
+    assert.equal(report.ok, true);
   }
 });
 
@@ -131,12 +135,14 @@ test('adjoint identity for real and complex weights over all rows', () => {
     const v = { re: draw(), im: draw() }, w = { re: draw(), im: draw() };
     const hw = op.applyH(w, pair(6));
     near(inner(hw, v), inner(w, op.apply(v, pair(6))), 3e-15);
-    const recovered = op.solveH(hw, pair(6));
+    const solvedH = op.solveH(hw, pair(6)), recovered = solvedH.x;
     near(recovered.re, w.re);
     near(recovered.im, w.im);
-    const transposed = op.solveT(op.applyT(v, pair(6)), pair(6));
+    const solvedT = op.solveT(op.applyT(v, pair(6)), pair(6)), transposed = solvedT.x;
     near(transposed.re, v.re);
     near(transposed.im, v.im);
+    assert.deepEqual([solvedH.steps, solvedT.steps], [0, 0]);
+    assert.equal(op.solve(op.apply(v, pair(6)), pair(6)).steps, 0);
     assert.equal(op.diagnostics.factorizations, 1);
   }
 });
@@ -160,22 +166,25 @@ test('cancellation in a stiff chain: difference action and refinement recover th
   near(op.apply(x, zeros(n)), rhs, 4e-16);
   const expanded = product(dense(op.expand()), x);
   assert.ok(expanded.some((v, k) => Math.abs(v - rhs[k]) > 1e-3));
-  assert.throws(() => op.solve(rhs, zeros(n), { maxSteps: 0 }), /refinement failed/);
-  near(op.solve(rhs, zeros(n), { rtol: 6e-16 }), x, 2e-15);
+  // the factor alone is 0.144 off in the level, which the rows cannot see but the forward estimate does
+  const raw = op.solve(rhs, zeros(n), { maxSteps: 0 });
+  assert.equal(raw.ok, false);
+  assert.ok(raw.forward > 1e-3);
+  near(op.solve(rhs, zeros(n), { xtol: 1e-15 }).x, x, 2e-15);
   assert.ok(op.diagnostics.refinementSteps > 0);
   // Move the chain entirely into D. An interior-only refinement check
   // would now accept the uncorrected answer with a reported zero residual.
   const bordered = compileOperator({ sizes: [0], border: n, J }).bind({ J: slopes });
-  assert.throws(() => bordered.solve(rhs, zeros(n), { maxSteps: 0 }), /refinement failed/);
-  near(bordered.solve(rhs, zeros(n), { rtol: 6e-16 }), x, 2e-15);
+  assert.equal(bordered.solve(rhs, zeros(n), { maxSteps: 0 }).ok, false);
+  near(bordered.solve(rhs, zeros(n), { xtol: 1e-15 }).x, x, 2e-15);
 });
 
 test('fold x²-p at the origin exchanges x and solves the tangent system', () => {
   const plan = compileOperator({ sizes: [1], border: 1, J: [entry(0, 0), entry(0, 1)], fixed: [entry(1, 0)] });
   const op = plan.bind({ J: [0, -1] });
   assert.throws(() => op.factor({ maxExchanges: 0 }), /interior factorization/);
-  near(op.factor().solve(floats([-3, 7]), zeros(2)), [7, 3], 0);
-  near(op.solveH(floats([7, -3]), zeros(2)), [3, 7], 0);
+  near(op.factor().solve(floats([-3, 7]), zeros(2)).x, [7, 3], 0);
+  near(op.solveH(floats([7, -3]), zeros(2)).x, [3, 7], 0);
   assert.deepEqual(op.diagnostics.exchanges, [0]);
   assert.equal(op.diagnostics.borderWidth, 2);
 });
@@ -193,8 +202,9 @@ test('law replacement moves the constraint and its RHS, preserves the physical b
   const expected = solveFlat(floats([1, 2, 0, 0, 1, 2, 3, -1, 0, 0, 1, 1, 1, 0, 0, 1]), rhs, zeros(4), 4);
   const forcing = plan.packRhs([3, 12345, -1, 4], [7], zeros(5));
   near(forcing, [3, 0, -1, 4, 7], 0);
-  const actual = op.solve(forcing, zeros(5));
+  const report = op.solve(forcing, zeros(5)), actual = report.x;
   near(actual, [...expected, expected[1]]);
+  assert.equal(report.steps, 0);
 });
 
 test('complex weights J+iωM match an independent real embedding of the dense complex solve', () => {
@@ -212,9 +222,10 @@ test('complex weights J+iωM match an independent real embedding of the dense co
   }
   const rhs = Float64Array.from({ length: N }, random(35));
   const expected = solveFlat(A, rhs, zeros(N), N);
-  const out = op.solve({ re: rhs.subarray(0, n), im: rhs.subarray(n) }, pair(n));
+  const report = op.solve({ re: rhs.subarray(0, n), im: rhs.subarray(n) }, pair(n)), out = report.x;
   near(out.re, expected.subarray(0, n), 1e-10);
   near(out.im, expected.subarray(n), 1e-10);
+  assert.equal(report.steps, 0);
 });
 
 test('snapshots, output aliasing, singular failures and locality checks', () => {
@@ -223,7 +234,7 @@ test('snapshots, output aliasing, singular failures and locality checks', () => 
   op.apply(v, v);
   J.fill(0);
   op.expand().A.B.fill(0);
-  near(op.solve(v, v), orig);
+  near(op.solve(v, v).x, orig);
   assert.throws(() => compileOperator({ sizes: [1, 0, 1], J: [entry(0, 1)] }), /nonlocal/);
   assert.throws(() => compileOperator({ sizes: [1], border: 1 }).bind().factor(), /singular Schur/);
 });
@@ -244,12 +255,13 @@ test('complex exchange inside a ragged block preserves row and column ordering',
   });
   const op = plan.bind({ J: [4, 1, 2, 5, 1, -1, 3, -4], b: [0, 0.75] });
   const v = { re: floats([1, 2, 4, 8]), im: floats([0.4, -1, 0, 1]) };
-  const rhs = op.apply(v, pair(4)), recovered = op.solve(rhs, pair(4));
+  const rhs = op.apply(v, pair(4)), solved = op.solve(rhs, pair(4)), recovered = solved.x;
   near(recovered.re, v.re);
   near(recovered.im, v.im);
-  const dual = op.solveH(op.applyH(v, pair(4)), pair(4));
+  const solvedH = op.solveH(op.applyH(v, pair(4)), pair(4)), dual = solvedH.x;
   near(dual.re, v.re);
   near(dual.im, v.im);
+  assert.deepEqual([solved.steps, solvedH.steps], [0, 0]);
   assert.deepEqual(op.diagnostics.exchanges, [2]);
 });
 

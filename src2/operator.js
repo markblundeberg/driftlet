@@ -1,25 +1,86 @@
-// compileOperator({sizes,border,J,M,fixed,laws}) resolves sparse row scatters
-// and input forms once. J, M and fixed contain {scatter,form} stencils. bind
-// snapshots one real coefficient per stencil (default 1), and real or [re,im]
-// weights a,b. Fixed terms, including tangents and auxiliary pins, have unit
-// pencil weight. A law {row,form} drops every contribution to that interior
-// row, pins x[row]-y there, and appends its form as the equation for y.
-// A law may instead supply forms[], with their slopes in bind({laws}) in
-// declaration order. The same plan can then bind a nonlinear total at new states.
-// packRhs(balance, targets, out) discards the old forcing, zeros each pin, and
-// appends the target RHS values. Call it per real/imaginary component.
+// The bordered operator: one set of terms, applied exactly and expanded into a factor.
 //
-// Public vectors are Float64Arrays or split {re,im} Float64Arrays of op.size.
-// apply, applyT and applyH contract the unexpanded forms, with optional low
-// words as their third argument. Matching solves share one factorization.
-// expand returns a writable snapshot. factor materializes the same terms and caches
-// its split. solve publishes only after checking rhs-apply(x) in every row:
-// |r_i| <= atol + rtol*max(|rhs_i|, sum of magnitudes scattered into i).
-// atol is in equation units. A stalled correction or exhausted budget throws.
-// Counters count attempted splits, actions (including residuals), and corrections.
-import { form, evaluateForm } from './forms.js';
-import { addTerm } from './kernels/sum.js';
-import { Border, pair } from './border.js';
+// compileOperator({sizes, border, J, M, fixed, laws}) → plan {size, bind, packRhs, storage}
+//   resolves sparse row scatters and input forms once, into flat index arrays. J, M and fixed
+//   contain {scatter, form} stencils. A law {row, form} (or {row, forms}) drops every
+//   contribution to that interior row, pins x[row] − y there, and appends its form(s) as the
+//   equation for its auxiliary y (laws' y follow the border, in declaration order). A row named
+//   by two laws, or outside the interior, is refused.
+// plan.bind({J, M, fixed, laws, a = 1, b = 0}) → operator
+//   snapshots one real coefficient per stencil (default 1) and real or [re, im] weights: a·J +
+//   b·M, with fixed terms (tangents, auxiliary pins) and laws at unit weight. Binding reuses the
+//   plan's storage, so it expires the operator bound before: any call on that one throws
+//   'operator: expired'. Compile the plan twice for two live operators.
+// plan.packRhs(balance, targets, out) discards the old forcing, zeros each pinned row and appends
+//   the targets. Call it per real/imaginary component.
+// plan.storage() → {size, bind({M})}: the storage part alone (M at unit weight, no fixed terms,
+//   laws or pins, rows replaced by a law left empty, as in the pencil), for stability's M·v. Its
+//   operators have apply, applyT and applyH only, and storage of their own.
+//
+// Public vectors are Float64Arrays or split {re, im} Float64Arrays of op.size.
+// apply, applyT, applyH(v, out, vLo) contract the unexpanded forms, with optional low words vLo;
+//   each form is a compensated sum, each term's coefficient × form keeps its product's rounding,
+//   and each row's scatter is compensated, rounded once into out.
+// expand() returns a plain writable snapshot of the blocks (no factor, no solve).
+// factor({maxExchanges = 4}) expands the same terms (each entry a compensated sum, rounded once)
+//   into block LU plus a Schur complement for the border. Every pivot's digits lost,
+//   log₁₀(Σ|terms it was formed from| / |pivot|), is measured. A pivot that cancelled to nothing,
+//   or lost 14 digits or more, exchanges its slot into the border; a later exchange that does not
+//   gain a digit is not made, unless the factor would otherwise be refused. A factor whose interior
+//   or Schur complement still loses 15 digits or more (an exact zero included) is refused with a
+//   thrown, labelled error: it is singular to working precision, and a consistent right-hand
+//   side would come back with an arbitrary null component.
+// solve, solveT, solveH(rhs, out, {rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo})
+//   → {ok, reason, steps, backward, forward, digitsLost, x: out}
+//   refine a (hi, lo) iterate against rhs − apply(x) over every row, border included:
+//   - backward: max over rows of (|r_i| − atol − floor·Σ|undifferenced terms|_i) / Σ|terms|_i,
+//     the residual beyond what the iterate handed back can represent, relative to the row's own
+//     terms: floor is 64ε² when lo is asked for (the pair), 2ε when not (a double vector, which no
+//     tighter test can be met by: a tie x₂ − x₃ = 0 misses by an ulp). The rows pass when
+//     backward ≤ rtol;
+//   - forward: |d|/|x| (max norms) for the correction d the factor gives at the returned
+//     iterate: an estimate of its relative error. With xtol finite it is measured even when the
+//     rows pass, at the cost of one more substitution, and the solve converges only once it is
+//     ≤ xtol: a componentwise residual can pass a wrong level (a stiff chain carrying a flux).
+//     Newton, which wants only a correction, can pass xtol: Infinity (the rows alone, no extra
+//     substitution; forward is then NaN where it was not measured), or a loose xtol, which
+//     catches a wrong level for one substitution.
+//   reason is 'converged' (ok), 'stalled' (rows passing, the forward estimate no longer halving;
+//   or rows failing, and neither the backward error falling nor the forward estimate halving) or
+//   'budget' (maxSteps corrections). Whatever the reason, out gets
+//   the best iterate (rows passing first, then the smaller forward, else the smaller backward),
+//   and lo, if given, its low word: x is out + lo. A law's y is set from x[row] exactly (its pin
+//   row is all y occurs in). steps counts the corrections applied. A solve
+//   throws only for non-finite values, a refused factor, or (solve alone) a nonzero rhs in a
+//   law-pinned row.
+// diagnostics: {factorizations, applies, refinementSteps, exchanges, borderWidth, fromRight,
+//   minPivotRatio, digitsLost, backward, forward}: counters since bind, the factor in hand, and the
+//   last solve's numbers (NaN before one).
+//
+// bind, factor, solve and apply allocate no arrays once the plan's storage exists (it is made on
+// first use, the imaginary parts on first complex use, a layout's factor storage on first use of
+// that exchange; a real operator never makes imaginary factor storage).
+import { form } from './forms.js';
+import { Layout, Border } from './border.js';
+import { modulus } from './kernels/blockTridiagonal.js';
+
+const SPLIT = 134217729; // 2^27 + 1, Dekker's split of a double into two 26-bit halves
+// The floor under each row's limit, per unit of its undifferenced terms: what the iterate handed
+// back can represent. A (hi, lo) pair: its own rounding. A double (no lo asked for): rounding the
+// pair to doubles moves a row by up to ε/2 of those terms, and the factor's own answer is within a
+// few ε: a tie x₂ − x₃ = 0 from two eliminations misses by an ulp.
+const FLOOR_PAIR = 64 * Number.EPSILON * Number.EPSILON, FLOOR_DOUBLE = 2 * Number.EPSILON;
+const EXCHANGE_DIGITS = 14; // a pivot keeping fewer than two digits moves its slot into the border
+const REFUSE_DIGITS = 15; // one within about 4.5ε of what formed it is rounding alone: singular
+const MAX_LAYOUTS = 5; // the base layout and the last four exchanges kept
+const UNIT = [1, 0];
+
+// The rounding of a product p = a·b (Dekker): a·b = p + productError(a, b, p) exactly.
+function productError(a, b, p) {
+  const ca = SPLIT * a, ah = ca - (ca - a), al = a - ah;
+  const cb = SPLIT * b, bh = cb - (cb - b), bl = b - bh;
+  return ((ah * bh - p) + ah * bl + al * bh) + al * bl;
+}
 
 function checkedForm(f, limit) {
   const copy = form(f.slots, f.weights);
@@ -29,14 +90,131 @@ function checkedForm(f, limit) {
 
 function weight(w) {
   if (typeof w === 'number') w = [w, 0];
-  if (w.length !== 2 || !Number.isFinite(w[0]) || !Number.isFinite(w[1])) {
+  if (w?.length !== 2 || !Number.isFinite(w[0]) || !Number.isFinite(w[1])) {
     throw new RangeError('operator: invalid pencil weight');
   }
   return w;
 }
 
+function vector(v, size, requireImaginary = false) {
+  const re = v?.re ?? v, im = v?.im;
+  if (!(re instanceof Float64Array) || re.length !== size ||
+      (im !== undefined && (!(im instanceof Float64Array) || im.length !== size)) ||
+      (requireImaginary && !im)) throw new RangeError('operator: incompatible vector');
+  return { re, im: im ?? null };
+}
+
+// hi + lo += Σ terms of [t0, t1) applied to v (+ vLo), real coefficients. Forward: forms read v,
+// scatters write rows; transposed (T and H alike): the other way round. With scale, also
+// scale_r += |w|·|term| and spread_r += |w|·|c|·Σ|form weight·v| (the term before its inputs cancel).
+function contractReal(P, t0, t1, coef, transposed, v, vLo, hi, lo, scale, spread) {
+  const inStart = transposed ? P.sStart : P.fStart, inSlot = transposed ? P.sSlot : P.fSlot;
+  const inW = transposed ? P.sW : P.fW, outStart = transposed ? P.fStart : P.sStart;
+  const outSlot = transposed ? P.fSlot : P.sSlot, outW = transposed ? P.fW : P.sW;
+  const measure = scale !== null;
+  for (let t = t0; t < t1; t++) {
+    const c = coef[t];
+    if (c === 0) continue;
+    // the form, compensated: h + l = Σ w·(v + vLo)
+    let h = 0, l = 0, g = 0;
+    for (let j = inStart[t], end = inStart[t + 1]; j < end; j++) {
+      const w = inW[j], k = inSlot[j], u = v[k], p = w * u, s = h + p, z = s - h;
+      l += (h - (s - z)) + (p - z);
+      if (w !== 1 && w !== -1) l += productError(w, u, p);
+      if (vLo !== null) l += w * vLo[k];
+      if (measure) g += Math.abs(p);
+      h = s;
+    }
+    // the term's value c·(h + l), keeping the product's rounding
+    const vh = c * h;
+    let vl = c * l;
+    if (c !== 1 && c !== -1) vl += productError(c, h, vh);
+    const size = measure ? Math.abs(vh) : 0, gross = measure ? Math.abs(c) * g : 0;
+    for (let j = outStart[t], end = outStart[t + 1]; j < end; j++) {
+      const r = outSlot[j], w = outW[j], a = hi[r], q = w * vh, s = a + q, z = s - a;
+      let e = (a - (s - z)) + (q - z) + w * vl;
+      if (w !== 1 && w !== -1) e += productError(w, vh, q);
+      lo[r] += e;
+      hi[r] = s;
+      if (measure) {
+        const aw = Math.abs(w);
+        scale[r] += aw * size;
+        spread[r] += aw * gross;
+      }
+    }
+  }
+}
+
+// The same with complex coefficients (conjugated for H) and v = vr + i·vi (vi may be null).
+function contractComplex(P, t0, t1, cre, cim, transposed, conj, vr, vi, vrLo, viLo, hr, hm, lr, lm, scale, spread) {
+  const inStart = transposed ? P.sStart : P.fStart, inSlot = transposed ? P.sSlot : P.fSlot;
+  const inW = transposed ? P.sW : P.fW, outStart = transposed ? P.fStart : P.sStart;
+  const outSlot = transposed ? P.fSlot : P.sSlot, outW = transposed ? P.fW : P.sW;
+  const measure = scale !== null;
+  for (let t = t0; t < t1; t++) {
+    const cr = cre[t], ci = conj ? -cim[t] : cim[t];
+    if (cr === 0 && ci === 0) continue;
+    let ah = 0, al = 0, ag = 0, bh = 0, bl = 0, bg = 0;
+    for (let j = inStart[t], end = inStart[t + 1]; j < end; j++) {
+      const w = inW[j], k = inSlot[j], unit = w === 1 || w === -1;
+      {
+        const u = vr[k], p = w * u, s = ah + p, z = s - ah;
+        al += (ah - (s - z)) + (p - z);
+        if (!unit) al += productError(w, u, p);
+        if (vrLo !== null) al += w * vrLo[k];
+        if (measure) ag += Math.abs(p);
+        ah = s;
+      }
+      if (vi !== null) {
+        const u = vi[k], p = w * u, s = bh + p, z = s - bh;
+        bl += (bh - (s - z)) + (p - z);
+        if (!unit) bl += productError(w, u, p);
+        if (viLo !== null) bl += w * viLo[k];
+        if (measure) bg += Math.abs(p);
+        bh = s;
+      }
+    }
+    // (cr + i·ci)(a + i·b): re = cr·a − ci·b, im = ci·a + cr·b, each with its roundings
+    let reH, reL, imH, imL;
+    {
+      const p1 = cr * ah, p2 = ci * bh, s = p1 - p2, z = s - p1;
+      reL = (p1 - (s - z)) + (-p2 - z) + productError(cr, ah, p1) - productError(ci, bh, p2) + cr * al - ci * bl;
+      reH = s;
+    }
+    {
+      const q1 = ci * ah, q2 = cr * bh, s = q1 + q2, z = s - q1;
+      imL = (q1 - (s - z)) + (q2 - z) + productError(ci, ah, q1) + productError(cr, bh, q2) + ci * al + cr * bl;
+      imH = s;
+    }
+    const size = measure ? Math.abs(reH) + Math.abs(imH) : 0;
+    const gross = measure ? (Math.abs(cr) + Math.abs(ci)) * (ag + bg) : 0;
+    for (let j = outStart[t], end = outStart[t + 1]; j < end; j++) {
+      const r = outSlot[j], w = outW[j], unit = w === 1 || w === -1;
+      {
+        const a = hr[r], q = w * reH, s = a + q, z = s - a;
+        let e = (a - (s - z)) + (q - z) + w * reL;
+        if (!unit) e += productError(w, reH, q);
+        lr[r] += e;
+        hr[r] = s;
+      }
+      {
+        const a = hm[r], q = w * imH, s = a + q, z = s - a;
+        let e = (a - (s - z)) + (q - z) + w * imL;
+        if (!unit) e += productError(w, imH, q);
+        lm[r] += e;
+        hm[r] = s;
+      }
+      if (measure) {
+        const aw = Math.abs(w);
+        scale[r] += aw * size;
+        spread[r] += aw * gross;
+      }
+    }
+  }
+}
+
 export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [], laws = [] }) {
-  if (!sizes.length || !Number.isSafeInteger(border) || border < 0) throw new RangeError('operator: invalid layout');
+  if (!sizes?.length || !Number.isSafeInteger(border) || border < 0) throw new RangeError('operator: invalid layout');
   for (const m of sizes) if (!Number.isSafeInteger(m) || m < 0 || m > 0x7fffffff) throw new RangeError('operator: invalid block width');
   sizes = Int32Array.from(sizes);
   const interior = sizes.reduce((n, m) => n + m, 0);
@@ -48,16 +226,17 @@ export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [],
     node.fill(j, base, base + sizes[j]);
     base += sizes[j];
   }
-  const replaced = new Set();
+  const replaced = new Uint8Array(size), replacedRows = [];
   for (const { row } of laws) {
-    if (!Number.isInteger(row) || row < 0 || row >= interior || replaced.has(row)) {
+    if (!Number.isInteger(row) || row < 0 || row >= interior || replaced[row]) {
       throw new RangeError('operator: invalid or duplicate law row');
     }
-    replaced.add(row);
+    replaced[row] = 1;
+    replacedRows.push(row);
   }
 
-  const terms = [];
-  const counts = [J.length, M.length, fixed.length, 0];
+  // terms in order: J, M, fixed, law forms, pins
+  const scatters = [], inputs = [];
   for (const group of [J, M, fixed]) {
     for (const stencil of group) {
       const input = checkedForm(stencil.form, physical);
@@ -65,7 +244,7 @@ export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [],
       const rows = [], weights = [];
       for (let j = 0; j < scatter.slots.length; j++) {
         const r = scatter.slots[j];
-        if (replaced.has(r)) continue;
+        if (replaced[r]) continue;
         if (r < interior) {
           for (const c of input.slots) {
             if (c < interior && Math.abs(node[r] - node[c]) > 1) throw new RangeError('operator: nonlocal interior entry');
@@ -74,226 +253,514 @@ export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [],
         rows.push(r);
         weights.push(scatter.weights[j]);
       }
-      terms.push({ scatter: form(rows, weights), form: input });
+      scatters.push([rows, weights]);
+      inputs.push(input);
     }
   }
-  const pins = [];
+  let lawForms = 0;
   for (let i = 0; i < laws.length; i++) {
-    const { row } = laws[i], y = physical + i;
-    const inputs = laws[i].forms ?? [laws[i].form];
-    for (const input of inputs) {
-      terms.push({ scatter: form([y], [1]), form: checkedForm(input, physical) });
-      counts[3]++;
+    for (const input of laws[i].forms ?? [laws[i].form]) {
+      scatters.push([[physical + i], [1]]);
+      inputs.push(checkedForm(input, physical));
+      lawForms++;
     }
-    pins.push({ scatter: form([row], [1]), form: form([row, y], [1, -1]) });
   }
-  for (const pin of pins) terms.push(pin);
+  for (let i = 0; i < laws.length; i++) {
+    scatters.push([[laws[i].row], [1]]);
+    inputs.push(form([laws[i].row, physical + i], [1, -1]));
+  }
+
+  const T = inputs.length;
+  const fStart = new Int32Array(T + 1), sStart = new Int32Array(T + 1), eStart = new Int32Array(T + 1);
+  for (let t = 0; t < T; t++) {
+    fStart[t + 1] = fStart[t] + inputs[t].slots.length;
+    sStart[t + 1] = sStart[t] + scatters[t][0].length;
+    eStart[t + 1] = eStart[t] + inputs[t].slots.length * scatters[t][0].length;
+  }
+  const fSlot = new Int32Array(fStart[T]), fW = new Float64Array(fStart[T]);
+  const sSlot = new Int32Array(sStart[T]), sW = new Float64Array(sStart[T]), eW = new Float64Array(eStart[T]);
+  for (let t = 0; t < T; t++) {
+    fSlot.set(inputs[t].slots, fStart[t]);
+    fW.set(inputs[t].weights, fStart[t]);
+    sSlot.set(scatters[t][0], sStart[t]);
+    sW.set(scatters[t][1], sStart[t]);
+    let e = eStart[t];
+    for (let j = sStart[t]; j < sStart[t + 1]; j++) for (let k = fStart[t]; k < fStart[t + 1]; k++) eW[e++] = sW[j] * fW[k];
+  }
+  const gM = J.length, gF = gM + M.length, gL = gF + fixed.length, gP = gL + lawForms;
+  const P = {
+    sizes, size, physical, T, gM, gF, gL, gP, counts: [J.length, M.length, fixed.length, lawForms],
+    fStart, fSlot, fW, sStart, sSlot, sW, eStart, eW, nE: eStart[T], replacedRows: Int32Array.from(replacedRows),
+  };
+  const core = makeCore(P);
 
   function packRhs(balance, targets, out) {
-    if (balance.length !== physical || targets.length !== replaced.size || out.length !== size) {
+    if (balance.length !== physical || targets.length !== laws.length || out.length !== size) {
       throw new RangeError('operator: incompatible RHS lengths');
     }
     out.set(balance);
     out.set(targets, physical);
-    for (const r of replaced) out[r] = 0;
+    for (const r of replacedRows) out[r] = 0;
     return out;
   }
-
-  function bind({ J, M, fixed, laws, a = 1, b = 0 } = {}) {
-    const coefficients = pair(terms.length);
-    coefficients.re.fill(1);
-    const groups = [J, M, fixed, laws], weights = [weight(a), weight(b), [1, 0], [1, 0]];
-    let k = 0;
-    for (let g = 0; g < groups.length; g++) {
-      const group = groups[g];
-      if (group !== undefined && group.length !== counts[g]) throw new RangeError('operator: coefficient count');
-      for (let j = 0; j < counts[g]; j++, k++) {
-        const v = group === undefined ? 1 : group[j];
-        if (!Number.isFinite(v)) throw new RangeError('operator: nonfinite coefficient');
-        coefficients.re[k] = v * weights[g][0];
-        coefficients.im[k] = v * weights[g][1];
-        if (!Number.isFinite(coefficients.re[k]) || !Number.isFinite(coefficients.im[k])) {
-          throw new RangeError('operator: coefficient overflow');
-        }
-      }
-    }
-    return bound(sizes, size, terms, coefficients);
-  }
-  return { size, bind, packRhs };
+  return Object.freeze({ size, bind: core.bind, packRhs, storage: () => storagePlan(P) });
 }
 
-function bound(sizes, size, terms, coefficients) {
-  const complex = coefficients.im.some(x => x !== 0);
-  const acc = new Float64Array(2), action = pair(size), scale = new Float64Array(size);
-  const actionLo = pair(size);
-  const counts = { factorizations: 0, applies: 0, refinementSteps: 0 };
-  const exchanges = [];
-  let split, lastResidual = NaN;
+class Operator {
+  #core;
+  #generation;
+  constructor(core, generation) {
+    this.#core = core;
+    this.#generation = generation;
+    this.size = core.size;
+    this.complex = core.ws.complex;
+    Object.freeze(this);
+  }
+  #live() {
+    if (this.#core.ws.generation !== this.#generation) throw new Error('operator: expired (its plan was bound again)');
+    return this.#core;
+  }
+  factor(options) {
+    this.#live().factor(options);
+    return this;
+  }
+  solve(rhs, out, options) { return this.#live().solve(rhs, out, 0, options); }
+  solveT(rhs, out, options) { return this.#live().solve(rhs, out, 1, options); }
+  solveH(rhs, out, options) { return this.#live().solve(rhs, out, 2, options); }
+  apply(v, out, lo) { return this.#live().apply(v, out, lo, 0); }
+  applyT(v, out, lo) { return this.#live().apply(v, out, lo, 1); }
+  applyH(v, out, lo) { return this.#live().apply(v, out, lo, 2); }
+  expand() { return this.#live().expand(); }
+  get diagnostics() { return this.#live().diagnostics(); }
+}
 
-  function vector(v, requireImaginary = false) {
-    const re = v?.re ?? v, im = v?.im;
-    if (!(re instanceof Float64Array) || re.length !== size ||
-        (im !== undefined && (!(im instanceof Float64Array) || im.length !== size)) ||
-        (requireImaginary && !im)) throw new RangeError('operator: incompatible vector');
-    return { re, im };
+function makeCore(P) {
+  const { size, T } = P;
+  const ws = {
+    generation: 0, complex: false, coefRe: new Float64Array(T), coefIm: null, split: null,
+    exchanges: [], counts: { factorizations: 0, applies: 0, refinementSteps: 0 },
+    digitsLost: NaN, backward: NaN, forward: NaN,
+  };
+
+  // work vectors, made on first use; their imaginary parts on first complex use
+  const names = ['hi', 'lo', 'r', 'x', 'xl', 'd', 'bx', 'bxl'];
+  let V = null;
+  function buffers(imaginary) {
+    if (!V) {
+      V = { scale: new Float64Array(size), spread: new Float64Array(size) };
+      for (const k of names) V[k] = { re: new Float64Array(size), im: null };
+    }
+    if (imaginary && !V.hi.im) for (const k of names) V[k].im = new Float64Array(size);
+    return V;
   }
 
-  function scatterAdd(hi, lo, row, weight, value) {
-    acc[0] = hi[row];
-    acc[1] = lo[row];
-    addTerm(acc, weight, value, 0);
-    hi[row] = acc[0];
-    lo[row] = acc[1];
-  }
-
-  function contract(v, mode, measure, low) {
-    counts.applies++;
-    action.re.fill(0);
-    action.im.fill(0);
-    actionLo.re.fill(0);
-    actionLo.im.fill(0);
-    const imaginary = complex || !!v.im;
-    if (measure) scale.fill(0);
-    for (let t = 0; t < terms.length; t++) {
-      const cr = coefficients.re[t], ci = mode === 'H' ? -coefficients.im[t] : coefficients.im[t];
-      if (cr === 0 && ci === 0) continue;
-      const term = terms[t];
-      const input = mode ? term.scatter : term.form;
-      const scatter = mode ? term.form : term.scatter;
-      const vr = evaluateForm(input, v.re, low?.re, acc);
-      const vi = v.im ? evaluateForm(input, v.im, low?.im, acc) : 0;
-      const re = cr * vr - ci * vi, im = ci * vr + cr * vi;
-      const magnitude = measure ? Math.hypot(re, im) : 0;
-      for (let j = 0; j < scatter.slots.length; j++) {
-        const r = scatter.slots[j], w = scatter.weights[j];
-        scatterAdd(action.re, actionLo.re, r, w, re);
-        if (imaginary) scatterAdd(action.im, actionLo.im, r, w, im);
-        if (measure) scale[r] += Math.abs(w) * magnitude;
+  // factor storage per exchange layout: the destination of every expansion entry, and a Border
+  const layouts = new Map();
+  function layoutFor(promoted) {
+    const key = promoted.join(',');
+    let entry = layouts.get(key);
+    if (!entry) {
+      if (layouts.size >= MAX_LAYOUTS) {
+        for (const k of layouts.keys()) if (k !== '') { layouts.delete(k); break; }
       }
+      const layout = new Layout(P.sizes, size, promoted), dest = new Int32Array(P.nE);
+      const { sStart, sSlot, fStart, fSlot } = P;
+      let e = 0;
+      for (let t = 0; t < T; t++) {
+        for (let j = sStart[t]; j < sStart[t + 1]; j++) {
+          for (let k = fStart[t]; k < fStart[t + 1]; k++) dest[e++] = layout.dest(sSlot[j], fSlot[k]);
+        }
+      }
+      entry = { layout, dest, real: null, complex: null };
+      layouts.set(key, entry);
     }
-    for (let r = 0; r < size; r++) {
-      action.re[r] += actionLo.re[r];
-      if (imaginary) action.im[r] += actionLo.im[r];
-    }
+    const kind = ws.complex ? 'complex' : 'real';
+    entry[kind] ??= new Border(entry.layout, ws.complex);
+    return { entry, border: entry[kind] };
   }
 
-  function apply(v, out, mode, vLo) {
-    const x = vector(v), dst = vector(out, complex || !!x.im);
-    const low = vLo && vector(vLo);
-    if (low?.im && !x.im) throw new RangeError('operator: imaginary low word needs an imaginary high word');
-    contract(x, mode, false, low);
-    dst.re.set(action.re);
-    if (dst.im) dst.im.set(action.im);
-    return out;
-  }
-
-  function expand(promoted) {
-    const matrix = new Border(sizes, size, promoted, complex);
-    for (let t = 0; t < terms.length; t++) {
-      const { scatter, form } = terms[t];
-      for (let j = 0; j < scatter.slots.length; j++) {
-        for (let k = 0; k < form.slots.length; k++) {
-          const w = scatter.weights[j] * form.weights[k];
-          matrix.add(scatter.slots[j], form.slots[k], coefficients.re[t] * w, coefficients.im[t] * w);
+  // the same terms into a layout's store, each entry a compensated sum rounded once
+  function expandInto(F, dest) {
+    F.clear();
+    const { re, reLo, im, imLo } = F, { eStart, eW } = P;
+    const cr = ws.coefRe, ci = ws.complex ? ws.coefIm : null;
+    for (let t = 0; t < T; t++) {
+      const c = cr[t], d = ci !== null ? ci[t] : 0;
+      if (c === 0 && d === 0) continue;
+      for (let e = eStart[t], end = eStart[t + 1]; e < end; e++) {
+        const w = eW[e], at = dest[e], unit = w === 1 || w === -1;
+        if (c !== 0) {
+          const p = c * w, a = re[at], s = a + p, z = s - a;
+          let err = (a - (s - z)) + (p - z);
+          if (!unit) err += productError(c, w, p);
+          re[at] = s;
+          reLo[at] += err;
+        }
+        if (d !== 0) {
+          const p = d * w, a = im[at], s = a + p, z = s - a;
+          let err = (a - (s - z)) + (p - z);
+          if (!unit) err += productError(d, w, p);
+          im[at] = s;
+          imLo[at] += err;
         }
       }
     }
-    return matrix;
+    F.fold();
   }
 
   function factor({ maxExchanges = 4 } = {}) {
-    if (split) return api;
     if (!Number.isSafeInteger(maxExchanges) || maxExchanges < 0) throw new RangeError('operator: invalid exchange budget');
-    const promoted = new Set();
-    exchanges.length = 0;
+    if (ws.split) return;
+    const promoted = [];
+    ws.exchanges.length = 0;
+    let previous = Infinity;
     for (;;) {
-      const candidate = expand(promoted);
-      counts.factorizations++;
+      const { entry, border: F } = layoutFor(promoted), A = F.A, order = entry.layout.order;
+      expandInto(F, entry.dest);
+      ws.counts.factorizations++;
+      let failure = null;
       try {
-        candidate.A.factor();
+        A.factor();
       } catch (cause) {
-        const A = candidate.A;
-        if (!(A.singularBlock >= 0) || promoted.size >= maxExchanges) {
-          throw new Error('operator: interior factorization failed', { cause });
-        }
-        const slot = candidate.order[A.offX[A.singularBlock] + A.singularColumn];
-        promoted.add(slot);
-        exchanges.push(slot);
+        failure = cause;
+      }
+      const digits = failure ? Infinity : A.digitsLost;
+      const block = failure ? A.singularBlock : A.worstBlock, column = failure ? A.singularColumn : A.worstColumn;
+      const slot = block >= 0 ? order[A.offX[block] + column] : -1;
+      const gains = digits >= REFUSE_DIGITS || (digits >= EXCHANGE_DIGITS && digits <= previous - 1);
+      if (gains && slot >= 0 && promoted.length < maxExchanges) {
+        promoted.push(slot);
+        ws.exchanges.push(slot);
+        previous = digits;
         continue;
       }
+      if (digits >= REFUSE_DIGITS) {
+        const lost = failure ? 'a singular block' : `${digits.toFixed(1)} digits lost`;
+        throw new Error(`operator: interior factorization failed: ${lost} at slot ${slot}, after ${promoted.length} exchanges`,
+          failure ? { cause: failure } : undefined);
+      }
       try {
-        candidate.factorBorder();
+        F.factorBorder();
       } catch (cause) {
         throw new Error('operator: singular Schur complement', { cause });
       }
-      split = candidate;
-      return api;
+      if (F.schurDigits >= REFUSE_DIGITS) {
+        throw new Error(`operator: singular Schur complement: ${F.schurDigits.toFixed(1)} digits lost`);
+      }
+      ws.split = F;
+      ws.digitsLost = Math.max(digits, F.schurDigits);
+      return;
     }
   }
 
-  const residual = pair(size), x = pair(size), correction = pair(size);
-  const realX = { re: x.re };
-  function substitute(rhs, out, mode, imaginary) {
-    if (mode) split.solveReverse(rhs, out, mode === 'H', imaginary);
-    else split.solve(rhs, out, imaginary);
-  }
-  function solve(rhs, out, mode, { rtol = 1e-13, atol = 0, maxSteps = 8 } = {}) {
-    const src = vector(rhs), dst = vector(out, complex || !!src.im);
-    if (!Number.isFinite(rtol) || rtol < 0 || !Number.isFinite(atol) || atol < 0 ||
-        !Number.isSafeInteger(maxSteps) || maxSteps < 0) throw new RangeError('operator: invalid refinement options');
-    lastResidual = NaN;
-    factor();
-    residual.re.set(src.re);
-    if (src.im) residual.im.set(src.im);
-    else residual.im.fill(0);
-    const imaginary = complex || !!src.im;
-    substitute(residual, x, mode, imaginary);
-    let previous = Infinity;
-    for (let step = 0; ; step++) {
-      contract(imaginary ? x : realX, mode, true);
-      let error = 0, norm = 0;
-      for (let k = 0; k < size; k++) {
-        residual.re[k] = src.re[k] - action.re[k];
-        residual.im[k] = (src.im ? src.im[k] : 0) - action.im[k];
-        const r = Math.hypot(residual.re[k], residual.im[k]);
-        if (!Number.isFinite(scale[k])) throw new Error('operator: nonfinite solve scale');
-        const limit = atol + rtol * Math.max(scale[k], Math.hypot(src.re[k], src.im ? src.im[k] : 0));
-        norm = Math.max(norm, r);
-        error = Math.max(error, r === 0 ? 0 : r / limit);
-      }
-      lastResidual = norm;
-      if (!Number.isFinite(norm)) throw new Error('operator: nonfinite solve residual');
-      if (error <= 1) break;
-      const progress = Number.isFinite(error) ? error : norm;
-      if (step >= maxSteps || (step && !(progress < previous))) {
-        throw new Error(`operator: refinement failed at step ${step}, residual ${norm}`);
-      }
-      previous = progress;
-      substitute(residual, correction, mode, imaginary);
-      counts.refinementSteps++;
-      for (let k = 0; k < size; k++) {
-        x.re[k] += correction.re[k];
-        x.im[k] += correction.im[k];
-      }
+  // hi + lo = op(v + vLo), with scale and spread when measuring
+  function act(v, vLo, mode, measure, imaginary) {
+    ws.counts.applies++;
+    const b = buffers(imaginary), { hi, lo } = b;
+    hi.re.fill(0);
+    lo.re.fill(0);
+    if (imaginary) {
+      hi.im.fill(0);
+      lo.im.fill(0);
     }
-    dst.re.set(x.re);
-    if (dst.im) dst.im.set(x.im);
+    const scale = measure ? b.scale : null, spread = measure ? b.spread : null;
+    if (measure) {
+      scale.fill(0);
+      spread.fill(0);
+    }
+    if (!ws.complex) {
+      contractReal(P, 0, T, ws.coefRe, mode !== 0, v.re, vLo?.re ?? null, hi.re, lo.re, scale, spread);
+      if (imaginary && v.im) contractReal(P, 0, T, ws.coefRe, mode !== 0, v.im, vLo?.im ?? null, hi.im, lo.im, scale, spread);
+    } else {
+      contractComplex(P, 0, T, ws.coefRe, ws.coefIm, mode !== 0, mode === 2, v.re, v.im ?? null,
+        vLo?.re ?? null, vLo?.im ?? null, hi.re, hi.im, lo.re, lo.im, scale, spread);
+    }
+  }
+
+  function apply(v, out, vLo, mode) {
+    const x = vector(v, size), dst = vector(out, size, ws.complex || !!x.im);
+    const low = vLo === undefined || vLo === null ? null : vector(vLo, size);
+    if (low?.im && !x.im) throw new RangeError('operator: imaginary low word needs an imaginary high word');
+    const imaginary = ws.complex || !!x.im;
+    act(x, low, mode, false, imaginary);
+    const { hi, lo } = V;
+    for (let k = 0; k < size; k++) dst.re[k] = hi.re[k] + lo.re[k];
+    if (dst.im) {
+      if (imaginary) for (let k = 0; k < size; k++) dst.im[k] = hi.im[k] + lo.im[k];
+      else dst.im.fill(0);
+    }
     return out;
   }
 
-  const api = {
-    size, complex, factor,
-    solve: (rhs, out, options) => solve(rhs, out, null, options),
-    solveT: (rhs, out, options) => solve(rhs, out, 'T', options),
-    solveH: (rhs, out, options) => solve(rhs, out, 'H', options),
-    apply: (v, out, lo) => apply(v, out, null, lo),
-    applyT: (v, out, lo) => apply(v, out, 'T', lo),
-    applyH: (v, out, lo) => apply(v, out, 'H', lo),
-    expand: () => expand(new Set()),
-    get diagnostics() {
-      return { ...counts, exchanges: [...exchanges], lastResidual,
-        borderWidth: split?.h, fromRight: split?.A.fromRight, minPivotRatio: split?.A.minPivotRatio };
+  // r = rhs − op(x + xl); returns the backward error (see the head). (rhs − hi is exact where it
+  // matters, by Sterbenz's lemma: elsewhere the residual is half the rhs or more, and its rounding
+  // below its own ulp.)
+  function measure(x, xl, mode, src, imaginary, atol, floor) {
+    act(x, xl, mode, true, imaginary);
+    const { hi, lo, r, scale, spread } = V, MAX = Number.MAX_VALUE;
+    let beta = 0;
+    for (let k = 0; k < size; k++) {
+      const rr = (src.re[k] - hi.re[k]) - lo.re[k];
+      let ri = 0;
+      r.re[k] = rr;
+      if (imaginary) {
+        ri = ((src.im ? src.im[k] : 0) - hi.im[k]) - lo.im[k];
+        r.im[k] = ri;
+      }
+      const mag = imaginary ? modulus(rr, ri) : Math.abs(rr);
+      if (!(mag <= MAX && scale[k] <= MAX && spread[k] <= MAX)) throw new Error('operator: nonfinite solve residual');
+      const excess = mag - atol - floor * spread[k];
+      if (excess > 0) {
+        const relative = excess / scale[k]; // (no terms in the row at all: Infinity)
+        if (!(relative <= beta)) beta = relative;
+      }
+    }
+    return beta;
+  }
+
+  // max |d| / max |x|, refusing a non-finite correction
+  function ratio(d, x, imaginary) {
+    let dm = 0, xm = 0;
+    for (let k = 0; k < size; k++) {
+      const dv = imaginary ? modulus(d.re[k], d.im[k]) : Math.abs(d.re[k]);
+      const xv = imaginary ? modulus(x.re[k], x.im[k]) : Math.abs(x.re[k]);
+      if (!(dv <= Number.MAX_VALUE)) throw new Error('operator: nonfinite correction');
+      if (dv > dm) dm = dv;
+      if (xv > xm) xm = xv;
+    }
+    return xm > 0 ? dm / xm : dm > 0 ? Infinity : 0;
+  }
+
+  // x + xl += d, the pair renormalised (TwoSum)
+  function accumulate(hi, lo, d) {
+    for (let k = 0; k < size; k++) {
+      const a = hi[k], b = d[k], s = a + b, z = s - a, e = (a - (s - z)) + (b - z);
+      const l = lo[k] + e, h = s + l;
+      hi[k] = h;
+      lo[k] = l - (h - s);
+    }
+  }
+
+  // A law's y occurs in its pin row alone (no form reaches past the physical slots), so the pin
+  // x_row − y = 0 only evaluates y: set it from x_row, pair and all, and the row holds exactly.
+  function pin(x, xl, imaginary) {
+    const rows = P.replacedRows;
+    for (let i = 0; i < rows.length; i++) {
+      const y = P.physical + i, row = rows[i];
+      x.re[y] = x.re[row];
+      xl.re[y] = xl.re[row];
+      if (imaginary) {
+        x.im[y] = x.im[row];
+        xl.im[y] = xl.im[row];
+      }
+    }
+  }
+
+  function substitute(rhs, out, mode, imaginary) {
+    if (mode) ws.split.solveReverse(rhs, out, mode === 2, imaginary);
+    else ws.split.solve(rhs, out, imaginary);
+  }
+
+  function publish(from, fromLo, dst, dstLo, imaginary) {
+    dst.re.set(from.re);
+    if (dst.im) {
+      if (imaginary) dst.im.set(from.im);
+      else dst.im.fill(0);
+    }
+    if (dstLo) {
+      dstLo.re.set(fromLo.re);
+      if (dstLo.im) {
+        if (imaginary) dstLo.im.set(fromLo.im);
+        else dstLo.im.fill(0);
+      }
+    }
+  }
+
+  function solve(rhs, out, mode, options = {}) {
+    const { rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo } = options;
+    if (!Number.isFinite(rtol) || rtol < 0 || !Number.isFinite(atol) || atol < 0 || !(xtol >= 0) ||
+        !Number.isSafeInteger(maxSteps) || maxSteps < 0) throw new RangeError('operator: invalid refinement options');
+    const src = vector(rhs, size), dst = vector(out, size, ws.complex || !!src.im);
+    const dstLo = lo === undefined ? null : vector(lo, size, !!dst.im);
+    if (mode === 0) {
+      for (const row of P.replacedRows) {
+        if (src.re[row] !== 0 || (src.im && src.im[row] !== 0)) {
+          throw new RangeError(`operator: law-pinned row ${row} needs a zero right-hand side (packRhs zeros it)`);
+        }
+      }
+    }
+    factor();
+    const imaginary = ws.complex || !!src.im, floor = dstLo ? FLOOR_PAIR : FLOOR_DOUBLE;
+    const { r, x, xl, d, bx, bxl } = buffers(imaginary);
+    r.re.set(src.re);
+    if (imaginary) {
+      if (src.im) r.im.set(src.im);
+      else r.im.fill(0);
+    }
+    substitute(r, x, mode, imaginary);
+    xl.re.fill(0);
+    if (imaginary) xl.im.fill(0);
+    if (mode === 0) pin(x, xl, imaginary);
+    // best: 0 none yet, 1 the current iterate, 2 the copy in bx
+    let steps = 0, previousBeta = Infinity, previousPhi = Infinity;
+    let best = 0, bestPass = false, bestBeta = Infinity, bestPhi = Infinity;
+    for (;;) {
+      const beta = measure(x, xl, mode, src, imaginary, atol, floor), pass = beta <= rtol;
+      let phi = NaN;
+      if (!pass || xtol < Infinity) {
+        substitute(r, d, mode, imaginary);
+        phi = ratio(d, x, imaginary);
+      }
+      if (best === 0 || (pass && !bestPass) || (pass === bestPass && (pass ? phi < bestPhi : beta < bestBeta))) {
+        best = 1;
+        bestPass = pass;
+        bestBeta = beta;
+        bestPhi = phi;
+      }
+      let reason = null;
+      if (pass && !(phi > xtol)) reason = 'converged';
+      else if (steps > 0 && !(pass ? phi <= 0.5 * previousPhi : beta < previousBeta || phi <= 0.5 * previousPhi)) reason = 'stalled';
+      else if (steps >= maxSteps) reason = 'budget';
+      if (reason !== null) {
+        if (best === 1) publish(x, xl, dst, dstLo, imaginary);
+        else publish(bx, bxl, dst, dstLo, imaginary);
+        ws.backward = bestBeta;
+        ws.forward = bestPhi;
+        return { ok: reason === 'converged', reason, steps, backward: bestBeta, forward: bestPhi, digitsLost: ws.digitsLost, x: out };
+      }
+      if (best === 1) {
+        bx.re.set(x.re);
+        bxl.re.set(xl.re);
+        if (imaginary) {
+          bx.im.set(x.im);
+          bxl.im.set(xl.im);
+        }
+        best = 2;
+      }
+      accumulate(x.re, xl.re, d.re);
+      if (imaginary) accumulate(x.im, xl.im, d.im);
+      if (mode === 0) pin(x, xl, imaginary);
+      steps++;
+      ws.counts.refinementSteps++;
+      previousBeta = beta;
+      previousPhi = phi;
+    }
+  }
+
+  function expand() {
+    const { entry, border: F } = layoutFor([]);
+    expandInto(F, entry.dest);
+    const L = entry.layout, b = L.blocks, K = F.A;
+    const A = {
+      n: L.widths.length, sizes: Int32Array.from(b.sizes), offA: Int32Array.from(b.offA),
+      offB: Int32Array.from(b.offB), offC: Int32Array.from(b.offC), offX: Int32Array.from(b.offX),
+    };
+    for (const k of ws.complex ? ['Ar', 'Ai', 'Br', 'Bi', 'Cr', 'Ci'] : ['A', 'B', 'C']) A[k] = Float64Array.from(K[k]);
+    const copy = p => ({ re: Float64Array.from(p.re), im: p.im ? Float64Array.from(p.im) : new Float64Array(p.re.length) });
+    return { n: L.n, h: L.h, order: Int32Array.from(L.order), A, B: copy(F.B), C: copy(F.C), D: copy(F.D) };
+  }
+
+  function diagnostics() {
+    const split = ws.split;
+    return {
+      ...ws.counts, exchanges: [...ws.exchanges], borderWidth: split?.h, fromRight: split?.A.fromRight,
+      minPivotRatio: split?.A.minPivotRatio, digitsLost: ws.digitsLost, backward: ws.backward, forward: ws.forward,
+    };
+  }
+
+  const core = { size, ws, factor, solve, apply, expand, diagnostics, bind: null };
+
+  core.bind = function bind({ J, M, fixed, laws, a = 1, b = 0 } = {}) {
+    const groups = [J, M, fixed, laws], starts = [0, P.gM, P.gF, P.gL];
+    const weights = [weight(a), weight(b), UNIT, UNIT];
+    for (let g = 0; g < 4; g++) {
+      if (groups[g] !== undefined && groups[g].length !== P.counts[g]) throw new RangeError('operator: coefficient count');
+    }
+    // the operator bound before expires here, even if this bind then fails
+    ws.generation++;
+    ws.split = null;
+    ws.exchanges.length = 0;
+    ws.counts.factorizations = ws.counts.applies = ws.counts.refinementSteps = 0;
+    ws.digitsLost = ws.backward = ws.forward = NaN;
+    const imaginaryWeights = weights[0][1] !== 0 || weights[1][1] !== 0;
+    if (imaginaryWeights) ws.coefIm ??= new Float64Array(T);
+    const { coefRe, coefIm } = ws;
+    let complex = false;
+    for (let g = 0; g < 4; g++) {
+      const group = groups[g], [wr, wi] = weights[g];
+      for (let j = 0, k = starts[g]; j < P.counts[g]; j++, k++) {
+        const v = group === undefined ? 1 : group[j];
+        if (!Number.isFinite(v)) throw new RangeError('operator: nonfinite coefficient');
+        coefRe[k] = v * wr;
+        if (!Number.isFinite(coefRe[k])) throw new RangeError('operator: coefficient overflow');
+        if (imaginaryWeights) {
+          coefIm[k] = v * wi;
+          if (!Number.isFinite(coefIm[k])) throw new RangeError('operator: coefficient overflow');
+          if (coefIm[k] !== 0) complex = true;
+        }
+      }
+    }
+    coefRe.fill(1, P.gP);
+    if (imaginaryWeights) coefIm.fill(0, P.gP);
+    ws.complex = complex;
+    return new Operator(core, ws.generation);
+  };
+  return core;
+}
+
+class StorageOperator {
+  #plan;
+  #generation;
+  constructor(plan, generation) {
+    this.#plan = plan;
+    this.#generation = generation;
+    this.size = plan.size;
+    this.complex = false;
+    Object.freeze(this);
+  }
+  #live() {
+    if (this.#plan.generation !== this.#generation) throw new Error('operator: expired (its plan was bound again)');
+    return this.#plan;
+  }
+  apply(v, out, lo) { return this.#live().apply(v, out, lo, false); }
+  applyT(v, out, lo) { return this.#live().apply(v, out, lo, true); }
+  applyH(v, out, lo) { return this.#live().apply(v, out, lo, true); }
+}
+
+// The M terms alone, over the same flat arrays: rows replaced by laws were dropped from their
+// scatters at compile, so this is the pencil's own storage part.
+function storagePlan(P) {
+  const { size, gM, gF } = P, count = gF - gM, coef = new Float64Array(gF);
+  let hi = null, lo = null;
+  function part(v, vLo, dst, transposed) {
+    hi ??= new Float64Array(size);
+    lo ??= new Float64Array(size);
+    hi.fill(0);
+    lo.fill(0);
+    contractReal(P, gM, gF, coef, transposed, v, vLo, hi, lo, null, null);
+    for (let k = 0; k < size; k++) dst[k] = hi[k] + lo[k];
+  }
+  const plan = {
+    size, generation: 0,
+    apply(v, out, vLo, transposed) {
+      const x = vector(v, size), dst = vector(out, size, !!x.im);
+      const low = vLo === undefined || vLo === null ? null : vector(vLo, size);
+      if (low?.im && !x.im) throw new RangeError('operator: imaginary low word needs an imaginary high word');
+      part(x.re, low?.re ?? null, dst.re, transposed);
+      if (x.im) part(x.im, low?.im ?? null, dst.im, transposed);
+      else if (dst.im) dst.im.fill(0);
+      return out;
     },
   };
-  return Object.freeze(api);
+  function bind({ M } = {}) {
+    if (M !== undefined && M.length !== count) throw new RangeError('operator: coefficient count');
+    plan.generation++;
+    for (let j = 0; j < count; j++) {
+      const v = M === undefined ? 1 : M[j];
+      if (!Number.isFinite(v)) throw new RangeError('operator: nonfinite coefficient');
+      coef[gM + j] = v;
+    }
+    return new StorageOperator(plan, plan.generation);
+  }
+  return Object.freeze({ size, bind });
 }
