@@ -102,7 +102,7 @@ const REFUSE_DIGITS = 15; // one within about 4.5ε of what formed it is roundin
 const MAX_LAYOUTS = 5; // the base layout and the last four exchanges kept
 // The singularity probe (see probeFactor): a loose tolerance, since it asks only whether
 // refinement converges at all.
-const PROBE_RTOL = 1e-10, PROBE_XTOL = 1e-6, PROBE_STEPS = 4;
+const PROBE_RTOL = 1e-8, PROBE_XTOL = 1e-6, PROBE_STEPS = 8;
 const UNIT = [1, 0];
 
 // The rounding of a product p = a·b (Dekker): a·b = p + productError(a, b, p) exactly.
@@ -522,10 +522,12 @@ function makeCore(P) {
       ws.probed = false;
       const suspect = digits >= REFUSE_DIGITS || F.schurDigits >= REFUSE_DIGITS;
       if (probe || suspect) {
-        // (fails on a stall alone: a singular operator's corrections keep their size, while a regular
-        // one that refines slowly, 14 digits lost and its backward error still falling after the
-        // probe's few steps, is no reason to refuse; a probe that overflows, with its forcing scaled
-        // to the rows, has |K⁻¹|·|K| beyond 1e300)
+        // (passes on converging alone, rows and forward estimate both, to loose tolerances in a solve's
+        // own budget: a singular operator's corrections keep their size, so its forward estimate stays
+        // near 1 however its rows read (with x of 1e17 its rows' terms swamp the inconsistency, or
+        // dwarf it: a leak of 1e-33 under a graded chain read 4e16 and still "improving"), while a
+        // regular one that refines slowly, 14 digits lost, gets there; a probe that overflows, with
+        // its forcing scaled to the rows, has |K⁻¹|·|K| beyond 1e300)
         let test;
         try {
           test = probeFactor();
@@ -533,7 +535,7 @@ function makeCore(P) {
           ws.split = null;
           throw new Error('operator: singular to working precision: a generic right-hand side overflows', { cause });
         }
-        if (test.reason === 'stalled') {
+        if (test.reason !== 'converged') {
           ws.split = null;
           // Singular, or a split that grows: a clean pivot of 1e-300 beside unit border terms makes
           // W = A⁻¹B 1e300 and the Schur complement a cancellation of such terms. Move the slot W
