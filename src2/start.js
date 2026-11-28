@@ -5,9 +5,9 @@
 //      linear interpolation in x between the held nodes (constant beyond them);
 //   2. φ̂ a hold pins; else local neutrality of the node's charge box over the stores whose levels
 //      are known (closed ones at their seeds), solved by bisection; else, where the box holds
-//      mobile charge, the mean of the device's φ̂ anchors (a screened bulk), and where it holds none,
-//      linear interpolation between the anchors (Laplace): φ holds and each terminal capacitor's
-//      point of zero charge;
+//      mobile charge and charge of both signs, the mean of the device's φ̂ anchors (a screened
+//      bulk), and elsewhere linear interpolation between the anchors (Laplace): φ holds and each
+//      terminal capacitor's point of zero charge;
 //   3. levels a reaction column fixes: a channel off any terminal with one participant left
 //      unknown takes it at zero affinity;
 //   4. closed stretches: one flat level that puts the seeds' total in the stretch (the level its
@@ -115,7 +115,11 @@ export function coldStart(model, Vhat) {
       const phi = bisect(f, guess);
       if (Number.isFinite(phi)) { u[g] = phi; known[g] = 1; continue; }
     }
-    u[g] = mobile.length ? mean : anchors.length ? interpolate(anchors, at(g)) : 0;
+    // a screened bulk where the box can be neutral at all (charge of both signs in it, mobile or
+    // fixed); a layer holding one sign only (holes alone between two plates) can't screen, and
+    // starts on Laplace's line instead, whose concentrations stay those of its ends
+    const signs = new Set(box.filter((st) => st.row >= 0 || st.params[0] !== 0).map((st) => Math.sign(st.charge * (st.row >= 0 ? 1 : st.params[0]))));
+    u[g] = mobile.length && signs.has(1) && signs.has(-1) ? mean : anchors.length ? interpolate(anchors, at(g)) : 0;
     known[g] = 1;
   }
   for (let s = 0; s < n; s++) {
@@ -161,6 +165,14 @@ export function coldStart(model, Vhat) {
     const level = bisect(f, first.law.inverse ? first.law.inverse(first.params, first.seed) - rest : 0);
     if (!Number.isFinite(level)) throw new StartError(`${own[0]?.record}: no level holds the starting amount of ${own[0]?.id}'s stretch`);
     for (const r of members) { u[r] = level; known[r] = 1; }
+  }
+  // a start beyond a double's range is a device the slice can't represent: say which store
+  for (const st of stores) {
+    const a = storeAmount(st);
+    if (!Number.isFinite(a)) {
+      const level = st.inputs[0] ? affine(st.inputs[0], u, uLo, Vhat, acc) : NaN;
+      throw new StartError(`${st.record}: ${st.id} starts at c_ref·e^${level.toFixed(0)}, beyond any density (a double holds e^709): a held level that far from its band at the start`);
+    }
   }
   return { u, uLo, seeded };
 }

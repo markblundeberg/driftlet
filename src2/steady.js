@@ -13,12 +13,15 @@
 // It is affine-invariant, so no row scaling decides a step (a residual merit Σ(F_r/J_r)² let
 // a slow reaction under fast diffusion look converged while the inventory moved 37% per step).
 // Converged: every row within rtol of the sum of its contributions' magnitudes, or within atolRT
-// thermal units of its sensitivity, and each law within lawTol of its amount. maxStalls steps in
-// a row at the smallest damping end the solve with a reason.
+// thermal units of its sensitivity, each law within lawTol of its amount, and the Newton
+// correction at that point below stepTol thermal units in every potential (a residual test
+// alone can't see a slow mode, a floating island's level). maxStalls steps in a row at the
+// smallest damping end the solve with a reason.
 //
-// solve(model, state, controls, options) adds the policy: a cold start where no state is given,
-// and where Newton fails at a drive away from equilibrium, a ramp from every terminal at the
-// first's voltage, halving its steps where one fails. The returned state owns its buffers.
+// solve(model, state, controls, options) adds the policy: from the state where one is given,
+// then cold (keeping the state's held amounts), and where that fails at a drive away from
+// equilibrium, a ramp from every terminal at the first's voltage, halving its steps where one
+// fails. A state from another model is refused. The returned state owns its buffers.
 import { compileOperator } from './operator.js';
 import { evaluate, workspace } from './assemble.js';
 import { addToState } from './kernels/state.js';
@@ -27,7 +30,7 @@ import { lawRows, stateFacts } from './facts.js';
 import { coldStart } from './start.js';
 
 const OPTIONS = {
-  maxIterations: 200, maxStep: 10, rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, minDamping: 1 / 1024, maxStalls: 8,
+  maxIterations: 200, maxStep: 10, rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, stepTol: 1e-8, kirchhoffTol: 1e-6, minDamping: 1 / 1024, maxStalls: 8,
   solveTolerances: [1e-12, 1e-8], trace: null, // trace({ it, lambda, theta, worst }) on each trial step
 };
 
@@ -129,6 +132,33 @@ function telescopes(model, ws, laws, opts) {
   return null;
 }
 
+// Whether an evaluation is finite: every residual row and every operator coefficient.
+function finite(ws) {
+  for (const v of ws.F) if (!Number.isFinite(v)) return false;
+  for (const v of ws.coefJ) if (!Number.isFinite(v)) return false;
+  for (const v of ws.amount) if (!Number.isFinite(v)) return false;
+  return true;
+}
+
+// Kirchhoff at a steady state, the charge-weighted sum of every balance: the terminals' currents
+// add to zero, to kirchhoffTol of their sizes. Each row can pass its own test while a part of the
+// device whose level only leaks set (an island: a floating base behind minority-carrier layers,
+// its leaks 1e-24 of its own conductance) sits wherever the start left it; then the sum doesn't,
+// and the solve says so. (The bordered row that solves such a part, 1.x's islands round, is not
+// in the slice.) A reason, or null.
+function kirchhoff(model, u, ws, opts) {
+  const I = new Float64Array(model.terminals.length);
+  for (const c of model.layout.channels) {
+    if (!c.terminal?.charge) continue;
+    I[c.terminal.index] += 96485.33212331001 * c.terminal.charge * (c.slot >= 0 ? u[c.slot] : ws.rate[c.index]);
+  }
+  let sum = 0, size = 0;
+  for (const v of I) { sum += v; size += Math.abs(v); }
+  if (Math.abs(sum) <= opts.kirchhoffTol * size) return null;
+  return `Kirchhoff fails at the converged rows: the terminal currents ${Array.from(I, (v) => v.toExponential(4)).join(', ')} A/m² add to ${sum.toExponential(3)}. ` +
+    'A part of the device whose level only weak leaks set (an island) is beyond what each row\'s test can see, and beyond the slice';
+}
+
 export function newton(model, start, controls, options = {}) {
   const opts = { ...OPTIONS, ...options };
   const L = model.layout, drive = model.drive(controls), Vhat = vhat(model, controls);
@@ -162,15 +192,10 @@ export function newton(model, start, controls, options = {}) {
     return big;
   };
   let stalled = 0;
+  if (!finite(ws)) return { ok: false, reason: 'the starting state overflows a rate or an amount', diagnostics };
   let m = measure(model, ws, laws, targets, replaced, opts);
 
   for (let it = 0; ; it++) {
-    if (m.ok && it > 0) {
-      const bad = telescopes(model, ws, laws, opts);
-      if (bad) return { ok: false, reason: `the balance ${bad.row}, replaced by its conservation law, doesn't telescope at the solution: residual ${bad.F}, allowed ${bad.limit}`, diagnostics };
-      const state = { modelKey: model.key, u, uLo, targets, status: 'steady', controls: { V: Object.fromEntries(model.terminals.map((t, k) => [t.name, Vhat[k] * model.VT])) } };
-      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst } };
-    }
     if (it >= opts.maxIterations) {
       return { ok: false, reason: `Newton did not converge in ${opts.maxIterations} iterations: worst row ${m.worst.row}, residual ${m.worst.F} at ${m.worst.ratio.toExponential(2)} times its tolerance`, diagnostics };
     }
@@ -187,6 +212,18 @@ export function newton(model, start, controls, options = {}) {
     }
     diagnostics.loosestSolve = Math.max(diagnostics.loosestSolve ?? 0, solved);
     const size = norm(delta);
+    // Converged: every row within its tolerance, and the correction they still ask for below
+    // stepTol thermal units. The second sees a slow mode the first can't: a floating base held by
+    // leaks 1e-24 of its own conductance passes every row's test at the emitter's level, 0.24 V
+    // from where its leaks balance, and only the correction says so.
+    if (m.ok && size <= opts.stepTol) {
+      const bad = telescopes(model, ws, laws, opts);
+      if (bad) return { ok: false, reason: `the balance ${bad.row}, replaced by its conservation law, doesn't telescope at the solution: residual ${bad.F}, allowed ${bad.limit}`, diagnostics };
+      const k = kirchhoff(model, u, ws, opts);
+      if (k) return { ok: false, reason: k, diagnostics };
+      const state = { modelKey: model.key, u, uLo, targets, status: 'steady', controls: { V: Object.fromEntries(model.terminals.map((t, k) => [t.name, Vhat[k] * model.VT])) } };
+      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size } };
+    }
     let lambda = Math.min(1, opts.maxStep / size);
     const first = lambda;
     let accepted = false, tm, theta = NaN;
@@ -194,6 +231,7 @@ export function newton(model, start, controls, options = {}) {
       tu.set(u); tuLo.set(uLo);
       addToState(tu, tuLo, delta.subarray(0, L.n), lambda);
       evaluate(model, tu, tuLo, Vhat, trial);
+      if (!finite(trial)) { theta = Infinity; continue; } // an overflowing trial is a rejected one
       tm = measure(model, trial, laws, targets, replaced, opts);
       if (tm.ok) { accepted = true; break; }
       // Deuflhard's natural monotonicity test: the simplified correction K(x)⁻¹F(x + λδ), with
@@ -204,6 +242,9 @@ export function newton(model, start, controls, options = {}) {
       theta = typeof ok === 'string' ? Infinity : norm(simplified) / size;
       if (opts.trace) opts.trace({ it, lambda, theta, worst: tm.worst });
       if (theta <= 1 - lambda / 4) { accepted = true; break; }
+    }
+    if (!accepted && !finite(trial)) { // (the smallest step tried, the state kept below)
+      return { ok: false, reason: `every damped step at iteration ${it} overflows a rate or an amount (down to ${(lambda * 2).toExponential(1)} of the full one)`, diagnostics };
     }
     if (!accepted) {
       lambda *= 2; // the smallest step tried: a run of these ends below with a reason
@@ -224,17 +265,22 @@ export function newton(model, start, controls, options = {}) {
 
 /** A steady state at the controls: from `state`, or cold; converged, or a reason. */
 export function solve(model, state, controls = {}, options = {}) {
+  if (state && state.modelKey !== model.key) throw new RangeError(`solve: the state is another model's (${state.modelKey}, not ${model.key})`);
   const Vhat = vhat(model, controls);
-  let start = state;
-  if (!start) start = coldStart(model, Vhat);
-  let result = newton(model, start, controls, options);
-  if (result.ok || state) return result;
+  const warm = state ? newton(model, state, controls, options) : null;
+  if (warm?.ok) return warm;
+  // cold, holding what the state held where there is one (its laws' targets: a closed salt's
+  // inventory must not fall back to its c0 because a warm start failed)
+  const cold = (V) => ({ ...coldStart(model, V), ...(state && { targets: state.targets }) });
+  let result = newton(model, cold(Vhat), controls, options);
+  if (result.ok) return result;
+  if (warm) result = { ...result, reason: `from the state: ${warm.reason}; cold: ${result.reason}` };
   // a ramp from equilibrium: every terminal at the first's voltage, then toward the controls
   const V = model.terminals.map((t, k) => Vhat[k] * model.VT);
   if (V.every((v) => v === V[0])) return result;
   const at = (f) => ({ V: Object.fromEntries(model.terminals.map((t, k) => [t.name, V[0] + f * (V[k] - V[0])])) });
   const first = at(0);
-  let base = newton(model, coldStart(model, vhat(model, first)), first, options);
+  let base = newton(model, cold(vhat(model, first)), first, options);
   if (!base.ok) return { ...result, reason: `${result.reason}; and from equilibrium: ${base.reason}` };
   let f = 0, step = 0.125, steps = 0;
   while (f < 1) {

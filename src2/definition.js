@@ -112,6 +112,10 @@ export function normalize(def) {
     const path = `materials.${name}`;
     need(isObject(mat), `${path} must be an object`);
     fields(mat, path, ['epsr', 'species', 'T', 'mu0T'], ['conductor', 'statistics']);
+    // (the temperatures its data and its μ° are for: 1.x only warns where they differ from the
+    // device's, which the slice doesn't, but a bad value is refused as there)
+    if (mat.T !== undefined) positive(mat.T, `${path}.T (the temperature its data are for, K)`);
+    if (mat.mu0T !== undefined) positive(mat.mu0T, `${path}.mu0T (the temperature its μ° are for, K)`);
     const epsr = nonNegative(mat.epsr, `${path}.epsr`);
     need(epsr > 0, `${path}.epsr: 0 (strictly neutral) is not in the 2.0 slice; give a finite ε`);
     need(isObject(mat.species), `${path}.species must be an object mapping species names to parameters`);
@@ -132,6 +136,8 @@ export function normalize(def) {
     materialIndex.set(name, materials.length);
     materials.push({ name, epsr, present, D, mu0, cRef });
   }
+
+  species.forEach((sp, i) => need(materials.some((m) => m.present[i]), `species '${sp.name}' is not present in any material`));
 
   // --- regions
   need(Array.isArray(def.regions) && def.regions.length > 0, 'regions must be a non-empty array');
@@ -264,6 +270,7 @@ export function normalize(def) {
       }
     }
     const connected = links.some((l) => l.type !== 'blocked');
+    need(terminal === null || links[terminal].type !== 'blocked', `${path}.terminal: '${species[terminal]?.name}' is blocked at this contact; a terminal is a species it connects`);
     need(cdef.zeroCharge === undefined || cdef.phi !== undefined, `${path}.zeroCharge: only a capacitive or pinned φ law takes an alignment`);
     need(cdef.phi !== undefined || !connected, `${path}.phi: a contact with connected species needs an explicit φ law ('bulk', 'neutral', capacitive or pinned)`);
     const raw = cdef.phi === undefined ? { type: 'neutral' } : typeof cdef.phi === 'string' ? { type: cdef.phi } : cdef.phi;
@@ -276,6 +283,10 @@ export function normalize(def) {
     } else need(cdef.zeroCharge === undefined, `${path}.zeroCharge: only a capacitive or pinned φ law takes an alignment`);
     if (phi.type === 'bulk') {
       need(links.some((l, i) => l.type !== 'blocked' && species[i].z !== 0), `${path}.phi: 'bulk' needs at least one connected charged species at this contact`);
+      // neutral at the end must be possible: charge of both signs there, mobile or fixed
+      const signs = new Set(species.flatMap((sp, i) => (mat.present[i] && sp.z !== 0 ? [Math.sign(sp.z)] : [])));
+      if (reg.fixedCharge !== 0) signs.add(Math.sign(reg.fixedCharge));
+      need(signs.size === 2, `${path}.phi: 'bulk' holds the contact neutral, but '${reg.name}' can't be: its charged species and fixed charge all have one sign. Use phi: 'pinned' (with zeroCharge) for a layer of one carrier`);
     }
     contacts[side] = { side, V, terminal, links, phi };
   }
