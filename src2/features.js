@@ -85,6 +85,7 @@ function segments(spec, r) {
         law: sg, params: [(mat.D[i] / h) * mat.cRef[i]],
         inputs: [
           affine([[key.eta(L, i), 1], [key.phi(L), -z]], -mat.mu0[i] / RT),
+          affine([[key.eta(R, i), 1], [key.phi(R), -z]], -mat.mu0[i] / RT),
           affine([[key.eta(R, i), 1], [key.eta(L, i), -1]]),
           affine([[key.phi(R), z], [key.phi(L), -z]]),
         ],

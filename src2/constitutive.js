@@ -8,9 +8,10 @@
 // slopes with the input forms, and scatters its value by the channel's ν (rule 3).
 //
 // The laws and their inputs (η = μ̄/RT, φ̂ = Fφ/RT, ζ = η − zφ̂ − μ°/RT):
-//   sg          N = −g·c_ref·e^{ζ_L}·B(d)·expm1(e), inputs (ζ_L, e = η_R − η_L, d = z(φ̂_R − φ̂_L) +
-//               Δ(μ°/RT − ln c_ref)), p = [g·c_ref]: the Scharfetter–Gummel flux L → R (mol/(m²·s));
-//               past SG_FAR, the same flux from the downstream end (kernels/bernoulli.js sgFlux).
+//   sg          N = −g·c_ref·e^{ζ_L}·B(d)·expm1(e) = g·c_ref·e^{ζ_R}·B(−d)·expm1(−e), inputs (ζ_L,
+//               ζ_R, e = η_R − η_L, d = z(φ̂_R − φ̂_L) + Δ(μ°/RT)), p = [g·c_ref]: the
+//               Scharfetter–Gummel flux L → R (mol/(m²·s)) within one material, evaluated and
+//               differentiated from the end it comes from.
 //   linear      p[0]·x[0]: a displacement or a capacitor's charge.
 //   massAction  r = p[0]·Π_k e^{p[1+k]·ζ_k}·(1 − e^{−a}), inputs (ζ_1 … ζ_m of the reactants, a),
 //               p = [k_f·Π c_ref^{|ν|}·measure, |ν_1| … |ν_m|]: mass action, a = −Σν η the
@@ -19,41 +20,43 @@
 //               inverse(p, amount) → ζ, the seed relation the cold start uses.
 //   constant    amount = p[0], no inputs: a fixed charge.
 import * as dual from './dual.js';
-import { sgFlux, SG_FAR } from './kernels/bernoulli.js';
+import { bernoulli, bernoulliDerivative } from './kernels/bernoulli.js';
 
-const sgOut = new Float64Array(5);
-
+// SG with its N(δη − zδφ̂) term on the end the flux comes from. The flux is the same either way,
+// N = −g·c_L·B(d)·expm1(e) = g·c_R·B(−d)·expm1(−e), but the slopes are not: anchored on the
+// downstream end, ∂N/∂η_upstream is the difference of two terms of size g·c·B·e^{|e|} and cancels
+// to 0 from |e| ≈ 37 (the foundation review, §8). Upstream, each slope is one term, and the
+// expm1 factor stays in [−1, 0], so neither factor overflows and no far-drift branch is needed
+// (B underflows gracefully against a barrier).
 export const sg = Object.freeze({
-  name: 'sg', arity: 3, scratch: 3,
+  name: 'sg', arity: 4, scratch: 3,
+  // inputs (ζ_L, ζ_R, e = η_R − η_L, d = z(φ̂_R − φ̂_L) + Δ(μ°/RT)), p = [g·c_ref]
   value(p, x, slope) {
-    const zL = x[0], e = x[1], d = x[2];
-    const cL = p[0] * Math.exp(zL), cR = p[0] * Math.exp(zL + e - d);
-    sgFlux(1, d, e, cL, cR, sgOut);
-    const N = sgOut[0];
-    slope[0] = N; // through c_L
-    slope[1] = -sgOut[3]; // −g·B(d)·c_L·e^{e}
-    slope[2] = sgOut[1];
+    const e = x[2], d = x[3];
+    if (e <= 0) { // from the left
+      const c = p[0] * Math.exp(x[0]), b = bernoulli(d), E = Math.expm1(e), N = -c * b * E;
+      slope[0] = N; slope[1] = 0; slope[2] = -c * b * Math.exp(e); slope[3] = -c * bernoulliDerivative(d) * E;
+      return N;
+    }
+    const c = p[0] * Math.exp(x[1]), b = bernoulli(-d), E = Math.expm1(-e), N = c * b * E;
+    slope[0] = 0; slope[1] = N; slope[2] = -c * b * Math.exp(-e); slope[3] = -c * bernoulliDerivative(-d) * E;
     return N;
   },
   dual(p, X, out, t) {
     const [a, b, c] = t;
-    const d = X[2][0];
-    if (d < SG_FAR) {
+    if (X[2][0] <= 0) {
       dual.exp(a, X[0]);
-      dual.bernoulli(b, X[2]);
+      dual.bernoulli(b, X[3]);
       dual.multiply(a, a, b);
-      dual.expm1(c, X[1]);
+      dual.expm1(c, X[2]);
       dual.multiply(a, a, c);
       return dual.scale(out, a, -p[0]);
     }
-    // g·B(−d)·c_R·expm1(−e), c_R = c_ref·e^{ζ_L + e − d}
-    dual.add(a, X[0], X[1]);
-    dual.subtract(a, a, X[2]);
-    dual.exp(a, a);
-    dual.scale(b, X[2], -1);
+    dual.exp(a, X[1]);
+    dual.scale(b, X[3], -1);
     dual.bernoulli(b, b);
     dual.multiply(a, a, b);
-    dual.scale(c, X[1], -1);
+    dual.scale(c, X[2], -1);
     dual.expm1(c, c);
     dual.multiply(a, a, c);
     return dual.scale(out, a, p[0]);

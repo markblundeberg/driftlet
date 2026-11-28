@@ -26,8 +26,8 @@ test('second law catches a Fickian flux in a field and a mass action run backwar
   const fickian = {
     ...sg, name: 'fickian',
     value(p, x, s) {
-      const cL = p[0] * Math.exp(x[0]), cR = p[0] * Math.exp(x[0] + x[1] - x[2]);
-      s[0] = -(cR - cL); s[1] = -cR; s[2] = cR;
+      const cL = p[0] * Math.exp(x[0]), cR = p[0] * Math.exp(x[1]);
+      s[0] = cL; s[1] = -cR; s[2] = 0; s[3] = 0;
       return -(cR - cL);
     },
   };
@@ -52,7 +52,7 @@ test('electrical gauge: φ̂ + s, η_i + z_i·s, V̂ + s change no rate or resid
 
 test('electrical gauge catches a drift read from one end: refused at compile, and by the probe', () => {
   // d = z·φ̂_R instead of z(φ̂_R − φ̂_L)
-  const oneEnded = swap('sg', (c) => ({ ...c, inputs: [c.inputs[0], c.inputs[1], { ...c.inputs[2], terms: [c.inputs[2].terms[0]] }] }));
+  const oneEnded = swap('sg', (c) => ({ ...c, inputs: [...c.inputs.slice(0, 3), { ...c.inputs[3], terms: [c.inputs[3].terms[0]] }] }));
   assert.throws(() => compile(fx.diode({ Va: 0.3 }), { records: oneEnded }), /not invariant under the electrical gauge/);
   some(electricalGauge(compile(fx.diode({ Va: 0.3 }), { records: oneEnded, checkGauge: false })), 'one-ended drift');
 });
@@ -68,7 +68,7 @@ test('chemical gauge: a species reference moved with its μ° and its reservoirs
 });
 
 test('chemical gauge catches a flux whose ζ forgot μ°', () => {
-  const noMu0 = swap('sg', (c) => ({ ...c, inputs: [{ ...c.inputs[0], constant: 0 }, c.inputs[1], c.inputs[2]] }));
+  const noMu0 = swap('sg', (c) => ({ ...c, inputs: [{ ...c.inputs[0], constant: 0 }, { ...c.inputs[1], constant: 0 }, ...c.inputs.slice(2)] }));
   some(chemicalGauge(fx.diode({ Va: 0.3 }), [0, 2.5], { options: { records: noMu0 } }), 'ζ without μ°');
 });
 
@@ -77,13 +77,31 @@ test('derivatives: every law against its duals and central differences, J·v aga
 });
 
 test('derivatives catch an SG slope in d taken with B for B′', () => {
+  const B = (x) => (x === 0 ? 1 : x / Math.expm1(x));
   const wrong = {
     ...sg, name: 'sg-wrong-slope',
     value(p, x, s) {
-      const N = sg.value(p, x, s);
-      s[2] = -p[0] * Math.exp(x[0]) * (x[2] / Math.expm1(x[2])) * Math.expm1(x[1]); // B(d), not B′(d)
+      const N = sg.value(p, x, s), e = x[2], d = x[3];
+      s[3] = e <= 0 ? -p[0] * Math.exp(x[0]) * B(d) * Math.expm1(e) : -p[0] * Math.exp(x[1]) * B(-d) * Math.expm1(-e); // B, not B′
       return N;
     },
   };
   some(derivatives(compile(fx.diode({ Va: 0.3 }), { records: swap('sg', (c) => ({ ...c, law: wrong })) })), 'B for B′');
+});
+
+test('SG at a large drop: each level\'s slope, composed from the forms, is one term from the upstream end', () => {
+  // ∂N/∂η_L = g·c_L·B(d) and ∂N/∂η_R = −g·c_L·B(d)·e^{e} at fixed φ̂, for N = −g·c_L·B(d)·expm1(e).
+  // Composed from the inputs (ζ_L, ζ_R, e, d): δη_L enters ζ_L (+1) and e (−1), δη_R ζ_R and e.
+  const p = [2.5], d = 3, zL = -4, B = d / Math.expm1(d), cL = p[0] * Math.exp(zL);
+  const slope = new Float64Array(4);
+  for (const e of [-60, -37, -1e-3, 1e-3, 37, 60]) {
+    sg.value(p, [zL, zL + e - d, e, d], slope);
+    const dL = slope[0] - slope[2], dR = slope[1] + slope[2];
+    assert.ok(Math.abs(dL / (cL * B) - 1) < 1e-12, `e ${e}: ∂N/∂η_L ${dL} vs ${cL * B}`);
+    assert.ok(Math.abs(dR / (-cL * B * Math.exp(e)) - 1) < 1e-12, `e ${e}: ∂N/∂η_R`);
+  }
+  // anchored downstream (the design's first stencil, always on the left), the same composition
+  // loses ∂N/∂η_L to cancellation from e ≈ 37
+  const e = 37, N = -cL * B * Math.expm1(e), downstream = N - -cL * B * Math.exp(e);
+  assert.ok(Math.abs(downstream / (cL * B) - 1) > 0.5, `downstream-anchored: ${downstream} vs ${cL * B}`);
 });
