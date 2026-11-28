@@ -14,6 +14,14 @@ major version.
   41.6 mV"). Both now warn. Found by a research pass over the record of 1.18–1.25's faults (Claude
   Opus 5.5) and built and run by its cold review (Claude Fable 5.2), 28 Nov; the fix, from Fable's
   candidate, and its test (test/latent.test.js) by a separate Claude Opus 5.5 session.
+- The giant steps' renormalisation of a closed stretch's amount now skips a stretch only when
+  every region it spans is a metal (laws.js's `allMetal`, now exported, the rule its islands have
+  used since 1.19), where it read the first region alone. A closed e⁻ stretch over metal |
+  semiconductor | semiconductor, gated, failed cold with the metal listed first, the refusal
+  blaming `bulkReactions[0]` ("out of equilibrium by 119 mV"), and converged mirrored. Both now
+  converge to the same state (the semiconductor's e⁻ 2.000604307e-4 mol/m², the metal's sheet
+  −6.043072e-8). Found and credited as the entry above; skipping any stretch with a metal in it,
+  the other candidate, makes both orientations fail.
 
 ## 1.26.0 (2026-11-28)
 

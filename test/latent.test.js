@@ -54,3 +54,53 @@ test('stuckReactions: a frozen reaction at a fringe node of a port is warned of,
     assert.ok(warnings.some((w) => w.startsWith('bulkReactions[0]: out of equilibrium')));
   }
 });
+
+// A closed e⁻ stretch over metal | semiconductor A | B, a gate over A, on the giant-step path
+// (Y = Z in A, Y still in B: an unkept law). The giant steps' spectator renormalisation skipped a
+// stretch whose first region is a conductor, meant for a floating metal (which holds its charge on
+// its faces): it took this one for a metal when the metal was listed first, so its amount crept and
+// the cold solve failed, blaming bulkReactions[0]; mirrored, it converged (semiconductor e⁻
+// 2.000604307e-4 mol/m², the metal's sheet −6.043072e-8). The rule laws.js's islands have used
+// since 1.19: a conductor's stretch is one whose every region is a conductor.
+const mixed = (mirror) => {
+  const e = { D: 1e-4, mu0: 0, cRef: 1e3 }, y = { D: 1e-9, mu0: 0, cRef: 1e3 };
+  const M = { name: 'M', material: 'm', length: 1e-6 };
+  const A = { name: 'A', material: 'a', length: 1e-6, fixedCharge: 100 * FARADAY, c0: { 'e-': 100, Y: 1, Z: 0.01 } };
+  const B = { name: 'B', material: 'b', length: 1e-6, fixedCharge: 100 * FARADAY, c0: { 'e-': 100, Y: 2 } };
+  const closed = { phi: 'neutral', species: { 'e-': 'blocked' } };
+  const mf = { phi: { type: 'capacitive', C: 0.1 }, zeroCharge: 0, species: { 'e-': 'equilibrium' } };
+  return {
+    T: 300,
+    species: [{ name: 'e-', z: -1 }, { name: 'Y', z: 0 }, { name: 'Z', z: 0 }],
+    materials: { m: { conductor: { species: 'e-', conductivity: 1e7 } }, a: { epsr: 10, species: { 'e-': e, Y: y, Z: y } }, b: { epsr: 10, species: { 'e-': e, Y: { ...y, D: 0 } } } },
+    regions: mirror ? [B, A, M] : [M, A, B],
+    interfaces: mirror ? [{ dipole: 0 }, mf] : [mf, { dipole: 0 }],
+    bulkReactions: [{ equation: 'Y = Z', kf: { a: 1 } }],
+    contacts: { left: closed, right: closed },
+    ports: [{ name: 'gate', region: 'A', from: 0, to: 0.3e-6, V: 0.5, area: 1, capacitance: { C: 1e-3, zeroCharge: 0 } }],
+    grid: { minCells: 40 },
+  };
+};
+
+test('giant steps: a closed metal | semiconductor e⁻ stretch solves cold either way round', () => {
+  const parts = [false, true].map((mirror) => {
+    const d = new Device(mixed(mirror)), s = d.solver, sol = d.solve();
+    assert.equal(s._directSteady(), false);
+    assert.ok(sol.converged, `${mirror ? 'B | A | M' : 'M | A | B'}: ${sol.warnings[0]}`);
+    let semi = 0, sheet = 0;
+    for (let k = 0; k < s.nNodes; k++) {
+      const v = s.model.grid.vol[k] * s.c[k * s.n];
+      if (s.nodeConductor[k] >= 0) sheet += v;
+      else semi += v;
+    }
+    return { semi, sheet };
+  });
+  for (const { semi, sheet } of parts) {
+    // (the closed stretch's e⁻ kept: 2e-4 mol/m² between A and B's c0, the metal starting
+    // uncharged; both ways round it ends 7.8e-12 of itself high, as 1.26's mirror did)
+    assert.ok(Math.abs(semi + sheet - 2e-4) < 1e-10 * 2e-4, `total ${semi + sheet}`);
+    assert.ok(sheet < -6e-8 && sheet > -6.1e-8, `sheet ${sheet}`);
+  }
+  assert.ok(Math.abs(parts[0].semi - parts[1].semi) < 1e-9 * parts[0].semi);
+  assert.ok(Math.abs(parts[0].sheet - parts[1].sheet) < 1e-6 * Math.abs(parts[0].sheet));
+});

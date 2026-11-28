@@ -217,7 +217,7 @@
 import { profileAt, sourceAt } from './device.js';
 import { solveFlat } from './dense.js';
 import { DeviceError, SolverError } from './errors.js';
-import { carrierZ, chargeOnly, conservedMoieties, feeds, noCurrent, portNodes } from './laws.js';
+import { allMetal, carrierZ, chargeOnly, conservedMoieties, feeds, noCurrent, portNodes } from './laws.js';
 import { captureLaws, captureLocal, keepLocal, planeSlot } from './lawRows.js';
 import { homotopyContinue } from './homotopy.js';
 import { maxPotentialStep } from './newton.js';
@@ -1179,8 +1179,12 @@ export class SteadySolves {
     const { n, M, u } = this;
     let changed = false, coupled = false;
     // (A floating conductor holds its charge on its faces, not as an amount: the huge steps keep
-    // it, and there's nothing here to shift.)
-    const spectators = this.stretches.flatMap((st, k) => (st.spectator && !this.model.materials[this.model.regions[st.regions[0]].material].conductor ? [k] : []));
+    // it, and there's nothing here to shift. A conductor's stretch is laws.js's allMetal: read by
+    // its first region, a closed e⁻ stretch from a metal into a semiconductor was skipped with the
+    // metal listed first, its amount crept, and the cold solve failed blaming a reaction, where
+    // its mirror converged; the research pass on the record and its review, Claude Opus 5.5 and
+    // Claude Fable 5.2.)
+    const spectators = this.stretches.flatMap((st, k) => (st.spectator && !allMetal(this.model, st) ? [k] : []));
     const sweep = (st, k) => {
       const want = this.referenceAmounts[k];
       // (one shift of η scales an ideal stretch's amount exactly, but not what a diffuse layer

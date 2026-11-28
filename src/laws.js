@@ -190,6 +190,14 @@ export function portNodes(port, i) {
   return [...out];
 }
 
+// Whether stretch st is a conductor's: every region it spans a metal. (Not its first region's
+// alone: an e⁻ stretch from a metal into a semiconductor is no metal's. Islands below since 1.19,
+// and the giant steps' spectator renormalisation, src/steady.js.)
+export function allMetal({ regions, materials }, st) {
+  for (let q = st.regions[0]; q <= st.regions[1]; q++) if (!materials[regions[q].material].conductor) return false;
+  return true;
+}
+
 // Whether a terminal is driven by a current that is zero at time t (no resistance): the steady
 // solve's time, whose sources it reads. (A waveform too: a pulse not yet begun, 0 at the solve,
 // read as passing current gave its reaction's affinity row to another, and an open-circuit
@@ -772,9 +780,8 @@ export function findLaws(s) {
   // a semiconductor was taken for one by its first region, and its sum, which has no bulk entries,
   // left out the semiconductor's recombination: driven at the current of −10 mV, it settled at
   // −33.9 mV, where its mirror, which no island sums, was right; Sol's fourth pass)
-  const allMetal = (st) => regions.slice(st.regions[0], st.regions[1] + 1).every((reg) => materials[reg.material].conductor);
   for (const st of stretches) {
-    if (!allMetal(st)) continue;
+    if (!allMetal(model, st)) continue;
     const i = st.species, [s0, s1] = st.regions;
     const ends = [];
     if (st.leftOpen) ends.push(['left', 0]);
