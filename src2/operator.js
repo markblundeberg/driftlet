@@ -3,7 +3,10 @@
 // snapshots one real coefficient per stencil (default 1), and real or [re,im]
 // weights a,b. Fixed terms, including tangents and auxiliary pins, have unit
 // pencil weight. A law {row,form} drops every contribution to that interior
-// row, pins x[row]-y there, and appends its form as the equation for y.
+// row, pins x[row]-y there, and appends its form as the equation for y. A law
+// {row,forms,local:true} whose forms read only its row's block and neighbours
+// is written into the row itself, with no y: node-local invariants stay in
+// their blocks instead of widening the border with the mesh.
 // A law may instead supply forms[], with their slopes in bind({laws}) in
 // declaration order. The same plan can then bind a nonlinear total at new states.
 // packRhs(balance, targets, out) discards the old forcing, zeros each pin, and
@@ -44,7 +47,8 @@ export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [],
   for (const m of sizes) if (!Number.isSafeInteger(m) || m < 0 || m > 0x7fffffff) throw new RangeError('operator: invalid block width');
   sizes = Int32Array.from(sizes);
   const interior = sizes.reduce((n, m) => n + m, 0);
-  const physical = interior + border, size = physical + laws.length;
+  const bordered = laws.filter((law) => !law.local).length;
+  const physical = interior + border, size = physical + bordered;
   if (size > 0x7fffffff) throw new RangeError('operator: layout exceeds compact slot range');
   const node = new Int32Array(interior);
   let base = 0;
@@ -81,25 +85,33 @@ export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [],
       terms.push({ scatter: form(rows, weights), form: input });
     }
   }
-  const pins = [];
-  for (let i = 0; i < laws.length; i++) {
-    const { row } = laws[i], y = physical + i;
+  const pins = [], equation = new Int32Array(laws.length);
+  for (let i = 0, y = physical; i < laws.length; i++) {
+    const { row, local } = laws[i];
     const inputs = laws[i].forms ?? [laws[i].form];
+    // a local law is the replaced row itself; any other is a border scalar y pinned to x[row]
+    equation[i] = local ? row : y;
     for (const input of inputs) {
-      terms.push({ scatter: form([y], [1]), form: checkedForm(input, physical) });
+      const f = checkedForm(input, physical);
+      if (local) {
+        for (const c of f.slots) {
+          if (c >= interior || Math.abs(node[row] - node[c]) > 1) throw new RangeError('operator: a local law reads beyond its row\'s neighbours');
+        }
+      }
+      terms.push({ scatter: form([equation[i]], [1]), form: f });
       counts[3]++;
     }
-    pins.push({ scatter: form([row], [1]), form: form([row, y], [1, -1]) });
+    if (!local) pins.push({ scatter: form([row], [1]), form: form([row, y], [1, -1]) }), y++;
   }
   for (const pin of pins) terms.push(pin);
 
   function packRhs(balance, targets, out) {
-    if (balance.length !== physical || targets.length !== replaced.size || out.length !== size) {
+    if (balance.length !== physical || targets.length !== laws.length || out.length !== size) {
       throw new RangeError('operator: incompatible RHS lengths');
     }
     out.set(balance);
-    out.set(targets, physical);
     for (const r of replaced) out[r] = 0;
+    for (let i = 0; i < laws.length; i++) out[equation[i]] = targets[i];
     return out;
   }
 
