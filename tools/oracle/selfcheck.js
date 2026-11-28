@@ -28,7 +28,14 @@ export function selfcheck(dir) {
           const finite = currents.every(Number.isFinite);
           const sum = finite ? currents.reduce((total, current) => total + current, 0) : Infinity;
           const net = finite ? currents.reduce((total, current) => total + Math.abs(current), 0) : 0;
-          const limit = 1e-6 * net + 1e-12 * (hints?.grossCurrent ?? 0) + 1e-9 * area;
+          // Each term is a resolution in the device's own scale (README, "Tolerances and
+          // invariants"): the Newton contract's 1e-6 of the species currents through the terminals,
+          // round-off in what the charged species could carry (or, where the adapter doesn't say,
+          // 1e-9 A/m²), and on a time step the stored charges' round-off over the step.
+          const gross = Math.max(net, hints?.grossCurrent ?? 0);
+          const carry = hints?.naturalCurrent !== undefined ? 1e-14 * hints.naturalCurrent : 1e-9 * area;
+          const stored = hints?.transient && hints.dt > 0 ? 1e-13 * (hints.chargeScale ?? 0) / hints.dt : 0;
+          const limit = 1e-6 * gross + carry + stored;
           test('Kirchhoff', `${path}.terminals`, Math.abs(sum), limit, { sum, currents });
         }
         if (terminals.left && terminals.right && state.terminalVoltage !== undefined) {
@@ -56,10 +63,12 @@ export function selfcheck(dir) {
           }
         }
         if (hints?.transient) {
-          for (const stretch of state.conservation ?? []) {
+          for (const [k, stretch] of (state.conservation ?? []).entries()) {
             if (stretch.connected || stretch.reactive) continue;
             const { species, regions, amount, reference, intake } = stretch;
-            const scale = Math.max(Math.abs(amount), Math.abs(reference), 1e-300);
+            // Against the stretch's gross amount where the adapter gives it: a floating metal's
+            // excess carriers net to ~0 between the ±σ at its faces.
+            const scale = Math.max(Math.abs(amount), Math.abs(reference), hints.amountScale?.[k] ?? 0, 1e-300);
             test('closed amount', `${path}.conservation.${species}[${regions.join('…')}]`,
               Math.abs(amount - reference) / scale, 1e-6, { amount, reference, intake });
           }

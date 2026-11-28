@@ -75,36 +75,63 @@ by status and their messages are retained.
 `context` supplies `temperature` (K) and `currentArea` (1 for planar results,
 representative terminal area in m² for total currents). `checks` can supply
 `grossCurrent` (sum of absolute species current contributions in terminal units),
-`transient` (an accepted transient), and `equilibrium` (true for all species,
+`terminalGross` (the same per terminal name), `naturalCurrent` (what the charged
+species could carry: the largest |z|F·A·D·c_max/L over species and regions outside
+metals), `chargeScale` (C/m², or C: the
+stored charges a net charge or a transient current is a difference of, in magnitude:
+each box's |z|F·c·vol, each segment's ε·A·(|φ_L| + |φ_R|)/h, each face's displacement,
+sheet and diffuse charges, each plate's and port's charge), `amountScale` (per
+conservation stretch, in the order of `conservation`: Σ|c|·vol over its nodes and its
+diffuse layers' excess, its gross amount), `transient` (an accepted transient), `dt`
+(the length of its last accepted step, s), and `equilibrium` (true for all species,
 or an array of `{ species, from, to }` node ranges where levels should be flat).
+These are scales, not results: compare reads them for tolerances and never compares them.
 Use a common gauge, node layout and ordering across adapters. Changes in node
 count, branch point count or warning text are reported as differences.
 
 ## Tolerances and invariants
 
-For a scalar, let `s = max(|A|, |B|)`, with `RT` and `VT = RT/F` at the
-reported temperature. The top ten rank one worst scalar per call by absolute
-difference divided by its tolerance. Remaining slots can show structural or
-diagnostic changes.
+Every tolerance is a resolution in the quantity's own scale, so that a quantity which
+nets to ~0 (a neutral device's charge, a current at rest, a floating metal's excess
+electrons) is compared at what its parts resolve, not at 1e-8 of its round-off. For a
+scalar, let `s = max(|A|, |B|)`, with `RT` and `VT = RT/F` at the reported temperature;
+a scale from `checks` is the larger of A's and B's. The top ten rank one worst scalar
+per call by absolute difference divided by its tolerance. Remaining slots can show
+structural or diagnostic changes. The reasons for each are at the head of
+[compare.js](compare.js).
 
 | Quantity | Absolute difference allowed |
 | --- | --- |
 | μ̄ | `1e-8 RT + 1e-9 s` |
 | φ, terminal voltages, voltage drives | `1e-8 VT + 1e-9 s` |
-| Terminal currents and current drives | `1e-9 currentArea + 1e-7 s` |
+| Terminal currents and current drives | `1e-7 max(s, terminalGross) + 1e-14 naturalCurrent`, and on a time step `+ 1e-13 chargeScale/dt` (without `naturalCurrent`, `1e-9 currentArea` in its place) |
+| The device's net charge, `state.charge` | `1e-8 max(s, chargeScale)` |
 | Each component of Z | `1e-7` times the larger complex magnitude at that frequency, floored at `1e-30` |
-| Amounts and intake | `1e-8` times the larger stretch amount, reference or value magnitude, floored at `1e-30` |
+| A mode's `re`, `im` | `1e-8` times the larger of the two modes' magnitudes |
+| Error estimates (impedanceError, a mode's `error`) | `½ s` (a factor of 2), or both under `1e-7` (relative) or `1e-8 \|λ\|` |
+| Amounts and intake | `1e-8` times the larger stretch amount, reference, value or `amountScale`, floored at `1e-30` |
 | Relative conservation drift | `1e-8` |
-| Impedance and eigenvalue error estimates | `1e-6 max(s, 1e-15)` |
-| Other scalars, including eigenvalues | `1e-8 max(s, 1e-30)` |
+| Other scalars | `1e-8 max(s, 1e-30)` |
 | Discrete indices and text | Exact |
 
-`selfcheck` tests Kirchhoff at steady and accepted transient states, using
-`1e-6 Σ|I| + 1e-12 grossCurrent + 1e-9 currentArea`. It checks that each
-closed, nonreactive stretch keeps its reference amount within `1e-6` relative
-during transients. It checks μ̄ flatness to `1e-6 RT` where the adapter can
-establish equilibrium, and checks terminal voltage against right minus left
-to `1e-10 VT`. The default adapter checks equilibrium on mobile stretches
-in reaction-free, advection-free, port-free devices under equal static voltages
-and compatible reservoirs. The report gives check counts and ranks violations
+`selfcheck` tests Kirchhoff at steady and accepted transient states, to
+`1e-6 max(Σ|I|, grossCurrent) + 1e-14 naturalCurrent`, and on a time step
+`+ 1e-13 chargeScale/dt` (without `naturalCurrent`, `1e-9 currentArea` in its place).
+Each term is something the solve can't resolve below. A converged Newton update leaves
+scaled residuals under 1e-6, so a steady balance holds to about 1e-6 of the species
+flows it balances (a fast Fe²⁺/Fe couple at its mixed potential: production and
+outflow 2e-6 apart, the terminals' miss 3e-8 of `grossCurrent`). A current at rest
+is round-off in what could flow (4e-16 of `naturalCurrent`, at worst, on the 1.26
+corpus). A transient's currents are differences of stored charges over the step, so
+on a 1 ps step their round-off is ~ε_mach × chargeScale / 1 ps, whatever flows: on
+the 1.26 corpus the worst miss beyond the other terms was 1.1e-14 chargeScale/dt,
+and the one real break 5e-3 to 2e-2 of it. A device that stores far more charge than
+passes in a step (an axon's bulk ions over a microsecond) is checked only that
+coarsely. It checks that each
+closed, nonreactive stretch keeps its reference amount within `1e-6` of its largest of
+amount, reference and `amountScale` during transients. It checks μ̄ flatness to
+`1e-6 RT` where the adapter can establish equilibrium, and checks terminal voltage
+against right minus left to `1e-10 VT`. The default adapter checks equilibrium on
+mobile stretches in reaction-free, advection-free, port-free devices under equal static
+voltages and compatible reservoirs. The report gives check counts and ranks violations
 by their error relative to the limit.

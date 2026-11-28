@@ -5,9 +5,34 @@ import { amount, cell, F, R, writeReport } from './report.js';
 const categories = ['agree', 'differ', 'only A converged', 'only B converged', 'both refused', 'skipped'];
 const tally = () => Object.fromEntries(categories.map((name) => [name, 0]));
 
+// Tolerances. Each quantity is compared against its own scale, so that a difference counts where
+// it is larger than what the two results can resolve of that quantity, and not where a quantity
+// that nets to ~0 (a neutral device's charge, a current at rest) differs in its round-off. For a
+// scalar, s = max(|A|, |B|); RT and VT = RT/F at the larger reported temperature. The scales an
+// adapter gives in `checks` (README, "Adapter") are taken as the larger of A's and B's; where
+// neither gives one, the term falls back as marked.
+//
+// - μ̄: 1e-8 RT + 1e-9 s. φ, terminal voltages and voltage drives: 1e-8 VT + 1e-9 s. (The levels
+//   are the solution; every other tolerance is meant to be what 1e-8 thermal units allows.)
+// - A terminal's current, and a current drive: 1e-7 max(s, the terminal's gross species current,
+//   Σ|z F N_i| over what crosses it) + 1e-14 naturalCurrent (what the charged species could
+//   carry: a current at rest resolves to ~4e-16 of it), plus on a time step 1e-13 chargeScale/dt,
+//   the stored charges' round-off over the step. Without naturalCurrent, 1e-9 currentArea instead.
+// - The device's net charge, `state.charge`: 1e-8 max(s, chargeScale), the stored charges it
+//   is the net of (each box's |z|F c vol, the displacements, sheets, plates and ports).
+// - Each component of Z: 1e-7 times the larger complex magnitude at that frequency, floored at
+//   1e-30. A mode's `re` and `im`: 1e-8 times the larger of the two modes' magnitudes.
+// - Error estimates (impedanceError, a mode's `error`): round-off estimates, which the docs call
+//   cautious and which move with anything; they agree within a factor of 2 (½ s), or both under
+//   what the estimated quantity is compared to (1e-7 for a relative error, 1e-8 |λ| for a mode).
+// - Amounts and intake: 1e-8 times the larger stretch amount, reference, value or gross amount
+//   (amountScale: Σ|c| vol, a floating metal's excess nets to ~0 between its faces), floored at
+//   1e-30. Relative conservation drift: 1e-8.
+// - Other scalars (node positions, times, …): 1e-8 max(s, 1e-30). Indices and text: exact.
 function tolerance(path, a, b, A, B) {
   const field = path.at(-1);
   const scale = Math.max(Math.abs(a), Math.abs(b));
+  const hint = (name) => Math.max(A.checks?.[name] ?? -Infinity, B.checks?.[name] ?? -Infinity);
   const temperature = Math.max(A.context?.temperature ?? 298.15, B.context?.temperature ?? 298.15);
   const RT = R * temperature, VT = RT / F;
   if (path.includes('mu')) return 1e-8 * RT + 1e-9 * scale;
@@ -17,7 +42,15 @@ function tolerance(path, a, b, A, B) {
   }
   if (field === 'current' || (field === 'drive' && A.data?.driveKind === 'I' && B.data?.driveKind === 'I')) {
     const area = Math.max(A.context?.currentArea ?? 1, B.context?.currentArea ?? 1);
-    return 1e-9 * area + 1e-7 * scale;
+    const name = path.at(-3) === 'terminals' ? path.at(-2) : undefined;
+    const gross = Math.max(0, ...[A, B].map((r) => r.checks?.terminalGross?.[name] ?? 0));
+    const natural = hint('naturalCurrent');
+    const stored = Math.max(0, ...[A, B].map(({ checks }) =>
+      checks?.transient && checks.dt > 0 ? 1e-13 * (checks.chargeScale ?? 0) / checks.dt : 0));
+    return 1e-7 * Math.max(scale, gross) + (natural >= 0 ? 1e-14 * natural : 1e-9 * area) + stored;
+  }
+  if (field === 'charge' && path.at(-2) === 'state') {
+    return 1e-8 * Math.max(scale, hint('chargeScale'), 1e-30);
   }
   if (path[0] === 'Z') {
     const i = field;
@@ -26,15 +59,24 @@ function tolerance(path, a, b, A, B) {
     );
     return 1e-7 * Math.max(size(A), size(B), scale, 1e-30);
   }
+  if (path.at(-3) === 'modes') {
+    const mode = ({ data }) => data.modes?.[path.at(-2)];
+    const size = Math.max(...[A, B].map((r) => Math.hypot(mode(r)?.re ?? 0, mode(r)?.im ?? 0)).filter(Number.isFinite), scale);
+    if (field === 'error') return Math.max(0.5 * scale, 1e-8 * size, 1e-300);
+    return 1e-8 * Math.max(size, 1e-30);
+  }
+  if (path[0] === 'impedanceError') return Math.max(0.5 * scale, 1e-7);
   if (path.includes('conservation')) {
     if (field === 'drift') return 1e-8;
     if (['amount', 'reference', 'intake'].includes(field)) {
-      const stretch = (result) => path.slice(0, -1).reduce((value, k) => value[k], result.data);
+      const k = path.at(-2);
+      const stretch = (result) => path.slice(0, -1).reduce((value, key) => value[key], result.data);
       const values = [stretch(A), stretch(B)].flatMap(({ amount, reference }) => [amount, reference]);
-      return 1e-8 * Math.max(scale, 1e-30, ...values.filter(Number.isFinite).map(Math.abs));
+      const gross = path.length === 4 ? [A, B].map((r) => r.checks?.amountScale?.[k] ?? 0) : [];
+      return 1e-8 * Math.max(scale, 1e-30, ...[...values, ...gross].filter(Number.isFinite).map(Math.abs));
     }
   }
-  if (field === 'error' || path[0] === 'impedanceError') return 1e-6 * Math.max(scale, 1e-15);
+  if (field === 'error') return 1e-6 * Math.max(scale, 1e-15);
   if (['region', 'regions', 'between'].includes(path.at(-2))) return 0; // indices
   return 1e-8 * Math.max(scale, 1e-30);
 }
