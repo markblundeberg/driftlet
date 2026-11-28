@@ -125,8 +125,13 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
       }
       const terminal = c.terminal ? { index: terminalIndex.get(c.terminal.name), charge: c.terminal.charge ?? 0, displacement: c.terminal.displacement ?? 0 } : null;
       if (c.terminal) need(terminal.index !== undefined, `${where}: no terminal ${c.terminal.name}`);
+      // join, derived: a rate that is a multiplier (a slot with no law) is an ideal link, joining
+      // its endpoints into one compartment; anything with a law is a rate. A record may say so, not
+      // otherwise (the ledger reads it: the cold review's finding 6)
+      const join = rateSlot >= 0 && !c.law ? 'equilibrium' : 'rate';
+      need(c.join === undefined || c.join === join, `${where}: join '${c.join}' contradicts its rate (${join === 'equilibrium' ? 'a multiplier slot with no law is an ideal link' : 'a constitutive law is a rate'})`);
       channels.push({
-        id: c.id, record: rec.id, carries: c.carries, join: c.join ?? 'rate', passive: !!c.passive,
+        id: c.id, record: rec.id, carries: c.carries, join, passive: !!c.passive,
         rows: Int32Array.from(rows), nu: Float64Array.from(c.nu, ([, v]) => v), slot: rateSlot, terminal,
         support: c.support ?? [], ...(compiled ?? { law: null }), index: channels.length,
       });

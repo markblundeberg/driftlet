@@ -37,8 +37,9 @@ test('pn diode at equilibrium: every μ̄ flat, the built-in potential V_T ln(n_
   for (const [name, mu] of Object.entries(sol.mu)) assert.ok(spread(mu) <= 1e-12 * RT, `${name}: μ̄ spread ${spread(mu) / RT} RT`);
   const pp = NA / 2 + Math.sqrt((NA * NA) / 4 + fx.ni2()), nn = ND / 2 + Math.sqrt((ND * ND) / 4 + fx.ni2());
   const vbi = sol.phi.at(-1) - sol.phi[0];
+  // (exact at the neutral contacts; its quasi-neutral limit V_T ln(N_A N_D/n_i²) is the same number
+  // to 3e-14 at N/n_i ~ 1e6, so it isn't a second check)
   near(vbi, VT * Math.log((nn * pp) / fx.ni2()), 1e-12, 'built-in potential, exact at the neutral contacts');
-  near(vbi, VT * Math.log((NA * ND) / fx.ni2()), 1e-12, 'its quasi-neutral limit, N ≫ n_i');
   // 1.5 µm from the junction (36 Debye lengths, 10 depletion widths), the bulk is field-free
   const at = (x) => sol.x.findIndex((v) => v >= x);
   assert.ok(Math.abs(sol.phi[at(0.5e-6)] - sol.phi[0]) < 1e-9 && Math.abs(sol.phi[at(3.5e-6)] - sol.phi.at(-1)) < 1e-9);
@@ -77,8 +78,9 @@ test('salt between blocking plates: no current, each inventory held, μ̄ flat, 
     assert.equal(result.diagnostics.laws, 2);
     for (const a of sol.amounts) near(a, c0 * L, 1e-12, 'inventory, to the law tolerance');
     for (const [name, mu] of Object.entries(sol.mu)) assert.ok(spread(mu) <= 1e-12 * RT, `${name}: μ̄ spread ${spread(mu) / RT} RT`);
-    assert.equal(sol.terminals.left.current, 0);
-    assert.equal(sol.terminals.right.current, 0);
+    // (no species channel reaches a blocking plate, so its current is zero by construction: the
+    // check that means something is that no channel moves a species to a terminal at all)
+    assert.ok(!model.layout.channels.some((c) => c.carries === 'species' && c.terminal), 'nothing crosses a blocking plate');
     const ws = sol.workspace, plates = model.layout.channels.filter((c) => c.terminal?.displacement);
     const [qL, qR] = plates.map((c) => ws.rate[c.index] * F);
     assert.ok(Math.abs(qL + qR) <= 1e-12 * qR, 'the cell holds no net charge');
@@ -132,4 +134,30 @@ test('a floating base held only by leaks 1e-24 of its own conductance refuses, s
   assert.ok(blind.ok);
   const { left, right } = solution(model, blind.state).terminals;
   assert.ok(Math.abs(left.current + right.current) > 0.1 * Math.abs(left.current), `${left.current}, ${right.current}`);
+});
+
+test('slow modes the rows can\'t see refuse, saying which identity fails: a charged well, a frozen reaction', () => {
+  // The cold review's N6: one cation through lead | barrier | well | barrier | lead, 0.2 V across,
+  // the barriers B·RT high. At B = 20 the well sits at V_X = 0.099980 V (1.26.0 agrees); at B = 88
+  // every row, the correction and Kirchhoff passed with the well at 0 V, its barriers carrying
+  // 2.8e-56 and −2.7e-33 A/m² into it. Now the cuts along its stretch disagree, and it says so.
+  const RT = R * fx.T298;
+  const well = (B) => {
+    const mat = (mu) => ({ epsr: 78, species: { 'X+': { D: 1e-9, mu0: mu, cRef: 1000 } } });
+    const reg = (material) => ({ material, length: 1e-7, fixedCharge: -1 * F });
+    const contact = (V) => ({ V, terminal: 'X+', phi: 'bulk', species: { 'X+': 'equilibrium' } });
+    return { T: fx.T298, species: [{ name: 'X+', z: 1 }], materials: { lead: mat(0), barrier: mat(B * RT) },
+      regions: [reg('lead'), reg('barrier'), reg('lead'), reg('barrier'), reg('lead')], interfaces: Array(4).fill({ dipole: 0 }),
+      contacts: { left: contact(0), right: contact(0.2) } };
+  };
+  const { model, sol } = steady(well(20)), g = model.spec.grid, mid = (g.regionStart[2] + g.regionEnd[2]) >> 1;
+  near(sol.mu['X+'][mid] / F, 0.09998, 1e-5, 'the well at B = 20');
+  const deep = solve(compile(well(88)), null, {});
+  assert.equal(deep.ok, false);
+  assert.match(deep.reason, /isn't one flux/);
+  // The review's N3: the isomer cell with k_f = 1e-18 s⁻¹ stays at n_B/n_A = 0.5, where it began
+  // (K = 2.24): each row passes; the stretch's balance doesn't.
+  const frozen = solve(compile(fx.isomers({ kf: 1e-18 })), null, {});
+  assert.equal(frozen.ok, false);
+  assert.match(frozen.reason, /doesn't balance/);
 });

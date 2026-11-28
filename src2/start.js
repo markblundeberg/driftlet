@@ -104,7 +104,11 @@ export function coldStart(model, Vhat) {
     if (known[g]) continue;
     const mobile = box.filter((st) => st.row >= 0);
     const levelled = mobile.filter((st) => known[st.row]);
-    if (levelled.length) {
+    // neutral only where the box can be: charge of both signs in it, mobile or fixed (bisected on
+    // one sign, the search found where the amount underflows, φ̂ ≈ 718: the cold review's finding 3)
+    const signs = new Set(box.filter((st) => st.row >= 0 || st.params[0] !== 0).map((st) => Math.sign(st.charge * (st.row >= 0 ? 1 : st.params[0]))));
+    const both = signs.has(1) && signs.has(-1);
+    if (levelled.length && both) {
       const f = (phi) => {
         u[g] = phi;
         let q = 0;
@@ -118,8 +122,7 @@ export function coldStart(model, Vhat) {
     // a screened bulk where the box can be neutral at all (charge of both signs in it, mobile or
     // fixed); a layer holding one sign only (holes alone between two plates) can't screen, and
     // starts on Laplace's line instead, whose concentrations stay those of its ends
-    const signs = new Set(box.filter((st) => st.row >= 0 || st.params[0] !== 0).map((st) => Math.sign(st.charge * (st.row >= 0 ? 1 : st.params[0]))));
-    u[g] = mobile.length && signs.has(1) && signs.has(-1) ? mean : anchors.length ? interpolate(anchors, at(g)) : 0;
+    u[g] = mobile.length && both ? mean : anchors.length ? interpolate(anchors, at(g)) : 0;
     known[g] = 1;
   }
   for (let s = 0; s < n; s++) {

@@ -14,9 +14,10 @@
 // a slow reaction under fast diffusion look converged while the inventory moved 37% per step).
 // Converged: every row within rtol of the sum of its contributions' magnitudes, or within atolRT
 // thermal units of its sensitivity, each law within lawTol of its amount, and the Newton
-// correction at that point below stepTol thermal units in every potential (a residual test
-// alone can't see a slow mode, a floating island's level). maxStalls steps in a row at the
-// smallest damping end the solve with a reason.
+// correction at that point below stepTol thermal units in every potential; then three global
+// identities each row's test can't see, a slow mode's: Kirchhoff, each stretch's balance, and one
+// flux along each stretch between its sources (each against what the last correction would still
+// move it by). maxStalls steps in a row at the smallest damping end the solve with a reason.
 //
 // solve(model, state, controls, options) adds the policy: from the state where one is given,
 // then cold (keeping the state's held amounts), and where that fails at a drive away from
@@ -95,13 +96,27 @@ function lawSlopes(laws, ws) {
 
 const vhat = (model, controls) => Float64Array.from(model.terminals, (t) => (controls.V?.[t.name] ?? t.V) / model.VT);
 
+// Each row's tolerance: rtol of its contributions' magnitudes plus atolRT thermal units of its
+// sensitivity. A row with neither (a balance fed only by a flux slot at zero: an immobile node at
+// a face) borrows the smallest any row has, or no test could pass it (the cold review's finding 4).
+function floors(L, ws, opts, out) {
+  let lend = Infinity;
+  for (let r = 0; r < L.n; r++) {
+    out[r] = opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r];
+    if (out[r] > 0 && out[r] < lend) lend = out[r];
+  }
+  for (let r = 0; r < L.n; r++) if (!(out[r] > 0)) out[r] = Number.isFinite(lend) ? lend : Number.MIN_VALUE;
+  return out;
+}
+
 // Residuals against their tolerances: the worst row, the laws' residuals, and whether all pass.
 function measure(model, ws, laws, targets, replaced, opts) {
-  const L = model.layout, { F, scale, rowJ } = ws, two = new Float64Array(2);
+  const L = model.layout, { F, scale } = ws, two = new Float64Array(2);
+  const limits = floors(L, ws, opts, new Float64Array(L.n));
   let worst = { ratio: 0 }, ok = true;
   for (let r = 0; r < L.n; r++) {
     if (replaced.has(r)) continue;
-    const limit = opts.rtol * scale[r] + opts.atolRT * rowJ[r];
+    const limit = limits[r];
     const ratio = Math.abs(F[r]) / (limit || Number.MIN_VALUE);
     if (!(ratio <= 1)) ok = false;
     if (ratio > worst.ratio || !Number.isFinite(ratio)) worst = { ratio, row: L.keys[r], F: F[r], scale: scale[r] };
@@ -157,19 +172,109 @@ function kirchhoff(model, u, ws, delta, opts) {
   for (const c of model.layout.channels) {
     if (!c.terminal?.charge) continue;
     I[c.terminal.index] += F * c.terminal.charge * (c.slot >= 0 ? u[c.slot] : ws.rate[c.index]);
-    // what the last correction would still move it by (a computed exchange: its slopes along δ)
-    if (c.slot >= 0) dI[c.terminal.index] += F * c.terminal.charge * delta[c.slot];
-    else if (c.law) {
-      let d = 0;
-      c.inputs.forEach((x, k) => { for (let j = 0; j < x.form.slots.length; j++) d += ws.slopes[c.offset + k] * x.form.weights[j] * delta[x.form.slots[j]]; });
-      dI[c.terminal.index] += F * c.terminal.charge * d;
-    }
+    // what the last correction would still move it by
+    dI[c.terminal.index] += F * Math.abs(c.terminal.charge) * drift(c, ws, delta);
   }
   let sum = 0, size = 0, floor = 0;
   for (let t = 0; t < I.length; t++) { sum += I[t]; size += Math.abs(I[t]); floor += Math.abs(dI[t]); }
   if (Math.abs(sum) <= opts.kirchhoffTol * size + 10 * floor) return null;
   return `Kirchhoff fails at the converged rows: the terminal currents ${Array.from(I, (v) => v.toExponential(4)).join(', ')} A/m² add to ${sum.toExponential(3)}. ` +
     'A part of the device whose level only weak leaks set (an island) is beyond what each row\'s test can see, and beyond the slice';
+}
+
+// How much the last correction δ would still move a channel's rate: its slot's change, or its
+// slopes along δ, plus that product's own rounding. δ is a double vector, so where it carries a
+// large common part (a law's round-off moving a closed region's level as one) its differences
+// are known only to ulp(δ), and a slope times a difference of δ is known no better.
+function drift(c, ws, delta) {
+  if (c.slot >= 0) return Math.abs(delta[c.slot]) * (1 + 4 * Number.EPSILON);
+  let d = 0, size = 0;
+  c.inputs.forEach((x, k) => {
+    for (let j = 0; j < x.form.slots.length; j++) {
+      const t = ws.slopes[c.offset + k] * x.form.weights[j] * delta[x.form.slots[j]];
+      d += t; size += Math.abs(t);
+    }
+  });
+  return Math.abs(d) + 4 * Number.EPSILON * size;
+}
+const rateOf = (c, u, ws) => (c.slot >= 0 ? u[c.slot] : ws.rate[c.index]);
+
+// Per stretch: transfers telescope, so the sum of a stretch's balance rows is its row of B times
+// its columns' rates (reactions, exchanges), which a steady state zeroes; measured against the
+// same a posteriori floor as Kirchhoff. It sees a slow mode in a neutral species (an isomer
+// reaction too slow to resolve, frozen where it began) and a dilute tracer under a large current,
+// which carry no charge for Kirchhoff to see. (The cold review's sketch, its finding 1.)
+function stretchBalance(model, u, ws, delta, opts) {
+  const L = model.layout, D = model.facts, ns = D.stretches.lists.length;
+  const sum = new Float64Array(ns), size = new Float64Array(ns), floor = new Float64Array(ns);
+  for (const { channel: c, col } of D.columns) {
+    const r = rateOf(c, u, ws), d = drift(c, ws, delta);
+    for (const [s, v] of col) { sum[s] += v * r; size[s] += Math.abs(v * r); floor[s] += Math.abs(v) * d; }
+  }
+  for (let s = 0; s < ns; s++) {
+    if (!(Math.abs(sum[s]) <= opts.kirchhoffTol * size[s] + 10 * floor[s])) {
+      return `the stretch of ${L.keys[D.stretches.lists[s][0]]} doesn't balance at the converged rows: its reactions and exchanges add to ${sum[s].toExponential(3)} of ${size[s].toExponential(3)} mol/(m²·s). ` +
+        'A mode too slow for each row\'s test to see (a reaction too slow to resolve, a part only leaks reach)';
+    }
+  }
+  return null;
+}
+
+// Per chain (a stretch's rows along its transfers): between sources a 1D stretch carries one flux,
+// so every transfer is a cut measuring it, each at its own resolution (its rounding, what the last
+// correction would still move it by, and what a level change of stepTol across it would).
+// Compared with the best-resolved cut, with the sources between added, each must agree. This sees a charged well behind barriers that only leaks reach,
+// whose two barriers carried 2.8e-56 and −2.7e-33 A/m² into it at a state every row, the
+// correction and Kirchhoff (two poorly resolved terminals) passed (the cold review's N6).
+function cuts(model, u, ws, delta, opts) {
+  const L = model.layout, D = model.facts, eps = 4 * Number.EPSILON;
+  const source = new Map(), sourceDrift = new Map();
+  for (const { channel: c } of D.columns) {
+    const r = rateOf(c, u, ws), d = drift(c, ws, delta);
+    c.rows.forEach((row, j) => {
+      source.set(row, (source.get(row) ?? 0) + c.nu[j] * r);
+      sourceDrift.set(row, (sourceDrift.get(row) ?? 0) + Math.abs(c.nu[j]) * (d + eps * Math.abs(r)));
+    });
+  }
+  for (const chain of D.chains) {
+    if (!chain || chain.edges.length < 2) continue;
+    const m = chain.edges.length, N = new Float64Array(m), sigma = new Float64Array(m), P = new Float64Array(m), S = new Float64Array(m);
+    const g = new Float64Array(m); // each cut's conductance per RT of level across it (a multiplier's: ∞)
+    let p = 0, ps = 0;
+    for (let k = 0; k < m; k++) {
+      const row = chain.rows[k];
+      p += source.get(row) ?? 0; ps += sourceDrift.get(row) ?? 0;
+      P[k] = p; S[k] = ps; // the sources up to and including row k, and their resolution
+      for (const { channel: c, sign } of chain.edges[k]) {
+        const r = rateOf(c, u, ws);
+        N[k] += sign * r;
+        sigma[k] += Math.abs(sign) * drift(c, ws, delta) + eps * Math.abs(r);
+        if (c.slot >= 0) g[k] = Infinity;
+        else c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') g[k] += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
+      }
+    }
+    // A cut resolves the flux to its σ, and a disagreement that a level change of stepTol across
+    // the two cuts would absorb is no disagreement: a state can't be held to more than that. So the
+    // reference is the cut with the least of σ + stepTol·g, and every other must agree with it to
+    // ten times both (where a cut is a barrier, e^−88 of a segment's conductance, nothing absorbs a
+    // gap; in a closed region at rest, 1e-32 between two ordinary cuts is nothing).
+    const res = (k) => sigma[k] + opts.stepTol * g[k];
+    let best = 0;
+    for (let k = 1; k < m; k++) if (res(k) < res(best)) best = k;
+    if (!Number.isFinite(res(best))) continue;
+    for (let k = 0; k < m; k++) {
+      // N_k − N_best = the sources on the rows between them
+      const between = k > best ? P[k] - P[best] : P[best] - P[k], sb = Math.abs(k > best ? S[k] - S[best] : S[best] - S[k]);
+      const gap = Math.abs((N[k] - N[best]) - (k > best ? between : -between));
+      const tol = 10 * (res(k) + res(best) + sb) + eps * (Math.abs(P[k]) + Math.abs(P[best]));
+      if (opts.traceCuts) opts.traceCuts({ k, best, N: N[k], Nbest: N[best], sigma: sigma[k], sigmaBest: sigma[best], gap, tol });
+      if (!(gap <= tol)) {
+        return `the flux of ${L.keys[chain.rows[0]]}'s stretch isn't one flux at the converged rows: ${N[best].toExponential(3)} at its best-resolved cut, ${N[k].toExponential(3)} at another, the sources between them ${(k > best ? between : -between).toExponential(3)} mol/(m²·s). ` +
+          'A part of the device only leaks reach (an island) sits wherever the start left it; solving it is not in the slice';
+      }
+    }
+  }
+  return null;
 }
 
 export function newton(model, start, controls, options = {}) {
@@ -215,7 +320,7 @@ export function newton(model, start, controls, options = {}) {
     const op = plan.bind({ J: ws.coefJ, M: ws.coefM, laws: lawSlopes(laws, ws), a: 1, b: 0 });
     // Each row's floor: what Newton itself accepts there, its convergence tolerance. A direction
     // off by less moves no row past it; a double correction reaches about ulp(δ)·J_r, below it.
-    for (let r = 0; r < L.n; r++) atol[r] = opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r];
+    floors(L, ws, opts, atol);
     for (const r of replaced) atol[r] = opts.atolRT;
     let y = L.n;
     laws.forEach((law, j) => { atol[law.local ? law.row : y++] = opts.lawTol * Math.abs(targets[j]); });
@@ -233,7 +338,7 @@ export function newton(model, start, controls, options = {}) {
     if (m.ok && size <= opts.stepTol) {
       const bad = telescopes(model, ws, laws, opts);
       if (bad) return { ok: false, reason: `the balance ${bad.row}, replaced by its conservation law, doesn't telescope at the solution: residual ${bad.F}, allowed ${bad.limit}`, diagnostics };
-      const k = kirchhoff(model, u, ws, delta, opts);
+      const k = kirchhoff(model, u, ws, delta, opts) ?? stretchBalance(model, u, ws, delta, opts) ?? cuts(model, u, ws, delta, opts);
       if (k) return { ok: false, reason: k, diagnostics };
       const state = { modelKey: model.key, u, uLo, targets, status: 'steady', controls: { V: Object.fromEntries(model.terminals.map((t, k) => [t.name, Vhat[k] * model.VT])) } };
       return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size } };

@@ -26,8 +26,9 @@ import { CompileError } from './layout.js';
 
 export const CADENCE = Object.freeze({
   nodeKinds: 'definition', stretches: 'definition', compartments: 'definition', incidence: 'definition',
-  ledger: 'definition', chargeBoxes: 'definition', clusters: 'definition',
-  free: 'drive', conserved: 'drive', moieties: 'drive', reached: 'drive', lawRows: 'drive',
+  ledger: 'definition', chargeBoxes: 'definition', clusters: 'definition', chains: 'definition',
+  free: 'drive', conserved: 'drive', moieties: 'drive', reached: 'drive',
+  lawRows: 'state', // (the drive's laws, each taking the row of its largest amount at the solve's start)
   amounts: 'state', lawAmounts: 'state',
 });
 
@@ -127,9 +128,10 @@ export function definitionFacts(L) {
   const visit = (x, rows, where) => {
     const slots = [...rows, ...x.form.slots];
     span(slots);
-    let w = 0;
-    for (let k = 0; k < x.form.slots.length; k++) w += x.form.weights[k] * L.gauge[x.form.slots[k]];
-    if (w !== 0) anchors.push({ slot: slots[0], where });
+    let w = 0, size = 0;
+    for (let k = 0; k < x.form.slots.length; k++) { w += x.form.weights[k] * L.gauge[x.form.slots[k]]; size += Math.abs(x.form.weights[k] * L.gauge[x.form.slots[k]]); }
+    // (the static gauge check's own zero: an input invariant within 1e-12 of its size anchors nothing)
+    if (Math.abs(w) > 1e-12 * size) anchors.push({ slot: slots[0], where });
   };
   for (const c of channels) {
     span(Array.from(c.rows));
@@ -148,7 +150,35 @@ export function definitionFacts(L) {
     return { members, anchored: anchors.some((a) => gUF.find(a.slot) === root) };
   });
 
-  return { nodeKinds, stretches, compartments, columns, ledger, chargeBoxes, clusters };
+  // chains: each stretch's balance rows in order along its transfers, with the transfers between
+  // consecutive rows (and each one's sign, + where its flux runs down the chain); null where they
+  // aren't a path. Between sources a 1D stretch carries one flux, so each transfer is a cut that
+  // measures it, each at its own resolution: the steady solve compares them (steady.js, cuts).
+  const chains = stretches.lists.map((members) => {
+    const inStretch = new Set(members), nbr = new Map(members.map((r) => [r, new Map()]));
+    for (const c of channels) {
+      if (!isTransfer(L, c) || !inStretch.has(c.rows[0])) continue;
+      const [a, b] = c.rows, flow = c.nu[1]; // flux a → b is ν_b·rate
+      for (const [x, y, sign] of [[a, b, flow], [b, a, -flow]]) {
+        if (!nbr.get(x).has(y)) nbr.get(x).set(y, []);
+        nbr.get(x).get(y).push({ channel: c, sign });
+      }
+    }
+    if (members.length < 2 || [...nbr.values()].some((m) => m.size > 2)) return null;
+    const ends = members.filter((r) => nbr.get(r).size === 1);
+    if (ends.length !== 2) return null; // (a cycle, or pieces)
+    const rows = [ends[0]], edges = [];
+    for (let prev = -1, r = ends[0]; ;) {
+      const next = [...nbr.get(r).keys()].find((y) => y !== prev);
+      if (next === undefined) break;
+      edges.push(nbr.get(r).get(next));
+      rows.push(next);
+      prev = r; r = next;
+    }
+    return rows.length === members.length ? { rows, edges } : null;
+  });
+
+  return { nodeKinds, stretches, compartments, columns, ledger, chargeBoxes, clusters, chains };
 }
 
 // The drive's facts. A terminal held at a voltage makes each of its exchanges a free column (its
