@@ -55,6 +55,10 @@ export function modulus(re, im) {
   return Math.sqrt(a * a + b * b);
 }
 
+function copyRange(src, from, to, dst, at) {
+  for (let k = from; k < to; k++) dst[at + k - from] = src[k];
+}
+
 // Offsets of every block and vector segment for block sizes `sizes`.
 function layout(n, m, name) {
   if (!(Number.isInteger(n) && n >= 1)) throw new RangeError(`n must be a positive integer, got ${n}`);
@@ -219,9 +223,10 @@ export class BlockTridiagonal {
     rev.staticPivots = this.staticPivots;
     for (let i = 0; i < n; i++) {
       const j = n - 1 - i;
-      rev.B.set(B.subarray(offB[i], offB[i + 1]), rev.offB[j]);
-      rev.A.set(C.subarray(offC[i], offC[i + 1]), rev.offA[j]); // (m_i × m_{i+1}: rev's A at j)
-      rev.C.set(A.subarray(offA[i], offA[i + 1]), rev.offC[j]); // (m_i × m_{i−1}: rev's C at j)
+      // (element by element: a subarray view is an allocation)
+      copyRange(B, offB[i], offB[i + 1], rev.B, rev.offB[j]);
+      copyRange(C, offC[i], offC[i + 1], rev.A, rev.offA[j]); // (m_i × m_{i+1}: rev's A at j)
+      copyRange(A, offA[i], offA[i + 1], rev.C, rev.offC[j]); // (m_i × m_{i−1}: rev's C at j)
     }
     return rev;
   }
@@ -291,8 +296,10 @@ export class BlockTridiagonal {
             S[best * m + c] = t;
           }
         }
+        // (a pivot of exactly 0 has lost every digit, whatever formed it: an unknown in no term at
+        // this bind reads 0 against 0)
         const sum = S[k * m + k];
-        if (sum > worst * bestVal) {
+        if (bestVal === 0 ? worst !== Infinity : sum > worst * bestVal) {
           worst = bestVal === 0 ? Infinity : sum / bestVal;
           this.worstBlock = i;
           this.worstColumn = k;
@@ -326,16 +333,14 @@ export class BlockTridiagonal {
           this.perturbedPivots++;
         }
         if (bestVal < minPivot) minPivot = bestVal;
+        // A multiplier f = l/pivot is formed from l's magnitudes over |pivot|, which is what its
+        // product carries on, not |f|: where l itself cancelled (a floating chain's last diagonal,
+        // with the pivot taken from another row), |f| would hand the next pivot a clean record.
         const inv = 1 / lu[o + k * m + k];
         for (let r = k + 1; r < m; r++) {
-          const f = (lu[o + r * m + k] *= inv);
-          if (f !== 0) {
-            const af = Math.abs(f);
-            for (let c = k + 1; c < m; c++) {
-              lu[o + r * m + c] -= f * lu[o + k * m + c];
-              S[r * m + c] += af * S[k * m + c];
-            }
-          }
+          const f = (lu[o + r * m + k] *= inv), sf = S[r * m + k] / bestVal;
+          if (f !== 0) for (let c = k + 1; c < m; c++) lu[o + r * m + c] -= f * lu[o + k * m + c];
+          if (sf !== 0) for (let c = k + 1; c < m; c++) S[r * m + c] += sf * S[k * m + c];
         }
       }
       this.digitsLost = Math.log10(worst);
@@ -366,9 +371,9 @@ export class BlockTridiagonal {
     if (this.fromRight) {
       // (through the reversed copy: rhs into its order, its solution back into ours)
       const rev = this._rev, { n, offX } = this, v = (this._revVec ??= new Float64Array(this.size));
-      for (let i = 0; i < n; i++) v.set(rhs.subarray(offX[i], offX[i + 1]), rev.offX[n - 1 - i]);
+      for (let i = 0; i < n; i++) copyRange(rhs, offX[i], offX[i + 1], v, rev.offX[n - 1 - i]);
       rev.solve(v, v);
-      for (let i = 0; i < n; i++) out.set(v.subarray(rev.offX[n - 1 - i], rev.offX[n - i]), offX[i]);
+      for (let i = 0; i < n; i++) copyRange(v, rev.offX[n - 1 - i], rev.offX[n - i], out, offX[i]);
       return out;
     }
     const { n, A, sizes, offA, offB, offC, offX } = this;
@@ -407,9 +412,9 @@ export class BlockTridiagonal {
     if (!this.factored) throw new Error('BlockTridiagonal: call factor() before solveT()');
     if (this.fromRight) {
       const rev = this._rev, { n, offX } = this, v = (this._revVec ??= new Float64Array(this.size));
-      for (let i = 0; i < n; i++) v.set(rhs.subarray(offX[i], offX[i + 1]), rev.offX[n - 1 - i]);
+      for (let i = 0; i < n; i++) copyRange(rhs, offX[i], offX[i + 1], v, rev.offX[n - 1 - i]);
       rev.solveT(v, v);
-      for (let i = 0; i < n; i++) out.set(v.subarray(rev.offX[n - 1 - i], rev.offX[n - i]), offX[i]);
+      for (let i = 0; i < n; i++) copyRange(v, rev.offX[n - 1 - i], rev.offX[n - i], out, offX[i]);
       return out;
     }
     const { n, A, sizes, offA, offB, offC, offX } = this;
@@ -624,8 +629,10 @@ export class ComplexBlockTridiagonal {
             t = S[k * m + c]; S[k * m + c] = S[best * m + c]; S[best * m + c] = t;
           }
         }
+        // (a pivot of exactly 0 has lost every digit, whatever formed it: an unknown in no term at
+        // this bind reads 0 against 0)
         const sum = S[k * m + k];
-        if (sum > worst * bestVal) {
+        if (bestVal === 0 ? worst !== Infinity : sum > worst * bestVal) {
           worst = bestVal === 0 ? Infinity : sum / bestVal;
           this.worstBlock = i;
           this.worstColumn = k;
@@ -651,16 +658,15 @@ export class ComplexBlockTridiagonal {
         }
         for (let r = k + 1; r < m; r++) {
           const xr = lr[o + r * m + k], xi = li[o + r * m + k];
-          const fr = xr * invr - xi * invi, fi = xr * invi + xi * invr;
+          const fr = xr * invr - xi * invi, fi = xr * invi + xi * invr, sf = S[r * m + k] / bestVal;
           lr[o + r * m + k] = fr;
           li[o + r * m + k] = fi;
+          if (sf !== 0) for (let c = k + 1; c < m; c++) S[r * m + c] += sf * S[k * m + c];
           if (fr === 0 && fi === 0) continue;
-          const af = Math.abs(fr) + Math.abs(fi);
           for (let c = k + 1; c < m; c++) {
             const ur = lr[o + k * m + c], ui = li[o + k * m + c];
             lr[o + r * m + c] -= fr * ur - fi * ui;
             li[o + r * m + c] -= fr * ui + fi * ur;
-            S[r * m + c] += af * S[k * m + c];
           }
         }
       }

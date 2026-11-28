@@ -22,14 +22,22 @@
 //   each form is a compensated sum, each term's coefficient × form keeps its product's rounding,
 //   and each row's scatter is compensated, rounded once into out.
 // expand() returns a plain writable snapshot of the blocks (no factor, no solve).
-// factor({maxExchanges = 4}) expands the same terms (each entry a compensated sum, rounded once)
-//   into block LU plus a Schur complement for the border. Every pivot's digits lost,
-//   log₁₀(Σ|terms it was formed from| / |pivot|), is measured. A pivot that cancelled to nothing,
-//   or lost 14 digits or more, exchanges its slot into the border; a later exchange that does not
-//   gain a digit is not made, unless the factor would otherwise be refused. A factor whose interior
-//   or Schur complement still loses 15 digits or more (an exact zero included) is refused with a
-//   thrown, labelled error: it is singular to working precision, and a consistent right-hand
-//   side would come back with an arbitrary null component.
+// factor({maxExchanges = 4, probe = true}) expands the same terms (each entry a compensated sum,
+//   rounded once) into block LU plus a Schur complement for the border. Every pivot's digits
+//   lost, log₁₀(Σ|terms it was formed from| / |pivot|), is measured (an exact zero has lost them
+//   all; a multiplier carries its numerator's magnitudes). A pivot that lost 14 digits or more
+//   exchanges its slot into the border; a later exchange that does not gain a digit is not made,
+//   unless the factor would otherwise be refused. An interior still losing 15 digits, or a Schur
+//   complement losing 15, first moves the slot W = A⁻¹B amplifies most into the border; with the
+//   budget spent the factor is refused with a thrown, labelled error: singular to working
+//   precision, where a consistent right-hand side would come back with an arbitrary null
+//   component. Digits lost per pivot cannot see all of that (rounding accumulates across blocks:
+//   a floating chain of 2,000 nodes ends on a noise pivot 1e-15 of its own terms), so with probe
+//   the factor then refines one fixed generic right-hand side, scaled to each row's coefficients,
+//   which a singular operator cannot satisfy. If that fails to converge, the same slot moves into
+//   the border (the split may only grow: a clean pivot of 1e-60 beside unit border terms), and
+//   with the budget spent the factor is refused. The probe costs two substitutions and an action;
+//   Newton may skip it by calling factor({probe: false}) before its solve.
 // solve, solveT, solveH(rhs, out, {rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo})
 //   → {ok, reason, steps, backward, forward, digitsLost, x: out}
 //   refine a (hi, lo) iterate against rhs − apply(x) over every row, border included:
@@ -37,25 +45,31 @@
 //     the residual beyond what the iterate handed back can represent, relative to the row's own
 //     terms: floor is 64ε² when lo is asked for (the pair), 2ε when not (a double vector, which no
 //     tighter test can be met by: a tie x₂ − x₃ = 0 misses by an ulp). The rows pass when
-//     backward ≤ rtol;
+//     backward ≤ rtol. A row whose exact solution makes all its terms vanish cannot pass on
+//     rounding dust (its residual is its scale): give atol for it;
 //   - forward: |d|/|x| (max norms) for the correction d the factor gives at the returned
 //     iterate: an estimate of its relative error. With xtol finite it is measured even when the
 //     rows pass, at the cost of one more substitution, and the solve converges only once it is
 //     ≤ xtol: a componentwise residual can pass a wrong level (a stiff chain carrying a flux).
 //     Newton, which wants only a correction, can pass xtol: Infinity (the rows alone, no extra
-//     substitution; forward is then NaN where it was not measured), or a loose xtol, which
-//     catches a wrong level for one substitution.
+//     substitution; forward is then NaN where it was not measured; with rtol 1e-10 a factor's
+//     answer passes as it stands), or a loose xtol, which catches a wrong level for one
+//     substitution. A stalled return, or one whose rows fail, has forward Infinity: a factor that
+//     stopped reducing the error estimates nothing.
 //   reason is 'converged' (ok), 'stalled' (rows passing, the forward estimate no longer halving;
 //   or rows failing, and neither the backward error falling nor the forward estimate halving) or
-//   'budget' (maxSteps corrections). Whatever the reason, out gets
-//   the best iterate (rows passing first, then the smaller forward, else the smaller backward),
-//   and lo, if given, its low word: x is out + lo. A law's y is set from x[row] exactly (its pin
-//   row is all y occurs in). steps counts the corrections applied. A solve
-//   throws only for non-finite values, a refused factor, or (solve alone) a nonzero rhs in a
-//   law-pinned row.
+//   'budget' (maxSteps corrections). A solve that stalls with its rows failing, on a factor with
+//   a border, refactors once with the slot W amplifies most in the border (within the factor's
+//   exchange budget: the split may grow for one forcing and not another) and refines again.
+//   Whatever the reason, out gets the best iterate (rows passing first, then the smaller
+//   forward, else the smaller backward), and lo, if given, its low word: x is out + lo. steps
+//   counts the corrections that iterate took. A law's rows are solved exactly: in K its pin
+//   x_row − y = 0 sets y from x_row (the pin is all y occurs in), in Kᵀ and Kᴴ y's row −z_row =
+//   rhs_y sets z_row. A solve throws only for non-finite values, a refused factor, or (solve
+//   alone) a nonzero rhs in a law-pinned row.
 // diagnostics: {factorizations, applies, refinementSteps, exchanges, borderWidth, fromRight,
-//   minPivotRatio, digitsLost, backward, forward}: counters since bind, the factor in hand, and the
-//   last solve's numbers (NaN before one).
+//   minPivotRatio, digitsLost, probed, backward, forward}: counters since bind (the probe's work
+//   included), the factor in hand, and the last solve's numbers (NaN before one).
 //
 // bind, factor, solve and apply allocate no arrays once the plan's storage exists (it is made on
 // first use, the imaginary parts on first complex use, a layout's factor storage on first use of
@@ -73,13 +87,17 @@ const FLOOR_PAIR = 64 * Number.EPSILON * Number.EPSILON, FLOOR_DOUBLE = 2 * Numb
 const EXCHANGE_DIGITS = 14; // a pivot keeping fewer than two digits moves its slot into the border
 const REFUSE_DIGITS = 15; // one within about 4.5ε of what formed it is rounding alone: singular
 const MAX_LAYOUTS = 5; // the base layout and the last four exchanges kept
+// The singularity probe (see probeFactor): a loose tolerance, since it asks only whether
+// refinement converges at all.
+const PROBE_RTOL = 1e-10, PROBE_XTOL = 1e-6, PROBE_STEPS = 4;
 const UNIT = [1, 0];
 
 // The rounding of a product p = a·b (Dekker): a·b = p + productError(a, b, p) exactly.
 function productError(a, b, p) {
   const ca = SPLIT * a, ah = ca - (ca - a), al = a - ah;
   const cb = SPLIT * b, bh = cb - (cb - b), bl = b - bh;
-  return ((ah * bh - p) + ah * bl + al * bh) + al * bl;
+  const e = ((ah * bh - p) + ah * bl + al * bh) + al * bl;
+  return e - e === 0 ? e : 0; // (a split that overflows, beyond 1e300: no low word)
 }
 
 function checkedForm(f, limit) {
@@ -339,7 +357,7 @@ function makeCore(P) {
   const ws = {
     generation: 0, complex: false, coefRe: new Float64Array(T), coefIm: null, split: null,
     exchanges: [], counts: { factorizations: 0, applies: 0, refinementSteps: 0 },
-    digitsLost: NaN, backward: NaN, forward: NaN,
+    digitsLost: NaN, probed: false, backward: NaN, forward: NaN, budget: 4, probing: true,
   };
 
   // work vectors, made on first use; their imaginary parts on first complex use
@@ -408,11 +426,14 @@ function makeCore(P) {
     F.fold();
   }
 
-  function factor({ maxExchanges = 4 } = {}) {
+  function factor({ maxExchanges = 4, probe = true } = {}, start = null) {
     if (!Number.isSafeInteger(maxExchanges) || maxExchanges < 0) throw new RangeError('operator: invalid exchange budget');
     if (ws.split) return;
-    const promoted = [];
+    ws.budget = maxExchanges;
+    ws.probing = probe;
+    const promoted = start ? [...start] : [];
     ws.exchanges.length = 0;
+    ws.exchanges.push(...promoted);
     let previous = Infinity;
     for (;;) {
       const { entry, border: F } = layoutFor(promoted), A = F.A, order = entry.layout.order;
@@ -445,10 +466,48 @@ function makeCore(P) {
         throw new Error('operator: singular Schur complement', { cause });
       }
       if (F.schurDigits >= REFUSE_DIGITS) {
+        // (an interior nearly singular in the direction the border holds: move the slot W = A⁻¹B
+        // amplifies most into the border, and try again within the budget)
+        const next = F.largestW();
+        if (next >= 0 && promoted.length < maxExchanges) {
+          promoted.push(next);
+          ws.exchanges.push(next);
+          previous = Infinity;
+          continue;
+        }
         throw new Error(`operator: singular Schur complement: ${F.schurDigits.toFixed(1)} digits lost`);
       }
       ws.split = F;
       ws.digitsLost = Math.max(digits, F.schurDigits);
+      ws.probed = false;
+      if (probe) {
+        // (passes on converging, or on a budget spent while the rows pass and the corrections halve;
+        // a probe that overflows, with its forcing scaled to the rows, has |K⁻¹|·|K| beyond 1e300)
+        let test;
+        try {
+          test = probeFactor();
+        } catch (cause) {
+          ws.split = null;
+          throw new Error('operator: singular to working precision: a generic right-hand side overflows', { cause });
+        }
+        if (test.reason === 'stalled' || test.forward === Infinity) {
+          ws.split = null;
+          // Singular, or a split that grows: a clean pivot of 1e-300 beside unit border terms makes
+          // W = A⁻¹B 1e300 and the Schur complement a cancellation of such terms. Move the slot W
+          // amplifies most (with no border, the worst pivot's) into the border and try again.
+          const next = F.h ? F.largestW() : slot;
+          if (next >= 0 && promoted.length < maxExchanges) {
+            promoted.push(next);
+            ws.exchanges.push(next);
+            previous = Infinity;
+            continue;
+          }
+          throw new Error(`operator: singular to working precision, or no stable split: a generic right-hand side ` +
+            `does not refine (backward ${test.backward.toExponential(1)}, ${ws.digitsLost.toFixed(1)} digits lost, ` +
+            `after ${promoted.length} exchanges)`);
+        }
+        ws.probed = true;
+      }
       return;
     }
   }
@@ -541,17 +600,27 @@ function makeCore(P) {
     }
   }
 
-  // A law's y occurs in its pin row alone (no form reaches past the physical slots), so the pin
-  // x_row − y = 0 only evaluates y: set it from x_row, pair and all, and the row holds exactly.
-  function pin(x, xl, imaginary) {
+  // A law's y occurs in its pin row alone (no form reaches past the physical slots). So in K the
+  // pin x_row − y = 0 only evaluates y: set it from x_row, pair and all, and the row holds
+  // exactly. In Kᵀ and Kᴴ, y's row is −z_row = rhs_y alone: set z_row from it.
+  function pin(x, xl, mode, src, imaginary) {
     const rows = P.replacedRows;
     for (let i = 0; i < rows.length; i++) {
       const y = P.physical + i, row = rows[i];
-      x.re[y] = x.re[row];
-      xl.re[y] = xl.re[row];
-      if (imaginary) {
-        x.im[y] = x.im[row];
-        xl.im[y] = xl.im[row];
+      if (mode === 0) {
+        x.re[y] = x.re[row];
+        xl.re[y] = xl.re[row];
+        if (imaginary) {
+          x.im[y] = x.im[row];
+          xl.im[y] = xl.im[row];
+        }
+      } else {
+        x.re[row] = -src.re[y];
+        xl.re[row] = 0;
+        if (imaginary) {
+          x.im[row] = src.im ? -src.im[y] : 0;
+          xl.im[row] = 0;
+        }
       }
     }
   }
@@ -576,6 +645,67 @@ function makeCore(P) {
     }
   }
 
+  // Refine from x = F⁻¹ src; publish the best iterate to dst (and dstLo); return its numbers.
+  function refine(src, dst, dstLo, mode, rtol, atol, xtol, maxSteps, floor) {
+    const imaginary = ws.complex || !!src.im;
+    const { r, x, xl, d, bx, bxl } = buffers(imaginary);
+    r.re.set(src.re);
+    if (imaginary) {
+      if (src.im) r.im.set(src.im);
+      else r.im.fill(0);
+    }
+    substitute(r, x, mode, imaginary);
+    xl.re.fill(0);
+    if (imaginary) xl.im.fill(0);
+    pin(x, xl, mode, src, imaginary);
+    // best: 0 none yet, 1 the current iterate, 2 the copy in bx
+    let steps = 0, previousBeta = Infinity, previousPhi = Infinity;
+    let best = 0, bestPass = false, bestBeta = Infinity, bestPhi = Infinity, bestSteps = 0;
+    for (;;) {
+      const beta = measure(x, xl, mode, src, imaginary, atol, floor), pass = beta <= rtol;
+      let phi = NaN;
+      if (!pass || xtol < Infinity) {
+        substitute(r, d, mode, imaginary);
+        phi = ratio(d, x, imaginary);
+      }
+      if (best === 0 || (pass && !bestPass) || (pass === bestPass && (pass ? phi < bestPhi : beta < bestBeta))) {
+        best = 1;
+        bestPass = pass;
+        bestBeta = beta;
+        bestPhi = phi;
+        bestSteps = steps;
+      }
+      let reason = null;
+      if (pass && !(phi > xtol)) reason = 'converged';
+      else if (steps > 0 && !(pass ? phi <= 0.5 * previousPhi : beta < previousBeta || phi <= 0.5 * previousPhi)) reason = 'stalled';
+      else if (steps >= maxSteps) reason = 'budget';
+      if (reason !== null) {
+        if (best === 1) publish(x, xl, dst, dstLo, imaginary);
+        else publish(bx, bxl, dst, dstLo, imaginary);
+        // A correction from a factor that has stopped reducing the error estimates nothing (a
+        // nearly singular factor's |d| can be 1e-12 beside an error of 0.9): no forward estimate.
+        const forward = reason === 'stalled' || !bestPass ? Infinity : bestPhi;
+        return { reason, steps: bestSteps, backward: bestBeta, forward };
+      }
+      if (best === 1) {
+        bx.re.set(x.re);
+        bxl.re.set(xl.re);
+        if (imaginary) {
+          bx.im.set(x.im);
+          bxl.im.set(xl.im);
+        }
+        best = 2;
+      }
+      accumulate(x.re, xl.re, d.re);
+      if (imaginary) accumulate(x.im, xl.im, d.im);
+      pin(x, xl, mode, src, imaginary);
+      steps++;
+      ws.counts.refinementSteps++;
+      previousBeta = beta;
+      previousPhi = phi;
+    }
+  }
+
   function solve(rhs, out, mode, options = {}) {
     const { rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo } = options;
     if (!Number.isFinite(rtol) || rtol < 0 || !Number.isFinite(atol) || atol < 0 || !(xtol >= 0) ||
@@ -590,61 +720,59 @@ function makeCore(P) {
       }
     }
     factor();
-    const imaginary = ws.complex || !!src.im, floor = dstLo ? FLOOR_PAIR : FLOOR_DOUBLE;
-    const { r, x, xl, d, bx, bxl } = buffers(imaginary);
-    r.re.set(src.re);
-    if (imaginary) {
-      if (src.im) r.im.set(src.im);
-      else r.im.fill(0);
+    const floor = dstLo ? FLOOR_PAIR : FLOOR_DOUBLE;
+    let { reason, steps, backward, forward } = refine(src, dst, dstLo, mode, rtol, atol, xtol, maxSteps, floor);
+    // Stalled with its rows failing, on a factor that passed its probe: the split may grow for
+    // this forcing alone (the fold beside a pivot of 1e-300 refines one rhs and not another).
+    // Once, move the slot W amplifies most into the border, refactor and refine again.
+    if (reason === 'stalled' && backward > rtol && ws.split.h && ws.exchanges.length < ws.budget) {
+      const next = ws.split.largestW();
+      if (next >= 0) {
+        const start = [...ws.exchanges, next];
+        ws.split = null;
+        factor({ maxExchanges: ws.budget, probe: ws.probing }, start);
+        ({ reason, steps, backward, forward } = refine(src, dst, dstLo, mode, rtol, atol, xtol, maxSteps, floor));
+      }
     }
-    substitute(r, x, mode, imaginary);
-    xl.re.fill(0);
-    if (imaginary) xl.im.fill(0);
-    if (mode === 0) pin(x, xl, imaginary);
-    // best: 0 none yet, 1 the current iterate, 2 the copy in bx
-    let steps = 0, previousBeta = Infinity, previousPhi = Infinity;
-    let best = 0, bestPass = false, bestBeta = Infinity, bestPhi = Infinity;
-    for (;;) {
-      const beta = measure(x, xl, mode, src, imaginary, atol, floor), pass = beta <= rtol;
-      let phi = NaN;
-      if (!pass || xtol < Infinity) {
-        substitute(r, d, mode, imaginary);
-        phi = ratio(d, x, imaginary);
+    ws.backward = backward;
+    ws.forward = forward;
+    return { ok: reason === 'converged', reason, steps, backward, forward, digitsLost: ws.digitsLost, x: out };
+  }
+
+  // A singular operator has no solution for a generic right-hand side, so refining one cannot
+  // converge: its corrections keep their size, whatever the pivots read. (Digits lost per pivot
+  // miss what accumulates across blocks: a floating chain of 2,000 nodes ends on a noise pivot
+  // 1e-15 of its own terms, a graded one far above.) One fixed generic forcing, zero in pinned
+  // rows, refined to a loose forward tolerance: a stall refuses the factor.
+  let probeStore = null;
+  function probeFactor() {
+    if (!probeStore) {
+      probeStore = { rhs: { re: new Float64Array(size), im: null }, out: { re: new Float64Array(size), im: null }, lo: { re: new Float64Array(size), im: null } };
+      probeStore.theta = new Float64Array(size);
+      for (let k = 0; k < size; k++) {
+        const t = 0.6180339887498949 * (k + 1);
+        probeStore.theta[k] = t - Math.floor(t) - 0.5;
       }
-      if (best === 0 || (pass && !bestPass) || (pass === bestPass && (pass ? phi < bestPhi : beta < bestBeta))) {
-        best = 1;
-        bestPass = pass;
-        bestBeta = beta;
-        bestPhi = phi;
-      }
-      let reason = null;
-      if (pass && !(phi > xtol)) reason = 'converged';
-      else if (steps > 0 && !(pass ? phi <= 0.5 * previousPhi : beta < previousBeta || phi <= 0.5 * previousPhi)) reason = 'stalled';
-      else if (steps >= maxSteps) reason = 'budget';
-      if (reason !== null) {
-        if (best === 1) publish(x, xl, dst, dstLo, imaginary);
-        else publish(bx, bxl, dst, dstLo, imaginary);
-        ws.backward = bestBeta;
-        ws.forward = bestPhi;
-        return { ok: reason === 'converged', reason, steps, backward: bestBeta, forward: bestPhi, digitsLost: ws.digitsLost, x: out };
-      }
-      if (best === 1) {
-        bx.re.set(x.re);
-        bxl.re.set(xl.re);
-        if (imaginary) {
-          bx.im.set(x.im);
-          bxl.im.set(xl.im);
-        }
-        best = 2;
-      }
-      accumulate(x.re, xl.re, d.re);
-      if (imaginary) accumulate(x.im, xl.im, d.im);
-      if (mode === 0) pin(x, xl, imaginary);
-      steps++;
-      ws.counts.refinementSteps++;
-      previousBeta = beta;
-      previousPhi = phi;
     }
+    // each row's forcing in proportion to the magnitude of its coefficients, so that K⁻¹ of it
+    // is of order one for any scaling of the rows (1e-320·x, or rows of 1 and 1e200)
+    const w = probeStore.rhs.re, theta = probeStore.theta, { sStart, sSlot, sW, fStart, fW } = P;
+    w.fill(0);
+    for (let t = 0; t < T; t++) {
+      const c = Math.abs(ws.coefRe[t]) + (ws.complex ? Math.abs(ws.coefIm[t]) : 0);
+      if (c === 0) continue;
+      let f = 0;
+      for (let k = fStart[t]; k < fStart[t + 1]; k++) f += Math.abs(fW[k]);
+      for (let j = sStart[t]; j < sStart[t + 1]; j++) w[sSlot[j]] += c * Math.abs(sW[j]) * f;
+    }
+    for (let k = 0; k < size; k++) w[k] *= theta[k];
+    for (const row of P.replacedRows) w[row] = 0;
+    if (ws.complex && !probeStore.out.im) {
+      probeStore.out.im = new Float64Array(size);
+      probeStore.lo.im = new Float64Array(size);
+    }
+    const dst = ws.complex ? probeStore.out : { re: probeStore.out.re, im: null }, lo = ws.complex ? probeStore.lo : { re: probeStore.lo.re, im: null };
+    return refine(probeStore.rhs, dst, lo, 0, PROBE_RTOL, 0, PROBE_XTOL, PROBE_STEPS, FLOOR_PAIR);
   }
 
   function expand() {
@@ -664,7 +792,8 @@ function makeCore(P) {
     const split = ws.split;
     return {
       ...ws.counts, exchanges: [...ws.exchanges], borderWidth: split?.h, fromRight: split?.A.fromRight,
-      minPivotRatio: split?.A.minPivotRatio, digitsLost: ws.digitsLost, backward: ws.backward, forward: ws.forward,
+      minPivotRatio: split?.A.minPivotRatio, digitsLost: ws.digitsLost, probed: ws.probed,
+      backward: ws.backward, forward: ws.forward,
     };
   }
 
@@ -682,6 +811,7 @@ function makeCore(P) {
     ws.exchanges.length = 0;
     ws.counts.factorizations = ws.counts.applies = ws.counts.refinementSteps = 0;
     ws.digitsLost = ws.backward = ws.forward = NaN;
+    ws.probed = false;
     const imaginaryWeights = weights[0][1] !== 0 || weights[1][1] !== 0;
     if (imaginaryWeights) ws.coefIm ??= new Float64Array(T);
     const { coefRe, coefIm } = ws;

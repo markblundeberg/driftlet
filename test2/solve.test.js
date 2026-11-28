@@ -8,6 +8,7 @@ import { compileOperator } from '../src2/operator.js';
 import { form } from '../src2/forms.js';
 import { solveFlat } from '../src2/kernels/dense.js';
 import * as X from './exact.js';
+import { readFileSync } from 'node:fs';
 
 const unit = k => form([k], [1]);
 const term = (scatter, input) => ({ scatter, form: input });
@@ -422,11 +423,11 @@ test('reasons: budget, stalled, and the best iterate handed back with its number
   assert.ok(stalled.steps < 40);
   const exact = X.solve(A, Array.from(rhs, X.fromDouble));
   assert.ok(pairError(stalled.x, null, exact) < 1e-12, 'the best iterate is still the answer');
-  // an unstable split (a pivot of 1e-300 beside unit border entries): refinement cannot recover it,
-  // and the best iterate comes back finite, labelled, with its backward error
+  // an unstable split (a pivot of 1e-300 beside unit border entries), probe skipped: refinement
+  // cannot recover it, and the best iterate comes back finite, labelled, with its backward error
   const fold = compileOperator({ sizes: [1], border: 1, J: [entry(0, 0), entry(0, 1)], fixed: [entry(1, 0), entry(1, 1)] });
   const out = floats([NaN, NaN]), lo = zeros(2);
-  const failed = fold.bind({ J: [2e-300, -1], fixed: [1, 0.5] }).solve(floats([-3, 7]), out, { lo });
+  const failed = fold.bind({ J: [2e-300, -1], fixed: [1, 0.5] }).factor({ probe: false, maxExchanges: 0 }).solve(floats([-3, 7]), out, { lo });
   assert.equal(failed.ok, false);
   assert.ok(Number.isFinite(out[0]) && Number.isFinite(out[1]) && failed.backward > 1e-13);
 });
@@ -600,15 +601,27 @@ test('an interior that has lost all its digits is refused when no exchange is al
 });
 
 test('a stalled refinement hands back its best iterate, with that iterate\'s own numbers', () => {
-  // the fold beside a pivot of 1e-300: each correction is worse than the last
+  // the fold beside a pivot of 1e-300, its probe skipped and no exchange allowed: an unstable
+  // split, whose corrections do not help, so the 0-step iterate comes back, its forward unknown
   const fold = compileOperator({ sizes: [1], border: 1, J: [entry(0, 0), entry(0, 1)], fixed: [entry(1, 0), entry(1, 1)] });
   const values = { J: [2e-300, -1], fixed: [1, 0.5] }, rhs = floats([-3, 7]);
-  const first = fold.bind(values).solve(rhs, zeros(2), { maxSteps: 0 });
-  const stalled = fold.bind(values).solve(rhs, zeros(2));
+  const first = fold.bind(values).factor({ probe: false, maxExchanges: 0 }).solve(rhs, zeros(2), { maxSteps: 0 });
+  const stalledOp = fold.bind(values).factor({ probe: false, maxExchanges: 0 });
+  const stalled = stalledOp.solve(rhs, zeros(2));
   assert.equal(stalled.reason, 'stalled');
-  assert.ok(stalled.steps >= 1);
+  assert.ok(stalledOp.diagnostics.refinementSteps >= 1, 'it tried');
+  assert.equal(stalled.forward, Infinity, 'no forward estimate from a factor that stopped helping');
   assert.ok(stalled.backward <= first.backward);
-  if (stalled.backward === first.backward) assert.deepEqual(Array.from(stalled.x), Array.from(first.x));
+  // the corrections made it worse: the iterate handed back is the 0-step one, and steps says so
+  assert.equal(stalled.steps, 0);
+  assert.deepEqual(Array.from(stalled.x), Array.from(first.x));
+  // with the defaults, the stalled solve moves the slot W amplifies most into the border,
+  // refactors and refines again: solved exactly
+  const probed = fold.bind(values), report = probed.solve(rhs, zeros(2));
+  assert.equal(report.ok, true);
+  assert.deepEqual(Array.from(report.x), [5.5, 3]);
+  assert.deepEqual(probed.diagnostics.exchanges, [0]);
+  assert.equal(probed.diagnostics.probed, true);
 });
 
 test('a tie x₂ − x₃ = 0 whose column another row pivots on: each floor is what the iterate can hold', () => {
@@ -641,4 +654,135 @@ test('a tie x₂ − x₃ = 0 whose column another row pivots on: each floor is 
   assert.ok(doubles <= 2, `${doubles} steps for doubles`);
   assert.ok(pairs > 20, 'the pair needs its correction (else this test sees no floor)');
   assert.equal(worst, 1);
+});
+
+// The cold review of this solve (28 Nov): singular operators whose pivots each keep some digits.
+function floatingChain(n, g, extra = []) {
+  const J = [], c = [];
+  for (let i = 1; i < n; i++) {
+    const drop = form([i, i - 1], [1, -1]);
+    J.push(term(drop, drop));
+    c.push(g(i));
+  }
+  for (const [stencil, coefficient] of extra) {
+    J.push(stencil);
+    c.push(coefficient);
+  }
+  return { J, c };
+}
+const suiteG = i => 0.1 * (1 + 0.37 * Math.sin(i));
+
+test('singular operators that per-pivot digits miss are refused by the probe', () => {
+  const end = n => { const rhs = zeros(n); rhs[0] = -1; rhs[n - 1] = 1; return rhs; };
+  const cases = [];
+  // long: rounding accumulates over 2,000 eliminations, the last pivot 1e-15 of its own terms
+  { const { J, c } = floatingChain(2000, suiteG); cases.push(['2,000 nodes', { sizes: Array(2000).fill(1), J }, { J: c }, end(2000)]); }
+  // graded: the noise is ε of the first conductance, the last pivot's terms 1e-8 of it
+  { const { J, c } = floatingChain(9, i => suiteG(i) * Math.exp(-i * Math.LN10)); cases.push(['graded', { sizes: Array(9).fill(1), J }, { J: c }, end(9)]); }
+  { const { J, c } = floatingChain(9, i => suiteG(i) * Math.exp(-i * Math.LN10)); cases.push(['graded, complex', { sizes: Array(9).fill(1), J }, { J: c, a: [1, 1] }, end(9)]); }
+  // an auxiliary unknown u in the last block, u − 3·x₈ = 0, takes the pivot from the cancelled diagonal
+  {
+    const { J, c } = floatingChain(9, suiteG, [[term(unit(9), unit(9)), 1], [term(unit(9), unit(8)), -3]]);
+    cases.push(['chain + aux', { sizes: [...Array(8).fill(1), 2], J }, { J: c }, end(10)]);
+  }
+  // an unknown in no term at this bind, beside one that is
+  cases.push(['[[1, 0], [0, 0]]', { sizes: [2], J: [entry(0, 0), entry(1, 1)] }, { J: [1, 0] }, floats([1, 0])]);
+  for (const [label, def, values, rhs] of cases) {
+    const plan = compileOperator(def), n = plan.size;
+    assert.throws(() => plan.bind(values).solve(rhs, values.a ? pair(n) : zeros(n)), /singular/, label);
+  }
+  // without the probe, the long chain's factor is accepted: what the probe is for
+  const { J, c } = floatingChain(2000, suiteG), op = compileOperator({ sizes: Array(2000).fill(1), J }).bind({ J: c });
+  op.factor({ probe: false });
+  assert.equal(op.diagnostics.probed, false);
+  assert.ok(op.diagnostics.digitsLost < 15);
+});
+
+test('the probe\'s forcing follows the rows\' scale: tiny and huge coefficients are not refused', () => {
+  const tiny = compileOperator({ sizes: [1], J: [entry(0, 0)] }).bind({ J: [1e-320] }).solve(floats([3e-320]), zeros(1));
+  assert.equal(tiny.ok, true);
+  assert.ok(Math.abs(tiny.x[0] - 3) < 1e-3, 'a subnormal coefficient: x within its precision');
+  const wide = compileOperator({ sizes: [2], J: [entry(0, 0), entry(0, 1), entry(1, 1)] }).bind({ J: [1, 1e200, 1e-200] });
+  const report = wide.solve(floats([1, 1e-200]), zeros(2));
+  assert.equal(report.ok, true);
+  assert.deepEqual(Array.from(report.x), [1 - 1e200, 1]);
+});
+
+test('a law\'s row of the transposed system is solved exactly: −z_row = rhs_y', () => {
+  // in Kᵀ and Kᴴ, y's column of K (its pin's −1 alone) is a row of one term: with rhs_y = 0 its
+  // solution is an exact zero, which a row-relative test cannot meet as rounding dust
+  const rand = random(17);
+  let ok = 0;
+  for (let trial = 0; trial < 100; trial++) {
+    const n = 6, J = [], c = [];
+    for (let i = 0; i < n; i++) {
+      J.push(entry(i, i));
+      c.push(2 + rand());
+      if (i) { J.push(entry(i, i - 1), entry(i - 1, i)); c.push(-0.5 + 0.1 * rand(), -0.5 + 0.1 * rand()); }
+    }
+    const plan = compileOperator({ sizes: Array(n).fill(1), J, laws: [{ row: 2, forms: [unit(0), unit(4)] }] });
+    const op = plan.bind({ J: c, laws: [1, 1 + rand()] }), rhs = Float64Array.from({ length: n + 1 }, rand);
+    rhs[n] = trial % 2 ? 0 : 0.3;
+    for (const method of ['solveT', 'solveH']) {
+      const report = op[method](rhs, zeros(n + 1));
+      if (report.ok) ok++;
+      assert.equal(report.x[2], -rhs[n], method);
+    }
+  }
+  assert.equal(ok, 200);
+});
+
+test('a regular system whose Schur complement cancels is split again, not refused (review fuzz seed 3376)', () => {
+  // ragged blocks with near-zero diagonals, Skeel condition 18: three exchanges to a stable split
+  const c = JSON.parse(readFileSync(new URL('./fixtures/review-fuzz-3376.json', import.meta.url), 'utf8'));
+  const inflate = list => list.map(s => term(form(s.scatter.slots, s.scatter.weights), form(s.form.slots, s.form.weights)));
+  const plan = compileOperator({ sizes: c.sizes, border: c.border, J: inflate(c.J), M: inflate(c.M), fixed: inflate(c.fixed) });
+  const op = plan.bind(c.coefs), n = plan.size, rhs = { re: floats(c.rhs.re), im: floats(c.rhs.im) };
+  const report = op[c.method](rhs, pair(n), { xtol: 1e-15, lo: pair(n) });
+  assert.equal(report.ok, true, report.reason);
+  assert.ok(op.diagnostics.exchanges.length >= 2);
+  // against the dense conjugate transpose, by an independent route
+  const N = 2 * n, A = zeros(N * N), add = (list, values, w) => list.forEach((s, t) => {
+    for (let j = 0; j < s.scatter.slots.length; j++) for (let k = 0; k < s.form.slots.length; k++) {
+      const r = s.scatter.slots[j], q = s.form.slots[k], v = values[t] * s.scatter.weights[j] * s.form.weights[k];
+      // Kᴴ: entry (q, r) = conj(w·v); as a real embedding of [Re −Im; Im Re]
+      A[q * N + r] += w[0] * v; A[(q + n) * N + r + n] += w[0] * v;
+      A[q * N + r + n] += w[1] * v; A[(q + n) * N + r] -= w[1] * v;
+    }
+  });
+  const a = typeof c.coefs.a === 'number' ? [c.coefs.a, 0] : c.coefs.a, b = typeof c.coefs.b === 'number' ? [c.coefs.b, 0] : c.coefs.b;
+  add(inflate(c.J), c.coefs.J, a);
+  if (c.M.length) add(inflate(c.M), c.coefs.M ?? c.M.map(() => 1), b);
+  if (c.fixed.length) add(inflate(c.fixed), c.coefs.fixed ?? c.fixed.map(() => 1), [1, 0]);
+  const want = solveFlat(A, floats([...c.rhs.re, ...c.rhs.im]), zeros(N), N), scale = maxAbs(want);
+  for (let k = 0; k < n; k++) {
+    assert.ok(Math.abs(report.x.re[k] - want[k]) <= 1e-10 * scale && Math.abs(report.x.im[k] - want[k + n]) <= 1e-10 * scale, `slot ${k}`);
+  }
+});
+
+test('the cheap refusals stand on their own, the probe off', () => {
+  // the suite's floating chain: its Schur complement (the exchanged level) cancels to rounding
+  const { J, c } = floatingChain(9, suiteG);
+  const op = compileOperator({ sizes: Array(9).fill(1), J }).bind({ J: c });
+  assert.throws(() => op.factor({ probe: false }), /singular Schur complement: 1[5-9]\.\d digits lost/);
+});
+
+test('the probe finds a growing split at factor time and moves its slot into the border', () => {
+  // the fold beside a pivot of 1e-60 or 1e-200: W = A⁻¹B grows by its inverse, nothing cancels
+  const fold = compileOperator({ sizes: [1], border: 1, J: [entry(0, 0), entry(0, 1)], fixed: [entry(1, 0), entry(1, 1)] });
+  for (const x of [1e-60, 1e-200]) {
+    const op = fold.bind({ J: [2 * x, -1], fixed: [1, 0.5] }).factor();
+    assert.deepEqual(op.diagnostics.exchanges, [0], `x ${x}`);
+    const report = op.solve(floats([-3, 7]), zeros(2));
+    assert.deepEqual([report.ok, report.steps, ...report.x], [true, 0, 5.5, 3]);
+  }
+});
+
+test('coefficients near the top of the range: products whose split overflows, and sums that do', () => {
+  for (const scale of [1.4e300, 1e305]) {
+    const report = compileOperator({ sizes: [1], J: [entry(0, 0)] }).bind({ J: [scale] }).solve(floats([scale]), zeros(1));
+    assert.deepEqual([report.ok, report.x[0]], [true, 1], `${scale}`);
+  }
+  const twice = compileOperator({ sizes: [1], J: [entry(0, 0), entry(0, 0)] }).bind({ J: [1e308, 1e308] });
+  assert.throws(() => twice.factor(), /nonfinite expanded entry/);
 });

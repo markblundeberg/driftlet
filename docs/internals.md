@@ -55,8 +55,10 @@ The package entry points still load `src/`.
   storage, made once and refilled by each expansion. The interior is block LU with static pivots
   and the reverse sweep. The border is a Schur complement formed beside the magnitudes it cancels.
   The kernel measures the digits each pivot lost: a pivot that lost 14 exchanges its slot into the
-  border, and a factor still losing 15 is refused as singular. Forward, transpose and adjoint
-  solves share those factors.
+  border, and a factor still losing 15 is refused as singular. Per-pivot digits miss rounding
+  that accumulates across blocks, so `factor` also refines one generic right-hand side, which a
+  singular operator cannot satisfy, and moves the slot `A⁻¹B` amplifies most into the border
+  when that fails. Forward, transpose and adjoint solves share those factors.
 
 ## From a definition to a solution
 

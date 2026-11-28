@@ -103,6 +103,12 @@ export class Border {
     this.C = { re: re.subarray(L.bC, L.bD), im: part(im, L.bC, L.bD) };
     this.D = { re: re.subarray(L.bD, L.total), im: part(im, L.bD, L.total) };
     this.W = { re: new Float64Array(n * h), im: complex ? new Float64Array(n * h) : null };
+    // one view per border column, made once (a subarray is an allocation)
+    const columns = (a, length) => Array.from({ length: h }, (_, j) => a.subarray(j * length, (j + 1) * length));
+    this.columns = {
+      Wr: columns(this.W.re, n), Wi: complex ? columns(this.W.im, n) : null,
+      Br: columns(this.B.re, n), Bi: complex ? columns(this.B.im, n) : null,
+    };
     this.inner = { re: new Float64Array(n), im: complex ? new Float64Array(n) : null };
     this.outer = { re: new Float64Array(h), im: complex ? new Float64Array(h) : null };
     if (h) {
@@ -122,11 +128,21 @@ export class Border {
     }
   }
 
-  /** Round each compensated entry once: store = store + low word. */
+  /** Round each compensated entry once: store = store + low word. Refuses a non-finite entry. */
   fold() {
     const { re, reLo, im, imLo } = this;
-    for (let k = 0; k < re.length; k++) re[k] += reLo[k];
-    if (im) for (let k = 0; k < im.length; k++) im[k] += imLo[k];
+    let finite = true;
+    for (let k = 0; k < re.length; k++) {
+      const v = (re[k] += reLo[k]);
+      if (v - v !== 0) finite = false;
+    }
+    if (im) {
+      for (let k = 0; k < im.length; k++) {
+        const v = (im[k] += imLo[k]);
+        if (v - v !== 0) finite = false;
+      }
+    }
+    if (!finite) throw new RangeError('operator: nonfinite expanded entry (the terms overflow)');
   }
 
   factorBorder() {
@@ -135,12 +151,13 @@ export class Border {
     if (!h) return;
     // One column of W = A⁻¹B at a time; S = D − C·W with the magnitudes it is formed from.
     const S = this.schur, mag = S.Bmag, sr = complex ? S.Br : S.B, si = complex ? S.Bi : null;
+    const views = this.columns;
     for (let j = 0; j < h; j++) {
-      const col = j * n, wr = W.re.subarray(col, col + n);
-      wr.set(B.re.subarray(col, col + n));
+      const wr = views.Wr[j];
+      wr.set(views.Br[j]);
       if (complex) {
-        const wi = W.im.subarray(col, col + n);
-        wi.set(B.im.subarray(col, col + n));
+        const wi = views.Wi[j];
+        wi.set(views.Bi[j]);
         A.solve(wr, wi, wr, wi);
       } else A.solve(wr, wr);
     }
@@ -173,6 +190,21 @@ export class Border {
     }
     S.factor();
     this.schurDigits = S.digitsLost;
+  }
+
+  /** The physical slot of the interior unknown with the largest Σ_j |W_jk| (−1 without border). */
+  largestW() {
+    const { n, h, W, order } = this;
+    let best = -1, size = -1;
+    for (let k = 0; k < n; k++) {
+      let s = 0;
+      for (let j = 0; j < h; j++) s += Math.abs(W.re[j * n + k]) + (W.im ? Math.abs(W.im[j * n + k]) : 0);
+      if (s > size) {
+        size = s;
+        best = k;
+      }
+    }
+    return best < 0 ? -1 : order[best];
   }
 
   // x = K⁻¹ rhs for one real component (src, dst Float64Arrays in physical order; may alias).

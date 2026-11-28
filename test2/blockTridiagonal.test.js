@@ -562,3 +562,30 @@ test('storage views and the magnitudes B was formed from', () => {
   one.factor();
   assert.ok(Math.abs(one.digitsLost - 12) < 1e-12);
 });
+
+test('a pivot of exactly zero has lost every digit, whatever formed it', () => {
+  // [[1, 0], [0, 0]]: the second pivot is 0 against magnitudes of 0 (an unknown in no term)
+  const sys = new BlockTridiagonal({}, 1, 2);
+  sys.B.set([1, 0, 0, 0]);
+  sys.staticPivots = true;
+  sys.factor();
+  assert.equal(sys.digitsLost, Infinity);
+  assert.deepEqual([sys.worstBlock, sys.worstColumn, sys.perturbedPivots], [0, 1, 1]);
+});
+
+test('a multiplier carries the cancellation of its numerator into the pivots after it', () => {
+  // a floating chain's last diagonal, cancelled to 1e-16 of the 2 it was formed from, beside an
+  // auxiliary row −3·x + u: partial pivoting takes the auxiliary row, the rounding becomes the
+  // multiplier, and the next pivot (1e-16/3) is that rounding again, all its digits lost
+  const sys = new BlockTridiagonal({}, 1, 2);
+  sys.B.set([1e-16, 0, -3, 1]);
+  sys.Bmag = Float64Array.of(2, 0, 3, 1);
+  sys.factor();
+  assert.ok(sys.digitsLost > 15.9 && sys.digitsLost < 16.5, `${sys.digitsLost}`);
+  assert.deepEqual([sys.worstBlock, sys.worstColumn], [0, 1]);
+  const complex = new ComplexBlockTridiagonal({}, 1, 2);
+  complex.Br.set([1e-16, 0, -3, 1]);
+  complex.Bmag = Float64Array.of(2, 0, 3, 1);
+  complex.factor();
+  assert.ok(complex.digitsLost > 15.9, `complex: ${complex.digitsLost}`);
+});
