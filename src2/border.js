@@ -17,7 +17,7 @@
 // factorBorder() forms S = D − C·W with, beside it, the magnitudes |D| + Σ|C·W| it is formed from,
 // so the Schur LU's digitsLost sees the cancellation of the subtraction itself (a floating chain's
 // promoted level cancels to rounding there). schurDigits is that LU's digitsLost (0 without border).
-import { BlockTridiagonal, ComplexBlockTridiagonal, blockLayout } from './kernels/blockTridiagonal.js';
+import { BlockTridiagonal, ComplexBlockTridiagonal, blockLayout, modulus } from './kernels/blockTridiagonal.js';
 
 export class Layout {
   constructor(sizes, size, promoted) {
@@ -69,6 +69,18 @@ export class Layout {
 
 function part(store, from, to) {
   return store ? store.subarray(from, to) : null;
+}
+
+// The power of two nearest 1/v (v > 0, finite), within the normal range: an exact scaling, so the
+// equilibrated entries carry no rounding of their own (and 1e-320's row does not scale to ∞).
+const scratch = new DataView(new ArrayBuffer(8));
+function inversePower(v) {
+  scratch.setFloat64(0, v);
+  let e = Number((scratch.getBigUint64(0) >> 52n) & 0x7ffn) - 1023; // v in [2^e, 2^(e+1)) for a normal v
+  if (e === -1023) e = Math.floor(Math.log2(v)); // (subnormal)
+  const k = Math.max(-1022, Math.min(1023, -e));
+  scratch.setBigUint64(0, BigInt(k + 1023) << 52n);
+  return scratch.getFloat64(0);
 }
 
 export class Border {
@@ -143,6 +155,49 @@ export class Border {
       }
     }
     if (!finite) throw new RangeError('operator: nonfinite expanded entry (the terms overflow)');
+  }
+
+  /**
+   * Row equilibration: each stored row divided by its largest entry (|re| for a real store, the
+   * modulus for a complex one), for the factorization only; scale[physical row] gets the factor.
+   */
+  equilibrate(scale) {
+    const L = this.layout, b = L.blocks, nodes = L.widths.length, { n, h, re, im, order } = this;
+    const big = (this.rowBig ??= new Float64Array(L.size));
+    big.fill(0);
+    const visit = (row, from, to, apply) => {
+      for (let k = from; k < to; k++) {
+        if (apply) {
+          re[k] *= apply;
+          if (im) im[k] *= apply;
+        } else {
+          const v = im ? modulus(re[k], im[k]) : Math.abs(re[k]);
+          if (v > big[row]) big[row] = v;
+        }
+      }
+    };
+    for (const pass of [0, 1]) {
+      const factor = row => (pass ? big[row] : 0);
+      for (let i = 0; i < nodes; i++) {
+        const m = b.sizes[i];
+        if (m === 0) continue;
+        const wa = (b.offA[i + 1] - b.offA[i]) / m, wc = (b.offC[i + 1] - b.offC[i]) / m;
+        for (let r = 0; r < m; r++) {
+          const row = b.offX[i] + r, s = factor(row);
+          visit(row, L.kA + b.offA[i] + r * wa, L.kA + b.offA[i] + (r + 1) * wa, s);
+          visit(row, L.kB + b.offB[i] + r * m, L.kB + b.offB[i] + (r + 1) * m, s);
+          visit(row, L.kC + b.offC[i] + r * wc, L.kC + b.offC[i] + (r + 1) * wc, s);
+        }
+      }
+      for (let j = 0; j < h; j++) for (let k = 0; k < n; k++) visit(k, L.bB + j * n + k, L.bB + j * n + k + 1, factor(k));
+      for (let j = 0; j < h; j++) {
+        const s = factor(n + j);
+        visit(n + j, L.bC + j * n, L.bC + (j + 1) * n, s);
+        visit(n + j, L.bD + j * h, L.bD + (j + 1) * h, s);
+      }
+      if (!pass) for (let f = 0; f < L.size; f++) big[f] = big[f] > 0 && big[f] < Infinity ? inversePower(big[f]) : 1;
+    }
+    for (let f = 0; f < L.size; f++) scale[order[f]] = big[f];
   }
 
   factorBorder() {

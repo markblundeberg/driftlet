@@ -50,9 +50,13 @@ The package entry points still load `src/`.
   keeping the roundings of the form, of that product and of the scatter. Its adjoint reverses the
   maps and conjugates the weights. `solve` refines a (hi, lo) iterate against that action. It
   stops on a forward estimate as well as on the rows, and returns its best iterate with the numbers
-  it measured and a reason. `plan.storage()` applies the storage part alone.
+  it measured and a reason; each row may have its own `atol`, in that row's units. A law takes
+  its row through a border scalar `y`, or, if it is node-local (`local: true`), is written into the
+  row itself. `plan.storage()` applies the storage part alone.
 - `border.js` lays out one exchange (interior, border, promoted slots) and holds its factor
-  storage, made once and refilled by each expansion. The interior is block LU with static pivots
+  storage, made once and refilled by each expansion. Each row is divided by the power of two
+  nearest its largest entry, for the factorization only (row equilibration). The interior is block
+  LU with static pivots
   and the reverse sweep. The border is a Schur complement formed beside the magnitudes it cancels.
   The kernel measures the digits each pivot lost: a pivot that lost 14 exchanges its slot into the
   border, and a factor still losing 15 is refused as singular. Per-pivot digits miss rounding

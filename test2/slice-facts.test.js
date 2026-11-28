@@ -1,0 +1,130 @@
+// The derived facts (src2/facts.js, src2/integer.js): exact conserved combinations, the hold
+// ledger, row ownership, cadences, and a feature no code names, declared only by its record.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile, CompileError } from '../src2/compile.js';
+import { solve } from '../src2/steady.js';
+import { solution } from '../src2/readout.js';
+import { leftNullSpace, moieties, conservedBasis, rank } from '../src2/integer.js';
+import { CADENCE } from '../src2/facts.js';
+import { secondLaw, electricalGauge, derivatives } from '../src2/probe.js';
+import { FARADAY as F } from '../src2/constants.js';
+import * as fx from './slice-fixtures.js';
+import { antiport } from './slice-fixtures.js';
+
+const times = (w, B) => B[0].map((_, j) => w.reduce((s, x, i) => s + x * B[i][j], 0));
+
+test('integer null space: exact, complete, and minimal nonnegative moieties where they exist', () => {
+  // an exchange XL + YR → XR + YL over four stretches: three conserved, four extreme moieties
+  const B = [[-1], [1], [1], [-1]]; // rows XL, XR, YL, YR
+  const N = leftNullSpace(B);
+  assert.equal(N.length, 3);
+  for (const w of N) assert.deepEqual(times(w, B), [0]);
+  const ms = moieties(B).map((w) => w.join(' ')).sort();
+  assert.deepEqual(ms, ['0 0 1 1', '0 1 0 1', '1 0 1 0', '1 1 0 0'].sort());
+  const { basis, dimension, nonnegative } = conservedBasis(B);
+  assert.equal(dimension, 3);
+  assert.equal(nonnegative, 3);
+  assert.equal(rank(basis), 3);
+  // A → B with both fed: nothing conserved; 2A = B alone: 1·A + 2·B
+  assert.equal(leftNullSpace([[-1, 1, 0], [1, 0, 1]]).length, 0);
+  assert.deepEqual(conservedBasis([[-2], [1]]).basis, [[1, 2]]);
+  // a cycle that only a signed combination keeps: w = (1, −1) and no nonnegative moiety
+  const signed = conservedBasis([[1], [1]]);
+  assert.equal(signed.dimension, 1);
+  assert.equal(signed.nonnegative, 0);
+  assert.deepEqual(times(signed.basis[0], [[1], [1]]), [0]);
+  // random integer incidences: every basis vector annihilates B exactly; rank + nullity = rows
+  let s = 9;
+  const rand = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) % 7) - 3;
+  for (let k = 0; k < 40; k++) {
+    const rows = 2 + (k % 6), cols = 1 + (k % 5);
+    const M = Array.from({ length: rows }, () => Array.from({ length: cols }, rand));
+    const null_ = leftNullSpace(M);
+    for (const w of null_) assert.ok(times(w, M).every((x) => x === 0));
+    assert.equal(null_.length + rank(M[0].map((_, j) => M.map((row) => row[j]))), rows);
+  }
+});
+
+test('the ledger refuses two holds on one quantity, joined across an equilibrium face too', () => {
+  const extraHold = (node, i, id) => ({
+    id, unknowns: [{ key: `${id}:N`, block: `n${node}`, kind: 'flux', gauge: 0 }],
+    channels: [{ id: 'feed', carries: 'species', nu: [[`eta@${node}:${i}`, 1]], terminal: { name: 'left', charge: -1 }, join: 'equilibrium', passive: true, slot: `${id}:N` }],
+    stores: [], ties: [],
+    holds: [{ slot: `${id}:N`, what: { kind: 'level', species: i, node }, inputs: [{ terms: [[`eta@${node}:${i}`, 1]], constant: 0, drive: [['left', 1]] }] }],
+  });
+  // the left contact already holds e⁻ at node 0
+  assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, extraHold(0, 0, 'second')] }), /already supplies.*two holds on one quantity/);
+  // a hold at each edge of the diode's face: one level, joined by the face's link
+  const def = fx.diode(), model = compile(def), { regionEnd, regionStart } = model.spec.grid;
+  assert.doesNotThrow(() => compile(def, { records: (r) => [...r, extraHold(regionEnd[0], 0, 'a')] }));
+  assert.throws(() => compile(def, { records: (r) => [...r, extraHold(regionEnd[0], 0, 'a'), extraHold(regionStart[1], 0, 'b')] }),
+    (e) => e instanceof CompileError && /one level, joined by face:0 › faceN@0:0/.test(e.message));
+});
+
+test('rows have one writer: no feature writes a physical row, every slot has its equation', () => {
+  const base = { stores: [], holds: [], ties: [], channels: [] };
+  // a tie claiming a balance row
+  assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'x', unknowns: [], ties: [{ slot: 'eta@3:0', inputs: [{ terms: [['eta@3:0', 1]] }] }] }] }), /one of x's own unknowns/);
+  // a slot nobody writes an equation for
+  assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'y', unknowns: [{ key: 'y:r', block: 'n3', kind: 'rate', gauge: 0 }] }] }), /nothing writes an equation for y:r/);
+  // a key declared twice, a key nobody declares
+  assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'z', unknowns: [{ key: 'phi@3', block: 'n3', kind: 'phi', gauge: 1 }] }] }), /already declared by region:0/);
+  assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'w', channels: [{ id: 'c', carries: 'species', nu: [['eta@99:0', 1]], slot: 'q' }], unknowns: [] }] }), /no unknown eta@99:0/);
+});
+
+test('cadences: definition facts once per model, drive facts per drive kind, state facts per state', () => {
+  assert.equal(CADENCE.stretches, 'definition');
+  assert.equal(CADENCE.conserved, 'drive');
+  assert.equal(CADENCE.amounts, 'state');
+  const model = compile(fx.salt());
+  assert.equal(model.drive({ V: { right: 0.1 } }), model.drive({ V: { right: 0.5 } }), 'a setpoint is not a new drive kind');
+  assert.throws(() => model.drive({ kind: { right: 'I' } }), /not in the 2.0 slice/);
+  assert.ok(Object.isFrozen(model) && Object.isFrozen(model.drive()));
+  // two solves from one model leave it as it was: the scratch is the call's own
+  const a = solve(model, null, {}), b = solve(model, null, {});
+  assert.deepEqual(Array.from(a.state.u), Array.from(b.state.u));
+});
+
+// An exchange the library has never heard of: X(left) + Y(right) ⇌ X(right) + Y(left) at a face
+// that blocks both, through a rate slot of the face block whose row is its law.
+function exchange(spec) {
+  const { regionEnd, regionStart } = spec.grid, L = regionEnd[0], R = regionStart[1];
+  const [X, Y] = [0, 1], eta = (g, i) => `eta@${g}:${i}`;
+  return {
+    id: 'exchange:0', unknowns: [{ key: 'exchange@0:r', block: 'f0', kind: 'rate', gauge: 0 }], stores: [], holds: [], ties: [],
+    channels: [{
+      id: 'antiport', carries: 'species', join: 'rate', passive: true, slot: 'exchange@0:r', law: antiport, params: [1e-3],
+      nu: [[eta(L, X), -1], [eta(R, X), 1], [eta(R, Y), -1], [eta(L, Y), 1]],
+      inputs: [{ terms: [[eta(L, X), 1], [eta(R, X), -1], [eta(R, Y), 1], [eta(L, Y), -1]], constant: 0 }],
+    }],
+  };
+}
+
+test('an unfamiliar feature declared only by its record: laws, ledger, assembler and probes take it in', () => {
+  const gel = { epsr: 78, species: { 'X+': { D: 1e-9, mu0: 0, cRef: 1000 }, 'Y+': { D: 1e-9, mu0: 0, cRef: 1000 } } };
+  const region = (cX, cY) => ({ material: 'gel', length: 1e-6, fixedCharge: -(cX + cY) * F, c0: { 'X+': cX, 'Y+': cY } });
+  const def = {
+    T: fx.T298, species: [{ name: 'X+', z: 1 }, { name: 'Y+', z: 1 }], materials: { gel },
+    regions: [region(1.5, 0.5), region(0.5, 1.5)],
+    interfaces: [{ species: { 'X+': 'blocked', 'Y+': 'blocked' } }],
+    contacts: { left: { V: 0, phi: 'pinned', zeroCharge: 0 }, right: { V: 0, phi: 'pinned', zeroCharge: 0 } },
+  };
+  // without it, four inventories; with it, three, from the four moieties its column leaves
+  assert.equal(compile(def).drive().conserved.length, 4);
+  const model = compile(def, { records: (r, spec) => [...r, exchange(spec)] });
+  const drive = model.drive();
+  assert.equal(drive.dimension, 3);
+  assert.equal(drive.nonnegative, 3);
+  assert.equal(drive.moieties.length, 4);
+  for (const probe of [secondLaw, electricalGauge, derivatives]) assert.deepEqual(probe(model).slice(0, 3), [], probe.name);
+  const result = solve(model, null, {});
+  assert.ok(result.ok, result.reason);
+  // the exchange runs until X : Y is one ratio on both sides: each side keeps its cations, so
+  // X and Y share out evenly, 1 mol/m³ each over 1 µm
+  const sol = solution(model, result.state);
+  const [XL, XR, YL, YR] = [0, 1, 2, 3].map((k) => sol.amounts[k]);
+  for (const a of [XL, XR, YL, YR]) assert.ok(Math.abs(a - 1e-6) < 1e-17, `${[XL, XR, YL, YR]}`);
+  // its rate, the slot, is zero at the solution, and its affinity too
+  assert.ok(Math.abs(result.state.u[model.layout.slotOf.get('exchange@0:r')]) < 1e-20);
+});

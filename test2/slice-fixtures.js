@@ -1,0 +1,95 @@
+// The slice's four devices as 1.x definitions (docs/device.md), shared by its tests. Each comes
+// with the analytic prediction its test checks; the numbers are SI, the semiconductor's at 300 K.
+import { FARADAY as F, GAS_CONSTANT as R, AVOGADRO } from '../src2/constants.js';
+import * as dual from '../src2/dual.js';
+
+export const T300 = 300, T298 = 298.15;
+export const perCm3 = (x) => (x * 1e6) / AVOGADRO;
+
+// Silicon-like ideal carriers: band edges as μ° (e⁻ at the conduction band, h⁺ at minus the
+// valence band), effective densities of states as cRef.
+export const si = {
+  Nc: perCm3(2.8e19), Nv: perCm3(1.04e19), Eg: 1.12 * F, Dn: 3.6e-3, Dp: 1.2e-3, epsr: 11.7,
+};
+export const silicon = (species = ['e-', 'h+']) => ({
+  epsr: si.epsr,
+  species: Object.fromEntries(species.map((s) => [s, s === 'e-' ? { D: si.Dn, mu0: 0, cRef: si.Nc } : { D: si.Dp, mu0: si.Eg, cRef: si.Nv }])),
+});
+export const ohmic = (V, species = ['e-', 'h+']) => ({
+  V, terminal: species.includes('e-') ? 'e-' : 'h+', phi: 'bulk',
+  species: Object.fromEntries(species.map((s) => [s, { type: 'equilibrium', offset: 0 }])),
+});
+
+// 1. A uniformly doped n-type resistor between ohmic contacts: I = σAΔV/L, σ = F²z²Dc/RT.
+export function resistor({ ND = perCm3(1e16), L = 1e-6, V = 0.01, carriers = ['e-'] } = {}) {
+  return {
+    T: T300,
+    species: carriers.map((s) => ({ name: s, z: s === 'e-' ? -1 : 1 })),
+    materials: { Si: silicon(carriers) },
+    regions: [{ material: 'Si', length: L, fixedCharge: ND * F }],
+    contacts: { left: ohmic(0, carriers), right: ohmic(V, carriers) },
+  };
+}
+
+// 2. An abrupt pn homojunction, two separately compiled regions of one material (the face's
+// default links: every carrier in equilibrium, φ pinned with no dipole). p on the left unless
+// mirrored; Va is the p side's voltage over the n side's.
+export function diode({ NA = perCm3(1e16), ND = perCm3(1e16), L = 2e-6, Va = 0, mirrored = false } = {}) {
+  const p = { name: 'p', material: 'Si', length: L, fixedCharge: -NA * F };
+  const n = { name: 'n', material: 'Si', length: L, fixedCharge: ND * F };
+  return {
+    T: T300,
+    species: [{ name: 'e-', z: -1 }, { name: 'h+', z: 1 }],
+    materials: { Si: silicon() },
+    regions: mirrored ? [n, p] : [p, n],
+    contacts: mirrored ? { left: ohmic(0), right: ohmic(Va) } : { left: ohmic(Va), right: ohmic(0) },
+  };
+}
+export const ni2 = (T = T300) => si.Nc * si.Nv * Math.exp(-si.Eg / (R * T));
+
+// 3. A symmetric binary salt with equal D between two blocking plates, each a Stern capacitor C:
+// no DC current, each ion's inventory held, μ̄ flat; per plate, ΔV/2 = q/C + 2V_T asinh(q/√(8εRTc)).
+export function salt({ c0 = 1, C = 0.2, V = 0.1, L = 1e-6, epsr = 78.4, grid } = {}) {
+  const plate = (V) => ({ V, phi: { type: 'capacitive', C }, zeroCharge: 0 });
+  return {
+    T: T298,
+    species: [{ name: 'Na+', z: 1 }, { name: 'Cl-', z: -1 }],
+    materials: { water: { epsr, species: { 'Na+': { D: 1e-9, mu0: 0, cRef: 1000 }, 'Cl-': { D: 1e-9, mu0: 0, cRef: 1000 } } } },
+    regions: [{ material: 'water', length: L, c0: { 'Na+': c0, 'Cl-': c0 }, ...(grid && { grid }) }],
+    contacts: { left: plate(0), right: plate(V) },
+  };
+}
+
+// 4. A closed A ⇌ B of neutral isomers in one region, a dielectric between two pinned blocking
+// plates: c_B/c_A = (cRef_B/cRef_A)·exp(−(μ°_B − μ°_A)/RT), the total held, φ linear.
+export function isomers({ muA = 0, muB = -2000, kf = 10, cA = 1, cB = 0.5, L = 1e-6, V = 0.1 } = {}) {
+  return {
+    T: T298,
+    species: [{ name: 'A', z: 0 }, { name: 'B', z: 0 }],
+    materials: { film: { epsr: 10, species: { A: { D: 1e-9, mu0: muA, cRef: 1000 }, B: { D: 1e-9, mu0: muB, cRef: 1000 } } } },
+    regions: [{ material: 'film', length: L, c0: { A: cA, B: cB } }],
+    bulkReactions: [{ equation: 'A = B', kf: { film: kf } }],
+    contacts: { left: { V: 0, phi: 'pinned', zeroCharge: 0 }, right: { V, phi: 'pinned', zeroCharge: 0 } },
+  };
+}
+
+export const all = () => ({ resistor: resistor(), diode: diode({ Va: 0.3 }), salt: salt(), isomers: isomers() });
+
+// A constitutive law no feature of the library has, for a record-only extension in the tests:
+// r = k·2·sinh(a/2) of an exchange's affinity a, passive and odd in a.
+export const antiport = {
+  name: 'antiport', arity: 1, scratch: 2,
+  value(p, x, s) {
+    const e = Math.exp(x[0] / 2), r = p[0] * (e - 1 / e);
+    s[0] = (p[0] * (e + 1 / e)) / 2;
+    return r;
+  },
+  dual(p, X, out, [a, b]) {
+    dual.scale(a, X[0], 0.5);
+    dual.scale(b, a, -1);
+    dual.exp(a, a);
+    dual.exp(b, b);
+    dual.subtract(a, a, b);
+    return dual.scale(out, a, p[0]);
+  },
+};

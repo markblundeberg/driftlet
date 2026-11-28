@@ -4,15 +4,18 @@
 //   resolves sparse row scatters and input forms once, into flat index arrays. J, M and fixed
 //   contain {scatter, form} stencils. A law {row, form} (or {row, forms}) drops every
 //   contribution to that interior row, pins x[row] − y there, and appends its form(s) as the
-//   equation for its auxiliary y (laws' y follow the border, in declaration order). A row named
-//   by two laws, or outside the interior, is refused.
+//   equation for its auxiliary y (laws' y follow the border, in declaration order). A law
+//   {row, forms, local: true} whose forms read only its row's block and neighbours is written into
+//   the row itself, with no y: node-local invariants stay in their blocks instead of widening the
+//   border with the mesh (a trap species at 154 nodes: a 13.9 s solve became 0.2 s). A row named
+//   by two laws, or outside the interior, is refused, as is a local law that reads further.
 // plan.bind({J, M, fixed, laws, a = 1, b = 0}) → operator
 //   snapshots one real coefficient per stencil (default 1) and real or [re, im] weights: a·J +
 //   b·M, with fixed terms (tangents, auxiliary pins) and laws at unit weight. Binding reuses the
 //   plan's storage, so it expires the operator bound before: any call on that one throws
 //   'operator: expired'. Compile the plan twice for two live operators.
-// plan.packRhs(balance, targets, out) discards the old forcing, zeros each pinned row and appends
-//   the targets. Call it per real/imaginary component.
+// plan.packRhs(balance, targets, out) discards the old forcing, zeros each law's row and writes
+//   each target into its law's equation (a local law's row, or its y). Call it per component.
 // plan.storage() → {size, bind({M})}: the storage part alone (M at unit weight, no fixed terms,
 //   laws or pins, rows replaced by a law left empty, as in the pencil), for stability's M·v. Its
 //   operators have apply, applyT and applyH only, and storage of their own.
@@ -23,7 +26,11 @@
 //   and each row's scatter is compensated, rounded once into out.
 // expand() returns a plain writable snapshot of the blocks (no factor, no solve).
 // factor({maxExchanges = 4, probe = true}) expands the same terms (each entry a compensated sum,
-//   rounded once) into block LU plus a Schur complement for the border. Every pivot's digits
+//   rounded once) into block LU plus a Schur complement for the border, each row first divided by
+//   the power of two nearest its largest entry (row equilibration, the factorization's alone:
+//   partial pivoting then compares like with like where rows' units differ by orders, a carrier
+//   balance beside a Gauss row; the action, the residuals and expand() stay in physical rows;
+//   a power of two scales exactly and cannot overflow on a row of 1e-320). Every pivot's digits
 //   lost, log₁₀(Σ|terms it was formed from| / |pivot|), is measured (an exact zero has lost them
 //   all; a multiplier carries its numerator's magnitudes). A pivot that lost 14 digits or more
 //   exchanges its slot into the border; a later exchange that does not gain a digit is not made,
@@ -34,11 +41,14 @@
 //   component. Digits lost per pivot cannot see all of that (rounding accumulates across blocks:
 //   a floating chain of 2,000 nodes ends on a noise pivot 1e-15 of its own terms), so with probe
 //   the factor then refines one fixed generic right-hand side, scaled to each row's coefficients,
-//   which a singular operator cannot satisfy. If that fails to converge, the same slot moves into
+//   which a singular operator cannot satisfy. If that stalls (a regular one that refines slowly is
+//   no reason to refuse: 14 digits lost, its backward error still falling), the same slot moves into
 //   the border (the split may only grow: a clean pivot of 1e-60 beside unit border terms), and
 //   with the budget spent the factor is refused. The probe costs two substitutions and an action;
 //   Newton may skip it by calling factor({probe: false}) before its solve.
-// solve, solveT, solveH(rhs, out, {rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo})
+// solve, solveT, solveH(rhs, out, {rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo}); atol
+//   is in equation units, a number for every row or a Float64Array of op.size, one per row (a
+//   caller that won't refine accepts a row at its own floor: Newton's convergence test has one)
 //   → {ok, reason, steps, backward, forward, digitsLost, x: out}
 //   refine a (hi, lo) iterate against rhs − apply(x) over every row, border included:
 //   - backward: max over rows of (|r_i| − atol − floor·Σ|undifferenced terms|_i) / Σ|terms|_i,
@@ -46,7 +56,8 @@
 //     terms: floor is 64ε² when lo is asked for (the pair), 2ε when not (a double vector, which no
 //     tighter test can be met by: a tie x₂ − x₃ = 0 misses by an ulp). The rows pass when
 //     backward ≤ rtol. A row whose exact solution makes all its terms vanish cannot pass on
-//     rounding dust (its residual is its scale): give atol for it;
+//     rounding dust (its residual is its scale) unless refinement reaches the exact 0: give a
+//     per-row atol for it (the slice's balance row fed only by a face's flux slot);
 //   - forward: |d|/|x| (max norms) for the correction d the factor gives at the returned
 //     iterate: an estimate of its relative error. With xtol finite it is measured even when the
 //     rows pass, at the cost of one more substitution, and the solve converges only once it is
@@ -63,10 +74,10 @@
 //   exchange budget: the split may grow for one forcing and not another) and refines again.
 //   Whatever the reason, out gets the best iterate (rows passing first, then the smaller
 //   forward, else the smaller backward), and lo, if given, its low word: x is out + lo. steps
-//   counts the corrections that iterate took. A law's rows are solved exactly: in K its pin
+//   counts the corrections that iterate took. A bordered law's rows are solved exactly: in K its pin
 //   x_row − y = 0 sets y from x_row (the pin is all y occurs in), in Kᵀ and Kᴴ y's row −z_row =
-//   rhs_y sets z_row. A solve throws only for non-finite values, a refused factor, or (solve
-//   alone) a nonzero rhs in a law-pinned row.
+//   rhs_y sets z_row. A solve throws only for non-finite values (a right-hand side, or a solution
+//   that overflows), a refused factor, or (solve alone) a nonzero rhs in a bordered law's pinned row.
 // diagnostics: {factorizations, applies, refinementSteps, exchanges, borderWidth, fromRight,
 //   minPivotRatio, digitsLost, probed, backward, forward}: counters since bind (the probe's work
 //   included), the factor in hand, and the last solve's numbers (NaN before one).
@@ -236,7 +247,8 @@ export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [],
   for (const m of sizes) if (!Number.isSafeInteger(m) || m < 0 || m > 0x7fffffff) throw new RangeError('operator: invalid block width');
   sizes = Int32Array.from(sizes);
   const interior = sizes.reduce((n, m) => n + m, 0);
-  const physical = interior + border, size = physical + laws.length;
+  const bordered = laws.filter(law => !law.local).length;
+  const physical = interior + border, size = physical + bordered;
   if (size > 0x7fffffff) throw new RangeError('operator: layout exceeds compact slot range');
   const node = new Int32Array(interior);
   let base = 0;
@@ -275,17 +287,33 @@ export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [],
       inputs.push(input);
     }
   }
+  // A law's equation is written into its own row when it is local (its forms read only that row's
+  // block and neighbours: a node-local invariant stays in its block), else into a border scalar y
+  // pinned to x[row]. Bordered laws take y = physical, physical + 1, … in declaration order.
   let lawForms = 0;
-  for (let i = 0; i < laws.length; i++) {
+  const equation = new Int32Array(laws.length), pinRows = [], pinY = [];
+  for (let i = 0, y = physical; i < laws.length; i++) {
+    const { row, local } = laws[i];
+    equation[i] = local ? row : y;
     for (const input of laws[i].forms ?? [laws[i].form]) {
-      scatters.push([[physical + i], [1]]);
-      inputs.push(checkedForm(input, physical));
+      const f = checkedForm(input, physical);
+      if (local) {
+        for (const c of f.slots) {
+          if (c >= interior || Math.abs(node[row] - node[c]) > 1) throw new RangeError('operator: a local law reads beyond its row\'s neighbours');
+        }
+      }
+      scatters.push([[equation[i]], [1]]);
+      inputs.push(f);
       lawForms++;
     }
+    if (!local) {
+      pinRows.push(row);
+      pinY.push(y++);
+    }
   }
-  for (let i = 0; i < laws.length; i++) {
-    scatters.push([[laws[i].row], [1]]);
-    inputs.push(form([laws[i].row, physical + i], [1, -1]));
+  for (let i = 0; i < pinRows.length; i++) {
+    scatters.push([[pinRows[i]], [1]]);
+    inputs.push(form([pinRows[i], pinY[i]], [1, -1]));
   }
 
   const T = inputs.length;
@@ -309,6 +337,7 @@ export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [],
   const P = {
     sizes, size, physical, T, gM, gF, gL, gP, counts: [J.length, M.length, fixed.length, lawForms],
     fStart, fSlot, fW, sStart, sSlot, sW, eStart, eW, nE: eStart[T], replacedRows: Int32Array.from(replacedRows),
+    pinRows: Int32Array.from(pinRows), pinY: Int32Array.from(pinY),
   };
   const core = makeCore(P);
 
@@ -317,8 +346,8 @@ export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [],
       throw new RangeError('operator: incompatible RHS lengths');
     }
     out.set(balance);
-    out.set(targets, physical);
     for (const r of replacedRows) out[r] = 0;
+    for (let i = 0; i < laws.length; i++) out[equation[i]] = targets[i];
     return out;
   }
   return Object.freeze({ size, bind: core.bind, packRhs, storage: () => storagePlan(P) });
@@ -361,7 +390,7 @@ function makeCore(P) {
   };
 
   // work vectors, made on first use; their imaginary parts on first complex use
-  const names = ['hi', 'lo', 'r', 'x', 'xl', 'd', 'bx', 'bxl'];
+  const names = ['hi', 'lo', 'r', 'x', 'xl', 'd', 'bx', 'bxl', 'scaled'];
   let V = null;
   function buffers(imaginary) {
     if (!V) {
@@ -373,7 +402,7 @@ function makeCore(P) {
   }
 
   // factor storage per exchange layout: the destination of every expansion entry, and a Border
-  const layouts = new Map();
+  const layouts = new Map(), rowScale = new Float64Array(size).fill(1);
   function layoutFor(promoted) {
     const key = promoted.join(',');
     let entry = layouts.get(key);
@@ -400,7 +429,11 @@ function makeCore(P) {
   // the same terms into a layout's store, each entry a compensated sum rounded once
   function expandInto(F, dest) {
     F.clear();
-    const { re, reLo, im, imLo } = F, { eStart, eW } = P;
+    expandTerms(F.re, F.reLo, F.im, F.imLo, dest);
+    F.fold();
+  }
+  function expandTerms(re, reLo, im, imLo, dest) {
+    const { eStart, eW } = P;
     const cr = ws.coefRe, ci = ws.complex ? ws.coefIm : null;
     for (let t = 0; t < T; t++) {
       const c = cr[t], d = ci !== null ? ci[t] : 0;
@@ -423,7 +456,6 @@ function makeCore(P) {
         }
       }
     }
-    F.fold();
   }
 
   function factor({ maxExchanges = 4, probe = true } = {}, start = null) {
@@ -438,6 +470,10 @@ function makeCore(P) {
     for (;;) {
       const { entry, border: F } = layoutFor(promoted), A = F.A, order = entry.layout.order;
       expandInto(F, entry.dest);
+      // each row divided by its largest entry, for the factorization only (row equilibration:
+      // partial pivoting then compares like with like where rows' units differ by many orders, a
+      // carrier balance beside a Gauss row); the action and the residuals stay in physical rows
+      F.equilibrate(rowScale);
       ws.counts.factorizations++;
       let failure = null;
       try {
@@ -481,8 +517,10 @@ function makeCore(P) {
       ws.digitsLost = Math.max(digits, F.schurDigits);
       ws.probed = false;
       if (probe) {
-        // (passes on converging, or on a budget spent while the rows pass and the corrections halve;
-        // a probe that overflows, with its forcing scaled to the rows, has |K⁻¹|·|K| beyond 1e300)
+        // (fails on a stall alone: a singular operator's corrections keep their size, while a regular
+        // one that refines slowly, 14 digits lost and its backward error still falling after the
+        // probe's few steps, is no reason to refuse; a probe that overflows, with its forcing scaled
+        // to the rows, has |K⁻¹|·|K| beyond 1e300)
         let test;
         try {
           test = probeFactor();
@@ -490,7 +528,7 @@ function makeCore(P) {
           ws.split = null;
           throw new Error('operator: singular to working precision: a generic right-hand side overflows', { cause });
         }
-        if (test.reason === 'stalled' || test.forward === Infinity) {
+        if (test.reason === 'stalled') {
           ws.split = null;
           // Singular, or a split that grows: a clean pivot of 1e-300 beside unit border terms makes
           // W = A⁻¹B 1e300 and the Schur complement a cancellation of such terms. Move the slot W
@@ -567,8 +605,11 @@ function makeCore(P) {
         r.im[k] = ri;
       }
       const mag = imaginary ? modulus(rr, ri) : Math.abs(rr);
-      if (!(mag <= MAX && scale[k] <= MAX && spread[k] <= MAX)) throw new Error('operator: nonfinite solve residual');
-      const excess = mag - atol - floor * spread[k];
+      if (!(mag <= MAX && scale[k] <= MAX && spread[k] <= MAX)) {
+        const over = x.re.some(v => !(Math.abs(v) <= MAX)) || (imaginary && x.im.some(v => !(Math.abs(v) <= MAX)));
+        throw new Error(over ? 'operator: the solution overflows (singular to working precision, or a forcing beyond range)' : 'operator: nonfinite solve residual');
+      }
+      const excess = mag - (typeof atol === 'number' ? atol : atol[k]) - floor * spread[k];
       if (excess > 0) {
         const relative = excess / scale[k]; // (no terms in the row at all: Infinity)
         if (!(relative <= beta)) beta = relative;
@@ -604,9 +645,9 @@ function makeCore(P) {
   // pin x_row − y = 0 only evaluates y: set it from x_row, pair and all, and the row holds
   // exactly. In Kᵀ and Kᴴ, y's row is −z_row = rhs_y alone: set z_row from it.
   function pin(x, xl, mode, src, imaginary) {
-    const rows = P.replacedRows;
+    const rows = P.pinRows;
     for (let i = 0; i < rows.length; i++) {
-      const y = P.physical + i, row = rows[i];
+      const y = P.pinY[i], row = rows[i];
       if (mode === 0) {
         x.re[y] = x.re[row];
         xl.re[y] = xl.re[row];
@@ -625,9 +666,19 @@ function makeCore(P) {
     }
   }
 
+  // The factor is of R·K, R the row equilibration: K⁻¹b = (RK)⁻¹(Rb), and K⁻ᵀb = R·(RK)⁻ᵀb (R is
+  // real, so K⁻ᴴ likewise).
   function substitute(rhs, out, mode, imaginary) {
-    if (mode) ws.split.solveReverse(rhs, out, mode === 2, imaginary);
-    else ws.split.solve(rhs, out, imaginary);
+    if (mode) {
+      ws.split.solveReverse(rhs, out, mode === 2, imaginary);
+      for (let k = 0; k < size; k++) out.re[k] *= rowScale[k];
+      if (imaginary) for (let k = 0; k < size; k++) out.im[k] *= rowScale[k];
+      return;
+    }
+    const scaled = buffers(imaginary).scaled;
+    for (let k = 0; k < size; k++) scaled.re[k] = rowScale[k] * rhs.re[k];
+    if (imaginary) for (let k = 0; k < size; k++) scaled.im[k] = rowScale[k] * rhs.im[k];
+    ws.split.solve(scaled, out, imaginary);
   }
 
   function publish(from, fromLo, dst, dstLo, imaginary) {
@@ -708,12 +759,21 @@ function makeCore(P) {
 
   function solve(rhs, out, mode, options = {}) {
     const { rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo } = options;
-    if (!Number.isFinite(rtol) || rtol < 0 || !Number.isFinite(atol) || atol < 0 || !(xtol >= 0) ||
+    const rowAtol = atol instanceof Float64Array;
+    if (rowAtol ? atol.length !== size || atol.some(a => !(a >= 0 && a < Infinity)) : !(Number.isFinite(atol) && atol >= 0)) {
+      throw new RangeError('operator: invalid refinement options');
+    }
+    if (!Number.isFinite(rtol) || rtol < 0 || !(xtol >= 0) ||
         !Number.isSafeInteger(maxSteps) || maxSteps < 0) throw new RangeError('operator: invalid refinement options');
     const src = vector(rhs, size), dst = vector(out, size, ws.complex || !!src.im);
     const dstLo = lo === undefined ? null : vector(lo, size, !!dst.im);
+    for (let k = 0; k < size; k++) {
+      if (!(Math.abs(src.re[k]) <= Number.MAX_VALUE) || (src.im && !(Math.abs(src.im[k]) <= Number.MAX_VALUE))) {
+        throw new RangeError('operator: nonfinite right-hand side');
+      }
+    }
     if (mode === 0) {
-      for (const row of P.replacedRows) {
+      for (const row of P.pinRows) {
         if (src.re[row] !== 0 || (src.im && src.im[row] !== 0)) {
           throw new RangeError(`operator: law-pinned row ${row} needs a zero right-hand side (packRhs zeros it)`);
         }
@@ -766,7 +826,7 @@ function makeCore(P) {
       for (let j = sStart[t]; j < sStart[t + 1]; j++) w[sSlot[j]] += c * Math.abs(sW[j]) * f;
     }
     for (let k = 0; k < size; k++) w[k] *= theta[k];
-    for (const row of P.replacedRows) w[row] = 0;
+    for (const row of P.pinRows) w[row] = 0;
     if (ws.complex && !probeStore.out.im) {
       probeStore.out.im = new Float64Array(size);
       probeStore.lo.im = new Float64Array(size);
@@ -775,17 +835,26 @@ function makeCore(P) {
     return refine(probeStore.rhs, dst, lo, 0, PROBE_RTOL, 0, PROBE_XTOL, PROBE_STEPS, FLOOR_PAIR);
   }
 
+  // (in arrays of its own, in physical rows: a factor in hand keeps its equilibrated store)
   function expand() {
-    const { entry, border: F } = layoutFor([]);
-    expandInto(F, entry.dest);
-    const L = entry.layout, b = L.blocks, K = F.A;
+    const { entry } = layoutFor([]), L = entry.layout, b = L.blocks, total = L.total;
+    const re = new Float64Array(total), im = new Float64Array(total);
+    const reLo = new Float64Array(total), imLo = ws.complex ? new Float64Array(total) : null;
+    expandTerms(re, reLo, ws.complex ? im : null, imLo, entry.dest);
+    for (let k = 0; k < total; k++) {
+      re[k] += reLo[k];
+      if (imLo) im[k] += imLo[k];
+    }
+    const part = (a, from, to) => a.slice(from, to);
     const A = {
       n: L.widths.length, sizes: Int32Array.from(b.sizes), offA: Int32Array.from(b.offA),
       offB: Int32Array.from(b.offB), offC: Int32Array.from(b.offC), offX: Int32Array.from(b.offX),
     };
-    for (const k of ws.complex ? ['Ar', 'Ai', 'Br', 'Bi', 'Cr', 'Ci'] : ['A', 'B', 'C']) A[k] = Float64Array.from(K[k]);
-    const copy = p => ({ re: Float64Array.from(p.re), im: p.im ? Float64Array.from(p.im) : new Float64Array(p.re.length) });
-    return { n: L.n, h: L.h, order: Int32Array.from(L.order), A, B: copy(F.B), C: copy(F.C), D: copy(F.D) };
+    if (ws.complex) {
+      Object.assign(A, { Ar: part(re, L.kA, L.kB), Ai: part(im, L.kA, L.kB), Br: part(re, L.kB, L.kC), Bi: part(im, L.kB, L.kC), Cr: part(re, L.kC, L.bB), Ci: part(im, L.kC, L.bB) });
+    } else Object.assign(A, { A: part(re, L.kA, L.kB), B: part(re, L.kB, L.kC), C: part(re, L.kC, L.bB) });
+    const pairOf = (from, to) => ({ re: part(re, from, to), im: part(im, from, to) });
+    return { n: L.n, h: L.h, order: Int32Array.from(L.order), A, B: pairOf(L.bB, L.bC), C: pairOf(L.bC, L.bD), D: pairOf(L.bD, total) };
   }
 
   function diagnostics() {

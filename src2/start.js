@@ -1,0 +1,181 @@
+// The cold start: a first state built from the facts alone, good enough for Newton on the slice's
+// devices. coldStart(model, Vhat, drive) → { u, uLo } or throws a StartError naming what's missing.
+// Its tiers, each reading roles only:
+//   1. levels a hold pins (its row solved for its level), spread along each reached stretch by
+//      linear interpolation in x between the held nodes (constant beyond them);
+//   2. φ̂ a hold pins; else local neutrality of the node's charge box over the stores whose levels
+//      are known (closed ones at their seeds), solved by bisection; else, where the box holds
+//      mobile charge and charge of both signs, the mean of the device's φ̂ anchors (a screened
+//      bulk), and elsewhere linear interpolation between the anchors (Laplace): φ holds and each
+//      terminal capacitor's point of zero charge;
+//   3. levels a reaction column fixes: a channel off any terminal with one participant left
+//      unknown takes it at zero affinity;
+//   4. closed stretches: one flat level that puts the seeds' total in the stretch (the level its
+//      amount fixes), or, missing a seed, a refusal naming the store.
+// Flux and displacement slots start at zero. The policy (the tiers' order, interpolation, the
+// screened-bulk guess) is the start's own; every number it reads is a record's.
+import { affine } from './assemble.js';
+
+export class StartError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'StartError';
+  }
+}
+
+// The value of the one slot an affine row pins, solving w·u_s + constant + drive = 0.
+function pinned(x, Vhat, acc) {
+  const s = x.form.slots[0], w = x.form.weights[0];
+  const rest = affine({ ...x, form: { slots: new Int32Array(0), weights: new Float64Array(0) } }, null, null, Vhat, acc);
+  return { slot: s, value: -rest / w };
+}
+
+// Interpolate (x_k, v_k) at x: linear inside, constant beyond.
+function interpolate(points, x) {
+  if (points.length === 1 || x <= points[0][0]) return points[0][1];
+  for (let k = 1; k < points.length; k++) {
+    if (x <= points[k][0]) {
+      const [x0, v0] = points[k - 1], [x1, v1] = points[k];
+      return x1 === x0 ? v1 : v0 + ((v1 - v0) * (x - x0)) / (x1 - x0);
+    }
+  }
+  return points[points.length - 1][1];
+}
+
+// A root of a decreasing function f on the line by bracketing and bisection, or NaN.
+function bisect(f, guess) {
+  let lo = guess - 1, hi = guess + 1, flo = f(lo), fhi = f(hi);
+  for (let k = 0; k < 60 && !(flo >= 0 && fhi <= 0); k++) {
+    const w = (hi - lo) * 2;
+    if (!(flo >= 0)) { lo -= w; flo = f(lo); }
+    if (!(fhi <= 0)) { hi += w; fhi = f(hi); }
+  }
+  if (!(flo >= 0 && fhi <= 0)) return NaN;
+  for (let k = 0; k < 200; k++) {
+    const mid = 0.5 * (lo + hi);
+    if (!(mid > lo && mid < hi)) break; // to the last bit
+    if (f(mid) > 0) lo = mid; else hi = mid;
+  }
+  return 0.5 * (lo + hi);
+}
+
+export function coldStart(model, Vhat) {
+  const L = model.layout, D = model.facts, x = model.x;
+  const { n, stores, holds, channels, chargeBox } = L;
+  const u = new Float64Array(n), uLo = new Float64Array(n), known = new Uint8Array(n);
+  const acc = new Float64Array(2), slope = new Float64Array(L.arity), X = new Float64Array(L.arity);
+  const at = (s) => x[L.node[s]];
+  const storeAmount = (st) => {
+    for (let k = 0; k < st.inputs.length; k++) X[k] = affine(st.inputs[k], u, uLo, Vhat, acc);
+    return st.law.value(st.params, X.subarray(0, st.inputs.length), slope);
+  };
+
+  // 1. held levels, along their stretches
+  const heldBy = new Map();
+  for (const h of holds) {
+    if (h.what.kind !== 'level') continue;
+    const { slot, value } = pinned(h.input, Vhat, acc);
+    const s = D.stretches.id[slot];
+    if (!heldBy.has(s)) heldBy.set(s, []);
+    heldBy.get(s).push([at(slot), value]);
+  }
+  for (const [s, points] of heldBy) {
+    points.sort((a, b) => a[0] - b[0]);
+    for (const r of D.stretches.lists[s]) { u[r] = interpolate(points, at(r)); known[r] = 1; }
+  }
+
+  // 2. φ̂
+  const anchors = [];
+  for (const h of holds) {
+    if (h.what.kind !== 'phi') continue;
+    const { slot, value } = pinned(h.input, Vhat, acc);
+    u[slot] = value;
+    known[slot] = 1;
+    anchors.push([at(slot), value]);
+  }
+  for (const c of channels) {
+    if (c.carries !== 'charge' || !c.terminal || !c.law || c.inputs.length !== 1 || c.inputs[0].form.slots.length !== 1) continue;
+    const { slot, value } = pinned(c.inputs[0], Vhat, acc);
+    anchors.push([at(slot), value]);
+  }
+  anchors.sort((a, b) => a[0] - b[0]);
+  const mean = anchors.length ? anchors.reduce((t, [, v]) => t + v, 0) / anchors.length : 0;
+  for (const [g, box] of chargeBox) {
+    if (known[g]) continue;
+    const mobile = box.filter((st) => st.row >= 0);
+    const levelled = mobile.filter((st) => known[st.row]);
+    // neutral only where the box can be: charge of both signs in it, mobile or fixed (bisected on
+    // one sign, the search found where the amount underflows, φ̂ ≈ 718: the cold review's finding 3)
+    const signs = new Set(box.filter((st) => st.row >= 0 || st.params[0] !== 0).map((st) => Math.sign(st.charge * (st.row >= 0 ? 1 : st.params[0]))));
+    const both = signs.has(1) && signs.has(-1);
+    if (levelled.length && both) {
+      const f = (phi) => {
+        u[g] = phi;
+        let q = 0;
+        for (const st of box) q += st.charge * (st.row < 0 || known[st.row] ? storeAmount(st) : (st.seed || 0));
+        return q;
+      };
+      const guess = anchors.length ? interpolate(anchors, at(g)) : 0;
+      const phi = bisect(f, guess);
+      if (Number.isFinite(phi)) { u[g] = phi; known[g] = 1; continue; }
+    }
+    // a screened bulk where the box can be neutral at all (charge of both signs in it, mobile or
+    // fixed); a layer holding one sign only (holes alone between two plates) can't screen, and
+    // starts on Laplace's line instead, whose concentrations stay those of its ends
+    u[g] = mobile.length && both ? mean : anchors.length ? interpolate(anchors, at(g)) : 0;
+    known[g] = 1;
+  }
+  for (let s = 0; s < n; s++) {
+    if (L.rowKind[s] === 'gauss' && !known[s]) { u[s] = anchors.length ? interpolate(anchors, at(s)) : 0; known[s] = 1; }
+  }
+
+  // 3. levels a reaction fixes
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const c of channels) {
+      if (c.carries !== 'species' || c.terminal || c.rows.length < 2) continue;
+      const open = Array.from(c.rows).filter((r) => !known[r]);
+      if (open.length !== 1) continue;
+      const r = open[0], j = c.rows.indexOf(r);
+      let a = 0;
+      for (let k = 0; k < c.rows.length; k++) if (k !== j) a += c.nu[k] * u[c.rows[k]];
+      for (const m of D.stretches.lists[D.stretches.id[r]]) { u[m] = -a / c.nu[j]; known[m] = 1; }
+      changed = true;
+    }
+  }
+
+  // 4. closed stretches: one flat level holding the seeds' total, which is the stretch's amount
+  const seeded = new Float64Array(D.stretches.lists.length).fill(NaN);
+  for (const [s, members] of D.stretches.lists.entries()) {
+    if (members.every((r) => known[r])) continue;
+    const own = stores.filter((st) => st.row >= 0 && members.includes(st.row));
+    for (const st of own) {
+      if (!(st.seed > 0)) {
+        throw new StartError(`${st.record}: ${st.id} is sealed in (nothing reaches its stretch), so its starting amount must be given (c0)`);
+      }
+    }
+    const total = own.reduce((t, st) => t + st.seed, 0);
+    seeded[s] = total;
+    const f = (eta) => {
+      for (const r of members) u[r] = eta;
+      let a = 0;
+      for (const st of own) a += storeAmount(st);
+      return total - a;
+    };
+    // total − amount(η) decreases in η; guess the first store's own inverse
+    f(0);
+    const first = own[0], rest = affine(first.inputs[0], u, uLo, Vhat, acc);
+    const level = bisect(f, first.law.inverse ? first.law.inverse(first.params, first.seed) - rest : 0);
+    if (!Number.isFinite(level)) throw new StartError(`${own[0]?.record}: no level holds the starting amount of ${own[0]?.id}'s stretch`);
+    for (const r of members) { u[r] = level; known[r] = 1; }
+  }
+  // a start beyond a double's range is a device the slice can't represent: say which store
+  for (const st of stores) {
+    const a = storeAmount(st);
+    if (!Number.isFinite(a)) {
+      const level = st.inputs[0] ? affine(st.inputs[0], u, uLo, Vhat, acc) : NaN;
+      throw new StartError(`${st.record}: ${st.id} starts at c_ref·e^${level.toFixed(0)}, beyond any density (a double holds e^709): a held level that far from its band at the start`);
+    }
+  }
+  return { u, uLo, seeded };
+}

@@ -87,8 +87,9 @@ test('a stiff chain carrying a flux, with a generic solution: the forward stop f
       // the drops, which only the pair can hold: g·(x_i − x_{i−1}) is the flux through edge i
       for (let i = 1; i < n; i++) {
         const drop = X.sub(X.add(X.fromDouble(report.x[i]), X.fromDouble(lo[i])), X.add(X.fromDouble(report.x[i - 1]), X.fromDouble(lo[i - 1])));
-        const want = X.sub(exact[i], exact[i - 1]), scale = Math.abs(X.toDouble(want)) + 1e-3 / g;
-        assert.ok(Math.abs(X.toDouble(X.sub(drop, want))) <= 1e-11 * scale, `I ${I}: drop ${i}`);
+        // (the rows certify each edge's flux g·drop to rtol of the row's terms, leak·40 + |flux|)
+        const want = X.sub(exact[i], exact[i - 1]), w = Math.abs(X.toDouble(want));
+        assert.ok(Math.abs(X.toDouble(X.sub(drop, want))) <= 1e-11 * w + 1e-12 * (leak * 40 + g * w) / g, `I ${I}: drop ${i}`);
       }
     }
   }

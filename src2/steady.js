@@ -1,0 +1,426 @@
+// The steady solve: damped Newton on the bound operator. newton(model, start, controls, options)
+// → { ok: true, state, diagnostics } | { ok: false, reason, diagnostics }; it never returns an
+// unconverged state as a solution.
+//
+// The equations: every physical row F(x) = 0, except that each conserved combination w (the
+// drive's facts) replaces one balance row of its support, through the operator's law mechanism,
+// by its amount wᵀS(x) = target, the target read once from the starting state. Every replaced
+// row is still checked at the end against its combination's scale (the discarded equation must
+// telescope). Steps: solve K δ = −F (refined against the operator's true residual, each row to
+// its own floor, no forward stop; the first factor of each run probed for singularity; a factor
+// the operator refuses, or a solve that does not come back ok, ends Newton with the operator's
+// reason, never a step), scale δ so no potential moves more than maxStep thermal units, then halve
+// until Deuflhard's natural monotonicity test passes: the simplified correction K⁻¹F(x + λδ),
+// with the same factorization, shrinks to θ ≤ 1 − λ/4 of δ in the largest potential's change.
+// It is affine-invariant, so no row scaling decides a step (a residual merit Σ(F_r/J_r)² let
+// a slow reaction under fast diffusion look converged while the inventory moved 37% per step).
+// Converged: every row within rtol of the sum of its contributions' magnitudes, or within atolRT
+// thermal units of its sensitivity, each law within lawTol of its amount, and the Newton
+// correction at that point below stepTol thermal units in every potential; then three global
+// identities each row's test can't see, a slow mode's: Kirchhoff, each stretch's balance, and one
+// flux along each stretch between its sources (each against what the last correction would still
+// move it by). maxStalls steps in a row at the smallest damping end the solve with a reason.
+//
+// solve(model, state, controls, options) adds the policy: from the state where one is given,
+// then cold (keeping the state's held amounts), and where that fails at a drive away from
+// equilibrium, a ramp from every terminal at the first's voltage, halving its steps where one
+// fails. A state from another model is refused. The returned state owns its buffers.
+import { compileOperator } from './operator.js';
+import { evaluate, workspace } from './assemble.js';
+import { addToState } from './kernels/state.js';
+import { addTerm } from './kernels/sum.js';
+import { lawRows, stateFacts } from './facts.js';
+import { coldStart } from './start.js';
+
+const OPTIONS = {
+  maxIterations: 200, maxStep: 10, rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, stepTol: 1e-8, kirchhoffTol: 1e-6, minDamping: 1 / 1024, maxStalls: 8,
+  solveTolerances: [1e-12, 1e-8], trace: null, // trace({ it, lambda, theta, worst }) on each trial step
+};
+
+// One linear solve: Newton's correction, each row to its own floor (atol, Newton's own convergence
+// test) and to the tighter of the tolerances it reaches (an inexact direction serves Newton), with
+// no forward stop (xtol: Infinity): Newton's next residual is evaluated on the true state. The
+// factor is probed where asked, the first of a run: a singular Newton matrix (a missed law or
+// gauge) is refused there with the operator's reason instead of stepping along an arbitrary null
+// direction. The rtol reached, or the reason the solve failed: a refused factor or a solve that
+// does not come back ok becomes Newton's own refusal, never a step.
+export function direction(op, rhs, out, atol, opts, probe = false) {
+  try {
+    op.factor({ probe });
+  } catch (error) {
+    return error.message;
+  }
+  let report;
+  for (const rtol of opts.solveTolerances) {
+    try {
+      report = op.solve(rhs, out, { rtol, atol, xtol: Infinity });
+    } catch (error) {
+      return error.message;
+    }
+    if (report.ok) return rtol;
+  }
+  return `the linear solve did not converge at rtol ${opts.solveTolerances.at(-1)} (${report.reason} after ${report.steps} steps, ` +
+    `backward error ${report.backward.toExponential(2)}, ${report.digitsLost.toFixed(1)} digits lost)`;
+}
+
+// The laws a drive implies, bound to stores: each a weighted list of amounts and the row it takes.
+export function lawsOf(model, drive, amounts, storeAmounts) {
+  const L = model.layout, D = model.facts;
+  const rows = lawRows(L, D, drive.conserved, amounts, storeAmounts);
+  return drive.conserved.map((w, j) => {
+    const terms = [];
+    for (const st of L.stores) {
+      if (st.row < 0) continue;
+      const weight = w[D.stretches.id[st.row]];
+      if (weight !== 0) terms.push({ store: st, weight });
+    }
+    // local where every amount it sums reads only the row's block and its neighbours (an
+    // immobile species' own node): it then takes its row in place, no border scalar
+    const local = terms.every(({ store }) => store.inputs.every((x) => Array.from(x.form.slots).every((s) => Math.abs(L.block[s] - L.block[rows[j].row]) <= 1)));
+    return { w, row: rows[j].row, stretch: rows[j].stretch, terms, local };
+  });
+}
+
+function lawAmount(law, ws, two) {
+  two[0] = 0; two[1] = 0;
+  let size = 0;
+  for (const { store, weight } of law.terms) {
+    const a = ws.amount[store.index];
+    addTerm(two, weight, a, 0);
+    size += Math.abs(weight * a);
+  }
+  return [two[0] + two[1], size];
+}
+
+function planOf(model, laws) {
+  const L = model.layout;
+  return compileOperator({
+    sizes: L.sizes, border: 0, J: L.stencils.J, M: L.stencils.M,
+    laws: laws.map((law) => ({ row: law.row, local: law.local, forms: law.terms.flatMap(({ store }) => store.inputs.map((x) => x.form)) })),
+  });
+}
+
+function lawSlopes(laws, ws) {
+  const out = [];
+  for (const law of laws) for (const { store, weight } of law.terms) for (let k = 0; k < store.inputs.length; k++) out.push(weight * ws.slopes[store.offset + k]);
+  return out;
+}
+
+const vhat = (model, controls) => Float64Array.from(model.terminals, (t) => (controls.V?.[t.name] ?? t.V) / model.VT);
+
+// Each row's tolerance: rtol of its contributions' magnitudes plus atolRT thermal units of its
+// sensitivity. A row with neither (a balance fed only by a flux slot at zero: an immobile node at
+// a face) borrows the smallest any row has, or no test could pass it (the cold review's finding 4).
+function floors(L, ws, opts, out) {
+  let lend = Infinity;
+  for (let r = 0; r < L.n; r++) {
+    out[r] = opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r];
+    if (out[r] > 0 && out[r] < lend) lend = out[r];
+  }
+  for (let r = 0; r < L.n; r++) if (!(out[r] > 0)) out[r] = Number.isFinite(lend) ? lend : Number.MIN_VALUE;
+  return out;
+}
+
+// Residuals against their tolerances: the worst row, the laws' residuals, and whether all pass.
+function measure(model, ws, laws, targets, replaced, opts) {
+  const L = model.layout, { F, scale } = ws, two = new Float64Array(2);
+  const limits = floors(L, ws, opts, new Float64Array(L.n));
+  let worst = { ratio: 0 }, ok = true;
+  for (let r = 0; r < L.n; r++) {
+    if (replaced.has(r)) continue;
+    const limit = limits[r];
+    const ratio = Math.abs(F[r]) / (limit || Number.MIN_VALUE);
+    if (!(ratio <= 1)) ok = false;
+    if (ratio > worst.ratio || !Number.isFinite(ratio)) worst = { ratio, row: L.keys[r], F: F[r], scale: scale[r] };
+  }
+  const lawResidual = new Float64Array(laws.length);
+  laws.forEach((law, j) => {
+    const [amount, size] = lawAmount(law, ws, two);
+    lawResidual[j] = targets[j] - amount;
+    const ratio = Math.abs(lawResidual[j]) / (opts.lawTol * Math.max(size, Math.abs(targets[j])) || Number.MIN_VALUE);
+    if (!(ratio <= 1)) ok = false;
+    if (ratio > worst.ratio) worst = { ratio, row: `law ${j} (stretch of ${L.keys[law.row]})`, F: lawResidual[j], scale: size };
+  });
+  return { worst, ok, lawResidual };
+}
+
+// The discarded balance of each law, which must telescope at a solution: within rtol of the
+// summed scale of the rows its combination adds up.
+function telescopes(model, ws, laws, opts) {
+  const L = model.layout, D = model.facts;
+  for (const law of laws) {
+    let size = 0;
+    for (let r = 0; r < L.n; r++) {
+      if (L.rowKind[r] !== 'balance') continue;
+      const w = law.w[D.stretches.id[r]];
+      if (w) size += Math.abs(w) * (opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r]);
+    }
+    if (!(Math.abs(ws.F[law.row]) <= size * Math.max(1, Math.abs(law.w[law.stretch])) + Number.MIN_VALUE)) {
+      return { row: L.keys[law.row], F: ws.F[law.row], limit: size };
+    }
+  }
+  return null;
+}
+
+// Whether an evaluation is finite: every residual row and every operator coefficient.
+function finite(ws) {
+  for (const v of ws.F) if (!Number.isFinite(v)) return false;
+  for (const v of ws.coefJ) if (!Number.isFinite(v)) return false;
+  for (const v of ws.amount) if (!Number.isFinite(v)) return false;
+  return true;
+}
+
+// Kirchhoff at a steady state, the charge-weighted sum of every balance: the terminals' currents
+// add to zero, to kirchhoffTol of their sizes plus ten times what the last Newton correction would
+// still move them by (an a posteriori estimate of how well they're known: about their own size
+// where they're round-off at an equilibrium, tiny where they're converged, and blind, like the
+// factorization, to the mode an island's level lives in, which is what this check is for). Each row can pass its own test while a part of the
+// device whose level only leaks set (an island: a floating base behind minority-carrier layers,
+// its leaks 1e-24 of its own conductance) sits wherever the start left it; then the sum doesn't,
+// and the solve says so. (The bordered row that solves such a part, 1.x's islands round, is not
+// in the slice.) A reason, or null.
+function kirchhoff(model, u, ws, delta, opts) {
+  const F = 96485.33212331001, I = new Float64Array(model.terminals.length), dI = new Float64Array(I.length);
+  for (const c of model.layout.channels) {
+    if (!c.terminal?.charge) continue;
+    I[c.terminal.index] += F * c.terminal.charge * (c.slot >= 0 ? u[c.slot] : ws.rate[c.index]);
+    // what the last correction would still move it by
+    dI[c.terminal.index] += F * Math.abs(c.terminal.charge) * drift(c, ws, delta);
+  }
+  let sum = 0, size = 0, floor = 0;
+  for (let t = 0; t < I.length; t++) { sum += I[t]; size += Math.abs(I[t]); floor += Math.abs(dI[t]); }
+  if (Math.abs(sum) <= opts.kirchhoffTol * size + 10 * floor) return null;
+  return `Kirchhoff fails at the converged rows: the terminal currents ${Array.from(I, (v) => v.toExponential(4)).join(', ')} A/m² add to ${sum.toExponential(3)}. ` +
+    'A part of the device whose level only weak leaks set (an island) is beyond what each row\'s test can see, and beyond the slice';
+}
+
+// How much the last correction δ would still move a channel's rate: its slot's change, or its
+// slopes along δ, plus that product's own rounding. δ is a double vector, so where it carries a
+// large common part (a law's round-off moving a closed region's level as one) its differences
+// are known only to ulp(δ), and a slope times a difference of δ is known no better.
+function drift(c, ws, delta) {
+  if (c.slot >= 0) return Math.abs(delta[c.slot]) * (1 + 4 * Number.EPSILON);
+  let d = 0, size = 0;
+  c.inputs.forEach((x, k) => {
+    for (let j = 0; j < x.form.slots.length; j++) {
+      const t = ws.slopes[c.offset + k] * x.form.weights[j] * delta[x.form.slots[j]];
+      d += t; size += Math.abs(t);
+    }
+  });
+  return Math.abs(d) + 4 * Number.EPSILON * size;
+}
+const rateOf = (c, u, ws) => (c.slot >= 0 ? u[c.slot] : ws.rate[c.index]);
+
+// Per stretch: transfers telescope, so the sum of a stretch's balance rows is its row of B times
+// its columns' rates (reactions, exchanges), which a steady state zeroes; measured against the
+// same a posteriori floor as Kirchhoff. It sees a slow mode in a neutral species (an isomer
+// reaction too slow to resolve, frozen where it began) and a dilute tracer under a large current,
+// which carry no charge for Kirchhoff to see. (The cold review's sketch, its finding 1.)
+function stretchBalance(model, u, ws, delta, opts) {
+  const L = model.layout, D = model.facts, ns = D.stretches.lists.length;
+  const sum = new Float64Array(ns), size = new Float64Array(ns), floor = new Float64Array(ns);
+  for (const { channel: c, col } of D.columns) {
+    const r = rateOf(c, u, ws), d = drift(c, ws, delta);
+    for (const [s, v] of col) { sum[s] += v * r; size[s] += Math.abs(v * r); floor[s] += Math.abs(v) * d; }
+  }
+  for (let s = 0; s < ns; s++) {
+    if (!(Math.abs(sum[s]) <= opts.kirchhoffTol * size[s] + 10 * floor[s])) {
+      return `the stretch of ${L.keys[D.stretches.lists[s][0]]} doesn't balance at the converged rows: its reactions and exchanges add to ${sum[s].toExponential(3)} of ${size[s].toExponential(3)} mol/(m²·s). ` +
+        'A mode too slow for each row\'s test to see (a reaction too slow to resolve, a part only leaks reach)';
+    }
+  }
+  return null;
+}
+
+// Per chain (a stretch's rows along its transfers): between sources a 1D stretch carries one flux,
+// so every transfer is a cut measuring it, each at its own resolution (its rounding, what the last
+// correction would still move it by, and what a level change of stepTol across it would).
+// Compared with the best-resolved cut, with the sources between added, each must agree. This sees a charged well behind barriers that only leaks reach,
+// whose two barriers carried 2.8e-56 and −2.7e-33 A/m² into it at a state every row, the
+// correction and Kirchhoff (two poorly resolved terminals) passed (the cold review's N6).
+function cuts(model, u, ws, delta, opts) {
+  const L = model.layout, D = model.facts, eps = 4 * Number.EPSILON;
+  const source = new Map(), sourceDrift = new Map();
+  for (const { channel: c } of D.columns) {
+    const r = rateOf(c, u, ws), d = drift(c, ws, delta);
+    c.rows.forEach((row, j) => {
+      source.set(row, (source.get(row) ?? 0) + c.nu[j] * r);
+      sourceDrift.set(row, (sourceDrift.get(row) ?? 0) + Math.abs(c.nu[j]) * (d + eps * Math.abs(r)));
+    });
+  }
+  for (const chain of D.chains) {
+    if (!chain || chain.edges.length < 2) continue;
+    const m = chain.edges.length, N = new Float64Array(m), sigma = new Float64Array(m), P = new Float64Array(m), S = new Float64Array(m);
+    const g = new Float64Array(m); // each cut's conductance per RT of level across it (a multiplier's: ∞)
+    let p = 0, ps = 0;
+    for (let k = 0; k < m; k++) {
+      const row = chain.rows[k];
+      p += source.get(row) ?? 0; ps += sourceDrift.get(row) ?? 0;
+      P[k] = p; S[k] = ps; // the sources up to and including row k, and their resolution
+      for (const { channel: c, sign } of chain.edges[k]) {
+        const r = rateOf(c, u, ws);
+        N[k] += sign * r;
+        sigma[k] += Math.abs(sign) * drift(c, ws, delta) + eps * Math.abs(r);
+        if (c.slot >= 0) g[k] = Infinity;
+        else c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') g[k] += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
+      }
+    }
+    // A cut resolves the flux to its σ, and a disagreement that a level change of stepTol across
+    // the two cuts would absorb is no disagreement: a state can't be held to more than that. So the
+    // reference is the cut with the least of σ + stepTol·g, and every other must agree with it to
+    // ten times both (where a cut is a barrier, e^−88 of a segment's conductance, nothing absorbs a
+    // gap; in a closed region at rest, 1e-32 between two ordinary cuts is nothing).
+    const res = (k) => sigma[k] + opts.stepTol * g[k];
+    let best = 0;
+    for (let k = 1; k < m; k++) if (res(k) < res(best)) best = k;
+    if (!Number.isFinite(res(best))) continue;
+    for (let k = 0; k < m; k++) {
+      // N_k − N_best = the sources on the rows between them
+      const between = k > best ? P[k] - P[best] : P[best] - P[k], sb = Math.abs(k > best ? S[k] - S[best] : S[best] - S[k]);
+      const gap = Math.abs((N[k] - N[best]) - (k > best ? between : -between));
+      const tol = 10 * (res(k) + res(best) + sb) + eps * (Math.abs(P[k]) + Math.abs(P[best]));
+      if (opts.traceCuts) opts.traceCuts({ k, best, N: N[k], Nbest: N[best], sigma: sigma[k], sigmaBest: sigma[best], gap, tol });
+      if (!(gap <= tol)) {
+        return `the flux of ${L.keys[chain.rows[0]]}'s stretch isn't one flux at the converged rows: ${N[best].toExponential(3)} at its best-resolved cut, ${N[k].toExponential(3)} at another, the sources between them ${(k > best ? between : -between).toExponential(3)} mol/(m²·s). ` +
+          'A part of the device only leaks reach (an island) sits wherever the start left it; solving it is not in the slice';
+      }
+    }
+  }
+  return null;
+}
+
+export function newton(model, start, controls, options = {}) {
+  const opts = { ...OPTIONS, ...options };
+  const L = model.layout, drive = model.drive(controls), Vhat = vhat(model, controls);
+  const ws = workspace(model), trial = workspace(model);
+  const u = Float64Array.from(start.u), uLo = Float64Array.from(start.uLo);
+  evaluate(model, u, uLo, Vhat, ws);
+  const amounts = stateFacts(L, model.facts, ws).amounts;
+  const laws = lawsOf(model, drive, amounts, ws.amount);
+  // Each law's target: the amount held from the start, its closed stretches' prescribed amounts
+  // where the start says (a definition's c0), else the starting state's.
+  const targets = start.targets && start.targets.length === laws.length ? Float64Array.from(start.targets)
+    : Float64Array.from(laws, (law) => {
+      const two = new Float64Array(2);
+      for (const [s, a] of amounts.entries()) {
+        const w = law.w[s];
+        if (w) addTerm(two, w, Number.isFinite(start.seeded?.[s]) ? start.seeded[s] : a, 0);
+      }
+      return two[0] + two[1];
+    });
+  const replaced = new Set(laws.map((law) => law.row));
+  const plan = planOf(model, laws);
+  const potential = Uint8Array.from(L.kind, (k) => (k === 'phi' || k === 'level' ? 1 : 0));
+  const diagnostics = { iterations: 0, factorizations: 0, refinementSteps: 0, dampedSteps: 0, laws: laws.length, history: [] };
+  const rhs = new Float64Array(plan.size), delta = new Float64Array(plan.size), atol = new Float64Array(plan.size);
+  const simplified = new Float64Array(plan.size);
+  const tu = new Float64Array(L.n), tuLo = new Float64Array(L.n);
+  // the natural norm: the largest change of a potential, in thermal units
+  const norm = (v) => {
+    let big = 0;
+    for (let k = 0; k < L.n; k++) if (potential[k]) big = Math.max(big, Math.abs(v[k]));
+    return big;
+  };
+  let stalled = 0;
+  if (!finite(ws)) return { ok: false, reason: 'the starting state overflows a rate or an amount', diagnostics };
+  let m = measure(model, ws, laws, targets, replaced, opts);
+
+  for (let it = 0; ; it++) {
+    if (it >= opts.maxIterations) {
+      return { ok: false, reason: `Newton did not converge in ${opts.maxIterations} iterations: worst row ${m.worst.row}, residual ${m.worst.F} at ${m.worst.ratio.toExponential(2)} times its tolerance`, diagnostics };
+    }
+    const op = plan.bind({ J: ws.coefJ, M: ws.coefM, laws: lawSlopes(laws, ws), a: 1, b: 0 });
+    // Each row's floor: what Newton itself accepts there, its convergence tolerance. A direction
+    // off by less moves no row past it; a double correction reaches about ulp(δ)·J_r, below it.
+    floors(L, ws, opts, atol);
+    for (const r of replaced) atol[r] = opts.atolRT;
+    let y = L.n;
+    laws.forEach((law, j) => { atol[law.local ? law.row : y++] = opts.lawTol * Math.abs(targets[j]); });
+    plan.packRhs(ws.F.map((v) => -v), m.lawResidual, rhs);
+    const solved = direction(op, rhs, delta, atol, opts, it === 0);
+    if (typeof solved === 'string') {
+      return { ok: false, reason: `the Newton system could not be solved at iteration ${it}: ${solved}`, diagnostics: { ...diagnostics, operator: op.diagnostics } };
+    }
+    diagnostics.loosestSolve = Math.max(diagnostics.loosestSolve ?? 0, solved);
+    const size = norm(delta);
+    // Converged: every row within its tolerance, and the correction they still ask for below
+    // stepTol thermal units. The second sees a slow mode the first can't: a floating base held by
+    // leaks 1e-24 of its own conductance passes every row's test at the emitter's level, 0.24 V
+    // from where its leaks balance, and only the correction says so.
+    if (m.ok && size <= opts.stepTol) {
+      const bad = telescopes(model, ws, laws, opts);
+      if (bad) return { ok: false, reason: `the balance ${bad.row}, replaced by its conservation law, doesn't telescope at the solution: residual ${bad.F}, allowed ${bad.limit}`, diagnostics };
+      const k = kirchhoff(model, u, ws, delta, opts) ?? stretchBalance(model, u, ws, delta, opts) ?? cuts(model, u, ws, delta, opts);
+      if (k) return { ok: false, reason: k, diagnostics };
+      const state = { modelKey: model.key, u, uLo, targets, status: 'steady', controls: { V: Object.fromEntries(model.terminals.map((t, k) => [t.name, Vhat[k] * model.VT])) } };
+      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size } };
+    }
+    let lambda = Math.min(1, opts.maxStep / size);
+    const first = lambda;
+    let accepted = false, tm, theta = NaN;
+    for (; lambda >= opts.minDamping * first; lambda /= 2) {
+      tu.set(u); tuLo.set(uLo);
+      addToState(tu, tuLo, delta.subarray(0, L.n), lambda);
+      evaluate(model, tu, tuLo, Vhat, trial);
+      if (!finite(trial)) { theta = Infinity; continue; } // an overflowing trial is a rejected one
+      tm = measure(model, trial, laws, targets, replaced, opts);
+      if (tm.ok) { accepted = true; break; }
+      // Deuflhard's natural monotonicity test: the simplified correction K(x)⁻¹F(x + λδ), with
+      // the factorization already made, must shrink. Affine-invariant: no row scaling decides it,
+      // so a slow mode under stiff ones (a reaction beside fast diffusion) is measured as a level.
+      plan.packRhs(trial.F.map((v) => -v), tm.lawResidual, rhs);
+      const ok = direction(op, rhs, simplified, atol, opts);
+      theta = typeof ok === 'string' ? Infinity : norm(simplified) / size;
+      if (opts.trace) opts.trace({ it, lambda, theta, worst: tm.worst });
+      if (theta <= 1 - lambda / 4) { accepted = true; break; }
+    }
+    if (!accepted && !finite(trial)) { // (the smallest step tried, the state kept below)
+      return { ok: false, reason: `every damped step at iteration ${it} overflows a rate or an amount (down to ${(lambda * 2).toExponential(1)} of the full one)`, diagnostics };
+    }
+    if (!accepted) {
+      lambda *= 2; // the smallest step tried: a run of these ends below with a reason
+      if (++stalled >= opts.maxStalls) {
+        return { ok: false, reason: `Newton stalled at iteration ${it}: no step down to ${lambda.toExponential(1)} of the full one shrinks the correction (θ ${theta.toPrecision(3)}); worst row ${m.worst.row}, residual ${m.worst.F}`, diagnostics };
+      }
+    } else stalled = 0;
+    diagnostics.factorizations = (diagnostics.factorizations ?? 0) + op.diagnostics.factorizations;
+    diagnostics.refinementSteps = (diagnostics.refinementSteps ?? 0) + op.diagnostics.refinementSteps;
+    u.set(tu); uLo.set(tuLo);
+    for (const k of ['Fhi', 'Flo', 'F', 'S', 'scale', 'rowJ', 'slopes', 'coefJ', 'coefM', 'rate', 'amount']) ws[k].set(trial[k]);
+    m = tm;
+    diagnostics.iterations = it + 1;
+    if (lambda < 1) diagnostics.dampedSteps++;
+    diagnostics.history.push({ lambda, theta, worst: m.worst.ratio });
+  }
+}
+
+/** A steady state at the controls: from `state`, or cold; converged, or a reason. */
+export function solve(model, state, controls = {}, options = {}) {
+  if (state && state.modelKey !== model.key) throw new RangeError(`solve: the state is another model's (${state.modelKey}, not ${model.key})`);
+  const Vhat = vhat(model, controls);
+  const warm = state ? newton(model, state, controls, options) : null;
+  if (warm?.ok) return warm;
+  // cold, holding what the state held where there is one (its laws' targets: a closed salt's
+  // inventory must not fall back to its c0 because a warm start failed)
+  const cold = (V) => ({ ...coldStart(model, V), ...(state && { targets: state.targets }) });
+  let result = newton(model, cold(Vhat), controls, options);
+  if (result.ok) return result;
+  if (warm) result = { ...result, reason: `from the state: ${warm.reason}; cold: ${result.reason}` };
+  // a ramp from equilibrium: every terminal at the first's voltage, then toward the controls
+  const V = model.terminals.map((t, k) => Vhat[k] * model.VT);
+  if (V.every((v) => v === V[0])) return result;
+  const at = (f) => ({ V: Object.fromEntries(model.terminals.map((t, k) => [t.name, V[0] + f * (V[k] - V[0])])) });
+  const first = at(0);
+  let base = newton(model, cold(vhat(model, first)), first, options);
+  if (!base.ok) return { ...result, reason: `${result.reason}; and from equilibrium: ${base.reason}` };
+  let f = 0, step = 0.125, steps = 0;
+  while (f < 1) {
+    const next = Math.min(1, f + step);
+    const r = newton(model, base.state, at(next), options);
+    steps++;
+    if (r.ok) { base = r; f = next; step = Math.min(0.5, step * 2); continue; }
+    step /= 2;
+    if (step < 1e-4 || steps > 200) return { ...r, reason: `the drive ramp stalled at ${(100 * f).toFixed(2)}% of the way to the controls: ${r.reason}` };
+  }
+  return { ...base, diagnostics: { ...base.diagnostics, ramp: steps } };
+}

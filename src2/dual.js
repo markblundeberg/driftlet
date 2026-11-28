@@ -15,6 +15,16 @@ export function add(out, x, y) {
   return out;
 }
 
+export function subtract(out, x, y) {
+  for (let i = 0; i < out.length; i++) out[i] = x[i] - y[i];
+  return out;
+}
+
+export function scale(out, x, k) {
+  for (let i = 0; i < out.length; i++) out[i] = k * x[i];
+  return out;
+}
+
 export function multiply(out, x, y) {
   const a = x[0], b = y[0];
   for (let i = 1; i < out.length; i++) out[i] = b * x[i] + a * y[i];
