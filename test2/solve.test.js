@@ -692,6 +692,13 @@ test('singular operators that per-pivot digits miss are refused by the probe', (
     const { J, c } = floatingChain(9, suiteG, [[term(unit(9), unit(9)), 1], [term(unit(9), unit(8)), -3]]);
     cases.push(['chain + aux', { sizes: [...Array(8).fill(1), 2], J }, { J: c }, end(10)]);
   }
+  // regular by its terms, a leak of 1e-33 on every node of the graded chain, but κ near 1e33: its
+  // probe spends its budget with a backward error of 4e16, still falling (which stall-only passed)
+  {
+    const { J, c } = floatingChain(9, i => suiteG(i) * Math.exp(-i * Math.LN10), Array.from({ length: 9 }, (_, i) => [entry(i, i), 1e-33]));
+    const rhs = Float64Array.from({ length: 9 }, (_, i) => 40e-33 + (i === 0 ? -1 : i === 1 ? 1 : 0));
+    cases.push(['graded, leak 1e-33', { sizes: Array(9).fill(1), J }, { J: c }, rhs]);
+  }
   // an unknown in no term at this bind, beside one that is
   cases.push(['[[1, 0], [0, 0]]', { sizes: [2], J: [entry(0, 0), entry(1, 1)] }, { J: [1, 0] }, floats([1, 0])]);
   for (const [label, def, values, rhs] of cases) {
