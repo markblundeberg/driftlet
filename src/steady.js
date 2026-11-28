@@ -217,7 +217,7 @@
 import { profileAt, sourceAt } from './device.js';
 import { solveFlat } from './dense.js';
 import { DeviceError, SolverError } from './errors.js';
-import { carrierZ, chargeOnly, conservedMoieties, feeds, noCurrent } from './laws.js';
+import { carrierZ, chargeOnly, conservedMoieties, feeds, noCurrent, portNodes } from './laws.js';
 import { captureLaws, captureLocal, keepLocal, planeSlot } from './lawRows.js';
 import { homotopyContinue } from './homotopy.js';
 import { maxPotentialStep } from './newton.js';
@@ -1365,14 +1365,13 @@ export class SteadySolves {
     // passed for steady (Fable round 3's review of src/steady.js).
     // (A port moves a species at its nodes only if it links it or reacts it: an electron-only port
     // over the region switched the check off for every species there, and an immobile Y left 50×
-    // off converged unwarned; Astra's fourth pass.)
+    // off converged unwarned; Astra's fourth pass.) And only at the nodes it acts on, laws.js's
+    // portNodes: counting every node of its window, an immobile Y 1.6 RT off a frozen Y = Z at an
+    // equilibrium port's fringe node (in its window, outside what it holds) converged unwarned,
+    // where the same node just outside the window warned (the research pass on the record and
+    // its review, Claude Opus 5.5 and Claude Fable 5.2).
     const inPort = new Uint8Array(this.nNodes * n);
-    for (const port of model.ports) {
-      for (let i = 0; i < n; i++) {
-        if ((port.species[i]?.type ?? 'blocked') === 'blocked' && !port.reactions.some((r) => r.part.some((p) => p.side === 0 && p.i === i))) continue;
-        for (const g of port.nodes) inPort[g * n + i] = 1;
-      }
-    }
+    for (const port of model.ports) for (let i = 0; i < n; i++) for (const g of portNodes(port, i)) inPort[g * n + i] = 1;
     const held = (x, g) => {
       const reg = model.regions[grid.nodeRegion[g]], mat = model.materials[reg.material];
       if (reg.velocity !== 0 || reg.mixing !== 0 || g === grid.regionStart[grid.nodeRegion[g]] || g === grid.regionEnd[grid.nodeRegion[g]]) return false;

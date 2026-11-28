@@ -3,6 +3,18 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## Unreleased
+
+- The steady solve's check for a reaction left off equilibrium where a participant can't move
+  (`stuckReactions()`, and the solution's warning) now takes a port to act on a species only at
+  the nodes laws.js's `portNodes` gives, where it counted every node of the port's window. An
+  immobile Y 1.6 RT off a frozen Y = Z, at a fringe node of an equilibrium port's window (in its
+  boxes, outside the nodes whose level it holds), converged with Y at 5 where the steady state has
+  1, and no warning; the same node 30 nm outside the window warned ("out of equilibrium by up to
+  41.6 mV"). Both now warn. Found by a research pass over the record of 1.18–1.25's faults (Claude
+  Opus 5.5) and built and run by its cold review (Claude Fable 5.2), 28 Nov; the fix, from Fable's
+  candidate, and its test (test/latent.test.js) by a separate Claude Opus 5.5 session.
+
 ## 1.26.0 (2026-11-28)
 
 - **`device.branch(opts)`**: traces a steady state along one terminal's drive (V or I) by
