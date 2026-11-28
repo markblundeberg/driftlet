@@ -35,6 +35,23 @@ them is wrong: fix both, with a test, in the same commit.
 | `src/sum.js` | header: an affinity's compensated sum, for every reaction's rate (bulk, face, port) |
 | `src/solver.js` | no: setup, bookkeeping and drivers, described below |
 
+## The 2.0 numerical foundation
+
+The development tree in `src2/` has its own kernel copies and structural tests in `test2/`.
+The package entry points still load `src/`.
+
+- `forms.js` evaluates indexed sums from high and low words. Each constitutive input can carry
+  a difference or an affinity as one form. `dual.js` differentiates scalar expressions in a
+  fixed set of these local inputs using caller-owned registers.
+- `operator.js` compiles row scatters and input forms once. Bind the current steady and
+  storage slopes with real or complex weights, plus unweighted constraint slopes. The bound
+  operator owns its coefficients and can outlive the next bind. Its action contracts each form
+  before multiplying by its coefficient. Its adjoint reverses the maps and conjugates the weights.
+- `border.js` stores the expanded ragged blocks and border. The factorization promotes a
+  failed interior pivot's row and column together within a caller-set exchange budget. Each
+  split owns its block and Schur factors. Forward, transpose and adjoint solves share those
+  factors and check every row against the corresponding action.
+
 ## From a definition to a solution
 
 - `src/device.js`: `normalizeDevice(def)` validates a plain definition and returns the

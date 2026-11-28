@@ -31,7 +31,10 @@ function layout(n, m, name) {
     sizes = new Int32Array(n).fill(m);
   } else {
     if (!(m && m.length === n)) throw new RangeError(`${name}: give one block size per node (${n})`);
-    for (const v of m) if (!(Number.isInteger(v) && v >= 0)) throw new RangeError(`block sizes must be non-negative integers, got ${v}`);
+    for (let i = 0; i < n; i++) {
+      const v = m[i];
+      if (!(Number.isInteger(v) && v >= 0 && v <= 0x7fffffff)) throw new RangeError(`invalid block size ${v}`);
+    }
     sizes = Int32Array.from(m);
   }
   const offA = new Int32Array(n + 1), offB = new Int32Array(n + 1), offC = new Int32Array(n + 1), offX = new Int32Array(n + 1);
