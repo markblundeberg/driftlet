@@ -1,0 +1,311 @@
+// The 1.x definition shape, read for the 2.0 slice. normalize(def) validates a plain 1.x device
+// definition (docs/device.md) and returns its normalised form, or throws a SliceError whose
+// message starts with the path of the offending field. A field 1.x has but this slice doesn't
+// is refused by name ("not in the 2.0 slice"), never ignored, so that the differential oracle
+// can feed src2 the same scenarios as 1.26.0 and see a refusal where the slice ends.
+//
+// The subset: species with z (and cRef); materials with a finite ε > 0, ideal statistics, and
+// per species D, mu0, cRef; regions with a material, length, numeric fixedCharge (C/m³), numeric
+// c0 (mol/m³) and grid options; faces between regions with the default links ('equilibrium' or
+// 'blocked' per species, φ 'pinned' with a dipole or step); contacts held at a constant V, each
+// species 'equilibrium' or 'blocked', φ 'bulk', 'neutral', 'pinned' or capacitive (with
+// zeroCharge); bulk reactions A = B, first-order reversible mass action, kf per material.
+//
+// Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
+import { FARADAY, GAS_CONSTANT } from './constants.js';
+import { buildGrid, defaultSpacing, gridGiven } from './grid.js';
+
+export class SliceError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'SliceError';
+  }
+}
+
+const need = (ok, message) => {
+  if (!ok) throw new SliceError(message);
+};
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const shown = (v) => (typeof v === 'string' ? JSON.stringify(v) : typeof v === 'number' ? String(v) : JSON.stringify(v) ?? String(v));
+const finite = (v, path) => {
+  need(typeof v === 'number' && Number.isFinite(v), `${path} must be a finite number, got ${shown(v)}`);
+  return v;
+};
+const positive = (v, path) => {
+  need(typeof v === 'number' && v > 0 && Number.isFinite(v), `${path} must be a positive number, got ${shown(v)}`);
+  return v;
+};
+const nonNegative = (v, path) => {
+  need(typeof v === 'number' && v >= 0 && Number.isFinite(v), `${path} must be a number ≥ 0, got ${shown(v)}`);
+  return v;
+};
+
+// Fields of an object: those of the slice, then those 1.x has that the slice refuses.
+function fields(obj, path, slice, later = []) {
+  for (const k of Object.keys(obj)) {
+    if (obj[k] === undefined || slice.includes(k)) continue;
+    need(!later.includes(k), `${path}.${k}: not in the 2.0 slice`);
+    need(false, `${path}.${k}: not a field here (${slice.join(', ')})`);
+  }
+}
+
+// 'A = B' or { A: -1, B: 1 }: signed stoichiometry, ν < 0 consumed by the forward reaction.
+function stoichiometry(rdef, path) {
+  need((rdef.nu === undefined) !== (rdef.equation === undefined), `${path}: give the reaction as nu or as an equation, one of them`);
+  if (rdef.nu !== undefined) {
+    need(isObject(rdef.nu), `${path}.nu must map species names to signed coefficients`);
+    return Object.entries(rdef.nu).map(([name, nu]) => {
+      need(Number.isInteger(nu) && nu !== 0, `${path}.nu.${name} must be a nonzero integer, got ${shown(nu)}`);
+      return { name, nu };
+    });
+  }
+  const text = rdef.equation;
+  need(typeof text === 'string', `${path}.equation must be a string like 'A = B'`);
+  const sides = text.trim().split(/\s+(?:=|⇌|<=>|->|→)\s+/);
+  need(sides.length === 2, `${path}.equation: ${JSON.stringify(text)} needs exactly one '=' with a space on either side`);
+  const terms = [];
+  sides.forEach((side, s) => {
+    if (side === '0' || side === '∅') return;
+    for (const raw of side.split(/\s+\+\s+/)) {
+      const m = /^(?:(\d+)\s+)?(\S+)$/.exec(raw.trim());
+      need(m, `${path}.equation: can't read ${JSON.stringify(raw.trim())} in ${JSON.stringify(text)}`);
+      const nu = m[1] === undefined ? 1 : Number(m[1]);
+      need(nu !== 0, `${path}.equation: a zero coefficient in ${JSON.stringify(text)}`);
+      terms.push({ name: m[2], nu: s === 0 ? -nu : nu });
+    }
+  });
+  return terms;
+}
+
+/**
+ * Validate a 1.x definition against the slice and normalise it.
+ * @param {object} def a plain 1.x device definition
+ */
+export function normalize(def) {
+  need(isObject(def), 'device: the definition must be an object');
+  fields(def, 'device', ['T', 'species', 'materials', 'regions', 'interfaces', 'bulkReactions', 'contacts', 'grid', 'ports', 'geometry'], []);
+  need(def.ports === undefined || (Array.isArray(def.ports) && def.ports.length === 0), 'ports: not in the 2.0 slice');
+  need(def.geometry === undefined || (isObject(def.geometry) && def.geometry.type === 'planar' && Object.keys(def.geometry).length === 1),
+    'geometry: not in the 2.0 slice (planar only)');
+  const T = def.T === undefined ? 298.15 : positive(def.T, 'T');
+  const RT = GAS_CONSTANT * T, VT = RT / FARADAY;
+
+  // --- species
+  need(Array.isArray(def.species) && def.species.length > 0, 'species must be a non-empty array');
+  const species = [], speciesIndex = new Map();
+  def.species.forEach((sp, i) => {
+    const path = `species[${i}]`;
+    need(isObject(sp), `${path} must be an object`);
+    fields(sp, path, ['name', 'z', 'cRef']);
+    need(typeof sp.name === 'string' && sp.name.length > 0, `${path}.name must be a non-empty string`);
+    need(!speciesIndex.has(sp.name), `${path}.name: '${sp.name}' is given twice`);
+    need(Number.isInteger(sp.z) && Math.abs(sp.z) <= 1e6, `${path}.z (charge number) must be an integer, got ${shown(sp.z)}`);
+    speciesIndex.set(sp.name, i);
+    species.push({ name: sp.name, z: sp.z, cRef: sp.cRef === undefined ? undefined : positive(sp.cRef, `${path}.cRef`) });
+  });
+  const n = species.length;
+
+  // --- materials
+  need(isObject(def.materials) && Object.keys(def.materials).length > 0, 'materials must be a non-empty object');
+  const materials = [], materialIndex = new Map();
+  for (const [name, mat] of Object.entries(def.materials)) {
+    const path = `materials.${name}`;
+    need(isObject(mat), `${path} must be an object`);
+    fields(mat, path, ['epsr', 'species', 'T', 'mu0T'], ['conductor', 'statistics']);
+    const epsr = nonNegative(mat.epsr, `${path}.epsr`);
+    need(epsr > 0, `${path}.epsr: 0 (strictly neutral) is not in the 2.0 slice; give a finite ε`);
+    need(isObject(mat.species), `${path}.species must be an object mapping species names to parameters`);
+    const present = new Uint8Array(n), D = new Float64Array(n), mu0 = new Float64Array(n), cRef = new Float64Array(n);
+    for (const [sname, p] of Object.entries(mat.species)) {
+      const spath = `${path}.species.${sname}`;
+      need(speciesIndex.has(sname), `${spath}: unknown species '${sname}'`);
+      need(isObject(p), `${spath} must be an object`);
+      fields(p, spath, ['D', 'mu0', 'cRef']);
+      const i = speciesIndex.get(sname);
+      present[i] = 1;
+      D[i] = nonNegative(p.D, `${spath}.D`);
+      mu0[i] = finite(p.mu0, `${spath}.mu0`);
+      const c = p.cRef ?? species[i].cRef;
+      need(c !== undefined, `${spath}.cRef: no reference concentration (give it here or on the species)`);
+      cRef[i] = positive(c, `${spath}.cRef`);
+    }
+    materialIndex.set(name, materials.length);
+    materials.push({ name, epsr, present, D, mu0, cRef });
+  }
+
+  // --- regions
+  need(Array.isArray(def.regions) && def.regions.length > 0, 'regions must be a non-empty array');
+  const regions = def.regions.map((reg, r) => {
+    const path = `regions[${r}]`;
+    need(isObject(reg), `${path} must be an object`);
+    fields(reg, path, ['name', 'material', 'length', 'fixedCharge', 'c0', 'grid'], ['velocity', 'mixing', 'grade']);
+    need(reg.name === undefined || typeof reg.name === 'string', `${path}.name must be a string`);
+    need(materialIndex.has(reg.material), `${path}.material: unknown material ${shown(reg.material)}`);
+    const m = materialIndex.get(reg.material), mat = materials[m];
+    const length = positive(reg.length, `${path}.length`);
+    need(reg.fixedCharge === undefined || typeof reg.fixedCharge === 'number', `${path}.fixedCharge: a profile is not in the 2.0 slice`);
+    const fixedCharge = reg.fixedCharge === undefined ? 0 : finite(reg.fixedCharge, `${path}.fixedCharge`);
+    const c0 = new Float64Array(n).fill(NaN);
+    if (reg.c0 !== undefined) {
+      need(isObject(reg.c0), `${path}.c0 must map species names to concentrations`);
+      for (const [sname, v] of Object.entries(reg.c0)) {
+        need(speciesIndex.has(sname), `${path}.c0.${sname}: unknown species '${sname}'`);
+        const i = speciesIndex.get(sname);
+        need(mat.present[i], `${path}.c0.${sname}: '${sname}' is absent from '${mat.name}'`);
+        need(typeof v === 'number', `${path}.c0.${sname}: a profile is not in the 2.0 slice`);
+        c0[i] = positive(v, `${path}.c0.${sname}`);
+      }
+    }
+    if (reg.grid !== undefined) {
+      need(isObject(reg.grid), `${path}.grid must be an object`);
+      fields(reg.grid, `${path}.grid`, ['hmin', 'hmax', 'ratio', 'minCells', 'hLeft', 'hRight']);
+    }
+    return {
+      name: reg.name ?? `region ${r}`, material: m, length, fixedCharge, c0,
+      grid: gridGiven(reg.grid) ? reg.grid : gridGiven(def.grid) ? undefined : defaultSpacing(length),
+    };
+  });
+  if (def.grid !== undefined) {
+    need(isObject(def.grid), 'grid must be an object');
+    fields(def.grid, 'grid', ['hmin', 'hmax', 'ratio', 'minCells', 'hLeft', 'hRight']);
+  }
+  let grid;
+  try {
+    grid = buildGrid(regions, def.grid ?? {});
+  } catch (error) {
+    throw new SliceError(`grid: ${error.message}`);
+  }
+
+  // --- faces
+  const nf = regions.length - 1;
+  need(def.interfaces === undefined || (Array.isArray(def.interfaces) && def.interfaces.length <= nf),
+    `interfaces must be an array of at most ${nf} entries, one per face between regions`);
+  const faces = [];
+  for (let f = 0; f < nf; f++) {
+    const path = `interfaces[${f}]`, idef = def.interfaces?.[f] ?? {};
+    need(isObject(idef), `${path} must be an object`);
+    fields(idef, path, ['phi', 'dipole', 'step', 'species'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface', 'zeroCharge']);
+    const matL = materials[regions[f].material], matR = materials[regions[f + 1].material];
+    const phi = idef.phi === undefined ? 'pinned' : idef.phi;
+    need(phi === 'pinned' || (isObject(phi) && phi.type === 'pinned' && Object.keys(phi).length === 1),
+      `${path}.phi: only 'pinned' is in the 2.0 slice`);
+    const given = ['dipole', 'step'].filter((k) => idef[k] !== undefined);
+    need(given.length <= 1, `${path}: give exactly one alignment, got ${given.join(' and ')}`);
+    need(given.length === 1 || regions[f].material === regions[f + 1].material,
+      `${path}: an interface between different materials needs an alignment ({ dipole } or { step: { species, value } }); there is no default`);
+    let dipole = 0;
+    if (idef.dipole !== undefined) dipole = finite(idef.dipole, `${path}.dipole`);
+    else if (idef.step !== undefined) {
+      const st = idef.step;
+      need(isObject(st), `${path}.step must be { species, value }`);
+      fields(st, `${path}.step`, ['species', 'value']);
+      need(speciesIndex.has(st.species), `${path}.step.species: unknown species ${shown(st.species)}`);
+      const i = speciesIndex.get(st.species), z = species[i].z;
+      need(z !== 0, `${path}.step.species: '${st.species}' is neutral; alignment needs a charged species`);
+      need(matL.present[i] && matR.present[i], `${path}.step.species: '${st.species}' must be present on both sides`);
+      dipole = (finite(st.value, `${path}.step.value`) - (matR.mu0[i] - matL.mu0[i])) / (z * FARADAY);
+    }
+    const moves = (mat, i) => mat.D[i] > 0;
+    const links = species.map((_, i) => (matL.present[i] && matR.present[i] && (moves(matL, i) || moves(matR, i)) ? 'equilibrium' : 'blocked'));
+    if (idef.species !== undefined) {
+      need(isObject(idef.species), `${path}.species must map species names to links`);
+      for (const [sname, raw] of Object.entries(idef.species)) {
+        const lpath = `${path}.species.${sname}`;
+        need(speciesIndex.has(sname), `${lpath}: unknown species '${sname}'`);
+        const type = typeof raw === 'string' ? raw : isObject(raw) && Object.keys(raw).length === 1 ? raw.type : undefined;
+        need(type === 'equilibrium' || type === 'blocked', `${lpath}: only 'equilibrium' and 'blocked' are in the 2.0 slice`);
+        const i = speciesIndex.get(sname);
+        if (type === 'equilibrium') need(matL.present[i] && matR.present[i], `${lpath}: '${sname}' must be present on both sides`);
+        links[i] = type;
+      }
+    }
+    faces.push({ dipole, links });
+  }
+
+  // --- contacts
+  need(def.contacts === undefined || isObject(def.contacts), 'contacts must be { left, right }');
+  if (def.contacts) fields(def.contacts, 'contacts', ['left', 'right']);
+  const contacts = {};
+  for (const side of ['left', 'right']) {
+    const path = `contacts.${side}`, cdef = def.contacts?.[side] ?? {};
+    need(isObject(cdef), `${path} must be an object`);
+    fields(cdef, path, ['V', 'terminal', 'species', 'phi', 'zeroCharge'], ['I', 'R', 'bath']);
+    const reg = regions[side === 'left' ? 0 : regions.length - 1], mat = materials[reg.material];
+    need(cdef.V === undefined || typeof cdef.V === 'number', `${path}.V: a waveform is not in the 2.0 slice`);
+    const V = cdef.V === undefined ? 0 : finite(cdef.V, `${path}.V`);
+    let terminal = null;
+    if (cdef.terminal !== undefined) {
+      need(speciesIndex.has(cdef.terminal), `${path}.terminal: unknown species ${shown(cdef.terminal)}`);
+      terminal = speciesIndex.get(cdef.terminal);
+      need(species[terminal].z !== 0, `${path}.terminal: '${cdef.terminal}' is neutral; name a charged one`);
+    }
+    const links = species.map(() => ({ type: 'blocked' }));
+    if (cdef.species !== undefined) {
+      need(isObject(cdef.species), `${path}.species must map species names to links`);
+      for (const [sname, raw] of Object.entries(cdef.species)) {
+        const lpath = `${path}.species.${sname}`;
+        need(speciesIndex.has(sname), `${lpath}: unknown species '${sname}'`);
+        const i = speciesIndex.get(sname);
+        const link = typeof raw === 'string' ? { type: raw } : raw;
+        need(isObject(link), `${lpath} must be a link type string or an object with a type`);
+        need(link.type === 'equilibrium' || link.type === 'blocked', `${lpath}.type: only 'equilibrium' and 'blocked' are in the 2.0 slice`);
+        fields(link, lpath, link.type === 'equilibrium' ? ['type', 'offset', 'mu'] : ['type']);
+        if (link.type === 'blocked') continue;
+        need(mat.present[i], `${lpath}: '${sname}' is absent from the end material '${mat.name}', so it can only be blocked`);
+        if (species[i].z === 0) {
+          need(link.offset === undefined, `${lpath}.offset: a neutral species is held at its μ, not by an offset`);
+          links[i] = { type: 'equilibrium', mu: finite(link.mu, `${lpath}.mu (a neutral species is held at its μ̄, J/mol)`) };
+        } else {
+          need(link.mu === undefined, `${lpath}: a charged species is held by an offset from the terminal voltage, not by mu`);
+          const offset = link.offset ?? (terminal === i ? 0 : undefined);
+          need(offset !== undefined, `${lpath}.offset: give V_i − V_terminal (V) for this species; only the terminal species defaults to 0`);
+          links[i] = { type: 'equilibrium', offset: finite(offset, `${lpath}.offset`) };
+        }
+      }
+    }
+    const connected = links.some((l) => l.type !== 'blocked');
+    need(cdef.zeroCharge === undefined || cdef.phi !== undefined, `${path}.zeroCharge: only a capacitive or pinned φ law takes an alignment`);
+    need(cdef.phi !== undefined || !connected, `${path}.phi: a contact with connected species needs an explicit φ law ('bulk', 'neutral', capacitive or pinned)`);
+    const raw = cdef.phi === undefined ? { type: 'neutral' } : typeof cdef.phi === 'string' ? { type: cdef.phi } : cdef.phi;
+    need(isObject(raw) && ['bulk', 'neutral', 'pinned', 'capacitive'].includes(raw.type), `${path}.phi.type must be one of bulk, neutral, pinned, capacitive`);
+    fields(raw, `${path}.phi`, raw.type === 'capacitive' ? ['type', 'C'] : ['type']);
+    const phi = { type: raw.type };
+    if (raw.type === 'capacitive' || raw.type === 'pinned') {
+      if (raw.type === 'capacitive') phi.C = positive(raw.C, `${path}.phi.C`);
+      phi.zeroCharge = finite(cdef.zeroCharge, `${path}.zeroCharge (V − φ_edge at zero charge)`);
+    } else need(cdef.zeroCharge === undefined, `${path}.zeroCharge: only a capacitive or pinned φ law takes an alignment`);
+    if (phi.type === 'bulk') {
+      need(links.some((l, i) => l.type !== 'blocked' && species[i].z !== 0), `${path}.phi: 'bulk' needs at least one connected charged species at this contact`);
+    }
+    contacts[side] = { side, V, terminal, links, phi };
+  }
+
+  // --- bulk reactions: first-order reversible mass action, A = B
+  need(def.bulkReactions === undefined || Array.isArray(def.bulkReactions), 'bulkReactions must be an array');
+  const reactions = (def.bulkReactions ?? []).map((rdef, k) => {
+    const path = `bulkReactions[${k}]`;
+    need(isObject(rdef), `${path} must be an object`);
+    fields(rdef, path, ['nu', 'equation', 'kf'], ['fixed', 'srh', 'auger']);
+    const terms = stoichiometry(rdef, path);
+    const where = rdef.equation === undefined ? `${path}.nu` : `${path}.equation`;
+    for (const t of terms) need(speciesIndex.has(t.name), `${where}: '${t.name}' is not a species (fixed participants are not in the 2.0 slice)`);
+    need(new Set(terms.map((t) => t.name)).size === terms.length, `${where}: a participant appears twice; give the net reaction`);
+    const reactants = terms.filter((t) => t.nu < 0), products = terms.filter((t) => t.nu > 0);
+    need(reactants.length === 1 && products.length === 1 && reactants[0].nu === -1 && products[0].nu === 1,
+      `${where}: only first-order A = B is in the 2.0 slice`);
+    const nu = terms.map((t) => ({ i: speciesIndex.get(t.name), nu: t.nu }));
+    need(nu.reduce((s, p) => s + p.nu * species[p.i].z, 0) === 0, `${path}: charge is not balanced`);
+    need(isObject(rdef.kf) && Object.keys(rdef.kf).length > 0, `${path}.kf must map material names to forward rate constants`);
+    const kf = new Float64Array(materials.length);
+    for (const [mname, v] of Object.entries(rdef.kf)) {
+      need(materialIndex.has(mname), `${path}.kf.${mname}: unknown material`);
+      need(typeof v === 'number', `${path}.kf.${mname}: a profile is not in the 2.0 slice`);
+      const m = materialIndex.get(mname);
+      kf[m] = nonNegative(v, `${path}.kf.${mname}`);
+      for (const { i } of nu) need(materials[m].present[i], `${path}.kf.${mname}: '${species[i].name}' is absent from material '${mname}'`);
+    }
+    return { nu, kf, path };
+  });
+
+  return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, reactions, grid };
+}

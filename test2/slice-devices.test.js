@@ -1,0 +1,113 @@
+// The slice's four devices, each against an analytic prediction (test2/slice-fixtures.js), solved
+// cold from their 1.x definitions through compile → records → facts → one assembler → Newton.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile } from '../src2/compile.js';
+import { solve } from '../src2/steady.js';
+import { solution } from '../src2/readout.js';
+import { FARADAY as F, GAS_CONSTANT as R, EPS0 } from '../src2/constants.js';
+import * as fx from './slice-fixtures.js';
+
+const steady = (def, controls) => {
+  const model = compile(def);
+  const result = solve(model, null, controls);
+  assert.ok(result.ok, result.reason);
+  return { model, result, sol: solution(model, result.state) };
+};
+const spread = (values) => Math.max(...values.filter(Number.isFinite)) - Math.min(...values.filter(Number.isFinite));
+const near = (a, b, rel, what) => assert.ok(Math.abs(a - b) <= rel * Math.abs(b), `${what}: ${a} vs ${b} (${((a - b) / b).toExponential(2)})`);
+
+test('resistor: I = σAΔV/L between ohmic contacts, one carrier and two', () => {
+  for (const carriers of [['e-'], ['e-', 'h+']]) {
+    const ND = fx.perCm3(1e16), L = 1e-6, V = 0.01;
+    const { sol } = steady(fx.resistor({ ND, L, V, carriers }));
+    const RT = R * fx.T300;
+    // the uniform neutral bulk: n − p = N_D, n·p = n_i² where both carriers are held
+    const n = carriers.length === 1 ? ND : ND / 2 + Math.sqrt((ND * ND) / 4 + fx.ni2());
+    const p = carriers.length === 1 ? 0 : fx.ni2() / n;
+    const sigma = (F * F * (fx.si.Dn * n + fx.si.Dp * p)) / RT;
+    near(sol.terminals.right.current, (sigma * V) / L, 1e-12, `${carriers}: current into the higher-voltage terminal`);
+    assert.ok(Math.abs(sol.terminals.left.current + sol.terminals.right.current) <= 1e-12 * sol.terminals.right.current, 'Kirchhoff');
+  }
+});
+
+test('pn diode at equilibrium: every μ̄ flat, the built-in potential V_T ln(n_n p_p/n_i²), field-free bulks', () => {
+  const NA = fx.perCm3(1e16), ND = fx.perCm3(1e16), RT = R * fx.T300, VT = RT / F;
+  const { sol } = steady(fx.diode({ NA, ND }));
+  for (const [name, mu] of Object.entries(sol.mu)) assert.ok(spread(mu) <= 1e-12 * RT, `${name}: μ̄ spread ${spread(mu) / RT} RT`);
+  const pp = NA / 2 + Math.sqrt((NA * NA) / 4 + fx.ni2()), nn = ND / 2 + Math.sqrt((ND * ND) / 4 + fx.ni2());
+  const vbi = sol.phi.at(-1) - sol.phi[0];
+  near(vbi, VT * Math.log((nn * pp) / fx.ni2()), 1e-12, 'built-in potential, exact at the neutral contacts');
+  near(vbi, VT * Math.log((NA * ND) / fx.ni2()), 1e-12, 'its quasi-neutral limit, N ≫ n_i');
+  // 1.5 µm from the junction (36 Debye lengths, 10 depletion widths), the bulk is field-free
+  const at = (x) => sol.x.findIndex((v) => v >= x);
+  assert.ok(Math.abs(sol.phi[at(0.5e-6)] - sol.phi[0]) < 1e-9 && Math.abs(sol.phi[at(3.5e-6)] - sol.phi.at(-1)) < 1e-9);
+  assert.equal(sol.terminals.left.current, 0);
+});
+
+test('pn diode forward: converges at 0.3 and 0.6 V, the short-diode law at low injection, mirror-symmetric', () => {
+  const N = fx.perCm3(1e16), L = 2e-6, RT = R * fx.T300, VT = RT / F;
+  const vbi = VT * Math.log((N * N) / fx.ni2());
+  for (const Va of [0.3, 0.6]) {
+    const { sol } = steady(fx.diode({ Va, L }));
+    const I = sol.terminals.left.current;
+    assert.ok(I > 0 && Math.abs(I + sol.terminals.right.current) <= 1e-10 * I, `${Va} V: Kirchhoff (${I}, ${sol.terminals.right.current})`);
+    if (Va === 0.3) {
+      // low injection (p_n ≈ n_i²/N_D·e^{Va/V_T} ≈ 5e-8 N_D): diffusion across each quasi-neutral
+      // bulk, short to its ohmic contact, the depletion approximation for its width
+      const W = Math.sqrt(((2 * fx.si.epsr * EPS0 * (vbi - Va)) / F) * (2 / N));
+      const shockley = F * fx.ni2() * (fx.si.Dp / (N * (L - W / 2)) + fx.si.Dn / (N * (L - W / 2))) * Math.expm1(Va / VT);
+      // (measured 4.9e-3 below it: within the depletion approximation's own error, a sharp edge
+      // and a quasi-Fermi level flat across the junction)
+      near(I, shockley, 1e-2, 'short-diode Shockley current');
+    }
+    const mirror = steady(fx.diode({ Va, L, mirrored: true })).sol;
+    near(mirror.terminals.right.current, I, 1e-9, `${Va} V: the mirrored junction's current, read at its p contact`);
+    const n = sol.x.length;
+    for (let k = 0; k < n; k++) assert.ok(Math.abs(mirror.phi[n - 1 - k] - (sol.phi[k] - sol.phi[0] + mirror.phi.at(-1))) < 1e-9, `φ mirrored at node ${k}`);
+  }
+});
+
+test('salt between blocking plates: no current, each inventory held, μ̄ flat, Stern + Gouy–Chapman charge as the grid refines', () => {
+  const c0 = 1, C = 0.2, V = 0.1, L = 1e-6, epsr = 78.4, RT = R * fx.T298, VT = RT / F;
+  const errors = [];
+  for (const grid of [{ hmin: 1e-9, hmax: 5e-9, ratio: 1.05 }, { hmin: 0.5e-9, hmax: 2.5e-9, ratio: 1.05 }]) {
+    const { model, sol, result } = steady(fx.salt({ c0, C, V, L, epsr, grid }));
+    assert.deepEqual(model.drive().conserved, [[1, 0], [0, 1]], 'two inventories, kept apart');
+    assert.equal(result.diagnostics.laws, 2);
+    for (const a of sol.amounts) near(a, c0 * L, 1e-12, 'inventory, to the law tolerance');
+    for (const [name, mu] of Object.entries(sol.mu)) assert.ok(spread(mu) <= 1e-12 * RT, `${name}: μ̄ spread ${spread(mu) / RT} RT`);
+    assert.equal(sol.terminals.left.current, 0);
+    assert.equal(sol.terminals.right.current, 0);
+    const ws = sol.workspace, plates = model.layout.channels.filter((c) => c.terminal?.displacement);
+    const [qL, qR] = plates.map((c) => ws.rate[c.index] * F);
+    assert.ok(Math.abs(qL + qR) <= 1e-12 * qR, 'the cell holds no net charge');
+    // the bulk's own salt, which the layers drew on
+    const mid = model.layout.stores.find((st) => st.box === sol.x.length >> 1 && st.species === 0);
+    const cb = ws.amount[mid.index] / mid.measure, A = Math.sqrt(8 * epsr * EPS0 * RT * cb);
+    let lo = 0, hi = C * V;
+    for (let k = 0; k < 200; k++) {
+      const m = (lo + hi) / 2;
+      if (m / C + 2 * VT * Math.asinh(m / A) < V / 2) lo = m; else hi = m;
+    }
+    errors.push(qR / lo - 1);
+  }
+  // 2.4e-3 then 8.1e-4: the half-cell's charge lumped at the plate, which the box method makes O(h)
+  assert.ok(errors[0] > 0 && errors[0] < 3e-3 && errors[1] > 0 && errors[1] < 1e-3 && errors[1] < errors[0] / 2, `${errors}`);
+});
+
+test('isomers A ⇌ B, closed: the equilibrium ratio from μ°, the total held, Laplace between the plates', () => {
+  const muA = 0, muB = -2000, cA = 1, cB = 0.5, L = 1e-6, V = 0.1, RT = R * fx.T298;
+  for (const D of [1e-9, 0]) {
+    const def = fx.isomers({ muA, muB, cA, cB, L, V });
+    for (const s of Object.values(def.materials.film.species)) s.D = D;
+    const { model, sol } = steady(def);
+    const K = Math.exp(-(muB - muA) / RT), total = (cA + cB) * L;
+    // mobile: one law over the device; immobile: one per node, each its own box's total
+    assert.equal(model.drive().conserved.length, D > 0 ? 1 : sol.x.length);
+    const [nA, nB] = D > 0 ? sol.amounts : [0, 1].map((i) => sol.amounts.filter((_, s) => s % 2 === i).reduce((a, b) => a + b, 0));
+    near(nB / nA, K, 1e-13, `D ${D}: c_B/c_A`);
+    near(nA + nB, total, 1e-12, `D ${D}: the total, to the law tolerance`);
+    for (let k = 0; k < sol.x.length; k++) assert.ok(Math.abs(sol.phi[k] - (V * sol.x[k]) / L) < 1e-12, 'φ linear');
+  }
+});
