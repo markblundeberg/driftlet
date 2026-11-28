@@ -111,3 +111,25 @@ test('isomers A ⇌ B, closed: the equilibrium ratio from μ°, the total held, 
     for (let k = 0; k < sol.x.length; k++) assert.ok(Math.abs(sol.phi[k] - (V * sol.x[k]) / L) < 1e-12, 'φ linear');
   }
 });
+
+test('a floating base held only by leaks 1e-24 of its own conductance refuses, saying why, never converges wrong', () => {
+  // 1.x's newton.test.js device: n/p⁺/n GaAs without recombination, the base's holes reaching the
+  // contacts only through the n layers (n_i²/N ~ 1e-5 per cm³). Every row passes its own test with
+  // the base at the emitter's level; where its leaks balance is 0.24 V below at −0.3 V (that test's
+  // Slotboom check). Solving it needs the islands round, not in the slice: Kirchhoff says so.
+  const GaAs = { T: 300, epsr: 13.1, species: { 'e-': { D: 0.021974199818470205, mu0: 0, cRef: 0.7804533615717079 }, 'h+': { D: 0.0010340799914574212, mu0: 137395.11294359344, cRef: 11.623773470216928 } } };
+  const contact = (V) => ({ V, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' });
+  const def = {
+    T: 300, species: [{ name: 'e-', z: -1 }, { name: 'h+', z: 1 }], materials: { GaAs },
+    regions: [{ material: 'GaAs', length: 4e-7, fixedCharge: 16021.766339999998 }, { material: 'GaAs', length: 2e-7, fixedCharge: -801088.317 }, { material: 'GaAs', length: 9e-7, fixedCharge: 48065.29902 }],
+    contacts: { left: contact(0), right: contact(-0.3) },
+  };
+  const model = compile(def), r = solve(model, null, {});
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /Kirchhoff fails/);
+  // without the correction and Kirchhoff tests, the same Newton "converges" there, wrongly
+  const blind = solve(model, null, {}, { stepTol: Infinity, kirchhoffTol: Infinity });
+  assert.ok(blind.ok);
+  const { left, right } = solution(model, blind.state).terminals;
+  assert.ok(Math.abs(left.current + right.current) > 0.1 * Math.abs(left.current), `${left.current}, ${right.current}`);
+});

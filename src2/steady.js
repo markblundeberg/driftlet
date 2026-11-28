@@ -154,7 +154,7 @@ function kirchhoff(model, u, ws, opts) {
   }
   let sum = 0, size = 0;
   for (const v of I) { sum += v; size += Math.abs(v); }
-  if (Math.abs(sum) <= opts.kirchhoffTol * size) return null;
+  if (sum === 0 || Math.abs(sum) <= opts.kirchhoffTol * size) return null;
   return `Kirchhoff fails at the converged rows: the terminal currents ${Array.from(I, (v) => v.toExponential(4)).join(', ')} A/m² add to ${sum.toExponential(3)}. ` +
     'A part of the device whose level only weak leaks set (an island) is beyond what each row\'s test can see, and beyond the slice';
 }
