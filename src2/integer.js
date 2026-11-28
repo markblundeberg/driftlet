@@ -109,18 +109,41 @@ export function moieties(B) {
   return rays.map((w) => w.map(Number));
 }
 
+// An echelon basis grown one vector at a time: add(v) reduces v against the rows kept so far
+// (each with its pivot column) and keeps it if anything is left, so a greedy choice of
+// independent vectors costs O(k·k·n), not a rank recomputed per candidate.
+function echelonBasis() {
+  const rows = [], pivots = [];
+  return {
+    add(v) {
+      let w = v.map((x) => BigInt(x));
+      for (let j = 0; j < rows.length; j++) {
+        const p = pivots[j], b = w[p];
+        if (b === 0n) continue;
+        const a = rows[j][p], g = gcd(a, b);
+        w = w.map((x, k) => (a / g) * x - (b / g) * rows[j][k]);
+      }
+      const p = w.findIndex((x) => x !== 0n);
+      if (p < 0) return false;
+      rows.push(primitive(w));
+      pivots.push(p);
+      return true;
+    },
+  };
+}
+
 export function conservedBasis(B) {
   const null_ = leftNullSpace(B), dim = null_.length;
-  const chosen = [];
+  const chosen = [], basis = echelonBasis();
   const ms = moieties(B).sort((a, b) => a.filter(Boolean).length - b.filter(Boolean).length);
   for (const m of ms) {
     if (chosen.length === dim) break;
-    if (rank([...chosen, m]) > chosen.length) chosen.push(m);
+    if (basis.add(m)) chosen.push(m);
   }
   const nonnegative = chosen.length;
   for (const v of null_) {
     if (chosen.length === dim) break;
-    if (rank([...chosen, v]) > chosen.length) chosen.push(v);
+    if (basis.add(v)) chosen.push(v);
   }
   return { basis: chosen, dimension: dim, nonnegative };
 }

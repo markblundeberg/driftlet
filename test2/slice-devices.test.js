@@ -128,7 +128,7 @@ test('a floating base held only by leaks 1e-24 of its own conductance refuses, s
   assert.equal(r.ok, false);
   assert.match(r.reason, /Kirchhoff fails/);
   // without the correction and Kirchhoff tests, the same Newton "converges" there, wrongly
-  const blind = solve(model, null, {}, { stepTol: Infinity, kirchhoffTol: Infinity });
+  const blind = solve(model, null, {}, { stepTol: 1e300, kirchhoffTol: 1e300 });
   assert.ok(blind.ok);
   const { left, right } = solution(model, blind.state).terminals;
   assert.ok(Math.abs(left.current + right.current) > 0.1 * Math.abs(left.current), `${left.current}, ${right.current}`);

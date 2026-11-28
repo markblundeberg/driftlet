@@ -10,8 +10,8 @@
 //     hold (its box's charge stores), or a rate slot (slot − rate);
 //   - fills the operator's coefficients from the same slopes.
 // No feature writes a residual row. Outputs, in ws: F (n, rounded once from a two-word sum per
-// row), S (n), scale (n, Σ|contribution| per row), rowJ (n, Σ|J entry| per row, a row's
-// sensitivity in RT units), coefJ, coefM, rate (per channel; a slot channel's is in u), amount
+// row), S (n), scale (n, Σ|contribution| per row), rowJ (n, Σ|J entry| on the potential columns
+// per row: a row's sensitivity to a level or φ̂, in its units per RT), coefJ, coefM, rate (per channel; a slot channel's is in u), amount
 // (per store) and slopes.
 // Each workspace belongs to one call; evaluate allocates nothing.
 import { addTerm } from './kernels/sum.js';

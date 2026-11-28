@@ -61,7 +61,10 @@ export function lawsOf(model, drive, amounts, storeAmounts) {
       const weight = w[D.stretches.id[st.row]];
       if (weight !== 0) terms.push({ store: st, weight });
     }
-    return { w, row: rows[j].row, stretch: rows[j].stretch, terms };
+    // local where every amount it sums reads only the row's block and its neighbours (an
+    // immobile species' own node): it then takes its row in place, no border scalar
+    const local = terms.every(({ store }) => store.inputs.every((x) => Array.from(x.form.slots).every((s) => Math.abs(L.block[s] - L.block[rows[j].row]) <= 1)));
+    return { w, row: rows[j].row, stretch: rows[j].stretch, terms, local };
   });
 }
 
@@ -80,7 +83,7 @@ function planOf(model, laws) {
   const L = model.layout;
   return compileOperator({
     sizes: L.sizes, border: 0, J: L.stencils.J, M: L.stencils.M,
-    laws: laws.map((law) => ({ row: law.row, forms: law.terms.flatMap(({ store }) => store.inputs.map((x) => x.form)) })),
+    laws: laws.map((law) => ({ row: law.row, local: law.local, forms: law.terms.flatMap(({ store }) => store.inputs.map((x) => x.form)) })),
   });
 }
 
@@ -141,20 +144,30 @@ function finite(ws) {
 }
 
 // Kirchhoff at a steady state, the charge-weighted sum of every balance: the terminals' currents
-// add to zero, to kirchhoffTol of their sizes. Each row can pass its own test while a part of the
+// add to zero, to kirchhoffTol of their sizes plus ten times what the last Newton correction would
+// still move them by (an a posteriori estimate of how well they're known: about their own size
+// where they're round-off at an equilibrium, tiny where they're converged, and blind, like the
+// factorization, to the mode an island's level lives in, which is what this check is for). Each row can pass its own test while a part of the
 // device whose level only leaks set (an island: a floating base behind minority-carrier layers,
 // its leaks 1e-24 of its own conductance) sits wherever the start left it; then the sum doesn't,
 // and the solve says so. (The bordered row that solves such a part, 1.x's islands round, is not
 // in the slice.) A reason, or null.
-function kirchhoff(model, u, ws, opts) {
-  const I = new Float64Array(model.terminals.length);
+function kirchhoff(model, u, ws, delta, opts) {
+  const F = 96485.33212331001, I = new Float64Array(model.terminals.length), dI = new Float64Array(I.length);
   for (const c of model.layout.channels) {
     if (!c.terminal?.charge) continue;
-    I[c.terminal.index] += 96485.33212331001 * c.terminal.charge * (c.slot >= 0 ? u[c.slot] : ws.rate[c.index]);
+    I[c.terminal.index] += F * c.terminal.charge * (c.slot >= 0 ? u[c.slot] : ws.rate[c.index]);
+    // what the last correction would still move it by (a computed exchange: its slopes along δ)
+    if (c.slot >= 0) dI[c.terminal.index] += F * c.terminal.charge * delta[c.slot];
+    else if (c.law) {
+      let d = 0;
+      c.inputs.forEach((x, k) => { for (let j = 0; j < x.form.slots.length; j++) d += ws.slopes[c.offset + k] * x.form.weights[j] * delta[x.form.slots[j]]; });
+      dI[c.terminal.index] += F * c.terminal.charge * d;
+    }
   }
-  let sum = 0, size = 0;
-  for (const v of I) { sum += v; size += Math.abs(v); }
-  if (sum === 0 || Math.abs(sum) <= opts.kirchhoffTol * size) return null;
+  let sum = 0, size = 0, floor = 0;
+  for (let t = 0; t < I.length; t++) { sum += I[t]; size += Math.abs(I[t]); floor += Math.abs(dI[t]); }
+  if (Math.abs(sum) <= opts.kirchhoffTol * size + 10 * floor) return null;
   return `Kirchhoff fails at the converged rows: the terminal currents ${Array.from(I, (v) => v.toExponential(4)).join(', ')} A/m² add to ${sum.toExponential(3)}. ` +
     'A part of the device whose level only weak leaks set (an island) is beyond what each row\'s test can see, and beyond the slice';
 }
@@ -204,7 +217,8 @@ export function newton(model, start, controls, options = {}) {
     // off by less moves no row past it; a double correction reaches about ulp(δ)·J_r, below it.
     for (let r = 0; r < L.n; r++) atol[r] = opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r];
     for (const r of replaced) atol[r] = opts.atolRT;
-    laws.forEach((law, j) => { atol[L.n + j] = opts.lawTol * Math.abs(targets[j]); });
+    let y = L.n;
+    laws.forEach((law, j) => { atol[law.local ? law.row : y++] = opts.lawTol * Math.abs(targets[j]); });
     plan.packRhs(ws.F.map((v) => -v), m.lawResidual, rhs);
     const solved = direction(op, rhs, delta, atol, opts);
     if (typeof solved === 'string') {
@@ -219,7 +233,7 @@ export function newton(model, start, controls, options = {}) {
     if (m.ok && size <= opts.stepTol) {
       const bad = telescopes(model, ws, laws, opts);
       if (bad) return { ok: false, reason: `the balance ${bad.row}, replaced by its conservation law, doesn't telescope at the solution: residual ${bad.F}, allowed ${bad.limit}`, diagnostics };
-      const k = kirchhoff(model, u, ws, opts);
+      const k = kirchhoff(model, u, ws, delta, opts);
       if (k) return { ok: false, reason: k, diagnostics };
       const state = { modelKey: model.key, u, uLo, targets, status: 'steady', controls: { V: Object.fromEntries(model.terminals.map((t, k) => [t.name, Vhat[k] * model.VT])) } };
       return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size } };

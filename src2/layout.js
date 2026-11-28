@@ -202,7 +202,10 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
     }
   }
   for (const j of J) need(j.scatter.slots.length > 0, 'layout: an empty scatter');
-  const normJ = Float64Array.from(J, (j) => j.form.weights.reduce((s, w) => s + Math.abs(w), 0));
+  // each stencil's weight on the potentials (φ̂, η), the RT-unit columns: a row's sensitivity
+  // rowJ (assemble.js) is in its own units per RT, so a flux slot's coefficient 1 isn't in it
+  const isPotential = (s) => kind[s] === 'phi' || kind[s] === 'level';
+  const normJ = Float64Array.from(J, (j) => j.form.weights.reduce((t, w, k) => t + (isPotential(j.form.slots[k]) ? Math.abs(w) : 0), 0));
 
   return {
     n, sizes, keys, slotOf, kind, rowKind, gauge, chem, species, node, block, blockOrder, terminals,
