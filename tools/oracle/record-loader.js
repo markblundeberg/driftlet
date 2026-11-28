@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url';
 
 const capture = new URL('./capture.js', import.meta.url).href;
-const testShim = new URL('./test-shim.js', import.meta.url).href;
+const testShim = new URL('./node-test-shim.js', import.meta.url).href;
 let paths;
 
 export function initialize(urls) {
