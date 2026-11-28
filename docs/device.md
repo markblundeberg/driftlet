@@ -1641,7 +1641,9 @@ Measured (test/stability.test.js):
 - **RC**: −1/RC exact to 1e-12 relative, also at a face capacitance of 1e16 F/m².
 - **Diffusion** in a blocked layer of N cells: $`-4D\sin^2(n\pi/2N)/h^2`$ to 1e-15, n = 0 taken out.
 - **A peaked Fe³⁺/Fe²⁺ cell** under a current drive: its falling branch grows at +150.65 /s,
-  against a kicked `advance()` to 0.1%; the same branch held at a voltage decays.
+  against a kicked `advance()` to 0.1%; the same branch held at a voltage decays. (Those are the
+  numbers of the test's grid, which leaves the double layer unresolved and says so in a warning;
+  the check is the eigenvalue against a kicked run on the same grid, not the cell's physics.)
 - **Blind**: about 4,000 random devices from driftlet's generators, each `'unstable'` confirmed by
   a dense solve beside λ and a kicked step: none was a false alarm.
 
@@ -1702,7 +1704,9 @@ Notes:
 
 - **A mark is for the drive as held.** One curve can be stable everywhere under voltage drive
   and have an unstable stretch under current drive. A $`\mathrm{Fe^{3+}/Fe^{2+}}`$ thin-layer cell
-  whose current peaks at −108.12 A/m² (V = −1.1222 V) is that: driven by current toward −120,
+  whose current peaks at −108.12 A/m² (V = −1.1222 V) on its test's grid is that (−87.7 A/m² at
+  −1.132 V once the grid resolves its double layer, which the coarse grid's warning says it
+  doesn't): driven by current past the peak,
   the trace turns the peak as a fold and comes back along the far branch, where one real mode
   grows; held at a voltage, the same far branch is stable. Behind a series resistance R, the
   folds sit where the load line $`U = V + R\,I`$ (I the terminal's current as reported) touches the curve.

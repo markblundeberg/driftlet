@@ -22,6 +22,13 @@ major version.
   converge to the same state (the semiconductor's e⁻ 2.000604307e-4 mol/m², the metal's sheet
   −6.043072e-8). Found and credited as the entry above; skipping any stretch with a metal in it,
   the other candidate, makes both orientations fail.
+- **A correction to 1.26.0's notes and docs.** The Fe³⁺/Fe²⁺ cell they quote, whose current
+  peaks at −108.12 A/m², is the number of a grid that leaves the cell's double layer unresolved,
+  and driftlet warns of that on its solutions. Refined, the peak moves to −96.1, −90.6, −88.3 and
+  −87.7 A/m² (hmin halved four times). `branch()`'s check against it still holds: the fold and the
+  `solve()` sweep agree on the same grid, to 3 µV. But −108.12 isn't the cell's peak, and
+  device.md now says so. Found by the physics audit of the test suite for 2.0 (Claude Fable 5.2
+  and its helpers, 28 Nov).
 
 ## 1.26.0 (2026-11-28)
 
