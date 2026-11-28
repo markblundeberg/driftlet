@@ -529,6 +529,17 @@ test('complex factorisation: digits lost, pivot ratio, and Smith division at ext
     const [tr, ti] = one.solveT(Float64Array.of(scale), Float64Array.of(scale));
     assert.ok(Math.abs(tr[0] - 0.6) < 1e-15 && Math.abs(ti[0] - 0.2) < 1e-15, `scale ${scale}, T`);
   }
+  // a 2 × 2 block at the same scales: the elimination below its first pivot takes 1/d too
+  for (const scale of [1e-170, 1e160]) {
+    const two = new ComplexBlockTridiagonal({}, 1, 2);
+    two.Br.set([2 * scale, scale, scale, 3 * scale]);
+    two.Bi.set([scale, 0, 0, 0]);
+    two.factor();
+    // [[2+i, 1], [1, 3]] x = (3 + i, 4): x = (1, 1)
+    const xr = new Float64Array(2), xi = new Float64Array(2);
+    two.solve(Float64Array.of(3 * scale, 4 * scale), Float64Array.of(scale, 0), xr, xi);
+    assert.ok(Math.abs(xr[0] - 1) < 1e-15 && Math.abs(xr[1] - 1) < 1e-15 && Math.abs(xi[0]) < 1e-15 && Math.abs(xi[1]) < 1e-15, `2 × 2 at ${scale}: ${xr} ${xi}`);
+  }
 });
 
 test('storage views and the magnitudes B was formed from', () => {
