@@ -1,0 +1,61 @@
+// compile(def, options) → Model: a 1.x definition (the slice's subset, definition.js) compiled in
+// the facts report's two phases. First resolve: the definition is normalised and each feature
+// instance becomes a record (features.js); options.records(list, spec), where given, returns the
+// records to compile in their place (an extension adds its own, a probe's test swaps one), and
+// options.checkGauge: false skips layout's static gauge check (for a probe's own test). Then
+// every key a record names is resolved, each slot paired with its row and each row checked to
+// have one writer (layout.js).
+// The neighbour rules the report lists for resolve (a hold moving across an equality link, a face
+// coupling nothing where φ is undefined on both sides, a layer's D slope) have no instance among
+// the slice's features: with every hold supplied through its own slot, a hold never takes a row
+// another feature owns, and the ledger (facts.js) refuses two holds on one quantity instead.
+// Then Facts: the definition's derived facts, once (facts.js), and the drive's, memoised per
+// drive kind (model.drive(controls)).
+//
+// The model is frozen. It holds the normalised definition (spec), the records, the layout, the
+// facts, the terminals (the two contacts, with their V from the definition) and a key that names
+// the definition and its layout for state checks. Nothing in it changes after compile.
+import { normalize, SliceError } from './definition.js';
+import { records as featureRecords } from './features.js';
+import { layout, CompileError } from './layout.js';
+import { definitionFacts, driveFacts } from './facts.js';
+
+export { SliceError, CompileError };
+
+function hash(text) {
+  let h = 0x811c9dc5;
+  for (let k = 0; k < text.length; k++) h = Math.imul(h ^ text.charCodeAt(k), 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, '0');
+}
+
+export function compile(def, { records: rewrite, checkGauge = true } = {}) {
+  const spec = normalize(def);
+  let recs = featureRecords(spec);
+  if (rewrite) recs = rewrite(recs, spec);
+  const { grid } = spec;
+  const blockOrder = [];
+  for (let r = 0; r < spec.regions.length; r++) {
+    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) blockOrder.push(`n${g}`);
+    if (r < spec.regions.length - 1) blockOrder.push(`f${r}`);
+  }
+  const terminals = ['left', 'right'].map((name) => ({ name, drive: 'V', V: spec.contacts[name].V }));
+  const L = layout(recs, blockOrder, terminals, { checkGauge });
+  const facts = definitionFacts(L);
+  for (const c of facts.clusters) {
+    if (!c.anchored) {
+      throw new CompileError(`the electrostatic potential floats over ${L.keys[c.members[0]]} … ${L.keys[c.members.at(-1)]}: nothing there is held against a terminal (hold a charged species' level, or give a contact a bulk, pinned or capacitive φ law)`);
+    }
+  }
+  const drives = new Map();
+  const model = {
+    key: hash(JSON.stringify(def, (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : v)) + L.keys.join()),
+    spec, records: recs, layout: L, facts, terminals, x: grid.x, T: spec.T, RT: spec.RT, VT: spec.VT,
+    drive(controls = {}) {
+      const kinds = Object.fromEntries(terminals.map((t) => [t.name, controls.kind?.[t.name] ?? 'V']));
+      const k = JSON.stringify(kinds);
+      if (!drives.has(k)) drives.set(k, Object.freeze(driveFacts(L, facts, { kind: kinds })));
+      return drives.get(k);
+    },
+  };
+  return Object.freeze(model);
+}

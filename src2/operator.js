@@ -3,7 +3,10 @@
 // snapshots one real coefficient per stencil (default 1), and real or [re,im]
 // weights a,b. Fixed terms, including tangents and auxiliary pins, have unit
 // pencil weight. A law {row,form} drops every contribution to that interior
-// row, pins x[row]-y there, and appends its form as the equation for y.
+// row, pins x[row]-y there, and appends its form as the equation for y. A law
+// {row,forms,local:true} whose forms read only its row's block and neighbours
+// is written into the row itself, with no y: node-local invariants stay in
+// their blocks instead of widening the border with the mesh.
 // A law may instead supply forms[], with their slopes in bind({laws}) in
 // declaration order. The same plan can then bind a nonlinear total at new states.
 // packRhs(balance, targets, out) discards the old forcing, zeros each pin, and
@@ -12,10 +15,14 @@
 // Public vectors are Float64Arrays or split {re,im} Float64Arrays of op.size.
 // apply, applyT and applyH contract the unexpanded forms, with optional low
 // words as their third argument. Matching solves share one factorization.
-// expand returns a writable snapshot. factor materializes the same terms and caches
+// expand returns a writable snapshot. factor materializes the same terms, each row
+// divided by its largest entry (row equilibration: the preconditioner's only), and caches
 // its split. solve publishes only after checking rhs-apply(x) in every row:
-// |r_i| <= atol + rtol*max(|rhs_i|, sum of magnitudes scattered into i).
-// atol is in equation units. A stalled correction or exhausted budget throws.
+// |r_i| <= atol_i + rtol*max(|rhs_i|, sum of magnitudes scattered into i).
+// atol is in equation units: a number for every row, or a Float64Array of op.size, one
+// per row, where rows' units differ (a row of one difference with a zero RHS, a tie,
+// meets no relative test: its scale is its residual). A stalled correction or exhausted
+// budget throws.
 // Counters count attempted splits, actions (including residuals), and corrections.
 import { form, evaluateForm } from './forms.js';
 import { addTerm } from './kernels/sum.js';
@@ -40,7 +47,8 @@ export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [],
   for (const m of sizes) if (!Number.isSafeInteger(m) || m < 0 || m > 0x7fffffff) throw new RangeError('operator: invalid block width');
   sizes = Int32Array.from(sizes);
   const interior = sizes.reduce((n, m) => n + m, 0);
-  const physical = interior + border, size = physical + laws.length;
+  const bordered = laws.filter((law) => !law.local).length;
+  const physical = interior + border, size = physical + bordered;
   if (size > 0x7fffffff) throw new RangeError('operator: layout exceeds compact slot range');
   const node = new Int32Array(interior);
   let base = 0;
@@ -77,25 +85,33 @@ export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [],
       terms.push({ scatter: form(rows, weights), form: input });
     }
   }
-  const pins = [];
-  for (let i = 0; i < laws.length; i++) {
-    const { row } = laws[i], y = physical + i;
+  const pins = [], equation = new Int32Array(laws.length);
+  for (let i = 0, y = physical; i < laws.length; i++) {
+    const { row, local } = laws[i];
     const inputs = laws[i].forms ?? [laws[i].form];
+    // a local law is the replaced row itself; any other is a border scalar y pinned to x[row]
+    equation[i] = local ? row : y;
     for (const input of inputs) {
-      terms.push({ scatter: form([y], [1]), form: checkedForm(input, physical) });
+      const f = checkedForm(input, physical);
+      if (local) {
+        for (const c of f.slots) {
+          if (c >= interior || Math.abs(node[row] - node[c]) > 1) throw new RangeError('operator: a local law reads beyond its row\'s neighbours');
+        }
+      }
+      terms.push({ scatter: form([equation[i]], [1]), form: f });
       counts[3]++;
     }
-    pins.push({ scatter: form([row], [1]), form: form([row, y], [1, -1]) });
+    if (!local) pins.push({ scatter: form([row], [1]), form: form([row, y], [1, -1]) }), y++;
   }
   for (const pin of pins) terms.push(pin);
 
   function packRhs(balance, targets, out) {
-    if (balance.length !== physical || targets.length !== replaced.size || out.length !== size) {
+    if (balance.length !== physical || targets.length !== laws.length || out.length !== size) {
       throw new RangeError('operator: incompatible RHS lengths');
     }
     out.set(balance);
-    out.set(targets, physical);
     for (const r of replaced) out[r] = 0;
+    for (let i = 0; i < laws.length; i++) out[equation[i]] = targets[i];
     return out;
   }
 
@@ -187,18 +203,52 @@ function bound(sizes, size, terms, coefficients) {
     return out;
   }
 
-  function expand(promoted) {
+  function expand(promoted, rows) {
     const matrix = new Border(sizes, size, promoted, complex);
     for (let t = 0; t < terms.length; t++) {
       const { scatter, form } = terms[t];
       for (let j = 0; j < scatter.slots.length; j++) {
+        const r = scatter.slots[j], s = rows ? rows[r] : 1;
         for (let k = 0; k < form.slots.length; k++) {
-          const w = scatter.weights[j] * form.weights[k];
-          matrix.add(scatter.slots[j], form.slots[k], coefficients.re[t] * w, coefficients.im[t] * w);
+          const w = s * scatter.weights[j] * form.weights[k];
+          matrix.add(r, form.slots[k], coefficients.re[t] * w, coefficients.im[t] * w);
         }
       }
     }
     return matrix;
+  }
+
+  // Row equilibration for the factorization only: each row divided by its largest expanded
+  // entry, so partial pivoting compares like with like where rows' units differ by many orders
+  // (a carrier balance in mol/(m²·s) beside a Gauss row in mol/m²). Entries are summed into place
+  // first, as the factorization sees them. The operator itself, its action and its residuals stay
+  // in physical rows: only the preconditioner changes.
+  const rowScale = new Float64Array(size);
+  function equilibrate() {
+    const matrix = expand(new Set(), null), dense = matrix.n === 0 ? null : matrix.A;
+    rowScale.fill(0);
+    const big = (r, re, im) => { rowScale[r] = Math.max(rowScale[r], Math.hypot(re, im)); };
+    // read back every stored entry of the summed expansion
+    const { order } = matrix;
+    const A = dense;
+    for (let i = 0; A && i < A.n; i++) {
+      for (let j = Math.max(i - 1, 0); j <= Math.min(i + 1, A.n - 1); j++) {
+        const off = (j === i ? A.offB : j < i ? A.offA : A.offC)[i];
+        const re = complex ? (j === i ? A.Br : j < i ? A.Ar : A.Cr) : (j === i ? A.B : j < i ? A.A : A.C);
+        const im = complex ? (j === i ? A.Bi : j < i ? A.Ai : A.Ci) : null;
+        for (let r = 0; r < A.sizes[i]; r++) for (let c = 0; c < A.sizes[j]; c++) {
+          const k = off + r * A.sizes[j] + c;
+          big(order[A.offX[i] + r], re[k], im ? im[k] : 0);
+        }
+      }
+    }
+    const { n, h, B, C, D } = matrix;
+    for (let c = 0; c < h; c++) for (let r = 0; r < n; r++) big(order[r], B.re[c * n + r], B.im[c * n + r]);
+    for (let r = 0; r < h; r++) {
+      for (let c = 0; c < n; c++) big(order[n + r], C.re[r * n + c], C.im[r * n + c]);
+      for (let c = 0; c < h; c++) big(order[n + r], D.re[r * h + c], D.im[r * h + c]);
+    }
+    for (let r = 0; r < size; r++) rowScale[r] = rowScale[r] > 0 && Number.isFinite(rowScale[r]) ? 1 / rowScale[r] : 1;
   }
 
   function factor({ maxExchanges = 4 } = {}) {
@@ -206,8 +256,9 @@ function bound(sizes, size, terms, coefficients) {
     if (!Number.isSafeInteger(maxExchanges) || maxExchanges < 0) throw new RangeError('operator: invalid exchange budget');
     const promoted = new Set();
     exchanges.length = 0;
+    equilibrate();
     for (;;) {
-      const candidate = expand(promoted);
+      const candidate = expand(promoted, rowScale);
       counts.factorizations++;
       try {
         candidate.A.factor();
@@ -233,13 +284,24 @@ function bound(sizes, size, terms, coefficients) {
 
   const residual = pair(size), x = pair(size), correction = pair(size);
   const realX = { re: x.re };
+  // With rows equilibrated, Â = R·A: A⁻¹b = Â⁻¹(R b), A⁻ᵀb = R·Â⁻ᵀb (R real, so for ᴴ too).
+  const scaled = pair(size);
   function substitute(rhs, out, mode, imaginary) {
-    if (mode) split.solveReverse(rhs, out, mode === 'H', imaginary);
-    else split.solve(rhs, out, imaginary);
+    if (mode) {
+      split.solveReverse(rhs, out, mode === 'H', imaginary);
+      for (let k = 0; k < size; k++) { out.re[k] *= rowScale[k]; out.im[k] *= rowScale[k]; }
+      return;
+    }
+    for (let k = 0; k < size; k++) { scaled.re[k] = rowScale[k] * rhs.re[k]; scaled.im[k] = rowScale[k] * rhs.im[k]; }
+    split.solve(scaled, out, imaginary);
   }
   function solve(rhs, out, mode, { rtol = 1e-13, atol = 0, maxSteps = 8 } = {}) {
     const src = vector(rhs), dst = vector(out, complex || !!src.im);
-    if (!Number.isFinite(rtol) || rtol < 0 || !Number.isFinite(atol) || atol < 0 ||
+    const atols = atol instanceof Float64Array ? atol : null;
+    if (atols ? atols.length !== size || atols.some((a) => !(a >= 0 && a < Infinity)) : !(Number.isFinite(atol) && atol >= 0)) {
+      throw new RangeError('operator: invalid refinement options');
+    }
+    if (!Number.isFinite(rtol) || rtol < 0 ||
         !Number.isSafeInteger(maxSteps) || maxSteps < 0) throw new RangeError('operator: invalid refinement options');
     lastResidual = NaN;
     factor();
@@ -257,7 +319,7 @@ function bound(sizes, size, terms, coefficients) {
         residual.im[k] = (src.im ? src.im[k] : 0) - action.im[k];
         const r = Math.hypot(residual.re[k], residual.im[k]);
         if (!Number.isFinite(scale[k])) throw new Error('operator: nonfinite solve scale');
-        const limit = atol + rtol * Math.max(scale[k], Math.hypot(src.re[k], src.im ? src.im[k] : 0));
+        const limit = (atols ? atols[k] : atol) + rtol * Math.max(scale[k], Math.hypot(src.re[k], src.im ? src.im[k] : 0));
         norm = Math.max(norm, r);
         error = Math.max(error, r === 0 ? 0 : r / limit);
       }
@@ -289,7 +351,7 @@ function bound(sizes, size, terms, coefficients) {
     apply: (v, out, lo) => apply(v, out, null, lo),
     applyT: (v, out, lo) => apply(v, out, 'T', lo),
     applyH: (v, out, lo) => apply(v, out, 'H', lo),
-    expand: () => expand(new Set()),
+    expand: () => expand(new Set(), null),
     get diagnostics() {
       return { ...counts, exchanges: [...exchanges], lastResidual,
         borderWidth: split?.h, fromRight: split?.A.fromRight, minPivotRatio: split?.A.minPivotRatio };
