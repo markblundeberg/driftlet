@@ -7,9 +7,11 @@
 // by its amount wᵀS(x) = target, the target read once from the starting state. Every replaced
 // row is still checked at the end against its combination's scale (the discarded equation must
 // telescope). Steps: solve K δ = −F (refined against the operator's true residual, each row to
-// its own floor, no forward stop; the first factor of each run probed for singularity; a factor
-// the operator refuses, or a solve that does not come back ok, ends Newton with the operator's
-// reason, never a step), scale δ so no potential moves more than maxStep thermal units, then halve
+// its own floor, no forward stop; a factor the operator refuses, or a solve that does not come back
+// ok, ends Newton with the operator's reason, never a step; the first factor of each run is probed
+// in report mode, and diagnostics.matrix says whether a generic forcing would refine: an island,
+// a level held only by leaks, fails that and is solved all the same, its state then judged by the
+// identities below), scale δ so no potential moves more than maxStep thermal units, then halve
 // until Deuflhard's natural monotonicity test passes: the simplified correction K⁻¹F(x + λδ),
 // with the same factorization, shrinks to θ ≤ 1 − λ/4 of δ in the largest potential's change.
 // It is affine-invariant, so no row scaling decides a step (a residual merit Σ(F_r/J_r)² let
@@ -40,10 +42,9 @@ const OPTIONS = {
 // One linear solve: Newton's correction, each row to its own floor (atol, Newton's own convergence
 // test) and to the tighter of the tolerances it reaches (an inexact direction serves Newton), with
 // no forward stop (xtol: Infinity): Newton's next residual is evaluated on the true state. The
-// factor is probed where asked, the first of a run: a singular Newton matrix (a missed law or
-// gauge) is refused there with the operator's reason instead of stepping along an arbitrary null
-// direction. The rtol reached, or the reason the solve failed: a refused factor or a solve that
-// does not come back ok becomes Newton's own refusal, never a step.
+// factor takes the probe option given (Newton reports its first factor's, and refuses on its own
+// identities). The rtol reached, or the reason the solve failed: a refused factor or a solve that
+// does not come back ok becomes Newton's own refusal, never a step. (probe: the factor's option.)
 export function direction(op, rhs, out, atol, opts, probe = false) {
   try {
     op.factor({ probe });
@@ -337,7 +338,10 @@ export function newton(model, start, controls, options = {}) {
     let y = L.n;
     laws.forEach((law, j) => { atol[law.local ? law.row : y++] = opts.lawTol * Math.abs(targets[j]); });
     plan.packRhs(ws.F.map((v) => -v), m.lawResidual, rhs);
-    const solved = direction(op, rhs, delta, atol, opts, it === 0);
+    const solved = direction(op, rhs, delta, atol, opts, it === 0 ? 'report' : false);
+    if (it === 0) diagnostics.matrix = op.diagnostics.probed === 'failed'
+      ? 'singular to working precision for a generic forcing (its first factor\'s probe): a converged state rests on the identity checks'
+      : 'regular';
     if (typeof solved === 'string') {
       return { ok: false, reason: `the Newton system could not be solved at iteration ${it}: ${solved}`, diagnostics: { ...diagnostics, operator: op.diagnostics } };
     }

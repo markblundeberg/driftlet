@@ -39,15 +39,16 @@
 //   refused with a thrown, labelled error. Otherwise digits never refuse on their own: they miss
 //   singular operators (rounding accumulates across blocks: a floating chain of 2,000 nodes ends
 //   on a noise pivot 1e-15 of its own terms) and flag regular ones (a weakly held level at 15.4
-//   digits, which refines). An interior or Schur complement still losing 15 makes the factor
-//   suspect, and a suspect factor is probed, as every factor is with probe (the default): it
-//   refines one fixed generic right-hand side, scaled to each row's coefficients, which a singular
-//   operator cannot satisfy, where a consistent one would come back with an arbitrary null
-//   component. If that stalls (a regular one that refines slowly is
+//   digits, which refines). With probe (true, the default) the factor instead refines one fixed
+//   generic right-hand side, scaled to each row's coefficients, which a singular operator cannot
+//   satisfy, where a consistent one would come back with an arbitrary null component. If that stalls (a regular one that refines slowly is
 //   no reason to refuse: 14 digits lost, its backward error still falling), the same slot moves into
 //   the border (the split may only grow: a clean pivot of 1e-60 beside unit border terms), and
 //   with the budget spent the factor is refused, singular to working precision. The probe costs two
-//   substitutions and an action; factor({probe: false}) skips it for a factor that is not suspect.
+//   substitutions and an action. probe: 'report' probes and records the answer without refusing
+//   (diagnostics.probed 'passed' or 'failed'): for a caller whose own forcing and checks decide,
+//   such as Newton, whose islands (a base held only by leaks) fail a generic forcing and are solved
+//   all the same. probe: false skips it, and nothing then refuses a factor the kernel could make.
 // solve, solveT, solveH(rhs, out, {rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo}); atol
 //   is in equation units, a number for every row or a Float64Array of op.size, one per row (a
 //   caller that won't refine accepts a row at its own floor: Newton's convergence test has one)
@@ -81,7 +82,7 @@
 //   rhs_y sets z_row. A solve throws only for non-finite values (a right-hand side, or a solution
 //   that overflows), a refused factor, or (solve alone) a nonzero rhs in a bordered law's pinned row.
 // diagnostics: {factorizations, applies, refinementSteps, exchanges, borderWidth, fromRight,
-//   minPivotRatio, digitsLost, probed, backward, forward}: counters since bind (the probe's work
+//   minPivotRatio, digitsLost, probed ('passed', 'failed', 'skipped'), backward, forward}: counters since bind (the probe's work
 //   included), the factor in hand, and the last solve's numbers (NaN before one).
 //
 // bind, factor, solve and apply allocate no arrays once the plan's storage exists (it is made on
@@ -388,7 +389,7 @@ function makeCore(P) {
   const ws = {
     generation: 0, complex: false, coefRe: new Float64Array(T), coefIm: null, split: null,
     exchanges: [], counts: { factorizations: 0, applies: 0, refinementSteps: 0 },
-    digitsLost: NaN, probed: false, backward: NaN, forward: NaN, budget: 4, probing: true,
+    digitsLost: NaN, probed: 'skipped', backward: NaN, forward: NaN, budget: 4, probing: true,
   };
 
   // work vectors, made on first use; their imaginary parts on first complex use
@@ -462,6 +463,7 @@ function makeCore(P) {
 
   function factor({ maxExchanges = 4, probe = true } = {}, start = null) {
     if (!Number.isSafeInteger(maxExchanges) || maxExchanges < 0) throw new RangeError('operator: invalid exchange budget');
+    if (probe !== true && probe !== false && probe !== 'report') throw new RangeError('operator: probe is true, false or \'report\'');
     if (ws.split) return;
     ws.budget = maxExchanges;
     ws.probing = probe;
@@ -519,9 +521,8 @@ function makeCore(P) {
       }
       ws.split = F;
       ws.digitsLost = Math.max(digits, F.schurDigits);
-      ws.probed = false;
-      const suspect = digits >= REFUSE_DIGITS || F.schurDigits >= REFUSE_DIGITS;
-      if (probe || suspect) {
+      ws.probed = 'skipped';
+      if (probe) {
         // (passes on converging alone, rows and forward estimate both, to loose tolerances in a solve's
         // own budget: a singular operator's corrections keep their size, so its forward estimate stays
         // near 1 however its rows read (with x of 1e17 its rows' terms swamp the inconsistency, or
@@ -535,7 +536,11 @@ function makeCore(P) {
           ws.split = null;
           throw new Error('operator: singular to working precision: a generic right-hand side overflows', { cause });
         }
-        if (test.reason !== 'converged') {
+        if (test.reason !== 'converged' && probe === 'report') {
+          // (the caller judges what it gets by other means: Newton, whose own forcing rarely excites
+          // a weakly held level, and whose identities test the state it reaches)
+          ws.probed = 'failed';
+        } else if (test.reason !== 'converged') {
           ws.split = null;
           // Singular, or a split that grows: a clean pivot of 1e-300 beside unit border terms makes
           // W = A⁻¹B 1e300 and the Schur complement a cancellation of such terms. Move the slot W
@@ -551,7 +556,7 @@ function makeCore(P) {
             `does not refine (backward ${test.backward.toExponential(1)}, ${ws.digitsLost.toFixed(1)} digits lost` +
             `${F.schurDigits >= REFUSE_DIGITS ? `, ${F.schurDigits.toFixed(1)} in the Schur complement` : ''}, after ${promoted.length} exchanges)`);
         }
-        ws.probed = true;
+        else ws.probed = 'passed';
       }
       return;
     }
@@ -887,7 +892,7 @@ function makeCore(P) {
     ws.exchanges.length = 0;
     ws.counts.factorizations = ws.counts.applies = ws.counts.refinementSteps = 0;
     ws.digitsLost = ws.backward = ws.forward = NaN;
-    ws.probed = false;
+    ws.probed = 'skipped';
     const imaginaryWeights = weights[0][1] !== 0 || weights[1][1] !== 0;
     if (imaginaryWeights) ws.coefIm ??= new Float64Array(T);
     const { coefRe, coefIm } = ws;

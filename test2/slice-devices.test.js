@@ -126,17 +126,16 @@ test('a floating base held only by leaks 1e-24 of its own conductance refuses, s
     regions: [{ material: 'GaAs', length: 4e-7, fixedCharge: 16021.766339999998 }, { material: 'GaAs', length: 2e-7, fixedCharge: -801088.317 }, { material: 'GaAs', length: 9e-7, fixedCharge: 48065.29902 }],
     contacts: { left: contact(0), right: contact(-0.3) },
   };
-  // Since solve-fix's operator, the Newton matrix itself is refused: the base's level rests on
-  // digits the factorization has lost (16.6), and a generic forcing would not refine. Before it,
-  // Newton converged there with its two terminal currents 17% apart, and only the correction and
-  // Kirchhoff tests refused; they stay for modes the factor can resolve.
   const model = compile(def), r = solve(model, null, {});
   assert.equal(r.ok, false);
-  assert.match(r.reason, /singular|Kirchhoff fails/);
-  // without the correction and Kirchhoff tests the same Newton still cannot step: the operator says why
+  assert.match(r.reason, /Kirchhoff fails/);
+  // without the correction and Kirchhoff tests, the same Newton "converges" there, wrongly; its
+  // first factor's probe says the matrix is singular to working precision for a generic forcing
   const blind = solve(model, null, {}, { stepTol: 1e300, kirchhoffTol: 1e300 });
-  assert.equal(blind.ok, false);
-  assert.match(blind.reason, /singular/);
+  assert.ok(blind.ok);
+  assert.match(blind.diagnostics.matrix, /singular to working precision/);
+  const { left, right } = solution(model, blind.state).terminals;
+  assert.ok(Math.abs(left.current + right.current) > 0.1 * Math.abs(left.current), `${left.current}, ${right.current}`);
 });
 
 test('slow modes the rows can\'t see refuse, saying which identity fails: a charged well, a frozen reaction', () => {

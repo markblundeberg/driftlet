@@ -590,7 +590,7 @@ test('random law systems: y is x[row] exactly, without a refinement step for it'
   assert.equal(steps, 0);
 });
 
-test('an interior that has lost all its digits is suspect: probed even with the probe off, and refused', () => {
+test('an interior that has lost all its digits: refused by the probe, reported in report mode, kept with it off', () => {
   const n = 9, J = [], c = [];
   for (let i = 1; i < n; i++) {
     const drop = form([i, i - 1], [1, -1]);
@@ -598,10 +598,13 @@ test('an interior that has lost all its digits is suspect: probed even with the 
     c.push(0.1 * (1 + 0.37 * Math.sin(i)));
   }
   const plan = compileOperator({ sizes: Array(n).fill(1), J });
-  // its digits make it suspect, so it is probed even when the probe is turned off, and refused
-  for (const probe of [true, false]) {
-    assert.throws(() => plan.bind({ J: c }).factor({ maxExchanges: 0, probe }), /singular to working precision.*1[5-9]\.\d digits lost/);
-  }
+  // the probe refuses it; reporting, it says so and keeps the factor; off, nothing refuses it
+  assert.throws(() => plan.bind({ J: c }).factor({ maxExchanges: 0 }), /singular to working precision.*1[5-9]\.\d digits lost/);
+  const reported = plan.bind({ J: c }).factor({ maxExchanges: 0, probe: 'report' });
+  assert.equal(reported.diagnostics.probed, 'failed');
+  assert.ok(reported.diagnostics.digitsLost >= 15);
+  assert.equal(plan.bind({ J: c }).factor({ maxExchanges: 0, probe: false }).diagnostics.probed, 'skipped');
+  assert.throws(() => plan.bind({ J: c }).factor({ probe: 'yes' }), /probe is true, false or 'report'/);
 });
 
 test('a stalled refinement hands back its best iterate, with that iterate\'s own numbers', () => {
@@ -625,7 +628,7 @@ test('a stalled refinement hands back its best iterate, with that iterate\'s own
   assert.equal(report.ok, true);
   assert.deepEqual(Array.from(report.x), [5.5, 3]);
   assert.deepEqual(probed.diagnostics.exchanges, [0]);
-  assert.equal(probed.diagnostics.probed, true);
+  assert.equal(probed.diagnostics.probed, 'passed');
 });
 
 test('a tie x₂ − x₃ = 0 whose column another row pivots on: each floor is what the iterate can hold', () => {
@@ -698,7 +701,7 @@ test('singular operators that per-pivot digits miss are refused by the probe', (
   // without the probe, the long chain's factor is accepted: what the probe is for
   const { J, c } = floatingChain(2000, suiteG), op = compileOperator({ sizes: Array(2000).fill(1), J }).bind({ J: c });
   op.factor({ probe: false });
-  assert.equal(op.diagnostics.probed, false);
+  assert.equal(op.diagnostics.probed, 'skipped');
   assert.ok(op.diagnostics.digitsLost < 15);
 });
 
@@ -764,14 +767,15 @@ test('a regular system whose Schur complement cancels is split again, not refuse
   }
 });
 
-test('digits make a factor suspect: the probe off, a Schur complement that cancels is probed and refused', () => {
+test('a Schur complement that cancels moves a slot into the border, then the probe refuses it', () => {
   // the suite's floating chain: its Schur complement (the exchanged level) cancels to rounding
-  const { J, c } = floatingChain(9, suiteG);
-  const op = compileOperator({ sizes: Array(9).fill(1), J }).bind({ J: c });
-  assert.throws(() => op.factor({ probe: false }), /singular to working precision.*1[5-9]\.\d in the Schur complement/);
-  // a clean factor with the probe off is not probed
-  const clean = compileOperator({ sizes: [1], J: [entry(0, 0)] }).bind({ J: [2] }).factor({ probe: false });
-  assert.equal(clean.diagnostics.probed, false);
+  const { J, c } = floatingChain(9, suiteG), plan = compileOperator({ sizes: Array(9).fill(1), J });
+  assert.throws(() => plan.bind({ J: c }).factor(), /singular to working precision.*1[5-9]\.\d in the Schur complement/);
+  const op = plan.bind({ J: c }).factor({ probe: 'report' });
+  assert.equal(op.diagnostics.probed, 'failed');
+  assert.ok(op.diagnostics.exchanges.length >= 2, 'the Schur complement\'s exchanges are made before the probe');
+  const clean = compileOperator({ sizes: [1], J: [entry(0, 0)] }).bind({ J: [2] }).factor({ probe: 'report' });
+  assert.equal(clean.diagnostics.probed, 'passed');
 });
 
 test('the probe finds a growing split at factor time and moves its slot into the border', () => {
