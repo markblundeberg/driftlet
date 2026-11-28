@@ -71,16 +71,17 @@ function part(store, from, to) {
   return store ? store.subarray(from, to) : null;
 }
 
-// The power of two nearest 1/v (v > 0, finite), within the normal range: an exact scaling, so the
+// A power of two near 1/v (v > 0, finite), within the normal range: an exact scaling, so the
 // equilibrated entries carry no rounding of their own (and 1e-320's row does not scale to ∞).
-const scratch = new DataView(new ArrayBuffer(8));
+// (Math.log2 may be an ulp off at a boundary, which moves the power by one: still exact.) The
+// powers come from a table made once by doubling, which is exact; BigInt bit tricks allocate.
+const POWERS = new Float64Array(2046); // POWERS[k + 1022] = 2^k, k in [-1022, 1023]
+POWERS[1022] = 1;
+for (let k = 1; k <= 1023; k++) POWERS[1022 + k] = 2 * POWERS[1021 + k];
+for (let k = 1; k <= 1022; k++) POWERS[1022 - k] = 0.5 * POWERS[1023 - k];
 function inversePower(v) {
-  scratch.setFloat64(0, v);
-  let e = Number((scratch.getBigUint64(0) >> 52n) & 0x7ffn) - 1023; // v in [2^e, 2^(e+1)) for a normal v
-  if (e === -1023) e = Math.floor(Math.log2(v)); // (subnormal)
-  const k = Math.max(-1022, Math.min(1023, -e));
-  scratch.setBigUint64(0, BigInt(k + 1023) << 52n);
-  return scratch.getFloat64(0);
+  const k = Math.max(-1022, Math.min(1023, -Math.floor(Math.log2(v))));
+  return POWERS[k + 1022];
 }
 
 export class Border {
@@ -164,38 +165,60 @@ export class Border {
   equilibrate(scale) {
     const L = this.layout, b = L.blocks, nodes = L.widths.length, { n, h, re, im, order } = this;
     const big = (this.rowBig ??= new Float64Array(L.size));
-    big.fill(0);
-    const visit = (row, from, to, apply) => {
-      for (let k = from; k < to; k++) {
-        if (apply) {
-          re[k] *= apply;
-          if (im) im[k] *= apply;
-        } else {
-          const v = im ? modulus(re[k], im[k]) : Math.abs(re[k]);
-          if (v > big[row]) big[row] = v;
-        }
-      }
-    };
-    for (const pass of [0, 1]) {
-      const factor = row => (pass ? big[row] : 0);
+    // (two passes over the store, row by row, in straight loops: no closures, no calls per row)
+    for (let pass = 0; pass < 2; pass++) {
+      if (pass === 0) big.fill(0);
       for (let i = 0; i < nodes; i++) {
         const m = b.sizes[i];
         if (m === 0) continue;
         const wa = (b.offA[i + 1] - b.offA[i]) / m, wc = (b.offC[i + 1] - b.offC[i]) / m;
         for (let r = 0; r < m; r++) {
-          const row = b.offX[i] + r, s = factor(row);
-          visit(row, L.kA + b.offA[i] + r * wa, L.kA + b.offA[i] + (r + 1) * wa, s);
-          visit(row, L.kB + b.offB[i] + r * m, L.kB + b.offB[i] + (r + 1) * m, s);
-          visit(row, L.kC + b.offC[i] + r * wc, L.kC + b.offC[i] + (r + 1) * wc, s);
+          const row = b.offX[i] + r;
+          let v = big[row];
+          for (let seg = 0; seg < 3; seg++) {
+            const from = seg === 0 ? L.kA + b.offA[i] + r * wa : seg === 1 ? L.kB + b.offB[i] + r * m : L.kC + b.offC[i] + r * wc;
+            const to = from + (seg === 0 ? wa : seg === 1 ? m : wc);
+            if (pass === 0) {
+              for (let k = from; k < to; k++) {
+                const e = im ? modulus(re[k], im[k]) : Math.abs(re[k]);
+                if (e > v) v = e;
+              }
+            } else {
+              for (let k = from; k < to; k++) re[k] *= v;
+              if (im) for (let k = from; k < to; k++) im[k] *= v;
+            }
+          }
+          if (pass === 0) big[row] = v;
         }
       }
-      for (let j = 0; j < h; j++) for (let k = 0; k < n; k++) visit(k, L.bB + j * n + k, L.bB + j * n + k + 1, factor(k));
       for (let j = 0; j < h; j++) {
-        const s = factor(n + j);
-        visit(n + j, L.bC + j * n, L.bC + (j + 1) * n, s);
-        visit(n + j, L.bD + j * h, L.bD + (j + 1) * h, s);
+        const col = L.bB + j * n;
+        for (let k = 0; k < n; k++) {
+          if (pass === 0) {
+            const e = im ? modulus(re[col + k], im[col + k]) : Math.abs(re[col + k]);
+            if (e > big[k]) big[k] = e;
+          } else {
+            re[col + k] *= big[k];
+            if (im) im[col + k] *= big[k];
+          }
+        }
       }
-      if (!pass) for (let f = 0; f < L.size; f++) big[f] = big[f] > 0 && big[f] < Infinity ? inversePower(big[f]) : 1;
+      for (let j = 0; j < h; j++) {
+        const row = n + j;
+        for (let part = 0; part < 2; part++) {
+          const from = part ? L.bD + j * h : L.bC + j * n, to = part ? L.bD + (j + 1) * h : L.bC + (j + 1) * n;
+          for (let k = from; k < to; k++) {
+            if (pass === 0) {
+              const e = im ? modulus(re[k], im[k]) : Math.abs(re[k]);
+              if (e > big[row]) big[row] = e;
+            } else {
+              re[k] *= big[row];
+              if (im) im[k] *= big[row];
+            }
+          }
+        }
+      }
+      if (pass === 0) for (let f = 0; f < L.size; f++) big[f] = big[f] > 0 && big[f] < Infinity ? inversePower(big[f]) : 1;
     }
     for (let f = 0; f < L.size; f++) scale[order[f]] = big[f];
   }
