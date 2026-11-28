@@ -34,18 +34,20 @@
 //   lost, log₁₀(Σ|terms it was formed from| / |pivot|), is measured (an exact zero has lost them
 //   all; a multiplier carries its numerator's magnitudes). A pivot that lost 14 digits or more
 //   exchanges its slot into the border; a later exchange that does not gain a digit is not made,
-//   unless the factor would otherwise be refused. An interior still losing 15 digits, or a Schur
-//   complement losing 15, first moves the slot W = A⁻¹B amplifies most into the border; with the
-//   budget spent the factor is refused with a thrown, labelled error: singular to working
-//   precision, where a consistent right-hand side would come back with an arbitrary null
-//   component. Digits lost per pivot cannot see all of that (rounding accumulates across blocks:
-//   a floating chain of 2,000 nodes ends on a noise pivot 1e-15 of its own terms), so with probe
-//   the factor then refines one fixed generic right-hand side, scaled to each row's coefficients,
-//   which a singular operator cannot satisfy. If that stalls (a regular one that refines slowly is
+//   unless the factor would otherwise be refused. A Schur complement losing 15 digits first moves
+//   the slot W = A⁻¹B amplifies most into the border. A block that cannot be factored at all is
+//   refused with a thrown, labelled error. Otherwise digits never refuse on their own: they miss
+//   singular operators (rounding accumulates across blocks: a floating chain of 2,000 nodes ends
+//   on a noise pivot 1e-15 of its own terms) and flag regular ones (a weakly held level at 15.4
+//   digits, which refines). An interior or Schur complement still losing 15 makes the factor
+//   suspect, and a suspect factor is probed, as every factor is with probe (the default): it
+//   refines one fixed generic right-hand side, scaled to each row's coefficients, which a singular
+//   operator cannot satisfy, where a consistent one would come back with an arbitrary null
+//   component. If that stalls (a regular one that refines slowly is
 //   no reason to refuse: 14 digits lost, its backward error still falling), the same slot moves into
 //   the border (the split may only grow: a clean pivot of 1e-60 beside unit border terms), and
-//   with the budget spent the factor is refused. The probe costs two substitutions and an action;
-//   Newton may skip it by calling factor({probe: false}) before its solve.
+//   with the budget spent the factor is refused, singular to working precision. The probe costs two
+//   substitutions and an action; factor({probe: false}) skips it for a factor that is not suspect.
 // solve, solveT, solveH(rhs, out, {rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo}); atol
 //   is in equation units, a number for every row or a Float64Array of op.size, one per row (a
 //   caller that won't refine accepts a row at its own floor: Newton's convergence test has one)
@@ -491,7 +493,10 @@ function makeCore(P) {
         previous = digits;
         continue;
       }
-      if (digits >= REFUSE_DIGITS) {
+      // Digits never refuse on their own: a pivot within a few ε of its terms is the usual mark of a
+      // singular operator, but a regular one in the gray zone (15 to 16 digits, a weakly held level)
+      // refines all the same. They make the factor suspect, and a suspect factor is probed.
+      if (failure) {
         const lost = failure ? 'a singular block' : `${digits.toFixed(1)} digits lost`;
         throw new Error(`operator: interior factorization failed: ${lost} at slot ${slot}, after ${promoted.length} exchanges`,
           failure ? { cause: failure } : undefined);
@@ -511,12 +516,12 @@ function makeCore(P) {
           previous = Infinity;
           continue;
         }
-        throw new Error(`operator: singular Schur complement: ${F.schurDigits.toFixed(1)} digits lost`);
       }
       ws.split = F;
       ws.digitsLost = Math.max(digits, F.schurDigits);
       ws.probed = false;
-      if (probe) {
+      const suspect = digits >= REFUSE_DIGITS || F.schurDigits >= REFUSE_DIGITS;
+      if (probe || suspect) {
         // (fails on a stall alone: a singular operator's corrections keep their size, while a regular
         // one that refines slowly, 14 digits lost and its backward error still falling after the
         // probe's few steps, is no reason to refuse; a probe that overflows, with its forcing scaled
@@ -541,8 +546,8 @@ function makeCore(P) {
             continue;
           }
           throw new Error(`operator: singular to working precision, or no stable split: a generic right-hand side ` +
-            `does not refine (backward ${test.backward.toExponential(1)}, ${ws.digitsLost.toFixed(1)} digits lost, ` +
-            `after ${promoted.length} exchanges)`);
+            `does not refine (backward ${test.backward.toExponential(1)}, ${ws.digitsLost.toFixed(1)} digits lost` +
+            `${F.schurDigits >= REFUSE_DIGITS ? `, ${F.schurDigits.toFixed(1)} in the Schur complement` : ''}, after ${promoted.length} exchanges)`);
         }
         ws.probed = true;
       }
