@@ -14,7 +14,24 @@
 //                           unchanged, for λ orthogonal to every reaction (a reference shift).
 //   derivatives(model)      each law's analytic slopes against its dual evaluation, and against
 //                           central differences in a well-conditioned regime; the assembled J·v
-//                           (the operator's exact action) against central differences of F.
+//                           (the operator's exact action) against central differences of F, and
+//                           M·v against central differences of the storage S.
+//   conjugacy(model)        static: a channel whose rate is a multiplier (a slot, no law) passes
+//                           any flux, so the second law needs its affinity held at zero: its
+//                           slot's row must be its own −Σν·level up to a factor, with a constant
+//                           or a drive term only where it has a terminal endpoint (the reservoir's
+//                           level) or carries charge (a dipole); a neutrality hold must name a box
+//                           the channel feeds.
+//   chargeWeights(model)    static: a store's charge per amount is its level's gauge weight, an
+//                           exchange's terminal charge is Σν·gauge over its endpoints, and every
+//                           other species channel moves no charge (z, declared three times, once).
+//   chargeSign(model)       every charge channel with a law (a displacement, a capacitor) carries
+//                           charge down the potential it reads: ε > 0, C > 0.
+//
+// (From the slice's cold review: the last three, and amounts in the gauge probes, each catch a
+// record the first four passed. "Physically wrong" here means breaking a law every device obeys;
+// a record contradicting the definition it came from, or a worse discretisation of the right
+// law, is for the analytic device checks.)
 //
 // Random states: levels and φ̂ uniform in ±span thermal units, terminal V̂ likewise, from a fixed
 // seed. A violation names the record and channel or row, and the numbers.
@@ -84,6 +101,10 @@ function compare(model, a, b, ws, what, out, shift) {
     const tol = 1e-12 * ws.scale[r] + 4e-16 * M * ws.rowJ[r] + Number.MIN_VALUE;
     if (!(Math.abs(a.F[r] - b.F[r]) <= tol)) out.push({ check: `${what}: residual`, row: L.keys[r], before: a.F[r], after: b.F[r], tol });
   }
+  for (const st of L.stores) {
+    const x = a.amount[st.index], y = b.amount[st.index];
+    if (!(Math.abs(x - y) <= 1e-12 * Math.abs(x) + 4e-16 * M * Math.abs(x) + Number.MIN_VALUE)) out.push({ check: `${what}: amount`, record: st.record, store: st.id, before: x, after: y });
+  }
   for (const c of L.channels) {
     if (!c.law) continue;
     const ra = a.rate[c.index], rb = b.rate[c.index];
@@ -99,10 +120,10 @@ export function electricalGauge(model, { samples = 16, seed = 2, span = 20 } = {
     const { u, uLo, Vhat } = randomState(model, rand, span);
     const s = (2 * rand() - 1) * span;
     const a = evaluate(model, u, uLo, Vhat, workspace(model));
-    const snap = { u, F: a.F.slice(), rate: a.rate.slice(), slopes: a.slopes };
+    const snap = { u, F: a.F.slice(), rate: a.rate.slice(), amount: a.amount.slice(), slopes: a.slopes };
     const u2 = u.map((v, j) => v + L.gauge[j] * s), V2 = Vhat.map((v) => v + s);
     const b = evaluate(model, u2, uLo, V2, workspace(model));
-    compare(model, snap, { F: b.F, rate: b.rate }, a, `shift ${s.toFixed(3)}`, out, s);
+    compare(model, snap, { F: b.F, rate: b.rate, amount: b.amount }, a, `shift ${s.toFixed(3)}`, out, s);
   }
   return out;
 }
@@ -136,10 +157,10 @@ export function chemicalGauge(def, lambda, { samples = 16, seed = 3, span = 20, 
   for (let k = 0; k < samples; k++) {
     const { u, uLo, Vhat } = randomState(A, rand, span);
     const a = evaluate(A, u, uLo, Vhat, workspace(A));
-    const snap = { u, F: a.F.slice(), rate: a.rate.slice(), slopes: a.slopes };
+    const snap = { u, F: a.F.slice(), rate: a.rate.slice(), amount: a.amount.slice(), slopes: a.slopes };
     const u2 = u.map((v, j) => v + (L.chem[j] >= 0 ? lambda[L.chem[j]] : 0));
     const b = evaluate(B, u2, uLo, Vhat, workspace(B));
-    compare(A, snap, { F: b.F, rate: b.rate }, a, `λ ${lambda}`, out, Math.max(...lambda.map(Math.abs)));
+    compare(A, snap, { F: b.F, rate: b.rate, amount: b.amount }, a, `λ ${lambda}`, out, Math.max(...lambda.map(Math.abs)));
   }
   return out;
 }
@@ -178,6 +199,76 @@ export function derivatives(model, { samples = 16, seed = 4, span = 4, h = 1e-6 
     for (let r = 0; r < L.n; r++) {
       const fd = (Fp[r] - Fm[r]) / (2 * h);
       if (!(Math.abs(fd - Jv[r]) <= 1e-6 * ws.rowJ[r] + 1e-9 * ws.scale[r])) out.push({ check: 'J·v', row: L.keys[r], action: Jv[r], difference: fd, rowJ: ws.rowJ[r] });
+    }
+    // M = ∂S/∂x, the storage half: M·v (the operator at a = 0, b = 1, less its unit-weight pins,
+    // of which there are none without laws) against central differences of S
+    const Mop = compileOperator({ sizes: L.sizes, M: L.stencils.M }).bind({ M: ws.coefM, a: 0, b: 1 });
+    const Mv = Mop.apply(v, new Float64Array(L.n));
+    const Sp = evaluate(model, u.map((y, j) => y + h * v[j]), uLo, Vhat, workspace(model)).S;
+    const Sm = evaluate(model, u.map((y, j) => y - h * v[j]), uLo, Vhat, workspace(model)).S;
+    for (let r = 0; r < L.n; r++) {
+      const fd = (Sp[r] - Sm[r]) / (2 * h), size = Math.abs(ws.S[r]) * (1 + Math.abs(v[r]) + 1);
+      if (!(Math.abs(fd - Mv[r]) <= 1e-6 * size + Number.MIN_VALUE)) out.push({ check: 'M·v', row: L.keys[r], action: Mv[r], difference: fd });
+    }
+  }
+  return out;
+}
+
+export function conjugacy(model) {
+  const L = model.layout, out = [], owner = new Map();
+  for (const t of [...L.holds, ...L.ties]) owner.set(t.slot, t);
+  for (const c of L.channels) {
+    if (c.slot < 0 || c.law) continue;
+    const t = owner.get(c.slot);
+    if (!t) { out.push({ check: 'conjugacy: no row', record: c.record, channel: c.id }); continue; }
+    if (!t.input) {
+      if (!Array.from(c.rows).includes(t.box)) out.push({ check: 'conjugacy: neutrality of a box the channel does not feed', record: c.record, channel: c.id, box: L.keys[t.box] });
+      continue;
+    }
+    const f = t.input.form, want = new Map(Array.from(c.rows, (r, j) => [r, c.nu[j]]));
+    let ratio = NaN, ok = f.slots.length === want.size;
+    for (let k = 0; ok && k < f.slots.length; k++) {
+      if (!want.has(f.slots[k])) { ok = false; break; }
+      const q = f.weights[k] / want.get(f.slots[k]);
+      if (Number.isNaN(ratio)) ratio = q;
+      else if (Math.abs(q - ratio) > 1e-12 * Math.abs(ratio)) ok = false;
+    }
+    const offset = t.input.constant !== 0 || t.input.drive.length > 0;
+    if (ok && offset && !c.terminal && c.carries === 'species') ok = false; // a level step inside the device
+    if (!ok) out.push({ check: 'conjugacy: the row is not the channel\'s affinity', record: c.record, channel: c.id, row: L.keys[c.slot] });
+  }
+  return out;
+}
+
+export function chargeWeights(model) {
+  const L = model.layout, out = [];
+  for (const st of L.stores) {
+    if (st.row >= 0 && st.gauss >= 0 && st.charge !== L.gauge[st.row]) out.push({ check: 'a store\'s charge is its level\'s gauge weight', record: st.record, store: st.id, charge: st.charge, gauge: L.gauge[st.row] });
+  }
+  for (const c of L.channels) {
+    if (c.carries !== 'species') continue;
+    let q = 0;
+    for (let j = 0; j < c.rows.length; j++) q += c.nu[j] * L.gauge[c.rows[j]];
+    if (q !== (c.terminal?.charge ?? 0)) out.push({ check: 'a species channel\'s charge', record: c.record, channel: c.id, moved: q, terminal: c.terminal?.charge ?? 0 });
+  }
+  return out;
+}
+
+export function chargeSign(model, { samples = 4, seed = 5, span = 20 } = {}) {
+  // For each row a charge channel feeds, the charge it carries out of that row, −ν_r·rate, grows
+  // with the row's own φ̂: a displacement ε/h·(φ̂_L − φ̂_R) out of L, a plate's C·(V − φ) out of the
+  // edge box's Gauss row the other way. A negative ε or a reversed plate fails.
+  const L = model.layout, rand = random(seed), ws = workspace(model), out = [];
+  for (let k = 0; k < samples; k++) {
+    const { u, uLo, Vhat } = randomState(model, rand, span);
+    evaluateLaws(model, u, uLo, Vhat, ws);
+    for (const c of L.channels) {
+      if (c.carries !== 'charge' || !c.law) continue;
+      c.rows.forEach((r, i) => {
+        let slope = 0;
+        c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (x.form.slots[q] === r) slope += ws.slopes[c.offset + j] * x.form.weights[q]; });
+        if (!(-c.nu[i] * slope > 0)) out.push({ check: 'charge carried against its field', record: c.record, channel: c.id, row: L.keys[r], slope: -c.nu[i] * slope });
+      });
     }
   }
   return out;
