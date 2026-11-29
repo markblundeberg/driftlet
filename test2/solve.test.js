@@ -831,3 +831,19 @@ test('coefficients near the top of the range: products whose split overflows, an
   const twice = compileOperator({ sizes: [1], J: [entry(0, 0), entry(0, 0)] }).bind({ J: [1e308, 1e308] });
   assert.throws(() => twice.factor(), /nonfinite expanded entry/);
 });
+
+test('a warm Newton at a nearby voltage keeps a converged reaction certified (the stretch floor\'s level reach)', async () => {
+  // The isomer cell certified at 0.1 V, warm-started at 0.101 V: only φ moves, so the chemistry's
+  // correction is 0 and the stretch's floor was 0 with it; 1.7e-32 of 1.7e-32 mol/(m²·s) of
+  // same-signed rounding in the reaction (an affinity of 1e-27 RT) was refused as a slow mode.
+  const { compile } = await import('../src2/compile.js');
+  const { solve, newton } = await import('../src2/steady.js');
+  const fx = await import('./slice-fixtures.js');
+  const model = compile(fx.isomers()), base = solve(model, null);
+  assert.ok(base.ok, base.reason);
+  for (const V of [0.101, 0.2, 0.1 + 1e-9]) {
+    const r = newton(model, base.state, { V: { left: 0, right: V } });
+    assert.ok(r.ok, `${V} V: ${r.reason}`);
+    assert.equal(r.diagnostics.identities.stretches, null);
+  }
+});

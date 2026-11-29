@@ -249,16 +249,30 @@ function drift(c, ws, delta) {
 }
 const rateOf = (c, u, ws) => (c.slot >= 0 ? u[c.slot] : ws.rate[c.index]);
 
+// A channel's rate is known no better than a level change of atolRT across it moves it (the unit
+// Newton's row test admits, in thermal units of each row's sensitivity): its conductance to the
+// levels and φ̂ it reads, times atolRT. A multiplier's (a slot) is its slot's own drift alone.
+// (Without it the floors below were only what the last correction would still move a rate by,
+// which is 0 when that part of the state was converged before the iteration began: the isomer
+// cell, certified at 0.1 V and warm-started at 0.101 V, was refused on 1.7e-32 of 1.7e-32
+// mol/(m²·s) of same-signed rounding in its reaction, an affinity of 1e-27 RT.)
+function levelReach(L, c, ws, opts) {
+  if (c.slot >= 0 || !c.law) return 0;
+  let g = 0;
+  c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') g += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
+  return opts.atolRT * g;
+}
+
 // Per stretch: transfers telescope, so the sum of a stretch's balance rows is its row of B times
 // its columns' rates (reactions, exchanges), which a steady state zeroes; measured against the
-// same a posteriori floor as Kirchhoff. It sees a slow mode in a neutral species (an isomer
+// same a posteriori floor as Kirchhoff, with each rate's level reach (levelReach). It sees a slow mode in a neutral species (an isomer
 // reaction too slow to resolve, frozen where it began) and a dilute tracer under a large current,
 // which carry no charge for Kirchhoff to see. (The cold review's sketch, its finding 1.)
 function stretchBalance(model, u, ws, delta, opts) {
   const L = model.layout, D = model.facts, ns = D.stretches.lists.length;
   const sum = new Float64Array(ns), size = new Float64Array(ns), floor = new Float64Array(ns);
   for (const { channel: c, col } of D.columns) {
-    const r = rateOf(c, u, ws), d = drift(c, ws, delta);
+    const r = rateOf(c, u, ws), d = drift(c, ws, delta) + levelReach(L, c, ws, opts);
     for (const [s, v] of col) { if (s < ns) { sum[s] += v * r; size[s] += Math.abs(v * r); floor[s] += Math.abs(v) * d; } }
   }
   for (let s = 0; s < ns; s++) {
@@ -341,14 +355,14 @@ function cuts(model, u, ws, delta, opts) {
 // Per process (a reaction's channels wherever they run, a terminal's exchanges of one species:
 // driveFacts' groups), each conserved combination w of every other column changes at exactly
 // Σ (w·col_c)·r_c over the process's own channels, which a steady state must make zero. Judged
-// against those terms' own gross and their own drift, so a fast column elsewhere in the stretch
+// against those terms' own gross and their own drift and level reach, so a fast column elsewhere in the stretch
 // (which w cancels) can't cover a slow one: the settle review's N7, a reaction too slow to
 // resolve beside a fast partner in its stretch, where the stretch's balance passed under the
 // partner's drift with every node consuming B.
 function groupBalance(model, u, ws, delta, opts, drive) {
   for (const group of drive.groups) {
     if (!group.combinations.length) continue;
-    const rates = group.members.map(({ channel: c }) => rateOf(c, u, ws)), drifts = group.members.map(({ channel: c }) => drift(c, ws, delta));
+    const rates = group.members.map(({ channel: c }) => rateOf(c, u, ws)), drifts = group.members.map(({ channel: c }) => drift(c, ws, delta) + levelReach(model.layout, c, ws, opts));
     for (const coefficients of group.combinations) {
       let sum = 0, size = 0, floor = 0;
       coefficients.forEach((v, k) => { sum += v * rates[k]; size += Math.abs(v * rates[k]); floor += Math.abs(v) * drifts[k]; });
