@@ -1436,6 +1436,15 @@ Notes:
   missed whole, its charge lost. It says so in `warnings`, naming the terminal and the time. A
   jump inside a step is first order under either method, and BDF2 restarts at a breakpoint a
   step begins on.
+- **After a jump at a step's start** (a `set()` of a drive, or a waveform's edge), the first
+  step is backward Euler, and its current carries the jump's charge (the geometric capacitor's
+  εΔV/L, a gate's C·ΔV) over dt. A BDF2 step after it differences from the state just after the
+  jump, so its current is the rate alone: a resistor's σΔV/L. A transient much faster than the
+  steps is a limit. It is over by the first step's end, but BDF2 reads its charge into the second
+  step's current, ω²/(1+ω) of it over dt₂ (a pn diode's junction, charging in a nanosecond after
+  a 10 mV step: +1.08 A/m² on a second 1 µs step, where −2.44e-4 is right and backward Euler
+  reads −2.54e-4). Take that step with backward Euler, resolve the transient, or use
+  `advance()`.
 - **dt is a duration**: a negative, infinite or non-number one is refused, and a NaN or 0 does
   nothing and says so in `warnings`.
 - **Its solution has no `trace`.** For the charge a terminal passes, read a stored charge (an

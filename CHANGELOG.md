@@ -5,6 +5,17 @@ major version.
 
 ## Unreleased
 
+- `step(dt, { method: 'bdf2' })` after a jump at a step's start (a `set()` of a drive, or a
+  waveform's edge) now reads the second step's current as the rate alone. BDF2 differenced
+  through each terminal's displacement and charge from before the jump, and spread
+  ω²/(1+ω) of the jump's charge over the second step: a resistor read 1.713e6 A/m² where σΔV/L
+  = 2.231e6, and a gate port over a dielectric −8.9e3 A/m² where nothing flows. The first step's
+  history entry is now the state just after the jump (a step of 1e-9 of its dt, solved when a
+  BDF2 step first needs it; backward Euler where it doesn't converge). The charge passed, and
+  Kirchhoff, are as they were. Not cured: a transient much faster than the steps (a pn diode's
+  junction, charging in a nanosecond, under 1 µs steps) still has its charge read into the
+  second step (docs/device.md, step()). Found by a cold review (Fable 5.2) of 2.0's time steps, 28 Nov; the fix and its test
+  (test/bdf2-jump.test.js) by a separate Claude Opus 5.5 session.
 - The steady solve's check for a reaction left off equilibrium where a participant can't move
   (`stuckReactions()`, and the solution's warning) now takes a port to act on a species only at
   the nodes laws.js's `portNodes` gives, where it counted every node of the port's window. An

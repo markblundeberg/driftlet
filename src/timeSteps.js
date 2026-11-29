@@ -32,7 +32,9 @@
 // th0, gam, g (gates), D (contacts' D), Q (ports' charges), P + PLo (termCharge), and for the
 // charges' error: o and t0 (P, PLo and the time where the history began), Y ({ c, y }: each
 // terminal's charge since then, whole and less what its contact or port stores) and G (its gross,
-// Σ|ΔY.c|) }: what BDF2 and the predictor need.
+// Σ|ΔY.c|), and a first step's (one with no history before it) start, the solver's state as the
+// step began, until a BDF2 step through the entry makes its start values those at t0⁺ (settle),
+// or cut, where that failed }: what BDF2 and the predictor need.
 //
 // step(s, dt, opts) → newton's result (+ bdf)
 //   From a cold start (s.coldStart, outside a steady solve), the faces between strictly neutral
@@ -41,8 +43,10 @@
 //   of that). Backward Euler; BDF2 when opts.method is 'bdf2', a previous step exists and the
 //   ratio ω = dt/dt_prev ≤ 2: then c* = b1·c_n − b2·c_{n−1} (b1 = (1+ω)/a0, b2 = ω²/((1+ω)a0),
 //   a0 = (1+2ω)/(1+ω)) for every stored quantity, and the step is solved as backward Euler of
-//   length dt/a0, which is BDF2's storage term. Sources are read at tEnd from within the step
-//   (s.sourceTime, s.sourceBefore). If Newton fails: once more with the islands' rows in
+//   length dt/a0, which is BDF2's storage term. Through a first step, c_{n−1} is what each store
+//   held at t0⁺, just after any jump at its start (settle: a step of 1e-9 of its dt from that
+//   start, then put back); where that can't be taken, the step is backward Euler. Sources are
+//   read at tEnd from within the step (s.sourceTime, s.sourceBefore). If Newton fails: once more with the islands' rows in
 //   throughout (a steady solve's dt = ∞ only), and once more with every circuit law read by its
 //   change (see src/lawRows.js), each from the step's start. A failed steady retry's retryBelow
 //   covers both Newton rounds (see src/newton.js). Accepted: the history gains the
@@ -121,14 +125,15 @@
 //      a state left off its algebraic equations (see ROADMAP). The exponent is 1/(p + 1).
 //   5. The history holds only accepted steps of the same trajectory: newest first, at most 3,
 //      cleared at a breakpoint (landed on, or within round-off of a step's end or a call's start), cut to the
-//      half step after a first step. So no BDF2 step spans a source's jump.
+//      half step after a first step. So no BDF2 step spans a source's jump, nor differences
+//      through one at its history's start: a first step's entry is t0⁺, after it.
 //   6. errorNorm counts every potential that carries state (φ̂ where it's defined, every
 //      present species' η, an electrode surface's coverages as η, gates' fractions), in
 //      thermal units, and nothing that doesn't; every terminal's charge is in the step's error
 //      beside it, relative, so that a path through which a charge flows without being stored is
 //      held to tol too.
-// Tests: test/transient.test.js, and every test that calls advance(); tools/lawsweep.js (a
-// settled transient as the steady state's reference).
+// Tests: test/transient.test.js, test/bdf2-jump.test.js (BDF2 through a jump), and every test
+// that calls advance(); tools/lawsweep.js (a settled transient as the steady state's reference).
 
 import { nextBreakpoint, nearBreakpoint } from './device.js';
 import { SolverError } from './errors.js';
@@ -190,12 +195,17 @@ export function step(s, dt, opts = {}) {
   // the Solution read after it takes its contacts' fluxes against them, a host emptied by its
   // current read its contact's Li⁺ flux 8× off at the same state.)
   const snap = s._snapshot();
+  // BDF2 through a first step: through its t0⁺ (see settle), or where that isn't found, none.
+  if (opts.method === 'bdf2' && s.history[0]?.start && !s.steady && dt / s.history[0].dt <= 2) {
+    settle(s, s.history[0], opts);
+    s._restore(snap);
+  }
   // A transient's first step from a cold start begins at its t = 0⁺ (see equilibrateFaces).
   if (s.coldStart && !s.steady) equilibrateFaces(s);
   s.atSteady = false;
   const prev = s.history[0];
   const w = prev ? dt / prev.dt : 0;
-  const bdf = opts.method === 'bdf2' && prev !== undefined && w <= 2;
+  const bdf = opts.method === 'bdf2' && prev !== undefined && !prev.cut && w <= 2;
   s.uPrev.set(s.u);
   s.uPrevLo.set(s.uLo);
   s.termVPrev.set(s.termV);
@@ -310,7 +320,7 @@ export function step(s, dt, opts = {}) {
     // (o, t0), the charge checked since then (Y) and its gross (G), through the step's start)
     const o = prev ? prev.o : { P: PN, Lo: PNLo }, YN = checkedCharges(s, PN, PNLo, DN, QN, o);
     const GN = prev ? prev.G.map((g, k) => g + Math.abs(YN.c[k] - prev.Y.c[k])) : new Float64Array(PN.length);
-    s.history.unshift({ t: s.time, dt, u: Float64Array.from(s.uPrev), V: Float64Array.from(s.termVPrev), c: cN, th: thN, th0: th0N, gam: gamN, g: gN, D: DN, Q: QN, P: PN, PLo: PNLo, Y: YN, G: GN, o, t0: prev ? prev.t0 : s.time });
+    s.history.unshift({ t: s.time, dt, u: Float64Array.from(s.uPrev), V: Float64Array.from(s.termVPrev), c: cN, th: thN, th0: th0N, gam: gamN, g: gN, D: DN, Q: QN, P: PN, PLo: PNLo, Y: YN, G: GN, o, t0: prev ? prev.t0 : s.time, start: prev || s.steady ? undefined : snap });
     if (s.history.length > 3) s.history.length = 3;
     s.time = tEnd;
     s.lastDt = dtEff;
@@ -351,6 +361,42 @@ export function step(s, dt, opts = {}) {
   }
   s.sourceBefore = false;
   return result;
+}
+
+// A first step's history entry (its start: the state the step began from) made the state just
+// after t0, t0⁺, for the BDF2 step after it: a step of 1e-9 of its dt from that start, across any
+// jump at t0, and put back, with what Newton learned in it too (s.lostMode, s.accepted), so that
+// the steps take the paths they'd have taken without it. The entry gets its end: what every store
+// held, and the charge each terminal had passed, the jump's included. Where it can't be taken (it
+// doesn't converge, or can't move the clock), the entry is cut instead: the step after it is backward Euler, from the first step's end.
+// A jump in a held voltage at t0 (set(), or a waveform's edge) moves the contacts' D, the ports'
+// charges and a metal's sheet in no time, and the amounts not at all. The first step books the
+// jump's charge (backward Euler, from the D before it), and BDF2 after it must not difference
+// through it: through the D and charges from before the jump, the second step read DC −
+// ω²/(1+ω)·ΔQ/dt₂, a resistor's 1.713e6 A/m² where σΔV/L = 2.231e6 (a cold review, Fable 5.2,
+// of 2.0's time steps). (Not the start read at the new drives: the state holds φ̂, and the
+// resistor's D read there was the one from before.) The entry is a solved state's, so the
+// device's charge and its terminals' agree in it as at a step's end, and Kirchhoff holds through
+// it; its amounts are the start's to 1e-9 of the step's change, so the species' history is as it
+// was. Taken when a BDF2 step first wants it, so that a backward-Euler run, and integrate's first
+// steps (cut to their second half), cost nothing.
+// Known, and left: a transient much faster than the first step (a pn diode's junction, charging
+// in about a nanosecond after a 10 mV step) is over by its end, which backward Euler damps, but
+// BDF2 through t0⁺ reads its charge in the second step's rate, ω²/(1+ω) of it over dt₂ as the
+// jump's was: the diode's second 1 µs step reads +1.08 A/m² where −2.44e-4 is right (backward
+// Euler's −2.54e-4). Through 1 ps steps, which resolve it, 6.2%, 0.8% and 0.4% off at the second
+// to fourth steps where backward Euler's second step leaves 13%, 6.7% and 3.5%.
+function settle(s, first, opts) {
+  const learned = [s.lostMode, s.accepted], landing = s.landing;
+  s._restore(first.start);
+  first.start = undefined;
+  s.landing = undefined;
+  if (s.step(1e-9 * first.dt, { tol: opts.tol, maxIter: opts.maxIter, maxStep: opts.maxStep }).converged) {
+    const g = Float64Array.from(s.gateList, (gt) => s.u[gt.o] + s.uLo[gt.o]);
+    Object.assign(first, { u: Float64Array.from(s.u), V: Float64Array.from(s.termV), c: Float64Array.from(s.c), th: Float64Array.from(s.th), th0: Float64Array.from(s.th0), gam: Float64Array.from(s.gam), g, D: { ...s.contactDEnd }, Q: Float64Array.from(s.portQEnd), P: Float64Array.from(s.termCharge), PLo: Float64Array.from(s.termChargeLo) });
+  } else first.cut = true;
+  s.landing = landing;
+  [s.lostMode, s.accepted] = learned;
 }
 
 // Each terminal's charge since the history began (o: its P and PLo there), read two ways for its
