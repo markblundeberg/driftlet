@@ -106,7 +106,16 @@ in its end node's block (`V@left`). Every hold and plate that read the drive's v
 that unknown, and its row is the terminal's current. That row is Σ z·(the held boxes' supplies)
 less the source's share, with the supplies' storage and the terminal's charge Q as its storage
 (I/F = Σ z·(R + dSR/dt) + dQ/dt). Its Jacobian and storage stencils are the readback stencils,
-copied onto the row with their gauge weights, so every driver sees one ordinary row.
+copied onto the row with their gauge weights, so every driver sees one ordinary row. Read there,
+a small current is the contact box's majority drift and diffusion cancelling: 5e10 A/m² on a
+diode's default grid against a reverse current of 1e-6. So steady Newton reads the row at a cut
+(steady.js `terminalCuts`): it adds z times every balance row on the terminal's side of the cut of
+least conductance, a row operation whose internal transfers cancel exactly, with the terminal's
+voltage a border unknown as an island's level is. Advance and branch's corrector still read it at
+the box. A conductor's rows behind the contact are folded into the row in layout as well
+(`terminalRows`, below), and the cut keeps them. solution() and branch report a driven terminal's
+current as its source's (I, or (V_app − V)/R), and the other terminal's as minus that at a steady
+state.
 
 The source is a declared channel. A current source is `driven` (the circuit's work: its rate is
 the applied I/F). A series resistance is `dissipative`, r = (V̂_applied − V̂)·V_T/(R·F), its
@@ -114,14 +123,20 @@ affinity reading the applied voltage as its reservoir. `model.driveSample(contro
 terminal's driven value in the units its inputs read: V/V_T for a voltage, or a source behind R,
 and I/F for a current. `model.controlsOf` goes back. A held current that changes a conserved
 amount (a plate charging) has no steady state, and the solve refuses it by name. At I = 0, the
-plate's charge is a law, written on the terminal's row.
+plate's charge is a law, written on the terminal's row. In impedance that law's amount moves by
+w·δ(I/F)/s, so galvanostatic EIS on a blocking cell answers at every ω > 0. A held current at a
+pinned contact is refused, because its plate's charge is a Gauss readback that no law sums. Behind
+R, a pinned contact is accepted (a gate charging through R).
 
 Every driver takes the drives. advance keeps the terminal's storage across a jump, so a step in a
-held current passes no impulse. Impedance at a held current excites δ(I/F) and reads Z = δV/δI
+held current passes no impulse. A null start at a held current is the device at rest: solve's
+state with that terminal open, from which the current steps on. Impedance at a held current excites δ(I/F) and reads Z = δV/δI
 from the terminal's own unknown; behind R its Y is per volt of the source. Stability freezes the
 drive: at a held current a terminal-coupled mode is a pole of Z, which is a zero of the
 voltage-held Y(s). The consistency harness checks that, given the voltage-held twin. Branch traces
-in a held current too, and passes a voltage fold as an ordinary point. A terminal's voltage that
+in a held current too, and passes a voltage fold as an ordinary point. Behind R its points and
+events carry `source`, the source's voltage, beside the device's V. `to`, the step and dVds are in
+the source's volts. A terminal's voltage that
 some law reads beyond its block's neighbours is compiled as a global unknown after the blocks
 (`L.border`), and every operator plan adds it to its border.
 
