@@ -136,7 +136,7 @@ test('advance at held current: a resistor from rest reaches the steady solve, an
   const def = fx.resistor({ V: 0 }), L = 1e-6, RT = R * fx.T300, sigma = (F * F * fx.si.Dn * fx.perCm3(1e16)) / RT;
   const m = compile(drive(def, 'left', { I: 1e5 }));
   const rest = at(m, null, {}, { t1: 0 });
-  assert.ok(Math.abs(solution(m, rest).terminals.left.V) < 1e-12, 'it starts at equilibrium\'s voltage');
+  assert.ok(Math.abs(solution(m, rest).terminals.left.V) < 1e-12, 'it starts at rest, equilibrium\'s voltage');
   const s1 = at(m, rest, {}, { t1: 1e-9 }), steadyV = solution(m, solve(m, null).state).terminals.left.V;
   near(solution(m, s1).terminals.left.V, steadyV, 1e-9, 'at 1 ns, the steady V');
   near(s1.terminals.left.current, 1e5, 1e-12, 'the current held through every step');
@@ -145,6 +145,27 @@ test('advance at held current: a resistor from rest reaches the steady solve, an
   assert.ok(r.ok, r.reason);
   for (const imp of r.state.impulses ?? []) for (const x of Object.values(imp.terminals)) assert.ok(Math.abs(x.charge) < 1e-15, `an impulse of ${x.charge} C/m²`);
   near(solution(m, r.state).terminals.left.V - solution(m, s1).terminals.left.V, (2e5 * L) / sigma, 1e-8, 'the voltage step');
+});
+
+test('a null start at a held current is the device at rest, the current stepping on from it: a diode and an open base start at 0 V', () => {
+  // The null start was the cold start's flat-band composition, which a held current can't drain: a
+  // diode held at −1 µA/m² sat at +0.7352 V (its built-in voltage), +0.2159 V after 1 ms, and an open
+  // base at +0.119 V at I = 0 (the drives' cold review, finding 2). From rest, in the linear regime
+  // (4 µV ≪ V_T) the diode is its own RC: V = (I/G)(1 − e^(−tG/C)), G = Re Y(0) and C = Im Y(ω)/ω of
+  // the voltage-held diode at equilibrium (impedance, no advance); it ends at the steady solve's V.
+  const vm = compile(fx.diode()), z = impedance(vm, solve(vm, null).state, { terminals: ['left'], omegas: [0, 1e-3] });
+  const G = z.Y.re[0], C = z.Y.im[1] / 1e-3, I = -1e-6, m = compile(drive(fx.diode(), 'left', { I }));
+  const r0 = advance(m, null, {}, { t1: 0 });
+  assert.ok(r0.ok, r0.reason);
+  assert.ok(Math.abs(solution(m, r0.state).terminals.left.V) < 1e-12, `at rest: ${solution(m, r0.state).terminals.left.V} V`);
+  assert.equal(r0.diagnostics.start, 'rest');
+  const s1 = at(m, r0.state, {}, { t1: 1e-3 });
+  near(solution(m, s1).terminals.left.V, (I / G) * (1 - Math.exp(-1e-3 * G / C)), 1e-4, '1 ms: the RC of the diode at rest');
+  const s2 = at(m, s1, {}, { t1: 100 });
+  near(solution(m, s2).terminals.left.V, solution(m, solve(m, null).state).terminals.left.V, 1e-4, '100 s: the steady V');
+  // an open base, open circuit: at rest, and stays there
+  const ob = compile(drive(openBase(), 'right', { I: 0 })), o = at(ob, null, {}, { t1: 1e-3 });
+  assert.ok(Math.abs(solution(ob, o).terminals.right.V) < 1e-12, `open base: ${solution(ob, o).terminals.right.V} V`);
 });
 
 test('galvanostatic charging: the salt cell between its Stern plates at a small held current, dV/dt = I/C (plates and diffuse layers in series), V(0+) = I·R_bulk', () => {
