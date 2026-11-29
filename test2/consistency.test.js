@@ -83,3 +83,16 @@ for (const [name, def, side, records, V, required] of [
     }
   });
 }
+
+test('the harness at held current: each mode of the charged well\'s pair is a zero of the voltage-held Y (B = 12 and 16, 0.2 V)', () => {
+  // (zeros: 6 checks every real mode among the leading six; the pair is modes 4 and 5)
+  for (const B of [12, 16]) {
+    const vm = compile(fx.chargedWell(B)), vs = solve(vm, null, { V: { right: 0.2 } });
+    assert.ok(vs.ok, vs.reason);
+    const I = solution(vm, vs.state).terminals.right.current, im = compile(drive(fx.chargedWell(B), 'right', { I })), is = solve(im, null);
+    assert.ok(is.ok, is.reason);
+    const r = checkConsistency(im, is.state, { terminal: 'right', twin: { model: vm, state: vs.state }, zeros: 6,
+      require: ['zero of the voltage-held Y', 'zero of the voltage-held Y, mode 4', 'zero of the voltage-held Y, mode 5'] });
+    assert.ok(r.ok, `B = ${B}:\n${show(r)}`);
+  }
+});

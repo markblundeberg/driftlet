@@ -25,6 +25,11 @@
 // The result's window reports each shift's inverse-map cutoff and the distance to
 // the end of its converged Ritz prefix. A failed DC search can retry on a small
 // positive shift, recording requestedShift and initialFailure on the resulting disk.
+// A list of more than one mode that reaches past every shift's converged window may have a hole (a
+// mode the Krylov space didn't split from a near neighbour): it isn't resolved (window.uncovered),
+// and with dimension left to the default the search runs again with the basis doubled, to 128,
+// until the windows cover it (diagnostics.coverageRetries). At a held current a mode weakly coupled
+// to the terminal and a coupled neighbour repel into such a pair: the charged well's, 2.3e-5 apart.
 // Even a converged prefix can miss modes. Window rightmost and mode
 // multiplicityResolved require a complete finite count.
 // A verified growing mode can decide the verdict on its own. 'stable' requires
@@ -612,7 +617,18 @@ export function stability(model, state, options = {}) {
   if (cache.busy) cache = {};
   cache.busy = true;
   try {
-    return runStability(model, state, options, cache);
+    let r = runStability(model, state, options, cache);
+    // a list the converged windows don't cover, with the basis left to the default: search again with
+    // it doubled, to 128, until they do (diagnostics.coverageRetries); else that refusal stands
+    let retries = 0;
+    while (options.dimension === undefined && !r.ok && r.window?.uncovered && r.diagnostics?.dimension < Math.min(128, r.diagnostics.rankBound ?? 128)) {
+      const again = runStability(model, state, { ...options, dimension: Math.min(128, 2 * r.diagnostics.dimension) }, cache);
+      retries++;
+      if (!again.diagnostics) break;
+      r = again;
+    }
+    if (retries) r.diagnostics.coverageRetries = retries;
+    return r;
   } finally {
     cache.busy = false;
   }
@@ -668,6 +684,7 @@ function runStability(model, state, options, cache) {
     }
   }
   opts.dimension = Math.min(p.rankBound, opts.dimension ?? Math.min(128, Math.max(model.native || opts.shifts ? 24 : 80, 2 * opts.modes + 8)));
+  diagnostics.dimension = opts.dimension;
   opts.block = opts.modes > 1 && (!model.native || model.spec.species.filter((sp) => sp.z === 0).length > 1);
   const all = [], searches = [];
   // DC can be singular because it is a pole, or because an algebraic solve
@@ -800,7 +817,13 @@ function runStability(model, state, options, cache) {
     const q = cluster ?? unresolved;
     window.cluster = { re: q.re, im: q.im };
   }
-  const tailGap = last && (deep || anchored && requested > 1) && (!covered || !tailCovered(window.disks, last));
+  // A list reaching past every converged window may have a hole: a mode the Krylov space never
+  // split from a near neighbour (the charged well at held current: two modes 133 s⁻¹ apart at
+  // −5.67e6, the inverse map's values 4e-12 apart against its 6e-4 spread; −5670494.81 and
+  // −5771544.12 returned, −5670361.59 between them missed, with modes: 6 and a basis of 24). Any
+  // list of more than one mode, not only a deep one.
+  const tailGap = last && requested > 1 && (!covered || (deep || anchored) && !tailCovered(window.disks, last));
+  if (tailGap && !covered) window.uncovered = true;
   const gap = !window.complete && (lostDC || requested > 1 && (narrow || dcGap || cluster || tailGap || unverifiedInterior));
   window.leadingCovered = !!covered && !gap && !unresolved;
   const resolved = noLeadingReject && !gap;

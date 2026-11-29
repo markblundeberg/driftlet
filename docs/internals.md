@@ -293,7 +293,12 @@ concentration coordinates. The contour bounds the nominal pencil on the supplied
 
 `shifts` accepts real numbers and `{ re, im }` in s⁻¹. The defaults use DC and two scales
 from the continuity rows. A single positive real shift on a native device also searches
-DC. `dimension` limits the Arnoldi basis per shift. `window.disks` gives each shift's
+DC. `dimension` limits the Arnoldi basis per shift. A list of more than one mode that reaches past
+every shift's converged window is not resolved, because it may have a hole. With `dimension` left to
+the default, the search then runs again with the basis doubled, up to 128, until the windows cover
+the list. At a held current this matters: a mode weakly coupled to the terminal, beside a coupled
+mode it nearly equals, repels it into a close pair, as on the charged well, and a basis of 24 found
+one of the two. `window.disks` gives each shift's
 `cutoffRadius` from the inverse map and `convergedRadius` from its converged Ritz prefix.
 A failed DC solve retries on a small positive shift to recover the window, including a
 possible pole at zero. The disk records `requestedShift` and `initialFailure` when this
