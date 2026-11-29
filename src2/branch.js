@@ -473,7 +473,15 @@ export function branch(model, state, options = {}) {
       singular = true;
       if (typeof op === 'string') return { reason: `the tangent's factor was refused: ${op}` };
     }
-    const why = solve(op, entry, entry.x, entry.lo, true);
+    let why = solve(op, entry, entry.x, entry.lo, true);
+    // (a factor whose exchanges leave the refined solve stalled: the other exchange budgets, as
+    // impedance does; the 1e17 diode at −1.574 V on a coarse grid stalled at the default budget
+    // with backward error 1 and solves at 8)
+    for (const budget of [1, 8, 16]) {
+      if (!why) break;
+      try { op = bind(entry, tau, tauP)().factor({ probe: !singular, maxExchanges: budget }); diagnostics.factorizations++; } catch (error) { continue; }
+      why = solve(op, entry, entry.x, entry.lo, true);
+    }
     if (why) return { reason: `the tangent's solve: ${why}` };
     const x = entry.x, xl = entry.lo;
     // each terminal's current along the solved direction, from the solve's (hi, lo) pair: F·Σ

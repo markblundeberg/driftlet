@@ -462,3 +462,13 @@ test('a slow switch: a refusal by an identity is no arclength point (every point
     }
   }
 });
+
+test('a tangent whose solve stalls at one exchange budget is solved at another (a 1e17 diode to −2 V, coarse)', () => {
+  // the re-check's one native refusal: at −1.574 V the tangent's refined solve came back with
+  // backward error 1 at the default exchange budget, every step size alike
+  const d0 = fx.diode({ NA: fx.perCm3(1e17), ND: fx.perCm3(1e17) });
+  const def = { ...d0, regions: d0.regions.map((r) => ({ ...r, grid: { hmin: (r.length / 1000) * 5, hmax: (r.length / 20) * 2 } })) };
+  const { r } = trace(def, null, { terminal: 'left', to: -2, stability: false });
+  assert.ok(r.ok, r.reason);
+  near(r.points.at(-1).V, -2, 1e-12, 'to');
+});
