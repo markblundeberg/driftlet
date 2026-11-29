@@ -94,7 +94,9 @@ The current comparison includes a round-off floor from differentiating the charg
 The default starting step is bounded by the interval and the continuity Jacobian's rate scale.
 Use `maxStep` to resolve narrow features of smooth drives that could fall between samples. The last
 accepted step's currents and their estimated numerical resolution are available on the returned
-state and through `src2/readout.js`.
+state and through `src2/readout.js`, and so is each face tie's flux or displacement
+(`solution().faces`): a multiplier's value, or a shared tie's reading from one side's balance
+with the step's own storage change (`state.ties`), which is what the multiplier would have held.
 
 Without external work, BE dissipates the slice's convex free energy, including the electric
 field and the plate energy. BDF2 can increase ordinary free energy on an individual step.

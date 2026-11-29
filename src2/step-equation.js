@@ -2,7 +2,9 @@
 // a·(S_new − S_old) − b·(S_old − S_older) + h·F_new. All other rows keep F_new.
 // At convergence audit Kirchhoff, conserved amounts, the individual stretch/process budgets
 // and flux cuts with precisely the same time weights. Current readback includes held box
-// storage and the terminal's Gauss/plate change. The equation owns reusable work arrays.
+// storage and the terminal's Gauss/plate change; each shared face tie's flux (ties, in
+// model.sharedTies' order) is read from a side's balance with the same storage change. The
+// equation owns reusable work arrays.
 // A stalled fixed step can retry with an equivalent island row. Its residual sums the
 // weighted storage increments and the net channel rates, cancelling internal transfers
 // before multiplying by the step length. The final audit still uses the physical rows.
@@ -12,6 +14,7 @@ import { form } from './forms.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { levelFloor, pairResolution } from './row-floor.js';
+import { tieReader } from './ties.js';
 
 const EPS = Number.EPSILON;
 const rateAt = (x, c) => c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot] + x.uLo[c.slot];
@@ -53,6 +56,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       });
     }
   }
+  const ties = tieReader(model);
   let old, h, a, b;
 
   function sparse(w) {
@@ -349,11 +353,14 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     }
     if (!(Math.abs(net) <= opts.balanceTol * (netGross + exchangeGross + mobileGross)
       + 10 * (mobileDrift + supplyDrift) + chargeFloor)) return 'Kirchhoff does not balance the total terminal currents';
+    // each shared tie's flux, read from a side's balance with its stores' change (amount: this
+    // step's a·ΔS − b·ΔS_prev per store, from the residual at x)
+    if (ties.size) ties.read(ws, amount, h);
     return null;
   }
 
   return {
-    F, scale, sensitivity, current, displacement, supply,
+    F, scale, sensitivity, current, displacement, supply, ties: ties.value,
     get currentFloor() { return currentFloor; },
     get currentResolution() { return currentResolution; },
     residual, check, islandEquation,

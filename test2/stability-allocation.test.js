@@ -11,7 +11,7 @@ import { salt, diode } from './slice-fixtures.js';
 test('2,000 blocks: Arnoldi uses no new typed arrays per iteration', (t) => {
   for (const [name, definition, shifts] of [
     ['salt', salt({ V: 0, grid: { hmin: 0.5e-9, hmax: 0.5e-9 } }), [0]],
-    ['diode', { ...diode({ Va: 0.3 }), grid: { minCells: 999 } }, [0, { re: 0, im: 1e9 }]],
+    ['diode', { ...diode({ Va: 0.3 }), grid: { minCells: 1000 } }, [0, { re: 0, im: 1e9 }]], // (2,001 nodes: 2,000 blocks with its face's ties shared)
   ]) {
     const model = compile(definition), { state, ok, reason } = solve(model, null);
     assert.ok(ok, reason);

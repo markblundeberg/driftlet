@@ -288,10 +288,11 @@ test('smooth diode ramp gives BE and BDF2 order in state, both contact currents 
     return volts(0.08 + 0.11 * s + 0.07 * s * s, 0);
   };
   const start = accepted(solve(m, null, drive(0)));
-  const faces = [0, 1].map((i) => m.layout.slotOf.get(`face@0:N:${i}`));
+  // (each species' face flux, the multiplier's value or a shared tie's step reading: solution().faces)
+  const fluxes = (s) => solution(m, s).faces.filter((f) => f.kind === 'flux').map((f) => f.value * F);
   const run = (method, n) => {
     const s = at(m, start, drive, { t1, step: t1 / n, method });
-    return [s.u, s.terminals.left.current, s.terminals.right.current, ...faces.map((face) => s.u[face] * F)];
+    return [s.u, s.terminals.left.current, s.terminals.right.current, ...fluxes(s)];
   };
   const reference = run('bdf2', 1536);
   for (const [method, expected] of [['be', 1], ['bdf2', 2]]) {

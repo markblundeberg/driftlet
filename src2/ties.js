@@ -148,33 +148,57 @@ export function interfaceBlocks(spec, records, blockOrder) {
 // The flux (or D) of each shared tie at an evaluated workspace, from each side's completed balance
 // before the sum: N = Σ over R's terms of their contribution to R's row (its other terms), and
 // minus L's. Each side's gross; the reading of the smaller gross is the value, the two sides'
-// difference its spread. Steady states only (a transient's balance also holds dS/dt).
-// → [{ face, kind, species, value, fromSide, L, R, grossL, grossR, spread }]
-export function tieReadback(model, ws) {
-  const L = model.layout;
-  const chanById = new Map();
+// difference its spread. At a steady state a balance's storage doesn't change; a step's balance
+// adds its stores' change under the step's time formula (change: per store, a·ΔS − b·ΔS_prev in
+// mol/m², over the step h), so a transient flux is read as its multiplier would have held it.
+// tieReader(model) → { size, value, spread, R, L, grossR, grossL (Float64Arrays, one per shared
+//   tie, in model.sharedTies' order), read(ws, change?, h?) }: allocates once, reads into those.
+// tieReadback(model, ws) → [{ face, kind, species, value, fromSide, L, R, grossL, grossR, spread }]
+export function tieReader(model) {
+  const L = model.layout, ties = model.sharedTies ?? [];
+  const chanById = new Map(), storeById = new Map();
   for (const c of L.channels) if (!chanById.has(c.id)) chanById.set(c.id, c);
-  const storeById = new Map();
-  for (const s of L.stores) if (!storeById.has(s.id)) storeById.set(s.id, s);
-  return (model.sharedTies ?? []).map((t) => {
-    const sideSum = (side) => {
-      let hi = 0, lo = 0, gross = 0;
-      const add = (v) => { const s = hi + v, z = s - hi; lo += (hi - (s - z)) + (v - z); hi = s; gross += Math.abs(v); };
-      for (const [id, nu] of side.channels) {
-        const c = chanById.get(id);
-        const r = c.slot >= 0 ? NaN : ws.rate[c.index];
-        add(-nu * r);
-      }
-      for (const [id, w] of side.stores) {
-        const s = storeById.get(id);
-        if (w === -1 && t.kind === 'phi') add(-s.charge * ws.amount[s.index]);
-      }
-      return { sum: hi + lo, gross };
-    };
-    const R = sideSum(t.sides.R), Lr = sideSum(t.sides.L);
-    // the tie's channel ran −1 at L, +1 at R: F_R = −N + R's others = 0, F_L = +N + L's others = 0
-    const fromR = R.sum, fromL = -Lr.sum;
-    const useR = R.gross <= Lr.gross;
-    return { face: t.face, kind: t.kind, species: t.species, value: useR ? fromR : fromL, fromSide: useR ? 'R' : 'L', R: fromR, L: fromL, grossR: R.gross, grossL: Lr.gross, spread: Math.abs(fromR - fromL) };
+  for (const st of L.stores) if (!storeById.has(st.id)) storeById.set(st.id, st);
+  // per side: channels [index, ν] (a channel through a slot has no rate here: NaN), stores
+  // [index, charge, w] (w = 1 a balance store, −1 a charge in Gauss)
+  const side = (sd) => ({
+    channels: sd.channels.map(([id, nu]) => { const c = chanById.get(id); return [c.slot >= 0 ? -1 : c.index, nu]; }),
+    stores: sd.stores.map(([id, w]) => { const st = storeById.get(id); return [st.index, st.charge, w]; }),
   });
+  const sides = ties.map((t) => ({ phi: t.kind === 'phi', R: side(t.sides.R), L: side(t.sides.L) }));
+  const k = ties.length, out = { size: k };
+  for (const name of ['value', 'spread', 'R', 'L', 'grossR', 'grossL']) out[name] = new Float64Array(k);
+  const two = new Float64Array(3); // hi, lo, gross
+  const add = (v) => { const s = two[0] + v, z = s - two[0]; two[1] += (two[0] - (s - z)) + (v - z); two[0] = s; two[2] += Math.abs(v); };
+  const sum = (sd, phi, ws, change, h) => {
+    two.fill(0);
+    for (const [index, nu] of sd.channels) add(-nu * (index < 0 ? NaN : ws.rate[index]));
+    for (const [index, charge, w] of sd.stores) {
+      if (w === -1 && phi) add(-charge * ws.amount[index]);
+      else if (w === 1 && !phi && change) add(change[index] / h);
+    }
+    return two[0] + two[1];
+  };
+  out.read = (ws, change = null, h = 1) => {
+    for (let j = 0; j < k; j++) {
+      const { phi, R, L: Ls } = sides[j];
+      // the tie's channel ran −1 at L, +1 at R: F_R = −N + R's others = 0, F_L = +N + L's others = 0
+      const fromR = sum(R, phi, ws, change, h), gR = two[2];
+      const fromL = -sum(Ls, phi, ws, change, h), gL = two[2];
+      const useR = gR <= gL;
+      out.value[j] = useR ? fromR : fromL;
+      out.R[j] = fromR; out.L[j] = fromL; out.grossR[j] = gR; out.grossL[j] = gL;
+      out.spread[j] = Math.abs(fromR - fromL);
+    }
+    return out;
+  };
+  return out;
+}
+
+export function tieReadback(model, ws) {
+  const r = tieReader(model).read(ws);
+  return (model.sharedTies ?? []).map((t, j) => ({
+    face: t.face, kind: t.kind, species: t.species, value: r.value[j], fromSide: r.grossR[j] <= r.grossL[j] ? 'R' : 'L',
+    R: r.R[j], L: r.L[j], grossR: r.grossR[j], grossL: r.grossL[j], spread: r.spread[j],
+  }));
 }

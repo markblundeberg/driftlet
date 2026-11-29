@@ -10,7 +10,7 @@ import { salt, diode } from './slice-fixtures.js';
 
 const devices = () => ({
   'salt cell, 2,001 nodes (two laws on the border)': salt({ V: 0, grid: { hmin: 0.5e-9, hmax: 0.5e-9 } }),
-  'pn diode at 0.3 V, 2,000 nodes and a face': { ...diode({ Va: 0.3 }), grid: { minCells: 999 } },
+  'pn diode at 0.3 V, 2,001 nodes and a face': { ...diode({ Va: 0.3 }), grid: { minCells: 1000 } }, // (2,000 blocks with its face's ties shared: L, the face and R one block)
 });
 
 function counted(fn) {

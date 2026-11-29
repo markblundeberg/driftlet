@@ -186,7 +186,9 @@ test('reflecting the stack or permuting species preserves the finite spectrum th
   const reference = analyze(equivalent[0], { modes: 4, shifts: [0] }).result.modes;
   for (const def of equivalent.slice(1)) {
     const { model, result } = analyze(def, { modes: 4, shifts: [0] });
-    assert.ok(model.layout.ties.length >= 3);
+    // (a tie kept as a multiplier: its constraint on each mode's profile; a shared tie holds by
+    // construction, R's unknown being L's)
+    assert.ok(model.layout.ties.length + model.sharedTies.length >= 3);
     for (let j = 0; j < reference.length; j++) {
       const { lambda, error } = result.modes[j], expected = reference[j];
       close(lambda.re, expected.lambda.re, 10 * (error + expected.error), 'mirror or permutation');
@@ -291,10 +293,10 @@ test('strong ideal face exchange keeps the finite reaction and diffusion modes',
   for (const species of Object.values(single.materials.film.species)) species.D = D;
   const split = { ...single, regions: Array(2).fill({ ...single.regions[0], length: L / 2, grid: { minCells: N / 2 } }) };
   const { model, result } = analyze(split, { modes: 3, shifts: [0, 1e8] });
-  assert.equal(model.layout.ties.length, 3);
+  assert.equal(model.layout.ties.length + model.sharedTies.length, 3, 'φ̂ and both species tied at the face (multipliers or shared)');
   const [reaction, diffusion, both] = result.modes;
   const s = Math.sin(Math.PI / (2 * N)), d = -4 * D * (N / L) * (N / L) * s * s;
-  close(reaction.lambda.re, -2 * kf, 1e-12, 'reaction beside two index-2 ties');
+  close(reaction.lambda.re, -2 * kf, 1e-12, 'reaction beside the face\'s ties');
   close(diffusion.lambda.re, d, 1e-6, 'first diffusion mode');
   close(both.lambda.re, d - 2 * kf, 1e-6, 'closely spaced diffusion plus reaction mode');
   // At this much tighter separation a factor can refuse the first two

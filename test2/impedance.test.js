@@ -8,6 +8,7 @@ import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { advance } from '../src2/advance.js';
 import { impedance } from '../src2/impedance.js';
+import { solution } from '../src2/readout.js';
 import * as fx from './slice-fixtures.js';
 import { steady, Z, dIdV, c, dissipation, stateWorkspace, kkImag, transform, sternElectrode, F, R, EPS0 } from './impedance-helpers.js';
 
@@ -219,7 +220,7 @@ test('cancellation: a junction whose current is 1e-17 of its contacts\' terms, r
   const charge = (V) => {
     const s = solve(model, state, { V: { left: V, right: 0 } });
     assert.ok(s.ok, s.reason);
-    return s.state.u[model.layout.slotOf.get('face@0:D')] * F;
+    return solution(model, s.state).faces.find((f) => f.kind === 'D').value; // (C/m²: the multiplier, or a shared tie's readback)
   };
   const Cj = (charge(1e-4) - charge(-1e-4)) / 2e-4; // (the p side up: the depletion charge falls, D across the face with it)
   const omegas = [1e-6, 1e2];
