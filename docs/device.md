@@ -1716,9 +1716,11 @@ Notes:
 
 - **A mark is for the drive as held.** One curve can be stable everywhere under voltage drive
   and have an unstable stretch under current drive. A $`\mathrm{Fe^{3+}/Fe^{2+}}`$ thin-layer cell
-  whose current peaks at −108.12 A/m² (V = −1.1222 V) on its test's grid is that (−87.7 A/m² at
-  −1.132 V once the grid resolves its double layer, which the coarse grid's warning says it
-  doesn't): driven by current past the peak,
+  whose current peaks at −108.12 A/m² (V = −1.1222 V) on its test's grid is that (−87.33 A/m² at
+  −1.1322 V in the continuum, by a collocation solve that shares no code or grid with driftlet,
+  which driftlet reaches as hmin, hmax and the grid's ratio all refine; refining hmin alone
+  converges to about −87.8, the coarse grid's ratio's own limit, and the coarse grid's warning
+  says the layer is unresolved): driven by current past the peak,
   the trace turns the peak as a fold and comes back along the far branch, where one real mode
   grows; held at a voltage, the same far branch is stable. Behind a series resistance R, the
   folds sit where the load line $`U = V + R\,I`$ (I the terminal's current as reported) touches the curve.
