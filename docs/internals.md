@@ -271,7 +271,10 @@ includes the angle between the left vector and the right vector's storage image.
 The state term samples the local change in constitutive slopes at Newton's thermal step
 tolerance. The combined bar estimates numerical uncertainty in the discrete pencil.
 The constitutive interface supplies first derivatives, so the estimate has no certified
-state enclosure near a fold or a multiple root.
+state enclosure near a fold or a multiple root. The state term adds magnitudes of entry
+sensitivities. It ignores cancellation between correlated changes in the stiffness and
+storage matrices, so it can report a nonzero bar even for state-independent rates in
+concentration coordinates. The contour bounds the nominal pencil on the supplied state.
 
 `shifts` accepts real numbers and `{ re, im }` in s⁻¹. The defaults use DC and two scales
 from the continuity rows. A single positive real shift on a native device also searches
@@ -297,12 +300,13 @@ Pass `contour: true` to count growing modes independently of the Krylov search.
 `diagnostics.contour.unstable` is the number of finite roots in the open right half-plane,
 counted with multiplicity, or `null` with a reason if the count could not be certified.
 A zero count and decay of every verified mode give `stable`. A positive count gives
-`unstable`. An unresolved axis crossing, including a verified mode whose error reaches
-the axis at the sign threshold, leaves the verdict `undecided`. Contradictory certificates
-cause a refusal. When modal uncertainty withholds the verdict despite a resolved contour,
-`diagnostics.contour.nominalUnstable` gives the count at the supplied state. The contour
-count decides the sign of the spectrum and leaves `ok`,
-`window.rightmost`, and mode multiplicity reporting to the mode search.
+`unstable`. A refused count or a verified mode overlapping the axis withholds the
+contour decision. Any prior verdict still applies. Contradictory certificates cause a
+refusal. `diagnostics.contour.nominalUnstable` gives the count when it was withheld
+despite resolving the nominal pencil. With this option `ok` also accepts a decided
+verdict when the requested mode list is unresolved. `window.modesResolved` and
+`window.modeReason` report the status of that list. `window.rightmost` and mode
+multiplicity still depend on the mode search.
 
 The counter uses the determinant of the same law-deflated, island-bordered pencil.
 Sparse elimination tracks each pivot with a quadratic expansion and a remainder on a
@@ -315,7 +319,8 @@ The algorithm shrinks a segment when its enclosure fails. At infinity it scales 
 rows by $`1/s`$ and ideal particle multiplier columns by $`s`$. It verifies the resulting
 reversed pencil across a disk about $`1/s=0`$. This certifies the degree and excludes any
 roots beyond the scan radius. The reversed pencil also supplies the remaining phase to
-infinity. `contourBudget` caps attempted imaginary-axis segments (default 4096). The
+infinity. `contourBudget` caps attempted imaginary-axis segments (default 1024). A budget
+refusal reports the limit and the last certified frequency. The
 certificate pertains to the discrete linearisation at the supplied state. Its entry
 enclosures cover numerical expansion and elimination of the nominal coefficients.
 

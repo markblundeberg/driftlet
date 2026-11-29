@@ -575,11 +575,12 @@ export function branch(model, state, options = {}) {
     // (a shift whose factor or search failed: the shift at 0 fails at a fold, its zero mode the
     // reason, and the modes left can be every other one; such a call decides nothing here)
     const lost = r.window?.disks?.find((d) => d.reason);
-    if (!r.ok) undecided = r.reason;
+    const modesResolved = r.ok && r.window?.modesResolved !== false;
+    if (!modesResolved) undecided = r.ok ? r.window.modeReason : r.reason;
     else if (lost) undecided = `the shift at ${JSON.stringify(lost.shift)} s⁻¹ failed: ${lost.reason}`;
     else if (modes.length && modes.at(-1).re > 0) undecided = 'every returned mode grows: the count may go on';
     else if (!modes.length) undecided = 'no finite mode returned';
-    return { ok: r.ok, verdict: r.verdict, growing: undecided ? null : real + pairs, ...(!undecided && { real, pairs }), ...(undecided && { reason: undecided }), modes };
+    return { ok: modesResolved, verdict: r.verdict, growing: undecided ? null : real + pairs, ...(!undecided && { real, pairs }), ...(undecided && { reason: undecided }), modes };
   }
 
   // --- a point: certified state, tangent, currents, mark
