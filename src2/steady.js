@@ -36,7 +36,11 @@
 // solve(model, state, controls, options) adds the policy: from the state where one is given,
 // then cold (keeping the state's held amounts), and where that fails at a drive away from
 // equilibrium, a ramp from every terminal at the first's voltage, halving its steps where one
-// fails. A state from another model is refused. The returned state owns its buffers and retains
+// fails. When Newton stalls before reaching the global identities on weakly coupled balances,
+// retry from the ramp's last certified state using the shared island row transformation and a
+// residual summed over the external channels.
+// The damped Newton step and all certification checks still apply. A state from another model is
+// refused. The returned state owns its buffers and retains
 // the supplied state's time and records the thermal step tolerance for its consumers.
 // A steady solve starts a fresh transient history.
 import { compileOperator } from './operator.js';
@@ -45,8 +49,12 @@ import { addToState } from './kernels/state.js';
 import { addTerm } from './kernels/sum.js';
 import { lawRows, stateFacts } from './facts.js';
 import { coldStart } from './start.js';
-import { rowFloor } from './row-floor.js';
+import { floors, rowFloor } from './row-floor.js';
+import { islandBorder, islandsOf } from './linear-analysis.js';
+import { form } from './forms.js';
 import { leftNullSpace } from './integer.js';
+
+export { floors };
 
 const OPTIONS = {
   maxIterations: 200, maxStep: 10, rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, stepTol: 1e-8, kirchhoffTol: 1e-6, minDamping: 1 / 1024, maxStalls: 8,
@@ -60,11 +68,20 @@ const OPTIONS = {
 // identities). The rtol reached, or the reason the solve failed: a refused factor or a solve that
 // does not come back ok becomes Newton's own refusal, never a step. (probe: the factor's option.)
 export function direction(op, rhs, out, atol, opts, probe = false) {
-  try {
-    op.factor({ probe });
-  } catch (error) {
-    return error.message;
+  // A face multiplier's zero-diagonal block can go singular under one exchange budget and not
+  // another (the open-base npn's cold start on one mesh in three: "singular Schur complement" at
+  // iteration 0, the branch review). The same ladder impedance and stability retry (factorPencil).
+  let refused;
+  for (const maxExchanges of [4, 1, 8, 16]) {
+    try {
+      op.factor({ probe, maxExchanges });
+      refused = null;
+      break;
+    } catch (error) {
+      refused ??= error;
+    }
   }
+  if (refused) return refused.message;
   let report;
   for (const rtol of opts.solveTolerances) {
     try {
@@ -107,12 +124,55 @@ function lawAmount(law, ws, two) {
   return [two[0] + two[1], size];
 }
 
-function planOf(model, laws) {
+function planOf(model, laws, J = model.layout.stencils.J, fixed = [], border = 0) {
   const L = model.layout;
   return compileOperator({
-    sizes: L.sizes, border: 0, J: L.stencils.J, M: L.stencils.M,
+    sizes: L.sizes, border, J, M: L.stencils.M, fixed,
     laws: laws.map((law) => ({ row: law.row, local: law.local, forms: law.terms.flatMap(({ store }) => store.inputs.map((x) => x.form)) })),
   });
+}
+
+const ISLAND_RATIO = 1e-8;
+
+function islandNewtonPlan(model, laws, islands) {
+  const L = model.layout, n = L.n, { transform, pins } = islandBorder(n, 0, islands);
+  const J = L.stencils.J.map(st => ({ ...st, scatter: transform(st.scatter) }));
+  const plan = planOf(model, laws, J, pins, islands.length);
+  const fixed = new Float64Array(pins.length).fill(1);
+  const balance = new Float64Array(n + islands.length), sums = islands.map(() => new Float64Array(2));
+  const rates = islands.map(() => []), sensitivities = islands.map(() => []);
+  for (const c of L.channels) {
+    if (c.carries !== 'species') continue;
+    const ends = c.ends.filter(e => e.row < n);
+    const scatter = transform(form(ends.map(e => e.row), ends.map(e => e.nu)));
+    scatter.slots.forEach((row, k) => { if (row >= n) rates[row - n].push([c, scatter.weights[k]]); });
+  }
+  J.forEach(({ scatter }, j) => scatter.slots.forEach((row, k) => {
+    if (row >= n) sensitivities[row - n].push([j, Math.abs(scatter.weights[k]) * L.stencils.normJ[j]]);
+  }));
+  function pack(ws, u, uLo, lawResidual, rhs, opts, atol) {
+    for (let r = 0; r < n; r++) balance[r] = -ws.F[r];
+    islands.forEach(({ pin }, i) => {
+      const sum = sums[i];
+      sum.fill(0);
+      let gross = 0, slope = 0;
+      // The summed balance contains only transfers into or out of the island.
+      // Construct it before adding the rates, with the same signs as −F.
+      for (const [c, w] of rates[i]) {
+        const rate = c.slot >= 0 ? u[c.slot] : ws.rate[c.index];
+        addTerm(sum, w, rate, c.slot >= 0 ? uLo[c.slot] : 0);
+        gross += Math.abs(w * rate);
+      }
+      balance[pin] = 0;
+      balance[n + i] = sum[0] + sum[1];
+      if (!atol) return;
+      for (const [j, w] of sensitivities[i]) slope += w * Math.abs(ws.coefJ[j]);
+      atol[pin] = opts.atolRT;
+      atol[n + i] = rowFloor(gross, slope, opts.rtol, opts.atolRT) || Number.MIN_VALUE;
+    });
+    plan.packRhs(balance, lawResidual, rhs);
+  }
+  return { plan, fixed, pack };
 }
 
 function lawSlopes(laws, ws) {
@@ -122,39 +182,6 @@ function lawSlopes(laws, ws) {
 }
 
 const vhat = (model, controls) => Float64Array.from(model.terminals, (t) => (controls.V?.[t.name] ?? t.V) / model.VT);
-
-// Each row's tolerance: rtol of its contributions' magnitudes plus atolRT thermal units of its
-// sensitivity, and never less than its multipliers are resolved to. A balance fed by an ideal
-// link's multiplier (an immobile node at a face, its flux N 0 at the solution) is known only as
-// well as N is, and its partner rows fix N: a partner q resolves it to floor_q/|ν_q|, so row r,
-// where N enters as −ν_r·N, has at least |ν_r|·floor_q/|ν_q| from its tightest partner. Its own
-// floor alone would ask N to vanish against itself (rtol·|N|: 1.8e-60 against an N of 1.8e-49 that
-// the linear solve resolves to 1e-51, a fuzz device refused for it), or be exactly zero (the cold
-// review's finding 4: a zero floor passes no relative test). Where no partner has a floor either
-// (two immobile nodes joined by a face), the smallest any row has; no row's floor is zero. The
-// linear solve takes these floors as its per-row atol, so its ok means "within Newton's own test"
-// row by row; its own floor (2ε of a row's undifferenced terms) covers only the rounding of the
-// linear system's terms, which for a row of one multiplier at 0 is no floor at all.
-export function floors(L, ws, opts, out) {
-  const own = new Float64Array(L.n);
-  for (let r = 0; r < L.n; r++) own[r] = rowFloor(ws.scale[r], ws.rowJ[r], opts.rtol, opts.atolRT);
-  const lent = new Float64Array(L.n).fill(Infinity);
-  for (const c of L.channels) {
-    if (c.slot < 0 || c.law || c.rows.length < 2) continue;
-    for (let j = 0; j < c.rows.length; j++) {
-      for (let q = 0; q < c.rows.length; q++) {
-        if (q !== j && own[c.rows[q]] > 0) lent[c.rows[j]] = Math.min(lent[c.rows[j]], (Math.abs(c.nu[j]) * own[c.rows[q]]) / Math.abs(c.nu[q]));
-      }
-    }
-  }
-  let least = Infinity;
-  for (let r = 0; r < L.n; r++) if (own[r] > 0 && own[r] < least) least = own[r];
-  for (let r = 0; r < L.n; r++) {
-    out[r] = Number.isFinite(lent[r]) ? Math.max(own[r], lent[r]) : own[r];
-    if (!(out[r] > 0)) out[r] = Number.isFinite(least) ? least : Number.MIN_VALUE;
-  }
-  return out;
-}
 
 // Residuals against their tolerances: the worst row, the laws' residuals, and whether all pass.
 function measure(model, ws, laws, targets, replaced, opts) {
@@ -494,6 +521,10 @@ export function identitiesAt(model, u, ws, delta, options, drive) {
 }
 
 export function newton(model, start, controls, options = {}) {
+  return runNewton(model, start, controls, options, false);
+}
+
+function runNewton(model, start, controls, options, useIslands) {
   const opts = { ...OPTIONS, ...options };
   const L = model.layout, drive = model.drive(controls), Vhat = vhat(model, controls);
   if (drive.kinds.some((k) => k !== 'V')) return { ok: false, reason: 'a current drive is not in the 2.0 slice\'s steady solve (its laws are: driveFacts)', diagnostics: {} };
@@ -514,11 +545,12 @@ export function newton(model, start, controls, options = {}) {
       return two[0] + two[1];
     });
   const replaced = new Set(laws.map((law) => law.row));
-  const plan = planOf(model, laws);
+  const plain = planOf(model, laws);
+  let plan = plain, border, shape = '';
   const potential = Uint8Array.from(L.kind, (k) => (k === 'phi' || k === 'level' ? 1 : 0));
   const diagnostics = { iterations: 0, factorizations: 0, refinementSteps: 0, dampedSteps: 0, laws: laws.length, history: [] };
-  const rhs = new Float64Array(plan.size), delta = new Float64Array(plan.size), atol = new Float64Array(plan.size);
-  const simplified = new Float64Array(plan.size);
+  let rhs = new Float64Array(plan.size), delta = new Float64Array(plan.size), atol = new Float64Array(plan.size);
+  let simplified = new Float64Array(plan.size);
   const tu = new Float64Array(L.n), tuLo = new Float64Array(L.n);
   // the natural norm: the largest change of a potential, in thermal units
   const norm = (v) => {
@@ -534,14 +566,28 @@ export function newton(model, start, controls, options = {}) {
     if (it >= opts.maxIterations) {
       return { ok: false, reason: `Newton did not converge in ${opts.maxIterations} iterations: worst row ${m.worst.row}, residual ${m.worst.F} at ${m.worst.ratio.toExponential(2)} times its tolerance`, diagnostics };
     }
-    const op = plan.bind({ J: ws.coefJ, M: ws.coefM, laws: lawSlopes(laws, ws), a: 1, b: 0 });
+    if (useIslands) {
+      const islands = islandsOf(L, ws, replaced, ISLAND_RATIO);
+      const key = islands.map(({ pin, rows }) => `${pin}/${rows.join(',')}`).join(';');
+      if (key !== shape) {
+        shape = key;
+        border = islands.length ? islandNewtonPlan(model, laws, islands) : undefined;
+        plan = border?.plan ?? plain;
+        rhs = new Float64Array(plan.size);
+        delta = new Float64Array(plan.size);
+        atol = new Float64Array(plan.size);
+        simplified = new Float64Array(plan.size);
+      }
+    }
+    const op = plan.bind({ J: ws.coefJ, M: ws.coefM, laws: lawSlopes(laws, ws), fixed: border?.fixed, a: 1, b: 0 });
     // Each row's floor: what Newton itself accepts there, its convergence tolerance. A direction
     // off by less moves no row past it; a double correction reaches about ulp(δ)·J_r, below it.
     floors(L, ws, opts, atol);
     for (const r of replaced) atol[r] = opts.atolRT;
-    let y = L.n;
+    let y = L.n + (border?.fixed.length ?? 0);
     laws.forEach((law, j) => { atol[law.local ? law.row : y++] = opts.lawTol * Math.abs(targets[j]); });
-    plan.packRhs(ws.F.map((v) => -v), m.lawResidual, rhs);
+    if (border) border.pack(ws, u, uLo, m.lawResidual, rhs, opts, atol);
+    else plan.packRhs(ws.F.map((v) => -v), m.lawResidual, rhs);
     const solved = direction(op, rhs, delta, atol, opts, it === 0 ? 'report' : false);
     if (it === 0) diagnostics.matrix = op.diagnostics.probed === 'failed'
       ? 'singular to working precision for a generic forcing (its first factor\'s probe): a converged state rests on the identity checks'
@@ -598,7 +644,8 @@ export function newton(model, start, controls, options = {}) {
       // Deuflhard's natural monotonicity test: the simplified correction K(x)⁻¹F(x + λδ), with
       // the factorization already made, must shrink. Affine-invariant: no row scaling decides it,
       // so a slow mode under stiff ones (a reaction beside fast diffusion) is measured as a level.
-      plan.packRhs(trial.F.map((v) => -v), tm.lawResidual, rhs);
+      if (border) border.pack(trial, tu, tuLo, tm.lawResidual, rhs);
+      else plan.packRhs(trial.F.map((v) => -v), tm.lawResidual, rhs);
       const ok = direction(op, rhs, simplified, atol, opts);
       theta = typeof ok === 'string' ? Infinity : norm(simplified) / size;
       if (opts.trace) opts.trace({ it, lambda, theta, worst: tm.worst, delta });
@@ -660,14 +707,26 @@ export function solve(model, state, controls = {}, options = {}) {
   const first = at(0);
   let base = attempt(vhat(model, first), first, options);
   if (!base.ok) return { ...result, reason: `${result.reason}; and from equilibrium: ${base.reason}` };
-  let f = 0, step = 0.125, steps = 0;
+  let f = 0, step = 0.125, steps = 0, retryAt = 0, firstRefusal;
   while (f < 1) {
     const next = Math.min(1, f + step);
-    const r = newton(model, base.state, at(next), options);
+    const r = runNewton(model, base.state, at(next), options, !!firstRefusal);
     steps++;
     if (r.ok) { base = r; f = next; step = Math.min(0.5, step * 2); continue; }
     step /= 2;
-    if (step < 1e-4 || steps > 200) return { ...r, reason: `the drive ramp stalled at ${(100 * f).toFixed(2)}% of the way to the controls: ${r.reason}` };
+    if (step >= 1e-4 && steps - retryAt <= 200) continue;
+    if (firstRefusal) return firstRefusal;
+    const refusal = { ...r, reason: `the drive ramp stalled at ${(100 * f).toFixed(2)}% of the way to the controls: ${r.reason}` };
+    // The global identities already give a diagnosis for this state. Retry
+    // only a failure to converge the Newton iteration on the ramp.
+    if (r.diagnostics.identities) return refusal;
+    const { u, uLo, driveSample } = base.state;
+    const ws = evaluate(model, u, uLo, driveSample, workspace(model));
+    const laws = lawsOf(model, model.drive(first), stateFacts(model.layout, model.facts, ws).amounts, ws.amount);
+    if (!islandsOf(model.layout, ws, new Set(laws.map(law => law.row)), ISLAND_RATIO).length) return refusal;
+    firstRefusal = refusal;
+    retryAt = steps;
+    step = 0.125;
   }
-  return { ...base, diagnostics: { ...base.diagnostics, ramp: steps } };
+  return { ...base, diagnostics: { ...base.diagnostics, ramp: steps, ...(firstRefusal && { islandRetry: steps - retryAt }) } };
 }

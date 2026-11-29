@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, CompileError } from '../src2/compile.js';
 import { solve, newton } from '../src2/steady.js';
+import { advance } from '../src2/advance.js';
 import { solution } from '../src2/readout.js';
 import * as P from '../src2/probe.js';
 import * as dual from '../src2/dual.js';
@@ -160,4 +161,48 @@ test('review: a start the slice can\'t make is a reason, not a throw', () => {
   const r = solve(compile(def), null, {});
   assert.equal(r.ok, false);
   assert.match(r.reason, /the cold start: .*sealed in/);
+});
+
+// A face multiplier's zero-diagonal block went singular under the default exchange budget on one
+// mesh of the open-base npn (hmin ×5, hmax ×2): its cold start refused "the Newton system could not
+// be solved at iteration 0: singular Schur complement" (the branch review, 2.0/branch-review).
+// Newton now retries the factor with the budgets impedance and stability use.
+test('the open base cold-starts on a mesh whose first factor needs another exchange budget', async () => {
+  const { openBase } = await import('./stability-fixtures.js');
+  const def = openBase();
+  const regrid = { ...def, regions: def.regions.map((r) => (r.grid ? r : { ...r, grid: { hmin: r.length / 200, hmax: r.length / 10 } })) };
+  const model = compile(regrid), s = solve(model, null);
+  assert.ok(s.ok, s.reason);
+  const L = model.layout, lo = {}, hi = {};
+  for (let k = 0; k < L.n; k++) if (L.kind[k] === 'level') {
+    const sp = L.species[k], v = s.state.u[k] + s.state.uLo[k];
+    lo[sp] = Math.min(lo[sp] ?? Infinity, v); hi[sp] = Math.max(hi[sp] ?? -Infinity, v);
+  }
+  for (const sp of Object.keys(lo)) assert.ok(hi[sp] - lo[sp] <= 1e-12, `species ${sp}'s level spreads ${hi[sp] - lo[sp]} RT at equilibrium`);
+});
+
+test('steady Newton reaches the long-held forward open base past the drive-ramp stall', async () => {
+  const { openBase } = await import('./stability-fixtures.js');
+  const model = compile(openBase());
+  const eq = solve(model, null);
+  assert.ok(eq.ok, eq.reason);
+  const controls = { V: { left: 0, right: 0.3 } };
+  const fixed = solve(model, eq.state, controls);
+  assert.ok(fixed.ok, fixed.reason);
+
+  // Charge the same device by time integration, then let the minority-carrier
+  // leaks relax the floating base over a long hold at the final voltage.
+  const ramp = advance(model, { ...eq.state, time: 0 }, t => ({ V: { left: 0, right: 0.3 * t / 1e3 } }),
+    { t1: 1e3, maxStep: 20 });
+  assert.ok(ramp.ok, ramp.reason);
+  const held = advance(model, ramp.state, controls, { t1: ramp.state.time + 1e9 });
+  assert.ok(held.ok, held.reason);
+  const { u, uLo } = fixed.state;
+  for (let k = 0; k < model.layout.n; k++) {
+    const kind = model.layout.kind[k];
+    if (kind === 'phi' || kind === 'level') {
+      const delta = (u[k] - held.state.u[k]) + (uLo[k] - held.state.uLo[k]);
+      assert.ok(Math.abs(delta) < 1e-8, `${model.layout.keys[k]} differs by ${delta} RT`);
+    }
+  }
 });

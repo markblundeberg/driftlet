@@ -99,6 +99,16 @@ Ideal species ties at interior faces still use flux multipliers. A smooth diode 
 full time order in face flux at a fixed observation time. The first step uses BE and its
 multiplier and displacement readouts have first-order accuracy there.
 
+### Steady solve on the slice
+
+`solve` tries the supplied state, then a cold start, then a voltage ramp from equilibrium.
+If the ramp stalls before reaching the global identities on weakly coupled balance rows,
+it retries from the last certified point with the island row transformation used by
+impedance. The summed right-hand
+side uses only channels with a net transfer across the island boundary. This resolves
+the floating level even when the internal balance rows span many more digits than its
+leaks. The Newton damping, physical row tolerances and final identities still apply.
+
 ### Linear stability on the slice
 
 Call `stability(model, state, { modes, shifts, dimension })` from `src2/stability.js` after
@@ -128,8 +138,12 @@ state enclosure near a fold or a multiple root.
 from the continuity rows. A single positive real shift on a native device also searches
 DC. `dimension` limits the Arnoldi basis per shift. `window.disks` gives each shift's
 `cutoffRadius` from the inverse map and `convergedRadius` from its converged Ritz prefix.
-`window.leadingCovered` reports whether those prefixes cover the real interval from DC
-through the returned rates. A bounded search can still miss modes, even inside the disks.
+A failed DC solve retries on a small positive shift to recover the window, including a
+possible pole at zero. The disk records `requestedShift` and `initialFailure` when this
+happens. `window.leadingCovered` requires the prefixes to span the real interval from DC
+through the returned rates with no detected gap. A bounded search can still miss modes,
+even inside the disks. For a DC-only search across separated rate scales, omit `shifts`
+to recover the default multiscale search.
 `window.rightmost` and `mode.multiplicityResolved` require a complete finite count.
 `window.cluster` identifies an unresolved cluster that affects the requested list.
 `ok` means the requested number of modes was verified and the driver detected no gap or
