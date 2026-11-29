@@ -244,6 +244,18 @@ test('operator action accepts sub-ulp differences in the optional low words', ()
   near(op.apply(floats([40, 40]), zeros(2), floats([0, 1e-18])), [1, 0], 0);
 });
 
+test('log determinant includes pivot parity, row scales and the complex Schur complement', () => {
+  // The indices 0, 1, 3 have determinant −50. The remaining diagonal
+  // contributes 5 + 2i. The leading block exchanges its two rows.
+  const terms = [[0, 1], [1, 0], [1, 1], [2, 2], [0, 3], [3, 0], [3, 3]];
+  const op = compileOperator({ sizes: [2, 1], border: 1,
+    J: terms.map(([r, c]) => entry(r, c)), M: [entry(2, 2)] })
+    .bind({ J: [2, 3, 4, 5, 1, 2, 7], b: [0, 2] }).factor();
+  const det = op.logDeterminant();
+  near([det.logAbs, Math.cos(det.phase), Math.sin(det.phase)],
+    [Math.log(Math.hypot(250, 100)), -5 / Math.sqrt(29), -2 / Math.sqrt(29)]);
+});
+
 test('complex exchange inside a ragged block preserves row and column ordering', () => {
   // The zero column within block 1 forces promotion of slot 2. The terminal
   // constrains that slot and is itself constrained by the displaced equation.
@@ -263,6 +275,11 @@ test('complex exchange inside a ragged block preserves row and column ordering',
   near(dual.im, v.im);
   assert.deepEqual([solved.steps, solvedH.steps], [0, 0]);
   assert.deepEqual(op.diagnostics.exchanges, [2]);
+  // det = −(18 + 3.75i)(−1 + 0.75i)(3 + 0.75i), even after the symmetric promotion.
+  const det = op.logDeterminant();
+  const re = 18 * 3.5625 + 3.75 * 1.5, im = 3.75 * 3.5625 - 18 * 1.5;
+  near([det.logAbs, Math.cos(det.phase), Math.sin(det.phase)],
+    [Math.log(Math.hypot(re, im)), re / Math.hypot(re, im), im / Math.hypot(re, im)]);
 });
 
 test('failed solve preserves its output and labels a nonfinite RHS', () => {

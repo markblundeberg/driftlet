@@ -25,6 +25,10 @@
 //   each form is a compensated sum, each term's coefficient × form keeps its product's rounding,
 //   and each row's scatter is compensated, rounded once into out.
 // expand() returns a plain writable snapshot of the blocks (no factor, no solve).
+// logDeterminant() reads {logAbs, phase} from the current factor, or null if a static pivot
+// was introduced. This is an estimate, with phase in radians in [−π, π].
+// entryEnclosures() gives sparse [column, re, im, reError, imError] lists per row,
+// retaining independent real and imaginary coefficient errors after expansion.
 // factor({maxExchanges = 4, probe = true}) expands the same terms (each entry a compensated sum,
 //   rounded once) into block LU plus a Schur complement for the border, each row first divided by
 //   the power of two nearest its largest entry (row equilibration, the factorization's alone:
@@ -386,6 +390,8 @@ class Operator {
   applyT(v, out, lo) { return this.#live().apply(v, out, lo, 1); }
   applyH(v, out, lo) { return this.#live().apply(v, out, lo, 2); }
   expand() { return this.#live().expand(); }
+  logDeterminant() { return this.#live().logDeterminant(); }
+  entryEnclosures() { return this.#live().entryEnclosures(); }
   get diagnostics() { return this.#live().diagnostics(); }
 }
 
@@ -906,7 +912,50 @@ function makeCore(P) {
     };
   }
 
-  const core = { size, ws, factor, solve, apply, expand, diagnostics, bind: null };
+  function logDeterminant() {
+    if (!ws.split) throw new Error('operator: factor before reading its determinant');
+    return ws.split.logDeterminant(rowScale);
+  }
+  function entryEnclosures() {
+    const { entry } = layoutFor([]), total = entry.layout.total;
+    const re = new Float64Array(total), im = new Float64Array(total);
+    const rl = new Float64Array(total), il = new Float64Array(total);
+    expandTerms(re, rl, ws.complex ? im : null, il, entry.dest);
+    const maps = Array.from({ length: size }, () => new Map());
+    const { sStart, sSlot, sW, fStart, fSlot, fW, eW } = P;
+    const splitLimit = Number.MAX_VALUE / SPLIT, normalMin = 2.2250738585072014e-308;
+    for (let t = 0, e = 0; t < P.T; t++) {
+      const a = Math.abs(ws.coefRe[t]), b = ws.complex ? Math.abs(ws.coefIm[t]) : 0;
+      for (let r = sStart[t]; r < sStart[t + 1]; r++) {
+        const row = maps[sSlot[r]];
+        for (let c = fStart[t]; c < fStart[t + 1]; c++, e++) {
+          if ((!a && !b) || sW[r] === 0 || fW[c] === 0) continue;
+          const weight = eW[e], product = Math.abs(weight);
+          if (!(Math.max(a, b, product, Math.abs(sW[r]), Math.abs(fW[c])) < splitLimit)) {
+            throw new RangeError('operator: a term is outside the compensated product range');
+          }
+          const error = Math.abs(productError(sW[r], fW[c], weight)) + (product < normalMin ? Number.MIN_VALUE : 0);
+          const col = fSlot[c];
+          let q = row.get(col);
+          if (!q) row.set(col, q = [entry.dest[e], 0, 0, 0, 0, 0, 0]);
+          q[1] += a * product; q[2] += b * product;
+          q[3] += a * error; q[4] += b * error;
+          q[5] += Number(a !== 0); q[6] += Number(b !== 0);
+        }
+      }
+    }
+    const eps = Number.EPSILON;
+    return maps.map(row => Array.from(row, ([column, [i, rg, ig, rw, iw, rt, it]]) => {
+      const a = re[i] + rl[i], b = im[i] + il[i];
+      // TwoSum/TwoProduct leave only the error of accumulating the low
+      // word, then rounding the folded entry. The weight product is separate.
+      const bound = (v, gross, weight, terms) => terms === 0 ? 0 :
+        8 * eps * Math.abs(v) + 128 * eps * eps * terms * terms * gross + 2 * weight + 32 * terms * Number.MIN_VALUE;
+      return [column, a, b, bound(a, rg, rw, rt), bound(b, ig, iw, it)];
+    }));
+  }
+
+  const core = { size, ws, factor, solve, apply, expand, diagnostics, logDeterminant, entryEnclosures, bind: null };
 
   core.bind = function bind({ J, M, fixed, laws, a = 1, b = 0 } = {}) {
     const groups = [J, M, fixed, laws], starts = [0, P.gM, P.gF, P.gL];

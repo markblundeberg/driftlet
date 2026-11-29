@@ -17,6 +17,8 @@
 // factorBorder() forms S = D − C·W with, beside it, the magnitudes |D| + Σ|C·W| it is formed from,
 // so the Schur LU's digitsLost sees the cancellation of the subtraction itself (a floating chain's
 // promoted level cancels to rounding there). schurDigits is that LU's digitsLost (0 without border).
+// logDeterminant uses the retained interior and Schur pivots, correcting for row equilibration
+// and LU row exchanges. A static replacement pivot invalidates this determinant estimate.
 import { BlockTridiagonal, ComplexBlockTridiagonal, blockLayout, modulus } from './kernels/blockTridiagonal.js';
 
 export class Layout {
@@ -79,7 +81,7 @@ const POWERS = new Float64Array(2046); // POWERS[k + 1022] = 2^k, k in [-1022, 1
 POWERS[1022] = 1;
 for (let k = 1; k <= 1023; k++) POWERS[1022 + k] = 2 * POWERS[1021 + k];
 for (let k = 1; k <= 1022; k++) POWERS[1022 - k] = 0.5 * POWERS[1023 - k];
-function inversePower(v) {
+export function inversePower(v) {
   const k = Math.max(-1022, Math.min(1023, -Math.floor(Math.log2(v))));
   return POWERS[k + 1022];
 }
@@ -221,6 +223,30 @@ export class Border {
       if (pass === 0) for (let f = 0; f < L.size; f++) big[f] = big[f] > 0 && big[f] < Infinity ? inversePower(big[f]) : 1;
     }
     for (let f = 0; f < L.size; f++) scale[order[f]] = big[f];
+  }
+
+  logDeterminant(rowScale) {
+    let logAbs = 0, phase = 0, odd = false;
+    for (const k of rowScale) logAbs -= Math.log(k);
+    for (const factor of [this.A, this.schur]) {
+      if (!factor) continue;
+      const lu = factor.fromRight ? factor._rev : factor;
+      if (lu.perturbedPivots) return null;
+      const re = lu._lu ?? lu._lr, im = lu._li;
+      for (let i = 0; i < lu.n; i++) {
+        const m = lu.sizes[i];
+        for (let k = 0; k < m; k++) {
+          const j = lu.offB[i] + k * (m + 1), a = re[j], b = im?.[j] ?? 0;
+          logAbs += Math.log(Math.hypot(a, b));
+          phase += Math.atan2(b, a);
+          if (lu._piv[lu.offX[i] + k] !== k) odd = !odd;
+        }
+      }
+    }
+    if (!Number.isFinite(logAbs) || !Number.isFinite(phase)) return null;
+    if (odd) phase += Math.PI;
+    phase -= 2 * Math.PI * Math.round(phase / (2 * Math.PI));
+    return { logAbs, phase };
   }
 
   factorBorder() {
