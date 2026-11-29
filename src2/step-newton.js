@@ -4,6 +4,7 @@
 // factor. A result is accepted only after both the row tests and the measured correction pass.
 import { evaluate, workspace } from './assemble.js';
 import { addToState } from './kernels/state.js';
+import { rowFloor } from './row-floor.js';
 
 export function sample(model) {
   return {
@@ -37,7 +38,7 @@ export function stepNewton(model, opts, diagnostics) {
     let worst = 0;
     for (let r = 0; r < n; r++) {
       const f = eqn.F[r], scale = eqn.scale[r], sens = eqn.sensitivity[r];
-      const tolerance = Number.MIN_VALUE + opts.rowTol * scale + opts.levelTol * sens;
+      const tolerance = Number.MIN_VALUE + rowFloor(scale, sens, opts.rowTol, opts.levelTol);
       if (!Number.isFinite(f) || !Number.isFinite(tolerance)) return Infinity;
       floors[r] = tolerance;
       out[r] = -f;

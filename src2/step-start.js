@@ -3,17 +3,25 @@
 // link, prescribe the sum and solve the tie. The remaining balance rows in that compartment
 // set its link fluxes to zero for this projection. Those fluxes are recomputed in the first
 // real step. Gauss, plate stores, neutrality and the non-species algebraic rows are unchanged.
+// With a pre-jump sample, constrain finite storage changes instead of imposing cold seeds.
 import { evaluate } from './assemble.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
 import { coldStart } from './start.js';
 
-export function projectStart(model, x, newton) {
+export function projectStart(model, x, newton, before, changes) {
   const L = model.layout, D = model.facts;
-  const cold = coldStart(model, x.V);
-  x.u.set(cold.u);
-  x.uLo.set(cold.uLo);
-  evaluate(model, x.u, x.uLo, x.V, x.ws);
+  if (before) {
+    x.u.set(before.u);
+    x.uLo.set(before.uLo);
+  } else {
+    const cold = coldStart(model, x.V);
+    x.u.set(cold.u);
+    x.uLo.set(cold.uLo);
+    evaluate(model, x.u, x.uLo, x.V, x.ws);
+  }
+  const increment = before && new Float64Array(L.stores.length);
+  const plate = before && new Float64Array(D.nt);
   const groups = D.compartments.lists.map(() => []);
   for (const st of L.stores) if (st.row >= 0 && st.row < L.n) groups[D.compartments.id[st.row]].push(st);
   const keep = new Uint8Array(L.n).fill(1), owner = new Int32Array(L.n).fill(-1);
@@ -26,7 +34,8 @@ export function projectStart(model, x, newton) {
     if (rows.some((row) => row >= L.n)) continue; // this compartment's level is held
     const row = rows[0];
     const one = form([row], [1]);
-    const targets = Float64Array.from(stores, (s) => Number.isFinite(s.seed) ? s.seed : x.ws.amount[s.index]);
+    const targets = Float64Array.from(stores, (s) => before ? before.ws.amount[s.index] :
+      Number.isFinite(s.seed) ? s.seed : x.ws.amount[s.index]);
     const target = targets.reduce((total, a) => total + a, 0);
     Drows.push({ row, stores, targets, target });
     let lo = L.block[row], hi = lo;
@@ -69,6 +78,7 @@ export function projectStart(model, x, newton) {
     F, scale, sensitivity,
     residual(point) {
       const { ws, u, uLo } = point;
+      if (before) changes(before, point, increment, plate);
       for (let r = 0; r < L.n; r++) {
         F[r] = keep[r] ? ws.F[r] : 0;
         scale[r] = keep[r] ? ws.scale[r] : 0;
@@ -87,7 +97,7 @@ export function projectStart(model, x, newton) {
         scale[row] = target;
         for (let k = 0; k < stores.length; k++) {
           const amount = ws.amount[stores[k].index];
-          F[row] += amount - targets[k];
+          F[row] += before ? increment[stores[k].index] : amount - targets[k];
           scale[row] += Math.abs(amount);
           sensitivity[row] += Math.abs(amount);
         }
@@ -98,7 +108,15 @@ export function projectStart(model, x, newton) {
       for (let j = 0; j < terms.length; j++) coefficients.fixed[j] = ws.slopes[terms[j].slope];
       return plan.bind(coefficients);
     },
-    check() { return null; },
+    check() {
+      if (!before) return null;
+      for (const { row, target } of Drows) {
+        if (Math.abs(F[row]) > 128 * Number.EPSILON * target + Number.MIN_VALUE) {
+          return `the jump changes the independent inventory at ${L.keys[row]}`;
+        }
+      }
+      return null;
+    },
   };
   return newton(equation, x);
 }

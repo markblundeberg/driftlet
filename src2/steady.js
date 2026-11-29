@@ -42,6 +42,7 @@ import { addToState } from './kernels/state.js';
 import { addTerm } from './kernels/sum.js';
 import { lawRows, stateFacts } from './facts.js';
 import { coldStart } from './start.js';
+import { rowFloor } from './row-floor.js';
 
 const OPTIONS = {
   maxIterations: 200, maxStep: 10, rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, stepTol: 1e-8, kirchhoffTol: 1e-6, minDamping: 1 / 1024, maxStalls: 8,
@@ -132,7 +133,7 @@ const vhat = (model, controls) => Float64Array.from(model.terminals, (t) => (con
 // linear system's terms, which for a row of one multiplier at 0 is no floor at all.
 export function floors(L, ws, opts, out) {
   const own = new Float64Array(L.n);
-  for (let r = 0; r < L.n; r++) own[r] = opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r];
+  for (let r = 0; r < L.n; r++) own[r] = rowFloor(ws.scale[r], ws.rowJ[r], opts.rtol, opts.atolRT);
   const lent = new Float64Array(L.n).fill(Infinity);
   for (const c of L.channels) {
     if (c.slot < 0 || c.law || c.rows.length < 2) continue;

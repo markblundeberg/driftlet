@@ -6,11 +6,12 @@
 // method: 'bdf2' (default) or 'be'. BDF2 starts with BE and uses ratios up to 2. With step
 // supplied the driver takes fixed, clipped steps (a failed solve is refused). Otherwise the
 // endpoint error is estimated against two half steps in the same time formula. The norm
-// includes storage, potentials and terminal currents, with scales rtol, atol (thermal units),
-// amountAtol (mol/m²), currentAtol (A/m²). Rejected trials never change accepted history.
-// Set breakpoints to every drive kink/jump. The first step after an edge uses BE. Across a
-// prescribed voltage jump that step's current includes the impulse divided by the step size.
-// The error test skips that singular current at the edge and still checks its state.
+// includes storage, potentials and regular terminal currents, with scales rtol, atol (thermal
+// units), amountAtol (mol/m²), currentAtol (A/m²). Rejected trials keep the accepted history.
+// Declare drive kinks and interior jumps in breakpoints. For narrower smooth signals supply a
+// maxStep resolving the drive. One BE step starts the history after an edge. At a voltage jump
+// Gauss is projected at fixed independent particle inventories before integrating. The
+// impulse is returned separately in state.impulses (C/m², positive into the device).
 //
 // A returned state includes the last step's terminal currents and their estimated numerical
 // resolution in A/m². It owns its buffers and one previous sample at most. It is structured-cloneable
@@ -23,10 +24,11 @@ import { storagePlan } from './storage.js';
 import { stepEquation } from './step-equation.js';
 import { stateFacts } from './facts.js';
 import { addTerm } from './kernels/sum.js';
+import { FARADAY } from './constants.js';
 
 const OPTIONS = {
   method: 'bdf2', rtol: 1e-4, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10,
-  maxStep: Infinity, minStep: 0, maxAttempts: 10000, maxIterations: 24,
+  maxStep: Infinity, minStep: 0, maxAttempts: 100000, maxIterations: 24,
   rowTol: 2e-13, levelTol: 2e-14, stepTol: 1e-9, balanceTol: 1e-8,
 };
 
@@ -56,12 +58,29 @@ function sameV(a, b) {
   return true;
 }
 
+// A local inverse rate scale from the same continuity Jacobian used by Newton.
+// The interval cap samples a callback before its first and last values can alias.
+function startingStep(L, x, span) {
+  let step = span / 128;
+  for (let r = 0; r < L.n; r++) {
+    const amount = Math.abs(x.ws.S[r]), response = x.ws.rowJ[r];
+    if (amount > 0 && response > 0) step = Math.min(step, 0.25 * (amount / response));
+  }
+  return step;
+}
+
+function bdf2Ratio(h, last, end, time) {
+  const uncertainty = 8 * Number.EPSILON * (Math.abs(end) + Math.abs(time) + Math.abs(time - last));
+  // Keep the slack below the zero-stability bound even close to clock resolution.
+  return h <= 2 * last + Math.min(uncertainty, last / 8);
+}
+
 export function advance(model, state, drive = {}, options = {}) {
   const opts = { ...OPTIONS, t0: state?.time ?? 0, ...options };
   const { t0, t1, method } = opts, fixed = opts.step !== undefined;
   const diagnostics = {
     accepted: 0, rejected: 0, be: 0, bdf2: 0, iterations: 0, factorizations: 0, conservationError: 0,
-    lastError: null, lastTime: t0, lastRejection: null,
+    lastError: null, lastTime: t0, lastRejection: null, ratioFallbacks: 0, maxFallbackRatio: 0,
   };
   const fail = (reason) => ({ ok: false, reason, diagnostics });
   const invalid = optionsProblem(opts);
@@ -89,6 +108,7 @@ export function advance(model, state, drive = {}, options = {}) {
   const middle = fixed ? null : sample(model), fine = fixed ? null : sample(model);
   const nextV = new Float64Array(model.terminals.length), coarseI = new Float64Array(nextV.length);
   const coarseD = new Float64Array(nextV.length), coarseSupply = new Float64Array(nextV.length);
+  const impulses = [];
   const project = stepNewton(model, opts, diagnostics);
   let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false;
   let coarseFloor = 0, currentResolution = 0;
@@ -127,9 +147,14 @@ export function advance(model, state, drive = {}, options = {}) {
         if (!previous || !(Number.isFinite(step) && step > 0) || !validPair(previous, L.n) ||
           !(previous.V instanceof Float64Array) || previous.V.length !== nextV.length ||
           !previous.V.every(Number.isFinite)) return fail('invalid transient history');
+        if (previous.time !== undefined && (!Number.isFinite(previous.time) || previous.time >= t0 ||
+          Math.abs(t0 - previous.time - step) > 4 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(previous.time)))) {
+          return fail('the previous sample time does not match the transient history');
+        }
         if (!switched && t0 !== edges[0] && !state.atBreakpoint) {
           dtLast = step;
           older.u.set(previous.u); older.uLo.set(previous.uLo); older.V.set(previous.V);
+          older.time = previous.time ?? t0 - step;
           const invalidHistory = qualify(older);
           if (invalidHistory) return fail(`the previous state ${invalidHistory}`);
         }
@@ -142,6 +167,50 @@ export function advance(model, state, drive = {}, options = {}) {
   }
 
   const dStore = new Float64Array(L.stores.length), dPlate = new Float64Array(nextV.length);
+  const amountFloor = new Float64Array(dStore.length);
+  let currentAtol = opts.currentAtol;
+  for (let r = 0; r < L.n; r++) {
+    if (L.rowKind[r] === 'balance') {
+      currentAtol = Math.max(currentAtol, 32 * Number.EPSILON * FARADAY * Math.abs(L.gauge[r]) * old.ws.rowJ[r]);
+    }
+  }
+  for (const st of L.stores) if (st.terminal >= 0) {
+    for (let k = 0; k < st.inputs.length; k++) {
+      amountFloor[st.index] += 64 * Number.EPSILON * Math.abs(old.ws.slopes[st.offset + k]);
+    }
+  }
+
+  function projectJump() {
+    candidate.V.set(nextV);
+    const why = projectStart(model, candidate, project, old, changes);
+    if (why) return why;
+    changes(old, candidate, dStore, dPlate);
+    const held = new Float64Array(nextV.length);
+    for (const st of L.stores) if (st.row >= L.n) {
+      const rb = L.readbacks[st.row - L.n];
+      held[rb.terminal] += st.charge * dStore[st.index];
+    }
+    let net = 0, gross = 0, roundoff = 0;
+    const terminals = {};
+    for (let k = 0; k < nextV.length; k++) {
+      const displacement = FARADAY * dPlate[k], storage = FARADAY * held[k];
+      net += displacement + storage;
+      gross += Math.abs(displacement) + Math.abs(storage);
+      terminals[model.terminals[k].name] = { charge: displacement + storage, displacement, storage };
+    }
+    for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'gauss' || L.rowKind[r] === 'neutrality') {
+      roundoff += FARADAY * (16 * Number.EPSILON * (old.ws.scale[r] + candidate.ws.scale[r])
+        + Math.abs(old.ws.F[r]) + Math.abs(candidate.ws.F[r]));
+    }
+    if (!(Math.abs(net) <= opts.balanceTol * gross + roundoff + Number.MIN_VALUE)) return 'the jump charges do not balance';
+    impulses.push({ time, terminals });
+    const spare = old;
+    old = candidate; candidate = spare;
+    dtLast = 0;
+    switched = false;
+    return null;
+  }
+
   function solveStep(out, start, previous, h, last) {
     out.u.set(start.u);
     out.uLo.set(start.uLo);
@@ -149,7 +218,9 @@ export function advance(model, state, drive = {}, options = {}) {
     return project(eqn, out);
   }
 
-  function estimate(skipCurrent) {
+  let currentLimited = false;
+  function estimate() {
+    currentLimited = false;
     changes(candidate, fine, dStore, dPlate);
     let error = 0;
     for (let r = 0; r < L.n; r++) {
@@ -163,15 +234,17 @@ export function advance(model, state, drive = {}, options = {}) {
       if (st.row < 0 && st.terminal < 0) continue;
       const j = st.index;
       const size = Math.max(Math.abs(candidate.ws.amount[j]), Math.abs(fine.ws.amount[j]));
-      error = Math.max(error, Math.abs(dStore[j]) / (opts.amountAtol + opts.rtol * size || Number.MIN_VALUE));
+      error = Math.max(error, Math.abs(dStore[j]) / (opts.amountAtol + amountFloor[j] + opts.rtol * size || Number.MIN_VALUE));
     }
-    if (!skipCurrent) {
-      for (let k = 0; k < coarseI.length; k++) {
-        const size = Math.max(Math.abs(eqn.current[k]), Math.abs(coarseI[k]));
-        // Differentiating charge amplifies the Gauss solve's round-off by 1/h.
-        // Refining in time cannot resolve the part of this gap below that floor.
-        const gap = Math.max(0, Math.abs(eqn.current[k] - coarseI[k]) - coarseFloor - eqn.currentFloor);
-        error = Math.max(error, gap / (opts.currentAtol + opts.rtol * size || Number.MIN_VALUE));
+    for (let k = 0; k < coarseI.length; k++) {
+      const size = Math.max(Math.abs(eqn.current[k]), Math.abs(coarseI[k]));
+      // Differentiating charge amplifies the Gauss solve's round-off by 1/h.
+      // Refining in time cannot resolve the part of this gap below that floor.
+      const gap = Math.max(0, Math.abs(eqn.current[k] - coarseI[k]) - coarseFloor - eqn.currentFloor);
+      const ratio = gap / (currentAtol + opts.rtol * size || Number.MIN_VALUE);
+      if (ratio > error) {
+        error = ratio;
+        currentLimited = true;
       }
     }
     // For equal half steps the BE endpoint difference is half the coarse local
@@ -182,18 +255,30 @@ export function advance(model, state, drive = {}, options = {}) {
 
   let edge = edges[0] === t0 ? 1 : 0, atBreakpoint = edges[0] === t0 || !!state?.atBreakpoint;
   let stepIndex = 1, segmentStart = t0;
-  let step = Math.min(opts.step ?? opts.initialStep ?? (t1 - t0), opts.maxStep);
+  const span = t1 - t0;
+  const maxStep = !fixed && typeof drive === 'function' ? Math.min(opts.maxStep, Math.max(opts.minStep, span / 32)) : opts.maxStep;
+  let step = Math.min(opts.step ?? opts.initialStep ?? (dtLast && !switched ? dtLast : startingStep(L, old, span)), maxStep);
   if (!fixed) step = Math.max(opts.minStep, step);
   const lastRejection = () => diagnostics.lastRejection ? `: ${diagnostics.lastRejection}` : '';
   for (let attempts = 0; time < t1; attempts++) {
     if (attempts >= opts.maxAttempts) return fail(`step budget exhausted at t=${time}${lastRejection()}`);
     const limit = edges[edge] ?? t1;
+    if (switched) {
+      try {
+        const reason = projectJump();
+        if (reason) return fail(`the voltage jump at t=${time}: ${reason}`);
+        if (!fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, limit - time)));
+      } catch (error) {
+        return fail(`the voltage jump at t=${time}: ${error.message}`);
+      }
+    }
     const proposal = fixed ? segmentStart + stepIndex * step : time + step;
     const rounding = 4 * Number.EPSILON * Math.max(Math.abs(limit), Math.abs(time));
     const end = proposal >= limit - rounding ? limit : proposal;
     const h = end - time, hitEdge = end === edges[edge];
     if (!(h > 0)) return fail(`step size underflows at t=${time}${lastRejection()}`);
-    const useOlder = method === 'bdf2' && !atBreakpoint && dtLast > 0 && h / dtLast <= 2 + 8 * Number.EPSILON ? older : null;
+    const haveHistory = method === 'bdf2' && !atBreakpoint && dtLast > 0;
+    const useOlder = haveHistory && bdf2Ratio(h, dtLast, end, time) ? older : null;
     let why, error = 0;
     try {
       sampleDrive(candidate.V, end, hitEdge ? 'left' : 'right');
@@ -210,7 +295,7 @@ export function advance(model, state, drive = {}, options = {}) {
           fine.V.set(candidate.V);
           why = solveStep(middle, old, useOlder, h1, dtLast)
             ?? solveStep(fine, middle, useOlder ? old : null, h2, h1);
-          if (!why) error = estimate(switched);
+          if (!why) error = estimate();
         }
       }
     } catch (e) {
@@ -227,12 +312,15 @@ export function advance(model, state, drive = {}, options = {}) {
     }
     diagnostics.accepted++;
     if (useOlder) diagnostics.bdf2++; else diagnostics.be++;
+    if (haveHistory && !useOlder) {
+      diagnostics.ratioFallbacks++;
+      diagnostics.maxFallbackRatio = Math.max(diagnostics.maxFallbackRatio, h / dtLast);
+    }
     diagnostics.lastTime = end;
     const spare = older;
     older = old; old = candidate; candidate = spare;
-    // The first post-jump BE step includes the charge impulse. The next derivative
-    // must not reuse the pre-jump sample even if its ratio would otherwise qualify.
-    dtLast = switched ? 0 : h;
+    dtLast = h;
+    older.time = time;
     lastStep = h;
     time = end;
     atBreakpoint = hitEdge;
@@ -253,10 +341,13 @@ export function advance(model, state, drive = {}, options = {}) {
     }
     if (!fixed) {
       const inverseError = 1 / error;
-      const ratio = useOlder ? Math.cbrt(inverseError) : Math.sqrt(inverseError);
+      // A differentiated storage output's step-doubling defect has one lower
+      // power of h than the state defect.
+      const ratio = currentLimited ? (useOlder ? Math.sqrt(inverseError) : inverseError) :
+        (useOlder ? Math.cbrt(inverseError) : Math.sqrt(inverseError));
       // Target the interior of the error limit so small changes in the next defect
       // do not repeatedly send an otherwise smooth trajectory through rejection.
-      step = Math.min(opts.maxStep, Math.max(opts.minStep, h * Math.max(0.5, Math.min(2, 0.75 * ratio))));
+      step = Math.min(maxStep, Math.max(opts.minStep, h * Math.max(0.5, Math.min(2, 0.75 * ratio))));
     }
   }
 
@@ -285,7 +376,8 @@ export function advance(model, state, drive = {}, options = {}) {
         terminals: Object.fromEntries(Object.entries(state.terminals).map(([name, value]) => [name, { ...value }])),
         lastStep: state.lastStep,
       }),
-      ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V } } }),
+      ...(impulses.length && { impulses }),
+      ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time } } }),
     },
   };
 }

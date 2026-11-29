@@ -80,11 +80,16 @@ capacitive plate stores and Gauss readbacks contribute displacement current.
 
 A drive callback returns `{ V: { left, right } }` with voltages in volts. Give each kink and jump
 in `breakpoints` and use `drive(t, 'left')` and `drive(t, 'right')` for the two limits of a jump.
-The method restarts at an edge. The first post-jump step includes the charge impulse, and the
-next derivative uses history entirely on the new side. Fixed steps use `step` in seconds.
+The method restarts at an edge. At a voltage jump, the driver projects Gauss at fixed independent
+particle inventories before taking a step. `state.impulses` lists the jump time and each terminal's
+instantaneous charge in C/m². The first step measures regular current from the projected state,
+and the next step uses BDF2 if its ratio is eligible. Fixed steps use `step` in seconds.
+The driver reports steps that fell back to BE because of their ratio in
+`diagnostics.ratioFallbacks` and the largest such ratio in `diagnostics.maxFallbackRatio`.
 Otherwise the driver compares a trial to two half steps, using the state and terminal currents.
 The current comparison includes a round-off floor from differentiating the charge balance.
-Use `maxStep` to resolve smooth drives whose variation could fall between samples. The last
+The default starting step is bounded by the interval and the continuity Jacobian's rate scale.
+Use `maxStep` to resolve narrow features of smooth drives that could fall between samples. The last
 accepted step's currents and their estimated numerical resolution are available on the returned
 state and through `src2/readout.js`.
 

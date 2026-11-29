@@ -6,6 +6,7 @@
 import { compileOperator } from './operator.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
+import { levelFloor, pairResolution } from './row-floor.js';
 
 const EPS = Number.EPSILON;
 const rateAt = (x, c) => c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot] + x.uLo[c.slot];
@@ -58,16 +59,17 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   function motion(c, ws, delta) {
     if (c.slot >= 0) return Math.abs(delta[c.slot]);
     acc.fill(0);
-    let gross = 0;
+    let gross = 0, sensitivity = 0;
     for (let k = 0; k < c.inputs.length; k++) {
       const f = c.inputs[k].form;
       for (let j = 0; j < f.slots.length; j++) {
         const weight = ws.slopes[c.offset + k] * f.weights[j];
         addTerm(acc, weight, delta[f.slots[j]], 0);
         gross += Math.abs(weight * delta[f.slots[j]]);
+        sensitivity += Math.abs(weight);
       }
     }
-    return Math.abs(acc[0] + acc[1]) + 8 * EPS * gross;
+    return Math.abs(acc[0] + acc[1]) + 8 * EPS * gross + levelFloor(sensitivity, pairResolution);
   }
 
   function residual(x) {
@@ -117,7 +119,9 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     for (const st of L.stores) {
       if (st.row < 0) continue;
       const j = st.index, row = st.row, d = amount[j], s = row < n ? D.stretches.id[row] : -1;
-      let drift = 0;
+      // The amount can move at the resolution of its compensated activity even
+      // when both the increment and the computed correction vanish.
+      let drift = levelFloor(a * Math.abs(ws.amount[j]) + (a + b) * Math.abs(old.ws.amount[j]), pairResolution);
       for (let k = 0; k < st.inputs.length; k++) {
         const f = st.inputs[k].form;
         let dInput = 0;

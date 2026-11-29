@@ -7,7 +7,7 @@ import { solution } from '../src2/readout.js';
 import { storagePlan } from '../src2/storage.js';
 import { sample } from '../src2/step-newton.js';
 import { stepEquation } from '../src2/step-equation.js';
-import { evaluate } from '../src2/assemble.js';
+import { affine, evaluate } from '../src2/assemble.js';
 import { EPS0, FARADAY as F } from '../src2/constants.js';
 import { diode, isomers, perCm3, resistor, salt, si } from './slice-fixtures.js';
 
@@ -57,8 +57,9 @@ test('cold voltage over a capacitor and dielectric starts with both plates charg
   const first = at(m, cold, V, { t1: 1e-12, step: 1e-12 });
   for (const term of Object.values(first.terminals)) near(term.current, 0, 1e-4, 'no cold-start impulse');
   const jump = at(m, cold, volts(0.2, 0), { t1: 1e-12, step: 1e-12 });
-  near(jump.terminals.left.current * 1e-12, q, 1e-16, 'physical first impulse');
-  near(jump.terminals.right.current * 1e-12, -q, 1e-16, 'opposing first impulse');
+  near(jump.impulses[0].terminals.left.charge, q, 1e-16, 'physical first impulse');
+  near(jump.impulses[0].terminals.right.charge, -q, 1e-16, 'opposing first impulse');
+  for (const term of Object.values(jump.terminals)) near(term.current, 0, 1e-4, 'regular current after the jump');
   const after = at(m, jump, volts(0.2, 0), { t1: 2e-12, step: 1e-12 });
   for (const term of Object.values(after.terminals)) near(term.current, 0, 1e-4, 'no recycled jump in BDF2');
 });
@@ -192,7 +193,7 @@ test('adaptive steps reject inaccurate trials and preserve accepted history acro
   const chemistry = compile(isomers({ V: 0 }));
   const start = initial(chemistry);
   const before = structuredClone(start);
-  const r = advance(chemistry, start, zero, { t1: 0.1, rtol: 3e-6 });
+  const r = advance(chemistry, start, zero, { t1: 0.1, initialStep: 0.1, rtol: 3e-6 });
   const s = accepted(r);
   assert.ok(r.diagnostics.rejected > 0, 'large initial step must be rejected');
   assert.ok(r.diagnostics.bdf2 > 0, 'BDF2 after startup');
@@ -238,7 +239,7 @@ test('resistor voltage step has the ohmic current and the geometric displacement
   const next = at(m, first, volts(0, V), { t1: 2 * tau, step: tau });
   const dc = sigma * V / length;
   near(first.terminals.right.conduction, dc, dc * 1e-11, 'uniform ohmic current');
-  near(first.terminals.right.displacement * tau, eps * V / length, eps * V / length * 1e-10, 'geometric impulse');
+  near(first.impulses[0].terminals.right.displacement, eps * V / length, eps * V / length * 1e-10, 'geometric impulse');
   near(next.terminals.right.current, dc, dc * 1e-11, 'current after dielectric relaxation time');
 
   // A seeded sinusoidal perturbation independently exercises dielectric relaxation.
@@ -324,40 +325,66 @@ test('variable-step BDF2 matches the unequal-step recurrence in amount', () => {
   }
 });
 
-test('BE dissipates ionic and electric free energy without applied voltage', () => {
+test('BE dissipates ionic and electric free energy through the discrete energy identity', () => {
   const m = compile(salt({ V: 0, grid: { hmin: 1e-9, hmax: 30e-9 } }));
   const charged = accepted(solve(m, null, volts(0, 0.025)));
-  const dt = 3e-7;
-  let x = at(m, charged, zero, { t1: dt, step: dt, method: 'be' });
-  const energy = (state) => {
-    const s = solution(m, state);
-    let e = 0;
-    for (const st of m.layout.stores) {
-      const n = s.workspace.amount[st.index];
-      if (st.row >= 0) e += m.RT * (n * Math.log(n / st.measure) - n + st.measure);
-      else if (st.terminal >= 0) e += m.RT * n * n / (2 * st.params[0]);
+  const dt = 3e-7, eps = 78.4 * EPS0, C = 0.2;
+  const ions = m.layout.stores.filter((st) => st.row >= 0);
+  const plates = m.layout.stores.filter((st) => st.terminal >= 0);
+  const channels = m.layout.channels.filter((c) => c.carries === 'species');
+  function parts(state) {
+    const s = solution(m, state), { amount, rate, acc } = s.workspace;
+    let ideal = 0, field = 0, stern = 0, dissipation = 0;
+    for (const st of ions) {
+      const n = amount[st.index];
+      ideal += m.RT * (n * Math.log(n / st.measure) - n + st.measure);
     }
-    for (const c of m.layout.channels) {
-      if (c.carries === 'charge') {
-        const q = s.workspace.rate[c.index];
-        e += m.RT * q * q / (2 * c.params[0]);
-      }
+    for (let g = 0; g < s.phi.length - 1; g++) {
+      const dv = s.phi[g + 1] - s.phi[g];
+      field += eps * dv * dv / (2 * (s.x[g + 1] - s.x[g]));
     }
-    return e;
-  };
-  let prev = energy(x);
-  for (let k = 2; k <= 12; k++) {
+    for (const st of plates) {
+      const q = F * amount[st.index];
+      stern += q * q / (2 * C);
+    }
+    for (const c of channels) dissipation += m.RT * rate[c.index] * affine(c.A, state.u, state.uLo, state.driveSample, acc);
+    return { s, amount, energy: ideal + field + stern, dissipation };
+  }
+  function bregman(old, next) {
+    let value = 0;
+    for (const st of ions) {
+      const n = next.amount[st.index], d = (old.amount[st.index] - n) / n;
+      value += m.RT * n * ((1 + d) * Math.log1p(d) - d);
+    }
+    for (let g = 0; g < next.s.phi.length - 1; g++) {
+      const dv = (old.s.phi[g + 1] - next.s.phi[g + 1]) - (old.s.phi[g] - next.s.phi[g]);
+      value += eps * dv * dv / (2 * (next.s.x[g + 1] - next.s.x[g]));
+    }
+    for (const st of plates) {
+      const dq = F * (old.amount[st.index] - next.amount[st.index]);
+      value += dq * dq / (2 * C);
+    }
+    return value;
+  }
+  let x = charged, prev;
+  for (let k = 1; k <= 12; k++) {
     x = at(m, x, zero, { t1: k * dt, step: dt, method: 'be' });
-    const e = energy(x);
-    assert.ok(e < prev, `free energy ${e} after ${prev}`);
-    prev = e;
+    if (!prev) {
+      const { u, uLo, V } = x.history.previous;
+      prev = parts({ u, uLo, driveSample: V });
+    }
+    const cur = parts(x);
+    const drop = prev.energy - cur.energy, remainder = bregman(prev, cur);
+    assert.ok(drop > 0 && cur.dissipation >= 0 && remainder >= 0);
+    near(drop, x.lastStep * cur.dissipation + remainder, 1e-10 * drop, 'BE energy balance');
+    prev = cur;
   }
 });
 
 test('BDF2 can increase ordinary free energy on an individual unforced step', () => {
   const m = compile(isomers({ muB: 0, V: 0 }));
   let state = initial(m);
-  let previous = 0;
+  let previous = 0, previousX = 0.25, previousG = Infinity;
   const h = 0.05; // (k_f+k_b)h = 1; the exact BDF2 recurrence rises on step six
   for (let k = 1; k <= 6; k++) {
     state = at(m, state, zero, { t1: k * h, step: h });
@@ -365,7 +392,12 @@ test('BDF2 can increase ordinary free energy on an individual unforced step', ()
     const b = 1.5 - a;
     const energy = a * Math.log(a / 0.75) + b * Math.log(b / 0.75);
     if (k === 6) assert.ok(energy > previous);
+    const x = a - 0.75, gap = 2 * x - previousX;
+    const G = (x * x + gap * gap) / 2;
+    assert.ok(G < previousG, 'Dahlquist two-level norm');
     previous = energy;
+    previousX = x;
+    previousG = G;
   }
   const settled = accepted(solve(m, state, zero));
   assert.equal(settled.time, state.time);
@@ -474,7 +506,7 @@ test('adaptive current comparison resolves round-off at a quiet pn junction', ()
     if (m.layout.rowKind[k] !== 'algebraic') near((y.u[k] - x.u[k]) + (y.uLo[k] - x.uLo[k]), 0, 1e-12, 'unchanged level');
   }
   for (const t of Object.values(y.terminals)) {
-    near(t.current, 0, 1e-7, 'quiet terminal');
     assert.ok(t.currentResolution > 0 && Number.isFinite(t.currentResolution));
+    near(t.current, 0, Math.min(1e-6, t.currentResolution), 'quiet terminal within numerical resolution');
   }
 });

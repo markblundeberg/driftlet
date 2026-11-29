@@ -203,7 +203,18 @@ function doTime(device, kind, [end, opts = {}]) {
     device.solved = true;
     device.steadyAt = null;
   }
-  return readout(device, result.state, noStep && result.state.status === 'steady', !noStep, step ? undefined : true);
+  const output = readout(device, result.state, noStep && result.state.status === 'steady', !noStep, step ? undefined : true);
+  // The 1.x step readout spreads an instantaneous charge over the first step.
+  // Translate only that output convention. Src2 keeps the regular current and the
+  // impulse separate, and no pre-jump charge enters its next derivative.
+  if (step && result.state.impulses?.length) {
+    for (const event of result.state.impulses) {
+      for (const [name, part] of Object.entries(event.terminals)) {
+        output.data.state.terminals[name].current += part.charge / result.state.lastStep;
+      }
+    }
+  }
+  return output;
 }
 
 function doSet(device, patch) {
