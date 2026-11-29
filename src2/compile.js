@@ -31,6 +31,27 @@ import { definitionFacts, driveFacts } from './facts.js';
 import { shareTies, interfaceBlocks } from './ties.js';
 import { FARADAY } from './constants.js';
 
+// Controls name only what the device has: { V: { name: volts }, I: { name: A/m² }, kind } (kind:
+// what a caller expects each terminal's drive to be, checked against the definition's). A key that
+// names no terminal, a terminal named in both V and I, or a top-level key beside those is refused by
+// name (it was accepted silently: controls.I.lfet = 7 changed nothing, the drives' cold review).
+function checkControls(controls, terminals) {
+  if (controls === null || typeof controls !== 'object') throw new RangeError('controls must be an object ({ V: { name: volts }, I: { name: A/m² } })');
+  const names = terminals.map((t) => t.name);
+  for (const key of Object.keys(controls)) {
+    if (!['V', 'I', 'kind'].includes(key)) throw new RangeError(`controls.${key}: controls take V (volts), I (A/m²) and kind, by terminal`);
+    const part = controls[key];
+    if (part === undefined) continue;
+    if (part === null || typeof part !== 'object') throw new RangeError(`controls.${key} must be an object by terminal name`);
+    for (const name of Object.keys(part)) {
+      if (!names.includes(name)) throw new RangeError(`controls.${key}.${name}: no terminal ${JSON.stringify(name)} (this device has ${names.join(', ')})`);
+    }
+  }
+  for (const name of names) {
+    if (controls.V?.[name] !== undefined && controls.I?.[name] !== undefined) throw new RangeError(`controls: terminal ${name} is named twice, in V and in I (a terminal holds one drive, its definition's)`);
+  }
+}
+
 const DRIVE_NAME = { V: 'a voltage', I: 'a current', R: 'a source behind a series resistance' };
 
 export { SliceError, CompileError };
@@ -75,6 +96,7 @@ export function compile(def, { records: rewrite, checkGauge = true, ties = envTi
     // the drive's facts: each terminal's kind is the definition's (V, I, or V behind R; a
     // series resistance leaves the current free, as a held voltage does)
     drive(controls = {}) {
+      checkControls(controls, terminals);
       for (const t of terminals) {
         const asked = controls.kind?.[t.name];
         if (asked !== undefined && asked !== t.drive) throw new CompileError(`contacts.${t.name}: driven by ${DRIVE_NAME[t.drive]} in its definition, not by ${DRIVE_NAME[asked] ?? JSON.stringify(asked)}: a terminal's drive is its definition's (compile the device with ${asked === 'I' ? 'I' : asked === 'R' ? 'V and R' : 'V'} on that contact)`);
@@ -94,6 +116,7 @@ export function compile(def, { records: rewrite, checkGauge = true, ties = envTi
       return Object.keys(I).length ? { V, I } : { V };
     },
     driveSample(controls = {}) {
+      checkControls(controls, terminals);
       return Float64Array.from(terminals, (t) => {
         if (t.drive === 'I') {
           if (controls.V?.[t.name] !== undefined) throw new RangeError(`controls.V.${t.name}: ${t.name} is driven by a current (give controls.I.${t.name}, A/m²)`);

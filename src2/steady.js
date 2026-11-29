@@ -89,6 +89,7 @@ import { lawRows, stateFacts } from './facts.js';
 import { coldStart } from './start.js';
 import { floors, rowFloor } from './row-floor.js';
 import { islandBorder, islandsOf } from './linear-analysis.js';
+import { terminalCuts, chooseCuts, cutTransform, cutPins } from './terminal-cuts.js';
 import { form } from './forms.js';
 import { leftNullSpace } from './integer.js';
 import { FARADAY } from './constants.js';
@@ -152,13 +153,28 @@ export function lawsOf(model, drive, amounts, storeAmounts) {
       const weight = w[D.stretches.id[st.row]];
       if (weight !== 0) terms.push({ store: st, weight });
     }
-    // a terminal's charge, where a held current leaves it in a conserved amount: its plates
-    // (a Gauss readback's charge, at a pinned contact, is no store's: refused by name)
+    // a terminal's charge, where a held current leaves it in a conserved amount: its plates, and its
+    // pinned boxes' Gauss readbacks (the box's completed Gauss balance: the displacement channels
+    // into it, read by their rates, a term with rate: true, and the charge of the stores booked
+    // there; assemble.js books Q the same way)
     for (let t = 0; t < D.nt; t++) {
       const weight = w[D.ns + t];
       if (weight === 0) continue;
-      if (L.chargeReadbacks.some((rb) => rb.terminal === t)) throw new RangeError(`laws: terminal ${L.terminals[t].name}'s charge is in a conserved amount (a held current there), but it sits in a pinned contact's Gauss readback, which no law yet sums (give it a capacitive φ law)`);
       for (const st of L.stores) if (st.terminal === t) terms.push({ store: st, weight: weight * st.charge });
+      for (const rb of L.chargeReadbacks) {
+        if (rb.terminal !== t) continue;
+        // (at a held φ that isn't a plate's, an ohmic contact's 'bulk' or 'neutral' box, the law is
+        // the semiconductor's whole charge with its contact's, and its Newton system came back
+        // singular at every exchange budget: the MOS's body at I = 0. Refused by name until solved)
+        const phiType = model.spec.contacts[L.terminals[t].name]?.phi?.type;
+        if (phiType !== 'pinned') throw new RangeError(`laws: terminal ${L.terminals[t].name}'s charge is in a conserved amount (a held current there), and it sits in its ${phiType} contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a pinned contact's (a gate's plate)`);
+        for (const c of L.channels) for (const e of c.ends) {
+          if (e.row !== rb.index) continue;
+          if (c.slot >= 0 || !c.law) throw new RangeError(`laws: terminal ${L.terminals[t].name}'s charge sits in a Gauss readback fed by ${c.record} › ${c.id}, a channel without a law of its own (a multiplier), which no law sums`);
+          terms.push({ store: { inputs: c.inputs, offset: c.offset, index: c.index, rate: true, id: c.id }, weight: -weight * e.nu });
+        }
+        for (const st of L.stores) if (st.gauss === rb.index && st.charge !== 0) terms.push({ store: st, weight: -weight * st.charge });
+      }
     }
     // local where every amount it sums reads only the row's block and its neighbours (an
     // immobile species' own node): it then takes its row in place, no border scalar
@@ -171,7 +187,7 @@ function lawAmount(law, ws, two) {
   two[0] = 0; two[1] = 0;
   let size = 0;
   for (const { store, weight } of law.terms) {
-    const a = ws.amount[store.index];
+    const a = store.rate ? ws.rate[store.index] : ws.amount[store.index]; // (a Gauss readback's channel: its rate)
     addTerm(two, weight, a, 0);
     size += Math.abs(weight * a);
   }
@@ -216,108 +232,18 @@ function finishUnbounded(L, ws, replaced, size, finish, regular, stepTol) {
   return regular ? null : `a single correction of ${size.toExponential(2)} RT with no full step before it, on a factor that failed its probe: nothing measures the tail`;
 }
 
-// A terminal's row read at a cut. Where a terminal's voltage is an unknown (a held current, a source
-// behind R) its row is the current at its contact box: Σ z·(the held boxes' supplies), each a
-// rate rounded at its own gross, which at an ohmic contact is the majority carriers' drift and
-// diffusion, ~5e10 A/m² cancelling to a reverse diode's 1e-6 (the drives' cold review, finding 3:
-// 28 of 90 held currents refused where the voltage-held route answered). Summed with z times every
-// balance row on the terminal's side of a cut between two nodes, the row is the same equation (a row
-// operation: the rows it adds are all kept) and reads the charge carried across the cut: transfers
-// and charge-neutral reactions within the side cancel exactly in the stencils' integer weights, and
-// the residual is summed, compensated, from the rates of the channels with a net weight alone. The
-// cut is the one whose crossing channels have the least conductance (each rate's rounding scale),
-// chosen from the state where the plan is made: across a junction's depletion region, not in a
-// majority region. Like an island's level, the voltage becomes a border unknown s, its slot pinned
-// to it (x_V − s = 0), and the summed row the border's, so the blocks stay tridiagonal. Two
-// terminals, one at each end, only (a cut must separate the terminal from the rest); a terminal
-// whose row a law takes (a plate's charge at held current) keeps it.
-function terminalCuts(model, replaced) {
-  const L = model.layout, n = L.n, nt = model.terminals.length;
-  if (nt !== 2 || !L.terminalSlot.some((s) => s >= 0)) return [];
-  const nodeOf = (row) => (row < n ? L.node[row] : L.readbacks[row - n].node);
-  const span = model.terminals.map(() => [Infinity, -Infinity]);
-  for (const rb of L.readbacks) { span[rb.terminal][0] = Math.min(span[rb.terminal][0], rb.node); span[rb.terminal][1] = Math.max(span[rb.terminal][1], rb.node); }
-  for (const st of L.stores) if (st.terminal >= 0) { span[st.terminal][0] = Math.min(span[st.terminal][0], st.box); span[st.terminal][1] = Math.max(span[st.terminal][1], st.box); }
-  const left = span[0][1] < span[1][0] ? 0 : span[1][1] < span[0][0] ? 1 : -1;
-  if (left < 0) return [];
-  const lo = span[left][1], hi = span[1 - left][0];
-  const out = [];
-  model.terminals.forEach((_, t) => {
-    const ts = L.terminalSlot[t];
-    if (ts < 0 || replaced.has(ts) || hi - lo < 2) return;
-    // each channel's ends as (row, ν, node), the side test per cut g: t's side is node ≤ g (t at the
-    // left end) or node > g (the right)
-    const ends = L.channels.map((c) => c.ends.map((e) => ({ row: e.row, nu: e.nu, node: e.row === ts ? -1 : nodeOf(e.row) })));
-    const onSide = (node, g) => (t === left ? node <= g : node > g);
-    // (rows layout already folds into the terminal's, a conductor's behind its contact, are in the
-    // row with their weights: added again here they'd count twice)
-    const folded = new Map(L.terminalFold?.[t] ?? []);
-    // each row's weight in the summed row: in its residual (what the row reads, rate by rate), and in
-    // its stencils' transform (what layout hasn't already copied onto it)
-    const weight = (row, node, g, residual = true) => {
-      if (row === ts) return 1;
-      if (row >= n) { const rb = L.readbacks[row - n]; return residual && rb.terminal === t && rb.kind === 'supply' ? rb.gauge : 0; }
-      if (folded.has(row)) return residual ? folded.get(row) : 0;
-      return L.rowKind[row] === 'balance' && onSide(node, g) ? L.gauge[row] : 0;
-    };
-    out.push({ t, ts, cuts: Array.from({ length: hi - lo - 1 }, (_, k) => lo + 1 + k), ends, weight, onSide, nodeOf });
-  });
-  return out;
-}
-
-// The conductance of a channel to the levels and φ̂ it reads (its rate's rounding scale per RT).
-function conductanceOf(L, c, ws) {
-  if (c.slot >= 0 || !c.law) return 0;
-  let g = 0;
-  c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi' || L.kind[x.form.slots[q]] === 'V') g += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
-  return g;
-}
-
+// (a terminal's row read at a cut: terminal-cuts.js)
 // Newton's rows, transformed: island rows (islandBorder) and each terminal's row at its cut
 // (terminalCuts), or the plain rows where there are neither. The border: the islands' levels, then
 // the cut terminals' voltages.
 function rowPlan(model, laws, islands, cutTerminals, ws) {
   const L = model.layout, n = L.n, { transform: islandT, pins: islandPins } = islandBorder(n, 0, islands);
   // each cut terminal's cut: the least summed conductance of the channels its row's weights leave
-  const cuts = cutTerminals.map((info, k) => {
-    const g = new Float64Array(L.channels.length);
-    L.channels.forEach((c, j) => { g[j] = conductanceOf(L, c, ws); });
-    let best = -1, bestScale = Infinity;
-    for (const cut of info.cuts) {
-      let scale = 0;
-      L.channels.forEach((c, j) => {
-        let w = 0;
-        for (const e of info.ends[j]) w -= e.nu * info.weight(e.row, e.node, cut);
-        if (w !== 0) scale += Math.abs(w) * g[j];
-      });
-      if (scale < bestScale) { bestScale = scale; best = cut; }
-    }
-    const weights = new Map();
-    for (let r = 0; r < n; r++) { const w = info.weight(r, r === info.ts ? -1 : info.nodeOf(r), best, false); if (w !== 0) weights.set(r, w); }
-    const channels = [];
-    L.channels.forEach((c, j) => {
-      let w = 0;
-      for (const e of info.ends[j]) w -= e.nu * info.weight(e.row, e.node, best);
-      if (w !== 0) channels.push([c, w]);
-    });
-    return { ...info, at: best, row: n + islands.length + k, weights, channels };
-  });
+  const cuts = chooseCuts(model, cutTerminals, ws, n + islands.length);
   if (!islands.length && !cuts.length) return undefined;
-  const cutT = (sc) => {
-    if (!cuts.length) return sc;
-    let touched = false;
-    const rows = [], weights = [], sums = cuts.map(() => 0);
-    for (let k = 0; k < sc.slots.length; k++) {
-      const r = sc.slots[k];
-      cuts.forEach((cut, i) => { const w = cut.weights.get(r); if (w !== undefined) { sums[i] += w * sc.weights[k]; touched = true; } });
-      if (!cuts.some((cut) => cut.ts === r)) { rows.push(r); weights.push(sc.weights[k]); }
-    }
-    if (!touched) return sc;
-    cuts.forEach((cut, i) => { if (sums[i] !== 0) { rows.push(cut.row); weights.push(sums[i]); } });
-    return form(rows, weights);
-  };
+  const cutT = cutTransform(cuts);
   const J = L.stencils.J.map((st) => ({ ...st, scatter: islandT(cutT(st.scatter)) }));
-  const pins = [...islandPins, ...cuts.map((cut) => ({ scatter: form([cut.ts], [1]), form: form([cut.ts, cut.row], [1, -1]) }))];
+  const pins = [...islandPins, ...cutPins(cuts)];
   const plan = planOf(model, laws, J, pins, islands.length + cuts.length);
   const fixed = new Float64Array(pins.length).fill(1);
   const nb = islands.length + cuts.length;
@@ -370,7 +296,7 @@ function rowPlan(model, laws, islands, cutTerminals, ws) {
     }
     plan.packRhs(balance, lawResidual, rhs);
   }
-  return { plan, fixed, pack, islands: islands.length > 0, cuts: cuts.map((cut) => ({ terminal: model.terminals[cut.t].name, between: [cut.at, cut.at + 1] })) };
+  return { plan, fixed, pack, islands: islands.length > 0, cuts: cuts.map((cut) => ({ terminal: cut.terminal, between: [cut.at, cut.at + 1] })) };
 }
 
 function lawSlopes(laws, ws) {
@@ -746,7 +672,21 @@ export function identitiesAt(model, u, ws, delta, options, drive) {
   };
 }
 
-export function newton(model, start, controls, options = {}) {
+// (controls the device doesn't have, or of the wrong kind, are a reason: model.driveSample's)
+function controlsProblem(model, controls) {
+  try {
+    model.drive(controls);
+    model.driveSample(controls);
+    return null;
+  } catch (error) {
+    if (error instanceof RangeError || error.name === 'CompileError') return error.message;
+    throw error;
+  }
+}
+
+export function newton(model, start, controls = {}, options = {}) {
+  const bad = controlsProblem(model, controls);
+  if (bad) return { ok: false, reason: bad, diagnostics: {} };
   return runNewton(model, start, controls, options);
 }
 
@@ -934,6 +874,8 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
 
 /** A steady state at the controls: from `state`, or cold; converged, or a reason. */
 export function solve(model, state, controls = {}, options = {}) {
+  const bad = controlsProblem(model, controls);
+  if (bad) return { ok: false, reason: bad, diagnostics: {} };
   let result = solveSteady(model, state, controls, options);
   if (!result.ok && result.diagnostics.identities && result.diagnostics.matrix === FAILED_PROBE && options.identities !== false) {
     const retry = solveSteady(model, state, controls, options, true);

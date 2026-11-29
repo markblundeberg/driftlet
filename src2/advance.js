@@ -138,6 +138,7 @@ export function advance(model, state, drive = {}, options = {}) {
   const coarseTies = new Float64Array(sharedEntries(L).length);
   const impulses = [];
   const project = stepNewton(model, opts, diagnostics);
+  let cutNewton;
   let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false;
   let coarseFloor = 0, currentResolution = 0;
   function qualify(point) {
@@ -242,7 +243,9 @@ export function advance(model, state, drive = {}, options = {}) {
     out.u.set(start.u);
     out.uLo.set(start.uLo);
     eqn.use(start, previous, h, last);
-    const why = project(eqn, out);
+    // (a current- or resistance-driven terminal's row read at a cut: terminal-cuts.js)
+    const cut = eqn.cutEquation(start.ws);
+    const why = cut ? (cutNewton ??= stepNewton(model, opts, diagnostics, cut.size))(cut, out) : project(eqn, out);
     if (!fixed || !/^Newton (stalled|exceeded)\b/.test(why ?? '')) return why;
     out.u.set(start.u); out.uLo.set(start.uLo);
     evaluate(model, out.u, out.uLo, out.V, out.ws);

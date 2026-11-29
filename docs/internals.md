@@ -111,8 +111,8 @@ a small current is the contact box's majority drift and diffusion cancelling: 5e
 diode's default grid against a reverse current of 1e-6. So steady Newton reads the row at a cut
 (steady.js `terminalCuts`): it adds z times every balance row on the terminal's side of the cut of
 least conductance, a row operation whose internal transfers cancel exactly, with the terminal's
-voltage a border unknown as an island's level is. Advance and branch's corrector still read it at
-the box. A conductor's rows behind the contact are folded into the row in layout as well
+voltage a border unknown as an island's level is. Advance's steps (the step's storage changes in
+the sum) and branch's bordered system read it at a cut the same way (`terminal-cuts.js`). A conductor's rows behind the contact are folded into the row in layout as well
 (`terminalRows`, below), and the cut keeps them. solution() and branch report a driven terminal's
 current as its source's (I, or (V_app − V)/R), and the other terminal's as minus that at a steady
 state.
@@ -124,9 +124,12 @@ terminal's driven value in the units its inputs read: V/V_T for a voltage, or a 
 and I/F for a current. `model.controlsOf` goes back. A held current that changes a conserved
 amount (a plate charging) has no steady state, and the solve refuses it by name. At I = 0, the
 plate's charge is a law, written on the terminal's row. In impedance that law's amount moves by
-w·δ(I/F)/s, so galvanostatic EIS on a blocking cell answers at every ω > 0. A held current at a
-pinned contact is refused, because its plate's charge is a Gauss readback that no law sums. Behind
-R, a pinned contact is accepted (a gate charging through R).
+w·δ(I/F)/s, so galvanostatic EIS on a blocking cell answers at every ω > 0. At a pinned contact
+(a gate) the plate's charge is the contact's Gauss readback, and its law sums the displacement
+channels into that box, by their rates, and the charge booked there. A gate held at a current
+therefore charges by I·t and keeps that charge at I = 0. Behind R it charges through R. At an ohmic
+contact's held φ ('bulk' or 'neutral') the same law (the device's charge with its contact's) is
+refused by name: its Newton system came back singular (ROADMAP 2.0).
 
 Every driver takes the drives. advance keeps the terminal's storage across a jump, so a step in a
 held current passes no impulse. A null start at a held current is the device at rest: solve's
