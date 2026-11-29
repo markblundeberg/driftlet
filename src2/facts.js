@@ -5,7 +5,8 @@
 //                 the hold ledger, charge boxes, gauge clusters and their anchoring, chains;
 //   'drive'       with the drive kind (driveFacts, per solve's controls): which columns are free,
 //                 the conserved combinations (and the rate a current drive prescribes them),
-//                 their moieties, reached-by-a-reservoir;
+//                 their moieties, reached-by-a-reservoir, and per process (a reaction's
+//                 channels, a terminal's exchanges of one species) the combinations only it moves;
 //   'state'       with a state (stateFacts, lawRows): the amounts of every stretch and terminal,
 //                 the laws' replacement rows.
 //
@@ -31,13 +32,13 @@
 //     a cluster is anchored where some input's electrical gauge weight Σ w·gauge over its slots is
 //     nonzero (it reads a potential against a terminal's V, a held level's drive term), else φ̂
 //     floats there, which compile refuses.
-import { conservedBasis, moieties } from './integer.js';
+import { conservedBasis, moieties, leftNullSpace } from './integer.js';
 import { CompileError } from './layout.js';
 
 export const CADENCE = Object.freeze({
   nodeKinds: 'definition', stretches: 'definition', compartments: 'definition', incidence: 'definition',
   ledger: 'definition', chargeBoxes: 'definition', clusters: 'definition', chains: 'definition',
-  free: 'drive', conserved: 'drive', moieties: 'drive', reached: 'drive',
+  free: 'drive', conserved: 'drive', moieties: 'drive', reached: 'drive', groups: 'drive',
   lawRows: 'state', // (the drive's laws, each taking the row of its largest amount at the solve's start)
   amounts: 'state', lawAmounts: 'state',
 });
@@ -243,7 +244,40 @@ export function driveFacts(L, D, drive) {
       for (const t of col.keys()) if (t < ns && !reached[t]) { reached[t] = 1; queue.push(t); }
     }
   }
-  return { kinds, B, conserved: basis, dimension, nonnegative, moieties: extreme, prescribed, reached };
+  return { kinds, B, conserved: basis, dimension, nonnegative, moieties: extreme, prescribed, reached, groups: columnGroups(D, free, L) };
+}
+
+// The columns grouped by process: a reaction's channels are one group wherever they run (one net
+// change of the species, the same at a held box, where a participant is the reservoir's); a
+// terminal's exchanges of one species are one; any other column is its own. For each group, the
+// conserved combinations of every other column (the free current columns included): each such w
+// changes at exactly Σ (w·col_c)·r_c over the group's own columns, which a steady state must
+// make zero. Kept, per group: those w that the group moves, as each member's coefficient w·col_c.
+function columnGroups(D, free, L) {
+  const byKey = new Map();
+  D.columns.forEach(({ channel, col, terminals }, j) => {
+    const net = new Map();
+    for (const { row, nu } of channel.ends) {
+      const sp = row < L.n ? L.species[row] : L.readbacks[row - L.n].species;
+      net.set(sp, (net.get(sp) ?? 0) + nu);
+    }
+    const sigma = [...net].filter(([, v]) => v !== 0).sort((a, b) => a[0] - b[0]);
+    const key = sigma.length ? `reaction ${JSON.stringify(sigma)}` : terminals.length ? `exchange ${terminals.join()} of ${JSON.stringify([...net.keys()].sort())}` : `column ${j}`;
+    if (!byKey.has(key)) byKey.set(key, { key, members: [], terminals: terminals.length > 0, combinations: [] });
+    byKey.get(key).members.push({ channel, col, j });
+  });
+  const groups = [...byKey.values()], rows = D.ns + D.nt;
+  const freeCols = free.map((t) => new Map([[D.ns + t, 1]]));
+  for (const group of groups) {
+    const out = new Set(group.members.map((m) => m.j));
+    const cols = [...D.columns.filter((_, j) => !out.has(j)).map((c) => c.col), ...freeCols];
+    const B = Array.from({ length: rows }, (_, s) => cols.length ? cols.map((col) => col.get(s) ?? 0) : [0]);
+    for (const w of leftNullSpace(B)) {
+      const coefficients = group.members.map(({ col }) => { let v = 0; for (const [s, x] of col) v += w[s] * x; return v; });
+      if (coefficients.some((v) => v !== 0)) group.combinations.push(coefficients);
+    }
+  }
+  return groups;
 }
 
 // The laws' rows: for each conserved combination, one balance row of its support to replace,

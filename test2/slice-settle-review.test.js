@@ -5,6 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, CompileError } from '../src2/compile.js';
+import { solve, newton } from '../src2/steady.js';
+import { solution } from '../src2/readout.js';
 import * as P from '../src2/probe.js';
 import * as dual from '../src2/dual.js';
 import { FARADAY as F, GAS_CONSTANT as R } from '../src2/constants.js';
@@ -80,4 +82,82 @@ test('review W16 and the patch test\'s reach: a lamp (work named, a law of no in
   const p = P.patch(h);
   assert.equal(p.length, 0);
   assert.ok(!p.conductances.has('sg@5:0') && p.conductances.has('sg@4:0'), 'the hop is not asked; SG beside it is');
+});
+
+// The dead end (the review's N8): X⁺ over a fixed charge, lead | barrier | well; the left contact
+// holds X⁺, the right one blocks it, so X⁺'s level in the well must be the left contact's.
+const deadEnd = (B) => {
+  const mat = (m) => ({ epsr: 78, species: { 'X+': { D: 1e-9, mu0: m, cRef: 1000 } } });
+  const reg = (material) => ({ material, length: 1e-7, fixedCharge: -1 * F, c0: { 'X+': 1 } });
+  return { T: fx.T298, species: [{ name: 'X+', z: 1 }], materials: { lead: mat(0), barrier: mat(B * RT) },
+    regions: [reg('lead'), reg('barrier'), reg('lead')], interfaces: Array(2).fill({ dipole: 0 }),
+    contacts: { left: { V: 0, terminal: 'X+', phi: 'bulk', species: { 'X+': 'equilibrium' } }, right: { V: 0, phi: 'pinned', zeroCharge: 0 } } };
+};
+
+test('review N8: a dead end behind a barrier, stepped in voltage: the far end is a cut, so a stepped state that didn\'t move is refused or right, never ok and 0.1 V off', () => {
+  for (const B of [50, 60]) {
+    const m = compile(deadEnd(B)), g = m.spec.grid, mid = (g.regionStart[2] + g.regionEnd[2]) >> 1;
+    const r0 = solve(m, null, { V: { left: 0, right: 0 } });
+    assert.ok(r0.ok, r0.reason);
+    // (before: ok, with the well's X⁺ at 0.000000 V and every identity silent)
+    const r1 = solve(m, r0.state, { V: { left: 0.1, right: 0 } });
+    if (r1.ok) assert.ok(Math.abs(solution(m, r1.state).mu['X+'][mid] / F - 0.1) < 1e-6, `B ${B}: the well at ${solution(m, r1.state).mu['X+'][mid] / F} V`);
+    else assert.match(r1.reason, /isn't one flux/);
+  }
+  // the neutral twin, handed a new held level: refused by name (before: ok and 2.00 RT off)
+  const neutral = (mu) => ({ T: fx.T298, species: [{ name: 'A', z: 0 }], materials: { lead: { epsr: 10, species: { A: { D: 1e-9, mu0: 0, cRef: 1000 } } }, barrier: { epsr: 10, species: { A: { D: 1e-9, mu0: 60 * RT, cRef: 1000 } } } },
+    regions: ['lead', 'barrier', 'lead'].map((material) => ({ material, length: 1e-7, c0: { A: 1 } })), interfaces: Array(2).fill({ dipole: 0 }),
+    contacts: { left: { V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: mu * RT } } }, right: { V: 0, phi: 'pinned', zeroCharge: 0 } } });
+  const a = compile(neutral(-7)), b = compile(neutral(-5)), r = solve(a, null, {});
+  assert.ok(r.ok, r.reason);
+  const moved = newton(b, { ...r.state, modelKey: b.key }, {});
+  assert.equal(moved.ok, false, 'a stretch handed a new held level and left where it was');
+  assert.match(moved.reason, /isn't one flux/);
+  // and solve, refused warm, starts cold and lands where it must: the well at the contact's level
+  const fresh = solve(b, { ...r.state, modelKey: b.key }, {}), g = b.spec.grid, mid = (g.regionStart[2] + g.regionEnd[2]) >> 1;
+  assert.ok(fresh.ok, fresh.reason);
+  assert.ok(Math.abs(solution(b, fresh.state).mu.A[mid] / RT + 5) < 1e-9);
+});
+
+test('review N1: two barriers\' fluxes 31 times apart no longer pass under a lead\'s round-off', () => {
+  // the slice review's neutral well between two barriers, at B = 112, η 5 and 3 RT apart: before,
+  // ok with −1.430e-48 into the well and −4.446e-47 out (the cuts' tolerance carried ε of the
+  // lead's exchange upstream, 5.66e-46)
+  const mat = (mu0) => ({ epsr: 10, species: { A: { D: 1e-9, mu0, cRef: 1000 } } });
+  const def = { T: fx.T298, species: [{ name: 'A', z: 0 }], materials: { lead: mat(0), barrier: mat(112 * RT) },
+    regions: ['lead', 'barrier', 'lead', 'barrier', 'lead'].map((material) => ({ material, length: 1e-7 })), interfaces: Array(4).fill({ dipole: 0 }),
+    contacts: { left: { V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: -5 * RT } } }, right: { V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: 3 * RT } } } } };
+  const r = solve(compile(def), null, {});
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /isn't one flux/);
+});
+
+test('review N7: a reaction too slow to resolve is refused beside a fast partner as it is alone', () => {
+  // neutral A held at both contacts 2 RT apart; B and C sealed; A ⇌ B at k₁ = 1e-18, B ⇌ C at k₂.
+  // Before, with k₂ = 1: ok with B at −5.000 RT (the cold start's guess) for −5.566, every node
+  // consuming B: Σ r(A ⇌ B) −2.913e-25 of a gross 2.913e-25
+  const def = (k1, k2) => ({ T: fx.T298, species: [{ name: 'A', z: 0 }, { name: 'B', z: 0 }, { name: 'C', z: 0 }],
+    materials: { film: { epsr: 10, species: { A: { D: 1e-9, mu0: 0, cRef: 1000 }, B: { D: 1e-9, mu0: 0, cRef: 1000 }, C: { D: 1e-9, mu0: 0, cRef: 1000 } } } },
+    regions: [{ material: 'film', length: 1e-7, c0: { A: 1, B: 0.5, C: 0.5 } }],
+    bulkReactions: [{ equation: 'A = B', kf: { film: k1 } }, ...(k2 > 0 ? [{ equation: 'B = C', kf: { film: k2 } }] : [])],
+    contacts: { left: { V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: -5 * RT } } }, right: { V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: -7 * RT } } } } });
+  for (const k2 of [0, 1, 1e3]) {
+    const r = solve(compile(def(1e-18, k2)), null, {});
+    assert.equal(r.ok, false, `k₂ ${k2}`);
+    assert.match(r.reason, /doesn't (balance|come to rest)/, `k₂ ${k2}: ${r.reason}`);
+  }
+  // and resolvable, it's right: B where Σ r(A ⇌ B) vanishes, ln((e⁻⁵ + e⁻⁷)/2)
+  const m = compile(def(1, 1e3)), r = solve(m, null, {});
+  assert.ok(r.ok, r.reason);
+  const b = solution(m, r.state).mu.B.map((v) => v / RT), want = Math.log((Math.exp(-5) + Math.exp(-7)) / 2);
+  assert.ok(b.every((v) => Math.abs(v - want) < 2e-3), `${Math.min(...b)}…${Math.max(...b)} for ${want}`);
+});
+
+test('review: a start the slice can\'t make is a reason, not a throw', () => {
+  // a sealed species with no c0
+  const def = fx.isomers();
+  delete def.regions[0].c0.B;
+  const r = solve(compile(def), null, {});
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /the cold start: .*sealed in/);
 });

@@ -269,29 +269,33 @@ function stretchBalance(model, u, ws, delta, opts) {
 
 // Per chain (a stretch's rows along its transfers): between sources a 1D stretch carries one flux,
 // so every transfer is a cut measuring it, each at its own resolution (its rounding, what the last
-// correction would still move it by, and what a level change of stepTol across it would).
-// Compared with the best-resolved cut, with the sources between added, each must agree. This sees a charged well behind barriers that only leaks reach,
-// whose two barriers carried 2.8e-56 and −2.7e-33 A/m² into it at a state every row, the
-// correction and Kirchhoff (two poorly resolved terminals) passed (the cold review's N6).
+// correction would still move it by, and what a level change of stepTol across it would). Each cut
+// must agree with the best-resolved one, the sources on the rows between them added; and the best
+// must agree with the chain's two ends, which are cuts too and exact ones (nothing crosses the end
+// of a stretch: the flux through a cut is the sources on its upstream rows, and minus those
+// downstream; an exchange with a held box is a source on its row). The sources between two cuts
+// are summed directly, each with its own magnitude, never as a difference of running totals,
+// which would carry ε of everything upstream (a lead's round-off: two barriers' fluxes 31 times
+// apart passed under it, the slice review's N1 at B = 112). This sees a charged well behind
+// barriers that only leaks reach (two barriers carried 2.8e-56 and −2.7e-33 A/m² into it, the
+// slice review's N6), and a dead end behind one barrier (no second sharp cut, but its far end:
+// the settle review's N8, a well 0.1 V off after a voltage step).
 function cuts(model, u, ws, delta, opts) {
   const L = model.layout, D = model.facts, eps = 4 * Number.EPSILON;
-  const source = new Map(), sourceDrift = new Map();
+  const source = new Map(), magnitude = new Map(), sourceDrift = new Map();
   for (const { channel: c } of D.columns) {
     const r = rateOf(c, u, ws), d = drift(c, ws, delta);
     c.rows.forEach((row, j) => {
       source.set(row, (source.get(row) ?? 0) + c.nu[j] * r);
+      magnitude.set(row, (magnitude.get(row) ?? 0) + Math.abs(c.nu[j] * r));
       sourceDrift.set(row, (sourceDrift.get(row) ?? 0) + Math.abs(c.nu[j]) * (d + eps * Math.abs(r)));
     });
   }
   for (const chain of D.chains) {
-    if (!chain || chain.edges.length < 2) continue;
-    const m = chain.edges.length, N = new Float64Array(m), sigma = new Float64Array(m), P = new Float64Array(m), S = new Float64Array(m);
+    if (!chain || chain.edges.length < 1) continue;
+    const m = chain.edges.length, N = new Float64Array(m), sigma = new Float64Array(m);
     const g = new Float64Array(m); // each cut's conductance per RT of level across it (a multiplier's: ∞)
-    let p = 0, ps = 0;
     for (let k = 0; k < m; k++) {
-      const row = chain.rows[k];
-      p += source.get(row) ?? 0; ps += sourceDrift.get(row) ?? 0;
-      P[k] = p; S[k] = ps; // the sources up to and including row k, and their resolution
       for (const { channel: c, sign } of chain.edges[k]) {
         const r = rateOf(c, u, ws);
         N[k] += sign * r;
@@ -300,6 +304,12 @@ function cuts(model, u, ws, delta, opts) {
         else c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') g[k] += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
       }
     }
+    // the sources on rows a … b (chain order), summed directly: their sum, magnitude, resolution
+    const span = (a, b) => {
+      let p = 0, mag = 0, dr = 0;
+      for (let j = a; j <= b; j++) { const row = chain.rows[j]; p += source.get(row) ?? 0; mag += magnitude.get(row) ?? 0; dr += sourceDrift.get(row) ?? 0; }
+      return [p, mag, dr];
+    };
     // A cut resolves the flux to its σ, and a disagreement that a level change of stepTol across
     // the two cuts would absorb is no disagreement: a state can't be held to more than that. So the
     // reference is the cut with the least of σ + stepTol·g, and every other must agree with it to
@@ -309,15 +319,41 @@ function cuts(model, u, ws, delta, opts) {
     let best = 0;
     for (let k = 1; k < m; k++) if (res(k) < res(best)) best = k;
     if (!Number.isFinite(res(best))) continue;
+    const fail = (what) => `the flux of ${L.keys[chain.rows[0]]}'s stretch isn't one flux at the converged rows: ${N[best].toExponential(3)} mol/(m²·s) at its best-resolved cut, ${what}. ` +
+      'A part of the device only leaks reach (an island, a dead end behind a barrier) sits wherever the start left it; solving it is not in the slice';
     for (let k = 0; k < m; k++) {
-      // N_k − N_best = the sources on the rows between them
-      const between = k > best ? P[k] - P[best] : P[best] - P[k], sb = Math.abs(k > best ? S[k] - S[best] : S[best] - S[k]);
-      const gap = Math.abs((N[k] - N[best]) - (k > best ? between : -between));
-      const tol = 10 * (res(k) + res(best) + sb) + eps * (Math.abs(P[k]) + Math.abs(P[best]));
+      if (k === best) continue;
+      const lo = Math.min(k, best), hi = Math.max(k, best), [p, mag, dr] = span(lo + 1, hi); // N_hi − N_lo: the sources on rows lo+1 … hi
+      const gap = Math.abs((N[hi] - N[lo]) - p), tol = 10 * (res(k) + res(best) + dr) + eps * mag;
       if (opts.traceCuts) opts.traceCuts({ k, best, N: N[k], Nbest: N[best], sigma: sigma[k], sigmaBest: sigma[best], gap, tol });
-      if (!(gap <= tol)) {
-        return `the flux of ${L.keys[chain.rows[0]]}'s stretch isn't one flux at the converged rows: ${N[best].toExponential(3)} at its best-resolved cut, ${N[k].toExponential(3)} at another, the sources between them ${(k > best ? between : -between).toExponential(3)} mol/(m²·s). ` +
-          'A part of the device only leaks reach (an island) sits wherever the start left it; solving it is not in the slice';
+      if (!(gap <= tol)) return fail(`${N[k].toExponential(3)} at another, the sources between them ${(k > best ? p : -p).toExponential(3)}`);
+    }
+    const [pa, maga, dra] = span(0, best), [pb, magb, drb] = span(best + 1, m);
+    if (!(Math.abs(N[best] - pa) <= 10 * (res(best) + dra) + eps * maga)) return fail(`the sources upstream of it ${pa.toExponential(3)}`);
+    if (!(Math.abs(N[best] + pb) <= 10 * (res(best) + drb) + eps * magb)) return fail(`the sources downstream of it, to the stretch's end, ${(-pb).toExponential(3)}`);
+  }
+  return null;
+}
+
+// Per process (a reaction's channels wherever they run, a terminal's exchanges of one species:
+// driveFacts' groups), each conserved combination w of every other column changes at exactly
+// Σ (w·col_c)·r_c over the process's own channels, which a steady state must make zero. Judged
+// against those terms' own gross and their own drift, so a fast column elsewhere in the stretch
+// (which w cancels) can't cover a slow one: the settle review's N7, a reaction too slow to
+// resolve beside a fast partner in its stretch, where the stretch's balance passed under the
+// partner's drift with every node consuming B.
+function groupBalance(model, u, ws, delta, opts, drive) {
+  for (const group of drive.groups) {
+    if (!group.combinations.length) continue;
+    const rates = group.members.map(({ channel: c }) => rateOf(c, u, ws)), drifts = group.members.map(({ channel: c }) => drift(c, ws, delta));
+    for (const coefficients of group.combinations) {
+      let sum = 0, size = 0, floor = 0;
+      coefficients.forEach((v, k) => { sum += v * rates[k]; size += Math.abs(v * rates[k]); floor += Math.abs(v) * drifts[k]; });
+      if (!(Math.abs(sum) <= opts.kirchhoffTol * size + 10 * floor)) {
+        const c = group.members[0].channel;
+        const what = group.key.startsWith('reaction') ? 'the reaction' : group.key.startsWith('exchange') ? 'the supply' : 'the process';
+        return `${what} of ${c.record} › ${c.id} (with its ${group.members.length - 1} like it) doesn't come to rest at the converged rows: a combination only it changes moves at ${sum.toExponential(3)} of ${size.toExponential(3)} mol/(m²·s). ` +
+          'A mode too slow for each row\'s test to see (a reaction too slow to resolve, a part only leaks reach)';
       }
     }
   }
@@ -409,7 +445,7 @@ export function newton(model, start, controls, options = {}) {
       if (bad) return { ok: false, reason: `the balance ${bad.row}, replaced by its conservation law, doesn't telescope at the solution: residual ${bad.F}, allowed ${bad.limit}`, diagnostics };
       // every identity, each judged (none hides behind another: a careful check behind a cheap one
       // is reached, and its verdict reported, whichever refuses first)
-      const identities = { kirchhoff: kirchhoff(model, u, ws, delta, opts), stretches: stretchBalance(model, u, ws, delta, opts), cuts: cuts(model, u, ws, delta, opts) };
+      const identities = { kirchhoff: kirchhoff(model, u, ws, delta, opts), stretches: stretchBalance(model, u, ws, delta, opts) ?? groupBalance(model, u, ws, delta, opts, drive), cuts: cuts(model, u, ws, delta, opts) };
       diagnostics.identities = identities;
       const k = identities.kirchhoff ?? identities.stretches ?? identities.cuts;
       if (k && opts.identities !== false) return { ok: false, reason: k, diagnostics };
@@ -469,8 +505,19 @@ export function solve(model, state, controls = {}, options = {}) {
   if (warm?.ok) return warm;
   // cold, holding what the state held where there is one (its laws' targets: a closed salt's
   // inventory must not fall back to its c0 because a warm start failed)
+  // (a start the slice can't make is a reason, not a throw)
   const cold = (V) => ({ ...coldStart(model, V), ...(state && { targets: state.targets }) });
-  let result = newton(model, cold(Vhat), controls, options);
+  const attempt = (V, c, o) => {
+    let start;
+    try {
+      start = cold(V);
+    } catch (error) {
+      if (error.name !== 'StartError') throw error;
+      return { ok: false, reason: `the cold start: ${error.message}`, diagnostics: {} };
+    }
+    return newton(model, start, c, o);
+  };
+  let result = attempt(Vhat, controls, options);
   if (result.ok) return result;
   if (warm) result = { ...result, reason: `from the state: ${warm.reason}; cold: ${result.reason}` };
   // a ramp from equilibrium: every terminal at the first's voltage, then toward the controls
@@ -478,7 +525,7 @@ export function solve(model, state, controls = {}, options = {}) {
   if (V.every((v) => v === V[0])) return result;
   const at = (f) => ({ V: Object.fromEntries(model.terminals.map((t, k) => [t.name, V[0] + f * (V[k] - V[0])])) });
   const first = at(0);
-  let base = newton(model, cold(vhat(model, first)), first, options);
+  let base = attempt(vhat(model, first), first, options);
   if (!base.ok) return { ...result, reason: `${result.reason}; and from equilibrium: ${base.reason}` };
   let f = 0, step = 0.125, steps = 0;
   while (f < 1) {
