@@ -16,10 +16,14 @@ export const pairResolution = 64 * Number.EPSILON * Number.EPSILON;
 // linear solve takes these floors as its per-row atol, so its ok means "within Newton's own test"
 // row by row; its own floor (2ε of a row's undifferenced terms) covers only the rounding of the
 // linear system's terms, which for a row of one multiplier at 0 is no floor at all.
+// (its two scratch arrays are the layout's, made once: floors is called every Newton iteration)
+const scratch = new WeakMap();
 export function floors(L, ws, opts, out) {
-  const own = new Float64Array(L.n);
+  let s = scratch.get(L);
+  if (!s) scratch.set(L, (s = { own: new Float64Array(L.n), lent: new Float64Array(L.n) }));
+  const { own, lent } = s;
   for (let r = 0; r < L.n; r++) own[r] = rowFloor(ws.scale[r], ws.rowJ[r], opts.rtol, opts.atolRT);
-  const lent = new Float64Array(L.n).fill(Infinity);
+  lent.fill(Infinity);
   for (const c of L.channels) {
     if (c.slot < 0 || c.law || c.rows.length < 2) continue;
     for (let j = 0; j < c.rows.length; j++) {

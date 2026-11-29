@@ -413,17 +413,19 @@ export function branch(model, state, options = {}) {
   // τ_p·(p − p̂) = 0 (x̂, p̂ the predictor; differences in difference form). From (u, uLo, p).
   // Converged as Newton's own test: every row at its floor, the laws, and the correction below
   // stepTol thermal units in every potential and in V̂. Returns { u, uLo, p, iterations } or a reason.
+  // (its trial state and law residuals: the trace's, made once; correct() is never re-entered. The
+  // state it returns is its own, made by correctorState)
+  const tu = new Float64Array(n), tuLo = new Float64Array(n), lawRes = new Float64Array(laws.length);
+  const correctorState = (u0, uLo0) => [Float64Array.from(u0), Float64Array.from(uLo0)];
   function correct(u0, uLo0, pStart, tau, tauP, base, sigma, polish = true) {
-    const u = Float64Array.from(u0), uLo = Float64Array.from(uLo0);
+    const [u, uLo] = correctorState(u0, uLo0);
     let p = pStart;
-    const lawRes = new Float64Array(laws.length);
     // the arclength residual at (u, uLo, p): Σ W τ_k ((u−uB) + (uLo−uBLo) − σ τ_k) + τ_p (p − pB − σ τ_p)
     const arc = () => {
       let s = 0;
       for (const k of potentials) s += tau[k] * ((u[k] - base.u[k]) + (uLo[k] - base.uLo[k]) - sigma * tau[k]);
       return W * s + WP * tauP * ((p - base.p) - sigma * tauP);
     };
-    const tu = new Float64Array(n), tuLo = new Float64Array(n);
     for (let it = 0; it < opts.maxCorrector; it++) {
       diagnostics.corrector++;
       let entry = at(u, uLo, p);
@@ -448,12 +450,15 @@ export function branch(model, state, options = {}) {
         // steady.js's identities at the point, against this last correction: what certifies a
         // point where the fixed-drive Jacobian is singular (beside or at a fold)
         at(u, uLo, p, false);
-        const identities = identitiesAt(model, u, ws, Float64Array.from(delta.subarray(0, n)), { rtol: opts.rtol, atolRT: opts.atolRT, lawTol: opts.lawTol, stepTol: opts.stepTol }, drive);
+        const last = (entry.lastDelta ??= new Float64Array(n)); // (the plan's buffer)
+        last.set(delta.subarray(0, n));
+        const identities = identitiesAt(model, u, ws, last, { rtol: opts.rtol, atolRT: opts.atolRT, lawTol: opts.lawTol, stepTol: opts.stepTol }, drive);
         return { u, uLo, p, iterations: it, identities };
       }
       // damped: no potential moves more than maxStep thermal units, then Deuflhard's test
       let lambda = Math.min(1, 10 / size), accepted = false;
-      const d = Float64Array.from(delta), factored = entry;
+      const d = (entry.step ??= new Float64Array(delta.length)), factored = entry; // (the step in hand, the plan's buffer)
+      d.set(delta);
       for (let tries = 0; tries < 6; tries++, lambda /= 2) {
         tu.set(u); tuLo.set(uLo);
         addToState(tu, tuLo, d.subarray(0, n), lambda);

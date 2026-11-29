@@ -309,9 +309,13 @@ function lawSlopes(laws, ws) {
 const vhat = (model, controls) => model.driveSample(controls);
 
 // Residuals against their tolerances: the worst row, the laws' residuals, and whether all pass.
+// (its limits are the layout's scratch, made once; its law residuals are its own, kept by the caller)
+const measureScratch = new WeakMap(), measureTwo = new Float64Array(2);
 function measure(model, ws, laws, targets, replaced, opts) {
-  const L = model.layout, { F, scale } = ws, two = new Float64Array(2);
-  const limits = floors(L, ws, opts, new Float64Array(L.n));
+  const L = model.layout, { F, scale } = ws, two = measureTwo;
+  let limits = measureScratch.get(L);
+  if (!limits) measureScratch.set(L, (limits = new Float64Array(L.n)));
+  floors(L, ws, opts, limits);
   let worst = { ratio: 0 }, ok = true;
   for (let r = 0; r < L.n; r++) {
     if (replaced.has(r)) continue;
@@ -729,7 +733,7 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
   const diagnostics = { iterations: 0, factorizations: 0, refinementSteps: 0, dampedSteps: 0, laws: laws.length, history: [] };
   let rhs = new Float64Array(plan.size), delta = new Float64Array(plan.size), atol = new Float64Array(plan.size);
   let simplified = new Float64Array(plan.size);
-  const tu = new Float64Array(L.n), tuLo = new Float64Array(L.n);
+  const tu = new Float64Array(L.n), tuLo = new Float64Array(L.n), negF = new Float64Array(L.n); // (−F, packed each iteration)
   // the natural norm: the largest change of a potential, in thermal units
   const norm = (v) => {
     let big = 0;
@@ -766,7 +770,7 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
     let y = L.n + (border?.fixed.length ?? 0);
     laws.forEach((law, j) => { atol[law.local ? law.row : y++] = opts.lawTol * Math.abs(targets[j]); });
     if (border) border.pack(ws, u, uLo, m.lawResidual, rhs, opts, atol);
-    else plan.packRhs(ws.F.map((v) => -v), m.lawResidual, rhs);
+    else { for (let r = 0; r < L.n; r++) negF[r] = -ws.F[r]; plan.packRhs(negF, m.lawResidual, rhs); }
     const solved = direction(op, rhs, delta, atol, opts, it === 0 ? 'report' : false);
     const probeFailed = it === 0 && op.diagnostics.probed === 'failed';
     if (it === 0) diagnostics.matrix = probeFailed ? FAILED_PROBE : 'regular';
@@ -841,7 +845,7 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
       // the factorization already made, must shrink. Affine-invariant: no row scaling decides it,
       // so a slow mode under stiff ones (a reaction beside fast diffusion) is measured as a level.
       if (border) border.pack(trial, tu, tuLo, tm.lawResidual, rhs);
-      else plan.packRhs(trial.F.map((v) => -v), tm.lawResidual, rhs);
+      else { for (let r = 0; r < L.n; r++) negF[r] = -trial.F[r]; plan.packRhs(negF, tm.lawResidual, rhs); }
       const ok = direction(op, rhs, simplified, atol, opts);
       theta = typeof ok === 'string' ? Infinity : norm(simplified) / size;
       if (opts.trace) opts.trace({ it, lambda, theta, worst: tm.worst, delta });
