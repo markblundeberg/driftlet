@@ -112,7 +112,9 @@ function readout(device, state, steady) {
   const V = Object.fromEntries(Object.entries(sol.terminals).map(([k, t]) => [k, t.V]));
   const data = {
     x: sol.x, region: sol.region, phi: sol.phi, mu: sol.mu, time: 0, steady,
-    terminalVoltage: V.right - V.left, terminals: sol.terminals, charge,
+    terminalVoltage: V.right - V.left, charge,
+    // (1.x's shape: each terminal's V and current; src2's terminal charge is not a 1.x readout)
+    terminals: Object.fromEntries(Object.entries(sol.terminals).map(([k, t]) => [k, { V: t.V, current: t.current }])),
   };
   data.conservation = conservation(device, sol);
   return {
