@@ -666,6 +666,15 @@ one when this list is worth it.
   the idiom).
 - With any rename: an optional `version` field in definitions, and errors that name the renames
   ("`foo` became `bar` in 2.0"), since agents copy old definitions long after the API moves on.
+- **src2 steady: a slow mode behind a barrier inside one stretch passes.** The slow-process
+  identity (`slowGroups`) judges classes per stretch, and a stretch runs through any barrier. Two
+  films with a middle layer where B and C sit at μ° + 60 RT, A held at both contacts, A ⇌ B and
+  A ⇌ C slow (1e-18 s⁻¹) in film 1 and fast in film 3, B ⇌ C fast in both: film 1's B and C stay
+  at the cold start's level, 0.156 to 1.6 RT from the steady state, and `solve` returns ok (16 of
+  48 such cells at 60 RT, as on ad76201's steady.js); a start elsewhere gives a second "steady"
+  state at the same controls. The fix is to split stretches at slow transfers (a stretch a pool of
+  sub-stretches by the same union-find, the transfers as classes). Reproduction:
+  test2/solve.test.js, "a slow mode behind a barrier" (a todo test).
 
 ### The shape: simpler and harder to break
 

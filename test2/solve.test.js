@@ -909,3 +909,84 @@ test('a reaction slow in one film and fast in another: its slow mode judged wher
   for (let i = 0; i < x.length; i++) if (x[i] <= 1e-7 && Number.isFinite(s.mu.B[i])) { num += vol[i] * Math.exp(s.mu.A[i] / RT); den += vol[i]; }
   for (let i = 0; i < x.length; i++) if (x[i] <= 1e-7 && Number.isFinite(s.mu.B[i])) assert.ok(Math.abs(s.mu.B[i] / RT - Math.log(num / den)) < 1e-3, `B at ${x[i]}: ${s.mu.B[i] / RT} for ${Math.log(num / den)}`);
 });
+
+// The re-check of round 3 (2.0/branch-recheck3): the slow test's splits and its exact pools.
+const recheck3 = async () => {
+  const { compile } = await import('../src2/compile.js');
+  const { solve } = await import('../src2/steady.js');
+  const { solution } = await import('../src2/readout.js');
+  const { massAction } = await import('../src2/constitutive.js');
+  const RT = 8.31446261815324 * 298.15, sp = { D: 1e-9, mu0: 0, cRef: 1000 }, fixed = { D: 0, mu0: 0, cRef: 1000 };
+  const held = (mu) => ({ V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: mu * RT } } });
+  const truthB = Math.log((Math.exp(-5) + Math.exp(-7)) / 2); // B = C = ln of A's mean activity
+  return { compile, solve, solution, massAction, RT, sp, fixed, held, truthB };
+};
+
+test('a gapless spectrum still splits: twelve unrelated sealed pairs 99× apart don\'t switch the slow test off', async () => {
+  // The two-slow cell (A held, A ⇌ B and A ⇌ C at 1e-24, B ⇌ C at 1, B and C sealed) beside
+  // twelve pairs D_j ⇌ E_j at rest, their rates 99× apart from 1e-22 up: with splits only at
+  // 100× gaps there were none, nothing was judged, and B and C were ok 0.566 RT off; at 101× refused.
+  const { compile, solve, solution, RT, sp, held, truthB } = await recheck3();
+  const filler = (k1, k2, step, nf) => {
+    const names = ['A', 'B', 'C'], rx = [['A = B', k1], ['A = C', k1], ['B = C', k2]];
+    for (let j = 0; j < nf; j++) { names.push('D' + j, 'E' + j); rx.push([`D${j} = E${j}`, k1 * step ** (j + 1)]); }
+    return { T: 298.15, species: names.map((name) => ({ name, z: 0 })), materials: { film: { epsr: 10, species: Object.fromEntries(names.map((q) => [q, sp])) } },
+      regions: [{ material: 'film', length: 1e-7, c0: Object.fromEntries(names.map((q) => [q, q === 'A' ? 1 : 0.5])) }],
+      bulkReactions: rx.map(([equation, k]) => ({ equation, kf: { film: k } })), contacts: { left: held(-5), right: held(-7) } };
+  };
+  for (const step of [99, 101, 50]) {
+    const r = solve(compile(filler(1e-24, 1, step, 12)), null, {});
+    assert.equal(r.ok, false, `step ${step}: ok`);
+  }
+  // resolvable, with the fillers: right
+  const m = compile(filler(1e-6, 1, 10, 5)), r = solve(m, null, {});
+  assert.ok(r.ok, r.reason);
+  const i = m.x.length >> 1, s = solution(m, r.state);
+  assert.ok(Math.abs(s.mu.B[i] / RT - truthB) < 2e-3, `${s.mu.B[i] / RT}`);
+});
+
+test('a general pool past the exact basis\'s size refuses, never passes unjudged (61 and 62 cells, and 300)', async () => {
+  // the two-slow cell plus B ⇌ 2Z at every node (Z immobile, a record with the massAction law):
+  // the fast classes join B, C and every Z into one closed pool with a 1:2 column. Past 64
+  // stretches the pool was skipped in silence: ok and 0.566 RT off at 62 cells.
+  const { compile, solve, solution, massAction, RT, sp, fixed, held, truthB } = await recheck3();
+  const run = (cells, k1) => {
+    const h = 1e-7 / cells;
+    const def = { T: 298.15, species: ['A', 'B', 'C', 'Z'].map((name) => ({ name, z: 0 })), materials: { film: { epsr: 10, species: { A: sp, B: sp, C: sp, Z: fixed } } },
+      regions: [{ material: 'film', length: 1e-7, c0: { A: 1, B: 0.5, C: 0.5, Z: 1000 * Math.exp(-2.5) }, grid: { hmin: h, hmax: h } }],
+      bulkReactions: [['A = B', k1], ['A = C', k1], ['B = C', 1]].map(([equation, k]) => ({ equation, kf: { film: k } })), contacts: { left: held(-5), right: held(-7) } };
+    const records = (recs, { grid }) => {
+      const channels = [];
+      for (let g = 0; g < grid.x.length; g++) channels.push({ id: `dimer@${g}`, carries: 'species', nu: [[`eta@${g}:1`, -1], [`eta@${g}:3`, 2]], support: [[g, grid.vol[g]]], law: massAction, params: [grid.vol[g] * 1000, 1],
+        inputs: [{ activities: [[`amount@${g}:1`, 1]] }, { terms: [[`eta@${g}:1`, 1], [`eta@${g}:3`, -2]], constant: 0, drive: [], refs: [] }] });
+      recs.push({ id: 'dimer', unknowns: [], channels, stores: [], holds: [], ties: [] });
+      return recs;
+    };
+    const m = compile(def, { records });
+    return { m, r: solve(m, null, {}) };
+  };
+  for (const cells of [61, 62]) {
+    const { r } = run(cells, 1e-24);
+    assert.equal(r.ok, false, `${cells} cells: ok`);
+    const { m, r: good } = run(cells, 1e-6);
+    assert.ok(good.ok, `${cells} cells, resolvable: ${good.reason}`);
+    assert.ok(Math.abs(solution(m, good.state).mu.B[m.x.length >> 1] / RT - truthB) < 1e-6);
+  }
+  // past the exact basis's limit (256 stretches): refused, saying so
+  const { r: big } = run(300, 1e-6);
+  assert.equal(big.ok, false);
+  assert.match(big.reason, /beyond the slow-mode check's exact basis/);
+});
+
+test('a slow mode behind a barrier inside one stretch is refused (not yet: ROADMAP 2.0)', { todo: 'slowGroups judges per stretch, and a stretch runs through the barrier' }, async () => {
+  // film1 | barrier | film3: B and C present in the barrier at μ° + 60 RT, so each is one stretch
+  // across the device; A ⇌ B and A ⇌ C at 1e-18 in film 1 and 1 in film 3, B ⇌ C at 1. Film 1's
+  // B and C stay frozen at the cold start's −5 RT (the steady state: about −5.16) and solve says ok.
+  const { compile, solve, RT, sp, held } = await recheck3();
+  const H = 60, full = { epsr: 10, species: { A: sp, B: sp, C: sp } }, c0 = { A: 1, B: 0.5, C: 0.5 }, up = { ...sp, mu0: H * RT }, cb = 0.5 * Math.exp(-H);
+  const def = { T: 298.15, species: ['A', 'B', 'C'].map((name) => ({ name, z: 0 })), materials: { film1: full, barrier: { epsr: 10, species: { A: sp, B: up, C: up } }, film3: full },
+    regions: [{ material: 'film1', length: 1e-7, c0 }, { material: 'barrier', length: 1e-7, c0: { A: 1, B: cb, C: cb } }, { material: 'film3', length: 1e-7, c0 }], interfaces: Array(2).fill({ dipole: 0 }),
+    bulkReactions: [['A = B', 1e-18, 1], ['A = C', 1e-18, 1], ['B = C', 1, 1]].map(([equation, a, b]) => ({ equation, kf: { film1: a, film3: b } })), contacts: { left: held(-5), right: held(-7) } };
+  const r = solve(compile(def), null, {});
+  assert.equal(r.ok, false, 'ok with film 1 frozen');
+});

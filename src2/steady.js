@@ -412,13 +412,15 @@ function groupBalance(model, u, ws, delta, opts, drive) {
 // conductance the sum of theirs (Σ |∂rate/∂level| over each channel's inputs; a multiplier's is
 // ∞), so a reaction slow in one film and fast in another is two classes, each judged at its own
 // place. The classes are split into slow and fast at every gap of more than 100× between their
-// sorted conductances (within a band of 100× the fast ones' level reach, atolRT of their
-// conductance, hides no affinity above 1e-11 RT of a slow one). At each split the fast classes
+// sorted conductances, and through a run without one at least every 100× (a ladder up from the
+// slowest), and below any ideal link (within a band of 100× the fast ones' level reach, atolRT
+// of their conductance, hides no affinity above 1e-11 RT of a slow one; any split gives an
+// identity a steady state satisfies, so more splits refuse nothing that is steady). At each split the fast classes
 // conserve the combinations w with w·col = 0: a fast transfer (−a on one stretch, +a on another)
 // joins its two stretches into one pool, a fast class with one end (a source, an exchange with a
 // held terminal, whose voltage is free) opens its pool, and any other fast class leaves its pool
-// to an exact null space of that pool's own rows (pools of up to 64 stretches; larger ones are
-// left open and counted in diagnostics). Each closed pool's combination (weight 1 on its
+// to an exact null space of that pool's own rows (pools of up to MAX_POOL stretches; a larger one
+// refuses the state, with that as its reason). Each closed pool's combination (weight 1 on its
 // stretches, or the exact basis) changes at Σ (w·col)·r over the slow classes alone, which a
 // steady state must make zero, judged against those slow terms' gross and their own drift and
 // level reach: a fast class never enters it, so its reach can't cover a slow mode.
@@ -427,7 +429,14 @@ function groupBalance(model, u, ws, delta, opts, drive) {
 // cold review's two-slow cells: 6 wrong of 45 on ad76201's steady.js, 9 on 61ba3a8); and, being
 // local, a film where the A reactions are slow beside one where they are fast (the re-check's
 // two-film cell: 34 wrong of 126 when the classes were whole processes summed over the grid).
-// Cost: linear in the classes and stretches per split (union-find), and at most ~15 splits.
+// What it does not see: "local" is per stretch, and a stretch runs through any barrier. A slow
+// mode behind a barrier inside one stretch (B and C present in a middle layer at μ° + 60 RT, the
+// A reactions slow on one side and fast on the other: one class, film 3's conductance) stays
+// frozen at its start and passes (the re-check's s4-barrier.mjs: 16 of 48 at H = 60, as on the
+// base; ROADMAP 2.0). Splitting stretches at slow transfers is the fix, not yet made.
+// Cost: linear in the classes and stretches per split (union-find); splits about one per 100× of
+// the conductances' range.
+const MAX_POOL = 256, basisCache = new WeakMap();
 function slowGroups(model, u, ws, delta, opts, drive) {
   const L = model.layout, D = model.facts, rows = D.ns + D.nt, groups = drive.groups;
   const classes = new Map();
@@ -451,8 +460,16 @@ function slowGroups(model, u, ws, delta, opts, drive) {
     }
   }
   const sorted = [...new Set(list.map((c) => c.g).filter(Number.isFinite))].sort((a, b) => a - b);
+  // the splits: at every gap of more than 100×, and through a run with no such gap at least every
+  // 100× (a ladder from the slowest class up), so classes filling the decades between a slow pair
+  // and its fast partner, unrelated chemistry included, can't leave the pair unjudged (the
+  // re-check's filler cell: twelve sealed pairs 99× apart, B and C 0.566 RT off and ok); and one
+  // below any ideal link (a class at ∞), which every finite class is then slower than
   const levels = [];
-  for (let k = 0; k + 1 < sorted.length; k++) if (sorted[k + 1] > 100 * sorted[k]) levels.push(sorted[k]);
+  for (let k = 0, anchor = sorted[0]; k + 1 < sorted.length; k++) {
+    if (sorted[k + 1] > 100 * anchor) { levels.push(sorted[k]); anchor = sorted[k + 1]; }
+  }
+  if (sorted.length && list.some((c) => c.g === Infinity) && levels.at(-1) !== sorted.at(-1)) levels.push(sorted.at(-1));
   const parent = new Int32Array(rows), open = new Uint8Array(rows), general = new Uint8Array(rows);
   const find = (a) => { while (parent[a] !== a) a = parent[a] = parent[parent[a]]; return a; };
   for (const t of levels) {
@@ -490,10 +507,16 @@ function slowGroups(model, u, ws, delta, opts, drive) {
     for (const [q, cs] of touching) {
       const rs = [];
       for (let r = 0; r < rows; r++) if (find(r) === q) rs.push(r);
-      if (rs.length > 64) { slowGroups.skipped = (slowGroups.skipped ?? 0) + 1; continue; }
+      // (beyond MAX_POOL stretches the exact basis is not computed, and the state is refused: a
+      // skipped pool was a silent hole, the re-check's 62-cell cell ok and 0.566 RT off)
+      if (rs.length > MAX_POOL) return `a pool of ${rs.length} stretches joined by a fast process of general stoichiometry is beyond the slow-mode check's exact basis (at most ${MAX_POOL}): its slow processes can't be judged, so the state isn't certified`;
       const index = new Map(rs.map((r, k) => [r, k])), cols = fast.filter((c) => index.has(c.col[0][0]));
-      const B = rs.map((r) => (cols.length ? cols.map((c) => c.col.find(([x]) => x === r)?.[1] ?? 0) : [0]));
-      for (const wv of leftNullSpace(B)) {
+      // (the basis depends only on which classes are fast in this pool: cached per model)
+      const key = rs.join(',') + '|' + cols.map((c) => c.key + '@' + c.col.map(([r, v]) => r + ':' + v).join(' ')).join(';');
+      let cache = basisCache.get(model);
+      if (!cache) basisCache.set(model, (cache = new Map()));
+      if (!cache.has(key)) cache.set(key, leftNullSpace(rs.map((r) => (cols.length ? cols.map((c) => c.col.find(([x]) => x === r)?.[1] ?? 0) : [0]))));
+      for (const wv of cache.get(key)) {
         let sum = 0, size = 0, floor = 0;
         for (const c of cs) {
           let v = 0;
