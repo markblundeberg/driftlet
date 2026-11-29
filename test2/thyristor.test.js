@@ -1,6 +1,12 @@
 // A thyristor's S (Wave 2A, A3): a pnpn with SRH (recombination-fixtures' thyristor, on its ×2
 // grid, 238 nodes), its folds located by branch and checked against 1.26 on the same grid.
 //
+// The S is the model's, not the grid's: on grids ×2 … /8 (238 to 2234 nodes; 2.0 and 1.26 alike,
+// to 3e-8 in V on each) breakover runs 10.673, 11.141, 11.271, 11.243, 11.247 V and the holding
+// point 0.457035 … 0.457484 V (~/.cache/driftlet-claude/2.0/recombination/REPORT.md). This grid's
+// folds are its own discrete answers: breakover 5% below the resolved ~11.245 V, the holding
+// point 1e-3 below ~0.45748 V.
+//
 // The S is current-controlled: V(I) is single-valued, so a trace in current passes it as ordinary
 // points, and its folds are in V: the holding point (the on-state's lowest V) and breakover (the
 // blocking leg's highest). Held at a voltage, the on-state and the blocking leg are stable and the
