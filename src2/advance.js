@@ -161,7 +161,10 @@ export function advance(model, state, drive = {}, options = {}) {
         error = Math.max(error, Math.abs(eqn.current[k] - coarseI[k]) / (opts.currentAtol + opts.rtol * size || Number.MIN_VALUE));
       }
     }
-    return error;
+    // For equal half steps the BE endpoint difference is half the coarse local
+    // error. The smooth BDF2 cubic defect gives a smaller multiplier for ratios
+    // up to two. Use the conservative factor for both methods and for readouts.
+    return 2 * error;
   }
 
   let edge = edges[0] === t0 ? 1 : 0, atBreakpoint = edges[0] === t0 || !!state?.atBreakpoint;
@@ -233,8 +236,11 @@ export function advance(model, state, drive = {}, options = {}) {
       }
     }
     if (!fixed) {
-      const grow = error < 0.125 ? 2 : error < 0.5 ? 1.25 : 1;
-      step = Math.min(opts.maxStep, h * grow);
+      const inverseError = 1 / error;
+      const ratio = useOlder ? Math.cbrt(inverseError) : Math.sqrt(inverseError);
+      // Target the interior of the error limit so small changes in the next defect
+      // do not repeatedly send an otherwise smooth trajectory through rejection.
+      step = Math.min(opts.maxStep, Math.max(opts.minStep, h * Math.max(0.5, Math.min(2, 0.75 * ratio))));
     }
   }
 

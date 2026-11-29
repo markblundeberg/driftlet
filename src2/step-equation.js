@@ -252,8 +252,9 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       netGross += Math.abs(supply[t]) + Math.abs(dq);
       current[t] = FARADAY * through / h;
       displacement[t] = FARADAY * dq / h;
-      supply[t] *= FARADAY / h;
-      if (!Number.isFinite(current[t])) return 'a terminal current overflows';
+      supply[t] = FARADAY * supply[t] / h;
+      if (!Number.isFinite(current[t]) || !Number.isFinite(displacement[t]) ||
+        !Number.isFinite(supply[t])) return 'a terminal current overflows';
     }
     if (!(Math.abs(supplied - mobile) <= opts.balanceTol * (exchangeGross + mobileGross)
       + 10 * (mobileDrift + supplyDrift) + Number.MIN_VALUE)) return 'Kirchhoff does not balance the free boxes and terminal supplies';

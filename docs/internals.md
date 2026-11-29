@@ -64,6 +64,34 @@ The package entry points still load `src/`.
   singular operator cannot satisfy, and moves the slot `A⁻¹B` amplifies most into the border
   when that fails. Forward, transpose and adjoint solves share those factors.
 
+### Transients on the slice
+
+`src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.
+The step equation uses a stable finite change of each store from `storage.js`. For a dilute
+species the change is the old amount times `expm1` of the change in its reduced activity.
+Only the Jacobian uses the storage derivative. `step-equation.js` applies the time formula to
+continuity rows and retains the algebraic equations in their own units. It checks conservation,
+Kirchhoff, stretch and process budgets, and flux cuts before accepting a step.
+
+A cold call solves Gauss, ties, and independent initial storage together in `step-start.js`.
+An ideal species link preserves the combined initial amount at its endpoints during this
+projection. A held contact's species supply includes its half-cell storage change. Both
+capacitive plate stores and Gauss readbacks contribute displacement current.
+
+A drive callback returns `{ V: { left, right } }` with voltages in volts. Give each kink and jump
+in `breakpoints` and use `drive(t, 'left')` and `drive(t, 'right')` for the two limits of a jump.
+The method restarts at an edge. The first post-jump step includes the charge impulse, and the
+next derivative uses history entirely on the new side. Fixed steps use `step` in seconds.
+Otherwise the driver compares a trial to two half steps, using the state and terminal currents.
+Use `maxStep` to resolve smooth drives whose variation could fall between samples. The last
+accepted step's currents are available on the returned state and through `src2/readout.js`.
+
+Without external work, BE dissipates the slice's convex free energy, including the electric
+field and the plate energy. BDF2 can increase ordinary free energy on an individual step.
+Ideal species ties at interior faces still use flux multipliers. A smooth diode ramp recovers
+full time order in face flux at a fixed observation time. The first step uses BE and its
+multiplier and displacement readouts have first-order accuracy there.
+
 ## From a definition to a solution
 
 - `src/device.js`: `normalizeDevice(def)` validates a plain definition and returns the

@@ -32,6 +32,7 @@ export function stepNewton(model, opts, diagnostics) {
   let worstRow = 0;
   function measure(eqn, x, out, floors) {
     evaluate(model, x.u, x.uLo, x.V, x.ws);
+    if (!x.ws.amount.every(Number.isFinite) || !x.ws.rate.every(Number.isFinite)) return Infinity;
     eqn.residual(x);
     let worst = 0;
     for (let r = 0; r < n; r++) {
