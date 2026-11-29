@@ -17,7 +17,12 @@
 //   step(dt) / advance(t1) run the transient driver for held voltages. A drive-only set retains
 //               the previously accepted sample. Time budgets, traces and regrid carry are
 //               outside this adapter's transient subset.
-//   impedance, stability and branch are refused.
+//   impedance(f, { terminal = 'right' }) as 1.x's: the steady state solved again (from the device's
+//               state, as solve()), then src2/impedance.js at ω = 2πf, Z in Ω·m² with current
+//               into the device, impedanceError each frequency's resolution (relative); a refused
+//               frequency refuses the call, which leaves the device as it was, and a measured
+//               one leaves it at that steady state. profiles aren't in the slice;
+//   stability and branch are refused.
 // After a refused call that would have changed 1.x's device, the rest of the scenario is refused
 // ("not run"), so no later call compares two different devices.
 // Every result carries context { temperature, currentArea: 1 } (planar only) and the checks the
@@ -25,6 +30,7 @@
 import { compile } from './src2/compile.js';
 import { solve } from './src2/steady.js';
 import { advance } from './src2/advance.js';
+import { impedance } from './src2/impedance.js';
 import { coldStart } from './src2/start.js';
 import { solution } from './src2/readout.js';
 import { magnitude } from './src2/assemble.js';
@@ -217,6 +223,37 @@ function doTime(device, kind, [end, opts = {}]) {
   return output;
 }
 
+function doImpedance(device, [frequencies, opts = {}]) {
+  if (device.pendingCarry) return refused('impedance: transient carry across a changed definition is not in the 2.0 slice');
+  if (opts === null || typeof opts !== 'object' || Object.keys(opts).some((k) => k !== 'terminal' && k !== 'profiles')) {
+    return refused(`impedance: unknown option ${JSON.stringify(Object.keys(opts ?? {}).find((k) => k !== 'terminal' && k !== 'profiles'))}`);
+  }
+  if (opts.profiles) return refused('impedance: profiles are not in the 2.0 slice');
+  const terminal = opts.terminal ?? 'right';
+  if (!Array.isArray(frequencies) || !frequencies.length || !frequencies.every((f) => typeof f === 'number' && Number.isFinite(f) && f >= 0)) {
+    return refused('impedance: frequencies must be a non-empty list of finite numbers ≥ 0 (Hz)');
+  }
+  if (!device.model.terminals.some((t) => t.name === terminal)) return refused(`impedance: no terminal ${JSON.stringify(terminal)}`);
+  // the steady state, solved again from the device's state (as 1.x does), kept only if Z is measured
+  const controls = controlsOf(device);
+  const steadyState = solve(device.model, device.state, controls);
+  if (!steadyState.ok) return refused(`impedance: the steady state did not converge: ${steadyState.reason}`);
+  const result = impedance(device.model, steadyState.state, { terminals: [terminal], omegas: frequencies.map((f) => 2 * Math.PI * f) });
+  if (!result.ok) {
+    const bad = result.points ? result.points.filter((p) => !p.ok).map((p) => `f = ${p.omega / (2 * Math.PI)} Hz: ${p.reason}`) : [result.reason];
+    return refused(`impedance: ${bad.join('; ')}`);
+  }
+  device.seeded ??= coldStart(device.model, Vhat(device)).seeded;
+  device.state = { ...steadyState.state, time: device.time };
+  device.solved = true;
+  device.references = null;
+  device.steadyAt = JSON.stringify(controls);
+  return {
+    status: 'ok', warnings: [], context: { temperature: device.model.T, currentArea: 1 },
+    data: { f: frequencies.slice(), Z: { re: Array.from(result.Z.re), im: Array.from(result.Z.im) }, impedanceError: result.points.map((p) => p.resolution) },
+  };
+}
+
 function doSet(device, patch) {
   if (!isPlainObject(patch)) return refused('set: the patch must be an object');
   let def = merge(device.def, patch);
@@ -266,7 +303,7 @@ const EXPECTED = new Set(['SliceError', 'CompileError', 'StartError']);
 // A call 1.x would have made that changes the device (a step, an advance, a set the slice can't
 // take) leaves this device behind it: every later call would compare a different device, so the
 // scenario stops there, as the replay stops at a refused constructor. Read-only analyses
-// (impedance, stability, branch) and refused solves change nothing in either tree.
+// (stability, branch), refused solves and refused impedances change nothing in either tree.
 const CHANGES = new Set(['step', 'advance', 'set']);
 
 export function call(device, kind, args) {
@@ -292,6 +329,7 @@ function run(device, kind, args) {
       return readout(device, { ...start, controls: controlsOf(device) }, false);
     }
     if (kind === 'set') return doSet(device, args[0]);
+    if (kind === 'impedance') return doImpedance(device, args);
     return refused(`${kind}(): not in the 2.0 slice`);
   } catch (error) {
     // a definition or start the slice can't take is a refusal; anything else is src2's own fault,
