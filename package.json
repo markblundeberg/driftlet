@@ -27,7 +27,7 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "test": "node --test",
+    "test": "node --expose-gc --test",
     "bench": "node bench/bench.js",
     "hard": "node bench/hard.js",
     "stress": "node bench/stress.js",
