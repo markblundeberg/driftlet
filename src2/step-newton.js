@@ -2,6 +2,7 @@
 // preallocated residuals, gross term magnitudes and potential sensitivities from one assembly,
 // and binds the linearization at that sample. Trial evaluations never overwrite the current
 // factor. A result is accepted only after both the row tests and the measured correction pass.
+import { countFactor } from './ladders.js';
 import { evaluate, workspace } from './assemble.js';
 import { addToState } from './kernels/state.js';
 import { rowFloor } from './row-floor.js';
@@ -75,6 +76,7 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
       try {
         op = eqn.bind(x);
         op.factor(factorOptions);
+        countFactor(op);
         diagnostics.factorizations++;
         const report = op.solve(rhs, delta, solveOptions);
         diagnostics.iterations++;

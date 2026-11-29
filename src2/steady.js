@@ -53,6 +53,7 @@ import { floors, rowFloor } from './row-floor.js';
 import { islandBorder, islandsOf } from './linear-analysis.js';
 import { form } from './forms.js';
 import { leftNullSpace } from './integer.js';
+import { ladders, countFactor } from './ladders.js';
 
 export { floors };
 
@@ -74,7 +75,9 @@ export function direction(op, rhs, out, atol, opts, probe = false) {
   let refused;
   for (const maxExchanges of [4, 1, 8, 16]) {
     try {
+      if (maxExchanges !== 4) ladders.steadyRetry++;
       op.factor({ probe, maxExchanges });
+      countFactor(op);
       refused = null;
       break;
     } catch (error) {
@@ -748,6 +751,7 @@ export function solve(model, state, controls = {}, options = {}) {
     const laws = lawsOf(model, model.drive(first), stateFacts(model.layout, model.facts, ws).amounts, ws.amount);
     if (!islandsOf(model.layout, ws, new Set(laws.map(law => law.row)), ISLAND_RATIO).length) return refusal;
     firstRefusal = refusal;
+    ladders.rampIsland++;
     retryAt = steps;
     step = 0.125;
   }

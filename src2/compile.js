@@ -21,6 +21,7 @@ import { normalize, SliceError } from './definition.js';
 import { records as featureRecords } from './features.js';
 import { layout, CompileError } from './layout.js';
 import { definitionFacts, driveFacts } from './facts.js';
+import { shareTies, interfaceBlocks } from './ties.js';
 
 export { SliceError, CompileError };
 
@@ -31,16 +32,23 @@ function hash(text) {
   return h.toString(16).padStart(8, '0');
 }
 
-export function compile(def, { records: rewrite, checkGauge = true } = {}) {
+// (the prototype's default for a forced test run: DRIFTLET_TIES=grouped|shared; Worker-safe)
+const envTies = typeof process !== 'undefined' ? process.env?.DRIFTLET_TIES : undefined;
+
+export function compile(def, { records: rewrite, checkGauge = true, ties = envTies ?? 'multipliers' } = {}) {
+  if (!['multipliers', 'grouped', 'shared'].includes(ties)) throw new RangeError(`compile: ties must be 'multipliers', 'grouped' or 'shared', got ${JSON.stringify(ties)}`);
   const spec = normalize(def);
   let recs = featureRecords(spec);
   if (rewrite) recs = rewrite(recs, spec);
   const { grid } = spec;
-  const blockOrder = [];
+  let blockOrder = [];
   for (let r = 0; r < spec.regions.length; r++) {
     for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) blockOrder.push(`n${g}`);
     if (r < spec.regions.length - 1) blockOrder.push(`f${r}`);
   }
+  let shared = [], kept = [];
+  if (ties === 'shared') ({ records: recs, ties: shared, kept } = shareTies(recs, spec));
+  if (ties !== 'multipliers') ({ records: recs, blockOrder } = interfaceBlocks(spec, recs, blockOrder));
   const terminals = ['left', 'right'].map((name) => ({ name, drive: 'V', V: spec.contacts[name].V }));
   const L = layout(recs, blockOrder, terminals, { checkGauge });
   const facts = definitionFacts(L);
@@ -53,7 +61,7 @@ export function compile(def, { records: rewrite, checkGauge = true } = {}) {
   const model = {
     // (the records too: two models of one definition whose records differ are two models)
     key: hash(JSON.stringify(def, plain) + JSON.stringify(recs, plain) + L.keys.join()),
-    native: !rewrite && checkGauge, spec, records: recs, layout: L, facts, terminals, x: grid.x, T: spec.T, RT: spec.RT, VT: spec.VT,
+    native: !rewrite && checkGauge, ties, sharedTies: shared, keptTies: kept, spec, records: recs, layout: L, facts, terminals, x: grid.x, T: spec.T, RT: spec.RT, VT: spec.VT,
     drive(controls = {}) {
       const kinds = Object.fromEntries(terminals.map((t) => [t.name, controls.kind?.[t.name] ?? 'V']));
       const k = JSON.stringify(kinds);

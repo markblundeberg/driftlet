@@ -219,7 +219,9 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
     return x;
   }
   // −Σν·level over a channel's endpoints, as a compiled input (held levels their holds').
-  const affinityOf = (c, where) => input({ terms: c.nu.map(([k, v]) => [k, -v]) }, `${where} (its affinity, −Σν·level)`);
+  // (affinityConstant: a shared tie's offset on an endpoint, ties.js: −Σν·offset over the
+  // endpoints read through an alias with one, a φ̂ across a face with a dipole)
+  const affinityOf = (c, where) => input({ terms: c.nu.map(([k, v]) => [k, -v]), constant: c.affinityConstant ?? 0 }, `${where} (its affinity, −Σν·level)`);
 
   // --- channels and stores, with their slope offsets
   let slopeCount = 0;

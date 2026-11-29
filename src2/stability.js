@@ -180,8 +180,11 @@ function search(p, shift, options, diagnostics, backedOffDC = false) {
     for (let i = 0; i < n; i++) if (rowM[i] !== 0) work.re[i] /= rowM[i];
     // M already removes one member of each infinite Jordan chain. Two more
     // applications also keep any roundoff in the algebraic seed out of the basis.
-    apply(work, out);
-    apply(out, work);
+    // (purify: false skips them, for the ties prototype's measurement only)
+    if (options.purify !== false) {
+      apply(work, out);
+      apply(out, work);
+    }
     out.re.set(work.re);
     if (complex) out.im.set(work.im);
   }

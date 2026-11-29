@@ -10,6 +10,7 @@
 import { evaluate, workspace } from './assemble.js';
 import { floors } from './row-floor.js';
 import { form } from './forms.js';
+import { ladders, countFactor } from './ladders.js';
 
 // Islands: sets of balance rows coupled strongly among themselves and only weakly to the rest (a
 // transistor's open base, an inversion layer fed by minority carriers through the bulk, a well
@@ -100,7 +101,10 @@ export function factorPencil(bind, { probe, maxExchanges }) {
   let first;
   for (const budget of new Set([maxExchanges, 1, 8, 16])) {
     try {
-      return bind().factor({ probe, maxExchanges: budget });
+      if (budget !== maxExchanges) ladders.pencilRetry++;
+      const op = bind().factor({ probe, maxExchanges: budget });
+      countFactor(op);
+      return op;
     } catch (error) {
       first ??= error;
     }
