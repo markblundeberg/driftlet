@@ -106,7 +106,8 @@
 // terminal's, nt×k per ω, index (q·nt + a)·k + b); Z (one driven terminal: 1/Y, Ω·m²; a zero
 // admittance has Z = Infinity + 0i); points[q] = { omega, ok, reason?, readAt, roundoff (the
 // reported reading's round-off over its current, the worst column's), spread (the readings'
-// largest disagreement over the current), solve: { steps, backward, forward, digitsLost } (the
+// largest disagreement beyond ten times their round-offs, over the current: what only the floor
+// let through, 0 where every reading agrees within its own round-off), solve: { steps, backward, forward, digitsLost } (the
 // worst column's) }; diagnostics: { laws, islands (each island's row count and pin), readings (the
 // name of each reading), readbacks (each column's readback current at every terminal, the same
 // layout as currents: the twin a Kirchhoff check reads), factorizations, refinementSteps,
@@ -599,7 +600,8 @@ export function impedance(model, state, options = {}) {
               `where ${readings[best].at} reads ${re.toExponential(6)} + ${im.toExponential(6)}i, ${gap.toExponential(2)} apart beyond what their round-off allows (${allowed.toExponential(2)})`;
             break;
           }
-          if (size > 0) worstSpread = Math.max(worstSpread, gap / size);
+          // (what only the floor allowed: the disagreement beyond ten times their round-offs)
+          if (size > 0) worstSpread = Math.max(worstSpread, Math.max(0, gap - 10 * (resolution[r] + res)) / size);
         }
         if (why) break;
         // an exact zero is an answer only at DC (a blocking port's readback is iω·δQ alone) or from a

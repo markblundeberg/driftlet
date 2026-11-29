@@ -242,6 +242,8 @@ test('a reverse-biased junction, drift and diffusion cancelling across its deple
   const G = dIdV(model, state, 'left', 1e-4);
   const r = Z(model, state, [0, 1e-6, 1, 1e6], { terminals: ['left'] });
   for (const q of [0, 1]) assert.ok(Math.abs(r.Y.re[q] / G - 1) < 1e-6, `ω ${r.omega[q]}: Re Y ${r.Y.re[q]} vs dI/dV ${G}`);
+  // (read with the rows' own coefficients the readings agree to rounding, where rounded ones left 1e-14)
+  for (const p of r.points) assert.equal(p.spread, 0, `ω ${p.omega}: the readings disagree beyond their round-offs by ${p.spread} of the current`);
 });
 
 // a current that crosses a reaction: A⁺ held at the left Stern electrode, B⁺ at the right, A⁺ ⇌ B⁺
@@ -360,9 +362,10 @@ test('converge or say why: a singular pencil refused, a bad request, a state tha
   // refused while its round-offs, estimates and not bounds, were 1e-24)
   {
     const j3 = steady(fx.diode({ NA: fx.perCm3(1e18), ND: fx.perCm3(1e18), L: 1e-6, Va: -3 }));
-    const r3 = Z(j3.model, j3.state, [0], { terminals: ['left'] });
+    // (and at 1e-6 rad/s, whose factor the first exchange budget leaves singular and another gives)
+    const r3 = Z(j3.model, j3.state, [0, 1e-6], { terminals: ['left'] });
     const G3 = dIdV(j3.model, j3.state, 'left', 1e-3);
-    assert.ok(Math.abs(r3.Y.re[0] / G3 - 1) < 1e-4, `−3 V: Y(0) ${r3.Y.re[0]} vs dI/dV ${G3}`);
+    for (const q of [0, 1]) assert.ok(Math.abs(r3.Y.re[q] / G3 - 1) < 1e-4, `−3 V, ω ${r3.omega[q]}: Y ${r3.Y.re[q]} vs dI/dV ${G3}`);
     assert.ok(r3.points[0].spread < 1e-8, `the readings' spread ${r3.points[0].spread}`);
   }
   // a current no reading resolves: the junction's at a looser currentTol passes, at an absurd one not
