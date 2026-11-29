@@ -13,9 +13,10 @@
 // a level held only by leaks, fails that and is solved all the same, its state then judged by the
 // identities below), scale δ so no potential moves more than maxStep thermal units, then halve
 // until Deuflhard's natural monotonicity test passes: the simplified correction K⁻¹F(x + λδ),
-// with the same factorization, shrinks to θ ≤ 1 − λ/4 of δ in the largest potential's change.
-// It is affine-invariant, so no row scaling decides a step (a residual merit Σ(F_r/J_r)² let
-// a slow reaction under fast diffusion look converged while the inventory moved 37% per step).
+// with the same factorization, shrinks to θ ≤ 1 − λ/4 of δ in the largest potential's change
+// (a λ too small for 1 − λ/4 to differ from 1 passes nothing: it would accept a step that moves
+// nothing). It is affine-invariant, so no row scaling decides a step (a residual merit Σ(F_r/J_r)²
+// let a slow reaction under fast diffusion look converged while the inventory moved 37% per step).
 // Converged: every row within rtol of the sum of its contributions' magnitudes, or within atolRT
 // thermal units of its sensitivity (no row's floor is zero: floors()), each law within lawTol of
 // its amount, and the Newton correction at that point below stepTol thermal units in every
@@ -424,8 +425,12 @@ export function newton(model, start, controls, options = {}) {
       plan.packRhs(trial.F.map((v) => -v), tm.lawResidual, rhs);
       const ok = direction(op, rhs, simplified, atol, opts);
       theta = typeof ok === 'string' ? Infinity : norm(simplified) / size;
-      if (opts.trace) opts.trace({ it, lambda, theta, worst: tm.worst });
-      if (theta <= 1 - lambda / 4) { accepted = true; break; }
+      if (opts.trace) opts.trace({ it, lambda, theta, worst: tm.worst, delta });
+      // (a step too small for 1 − λ/4 to differ from 1 can't show a contraction: it's no step. A
+      // slow mode's direction growing a hundredfold an iteration once passed here at λ 1e-300,
+      // its potentials' correction reaching 1e306 before the solve overflowed)
+      const bar = 1 - lambda / 4;
+      if (theta <= bar && bar < 1) { accepted = true; break; }
     }
     if (!accepted && !finite(trial)) { // (the smallest step tried, the state kept below)
       return { ok: false, reason: `every damped step at iteration ${it} overflows a rate or an amount (down to ${(lambda * 2).toExponential(1)} of the full one)`, diagnostics };

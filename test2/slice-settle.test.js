@@ -164,3 +164,12 @@ test('10b. no row has a zero floor: a balance fed only by a face\'s flux borrows
   assert.equal(opts.rtol * ws.scale[lRow] + opts.atolRT * ws.rowJ[lRow], 0, 'its own floor is zero');
   assert.equal(out[lRow], opts.rtol * ws.scale[rRow] + opts.atolRT * ws.rowJ[rRow], 'it borrows the mobile side\'s');
 });
+
+test('a step too small to show a contraction is a stall: the charged well at B = 100 refuses by name, not by overflowing', () => {
+  // (with no contact multipliers left, its flux slots stay put; its potentials' correction grew a
+  // hundredfold an iteration, every step passing 1 − λ/4 = 1 at λ down to 1e-306, until the
+  // linear solve overflowed at iteration 98)
+  const r = solve(compile(well(100)), null, {});
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^Newton stalled at iteration \d+: no step down to/);
+});
