@@ -3,6 +3,44 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
+## Unreleased
+
+- `step(dt, { method: 'bdf2' })` after a jump at a step's start (a `set()` of a drive, or a
+  waveform's edge) now reads the second step's current as the rate alone. BDF2 differenced
+  through each terminal's displacement and charge from before the jump, and spread
+  ω²/(1+ω) of the jump's charge over the second step: a resistor read 1.713e6 A/m² where σΔV/L
+  = 2.231e6, and a gate port over a dielectric −8.9e3 A/m² where nothing flows. The first step's
+  history entry is now the state just after the jump (a step of 1e-9 of its dt, solved when a
+  BDF2 step first needs it; backward Euler where it doesn't converge). The charge passed, and
+  Kirchhoff, are as they were. Not cured: a transient much faster than the steps (a pn diode's
+  junction, charging in a nanosecond, under 1 µs steps) still has its charge read into the
+  second step (docs/device.md, step()). Found by a cold review (Fable 5.2) of 2.0's time steps, 28 Nov; the fix and its test
+  (test/bdf2-jump.test.js) by a separate Claude Opus 5.5 session.
+- The steady solve's check for a reaction left off equilibrium where a participant can't move
+  (`stuckReactions()`, and the solution's warning) now takes a port to act on a species only at
+  the nodes laws.js's `portNodes` gives, where it counted every node of the port's window. An
+  immobile Y 1.6 RT off a frozen Y = Z, at a fringe node of an equilibrium port's window (in its
+  boxes, outside the nodes whose level it holds), converged with Y at 5 where the steady state has
+  1, and no warning; the same node 30 nm outside the window warned ("out of equilibrium by up to
+  41.6 mV"). Both now warn. Found by a research pass over the record of 1.18–1.25's faults (Claude
+  Opus 5.5) and built and run by its cold review (Claude Fable 5.2), 28 Nov; the fix, from Fable's
+  candidate, and its test (test/latent.test.js) by a separate Claude Opus 5.5 session.
+- The giant steps' renormalisation of a closed stretch's amount now skips a stretch only when
+  every region it spans is a metal (laws.js's `allMetal`, now exported, the rule its islands have
+  used since 1.19), where it read the first region alone. A closed e⁻ stretch over metal |
+  semiconductor | semiconductor, gated, failed cold with the metal listed first, the refusal
+  blaming `bulkReactions[0]` ("out of equilibrium by 119 mV"), and converged mirrored. Both now
+  converge to the same state (the semiconductor's e⁻ 2.000604307e-4 mol/m², the metal's sheet
+  −6.043072e-8). Found and credited as the entry above; skipping any stretch with a metal in it,
+  the other candidate, makes both orientations fail.
+- **A correction to 1.26.0's notes and docs.** The Fe³⁺/Fe²⁺ cell they quote, whose current
+  peaks at −108.12 A/m², is the number of a grid that leaves the cell's double layer unresolved,
+  and driftlet warns of that on its solutions. Refined, the peak moves to −96.1, −90.6, −88.3 and
+  −87.7 A/m² (hmin halved four times). `branch()`'s check against it still holds: the fold and the
+  `solve()` sweep agree on the same grid, to 3 µV. But −108.12 isn't the cell's peak, and
+  device.md now says so. Found by the physics audit of the test suite for 2.0 (Claude Fable 5.2
+  and its helpers, 28 Nov).
+
 ## 1.26.0 (2026-11-28)
 
 - **`device.branch(opts)`**: traces a steady state along one terminal's drive (V or I) by

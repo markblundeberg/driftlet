@@ -1436,6 +1436,15 @@ Notes:
   missed whole, its charge lost. It says so in `warnings`, naming the terminal and the time. A
   jump inside a step is first order under either method, and BDF2 restarts at a breakpoint a
   step begins on.
+- **After a jump at a step's start** (a `set()` of a drive, or a waveform's edge), the first
+  step is backward Euler, and its current carries the jump's charge (the geometric capacitor's
+  εΔV/L, a gate's C·ΔV) over dt. A BDF2 step after it differences from the state just after the
+  jump, so its current is the rate alone: a resistor's σΔV/L. A transient much faster than the
+  steps is a limit. It is over by the first step's end, but BDF2 reads its charge into the second
+  step's current, ω²/(1+ω) of it over dt₂ (a pn diode's junction, charging in a nanosecond after
+  a 10 mV step: +1.08 A/m² on a second 1 µs step, where −2.44e-4 is right and backward Euler
+  reads −2.54e-4). Take that step with backward Euler, resolve the transient, or use
+  `advance()`.
 - **dt is a duration**: a negative, infinite or non-number one is refused, and a NaN or 0 does
   nothing and says so in `warnings`.
 - **Its solution has no `trace`.** For the charge a terminal passes, read a stored charge (an
@@ -1641,7 +1650,9 @@ Measured (test/stability.test.js):
 - **RC**: −1/RC exact to 1e-12 relative, also at a face capacitance of 1e16 F/m².
 - **Diffusion** in a blocked layer of N cells: $`-4D\sin^2(n\pi/2N)/h^2`$ to 1e-15, n = 0 taken out.
 - **A peaked Fe³⁺/Fe²⁺ cell** under a current drive: its falling branch grows at +150.65 /s,
-  against a kicked `advance()` to 0.1%; the same branch held at a voltage decays.
+  against a kicked `advance()` to 0.1%; the same branch held at a voltage decays. (Those are the
+  numbers of the test's grid, which leaves the double layer unresolved and says so in a warning;
+  the check is the eigenvalue against a kicked run on the same grid, not the cell's physics.)
 - **Blind**: about 4,000 random devices from driftlet's generators, each `'unstable'` confirmed by
   a dense solve beside λ and a kicked step: none was a false alarm.
 
@@ -1702,7 +1713,9 @@ Notes:
 
 - **A mark is for the drive as held.** One curve can be stable everywhere under voltage drive
   and have an unstable stretch under current drive. A $`\mathrm{Fe^{3+}/Fe^{2+}}`$ thin-layer cell
-  whose current peaks at −108.12 A/m² (V = −1.1222 V) is that: driven by current toward −120,
+  whose current peaks at −108.12 A/m² (V = −1.1222 V) on its test's grid is that (−87.7 A/m² at
+  −1.132 V once the grid resolves its double layer, which the coarse grid's warning says it
+  doesn't): driven by current past the peak,
   the trace turns the peak as a fold and comes back along the far branch, where one real mode
   grows; held at a voltage, the same far branch is stable. Behind a series resistance R, the
   folds sit where the load line $`U = V + R\,I`$ (I the terminal's current as reported) touches the curve.

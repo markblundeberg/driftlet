@@ -71,8 +71,10 @@ test("a step's halves restart the order on an edge they start on, at any depth",
   d.step(0.005, { method: 'bdf2' });
   const s = d.solver, real = s.newton;
   let calls = 0;
+  // (the step's own first solve fails, not the tiny one that finds the first step's t0⁺ for BDF2:
+  // see settle in src/timeSteps.js)
   s.newton = function (dt, opts) {
-    return ++calls === 1 ? { converged: false, iterations: 0, history: [] } : real.call(this, dt, opts);
+    return dt > 1e-6 && ++calls === 1 ? { converged: false, iterations: 0, history: [] } : real.call(this, dt, opts);
   };
   const r = d.step(0.01, { method: 'bdf2' });
   s.newton = real;
