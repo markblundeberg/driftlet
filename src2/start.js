@@ -68,6 +68,12 @@ export function coldStart(model, Vhat) {
   const u = new Float64Array(n), uLo = new Float64Array(n), known = new Uint8Array(n);
   const acc = new Float64Array(2), slope = new Float64Array(L.arity), X = new Float64Array(L.arity);
   const at = (s) => x[L.node[s]];
+  // a terminal's voltage where it's an unknown: behind a resistance its source's, at a held
+  // current the voltage a held terminal has (an open circuit's, in a device that makes none)
+  {
+    const kinds = model.drive().terminalKinds, held = kinds.findIndex((k) => k !== 'I');
+    L.terminalSlot.forEach((s, t) => { if (s >= 0) { u[s] = kinds[t] === 'R' ? Vhat[t] : Vhat[held]; known[s] = 1; } });
+  }
   const isKnown = (r) => r >= n || known[r] === 1; // a held box's level is its hold's
   const storeAmount = (st) => {
     for (let k = 0; k < st.inputs.length; k++) X[k] = affine(st.inputs[k], u, uLo, Vhat, acc);
@@ -77,7 +83,7 @@ export function coldStart(model, Vhat) {
   // 1. held levels, along the stretches their boxes feed
   const points = new Map();
   for (const { hold, stretches, nodes } of D.fed) {
-    const value = affine(hold.level, null, null, Vhat, acc);
+    const value = affine(hold.level, u, uLo, Vhat, acc);
     stretches.forEach((s, k) => {
       if (!points.has(s)) points.set(s, []);
       points.get(s).push([x[nodes[k]], value]);
@@ -90,7 +96,7 @@ export function coldStart(model, Vhat) {
 
   // 2. φ̂
   const anchors = [];
-  for (const h of holds) if (!h.neutral && h.kind === 'phi') anchors.push([x[h.node], affine(h.level, null, null, Vhat, acc)]);
+  for (const h of holds) if (!h.neutral && h.kind === 'phi') anchors.push([x[h.node], affine(h.level, u, uLo, Vhat, acc)]);
   for (const st of stores) {
     // a plate's point of zero charge: its one-slot input at 0
     if (st.terminal < 0 || st.inputs.length !== 1 || st.inputs[0].form.slots.length !== 1) continue;

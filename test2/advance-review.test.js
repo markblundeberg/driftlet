@@ -84,7 +84,7 @@ test('default startup follows the correct attractor of a bistable conversion', (
     records(records, { grid }) {
       records.push({ id: 'bistable', stores: [], holds: [], ties: [], unknowns: [],
         channels: Array.from(grid.vol, (volume, g) => ({
-          id: `conversion@${g}`, carries: 'species', secondLaw: 'exchange', nu: [[`eta@${g}:0`, -1], [`eta@${g}:1`, 1]],
+          id: `conversion@${g}`, carries: 'species', secondLaw: 'driven', nu: [[`eta@${g}:0`, -1], [`eta@${g}:1`, 1]],
           law, params: [volume], work: { by: 'drive', name: 'bistable test' },
           inputs: [{ activities: [[`amount@${g}:0`, 1]] }],
         })),

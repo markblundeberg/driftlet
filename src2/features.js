@@ -8,13 +8,17 @@
 //     key: a stable physical key ('phi@g', 'eta@g:i', 'face@f:D', 'face@f:N:i', …);
 //     block: the geometric block it lives in ('n<g>' a node, 'f<f>' a face; null for a level
 //       only a hold gives, a reservoir outside the device);
-//     kind: 'level' (η_i, its row the species balance), 'phi' (φ̂, its row Gauss), or an
-//       algebraic slot ('D', 'flux', 'rate': its row written by its one owner);
+//     kind: 'level' (η_i, its row the species balance), 'phi' (φ̂, its row Gauss), 'V' (a
+//       terminal's voltage, V̂, where it's driven by a current or through a resistance: its row the
+//       terminal's current, its record naming the terminal), or an algebraic slot ('D', 'flux',
+//       'rate': its row written by its one owner);
 //     gauge: its shift per unit of the electrical gauge (φ̂ + s, η_i + z_i·s): 1, z_i or 0. This
 //       is the one place z is declared: a store's charge and a terminal's are derived from it;
 //     chem: the species whose reference shift moves it by one unit (η_i), if any.
-//   input = { terms: [[key, w]], constant, drive: [[terminal, w]], refs: [[species, w]],
-//             activities: [[storeId, w]] }: an affine physical input, Σ w·u + constant + Σ w·V̂_t
+//   input = { terms: [[key, w]], constant, drive: [[terminal, w]], applied: [[terminal, w]],
+//             refs: [[species, w]], activities: [[storeId, w]] }: an affine physical input,
+//     Σ w·u + constant + Σ w·V̂_t (a terminal's V̂ the drive's where held, else its 'V' unknown's;
+//     applied: what's driven at a current- or resistance-driven terminal, I/F or the source's V̂)
 //     (V̂_t = V_t/V_T). refs names the reference terms in the constant: under a shift λ_i of
 //     species i's reference (μ°_i/RT and every level of i move by λ_i) the constant moves by
 //     Σ w·λ_species. activities borrows a store's activity input (its ζ) by the store's id, so a
@@ -25,13 +29,16 @@
 //       byKind): 'dissipative' (a passive species channel with a law: r·A ≥ 0, zero only at
 //       A = 0; a coupled group's together), 'store' (a charge channel with a law, a displacement:
 //       its Jacobian on its endpoints symmetric, by duals), 'tie' (an ideal link, a slot with no
-//       law: layout's conjugacy), 'exchange' (with a declared reservoir: names its work),
+//       law: layout's conjugacy), 'driven' (by a declared reservoir: names its work; a
+//       terminal's current source among them),
 //       'modulating' (a gate: one endpoint, no affinity, bounds [lo, hi] on its level held and
 //       a nonnegative conductance). Compile refuses an undeclared one, and one whose kind
 //       contradicts what it is;
 //     nu: signed endpoints, + produced: on balance rows (an η key) or Gauss rows (a φ̂ key). An
 //       endpoint on a held key is a terminal endpoint: its share goes to that terminal's
 //       readback, the held box's completed balance;
+//     reservoir: [[terminal, ν]], endpoints on a terminal's applied level (a source's voltage, for
+//       a series resistance's affinity), with no row;
 //     slot: the unknown that carries its rate (a multiplier, whose row is its tie; or a rate with
 //       its own row, its law);
 //     law, params, inputs: its constitutive rate (constitutive.js). A law that names its
@@ -77,7 +84,7 @@
 // Units: balance rows mol/(m²·s), Gauss rows mol/m² (charge/F), amounts mol/m², levels in RT.
 // Nothing outside this file reads a feature's kind: every pass reads these roles.
 import { FARADAY, EPS0 } from './constants.js';
-import { sg, linear, massAction, ideal, constant } from './constitutive.js';
+import { sg, linear, massAction, ideal, constant, source } from './constitutive.js';
 
 export const key = {
   phi: (g) => `phi@${g}`,
@@ -85,6 +92,7 @@ export const key = {
   amount: (g, i) => `amount@${g}:${i}`,
   faceD: (f) => `face@${f}:D`,
   faceN: (f, i) => `face@${f}:N:${i}`,
+  terminalV: (side) => `V@${side}`,
 };
 
 const affine = (terms, constant = 0, drive = [], refs = []) => ({ terms, constant, drive, refs });
@@ -204,7 +212,23 @@ function contact(spec, side) {
       law: linear, params: [(phi.C * VT) / FARADAY], inputs: [affine([[key.phi(g), -1]], -phi.zeroCharge / VT, [[side, 1]])],
     });
   }
-  return { id: `contact:${side}`, unknowns: [], channels: [], stores, holds, ties: [] };
+  // driven by a current, or through a series resistance: the terminal's voltage is an unknown in
+  // the end node's block (every hold and plate above reads it, layout.js), its row the terminal's
+  // (its supplies less its source's share), fed by a current source (driven: the circuit's work)
+  // or by a resistance from the source's voltage (dissipative: r = (V_app − V)/R, per F)
+  const unknowns = [], channels = [];
+  if (c.drive !== 'V') {
+    const v = key.terminalV(side);
+    unknowns.push({ key: v, block: `n${g}`, kind: 'V', terminal: side, gauge: 1 });
+    if (c.drive === 'I') {
+      channels.push({ id: `source@${side}`, carries: 'charge', secondLaw: 'driven', work: { by: 'drive', name: `the current source at ${side}` },
+        nu: [[v, 1]], support: [], law: source, params: [1], inputs: [{ terms: [], constant: 0, applied: [[side, 1]] }] });
+    } else {
+      channels.push({ id: `series@${side}`, carries: 'charge', secondLaw: 'dissipative', nu: [[v, 1]], reservoir: [[side, -1]], support: [],
+        law: linear, params: [VT / (c.R * FARADAY)], inputs: [{ terms: [[v, -1]], constant: 0, applied: [[side, 1]] }] });
+    }
+  }
+  return { id: `contact:${side}`, unknowns, channels, stores, holds, ties: [] };
 }
 
 // A bulk reaction, at every node of every region whose material it runs in: mass action, its

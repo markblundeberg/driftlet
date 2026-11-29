@@ -1,5 +1,9 @@
-// Branch continuation: the steady manifold F(x, V̂) = 0 in one terminal's voltage, traced by
-// pseudo-arclength through folds, every point certified steady and marked by stability().
+// Branch continuation: the steady manifold F(x, p) = 0 in one terminal's drive p (its voltage V̂,
+// a source's behind its resistance, or a held current's I/F, to in A/m²: a current sweep passes a
+// voltage fold as an ordinary point), traced by pseudo-arclength through folds, every point
+// certified steady and marked by stability(). For a current the metric counts the span as ten
+// thermal units (a current has no thermal scale of its own); each point's V is the terminal's,
+// dV/ds and dI/dV per volt of the drive (at a held current, of the terminal's own V), and I its current.
 //
 // branch(model, state, { terminal = 'right', to, ...options })
 //   → { ok, reason?, terminal, points, events, end, diagnostics }
@@ -8,7 +12,7 @@
 // (linear-analysis.js: every row within Newton's floor at its drive sample). The other terminals
 // stay at their voltages; every conserved combination of the drive's facts keeps its amount (the
 // state's targets): the branch is the curve of steady states on the fixed-amount manifold, in
-// (x, V̂_t), V̂ = V/V_T. It runs from the state's drive toward `to` (volts) and ends there.
+// (x, p), p = V/V_T for a voltage. It runs from the state's drive toward `to` (volts, or A/m²) and ends there.
 //
 // The equations. Each point solves, by Newton, the solved rows F(x, V̂) = 0 with each law in its row
 // (as in the steady solve), and the arclength row
@@ -185,14 +189,17 @@ export function branch(model, state, options = {}) {
   // --- the request
   const t = model.terminals.findIndex((term) => term.name === opts.terminal);
   if (t < 0) return refuse(`no terminal ${JSON.stringify(opts.terminal)} (this device has ${model.terminals.map((term) => term.name).join(', ')})`);
-  if (!(typeof opts.to === 'number' && Number.isFinite(opts.to))) return refuse('to must be a finite voltage (V)');
+  // the parameter: the terminal's drive sample, a held voltage's V̂ (to in volts), a source's
+  // behind its resistance likewise, a held current's I/F (to in A/m²); unit turns it back
+  const kind = model.drive().terminalKinds[t], unit = kind === 'I' ? FARADAY : VT, unitName = kind === 'I' ? 'A/m²' : 'V';
+  if (!(typeof opts.to === 'number' && Number.isFinite(opts.to))) return refuse(`to must be a finite ${kind === 'I' ? 'current (A/m²)' : 'voltage (V)'}`);
   for (const key of ['maxDelta', 'minStep', 'stepTol', 'locateTol']) if (!(opts[key] > 0 && opts[key] < Infinity)) return refuse(`${key} must be finite and > 0`);
   if (opts.step !== null && !(opts.step > 0)) return refuse('step must be > 0 (V), or null for a twentieth of the span');
   if (opts.maxSteps !== null && (!Number.isSafeInteger(opts.maxSteps) || opts.maxSteps < 1)) return refuse('maxSteps must be an integer ≥ 1, or null to follow the span over step');
   const lin = steadyLinearization(model, state, { stateRtol: opts.rtol, stateAtolRT: opts.atolRT });
   if (lin.reason) return refuse(lin.reason);
   const drive = lin.drive;
-  const p0 = state.driveSample[t], pTo = opts.to / VT;
+  const p0 = state.driveSample[t], pTo = opts.to / unit;
   if (pTo === p0) return refuse('to is the starting voltage');
   const span = pTo - p0, direction = Math.sign(span);
 
@@ -210,10 +217,11 @@ export function branch(model, state, options = {}) {
   const replaced = new Set(laws.map((law) => law.row));
 
   // --- the metric: RMS over the potentials (φ̂ and every level, thermal units), and the drive V̂
-  const potential = Uint8Array.from(L.kind, (k) => (k === 'phi' || k === 'level' ? 1 : 0));
+  const potential = Uint8Array.from(L.kind, (k) => (k === 'phi' || k === 'level' || k === 'V' ? 1 : 0));
   const potentials = [];
   for (let k = 0; k < n; k++) if (potential[k]) potentials.push(k);
-  const W = 1 / Math.max(1, potentials.length), WP = 1;
+  // (a current has no thermal scale of its own: its span counts as ten thermal units in the metric)
+  const W = 1 / Math.max(1, potentials.length), WP = kind === 'I' ? (10 / Math.abs(pTo - p0)) ** 2 : 1;
   const dot = (a, ap, b, bp) => {
     let s = 0;
     for (const k of potentials) s += a[k] * b[k];
@@ -246,7 +254,7 @@ export function branch(model, state, options = {}) {
     for (const k of potentials) fixed.push({ scatter: form([n + t], [1]), form: form([k], [1]) });
     fixed.push({ scatter: form([n + t], [1]), form: form([n + t], [1]) });
     const plan = compileOperator({
-      sizes: L.sizes, border: nb, J, M: [], fixed,
+      sizes: L.sizes, border: L.border + nb, J, M: [], fixed,
       laws: laws.map((law, j) => ({ row: law.row, local: lawLocal[j], forms: lawForms[j] })),
     });
     const fixedCoef = new Float64Array(fixed.length).fill(1);
@@ -438,7 +446,7 @@ export function branch(model, state, options = {}) {
   }
 
   // --- certification at fixed drive: Newton's own test and identities (steady.js), from here
-  const controlsAt = (p) => ({ V: Object.fromEntries(model.terminals.map((term, j) => [term.name, (j === t ? p : state.driveSample[j]) * VT])) });
+  const controlsAt = (p) => model.controlsOf(Float64Array.from(state.driveSample, (v, j) => (j === t ? p : v)));
   function certify(u, uLo, p) {
     diagnostics.certifications++;
     const r = newton(model, { u, uLo, targets, time: state.time }, controlsAt(p), { rtol: opts.rtol, atolRT: opts.atolRT, lawTol: opts.lawTol, stepTol: opts.stepTol });
@@ -565,17 +573,22 @@ export function branch(model, state, options = {}) {
     at(s.u, s.uLo, p);
     const current = new Float64Array(nt);
     for (const rb of L.readbacks) if (rb.kind === 'supply' && rb.gauge !== 0) current[rb.terminal] += FARADAY * rb.gauge * ws.R[rb.index - n];
+    // each terminal's V: its unknown's where a current or a resistance drives it, else the drive's
+    const Vof = (j) => (L.terminalSlot[j] >= 0 ? s.u[L.terminalSlot[j]] + s.uLo[L.terminalSlot[j]] : (j === t ? p : state.driveSample[j])) * VT;
+    // (dV/ds and dI/dV per volt of the drive: a held voltage's, a source's behind its resistance, as
+    // impedance's Y; at a held current per volt the terminal's own V moves)
+    const dVds = (kind === 'I' ? tan.v[L.terminalSlot[t]] : tan.vp) * VT;
     return {
-      V: p * VT, p, u: s.u, uLo: s.uLo, state: s, tau: tan.v, tauP: tan.vp,
-      terminals: Object.fromEntries(model.terminals.map((term, j) => [term.name, { V: (j === t ? p : state.driveSample[j]) * VT, current: current[j] }])),
-      dVds: tan.vp * VT, dIds: Object.fromEntries(model.terminals.map((term, j) => [term.name, tan.dI[j]])),
-      dIdV: Object.fromEntries(model.terminals.map((term, j) => [term.name, tan.dI[j] / (tan.vp * VT)])),
+      V: Vof(t), p, ...(kind === 'I' && { I: p * FARADAY }), u: s.u, uLo: s.uLo, state: s, tau: tan.v, tauP: tan.vp,
+      terminals: Object.fromEntries(model.terminals.map((term, j) => [term.name, { V: Vof(j), current: current[j] }])),
+      dVds, dIds: Object.fromEntries(model.terminals.map((term, j) => [term.name, tan.dI[j]])),
+      dIdV: Object.fromEntries(model.terminals.map((term, j) => [term.name, tan.dI[j] / dVds])),
       singular: tan.singular,
     };
   }
   // the public record of a point (owned buffers; the state only when asked)
   const publish = (P) => ({
-    V: P.V, terminals: P.terminals, dVds: P.dVds, dIds: P.dIds, dIdV: P.dIdV, stability: P.mark, growing: P.mark ? P.mark.growing : null,
+    V: P.V, ...(P.I !== undefined && { I: P.I }), terminals: P.terminals, dVds: P.dVds, dIds: P.dIds, dIdV: P.dIdV, stability: P.mark, growing: P.mark ? P.mark.growing : null,
     corrector: P.corrector, certified: P.state.certified ?? 'fixed drive', ...(P.fixedReason && { fixedReason: P.fixedReason }), ...(P.inconclusive && { inconclusive: P.inconclusive }),
     ...(opts.states && { state: P.state }),
   });
@@ -732,7 +745,7 @@ export function branch(model, state, options = {}) {
   };
 
   // --- the trace
-  const sHat = Math.abs(span);
+  const sHat = Math.abs(span) * Math.sqrt(WP); // (the span in the metric's units: a current's, ten)
   // (the first step an eighth of the usual: the marks' step control needs two points for a trend,
   // and a feature within the first step has none)
   let ds = opts.initialStep ?? Math.min(sHat / 16, 1) / 8;
@@ -740,8 +753,8 @@ export function branch(model, state, options = {}) {
   let lastDecided = A.mark && A.mark.growing !== null ? 0 : -1, refinements = 0, lastReason = '';
   // the ceiling on |ΔV| a step: given, or a twentieth of the span (AUTO's DSMAX): the unit in
   // which what ok covers is stated (a window narrower than it can fall between two points)
-  const stepCap = (opts.step ?? Math.abs(opts.to - p0 * VT) / 20) / VT;
-  diagnostics.step = stepCap * VT;
+  const stepCap = (opts.step ?? Math.abs(opts.to - p0 * unit) / 20) / unit;
+  diagnostics.step = stepCap * unit;
   // (null: 400, or three steps per ceiling's width of the span where step is set finer)
   const maxSteps = opts.maxSteps ?? Math.max(400, Math.ceil(3 * Math.abs(span) / stepCap));
   const past = (q) => direction * (q - pTo) > 0, behind = (q) => direction * (q - p0) < 0;
@@ -784,7 +797,7 @@ export function branch(model, state, options = {}) {
     const chordA = dot(c, cp, A.tau, A.tauP) / len, chordB = dot(c, cp, B.tau, B.tauP) / len;
     const signChange = Math.sign(A.tauP) !== Math.sign(B.tauP);
     if (biggest > opts.maxDelta) { retry(`a potential moved ${biggest.toFixed(3)} thermal units`, 'maxDelta'); continue; }
-    if (Math.abs(cp) > stepCap * (1 + 1e-12)) { retry(`the drive moved ${(cp * VT).toExponential(3)} V, more than step`, 'step'); continue; }
+    if (Math.abs(cp) > stepCap * (1 + 1e-12)) { retry(`the drive moved ${(cp * unit).toExponential(3)} ${unitName}, more than step`, 'step'); continue; }
     trial = { B: { V: B.V, dVds: B.dVds }, miss, bent, turn, chord: [chordA, chordB], moved };
     // (a point is certified to stepTol: no miss below it is measured)
     if (miss > opts.maxMiss * bent + opts.stepTol) { retry(`the corrector missed the predictor by ${(miss / Math.max(bent, 1e-300)).toPrecision(3)} times what the tangents' turn allows`, 'miss'); continue; }
@@ -836,14 +849,14 @@ export function branch(model, state, options = {}) {
         const theta = Math.min(1, Math.max(0, (edge - from.p) / (toward.p - from.p)));
         const guess = between(from, toward, theta);
         const cert = certify(guess.u, guess.uLo, edge);
-        if (cert.reason) { retry(`landing on ${edge * VT} V: ${cert.reason}`, 'landing'); continue; }
+        if (cert.reason) { retry(`landing on ${edge * unit} ${unitName}: ${cert.reason}`, 'landing'); continue; }
         const P = makePoint(cert, from.tau, from.tauP);
         if (P.reason) { retry(P.reason, 'landing'); continue; }
         P.mark = mark(P.state);
         P.corrector = 0;
         // (events beyond the edge are not on the trace)
         for (let j = found.length - 1; j >= 0; j--) if (found[j]._P && (past(found[j]._P.p) || behind(found[j]._P.p))) found.splice(j, 1);
-        land = { P, why: edge === pTo ? `reached to (${opts.to} V)` : `returned to the starting drive (${p0 * VT} V)` };
+        land = { P, why: edge === pTo ? `reached to (${opts.to} ${unitName})` : `returned to the starting drive (${p0 * unit} ${unitName})` };
       }
     }
     const Q = land ? land.P : B;
@@ -932,7 +945,7 @@ export function branch(model, state, options = {}) {
   result.points = points.map(publish);
   // what an ok result covers, and how its points were certified, where a caller reading only ok
   // sees it
-  result.coverage = { step: stepCap * VT, marks: !!stabilityOptions, note: `features narrower than ${(stepCap * VT).toPrecision(3)} V in V can fall between points${stabilityOptions ? '' : '; without marks a fold pair whose legs differ by up to about 0.4 thermal units can be stepped over at any width'}` };
+  result.coverage = { step: stepCap * unit, marks: !!stabilityOptions, note: `features narrower than ${(stepCap * unit).toPrecision(3)} ${unitName} in the drive can fall between points${stabilityOptions ? '' : '; without marks a fold pair whose legs differ by up to about 0.4 thermal units can be stepped over at any width'}` };
   result.certified = { fixedDrive: points.filter((P) => (P.state.certified ?? 'fixed drive') === 'fixed drive').length, arclength: points.filter((P) => P.state.certified === 'arclength').length, inconclusive: points.filter((P) => P.inconclusive).length };
   return result;
 }

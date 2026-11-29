@@ -3,7 +3,9 @@
 // link, prescribe the sum and solve the tie. The remaining balance rows in that compartment
 // set its link fluxes to zero for this projection. Those fluxes are recomputed in the first
 // real step. Gauss, plate stores, neutrality and the non-species algebraic rows are unchanged.
-// With a pre-jump sample, constrain finite storage changes instead of imposing cold seeds.
+// With a pre-jump sample, constrain finite storage changes instead of imposing cold seeds. A
+// terminal driven by a current or through a resistance keeps its storage (its supplies' and its
+// charge), the cold start's at t0, the sample's before a jump: it passes no impulse.
 import { evaluate } from './assemble.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
@@ -44,12 +46,32 @@ export function projectStart(model, x, newton, before, changes) {
         const f = st.inputs[k].form;
         if (!f.slots.length) continue;
         terms.push({ stencil: { scatter: one, form: f }, slope: st.offset + k });
-        for (const s of f.slots) { lo = Math.min(lo, L.block[s]); hi = Math.max(hi, L.block[s]); }
+        for (const s of f.slots) { if (L.block[s] < 0) continue; lo = Math.min(lo, L.block[s]); hi = Math.max(hi, L.block[s]); }
       }
     }
     for (let b = lo; b < hi; b++) merge[b] = 1;
     owner[row] = j;
   }
+  // A terminal driven by a current or through a resistance: its row stores (its held boxes'
+  // supplies' storage and its charge Q, both moving with its V), so it keeps its storage, the cold
+  // start's (its V at equilibrium's, a plate at that charge) or, at a jump, the sample's before
+  // it: a held current charges it from there, through the first steps.
+  const Trows = [], { terminalSlot } = L;
+  terminalSlot.forEach((ts, t) => {
+    if (ts < 0) return;
+    keep[ts] = 0;
+    const stencils = [];
+    L.stencils.M.forEach((st, j) => { if (st.scatter.slots.length === 1 && st.scatter.slots[0] === ts) stencils.push(j); });
+    const rbs = L.readbacks.filter((rb) => rb.kind === 'supply' && rb.terminal === t);
+    const held = L.stores.filter((st) => rbs.some((rb) => rb.index === st.row));
+    Trows.push({ ts, t, stencils, held, gauge: held.map((st) => rbs.find((rb) => rb.index === st.row).gauge), target: x.ws.S[ts] });
+    for (const j of stencils) {
+      const f = L.stencils.M[j].form;
+      terms.push({ stencil: { scatter: L.stencils.M[j].scatter, form: f }, coefM: j });
+      // (a global terminal voltage is the border's, in no block)
+      for (const s of f.slots) { if (L.block[ts] < 0 || L.block[s] < 0) continue; const lo = Math.min(L.block[ts], L.block[s]), hi = Math.max(L.block[ts], L.block[s]); for (let b = lo; b < hi; b++) merge[b] = 1; }
+    }
+  });
   const sizes = [];
   for (let b = 0, n = 0; b < L.sizes.length; b++) {
     n += L.sizes[b];
@@ -71,7 +93,7 @@ export function projectStart(model, x, newton, before, changes) {
       indices.push(j);
     }
   }
-  const plan = compileOperator({ sizes, J, fixed: terms.map((t) => t.stencil) });
+  const plan = compileOperator({ sizes, border: L.border, J, fixed: terms.map((t) => t.stencil) });
   const F = new Float64Array(L.n), scale = new Float64Array(L.n), sensitivity = new Float64Array(L.n);
   const coefficients = { J: new Float64Array(J.length), fixed: new Float64Array(terms.length) };
   const equation = {
@@ -93,6 +115,15 @@ export function projectStart(model, x, newton, before, changes) {
           scale[r] += Math.abs(c.nu[k] * rate);
         }
       }
+      for (const { ts, t, held, gauge, target } of Trows) {
+        if (before) {
+          let d = plate[t];
+          held.forEach((st, k) => { d += gauge[k] * increment[st.index]; });
+          F[ts] = d;
+        } else F[ts] = ws.S[ts] - target;
+        scale[ts] = Math.abs(target) + Math.abs(ws.S[ts]);
+        sensitivity[ts] = Math.abs(ws.S[ts]);
+      }
       for (const { row, stores, targets, target } of Drows) {
         scale[row] = target;
         for (let k = 0; k < stores.length; k++) {
@@ -105,7 +136,7 @@ export function projectStart(model, x, newton, before, changes) {
     },
     bind({ ws }) {
       for (let j = 0; j < J.length; j++) coefficients.J[j] = ws.coefJ[indices[j]];
-      for (let j = 0; j < terms.length; j++) coefficients.fixed[j] = ws.slopes[terms[j].slope];
+      for (let j = 0; j < terms.length; j++) coefficients.fixed[j] = terms[j].coefM !== undefined ? ws.coefM[terms[j].coefM] : ws.slopes[terms[j].slope];
       return plan.bind(coefficients);
     },
     check() {
@@ -114,6 +145,9 @@ export function projectStart(model, x, newton, before, changes) {
         if (Math.abs(F[row]) > 128 * Number.EPSILON * target + Number.MIN_VALUE) {
           return `the jump changes the independent inventory at ${L.keys[row]}`;
         }
+      }
+      for (const { ts, t } of Trows) {
+        if (Math.abs(F[ts]) > 128 * Number.EPSILON * scale[ts] + Number.MIN_VALUE) return `the jump changes terminal ${model.terminals[t].name}'s charge (a held current, or a resistance, passes no impulse)`;
       }
       return null;
     },

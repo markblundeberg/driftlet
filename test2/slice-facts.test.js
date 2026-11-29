@@ -83,12 +83,13 @@ test('cadences: definition facts once per model, drive facts per drive kind, sta
   assert.equal(CADENCE.amounts, 'state');
   const model = compile(fx.salt());
   assert.equal(model.drive({ V: { right: 0.1 } }), model.drive({ V: { right: 0.5 } }), 'a setpoint is not a new drive kind');
-  // a current drive is a new drive kind: its laws are facts (a plate charging at I/F), its solve
-  // isn't in the slice
-  const I = model.drive({ kind: { right: 'I' } });
-  assert.notEqual(I, model.drive());
-  assert.equal(solve(model, null, { kind: { right: 'I' } }).ok, false);
-  assert.throws(() => model.drive({ kind: { right: 'R' } }), /not in the 2.0 slice/);
+  // a terminal's drive kind is its definition's: a current drive is another model's (its laws
+  // facts of their own: a plate charging at I/F), never a control of this one
+  const def = fx.salt(), I = compile({ ...def, contacts: { ...def.contacts, right: { ...def.contacts.right, V: undefined, I: 0 } } }).drive();
+  assert.deepEqual(I.terminalKinds, ['V', 'I']);
+  assert.notDeepEqual(I.conserved, model.drive().conserved);
+  assert.throws(() => model.drive({ kind: { right: 'I' } }), /contacts\.right: driven by a voltage in its definition, not by a current/);
+  assert.throws(() => model.drive({ kind: { right: 'R' } }), /not by a source behind a series resistance/);
   assert.ok(Object.isFrozen(model) && Object.isFrozen(model.drive()));
   // two solves from one model leave it as it was: the scratch is the call's own
   const a = solve(model, null, {}), b = solve(model, null, {});

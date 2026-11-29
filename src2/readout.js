@@ -1,7 +1,9 @@
 // Readouts of a state, in 1.x's units and node layout: solution(model, state) →
 // { x, region, phi (V), mu: { species: J/mol per node, NaN where absent }, terminals: { name:
 // { V, current, charge } }, supply, amounts, faces, workspace }. Each is evaluated from the same channels
-// and stores as the residual (one assembly at the state). A held level is its hold's drive value;
+// and stores as the residual (one assembly at the state). A held level is its hold's drive value
+// (at a terminal driven by a current or through a resistance, its level reads the terminal's V,
+// an unknown: a terminal's V is the drive's where held at a voltage, else that unknown's);
 // a terminal's current is F·Σ z·(its held boxes' supplies), each supply the held box's completed
 // balance (its readback, ws.R: every channel at the box; at a steady state its storage doesn't
 // change), positive into the device (conduction; a steady state's displacement current is zero);
@@ -21,7 +23,7 @@ import { tieReadback, sharedEntries } from './ties.js';
 
 export function solution(model, state) {
   const L = model.layout, { spec } = model, { grid, species } = spec;
-  const Vhat = state.driveSample ?? Float64Array.from(model.terminals, (t) => (state.controls?.V?.[t.name] ?? t.V) / model.VT);
+  const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
   const ws = evaluate(model, state.u, state.uLo, Vhat, workspace(model));
   const phi = new Array(grid.nNodes).fill(NaN);
   const mu = Object.fromEntries(species.map((sp) => [sp.name, new Array(grid.nNodes).fill(NaN)]));
@@ -40,7 +42,7 @@ export function solution(model, state) {
   const acc = new Float64Array(2);
   for (const h of L.holds) {
     if (h.neutral) continue;
-    const rb = L.readbacks[h.readback], value = affine(h.level, null, null, Vhat, acc);
+    const rb = L.readbacks[h.readback], value = affine(h.level, state.u, state.uLo, Vhat, acc); // (a current-driven terminal's level reads its V)
     if (h.kind === 'phi') phi[rb.node] = value * model.VT;
     else mu[species[rb.species].name][rb.node] = value * model.RT;
   }
@@ -50,7 +52,9 @@ export function solution(model, state) {
     if (rb.kind === 'supply') current[rb.terminal] += FARADAY * rb.gauge * value;
     return { key: rb.key, terminal: model.terminals[rb.terminal].name, kind: rb.kind, value };
   });
-  const terminals = Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: Vhat[k] * model.VT, current: current[k], ...state.terminals?.[t.name], charge: FARADAY * ws.Q[k] }]));
+  // a terminal's V: the drive's where held, else its unknown (a current's, or behind its resistance)
+  const Vof = (k) => (L.terminalSlot[k] >= 0 ? (state.u[L.terminalSlot[k]] + state.uLo[L.terminalSlot[k]]) : Vhat[k]) * model.VT;
+  const terminals = Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: Vof(k), current: current[k], ...state.terminals?.[t.name], charge: FARADAY * ws.Q[k] }]));
   // each face's ties, from its typed list (layout.js): a multiplier's value, or a shared tie's
   // reading (the steady readback, or a stepped state's step reading, state.ties in list order)
   const shared = sharedEntries(L), stepped = state.status === 'stepped' && state.ties?.length === shared.length;

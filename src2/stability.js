@@ -1,4 +1,6 @@
-// Finite modes of −J v = λ M v at a Newton-certified state with frozen held voltages.
+// Finite modes of −J v = λ M v at a Newton-certified state with its drives frozen: a held voltage,
+// a held current (the terminal's V then an unknown, its row the current: a terminal-coupled mode is
+// then a pole of Z, a zero of the voltage-held Y), or a source behind its resistance (a load).
 // stability(model, state, { modes = 4, shifts, dimension, tolerance = 1e-6, ... })
 // returns { ok, modes, verdict, window, diagnostics, reason? }. Each mode has lambda
 // ({re, im}, s⁻¹), error (estimated numerical resolution in s⁻¹), the left and right
@@ -83,7 +85,7 @@ function pencil(model, ws, drive, options, cache) {
       row: law.row, local: law.local,
       forms: law.terms.flatMap(({ store }) => store.inputs.map(input => input.form)),
     }));
-    const plan = compileOperator({ sizes: L.sizes, border: islands.length, J, M, fixed: pins, laws: lawStencils });
+    const plan = compileOperator({ sizes: L.sizes, border: L.border + islands.length, J, M, fixed: pins, laws: lawStencils });
     Object.assign(cache, { key, plan, storagePlan: plan.storage(), J, M, pins });
   }
   const { plan, storagePlan, J, M, pins } = cache;
@@ -434,7 +436,7 @@ function leftProfiles(model, p, cache) {
   const L = model.layout, n = L.n;
   let storage = p.storage;
   if (p.laws.length || p.islands.length) {
-    cache.rawStoragePlan ??= compileOperator({ sizes: L.sizes, M: L.stencils.M }).storage();
+    cache.rawStoragePlan ??= compileOperator({ sizes: L.sizes, border: L.border, M: L.stencils.M }).storage();
     storage = cache.rawStoragePlan.bind({ M: p.values.M });
   }
   const amount = vector(n, true);
@@ -443,7 +445,8 @@ function leftProfiles(model, p, cache) {
   let border = n + p.islands.length;
   const laws = p.laws.map(({ row, local, w }) => ({
     row, equation: local ? row : border++,
-    support: Array.from(w, (weight, s) => weight ? [weight, model.facts.stretches.lists[s]] : null).filter(Boolean),
+    // (a terminal's charge in the combination, behind a held current: its row is the terminal's)
+    support: Array.from(w, (weight, s) => weight ? [weight, s < model.facts.ns ? model.facts.stretches.lists[s] : [model.layout.terminalSlot[s - model.facts.ns]].filter((x) => x >= 0)] : null).filter(Boolean),
   }));
 
   function lift(r, constrained) {

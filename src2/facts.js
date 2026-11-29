@@ -137,7 +137,8 @@ export function definitionFacts(L) {
   // charge boxes
   const chargeBoxes = new Map(extGauss.map((s) => [s, { stores: [], channels: [] }]));
   for (const st of stores) if (st.gauss >= 0 && st.charge !== 0) chargeBoxes.get(st.gauss).stores.push(st);
-  for (const c of channels) if (c.carries === 'charge') for (const { row } of c.ends) chargeBoxes.get(row).channels.push(c);
+  // (a channel into a terminal's row, a source or a series resistance, is no charge box's)
+  for (const c of channels) if (c.carries === 'charge') for (const { row } of c.ends) chargeBoxes.get(row)?.channels.push(c);
 
   // gauge clusters, anchoring
   const gUF = unionFind(n);
@@ -264,7 +265,11 @@ export function driveFacts(L, D, drive) {
       for (const t of col.keys()) if (t < ns && !reached[t]) { reached[t] = 1; queue.push(t); }
     }
   }
-  return { kinds, B, conserved: basis, dimension, nonnegative, moieties: extreme, prescribed, reached, groups: columnGroups(D, free, L) };
+  // (the process groups take a held current's column as one of its own, as a free one: the
+  // terminal's row holds it at its value, so no process is the only one moving a combination
+  // through it; the identity that would balance a process against the known current is not built)
+  const columnsOfTerminals = kinds.map((k, t) => t);
+  return { kinds, B, conserved: basis, dimension, nonnegative, moieties: extreme, prescribed, reached, groups: columnGroups(D, columnsOfTerminals, L) };
 }
 
 // The columns grouped by process: a reaction's channels are one group wherever they run (one net
@@ -317,7 +322,15 @@ export function lawRows(L, D, conserved, amounts, storeAmounts) {
       const size = Math.abs(w[s]) * Math.abs(amounts[s]);
       if (size > bestSize) { best = s; bestSize = size; }
     }
-    if (best < 0) throw new CompileError('laws: a conserved combination has no stretch left to take a row');
+    if (best < 0) {
+      // a terminal's charge alone (a plate behind a held current): the terminal's own row, its
+      // current's balance, which the held current makes an identity there
+      const t = L.terminals.findIndex((_, k) => w[D.ns + k] !== 0 && L.terminalSlot[k] >= 0 && !used.has(`t${k}`));
+      if (t < 0) throw new CompileError('laws: a conserved combination has no stretch, nor a current-driven terminal, left to take a row');
+      used.add(`t${t}`);
+      rows.push({ stretch: -1, terminal: t, row: L.terminalSlot[t] });
+      continue;
+    }
     used.add(best);
     for (let k = j + 1; k < reduced.length; k++) {
       const f = reduced[k][best] / w[best];

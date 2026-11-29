@@ -123,7 +123,7 @@ test('layout refuses a face\'s list that isn\'t true of its unknowns, saying whi
   refused((fc) => ({ ...fc, unknowns: fc.unknowns.map((e) => (e.kind === 'D' ? { ...e, kind: 'flux' } : e)) }), /› face@0:D: listed as a flux, but it is a D/, 'multipliers');
   // a plane the face hasn't, and a second-law kind that isn't one
   refused((fc) => ({ ...fc, unknowns: fc.unknowns.map((e, j) => (j === 0 ? { ...e, planes: ['OHP'] } : e)) }), /names planes \["OHP"\], not this face's \(face\)/);
-  refused((fc) => ({ ...fc, unknowns: fc.unknowns.map((e, j) => (j === 0 ? { ...e, secondLaw: 'ideal' } : e)) }), /its second-law kind must be one of dissipative, store, tie, exchange, modulating, got "ideal"/);
+  refused((fc) => ({ ...fc, unknowns: fc.unknowns.map((e, j) => (j === 0 ? { ...e, secondLaw: 'ideal' } : e)) }), /its second-law kind must be one of dissipative, store, tie, driven, modulating, got "ideal"/);
   // a key that isn't solved
   refused((fc) => ({ ...fc, unknowns: [...fc.unknowns, { key: 'face@0:N:7', kind: 'flux', planes: ['face'], secondLaw: 'tie', tie: 'multiplier' }] }), /› face@0:N:7: not a solved unknown/);
 });
@@ -147,15 +147,15 @@ test('second-law kinds: every slice channel declares one, and each kind\'s check
   // multipliers; shared, they are no channels)
   const [s, m] = ['shared', 'multipliers'].map((ties) => counts(P.byKind(compile(fx.diode(), { ties }), { samples: 1 })));
   assert.deepEqual([s.tie, m.tie, m.store - s.store, m.dissipative - s.dissipative], [0, 3, 0, 0]);
-  assert.ok(s.dissipative > 0 && s.store > 0 && s.exchange === 0 && s.modulating === 0);
+  assert.ok(s.dissipative > 0 && s.store > 0 && s.driven === 0 && s.modulating === 0);
 });
 
 test('second-law kinds: an undeclared or contradicted kind is refused at compile, saying which', () => {
   const d = fx.diode(), refused = (records, pattern, ties = 'shared') => assert.throws(() => compile(d, { ties, records }), (e) => e instanceof CompileError && pattern.test(e.message), `expected ${pattern}`);
-  refused(withChannel('sg@3:0', ({ secondLaw, ...c }) => c), /segments:0 › sg@3:0: declares no second-law kind \(secondLaw: one of dissipative, store, tie, exchange, modulating\), got undefined/);
+  refused(withChannel('sg@3:0', ({ secondLaw, ...c }) => c), /segments:0 › sg@3:0: declares no second-law kind \(secondLaw: one of dissipative, store, tie, driven, modulating\), got undefined/);
   refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'tie' })), /sg@3:0: a tie is an ideal link, a slot with no law whose row is its tie \(this one has a law\)/);
   refused(withChannel('faceN@0:0', (c) => ({ ...c, secondLaw: 'dissipative' })), /faceN@0:0: a slot with no law is an ideal link, so its second-law kind is 'tie', not 'dissipative'/, 'multipliers');
-  refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'exchange' })), /sg@3:0: an exchange with a reservoir names what does its work/);
+  refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'driven' })), /sg@3:0: a driven channel names what does its work/);
   refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'store' })), /sg@3:0: a 'store' channel is a charge channel with a law/);
   refused(withChannel('disp@3', (c) => ({ ...c, secondLaw: 'dissipative' })), /disp@3: a dissipative channel is a species channel with a law/);
   refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'modulating', bounds: [-1, 1] })), /sg@3:0: a modulating channel \(a gate\) has no affinity/);
@@ -195,8 +195,8 @@ test('second-law kinds: each check fails on a planted mis-declaration', () => {
   // tie: a kept tie whose row isn't its link's affinity (a level step at the face) doesn't compile
   assert.throws(() => compile(fx.diode(), { ties: 'multipliers', records: (recs) => recs.map((r) => ({ ...r, ties: r.ties.map((t) => (t.slot === 'face@0:N:0' ? { ...t, inputs: [{ ...t.inputs[0], constant: -1 }] } : t)) })) }), /tie on face@0:N:0: its row isn't faceN@0:0's affinity/);
   assert.deepEqual(kinds(compile(fx.diode(), { ties: 'multipliers' })).tie.violations, [], 'the true ties are conjugate');
-  // exchange: work named but declared dissipative, or an exchange naming none: refused (above, and here)
-  assert.throws(() => compile(fx.diode(), { records: withChannel('sg@3:0', (c) => ({ ...c, work: { by: 'pump', name: 'p' } })) }), /names what does its work \(pump\) is an 'exchange'/);
+  // driven: work named but declared dissipative, or a driven channel naming none: refused (above, and here)
+  assert.throws(() => compile(fx.diode(), { records: withChannel('sg@3:0', (c) => ({ ...c, work: { by: 'pump', name: 'p' } })) }), /names what does its work \(pump\) is 'driven'/);
   // modulating: a gate relaxing to θ∞ = 0 holds its bounds; to θ∞ = 2 it pushes past its upper
   // bound; one whose rate grows with its state has a negative conductance
   const ok = kinds(compile(fx.isomers(), { checkGauge: false, records: gate(0) }));
