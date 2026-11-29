@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { isomers, resistor, diode, salt } from './slice-fixtures.js';
-import { bistable, openBase } from './stability-fixtures.js';
+import { bistable, linearChemistry, openBase } from './stability-fixtures.js';
 import { brusselator, brusselatorWindow } from './branch-fixtures.js';
 
 // Leave the result assertions active when running these tests against the
 // predecessor, which had stability but no contour implementation.
 const { stability } = await import('../src2/stability.js');
-const phaseStep = (await import('../src2/stability-contour.js').catch(error => {
+const { assessContour, phaseStep } = await import('../src2/stability-contour.js').catch(error => {
   if (error.code !== 'ERR_MODULE_NOT_FOUND' || !error.url?.endsWith('/src2/stability-contour.js')) throw error;
   return {};
-})).phaseStep;
+});
 
 function analyze(def, { records, V, ...options } = {}) {
   const model = compile(def, { records });
@@ -117,5 +117,46 @@ test('an exhausted contour budget leaves the verdict undecided', () => {
   const result = analyze(resistor({ V: 0.01 }), { contourBudget: 1 });
   assert.equal(result.diagnostics?.contour?.unstable, null);
   assert.equal(result.verdict, 'undecided');
-  assert.match(result.reason, /contour budget/);
+  assert.match(result.reason, /contour budget of 1 attempts ended at .* s⁻¹/);
+});
+
+test('a refused contour preserves independently decided decay and growth', () => {
+  const decay = analyze(isomers({ V: 0 }), { contourBudget: 1 });
+  const { def, records, hopf } = brusselator();
+  const growth = analyze(def, { records, V: hopf + 0.2, contourBudget: 1 });
+  for (const [result, verdict] of [[decay, 'stable'], [growth, 'unstable']]) {
+    assert.equal(result.diagnostics.contour.unstable, null);
+    assert.equal(result.verdict, verdict);
+  }
+  assert.equal(decay.diagnostics.detailedBalance, true);
+});
+
+test('a contour verdict succeeds even if the requested mode list is unresolved', () => {
+  const result = analyze(resistor({ V: 1.5 }));
+  counted(result, 0);
+  assert.equal(result.ok, true);
+  assert.equal(result.window.modesResolved, false);
+  assert.match(result.window.modeReason, /cluster/);
+  assert.match(result.reason, /verdict is stable.*Mode search:.*cluster/);
+});
+
+test('the nominal count can be withheld when a verified mode overlaps the axis', () => {
+  const { def, records } = linearChemistry([[-1e-3, -1e6], [1e6, -1e-3]]);
+  const result = analyze(def, { records });
+  assert.equal(result.diagnostics.contour.nominalUnstable, 0);
+  assert.equal(result.diagnostics.contour.unstable, null);
+  assert.equal(result.verdict, 'undecided');
+  assert.match(result.reason, /verified mode is within its reported error/);
+});
+
+test('a count in contradiction to a verified mode or complete decay is refused', () => {
+  assert.ok(assessContour);
+  for (const [prior, unstable, evidence] of [
+    ['unstable', 0, { growing: 1 }], ['stable', 1, { growing: 0, completeDecay: true }],
+  ]) {
+    const contour = { unstable };
+    assert.equal(assessContour(prior, contour, evidence), null);
+    assert.equal(contour.unstable, null);
+    assert.match(contour.reason, /disagrees/);
+  }
 });

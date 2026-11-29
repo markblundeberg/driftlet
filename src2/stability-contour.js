@@ -9,6 +9,27 @@ import { form } from './forms.js';
 const EPS = Number.EPSILON;
 const wrap = (theta, period) => theta - period * Math.round(theta / period);
 
+// Keep a verdict established by another certificate when this one abstains.
+// A contradictory count invalidates the combined result.
+export function assessContour(prior, contour, { growing, completeDecay, passive, balanceConflict, axisUncertain }) {
+  const count = contour.unstable;
+  if (count === null) return prior;
+  if (growing > count || (completeDecay || passive) && count !== 0) {
+    contour.nominalUnstable = count;
+    contour.unstable = null;
+    contour.reason = 'the contour count disagrees with a verified mode or stability certificate';
+    return null;
+  }
+  if (axisUncertain || balanceConflict) {
+    contour.nominalUnstable = count;
+    contour.unstable = null;
+    contour.reason = axisUncertain ? 'a verified mode is within its reported error of the imaginary axis'
+      : 'a verified mode conflicts with the numerical detailed-balance certificate';
+    return prior;
+  }
+  return count > 0 ? 'unstable' : 'stable';
+}
+
 // For native ideal stores, use chemical and electrical perturbations as
 // independent coordinates: δη = δζ + z δφ. Applying the shear to forms
 // before expansion cancels the storage-to-potential coefficient exactly.
@@ -146,7 +167,7 @@ export function contourCount(model, p, { contourBudget }) {
   while (stats.frequency < radius && stats.attempts < contourBudget) {
     stats.attempts++;
     const from = stats.frequency, to = Math.min(radius, from + step);
-    if (!(to > from)) return fail('the determinant could not be separated from zero on the imaginary axis', stats);
+    if (!(to > from)) return fail(`the determinant could not be separated from zero on the imaginary axis near ${from.toExponential(6)} s⁻¹`, stats);
     const edge = phaseStep(entries, from, to, { mid: from + (to - from) / 2, rad: (to - from) / 2 + 8 * Number.EPSILON * to }, preferred);
     if (!edge) { step /= 2; continue; }
     stats.frequency = to;
@@ -162,7 +183,7 @@ export function contourCount(model, p, { contourBudget }) {
     uncertainty += 4 * edge.roundoff;
     step *= 1.6;
   }
-  if (stats.frequency < radius) return fail('the contour budget ended before every frequency was certified', stats);
+  if (stats.frequency < radius) return fail(`the contour budget of ${contourBudget} attempts ended at ${stats.frequency.toExponential(6)} s⁻¹ before every frequency was certified`, stats);
   // DC and the reciprocal endpoint at zero are real, with phase zero
   // modulo π. At iR the factor (iR)^degree changes that phase by degree·π/2.
   const tailJoin = wrap(tail.beginPhase + (degree % 2) * Math.PI / 2 - endpoint, Math.PI);
