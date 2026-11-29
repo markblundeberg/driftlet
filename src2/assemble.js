@@ -1,18 +1,27 @@
 // One assembler for every channel, store, hold and tie (rule 3 of the facts report). At a trial
 // point (u, uLo) and drive V̂ (terminal voltages over V_T), evaluate(model, u, uLo, Vhat, ws):
 //   - evaluates each channel's rate and each store's amount from their affine inputs (sums kept
-//     compensated, with the low words: a difference of levels keeps its digits);
+//     compensated, with the low words: a difference of levels keeps its digits; a held level is
+//     already its hold's drive term and constant in every input, layout.js);
 //   - scatters each channel's rate by its ν into the physical residual F = −Σ ν·rate, a slot
-//     channel's rate being its slot's value;
-//   - puts each store's amount into its balance row's storage S (M = ∂S/∂x is its slope) and its
-//     charge, with weight −charge, into its box's Gauss row;
-//   - writes each algebraic row from its one owner: a hold or tie (its affine input), a neutrality
-//     hold (its box's charge stores), or a rate slot (slot − rate);
+//     channel's rate being its slot's value; an endpoint on a held box into that box's readback;
+//   - puts each store's amount into its balance row's storage S (M = ∂S/∂x is its slope; a held
+//     box's into its readback's storage SR), its charge, with weight −charge, into its box's
+//     Gauss row (or that box's readback), and a terminal's store into that terminal's charge Q;
+//   - writes each algebraic row from its one owner: a tie (its affine input), a neutral hold (its
+//     box's charge stores), or a rate slot (slot − rate);
 //   - fills the operator's coefficients from the same slopes.
-// No feature writes a residual row. Outputs, in ws: F (n, rounded once from a two-word sum per
-// row), S (n), scale (n, Σ|contribution| per row), rowJ (n, Σ|J entry| on the potential columns
-// per row: a row's sensitivity to a level or φ̂, in its units per RT), coefJ, coefM, rate (per channel; a slot channel's is in u), amount
-// (per store) and slopes.
+// No feature writes a residual row. Outputs, in ws:
+//   F (n, the solved rows, each rounded once from a two-word sum) and R (one per hold: the held
+//     box's completed balance, its readback: a species' supply into the device in mol/(m²·s) at
+//     a steady state, else R + dSR/dt; a plate's charge in mol/m² for a Gauss box), both views of
+//     one array Fall (n + holds) in the row space; S and SR likewise of Sall; scale and scaleR
+//     (Σ|contribution| per row) of scaleAll;
+//   Q (per terminal: its charge in mol/m², its plate stores and its Gauss readbacks; its current's
+//     displacement part is F·dQ/dt);
+//   rowJ (n, Σ|J entry| on the potential columns per row: a row's sensitivity to a level or φ̂, in
+//     its units per RT; rowJr the readbacks'), coefJ, coefM, coefJr, coefMr, coefMq, rate (per channel; a slot
+//     channel's is in u), amount (per store) and slopes.
 // Each workspace belongs to one call; evaluate allocates nothing.
 import { addTerm } from './kernels/sum.js';
 
@@ -29,17 +38,23 @@ export function affine(x, u, uLo, Vhat, acc) {
 }
 
 export function workspace(model) {
-  const { n, slopeCount, stencils, channels, stores, arity } = model.layout;
+  const { n, nRows, slopeCount, stencils, channels, stores, arity, terminals } = model.layout;
   const x = new Float64Array(arity), slope = new Float64Array(arity);
+  const Fall = new Float64Array(nRows), Sall = new Float64Array(nRows), scaleAll = new Float64Array(nRows);
   return {
     rate: new Float64Array(channels.length), amount: new Float64Array(stores.length),
     xs: Array.from({ length: arity + 1 }, (_, k) => x.subarray(0, k)), slope,
-    Fhi: new Float64Array(n), Flo: new Float64Array(n), F: new Float64Array(n), S: new Float64Array(n),
-    scale: new Float64Array(n), rowJ: new Float64Array(n), slopes: new Float64Array(slopeCount),
-    coefJ: new Float64Array(stencils.J.length), coefM: new Float64Array(stencils.M.length), acc: new Float64Array(2),
-    two: new Float64Array(2),
+    Fhi: new Float64Array(nRows), Flo: new Float64Array(nRows), Fall, F: Fall.subarray(0, n), R: Fall.subarray(n),
+    Sall, S: Sall.subarray(0, n), SR: Sall.subarray(n), scaleAll, scale: scaleAll.subarray(0, n), scaleR: scaleAll.subarray(n),
+    Q: new Float64Array(terminals.length),
+    rowJ: new Float64Array(n), rowJr: new Float64Array(nRows - n), slopes: new Float64Array(slopeCount),
+    coefJ: new Float64Array(stencils.J.length), coefM: new Float64Array(stencils.M.length),
+    coefJr: new Float64Array(stencils.Jr.length), coefMr: new Float64Array(stencils.Mr.length), coefMq: new Float64Array(stencils.Mq.length),
+    acc: new Float64Array(2), two: new Float64Array(2),
   };
 }
+// The arrays a workspace's evaluation fills, for copying one evaluation into another workspace.
+export const EVALUATED = ['Fhi', 'Flo', 'Fall', 'Sall', 'scaleAll', 'Q', 'rowJ', 'rowJr', 'slopes', 'coefJ', 'coefM', 'coefJr', 'coefMr', 'coefMq', 'rate', 'amount'];
 
 // The physical inputs and the constitutive evaluations alone (no scatter): rates and amounts.
 export function evaluateLaws(model, u, uLo, Vhat, ws) {
@@ -60,31 +75,40 @@ export function evaluateLaws(model, u, uLo, Vhat, ws) {
 }
 
 export function evaluate(model, u, uLo, Vhat, ws) {
-  const L = model.layout, { channels, stores, holds, ties, chargeBox, stencils } = L;
-  const { Fhi, Flo, S, scale, two, rate, amount } = ws;
+  const L = model.layout, { channels, stores, holds, ties, chargeBox, chargeReadbacks, stencils } = L;
+  const { Fhi, Flo, Fall, Sall, scaleAll, two, rate, amount, Q } = ws;
   evaluateLaws(model, u, uLo, Vhat, ws);
-  Fhi.fill(0); Flo.fill(0); S.fill(0); scale.fill(0);
+  Fhi.fill(0); Flo.fill(0); Sall.fill(0); scaleAll.fill(0); Q.fill(0);
   const add = (r, w, v) => {
     two[0] = Fhi[r]; two[1] = Flo[r];
     addTerm(two, w, v, 0);
     Fhi[r] = two[0]; Flo[r] = two[1];
-    scale[r] += Math.abs(w * v);
+    scaleAll[r] += Math.abs(w * v);
   };
   for (const c of channels) {
     const r = c.slot >= 0 ? u[c.slot] : rate[c.index];
-    for (let j = 0; j < c.rows.length; j++) add(c.rows[j], -c.nu[j], r);
+    for (const e of c.ends) add(e.row, -e.nu, r);
     if (c.slot >= 0 && c.law) {
       add(c.slot, 1, u[c.slot]);
       add(c.slot, -1, rate[c.index]);
     }
   }
   for (const st of stores) {
-    if (st.row >= 0) S[st.row] += amount[st.index];
-    if (st.gauss >= 0 && st.charge !== 0) add(st.gauss, -st.charge, amount[st.index]);
+    const a = amount[st.index];
+    if (st.row >= 0) Sall[st.row] += a;
+    if (st.gauss >= 0 && st.charge !== 0) add(st.gauss, -st.charge, a);
+    if (st.terminal >= 0) Q[st.terminal] += st.charge * a;
   }
-  for (const t of holds) writeAlgebraic(t, u, uLo, Vhat, add, ws, chargeBox);
-  for (const t of ties) writeAlgebraic(t, u, uLo, Vhat, add, ws, chargeBox);
-  for (let r = 0; r < Fhi.length; r++) ws.F[r] = Fhi[r] + Flo[r];
+  for (const t of ties) {
+    add(t.slot, 1, affine(t.input, u, uLo, Vhat, ws.acc));
+    scaleAll[t.slot] += magnitude(t.input, u, Vhat);
+  }
+  for (const h of holds) {
+    if (!h.neutral) continue;
+    for (const st of chargeBox.get(h.box) ?? []) add(h.slot, st.charge, amount[st.index]);
+  }
+  for (let r = 0; r < Fall.length; r++) Fall[r] = Fhi[r] + Flo[r];
+  for (const rb of chargeReadbacks) Q[rb.terminal] += Fall[rb.index];
 
   // the operator's coefficients, and each row's sensitivity
   const { srcJ, multJ, srcM, J, normJ } = stencils, slopes = ws.slopes, coefJ = ws.coefJ, rowJ = ws.rowJ;
@@ -95,6 +119,15 @@ export function evaluate(model, u, uLo, Vhat, ws) {
     for (let k = 0; k < sc.slots.length; k++) rowJ[sc.slots[k]] += Math.abs(sc.weights[k]) * size;
   }
   for (let j = 0; j < ws.coefM.length; j++) ws.coefM[j] = slopes[srcM[j]];
+  const { srcJr, multJr, srcMr, srcMq, multMq, Jr, normJr } = stencils, rowJr = ws.rowJr;
+  rowJr.fill(0);
+  for (let j = 0; j < ws.coefJr.length; j++) {
+    const c = ws.coefJr[j] = srcJr[j] >= 0 ? multJr[j] * slopes[srcJr[j]] : multJr[j];
+    const sc = Jr[j].scatter, size = Math.abs(c) * normJr[j];
+    for (let k = 0; k < sc.slots.length; k++) rowJr[sc.slots[k]] += Math.abs(sc.weights[k]) * size;
+  }
+  for (let j = 0; j < ws.coefMr.length; j++) ws.coefMr[j] = slopes[srcMr[j]];
+  for (let j = 0; j < ws.coefMq.length; j++) ws.coefMq[j] = srcMq[j] >= 0 ? multMq[j] * slopes[srcMq[j]] : multMq[j];
   return ws;
 }
 
@@ -104,13 +137,4 @@ export function magnitude(x, u, Vhat) {
   for (let k = 0; k < x.drive.length; k++) m += Math.abs(x.drive[k][1] * Vhat[x.drive[k][0]]);
   for (let j = 0; j < x.form.slots.length; j++) m += Math.abs(x.form.weights[j] * u[x.form.slots[j]]);
   return m;
-}
-
-function writeAlgebraic(t, u, uLo, Vhat, add, ws, chargeBox) {
-  if (t.input) {
-    add(t.slot, 1, affine(t.input, u, uLo, Vhat, ws.acc));
-    ws.scale[t.slot] += magnitude(t.input, u, Vhat);
-    return;
-  }
-  for (const st of chargeBox.get(t.box) ?? []) add(t.slot, st.charge, ws.amount[st.index]);
 }

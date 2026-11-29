@@ -63,7 +63,8 @@ function conservation(device, sol) {
       for (let g = spec.grid.regionStart[r0]; g <= spec.grid.regionEnd[r]; g++) nodes.add(g);
       const stores = L.stores.filter((st) => st.species === i && nodes.has(st.box));
       const amount = stores.reduce((a, st) => a + sol.workspace.amount[st.index], 0);
-      const stretchIds = new Set(stores.map((st) => model.facts.stretches.id[st.row]));
+      // (a held box's store is its terminal's reservoir, in no stretch)
+      const stretchIds = new Set(stores.filter((st) => st.row < L.n).map((st) => model.facts.stretches.id[st.row]));
       const inLaw = drive.conserved.some((w) => [...stretchIds].some((s) => w[s] !== 0));
       const fed = [...stretchIds].some((s) => drive.reached[s]);
       const reactive = spec.reactions.some((rx) => rx.nu.some((p) => p.i === i) && spec.regions.slice(r0, r + 1).some((reg) => rx.kf[reg.material] > 0));
@@ -104,11 +105,10 @@ function readout(device, state, steady) {
   const { model } = device, sol = solution(model, state);
   const L = model.layout, ws = sol.workspace;
   let charge = 0, gross = 0;
-  for (const st of L.stores) if (st.gauss >= 0) charge += FARADAY * st.charge * ws.amount[st.index];
-  for (const c of L.channels) {
-    if (!c.terminal?.charge) continue;
-    gross += Math.abs(FARADAY * c.terminal.charge * (c.slot >= 0 ? state.u[c.slot] : ws.rate[c.index]));
-  }
+  // the device's net charge: its stores', not a terminal plate's
+  for (const st of L.stores) if (st.gauss >= 0 && st.terminal < 0) charge += FARADAY * st.charge * ws.amount[st.index];
+  // each held box's supply, read back from its own balance
+  for (const rb of L.readbacks) if (rb.kind === 'supply') gross += Math.abs(FARADAY * rb.gauge * ws.R[rb.index - L.n]);
   const V = Object.fromEntries(Object.entries(sol.terminals).map(([k, t]) => [k, t.V]));
   const data = {
     x: sol.x, region: sol.region, phi: sol.phi, mu: sol.mu, time: 0, steady,

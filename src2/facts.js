@@ -2,25 +2,35 @@
 // kind: rule 2 of the facts report). Each fact has a cadence, the thing whose change makes it
 // stale, and is recomputed at that cadence and no other:
 //   'definition'  with the model (compile): node kinds, stretches, compartments, incidence B,
-//                 the hold ledger, charge boxes, gauge clusters and their anchoring;
-//   'drive'       with the drive (driveFacts, per solve's controls): which terminal exchanges are
-//                 free, the conserved combinations and their moieties, reached-by-a-reservoir,
-//                 the laws' replacement rows;
-//   'state'       with a state (stateFacts): the amounts of every stretch and law.
+//                 the hold ledger, charge boxes, gauge clusters and their anchoring, chains;
+//   'drive'       with the drive kind (driveFacts, per solve's controls): which columns are free,
+//                 the conserved combinations (and the rate a current drive prescribes them),
+//                 their moieties, reached-by-a-reservoir;
+//   'state'       with a state (stateFacts, lawRows): the amounts of every stretch and terminal,
+//                 the laws' replacement rows.
 //
-// Definitions, over rows of the compiled layout:
-//   a transfer is a species channel with two endpoints of one species, ν opposite;
-//   stretches: balance rows joined by transfers (pure transport-connected endpoints collapsed);
-//   compartments: rows (balance or Gauss) joined by transfers whose join is 'equilibrium': the
-//     sets whose level an ideal link makes one;
-//   B: rows are stretches, columns every species channel that isn't a transfer (reactions,
-//     exchanges with a terminal's outside phase), the column the sum of ν over each stretch;
-//   the ledger: each hold supplies the rows of the channel its slot carries; no two holds may
-//     supply one compartment (two pins on one level, or on one φ̂), refused at compile;
-//   charge boxes: per Gauss row, the stores whose charge sits there, and the charge channels in;
-//   gauge clusters: nodes joined by any channel, tie or hold whose terms span them; a cluster is
-//     anchored where some input's electrical gauge weight Σ w·gauge is nonzero (it reads a
-//     potential against a terminal's V), else φ̂ floats there, which compile refuses.
+// Definitions, over rows of the compiled layout (the solved rows, then one readback per hold):
+//   a transfer is a species channel with two solved endpoints of one species, ν opposite;
+//   stretches: solved balance rows joined by transfers (pure transport-connected endpoints
+//     collapsed). A held box is not in any: it is its terminal's reservoir;
+//   compartments: rows (balance or Gauss, solved or readback) joined by channels whose join is
+//     'equilibrium' (an ideal link: a face's tie): the sets whose level an ideal link makes one;
+//   B: rows are the stretches, then one charge row per terminal (its charge Q_t: its plate stores
+//     and its boxes' Gauss readbacks); columns are every species channel that isn't a transfer
+//     (reactions, and exchanges: a channel with an endpoint on a held box, whose rate leaves its
+//     terminal), each the sum of ν over each stretch, an exchange with −(the charge it carries
+//     into the device) on its terminal's charge row; then one current column per terminal, +1 on
+//     its charge row (I_t/F = the charge it exchanges + dQ_t/dt). A terminal held at a voltage
+//     leaves its current free; a current drive prescribes it, so n + Q/F of a monovalent ion
+//     exchanged there changes at I/F;
+//   the ledger: each hold supplies its held box (the readback row); no two holds may supply one
+//     compartment (two pins on one level, or on one φ̂, joined by a face), refused at compile;
+//   charge boxes: per Gauss row (solved or readback), the stores whose charge sits there, and the
+//     charge channels in;
+//   gauge clusters: solved slots joined by any channel, tie, hold or store whose terms span them;
+//     a cluster is anchored where some input's electrical gauge weight Σ w·gauge over its slots is
+//     nonzero (it reads a potential against a terminal's V, a held level's drive term), else φ̂
+//     floats there, which compile refuses.
 import { conservedBasis, moieties } from './integer.js';
 import { CompileError } from './layout.js';
 
@@ -52,42 +62,49 @@ function components(uf, members, n) {
   return { id, lists };
 }
 
-const isTransfer = (L, c) => c.carries === 'species' && c.rows.length === 2 && c.nu[0] === -c.nu[1] &&
+export const isTransfer = (L, c) => c.carries === 'species' && c.ends.length === 2 && c.rows.length === 2 && c.nu[0] === -c.nu[1] &&
   L.species[c.rows[0]] === L.species[c.rows[1]];
 
 export function definitionFacts(L) {
-  const { n, rowKind, channels, holds, ties, stores, node } = L;
+  const { n, nRows, rowKind, channels, holds, ties, stores, node, readbacks } = L;
   const balances = [], gausses = [];
   for (let s = 0; s < n; s++) (rowKind[s] === 'balance' ? balances : rowKind[s] === 'gauss' ? gausses : null)?.push(s);
+  const extGauss = [...gausses, ...readbacks.filter((rb) => rb.kind === 'charge').map((rb) => rb.index)];
+  const extBalance = [...balances, ...readbacks.filter((rb) => rb.kind === 'supply').map((rb) => rb.index)];
 
   // node kinds: where φ̂ is an unknown, a computed displacement into its row makes it a Poisson box
-  const nodes = new Set(Array.from(node).filter((g) => g >= 0));
+  const nodeOf = (r) => (r < n ? node[r] : readbacks[r - n].node);
   const nodeKinds = new Map();
-  for (const g of nodes) nodeKinds.set(g, 'phi-free');
-  for (const s of gausses) nodeKinds.set(node[s], 'neutral');
-  for (const c of channels) if (c.carries === 'charge' && c.law && c.rows.length === 2) for (const r of c.rows) nodeKinds.set(node[r], 'poisson');
+  for (const g of new Set(Array.from(node).filter((g) => g >= 0))) nodeKinds.set(g, 'phi-free');
+  for (const r of extGauss) nodeKinds.set(nodeOf(r), r < n ? 'neutral' : 'held');
+  for (const c of channels) if (c.carries === 'charge' && c.law && c.ends.length === 2) for (const { row } of c.ends) if (row < n) nodeKinds.set(nodeOf(row), 'poisson');
 
   // stretches and compartments
-  const sUF = unionFind(n), cUF = unionFind(n);
+  const sUF = unionFind(n), cUF = unionFind(nRows);
   for (const c of channels) {
     if (isTransfer(L, c)) sUF.join(c.rows[0], c.rows[1]);
-    if (c.join === 'equilibrium' && c.rows.length === 2 && c.nu[0] === -c.nu[1] &&
-        (c.carries === 'charge' || isTransfer(L, c))) cUF.join(c.rows[0], c.rows[1]);
+    if (c.join === 'equilibrium' && c.ends.length === 2 && c.ends[0].nu === -c.ends[1].nu) cUF.join(c.ends[0].row, c.ends[1].row);
   }
   const stretches = components(sUF, balances, n);
-  const compartments = components(cUF, [...balances, ...gausses], n);
+  const compartments = components(cUF, [...extBalance, ...extGauss], nRows);
+  const ns = stretches.lists.length, nt = L.terminals.length;
 
-  // incidence B over stretches: one column per non-transfer species channel
+  // incidence B over stretches and terminal charges: one column per non-transfer species channel
   const columns = [];
   for (const c of channels) {
     if (c.carries !== 'species' || isTransfer(L, c)) continue;
-    const col = new Map();
+    const col = new Map(), terminals = new Set();
     c.rows.forEach((r, j) => {
       const s = stretches.id[r];
       col.set(s, (col.get(s) ?? 0) + c.nu[j]);
     });
+    for (const { h, nu } of c.readback) {
+      const rb = readbacks[h];
+      terminals.add(rb.terminal);
+      col.set(ns + rb.terminal, (col.get(ns + rb.terminal) ?? 0) + nu * rb.gauge);
+    }
     for (const [s, v] of col) if (v === 0) col.delete(s);
-    columns.push({ channel: c, col });
+    columns.push({ channel: c, col, terminals: [...terminals] });
   }
   for (const { channel, col } of columns) {
     for (const v of col.values()) {
@@ -97,29 +114,24 @@ export function definitionFacts(L) {
 
   // the hold ledger: one supplier per compartment
   const supplier = new Map(), ledger = [];
-  const bySlot = new Map(channels.filter((c) => c.slot >= 0).map((c) => [c.slot, c]));
   for (const h of holds) {
-    const c = bySlot.get(h.slot);
-    if (!c) throw new CompileError(`${h.record}: the hold on ${L.keys[h.slot]} supplies nothing: no channel carries its slot`);
-    for (const r of c.rows) {
-      const comp = compartments.id[r];
-      const prior = supplier.get(comp);
-      if (prior) {
-        const members = new Set(compartments.lists[comp]);
-        const links = channels.filter((c) => c.join === 'equilibrium' && c.rows.length === 2 && members.has(c.rows[0]) && members.has(c.rows[1]));
-        throw new CompileError(`${h.record}: the hold on ${L.keys[h.slot]} supplies ${L.keys[r]}, which ${prior.record}'s hold on ${L.keys[prior.slot]} already supplies` +
-          (links.length ? ` (one level, joined by ${links.map((c) => `${c.record} › ${c.id}`).join(', ')})` : '') +
-          ': two holds on one quantity');
-      }
-      supplier.set(comp, h);
-      ledger.push({ compartment: comp, row: r, hold: h });
+    const r = n + h.readback, comp = compartments.id[r];
+    const prior = supplier.get(comp);
+    if (prior) {
+      const members = new Set(compartments.lists[comp]);
+      const links = channels.filter((c) => c.join === 'equilibrium' && c.ends.length === 2 && members.has(c.ends[0].row) && members.has(c.ends[1].row));
+      throw new CompileError(`${h.record}: the hold on ${h.key} supplies a box that ${prior.record}'s hold on ${prior.key} already supplies` +
+        (links.length ? ` (one level, joined by ${links.map((c) => `${c.record} › ${c.id}`).join(', ')})` : '') +
+        ': two holds on one quantity');
     }
+    supplier.set(comp, h);
+    ledger.push({ compartment: comp, row: r, hold: h });
   }
 
   // charge boxes
-  const chargeBoxes = new Map(gausses.map((s) => [s, { stores: [], channels: [] }]));
+  const chargeBoxes = new Map(extGauss.map((s) => [s, { stores: [], channels: [] }]));
   for (const st of stores) if (st.gauss >= 0 && st.charge !== 0) chargeBoxes.get(st.gauss).stores.push(st);
-  for (const c of channels) if (c.carries === 'charge') for (const r of c.rows) chargeBoxes.get(r).channels.push(c);
+  for (const c of channels) if (c.carries === 'charge') for (const { row } of c.ends) chargeBoxes.get(row).channels.push(c);
 
   // gauge clusters, anchoring
   const gUF = unionFind(n);
@@ -131,18 +143,24 @@ export function definitionFacts(L) {
     let w = 0, size = 0;
     for (let k = 0; k < x.form.slots.length; k++) { w += x.form.weights[k] * L.gauge[x.form.slots[k]]; size += Math.abs(x.form.weights[k] * L.gauge[x.form.slots[k]]); }
     // (the static gauge check's own zero: an input invariant within 1e-12 of its size anchors nothing)
-    if (Math.abs(w) > 1e-12 * size) anchors.push({ slot: slots[0], where });
+    if (slots.length && Math.abs(w) > 1e-12 * size) anchors.push({ slot: slots[0], where });
   };
   for (const c of channels) {
     span(Array.from(c.rows));
     if (c.slot >= 0) span([c.slot, ...c.rows]);
     for (const x of c.inputs ?? []) visit(x, c.slot >= 0 ? [c.slot] : Array.from(c.rows), c.id);
   }
-  for (const t of [...holds, ...ties]) {
-    if (t.input) visit(t.input, [t.slot], L.keys[t.slot]);
-    else span([t.slot, t.box]);
+  for (const t of ties) visit(t.input, [t.slot], L.keys[t.slot]);
+  for (const st of stores) {
+    const slots = [...(st.row >= 0 && st.row < n ? [st.row] : []), ...(st.gauss >= 0 && st.gauss < n ? [st.gauss] : [])];
+    for (const x of st.inputs) visit(x, slots, st.id);
+    span([...slots, ...st.inputs.flatMap((x) => Array.from(x.form.slots))]);
   }
-  for (const st of stores) span([...(st.row >= 0 ? [st.row] : []), ...(st.gauss >= 0 ? [st.gauss] : []), ...st.inputs.flatMap((x) => Array.from(x.form.slots))]);
+  for (const h of holds) {
+    if (!h.neutral) continue;
+    const slots = [h.slot];
+    for (const st of L.chargeBox.get(h.box) ?? []) for (const x of st.inputs) visit(x, slots, h.key);
+  }
   const charged = [];
   for (let s = 0; s < n; s++) if (L.gauge[s] !== 0) charged.push(s);
   const clusters = components(gUF, charged, n).lists.map((members) => {
@@ -178,47 +196,66 @@ export function definitionFacts(L) {
     return rows.length === members.length ? { rows, edges } : null;
   });
 
-  return { nodeKinds, stretches, compartments, columns, ledger, chargeBoxes, clusters, chains };
+  // the stretches each held level borrows into (a transfer-like channel from the held box): the
+  // cold start spreads a hold's level along them
+  // (at the held node, or for a reservoir off the grid, at the node it exchanges with)
+  const fed = holds.filter((h) => !h.neutral && h.kind === 'level').map((h) => {
+    const into = new Map();
+    for (const c of channels) {
+      if (c.carries !== 'species' || c.ends.length !== 2 || c.rows.length !== 1 || c.readback.length !== 1 || c.readback[0].h !== h.readback) continue;
+      if (L.species[c.rows[0]] === readbacks[h.readback].species) into.set(stretches.id[c.rows[0]], h.node >= 0 ? h.node : node[c.rows[0]]);
+    }
+    return { hold: h, stretches: [...into.keys()], nodes: [...into.values()] };
+  });
+
+  return { nodeKinds, stretches, compartments, columns, ns, nt, ledger, chargeBoxes, clusters, chains, fed };
 }
 
-// The drive's facts. A terminal held at a voltage makes each of its exchanges a free column (its
-// rate is whatever the device draws); any other drive kind is outside the slice.
+// The drive's facts. A terminal held at a voltage leaves its current free; one driven by a current
+// prescribes it. Each conserved combination w (over the stretches, then the terminals' charges)
+// is kept by every free column, and changes at Σ_t w[Q_t]·I_t/F where currents are prescribed:
+// prescribed lists those [terminal, weight] pairs (empty for a constant total).
 export function driveFacts(L, D, drive) {
-  for (const t of L.terminals) {
-    if ((drive.kind?.[t.name] ?? 'V') !== 'V') throw new CompileError(`contacts.${t.name}: a ${drive.kind[t.name]} drive is not in the 2.0 slice`);
+  const { ns, nt } = D;
+  const kinds = L.terminals.map((t) => drive.kind?.[t.name] ?? 'V');
+  for (const [t, k] of kinds.entries()) {
+    if (k !== 'V' && k !== 'I') throw new CompileError(`contacts.${L.terminals[t].name}: a ${k} drive is not in the 2.0 slice`);
   }
-  const ns = D.stretches.lists.length;
-  const B = Array.from({ length: ns }, () => new Array(D.columns.length).fill(0));
+  const free = kinds.map((k, t) => (k === 'V' ? t : -1)).filter((t) => t >= 0);
+  const B = Array.from({ length: ns + nt }, () => new Array(D.columns.length + free.length).fill(0));
   D.columns.forEach(({ col }, j) => { for (const [s, v] of col) B[s][j] = v; });
+  free.forEach((t, k) => { B[ns + t][D.columns.length + k] = 1; });
   const { basis, dimension, nonnegative } = conservedBasis(B);
   const extreme = moieties(B);
+  const prescribed = basis.map((w) => kinds.map((k, t) => (k === 'I' && w[ns + t] !== 0 ? [t, w[ns + t]] : null)).filter(Boolean));
 
   // reached: stretches an exchange with a terminal feeds, and onward along reaction columns
   const reached = new Uint8Array(ns);
   const queue = [];
-  for (const { channel, col } of D.columns) {
-    if (!channel.terminal) continue;
-    for (const s of col.keys()) if (!reached[s]) { reached[s] = 1; queue.push(s); }
+  for (const { col, terminals } of D.columns) {
+    if (!terminals.length) continue;
+    for (const s of col.keys()) if (s < ns && !reached[s]) { reached[s] = 1; queue.push(s); }
   }
   while (queue.length) {
     const s = queue.pop();
-    for (const { channel, col } of D.columns) {
-      if (channel.terminal || !col.has(s)) continue;
-      for (const t of col.keys()) if (!reached[t]) { reached[t] = 1; queue.push(t); }
+    for (const { col, terminals } of D.columns) {
+      if (terminals.length || !col.has(s)) continue;
+      for (const t of col.keys()) if (t < ns && !reached[t]) { reached[t] = 1; queue.push(t); }
     }
   }
-  return { B, conserved: basis, dimension, nonnegative, moieties: extreme, reached };
+  return { kinds, B, conserved: basis, dimension, nonnegative, moieties: extreme, prescribed, reached };
 }
 
 // The laws' rows: for each conserved combination, one balance row of its support to replace,
-// chosen by elimination so the replaced set stays independent, largest amount first.
+// chosen by elimination so the replaced set stays independent, largest amount first (a charge
+// row has no balance of its own: a combination takes a stretch's row).
 export function lawRows(L, D, conserved, amounts, storeAmounts) {
   const rows = [], used = new Set();
   const reduced = conserved.map((w) => w.slice());
   for (let j = 0; j < reduced.length; j++) {
     const w = reduced[j];
     let best = -1, bestSize = -1;
-    for (let s = 0; s < w.length; s++) {
+    for (let s = 0; s < D.ns; s++) {
       if (w[s] === 0 || used.has(s)) continue;
       const size = Math.abs(w[s]) * Math.abs(amounts[s]);
       if (size > bestSize) { best = s; bestSize = size; }
@@ -232,16 +269,18 @@ export function lawRows(L, D, conserved, amounts, storeAmounts) {
     // within the stretch, its largest store's row
     let row = -1, big = -1;
     for (const st of L.stores) {
-      if (st.row >= 0 && D.stretches.id[st.row] === best && storeAmounts[st.index] >= big) { big = storeAmounts[st.index]; row = st.row; }
+      if (st.row >= 0 && st.row < L.n && D.stretches.id[st.row] === best && storeAmounts[st.index] >= big) { big = storeAmounts[st.index]; row = st.row; }
     }
     rows.push({ stretch: best, row });
   }
   return rows;
 }
 
-// A state's amounts: every stretch's total, from the stores the assembler evaluated into ws.
+// A state's amounts: every stretch's total, from the stores the assembler evaluated into ws, then
+// each terminal's charge Q_t (mol/m²).
 export function stateFacts(L, D, ws) {
-  const amounts = new Float64Array(D.stretches.lists.length);
-  for (const st of L.stores) if (st.row >= 0) amounts[D.stretches.id[st.row]] += ws.amount[st.index];
+  const amounts = new Float64Array(D.ns + D.nt);
+  for (const st of L.stores) if (st.row >= 0 && st.row < L.n) amounts[D.stretches.id[st.row]] += ws.amount[st.index];
+  for (let t = 0; t < D.nt; t++) amounts[D.ns + t] = ws.Q[t];
   return { amounts };
 }

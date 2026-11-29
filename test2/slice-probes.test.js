@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
-import { secondLaw, electricalGauge, chemicalGauge, derivatives, conjugacy, chargeWeights, chargeSign } from '../src2/probe.js';
+import { secondLaw, electricalGauge, chemicalGauge, derivatives, chargeSign } from '../src2/probe.js';
 import { sg, massAction } from '../src2/constitutive.js';
 import * as fx from './slice-fixtures.js';
 
@@ -42,8 +42,9 @@ test('second law catches a Fickian flux in a field and a mass action run backwar
     },
   };
   some(secondLaw(compile(fx.isomers(), { records: swap('massAction', (c) => ({ ...c, law: backwards })) })), 'backwards mass action');
-  // and a channel whose ν is the reverse of the way its law runs
-  some(secondLaw(compile(fx.isomers(), { records: swap('massAction', (c) => ({ ...c, nu: c.nu.map(([k, v]) => [k, -v]) })) })), 'reversed incidence');
+  // and a channel whose ν is the reverse of the way its law runs: its affinity input is no longer
+  // −Σν·level over its own endpoints, so it doesn't compile (it did, and this probe caught it)
+  assert.throws(() => compile(fx.isomers(), { records: swap('massAction', (c) => ({ ...c, nu: c.nu.map(([k, v]) => [k, -v]) })) }), /affinity input 1 isn't \(−Σν·level\)/);
 });
 
 test('electrical gauge: φ̂ + s, η_i + z_i·s, V̂ + s change no rate or residual, on every device', () => {
@@ -67,9 +68,17 @@ test('chemical gauge: a species reference moved with its μ° and its reservoirs
   some(chemicalGauge(d.isomers, [2.2, 0]), 'A moved alone');
 });
 
-test('chemical gauge catches a flux whose ζ forgot μ°', () => {
-  const noMu0 = swap('sg', (c) => ({ ...c, inputs: [{ ...c.inputs[0], constant: 0 }, { ...c.inputs[1], constant: 0 }, ...c.inputs.slice(2)] }));
-  some(chemicalGauge(fx.diode({ Va: 0.3 }), [0, 2.5], { options: { records: noMu0 } }), 'ζ without μ°');
+test('chemical gauge catches a flux whose ζ forgot μ°: at compile where it names no μ°, by the probe where its number is wrong', () => {
+  // SG borrows its ends' activities from the stores, so its ζ can't forget μ° unless it builds its
+  // own: ζ = η − zφ̂ written out, with no μ° and no ref naming one, doesn't compile
+  const own = (withRefs) => swap('sg', (c) => {
+    const [, i] = c.nu[0][0].match(/:(\d+)$/), z = i === '0' ? -1 : 1;
+    const zeta = (k) => ({ terms: [[k, 1], [k.replace(/^eta@(\d+):\d+$/, 'phi@$1'), -z]], constant: 0, refs: withRefs ? [[Number(i), -1]] : [] });
+    return { ...c, inputs: [zeta(c.nu[0][0]), zeta(c.nu[1][0]), ...c.inputs.slice(2)] };
+  });
+  assert.throws(() => compile(fx.diode({ Va: 0.3 }), { records: own(false) }), /not invariant under a reference shift/);
+  // one that names its μ° and drops the number compiles; the probe, moving the definition's μ°, sees it
+  some(chemicalGauge(fx.diode({ Va: 0.3 }), [0, 2.5], { options: { records: own(true) } }), 'ζ without μ°');
 });
 
 test('derivatives: every law against its duals and central differences, J·v against differences of F', () => {
@@ -106,29 +115,31 @@ test('SG at a large drop: each level\'s slope, composed from the forms, is one t
   assert.ok(Math.abs(downstream / (cL * B) - 1) > 0.5, `downstream-anchored: ${downstream} vs ${cL * B}`);
 });
 
-// The cold review's wrong records that the first four probes passed (review.md, finding 2), each
-// caught by the probe it argued for. Rewrites of one record field each.
+// The cold review's wrong records that the first four probes passed (review.md, finding 2). Since
+// the schema settled (~/.cache/driftlet-claude/2.0/settle/), most can't be declared at all: compile
+// refuses them by name. Rewrites of one record field each.
 const rewrite = (part, pick, change) => (records) => records.map((rec) => ({ ...rec, [part]: rec[part].map((x) => (pick(x) ? change(x) : x)) }));
 
-test('the review\'s wrong records, each caught: conjugacy, charge weights, amounts under the gauge, charge sign', () => {
-  // the probes on the four devices as they are: silent
-  for (const [name, def] of Object.entries(defs())) {
-    const m = compile(def);
-    for (const probe of [conjugacy, chargeWeights, chargeSign]) none(probe(m), `${name} ${probe.name}`);
-  }
+test('the review\'s wrong records: refused at compile (W1, W2b, W3, W4, W5, W6), caught by a probe (W3′, W7)', () => {
+  for (const [name, def] of Object.entries(defs())) none(chargeSign(compile(def)), `${name} chargeSign`);
   // W1: a face's equal-level tie with a built-in 1 RT step (a current from nothing at 0 V)
-  some(conjugacy(compile(fx.diode(), { records: rewrite('ties', (t) => t.what?.kind === 'level-equal' && t.what.species === 0, (t) => ({ ...t, inputs: [{ ...t.inputs[0], constant: -1 }] })) })), 'W1 tie with a step');
-  // W5: a contact's hold pins e⁻ one node in from where its slot supplies (current ×L/(L − h₀))
-  some(conjugacy(compile(fx.resistor(), { records: rewrite('holds', (h) => h.slot === 'contact@left:N:0', (h) => ({ ...h, inputs: [{ ...h.inputs[0], terms: [['eta@1:0', 1]] }] })) })), 'W5 hold one node in');
-  // W2b: h⁺'s store books twice its charge in Gauss (V_bi low by V_T ln 2)
-  some(chargeWeights(compile(fx.diode(), { records: rewrite('stores', (st) => st.species === 1, (st) => ({ ...st, charge: 2 * st.charge })) })), 'W2b double charge');
-  // W4: both contacts' terminal charge with the wrong sign (current read backwards, Kirchhoff closing)
-  some(chargeWeights(compile(fx.resistor(), { records: rewrite('channels', (c) => c.terminal?.charge !== undefined, (c) => ({ ...c, terminal: { ...c.terminal, charge: -c.terminal.charge } })) })), 'W4 terminal charge');
-  // W3: neutral B's store forgets μ° (n_B/n_A = 1): a reference shift of A and B moves its amount
-  some(chemicalGauge(fx.isomers(), [2.2, 2.2], { options: { records: rewrite('stores', (st) => st.species === 1, (st) => ({ ...st, inputs: [{ ...st.inputs[0], constant: 0 }] })) } }), 'W3 store without μ°');
-  // W7: negative permittivity, and a plate capacitor with its ν reversed
+  assert.throws(() => compile(fx.diode(), { records: rewrite('ties', (t) => t.slot === 'face@0:N:0', (t) => ({ ...t, inputs: [{ ...t.inputs[0], constant: -1 }] })) }), /isn't faceN@0:0's affinity/);
+  // W5: the left contact's hold pinning e⁻ one node in from where it supplies: a hold is one
+  // declaration, its key both what it pins and where it supplies; a value reading a level refuses
+  assert.throws(() => compile(fx.resistor(), { records: rewrite('holds', (h) => h.key === 'eta@0:0', (h) => ({ ...h, level: { ...h.level, terms: [['eta@1:0', 1]] } })) }), /comes from the drive alone/);
+  // W2b: h⁺'s store booking twice its charge in Gauss: z is the level's gauge weight, declared once
+  assert.throws(() => compile(fx.diode(), { records: rewrite('stores', (st) => st.row?.endsWith(':1'), (st) => ({ ...st, charge: 2 })) }), /charge and species are derived/);
+  // W4: a terminal's charge typed by hand, backwards: a channel can't name one
+  assert.throws(() => compile(fx.resistor(), { records: rewrite('channels', (c) => c.id === 'sg@0:0', (c) => ({ ...c, terminal: { name: 'left', charge: 1 } })) }), /terminal's charge is derived/);
+  // W3: neutral B's store forgetting μ° (n_B/n_A = 1): with its ref gone, at compile; with the ref
+  // kept and the number dropped (W3′), by the probe moving A and B's reference together
+  assert.throws(() => compile(fx.isomers(), { records: rewrite('stores', (st) => st.row?.endsWith(':1'), (st) => ({ ...st, inputs: [{ ...st.inputs[0], constant: 0, refs: [] }] })) }), /not invariant under a reference shift/);
+  some(chemicalGauge(fx.isomers(), [2.2, 2.2], { options: { records: rewrite('stores', (st) => st.row?.endsWith(':1'), (st) => ({ ...st, inputs: [{ ...st.inputs[0], constant: 0 }] })) } }), 'W3′ store without its μ° number');
+  // W6: a Fickian flux exempting itself with a bare passive: false
+  assert.throws(() => compile(fx.salt(), { records: swap('sg', (c) => ({ ...c, passive: false })) }), /a bare passive: false is refused/);
+  // W7: negative permittivity, and a plate store with its capacitance reversed
   some(chargeSign(compile(fx.diode(), { records: rewrite('channels', (c) => c.id.startsWith('disp@'), (c) => ({ ...c, params: [-c.params[0]] })) })), 'W7 negative ε');
-  some(chargeSign(compile(fx.salt(), { records: rewrite('channels', (c) => c.id.startsWith('contactC@'), (c) => ({ ...c, nu: c.nu.map(([k, v]) => [k, -v]) })) })), 'W7b reversed plate');
+  some(chargeSign(compile(fx.salt(), { records: rewrite('stores', (st) => st.id.startsWith('plate@'), (st) => ({ ...st, params: [-st.params[0]] })) })), 'W7b reversed plate');
 });
 
 test('M·v against differences of the storage catches a storage slope pointed elsewhere', () => {

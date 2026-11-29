@@ -47,19 +47,21 @@ test('integer null space: exact, complete, and minimal nonnegative moieties wher
 });
 
 test('the ledger refuses two holds on one quantity, joined across an equilibrium face too', () => {
+  // a hold names the level it holds and its value from the drive; nothing else
   const extraHold = (node, i, id) => ({
-    id, unknowns: [{ key: `${id}:N`, block: `n${node}`, kind: 'flux', gauge: 0 }],
-    channels: [{ id: 'feed', carries: 'species', nu: [[`eta@${node}:${i}`, 1]], terminal: { name: 'left', charge: -1 }, join: 'equilibrium', passive: true, slot: `${id}:N` }],
-    stores: [], ties: [],
-    holds: [{ slot: `${id}:N`, what: { kind: 'level', species: i, node }, inputs: [{ terms: [[`eta@${node}:${i}`, 1]], constant: 0, drive: [['left', 1]] }] }],
+    id, unknowns: [], channels: [], stores: [], ties: [],
+    holds: [{ key: `eta@${node}:${i}`, terminal: 'left', level: { terms: [], constant: 0, drive: [['left', -1]], refs: [[i, 1]] } }],
   });
   // the left contact already holds e⁻ at node 0
-  assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, extraHold(0, 0, 'second')] }), /already supplies.*two holds on one quantity/);
+  assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, extraHold(0, 0, 'second')] }), /already held by contact:left: two holds on one level/);
   // a hold at each edge of the diode's face: one level, joined by the face's link
   const def = fx.diode(), model = compile(def), { regionEnd, regionStart } = model.spec.grid;
   assert.doesNotThrow(() => compile(def, { records: (r) => [...r, extraHold(regionEnd[0], 0, 'a')] }));
   assert.throws(() => compile(def, { records: (r) => [...r, extraHold(regionEnd[0], 0, 'a'), extraHold(regionStart[1], 0, 'b')] }),
     (e) => e instanceof CompileError && /one level, joined by face:0 › faceN@0:0/.test(e.message));
+  // and a pinned φ̂ beside a neutral one across a face: one potential held twice
+  const twoPhi = (r, spec) => [...r, { id: 'pin', unknowns: [], channels: [], stores: [], ties: [], holds: [{ key: `phi@${spec.grid.regionStart[1]}`, terminal: 'right', level: { terms: [], constant: 0, drive: [['right', 1]] } }, { key: `phi@${spec.grid.regionEnd[0]}`, terminal: 'left', neutral: true }] }];
+  assert.throws(() => compile(def, { records: twoPhi }), /one level, joined by face:0 › faceD@0.*two holds on one quantity/);
 });
 
 test('rows have one writer: no feature writes a physical row, every slot has its equation', () => {
@@ -71,6 +73,8 @@ test('rows have one writer: no feature writes a physical row, every slot has its
   // a key declared twice, a key nobody declares
   assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'z', unknowns: [{ key: 'phi@3', block: 'n3', kind: 'phi', gauge: 1 }] }] }), /already declared by region:0/);
   assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'w', channels: [{ id: 'c', carries: 'species', nu: [['eta@99:0', 1]], slot: 'q' }], unknowns: [] }] }), /no unknown eta@99:0/);
+  // the old shape of a hold, a slot with its own row, is refused by name
+  assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'v', unknowns: [{ key: 'v:N', block: 'n0', kind: 'flux', gauge: 0 }], holds: [{ slot: 'v:N', what: { kind: 'level' }, inputs: [{ terms: [['eta@0:0', 1]] }] }] }] }), /it takes no slot/);
 });
 
 test('cadences: definition facts once per model, drive facts per drive kind, state facts per state', () => {
@@ -79,7 +83,12 @@ test('cadences: definition facts once per model, drive facts per drive kind, sta
   assert.equal(CADENCE.amounts, 'state');
   const model = compile(fx.salt());
   assert.equal(model.drive({ V: { right: 0.1 } }), model.drive({ V: { right: 0.5 } }), 'a setpoint is not a new drive kind');
-  assert.throws(() => model.drive({ kind: { right: 'I' } }), /not in the 2.0 slice/);
+  // a current drive is a new drive kind: its laws are facts (a plate charging at I/F), its solve
+  // isn't in the slice
+  const I = model.drive({ kind: { right: 'I' } });
+  assert.notEqual(I, model.drive());
+  assert.equal(solve(model, null, { kind: { right: 'I' } }).ok, false);
+  assert.throws(() => model.drive({ kind: { right: 'R' } }), /not in the 2.0 slice/);
   assert.ok(Object.isFrozen(model) && Object.isFrozen(model.drive()));
   // two solves from one model leave it as it was: the scratch is the call's own
   const a = solve(model, null, {}), b = solve(model, null, {});

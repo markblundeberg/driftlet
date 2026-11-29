@@ -1,31 +1,61 @@
 // Features → fact records. Each built-in feature instance of a normalised definition (a region's
 // material, its segments, a face, a contact, a bulk reaction in a region) compiles to one record
-// in the schema of the 2.0 facts report (~/.cache/driftlet-claude/2.0/facts/report.md), adapted:
+// in the schema of the 2.0 facts report (~/.cache/driftlet-claude/2.0/facts/report.md), as
+// settled after the slice's cold review (~/.cache/driftlet-claude/2.0/slice/review.md):
 //
 //   record = { id, unknowns, channels, stores, holds, ties }
 //   unknown = { key, block, kind, species?, node?, gauge, chem? }
-//     key: a stable physical key ('phi@g', 'eta@g:i', 'face@f:D', 'contact@left:N:i', …);
-//     block: the geometric block it lives in ('n<g>' a node, 'f<f>' a face);
-//     gauge: its shift per unit of the electrical gauge (φ̂ + s, η_i + z_i·s): 1, z_i or 0;
+//     key: a stable physical key ('phi@g', 'eta@g:i', 'face@f:D', 'face@f:N:i', …);
+//     block: the geometric block it lives in ('n<g>' a node, 'f<f>' a face; null for a level
+//       only a hold gives, a reservoir outside the device);
+//     kind: 'level' (η_i, its row the species balance), 'phi' (φ̂, its row Gauss), or an
+//       algebraic slot ('D', 'flux', 'rate': its row written by its one owner);
+//     gauge: its shift per unit of the electrical gauge (φ̂ + s, η_i + z_i·s): 1, z_i or 0. This
+//       is the one place z is declared: a store's charge and a terminal's are derived from it;
 //     chem: the species whose reference shift moves it by one unit (η_i), if any.
-//   channel = { id, carries: 'species' | 'charge', nu: [[rowKey, ν]], terminal?, support, join,
-//               passive, slot?, law?, params?, inputs? }
-//     nu: signed endpoints on balance rows (an η key) or Gauss rows (a φ̂ key), + produced;
-//     terminal: { name, charge } for an exchange with a terminal's outside phase (charge per unit
-//       rate into the device), or { name, displacement: 1 } for a terminal plate's charge;
-//     join: 'equilibrium' for an ideal link (its rate a multiplier), 'rate' for a kinetic one;
-//     slot: the unknown that carries its rate (a multiplier, or a rate with its own row);
-//     law, params, inputs: its constitutive rate (constitutive.js) of affine inputs
-//       { terms: [[key, w]], constant, drive: [[terminal, w]] } (drive: × V̂_t = V_t/V_T).
-//   store = { id, of, row?, gauss?, charge, box, measure, law, params, inputs, seed? }
+//   input = { terms: [[key, w]], constant, drive: [[terminal, w]], refs: [[species, w]],
+//             activities: [[storeId, w]] }: an affine physical input, Σ w·u + constant + Σ w·V̂_t
+//     (V̂_t = V_t/V_T). refs names the reference terms in the constant: under a shift λ_i of
+//     species i's reference (μ°_i/RT and every level of i move by λ_i) the constant moves by
+//     Σ w·λ_species. activities borrows a store's activity input (its ζ) by the store's id, so a
+//     flux or a reaction never rebuilds ζ = η − zφ̂ − μ°/RT: the store builds it, once.
+//   channel = { id, carries: 'species' | 'charge', nu: [[key, ν]], support, slot?, law?, params?,
+//               inputs?, work?, group? }
+//     nu: signed endpoints, + produced: on balance rows (an η key) or Gauss rows (a φ̂ key). An
+//       endpoint on a held key is a terminal endpoint: its share goes to that terminal's
+//       readback, the held box's completed balance;
+//     slot: the unknown that carries its rate (a multiplier, whose row is its tie; or a rate with
+//       its own row, its law);
+//     law, params, inputs: its constitutive rate (constitutive.js). A law that names its
+//       affinity input (law.affinity) has it checked at compile against −Σν·level over the
+//       channel's own endpoints, held levels included: the reservoir's level is declared once,
+//       by its hold, and a flux that reads another can't compile;
+//     work: what does a non-passive species channel's work ({ by: 'drive' | 'light' | 'pump',
+//       name }); without it a species channel is passive, its rate vanishing with its affinity.
+//       A bare passive: false is refused;
+//     group: channels of one record sharing a group are one coupled process (Stefan–Maxwell
+//       drag, electro-osmosis): their rates and affinities pass the second law together (a
+//       positive-semidefinite dissipation), never each alone.
+//   store = { id, of: 'species' | 'charge', row?, gauss?, box, measure, law, params, inputs,
+//             seed?, terminal? }
 //     row: the balance row whose storage it is (an amount, mol/m²); gauss: the Gauss row its
-//     charge sits in (charge weight in mol of charge per unit amount); seed: its amount at the
-//     start where the definition prescribes one (c0 × the box), NaN where it doesn't.
-//   hold = { slot, what, inputs?: [affine] }: the slot's own row pins a quantity to the drive:
-//     what: { kind: 'level', species, node } | { kind: 'phi', node } | { kind: 'neutrality', node };
-//     a neutrality row is built by the assembler from the box's charge stores (a derived fact).
-//   tie  = { slot, what, inputs: [affine] }: the slot's own row ties two internal quantities
-//     (equal levels across a face, a φ̂ jump by a dipole).
+//     charge sits in. Its charge per amount is derived, never declared: its row's gauge weight
+//     for a species, 1 for an amount of charge (mol/m² of charge: a fixed charge, a plate's).
+//     terminal: a plate's charge, which is that terminal's (its current's displacement part is
+//     d/dt of the terminal's stores). seed: its amount at the start where the definition
+//     prescribes one (c0 × the box), NaN where it doesn't.
+//   hold = { key, terminal, level } | { key, terminal, neutral: true }: a held level is not an
+//     unknown. level: the value of a declared level (η_i, or φ̂) set by the drive alone (an input
+//     with no terms: a contact's ladder slid by its terminal's V); the key is removed from the
+//     layout and every input reading it reads the drive. neutral: φ̂ stays an unknown, its row
+//     the box's charge (a neutrality row built by the assembler from the box's charge stores) in
+//     place of Gauss. Either way the box's physical row (the species balance, or Gauss) becomes
+//     the terminal's readback: what the terminal supplies (a species' flux, a plate's charge) is
+//     the held box's completed balance, every channel and store at it, computed from the same
+//     records, never a multiplier slot.
+//   tie  = { slot, inputs: [input] }: the slot's own row ties two internal quantities (equal
+//     levels across a face, a φ̂ jump by a dipole); the slot is a multiplier channel's, and the
+//     tie must be that channel's affinity (checked at compile).
 //
 // Units: balance rows mol/(m²·s), Gauss rows mol/m² (charge/F), amounts mol/m², levels in RT.
 // Nothing outside this file reads a feature's kind: every pass reads these roles.
@@ -35,16 +65,17 @@ import { sg, linear, massAction, ideal, constant } from './constitutive.js';
 export const key = {
   phi: (g) => `phi@${g}`,
   eta: (g, i) => `eta@${g}:${i}`,
+  amount: (g, i) => `amount@${g}:${i}`,
   faceD: (f) => `face@${f}:D`,
   faceN: (f, i) => `face@${f}:N:${i}`,
-  contactN: (side, i) => `contact@${side}:N:${i}`,
-  contactD: (side) => `contact@${side}:D`,
 };
 
-const affine = (terms, constant = 0, drive = []) => ({ terms, constant, drive });
+const affine = (terms, constant = 0, drive = [], refs = []) => ({ terms, constant, drive, refs });
+const activity = (storeId) => ({ activities: [[storeId, 1]] });
 
 // A region's material: φ̂ and each present species' η at every node, the species' stored amounts
-// (with their charge in Gauss) and the fixed charge.
+// (with their charge in Gauss) and the fixed charge. The store's input is the species' activity
+// input, ζ = η − zφ̂ − μ°/RT, built here and only here.
 function material(spec, r) {
   const { grid, regions, materials, species, RT } = spec;
   const reg = regions[r], mat = materials[reg.material];
@@ -56,19 +87,21 @@ function material(spec, r) {
       if (!mat.present[i]) return;
       unknowns.push({ key: key.eta(g, i), block, kind: 'level', species: i, node: g, gauge: sp.z, chem: i });
       stores.push({
-        id: `amount@${g}:${i}`, of: 'species', species: i, row: key.eta(g, i), gauss: key.phi(g), charge: sp.z,
+        id: key.amount(g, i), of: 'species', row: key.eta(g, i), gauss: key.phi(g),
         box: g, measure: vol, law: ideal, params: [vol * mat.cRef[i]], seed: vol * reg.c0[i],
-        inputs: [affine([[key.eta(g, i), 1], [key.phi(g), -sp.z]], -mat.mu0[i] / RT)],
+        inputs: [affine([[key.eta(g, i), 1], [key.phi(g), -sp.z]], -mat.mu0[i] / RT, [], [[i, -1]])],
       });
     });
     if (reg.fixedCharge !== 0) {
-      stores.push({ id: `fixed@${g}`, of: 'charge', gauss: key.phi(g), charge: 1, box: g, measure: vol, law: constant, params: [vol * reg.fixedCharge / FARADAY], inputs: [] });
+      stores.push({ id: `fixed@${g}`, of: 'charge', gauss: key.phi(g), box: g, measure: vol, law: constant, params: [vol * reg.fixedCharge / FARADAY], inputs: [] });
     }
   }
   return { id: `region:${r}`, unknowns, channels: [], stores, holds: [], ties: [] };
 }
 
-// A region's segments: a Scharfetter–Gummel flux per mobile species and the displacement.
+// A region's segments: a Scharfetter–Gummel flux per mobile species and the displacement. SG's
+// inputs borrow both ends' activities from their stores; its drift d = e + ζ_L − ζ_R is the
+// same borrowing (z·Δφ̂ + Δμ°/RT, the levels cancelling at compile).
 function segments(spec, r) {
   const { grid, regions, materials, species, RT } = spec;
   const mat = materials[regions[r].material];
@@ -78,97 +111,81 @@ function segments(spec, r) {
     const h = grid.segLength[g], L = g, R = g + 1;
     species.forEach((sp, i) => {
       if (!mat.present[i] || !(mat.D[i] > 0)) return;
-      const z = sp.z;
+      const e = [[key.eta(R, i), 1], [key.eta(L, i), -1]];
       channels.push({
         id: `sg@${g}:${i}`, carries: 'species', nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
-        support: [[L, h / 2], [R, h / 2]], join: 'rate', passive: true,
-        law: sg, params: [(mat.D[i] / h) * mat.cRef[i]],
+        support: [[L, h / 2], [R, h / 2]], law: sg, params: [(mat.D[i] / h) * mat.cRef[i]],
         inputs: [
-          affine([[key.eta(L, i), 1], [key.phi(L), -z]], -mat.mu0[i] / RT),
-          affine([[key.eta(R, i), 1], [key.phi(R), -z]], -mat.mu0[i] / RT),
-          affine([[key.eta(R, i), 1], [key.eta(L, i), -1]]),
-          affine([[key.phi(R), z], [key.phi(L), -z]]),
+          activity(key.amount(L, i)),
+          activity(key.amount(R, i)),
+          affine(e),
+          { terms: e, activities: [[key.amount(L, i), 1], [key.amount(R, i), -1]] },
         ],
       });
     });
     channels.push({
       id: `disp@${g}`, carries: 'charge', nu: [[key.phi(L), -1], [key.phi(R), 1]], support: [[L, h / 2], [R, h / 2]],
-      join: 'rate', passive: false, law: linear, params: [epsHat / h], inputs: [affine([[key.phi(L), 1], [key.phi(R), -1]])],
+      law: linear, params: [epsHat / h], inputs: [affine([[key.phi(L), 1], [key.phi(R), -1]])],
     });
   }
   return { id: `segments:${r}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
 }
 
 // A face between regions f and f+1, pinned: its displacement and each linked species' flux are
-// unknowns of the face block, their rows the face's laws (a φ̂ jump, equal levels).
+// unknowns of the face block, their rows the face's ties (a φ̂ jump, equal levels). (Each tie is
+// a multiplier whose constraint doesn't contain it: index 1 for φ̂, which stores nothing, but
+// index 2 for a level, whose balances store. See the report on what an index-1 face needs.)
 function face(spec, f) {
   const { grid, faces, species, VT } = spec;
   const L = grid.regionEnd[f], R = grid.regionStart[f + 1], block = `f${f}`;
   const unknowns = [{ key: key.faceD(f), block, kind: 'D', gauge: 0 }];
-  const channels = [{
-    id: `faceD@${f}`, carries: 'charge', nu: [[key.phi(L), -1], [key.phi(R), 1]], support: [], join: 'equilibrium',
-    passive: false, slot: key.faceD(f),
-  }];
-  const ties = [{ slot: key.faceD(f), what: { kind: 'phi-jump', nodes: [L, R] }, inputs: [affine([[key.phi(R), 1], [key.phi(L), -1]], -faces[f].dipole / VT)] }];
+  const channels = [{ id: `faceD@${f}`, carries: 'charge', nu: [[key.phi(L), -1], [key.phi(R), 1]], support: [], slot: key.faceD(f) }];
+  const ties = [{ slot: key.faceD(f), inputs: [affine([[key.phi(R), 1], [key.phi(L), -1]], -faces[f].dipole / VT)] }];
   species.forEach((sp, i) => {
     if (faces[f].links[i] !== 'equilibrium') return;
     const slot = key.faceN(f, i);
     unknowns.push({ key: slot, block, kind: 'flux', species: i, gauge: 0 });
-    channels.push({
-      id: `faceN@${f}:${i}`, carries: 'species', nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]], support: [],
-      join: 'equilibrium', passive: true, slot,
-    });
-    ties.push({ slot, what: { kind: 'level-equal', species: i, nodes: [L, R] }, inputs: [affine([[key.eta(R, i), 1], [key.eta(L, i), -1]])] });
+    channels.push({ id: `faceN@${f}:${i}`, carries: 'species', nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]], support: [], slot });
+    ties.push({ slot, inputs: [affine([[key.eta(R, i), 1], [key.eta(L, i), -1]])] });
   });
   return { id: `face:${f}`, unknowns, channels, stores: [], holds: [], ties };
 }
 
 // A contact: its outside phase's levels, a rigid ladder slid by the terminal voltage. Each
-// species in equilibrium is supplied through a flux slot whose row holds its level; the φ law is
-// a plate charge into the end box's Gauss row (a slot holding neutrality or φ̂, or a capacitor).
+// species in equilibrium is held at the end node (η = z(V̂ + offset/V_T), or μ/RT for a neutral
+// species): not an unknown, its supply the end box's completed balance. φ: pinned (φ̂ held at
+// V̂ − zeroCharge/V_T, the plate's charge the end box's Gauss balance), bulk (the end box held
+// neutral in place of Gauss, the plate's charge again its Gauss balance) or capacitive (a plate
+// store, C·(V − zeroCharge − φ_edge), in the end box's Gauss row).
 function contact(spec, side) {
   const { grid, species, contacts, RT, VT } = spec;
-  const c = contacts[side], g = side === 'left' ? 0 : grid.nNodes - 1, block = `n${g}`;
-  const unknowns = [], channels = [], holds = [];
+  const c = contacts[side], g = side === 'left' ? 0 : grid.nNodes - 1;
+  const holds = [], stores = [];
   species.forEach((sp, i) => {
     const link = c.links[i];
     if (link.type !== 'equilibrium') return;
-    const slot = key.contactN(side, i);
-    unknowns.push({ key: slot, block, kind: 'flux', species: i, gauge: 0 });
-    channels.push({
-      id: `contactN@${side}:${i}`, carries: 'species', nu: [[key.eta(g, i), 1]], terminal: { name: side, charge: sp.z },
-      support: [[g, 1]], join: 'equilibrium', passive: true, slot,
+    holds.push({
+      key: key.eta(g, i), terminal: side,
+      level: sp.z === 0 ? affine([], link.mu / RT, [], [[i, 1]]) : affine([], (sp.z * link.offset) / VT, [[side, sp.z]], [[i, 1]]),
     });
-    // η = z(V̂ + offset/V_T), or μ/RT for a neutral species
-    const input = sp.z === 0 ? affine([[key.eta(g, i), 1]], -link.mu / RT)
-      : affine([[key.eta(g, i), 1]], (-sp.z * link.offset) / VT, [[side, -sp.z]]);
-    holds.push({ slot, what: { kind: 'level', species: i, node: g }, inputs: [input] });
   });
   const phi = c.phi;
-  if (phi.type === 'bulk' || phi.type === 'pinned') {
-    const slot = key.contactD(side);
-    unknowns.push({ key: slot, block, kind: 'D', gauge: 0 });
-    channels.push({
-      id: `contactD@${side}`, carries: 'charge', nu: [[key.phi(g), 1]], terminal: { name: side, displacement: 1 },
-      support: [[g, 1]], join: 'equilibrium', passive: false, slot,
-    });
-    holds.push(phi.type === 'bulk'
-      ? { slot, what: { kind: 'neutrality', node: g, box: key.phi(g) } }
-      : { slot, what: { kind: 'phi', node: g }, inputs: [affine([[key.phi(g), 1]], phi.zeroCharge / VT, [[side, -1]])] });
-  } else if (phi.type === 'capacitive') {
-    // D into the device = C·((V − zeroCharge) − φ_edge), as mol/m² of charge: Ĉ = C·V_T/F
-    channels.push({
-      id: `contactC@${side}`, carries: 'charge', nu: [[key.phi(g), 1]], terminal: { name: side, displacement: 1 },
-      support: [[g, 1]], join: 'rate', passive: false, law: linear, params: [(phi.C * VT) / FARADAY],
-      inputs: [affine([[key.phi(g), -1]], -phi.zeroCharge / VT, [[side, 1]])],
+  if (phi.type === 'pinned') holds.push({ key: key.phi(g), terminal: side, level: affine([], -phi.zeroCharge / VT, [[side, 1]]) });
+  else if (phi.type === 'bulk') holds.push({ key: key.phi(g), terminal: side, neutral: true });
+  else if (phi.type === 'capacitive') {
+    // the plate's charge, as mol/m² of charge: Ĉ·((V − zeroCharge)/V_T − φ̂_edge), Ĉ = C·V_T/F
+    stores.push({
+      id: `plate@${side}`, of: 'charge', gauss: key.phi(g), box: g, measure: 1, terminal: side,
+      law: linear, params: [(phi.C * VT) / FARADAY], inputs: [affine([[key.phi(g), -1]], -phi.zeroCharge / VT, [[side, 1]])],
     });
   }
-  return { id: `contact:${side}`, unknowns, channels, stores: [], holds, ties: [] };
+  return { id: `contact:${side}`, unknowns: [], channels: [], stores, holds, ties: [] };
 }
 
-// A bulk reaction, at every node of every region whose material it runs in: mass action.
+// A bulk reaction, at every node of every region whose material it runs in: mass action, its
+// forward rate borrowing the reactants' activities from their stores.
 function reaction(spec, k, r) {
-  const { grid, regions, materials, species, reactions, RT } = spec;
+  const { grid, regions, materials, reactions } = spec;
   const rx = reactions[k], m = regions[r].material, mat = materials[m], kf = rx.kf[m];
   const channels = [];
   const reactants = rx.nu.filter((p) => p.nu < 0);
@@ -177,11 +194,10 @@ function reaction(spec, k, r) {
     if (!(kf > 0 && vol > 0)) continue;
     let pre = kf * vol;
     for (const { i, nu } of reactants) for (let q = 0; q < -nu; q++) pre *= mat.cRef[i];
-    const zeta = reactants.map(({ i }) => affine([[key.eta(g, i), 1], [key.phi(g), -species[i].z]], -mat.mu0[i] / RT));
     const a = affine(rx.nu.map(({ i, nu }) => [key.eta(g, i), -nu]));
     channels.push({
       id: `rx${k}@${g}`, carries: 'species', nu: rx.nu.map(({ i, nu }) => [key.eta(g, i), nu]), support: [[g, vol]],
-      join: 'rate', passive: true, law: massAction, params: [pre, ...reactants.map(({ nu }) => -nu)], inputs: [...zeta, a],
+      law: massAction, params: [pre, ...reactants.map(({ nu }) => -nu)], inputs: [...reactants.map(({ i }) => activity(key.amount(g, i))), a],
     });
   }
   return { id: `reaction:${k}@${r}`, unknowns: [], channels, stores: [], holds: [], ties: [] };

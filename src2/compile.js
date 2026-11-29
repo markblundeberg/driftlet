@@ -7,8 +7,9 @@
 // have one writer (layout.js).
 // The neighbour rules the report lists for resolve (a hold moving across an equality link, a face
 // coupling nothing where φ is undefined on both sides, a layer's D slope) have no instance among
-// the slice's features: with every hold supplied through its own slot, a hold never takes a row
-// another feature owns, and the ledger (facts.js) refuses two holds on one quantity instead.
+// the slice's features: a hold takes its own held box out of the solve (its level the drive's,
+// its balance the terminal's readback), never a row another feature owns, and the ledger
+// (facts.js) refuses two holds on one quantity, across an ideal link too.
 // Then Facts: the definition's derived facts, once (facts.js), and the drive's, memoised per
 // drive kind (model.drive(controls)).
 //

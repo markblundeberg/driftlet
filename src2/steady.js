@@ -17,18 +17,22 @@
 // It is affine-invariant, so no row scaling decides a step (a residual merit Σ(F_r/J_r)² let
 // a slow reaction under fast diffusion look converged while the inventory moved 37% per step).
 // Converged: every row within rtol of the sum of its contributions' magnitudes, or within atolRT
-// thermal units of its sensitivity, each law within lawTol of its amount, and the Newton
-// correction at that point below stepTol thermal units in every potential; then three global
-// identities each row's test can't see, a slow mode's: Kirchhoff, each stretch's balance, and one
-// flux along each stretch between its sources (each against what the last correction would still
-// move it by). maxStalls steps in a row at the smallest damping end the solve with a reason.
+// thermal units of its sensitivity, each law within lawTol of
+// its amount, and the Newton correction at that point below stepTol thermal units in every
+// potential. That correction is then taken where every row still passes after it (the polish: one
+// evaluation, no solve). Then three global identities each row's test can't see, a slow mode's:
+// Kirchhoff over the held boxes' supplies (read back from their own balances, so the currents
+// disagree by exactly the rows' summed residuals), each stretch's balance, and one flux along each
+// stretch between its sources, each against what the last correction would still move it by.
+// maxStalls steps in a row at the smallest damping end the solve with a reason. A current drive
+// is refused: its laws are facts, its solve isn't in the slice.
 //
 // solve(model, state, controls, options) adds the policy: from the state where one is given,
 // then cold (keeping the state's held amounts), and where that fails at a drive away from
 // equilibrium, a ramp from every terminal at the first's voltage, halving its steps where one
 // fails. A state from another model is refused. The returned state owns its buffers.
 import { compileOperator } from './operator.js';
-import { evaluate, workspace } from './assemble.js';
+import { evaluate, workspace, EVALUATED } from './assemble.js';
 import { addToState } from './kernels/state.js';
 import { addTerm } from './kernels/sum.js';
 import { lawRows, stateFacts } from './facts.js';
@@ -71,7 +75,7 @@ export function lawsOf(model, drive, amounts, storeAmounts) {
   return drive.conserved.map((w, j) => {
     const terms = [];
     for (const st of L.stores) {
-      if (st.row < 0) continue;
+      if (st.row < 0 || st.row >= L.n) continue; // (a held box's store is its terminal's)
       const weight = w[D.stretches.id[st.row]];
       if (weight !== 0) terms.push({ store: st, weight });
     }
@@ -182,11 +186,17 @@ function finite(ws) {
 // in the slice.) A reason, or null.
 function kirchhoff(model, u, ws, delta, opts) {
   const F = 96485.33212331001, I = new Float64Array(model.terminals.length), dI = new Float64Array(I.length);
-  for (const c of model.layout.channels) {
-    if (!c.terminal?.charge) continue;
-    I[c.terminal.index] += F * c.terminal.charge * (c.slot >= 0 ? u[c.slot] : ws.rate[c.index]);
-    // what the last correction would still move it by
-    dI[c.terminal.index] += F * Math.abs(c.terminal.charge) * drift(c, ws, delta);
+  const L = model.layout;
+  for (const rb of L.readbacks) {
+    if (rb.kind !== 'supply' || rb.gauge === 0) continue;
+    I[rb.terminal] += F * rb.gauge * ws.R[rb.index - L.n];
+  }
+  // what the last correction would still move each supply by: its channels' drifts
+  for (const c of L.channels) {
+    for (const { h, nu } of c.readback) {
+      const rb = L.readbacks[h];
+      if (rb.kind === 'supply' && rb.gauge !== 0) dI[rb.terminal] += F * Math.abs(rb.gauge * nu) * drift(c, ws, delta);
+    }
   }
   let sum = 0, size = 0, floor = 0;
   for (let t = 0; t < I.length; t++) { sum += I[t]; size += Math.abs(I[t]); floor += Math.abs(dI[t]); }
@@ -222,7 +232,7 @@ function stretchBalance(model, u, ws, delta, opts) {
   const sum = new Float64Array(ns), size = new Float64Array(ns), floor = new Float64Array(ns);
   for (const { channel: c, col } of D.columns) {
     const r = rateOf(c, u, ws), d = drift(c, ws, delta);
-    for (const [s, v] of col) { sum[s] += v * r; size[s] += Math.abs(v * r); floor[s] += Math.abs(v) * d; }
+    for (const [s, v] of col) { if (s < ns) { sum[s] += v * r; size[s] += Math.abs(v * r); floor[s] += Math.abs(v) * d; } }
   }
   for (let s = 0; s < ns; s++) {
     if (!(Math.abs(sum[s]) <= opts.kirchhoffTol * size[s] + 10 * floor[s])) {
@@ -293,6 +303,7 @@ function cuts(model, u, ws, delta, opts) {
 export function newton(model, start, controls, options = {}) {
   const opts = { ...OPTIONS, ...options };
   const L = model.layout, drive = model.drive(controls), Vhat = vhat(model, controls);
+  if (drive.kinds.some((k) => k !== 'V')) return { ok: false, reason: 'a current drive is not in the 2.0 slice\'s steady solve (its laws are: driveFacts)', diagnostics: {} };
   const ws = workspace(model), trial = workspace(model);
   const u = Float64Array.from(start.u), uLo = Float64Array.from(start.uLo);
   evaluate(model, u, uLo, Vhat, ws);
@@ -352,6 +363,24 @@ export function newton(model, start, controls, options = {}) {
     // leaks 1e-24 of its own conductance passes every row's test at the emitter's level, 0.24 V
     // from where its leaks balance, and only the correction says so.
     if (m.ok && size <= opts.stepTol) {
+      // Polish: take the correction already in hand (it costs one evaluation, no solve), and keep
+      // it if every row still passes. The rows passed before it at their floors, which atolRT
+      // sets at 1e-13 RT of a row's conductance (6e-10 mol/(m²·s) for a majority carrier, 3e-4 of
+      // a diode's current); a held box's supply is read back from its own balance, so the
+      // terminals' currents then disagree by the rows' residuals summed (7e-7 of the diode's at
+      // 0.3 V). The quadratic step takes them to rounding. The identities below are judged at
+      // the point returned, against what δ (an upper bound on the next correction) would move.
+      tu.set(u); tuLo.set(uLo);
+      addToState(tu, tuLo, delta.subarray(0, L.n), 1);
+      evaluate(model, tu, tuLo, Vhat, trial);
+      if (finite(trial)) {
+        const tm = measure(model, trial, laws, targets, replaced, opts);
+        if (tm.ok) {
+          u.set(tu); uLo.set(tuLo);
+          for (const k of EVALUATED) ws[k].set(trial[k]);
+          m = tm;
+        }
+      }
       const bad = telescopes(model, ws, laws, opts);
       if (bad) return { ok: false, reason: `the balance ${bad.row}, replaced by its conservation law, doesn't telescope at the solution: residual ${bad.F}, allowed ${bad.limit}`, diagnostics };
       const k = kirchhoff(model, u, ws, delta, opts) ?? stretchBalance(model, u, ws, delta, opts) ?? cuts(model, u, ws, delta, opts);
@@ -390,7 +419,7 @@ export function newton(model, start, controls, options = {}) {
     diagnostics.factorizations = (diagnostics.factorizations ?? 0) + op.diagnostics.factorizations;
     diagnostics.refinementSteps = (diagnostics.refinementSteps ?? 0) + op.diagnostics.refinementSteps;
     u.set(tu); uLo.set(tuLo);
-    for (const k of ['Fhi', 'Flo', 'F', 'S', 'scale', 'rowJ', 'slopes', 'coefJ', 'coefM', 'rate', 'amount']) ws[k].set(trial[k]);
+    for (const k of EVALUATED) ws[k].set(trial[k]);
     m = tm;
     diagnostics.iterations = it + 1;
     if (lambda < 1) diagnostics.dampedSteps++;
@@ -401,6 +430,8 @@ export function newton(model, start, controls, options = {}) {
 /** A steady state at the controls: from `state`, or cold; converged, or a reason. */
 export function solve(model, state, controls = {}, options = {}) {
   if (state && state.modelKey !== model.key) throw new RangeError(`solve: the state is another model's (${state.modelKey}, not ${model.key})`);
+  // (the ramp below re-drives by voltages alone: a current drive must not reach it)
+  if (model.drive(controls).kinds.some((k) => k !== 'V')) return { ok: false, reason: 'a current drive is not in the 2.0 slice\'s steady solve (its laws are: driveFacts)', diagnostics: {} };
   const Vhat = vhat(model, controls);
   const warm = state ? newton(model, state, controls, options) : null;
   if (warm?.ok) return warm;

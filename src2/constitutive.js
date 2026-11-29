@@ -6,6 +6,10 @@
 //     registers, at least `scratch` of them, each as wide as out), for the probes.
 // Neither allocates. A law knows nothing of nodes, slots or rows: the assembler composes its
 // slopes with the input forms, and scatters its value by the channel's ν (rule 3).
+// A channel's law names its affinity input, affinity: { input: k, sign } (k < 0 counts from the
+// end), so that sign·x[k] is the channel's affinity −Σν·η over its endpoints in RT (−Σν·φ̂ for a
+// charge channel): compile checks the channel's input k against its own endpoints' levels
+// (layout.js), and the second-law probe reads the affinity from it.
 //
 // The laws and their inputs (η = μ̄/RT, φ̂ = Fφ/RT, ζ = η − zφ̂ − μ°/RT):
 //   sg          N = −g·c_ref·e^{ζ_L}·B(d)·expm1(e) = g·c_ref·e^{ζ_R}·B(−d)·expm1(−e), inputs (ζ_L,
@@ -29,7 +33,7 @@ import { bernoulli, bernoulliDerivative } from './kernels/bernoulli.js';
 // expm1 factor stays in [−1, 0], so neither factor overflows and no far-drift branch is needed
 // (B underflows gracefully against a barrier).
 export const sg = Object.freeze({
-  name: 'sg', arity: 4, scratch: 3,
+  name: 'sg', arity: 4, scratch: 3, affinity: Object.freeze({ input: 2, sign: -1 }), // e = η_R − η_L = −A
   // inputs (ζ_L, ζ_R, e = η_R − η_L, d = z(φ̂_R − φ̂_L) + Δ(μ°/RT)), p = [g·c_ref]
   value(p, x, slope) {
     const e = x[2], d = x[3];
@@ -64,7 +68,7 @@ export const sg = Object.freeze({
 });
 
 export const linear = Object.freeze({
-  name: 'linear', arity: 1, scratch: 0,
+  name: 'linear', arity: 1, scratch: 0, affinity: Object.freeze({ input: 0, sign: 1 }), // a displacement's drop
   value(p, x, slope) {
     slope[0] = p[0];
     return p[0] * x[0];
@@ -75,7 +79,7 @@ export const linear = Object.freeze({
 });
 
 export const massAction = Object.freeze({
-  name: 'massAction', arity: -1, scratch: 2,
+  name: 'massAction', arity: -1, scratch: 2, affinity: Object.freeze({ input: -1, sign: 1 }), // a, the last
   value(p, x, slope) {
     const m = x.length - 1, a = x[m];
     let log = 0;

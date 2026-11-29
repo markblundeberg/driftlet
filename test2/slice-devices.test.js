@@ -74,15 +74,16 @@ test('salt between blocking plates: no current, each inventory held, μ̄ flat, 
   const errors = [];
   for (const grid of [{ hmin: 1e-9, hmax: 5e-9, ratio: 1.05 }, { hmin: 0.5e-9, hmax: 2.5e-9, ratio: 1.05 }]) {
     const { model, sol, result } = steady(fx.salt({ c0, C, V, L, epsr, grid }));
-    assert.deepEqual(model.drive().conserved, [[1, 0], [0, 1]], 'two inventories, kept apart');
+    // (over the two stretches, then the two terminals' charges, which a held voltage leaves free)
+    assert.deepEqual(model.drive().conserved, [[1, 0, 0, 0], [0, 1, 0, 0]], 'two inventories, kept apart');
     assert.equal(result.diagnostics.laws, 2);
     for (const a of sol.amounts) near(a, c0 * L, 1e-12, 'inventory, to the law tolerance');
     for (const [name, mu] of Object.entries(sol.mu)) assert.ok(spread(mu) <= 1e-12 * RT, `${name}: μ̄ spread ${spread(mu) / RT} RT`);
-    // (no species channel reaches a blocking plate, so its current is zero by construction: the
-    // check that means something is that no channel moves a species to a terminal at all)
-    assert.ok(!model.layout.channels.some((c) => c.carries === 'species' && c.terminal), 'nothing crosses a blocking plate');
-    const ws = sol.workspace, plates = model.layout.channels.filter((c) => c.terminal?.displacement);
-    const [qL, qR] = plates.map((c) => ws.rate[c.index] * F);
+    // (no species is held at a blocking plate, so its current is zero by construction: the check
+    // that means something is that no terminal supplies a species at all)
+    assert.ok(!model.layout.readbacks.some((rb) => rb.kind === 'supply'), 'nothing crosses a blocking plate');
+    const ws = sol.workspace, qL = sol.terminals.left.charge, qR = sol.terminals.right.charge;
+    assert.ok(model.layout.stores.filter((st) => st.terminal >= 0).length === 2, 'each plate\'s charge a store');
     assert.ok(Math.abs(qL + qR) <= 1e-12 * qR, 'the cell holds no net charge');
     // the bulk's own salt, which the layers drew on
     const mid = model.layout.stores.find((st) => st.box === sol.x.length >> 1 && st.species === 0);
@@ -128,7 +129,10 @@ test('a floating base held only by leaks 1e-24 of its own conductance refuses, s
   };
   const model = compile(def), r = solve(model, null, {});
   assert.equal(r.ok, false);
-  assert.match(r.reason, /Kirchhoff fails/);
+  // (the base's hole stretch: its two exchanges, read back at the held boxes, don't balance;
+  // Kirchhoff sees the same island in the currents, and refused first while each contact's supply
+  // was a multiplier slot)
+  assert.match(r.reason, /Kirchhoff fails|doesn't balance/);
   // without the correction and Kirchhoff tests, the same Newton "converges" there, wrongly; its
   // first factor's probe says the matrix is singular to working precision for a generic forcing
   const blind = solve(model, null, {}, { stepTol: 1e300, kirchhoffTol: 1e300 });

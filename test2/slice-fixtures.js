@@ -78,7 +78,7 @@ export const all = () => ({ resistor: resistor(), diode: diode({ Va: 0.3 }), sal
 // A constitutive law no feature of the library has, for a record-only extension in the tests:
 // r = k·2·sinh(a/2) of an exchange's affinity a, passive and odd in a.
 export const antiport = {
-  name: 'antiport', arity: 1, scratch: 2,
+  name: 'antiport', arity: 1, scratch: 2, affinity: { input: 0, sign: 1 },
   value(p, x, s) {
     const e = Math.exp(x[0] / 2), r = p[0] * (e - 1 / e);
     s[0] = (p[0] * (e + 1 / e)) / 2;

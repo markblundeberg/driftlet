@@ -1,20 +1,47 @@
 // Records → a compiled layout. layout(records, blockOrder, terminals) resolves every key a record
-// names, allocates one slot per unknown in geometric block order, pairs each slot with its row
-// (a level's row is its species balance, φ̂'s its Gauss row, any other slot's the row its owner
-// writes), and compiles each channel, store, hold and tie into indexed inputs. It also emits the
-// operator's stencils from the same compiled terms the assembler evaluates, so the matrix, the
+// names, takes each held level out of the unknowns (its value is the drive's: every input reading
+// it reads its hold's level), allocates one slot per remaining unknown in geometric block order
+// (a block left empty drops out), pairs each slot with its row (a level's row is its species
+// balance, φ̂'s its Gauss row or, held neutral, the box's charge, any other slot's the row its
+// owner writes), and compiles each channel, store, hold and tie into indexed inputs. It also emits
+// the operator's stencils from the same compiled terms the assembler evaluates, so the matrix, the
 // exact action and the residual come from one source.
 //
-// It refuses, naming the record: a key no record declares, a key declared twice, a ν row that is
-// neither a balance nor a Gauss row, a slot nobody writes an equation for or two owners write one
-// for, a channel without a rate (a slot or a law), and an input of the wrong arity for its law.
+// The row space: the n solved rows, then one readback row per hold, the held box's physical row
+// (the species balance of a held level; the Gauss row of a held or neutral φ̂). A channel's
+// endpoint or a store on a held box writes into its readback row, never a solved one: the
+// terminal's supply (a species' flux into the device, a plate's charge) is that row's completed
+// balance, evaluated by the same assembler (assemble.js) and never an unknown.
+//
+// Derived, never declared (a record that declares them is refused): a store's charge per amount
+// (its row's gauge weight, or 1 for an amount of charge), a store's species (its row's), a
+// channel's join (a multiplier slot with no law is an ideal link), a channel's passivity (a
+// species channel is passive unless it names what does its work).
+//
+// Static checks at compile, each refusing with the record's name:
+//   - the electrical gauge: every input is invariant under φ̂ + s, η_i + z_i·s, V̂_t + s;
+//   - the chemical gauge: every input's net weight on the species references (its slots' chem
+//     weights and its declared refs) lies in the span of the device's reaction stoichiometry, so
+//     a reference shift λ ⊥ every reaction leaves it unchanged (an input that reads η_i without
+//     its μ°_i refuses here);
+//   - affinity: a species channel with a law names its affinity input (law.affinity or the
+//     channel's own), which must equal sign × (−Σν·level) over the channel's endpoints, held
+//     levels included (a law reading another reservoir level than the hold's refuses here);
+//   - conjugacy: a tie on a multiplier channel's slot is that channel's −Σν·level up to a
+//     factor, with a constant only for a charge channel (a dipole): an ideal link can't hold a
+//     step in a level (a current from nothing);
+//   - one writer per row, one hold per level, keys declared once and resolved, finite constants,
+//     integer arity, a bare passive: false, a coupled group spread over records.
 //
 // The compiled model holds no evaluation state: rates, amounts and slopes live in a workspace
 // (assemble.js), indexed by each channel's and store's `index` and slope `offset`.
 //
 // Stencil sources: the coefficient of stencil j is mult[j]·slopes[src[j]], or mult[j] where
-// src[j] < 0. slopes holds every channel input slope, then every store input slope.
+// src[j] < 0. slopes holds every channel input slope, then every store input slope. J and M
+// scatter onto solved rows (the operator's); Jr and Mr onto readback rows (index h for row n + h);
+// Mq onto terminals: ∂Q_t, the terminal's charge (its plate stores and its boxes' Gauss readbacks).
 import { form } from './forms.js';
+import { leftNullSpace } from './integer.js';
 
 export class CompileError extends Error {
   constructor(message) {
@@ -25,25 +52,63 @@ export class CompileError extends Error {
 const need = (ok, message) => {
   if (!ok) throw new CompileError(message);
 };
+const WORK = new Set(['drive', 'light', 'pump']);
 
 export function layout(records, blockOrder, terminals, { checkGauge = true } = {}) {
-  // --- slots, in block order
-  const unknowns = new Map(), owner = new Map();
+  // --- declarations: unknowns and raw stores, once each
+  const unknowns = new Map(), owner = new Map(), rawStores = new Map();
   for (const rec of records) {
     for (const u of rec.unknowns) {
       need(!unknowns.has(u.key), `${rec.id}: unknown ${u.key} is already declared by ${owner.get(u.key)}`);
       unknowns.set(u.key, u);
       owner.set(u.key, rec.id);
     }
+    for (const st of rec.stores) {
+      need(!rawStores.has(st.id), `${rec.id}: store ${st.id} is already declared by ${rawStores.get(st.id)?.record}`);
+      rawStores.set(st.id, { ...st, record: rec.id });
+    }
   }
+  const terminalIndex = new Map(terminals.map((t, k) => [t.name, k]));
+
+  // --- holds: a held level leaves the unknowns; a neutral hold keeps φ̂, its row the box's charge
+  const held = new Map(); // key → { level (raw), terminal, record } for a held level
+  const neutral = new Map(); // key → { terminal, record }
+  const holdList = [];
+  for (const rec of records) {
+    for (const h of rec.holds) {
+      const where = `${rec.id} › hold on ${h.key}`;
+      need(h.slot === undefined && h.inputs === undefined && h.what === undefined,
+        `${where}: a hold names the level it holds (key) and its value from the drive (level), or holds its box neutral (neutral: true); it takes no slot, and its supply is the held box's own balance`);
+      need(typeof h.key === 'string' && unknowns.has(h.key), `${where}: no unknown ${h.key} to hold`);
+      need(terminalIndex.has(h.terminal), `${where}: no terminal ${h.terminal}`);
+      const prior = held.get(h.key) ?? neutral.get(h.key);
+      need(!prior, `${where}: ${h.key} is already held by ${prior?.record}: two holds on one level`);
+      const u = unknowns.get(h.key);
+      if (h.neutral) {
+        need(h.level === undefined, `${where}: a neutral hold has no level (its row is its box's charge)`);
+        need(u.kind === 'phi', `${where}: a neutral hold holds a box's φ̂, not a ${u.kind}`);
+        neutral.set(h.key, { terminal: h.terminal, record: rec.id });
+      } else {
+        need(u.kind === 'level' || u.kind === 'phi', `${where}: only a level (η or φ̂) can be held, not a ${u.kind}`);
+        need(h.level && !(h.level.terms?.length) && !(h.level.activities?.length),
+          `${where}: a held level's value comes from the drive alone (an input with no terms): it is the reservoir's level, declared once`);
+        held.set(h.key, { level: h.level, terminal: h.terminal, record: rec.id });
+      }
+      holdList.push({ ...h, record: rec.id });
+    }
+  }
+
+  // --- slots, in block order (a held level isn't one; a block left empty drops out)
   const blockIndex = new Map(blockOrder.map((b, k) => [b, k]));
   const byBlock = blockOrder.map(() => []);
   for (const u of unknowns.values()) {
+    if (held.has(u.key)) continue;
     need(blockIndex.has(u.block), `${owner.get(u.key)}: unknown ${u.key} names block ${u.block}, which the device doesn't have`);
     byBlock[blockIndex.get(u.block)].push(u);
   }
-  const sizes = byBlock.map((list) => list.length);
-  const keys = byBlock.flat().map((u) => u.key);
+  const kept = blockOrder.map((b, k) => k).filter((k) => byBlock[k].length > 0);
+  const sizes = kept.map((k) => byBlock[k].length);
+  const keys = kept.flatMap((k) => byBlock[k].map((u) => u.key));
   const n = keys.length;
   const slotOf = new Map(keys.map((k, s) => [k, s]));
   const meta = keys.map((k) => unknowns.get(k));
@@ -57,165 +122,357 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
     let s = 0;
     sizes.forEach((m, b) => block.fill(b, s, (s += m)));
   }
-  const terminalIndex = new Map(terminals.map((t, k) => [t.name, k]));
-  // Row kinds: a level's row is its balance, φ̂'s its Gauss row, every other slot algebraic.
-  const rowKind = kind.map((k) => (k === 'level' ? 'balance' : k === 'phi' ? 'gauss' : 'algebraic'));
+  // Row kinds: a level's row is its balance, φ̂'s its Gauss row (or, held neutral, the box's
+  // charge), every other slot algebraic.
+  const rowKind = meta.map((u) => (u.kind === 'level' ? 'balance' : u.kind === 'phi' ? (neutral.has(u.key) ? 'neutrality' : 'gauss') : 'algebraic'));
 
-  const slot = (k, where) => {
-    need(slotOf.has(k), `${where}: no unknown ${k}`);
-    return slotOf.get(k);
-  };
-  function input(a, where) {
-    const terms = a.terms ?? [];
-    const seen = new Set();
-    for (const [k] of terms) {
-      need(!seen.has(k), `${where}: ${k} appears twice in one input`);
-      seen.add(k);
+  // --- readback rows: one per hold, the held box's physical row
+  const readbacks = [], readbackOf = new Map(); // key → its readback (the balance, or the Gauss row)
+  for (const h of holdList) {
+    const u = unknowns.get(h.key), index = n + readbacks.length;
+    const rb = {
+      index, key: h.key, record: h.record, terminal: terminalIndex.get(h.terminal), kind: u.kind === 'level' ? 'supply' : 'charge',
+      species: u.species ?? -1, gauge: u.gauge, chem: u.chem ?? -1, node: u.node ?? -1, neutral: !!h.neutral,
+    };
+    readbacks.push(rb);
+    readbackOf.set(h.key, rb);
+  }
+  const nRows = n + readbacks.length;
+  const extKind = (r) => (r < n ? rowKind[r] : readbacks[r - n].kind === 'supply' ? 'balance' : 'gauss');
+  // The row a ν endpoint or a store names: a solved row, or the readback of a held box.
+  function rowOf(k, want, where) {
+    need(unknowns.has(k), `${where}: no unknown ${k}`);
+    if (readbackOf.has(k) && (held.has(k) || want === 'gauss')) return readbackOf.get(k).index;
+    const s = slotOf.get(k);
+    return s;
+  }
+  const isLevel = (k) => unknowns.has(k) && ['level', 'phi'].includes(unknowns.get(k).kind);
+
+  // --- inputs: held levels substituted, borrowed activities expanded, terms merged
+  const compiledInputs = []; // { input, where } for the static chemical check
+  function expand(a, w, acc, where, depth) {
+    need(depth < 4, `${where}: activities borrowed in a loop`);
+    const own = new Set();
+    for (const [k, v] of a.terms ?? []) {
+      if (depth === 0) {
+        need(!own.has(k), `${where}: ${k} appears twice in one input`);
+        own.add(k);
+      }
+      need(Number.isFinite(v), `${where}: ${k} has a nonfinite weight`);
+      const hk = held.get(k);
+      if (hk) {
+        expand(hk.level, w * v, acc, `${where} (the hold on ${k})`, depth + 1);
+        continue;
+      }
+      need(slotOf.has(k), `${where}: no unknown ${k}`);
+      acc.terms.set(k, (acc.terms.get(k) ?? 0) + w * v);
     }
-    const f = form(terms.map(([k]) => slot(k, where)), terms.map(([, w]) => w));
-    const drive = (a.drive ?? []).map(([t, w]) => {
-      need(terminalIndex.has(t), `${where}: no terminal ${t}`);
-      return [terminalIndex.get(t), w];
-    });
     need(Number.isFinite(a.constant ?? 0), `${where}: a nonfinite constant`);
+    acc.constant += w * (a.constant ?? 0);
+    for (const [t, v] of a.drive ?? []) {
+      need(terminalIndex.has(t), `${where}: no terminal ${t}`);
+      acc.drive.set(t, (acc.drive.get(t) ?? 0) + w * v);
+    }
+    for (const [i, v] of a.refs ?? []) acc.refs.set(i, (acc.refs.get(i) ?? 0) + w * v);
+    for (const [id, v] of a.activities ?? []) {
+      const st = rawStores.get(id);
+      need(st, `${where}: no store ${id} to borrow an activity from`);
+      need(st.of === 'species' && st.inputs?.length === 1, `${where}: ${id} has no activity input to borrow (a species store of one input)`);
+      expand(st.inputs[0], w * v, acc, `${where} (the activity of ${id})`, depth + 1);
+    }
+  }
+  // (invariant: false for a held level, whose value moves with the gauge and the reference by
+  // design: it is a reservoir's level, not a physical input)
+  function input(a, where, invariant = true) {
+    const acc = { terms: new Map(), constant: 0, drive: new Map(), refs: new Map() };
+    expand(a, 1, acc, where, 0);
+    const entries = [...acc.terms].filter(([, w]) => w !== 0);
+    const f = form(entries.map(([k]) => slotOf.get(k)), entries.map(([, w]) => w));
+    const drive = [...acc.drive].filter(([, w]) => w !== 0).map(([t, w]) => [terminalIndex.get(t), w]);
     // Electrical gauge covariance: under φ̂ + s, η_i + z_i·s, V̂_t + s every input is unchanged.
     let shift = 0, size = 0;
     for (let j = 0; j < f.slots.length; j++) { shift += f.weights[j] * gauge[f.slots[j]]; size += Math.abs(f.weights[j] * gauge[f.slots[j]]); }
     for (const [, w] of drive) { shift += w; size += Math.abs(w); }
-    need(!checkGauge || Math.abs(shift) <= 1e-12 * size,
+    need(!invariant || !checkGauge || Math.abs(shift) <= 1e-12 * size,
       `${where}: not invariant under the electrical gauge (it moves by ${shift} per unit shift of φ̂, η_i by z_i and the terminals' V/V_T)`);
-    return { form: f, constant: a.constant ?? 0, drive };
+    // its net weight on each species' reference: its slots' chem weights and its refs
+    const chemWeight = new Map(acc.refs);
+    for (let j = 0; j < f.slots.length; j++) if (chem[f.slots[j]] >= 0) chemWeight.set(chem[f.slots[j]], (chemWeight.get(chem[f.slots[j]]) ?? 0) + f.weights[j]);
+    const x = { form: f, constant: acc.constant, drive };
+    if (invariant) compiledInputs.push({ x, chemWeight, where });
+    return x;
   }
+  // −Σν·level over a channel's endpoints, as a compiled input (held levels their holds').
+  const affinityOf = (c, where) => input({ terms: c.nu.map(([k, v]) => [k, -v]) }, `${where} (its affinity, −Σν·level)`);
 
   // --- channels and stores, with their slope offsets
   let slopeCount = 0;
   const channels = [], stores = [], holds = [], ties = [];
-  const rowOwner = new Map(); // algebraic row → its owner's description
+  const rowOwner = new Map(); // algebraic or neutrality row → its owner's description
   const claim = (s, who) => {
     need(rowKind[s] === 'algebraic', `${who}: the row of ${keys[s]} is a physical ${rowKind[s]} row; only a slot's own row can be written`);
     need(!rowOwner.has(s), `${who}: the row of ${keys[s]} is already written by ${rowOwner.get(s)}`);
     rowOwner.set(s, who);
   };
+  const stoichiometry = []; // per species channel, its net change of each species (for the chemical gauge)
+  const groups = new Map(); // group name → record id
   for (const rec of records) {
     const declared = new Set(rec.unknowns.map((u) => u.key));
     for (const c of rec.channels) {
       const where = `${rec.id} › ${c.id}`;
       need(c.carries === 'species' || c.carries === 'charge', `${where}: carries must be 'species' or 'charge'`);
       need(Array.isArray(c.nu) && c.nu.length > 0, `${where}: no endpoints`);
-      const rows = c.nu.map(([k]) => slot(k, where));
-      need(new Set(rows).size === rows.length, `${where}: an endpoint appears twice`);
-      rows.forEach((r, j) => {
-        const want = c.carries === 'species' ? 'balance' : 'gauss';
-        need(rowKind[r] === want, `${where}: endpoint ${c.nu[j][0]} is not a ${want} row`);
-        need(Number.isFinite(c.nu[j][1]) && c.nu[j][1] !== 0, `${where}: endpoint ${c.nu[j][0]} has ν ${c.nu[j][1]}`);
+      need(c.terminal === undefined, `${where}: a channel exchanges with a terminal through a held level (an endpoint on the key a hold names); the terminal's charge is derived from the gauge weights, never declared`);
+      const want = c.carries === 'species' ? 'balance' : 'gauss';
+      const ends = c.nu.map(([k, v]) => {
+        need(unknowns.has(k), `${where}: no unknown ${k}`);
+        need(isLevel(k), `${where}: endpoint ${k} is not a level (η or φ̂)`);
+        const r = rowOf(k, want, where);
+        need(extKind(r) === want, `${where}: endpoint ${k} is not a ${want} row`);
+        need(Number.isFinite(v) && v !== 0, `${where}: endpoint ${k} has ν ${v}`);
+        return [r, v];
       });
+      need(new Set(ends.map(([r]) => r)).size === ends.length, `${where}: an endpoint appears twice`);
       need(c.slot !== undefined || c.law, `${where}: a channel needs a rate, a slot or a law`);
       let rateSlot = -1;
       if (c.slot !== undefined) {
-        need(declared.has(c.slot), `${where}: its slot ${c.slot} must be one of ${rec.id}'s own unknowns`);
-        rateSlot = slot(c.slot, where);
+        need(declared.has(c.slot) && !held.has(c.slot), `${where}: its slot ${c.slot} must be one of ${rec.id}'s own unknowns`);
+        rateSlot = slotOf.get(c.slot);
       }
-      let compiled = null;
+      // passive, derived: a species channel is passive unless it names what does its work
+      need(c.passive !== false || c.work, `${where}: passive: false needs what does its work (work: { by: 'drive' | 'light' | 'pump', name }); a bare passive: false is refused`);
+      if (c.work !== undefined) {
+        need(c.carries === 'species', `${where}: only a species channel does work (a charge channel stores it)`);
+        need(WORK.has(c.work?.by) && typeof c.work.name === 'string' && c.work.name.length > 0, `${where}: work must be { by: 'drive' | 'light' | 'pump', name }`);
+      }
+      if (c.group !== undefined) {
+        need(typeof c.group === 'string' && c.carries === 'species' && c.law, `${where}: a coupled group is of species channels with laws`);
+        // (a group is one process, so one record's: its rates are evaluated and checked together)
+        need(!groups.has(c.group) || groups.get(c.group) === rec.id, `${where}: its group spans records (${groups.get(c.group)} and ${rec.id})`);
+        groups.set(c.group, rec.id);
+      }
+      const A = affinityOf(c, where);
+      let compiled = null, aff = null;
       if (c.law) {
         const inputs = (c.inputs ?? []).map((a, k) => input(a, `${where} input ${k}`));
         need(c.law.arity < 0 ? inputs.length > 0 : inputs.length === c.law.arity, `${where}: law ${c.law.name} takes ${c.law.arity} inputs, got ${inputs.length}`);
         compiled = { law: c.law, params: Float64Array.from(c.params ?? []), inputs, offset: slopeCount };
         slopeCount += inputs.length;
         if (rateSlot >= 0) claim(rateSlot, `${where} (its rate law)`);
+        const declaredAff = c.affinity ?? c.law.affinity;
+        need(c.carries !== 'species' || declaredAff, `${where}: a species channel's law names its affinity input (law.affinity or the channel's affinity: { input, sign })`);
+        if (declaredAff) {
+          const k = declaredAff.input < 0 ? inputs.length + declaredAff.input : declaredAff.input, sign = declaredAff.sign;
+          need(Number.isInteger(k) && k >= 0 && k < inputs.length && (sign === 1 || sign === -1), `${where}: affinity { input: ${declaredAff.input}, sign: ${sign} } names no input`);
+          const why = differ(inputs[k], A, sign);
+          need(!why, `${where}: its law's affinity input ${k} isn't ${sign < 0 ? '−' : ''}(−Σν·level) over its own endpoints (${why}): a rate reading another level than the one it moves (a reservoir's, a step) breaks the second law`);
+          aff = { input: k, sign };
+        }
       }
-      const terminal = c.terminal ? { index: terminalIndex.get(c.terminal.name), charge: c.terminal.charge ?? 0, displacement: c.terminal.displacement ?? 0 } : null;
-      if (c.terminal) need(terminal.index !== undefined, `${where}: no terminal ${c.terminal.name}`);
-      // join, derived: a rate that is a multiplier (a slot with no law) is an ideal link, joining
-      // its endpoints into one compartment; anything with a law is a rate. A record may say so, not
-      // otherwise (the ledger reads it: the cold review's finding 6)
       const join = rateSlot >= 0 && !c.law ? 'equilibrium' : 'rate';
       need(c.join === undefined || c.join === join, `${where}: join '${c.join}' contradicts its rate (${join === 'equilibrium' ? 'a multiplier slot with no law is an ideal link' : 'a constitutive law is a rate'})`);
+      if (c.carries === 'species') {
+        const net = new Map();
+        for (const [k, v] of c.nu) { const i = unknowns.get(k).species; net.set(i, (net.get(i) ?? 0) + v); }
+        stoichiometry.push(net);
+      }
+      const solved = ends.filter(([r]) => r < n), back = ends.filter(([r]) => r >= n);
       channels.push({
-        id: c.id, record: rec.id, carries: c.carries, join, passive: !!c.passive,
-        rows: Int32Array.from(rows), nu: Float64Array.from(c.nu, ([, v]) => v), slot: rateSlot, terminal,
-        support: c.support ?? [], ...(compiled ?? { law: null }), index: channels.length,
+        id: c.id, record: rec.id, carries: c.carries, join, passive: c.carries === 'species' && !c.work, work: c.work ?? null,
+        group: c.group ?? null,
+        rows: Int32Array.from(solved, ([r]) => r), nu: Float64Array.from(solved, ([, v]) => v),
+        readback: back.map(([r, v]) => ({ h: r - n, nu: v })), ends: ends.map(([r, v]) => ({ row: r, nu: v })),
+        slot: rateSlot, A, affinity: aff, support: c.support ?? [], ...(compiled ?? { law: null }), index: channels.length,
       });
     }
     for (const st of rec.stores) {
       const where = `${rec.id} › ${st.id}`;
-      const row = st.row === undefined ? -1 : slot(st.row, where);
-      const gauss = st.gauss === undefined ? -1 : slot(st.gauss, where);
-      if (row >= 0) need(rowKind[row] === 'balance', `${where}: its row ${st.row} is not a balance row`);
-      if (gauss >= 0) need(rowKind[gauss] === 'gauss', `${where}: its box ${st.gauss} is not a Gauss row`);
+      need(st.of === 'species' || st.of === 'charge', `${where}: of must be 'species' or 'charge'`);
+      need(st.charge === undefined && st.species === undefined, `${where}: a store's charge and species are derived from its row's unknown (z is declared once, as the level's gauge weight), never declared`);
+      let row = -1, charge = 1, sp = -1;
+      if (st.of === 'species') {
+        need(typeof st.row === 'string' && unknowns.get(st.row)?.kind === 'level', `${where}: a species store names its level's balance row (row)`);
+        row = rowOf(st.row, 'balance', where);
+        charge = unknowns.get(st.row).gauge;
+        sp = unknowns.get(st.row).species;
+      } else need(st.row === undefined, `${where}: an amount of charge sits in a Gauss row, not a balance`);
+      let gauss = -1;
+      if (st.gauss !== undefined) {
+        need(unknowns.get(st.gauss)?.kind === 'phi', `${where}: its box ${st.gauss} is not a Gauss row`);
+        gauss = rowOf(st.gauss, 'gauss', where);
+      }
+      let terminal = -1;
+      if (st.terminal !== undefined) {
+        need(st.of === 'charge' && terminalIndex.has(st.terminal), `${where}: a terminal's store is an amount of charge, at a terminal of the device`);
+        terminal = terminalIndex.get(st.terminal);
+      }
       const inputs = st.inputs.map((a, k) => input(a, `${where} input ${k}`));
       need(inputs.length === st.law.arity, `${where}: law ${st.law.name} takes ${st.law.arity} inputs, got ${inputs.length}`);
       stores.push({
-        id: st.id, record: rec.id, of: st.of, species: st.species ?? -1, row, gauss, charge: st.charge ?? 0, box: st.box,
+        id: st.id, record: rec.id, of: st.of, species: sp, row, gauss, charge, box: st.box, terminal,
         measure: st.measure, law: st.law, params: Float64Array.from(st.params), inputs, seed: st.seed ?? NaN,
         offset: slopeCount, index: stores.length,
       });
       slopeCount += inputs.length;
     }
-    for (const h of rec.holds) {
-      const where = `${rec.id} › hold on ${h.slot}`;
-      need(declared.has(h.slot), `${where}: a hold's slot must be one of ${rec.id}'s own unknowns`);
-      const s = slot(h.slot, where);
-      claim(s, where);
-      const w = h.what ?? {};
-      need(['level', 'phi', 'neutrality'].includes(w.kind), `${where}: what.kind must be level, phi or neutrality`);
-      if (w.kind === 'neutrality') need(rowKind[slot(w.box, where)] === 'gauss', `${where}: a neutrality hold names its box's Gauss row (what.box)`);
-      need(w.kind === 'neutrality' ? !h.inputs : h.inputs?.length === 1, `${where}: a ${w.kind} hold has ${w.kind === 'neutrality' ? 'no inputs (its row is its box\'s charge)' : 'one input'}`);
-      holds.push({ slot: s, record: rec.id, what: w, input: h.inputs ? input(h.inputs[0], where) : null, box: w.kind === 'neutrality' ? slot(w.box, where) : -1 });
-    }
     for (const t of rec.ties) {
       const where = `${rec.id} › tie on ${t.slot}`;
-      need(declared.has(t.slot), `${where}: a tie's slot must be one of ${rec.id}'s own unknowns`);
-      const s = slot(t.slot, where);
+      need(declared.has(t.slot) && slotOf.has(t.slot), `${where}: a tie's slot must be one of ${rec.id}'s own unknowns`);
+      const s = slotOf.get(t.slot);
       claim(s, where);
       need(t.inputs?.length === 1, `${where}: a tie has one input`);
-      ties.push({ slot: s, record: rec.id, what: t.what, input: input(t.inputs[0], where) });
+      ties.push({ slot: s, record: rec.id, input: input(t.inputs[0], where) });
+    }
+  }
+  for (const h of holdList) {
+    const rb = readbackOf.get(h.key);
+    if (h.neutral) {
+      const s = slotOf.get(h.key), who = `${h.record} › neutral hold on ${h.key}`;
+      need(!rowOwner.has(s), `${who}: the row of ${h.key} is already written by ${rowOwner.get(s)}`);
+      rowOwner.set(s, who);
+      holds.push({ key: h.key, record: h.record, terminal: rb.terminal, neutral: true, slot: s, box: rb.index, readback: rb.index - n });
+    } else {
+      holds.push({ key: h.key, record: h.record, terminal: rb.terminal, neutral: false, level: input(h.level, `${h.record} › hold on ${h.key}`, false), readback: rb.index - n, node: rb.node, kind: unknowns.get(h.key).kind });
     }
   }
   for (let s = 0; s < n; s++) {
-    if (rowKind[s] === 'algebraic') need(rowOwner.has(s), `${owner.get(keys[s])}: nothing writes an equation for ${keys[s]} (a hold, a tie or a rate law)`);
+    if (rowKind[s] === 'algebraic') need(rowOwner.has(s), `${owner.get(keys[s])}: nothing writes an equation for ${keys[s]} (a tie or a rate law)`);
+  }
+
+  // --- conjugacy: a tie on a multiplier channel's slot is that channel's affinity
+  const bySlot = new Map(channels.filter((c) => c.slot >= 0 && !c.law).map((c) => [c.slot, c]));
+  for (const t of ties) {
+    const c = bySlot.get(t.slot);
+    // (a link between two held boxes ties two drive values: the ledger refuses it, by name)
+    if (!c || (!c.A.form.slots.length && !t.input.form.slots.length)) continue;
+    const why = proportional(t.input, c.A, c.carries === 'charge');
+    need(!why, `${t.record} › tie on ${keys[t.slot]}: its row isn't ${c.id}'s affinity −Σν·level up to a factor (${why}): an ideal link passes any flux, so the second law needs its affinity held at zero`);
+  }
+
+  // --- the chemical gauge, statically: each input's reference weights in the span of the reactions
+  {
+    const nSpecies = Math.max(0, ...[...unknowns.values()].map((u) => (u.chem ?? -1) + 1), ...compiledInputs.flatMap(({ chemWeight }) => [...chemWeight.keys()].map((i) => i + 1)));
+    const S = Array.from({ length: nSpecies }, (_, i) => stoichiometry.map((net) => net.get(i) ?? 0));
+    const integer = S.every((row) => row.every(Number.isInteger));
+    if (checkGauge && integer && nSpecies > 0) {
+      const free = leftNullSpace(S.length && S[0].length ? S : S.map(() => [0])); // λ ⊥ every reaction
+      for (const { chemWeight, where } of compiledInputs) {
+        for (const lambda of free) {
+          let moved = 0, size = 0;
+          for (const [i, w] of chemWeight) { moved += lambda[i] * w; size += Math.abs(lambda[i] * w); }
+          need(Math.abs(moved) <= 1e-12 * size, `${where}: not invariant under a reference shift (species weights ${[...chemWeight].map(([i, w]) => `${i}: ${w}`).join(', ')}): an input reading a level without its μ° (name it in refs)`);
+        }
+      }
+    }
   }
 
   // --- the operator's stencils, from the compiled terms (rule 3)
   const J = [], srcJ = [], multJ = [], M = [], srcM = [];
+  const Jr = [], srcJr = [], multJr = [], Mr = [], srcMr = [], Mq = [], srcMq = [], multMq = [];
   const unit = (s) => form([s], [1]);
-  const scatterOf = (c) => form(Array.from(c.rows), Array.from(c.nu, (v) => -v)); // F = −Σ ν·rate
+  // a scatter over extended rows, split into the solved part and the readback part
+  const split = (pairs) => {
+    const a = pairs.filter(([r]) => r < n), b = pairs.filter(([r]) => r >= n);
+    return [a.length ? form(a.map(([r]) => r), a.map(([, w]) => w)) : null, b.length ? form(b.map(([r]) => r - n), b.map(([, w]) => w)) : null];
+  };
+  const emit = (pairs, f, src, mult) => {
+    const [a, b] = split(pairs);
+    if (a) { J.push({ scatter: a, form: f }); srcJ.push(src); multJ.push(mult); }
+    if (b) { Jr.push({ scatter: b, form: f }); srcJr.push(src); multJr.push(mult); }
+  };
   for (const c of channels) {
-    const scatter = scatterOf(c);
+    const pairs = c.ends.map(({ row, nu }) => [row, -nu]); // F = −Σ ν·rate
     if (c.slot >= 0) {
-      J.push({ scatter, form: unit(c.slot) }); srcJ.push(-1); multJ.push(1);
+      emit(pairs, unit(c.slot), -1, 1);
       if (c.law) {
         J.push({ scatter: unit(c.slot), form: unit(c.slot) }); srcJ.push(-1); multJ.push(1);
-        c.inputs.forEach((x, k) => { J.push({ scatter: unit(c.slot), form: x.form }); srcJ.push(c.offset + k); multJ.push(-1); });
+        c.inputs.forEach((x, k) => { if (x.form.slots.length) { J.push({ scatter: unit(c.slot), form: x.form }); srcJ.push(c.offset + k); multJ.push(-1); } });
       }
     } else {
-      c.inputs.forEach((x, k) => { J.push({ scatter, form: x.form }); srcJ.push(c.offset + k); multJ.push(1); });
+      c.inputs.forEach((x, k) => { if (x.form.slots.length) emit(pairs, x.form, c.offset + k, 1); });
     }
   }
-  const chargeBox = new Map(); // Gauss row → stores holding charge there
+  const chargeBox = new Map(); // Gauss row (solved or readback) → stores holding charge there
   for (const st of stores) {
     if (st.gauss >= 0 && st.charge !== 0) {
       if (!chargeBox.has(st.gauss)) chargeBox.set(st.gauss, []);
       chargeBox.get(st.gauss).push(st);
-      st.inputs.forEach((x, k) => { J.push({ scatter: form([st.gauss], [-st.charge]), form: x.form }); srcJ.push(st.offset + k); multJ.push(1); });
+      st.inputs.forEach((x, k) => { if (x.form.slots.length) emit([[st.gauss, -st.charge]], x.form, st.offset + k, 1); });
     }
-    if (st.row >= 0) st.inputs.forEach((x, k) => { M.push({ scatter: unit(st.row), form: x.form }); srcM.push(st.offset + k); });
+    if (st.row >= 0) {
+      st.inputs.forEach((x, k) => {
+        if (!x.form.slots.length) return;
+        if (st.row < n) { M.push({ scatter: unit(st.row), form: x.form }); srcM.push(st.offset + k); } else { Mr.push({ scatter: unit(st.row - n), form: x.form }); srcMr.push(st.offset + k); }
+      });
+    }
+    if (st.terminal >= 0) st.inputs.forEach((x, k) => { if (x.form.slots.length) { Mq.push({ scatter: unit(st.terminal), form: x.form }); srcMq.push(st.offset + k); multMq.push(st.charge); } });
   }
-  for (const t of [...holds, ...ties]) {
-    if (t.input) { J.push({ scatter: unit(t.slot), form: t.input.form }); srcJ.push(-1); multJ.push(1); continue; }
-    for (const st of chargeBox.get(t.box) ?? []) {
-      st.inputs.forEach((x, k) => { J.push({ scatter: form([t.slot], [st.charge]), form: x.form }); srcJ.push(st.offset + k); multJ.push(1); });
+  for (const t of ties) {
+    if (t.input.form.slots.length) { J.push({ scatter: unit(t.slot), form: t.input.form }); srcJ.push(-1); multJ.push(1); }
+  }
+  for (const h of holds) {
+    if (!h.neutral) continue;
+    for (const st of chargeBox.get(h.box) ?? []) {
+      st.inputs.forEach((x, k) => { if (x.form.slots.length) { J.push({ scatter: form([h.slot], [st.charge]), form: x.form }); srcJ.push(st.offset + k); multJ.push(1); } });
     }
   }
-  for (const j of J) need(j.scatter.slots.length > 0, 'layout: an empty scatter');
+  // a terminal's charge: its boxes' Gauss readbacks too
+  const chargeReadbacks = readbacks.filter((rb) => rb.kind === 'charge');
+  Jr.forEach((j, q) => {
+    for (let k = 0; k < j.scatter.slots.length; k++) {
+      const rb = readbacks[j.scatter.slots[k]];
+      if (rb.kind !== 'charge') continue;
+      Mq.push({ scatter: unit(rb.terminal), form: j.form }); srcMq.push(srcJr[q]); multMq.push(multJr[q] * j.scatter.weights[k]);
+    }
+  });
   // each stencil's weight on the potentials (φ̂, η), the RT-unit columns: a row's sensitivity
   // rowJ (assemble.js) is in its own units per RT, so a flux slot's coefficient 1 isn't in it
   const isPotential = (s) => kind[s] === 'phi' || kind[s] === 'level';
-  const normJ = Float64Array.from(J, (j) => j.form.weights.reduce((t, w, k) => t + (isPotential(j.form.slots[k]) ? Math.abs(w) : 0), 0));
+  const potentialWeight = (list) => Float64Array.from(list, (j) => j.form.weights.reduce((t, w, k) => t + (isPotential(j.form.slots[k]) ? Math.abs(w) : 0), 0));
 
   return {
-    n, sizes, keys, slotOf, kind, rowKind, gauge, chem, species, node, block, blockOrder, terminals,
-    channels, stores, holds, ties, chargeBox, slopeCount,
+    n, nRows, sizes, keys, slotOf, kind, rowKind, gauge, chem, species, node, block, blockOrder: kept.map((k) => blockOrder[k]), terminals,
+    channels, stores, holds, ties, readbacks, chargeReadbacks, held: new Set(held.keys()), chargeBox, slopeCount,
     arity: Math.max(1, ...channels.map((c) => c.inputs?.length ?? 0), ...stores.map((st) => st.inputs.length)),
-    stencils: { J, srcJ: Int32Array.from(srcJ), multJ: Float64Array.from(multJ), normJ, M, srcM: Int32Array.from(srcM) },
+    stencils: {
+      J, srcJ: Int32Array.from(srcJ), multJ: Float64Array.from(multJ), normJ: potentialWeight(J), M, srcM: Int32Array.from(srcM),
+      Jr, srcJr: Int32Array.from(srcJr), multJr: Float64Array.from(multJr), normJr: potentialWeight(Jr), Mr, srcMr: Int32Array.from(srcMr),
+      Mq, srcMq: Int32Array.from(srcMq), multMq: Float64Array.from(multMq),
+    },
   };
+}
+
+// Two compiled inputs as the same affine function, x = sign·y: a reason they differ, or null.
+function differ(x, y, sign) {
+  const a = new Map(), b = new Map();
+  x.form.slots.forEach((s, k) => a.set(s, x.form.weights[k]));
+  y.form.slots.forEach((s, k) => b.set(s, sign * y.form.weights[k]));
+  for (const s of new Set([...a.keys(), ...b.keys()])) {
+    const p = a.get(s) ?? 0, q = b.get(s) ?? 0;
+    if (!(Math.abs(p - q) <= 1e-12 * Math.max(Math.abs(p), Math.abs(q)))) return `slot ${s}: weight ${p} for ${q}`;
+  }
+  const da = new Map(x.drive), db = new Map(y.drive.map(([t, w]) => [t, sign * w]));
+  for (const t of new Set([...da.keys(), ...db.keys()])) {
+    const p = da.get(t) ?? 0, q = db.get(t) ?? 0;
+    if (!(Math.abs(p - q) <= 1e-12 * Math.max(Math.abs(p), Math.abs(q)))) return `terminal ${t}: weight ${p} for ${q}`;
+  }
+  const p = x.constant, q = sign * y.constant;
+  if (!(Math.abs(p - q) <= 1e-12 * Math.max(1, Math.abs(p), Math.abs(q)))) return `a constant ${p} for ${q}`;
+  return null;
+}
+
+// x = k·y for one k ≠ 0 (and, where a constant is allowed, x's constant free): a reason, or null.
+function proportional(x, y, constantFree) {
+  if (x.form.slots.length !== y.form.slots.length || !x.form.slots.length) return 'not the same levels';
+  const b = new Map();
+  y.form.slots.forEach((s, k) => b.set(s, y.form.weights[k]));
+  const k0 = x.form.slots[0];
+  if (!b.has(k0)) return 'not the same levels';
+  const ratio = x.form.weights[0] / b.get(k0);
+  for (let k = 0; k < x.form.slots.length; k++) {
+    const q = b.get(x.form.slots[k]);
+    if (q === undefined || !(Math.abs(x.form.weights[k] / q - ratio) <= 1e-12 * Math.abs(ratio))) return 'weights not in proportion';
+  }
+  const scaled = { form: { slots: y.form.slots, weights: y.form.weights.map((w) => w * ratio) }, drive: y.drive.map(([t, w]) => [t, w * ratio]), constant: constantFree ? x.constant : y.constant * ratio };
+  return differ(x, scaled, 1);
 }
