@@ -349,6 +349,32 @@ test('the small ones: a law the slice can\'t write is a reason, a gate behind R 
   assert.match(past.reason, /a current fold .* likely lies just past the stall/);
 });
 
+test('a cell whose supplies store: Na⁺-reversible electrodes behind Stern plates, Z at held I and behind R against the voltage-held 1/Y (two grids)', () => {
+  // The only device here whose held boxes' storage moves under a small signal (the Na⁺ supplied at
+  // each electrode charges its Stern plate): what notices the supplies' storage (layout's Mr copy
+  // onto the terminal's row) dropped, which only probe.derivatives caught (the drives' cold review,
+  // its plant P3, and q8.mjs).
+  const contact = { V: 0, terminal: 'Na+', phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0, species: { 'Na+': { type: 'equilibrium', offset: 0 }, 'Cl-': 'blocked' } };
+  const cell = { ...fx.salt({ c0: 1, L: 1e-6, V: 0 }), contacts: { left: contact, right: contact } }, omegas = [0, 1e2, 1e5, 1e8], V = 0.05;
+  for (const cells of [undefined, 40]) {
+    const def = cells ? { ...cell, regions: cell.regions.map((r) => ({ ...r, grid: { ...(r.grid ?? {}), minCells: cells } })) } : cell;
+    const vm = compile(def), vs = solve(vm, null, { V: { right: V } });
+    assert.ok(vs.ok, vs.reason);
+    const I = solution(vm, vs.state).terminals.right.current, zv = impedance(vm, vs.state, { terminals: ['right'], omegas });
+    const im = compile(drive(def, 'right', { I })), is = solve(im, null);
+    assert.ok(is.ok, is.reason);
+    const zi = impedance(im, is.state, { terminals: ['right'], omegas });
+    const Rs = 3 * Math.abs(zv.Z.re[0]), rm = compile(drive(def, 'right', { V: V + I * Rs, R: Rs })), rs = solve(rm, null);
+    assert.ok(rs.ok, rs.reason);
+    const zr = impedance(rm, rs.state, { terminals: ['right'], omegas });
+    assert.ok(zv.ok && zi.ok && zr.ok, JSON.stringify([zv, zi, zr].map((z) => z.points.map((p) => p.reason))));
+    for (let q = 0; q < omegas.length; q++) {
+      cnear([zi.Z.re[q], zi.Z.im[q]], [zv.Z.re[q], zv.Z.im[q]], 1e-12, `${cells ?? 'default'} cells, ω ${omegas[q]}: Z at held I`);
+      cnear([zr.Z.re[q] - Rs, zr.Z.im[q]], [zv.Z.re[q], zv.Z.im[q]], 1e-12, `${cells ?? 'default'} cells, ω ${omegas[q]}: Z behind R, less R`);
+    }
+  }
+});
+
 test('the consistency harness under a held current and through a resistance, with the voltage-held twin', () => {
   for (const [name, def, side] of [['diode', fx.diode({ Va: 0.3 }), 'left'], ['resistor', fx.resistor({ V: 0.01 }), 'right']]) {
     const vm = compile(def), vs = solve(vm, null).state, I = solution(vm, vs).terminals[side].current;
