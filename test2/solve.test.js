@@ -831,3 +831,81 @@ test('coefficients near the top of the range: products whose split overflows, an
   const twice = compileOperator({ sizes: [1], J: [entry(0, 0), entry(0, 0)] }).bind({ J: [1e308, 1e308] });
   assert.throws(() => twice.factor(), /nonfinite expanded entry/);
 });
+
+test('a warm Newton at a nearby voltage keeps a converged reaction certified (the stretch floor\'s level reach)', async () => {
+  // The isomer cell certified at 0.1 V, warm-started at 0.101 V: only φ moves, so the chemistry's
+  // correction is 0 and the stretch's floor was 0 with it; 1.7e-32 of 1.7e-32 mol/(m²·s) of
+  // same-signed rounding in the reaction (an affinity of 1e-27 RT) was refused as a slow mode.
+  const { compile } = await import('../src2/compile.js');
+  const { solve, newton } = await import('../src2/steady.js');
+  const fx = await import('./slice-fixtures.js');
+  const model = compile(fx.isomers()), base = solve(model, null);
+  assert.ok(base.ok, base.reason);
+  for (const V of [0.101, 0.2, 0.1 + 1e-9]) {
+    const r = newton(model, base.state, { V: { left: 0, right: V } });
+    assert.ok(r.ok, `${V} V: ${r.reason}`);
+    assert.equal(r.diagnostics.identities.stretches, null);
+  }
+});
+
+test('two slow reactions beside a fast one are judged together (the cold review\'s two-slow cells)', async () => {
+  // A held at both contacts (−5 and −7 RT), B and C sealed; A ⇌ B and A ⇌ C at k₁, B ⇌ C at k₂.
+  // No combination is either slow reaction's alone, but B + C is the pair's: with k₁ too slow to
+  // resolve, B and C stay at the cold start's −5 RT (the truth is −5.566), which passed as ok at
+  // (1e-24, 1), (1e-24, 1e3), (1e-18, 1) and six more cells under the fast one's drift and reach.
+  const { compile } = await import('../src2/compile.js');
+  const { solve } = await import('../src2/steady.js');
+  const { solution } = await import('../src2/readout.js');
+  const fx = await import('./slice-fixtures.js');
+  const RT = 8.31446261815324 * 298.15;
+  const held = (mu) => ({ V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: mu * RT } } });
+  const def = (k1, k2) => ({ T: fx.T298, species: ['A', 'B', 'C'].map((name) => ({ name, z: 0 })),
+    materials: { film: { epsr: 10, species: Object.fromEntries(['A', 'B', 'C'].map((n) => [n, { D: 1e-9, mu0: 0, cRef: 1000 }])) } },
+    regions: [{ material: 'film', length: 1e-7, c0: { A: 1, B: 0.5, C: 0.5 } }],
+    bulkReactions: [{ equation: 'A = B', kf: { film: k1 } }, { equation: 'A = C', kf: { film: k1 } }, { equation: 'B = C', kf: { film: k2 } }],
+    contacts: { left: held(-5), right: held(-7) } });
+  for (const [k1, k2] of [[1e-24, 1], [1e-24, 1e3], [1e-18, 1], [1e-18, 1e6], [1e-14, 1e12]]) {
+    const r = solve(compile(def(k1, k2)), null, {});
+    assert.equal(r.ok, false, `(${k1}, ${k2}): ok`);
+    assert.match(r.reason, /don't come to rest together|doesn't (balance|come to rest)|singular|could not be solved/, `(${k1}, ${k2}): ${r.reason}`);
+  }
+  // resolvable, it's right: B and C at the mean activity of A
+  const m = compile(def(1, 1e3)), r = solve(m, null, {});
+  assert.ok(r.ok, r.reason);
+  const want = Math.log((Math.exp(-5) + Math.exp(-7)) / 2);
+  for (const sp of ['B', 'C']) assert.ok(solution(m, r.state).mu[sp].every((v) => Math.abs(v / RT - want) < 2e-3), sp);
+});
+
+test('a reaction slow in one film and fast in another: its slow mode judged where it runs (the re-check\'s two-film cell)', async () => {
+  // film1 | gap | film3, A held at both contacts and present everywhere, B and C sealed in each
+  // film: A ⇌ B and A ⇌ C at k1 in film1 and k3 in film3, B ⇌ C at k2 in both. Ranked as whole
+  // processes, the A reactions were fast (film3) and film1's frozen B + C was judged beside
+  // B ⇌ C's reach: ok with film1's B 0.157 RT off at (1e-24, 1, 1e4), 34 such of 126 cells.
+  const { compile } = await import('../src2/compile.js');
+  const { solve } = await import('../src2/steady.js');
+  const { solution } = await import('../src2/readout.js');
+  const fx = await import('./slice-fixtures.js');
+  const RT = 8.31446261815324 * 298.15, sp = { D: 1e-9, mu0: 0, cRef: 1000 };
+  const held = (mu) => ({ V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: mu * RT } } });
+  const dev = (k1, k2, k3) => {
+    const full = { epsr: 10, species: { A: sp, B: sp, C: sp } }, c0 = { A: 1, B: 0.5, C: 0.5 };
+    return { T: fx.T298, species: ['A', 'B', 'C'].map((name) => ({ name, z: 0 })),
+      materials: { film1: full, gap: { epsr: 10, species: { A: sp } }, film3: full },
+      regions: [{ material: 'film1', length: 1e-7, c0 }, { material: 'gap', length: 1e-7, c0: { A: 1 } }, { material: 'film3', length: 1e-7, c0 }],
+      interfaces: Array(2).fill({ dipole: 0 }),
+      bulkReactions: [['A = B', k1, k3], ['A = C', k1, k3], ['B = C', k2, k2]].map(([equation, a, b]) => ({ equation, kf: { film1: a, film3: b } })),
+      contacts: { left: held(-5), right: held(-7) } };
+  };
+  for (const [k1, k2, k3] of [[1e-24, 1, 1e4], [1e-30, 1e3, 1e8], [1e-18, 1e-3, 1e2]]) {
+    const r = solve(compile(dev(k1, k2, k3)), null, {});
+    assert.equal(r.ok, false, `(${k1}, ${k2}, ${k3}): ok`);
+  }
+  // resolvable: right (film1's B at the film's own mean activity of A, its reactions slow beside
+  // its diffusion: Σ vol·(a_A − a_B) = 0 over film1)
+  const m = compile(dev(1e-6, 1, 1e4)), r = solve(m, null, {});
+  assert.ok(r.ok, r.reason);
+  const x = m.spec.grid.x, vol = m.spec.grid.vol, s = solution(m, r.state);
+  let num = 0, den = 0;
+  for (let i = 0; i < x.length; i++) if (x[i] <= 1e-7 && Number.isFinite(s.mu.B[i])) { num += vol[i] * Math.exp(s.mu.A[i] / RT); den += vol[i]; }
+  for (let i = 0; i < x.length; i++) if (x[i] <= 1e-7 && Number.isFinite(s.mu.B[i])) assert.ok(Math.abs(s.mu.B[i] / RT - Math.log(num / den)) < 1e-3, `B at ${x[i]}: ${s.mu.B[i] / RT} for ${Math.log(num / den)}`);
+});
