@@ -67,7 +67,8 @@ test('regular diode current after a voltage jump is controlled by the error test
   assert.ok(Math.abs(s.terminals.left.current - expected) < 1e-7, `regular current ${s.terminals.left.current}`);
   assert.equal(s.impulses[0].time, 0);
   const jump = s.impulses[0].terminals.left.charge;
-  assert.ok(Math.abs(jump - 7.779e-6) < 1e-8, `instantaneous part ${jump}`);
+  const geometric = m.spec.materials[0].epsr * EPS0 * 0.3 / m.spec.grid.length;
+  assert.ok(Math.abs(jump - geometric) < 1e-15, `instantaneous part ${jump} versus ${geometric}`);
 });
 
 test('the right-limit sample retains the salt inventories and seeds BDF2 on step two', () => {
