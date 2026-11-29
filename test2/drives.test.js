@@ -176,6 +176,23 @@ test('impedance at held current gives Z directly, the voltage-held 1/Y at the sa
   for (let q = 0; q < omegas.length; q++) cnear([zr.Z.re[q], zr.Z.im[q]], [Rs + zd.Z.re[q], zd.Z.im[q]], 1e-10, `ω ${omegas[q]}: Z behind R`);
 });
 
+test('galvanostatic EIS on a blocking cell: the salt cell at I = 0 gives Z at every ω > 0, its plate\'s charge moving by δI/(iω); at DC there is none', () => {
+  // the drives' cold review, finding 1: refused at every ω with "the voltage doesn't move: Z = 0".
+  // The plate's charge, a law at held current, was held fixed; at ω > 0 it moves by δI/(iω).
+  // Truth: the voltage-held 1/Y at the same state, and 1.26 at held I: 1.29317e-4 − 0.0375554i Ω·m²
+  // at 1e3 rad/s (drives-review/q6.mjs)
+  const omegas = [1e-3, 1, 1e3, 1e6];
+  const vm = compile(fx.salt({ V: 0 })), zv = impedance(vm, solve(vm, null).state, { terminals: ['right'], omegas });
+  const im = compile(drive(fx.salt({ V: 0 }), 'right', { I: 0 })), is = solve(im, null).state, zi = impedance(im, is, { terminals: ['right'], omegas });
+  assert.ok(zv.ok, zv.reason);
+  assert.ok(zi.ok, JSON.stringify(zi.points.map((p) => p.reason)));
+  for (let q = 0; q < omegas.length; q++) cnear([zi.Z.re[q], zi.Z.im[q]], [zv.Z.re[q], zv.Z.im[q]], 1e-12, `ω ${omegas[q]}: Z at held I against the voltage-held 1/Y`);
+  cnear([zi.Z.re[2], zi.Z.im[2]], [1.29317e-4, -0.0375554], 1e-5, '1.26 at held I, 1e3 rad/s');
+  const dc = impedance(im, is, { terminals: ['right'], omegas: [0] });
+  assert.equal(dc.ok, false);
+  assert.match(dc.points[0].reason, /at DC a held current at right would charge a conserved amount/);
+});
+
 import { stability } from '../src2/stability.js';
 import { branch } from '../src2/branch.js';
 import { newton } from '../src2/steady.js';
