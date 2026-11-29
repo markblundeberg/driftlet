@@ -31,9 +31,11 @@
 // resolved decay and either a complete count or native detailed balance to roundoff.
 // At that threshold the detailed-balance projection has real nonpositive rates;
 // a verified growing or oscillatory mode outside its error invalidates the check.
-// With contour: true the verdict instead uses a separate argument count on
-// the nominal pencil. diagnostics.contour gives the count (null if uncertified),
-// and a verified mode within its axis error still leaves the verdict undecided.
+// With contour: true a separate argument count on the nominal pencil can
+// also decide the verdict. An unavailable count leaves other decisions in
+// force and a contradiction refuses the result. A decided verdict with this
+// option counts as ok. window.modesResolved and window.modeReason describe
+// the requested mode list independently.
 // contourBudget bounds the number of attempted imaginary-axis segments.
 // A shift is a real number or {re, im} in s⁻¹. Defaults use zero and two scales
 // from the continuity rows. dimension bounds the basis per shift (at most 128).
@@ -47,14 +49,14 @@ import { arnoldi, dot, norm, vector } from './kernels/arnoldi.js';
 import { pairResolution } from './row-floor.js';
 import { addTerm } from './kernels/sum.js';
 import { stabilityError } from './stability-error.js';
-import { contourCount } from './stability-contour.js';
+import { assessContour, contourCount } from './stability-contour.js';
 
 const EPS = Number.EPSILON;
 const RITZ_RESOLUTION = 1e-6;
 const BALANCE_ROUNDOFF = 64 * EPS;
 const DEFAULTS = {
   modes: 4, tolerance: 1e-6, stateRtol: 1e-11, stateAtolRT: 1e-13,
-  islands: true, islandRatio: 1e-8, maxExchanges: 4, contour: false, contourBudget: 4096,
+  islands: true, islandRatio: 1e-8, maxExchanges: 4, contour: false, contourBudget: 1024,
 };
 const refusal = (reason) => ({ ok: false, verdict: 'undecided', modes: [], reason: `stability: ${reason}` });
 
@@ -654,11 +656,11 @@ function runStability(model, state, options, cache) {
   if (!p.rankBound) {
     try {
       factor(p, 0, 0, opts);
-      window.complete = window.rightmost = true;
+      window.complete = window.rightmost = window.modesResolved = true;
       if (opts.contour) {
         diagnostics.contour = nominalCount(model, p, opts);
-        const { unstable, reason } = diagnostics.contour;
-        if (unstable !== 0) return { ok: true, verdict: 'undecided', modes: [], window, diagnostics, reason };
+        const verdict = assessContour('stable', diagnostics.contour, { growing: 0, completeDecay: true });
+        if (verdict === null) return { ...refusal(diagnostics.contour.reason), window, diagnostics };
       }
       return { ok: true, verdict: 'stable', modes: [], window, diagnostics };
     } catch (error) {
@@ -803,33 +805,28 @@ function runStability(model, state, options, cache) {
   window.leadingCovered = !!covered && !gap && !unresolved;
   const resolved = noLeadingReject && !gap;
   let verdict = unstable && !balanceConflict ? 'unstable' : resolved && (window.complete || passive) && damped ? 'stable' : 'undecided';
-  let contourReason;
+  window.modesResolved = resolved;
+  if (!resolved) window.modeReason = balanceConflict ? 'a verified mode conflicts with the numerical detailed-balance certificate'
+    : (tight || gap && cluster) ? 'a cluster could not be split before a faster mode. Try fewer modes or a shift near the cluster.'
+    : gap && !onlyDC ? 'the converged windows do not cover the requested leading list. Try a larger dimension or shifts on additional rate scales.'
+    : lostDC ? 'the requested DC window could not be verified. Omit shifts to use the default multiscale search.'
+    : unresolved ? `could not verify a candidate in the leading window: ${unresolved.reason}`
+    : onlyDC ? 'the DC search did not resolve the requested leading modes. Omit shifts to use the default multiscale search.'
+    : `${window.disks.find((d) => d.reason)?.reason ?? 'the shifted search did not resolve the requested leading modes'}. Try a larger dimension, fewer modes or shifts on additional rate scales.`;
   if (opts.contour) {
     diagnostics.contour = nominalCount(model, p, opts);
-    const count = diagnostics.contour.unstable;
-    const growing = verified.filter(({ lambda, error }) => lambda.re > 10 * error).length;
-    if (count !== null && (growing > count || (window.complete && damped && count !== 0) || (passive && count !== 0))) {
-      return { ...refusal('the contour count disagrees with a verified mode'), modes, window, diagnostics };
-    }
-    if (verified.some(({ lambda, error }) => Math.abs(lambda.re) <= 10 * error)) {
-      if (count !== null) diagnostics.contour.nominalUnstable = count;
-      diagnostics.contour.unstable = null;
-      diagnostics.contour.reason ??= 'a verified mode is within its reported error of the imaginary axis';
-    }
-    contourReason = diagnostics.contour.reason;
-    verdict = contourReason || balanceConflict ? 'undecided' : count > 0 ? 'unstable' : 'stable';
+    verdict = assessContour(verdict, diagnostics.contour, {
+      growing: verified.filter(({ lambda, error }) => lambda.re > 10 * error).length,
+      completeDecay: window.complete && damped, passive, balanceConflict,
+      axisUncertain: verified.some(({ lambda, error }) => Math.abs(lambda.re) <= 10 * error),
+    });
+    if (verdict === null) return { ...refusal(diagnostics.contour.reason), modes, window, diagnostics };
   }
-  return {
-    ok: resolved, modes, verdict, window, diagnostics,
-    ...(resolved && verdict !== 'undecided' && (window.rightmost || opts.contour) ? {} : { reason: contourReason ?? (resolved
-      ? (!window.rightmost ? 'the bounded search may miss modes farther right. Try a larger dimension or shifts on additional rate scales.'
-        : 'the rightmost sign is unresolved within its reported error')
-      : balanceConflict ? 'a verified mode conflicts with the numerical detailed-balance certificate'
-        : (tight || gap && cluster) ? 'a cluster could not be split before a faster mode. Try fewer modes or a shift near the cluster.'
-        : gap && !onlyDC ? 'the converged windows do not cover the requested leading list. Try a larger dimension or shifts on additional rate scales.'
-        : lostDC ? 'the requested DC window could not be verified. Omit shifts to use the default multiscale search.'
-        : unresolved ? `could not verify a candidate in the leading window: ${unresolved.reason}`
-        : onlyDC ? 'the DC search did not resolve the requested leading modes. Omit shifts to use the default multiscale search.'
-        : `${window.disks.find((d) => d.reason)?.reason ?? 'the shifted search did not resolve the requested leading modes'}. Try a larger dimension, fewer modes or shifts on additional rate scales.`) }),
-  };
+  const decided = verdict !== 'undecided';
+  const reason = resolved && decided && (window.rightmost || opts.contour) ? undefined
+    : opts.contour && decided ? `the verdict is ${verdict}. Mode search: ${window.modeReason}`
+    : diagnostics.contour?.reason ?? window.modeReason ?? (!window.rightmost
+      ? 'the bounded search may miss modes farther right. Try a larger dimension or shifts on additional rate scales.'
+      : 'the rightmost sign is unresolved within its reported error');
+  return { ok: resolved || opts.contour && decided, modes, verdict, window, diagnostics, ...(reason && { reason }) };
 }

@@ -106,7 +106,16 @@ in its end node's block (`V@left`). Every hold and plate that read the drive's v
 that unknown, and its row is the terminal's current. That row is Σ z·(the held boxes' supplies)
 less the source's share, with the supplies' storage and the terminal's charge Q as its storage
 (I/F = Σ z·(R + dSR/dt) + dQ/dt). Its Jacobian and storage stencils are the readback stencils,
-copied onto the row with their gauge weights, so every driver sees one ordinary row.
+copied onto the row with their gauge weights, so every driver sees one ordinary row. Read there,
+a small current is the contact box's majority drift and diffusion cancelling: 5e10 A/m² on a
+diode's default grid against a reverse current of 1e-6. So steady Newton reads the row at a cut
+(steady.js `terminalCuts`): it adds z times every balance row on the terminal's side of the cut of
+least conductance, a row operation whose internal transfers cancel exactly, with the terminal's
+voltage a border unknown as an island's level is. Advance's steps (the step's storage changes in
+the sum) and branch's bordered system read it at a cut the same way (`terminal-cuts.js`). A conductor's rows behind the contact are folded into the row in layout as well
+(`terminalRows`, below), and the cut keeps them. solution() and branch report a driven terminal's
+current as its source's (I, or (V_app − V)/R), and the other terminal's as minus that at a steady
+state.
 
 The source is a declared channel. A current source is `driven` (the circuit's work: its rate is
 the applied I/F). A series resistance is `dissipative`, r = (V̂_applied − V̂)·V_T/(R·F), its
@@ -114,14 +123,23 @@ affinity reading the applied voltage as its reservoir. `model.driveSample(contro
 terminal's driven value in the units its inputs read: V/V_T for a voltage, or a source behind R,
 and I/F for a current. `model.controlsOf` goes back. A held current that changes a conserved
 amount (a plate charging) has no steady state, and the solve refuses it by name. At I = 0, the
-plate's charge is a law, written on the terminal's row.
+plate's charge is a law, written on the terminal's row. In impedance that law's amount moves by
+w·δ(I/F)/s, so galvanostatic EIS on a blocking cell answers at every ω > 0. At a pinned contact
+(a gate) the plate's charge is the contact's Gauss readback, and its law sums the displacement
+channels into that box, by their rates, and the charge booked there. A gate held at a current
+therefore charges by I·t and keeps that charge at I = 0. Behind R it charges through R. At an ohmic
+contact's held φ ('bulk' or 'neutral') the same law (the device's charge with its contact's) is
+refused by name: its Newton system came back singular (ROADMAP 2.0).
 
 Every driver takes the drives. advance keeps the terminal's storage across a jump, so a step in a
-held current passes no impulse. Impedance at a held current excites δ(I/F) and reads Z = δV/δI
+held current passes no impulse. A null start at a held current is the device at rest: solve's
+state with that terminal open, from which the current steps on. Impedance at a held current excites δ(I/F) and reads Z = δV/δI
 from the terminal's own unknown; behind R its Y is per volt of the source. Stability freezes the
 drive: at a held current a terminal-coupled mode is a pole of Z, which is a zero of the
 voltage-held Y(s). The consistency harness checks that, given the voltage-held twin. Branch traces
-in a held current too, and passes a voltage fold as an ordinary point. A terminal's voltage that
+in a held current too, and passes a voltage fold as an ordinary point. Behind R its points and
+events carry `source`, the source's voltage, beside the device's V. `to`, the step and dVds are in
+the source's volts. A terminal's voltage that
 some law reads beyond its block's neighbours is compiled as a global unknown after the blocks
 (`L.border`), and every operator plan adds it to its border.
 
@@ -268,7 +286,10 @@ includes the angle between the left vector and the right vector's storage image.
 The state term samples the local change in constitutive slopes at Newton's thermal step
 tolerance. The combined bar estimates numerical uncertainty in the discrete pencil.
 The constitutive interface supplies first derivatives, so the estimate has no certified
-state enclosure near a fold or a multiple root.
+state enclosure near a fold or a multiple root. The state term adds magnitudes of entry
+sensitivities. It ignores cancellation between correlated changes in the stiffness and
+storage matrices, so it can report a nonzero bar even for state-independent rates in
+concentration coordinates. The contour bounds the nominal pencil on the supplied state.
 
 `shifts` accepts real numbers and `{ re, im }` in s⁻¹. The defaults use DC and two scales
 from the continuity rows. A single positive real shift on a native device also searches
@@ -294,12 +315,13 @@ Pass `contour: true` to count growing modes independently of the Krylov search.
 `diagnostics.contour.unstable` is the number of finite roots in the open right half-plane,
 counted with multiplicity, or `null` with a reason if the count could not be certified.
 A zero count and decay of every verified mode give `stable`. A positive count gives
-`unstable`. An unresolved axis crossing, including a verified mode whose error reaches
-the axis at the sign threshold, leaves the verdict `undecided`. Contradictory certificates
-cause a refusal. When modal uncertainty withholds the verdict despite a resolved contour,
-`diagnostics.contour.nominalUnstable` gives the count at the supplied state. The contour
-count decides the sign of the spectrum and leaves `ok`,
-`window.rightmost`, and mode multiplicity reporting to the mode search.
+`unstable`. A refused count or a verified mode overlapping the axis withholds the
+contour decision. Any prior verdict still applies. Contradictory certificates cause a
+refusal. `diagnostics.contour.nominalUnstable` gives the count when it was withheld
+despite resolving the nominal pencil. With this option `ok` also accepts a decided
+verdict when the requested mode list is unresolved. `window.modesResolved` and
+`window.modeReason` report the status of that list. `window.rightmost` and mode
+multiplicity still depend on the mode search.
 
 The counter uses the determinant of the same law-deflated, island-bordered pencil.
 Sparse elimination tracks each pivot with a quadratic expansion and a remainder on a
@@ -312,7 +334,8 @@ The algorithm shrinks a segment when its enclosure fails. At infinity it scales 
 rows by $`1/s`$ and ideal particle multiplier columns by $`s`$. It verifies the resulting
 reversed pencil across a disk about $`1/s=0`$. This certifies the degree and excludes any
 roots beyond the scan radius. The reversed pencil also supplies the remaining phase to
-infinity. `contourBudget` caps attempted imaginary-axis segments (default 4096). The
+infinity. `contourBudget` caps attempted imaginary-axis segments (default 1024). A budget
+refusal reports the limit and the last certified frequency. The
 certificate pertains to the discrete linearisation at the supplied state. Its entry
 enclosures cover numerical expansion and elimination of the nominal coefficients.
 

@@ -34,7 +34,9 @@
 // its amount's change: wᵀM·δx = −wᵀ∂S/∂V̂·δV̂ (zero for a closed stretch's amount). That is the
 // same answer at every ω > 0, exactly: wᵀJ = 0 and wᵀ∂F/∂V̂ = 0 hold identically (the
 // combination is conserved by every column), so the replaced row is implied by the others and the
-// law. It also keeps the pencil regular as ω → 0, where without it a closed amount is an
+// law. A held current's column is the exception (B's current column, +1 on its terminal's charge
+// row): driven there, the law's amount changes by w[ns + t]·δ(I/F)/s, its right-hand side, and at
+// DC there is no response (a blocking cell's plate charges; galvanostatic EIS at ω > 0 is fine). It also keeps the pencil regular as ω → 0, where without it a closed amount is an
 // eigenvalue of order iω (options.laws: false drops it, for a twin; then ω = 0 is refused, and the
 // factor is always probed: without the law that mode is held by iωM alone, which no row's floor
 // sees below ω ~ 1e-23 rad/s).
@@ -422,6 +424,15 @@ export function impedance(model, state, options = {}) {
   // a terminal driven by a current: its pin is δ(I/F), its response's δV̂ in its own slot, so its
   // column is read per volt of that δV (every current divided by it) and Z = δV/δI directly
   const kinds = drive.terminalKinds, held = driven.map((b) => (kinds[b] === 'I' ? L.terminalSlot[b] : -1));
+  // A held current moves the conserved combinations its own column isn't conserved by (the plate's
+  // charge, a law at held current): B's current column for terminal t is +1 on t's charge row
+  // (facts.js: I_t/F = the charge it exchanges + dQ_t/dt), so a law's amount changes at
+  // w[ns + t]·I_t/F, and at a Laplace rate s by w[ns + t]·δ(I_t/F)/s. That is the law's equation
+  // when terminal t is the one driven (its pin δ(I/F) = 1): the w-sum of the rows it stands for,
+  // exactly. Zero for a held voltage's column (none in B), so a voltage-held pencil is unchanged.
+  // At DC there is no answer: the current charges the amount.
+  const lawDrive = laws.map((law) => Float64Array.from(model.terminals, (_, t) => (kinds[t] === 'I' ? law.w[D.ns + t] : 0)));
+  const lawRe = new Float64Array(laws.length), lawIm = new Float64Array(laws.length);
   const Zdirect = new Float64Array(2);
   const points = new Array(m);
   const diagnostics = { laws: laws.length, islands: islands.map((isl) => ({ rows: isl.rows.length, pin: L.keys[isl.pin] })), readings: readings.map((r) => r.at), factorizations: 0, refinementSteps: 0, exchanges: 0, readbacks: readbackCurrents };
@@ -493,10 +504,21 @@ export function impedance(model, state, options = {}) {
     let worst = null, why = null, readAt = null, worstRes = 0, worstSpread = 0;
     for (let col = 0; col < k && !why; col++) {
       const b = driven[col];
-      // (the solved rows' forcing is in the forms; only the driven terminal's pin reads 1)
+      // (the solved rows' forcing is in the forms; only the driven terminal's pin reads 1, and a
+      // law whose amount a held current moves its g/s)
       balRe.fill(0); balRe[n + b] = 1;
-      plan.packRhs(balRe, lawZero, rhs.re);
-      plan.packRhs(balIm, lawZero, rhs.im);
+      let charged = false;
+      laws.forEach((law, j) => {
+        const g = lawDrive[j][b], d = sr * sr + w * w; // g/s = g·(sr − iw)/|s|²
+        lawRe[j] = g === 0 ? 0 : g * sr / d; lawIm[j] = g === 0 ? 0 : -g * w / d;
+        if (g !== 0) charged = true;
+      });
+      if (charged && sAbs === 0) {
+        why = `at DC a held current at ${model.terminals[b].name} would charge a conserved amount (its plate's charge, a law here): there is no DC response (Z(0) is infinite)`;
+        break;
+      }
+      plan.packRhs(balRe, charged ? lawRe : lawZero, rhs.re);
+      plan.packRhs(balIm, charged ? lawIm : lawZero, rhs.im);
       let report;
       try {
         report = op.solve(rhs, x, solveOptions);

@@ -4,7 +4,9 @@
 // and stores as the residual (one assembly at the state). A held level is its hold's drive value
 // (at a terminal driven by a current or through a resistance, its level reads the terminal's V,
 // an unknown: a terminal's V is the drive's where held at a voltage, else that unknown's);
-// a terminal's current is F·Σ z·(its held boxes' supplies), each supply the held box's completed
+// a terminal's current is F·Σ z·(its held boxes' supplies) (where its voltage is an unknown, its
+// source's rate: I, or (V_app − V)/R; at a steady state of two terminals the other's is minus that),
+// each supply the held box's completed
 // balance (its readback, ws.R: every channel at the box; at a steady state its storage doesn't
 // change), positive into the device (conduction; a steady state's displacement current is zero);
 // a stepped state includes the accepted time formula’s supply and displacement currents;
@@ -52,6 +54,19 @@ export function solution(model, state) {
     if (rb.kind === 'supply') current[rb.terminal] += FARADAY * rb.gauge * value;
     return { key: rb.key, terminal: model.terminals[rb.terminal].name, kind: rb.kind, value };
   });
+  // a terminal whose voltage is an unknown: its current is its source's rate, exactly what the drive
+  // passes (I, or (V_app − V)/R), not the supplies' sum, which carries their roundings (a diode
+  // behind 1e30 Ω·m² read +4.8e-16 A/m² at one terminal and +2.7e-15 at the other for 5e-31). At a
+  // steady state with two terminals, the other's is minus it: Kirchhoff, exact there (no charge
+  // accumulates), where its supplies' sum read −3.6e-26 for −5e-31.
+  const sourced = new Uint8Array(model.terminals.length);
+  for (const c of L.channels) {
+    for (const e of c.ends) {
+      const t = L.terminalSlot.indexOf(e.row);
+      if (t >= 0 && c.readback.length === 0) { current[t] = FARADAY * e.nu * (c.slot >= 0 ? state.u[c.slot] + state.uLo[c.slot] : ws.rate[c.index]); sourced[t] = 1; }
+    }
+  }
+  if (state.status === 'steady' && model.terminals.length === 2 && sourced[0] + sourced[1] === 1) current[sourced[0] ? 1 : 0] = -current[sourced[0] ? 0 : 1];
   // a terminal's V: the drive's where held, else its unknown (a current's, or behind its resistance)
   const Vof = (k) => (L.terminalSlot[k] >= 0 ? (state.u[L.terminalSlot[k]] + state.uLo[L.terminalSlot[k]]) : Vhat[k]) * model.VT;
   const terminals = Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: Vof(k), current: current[k], ...state.terminals?.[t.name], charge: FARADAY * ws.Q[k] }]));

@@ -1,5 +1,11 @@
 // advance(model, state, drive, options) integrates to t1 and returns {ok, state, diagnostics}
-// or {ok: false, reason, diagnostics}. A null state is projected at t0. A supplied state keeps
+// or {ok: false, reason, diagnostics}. A null state is projected at t0, except where a terminal holds
+// a current: there a null state is the device at rest, the steady state (solve's) with every such
+// terminal open (I = 0) and the others at their drive at t0, and the current at t0 steps on as a
+// jump from it (diagnostics.start: 'rest'; a refused rest is advance's refusal). A cold start's
+// composition can't drain through a held current: a diode held at 1 µA/m² started forward-biased
+// by its built-in 0.735 V and took ~10 s to forget it (the drives' cold review, finding 2). A
+// supplied state keeps
 // its physical charge and controls at t0. A drive sample is {V: {name: volts}, I: {name: A/m²}}
 // as each terminal's definition takes it (model.driveSample); drive(time, side) samples it
 // ('left' on arrival at a breakpoint, 'right' otherwise). A terminal driven by a current, or
@@ -33,6 +39,7 @@ import { stepEquation } from './step-equation.js';
 import { stateFacts } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
+import { solve } from './steady.js';
 
 const OPTIONS = {
   method: 'bdf2', rtol: 1e-4, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10,
@@ -100,6 +107,21 @@ export function advance(model, state, drive = {}, options = {}) {
     return fail('breakpoints must be an array of finite times');
   }
   const edges = [...new Set(opts.breakpoints ?? [])].filter((t) => t >= t0 && t <= t1).sort((a, b) => a - b);
+  // a null start where a terminal holds a current: the device at rest, those terminals open
+  const kinds = model.drive().terminalKinds ?? [];
+  if (!state && kinds.includes('I')) {
+    let c0;
+    try {
+      c0 = typeof drive === 'function' ? drive(t0, 'right') : drive;
+    } catch (error) {
+      return fail(`the drive at t0: ${error.message}`);
+    }
+    const open = { ...c0, I: { ...(c0?.I ?? {}), ...Object.fromEntries(model.terminals.filter((_, k) => kinds[k] === 'I').map((t) => [t.name, 0])) } };
+    const rest = solve(model, null, open);
+    if (!rest.ok) return fail(`a null start at a held current is the device at rest (that terminal open, I = 0), and its steady solve refused: ${rest.reason}`);
+    state = { ...rest.state, time: t0 };
+    diagnostics.start = 'rest';
+  }
   const sampleDrive = (V, time, side) => setDrive(V, typeof drive === 'function' ? drive(time, side) : drive);
   // each sample of the drive: a held voltage's V̂, a source's behind its resistance, a held current's
   // I/F (model.driveSample)
@@ -116,6 +138,7 @@ export function advance(model, state, drive = {}, options = {}) {
   const coarseTies = new Float64Array(sharedEntries(L).length);
   const impulses = [];
   const project = stepNewton(model, opts, diagnostics);
+  let cutNewton;
   let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false;
   let coarseFloor = 0, currentResolution = 0;
   function qualify(point) {
@@ -220,7 +243,9 @@ export function advance(model, state, drive = {}, options = {}) {
     out.u.set(start.u);
     out.uLo.set(start.uLo);
     eqn.use(start, previous, h, last);
-    const why = project(eqn, out);
+    // (a current- or resistance-driven terminal's row read at a cut: terminal-cuts.js)
+    const cut = eqn.cutEquation(start.ws);
+    const why = cut ? (cutNewton ??= stepNewton(model, opts, diagnostics, cut.size))(cut, out) : project(eqn, out);
     if (!fixed || !/^Newton (stalled|exceeded)\b/.test(why ?? '')) return why;
     out.u.set(start.u); out.uLo.set(start.uLo);
     evaluate(model, out.u, out.uLo, out.V, out.ws);

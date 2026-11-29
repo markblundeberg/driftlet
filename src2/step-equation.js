@@ -9,7 +9,10 @@
 // equation owns reusable work arrays.
 // A stalled fixed step can retry with an equivalent island row. Its residual sums the
 // weighted storage increments and the net channel rates, cancelling internal transfers
-// before multiplying by the step length. The final audit still uses the physical rows.
+// before multiplying by the step length. A current- or resistance-driven terminal's row is read at
+// a cut the same way (terminal-cuts.js: cutEquation, its cut chosen at the first step's state;
+// at the contact box a 1% step of a reverse diode's held current stalled at a 100 s step). The
+// final audit still uses the physical rows.
 import { compileOperator } from './operator.js';
 import { islandBorder, islandsOf } from './linear-analysis.js';
 import { form } from './forms.js';
@@ -17,6 +20,7 @@ import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { levelFloor, pairResolution, rowFloor } from './row-floor.js';
 import { tieReader } from './ties.js';
+import { terminalCuts, chooseCuts, cutTransform, cutPins } from './terminal-cuts.js';
 
 const EPS = Number.EPSILON;
 const rateAt = (x, c) => c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot] + x.uLo[c.slot];
@@ -151,24 +155,42 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     return bounds;
   }
 
-  function islandEquation(ws) {
-    const islands = islandsOf(L, ws, new Set(), 1e-8);
-    if (!islands.length) return null;
-    const { transform, pins } = islandBorder(n, 0, islands);
+  // Rows transformed for a step: island rows (a stalled fixed step's retry) and each current- or
+  // resistance-driven terminal's row read at a cut (terminal-cuts.js), its residual the w-sum of the
+  // step's rows: h times the net rates of the channels the sum leaves, and the weighted storage
+  // changes (the cut side's stores, the terminal's supplies and its charge), compensated.
+  function rowEquation(ws, withIslands) {
+    const islands = withIslands ? islandsOf(L, ws, new Set(), 1e-8) : [];
+    const cuts = chooseCuts(model, cutTerminals, ws, n + islands.length);
+    if (!islands.length && !cuts.length) return null;
+    const { transform: islandT, pins: islandPins } = islandBorder(n, 0, islands), cutT = cutTransform(cuts);
+    const transform = (sc) => islandT(cutT(sc));
     const lift = list => list.map(st => ({ ...st, scatter: transform(st.scatter) }));
-    const J = lift(S.J), M = lift(S.M);
-    const bordered = compileOperator({ sizes: L.sizes, border: L.border + islands.length, J, M, fixed: pins });
+    const J = lift(S.J), M = lift(S.M), nb = islands.length + cuts.length;
+    const bordered = compileOperator({ sizes: L.sizes, border: L.border + nb, J, M, fixed: [...islandPins, ...cutPins(cuts)] });
     const finalF = new Float64Array(bordered.size), finalScale = new Float64Array(bordered.size);
     const finalSensitivity = new Float64Array(bordered.size);
-    const terms = islands.map(() => ({ channels: [], stores: [], J: [], M: [] }));
+    const terms = Array.from({ length: nb }, () => ({ channels: [], stores: [], J: [], M: [] }));
     const member = new Int32Array(n).fill(-1);
     islands.forEach(({ rows }, i) => { for (const r of rows) member[r] = i; });
-    for (const st of L.stores) if (member[st.row] >= 0) terms[member[st.row]].stores.push(st);
+    for (const st of L.stores) if (st.row >= 0 && st.row < n && member[st.row] >= 0) terms[member[st.row]].stores.push(st);
     for (const channel of L.channels) {
       if (channel.carries !== 'species') continue;
-      const sc = transform(form(channel.rows, channel.nu));
+      const sc = islandT(form(channel.rows, channel.nu));
       sc.slots.forEach((r, j) => { if (r >= n) terms[r - n].channels.push([channel, -sc.weights[j]]); });
     }
+    // a cut's row: its channels' net weights, and its weighted storage rows (each row's stores, the
+    // terminal's charge apart)
+    cuts.forEach((cut, k) => {
+      const t = terms[islands.length + k];
+      t.channels = cut.channels;
+      t.rows = new Map();
+      for (const st of L.stores) {
+        if (st.row < 0 || st.row === cut.ts) continue;
+        const w = cut.residualWeight(st.row);
+        if (w !== 0) { t.stores.push([st, w]); t.rows.set(st.row, w); }
+      }
+    });
     function collect(list, part, weight) {
       list.forEach(({ scatter }, j) => scatter.slots.forEach((r, k) => {
         if (r >= n) terms[r - n][part].push([j, Math.abs(scatter.weights[k]) * weight(j)]);
@@ -178,8 +200,10 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     collect(M, 'M', j => M[j].form.weights.reduce((sum, w) => sum + Math.abs(w), 0));
     return {
       size: bordered.size, F: finalF, scale: finalScale, sensitivity: finalSensitivity,
-      replaced: { rows: islands.map(({ pin }) => pin), F, scale, sensitivity },
-      rowName: r => r < n ? L.keys[r] : `the island of ${L.keys[islands[r - n].pin]}`,
+      replaced: { rows: [...islands.map(({ pin }) => pin), ...cuts.map((cut) => cut.ts)], F, scale, sensitivity },
+      rowName: r => r < n ? L.keys[r] : r < n + islands.length ? `the island of ${L.keys[islands[r - n].pin]}`
+        : `${cuts[r - n - islands.length].terminal}'s current at its cut`,
+      cuts: cuts.map((cut) => ({ terminal: cut.terminal, between: [cut.at, cut.at + 1] })),
       bind: x => bordered.bind(coefficients(x.ws)),
       check,
       residual(x) {
@@ -202,9 +226,35 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
           finalF[pin] = finalScale[pin] = 0; finalSensitivity[pin] = 1;
           finalF[row] = acc[0] + acc[1]; finalScale[row] = gross; finalSensitivity[row] = response;
         });
+        cuts.forEach((cut, k) => {
+          const t = terms[islands.length + k], row = cut.row;
+          let gross = 0, response = 0;
+          acc.fill(0);
+          for (const [st, w] of t.stores) addTerm(acc, w, amount[st.index], 0);
+          for (const [r, w] of t.rows) gross += Math.abs(w) * storageGross[r];
+          const dq = a * plate[cut.t] - b * previousPlate[cut.t];
+          addTerm(acc, 1, dq, 0);
+          gross += Math.abs(a * plate[cut.t]) + Math.abs(b * previousPlate[cut.t]);
+          for (const [c, w] of t.channels) {
+            const rate = c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot];
+            const low = c.slot < 0 ? 0 : x.uLo[c.slot];
+            addTerm(acc, h * w, rate, low);
+            gross += h * Math.abs(w * rate);
+          }
+          for (const [j, w] of t.J) response += h * w * Math.abs(x.ws.coefJ[j]);
+          for (const [j, w] of t.M) response += a * w * Math.abs(x.ws.coefM[j]);
+          finalF[cut.ts] = finalScale[cut.ts] = 0; finalSensitivity[cut.ts] = 1;
+          finalF[row] = acc[0] + acc[1]; finalScale[row] = gross; finalSensitivity[row] = response;
+        });
       },
     };
   }
+  // a stalled fixed step's retry: island rows (with the cuts), where there are islands
+  const islandEquation = (ws) => (islandsOf(L, ws, new Set(), 1e-8).length ? rowEquation(ws, true) : null);
+  // the step's rows where a terminal's row is read at a cut: made once, at the first step's state
+  const cutTerminals = terminalCuts(model);
+  let cutEq;
+  const cutEquation = (ws) => (cutTerminals.length ? (cutEq ??= rowEquation(ws, false)) : null);
 
   function check(x, correction) {
     const { ws } = x;
@@ -399,7 +449,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     F, scale, sensitivity, current, displacement, supply, ties: ties.value,
     get currentFloor() { return currentFloor; },
     get currentResolution() { return currentResolution; },
-    residual, check, islandEquation,
+    residual, check, islandEquation, cutEquation,
     use(before, older, dt, last) {
       old = before;
       h = dt;

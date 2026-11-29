@@ -2,12 +2,33 @@
 // segment is enclosed by sparse Gaussian elimination on a parameter disk.
 // Pivot arguments are followed individually with a fixed permutation across
 // the segment, so the determinant can turn through several revolutions.
-import { contourFactor } from './kernels/contour-factor.js';
+import { contourPivots, prepareContourFactor, PIVOT_ERROR, PIVOT_SIZE, PIVOT_STRIDE, PIVOT_WIDTH } from './kernels/contour-factor.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
 
 const EPS = Number.EPSILON;
 const wrap = (theta, period) => theta - period * Math.round(theta / period);
+
+// Keep a verdict established by another certificate when this one abstains.
+// A contradictory count invalidates the combined result.
+export function assessContour(prior, contour, { growing, completeDecay, passive, balanceConflict, axisUncertain }) {
+  const count = contour.unstable;
+  if (count === null) return prior;
+  if (growing > count || (completeDecay || passive) && count !== 0) {
+    contour.nominalUnstable = count;
+    contour.unstable = null;
+    contour.reason = 'the contour count disagrees with a verified mode or stability certificate';
+    return null;
+  }
+  if (axisUncertain || balanceConflict) {
+    contour.nominalUnstable = count;
+    contour.unstable = null;
+    contour.reason = axisUncertain ? 'a verified mode is within its reported error of the imaginary axis'
+      : 'a verified mode conflicts with the numerical detailed-balance certificate';
+    return prior;
+  }
+  return count > 0 ? 'unstable' : 'stable';
+}
 
 // For native ideal stores, use chemical and electrical perturbations as
 // independent coordinates: δη = δζ + z δφ. Applying the shear to forms
@@ -98,30 +119,62 @@ function exterior(entries, fluxSlots) {
 }
 
 export function phaseStep(entries, begin, end, disk, preferred, beginRadius = 0) {
-  const enclosure = contourFactor(entries, disk.mid, disk.rad, null, preferred);
-  if (!enclosure) return null;
-  const a = contourFactor(entries, begin, beginRadius, enclosure.order);
-  const b = contourFactor(entries, end, 0, enclosure.order);
-  if (!a || !b) return null;
-  let angle = 0, size = 0, beginPhase = 0, endPhase = 0, beginError = 0, endError = 0;
-  for (let k = 0; k < a.pivots.length; k++) {
-    const p = a.pivots[k], q = b.pivots[k], { high } = enclosure.pivots[k];
-    const center = Math.atan2(high[1], high[0]);
-    const start = Math.atan2(p.high[1], p.high[0]), stop = Math.atan2(q.high[1], q.high[0]);
+  const sweep = phaseSweep(entries, preferred);
+  return sweep.step(begin, end, disk, beginRadius);
+}
+
+function phaseSweep(entries, preferred) {
+  const factor = prepareContourFactor(entries), n = entries.length;
+  const diskPivots = contourPivots(n);
+  let left = contourPivots(n), right = contourPivots(n), cachedEnd;
+  function step(begin, end, disk, beginRadius = 0) {
+    const enclosure = factor(disk.mid, disk.rad, null, preferred, diskPivots);
+    if (!enclosure) return null;
+    // An endpoint factor can be reused when the new enclosure certifies the
+    // same order. Positive row scaling does not change the pivot phase.
+    if (beginRadius === 0 && cachedEnd === begin && enclosure.order.every((v, i) => v === right.order[i])) {
+      [left, right] = [right, left];
+    } else if (!factor(begin, beginRadius, enclosure.order, null, left)) return null;
+    cachedEnd = undefined;
+    if (!factor(end, 0, enclosure.order, null, right)) return null;
+    const edge = pivotPhase(enclosure.balls, left.balls, right.balls, n);
+    if (edge) cachedEnd = end;
+    return edge;
+  }
+  return { step, regular: () => factor(0, 0, null, preferred, diskPivots) !== null };
+}
+
+function pivotPhase(enclosure, a, b, n) {
+  let angle = 0, size = 0, beginPhase = 0, endPhase = 0, beginError = 0, endError = 0, utilization = 0;
+  for (let k = 0; k < n * PIVOT_STRIDE; k += PIVOT_STRIDE) {
+    utilization = Math.max(utilization, (enclosure[k + PIVOT_WIDTH] + enclosure[k + PIVOT_ERROR]) / enclosure[k + PIVOT_SIZE]);
+    const center = Math.atan2(enclosure[k + 1], enclosure[k]);
+    const start = Math.atan2(a[k + 1], a[k]), stop = Math.atan2(b[k + 1], b[k]);
     const diff = wrap(stop - center, 2 * Math.PI) - wrap(start - center, 2 * Math.PI);
     // The segment disk has a pivot angular radius < π/2, and so does
     // each point enclosure. The approximations use the segment's branch.
     angle += diff;
     beginPhase += start;
     endPhase += stop;
-    beginError += Math.asin((p.width + p.error) / p.size);
-    endError += Math.asin(q.error / q.size);
+    beginError += Math.asin((a[k + PIVOT_WIDTH] + a[k + PIVOT_ERROR]) / a[k + PIVOT_SIZE]);
+    endError += Math.asin(b[k + PIVOT_ERROR] / b[k + PIVOT_SIZE]);
     size += Math.abs(diff) + Math.abs(start) + Math.abs(stop);
   }
-  const roundoff = 64 * EPS * (a.pivots.length + 1) * (1 + size);
+  const roundoff = 64 * EPS * (n + 1) * (1 + size);
   if (!(Math.max(beginError, endError) + roundoff < Math.PI / 8)) return null;
-  return { angle, uncertainty: beginError + endError + roundoff, roundoff,
+  return { angle, utilization, uncertainty: beginError + endError + roundoff, roundoff,
     beginPhase: wrap(beginPhase, Math.PI), endPhase: wrap(endPhase, Math.PI) };
+}
+
+export function appendPhase(phase, edge) {
+  // Row swaps change the endpoint phase by a multiple of π. Both angle
+  // estimates have error < π/8. Their short gap corrects the difference
+  // of their errors so that interior endpoint errors telescope.
+  const join = wrap(edge.beginPhase - phase.endpoint, Math.PI);
+  phase.angle += edge.angle + join;
+  phase.absoluteAngle += Math.abs(edge.angle) + Math.abs(join);
+  phase.endpoint = edge.endPhase;
+  phase.uncertainty += 4 * edge.roundoff;
 }
 
 export function contourCount(model, p, { contourBudget }) {
@@ -130,44 +183,42 @@ export function contourCount(model, p, { contourBudget }) {
   const outside = exterior(entries, fluxSlots);
   if (!outside) return fail('the infinity scaling does not cover these multiplier constraints');
   const { degree, reversed } = outside;
-  if (!contourFactor(reversed, 0, 0, null, preferred)) return fail('the leading matrix at infinity could not be certified', { degree });
+  const outer = phaseSweep(reversed, preferred);
+  if (!outer.regular()) return fail('the leading matrix at infinity could not be certified', { degree });
   if (degree === 0) return { unstable: 0, degree };
   let radius = Math.max(1, p.fastest), tail = null;
   for (let k = 0; k < 32 && Number.isFinite(radius); k++, radius *= 2) {
     const t = 1 / radius, rounding = 4 * Number.EPSILON * t + Number.MIN_VALUE;
-    tail = phaseStep(reversed, -t, 0, { mid: 0, rad: t + 2 * rounding }, preferred, rounding);
+    tail = outer.step(-t, 0, { mid: 0, rad: t + 2 * rounding }, rounding);
     if (tail) break;
   }
   if (!tail) return fail('the exterior of the contour could not be certified', { degree });
   const stats = { degree, radius, segments: 0, attempts: 0, frequency: 0 };
-  if (!contourFactor(entries, 0, 0, null, preferred)) return fail('the pencil could not be separated from zero at DC', stats);
+  const inner = phaseSweep(entries, preferred);
+  if (!inner.regular()) return fail('the pencil could not be separated from zero at DC', stats);
   let step = Math.min(radius, Number.isFinite(p.slowest) ? p.slowest : radius);
-  let angle = 0, uncertainty = 0, absoluteAngle = 0, endpoint = 0;
+  const phase = { angle: 0, uncertainty: 0, absoluteAngle: 0, endpoint: 0 };
   while (stats.frequency < radius && stats.attempts < contourBudget) {
     stats.attempts++;
     const from = stats.frequency, to = Math.min(radius, from + step);
-    if (!(to > from)) return fail('the determinant could not be separated from zero on the imaginary axis', stats);
-    const edge = phaseStep(entries, from, to, { mid: from + (to - from) / 2, rad: (to - from) / 2 + 8 * Number.EPSILON * to }, preferred);
+    if (!(to > from)) return fail(`the determinant could not be separated from zero on the imaginary axis near ${from.toExponential(6)} s⁻¹`, stats);
+    const edge = inner.step(from, to, { mid: from + (to - from) / 2, rad: (to - from) / 2 + 8 * Number.EPSILON * to });
     if (!edge) { step /= 2; continue; }
     stats.frequency = to;
     stats.segments++;
-    // Adjacent point factorizations approximate the same phase. Row swaps
-    // only change its value modulo π. Each point's error is < π/8, so the
-    // short gap corrects their difference of errors, including across a
-    // pivot change. The errors of interior endpoints then telescope.
-    const join = wrap(edge.beginPhase - endpoint, Math.PI);
-    angle += edge.angle + join;
-    absoluteAngle += Math.abs(edge.angle) + Math.abs(join);
-    endpoint = edge.endPhase;
-    uncertainty += 4 * edge.roundoff;
-    step *= 1.6;
+    appendPhase(phase, edge);
+    // Use the tightest pivot disk to propose the next radius. The cube
+    // root damps the growth estimate for the quadratic model's remainder.
+    // Each proposal still has to pass the same independent enclosure.
+    step *= Math.min(1.6, Math.max(1.06, Math.cbrt(0.8 / edge.utilization)));
   }
-  if (stats.frequency < radius) return fail('the contour budget ended before every frequency was certified', stats);
+  if (stats.frequency < radius) return fail(`the contour budget of ${contourBudget} attempts ended at ${stats.frequency.toExponential(6)} s⁻¹ before every frequency was certified`, stats);
   // DC and the reciprocal endpoint at zero are real, with phase zero
   // modulo π. At iR the factor (iR)^degree changes that phase by degree·π/2.
-  const tailJoin = wrap(tail.beginPhase + (degree % 2) * Math.PI / 2 - endpoint, Math.PI);
+  let { angle, uncertainty } = phase;
+  const tailJoin = wrap(tail.beginPhase + (degree % 2) * Math.PI / 2 - phase.endpoint, Math.PI);
   angle += tail.angle + tailJoin - tail.endPhase;
-  uncertainty += 4 * tail.roundoff + 64 * EPS * (stats.segments + 1) * (4 + absoluteAngle + Math.abs(tail.angle) + uncertainty);
+  uncertainty += 4 * tail.roundoff + 64 * EPS * (stats.segments + 1) * (4 + phase.absoluteAngle + Math.abs(tail.angle) + uncertainty);
   const turns = degree / 2 - angle / Math.PI, count = Math.round(turns);
   if (count < 0 || count > degree || !(Math.abs(turns - count) + uncertainty / Math.PI < 0.25)) {
     return fail('the accumulated phase could not certify an integer count', { ...stats, turns, uncertainty });
