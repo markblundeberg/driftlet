@@ -847,3 +847,31 @@ test('a warm Newton at a nearby voltage keeps a converged reaction certified (th
     assert.equal(r.diagnostics.identities.stretches, null);
   }
 });
+
+test('two slow reactions beside a fast one are judged together (the cold review\'s two-slow cells)', async () => {
+  // A held at both contacts (−5 and −7 RT), B and C sealed; A ⇌ B and A ⇌ C at k₁, B ⇌ C at k₂.
+  // No combination is either slow reaction's alone, but B + C is the pair's: with k₁ too slow to
+  // resolve, B and C stay at the cold start's −5 RT (the truth is −5.566), which passed as ok at
+  // (1e-24, 1), (1e-24, 1e3), (1e-18, 1) and six more cells under the fast one's drift and reach.
+  const { compile } = await import('../src2/compile.js');
+  const { solve } = await import('../src2/steady.js');
+  const { solution } = await import('../src2/readout.js');
+  const fx = await import('./slice-fixtures.js');
+  const RT = 8.31446261815324 * 298.15;
+  const held = (mu) => ({ V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: mu * RT } } });
+  const def = (k1, k2) => ({ T: fx.T298, species: ['A', 'B', 'C'].map((name) => ({ name, z: 0 })),
+    materials: { film: { epsr: 10, species: Object.fromEntries(['A', 'B', 'C'].map((n) => [n, { D: 1e-9, mu0: 0, cRef: 1000 }])) } },
+    regions: [{ material: 'film', length: 1e-7, c0: { A: 1, B: 0.5, C: 0.5 } }],
+    bulkReactions: [{ equation: 'A = B', kf: { film: k1 } }, { equation: 'A = C', kf: { film: k1 } }, { equation: 'B = C', kf: { film: k2 } }],
+    contacts: { left: held(-5), right: held(-7) } });
+  for (const [k1, k2] of [[1e-24, 1], [1e-24, 1e3], [1e-18, 1], [1e-18, 1e6], [1e-14, 1e12]]) {
+    const r = solve(compile(def(k1, k2)), null, {});
+    assert.equal(r.ok, false, `(${k1}, ${k2}): ok`);
+    assert.match(r.reason, /don't come to rest together|doesn't (balance|come to rest)|singular|could not be solved/, `(${k1}, ${k2}): ${r.reason}`);
+  }
+  // resolvable, it's right: B and C at the mean activity of A
+  const m = compile(def(1, 1e3)), r = solve(m, null, {});
+  assert.ok(r.ok, r.reason);
+  const want = Math.log((Math.exp(-5) + Math.exp(-7)) / 2);
+  for (const sp of ['B', 'C']) assert.ok(solution(m, r.state).mu[sp].every((v) => Math.abs(v / RT - want) < 2e-3), sp);
+});

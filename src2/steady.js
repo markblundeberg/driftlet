@@ -23,8 +23,10 @@
 // potential. That correction is then taken where every row still passes after it (the polish: one
 // evaluation, no solve). Then three global identities each row's test can't see, a slow mode's:
 // Kirchhoff over the held boxes' supplies (read back from their own balances, so the currents
-// disagree by exactly the rows' summed residuals), each stretch's balance, and one flux along each
-// stretch between its sources, each against what the last correction would still move it by. All
+// disagree by exactly the rows' summed residuals), each stretch's balance (then each process's own
+// combinations, then every set of processes slower than some conductance on the combinations the
+// faster ones conserve: slowGroups), and one flux along each stretch between its sources, each
+// against what the last correction would still move it by and its rates' level reach. All
 // three are judged and reported (diagnostics.identities); the first that fails is the reason
 // (options.identities: false returns the state anyway, diagnostics.unchecked naming it: for a test
 // that a check is reached, never for a solution). maxStalls steps in a row at the smallest damping
@@ -44,6 +46,7 @@ import { addTerm } from './kernels/sum.js';
 import { lawRows, stateFacts } from './facts.js';
 import { coldStart } from './start.js';
 import { rowFloor } from './row-floor.js';
+import { leftNullSpace } from './integer.js';
 
 const OPTIONS = {
   maxIterations: 200, maxStep: 10, rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, stepTol: 1e-8, kirchhoffTol: 1e-6, minDamping: 1 / 1024, maxStalls: 8,
@@ -377,6 +380,54 @@ function groupBalance(model, u, ws, delta, opts, drive) {
   return null;
 }
 
+// Slow processes together: at each conductance level, the processes no faster than it are the
+// slow set; every combination w that all the faster columns (and the held terminals' free
+// columns) conserve changes at Σ (w·col_c)·r_c over the slow ones alone, which a steady state
+// must make zero, judged against those slow terms' gross and their own drift and level reach. A
+// fast column never enters such a w (w·col = 0 for it), so its reach can't cover a slow mode.
+// It sees what no single process's combination can: A ⇌ B and A ⇌ C both slow beside a fast
+// B ⇌ C, A held, leave no combination of either reaction alone, while B + C is the pair's (the
+// cold review's two-slow cells, where a state with B and C frozen at the cold start's −5 RT, for
+// −5.566, passed; 10 of 45 with 61ba3a8's level reach in the stretch's floor, 7 before it).
+// (A process's conductance: Σ |∂rate/∂level| over its channels' inputs; a multiplier's is ∞.)
+function slowGroups(model, u, ws, delta, opts, drive) {
+  const L = model.layout, D = model.facts, rows = D.ns + D.nt, groups = drive.groups;
+  if (groups.length < 3) return null; // (one or two processes: groupBalance has them)
+  const g = groups.map((G) => {
+    let s = 0;
+    for (const { channel: c } of G.members) {
+      if (c.slot >= 0 || !c.law) return Infinity;
+      c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') s += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
+    }
+    return s;
+  });
+  const free = model.terminals.map((t, k) => k).filter((k) => drive.kinds[k] === 'V').map((k) => new Map([[D.ns + k, 1]]));
+  const levels = [...new Set(g.filter(Number.isFinite))].sort((a, b) => a - b);
+  for (const t of levels) {
+    const slow = groups.filter((_, k) => g[k] <= t);
+    if (slow.length < 2 || slow.length === groups.length) continue;
+    const fastCols = [...groups.filter((_, k) => g[k] > t).flatMap((G) => G.members.map((m) => m.col)), ...free];
+    const B = Array.from({ length: rows }, (_, r) => fastCols.map((col) => col.get(r) ?? 0));
+    for (const w of leftNullSpace(B)) {
+      let sum = 0, size = 0, floor = 0;
+      for (const G of slow) {
+        for (const { channel: c, col } of G.members) {
+          let v = 0;
+          for (const [r, x] of col) v += w[r] * x;
+          if (v === 0) continue;
+          const rate = rateOf(c, u, ws);
+          sum += v * rate; size += Math.abs(v * rate); floor += Math.abs(v) * (drift(c, ws, delta) + levelReach(L, c, ws, opts));
+        }
+      }
+      if (size > 0 && !(Math.abs(sum) <= opts.kirchhoffTol * size + 10 * floor)) {
+        return `the slow processes (${slow.map((G) => G.key).join('; ')}) don't come to rest together at the converged rows: a combination the faster ones conserve moves at ${sum.toExponential(3)} of ${size.toExponential(3)} mol/(m²·s). ` +
+          'A mode too slow for each row\'s test to see (reactions too slow to resolve beside a fast one)';
+      }
+    }
+  }
+  return null;
+}
+
 export function newton(model, start, controls, options = {}) {
   const opts = { ...OPTIONS, ...options };
   const L = model.layout, drive = model.drive(controls), Vhat = vhat(model, controls);
@@ -462,7 +513,7 @@ export function newton(model, start, controls, options = {}) {
       if (bad) return { ok: false, reason: `the balance ${bad.row}, replaced by its conservation law, doesn't telescope at the solution: residual ${bad.F}, allowed ${bad.limit}`, diagnostics };
       // every identity, each judged (none hides behind another: a careful check behind a cheap one
       // is reached, and its verdict reported, whichever refuses first)
-      const identities = { kirchhoff: kirchhoff(model, u, ws, delta, opts), stretches: stretchBalance(model, u, ws, delta, opts) ?? groupBalance(model, u, ws, delta, opts, drive), cuts: cuts(model, u, ws, delta, opts) };
+      const identities = { kirchhoff: kirchhoff(model, u, ws, delta, opts), stretches: stretchBalance(model, u, ws, delta, opts) ?? groupBalance(model, u, ws, delta, opts, drive) ?? slowGroups(model, u, ws, delta, opts, drive), cuts: cuts(model, u, ws, delta, opts) };
       diagnostics.identities = identities;
       const k = identities.kirchhoff ?? identities.stretches ?? identities.cuts;
       if (k && opts.identities !== false) return { ok: false, reason: k, diagnostics };
