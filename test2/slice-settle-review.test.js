@@ -161,3 +161,21 @@ test('review: a start the slice can\'t make is a reason, not a throw', () => {
   assert.equal(r.ok, false);
   assert.match(r.reason, /the cold start: .*sealed in/);
 });
+
+// A face multiplier's zero-diagonal block went singular under the default exchange budget on one
+// mesh of the open-base npn (hmin ×5, hmax ×2): its cold start refused "the Newton system could not
+// be solved at iteration 0: singular Schur complement" (the branch review, 2.0/branch-review).
+// Newton now retries the factor with the budgets impedance and stability use.
+test('the open base cold-starts on a mesh whose first factor needs another exchange budget', async () => {
+  const { openBase } = await import('./stability-fixtures.js');
+  const def = openBase();
+  const regrid = { ...def, regions: def.regions.map((r) => (r.grid ? r : { ...r, grid: { hmin: r.length / 200, hmax: r.length / 10 } })) };
+  const model = compile(regrid), s = solve(model, null);
+  assert.ok(s.ok, s.reason);
+  const L = model.layout, lo = {}, hi = {};
+  for (let k = 0; k < L.n; k++) if (L.kind[k] === 'level') {
+    const sp = L.species[k], v = s.state.u[k] + s.state.uLo[k];
+    lo[sp] = Math.min(lo[sp] ?? Infinity, v); hi[sp] = Math.max(hi[sp] ?? -Infinity, v);
+  }
+  for (const sp of Object.keys(lo)) assert.ok(hi[sp] - lo[sp] <= 1e-12, `species ${sp}'s level spreads ${hi[sp] - lo[sp]} RT at equilibrium`);
+});

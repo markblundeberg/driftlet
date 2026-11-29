@@ -172,10 +172,12 @@ test('10c. a row is floored at least where its multiplier is resolved: an immobi
 test('a step too small to show a contraction is a stall: the charged well at B = 100 refuses by name, not by overflowing', () => {
   // (with no contact multipliers left, its flux slots stay put; its potentials' correction grew a
   // hundredfold an iteration, every step passing 1 − λ/4 = 1 at λ down to 1e-306, until the
-  // linear solve overflowed at iteration 98)
+  // linear solve overflowed at iteration 98). It then stalled by name, until Newton retried a
+  // refused factor with other exchange budgets: now its rows converge, and the cut identity names
+  // the well behind its barrier as the part that only leaks reach, which is the physical reason.
   const r = solve(compile(well(100)), null, {});
   assert.equal(r.ok, false);
-  assert.match(r.reason, /^Newton stalled at iteration \d+: no step down to/);
+  assert.match(r.reason, /^(Newton stalled at iteration \d+: no step down to|.*isn't one flux at the converged rows: .*only leaks reach)/);
 });
 
 test('identities: each careful check is reached and says why, where the cheaper ones pass', () => {

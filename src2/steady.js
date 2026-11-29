@@ -57,11 +57,20 @@ const OPTIONS = {
 // identities). The rtol reached, or the reason the solve failed: a refused factor or a solve that
 // does not come back ok becomes Newton's own refusal, never a step. (probe: the factor's option.)
 export function direction(op, rhs, out, atol, opts, probe = false) {
-  try {
-    op.factor({ probe });
-  } catch (error) {
-    return error.message;
+  // A face multiplier's zero-diagonal block can go singular under one exchange budget and not
+  // another (the open-base npn's cold start on one mesh in three: "singular Schur complement" at
+  // iteration 0, the branch review). The same ladder impedance and stability retry (factorPencil).
+  let refused;
+  for (const maxExchanges of [4, 1, 8, 16]) {
+    try {
+      op.factor({ probe, maxExchanges });
+      refused = null;
+      break;
+    } catch (error) {
+      refused ??= error;
+    }
   }
+  if (refused) return refused.message;
   let report;
   for (const rtol of opts.solveTolerances) {
     try {
