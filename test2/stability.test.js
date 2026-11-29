@@ -433,3 +433,55 @@ test('two independent storage directions count at a repeated rate', () => {
   assert.ok(result.modes[0].profile.c.A.re.some((v, j) =>
     Math.abs(v * result.modes[1].profile.c.B.re[j] - result.modes[0].profile.c.B.re[j] * result.modes[1].profile.c.A.re[j]) > 1e-3));
 });
+
+test('a reverse junction recovers the DC window and keeps the leading mode', () => {
+  const doping = perCm3(1e17);
+  const def = { ...diode({ Va: -1, L: 1e-6, NA: doping, ND: doping }), grid: { hmin: 1e-8, hmax: 1e-6 / 6, ratio: 1.5 } };
+  const { model, state, result } = analyze(def, { modes: 1 });
+  // Independent 60-digit box spectrum at this bias and mesh.
+  close(result.modes[0].lambda.re, -15197822659.533356, 2e3, 'reverse-junction leading mode');
+  assert.equal(result.window.leadingCovered, true);
+  const dc = stability(model, state, { modes: 1, shifts: [0] });
+  assert.ok(dc.ok, dc.reason);
+  assert.deepEqual(dc.window.disks[0].requestedShift, { re: 0, im: 0 });
+  assert.equal(dc.window.leadingCovered, true);
+  close(dc.modes[0].lambda.re, result.modes[0].lambda.re, 1e-3, 'DC-only recovery');
+});
+
+test('a singular DC pencil at a stationary reaction returns the neutral mode', () => {
+  // This odd cubic has zero Jacobian on the uniform reaction direction at y = 0.
+  const { def, records } = bistable(1, 0);
+  const model = compile(def, { records });
+  // The cubic and its companion with a linear term share y = 0, including the
+  // electrostatics and both inventories. Use the companion to initialize the
+  // exact root without asking Newton to invert its singular Jacobian.
+  const regular = bistable(1, 0.5);
+  const initial = solve(compile(regular.def, { records: regular.records }), null);
+  assert.ok(initial.ok, initial.reason);
+  const state = { ...initial.state, modelKey: model.key };
+  for (const options of [{}, { modes: 1, shifts: [0] }]) {
+    const result = stability(model, state, options);
+    assert.ok(result.ok, result.reason);
+    const [mode] = result.modes;
+    assert.deepEqual(result.window.disks[0].requestedShift, { re: 0, im: 0 });
+    assert.ok(Math.hypot(mode.lambda.re, mode.lambda.im) <= mode.error);
+    assert.equal(result.verdict, 'undecided');
+  }
+});
+
+test('a DC-only MOS search with one resolved scale points to the default shifts', () => {
+  const { model, state } = analyze(mos(1.5));
+  const result = stability(model, state, { shifts: [0] });
+  assert.equal(result.ok, false);
+  assert.equal(result.modes.length, 1);
+  assert.match(result.reason, /omit shifts to use the default multiscale search/i);
+});
+
+test('a large positive shift cannot fill a gap behind an isolated slow isomer mode', () => {
+  const def = { ...isomers({ V: 0, muB: 0, kf: 1e-4 }), grid: { minCells: 16 } };
+  const { result } = analyze(def, { shifts: [1e6], allowRefusal: true });
+  assert.equal(result.ok, false);
+  assert.equal(result.window.leadingCovered, false);
+  close(result.modes[0].lambda.re, -2e-4, 1e-14, 'uniform conversion mode');
+  assert.match(result.reason, /converged windows do not cover/);
+});
