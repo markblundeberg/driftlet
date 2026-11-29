@@ -249,9 +249,15 @@ function terminalCuts(model, replaced) {
     // left end) or node > g (the right)
     const ends = L.channels.map((c) => c.ends.map((e) => ({ row: e.row, nu: e.nu, node: e.row === ts ? -1 : nodeOf(e.row) })));
     const onSide = (node, g) => (t === left ? node <= g : node > g);
-    const weight = (row, node, g) => {
+    // (rows layout already folds into the terminal's, a conductor's behind its contact, are in the
+    // row with their weights: added again here they'd count twice)
+    const folded = new Map(L.terminalFold?.[t] ?? []);
+    // each row's weight in the summed row: in its residual (what the row reads, rate by rate), and in
+    // its stencils' transform (what layout hasn't already copied onto it)
+    const weight = (row, node, g, residual = true) => {
       if (row === ts) return 1;
-      if (row >= n) { const rb = L.readbacks[row - n]; return rb.terminal === t && rb.kind === 'supply' ? rb.gauge : 0; }
+      if (row >= n) { const rb = L.readbacks[row - n]; return residual && rb.terminal === t && rb.kind === 'supply' ? rb.gauge : 0; }
+      if (folded.has(row)) return residual ? folded.get(row) : 0;
       return L.rowKind[row] === 'balance' && onSide(node, g) ? L.gauge[row] : 0;
     };
     out.push({ t, ts, cuts: Array.from({ length: hi - lo - 1 }, (_, k) => lo + 1 + k), ends, weight, onSide, nodeOf });
@@ -287,7 +293,7 @@ function rowPlan(model, laws, islands, cutTerminals, ws) {
       if (scale < bestScale) { bestScale = scale; best = cut; }
     }
     const weights = new Map();
-    for (let r = 0; r < n; r++) { const w = info.weight(r, r === info.ts ? -1 : info.nodeOf(r), best); if (w !== 0) weights.set(r, w); }
+    for (let r = 0; r < n; r++) { const w = info.weight(r, r === info.ts ? -1 : info.nodeOf(r), best, false); if (w !== 0) weights.set(r, w); }
     const channels = [];
     L.channels.forEach((c, j) => {
       let w = 0;

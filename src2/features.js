@@ -84,7 +84,7 @@
 // Units: balance rows mol/(m²·s), Gauss rows mol/m² (charge/F), amounts mol/m², levels in RT.
 // Nothing outside this file reads a feature's kind: every pass reads these roles.
 import { FARADAY, EPS0 } from './constants.js';
-import { sg, linear, massAction, ideal, constant, source } from './constitutive.js';
+import { sg, linear, massAction, ideal, constant, source, butlerVolmer } from './constitutive.js';
 
 export const key = {
   phi: (g) => `phi@${g}`,
@@ -99,12 +99,19 @@ const affine = (terms, constant = 0, drive = [], refs = []) => ({ terms, constan
 const activity = (storeId) => ({ activities: [[storeId, 1]] });
 
 // A region's material: φ̂ and each present species' η at every node, the species' stored amounts
-// (with their charge in Gauss) and the fixed charge. The store's input is the species' activity
+// (with their charge in Gauss) and the fixed charge. A conductor's: its carrier's η at each node,
+// nothing stored, no φ̂ (its segments ohmic, its charge only at a charged face). The store's input is the species' activity
 // input, ζ = η − zφ̂ − μ°/RT, built here and only here.
 function material(spec, r) {
   const { grid, regions, materials, species, RT } = spec;
   const reg = regions[r], mat = materials[reg.material];
   const unknowns = [], stores = [];
+  if (mat.conductor) {
+    // a conductor: its carrier's level at each node, nothing stored, no φ̂ (φ undefined inside)
+    const i = mat.conductor.species;
+    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) unknowns.push({ key: key.eta(g, i), block: `n${g}`, kind: 'level', species: i, node: g, gauge: species[i].z, chem: i });
+    return { id: `region:${r}`, unknowns, channels: [], stores, holds: [], ties: [] };
+  }
   for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
     const block = `n${g}`, vol = grid.vol[g];
     unknowns.push({ key: key.phi(g), block, kind: 'phi', node: g, gauge: 1 });
@@ -130,6 +137,18 @@ function material(spec, r) {
 function segments(spec, r) {
   const { grid, regions, materials, species, RT } = spec;
   const mat = materials[regions[r].material];
+  if (mat.conductor) {
+    // ohmic: its carrier's flux N = σ·(μ̄_L − μ̄_R)/(z²F²h), in RT units g·(η_L − η_R), g = σRT/(z²F²h)
+    const i = mat.conductor.species, z = species[i].z, channels = [];
+    for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
+      const h = grid.segLength[g];
+      channels.push({
+        id: `ohm@${g}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(g, i), -1], [key.eta(g + 1, i), 1]], support: [[g, h / 2], [g + 1, h / 2]],
+        law: linear, params: [(mat.conductor.sigma * RT) / (z * z * FARADAY * FARADAY * h)], inputs: [affine([[key.eta(g, i), 1], [key.eta(g + 1, i), -1]])],
+      });
+    }
+    return { id: `segments:${r}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
+  }
   const epsHat = (mat.epsr * EPS0 * RT) / (FARADAY * FARADAY); // ε·RT/F²: D/F per unit Δφ̂·m
   const channels = [];
   for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
@@ -165,6 +184,7 @@ function face(spec, f) {
   const { grid, faces, species, VT } = spec;
   // one case per structure the definition admits (definition.js faceStack); the slice's one is
   // 'pinned': one plane, thin gaps, φ̂ tied across with their summed dipole, each linked level tied
+  if (faces[f].structure === 'conductor') return conductorFace(spec, f);
   if (faces[f].structure !== 'pinned') throw new RangeError(`face ${faces[f].name}: no builder for a ${faces[f].structure} face`);
   const L = grid.regionEnd[f], R = grid.regionStart[f + 1], block = `f${f}`, plane = [faces[f].planes[0].name];
   const unknowns = [{ key: key.faceD(f), block, kind: 'D', gauge: 0 }];
@@ -182,6 +202,38 @@ function face(spec, f) {
   });
   const { name, structure, planes, gaps } = faces[f];
   return { id: `face:${f}`, unknowns, channels, stores: [], holds: [], ties, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
+}
+
+// A face beside a conductor (definition.js conductorFace): the metal's surface charge is its
+// carrier's excess at the metal's edge node, a store on that node's balance, booked as charge in
+// the electrolyte edge's Gauss row: n = C·V_T/(z²F)·(η − zφ̂_edge − z·zeroCharge/V_T), its charge
+// z·n = σ_M/F, σ_M = C·(V_F − zeroCharge − φ_edge) with V_F = V_T·η/z. Its input reads the edge's
+// φ̂ with −z times the level's weight (the Maxwell relation), and zeroCharge is the carrier's
+// reference's (refs). The face then has no unknown of its own.
+function conductorFace(spec, f) {
+  const { grid, faces, materials, regions, VT } = spec, face = faces[f];
+  const L = grid.regionEnd[f], R = grid.regionStart[f + 1];
+  const [M, E] = face.metal === 'left' ? [L, R] : [R, L];
+  const mat = materials[regions[face.metal === 'left' ? f : f + 1].material], i = mat.conductor.species, z = spec.species[i].z;
+  const stores = [{
+    id: `surface@${f}`, of: 'species', row: key.eta(M, i), gauss: key.phi(E), box: M, measure: 1, law: linear, params: [(face.C * VT) / (z * z * FARADAY)], seed: NaN,
+    inputs: [affine([[key.eta(M, i), 1], [key.phi(E), -z]], (-z * face.zeroCharge) / VT, [], [[i, -1]])],
+  }];
+  // each reaction, Butler–Volmer: its participants at their planes' nodes (the carrier at the metal's
+  // edge, the rest at the electrolyte's), its rate borrowing the electrolyte participants' activities
+  // from their stores, its affinity −Σν·η over all of them (the carrier's level the Fermi level)
+  const channels = face.reactions.map((rx, k) => {
+    const nodeOf = (t) => (t.plane === 'metal' ? M : E);
+    const free = rx.nu.filter((t) => t.plane === 'edge');
+    const exps = free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
+    return {
+      id: `bv${k}@${f}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [key.eta(nodeOf(t), t.i), t.nu]), support: [],
+      law: butlerVolmer, params: [rx.k0, rx.alpha, ...exps],
+      inputs: [...free.map((t) => activity(key.amount(E, t.i))), affine(rx.nu.map((t) => [key.eta(nodeOf(t), t.i), -t.nu]))],
+    };
+  });
+  const { name, structure, planes, gaps } = face;
+  return { id: `face:${f}`, unknowns: [], channels, stores, holds: [], ties: [], face: { index: f, name, structure, planes, gaps, block: `f${f}`, unknowns: [] } };
 }
 
 // A contact: its outside phase's levels, a rigid ladder slid by the terminal voltage. Each
@@ -202,7 +254,7 @@ function contact(spec, side) {
       level: sp.z === 0 ? affine([], link.mu / RT, [], [[i, 1]]) : affine([], (sp.z * link.offset) / VT, [[side, sp.z]], [[i, 1]]),
     });
   });
-  const phi = c.phi;
+  const phi = c.phi; // ('none' at a conductor: it has no φ to hold)
   if (phi.type === 'pinned') holds.push({ key: key.phi(g), terminal: side, level: affine([], -phi.zeroCharge / VT, [[side, 1]]) });
   else if (phi.type === 'bulk') holds.push({ key: key.phi(g), terminal: side, neutral: true });
   else if (phi.type === 'capacitive') {
@@ -217,6 +269,7 @@ function contact(spec, side) {
   // (its supplies less its source's share), fed by a current source (driven: the circuit's work)
   // or by a resistance from the source's voltage (dissipative: r = (V_app − V)/R, per F)
   const unknowns = [], channels = [];
+  let terminalRows;
   if (c.drive !== 'V') {
     const v = key.terminalV(side);
     unknowns.push({ key: v, block: `n${g}`, kind: 'V', terminal: side, gauge: 1 });
@@ -227,8 +280,17 @@ function contact(spec, side) {
       channels.push({ id: `series@${side}`, carries: 'charge', secondLaw: 'dissipative', nu: [[v, 1]], reservoir: [[side, -1]], support: [],
         law: linear, params: [VT / (c.R * FARADAY)], inputs: [{ terms: [[v, -1]], constant: 0, applied: [[side, 1]] }] });
     }
+    // behind a conductor, its carrier's rows fold into the terminal's (layout.js terminalRows): the
+    // row reads the current at the conductor's face, not through its conductance
+    const r = side === 'left' ? 0 : spec.regions.length - 1, mat = spec.materials[spec.regions[r].material];
+    if (mat.conductor) {
+      const i = mat.conductor.species, rows = [];
+      // (its solved nodes: not the device's end nodes, which a contact holds)
+      for (let k = grid.regionStart[r]; k <= grid.regionEnd[r]; k++) if (k !== 0 && k !== grid.nNodes - 1) rows.push([key.eta(k, i), species[i].z]);
+      terminalRows = { terminal: side, rows };
+    }
   }
-  return { id: `contact:${side}`, unknowns, channels, stores, holds, ties: [] };
+  return { id: `contact:${side}`, unknowns, channels, stores, holds, ties: [], ...(terminalRows && { terminalRows }) };
 }
 
 // A bulk reaction, at every node of every region whose material it runs in: mass action, its

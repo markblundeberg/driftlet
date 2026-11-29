@@ -666,6 +666,11 @@ one when this list is worth it.
   the idiom).
 - With any rename: an optional `version` field in definitions, and errors that name the renames
   ("`foo` became `bar` in 2.0"), since agents copy old definitions long after the API moves on.
+- **src2: non-ideal statistics (Wave 2C), with a reason on file.** 1.x's Fe³⁺/Fe²⁺ thin-layer cell,
+  now in src2 (test2/electrode.test.js), holds Cl⁻ at 25 M in its double layer at the fold on the
+  test's grid and 37 M at hmin/16 (6 M at rest: its zeroCharge sits far from its rest potential), in
+  an ideal solution, ideal statistics being src2's only ones: its fold (−108.12 A/m² on that grid,
+  converging toward about −88 as hmin shrinks, src2 and 1.26 alike) is this model's, not water's.
 - **src2 steady: a slow mode behind a barrier inside one stretch passes.** The slow-process
   identity (`slowGroups`) judges classes per stretch, and a stretch runs through any barrier. Two
   films with a middle layer where B and C sit at μ° + 60 RT, A held at both contacts, A ⇌ B and
