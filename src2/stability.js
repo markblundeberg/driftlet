@@ -2,7 +2,14 @@
 // stability(model, state, { modes = 4, shifts, dimension, tolerance = 1e-6, ... })
 // returns { ok, modes, verdict, window, diagnostics, reason? }. Each mode has lambda
 // ({re, im}, s⁻¹), error (estimated numerical resolution in s⁻¹), the left and right
-// resolvent residuals, and a profile. A complex conjugate pair occupies two slots.
+// resolvent residuals, a right profile x and a left vector y. A complex conjugate
+// pair occupies two slots. left.{re,im} plus left.lo.{re,im} are in the physical
+// row order (layout.keys). They use the transpose pairing: yᵀ(J + λM) = 0 and
+// yᵀM x = 1 against profile.slots + profile.lo. Thus yᵀδS measures the mode's
+// amplitude from physical storage changes. At an unresolved zero beside a
+// conserved direction, or if the full lift cannot be represented, left.constrained
+// marks a dual defined only on perturbations holding those amounts fixed.
+// left is null if the normalized vector cannot be represented.
 // uncertainty splits the error into iteration, entry roundoff and sensitivity to
 // the steady-state tolerance. These are local estimates for the discrete pencil.
 // A nonnormal pencil can have larger errors, especially near a multiple root.
@@ -407,6 +414,73 @@ function profile(model, ws, x, low) {
   return { x: Float64Array.from(grid.x), phi, mu, c, slots, lo };
 }
 
+function leftProfiles(model, p, cache) {
+  const L = model.layout, n = L.n;
+  let storage = p.storage;
+  if (p.laws.length || p.islands.length) {
+    cache.rawStoragePlan ??= compileOperator({ sizes: L.sizes, M: L.stencils.M }).storage();
+    storage = cache.rawStoragePlan.bind({ M: p.values.M });
+  }
+  const amount = vector(n, true);
+  const sum = new Float64Array(2), imag = new Float64Array(2), scale = new Float64Array(2);
+  const overlap = new Float64Array(2), high = new Float64Array(2), low = new Float64Array(2);
+  let border = n + p.islands.length;
+  const laws = p.laws.map(({ row, local, w }) => ({
+    row, equation: local ? row : border++,
+    support: Array.from(w, (weight, s) => weight ? [weight, model.facts.stretches.lists[s]] : null).filter(Boolean),
+  }));
+
+  function lift(r, constrained) {
+    const { w, wl } = r;
+    const left = { re: w.re.slice(0, n), im: w.im.slice(0, n),
+      lo: { re: wl.re.slice(0, n), im: wl.im.slice(0, n) }, constrained };
+    function clear(row) {
+      left.re[row] = left.im[row] = left.lo.re[row] = left.lo.im[row] = 0;
+    }
+    function add(row, weight, re, im, reLo, imLo) {
+      sum[0] = left.re[row]; sum[1] = left.lo.re[row];
+      imag[0] = left.im[row]; imag[1] = left.lo.im[row];
+      addTerm(sum, weight, re, reLo);
+      addTerm(imag, weight, im, imLo);
+      save(row);
+    }
+    function save(row) {
+      left.re[row] = sum[0] + sum[1]; left.lo.re[row] = sum[1] - (left.re[row] - sum[0]);
+      left.im[row] = imag[0] + imag[1]; left.lo.im[row] = imag[1] - (left.im[row] - imag[0]);
+    }
+    p.islands.forEach(({ pin, rows }, i) => {
+      clear(pin);
+      for (const row of rows) add(row, 1, w.re[n + i], w.im[n + i], wl.re[n + i], wl.im[n + i]);
+    });
+    for (const { row } of laws) clear(row);
+    for (const { equation, support } of constrained ? [] : laws) {
+      // If a conservation vector c has cᵀJ = 0, its normalized law row
+      // contributes η cᵀM. Add (η/λ)cᵀ to the physical left vector.
+      divide(w.re[equation], w.im[equation], r.re, r.im, high);
+      divide(wl.re[equation], wl.im[equation], r.re, r.im, low);
+      for (const [weight, rows] of support) for (const i of rows) add(i, weight, high[0], high[1], low[0], low[1]);
+    }
+    pencilProduct(left, left.lo, amount, overlap, sum, imag);
+    divide(1, 0, overlap[0], overlap[1], scale);
+    if (!scale.every(Number.isFinite)) return null;
+    for (let i = 0; i < n; i++) {
+      sum[0] = sum[1] = imag[0] = imag[1] = 0;
+      addTerm(sum, scale[0], left.re[i], left.lo.re[i]);
+      addTerm(sum, -scale[1], left.im[i], left.lo.im[i]);
+      addTerm(imag, scale[1], left.re[i], left.lo.re[i]);
+      addTerm(imag, scale[0], left.im[i], left.lo.im[i]);
+      save(i);
+    }
+    return [left.re, left.im, left.lo.re, left.lo.im].every(a => a.every(Number.isFinite)) ? left : null;
+  }
+  return (r, profile) => {
+    storage.apply(profile.slots, amount, profile.lo);
+    if (!laws.length) return lift(r, false);
+    if (Math.hypot(r.re, r.im) <= r.error) return lift(r, true);
+    return lift(r, false) ?? lift(r, true);
+  };
+}
+
 // At exact detailed balance the native continuity Jacobian is a sum of g·ννᵀ
 // in electrochemical levels. On the constrained amount space, the linear map
 // from amounts to levels is the free-energy Hessian: positive ideal storage
@@ -602,6 +676,7 @@ function runStability(model, state, options, cache) {
   }
   all.sort((a, b) => b.re - a.re || b.im - a.im);
   const modes = [], verified = [], refine = refiner(p, opts), cross = new Float64Array(2);
+  let leftFor;
   const projection = vector(p.plan.size, true), errorAt = stabilityError(model, state, p, ws);
   diagnostics.refinements = diagnostics.duplicateRitz = 0;
   const requested = Math.min(opts.modes, p.rankBound), scanAll = p.rankBound <= opts.dimension;
@@ -638,7 +713,9 @@ function runStability(model, state, options, cache) {
     const lambda = { re: r.re, im: r.im };
     const uncertainty = errorAt(r);
     const error = uncertainty.iteration + uncertainty.entries + uncertainty.state;
-    const mode = { lambda, error, uncertainty, residual: r.residual, profile: profile(model, ws, r.x, r.xl),
+    const right = profile(model, ws, r.x, r.xl);
+    leftFor ??= leftProfiles(model, p, cache);
+    const mode = { lambda, error, uncertainty, residual: r.residual, profile: right, left: leftFor(r, right),
       ...(r.wholeCluster && { cluster: true }) };
     verified.push({ lambda, error, resolution: r.error, basis: {
       re: projection.re.map(v => v / independent), im: projection.im.map(v => v / independent),

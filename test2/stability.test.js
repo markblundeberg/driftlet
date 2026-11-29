@@ -468,6 +468,8 @@ test('a singular DC pencil at a stationary reaction returns the neutral mode', (
     const [mode] = result.modes;
     assert.deepEqual(result.window.disks[0].requestedShift, { re: 0, im: 0 });
     assert.ok(Math.hypot(mode.lambda.re, mode.lambda.im) <= mode.error);
+    assert.equal(mode.left?.constrained, true);
+    assert.equal(mode.left.re.length, model.layout.n);
     assert.equal(result.verdict, 'undecided');
   }
 });

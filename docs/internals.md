@@ -120,6 +120,20 @@ potential in V, electrochemical levels in J/mol, and species concentrations in m
 Its `slots` and `lo` hold the complex perturbation in the layout's internal units,
 normalised to a largest potential or level of one thermal unit.
 
+Each mode's `left` is a split-complex covector in the physical row order
+(`model.layout.keys`). Read the high words `left.re` and `left.im` with
+`left.lo.re` and `left.lo.im` to preserve small differences across stiff
+regions. With the returned right profile $`x`$, it satisfies
+$`y^\mathsf{T}(J+\lambda M)=0`$ to numerical resolution and is normalised
+to $`y^\mathsf{T} M x=1`$. The transpose pairing uses no complex
+conjugation. The amplitude of a change in physical row storage
+$`\delta S`$ is $`y^\mathsf{T}\delta S`$. For distinct resolved
+eigenvalues, the left vector annihilates the other modes' storage images.
+For a neutral mode whose rate is unresolved beside conserved directions,
+or when the full lift cannot be represented, `left.constrained` marks a covector valid on
+perturbations preserving those amounts. `left` is null if its normalisation
+cannot be represented.
+
 The physical pencil is $`-Jv = \lambda Mv`$. Each conserved direction from
 the drive's incidence matrix supplies an amount row $`w^\mathsf{T} M v=0`$.
 The weak-island row sum is shared with impedance and applies to both parts of the
