@@ -38,34 +38,40 @@ test('the S-shaped switch: two folds at Vc ± halfWidth, dV/ds = 0 and a real mo
   near(f[0].V, S.folds[1], 1e-9, 'the upper fold');
   near(f[1].V, S.folds[0], 1e-9, 'the lower fold');
   assert.equal(r.events.filter((e) => e.kind === 'mismatch').length, 0);
+  let strict = 0;
   for (const e of f) {
     // a second route at the fold: the tangent has no drive part, and the pencil's real mode is 0
     near(e.dVds, 0, 1e-10 * S.VT, 'dV/ds at the fold');
-    // (or, where stability's search missed it, the fold's mark says so and decides nothing: at the
-    // lower fold it returns ok without the zero mode, depending on a far shift's last digits)
+    // (a fold's mark decides nothing: its zero mode is within its bar; and where stability's shift
+    // at 0 fails, which it can there, the mark says so)
+    assert.equal(e.point.growing, null);
     const crit = e.point.stability.modes.reduce((a, m) => (Math.abs(m.re) < Math.abs(a.re) ? m : a));
-    if (Math.abs(crit.re) <= crit.error) assert.equal(crit.im, 0);
-    else {
-      assert.equal(e.point.growing, null);
-      assert.match(e.point.stability.reason, /no real mode within its bar of 0 at the fold/);
-    }
+    if (Math.abs(crit.re) <= crit.error) { assert.equal(crit.im, 0); strict++; }
+    else assert.match(e.point.stability.reason, /the shift at .* failed/);
     assert.equal(e.point.certified, 'arclength');
     // and its y is the closed form's double root, ±w/√3
     const y = S.yOf(compile(S.def, { records: S.records }), e.point.state);
     near(Math.abs(y), S.params.w / Math.sqrt(3), 1e-4, 'the fold\'s y');
   }
+  assert.ok(strict >= 1, 'stability\'s real mode 0 within its bar at a fold');
 });
 
 test('every point: Newton at fixed drive certifies it again, it is a closed-form root, and its mark is that root\'s', () => {
   const { model, r } = switchTrace;
   const roots = new Set();
   for (const p of r.points) {
-    // an independent recheck from the point's own state
-    const again = newton(model, p.state, { V: { left: 0, right: p.V } });
-    assert.ok(again.ok, `${p.V} V: ${again.reason}`);
-    assert.ok(again.diagnostics.iterations <= 1, `${p.V} V: ${again.diagnostics.iterations} iterations`);
-    assert.deepEqual(Object.values(again.diagnostics.identities), [null, null, null]);
-    assert.equal(p.certified, 'fixed drive');
+    // an independent recheck from the point's own state, where it says Newton certified it at
+    // fixed drive; beside a fold, where that Jacobian is singular, it says why and that the
+    // bordered corrector and the identities did instead (its closed-form root below is the check)
+    if (p.certified === 'fixed drive') {
+      const again = newton(model, p.state, { V: { left: 0, right: p.V } });
+      assert.ok(again.ok, `${p.V} V: ${again.reason}`);
+      assert.ok(again.diagnostics.iterations <= 1, `${p.V} V: ${again.diagnostics.iterations} iterations`);
+      assert.deepEqual(Object.values(again.diagnostics.identities), [null, null, null]);
+    } else {
+      assert.equal(p.certified, 'arclength');
+      assert.ok(p.fixedReason && S.folds.some((v) => Math.abs(p.V - v) < 1e-3), `an arclength point at ${p.V} V: ${p.fixedReason}`);
+    }
     const y = S.yOf(model, p.state), list = S.roots(p.V);
     const k = list.reduce((b, v, j) => (Math.abs(v - y) < Math.abs(list[b] - y) ? j : b), 0);
     near(y, list[k], 1e-9, `y at ${p.V} V`);
@@ -299,10 +305,13 @@ test('refusals: a bad request or state is a reason; from a fold\'s own state the
     assert.ok(q.ok, q.reason);
     const upper = S.yOf(model, q.points[0].state) > S.params.w / Math.sqrt(3);
     // upper leg toward 1 V: back at once along the middle leg through the start; toward 0 V: down
-    // it. Middle leg toward 1 V: through the start at once; toward 0 V: the lower fold, then down
-    if (to === 1) assert.match(q.end, /returned to the starting drive/);
-    else assert.equal(folds(q).length, upper ? 0 : 1);
-    if (to === 0) near(S.yOf(model, q.points.at(-1).state), upper ? S.roots(0).at(-1) : S.roots(0)[0], 1e-9, 'the leg at 0 V');
+    // it to 0 V. Middle leg toward 1 V: through the start at once; toward 0 V: down to the lower
+    // fold, then up the lower leg and back through the start (0.5 V), where it lands
+    const V0 = q.points[0].V, end = S.yOf(model, q.points.at(-1).state);
+    if (to === 1 || !upper) assert.match(q.end, /returned to the starting drive/);
+    if (to === 0) assert.equal(folds(q).length, upper ? 0 : 1);
+    if (to === 0 && upper) near(end, S.roots(0).at(-1), 1e-9, 'the upper leg at 0 V');
+    if (to === 0 && !upper) near(end, S.roots(V0)[0], 1e-9, 'the lower leg back at the start');
   }
 });
 
@@ -320,7 +329,9 @@ test('stability: false traces without marks, and maxSteps ends with a reason', (
 test('an unstable window between two Hopf points, narrower than the steps a flat branch takes: both located', () => {
   // (the cold review's case: 0.2711 … 0.3289 V, every mark 0 at 8 points before; and 23 mV, k 1
   // and 100.) The pair's Re λ heading for zero caps the step; the window's marks are 2.
-  for (const shape of [{ d: 0.05, gap: 0.25 }, { d: 0.0115 }, { d: 0.0115, k: 100 }, { d: 0.005, gap: 0.25 }]) {
+  // (and a window where the pair only just crosses, peak Re 2.5e-5 s⁻¹, 0.7 mV wide: the pair's
+  // heading for the axis caps the step, and the pair guard refuses the step it rose and fell in)
+  for (const shape of [{ d: 0.05, gap: 0.25 }, { d: 0.0115 }, { d: 0.0115, k: 100 }, { d: 0.005, gap: 0.25 }, { d: 0.05, gap: 0.49995 }, { d: 0.05, gap: 0.49995, k: 100 }]) {
     const B = brusselatorWindow(shape);
     const { r } = trace(B.def, B.records, { to: 0.6 });
     assert.ok(r.ok, `${JSON.stringify(shape)}: ${r.reason}`);
@@ -357,4 +368,38 @@ test('a pair that approaches the axis and turns back invents no Hopf; a window n
   const fine = branch(model, at.state, { to: 0.3005, step: 2e-5 });
   assert.ok(fine.ok, fine.reason);
   assert.equal(hopfs(fine).length, 2, 'with step below its width');
+});
+
+test('a Hopf point a microvolt from two folds: refused with the mismatch as its reason, never credited to the folds', () => {
+  // The cold review's combo: the Hopf at 0.3 V, the S's folds at 0.3 ± 1 µV. The path crosses
+  // V_H on each leg (hopf, fold, hopf, fold, hopf: 0 → 2 growing), and within those microvolts
+  // the pair is inside its bar. Two folds' ±1 can't explain a pair's +2: a mismatch, not ok.
+  const C = brusselator({ extra: bistableAt({ Vc: 0.3, halfWidth: 1e-6 }) });
+  const { r } = trace(C.def, C.records, { to: 0.6 });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /mismatch at .* V: the growing modes went 0 real \+ 0 in pairs → 0 \+ 2/);
+  assert.equal(r.events.filter((e) => e.kind === 'mismatch').length >= 1, true);
+});
+
+test('the retrace: a mismatch between decided marks is retaken with a quarter of the step, and here explained', () => {
+  // the Hopf at 0.3 V just inside an S whose folds are at 0.2999 and 0.3201 V (w 0.05): a step
+  // that crosses both the Hopf and the lower fold leaves the count unexplained; retaken from the
+  // last decided point with smaller steps, each event is located (without the retrace, refused)
+  const C = brusselator({ extra: bistableAt({ w: 0.05, Vc: 0.31, halfWidth: 0.0101 }) });
+  const { r } = trace(C.def, C.records, { to: 0.6 });
+  assert.ok(r.ok, r.reason);
+  assert.ok(r.diagnostics.refinements >= 1, 'retraced');
+  // (the path crosses 0.3 V on each leg: upper, middle, lower)
+  assert.deepEqual(r.events.map((e) => e.kind), ['hopf', 'fold', 'hopf', 'fold', 'hopf', 'end']);
+});
+
+test('a mark whose stability call lost a shift decides nothing', () => {
+  // a shift of 1e300 s⁻¹ fails its solve (its disk carries the reason); the call can still be ok
+  // on the other shift, and the mark must not count from it
+  const { r } = trace(S.def, S.records, { to: 0.2, stability: { shifts: [0, 1e300] } });
+  assert.ok(r.ok, r.reason);
+  for (const p of r.points) {
+    assert.equal(p.growing, null);
+    assert.match(p.stability.reason, /the shift at .* failed/);
+  }
 });

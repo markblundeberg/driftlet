@@ -428,6 +428,18 @@ function slowGroups(model, u, ws, delta, opts, drive) {
   return null;
 }
 
+// The identities above, judged at an evaluated state against a last correction delta (the
+// interior slots): { kirchhoff, stretches, cuts }, each null or its reason. For a caller whose own
+// Newton (branch's bordered corrector) converged where this one's Jacobian is singular.
+export function identitiesAt(model, u, ws, delta, options, drive) {
+  const opts = { ...OPTIONS, ...options };
+  return {
+    kirchhoff: kirchhoff(model, u, ws, delta, opts),
+    stretches: stretchBalance(model, u, ws, delta, opts) ?? groupBalance(model, u, ws, delta, opts, drive) ?? slowGroups(model, u, ws, delta, opts, drive),
+    cuts: cuts(model, u, ws, delta, opts),
+  };
+}
+
 export function newton(model, start, controls, options = {}) {
   const opts = { ...OPTIONS, ...options };
   const L = model.layout, drive = model.drive(controls), Vhat = vhat(model, controls);
@@ -513,7 +525,7 @@ export function newton(model, start, controls, options = {}) {
       if (bad) return { ok: false, reason: `the balance ${bad.row}, replaced by its conservation law, doesn't telescope at the solution: residual ${bad.F}, allowed ${bad.limit}`, diagnostics };
       // every identity, each judged (none hides behind another: a careful check behind a cheap one
       // is reached, and its verdict reported, whichever refuses first)
-      const identities = { kirchhoff: kirchhoff(model, u, ws, delta, opts), stretches: stretchBalance(model, u, ws, delta, opts) ?? groupBalance(model, u, ws, delta, opts, drive) ?? slowGroups(model, u, ws, delta, opts, drive), cuts: cuts(model, u, ws, delta, opts) };
+      const identities = identitiesAt(model, u, ws, delta, opts, drive);
       diagnostics.identities = identities;
       const k = identities.kirchhoff ?? identities.stretches ?? identities.cuts;
       if (k && opts.identities !== false) return { ok: false, reason: k, diagnostics };

@@ -98,7 +98,7 @@ import { form } from './forms.js';
 import { evaluate, workspace } from './assemble.js';
 import { addToState } from './kernels/state.js';
 import { addTerm } from './kernels/sum.js';
-import { lawsOf, floors, newton } from './steady.js';
+import { lawsOf, floors, newton, identitiesAt } from './steady.js';
 import { stateFacts } from './facts.js';
 import { islandsOf, islandBorder, factorPencil, steadyLinearization } from './linear-analysis.js';
 import { stability as stabilityAt } from './stability.js';
@@ -341,7 +341,11 @@ export function branch(model, state, options = {}) {
         const pp = p + delta[n + t];
         at(tu, tuLo, pp);
         if (finite() && rowsPass(lawRes).ok) { u.set(tu); uLo.set(tuLo); p = pp; }
-        return { u, uLo, p, iterations: it };
+        // steady.js's identities at the point, against this last correction: what certifies a
+        // point where the fixed-drive Jacobian is singular (beside or at a fold)
+        at(u, uLo, p, false);
+        const identities = identitiesAt(model, u, ws, Float64Array.from(delta.subarray(0, n)), { rtol: opts.rtol, atolRT: opts.atolRT, lawTol: opts.lawTol, stepTol: opts.stepTol }, drive);
+        return { u, uLo, p, iterations: it, identities };
       }
       // damped: no potential moves more than maxStep thermal units, then Deuflhard's test
       let lambda = Math.min(1, 10 / size), accepted = false;
@@ -470,21 +474,6 @@ export function branch(model, state, options = {}) {
     } catch (error) {
       return { ok: false, growing: null, reason: error.message, modes: [] };
     }
-    // (the shift at 0 fails at a fold, whose zero mode makes J + 0·M singular: search again with it
-    // moved to −s₁, s₁ the smallest working positive shift, so the search still straddles zero)
-    const dc = !stabilityOptions.shifts && r.window?.disks?.find((d) => d.reason && d.shift.re === 0 && d.shift.im === 0);
-    if (dc) {
-      const others = r.window.disks.filter((d) => !d.reason).map((d) => d.shift);
-      const s1 = others.filter((q) => q.im === 0 && q.re > 0).reduce((m, q) => Math.min(m, q.re), Infinity);
-      if (Number.isFinite(s1)) {
-        diagnostics.remarks = (diagnostics.remarks ?? 0) + 1;
-        try {
-          r = stabilityAt(model, st, { ...stabilityOptions, shifts: [{ re: -s1, im: 0 }, ...others] });
-        } catch (error) {
-          return { ok: false, growing: null, reason: error.message, modes: [] };
-        }
-      }
-    }
     const modes = r.modes.map((m) => ({ re: m.lambda.re, im: m.lambda.im, error: m.error, uncertainty: m.uncertainty }));
     let real = 0, pairs = 0, undecided = null;
     for (const m of modes) {
@@ -521,7 +510,7 @@ export function branch(model, state, options = {}) {
   // the public record of a point (owned buffers; the state only when asked)
   const publish = (P) => ({
     V: P.V, terminals: P.terminals, dVds: P.dVds, dIds: P.dIds, dIdV: P.dIdV, stability: P.mark, growing: P.mark ? P.mark.growing : null,
-    corrector: P.corrector, certified: P.state.certified ?? 'fixed drive', ...(P.fixedDrive !== undefined && { fixedDrive: P.fixedDrive }),
+    corrector: P.corrector, certified: P.state.certified ?? 'fixed drive', ...(P.fixedReason && { fixedReason: P.fixedReason }), ...(P.inconclusive && { inconclusive: P.inconclusive }),
     ...(opts.states && { state: P.state }),
   });
 
@@ -545,15 +534,29 @@ export function branch(model, state, options = {}) {
   function pointOn(base, sigma, guess, fixed = true) {
     const c = correct(guess.u, guess.uLo, guess.p, base.tau, base.tauP, base, sigma);
     if (c.reason) return { reason: c.reason };
-    let cert = fixed ? certify(c.u, c.uLo, c.p) : null;
-    if (cert && cert.reason) return { reason: `not certified at fixed drive: ${cert.reason}` };
+    let cert = fixed ? certify(c.u, c.uLo, c.p) : null, fixedReason = null;
+    if (cert && cert.reason) { fixedReason = cert.reason; cert = null; }
     if (!cert) {
+      // the corrector's own certificate: its rows at Newton's floors, the laws, its bordered
+      // correction below stepTol, and the identities (Kirchhoff, stretches, processes, slow
+      // groups, cuts) against that correction
+      // (Kirchhoff and the cuts bind. The stretch and process identities don't here: at a fold a
+      // reaction's rate is stationary in its level, so their floor, its drift and level reach,
+      // vanishes while the rate keeps its second-order residue (½·r″·stepTol², 1.4e-23 of
+      // 1.4e-23 mol/(m²·s) on the switch), and the fold's critical mode, at λ = 0, can't be told
+      // from a frozen one: they are reported, as inconclusive)
+      const bad = c.identities.kirchhoff ?? c.identities.cuts;
+      if (bad) return { reason: fixedReason ? `not certified at fixed drive (${fixedReason}), nor by the corrector's identities: ${bad}` : `the corrector's identities: ${bad}` };
+      if (c.identities.stretches) diagnostics.inconclusive = (diagnostics.inconclusive ?? 0) + 1;
       cert = { state: { modelKey: model.key, u: c.u, uLo: c.uLo, targets: Float64Array.from(targets), status: 'steady', certified: 'arclength', stepTolerance: opts.stepTol, driveSample: Float64Array.from(state.driveSample).fill(c.p, t, t + 1), controls: controlsAt(c.p) } };
+      if (fixedReason) diagnostics.arclengthPoints = (diagnostics.arclengthPoints ?? 0) + 1;
     }
     const P = makePoint(cert, base.tau, base.tauP);
     if (P.reason) return P;
     P.corrector = c.iterations;
     P.corrected = c;
+    if (fixedReason) P.fixedReason = fixedReason;
+    if (P.state.certified === 'arclength' && c.identities.stretches) P.inconclusive = c.identities.stretches;
     return P;
   }
   const predictor = (base, sigma) => {
@@ -659,7 +662,9 @@ export function branch(model, state, options = {}) {
 
   // --- the trace
   const sHat = Math.abs(span);
-  let ds = opts.initialStep ?? Math.min(sHat / 16, 1);
+  // (the first step an eighth of the usual: the marks' step control needs two points for a trend,
+  // and a feature within the first step has none)
+  let ds = opts.initialStep ?? Math.min(sHat / 16, 1) / 8;
   const dsMin = opts.minStep * Math.max(1, sHat);
   let lastDecided = A.mark && A.mark.growing !== null ? 0 : -1, refinements = 0, lastReason = '';
   // the ceiling on |ΔV| a step: given, or a twentieth of the span (AUTO's DSMAX): the unit in
@@ -673,6 +678,10 @@ export function branch(model, state, options = {}) {
   while (!ended) {
     if (points.length >= opts.maxSteps) { ended = `maxSteps (${opts.maxSteps}) reached at ${A.V} V`; result.ok = false; break; }
     if (ds < dsMin) { ended = `the step fell below its minimum at ${A.V} V: ${lastReason}`; result.ok = false; break; }
+    // (the ceiling on |ΔV| taken before the step, not by refusing it: a step doubled past it and
+    // halved back would leave the marks' step control a quarter of a step that is still the
+    // ceiling's, and an S within it stepped over)
+    if (Math.abs(ds * A.tauP) > stepCap) ds = (0.999 * stepCap) / Math.abs(A.tauP);
     const guess = predictor(A, ds);
     const B = pointOn(A, ds, guess);
     if (B.reason) { retry(B.reason, 'corrector'); continue; }
@@ -726,13 +735,6 @@ export function branch(model, state, options = {}) {
       const extremal = F && (direction * A.tauP > 0 ? direction * (F.p - (direction > 0 ? Math.max(A.p, B.p) : Math.min(A.p, B.p))) >= -slack
         : direction * ((direction > 0 ? Math.min(A.p, B.p) : Math.max(A.p, B.p)) - F.p) >= -slack);
       if (F && !F.mark) F.mark = mark(F.state);
-      // a fold has a real mode at 0: a mark without one within its bar missed it (stability can
-      // return ok without it: its search at the shifts beside zero), and decides nothing
-      if (F && F.mark && F.mark.growing !== null) {
-        const z = critical(F.mark);
-        if (!z || Math.abs(z.re) > barOf(z)) F.mark = { ...F.mark, growing: null, real: undefined, pairs: undefined, reason: `stability returned no real mode within its bar of 0 at the fold (nearest ${z ? z.re.toExponential(3) : 'none'} s⁻¹)` };
-      }
-      if (F) { const re = certify(F.u, F.uLo, F.p); F.fixedDrive = !re.reason; }
       // its direction: the sign the real mode nearest zero takes past it (a fold moves one real mode
       // through 0), from the step's two marks; 0 where either is within its bar
       const cA = critical(A.mark), cB = critical(B.mark);
@@ -812,8 +814,10 @@ export function branch(model, state, options = {}) {
     A = Q;
     if (land) { ended = land.why; break; }
     // the next step: longer after an easy one, shorter after a hard one
-    const easy = B.corrector <= 3 && turn > 0.99 && biggest < 0.5 * opts.maxDelta && moved < 0.25 * opts.maxCorrection;
+    const easy = B.corrector <= 6 && turn > 0.99 && biggest < 0.5 * opts.maxDelta && moved < 0.25 * opts.maxCorrection;
     ds = easy ? Math.min(2 * ds, sHat) : turn < 0.97 || B.corrector > 6 || moved > 0.5 * opts.maxCorrection ? ds / 1.5 : ds;
+    // (within the ceiling before the controllers below take their quarter of it)
+    if (Math.abs(ds * Q.tauP) > stepCap) ds = (0.999 * stepCap) / Math.abs(Q.tauP);
     // The marks as a step controller: a real mode heading for zero, as a fold's does (λ² linear in
     // the arclength), is at most twice its extrapolated distance away from the next point, so a
     // fold is approached and crossed rather than stepped over with its S (an S small in V and in
