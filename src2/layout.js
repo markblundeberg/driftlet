@@ -73,6 +73,12 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
   // --- holds: a held level leaves the unknowns; a neutral hold keeps φ̂, its row the box's charge
   const held = new Map(); // key → { level (raw), terminal, record } for a held level
   const neutral = new Map(); // key → { terminal, record }
+  // the terminals a raw input reads a voltage of, directly or through a held level
+  const drivenBy = (a, out = new Set(), depth = 0) => {
+    for (const [t, w] of a.drive ?? []) if (w !== 0) out.add(t);
+    if (depth < 4) for (const [k] of a.terms ?? []) if (held.has(k)) drivenBy(held.get(k).level, out, depth + 1);
+    return out;
+  };
   const holdList = [];
   for (const rec of records) {
     for (const h of rec.holds) {
@@ -92,6 +98,9 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
         need(u.kind === 'level' || u.kind === 'phi', `${where}: only a level (η or φ̂) can be held, not a ${u.kind}`);
         need(h.level && !(h.level.terms?.length) && !(h.level.activities?.length),
           `${where}: a held level's value comes from the drive alone (an input with no terms): it is the reservoir's level, declared once`);
+        // its terminal is the one whose voltage it reads (a neutral species' μ reads none: declared)
+        const reads = [...drivenBy(h.level)];
+        need(reads.every((t) => t === h.terminal), `${where}: its level reads ${reads.join(', ')}'s voltage, but it names terminal ${h.terminal}: a hold supplies the terminal it reads`);
         held.set(h.key, { level: h.level, terminal: h.terminal, record: rec.id });
       }
       holdList.push({ ...h, record: rec.id });
@@ -216,6 +225,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
   };
   const stoichiometry = []; // per species channel, its net change of each species (for the chemical gauge)
   const groups = new Map(); // group name → record id
+  const slotChannel = new Map(); // slot key → the one channel whose rate it is
   for (const rec of records) {
     const declared = new Set(rec.unknowns.map((u) => u.key));
     for (const c of rec.channels) {
@@ -238,6 +248,8 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
       if (c.slot !== undefined) {
         need(declared.has(c.slot) && !held.has(c.slot), `${where}: its slot ${c.slot} must be one of ${rec.id}'s own unknowns`);
         rateSlot = slotOf.get(c.slot);
+        need(!slotChannel.has(c.slot), `${where}: its slot ${c.slot} is already ${slotChannel.get(c.slot)}'s rate: a slot is one channel's (a process moving two species together is one channel with ν over both, or a coupled group)`);
+        slotChannel.set(c.slot, `${rec.id} › ${c.id}`);
       }
       // passive, derived: a species channel is passive unless it names what does its work
       need(c.passive !== false || c.work, `${where}: passive: false needs what does its work (work: { by: 'drive' | 'light' | 'pump', name }); a bare passive: false is refused`);
@@ -260,7 +272,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
         slopeCount += inputs.length;
         if (rateSlot >= 0) claim(rateSlot, `${where} (its rate law)`);
         const declaredAff = c.affinity ?? c.law.affinity;
-        need(c.carries !== 'species' || declaredAff, `${where}: a species channel's law names its affinity input (law.affinity or the channel's affinity: { input, sign })`);
+        need(c.carries !== 'species' || declaredAff || c.work, `${where}: a passive species channel's law names its affinity input (law.affinity or the channel's affinity: { input, sign })`);
         if (declaredAff) {
           const k = declaredAff.input < 0 ? inputs.length + declaredAff.input : declaredAff.input, sign = declaredAff.sign;
           need(Number.isInteger(k) && k >= 0 && k < inputs.length && (sign === 1 || sign === -1), `${where}: affinity { input: ${declaredAff.input}, sign: ${sign} } names no input`);
@@ -301,15 +313,32 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
         need(unknowns.get(st.gauss)?.kind === 'phi', `${where}: its box ${st.gauss} is not a Gauss row`);
         gauss = rowOf(st.gauss, 'gauss', where);
       }
+      // the charge it books is the charge it reads: a species store's input reads its box's φ̂, and
+      // no other, with −z times its own level's weight (the Maxwell relation between the amount's
+      // φ̂-dependence and the charge in Gauss); one of charge z ≠ 0 names that box
+      if (st.of === 'species') {
+        const raw = (st.inputs ?? [])[0] ?? {}, w = new Map(raw.terms ?? []);
+        const phis = (raw.terms ?? []).filter(([k]) => unknowns.get(k)?.kind === 'phi');
+        need(charge === 0 || st.gauss !== undefined, `${where}: a species of charge ${charge} books it in a Gauss row (gauss): none named`);
+        need(phis.every(([k]) => k === st.gauss), `${where}: its input reads ${phis.map(([k]) => k).join(', ')}, not its own box's φ̂ (${st.gauss ?? 'none'})`);
+        const wEta = w.get(st.row) ?? 0, wPhi = st.gauss === undefined ? 0 : (w.get(st.gauss) ?? 0);
+        need(raw.activities === undefined && Math.abs(wPhi + charge * wEta) <= 1e-12 * Math.abs(charge * wEta), `${where}: its input reads φ̂ with weight ${wPhi}, not −z (${-charge}) times its level's (${wEta}): the charge it books is not the charge its amount answers to`);
+      }
       let terminal = -1;
       if (st.terminal !== undefined) {
         need(st.of === 'charge' && terminalIndex.has(st.terminal), `${where}: a terminal's store is an amount of charge, at a terminal of the device`);
         terminal = terminalIndex.get(st.terminal);
       }
+      // a store reading a terminal's voltage is that terminal's charge (a plate), named
+      const reads = [...(st.inputs ?? []).reduce((set, a) => drivenBy(a, set), new Set())];
+      if (st.of === 'charge') need(reads.every((t) => t === st.terminal), `${where}: its amount reads ${reads.join(', ')}'s voltage, but it names ${st.terminal === undefined ? 'no terminal' : `terminal ${st.terminal}`}: a plate's charge is the terminal's whose voltage it reads`);
       const inputs = st.inputs.map((a, k) => input(a, `${where} input ${k}`));
       need(inputs.length === st.law.arity, `${where}: law ${st.law.name} takes ${st.law.arity} inputs, got ${inputs.length}`);
+      // (its own level's weight in its input, before a hold substitutes the level: the probes'
+      // ∂n/∂η where the level is the drive's)
+      const etaWeight = st.of === 'species' ? (new Map(st.inputs?.[0]?.terms ?? []).get(st.row) ?? 0) : 0;
       stores.push({
-        id: st.id, record: rec.id, of: st.of, species: sp, row, gauss, charge, box: st.box, terminal,
+        id: st.id, record: rec.id, of: st.of, species: sp, row, gauss, charge, box: st.box, terminal, etaWeight,
         measure: st.measure, law: st.law, params: Float64Array.from(st.params), inputs, seed: st.seed ?? NaN,
         offset: slopeCount, index: stores.length,
       });

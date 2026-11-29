@@ -11,8 +11,9 @@
 //                           must agree on which way is downhill.
 //   coupled(model)          every coupled group (channels of one record sharing a group: drag,
 //                           electro-osmosis): its dissipation Σ r_k·A_k ≥ 0 at random states;
-//                           every r_k = 0 where every A_k = 0; and there, the symmetric part of
-//                           ∂r/∂A (central differences in the affinities) positive semidefinite.
+//                           every r_k = 0 where every A_k = 0; and there ∂r/∂A (central
+//                           differences in the affinities) symmetric (Onsager's reciprocity) and
+//                           positive semidefinite.
 //                           Per-channel positivity is wrong for these: a dragged flux can run
 //                           uphill in its own affinity, paid for by its partner's.
 //   electricalGauge(model)  φ̂ + s, η_i + z_i·s, every terminal's V̂ + s leaves every rate, amount,
@@ -27,16 +28,24 @@
 //                           (the operator's exact action) against central differences of F, M·v
 //                           against those of the storage S, and the readbacks' Jr·v, Mr·v and the
 //                           terminals' charge Mq·v against those of R, SR and Q.
+//   storage(model)          every species store: its amount rises with its own level (∂n/∂η > 0,
+//                           the storage half of the second law: M positive on the levels), and
+//                           falls with its box's φ̂ by exactly its booked charge, ∂n/∂φ̂ = −z·∂n/∂η
+//                           (the Maxwell relation between the amount it stores and the charge it
+//                           puts in Gauss), at random states (a held level's store: its ∂n/∂η from
+//                           its law's slope and its level's weight before the hold substituted it).
 //   chargeSign(model)       every charge contribution to a Gauss row carries charge down the
 //                           potential it reads: a displacement or a plate's charge grows with the
 //                           drop it reads (ε > 0, C > 0), a mobile charge store screens (its charge
 //                           in the box falls as the box's φ̂ rises).
-//   patch(model)            a patch test per transport channel (two endpoints of one species, ν
-//                           opposite, a law): at uniform concentration in any field, and at zero
+//   patch(model)            a patch test per transport channel whose law claims exactness for
+//                           drift–diffusion (law.patch: SG; two endpoints of one species, ν
+//                           opposite): at uniform concentration in any field, and at zero
 //                           field for any two concentrations, its flux is G·c·A and G·(c_L − c_R)
 //                           with one conductance G > 0 for every sample: the exactness the second
 //                           law can't see (a first-order drift scheme is admissible, and not
-//                           this). Returns violations, each channel's G in `.conductances`.
+//                           this). Returns violations, each channel's G in `.conductances`, and
+//                           the channels it couldn't sample in `.skipped` (a skip is no pass).
 //   exempt(model)           the non-passive species channels, each with what does its work: what
 //                           the second law isn't asked of.
 //
@@ -172,6 +181,11 @@ export function coupled(model, { samples = 32, seed = 6, span = 6, h = 1e-6 } = 
         const rp = rates(up, uLo, Vhat), rm = rates(dn, uLo, Vhat);
         for (let p = 0; p < m; p++) Lmat[p][q] = (rp[p] - rm[p]) / (2 * h);
       }
+      // reciprocal: L symmetric (an antisymmetric part dissipates nothing and passes the rest)
+      const scaleL = Math.max(...Lmat.flat().map(Math.abs), 1e-300);
+      let asym = 0;
+      for (let p = 0; p < m; p++) for (let q = 0; q < p; q++) asym = Math.max(asym, Math.abs(Lmat[p][q] - Lmat[q][p]));
+      if (!(asym <= 1e-6 * scaleL)) out.push({ check: 'coupled: ∂r/∂A not symmetric (Onsager)', group: name, response: Lmat });
       // the symmetric part, positive semidefinite: a Cholesky with a relative floor
       const S = Lmat.map((row, p) => row.map((v, q) => (v + Lmat[q][p]) / 2)), big = Math.max(...S.flat().map(Math.abs), 1e-300);
       for (let c = 0; c < m; c++) {
@@ -335,6 +349,29 @@ export function derivatives(model, { samples = 16, seed = 4, span = 4, h = 1e-6 
   return out;
 }
 
+export function storage(model, { samples = 8, seed = 8, span = 20 } = {}) {
+  const L = model.layout, rand = random(seed), ws = workspace(model), out = [];
+  const weightOn = (x, s) => { const k = Array.from(x.form.slots).indexOf(s); return k < 0 ? 0 : x.form.weights[k]; };
+  const phiOf = (r) => (r < L.n ? r : L.slotOf.get(L.readbacks[r - L.n].key) ?? -1);
+  for (let k = 0; k < samples; k++) {
+    const { u, uLo, Vhat } = randomState(model, rand, span);
+    evaluateLaws(model, u, uLo, Vhat, ws);
+    for (const st of L.stores) {
+      if (st.of !== 'species') continue;
+      const slope = (s) => st.inputs.reduce((t, x, j) => t + ws.slopes[st.offset + j] * weightOn(x, s), 0);
+      const a = ws.amount[st.index], phi = st.gauss >= 0 ? phiOf(st.gauss) : -1;
+      const dEta = st.row < L.n ? slope(st.row) : ws.slopes[st.offset] * st.etaWeight, dPhi = phi >= 0 ? slope(phi) : 0;
+      if (!(dEta > 0) && a > 0) out.push({ check: 'storage: the amount rises with its level', record: st.record, store: st.id, slope: dEta });
+      // the φ̂ it reads, every φ̂ slot its inputs name, against the charge it books in its own box
+      for (const x of st.inputs) for (const s of x.form.slots) if (L.kind[s] === 'phi' && s !== phi) out.push({ check: 'storage: reads a φ̂ it books no charge in', record: st.record, store: st.id, phi: L.keys[s] });
+      // ∂n/∂φ̂ = −z·∂n/∂η
+      const want = -st.charge * dEta;
+      if (!(Math.abs(dPhi - want) <= 1e-12 * Math.abs(st.charge * a) + Number.MIN_VALUE)) out.push({ check: 'storage: ∂n/∂φ̂ is not −z·∂n/∂η (Maxwell)', record: st.record, store: st.id, dPhi, want });
+    }
+  }
+  return out;
+}
+
 export function chargeSign(model, { samples = 4, seed = 5, span = 20 } = {}) {
   // For each Gauss row a charge contribution enters, its share of that row, F_r, must grow with
   // the row's own φ̂: a displacement ε/h·(φ̂_L − φ̂_R) out of L, a plate's C·(V − φ) in the edge
@@ -373,16 +410,17 @@ export function chargeSign(model, { samples = 4, seed = 5, span = 20 } = {}) {
 export function patch(model, { samples = 12, seed = 7, span = 8 } = {}) {
   const L = model.layout, rand = random(seed), ws = workspace(model), acc = new Float64Array(2), out = [];
   out.conductances = new Map();
+  out.skipped = [];
   const storeAt = new Map();
   for (const st of L.stores) if (st.row >= 0 && st.inputs.length === 1 && st.law.inverse) storeAt.set(st.row, st);
   const slotOf = (x, kind) => Array.from(x.form.slots).find((s) => L.kind[s] === kind);
   const speciesOf = (r) => (r < L.n ? L.species[r] : L.readbacks[r - L.n].species);
   for (const c of L.channels) {
-    if (c.carries !== 'species' || !c.law || c.ends.length !== 2 || c.ends[0].nu !== -c.ends[1].nu) continue;
+    if (c.carries !== 'species' || !c.law?.patch || c.ends.length !== 2 || c.ends[0].nu !== -c.ends[1].nu) continue;
     if (speciesOf(c.ends[0].row) !== speciesOf(c.ends[1].row)) continue; // (a reaction, not transport)
     const [a, b] = c.ends[0].nu < 0 ? c.ends : [c.ends[1], c.ends[0]]; // flux a → b is ν_b·rate
     const sa = storeAt.get(a.row), sb = storeAt.get(b.row);
-    if (!sa || !sb) continue;
+    if (!sa || !sb) { out.skipped.push(c.id); continue; }
     const etaA = slotOf(sa.inputs[0], 'level'), etaB = slotOf(sb.inputs[0], 'level');
     const phiA = slotOf(sa.inputs[0], 'phi'), phiB = slotOf(sb.inputs[0], 'phi');
     const amountOf = (st, u, Vhat) => st.law.value(st.params, [affine(st.inputs[0], u, null, Vhat, acc)], new Float64Array(1));
@@ -414,7 +452,7 @@ export function patch(model, { samples = 12, seed = 7, span = 8 } = {}) {
       if (uniform && !(Math.abs(A) > 1e-6)) continue; // (a neutral species at uniform c: no affinity)
       G.push({ g: uniform ? N / (ca * A) : N / (ca - cb), uniform, N, A, ca, cb });
     }
-    if (!G.length) continue;
+    if (!G.length) { out.skipped.push(c.id); continue; }
     const g0 = G[0].g;
     out.conductances.set(c.id, g0);
     for (const s of G) {

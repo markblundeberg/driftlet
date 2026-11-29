@@ -9,7 +9,8 @@
 // A channel's law names its affinity input, affinity: { input: k, sign } (k < 0 counts from the
 // end), so that sign·x[k] is the channel's affinity −Σν·η over its endpoints in RT (−Σν·φ̂ for a
 // charge channel): compile checks the channel's input k against its own endpoints' levels
-// (layout.js), and the second-law probe reads the affinity from it.
+// (layout.js), and the second-law probe reads the affinity from it. A transport law that claims to
+// be exact for dilute drift–diffusion says patch: true, and probe.js's patch test holds it to that.
 //
 // The laws and their inputs (η = μ̄/RT, φ̂ = Fφ/RT, ζ = η − zφ̂ − μ°/RT):
 //   sg          N = −g·c_ref·e^{ζ_L}·B(d)·expm1(e) = g·c_ref·e^{ζ_R}·B(−d)·expm1(−e), inputs (ζ_L,
@@ -34,6 +35,7 @@ import { bernoulli, bernoulliDerivative } from './kernels/bernoulli.js';
 // (B underflows gracefully against a barrier).
 export const sg = Object.freeze({
   name: 'sg', arity: 4, scratch: 3, affinity: Object.freeze({ input: 2, sign: -1 }), // e = η_R − η_L = −A
+  patch: true, // exact for drift–diffusion: probe.js's patch test asks it
   // inputs (ζ_L, ζ_R, e = η_R − η_L, d = z(φ̂_R − φ̂_L) + Δ(μ°/RT)), p = [g·c_ref]
   value(p, x, slope) {
     const e = x[2], d = x[3];

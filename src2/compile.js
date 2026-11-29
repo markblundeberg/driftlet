@@ -16,7 +16,7 @@
 //
 // The model is frozen. It holds the normalised definition (spec), the records, the layout, the
 // facts, the terminals (the two contacts, with their V from the definition) and a key that names
-// the definition and its layout for state checks. Nothing in it changes after compile.
+// the definition, its records and its layout for state checks. Nothing in it changes after compile.
 import { normalize, SliceError } from './definition.js';
 import { records as featureRecords } from './features.js';
 import { layout, CompileError } from './layout.js';
@@ -24,6 +24,7 @@ import { definitionFacts, driveFacts } from './facts.js';
 
 export { SliceError, CompileError };
 
+const plain = (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : v); // (a law's functions drop out; its name and parameters stay)
 function hash(text) {
   let h = 0x811c9dc5;
   for (let k = 0; k < text.length; k++) h = Math.imul(h ^ text.charCodeAt(k), 0x01000193) >>> 0;
@@ -50,7 +51,8 @@ export function compile(def, { records: rewrite, checkGauge = true } = {}) {
   }
   const drives = new Map();
   const model = {
-    key: hash(JSON.stringify(def, (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : v)) + L.keys.join()),
+    // (the records too: two models of one definition whose records differ are two models)
+    key: hash(JSON.stringify(def, plain) + JSON.stringify(recs, plain) + L.keys.join()),
     spec, records: recs, layout: L, facts, terminals, x: grid.x, T: spec.T, RT: spec.RT, VT: spec.VT,
     drive(controls = {}) {
       const kinds = Object.fromEntries(terminals.map((t) => [t.name, controls.kind?.[t.name] ?? 'V']));
