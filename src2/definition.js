@@ -480,7 +480,11 @@ export function normalize(def) {
       if (reg.fixedCharge !== 0) signs.add(Math.sign(reg.fixedCharge));
       need(signs.size === 2, `${path}.phi: 'bulk' holds the contact neutral, but '${reg.name}' can't be: its charged species and fixed charge all have one sign. Use phi: 'pinned' (with zeroCharge) for a layer of one carrier`);
     }
-    need(drive === 'V' || connected || phi.type === 'capacitive', `${path}: driven by ${drive === 'I' ? 'a current' : 'a series resistance'}, but nothing passes it (no connected species, no capacitive plate)`);
+    // (a pinned contact passes its displacement current: behind a resistance it charges through it, as
+    // 1.26's gate behind R; a held current there would make its plate's charge, the contact's Gauss
+    // readback, a conserved amount, which no law sums yet)
+    need(drive !== 'I' || connected || phi.type !== 'pinned', `${path}: a held current at a pinned contact charges its plate, whose charge is the contact's Gauss readback, and no conserved-amount law sums one yet (behind a series resistance it's accepted; a capacitive φ law takes a held current)`);
+    need(drive === 'V' || connected || phi.type === 'capacitive' || phi.type === 'pinned', `${path}: driven by ${drive === 'I' ? 'a current' : 'a series resistance'}, but nothing passes it (no connected species, no capacitive plate)`);
     contacts[side] = { side, drive, V, I, R, terminal, links, phi };
   }
   need(contacts.left.drive !== 'I' || contacts.right.drive !== 'I', 'contacts: both terminals are driven by a current, so nothing sets the device\'s level: hold one at a voltage (V, or V behind R)');

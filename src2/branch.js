@@ -4,6 +4,10 @@
 // certified steady and marked by stability(). For a current the metric counts the span as ten
 // thermal units (a current has no thermal scale of its own); each point's V is the terminal's,
 // dV/ds and dI/dV per volt of the drive (at a held current, of the terminal's own V), and I its current.
+// Behind a resistance two voltages differ: `to`, coverage.step, dVds and dIdV are in the source's
+// volts (the drive), and a point's or an event's V is the device's; each point and event then also
+// carries `source`, the source's voltage (V + I·R). A driven terminal's current is its source's
+// (I, or (V_source − V)/R) and the other terminal's minus it (readout.js).
 //
 // branch(model, state, { terminal = 'right', to, ...options })
 //   → { ok, reason?, terminal, points, events, end, diagnostics }
@@ -588,11 +592,16 @@ export function branch(model, state, options = {}) {
     for (const rb of L.readbacks) if (rb.kind === 'supply' && rb.gauge !== 0) current[rb.terminal] += FARADAY * rb.gauge * ws.R[rb.index - n];
     // each terminal's V: its unknown's where a current or a resistance drives it, else the drive's
     const Vof = (j) => (L.terminalSlot[j] >= 0 ? s.u[L.terminalSlot[j]] + s.uLo[L.terminalSlot[j]] : (j === t ? p : state.driveSample[j])) * VT;
+    // a driven terminal's current: its source's, exact (readout.js), the other's minus it
+    if (L.terminalSlot[t] >= 0 && nt === 2) {
+      current[t] = kind === 'I' ? p * FARADAY : (p * VT - Vof(t)) / model.terminals[t].R;
+      current[1 - t] = -current[t];
+    }
     // (dV/ds and dI/dV per volt of the drive: a held voltage's, a source's behind its resistance, as
     // impedance's Y; at a held current per volt the terminal's own V moves)
     const dVds = (kind === 'I' ? tan.v[L.terminalSlot[t]] : tan.vp) * VT;
     return {
-      V: Vof(t), p, ...(kind === 'I' && { I: p * FARADAY }), u: s.u, uLo: s.uLo, state: s, tau: tan.v, tauP: tan.vp,
+      V: Vof(t), p, ...(kind === 'I' && { I: p * FARADAY }), ...(kind === 'R' && { source: p * VT }), u: s.u, uLo: s.uLo, state: s, tau: tan.v, tauP: tan.vp,
       terminals: Object.fromEntries(model.terminals.map((term, j) => [term.name, { V: Vof(j), current: current[j] }])),
       dVds, dIds: Object.fromEntries(model.terminals.map((term, j) => [term.name, tan.dI[j]])),
       dIdV: Object.fromEntries(model.terminals.map((term, j) => [term.name, tan.dI[j] / dVds])),
@@ -601,7 +610,7 @@ export function branch(model, state, options = {}) {
   }
   // the public record of a point (owned buffers; the state only when asked)
   const publish = (P) => ({
-    V: P.V, ...(P.I !== undefined && { I: P.I }), terminals: P.terminals, dVds: P.dVds, dIds: P.dIds, dIdV: P.dIdV, stability: P.mark, growing: P.mark ? P.mark.growing : null,
+    V: P.V, ...(P.I !== undefined && { I: P.I }), ...(P.source !== undefined && { source: P.source }), terminals: P.terminals, dVds: P.dVds, dIds: P.dIds, dIdV: P.dIdV, stability: P.mark, growing: P.mark ? P.mark.growing : null,
     corrector: P.corrector, certified: P.state.certified ?? 'fixed drive', ...(P.fixedReason && { fixedReason: P.fixedReason }), ...(P.inconclusive && { inconclusive: P.inconclusive }),
     ...(opts.states && { state: P.state }),
   });
@@ -838,7 +847,7 @@ export function branch(model, state, options = {}) {
       // through 0), from the step's two marks; 0 where either is within its bar
       const cA = critical(A.mark), cB = critical(B.mark);
       const dir = cA && cB && Math.abs(cA.re) > barOf(cA) && Math.abs(cB.re) > barOf(cB) && Math.sign(cA.re) !== Math.sign(cB.re) ? Math.sign(cB.re) : 0;
-      found.push({ kind: 'fold', V: F ? F.V : NaN, ...(kind === 'I' && { I: F ? F.I : NaN }), located: !!(loc.located && extremal), direction: dir, ...(!loc.located && { note: loc.note }),
+      found.push({ kind: 'fold', V: F ? F.V : NaN, ...(kind === 'I' && { I: F ? F.I : NaN }), ...(kind === 'R' && { source: F ? F.source : NaN }), located: !!(loc.located && extremal), direction: dir, ...(!loc.located && { note: loc.note }),
         ...(loc.located && !extremal && { note: 'its drive is not an extremum of the step\'s' }),
         dVds: F ? F.dVds : NaN, _P: F, between: [points.length - 1, points.length], samples: loc.best?.iterations ?? 0 });
     }
@@ -846,7 +855,7 @@ export function branch(model, state, options = {}) {
       if (!x.crosses) continue;
       const loc = locate(A, B, ds, pairNear({ re: 0.5 * (x.a.re + x.b.re), im: 0.5 * (x.a.im + x.b.im) }), x.a.re, x.b.re, (P) => (P.pair ? barOf(P.pair) : 0), true);
       const H = loc.located ? loc.P : loc.best?.P ?? null;
-      found.push({ kind: 'hopf', V: H ? H.V : NaN, omega: H?.pair ? H.pair.im : NaN, re: H?.pair ? H.pair.re : NaN, error: H?.pair ? H.pair.error : NaN,
+      found.push({ kind: 'hopf', V: H ? H.V : NaN, ...(kind === 'R' && { source: H ? H.source : NaN }), omega: H?.pair ? H.pair.im : NaN, re: H?.pair ? H.pair.re : NaN, error: H?.pair ? H.pair.error : NaN,
         located: !!loc.located, ...(!loc.located && { note: loc.note }), direction: Math.sign(x.b.re), _P: H, between: [points.length - 1, points.length], samples: loc.best?.iterations ?? 0 });
     }
     // the span: land on `to` (a fold past it doesn't count: land on the leg before it), or on the
@@ -954,7 +963,7 @@ export function branch(model, state, options = {}) {
     if (e._P) e.point = publish(e._P);
     delete e._P;
   }
-  events.push({ kind: 'end', V: A.V, why: ended });
+  events.push({ kind: 'end', V: A.V, ...(kind === 'R' && { source: A.source }), why: ended });
   result.points = points.map(publish);
   // what an ok result covers, and how its points were certified, where a caller reading only ok
   // sees it

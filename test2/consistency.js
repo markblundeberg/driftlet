@@ -197,9 +197,37 @@ function modeChecks(model, state, terminal, checks, twin) {
   if (twin) crosses('zero of the voltage-held Y', (s) => reY(twin.model, twin.state, s), 'the twin\'s Re Y');
 }
 
-export function checkConsistency(model, state, { terminal = 'right', drivers = {}, twin } = {}) {
+// At a held current with its voltage-held twin: Z(ω) = 1/Y(ω) of the twin at every ω > 0, a decade
+// apart from 1e-2 to 1e9 rad/s (a blocking cell's galvanostatic EIS among them, which has no DC
+// point). Tolerance: ten times the two readings' round-off, plus the two states' error bounds in
+// thermal units (a junction's Z moves by δV/V_T relative to it).
+function zOmegaCheck(model, state, terminal, checks, twin) {
+  const omegas = [1e-2, 1, 1e2, 1e4, 1e6, 1e9];
+  const z = impedance(model, state, { terminals: [terminal], omegas }), y = impedance(twin.model, twin.state, { terminals: [terminal], omegas });
+  const bad = [z, y].map((p) => p.points?.find((q) => !q.ok)).find(Boolean);
+  if (!z.ok || !y.ok) { checks.push({ name: 'Z(ω) vs the twin\'s 1/Y', pass: null, note: `impedance refused: ${bad?.reason ?? z.reason ?? y.reason}` }); return; }
+  let worst = 0, tolAt = 0, pass = true;
+  omegas.forEach((w, q) => {
+    const re = z.Z.re[q] * y.Y.re[q] - z.Z.im[q] * y.Y.im[q] - 1, im = z.Z.re[q] * y.Y.im[q] + z.Z.im[q] * y.Y.re[q];
+    const err = Math.hypot(re, im), tol = 10 * (z.points[q].roundoff + y.points[q].roundoff) + (state.errorBound ?? Infinity) + (twin.state.errorBound ?? Infinity);
+    if (err > worst) { worst = err; tolAt = tol; }
+    if (!(err <= tol)) pass = false;
+  });
+  checks.push({ name: 'Z(ω) vs the twin\'s 1/Y', value: worst, reference: 0, error: worst, tol: tolAt, pass, note: `|Z·Y − 1| at ${omegas.length} ω from 1e-2 to 1e9 rad/s` });
+}
+
+// require: the names of checks this device must run and pass. A required check that is skipped, or
+// never reached, fails (a skip is otherwise listed, not failed: the galvanostatic EIS of a blocking
+// cell was refused at every ω with a false reason, and passed as "some check ran").
+export function checkConsistency(model, state, { terminal = 'right', drivers = {}, twin, require = [] } = {}) {
   const checks = [];
   yZeroChecks(model, state, terminal, checks, drivers);
+  if (twin && kindOf(model, terminal) === 'I' && drivers.impedance !== false) zOmegaCheck(model, state, terminal, checks, twin);
   if (drivers.stability !== false) modeChecks(model, state, terminal, checks, twin);
+  for (const name of require) {
+    const c = checks.find((x) => x.name === name);
+    if (!c) checks.push({ name, pass: false, note: 'required, and never reached' });
+    else if (c.pass === null) { c.pass = false; c.note = `required, and skipped: ${c.note}`; }
+  }
   return { ok: checks.every((c) => c.pass !== false), checks };
 }
