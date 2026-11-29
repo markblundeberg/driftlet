@@ -215,11 +215,9 @@ test('steady Newton reaches the long-held forward open base past the drive-ramp 
   assert.ok(ramp.ok, ramp.reason);
   const held = advance(model, ramp.state, controls, { t1: ramp.state.time + 1e9 });
   assert.ok(held.ok, held.reason);
-  // Where the ramp stalls (multipliers) its island retry ends the solve quadratically, the last
-  // correction 4e-15 RT; with the faces' ties shared it doesn't stall, and the plain rows converge
-  // linearly on the floating base (θ ≈ 0.7 an iteration), Newton stopping at a last correction of
-  // 7.6e-9 RT with the base 1.6e-8 RT from the hold: the stop's own error, δθ/(1 − θ) ≲ 3δ.
-  const tolerance = 1e-8 + 3 * fixed.diagnostics.lastCorrection;
+  // With shared ties the last correction alone was 7.6e-9 RT while the
+  // returned state was 1.6e-8 RT off. Use the same absolute limit in both modes.
+  const tolerance = 1e-8;
   const { u, uLo } = fixed.state;
   for (let k = 0; k < model.layout.n; k++) {
     const kind = model.layout.kind[k];

@@ -25,7 +25,9 @@
 // thermal units of its sensitivity (no row's floor is zero: floors()), each law within lawTol of
 // its amount, and the Newton correction at that point below stepTol thermal units in every
 // potential. That correction is then taken where every row still passes after it (the polish: one
-// evaluation, no solve). Then three global identities each row's test can't see, a slow mode's:
+// evaluation, no solve). Record the observed contraction of successive full steps. These are
+// local stopping tests and give no uniform bound on the distance to a root. Then three global
+// identities each row's test can't see, a slow mode's:
 // Kirchhoff over the held boxes' supplies (read back from their own balances, so the currents
 // disagree by exactly the rows' summed residuals), each stretch's balance (then each process's own
 // combinations, then every set of processes slower than some conductance on the combinations the
@@ -43,6 +45,8 @@
 // fails. When Newton stalls before reaching the global identities on weakly coupled balances,
 // retry from the ramp's last certified state using the shared island row transformation and a
 // residual summed over the external channels.
+// After this policy certifies the requested drive, an estimated geometric tail above stepTol
+// triggers a tighter Newton run from the certified state, with island rows when available.
 // The damped Newton step and all certification checks still apply. A state from another model is
 // refused. The returned state owns its buffers and retains
 // the supplied state's time and records the thermal step tolerance for its consumers.
@@ -557,8 +561,9 @@ export function newton(model, start, controls, options = {}) {
   return runNewton(model, start, controls, options, false);
 }
 
-function runNewton(model, start, controls, options, useIslands) {
+function runNewton(model, start, controls, options, useIslands, correctionTol) {
   const opts = { ...OPTIONS, ...options };
+  const stopTol = correctionTol ?? opts.stepTol;
   const L = model.layout, drive = model.drive(controls), Vhat = vhat(model, controls);
   if (drive.kinds.some((k) => k !== 'V')) return { ok: false, reason: 'a current drive is not in the 2.0 slice\'s steady solve (its laws are: driveFacts)', diagnostics: {} };
   const ws = workspace(model), trial = workspace(model);
@@ -591,7 +596,7 @@ function runNewton(model, start, controls, options, useIslands) {
     for (let k = 0; k < L.n; k++) if (potential[k]) big = Math.max(big, Math.abs(v[k]));
     return big;
   };
-  let stalled = 0;
+  let stalled = 0, previousSize, previousRatio;
   if (!finite(ws)) return { ok: false, reason: 'the starting state overflows a rate or an amount', diagnostics };
   let m = measure(model, ws, laws, targets, replaced, opts);
 
@@ -604,6 +609,7 @@ function runNewton(model, start, controls, options, useIslands) {
       const key = islands.map(({ pin, rows }) => `${pin}/${rows.join(',')}`).join(';');
       if (key !== shape) {
         shape = key;
+        previousSize = previousRatio = undefined;
         border = islands.length ? islandNewtonPlan(model, laws, islands) : undefined;
         plan = border?.plan ?? plain;
         rhs = new Float64Array(plan.size);
@@ -636,6 +642,7 @@ function runNewton(model, start, controls, options, useIslands) {
       // takes the same path.
       if (!useIslands && islandsOf(L, ws, replaced, ISLAND_RATIO).length) {
         useIslands = true;
+        previousSize = previousRatio = undefined;
         ladders.newtonIsland++;
         diagnostics.islandRows = { from: it, refused: solved };
         it--;
@@ -645,18 +652,23 @@ function runNewton(model, start, controls, options, useIslands) {
     }
     diagnostics.loosestSolve = Math.max(diagnostics.loosestSolve ?? 0, solved);
     const size = norm(delta);
+    const ratio = previousSize > 0 ? size / previousSize : NaN;
+    const contraction = Math.max(previousRatio, ratio);
+    // After taking δ, a geometric sequence with ratio q has tail |δ|q/(1−q).
+    // Use the slower of two observed full-step contractions. Rejected or
+    // damped steps and changes of row basis do not supply that estimate.
     // Converged: every row within its tolerance, and the correction they still ask for below
     // stepTol thermal units. The second sees a slow mode the first can't: a floating base held by
     // leaks 1e-24 of its own conductance passes every row's test at the emitter's level, 0.24 V
     // from where its leaks balance, and only the correction says so.
-    if (m.ok && size <= opts.stepTol) {
+    if (m.ok && size <= stopTol) {
       // Polish: take the correction already in hand (it costs one evaluation, no solve), and keep
       // it if every row still passes. The rows passed before it at their floors, which atolRT
       // sets at 1e-13 RT of a row's conductance (6e-10 mol/(m²·s) for a majority carrier, 3e-4 of
       // a diode's current); a held box's supply is read back from its own balance, so the
       // terminals' currents then disagree by the rows' residuals summed (7e-7 of the diode's at
       // 0.3 V). The quadratic step takes them to rounding. The identities below are judged at
-      // the point returned, against what δ (an upper bound on the next correction) would move.
+      // the point returned, using the last measured correction to set their tolerances.
       tu.set(u); tuLo.set(uLo);
       addToState(tu, tuLo, delta.subarray(0, L.n), 1);
       evaluate(model, tu, tuLo, Vhat, trial);
@@ -677,7 +689,9 @@ function runNewton(model, start, controls, options, useIslands) {
       const k = identities.kirchhoff ?? identities.stretches ?? identities.cuts;
       if (k && opts.identities !== false) return { ok: false, reason: k, diagnostics };
       const state = { modelKey: model.key, u, uLo, targets, status: 'steady', stepTolerance: opts.stepTol, driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), controls: { V: Object.fromEntries(model.terminals.map((t, k) => [t.name, Vhat[k] * model.VT])) } };
-      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size, ...(k && { unchecked: k }) } };
+      const tail = contraction < 1 ? size * contraction / (1 - contraction) : NaN;
+      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size,
+        ...(tail > opts.stepTol && { correctionTail: { estimate: tail, contraction } }), ...(k && { unchecked: k }) } };
     }
     let lambda = Math.min(1, opts.maxStep / size);
     const first = lambda;
@@ -712,6 +726,8 @@ function runNewton(model, start, controls, options, useIslands) {
         return { ok: false, reason: `Newton stalled at iteration ${it}: no step down to ${lambda.toExponential(1)} of the full one shrinks the correction (θ ${theta.toPrecision(3)}); worst row ${m.worst.row}, residual ${m.worst.F}`, diagnostics };
       }
     } else stalled = 0;
+    previousSize = accepted && lambda === 1 ? size : undefined;
+    previousRatio = previousSize === undefined ? undefined : ratio;
     diagnostics.factorizations = (diagnostics.factorizations ?? 0) + op.diagnostics.factorizations;
     diagnostics.refinementSteps = (diagnostics.refinementSteps ?? 0) + op.diagnostics.refinementSteps;
     u.set(tu); uLo.set(tuLo);
@@ -725,6 +741,17 @@ function runNewton(model, start, controls, options, useIslands) {
 
 /** A steady state at the controls: from `state`, or cold; converged, or a reason. */
 export function solve(model, state, controls = {}, options = {}) {
+  const result = solveSteady(model, state, controls, options);
+  const tail = result.diagnostics.correctionTail;
+  if (!result.ok || !tail || options.identities === false) return result;
+  const stepTol = options.stepTol ?? OPTIONS.stepTol;
+  const refined = runNewton(model, result.state, controls, options, true, stepTol * (1 - tail.contraction));
+  if (!refined.ok || refined.diagnostics.correctionTail) return result;
+  const { worst, lastCorrection, ...details } = refined.diagnostics;
+  return { ...refined, diagnostics: { ...result.diagnostics, worst, lastCorrection, tailRefinement: details } };
+}
+
+function solveSteady(model, state, controls, options) {
   if (state && state.modelKey !== model.key) throw new RangeError(`solve: the state is another model's (${state.modelKey}, not ${model.key})`);
   // (the ramp below re-drives by voltages alone: a current drive must not reach it)
   if (model.drive(controls).kinds.some((k) => k !== 'V')) return { ok: false, reason: 'a current drive is not in the 2.0 slice\'s steady solve (its laws are: driveFacts)', diagnostics: {} };
