@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
-import { isomers, resistor, diode } from './slice-fixtures.js';
-import { bistable } from './stability-fixtures.js';
+import { isomers, resistor, diode, salt } from './slice-fixtures.js';
+import { bistable, openBase } from './stability-fixtures.js';
 import { brusselator, brusselatorWindow } from './branch-fixtures.js';
 
 // Leave the result assertions active when running these tests against the
@@ -51,10 +51,12 @@ test('the contour counts the Brusselator pair on either side of a Hopf', () => {
   const { def, records, hopf } = brusselator();
   counted(analyze(def, { records, V: hopf - 0.2 }), 0);
   counted(analyze(def, { records, V: hopf + 0.2 }), 2);
-  const axial = analyze(def, { records, V: hopf });
-  assert.equal(axial.diagnostics?.contour?.unstable, null);
-  assert.equal(axial.verdict, 'undecided');
-  assert.match(axial.reason, /imaginary axis/);
+  for (const V of [hopf, hopf + 1e-15]) {
+    const axial = analyze(def, { records, V });
+    assert.equal(axial.diagnostics?.contour?.unstable, null);
+    assert.equal(axial.verdict, 'undecided');
+    assert.match(axial.reason, /imaginary axis/);
+  }
 });
 
 test('the contour sees both crossings of an unstable window', () => {
@@ -64,10 +66,12 @@ test('the contour sees both crossings of an unstable window', () => {
   counted(analyze(def, { records, V: hopfs[1].V + 0.01 }), 0);
 });
 
-test('the contour agrees with detailed balance for an equilibrium device', () => {
-  const result = analyze(isomers({ V: 0, kf: 7 }));
-  counted(result, 0);
-  assert.equal(result.diagnostics.detailedBalance, true);
+test('the contour agrees with detailed balance for equilibrium devices', () => {
+  for (const def of [isomers({ V: 0, kf: 7 }), salt({ V: 0, grid: { minCells: 12 } })]) {
+    const result = analyze(def);
+    counted(result, 0);
+    assert.equal(result.diagnostics.detailedBalance, true);
+  }
 });
 
 test('the contour certifies a driven resistor and a junction with multiplier ties', () => {
@@ -77,6 +81,35 @@ test('the contour certifies a driven resistor and a junction with multiplier tie
     assert.equal(result.diagnostics.contour.degree, degree);
     assert.equal(result.diagnostics.detailedBalance, false);
     assert.equal(result.window.rightmost, false);
+  }
+});
+
+test('the driven slice counts agree with the independent small-grid reference', () => {
+  // The review's 60-digit dense solve uses the same grids but reconstructs
+  // and differentiates the physical box scheme independently. These are
+  // its total finite degrees and open-right-half-plane counts.
+  const cases = [
+    ...[0.01, 0.1, 0.5, 1, 1.5].map(V => [resistor({ V }), 5]),
+    ...[0.1, 0.3, 0.5, -0.5, -1, -3].map(Va => [diode({ Va }), 22]),
+    ...[0.1, 0.3, 0.6, 1].map(V => {
+      const def = openBase();
+      def.contacts.right.V = V;
+      return [def, 34];
+    }),
+  ];
+  for (const [def, degree] of cases) {
+    def.grid = { minCells: 6, hmax: def.regions[0].length / 3 };
+    const result = analyze(def);
+    const contour = result.diagnostics?.contour;
+    assert.equal(contour?.unstable ?? contour?.nominalUnstable, 0, contour?.reason ?? result.reason);
+    if (contour.unstable === null) {
+      assert.equal(result.verdict, 'undecided');
+      assert.match(result.reason, /verified mode is within its reported error/);
+    } else {
+      assert.equal(result.verdict, 'stable');
+    }
+    assert.equal(result.diagnostics.contour.degree, degree);
+    if (degree === 34) assert.ok(result.diagnostics.islands.length);
   }
 });
 

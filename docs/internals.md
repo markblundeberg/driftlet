@@ -177,18 +177,23 @@ counted with multiplicity, or `null` with a reason if the count could not be cer
 A zero count and decay of every verified mode give `stable`. A positive count gives
 `unstable`. An unresolved axis crossing, including a verified mode whose error reaches
 the axis at the sign threshold, leaves the verdict `undecided`. Contradictory certificates
-cause a refusal. The contour count decides the sign of the spectrum and leaves `ok`,
+cause a refusal. When modal uncertainty withholds the verdict despite a resolved contour,
+`diagnostics.contour.nominalUnstable` gives the count at the supplied state. The contour
+count decides the sign of the spectrum and leaves `ok`,
 `window.rightmost`, and mode multiplicity reporting to the mode search.
 
 The counter uses the determinant of the same law-deflated, island-bordered pencil.
-Sparse elimination tracks each pivot on a complex disk covering an imaginary-axis segment.
+Sparse elimination tracks each pivot with a quadratic expansion and a remainder on a
+complex disk covering an imaginary-axis segment.
 Each pivot stays away from zero throughout that disk. Its endpoint phases can therefore
 be subtracted on one branch, even when the sum across pivots spans several turns.
-The algorithm shrinks a segment when that test fails. At infinity it scales nonzero mass
+At shared endpoints the two phase estimates agree modulo $`\pi`$ within their error bounds.
+Joining them on that branch cancels interior endpoint errors while preserving the turns.
+The algorithm shrinks a segment when its enclosure fails. At infinity it scales nonzero mass
 rows by $`1/s`$ and ideal particle multiplier columns by $`s`$. It verifies the resulting
 reversed pencil across a disk about $`1/s=0`$. This certifies the degree and excludes any
 roots beyond the scan radius. The reversed pencil also supplies the remaining phase to
-infinity. `contourBudget` caps attempted imaginary-axis segments (default 2048). The
+infinity. `contourBudget` caps attempted imaginary-axis segments (default 4096). The
 certificate pertains to the discrete linearisation at the supplied state. Its entry
 enclosures cover numerical expansion and elimination of the nominal coefficients.
 
