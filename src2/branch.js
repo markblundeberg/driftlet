@@ -165,7 +165,8 @@ function lawAmount(law, ws, two) {
 // not solvable) and the point is beside a fold by branch's own measures: |τ_p| below foldTau of
 // the largest |τ_p| on the trace, or a fold near (foldAhead: the real mode heading for zero puts
 // one within eight steps, or one was located within the last eight points; a slow mode makes fixed-drive Newton singular there long
-// before τ_p falls: the switch at rate 1e-9 at 39 µV from its fold, τ_p 0.68 of its largest).
+// before τ_p falls: the switch at rate 1e-9 at 39 µV from its fold, τ_p 0.68 of its largest;
+// the prediction counts only where |τ_p| also fell over that step).
 // Any other refusal stays a refusal. → { reason } | { inconclusive? }
 export function arclengthCertificate({ identities, fixedReason, tauP, tauRef, foldTau = 0.1, foldAhead = false, sample = false }) {
   if (!sample) {
@@ -363,7 +364,7 @@ export function branch(model, state, options = {}) {
   // τ_p·(p − p̂) = 0 (x̂, p̂ the predictor; differences in difference form). From (u, uLo, p).
   // Converged as Newton's own test: every row at its floor, the laws, and the correction below
   // stepTol thermal units in every potential and in V̂. Returns { u, uLo, p, iterations } or a reason.
-  function correct(u0, uLo0, pStart, tau, tauP, base, sigma) {
+  function correct(u0, uLo0, pStart, tau, tauP, base, sigma, polish = true) {
     const u = Float64Array.from(u0), uLo = Float64Array.from(uLo0);
     let p = pStart;
     const lawRes = new Float64Array(laws.length);
@@ -386,12 +387,15 @@ export function branch(model, state, options = {}) {
       if (why) return { reason: why };
       const delta = entry.x, size = norm(delta, delta[n + t]);
       if (pass.ok && size <= opts.stepTol) {
-        // the polish: the correction in hand, kept where the rows still pass
-        tu.set(u); tuLo.set(uLo);
-        addToState(tu, tuLo, delta.subarray(0, n), 1);
-        const pp = p + delta[n + t];
-        at(tu, tuLo, pp);
-        if (finite() && rowsPass(lawRes).ok) { u.set(tu); uLo.set(tuLo); p = pp; }
+        // the polish: the correction in hand, kept where the rows still pass (not for the
+        // certificate's second pass, which judges the state it was given)
+        if (polish) {
+          tu.set(u); tuLo.set(uLo);
+          addToState(tu, tuLo, delta.subarray(0, n), 1);
+          const pp = p + delta[n + t];
+          at(tu, tuLo, pp);
+          if (finite() && rowsPass(lawRes).ok) { u.set(tu); uLo.set(tuLo); p = pp; }
+        }
         // steady.js's identities at the point, against this last correction: what certifies a
         // point where the fixed-drive Jacobian is singular (beside or at a fold)
         at(u, uLo, p, false);
@@ -608,7 +612,7 @@ export function branch(model, state, options = {}) {
     // the very state published (a pass that takes no step: the bordered correction there below
     // stepTol, on a system that is regular at the fold, bounds the distance to the branch)
     {
-      const again = correct(c.u, c.uLo, c.p, base.tau, base.tauP, base, sigma);
+      const again = correct(c.u, c.uLo, c.p, base.tau, base.tauP, base, sigma, false); // (unpolished: its test and identities at the published state)
       if (again.reason || again.iterations > 0) return { reason: `the corrector's certificate: a second pass at the point ${again.reason ? `failed: ${again.reason}` : `moved it (${again.iterations} iterations)`}` };
       c.identities = again.identities;
     }
@@ -899,7 +903,9 @@ export function branch(model, state, options = {}) {
     const lA = lam(A0), lB = lam(Q);
     if (lA !== null && lB !== null && Math.sign(lA) === Math.sign(lB) && Math.abs(lB) < Math.abs(lA)) {
       const dist = (len * lB * lB) / (lA * lA - lB * lB);
-      Q.foldAhead = dist; // (the arclength to the fold this mode predicts: arclengthCertificate's measure)
+      // (the arclength to the fold this mode predicts: arclengthCertificate's measure; only where
+      // |τ_p| fell over the same step, as at a fold: a mode that merely slows along a sweep isn't one)
+      if (Math.abs(Q.tauP) < Math.abs(A0.tauP)) Q.foldAhead = dist;
       // (at most a quarter of the step at a time: an estimate that keeps falling short would
       // otherwise approach the fold geometrically and never cross it)
       if (2 * dist < ds) { ds = Math.max(2 * dist, ds / 4, 4 * dsMin); diagnostics.markSteps = (diagnostics.markSteps ?? 0) + 1; }
