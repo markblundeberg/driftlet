@@ -127,3 +127,93 @@ test('layout refuses a face\'s list that isn\'t true of its unknowns, saying whi
   // a key that isn't solved
   refused((fc) => ({ ...fc, unknowns: [...fc.unknowns, { key: 'face@0:N:7', kind: 'flux', planes: ['face'], secondLaw: 'tie', tie: 'multiplier' }] }), /› face@0:N:7: not a solved unknown/);
 });
+
+import * as P from '../src2/probe.js';
+import * as dual from '../src2/dual.js';
+const withChannel = (id, edit) => (recs) => recs.map((r) => ({ ...r, channels: r.channels.map((c) => (c.id === id ? edit(c) : c)) }));
+const counts = (k) => Object.fromEntries(Object.entries(k).map(([name, v]) => [name, v.channels]));
+const clean = (k, what) => { for (const [name, v] of Object.entries(k)) assert.deepEqual(v.violations, [], `${what}: ${name}`); };
+
+test('second-law kinds: every slice channel declares one, and each kind\'s check passes on every slice device', () => {
+  const devices = { ...fx.all(), well: fx.chargedWell(12), hetero: hetero() };
+  for (const [name, def] of Object.entries(devices)) {
+    for (const ties of ['shared', 'multipliers']) {
+      const m = compile(def, { ties }), k = P.byKind(m, { samples: 2 });
+      clean(k, `${name}, ${ties}`);
+      assert.equal(Object.values(counts(k)).reduce((a, b) => a + b, 0), m.layout.channels.length, `${name}: every channel is one kind's`);
+    }
+  }
+  // the diode: SG fluxes dissipate, displacements store, the face's three links are ties (with
+  // multipliers; shared, they are no channels)
+  const [s, m] = ['shared', 'multipliers'].map((ties) => counts(P.byKind(compile(fx.diode(), { ties }), { samples: 1 })));
+  assert.deepEqual([s.tie, m.tie, m.store - s.store, m.dissipative - s.dissipative], [0, 3, 0, 0]);
+  assert.ok(s.dissipative > 0 && s.store > 0 && s.exchange === 0 && s.modulating === 0);
+});
+
+test('second-law kinds: an undeclared or contradicted kind is refused at compile, saying which', () => {
+  const d = fx.diode(), refused = (records, pattern, ties = 'shared') => assert.throws(() => compile(d, { ties, records }), (e) => e instanceof CompileError && pattern.test(e.message), `expected ${pattern}`);
+  refused(withChannel('sg@3:0', ({ secondLaw, ...c }) => c), /segments:0 › sg@3:0: declares no second-law kind \(secondLaw: one of dissipative, store, tie, exchange, modulating\), got undefined/);
+  refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'tie' })), /sg@3:0: a tie is an ideal link, a slot with no law whose row is its tie \(this one has a law\)/);
+  refused(withChannel('faceN@0:0', (c) => ({ ...c, secondLaw: 'dissipative' })), /faceN@0:0: a slot with no law is an ideal link, so its second-law kind is 'tie', not 'dissipative'/, 'multipliers');
+  refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'exchange' })), /sg@3:0: an exchange with a reservoir names what does its work/);
+  refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'store' })), /sg@3:0: a 'store' channel is a charge channel with a law/);
+  refused(withChannel('disp@3', (c) => ({ ...c, secondLaw: 'dissipative' })), /disp@3: a dissipative channel is a species channel with a law/);
+  refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'modulating', bounds: [-1, 1] })), /sg@3:0: a modulating channel \(a gate\) has no affinity/);
+});
+
+// a nonlocal displacement, D = p·(φ̂_L − φ̂_R) + q·(φ̂_L − φ̂_{L−1}): gauge-invariant and of no
+// affinity, so compile passes it; its Jacobian on its two rows isn't symmetric
+const lopsided = { name: 'lopsided', arity: 2, scratch: 1,
+  value(p, x, slope) { slope[0] = p[0]; slope[1] = p[1]; return p[0] * x[0] + p[1] * x[1]; },
+  dual(p, X, out, t) { dual.scale(t[0], X[0], p[0]); dual.scale(out, X[1], p[1]); return dual.add(out, out, t[0]); } };
+// a species store reading its box's φ̂ a second time: n = p·e^ζ·(1 + φ̂/10), no longer ∂n/∂φ̂ = −z·∂n/∂η
+const leaky = { name: 'leaky', arity: 2, scratch: 2,
+  value(p, x, slope) { const e = p[0] * Math.exp(x[0]), f = 1 + 0.1 * x[1]; slope[0] = e * f; slope[1] = 0.1 * e; return e * f; },
+  dual(p, X, out, t) { dual.exp(t[0], X[0]); dual.scale(t[0], t[0], p[0]); dual.scale(t[1], X[1], 0.1); t[1][0] += 1; return dual.multiply(out, t[0], t[1]); } };
+// a gate's relaxation r = k·(θ∞ − θ) on one level, bounds [−1, 1]
+const relax = (target) => ({ name: 'relax', arity: 1, scratch: 0,
+  value(p, x, slope) { slope[0] = -p[0]; return p[0] * (target - x[0]); },
+  dual(p, X, out) { dual.scale(out, X[0], -p[0]); out[0] += p[0] * target; return out; } });
+const gate = (target, k = 1) => (recs) => [...recs, { id: 'gate', unknowns: [], stores: [], holds: [], ties: [], channels: [
+  { id: 'theta', carries: 'species', secondLaw: 'modulating', bounds: [-1, 1], nu: [['eta@3:0', 1]], law: relax(target), params: [k], inputs: [{ terms: [['eta@3:0', 1]] }] }] }];
+
+test('second-law kinds: each check fails on a planted mis-declaration', () => {
+  const kinds = (m) => P.byKind(m, { samples: 2 });
+  // dissipative: an SG flux whose conductance is negative runs uphill
+  const uphill = kinds(compile(fx.diode(), { records: withChannel('sg@3:0', (c) => ({ ...c, params: [-c.params[0]] })) }));
+  assert.ok(uphill.dissipative.violations.some((v) => v.channel === 'sg@3:0' && v.check === 'rate·A > 0'), JSON.stringify(uphill.dissipative.violations.slice(0, 2)));
+  // store: the nonlocal displacement, and the store reading φ̂ twice
+  const nonlocal = kinds(compile(fx.diode(), { records: withChannel('disp@3', (c) => ({ ...c, law: lopsided, params: [c.params[0], 0.5 * c.params[0]], inputs: [c.inputs[0], { terms: [['phi@3', 1], ['phi@2', -1]] }] })) }));
+  assert.ok(nonlocal.store.violations.some((v) => v.piece === 'disp@3' && /symmetric/.test(v.check)), 'the nonlocal displacement');
+  assert.deepEqual(kinds(compile(fx.diode())).store.violations, [], 'and the true one is symmetric');
+  const trap = (recs) => {
+    const base = recs.flatMap((r) => r.stores).find((st) => st.id === 'amount@3:0');
+    return [...recs, { id: 'trap', unknowns: [], channels: [], holds: [], ties: [], stores: [{ ...base, id: 'trap@3', law: leaky, params: [1e-3 * base.params[0]], seed: NaN, inputs: [base.inputs[0], { terms: [['phi@3', 1]] }] }] }];
+  };
+  const twice = kinds(compile(fx.diode(), { checkGauge: false, records: trap }));
+  assert.ok(twice.store.violations.some((v) => v.piece === 'trap@3'), JSON.stringify(twice.store.violations.slice(0, 1)));
+  // tie: a kept tie whose row isn't its link's affinity (a level step at the face) doesn't compile
+  assert.throws(() => compile(fx.diode(), { ties: 'multipliers', records: (recs) => recs.map((r) => ({ ...r, ties: r.ties.map((t) => (t.slot === 'face@0:N:0' ? { ...t, inputs: [{ ...t.inputs[0], constant: -1 }] } : t)) })) }), /tie on face@0:N:0: its row isn't faceN@0:0's affinity/);
+  assert.deepEqual(kinds(compile(fx.diode(), { ties: 'multipliers' })).tie.violations, [], 'the true ties are conjugate');
+  // exchange: work named but declared dissipative, or an exchange naming none: refused (above, and here)
+  assert.throws(() => compile(fx.diode(), { records: withChannel('sg@3:0', (c) => ({ ...c, work: { by: 'pump', name: 'p' } })) }), /names what does its work \(pump\) is an 'exchange'/);
+  // modulating: a gate relaxing to θ∞ = 0 holds its bounds; to θ∞ = 2 it pushes past its upper
+  // bound; one whose rate grows with its state has a negative conductance
+  const ok = kinds(compile(fx.isomers(), { checkGauge: false, records: gate(0) }));
+  assert.deepEqual([ok.modulating.channels, ok.modulating.violations], [1, []]);
+  const out = kinds(compile(fx.isomers(), { checkGauge: false, records: gate(2) })).modulating.violations;
+  assert.ok(out.some((v) => /upper bound/.test(v.check)) && !out.some((v) => /lower bound|conductance/.test(v.check)), JSON.stringify(out.slice(0, 2)));
+  const grows = kinds(compile(fx.isomers(), { checkGauge: false, records: gate(0, -1) })).modulating.violations;
+  assert.ok(grows.some((v) => /conductance/.test(v.check)), JSON.stringify(grows.slice(0, 2)));
+});
+
+import { checkConsistency } from './consistency.js';
+test('the consistency harness on a face spelled by name and cross-section, and on its mirror twin', () => {
+  for (const def of [{ ...hetero(), interfaces: { 'p|n': { planes: [{ name: 'S' }], gaps: [{ dipole: 0.03 }, { dipole: 0.02 }] } } }, hetero({ mirrored: true })]) {
+    const m = compile(def), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const r = checkConsistency(m, s.state);
+    assert.ok(r.ok, r.checks.map((c) => `${c.name}: ${c.pass} ${c.error ?? ''} ${c.note ?? ''}`).join('\n'));
+    for (const c of ['Y(0) vs fresh solves', 'Y(0) vs branch']) assert.equal(r.checks.find((x) => x.name === c)?.pass, true, c);
+  }
+});

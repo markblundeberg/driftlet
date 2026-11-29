@@ -86,6 +86,17 @@ node, the face and the right node together; with multipliers it is the face's ow
 outside that block, or one not of the kind it says, is refused. Facts and readout read a face
 through this list alone.
 
+Every channel declares its second-law kind (`secondLaw`), and compile refuses an undeclared one
+or one that contradicts what the channel is. `probe.js` `byKind` runs each kind's own check:
+- `dissipative` (SG fluxes, reactions, a coupled group's members): r·A > 0 away from A = 0, and
+  r = 0 at it;
+- `store` (a displacement, and every species store): the Jacobian of what it books on its rows,
+  in those rows' own levels, is symmetric, checked by duals;
+- `tie` (an ideal link kept as a multiplier): layout's conjugacy;
+- `exchange` (with a declared reservoir): it names what does its work;
+- `modulating` (a gate, none in the slice): its bounds are held and its conductance is
+  nonnegative.
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.

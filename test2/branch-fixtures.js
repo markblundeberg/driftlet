@@ -90,7 +90,7 @@ export function switchDevice({
     const channels = [];
     for (let g = 0; g <= last; g++) {
       channels.push({
-        id: `bistable@${g}`, carries: 'species', nu: [[`eta@${g}:${A}`, -1], [`eta@${g}:${B}`, 1]], law, params: [grid.vol[g]],
+        id: `bistable@${g}`, carries: 'species', secondLaw: 'exchange', nu: [[`eta@${g}:${A}`, -1], [`eta@${g}:${B}`, 1]], law, params: [grid.vol[g]],
         work: { by: 'drive', name: 'synthetic bistable conversion' },
         inputs: [{ activities: [[`amount@${g}:${A}`, 1]] }, driveDifference(groundName, drivenName)],
       });
@@ -98,7 +98,7 @@ export function switchDevice({
     for (let g = 0; g < last; g++) {
       const h = grid.x[g + 1] - grid.x[g], G = (gain * si.Dn * ND) / h;
       channels.push({
-        id: `switched@${g}`, carries: 'species', nu: [[`eta@${g}:${e}`, -1], [`eta@${g + 1}:${e}`, 1]], law: conductance, params: [G],
+        id: `switched@${g}`, carries: 'species', secondLaw: 'dissipative', nu: [[`eta@${g}:${e}`, -1], [`eta@${g + 1}:${e}`, 1]], law: conductance, params: [G],
         inputs: [{ activities: [[`amount@${g}:${A}`, 1]] }, { activities: [[`amount@${g + 1}:${A}`, 1]] }, { terms: [[`eta@${g}:${e}`, 1], [`eta@${g + 1}:${e}`, -1]] }],
       });
     }
@@ -180,11 +180,11 @@ export function brusselator({ k = 1, a = 1, b0 = 1.5, VH = 0.3, cells = 8, extra
     const X = index.X, Y = index.Y, channels = [];
     for (let g = 0; g < grid.x.length; g++) {
       const inputs = [{ activities: [[`amount@${g}:${X}`, 1]] }, { activities: [[`amount@${g}:${Y}`, 1]] }, driveDifference(groundName, drivenName)];
-      channels.push({ id: `brusselator@${g}:X`, carries: 'species', nu: [[`eta@${g}:${X}`, 1]], law: lawX, params: [grid.vol[g]], work: { by: 'drive', name: 'synthetic Brusselator' }, inputs });
-      channels.push({ id: `brusselator@${g}:Y`, carries: 'species', nu: [[`eta@${g}:${Y}`, 1]], law: lawY, params: [grid.vol[g]], work: { by: 'drive', name: 'synthetic Brusselator' }, inputs });
+      channels.push({ id: `brusselator@${g}:X`, carries: 'species', secondLaw: 'exchange', nu: [[`eta@${g}:${X}`, 1]], law: lawX, params: [grid.vol[g]], work: { by: 'drive', name: 'synthetic Brusselator' }, inputs });
+      channels.push({ id: `brusselator@${g}:Y`, carries: 'species', secondLaw: 'exchange', nu: [[`eta@${g}:${Y}`, 1]], law: lawY, params: [grid.vol[g]], work: { by: 'drive', name: 'synthetic Brusselator' }, inputs });
       if (bist) {
         channels.push({
-          id: `bistable@${g}`, carries: 'species', nu: [[`eta@${g}:${index.A}`, -1], [`eta@${g}:${index.B}`, 1]], law: bist, params: [grid.vol[g]],
+          id: `bistable@${g}`, carries: 'species', secondLaw: 'exchange', nu: [[`eta@${g}:${index.A}`, -1], [`eta@${g}:${index.B}`, 1]], law: bist, params: [grid.vol[g]],
           work: { by: 'drive', name: 'synthetic bistable conversion' },
           inputs: [{ activities: [[`amount@${g}:${index.A}`, 1]] }, driveDifference(groundName, drivenName)],
         });
@@ -245,8 +245,8 @@ export function brusselatorWindow({ k = 1, a = 1, A = 0.5, gap = 0, Vc = 0.3, d 
     const channels = [];
     for (let g = 0; g < grid.x.length; g++) {
       const inputs = [{ activities: [[`amount@${g}:0`, 1]] }, { activities: [[`amount@${g}:1`, 1]] }, driveDifference()];
-      channels.push({ id: `bump@${g}:X`, carries: 'species', nu: [[`eta@${g}:0`, 1]], law: lawX, params: [grid.vol[g]], work: { by: 'drive', name: 'synthetic Brusselator' }, inputs });
-      channels.push({ id: `bump@${g}:Y`, carries: 'species', nu: [[`eta@${g}:1`, 1]], law: lawY, params: [grid.vol[g]], work: { by: 'drive', name: 'synthetic Brusselator' }, inputs });
+      channels.push({ id: `bump@${g}:X`, carries: 'species', secondLaw: 'exchange', nu: [[`eta@${g}:0`, 1]], law: lawX, params: [grid.vol[g]], work: { by: 'drive', name: 'synthetic Brusselator' }, inputs });
+      channels.push({ id: `bump@${g}:Y`, carries: 'species', secondLaw: 'exchange', nu: [[`eta@${g}:1`, 1]], law: lawY, params: [grid.vol[g]], work: { by: 'drive', name: 'synthetic Brusselator' }, inputs });
     }
     recs.push({ id: 'bump', stores: [], holds: [], ties: [], unknowns: [], channels });
     return recs;

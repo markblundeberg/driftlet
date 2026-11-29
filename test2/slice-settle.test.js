@@ -104,7 +104,7 @@ test('5. a reservoir\'s level is declared once, by its hold: a finite-rate conta
     id: 'kinetic:left', stores: [], ties: [],
     unknowns: [{ key: 'res@left:0', block: null, kind: 'level', species: 0, gauge: -1, chem: 0 }],
     holds: [{ key: 'res@left:0', terminal: 'left', level: { terms: [], constant: 0, drive: [['left', -1]], refs: [[0, 1]] } }],
-    channels: [{ id: 'exchange', carries: 'species', nu: [['eta@0:0', 1], ['res@left:0', -1]], law: fx.antiport, params: [k],
+    channels: [{ id: 'exchange', carries: 'species', secondLaw: 'dissipative', nu: [['eta@0:0', 1], ['res@left:0', -1]], law: fx.antiport, params: [k],
       inputs: [{ terms: [['res@left:0', 1], ['eta@0:0', -1]], constant: step }] }],
   }];
   const current = (k) => {

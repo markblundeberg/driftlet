@@ -36,6 +36,12 @@
 //   - affinity: a species channel with a law names its affinity input (law.affinity or the
 //     channel's own), which must equal sign × (−Σν·level) over the channel's endpoints, held
 //     levels included (a law reading another reservoir level than the hold's refuses here);
+//   - the second law's kind: every channel declares one (secondLaw: dissipative, store, tie,
+//     exchange, modulating; a0-face-design.md §4) and it must be what the channel is: a tie is
+//     an ideal link (a slot, no law) and an ideal link a tie; an exchange names its work and a
+//     channel naming work is an exchange; dissipative and modulating are species channels with
+//     laws; a charge channel with a law is a store (a displacement); a modulating channel has
+//     one endpoint, no affinity and bounds [lo, hi]. probe.js byKind runs each kind's check;
 //   - conjugacy: a tie on a multiplier channel's slot is that channel's −Σν·level up to a
 //     factor, with a constant only for a charge channel (a dipole): an ideal link can't hold a
 //     step in a level (a current from nothing);
@@ -293,7 +299,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
         slopeCount += inputs.length;
         if (rateSlot >= 0) claim(rateSlot, `${where} (its rate law)`);
         const declaredAff = c.affinity ?? c.law.affinity;
-        need(c.carries !== 'species' || declaredAff || c.work, `${where}: a passive species channel's law names its affinity input (law.affinity or the channel's affinity: { input, sign })`);
+        need(c.carries !== 'species' || declaredAff || c.work || c.secondLaw === 'modulating', `${where}: a passive species channel's law names its affinity input (law.affinity or the channel's affinity: { input, sign })`);
         if (declaredAff) {
           const k = declaredAff.input < 0 ? inputs.length + declaredAff.input : declaredAff.input, sign = declaredAff.sign;
           need(Number.isInteger(k) && k >= 0 && k < inputs.length && (sign === 1 || sign === -1), `${where}: affinity { input: ${declaredAff.input}, sign: ${sign} } names no input`);
@@ -304,6 +310,25 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
       }
       const join = rateSlot >= 0 && !c.law ? 'equilibrium' : 'rate';
       need(c.join === undefined || c.join === join, `${where}: join '${c.join}' contradicts its rate (${join === 'equilibrium' ? 'a multiplier slot with no law is an ideal link' : 'a constitutive law is a rate'})`);
+      // its second-law kind, declared (a0-face-design.md §4) and checked against what it is
+      const second = c.secondLaw;
+      need(SECOND_LAW.has(second), `${where}: declares no second-law kind (secondLaw: one of ${[...SECOND_LAW].join(', ')}), got ${JSON.stringify(second)}`);
+      need((second === 'tie') === (join === 'equilibrium'), second === 'tie'
+        ? `${where}: a tie is an ideal link, a slot with no law whose row is its tie (this one ${c.law ? 'has a law' : 'has no slot'})`
+        : `${where}: a slot with no law is an ideal link, so its second-law kind is 'tie', not '${second}'`);
+      need((second === 'exchange') === !!c.work, second === 'exchange'
+        ? `${where}: an exchange with a reservoir names what does its work (work: { by, name }); a passive channel is 'dissipative'`
+        : `${where}: a channel that names what does its work (${c.work?.by}) is an 'exchange' with a declared reservoir, not '${second}'`);
+      if (second === 'dissipative' || second === 'modulating') need(c.carries === 'species' && c.law, `${where}: a ${second} channel is a species channel with a law`);
+      if (second === 'store') need(c.carries === 'charge' && c.law, `${where}: a 'store' channel is a charge channel with a law (a displacement: the field's energy); a species store is a store, not a channel`);
+      if (c.carries === 'charge' && c.law) need(second === 'store', `${where}: a charge channel with a law stores the field's energy: its second-law kind is 'store', not '${second}'`);
+      let bounds = null;
+      if (second === 'modulating') {
+        need(c.affinity === undefined && !c.law.affinity, `${where}: a modulating channel (a gate) has no affinity: it relaxes a state within its bounds, and moves nothing downhill`);
+        need(c.nu.length === 1, `${where}: a modulating channel relaxes one state (one endpoint), got ${c.nu.length}`);
+        need(Array.isArray(c.bounds) && c.bounds.length === 2 && c.bounds.every(Number.isFinite) && c.bounds[0] < c.bounds[1], `${where}: a modulating channel's bounds are [lo, hi] on its state's level, lo < hi`);
+        bounds = [c.bounds[0], c.bounds[1]];
+      } else need(c.bounds === undefined, `${where}: bounds are a modulating channel's`);
       if (c.carries === 'species') {
         const net = new Map();
         for (const [k, v] of c.nu) { const i = unknowns.get(k).species; net.set(i, (net.get(i) ?? 0) + v); }
@@ -311,7 +336,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
       }
       const solved = ends.filter(([r]) => r < n), back = ends.filter(([r]) => r >= n);
       channels.push({
-        id: c.id, record: rec.id, carries: c.carries, join, passive: c.carries === 'species' && !c.work, work: c.work ?? null,
+        id: c.id, record: rec.id, carries: c.carries, join, secondLaw: second, bounds, passive: c.carries === 'species' && !c.work, work: c.work ?? null,
         group: c.group ?? null,
         rows: Int32Array.from(solved, ([r]) => r), nu: Float64Array.from(solved, ([, v]) => v),
         readback: back.map(([r, v]) => ({ h: r - n, nu: v })), ends: ends.map(([r, v]) => ({ row: r, nu: v })),
@@ -395,7 +420,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
     const c = bySlot.get(t.slot);
     // (a link between two held boxes ties two drive values: the ledger refuses it, by name)
     if (!c || (!c.A.form.slots.length && !t.input.form.slots.length)) continue;
-    const why = proportional(t.input, c.A, c.carries === 'charge');
+    const why = conjugacy(t, c);
     need(!why, `${t.record} › tie on ${keys[t.slot]}: its row isn't ${c.id}'s affinity −Σν·level up to a factor (${why}): an ideal link passes any flux, so the second law needs its affinity held at zero`);
   }
 
@@ -569,6 +594,9 @@ function differ(x, y, sign) {
 }
 
 // x = k·y for one k ≠ 0 (and, where a constant is allowed, x's constant free): a reason, or null.
+// a tie's conjugacy with its ideal link: its input is the link's affinity up to a factor (a
+// reason, or null; the prober's tie check reads the same)
+export const conjugacy = (tie, channel) => proportional(tie.input, channel.A, channel.carries === 'charge');
 function proportional(x, y, constantFree) {
   if (x.form.slots.length !== y.form.slots.length || !x.form.slots.length) return 'not the same levels';
   const b = new Map();

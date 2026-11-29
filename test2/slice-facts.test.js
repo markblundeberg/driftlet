@@ -72,7 +72,7 @@ test('rows have one writer: no feature writes a physical row, every slot has its
   assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'y', unknowns: [{ key: 'y:r', block: 'n3', kind: 'rate', gauge: 0 }] }] }), /nothing writes an equation for y:r/);
   // a key declared twice, a key nobody declares
   assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'z', unknowns: [{ key: 'phi@3', block: 'n3', kind: 'phi', gauge: 1 }] }] }), /already declared by region:0/);
-  assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'w', channels: [{ id: 'c', carries: 'species', nu: [['eta@99:0', 1]], slot: 'q' }], unknowns: [] }] }), /no unknown eta@99:0/);
+  assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'w', channels: [{ id: 'c', carries: 'species', secondLaw: 'tie', nu: [['eta@99:0', 1]], slot: 'q' }], unknowns: [] }] }), /no unknown eta@99:0/);
   // the old shape of a hold, a slot with its own row, is refused by name
   assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'v', unknowns: [{ key: 'v:N', block: 'n0', kind: 'flux', gauge: 0 }], holds: [{ slot: 'v:N', what: { kind: 'level' }, inputs: [{ terms: [['eta@0:0', 1]] }] }] }] }), /it takes no slot/);
 });
@@ -103,7 +103,7 @@ function exchange(spec) {
   return {
     id: 'exchange:0', unknowns: [{ key: 'exchange@0:r', block: 'f0', kind: 'rate', gauge: 0 }], stores: [], holds: [], ties: [],
     channels: [{
-      id: 'antiport', carries: 'species', join: 'rate', passive: true, slot: 'exchange@0:r', law: antiport, params: [1e-3],
+      id: 'antiport', carries: 'species', secondLaw: 'dissipative', join: 'rate', passive: true, slot: 'exchange@0:r', law: antiport, params: [1e-3],
       nu: [[eta(L, X), -1], [eta(R, X), 1], [eta(R, Y), -1], [eta(L, Y), 1]],
       inputs: [{ terms: [[eta(L, X), 1], [eta(R, X), -1], [eta(R, Y), 1], [eta(L, Y), -1]], constant: 0 }],
     }],
