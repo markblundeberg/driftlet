@@ -99,6 +99,52 @@ Ideal species ties at interior faces still use flux multipliers. A smooth diode 
 full time order in face flux at a fixed observation time. The first step uses BE and its
 multiplier and displacement readouts have first-order accuracy there.
 
+### Linear stability on the slice
+
+Call `stability(model, state, { modes, shifts, dimension })` from `src2/stability.js` after
+a successful steady solve. Stability freezes the held terminal voltages. The result's
+`modes` are verified Ritz modes in decreasing order of the real part of $`\lambda`$. Each
+mode has a split-complex `lambda` in s⁻¹, an estimated numerical `error` in s⁻¹, the
+left and right resolvent residuals, and a `profile`. The profile includes the grid,
+potential in V, electrochemical levels in J/mol, and species concentrations in mol/m³.
+Its `slots` and `lo` hold the complex perturbation in the layout's internal units,
+normalised to a largest potential or level of one thermal unit.
+
+The physical pencil is $`-Jv = \lambda Mv`$. Each conserved direction from
+the drive's incidence matrix supplies an amount row $`w^\mathsf{T} M v=0`$.
+The weak-island row sum is shared with impedance and applies to both parts of the
+pencil. The Krylov basis is built from the scaled storage action $`M(J+sM)^{-1}`$.
+Two initial applications remove the nilpotent part associated with algebraic faces
+and flux ties. Near-zero eigenvalues of this inverse map are discarded. Finite candidates
+are lifted and refined on the pencil in both directions. The weighting of the error bar
+includes the angle between the left vector and the right vector's storage image.
+`uncertainty` gives the bar's iteration, entry roundoff and state sensitivity terms.
+The state term samples the local change in constitutive slopes at Newton's thermal step
+tolerance. The combined bar estimates numerical uncertainty in the discrete pencil.
+The constitutive interface supplies first derivatives, so the estimate has no certified
+state enclosure near a fold or a multiple root.
+
+`shifts` accepts real numbers and `{ re, im }` in s⁻¹. The defaults use DC and two scales
+from the continuity rows. A single positive real shift on a native device also searches
+DC. `dimension` limits the Arnoldi basis per shift. `window.disks` gives each shift's
+`cutoffRadius` from the inverse map and `convergedRadius` from its converged Ritz prefix.
+`window.leadingCovered` reports whether those prefixes cover the real interval from DC
+through the returned rates. A bounded search can still miss modes, even inside the disks.
+`window.rightmost` and `mode.multiplicityResolved` require a complete finite count.
+`window.cluster` identifies an unresolved cluster that affects the requested list.
+`ok` means the requested number of modes was verified and the driver detected no gap or
+unresolved candidate in the leading list. A growing mode with a real part above ten error
+bars yields `unstable`. `stable` requires resolved decay and either a complete finite count
+or native detailed balance to roundoff. The latter requires off-affinity slopes no bigger
+than 64 machine epsilons times the channel conductance. The corresponding exact balance
+projection has real nonpositive rates. A verified growing or oscillatory mode outside its
+error invalidates the check. Otherwise the verdict is `undecided`.
+
+The slice's `impedance` also accepts `rates` in place of `omegas` to evaluate terminal
+response at complex Laplace rates. At held voltage, a terminal-coupled mode gives a pole
+of admittance and a zero of impedance. Impedance poles impose zero perturbation current
+and belong to the corresponding current-held pencil.
+
 ## From a definition to a solution
 
 - `src/device.js`: `normalizeDevice(def)` validates a plain definition and returns the

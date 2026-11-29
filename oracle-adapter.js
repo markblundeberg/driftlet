@@ -23,7 +23,10 @@
 //               readings alone, not the grid's error, so not 1.x's relError); a refused
 //               frequency refuses the call, which leaves the device as it was, and a measured
 //               one leaves it at that steady state. profiles aren't in the slice;
-//   stability and branch are refused.
+//   stability({ modes, shifts, frequencies }) runs the fixed-voltage analysis on the
+//               state at the current controls, preserving it. The oracle compares the
+//               eigenvalues, numerical error estimates and verdict.
+//   branch is refused.
 // After a refused call that would have changed 1.x's device, the rest of the scenario is refused
 // ("not run"), so no later call compares two different devices.
 // Every result carries context { temperature, currentArea: 1 } (planar only) and the checks the
@@ -32,6 +35,7 @@ import { compile } from './src2/compile.js';
 import { solve } from './src2/steady.js';
 import { advance } from './src2/advance.js';
 import { impedance } from './src2/impedance.js';
+import { stability } from './src2/stability.js';
 import { coldStart } from './src2/start.js';
 import { solution } from './src2/readout.js';
 import { magnitude } from './src2/assemble.js';
@@ -255,6 +259,35 @@ function doImpedance(device, [frequencies, opts = {}]) {
   };
 }
 
+function doStability(device, [opts = {}]) {
+  if (!isPlainObject(opts) || Object.keys(opts).some((k) => !['modes', 'shifts', 'frequencies', 'profiles', 'debug', 'kBar'].includes(k))) {
+    return refused('stability: invalid options');
+  }
+  const { modes = 8, shifts, frequencies = [], kBar = 10 } = opts;
+  const positive = (list) => Array.isArray(list) && list.every((v) => Number.isFinite(v) && v > 0);
+  if (shifts !== undefined && !positive(shifts)) return refused('stability: oracle shifts must be positive rates');
+  if (!positive(frequencies)) return refused('stability: oracle frequencies must be positive (Hz)');
+  if (kBar !== 10) return refused('stability: the oracle adapter uses the default significance multiple (10)');
+  if (device.pendingCarry || device.state?.status !== 'steady' || device.steadyAt !== JSON.stringify(controlsOf(device))) {
+    return refused('stability: solve at the current controls before analysis');
+  }
+  const options = { modes };
+  if (shifts !== undefined || frequencies.length) {
+    options.shifts = [...(shifts ?? [0]), ...frequencies.map((f) => {
+      const im = 2 * Math.PI * f;
+      return { re: 1e-3 * im, im };
+    })];
+  }
+  const result = stability(device.model, device.state, options);
+  return {
+    status: result.ok ? 'ok' : 'refused', warnings: [],
+    ...(!result.ok && { message: result.reason }),
+    context: { temperature: device.model.T, currentArea: 1 },
+    data: { verdict: result.verdict, reason: result.reason,
+      modes: result.modes.map(({ lambda, error }) => ({ ...lambda, error })) },
+  };
+}
+
 function doSet(device, patch) {
   if (!isPlainObject(patch)) return refused('set: the patch must be an object');
   let def = merge(device.def, patch);
@@ -331,6 +364,7 @@ function run(device, kind, args) {
     }
     if (kind === 'set') return doSet(device, args[0]);
     if (kind === 'impedance') return doImpedance(device, args);
+    if (kind === 'stability') return doStability(device, args);
     return refused(`${kind}(): not in the 2.0 slice`);
   } catch (error) {
     // a definition or start the slice can't take is a refusal; anything else is src2's own fault,

@@ -15,7 +15,7 @@
 // drive kind (model.drive(controls)).
 //
 // The model is frozen. It holds the normalised definition (spec), the records, the layout, the
-// facts, the terminals (the two contacts, with their V from the definition) and a key that names
+// facts, whether the built-in records were used intact, the terminals (the two contacts, with their V from the definition) and a key that names
 // the definition, its records and its layout for state checks. Nothing in it changes after compile.
 import { normalize, SliceError } from './definition.js';
 import { records as featureRecords } from './features.js';
@@ -53,7 +53,7 @@ export function compile(def, { records: rewrite, checkGauge = true } = {}) {
   const model = {
     // (the records too: two models of one definition whose records differ are two models)
     key: hash(JSON.stringify(def, plain) + JSON.stringify(recs, plain) + L.keys.join()),
-    spec, records: recs, layout: L, facts, terminals, x: grid.x, T: spec.T, RT: spec.RT, VT: spec.VT,
+    native: !rewrite && checkGauge, spec, records: recs, layout: L, facts, terminals, x: grid.x, T: spec.T, RT: spec.RT, VT: spec.VT,
     drive(controls = {}) {
       const kinds = Object.fromEntries(terminals.map((t) => [t.name, controls.kind?.[t.name] ?? 'V']));
       const k = JSON.stringify(kinds);

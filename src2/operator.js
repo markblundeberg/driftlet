@@ -49,10 +49,11 @@
 //   (diagnostics.probed 'passed' or 'failed'): for a caller whose own forcing and checks decide,
 //   such as Newton, whose islands (a base held only by leaks) fail a generic forcing and are solved
 //   all the same. probe: false skips it, and nothing then refuses a factor the kernel could make.
-// solve, solveT, solveH(rhs, out, {rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo}); atol
+// solve, solveT, solveH(rhs, out, {rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo, report}); atol
 //   is in equation units, a number for every row or a Float64Array of op.size, one per row (a
 //   caller that won't refine accepts a row at its own floor: Newton's convergence test has one)
 //   → {ok, reason, steps, backward, forward, digitsLost, x: out}
+//   A caller-owned report object, when given, receives the fields and is returned.
 //   refine a (hi, lo) iterate against rhs − apply(x) over every row, border included:
 //   - backward: max over rows of (|r_i| − atol − floor·Σ|undifferenced terms|_i) / Σ|terms|_i,
 //     the residual beyond what the iterate handed back can represent, relative to the row's own
@@ -75,6 +76,7 @@
 //   'budget' (maxSteps corrections). A solve that stalls with its rows failing, on a factor with
 //   a border, refactors once with the slot W amplifies most in the border (within the factor's
 //   exchange budget: the split may grow for one forcing and not another) and refines again.
+//   Set allowRefactor: false to keep a warm split fixed during repeated solves.
 //   Whatever the reason, out gets the best iterate (rows passing first, then the smaller
 //   forward, else the smaller backward), and lo, if given, its low word: x is out + lo. steps
 //   counts the corrections that iterate took. correction, if given (a vector like out), gets the
@@ -136,7 +138,7 @@ function vector(v, size, requireImaginary = false) {
   if (!(re instanceof Float64Array) || re.length !== size ||
       (im !== undefined && (!(im instanceof Float64Array) || im.length !== size)) ||
       (requireImaginary && !im)) throw new RangeError('operator: incompatible vector');
-  return { re, im: im ?? null };
+  return re === v ? { re } : v;
 }
 
 // hi + lo += Σ terms of [t0, t1) applied to v (+ vLo), real coefficients. Forward: forms read v,
@@ -396,6 +398,7 @@ function makeCore(P) {
   };
 
   // work vectors, made on first use; their imaginary parts on first complex use
+  const refined = { reason: null, steps: 0, backward: NaN, forward: NaN };
   const names = ['hi', 'lo', 'r', 'x', 'xl', 'd', 'bx', 'bxl', 'bd', 'scaled'];
   let V = null;
   function buffers(imaginary) {
@@ -759,7 +762,11 @@ function makeCore(P) {
         // A correction from a factor that has stopped reducing the error estimates nothing (a
         // nearly singular factor's |d| can be 1e-12 beside an error of 0.9): no forward estimate.
         const forward = reason === 'stalled' || !bestPass ? Infinity : bestPhi;
-        return { reason, steps: bestSteps, backward: bestBeta, forward };
+        refined.reason = reason;
+        refined.steps = bestSteps;
+        refined.backward = bestBeta;
+        refined.forward = forward;
+        return refined;
       }
       if (best === 1) {
         bx.re.set(x.re);
@@ -783,7 +790,7 @@ function makeCore(P) {
   }
 
   function solve(rhs, out, mode, options = {}) {
-    const { rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo, correction } = options;
+    const { rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo, correction, report = {}, allowRefactor = true } = options;
     const rowAtol = atol instanceof Float64Array;
     if (rowAtol ? atol.length !== size || atol.some(a => !(a >= 0 && a < Infinity)) : !(Number.isFinite(atol) && atol >= 0)) {
       throw new RangeError('operator: invalid refinement options');
@@ -805,13 +812,13 @@ function makeCore(P) {
         }
       }
     }
-    factor();
+    if (!ws.split) factor();
     const floor = dstLo ? FLOOR_PAIR : FLOOR_DOUBLE;
     let { reason, steps, backward, forward } = refine(src, dst, dstLo, mode, rtol, atol, xtol, maxSteps, floor, dstD);
     // Stalled with its rows failing, on a factor that passed its probe: the split may grow for
     // this forcing alone (the fold beside a pivot of 1e-300 refines one rhs and not another).
     // Once, move the slot W amplifies most into the border, refactor and refine again.
-    if (reason === 'stalled' && backward > rtol && ws.split.h && ws.exchanges.length < ws.budget) {
+    if (allowRefactor && reason === 'stalled' && backward > rtol && ws.split.h && ws.exchanges.length < ws.budget) {
       const next = ws.split.largestW();
       if (next >= 0) {
         const start = [...ws.exchanges, next];
@@ -822,7 +829,14 @@ function makeCore(P) {
     }
     ws.backward = backward;
     ws.forward = forward;
-    return { ok: reason === 'converged', reason, steps, backward, forward, digitsLost: ws.digitsLost, x: out };
+    report.ok = reason === 'converged';
+    report.reason = reason;
+    report.steps = steps;
+    report.backward = backward;
+    report.forward = forward;
+    report.digitsLost = ws.digitsLost;
+    report.x = out;
+    return report;
   }
 
   // A singular operator has no solution for a generic right-hand side, so refining one cannot
