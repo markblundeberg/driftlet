@@ -494,10 +494,16 @@ test('a DC-only MOS search with one resolved scale points to the default shifts'
 });
 
 test('a large positive shift cannot fill a gap behind an isolated slow isomer mode', () => {
+  // (with the basis the caller's, 24: refused. Left to the default, the search runs again with a larger
+  // basis until its windows cover the list: then the default search's own four)
   const def = { ...isomers({ V: 0, muB: 0, kf: 1e-4 }), grid: { minCells: 16 } };
-  const { result } = analyze(def, { shifts: [1e6], allowRefusal: true });
+  const { model, state, result } = analyze(def, { shifts: [1e6], dimension: 24, allowRefusal: true });
   assert.equal(result.ok, false);
   assert.equal(result.window.leadingCovered, false);
   close(result.modes[0].lambda.re, -2e-4, 1e-14, 'uniform conversion mode');
   assert.match(result.reason, /converged windows do not cover/);
+  const retried = stability(model, state, { shifts: [1e6] }), plain = stability(model, state, {});
+  assert.ok(retried.ok && plain.ok, retried.reason ?? plain.reason);
+  assert.ok(retried.diagnostics.coverageRetries >= 1 && retried.window.leadingCovered);
+  for (let i = 0; i < 4; i++) close(retried.modes[i].lambda.re, plain.modes[i].lambda.re, 1e-9, `the retried shift's mode ${i}`);
 });

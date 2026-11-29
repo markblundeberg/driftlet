@@ -197,6 +197,24 @@ function modeChecks(model, state, terminal, checks, twin) {
   if (twin) crosses('zero of the voltage-held Y', (s) => reY(twin.model, twin.state, s), 'the twin\'s Re Y');
 }
 
+// zeros: k — at a held current with its twin, the same check for each real mode among the leading k
+// ('zero of the voltage-held Y, mode i', i its index in stability's list): every terminal-coupled one
+// must be a zero of the twin's Y (an uncoupled one is a skip). Two nearly equal ones are a pair the
+// held current made of a mode weakly coupled to the terminal and its neighbour: the charged well's.
+function zeroChecks(model, state, terminal, checks, twin, k) {
+  const st = stability(model, state, { modes: k });
+  if (!st.ok) { checks.push({ name: 'zeros of the voltage-held Y', pass: null, note: `stability refused: ${st.reason}` }); return; }
+  const reY = (s) => { const p = impedance(twin.model, twin.state, { rates: [s], terminals: [terminal] }); return p.ok ? p.Y.re[0] : NaN; };
+  st.modes.forEach((mode, i) => {
+    if (mode.lambda.im !== 0) return;
+    const lam = mode.lambda.re, delta = Math.max(1e-6, (4 * mode.error) / Math.abs(lam)), name = `zero of the voltage-held Y, mode ${i}`;
+    const a = reY(lam * (1 + delta)), b = reY(lam * (1 - delta));
+    if (!(Number.isFinite(a) && Number.isFinite(b))) checks.push({ name, value: lam, pass: null, note: 'impedance refused beside λ' });
+    else if (a * b < 0) checks.push({ name, value: lam, reference: `the twin's Re Y ${a.toExponential(2)} | ${b.toExponential(2)}`, pass: true });
+    else checks.push({ name, value: lam, pass: null, note: `no sign change of the twin's Re Y across λ(1 ± ${delta.toExponential(1)}): the mode is not coupled to ${terminal}` });
+  });
+}
+
 // At a held current with its voltage-held twin: Z(ω) = 1/Y(ω) of the twin at every ω > 0, a decade
 // apart from 1e-2 to 1e9 rad/s (a blocking cell's galvanostatic EIS among them, which has no DC
 // point). Tolerance: ten times the two readings' round-off, plus the two states' error bounds in
@@ -219,11 +237,12 @@ function zOmegaCheck(model, state, terminal, checks, twin) {
 // require: the names of checks this device must run and pass. A required check that is skipped, or
 // never reached, fails (a skip is otherwise listed, not failed: the galvanostatic EIS of a blocking
 // cell was refused at every ω with a false reason, and passed as "some check ran").
-export function checkConsistency(model, state, { terminal = 'right', drivers = {}, twin, require = [] } = {}) {
+export function checkConsistency(model, state, { terminal = 'right', drivers = {}, twin, require = [], zeros } = {}) {
   const checks = [];
   yZeroChecks(model, state, terminal, checks, drivers);
   if (twin && kindOf(model, terminal) === 'I' && drivers.impedance !== false) zOmegaCheck(model, state, terminal, checks, twin);
   if (drivers.stability !== false) modeChecks(model, state, terminal, checks, twin);
+  if (twin && zeros && kindOf(model, terminal) === 'I' && drivers.stability !== false) zeroChecks(model, state, terminal, checks, twin, zeros);
   for (const name of require) {
     const c = checks.find((x) => x.name === name);
     if (!c) checks.push({ name, pass: false, note: 'required, and never reached' });
