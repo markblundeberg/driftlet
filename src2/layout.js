@@ -618,7 +618,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   // fluxes cancel in the sum term by term: the row then reads the current at the face, where it's
   // resolved, not through a conductance 1e8 times the face's own terms (which cancelled to working
   // precision there: the Fe³⁺/Fe²⁺ cell at a held I = 0 was singular).
-  const folded = new Map(); // solved row → [terminal slot, w]
+  const folded = new Map(), foldJ = []; // solved row → [terminal slot, w]; the J copies it made
   const foldOf = terminals.map(() => []);
   for (const rec of records) {
     if (!rec.terminalRows) continue;
@@ -635,7 +635,12 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   if (terminalSlot.some((s) => s >= 0)) {
     const toTerminal = (t) => (terminalSlot[t] >= 0 ? [terminalSlot[t], 1] : null);
     const foldWeight = (r) => folded.get(r) ?? null;
-    if (folded.size) { onto(J, srcJ, multJ, fJ, foldWeight); onto(JV, srcJV, multJV, fJV, foldWeight); onto(M, srcM, multM, fM, foldWeight); onto(MV, srcMV, multMV, fMV, foldWeight); }
+    if (folded.size) {
+      const j0 = J.length;
+      onto(J, srcJ, multJ, fJ, foldWeight);
+      for (let j = j0; j < J.length; j++) foldJ.push(j); // (marked: the start's projection unfolds the row)
+      onto(JV, srcJV, multJV, fJV, foldWeight); onto(M, srcM, multM, fM, foldWeight); onto(MV, srcMV, multMV, fMV, foldWeight);
+    }
     onto(Jr, srcJr, multJr, fJ, supplyWeight); onto(JrV, srcJrV, multJrV, fJV, supplyWeight);
     onto(Mr, srcMr, null, fM, supplyWeight); onto(MrV, srcMrV, null, fMV, supplyWeight);
     onto(Mq, srcMq, multMq, fM, toTerminal); onto(MqV, srcMqV, multMqV, fMV, toTerminal);
@@ -667,7 +672,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
     channels, stores, holds, ties, faces, readbacks, chargeReadbacks, terminalSlot, terminalFold: foldOf, held: new Set(held.keys()), chargeBox, slopeCount,
     arity: Math.max(1, ...channels.map((c) => c.inputs?.length ?? 0), ...stores.map((st) => st.inputs.length)),
     stencils: {
-      J, srcJ: Int32Array.from(srcJ), multJ: Float64Array.from(multJ), normJ: potentialWeight(J), M, srcM: Int32Array.from(srcM), multM: Float64Array.from(multM),
+      J, srcJ: Int32Array.from(srcJ), multJ: Float64Array.from(multJ), normJ: potentialWeight(J), foldJ: Int32Array.from(foldJ), M, srcM: Int32Array.from(srcM), multM: Float64Array.from(multM),
       Jr, srcJr: Int32Array.from(srcJr), multJr: Float64Array.from(multJr), normJr: potentialWeight(Jr), Mr, srcMr: Int32Array.from(srcMr),
       Mq, srcMq: Int32Array.from(srcMq), multMq: Float64Array.from(multMq),
       // the drive-only twins (see above), for ∂/∂V̂ with the drive parts the families carry

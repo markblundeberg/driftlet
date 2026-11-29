@@ -825,7 +825,7 @@ export function branch(model, state, options = {}) {
       // through 0), from the step's two marks; 0 where either is within its bar
       const cA = critical(A.mark), cB = critical(B.mark);
       const dir = cA && cB && Math.abs(cA.re) > barOf(cA) && Math.abs(cB.re) > barOf(cB) && Math.sign(cA.re) !== Math.sign(cB.re) ? Math.sign(cB.re) : 0;
-      found.push({ kind: 'fold', V: F ? F.V : NaN, located: !!(loc.located && extremal), direction: dir, ...(!loc.located && { note: loc.note }),
+      found.push({ kind: 'fold', V: F ? F.V : NaN, ...(kind === 'I' && { I: F ? F.I : NaN }), located: !!(loc.located && extremal), direction: dir, ...(!loc.located && { note: loc.note }),
         ...(loc.located && !extremal && { note: 'its drive is not an extremum of the step\'s' }),
         dVds: F ? F.dVds : NaN, _P: F, between: [points.length - 1, points.length], samples: loc.best?.iterations ?? 0 });
     }

@@ -125,6 +125,22 @@ in a held current too, and passes a voltage fold as an ordinary point. A termina
 some law reads beyond its block's neighbours is compiled as a global unknown after the blocks
 (`L.border`), and every operator plan adds it to its border.
 
+### Electrodes on the slice
+
+A conductor is a material `{ conductor: { species, conductivity } }`, as in 1.x. It has one charged
+carrier, no ε, μ° or cRef, and φ is undefined inside it. Its region is one cell: nothing is stored
+inside, so its carrier's level is linear across it. Its segments are ohmic, dissipative channels,
+and its contact holds its carrier with no φ law. A face beside a conductor is capacitive, with 1.x's
+`zeroCharge`. In the skeleton's terms it is k = 2: the metal's plane, which carries the carrier's
+level and no φ of its own, and the electrolyte's edge, with the gap between them holding C, dipole
+−zeroCharge. Its record is one store, the metal's surface charge as the carrier's excess at the
+metal's edge node, booked as charge in the electrolyte edge's Gauss row. A conductor's face may
+carry Butler–Volmer reactions. Each participant sits on its plane (the carrier on the metal's, the
+ions on the edge's), and the channel is dissipative. A current- or resistance-driven terminal
+behind a conductor folds the metal's solved rows into its own (`terminalRows`, weight z), so its row
+reads the current at the face rather than through the metal's conductance. Impedance's cuts carry
+the displacement of a store whose rows straddle them.
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.

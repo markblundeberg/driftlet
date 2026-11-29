@@ -200,3 +200,92 @@ test('the electrode\'s current is read where it\'s resolved: at a held current i
   const unfolded = compile(feSpec({ I: 0 }), { records: (recs) => recs.map(({ terminalRows, ...r }) => r) });
   assert.equal(stability(unfolded, solve(unfolded, null).state, { modes: 2 }).ok, false, 'the fold is what resolves it');
 });
+
+import { branch } from '../src2/branch.js';
+import { advance } from '../src2/advance.js';
+import { checkConsistency } from './consistency.js';
+const I0 = -62.90054296647188;
+// the cell traced in current from I0 on its stable leg toward −160 A/m²: it turns back at its fold
+function trace(opts = {}) {
+  const m = compile(feSpec({ I: I0 }, opts)), s = solve(m, null);
+  assert.ok(s.ok, s.reason);
+  const r = branch(m, s.state, { terminal: opts.mirrored ? 'left' : 'right', to: -160 });
+  assert.ok(r.ok, r.reason);
+  const folds = r.events.filter((e) => e.kind === 'fold');
+  assert.equal(folds.length, 1, JSON.stringify(folds));
+  return { m, r, fold: folds[0] };
+}
+
+test('the Fe cell traced in current: branch locates its fold, the stability mark changes sign there, and 1.26 agrees on the same grid', () => {
+  const { m, r, fold } = trace();
+  // 1.26.0 on this grid (~/.cache/driftlet-claude/ref-1.26.0, the same protocol): fold I* =
+  // −108.1199193304509 A/m² at V* = −1.1221573990658833, back at I0 at V = −2.035692620317808.
+  // This is the test grid's fold: the double layer isn't resolved here, and as hmin shrinks the fold
+  // moves to −96.09, −90.63, −88.74, −88.11 (hmin/16), both codes alike (2.0/electrode/REPORT.md)
+  assert.ok(fold.located);
+  near(fold.I, -108.1199193304509, 1e-10, 'the fold\'s current');
+  assert.ok(Math.abs(fold.V - -1.1221573990658833) < 1e-8, `the fold's voltage ${fold.V}`);
+  near(r.points.at(-1).V, -2.035692620317808, 1e-10, 'back at I0, on the far leg');
+  // stable before it, one real mode growing after it (a real eigenvalue through zero there)
+  const [before, after] = fold.between;
+  for (let k = 0; k <= before; k++) assert.equal(r.points[k].growing, 0, `point ${k}`);
+  for (let k = after; k < r.points.length; k++) assert.ok(r.points[k].growing >= 1 && r.points[k].stability.real >= 1, `point ${k}`);
+  assert.equal(fold.direction, 1, 'a real mode grows past it');
+  // its ideal solution: the layer holds Cl⁻ at 25 M at the fold on this grid (37 M at hmin/16),
+  // which only ideal statistics allow: 2.0's only ones today (ROADMAP, Wave 2C: non-ideal statistics)
+  const vm = compile(feSpec({ V: fold.V })), sol = solution(vm, solve(vm, null).state), mat = vm.spec.materials[vm.spec.regions[1].material], i = vm.spec.speciesIndex.get('Cl-'), RT = Rg * 300;
+  const cl = sol.mu['Cl-'].map((mu, k) => (Number.isFinite(mu) ? mat.cRef[i] * Math.exp((mu + F * sol.phi[k] - mat.mu0[i]) / RT) : 0));
+  assert.ok(Math.max(...cl) > 20e3, `the layer's Cl⁻ at ${Math.max(...cl)} mol/m³`);
+});
+
+test('the fold converges as the grid refines, 2.0 and 1.26 alike on each (hmin/4)', () => {
+  const { fold } = trace({ gridScale: 0.25 });
+  near(fold.I, -90.63487120592005, 1e-10, 'hmin/4: 1.26\'s −90.63487120592005');
+  assert.ok(Math.abs(fold.V - -1.130907990085411) < 1e-8, `hmin/4: the fold's V ${fold.V}`);
+});
+
+test('mirror and permutation of the cell: driven at its left electrode, and its species reversed, the same fold', () => {
+  const base = trace().fold;
+  for (const opts of [{ mirrored: true }, { permuted: true }]) {
+    const { fold } = trace(opts);
+    near(fold.I, base.I, 1e-8, `${JSON.stringify(opts)}: fold I`);
+    assert.ok(Math.abs(fold.V - base.V) < 1e-7, `${JSON.stringify(opts)}: fold V ${fold.V} vs ${base.V}`);
+  }
+});
+
+test('the cell through every driver at I0 on its stable leg: impedance, advance, and the consistency harness with its voltage-held twin', () => {
+  const m = compile(feSpec({ I: I0 })), s = solve(m, null).state, V = solution(m, s).terminals.right.V;
+  const vm = compile(feSpec({ V })), vs = solve(vm, null).state;
+  near(solution(vm, vs).terminals.right.current, I0, 1e-9, 'the voltage-held cell at the V it settles to: the same current');
+  // Z at the held current = 1/Y at the held voltage, at the same state
+  const omegas = [0, 1, 1e3, 1e6], zi = impedance(m, s, { terminals: ['right'], omegas }), zv = impedance(vm, vs, { terminals: ['right'], omegas });
+  assert.ok(zi.ok && zv.ok, JSON.stringify([...zi.points, ...zv.points].map((p) => p.reason).filter(Boolean)));
+  for (let q = 0; q < omegas.length; q++) {
+    near(zi.Z.re[q], zv.Z.re[q], 1e-8, `ω ${omegas[q]}: Re Z`);
+    assert.ok(Math.abs(zi.Z.im[q] - zv.Z.im[q]) <= 1e-8 * Math.hypot(zv.Z.re[q], zv.Z.im[q]), `ω ${omegas[q]}: Im Z`);
+  }
+  // a step in the held current, a jump: advance settles on the steady state there
+  const a = advance(m, s, { I: { right: -80 } }, { t1: 1 });
+  assert.ok(a.ok, a.reason);
+  const steady80 = solve(m, s, { I: { right: -80 } });
+  near(solution(m, a.state).terminals.right.V, solution(m, steady80.state).terminals.right.V, 1e-6, 'advance to the steady state at −80 A/m²');
+  near(a.state.terminals.right.current, -80, 1e-9, 'the held current, every step');
+  // the harness, held at the current (with its voltage-held twin) and held at the voltage
+  for (const [model, state, twin] of [[m, s, { model: vm, state: vs }], [vm, vs, undefined]]) {
+    const r = checkConsistency(model, state, { terminal: 'right', twin });
+    assert.ok(r.ok, r.checks.map((c) => `${c.name}: ${c.pass} ${c.error ?? ''} ${c.note ?? ''}`).join('\n'));
+    assert.ok(r.checks.filter((c) => c.pass === true).length >= 3, r.checks.map((c) => `${c.name}: ${c.pass} ${c.note ?? ''}`).join('\n'));
+  }
+});
+
+test('a jump beside a conductor\'s face: the metal\'s face node keeps its level (the electrolyte behind it would float), and the cell charges from there', () => {
+  // (before: every amount kept, nothing tied the electrolyte's φ̂ to the contact but the metal's
+  // ohmic link, a rate: a 1 mV jump's projection never converged)
+  const m = compile(cellDef(0.01)), s = solve(m, null);
+  const a = advance(m, s.state, { V: { right: 0.011 } }, { t1: 1e-6 });
+  assert.ok(a.ok, a.reason);
+  for (const imp of a.state.impulses ?? []) for (const x of Object.values(imp.terminals)) assert.equal(x.charge, 0, 'the metal\'s RC (~1e-14 s) is the first steps\', not an impulse');
+  const later = advance(m, a.state, { V: { right: 0.011 } }, { t1: 1e-3 }), steady = solve(m, s.state, { V: { right: 0.011 } });
+  assert.ok(later.ok && steady.ok);
+  near(charges(m, later.state).metalCharge[1], charges(m, steady.state).metalCharge[1], 1e-6, 'charged to the steady plate at 11 mV');
+});
