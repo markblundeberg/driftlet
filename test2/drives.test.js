@@ -468,6 +468,38 @@ test('a gate held at a current: its plate\'s charge, a pinned contact\'s Gauss r
   for (let q = 0; q < omegas.length; q++) cnear([zi.Z.re[q], zi.Z.im[q]], [zv.Z.re[q], zv.Z.im[q]], 1e-10, `ω ${omegas[q]}: Z at held I`);
 });
 
+test('stability at a held current lists both modes of a pair the current makes, in order: the charged well at B = 12 and B = 16', () => {
+  // A mode weakly coupled to the terminal, nearly degenerate with a coupled one: held at a current
+  // they repel into a pair (B = 12 at 0.2 V: −5670361.59 and −5670494.81, 2.3e-5 apart, either side
+  // of the voltage-held pole at −5670422.7). With modes: 6 the default search returned −5670494.81
+  // and then −5771544.12, the slower −5670361.59 missed between them, ok (the drives' cold review,
+  // finding 5): its list reached past every converged window. Truth: a search shifted to the pair,
+  // its basis 64; and at B = 12, the voltage-held Y changing sign around each (impedance, no search).
+  for (const [B, brackets] of [[12, [[-5670370, -5670350], [-5670550, -5670450]]], [16, null]]) {
+    const def = fx.chargedWell(B), heldV = steady(def, { V: { right: 0.2 } });
+    const heldI = steady(drive(def, 'right', { I: heldV.sol.terminals.right.current }));
+    const r = stability(heldI.m, heldI.s, { modes: 6 });
+    assert.ok(r.ok, r.reason);
+    assert.equal(r.modes.length, 6);
+    for (let i = 1; i < 6; i++) assert.ok(r.modes[i].lambda.re <= r.modes[i - 1].lambda.re, `B = ${B}: in order at ${i}`);
+    const [a, b] = [r.modes[4], r.modes[5]];
+    const mid = 0.5 * (a.lambda.re + b.lambda.re), ref = stability(heldI.m, heldI.s, { modes: 8, shifts: [0, mid], dimension: 64 });
+    assert.ok(ref.ok, ref.reason);
+    const pair = ref.modes.map((m) => m.lambda.re).filter((x) => Math.abs(x - mid) < 1e-4 * Math.abs(mid)).sort((x, y) => y - x);
+    assert.equal(pair.length, 2, `B = ${B}: the shifted search's pair: ${ref.modes.map((m) => m.lambda.re)}`);
+    near(a.lambda.re, pair[0], 1e-9, `B = ${B}: the pair's slower`);
+    near(b.lambda.re, pair[1], 1e-9, `B = ${B}: the pair's faster`);
+    assert.ok(Math.abs(a.lambda.re - b.lambda.re) < 1e-4 * Math.abs(a.lambda.re), `B = ${B}: a pair (${a.lambda.re}, ${b.lambda.re})`);
+    if (brackets) {
+      for (const [[lo, hi], mode] of brackets.map((x, k) => [x, [a, b][k]])) {
+        const y = impedance(heldV.m, heldV.s, { terminals: ['right'], rates: [lo, hi] });
+        assert.ok(y.ok && y.Y.re[0] * y.Y.re[1] < 0, `B = ${B}: the voltage-held Y changes sign on [${lo}, ${hi}]`);
+        assert.ok(mode.lambda.re > lo && mode.lambda.re < hi, `B = ${B}: ${mode.lambda.re} in [${lo}, ${hi}]`);
+      }
+    }
+  }
+});
+
 test('the consistency harness under a held current and through a resistance, with the voltage-held twin', () => {
   for (const [name, def, side] of [['diode', fx.diode({ Va: 0.3 }), 'left'], ['resistor', fx.resistor({ V: 0.01 }), 'right']]) {
     const vm = compile(def), vs = solve(vm, null).state, I = solution(vm, vs).terminals[side].current;
