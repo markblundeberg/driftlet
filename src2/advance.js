@@ -4,8 +4,9 @@
 // drive(time, side) samples it ('left' on arrival at a breakpoint, 'right' otherwise).
 //
 // method: 'bdf2' (default) or 'be'. BDF2 starts with BE and uses ratios up to 2. With step
-// supplied the driver takes fixed, clipped steps (a failed solve is refused). Otherwise the
-// endpoint error is estimated against two half steps in the same time formula. The norm
+// supplied the driver takes fixed, clipped steps. A stalled fixed solve retries from its
+// accepted sample if a weak island can be resolved by summing its balance rows. Adaptive
+// stepping estimates endpoint error against two half steps in the same time formula. The norm
 // includes storage, potentials and regular terminal currents, with scales rtol, atol (thermal
 // units), amountAtol (mol/m²), currentAtol (A/m²). Rejected trials keep the accepted history.
 // Declare drive kinks and interior jumps in breakpoints. For narrower smooth signals supply a
@@ -214,7 +215,14 @@ export function advance(model, state, drive = {}, options = {}) {
     out.u.set(start.u);
     out.uLo.set(start.uLo);
     eqn.use(start, previous, h, last);
-    return project(eqn, out);
+    const why = project(eqn, out);
+    if (!fixed || !/^Newton (stalled|exceeded)\b/.test(why ?? '')) return why;
+    out.u.set(start.u); out.uLo.set(start.uLo);
+    evaluate(model, out.u, out.uLo, out.V, out.ws);
+    const island = eqn.islandEquation(out.ws);
+    if (!island) return why;
+    diagnostics.islandRetries = (diagnostics.islandRetries ?? 0) + 1;
+    return stepNewton(model, opts, diagnostics, island.size)(island, out) ? why : null;
   }
 
   let currentLimited = false;

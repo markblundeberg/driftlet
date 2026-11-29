@@ -15,12 +15,12 @@ export function sample(model) {
   };
 }
 
-export function stepNewton(model, opts, diagnostics) {
+export function stepNewton(model, opts, diagnostics, equationSize = model.layout.n) {
   const L = model.layout;
   const n = L.n, trial = sample(model);
   const potential = Uint8Array.from(L.kind, (k) => Number(k === 'phi' || k === 'level'));
-  const rhs = new Float64Array(n), atol = new Float64Array(n), delta = new Float64Array(n);
-  const other = new Float64Array(n), next = new Float64Array(n), limit = new Float64Array(n);
+  const rhs = new Float64Array(equationSize), atol = new Float64Array(equationSize), delta = new Float64Array(equationSize);
+  const other = new Float64Array(equationSize), next = new Float64Array(equationSize), limit = new Float64Array(equationSize);
   const solveOptions = { atol, rtol: 1e-13, xtol: Infinity };
   const factorOptions = { probe: false };
 
@@ -31,12 +31,13 @@ export function stepNewton(model, opts, diagnostics) {
   }
 
   let worstRow = 0;
+  const rowName = eqn => eqn.rowName?.(worstRow) ?? L.keys[worstRow];
   function measure(eqn, x, out, floors) {
     evaluate(model, x.u, x.uLo, x.V, x.ws);
     if (!x.ws.amount.every(Number.isFinite) || !x.ws.rate.every(Number.isFinite)) return Infinity;
     eqn.residual(x);
     let worst = 0;
-    for (let r = 0; r < n; r++) {
+    for (let r = 0; r < equationSize; r++) {
       const f = eqn.F[r], scale = eqn.scale[r], sens = eqn.sensitivity[r];
       const tolerance = Number.MIN_VALUE + rowFloor(scale, sens, opts.rowTol, opts.levelTol);
       if (!Number.isFinite(f) || !Number.isFinite(tolerance)) return Infinity;
@@ -44,6 +45,17 @@ export function stepNewton(model, opts, diagnostics) {
       out[r] = -f;
       const ratio = Math.abs(f) / tolerance;
       if (ratio > worst) { worst = ratio; worstRow = r; }
+    }
+    // Replacing a physical row changes the linear system, not its
+    // certification. Still require that row to pass its original floor.
+    if (eqn.replaced) {
+      const { rows, F, scale, sensitivity } = eqn.replaced;
+      for (const r of rows) {
+        const tolerance = Number.MIN_VALUE + rowFloor(scale[r], sensitivity[r], opts.rowTol, opts.levelTol);
+        if (!Number.isFinite(F[r]) || !Number.isFinite(tolerance)) return Infinity;
+        const ratio = Math.abs(F[r]) / tolerance;
+        if (ratio > worst) { worst = ratio; worstRow = r; }
+      }
     }
     return worst;
   }
@@ -66,7 +78,7 @@ export function stepNewton(model, opts, diagnostics) {
         diagnostics.factorizations++;
         const report = op.solve(rhs, delta, solveOptions);
         diagnostics.iterations++;
-        if (!report.ok) return `linear correction ${report.reason} at ${L.keys[worstRow]} (backward error ${report.backward})`;
+        if (!report.ok) return `linear correction ${report.reason} at ${rowName(eqn)} (backward error ${report.backward})`;
       } catch (error) {
         return `the step matrix: ${error.message}`;
       }
@@ -102,8 +114,8 @@ export function stepNewton(model, opts, diagnostics) {
         previous = measure(eqn, x, rhs, atol);
         break;
       }
-      if (!accepted) return `Newton stalled at ${L.keys[worstRow]}`;
+      if (!accepted) return `Newton stalled at ${rowName(eqn)}`;
     }
-    return `Newton exceeded ${opts.maxIterations} iterations at ${L.keys[worstRow]}`;
+    return `Newton exceeded ${opts.maxIterations} iterations at ${rowName(eqn)}`;
   };
 }

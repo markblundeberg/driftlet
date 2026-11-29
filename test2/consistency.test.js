@@ -1,8 +1,7 @@
 // The four drivers against each other (test2/consistency.js) on the slice's devices. Binding now:
 // Y(0) from impedance = the slope of fresh steady solves = branch's dI/dV, and every conserved
 // amount fixed along branch and advance, and stability's leading λ against advance carrying a kick
-// along the mode, projected with the mode's left vector (each to about 3e-7 of λ). The MOS
-// capacitor's kick is refused by fixed-step advance ("Newton stalled"): a skip with its reason.
+// along the mode, projected with the mode's left vector.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
@@ -42,7 +41,12 @@ for (const [name, def] of [['salt cell', fx.salt()], ['isomer cell', fx.isomers(
   });
 }
 
-test('every skip says why', () => {
+test('drivers agree on the MOS capacitor: blocked DC and the inversion-layer decay', () => {
   const r = run(sf.mos(0.8));
+  assert.ok(r.ok, show(r));
+  assert.ok(byName(r, 'Y(0) vs fresh solves')?.value === 0, 'a MOS capacitor has no DC admittance');
+  for (const c of ['Y(0) vs fresh solves', 'Y(0) vs branch', 'decay vs advance']) {
+    assert.equal(byName(r, c)?.pass, true, `${c} must run and pass:\n${show(r)}`);
+  }
   for (const c of r.checks) if (c.pass === null) assert.ok(typeof c.note === 'string' && c.note.length > 10, `${c.name} skipped without a reason`);
 });
