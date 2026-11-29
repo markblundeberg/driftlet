@@ -42,7 +42,13 @@
 // its level, so their floor (its drift and level reach) vanishes while the rate keeps a
 // second-order residue (½·r″·stepTol², 1.4e-23 of 1.4e-23 mol/(m²·s) on the switch), and the
 // fold's critical mode, at λ = 0, can't be told from a frozen one. A located fold's point is
-// always 'arclength'. Each point carries the terminals' V and current (A/m², positive into the
+// always 'arclength'. A point's state carries errorBound (steady.js's promise of its distance from
+// the root, which stability's error bars read): newton's where its own finish bounds it; else, at a
+// corrected point, the corrector's, 2·stepTol (its last correction below stepTol on the bordered
+// system that carries the islands' rows, regular there, read to first order: the corrector's
+// contraction is not judged, as solve's is); at the start, the start's own; and at a landing (newton
+// from a guess between two points) newton's refined by steady.js's bounded(), as solve's results are.
+// Each point carries the terminals' V and current (A/m², positive into the
 // device), dV/ds and dI/ds along the tangent (dI from the readback stencils with their drive
 // parts), dI/dV = (dI/ds)/(dV/ds) (A/(V·m²): at a held voltage the DC admittance, impedance's
 // Y(0)), its stability mark and, with states, its state.
@@ -131,7 +137,7 @@ import { form } from './forms.js';
 import { evaluate, workspace } from './assemble.js';
 import { addToState } from './kernels/state.js';
 import { addTerm } from './kernels/sum.js';
-import { lawsOf, floors, newton, identitiesAt } from './steady.js';
+import { lawsOf, floors, newton, bounded, identitiesAt, BOUND } from './steady.js';
 import { stateFacts } from './facts.js';
 import { islandsOf, islandBorder, factorPencil, steadyLinearization } from './linear-analysis.js';
 import { stability as stabilityAt } from './stability.js';
@@ -447,10 +453,17 @@ export function branch(model, state, options = {}) {
 
   // --- certification at fixed drive: Newton's own test and identities (steady.js), from here
   const controlsAt = (p) => model.controlsOf(Float64Array.from(state.driveSample, (v, j) => (j === t ? p : v)));
-  function certify(u, uLo, p) {
+  // (bound: the errorBound the point carries where newton's own finish doesn't bound it, as at a
+  // corrected point on an island device, whose newton is one correction on plain rows: the
+  // corrector's, or the start's own. A landing, newton from an interpolated guess, has none, and
+  // takes solve's refinement instead: steady.js's bounded)
+  function certify(u, uLo, p, bound) {
     diagnostics.certifications++;
-    const r = newton(model, { u, uLo, targets, time: state.time }, controlsAt(p), { rtol: opts.rtol, atolRT: opts.atolRT, lawTol: opts.lawTol, stepTol: opts.stepTol });
-    return r.ok ? { state: r.state, iterations: r.diagnostics.iterations } : { reason: r.reason };
+    const c = controlsAt(p), o = { rtol: opts.rtol, atolRT: opts.atolRT, lawTol: opts.lawTol, stepTol: opts.stepTol };
+    let r = newton(model, { u, uLo, targets, time: state.time }, c, o);
+    if (r.ok && bound === undefined) r = bounded(model, r, c, o);
+    if (!r.ok) return { reason: r.reason };
+    return { state: r.state.errorBound || bound === undefined ? r.state : { ...r.state, errorBound: bound }, iterations: r.diagnostics.iterations };
   }
 
   // --- the tangent at a point: the bordered solve with the previous tangent as the border's row
@@ -594,7 +607,7 @@ export function branch(model, state, options = {}) {
   });
 
   // --- the start
-  const cert0 = certify(Float64Array.from(state.u), Float64Array.from(state.uLo), p0);
+  const cert0 = certify(Float64Array.from(state.u), Float64Array.from(state.uLo), p0, state.errorBound);
   if (cert0.reason) return refuse(`the start isn't certified steady at its drive: ${cert0.reason}`);
   const eP = new Float64Array(n);
   let A = makePoint(cert0, eP, direction);
@@ -614,7 +627,7 @@ export function branch(model, state, options = {}) {
   function pointOn(base, sigma, guess, fixed = true) {
     const c = correct(guess.u, guess.uLo, guess.p, base.tau, base.tauP, base, sigma);
     if (c.reason) return { reason: c.reason };
-    let cert = fixed ? certify(c.u, c.uLo, c.p) : null, fixedReason = null;
+    let cert = fixed ? certify(c.u, c.uLo, c.p, BOUND * opts.stepTol) : null, fixedReason = null;
     if (cert && cert.reason) { fixedReason = cert.reason; cert = null; }
     if (cert) {
       const P = makePoint(cert, base.tau, base.tauP);
@@ -632,7 +645,7 @@ export function branch(model, state, options = {}) {
       if (again.reason || again.iterations > 0) return { reason: `the corrector's certificate: a second pass at the point ${again.reason ? `failed: ${again.reason}` : `moved it (${again.iterations} iterations)`}` };
       c.identities = again.identities;
     }
-    const st = { modelKey: model.key, u: c.u, uLo: c.uLo, targets: Float64Array.from(targets), status: 'steady', certified: 'arclength', stepTolerance: opts.stepTol, driveSample: Float64Array.from(state.driveSample).fill(c.p, t, t + 1), controls: controlsAt(c.p) };
+    const st = { modelKey: model.key, u: c.u, uLo: c.uLo, targets: Float64Array.from(targets), status: 'steady', certified: 'arclength', errorBound: BOUND * opts.stepTol, driveSample: Float64Array.from(state.driveSample).fill(c.p, t, t + 1), controls: controlsAt(c.p) };
     const P = makePoint({ state: st }, base.tau, base.tauP);
     if (P.reason) return P;
     const verdict = arclengthCertificate({ identities: c.identities, fixedReason, tauP: P.tauP, tauRef: tauScale, foldTau: opts.foldTau, foldAhead: (base.foldAhead !== undefined && base.foldAhead < 8 * sigma) || sinceFold < 8, sample: !fixed });

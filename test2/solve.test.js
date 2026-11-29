@@ -865,11 +865,13 @@ test('two slow reactions beside a fast one are judged together (the cold review\
     bulkReactions: [{ equation: 'A = B', kf: { film: k1 } }, { equation: 'A = C', kf: { film: k1 } }, { equation: 'B = C', kf: { film: k2 } }],
     contacts: { left: held(-5), right: held(-7) } });
   const want = Math.log((Math.exp(-5) + Math.exp(-7)) / 2);
-  for (const [k1, k2] of [[1e-24, 1], [1e-24, 1e3], [1e-18, 1], [1e-18, 1e6], [1e-14, 1e12]]) {
+  // each cell's verdict pinned: with B ⇌ C at 1 the island retry's rows can't separate the pair,
+  // and the slow test refuses; faster, the retry answers (the stop review, finding 3)
+  for (const [k1, k2, answered] of [[1e-24, 1, false], [1e-24, 1e3, true], [1e-18, 1, false], [1e-18, 1e6, true], [1e-14, 1e12, true]]) {
     const model = compile(def(k1, k2)), r = solve(model, null, {});
-    if (k1 === 1e-24 && k2 === 1e3) assert.ok(r.ok, r.reason);
+    assert.equal(r.ok, answered, `(${k1}, ${k2}): ${r.reason ?? 'answered'}`);
     if (!r.ok) {
-      assert.match(r.reason, /don't come to rest together|doesn't (balance|come to rest)|singular|could not be solved/, `(${k1}, ${k2}): ${r.reason}`);
+      assert.match(r.reason, /don't come to rest together/, `(${k1}, ${k2}): ${r.reason}`);
       continue;
     }
     const s = solution(model, r.state);
@@ -901,10 +903,13 @@ test('a reaction slow in one film and fast in another: its slow mode judged wher
       bulkReactions: [['A = B', k1, k3], ['A = C', k1, k3], ['B = C', k2, k2]].map(([equation, a, b]) => ({ equation, kf: { film1: a, film3: b } })),
       contacts: { left: held(-5), right: held(-7) } };
   };
-  for (const [k1, k2, k3] of [[1e-24, 1, 1e4], [1e-30, 1e3, 1e8], [1e-18, 1e-3, 1e2]]) {
+  for (const [k1, k2, k3, answered] of [[1e-24, 1, 1e4, false], [1e-30, 1e3, 1e8, true], [1e-18, 1e-3, 1e2, true]]) {
     const model = compile(dev(k1, k2, k3)), r = solve(model, null, {});
-    if (k1 === 1e-30) assert.ok(r.ok, r.reason);
-    if (!r.ok) continue;
+    assert.equal(r.ok, answered, `(${k1}, ${k2}, ${k3}): ${r.reason ?? 'answered'}`);
+    if (!r.ok) {
+      assert.match(r.reason, /don't come to rest together/, `(${k1}, ${k2}, ${k3}): ${r.reason}`);
+      continue;
+    }
     const { regionEnd, vol } = model.spec.grid, s = solution(model, r.state);
     let activity = 0, volume = 0;
     for (let k = 0; k <= regionEnd[0]; k++) {

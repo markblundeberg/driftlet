@@ -674,7 +674,15 @@ one when this list is worth it.
   48 such cells at 60 RT, as on ad76201's steady.js); a start elsewhere gives a second "steady"
   state at the same controls. The fix is to split stretches at slow transfers (a stretch a pool of
   sub-stretches by the same union-find, the transfers as classes). Reproduction:
-  test2/solve.test.js, "a slow mode behind a barrier" (a todo test).
+  test2/solve.test.js, "a slow mode behind a barrier" (a todo test). Since the stop's second
+  round (29 Nov) such a state is no longer silent: its finish was on plain rows beside an island,
+  the refinement on island rows refuses, and the result says `unbounded` with no `errorBound`
+  (11 of the 22 ok-and-wrong cells of the review's s4 family; the other 11 the refinement now
+  answers right). It is still ok, not refused.
+- **src2 steady: what `errorBound` can't see.** A level a factor that failed its probe misses
+  where `islandsOf` finds no island, under a quadratic finish: no test of the correction sees it,
+  only the identities. None seen in test2 or the review's families; a probe-failed, island-free
+  finish (8 of test2's solves) could be refined the same way at one factorization each.
 
 ### The shape: simpler and harder to break
 

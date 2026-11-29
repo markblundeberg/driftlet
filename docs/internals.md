@@ -179,11 +179,20 @@ side uses only channels with a net transfer across the island boundary. This res
 the floating level even when the internal balance rows span many more digits than its
 leaks. The Newton damping, physical row tolerances and final identities still apply.
 `stepTol` limits the largest potential correction in thermal units before the final
-polish. At the requested drive, `solve` estimates the geometric tail after the
-polish from two successive full-step contractions. If the estimate exceeds
-`stepTol`, it tries a tighter solve from the certified point with island rows
-where available. The original certified point is retained if refinement fails.
-The checks measure local progress and do not give a uniform bound on state error.
+polish. What an ok result promises is `state.errorBound`, 2·`stepTol`: every potential
+within it of the steady state. It is given when the last correction was solved on rows that
+see every island's level (island rows, or no island at the state) and the finish was
+quadratic: the last full step contracted by 1e-2 or less, or the correction is under 1e-3 of
+`stepTol`, or it is a single correction on a factor that passed its probe. Otherwise
+`diagnostics.unbounded` names the reason and the state carries no bound. `solve` then runs
+Newton again from the certified point on island rows where it has islands, to a correction
+of 1e-3 of `stepTol`, with every check, and returns that state if it certifies
+(`diagnostics.refinement`), else the first with the reason. `newton()` judges its finish
+and doesn't refine. The bound is an a posteriori estimate of a contracting iteration, not a
+proof, and it can't see a level that a factor which failed its probe misses where no island
+is found. `stabilityError` reads `errorBound` and nothing else; a state without one gets an
+unbounded state term. Branch's corrected points carry their corrector's bound, and its
+landings are refined as `solve`'s results are.
 Inside any Newton run, a refused direction (a factor the operator refuses, or a refined solve
 that doesn't come back ok) at a state with islands is retried on the same island rows, and
 the run keeps them to its end (`diagnostics.islandRows`). An equilibrium has no ramp, so this

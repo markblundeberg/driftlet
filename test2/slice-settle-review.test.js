@@ -162,9 +162,9 @@ test('review N7: an answered slow reaction balances at its original rate', () =>
     bulkReactions: [{ equation: 'A = B', kf: { film: k1 } }, ...(k2 > 0 ? [{ equation: 'B = C', kf: { film: k2 } }] : [])],
     contacts: { left: { V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: -5 * RT } } }, right: { V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: -7 * RT } } } } });
   const want = Math.log((Math.exp(-5) + Math.exp(-7)) / 2);
-  for (const k2 of [0, 1, 1e3]) {
+  for (const [k2, answered] of [[0, true], [1, false], [1e3, true]]) {
     const model = compile(def(1e-18, k2)), r = solve(model, null, {});
-    if (k2 === 0) assert.ok(r.ok, r.reason);
+    assert.equal(r.ok, answered, `k₂ ${k2}: ${r.reason ?? 'answered'}`);
     if (!r.ok) {
       assert.match(r.reason, /doesn't (balance|come to rest)/, `k₂ ${k2}: ${r.reason}`);
       continue;
