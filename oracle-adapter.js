@@ -14,13 +14,17 @@
 //               keeps the state where the layout and grid are the same (its held amounts with
 //               it: a warm start, slot by slot), else drops it, and refuses where a solved
 //               device's held amounts would have to be carried onto a new layout;
-//   anything else (step, advance, impedance, stability, branch) is refused: not in the slice.
+//   step(dt) / advance(t1) run the transient driver for held voltages. A drive-only set retains
+//               the previously accepted sample. Time budgets, traces and regrid carry are
+//               outside this adapter's transient subset.
+//   impedance, stability and branch are refused.
 // After a refused call that would have changed 1.x's device, the rest of the scenario is refused
 // ("not run"), so no later call compares two different devices.
 // Every result carries context { temperature, currentArea: 1 } (planar only) and the checks the
-// self-check reads (grossCurrent, equilibrium, transient: false).
+// self-check reads, including the accepted step's length on a transient.
 import { compile } from './src2/compile.js';
 import { solve } from './src2/steady.js';
+import { advance } from './src2/advance.js';
 import { coldStart } from './src2/start.js';
 import { solution } from './src2/readout.js';
 import { FARADAY } from './src2/constants.js';
@@ -41,7 +45,7 @@ const withoutV = (def) => ({ ...def, contacts: Object.fromEntries(['left', 'righ
 const refused = (message) => ({ status: 'refused', message, warnings: [] });
 
 export function create(definition) {
-  return { def: definition, model: compile(definition), state: null, solved: false };
+  return { def: definition, model: compile(definition), state: null, solved: false, time: 0 };
 }
 
 function controlsOf(device) {
@@ -69,15 +73,19 @@ function conservation(device, sol) {
       const fed = [...stretchIds].some((s) => drive.reached[s]);
       const reactive = spec.reactions.some((rx) => rx.nu.some((p) => p.i === i) && spec.regions.slice(r0, r + 1).some((reg) => rx.kf[reg.material] > 0));
       const connected = fed || !inLaw;
-      let reference = amount;
-      if (!connected) {
+      let reference = device.references?.[out.length] ?? amount;
+      if (!device.references && !connected && device.seeded) {
         reference = 0;
         for (const s of stretchIds) reference += device.seeded?.[s] ?? NaN;
       }
+      // On a nonreactive stretch the audited change in its particle amount is the
+      // integrated exchange, including storage at its held boxes.
+      const intake = connected && !reactive ? amount - reference : 0;
       const scale = Math.max(Math.abs(reference), Math.abs(amount), 1e-300);
       out.push({
         species: sp.name, regions: [r0, r], spectator: !connected && !reactive, connected, reactive,
-        amount, reference, intake: 0, drift: reactive ? NaN : (amount - reference) / scale,
+        amount, reference, ...(!(connected && reactive && device.state?.status === 'stepped') && { intake }),
+        drift: reactive ? NaN : (amount - reference - intake) / scale,
       });
       r++;
     }
@@ -101,17 +109,24 @@ function equilibrium(device, sol, state) {
   });
 }
 
-function readout(device, state, steady) {
+function readout(device, state, steady, transient = false, done) {
   const { model } = device, sol = solution(model, state);
   const L = model.layout, ws = sol.workspace;
-  let charge = 0, gross = 0;
+  let charge = 0, gross = 0, chargeScale = 0;
   // the device's net charge: its stores', not a terminal plate's
-  for (const st of L.stores) if (st.gauss >= 0 && st.terminal < 0) charge += FARADAY * st.charge * ws.amount[st.index];
+  for (const st of L.stores) {
+    if (st.gauss < 0) continue;
+    const q = FARADAY * st.charge * ws.amount[st.index];
+    chargeScale += Math.abs(q);
+    if (st.terminal < 0) charge += q;
+  }
+  for (const c of L.channels) if (c.carries === 'charge') chargeScale += FARADAY * Math.abs(c.slot < 0 ? ws.rate[c.index] : state.u[c.slot]);
   // each held box's supply, read back from its own balance
   for (const rb of L.readbacks) if (rb.kind === 'supply') gross += Math.abs(FARADAY * rb.gauge * ws.R[rb.index - L.n]);
   const V = Object.fromEntries(Object.entries(sol.terminals).map(([k, t]) => [k, t.V]));
   const data = {
-    x: sol.x, region: sol.region, phi: sol.phi, mu: sol.mu, time: 0, steady,
+    x: sol.x, region: sol.region, phi: sol.phi, mu: sol.mu, time: state.time ?? device.time, steady,
+    ...(done !== undefined && { done }),
     terminalVoltage: V.right - V.left, charge,
     // (1.x's shape: each terminal's V and current; src2's terminal charge is not a 1.x readout)
     terminals: Object.fromEntries(Object.entries(sol.terminals).map(([k, t]) => [k, { V: t.V, current: t.current }])),
@@ -120,7 +135,8 @@ function readout(device, state, steady) {
   return {
     status: 'ok', data: { state: data }, warnings: [],
     context: { temperature: model.T, currentArea: 1 },
-    checks: { grossCurrent: gross, equilibrium: steady && equilibrium(device, sol, data), transient: false },
+    checks: { grossCurrent: gross, chargeScale, equilibrium: steady && equilibrium(device, sol, data), transient,
+      ...(transient && { dt: state.lastStep }) },
   };
 }
 
@@ -131,10 +147,53 @@ function doSolve(device) {
   device.seeded ??= coldStart(device.model, Vhat(device)).seeded; // (a closed stretch's c0 amount, its reference)
   const result = solve(device.model, device.state, controls);
   if (!result.ok) return refused(`solve did not converge: ${result.reason}`);
-  device.state = result.state;
+  device.state = { ...result.state, time: device.time };
   device.solved = true;
+  device.pendingCarry = false;
+  device.references = null;
   device.steadyAt = JSON.stringify(controls);
-  return readout(device, result.state, true);
+  return readout(device, device.state, true);
+}
+
+function doTime(device, kind, [end, opts = {}]) {
+  if (device.pendingCarry) return refused(`${kind}: transient carry across a changed definition is not in the 2.0 slice`);
+  const step = kind === 'step';
+  const allowed = step ? ['method'] : ['method', 'tol', 'dt0', 'dtMax', 'maxSteps', 'budgetMs', 'probes'];
+  if (opts === null || typeof opts !== 'object' || Object.keys(opts).some((key) => !allowed.includes(key))) {
+    return refused(`${kind}: invalid time options`);
+  }
+  if ((opts.budgetMs !== undefined && opts.budgetMs !== Infinity) || opts.probes !== undefined) {
+    return refused(`${kind}: wall-time budgets and traces are not in the 2.0 slice`);
+  }
+  if (typeof end !== 'number' || (step && (end < 0 || end === Infinity)) || end === Infinity) return refused(`${kind}: invalid time`);
+  const t0 = device.time;
+  const t1 = step ? t0 + end : end;
+  const controls = controlsOf(device);
+  let base = device.state;
+  if (!base) {
+    const start = advance(device.model, null, {}, { t1: t0 });
+    if (!start.ok) return refused(`${kind}: ${start.reason}`);
+    base = start.state;
+  }
+  const noStep = !(t1 > t0) || opts.maxSteps === 0;
+  const options = {
+    t0, t1: noStep ? t0 : t1, method: opts.method ?? (step ? 'be' : 'bdf2'),
+    ...(step && !noStep && { step: end }),
+    ...(opts.tol !== undefined && { rtol: opts.tol }),
+    ...(opts.dt0 !== undefined && { initialStep: opts.dt0 }),
+    ...(opts.dtMax !== undefined && { maxStep: opts.dtMax }),
+    ...(opts.maxSteps > 0 && { maxAttempts: opts.maxSteps }),
+  };
+  const result = advance(device.model, base, controls, options);
+  if (!result.ok) return refused(`${kind} failed in the 2.0 slice: ${result.reason}`);
+  if (!noStep) {
+    device.references ??= conservation(device, solution(device.model, base)).map((s) => s.amount);
+    device.state = result.state;
+    device.time = result.state.time;
+    device.solved = true;
+    device.steadyAt = null;
+  }
+  return readout(device, result.state, noStep && result.state.status === 'steady', !noStep, step ? undefined : true);
 }
 
 function doSet(device, patch) {
@@ -171,6 +230,8 @@ function doSet(device, patch) {
   }
   device.def = def;
   device.model = model;
+  device.pendingCarry = !!device.state || device.pendingCarry;
+  device.references = null;
   // the same slots: the state carries over slot by slot (its key the new model's), its laws'
   // targets with it, as 1.x's rebuild carries a solved state's held amounts
   if (keep) device.state = { ...device.state, modelKey: model.key, carried: true };
@@ -199,6 +260,7 @@ export function call(device, kind, args) {
 function run(device, kind, args) {
   try {
     if (kind === 'solve') return doSolve(device);
+    if (kind === 'step' || kind === 'advance') return doTime(device, kind, args);
     if (kind === 'solution') {
       // a solved state is steady at the drive it was solved at; after a new drive it is only a state
       // (slot by slot, a carried state is a warm start; 1.x carries by meaning, which isn't in the slice)
