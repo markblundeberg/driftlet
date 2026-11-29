@@ -1,0 +1,465 @@
+// Small signal about a certified steady state: the admittance Y(ω) of the held terminals, and the
+// impedance Z(ω) = 1/Y at one of them, on the pencil J + iω·M of the one assembler (assemble.js).
+//
+// impedance(model, state, { terminals = ['right'], omegas, ...options })
+//   → { ok, omega, terminals, Y: { re, im }, currents: { re, im }, Z?: { re, im }, points,
+//       diagnostics } | { ok: false, reason }
+//
+// The state is a steady state Newton certified (steady.js: status 'steady', this model's), and is
+// checked again here: evaluated at its drive sample, every row within Newton's own floor (a row of
+// a conserved stretch within its stretch's summed floors, since the row a law replaced telescopes).
+// The drives are frozen there. Every terminal is held at a voltage (the slice has no other drive):
+// each named one in turn is excited by a unit δV, the others at AC ground (δV = 0). omegas are
+// angular frequencies (rad/s), finite and ≥ 0; ω = 0 is the DC limit, on the fixed-amount manifold.
+//
+// The equations, at each ω, on the solved rows:
+//   (J + iωM)·δx + (∂F/∂V̂ + iω·∂S/∂V̂)·δV̂ = 0,        V̂ = V/V_T,
+// J and M bound from their own stencils (never a difference of two assemblies), and the drive's
+// columns from the same stencils' drive parts (layout.js): the perturbation enters through the held
+// levels' values and the plates' voltages, never through a multiplier. Each terminal's δV̂ is a
+// border unknown of the pencil, pinned by its own row (1 at the driven terminal, 0 elsewhere), so
+// that a stencil's drive part stays in its form: coef·(δη_1 − z·δV̂) is contracted as one
+// compensated difference (a forcing column moved to the right-hand side would sum a majority
+// conductance's terms in doubles and round away what passes: 3e-7 of a diode's current at 0.3 V,
+// its balance rows "satisfied" to 1e-32 of the rounded forcing). Each conserved combination
+// w of the drive's facts takes a balance row of its support, as in the steady solve, written as
+// its amount's change: wᵀM·δx = −wᵀ∂S/∂V̂·δV̂ (zero for a closed stretch's amount). That is the
+// same answer at every ω > 0, exactly: wᵀJ = 0 and wᵀ∂F/∂V̂ = 0 hold identically (the
+// combination is conserved by every column), so the replaced row is implied by the others and the
+// law. It also keeps the pencil regular as ω → 0, where without it a closed amount is an
+// eigenvalue of order iω (options.laws: false drops it, for a twin; then ω = 0 is refused).
+//
+// The current at terminal a, positive into the device, per volt of δV_b:
+//   δI_a = (F/V_T)·[ Σ over a's held boxes of z·(δR + iω·δSR) + iω·δQ_a ],
+// the derivative of the readback (readout.js): each held box's completed balance R with its
+// storage SR, and the terminal's charge Q (its plate stores and its boxes' Gauss readbacks), from
+// the readback stencils Jr, Mr, Mq and their drive-only twins, each term evaluated in difference
+// form: coef·(form·δx + drive·δV̂) as one compensated sum, δx with its low word (the solve's pair),
+// so that a level beside a held one keeps its digits.
+//
+// Readings. With two terminals, one at each end, every cut between neighbouring nodes carries the
+// same total current (conduction F·Σ z·δN plus displacement iω·F·δD, every channel crossing it):
+// Σ_i z_i·(each balance row) + iω·(Gauss row) is zero at every node. So the left terminal's
+// current is read at its readback, at minus the right one's, and at each cut, each from the same
+// channel slopes. Each reading's resolution is the same functional applied term by term in
+// absolute value to the solve's last correction (operator.js: the correction at the returned
+// iterate, its error estimate component by component), plus its rounding. The best-resolved
+// reading is reported (points[q].readAt), and every other must agree with it within ten times
+// their two resolutions. (A contact's own readback can be a difference of majority conductances
+// 1e17 times what passes, as through a heavily doped junction; the depletion region's cut reads
+// it.) With more terminals each is read at its readback alone.
+//
+// Each frequency is ok when its factor (probed: a singular pencil is refused, never solved) and
+// every column's solve converged, each current is resolved to currentTol of its size (or is an
+// exact zero: an open port at DC, whose readback is exactly iω·δQ = 0), and the readings agree.
+// Otherwise points[q] says why, and its Y, Z and currents are NaN: never a silent number.
+//
+// Outputs: omega (Float64Array); terminals (the driven ones' names); Y (k×k per ω, flat, index
+// (q·k + a)·k + b: S/m², δI_a per δV_b, a and b over the driven terminals); currents (every
+// terminal's, nt×k per ω, index (q·nt + a)·k + b); Z (one driven terminal: 1/Y, Ω·m²; a zero
+// admittance has Z = Infinity + 0i); points[q] = { omega, ok, reason?, readAt, resolution (each
+// driven column's largest, relative to its current), solve: { steps, backward, forward,
+// digitsLost } (the worst column's) }; diagnostics: { laws, readbacks (each column's readback
+// current at every terminal, the same layout as currents: the twin a Kirchhoff check reads),
+// factorizations, refinementSteps, exchanges }.
+//
+// Hooks, for profiles and tests: options.response({ q, omega, terminal, x, xLo, correction, pins })
+// after each column's solve (x + xLo the response per unit δV̂ of that terminal: the first n
+// entries the layout's slots, then each terminal's δV̂ from index pins; views of the call's own
+// work arrays, valid only inside the hook); options.trace({ q, omega, terminal, readings }) with
+// every reading of every current, its value and resolution.
+//
+// Cost: one complex factor per frequency (probed), one refined solve per driven terminal. All
+// work arrays are made at the call's start and reused for every frequency; the operator's factor
+// storage is the plan's, reused by every bind.
+import { compileOperator } from './operator.js';
+import { evaluate, workspace } from './assemble.js';
+import { form } from './forms.js';
+import { lawsOf, floors } from './steady.js';
+import { stateFacts } from './facts.js';
+import { addTerm } from './kernels/sum.js';
+import { FARADAY } from './constants.js';
+import { pairResolution } from './row-floor.js';
+
+const OPTIONS = {
+  terminals: ['right'], laws: true, probe: true, rtol: 1e-13, xtol: 1e-12, maxSteps: 8, currentTol: 1e-6,
+  // the steady state's check: Newton's own row test (steady.js)
+  stateRtol: 1e-11, stateAtolRT: 1e-13,
+};
+const EPS = Number.EPSILON;
+
+// (a + ib)/(c + id), Smith's scaling
+function cdiv(a, b, c, d, out) {
+  if (Math.abs(c) >= Math.abs(d)) {
+    const r = d / c, den = c + d * r;
+    out[0] = (a + b * r) / den; out[1] = (b - a * r) / den;
+  } else {
+    const r = c / d, den = c * r + d;
+    out[0] = (a * r + b) / den; out[1] = (b * r - a) / den;
+  }
+  return out;
+}
+
+function refuse(reason) {
+  return { ok: false, reason };
+}
+
+export function impedance(model, state, options = {}) {
+  const opts = { ...OPTIONS, ...options };
+  const L = model.layout, D = model.facts, { n } = L, nt = model.terminals.length;
+  // --- the request
+  const names = typeof opts.terminals === 'string' ? [opts.terminals] : opts.terminals;
+  if (!Array.isArray(names) || !names.length) return refuse('impedance: terminals must name at least one terminal');
+  const driven = [];
+  for (const name of names) {
+    const t = model.terminals.findIndex((term) => term.name === name);
+    if (t < 0) return refuse(`impedance: no terminal ${JSON.stringify(name)} (this device has ${model.terminals.map((term) => term.name).join(', ')})`);
+    if (driven.includes(t)) return refuse(`impedance: terminal ${name} is named twice`);
+    driven.push(t);
+  }
+  const k = driven.length;
+  const omegas = opts.omegas;
+  if (!(Array.isArray(omegas) || ArrayBuffer.isView(omegas)) || !omegas.length) return refuse('impedance: omegas must be a non-empty list of angular frequencies (rad/s)');
+  for (const w of omegas) if (!(typeof w === 'number' && Number.isFinite(w) && w >= 0)) return refuse(`impedance: an angular frequency must be finite and ≥ 0, got ${w}`);
+  for (const key of ['rtol', 'xtol', 'currentTol']) if (!(opts[key] >= 0 && opts[key] < Infinity)) return refuse(`impedance: ${key} must be finite and ≥ 0`);
+  if (!Number.isSafeInteger(opts.maxSteps) || opts.maxSteps < 0) return refuse('impedance: maxSteps must be an integer ≥ 0');
+
+  // --- the steady state
+  if (!state || state.modelKey !== model.key) return refuse('impedance: the state is not this model\'s');
+  if (state.status !== 'steady') return refuse(`impedance: the state must be a steady state Newton certified (status 'steady'; this one is ${JSON.stringify(state.status)})`);
+  if (!(state.u instanceof Float64Array && state.uLo instanceof Float64Array && state.u.length === n && state.uLo.length === n)) return refuse('impedance: the state\'s unknowns don\'t match the model');
+  if (!(state.driveSample instanceof Float64Array) || state.driveSample.length !== nt || !state.driveSample.every(Number.isFinite)) return refuse('impedance: the state has no drive sample');
+  if (model.drive(state.controls ?? {}).kinds.some((kind) => kind !== 'V')) return refuse('impedance: a current drive is not in the 2.0 slice');
+  const Vhat = Float64Array.from(state.driveSample), u = state.u, uLo = state.uLo;
+  const ws = evaluate(model, u, uLo, Vhat, workspace(model));
+  for (const a of [ws.F, ws.amount, ws.rate, ws.slopes]) if (!a.every(Number.isFinite)) return refuse('impedance: the state overflows a rate or an amount');
+  const drive = model.drive();
+  const conservedStretch = new Uint8Array(D.ns);
+  for (const w of drive.conserved) for (let s = 0; s < D.ns; s++) if (w[s] !== 0) conservedStretch[s] = 1;
+  {
+    const limit = floors(L, ws, { rtol: opts.stateRtol, atolRT: opts.stateAtolRT }, new Float64Array(n));
+    const stretchLimit = new Float64Array(D.ns);
+    for (let r = 0; r < n; r++) if (L.rowKind[r] === 'balance') stretchLimit[D.stretches.id[r]] += limit[r];
+    for (let r = 0; r < n; r++) {
+      const s = L.rowKind[r] === 'balance' ? D.stretches.id[r] : -1;
+      const allowed = s >= 0 && conservedStretch[s] ? stretchLimit[s] : limit[r];
+      if (!(Math.abs(ws.F[r]) <= allowed)) {
+        return refuse(`impedance: the state is not steady at ${L.keys[r]} (residual ${ws.F[r].toExponential(3)}, Newton's floor ${allowed.toExponential(3)}): solve it first`);
+      }
+    }
+  }
+
+  // --- the pencil: the solved rows, then each terminal's V̂ as a border unknown pinned by its own
+  // row, so that every stencil's drive part is in its form (the operator contracts form·x in
+  // difference form, compensated: a level beside a held one keeps its digits, where a forcing
+  // column summed into a right-hand side would round a majority conductance's term at its own ulp
+  // and lose the small ones beside it, 3e-7 of a diode's current); the right-hand side is then the
+  // unit pin alone. Each conserved combination takes a row as in the steady solve, its forms with
+  // their drive parts too (bordered where they read one).
+  const amounts = stateFacts(L, D, ws).amounts;
+  let laws = [];
+  if (opts.laws && drive.conserved.length) {
+    try {
+      laws = lawsOf(model, drive, amounts, ws.amount);
+    } catch (error) {
+      return refuse(`impedance: the conserved amounts can't take rows: ${error.message}`);
+    }
+  }
+  const S = L.stencils;
+  const withDrive = (f, d) => (d ? form([...f.slots, ...Array.from(d.slots, (t) => n + t)], [...f.weights, ...d.weights]) : f);
+  const driveForm = (x) => (x.drive.length ? form(x.drive.map(([t]) => t), x.drive.map(([, w]) => w)) : null);
+  const pencilJ = [...S.J.map((st) => ({ scatter: st.scatter, form: withDrive(st.form, st.drive) })), ...S.JV.map((st) => ({ scatter: st.scatter, form: withDrive(form([], []), st.drive) }))];
+  const pencilM = [...S.M.map((st) => ({ scatter: st.scatter, form: withDrive(st.form, st.drive) })), ...S.MV.map((st) => ({ scatter: st.scatter, form: withDrive(form([], []), st.drive) }))];
+  const pins = model.terminals.map((_, t) => ({ scatter: form([n + t], [1]), form: form([n + t], [1]) }));
+  const lawForms = laws.map((law) => law.terms.flatMap(({ store }) => store.inputs.map((x) => withDrive(x.form, driveForm(x)))));
+  const lawLocal = laws.map((law, j) => law.local && lawForms[j].every((f) => f.slots.every((sl) => sl < n)));
+  const plan = compileOperator({
+    sizes: L.sizes, border: nt, J: pencilJ, M: pencilM, fixed: pins,
+    laws: laws.map((law, j) => ({ row: law.row, local: lawLocal[j], forms: lawForms[j] })),
+  });
+  const coefJ = Float64Array.from([...ws.coefJ, ...ws.coefJV]), coefM = Float64Array.from([...ws.coefM, ...ws.coefMV]);
+  const lawCoef = [];
+  for (const law of laws) for (const { store, weight } of law.terms) for (let j = 0; j < store.inputs.length; j++) lawCoef.push(weight * ws.slopes[store.offset + j]);
+
+  // --- the readings, compiled once: each a list of terms coef·(form·δx + drive·δV̂), each term's
+  // value multiplied by factor (real) or iω·factor (storage and displacement: im = 1), into one
+  // current (A/m² per volt); a term with a slot alone (a multiplier's rate) is that slot
+  const per = FARADAY / model.VT;
+  const terms = []; // { reading, coef(ws) index into a coefficient array, list, form, drive, factor, im }
+  const readings = []; // { kind: 'readback' | 'cut', terminal, sign, g? }
+  const families = [
+    ['Jr', 'coefJr', 0], ['JrV', 'coefJrV', 0], ['Mr', 'coefMr', 1], ['MrV', 'coefMrV', 1],
+  ];
+  for (let a = 0; a < nt; a++) {
+    const index = readings.length;
+    readings.push({ kind: 'readback', terminal: a, sign: 1, at: `${model.terminals[a].name}'s readback` });
+    for (const [list, coef, im] of families) {
+      S[list].forEach((st, j) => {
+        for (let q = 0; q < st.scatter.slots.length; q++) {
+          const rb = L.readbacks[st.scatter.slots[q]];
+          if (rb.terminal !== a || rb.kind !== 'supply' || rb.gauge === 0) continue;
+          terms.push({ reading: index, coef: ws[coef], j, form: st.form ?? null, drive: st.drive ?? null, factor: per * rb.gauge * st.scatter.weights[q], im });
+        }
+      });
+    }
+    for (const [list, coef] of [['Mq', 'coefMq'], ['MqV', 'coefMqV']]) {
+      S[list].forEach((st, j) => {
+        for (let q = 0; q < st.scatter.slots.length; q++) {
+          if (st.scatter.slots[q] !== a) continue;
+          terms.push({ reading: index, coef: ws[coef], j, form: st.form ?? null, drive: st.drive ?? null, factor: per * st.scatter.weights[q], im: 1 });
+        }
+      });
+    }
+  }
+  // cuts: with two terminals at the two ends, between each pair of neighbouring nodes
+  const nodeOf = (row) => (row < n ? L.node[row] : L.readbacks[row - n].node);
+  const terminalNodes = model.terminals.map(() => []);
+  for (const rb of L.readbacks) terminalNodes[rb.terminal].push(rb.node);
+  for (const st of L.stores) if (st.terminal >= 0) terminalNodes[st.terminal].push(st.box);
+  const span = terminalNodes.map((list) => [Math.min(...list), Math.max(...list)]);
+  const ends = nt === 2 && span[0][1] < span[1][0] ? [0, 1] : nt === 2 && span[1][1] < span[0][0] ? [1, 0] : null;
+  const unitConst = Float64Array.of(1);
+  if (ends) {
+    // (the left terminal's current is minus the right one's readback: a reading of the same current)
+    readings[ends[1]].sign = -1;
+    readings[ends[1]].of = ends[0];
+    const last = model.spec.grid.nNodes - 1, byCut = new Map();
+    for (const c of L.channels) {
+      const nodes = c.ends.map(({ row }) => nodeOf(row));
+      const lo = Math.min(...nodes), hi = Math.max(...nodes);
+      for (let g = Math.max(lo, span[ends[0]][1]); g < Math.min(hi, span[ends[1]][0]); g++) {
+        // the charge it carries to the right of the cut, per unit rate
+        let w = 0;
+        c.ends.forEach(({ row, nu }, e) => { if (nodes[e] > g) w += nu * (c.carries === 'species' ? (row < n ? L.gauge[row] : L.readbacks[row - n].gauge) : 1); });
+        if (w === 0) continue;
+        if (!byCut.has(g)) byCut.set(g, []);
+        byCut.get(g).push({ c, w });
+      }
+    }
+    for (let g = 0; g < last; g++) {
+      const list = byCut.get(g);
+      if (!list) continue;
+      const index = readings.length;
+      readings.push({ kind: 'cut', terminal: ends[0], sign: 1, g, at: `the cut between nodes ${g} and ${g + 1}` });
+      for (const { c, w } of list) {
+        const im = c.carries === 'charge' ? 1 : 0;
+        if (c.slot >= 0) terms.push({ reading: index, coef: unitConst, j: 0, form: { slots: Int32Array.of(c.slot), weights: Float64Array.of(1) }, drive: null, factor: per * w, im });
+        else c.inputs.forEach((x, q) => terms.push({ reading: index, coef: ws.slopes, j: c.offset + q, form: x.form.slots.length ? x.form : null, drive: x.drive.length ? { slots: Int32Array.from(x.drive, ([t]) => t), weights: Float64Array.from(x.drive, ([, v]) => v) } : null, factor: per * w, im }));
+      }
+    }
+  }
+  const nr = readings.length;
+  // flatten the terms for the loop
+  const T = terms.length;
+  const tReading = Int32Array.from(terms, (t) => t.reading), tCoef = Float64Array.from(terms, (t) => t.coef[t.j] * t.factor), tIm = Uint8Array.from(terms, (t) => t.im);
+  const tFormStart = new Int32Array(T + 1), tDriveStart = new Int32Array(T + 1);
+  for (let j = 0; j < T; j++) {
+    tFormStart[j + 1] = tFormStart[j] + (terms[j].form ? terms[j].form.slots.length : 0);
+    tDriveStart[j + 1] = tDriveStart[j] + (terms[j].drive ? terms[j].drive.slots.length : 0);
+  }
+  const tFormSlot = new Int32Array(tFormStart[T]), tFormW = new Float64Array(tFormStart[T]);
+  const tDriveT = new Int32Array(tDriveStart[T]), tDriveW = new Float64Array(tDriveStart[T]);
+  terms.forEach((t, j) => {
+    if (t.form) { tFormSlot.set(t.form.slots, tFormStart[j]); tFormW.set(t.form.weights, tFormStart[j]); }
+    if (t.drive) { tDriveT.set(t.drive.slots, tDriveStart[j]); tDriveW.set(t.drive.weights, tDriveStart[j]); }
+  });
+
+  // --- work arrays, once
+  const size = plan.size;
+  const rhs = { re: new Float64Array(size), im: new Float64Array(size) };
+  const x = { re: new Float64Array(size), im: new Float64Array(size) };
+  const xLo = { re: new Float64Array(size), im: new Float64Array(size) };
+  const dx = { re: new Float64Array(size), im: new Float64Array(size) };
+  const balRe = new Float64Array(n + nt), balIm = new Float64Array(n + nt), lawZero = new Float64Array(laws.length);
+  const value = new Float64Array(4 * nr), gross = new Float64Array(nr), resolution = new Float64Array(nr);
+  const accRe = new Float64Array(2), accIm = new Float64Array(2), cur = new Float64Array(2), pair = new Float64Array(2);
+  // Each row's floor (the solve's per-row atol): what the pair iterate can resolve, 64ε² of the
+  // row's sensitivity to the potentials per unit drive (Σ|J| + ω·Σ|M| on the level and φ̂ columns).
+  // A row whose terms all vanish at the solution can't pass a relative test on rounding dust: at
+  // DC an equilibrium shifts as a whole, every flux term zero (a blocking plate driven at ω = 0).
+  // A law's row likewise, from its coefficients. A pin's: the drive vector is known to ε of a
+  // thermal volt (an AC-grounded terminal's pin, exactly 0, kept 2e-27 of a Schur
+  // back-substitution's dust in the blocking cell).
+  const atol = new Float64Array(size);
+  for (let t = 0; t < nt; t++) atol[n + t] = EPS;
+  const rowM = new Float64Array(n);
+  {
+    const isPotential = (sl) => sl < n && (L.kind[sl] === 'phi' || L.kind[sl] === 'level');
+    S.M.forEach((st, j) => {
+      let f = 0;
+      for (let k = 0; k < st.form.slots.length; k++) if (isPotential(st.form.slots[k])) f += Math.abs(st.form.weights[k]);
+      for (let k = 0; k < st.scatter.slots.length; k++) rowM[st.scatter.slots[k]] += Math.abs(st.scatter.weights[k] * ws.coefM[j]) * f;
+    });
+    let at = 0, y = n + nt;
+    laws.forEach((law, j) => {
+      let sens = 0;
+      for (const f of lawForms[j]) {
+        let w = 0;
+        for (let k = 0; k < f.slots.length; k++) if (isPotential(f.slots[k])) w += Math.abs(f.weights[k]);
+        sens += Math.abs(lawCoef[at++]) * w;
+      }
+      atol[lawLocal[j] ? law.row : y++] = pairResolution * sens; // (a law's equation: its row, or its border y)
+    });
+  }
+  const bWeight = [0, 0], solveOptions = { rtol: opts.rtol, atol, xtol: opts.xtol, maxSteps: opts.maxSteps, lo: xLo, correction: dx };
+  const factorOptions = { probe: opts.probe };
+  const m = omegas.length;
+  const omega = Float64Array.from(omegas);
+  const Y = { re: new Float64Array(m * k * k).fill(NaN), im: new Float64Array(m * k * k).fill(NaN) };
+  const currents = { re: new Float64Array(m * nt * k).fill(NaN), im: new Float64Array(m * nt * k).fill(NaN) };
+  const readbackCurrents = { re: new Float64Array(m * nt * k).fill(NaN), im: new Float64Array(m * nt * k).fill(NaN) };
+  const Z = k === 1 ? { re: new Float64Array(m).fill(NaN), im: new Float64Array(m).fill(NaN) } : undefined;
+  const points = new Array(m);
+  const diagnostics = { laws: laws.length, readings: readings.map((r) => r.at), factorizations: 0, refinementSteps: 0, exchanges: 0, readbacks: readbackCurrents };
+
+  // every reading at (x + xLo, e_b), with its gross and its resolution (|d| through the same terms)
+  function read(w) {
+    value.fill(0); gross.fill(0); resolution.fill(0);
+    for (let j = 0; j < T; j++) {
+      // the term's input, compensated: re and im of form·(x + xLo) + drive·e_b
+      accRe[0] = accRe[1] = accIm[0] = accIm[1] = 0;
+      let dRe = 0, dIm = 0;
+      for (let q = tFormStart[j]; q < tFormStart[j + 1]; q++) {
+        const s = tFormSlot[q], v = tFormW[q];
+        addTerm(accRe, v, x.re[s], xLo.re[s]);
+        addTerm(accIm, v, x.im[s], xLo.im[s]);
+        dRe += v * dx.re[s]; dIm += v * dx.im[s];
+      }
+      for (let q = tDriveStart[j]; q < tDriveStart[j + 1]; q++) {
+        const s = n + tDriveT[q], v = tDriveW[q];
+        addTerm(accRe, v, x.re[s], xLo.re[s]);
+        addTerm(accIm, v, x.im[s], xLo.im[s]);
+        dRe += v * dx.re[s]; dIm += v * dx.im[s];
+      }
+      const c = tCoef[j], r = tReading[j], o = 4 * r;
+      // c·(re + i·im), times iω where the term is storage or displacement
+      if (tIm[j]) {
+        const cw = c * w;
+        pair[0] = value[o]; pair[1] = value[o + 1]; addTerm(pair, -cw, accIm[0], accIm[1]); value[o] = pair[0]; value[o + 1] = pair[1];
+        pair[0] = value[o + 2]; pair[1] = value[o + 3]; addTerm(pair, cw, accRe[0], accRe[1]); value[o + 2] = pair[0]; value[o + 3] = pair[1];
+        gross[r] += Math.abs(cw) * (Math.abs(accRe[0]) + Math.abs(accIm[0]));
+        resolution[r] += Math.abs(cw) * (Math.abs(dRe) + Math.abs(dIm));
+      } else {
+        pair[0] = value[o]; pair[1] = value[o + 1]; addTerm(pair, c, accRe[0], accRe[1]); value[o] = pair[0]; value[o + 1] = pair[1];
+        pair[0] = value[o + 2]; pair[1] = value[o + 3]; addTerm(pair, c, accIm[0], accIm[1]); value[o + 2] = pair[0]; value[o + 3] = pair[1];
+        gross[r] += Math.abs(c) * (Math.abs(accRe[0]) + Math.abs(accIm[0]));
+        resolution[r] += Math.abs(c) * (Math.abs(dRe) + Math.abs(dIm));
+      }
+    }
+    // each reading's rounding: its final rounding, and what its compensated terms leave
+    for (let r = 0; r < nr; r++) {
+      const re = value[4 * r] + value[4 * r + 1], im = value[4 * r + 2] + value[4 * r + 3];
+      value[4 * r] = re; value[4 * r + 2] = im;
+      resolution[r] += 2 * EPS * (Math.abs(re) + Math.abs(im)) + 8 * EPS * EPS * gross[r];
+    }
+  }
+
+  const zq = new Float64Array(2);
+  for (let q = 0; q < m; q++) {
+    const w = omega[q];
+    const point = { omega: w, ok: false };
+    for (let r = 0; r < n; r++) atol[r] = pairResolution * (ws.rowJ[r] + w * rowM[r]);
+    points[q] = point;
+    bWeight[1] = w;
+    let op;
+    try {
+      op = plan.bind({ J: coefJ, M: coefM, laws: lawCoef, a: 1, b: w === 0 ? 0 : bWeight });
+      op.factor(factorOptions);
+    } catch (error) {
+      point.reason = `the pencil at ω = ${w} rad/s is refused: ${error.message}`;
+      continue;
+    }
+    let worst = null, why = null, readAt = null, worstRes = 0;
+    for (let col = 0; col < k && !why; col++) {
+      const b = driven[col];
+      // (the solved rows' forcing is in the forms; only the driven terminal's pin reads 1)
+      balRe.fill(0); balRe[n + b] = 1;
+      plan.packRhs(balRe, lawZero, rhs.re);
+      plan.packRhs(balIm, lawZero, rhs.im);
+      let report;
+      try {
+        report = op.solve(rhs, x, solveOptions);
+      } catch (error) {
+        why = `the solve at ω = ${w} rad/s (terminal ${model.terminals[b].name}) failed: ${error.message}`;
+        break;
+      }
+      if (!worst || report.forward > worst.forward || !report.ok) worst = { steps: report.steps, backward: report.backward, forward: report.forward, digitsLost: report.digitsLost };
+      if (!report.ok) {
+        why = `the solve at ω = ${w} rad/s (terminal ${model.terminals[b].name}) did not converge: ${report.reason} after ${report.steps} steps, backward ${report.backward.toExponential(2)}, forward ${report.forward}, ${report.digitsLost.toFixed(1)} digits lost`;
+        break;
+      }
+      read(w);
+      if (opts.response) opts.response({ q, omega: w, terminal: model.terminals[b].name, x, xLo, correction: dx, pins: n });
+      if (opts.trace) opts.trace({ q, omega: w, terminal: model.terminals[b].name, readings: readings.map((R, r) => ({ at: R.at, re: R.sign * value[4 * r], im: R.sign * value[4 * r + 2], resolution: resolution[r] })) });
+      // the readback at every terminal (the twin a Kirchhoff check reads)
+      for (let a = 0; a < nt; a++) {
+        const o = (q * nt + a) * k + col;
+        readbackCurrents.re[o] = value[4 * a];
+        readbackCurrents.im[o] = value[4 * a + 2];
+      }
+      // each terminal's current: its best-resolved reading; the others must agree with it
+      for (let a = 0; a < nt; a++) {
+        if (ends && a === ends[1]) continue; // (read with the other end: its negative)
+        let best = -1;
+        for (let r = 0; r < nr; r++) {
+          const R = readings[r];
+          if (!(R.terminal === a || (ends && R.of === a))) continue;
+          if (best < 0 || resolution[r] < resolution[best]) best = r;
+        }
+        const sb = readings[best].sign, re = sb * value[4 * best], im = sb * value[4 * best + 2], res = resolution[best];
+        const size = Math.hypot(re, im);
+        for (let r = 0; r < nr; r++) {
+          const R = readings[r];
+          if (r === best || !(R.terminal === a || (ends && R.of === a))) continue;
+          const gap = Math.hypot(R.sign * value[4 * r] - re, R.sign * value[4 * r + 2] - im);
+          if (!(gap <= 10 * (resolution[r] + res))) {
+            why = `the current at ω = ${w} rad/s isn't one current: ${R.at} reads ${(R.sign * value[4 * r]).toExponential(6)} + ${(R.sign * value[4 * r + 2]).toExponential(6)}i A/(V·m²) ` +
+              `where ${readings[best].at} reads ${re.toExponential(6)} + ${im.toExponential(6)}i, ${gap.toExponential(2)} apart beyond their resolutions (${resolution[r].toExponential(2)}, ${res.toExponential(2)})`;
+            break;
+          }
+        }
+        if (why) break;
+        if (!(res <= opts.currentTol * size || (res === 0 && size === 0))) {
+          why = `the current at ω = ${w} rad/s (terminal ${model.terminals[a].name}, driven at ${model.terminals[b].name}) isn't resolved: ${re.toExponential(4)} + ${im.toExponential(4)}i A/(V·m²) ` +
+            `at best to ${res.toExponential(2)} (${readings[best].at})`;
+          break;
+        }
+        worstRes = Math.max(worstRes, size > 0 ? res / size : 0);
+        if (a === b || readAt === null) readAt = readings[best].at;
+        const o = (q * nt + a) * k + col;
+        currents.re[o] = re; currents.im[o] = im;
+        if (ends) {
+          const o2 = (q * nt + ends[1]) * k + col;
+          currents.re[o2] = -re; currents.im[o2] = -im;
+        }
+      }
+    }
+    const d = op.diagnostics;
+    diagnostics.factorizations += d.factorizations;
+    diagnostics.refinementSteps += d.refinementSteps;
+    diagnostics.exchanges = Math.max(diagnostics.exchanges, d.exchanges.length);
+    point.solve = worst;
+    if (why) {
+      point.reason = why;
+      for (let a = 0; a < nt; a++) for (let col = 0; col < k; col++) { currents.re[(q * nt + a) * k + col] = NaN; currents.im[(q * nt + a) * k + col] = NaN; }
+      continue;
+    }
+    point.ok = true;
+    point.readAt = readAt;
+    point.resolution = worstRes;
+    for (let a = 0; a < k; a++) {
+      for (let col = 0; col < k; col++) {
+        Y.re[(q * k + a) * k + col] = currents.re[(q * nt + driven[a]) * k + col];
+        Y.im[(q * k + a) * k + col] = currents.im[(q * nt + driven[a]) * k + col];
+      }
+    }
+    if (Z) {
+      const yr = Y.re[q], yi = Y.im[q];
+      if (yr === 0 && yi === 0) { Z.re[q] = Infinity; Z.im[q] = 0; }
+      else { cdiv(1, 0, yr, yi, zq); Z.re[q] = zq[0]; Z.im[q] = zq[1]; }
+    }
+  }
+  const out = { ok: points.every((p) => p.ok), omega, terminals: driven.map((t) => model.terminals[t].name), Y, currents, points, diagnostics };
+  if (Z) out.Z = Z;
+  return out;
+}
