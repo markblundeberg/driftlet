@@ -3,7 +3,7 @@
 // At convergence audit Kirchhoff, conserved amounts, the individual stretch/process budgets
 // and flux cuts with precisely the same time weights. Current readback includes held box
 // storage and the terminal's Gauss/plate change; each shared face tie's flux (ties, in
-// model.sharedTies' order) is read from a side's balance with the same storage change. The
+// the face list's order) is read from a side's balance with the same storage change. The
 // equation owns reusable work arrays.
 // A stalled fixed step can retry with an equivalent island row. Its residual sums the
 // weighted storage increments and the net channel rates, cancelling internal transfers

@@ -13,6 +13,9 @@
 // terminal's supply (a species' flux into the device, a plate's charge) is that row's completed
 // balance, evaluated by the same assembler (assemble.js) and never an unknown.
 //
+// A face's record lists the face's unknowns, typed (features.js: face); layout resolves the list
+// into L.faces (each entry's slot and what its row stores, refusing an entry outside the face's
+// block or not of the kind it says), the one description of a face anything downstream reads.
 // A face's tie reaches layout as compile made it (ties.js): shared (by default), R's unknown gone
 // and every input, endpoint and store that named it naming L's, so the two sides' rows are one
 // row, and nothing here is face-specific but an endpoint's offset in the affinity check
@@ -33,6 +36,12 @@
 //   - affinity: a species channel with a law names its affinity input (law.affinity or the
 //     channel's own), which must equal sign × (−Σν·level) over the channel's endpoints, held
 //     levels included (a law reading another reservoir level than the hold's refuses here);
+//   - the second law's kind: every channel declares one (secondLaw: dissipative, store, tie,
+//     exchange, modulating; a0-face-design.md §4) and it must be what the channel is: a tie is
+//     an ideal link (a slot, no law) and an ideal link a tie; an exchange names its work and a
+//     channel naming work is an exchange; dissipative and modulating are species channels with
+//     laws; a charge channel with a law is a store (a displacement); a modulating channel has
+//     one endpoint, no affinity and bounds [lo, hi]. probe.js byKind runs each kind's check;
 //   - conjugacy: a tie on a multiplier channel's slot is that channel's −Σν·level up to a
 //     factor, with a constant only for a charge channel (a dipole): an ideal link can't hold a
 //     step in a level (a current from nothing);
@@ -66,6 +75,9 @@ const need = (ok, message) => {
   if (!ok) throw new CompileError(message);
 };
 const WORK = new Set(['drive', 'light', 'pump']);
+// the second law's five kinds (2.0/stage2/a0-face-design.md §4), and a face's unknowns' kinds today
+export const SECOND_LAW = new Set(['dissipative', 'store', 'tie', 'exchange', 'modulating']);
+const FACE_KINDS = new Set(['D', 'flux', 'phi', 'level']);
 
 export function layout(records, blockOrder, terminals, { checkGauge = true } = {}) {
   // --- declarations: unknowns and raw stores, once each
@@ -287,7 +299,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
         slopeCount += inputs.length;
         if (rateSlot >= 0) claim(rateSlot, `${where} (its rate law)`);
         const declaredAff = c.affinity ?? c.law.affinity;
-        need(c.carries !== 'species' || declaredAff || c.work, `${where}: a passive species channel's law names its affinity input (law.affinity or the channel's affinity: { input, sign })`);
+        need(c.carries !== 'species' || declaredAff || c.work || c.secondLaw === 'modulating', `${where}: a passive species channel's law names its affinity input (law.affinity or the channel's affinity: { input, sign })`);
         if (declaredAff) {
           const k = declaredAff.input < 0 ? inputs.length + declaredAff.input : declaredAff.input, sign = declaredAff.sign;
           need(Number.isInteger(k) && k >= 0 && k < inputs.length && (sign === 1 || sign === -1), `${where}: affinity { input: ${declaredAff.input}, sign: ${sign} } names no input`);
@@ -298,6 +310,25 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
       }
       const join = rateSlot >= 0 && !c.law ? 'equilibrium' : 'rate';
       need(c.join === undefined || c.join === join, `${where}: join '${c.join}' contradicts its rate (${join === 'equilibrium' ? 'a multiplier slot with no law is an ideal link' : 'a constitutive law is a rate'})`);
+      // its second-law kind, declared (a0-face-design.md §4) and checked against what it is
+      const second = c.secondLaw;
+      need(SECOND_LAW.has(second), `${where}: declares no second-law kind (secondLaw: one of ${[...SECOND_LAW].join(', ')}), got ${JSON.stringify(second)}`);
+      need((second === 'tie') === (join === 'equilibrium'), second === 'tie'
+        ? `${where}: a tie is an ideal link, a slot with no law whose row is its tie (this one ${c.law ? 'has a law' : 'has no slot'})`
+        : `${where}: a slot with no law is an ideal link, so its second-law kind is 'tie', not '${second}'`);
+      need((second === 'exchange') === !!c.work, second === 'exchange'
+        ? `${where}: an exchange with a reservoir names what does its work (work: { by, name }); a passive channel is 'dissipative'`
+        : `${where}: a channel that names what does its work (${c.work?.by}) is an 'exchange' with a declared reservoir, not '${second}'`);
+      if (second === 'dissipative' || second === 'modulating') need(c.carries === 'species' && c.law, `${where}: a ${second} channel is a species channel with a law`);
+      if (second === 'store') need(c.carries === 'charge' && c.law, `${where}: a 'store' channel is a charge channel with a law (a displacement: the field's energy); a species store is a store, not a channel`);
+      if (c.carries === 'charge' && c.law) need(second === 'store', `${where}: a charge channel with a law stores the field's energy: its second-law kind is 'store', not '${second}'`);
+      let bounds = null;
+      if (second === 'modulating') {
+        need(c.affinity === undefined && !c.law.affinity, `${where}: a modulating channel (a gate) has no affinity: it relaxes a state within its bounds, and moves nothing downhill`);
+        need(c.nu.length === 1, `${where}: a modulating channel relaxes one state (one endpoint), got ${c.nu.length}`);
+        need(Array.isArray(c.bounds) && c.bounds.length === 2 && c.bounds.every(Number.isFinite) && c.bounds[0] < c.bounds[1], `${where}: a modulating channel's bounds are [lo, hi] on its state's level, lo < hi`);
+        bounds = [c.bounds[0], c.bounds[1]];
+      } else need(c.bounds === undefined, `${where}: bounds are a modulating channel's`);
       if (c.carries === 'species') {
         const net = new Map();
         for (const [k, v] of c.nu) { const i = unknowns.get(k).species; net.set(i, (net.get(i) ?? 0) + v); }
@@ -305,7 +336,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
       }
       const solved = ends.filter(([r]) => r < n), back = ends.filter(([r]) => r >= n);
       channels.push({
-        id: c.id, record: rec.id, carries: c.carries, join, passive: c.carries === 'species' && !c.work, work: c.work ?? null,
+        id: c.id, record: rec.id, carries: c.carries, join, secondLaw: second, bounds, passive: c.carries === 'species' && !c.work, work: c.work ?? null,
         group: c.group ?? null,
         rows: Int32Array.from(solved, ([r]) => r), nu: Float64Array.from(solved, ([, v]) => v),
         readback: back.map(([r, v]) => ({ h: r - n, nu: v })), ends: ends.map(([r, v]) => ({ row: r, nu: v })),
@@ -389,9 +420,39 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
     const c = bySlot.get(t.slot);
     // (a link between two held boxes ties two drive values: the ledger refuses it, by name)
     if (!c || (!c.A.form.slots.length && !t.input.form.slots.length)) continue;
-    const why = proportional(t.input, c.A, c.carries === 'charge');
+    const why = conjugacy(t, c);
     need(!why, `${t.record} › tie on ${keys[t.slot]}: its row isn't ${c.id}'s affinity −Σν·level up to a factor (${why}): an ideal link passes any flux, so the second law needs its affinity held at zero`);
   }
+
+  // --- faces: each face record's typed list of its unknowns, resolved: each entry's slot (a solved
+  // unknown of the kind it says, in the face's block: the interface block L ∪ face ∪ R once ties
+  // share, the face's own block with multipliers) and what its row stores (derived: the species
+  // stores whose balance it is, for a level; the charges in its Gauss row, for φ̂; nothing, for a
+  // multiplier). Only this list says what a face is to anything downstream.
+  const faces = [];
+  for (const rec of records) {
+    if (rec.face === undefined) continue;
+    const fc = rec.face, where = `${rec.id} (face ${fc.name})`;
+    need(Number.isInteger(fc.index) && typeof fc.name === 'string' && typeof fc.block === 'string' && Array.isArray(fc.unknowns), `${where}: a face says its index, name, block and unknowns`);
+    need(blockIndex.has(fc.block), `${where}: its block ${fc.block} is not in the block order`);
+    const planeNames = new Set((fc.planes ?? []).map((p) => p.name));
+    const list = fc.unknowns.map((e) => {
+      const at = `${where} › ${e.key}`;
+      need(SECOND_LAW.has(e.secondLaw), `${at}: its second-law kind must be one of ${[...SECOND_LAW].join(', ')}, got ${JSON.stringify(e.secondLaw)}`);
+      need(FACE_KINDS.has(e.kind), `${at}: a face's unknown is one of ${[...FACE_KINDS].join(', ')}, got ${JSON.stringify(e.kind)}`);
+      need(e.tie === 'multiplier' || e.tie === 'shared' || e.tie === undefined, `${at}: tie is 'multiplier' or 'shared'`);
+      need(Array.isArray(e.planes) && e.planes.length > 0 && e.planes.every((p) => planeNames.has(p)), `${at}: names planes ${JSON.stringify(e.planes)}, not this face's (${[...planeNames].join(', ')})`);
+      need(slotOf.has(e.key), `${at}: not a solved unknown`);
+      const slot = slotOf.get(e.key);
+      need(kind[slot] === e.kind, `${at}: listed as a ${e.kind}, but it is a ${kind[slot]}`);
+      const inBlock = blockOrder[kept[block[slot]]];
+      need(inBlock === fc.block, `${at}: sits in block ${inBlock}, outside the face's ${fc.block}`);
+      const booked = e.kind === 'level' ? stores.filter((st) => st.row === slot) : e.kind === 'phi' ? stores.filter((st) => st.gauss === slot) : [];
+      return { ...e, slot, stores: booked.length ? { of: e.kind === 'level' ? 'species' : 'charge', ids: booked.map((st) => st.id) } : null };
+    });
+    faces.push({ index: fc.index, name: fc.name, structure: fc.structure, planes: fc.planes, gaps: fc.gaps, block: fc.block, record: rec.id, unknowns: list });
+  }
+  faces.sort((a, b) => a.index - b.index);
 
   // --- the chemical gauge, statically: each input's reference weights in the span of the reactions
   {
@@ -499,7 +560,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
 
   return {
     n, nRows, sizes, keys, slotOf, kind, rowKind, gauge, chem, species, node, block, blockOrder: kept.map((k) => blockOrder[k]), terminals,
-    channels, stores, holds, ties, readbacks, chargeReadbacks, held: new Set(held.keys()), chargeBox, slopeCount,
+    channels, stores, holds, ties, faces, readbacks, chargeReadbacks, held: new Set(held.keys()), chargeBox, slopeCount,
     arity: Math.max(1, ...channels.map((c) => c.inputs?.length ?? 0), ...stores.map((st) => st.inputs.length)),
     stencils: {
       J, srcJ: Int32Array.from(srcJ), multJ: Float64Array.from(multJ), normJ: potentialWeight(J), M, srcM: Int32Array.from(srcM),
@@ -533,6 +594,9 @@ function differ(x, y, sign) {
 }
 
 // x = k·y for one k ≠ 0 (and, where a constant is allowed, x's constant free): a reason, or null.
+// a tie's conjugacy with its ideal link: its input is the link's affinity up to a factor (a
+// reason, or null; the prober's tie check reads the same)
+export const conjugacy = (tie, channel) => proportional(tie.input, channel.A, channel.carries === 'charge');
 function proportional(x, y, constantFree) {
   if (x.form.slots.length !== y.form.slots.length || !x.form.slots.length) return 'not the same levels';
   const b = new Map();

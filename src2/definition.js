@@ -6,7 +6,9 @@
 //
 // The subset: species with z (and cRef); materials with a finite ε > 0, ideal statistics, and
 // per species D, mu0, cRef; regions with a material, length, numeric fixedCharge (C/m³), numeric
-// c0 (mol/m³) and grid options; faces between regions with the default links ('equilibrium' or
+// c0 (mol/m³) and grid options; faces between regions (interfaces: an array by position, or an
+// object keyed 'A|B' by the two regions' names, read left to right; each face's normalised name
+// is that key) with the default links ('equilibrium' or
 // 'blocked' per species, φ 'pinned' with a dipole or step); contacts held at a constant V, each
 // species 'equilibrium' or 'blocked', φ 'bulk', 'neutral', 'pinned' or capacitive (with
 // zeroCharge); bulk reactions A = B, first-order reversible mass action, kf per material.
@@ -47,6 +49,96 @@ function fields(obj, path, slice, later = []) {
     need(!later.includes(k), `${path}.${k}: not in the 2.0 slice`);
     need(false, `${path}.${k}: not a field here (${slice.join(', ')})`);
   }
+}
+
+// interfaces → per face (f = 0 … nf − 1) its definition and the path its messages name. An array
+// gives them by position (at most nf; a face not given is {}). An object names each face by the
+// regions on its two sides, 'A|B' read left to right (spaces around the bar are trimmed): every
+// region then needs a distinct-enough name for its keys to name one face each, and a key naming no
+// face, naming one in the wrong order, naming two, or naming a face another key names is refused.
+function interfacesByFace(def, regions, nf) {
+  const out = Array.from({ length: nf }, (_, f) => ({ path: `interfaces[${f}]`, def: undefined }));
+  const given = def.interfaces;
+  if (given === undefined) return out;
+  if (Array.isArray(given)) {
+    need(given.length <= nf, `interfaces must be an array of at most ${nf} entries, one per face between regions, or an object keyed 'A|B' by their regions' names`);
+    given.forEach((d, f) => { out[f].def = d; });
+    return out;
+  }
+  need(isObject(given), `interfaces must be an array (one entry per face, in order) or an object keyed 'A|B' by the regions' names`);
+  def.regions.forEach((reg, r) => {
+    need(typeof reg.name === 'string' && reg.name.trim().length > 0, `interfaces is keyed by region names ('A|B'), but regions[${r}] has no name`);
+    need(!reg.name.includes('|'), `regions[${r}].name ${shown(reg.name)} contains '|', which separates the two regions of an interface's key`);
+  });
+  const faceName = (f) => `${regions[f].name.trim()}|${regions[f + 1].name.trim()}`;
+  const names = Array.from({ length: nf }, (_, f) => faceName(f)), by = new Map();
+  names.forEach((x, f) => { out[f].path = `interfaces[${shown(x)}]`; }); // (a face no key names is {})
+  for (const [k, d] of Object.entries(given)) {
+    const path = `interfaces[${shown(k)}]`, parts = k.split('|').map((x) => x.trim());
+    need(parts.length === 2 && parts.every((x) => x.length > 0), `${path}: a face is named 'A|B', by the regions on its two sides`);
+    const name = parts.join('|'), at = names.flatMap((x, f) => (x === name ? [f] : []));
+    if (!at.length) {
+      const reversed = `${parts[1]}|${parts[0]}`;
+      need(!names.includes(reversed), `${path}: names the face '${reversed}' in the wrong order: a face is named left to right, '${reversed}'`);
+      need(false, `${path}: names no face (the faces are ${names.map((x) => `'${x}'`).join(', ')})`);
+    }
+    need(at.length === 1, `${path}: names ${at.length} faces (${at.join(', ')}): regions on more than one face need distinct names to key them`);
+    const f = at[0];
+    need(!by.has(f), `${path}: names face ${f} ('${names[f]}'), which ${by.get(f)} already names`);
+    by.set(f, path);
+    out[f] = { path, def: d };
+  }
+  return out;
+}
+
+// A face's cross-section, read left to right (2.0/stage2/a0-face-design.md §1): k planes P_1 … P_k,
+// each with a name and its fixed charge (C/m²), and k + 1 gaps between the neighbours of edge_L,
+// P_1, …, P_k, edge_R, each with its dipole (V, φ's step across it, right minus left) and a
+// capacitance C (F/m²) or none: a gap with none is thin, φ stepping by its dipole alone. Without
+// planes the face is one unnamed plane, 'face', and dipole or step is its left gap's dipole.
+// → { planes: [{ name, charge }], gaps: [{ dipole, C }] }, C null for a thin gap.
+// The slice computes one structure, k = 1 with thin gaps and no charge on the plane: a pinned
+// face, φ continuous but for the gaps' summed dipole. The rest is refused by name, as planned:
+// adding one is a case in this function and in features.js's face(), not a reshape.
+const PLANNED = {
+  donnan: 'a face with no plane (k = 0: a Donnan face) is planned (2B, beside an ε = 0 side)',
+  multi: (k) => `a face of ${k} planes is planned (2B: Stern, membrane and electrode faces); the slice builds one plane`,
+  charge: 'a charge on a plane (a sheet charge) is planned (A2/2B)',
+  capacitive: 'a capacitive gap is planned (2B: a Stern or membrane capacitance); the slice builds thin gaps, a dipole each',
+  plane: (k) => `a plane's ${k} is planned (2B)`,
+};
+function faceStack(idef, path, dipole) {
+  if (idef.planes === undefined && idef.gaps === undefined) return { planes: [{ name: 'face', charge: 0 }], gaps: [{ dipole, C: null }, { dipole: 0, C: null }] };
+  need(idef.planes === undefined || Array.isArray(idef.planes), `${path}.planes must be an array of planes, left to right`);
+  const given = idef.planes ?? [{ name: 'face' }], k = given.length;
+  need(k > 0, `${path}.planes: ${PLANNED.donnan}`);
+  need(k === 1, `${path}.planes: ${PLANNED.multi(k)}`);
+  const names = new Set();
+  const planes = given.map((p, j) => {
+    const at = `${path}.planes[${j}]`;
+    need(isObject(p), `${at} must be { name, fixedCharge }`);
+    for (const later of ['adsorbates', 'diffuse', 'states', 'isotherm']) need(p[later] === undefined, `${at}.${later}: ${PLANNED.plane(later)}`);
+    fields(p, at, ['name', 'fixedCharge']);
+    need(typeof p.name === 'string' && p.name.length > 0, `${at}.name must be a non-empty string`);
+    need(!names.has(p.name), `${at}.name: '${p.name}' names two planes of this face`);
+    names.add(p.name);
+    const charge = p.fixedCharge === undefined ? 0 : finite(p.fixedCharge, `${at}.fixedCharge`);
+    need(charge === 0, `${at}.fixedCharge: ${PLANNED.charge}`);
+    return { name: p.name, charge };
+  });
+  const gaps = idef.gaps === undefined ? Array.from({ length: k + 1 }, (_, j) => ({ dipole: j === 0 ? dipole : 0 })) : idef.gaps;
+  need(Array.isArray(gaps) && gaps.length === k + 1,
+    `${path}.gaps: a face of ${k} plane${k === 1 ? '' : 's'} has ${k + 1} gaps (edge|${planes.map((p) => p.name).join('|')}|edge), got ${Array.isArray(gaps) ? gaps.length : shown(gaps)}`);
+  return {
+    planes,
+    gaps: gaps.map((g, j) => {
+      const at = `${path}.gaps[${j}]`;
+      need(isObject(g), `${at} must be { dipole, C }`);
+      fields(g, at, ['dipole', 'C']);
+      need(g.C === undefined, `${at}.C: ${PLANNED.capacitive}`);
+      return { dipole: g.dipole === undefined ? 0 : finite(g.dipole, `${at}.dipole`), C: null };
+    }),
+  };
 }
 
 // 'A = B' or { A: -1, B: 1 }: signed stoichiometry, ν < 0 consumed by the forward reaction.
@@ -182,23 +274,26 @@ export function normalize(def) {
     throw new SliceError(`grid: ${error.message}`);
   }
 
-  // --- faces
+  // --- faces: an array by position, or an object keyed by the two regions' names ('A|B', read
+  // left to right)
   const nf = regions.length - 1;
-  need(def.interfaces === undefined || (Array.isArray(def.interfaces) && def.interfaces.length <= nf),
-    `interfaces must be an array of at most ${nf} entries, one per face between regions`);
+  const named = interfacesByFace(def, regions, nf);
   const faces = [];
   for (let f = 0; f < nf; f++) {
-    const path = `interfaces[${f}]`, idef = def.interfaces?.[f] ?? {};
+    const { path, def: idef = {} } = named[f];
     need(isObject(idef), `${path} must be an object`);
-    fields(idef, path, ['phi', 'dipole', 'step', 'species'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface', 'zeroCharge']);
+    fields(idef, path, ['phi', 'dipole', 'step', 'species', 'planes', 'gaps'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface', 'zeroCharge']);
     const matL = materials[regions[f].material], matR = materials[regions[f + 1].material];
     const phi = idef.phi === undefined ? 'pinned' : idef.phi;
     need(phi === 'pinned' || (isObject(phi) && phi.type === 'pinned' && Object.keys(phi).length === 1),
       `${path}.phi: only 'pinned' is in the 2.0 slice`);
-    const given = ['dipole', 'step'].filter((k) => idef[k] !== undefined);
-    need(given.length <= 1, `${path}: give exactly one alignment, got ${given.join(' and ')}`);
+    const given = ['dipole', 'step', 'gaps'].filter((k) => idef[k] !== undefined);
+    need(given.length <= 1, given.includes('gaps')
+      ? `${path}: dipole and step are a one-plane face's spelling of its gaps' dipole; with gaps given, the dipole is on a gap`
+      : `${path}: give exactly one alignment, got ${given.join(' and ')}`);
     need(given.length === 1 || regions[f].material === regions[f + 1].material,
-      `${path}: an interface between different materials needs an alignment ({ dipole } or { step: { species, value } }); there is no default`);
+      `${path}: an interface between different materials needs an alignment ({ dipole }, { step: { species, value } } or gaps with their dipoles); there is no default`);
+    // the dipole that dipole or step gives a one-plane face (on its left gap)
     let dipole = 0;
     if (idef.dipole !== undefined) dipole = finite(idef.dipole, `${path}.dipole`);
     else if (idef.step !== undefined) {
@@ -211,6 +306,7 @@ export function normalize(def) {
       need(matL.present[i] && matR.present[i], `${path}.step.species: '${st.species}' must be present on both sides`);
       dipole = (finite(st.value, `${path}.step.value`) - (matR.mu0[i] - matL.mu0[i])) / (z * FARADAY);
     }
+    const { planes, gaps } = faceStack(idef, path, dipole);
     const moves = (mat, i) => mat.D[i] > 0;
     const links = species.map((_, i) => (matL.present[i] && matR.present[i] && (moves(matL, i) || moves(matR, i)) ? 'equilibrium' : 'blocked'));
     if (idef.species !== undefined) {
@@ -225,7 +321,8 @@ export function normalize(def) {
         links[i] = type;
       }
     }
-    faces.push({ dipole, links });
+    // structure: what the face is built as (features.js), the one case the slice computes
+    faces.push({ name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'pinned', planes, gaps, dipole: gaps.reduce((a, g) => a + g.dipole, 0), links });
   }
 
   // --- contacts

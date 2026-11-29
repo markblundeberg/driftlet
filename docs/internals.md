@@ -64,6 +64,39 @@ The package entry points still load `src/`.
   singular operator cannot satisfy, and moves the slot `A⁻¹B` amplifies most into the border
   when that fails. Forward, transpose and adjoint solves share those factors.
 
+### Faces on the slice
+
+A face is the cross-section between two regions, read left to right (the design is
+2.0/stage2/a0-face-design.md). `interfaces` names faces by their regions' names, `'p|n'`, or by
+position as an array. Its definition is k planes, each with a name and a fixed charge, and k + 1
+gaps between the neighbours of the left edge, the planes and the right edge. Each gap has a
+dipole and, optionally, a capacitance; a gap without one is thin, and φ steps by its dipole alone.
+The slice builds one structure, `'pinned'`: one plane with no charge and thin gaps, so φ is
+continuous except for the gaps' summed dipole. A face-level `dipole` or `step` is that structure's
+spelling. Other structures (no plane, several, a charged plane, a capacitive gap, a plane's
+adsorbates or diffuse layer) are refused by name as planned. Adding one means a case in
+`definition.js` (`faceStack`) and in `features.js` (`face`), not a reshape.
+
+The face's record lists its unknowns, typed. Each entry gives its kind, the planes it sits on, its
+second-law kind and whether its tie is a multiplier or shared. In the slice the kinds are the
+multipliers `D` and `flux`, or, once `ties.js` shares a tie, the shared `phi` or `level`, which is
+the left edge's unknown. `layout.js` resolves the list into `L.faces`: each entry's slot, the stores
+its row books, and its block. Once ties are shared that block is the interface block, the left
+node, the face and the right node together; with multipliers it is the face's own. An entry
+outside that block, or one not of the kind it says, is refused. Facts and readout read a face
+through this list alone.
+
+Every channel declares its second-law kind (`secondLaw`), and compile refuses an undeclared one
+or one that contradicts what the channel is. `probe.js` `byKind` runs each kind's own check:
+- `dissipative` (SG fluxes, reactions, a coupled group's members): r·A > 0 away from A = 0, and
+  r = 0 at it;
+- `store` (a displacement, and every species store): the Jacobian of what it books on its rows,
+  in those rows' own levels, is symmetric, checked by duals;
+- `tie` (an ideal link kept as a multiplier): layout's conjugacy;
+- `exchange` (with a declared reservoir): it names what does its work;
+- `modulating` (a gate, none in the slice): its bounds are held and its conductance is
+  nonnegative.
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.

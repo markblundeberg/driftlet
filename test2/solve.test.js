@@ -972,7 +972,7 @@ test('a general pool past the exact basis\'s size refuses, never passes unjudged
       bulkReactions: [['A = B', k1], ['A = C', k1], ['B = C', 1]].map(([equation, k]) => ({ equation, kf: { film: k } })), contacts: { left: held(-5), right: held(-7) } };
     const records = (recs, { grid }) => {
       const channels = [];
-      for (let g = 0; g < grid.x.length; g++) channels.push({ id: `dimer@${g}`, carries: 'species', nu: [[`eta@${g}:1`, -1], [`eta@${g}:3`, 2]], support: [[g, grid.vol[g]]], law: massAction, params: [grid.vol[g] * 1000, 1],
+      for (let g = 0; g < grid.x.length; g++) channels.push({ id: `dimer@${g}`, carries: 'species', secondLaw: 'dissipative', nu: [[`eta@${g}:1`, -1], [`eta@${g}:3`, 2]], support: [[g, grid.vol[g]]], law: massAction, params: [grid.vol[g] * 1000, 1],
         inputs: [{ activities: [[`amount@${g}:1`, 1]] }, { terms: [[`eta@${g}:1`, 1], [`eta@${g}:3`, -2]], constant: 0, drive: [], refs: [] }] });
       recs.push({ id: 'dimer', unknowns: [], channels, stores: [], holds: [], ties: [] });
       return recs;

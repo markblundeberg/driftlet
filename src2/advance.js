@@ -15,12 +15,13 @@
 // impulse is returned separately in state.impulses (C/m², positive into the device).
 //
 // A returned state includes the last step's terminal currents and their estimated numerical
-// resolution in A/m², and (state.ties, in model.sharedTies' order) each shared face tie's flux or
+// resolution in A/m², and (state.ties, in the face list's order: ties.js sharedEntries) each shared face tie's flux or
 // displacement over that step, read from a side's balance with the step's storage change, as its
 // terminal currents are (solution() reports them as faces). It owns its buffers and one previous sample at most. It is structured-cloneable
 // and can be passed back for BDF2 history. No state is returned on failure. A zero-length call
 // initializes and qualifies the state without advancing. Each interval owns its work arrays.
 import { ladders } from './ladders.js';
+import { sharedEntries } from './ties.js';
 import { evaluate } from './assemble.js';
 import { sample, stepNewton } from './step-newton.js';
 import { projectStart } from './step-start.js';
@@ -112,7 +113,7 @@ export function advance(model, state, drive = {}, options = {}) {
   const middle = fixed ? null : sample(model), fine = fixed ? null : sample(model);
   const nextV = new Float64Array(model.terminals.length), coarseI = new Float64Array(nextV.length);
   const coarseD = new Float64Array(nextV.length), coarseSupply = new Float64Array(nextV.length);
-  const coarseTies = new Float64Array(model.sharedTies?.length ?? 0);
+  const coarseTies = new Float64Array(sharedEntries(L).length);
   const impulses = [];
   const project = stepNewton(model, opts, diagnostics);
   let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false;
