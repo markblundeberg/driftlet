@@ -81,7 +81,7 @@ const POWERS = new Float64Array(2046); // POWERS[k + 1022] = 2^k, k in [-1022, 1
 POWERS[1022] = 1;
 for (let k = 1; k <= 1023; k++) POWERS[1022 + k] = 2 * POWERS[1021 + k];
 for (let k = 1; k <= 1022; k++) POWERS[1022 - k] = 0.5 * POWERS[1023 - k];
-function inversePower(v) {
+export function inversePower(v) {
   const k = Math.max(-1022, Math.min(1023, -Math.floor(Math.log2(v))));
   return POWERS[k + 1022];
 }

@@ -171,6 +171,27 @@ than 64 machine epsilons times the channel conductance. The corresponding exact 
 projection has real nonpositive rates. A verified growing or oscillatory mode outside its
 error invalidates the check. Otherwise the verdict is `undecided`.
 
+Pass `contour: true` to count growing modes independently of the Krylov search.
+`diagnostics.contour.unstable` is the number of finite roots in the open right half-plane,
+counted with multiplicity, or `null` with a reason if the count could not be certified.
+A zero count and decay of every verified mode give `stable`. A positive count gives
+`unstable`. An unresolved axis crossing, including a verified mode whose error reaches
+the axis at the sign threshold, leaves the verdict `undecided`. Contradictory certificates
+cause a refusal. The contour count decides the sign of the spectrum and leaves `ok`,
+`window.rightmost`, and mode multiplicity reporting to the mode search.
+
+The counter uses the determinant of the same law-deflated, island-bordered pencil.
+Sparse elimination tracks each pivot on a complex disk covering an imaginary-axis segment.
+Each pivot stays away from zero throughout that disk. Its endpoint phases can therefore
+be subtracted on one branch, even when the sum across pivots spans several turns.
+The algorithm shrinks a segment when that test fails. At infinity it scales nonzero mass
+rows by $`1/s`$ and ideal particle multiplier columns by $`s`$. It verifies the resulting
+reversed pencil across a disk about $`1/s=0`$. This certifies the degree and excludes any
+roots beyond the scan radius. The reversed pencil also supplies the remaining phase to
+infinity. `contourBudget` caps attempted imaginary-axis segments (default 2048). The
+certificate pertains to the discrete linearisation at the supplied state. Its entry
+enclosures cover numerical expansion and elimination of the nominal coefficients.
+
 The slice's `impedance` also accepts `rates` in place of `omegas` to evaluate terminal
 response at complex Laplace rates. At held voltage, a terminal-coupled mode gives a pole
 of admittance and a zero of impedance. Impedance poles impose zero perturbation current

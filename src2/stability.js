@@ -29,6 +29,10 @@
 // resolved decay and either a complete count or native detailed balance to roundoff.
 // At that threshold the detailed-balance projection has real nonpositive rates;
 // a verified growing or oscillatory mode outside its error invalidates the check.
+// With contour: true the verdict instead uses a separate argument count on
+// the nominal pencil. diagnostics.contour gives the count (null if uncertified),
+// and a verified mode within its axis error still leaves the verdict undecided.
+// contourBudget bounds the number of attempted imaginary-axis segments.
 // A shift is a real number or {re, im} in s⁻¹. Defaults use zero and two scales
 // from the continuity rows. dimension bounds the basis per shift (at most 128).
 // islands, islandRatio and maxExchanges control the shared island/factor policy.
@@ -41,13 +45,14 @@ import { arnoldi, dot, norm, vector } from './kernels/arnoldi.js';
 import { pairResolution } from './row-floor.js';
 import { addTerm } from './kernels/sum.js';
 import { stabilityError } from './stability-error.js';
+import { contourCount } from './stability-contour.js';
 
 const EPS = Number.EPSILON;
 const RITZ_RESOLUTION = 1e-6;
 const BALANCE_ROUNDOFF = 64 * EPS;
 const DEFAULTS = {
   modes: 4, tolerance: 1e-6, stateRtol: 1e-11, stateAtolRT: 1e-13,
-  islands: true, islandRatio: 1e-8, maxExchanges: 4,
+  islands: true, islandRatio: 1e-8, maxExchanges: 4, contour: false, contourBudget: 2048,
 };
 const refusal = (reason) => ({ ok: false, verdict: 'undecided', modes: [], reason: `stability: ${reason}` });
 
@@ -118,7 +123,7 @@ function pencil(model, ws, drive, options, cache) {
   if (model.native && ws.coefM.every(coefficient => coefficient > 0)) {
     for (const c of L.channels) if (c.carries === 'species' && c.join === 'equilibrium') rankBound--;
   }
-  return { plan, storage, values, laws, lawRows, islands, J, M, rowJ, rowM, colJ, colM, fastest, slowest, rankBound };
+  return { plan, storage, values, laws, lawRows, islands, J, M, pins, rowJ, rowM, colJ, colM, fastest, slowest, rankBound };
 }
 
 function seeded(out, salt = 0) {
@@ -604,6 +609,8 @@ function runStability(model, state, options, cache) {
   for (const key of ['stateRtol', 'stateAtolRT']) if (!(opts[key] >= 0 && opts[key] <= 1e-6)) return refusal(`${key} must be in [0, 1e-6]`);
   if (!(opts.islandRatio > 0 && opts.islandRatio < 1)) return refusal('islandRatio must be in (0, 1)');
   if (!Number.isSafeInteger(opts.maxExchanges) || opts.maxExchanges < 0) return refusal('maxExchanges must be a nonnegative integer');
+  if (typeof opts.contour !== 'boolean') return refusal('contour must be true or false');
+  if (!Number.isSafeInteger(opts.contourBudget) || opts.contourBudget < 1) return refusal('contourBudget must be a positive integer');
   if (opts.dimension !== undefined && (!Number.isSafeInteger(opts.dimension) || opts.dimension < 2 || opts.dimension > 128)) {
     return refusal('dimension must be an integer in [2, 128]');
   }
@@ -776,12 +783,30 @@ function runStability(model, state, options, cache) {
   const gap = !window.complete && (lostDC || requested > 1 && (narrow || dcGap || cluster || tailGap || unverifiedInterior));
   window.leadingCovered = !!covered && !gap && !unresolved;
   const resolved = noLeadingReject && !gap;
-  const verdict = unstable && !balanceConflict ? 'unstable' : resolved && (window.complete || passive) && damped ? 'stable' : 'undecided';
+  let verdict = unstable && !balanceConflict ? 'unstable' : resolved && (window.complete || passive) && damped ? 'stable' : 'undecided';
+  let contourReason;
+  if (opts.contour) {
+    try {
+      diagnostics.contour = contourCount(model, p, opts);
+    } catch (error) {
+      diagnostics.contour = { unstable: null, reason: `cannot prepare contour: ${error.message}` };
+    }
+    const count = diagnostics.contour.unstable;
+    const growing = verified.filter(({ lambda, error }) => lambda.re > 10 * error).length;
+    if (count !== null && (growing > count || (window.complete && damped && count !== 0) || (passive && count !== 0))) {
+      return { ...refusal('the contour count disagrees with a verified mode'), modes, window, diagnostics };
+    }
+    contourReason = diagnostics.contour.reason;
+    if (verified.some(({ lambda, error }) => Math.abs(lambda.re) <= 10 * error)) {
+      contourReason ??= 'a verified mode is within its reported error of the imaginary axis';
+    }
+    verdict = contourReason || balanceConflict ? 'undecided' : count > 0 ? 'unstable' : 'stable';
+  }
   return {
     ok: resolved, modes, verdict, window, diagnostics,
-    ...(resolved && verdict !== 'undecided' && window.rightmost ? {} : { reason: resolved
-      ? !window.rightmost ? 'the bounded search may miss modes farther right. Try a larger dimension or shifts on additional rate scales.'
-        : 'the rightmost sign is unresolved within its reported error'
+    ...(resolved && verdict !== 'undecided' && (window.rightmost || opts.contour) ? {} : { reason: resolved
+      ? contourReason ?? (!window.rightmost ? 'the bounded search may miss modes farther right. Try a larger dimension or shifts on additional rate scales.'
+        : 'the rightmost sign is unresolved within its reported error')
       : balanceConflict ? 'a verified mode conflicts with the numerical detailed-balance certificate'
         : (tight || gap && cluster) ? 'a cluster could not be split before a faster mode. Try fewer modes or a shift near the cluster.'
         : gap && !onlyDC ? 'the converged windows do not cover the requested leading list. Try a larger dimension or shifts on additional rate scales.'
