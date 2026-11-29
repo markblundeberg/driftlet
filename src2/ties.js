@@ -1,0 +1,170 @@
+// Face ties, two ways (compile's options.ties; the prototype of the A0 face design, §4–§5).
+//
+// 'multipliers' (the default): each tie is a multiplier slot in the face's own block, its row the
+//   tie (η_R − η_L = 0 for an equilibrium link; φ̂_R − φ̂_L − dipole/V_T = 0 for a pinned φ), its
+//   channel moving the flux (or D) between the two edge nodes' balance (or Gauss) rows.
+// 'grouped': the same records, with node L, the face's own unknowns and node R in one interface
+//   block (L ∪ face ∪ R). Nothing else changes; the operator's blocks are fewer and wider.
+// 'shared': grouped, and each shareable tie identified (shareTies): R's tied unknown becomes L's
+//   (a level as it is; φ̂_R as φ̂_L + dipole/V_T), so every input that read R's reads L's, every
+//   endpoint and store on R's row writes L's (the two sides' rows summed into one), and the
+//   multiplier, its channel and its tie are gone. The flux, or D, is read back from either side's
+//   completed balance (tieReadback): steady states only.
+//
+// shareTies(records, spec) → { records, ties, kept }
+//   ties: per identified tie { face, kind: 'level' | 'phi', species, keep, alias, offset, sides:
+//   { L: { channels: [[id, ν]], stores: [[id, w]] }, R: … } }, each side the terms that wrote the
+//   row before the sum (a store's w is its storage weight in a balance, or −charge in Gauss);
+//   kept: the ties left as multipliers, each with why:
+//   - a tie whose flux another law reads (an input names its slot);
+//   - a tie of several species (an endpoint list that isn't one −1, +1 pair, or a tie input that
+//     isn't the plain difference of those two keys, an offset);
+//   refused (CompileError): a pinned-φ tie beside a side with ε = 0 (summing a Gauss row with a
+//   neutrality row books the charge in the mesh box again), and any alias it would chain.
+import { CompileError } from './layout.js';
+
+const sameTerms = (terms, a, b) => terms.length === 2 && terms.some(([k, w]) => k === b && w === 1) && terms.some(([k, w]) => k === a && w === -1);
+
+export function shareTies(records, spec) {
+  const unknownOf = new Map(), slotReaders = new Map();
+  for (const rec of records) for (const u of rec.unknowns) unknownOf.set(u.key, u);
+  // every key an input reads, so a tie whose flux slot is read is kept
+  const visit = (x) => {
+    for (const [k] of x?.terms ?? []) slotReaders.set(k, (slotReaders.get(k) ?? 0) + 1);
+  };
+  for (const rec of records) {
+    for (const c of rec.channels) for (const x of c.inputs ?? []) visit(x);
+    for (const st of rec.stores) for (const x of st.inputs ?? []) visit(x);
+  }
+  const alias = new Map(); // R's key → { keep, offset }
+  const ties = [], kept = [], drop = new Set(); // drop: slot keys whose unknown, channel and tie go
+  for (const rec of records) {
+    for (const c of rec.channels) {
+      if (c.slot === undefined || c.law) continue; // (an ideal link: a slot with no law)
+      const tie = rec.ties.find((t) => t.slot === c.slot);
+      if (!tie) continue;
+      const where = `${rec.id} › ${c.id}`;
+      const ends = c.nu;
+      if (slotReaders.has(c.slot)) { kept.push({ id: where, why: 'another law reads its flux' }); continue; }
+      if (ends.length !== 2 || ends[0][1] !== -1 || ends[1][1] !== 1) { kept.push({ id: where, why: 'not one −1, +1 pair of endpoints (several species)' }); continue; }
+      const [[kL], [kR]] = ends, x = tie.inputs?.[0];
+      if (tie.inputs.length !== 1 || !sameTerms(x.terms ?? [], kL, kR) || (x.drive?.length ?? 0) || (x.refs?.length ?? 0) || (x.activities?.length ?? 0)) {
+        kept.push({ id: where, why: 'its tie is not the plain difference of its two keys' }); continue;
+      }
+      const uL = unknownOf.get(kL), uR = unknownOf.get(kR);
+      const kind = c.carries === 'species' ? 'level' : 'phi';
+      if (!uL || !uR || uL.kind !== (kind === 'level' ? 'level' : 'phi') || uR.kind !== uL.kind) { kept.push({ id: where, why: 'its endpoints are not two unknowns of one kind' }); continue; }
+      // the face's two sides' materials (a pinned φ next to ε = 0 is refused)
+      const f = /^face:(\d+)$/.exec(rec.id)?.[1];
+      if (kind === 'phi' && f !== undefined) {
+        const mats = [spec.regions[+f], spec.regions[+f + 1]].map((r) => spec.materials[r.material]);
+        if (mats.some((m) => !(m.epsr > 0))) throw new CompileError(`${where}: a pinned φ beside a side with ε = 0 can't be shared (a Gauss row summed with a neutrality row books the charge in the mesh box)`);
+      }
+      if (alias.has(kL) || alias.has(kR) || [...alias.values()].some((v) => v.keep === kR)) throw new CompileError(`${where}: its keys are already tied (a chain of ties)`);
+      // φ̂_R − φ̂_L + constant = 0, so φ̂_R = φ̂_L − constant; a level tie has no constant
+      const offset = -(x.constant ?? 0);
+      if (kind === 'level' && offset !== 0) { kept.push({ id: where, why: 'a level tie with an offset' }); continue; }
+      alias.set(kR, { keep: kL, offset });
+      drop.add(c.slot);
+      ties.push({ face: f === undefined ? null : +f, kind, species: uL.species ?? null, keep: kL, alias: kR, offset, channel: c.id, sides: { L: { channels: [], stores: [] }, R: { channels: [], stores: [] } } });
+    }
+  }
+  if (!ties.length) return { records, ties, kept };
+  const tieOf = new Map(ties.map((t) => [t.alias, t])), tieOfKeep = new Map(ties.map((t) => [t.keep, t]));
+  // an input with R's keys read as L's (plus the offset); terms that meet are merged
+  const rewriteInput = (x) => {
+    if (!x || !x.terms?.length || !x.terms.some(([k]) => alias.has(k))) return x;
+    const terms = new Map();
+    let constant = x.constant ?? 0;
+    for (const [k, w] of x.terms) {
+      const a = alias.get(k), key = a ? a.keep : k;
+      if (a) constant += w * a.offset;
+      terms.set(key, (terms.get(key) ?? 0) + w);
+    }
+    return { ...x, terms: [...terms].filter(([, w]) => w !== 0), constant };
+  };
+  const out = records.map((rec) => {
+    const unknowns = rec.unknowns.filter((u) => !alias.has(u.key) && !drop.has(u.key));
+    const channels = [];
+    for (const c of rec.channels) {
+      if (c.slot !== undefined && drop.has(c.slot)) continue;
+      // the sides' bookkeeping, before the endpoints merge
+      for (const [k, v] of c.nu) {
+        if (tieOf.has(k)) tieOf.get(k).sides.R.channels.push([c.id, v]);
+        else if (tieOfKeep.has(k)) tieOfKeep.get(k).sides.L.channels.push([c.id, v]);
+      }
+      let nu = c.nu;
+      if (c.nu.some(([k]) => alias.has(k))) {
+        const merged = new Map();
+        for (const [k, v] of c.nu) { const key = alias.get(k)?.keep ?? k; merged.set(key, (merged.get(key) ?? 0) + v); }
+        nu = [...merged].filter(([, v]) => v !== 0);
+      }
+      channels.push({ ...c, nu, ...(c.inputs && { inputs: c.inputs.map(rewriteInput) }) });
+    }
+    const stores = rec.stores.map((st) => {
+      const side = (k, w) => {
+        if (tieOf.has(k)) tieOf.get(k).sides.R.stores.push([st.id, w]);
+        else if (tieOfKeep.has(k)) tieOfKeep.get(k).sides.L.stores.push([st.id, w]);
+      };
+      if (st.row !== undefined) side(st.row, 1);
+      if (st.gauss !== undefined) side(st.gauss, -1); // (its charge enters Gauss as −charge·amount)
+      return {
+        ...st,
+        ...(st.row !== undefined && alias.has(st.row) && { row: alias.get(st.row).keep }),
+        ...(st.gauss !== undefined && alias.has(st.gauss) && { gauss: alias.get(st.gauss).keep }),
+        inputs: (st.inputs ?? []).map(rewriteInput),
+      };
+    });
+    const tiesOut = rec.ties.filter((t) => !drop.has(t.slot)).map((t) => ({ ...t, inputs: t.inputs.map(rewriteInput) }));
+    for (const h of rec.holds) if (alias.has(h.key)) throw new CompileError(`${rec.id}: a hold on ${h.key}, which a shared tie removes`);
+    return { ...rec, unknowns, channels, stores, ties: tiesOut };
+  });
+  return { records: out, ties, kept };
+}
+
+// The interface blocks: for each face f, its edge nodes' blocks and its own, as one block.
+export function interfaceBlocks(spec, records, blockOrder) {
+  const { grid } = spec, rename = new Map();
+  for (let f = 0; f < spec.regions.length - 1; f++) {
+    const L = grid.regionEnd[f], R = grid.regionStart[f + 1];
+    for (const b of [`n${L}`, `f${f}`, `n${R}`]) rename.set(b, `i${f}`);
+  }
+  const order = [];
+  for (const b of blockOrder) { const nb = rename.get(b) ?? b; if (order.at(-1) !== nb) order.push(nb); }
+  const recs = records.map((rec) => ({ ...rec, unknowns: rec.unknowns.map((u) => (rename.has(u.block) ? { ...u, block: rename.get(u.block) } : u)) }));
+  return { records: recs, blockOrder: order };
+}
+
+// The flux (or D) of each shared tie at an evaluated workspace, from each side's completed balance
+// before the sum: N = Σ over R's terms of their contribution to R's row (its other terms), and
+// minus L's. Each side's gross; the reading of the smaller gross is the value, the two sides'
+// difference its spread. Steady states only (a transient's balance also holds dS/dt).
+// → [{ face, kind, species, value, fromSide, L, R, grossL, grossR, spread }]
+export function tieReadback(model, ws) {
+  const L = model.layout;
+  const chanById = new Map();
+  for (const c of L.channels) if (!chanById.has(c.id)) chanById.set(c.id, c);
+  const storeById = new Map();
+  for (const s of L.stores) if (!storeById.has(s.id)) storeById.set(s.id, s);
+  return (model.sharedTies ?? []).map((t) => {
+    const sideSum = (side) => {
+      let hi = 0, lo = 0, gross = 0;
+      const add = (v) => { const s = hi + v, z = s - hi; lo += (hi - (s - z)) + (v - z); hi = s; gross += Math.abs(v); };
+      for (const [id, nu] of side.channels) {
+        const c = chanById.get(id);
+        const r = c.slot >= 0 ? NaN : ws.rate[c.index];
+        add(-nu * r);
+      }
+      for (const [id, w] of side.stores) {
+        const s = storeById.get(id);
+        if (w === -1 && t.kind === 'phi') add(-s.charge * ws.amount[s.index]);
+      }
+      return { sum: hi + lo, gross };
+    };
+    const R = sideSum(t.sides.R), Lr = sideSum(t.sides.L);
+    // the tie's channel ran −1 at L, +1 at R: F_R = −N + R's others = 0, F_L = +N + L's others = 0
+    const fromR = R.sum, fromL = -Lr.sum;
+    const useR = R.gross <= Lr.gross;
+    return { face: t.face, kind: t.kind, species: t.species, value: useR ? fromR : fromL, fromSide: useR ? 'R' : 'L', R: fromR, L: fromL, grossR: R.gross, grossL: Lr.gross, spread: Math.abs(fromR - fromL) };
+  });
+}
