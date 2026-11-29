@@ -510,3 +510,34 @@ test('adaptive current comparison resolves round-off at a quiet pn junction', ()
     near(t.current, 0, Math.min(1e-6, t.currentResolution), 'quiet terminal within numerical resolution');
   }
 });
+
+// Time-shift invariance. A history-free start late on the clock (a state passed in without
+// history, or the first step after a breakpoint or a jump) took steps measured against t itself:
+// a MOS capacitor's femtosecond start is below the clock's resolution by t = 1 s, and every such
+// call failed "step size underflows". The branch review's hold after a ramp with a breakpoint at
+// its end, 2.0/branch-review. Steps now run on the offset from the segment's origin.
+test('the same step response from t = 0 and from late on the clock, to the bit', async () => {
+  const { mos } = await import('./stability-fixtures.js');
+  const model = compile(mos(0.8)), s = solve(model, null, { V: { left: 0, right: 0.8 } });
+  assert.ok(s.ok, s.reason);
+  const run = (T, V) => advance(model, { ...s.state, time: T }, { V: { left: 0, right: V } }, { t1: T + 1 });
+  for (const V of [0.8, 0.9]) {   // a hold, and a jump at t0
+    const base = run(0, V);
+    assert.ok(base.ok, base.reason);
+    for (const T of [600, 1e8]) {
+      const a = run(T, V);
+      assert.ok(a.ok, `V = ${V}, t0 = ${T}: ${a.reason}`);
+      assert.equal(a.state.time, T + 1);
+      assert.deepEqual(a.state.u, base.state.u);
+      assert.equal(a.state.terminals.right.current, base.state.terminals.right.current);
+      assert.equal(a.diagnostics.accepted, base.diagnostics.accepted);
+    }
+  }
+  // a ramp with a breakpoint at its end, then a hold from the breakpoint: the review's case
+  const ramp = (t) => ({ V: { left: 0, right: 0.8 + 0.1 * Math.min(1, (t - 600) / 10) } });
+  const r = advance(model, { ...s.state, time: 600 }, ramp, { t1: 610, breakpoints: [610] });
+  assert.ok(r.ok, r.reason);
+  const h = advance(model, r.state, { V: { left: 0, right: 0.9 } }, { t1: 620, breakpoints: [610] });
+  assert.ok(h.ok, h.reason);
+  assert.equal(h.state.time, 620);
+});

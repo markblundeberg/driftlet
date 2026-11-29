@@ -253,7 +253,12 @@ export function advance(model, state, drive = {}, options = {}) {
   }
 
   let edge = edges[0] === t0 ? 1 : 0, atBreakpoint = edges[0] === t0 || !!state?.atBreakpoint;
-  let stepIndex = 1, segmentStart = t0;
+  // The step arithmetic runs on the offset tau from the segment's origin (t0, then each edge,
+  // exactly), so the clock resolves steps relative to tau, not to t: a jump's femtosecond
+  // transient at t = 600 s is below t's own resolution (the branch review's hold after a ramp
+  // with a breakpoint at its end failed "half step underflows at t=600"). Absolute times are
+  // formed only to sample the drive and to report, and an edge or t1 is reported exactly.
+  let stepIndex = 1, segmentStart = 0, origin = t0, tau = 0;
   const span = t1 - t0;
   const maxStep = !fixed && typeof drive === 'function' ? Math.min(opts.maxStep, Math.max(opts.minStep, span / 32)) : opts.maxStep;
   let step = Math.min(opts.step ?? opts.initialStep ?? (dtLast && !switched ? dtLast : startingStep(L, old, span)), maxStep);
@@ -261,23 +266,25 @@ export function advance(model, state, drive = {}, options = {}) {
   const lastRejection = () => diagnostics.lastRejection ? `: ${diagnostics.lastRejection}` : '';
   for (let attempts = 0; time < t1; attempts++) {
     if (attempts >= opts.maxAttempts) return fail(`step budget exhausted at t=${time}${lastRejection()}`);
-    const limit = edges[edge] ?? t1;
+    const limitAbs = edges[edge] ?? t1, limit = limitAbs - origin;
     if (switched) {
       try {
         const reason = projectJump();
         if (reason) return fail(`the voltage jump at t=${time}: ${reason}`);
-        if (!fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, limit - time)));
+        if (!fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, limit - tau)));
       } catch (error) {
         return fail(`the voltage jump at t=${time}: ${error.message}`);
       }
     }
-    const proposal = fixed ? segmentStart + stepIndex * step : time + step;
-    const rounding = 4 * Number.EPSILON * Math.max(Math.abs(limit), Math.abs(time));
-    const end = proposal >= limit - rounding ? limit : proposal;
-    const h = end - time, hitEdge = end === edges[edge];
+    const proposal = fixed ? segmentStart + stepIndex * step : tau + step;
+    // limit carries the rounding of limitAbs − origin, so a step that ends within it ends there.
+    const rounding = 4 * Number.EPSILON * Math.max(Math.abs(limitAbs), Math.abs(origin), Math.abs(tau));
+    const endTau = proposal >= limit - rounding ? limit : proposal;
+    const end = endTau === limit ? limitAbs : origin + endTau;
+    const h = endTau - tau, hitEdge = endTau === limit && limitAbs === edges[edge];
     if (!(h > 0)) return fail(`step size underflows at t=${time}${lastRejection()}`);
     const haveHistory = method === 'bdf2' && !atBreakpoint && dtLast > 0;
-    const useOlder = haveHistory && bdf2Ratio(h, dtLast, end, time) ? older : null;
+    const useOlder = haveHistory && bdf2Ratio(h, dtLast, endTau, tau) ? older : null;
     let why, error = 0;
     try {
       sampleDrive(candidate.V, end, hitEdge ? 'left' : 'right');
@@ -287,10 +294,10 @@ export function advance(model, state, drive = {}, options = {}) {
         coarseFloor = eqn.currentFloor;
         currentResolution = eqn.currentResolution;
         if (!fixed) {
-          const mid = time + h / 2;
-          if (!(mid > time && mid < end)) return fail(`half step underflows at t=${time}${lastRejection()}`);
-          const h1 = mid - time, h2 = end - mid;
-          sampleDrive(middle.V, mid, 'right');
+          const mid = tau + h / 2;
+          if (!(mid > tau && mid < endTau)) return fail(`half step underflows at t=${time}${lastRejection()}`);
+          const h1 = mid - tau, h2 = endTau - mid;
+          sampleDrive(middle.V, origin + mid, 'right');
           fine.V.set(candidate.V);
           why = solveStep(middle, old, useOlder, h1, dtLast)
             ?? solveStep(fine, middle, useOlder ? old : null, h2, h1);
@@ -322,13 +329,16 @@ export function advance(model, state, drive = {}, options = {}) {
     older.time = time;
     lastStep = h;
     time = end;
+    tau = endTau;
     atBreakpoint = hitEdge;
     switched = false;
     stepIndex++;
     if (hitEdge) {
       edge++;
       stepIndex = 1;
-      segmentStart = time;
+      segmentStart = 0;
+      origin = time;
+      tau = 0;
       if (time < t1) {
         try {
           sampleDrive(nextV, time, 'right');
