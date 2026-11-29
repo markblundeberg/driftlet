@@ -99,3 +99,17 @@ test('newton alone doesn\'t refine: a blind finish says so and promises nothing,
   assert.equal(b.diagnostics.refinement.lastCorrection, r.diagnostics.lastCorrection, 'the first finish, kept under refinement');
   assert.notEqual(b.diagnostics.identities, r.diagnostics.identities, 'the identities judged at the state returned');
 });
+
+test('a refinement that refuses leaves its reason on the first state: the barrier cell the slow test can\'t see (ROADMAP 2.0) is ok but promises nothing', () => {
+  // H = 60 (1e-18, 1, 1): film 1's B and C frozen at the cold start's −5 RT (about −5.16 steady),
+  // every identity passing; before, ok with nothing said. Its island-row refinement stalls.
+  for (const ties of ['shared', 'multipliers']) {
+    const model = compile(nested([60, 1e-18, 1, 1]), { ties }), r = steady.solve(model, null, {});
+    const d = r.ok ? fromNetwork(model, r.state) : NaN;
+    passMark(r, d, ties);
+    assert.ok(d > 0.1, `${ties}: still the frozen state (${d} RT)`);
+    assert.match(r.diagnostics.unbounded, /islands .* plain rows.*; and Newton from it on island rows refused: /, ties);
+    assert.equal(r.state.errorBound, undefined, ties);
+    assert.ok(r.diagnostics.refinement.refused, ties);
+  }
+});
