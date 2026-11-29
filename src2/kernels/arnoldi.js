@@ -60,7 +60,7 @@ export function arnoldi(n, m, complex, prepare, apply, trace) {
   const initial = norm(V[0]);
   if (!(initial > 0 && Number.isFinite(initial))) throw new Error('the finite-mode starting vector vanished or overflowed');
   divide(V[0], V[0], initial);
-  let k = 0, scale = 0;
+  let k = 0, scale = 0, tail = 0;
   trace?.({ phase: 'start' });
   for (; k < m; k++) {
     apply(V[k], w);
@@ -79,13 +79,27 @@ export function arnoldi(n, m, complex, prepare, apply, trace) {
         axpy(w, V[j], -h[0], -h[1]);
       }
     }
-    const tail = norm(w);
+    tail = norm(w);
     if (k + 1 === m || !(tail > 64 * Number.EPSILON * before)) { k++; break; }
     H[k + 1][k] = tail;
     divide(V[k + 1], w, tail);
   }
   trace?.({ phase: 'end', steps: k });
   const qr = I ? complexHessenbergEig(H, I, k) : realHessenbergEig(H, k);
+  for (const eig of qr.eigs) {
+    const { re, im, zr, zi } = eig;
+    let defect = tail * Math.hypot(zr[k - 1], zi[k - 1]);
+    for (let i = 0; i < k; i++) {
+      let a = -re * zr[i] + im * zi[i], b = -re * zi[i] - im * zr[i];
+      for (let j = Math.max(0, i - 1); j < k; j++) {
+        const hr = H[i][j], hi = I?.[i][j] ?? 0;
+        a += hr * zr[j] - hi * zi[j];
+        b += hr * zi[j] + hi * zr[j];
+      }
+      defect = Math.hypot(defect, a, b);
+    }
+    eig.defect = defect / Math.hypot(re, im);
+  }
   return {
     ...qr, scale, steps: k,
     lift({ zr, zi }, out) {

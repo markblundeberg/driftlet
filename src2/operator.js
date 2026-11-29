@@ -76,6 +76,7 @@
 //   'budget' (maxSteps corrections). A solve that stalls with its rows failing, on a factor with
 //   a border, refactors once with the slot W amplifies most in the border (within the factor's
 //   exchange budget: the split may grow for one forcing and not another) and refines again.
+//   Set allowRefactor: false to keep a warm split fixed during repeated solves.
 //   Whatever the reason, out gets the best iterate (rows passing first, then the smaller
 //   forward, else the smaller backward), and lo, if given, its low word: x is out + lo. steps
 //   counts the corrections that iterate took. correction, if given (a vector like out), gets the
@@ -789,7 +790,7 @@ function makeCore(P) {
   }
 
   function solve(rhs, out, mode, options = {}) {
-    const { rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo, correction, report = {} } = options;
+    const { rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo, correction, report = {}, allowRefactor = true } = options;
     const rowAtol = atol instanceof Float64Array;
     if (rowAtol ? atol.length !== size || atol.some(a => !(a >= 0 && a < Infinity)) : !(Number.isFinite(atol) && atol >= 0)) {
       throw new RangeError('operator: invalid refinement options');
@@ -817,7 +818,7 @@ function makeCore(P) {
     // Stalled with its rows failing, on a factor that passed its probe: the split may grow for
     // this forcing alone (the fold beside a pivot of 1e-300 refines one rhs and not another).
     // Once, move the slot W amplifies most into the border, refactor and refine again.
-    if (reason === 'stalled' && backward > rtol && ws.split.h && ws.exchanges.length < ws.budget) {
+    if (allowRefactor && reason === 'stalled' && backward > rtol && ws.split.h && ws.exchanges.length < ws.budget) {
       const next = ws.split.largestW();
       if (next >= 0) {
         const start = [...ws.exchanges, next];

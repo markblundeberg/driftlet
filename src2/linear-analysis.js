@@ -21,7 +21,16 @@ import { form } from './forms.js';
 // strongest channels. A channel's strength is its conductance |∂rate/∂affinity| (an ideal link's
 // is infinite, and a piece joined by ideal links alone is no island: nothing large cancels in it).
 export function islandsOf(L, ws, lawRows, ratio) {
-  const n = L.n, conductance = (c) => (c.slot >= 0 ? Infinity : c.affinity ? Math.abs(ws.slopes[c.offset + c.affinity.input]) : 0);
+  const n = L.n;
+  function conductance(c) {
+    if (c.slot >= 0) return Infinity;
+    if (c.affinity) return Math.abs(ws.slopes[c.offset + c.affinity.input]);
+    // A powered record need not declare an affinity. Its level derivatives
+    // still connect groups; without this a weak reaction looks like no path.
+    let strength = 0;
+    for (let k = 0; k < c.inputs.length; k++) strength = Math.max(strength, Math.abs(ws.slopes[c.offset + k]));
+    return strength;
+  }
   const find = (parent, a) => { while (parent[a] !== a) a = parent[a] = parent[parent[a]]; return a; };
   const internal = L.channels.filter((c) => c.carries === 'species' && c.rows.length >= 2 && c.readback.length === 0 && conductance(c) > 0).map((c) => ({ c, g: conductance(c) }));
   const group = Int32Array.from({ length: n }, (_, k) => k), piece = Int32Array.from({ length: n }, (_, k) => k);
