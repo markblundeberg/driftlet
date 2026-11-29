@@ -3,15 +3,17 @@
 // definitions, each with its events in closed form. Every law here is synthetic and names what
 // does its work (work: { by: 'drive' }): none is a model of a real material.
 //
-// switchDevice: an n-type resistor between ohmic contacts with an immobile-free pair of neutral
-// isomers A ⇌ B at every node. The conversion is bistable and read off the drive:
-//   dy/dt = rate·(y(w² − y²) − δ),  y = c_A/c0 − 1,  δ = κ·(ΔV̂ − ΔV̂c),  ΔV̂ = (V_right − V_left)/V_T,
-// so on the uniform branch y(w² − y²) = δ: two folds at y = ±w/√3, δ = ±2w³/(3√3), i.e. at
-// ΔV = Vc ± V_T·2w³/(3√3·κ). The uniform mode grows at rate·(w² − 3y²): one growing mode on the
-// middle leg, none on the outer two (the electrons don't feed back on y). Beside the resistor's
-// own segments, each segment has a second electron channel whose conductance is gain·(D_n·N_D/h)
-// times the mean of c_A/c0 at its two nodes: so the current is S-shaped in V (three currents at
-// one voltage between the folds), and dI/dV includes the y response.
+// switchDevice: an n-type resistor between ohmic contacts with a pair of neutral isomers A ⇌ B
+// at every node. The conversion is bistable and read off the drive:
+//   dy/dt = rate·(y(w² − y²) − δ),  y = c_A/c0 − 1,  δ = D·tanh((ΔV̂ − ĉ)/σ̂),  ΔV̂ = ΔV/V_T,
+// ΔV the driven terminal's voltage over the grounded one's. On the uniform branch y(w² − y²) = δ,
+// with folds where |δ| = δ_f = 2w³/(3√3) (y = ±w/√3): at ΔV = Vc ± halfWidth, σ̂ set so, and
+// D = 2δ_f (δ saturates, so y stays inside (−1, 1) however narrow the S). The uniform mode grows
+// at rate·(w² − 3y²): one growing mode on the middle leg, none on the outer two (the electrons
+// don't feed back on y). Beside the resistor's own segments each segment has a second electron
+// channel whose conductance is gain·(D_n·N_D/h) times the mean of c_A/c0 at its two nodes: the
+// current is S-shaped in V (three currents at one voltage between the folds), and dI/dV
+// includes the y response.
 //
 // brusselator: neutral X, Y in a film between two pinned blocking plates (the slice's isomer
 // cell), at every node the Brusselator's kinetics in x = c_X/c0, y = c_Y/c0 and time k·t:
@@ -28,42 +30,41 @@ const C0 = 1; // mol/m³, the scale of x, y and c_A
 const LN_CREF = Math.log(1000); // every neutral here has cRef 1000 mol/m³: ln c = ln a + ln cRef
 
 // The bistable conversion of A to B at a box of volume vol: the channel's rate (A → B, mol/(m²·s))
-// −vol·c0·rate·(y(w² − y²) − δ), and its slopes in ln a_A and in ΔV̂ (the drive difference).
-function bistableLaw({ rate, w, kappa, center }) {
+// −vol·c0·rate·(y(w² − y²) − δ), δ = D·tanh((ΔV̂ − ĉ)/σ̂), and its slopes in ln a_A and in ΔV̂.
+function bistableLaw({ rate, w, D, center, sigma }) {
   return {
     name: 'synthetic bistable conversion', arity: 2,
     value([vol], x, out) {
-      const c = Math.exp(x[0] + LN_CREF), y = c / C0 - 1, delta = kappa * (x[1] - center);
+      const c = Math.exp(x[0] + LN_CREF), y = c / C0 - 1, th = Math.tanh((x[1] - center) / sigma), delta = D * th;
       out[0] = -vol * C0 * rate * (w * w - 3 * y * y) * (c / C0);
-      out[1] = vol * C0 * rate * kappa;
+      out[1] = (vol * C0 * rate * D * (1 - th * th)) / sigma;
       return -vol * C0 * rate * (y * (w * w - y * y) - delta);
     },
   };
+}
+const deltaOf = ({ D, center, sigma }, dVhat) => D * Math.tanh((dVhat - center) / sigma);
+// the root of y(w² − y²) = δ on the given leg ('upper', 'lower'), or the only one
+function rootOn(w, delta, leg = 'upper') {
+  const r = cubicRoots(w, delta);
+  return leg === 'lower' ? r[0] : r.at(-1);
 }
 
 // The drive difference ΔV̂ as an input: gauge invariant (V̂_t + s moves neither).
 const driveDifference = (left = 'left', right = 'right') => ({ drive: [[right, 1], [left, -1]] });
 
 export function switchDevice({
-  rate = 1, w = 0.5, Vc = 0.4, halfWidth = 0.1, gain = 2, cells = 6, y0, ND = perCm3(1e16), L = 1e-6,
-  mirrored = false, order = 'eAB',
+  rate = 1, w = 0.5, Vc = 0.4, halfWidth = 0.1, gain = 2, cells = 6, ND = perCm3(1e16), L = 1e-6,
+  mirrored = false, order = 'eAB', leg = 'upper',
 } = {}) {
   const T = 300, VT = (GAS_CONSTANT * T) / F;
-  const deltaFold = (2 * w * w * w) / (3 * Math.sqrt(3));
-  const kappa = deltaFold / (halfWidth / VT), center = Vc / VT;
-  // y0: the lower leg's root at ΔV = 0, unless given (solve y³ − w²y + δ = 0 by Newton from −w)
-  if (y0 === undefined) {
-    const d = kappa * (0 - center);
-    let y = -w * 1.2;
-    for (let k = 0; k < 60; k++) y -= (y * (w * w - y * y) - d) / (w * w - 3 * y * y);
-    y0 = y;
-  }
+  const bist = bistableAt({ rate, w, Vc, halfWidth, T });
+  const y0 = rootOn(w, deltaOf(bist, 0), leg);
   const names = { e: { name: 'e-', z: -1 }, A: { name: 'A', z: 0 }, B: { name: 'B', z: 0 } };
   const species = [...order].map((k) => names[k]);
   const index = Object.fromEntries(species.map((s, i) => [s.name, i]));
   const neutral = { D: 1e-9, mu0: 0, cRef: 1000 };
-  // mirrored: the drive is on the left terminal, and the device reversed; the law reads the same
-  // physical difference (driven over grounded)
+  // mirrored: the drive on the left terminal, and the law reads the same physical difference
+  // (driven over grounded)
   const drivenName = mirrored ? 'left' : 'right', groundName = mirrored ? 'right' : 'left';
   const def = {
     T,
@@ -73,13 +74,13 @@ export function switchDevice({
     contacts: { left: ohmic(0, ['e-']), right: ohmic(0, ['e-']) },
     grid: { minCells: cells },
   };
-  const law = bistableLaw({ rate, w, kappa, center });
+  const law = bistableLaw(bist);
   const conductance = {
     name: 'synthetic switched conductance', arity: 3, affinity: { input: 2, sign: 1 },
     value([G], x, out) {
-      const m = 0.5 * (Math.exp(x[0] + LN_CREF) + Math.exp(x[1] + LN_CREF)) / C0;
-      out[0] = (G * 0.5 * Math.exp(x[0] + LN_CREF) / C0) * x[2];
-      out[1] = (G * 0.5 * Math.exp(x[1] + LN_CREF) / C0) * x[2];
+      const m = (0.5 * (Math.exp(x[0] + LN_CREF) + Math.exp(x[1] + LN_CREF))) / C0;
+      out[0] = ((G * 0.5 * Math.exp(x[0] + LN_CREF)) / C0) * x[2];
+      out[1] = ((G * 0.5 * Math.exp(x[1] + LN_CREF)) / C0) * x[2];
       out[2] = G * m;
       return G * m * x[2];
     },
@@ -104,13 +105,13 @@ export function switchDevice({
     recs.push({ id: 'switch', stores: [], holds: [], ties: [], unknowns: [], channels });
     return recs;
   };
-  const folds = [Vc - halfWidth, Vc + halfWidth]; // ΔV of the two folds
-  // the uniform roots y of y(w² − y²) = δ at a voltage difference ΔV, ascending
-  const roots = (dV) => cubicRoots(w, kappa * (dV / VT - center));
   return {
-    def, records, VT, folds, roots, growth: (y) => rate * (w * w - 3 * y * y), terminal: drivenName,
+    def, records, VT, folds: bist.folds, terminal: drivenName,
+    // the uniform roots y of y(w² − y²) = δ at a voltage difference ΔV, ascending
+    roots: (dV) => cubicRoots(w, deltaOf(bist, dV / VT)),
+    growth: (y) => rate * (w * w - 3 * y * y),
     yOf: (model, state) => yOf(model, state, index.A),
-    params: { rate, w, kappa, center, gain, deltaFold },
+    params: { rate, w, gain, ...bist },
   };
 }
 
@@ -150,14 +151,7 @@ export function brusselator({ k = 1, a = 1, b0 = 1.5, VH = 0.3, cells = 8, extra
   const index = Object.fromEntries(names.map((s, i) => [s, i]));
   const neutral = { D: 1e-9, mu0: 0, cRef: 1000 };
   const bx = b0 / a; // the steady y at ΔV = 0
-  let yb0 = 0;
-  if (extra) {
-    const { w, kappa: kb, center } = extra;
-    const d = kb * (0 - center);
-    let y = -w * 1.2;
-    for (let j = 0; j < 60; j++) y -= (y * (w * w - y * y) - d) / (w * w - 3 * y * y);
-    yb0 = y;
-  }
+  const yb0 = extra ? rootOn(extra.w, deltaOf(extra, 0)) : 0;
   const c0 = { X: C0 * a, Y: C0 * bx, A: C0 * (1 + yb0), B: C0 * (1 - yb0) };
   const def = {
     ...base,
@@ -213,8 +207,9 @@ export function brusselator({ k = 1, a = 1, b0 = 1.5, VH = 0.3, cells = 8, extra
   };
 }
 
-// The bistable law's parameters placing its folds at ΔV = Vc ± halfWidth (for brusselator's extra).
+// The bistable law's parameters placing its folds at ΔV = Vc ± halfWidth: D = 2δ_f, and σ̂ so that
+// tanh(±halfWidth/(V_T·σ̂)) = ±1/2.
 export function bistableAt({ rate = 1, w = 0.5, Vc, halfWidth, T = 298.15 }) {
   const VT = (GAS_CONSTANT * T) / F, deltaFold = (2 * w * w * w) / (3 * Math.sqrt(3));
-  return { rate, w, kappa: deltaFold / (halfWidth / VT), center: Vc / VT, folds: [Vc - halfWidth, Vc + halfWidth] };
+  return { rate, w, D: 2 * deltaFold, center: Vc / VT, sigma: halfWidth / VT / Math.atanh(0.5), deltaFold, folds: [Vc - halfWidth, Vc + halfWidth] };
 }

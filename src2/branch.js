@@ -1,4 +1,89 @@
-// CONTRACT (written last; see the end of the file's head)
+// Branch continuation: the steady manifold F(x, V̂) = 0 in one terminal's voltage, traced by
+// pseudo-arclength through folds, every point certified steady and marked by stability().
+//
+// branch(model, state, { terminal = 'right', to, ...options })
+//   → { ok, reason?, terminal, points, events, end, diagnostics }
+//
+// The state is a steady state Newton certified (steady.js), this model's, rechecked here
+// (linear-analysis.js: every row within Newton's floor at its drive sample). The other terminals
+// stay at their voltages; every conserved combination of the drive's facts keeps its amount (the
+// state's targets): the branch is the curve of steady states on the fixed-amount manifold, in
+// (x, V̂_t), V̂ = V/V_T. It runs from the state's drive toward `to` (volts) and ends there.
+//
+// The equations. Each point solves, by Newton, the solved rows F(x, V̂) = 0 with each law in its row
+// (as in the steady solve), and the arclength row
+//   Σ_k W·τ_k·(x_k − x_k^A − σ·τ_k) + τ_p·(V̂ − V̂^A − σ·τ_p) = 0,
+// A the last point, (τ, τ_p) its unit tangent, σ the step. The metric is the RMS over the
+// potentials (every φ̂ and level, thermal units; W = 1 over their count) plus the drive in thermal
+// units: a voltage's own scale, never an absolute in the drive's units. Its operator is
+// impedance's DC pencil: every terminal's V̂ a border unknown, the stencils' drive parts in their
+// forms (so δV̂ is contracted in difference form with the levels it moves), the undriven
+// terminals pinned by their own rows, and the driven one's row the arclength condition (its
+// coefficients a stencil per potential, rebound per solve), with impedance's island border (a
+// row transformation, exact; islands found at each evaluation). The tangent is the same operator
+// with the previous tangent as the border's row: [J J_p; τᵀW] [v; v_p] = [0; 1], normalised in the
+// metric and oriented along τ (at the start, along e_p toward `to`). A fold is where its v_p
+// changes sign: J on the manifold is singular there and the bordered system is not.
+//
+// Each point is certified at fixed drive by steady.js's newton (its row test, laws and identities:
+// Kirchhoff, stretches, processes, cuts) from the corrected state, and its tangent solved there;
+// a point Newton refuses is no point (the step shrinks). Each point carries the terminals' V and
+// current (A/m², positive into the device), dV/ds and dI/ds along the tangent (dI from the
+// readback stencils with their drive parts), dI/dV = (dI/ds)/(dV/ds) (A/(V·m²): at a held
+// voltage the DC admittance, impedance's Y(0)), its stability mark and, with states, its state.
+//
+// A step from A is accepted only if: the corrector converges (Newton's own test, the correction
+// below stepTol in every potential and V̂, within maxCorrector iterations) and Newton certifies
+// it; the corrector moved no potential (nor V̂) more than maxCorrection thermal units from the
+// predictor (more, and it may have reached another leg: a narrow S stepped over lands on the far
+// leg with its chord still along both tangents); no potential moved more than maxDelta thermal
+// units and V moved at most `step`; successive
+// tangents agree (cos ≥ cosTurn); the chord agrees with both tangents (cos ≥ cosChord); Hermite's
+// cubic through the ends in V̂ along the chord turns no more often than the ends' τ_p signs show
+// (two folds hidden in one step); and no matched complex pair's real part moved by more than
+// 0.75 of the larger of its own size, its bar and 1e-3 of its frequency (a pair that crossed and
+// came back). Otherwise the step halves; below minStep (relative to the span) the trace ends
+// with the last reason. An easy step (≤ 3 corrector iterations, turn cos > 0.99, the corrector
+// within a quarter of maxCorrection) doubles the next, up to the span.
+//
+// Marks (stability: true, or stability()'s options; false for none). Each point's mark is
+// stability()'s result at its state, summarised: growing, the count of modes with Re λ above kBar
+// times its whole uncertainty (iteration + entries + the state's tolerance: near a fold the last
+// two dominate), or null (undecided) where a returned mode lies within kBar bars of zero, every
+// returned mode grows, or stability refuses (its reason kept). Events in a step, each located on
+// the arc from A (Illinois' false position, each sample a point by the same corrector):
+//   - fold: τ_p changes sign; located to |τ_p| ≤ locateTol (a bracket of 1e-12 of the step at
+//     worst); located: false unless its drive is an extremum of the step's. Its point (V, dV/ds ≈ 0,
+//     mark) is certified by the corrector's own test (certified: 'arclength'; fixedDrive says
+//     whether newton at fixed drive also certifies it: at the exact fold its Jacobian is singular);
+//   - hopf: a matched complex pair (|Im λ| above kBar bars) whose real part changes sign beyond
+//     its bars at the two ends; located to |Re λ| within its bar; omega its Im λ (rad/s) there,
+//     direction +1 if it grows past it;
+//   - mismatch: the count of growing modes changed between two decided marks by more than the
+//     located events between them explain (±1 a fold, ±2 a Hopf in its direction; no event, no
+//     change). Before it is reported the trace returns to the last decided point and retakes the
+//     stretch with a quarter of the step, up to maxRefine times. A mismatch makes ok false;
+//   - end: why the trace stopped.
+// The trace stays in the span between the start's drive and `to`: it lands on `to` (a fold past
+// `to` is no event, the landing is on the leg before it), or, where a returning leg crosses the
+// start's drive, lands there; each landing is a fixed-drive Newton from the interpolated state.
+//
+// ok: the trace reached `to` or returned to the start's drive with every count explained.
+// Otherwise reason says why (maxSteps, the step's floor and its last reason, a mismatch), and
+// the points traced so far are returned. What ok does not promise: a fold or Hopf narrower than
+// the guards see, or a pair the marks never list (stability returns its leading modes only; a
+// mode beyond them, or one it skips, is not seen), and a symmetry-breaking branch point (it
+// changes the count with no event: a mismatch, not located).
+//
+// Options: terminal, to; maxSteps (400), step (∞, V), maxDelta (8 thermal units), maxCorrection
+// (0.5 thermal units), initialStep (metric units; default min(span/16, 1)), minStep (1e-9 of max(1, span)), cosTurn
+// (0.9), cosChord (0.85), maxCorrector (12), maxRefine (6), kBar (10), stability (true), states
+// (true), islands (true), islandRatio (1e-8), rtol, atolRT, lawTol, stepTol (Newton's: 1e-11,
+// 1e-13, 1e-12, 1e-8), locateTol (1e-10), maxLocate (60).
+//
+// Cost per point: a few corrector iterations (one real factor and solve each), a fixed-drive
+// Newton (usually one iteration), one tangent factor and solve, and one stability() call; a
+// located event adds a point per sample (about five).
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
 import { evaluate, workspace } from './assemble.js';
@@ -9,10 +94,11 @@ import { stateFacts } from './facts.js';
 import { islandsOf, islandBorder, factorPencil, steadyLinearization } from './linear-analysis.js';
 import { stability as stabilityAt } from './stability.js';
 import { FARADAY } from './constants.js';
+import { pairResolution } from './row-floor.js';
 
 const EPS = Number.EPSILON;
 const OPTIONS = {
-  terminal: 'right', maxSteps: 400, step: Infinity, maxDelta: 2, initialStep: null, minStep: 1e-9,
+  terminal: 'right', maxSteps: 400, step: Infinity, maxDelta: 8, maxCorrection: 0.5, initialStep: null, minStep: 1e-9,
   cosTurn: 0.9, cosChord: 0.85, maxCorrector: 12, maxRefine: 6, kBar: 10,
   stability: true, states: true, islands: true, islandRatio: 1e-8,
   rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, stepTol: 1e-8, locateTol: 1e-10, maxLocate: 60,
@@ -83,9 +169,7 @@ export function branch(model, state, options = {}) {
   const lawForms = laws.map((law) => law.terms.flatMap(({ store }) => store.inputs.map((x) => withDrive(x.form, driveForm(x)))));
   const lawLocal = laws.map((law, j) => law.local && lawForms[j].every((f) => f.slots.every((sl) => sl < n)));
   const coefJ = new Float64Array(S.J.length + S.JV.length);
-  const lawCoef = [];
-  for (const law of laws) for (const { store } of law.terms) for (let j = 0; j < store.inputs.length; j++) lawCoef.push(0);
-  const lawCoefs = Float64Array.from(lawCoef);
+  const lawCoefs = new Float64Array(laws.reduce((s, law) => s + law.terms.reduce((q, { store }) => q + store.inputs.length, 0), 0));
   const plans = new Map();
   function planFor(islands) {
     const key = islands.map(({ pin, rows }) => pin + '/' + rows.join(',')).join(';');
@@ -302,6 +386,21 @@ export function branch(model, state, options = {}) {
     ws.F.fill(0);
     pack(entry, 1, lawZero);
     ws.F.set(keep);
+    // each row's floor: what the pair iterate resolves, 64ε² of its sensitivity to the potentials
+    // per unit of the tangent (impedance's), not Newton's residual floor, which leaves a majority
+    // level's difference across a contact unresolved (the current it carries is 1e-6 of what
+    // flows each way there)
+    {
+      const { atol } = entry;
+      for (let r = 0; r < n; r++) atol[r] = pairResolution * Math.max(ws.rowJ[r], Number.MIN_VALUE);
+      entry.islands.forEach((isl, i) => { let q = 0; for (const r of isl.rows) q += ws.rowJ[r]; atol[n + nt + i] = pairResolution * q; });
+      let y = n + entry.nb, c = 0;
+      laws.forEach((law, j) => {
+        let sens = 0;
+        for (const { store } of law.terms) for (let k = 0; k < store.inputs.length; k++) sens += Math.abs(lawCoefs[c++]);
+        atol[lawLocal[j] ? law.row : y++] = pairResolution * sens;
+      });
+    }
     let op = factor(entry, tau, tauP, true);
     let singular = false;
     if (typeof op === 'string') {
@@ -311,23 +410,19 @@ export function branch(model, state, options = {}) {
     }
     const why = solve(op, entry, entry.x, entry.lo, true);
     if (why) return { reason: `the tangent's solve: ${why}` };
-    const v = new Float64Array(n);
-    for (let k = 0; k < n; k++) v[k] = entry.x[k] + entry.lo[k];
-    let vp = entry.x[n + t] + entry.lo[n + t];
-    let size = Math.sqrt(dot(v, vp, v, vp));
-    if (!(size > 0 && Number.isFinite(size))) return { reason: 'the tangent vanishes or overflows' };
-    let sign = dot(v, vp, tau, tauP) < 0 ? -1 : 1;
-    for (let k = 0; k < n; k++) v[k] *= sign / size;
-    vp *= sign / size;
-    // each terminal's current along the tangent: (F)·Σ gauge·δR at its held boxes, δR from the
-    // readback stencils with their drive parts (δV̂ is vp at the driven terminal, 0 elsewhere)
+    const x = entry.x, xl = entry.lo;
+    // each terminal's current along the solved direction, from the solve's (hi, lo) pair: F·Σ
+    // gauge·δR at its held boxes, δR from the readback stencils with their drive parts (δV̂ the
+    // driven terminal's, 0 elsewhere), each form contracted from both words (a majority level's
+    // difference across an ohmic contact's first segment is a tiny difference of two entries near
+    // 1: from doubles, a diode's dI/dV at 21 mV came out 0.5% off impedance's Y(0))
     const dI = new Float64Array(nt), acc = new Float64Array(2);
     const dR = new Float64Array(L.readbacks.length), dRlo = new Float64Array(L.readbacks.length);
     for (const [list, coef] of [[S.Jr, ws.coefJr], [S.JrV, ws.coefJrV]]) {
       list.forEach((st, j) => {
         acc[0] = acc[1] = 0;
-        if (st.form) for (let q = 0; q < st.form.slots.length; q++) addTerm(acc, st.form.weights[q], v[st.form.slots[q]], 0);
-        if (st.drive) for (let q = 0; q < st.drive.slots.length; q++) if (st.drive.slots[q] === t) addTerm(acc, st.drive.weights[q], vp, 0);
+        if (st.form) for (let q = 0; q < st.form.slots.length; q++) addTerm(acc, st.form.weights[q], x[st.form.slots[q]], xl[st.form.slots[q]]);
+        if (st.drive) for (let q = 0; q < st.drive.slots.length; q++) if (st.drive.slots[q] === t) addTerm(acc, st.drive.weights[q], x[n + t], xl[n + t]);
         const val = coef[j] * (acc[0] + acc[1]);
         for (let q = 0; q < st.scatter.slots.length; q++) {
           const h = st.scatter.slots[q];
@@ -338,6 +433,16 @@ export function branch(model, state, options = {}) {
       });
     }
     L.readbacks.forEach((rb, h) => { if (rb.kind === 'supply' && rb.gauge !== 0) dI[rb.terminal] += FARADAY * rb.gauge * (dR[h] + dRlo[h]); });
+    // the unit tangent: normalised in the metric, oriented along τ
+    const v = new Float64Array(n);
+    for (let k = 0; k < n; k++) v[k] = x[k] + xl[k];
+    let vp = x[n + t] + xl[n + t];
+    const size = Math.sqrt(dot(v, vp, v, vp));
+    if (!(size > 0 && Number.isFinite(size))) return { reason: 'the tangent vanishes or overflows' };
+    const scale = (dot(v, vp, tau, tauP) < 0 ? -1 : 1) / size;
+    for (let k = 0; k < n; k++) v[k] *= scale;
+    vp *= scale;
+    for (let j = 0; j < nt; j++) dI[j] *= scale;
     return { v, vp, dI, singular, islands: entry.islands.length };
   }
 
@@ -387,7 +492,8 @@ export function branch(model, state, options = {}) {
   // the public record of a point (owned buffers; the state only when asked)
   const publish = (P) => ({
     V: P.V, terminals: P.terminals, dVds: P.dVds, dIds: P.dIds, dIdV: P.dIdV, stability: P.mark, growing: P.mark ? P.mark.growing : null,
-    corrector: P.corrector, ...(opts.states && { state: P.state }),
+    corrector: P.corrector, certified: P.state.certified ?? 'fixed drive', ...(P.fixedDrive !== undefined && { fixedDrive: P.fixedDrive }),
+    ...(opts.states && { state: P.state }),
   });
 
   // --- the start
@@ -503,18 +609,20 @@ export function branch(model, state, options = {}) {
     }
     return out;
   }
-  // the real part of the pair nearest the frequency ω (a sample's mark computed on demand)
-  const pairNear = (omega) => (P) => {
+  // the real part of the pair nearest the last one found (a sample's mark computed on demand),
+  // by its whole λ: with equal diffusivities a ladder of pairs shares the frequency, only the
+  // real part tells them apart
+  const pairNear = (ref) => (P) => {
     if (!P.mark) P.mark = mark(P.state);
     let best = null;
-    for (const m of pairs(P.mark)) if (!best || Math.abs(m.im - omega) < Math.abs(best.im - omega)) best = m;
-    if (best) P.pair = best;
+    for (const m of pairs(P.mark)) if (!best || Math.hypot(m.re - ref.re, m.im - ref.im) < Math.hypot(best.re - ref.re, best.im - ref.im)) best = m;
+    if (best) { P.pair = best; ref.re = best.re; ref.im = best.im; }
     return best ? best.re : null;
   };
 
   // --- the trace
   const sHat = Math.abs(span);
-  let ds = opts.initialStep ?? Math.min(opts.maxDelta, sHat / 16, 1);
+  let ds = opts.initialStep ?? Math.min(sHat / 16, 1);
   const dsMin = opts.minStep * Math.max(1, sHat);
   let lastDecided = A.mark && A.mark.growing !== null ? 0 : -1, refinements = 0, lastReason = '';
   const stepCap = opts.step / VT;
@@ -524,8 +632,14 @@ export function branch(model, state, options = {}) {
   while (!ended) {
     if (points.length >= opts.maxSteps) { ended = `maxSteps (${opts.maxSteps}) reached at ${A.V} V`; result.ok = false; break; }
     if (ds < dsMin) { ended = `the step fell below its minimum at ${A.V} V: ${lastReason}`; result.ok = false; break; }
-    const B = pointOn(A, ds, predictor(A, ds));
+    const guess = predictor(A, ds);
+    const B = pointOn(A, ds, guess);
     if (B.reason) { retry(B.reason, 'corrector'); continue; }
+    // how far the corrector went from the predictor: far, and it may have reached another leg
+    // (a narrow S stepped over lands on the far leg with a chord still along the tangents)
+    let moved = Math.abs(B.p - guess.p);
+    for (const k of potentials) moved = Math.max(moved, Math.abs((B.u[k] - guess.u[k]) + (B.uLo[k] - guess.uLo[k])));
+    if (moved > opts.maxCorrection) { retry(`the corrector moved ${moved.toFixed(3)} thermal units from the predictor`, 'predictor'); continue; }
     // guards: the largest potential change, the drive cap, tangent continuity, the chord, Hermite
     const { c, cp, len } = chord(A, B);
     let biggest = 0;
@@ -560,8 +674,7 @@ export function branch(model, state, options = {}) {
     }
     for (const x of cross) {
       if (!x.crosses) continue;
-      const omega = 0.5 * (x.a.im + x.b.im);
-      const loc = locate(A, B, ds, pairNear(omega), x.a.re, x.b.re, (P) => (P.pair ? barOf(P.pair) : 0), true);
+      const loc = locate(A, B, ds, pairNear({ re: 0.5 * (x.a.re + x.b.re), im: 0.5 * (x.a.im + x.b.im) }), x.a.re, x.b.re, (P) => (P.pair ? barOf(P.pair) : 0), true);
       const H = loc.located ? loc.P : loc.best?.P ?? null;
       found.push({ kind: 'hopf', V: H ? H.V : NaN, omega: H?.pair ? H.pair.im : NaN, re: H?.pair ? H.pair.re : NaN, error: H?.pair ? H.pair.error : NaN,
         located: !!loc.located, ...(!loc.located && { note: loc.note }), direction: Math.sign(x.b.re), _P: H, between: [points.length - 1, points.length], samples: loc.best?.iterations ?? 0 });
@@ -623,8 +736,8 @@ export function branch(model, state, options = {}) {
     A = Q;
     if (land) { ended = land.why; break; }
     // the next step: longer after an easy one, shorter after a hard one
-    const easy = B.corrector <= 3 && turn > 0.99 && biggest < 0.5 * opts.maxDelta;
-    ds = easy ? Math.min(2 * ds, opts.maxDelta, sHat) : turn < 0.97 || B.corrector > 6 ? ds / 1.5 : ds;
+    const easy = B.corrector <= 3 && turn > 0.99 && biggest < 0.5 * opts.maxDelta && moved < 0.25 * opts.maxCorrection;
+    ds = easy ? Math.min(2 * ds, sHat) : turn < 0.97 || B.corrector > 6 || moved > 0.5 * opts.maxCorrection ? ds / 1.5 : ds;
   }
   result.end = ended;
   if (!result.ok && !result.reason) result.reason = `branch: ${ended}`;
