@@ -131,12 +131,16 @@ function segments(spec, r) {
   return { id: `segments:${r}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
 }
 
-// A face between regions f and f+1, pinned: its displacement and each linked species' flux are
+// A face between regions f and f+1, built by its structure (definition.js faceStack). The slice's
+// one, 'pinned' (one plane, thin gaps, no charge on the plane): its displacement and each linked species' flux are
 // unknowns of the face block, their rows the face's ties (a φ̂ jump, equal levels). (Each tie is
 // a multiplier whose constraint doesn't contain it: index 1 for φ̂, which stores nothing, but
 // index 2 for a level, whose balances store. See the report on what an index-1 face needs.)
 function face(spec, f) {
   const { grid, faces, species, VT } = spec;
+  // one case per structure the definition admits (definition.js faceStack); the slice's one is
+  // 'pinned': one plane, thin gaps, φ̂ tied across with their summed dipole, each linked level tied
+  if (faces[f].structure !== 'pinned') throw new RangeError(`face ${faces[f].name}: no builder for a ${faces[f].structure} face`);
   const L = grid.regionEnd[f], R = grid.regionStart[f + 1], block = `f${f}`;
   const unknowns = [{ key: key.faceD(f), block, kind: 'D', gauge: 0 }];
   const channels = [{ id: `faceD@${f}`, carries: 'charge', nu: [[key.phi(L), -1], [key.phi(R), 1]], support: [], slot: key.faceD(f) }];

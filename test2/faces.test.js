@@ -59,3 +59,34 @@ test('named interfaces: a key naming no face, in the wrong order, twice, or ambi
   // a face no key names is {}, and its messages name it by its key
   refuses({ ...named(['lead', 'barrier', 'well', 'barrier2', 'lead2']), interfaces: { 'lead|barrier': { dipole: 0 } } }, /^interfaces\["barrier\|well"\]: an interface between different materials needs an alignment/);
 });
+
+test('planes and gaps: a one-plane face with thin gaps is today\'s dipole, the gaps\' dipoles summed', () => {
+  const a = compile(hetero());
+  assert.deepEqual(a.spec.faces[0].planes, [{ name: 'face', charge: 0 }]);
+  assert.deepEqual(a.spec.faces[0].gaps, [{ dipole: 0.05, C: null }, { dipole: 0, C: null }], 'dipole is the left gap\'s');
+  const keyed = (face) => ({ ...hetero(), interfaces: { 'p|n': face } });
+  // the same face, spelled as its cross-section: the same records
+  assert.ok(same(compile(keyed({ planes: [{ name: 'face' }], gaps: [{ dipole: 0.05 }, {}] })), a));
+  assert.ok(same(compile(keyed({ planes: [{ name: 'face', fixedCharge: 0 }], dipole: 0.05 })), a), 'a face-level dipole with planes: the left gap\'s');
+  // split across its two gaps: the same device (the tie reads their sum)
+  const split = compile(keyed({ planes: [{ name: 'S' }], gaps: [{ dipole: 0.03 }, { dipole: 0.02 }] }));
+  assert.deepEqual(split.spec.faces[0].planes.map((p) => p.name), ['S']);
+  near(split.spec.faces[0].dipole, 0.05, 1e-15, 'the summed dipole');
+  const sa = solve(a, null), ss = solve(split, null);
+  near(solution(split, ss.state).terminals.left.current, solution(a, sa.state).terminals.left.current, 1e-12, 'current');
+  // mirrored, the gaps reverse and their dipoles change sign
+  const m = compile({ ...hetero({ mirrored: true }), interfaces: { 'n|p': { planes: [{ name: 'S' }], gaps: [{ dipole: -0.02 }, { dipole: -0.03 }] } } }), sm = solve(m, null);
+  near(solution(m, sm.state).terminals.right.current, solution(a, sa.state).terminals.left.current, 1e-9, 'the mirror twin\'s current');
+});
+
+test('planes and gaps: every other structure is refused by name, as planned', () => {
+  const keyed = (face) => ({ ...hetero(), interfaces: { 'p|n': face } });
+  refuses(keyed({ planes: [], gaps: [{ dipole: 0.05 }] }), /interfaces\["p\|n"\]\.planes: a face with no plane \(k = 0: a Donnan face\) is planned \(2B/);
+  refuses(keyed({ planes: [{ name: 'IHP' }, { name: 'OHP' }], gaps: [{}, {}, {}] }), /\.planes: a face of 2 planes is planned \(2B/);
+  refuses(keyed({ planes: [{ name: 'S', fixedCharge: 0.01 }], dipole: 0.05 }), /\.planes\[0\]\.fixedCharge: a charge on a plane \(a sheet charge\) is planned \(A2\/2B\)/);
+  refuses(keyed({ planes: [{ name: 'S' }], gaps: [{ dipole: 0.05, C: 0.2 }, {}] }), /\.gaps\[0\]\.C: a capacitive gap is planned \(2B/);
+  refuses(keyed({ planes: [{ name: 'S', adsorbates: {} }], dipole: 0.05 }), /\.planes\[0\]\.adsorbates: a plane's adsorbates is planned \(2B\)/);
+  refuses(keyed({ planes: [{ name: 'S' }], gaps: [{ dipole: 0.05 }] }), /\.gaps: a face of 1 plane has 2 gaps \(edge\|S\|edge\), got 1/);
+  refuses(keyed({ gaps: [{ dipole: 0.05 }, {}], dipole: 0.05 }), /dipole and step are a one-plane face's spelling of its gaps' dipole; with gaps given, the dipole is on a gap/);
+  refuses(keyed({ planes: [{ name: 'S' }] }), /an interface between different materials needs an alignment/);
+});
