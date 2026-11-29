@@ -689,6 +689,26 @@ one when this list is worth it.
   only the identities. None seen in test2 or the review's families; a probe-failed, island-free
   finish (8 of test2's solves) could be refined the same way at one factorization each.
 
+- **src2 steady: explicit traps from the cold start.** A pn junction with 1.x's `trap()` written
+  out (two immobile states, two capture reactions; test2/recombination.test.js) can't leave the
+  cold start once N_t ≳ 1e14 cm⁻³ below ~0.6 V, nor at ≲ 0.2 V for 1e12: Newton's first step won't
+  damp into descent at the junction's first n-side node. 1.26 solves every one. advance reaches
+  the state and steady certifies from it; the test holds the limit, to flip when it lifts.
+- **src2 branch: a located fold's current is the corrector's.** A fold's point is certified to the
+  bordered corrector's tolerance, and its terminal current, read at the contact box, carries that
+  amplified where majority fluxes cancel: the thyristor's breakover reports 0.0729 A/m², 1% off the
+  0.0722 steady gives at the fold's own V from that point (test2/thyristor.test.js holds the limit).
+  Reading a terminal's current at a cut where it's resolved, as impedance does, would lift this and
+  the drives' reverse diode at a held current.
+- **src2 stability: undecided where it should say stable.** The thyristor held at a current (its
+  modes found all decay; the bounded search can't certify the count, or the split is singular at
+  the blocking leg's low current), and Auger or radiative recombination alone in a p slab (0.1 and
+  10 s⁻¹ beside a 1e10 s⁻¹ dielectric relaxation). Refusals, never a wrong verdict.
+- **src2 advance: its adaptive control on recombination.** A uniform slab's SRH decay at rtol 1e-8
+  comes out 2.3e-4 off over one decay time (fixed steps converge as h², to 5e-9 extrapolated), and a
+  high-injection Auger slab takes 7076 steps, 1627 rejected, for its first picosecond (its
+  dielectric relaxation ~1e-15 s). Its error measure, not the laws: the tests use fixed steps.
+
 ### The shape: simpler and harder to break
 
 The API list below is the easy half. The other half is internal: 2.0 is the time to reshape the code
