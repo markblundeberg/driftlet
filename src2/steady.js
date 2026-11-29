@@ -974,6 +974,20 @@ function noSteadyState(model, drive, Vhat) {
   return null;
 }
 
+// A ramp in a held current that stalls where the terminal's voltage was turning faster and faster
+// per unit of current (the last three steps' slopes rising, the last 4 or more times the first's):
+// the I–V curve's turning point (a current fold) likely lies just past the stall, beyond which this
+// leg carries no steady state. The switch held just past its fold (4.05685e8 A/m² against
+// 4.0568e8) stalled at 99.99% with no word of it; its slope there was 11.7 times the first's. A hint
+// in the reason, not a diagnosis: '' where the voltage wasn't turning.
+function foldHint(trail, name) {
+  if (trail.length < 4) return '';
+  const slope = (k) => (trail[k][1] - trail[k - 1][1]) / (trail[k][0] - trail[k - 1][0]);
+  const m = trail.length - 1, first = slope(1), s1 = slope(m - 2), s2 = slope(m - 1), s3 = slope(m);
+  if (!(Math.abs(s3) >= 4 * Math.abs(first) && Math.abs(s3) > Math.abs(s2) && Math.abs(s2) > Math.abs(s1))) return '';
+  return `. ${name}'s voltage was turning faster and faster per unit of current, ${(Math.abs(s3) / Math.abs(first)).toPrecision(2)} times the ramp's first step at its last: a current fold (the I–V curve's turning point) likely lies just past the stall, beyond which this leg carries no steady state (branch in the current traces through it to the other leg)`;
+}
+
 function solveSteady(model, state, controls, options, probeIslands = false) {
   if (state && state.modelKey !== model.key) throw new RangeError(`solve: the state is another model's (${state.modelKey}, not ${model.key})`);
   const charging = noSteadyState(model, model.drive(controls), model.driveSample(controls));
@@ -1013,15 +1027,20 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   let base = attempt(vhat(model, first), first, options);
   if (!base.ok) return { ...result, reason: `${result.reason}; and from equilibrium: ${base.reason}` };
   let f = 0, step = 0.125, steps = 0, retryAt = 0, firstRefusal;
+  // (a ramp in a held current: each accepted point's fraction and the terminal's voltage, for the
+  // hint below when it stalls)
+  const ramped = kinds.findIndex((k, j) => k === 'I' && value[j] !== eq[j]), trail = [];
+  const track = (fr, st) => { if (ramped >= 0) { const sl = model.layout.terminalSlot[ramped]; trail.push([fr, (st.u[sl] + st.uLo[sl]) * model.VT]); } };
+  track(0, base.state);
   while (f < 1) {
     const next = Math.min(1, f + step);
     const r = runNewton(model, base.state, at(next), options, { useIslands: !!firstRefusal, probeIslands });
     steps++;
-    if (r.ok) { base = r; f = next; step = Math.min(0.5, step * 2); continue; }
+    if (r.ok) { base = r; f = next; track(f, r.state); step = Math.min(0.5, step * 2); continue; }
     step /= 2;
     if (step >= 1e-4 && steps - retryAt <= 200) continue;
     if (firstRefusal) return firstRefusal;
-    const refusal = { ...r, reason: `the drive ramp stalled at ${(100 * f).toFixed(2)}% of the way to the controls: ${r.reason}` };
+    const refusal = { ...r, reason: `the drive ramp stalled at ${(100 * f).toFixed(2)}% of the way to the controls: ${r.reason}${foldHint(trail, model.terminals[ramped]?.name)}` };
     // The global identities already give a diagnosis for this state. Retry
     // only a failure to converge the Newton iteration on the ramp.
     if (r.diagnostics.identities) return refusal;
