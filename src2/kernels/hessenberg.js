@@ -382,4 +382,3 @@ export function complexHessenbergEig(Hrin, Hiin, m) {
   }
   return { eigs, converged: nn < 0 };
 }
-
