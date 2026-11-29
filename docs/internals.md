@@ -159,6 +159,18 @@ behind a conductor folds the metal's solved rows into its own (`terminalRows`, w
 reads the current at the face rather than through the metal's conductance. Impedance's cuts carry
 the displacement of a store whose rows straddle them.
 
+### Recombination on the slice
+
+Bulk reactions take 1.x's recombination laws on `'e- + h+ = 0'`, per material: `srh: { tauN, tauP,
+n1 }` and `auger: { Cn, Cp }` (constitutive.js's `srh` and `auger`, inputs ζ_n, ζ_p and the
+affinity), and mass action of any stoichiometry among the species, radiative recombination among
+them. Under ideal statistics, src2's only ones, SRH's n₁ defaults to n_i from the material's own μ°
+and cRef, and p₁ = n_i²/n₁. Past an affinity of −700 RT each law is written as its backward rate,
+where e^{−a} would overflow. Explicit traps (two immobile states, D = 0, filled and emptied by two
+mass-action reactions) need nothing more. Each node keeps its own trap total, a closed compartment
+of its own. A jump's projection keeps that amount: compile marks a store as straddling two nodes
+only as its record declares it (a conductor's surface charge), not as shared ties merge the slots.
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.

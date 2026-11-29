@@ -104,7 +104,9 @@ export function secondLaw(model, { samples = 64, seed = 1, span = 20 } = {}) {
     evaluateLaws(model, u, uLo, Vhat, ws);
     for (const c of channels) {
       const r = ws.rate[c.index], A = affine(c.A, u, uLo, Vhat, acc);
-      if (!(r * A > 0)) out.push({ check: 'rate·A > 0', record: c.record, channel: c.id, rate: r, affinity: A });
+      // (an affinity exactly 0 where the drive alone sets it, a reaction between two levels a contact
+      // holds alike: its rate 0)
+      if (A === 0 ? r !== 0 : !(r * A > 0)) out.push({ check: A === 0 ? 'rate = 0 at A = 0' : 'rate·A > 0', record: c.record, channel: c.id, rate: r, affinity: A });
       // at zero affinity: move one of its levels onto it (a channel between two held boxes has
       // its affinity from the drive alone, and is tested off zero only)
       const s = c.A.form.slots[0];
