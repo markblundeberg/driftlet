@@ -14,8 +14,10 @@
 // 'blocked' per species, φ 'pinned' with a dipole or step); contacts, each species 'equilibrium'
 // or 'blocked', φ 'bulk', 'neutral', 'pinned' or capacitive (with zeroCharge), each driven at a
 // constant voltage V, by a constant current I (A/m², into the device) or by a source V behind a
-// series resistance R (Ω·m²), at most one by a current; bulk reactions A = B, first-order
-// reversible mass action, kf per material.
+// series resistance R (Ω·m²), at most one by a current; bulk reactions among the species:
+// reversible mass action of any stoichiometry (kf per material; radiative recombination is
+// 'e- + h+ = 0' so), or on 'e- + h+ = 0' SRH (srh: { tauN, tauP, n1 }, n1 by default n_i) or
+// Auger (auger: { Cn, Cp }) per material, each 1.x's under ideal statistics.
 //
 // Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
 import { FARADAY, GAS_CONSTANT } from './constants.js';
@@ -485,31 +487,64 @@ export function normalize(def) {
   }
   need(contacts.left.drive !== 'I' || contacts.right.drive !== 'I', 'contacts: both terminals are driven by a current, so nothing sets the device\'s level: hold one at a voltage (V, or V behind R)');
 
-  // --- bulk reactions: first-order reversible mass action, A = B
+  // --- bulk reactions: reversible mass action, any stoichiometry among the species (kf per
+  // material), or on 'e- + h+ = 0' SRH (srh: { tauN, tauP, n1 } per material) or Auger
+  // (auger: { Cn, Cp }): 1.x's, under ideal statistics
   need(def.bulkReactions === undefined || Array.isArray(def.bulkReactions), 'bulkReactions must be an array');
   const reactions = (def.bulkReactions ?? []).map((rdef, k) => {
     const path = `bulkReactions[${k}]`;
     need(isObject(rdef), `${path} must be an object`);
-    fields(rdef, path, ['nu', 'equation', 'kf'], ['fixed', 'srh', 'auger']);
+    fields(rdef, path, ['nu', 'equation', 'kf', 'srh', 'auger'], ['fixed']);
     const terms = stoichiometry(rdef, path);
     const where = rdef.equation === undefined ? `${path}.nu` : `${path}.equation`;
     for (const t of terms) need(speciesIndex.has(t.name), `${where}: '${t.name}' is not a species (fixed participants are not in the 2.0 slice)`);
     need(new Set(terms.map((t) => t.name)).size === terms.length, `${where}: a participant appears twice; give the net reaction`);
-    const reactants = terms.filter((t) => t.nu < 0), products = terms.filter((t) => t.nu > 0);
-    need(reactants.length === 1 && products.length === 1 && reactants[0].nu === -1 && products[0].nu === 1,
-      `${where}: only first-order A = B is in the 2.0 slice`);
     const nu = terms.map((t) => ({ i: speciesIndex.get(t.name), nu: t.nu }));
+    need(nu.some((t) => t.nu < 0), `${where}: nothing is consumed (generation from a reservoir needs a fixed participant, not in the 2.0 slice)`);
     need(nu.reduce((s, p) => s + p.nu * species[p.i].z, 0) === 0, `${path}: charge is not balanced`);
-    need(isObject(rdef.kf) && Object.keys(rdef.kf).length > 0, `${path}.kf must map material names to forward rate constants`);
-    const kf = new Float64Array(materials.length);
-    for (const [mname, v] of Object.entries(rdef.kf)) {
-      need(materialIndex.has(mname), `${path}.kf.${mname}: unknown material`);
-      need(typeof v === 'number', `${path}.kf.${mname}: a profile is not in the 2.0 slice`);
-      const m = materialIndex.get(mname);
-      kf[m] = nonNegative(v, `${path}.kf.${mname}`);
-      for (const { i } of nu) need(materials[m].present[i], `${path}.kf.${mname}: '${species[i].name}' is absent from material '${mname}'`);
+    const given = ['kf', 'srh', 'auger'].filter((f) => rdef[f] !== undefined);
+    need(given.length === 1, `${path}: give kf (mass action), srh (trap-assisted) or auger, one of them`);
+    const law = given[0] === 'kf' ? 'massAction' : given[0];
+    const table = rdef[given[0]];
+    need(isObject(table) && Object.keys(table).length > 0, `${path}.${given[0]} must map material names to ${law === 'massAction' ? 'forward rate constants' : law === 'srh' ? '{ tauN, tauP, n1 }' : '{ Cn, Cp }'}`);
+    // (SRH and Auger: one negative and one positive carrier consumed, nothing made)
+    let carriers = null;
+    if (law !== 'massAction') {
+      need(nu.length === 2 && nu.every((t) => t.nu === -1) && species[nu[0].i].z * species[nu[1].i].z < 0,
+        `${path}: ${law === 'srh' ? 'SRH' : 'Auger'} kinetics needs a reaction consuming one negative and one positive species and making none, such as 'e- + h+ = 0'`);
+      const [a, b] = nu, neg = species[a.i].z < 0 ? a.i : b.i;
+      carriers = { n: neg, p: neg === a.i ? b.i : a.i };
     }
-    return { nu, kf, path };
+    const kf = new Float64Array(materials.length), runs = new Uint8Array(materials.length), params = new Array(materials.length).fill(null);
+    for (const [mname, v] of Object.entries(table)) {
+      const mp = `${path}.${given[0]}.${mname}`;
+      need(materialIndex.has(mname), `${mp}: unknown material`);
+      const m = materialIndex.get(mname), mat = materials[m];
+      need(!mat.conductor, `${mp}: '${mname}' is a conductor`);
+      for (const { i } of nu) need(mat.present[i], `${mp}: '${species[i].name}' is absent from material '${mname}'`);
+      if (law === 'massAction') {
+        need(typeof v === 'number', `${mp}: a profile is not in the 2.0 slice`);
+        kf[m] = nonNegative(v, mp);
+        runs[m] = kf[m] > 0 ? 1 : 0;
+        continue;
+      }
+      need(isObject(v), `${mp} must be ${law === 'srh' ? '{ tauN, tauP, n1 }' : '{ Cn, Cp }'}`);
+      // n_i² = c_ref,n c_ref,p e^{−(μ°_n + μ°_p)/RT}: n p at A = 0 (ideal statistics)
+      const ni2 = mat.cRef[carriers.n] * mat.cRef[carriers.p] * Math.exp(-(mat.mu0[carriers.n] + mat.mu0[carriers.p]) / RT);
+      if (law === 'srh') {
+        fields(v, mp, ['tauN', 'tauP', 'n1']);
+        const tauN = positive(v.tauN, `${mp}.tauN`), tauP = positive(v.tauP, `${mp}.tauP`);
+        const n1 = v.n1 === undefined ? Math.sqrt(ni2) : positive(v.n1, `${mp}.n1`);
+        params[m] = { tauN, tauP, n1, p1: ni2 / n1 };
+      } else {
+        fields(v, mp, ['Cn', 'Cp']);
+        const Cn = nonNegative(v.Cn ?? 0, `${mp}.Cn`), Cp = nonNegative(v.Cp ?? 0, `${mp}.Cp`);
+        need(Cn + Cp > 0, `${mp}: give Cn or Cp (m⁶/(mol²·s)) > 0`);
+        params[m] = { Cn, Cp };
+      }
+      runs[m] = 1;
+    }
+    return { nu, law, kf, runs, params, carriers, path };
   });
 
   return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, reactions, grid };

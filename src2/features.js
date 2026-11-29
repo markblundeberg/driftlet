@@ -84,7 +84,7 @@
 // Units: balance rows mol/(m²·s), Gauss rows mol/m² (charge/F), amounts mol/m², levels in RT.
 // Nothing outside this file reads a feature's kind: every pass reads these roles.
 import { FARADAY, EPS0 } from './constants.js';
-import { sg, linear, massAction, ideal, constant, source, butlerVolmer } from './constitutive.js';
+import { sg, linear, massAction, srh, auger, ideal, constant, source, butlerVolmer } from './constitutive.js';
 
 export const key = {
   phi: (g) => `phi@${g}`,
@@ -294,22 +294,34 @@ function contact(spec, side) {
 }
 
 // A bulk reaction, at every node of every region whose material it runs in: mass action, its
-// forward rate borrowing the reactants' activities from their stores.
+// forward rate borrowing the reactants' activities from their stores; or SRH or Auger on a
+// negative and a positive carrier, borrowing both carriers' activities.
 function reaction(spec, k, r) {
   const { grid, regions, materials, reactions } = spec;
-  const rx = reactions[k], m = regions[r].material, mat = materials[m], kf = rx.kf[m];
+  const rx = reactions[k], m = regions[r].material, mat = materials[m];
   const channels = [];
   const reactants = rx.nu.filter((p) => p.nu < 0);
   for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
     const vol = grid.vol[g];
-    if (!(kf > 0 && vol > 0)) continue;
-    let pre = kf * vol;
-    for (const { i, nu } of reactants) for (let q = 0; q < -nu; q++) pre *= mat.cRef[i];
+    if (!(vol > 0)) continue;
     const a = affine(rx.nu.map(({ i, nu }) => [key.eta(g, i), -nu]));
-    channels.push({
-      id: `rx${k}@${g}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map(({ i, nu }) => [key.eta(g, i), nu]), support: [[g, vol]],
-      law: massAction, params: [pre, ...reactants.map(({ nu }) => -nu)], inputs: [...reactants.map(({ i }) => activity(key.amount(g, i))), a],
-    });
+    const nu = rx.nu.map(({ i, nu }) => [key.eta(g, i), nu]);
+    let law, params, inputs;
+    if (rx.law === 'massAction') {
+      let pre = rx.kf[m] * vol;
+      for (const { i, nu: v } of reactants) for (let q = 0; q < -v; q++) pre *= mat.cRef[i];
+      law = massAction; params = [pre, ...reactants.map(({ nu: v }) => -v)];
+      inputs = [...reactants.map(({ i }) => activity(key.amount(g, i))), a];
+    } else {
+      const { n, p } = rx.carriers, P = rx.params[m];
+      inputs = [activity(key.amount(g, n)), activity(key.amount(g, p)), a];
+      if (rx.law === 'srh') {
+        law = srh; params = [vol, mat.cRef[n], mat.cRef[p], P.tauP, P.tauN, P.tauP * P.n1 + P.tauN * P.p1];
+      } else {
+        law = auger; params = [vol, mat.cRef[n], mat.cRef[p], P.Cn, P.Cp];
+      }
+    }
+    channels.push({ id: `rx${k}@${g}`, carries: 'species', secondLaw: 'dissipative', nu, support: [[g, vol]], law, params, inputs });
   }
   return { id: `reaction:${k}@${r}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
 }
@@ -322,7 +334,7 @@ export function records(spec) {
   spec.faces.forEach((_, f) => out.push(face(spec, f)));
   out.push(contact(spec, 'left'), contact(spec, 'right'));
   spec.reactions.forEach((rx, k) => spec.regions.forEach((reg, r) => {
-    if (rx.kf[reg.material] > 0) out.push(reaction(spec, k, r));
+    if (rx.runs[reg.material]) out.push(reaction(spec, k, r));
   }));
   return out;
 }

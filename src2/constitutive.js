@@ -24,6 +24,15 @@
 //   massAction  r = p[0]·Π_k e^{p[1+k]·ζ_k}·(1 − e^{−a}), inputs (ζ_1 … ζ_m of the reactants, a),
 //               p = [k_f·Π c_ref^{|ν|}·measure, |ν_1| … |ν_m|]: mass action, a = −Σν η the
 //               affinity in RT.
+//               Past a < −700 written p[0]·Π e^{p[1+k]ζ_k − a}·expm1(a) (1.x's), where e^{−a}
+//               would overflow against a vanishing forward rate (generation in a deep depletion).
+//   srh         r = p[0]·n p (1 − e^{−a}) / (τ_p n + τ_n p + K), n = p[1]·e^{ζ_n}, p = p[2]·e^{ζ_p},
+//               inputs (ζ_n, ζ_p, a), p = [measure, c_ref,n, c_ref,p, τ_p, τ_n, K = τ_p n₁ + τ_n p₁]:
+//               trap-assisted recombination of a negative and a positive carrier (mol/(m²·s)).
+//   auger       r = p[0]·(C_n n + C_p p)·n p (1 − e^{−a}), inputs (ζ_n, ζ_p, a), p = [measure,
+//               c_ref,n, c_ref,p, C_n, C_p]: Auger recombination.
+//               Both are dissipative whatever their parameters (r·a ≥ 0, zero only at a = 0), and
+//               both take 1.x's large-negative-a form, n p e^{−a}·expm1(a), past a < −700.
 //   ideal       amount = p[0]·e^{ζ}, p = [measure·c_ref]: a dilute species' stored amount;
 //               inverse(p, amount) → ζ, the seed relation the cold start uses.
 //   constant    amount = p[0], no inputs: a fixed charge.
@@ -86,12 +95,22 @@ export const linear = Object.freeze({
   },
 });
 
+// The affinity (in RT) below which a reaction's net rate is written as its backward one-way
+// rate: e^{−a} would overflow there (1.x's −700).
+const DEEP = -700;
+
 export const massAction = Object.freeze({
   name: 'massAction', arity: -1, scratch: 2, affinity: Object.freeze({ input: -1, sign: 1 }), // a, the last
   value(p, x, slope) {
     const m = x.length - 1, a = x[m];
     let log = 0;
     for (let k = 0; k < m; k++) log += p[1 + k] * x[k];
+    if (a < DEEP) { // the backward rate alone, its e^{−a} folded in
+      const back = p[0] * Math.exp(log - a), r = back * Math.expm1(a);
+      for (let k = 0; k < m; k++) slope[k] = p[1 + k] * r;
+      slope[m] = back; // (∂r/∂a = the backward rate, k_f·Π e^{ζ}·e^{−a})
+      return r;
+    }
     const forward = p[0] * Math.exp(log);
     const r = forward * -Math.expm1(-a);
     for (let k = 0; k < m; k++) slope[k] = p[1 + k] * r;
@@ -105,11 +124,104 @@ export const massAction = Object.freeze({
       dual.scale(q, X[k], p[1 + k]);
       dual.add(s, s, q);
     }
+    if (X[m][0] < DEEP) {
+      dual.subtract(s, s, X[m]);
+      dual.exp(s, s);
+      dual.expm1(q, X[m]);
+      dual.multiply(s, s, q);
+      return dual.scale(out, s, p[0]);
+    }
     dual.exp(s, s);
     dual.scale(q, X[m], -1);
     dual.expm1(q, q);
     dual.multiply(s, s, q);
     return dual.scale(out, s, -p[0]);
+  },
+});
+
+// n p (1 − e^{−a}) from ζ_n + ζ_p = s (n p = c·e^{s}, c = c_ref,n·c_ref,p), and its slopes in s and a:
+// into out [value, ∂/∂s, ∂/∂a].
+function excess(c, s, a, out) {
+  if (a < DEEP) {
+    const back = c * Math.exp(s - a);
+    out[0] = back * Math.expm1(a); out[1] = out[0]; out[2] = back;
+    return out;
+  }
+  const np = c * Math.exp(s);
+  out[0] = np * -Math.expm1(-a); out[1] = out[0]; out[2] = np * Math.exp(-a);
+  return out;
+}
+// the same on dual registers: out = n p (1 − e^{−a}), with s, q scratch
+function excessDual(c, Xn, Xp, Xa, out, s, q) {
+  dual.add(s, Xn, Xp);
+  if (Xa[0] < DEEP) {
+    dual.subtract(s, s, Xa);
+    dual.exp(s, s);
+    dual.expm1(q, Xa);
+    dual.multiply(s, s, q);
+    return dual.scale(out, s, c);
+  }
+  dual.exp(s, s);
+  dual.scale(q, Xa, -1);
+  dual.expm1(q, q);
+  dual.multiply(s, s, q);
+  return dual.scale(out, s, -c);
+}
+const pair = new Float64Array(3);
+
+// Shockley–Read–Hall (1.x's srhLaw, ideal statistics): see the head. The trap's n₁ and p₁ are in
+// K, constant: n₁ the law's (or n_i), p₁ = n_i²/n₁, n_i² = c_ref,n c_ref,p e^{−(μ°_n + μ°_p)/RT}.
+export const srh = Object.freeze({
+  name: 'srh', arity: 3, scratch: 4, affinity: Object.freeze({ input: 2, sign: 1 }),
+  value(p, x, slope) {
+    const n = p[1] * Math.exp(x[0]), q = p[2] * Math.exp(x[1]);
+    const tn = p[3] * n, tq = p[4] * q, den = tn + tq + p[5];
+    excess(p[1] * p[2], x[0] + x[1], x[2], pair);
+    const r = (p[0] * pair[0]) / den;
+    slope[0] = r * (1 - tn / den);
+    slope[1] = r * (1 - tq / den);
+    slope[2] = (p[0] * pair[2]) / den;
+    return r;
+  },
+  dual(p, X, out, t) {
+    const [s, q, d, e] = t;
+    excessDual(p[1] * p[2], X[0], X[1], X[2], out, s, q);
+    dual.exp(d, X[0]);
+    dual.scale(d, d, p[3] * p[1]);
+    dual.exp(e, X[1]);
+    dual.scale(e, e, p[4] * p[2]);
+    dual.add(d, d, e);
+    d[0] += p[5];
+    dual.log(d, d);
+    dual.scale(d, d, -1);
+    dual.exp(d, d); // 1/den
+    dual.multiply(out, out, d);
+    return dual.scale(out, out, p[0]);
+  },
+});
+
+// Auger (1.x's augerLaw): see the head.
+export const auger = Object.freeze({
+  name: 'auger', arity: 3, scratch: 4, affinity: Object.freeze({ input: 2, sign: 1 }),
+  value(p, x, slope) {
+    const cn = p[3] * p[1] * Math.exp(x[0]), cp = p[4] * p[2] * Math.exp(x[1]), f = cn + cp;
+    excess(p[1] * p[2], x[0] + x[1], x[2], pair);
+    const r = p[0] * f * pair[0];
+    slope[0] = p[0] * (f + cn) * pair[0];
+    slope[1] = p[0] * (f + cp) * pair[0];
+    slope[2] = p[0] * f * pair[2];
+    return r;
+  },
+  dual(p, X, out, t) {
+    const [s, q, d, e] = t;
+    excessDual(p[1] * p[2], X[0], X[1], X[2], out, s, q);
+    dual.exp(d, X[0]);
+    dual.scale(d, d, p[3] * p[1]);
+    dual.exp(e, X[1]);
+    dual.scale(e, e, p[4] * p[2]);
+    dual.add(d, d, e);
+    dual.multiply(out, out, d);
+    return dual.scale(out, out, p[0]);
   },
 });
 

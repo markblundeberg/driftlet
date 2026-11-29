@@ -1,0 +1,206 @@
+// Bulk recombination (Wave 2A, A2): SRH, Auger and radiative on 'e- + h+ = 0', 1.x's laws under
+// ideal statistics, and explicit traps (immobile species, two capture reactions), aimed at a
+// thyristor's S. Each closed form below is a uniform slab's or a long diode's.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile, SliceError } from '../src2/compile.js';
+import { solve } from '../src2/steady.js';
+import { advance } from '../src2/advance.js';
+import { stability } from '../src2/stability.js';
+import { solution } from '../src2/readout.js';
+import { evaluate, workspace } from '../src2/assemble.js';
+import { srh, auger, massAction } from '../src2/constitutive.js';
+import * as dual from '../src2/dual.js';
+import * as P from '../src2/probe.js';
+import * as fx from './slice-fixtures.js';
+import { cm6, cm3, ni2, ni, slab, rx, trapped, carriers } from './recombination-fixtures.js';
+
+const near = (a, b, rel, what) => assert.ok(Math.abs(a - b) <= rel * Math.abs(b) + 1e-300, `${what}: ${a} vs ${b}`);
+const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
+// each law's value against its closed form, its slopes against central differences, its duals
+// against both, and the backward-rate form past a < −700 against the forward one at its edge
+test('SRH, Auger and mass action: closed forms, slopes, duals, and the deep form past a = −700', () => {
+  const vol = 3e-9, cn = fx.si.Nc, cp = fx.si.Nv, tp = 2e-6, tn = 1e-6, n1 = 3e-3, p1 = 7e-12 / n1;
+  const laws = [
+    ['srh', srh, [vol, cn, cp, tp, tn, tp * n1 + tn * p1], (n, p, a) => vol * n * p * -Math.expm1(-a) / (tp * (n + n1) + tn * (p + p1))],
+    ['auger', auger, [vol, cn, cp, 2e-7, 5e-8], (n, p, a) => vol * (2e-7 * n + 5e-8 * p) * n * p * -Math.expm1(-a)],
+    ['massAction', massAction, [vol * 4e3 * cn * cp, 1, 1], (n, p, a) => vol * 4e3 * n * p * -Math.expm1(-a)],
+  ];
+  const slope = new Float64Array(3), s2 = new Float64Array(3);
+  const X = [0, 1, 2].map(() => new Float64Array(4)), out = new Float64Array(4), t = [0, 1, 2, 3].map(() => new Float64Array(4));
+  for (const [name, law, p, closed] of laws) {
+    assert.equal((law.affinity.input + 3) % 3, 2, `${name}: the affinity is the last input`);
+    for (const [zn, zp, a] of [[-3, -20, 0.4], [-25, -2, -3], [-1, -1, 30], [-10, -12, -1e-9], [-30, -30, -699.99], [-30, -30, -700.01], [-400, -420, -800]]) {
+      const x = [zn, zp, a], r = law.value(p, x, slope);
+      assert.ok(Number.isFinite(r) && r * a > 0, `${name} at ${x}: r·a > 0`);
+      if (a > -700) near(r, closed(cn * Math.exp(zn), cp * Math.exp(zp), a), 1e-13, `${name} at ${x}: the closed form`);
+      for (let k = 0; k < 3; k++) {
+        const h = 1e-6 * Math.max(1, Math.abs(x[k])), up = [...x], dn = [...x];
+        up[k] += h; dn[k] -= h;
+        const fd = (law.value(p, up, s2) - law.value(p, dn, s2)) / (2 * h);
+        assert.ok(Math.abs(slope[k] - fd) <= 1e-6 * (Math.abs(fd) + Math.abs(r)), `${name} at ${x}: ∂/∂x${k} ${slope[k]} vs ${fd}`);
+        X.forEach((reg, j) => dual.seed(reg, x[j], j));
+      }
+      law.dual(p, X, out, t);
+      near(out[0], r, 1e-13, `${name} at ${x}: dual value`);
+      for (let k = 0; k < 3; k++) near(out[1 + k], slope[k], 1e-12, `${name} at ${x}: dual slope ${k}`);
+    }
+    // the two forms meet at −700 to rounding
+    near(law.value(p, [-30, -30, -700 + 1e-12], s2), law.value(p, [-30, -30, -700 - 1e-12], slope), 1e-11, `${name}: continuous at −700`);
+  }
+});
+test('bulk reactions: kf, srh or auger, one of them; SRH and Auger on a negative and a positive carrier making nothing', () => {
+  const base = (r) => ({ ...fx.diode(), bulkReactions: [r] });
+  refuses(base({ equation: 'e- + h+ = 0', kf: { Si: 1 }, srh: { Si: { tauN: 1, tauP: 1 } } }), /give kf \(mass action\), srh \(trap-assisted\) or auger, one of them/);
+  refuses(base({ equation: 'e- + h+ = 0' }), /give kf \(mass action\), srh \(trap-assisted\) or auger, one of them/);
+  refuses(base({ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-6 } } }), /srh\.Si\.tauP must be a positive number/);
+  refuses(base({ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-6, tauP: 1e-6, n1: 0 } } }), /srh\.Si\.n1 must be a positive number/);
+  refuses(base({ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-6, tauP: 1e-6, Et: 0 } } }), /srh\.Si\.Et: not a field here/);
+  refuses(base({ equation: 'e- + h+ = 0', auger: { Si: {} } }), /auger\.Si: give Cn or Cp/);
+  refuses(base({ equation: 'e- + h+ = 0', auger: { Ge: { Cn: 1 } } }), /auger\.Ge: unknown material/);
+  refuses(base({ equation: 'e- + h+ = 0', srh: {} }), /srh must map material names/);
+  const three = { ...fx.diode(), species: [...carriers, { name: 'X-', z: -1 }], materials: { Si: { ...fx.silicon(), species: { ...fx.silicon().species, 'X-': { D: 0, mu0: 0, cRef: 1 } } } } };
+  refuses({ ...three, bulkReactions: [{ nu: { 'e-': -1, 'h+': -1 }, srh: { Si: { tauN: 1, tauP: 1 } } }, { nu: { 'e-': -1, 'X-': 1 }, srh: { Si: { tauN: 1, tauP: 1 } } }] },
+    /bulkReactions\[1\]: SRH kinetics needs a reaction consuming one negative and one positive species and making none/);
+  refuses(base({ equation: '2 e- + 2 h+ = 0', auger: { Si: { Cn: 1 } } }), /Auger kinetics needs a reaction consuming one negative and one positive species/);
+  refuses(base({ equation: 'e- + h+ = 0', fixed: { photon: 1 }, kf: { Si: 1 } }), /bulkReactions\[0\]\.fixed: not in the 2.0 slice/);
+  refuses(base({ equation: '0 = e- + h+', kf: { Si: 1 } }), /nothing is consumed \(generation from a reservoir needs a fixed participant/);
+  // mass action of any order now: two reactants, radiative recombination among them
+  assert.ok(compile(base(rx.radiative())).layout.channels.some((c) => c.law?.name === 'massAction'));
+});
+
+// A uniform n slab, a small excess of both carriers: its decay is SRH's linearised rate,
+// (n0 + p0)/(τ_p (n0 + n1) + τ_n (p0 + p1)) (1/τ_p at n0 ≫ n1, p0), the leading mode of
+// stability and the slope of advance's decay; the slab stays uniform (no field moves it)
+test('a uniform slab decays at SRH\'s rate: stability\'s leading mode and advance, against the closed form', () => {
+  const tauN = 1e-6, tauP = 2e-6, { n0, p0, def } = slab({ d: 0, reactions: [rx.srh({ tauN, tauP })] });
+  const rate = (n0 + p0) / (tauP * (n0 + ni) + tauN * (p0 + ni));
+  near(rate, 1 / tauP, 2e-6, 'the closed form is 1/τ_p in the n slab, to n1/n0');
+  const m = compile(def), s = solve(m, null);
+  assert.ok(s.ok, s.reason);
+  const st = stability(m, s.state, { modes: 2 });
+  assert.ok(st.ok, st.reason);
+  near(-st.modes[0].lambda.re, rate, 1e-12, 'leading mode vs the closed form');
+  assert.equal(st.modes[0].lambda.im, 0);
+  // advance from an excess 1e-3 of p0, fixed steps: BDF2 converges as h² on the closed form
+  // (Richardson on 200 and 400 steps), BE as h
+  const d = p0 * 1e-3, mx = compile(slab({ d, reactions: [rx.srh({ tauN, tauP })] }).def), L = 1e-6, t1 = 2e-6;
+  const seen = (method, N) => {
+    const a = advance(mx, null, {}, { t1, step: t1 / N, method });
+    assert.ok(a.ok, a.reason);
+    return -Math.log((solution(mx, a.state).amounts[1] - p0 * L) / (d * L)) / t1;
+  };
+  const [b200, b400] = [seen('bdf2', 200), seen('bdf2', 400)];
+  near((4 * b400 - b200) / 3, rate, 2e-8, 'BDF2, extrapolated');
+  near((b200 - rate) / (b400 - rate), 4, 0.02, 'BDF2 converges as h²');
+  const [e200, e400] = [seen('be', 200), seen('be', 400)];
+  near((e200 - rate) / (e400 - rate), 2, 0.02, 'BE converges as h');
+});
+
+test('at equilibrium every recombination\'s rate is 0 to rounding and nothing grows', () => {
+  for (const [name, reactions] of [['srh', [rx.srh()]], ['auger', [rx.auger()]], ['radiative', [rx.radiative()]], ['all three', [rx.srh(), rx.auger(), rx.radiative()]]]) {
+    for (const ND of [fx.perCm3(1e16), fx.perCm3(-1e15)]) {
+      const m = compile(slab({ ND, reactions }).def), s = solve(m, null);
+      assert.ok(s.ok, s.reason);
+      const ws = evaluate(m, s.state.u, s.state.uLo, m.driveSample({}), workspace(m));
+      for (const c of m.layout.channels.filter((ch) => ch.id.startsWith('rx'))) {
+        // against its one-way rate (its law's ∂r/∂a at a = 0), to the state's own bound on its levels
+        // (steady's errorBound, in RT: the affinity is a sum of two of them)
+        const oneWay = ws.slopes[c.offset + 2];
+        assert.ok(Math.abs(ws.rate[c.index]) <= (2 * s.state.errorBound + 1e-13) * oneWay, `${name}, ND ${ND}: ${c.id} ${ws.rate[c.index]} of ${oneWay}`);
+      }
+      // nothing grows: stable where the recombination is within nine decades of the dielectric
+      // relaxation (1e10 /s); Auger or radiative alone in the p slab (0.1 and 10 /s) is too slow for
+      // stability to resolve, and it says so (refused, or undecided), never a growing mode
+      const st = stability(m, s.state, { modes: 1 }), slow = ND < 0 && reactions.length === 1 && name !== 'srh';
+      if (slow) assert.notEqual(st.verdict, 'unstable', `${name}: ${st.verdict}`);
+      else assert.equal(st.verdict, 'stable', `${name}, ND ${ND}: nothing grows (${st.reason ?? st.modes.map((q) => q.lambda.re)})`);
+    }
+  }
+});
+
+// radiative recombination is mass action: r = B·n p (1 − e^{−a}), its slab's rate B·(n0 + p0)
+// and Auger's, (C_n n0 + C_p p0)(n0 + p0)
+test('radiative recombination, mass action on e- + h+ = 0: the slab decays at B·(n0 + p0); Auger at (C_n n0 + C_p p0)(n0 + p0)', () => {
+  const B = cm3(1e-11), { n0, p0, def } = slab({ reactions: [rx.radiative(B)] });
+  const m = compile(def), st = stability(m, solve(m, null).state, { modes: 2 });
+  assert.ok(st.ok, st.reason);
+  near(-st.modes[0].lambda.re, B * (n0 + p0), 1e-12, 'radiative: leading mode');
+  const Cn = cm6(2.8e-31), Cp = cm6(9.9e-32), a = slab({ reactions: [rx.auger(Cn, Cp)] }), ma = compile(a.def);
+  const sa = stability(ma, solve(ma, null).state, { modes: 2 });
+  assert.ok(sa.ok, sa.reason);
+  near(-sa.modes[0].lambda.re, (Cn * a.n0 + Cp * a.p0) * (a.n0 + a.p0), 1e-12, 'Auger: leading mode');
+});
+
+// Auger at high injection, Δ ≫ N_D: dΔ/dt = −(C_n + C_p)Δ³ to leading order, so
+// 1/Δ² − 1/Δ0² = 2(C_n + C_p)t. The slab's whole law (n = n0 + Δ, p = p0 + Δ) integrated as an ODE
+// is the reference: advance must follow it; the cubic law is its high-injection limit.
+test('Auger\'s decay at high injection follows its cubic law', () => {
+  const Cn = cm6(2.8e-31), Cp = cm6(9.9e-32), ND = fx.perCm3(1e15), d0 = fx.perCm3(5e18);
+  const { n0, p0, def } = slab({ ND, d: d0, reactions: [rx.auger(Cn, Cp)] }), L = 1e-6;
+  const m = compile(def);
+  // the ODE, RK4 in s = ln t from t = 1e-15 (Δ unchanged there to 1e-8)
+  const f = (D) => -(Cn * (n0 + D) + Cp * (p0 + D)) * ((n0 + D) * (p0 + D) - ni2);
+  const ode = (t1) => {
+    let D = d0, t = 1e-15;
+    const N = 20000, h = Math.log(t1 / t) / N;
+    for (let k = 0; k < N; k++) {
+      const g = (s, y) => Math.exp(s) * f(y), s = Math.log(t);
+      const k1 = g(s, D), k2 = g(s + h / 2, D + (h / 2) * k1), k3 = g(s + h / 2, D + (h / 2) * k2), k4 = g(s + h, D + h * k3);
+      D += (h / 6) * (k1 + 2 * k2 + 2 * k3 + k4);
+      t = Math.exp(s + h);
+    }
+    return D;
+  };
+  const cubic = (t) => 1 / Math.sqrt(1 / (d0 * d0) + 2 * (Cn + Cp) * t);
+  // fixed steps (advance's own control took 7076 steps, 1627 rejected, over the first picosecond,
+  // where the dielectric relaxation is ~1e-15 s: its business, not this law's); BDF2 converges on
+  // the ODE as h²
+  const at = (t1, N) => solution(m, advance(m, null, {}, { t1, step: t1 / N }).state).amounts[1] / L - p0;
+  for (const t1 of [1e-8, 1e-7, 1e-6]) {
+    const ref = ode(t1), [a1, a2] = [at(t1, 200), at(t1, 400)];
+    near((4 * a2 - a1) / 3, ref, 3e-6, `t ${t1}: advance (extrapolated) vs the slab's ODE`);
+    near((a1 - ref) / (a2 - ref), 4, 0.25, `t ${t1}: as h² (4, not BE's 2)`);
+    // the cubic law, the ODE's limit at Δ ≫ N_D
+    near(ref, cubic(t1), 2e-3, `t ${t1}: the ODE vs the cubic law`);
+  }
+  // its signature, Δ ∝ t^(−1/2) once 2(C_n + C_p)Δ0² t ≫ 1: the slope between 1 and 4 µs
+  const [D1, D4] = [1e-6, 4e-6].map((t1) => at(t1, 400));
+  const x = (t) => 2 * (Cn + Cp) * d0 * d0 * t;
+  const slope = Math.log(D4 / D1) / Math.log(4);
+  near(slope, -Math.log((1 + x(4e-6)) / (1 + x(1e-6))) / (2 * Math.log(4)), 2e-3, 'd ln Δ / d ln t, the cubic law\'s');
+  assert.ok(Math.abs(slope + 0.5) < 0.02, `Δ ∝ t^(−1/2): slope ${slope}`);
+});
+
+test('explicit traps: immobile states and two capture reactions recombine at the srh law\'s rate', () => {
+  const NA = fx.perCm3(1e16), ND = fx.perCm3(1e16), tauN = 1e-8, tauP = 1e-8;
+  const law = (Va) => ({ ...fx.diode({ NA, ND, Va }), bulkReactions: [rx.srh({ tauN, tauP })] });
+  for (const [Nt, Va, tol] of [[fx.perCm3(1e12), 0.4, 1e-4], [fx.perCm3(1e12), 0.6, 1e-4], [fx.perCm3(1e10), 0.2, 1e-6]]) {
+    const m = compile(trapped(fx.diode({ NA, ND, Va }), { Nt, tauN, tauP, doping: [-NA, ND] })), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const ml = compile(law(Va)), sl = solve(ml, null);
+    near(solution(m, s.state).terminals.left.current, solution(ml, sl.state).terminals.left.current, tol, `N_t ${Nt}, ${Va} V: traps vs the law`);
+    assert.deepEqual(P.secondLaw(m), []);
+  }
+});
+
+test('the probes: duals, both gauges and the second law on SRH, Auger and radiative together; a backwards SRH is caught', () => {
+  const def = { ...fx.diode({ Va: 0.3 }), bulkReactions: [rx.srh({ tauN: 1e-6, tauP: 3e-7, n1: fx.perCm3(1e12) }), rx.auger(), rx.radiative()] };
+  const m = compile(def);
+  assert.deepEqual(P.derivatives(m), []);
+  assert.deepEqual(P.electricalGauge(m), []);
+  for (const [kind, v] of Object.entries(P.byKind(m, { samples: 4 }))) assert.deepEqual(v.violations, [], kind);
+  // (λ in the null space of e- + h+ = 0: both references moved oppositely; one alone is a new device)
+  assert.deepEqual(P.chemicalGauge(def, [0.3, -0.3]), []);
+  assert.ok(P.chemicalGauge(def, [0.3, 0]).length > 0, 'a reference moved off the reactions\' null space shows');
+  const backwards = { ...srh, name: 'backwards', value(p, x, s) { return -srh.value(p, x, s); } };
+  const swapped = compile(def, { records: (recs) => recs.map((r) => ({ ...r, channels: r.channels.map((c) => (c.law?.name === 'srh' ? { ...c, law: backwards } : c)) })) });
+  assert.ok(P.secondLaw(swapped).length > 0, 'an SRH run backwards');
+});
+
+test('a slab with its carriers listed in the other order: the same rates', () => {
+  for (const reactions of [[rx.srh()], [rx.auger(), rx.radiative()]]) {
+    const [a, b] = [false, true].map((reversed) => { const m = compile(slab({ reactions, reversed }).def); return stability(m, solve(m, null).state, { modes: 2 }); });
+    near(a.modes[0].lambda.re, b.modes[0].lambda.re, 1e-12, 'leading mode');
+  }
+});
