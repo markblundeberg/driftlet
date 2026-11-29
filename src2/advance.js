@@ -12,7 +12,8 @@
 // prescribed voltage jump that step's current includes the impulse divided by the step size.
 // The error test skips that singular current at the edge and still checks its state.
 //
-// A returned state owns its buffers and at most one previous sample. It is structured-cloneable
+// A returned state includes the last step's terminal currents and their estimated numerical
+// resolution in A/m². It owns its buffers and one previous sample at most. It is structured-cloneable
 // and can be passed back for BDF2 history. No state is returned on failure. A zero-length call
 // initializes and qualifies the state without advancing. Each interval owns its work arrays.
 import { evaluate } from './assemble.js';
@@ -90,6 +91,20 @@ export function advance(model, state, drive = {}, options = {}) {
   const coarseD = new Float64Array(nextV.length), coarseSupply = new Float64Array(nextV.length);
   const project = stepNewton(model, opts, diagnostics);
   let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false;
+  let coarseFloor = 0, currentResolution = 0;
+  function qualify(point) {
+    evaluate(model, point.u, point.uLo, point.V, point.ws);
+    const { ws } = point;
+    if (!ws.F.every(Number.isFinite) || !ws.amount.every(Number.isFinite) ||
+      !ws.rate.every(Number.isFinite)) return 'overflows a rate or an amount';
+    for (let r = 0; r < L.n; r++) {
+      if (L.rowKind[r] !== 'balance' && Math.abs(ws.F[r]) >
+        opts.rowTol * ws.scale[r] + opts.levelTol * ws.rowJ[r] + Number.MIN_VALUE) {
+        return `is algebraically inconsistent at ${L.keys[r]}`;
+      }
+    }
+    return null;
+  }
   try {
     sampleDrive(nextV, t0, 'right');
     if (!state) {
@@ -104,14 +119,8 @@ export function advance(model, state, drive = {}, options = {}) {
       } else setDrive(old.V, state.controls ?? {});
       old.u.set(state.u);
       old.uLo.set(state.uLo);
-      evaluate(model, old.u, old.uLo, old.V, old.ws);
-      if (!old.ws.F.every(Number.isFinite) || !old.ws.amount.every(Number.isFinite)) return fail('the starting state overflows a rate or an amount');
-      for (let r = 0; r < L.n; r++) {
-        if (L.rowKind[r] !== 'balance' && Math.abs(old.ws.F[r]) >
-          opts.rowTol * old.ws.scale[r] + opts.levelTol * old.ws.rowJ[r] + Number.MIN_VALUE) {
-          return fail(`the starting state is algebraically inconsistent at ${L.keys[r]}`);
-        }
-      }
+      const invalidStart = qualify(old);
+      if (invalidStart) return fail(`the starting state ${invalidStart}`);
       switched = !sameV(old.V, nextV);
       if (state.history) {
         const { previous, step } = state.history;
@@ -121,7 +130,8 @@ export function advance(model, state, drive = {}, options = {}) {
         if (!switched && t0 !== edges[0] && !state.atBreakpoint) {
           dtLast = step;
           older.u.set(previous.u); older.uLo.set(previous.uLo); older.V.set(previous.V);
-          evaluate(model, older.u, older.uLo, older.V, older.ws);
+          const invalidHistory = qualify(older);
+          if (invalidHistory) return fail(`the previous state ${invalidHistory}`);
         }
       }
     }
@@ -158,7 +168,10 @@ export function advance(model, state, drive = {}, options = {}) {
     if (!skipCurrent) {
       for (let k = 0; k < coarseI.length; k++) {
         const size = Math.max(Math.abs(eqn.current[k]), Math.abs(coarseI[k]));
-        error = Math.max(error, Math.abs(eqn.current[k] - coarseI[k]) / (opts.currentAtol + opts.rtol * size || Number.MIN_VALUE));
+        // Differentiating charge amplifies the Gauss solve's round-off by 1/h.
+        // Refining in time cannot resolve the part of this gap below that floor.
+        const gap = Math.max(0, Math.abs(eqn.current[k] - coarseI[k]) - coarseFloor - eqn.currentFloor);
+        error = Math.max(error, gap / (opts.currentAtol + opts.rtol * size || Number.MIN_VALUE));
       }
     }
     // For equal half steps the BE endpoint difference is half the coarse local
@@ -171,14 +184,15 @@ export function advance(model, state, drive = {}, options = {}) {
   let stepIndex = 1, segmentStart = t0;
   let step = Math.min(opts.step ?? opts.initialStep ?? (t1 - t0), opts.maxStep);
   if (!fixed) step = Math.max(opts.minStep, step);
+  const lastRejection = () => diagnostics.lastRejection ? `: ${diagnostics.lastRejection}` : '';
   for (let attempts = 0; time < t1; attempts++) {
-    if (attempts >= opts.maxAttempts) return fail(`step budget exhausted at t=${time}${diagnostics.lastRejection ? `: ${diagnostics.lastRejection}` : ''}`);
+    if (attempts >= opts.maxAttempts) return fail(`step budget exhausted at t=${time}${lastRejection()}`);
     const limit = edges[edge] ?? t1;
     const proposal = fixed ? segmentStart + stepIndex * step : time + step;
     const rounding = 4 * Number.EPSILON * Math.max(Math.abs(limit), Math.abs(time));
     const end = proposal >= limit - rounding ? limit : proposal;
     const h = end - time, hitEdge = end === edges[edge];
-    if (!(h > 0)) return fail(`step size underflows at t=${time}`);
+    if (!(h > 0)) return fail(`step size underflows at t=${time}${lastRejection()}`);
     const useOlder = method === 'bdf2' && !atBreakpoint && dtLast > 0 && h / dtLast <= 2 + 8 * Number.EPSILON ? older : null;
     let why, error = 0;
     try {
@@ -186,9 +200,11 @@ export function advance(model, state, drive = {}, options = {}) {
       why = solveStep(candidate, old, useOlder, h, dtLast);
       if (!why) {
         coarseI.set(eqn.current); coarseD.set(eqn.displacement); coarseSupply.set(eqn.supply);
+        coarseFloor = eqn.currentFloor;
+        currentResolution = eqn.currentResolution;
         if (!fixed) {
           const mid = time + h / 2;
-          if (!(mid > time && mid < end)) return fail(`half step underflows at t=${time}`);
+          if (!(mid > time && mid < end)) return fail(`half step underflows at t=${time}${lastRejection()}`);
           const h1 = mid - time, h2 = end - mid;
           sampleDrive(middle.V, mid, 'right');
           fine.V.set(candidate.V);
@@ -250,7 +266,7 @@ export function advance(model, state, drive = {}, options = {}) {
     const name = model.terminals[k].name;
     controls.V[name] = old.V[k] * model.VT;
     if (diagnostics.accepted) {
-      terminals[name] = { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k] };
+      terminals[name] = { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], currentResolution };
     }
   }
   const accepted = diagnostics.accepted !== 0;
@@ -263,13 +279,13 @@ export function advance(model, state, drive = {}, options = {}) {
   return {
     ok: true, diagnostics,
     state: {
-      ...(!accepted && state),
       modelKey: model.key, u: old.u, uLo: old.uLo, time, controls, driveSample: old.V, targets,
-      atBreakpoint,
-      ...(accepted ? {
-        status: 'stepped', terminals, lastStep,
-        ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V } } }),
-      } : { status: state?.status ?? 'initial' }),
+      atBreakpoint, status: accepted ? 'stepped' : state?.status ?? 'initial',
+      ...(accepted ? { terminals, lastStep } : state?.terminals && {
+        terminals: Object.fromEntries(Object.entries(state.terminals).map(([name, value]) => [name, { ...value }])),
+        lastStep: state.lastStep,
+      }),
+      ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V } } }),
     },
   };
 }

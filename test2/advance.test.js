@@ -6,6 +6,7 @@ import { solve } from '../src2/steady.js';
 import { solution } from '../src2/readout.js';
 import { storagePlan } from '../src2/storage.js';
 import { sample } from '../src2/step-newton.js';
+import { stepEquation } from '../src2/step-equation.js';
 import { evaluate } from '../src2/assemble.js';
 import { EPS0, FARADAY as F } from '../src2/constants.js';
 import { diode, isomers, perCm3, resistor, salt, si } from './slice-fixtures.js';
@@ -283,21 +284,21 @@ test('smooth diode ramp gives BE and BDF2 order in state, both contact currents 
     return volts(0.08 + 0.11 * s + 0.07 * s * s, 0);
   };
   const start = accepted(solve(m, null, drive(0)));
-  const face = m.layout.slotOf.get('face@0:N:0');
+  const faces = [0, 1].map((i) => m.layout.slotOf.get(`face@0:N:${i}`));
   const run = (method, n) => {
     const s = at(m, start, drive, { t1, step: t1 / n, method });
-    return [s.u, s.terminals.left.current, s.terminals.right.current, s.u[face] * F];
+    return [s.u, s.terminals.left.current, s.terminals.right.current, ...faces.map((face) => s.u[face] * F)];
   };
   const reference = run('bdf2', 1536);
   for (const [method, expected] of [['be', 1], ['bdf2', 2]]) {
     const errors = [];
     for (const n of [24, 48, 96]) {
-      const [u, left, right, flux] = run(method, n);
+      const [u, ...currents] = run(method, n);
       errors.push([u.reduce((max, v, k) => m.layout.rowKind[k] === 'algebraic' ? max : Math.max(max, Math.abs(v - reference[0][k])), 0),
-        Math.abs(left - reference[1]), Math.abs(right - reference[2]), Math.abs(flux - reference[3])]);
+        ...currents.map((value, k) => Math.abs(value - reference[k + 1]))]);
     }
     const orders = errors.slice(1).map((e, n) => e.map((value, k) => Math.log2(errors[n][k] / value)));
-    t.diagnostic(`${method} errors [state, left, right, face] ${JSON.stringify(errors)} orders ${JSON.stringify(orders)}`);
+    t.diagnostic(`${method} errors [state, left, right, e-face, h-face] ${JSON.stringify(errors)} orders ${JSON.stringify(orders)}`);
     for (const order of orders[1]) near(order, expected, 0.25, method);
   }
 });
@@ -366,4 +367,111 @@ test('BDF2 can increase ordinary free energy on an individual unforced step', ()
   const settled = accepted(solve(m, state, zero));
   assert.equal(settled.time, state.time);
   assert.equal(settled.history, undefined);
+});
+
+test('initialization and continued steps return independent state and history buffers', () => {
+  const m = compile(isomers({ V: 0 }));
+  const s = at(m, null, zero, { t1: 0.001, step: 0.0005 });
+  const before = structuredClone(s);
+  const query = at(m, s, zero, { t1: s.time });
+  assert.deepEqual(query, s);
+  query.history.previous.u[0] += 1;
+  query.terminals.left.current = 123;
+  assert.deepEqual(s, before);
+  const result = advance(m, s, zero, { t1: 0.0015, step: 0.0005 });
+  const resumed = accepted(result);
+  assert.equal(result.diagnostics.bdf2, 1);
+  resumed.history.previous.u[0] += 1;
+  assert.deepEqual(s, before);
+});
+
+test('the BDF2 pencil differentiates the physical step residual and leaves the tie rows algebraic', () => {
+  const def = diode();
+  def.grid = { minCells: 3 };
+  const m = compile(def), L = m.layout;
+  const drive = (t) => volts(0.01 + 2e6 * t, 0);
+  const first = accepted(solve(m, null, drive(0)));
+  const prev = at(m, first, drive, { t1: 2e-10, step: 2e-10 });
+  const end = at(m, prev, drive, { t1: 5e-10, step: 3e-10 });
+  function point(s) {
+    const x = sample(m);
+    x.u.set(s.u); x.uLo.set(s.uLo); x.V.set(s.driveSample);
+    evaluate(m, x.u, x.uLo, x.V, x.ws);
+    return x;
+  }
+  const older = point(first), old = point(prev), x = point(end);
+  const equation = stepEquation(m, m.drive(), storagePlan(m), {}, {});
+  const h = 3e-10, r = 1.5, a = (1 + 2 * r) / (1 + r), b = r * r / (1 + r);
+  equation.use(old, older, h, h / r);
+  const op = equation.bind(x);
+  const direction = new Float64Array(L.n), action = new Float64Array(L.n);
+  const plus = point(end), minus = point(end), eps = 1e-5;
+  for (let col = 0; col < L.n; col++) {
+    // Multiplier corrections have flux or displacement units. Rescale the latter
+    // so the independent difference stays clear of Gauss assembly round-off.
+    const unit = L.keys[col].endsWith(':D') ? 1e-8 : 1;
+    direction[col] = unit;
+    op.apply(direction, action);
+    direction[col] = 0;
+    plus.u[col] += eps * unit;
+    minus.u[col] -= eps * unit;
+    for (const q of [plus, minus]) evaluate(m, q.u, q.uLo, q.V, q.ws);
+    const direct = (ws, i) => L.rowKind[i] === 'balance' ?
+      a * ws.S[i] - (1 + r) * old.ws.S[i] + b * older.ws.S[i] + h * ws.F[i] : ws.F[i];
+    for (let row = 0; row < L.n; row++) {
+      const expected = (direct(plus.ws, row) - direct(minus.ws, row)) / (2 * eps);
+      const delta = Math.abs(action[row] - expected);
+      assert.ok(delta <= 3e-7 * Math.abs(action[row]) + 1e-16, `${L.keys[row]}, ${L.keys[col]}: ${action[row]} vs ${expected}`);
+    }
+    plus.u[col] = minus.u[col] = x.u[col];
+  }
+});
+
+test('mirror symmetry holds through resistor, diode and blocking salt transients', () => {
+  const fixtures = [
+    [resistor({ V: 0 }), 5e-13, 0.001],
+    [diode(), 1e-10, 0.012],
+    [salt({ V: 0, grid: { hmin: 1e-9, hmax: 20e-9 } }), 2e-8, 0.001],
+  ];
+  for (const [def, h, amplitude] of fixtures) {
+    const opposite = structuredClone(def);
+    opposite.regions.reverse();
+    opposite.species.reverse();
+    opposite.contacts = { left: def.contacts.right, right: def.contacts.left };
+    const m = compile(def), n = compile(opposite);
+    let a = accepted(solve(m, null, zero)), b = accepted(solve(n, null, zero));
+    for (let k = 1; k <= 5; k++) {
+      const ramp = (t) => amplitude * Math.sin(t / (5 * h));
+      a = at(m, a, (t) => volts(ramp(t), 0), { step: h, t1: k * h });
+      b = at(n, b, (t) => volts(0, ramp(t)), { step: h, t1: k * h });
+      const x = solution(m, a), y = solution(n, b);
+      for (const [side, other] of [['left', 'right'], ['right', 'left']]) {
+        const current = x.terminals[side].current;
+        near(current, y.terminals[other].current, 1e-7 + 1e-8 * Math.abs(current), 'mirrored terminal');
+      }
+      for (let j = 0; j < x.phi.length; j++) {
+        const i = x.phi.length - 1 - j;
+        near(x.phi[j], y.phi[i], 1e-10, 'mirrored potential');
+        for (const { name } of def.species) near(x.mu[name][j], y.mu[name][i], 1e-6, name);
+      }
+    }
+  }
+});
+
+test('adaptive current comparison resolves round-off at a quiet pn junction', () => {
+  // The oracle's transient after a zero-bias steady solve (003996), on the same mesh.
+  const def = diode({ NA: perCm3(1e18), ND: perCm3(1e18), L: 1e-6, mirrored: true });
+  def.grid = { hmin: 1e-9, hmax: 2e-8 };
+  Object.assign(def.materials.Si, { epsr: 11.9 });
+  def.materials.Si.species['e-'] = { D: 0.0038777999679653298, cRef: 46.495093880867714, mu0: 0 };
+  def.materials.Si.species['h+'] = { D: 0.001163339990389599, cRef: 17.269606298608004, mu0: 108063.57197810723 };
+  const m = compile(def), x = accepted(solve(m, null, zero));
+  const y = at(m, x, zero, { t1: 1e-9 });
+  for (let k = 0; k < x.u.length; k++) {
+    if (m.layout.rowKind[k] !== 'algebraic') near((y.u[k] - x.u[k]) + (y.uLo[k] - x.uLo[k]), 0, 1e-12, 'unchanged level');
+  }
+  for (const t of Object.values(y.terminals)) {
+    near(t.current, 0, 1e-7, 'quiet terminal');
+    assert.ok(t.currentResolution > 0 && Number.isFinite(t.currentResolution));
+  }
 });

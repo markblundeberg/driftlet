@@ -35,6 +35,8 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const stretchAmount = new Float64Array(D.ns);
   const channelDrift = new Float64Array(L.channels.length);
   const current = new Float64Array(D.nt), supply = new Float64Array(D.nt), displacement = new Float64Array(D.nt);
+  // Terminal-current round-off from the Gauss ledger, in A/m².
+  let currentFloor = 0, currentResolution = 0;
   const conserved = drive.conserved.map(sparse);
   const processes = [];
   for (const g of drive.groups) {
@@ -268,6 +270,9 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       }
     }
     const chargeFloor = 16 * gaussRoundoff + 2 * (a + b) * gaussDrift + Number.MIN_VALUE;
+    currentFloor = FARADAY * chargeFloor / h;
+    currentResolution = currentFloor + FARADAY * (mobileDrift + supplyDrift) / h;
+    if (!Number.isFinite(currentResolution)) return 'the terminal-current resolution overflows';
     if (!(Math.abs(bulkCharge + sumPlate) <= opts.balanceTol * chargeGross + chargeFloor)) {
       return 'Kirchhoff does not balance the plate and bulk charge changes';
     }
@@ -278,6 +283,8 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
 
   return {
     F, scale, sensitivity, current, displacement, supply,
+    get currentFloor() { return currentFloor; },
+    get currentResolution() { return currentResolution; },
     residual, check,
     use(before, older, dt, last) {
       old = before;

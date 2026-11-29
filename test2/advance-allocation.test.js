@@ -45,5 +45,22 @@ test('transient Newton reuses its typed-array storage at 2,000 blocks', { skip: 
   const heap = after.heapUsed - before.heapUsed, buffers = after.arrayBuffers - before.arrayBuffers;
   assert.equal(buffers, 0, 'no retained array buffers after warm-up');
   assert.ok(heap < 64 * 1024, `retained heap delta ${heap} B`);
-  t.diagnostic(`100 Newton iterations and BE steps, ${(elapsed / 100).toFixed(3)} ms/step, heap delta ${heap} B, array buffer delta ${buffers} B`);
+  let constructed = 0, reason;
+  const constructors = ['Float64Array', 'Int32Array', 'Uint8Array'].map((name) => [name, globalThis[name]]);
+  try {
+    for (const [name, Native] of constructors) {
+      globalThis[name] = new Proxy(Native, {
+        construct(target, args, newTarget) {
+          constructed++;
+          return Reflect.construct(target, args, newTarget);
+        },
+      });
+    }
+    reason = run(100);
+  } finally {
+    for (const [name, Native] of constructors) globalThis[name] = Native;
+  }
+  assert.equal(reason, null);
+  assert.equal(constructed, 0, 'no typed-array constructor calls on the warmed path');
+  t.diagnostic(`100 Newton iterations and BE steps, ${(elapsed / 100).toFixed(3)} ms/step, heap delta ${heap} B, array buffer delta ${buffers} B, typed-array constructors ${constructed}`);
 });

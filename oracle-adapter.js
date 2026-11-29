@@ -27,6 +27,7 @@ import { solve } from './src2/steady.js';
 import { advance } from './src2/advance.js';
 import { coldStart } from './src2/start.js';
 import { solution } from './src2/readout.js';
+import { magnitude } from './src2/assemble.js';
 import { FARADAY } from './src2/constants.js';
 
 const WHOLE = Symbol.for('driftlet.whole');
@@ -120,7 +121,16 @@ function readout(device, state, steady, transient = false, done) {
     chargeScale += Math.abs(q);
     if (st.terminal < 0) charge += q;
   }
-  for (const c of L.channels) if (c.carries === 'charge') chargeScale += FARADAY * Math.abs(c.slot < 0 ? ws.rate[c.index] : state.u[c.slot]);
+  const voltage = state.driveSample ?? Float64Array.from(model.terminals, (t) => (state.controls?.V?.[t.name] ?? t.V) / model.VT);
+  for (const c of L.channels) {
+    if (c.carries !== 'charge') continue;
+    chargeScale += FARADAY * Math.abs(c.slot < 0 ? ws.rate[c.index] : state.u[c.slot]);
+    if (c.slot < 0) {
+      for (let k = 0; k < c.inputs.length; k++) {
+        chargeScale += FARADAY * Math.abs(ws.slopes[c.offset + k]) * magnitude(c.inputs[k], state.u, voltage);
+      }
+    }
+  }
   // each held box's supply, read back from its own balance
   for (const rb of L.readbacks) if (rb.kind === 'supply') gross += Math.abs(FARADAY * rb.gauge * ws.R[rb.index - L.n]);
   const V = Object.fromEntries(Object.entries(sol.terminals).map(([k, t]) => [k, t.V]));

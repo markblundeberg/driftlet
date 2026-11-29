@@ -83,8 +83,10 @@ in `breakpoints` and use `drive(t, 'left')` and `drive(t, 'right')` for the two 
 The method restarts at an edge. The first post-jump step includes the charge impulse, and the
 next derivative uses history entirely on the new side. Fixed steps use `step` in seconds.
 Otherwise the driver compares a trial to two half steps, using the state and terminal currents.
+The current comparison includes a round-off floor from differentiating the charge balance.
 Use `maxStep` to resolve smooth drives whose variation could fall between samples. The last
-accepted step's currents are available on the returned state and through `src2/readout.js`.
+accepted step's currents and their estimated numerical resolution are available on the returned
+state and through `src2/readout.js`.
 
 Without external work, BE dissipates the slice's convex free energy, including the electric
 field and the plate energy. BDF2 can increase ordinary free energy on an individual step.
