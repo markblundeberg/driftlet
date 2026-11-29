@@ -572,13 +572,14 @@ function runStability(model, state, options, cache) {
   // stalls on the zero mass term. Retry on a nearby positive storage shift.
   // Record the displacement so a successful distant shift cannot hide this gap.
   for (const shift of shifts) {
+    if (window.disks.some(d => d.requestedShift && d.shift.re === shift.re && d.shift.im === shift.im)) continue;
     let q, actual = shift, initialFailure;
     try {
       q = search(p, shift, opts, diagnostics);
     } catch (error) {
       initialFailure = error.message;
       if (shift.re === 0 && shift.im === 0 && Number.isFinite(p.slowest)) {
-        for (const scale of [1e-8, 1e-6, 1e-4]) {
+        for (const scale of [1e-8, 1e-6, 1e-4, 1e-3]) {
           actual = { re: scale * p.slowest, im: 0 };
           if (actual.re === 0) continue;
           try {

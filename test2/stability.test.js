@@ -135,11 +135,12 @@ test('equilibrium has no growing or complex rates, and the free-energy quotient 
 });
 
 test('all B-null invariants are absent from the finite profiles, including beside 10⁻¹¹ s⁻¹', () => {
-  const { def, records } = bistable(4e-11, 0.5);
+  // Use the stable outer root. A conserved zero mode would sort ahead of
+  // the physical reaction mode if the constraint were missing.
+  const { def, records } = bistable(2e-11, 0.5, 0.5);
   const { model, result } = analyze(def, { records, modes: 1, shifts: [0] });
-  assert.equal(result.verdict, 'unstable');
   const [mode] = result.modes;
-  close(mode.lambda.re, 1e-11, 2e-19, 'nonconserved slow rate');
+  close(mode.lambda.re, -1e-11, 2e-19, 'nonconserved slow rate');
   // The record converts one A to one B at every box. Use the independently
   // specified total A+B, including both half cells.
   let sum = 0, gross = 0;
@@ -426,8 +427,10 @@ test('near a fold the nominal slope and sign uncertainty are reported separately
 });
 
 test('two independent storage directions count at a repeated rate', () => {
-  const { def, records } = linearChemistry([[-1, 0], [0, -1]]);
-  const { result } = analyze(def, { records, modes: 4, shifts: [0] });
+  const { def, records } = linearChemistry([[-1, 0], [0, -1]], { cells: 1, diffusivity: 1e-12 });
+  def.grid = { minCells: 1, hmin: 1e-6, hmax: 1e-6 };
+  const { model, result } = analyze(def, { records, modes: 4, shifts: [0] });
+  assert.equal(model.spec.grid.nNodes, 2);
   assert.equal(result.modes.length, 4);
   for (const { lambda } of result.modes.slice(0, 2)) close(lambda.re, -1, 1e-10, 'repeated uniform root');
   assert.ok(result.modes[0].profile.c.A.re.some((v, j) =>
