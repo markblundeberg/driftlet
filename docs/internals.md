@@ -102,8 +102,9 @@ multiplier and displacement readouts have first-order accuracy there.
 ### Steady solve on the slice
 
 `solve` tries the supplied state, then a cold start, then a voltage ramp from equilibrium.
-If the ramp stalls with weakly coupled balance rows, it retries from the last certified
-point with the same island row transformation used by impedance. The summed right-hand
+If the ramp stalls before reaching the global identities on weakly coupled balance rows,
+it retries from the last certified point with the island row transformation used by
+impedance. The summed right-hand
 side uses only channels with a net transfer across the island boundary. This resolves
 the floating level even when the internal balance rows span many more digits than its
 leaks. The Newton damping, physical row tolerances and final identities still apply.

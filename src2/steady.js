@@ -34,8 +34,9 @@
 // solve(model, state, controls, options) adds the policy: from the state where one is given,
 // then cold (keeping the state's held amounts), and where that fails at a drive away from
 // equilibrium, a ramp from every terminal at the first's voltage, halving its steps where one
-// fails. When that ramp stalls with weakly coupled balances, retry from its last certified state
-// using the shared island row transformation and a residual summed over the external channels.
+// fails. When Newton stalls before reaching the global identities on weakly coupled balances,
+// retry from the ramp's last certified state using the shared island row transformation and a
+// residual summed over the external channels.
 // The damped Newton step and all certification checks still apply. A state from another model is
 // refused. The returned state owns its buffers and retains
 // the supplied state's time and records the thermal step tolerance for its consumers.
@@ -586,6 +587,9 @@ export function solve(model, state, controls = {}, options = {}) {
     if (step >= 1e-4 && steps - retryAt <= 200) continue;
     if (firstRefusal) return firstRefusal;
     const refusal = { ...r, reason: `the drive ramp stalled at ${(100 * f).toFixed(2)}% of the way to the controls: ${r.reason}` };
+    // The global identities already give a diagnosis for this state. Retry
+    // only a failure to converge the Newton iteration on the ramp.
+    if (r.diagnostics.identities) return refusal;
     const { u, uLo, driveSample } = base.state;
     const ws = evaluate(model, u, uLo, driveSample, workspace(model));
     const laws = lawsOf(model, model.drive(first), stateFacts(model.layout, model.facts, ws).amounts, ws.amount);
