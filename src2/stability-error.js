@@ -2,7 +2,9 @@
 // Report entry roundoff and state sensitivity separately from iteration error.
 // The entry estimate uses the componentwise magnitudes of the pencil's terms.
 // The state estimate samples each constitutive slope in its local affine inputs
-// and uses Newton's thermal-level tolerance. For record extensions, the residual
+// and uses the state's errorBound, what steady.js promises of its distance from the
+// root in thermal units (a state that promises none gets an unbounded state term).
+// For record extensions, the residual
 // along the left mode also estimates the missing Newton correction in that direction.
 // These are local estimates. The record interface has no higher-derivative bounds
 // or certified root enclosure, especially at a multiple root.
@@ -17,7 +19,9 @@ export function stabilityError(model, state, p, ws) {
   const slopeSize = ws.slopes.length;
   let sensitivity = null, residual = null;
   const gross = new Float64Array(slopeSize), perturbed = new Float64Array(L.arity);
-  const bound = state.stepTolerance ?? 1e-8;
+  // what the state promises of its distance from the root (steady.js: errorBound, thermal units in
+  // every potential); a state that promises none has no state-sensitivity bar but an unbounded one
+  const bound = state.errorBound ?? Infinity;
   const localLaws = [...L.channels, ...L.stores];
   const accRe = new Float64Array(2), accIm = new Float64Array(2);
   const active = (i) => L.kind[i] === 'level' || L.kind[i] === 'phi';

@@ -25,9 +25,7 @@
 // thermal units of its sensitivity (no row's floor is zero: floors()), each law within lawTol of
 // its amount, and the Newton correction at that point below stepTol thermal units in every
 // potential. That correction is then taken where every row still passes after it (the polish: one
-// evaluation, no solve). Record the observed contraction of successive full steps. These are
-// local stopping tests and give no uniform bound on the distance to a root. Then three global
-// identities each row's test can't see, a slow mode's:
+// evaluation, no solve). Then three global identities each row's test can't see, a slow mode's:
 // Kirchhoff over the held boxes' supplies (read back from their own balances, so the currents
 // disagree by exactly the rows' summed residuals), each stretch's balance (then each process's own
 // combinations, then every set of processes slower than some conductance on the combinations the
@@ -39,6 +37,23 @@
 // end the solve with a reason. A current drive is refused: its laws are facts, its solve isn't in
 // the slice.
 //
+// What an ok result promises of its distance from the steady state (finishUnbounded): its state
+// carries errorBound = BOUND·stepTol (2·stepTol) thermal units, every potential within it of the
+// root, when the last correction was solved on rows that see every island's level (island rows, or
+// a state with no island: plain rows' floors admit an island's whole error, and its correction is
+// short in that level by as much) and either the last full step contracted by SUPERLINEAR (1e-2)
+// or less (Newton's quadratic finish: |x − x*| ≤ |δ|/(1 − q), 1.01 stepTol before the polish and
+// q of that after it), or the correction is RESOLVED (1e-3 of stepTol, whatever the ratio), or it
+// is a single correction with no full step before it on a factor that passed its probe (the
+// first-order estimate |x − x*| ≈ |δ|). Otherwise diagnostics.unbounded says why, and the state
+// carries no errorBound. (diagnostics.finish: the last full step's ratio, null where none, and
+// the rows it was solved on.) It is an a posteriori estimate of a contracting iteration, not a
+// proof: it reads the ratio it saw as the iteration's. What it can't see: a level a factor that
+// failed its probe misses where no island is found, under a quadratic finish (the identities below
+// are the only check there). newton() judges its finish and doesn't refine: an unbounded result
+// says so and is still a certified steady state (branch's landings take bounded(), its corrected
+// points the corrector's own bound: branch.js).
+//
 // solve(model, state, controls, options) adds the policy: from the state where one is given,
 // then cold (keeping the state's held amounts), and where that fails at a drive away from
 // equilibrium, a ramp from every terminal at the first's voltage, halving its steps where one
@@ -48,11 +63,17 @@
 // If the ordinary policy refuses a physical identity after a failed probe,
 // retry that policy with island rows wherever a run's first probe fails.
 // Return the original refusal unless the retry passes every check.
-// After this policy certifies the requested drive, an estimated geometric tail above stepTol
-// triggers a tighter Newton run from the certified state, with island rows when available.
-// The damped Newton step and all certification checks still apply. A state from another model is
-// refused. The returned state owns its buffers and retains
-// the supplied state's time and records the thermal step tolerance for its consumers.
+// After this policy certifies the requested drive, a result whose finish doesn't bound its state
+// is refined (bounded()): Newton again from the certified state, on island rows wherever it has
+// islands, to a correction RESOLVED·stepTol, the damped step and every check applying again. Its
+// state is returned if it certifies (diagnostics.refinement: why it ran, the first run's finish and
+// correction, the refinement's own work; diagnostics.identities and worst are the refined
+// state's); otherwise the first state, its unbounded reason saying the refinement refused too.
+// (In the review's twins island-row Newton from a certified state finished in zero or one step; a
+// slow tail on island rows inside islands, a film behind a barrier, took 16 to 19.)
+// options.identities: false skips the retry and the refinement: its state is unchecked, and
+// unbounded where its finish is. A state from another model is refused. The returned state owns
+// its buffers, retains the supplied state's time, and carries errorBound where it's promised.
 // A steady solve starts a fresh transient history.
 import { compileOperator } from './operator.js';
 import { evaluate, workspace, EVALUATED } from './assemble.js';
@@ -151,6 +172,34 @@ function planOf(model, laws, J = model.layout.stencils.J, fixed = [], border = 0
 }
 
 const ISLAND_RATIO = 1e-8;
+
+// What a converged run's finish bounds (the module head's promise). SUPERLINEAR: the most the
+// last full step may contract by and still be read as Newton's quadratic finish (the slow tails
+// the review measured contracted by 0.27 … 1.4, the quadratic finishes by 1e-3 and less);
+// RESOLVED: a correction this far below stepTol bounds the state whatever the ratio (a tail
+// contracting by 0.999 still sums to stepTol), and it is what solve's refinement runs to.
+// BOUND: the distance promised, in stepTol, a margin over the geometric 1/(1 − SUPERLINEAR).
+const SUPERLINEAR = 1e-2, RESOLVED = 1e-3;
+export const BOUND = 2;
+
+// Why a converged run's last correction may not bound its distance from the root, or null. The
+// correction is blind to an island's level unless the rows it was solved on carry the island's
+// summed balance (a plain row's floor admits the island's whole error: a film behind a barrier
+// was 1.02e-7 RT off after corrections of 7.4e-6 and 6.5e-9, its next on island rows 1.02e-7).
+// Then it bounds the distance if the iteration was contracting quadratically (the last full step
+// by SUPERLINEAR or less), or it is RESOLVED below stepTol, or it is a single correction (no full
+// step before it to compare) on a factor that passed its probe, where the first-order estimate
+// |x − x*| ≈ |δ| holds.
+function finishUnbounded(L, ws, replaced, size, finish, regular, stepTol) {
+  if (finish.rows === 'plain' && islandsOf(L, ws, replaced, ISLAND_RATIO).length) {
+    return 'the state has islands and the last correction was solved on plain rows, which are blind to an island\'s level';
+  }
+  if (size <= RESOLVED * stepTol) return null;
+  if (finish.ratio !== null) {
+    return finish.ratio <= SUPERLINEAR ? null : `the last full step contracted by ${finish.ratio.toPrecision(3)}, not quadratically (at most ${SUPERLINEAR}): its correction ${size.toExponential(2)} RT doesn't bound the tail`;
+  }
+  return regular ? null : `a single correction of ${size.toExponential(2)} RT with no full step before it, on a factor that failed its probe: nothing measures the tail`;
+}
 
 function islandNewtonPlan(model, laws, islands) {
   const L = model.layout, n = L.n, { transform, pins } = islandBorder(n, 0, islands);
@@ -600,7 +649,7 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
     for (let k = 0; k < L.n; k++) if (potential[k]) big = Math.max(big, Math.abs(v[k]));
     return big;
   };
-  let stalled = 0, previousSize, previousRatio;
+  let stalled = 0, previousSize;
   if (!finite(ws)) return { ok: false, reason: 'the starting state overflows a rate or an amount', diagnostics };
   let m = measure(model, ws, laws, targets, replaced, opts);
 
@@ -613,7 +662,7 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
       const key = islands.map(({ pin, rows }) => `${pin}/${rows.join(',')}`).join(';');
       if (key !== shape) {
         shape = key;
-        previousSize = previousRatio = undefined;
+        previousSize = undefined;
         border = islands.length ? islandNewtonPlan(model, laws, islands) : undefined;
         plan = border?.plan ?? plain;
         rhs = new Float64Array(plan.size);
@@ -640,7 +689,7 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
     // select this basis only on a retry of the ordinary solve policy.
     if ((directionRefused || probeIslands && probeFailed) && !useIslands && islandsOf(L, ws, replaced, ISLAND_RATIO).length) {
       useIslands = true;
-      previousSize = previousRatio = undefined;
+      previousSize = undefined;
       ladders.newtonIsland++;
       diagnostics.islandRows = directionRefused ? { from: it, refused: solved } : { from: it, probe: 'failed' };
       it--;
@@ -651,11 +700,9 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
     }
     diagnostics.loosestSolve = Math.max(diagnostics.loosestSolve ?? 0, solved);
     const size = norm(delta);
+    // the contraction of the last full step: this correction over the one before it, both full
+    // steps on one row basis (a damped step or a change of basis supplies none)
     const ratio = previousSize > 0 ? size / previousSize : NaN;
-    const contraction = Math.max(previousRatio, ratio);
-    // After taking δ, a geometric sequence with ratio q has tail |δ|q/(1−q).
-    // Use the slower of two observed full-step contractions. Rejected or
-    // damped steps and changes of row basis do not supply that estimate.
     // Converged: every row within its tolerance, and the correction they still ask for below
     // stepTol thermal units. The second sees a slow mode the first can't: a floating base held by
     // leaks 1e-24 of its own conductance passes every row's test at the emitter's level, 0.24 V
@@ -687,10 +734,11 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
       diagnostics.identities = identities;
       const k = identities.kirchhoff ?? identities.stretches ?? identities.cuts;
       if (k && opts.identities !== false) return { ok: false, reason: k, diagnostics };
-      const state = { modelKey: model.key, u, uLo, targets, status: 'steady', stepTolerance: opts.stepTol, driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), controls: { V: Object.fromEntries(model.terminals.map((t, k) => [t.name, Vhat[k] * model.VT])) } };
-      const tail = contraction < 1 ? size * contraction / (1 - contraction) : NaN;
-      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size,
-        ...(tail > opts.stepTol && { correctionTail: { estimate: tail, contraction } }), ...(k && { unchecked: k }) } };
+      const finish = { ratio: Number.isFinite(ratio) ? ratio : null, rows: border ? 'islands' : 'plain' };
+      const unbounded = finishUnbounded(L, ws, replaced, size, finish, diagnostics.matrix === 'regular', opts.stepTol);
+      const state = { modelKey: model.key, u, uLo, targets, status: 'steady', ...(!unbounded && { errorBound: BOUND * opts.stepTol }), driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), controls: { V: Object.fromEntries(model.terminals.map((t, k) => [t.name, Vhat[k] * model.VT])) } };
+      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size, finish,
+        ...(unbounded && { unbounded }), ...(k && { unchecked: k }) } };
     }
     let lambda = Math.min(1, opts.maxStep / size);
     const first = lambda;
@@ -726,7 +774,6 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
       }
     } else stalled = 0;
     previousSize = accepted && lambda === 1 ? size : undefined;
-    previousRatio = previousSize === undefined ? undefined : ratio;
     diagnostics.factorizations = (diagnostics.factorizations ?? 0) + op.diagnostics.factorizations;
     diagnostics.refinementSteps = (diagnostics.refinementSteps ?? 0) + op.diagnostics.refinementSteps;
     u.set(tu); uLo.set(tuLo);
@@ -745,13 +792,28 @@ export function solve(model, state, controls = {}, options = {}) {
     const retry = solveSteady(model, state, controls, options, true);
     if (retry.ok) result = { ...retry, diagnostics: { ...retry.diagnostics, probeIslandRetry: true } };
   }
-  const tail = result.diagnostics.correctionTail;
-  if (!result.ok || !tail || options.identities === false) return result;
+  return options.identities === false ? result : bounded(model, result, controls, options);
+}
+
+// The finish's verdict (finishUnbounded): where it doesn't bound the distance, Newton again from
+// the certified state, on island rows where it has islands, to a correction RESOLVED below
+// stepTol, every check applying again. Its state is kept when it certifies (its correction is the
+// accurate one, and 1e-3 of the first's bar); otherwise the first, saying why it isn't bounded.
+// For solve, and for a caller of newton with nothing else to bound its state (branch's landing).
+export function bounded(model, result, controls, options = {}) {
+  const first = result.diagnostics.unbounded;
+  if (!result.ok || !first) return result;
   const stepTol = options.stepTol ?? OPTIONS.stepTol;
-  const refined = runNewton(model, result.state, controls, options, { useIslands: true, correctionTol: stepTol * (1 - tail.contraction) });
-  if (!refined.ok || refined.diagnostics.correctionTail) return result;
-  const { worst, lastCorrection, ...details } = refined.diagnostics;
-  return { ...refined, diagnostics: { ...result.diagnostics, worst, lastCorrection, tailRefinement: details } };
+  const refined = runNewton(model, result.state, controls, options, { useIslands: true, correctionTol: RESOLVED * stepTol });
+  if (!refined.ok) {
+    return { ...result, diagnostics: { ...result.diagnostics, unbounded: `${first}; and Newton from it on island rows refused: ${refined.reason}`, refinement: { from: first, refused: refined.reason } } };
+  }
+  // the policy's record (its route, ramp, retries) with the judged state's own: its worst row,
+  // correction, finish and identities; the first run's finish under refinement
+  const { worst, lastCorrection, finish, identities, unbounded, unchecked, ...work } = refined.diagnostics;
+  const { worst: _w, lastCorrection: firstCorrection, finish: firstFinish, identities: _i, unbounded: _u, ...policy } = result.diagnostics;
+  return { ...refined, diagnostics: { ...policy, worst, lastCorrection, finish, identities, ...(unbounded && { unbounded }), ...(unchecked && { unchecked }),
+    refinement: { from: first, lastCorrection: firstCorrection, finish: firstFinish, ...work } } };
 }
 
 function solveSteady(model, state, controls, options, probeIslands = false) {

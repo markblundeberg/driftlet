@@ -1,0 +1,101 @@
+// What an ok steady solve promises (steady.js's head): every potential within state.errorBound
+// (BOUND·stepTol) of the steady state, or diagnostics.unbounded saying why it may not be. Each case
+// is one the stop's review found past the old stop (~/.cache/driftlet-claude/2.0/newton-stop-review),
+// judged against a truth that shares nothing with the stop: a long hold by advance (an
+// integrator), or the resistor-network reference for neutral cells (network.js, no subtraction).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile } from '../src2/compile.js';
+import * as steady from '../src2/steady.js';
+import { coldStart } from '../src2/start.js';
+import { advance } from '../src2/advance.js';
+import { solution } from '../src2/readout.js';
+import { openBase } from './stability-fixtures.js';
+import { networkLevels } from './network.js';
+import * as fx from './slice-fixtures.js';
+
+const RT = 8.31446261815324 * fx.T298, stepTol = 1e-8, K = 2;
+const held = (mu) => ({ V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: mu * RT } } });
+// film | barrier | film: A held at both ends and present throughout; B and C sealed, H RT up in the
+// barrier, which only leaks them (e^−H); A ⇌ B and A ⇌ C at k1 in film 1 and k3 in film 3, B ⇌ C at k2
+function nested([H, k1, k2, k3]) {
+  const sp = { D: 1e-9, mu0: 0, cRef: 1000 }, up = { ...sp, mu0: H * RT }, full = { epsr: 10, species: { A: sp, B: sp, C: sp } };
+  const c0 = { A: 1, B: 0.5, C: 0.5 }, cb = 0.5 * Math.exp(-H);
+  return { T: fx.T298, species: ['A', 'B', 'C'].map((name) => ({ name, z: 0 })),
+    materials: { film1: full, barrier: { epsr: 10, species: { A: sp, B: up, C: up } }, film3: full },
+    regions: [{ material: 'film1', length: 1e-7, c0 }, { material: 'barrier', length: 1e-7, c0: { A: 1, B: cb, C: cb } }, { material: 'film3', length: 1e-7, c0 }],
+    interfaces: Array(2).fill({ dipole: 0 }),
+    bulkReactions: [['A = B', k1, k3], ['A = C', k1, k3], ['B = C', k2, k2]].map(([equation, a, b]) => ({ equation, kf: { film1: a, film3: b } })),
+    contacts: { left: held(-5), right: held(-7) } };
+}
+// the largest difference of a potential between two states of one model (RT)
+function distance(model, a, b) {
+  let d = 0;
+  for (let k = 0; k < model.layout.n; k++) {
+    if (model.layout.kind[k] === 'phi' || model.layout.kind[k] === 'level') d = Math.max(d, Math.abs((a.u[k] - b.u[k]) + (a.uLo[k] - b.uLo[k])));
+  }
+  return d;
+}
+// the largest difference of a level from the network reference (RT)
+function fromNetwork(model, state) {
+  const ref = networkLevels(model), s = solution(model, state);
+  let d = 0;
+  for (const [name, levels] of Object.entries(ref)) levels.forEach((v, k) => { if (Number.isFinite(v)) d = Math.max(d, Math.abs(s.mu[name][k] / RT - v)); });
+  return d;
+}
+// the pass mark: within K·stepTol, or a named reason
+function passMark(r, d, what) {
+  assert.ok(r.ok, `${what}: ${r.reason}`);
+  if (typeof r.diagnostics.unbounded === 'string') return;
+  assert.ok(d <= K * stepTol, `${what}: ${d.toExponential(3)} RT from the truth, with no reason given (the pass mark ${K * stepTol})`);
+  assert.equal(r.state.errorBound, K * stepTol, `${what}: the bound it carries`);
+}
+
+test('the open base reverse-biased lands within its bound of a 1e9 s hold, in both tie modes (the stop review\'s −0.1 V and −1 V)', () => {
+  // At −0.1 V the last three corrections were 2.24e-8, 3.15e-8, 8.60e-9 (a ratio above one: no
+  // estimate, nothing recorded), and the state was 3.13e-8 RT from the hold; at −1 V the ratios
+  // 0.33 and 0.46 estimated 5.0e-9 for 1.40e-8. The finish was on plain rows beside an island
+  // (the floating base), and one correction on island rows from it is the whole error.
+  for (const ties of ['shared', 'multipliers']) {
+    const model = compile(openBase(), { ties });
+    for (const V of [-0.1, -1]) {
+      const c = { V: { left: 0, right: V } }, r = steady.solve(model, null, c);
+      assert.ok(r.ok, r.reason);
+      const hold = advance(model, { ...r.state, time: 0 }, c, { t1: 1e9 });
+      assert.ok(hold.ok, hold.reason);
+      passMark(r, distance(model, r.state, hold.state), `${ties}, ${V} V`);
+      assert.equal(r.diagnostics.unbounded, undefined, `${ties}, ${V} V: bounded`);
+      assert.match(r.diagnostics.refinement.from, /islands/, `${ties}, ${V} V: refined for its plain rows`);
+    }
+  }
+});
+
+test('a film behind a barrier: two finishes no tail estimate could judge meet the pass mark against the network reference (the stop review\'s nested cells)', () => {
+  // H = 24 (1e-30, 1e-3, 1e-18) shared: answered by the island retry, its last ratios 0.57 and
+  // 0.47, its refinement then dropped for its own ratio 0.9987, and the first answer returned ok
+  // 4.53e-8 RT off. H = 20 (1e-30, 1e-3, 1e-6) with multipliers: corrections 1.6e-3, 7.4e-6,
+  // 6.5e-9, a quadratic finish on plain rows, 1.02e-7 RT off: the correction was short in the
+  // level the barrier's leak holds (4e-11 of a film's conductance), which only island rows see.
+  for (const ties of ['shared', 'multipliers']) {
+    for (const cell of [[24, 1e-30, 1e-3, 1e-18], [20, 1e-30, 1e-3, 1e-6]]) {
+      const model = compile(nested(cell), { ties }), r = steady.solve(model, null, {});
+      passMark(r, r.ok ? fromNetwork(model, r.state) : NaN, `${ties} ${cell}`);
+      assert.equal(r.diagnostics.unbounded, undefined, `${ties} ${cell}: bounded`);
+    }
+  }
+});
+
+test('newton alone doesn\'t refine: a blind finish says so and promises nothing, and bounded() refines it', () => {
+  // the H = 20 cell with multipliers by newton from the cold start (solve's own first route there)
+  const model = compile(nested([20, 1e-30, 1e-3, 1e-6]), { ties: 'multipliers' });
+  const r = steady.newton(model, coldStart(model, Float64Array.from(model.terminals, (t) => t.V / model.VT)), {});
+  assert.ok(r.ok, r.reason);
+  assert.match(r.diagnostics.unbounded, /islands .* plain rows/);
+  assert.equal(r.state.errorBound, undefined);
+  assert.ok(fromNetwork(model, r.state) > 5e-8, 'the state it says it can\'t bound is off');
+  const b = steady.bounded(model, r, {});
+  passMark(b, fromNetwork(model, b.state), 'bounded');
+  assert.equal(b.diagnostics.unbounded, undefined);
+  assert.equal(b.diagnostics.refinement.lastCorrection, r.diagnostics.lastCorrection, 'the first finish, kept under refinement');
+  assert.notEqual(b.diagnostics.identities, r.diagnostics.identities, 'the identities judged at the state returned');
+});
