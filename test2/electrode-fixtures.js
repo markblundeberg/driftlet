@@ -1,0 +1,26 @@
+// The electrode's fixtures (electrode.test.js, and bench2): a metal, a contact held through its
+// carrier, and 1.x's Fe³⁺/Fe²⁺ thin-layer cell (test/branch.test.js, feSpec): Pt | water | Pt, each
+// face capacitive with Butler–Volmer, its layer resolved at hmin 1.4e-10 m. (Its layer holds Cl⁻ at
+// 20–72 M at the fold, in an ideal solution: ideal statistics are 2.0's only ones, so its numbers are
+// this model's and not water's: ROADMAP's Wave 2C, non-ideal statistics.)
+export const metal = (sigma = 9.523809523809524e6) => ({ conductor: { species: 'e-', conductivity: sigma } });
+export const held = (c = { V: 0 }) => ({ terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'bulk', ...c });
+export const feSpecies = () => [{ name: 'Fe3+', z: 3, cRef: 1000 }, { name: 'Fe2+', z: 2, cRef: 1000 }, { name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }, { name: 'e-', z: -1 }];
+
+export function feSpec(drive = { I: -62.90054296647188 }, { gridScale = 1, mirrored = false, permuted = false } = {}) {
+  const face = { phi: { type: 'capacitive', C: 0.28032231191173196 }, zeroCharge: 0.18351268186233938, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 0.044465444935077036, alpha: 0.4318889715708792 }] };
+  const species = feSpecies();
+  const def = {
+    T: 300, species: permuted ? [...species].reverse() : species,
+    materials: {
+      water: { epsr: 78.3, species: { 'Fe3+': { D: 6.04e-10, mu0: -4700 }, 'Fe2+': { D: 7.19e-10, mu0: -78900 }, 'Na+': { D: 1.334e-9, mu0: -261905 }, 'Cl-': { D: 2.032e-9, mu0: -131228 } }, T: 298.15, mu0T: 298.15 },
+      Pt: metal(9523809.523809524),
+    },
+    regions: [{ material: 'Pt', length: 1e-6 }, { c0: { 'Fe3+': 49.26617526505966, 'Fe2+': 2.8287313025525, 'Na+': 14.483483670977007, 'Cl-': 167.93947207126098 }, material: 'water', length: 3.029892868410713e-6 }, { material: 'Pt', length: 1e-6 }],
+    interfaces: [face, face],
+    contacts: mirrored ? { left: held({ ...drive }), right: held() } : { left: held(), right: held({ ...drive }) },
+    grid: { hmin: 1.4284780382255565e-10 * gridScale, hmax: 6.391660743434045e-8, ratio: 1.1937939652428031 },
+  };
+  if (drive.I !== undefined) def.contacts[mirrored ? 'left' : 'right'].V = undefined;
+  return def;
+}
