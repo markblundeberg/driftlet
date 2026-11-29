@@ -24,6 +24,14 @@ export function solution(model, state) {
     if (L.kind[s] === 'phi') phi[g] = (state.u[s] + state.uLo[s]) * model.VT;
     else if (L.kind[s] === 'level') mu[species[L.species[s]].name][g] = (state.u[s] + state.uLo[s]) * model.RT;
   }
+  // (a shared tie's removed side reads its kept one's: a level as it is, φ̂ with its offset)
+  for (const t of model.sharedTies ?? []) {
+    const keep = L.slotOf.get(t.keep), node = (k) => +/@(\d+)/.exec(k)[1];
+    if (keep === undefined) continue;
+    const v = state.u[keep] + state.uLo[keep];
+    if (t.kind === 'phi') phi[node(t.alias)] = (v + t.offset) * model.VT;
+    else mu[species[t.species].name][node(t.alias)] = v * model.RT;
+  }
   const acc = new Float64Array(2);
   for (const h of L.holds) {
     if (h.neutral) continue;

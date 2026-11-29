@@ -93,13 +93,14 @@ export function shareTies(records, spec) {
         if (tieOf.has(k)) tieOf.get(k).sides.R.channels.push([c.id, v]);
         else if (tieOfKeep.has(k)) tieOfKeep.get(k).sides.L.channels.push([c.id, v]);
       }
-      let nu = c.nu;
+      let nu = c.nu, affinityConstant = c.affinityConstant ?? 0;
       if (c.nu.some(([k]) => alias.has(k))) {
+        for (const [k, v] of c.nu) if (alias.has(k)) affinityConstant -= v * alias.get(k).offset;
         const merged = new Map();
         for (const [k, v] of c.nu) { const key = alias.get(k)?.keep ?? k; merged.set(key, (merged.get(key) ?? 0) + v); }
         nu = [...merged].filter(([, v]) => v !== 0);
       }
-      channels.push({ ...c, nu, ...(c.inputs && { inputs: c.inputs.map(rewriteInput) }) });
+      channels.push({ ...c, nu, ...(affinityConstant !== 0 && { affinityConstant }), ...(c.inputs && { inputs: c.inputs.map(rewriteInput) }) });
     }
     const stores = rec.stores.map((st) => {
       const side = (k, w) => {
