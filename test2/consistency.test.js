@@ -50,3 +50,36 @@ test('drivers agree on the MOS capacitor: blocked DC and the inversion-layer dec
   }
   for (const c of r.checks) if (c.pass === null) assert.ok(typeof c.note === 'string' && c.note.length > 10, `${c.name} skipped without a reason`);
 });
+
+// Under both new drives (A1): each device here held at a current (with its voltage-held twin, for
+// the modes' swapped roles) and through a series resistance. A check that can't run on a device
+// (a blocking cell has no DC response at held current, an even mode no terminal sees) is a skip
+// with its reason, never a pass.
+import { solution } from '../src2/readout.js';
+import { switchDevice } from './branch-fixtures.js';
+const drive = (def, side, c) => ({ ...def, contacts: { ...def.contacts, [side]: { ...def.contacts[side], V: undefined, ...c } } });
+const S = switchDevice({});
+// what each must run and pass, at held current and behind R: the salt cell has no DC response at
+// held current (it charges), and its leading mode is even, one no terminal sees; the leading mode
+// behind R is not the one the terminal sees on any of these
+const conducting = { I: ['Z(0) vs fresh solves', 'Z(0) vs branch', 'Z(ω) vs the twin\'s 1/Y', 'decay vs advance', 'pole of Z', 'zero of the voltage-held Y'], R: ['Y(0) vs fresh solves', 'Y(0) vs branch', 'decay vs advance'] };
+const blocking = { I: ['Z(ω) vs the twin\'s 1/Y', 'decay vs advance', 'amounts along advance'], R: ['Y(0) vs fresh solves', 'Y(0) vs branch', 'amounts along branch', 'decay vs advance', 'amounts along advance'] };
+for (const [name, def, side, records, V, required] of [
+  ['resistor', fx.resistor({ V: 0.01 }), 'right', undefined, 0.01, conducting],
+  ['diode, forward 0.3 V', fx.diode({ Va: 0.3 }), 'left', undefined, 0.3, conducting],
+  ['salt cell', fx.salt({ V: 0 }), 'right', undefined, 0, blocking],
+  ['switch, lower leg at 0.2 V', S.def, 'right', S.records, 0.2, { I: [...conducting.I, 'amounts along advance'], R: ['Y(0) vs fresh solves', 'Y(0) vs branch', 'amounts along branch', 'decay vs advance', 'amounts along advance', 'pole of Y'] }],
+]) {
+  test(`drivers agree on the ${name} at held current and through a resistance`, () => {
+    const opts = records ? { records } : {};
+    const vm = compile(def, opts), vs = solve(vm, null, { V: { [side]: V } });
+    assert.ok(vs.ok, vs.reason);
+    const I = solution(vm, vs.state).terminals[side].current;
+    for (const [how, c, twin, require] of [['held current', { I }, { model: vm, state: vs.state }, required.I], ['behind R', { V: V + I * 1e-9, R: 1e-9 }, undefined, required.R]]) {
+      const m = compile(drive(def, side, c), opts), s = solve(m, null);
+      assert.ok(s.ok, `${how}: ${s.reason}`);
+      const r = checkConsistency(m, s.state, { terminal: side, twin, require });
+      assert.ok(r.ok, `${how}:\n${show(r)}`);
+    }
+  });
+}

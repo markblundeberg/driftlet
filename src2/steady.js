@@ -8,7 +8,11 @@
 // drive's facts) replaces one balance row of its support, through the operator's law mechanism,
 // by its amount wᵀS(x) = target, the target read once from the starting state. Every replaced
 // row is still checked at the end against its combination's scale (the discarded equation must
-// telescope). Steps: solve K δ = −F (refined against the operator's true residual, each row to
+// telescope). A terminal whose voltage is an unknown (a held current, a source behind R), one of
+// two at the device's ends, has its row read at a cut (terminalCuts: its row plus z times every
+// balance row on its side, the charge carried across the cut of least conductance, its voltage a
+// border unknown; diagnostics.cuts says where), not at its contact box, where a reverse junction's
+// current is the majority carriers' drift and diffusion cancelling 1e16-fold. Steps: solve K δ = −F (refined against the operator's true residual, each row to
 // its own floor, no forward stop; a factor the operator refuses, or a solve that does not come back
 // ok, is retried once on the island rows where the state has islands (the same iteration again,
 // and the island rows kept to the end of the run: diagnostics.islandRows says from which), and
@@ -25,9 +29,7 @@
 // thermal units of its sensitivity (no row's floor is zero: floors()), each law within lawTol of
 // its amount, and the Newton correction at that point below stepTol thermal units in every
 // potential. That correction is then taken where every row still passes after it (the polish: one
-// evaluation, no solve). Record the observed contraction of successive full steps. These are
-// local stopping tests and give no uniform bound on the distance to a root. Then three global
-// identities each row's test can't see, a slow mode's:
+// evaluation, no solve). Then three global identities each row's test can't see, a slow mode's:
 // Kirchhoff over the held boxes' supplies (read back from their own balances, so the currents
 // disagree by exactly the rows' summed residuals), each stretch's balance (then each process's own
 // combinations, then every set of processes slower than some conductance on the combinations the
@@ -36,8 +38,27 @@
 // three are judged and reported (diagnostics.identities); the first that fails is the reason
 // (options.identities: false returns the state anyway, diagnostics.unchecked naming it: for a test
 // that a check is reached, never for a solution). maxStalls steps in a row at the smallest damping
-// end the solve with a reason. A current drive is refused: its laws are facts, its solve isn't in
-// the slice.
+// end the solve with a reason. A terminal driven by a current, or through a series resistance,
+// has its voltage as an unknown, its row the terminal's current (layout.js): Newton solves it with
+// the rest, and a held current that changes a conserved amount (a plate charging) is refused:
+// there is no steady state.
+//
+// What an ok result promises of its distance from the steady state (finishUnbounded): its state
+// carries errorBound = BOUND·stepTol (2·stepTol) thermal units, every potential within it of the
+// root, when the last correction was solved on rows that see every island's level (island rows, or
+// a state with no island: plain rows' floors admit an island's whole error, and its correction is
+// short in that level by as much) and either the last full step contracted by SUPERLINEAR (1e-2)
+// or less (Newton's quadratic finish: |x − x*| ≤ |δ|/(1 − q), 1.01 stepTol before the polish and
+// q of that after it), or the correction is RESOLVED (1e-3 of stepTol, whatever the ratio), or it
+// is a single correction with no full step before it on a factor that passed its probe (the
+// first-order estimate |x − x*| ≈ |δ|). Otherwise diagnostics.unbounded says why, and the state
+// carries no errorBound. (diagnostics.finish: the last full step's ratio, null where none, and
+// the rows it was solved on.) It is an a posteriori estimate of a contracting iteration, not a
+// proof: it reads the ratio it saw as the iteration's. What it can't see: a level a factor that
+// failed its probe misses where no island is found, under a quadratic finish (the identities below
+// are the only check there). newton() judges its finish and doesn't refine: an unbounded result
+// says so and is still a certified steady state (branch's landings take bounded(), its corrected
+// points the corrector's own bound: branch.js).
 //
 // solve(model, state, controls, options) adds the policy: from the state where one is given,
 // then cold (keeping the state's held amounts), and where that fails at a drive away from
@@ -48,11 +69,17 @@
 // If the ordinary policy refuses a physical identity after a failed probe,
 // retry that policy with island rows wherever a run's first probe fails.
 // Return the original refusal unless the retry passes every check.
-// After this policy certifies the requested drive, an estimated geometric tail above stepTol
-// triggers a tighter Newton run from the certified state, with island rows when available.
-// The damped Newton step and all certification checks still apply. A state from another model is
-// refused. The returned state owns its buffers and retains
-// the supplied state's time and records the thermal step tolerance for its consumers.
+// After this policy certifies the requested drive, a result whose finish doesn't bound its state
+// is refined (bounded()): Newton again from the certified state, on island rows wherever it has
+// islands, to a correction RESOLVED·stepTol, the damped step and every check applying again. Its
+// state is returned if it certifies (diagnostics.refinement: why it ran, the first run's finish and
+// correction, the refinement's own work; diagnostics.identities and worst are the refined
+// state's); otherwise the first state, its unbounded reason saying the refinement refused too.
+// (In the review's twins island-row Newton from a certified state finished in zero or one step; a
+// slow tail on island rows inside islands, a film behind a barrier, took 16 to 19.)
+// options.identities: false skips the retry and the refinement: its state is unchecked, and
+// unbounded where its finish is. A state from another model is refused. The returned state owns
+// its buffers, retains the supplied state's time, and carries errorBound where it's promised.
 // A steady solve starts a fresh transient history.
 import { compileOperator } from './operator.js';
 import { evaluate, workspace, EVALUATED } from './assemble.js';
@@ -64,6 +91,7 @@ import { floors, rowFloor } from './row-floor.js';
 import { islandBorder, islandsOf } from './linear-analysis.js';
 import { form } from './forms.js';
 import { leftNullSpace } from './integer.js';
+import { FARADAY } from './constants.js';
 import { ladders, countFactor } from './ladders.js';
 
 export { floors };
@@ -124,6 +152,14 @@ export function lawsOf(model, drive, amounts, storeAmounts) {
       const weight = w[D.stretches.id[st.row]];
       if (weight !== 0) terms.push({ store: st, weight });
     }
+    // a terminal's charge, where a held current leaves it in a conserved amount: its plates
+    // (a Gauss readback's charge, at a pinned contact, is no store's: refused by name)
+    for (let t = 0; t < D.nt; t++) {
+      const weight = w[D.ns + t];
+      if (weight === 0) continue;
+      if (L.chargeReadbacks.some((rb) => rb.terminal === t)) throw new RangeError(`laws: terminal ${L.terminals[t].name}'s charge is in a conserved amount (a held current there), but it sits in a pinned contact's Gauss readback, which no law yet sums (give it a capacitive φ law)`);
+      for (const st of L.stores) if (st.terminal === t) terms.push({ store: st, weight: weight * st.charge });
+    }
     // local where every amount it sums reads only the row's block and its neighbours (an
     // immobile species' own node): it then takes its row in place, no border scalar
     const local = terms.every(({ store }) => store.inputs.every((x) => Array.from(x.form.slots).every((s) => Math.abs(L.block[s] - L.block[rows[j].row]) <= 1)));
@@ -145,25 +181,153 @@ function lawAmount(law, ws, two) {
 function planOf(model, laws, J = model.layout.stencils.J, fixed = [], border = 0) {
   const L = model.layout;
   return compileOperator({
-    sizes: L.sizes, border, J, M: L.stencils.M, fixed,
+    sizes: L.sizes, border: L.border + border, J, M: L.stencils.M, fixed,
     laws: laws.map((law) => ({ row: law.row, local: law.local, forms: law.terms.flatMap(({ store }) => store.inputs.map((x) => x.form)) })),
   });
 }
 
 const ISLAND_RATIO = 1e-8;
 
-function islandNewtonPlan(model, laws, islands) {
-  const L = model.layout, n = L.n, { transform, pins } = islandBorder(n, 0, islands);
-  const J = L.stencils.J.map(st => ({ ...st, scatter: transform(st.scatter) }));
-  const plan = planOf(model, laws, J, pins, islands.length);
+// What a converged run's finish bounds (the module head's promise). SUPERLINEAR: the most the
+// last full step may contract by and still be read as Newton's quadratic finish (the slow tails
+// the review measured contracted by 0.27 … 1.4, the quadratic finishes by 1e-3 and less);
+// RESOLVED: a correction this far below stepTol bounds the state whatever the ratio (a tail
+// contracting by 0.999 still sums to stepTol), and it is what solve's refinement runs to.
+// BOUND: the distance promised, in stepTol, a margin over the geometric 1/(1 − SUPERLINEAR).
+const SUPERLINEAR = 1e-2, RESOLVED = 1e-3;
+export const BOUND = 2;
+
+// Why a converged run's last correction may not bound its distance from the root, or null. The
+// correction is blind to an island's level unless the rows it was solved on carry the island's
+// summed balance (a plain row's floor admits the island's whole error: a film behind a barrier
+// was 1.02e-7 RT off after corrections of 7.4e-6 and 6.5e-9, its next on island rows 1.02e-7).
+// Then it bounds the distance if the iteration was contracting quadratically (the last full step
+// by SUPERLINEAR or less), or it is RESOLVED below stepTol, or it is a single correction (no full
+// step before it to compare) on a factor that passed its probe, where the first-order estimate
+// |x − x*| ≈ |δ| holds.
+function finishUnbounded(L, ws, replaced, size, finish, regular, stepTol) {
+  if (finish.rows === 'plain' && islandsOf(L, ws, replaced, ISLAND_RATIO).length) {
+    return 'the state has islands and the last correction was solved on plain rows, which are blind to an island\'s level';
+  }
+  if (size <= RESOLVED * stepTol) return null;
+  if (finish.ratio !== null) {
+    return finish.ratio <= SUPERLINEAR ? null : `the last full step contracted by ${finish.ratio.toPrecision(3)}, not quadratically (at most ${SUPERLINEAR}): its correction ${size.toExponential(2)} RT doesn't bound the tail`;
+  }
+  return regular ? null : `a single correction of ${size.toExponential(2)} RT with no full step before it, on a factor that failed its probe: nothing measures the tail`;
+}
+
+// A terminal's row read at a cut. Where a terminal's voltage is an unknown (a held current, a source
+// behind R) its row is the current at its contact box: Σ z·(the held boxes' supplies), each a
+// rate rounded at its own gross, which at an ohmic contact is the majority carriers' drift and
+// diffusion, ~5e10 A/m² cancelling to a reverse diode's 1e-6 (the drives' cold review, finding 3:
+// 28 of 90 held currents refused where the voltage-held route answered). Summed with z times every
+// balance row on the terminal's side of a cut between two nodes, the row is the same equation (a row
+// operation: the rows it adds are all kept) and reads the charge carried across the cut: transfers
+// and charge-neutral reactions within the side cancel exactly in the stencils' integer weights, and
+// the residual is summed, compensated, from the rates of the channels with a net weight alone. The
+// cut is the one whose crossing channels have the least conductance (each rate's rounding scale),
+// chosen from the state where the plan is made: across a junction's depletion region, not in a
+// majority region. Like an island's level, the voltage becomes a border unknown s, its slot pinned
+// to it (x_V − s = 0), and the summed row the border's, so the blocks stay tridiagonal. Two
+// terminals, one at each end, only (a cut must separate the terminal from the rest); a terminal
+// whose row a law takes (a plate's charge at held current) keeps it.
+function terminalCuts(model, replaced) {
+  const L = model.layout, n = L.n, nt = model.terminals.length;
+  if (nt !== 2 || !L.terminalSlot.some((s) => s >= 0)) return [];
+  const nodeOf = (row) => (row < n ? L.node[row] : L.readbacks[row - n].node);
+  const span = model.terminals.map(() => [Infinity, -Infinity]);
+  for (const rb of L.readbacks) { span[rb.terminal][0] = Math.min(span[rb.terminal][0], rb.node); span[rb.terminal][1] = Math.max(span[rb.terminal][1], rb.node); }
+  for (const st of L.stores) if (st.terminal >= 0) { span[st.terminal][0] = Math.min(span[st.terminal][0], st.box); span[st.terminal][1] = Math.max(span[st.terminal][1], st.box); }
+  const left = span[0][1] < span[1][0] ? 0 : span[1][1] < span[0][0] ? 1 : -1;
+  if (left < 0) return [];
+  const lo = span[left][1], hi = span[1 - left][0];
+  const out = [];
+  model.terminals.forEach((_, t) => {
+    const ts = L.terminalSlot[t];
+    if (ts < 0 || replaced.has(ts) || hi - lo < 2) return;
+    // each channel's ends as (row, ν, node), the side test per cut g: t's side is node ≤ g (t at the
+    // left end) or node > g (the right)
+    const ends = L.channels.map((c) => c.ends.map((e) => ({ row: e.row, nu: e.nu, node: e.row === ts ? -1 : nodeOf(e.row) })));
+    const onSide = (node, g) => (t === left ? node <= g : node > g);
+    // (rows layout already folds into the terminal's, a conductor's behind its contact, are in the
+    // row with their weights: added again here they'd count twice)
+    const folded = new Map(L.terminalFold?.[t] ?? []);
+    // each row's weight in the summed row: in its residual (what the row reads, rate by rate), and in
+    // its stencils' transform (what layout hasn't already copied onto it)
+    const weight = (row, node, g, residual = true) => {
+      if (row === ts) return 1;
+      if (row >= n) { const rb = L.readbacks[row - n]; return residual && rb.terminal === t && rb.kind === 'supply' ? rb.gauge : 0; }
+      if (folded.has(row)) return residual ? folded.get(row) : 0;
+      return L.rowKind[row] === 'balance' && onSide(node, g) ? L.gauge[row] : 0;
+    };
+    out.push({ t, ts, cuts: Array.from({ length: hi - lo - 1 }, (_, k) => lo + 1 + k), ends, weight, onSide, nodeOf });
+  });
+  return out;
+}
+
+// The conductance of a channel to the levels and φ̂ it reads (its rate's rounding scale per RT).
+function conductanceOf(L, c, ws) {
+  if (c.slot >= 0 || !c.law) return 0;
+  let g = 0;
+  c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi' || L.kind[x.form.slots[q]] === 'V') g += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
+  return g;
+}
+
+// Newton's rows, transformed: island rows (islandBorder) and each terminal's row at its cut
+// (terminalCuts), or the plain rows where there are neither. The border: the islands' levels, then
+// the cut terminals' voltages.
+function rowPlan(model, laws, islands, cutTerminals, ws) {
+  const L = model.layout, n = L.n, { transform: islandT, pins: islandPins } = islandBorder(n, 0, islands);
+  // each cut terminal's cut: the least summed conductance of the channels its row's weights leave
+  const cuts = cutTerminals.map((info, k) => {
+    const g = new Float64Array(L.channels.length);
+    L.channels.forEach((c, j) => { g[j] = conductanceOf(L, c, ws); });
+    let best = -1, bestScale = Infinity;
+    for (const cut of info.cuts) {
+      let scale = 0;
+      L.channels.forEach((c, j) => {
+        let w = 0;
+        for (const e of info.ends[j]) w -= e.nu * info.weight(e.row, e.node, cut);
+        if (w !== 0) scale += Math.abs(w) * g[j];
+      });
+      if (scale < bestScale) { bestScale = scale; best = cut; }
+    }
+    const weights = new Map();
+    for (let r = 0; r < n; r++) { const w = info.weight(r, r === info.ts ? -1 : info.nodeOf(r), best, false); if (w !== 0) weights.set(r, w); }
+    const channels = [];
+    L.channels.forEach((c, j) => {
+      let w = 0;
+      for (const e of info.ends[j]) w -= e.nu * info.weight(e.row, e.node, best);
+      if (w !== 0) channels.push([c, w]);
+    });
+    return { ...info, at: best, row: n + islands.length + k, weights, channels };
+  });
+  if (!islands.length && !cuts.length) return undefined;
+  const cutT = (sc) => {
+    if (!cuts.length) return sc;
+    let touched = false;
+    const rows = [], weights = [], sums = cuts.map(() => 0);
+    for (let k = 0; k < sc.slots.length; k++) {
+      const r = sc.slots[k];
+      cuts.forEach((cut, i) => { const w = cut.weights.get(r); if (w !== undefined) { sums[i] += w * sc.weights[k]; touched = true; } });
+      if (!cuts.some((cut) => cut.ts === r)) { rows.push(r); weights.push(sc.weights[k]); }
+    }
+    if (!touched) return sc;
+    cuts.forEach((cut, i) => { if (sums[i] !== 0) { rows.push(cut.row); weights.push(sums[i]); } });
+    return form(rows, weights);
+  };
+  const J = L.stencils.J.map((st) => ({ ...st, scatter: islandT(cutT(st.scatter)) }));
+  const pins = [...islandPins, ...cuts.map((cut) => ({ scatter: form([cut.ts], [1]), form: form([cut.ts, cut.row], [1, -1]) }))];
+  const plan = planOf(model, laws, J, pins, islands.length + cuts.length);
   const fixed = new Float64Array(pins.length).fill(1);
-  const balance = new Float64Array(n + islands.length), sums = islands.map(() => new Float64Array(2));
-  const rates = islands.map(() => []), sensitivities = islands.map(() => []);
+  const nb = islands.length + cuts.length;
+  const balance = new Float64Array(n + nb), sums = islands.map(() => new Float64Array(2)), two = new Float64Array(2);
+  const rates = islands.map(() => []), sensitivities = Array.from({ length: nb }, () => []);
   for (const c of L.channels) {
     if (c.carries !== 'species') continue;
     const ends = c.ends.filter(e => e.row < n);
-    const scatter = transform(form(ends.map(e => e.row), ends.map(e => e.nu)));
-    scatter.slots.forEach((row, k) => { if (row >= n) rates[row - n].push([c, scatter.weights[k]]); });
+    const scatter = islandT(form(ends.map(e => e.row), ends.map(e => e.nu)));
+    scatter.slots.forEach((row, k) => { if (row >= n && row < n + islands.length) rates[row - n].push([c, scatter.weights[k]]); });
   }
   J.forEach(({ scatter }, j) => scatter.slots.forEach((row, k) => {
     if (row >= n) sensitivities[row - n].push([j, Math.abs(scatter.weights[k]) * L.stencils.normJ[j]]);
@@ -188,9 +352,25 @@ function islandNewtonPlan(model, laws, islands) {
       atol[pin] = opts.atolRT;
       atol[n + i] = rowFloor(gross, slope, opts.rtol, opts.atolRT) || Number.MIN_VALUE;
     });
+    // a cut terminal's row: −(the charge its weighted channels carry), with the same signs as −F
+    for (const cut of cuts) {
+      two[0] = two[1] = 0;
+      let gross = 0, slope = 0;
+      for (const [c, w] of cut.channels) {
+        const rate = c.slot >= 0 ? u[c.slot] : ws.rate[c.index];
+        addTerm(two, -w, rate, c.slot >= 0 ? uLo[c.slot] : 0);
+        gross += Math.abs(w * rate);
+      }
+      balance[cut.ts] = 0;
+      balance[cut.row] = two[0] + two[1];
+      if (!atol) continue;
+      for (const [j, w] of sensitivities[cut.row - n]) slope += w * Math.abs(ws.coefJ[j]);
+      atol[cut.ts] = opts.atolRT;
+      atol[cut.row] = rowFloor(gross, slope, opts.rtol, opts.atolRT) || Number.MIN_VALUE;
+    }
     plan.packRhs(balance, lawResidual, rhs);
   }
-  return { plan, fixed, pack };
+  return { plan, fixed, pack, islands: islands.length > 0, cuts: cuts.map((cut) => ({ terminal: model.terminals[cut.t].name, between: [cut.at, cut.at + 1] })) };
 }
 
 function lawSlopes(laws, ws) {
@@ -199,7 +379,8 @@ function lawSlopes(laws, ws) {
   return out;
 }
 
-const vhat = (model, controls) => Float64Array.from(model.terminals, (t) => (controls.V?.[t.name] ?? t.V) / model.VT);
+// the drive sample: a held voltage's V̂, a source's behind its resistance, a held current's I/F
+const vhat = (model, controls) => model.driveSample(controls);
 
 // Residuals against their tolerances: the worst row, the laws' residuals, and whether all pass.
 function measure(model, ws, laws, targets, replaced, opts) {
@@ -235,7 +416,9 @@ function telescopes(model, ws, laws, opts) {
       const w = law.w[D.stretches.id[r]];
       if (w) size += Math.abs(w) * (opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r]);
     }
-    if (!(Math.abs(ws.F[law.row]) <= size * Math.max(1, Math.abs(law.w[law.stretch])) + Number.MIN_VALUE)) {
+    // (a terminal's charge in the law, its row the terminal's: that row's own floor)
+    if (law.stretch < 0) size += opts.rtol * ws.scale[law.row] + opts.atolRT * ws.rowJ[law.row];
+    if (!(Math.abs(ws.F[law.row]) <= size * Math.max(1, Math.abs(law.w[law.stretch] ?? 1)) + Number.MIN_VALUE)) {
       return { row: L.keys[law.row], F: ws.F[law.row], limit: size };
     }
   }
@@ -491,7 +674,9 @@ function slowGroups(model, u, ws, delta, opts, drive) {
   const parent = new Int32Array(rows), open = new Uint8Array(rows), general = new Uint8Array(rows);
   const find = (a) => { while (parent[a] !== a) a = parent[a] = parent[parent[a]]; return a; };
   for (const t of levels) {
-    for (let r = 0; r < rows; r++) { parent[r] = r; open[r] = r >= D.ns && drive.kinds[r - D.ns] === 'V' ? 1 : 0; general[r] = 0; }
+    // (a terminal's charge row opens its pool: a held voltage's current is free, a held current's
+    // is the terminal row's, not the slow processes')
+    for (let r = 0; r < rows; r++) { parent[r] = r; open[r] = r >= D.ns ? 1 : 0; general[r] = 0; }
     const fast = list.filter((c) => c.g > t), slow = list.filter((c) => c.g <= t);
     const union = (a, b) => { a = find(a); b = find(b); if (a !== b) { parent[b] = a; open[a] |= open[b]; general[a] |= general[b]; } };
     for (const c of fast) {
@@ -569,12 +754,21 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
   const opts = { ...OPTIONS, ...options };
   const stopTol = correctionTol ?? opts.stepTol;
   const L = model.layout, drive = model.drive(controls), Vhat = vhat(model, controls);
-  if (drive.kinds.some((k) => k !== 'V')) return { ok: false, reason: 'a current drive is not in the 2.0 slice\'s steady solve (its laws are: driveFacts)', diagnostics: {} };
+  const charging = noSteadyState(model, drive, Vhat);
+  if (charging) return { ok: false, reason: charging, diagnostics: {} };
   const ws = workspace(model), trial = workspace(model);
   const u = Float64Array.from(start.u), uLo = Float64Array.from(start.uLo);
   evaluate(model, u, uLo, Vhat, ws);
   const amounts = stateFacts(L, model.facts, ws).amounts;
-  const laws = lawsOf(model, drive, amounts, ws.amount);
+  // (a conserved amount the slice can't write as a law is a reason, not a throw: a held current at
+  // a pinned contact, its charge a Gauss readback)
+  let laws;
+  try {
+    laws = lawsOf(model, drive, amounts, ws.amount);
+  } catch (error) {
+    if (!(error instanceof RangeError) || !error.message.startsWith('laws: ')) throw error;
+    return { ok: false, reason: error.message.slice('laws: '.length), diagnostics: {} };
+  }
   // Each law's target: the amount held from the start, its closed stretches' prescribed amounts
   // where the start says (a definition's c0), else the starting state's.
   const targets = start.targets && start.targets.length === laws.length ? Float64Array.from(start.targets)
@@ -587,9 +781,11 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
       return two[0] + two[1];
     });
   const replaced = new Set(laws.map((law) => law.row));
-  const plain = planOf(model, laws);
-  let plan = plain, border, shape = '';
-  const potential = Uint8Array.from(L.kind, (k) => (k === 'phi' || k === 'level' ? 1 : 0));
+  const plain = planOf(model, laws), cutTerminals = terminalCuts(model, replaced);
+  // (a current- or resistance-driven terminal's row read at a cut from the start: terminalCuts)
+  let border = cutTerminals.length ? rowPlan(model, laws, [], cutTerminals, ws) : undefined;
+  let plan = border?.plan ?? plain, shape = '';
+  const potential = Uint8Array.from(L.kind, (k) => (k === 'phi' || k === 'level' || k === 'V' ? 1 : 0));
   const diagnostics = { iterations: 0, factorizations: 0, refinementSteps: 0, dampedSteps: 0, laws: laws.length, history: [] };
   let rhs = new Float64Array(plan.size), delta = new Float64Array(plan.size), atol = new Float64Array(plan.size);
   let simplified = new Float64Array(plan.size);
@@ -600,7 +796,7 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
     for (let k = 0; k < L.n; k++) if (potential[k]) big = Math.max(big, Math.abs(v[k]));
     return big;
   };
-  let stalled = 0, previousSize, previousRatio;
+  let stalled = 0, previousSize;
   if (!finite(ws)) return { ok: false, reason: 'the starting state overflows a rate or an amount', diagnostics };
   let m = measure(model, ws, laws, targets, replaced, opts);
 
@@ -613,8 +809,8 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
       const key = islands.map(({ pin, rows }) => `${pin}/${rows.join(',')}`).join(';');
       if (key !== shape) {
         shape = key;
-        previousSize = previousRatio = undefined;
-        border = islands.length ? islandNewtonPlan(model, laws, islands) : undefined;
+        previousSize = undefined;
+        border = rowPlan(model, laws, islands, cutTerminals, ws);
         plan = border?.plan ?? plain;
         rhs = new Float64Array(plan.size);
         delta = new Float64Array(plan.size);
@@ -640,7 +836,7 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
     // select this basis only on a retry of the ordinary solve policy.
     if ((directionRefused || probeIslands && probeFailed) && !useIslands && islandsOf(L, ws, replaced, ISLAND_RATIO).length) {
       useIslands = true;
-      previousSize = previousRatio = undefined;
+      previousSize = undefined;
       ladders.newtonIsland++;
       diagnostics.islandRows = directionRefused ? { from: it, refused: solved } : { from: it, probe: 'failed' };
       it--;
@@ -651,11 +847,9 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
     }
     diagnostics.loosestSolve = Math.max(diagnostics.loosestSolve ?? 0, solved);
     const size = norm(delta);
+    // the contraction of the last full step: this correction over the one before it, both full
+    // steps on one row basis (a damped step or a change of basis supplies none)
     const ratio = previousSize > 0 ? size / previousSize : NaN;
-    const contraction = Math.max(previousRatio, ratio);
-    // After taking δ, a geometric sequence with ratio q has tail |δ|q/(1−q).
-    // Use the slower of two observed full-step contractions. Rejected or
-    // damped steps and changes of row basis do not supply that estimate.
     // Converged: every row within its tolerance, and the correction they still ask for below
     // stepTol thermal units. The second sees a slow mode the first can't: a floating base held by
     // leaks 1e-24 of its own conductance passes every row's test at the emitter's level, 0.24 V
@@ -687,10 +881,11 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
       diagnostics.identities = identities;
       const k = identities.kirchhoff ?? identities.stretches ?? identities.cuts;
       if (k && opts.identities !== false) return { ok: false, reason: k, diagnostics };
-      const state = { modelKey: model.key, u, uLo, targets, status: 'steady', stepTolerance: opts.stepTol, driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), controls: { V: Object.fromEntries(model.terminals.map((t, k) => [t.name, Vhat[k] * model.VT])) } };
-      const tail = contraction < 1 ? size * contraction / (1 - contraction) : NaN;
-      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size,
-        ...(tail > opts.stepTol && { correctionTail: { estimate: tail, contraction } }), ...(k && { unchecked: k }) } };
+      const finish = { ratio: Number.isFinite(ratio) ? ratio : null, rows: border?.islands ? 'islands' : 'plain' };
+      const unbounded = finishUnbounded(L, ws, replaced, size, finish, diagnostics.matrix === 'regular', opts.stepTol);
+      const state = { modelKey: model.key, u, uLo, targets, status: 'steady', ...(!unbounded && { errorBound: BOUND * opts.stepTol }), driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), controls: model.controlsOf(Vhat) };
+      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size, finish, ...(border?.cuts.length && { cuts: border.cuts }),
+        ...(unbounded && { unbounded }), ...(k && { unchecked: k }) } };
     }
     let lambda = Math.min(1, opts.maxStep / size);
     const first = lambda;
@@ -726,7 +921,6 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
       }
     } else stalled = 0;
     previousSize = accepted && lambda === 1 ? size : undefined;
-    previousRatio = previousSize === undefined ? undefined : ratio;
     diagnostics.factorizations = (diagnostics.factorizations ?? 0) + op.diagnostics.factorizations;
     diagnostics.refinementSteps = (diagnostics.refinementSteps ?? 0) + op.diagnostics.refinementSteps;
     u.set(tu); uLo.set(tuLo);
@@ -745,19 +939,65 @@ export function solve(model, state, controls = {}, options = {}) {
     const retry = solveSteady(model, state, controls, options, true);
     if (retry.ok) result = { ...retry, diagnostics: { ...retry.diagnostics, probeIslandRetry: true } };
   }
-  const tail = result.diagnostics.correctionTail;
-  if (!result.ok || !tail || options.identities === false) return result;
+  return options.identities === false ? result : bounded(model, result, controls, options);
+}
+
+// The finish's verdict (finishUnbounded): where it doesn't bound the distance, Newton again from
+// the certified state, on island rows where it has islands, to a correction RESOLVED below
+// stepTol, every check applying again. Its state is kept when it certifies (its correction is the
+// accurate one, and 1e-3 of the first's bar); otherwise the first, saying why it isn't bounded.
+// For solve, and for a caller of newton with nothing else to bound its state (branch's landing).
+export function bounded(model, result, controls, options = {}) {
+  const first = result.diagnostics.unbounded;
+  if (!result.ok || !first) return result;
   const stepTol = options.stepTol ?? OPTIONS.stepTol;
-  const refined = runNewton(model, result.state, controls, options, { useIslands: true, correctionTol: stepTol * (1 - tail.contraction) });
-  if (!refined.ok || refined.diagnostics.correctionTail) return result;
-  const { worst, lastCorrection, ...details } = refined.diagnostics;
-  return { ...refined, diagnostics: { ...result.diagnostics, worst, lastCorrection, tailRefinement: details } };
+  const refined = runNewton(model, result.state, controls, options, { useIslands: true, correctionTol: RESOLVED * stepTol });
+  if (!refined.ok) {
+    return { ...result, diagnostics: { ...result.diagnostics, unbounded: `${first}; and Newton from it on island rows refused: ${refined.reason}`, refinement: { from: first, refused: refined.reason } } };
+  }
+  // A refinement that took no step measured the first state's accurate correction below RESOLVED
+  // of stepTol: the first state is within that, and is kept as it was (its polish would move it by
+  // rounding), now with its bound.
+  if (refined.diagnostics.iterations === 0 && !refined.diagnostics.unbounded) {
+    const { unbounded: _u, ...d } = result.diagnostics;
+    return { ...result, state: { ...result.state, errorBound: refined.state.errorBound },
+      diagnostics: { ...d, refinement: { from: first, measured: refined.diagnostics.lastCorrection, iterations: 0, rows: refined.diagnostics.finish.rows } } };
+  }
+  // the policy's record (its route, ramp, retries) with the judged state's own: its worst row,
+  // correction, finish and identities; the first run's finish under refinement
+  const { worst, lastCorrection, finish, identities, unbounded, unchecked, ...work } = refined.diagnostics;
+  const { worst: _w, lastCorrection: firstCorrection, finish: firstFinish, identities: _i, unbounded: _u, ...policy } = result.diagnostics;
+  return { ...refined, diagnostics: { ...policy, worst, lastCorrection, finish, identities, ...(unbounded && { unbounded }), ...(unchecked && { unchecked }),
+    refinement: { from: first, lastCorrection: firstCorrection, finish: firstFinish, ...work } } };
+}
+
+// a held current that changes a conserved amount (a plate charging) leaves no steady state: the reason
+function noSteadyState(model, drive, Vhat) {
+  for (const [j, list] of drive.prescribed.entries()) {
+    const rate = list.reduce((a, [t, w]) => a + w * Vhat[t], 0);
+    if (rate !== 0) return `the held current${list.length > 1 ? 's' : ''} at ${list.map(([t]) => model.terminals[t].name).join(' and ')} change${list.length > 1 ? '' : 's'} a conserved amount (combination ${j}) at ${(rate * FARADAY).toExponential(3)} A/m² of charge: there is no steady state (advance it)`;
+  }
+  return null;
+}
+
+// A ramp in a held current that stalls where the terminal's voltage was turning faster and faster
+// per unit of current (the last three steps' slopes rising, the last 4 or more times the first's):
+// the I–V curve's turning point (a current fold) likely lies just past the stall, beyond which this
+// leg carries no steady state. The switch held just past its fold (4.05685e8 A/m² against
+// 4.0568e8) stalled at 99.99% with no word of it; its slope there was 11.7 times the first's. A hint
+// in the reason, not a diagnosis: '' where the voltage wasn't turning.
+function foldHint(trail, name) {
+  if (trail.length < 4) return '';
+  const slope = (k) => (trail[k][1] - trail[k - 1][1]) / (trail[k][0] - trail[k - 1][0]);
+  const m = trail.length - 1, first = slope(1), s1 = slope(m - 2), s2 = slope(m - 1), s3 = slope(m);
+  if (!(Math.abs(s3) >= 4 * Math.abs(first) && Math.abs(s3) > Math.abs(s2) && Math.abs(s2) > Math.abs(s1))) return '';
+  return `. ${name}'s voltage was turning faster and faster per unit of current, ${(Math.abs(s3) / Math.abs(first)).toPrecision(2)} times the ramp's first step at its last: a current fold (the I–V curve's turning point) likely lies just past the stall, beyond which this leg carries no steady state (branch in the current traces through it to the other leg)`;
 }
 
 function solveSteady(model, state, controls, options, probeIslands = false) {
   if (state && state.modelKey !== model.key) throw new RangeError(`solve: the state is another model's (${state.modelKey}, not ${model.key})`);
-  // (the ramp below re-drives by voltages alone: a current drive must not reach it)
-  if (model.drive(controls).kinds.some((k) => k !== 'V')) return { ok: false, reason: 'a current drive is not in the 2.0 slice\'s steady solve (its laws are: driveFacts)', diagnostics: {} };
+  const charging = noSteadyState(model, model.drive(controls), model.driveSample(controls));
+  if (charging) return { ok: false, reason: charging, diagnostics: {} };
   const Vhat = vhat(model, controls);
   const warm = state ? runNewton(model, state, controls, options, { probeIslands }) : null;
   if (warm?.ok) return warm;
@@ -778,23 +1018,35 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   let result = attempt(Vhat, controls, options);
   if (result.ok) return result;
   if (warm) result = { ...result, reason: `from the state: ${warm.reason}; cold: ${result.reason}` };
-  // a ramp from equilibrium: every terminal at the first's voltage, then toward the controls
-  const V = model.terminals.map((t, k) => Vhat[k] * model.VT);
-  if (V.every((v) => v === V[0])) return result;
-  const at = (f) => ({ V: Object.fromEntries(model.terminals.map((t, k) => [t.name, V[0] + f * (V[k] - V[0])])) });
+  // a ramp from equilibrium: every voltage at the first's (a held current at zero), then toward
+  // the controls
+  // (in volts and A/m², as the controls are given)
+  const kinds = model.drive().terminalKinds, v0 = kinds.findIndex((k) => k !== 'I');
+  const value = Array.from(Vhat, (v, k) => v * (kinds[k] === 'I' ? FARADAY : model.VT)), eq = value.map((v, k) => (kinds[k] === 'I' ? 0 : value[v0]));
+  if (value.every((v, k) => v === eq[k])) return result;
+  const at = (f) => {
+    const c = { V: {} };
+    model.terminals.forEach((t, k) => { const x = eq[k] + f * (value[k] - eq[k]); if (kinds[k] === 'I') (c.I ??= {})[t.name] = x; else c.V[t.name] = x; });
+    return c;
+  };
   const first = at(0);
   let base = attempt(vhat(model, first), first, options);
   if (!base.ok) return { ...result, reason: `${result.reason}; and from equilibrium: ${base.reason}` };
   let f = 0, step = 0.125, steps = 0, retryAt = 0, firstRefusal;
+  // (a ramp in a held current: each accepted point's fraction and the terminal's voltage, for the
+  // hint below when it stalls)
+  const ramped = kinds.findIndex((k, j) => k === 'I' && value[j] !== eq[j]), trail = [];
+  const track = (fr, st) => { if (ramped >= 0) { const sl = model.layout.terminalSlot[ramped]; trail.push([fr, (st.u[sl] + st.uLo[sl]) * model.VT]); } };
+  track(0, base.state);
   while (f < 1) {
     const next = Math.min(1, f + step);
     const r = runNewton(model, base.state, at(next), options, { useIslands: !!firstRefusal, probeIslands });
     steps++;
-    if (r.ok) { base = r; f = next; step = Math.min(0.5, step * 2); continue; }
+    if (r.ok) { base = r; f = next; track(f, r.state); step = Math.min(0.5, step * 2); continue; }
     step /= 2;
     if (step >= 1e-4 && steps - retryAt <= 200) continue;
     if (firstRefusal) return firstRefusal;
-    const refusal = { ...r, reason: `the drive ramp stalled at ${(100 * f).toFixed(2)}% of the way to the controls: ${r.reason}` };
+    const refusal = { ...r, reason: `the drive ramp stalled at ${(100 * f).toFixed(2)}% of the way to the controls: ${r.reason}${foldHint(trail, model.terminals[ramped]?.name)}` };
     // The global identities already give a diagnosis for this state. Retry
     // only a failure to converge the Newton iteration on the ramp.
     if (r.diagnostics.identities) return refusal;

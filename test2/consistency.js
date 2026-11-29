@@ -9,12 +9,18 @@
 //                         along the mode (BDF2 at three step sizes, Richardson), the stored amounts
 //                         projected on the mode's δn: no pencil, shift or eigen-solve.
 //   pole of Y             at held voltage a terminal-coupled mode is a pole of Y, a zero of Z(s): Re Z
-//                         changes sign across λ(1 ± 1e-4) on the real axis. A mode the terminal can't
-//                         see (a symmetric one under an odd drive) has none: reported, not failed.
+//                         changes sign across λ(1 ± δ) on the real axis (δ the larger of 1e-4 and four
+//                         of the mode's bars). A mode the terminal can't see (a symmetric one under an
+//                         odd drive) has none: reported, not failed.
+//   pole of Z             the modes swap roles: at a held current the mode is a pole of Z (Re Y changes
+//                         sign across λ), and, given the voltage-held twin ({ twin: { model, state } },
+//                         the device held at the voltage this state settles to),
+//   zero of the voltage-held Y   a zero of the twin's Y(s) continued onto the real axis.
+//   Z(0) vs fresh solves  at a held current, the DC impedance against dV/dI over fresh solves at I ± h.
 //   amounts               every conserved amount (the state's targets) unchanged along advance's run
 //                         and at branch's points.
 //
-// checkConsistency(model, state, { terminal = 'right', drivers }) → { ok, checks }. Each check is
+// checkConsistency(model, state, { terminal = 'right', drivers, twin }) → { ok, checks }. Each check is
 // { name, value, reference, error, tol, pass, note }; pass is true, false, or null (skipped, with
 // the note saying why). ok is false if any check failed; a skip never passes silently, it is listed.
 // The tolerances are the routes' own: a difference quotient's Richardson spread, advance's two
@@ -28,9 +34,40 @@ import { branch } from '../src2/branch.js';
 import { solution } from '../src2/readout.js';
 
 const current = (model, state, terminal) => solution(model, state).terminals[terminal].current;
-const controlsWith = (state, terminal, V) => ({ V: { ...state.controls.V, [terminal]: V } });
+const voltage = (model, state, terminal) => solution(model, state).terminals[terminal].V;
+const controlsWith = (state, terminal, V) => ({ ...state.controls, V: { ...state.controls.V, [terminal]: V } });
+const controlsWithI = (state, terminal, I) => ({ ...state.controls, I: { ...state.controls.I, [terminal]: I } });
+const kindOf = (model, terminal) => model.drive().terminalKinds[model.terminals.findIndex((t) => t.name === terminal)];
+
+// at a held current: Z(0) against dV/dI over fresh solves at I ± h (Richardson), the voltage the
+// terminal settles to read from each
+function zZeroChecks(model, state, terminal, checks, drivers) {
+  const Zp = impedance(model, state, { terminals: [terminal], omegas: [0] });
+  if (!Zp.ok) { checks.push({ name: 'Z(0)', pass: null, note: `impedance refused: ${Zp.reason ?? Zp.points?.[0]?.reason}` }); return; }
+  const z0 = Zp.Z.re[0], I0 = state.controls.I[terminal];
+  const slope = (h) => {
+    const up = solve(model, state, controlsWithI(state, terminal, I0 + h)), dn = solve(model, state, controlsWithI(state, terminal, I0 - h));
+    if (!up.ok || !dn.ok) return { reason: (up.ok ? dn : up).reason };
+    return { value: (voltage(model, up.state, terminal) - voltage(model, dn.state, terminal)) / (2 * h) };
+  };
+  const h = (1e-3 * model.VT) / Math.max(Math.abs(z0), 1e-300), a = slope(h), b = slope(h / 2), c = slope(h / 4);
+  if (a.reason || b.reason || c.reason) {
+    checks.push({ name: 'Z(0) vs fresh solves', value: z0, pass: null, note: `a steady solve refused: ${(a.reason ?? b.reason ?? c.reason).slice(0, 160)}` });
+    return;
+  }
+  const r1 = (4 * b.value - a.value) / 3, r2 = (4 * c.value - b.value) / 3, spread = Math.abs(r2 - r1), scale = Math.max(Math.abs(z0), Math.abs(r2));
+  const tol = Math.max(10 * spread, 1e-7 * scale, 1e-300);
+  checks.push({ name: 'Z(0) vs fresh solves', value: z0, reference: r2, error: Math.abs(z0 - r2), tol, pass: Math.abs(z0 - r2) <= tol, note: `Richardson spread ${spread.toExponential(2)}` });
+  // and against branch in the current: dV/dI at its first point (the tangent's own solve)
+  if (drivers.branch === false) return;
+  const r = branch(model, state, { terminal, to: I0 + 50 * h });
+  if (!r.ok || !r.points.length) { checks.push({ name: 'Z(0) vs branch', value: z0, pass: null, note: `branch refused: ${r.reason}` }); return; }
+  const g = 1 / r.points[0].dIdV[terminal], tolB = Math.max(1e-7 * Math.max(Math.abs(z0), Math.abs(g)), 1e-300);
+  checks.push({ name: 'Z(0) vs branch', value: z0, reference: g, error: Math.abs(z0 - g), tol: tolB, pass: Math.abs(z0 - g) <= tolB });
+}
 
 function yZeroChecks(model, state, terminal, checks, drivers) {
+  if (kindOf(model, terminal) === 'I') { zZeroChecks(model, state, terminal, checks, drivers); return; }
   const Y = impedance(model, state, { terminals: [terminal], omegas: [0] });
   if (!Y.ok) { checks.push({ name: 'Y(0)', pass: null, note: `impedance refused: ${Y.reason}` }); return; }
   const y0 = Y.Y.re[0], V0 = state.controls.V[terminal], VT = model.VT;
@@ -77,7 +114,7 @@ const T1 = 0.5, T2 = 1.5, EPSK = 1e-7;
 // at the default each step's stopping point is a percent of the signal (the open base read 0.6%
 // off its λ, and its rates wandered with the step size instead of converging as h²).
 const STEP = { method: 'bdf2', stepTol: 1e-13 };
-function modeChecks(model, state, terminal, checks) {
+function modeChecks(model, state, terminal, checks, twin) {
   const st = stability(model, state, { modes: 2 });
   if (!st.ok) { checks.push({ name: 'leading mode', pass: null, note: `stability refused: ${st.reason}` }); return; }
   const mode = st.modes.find((m) => m.lambda.im === 0);
@@ -141,17 +178,56 @@ function modeChecks(model, state, terminal, checks) {
       }
     }
   }
-  // the mode as a pole of Y: Re Z changes sign across λ
-  const Z = (s) => { const p = impedance(model, state, { rates: [s], terminals: [terminal] }); return p.ok ? p.Z.re[0] : NaN; };
-  const za = Z(lam * (1 + 1e-4)), zb = Z(lam * (1 - 1e-4));
-  if (!(Number.isFinite(za) && Number.isFinite(zb))) checks.push({ name: 'pole of Y', value: lam, pass: null, note: 'impedance refused beside λ' });
-  else if (za * zb < 0) checks.push({ name: 'pole of Y', value: lam, reference: `Re Z ${za.toExponential(2)} | ${zb.toExponential(2)}`, pass: true });
-  else checks.push({ name: 'pole of Y', value: lam, pass: null, note: `no sign change of Re Z across λ(1 ± 1e-4) (${za.toExponential(2)}, ${zb.toExponential(2)}): the mode is not coupled to ${terminal}` });
+  // the modes swap roles. At a held voltage a terminal-coupled mode is a pole of Y: Re Z changes
+  // sign across λ. At a held current it is a pole of Z (Re Y = Re 1/Z changes sign), and so a zero
+  // of the same device's voltage-held Y(s), continued onto the real axis: given that twin (the
+  // device held at the voltage this state settles to), its Re Y changes sign across λ too. The
+  // window: λ(1 ± δ), δ the larger of 1e-4 and four of the mode's own bars.
+  const atCurrent = kindOf(model, terminal) === 'I', delta = Math.max(1e-4, (4 * mode.error) / Math.abs(lam));
+  const reZ = (m, s0, s) => { const p = impedance(m, s0, { rates: [s], terminals: [terminal] }); return p.ok ? p.Z.re[0] : NaN; };
+  const reY = (m, s0, s) => { const p = impedance(m, s0, { rates: [s], terminals: [terminal] }); return p.ok ? p.Y.re[0] : NaN; };
+  const crosses = (name, f, what) => {
+    const a = f(lam * (1 + delta)), b = f(lam * (1 - delta));
+    if (!(Number.isFinite(a) && Number.isFinite(b))) checks.push({ name, value: lam, pass: null, note: 'impedance refused beside λ' });
+    else if (a * b < 0) checks.push({ name, value: lam, reference: `${what} ${a.toExponential(2)} | ${b.toExponential(2)}`, pass: true });
+    else checks.push({ name, value: lam, pass: null, note: `no sign change of ${what} across λ(1 ± ${delta.toExponential(1)}) (${a.toExponential(2)}, ${b.toExponential(2)}): the mode is not coupled to ${terminal}` });
+  };
+  if (atCurrent) crosses('pole of Z', (s) => reY(model, state, s), 'Re Y');
+  else crosses('pole of Y', (s) => reZ(model, state, s), 'Re Z');
+  if (twin) crosses('zero of the voltage-held Y', (s) => reY(twin.model, twin.state, s), 'the twin\'s Re Y');
 }
 
-export function checkConsistency(model, state, { terminal = 'right', drivers = {} } = {}) {
+// At a held current with its voltage-held twin: Z(ω) = 1/Y(ω) of the twin at every ω > 0, a decade
+// apart from 1e-2 to 1e9 rad/s (a blocking cell's galvanostatic EIS among them, which has no DC
+// point). Tolerance: ten times the two readings' round-off, plus the two states' error bounds in
+// thermal units (a junction's Z moves by δV/V_T relative to it).
+function zOmegaCheck(model, state, terminal, checks, twin) {
+  const omegas = [1e-2, 1, 1e2, 1e4, 1e6, 1e9];
+  const z = impedance(model, state, { terminals: [terminal], omegas }), y = impedance(twin.model, twin.state, { terminals: [terminal], omegas });
+  const bad = [z, y].map((p) => p.points?.find((q) => !q.ok)).find(Boolean);
+  if (!z.ok || !y.ok) { checks.push({ name: 'Z(ω) vs the twin\'s 1/Y', pass: null, note: `impedance refused: ${bad?.reason ?? z.reason ?? y.reason}` }); return; }
+  let worst = 0, tolAt = 0, pass = true;
+  omegas.forEach((w, q) => {
+    const re = z.Z.re[q] * y.Y.re[q] - z.Z.im[q] * y.Y.im[q] - 1, im = z.Z.re[q] * y.Y.im[q] + z.Z.im[q] * y.Y.re[q];
+    const err = Math.hypot(re, im), tol = 10 * (z.points[q].roundoff + y.points[q].roundoff) + (state.errorBound ?? Infinity) + (twin.state.errorBound ?? Infinity);
+    if (err > worst) { worst = err; tolAt = tol; }
+    if (!(err <= tol)) pass = false;
+  });
+  checks.push({ name: 'Z(ω) vs the twin\'s 1/Y', value: worst, reference: 0, error: worst, tol: tolAt, pass, note: `|Z·Y − 1| at ${omegas.length} ω from 1e-2 to 1e9 rad/s` });
+}
+
+// require: the names of checks this device must run and pass. A required check that is skipped, or
+// never reached, fails (a skip is otherwise listed, not failed: the galvanostatic EIS of a blocking
+// cell was refused at every ω with a false reason, and passed as "some check ran").
+export function checkConsistency(model, state, { terminal = 'right', drivers = {}, twin, require = [] } = {}) {
   const checks = [];
   yZeroChecks(model, state, terminal, checks, drivers);
-  if (drivers.stability !== false) modeChecks(model, state, terminal, checks);
+  if (twin && kindOf(model, terminal) === 'I' && drivers.impedance !== false) zOmegaCheck(model, state, terminal, checks, twin);
+  if (drivers.stability !== false) modeChecks(model, state, terminal, checks, twin);
+  for (const name of require) {
+    const c = checks.find((x) => x.name === name);
+    if (!c) checks.push({ name, pass: false, note: 'required, and never reached' });
+    else if (c.pass === null) { c.pass = false; c.note = `required, and skipped: ${c.note}`; }
+  }
   return { ok: checks.every((c) => c.pass !== false), checks };
 }

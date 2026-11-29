@@ -29,6 +29,8 @@
 //     compartment (two pins on one level, or on one φ̂, joined by a face), refused at compile;
 //   charge boxes: per Gauss row (solved or readback), the stores whose charge sits there, and the
 //     charge channels in;
+//   faces: each face's typed list (layout.js), its tied levels with their stretch and compartment,
+//     a kept multiplier with the compartment its link joins; nothing else of a face is read;
 //   gauge clusters: solved slots joined by any channel, tie, hold or store whose terms span them;
 //     a cluster is anchored where some input's electrical gauge weight Σ w·gauge over its slots is
 //     nonzero (it reads a potential against a terminal's V, a held level's drive term), else φ̂
@@ -38,7 +40,7 @@ import { CompileError } from './layout.js';
 
 export const CADENCE = Object.freeze({
   nodeKinds: 'definition', stretches: 'definition', compartments: 'definition', incidence: 'definition',
-  ledger: 'definition', chargeBoxes: 'definition', clusters: 'definition', chains: 'definition',
+  ledger: 'definition', chargeBoxes: 'definition', clusters: 'definition', chains: 'definition', faces: 'definition',
   free: 'drive', conserved: 'drive', moieties: 'drive', reached: 'drive', groups: 'drive',
   lawRows: 'state', // (the drive's laws, each taking the row of its largest amount at the solve's start)
   amounts: 'state', lawAmounts: 'state',
@@ -122,8 +124,10 @@ export function definitionFacts(L) {
     if (prior) {
       const members = new Set(compartments.lists[comp]);
       const links = channels.filter((c) => c.join === 'equilibrium' && c.ends.length === 2 && members.has(c.ends[0].row) && members.has(c.ends[1].row));
+      // (a link that is a face's tie is named by its face, from the face list)
+      const faceOf = new Map((L.faces ?? []).flatMap((fc) => fc.unknowns.map((e) => [e.slot, fc.name])));
       throw new CompileError(`${h.record}: the hold on ${h.key} supplies a box that ${prior.record}'s hold on ${prior.key} already supplies` +
-        (links.length ? ` (one level, joined by ${links.map((c) => `${c.record} › ${c.id}`).join(', ')})` : '') +
+        (links.length ? ` (one level, joined by ${links.map((c) => `${c.record} › ${c.id}${faceOf.has(c.slot) ? ` at the face '${faceOf.get(c.slot)}'` : ''}`).join(', ')})` : '') +
         ': two holds on one quantity');
     }
     supplier.set(comp, h);
@@ -133,7 +137,8 @@ export function definitionFacts(L) {
   // charge boxes
   const chargeBoxes = new Map(extGauss.map((s) => [s, { stores: [], channels: [] }]));
   for (const st of stores) if (st.gauss >= 0 && st.charge !== 0) chargeBoxes.get(st.gauss).stores.push(st);
-  for (const c of channels) if (c.carries === 'charge') for (const { row } of c.ends) chargeBoxes.get(row).channels.push(c);
+  // (a channel into a terminal's row, a source or a series resistance, is no charge box's)
+  for (const c of channels) if (c.carries === 'charge') for (const { row } of c.ends) chargeBoxes.get(row)?.channels.push(c);
 
   // gauge clusters, anchoring
   const gUF = unionFind(n);
@@ -210,7 +215,22 @@ export function definitionFacts(L) {
     return { hold: h, stretches: [...into.keys()], nodes: [...into.values()] };
   });
 
-  return { nodeKinds, stretches, compartments, columns, ns, nt, ledger, chargeBoxes, clusters, chains, fed };
+  // faces, as the layout's typed list says (layout.js): each face's unknowns with the stretch and
+  // compartment each tied level sits in, and, for a tie kept as a multiplier, the compartment its
+  // link joins (the face is otherwise opaque here: nothing else of it is read)
+  const bySlot = new Map(channels.filter((c) => c.slot >= 0).map((c) => [c.slot, c]));
+  const faces = (L.faces ?? []).map((fc) => ({
+    index: fc.index, name: fc.name,
+    unknowns: fc.unknowns.map((e) => {
+      const link = e.tie === 'multiplier' ? bySlot.get(e.slot) : null;
+      return {
+        key: e.key, kind: e.kind, secondLaw: e.secondLaw, tie: e.tie,
+        ...(e.kind === 'level' && { stretch: stretches.id[e.slot], compartment: compartments.id[e.slot] }),
+        ...(link && { compartment: compartments.id[link.ends[0].row] }),
+      };
+    }),
+  }));
+  return { nodeKinds, stretches, compartments, columns, ns, nt, ledger, chargeBoxes, clusters, chains, fed, faces };
 }
 
 // The drive's facts. A terminal held at a voltage leaves its current free; one driven by a current
@@ -245,7 +265,11 @@ export function driveFacts(L, D, drive) {
       for (const t of col.keys()) if (t < ns && !reached[t]) { reached[t] = 1; queue.push(t); }
     }
   }
-  return { kinds, B, conserved: basis, dimension, nonnegative, moieties: extreme, prescribed, reached, groups: columnGroups(D, free, L) };
+  // (the process groups take a held current's column as one of its own, as a free one: the
+  // terminal's row holds it at its value, so no process is the only one moving a combination
+  // through it; the identity that would balance a process against the known current is not built)
+  const columnsOfTerminals = kinds.map((k, t) => t);
+  return { kinds, B, conserved: basis, dimension, nonnegative, moieties: extreme, prescribed, reached, groups: columnGroups(D, columnsOfTerminals, L) };
 }
 
 // The columns grouped by process: a reaction's channels are one group wherever they run (one net
@@ -298,7 +322,15 @@ export function lawRows(L, D, conserved, amounts, storeAmounts) {
       const size = Math.abs(w[s]) * Math.abs(amounts[s]);
       if (size > bestSize) { best = s; bestSize = size; }
     }
-    if (best < 0) throw new CompileError('laws: a conserved combination has no stretch left to take a row');
+    if (best < 0) {
+      // a terminal's charge alone (a plate behind a held current): the terminal's own row, its
+      // current's balance, which the held current makes an identity there
+      const t = L.terminals.findIndex((_, k) => w[D.ns + k] !== 0 && L.terminalSlot[k] >= 0 && !used.has(`t${k}`));
+      if (t < 0) throw new CompileError('laws: a conserved combination has no stretch, nor a current-driven terminal, left to take a row');
+      used.add(`t${t}`);
+      rows.push({ stretch: -1, terminal: t, row: L.terminalSlot[t] });
+      continue;
+    }
     used.add(best);
     for (let k = j + 1; k < reduced.length; k++) {
       const f = reduced[k][best] / w[best];

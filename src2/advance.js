@@ -1,7 +1,16 @@
 // advance(model, state, drive, options) integrates to t1 and returns {ok, state, diagnostics}
-// or {ok: false, reason, diagnostics}. A null state is projected at t0. A supplied state keeps
-// its physical charge and controls at t0. The only slice drive is {V: {left, right}} in volts;
-// drive(time, side) samples it ('left' on arrival at a breakpoint, 'right' otherwise).
+// or {ok: false, reason, diagnostics}. A null state is projected at t0, except where a terminal holds
+// a current: there a null state is the device at rest, the steady state (solve's) with every such
+// terminal open (I = 0) and the others at their drive at t0, and the current at t0 steps on as a
+// jump from it (diagnostics.start: 'rest'; a refused rest is advance's refusal). A cold start's
+// composition can't drain through a held current: a diode held at 1 µA/m² started forward-biased
+// by its built-in 0.735 V and took ~10 s to forget it (the drives' cold review, finding 2). A
+// supplied state keeps
+// its physical charge and controls at t0. A drive sample is {V: {name: volts}, I: {name: A/m²}}
+// as each terminal's definition takes it (model.driveSample); drive(time, side) samples it
+// ('left' on arrival at a breakpoint, 'right' otherwise). A terminal driven by a current, or
+// through a resistance, keeps its storage across a jump (it passes no impulse): its voltage moves
+// with the algebraic rows.
 //
 // method: 'bdf2' (default) or 'be'. BDF2 starts with BE and uses ratios up to 2. With step
 // supplied the driver takes fixed, clipped steps. A stalled fixed solve retries from its
@@ -15,12 +24,13 @@
 // impulse is returned separately in state.impulses (C/m², positive into the device).
 //
 // A returned state includes the last step's terminal currents and their estimated numerical
-// resolution in A/m², and (state.ties, in model.sharedTies' order) each shared face tie's flux or
+// resolution in A/m², and (state.ties, in the face list's order: ties.js sharedEntries) each shared face tie's flux or
 // displacement over that step, read from a side's balance with the step's storage change, as its
 // terminal currents are (solution() reports them as faces). It owns its buffers and one previous sample at most. It is structured-cloneable
 // and can be passed back for BDF2 history. No state is returned on failure. A zero-length call
 // initializes and qualifies the state without advancing. Each interval owns its work arrays.
 import { ladders } from './ladders.js';
+import { sharedEntries } from './ties.js';
 import { evaluate } from './assemble.js';
 import { sample, stepNewton } from './step-newton.js';
 import { projectStart } from './step-start.js';
@@ -29,6 +39,7 @@ import { stepEquation } from './step-equation.js';
 import { stateFacts } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
+import { solve } from './steady.js';
 
 const OPTIONS = {
   method: 'bdf2', rtol: 1e-4, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10,
@@ -96,23 +107,35 @@ export function advance(model, state, drive = {}, options = {}) {
     return fail('breakpoints must be an array of finite times');
   }
   const edges = [...new Set(opts.breakpoints ?? [])].filter((t) => t >= t0 && t <= t1).sort((a, b) => a - b);
+  // a null start where a terminal holds a current: the device at rest, those terminals open
+  const kinds = model.drive().terminalKinds ?? [];
+  if (!state && kinds.includes('I')) {
+    let c0;
+    try {
+      c0 = typeof drive === 'function' ? drive(t0, 'right') : drive;
+    } catch (error) {
+      return fail(`the drive at t0: ${error.message}`);
+    }
+    const open = { ...c0, I: { ...(c0?.I ?? {}), ...Object.fromEntries(model.terminals.filter((_, k) => kinds[k] === 'I').map((t) => [t.name, 0])) } };
+    const rest = solve(model, null, open);
+    if (!rest.ok) return fail(`a null start at a held current is the device at rest (that terminal open, I = 0), and its steady solve refused: ${rest.reason}`);
+    state = { ...rest.state, time: t0 };
+    diagnostics.start = 'rest';
+  }
   const sampleDrive = (V, time, side) => setDrive(V, typeof drive === 'function' ? drive(time, side) : drive);
+  // each sample of the drive: a held voltage's V̂, a source's behind its resistance, a held current's
+  // I/F (model.driveSample)
   function setDrive(V, controls) {
     if (!controls || typeof controls !== 'object') throw new RangeError('advance: each drive sample must be a control object');
-    for (let k = 0; k < model.terminals.length; k++) {
-      const term = model.terminals[k];
-      if ((controls.kind?.[term.name] ?? 'V') !== 'V') throw new RangeError('a current drive is not in the 2.0 slice’s transient solve');
-      const value = (controls.V?.[term.name] ?? term.V) / model.VT;
-      if (!Number.isFinite(value)) throw new RangeError(`advance: nonfinite voltage at ${term.name}`);
-      V[k] = value;
-    }
+    model.drive(controls);
+    V.set(model.driveSample(controls));
   }
 
   let old = sample(model), older = sample(model), candidate = sample(model);
   const middle = fixed ? null : sample(model), fine = fixed ? null : sample(model);
   const nextV = new Float64Array(model.terminals.length), coarseI = new Float64Array(nextV.length);
   const coarseD = new Float64Array(nextV.length), coarseSupply = new Float64Array(nextV.length);
-  const coarseTies = new Float64Array(model.sharedTies?.length ?? 0);
+  const coarseTies = new Float64Array(sharedEntries(L).length);
   const impulses = [];
   const project = stepNewton(model, opts, diagnostics);
   let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false;
@@ -123,7 +146,7 @@ export function advance(model, state, drive = {}, options = {}) {
     if (!ws.F.every(Number.isFinite) || !ws.amount.every(Number.isFinite) ||
       !ws.rate.every(Number.isFinite)) return 'overflows a rate or an amount';
     for (let r = 0; r < L.n; r++) {
-      if (L.rowKind[r] !== 'balance' && Math.abs(ws.F[r]) >
+      if (L.rowKind[r] !== 'balance' && L.rowKind[r] !== 'terminal' && Math.abs(ws.F[r]) >
         opts.rowTol * ws.scale[r] + opts.levelTol * ws.rowJ[r] + Number.MIN_VALUE) {
         return `is algebraically inconsistent at ${L.keys[r]}`;
       }
@@ -236,7 +259,7 @@ export function advance(model, state, drive = {}, options = {}) {
     changes(candidate, fine, dStore, dPlate);
     let error = 0;
     for (let r = 0; r < L.n; r++) {
-      if (L.kind[r] !== 'phi' && L.kind[r] !== 'level') continue;
+      if (L.kind[r] !== 'phi' && L.kind[r] !== 'level' && L.kind[r] !== 'V') continue;
       // Potential error in thermal units; keep the comparison independent of the absolute
       // reference of a chemical level or of the voltage gauge.
       const gap = (fine.u[r] - candidate.u[r]) + (fine.uLo[r] - candidate.uLo[r]);
@@ -374,10 +397,9 @@ export function advance(model, state, drive = {}, options = {}) {
   }
 
   const terminals = {};
-  const controls = { V: {} };
+  const controls = model.controlsOf(old.V);
   for (let k = 0; k < nextV.length; k++) {
     const name = model.terminals[k].name;
-    controls.V[name] = old.V[k] * model.VT;
     if (diagnostics.accepted) {
       terminals[name] = { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], currentResolution };
     }

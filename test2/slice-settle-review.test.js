@@ -25,13 +25,13 @@ test('review W9: a slot is one channel\'s rate: a second channel through it (a s
     contacts: { left: { V: 0, phi: 'pinned', zeroCharge: 0, species: { X: { type: 'equilibrium', mu: -6.9 * RT } } }, right: { V: 0, phi: 'pinned', zeroCharge: 0, species: { X: { type: 'equilibrium', mu: -11.9 * RT } } } } };
   const eta = (g, i) => `eta@${g}:${i}`, nu = (i) => [[eta(3, i), -1], [eta(4, i), 1]];
   const link = (order) => (r) => [...r, { id: 'link', stores: [], holds: [], unknowns: [{ key: 'link:N', block: 'n3', kind: 'flux', gauge: 0 }],
-    channels: order.map((i) => ({ id: i ? 'Y' : 'X', carries: 'species', nu: nu(i), slot: 'link:N' })),
+    channels: order.map((i) => ({ id: i ? 'Y' : 'X', carries: 'species', secondLaw: 'tie', nu: nu(i), slot: 'link:N' })),
     ties: [{ slot: 'link:N', inputs: [{ terms: [[eta(4, 0), 1], [eta(3, 0), -1]] }] }] }];
   refused(() => compile(def, { records: link([1, 0]) }), /already link › Y's rate: a slot is one channel's/);
   refused(() => compile(def, { records: link([0, 1]) }), /already link › X's rate: a slot is one channel's/);
   // and riding on a rate slot (X's own SG flux given a slot of its own row)
   const ride = (r) => r.map((rec) => (rec.id !== 'segments:0' ? rec : { ...rec, unknowns: [...rec.unknowns, { key: 'sym:N', block: 'n3', kind: 'rate', gauge: 0 }],
-    channels: [...rec.channels.map((c) => (c.id === 'sg@3:0' ? { ...c, slot: 'sym:N' } : c)), { id: 'Y-rides', carries: 'species', nu: nu(1), slot: 'sym:N' }] }));
+    channels: [...rec.channels.map((c) => (c.id === 'sg@3:0' ? { ...c, slot: 'sym:N' } : c)), { id: 'Y-rides', carries: 'species', secondLaw: 'tie', nu: nu(1), slot: 'sym:N' }] }));
   refused(() => compile(def, { records: ride }), /a slot is one channel's/);
 });
 
@@ -56,7 +56,7 @@ test('review W17, W15: Onsager reciprocity in a coupled group; a store whose amo
     regions: [{ material: 'film', length: 1e-7, c0: { X: 1, Y: 1 } }],
     contacts: { left: { V: 0, phi: 'pinned', zeroCharge: 0 }, right: { V: 0, phi: 'pinned', zeroCharge: 0 } } };
   const pair = (L12, L21) => (r) => [...r, { id: 'drag', unknowns: [], stores: [], holds: [], ties: [], channels: [0, 1].map((i) => ({
-    id: `drag${i}`, carries: 'species', group: 'drag', law: onsager, params: [1e-3, i ? L21 : L12], nu: [[`eta@3:${i}`, -1], [`eta@4:${i}`, 1]],
+    id: `drag${i}`, carries: 'species', secondLaw: 'dissipative', group: 'drag', law: onsager, params: [1e-3, i ? L21 : L12], nu: [[`eta@3:${i}`, -1], [`eta@4:${i}`, 1]],
     inputs: [i, 1 - i].map((j) => ({ terms: [[`eta@3:${j}`, 1], [`eta@4:${j}`, -1]] })) })) }];
   assert.deepEqual(P.coupled(compile(def, { records: pair(5e-4, 5e-4) })), []);
   // [[1, 0.9], [0.1, 1]]·1e-3: its symmetric part is definite, and it isn't reciprocal
@@ -73,7 +73,7 @@ test('review W17, W15: Onsager reciprocity in a coupled group; a store whose amo
 
 test('review W16 and the patch test\'s reach: a lamp (work named, a law of no inputs) compiles; a passive hop isn\'t held to drift–diffusion', () => {
   const gen = { name: 'generation', arity: 0, scratch: 0, value: (p) => p[0], dual: (p, X, out) => { out.fill(0); out[0] = p[0]; return out; } };
-  const lamp = (r) => [...r, { id: 'light', unknowns: [], stores: [], holds: [], ties: [], channels: [{ id: 'G', carries: 'species', nu: [['eta@5:0', 1]], law: gen, params: [1e-9], inputs: [], work: { by: 'light', name: 'lamp' } }] }];
+  const lamp = (r) => [...r, { id: 'light', unknowns: [], stores: [], holds: [], ties: [], channels: [{ id: 'G', carries: 'species', secondLaw: 'driven', nu: [['eta@5:0', 1]], law: gen, params: [1e-9], inputs: [], work: { by: 'light', name: 'lamp' } }] }];
   const m = compile(fx.isomers(), { records: lamp });
   assert.deepEqual(P.exempt(m).map((x) => x.channel), ['G']);
   // a passive hop, r = k·2·sinh(A/2), across one segment: admissible, and not SG's claim
@@ -162,9 +162,9 @@ test('review N7: an answered slow reaction balances at its original rate', () =>
     bulkReactions: [{ equation: 'A = B', kf: { film: k1 } }, ...(k2 > 0 ? [{ equation: 'B = C', kf: { film: k2 } }] : [])],
     contacts: { left: { V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: -5 * RT } } }, right: { V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: -7 * RT } } } } });
   const want = Math.log((Math.exp(-5) + Math.exp(-7)) / 2);
-  for (const k2 of [0, 1, 1e3]) {
+  for (const [k2, answered] of [[0, true], [1, false], [1e3, true]]) {
     const model = compile(def(1e-18, k2)), r = solve(model, null, {});
-    if (k2 === 0) assert.ok(r.ok, r.reason);
+    assert.equal(r.ok, answered, `k₂ ${k2}: ${r.reason ?? 'answered'}`);
     if (!r.ok) {
       assert.match(r.reason, /doesn't (balance|come to rest)/, `k₂ ${k2}: ${r.reason}`);
       continue;

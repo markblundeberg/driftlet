@@ -47,7 +47,7 @@ export function linearChemistry(matrix, { diffusivity = 1e-9, cells = 8 } = {}) 
       };
       records.push({ id: 'kinetics', stores: [], holds: [], ties: [], unknowns: [],
         channels: Array.from(grid.vol, (volume, node) => matrix.flatMap((columns, i) => columns.flatMap((slope, j) => slope === 0 ? [] : [{
-          id: `kinetics@${node}:${i}:${j}`, carries: 'species', nu: [[`eta@${node}:${i}`, 1]], law,
+          id: `kinetics@${node}:${i}:${j}`, carries: 'species', secondLaw: 'driven', nu: [[`eta@${node}:${i}`, 1]], law,
           params: [volume, slope], work: { by: 'drive', name: 'test source' },
           inputs: [{ activities: [[`amount@${node}:${j}`, 1]] }],
         }]))).flat(),
@@ -75,7 +75,7 @@ export function bistable(rate, width, y0 = 0) {
       };
       records.push({ id: 'bistable', stores: [], holds: [], ties: [], unknowns: [],
         channels: Array.from(grid.vol, (volume, node) => ({
-          id: `bistable@${node}`, carries: 'species', nu: [[`eta@${node}:0`, -1], [`eta@${node}:1`, 1]],
+          id: `bistable@${node}`, carries: 'species', secondLaw: 'driven', nu: [[`eta@${node}:0`, -1], [`eta@${node}:1`, 1]],
           law, params: [volume], work: { by: 'drive', name: 'test bistability' }, inputs: [{ activities: [[`amount@${node}:0`, 1]] }],
         })),
       });

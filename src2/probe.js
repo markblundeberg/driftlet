@@ -3,7 +3,10 @@
 // records pass; none needs 1.x. They read only roles (channels, stores, inputs, gauge weights),
 // so they check an extension's record exactly as a built-in's.
 //
-//   secondLaw(model)        every passive species channel with a law, outside a coupled group:
+//   byKind(model)           the second law per declared kind (below, at byKind): dissipative,
+//                           store, tie, driven, modulating, each with its own check.
+//   secondLaw(model)        every dissipative channel (a passive species channel with a law),
+//                           outside a coupled group:
 //                           rate·A > 0 wherever its affinity A (−Σν·level over its endpoints,
 //                           held levels their holds': the compiled affinity, which compile has
 //                           checked is its law's own affinity input) is nonzero, and rate = 0
@@ -16,7 +19,8 @@
 //                           positive semidefinite.
 //                           Per-channel positivity is wrong for these: a dragged flux can run
 //                           uphill in its own affinity, paid for by its partner's.
-//   electricalGauge(model)  φ̂ + s, η_i + z_i·s, every terminal's V̂ + s leaves every rate, amount,
+//   electricalGauge(model)  φ̂ + s, η_i + z_i·s, every terminal's V̂ + s (a driven current kept)
+//                           leaves every rate, amount,
 //                           residual row, readback and terminal charge unchanged.
 //   chemicalGauge(def, λ)   η_i + λ_i with μ°_i + λ_i·RT in every material and each contact's level
 //                           for i moved with it (offset + λ_i·V_T/z_i, or μ + λ_i·RT) leaves them
@@ -48,7 +52,7 @@
 //                           law can't see (a first-order drift scheme is admissible, and not
 //                           this). Returns violations, each channel's G in `.conductances`, and
 //                           the channels it couldn't sample in `.skipped` (a skip is no pass).
-//   exempt(model)           the non-passive species channels, each with what does its work: what
+//   exempt(model)           the driven channels (a lamp, a pump, a current source), each with what does its work: what
 //                           the second law isn't asked of.
 //
 // Static checks moved into compile (layout.js), where a record can't get past them at all: the
@@ -63,6 +67,7 @@
 import { evaluate, evaluateLaws, workspace, affine, driveDerivative } from './assemble.js';
 import { compile } from './compile.js';
 import { compileOperator } from './operator.js';
+import { conjugacy } from './layout.js';
 
 export function random(seed = 1) {
   let s = seed >>> 0 || 1;
@@ -74,7 +79,7 @@ export function random(seed = 1) {
 
 function randomState(model, rand, span) {
   const L = model.layout, u = new Float64Array(L.n), uLo = new Float64Array(L.n);
-  for (let s = 0; s < L.n; s++) u[s] = (2 * rand() - 1) * (L.kind[s] === 'phi' || L.kind[s] === 'level' ? span : 1e-3);
+  for (let s = 0; s < L.n; s++) u[s] = (2 * rand() - 1) * (L.kind[s] === 'phi' || L.kind[s] === 'level' || L.kind[s] === 'V' ? span : 1e-3);
   const Vhat = Float64Array.from(model.terminals, () => (2 * rand() - 1) * span);
   return { u, uLo, Vhat };
 }
@@ -93,7 +98,7 @@ function zero(x, s, u, uLo, Vhat, acc) {
 
 export function secondLaw(model, { samples = 64, seed = 1, span = 20 } = {}) {
   const L = model.layout, rand = random(seed), ws = workspace(model), acc = new Float64Array(2), out = [];
-  const channels = L.channels.filter((c) => c.carries === 'species' && c.passive && c.law && !c.group);
+  const channels = L.channels.filter((c) => c.secondLaw === 'dissipative' && c.law && !c.group);
   for (let k = 0; k < samples; k++) {
     const { u, uLo, Vhat } = randomState(model, rand, span);
     evaluateLaws(model, u, uLo, Vhat, ws);
@@ -237,7 +242,10 @@ export function electricalGauge(model, { samples = 16, seed = 2, span = 20 } = {
     const { u, uLo, Vhat } = randomState(model, rand, span);
     const s = (2 * rand() - 1) * span;
     const a = evaluate(model, u, uLo, Vhat, workspace(model));
-    const u2 = u.map((v, j) => v + L.gauge[j] * s), V2 = Vhat.map((v) => v + s);
+    // (a terminal driven by a current keeps its current: only voltages move; its V is an unknown,
+    // of gauge 1, so it moves with u)
+    const kinds = model.drive().terminalKinds;
+    const u2 = u.map((v, j) => v + L.gauge[j] * s), V2 = Vhat.map((v, t) => (kinds[t] === 'I' ? v : v + s));
     const b = evaluate(model, u2, uLo, V2, workspace(model));
     compare(model, snapshot(a, u), snapshot(b, u2), a, `shift ${s.toFixed(3)}`, out, s);
   }
@@ -317,7 +325,7 @@ export function derivatives(model, { samples = 16, seed = 4, span = 4, h = 1e-6 
     }
     // the assembled action against central differences of the whole residual
     const ws = evaluate(model, u, uLo, Vhat, workspace(model));
-    const op = compileOperator({ sizes: L.sizes, J: L.stencils.J, M: L.stencils.M }).bind({ J: ws.coefJ, M: ws.coefM });
+    const op = compileOperator({ sizes: L.sizes, border: L.border, J: L.stencils.J, M: L.stencils.M }).bind({ J: ws.coefJ, M: ws.coefM });
     const v = Float64Array.from({ length: L.n }, () => 2 * rand() - 1);
     const Jv = op.apply(v, new Float64Array(L.n));
     const P = evaluate(model, u.map((y, j) => y + h * v[j]), uLo, Vhat, workspace(model));
@@ -328,7 +336,7 @@ export function derivatives(model, { samples = 16, seed = 4, span = 4, h = 1e-6 
     }
     // M = ∂S/∂x, the storage half: M·v (the operator at a = 0, b = 1, less its unit-weight pins,
     // of which there are none without laws) against central differences of S
-    const Mop = compileOperator({ sizes: L.sizes, M: L.stencils.M }).bind({ M: ws.coefM, a: 0, b: 1 });
+    const Mop = compileOperator({ sizes: L.sizes, border: L.border, M: L.stencils.M }).bind({ M: ws.coefM, a: 0, b: 1 });
     const Mv = Mop.apply(v, new Float64Array(L.n));
     for (let r = 0; r < L.n; r++) {
       const fd = (P.S[r] - Mi.S[r]) / (2 * h), size = Math.abs(ws.S[r]) * (1 + Math.abs(v[r]) + 1);
@@ -493,6 +501,104 @@ export function patch(model, { samples = 12, seed = 7, span = 8 } = {}) {
   return out;
 }
 
+// The second law per kind (a0-face-design.md §4): every channel declares one (layout.js refuses
+// an undeclared one, and one contradicting what it is), and each kind has its own check.
+//   dissipative  r·A > 0 off A = 0 and r = 0 at it (secondLaw), a coupled group's together (coupled);
+//                a series resistance into a terminal among them, its affinity V̂_applied − V̂;
+//   store        the Jacobian of what it books on its rows, in those rows' own levels, symmetric, by
+//                duals: a charge channel (a displacement: ν_a·∂r/∂φ̂_b = ν_b·∂r/∂φ̂_a) and every
+//                species store (its amount n on its balance row and −z·n in its Gauss row, in η and
+//                φ̂: the Maxwell relation ∂n/∂φ̂ = −z·∂n/∂η), where both its rows are solved;
+//   tie          layout's conjugacy, read again: a kept tie's input is its link's affinity up to a
+//                factor (a shared tie is conjugate by construction: R's level is L's);
+//   driven       what does its work, named (exempt: what the second law isn't asked of): a lamp, a
+//                pump, a terminal's current source;
+//   modulating   its bounds held (at its level's lower bound ν·r ≥ 0, at its upper ν·r ≤ 0) and a
+//                nonnegative conductance, ∂(ν·r)/∂(its level) ≤ 0 inside them.
+// byKind(model) → { dissipative, store, tie, driven, modulating }, each { channels (how many
+// declare it), violations }.
+export function byKind(model, { samples = 16, seed = 9, span = 8 } = {}) {
+  const L = model.layout, count = (k) => L.channels.filter((c) => c.secondLaw === k).length;
+  return {
+    dissipative: { channels: count('dissipative'), violations: [...secondLaw(model, { samples: 4 * samples, span: 20 }), ...coupled(model, { samples: 2 * samples })] },
+    store: { channels: count('store'), violations: storeSymmetry(model, { samples, seed, span }) },
+    tie: { channels: count('tie'), violations: L.ties.flatMap((t) => {
+      const c = L.channels.find((ch) => ch.slot === t.slot && ch.secondLaw === 'tie');
+      const why = c && (c.A.form.slots.length || t.input.form.slots.length) ? conjugacy(t, c) : null;
+      return why ? [{ check: 'tie: its row is its link\'s affinity', record: t.record, channel: c.id, why }] : [];
+    }) },
+    driven: { channels: count('driven'), violations: L.channels.filter((c) => c.secondLaw === 'driven' && !c.work).map((c) => ({ check: 'driven: names its work', record: c.record, channel: c.id })) },
+    modulating: { channels: count('modulating'), violations: modulating(model, { samples, seed, span }) },
+  };
+}
+
+// One input as a dual over the given slots: its value, then its weight on each.
+function dualInput(x, lanes, u, uLo, Vhat, acc) {
+  const out = new Float64Array(lanes.length + 1);
+  out[0] = affine(x, u, uLo, Vhat, acc);
+  x.form.slots.forEach((s, k) => { const j = lanes.indexOf(s); if (j >= 0) out[j + 1] += x.form.weights[k]; });
+  return out;
+}
+function lawDual(law, params, X, m) {
+  const t = Array.from({ length: Math.max(1, law.scratch) }, () => new Float64Array(m + 1)), D = new Float64Array(m + 1);
+  law.dual(params, X, D, t);
+  return D;
+}
+
+export function storeSymmetry(model, { samples = 16, seed = 9, span = 8 } = {}) {
+  const L = model.layout, rand = random(seed), acc = new Float64Array(2), out = [];
+  // each piece: its lanes (the solved levels of its rows) and its outputs' weights on its value
+  const pieces = [];
+  for (const c of L.channels) {
+    if (c.secondLaw !== 'store') continue;
+    pieces.push({ what: c, lanes: Array.from(c.rows), weights: Array.from(c.nu), inputs: c.inputs, law: c.law, params: c.params });
+  }
+  for (const st of L.stores) {
+    if (st.of !== 'species' || !(st.row >= 0 && st.row < L.n) || !(st.gauss >= 0 && st.gauss < L.n) || st.charge === 0) continue;
+    pieces.push({ what: st, lanes: [st.row, st.gauss], weights: [1, -st.charge], inputs: st.inputs, law: st.law, params: st.params });
+  }
+  for (let k = 0; k < samples; k++) {
+    const { u, uLo, Vhat } = randomState(model, rand, span);
+    for (const p of pieces) {
+      const m = p.lanes.length;
+      const D = lawDual(p.law, p.params, p.inputs.map((x) => dualInput(x, p.lanes, u, uLo, Vhat, acc)), m);
+      // J_ab = w_a·∂value/∂lane_b
+      let size = 0;
+      for (let a = 0; a < m; a++) for (let b = 0; b < m; b++) size = Math.max(size, Math.abs(p.weights[a] * D[b + 1]));
+      for (let a = 0; a < m; a++) for (let b = a + 1; b < m; b++) {
+        const ab = p.weights[a] * D[b + 1], ba = p.weights[b] * D[a + 1];
+        if (!(Math.abs(ab - ba) <= 1e-12 * size + Number.MIN_VALUE)) {
+          out.push({ check: 'store: its Jacobian is symmetric', record: p.what.record, piece: p.what.id, rows: [L.keys[p.lanes[a]], L.keys[p.lanes[b]]], ab, ba });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+export function modulating(model, { samples = 16, seed = 9, span = 8 } = {}) {
+  const L = model.layout, rand = random(seed), acc = new Float64Array(2), out = [];
+  for (const c of L.channels) {
+    if (c.secondLaw !== 'modulating') continue;
+    const s = c.rows[0], nu = c.nu[0], [lo, hi] = c.bounds;
+    if (s === undefined) continue; // (a gate on a held level holds nothing)
+    for (let k = 0; k < samples; k++) {
+      const { u, uLo, Vhat } = randomState(model, rand, span);
+      const at = (v) => {
+        u[s] = v; uLo[s] = 0;
+        return nu * lawDual(c.law, c.params, c.inputs.map((x) => dualInput(x, [s], u, uLo, Vhat, acc)), 1)[0];
+      };
+      const rLo = at(lo), rHi = at(hi);
+      if (!(rLo >= 0)) out.push({ check: 'modulating: it holds its lower bound', record: c.record, channel: c.id, level: lo, rate: rLo });
+      if (!(rHi <= 0)) out.push({ check: 'modulating: it holds its upper bound', record: c.record, channel: c.id, level: hi, rate: rHi });
+      u[s] = lo + (hi - lo) * rand(); uLo[s] = 0;
+      const D = lawDual(c.law, c.params, c.inputs.map((x) => dualInput(x, [s], u, uLo, Vhat, acc)), 1);
+      if (!(nu * D[1] <= 0)) out.push({ check: 'modulating: a nonnegative conductance', record: c.record, channel: c.id, level: u[s], slope: nu * D[1] });
+    }
+  }
+  return out;
+}
+
 export function exempt(model) {
-  return model.layout.channels.filter((c) => c.carries === 'species' && !c.passive).map((c) => ({ record: c.record, channel: c.id, work: c.work }));
+  return model.layout.channels.filter((c) => c.secondLaw === 'driven').map((c) => ({ record: c.record, channel: c.id, work: c.work }));
 }

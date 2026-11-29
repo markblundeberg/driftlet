@@ -64,6 +64,98 @@ The package entry points still load `src/`.
   singular operator cannot satisfy, and moves the slot `A⁻¹B` amplifies most into the border
   when that fails. Forward, transpose and adjoint solves share those factors.
 
+### Faces on the slice
+
+A face is the cross-section between two regions, read left to right (the design is
+2.0/stage2/a0-face-design.md). `interfaces` names faces by their regions' names, `'p|n'`, or by
+position as an array. Its definition is k planes, each with a name and a fixed charge, and k + 1
+gaps between the neighbours of the left edge, the planes and the right edge. Each gap has a
+dipole and, optionally, a capacitance; a gap without one is thin, and φ steps by its dipole alone.
+The slice builds one structure, `'pinned'`: one plane with no charge and thin gaps, so φ is
+continuous except for the gaps' summed dipole. A face-level `dipole` or `step` is that structure's
+spelling. Other structures (no plane, several, a charged plane, a capacitive gap, a plane's
+adsorbates or diffuse layer) are refused by name as planned. Adding one means a case in
+`definition.js` (`faceStack`) and in `features.js` (`face`), not a reshape.
+
+The face's record lists its unknowns, typed. Each entry gives its kind, the planes it sits on, its
+second-law kind and whether its tie is a multiplier or shared. In the slice the kinds are the
+multipliers `D` and `flux`, or, once `ties.js` shares a tie, the shared `phi` or `level`, which is
+the left edge's unknown. `layout.js` resolves the list into `L.faces`: each entry's slot, the stores
+its row books, and its block. Once ties are shared that block is the interface block, the left
+node, the face and the right node together; with multipliers it is the face's own. An entry
+outside that block, or one not of the kind it says, is refused. Facts and readout read a face
+through this list alone.
+
+Every channel declares its second-law kind (`secondLaw`), and compile refuses an undeclared one
+or one that contradicts what the channel is. `probe.js` `byKind` runs each kind's own check:
+- `dissipative` (SG fluxes, reactions, a coupled group's members): r·A > 0 away from A = 0, and
+  r = 0 at it;
+- `store` (a displacement, and every species store): the Jacobian of what it books on its rows,
+  in those rows' own levels, is symmetric, checked by duals;
+- `tie` (an ideal link kept as a multiplier): layout's conjugacy;
+- `exchange` (with a declared reservoir): it names what does its work;
+- `modulating` (a gate, none in the slice): its bounds are held and its conductance is
+  nonnegative.
+
+### Drives on the slice
+
+A contact is held at a voltage `V`, driven by a current `I` (A/m², positive into the device), or
+driven by a source `V` behind a series resistance `R` (Ω·m²). At most one of the two contacts may
+be driven by a current. For a current or a resistance, the terminal's voltage becomes an unknown
+in its end node's block (`V@left`). Every hold and plate that read the drive's voltage there reads
+that unknown, and its row is the terminal's current. That row is Σ z·(the held boxes' supplies)
+less the source's share, with the supplies' storage and the terminal's charge Q as its storage
+(I/F = Σ z·(R + dSR/dt) + dQ/dt). Its Jacobian and storage stencils are the readback stencils,
+copied onto the row with their gauge weights, so every driver sees one ordinary row. Read there,
+a small current is the contact box's majority drift and diffusion cancelling: 5e10 A/m² on a
+diode's default grid against a reverse current of 1e-6. So steady Newton reads the row at a cut
+(steady.js `terminalCuts`): it adds z times every balance row on the terminal's side of the cut of
+least conductance, a row operation whose internal transfers cancel exactly, with the terminal's
+voltage a border unknown as an island's level is. Advance and branch's corrector still read it at
+the box. A conductor's rows behind the contact are folded into the row in layout as well
+(`terminalRows`, below), and the cut keeps them. solution() and branch report a driven terminal's
+current as its source's (I, or (V_app − V)/R), and the other terminal's as minus that at a steady
+state.
+
+The source is a declared channel. A current source is `driven` (the circuit's work: its rate is
+the applied I/F). A series resistance is `dissipative`, r = (V̂_applied − V̂)·V_T/(R·F), its
+affinity reading the applied voltage as its reservoir. `model.driveSample(controls)` gives each
+terminal's driven value in the units its inputs read: V/V_T for a voltage, or a source behind R,
+and I/F for a current. `model.controlsOf` goes back. A held current that changes a conserved
+amount (a plate charging) has no steady state, and the solve refuses it by name. At I = 0, the
+plate's charge is a law, written on the terminal's row. In impedance that law's amount moves by
+w·δ(I/F)/s, so galvanostatic EIS on a blocking cell answers at every ω > 0. A held current at a
+pinned contact is refused, because its plate's charge is a Gauss readback that no law sums. Behind
+R, a pinned contact is accepted (a gate charging through R).
+
+Every driver takes the drives. advance keeps the terminal's storage across a jump, so a step in a
+held current passes no impulse. A null start at a held current is the device at rest: solve's
+state with that terminal open, from which the current steps on. Impedance at a held current excites δ(I/F) and reads Z = δV/δI
+from the terminal's own unknown; behind R its Y is per volt of the source. Stability freezes the
+drive: at a held current a terminal-coupled mode is a pole of Z, which is a zero of the
+voltage-held Y(s). The consistency harness checks that, given the voltage-held twin. Branch traces
+in a held current too, and passes a voltage fold as an ordinary point. Behind R its points and
+events carry `source`, the source's voltage, beside the device's V. `to`, the step and dVds are in
+the source's volts. A terminal's voltage that
+some law reads beyond its block's neighbours is compiled as a global unknown after the blocks
+(`L.border`), and every operator plan adds it to its border.
+
+### Electrodes on the slice
+
+A conductor is a material `{ conductor: { species, conductivity } }`, as in 1.x. It has one charged
+carrier, no ε, μ° or cRef, and φ is undefined inside it. Its region is one cell: nothing is stored
+inside, so its carrier's level is linear across it. Its segments are ohmic, dissipative channels,
+and its contact holds its carrier with no φ law. A face beside a conductor is capacitive, with 1.x's
+`zeroCharge`. In the skeleton's terms it is k = 2: the metal's plane, which carries the carrier's
+level and no φ of its own, and the electrolyte's edge, with the gap between them holding C, dipole
+−zeroCharge. Its record is one store, the metal's surface charge as the carrier's excess at the
+metal's edge node, booked as charge in the electrolyte edge's Gauss row. A conductor's face may
+carry Butler–Volmer reactions. Each participant sits on its plane (the carrier on the metal's, the
+ions on the edge's), and the channel is dissipative. A current- or resistance-driven terminal
+behind a conductor folds the metal's solved rows into its own (`terminalRows`, weight z), so its row
+reads the current at the face rather than through the metal's conductance. Impedance's cuts carry
+the displacement of a store whose rows straddle them.
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.
@@ -118,11 +210,20 @@ side uses only channels with a net transfer across the island boundary. This res
 the floating level even when the internal balance rows span many more digits than its
 leaks. The Newton damping, physical row tolerances and final identities still apply.
 `stepTol` limits the largest potential correction in thermal units before the final
-polish. At the requested drive, `solve` estimates the geometric tail after the
-polish from two successive full-step contractions. If the estimate exceeds
-`stepTol`, it tries a tighter solve from the certified point with island rows
-where available. The original certified point is retained if refinement fails.
-The checks measure local progress and do not give a uniform bound on state error.
+polish. What an ok result promises is `state.errorBound`, 2·`stepTol`: every potential
+within it of the steady state. It is given when the last correction was solved on rows that
+see every island's level (island rows, or no island at the state) and the finish was
+quadratic: the last full step contracted by 1e-2 or less, or the correction is under 1e-3 of
+`stepTol`, or it is a single correction on a factor that passed its probe. Otherwise
+`diagnostics.unbounded` names the reason and the state carries no bound. `solve` then runs
+Newton again from the certified point on island rows where it has islands, to a correction
+of 1e-3 of `stepTol`, with every check, and returns that state if it certifies
+(`diagnostics.refinement`), else the first with the reason. `newton()` judges its finish
+and doesn't refine. The bound is an a posteriori estimate of a contracting iteration, not a
+proof, and it can't see a level that a factor which failed its probe misses where no island
+is found. `stabilityError` reads `errorBound` and nothing else; a state without one gets an
+unbounded state term. Branch's corrected points carry their corrector's bound, and its
+landings are refined as `solve`'s results are.
 Inside any Newton run, a refused direction (a factor the operator refuses, or a refined solve
 that doesn't come back ok) at a state with islands is retried on the same island rows, and
 the run keeps them to its end (`diagnostics.islandRows`). An equilibrium has no ramp, so this

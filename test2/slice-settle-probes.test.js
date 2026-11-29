@@ -29,7 +29,7 @@ function dragged(L11, L12, L22, { group = 'drag', split = false } = {}) {
     contacts: { left: { V: 0, phi: 'pinned', zeroCharge: 0 }, right: { V: 0, phi: 'pinned', zeroCharge: 0 } },
   };
   const eta = (g, i) => `eta@${g}:${i}`, A = (i) => ({ terms: [[eta(3, i), 1], [eta(4, i), -1]] });
-  const channel = (i, j, own, cross) => ({ id: `drag${i}`, carries: 'species', nu: [[eta(3, i), -1], [eta(4, i), 1]], law: onsager, params: [own, cross], inputs: [A(i), A(j)], ...(group && { group }) });
+  const channel = (i, j, own, cross) => ({ id: `drag${i}`, carries: 'species', secondLaw: 'dissipative', nu: [[eta(3, i), -1], [eta(4, i), 1]], law: onsager, params: [own, cross], inputs: [A(i), A(j)], ...(group && { group }) });
   const records = (r) => split
     ? [...r, { id: 'dragX', unknowns: [], stores: [], holds: [], ties: [], channels: [channel(0, 1, L11, L12)] }, { id: 'dragY', unknowns: [], stores: [], holds: [], ties: [], channels: [channel(1, 0, L22, L12)] }]
     : [...r, { id: 'drag', unknowns: [], stores: [], holds: [], ties: [], channels: [channel(0, 1, L11, L12), channel(1, 0, L22, L12)] }];
@@ -59,8 +59,10 @@ test('7. a coupled pair is one process: its dissipation and its Onsager matrix p
 });
 
 test('8. a non-passive species channel names what does its work: it is listed, and the second law isn\'t asked of it', () => {
-  const pumped = (records) => records.map((rec) => ({ ...rec, channels: rec.channels.map((c) => (c.id === 'sg@5:0' ? { ...c, passive: false, work: { by: 'pump', name: 'Na⁺ pump' } } : c)) }));
-  const model = compile(fx.salt(), { records: pumped });
+  const pumping = (second) => (records) => records.map((rec) => ({ ...rec, channels: rec.channels.map((c) => (c.id === 'sg@5:0' ? { ...c, secondLaw: second, passive: false, work: { by: 'pump', name: 'Na⁺ pump' } } : c)) }));
+  const model = compile(fx.salt(), { records: pumping('driven') });
+  // (driven by a declared reservoir, by its second-law kind: still 'dissipative', it's refused)
+  assert.throws(() => compile(fx.salt(), { records: pumping('dissipative') }), /names what does its work \(pump\) is 'driven' \(by a declared reservoir\), not 'dissipative'/);
   assert.deepEqual(exempt(model), [{ record: 'segments:0', channel: 'sg@5:0', work: { by: 'pump', name: 'Na⁺ pump' } }]);
   none(secondLaw(model), 'the passive rest');
   assert.deepEqual(exempt(compile(fx.salt())), []);

@@ -78,11 +78,19 @@ export function shareTies(records, spec) {
       if (kind === 'level' && offset !== 0) { kept.push({ id: where, why: 'a level tie with an offset' }); continue; }
       alias.set(kR, { keep: kL, offset });
       drop.add(c.slot);
-      ties.push({ face: f === undefined ? null : +f, kind, species: uL.species ?? null, keep: kL, alias: kR, offset, channel: c.id, sides: { L: { channels: [], stores: [] }, R: { channels: [], stores: [] } } });
+      ties.push({ face: f === undefined ? null : +f, kind, species: uL.species ?? null, keep: kL, alias: kR, aliasNode: uR.node ?? null, offset, channel: c.id, slot: c.slot, sides: { L: { channels: [], stores: [] }, R: { channels: [], stores: [] } } });
     }
   }
   if (!ties.length) return { records, ties, kept };
   const tieOf = new Map(ties.map((t) => [t.alias, t])), tieOfKeep = new Map(ties.map((t) => [t.keep, t]));
+  const tieOfSlot = new Map(ties.map((t) => [t.slot, t]));
+  // a face's typed list: a shared tie's multiplier entry becomes the shared unknown's (L's key)
+  const shareEntry = (e) => {
+    const t = tieOfSlot.get(e.key);
+    if (!t) return e;
+    // (its declarations, its planes and second-law kind, carried as the entry gave them)
+    return { ...e, key: t.keep, kind: t.kind, ...(t.species !== null && { species: t.species }), tie: 'shared', alias: t.alias, aliasNode: t.aliasNode, offset: t.offset, readback: t.sides };
+  };
   // an input with R's keys read as L's (plus the offset); terms that meet are merged
   const rewriteInput = (x) => {
     if (!x || !x.terms?.length || !x.terms.some(([k]) => alias.has(k))) return x;
@@ -130,7 +138,7 @@ export function shareTies(records, spec) {
     });
     const tiesOut = rec.ties.filter((t) => !drop.has(t.slot)).map((t) => ({ ...t, inputs: t.inputs.map(rewriteInput) }));
     for (const h of rec.holds) if (alias.has(h.key)) throw new CompileError(`${rec.id}: a hold on ${h.key}, which a shared tie removes`);
-    return { ...rec, unknowns, channels, stores, ties: tiesOut };
+    return { ...rec, unknowns, channels, stores, ties: tiesOut, ...(rec.face && { face: { ...rec.face, unknowns: rec.face.unknowns.map(shareEntry) } }) };
   });
   return { records: out, ties, kept };
 }
@@ -144,7 +152,10 @@ export function interfaceBlocks(spec, records, blockOrder) {
   }
   const order = [];
   for (const b of blockOrder) { const nb = rename.get(b) ?? b; if (order.at(-1) !== nb) order.push(nb); }
-  const recs = records.map((rec) => ({ ...rec, unknowns: rec.unknowns.map((u) => (rename.has(u.block) ? { ...u, block: rename.get(u.block) } : u)) }));
+  const recs = records.map((rec) => ({
+    ...rec, unknowns: rec.unknowns.map((u) => (rename.has(u.block) ? { ...u, block: rename.get(u.block) } : u)),
+    ...(rec.face && { face: { ...rec.face, block: rename.get(rec.face.block) ?? rec.face.block } }),
+  }));
   return { records: recs, blockOrder: order };
 }
 
@@ -155,10 +166,12 @@ export function interfaceBlocks(spec, records, blockOrder) {
 // adds its stores' change under the step's time formula (change: per store, a·ΔS − b·ΔS_prev in
 // mol/m², over the step h), so a transient flux is read as its multiplier would have held it.
 // tieReader(model) → { size, value, spread, R, L, grossR, grossL (Float64Arrays, one per shared
-//   tie, in model.sharedTies' order), read(ws, change?, h?) }: allocates once, reads into those.
+//   tie, in the layout's face list order: sharedEntries), read(ws, change?, h?) }: allocates once,
+//   reads into those. It reads each shared entry's readback (its sides' channels and stores).
 // tieReadback(model, ws) → [{ face, kind, species, value, fromSide, L, R, grossL, grossR, spread }]
+export const sharedEntries = (L) => (L.faces ?? []).flatMap((fc) => fc.unknowns.filter((e) => e.tie === 'shared').map((e) => ({ ...e, face: fc.index })));
 export function tieReader(model) {
-  const L = model.layout, ties = model.sharedTies ?? [];
+  const L = model.layout, ties = sharedEntries(L);
   const chanById = new Map(), storeById = new Map();
   for (const c of L.channels) if (!chanById.has(c.id)) chanById.set(c.id, c);
   for (const st of L.stores) if (!storeById.has(st.id)) storeById.set(st.id, st);
@@ -168,7 +181,7 @@ export function tieReader(model) {
     channels: sd.channels.map(([id, nu]) => { const c = chanById.get(id); return [c.slot >= 0 ? -1 : c.index, nu]; }),
     stores: sd.stores.map(([id, w]) => { const st = storeById.get(id); return [st.index, st.charge, w]; }),
   });
-  const sides = ties.map((t) => ({ phi: t.kind === 'phi', R: side(t.sides.R), L: side(t.sides.L) }));
+  const sides = ties.map((t) => ({ phi: t.kind === 'phi', R: side(t.readback.R), L: side(t.readback.L) }));
   const k = ties.length, out = { size: k };
   for (const name of ['value', 'spread', 'R', 'L', 'grossR', 'grossL']) out[name] = new Float64Array(k);
   const two = new Float64Array(3); // hi, lo, gross
@@ -200,8 +213,8 @@ export function tieReader(model) {
 
 export function tieReadback(model, ws) {
   const r = tieReader(model).read(ws);
-  return (model.sharedTies ?? []).map((t, j) => ({
-    face: t.face, kind: t.kind, species: t.species, value: r.value[j], fromSide: r.grossR[j] <= r.grossL[j] ? 'R' : 'L',
+  return sharedEntries(model.layout).map((t, j) => ({
+    face: t.face, kind: t.kind, species: t.species ?? null, value: r.value[j], fromSide: r.grossR[j] <= r.grossL[j] ? 'R' : 'L',
     R: r.R[j], L: r.L[j], grossR: r.grossR[j], grossL: r.grossL[j], spread: r.spread[j],
   }));
 }

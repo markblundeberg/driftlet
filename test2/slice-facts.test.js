@@ -72,7 +72,7 @@ test('rows have one writer: no feature writes a physical row, every slot has its
   assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'y', unknowns: [{ key: 'y:r', block: 'n3', kind: 'rate', gauge: 0 }] }] }), /nothing writes an equation for y:r/);
   // a key declared twice, a key nobody declares
   assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'z', unknowns: [{ key: 'phi@3', block: 'n3', kind: 'phi', gauge: 1 }] }] }), /already declared by region:0/);
-  assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'w', channels: [{ id: 'c', carries: 'species', nu: [['eta@99:0', 1]], slot: 'q' }], unknowns: [] }] }), /no unknown eta@99:0/);
+  assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'w', channels: [{ id: 'c', carries: 'species', secondLaw: 'tie', nu: [['eta@99:0', 1]], slot: 'q' }], unknowns: [] }] }), /no unknown eta@99:0/);
   // the old shape of a hold, a slot with its own row, is refused by name
   assert.throws(() => compile(fx.resistor(), { records: (r) => [...r, { ...base, id: 'v', unknowns: [{ key: 'v:N', block: 'n0', kind: 'flux', gauge: 0 }], holds: [{ slot: 'v:N', what: { kind: 'level' }, inputs: [{ terms: [['eta@0:0', 1]] }] }] }] }), /it takes no slot/);
 });
@@ -83,12 +83,13 @@ test('cadences: definition facts once per model, drive facts per drive kind, sta
   assert.equal(CADENCE.amounts, 'state');
   const model = compile(fx.salt());
   assert.equal(model.drive({ V: { right: 0.1 } }), model.drive({ V: { right: 0.5 } }), 'a setpoint is not a new drive kind');
-  // a current drive is a new drive kind: its laws are facts (a plate charging at I/F), its solve
-  // isn't in the slice
-  const I = model.drive({ kind: { right: 'I' } });
-  assert.notEqual(I, model.drive());
-  assert.equal(solve(model, null, { kind: { right: 'I' } }).ok, false);
-  assert.throws(() => model.drive({ kind: { right: 'R' } }), /not in the 2.0 slice/);
+  // a terminal's drive kind is its definition's: a current drive is another model's (its laws
+  // facts of their own: a plate charging at I/F), never a control of this one
+  const def = fx.salt(), I = compile({ ...def, contacts: { ...def.contacts, right: { ...def.contacts.right, V: undefined, I: 0 } } }).drive();
+  assert.deepEqual(I.terminalKinds, ['V', 'I']);
+  assert.notDeepEqual(I.conserved, model.drive().conserved);
+  assert.throws(() => model.drive({ kind: { right: 'I' } }), /contacts\.right: driven by a voltage in its definition, not by a current/);
+  assert.throws(() => model.drive({ kind: { right: 'R' } }), /not by a source behind a series resistance/);
   assert.ok(Object.isFrozen(model) && Object.isFrozen(model.drive()));
   // two solves from one model leave it as it was: the scratch is the call's own
   const a = solve(model, null, {}), b = solve(model, null, {});
@@ -103,7 +104,7 @@ function exchange(spec) {
   return {
     id: 'exchange:0', unknowns: [{ key: 'exchange@0:r', block: 'f0', kind: 'rate', gauge: 0 }], stores: [], holds: [], ties: [],
     channels: [{
-      id: 'antiport', carries: 'species', join: 'rate', passive: true, slot: 'exchange@0:r', law: antiport, params: [1e-3],
+      id: 'antiport', carries: 'species', secondLaw: 'dissipative', join: 'rate', passive: true, slot: 'exchange@0:r', law: antiport, params: [1e-3],
       nu: [[eta(L, X), -1], [eta(R, X), 1], [eta(R, Y), -1], [eta(L, Y), 1]],
       inputs: [{ terms: [[eta(L, X), 1], [eta(R, X), -1], [eta(R, Y), 1], [eta(L, Y), -1]], constant: 0 }],
     }],

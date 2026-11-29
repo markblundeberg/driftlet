@@ -79,7 +79,7 @@ test('shared ties keep the leading modes and the admittance (diode, MOS, open-ba
 test('kept as a multiplier: a tie whose flux another law reads', () => {
   // a record channel whose rate reads the face's electron flux (an input on its slot)
   const reader = (recs) => [...recs, { id: 'reader', unknowns: [], stores: [], holds: [], ties: [], channels: [
-    { id: 'r', carries: 'species', nu: [['eta@3:0', 1]], law: { name: 'reads a flux', arity: 1, value: (p, x, s) => { s[0] = 0; return 0; } }, params: [], work: { by: 'drive', name: 'test' }, inputs: [{ terms: [['face@0:N:0', 1]] }] }] }];
+    { id: 'r', carries: 'species', secondLaw: 'driven', nu: [['eta@3:0', 1]], law: { name: 'reads a flux', arity: 1, value: (p, x, s) => { s[0] = 0; return 0; } }, params: [], work: { by: 'drive', name: 'test' }, inputs: [{ terms: [['face@0:N:0', 1]] }] }] }];
   const m = compile(fx.diode(), { ties: 'shared', records: reader, checkGauge: false }); // (a one-ended test channel: no gauge to keep)
   assert.ok(m.keptTies.some((k) => /faceN@0:0/.test(k.id) && /reads its flux/.test(k.why)), JSON.stringify(m.keptTies));
   assert.ok(m.layout.slotOf.has('face@0:N:0'), 'its multiplier stays');

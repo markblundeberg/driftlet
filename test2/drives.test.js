@@ -1,0 +1,403 @@
+// Wave 2A's drives (A1): a terminal held at a current, or a source behind a series resistance.
+// The terminal's voltage is then an unknown, its row the terminal's current (layout.js), so every
+// driver sees one more row; each test below holds one driver to a closed form or a second route.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile, SliceError } from '../src2/compile.js';
+import { solve } from '../src2/steady.js';
+import { solution } from '../src2/readout.js';
+import * as P from '../src2/probe.js';
+import { FARADAY as F, GAS_CONSTANT as R } from '../src2/constants.js';
+import * as fx from './slice-fixtures.js';
+import * as sf from './stability-fixtures.js';
+const { openBase } = sf;
+
+const near = (a, b, rel, what) => assert.ok(Math.abs(a - b) <= rel * Math.abs(b) + 1e-300, `${what}: ${a} vs ${b}`);
+const drive = (def, side, c) => ({ ...def, contacts: { ...def.contacts, [side]: { ...def.contacts[side], V: undefined, ...c } } });
+const steady = (def, controls) => {
+  const m = compile(def), s = solve(m, null, controls);
+  assert.ok(s.ok, s.reason);
+  return { m, s: s.state, sol: solution(m, s.state) };
+};
+
+test('drives: a contact holds V, I (A/m², into the device) or V behind R (Ω·m²); what no device can be is refused by name', () => {
+  const r = fx.resistor();
+  const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
+  refuses(drive(r, 'left', { V: 0, I: 1 }), /contacts\.left: give V \(held, or behind R\) or I \(a held current\), not both/);
+  refuses(drive(r, 'left', { I: 1, R: 1 }), /contacts\.left\.R: a series resistance is behind a voltage source/);
+  refuses(drive(r, 'left', { V: 0, R: 0 }), /contacts\.left\.R \(Ω·m²\) must be a positive number/);
+  refuses(drive(drive(r, 'left', { I: 1 }), 'right', { I: -1 }), /both terminals are driven by a current, so nothing sets the device's level/);
+  const salt = fx.salt();
+  refuses(drive({ ...salt, contacts: { ...salt.contacts, right: { V: 0.1, phi: 'pinned', zeroCharge: 0 } } }, 'right', { I: 1 }), /contacts\.right: a held current at a pinned contact charges its plate, whose charge is the contact's Gauss readback, and no conserved-amount law sums one yet/);
+  const m = compile(drive(r, 'left', { I: 2 }));
+  assert.deepEqual(m.drive().terminalKinds, ['I', 'V']);
+  assert.equal(m.driveSample()[0], 2 / F, 'a held current reads as I/F');
+  assert.ok(m.layout.terminalSlot[0] >= 0 && m.layout.terminalSlot[1] === -1, 'its V is an unknown; the held one\'s is the drive\'s');
+});
+
+test('a resistor at held current: V_left − V_right = I·L/σ (closed form), either sign, one carrier and two', () => {
+  const L = 1e-6, RT = R * fx.T300;
+  for (const carriers of [['e-'], ['e-', 'h+']]) {
+    const def = fx.resistor({ V: 0, L, carriers }), N = fx.perCm3(1e16), n = carriers.length === 1 ? N : (N + Math.sqrt(N * N + 4 * fx.ni2())) / 2, p = carriers.length === 1 ? 0 : fx.ni2() / n;
+    const sigma = (F * F * (fx.si.Dn * n + fx.si.Dp * p)) / RT;
+    for (const I of [2e5, -3e6]) {
+      const { sol } = steady(drive(def, 'left', { I }));
+      near(sol.terminals.left.current, I, 1e-12, `${carriers}, I ${I}: the current held`);
+      near(sol.terminals.left.V - sol.terminals.right.V, (I * L) / sigma, 1e-12, `${carriers}, I ${I}: V = I·L/σ`);
+    }
+  }
+});
+
+test('a series resistance shifts the device\'s voltage by exactly I·R', () => {
+  const def = fx.resistor({ V: 0 });
+  for (const [V, Rs] of [[0.005, 1e-6], [-0.02, 1e-8], [0.01, 1e-10]]) {
+    const { sol } = steady(drive(def, 'left', { V, R: Rs }));
+    const { V: Vd, current: I } = sol.terminals.left;
+    near(V - Vd, I * Rs, 1e-12, `V ${V}, R ${Rs}: V_applied − V_device = I·R`);
+    // and the device behind it is the one held at its V: the same current there
+    const held = steady(def, { V: { left: Vd } }).sol;
+    near(held.terminals.left.current, I, 1e-10, `V ${V}, R ${Rs}: the device at its own V`);
+  }
+});
+
+test('behind a huge resistance the current is the source\'s own, (V_app − V)/R, at both terminals with opposite signs', () => {
+  // The supplies' sum read +5.0072e-13 and −4.975e-13 A/m² behind 1e12 Ω·m² (truth 5.0000e-13), and
+  // +4.8e-16 and +2.7e-15, one sign, behind 1e30 (truth 5e-31): the drives' cold review, finding 4
+  for (const Rs of [1e12, 1e30]) for (const V of [0.5, -0.5]) {
+    const { sol } = steady(drive(fx.diode(), 'left', { V, R: Rs })), t = sol.terminals;
+    near(t.left.current, (V - t.left.V) / Rs, 1e-12, `${V} V behind ${Rs}: the source's current`);
+    near(t.right.current, -t.left.current, 1e-15, `${V} V behind ${Rs}: Kirchhoff`);
+    near(V - t.left.V, t.left.current * Rs, 1e-12, `${V} V behind ${Rs}: KVL`);
+  }
+});
+
+test('a diode at held current is the voltage-held one at the voltage it settles to (two routes), and inverts Shockley at low injection', () => {
+  const N = fx.perCm3(1e16), L = 2e-6, RT = R * fx.T300, VT = RT / F;
+  for (const Va of [0.3, 0.45, 0.6]) {
+    const held = steady(fx.diode({ Va, L })), I = held.sol.terminals.left.current;
+    const { sol } = steady(drive(fx.diode({ L }), 'left', { I }));
+    near(sol.terminals.left.current, I, 1e-12, `${Va} V: the current held`);
+    assert.ok(Math.abs(sol.terminals.left.V - Va) <= 1e-12, `${Va} V: it settles at ${sol.terminals.left.V}`);
+    for (let g = 0; g < sol.phi.length; g++) assert.ok(Math.abs(sol.phi[g] - held.sol.phi[g]) <= 1e-12, `${Va} V: φ at node ${g}`);
+    for (const sp of ['e-', 'h+']) for (let g = 0; g < sol.phi.length; g++) assert.ok(Math.abs(sol.mu[sp][g] - held.sol.mu[sp][g]) <= 1e-12 * RT, `${Va} V: μ̄ of ${sp} at node ${g}`);
+  }
+  // at low injection the Shockley law, inverted: V = V_T·ln(1 + I/I_s), within the depletion
+  // approximation's own error (its current 1% off, so its voltage V_T/100)
+  const vbi = VT * Math.log((N * N) / fx.ni2()), Va = 0.3;
+  const W = Math.sqrt(((2 * fx.si.epsr * 8.8541878128e-12 * (vbi - Va)) / F) * (2 / N));
+  const Is = F * fx.ni2() * (fx.si.Dp / (N * (L - W / 2)) + fx.si.Dn / (N * (L - W / 2)));
+  const I = 0.2;
+  const { sol } = steady(drive(fx.diode({ L }), 'left', { I }));
+  assert.ok(Math.abs(sol.terminals.left.V - VT * Math.log1p(I / Is)) < 0.01 * VT, `V ${sol.terminals.left.V} vs ${VT * Math.log1p(I / Is)}`);
+  // mirrored: the same current held at its p contact (the right) gives the same junction voltage
+  const mirror = steady(drive(fx.diode({ L, mirrored: true }), 'right', { I })).sol;
+  near(mirror.terminals.right.V - mirror.terminals.left.V, sol.terminals.left.V - sol.terminals.right.V, 1e-9, 'the mirror twin\'s voltage');
+});
+
+test('a held current too small for its contact box: a reverse diode and an open base, read at a cut (two routes, two grids)', () => {
+  // The terminal's row read the current at the contact box, where the majority carriers' drift and
+  // diffusion (5e10 A/m² on the default grid) cancel to a reverse diode's 1e-6: the drives' cold
+  // review refused 28 of 90 such currents, more on finer grids (finding 3). Read at the cut of least
+  // conductance, the row holds them. Truth: the voltage-held solve at the voltage, its current held.
+  const route = (def, side, V, cells) => {
+    const d = cells ? { ...def, regions: def.regions.map((r) => ({ ...r, grid: { ...(r.grid ?? {}), minCells: cells } })) } : def;
+    const vm = compile(d), vs = solve(vm, null, { V: { [side]: V } });
+    assert.ok(vs.ok, vs.reason);
+    const I = solution(vm, vs.state).terminals[side].current, im = compile(drive(d, side, { I })), r = solve(im, null);
+    assert.ok(r.ok, `${side} at ${V} V (${cells ?? 'default'} cells), I = ${I} A/m²: ${r.reason}`);
+    const sol = solution(im, r.state);
+    near(sol.terminals[side].current, I, 1e-10, `${V} V: the current held`);
+    assert.ok(Math.abs(sol.terminals[side].V - V) <= 1e-10 * vm.VT, `${V} V (${cells ?? 'default'} cells): it settles at ${sol.terminals[side].V}`);
+    assert.ok(r.diagnostics.cuts?.length === 1, 'its row read at a cut');
+  };
+  for (const cells of [undefined, 160]) for (const V of [-0.1, -1, -5]) route(fx.diode(), 'left', V, cells);
+  route(fx.diode(), 'right', 0.1, 160);
+  route(openBase(), 'right', -0.2);
+  route(openBase(), 'left', 0.2);
+});
+
+test('a held current that charges a plate has no steady state, refused by name; at I = 0 the plate keeps its charge', () => {
+  const salt = fx.salt({ V: 0 });
+  const m = compile(drive(salt, 'right', { I: 1e-3 })), r = solve(m, null);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^the held current at right changes a conserved amount \(combination 2\) at 1\.000e-3 A\/m² of charge: there is no steady state \(advance it\)/);
+  const { sol } = steady(drive(salt, 'right', { I: 0 }));
+  assert.ok(Math.abs(sol.terminals.right.current) < 1e-20 && Math.abs(sol.terminals.right.charge) < 1e-20, JSON.stringify(sol.terminals.right));
+});
+
+test('second law, per kind: a current source is driven (its work the circuit\'s), a series resistance dissipative, both checked', () => {
+  const r = fx.resistor();
+  const source = P.byKind(compile(drive(r, 'left', { I: 1e5 })), { samples: 2 }), series = P.byKind(compile(drive(r, 'left', { V: 0.01, R: 1e-6 })), { samples: 2 }), plain = P.byKind(compile(r), { samples: 2 });
+  for (const k of [source, series]) for (const [name, v] of Object.entries(k)) assert.deepEqual(v.violations, [], name);
+  assert.equal(source.driven.channels - plain.driven.channels, 1, 'the source: driven');
+  assert.equal(series.dissipative.channels - plain.dissipative.channels, 1, 'the resistance: dissipative');
+  assert.deepEqual(P.exempt(compile(drive(r, 'left', { I: 1e5 }))).map((x) => x.channel), ['source@left']);
+  // the gauge (a held current isn't shifted by it) and the derivatives of the terminal's row
+  for (const def of [drive(r, 'left', { I: 1e5 }), drive(r, 'left', { V: 0.01, R: 1e-6 }), drive(fx.salt(), 'right', { I: 1e-3 })]) {
+    const m = compile(def);
+    assert.deepEqual(P.electricalGauge(m), []);
+    assert.deepEqual(P.derivatives(m, { samples: 4 }), []);
+  }
+});
+
+import { advance } from '../src2/advance.js';
+import { EPS0 } from '../src2/constants.js';
+const at = (m, state, controls, options) => { const r = advance(m, state, controls, options); assert.ok(r.ok, r.reason); return r.state; };
+
+test('advance at held current: a resistor from rest reaches the steady solve, and a step in I is a jump with no impulse', () => {
+  const def = fx.resistor({ V: 0 }), L = 1e-6, RT = R * fx.T300, sigma = (F * F * fx.si.Dn * fx.perCm3(1e16)) / RT;
+  const m = compile(drive(def, 'left', { I: 1e5 }));
+  const rest = at(m, null, {}, { t1: 0 });
+  assert.ok(Math.abs(solution(m, rest).terminals.left.V) < 1e-12, 'it starts at rest, equilibrium\'s voltage');
+  const s1 = at(m, rest, {}, { t1: 1e-9 }), steadyV = solution(m, solve(m, null).state).terminals.left.V;
+  near(solution(m, s1).terminals.left.V, steadyV, 1e-9, 'at 1 ns, the steady V');
+  near(s1.terminals.left.current, 1e5, 1e-12, 'the current held through every step');
+  // a step to 3e5: the voltage moves by ΔI·L/σ at once (the device a resistor), no charge passes in an impulse
+  const r = advance(m, s1, { I: { left: 3e5 } }, { t1: 2e-9 });
+  assert.ok(r.ok, r.reason);
+  for (const imp of r.state.impulses ?? []) for (const x of Object.values(imp.terminals)) assert.ok(Math.abs(x.charge) < 1e-15, `an impulse of ${x.charge} C/m²`);
+  near(solution(m, r.state).terminals.left.V - solution(m, s1).terminals.left.V, (2e5 * L) / sigma, 1e-8, 'the voltage step');
+});
+
+test('a null start at a held current is the device at rest, the current stepping on from it: a diode and an open base start at 0 V', () => {
+  // The null start was the cold start's flat-band composition, which a held current can't drain: a
+  // diode held at −1 µA/m² sat at +0.7352 V (its built-in voltage), +0.2159 V after 1 ms, and an open
+  // base at +0.119 V at I = 0 (the drives' cold review, finding 2). From rest, in the linear regime
+  // (4 µV ≪ V_T) the diode is its own RC: V = (I/G)(1 − e^(−tG/C)), G = Re Y(0) and C = Im Y(ω)/ω of
+  // the voltage-held diode at equilibrium (impedance, no advance); it ends at the steady solve's V.
+  const vm = compile(fx.diode()), z = impedance(vm, solve(vm, null).state, { terminals: ['left'], omegas: [0, 1e-3] });
+  const G = z.Y.re[0], C = z.Y.im[1] / 1e-3, I = -1e-6, m = compile(drive(fx.diode(), 'left', { I }));
+  const r0 = advance(m, null, {}, { t1: 0 });
+  assert.ok(r0.ok, r0.reason);
+  assert.ok(Math.abs(solution(m, r0.state).terminals.left.V) < 1e-12, `at rest: ${solution(m, r0.state).terminals.left.V} V`);
+  assert.equal(r0.diagnostics.start, 'rest');
+  const s1 = at(m, r0.state, {}, { t1: 1e-3 });
+  near(solution(m, s1).terminals.left.V, (I / G) * (1 - Math.exp(-1e-3 * G / C)), 1e-4, '1 ms: the RC of the diode at rest');
+  const s2 = at(m, s1, {}, { t1: 100 });
+  near(solution(m, s2).terminals.left.V, solution(m, solve(m, null).state).terminals.left.V, 1e-4, '100 s: the steady V');
+  // an open base, open circuit: at rest, and stays there
+  const ob = compile(drive(openBase(), 'right', { I: 0 })), o = at(ob, null, {}, { t1: 1e-3 });
+  assert.ok(Math.abs(solution(ob, o).terminals.right.V) < 1e-12, `open base: ${solution(ob, o).terminals.right.V} V`);
+});
+
+test('galvanostatic charging: the salt cell between its Stern plates at a small held current, dV/dt = I/C (plates and diffuse layers in series), V(0+) = I·R_bulk', () => {
+  const c0 = 1, C = 0.2, L = 1e-6, epsr = 78.4, D = 1e-9, RT = R * fx.T298, eps = epsr * EPS0;
+  const lambda = Math.sqrt((eps * RT) / (2 * F * F * c0)), Cd = eps / lambda; // linear Gouy–Chapman
+  const Cs = 1 / (2 / C + 2 / Cd), Rbulk = (L * RT) / (F * F * 2 * D * c0), I = 1e-2;
+  const run = (def, side) => {
+    const m = compile(drive(def, side, { I })), out = [];
+    let s = at(m, null, {}, { t1: 0 });
+    for (const t1 of [2e-6, 4e-6]) {
+      s = at(m, s, {}, { t1 });
+      const sol = solution(m, s), other = side === 'right' ? 'left' : 'right';
+      near(sol.terminals[side].charge, I * t1, 1e-12, `${side}, ${t1} s: Q = I·t`);
+      out.push(sol.terminals[side].V - sol.terminals[other].V);
+    }
+    return out;
+  };
+  const [V2, V4] = run(fx.salt({ V: 0, c0, C, L, epsr }), 'right');
+  const slope = (V4 - V2) / 2e-6, intercept = V2 - slope * 2e-6;
+  // the linear regime: the plates' charge 4e-8 C/m², far below the diffuse layer's √(8εRTc) = 3.7e-3
+  near(slope, I / Cs, 0.01, 'dV/dt = I/C_series');
+  near(intercept, I * Rbulk, 0.05, 'V(0+) = I·R_bulk');
+  // mirror (held at the left plate) and permutation (the salt's species reversed): the same voltages
+  const [M2, M4] = run(fx.salt({ V: 0, c0, C, L, epsr }), 'left');
+  near(M2, V2, 1e-9, 'mirror, 2 µs'); near(M4, V4, 1e-9, 'mirror, 4 µs');
+  const permuted = fx.salt({ V: 0, c0, C, L, epsr });
+  permuted.species = [...permuted.species].reverse();
+  const [P2, P4] = run(permuted, 'right');
+  near(P2, V2, 1e-9, 'permuted, 2 µs'); near(P4, V4, 1e-9, 'permuted, 4 µs');
+});
+
+import { impedance } from '../src2/impedance.js';
+const cnear = (a, b, rel, what) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) <= rel * Math.hypot(b[0], b[1]), `${what}: ${a} vs ${b}`);
+
+test('impedance at held current gives Z directly, the voltage-held 1/Y at the same state; through R, R + Z of the device at its own V', () => {
+  const omegas = [0, 1e3, 1e6, 1e9];
+  for (const Va of [0.3, 0.55]) {
+    const vm = compile(fx.diode({ Va })), vs = solve(vm, null).state, I = solution(vm, vs).terminals.left.current;
+    const zv = impedance(vm, vs, { terminals: ['left'], omegas });
+    const im = compile(drive(fx.diode(), 'left', { I })), zi = impedance(im, solve(im, null).state, { terminals: ['left'], omegas });
+    assert.ok(zv.ok && zi.ok, zv.reason ?? zi.reason ?? JSON.stringify(zi.points.map((p) => p.reason)));
+    for (let q = 0; q < omegas.length; q++) {
+      cnear([zi.Z.re[q], zi.Z.im[q]], [zv.Z.re[q], zv.Z.im[q]], 1e-12, `${Va} V, ω ${omegas[q]}: Z at held I`);
+      cnear([zi.Y.re[q], zi.Y.im[q]], [zv.Y.re[q], zv.Y.im[q]], 1e-12, `${Va} V, ω ${omegas[q]}: its Y = 1/Z`);
+    }
+  }
+  const Rs = 1e-3, rm = compile(drive(fx.diode(), 'left', { V: 0.3, R: Rs })), rs = solve(rm, null).state, zr = impedance(rm, rs, { terminals: ['left'], omegas });
+  const Vd = solution(rm, rs).terminals.left.V, dm = compile(fx.diode({ Va: Vd })), zd = impedance(dm, solve(dm, null).state, { terminals: ['left'], omegas });
+  assert.ok(zr.ok && zd.ok);
+  for (let q = 0; q < omegas.length; q++) cnear([zr.Z.re[q], zr.Z.im[q]], [Rs + zd.Z.re[q], zd.Z.im[q]], 1e-10, `ω ${omegas[q]}: Z behind R`);
+});
+
+test('galvanostatic EIS on a blocking cell: the salt cell at I = 0 gives Z at every ω > 0, its plate\'s charge moving by δI/(iω); at DC there is none', () => {
+  // the drives' cold review, finding 1: refused at every ω with "the voltage doesn't move: Z = 0".
+  // The plate's charge, a law at held current, was held fixed; at ω > 0 it moves by δI/(iω).
+  // Truth: the voltage-held 1/Y at the same state, and 1.26 at held I: 1.29317e-4 − 0.0375554i Ω·m²
+  // at 1e3 rad/s (drives-review/q6.mjs)
+  const omegas = [1e-3, 1, 1e3, 1e6];
+  const vm = compile(fx.salt({ V: 0 })), zv = impedance(vm, solve(vm, null).state, { terminals: ['right'], omegas });
+  const im = compile(drive(fx.salt({ V: 0 }), 'right', { I: 0 })), is = solve(im, null).state, zi = impedance(im, is, { terminals: ['right'], omegas });
+  assert.ok(zv.ok, zv.reason);
+  assert.ok(zi.ok, JSON.stringify(zi.points.map((p) => p.reason)));
+  for (let q = 0; q < omegas.length; q++) cnear([zi.Z.re[q], zi.Z.im[q]], [zv.Z.re[q], zv.Z.im[q]], 1e-12, `ω ${omegas[q]}: Z at held I against the voltage-held 1/Y`);
+  cnear([zi.Z.re[2], zi.Z.im[2]], [1.29317e-4, -0.0375554], 1e-5, '1.26 at held I, 1e3 rad/s');
+  const dc = impedance(im, is, { terminals: ['right'], omegas: [0] });
+  assert.equal(dc.ok, false);
+  assert.match(dc.points[0].reason, /at DC a held current at right would charge a conserved amount/);
+});
+
+import { stability } from '../src2/stability.js';
+import { branch } from '../src2/branch.js';
+import { newton } from '../src2/steady.js';
+import { switchDevice } from './branch-fixtures.js';
+import { checkConsistency } from './consistency.js';
+
+test('the modes swap roles: at held current the diode\'s new slow mode is −G/C_j, a zero of the voltage-held Y(s)', () => {
+  const vm = compile(fx.diode({ Va: 0.3 })), vs = solve(vm, null).state, I = solution(vm, vs).terminals.left.current;
+  const im = compile(drive(fx.diode(), 'left', { I })), is = solve(im, null).state;
+  const st = stability(im, is, { modes: 2 });
+  assert.ok(st.ok, st.reason);
+  const [mode] = st.modes, y = impedance(vm, vs, { terminals: ['left'], omegas: [0, 1e3] });
+  const G = y.Y.re[0], C = y.Y.im[1] / 1e3;
+  near(mode.lambda.re, -G / C, 1e-3, 'λ = −G/C_j (the junction charged through its own conductance)');
+  // the voltage-held Y(s) changes sign across it, on the real axis
+  const r = impedance(vm, vs, { terminals: ['left'], rates: [mode.lambda.re * (1 + 1e-3), mode.lambda.re * (1 - 1e-3)] });
+  assert.ok(r.ok, JSON.stringify(r.points.map((p) => p.reason)));
+  assert.ok(r.Y.re[0] * r.Y.re[1] < 0, `Re Y_V: ${r.Y.re[0]}, ${r.Y.re[1]}`);
+  // and through R the load's mode moves toward the voltage-held ones: −(G + 1/R)/C at the junction
+  const Rs = 1, rm = compile(drive(fx.diode(), 'left', { V: 0.3 + I * Rs, R: Rs })), rs = solve(rm, null).state;
+  const sr = stability(rm, rs, { modes: 1 });
+  assert.ok(sr.ok, sr.reason);
+  near(sr.modes[0].lambda.re, -(G + 1 / Rs) / C, 2e-3, 'under the load, −(G + 1/R)/C_j');
+});
+
+test('branch in a held current passes the voltage folds of the switch\'s S, each point the voltage-held device\'s at its (V, I)', () => {
+  const S = switchDevice({});
+  const vm = compile(S.def, { records: S.records });
+  const im = compile(drive(S.def, 'right', { I: 0 }), { records: S.records });
+  assert.deepEqual(im.layout.keys.slice(0, -1), vm.layout.keys, 'the voltage read at every node: a global unknown, after the blocks');
+  const vTrace = branch(vm, solve(vm, null).state, { to: 1, stability: false });
+  assert.deepEqual(vTrace.events.filter((e) => e.kind === 'fold').map((e) => +e.V.toFixed(4)), [0.5, 0.3], 'folded in V at 0.5 and 0.3 V');
+  const r = branch(im, solve(im, null).state, { to: 4.5e8, stability: false, states: true });
+  assert.ok(r.ok, r.reason);
+  // traced in I, the voltage folds are ordinary points (its own folds, where dI/ds = 0, are at the
+  // current's peak and trough, beside them: this S is folded in both)
+  const folds = r.events.filter((e) => e.kind === 'fold').map((e) => e.V);
+  assert.equal(folds.length, 2);
+  for (const [Vf, side] of [[0.5, 1], [0.3, -1]]) {
+    assert.ok(folds.every((v) => Math.abs(v - Vf) > 5e-3), `no fold in I at the voltage fold ${Vf} V (${folds})`);
+    const turn = r.points.findIndex((p, j) => j > 0 && j < r.points.length - 1 && side * (p.V - r.points[j - 1].V) > 0 && side * (r.points[j + 1].V - p.V) <= 0);
+    assert.ok(turn > 0 && Math.abs(r.points[turn].V - Vf) < 2e-3, `the trace in I turns in V at ${r.points[turn]?.V}, through ${Vf} V`);
+  }
+  // each point, in the voltage-held device at its own V (Newton warm from it, the terminal's V
+  // dropped): the same state and current
+  for (const p of r.points) {
+    const st = p.state, k = vm.layout.n;
+    const w = newton(vm, { u: st.u.slice(0, k), uLo: st.uLo.slice(0, k), targets: st.targets }, { V: { right: p.V } });
+    assert.ok(w.ok, `${p.V} V: ${w.reason}`);
+    near(solution(vm, w.state).terminals.right.current, p.I, 1e-10, `${p.V} V: the current`);
+    for (let s = 0; s < k; s++) assert.ok(Math.abs(w.state.u[s] + w.state.uLo[s] - st.u[s] - st.uLo[s]) < 1e-7, `${p.V} V: ${vm.layout.keys[s]}`);
+  }
+});
+
+test('branch behind a resistance publishes the source\'s voltage on each point and event beside the device\'s', () => {
+  // The switch behind 2e-10 Ω·m², traced in its source's voltage: its folds were reported "at V =
+  // 0.4998, 0.3001", the device's, where the source turns at 0.5800 and 0.3324 V (the drives' cold
+  // review, finding 6). Truth: the current-traced branch's V + I·R.
+  const S = switchDevice({}), Rs = 2e-10, opts = { records: S.records };
+  const rm = compile(drive(S.def, 'right', { V: 0, R: Rs }), opts), b = branch(rm, solve(rm, null).state, { to: 1, stability: false });
+  assert.ok(b.ok, b.reason);
+  for (const p of b.points) assert.ok(Math.abs(p.source - (p.V + p.terminals.right.current * Rs)) <= 1e-12, `source ${p.source} vs V + I·R ${p.V + p.terminals.right.current * Rs}`);
+  const im = compile(drive(S.def, 'right', { I: 0 }), opts), bi = branch(im, solve(im, null).state, { to: 4.5e8, stability: false });
+  assert.ok(bi.ok, bi.reason);
+  // the source along the current trace turns at a local maximum, then a local minimum
+  const src = bi.points.map((p) => p.V + p.I * Rs);
+  let top = 1; while (top + 1 < src.length && !(src[top] > src[top + 1])) top++;
+  let low = top + 1; while (low + 1 < src.length && !(src[low] < src[low + 1])) low++;
+  const bottom = src[low];
+  const folds = b.events.filter((e) => e.kind === 'fold');
+  assert.equal(folds.length, 2);
+  // (the current trace samples the turn; the located fold is its extremum, just beyond the samples)
+  assert.ok(folds[0].source >= src[top] && folds[0].source - src[top] < 1e-5, `upper fold: source ${folds[0].source}, current trace ${src[top]}`);
+  assert.ok(folds[1].source <= bottom && bottom - folds[1].source < 1e-5, `lower fold: source ${folds[1].source}, current trace ${bottom}`);
+  for (const f of folds) near(f.source, f.V + f.point.terminals.right.current * Rs, 1e-12, 'the fold\'s source, V + I·R');
+  assert.ok(Math.abs(b.events.at(-1).source - 1) < 1e-12, 'the end at to, in the source\'s volts');
+});
+
+test('the small ones: a law the slice can\'t write is a reason, a gate behind R charges through it, and a ramp stalled past a current fold says so', () => {
+  // (the drives' cold review, finding 7) The MOS held at I = 0 on its body threw a RangeError: its
+  // charge sits in a pinned contact's Gauss readback, which no law sums
+  const mos = sf.mos(0.8), body = solve(compile(drive(mos, 'left', { I: 0 })), null);
+  assert.equal(body.ok, false);
+  assert.match(body.reason, /terminal left's charge is in a conserved amount .* a pinned contact's Gauss readback/);
+  // a gate behind R (refused: "nothing passes it"; 1.26 accepts it): at rest at the source's
+  // voltage, Z = R + the voltage-held gate's, and a step of the source charges it through R
+  const Rs = 1e-3, omegas = [1, 1e3, 1e6, 1e9], gm = compile(drive(mos, 'right', { V: 0.8, R: Rs })), gs = solve(gm, null);
+  assert.ok(gs.ok, gs.reason);
+  assert.ok(Math.abs(solution(gm, gs.state).terminals.right.V - 0.8) < 1e-12 && solution(gm, gs.state).terminals.right.current === 0, 'no DC current: the gate at the source');
+  const vm = compile(mos), zv = impedance(vm, solve(vm, null).state, { terminals: ['right'], omegas }), zr = impedance(gm, gs.state, { terminals: ['right'], omegas });
+  assert.ok(zr.ok && zv.ok, JSON.stringify(zr.points.map((p) => p.reason)));
+  for (let q = 0; q < omegas.length; q++) cnear([zr.Z.re[q], zr.Z.im[q]], [Rs + zv.Z.re[q], zv.Z.im[q]], 1e-10, `ω ${omegas[q]}: the gate behind R`);
+  const tau = Rs * zv.Y.im[1] / 1e3; // R·C, C from the voltage-held gate at 1e3 rad/s
+  const step = advance(gm, gs.state, { V: { right: 0.801 } }, { t1: tau });
+  assert.ok(step.ok, step.reason);
+  near(solution(gm, step.state).terminals.right.V - 0.8, 1e-3 * (1 - Math.exp(-1)), 2e-3, 'at t = RC the gate is 1 − 1/e of the way');
+  // the switch held just past its current fold (4.0568e8 A/m²): refused, the reason pointing at the fold
+  const S = switchDevice({}), past = solve(compile(drive(S.def, 'right', { I: 4.05685e8 }), { records: S.records }), null);
+  assert.equal(past.ok, false);
+  assert.match(past.reason, /a current fold .* likely lies just past the stall/);
+});
+
+test('a cell whose supplies store: Na⁺-reversible electrodes behind Stern plates, Z at held I and behind R against the voltage-held 1/Y (two grids)', () => {
+  // The only device here whose held boxes' storage moves under a small signal (the Na⁺ supplied at
+  // each electrode charges its Stern plate): what notices the supplies' storage (layout's Mr copy
+  // onto the terminal's row) dropped, which only probe.derivatives caught (the drives' cold review,
+  // its plant P3, and q8.mjs).
+  const contact = { V: 0, terminal: 'Na+', phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0, species: { 'Na+': { type: 'equilibrium', offset: 0 }, 'Cl-': 'blocked' } };
+  const cell = { ...fx.salt({ c0: 1, L: 1e-6, V: 0 }), contacts: { left: contact, right: contact } }, omegas = [0, 1e2, 1e5, 1e8], V = 0.05;
+  for (const cells of [undefined, 40]) {
+    const def = cells ? { ...cell, regions: cell.regions.map((r) => ({ ...r, grid: { ...(r.grid ?? {}), minCells: cells } })) } : cell;
+    const vm = compile(def), vs = solve(vm, null, { V: { right: V } });
+    assert.ok(vs.ok, vs.reason);
+    const I = solution(vm, vs.state).terminals.right.current, zv = impedance(vm, vs.state, { terminals: ['right'], omegas });
+    const im = compile(drive(def, 'right', { I })), is = solve(im, null);
+    assert.ok(is.ok, is.reason);
+    const zi = impedance(im, is.state, { terminals: ['right'], omegas });
+    const Rs = 3 * Math.abs(zv.Z.re[0]), rm = compile(drive(def, 'right', { V: V + I * Rs, R: Rs })), rs = solve(rm, null);
+    assert.ok(rs.ok, rs.reason);
+    const zr = impedance(rm, rs.state, { terminals: ['right'], omegas });
+    assert.ok(zv.ok && zi.ok && zr.ok, JSON.stringify([zv, zi, zr].map((z) => z.points.map((p) => p.reason))));
+    for (let q = 0; q < omegas.length; q++) {
+      cnear([zi.Z.re[q], zi.Z.im[q]], [zv.Z.re[q], zv.Z.im[q]], 1e-12, `${cells ?? 'default'} cells, ω ${omegas[q]}: Z at held I`);
+      cnear([zr.Z.re[q] - Rs, zr.Z.im[q]], [zv.Z.re[q], zv.Z.im[q]], 1e-12, `${cells ?? 'default'} cells, ω ${omegas[q]}: Z behind R, less R`);
+    }
+  }
+});
+
+test('the consistency harness under a held current and through a resistance, with the voltage-held twin', () => {
+  for (const [name, def, side] of [['diode', fx.diode({ Va: 0.3 }), 'left'], ['resistor', fx.resistor({ V: 0.01 }), 'right']]) {
+    const vm = compile(def), vs = solve(vm, null).state, I = solution(vm, vs).terminals[side].current;
+    const im = compile(drive(def, side, { I })), r = checkConsistency(im, solve(im, null).state, { terminal: side, twin: { model: vm, state: vs } });
+    const show = r.checks.map((c) => `${c.name}: ${c.pass} ${c.error ?? ''} ${c.note ?? ''}`).join('\n');
+    assert.ok(r.ok, show);
+    for (const c of ['Z(0) vs fresh solves', 'Z(0) vs branch', 'decay vs advance', 'pole of Z', 'zero of the voltage-held Y']) assert.equal(r.checks.find((x) => x.name === c)?.pass, true, `${name}, ${c}:\n${show}`);
+    const V = def.contacts[side].V ?? 0, rm = compile(drive(def, side, { V, R: 1e-6 })), rr = checkConsistency(rm, solve(rm, null).state, { terminal: side });
+    assert.ok(rr.ok, rr.checks.map((c) => `${c.name}: ${c.pass} ${c.note ?? ''}`).join('\n'));
+    assert.equal(rr.checks.find((x) => x.name === 'Y(0) vs fresh solves')?.pass, true, `${name} behind R`);
+  }
+});
+
+test('mirror and permutation at held current: the mirrored diode driven at its p contact, and its species reversed, give the same Z and modes', () => {
+  const I = 0.2, omegas = [0, 1e6];
+  const base = (() => { const m = compile(drive(fx.diode(), 'left', { I })), s = solve(m, null).state; return { m, s, z: impedance(m, s, { terminals: ['left'], omegas }), st: stability(m, s, { modes: 2 }) }; })();
+  const permuted = fx.diode(); permuted.species = [...permuted.species].reverse();
+  for (const [name, def, side] of [['mirrored', drive(fx.diode({ mirrored: true }), 'right', { I }), 'right'], ['species reversed', drive(permuted, 'left', { I }), 'left']]) {
+    const m = compile(def), s = solve(m, null);
+    assert.ok(s.ok, `${name}: ${s.reason}`);
+    const z = impedance(m, s.state, { terminals: [side], omegas }), st = stability(m, s.state, { modes: 2 });
+    assert.ok(z.ok && st.ok, `${name}: ${z.reason ?? st.reason}`);
+    for (let q = 0; q < omegas.length; q++) cnear([z.Z.re[q], z.Z.im[q]], [base.z.Z.re[q], base.z.Z.im[q]], 1e-8, `${name}, ω ${omegas[q]}: Z`);
+    st.modes.forEach((mode, j) => near(mode.lambda.re, base.st.modes[j].lambda.re, 1e-6, `${name}: mode ${j}`));
+  }
+});

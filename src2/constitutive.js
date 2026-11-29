@@ -150,3 +150,50 @@ export const constant = Object.freeze({
 });
 
 export const LAWS = Object.freeze({ sg, linear, massAction, ideal, constant });
+
+// A source: its rate is its one input, what's applied (a terminal's current over F, read from the
+// drive): no affinity, its work the drive's (a 'driven' channel).
+export const source = Object.freeze({
+  name: 'source', arity: 1, scratch: 0,
+  value(p, x, slope) {
+    slope[0] = p[0];
+    return p[0] * x[0];
+  },
+  change(p, dx) {
+    return p[0] * dx[0];
+  },
+  dual(p, X, out) {
+    return dual.scale(out, X[0], p[0]);
+  },
+});
+
+// Butler–Volmer (1.x's): r = k0·Π (c/c_ref)^e_k · (e^{αa} − e^{−(1−α)a}), a = A/RT its affinity,
+// inputs (ζ_0 … ζ_{m−1}, a), ζ_k = ln(c_k/c_ref) of each participant with an activity (a conductor's
+// carrier has none: activity 1), p = [k0, α, e_0 … e_{m−1}], e_k = |ν|(1−α) for a reactant and να
+// for a product. The kinetic factor is written e^{−(1−α)a}·expm1(a), exact near a = 0: r·a ≥ 0 with
+// equality only at a = 0, whatever k0 and α (a dissipative channel).
+export const butlerVolmer = Object.freeze({
+  name: 'butler-volmer', arity: -1, scratch: 3, affinity: Object.freeze({ input: -1, sign: 1 }),
+  value(p, x, slope) {
+    const m = x.length - 1, a = x[m], alpha = p[1];
+    let s = 0;
+    for (let k = 0; k < m; k++) s += p[2 + k] * x[k];
+    const pre = p[0] * Math.exp(s), back = Math.exp(-(1 - alpha) * a), em = Math.expm1(a);
+    const r = pre * back * em;
+    for (let k = 0; k < m; k++) slope[k] = p[2 + k] * r;
+    slope[m] = pre * back * (1 + alpha * em);
+    return r;
+  },
+  dual(p, X, out, t) {
+    const m = X.length - 1, alpha = p[1];
+    t[0].fill(0);
+    for (let k = 0; k < m; k++) { dual.scale(t[1], X[k], p[2 + k]); dual.add(t[0], t[0], t[1]); }
+    dual.exp(t[0], t[0]);
+    dual.scale(t[0], t[0], p[0]);
+    dual.scale(t[1], X[m], -(1 - alpha));
+    dual.exp(t[1], t[1]);
+    dual.expm1(t[2], X[m]);
+    dual.multiply(t[1], t[1], t[2]);
+    return dual.multiply(out, t[0], t[1]);
+  },
+});

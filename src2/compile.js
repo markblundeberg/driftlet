@@ -29,6 +29,9 @@ import { records as featureRecords } from './features.js';
 import { layout, CompileError } from './layout.js';
 import { definitionFacts, driveFacts } from './facts.js';
 import { shareTies, interfaceBlocks } from './ties.js';
+import { FARADAY } from './constants.js';
+
+const DRIVE_NAME = { V: 'a voltage', I: 'a current', R: 'a source behind a series resistance' };
 
 export { SliceError, CompileError };
 
@@ -56,7 +59,7 @@ export function compile(def, { records: rewrite, checkGauge = true, ties = envTi
   let shared = [], kept = [];
   if (ties === 'shared') ({ records: recs, ties: shared, kept } = shareTies(recs, spec));
   if (ties !== 'multipliers') ({ records: recs, blockOrder } = interfaceBlocks(spec, recs, blockOrder));
-  const terminals = ['left', 'right'].map((name) => ({ name, drive: 'V', V: spec.contacts[name].V }));
+  const terminals = ['left', 'right'].map((name) => { const c = spec.contacts[name]; return { name, drive: c.drive, V: c.V, I: c.I, R: c.R }; });
   const L = layout(recs, blockOrder, terminals, { checkGauge });
   const facts = definitionFacts(L);
   for (const c of facts.clusters) {
@@ -69,11 +72,40 @@ export function compile(def, { records: rewrite, checkGauge = true, ties = envTi
     // (the records too: two models of one definition whose records differ are two models)
     key: hash(JSON.stringify(def, plain) + JSON.stringify(recs, plain) + L.keys.join()),
     native: !rewrite && checkGauge, ties, sharedTies: shared, keptTies: kept, spec, records: recs, layout: L, facts, terminals, x: grid.x, T: spec.T, RT: spec.RT, VT: spec.VT,
+    // the drive's facts: each terminal's kind is the definition's (V, I, or V behind R; a
+    // series resistance leaves the current free, as a held voltage does)
     drive(controls = {}) {
-      const kinds = Object.fromEntries(terminals.map((t) => [t.name, controls.kind?.[t.name] ?? 'V']));
+      for (const t of terminals) {
+        const asked = controls.kind?.[t.name];
+        if (asked !== undefined && asked !== t.drive) throw new CompileError(`contacts.${t.name}: driven by ${DRIVE_NAME[t.drive]} in its definition, not by ${DRIVE_NAME[asked] ?? JSON.stringify(asked)}: a terminal's drive is its definition's (compile the device with ${asked === 'I' ? 'I' : asked === 'R' ? 'V and R' : 'V'} on that contact)`);
+      }
+      const kinds = Object.fromEntries(terminals.map((t) => [t.name, t.drive === 'I' ? 'I' : 'V']));
       const k = JSON.stringify(kinds);
-      if (!drives.has(k)) drives.set(k, Object.freeze(driveFacts(L, facts, { kind: kinds })));
+      if (!drives.has(k)) drives.set(k, Object.freeze({ ...driveFacts(L, facts, { kind: kinds }), terminalKinds: terminals.map((t) => t.drive) }));
       return drives.get(k);
+    },
+    // the drive sample: per terminal what's driven, in the units its inputs read it in: a held
+    // voltage's V̂ = V/V_T, a source's behind R likewise, a held current's I/F (mol/(m²·s));
+    // controls { V: { name: volts }, I: { name: A/m² } }, each defaulting to the definition's
+    // and back: the controls a drive sample is
+    controlsOf(sample) {
+      const V = {}, I = {};
+      terminals.forEach((t, k) => { if (t.drive === 'I') I[t.name] = sample[k] * FARADAY; else V[t.name] = sample[k] * spec.VT; });
+      return Object.keys(I).length ? { V, I } : { V };
+    },
+    driveSample(controls = {}) {
+      return Float64Array.from(terminals, (t) => {
+        if (t.drive === 'I') {
+          if (controls.V?.[t.name] !== undefined) throw new RangeError(`controls.V.${t.name}: ${t.name} is driven by a current (give controls.I.${t.name}, A/m²)`);
+          const I = controls.I?.[t.name] ?? t.I;
+          if (!Number.isFinite(I)) throw new RangeError(`controls.I.${t.name}: a current must be finite, got ${I}`);
+          return I / FARADAY;
+        }
+        if (controls.I?.[t.name] !== undefined) throw new RangeError(`controls.I.${t.name}: ${t.name} is driven by a voltage${t.drive === 'R' ? ' behind a resistance' : ''} (give controls.V.${t.name})`);
+        const V = controls.V?.[t.name] ?? t.V;
+        if (!Number.isFinite(V)) throw new RangeError(`controls.V.${t.name}: a voltage must be finite, got ${V}`);
+        return V / spec.VT;
+      });
     },
   };
   return Object.freeze(model);

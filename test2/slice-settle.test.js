@@ -61,7 +61,7 @@ test('2. a capacitor\'s plate charge is a store: Gauss reads it, the terminal\'s
   };
   const m = compile(def);
   assert.equal(m.drive().conserved.length, 0);
-  const I = m.drive({ kind: { left: 'I' } });
+  const I = compile({ ...def, contacts: { ...def.contacts, left: { ...def.contacts.left, V: undefined, I: 0 } } }).drive();
   assert.deepEqual(I.conserved, [[1, 1, 0]], 'over (the stretch, Q_left, Q_right): n + Q_left/F');
   assert.deepEqual(I.prescribed, [[[0, 1]]], 'changing at I_left/F');
   // and held at a voltage it solves, the plate's charge in the end box's Gauss row
@@ -104,7 +104,7 @@ test('5. a reservoir\'s level is declared once, by its hold: a finite-rate conta
     id: 'kinetic:left', stores: [], ties: [],
     unknowns: [{ key: 'res@left:0', block: null, kind: 'level', species: 0, gauge: -1, chem: 0 }],
     holds: [{ key: 'res@left:0', terminal: 'left', level: { terms: [], constant: 0, drive: [['left', -1]], refs: [[0, 1]] } }],
-    channels: [{ id: 'exchange', carries: 'species', nu: [['eta@0:0', 1], ['res@left:0', -1]], law: fx.antiport, params: [k],
+    channels: [{ id: 'exchange', carries: 'species', secondLaw: 'dissipative', nu: [['eta@0:0', 1], ['res@left:0', -1]], law: fx.antiport, params: [k],
       inputs: [{ terms: [['res@left:0', 1], ['eta@0:0', -1]], constant: step }] }],
   }];
   const current = (k) => {

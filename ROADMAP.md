@@ -666,6 +666,11 @@ one when this list is worth it.
   the idiom).
 - With any rename: an optional `version` field in definitions, and errors that name the renames
   ("`foo` became `bar` in 2.0"), since agents copy old definitions long after the API moves on.
+- **src2: non-ideal statistics (Wave 2C), with a reason on file.** 1.x's Fe³⁺/Fe²⁺ thin-layer cell,
+  now in src2 (test2/electrode.test.js), holds Cl⁻ at 25 M in its double layer at the fold on the
+  test's grid and 37 M at hmin/16 (6 M at rest: its zeroCharge sits far from its rest potential), in
+  an ideal solution, ideal statistics being src2's only ones: its fold (−108.12 A/m² on that grid,
+  converging toward about −88 as hmin shrinks, src2 and 1.26 alike) is this model's, not water's.
 - **src2 steady: a slow mode behind a barrier inside one stretch passes.** The slow-process
   identity (`slowGroups`) judges classes per stretch, and a stretch runs through any barrier. Two
   films with a middle layer where B and C sit at μ° + 60 RT, A held at both contacts, A ⇌ B and
@@ -674,7 +679,15 @@ one when this list is worth it.
   48 such cells at 60 RT, as on ad76201's steady.js); a start elsewhere gives a second "steady"
   state at the same controls. The fix is to split stretches at slow transfers (a stretch a pool of
   sub-stretches by the same union-find, the transfers as classes). Reproduction:
-  test2/solve.test.js, "a slow mode behind a barrier" (a todo test).
+  test2/solve.test.js, "a slow mode behind a barrier" (a todo test). Since the stop's second
+  round (29 Nov) such a state is no longer silent: its finish was on plain rows beside an island,
+  the refinement on island rows refuses, and the result says `unbounded` with no `errorBound`
+  (11 of the 22 ok-and-wrong cells of the review's s4 family; the other 11 the refinement now
+  answers right). It is still ok, not refused.
+- **src2 steady: what `errorBound` can't see.** A level a factor that failed its probe misses
+  where `islandsOf` finds no island, under a quadratic finish: no test of the correction sees it,
+  only the identities. None seen in test2 or the review's families; a probe-failed, island-free
+  finish (8 of test2's solves) could be refined the same way at one factorization each.
 
 ### The shape: simpler and harder to break
 

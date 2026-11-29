@@ -5,11 +5,17 @@
 // can feed src2 the same scenarios as 1.26.0 and see a refusal where the slice ends.
 //
 // The subset: species with z (and cRef); materials with a finite ε > 0, ideal statistics, and
-// per species D, mu0, cRef; regions with a material, length, numeric fixedCharge (C/m³), numeric
-// c0 (mol/m³) and grid options; faces between regions with the default links ('equilibrium' or
-// 'blocked' per species, φ 'pinned' with a dipole or step); contacts held at a constant V, each
-// species 'equilibrium' or 'blocked', φ 'bulk', 'neutral', 'pinned' or capacitive (with
-// zeroCharge); bulk reactions A = B, first-order reversible mass action, kf per material.
+// per species D, mu0, cRef, or a conductor ({ conductor: { species, conductivity } }: one carrier,
+// ohmic, no ε, μ° or cRef, φ undefined inside; its regions one cell, with no c0, fixed charge or
+// grid; its contact holds its carrier, with no φ law, 1.x's phi: 'bulk' accepted); regions with a material, length, numeric fixedCharge (C/m³), numeric
+// c0 (mol/m³) and grid options; faces between regions (interfaces: an array by position, or an
+// object keyed 'A|B' by the two regions' names, read left to right; each face's normalised name
+// is that key) with the default links ('equilibrium' or
+// 'blocked' per species, φ 'pinned' with a dipole or step); contacts, each species 'equilibrium'
+// or 'blocked', φ 'bulk', 'neutral', 'pinned' or capacitive (with zeroCharge), each driven at a
+// constant voltage V, by a constant current I (A/m², into the device) or by a source V behind a
+// series resistance R (Ω·m²), at most one by a current; bulk reactions A = B, first-order
+// reversible mass action, kf per material.
 //
 // Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
 import { FARADAY, GAS_CONSTANT } from './constants.js';
@@ -47,6 +53,146 @@ function fields(obj, path, slice, later = []) {
     need(!later.includes(k), `${path}.${k}: not in the 2.0 slice`);
     need(false, `${path}.${k}: not a field here (${slice.join(', ')})`);
   }
+}
+
+// interfaces → per face (f = 0 … nf − 1) its definition and the path its messages name. An array
+// gives them by position (at most nf; a face not given is {}). An object names each face by the
+// regions on its two sides, 'A|B' read left to right (spaces around the bar are trimmed): every
+// region then needs a distinct-enough name for its keys to name one face each, and a key naming no
+// face, naming one in the wrong order, naming two, or naming a face another key names is refused.
+function interfacesByFace(def, regions, nf) {
+  const out = Array.from({ length: nf }, (_, f) => ({ path: `interfaces[${f}]`, def: undefined }));
+  const given = def.interfaces;
+  if (given === undefined) return out;
+  if (Array.isArray(given)) {
+    need(given.length <= nf, `interfaces must be an array of at most ${nf} entries, one per face between regions, or an object keyed 'A|B' by their regions' names`);
+    given.forEach((d, f) => { out[f].def = d; });
+    return out;
+  }
+  need(isObject(given), `interfaces must be an array (one entry per face, in order) or an object keyed 'A|B' by the regions' names`);
+  def.regions.forEach((reg, r) => {
+    need(typeof reg.name === 'string' && reg.name.trim().length > 0, `interfaces is keyed by region names ('A|B'), but regions[${r}] has no name`);
+    need(!reg.name.includes('|'), `regions[${r}].name ${shown(reg.name)} contains '|', which separates the two regions of an interface's key`);
+  });
+  const faceName = (f) => `${regions[f].name.trim()}|${regions[f + 1].name.trim()}`;
+  const names = Array.from({ length: nf }, (_, f) => faceName(f)), by = new Map();
+  names.forEach((x, f) => { out[f].path = `interfaces[${shown(x)}]`; }); // (a face no key names is {})
+  for (const [k, d] of Object.entries(given)) {
+    const path = `interfaces[${shown(k)}]`, parts = k.split('|').map((x) => x.trim());
+    need(parts.length === 2 && parts.every((x) => x.length > 0), `${path}: a face is named 'A|B', by the regions on its two sides`);
+    const name = parts.join('|'), at = names.flatMap((x, f) => (x === name ? [f] : []));
+    if (!at.length) {
+      const reversed = `${parts[1]}|${parts[0]}`;
+      need(!names.includes(reversed), `${path}: names the face '${reversed}' in the wrong order: a face is named left to right, '${reversed}'`);
+      need(false, `${path}: names no face (the faces are ${names.map((x) => `'${x}'`).join(', ')})`);
+    }
+    need(at.length === 1, `${path}: names ${at.length} faces (${at.join(', ')}): regions on more than one face need distinct names to key them`);
+    const f = at[0];
+    need(!by.has(f), `${path}: names face ${f} ('${names[f]}'), which ${by.get(f)} already names`);
+    by.set(f, path);
+    out[f] = { path, def: d };
+  }
+  return out;
+}
+
+// A face's cross-section, read left to right (2.0/stage2/a0-face-design.md §1): k planes P_1 … P_k,
+// each with a name and its fixed charge (C/m²), and k + 1 gaps between the neighbours of edge_L,
+// P_1, …, P_k, edge_R, each with its dipole (V, φ's step across it, right minus left) and a
+// capacitance C (F/m²) or none: a gap with none is thin, φ stepping by its dipole alone. Without
+// planes the face is one unnamed plane, 'face', and dipole or step is its left gap's dipole.
+// → { planes: [{ name, charge }], gaps: [{ dipole, C }] }, C null for a thin gap.
+// The slice computes one structure, k = 1 with thin gaps and no charge on the plane: a pinned
+// face, φ continuous but for the gaps' summed dipole. The rest is refused by name, as planned:
+// adding one is a case in this function and in features.js's face(), not a reshape.
+const PLANNED = {
+  donnan: 'a face with no plane (k = 0: a Donnan face) is planned (2B, beside an ε = 0 side)',
+  multi: (k) => `a face of ${k} planes is planned (2B: Stern, membrane and electrode faces); the slice builds one plane`,
+  charge: 'a charge on a plane (a sheet charge) is planned (A2/2B)',
+  capacitive: 'a capacitive gap is planned (2B: a Stern or membrane capacitance); the slice builds thin gaps, a dipole each',
+  plane: (k) => `a plane's ${k} is planned (2B)`,
+};
+function faceStack(idef, path, dipole) {
+  if (idef.planes === undefined && idef.gaps === undefined) return { planes: [{ name: 'face', charge: 0 }], gaps: [{ dipole, C: null }, { dipole: 0, C: null }] };
+  need(idef.planes === undefined || Array.isArray(idef.planes), `${path}.planes must be an array of planes, left to right`);
+  const given = idef.planes ?? [{ name: 'face' }], k = given.length;
+  need(k > 0, `${path}.planes: ${PLANNED.donnan}`);
+  need(k === 1, `${path}.planes: ${PLANNED.multi(k)}`);
+  const names = new Set();
+  const planes = given.map((p, j) => {
+    const at = `${path}.planes[${j}]`;
+    need(isObject(p), `${at} must be { name, fixedCharge }`);
+    for (const later of ['adsorbates', 'diffuse', 'states', 'isotherm']) need(p[later] === undefined, `${at}.${later}: ${PLANNED.plane(later)}`);
+    fields(p, at, ['name', 'fixedCharge']);
+    need(typeof p.name === 'string' && p.name.length > 0, `${at}.name must be a non-empty string`);
+    need(!names.has(p.name), `${at}.name: '${p.name}' names two planes of this face`);
+    names.add(p.name);
+    const charge = p.fixedCharge === undefined ? 0 : finite(p.fixedCharge, `${at}.fixedCharge`);
+    need(charge === 0, `${at}.fixedCharge: ${PLANNED.charge}`);
+    return { name: p.name, charge };
+  });
+  const gaps = idef.gaps === undefined ? Array.from({ length: k + 1 }, (_, j) => ({ dipole: j === 0 ? dipole : 0 })) : idef.gaps;
+  need(Array.isArray(gaps) && gaps.length === k + 1,
+    `${path}.gaps: a face of ${k} plane${k === 1 ? '' : 's'} has ${k + 1} gaps (edge|${planes.map((p) => p.name).join('|')}|edge), got ${Array.isArray(gaps) ? gaps.length : shown(gaps)}`);
+  return {
+    planes,
+    gaps: gaps.map((g, j) => {
+      const at = `${path}.gaps[${j}]`;
+      need(isObject(g), `${at} must be { dipole, C }`);
+      fields(g, at, ['dipole', 'C']);
+      need(g.C === undefined, `${at}.C: ${PLANNED.capacitive}`);
+      return { dipole: g.dipole === undefined ? 0 : finite(g.dipole, `${at}.dipole`), C: null };
+    }),
+  };
+}
+
+// A face beside a conductor (1.x's): capacitive, with zeroCharge. The metal's plane carries its
+// carrier's level, V_F = μ̄/(zF), not a φ of its own; the electrolyte's plane is its edge node; the
+// gap between them holds C, its displacement toward the electrolyte C·(V_F − zeroCharge −
+// φ_edge), the metal's surface charge (design §1, k = 2: planes metal and edge, three gaps, the
+// middle one C with dipole −zeroCharge, or +zeroCharge with the metal on the right). zeroCharge
+// keeps 1.x's meaning, V_F − φ_edge at zero charge; 2.0's own, an electrode potential against a
+// named reference (design §6), comes later. Refused: two conductors, a 'neutral' face beside one
+// (planned), an alignment (a conductor has no φ to align), the cross-section spelt out.
+function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex) {
+  need(!(matL.conductor && matR.conductor), `${path}: a face between two conductors (neutral) is planned, not built`);
+  for (const k of ['dipole', 'step']) need(idef[k] === undefined, `${path}.${k}: a conductor has no φ, so its face takes no alignment (zeroCharge sets its capacitor)`);
+  need(idef.planes === undefined && idef.gaps === undefined, `${path}: a conductor's face is spelt phi: { type: 'capacitive', C } with zeroCharge`);
+  fields(idef, path, ['phi', 'zeroCharge', 'species', 'reactions'], ['sheetCharge', 'gates', 'diffuse', 'surface']);
+  const phi = idef.phi === undefined ? { type: 'neutral' } : typeof idef.phi === 'string' ? { type: idef.phi } : idef.phi;
+  need(isObject(phi) && (phi.type === 'capacitive' || phi.type === 'neutral'), `${path}.phi: beside a conductor, 'neutral' or { type: 'capacitive', C } (a pinned φ is a contact's)`);
+  need(phi.type === 'capacitive', `${path}.phi: a neutral face beside a conductor is planned, not built; give { type: 'capacitive', C } with zeroCharge`);
+  fields(phi, `${path}.phi`, ['type', 'C']);
+  const C = positive(phi.C, `${path}.phi.C (F/m²)`), zeroCharge = finite(idef.zeroCharge, `${path}.zeroCharge (V_F − φ_edge at zero charge, V)`);
+  const metal = matL.conductor ? 'left' : 'right';
+  need(idef.species === undefined, `${path}.species: nothing crosses a conductor's face but by a reaction`);
+  const planes = metal === 'left' ? [{ name: 'metal', charge: 0 }, { name: 'edge', charge: 0 }] : [{ name: 'edge', charge: 0 }, { name: 'metal', charge: 0 }];
+  const gaps = [{ dipole: 0, C: null }, { dipole: metal === 'left' ? -zeroCharge : zeroCharge, C }, { dipole: 0, C: null }];
+  const n = matL.present.length, links = Array.from({ length: n }, () => 'blocked');
+  const metalMat = metal === 'left' ? matL : matR, other = metal === 'left' ? matR : matL;
+  // reactions across it, Butler–Volmer: each participant on its plane, the conductor's carrier on
+  // the metal's (at activity 1, its level the Fermi level), every other species on the edge's
+  need(idef.reactions === undefined || Array.isArray(idef.reactions), `${path}.reactions must be an array`);
+  const reactions = (idef.reactions ?? []).map((rdef, k) => {
+    const rp = `${path}.reactions[${k}]`;
+    need(isObject(rdef), `${rp} must be an object`);
+    for (const later of ['fixed', 'left', 'right', 'lambda', 'srh', 'vmax', 'K']) need(rdef[later] === undefined, `${rp}.${later}: planned (A2), not built: Butler–Volmer as an equation or nu, with k0 and alpha`);
+    fields(rdef, rp, ['equation', 'nu', 'k0', 'alpha']);
+    const terms = stoichiometry(rdef, rp), where = rdef.equation === undefined ? `${rp}.nu` : `${rp}.equation`;
+    need(new Set(terms.map((t) => t.name)).size === terms.length, `${where}: a participant appears twice; give the net reaction`);
+    const nu = terms.map((t) => {
+      need(speciesIndex.has(t.name), `${where}: '${t.name}' is not a species (fixed participants are planned)`);
+      const i = speciesIndex.get(t.name);
+      const plane = i === metalMat.conductor.species ? 'metal' : other.present[i] ? 'edge' : null;
+      need(plane, `${where}: '${t.name}' is on neither plane: the metal's carrier is '${species[metalMat.conductor.species].name}', and '${other.name}' doesn't hold it`);
+      return { i, nu: t.nu, plane };
+    });
+    need(nu.reduce((q, t) => q + t.nu * species[t.i].z, 0) === 0, `${where}: charge doesn't balance`);
+    need(nu.some((t) => t.plane === 'metal'), `${where}: no electron crosses (the metal's carrier takes no part): not an electrode reaction`);
+    const k0 = positive(rdef.k0, `${rp}.k0 (mol/(m²·s))`), alpha = rdef.alpha === undefined ? 0.5 : finite(rdef.alpha, `${rp}.alpha`);
+    need(alpha >= 0 && alpha <= 1, `${rp}.alpha must be in [0, 1], got ${alpha}`);
+    return { k0, alpha, nu };
+  });
+  return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'conductor', metal, C, zeroCharge, planes, gaps, dipole: NaN, links, reactions };
 }
 
 // 'A = B' or { A: -1, B: 1 }: signed stoichiometry, ν < 0 consumed by the forward reaction.
@@ -111,6 +257,21 @@ export function normalize(def) {
   for (const [name, mat] of Object.entries(def.materials)) {
     const path = `materials.${name}`;
     need(isObject(mat), `${path} must be an object`);
+    if (mat.conductor !== undefined) {
+      // a conductor: one carrier at a conductivity, no ε, μ° or cRef, φ undefined inside (1.x's)
+      fields(mat, path, ['conductor', 'T'], ['statistics']);
+      if (mat.T !== undefined) positive(mat.T, `${path}.T (the temperature its data are for, K)`);
+      need(isObject(mat.conductor), `${path}.conductor must be { species, conductivity }`);
+      fields(mat.conductor, `${path}.conductor`, ['species', 'conductivity']);
+      need(speciesIndex.has(mat.conductor.species), `${path}.conductor.species: unknown species ${shown(mat.conductor.species)}`);
+      const i = speciesIndex.get(mat.conductor.species);
+      need(species[i].z !== 0, `${path}.conductor.species: '${mat.conductor.species}' is neutral; a conductor carries charge`);
+      const present = new Uint8Array(n), D = new Float64Array(n), mu0 = new Float64Array(n), cRef = new Float64Array(n).fill(NaN);
+      present[i] = 1;
+      materialIndex.set(name, materials.length);
+      materials.push({ name, epsr: 0, present, D, mu0, cRef, conductor: { species: i, sigma: positive(mat.conductor.conductivity, `${path}.conductor.conductivity (S/m)`) } });
+      continue;
+    }
     fields(mat, path, ['epsr', 'species', 'T', 'mu0T'], ['conductor', 'statistics']);
     // (the temperatures its data and its μ° are for: 1.x only warns where they differ from the
     // device's, which the slice doesn't, but a bad value is refused as there)
@@ -149,6 +310,11 @@ export function normalize(def) {
     need(materialIndex.has(reg.material), `${path}.material: unknown material ${shown(reg.material)}`);
     const m = materialIndex.get(reg.material), mat = materials[m];
     const length = positive(reg.length, `${path}.length`);
+    if (mat.conductor) {
+      // (nothing is stored inside, so its carrier's level is linear across it: one cell, as 1.x)
+      for (const k of ['fixedCharge', 'c0', 'grid']) need(reg[k] === undefined, `${path}.${k}: a conductor region takes none (its carrier's level is linear across it, one cell)`);
+      return { name: reg.name ?? `region ${r}`, material: m, length, fixedCharge: 0, c0: new Float64Array(n).fill(NaN), cells: [length], conductor: true };
+    }
     need(reg.fixedCharge === undefined || typeof reg.fixedCharge === 'number', `${path}.fixedCharge: a profile is not in the 2.0 slice`);
     const fixedCharge = reg.fixedCharge === undefined ? 0 : finite(reg.fixedCharge, `${path}.fixedCharge`);
     const c0 = new Float64Array(n).fill(NaN);
@@ -182,23 +348,30 @@ export function normalize(def) {
     throw new SliceError(`grid: ${error.message}`);
   }
 
-  // --- faces
+  // --- faces: an array by position, or an object keyed by the two regions' names ('A|B', read
+  // left to right)
   const nf = regions.length - 1;
-  need(def.interfaces === undefined || (Array.isArray(def.interfaces) && def.interfaces.length <= nf),
-    `interfaces must be an array of at most ${nf} entries, one per face between regions`);
+  const named = interfacesByFace(def, regions, nf);
   const faces = [];
   for (let f = 0; f < nf; f++) {
-    const path = `interfaces[${f}]`, idef = def.interfaces?.[f] ?? {};
+    const { path, def: idef = {} } = named[f];
     need(isObject(idef), `${path} must be an object`);
-    fields(idef, path, ['phi', 'dipole', 'step', 'species'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface', 'zeroCharge']);
     const matL = materials[regions[f].material], matR = materials[regions[f + 1].material];
+    if (matL.conductor || matR.conductor) {
+      faces.push(conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex));
+      continue;
+    }
+    fields(idef, path, ['phi', 'dipole', 'step', 'species', 'planes', 'gaps'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface', 'zeroCharge']);
     const phi = idef.phi === undefined ? 'pinned' : idef.phi;
     need(phi === 'pinned' || (isObject(phi) && phi.type === 'pinned' && Object.keys(phi).length === 1),
       `${path}.phi: only 'pinned' is in the 2.0 slice`);
-    const given = ['dipole', 'step'].filter((k) => idef[k] !== undefined);
-    need(given.length <= 1, `${path}: give exactly one alignment, got ${given.join(' and ')}`);
+    const given = ['dipole', 'step', 'gaps'].filter((k) => idef[k] !== undefined);
+    need(given.length <= 1, given.includes('gaps')
+      ? `${path}: dipole and step are a one-plane face's spelling of its gaps' dipole; with gaps given, the dipole is on a gap`
+      : `${path}: give exactly one alignment, got ${given.join(' and ')}`);
     need(given.length === 1 || regions[f].material === regions[f + 1].material,
-      `${path}: an interface between different materials needs an alignment ({ dipole } or { step: { species, value } }); there is no default`);
+      `${path}: an interface between different materials needs an alignment ({ dipole }, { step: { species, value } } or gaps with their dipoles); there is no default`);
+    // the dipole that dipole or step gives a one-plane face (on its left gap)
     let dipole = 0;
     if (idef.dipole !== undefined) dipole = finite(idef.dipole, `${path}.dipole`);
     else if (idef.step !== undefined) {
@@ -211,6 +384,7 @@ export function normalize(def) {
       need(matL.present[i] && matR.present[i], `${path}.step.species: '${st.species}' must be present on both sides`);
       dipole = (finite(st.value, `${path}.step.value`) - (matR.mu0[i] - matL.mu0[i])) / (z * FARADAY);
     }
+    const { planes, gaps } = faceStack(idef, path, dipole);
     const moves = (mat, i) => mat.D[i] > 0;
     const links = species.map((_, i) => (matL.present[i] && matR.present[i] && (moves(matL, i) || moves(matR, i)) ? 'equilibrium' : 'blocked'));
     if (idef.species !== undefined) {
@@ -225,7 +399,8 @@ export function normalize(def) {
         links[i] = type;
       }
     }
-    faces.push({ dipole, links });
+    // structure: what the face is built as (features.js), the one case the slice computes
+    faces.push({ name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'pinned', planes, gaps, dipole: gaps.reduce((a, g) => a + g.dipole, 0), links });
   }
 
   // --- contacts
@@ -235,10 +410,18 @@ export function normalize(def) {
   for (const side of ['left', 'right']) {
     const path = `contacts.${side}`, cdef = def.contacts?.[side] ?? {};
     need(isObject(cdef), `${path} must be an object`);
-    fields(cdef, path, ['V', 'terminal', 'species', 'phi', 'zeroCharge'], ['I', 'R', 'bath']);
+    fields(cdef, path, ['V', 'I', 'R', 'terminal', 'species', 'phi', 'zeroCharge'], ['bath']);
     const reg = regions[side === 'left' ? 0 : regions.length - 1], mat = materials[reg.material];
+    // its drive: held at V (the default), driven by a current I (A/m², positive into the device),
+    // or a source V behind a series resistance R (Ω·m²)
     need(cdef.V === undefined || typeof cdef.V === 'number', `${path}.V: a waveform is not in the 2.0 slice`);
+    need(cdef.I === undefined || typeof cdef.I === 'number', `${path}.I: a waveform is not in the 2.0 slice`);
+    need(cdef.V === undefined || cdef.I === undefined, `${path}: give V (held, or behind R) or I (a held current), not both`);
+    need(cdef.R === undefined || cdef.I === undefined, `${path}.R: a series resistance is behind a voltage source (V and R); with a held current it changes nothing`);
+    const drive = cdef.I !== undefined ? 'I' : cdef.R !== undefined ? 'R' : 'V';
     const V = cdef.V === undefined ? 0 : finite(cdef.V, `${path}.V`);
+    const I = drive === 'I' ? finite(cdef.I, `${path}.I`) : null;
+    const R = drive === 'R' ? positive(cdef.R, `${path}.R (Ω·m²)`) : null;
     let terminal = null;
     if (cdef.terminal !== undefined) {
       need(speciesIndex.has(cdef.terminal), `${path}.terminal: unknown species ${shown(cdef.terminal)}`);
@@ -272,6 +455,15 @@ export function normalize(def) {
     const connected = links.some((l) => l.type !== 'blocked');
     need(terminal === null || links[terminal].type !== 'blocked', `${path}.terminal: '${species[terminal]?.name}' is blocked at this contact; a terminal is a species it connects`);
     need(cdef.zeroCharge === undefined || cdef.phi !== undefined, `${path}.zeroCharge: only a capacitive or pinned φ law takes an alignment`);
+    if (mat.conductor) {
+      // a conductor has no φ: its contact holds its carrier's level alone ('bulk', 1.x's spelling, or none)
+      const p = typeof cdef.phi === 'string' ? cdef.phi : cdef.phi?.type;
+      need(cdef.phi === undefined || p === 'bulk', `${path}.phi: a conductor has no φ to hold; give 'bulk' (1.x's spelling) or none`);
+      need(cdef.zeroCharge === undefined, `${path}.zeroCharge: a conductor's contact has no φ law to align`);
+      need(links.some((l, i) => l.type !== 'blocked' && i === mat.conductor.species), `${path}.species: a conductor's contact holds its carrier, '${species[mat.conductor.species].name}', in equilibrium`);
+      contacts[side] = { side, drive, V, I, R, terminal, links, phi: { type: 'none' } };
+      continue;
+    }
     need(cdef.phi !== undefined || !connected, `${path}.phi: a contact with connected species needs an explicit φ law ('bulk', 'neutral', capacitive or pinned)`);
     const raw = cdef.phi === undefined ? { type: 'neutral' } : typeof cdef.phi === 'string' ? { type: cdef.phi } : cdef.phi;
     need(isObject(raw) && ['bulk', 'neutral', 'pinned', 'capacitive'].includes(raw.type), `${path}.phi.type must be one of bulk, neutral, pinned, capacitive`);
@@ -288,8 +480,14 @@ export function normalize(def) {
       if (reg.fixedCharge !== 0) signs.add(Math.sign(reg.fixedCharge));
       need(signs.size === 2, `${path}.phi: 'bulk' holds the contact neutral, but '${reg.name}' can't be: its charged species and fixed charge all have one sign. Use phi: 'pinned' (with zeroCharge) for a layer of one carrier`);
     }
-    contacts[side] = { side, V, terminal, links, phi };
+    // (a pinned contact passes its displacement current: behind a resistance it charges through it, as
+    // 1.26's gate behind R; a held current there would make its plate's charge, the contact's Gauss
+    // readback, a conserved amount, which no law sums yet)
+    need(drive !== 'I' || connected || phi.type !== 'pinned', `${path}: a held current at a pinned contact charges its plate, whose charge is the contact's Gauss readback, and no conserved-amount law sums one yet (behind a series resistance it's accepted; a capacitive φ law takes a held current)`);
+    need(drive === 'V' || connected || phi.type === 'capacitive' || phi.type === 'pinned', `${path}: driven by ${drive === 'I' ? 'a current' : 'a series resistance'}, but nothing passes it (no connected species, no capacitive plate)`);
+    contacts[side] = { side, drive, V, I, R, terminal, links, phi };
   }
+  need(contacts.left.drive !== 'I' || contacts.right.drive !== 'I', 'contacts: both terminals are driven by a current, so nothing sets the device\'s level: hold one at a voltage (V, or V behind R)');
 
   // --- bulk reactions: first-order reversible mass action, A = B
   need(def.bulkReactions === undefined || Array.isArray(def.bulkReactions), 'bulkReactions must be an array');

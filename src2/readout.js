@@ -1,14 +1,18 @@
 // Readouts of a state, in 1.x's units and node layout: solution(model, state) →
 // { x, region, phi (V), mu: { species: J/mol per node, NaN where absent }, terminals: { name:
 // { V, current, charge } }, supply, amounts, faces, workspace }. Each is evaluated from the same channels
-// and stores as the residual (one assembly at the state). A held level is its hold's drive value;
-// a terminal's current is F·Σ z·(its held boxes' supplies), each supply the held box's completed
+// and stores as the residual (one assembly at the state). A held level is its hold's drive value
+// (at a terminal driven by a current or through a resistance, its level reads the terminal's V,
+// an unknown: a terminal's V is the drive's where held at a voltage, else that unknown's);
+// a terminal's current is F·Σ z·(its held boxes' supplies) (where its voltage is an unknown, its
+// source's rate: I, or (V_app − V)/R; at a steady state of two terminals the other's is minus that),
+// each supply the held box's completed
 // balance (its readback, ws.R: every channel at the box; at a steady state its storage doesn't
 // change), positive into the device (conduction; a steady state's displacement current is zero);
 // a stepped state includes the accepted time formula’s supply and displacement currents;
 // its charge is F·Q_t (C/m², its plate stores and its boxes' Gauss readbacks). supply lists each
 // hold's readback: { key, terminal, kind: 'supply' (mol/(m²·s)) | 'charge' (mol/m²), value };
-// amounts, each stretch's total (mol/m²); faces, each interior face's ties: { face, kind: 'flux'
+// amounts, each stretch's total (mol/m²); faces, each interior face's ties: { face, name, kind: 'flux'
 // (a linked species' flux from the face's left side to its right, mol/(m²·s)) | 'D' (the
 // displacement across a pinned φ, C/m²), species (its name, or null), value, by }, by 'multiplier'
 // (a tie kept as an unknown: its value), 'readback' (a shared tie at a steady or initial state:
@@ -17,11 +21,11 @@
 import { FARADAY } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
-import { tieReadback } from './ties.js';
+import { tieReadback, sharedEntries } from './ties.js';
 
 export function solution(model, state) {
   const L = model.layout, { spec } = model, { grid, species } = spec;
-  const Vhat = state.driveSample ?? Float64Array.from(model.terminals, (t) => (state.controls?.V?.[t.name] ?? t.V) / model.VT);
+  const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
   const ws = evaluate(model, state.u, state.uLo, Vhat, workspace(model));
   const phi = new Array(grid.nNodes).fill(NaN);
   const mu = Object.fromEntries(species.map((sp) => [sp.name, new Array(grid.nNodes).fill(NaN)]));
@@ -31,17 +35,16 @@ export function solution(model, state) {
     else if (L.kind[s] === 'level') mu[species[L.species[s]].name][g] = (state.u[s] + state.uLo[s]) * model.RT;
   }
   // (a shared tie's removed side reads its kept one's: a level as it is, φ̂ with its offset)
-  for (const t of model.sharedTies ?? []) {
-    const keep = L.slotOf.get(t.keep), node = (k) => +/@(\d+)/.exec(k)[1];
-    if (keep === undefined) continue;
-    const v = state.u[keep] + state.uLo[keep];
-    if (t.kind === 'phi') phi[node(t.alias)] = (v + t.offset) * model.VT;
-    else mu[species[t.species].name][node(t.alias)] = v * model.RT;
+  for (const fc of L.faces) for (const e of fc.unknowns) {
+    if (e.tie !== 'shared' || e.aliasNode === null) continue;
+    const v = state.u[e.slot] + state.uLo[e.slot];
+    if (e.kind === 'phi') phi[e.aliasNode] = (v + e.offset) * model.VT;
+    else mu[species[e.species].name][e.aliasNode] = v * model.RT;
   }
   const acc = new Float64Array(2);
   for (const h of L.holds) {
     if (h.neutral) continue;
-    const rb = L.readbacks[h.readback], value = affine(h.level, null, null, Vhat, acc);
+    const rb = L.readbacks[h.readback], value = affine(h.level, state.u, state.uLo, Vhat, acc); // (a current-driven terminal's level reads its V)
     if (h.kind === 'phi') phi[rb.node] = value * model.VT;
     else mu[species[rb.species].name][rb.node] = value * model.RT;
   }
@@ -51,23 +54,35 @@ export function solution(model, state) {
     if (rb.kind === 'supply') current[rb.terminal] += FARADAY * rb.gauge * value;
     return { key: rb.key, terminal: model.terminals[rb.terminal].name, kind: rb.kind, value };
   });
-  const terminals = Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: Vhat[k] * model.VT, current: current[k], ...state.terminals?.[t.name], charge: FARADAY * ws.Q[k] }]));
-  const faces = [];
+  // a terminal whose voltage is an unknown: its current is its source's rate, exactly what the drive
+  // passes (I, or (V_app − V)/R), not the supplies' sum, which carries their roundings (a diode
+  // behind 1e30 Ω·m² read +4.8e-16 A/m² at one terminal and +2.7e-15 at the other for 5e-31). At a
+  // steady state with two terminals, the other's is minus it: Kirchhoff, exact there (no charge
+  // accumulates), where its supplies' sum read −3.6e-26 for −5e-31.
+  const sourced = new Uint8Array(model.terminals.length);
   for (const c of L.channels) {
-    const f = /^face:(\d+)$/.exec(c.record)?.[1];
-    if (f === undefined || c.slot < 0 || c.law) continue;
-    const value = state.u[c.slot] + state.uLo[c.slot], D = c.carries !== 'species';
-    faces.push({ face: +f, kind: D ? 'D' : 'flux', species: D ? null : species[L.species[c.rows[0]]].name, value: D ? FARADAY * value : value, by: 'multiplier' });
+    for (const e of c.ends) {
+      const t = L.terminalSlot.indexOf(e.row);
+      if (t >= 0 && c.readback.length === 0) { current[t] = FARADAY * e.nu * (c.slot >= 0 ? state.u[c.slot] + state.uLo[c.slot] : ws.rate[c.index]); sourced[t] = 1; }
+    }
   }
-  if (model.sharedTies?.length) {
-    const stepped = state.status === 'stepped' && state.ties?.length === model.sharedTies.length;
-    const read = stepped ? null : tieReadback(model, ws);
-    model.sharedTies.forEach((t, j) => {
-      const value = stepped ? state.ties[j] : read[j].value, D = t.kind === 'phi';
-      faces.push({ face: t.face, kind: D ? 'D' : 'flux', species: D ? null : species[t.species].name, value: D ? FARADAY * value : value, by: stepped ? 'step' : 'readback' });
-    });
+  if (state.status === 'steady' && model.terminals.length === 2 && sourced[0] + sourced[1] === 1) current[sourced[0] ? 1 : 0] = -current[sourced[0] ? 0 : 1];
+  // a terminal's V: the drive's where held, else its unknown (a current's, or behind its resistance)
+  const Vof = (k) => (L.terminalSlot[k] >= 0 ? (state.u[L.terminalSlot[k]] + state.uLo[L.terminalSlot[k]]) : Vhat[k]) * model.VT;
+  const terminals = Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: Vof(k), current: current[k], ...state.terminals?.[t.name], charge: FARADAY * ws.Q[k] }]));
+  // each face's ties, from its typed list (layout.js): a multiplier's value, or a shared tie's
+  // reading (the steady readback, or a stepped state's step reading, state.ties in list order)
+  const shared = sharedEntries(L), stepped = state.status === 'stepped' && state.ties?.length === shared.length;
+  const read = shared.length && !stepped ? tieReadback(model, ws) : null;
+  let j = 0;
+  const faces = [];
+  for (const fc of L.faces) for (const e of fc.unknowns) {
+    const D = e.kind === 'D' || e.kind === 'phi';
+    let value, by;
+    if (e.tie === 'multiplier') { value = state.u[e.slot] + state.uLo[e.slot]; by = 'multiplier'; }
+    else { value = stepped ? state.ties[j] : read[j].value; by = stepped ? 'step' : 'readback'; j++; }
+    faces.push({ face: fc.index, name: fc.name, kind: D ? 'D' : 'flux', species: D ? null : species[e.species].name, value: D ? FARADAY * value : value, by });
   }
-  faces.sort((a, b) => a.face - b.face || (a.kind === 'D' ? -1 : 0) - (b.kind === 'D' ? -1 : 0) || spec.species.findIndex((sp) => sp.name === a.species) - spec.species.findIndex((sp) => sp.name === b.species));
   return {
     x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces,
     amounts: stateFacts(L, model.facts, ws).amounts.slice(0, model.facts.ns), workspace: ws,
