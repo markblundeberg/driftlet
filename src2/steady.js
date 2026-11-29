@@ -118,34 +118,34 @@ function lawSlopes(laws, ws) {
 const vhat = (model, controls) => Float64Array.from(model.terminals, (t) => (controls.V?.[t.name] ?? t.V) / model.VT);
 
 // Each row's tolerance: rtol of its contributions' magnitudes plus atolRT thermal units of its
-// sensitivity. No row has a zero floor: a row with neither (a balance fed only by an ideal link's
-// multiplier, an immobile node at a face, its flux 0 at the solution) is known as well as that
-// multiplier is, which its partner rows fix: it borrows their floor, per unit of ν (the flux N
-// enters row r as −ν_r·N, and a partner q resolves N to floor_q/|ν_q|; the tightest partner
-// decides). Where no partner has a floor either (two immobile nodes joined by a face), the
-// smallest any row has (the cold review's finding 4: a zero floor passes no relative test). The
+// sensitivity, and never less than its multipliers are resolved to. A balance fed by an ideal
+// link's multiplier (an immobile node at a face, its flux N 0 at the solution) is known only as
+// well as N is, and its partner rows fix N: a partner q resolves it to floor_q/|ν_q|, so row r,
+// where N enters as −ν_r·N, has at least |ν_r|·floor_q/|ν_q| from its tightest partner. Its own
+// floor alone would ask N to vanish against itself (rtol·|N|: 1.8e-60 against an N of 1.8e-49 that
+// the linear solve resolves to 1e-51, a fuzz device refused for it), or be exactly zero (the cold
+// review's finding 4: a zero floor passes no relative test). Where no partner has a floor either
+// (two immobile nodes joined by a face), the smallest any row has; no row's floor is zero. The
 // linear solve takes these floors as its per-row atol, so its ok means "within Newton's own test"
 // row by row; its own floor (2ε of a row's undifferenced terms) covers only the rounding of the
 // linear system's terms, which for a row of one multiplier at 0 is no floor at all.
 export function floors(L, ws, opts, out) {
-  const own = out;
+  const own = new Float64Array(L.n);
   for (let r = 0; r < L.n; r++) own[r] = opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r];
   const lent = new Float64Array(L.n).fill(Infinity);
   for (const c of L.channels) {
     if (c.slot < 0 || c.law || c.rows.length < 2) continue;
     for (let j = 0; j < c.rows.length; j++) {
-      const r = c.rows[j];
-      if (own[r] > 0) continue;
       for (let q = 0; q < c.rows.length; q++) {
-        if (q !== j && own[c.rows[q]] > 0) lent[r] = Math.min(lent[r], (Math.abs(c.nu[j]) * own[c.rows[q]]) / Math.abs(c.nu[q]));
+        if (q !== j && own[c.rows[q]] > 0) lent[c.rows[j]] = Math.min(lent[c.rows[j]], (Math.abs(c.nu[j]) * own[c.rows[q]]) / Math.abs(c.nu[q]));
       }
     }
   }
   let least = Infinity;
   for (let r = 0; r < L.n; r++) if (own[r] > 0 && own[r] < least) least = own[r];
   for (let r = 0; r < L.n; r++) {
-    if (own[r] > 0) continue;
-    out[r] = Number.isFinite(lent[r]) ? lent[r] : Number.isFinite(least) ? least : Number.MIN_VALUE;
+    out[r] = Number.isFinite(lent[r]) ? Math.max(own[r], lent[r]) : own[r];
+    if (!(out[r] > 0)) out[r] = Number.isFinite(least) ? least : Number.MIN_VALUE;
   }
   return out;
 }

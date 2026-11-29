@@ -161,8 +161,20 @@ test('10b. no row has a zero floor: a balance fed only by a face\'s flux borrows
   assert.ok(out.every((v) => v > 0), 'every floor positive');
   // the immobile node at the a | b face: only the face's flux slot reaches its row
   const face = L.channels.find((c) => c.id === 'faceN@1:0'), [lRow, rRow] = face.rows;
-  assert.equal(opts.rtol * ws.scale[lRow] + opts.atolRT * ws.rowJ[lRow], 0, 'its own floor is zero');
-  assert.equal(out[lRow], opts.rtol * ws.scale[rRow] + opts.atolRT * ws.rowJ[rRow], 'it borrows the mobile side\'s');
+  const own = opts.rtol * ws.scale[lRow] + opts.atolRT * ws.rowJ[lRow], partner = opts.rtol * ws.scale[rRow] + opts.atolRT * ws.rowJ[rRow];
+  assert.ok(own < 1e-12 * partner, `its own floor is nothing (rtol of its flux's dust): ${own} beside ${partner}`);
+  assert.equal(out[lRow], partner, 'it borrows the mobile side\'s');
+});
+
+test('10c. a row is floored at least where its multiplier is resolved: an immobile node across a face from a mobile one', async () => {
+  // the slice review's charged fuzz, seed 7, trial 22: three species, s1 and s2 immobile in a,
+  // a | b with a face linking them. The balance of s1 at a's first node holds only the face's flux
+  // N, so its own floor was rtol·|N| (1.8e-60 against N 1.8e-49, which the linear solve resolves to
+  // 1e-51), and the solve stalled at iteration 2. The partner's floor resolves N; with it, it solves.
+  const def = JSON.parse((await import('node:fs')).readFileSync(new URL('./fixtures/settle-fuzz-charged-22.json', import.meta.url), 'utf8'));
+  const { model, result } = steady(def);
+  const { left, right } = solution(model, result.state).terminals;
+  assert.ok(Math.abs(left.current + right.current) <= 1e-9 * Math.max(Math.abs(left.current), 1e-30), `${left.current}, ${right.current}`);
 });
 
 test('a step too small to show a contraction is a stall: the charged well at B = 100 refuses by name, not by overflowing', () => {
