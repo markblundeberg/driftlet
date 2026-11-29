@@ -78,7 +78,9 @@
 // ok: the trace reached `to` or returned to the start's drive with every count explained.
 // Otherwise reason says why (maxSteps, the step's floor and its last reason, a mismatch), and
 // the points traced so far are returned. What ok does not promise: a fold or Hopf narrower than
-// the guards see, or a pair the marks never list (stability returns its leading modes only; a
+// the guards see (without marks, an S small in V and in the state alike: one 20 mV wide whose legs
+// differ by 0.1 thermal units is stepped over with ok; with marks its fold's mode steers the step
+// to it; `step` below the narrowest feature wanted is the user's lever), or a pair the marks never list (stability returns its leading modes only; a
 // mode beyond them, or one it skips, is not seen), and a symmetry-breaking branch point (it
 // changes the count with no event: a mismatch, not located).
 //
