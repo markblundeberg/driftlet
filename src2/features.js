@@ -184,6 +184,7 @@ function face(spec, f) {
   const { grid, faces, species, VT } = spec;
   // one case per structure the definition admits (definition.js faceStack); the slice's one is
   // 'pinned': one plane, thin gaps, φ̂ tied across with their summed dipole, each linked level tied
+  if (faces[f].structure === 'conductor') return conductorFace(spec, f);
   if (faces[f].structure !== 'pinned') throw new RangeError(`face ${faces[f].name}: no builder for a ${faces[f].structure} face`);
   const L = grid.regionEnd[f], R = grid.regionStart[f + 1], block = `f${f}`, plane = [faces[f].planes[0].name];
   const unknowns = [{ key: key.faceD(f), block, kind: 'D', gauge: 0 }];
@@ -201,6 +202,25 @@ function face(spec, f) {
   });
   const { name, structure, planes, gaps } = faces[f];
   return { id: `face:${f}`, unknowns, channels, stores: [], holds: [], ties, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
+}
+
+// A face beside a conductor (definition.js conductorFace): the metal's surface charge is its
+// carrier's excess at the metal's edge node, a store on that node's balance, booked as charge in
+// the electrolyte edge's Gauss row: n = C·V_T/(z²F)·(η − zφ̂_edge − z·zeroCharge/V_T), its charge
+// z·n = σ_M/F, σ_M = C·(V_F − zeroCharge − φ_edge) with V_F = V_T·η/z. Its input reads the edge's
+// φ̂ with −z times the level's weight (the Maxwell relation), and zeroCharge is the carrier's
+// reference's (refs). The face then has no unknown of its own.
+function conductorFace(spec, f) {
+  const { grid, faces, materials, regions, VT } = spec, face = faces[f];
+  const L = grid.regionEnd[f], R = grid.regionStart[f + 1];
+  const [M, E] = face.metal === 'left' ? [L, R] : [R, L];
+  const mat = materials[regions[face.metal === 'left' ? f : f + 1].material], i = mat.conductor.species, z = spec.species[i].z;
+  const stores = [{
+    id: `surface@${f}`, of: 'species', row: key.eta(M, i), gauss: key.phi(E), box: M, measure: 1, law: linear, params: [(face.C * VT) / (z * z * FARADAY)], seed: NaN,
+    inputs: [affine([[key.eta(M, i), 1], [key.phi(E), -z]], (-z * face.zeroCharge) / VT, [], [[i, -1]])],
+  }];
+  const { name, structure, planes, gaps } = face;
+  return { id: `face:${f}`, unknowns: [], channels: [], stores, holds: [], ties: [], face: { index: f, name, structure, planes, gaps, block: `f${f}`, unknowns: [] } };
 }
 
 // A contact: its outside phase's levels, a rigid ladder slid by the terminal voltage. Each

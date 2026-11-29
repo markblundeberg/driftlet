@@ -145,6 +145,32 @@ function faceStack(idef, path, dipole) {
   };
 }
 
+// A face beside a conductor (1.x's): capacitive, with zeroCharge. The metal's plane carries its
+// carrier's level, V_F = μ̄/(zF), not a φ of its own; the electrolyte's plane is its edge node; the
+// gap between them holds C, its displacement toward the electrolyte C·(V_F − zeroCharge −
+// φ_edge), the metal's surface charge (design §1, k = 2: planes metal and edge, three gaps, the
+// middle one C with dipole −zeroCharge, or +zeroCharge with the metal on the right). zeroCharge
+// keeps 1.x's meaning, V_F − φ_edge at zero charge; 2.0's own, an electrode potential against a
+// named reference (design §6), comes later. Refused: two conductors, a 'neutral' face beside one
+// (planned), an alignment (a conductor has no φ to align), the cross-section spelt out.
+function conductorFace(idef, path, f, matL, matR, regions) {
+  need(!(matL.conductor && matR.conductor), `${path}: a face between two conductors (neutral) is planned, not built`);
+  for (const k of ['dipole', 'step']) need(idef[k] === undefined, `${path}.${k}: a conductor has no φ, so its face takes no alignment (zeroCharge sets its capacitor)`);
+  need(idef.planes === undefined && idef.gaps === undefined, `${path}: a conductor's face is spelt phi: { type: 'capacitive', C } with zeroCharge`);
+  fields(idef, path, ['phi', 'zeroCharge', 'species'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface']);
+  const phi = idef.phi === undefined ? { type: 'neutral' } : typeof idef.phi === 'string' ? { type: idef.phi } : idef.phi;
+  need(isObject(phi) && (phi.type === 'capacitive' || phi.type === 'neutral'), `${path}.phi: beside a conductor, 'neutral' or { type: 'capacitive', C } (a pinned φ is a contact's)`);
+  need(phi.type === 'capacitive', `${path}.phi: a neutral face beside a conductor is planned, not built; give { type: 'capacitive', C } with zeroCharge`);
+  fields(phi, `${path}.phi`, ['type', 'C']);
+  const C = positive(phi.C, `${path}.phi.C (F/m²)`), zeroCharge = finite(idef.zeroCharge, `${path}.zeroCharge (V_F − φ_edge at zero charge, V)`);
+  const metal = matL.conductor ? 'left' : 'right';
+  need(idef.species === undefined, `${path}.species: nothing crosses a conductor's face but by a reaction`);
+  const planes = metal === 'left' ? [{ name: 'metal', charge: 0 }, { name: 'edge', charge: 0 }] : [{ name: 'edge', charge: 0 }, { name: 'metal', charge: 0 }];
+  const gaps = [{ dipole: 0, C: null }, { dipole: metal === 'left' ? -zeroCharge : zeroCharge, C }, { dipole: 0, C: null }];
+  const n = matL.present.length, links = Array.from({ length: n }, () => 'blocked');
+  return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'conductor', metal, C, zeroCharge, planes, gaps, dipole: NaN, links };
+}
+
 // 'A = B' or { A: -1, B: 1 }: signed stoichiometry, ν < 0 consumed by the forward reaction.
 function stoichiometry(rdef, path) {
   need((rdef.nu === undefined) !== (rdef.equation === undefined), `${path}: give the reaction as nu or as an equation, one of them`);
@@ -306,9 +332,12 @@ export function normalize(def) {
   for (let f = 0; f < nf; f++) {
     const { path, def: idef = {} } = named[f];
     need(isObject(idef), `${path} must be an object`);
-    fields(idef, path, ['phi', 'dipole', 'step', 'species', 'planes', 'gaps'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface', 'zeroCharge']);
     const matL = materials[regions[f].material], matR = materials[regions[f + 1].material];
-    need(!matL.conductor && !matR.conductor, `${path}: a face beside a conductor is not built yet`);
+    if (matL.conductor || matR.conductor) {
+      faces.push(conductorFace(idef, path, f, matL, matR, regions));
+      continue;
+    }
+    fields(idef, path, ['phi', 'dipole', 'step', 'species', 'planes', 'gaps'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface', 'zeroCharge']);
     const phi = idef.phi === undefined ? 'pinned' : idef.phi;
     need(phi === 'pinned' || (isObject(phi) && phi.type === 'pinned' && Object.keys(phi).length === 1),
       `${path}.phi: only 'pinned' is in the 2.0 slice`);
