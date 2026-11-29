@@ -27,7 +27,9 @@
 //                           central differences in a well-conditioned regime; the assembled J·v
 //                           (the operator's exact action) against central differences of F, M·v
 //                           against those of the storage S, and the readbacks' Jr·v, Mr·v and the
-//                           terminals' charge Mq·v against those of R, SR and Q.
+//                           terminals' charge Mq·v against those of R, SR and Q; and ∂/∂V̂_t of each
+//                           of F, R, S, SR and Q (the stencils' drive parts and drive-only twins,
+//                           assemble.js driveDerivative) against central differences in V̂_t.
 //   storage(model)          every species store: its amount rises with its own level (∂n/∂η > 0,
 //                           the storage half of the second law: M positive on the levels), and
 //                           falls with its box's φ̂ by exactly its booked charge, ∂n/∂φ̂ = −z·∂n/∂η
@@ -58,7 +60,7 @@
 //
 // Random states: levels and φ̂ uniform in ±span thermal units, terminal V̂ likewise, from a fixed
 // seed. A violation names the record and channel or row, and the numbers.
-import { evaluate, evaluateLaws, workspace, affine } from './assemble.js';
+import { evaluate, evaluateLaws, workspace, affine, driveDerivative } from './assemble.js';
 import { compile } from './compile.js';
 import { compileOperator } from './operator.js';
 
@@ -344,6 +346,32 @@ export function derivatives(model, { samples = 16, seed = 4, span = 4, h = 1e-6 
     for (let t = 0; t < L.terminals.length; t++) {
       const fd = (P.Q[t] - Mi.Q[t]) / (2 * h), size = ws.coefMq.reduce((x, y) => x + Math.abs(y), 0) + Math.abs(ws.Q[t]);
       if (!(Math.abs(fd - Mqv[t]) <= 1e-6 * size + Number.MIN_VALUE)) out.push({ check: 'Mq·v', terminal: model.terminals[t].name, action: Mqv[t], difference: fd });
+    }
+    // ∂/∂V̂_t of every row, storage, readback and terminal charge (the drive parts of the stencils
+    // and their drive-only twins) against central differences in that terminal's V̂ alone
+    for (let t = 0; t < L.terminals.length; t++) {
+      const up = Vhat.slice(), down = Vhat.slice();
+      up[t] += h; down[t] -= h;
+      const Pv = evaluate(model, u, uLo, up, workspace(model)), Mv2 = evaluate(model, u, uLo, down, workspace(model));
+      const name = model.terminals[t].name;
+      const sizeOf = (list, coef) => list.reduce((x, j, q) => x + Math.abs(coef[q]) * (j.drive ? j.drive.weights.reduce((y, w) => y + Math.abs(w), 0) : 0), 0);
+      const checks = [
+        ['F', 'F', L.n, (r) => 1e-6 * (ws.rowJ[r] + sizeOf(L.stencils.JV, ws.coefJV)) + 1e-9 * ws.scale[r]],
+        ['R', 'R', H, (q) => 1e-6 * (ws.rowJr[q] + sizeOf(L.stencils.JrV, ws.coefJrV)) + 1e-9 * ws.scaleR[q]],
+        ['S', 'S', L.n, (r) => 1e-6 * Math.abs(ws.S[r]) * 3],
+        ['SR', 'SR', H, (q) => 1e-6 * Math.abs(ws.SR[q]) * 3],
+        ['Q', 'Q', L.terminals.length, (q) => 1e-6 * (ws.coefMq.reduce((x, y) => x + Math.abs(y), 0) + sizeOf(L.stencils.MqV, ws.coefMqV) + Math.abs(ws.Q[q]))],
+      ];
+      for (const [which, field, size, tol] of checks) {
+        const d = driveDerivative(model, ws, which, t, new Float64Array(size));
+        for (let r = 0; r < size; r++) {
+          const fd = (Pv[field][r] - Mv2[field][r]) / (2 * h);
+          if (!(Math.abs(fd - d[r]) <= tol(r) + Number.MIN_VALUE)) {
+            const row = which === 'F' || which === 'S' ? L.keys[r] : which === 'Q' ? model.terminals[r].name : L.readbacks[r].key;
+            out.push({ check: `∂${which}/∂V̂ ${name}`, row, stencil: d[r], difference: fd });
+          }
+        }
+      }
     }
   }
   return out;

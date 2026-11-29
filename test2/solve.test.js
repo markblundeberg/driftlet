@@ -105,6 +105,33 @@ test('the same chain with xtol: Infinity checks the rows alone, and reports no f
   assert.ok(report.backward <= 1e-13);
 });
 
+test('correction: the factor\'s last correction at the returned iterate, its error component by component; NaN where none was measured', () => {
+  // The stiff chain with a leak 1e-12 of its edges: the factor alone is off, refinement fixes it.
+  // At every step budget the correction handed back is the iterate's error, exact − x, to the
+  // factor's own contraction (its next iterate's error), component by component: a caller can
+  // bound a functional of x by the same functional of |d| (src2/impedance.js reads each current so).
+  const n = 9, g = 1e12 + 0.1, leak = 0.0333, { plan, slopes, A } = stiffChain(n, g, leak);
+  const rhs = Float64Array.from({ length: n }, (_, i) => leak * 40 + (i === 0 ? -1 : i === n - 1 ? 1 : 0));
+  const exact = X.solve(A, Array.from(rhs, X.fromDouble));
+  for (const maxSteps of [0, 1, 2]) {
+    const op = plan.bind({ J: slopes }), d = zeros(n);
+    const report = op.solve(rhs, zeros(n), { maxSteps, correction: d });
+    const error = Array.from(report.x, (v, k) => X.toDouble(X.sub(exact[k], X.fromDouble(v))));
+    const big = maxAbs(error);
+    for (let k = 0; k < n; k++) assert.ok(Math.abs(d[k] - error[k]) <= 0.2 * big + 1e-300, `${maxSteps} steps, slot ${k}: correction ${d[k]} for an error ${error[k]}`);
+    assert.ok(maxAbs(d) > 0 || big === 0);
+  }
+  // a complex right-hand side on a real operator: both parts
+  const op = plan.bind({ J: slopes }), d = pair(n), x = pair(n);
+  op.solve({ re: rhs, im: rhs.map((v) => -2 * v) }, x, { correction: d });
+  assert.ok(d.im.every((v, k) => Math.abs(v + 2 * d.re[k]) <= 1e-12 * Math.abs(v)) && maxAbs(d.im) > 0, 'the imaginary part is the real part\'s, doubled and negated');
+  // with xtol: Infinity and the rows passing, no correction was computed: NaN, not a stale vector
+  const none = zeros(n).fill(7);
+  const r = plan.bind({ J: slopes }).solve(rhs, zeros(n), { xtol: Infinity, rtol: 1e-10, correction: none });
+  assert.equal(r.ok, true);
+  assert.ok(none.every(Number.isNaN), 'NaN where nothing was measured');
+});
+
 test('generic drops of a few ulps at a level of 40 (no double vector satisfies the rows)', () => {
   // the suite's chain with drops k²·u/3: its correctly rounded solution fails the rows by 3e-3,
   // so only a (hi, lo) iterate meets rtol 1e-13

@@ -37,9 +37,16 @@
 // (assemble.js), indexed by each channel's and store's `index` and slope `offset`.
 //
 // Stencil sources: the coefficient of stencil j is mult[j]·slopes[src[j]], or mult[j] where
-// src[j] < 0. slopes holds every channel input slope, then every store input slope. J and M
-// scatter onto solved rows (the operator's); Jr and Mr onto readback rows (index h for row n + h);
-// Mq onto terminals: ∂Q_t, the terminal's charge (its plate stores and its boxes' Gauss readbacks).
+// src[j] < 0 (M and Mr have no mult: 1). slopes holds every channel input slope, then every store
+// input slope. J and M scatter onto solved rows (the operator's); Jr and Mr onto readback rows
+// (index h for row n + h); Mq onto terminals: ∂Q_t, the terminal's charge (its plate stores and its
+// boxes' Gauss readbacks). A stencil whose input reads a terminal's voltage (a held level, a
+// plate's V) carries that part too, drive: a form over terminal indices, so its derivative is
+// coef·(form·δx + drive·δV̂) with δV̂ = δV/V_T; an input reading the drive alone has its stencil
+// in the family's twin, JV, MV, JrV, MrV, MqV ({ scatter, drive }, the same sources). Together
+// they are ∂/∂V̂ of every residual row, storage, readback and terminal charge (the probe's
+// derivatives checks them against differences in V̂): the drive enters a small signal through the
+// held levels' values, never through a multiplier.
 import { form } from './forms.js';
 import { leftNullSpace } from './integer.js';
 
@@ -396,29 +403,51 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
   }
 
   // --- the operator's stencils, from the compiled terms (rule 3)
+  // Each family is a list of { scatter, form } with a source and multiplier per entry. An input
+  // that reads a terminal's voltage (a held level substituted, a plate's V) keeps that part on its
+  // stencil as drive (a form over terminal indices: ∂input/∂V̂_t), so ∂/∂V̂ comes from the same
+  // terms as ∂/∂x, and a readback can evaluate coef·(form·δx + drive·δV̂) in one compensated sum
+  // (the difference of a level and the held level beside it keeps its digits). An input that reads
+  // only the drive, no slot, has no place in the operator: its stencil goes into the family's
+  // drive-only twin (JV, MV, JrV, MrV, MqV, each { scatter, drive }).
   const J = [], srcJ = [], multJ = [], M = [], srcM = [];
   const Jr = [], srcJr = [], multJr = [], Mr = [], srcMr = [], Mq = [], srcMq = [], multMq = [];
+  const JV = [], srcJV = [], multJV = [], MV = [], srcMV = [];
+  const JrV = [], srcJrV = [], multJrV = [], MrV = [], srcMrV = [], MqV = [], srcMqV = [], multMqV = [];
   const unit = (s) => form([s], [1]);
+  const driveOf = (x) => (x.drive?.length ? form(x.drive.map(([t]) => t), x.drive.map(([, w]) => w)) : null);
+  // one input's stencil into a family (list, src, mult) or, reading the drive alone, its twin
+  const put = (fam, twin, scatter, x, src, mult) => {
+    const d = driveOf(x);
+    if (x.form.slots.length) {
+      fam[0].push(d ? { scatter, form: x.form, drive: d } : { scatter, form: x.form }); fam[1].push(src); fam[2]?.push(mult);
+    } else if (d) {
+      twin[0].push({ scatter, drive: d }); twin[1].push(src); twin[2]?.push(mult);
+    }
+  };
+  const fJ = [J, srcJ, multJ], fJV = [JV, srcJV, multJV], fJr = [Jr, srcJr, multJr], fJrV = [JrV, srcJrV, multJrV];
+  const fM = [M, srcM], fMV = [MV, srcMV], fMr = [Mr, srcMr], fMrV = [MrV, srcMrV], fMq = [Mq, srcMq, multMq], fMqV = [MqV, srcMqV, multMqV];
   // a scatter over extended rows, split into the solved part and the readback part
   const split = (pairs) => {
     const a = pairs.filter(([r]) => r < n), b = pairs.filter(([r]) => r >= n);
     return [a.length ? form(a.map(([r]) => r), a.map(([, w]) => w)) : null, b.length ? form(b.map(([r]) => r - n), b.map(([, w]) => w)) : null];
   };
-  const emit = (pairs, f, src, mult) => {
+  const emit = (pairs, x, src, mult) => {
     const [a, b] = split(pairs);
-    if (a) { J.push({ scatter: a, form: f }); srcJ.push(src); multJ.push(mult); }
-    if (b) { Jr.push({ scatter: b, form: f }); srcJr.push(src); multJr.push(mult); }
+    if (a) put(fJ, fJV, a, x, src, mult);
+    if (b) put(fJr, fJrV, b, x, src, mult);
   };
+  const slotInput = (s) => ({ form: unit(s), drive: [] });
   for (const c of channels) {
     const pairs = c.ends.map(({ row, nu }) => [row, -nu]); // F = −Σ ν·rate
     if (c.slot >= 0) {
-      emit(pairs, unit(c.slot), -1, 1);
+      emit(pairs, slotInput(c.slot), -1, 1);
       if (c.law) {
-        J.push({ scatter: unit(c.slot), form: unit(c.slot) }); srcJ.push(-1); multJ.push(1);
-        c.inputs.forEach((x, k) => { if (x.form.slots.length) { J.push({ scatter: unit(c.slot), form: x.form }); srcJ.push(c.offset + k); multJ.push(-1); } });
+        put(fJ, fJV, unit(c.slot), slotInput(c.slot), -1, 1);
+        c.inputs.forEach((x, k) => put(fJ, fJV, unit(c.slot), x, c.offset + k, -1));
       }
     } else {
-      c.inputs.forEach((x, k) => { if (x.form.slots.length) emit(pairs, x.form, c.offset + k, 1); });
+      c.inputs.forEach((x, k) => emit(pairs, x, c.offset + k, 1));
     }
   }
   const chargeBox = new Map(); // Gauss row (solved or readback) → stores holding charge there
@@ -426,34 +455,35 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
     if (st.gauss >= 0 && st.charge !== 0) {
       if (!chargeBox.has(st.gauss)) chargeBox.set(st.gauss, []);
       chargeBox.get(st.gauss).push(st);
-      st.inputs.forEach((x, k) => { if (x.form.slots.length) emit([[st.gauss, -st.charge]], x.form, st.offset + k, 1); });
+      st.inputs.forEach((x, k) => emit([[st.gauss, -st.charge]], x, st.offset + k, 1));
     }
     if (st.row >= 0) {
       st.inputs.forEach((x, k) => {
-        if (!x.form.slots.length) return;
-        if (st.row < n) { M.push({ scatter: unit(st.row), form: x.form }); srcM.push(st.offset + k); } else { Mr.push({ scatter: unit(st.row - n), form: x.form }); srcMr.push(st.offset + k); }
+        if (st.row < n) put(fM, fMV, unit(st.row), x, st.offset + k); else put(fMr, fMrV, unit(st.row - n), x, st.offset + k);
       });
     }
-    if (st.terminal >= 0) st.inputs.forEach((x, k) => { if (x.form.slots.length) { Mq.push({ scatter: unit(st.terminal), form: x.form }); srcMq.push(st.offset + k); multMq.push(st.charge); } });
+    if (st.terminal >= 0) st.inputs.forEach((x, k) => put(fMq, fMqV, unit(st.terminal), x, st.offset + k, st.charge));
   }
-  for (const t of ties) {
-    if (t.input.form.slots.length) { J.push({ scatter: unit(t.slot), form: t.input.form }); srcJ.push(-1); multJ.push(1); }
-  }
+  for (const t of ties) put(fJ, fJV, unit(t.slot), t.input, -1, 1);
   for (const h of holds) {
     if (!h.neutral) continue;
     for (const st of chargeBox.get(h.box) ?? []) {
-      st.inputs.forEach((x, k) => { if (x.form.slots.length) { J.push({ scatter: form([h.slot], [st.charge]), form: x.form }); srcJ.push(st.offset + k); multJ.push(1); } });
+      st.inputs.forEach((x, k) => put(fJ, fJV, form([h.slot], [st.charge]), x, st.offset + k, 1));
     }
   }
   // a terminal's charge: its boxes' Gauss readbacks too
   const chargeReadbacks = readbacks.filter((rb) => rb.kind === 'charge');
-  Jr.forEach((j, q) => {
+  const toCharge = (list, src, mult, slotted) => list.forEach((j, q) => {
     for (let k = 0; k < j.scatter.slots.length; k++) {
       const rb = readbacks[j.scatter.slots[k]];
       if (rb.kind !== 'charge') continue;
-      Mq.push({ scatter: unit(rb.terminal), form: j.form }); srcMq.push(srcJr[q]); multMq.push(multJr[q] * j.scatter.weights[k]);
+      const w = mult[q] * j.scatter.weights[k];
+      if (slotted) { Mq.push(j.drive ? { scatter: unit(rb.terminal), form: j.form, drive: j.drive } : { scatter: unit(rb.terminal), form: j.form }); srcMq.push(src[q]); multMq.push(w); }
+      else { MqV.push({ scatter: unit(rb.terminal), drive: j.drive }); srcMqV.push(src[q]); multMqV.push(w); }
     }
   });
+  toCharge(Jr, srcJr, multJr, true);
+  toCharge(JrV, srcJrV, multJrV, false);
   // each stencil's weight on the potentials (φ̂, η), the RT-unit columns: a row's sensitivity
   // rowJ (assemble.js) is in its own units per RT, so a flux slot's coefficient 1 isn't in it
   const isPotential = (s) => kind[s] === 'phi' || kind[s] === 'level';
@@ -467,6 +497,10 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
       J, srcJ: Int32Array.from(srcJ), multJ: Float64Array.from(multJ), normJ: potentialWeight(J), M, srcM: Int32Array.from(srcM),
       Jr, srcJr: Int32Array.from(srcJr), multJr: Float64Array.from(multJr), normJr: potentialWeight(Jr), Mr, srcMr: Int32Array.from(srcMr),
       Mq, srcMq: Int32Array.from(srcMq), multMq: Float64Array.from(multMq),
+      // the drive-only twins (see above), for ∂/∂V̂ with the drive parts the families carry
+      JV, srcJV: Int32Array.from(srcJV), multJV: Float64Array.from(multJV), MV, srcMV: Int32Array.from(srcMV),
+      JrV, srcJrV: Int32Array.from(srcJrV), multJrV: Float64Array.from(multJrV), MrV, srcMrV: Int32Array.from(srcMrV),
+      MqV, srcMqV: Int32Array.from(srcMqV), multMqV: Float64Array.from(multMqV),
     },
   };
 }

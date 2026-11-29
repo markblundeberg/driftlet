@@ -77,7 +77,10 @@
 //   exchange budget: the split may grow for one forcing and not another) and refines again.
 //   Whatever the reason, out gets the best iterate (rows passing first, then the smaller
 //   forward, else the smaller backward), and lo, if given, its low word: x is out + lo. steps
-//   counts the corrections that iterate took. A bordered law's rows are solved exactly: in K its pin
+//   counts the corrections that iterate took. correction, if given (a vector like out), gets the
+//   correction d the factor gave at that iterate, the error estimate forward measures in max norm,
+//   component by component (a caller reading a functional of x can bound its error by the same
+//   functional of |d|); NaN where none was measured (xtol: Infinity with the rows passing). A bordered law's rows are solved exactly: in K its pin
 //   x_row − y = 0 sets y from x_row (the pin is all y occurs in), in Kᵀ and Kᴴ y's row −z_row =
 //   rhs_y sets z_row. A solve throws only for non-finite values (a right-hand side, or a solution
 //   that overflows), a refused factor, or (solve alone) a nonzero rhs in a bordered law's pinned row.
@@ -393,7 +396,7 @@ function makeCore(P) {
   };
 
   // work vectors, made on first use; their imaginary parts on first complex use
-  const names = ['hi', 'lo', 'r', 'x', 'xl', 'd', 'bx', 'bxl', 'scaled'];
+  const names = ['hi', 'lo', 'r', 'x', 'xl', 'd', 'bx', 'bxl', 'bd', 'scaled'];
   let V = null;
   function buffers(imaginary) {
     if (!V) {
@@ -708,10 +711,11 @@ function makeCore(P) {
     }
   }
 
-  // Refine from x = F⁻¹ src; publish the best iterate to dst (and dstLo); return its numbers.
-  function refine(src, dst, dstLo, mode, rtol, atol, xtol, maxSteps, floor) {
+  // Refine from x = F⁻¹ src; publish the best iterate to dst (and dstLo, and its correction to
+  // dstD); return its numbers.
+  function refine(src, dst, dstLo, mode, rtol, atol, xtol, maxSteps, floor, dstD = null) {
     const imaginary = ws.complex || !!src.im;
-    const { r, x, xl, d, bx, bxl } = buffers(imaginary);
+    const { r, x, xl, d, bx, bxl, bd } = buffers(imaginary);
     r.re.set(src.re);
     if (imaginary) {
       if (src.im) r.im.set(src.im);
@@ -745,6 +749,13 @@ function makeCore(P) {
       if (reason !== null) {
         if (best === 1) publish(x, xl, dst, dstLo, imaginary);
         else publish(bx, bxl, dst, dstLo, imaginary);
+        if (dstD) {
+          // (the correction the factor gave at the published iterate; NaN where none was measured)
+          if (Number.isNaN(bestPhi)) {
+            dstD.re.fill(NaN);
+            if (dstD.im) dstD.im.fill(NaN);
+          } else publish(best === 1 ? d : bd, null, dstD, null, imaginary);
+        }
         // A correction from a factor that has stopped reducing the error estimates nothing (a
         // nearly singular factor's |d| can be 1e-12 beside an error of 0.9): no forward estimate.
         const forward = reason === 'stalled' || !bestPass ? Infinity : bestPhi;
@@ -753,9 +764,11 @@ function makeCore(P) {
       if (best === 1) {
         bx.re.set(x.re);
         bxl.re.set(xl.re);
+        if (dstD) bd.re.set(d.re);
         if (imaginary) {
           bx.im.set(x.im);
           bxl.im.set(xl.im);
+          if (dstD) bd.im.set(d.im);
         }
         best = 2;
       }
@@ -770,7 +783,7 @@ function makeCore(P) {
   }
 
   function solve(rhs, out, mode, options = {}) {
-    const { rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo } = options;
+    const { rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo, correction } = options;
     const rowAtol = atol instanceof Float64Array;
     if (rowAtol ? atol.length !== size || atol.some(a => !(a >= 0 && a < Infinity)) : !(Number.isFinite(atol) && atol >= 0)) {
       throw new RangeError('operator: invalid refinement options');
@@ -779,6 +792,7 @@ function makeCore(P) {
         !Number.isSafeInteger(maxSteps) || maxSteps < 0) throw new RangeError('operator: invalid refinement options');
     const src = vector(rhs, size), dst = vector(out, size, ws.complex || !!src.im);
     const dstLo = lo === undefined ? null : vector(lo, size, !!dst.im);
+    const dstD = correction === undefined ? null : vector(correction, size, !!dst.im);
     for (let k = 0; k < size; k++) {
       if (!(Math.abs(src.re[k]) <= Number.MAX_VALUE) || (src.im && !(Math.abs(src.im[k]) <= Number.MAX_VALUE))) {
         throw new RangeError('operator: nonfinite right-hand side');
@@ -793,7 +807,7 @@ function makeCore(P) {
     }
     factor();
     const floor = dstLo ? FLOOR_PAIR : FLOOR_DOUBLE;
-    let { reason, steps, backward, forward } = refine(src, dst, dstLo, mode, rtol, atol, xtol, maxSteps, floor);
+    let { reason, steps, backward, forward } = refine(src, dst, dstLo, mode, rtol, atol, xtol, maxSteps, floor, dstD);
     // Stalled with its rows failing, on a factor that passed its probe: the split may grow for
     // this forcing alone (the fold beside a pivot of 1e-300 refines one rhs and not another).
     // Once, move the slot W amplifies most into the border, refactor and refine again.
@@ -803,7 +817,7 @@ function makeCore(P) {
         const start = [...ws.exchanges, next];
         ws.split = null;
         factor({ maxExchanges: ws.budget, probe: ws.probing }, start);
-        ({ reason, steps, backward, forward } = refine(src, dst, dstLo, mode, rtol, atol, xtol, maxSteps, floor));
+        ({ reason, steps, backward, forward } = refine(src, dst, dstLo, mode, rtol, atol, xtol, maxSteps, floor, dstD));
       }
     }
     ws.backward = backward;

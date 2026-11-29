@@ -93,6 +93,26 @@ test('9. the patch test: every transport channel carries G·c·A at uniform c in
   some(patch(broken), 'W8');
 });
 
+test('the drive stencils: ∂/∂V̂ of every row, readback and terminal charge against differences in V̂, and a drive weight halved caught', () => {
+  // A held level substituted into an input, and a plate's V, are the drive: each stencil keeps its
+  // input's drive part, so ∂/∂V̂ comes from the same terms as ∂/∂x (layout.js). The probe's
+  // derivatives check them against central differences in each terminal's V̂ (assemble.js
+  // driveDerivative), on the four devices; a weight halved in one stencil's drive is caught.
+  for (const [name, def] of Object.entries(fx.all())) none(derivatives(compile(def)).filter((v) => v.check.startsWith('∂')), name);
+  for (const [family, def] of [['J', fx.diode({ Va: 0.3 })], ['Jr', fx.diode({ Va: 0.3 })], ['Mq', fx.salt()]]) {
+    const model = compile(def), st = model.layout.stencils[family].find((j) => j.drive);
+    assert.ok(st, `${family} has a stencil reading the drive`);
+    const saved = st.drive.weights[0];
+    st.drive.weights[0] *= 0.5;
+    try {
+      const want = { J: '∂F/∂V̂', Jr: '∂R/∂V̂', Mq: '∂Q/∂V̂' }[family];
+      assert.ok(derivatives(model, { samples: 4 }).some((v) => v.check.startsWith(want)), `${family}: ${want} catches it`);
+    } finally {
+      st.drive.weights[0] = saved;
+    }
+  }
+});
+
 test('readbacks and terminal charge: their stencils against differences, and a stencil pointed elsewhere caught', () => {
   for (const [name, def] of Object.entries(fx.all())) none(derivatives(compile(def)), name);
   for (const [which, name] of [['srcJr', 'Jr·v'], ['srcMq', 'Mq·v']]) {

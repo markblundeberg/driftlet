@@ -20,8 +20,10 @@
 //   Q (per terminal: its charge in mol/m², its plate stores and its Gauss readbacks; its current's
 //     displacement part is F·dQ/dt);
 //   rowJ (n, Σ|J entry| on the potential columns per row: a row's sensitivity to a level or φ̂, in
-//     its units per RT; rowJr the readbacks'), coefJ, coefM, coefJr, coefMr, coefMq, rate (per channel; a slot
-//     channel's is in u + uLo), amount (per store) and slopes.
+//     its units per RT; rowJr the readbacks'), coefJ, coefM, coefJr, coefMr, coefMq, their drive-only
+//     twins' coefJV, coefMV, coefJrV, coefMrV, coefMqV (layout.js: with the drive each stencil
+//     carries, ∂/∂V̂), rate (per channel; a slot channel's is in u + uLo), amount (per store) and
+//     slopes.
 // Each workspace belongs to one call; evaluate allocates nothing.
 import { addTerm } from './kernels/sum.js';
 
@@ -50,11 +52,14 @@ export function workspace(model) {
     rowJ: new Float64Array(n), rowJr: new Float64Array(nRows - n), slopes: new Float64Array(slopeCount),
     coefJ: new Float64Array(stencils.J.length), coefM: new Float64Array(stencils.M.length),
     coefJr: new Float64Array(stencils.Jr.length), coefMr: new Float64Array(stencils.Mr.length), coefMq: new Float64Array(stencils.Mq.length),
+    coefJV: new Float64Array(stencils.JV.length), coefMV: new Float64Array(stencils.MV.length), coefJrV: new Float64Array(stencils.JrV.length),
+    coefMrV: new Float64Array(stencils.MrV.length), coefMqV: new Float64Array(stencils.MqV.length),
     acc: new Float64Array(2), two: new Float64Array(2),
   };
 }
 // The arrays a workspace's evaluation fills, for copying one evaluation into another workspace.
-export const EVALUATED = ['Fhi', 'Flo', 'Fall', 'Sall', 'scaleAll', 'Q', 'rowJ', 'rowJr', 'slopes', 'coefJ', 'coefM', 'coefJr', 'coefMr', 'coefMq', 'rate', 'amount'];
+export const EVALUATED = ['Fhi', 'Flo', 'Fall', 'Sall', 'scaleAll', 'Q', 'rowJ', 'rowJr', 'slopes', 'coefJ', 'coefM', 'coefJr', 'coefMr', 'coefMq',
+  'coefJV', 'coefMV', 'coefJrV', 'coefMrV', 'coefMqV', 'rate', 'amount'];
 
 // The physical inputs and the constitutive evaluations alone (no scatter): rates and amounts.
 export function evaluateLaws(model, u, uLo, Vhat, ws) {
@@ -131,6 +136,13 @@ export function evaluate(model, u, uLo, Vhat, ws) {
   }
   for (let j = 0; j < ws.coefMr.length; j++) ws.coefMr[j] = slopes[srcMr[j]];
   for (let j = 0; j < ws.coefMq.length; j++) ws.coefMq[j] = srcMq[j] >= 0 ? multMq[j] * slopes[srcMq[j]] : multMq[j];
+  // the drive-only twins (an input reading a terminal's voltage and no slot): ∂/∂V̂ alone
+  const { srcJV, multJV, srcMV, srcJrV, multJrV, srcMrV, srcMqV, multMqV } = stencils;
+  for (let j = 0; j < ws.coefJV.length; j++) ws.coefJV[j] = srcJV[j] >= 0 ? multJV[j] * slopes[srcJV[j]] : multJV[j];
+  for (let j = 0; j < ws.coefMV.length; j++) ws.coefMV[j] = slopes[srcMV[j]];
+  for (let j = 0; j < ws.coefJrV.length; j++) ws.coefJrV[j] = srcJrV[j] >= 0 ? multJrV[j] * slopes[srcJrV[j]] : multJrV[j];
+  for (let j = 0; j < ws.coefMrV.length; j++) ws.coefMrV[j] = slopes[srcMrV[j]];
+  for (let j = 0; j < ws.coefMqV.length; j++) ws.coefMqV[j] = srcMqV[j] >= 0 ? multMqV[j] * slopes[srcMqV[j]] : multMqV[j];
   return ws;
 }
 
@@ -140,4 +152,30 @@ export function magnitude(x, u, Vhat) {
   for (let k = 0; k < x.drive.length; k++) m += Math.abs(x.drive[k][1] * Vhat[x.drive[k][0]]);
   for (let j = 0; j < x.form.slots.length; j++) m += Math.abs(x.form.weights[j] * u[x.form.slots[j]]);
   return m;
+}
+
+// ∂/∂V̂_t of one evaluated quantity, from the stencils' drive parts and their drive-only twins
+// (layout.js): of 'F' (the solved rows, J and JV), 'R' (the readbacks, Jr and JrV), 'S' (the
+// solved rows' storage, M and MV), 'SR' (the readbacks' storage, Mr and MrV) or 'Q' (each
+// terminal's charge, Mq and MqV), into out (zeroed first). V̂ = V/V_T: the drive enters through
+// the held levels' values and the plates' voltages, nothing else.
+const FAMILIES = {
+  F: ['J', 'coefJ', 'JV', 'coefJV'], R: ['Jr', 'coefJr', 'JrV', 'coefJrV'], S: ['M', 'coefM', 'MV', 'coefMV'],
+  SR: ['Mr', 'coefMr', 'MrV', 'coefMrV'], Q: ['Mq', 'coefMq', 'MqV', 'coefMqV'],
+};
+export function driveDerivative(model, ws, which, t, out) {
+  const S = model.layout.stencils, [a, ca, b, cb] = FAMILIES[which];
+  out.fill(0);
+  for (const [list, coef] of [[S[a], ws[ca]], [S[b], ws[cb]]]) {
+    for (let j = 0; j < list.length; j++) {
+      const d = list[j].drive;
+      if (!d) continue;
+      let w = 0;
+      for (let k = 0; k < d.slots.length; k++) if (d.slots[k] === t) w += d.weights[k];
+      if (w === 0) continue;
+      const sc = list[j].scatter, c = coef[j] * w;
+      for (let k = 0; k < sc.slots.length; k++) out[sc.slots[k]] += sc.weights[k] * c;
+    }
+  }
+  return out;
 }
