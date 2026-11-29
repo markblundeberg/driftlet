@@ -138,7 +138,7 @@ test('a refused Newton direction is retried on island rows: the dead end solves 
   assert.ok(retried >= 4, `the island rows were reached (${retried} times)`);
 });
 
-test('review N1: two barriers\' fluxes 31 times apart no longer pass under a lead\'s round-off', () => {
+test('review N1: recover the equal flux through two neutral barriers', () => {
   // the slice review's neutral well between two barriers, at B = 112, η 5 and 3 RT apart: before,
   // ok with −1.430e-48 into the well and −4.446e-47 out (the cuts' tolerance carried ε of the
   // lead's exchange upstream, 5.66e-46)
@@ -146,12 +146,13 @@ test('review N1: two barriers\' fluxes 31 times apart no longer pass under a lea
   const def = { T: fx.T298, species: [{ name: 'A', z: 0 }], materials: { lead: mat(0), barrier: mat(112 * RT) },
     regions: ['lead', 'barrier', 'lead', 'barrier', 'lead'].map((material) => ({ material, length: 1e-7 })), interfaces: Array(4).fill({ dipole: 0 }),
     contacts: { left: { V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: -5 * RT } } }, right: { V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: 3 * RT } } } } };
-  const r = solve(compile(def), null, {});
-  assert.equal(r.ok, false);
-  assert.match(r.reason, /isn't one flux/);
+  const model = compile(def), r = solve(model, null, {});
+  assert.ok(r.ok, r.reason);
+  const s = solution(model, r.state), want = fx.seriesLevels(model, s, 'A');
+  assert.ok(s.mu.A.every((v, k) => Math.abs(v / RT - want[k]) < 1e-8));
 });
 
-test('review N7: a reaction too slow to resolve is refused beside a fast partner as it is alone', () => {
+test('review N7: an answered slow reaction balances at its original rate', () => {
   // neutral A held at both contacts 2 RT apart; B and C sealed; A ⇌ B at k₁ = 1e-18, B ⇌ C at k₂.
   // Before, with k₂ = 1: ok with B at −5.000 RT (the cold start's guess) for −5.566, every node
   // consuming B: Σ r(A ⇌ B) −2.913e-25 of a gross 2.913e-25
@@ -160,16 +161,22 @@ test('review N7: a reaction too slow to resolve is refused beside a fast partner
     regions: [{ material: 'film', length: 1e-7, c0: { A: 1, B: 0.5, C: 0.5 } }],
     bulkReactions: [{ equation: 'A = B', kf: { film: k1 } }, ...(k2 > 0 ? [{ equation: 'B = C', kf: { film: k2 } }] : [])],
     contacts: { left: { V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: -5 * RT } } }, right: { V: 0, phi: 'pinned', zeroCharge: 0, species: { A: { type: 'equilibrium', mu: -7 * RT } } } } });
+  const want = Math.log((Math.exp(-5) + Math.exp(-7)) / 2);
   for (const k2 of [0, 1, 1e3]) {
-    const r = solve(compile(def(1e-18, k2)), null, {});
-    assert.equal(r.ok, false, `k₂ ${k2}`);
-    assert.match(r.reason, /doesn't (balance|come to rest)/, `k₂ ${k2}: ${r.reason}`);
+    const model = compile(def(1e-18, k2)), r = solve(model, null, {});
+    if (k2 === 0) assert.ok(r.ok, r.reason);
+    if (!r.ok) {
+      assert.match(r.reason, /doesn't (balance|come to rest)/, `k₂ ${k2}: ${r.reason}`);
+      continue;
+    }
+    const s = solution(model, r.state);
+    assert.ok(s.mu.B.every(v => Math.abs(v / RT - want) < 1e-8), `k₂ ${k2}: B at its mean activity`);
+    if (k2) assert.ok(s.mu.C.every(v => Math.abs(v / RT - want) < 1e-8), `k₂ ${k2}: C at its mean activity`);
+    else assert.ok(s.mu.C.every(v => Math.abs(v / RT - Math.log(0.5 / 1000)) < 1e-8), 'C keeps its initial amount');
   }
-  // and resolvable, it's right: B where Σ r(A ⇌ B) vanishes, ln((e⁻⁵ + e⁻⁷)/2)
-  const m = compile(def(1, 1e3)), r = solve(m, null, {});
+  const model = compile(def(1, 1e3)), r = solve(model, null, {});
   assert.ok(r.ok, r.reason);
-  const b = solution(m, r.state).mu.B.map((v) => v / RT), want = Math.log((Math.exp(-5) + Math.exp(-7)) / 2);
-  assert.ok(b.every((v) => Math.abs(v - want) < 2e-3), `${Math.min(...b)}…${Math.max(...b)} for ${want}`);
+  assert.ok(solution(model, r.state).mu.B.every(v => Math.abs(v / RT - want) < 2e-3));
 });
 
 test('review: a start the slice can\'t make is a reason, not a throw', () => {
@@ -215,11 +222,9 @@ test('steady Newton reaches the long-held forward open base past the drive-ramp 
   assert.ok(ramp.ok, ramp.reason);
   const held = advance(model, ramp.state, controls, { t1: ramp.state.time + 1e9 });
   assert.ok(held.ok, held.reason);
-  // Where the ramp stalls (multipliers) its island retry ends the solve quadratically, the last
-  // correction 4e-15 RT; with the faces' ties shared it doesn't stall, and the plain rows converge
-  // linearly on the floating base (θ ≈ 0.7 an iteration), Newton stopping at a last correction of
-  // 7.6e-9 RT with the base 1.6e-8 RT from the hold: the stop's own error, δθ/(1 − θ) ≲ 3δ.
-  const tolerance = 1e-8 + 3 * fixed.diagnostics.lastCorrection;
+  // With shared ties the last correction alone was 7.6e-9 RT while the
+  // returned state was 1.6e-8 RT off. Use the same absolute limit in both modes.
+  const tolerance = 1e-8;
   const { u, uLo } = fixed.state;
   for (let k = 0; k < model.layout.n; k++) {
     const kind = model.layout.kind[k];

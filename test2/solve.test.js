@@ -864,15 +864,20 @@ test('two slow reactions beside a fast one are judged together (the cold review\
     regions: [{ material: 'film', length: 1e-7, c0: { A: 1, B: 0.5, C: 0.5 } }],
     bulkReactions: [{ equation: 'A = B', kf: { film: k1 } }, { equation: 'A = C', kf: { film: k1 } }, { equation: 'B = C', kf: { film: k2 } }],
     contacts: { left: held(-5), right: held(-7) } });
+  const want = Math.log((Math.exp(-5) + Math.exp(-7)) / 2);
   for (const [k1, k2] of [[1e-24, 1], [1e-24, 1e3], [1e-18, 1], [1e-18, 1e6], [1e-14, 1e12]]) {
-    const r = solve(compile(def(k1, k2)), null, {});
-    assert.equal(r.ok, false, `(${k1}, ${k2}): ok`);
-    assert.match(r.reason, /don't come to rest together|doesn't (balance|come to rest)|singular|could not be solved/, `(${k1}, ${k2}): ${r.reason}`);
+    const model = compile(def(k1, k2)), r = solve(model, null, {});
+    if (k1 === 1e-24 && k2 === 1e3) assert.ok(r.ok, r.reason);
+    if (!r.ok) {
+      assert.match(r.reason, /don't come to rest together|doesn't (balance|come to rest)|singular|could not be solved/, `(${k1}, ${k2}): ${r.reason}`);
+      continue;
+    }
+    const s = solution(model, r.state);
+    for (const sp of ['B', 'C']) assert.ok(s.mu[sp].every(v => Math.abs(v / RT - want) < 1e-8), `(${k1}, ${k2}): ${sp}`);
   }
   // resolvable, it's right: B and C at the mean activity of A
   const m = compile(def(1, 1e3)), r = solve(m, null, {});
   assert.ok(r.ok, r.reason);
-  const want = Math.log((Math.exp(-5) + Math.exp(-7)) / 2);
   for (const sp of ['B', 'C']) assert.ok(solution(m, r.state).mu[sp].every((v) => Math.abs(v / RT - want) < 2e-3), sp);
 });
 
@@ -897,8 +902,18 @@ test('a reaction slow in one film and fast in another: its slow mode judged wher
       contacts: { left: held(-5), right: held(-7) } };
   };
   for (const [k1, k2, k3] of [[1e-24, 1, 1e4], [1e-30, 1e3, 1e8], [1e-18, 1e-3, 1e2]]) {
-    const r = solve(compile(dev(k1, k2, k3)), null, {});
-    assert.equal(r.ok, false, `(${k1}, ${k2}, ${k3}): ok`);
+    const model = compile(dev(k1, k2, k3)), r = solve(model, null, {});
+    if (k1 === 1e-30) assert.ok(r.ok, r.reason);
+    if (!r.ok) continue;
+    const { regionEnd, vol } = model.spec.grid, s = solution(model, r.state);
+    let activity = 0, volume = 0;
+    for (let k = 0; k <= regionEnd[0]; k++) {
+      activity += vol[k] * Math.exp(s.mu.A[k] / RT);
+      volume += vol[k];
+    }
+    const want = Math.log(activity / volume);
+    for (const sp of ['B', 'C']) assert.ok(s.mu[sp].slice(0, regionEnd[0] + 1).every(v => Math.abs(v / RT - want) < 1e-8),
+      `(${k1}, ${k2}, ${k3}): film 1 ${sp}`);
   }
   // resolvable: right (film1's B at the film's own mean activity of A, its reactions slow beside
   // its diffusion: Σ vol·(a_A − a_B) = 0 over film1)

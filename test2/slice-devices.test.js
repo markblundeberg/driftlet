@@ -142,7 +142,7 @@ test('a floating base held only by leaks 1e-24 of its own conductance refuses, s
   assert.ok(Math.abs(left.current + right.current) > 0.1 * Math.abs(left.current), `${left.current}, ${right.current}`);
 });
 
-test('slow modes the rows can\'t see refuse, saying which identity fails: a charged well, a frozen reaction', () => {
+test('a rejected charged well recovers its series flux on island rows', () => {
   // The cold review's N6: one cation through lead | barrier | well | barrier | lead, 0.2 V across,
   // the barriers B·RT high. At B = 20 the well sits at V_X = 0.099980 V (1.26.0 agrees); at B = 88
   // every row, the correction and Kirchhoff passed with the well at 0 V, its barriers carrying
@@ -154,18 +154,20 @@ test('slow modes the rows can\'t see refuse, saying which identity fails: a char
   // (solve-fix's probe once refused it, failing a budget spent with the rows still improving)
   const at28 = steady(well(28));
   near(at28.sol.mu['X+'][mid] / F, 0.09998, 1e-5, 'the well at B = 28');
-  // (Since solve-fix's operator the linear solves are faithful to the e^−88 leaks, so Newton's
-  // correction of the well's level grows tenfold a step until it overflows, and that refuses it;
-  // the cuts' check, which refused the wrong "converged" state the old solve led to, is not reached.)
-  const deep = solve(compile(well(88)), null, {});
-  assert.equal(deep.ok, false);
-  assert.match(deep.reason, /isn't one flux|overflows|singular/);
+  const deep = steady(well(88));
+  assert.equal(deep.result.diagnostics.probeIslandRetry, true);
+  const want = fx.seriesLevels(deep.model, deep.sol, 'X+');
+  assert.ok(deep.sol.mu['X+'].every((v, k) => Math.abs(v / deep.model.RT - want[k]) < 1e-8));
+});
+
+test('a frozen reaction recovers the closed-cell equilibrium at its original rate', () => {
   // The review's N3: the isomer cell with k_f = 1e-18 s⁻¹ stays at n_B/n_A = 0.5, where it began
   // (K = 2.24): each row passes; the stretch's balance doesn't.
-  // (since solve-fix's operator, refused at its first factor: the reaction's mode lost all its digits)
-  const frozen = solve(compile(fx.isomers({ kf: 1e-18 })), null, {});
-  assert.equal(frozen.ok, false);
-  assert.match(frozen.reason, /doesn't balance|singular/);
+  const { model, result, sol } = steady(fx.isomers({ kf: 1e-18 }));
+  assert.equal(result.diagnostics.probeIslandRetry, true);
+  const [a, b] = sol.amounts;
+  near(b / a, Math.exp(2000 / model.RT), 1e-12, 'equilibrium ratio');
+  near(a + b, 1.5e-6, 1e-12, 'closed-cell inventory');
 });
 
 test('Newton\'s direction: a refused factor or a solve that is not ok is a reason, never a step', () => {

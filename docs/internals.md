@@ -117,11 +117,21 @@ impedance. The summed right-hand
 side uses only channels with a net transfer across the island boundary. This resolves
 the floating level even when the internal balance rows span many more digits than its
 leaks. The Newton damping, physical row tolerances and final identities still apply.
+`stepTol` limits the largest potential correction in thermal units before the final
+polish. At the requested drive, `solve` estimates the geometric tail after the
+polish from two successive full-step contractions. If the estimate exceeds
+`stepTol`, it tries a tighter solve from the certified point with island rows
+where available. The original certified point is retained if refinement fails.
+The checks measure local progress and do not give a uniform bound on state error.
 Inside any Newton run, a refused direction (a factor the operator refuses, or a refined solve
 that doesn't come back ok) at a state with islands is retried on the same island rows, and
 the run keeps them to its end (`diagnostics.islandRows`). An equilibrium has no ramp, so this
 is what solves a dead-end well behind a barrier cold: its factor was refused at scattered
 barrier heights with either kind of face tie.
+If the ordinary solve policy reaches the global checks after a failed first matrix
+probe and an identity vetoes the result, `solve` repeats the policy with island rows
+where those probes fail. The retry must pass all of the checks to return a state
+(`diagnostics.probeIslandRetry`).
 
 ### Linear stability on the slice
 

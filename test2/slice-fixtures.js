@@ -106,3 +106,24 @@ export const antiport = {
     return dual.scale(out, a, p[0]);
   },
 };
+// A source-free species with held ends and ideal ties. At the supplied
+// electrostatic field its activity is affine in cumulative SG resistance.
+export function seriesLevels(model, sol, name) {
+  const { grid, materials, regions, species } = model.spec;
+  const i = species.findIndex(sp => sp.name === name), z = species[i].z;
+  let sum = 0;
+  const resistance = [0];
+  for (let k = 0; k < grid.segLength.length; k++) {
+    const r = grid.segRegion[k];
+    if (r >= 0) {
+      const { D, mu0, cRef } = materials[regions[r].material];
+      const phi = z * sol.phi[k] / model.VT;
+      const d = z * (sol.phi[k + 1] - sol.phi[k]) / model.VT;
+      const invB = d === 0 ? 1 : Math.expm1(d) / d;
+      sum += grid.segLength[k] * Math.exp(mu0[i] / model.RT + phi) * invB / (D[i] * cRef[i]);
+    }
+    resistance.push(sum);
+  }
+  const eta = sol.mu[name], a = Math.exp(eta[0] / model.RT), b = Math.exp(eta.at(-1) / model.RT);
+  return resistance.map(r => Math.log(a + (b - a) * r / sum));
+}
