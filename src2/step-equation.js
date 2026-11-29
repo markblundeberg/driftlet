@@ -29,7 +29,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const terminalRows = [];
   L.terminalSlot.forEach((ts, t) => {
     if (ts < 0) return;
-    const supplies = L.readbacks.filter((rb) => rb.kind === 'supply' && rb.terminal === t).map((rb) => [rb.index, rb.gauge]);
+    const supplies = [...L.readbacks.filter((rb) => rb.kind === 'supply' && rb.terminal === t).map((rb) => [rb.index, rb.gauge]), ...L.terminalFold[t]];
     const storing = [];
     S.M.forEach((st, j) => { if (st.scatter.slots.length === 1 && st.scatter.slots[0] === ts) storing.push([j, st.scatter.weights[0] * st.form.weights.reduce((q, w) => q + Math.abs(w), 0)]); });
     terminalRows.push({ ts, t, supplies, storing });

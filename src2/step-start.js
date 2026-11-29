@@ -62,9 +62,9 @@ export function projectStart(model, x, newton, before, changes) {
     keep[ts] = 0;
     const stencils = [];
     L.stencils.M.forEach((st, j) => { if (st.scatter.slots.length === 1 && st.scatter.slots[0] === ts) stencils.push(j); });
-    const rbs = L.readbacks.filter((rb) => rb.kind === 'supply' && rb.terminal === t);
-    const held = L.stores.filter((st) => rbs.some((rb) => rb.index === st.row));
-    Trows.push({ ts, t, stencils, held, gauge: held.map((st) => rbs.find((rb) => rb.index === st.row).gauge), target: x.ws.S[ts] });
+    const rows = new Map([...L.readbacks.filter((rb) => rb.kind === 'supply' && rb.terminal === t).map((rb) => [rb.index, rb.gauge]), ...L.terminalFold[t]]);
+    const held = L.stores.filter((st) => rows.has(st.row));
+    Trows.push({ ts, t, stencils, held, gauge: held.map((st) => rows.get(st.row)), target: x.ws.S[ts] });
     for (const j of stencils) {
       const f = L.stencils.M[j].form;
       terms.push({ stencil: { scatter: L.stencils.M[j].scatter, form: f }, coefM: j });

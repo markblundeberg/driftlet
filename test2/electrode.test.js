@@ -99,3 +99,104 @@ test('a conductor\'s face: capacitive with zeroCharge, no alignment, no other la
   assert.deepEqual(m.spec.faces[1].planes.map((p) => p.name), ['edge', 'metal'], 'the metal on the right: the stack the other way');
   assert.deepEqual(m.spec.faces.map((f) => f.gaps[1]), [{ dipole: -0.1, C: 0.2 }, { dipole: 0.1, C: 0.2 }], 'its gap: C, dipole −zeroCharge read left to right');
 });
+
+import { stability } from '../src2/stability.js';
+const FE = ['Fe3+', 'Fe2+', 'Na+', 'Cl-', 'e-'];
+const feSpecies = () => [{ name: 'Fe3+', z: 3, cRef: 1000 }, { name: 'Fe2+', z: 2, cRef: 1000 }, { name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }, { name: 'e-', z: -1 }];
+// one electrode, the rest made negligible: a 0.1 µm layer, fast diffusion (no concentration drop),
+// 1 M of supporting salt and a Stern C of 1e-4 F/m² (the diffuse layer's drop, a Frumkin shift,
+// ~1e-3 of the current at 0.2 V), the counter electrode's k0 a million times the working one's
+function bvCell(V, { k0 = 1e-4, alpha = 0.4, c = 10, salt = 1000, C = 1e-4, counter = 1e6, D = 1e-7, L = 1e-7, T = 298.15 } = {}) {
+  const face = (k) => ({ phi: { type: 'capacitive', C }, zeroCharge: 0, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: k, alpha }] });
+  const sp = { D, mu0: 0 };
+  return { T, species: feSpecies(),
+    materials: { water: { epsr: 78.4, species: { 'Fe3+': sp, 'Fe2+': sp, 'Na+': sp, 'Cl-': sp } }, Pt: metal() },
+    regions: [{ material: 'Pt', length: 1e-6 }, { material: 'water', length: L, c0: { 'Fe3+': c, 'Fe2+': c, 'Na+': salt, 'Cl-': salt + 5 * c } }, { material: 'Pt', length: 1e-6 }],
+    interfaces: [face(k0), face(k0 * counter)], contacts: { left: held({ V }), right: held() }, grid: { hmin: 3e-11, hmax: 2e-9, ratio: 1.15 } };
+}
+
+test('Butler–Volmer\'s closed form: I(η) = i0·(e^{(1−α)fη} − e^{−αfη}), i0 = F·k0·(c_ox/c_ref)^{1−α}(c_red/c_ref)^α, and its Tafel slopes', () => {
+  // (α is 1.x's, the forward (reduction) one: the anodic branch's slope is (1−α)f)
+  const T = 298.15, f = F / (Rg * T), k0 = 1e-4, alpha = 0.4, c = 10, i0 = F * k0 * (c / 1000) ** (1 - alpha) * (c / 1000) ** alpha;
+  const I = (eta) => { const m = compile(bvCell(eta)), s = solve(m, null); assert.ok(s.ok, s.reason); return solution(m, s.state).terminals.left.current; };
+  for (const eta of [-0.2, -0.1, -0.02, 0.02, 0.1, 0.2]) near(I(eta), i0 * (Math.exp((1 - alpha) * f * eta) - Math.exp(-alpha * f * eta)), 2e-3, `η ${eta} V`);
+  near(Math.log(I(0.2) / I(0.18)) / 0.02, (1 - alpha) * f, 5e-3, 'the anodic Tafel slope (1 − α)f');
+  near(Math.log(I(-0.2) / I(-0.18)) / -0.02, -alpha * f, 5e-3, 'the cathodic Tafel slope −αf');
+});
+
+// 1.x's Fe³⁺/Fe²⁺ thin-layer cell (test/branch.test.js, feSpec): Pt | water | Pt, each face capacitive
+// with Butler–Volmer, its layer resolved at hmin 1.4e-10 m. (Its layer holds Cl⁻ at 20–72 M at the
+// fold, in an ideal solution: ideal statistics are 2.0's only ones, so its numbers are this model's
+// and not water's: ROADMAP's Wave 2C, non-ideal statistics.)
+export function feSpec(drive = { I: -62.90054296647188 }, { gridScale = 1, mirrored = false, permuted = false } = {}) {
+  const face = { phi: { type: 'capacitive', C: 0.28032231191173196 }, zeroCharge: 0.18351268186233938, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 0.044465444935077036, alpha: 0.4318889715708792 }] };
+  const species = feSpecies();
+  const def = {
+    T: 300, species: permuted ? [...species].reverse() : species,
+    materials: {
+      water: { epsr: 78.3, species: { 'Fe3+': { D: 6.04e-10, mu0: -4700 }, 'Fe2+': { D: 7.19e-10, mu0: -78900 }, 'Na+': { D: 1.334e-9, mu0: -261905 }, 'Cl-': { D: 2.032e-9, mu0: -131228 } }, T: 298.15, mu0T: 298.15 },
+      Pt: metal(9523809.523809524),
+    },
+    regions: [{ material: 'Pt', length: 1e-6 }, { c0: { 'Fe3+': 49.26617526505966, 'Fe2+': 2.8287313025525, 'Na+': 14.483483670977007, 'Cl-': 167.93947207126098 }, material: 'water', length: 3.029892868410713e-6 }, { material: 'Pt', length: 1e-6 }],
+    interfaces: [face, face],
+    contacts: mirrored ? { left: held({ ...drive }), right: held() } : { left: held(), right: held({ ...drive }) },
+    grid: { hmin: 1.4284780382255565e-10 * gridScale, hmax: 6.391660743434045e-8, ratio: 1.1937939652428031 },
+  };
+  if (drive.I !== undefined) def.contacts[mirrored ? 'left' : 'right'].V = undefined;
+  return def;
+}
+
+test('at rest the electrode sits at the Nernst potential: each face\'s affinity zero to rounding, and nothing grows', () => {
+  const m = compile(feSpec({ I: 0 })), s = solve(m, null);
+  assert.ok(s.ok, s.reason);
+  const sol = solution(m, s.state), g = m.spec.grid, RT = Rg * 300, mid = (g.regionStart[1] + g.regionEnd[1]) >> 1;
+  const mat = m.spec.materials[m.spec.regions[1].material], i3 = m.spec.speciesIndex.get('Fe3+'), i2 = m.spec.speciesIndex.get('Fe2+');
+  // the face's affinity, Fe³⁺ + e⁻ − Fe²⁺, at its planes (the metal's edge, the electrolyte's)
+  for (const [metalNode, edge] of [[g.regionEnd[0], g.regionStart[1]], [g.regionStart[2], g.regionEnd[1]]]) {
+    const A = sol.mu['Fe3+'][edge] + sol.mu['e-'][metalNode] - sol.mu['Fe2+'][edge];
+    assert.ok(Math.abs(A) <= 1e-9 * RT, `the face's affinity ${A / RT} RT`);
+  }
+  // Nernst against the bulk: V_F − φ = (μ°_ox − μ°_red)/F + (RT/F)·ln(c_ox/c_red), at the middle
+  const c = (sp, k) => Math.exp((sol.mu[sp][k] - m.spec.species[m.spec.speciesIndex.get(sp)].z * F * sol.phi[k] - mat.mu0[m.spec.speciesIndex.get(sp)]) / RT) * mat.cRef[m.spec.speciesIndex.get(sp)];
+  const E = (mat.mu0[i3] - mat.mu0[i2]) / F + (RT / F) * Math.log(c('Fe3+', mid) / c('Fe2+', mid));
+  near(sol.terminals.right.V - sol.phi[mid], E, 1e-9, 'V_F − φ_bulk, Nernst');
+  const st = stability(m, s.state, { modes: 4 });
+  assert.ok(st.ok, st.reason);
+  assert.ok(st.modes.every((q) => q.lambda.re < -q.error), JSON.stringify(st.modes.map((q) => q.lambda.re)));
+});
+
+test('second law on the electrode: Butler–Volmer dissipative (r·A > 0 off A = 0), its duals the slopes; an uphill one is caught', () => {
+  const m = compile(feSpec({ V: -0.5 }));
+  for (const [kind, v] of Object.entries(P.byKind(m, { samples: 2 }))) assert.deepEqual(v.violations, [], kind);
+  assert.deepEqual(P.derivatives(m, { samples: 4 }), []);
+  assert.deepEqual(P.electricalGauge(m), []);
+  assert.equal(m.layout.channels.filter((c) => c.id.startsWith('bv')).length, 2);
+  const uphill = compile(feSpec({ V: -0.5 }), { records: (recs) => recs.map((r) => ({ ...r, channels: r.channels.map((c) => (c.id === 'bv0@0' ? { ...c, params: [-c.params[0], ...c.params.slice(1)] } : c)) })) });
+  assert.ok(P.byKind(uphill, { samples: 2 }).dissipative.violations.some((v) => v.channel === 'bv0@0' && v.check === 'rate·A > 0'));
+  // its definition: each participant on a plane, charge balanced, an electron crossing
+  const face = (r) => { const d = feSpec({ V: 0 }); d.interfaces = [{ ...d.interfaces[0], reactions: [r] }, d.interfaces[1]]; return d; };
+  refuses(face({ equation: 'Fe3+ + 2 e- = Fe2+', k0: 1 }), /charge doesn't balance/);
+  refuses(face({ equation: 'Fe3+ = Fe2+ + Na+', k0: 1 }), /no electron crosses/);
+  refuses(face({ equation: 'Fe3+ + e- = Fe2+', k0: 1, alpha: 1.5 }), /alpha must be in \[0, 1\]/);
+  refuses(face({ equation: 'Fe3+ + e- = Fe2+', k0: 1, fixed: {} }), /fixed: planned \(A2\)/);
+});
+
+import { impedance } from '../src2/impedance.js';
+test('the electrode\'s current is read where it\'s resolved: at a held current its row folds the metal\'s nodes in, and the cuts carry the face\'s displacement', () => {
+  // the cell at rest, held at 0 V and at I = 0: the same Z at every ω (before: at ω > 0 the cuts
+  // missed the surface charge's iω·C and every point was refused; at I = 0 the terminal's row, read
+  // through the metal's conductance, cancelled to working precision and stability was refused)
+  const omegas = [0, 1, 1e3, 1e6];
+  const [zv, zi] = [{ V: 0 }, { I: 0 }].map((drive) => { const m = compile(feSpec(drive)), s = solve(m, null); assert.ok(s.ok, s.reason); return impedance(m, s.state, { terminals: ['right'], omegas }); });
+  assert.ok(zv.ok && zi.ok, JSON.stringify([...zv.points, ...zi.points].map((p) => p.reason).filter(Boolean)));
+  for (let q = 0; q < omegas.length; q++) {
+    near(zi.Z.re[q], zv.Z.re[q], 1e-9, `ω ${omegas[q]}: Re Z`);
+    near(zi.Z.im[q], zv.Z.im[q], 1e-9 + (omegas[q] === 0 ? 1 : 0), `ω ${omegas[q]}: Im Z`);
+  }
+  const m = compile(feSpec({ I: 0 })), st = stability(m, solve(m, null).state, { modes: 2 });
+  assert.ok(st.ok, st.reason);
+  assert.ok(st.modes.every((q) => q.lambda.re < 0));
+  // planted: without the fold, the row through the metal's conductance: refused again
+  const unfolded = compile(feSpec({ I: 0 }), { records: (recs) => recs.map(({ terminalRows, ...r }) => r) });
+  assert.equal(stability(unfolded, solve(unfolded, null).state, { modes: 2 }).ok, false, 'the fold is what resolves it');
+});

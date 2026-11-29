@@ -153,11 +153,11 @@ function faceStack(idef, path, dipole) {
 // keeps 1.x's meaning, V_F − φ_edge at zero charge; 2.0's own, an electrode potential against a
 // named reference (design §6), comes later. Refused: two conductors, a 'neutral' face beside one
 // (planned), an alignment (a conductor has no φ to align), the cross-section spelt out.
-function conductorFace(idef, path, f, matL, matR, regions) {
+function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex) {
   need(!(matL.conductor && matR.conductor), `${path}: a face between two conductors (neutral) is planned, not built`);
   for (const k of ['dipole', 'step']) need(idef[k] === undefined, `${path}.${k}: a conductor has no φ, so its face takes no alignment (zeroCharge sets its capacitor)`);
   need(idef.planes === undefined && idef.gaps === undefined, `${path}: a conductor's face is spelt phi: { type: 'capacitive', C } with zeroCharge`);
-  fields(idef, path, ['phi', 'zeroCharge', 'species'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface']);
+  fields(idef, path, ['phi', 'zeroCharge', 'species', 'reactions'], ['sheetCharge', 'gates', 'diffuse', 'surface']);
   const phi = idef.phi === undefined ? { type: 'neutral' } : typeof idef.phi === 'string' ? { type: idef.phi } : idef.phi;
   need(isObject(phi) && (phi.type === 'capacitive' || phi.type === 'neutral'), `${path}.phi: beside a conductor, 'neutral' or { type: 'capacitive', C } (a pinned φ is a contact's)`);
   need(phi.type === 'capacitive', `${path}.phi: a neutral face beside a conductor is planned, not built; give { type: 'capacitive', C } with zeroCharge`);
@@ -168,7 +168,31 @@ function conductorFace(idef, path, f, matL, matR, regions) {
   const planes = metal === 'left' ? [{ name: 'metal', charge: 0 }, { name: 'edge', charge: 0 }] : [{ name: 'edge', charge: 0 }, { name: 'metal', charge: 0 }];
   const gaps = [{ dipole: 0, C: null }, { dipole: metal === 'left' ? -zeroCharge : zeroCharge, C }, { dipole: 0, C: null }];
   const n = matL.present.length, links = Array.from({ length: n }, () => 'blocked');
-  return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'conductor', metal, C, zeroCharge, planes, gaps, dipole: NaN, links };
+  const metalMat = metal === 'left' ? matL : matR, other = metal === 'left' ? matR : matL;
+  // reactions across it, Butler–Volmer: each participant on its plane, the conductor's carrier on
+  // the metal's (at activity 1, its level the Fermi level), every other species on the edge's
+  need(idef.reactions === undefined || Array.isArray(idef.reactions), `${path}.reactions must be an array`);
+  const reactions = (idef.reactions ?? []).map((rdef, k) => {
+    const rp = `${path}.reactions[${k}]`;
+    need(isObject(rdef), `${rp} must be an object`);
+    for (const later of ['fixed', 'left', 'right', 'lambda', 'srh', 'vmax', 'K']) need(rdef[later] === undefined, `${rp}.${later}: planned (A2), not built: Butler–Volmer as an equation or nu, with k0 and alpha`);
+    fields(rdef, rp, ['equation', 'nu', 'k0', 'alpha']);
+    const terms = stoichiometry(rdef, rp), where = rdef.equation === undefined ? `${rp}.nu` : `${rp}.equation`;
+    need(new Set(terms.map((t) => t.name)).size === terms.length, `${where}: a participant appears twice; give the net reaction`);
+    const nu = terms.map((t) => {
+      need(speciesIndex.has(t.name), `${where}: '${t.name}' is not a species (fixed participants are planned)`);
+      const i = speciesIndex.get(t.name);
+      const plane = i === metalMat.conductor.species ? 'metal' : other.present[i] ? 'edge' : null;
+      need(plane, `${where}: '${t.name}' is on neither plane: the metal's carrier is '${species[metalMat.conductor.species].name}', and '${other.name}' doesn't hold it`);
+      return { i, nu: t.nu, plane };
+    });
+    need(nu.reduce((q, t) => q + t.nu * species[t.i].z, 0) === 0, `${where}: charge doesn't balance`);
+    need(nu.some((t) => t.plane === 'metal'), `${where}: no electron crosses (the metal's carrier takes no part): not an electrode reaction`);
+    const k0 = positive(rdef.k0, `${rp}.k0 (mol/(m²·s))`), alpha = rdef.alpha === undefined ? 0.5 : finite(rdef.alpha, `${rp}.alpha`);
+    need(alpha >= 0 && alpha <= 1, `${rp}.alpha must be in [0, 1], got ${alpha}`);
+    return { k0, alpha, nu };
+  });
+  return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'conductor', metal, C, zeroCharge, planes, gaps, dipole: NaN, links, reactions };
 }
 
 // 'A = B' or { A: -1, B: 1 }: signed stoichiometry, ν < 0 consumed by the forward reaction.
@@ -334,7 +358,7 @@ export function normalize(def) {
     need(isObject(idef), `${path} must be an object`);
     const matL = materials[regions[f].material], matR = materials[regions[f + 1].material];
     if (matL.conductor || matR.conductor) {
-      faces.push(conductorFace(idef, path, f, matL, matR, regions));
+      faces.push(conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex));
       continue;
     }
     fields(idef, path, ['phi', 'dipole', 'step', 'species', 'planes', 'gaps'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface', 'zeroCharge']);

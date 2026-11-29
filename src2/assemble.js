@@ -134,7 +134,18 @@ export function evaluate(model, u, uLo, Vhat, ws) {
       scaleAll[ts] += Math.abs(rb.gauge) * scaleAll[rb.index];
       Sall[ts] += rb.gauge * Sall[rb.index];
     }
-    terminalSlot.forEach((ts, t) => { if (ts >= 0) { Sall[ts] += Q[t]; Fall[ts] = Fhi[ts] + Flo[ts]; } });
+    terminalSlot.forEach((ts, t) => {
+      if (ts < 0) return;
+      // (rows folded in: a conductor's behind its contact, layout.js terminalRows)
+      for (const [r, w] of L.terminalFold[t]) {
+        two[0] = Fhi[ts]; two[1] = Flo[ts];
+        addTerm(two, w, Fhi[r], Flo[r]);
+        Fhi[ts] = two[0]; Flo[ts] = two[1];
+        scaleAll[ts] += Math.abs(w) * scaleAll[r];
+        Sall[ts] += w * Sall[r];
+      }
+      Sall[ts] += Q[t]; Fall[ts] = Fhi[ts] + Flo[ts];
+    });
   }
 
   // the operator's coefficients, and each row's sensitivity
