@@ -145,3 +145,22 @@ test('10a. the cold start bisects neutrality only in a box with charge of both s
   assert.ok(phi.every((v) => Math.abs(v) < 5), `the start's φ̂ within the drive's range: ${Math.min(...phi)}…${Math.max(...phi)}`);
   steady(def);
 });
+
+test('10b. no row has a zero floor: a balance fed only by a face\'s flux borrows its partner\'s, and the device solves', async () => {
+  // the review's finding 4: one neutral species, immobile in a, mobile in b; regions a | a | b
+  const def = { T: fx.T298, species: [{ name: 's0', z: 0 }],
+    materials: { a: { epsr: 20, species: { s0: { D: 0, mu0: -912.0153561234474, cRef: 1000 } } }, b: { epsr: 20, species: { s0: { D: 1e-9, mu0: 2330.010185018182, cRef: 1000 } } } },
+    regions: ['a', 'a', 'b'].map((material, k) => ({ material, length: 3e-8, c0: { s0: [1.1080052447505295, 0.6144834952428937, 1.2477099089883268][k] }, grid: { hmin: 1e-9, hmax: 3e-9 } })),
+    interfaces: [{ dipole: -0.04276732325088233 }, { dipole: 0.025370821519754828 }],
+    contacts: { left: { V: 0.020639868592843415, phi: 'pinned', zeroCharge: 0, species: { s0: { type: 'equilibrium', mu: -141.59042201936245 } } }, right: { V: -0.02533384463749826, phi: 'pinned', zeroCharge: 0 } } };
+  const { model, result } = steady(def);
+  const { floors } = await import('../src2/steady.js');
+  assert.equal(typeof floors, 'function', 'the floors are a function of their own');
+  const L = model.layout, ws = evaluate(model, result.state.u, result.state.uLo, Vhat(model), workspace(model));
+  const opts = { rtol: 1e-11, atolRT: 1e-13 }, out = floors(L, ws, opts, new Float64Array(L.n));
+  assert.ok(out.every((v) => v > 0), 'every floor positive');
+  // the immobile node at the a | b face: only the face's flux slot reaches its row
+  const face = L.channels.find((c) => c.id === 'faceN@1:0'), [lRow, rRow] = face.rows;
+  assert.equal(opts.rtol * ws.scale[lRow] + opts.atolRT * ws.rowJ[lRow], 0, 'its own floor is zero');
+  assert.equal(out[lRow], opts.rtol * ws.scale[rRow] + opts.atolRT * ws.rowJ[rRow], 'it borrows the mobile side\'s');
+});

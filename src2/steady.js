@@ -17,7 +17,7 @@
 // It is affine-invariant, so no row scaling decides a step (a residual merit Σ(F_r/J_r)² let
 // a slow reaction under fast diffusion look converged while the inventory moved 37% per step).
 // Converged: every row within rtol of the sum of its contributions' magnitudes, or within atolRT
-// thermal units of its sensitivity, each law within lawTol of
+// thermal units of its sensitivity (no row's floor is zero: floors()), each law within lawTol of
 // its amount, and the Newton correction at that point below stepTol thermal units in every
 // potential. That correction is then taken where every row still passes after it (the polish: one
 // evaluation, no solve). Then three global identities each row's test can't see, a slow mode's:
@@ -114,15 +114,35 @@ function lawSlopes(laws, ws) {
 const vhat = (model, controls) => Float64Array.from(model.terminals, (t) => (controls.V?.[t.name] ?? t.V) / model.VT);
 
 // Each row's tolerance: rtol of its contributions' magnitudes plus atolRT thermal units of its
-// sensitivity. A row with neither (a balance fed only by a flux slot at zero: an immobile node at
-// a face) borrows the smallest any row has, or no test could pass it (the cold review's finding 4).
-function floors(L, ws, opts, out) {
-  let lend = Infinity;
-  for (let r = 0; r < L.n; r++) {
-    out[r] = opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r];
-    if (out[r] > 0 && out[r] < lend) lend = out[r];
+// sensitivity. No row has a zero floor: a row with neither (a balance fed only by an ideal link's
+// multiplier, an immobile node at a face, its flux 0 at the solution) is known as well as that
+// multiplier is, which its partner rows fix: it borrows their floor, per unit of ν (the flux N
+// enters row r as −ν_r·N, and a partner q resolves N to floor_q/|ν_q|; the tightest partner
+// decides). Where no partner has a floor either (two immobile nodes joined by a face), the
+// smallest any row has (the cold review's finding 4: a zero floor passes no relative test). The
+// linear solve takes these floors as its per-row atol, so its ok means "within Newton's own test"
+// row by row; its own floor (2ε of a row's undifferenced terms) covers only the rounding of the
+// linear system's terms, which for a row of one multiplier at 0 is no floor at all.
+export function floors(L, ws, opts, out) {
+  const own = out;
+  for (let r = 0; r < L.n; r++) own[r] = opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r];
+  const lent = new Float64Array(L.n).fill(Infinity);
+  for (const c of L.channels) {
+    if (c.slot < 0 || c.law || c.rows.length < 2) continue;
+    for (let j = 0; j < c.rows.length; j++) {
+      const r = c.rows[j];
+      if (own[r] > 0) continue;
+      for (let q = 0; q < c.rows.length; q++) {
+        if (q !== j && own[c.rows[q]] > 0) lent[r] = Math.min(lent[r], (Math.abs(c.nu[j]) * own[c.rows[q]]) / Math.abs(c.nu[q]));
+      }
+    }
   }
-  for (let r = 0; r < L.n; r++) if (!(out[r] > 0)) out[r] = Number.isFinite(lend) ? lend : Number.MIN_VALUE;
+  let least = Infinity;
+  for (let r = 0; r < L.n; r++) if (own[r] > 0 && own[r] < least) least = own[r];
+  for (let r = 0; r < L.n; r++) {
+    if (own[r] > 0) continue;
+    out[r] = Number.isFinite(lent[r]) ? lent[r] : Number.isFinite(least) ? least : Number.MIN_VALUE;
+  }
   return out;
 }
 
