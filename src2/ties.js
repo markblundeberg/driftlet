@@ -19,6 +19,8 @@
 //   - a tie whose flux another law reads (an input names its slot);
 //   - a tie of several species (an endpoint list that isn't one −1, +1 pair, or a tie input that
 //     isn't the plain difference of those two keys, an offset);
+//   - a slot more than one channel names, or a tie with a hold on one of its keys (layout's own
+//     checks then refuse them, by name);
 //   refused (CompileError): a pinned-φ tie beside a side with ε = 0 (summing a Gauss row with a
 //   neutrality row books the charge in the mesh box again), and any alias it would chain.
 import { CompileError } from './layout.js';
@@ -36,6 +38,11 @@ export function shareTies(records, spec) {
     for (const c of rec.channels) for (const x of c.inputs ?? []) visit(x);
     for (const st of rec.stores) for (const x of st.inputs ?? []) visit(x);
   }
+  const slotUse = new Map(), heldKeys = new Set();
+  for (const rec of records) {
+    for (const c of rec.channels) if (c.slot !== undefined) slotUse.set(c.slot, (slotUse.get(c.slot) ?? 0) + 1);
+    for (const h of rec.holds) heldKeys.add(h.key);
+  }
   const alias = new Map(); // R's key → { keep, offset }
   const ties = [], kept = [], drop = new Set(); // drop: slot keys whose unknown, channel and tie go
   for (const rec of records) {
@@ -46,11 +53,13 @@ export function shareTies(records, spec) {
       const where = `${rec.id} › ${c.id}`;
       const ends = c.nu;
       if (slotReaders.has(c.slot)) { kept.push({ id: where, why: 'another law reads its flux' }); continue; }
+      if (slotUse.get(c.slot) !== 1) { kept.push({ id: where, why: 'its slot is more than one channel\'s (layout refuses it by name)' }); continue; }
       if (ends.length !== 2 || ends[0][1] !== -1 || ends[1][1] !== 1) { kept.push({ id: where, why: 'not one −1, +1 pair of endpoints (several species)' }); continue; }
       const [[kL], [kR]] = ends, x = tie.inputs?.[0];
       if (tie.inputs.length !== 1 || !sameTerms(x.terms ?? [], kL, kR) || (x.drive?.length ?? 0) || (x.refs?.length ?? 0) || (x.activities?.length ?? 0)) {
         kept.push({ id: where, why: 'its tie is not the plain difference of its two keys' }); continue;
       }
+      if (heldKeys.has(kL) || heldKeys.has(kR)) { kept.push({ id: where, why: 'a hold on one of its keys (the ledger judges it)' }); continue; }
       const uL = unknownOf.get(kL), uR = unknownOf.get(kR);
       const kind = c.carries === 'species' ? 'level' : 'phi';
       if (!uL || !uR || uL.kind !== (kind === 'level' ? 'level' : 'phi') || uR.kind !== uL.kind) { kept.push({ id: where, why: 'its endpoints are not two unknowns of one kind' }); continue; }

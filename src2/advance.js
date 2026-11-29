@@ -18,6 +18,7 @@
 // resolution in A/m². It owns its buffers and one previous sample at most. It is structured-cloneable
 // and can be passed back for BDF2 history. No state is returned on failure. A zero-length call
 // initializes and qualifies the state without advancing. Each interval owns its work arrays.
+import { ladders } from './ladders.js';
 import { evaluate } from './assemble.js';
 import { sample, stepNewton } from './step-newton.js';
 import { projectStart } from './step-start.js';
@@ -222,6 +223,7 @@ export function advance(model, state, drive = {}, options = {}) {
     const island = eqn.islandEquation(out.ws);
     if (!island) return why;
     diagnostics.islandRetries = (diagnostics.islandRetries ?? 0) + 1;
+    ladders.advanceIsland++;
     return stepNewton(model, opts, diagnostics, island.size)(island, out) ? why : null;
   }
 

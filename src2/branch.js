@@ -132,6 +132,7 @@ import { stateFacts } from './facts.js';
 import { islandsOf, islandBorder, factorPencil, steadyLinearization } from './linear-analysis.js';
 import { stability as stabilityAt } from './stability.js';
 import { FARADAY } from './constants.js';
+import { ladders, countFactor } from './ladders.js';
 import { pairResolution } from './row-floor.js';
 
 const EPS = Number.EPSILON;
@@ -483,7 +484,8 @@ export function branch(model, state, options = {}) {
     // with backward error 1 and solves at 8)
     for (const budget of [1, 8, 16]) {
       if (!why) break;
-      try { op = bind(entry, tau, tauP)().factor({ probe: !singular, maxExchanges: budget }); diagnostics.factorizations++; } catch (error) { continue; }
+      ladders.tangentRetry++;
+      try { op = bind(entry, tau, tauP)().factor({ probe: !singular, maxExchanges: budget }); diagnostics.factorizations++; countFactor(op); } catch (error) { continue; }
       why = solve(op, entry, entry.x, entry.lo, true);
     }
     if (why) return { reason: `the tangent's solve: ${why}` };
