@@ -46,11 +46,21 @@
 // ω and F/V_T once at the end, so it is exactly the functional the rows hold to. Its resolution
 // is the same functional applied term by term in absolute value to the solve's last correction
 // (operator.js: the correction at the returned iterate, its error estimate component by
-// component), plus its rounding. The best-resolved
-// reading is reported (points[q].readAt), and every other must agree with it within ten times
-// their two resolutions. (A contact's own readback can be a difference of majority conductances
+// component), plus its rounding. The best-resolved reading is reported (points[q].readAt), and
+// every other must agree with it within ten times their two resolutions. (A contact's own readback can be a difference of majority conductances
 // 1e17 times what passes, as through a heavily doped junction; the depletion region's cut reads
 // it.) With more terminals each is read at its readback alone.
+//
+// The solve refines a (hi, lo) pair against the operator's exact action, each row to its own floor
+// (atol): what the pair can resolve, 64ε² of the row's sensitivity to the potentials per unit drive
+// (Σ|J| + ω·Σ|M| on its level and φ̂ columns; a law's from its coefficients), since a row whose terms
+// all vanish at the solution can't pass a relative test on rounding dust (at DC an equilibrium
+// shifts as a whole, every flux term zero); a pin's floor is ε of a thermal volt.
+//
+// Only voltages drive here. A chemical drive (a reservoir's μ holding a species at a contact)
+// would enter the same way: its hold's level reading a μ control as it reads V̂ now, that control a
+// pinned border unknown beside the terminals', its response the hold's supply per δμ. The slice's
+// holds read terminal voltages alone, so it isn't built.
 //
 // Each frequency is ok when its factor (probed: a singular pencil is refused, never solved) and
 // every column's solve converged, each current is resolved to currentTol of its size (or is an
