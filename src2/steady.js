@@ -8,7 +8,11 @@
 // drive's facts) replaces one balance row of its support, through the operator's law mechanism,
 // by its amount wᵀS(x) = target, the target read once from the starting state. Every replaced
 // row is still checked at the end against its combination's scale (the discarded equation must
-// telescope). Steps: solve K δ = −F (refined against the operator's true residual, each row to
+// telescope). A terminal whose voltage is an unknown (a held current, a source behind R), one of
+// two at the device's ends, has its row read at a cut (terminalCuts: its row plus z times every
+// balance row on its side, the charge carried across the cut of least conductance, its voltage a
+// border unknown; diagnostics.cuts says where), not at its contact box, where a reverse junction's
+// current is the majority carriers' drift and diffusion cancelling 1e16-fold. Steps: solve K δ = −F (refined against the operator's true residual, each row to
 // its own floor, no forward stop; a factor the operator refuses, or a solve that does not come back
 // ok, is retried once on the island rows where the state has islands (the same iteration again,
 // and the island rows kept to the end of the run: diagnostics.islandRows says from which), and
@@ -212,18 +216,112 @@ function finishUnbounded(L, ws, replaced, size, finish, regular, stepTol) {
   return regular ? null : `a single correction of ${size.toExponential(2)} RT with no full step before it, on a factor that failed its probe: nothing measures the tail`;
 }
 
-function islandNewtonPlan(model, laws, islands) {
-  const L = model.layout, n = L.n, { transform, pins } = islandBorder(n, 0, islands);
-  const J = L.stencils.J.map(st => ({ ...st, scatter: transform(st.scatter) }));
-  const plan = planOf(model, laws, J, pins, islands.length);
+// A terminal's row read at a cut. Where a terminal's voltage is an unknown (a held current, a source
+// behind R) its row is the current at its contact box: Σ z·(the held boxes' supplies), each a
+// rate rounded at its own gross, which at an ohmic contact is the majority carriers' drift and
+// diffusion, ~5e10 A/m² cancelling to a reverse diode's 1e-6 (the drives' cold review, finding 3:
+// 28 of 90 held currents refused where the voltage-held route answered). Summed with z times every
+// balance row on the terminal's side of a cut between two nodes, the row is the same equation (a row
+// operation: the rows it adds are all kept) and reads the charge carried across the cut: transfers
+// and charge-neutral reactions within the side cancel exactly in the stencils' integer weights, and
+// the residual is summed, compensated, from the rates of the channels with a net weight alone. The
+// cut is the one whose crossing channels have the least conductance (each rate's rounding scale),
+// chosen from the state where the plan is made: across a junction's depletion region, not in a
+// majority region. Like an island's level, the voltage becomes a border unknown s, its slot pinned
+// to it (x_V − s = 0), and the summed row the border's, so the blocks stay tridiagonal. Two
+// terminals, one at each end, only (a cut must separate the terminal from the rest); a terminal
+// whose row a law takes (a plate's charge at held current) keeps it.
+function terminalCuts(model, replaced) {
+  const L = model.layout, n = L.n, nt = model.terminals.length;
+  if (nt !== 2 || !L.terminalSlot.some((s) => s >= 0)) return [];
+  const nodeOf = (row) => (row < n ? L.node[row] : L.readbacks[row - n].node);
+  const span = model.terminals.map(() => [Infinity, -Infinity]);
+  for (const rb of L.readbacks) { span[rb.terminal][0] = Math.min(span[rb.terminal][0], rb.node); span[rb.terminal][1] = Math.max(span[rb.terminal][1], rb.node); }
+  for (const st of L.stores) if (st.terminal >= 0) { span[st.terminal][0] = Math.min(span[st.terminal][0], st.box); span[st.terminal][1] = Math.max(span[st.terminal][1], st.box); }
+  const left = span[0][1] < span[1][0] ? 0 : span[1][1] < span[0][0] ? 1 : -1;
+  if (left < 0) return [];
+  const lo = span[left][1], hi = span[1 - left][0];
+  const out = [];
+  model.terminals.forEach((_, t) => {
+    const ts = L.terminalSlot[t];
+    if (ts < 0 || replaced.has(ts) || hi - lo < 2) return;
+    // each channel's ends as (row, ν, node), the side test per cut g: t's side is node ≤ g (t at the
+    // left end) or node > g (the right)
+    const ends = L.channels.map((c) => c.ends.map((e) => ({ row: e.row, nu: e.nu, node: e.row === ts ? -1 : nodeOf(e.row) })));
+    const onSide = (node, g) => (t === left ? node <= g : node > g);
+    const weight = (row, node, g) => {
+      if (row === ts) return 1;
+      if (row >= n) { const rb = L.readbacks[row - n]; return rb.terminal === t && rb.kind === 'supply' ? rb.gauge : 0; }
+      return L.rowKind[row] === 'balance' && onSide(node, g) ? L.gauge[row] : 0;
+    };
+    out.push({ t, ts, cuts: Array.from({ length: hi - lo - 1 }, (_, k) => lo + 1 + k), ends, weight, onSide, nodeOf });
+  });
+  return out;
+}
+
+// The conductance of a channel to the levels and φ̂ it reads (its rate's rounding scale per RT).
+function conductanceOf(L, c, ws) {
+  if (c.slot >= 0 || !c.law) return 0;
+  let g = 0;
+  c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi' || L.kind[x.form.slots[q]] === 'V') g += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
+  return g;
+}
+
+// Newton's rows, transformed: island rows (islandBorder) and each terminal's row at its cut
+// (terminalCuts), or the plain rows where there are neither. The border: the islands' levels, then
+// the cut terminals' voltages.
+function rowPlan(model, laws, islands, cutTerminals, ws) {
+  const L = model.layout, n = L.n, { transform: islandT, pins: islandPins } = islandBorder(n, 0, islands);
+  // each cut terminal's cut: the least summed conductance of the channels its row's weights leave
+  const cuts = cutTerminals.map((info, k) => {
+    const g = new Float64Array(L.channels.length);
+    L.channels.forEach((c, j) => { g[j] = conductanceOf(L, c, ws); });
+    let best = -1, bestScale = Infinity;
+    for (const cut of info.cuts) {
+      let scale = 0;
+      L.channels.forEach((c, j) => {
+        let w = 0;
+        for (const e of info.ends[j]) w -= e.nu * info.weight(e.row, e.node, cut);
+        if (w !== 0) scale += Math.abs(w) * g[j];
+      });
+      if (scale < bestScale) { bestScale = scale; best = cut; }
+    }
+    const weights = new Map();
+    for (let r = 0; r < n; r++) { const w = info.weight(r, r === info.ts ? -1 : info.nodeOf(r), best); if (w !== 0) weights.set(r, w); }
+    const channels = [];
+    L.channels.forEach((c, j) => {
+      let w = 0;
+      for (const e of info.ends[j]) w -= e.nu * info.weight(e.row, e.node, best);
+      if (w !== 0) channels.push([c, w]);
+    });
+    return { ...info, at: best, row: n + islands.length + k, weights, channels };
+  });
+  if (!islands.length && !cuts.length) return undefined;
+  const cutT = (sc) => {
+    if (!cuts.length) return sc;
+    let touched = false;
+    const rows = [], weights = [], sums = cuts.map(() => 0);
+    for (let k = 0; k < sc.slots.length; k++) {
+      const r = sc.slots[k];
+      cuts.forEach((cut, i) => { const w = cut.weights.get(r); if (w !== undefined) { sums[i] += w * sc.weights[k]; touched = true; } });
+      if (!cuts.some((cut) => cut.ts === r)) { rows.push(r); weights.push(sc.weights[k]); }
+    }
+    if (!touched) return sc;
+    cuts.forEach((cut, i) => { if (sums[i] !== 0) { rows.push(cut.row); weights.push(sums[i]); } });
+    return form(rows, weights);
+  };
+  const J = L.stencils.J.map((st) => ({ ...st, scatter: islandT(cutT(st.scatter)) }));
+  const pins = [...islandPins, ...cuts.map((cut) => ({ scatter: form([cut.ts], [1]), form: form([cut.ts, cut.row], [1, -1]) }))];
+  const plan = planOf(model, laws, J, pins, islands.length + cuts.length);
   const fixed = new Float64Array(pins.length).fill(1);
-  const balance = new Float64Array(n + islands.length), sums = islands.map(() => new Float64Array(2));
-  const rates = islands.map(() => []), sensitivities = islands.map(() => []);
+  const nb = islands.length + cuts.length;
+  const balance = new Float64Array(n + nb), sums = islands.map(() => new Float64Array(2)), two = new Float64Array(2);
+  const rates = islands.map(() => []), sensitivities = Array.from({ length: nb }, () => []);
   for (const c of L.channels) {
     if (c.carries !== 'species') continue;
     const ends = c.ends.filter(e => e.row < n);
-    const scatter = transform(form(ends.map(e => e.row), ends.map(e => e.nu)));
-    scatter.slots.forEach((row, k) => { if (row >= n) rates[row - n].push([c, scatter.weights[k]]); });
+    const scatter = islandT(form(ends.map(e => e.row), ends.map(e => e.nu)));
+    scatter.slots.forEach((row, k) => { if (row >= n && row < n + islands.length) rates[row - n].push([c, scatter.weights[k]]); });
   }
   J.forEach(({ scatter }, j) => scatter.slots.forEach((row, k) => {
     if (row >= n) sensitivities[row - n].push([j, Math.abs(scatter.weights[k]) * L.stencils.normJ[j]]);
@@ -248,9 +346,25 @@ function islandNewtonPlan(model, laws, islands) {
       atol[pin] = opts.atolRT;
       atol[n + i] = rowFloor(gross, slope, opts.rtol, opts.atolRT) || Number.MIN_VALUE;
     });
+    // a cut terminal's row: −(the charge its weighted channels carry), with the same signs as −F
+    for (const cut of cuts) {
+      two[0] = two[1] = 0;
+      let gross = 0, slope = 0;
+      for (const [c, w] of cut.channels) {
+        const rate = c.slot >= 0 ? u[c.slot] : ws.rate[c.index];
+        addTerm(two, -w, rate, c.slot >= 0 ? uLo[c.slot] : 0);
+        gross += Math.abs(w * rate);
+      }
+      balance[cut.ts] = 0;
+      balance[cut.row] = two[0] + two[1];
+      if (!atol) continue;
+      for (const [j, w] of sensitivities[cut.row - n]) slope += w * Math.abs(ws.coefJ[j]);
+      atol[cut.ts] = opts.atolRT;
+      atol[cut.row] = rowFloor(gross, slope, opts.rtol, opts.atolRT) || Number.MIN_VALUE;
+    }
     plan.packRhs(balance, lawResidual, rhs);
   }
-  return { plan, fixed, pack };
+  return { plan, fixed, pack, islands: islands.length > 0, cuts: cuts.map((cut) => ({ terminal: model.terminals[cut.t].name, between: [cut.at, cut.at + 1] })) };
 }
 
 function lawSlopes(laws, ws) {
@@ -653,8 +767,10 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
       return two[0] + two[1];
     });
   const replaced = new Set(laws.map((law) => law.row));
-  const plain = planOf(model, laws);
-  let plan = plain, border, shape = '';
+  const plain = planOf(model, laws), cutTerminals = terminalCuts(model, replaced);
+  // (a current- or resistance-driven terminal's row read at a cut from the start: terminalCuts)
+  let border = cutTerminals.length ? rowPlan(model, laws, [], cutTerminals, ws) : undefined;
+  let plan = border?.plan ?? plain, shape = '';
   const potential = Uint8Array.from(L.kind, (k) => (k === 'phi' || k === 'level' || k === 'V' ? 1 : 0));
   const diagnostics = { iterations: 0, factorizations: 0, refinementSteps: 0, dampedSteps: 0, laws: laws.length, history: [] };
   let rhs = new Float64Array(plan.size), delta = new Float64Array(plan.size), atol = new Float64Array(plan.size);
@@ -680,7 +796,7 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
       if (key !== shape) {
         shape = key;
         previousSize = undefined;
-        border = islands.length ? islandNewtonPlan(model, laws, islands) : undefined;
+        border = rowPlan(model, laws, islands, cutTerminals, ws);
         plan = border?.plan ?? plain;
         rhs = new Float64Array(plan.size);
         delta = new Float64Array(plan.size);
@@ -751,10 +867,10 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
       diagnostics.identities = identities;
       const k = identities.kirchhoff ?? identities.stretches ?? identities.cuts;
       if (k && opts.identities !== false) return { ok: false, reason: k, diagnostics };
-      const finish = { ratio: Number.isFinite(ratio) ? ratio : null, rows: border ? 'islands' : 'plain' };
+      const finish = { ratio: Number.isFinite(ratio) ? ratio : null, rows: border?.islands ? 'islands' : 'plain' };
       const unbounded = finishUnbounded(L, ws, replaced, size, finish, diagnostics.matrix === 'regular', opts.stepTol);
       const state = { modelKey: model.key, u, uLo, targets, status: 'steady', ...(!unbounded && { errorBound: BOUND * opts.stepTol }), driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), controls: model.controlsOf(Vhat) };
-      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size, finish,
+      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size, finish, ...(border?.cuts.length && { cuts: border.cuts }),
         ...(unbounded && { unbounded }), ...(k && { unchecked: k }) } };
     }
     let lambda = Math.min(1, opts.maxStep / size);

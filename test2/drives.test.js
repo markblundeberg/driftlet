@@ -9,6 +9,7 @@ import { solution } from '../src2/readout.js';
 import * as P from '../src2/probe.js';
 import { FARADAY as F, GAS_CONSTANT as R } from '../src2/constants.js';
 import * as fx from './slice-fixtures.js';
+import { openBase } from './stability-fixtures.js';
 
 const near = (a, b, rel, what) => assert.ok(Math.abs(a - b) <= rel * Math.abs(b) + 1e-300, `${what}: ${a} vs ${b}`);
 const drive = (def, side, c) => ({ ...def, contacts: { ...def.contacts, [side]: { ...def.contacts[side], V: undefined, ...c } } });
@@ -60,8 +61,6 @@ test('a series resistance shifts the device\'s voltage by exactly I·R', () => {
 
 test('a diode at held current is the voltage-held one at the voltage it settles to (two routes), and inverts Shockley at low injection', () => {
   const N = fx.perCm3(1e16), L = 2e-6, RT = R * fx.T300, VT = RT / F;
-  // (forward: a reverse current is the contact box's majority drift and diffusion cancelling to
-  // within a few of their roundings, which the terminal's row, read there, can't hold: REPORT.md)
   for (const Va of [0.3, 0.45, 0.6]) {
     const held = steady(fx.diode({ Va, L })), I = held.sol.terminals.left.current;
     const { sol } = steady(drive(fx.diode({ L }), 'left', { I }));
@@ -81,6 +80,28 @@ test('a diode at held current is the voltage-held one at the voltage it settles 
   // mirrored: the same current held at its p contact (the right) gives the same junction voltage
   const mirror = steady(drive(fx.diode({ L, mirrored: true }), 'right', { I })).sol;
   near(mirror.terminals.right.V - mirror.terminals.left.V, sol.terminals.left.V - sol.terminals.right.V, 1e-9, 'the mirror twin\'s voltage');
+});
+
+test('a held current too small for its contact box: a reverse diode and an open base, read at a cut (two routes, two grids)', () => {
+  // The terminal's row read the current at the contact box, where the majority carriers' drift and
+  // diffusion (5e10 A/m² on the default grid) cancel to a reverse diode's 1e-6: the drives' cold
+  // review refused 28 of 90 such currents, more on finer grids (finding 3). Read at the cut of least
+  // conductance, the row holds them. Truth: the voltage-held solve at the voltage, its current held.
+  const route = (def, side, V, cells) => {
+    const d = cells ? { ...def, regions: def.regions.map((r) => ({ ...r, grid: { ...(r.grid ?? {}), minCells: cells } })) } : def;
+    const vm = compile(d), vs = solve(vm, null, { V: { [side]: V } });
+    assert.ok(vs.ok, vs.reason);
+    const I = solution(vm, vs.state).terminals[side].current, im = compile(drive(d, side, { I })), r = solve(im, null);
+    assert.ok(r.ok, `${side} at ${V} V (${cells ?? 'default'} cells), I = ${I} A/m²: ${r.reason}`);
+    const sol = solution(im, r.state);
+    near(sol.terminals[side].current, I, 1e-10, `${V} V: the current held`);
+    assert.ok(Math.abs(sol.terminals[side].V - V) <= 1e-10 * vm.VT, `${V} V (${cells ?? 'default'} cells): it settles at ${sol.terminals[side].V}`);
+    assert.ok(r.diagnostics.cuts?.length === 1, 'its row read at a cut');
+  };
+  for (const cells of [undefined, 160]) for (const V of [-0.1, -1, -5]) route(fx.diode(), 'left', V, cells);
+  route(fx.diode(), 'right', 0.1, 160);
+  route(openBase(), 'right', -0.2);
+  route(openBase(), 'left', 0.2);
 });
 
 test('a held current that charges a plate has no steady state, refused by name; at I = 0 the plate keeps its charge', () => {
