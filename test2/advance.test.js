@@ -70,30 +70,33 @@ test('held half cells, displacement and free charge close Kirchhoff each step', 
   def.contacts.left.zeroCharge = 0.2;
   const m = compile(def);
   const drive = (t) => volts(0.002 * Math.sin(t / 1e-11), 0);
-  let state = initial(m, drive);
   const q = (x) => {
     const s = solution(m, x);
-    let free = 0, bulk = 0;
+    let bulk = 0;
     for (const st of m.layout.stores) {
       if (st.row < 0) continue;
       const v = st.charge * s.workspace.amount[st.index] * F;
       bulk += v;
-      if (st.row < m.layout.n) free += v;
     }
     const plates = s.terminals.left.charge + s.terminals.right.charge;
-    return { free, bulk, plates };
+    return { bulk, plates };
   };
-  let prev = q(state);
-  for (let k = 1; k <= 12; k++) {
-    const dt = 2e-12;
-    state = at(m, state, drive, { method: 'be', t1: k * dt, step: dt });
-    const curr = q(state), L = state.terminals.left, R = state.terminals.right;
-    const absolute = 2e-13;
-    near((L.current + R.current) * dt, 0, absolute, 'total current');
-    near((L.displacement + R.displacement) * dt, curr.plates - prev.plates, absolute, 'plate current');
-    near((L.conduction + R.conduction) * dt, curr.bulk - prev.bulk, absolute, 'supplied charge');
-    near(curr.bulk + curr.plates, prev.bulk + prev.plates, absolute, 'Gauss ledger');
-    prev = curr;
+  for (const method of ['be', 'bdf2']) {
+    let state = initial(m, drive), prev = q(state), older = prev;
+    for (let k = 1; k <= 12; k++) {
+      const dt = 2e-12;
+      state = at(m, state, drive, { method, t1: k * dt, step: dt });
+      const curr = q(state), L = state.terminals.left, R = state.terminals.right;
+      const b = method === 'bdf2' && k > 1 ? 0.5 : 0;
+      const change = (name) => (1 + b) * (curr[name] - prev[name]) - b * (prev[name] - older[name]);
+      const absolute = 2e-13;
+      near((L.current + R.current) * dt, 0, absolute, 'total current');
+      near((L.displacement + R.displacement) * dt, change('plates'), absolute, 'plate current');
+      near((L.conduction + R.conduction) * dt, change('bulk'), absolute, 'supplied charge');
+      near(curr.bulk + curr.plates, prev.bulk + prev.plates, absolute, 'Gauss ledger');
+      older = prev;
+      prev = curr;
+    }
   }
 });
 
