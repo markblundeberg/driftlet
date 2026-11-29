@@ -5,7 +5,9 @@
 // balance, φ̂'s its Gauss row or, held neutral, the box's charge, any other slot's the row its
 // owner writes), and compiles each channel, store, hold and tie into indexed inputs. It also emits
 // the operator's stencils from the same compiled terms the assembler evaluates, so the matrix, the
-// exact action and the residual come from one source.
+// exact action and the residual come from one source. Its options: checkGauge; global (unknowns
+// compiled after the blocks); straddling, the stores compile found booking their charge at another
+// node than their level's as the records declared them (each store's straddles).
 //
 // A terminal driven by a current, or through a series resistance, declares its voltage as an
 // unknown (kind 'V', in its end node's block); every input's drive term for that terminal reads
@@ -87,7 +89,7 @@ const WORK = new Set(['drive', 'light', 'pump']);
 export const SECOND_LAW = new Set(['dissipative', 'store', 'tie', 'driven', 'modulating']);
 const FACE_KINDS = new Set(['D', 'flux', 'phi', 'level']);
 
-export function layout(records, blockOrder, terminals, { checkGauge = true, global = new Set() } = {}) {
+export function layout(records, blockOrder, terminals, { checkGauge = true, global = new Set(), straddling = new Set() } = {}) {
   // --- declarations: unknowns and raw stores, once each
   const unknowns = new Map(), owner = new Map(), rawStores = new Map();
   for (const rec of records) {
@@ -427,8 +429,12 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       // (its own level's weight in its input, before a hold substitutes the level: the probes'
       // ∂n/∂η where the level is the drive's)
       const etaWeight = st.of === 'species' ? (new Map(st.inputs?.[0]?.terms ?? []).get(st.row) ?? 0) : 0;
+      // (whether it books its charge at another node than its level's, as the records declared it
+      // before a shared tie merged two edges' unknowns: compile's straddling, a conductor's surface
+      // charge, its carrier at the metal's edge and its charge in the electrolyte edge's Gauss row)
+      const straddles = straddling.has(st.id);
       stores.push({
-        id: st.id, record: rec.id, of: st.of, species: sp, row, gauss, charge, box: st.box, terminal, etaWeight,
+        id: st.id, record: rec.id, of: st.of, species: sp, row, gauss, charge, box: st.box, terminal, etaWeight, straddles,
         measure: st.measure, law: st.law, params: Float64Array.from(st.params), inputs, seed: st.seed ?? NaN,
         offset: slopeCount, index: stores.length,
       });
@@ -665,7 +671,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       for (const r of rows) if (kind[r] === 'V' && block[r] >= 0 && Array.from(st.form.slots).some((s) => block[s] >= 0 && Math.abs(block[s] - block[r]) > 1)) far.add(keys[r]);
     });
     look(J); look(M);
-    if (far.size) return layout(records, blockOrder, terminals, { checkGauge, global: new Set([...global, ...far]) });
+    if (far.size) return layout(records, blockOrder, terminals, { checkGauge, global: new Set([...global, ...far]), straddling });
   }
   return {
     n, nRows, sizes, keys, slotOf, kind, rowKind, gauge, chem, species, node, block, blockOrder: kept.map((k) => blockOrder[k]), terminals, border: n - sizes.reduce((a, b) => a + b, 0),

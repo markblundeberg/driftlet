@@ -7,7 +7,8 @@
 // terminal driven by a current or through a resistance keeps its storage (its supplies' and its
 // charge), the cold start's at t0, the sample's before a jump: it passes no impulse (behind a
 // conductor its row is the current through the metal instead, the metal's charge its face node's).
-// A conductor's face node keeps its level, not its amount: the electrolyte behind it would float.
+// A compartment whose only stores are a conductor's face charges keeps its level, not its amount:
+// the electrolyte behind it would float.
 import { evaluate } from './assemble.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
@@ -38,12 +39,16 @@ export function projectStart(model, x, newton, before, changes) {
     if (rows.some((row) => row >= L.n)) continue; // this compartment's level is held
     const row = rows[0];
     const one = form([row], [1]);
-    // a conductor's face node, its one store the metal's surface charge booked in the electrolyte
-    // edge's Gauss row (a store straddling two nodes): its level is kept, not its amount. Behind it
-    // the electrolyte would float, its φ̂ fixed only up to a constant once every amount is, its one
-    // tie to the contact the metal's ohmic link, a rate (the metal's RC, ~1e-14 s, is the first
-    // step's): nothing in it changes at the jump itself
-    if (stores.some((st) => st.gauss >= 0 && st.gauss < L.n && L.node[st.gauss] !== L.node[st.row])) {
+    // a conductor's carrier, which stores nothing in its bulk: its compartment's only stores are its
+    // faces' surface charges, each booked in the electrolyte edge's Gauss row (straddling two
+    // nodes). Its level is kept, not its amount. Behind it the electrolyte would float, its φ̂ fixed
+    // only up to a constant once every amount is, its one tie to the contact the metal's ohmic
+    // link, a rate (the metal's RC, ~1e-14 s, is the first step's): nothing in it changes at the
+    // jump itself. (Straddling as declared, layout's straddles: a face's far-side stores book their
+    // charge in the near side's Gauss row across a shared tie of φ̂, and a compartment holding them
+    // keeps its amount. Read from the slots' nodes, those had been pinned too, and the traps'
+    // inventory at a pn junction's face came out 479 times its seed.)
+    if (stores.every((st) => st.straddles)) {
       Prows.push({ row, level: before ? before.u[row] + before.uLo[row] : x.u[row] + x.uLo[row] });
       terms.push({ stencil: { scatter: one, form: one }, unit: true });
       continue;

@@ -182,6 +182,14 @@ test('explicit traps: immobile states and two capture reactions recombine at the
     near(solution(m, s.state).terminals.left.current, solution(ml, sl.state).terminals.left.current, tol, `N_t ${Nt}, ${Va} V: traps vs the law`);
     assert.deepEqual(P.secondLaw(m), []);
   }
+  // A limit, written down: from the cold start, steady can't reach the traps' state below ~0.6 V
+  // once N_t ≳ 1e14 cm⁻³ (Newton's first step can't be damped into descent at the junction's
+  // first n-side node; 1.26 solves these). advance gets there, and steady certifies from it.
+  const Nt = fx.perCm3(1e14), m = compile(trapped(fx.diode({ NA, ND, Va: 0.2 }), { Nt, tauN, tauP, doping: [-NA, ND] }));
+  assert.equal(solve(m, null).ok, false, 'the limit still holds: when it lifts, drop the advance below');
+  const a = advance(m, null, { V: { left: 0.2 } }, { t1: 1e-3 }), s = solve(m, a.state);
+  assert.ok(s.ok, s.reason);
+  near(solution(m, s.state).terminals.left.current, solution(compile(law(0.2)), solve(compile(law(0.2)), null).state).terminals.left.current, 3e-2, 'N_t 1e14 at 0.2 V, from advance');
 });
 
 test('the probes: duals, both gauges and the second law on SRH, Auger and radiative together; a backwards SRH is caught', () => {
@@ -202,5 +210,22 @@ test('a slab with its carriers listed in the other order: the same rates', () =>
   for (const reactions of [[rx.srh()], [rx.auger(), rx.radiative()]]) {
     const [a, b] = [false, true].map((reversed) => { const m = compile(slab({ reactions, reversed }).def); return stability(m, solve(m, null).state, { modes: 2 }); });
     near(a.modes[0].lambda.re, b.modes[0].lambda.re, 1e-12, 'leading mode');
+  }
+});
+
+// A jump's projection keeps each closed compartment's inventory, here the traps' at each node of a
+// pn junction. At its face φ̂ is a shared tie: the n side's stores book their charge in the p side's
+// Gauss row. (9002b80's projection read a store straddling two nodes from the slots, and kept such
+// a compartment's level instead of its amount: as the junction's φ̂ settled at t0, the trap total at
+// the n side's face node came out 479 times its seed.)
+test('the projection at t0 keeps each closed compartment\'s amount, beside a shared tie of φ̂', () => {
+  const Nt = fx.perCm3(1e14), NA = fx.perCm3(1e16), ND = fx.perCm3(1e16);
+  const mt = compile(trapped(fx.diode({ NA, ND, Va: 0.2 }), { Nt, tauN: 1e-8, tauP: 1e-8, doping: [-NA, ND] }));
+  const at = advance(mt, null, {}, { t1: 1e-15, step: 1e-15 });
+  assert.ok(at.ok, at.reason);
+  const ws = evaluate(mt, at.state.u, at.state.uLo, mt.driveSample({}), workspace(mt)), { grid } = mt.spec;
+  for (let g = 1; g < grid.nNodes - 1; g++) {
+    const total = ['X0', 'X-'].reduce((t, name) => t + ws.amount[mt.layout.stores.find((st) => st.id === `amount@${g}:${mt.spec.speciesIndex.get(name)}`).index], 0);
+    near(total / grid.vol[g], Nt, 1e-9, `node ${g}: its trap total`);
   }
 });
