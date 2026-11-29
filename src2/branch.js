@@ -25,74 +25,93 @@
 // metric and oriented along τ (at the start, along e_p toward `to`). A fold is where its v_p
 // changes sign: J on the manifold is singular there and the bordered system is not.
 //
-// Each point is certified at fixed drive by steady.js's newton (its row test, laws and identities:
-// Kirchhoff, stretches, processes, cuts) from the corrected state, and its tangent solved there;
-// a point Newton refuses is no point (the step shrinks). (Beside a fold the fixed-drive
-// Jacobian is nearly singular and Newton can slide along its near-null direction: the guards
-// below are measured on the corrector's own point, not the certified one.) Each point carries the terminals' V and
-// current (A/m², positive into the device), dV/ds and dI/ds along the tangent (dI from the
-// readback stencils with their drive parts), dI/dV = (dI/ds)/(dV/ds) (A/(V·m²): at a held
-// voltage the DC admittance, impedance's Y(0)), its stability mark and, with states, its state.
+// Each point is certified, and says how (certified): 'fixed drive', by steady.js's newton from
+// the corrected state (its row test, laws and identities: Kirchhoff, stretches, processes, slow
+// groups, cuts); or, where that refuses (beside a fold its Jacobian is singular; fixedReason
+// keeps why), 'arclength': the bordered corrector's own test (every row at Newton's floor, the
+// laws, the bordered correction below stepTol) and steady.js's identities against that
+// correction (identitiesAt), Kirchhoff and the cuts binding. The stretch and process identities
+// are reported there (inconclusive), not binding: at a fold a reaction's rate is stationary in
+// its level, so their floor (its drift and level reach) vanishes while the rate keeps a
+// second-order residue (½·r″·stepTol², 1.4e-23 of 1.4e-23 mol/(m²·s) on the switch), and the
+// fold's critical mode, at λ = 0, can't be told from a frozen one. A located fold's point is
+// always 'arclength'. Each point carries the terminals' V and current (A/m², positive into the
+// device), dV/ds and dI/ds along the tangent (dI from the readback stencils with their drive
+// parts), dI/dV = (dI/ds)/(dV/ds) (A/(V·m²): at a held voltage the DC admittance, impedance's
+// Y(0)), its stability mark and, with states, its state.
 //
-// A step from A is accepted only if: the corrector converges (Newton's own test, the correction
-// below stepTol in every potential and V̂, within maxCorrector iterations) and Newton certifies
-// it; the corrector moved no potential (nor V̂) more than maxCorrection thermal units from the
-// predictor (more, and it may have reached another leg: a narrow S stepped over lands on the far
-// leg with its chord still along both tangents), and the miss, in the metric, is at most maxMiss
-// times ds·|τ_B − τ_A| (a smooth arc's is about half: the scale-free form of the same test, for an
-// S that is small in the state too); no potential moved more than maxDelta thermal
-// units and V moved at most `step`; successive
-// tangents agree (cos ≥ cosTurn); the chord agrees with both tangents (cos ≥ cosChord); Hermite's
-// cubic through the ends in V̂ along the chord doesn't turn twice where the ends' τ_p agree in sign
-// (two folds hidden in one step); and no matched complex pair's real part moved by more than
-// 0.75 of the larger of its own size, its bar and 1e-3 of its frequency (a pair that crossed and
-// came back). Otherwise the step halves; below minStep (relative to the span) the trace ends
-// with the last reason. An easy step (≤ 3 corrector iterations, turn cos > 0.99, the corrector
-// within a quarter of maxCorrection) doubles the next, up to the span; and with marks, a real mode
-// heading for zero (|λ| falling, same sign) caps the next step at twice the distance where λ²,
-// extrapolated linearly in the arclength, vanishes: a fold's λ ~ √distance, so the step crosses it
-// rather than stepping over its S with both ends on stable legs.
+// A step from A: |ΔV| is held to the ceiling `step` (default a twentieth of the span, AUTO's
+// DSMAX; diagnostics.step) before it is taken. It is accepted only if: the corrector converges
+// (Newton's own test, the correction below stepTol in every potential and V̂, within maxCorrector
+// iterations) and the point is certified; the corrector moved no potential (nor V̂) more than
+// maxCorrection thermal units from the predictor, and its miss, in the metric, is at most maxMiss
+// times ds·|τ_B − τ_A| (a smooth arc's is about half; a narrow S stepped over misses by the gap
+// between its legs with tangents that barely turn), both measured on the corrector's own point;
+// no potential moved more than maxDelta thermal units; successive tangents agree (cos ≥ cosTurn);
+// the chord agrees with both tangents (cos ≥ cosChord); Hermite's cubic through the ends in V̂
+// along the chord doesn't turn twice where the ends' τ_p agree in sign (two folds hidden in one
+// step); and no matched complex pair's real part moved by more than 0.75 of the larger of its own
+// size, its bar and 1e-3 of its frequency (a pair that rose and fell within the step). Otherwise
+// the step halves; below minStep (relative to the span) the trace ends with the last reason. The
+// first step is an eighth of the default (min(span/16, 1)), so the controllers below have two
+// points; an easy step (≤ 6 corrector iterations, turn cos > 0.99, the corrector within a quarter
+// of maxCorrection) doubles the next. With marks, two controllers cap the next step (at most a
+// quarter of it at a time, so an estimate that falls short can't approach forever): a real mode
+// heading for zero (|λ| falling, same sign) at twice where λ², extrapolated linearly in the
+// arclength, vanishes (a fold's λ ~ √distance, so the step crosses it rather than stepping over
+// its S), and a matched pair whose Re λ heads for zero at twice where Re λ, extrapolated linearly,
+// vanishes (a Hopf point's Re λ crosses linearly: an unstable window is entered).
 //
 // Marks (stability: true, or stability()'s options; false for none). Each point's mark is
-// stability()'s result at its state, summarised: growing, the count of modes with Re λ above kBar
-// times its whole uncertainty (iteration + entries + the state's tolerance: near a fold the last
-// two dominate), or null (undecided) where a returned mode lies within kBar bars of zero, every
-// returned mode grows, or stability refuses (its reason kept). Events in a step, each located on
-// the arc from A (Illinois' false position, each sample a point by the same corrector):
+// stability()'s result at its state, summarised: real and pairs, the counts of real modes and of
+// modes in complex pairs with Re λ above kBar times their whole uncertainty (iteration + entries +
+// the state's tolerance: near a fold the last two dominate), growing their sum; or null
+// (undecided, reason kept) where a returned mode lies within kBar bars of zero, every returned
+// mode grows, any shift's disk carries a reason (a shift that failed: at a fold the shift at 0
+// fails on the zero mode, and the modes left can be every other one), or stability refuses.
+// Events in a step, each located on the arc from A (Illinois' false position, each sample a point
+// by the same corrector):
 //   - fold: τ_p changes sign; located to |τ_p| ≤ locateTol (a bracket of 1e-12 of the step at
-//     worst); located: false unless its drive is an extremum of the step's. Its point (V, dV/ds ≈ 0,
-//     mark) is certified by the corrector's own test (certified: 'arclength'; fixedDrive says
-//     whether newton at fixed drive also certifies it: at the exact fold its Jacobian is singular);
+//     worst); located: false unless its drive is an extremum of the step's. direction: the sign
+//     the real mode nearest zero takes past it (+1 if it grows), from the step's two marks; 0 where
+//     either is within its bar. Its point (V, dV/ds ≈ 0, mark) is certified 'arclength';
 //   - hopf: a matched complex pair (|Im λ| above kBar bars) whose real part changes sign beyond
 //     its bars at the two ends; located to |Re λ| within its bar; omega its Im λ (rad/s) there,
 //     direction +1 if it grows past it;
-//   - mismatch: the count of growing modes changed between two decided marks by more than the
-//     located events between them explain (±1 a fold, ±2 a Hopf in its direction; no event, no
-//     change). Before it is reported the trace returns to the last decided point and retakes the
-//     stretch with a quarter of the step, up to maxRefine times. A mismatch makes ok false;
+//   - mismatch: between two decided marks the growing real modes changed by other than the folds'
+//     directions (a fold of unknown direction ±1, by parity), or the growing pairs' modes by other
+//     than the Hopf points' 2·direction (folds never explain a pair). Before it is reported the
+//     trace returns to the last decided point and retakes the stretch with a quarter of the step,
+//     up to maxRefine times. A mismatch makes ok false, with it as the reason;
 //   - end: why the trace stopped.
 // The trace stays in the span between the start's drive and `to`: it lands on `to` (a fold past
 // `to` is no event, the landing is on the leg before it), or, where a returning leg crosses the
 // start's drive, lands there; each landing is a fixed-drive Newton from the interpolated state.
 //
 // ok: the trace reached `to` or returned to the start's drive with every count explained.
-// Otherwise reason says why (maxSteps, the step's floor and its last reason, a mismatch), and
-// the points traced so far are returned. What ok does not promise: a fold or Hopf narrower than
-// the guards see (without marks, an S small in V and in the state alike: one 20 mV wide whose legs
-// differ by 0.1 thermal units is stepped over with ok; with marks its fold's mode steers the step
-// to it; `step` below the narrowest feature wanted is the user's lever), or a pair the marks never list (stability returns its leading modes only; a
-// mode beyond them, or one it skips, is not seen), and a symmetry-breaking branch point (it
-// changes the count with no event: a mismatch, not located).
+// Otherwise reason says why (maxSteps, the step's floor and its last reason, a mismatch), and the
+// points traced so far are returned. What ok does not promise, in units the result reports:
+//   - a feature narrower than `step` (diagnostics.step, V) in V: an unstable window between two
+//     Hopf points, or an S, can fall between two points (the cold review's 0.1 mV windows at a
+//     30 mV ceiling; 0.2 mV S's with legs 0.01 RT apart). Set step below the narrowest wanted;
+//   - without marks, an S narrower than step whose legs differ by up to 0.4 thermal units (no
+//     geometric guard sees it: the corrector lands where the tangent predicts);
+//   - a pair whose peak Re λ stays within its bar (kBar × its error), or a mark that stays
+//     undecided across an event (no accounting there: the count resumes at the next decided mark);
+//   - a pair or mode the marks never list (stability returns its leading modes only), and a
+//     symmetry-breaking branch point (it changes a count with no event: a mismatch, unlocated).
 //
-// Options: terminal, to; maxSteps (400), step (∞, V), maxDelta (8 thermal units), maxCorrection
-// (0.5 thermal units), maxMiss (2), initialStep (metric units; default min(span/16, 1)), minStep (1e-9 of max(1, span)), cosTurn
-// (0.9), cosChord (0.85), maxCorrector (12), maxRefine (6), kBar (10), stability (true), states
-// (true), islands (true), islandRatio (1e-8), rtol, atolRT, lawTol, stepTol (Newton's: 1e-11,
-// 1e-13, 1e-12, 1e-8), locateTol (1e-10), maxLocate (60).
+// Options: terminal, to; maxSteps (400), step (null: a twentieth of |to − V_start|, V), maxDelta
+// (8 thermal units), maxCorrection (0.5 thermal units), maxMiss (2), initialStep (metric units;
+// default min(span/16, 1)/8), minStep (1e-9 of max(1, span)), cosTurn (0.9), cosChord (0.85),
+// maxCorrector (12), maxRefine (6), kBar (10), stability (true), states (true), islands (true),
+// islandRatio (1e-8), rtol, atolRT, lawTol, stepTol (Newton's: 1e-11, 1e-13, 1e-12, 1e-8),
+// locateTol (1e-10), maxLocate (60); trace (a hook on each refused trial).
 //
 // Cost per point: a few corrector iterations (one real factor and solve each), a fixed-drive
-// Newton (usually one iteration), one tangent factor and solve, and one stability() call; a
-// located event adds a point per sample (about five).
+// Newton (usually one iteration), one tangent factor and solve, and one stability() call (about
+// three quarters of the time on the reverse diode: 1270 of 1640 ms); a located event adds a point
+// per sample (about five).
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
 import { evaluate, workspace } from './assemble.js';
