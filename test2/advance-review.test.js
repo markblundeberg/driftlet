@@ -4,7 +4,7 @@ import { advance } from '../src2/advance.js';
 import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { solution } from '../src2/readout.js';
-import { EPS0 } from '../src2/constants.js';
+import { EPS0, FARADAY } from '../src2/constants.js';
 import { diode, isomers, salt } from './slice-fixtures.js';
 
 const voltage = (right, left = 0) => ({ V: { left, right } });
@@ -129,4 +129,22 @@ test('a picovolt salt response lands without chasing charge round-off', () => {
   const geometric = 1e-12 / (2 / 0.2 + 1e-6 / (78.4 * EPS0));
   const q = qRight(m, s);
   assert.ok(q > geometric && q < 1e-12 * 0.027, `picovolt response ${q}`);
+});
+
+test('a reverse-biased diode under a small slow sine keeps its current to rtol (no hidden floor)', () => {
+  // The re-check of the review's fixes (2.0/advance-recheck/repro-floor.mjs): a floor on the
+  // adaptive current from every balance row's gross flux, 6.5e-5 A/m² here, passed a current 12%
+  // off as ok. The truth from steady solves alone: the steady current plus the junction's
+  // dD/dV · dV/dt, quasi-static at 10 Hz.
+  const m = compile(diode()), f = 10, T = 1 / f, A = 0.01, V0 = -0.5;
+  const volts = (left) => ({ V: { left, right: 0 } });
+  const at = (V) => solve(m, null, volts(V)).state;
+  const Dj = (V) => {
+    const ws = solution(m, at(V)).workspace;
+    return Math.max(...m.layout.channels.filter((c) => c.carries === 'charge').map((c) => Math.abs(FARADAY * ws.rate[c.index])));
+  };
+  const truth = solution(m, at(V0)).terminals.left.current + (Math.abs(Dj(V0 + 1e-3) - Dj(V0 - 1e-3)) / 2e-3) * A * 2 * Math.PI * f;
+  const r = advance(m, at(V0), (t) => volts(V0 + A * Math.sin(2 * Math.PI * f * t)), { t1: 4 * T });
+  const I = accept(r).terminals.left.current;
+  assert.ok(Math.abs(I / truth - 1) < 1e-3, `I_left ${I} against ${truth}`);
 });

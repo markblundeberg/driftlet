@@ -168,12 +168,11 @@ export function advance(model, state, drive = {}, options = {}) {
 
   const dStore = new Float64Array(L.stores.length), dPlate = new Float64Array(nextV.length);
   const amountFloor = new Float64Array(dStore.length);
-  let currentAtol = opts.currentAtol;
-  for (let r = 0; r < L.n; r++) {
-    if (L.rowKind[r] === 'balance') {
-      currentAtol = Math.max(currentAtol, 32 * Number.EPSILON * FARADAY * Math.abs(L.gauge[r]) * old.ws.rowJ[r]);
-    }
-  }
+  // The caller's floor alone. (A floor raised from every balance row's gross flux, 32ε·F·|z|·rowJ,
+  // passed a reverse-biased diode's current 12% off as ok, 6.5e-5 A/m² against a 1.16e-4 signal
+  // that the readback resolves to 4e-5 of itself: the re-check of the review's fixes,
+  // 2.0/advance-recheck. The picovolt step it was aimed at is held by amountFloor below.)
+  const currentAtol = opts.currentAtol;
   for (const st of L.stores) if (st.terminal >= 0) {
     for (let k = 0; k < st.inputs.length; k++) {
       amountFloor[st.index] += 64 * Number.EPSILON * Math.abs(old.ws.slopes[st.offset + k]);
