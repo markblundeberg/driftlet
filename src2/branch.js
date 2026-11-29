@@ -27,10 +27,9 @@
 //
 // Each point is certified at fixed drive by steady.js's newton (its row test, laws and identities:
 // Kirchhoff, stretches, processes, cuts) from the corrected state, and its tangent solved there;
-// a point Newton refuses is no point (the step shrinks). One Newton moved more than maxSlide
-// thermal units from the corrector's point is beside a fold (its fixed-drive Jacobian nearly
-// singular, it slides along the near-null direction, possibly onto the fold's other leg): the
-// step lengthens by 1.6, up to four times, to land past it, then shrinks. Each point carries the terminals' V and
+// a point Newton refuses is no point (the step shrinks). (Beside a fold the fixed-drive
+// Jacobian is nearly singular and Newton can slide along its near-null direction: the guards
+// below are measured on the corrector's own point, not the certified one.) Each point carries the terminals' V and
 // current (A/m², positive into the device), dV/ds and dI/ds along the tangent (dI from the
 // readback stencils with their drive parts), dI/dV = (dI/ds)/(dV/ds) (A/(V·m²): at a held
 // voltage the DC admittance, impedance's Y(0)), its stability mark and, with states, its state.
@@ -84,7 +83,7 @@
 // changes the count with no event: a mismatch, not located).
 //
 // Options: terminal, to; maxSteps (400), step (∞, V), maxDelta (8 thermal units), maxCorrection
-// (0.5 thermal units), maxMiss (2), maxSlide (1e-6 thermal units), initialStep (metric units; default min(span/16, 1)), minStep (1e-9 of max(1, span)), cosTurn
+// (0.5 thermal units), maxMiss (2), initialStep (metric units; default min(span/16, 1)), minStep (1e-9 of max(1, span)), cosTurn
 // (0.9), cosChord (0.85), maxCorrector (12), maxRefine (6), kBar (10), stability (true), states
 // (true), islands (true), islandRatio (1e-8), rtol, atolRT, lawTol, stepTol (Newton's: 1e-11,
 // 1e-13, 1e-12, 1e-8), locateTol (1e-10), maxLocate (60).
@@ -106,7 +105,7 @@ import { pairResolution } from './row-floor.js';
 
 const EPS = Number.EPSILON;
 const OPTIONS = {
-  terminal: 'right', maxSteps: 400, step: Infinity, maxDelta: 8, maxCorrection: 0.5, maxMiss: 2, maxSlide: 1e-6, initialStep: null, minStep: 1e-9,
+  terminal: 'right', maxSteps: 400, step: Infinity, maxDelta: 8, maxCorrection: 0.5, maxMiss: 2, initialStep: null, minStep: 1e-9,
   cosTurn: 0.9, cosChord: 0.85, maxCorrector: 12, maxRefine: 6, kBar: 10,
   stability: true, states: true, islands: true, islandRatio: 1e-8,
   rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, stepTol: 1e-8, locateTol: 1e-10, maxLocate: 60,
@@ -534,12 +533,6 @@ export function branch(model, state, options = {}) {
     if (P.reason) return P;
     P.corrector = c.iterations;
     P.corrected = c;
-    // how far the fixed-drive Newton moved it: beside a fold its Jacobian is nearly singular and
-    // it slides along the near-null direction, by up to √ of what the rows allow (possibly onto
-    // the fold's other leg, which lies as close)
-    let slide = 0;
-    for (const k of potentials) slide = Math.max(slide, Math.abs((P.u[k] - c.u[k]) + (P.uLo[k] - c.uLo[k])));
-    P.slide = slide;
     return P;
   }
   const predictor = (base, sigma) => {
@@ -640,7 +633,7 @@ export function branch(model, state, options = {}) {
   const sHat = Math.abs(span);
   let ds = opts.initialStep ?? Math.min(sHat / 16, 1);
   const dsMin = opts.minStep * Math.max(1, sHat);
-  let lastDecided = A.mark && A.mark.growing !== null ? 0 : -1, refinements = 0, lastReason = '', slides = 0;
+  let lastDecided = A.mark && A.mark.growing !== null ? 0 : -1, refinements = 0, lastReason = '';
   const stepCap = opts.step / VT;
   const past = (q) => direction * (q - pTo) > 0, behind = (q) => direction * (q - p0) < 0;
   let ended = null;
@@ -652,12 +645,6 @@ export function branch(model, state, options = {}) {
     const guess = predictor(A, ds);
     const B = pointOn(A, ds, guess);
     if (B.reason) { retry(B.reason, 'corrector'); continue; }
-    // a certification that slid is a point too close to a fold: step past it, a longer step (the
-    // fold's neighbourhood where the fixed-drive Jacobian is too nearly singular is narrow)
-    if (B.slide > opts.maxSlide) {
-      if (slides < 4) { slides++; reject('slide'); lastReason = `the fixed-drive Newton slid ${B.slide.toExponential(2)} thermal units (beside a fold)`; ds *= 1.6; continue; }
-      retry(`the fixed-drive Newton slid ${B.slide.toExponential(2)} thermal units (beside a fold)`, 'slide'); continue;
-    }
     // how far the corrector went from the predictor: far, and it may have reached another leg
     // (a narrow S stepped over lands on the far leg with a chord still along the tangents); the
     // corrector's own point, not the certified one
@@ -774,7 +761,6 @@ export function branch(model, state, options = {}) {
     else if (!stabilityOptions) lastDecided = points.length;
     events.push(...found);
     points.push(Q);
-    slides = 0;
     const A0 = A;
     A = Q;
     if (land) { ended = land.why; break; }
