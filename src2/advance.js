@@ -1,7 +1,10 @@
 // advance(model, state, drive, options) integrates to t1 and returns {ok, state, diagnostics}
 // or {ok: false, reason, diagnostics}. A null state is projected at t0. A supplied state keeps
-// its physical charge and controls at t0. The only slice drive is {V: {left, right}} in volts;
-// drive(time, side) samples it ('left' on arrival at a breakpoint, 'right' otherwise).
+// its physical charge and controls at t0. A drive sample is {V: {name: volts}, I: {name: A/m²}}
+// as each terminal's definition takes it (model.driveSample); drive(time, side) samples it
+// ('left' on arrival at a breakpoint, 'right' otherwise). A terminal driven by a current, or
+// through a resistance, keeps its storage across a jump (it passes no impulse): its voltage moves
+// with the algebraic rows.
 //
 // method: 'bdf2' (default) or 'be'. BDF2 starts with BE and uses ratios up to 2. With step
 // supplied the driver takes fixed, clipped steps. A stalled fixed solve retries from its
@@ -98,15 +101,12 @@ export function advance(model, state, drive = {}, options = {}) {
   }
   const edges = [...new Set(opts.breakpoints ?? [])].filter((t) => t >= t0 && t <= t1).sort((a, b) => a - b);
   const sampleDrive = (V, time, side) => setDrive(V, typeof drive === 'function' ? drive(time, side) : drive);
+  // each sample of the drive: a held voltage's V̂, a source's behind its resistance, a held current's
+  // I/F (model.driveSample)
   function setDrive(V, controls) {
     if (!controls || typeof controls !== 'object') throw new RangeError('advance: each drive sample must be a control object');
-    for (let k = 0; k < model.terminals.length; k++) {
-      const term = model.terminals[k];
-      if ((controls.kind?.[term.name] ?? 'V') !== 'V') throw new RangeError('a current drive is not in the 2.0 slice’s transient solve');
-      const value = (controls.V?.[term.name] ?? term.V) / model.VT;
-      if (!Number.isFinite(value)) throw new RangeError(`advance: nonfinite voltage at ${term.name}`);
-      V[k] = value;
-    }
+    model.drive(controls);
+    V.set(model.driveSample(controls));
   }
 
   let old = sample(model), older = sample(model), candidate = sample(model);
@@ -124,7 +124,7 @@ export function advance(model, state, drive = {}, options = {}) {
     if (!ws.F.every(Number.isFinite) || !ws.amount.every(Number.isFinite) ||
       !ws.rate.every(Number.isFinite)) return 'overflows a rate or an amount';
     for (let r = 0; r < L.n; r++) {
-      if (L.rowKind[r] !== 'balance' && Math.abs(ws.F[r]) >
+      if (L.rowKind[r] !== 'balance' && L.rowKind[r] !== 'terminal' && Math.abs(ws.F[r]) >
         opts.rowTol * ws.scale[r] + opts.levelTol * ws.rowJ[r] + Number.MIN_VALUE) {
         return `is algebraically inconsistent at ${L.keys[r]}`;
       }
@@ -237,7 +237,7 @@ export function advance(model, state, drive = {}, options = {}) {
     changes(candidate, fine, dStore, dPlate);
     let error = 0;
     for (let r = 0; r < L.n; r++) {
-      if (L.kind[r] !== 'phi' && L.kind[r] !== 'level') continue;
+      if (L.kind[r] !== 'phi' && L.kind[r] !== 'level' && L.kind[r] !== 'V') continue;
       // Potential error in thermal units; keep the comparison independent of the absolute
       // reference of a chemical level or of the voltage gauge.
       const gap = (fine.u[r] - candidate.u[r]) + (fine.uLo[r] - candidate.uLo[r]);
@@ -375,10 +375,9 @@ export function advance(model, state, drive = {}, options = {}) {
   }
 
   const terminals = {};
-  const controls = { V: {} };
+  const controls = model.controlsOf(old.V);
   for (let k = 0; k < nextV.length; k++) {
     const name = model.terminals[k].name;
-    controls.V[name] = old.V[k] * model.VT;
     if (diagnostics.accepted) {
       terminals[name] = { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], currentResolution };
     }

@@ -106,3 +106,51 @@ test('second law, per kind: a current source is driven (its work the circuit\'s)
     assert.deepEqual(P.derivatives(m, { samples: 4 }), []);
   }
 });
+
+import { advance } from '../src2/advance.js';
+import { EPS0 } from '../src2/constants.js';
+const at = (m, state, controls, options) => { const r = advance(m, state, controls, options); assert.ok(r.ok, r.reason); return r.state; };
+
+test('advance at held current: a resistor from rest reaches the steady solve, and a step in I is a jump with no impulse', () => {
+  const def = fx.resistor({ V: 0 }), L = 1e-6, RT = R * fx.T300, sigma = (F * F * fx.si.Dn * fx.perCm3(1e16)) / RT;
+  const m = compile(drive(def, 'left', { I: 1e5 }));
+  const rest = at(m, null, {}, { t1: 0 });
+  assert.ok(Math.abs(solution(m, rest).terminals.left.V) < 1e-12, 'it starts at equilibrium\'s voltage');
+  const s1 = at(m, rest, {}, { t1: 1e-9 }), steadyV = solution(m, solve(m, null).state).terminals.left.V;
+  near(solution(m, s1).terminals.left.V, steadyV, 1e-9, 'at 1 ns, the steady V');
+  near(s1.terminals.left.current, 1e5, 1e-12, 'the current held through every step');
+  // a step to 3e5: the voltage moves by ΔI·L/σ at once (the device a resistor), no charge passes in an impulse
+  const r = advance(m, s1, { I: { left: 3e5 } }, { t1: 2e-9 });
+  assert.ok(r.ok, r.reason);
+  for (const imp of r.state.impulses ?? []) for (const x of Object.values(imp.terminals)) assert.ok(Math.abs(x.charge) < 1e-15, `an impulse of ${x.charge} C/m²`);
+  near(solution(m, r.state).terminals.left.V - solution(m, s1).terminals.left.V, (2e5 * L) / sigma, 1e-8, 'the voltage step');
+});
+
+test('galvanostatic charging: the salt cell between its Stern plates at a small held current, dV/dt = I/C (plates and diffuse layers in series), V(0+) = I·R_bulk', () => {
+  const c0 = 1, C = 0.2, L = 1e-6, epsr = 78.4, D = 1e-9, RT = R * fx.T298, eps = epsr * EPS0;
+  const lambda = Math.sqrt((eps * RT) / (2 * F * F * c0)), Cd = eps / lambda; // linear Gouy–Chapman
+  const Cs = 1 / (2 / C + 2 / Cd), Rbulk = (L * RT) / (F * F * 2 * D * c0), I = 1e-2;
+  const run = (def, side) => {
+    const m = compile(drive(def, side, { I })), out = [];
+    let s = at(m, null, {}, { t1: 0 });
+    for (const t1 of [2e-6, 4e-6]) {
+      s = at(m, s, {}, { t1 });
+      const sol = solution(m, s), other = side === 'right' ? 'left' : 'right';
+      near(sol.terminals[side].charge, I * t1, 1e-12, `${side}, ${t1} s: Q = I·t`);
+      out.push(sol.terminals[side].V - sol.terminals[other].V);
+    }
+    return out;
+  };
+  const [V2, V4] = run(fx.salt({ V: 0, c0, C, L, epsr }), 'right');
+  const slope = (V4 - V2) / 2e-6, intercept = V2 - slope * 2e-6;
+  // the linear regime: the plates' charge 4e-8 C/m², far below the diffuse layer's √(8εRTc) = 3.7e-3
+  near(slope, I / Cs, 0.01, 'dV/dt = I/C_series');
+  near(intercept, I * Rbulk, 0.05, 'V(0+) = I·R_bulk');
+  // mirror (held at the left plate) and permutation (the salt's species reversed): the same voltages
+  const [M2, M4] = run(fx.salt({ V: 0, c0, C, L, epsr }), 'left');
+  near(M2, V2, 1e-9, 'mirror, 2 µs'); near(M4, V4, 1e-9, 'mirror, 4 µs');
+  const permuted = fx.salt({ V: 0, c0, C, L, epsr });
+  permuted.species = [...permuted.species].reverse();
+  const [P2, P4] = run(permuted, 'right');
+  near(P2, V2, 1e-9, 'permuted, 2 µs'); near(P4, V4, 1e-9, 'permuted, 4 µs');
+});

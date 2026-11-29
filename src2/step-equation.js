@@ -1,5 +1,7 @@
-// Physical rows for one BE or variable-step BDF2 solve. For balance rows the residual is
-// a·(S_new − S_old) − b·(S_old − S_older) + h·F_new. All other rows keep F_new.
+// Physical rows for one BE or variable-step BDF2 solve. For balance rows, and a current- or
+// resistance-driven terminal's row (its storage its supplies' storage and its charge Q), the
+// residual is a·(S_new − S_old) − b·(S_old − S_older) + h·F_new. All other rows keep F_new. A
+// conserved combination with a terminal's charge in it moves by h·Σ w·I/F where that current is held.
 // At convergence audit Kirchhoff, conserved amounts, the individual stretch/process budgets
 // and flux cuts with precisely the same time weights. Current readback includes held box
 // storage and the terminal's Gauss/plate change; each shared face tie's flux (ties, in
@@ -22,7 +24,16 @@ const rateAt = (x, c) => c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot] + x.uLo[c
 export function stepEquation(model, drive, changes, opts, diagnostics) {
   const L = model.layout, D = model.facts;
   const { n, nRows, stencils: S } = L;
-  const balance = Uint8Array.from(L.rowKind, (kind) => Number(kind === 'balance'));
+  // (a terminal's row, where its voltage is an unknown, is a rate row with storage, as a balance)
+  const balance = Uint8Array.from(L.rowKind, (kind) => Number(kind === 'balance' || kind === 'terminal'));
+  const terminalRows = [];
+  L.terminalSlot.forEach((ts, t) => {
+    if (ts < 0) return;
+    const supplies = L.readbacks.filter((rb) => rb.kind === 'supply' && rb.terminal === t).map((rb) => [rb.index, rb.gauge]);
+    const storing = [];
+    S.M.forEach((st, j) => { if (st.scatter.slots.length === 1 && st.scatter.slots[0] === ts) storing.push([j, st.scatter.weights[0] * st.form.weights.reduce((q, w) => q + Math.abs(w), 0)]); });
+    terminalRows.push({ ts, t, supplies, storing });
+  });
   // Every compiled J stencil has homogeneous scatter (a particle channel, a charge channel,
   // or a single algebraic row). Continuity alone gets weight h, even when h is tiny.
   const dynamic = Uint8Array.from(S.J, (term) => {
@@ -46,7 +57,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const current = new Float64Array(D.nt), supply = new Float64Array(D.nt), displacement = new Float64Array(D.nt);
   // Terminal-current round-off from the Gauss ledger, in A/m².
   let currentFloor = 0, currentResolution = 0;
-  const conserved = drive.conserved.map(sparse);
+  const conserved = drive.conserved.map(sparse), kinds = drive.terminalKinds ?? drive.kinds;
   const processes = [];
   for (const g of drive.groups) {
     for (let k = 0; k < g.combinations.length; k++) {
@@ -94,6 +105,13 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       storageGross[row] += Math.abs(next) + Math.abs(past);
       amount[j] = next - past;
     }
+    // a terminal's row: its supplies' storage changes and its charge's, by the same time formula
+    for (const { ts, t, supplies } of terminalRows) {
+      let d = 0, gross = Math.abs(a * plate[t]) + Math.abs(b * previousPlate[t]);
+      for (const [r, g] of supplies) { d += g * rowStorage[r]; gross += Math.abs(g) * storageGross[r]; }
+      rowStorage[ts] = d + (a * plate[t] - b * previousPlate[t]);
+      storageGross[ts] = gross;
+    }
     const { ws } = x;
     for (let r = 0; r < n; r++) {
       const w = balance[r] ? h : 1;
@@ -116,6 +134,12 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
           sensitivity[r] += a * Math.abs(ws.slopes[st.offset + k] * f.weights[i]);
         }
       }
+    }
+    for (const { ts, storing } of terminalRows) {
+      acc[0] = F[ts]; acc[1] = compensation[ts];
+      addTerm(acc, 1, rowStorage[ts], 0);
+      F[ts] = acc[0]; compensation[ts] = acc[1];
+      for (const [j, w] of storing) sensitivity[ts] += a * Math.abs(ws.coefM[j] * w);
     }
     for (let r = 0; r < n; r++) F[r] += compensation[r];
   }
@@ -220,6 +244,15 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       acc.fill(0);
       let size = 0;
       for (const [s, w] of weights) {
+        if (s >= D.ns) {
+          // a terminal's charge, where a held current leaves it in the combination: its change, less
+          // what the held current brought in over the step (h·I/F, the drive sample)
+          const t = s - D.ns, dq = a * plate[t] - b * previousPlate[t];
+          addTerm(acc, w, dq, 0);
+          if (kinds[t] === 'I') addTerm(acc, -w * h, x.V[t], 0);
+          size += Math.abs(w) * (Math.abs(dq) + Math.abs(h * x.V[t]) + Math.abs(x.ws.Q[t]));
+          continue;
+        }
         addTerm(acc, w, stretchHi[s], stretchLo[s]);
         size += Math.abs(w) * stretchAmount[s];
       }
