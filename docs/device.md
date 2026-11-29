@@ -606,8 +606,10 @@ terminals read $`\Delta\phi`$ itself.
 ### Voltage-gated channels
 
 A permeability can be gated, as Hodgkin and Huxley's Na⁺ and K⁺ channels are: the face lists its
-`gates`, each a fraction $`x`$ in [0, 1] with first-order kinetics in the voltage across the face,
-$`V = \phi_{\mathrm{right}} - \phi_{\mathrm{left}}`$ at its two edge nodes,
+`gates`, each a fraction $`x`$ in [0, 1] with first-order kinetics in the voltage across the face's
+layer, $`V = \phi_{\mathrm{right}} - \phi_{\mathrm{left}}`$ at its two edge nodes less the face's `dipole` (the drop the
+layer itself carries, $`-D/C`$ at a capacitive face: the field the channels' sensors sit in, the same
+however each side's $`\phi`$ is anchored),
 
 ```math
 \frac{dx}{dt} = \alpha(V)\,(1 - x) - \beta(V)\,x ,
@@ -649,9 +651,10 @@ The gates scale permeabilities and nothing else: they hold no charge (the small 
 of the channels' voltage sensors is left out, as Hodgkin and Huxley left it out), and each ion
 still crosses by electrodiffusion down its own $`\bar\mu`$, so the dissipation stays positive whatever
 they do. In steady state each gate is at $`\alpha/(\alpha + \beta)`$; each solution reports them as
-`interfaces[f].gates` (`{ m, h, n }`) with the voltage they follow, `interfaces[f].V`. (Every face
+`interfaces[f].gates` (`{ m, h, n }`), and `interfaces[f].V`, $`\phi_{\mathrm{right}} - \phi_{\mathrm{left}}`$. (Every face
 between two regions of one material reports its `V`, gates or none: a membrane's voltage. Between
-two materials it would be a Galvani potential, bookkeeping, and isn't reported.)
+two materials it would be a Galvani potential, bookkeeping, and isn't reported. The gates follow
+`V` less the face's `dipole`, which is `V` itself wherever there is no dipole.)
 
 Two things differ from the textbook equations. The currents are GHK's, which rectify: a channel's
 conductance depends on the voltage, so a permeability matches a conductance $`g`$ at one voltage

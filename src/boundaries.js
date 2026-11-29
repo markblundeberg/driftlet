@@ -435,9 +435,13 @@ export class BoundaryTerms {
     return this.blockOfFace[f] * this.M + 1 + this.n + this.model.interfaces[f].reactions.length + q;
   }
 
-  // The voltage a gate follows: across its face, or across its port's capacitance at its node.
+  // The voltage a gate follows: across its face's layer, or across its port's capacitance at its
+  // node. At a face that is the layer's own drop, φ_R − φ_L − dipole (= −D/C at a capacitive face):
+  // the field the sensor sits in. Without the dipole subtracted it was a Galvani difference between
+  // the two materials' anchorings, so one device described two ways (a side's μ° raised by zFδ,
+  // the dipole set to −δ) gave the same charge on the membrane and different gates and currents.
   _gateVoltage(gt) {
-    return gt.port === undefined ? this._faceVoltage(gt.f) : this._portVoltage(gt.port, gt.g);
+    return gt.port === undefined ? this._faceVoltage(gt.f) - this.model.interfaces[gt.f].dipole : this._portVoltage(gt.port, gt.g);
   }
 
   // The voltage across port k's capacitance at node g, φ − (V − zeroCharge) (V): a membrane's,
@@ -458,7 +462,7 @@ export class BoundaryTerms {
   // Face f's gates, each a row (x − x_old)/dt = α(1 − x) − βx in the voltage across the face.
   _faceGates(f, bf, bL, bR) {
     const { res, VT } = this, R = this.rix, itf = this.model.interfaces[f], dt = this.dtNow;
-    const V = this._faceVoltage(f), k0 = 1 + this.n + itf.reactions.length;
+    const V = this._faceVoltage(f) - itf.dipole, k0 = 1 + this.n + itf.reactions.length;
     itf.gates.forEach((gate, q) => {
       const o = this._gateSlot(f, q), x = this.u[o];
       const [a, da] = gateRate(gate.alpha, V), [b, db] = gateRate(gate.beta, V);

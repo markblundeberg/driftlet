@@ -5,6 +5,13 @@ major version.
 
 ## Unreleased
 
+- A face's gates now follow the drop across the face's layer, φ_right − φ_left less its
+  `dipole` (−D/C at a capacitive face), instead of the bare φ difference. Between two materials
+  that difference is a Galvani potential, bookkeeping: one device described two ways (one side's
+  μ° raised by zFδ, the dipole set to −δ) held the same charge on its membrane and opened its K⁺
+  gate to 0.54, 0.17 or 0.80, its current differing 450×. Behaviour changes only where a gated face
+  has a nonzero dipole; `interfaces[f].V` is reported as before (test/gate-gauge.test.js). Found by
+  a design review (Fable 5.2) for 2.0's faces, 29 Nov.
 - `step(dt, { method: 'bdf2' })` after a jump at a step's start (a `set()` of a drive, or a
   waveform's edge) now reads the second step's current as the rate alone. BDF2 differenced
   through each terminal's displacement and charge from before the jump, and spread
