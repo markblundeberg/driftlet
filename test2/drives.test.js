@@ -59,6 +59,17 @@ test('a series resistance shifts the device\'s voltage by exactly I·R', () => {
   }
 });
 
+test('behind a huge resistance the current is the source\'s own, (V_app − V)/R, at both terminals with opposite signs', () => {
+  // The supplies' sum read +5.0072e-13 and −4.975e-13 A/m² behind 1e12 Ω·m² (truth 5.0000e-13), and
+  // +4.8e-16 and +2.7e-15, one sign, behind 1e30 (truth 5e-31): the drives' cold review, finding 4
+  for (const Rs of [1e12, 1e30]) for (const V of [0.5, -0.5]) {
+    const { sol } = steady(drive(fx.diode(), 'left', { V, R: Rs })), t = sol.terminals;
+    near(t.left.current, (V - t.left.V) / Rs, 1e-12, `${V} V behind ${Rs}: the source's current`);
+    near(t.right.current, -t.left.current, 1e-15, `${V} V behind ${Rs}: Kirchhoff`);
+    near(V - t.left.V, t.left.current * Rs, 1e-12, `${V} V behind ${Rs}: KVL`);
+  }
+});
+
 test('a diode at held current is the voltage-held one at the voltage it settles to (two routes), and inverts Shockley at low injection', () => {
   const N = fx.perCm3(1e16), L = 2e-6, RT = R * fx.T300, VT = RT / F;
   for (const Va of [0.3, 0.45, 0.6]) {
