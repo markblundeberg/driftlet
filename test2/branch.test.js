@@ -11,7 +11,7 @@ import { impedance } from '../src2/impedance.js';
 import { solution } from '../src2/readout.js';
 import * as fx from './slice-fixtures.js';
 import { mos, openBase } from './stability-fixtures.js';
-import { switchDevice, brusselator, bistableAt } from './branch-fixtures.js';
+import { switchDevice, brusselator, bistableAt, brusselatorWindow } from './branch-fixtures.js';
 import { FARADAY, GAS_CONSTANT } from '../src2/constants.js';
 
 function trace(def, records, options) {
@@ -41,9 +41,14 @@ test('the S-shaped switch: two folds at Vc ± halfWidth, dV/ds = 0 and a real mo
   for (const e of f) {
     // a second route at the fold: the tangent has no drive part, and the pencil's real mode is 0
     near(e.dVds, 0, 1e-10 * S.VT, 'dV/ds at the fold');
+    // (or, where stability's search missed it, the fold's mark says so and decides nothing: at the
+    // lower fold it returns ok without the zero mode, depending on a far shift's last digits)
     const crit = e.point.stability.modes.reduce((a, m) => (Math.abs(m.re) < Math.abs(a.re) ? m : a));
-    assert.equal(crit.im, 0);
-    assert.ok(Math.abs(crit.re) <= crit.error, `the critical mode ${crit.re} ± ${crit.error}`);
+    if (Math.abs(crit.re) <= crit.error) assert.equal(crit.im, 0);
+    else {
+      assert.equal(e.point.growing, null);
+      assert.match(e.point.stability.reason, /no real mode within its bar of 0 at the fold/);
+    }
     assert.equal(e.point.certified, 'arclength');
     // and its y is the closed form's double root, ±w/√3
     const y = S.yOf(compile(S.def, { records: S.records }), e.point.state);
@@ -310,4 +315,46 @@ test('stability: false traces without marks, and maxSteps ends with a reason', (
   assert.equal(few.ok, false);
   assert.match(few.reason, /maxSteps/);
   assert.equal(few.points.length, 5);
+});
+
+test('an unstable window between two Hopf points, narrower than the steps a flat branch takes: both located', () => {
+  // (the cold review's case: 0.2711 … 0.3289 V, every mark 0 at 8 points before; and 23 mV, k 1
+  // and 100.) The pair's Re λ heading for zero caps the step; the window's marks are 2.
+  for (const shape of [{ d: 0.05, gap: 0.25 }, { d: 0.0115 }, { d: 0.0115, k: 100 }, { d: 0.005, gap: 0.25 }]) {
+    const B = brusselatorWindow(shape);
+    const { r } = trace(B.def, B.records, { to: 0.6 });
+    assert.ok(r.ok, `${JSON.stringify(shape)}: ${r.reason}`);
+    const h = hopfs(r);
+    assert.equal(h.length, 2, `${JSON.stringify(shape)}: ${h.length} Hopf points`);
+    h.forEach((e, j) => {
+      assert.ok(e.located, e.note);
+      near(e.V, B.hopfs[j].V, (10 * e.error) / Math.abs(B.slopeAt(B.hopfs[j].V)) + 1e-12, `${JSON.stringify(shape)}: Hopf ${j}`);
+      assert.equal(e.direction, B.hopfs[j].direction);
+      near(e.omega, B.omega, 1e-6 * B.omega, 'ω');
+    });
+    for (const p of r.points) if (p.growing !== null) assert.equal(p.growing, B.reAt(p.V) > 0 ? 2 : 0, `the mark at ${p.V} V`);
+    assert.ok(r.points.some((p) => p.growing === 2), 'a point inside the window');
+  }
+});
+
+test('a pair that approaches the axis and turns back invents no Hopf; a window narrower than step can fall between points', () => {
+  for (const eps of [1e-2, 1e-4]) {
+    const B = brusselatorWindow({ d: 0.0115, gap: 0.5 * (1 + eps) });
+    const { r } = trace(B.def, B.records, { to: 0.6 });
+    assert.ok(r.ok, r.reason);
+    assert.equal(hopfs(r).length, 0, `gap ${eps}`);
+  }
+  // 0.1 mV wide: below the default ceiling (span/20, 30 mV here) the window is not covered, and
+  // with step below its width it is
+  const B = brusselatorWindow({ d: 5e-5 });
+  const wide = trace(B.def, B.records, { to: 0.6 }).r;
+  assert.ok(wide.ok, wide.reason);
+  near(wide.diagnostics.step, 0.03, 1e-15, 'the default ceiling');
+  assert.equal(hopfs(wide).length, 0, 'stepped over: the contract\'s stated limit');
+  const model = compile(B.def, { records: B.records });
+  const at = solve(model, solve(model, null).state, { V: { left: 0, right: 0.2995 } });
+  assert.ok(at.ok, at.reason);
+  const fine = branch(model, at.state, { to: 0.3005, step: 2e-5 });
+  assert.ok(fine.ok, fine.reason);
+  assert.equal(hopfs(fine).length, 2, 'with step below its width');
 });

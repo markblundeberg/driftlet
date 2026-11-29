@@ -107,7 +107,7 @@ import { pairResolution } from './row-floor.js';
 
 const EPS = Number.EPSILON;
 const OPTIONS = {
-  terminal: 'right', maxSteps: 400, step: Infinity, maxDelta: 8, maxCorrection: 0.5, maxMiss: 2, initialStep: null, minStep: 1e-9,
+  terminal: 'right', maxSteps: 400, step: null, maxDelta: 8, maxCorrection: 0.5, maxMiss: 2, initialStep: null, minStep: 1e-9,
   cosTurn: 0.9, cosChord: 0.85, maxCorrector: 12, maxRefine: 6, kBar: 10,
   stability: true, states: true, islands: true, islandRatio: 1e-8,
   rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, stepTol: 1e-8, locateTol: 1e-10, maxLocate: 60,
@@ -136,7 +136,7 @@ export function branch(model, state, options = {}) {
   if (t < 0) return refuse(`no terminal ${JSON.stringify(opts.terminal)} (this device has ${model.terminals.map((term) => term.name).join(', ')})`);
   if (!(typeof opts.to === 'number' && Number.isFinite(opts.to))) return refuse('to must be a finite voltage (V)');
   for (const key of ['maxDelta', 'minStep', 'stepTol', 'locateTol']) if (!(opts[key] > 0 && opts[key] < Infinity)) return refuse(`${key} must be finite and > 0`);
-  if (!(opts.step > 0)) return refuse('step must be > 0 (V)');
+  if (opts.step !== null && !(opts.step > 0)) return refuse('step must be > 0 (V), or null for a twentieth of the span');
   if (!Number.isSafeInteger(opts.maxSteps) || opts.maxSteps < 1) return refuse('maxSteps must be an integer ≥ 1');
   const lin = steadyLinearization(model, state, { stateRtol: opts.rtol, stateAtolRT: opts.atolRT });
   if (lin.reason) return refuse(lin.reason);
@@ -470,17 +470,36 @@ export function branch(model, state, options = {}) {
     } catch (error) {
       return { ok: false, growing: null, reason: error.message, modes: [] };
     }
+    // (the shift at 0 fails at a fold, whose zero mode makes J + 0·M singular: search again with it
+    // moved to −s₁, s₁ the smallest working positive shift, so the search still straddles zero)
+    const dc = !stabilityOptions.shifts && r.window?.disks?.find((d) => d.reason && d.shift.re === 0 && d.shift.im === 0);
+    if (dc) {
+      const others = r.window.disks.filter((d) => !d.reason).map((d) => d.shift);
+      const s1 = others.filter((q) => q.im === 0 && q.re > 0).reduce((m, q) => Math.min(m, q.re), Infinity);
+      if (Number.isFinite(s1)) {
+        diagnostics.remarks = (diagnostics.remarks ?? 0) + 1;
+        try {
+          r = stabilityAt(model, st, { ...stabilityOptions, shifts: [{ re: -s1, im: 0 }, ...others] });
+        } catch (error) {
+          return { ok: false, growing: null, reason: error.message, modes: [] };
+        }
+      }
+    }
     const modes = r.modes.map((m) => ({ re: m.lambda.re, im: m.lambda.im, error: m.error, uncertainty: m.uncertainty }));
-    let growing = 0, undecided = null;
+    let real = 0, pairs = 0, undecided = null;
     for (const m of modes) {
       const bar = opts.kBar * (m.uncertainty ? m.uncertainty.iteration + m.uncertainty.entries + m.uncertainty.state : m.error);
-      if (m.re > bar) growing++;
+      if (m.re > bar) { if (m.im === 0) real++; else pairs++; }
       else if (!(m.re < -bar)) undecided = `a mode at ${m.re.toExponential(3)} s⁻¹ is within ${opts.kBar} bars (${bar.toExponential(2)}) of zero`;
     }
+    // (a shift whose factor or search failed: the shift at 0 fails at a fold, its zero mode the
+    // reason, and the modes left can be every other one; such a call decides nothing here)
+    const lost = r.window?.disks?.find((d) => d.reason);
     if (!r.ok) undecided = r.reason;
+    else if (lost) undecided = `the shift at ${JSON.stringify(lost.shift)} s⁻¹ failed: ${lost.reason}`;
     else if (modes.length && modes.at(-1).re > 0) undecided = 'every returned mode grows: the count may go on';
     else if (!modes.length) undecided = 'no finite mode returned';
-    return { ok: r.ok, verdict: r.verdict, growing: undecided ? null : growing, ...(undecided && { reason: undecided }), modes };
+    return { ok: r.ok, verdict: r.verdict, growing: undecided ? null : real + pairs, ...(!undecided && { real, pairs }), ...(undecided && { reason: undecided }), modes };
   }
 
   // --- a point: certified state, tangent, currents, mark
@@ -620,6 +639,13 @@ export function branch(model, state, options = {}) {
     }
     return out;
   }
+  // the real mode nearest zero in a mark
+  const critical = (mk) => {
+    if (!mk) return null;
+    let best = null;
+    for (const m of mk.modes) if (m.im === 0 && (!best || Math.abs(m.re) < Math.abs(best.re))) best = m;
+    return best;
+  };
   // the real part of the pair nearest the last one found (a sample's mark computed on demand),
   // by its whole λ: with equal diffusivities a ladder of pairs shares the frequency, only the
   // real part tells them apart
@@ -636,7 +662,10 @@ export function branch(model, state, options = {}) {
   let ds = opts.initialStep ?? Math.min(sHat / 16, 1);
   const dsMin = opts.minStep * Math.max(1, sHat);
   let lastDecided = A.mark && A.mark.growing !== null ? 0 : -1, refinements = 0, lastReason = '';
-  const stepCap = opts.step / VT;
+  // the ceiling on |ΔV| a step: given, or a twentieth of the span (AUTO's DSMAX): the unit in
+  // which what ok covers is stated (a window narrower than it can fall between two points)
+  const stepCap = (opts.step ?? Math.abs(opts.to - p0 * VT) / 20) / VT;
+  diagnostics.step = stepCap * VT;
   const past = (q) => direction * (q - pTo) > 0, behind = (q) => direction * (q - p0) < 0;
   let ended = null;
   let trial = null; // (for the trace hook: the trial in hand)
@@ -697,8 +726,18 @@ export function branch(model, state, options = {}) {
       const extremal = F && (direction * A.tauP > 0 ? direction * (F.p - (direction > 0 ? Math.max(A.p, B.p) : Math.min(A.p, B.p))) >= -slack
         : direction * ((direction > 0 ? Math.min(A.p, B.p) : Math.max(A.p, B.p)) - F.p) >= -slack);
       if (F && !F.mark) F.mark = mark(F.state);
+      // a fold has a real mode at 0: a mark without one within its bar missed it (stability can
+      // return ok without it: its search at the shifts beside zero), and decides nothing
+      if (F && F.mark && F.mark.growing !== null) {
+        const z = critical(F.mark);
+        if (!z || Math.abs(z.re) > barOf(z)) F.mark = { ...F.mark, growing: null, real: undefined, pairs: undefined, reason: `stability returned no real mode within its bar of 0 at the fold (nearest ${z ? z.re.toExponential(3) : 'none'} s⁻¹)` };
+      }
       if (F) { const re = certify(F.u, F.uLo, F.p); F.fixedDrive = !re.reason; }
-      found.push({ kind: 'fold', V: F ? F.V : NaN, located: !!(loc.located && extremal), ...(!loc.located && { note: loc.note }),
+      // its direction: the sign the real mode nearest zero takes past it (a fold moves one real mode
+      // through 0), from the step's two marks; 0 where either is within its bar
+      const cA = critical(A.mark), cB = critical(B.mark);
+      const dir = cA && cB && Math.abs(cA.re) > barOf(cA) && Math.abs(cB.re) > barOf(cB) && Math.sign(cA.re) !== Math.sign(cB.re) ? Math.sign(cB.re) : 0;
+      found.push({ kind: 'fold', V: F ? F.V : NaN, located: !!(loc.located && extremal), direction: dir, ...(!loc.located && { note: loc.note }),
         ...(loc.located && !extremal && { note: 'its drive is not an extremum of the step\'s' }),
         dVds: F ? F.dVds : NaN, _P: F, between: [points.length - 1, points.length], samples: loc.best?.iterations ?? 0 });
     }
@@ -733,16 +772,21 @@ export function branch(model, state, options = {}) {
       }
     }
     const Q = land ? land.P : B;
-    // The Morse-index accounting, between decided marks: the change in the count of growing modes
-    // is the located Hopf points' ±2 each plus ±1 for each located fold (no event: no change).
+    // The Morse-index accounting, between decided marks, real modes and complex pairs apart: a fold
+    // moves one real mode through 0 (its direction, +1 if it grows past it), a Hopf point a pair
+    // (±2). The growing real modes change by the folds' directions, the growing pairs' modes by the
+    // Hopf points' 2·direction; no event, no change. A fold whose direction is unknown (a mark
+    // within its bar beside it) is credited ±1 by parity alone, and never a pair's change.
     if (stabilityOptions && Q.mark && Q.mark.growing !== null && lastDecided >= 0) {
       const ref = points[lastDecided];
       const all = [...events.filter((e) => e.between[0] >= lastDecided && (e.kind === 'fold' || e.kind === 'hopf')), ...found];
-      const folds = all.filter((e) => e.kind === 'fold').length, hopfs = all.filter((e) => e.kind === 'hopf');
-      const dN = Q.mark.growing - ref.mark.growing - hopfs.reduce((s, e) => s + 2 * e.direction, 0);
-      const explained = all.every((e) => e.located) && Math.abs(dN) <= folds && Math.abs(dN - folds) % 2 === 0;
+      const fl = all.filter((e) => e.kind === 'fold'), hopfs = all.filter((e) => e.kind === 'hopf');
+      const known = fl.filter((e) => e.direction !== 0), unknown = fl.length - known.length;
+      const dReal = Q.mark.real - ref.mark.real - known.reduce((q, e) => q + e.direction, 0);
+      const dPairs = Q.mark.pairs - ref.mark.pairs - hopfs.reduce((q, e) => q + 2 * e.direction, 0);
+      const explained = all.every((e) => e.located) && dPairs === 0 && Math.abs(dReal) <= unknown && Math.abs(dReal - unknown) % 2 === 0;
       if (!explained) {
-        const why = `the count of growing modes went ${ref.mark.growing} → ${Q.mark.growing} with ${folds} fold(s) and ${hopfs.length} Hopf point(s) located (${all.filter((e) => !e.located).length} unlocated)`;
+        const why = `the growing modes went ${ref.mark.real} real + ${ref.mark.pairs} in pairs → ${Q.mark.real} + ${Q.mark.pairs}, with ${fl.length} fold(s) (directions ${fl.map((e) => e.direction).join(', ') || 'none'}) and ${hopfs.length} Hopf point(s) located (${all.filter((e) => !e.located).length} unlocated)`;
         if (refinements < opts.maxRefine && ds > 4 * dsMin) {
           refinements++;
           diagnostics.refinements++;
@@ -757,6 +801,7 @@ export function branch(model, state, options = {}) {
         }
         found.push({ kind: 'mismatch', V: Q.V, between: [lastDecided, points.length], note: why });
         result.ok = false;
+        result.reason ??= `branch: a mismatch at ${Q.V} V: ${why}`;
       }
     }
     if (Q.mark && Q.mark.growing !== null) { lastDecided = points.length; refinements = 0; }
@@ -785,6 +830,14 @@ export function branch(model, state, options = {}) {
       // (at most a quarter of the step at a time: an estimate that keeps falling short would
       // otherwise approach the fold geometrically and never cross it)
       if (2 * dist < ds) { ds = Math.max(2 * dist, ds / 4, 4 * dsMin); diagnostics.markSteps = (diagnostics.markSteps ?? 0) + 1; }
+    }
+    // and its twin for pairs: a matched pair whose real part heads for zero (Re λ crosses linearly
+    // at a Hopf point) caps the next step at twice the distance where Re λ extrapolates to zero,
+    // so a window between two Hopf points is entered, not stepped over with both ends decaying
+    for (const { a, b } of crossings(A0.mark, Q.mark)) {
+      if (Math.sign(a.re) !== Math.sign(b.re) || !(Math.abs(b.re) < Math.abs(a.re))) continue;
+      const dist = (len * Math.abs(b.re)) / (Math.abs(a.re) - Math.abs(b.re));
+      if (2 * dist < ds) { ds = Math.max(2 * dist, ds / 4, 4 * dsMin); diagnostics.pairSteps = (diagnostics.pairSteps ?? 0) + 1; }
     }
   }
   result.end = ended;

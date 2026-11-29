@@ -213,3 +213,48 @@ export function bistableAt({ rate = 1, w = 0.5, Vc, halfWidth, T = 298.15 }) {
   const VT = (GAS_CONSTANT * T) / F, deltaFold = (2 * w * w * w) / (3 * Math.sqrt(3));
   return { rate, w, D: 2 * deltaFold, center: Vc / VT, sigma: halfWidth / VT / Math.atanh(0.5), deltaFold, folds: [Vc - halfWidth, Vc + halfWidth] };
 }
+
+// The cold review's two-Hopf film (2.0/branch-review/myfix.mjs, brussel2): the Brusselator with
+// b(ΔV) = b_H − gap + A·(1 − s(ξ)), s = 2ξ²/(1 + ξ²), ξ = (ΔV − Vc)/d, b_H = 1 + a². The pair's
+// Re λ = k(b − b_H)/2 rises to k(A − gap)/2 at Vc and falls back: for gap < A two Hopf points at
+// ξ = ∓√(s*/(2 − s*)), s* = 1 − gap/A (directions +1, −1), an unstable window between them; for
+// gap ≥ A none (the pair approaches the axis and turns back).
+export function brusselatorWindow({ k = 1, a = 1, A = 0.5, gap = 0, Vc = 0.3, d = 0.05, cells = 8 } = {}) {
+  const T = 298.15, VT = (GAS_CONSTANT * T) / F, bH = 1 + a * a, dHat = d / VT, cHat = Vc / VT;
+  const bOf = (dVhat) => {
+    const xi = (dVhat - cHat) / dHat, s = (2 * xi * xi) / (1 + xi * xi);
+    return [bH - gap + A * (1 - s), (-A * 4 * xi) / ((1 + xi * xi) * (1 + xi * xi)) / dHat];
+  };
+  const base = isomers({ V: 0, muB: 0 });
+  const neutral = { D: 1e-9, mu0: 0, cRef: 1000 };
+  const def = {
+    ...base, species: [{ name: 'X', z: 0 }, { name: 'Y', z: 0 }], materials: { film: { epsr: 10, species: { X: neutral, Y: neutral } } },
+    regions: [{ ...base.regions[0], c0: { X: C0 * a, Y: (C0 * bOf(0)[0]) / a } }], bulkReactions: [], grid: { minCells: cells },
+  };
+  const kinetics = (which) => ({
+    name: `synthetic Brusselator with a bump (${which})`, arity: 3,
+    value([vol], xin, out) {
+      const x = Math.exp(xin[0] + LN_CREF) / C0, y = Math.exp(xin[1] + LN_CREF) / C0, [b, db] = bOf(xin[2]), s = vol * C0 * k;
+      if (which === 'X') { out[0] = s * (-(b + 1) * x + 2 * x * x * y); out[1] = s * x * x * y; out[2] = -s * db * x; return s * (a - (b + 1) * x + x * x * y); }
+      out[0] = s * (b * x - 2 * x * x * y); out[1] = -s * x * x * y; out[2] = s * db * x;
+      return s * (b * x - x * x * y);
+    },
+  });
+  const lawX = kinetics('X'), lawY = kinetics('Y');
+  const records = (recs, { grid }) => {
+    const channels = [];
+    for (let g = 0; g < grid.x.length; g++) {
+      const inputs = [{ activities: [[`amount@${g}:0`, 1]] }, { activities: [[`amount@${g}:1`, 1]] }, driveDifference()];
+      channels.push({ id: `bump@${g}:X`, carries: 'species', nu: [[`eta@${g}:0`, 1]], law: lawX, params: [grid.vol[g]], work: { by: 'drive', name: 'synthetic Brusselator' }, inputs });
+      channels.push({ id: `bump@${g}:Y`, carries: 'species', nu: [[`eta@${g}:1`, 1]], law: lawY, params: [grid.vol[g]], work: { by: 'drive', name: 'synthetic Brusselator' }, inputs });
+    }
+    recs.push({ id: 'bump', stores: [], holds: [], ties: [], unknowns: [], channels });
+    return recs;
+  };
+  let hopfs = [];
+  if (gap < A) { const s = 1 - gap / A, xi = Math.sqrt(s / (2 - s)); hopfs = [{ V: Vc - xi * d, direction: 1 }, { V: Vc + xi * d, direction: -1 }]; }
+  return {
+    def, records, VT, hopfs, omega: k * a,
+    reAt: (V) => (k / 2) * (bOf(V / VT)[0] - bH), slopeAt: (V) => ((k / 2) * bOf(V / VT)[1]) / VT,
+  };
+}
