@@ -14,8 +14,10 @@
 // part for the slice's index-1 and index-2 faces. Zero Ritz values are outside the
 // search, and every candidate is lifted and checked on the pencil from both sides.
 // The result's window reports each shift's inverse-map cutoff and the distance to
-// the end of its converged Ritz prefix. Even that prefix can miss modes. Window
-// rightmost and mode multiplicityResolved require a complete finite count.
+// the end of its converged Ritz prefix. A failed DC search can retry on a small
+// positive shift, recording requestedShift and initialFailure on the resulting disk.
+// Even a converged prefix can miss modes. Window rightmost and mode
+// multiplicityResolved require a complete finite count.
 // A verified growing mode can decide the verdict on its own. 'stable' requires
 // resolved decay and either a complete count or native detailed balance to roundoff.
 // At that threshold the detailed-balance projection has real nonpositive rates;
@@ -142,7 +144,7 @@ function divide(a, b, c, d, out) {
   out[1] = (b / mag * c - a / mag * d) / den;
 }
 
-function search(p, shift, options, diagnostics) {
+function search(p, shift, options, diagnostics, backedOffDC = false) {
   const n = p.plan.size, complex = shift.im !== 0;
   const op = factor(p, shift.re, shift.im, options);
   const rhs = vector(n, complex), x = vector(n, complex), low = vector(n, complex);
@@ -189,7 +191,8 @@ function search(p, shift, options, diagnostics) {
     // Transform the projected residual as well as the center. Subtracting
     // reciprocal Ritz values from a far shift can lose every digit of a slow rate.
     const locationError = distance * Math.max(ritz.defect, 64 * EPS);
-    candidates.push({ re, im, ritz, qr, shift, distance, locationError, gap: Infinity });
+    const nearDC = backedOffDC && Math.hypot(re, im) <= Math.sqrt(EPS) * distance;
+    candidates.push({ re, im, ritz, qr, shift, distance, locationError, nearDC, gap: Infinity });
   }
   for (const a of candidates) for (const b of candidates) {
     const gap = Math.hypot(a.re - b.re, a.im - b.im);
@@ -277,12 +280,13 @@ function refiner(p, options) {
     for (let i = 0; i < n; i++) { rhs.re[i] *= p.rowM[i]; rhs.im[i] *= p.rowM[i]; }
     seeded(dual, 483);
     let { re, im } = candidate;
-    const rate = Math.hypot(re, im) || EPS * (Number.isFinite(p.slowest) ? p.slowest : p.fastest);
+    const rate = Math.hypot(re, im);
     const wholeCluster = trial === 2 && candidate.gap <= RITZ_RESOLUTION * rate;
     const neighbour = wholeCluster ? Infinity : candidate.gap * (trial ? 0.2 : 0.01);
     const offset = Math.max(16 * EPS * rate, Math.min(rate * relativeBump, neighbour));
-    const bump = trial % 2 ? -offset : offset;
-    if (!(rate > 0 && Number.isFinite(rate))) return null;
+    const bump = candidate.nearDC ? candidate.shift.re - re : trial % 2 ? -offset : offset;
+    const roundoff = 64 * EPS * (candidate.nearDC ? candidate.distance : rate);
+    if (!(Math.abs(bump) > 0 && Number.isFinite(bump))) return null;
     let result = null;
     for (let pass = 0; pass < 4; pass++) {
       // A small real offset keeps the factor away from the pole. Recenter at the
@@ -319,26 +323,28 @@ function refiner(p, options) {
       const massNorm = weightedNorm(rhs, p.rowM, true);
       const condition = weightedNorm(w, p.rowM, false) * massNorm / overlap;
       const defect = Math.hypot(ratio[0], ratio[1]) * (left + right);
-      const error = Math.max(8 * EPS * rate, defect, Math.hypot(nextRe - re, nextIm - im)) * Math.max(1, condition);
+      const error = Math.max(candidate.nearDC ? roundoff : 8 * EPS * rate, defect, Math.hypot(nextRe - re, nextIm - im)) * Math.max(1, condition);
       const tolerance = Math.min(options.tolerance, RITZ_RESOLUTION);
-      const goal = tolerance * rate;
+      const goal = candidate.nearDC ? Math.max(tolerance * rate, 8 * roundoff) : tolerance * rate;
       if (Number.isFinite(error) && condition < 1 / Math.sqrt(EPS) &&
           left <= tolerance && right <= tolerance && error <= goal) {
         // Since near-degenerate rates can be much closer than the requested tolerance,
         // keep the exact quotient and use a paired overlap for duplicate detection.
         const travel = Math.hypot(nextRe - candidate.re, nextIm - candidate.im);
-        if (wholeCluster && travel > 8 * candidate.locationError) return null;
+        if ((wholeCluster || candidate.nearDC) && travel > 8 * candidate.locationError) return null;
         result = { re: nextRe, im: nextIm, error, residual: { left, right }, overlap, wholeCluster };
         break;
       }
       const move = Math.hypot(nextRe - candidate.re, nextIm - candidate.im);
-      if (!(move <= Math.max(1e-2 * rate, 32 * EPS * Math.hypot(candidate.shift.re, candidate.shift.im)))) break;
+      const movementFloor = candidate.nearDC ? 8 * roundoff : 32 * EPS * Math.hypot(candidate.shift.re, candidate.shift.im);
+      if (!(move <= Math.max(1e-2 * rate, movementFloor))) break;
       re = nextRe; im = nextIm;
     }
     if (!result) return null;
     return { ...result, x, xl, w, wl, mass: rhs };
   }
   return (candidate) => {
+    if (candidate.nearDC) return iterate(candidate, 0, 0);
     let first;
     const offsets = [1e-4, 1e-3, candidate.gap <= RITZ_RESOLUTION * Math.hypot(candidate.re, candidate.im) ? 1e-4 : 1e-2];
     for (let trial = 0; trial < offsets.length; trial++) {
@@ -456,6 +462,21 @@ function coveredRealInterval(disks, lo, hi) {
   return false;
 }
 
+// At a large requested depth, or when a lone positive shift is anchored at
+// DC, require the window closest to the tail to have reached it. Skip disks
+// that cannot represent the tail even in an exact inverse projection.
+function tailCovered(disks, tail) {
+  let closest, distance = Infinity;
+  for (const d of disks) {
+    const here = Math.hypot(tail.lambda.re - d.shift.re, tail.lambda.im - d.shift.im);
+    if (here < distance && here <= d.cutoffRadius) {
+      closest = d;
+      distance = here;
+    }
+  }
+  return closest && distance <= closest.convergedRadius + tail.uncertainty.iteration;
+}
+
 function normalMass(out, mass, weights) {
   for (let i = 0; i < weights.length; i++) {
     out.re[i] = weights[i] ? mass.re[i] / weights[i] : 0;
@@ -529,7 +550,8 @@ function runStability(model, state, options, cache) {
   }
   // A single rate to the right of DC can find individual modes while missing
   // a slower branch entirely. Anchor the real native search at DC as well.
-  if (model.native && shifts.length === 1 && shifts[0].im === 0 && shifts[0].re > 0) shifts.unshift({ re: 0, im: 0 });
+  const anchored = model.native && shifts.length === 1 && shifts[0].im === 0 && shifts[0].re > 0;
+  if (anchored) shifts.unshift({ re: 0, im: 0 });
   const passive = detailedBalance(model, ws);
   const diagnostics = { steps: 0, detailedBalance: passive, rankBound: p.rankBound, deflation: p.laws.map((l) => Array.from(l.w)),
     islands: p.islands.map(({ pin, rows }) => ({ pin: model.layout.keys[pin], rows: rows.length })), rejected: [] };
@@ -546,17 +568,37 @@ function runStability(model, state, options, cache) {
   opts.dimension = Math.min(p.rankBound, opts.dimension ?? Math.min(128, Math.max(model.native || opts.shifts ? 24 : 80, 2 * opts.modes + 8)));
   opts.block = opts.modes > 1 && (!model.native || model.spec.species.filter((sp) => sp.z === 0).length > 1);
   const all = [], searches = [];
+  // DC can be singular because it is a pole, or because an algebraic solve
+  // stalls on the zero mass term. Retry on a nearby positive storage shift.
+  // Record the displacement so a successful distant shift cannot hide this gap.
   for (const shift of shifts) {
+    if (window.disks.some(d => d.requestedShift && d.shift.re === shift.re && d.shift.im === shift.im)) continue;
+    let q, actual = shift, initialFailure;
     try {
-      const q = search(p, shift, opts, diagnostics);
-      const candidateRadius = q.candidates.reduce((r, c) => Math.max(r, c.distance), 0);
-      const disk = { shift, cutoffRadius: q.radius, candidateRadius, converged: q.converged, convergedRadius: 0 };
-      window.disks.push(disk);
-      searches.push({ disk, ...q });
-      all.push(...q.candidates);
+      q = search(p, shift, opts, diagnostics);
     } catch (error) {
-      window.disks.push({ shift, convergedRadius: 0, reason: error.message });
+      initialFailure = error.message;
+      if (shift.re === 0 && shift.im === 0 && Number.isFinite(p.slowest)) {
+        for (const scale of [1e-8, 1e-6, 1e-4, 1e-3]) {
+          actual = { re: scale * p.slowest, im: 0 };
+          if (actual.re === 0) continue;
+          try {
+            q = search(p, actual, opts, diagnostics, true);
+            break;
+          } catch { /* try the next nearby shift */ }
+        }
+      }
     }
+    if (!q) {
+      window.disks.push({ shift, convergedRadius: 0, reason: initialFailure });
+      continue;
+    }
+    const candidateRadius = q.candidates.reduce((r, c) => Math.max(r, c.distance), 0);
+    const disk = { shift: actual, cutoffRadius: q.radius, candidateRadius, converged: q.converged, convergedRadius: 0,
+      ...(initialFailure && { requestedShift: shift, initialFailure }) };
+    window.disks.push(disk);
+    searches.push({ disk, ...q });
+    all.push(...q.candidates);
   }
   all.sort((a, b) => b.re - a.re || b.im - a.im);
   const modes = [], verified = [], refine = refiner(p, opts), cross = new Float64Array(2);
@@ -585,7 +627,8 @@ function runStability(model, state, options, cache) {
       failure = error.message;
     }
     if (!r) {
-      diagnostics.rejected.push({ re: candidate.re, im: candidate.im, defect: candidate.ritz.defect, locationError: candidate.locationError,
+      diagnostics.rejected.push({ re: candidate.re, im: candidate.im, shift: candidate.shift,
+        defect: candidate.ritz.defect, locationError: candidate.locationError, nearDC: candidate.nearDC,
         reason: failure ?? 'the two-sided inverse iteration did not resolve this Ritz value' });
       continue;
     }
@@ -606,10 +649,10 @@ function runStability(model, state, options, cache) {
   }
   const unstable = modes.some(({ lambda, error }) => lambda.re > 10 * error);
   const leadingCutoff = modes.at(-1);
-  const unresolved = diagnostics.rejected.find(({ re, im, locationError }) =>
-    locationError <= RITZ_RESOLUTION * Math.hypot(re, im) && (!leadingCutoff || re >= leadingCutoff.lambda.re - leadingCutoff.uncertainty.iteration) &&
+  const unresolved = diagnostics.rejected.find(({ re, im, locationError, nearDC }) =>
+    (nearDC || locationError <= RITZ_RESOLUTION * Math.hypot(re, im)) && (!leadingCutoff || re >= leadingCutoff.lambda.re - leadingCutoff.uncertainty.iteration) &&
     !verified.some((m) => Math.hypot(m.lambda.re - re, m.lambda.im - im) <=
-      8 * m.resolution + 64 * EPS * Math.hypot(re, im)));
+      8 * m.resolution + (nearDC ? locationError : 64 * EPS * Math.hypot(re, im))));
   const balanceConflict = passive && verified.some(({ lambda, error }) =>
     lambda.re > 10 * error || Math.abs(lambda.im) > 10 * error);
   for (const q of searches) q.disk.convergedRadius = convergedRadius(q, verified);
@@ -622,16 +665,23 @@ function runStability(model, state, options, cache) {
     verified.slice(i + 1).every(b => Math.hypot(a.lambda.re - b.lambda.re, a.lambda.im - b.lambda.im) > a.resolution + b.resolution));
   for (const m of modes) m.multiplicityResolved = window.complete;
   const front = modes[0], last = modes.at(-1);
-  const covered = last && coveredRealInterval(window.disks, Math.min(last.lambda.re, 0), Math.max(front.lambda.re, 0));
+  const lostDC = window.disks.some(d => (d.shift.re === 0 && d.shift.im === 0 && d.reason) ||
+    (d.requestedShift && d.convergedRadius + 64 * EPS * d.shift.re < d.shift.re)) || !!unresolved?.nearDC;
+  const covered = last && !lostDC && coveredRealInterval(window.disks, Math.min(last.lambda.re, 0), Math.max(front.lambda.re, 0));
   // Real-axis coverage cannot establish completeness, even for passive pencils.
   window.rightmost = window.complete;
-  window.leadingCovered = !!covered;
   const narrow = opts.dimension < requested + 4 && !scanAll;
-  const lostDC = window.disks.some(d => d.shift.re === 0 && d.shift.im === 0 && d.reason) &&
-    (!front || Math.hypot(front.lambda.re, front.lambda.im) > Math.sqrt(EPS) * p.fastest);
   const onlyDC = shifts.length === 1 && shifts[0].re === 0 && shifts[0].im === 0;
   const dcGap = onlyDC && !model.native &&
     (!scanAll || p.fastest > 100 * window.disks[0].convergedRadius);
+  const deep = requested > 16;
+  const unverifiedInterior = deep && last && diagnostics.rejected.some(q => {
+    const rate = Math.hypot(q.re, q.im);
+    const d = window.disks.find(d => d.shift === q.shift);
+    return q.locationError <= 0.01 * rate && q.re - q.locationError > last.lambda.re &&
+      Math.hypot(q.re - q.shift.re, q.im - q.shift.im) <= d.convergedRadius &&
+      !verified.some(m => Math.hypot(m.lambda.re - q.re, m.lambda.im - q.im) <= q.locationError + m.resolution);
+  });
   const cluster = last && (diagnostics.rejected.find(({ re, im, locationError }) =>
     locationError <= 1e-3 * Math.hypot(re, im) &&
     re - locationError > last.lambda.re + 0.05 * Math.hypot(re, im) &&
@@ -645,7 +695,9 @@ function runStability(model, state, options, cache) {
     const q = cluster ?? unresolved;
     window.cluster = { re: q.re, im: q.im };
   }
-  const gap = !window.complete && (lostDC || requested > 1 && (narrow || dcGap || cluster || requested > 16 && !covered));
+  const tailGap = last && (deep || anchored && requested > 1) && (!covered || !tailCovered(window.disks, last));
+  const gap = !window.complete && (lostDC || requested > 1 && (narrow || dcGap || cluster || tailGap || unverifiedInterior));
+  window.leadingCovered = !!covered && !gap && !unresolved;
   const resolved = noLeadingReject && !gap;
   const verdict = unstable && !balanceConflict ? 'unstable' : resolved && (window.complete || passive) && damped ? 'stable' : 'undecided';
   return {
@@ -655,8 +707,10 @@ function runStability(model, state, options, cache) {
         : 'the rightmost sign is unresolved within its reported error'
       : balanceConflict ? 'a verified mode conflicts with the numerical detailed-balance certificate'
         : (tight || gap && cluster) ? 'a cluster could not be split before a faster mode. Try fewer modes or a shift near the cluster.'
-          : gap ? 'the converged windows do not cover the requested leading list. Try a larger dimension or shifts on additional rate scales.'
+        : gap && !onlyDC ? 'the converged windows do not cover the requested leading list. Try a larger dimension or shifts on additional rate scales.'
+        : lostDC ? 'the requested DC window could not be verified. Omit shifts to use the default multiscale search.'
         : unresolved ? `could not verify a candidate in the leading window: ${unresolved.reason}`
+        : onlyDC ? 'the DC search did not resolve the requested leading modes. Omit shifts to use the default multiscale search.'
         : `${window.disks.find((d) => d.reason)?.reason ?? 'the shifted search did not resolve the requested leading modes'}. Try a larger dimension, fewer modes or shifts on additional rate scales.` }),
   };
 }
