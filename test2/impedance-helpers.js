@@ -46,9 +46,13 @@ export const c = {
     const m = b[0] * b[0] + b[1] * b[1];
     return [(a[0] * b[0] + a[1] * b[1]) / m, (a[1] * b[0] - a[0] * b[1]) / m];
   },
+  // (the principal root, stable: the smaller part as y/(2·the larger), never √((r − x)/2), which
+  // cancels to 0 for 1 + 1e-19i and dropped Macdonald's −3λ/L·R_b at low ω)
   sqrt: ([x, y]) => {
     const r = Math.hypot(x, y);
-    return [Math.sqrt((r + x) / 2), (y < 0 ? -1 : 1) * Math.sqrt((r - x) / 2)];
+    if (x >= 0) { const a = Math.sqrt((r + x) / 2); return a === 0 ? [0, 0] : [a, y / (2 * a)]; }
+    const b = (y < 0 ? -1 : 1) * Math.sqrt((r - x) / 2);
+    return [y / (2 * b), b];
   },
   tanh: ([x, y]) => {
     if (x > 20) return [1, 0];
