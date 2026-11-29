@@ -25,6 +25,8 @@
 //   each form is a compensated sum, each term's coefficient × form keeps its product's rounding,
 //   and each row's scatter is compensated, rounded once into out.
 // expand() returns a plain writable snapshot of the blocks (no factor, no solve).
+// logDeterminant() reads {logAbs, phase} from the current factor, or null if a static pivot
+// was introduced. This is an estimate, with phase in radians in [−π, π].
 // factor({maxExchanges = 4, probe = true}) expands the same terms (each entry a compensated sum,
 //   rounded once) into block LU plus a Schur complement for the border, each row first divided by
 //   the power of two nearest its largest entry (row equilibration, the factorization's alone:
@@ -386,6 +388,7 @@ class Operator {
   applyT(v, out, lo) { return this.#live().apply(v, out, lo, 1); }
   applyH(v, out, lo) { return this.#live().apply(v, out, lo, 2); }
   expand() { return this.#live().expand(); }
+  logDeterminant() { return this.#live().logDeterminant(); }
   get diagnostics() { return this.#live().diagnostics(); }
 }
 
@@ -906,7 +909,11 @@ function makeCore(P) {
     };
   }
 
-  const core = { size, ws, factor, solve, apply, expand, diagnostics, bind: null };
+  function logDeterminant() {
+    if (!ws.split) throw new Error('operator: factor before reading its determinant');
+    return ws.split.logDeterminant(rowScale);
+  }
+  const core = { size, ws, factor, solve, apply, expand, diagnostics, logDeterminant, bind: null };
 
   core.bind = function bind({ J, M, fixed, laws, a = 1, b = 0 } = {}) {
     const groups = [J, M, fixed, laws], starts = [0, P.gM, P.gF, P.gL];
