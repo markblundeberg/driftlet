@@ -122,7 +122,6 @@ export function steadyLinearization(model, state, opts) {
   if (state.status !== 'steady') return refuse(`the state must be a steady state Newton certified (status 'steady'; this one is ${JSON.stringify(state.status)})`);
   if (!(state.u instanceof Float64Array && state.uLo instanceof Float64Array && state.u.length === n && state.uLo.length === n)) return refuse('the state\'s unknowns don\'t match the model');
   if (!(state.driveSample instanceof Float64Array) || state.driveSample.length !== nt || !state.driveSample.every(Number.isFinite)) return refuse('the state has no drive sample');
-  if (model.drive(state.controls ?? {}).kinds.some((kind) => kind !== 'V')) return refuse('a current drive is not in the 2.0 slice');
   const ws = evaluate(model, state.u, state.uLo, Float64Array.from(state.driveSample), workspace(model));
   for (const a of [ws.F, ws.amount, ws.rate, ws.slopes]) if (!a.every(Number.isFinite)) return refuse('the state overflows a rate or an amount');
   const drive = model.drive();

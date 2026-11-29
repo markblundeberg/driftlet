@@ -154,3 +154,91 @@ test('galvanostatic charging: the salt cell between its Stern plates at a small 
   const [P2, P4] = run(permuted, 'right');
   near(P2, V2, 1e-9, 'permuted, 2 µs'); near(P4, V4, 1e-9, 'permuted, 4 µs');
 });
+
+import { impedance } from '../src2/impedance.js';
+const cnear = (a, b, rel, what) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) <= rel * Math.hypot(b[0], b[1]), `${what}: ${a} vs ${b}`);
+
+test('impedance at held current gives Z directly, the voltage-held 1/Y at the same state; through R, R + Z of the device at its own V', () => {
+  const omegas = [0, 1e3, 1e6, 1e9];
+  for (const Va of [0.3, 0.55]) {
+    const vm = compile(fx.diode({ Va })), vs = solve(vm, null).state, I = solution(vm, vs).terminals.left.current;
+    const zv = impedance(vm, vs, { terminals: ['left'], omegas });
+    const im = compile(drive(fx.diode(), 'left', { I })), zi = impedance(im, solve(im, null).state, { terminals: ['left'], omegas });
+    assert.ok(zv.ok && zi.ok, zv.reason ?? zi.reason ?? JSON.stringify(zi.points.map((p) => p.reason)));
+    for (let q = 0; q < omegas.length; q++) {
+      cnear([zi.Z.re[q], zi.Z.im[q]], [zv.Z.re[q], zv.Z.im[q]], 1e-12, `${Va} V, ω ${omegas[q]}: Z at held I`);
+      cnear([zi.Y.re[q], zi.Y.im[q]], [zv.Y.re[q], zv.Y.im[q]], 1e-12, `${Va} V, ω ${omegas[q]}: its Y = 1/Z`);
+    }
+  }
+  const Rs = 1e-3, rm = compile(drive(fx.diode(), 'left', { V: 0.3, R: Rs })), rs = solve(rm, null).state, zr = impedance(rm, rs, { terminals: ['left'], omegas });
+  const Vd = solution(rm, rs).terminals.left.V, dm = compile(fx.diode({ Va: Vd })), zd = impedance(dm, solve(dm, null).state, { terminals: ['left'], omegas });
+  assert.ok(zr.ok && zd.ok);
+  for (let q = 0; q < omegas.length; q++) cnear([zr.Z.re[q], zr.Z.im[q]], [Rs + zd.Z.re[q], zd.Z.im[q]], 1e-10, `ω ${omegas[q]}: Z behind R`);
+});
+
+import { stability } from '../src2/stability.js';
+import { branch } from '../src2/branch.js';
+import { newton } from '../src2/steady.js';
+import { switchDevice } from './branch-fixtures.js';
+import { checkConsistency } from './consistency.js';
+
+test('the modes swap roles: at held current the diode\'s new slow mode is −G/C_j, a zero of the voltage-held Y(s)', () => {
+  const vm = compile(fx.diode({ Va: 0.3 })), vs = solve(vm, null).state, I = solution(vm, vs).terminals.left.current;
+  const im = compile(drive(fx.diode(), 'left', { I })), is = solve(im, null).state;
+  const st = stability(im, is, { modes: 2 });
+  assert.ok(st.ok, st.reason);
+  const [mode] = st.modes, y = impedance(vm, vs, { terminals: ['left'], omegas: [0, 1e3] });
+  const G = y.Y.re[0], C = y.Y.im[1] / 1e3;
+  near(mode.lambda.re, -G / C, 1e-3, 'λ = −G/C_j (the junction charged through its own conductance)');
+  // the voltage-held Y(s) changes sign across it, on the real axis
+  const r = impedance(vm, vs, { terminals: ['left'], rates: [mode.lambda.re * (1 + 1e-3), mode.lambda.re * (1 - 1e-3)] });
+  assert.ok(r.ok, JSON.stringify(r.points.map((p) => p.reason)));
+  assert.ok(r.Y.re[0] * r.Y.re[1] < 0, `Re Y_V: ${r.Y.re[0]}, ${r.Y.re[1]}`);
+  // and through R the load's mode moves toward the voltage-held ones: −(G + 1/R)/C at the junction
+  const Rs = 1, rm = compile(drive(fx.diode(), 'left', { V: 0.3 + I * Rs, R: Rs })), rs = solve(rm, null).state;
+  const sr = stability(rm, rs, { modes: 1 });
+  assert.ok(sr.ok, sr.reason);
+  near(sr.modes[0].lambda.re, -(G + 1 / Rs) / C, 2e-3, 'under the load, −(G + 1/R)/C_j');
+});
+
+test('branch in a held current passes the voltage folds of the switch\'s S, each point the voltage-held device\'s at its (V, I)', () => {
+  const S = switchDevice({});
+  const vm = compile(S.def, { records: S.records });
+  const im = compile(drive(S.def, 'right', { I: 0 }), { records: S.records });
+  assert.deepEqual(im.layout.keys.slice(0, -1), vm.layout.keys, 'the voltage read at every node: a global unknown, after the blocks');
+  const vTrace = branch(vm, solve(vm, null).state, { to: 1, stability: false });
+  assert.deepEqual(vTrace.events.filter((e) => e.kind === 'fold').map((e) => +e.V.toFixed(4)), [0.5, 0.3], 'folded in V at 0.5 and 0.3 V');
+  const r = branch(im, solve(im, null).state, { to: 4.5e8, stability: false, states: true });
+  assert.ok(r.ok, r.reason);
+  // traced in I, the voltage folds are ordinary points (its own folds, where dI/ds = 0, are at the
+  // current's peak and trough, beside them: this S is folded in both)
+  const folds = r.events.filter((e) => e.kind === 'fold').map((e) => e.V);
+  assert.equal(folds.length, 2);
+  for (const [Vf, side] of [[0.5, 1], [0.3, -1]]) {
+    assert.ok(folds.every((v) => Math.abs(v - Vf) > 5e-3), `no fold in I at the voltage fold ${Vf} V (${folds})`);
+    const turn = r.points.findIndex((p, j) => j > 0 && j < r.points.length - 1 && side * (p.V - r.points[j - 1].V) > 0 && side * (r.points[j + 1].V - p.V) <= 0);
+    assert.ok(turn > 0 && Math.abs(r.points[turn].V - Vf) < 2e-3, `the trace in I turns in V at ${r.points[turn]?.V}, through ${Vf} V`);
+  }
+  // each point, in the voltage-held device at its own V (Newton warm from it, the terminal's V
+  // dropped): the same state and current
+  for (const p of r.points) {
+    const st = p.state, k = vm.layout.n;
+    const w = newton(vm, { u: st.u.slice(0, k), uLo: st.uLo.slice(0, k), targets: st.targets }, { V: { right: p.V } });
+    assert.ok(w.ok, `${p.V} V: ${w.reason}`);
+    near(solution(vm, w.state).terminals.right.current, p.I, 1e-10, `${p.V} V: the current`);
+    for (let s = 0; s < k; s++) assert.ok(Math.abs(w.state.u[s] + w.state.uLo[s] - st.u[s] - st.uLo[s]) < 1e-7, `${p.V} V: ${vm.layout.keys[s]}`);
+  }
+});
+
+test('the consistency harness under a held current and through a resistance, with the voltage-held twin', () => {
+  for (const [name, def, side] of [['diode', fx.diode({ Va: 0.3 }), 'left'], ['resistor', fx.resistor({ V: 0.01 }), 'right']]) {
+    const vm = compile(def), vs = solve(vm, null).state, I = solution(vm, vs).terminals[side].current;
+    const im = compile(drive(def, side, { I })), r = checkConsistency(im, solve(im, null).state, { terminal: side, twin: { model: vm, state: vs } });
+    const show = r.checks.map((c) => `${c.name}: ${c.pass} ${c.error ?? ''} ${c.note ?? ''}`).join('\n');
+    assert.ok(r.ok, show);
+    for (const c of ['Z(0) vs fresh solves', 'Z(0) vs branch', 'decay vs advance', 'pole of Z', 'zero of the voltage-held Y']) assert.equal(r.checks.find((x) => x.name === c)?.pass, true, `${name}, ${c}:\n${show}`);
+    const V = def.contacts[side].V ?? 0, rm = compile(drive(def, side, { V, R: 1e-6 })), rr = checkConsistency(rm, solve(rm, null).state, { terminal: side });
+    assert.ok(rr.ok, rr.checks.map((c) => `${c.name}: ${c.pass} ${c.note ?? ''}`).join('\n'));
+    assert.equal(rr.checks.find((x) => x.name === 'Y(0) vs fresh solves')?.pass, true, `${name} behind R`);
+  }
+});

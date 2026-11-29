@@ -156,7 +156,7 @@ function lawAmount(law, ws, two) {
 function planOf(model, laws, J = model.layout.stencils.J, fixed = [], border = 0) {
   const L = model.layout;
   return compileOperator({
-    sizes: L.sizes, border, J, M: L.stencils.M, fixed,
+    sizes: L.sizes, border: L.border + border, J, M: L.stencils.M, fixed,
     laws: laws.map((law) => ({ row: law.row, local: law.local, forms: law.terms.flatMap(({ store }) => store.inputs.map((x) => x.form)) })),
   });
 }

@@ -15,7 +15,7 @@ import { islandBorder, islandsOf } from './linear-analysis.js';
 import { form } from './forms.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
-import { levelFloor, pairResolution } from './row-floor.js';
+import { levelFloor, pairResolution, rowFloor } from './row-floor.js';
 import { tieReader } from './ties.js';
 
 const EPS = Number.EPSILON;
@@ -41,7 +41,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     if (term.scatter.slots.some((r) => balance[r] !== b)) throw new RangeError('advance: mixed rows in a Jacobian scatter');
     return b;
   });
-  const plan = compileOperator({ sizes: L.sizes, J: S.J, M: S.M });
+  const plan = compileOperator({ sizes: L.sizes, border: L.border, J: S.J, M: S.M });
   const bounds = { J: new Float64Array(S.J.length), M: null, b: 1 };
   const F = new Float64Array(n), scale = new Float64Array(n), sensitivity = new Float64Array(n);
   const amount = new Float64Array(L.stores.length), previousAmount = new Float64Array(amount.length);
@@ -157,7 +157,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     const { transform, pins } = islandBorder(n, 0, islands);
     const lift = list => list.map(st => ({ ...st, scatter: transform(st.scatter) }));
     const J = lift(S.J), M = lift(S.M);
-    const bordered = compileOperator({ sizes: L.sizes, border: islands.length, J, M, fixed: pins });
+    const bordered = compileOperator({ sizes: L.sizes, border: L.border + islands.length, J, M, fixed: pins });
     const finalF = new Float64Array(bordered.size), finalScale = new Float64Array(bordered.size);
     const finalSensitivity = new Float64Array(bordered.size);
     const terms = islands.map(() => ({ channels: [], stores: [], J: [], M: [] }));
@@ -242,7 +242,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
 
     for (const weights of conserved) {
       acc.fill(0);
-      let size = 0;
+      let size = 0, floor = 0;
       for (const [s, w] of weights) {
         if (s >= D.ns) {
           // a terminal's charge, where a held current leaves it in the combination: its change, less
@@ -251,13 +251,16 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
           addTerm(acc, w, dq, 0);
           if (kinds[t] === 'I') addTerm(acc, -w * h, x.V[t], 0);
           size += Math.abs(w) * (Math.abs(dq) + Math.abs(h * x.V[t]) + Math.abs(x.ws.Q[t]));
+          // (held there by the terminal's row, solved to Newton's floor, not by a cancellation)
+          const ts = L.terminalSlot[t];
+          if (ts >= 0) floor += Math.abs(w) * rowFloor(scale[ts], sensitivity[ts], opts.rowTol, opts.levelTol);
           continue;
         }
         addTerm(acc, w, stretchHi[s], stretchLo[s]);
         size += Math.abs(w) * stretchAmount[s];
       }
       const gap = Math.abs(acc[0] + acc[1]);
-      if (!(gap <= 128 * EPS * size + Number.MIN_VALUE)) return 'a conserved combination moved beyond round-off';
+      if (!(gap <= 128 * EPS * size + floor + Number.MIN_VALUE)) return 'a conserved combination moved beyond round-off';
       diagnostics.conservationError = Math.max(diagnostics.conservationError, size ? gap / size : 0);
     }
     for (const c of L.channels) channelDrift[c.index] = c.carries === 'species' ? h * motion(c, ws, correction) : 0;

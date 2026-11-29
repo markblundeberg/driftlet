@@ -87,7 +87,7 @@ const WORK = new Set(['drive', 'light', 'pump']);
 export const SECOND_LAW = new Set(['dissipative', 'store', 'tie', 'driven', 'modulating']);
 const FACE_KINDS = new Set(['D', 'flux', 'phi', 'level']);
 
-export function layout(records, blockOrder, terminals, { checkGauge = true } = {}) {
+export function layout(records, blockOrder, terminals, { checkGauge = true, global = new Set() } = {}) {
   // --- declarations: unknowns and raw stores, once each
   const unknowns = new Map(), owner = new Map(), rawStores = new Map();
   for (const rec of records) {
@@ -159,15 +159,18 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
 
   // --- slots, in block order (a held level isn't one; a block left empty drops out)
   const blockIndex = new Map(blockOrder.map((b, k) => [b, k]));
-  const byBlock = blockOrder.map(() => []);
+  const byBlock = blockOrder.map(() => []), globals = [];
   for (const u of unknowns.values()) {
     if (held.has(u.key)) continue;
+    // (a terminal's voltage read beyond its own block's neighbours: a global unknown, after the
+    // blocks, the operator's first border unknown; see the end of this function)
+    if (global.has(u.key)) { globals.push(u); continue; }
     need(blockIndex.has(u.block), `${owner.get(u.key)}: unknown ${u.key} names block ${u.block}, which the device doesn't have`);
     byBlock[blockIndex.get(u.block)].push(u);
   }
   const kept = blockOrder.map((b, k) => k).filter((k) => byBlock[k].length > 0);
   const sizes = kept.map((k) => byBlock[k].length);
-  const keys = kept.flatMap((k) => byBlock[k].map((u) => u.key));
+  const keys = [...kept.flatMap((k) => byBlock[k].map((u) => u.key)), ...globals.map((u) => u.key)];
   const n = keys.length;
   const slotOf = new Map(keys.map((k, s) => [k, s]));
   const meta = keys.map((k) => unknowns.get(k));
@@ -176,7 +179,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
   const chem = Int32Array.from(meta, (u) => (u.chem ?? -1));
   const species = Int32Array.from(meta, (u) => (u.species ?? -1));
   const node = Int32Array.from(meta, (u) => (u.node ?? -1));
-  const block = new Int32Array(n);
+  const block = new Int32Array(n).fill(-1); // (−1: a global unknown, in no block)
   {
     let s = 0;
     sizes.forEach((m, b) => block.fill(b, s, (s += m)));
@@ -620,8 +623,25 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
   const isPotential = (s) => kind[s] === 'phi' || kind[s] === 'level' || kind[s] === 'V';
   const potentialWeight = (list) => Float64Array.from(list, (j) => j.form.weights.reduce((t, w, k) => t + (isPotential(j.form.slots[k]) ? Math.abs(w) : 0), 0));
 
+  // a terminal's voltage that a stencil reads, or that writes, beyond its block's neighbours (a law
+  // reading the applied voltage at every node): compiled again as a global unknown, the operator's
+  // border, so the blocks stay tridiagonal (every plan's border adds L.border)
+  if (terminalSlot.some((s) => s >= 0 && block[s] >= 0)) {
+    const far = new Set();
+    const look = (list) => list.forEach((st) => {
+      if (!st.form) return;
+      const rows = Array.from(st.scatter.slots);
+      for (const s of st.form.slots) {
+        if (kind[s] !== 'V' || block[s] < 0) continue;
+        if (rows.some((r) => block[r] >= 0 && Math.abs(block[r] - block[s]) > 1)) far.add(keys[s]);
+      }
+      for (const r of rows) if (kind[r] === 'V' && block[r] >= 0 && Array.from(st.form.slots).some((s) => block[s] >= 0 && Math.abs(block[s] - block[r]) > 1)) far.add(keys[r]);
+    });
+    look(J); look(M);
+    if (far.size) return layout(records, blockOrder, terminals, { checkGauge, global: new Set([...global, ...far]) });
+  }
   return {
-    n, nRows, sizes, keys, slotOf, kind, rowKind, gauge, chem, species, node, block, blockOrder: kept.map((k) => blockOrder[k]), terminals,
+    n, nRows, sizes, keys, slotOf, kind, rowKind, gauge, chem, species, node, block, blockOrder: kept.map((k) => blockOrder[k]), terminals, border: n - sizes.reduce((a, b) => a + b, 0),
     channels, stores, holds, ties, faces, readbacks, chargeReadbacks, terminalSlot, held: new Set(held.keys()), chargeBox, slopeCount,
     arity: Math.max(1, ...channels.map((c) => c.inputs?.length ?? 0), ...stores.map((st) => st.inputs.length)),
     stencils: {

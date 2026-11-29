@@ -116,6 +116,15 @@ and I/F for a current. `model.controlsOf` goes back. A held current that changes
 amount (a plate charging) has no steady state, and the solve refuses it by name. At I = 0, the
 plate's charge is a law, written on the terminal's row.
 
+Every driver takes the drives. advance keeps the terminal's storage across a jump, so a step in a
+held current passes no impulse. Impedance at a held current excites δ(I/F) and reads Z = δV/δI
+from the terminal's own unknown; behind R its Y is per volt of the source. Stability freezes the
+drive: at a held current a terminal-coupled mode is a pole of Z, which is a zero of the
+voltage-held Y(s). The consistency harness checks that, given the voltage-held twin. Branch traces
+in a held current too, and passes a voltage fold as an ordinary point. A terminal's voltage that
+some law reads beyond its block's neighbours is compiled as a global unknown after the blocks
+(`L.border`), and every operator plan adds it to its border.
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.

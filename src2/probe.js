@@ -325,7 +325,7 @@ export function derivatives(model, { samples = 16, seed = 4, span = 4, h = 1e-6 
     }
     // the assembled action against central differences of the whole residual
     const ws = evaluate(model, u, uLo, Vhat, workspace(model));
-    const op = compileOperator({ sizes: L.sizes, J: L.stencils.J, M: L.stencils.M }).bind({ J: ws.coefJ, M: ws.coefM });
+    const op = compileOperator({ sizes: L.sizes, border: L.border, J: L.stencils.J, M: L.stencils.M }).bind({ J: ws.coefJ, M: ws.coefM });
     const v = Float64Array.from({ length: L.n }, () => 2 * rand() - 1);
     const Jv = op.apply(v, new Float64Array(L.n));
     const P = evaluate(model, u.map((y, j) => y + h * v[j]), uLo, Vhat, workspace(model));
@@ -336,7 +336,7 @@ export function derivatives(model, { samples = 16, seed = 4, span = 4, h = 1e-6 
     }
     // M = ∂S/∂x, the storage half: M·v (the operator at a = 0, b = 1, less its unit-weight pins,
     // of which there are none without laws) against central differences of S
-    const Mop = compileOperator({ sizes: L.sizes, M: L.stencils.M }).bind({ M: ws.coefM, a: 0, b: 1 });
+    const Mop = compileOperator({ sizes: L.sizes, border: L.border, M: L.stencils.M }).bind({ M: ws.coefM, a: 0, b: 1 });
     const Mv = Mop.apply(v, new Float64Array(L.n));
     for (let r = 0; r < L.n; r++) {
       const fd = (P.S[r] - Mi.S[r]) / (2 * h), size = Math.abs(ws.S[r]) * (1 + Math.abs(v[r]) + 1);

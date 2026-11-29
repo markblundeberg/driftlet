@@ -8,13 +8,17 @@
 // The state is a steady state Newton certified (steady.js: status 'steady', this model's), and is
 // checked again here: evaluated at its drive sample, every row within Newton's own floor (a row of
 // a conserved stretch within its stretch's summed floors, since the row a law replaced telescopes).
-// The drives are frozen there. Every terminal is held at a voltage (the slice has no other drive):
-// each named one in turn is excited by a unit δV, the others at AC ground (δV = 0). omegas are
+// The drives are frozen there. Each named terminal in turn is excited by a unit δ of what drives
+// it, the others' drives held (δ = 0): a held voltage's δV̂ (the others at AC ground), a source's
+// behind its resistance (Y then per volt of the source: the resistance in series with the
+// device), a held current's δ(I/F) (its voltage moving: Z = δV/δI read directly, every current
+// of that column per volt of its δV, Y = 1/Z). omegas are
 // angular frequencies (rad/s), finite and ≥ 0; ω = 0 is the DC limit, on the fixed-amount manifold.
 // Alternatively rates holds real numbers or {re, im} Laplace rates s (s⁻¹), continuing
 // the same calculation from s = iω to J + sM and the current A + sB. With rates, result.s
 // holds the split complex samples, each point has s, and omega is their imaginary part.
-// At held voltages, terminal-coupled eigenvalues are poles of Y (zeros of Z).
+// At held voltages, terminal-coupled eigenvalues are poles of Y (zeros of Z); at a held current,
+// poles of Z (zeros of the voltage-held Y).
 //
 // The equations, at each ω, on the solved rows:
 //   (J + iωM)·δx + (∂F/∂V̂ + iω·∂S/∂V̂)·δV̂ = 0,        V̂ = V/V_T,
@@ -245,7 +249,7 @@ export function impedance(model, state, options = {}) {
   const lawForms = laws.map((law) => law.terms.flatMap(({ store }) => store.inputs.map((x) => withDrive(x.form, driveForm(x)))));
   const lawLocal = laws.map((law, j) => law.local && lawForms[j].every((f) => f.slots.every((sl) => sl < n)));
   const plan = compileOperator({
-    sizes: L.sizes, border: nb, J: pencilJ, M: pencilM, fixed: pins,
+    sizes: L.sizes, border: L.border + nb, J: pencilJ, M: pencilM, fixed: pins,
     laws: laws.map((law, j) => ({ row: law.row, local: lawLocal[j], forms: lawForms[j] })),
   });
   const coefJ = Float64Array.from([...ws.coefJ, ...ws.coefJV]), coefM = Float64Array.from([...ws.coefM, ...ws.coefMV]);
@@ -255,7 +259,7 @@ export function impedance(model, state, options = {}) {
   // stencils (its floor below: the island rows and pins included)
   const rowJ = new Float64Array(n + nb), rowM = new Float64Array(n + nb);
   {
-    const potential = (sl) => sl >= n || L.kind[sl] === 'phi' || L.kind[sl] === 'level';
+    const potential = (sl) => sl >= n || L.kind[sl] === 'phi' || L.kind[sl] === 'level' || L.kind[sl] === 'V';
     for (const [list, coef, sens] of [[pencilJ, coefJ, rowJ], [pencilM, coefM, rowM]]) {
       list.forEach((st, j) => {
         let f = 0;
@@ -398,6 +402,10 @@ export function impedance(model, state, options = {}) {
   const currents = { re: new Float64Array(m * nt * k).fill(NaN), im: new Float64Array(m * nt * k).fill(NaN) };
   const readbackCurrents = { re: new Float64Array(m * nt * k).fill(NaN), im: new Float64Array(m * nt * k).fill(NaN) };
   const Z = k === 1 ? { re: new Float64Array(m).fill(NaN), im: new Float64Array(m).fill(NaN) } : undefined;
+  // a terminal driven by a current: its pin is δ(I/F), its response's δV̂ in its own slot, so its
+  // column is read per volt of that δV (every current divided by it) and Z = δV/δI directly
+  const kinds = drive.terminalKinds, held = driven.map((b) => (kinds[b] === 'I' ? L.terminalSlot[b] : -1));
+  const Zdirect = new Float64Array(2);
   const points = new Array(m);
   const diagnostics = { laws: laws.length, islands: islands.map((isl) => ({ rows: isl.rows.length, pin: L.keys[isl.pin] })), readings: readings.map((r) => r.at), factorizations: 0, refinementSteps: 0, exchanges: 0, readbacks: readbackCurrents };
 
@@ -548,6 +556,20 @@ export function impedance(model, state, options = {}) {
           currents.re[o2] = -re; currents.im[o2] = -im;
         }
       }
+      if (!why && held[col] >= 0) {
+        const sl = held[col], vr = x.re[sl] + xLo.re[sl], vi = x.im[sl] + xLo.im[sl];
+        if (vr === 0 && vi === 0) {
+          why = laws.some((law) => law.row === sl) && sAbs === 0
+            ? `at DC a held current at ${model.terminals[b].name} would charge a conserved amount (its plate's charge, a law here): there is no DC response (Z(0) is infinite)`
+            : `the voltage at ${at} (terminal ${model.terminals[b].name}, held at a current) doesn't move: Z = 0, and Y = 1/Z overflows`;
+          break;
+        }
+        if (k === 1) { Zdirect[0] = (vr * model.VT) / FARADAY; Zdirect[1] = (vi * model.VT) / FARADAY; }
+        for (let a = 0; a < nt; a++) {
+          const o = (q * nt + a) * k + col;
+          for (const arr of [currents, readbackCurrents]) { cdiv(arr.re[o], arr.im[o], vr, vi, zq); arr.re[o] = zq[0]; arr.im[o] = zq[1]; }
+        }
+      }
     }
     const d = op.diagnostics;
     diagnostics.factorizations += d.factorizations;
@@ -574,7 +596,8 @@ export function impedance(model, state, options = {}) {
         Y.im[(q * k + a) * k + col] = currents.im[(q * nt + driven[a]) * k + col];
       }
     }
-    if (Z) {
+    if (Z && held[0] >= 0) { Z.re[q] = Zdirect[0]; Z.im[q] = Zdirect[1]; } // (δV/δI itself)
+    else if (Z) {
       const yr = Y.re[q], yi = Y.im[q];
       if (yr === 0 && yi === 0) { Z.re[q] = Infinity; Z.im[q] = 0; }
       else {

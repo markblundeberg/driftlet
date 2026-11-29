@@ -45,7 +45,7 @@ function contourPlan(model, p) {
   // Also use the existing border variable as the island's common level.
   // Uniform shifts then cancel at the form level in internal affinities.
   const J = terms(p.J), M = terms(p.M), fixed = terms(p.pins);
-  return exact ? compileOperator({ sizes: L.sizes, border: p.islands.length, J, M, fixed, laws }) : p.plan;
+  return exact ? compileOperator({ sizes: L.sizes, border: L.border + p.islands.length, J, M, fixed, laws }) : p.plan;
 }
 
 function contourEntries(model, p) {

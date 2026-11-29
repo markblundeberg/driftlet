@@ -46,7 +46,7 @@ export function projectStart(model, x, newton, before, changes) {
         const f = st.inputs[k].form;
         if (!f.slots.length) continue;
         terms.push({ stencil: { scatter: one, form: f }, slope: st.offset + k });
-        for (const s of f.slots) { lo = Math.min(lo, L.block[s]); hi = Math.max(hi, L.block[s]); }
+        for (const s of f.slots) { if (L.block[s] < 0) continue; lo = Math.min(lo, L.block[s]); hi = Math.max(hi, L.block[s]); }
       }
     }
     for (let b = lo; b < hi; b++) merge[b] = 1;
@@ -68,7 +68,8 @@ export function projectStart(model, x, newton, before, changes) {
     for (const j of stencils) {
       const f = L.stencils.M[j].form;
       terms.push({ stencil: { scatter: L.stencils.M[j].scatter, form: f }, coefM: j });
-      for (const s of f.slots) { const lo = Math.min(L.block[ts], L.block[s]), hi = Math.max(L.block[ts], L.block[s]); for (let b = lo; b < hi; b++) merge[b] = 1; }
+      // (a global terminal voltage is the border's, in no block)
+      for (const s of f.slots) { if (L.block[ts] < 0 || L.block[s] < 0) continue; const lo = Math.min(L.block[ts], L.block[s]), hi = Math.max(L.block[ts], L.block[s]); for (let b = lo; b < hi; b++) merge[b] = 1; }
     }
   });
   const sizes = [];
@@ -92,7 +93,7 @@ export function projectStart(model, x, newton, before, changes) {
       indices.push(j);
     }
   }
-  const plan = compileOperator({ sizes, J, fixed: terms.map((t) => t.stencil) });
+  const plan = compileOperator({ sizes, border: L.border, J, fixed: terms.map((t) => t.stencil) });
   const F = new Float64Array(L.n), scale = new Float64Array(L.n), sensitivity = new Float64Array(L.n);
   const coefficients = { J: new Float64Array(J.length), fixed: new Float64Array(terms.length) };
   const equation = {
