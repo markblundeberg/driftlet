@@ -27,10 +27,13 @@
 //
 // Each point is certified, and says how (certified): 'fixed drive', by steady.js's newton from
 // the corrected state (its row test, laws and identities: Kirchhoff, stretches, processes, slow
-// groups, cuts); or, where that refuses (beside a fold its Jacobian is singular; fixedReason
-// keeps why), 'arclength': the bordered corrector's own test (every row at Newton's floor, the
-// laws, the bordered correction below stepTol) and steady.js's identities against that
-// correction (identitiesAt), Kirchhoff and the cuts binding. The stretch and process identities
+// groups, cuts); or 'arclength', only where that Newton refused on its linear system (singular,
+// or not solvable: fixedReason keeps it) at a point beside a fold (|τ_p| below foldTau of the
+// largest |τ_p| on the trace; arclengthCertificate), and for a located fold's own point and
+// samples: the bordered corrector's own test (every row at Newton's floor, the laws, the
+// bordered correction below stepTol, a regular system there, so the point is within about that
+// correction of the branch) and steady.js's identities against that correction (identitiesAt),
+// Kirchhoff and the cuts binding. Any other refusal is a refusal. The stretch and process identities
 // are reported there (inconclusive), not binding: at a fold a reaction's rate is stationary in
 // its level, so their floor (its drift and level reach) vanishes while the rate keeps a
 // second-order residue (½·r″·stepTol², 1.4e-23 of 1.4e-23 mol/(m²·s) on the switch), and the
@@ -84,6 +87,9 @@
 //     trace returns to the last decided point and retakes the stretch with a quarter of the step,
 //     up to maxRefine times. A mismatch makes ok false, with it as the reason;
 //   - end: why the trace stopped.
+// The result says what an ok trace covered and how its points were certified: coverage { step
+// (V), marks, note } and certified { fixedDrive, arclength, inconclusive } (counts of points).
+//
 // The trace stays in the span between the start's drive and `to`: it lands on `to` (a fold past
 // `to` is no event, the landing is on the leg before it), or, where a returning leg crosses the
 // start's drive, lands there; each landing is a fixed-drive Newton from the interpolated state.
@@ -94,14 +100,18 @@
 //   - a feature narrower than `step` (diagnostics.step, V) in V: an unstable window between two
 //     Hopf points, or an S, can fall between two points (the cold review's 0.1 mV windows at a
 //     30 mV ceiling; 0.2 mV S's with legs 0.01 RT apart). Set step below the narrowest wanted;
-//   - without marks, an S narrower than step whose legs differ by up to 0.4 thermal units (no
-//     geometric guard sees it: the corrector lands where the tangent predicts);
+//   - without marks, a fold pair at any width: the trace reaches the fold, where its leg ends,
+//     and the corrector lands on the other leg with no guard seeing a jump that small (the
+//     re-check: S's 50 to 200 mV wide at a 50 mV ceiling stepped over with ok, 53 of 160, legs
+//     up to about 0.2 thermal units apart; 0.4 with narrower S's). Without marks, folds are what
+//     the guards happen to see, and coverage.note says so;
 //   - a pair whose peak Re λ stays within its bar (kBar × its error), or a mark that stays
 //     undecided across an event (no accounting there: the count resumes at the next decided mark);
 //   - a pair or mode the marks never list (stability returns its leading modes only), and a
 //     symmetry-breaking branch point (it changes a count with no event: a mismatch, unlocated).
 //
-// Options: terminal, to; maxSteps (400), step (null: a twentieth of |to − V_start|, V), maxDelta
+// Options: terminal, to; maxSteps (null: max(400, 3·span/step), so a finer step can finish),
+// step (null: a twentieth of |to − V_start|, V), foldTau (0.1), maxDelta
 // (8 thermal units), maxCorrection (0.5 thermal units), maxMiss (2), initialStep (metric units;
 // default min(span/16, 1)/8), minStep (1e-9 of max(1, span)), cosTurn (0.9), cosChord (0.85),
 // maxCorrector (12), maxRefine (6), kBar (10), stability (true), states (true), islands (true),
@@ -152,12 +162,15 @@ function lawAmount(law, ws, two) {
 // binding, the stretch and process identities inconclusive (beside a fold its critical mode, at
 // λ → 0, leaves a reaction's rate a second-order residue that their floor, ∝ the rate's slope,
 // no longer covers). Allowed only where Newton's refusal was its linear system's (singular, or
-// not solvable) and the point is beside a fold: |τ_p| below foldTau of the largest |τ_p| on the
-// trace. Any other refusal stays a refusal. → { reason } | { inconclusive? }
-export function arclengthCertificate({ identities, fixedReason, tauP, tauRef, foldTau = 0.1, sample = false }) {
+// not solvable) and the point is beside a fold by branch's own measures: |τ_p| below foldTau of
+// the largest |τ_p| on the trace, or a fold near (foldAhead: the real mode heading for zero puts
+// one within eight steps, or one was located within the last eight points; a slow mode makes fixed-drive Newton singular there long
+// before τ_p falls: the switch at rate 1e-9 at 39 µV from its fold, τ_p 0.68 of its largest).
+// Any other refusal stays a refusal. → { reason } | { inconclusive? }
+export function arclengthCertificate({ identities, fixedReason, tauP, tauRef, foldTau = 0.1, foldAhead = false, sample = false }) {
   if (!sample) {
     if (!/could not be solved|singular/.test(fixedReason ?? '')) return { reason: `not certified at fixed drive: ${fixedReason}` };
-    if (!(Math.abs(tauP) < foldTau * tauRef)) return { reason: `not certified at fixed drive (${fixedReason}), and not beside a fold (|dV/ds| ${Math.abs(tauP).toExponential(2)} of ${tauRef.toExponential(2)} on this trace)` };
+    if (!(Math.abs(tauP) < foldTau * tauRef) && !foldAhead) return { reason: `not certified at fixed drive (${fixedReason}), and not beside a fold (|dV/ds| ${Math.abs(tauP).toExponential(2)} of ${tauRef.toExponential(2)} on this trace, and none predicted ahead)` };
   }
   const bad = identities.kirchhoff ?? identities.cuts;
   if (bad) return { reason: fixedReason ? `not certified at fixed drive (${fixedReason}), nor by the corrector's identities: ${bad}` : `the corrector's identities: ${bad}` };
@@ -314,6 +327,7 @@ export function branch(model, state, options = {}) {
     fixedCoef[arcStart + potentials.length] = WP * tauP;
     return () => entry.plan.bind({ J: coefJ, laws: lawCoefs, fixed: fixedCoef, a: 1, b: 0 });
   }
+  let sinceFold = Infinity; // (accepted points since the last located fold)
   let tauScale = 1; // (the largest |τ_p| on the trace so far: what 'beside a fold' is measured against)
   const diagnostics = { corrector: 0, factorizations: 0, solves: 0, stability: 0, rejected: {}, certifications: 0, refinements: 0 };
   const reject = (why) => { diagnostics.rejected[why] = (diagnostics.rejected[why] ?? 0) + 1; };
@@ -582,11 +596,18 @@ export function branch(model, state, options = {}) {
       return P;
     }
     // the corrector's own certificate, for a fold's samples, or where fixed-drive Newton refused
-    // on its singular linear system beside a fold (arclengthCertificate)
+    // on its singular linear system beside a fold (arclengthCertificate): its test passed again at
+    // the very state published (a pass that takes no step: the bordered correction there below
+    // stepTol, on a system that is regular at the fold, bounds the distance to the branch)
+    {
+      const again = correct(c.u, c.uLo, c.p, base.tau, base.tauP, base, sigma);
+      if (again.reason || again.iterations > 0) return { reason: `the corrector's certificate: a second pass at the point ${again.reason ? `failed: ${again.reason}` : `moved it (${again.iterations} iterations)`}` };
+      c.identities = again.identities;
+    }
     const st = { modelKey: model.key, u: c.u, uLo: c.uLo, targets: Float64Array.from(targets), status: 'steady', certified: 'arclength', stepTolerance: opts.stepTol, driveSample: Float64Array.from(state.driveSample).fill(c.p, t, t + 1), controls: controlsAt(c.p) };
     const P = makePoint({ state: st }, base.tau, base.tauP);
     if (P.reason) return P;
-    const verdict = arclengthCertificate({ identities: c.identities, fixedReason, tauP: P.tauP, tauRef: tauScale, foldTau: opts.foldTau, sample: !fixed });
+    const verdict = arclengthCertificate({ identities: c.identities, fixedReason, tauP: P.tauP, tauRef: tauScale, foldTau: opts.foldTau, foldAhead: (base.foldAhead !== undefined && base.foldAhead < 8 * sigma) || sinceFold < 8, sample: !fixed });
     if (verdict.reason) return { reason: verdict.reason };
     P.corrector = c.iterations;
     P.corrected = c;
@@ -848,6 +869,7 @@ export function branch(model, state, options = {}) {
     events.push(...found);
     points.push(Q);
     tauScale = Math.max(tauScale, Math.abs(Q.tauP));
+    sinceFold = found.some((e) => e.kind === 'fold' && e.located) ? 0 : sinceFold + 1;
     const A0 = A;
     A = Q;
     if (land) { ended = land.why; break; }
@@ -869,6 +891,7 @@ export function branch(model, state, options = {}) {
     const lA = lam(A0), lB = lam(Q);
     if (lA !== null && lB !== null && Math.sign(lA) === Math.sign(lB) && Math.abs(lB) < Math.abs(lA)) {
       const dist = (len * lB * lB) / (lA * lA - lB * lB);
+      Q.foldAhead = dist; // (the arclength to the fold this mode predicts: arclengthCertificate's measure)
       // (at most a quarter of the step at a time: an estimate that keeps falling short would
       // otherwise approach the fold geometrically and never cross it)
       if (2 * dist < ds) { ds = Math.max(2 * dist, ds / 4, 4 * dsMin); diagnostics.markSteps = (diagnostics.markSteps ?? 0) + 1; }

@@ -418,6 +418,9 @@ test('the arclength certificate: only a singular refusal beside a fold, and ther
   assert.match(arclengthCertificate({ identities: clean, fixedReason: 'the stretch of eta@0:1 doesn\'t balance', tauP: 0.01, tauRef: 1 }).reason, /not certified at fixed drive/);
   // a singular refusal away from a fold stays one
   assert.match(arclengthCertificate({ identities: clean, fixedReason: singular, tauP: 0.5, tauRef: 1 }).reason, /not beside a fold/);
+  // or where branch predicts a fold within reach (its real mode heading for zero)
+  assert.deepEqual(arclengthCertificate({ identities: clean, fixedReason: singular, tauP: 0.6, tauRef: 1, foldAhead: true }), {});
+  assert.match(arclengthCertificate({ identities: clean, fixedReason: 'the stretch of eta@0:1 doesn\'t balance', tauP: 0.6, tauRef: 1, foldAhead: true }).reason, /not certified/);
   // a fold's own samples are not asked about Newton, and the identities still bind
   assert.deepEqual(arclengthCertificate({ identities: clean, fixedReason: null, tauP: 0, tauRef: 1, sample: true }), {});
   assert.match(arclengthCertificate({ identities: { ...clean, kirchhoff: 'Kirchhoff fails' }, fixedReason: null, tauP: 0, tauRef: 1, sample: true }).reason, /Kirchhoff/);
@@ -443,8 +446,14 @@ test('a slow switch: a refusal by an identity is no arclength point (every point
   // the re-check's f1-arc case (rate 1e-28, to 0.1 V): fixed-drive Newton refuses the stretch
   // everywhere; with any refusal taken as the corrector's, 20 of 26 points came back 'arclength'
   // with 'the stretch … doesn't balance', up to 0.3 V from a fold, one 8e-7 off its root
-  for (const rate of [1e-28, 1e-12]) {
-    const D = switchDevice({ rate }), { model, r } = trace(D.def, D.records, { to: 0.1 });
+  for (const [rate, to] of [[1e-28, 0.1], [1e-12, 0.1], [1e-9, 1]]) {
+    const D = switchDevice({ rate }), { model, r } = trace(D.def, D.records, { to });
+    // (at rate 1e-9 fixed-drive Newton is singular from 39 µV before the lower fold: the fold
+    // predicted ahead, and the one just located, are what admit the corrector's certificate)
+    if (rate === 1e-9) {
+      assert.ok(r.ok, r.reason);
+      assert.deepEqual(folds(r).map((e) => +e.V.toFixed(9)), [0.5, 0.3]);
+    }
     for (const p of r.points) {
       if (p.certified === 'arclength') assert.match(p.fixedReason, /could not be solved|singular/);
       if (!r.ok) continue;
