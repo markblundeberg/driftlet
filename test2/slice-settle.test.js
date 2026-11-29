@@ -173,3 +173,36 @@ test('a step too small to show a contraction is a stall: the charged well at B =
   assert.equal(r.ok, false);
   assert.match(r.reason, /^Newton stalled at iteration \d+: no step down to/);
 });
+
+test('identities: each careful check is reached and says why, where the cheaper ones pass', () => {
+  // with identities: false Newton returns the state its rows and its correction accept, with every
+  // identity's verdict: here each is the one that sees the slow mode, and the state is wrong
+  const blind = (def) => {
+    const model = compile(def), r = solve(model, null, {}, { identities: false });
+    assert.ok(r.ok, r.reason);
+    return { model, r, sol: solution(model, r.state), id: r.diagnostics.identities };
+  };
+  // the cuts alone: the charged well at B = 60, its well 0.087 V low (it sits at 0.099980 V
+  // wherever the barriers dominate: B = 16 … 28, and 1.26.0)
+  const w = blind(well(60)), g = w.model.spec.grid, mid = (g.regionStart[2] + g.regionEnd[2]) >> 1;
+  assert.equal(w.id.kirchhoff, null);
+  assert.equal(w.id.stretches, null);
+  assert.match(w.id.cuts, /isn't one flux/);
+  assert.ok(Math.abs(w.sol.mu['X+'][mid] / F - 0.09998) > 0.05, `the well at ${w.sol.mu['X+'][mid] / F} V`);
+  assert.match(solve(compile(well(60)), null, {}).reason, /isn't one flux/);
+  // a stretch's balance alone: the isomers frozen at k_f = 1e-18, n_B/n_A where it began
+  const z = blind(fx.isomers({ kf: 1e-18 }));
+  assert.equal(z.id.kirchhoff, null);
+  assert.equal(z.id.cuts, null);
+  assert.match(z.id.stretches, /doesn't balance/);
+  assert.ok(Math.abs(z.sol.amounts[1] / z.sol.amounts[0] - 0.5) < 1e-6, `${z.sol.amounts[1] / z.sol.amounts[0]} for K = 2.24`);
+  // Kirchhoff, reached: the well at B = 52 (with the others; a charged stretch's imbalance is in
+  // the terminals' currents too, so Kirchhoff never catches alone)
+  const k = blind(well(52));
+  assert.match(k.id.kirchhoff, /Kirchhoff fails/);
+  // and on the slice's four devices, every identity silent
+  for (const [name, def] of Object.entries(fx.all())) {
+    const r = solve(compile(def), null, {});
+    assert.deepEqual(r.diagnostics.identities, { kirchhoff: null, stretches: null, cuts: null }, name);
+  }
+});

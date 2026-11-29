@@ -24,9 +24,12 @@
 // evaluation, no solve). Then three global identities each row's test can't see, a slow mode's:
 // Kirchhoff over the held boxes' supplies (read back from their own balances, so the currents
 // disagree by exactly the rows' summed residuals), each stretch's balance, and one flux along each
-// stretch between its sources, each against what the last correction would still move it by.
-// maxStalls steps in a row at the smallest damping end the solve with a reason. A current drive
-// is refused: its laws are facts, its solve isn't in the slice.
+// stretch between its sources, each against what the last correction would still move it by. All
+// three are judged and reported (diagnostics.identities); the first that fails is the reason
+// (options.identities: false returns the state anyway, diagnostics.unchecked naming it: for a test
+// that a check is reached, never for a solution). maxStalls steps in a row at the smallest damping
+// end the solve with a reason. A current drive is refused: its laws are facts, its solve isn't in
+// the slice.
 //
 // solve(model, state, controls, options) adds the policy: from the state where one is given,
 // then cold (keeping the state's held amounts), and where that fails at a drive away from
@@ -404,10 +407,14 @@ export function newton(model, start, controls, options = {}) {
       }
       const bad = telescopes(model, ws, laws, opts);
       if (bad) return { ok: false, reason: `the balance ${bad.row}, replaced by its conservation law, doesn't telescope at the solution: residual ${bad.F}, allowed ${bad.limit}`, diagnostics };
-      const k = kirchhoff(model, u, ws, delta, opts) ?? stretchBalance(model, u, ws, delta, opts) ?? cuts(model, u, ws, delta, opts);
-      if (k) return { ok: false, reason: k, diagnostics };
+      // every identity, each judged (none hides behind another: a careful check behind a cheap one
+      // is reached, and its verdict reported, whichever refuses first)
+      const identities = { kirchhoff: kirchhoff(model, u, ws, delta, opts), stretches: stretchBalance(model, u, ws, delta, opts), cuts: cuts(model, u, ws, delta, opts) };
+      diagnostics.identities = identities;
+      const k = identities.kirchhoff ?? identities.stretches ?? identities.cuts;
+      if (k && opts.identities !== false) return { ok: false, reason: k, diagnostics };
       const state = { modelKey: model.key, u, uLo, targets, status: 'steady', controls: { V: Object.fromEntries(model.terminals.map((t, k) => [t.name, Vhat[k] * model.VT])) } };
-      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size } };
+      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size, ...(k && { unchecked: k }) } };
     }
     let lambda = Math.min(1, opts.maxStep / size);
     const first = lambda;
