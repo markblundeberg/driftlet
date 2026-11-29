@@ -468,7 +468,13 @@ test('a tangent whose solve stalls at one exchange budget is solved at another (
   // backward error 1 at the default exchange budget, every step size alike
   const d0 = fx.diode({ NA: fx.perCm3(1e17), ND: fx.perCm3(1e17) });
   const def = { ...d0, regions: d0.regions.map((r) => ({ ...r, grid: { hmin: (r.length / 1000) * 5, hmax: (r.length / 20) * 2 } })) };
-  const { r } = trace(def, null, { terminal: 'left', to: -2, stability: false });
-  assert.ok(r.ok, r.reason);
-  near(r.points.at(-1).V, -2, 1e-12, 'to');
+  // (with multipliers, by the retry; with the faces' ties shared the tangent doesn't stall, and
+  // has no retry)
+  for (const ties of ['multipliers', 'shared']) {
+    const model = compile(def, { ties }), start = solve(model, null);
+    assert.ok(start.ok, start.reason);
+    const r = branch(model, start.state, { terminal: 'left', to: -2, stability: false });
+    assert.ok(r.ok, `${ties}: ${r.reason}`);
+    near(r.points.at(-1).V, -2, 1e-12, `${ties}: to`);
+  }
 });

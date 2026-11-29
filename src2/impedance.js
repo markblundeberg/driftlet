@@ -48,8 +48,9 @@
 // a renaming, so exact at every ω, and the factor no longer subtracts the island's conductances
 // from themselves (a MOS capacitor's C(ω) from 1e-12 rad/s up, and Y(0) = 0, where every ω ≤ 1
 // rad/s was refused). A refused factor is tried again with other exchange budgets (the operator's
-// exchanges are a heuristic, and a face's multiplier, its block's diagonal zero until its
-// neighbour is eliminated, can be left singular by exchanges made for digits lost elsewhere).
+// exchanges are a heuristic: a face's multiplier, where a tie is kept as one, its block's diagonal
+// zero until its neighbour is eliminated, or a pivot elsewhere, can be left singular by exchanges
+// made for digits lost elsewhere).
 //
 // The current at terminal a, positive into the device, per volt of δV_b:
 //   δI_a = (F/V_T)·[ Σ over a's held boxes of z·(δR + iω·δSR) + iω·δQ_a ],

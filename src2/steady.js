@@ -73,9 +73,12 @@ const OPTIONS = {
 // identities). The rtol reached, or the reason the solve failed: a refused factor or a solve that
 // does not come back ok becomes Newton's own refusal, never a step. (probe: the factor's option.)
 export function direction(op, rhs, out, atol, opts, probe = false) {
-  // A face multiplier's zero-diagonal block can go singular under one exchange budget and not
-  // another (the open-base npn's cold start on one mesh in three: "singular Schur complement" at
-  // iteration 0, the branch review). The same ladder impedance and stability retry (factorPencil).
+  // A factor can go singular under one exchange budget and not another: a face multiplier's
+  // zero-diagonal block (the open-base npn's cold start on one mesh in three: "singular Schur
+  // complement" at iteration 0, the branch review), and, with no multiplier at all, wells, slow
+  // switches and dead ends whose pivots the exchanges are spent on (with the faces' ties shared,
+  // 52 of test2's factors are factored at a later budget, 2.0/ties-flip). The same ladder impedance
+  // and stability retry (factorPencil).
   let refused;
   for (const maxExchanges of [4, 1, 8, 16]) {
     try {

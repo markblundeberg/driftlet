@@ -479,10 +479,11 @@ export function branch(model, state, options = {}) {
       if (typeof op === 'string') return { reason: `the tangent's factor was refused: ${op}` };
     }
     let why = solve(op, entry, entry.x, entry.lo, true);
-    // (a factor whose exchanges leave the refined solve stalled: the other exchange budgets, as
-    // impedance does; the 1e17 diode at −1.574 V on a coarse grid stalled at the default budget
-    // with backward error 1 and solves at 8)
-    for (const budget of [1, 8, 16]) {
+    // (a factor whose exchanges leave the refined solve stalled: with face multipliers, the other
+    // exchange budgets; the 1e17 diode at −1.574 V on a coarse grid stalled at the default budget
+    // with backward error 1 and solves at 8. With the faces' ties shared no tangent has stalled:
+    // none of test2's, none of 60 runs over 15 devices and 4 meshes, 2.0/ties-flip)
+    for (const budget of model.ties === 'multipliers' ? [1, 8, 16] : []) {
       if (!why) break;
       ladders.tangentRetry++;
       try { op = bind(entry, tau, tauP)().factor({ probe: !singular, maxExchanges: budget }); diagnostics.factorizations++; countFactor(op); } catch (error) { continue; }
