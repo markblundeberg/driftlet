@@ -6,7 +6,9 @@
 //
 // The subset: species with z (and cRef); materials with a finite ε > 0, ideal statistics, and
 // per species D, mu0, cRef; regions with a material, length, numeric fixedCharge (C/m³), numeric
-// c0 (mol/m³) and grid options; faces between regions with the default links ('equilibrium' or
+// c0 (mol/m³) and grid options; faces between regions (interfaces: an array by position, or an
+// object keyed 'A|B' by the two regions' names, read left to right; each face's normalised name
+// is that key) with the default links ('equilibrium' or
 // 'blocked' per species, φ 'pinned' with a dipole or step); contacts held at a constant V, each
 // species 'equilibrium' or 'blocked', φ 'bulk', 'neutral', 'pinned' or capacitive (with
 // zeroCharge); bulk reactions A = B, first-order reversible mass action, kf per material.
@@ -47,6 +49,46 @@ function fields(obj, path, slice, later = []) {
     need(!later.includes(k), `${path}.${k}: not in the 2.0 slice`);
     need(false, `${path}.${k}: not a field here (${slice.join(', ')})`);
   }
+}
+
+// interfaces → per face (f = 0 … nf − 1) its definition and the path its messages name. An array
+// gives them by position (at most nf; a face not given is {}). An object names each face by the
+// regions on its two sides, 'A|B' read left to right (spaces around the bar are trimmed): every
+// region then needs a distinct-enough name for its keys to name one face each, and a key naming no
+// face, naming one in the wrong order, naming two, or naming a face another key names is refused.
+function interfacesByFace(def, regions, nf) {
+  const out = Array.from({ length: nf }, (_, f) => ({ path: `interfaces[${f}]`, def: undefined }));
+  const given = def.interfaces;
+  if (given === undefined) return out;
+  if (Array.isArray(given)) {
+    need(given.length <= nf, `interfaces must be an array of at most ${nf} entries, one per face between regions, or an object keyed 'A|B' by their regions' names`);
+    given.forEach((d, f) => { out[f].def = d; });
+    return out;
+  }
+  need(isObject(given), `interfaces must be an array (one entry per face, in order) or an object keyed 'A|B' by the regions' names`);
+  def.regions.forEach((reg, r) => {
+    need(typeof reg.name === 'string' && reg.name.trim().length > 0, `interfaces is keyed by region names ('A|B'), but regions[${r}] has no name`);
+    need(!reg.name.includes('|'), `regions[${r}].name ${shown(reg.name)} contains '|', which separates the two regions of an interface's key`);
+  });
+  const faceName = (f) => `${regions[f].name.trim()}|${regions[f + 1].name.trim()}`;
+  const names = Array.from({ length: nf }, (_, f) => faceName(f)), by = new Map();
+  names.forEach((x, f) => { out[f].path = `interfaces[${shown(x)}]`; }); // (a face no key names is {})
+  for (const [k, d] of Object.entries(given)) {
+    const path = `interfaces[${shown(k)}]`, parts = k.split('|').map((x) => x.trim());
+    need(parts.length === 2 && parts.every((x) => x.length > 0), `${path}: a face is named 'A|B', by the regions on its two sides`);
+    const name = parts.join('|'), at = names.flatMap((x, f) => (x === name ? [f] : []));
+    if (!at.length) {
+      const reversed = `${parts[1]}|${parts[0]}`;
+      need(!names.includes(reversed), `${path}: names the face '${reversed}' in the wrong order: a face is named left to right, '${reversed}'`);
+      need(false, `${path}: names no face (the faces are ${names.map((x) => `'${x}'`).join(', ')})`);
+    }
+    need(at.length === 1, `${path}: names ${at.length} faces (${at.join(', ')}): regions on more than one face need distinct names to key them`);
+    const f = at[0];
+    need(!by.has(f), `${path}: names face ${f} ('${names[f]}'), which ${by.get(f)} already names`);
+    by.set(f, path);
+    out[f] = { path, def: d };
+  }
+  return out;
 }
 
 // 'A = B' or { A: -1, B: 1 }: signed stoichiometry, ν < 0 consumed by the forward reaction.
@@ -182,13 +224,13 @@ export function normalize(def) {
     throw new SliceError(`grid: ${error.message}`);
   }
 
-  // --- faces
+  // --- faces: an array by position, or an object keyed by the two regions' names ('A|B', read
+  // left to right)
   const nf = regions.length - 1;
-  need(def.interfaces === undefined || (Array.isArray(def.interfaces) && def.interfaces.length <= nf),
-    `interfaces must be an array of at most ${nf} entries, one per face between regions`);
+  const named = interfacesByFace(def, regions, nf);
   const faces = [];
   for (let f = 0; f < nf; f++) {
-    const path = `interfaces[${f}]`, idef = def.interfaces?.[f] ?? {};
+    const { path, def: idef = {} } = named[f];
     need(isObject(idef), `${path} must be an object`);
     fields(idef, path, ['phi', 'dipole', 'step', 'species'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface', 'zeroCharge']);
     const matL = materials[regions[f].material], matR = materials[regions[f + 1].material];
@@ -225,7 +267,7 @@ export function normalize(def) {
         links[i] = type;
       }
     }
-    faces.push({ dipole, links });
+    faces.push({ name: `${regions[f].name}|${regions[f + 1].name}`, dipole, links });
   }
 
   // --- contacts
