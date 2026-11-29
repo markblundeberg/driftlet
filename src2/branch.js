@@ -168,7 +168,7 @@ function lawAmount(law, ws, two) {
   two[0] = 0; two[1] = 0;
   let size = 0;
   for (const { store, weight } of law.terms) {
-    const a = ws.amount[store.index];
+    const a = store.rate ? ws.rate[store.index] : ws.amount[store.index]; // (a Gauss readback's channel: its rate)
     addTerm(two, weight, a, 0);
     size += Math.abs(weight * a);
   }

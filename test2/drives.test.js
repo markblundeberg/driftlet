@@ -28,7 +28,10 @@ test('drives: a contact holds V, I (A/m², into the device) or V behind R (Ω·m
   refuses(drive(r, 'left', { V: 0, R: 0 }), /contacts\.left\.R \(Ω·m²\) must be a positive number/);
   refuses(drive(drive(r, 'left', { I: 1 }), 'right', { I: -1 }), /both terminals are driven by a current, so nothing sets the device's level/);
   const salt = fx.salt();
-  refuses(drive({ ...salt, contacts: { ...salt.contacts, right: { V: 0.1, phi: 'pinned', zeroCharge: 0 } } }, 'right', { I: 1 }), /contacts\.right: a held current at a pinned contact charges its plate, whose charge is the contact's Gauss readback, and no conserved-amount law sums one yet/);
+  // (a held current at a pinned contact charges its plate: compiled, no steady state but at I = 0)
+  const charging = solve(compile(drive({ ...salt, contacts: { ...salt.contacts, right: { V: 0.1, phi: 'pinned', zeroCharge: 0 } } }, 'right', { I: 1 })), null);
+  assert.equal(charging.ok, false);
+  assert.match(charging.reason, /the held current at right changes a conserved amount .* there is no steady state/);
   const m = compile(drive(r, 'left', { I: 2 }));
   assert.deepEqual(m.drive().terminalKinds, ['I', 'V']);
   assert.equal(m.driveSample()[0], 2 / F, 'a held current reads as I/F');
@@ -352,10 +355,10 @@ test('branch behind a resistance publishes the source\'s voltage on each point a
 
 test('the small ones: a law the slice can\'t write is a reason, a gate behind R charges through it, and a ramp stalled past a current fold says so', () => {
   // (the drives' cold review, finding 7) The MOS held at I = 0 on its body threw a RangeError: its
-  // charge sits in a pinned contact's Gauss readback, which no law sums
+  // charge sits in its bulk contact's Gauss readback, a law not yet solved
   const mos = sf.mos(0.8), body = solve(compile(drive(mos, 'left', { I: 0 })), null);
   assert.equal(body.ok, false);
-  assert.match(body.reason, /terminal left's charge is in a conserved amount .* a pinned contact's Gauss readback/);
+  assert.match(body.reason, /terminal left's charge is in a conserved amount .* its bulk contact's Gauss readback: that law .* is not yet solved/);
   // a gate behind R (refused: "nothing passes it"; 1.26 accepts it): at rest at the source's
   // voltage, Z = R + the voltage-held gate's, and a step of the source charges it through R
   const Rs = 1e-3, omegas = [1, 1e3, 1e6, 1e9], gm = compile(drive(mos, 'right', { V: 0.8, R: Rs })), gs = solve(gm, null);
@@ -443,6 +446,26 @@ test('branch traced in a held current through a reverse diode\'s tiny currents r
     assert.ok(v.ok, v.reason);
     near(solution(vm, v.state).terminals.left.current, p.I, 1e-10, `the point at ${p.V} V`);
   }
+});
+
+test('a gate held at a current: its plate\'s charge, a pinned contact\'s Gauss readback, is a law; Q = I·t, kept at I = 0, the voltage-held gate\'s at that V', () => {
+  // A held current at a pinned contact was refused at compile: its charge would be a conserved
+  // amount in the contact's Gauss readback, which no law summed. The law now sums the readback's
+  // displacement channels (by their rates) and the charge booked there. Truth: the charge passed,
+  // I·t; the voltage-held gate at the voltage the held one settles to; its 1/Y.
+  const mos = sf.mos(0.8), m = compile(drive(mos, 'right', { I: 0 }));
+  const charged = at(m, null, { I: { right: 1e-3 } }, { t1: 1e-4 });
+  near(solution(m, charged).terminals.right.charge, 1e-7, 1e-12, 'Q = I·t');
+  const r = solve(m, at(m, charged, { I: { right: 0 } }, { t1: 1 }), { I: { right: 0 } });
+  assert.ok(r.ok, r.reason);
+  const s = solution(m, r.state), V = s.terminals.right.V;
+  near(s.terminals.right.charge, 1e-7, 1e-12, 'kept at I = 0');
+  const vm = compile(mos), vs = solve(vm, null, { V: { right: V } });
+  assert.ok(vs.ok, vs.reason);
+  near(solution(vm, vs.state).terminals.right.charge, 1e-7, 1e-9, `the voltage-held gate at ${V} V`);
+  const omegas = [1, 1e3, 1e6], zi = impedance(m, r.state, { terminals: ['right'], omegas }), zv = impedance(vm, vs.state, { terminals: ['right'], omegas });
+  assert.ok(zi.ok && zv.ok, JSON.stringify(zi.points.map((p) => p.reason)));
+  for (let q = 0; q < omegas.length; q++) cnear([zi.Z.re[q], zi.Z.im[q]], [zv.Z.re[q], zv.Z.im[q]], 1e-10, `ω ${omegas[q]}: Z at held I`);
 });
 
 test('the consistency harness under a held current and through a resistance, with the voltage-held twin', () => {

@@ -153,13 +153,28 @@ export function lawsOf(model, drive, amounts, storeAmounts) {
       const weight = w[D.stretches.id[st.row]];
       if (weight !== 0) terms.push({ store: st, weight });
     }
-    // a terminal's charge, where a held current leaves it in a conserved amount: its plates
-    // (a Gauss readback's charge, at a pinned contact, is no store's: refused by name)
+    // a terminal's charge, where a held current leaves it in a conserved amount: its plates, and its
+    // pinned boxes' Gauss readbacks (the box's completed Gauss balance: the displacement channels
+    // into it, read by their rates, a term with rate: true, and the charge of the stores booked
+    // there; assemble.js books Q the same way)
     for (let t = 0; t < D.nt; t++) {
       const weight = w[D.ns + t];
       if (weight === 0) continue;
-      if (L.chargeReadbacks.some((rb) => rb.terminal === t)) throw new RangeError(`laws: terminal ${L.terminals[t].name}'s charge is in a conserved amount (a held current there), but it sits in a pinned contact's Gauss readback, which no law yet sums (give it a capacitive φ law)`);
       for (const st of L.stores) if (st.terminal === t) terms.push({ store: st, weight: weight * st.charge });
+      for (const rb of L.chargeReadbacks) {
+        if (rb.terminal !== t) continue;
+        // (at a held φ that isn't a plate's, an ohmic contact's 'bulk' or 'neutral' box, the law is
+        // the semiconductor's whole charge with its contact's, and its Newton system came back
+        // singular at every exchange budget: the MOS's body at I = 0. Refused by name until solved)
+        const phiType = model.spec.contacts[L.terminals[t].name]?.phi?.type;
+        if (phiType !== 'pinned') throw new RangeError(`laws: terminal ${L.terminals[t].name}'s charge is in a conserved amount (a held current there), and it sits in its ${phiType} contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a pinned contact's (a gate's plate)`);
+        for (const c of L.channels) for (const e of c.ends) {
+          if (e.row !== rb.index) continue;
+          if (c.slot >= 0 || !c.law) throw new RangeError(`laws: terminal ${L.terminals[t].name}'s charge sits in a Gauss readback fed by ${c.record} › ${c.id}, a channel without a law of its own (a multiplier), which no law sums`);
+          terms.push({ store: { inputs: c.inputs, offset: c.offset, index: c.index, rate: true, id: c.id }, weight: -weight * e.nu });
+        }
+        for (const st of L.stores) if (st.gauss === rb.index && st.charge !== 0) terms.push({ store: st, weight: -weight * st.charge });
+      }
     }
     // local where every amount it sums reads only the row's block and its neighbours (an
     // immobile species' own node): it then takes its row in place, no border scalar
@@ -172,7 +187,7 @@ function lawAmount(law, ws, two) {
   two[0] = 0; two[1] = 0;
   let size = 0;
   for (const { store, weight } of law.terms) {
-    const a = ws.amount[store.index];
+    const a = store.rate ? ws.rate[store.index] : ws.amount[store.index]; // (a Gauss readback's channel: its rate)
     addTerm(two, weight, a, 0);
     size += Math.abs(weight * a);
   }

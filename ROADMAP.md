@@ -684,6 +684,14 @@ one when this list is worth it.
   the refinement on island rows refuses, and the result says `unbounded` with no `errorBound`
   (11 of the 22 ok-and-wrong cells of the review's s4 family; the other 11 the refinement now
   answers right). It is still ok, not refused.
+- **src2 drives: a held current at an ohmic contact of a blocking device.** The MOS capacitor held at
+  I = 0 on its body (`drive(sf.mos(0.8), 'left', { I: 0 })` in test2/drives.test.js, "the small
+  ones"): the conserved amount is the semiconductor's charge with its contact's Gauss readback (a
+  'bulk' φ), which telescopes to the gate's. The law is written the way a gate's is (steady.js
+  lawsOf: the readback's displacement channels by their rates), but Newton's system came back
+  singular at every exchange budget ("singular Schur complement", iteration 0, from the cold
+  start), so it is refused by name. Likely the law's border row and the body's floating level
+  need the island treatment; not looked into.
 - **src2 steady: what `errorBound` can't see.** A level a factor that failed its probe misses
   where `islandsOf` finds no island, under a quadratic finish: no test of the correction sees it,
   only the identities. None seen in test2 or the review's families; a probe-failed, island-free
