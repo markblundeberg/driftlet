@@ -4,7 +4,7 @@
 // so they check an extension's record exactly as a built-in's.
 //
 //   byKind(model)           the second law per declared kind (below, at byKind): dissipative,
-//                           store, tie, exchange, modulating, each with its own check.
+//                           store, tie, driven, modulating, each with its own check.
 //   secondLaw(model)        every dissipative channel (a passive species channel with a law),
 //                           outside a coupled group:
 //                           rate·A > 0 wherever its affinity A (−Σν·level over its endpoints,
@@ -19,7 +19,8 @@
 //                           positive semidefinite.
 //                           Per-channel positivity is wrong for these: a dragged flux can run
 //                           uphill in its own affinity, paid for by its partner's.
-//   electricalGauge(model)  φ̂ + s, η_i + z_i·s, every terminal's V̂ + s leaves every rate, amount,
+//   electricalGauge(model)  φ̂ + s, η_i + z_i·s, every terminal's V̂ + s (a driven current kept)
+//                           leaves every rate, amount,
 //                           residual row, readback and terminal charge unchanged.
 //   chemicalGauge(def, λ)   η_i + λ_i with μ°_i + λ_i·RT in every material and each contact's level
 //                           for i moved with it (offset + λ_i·V_T/z_i, or μ + λ_i·RT) leaves them
@@ -51,7 +52,7 @@
 //                           law can't see (a first-order drift scheme is admissible, and not
 //                           this). Returns violations, each channel's G in `.conductances`, and
 //                           the channels it couldn't sample in `.skipped` (a skip is no pass).
-//   exempt(model)           the non-passive species channels, each with what does its work: what
+//   exempt(model)           the driven channels (a lamp, a pump, a current source), each with what does its work: what
 //                           the second law isn't asked of.
 //
 // Static checks moved into compile (layout.js), where a record can't get past them at all: the
@@ -78,7 +79,7 @@ export function random(seed = 1) {
 
 function randomState(model, rand, span) {
   const L = model.layout, u = new Float64Array(L.n), uLo = new Float64Array(L.n);
-  for (let s = 0; s < L.n; s++) u[s] = (2 * rand() - 1) * (L.kind[s] === 'phi' || L.kind[s] === 'level' ? span : 1e-3);
+  for (let s = 0; s < L.n; s++) u[s] = (2 * rand() - 1) * (L.kind[s] === 'phi' || L.kind[s] === 'level' || L.kind[s] === 'V' ? span : 1e-3);
   const Vhat = Float64Array.from(model.terminals, () => (2 * rand() - 1) * span);
   return { u, uLo, Vhat };
 }
@@ -241,7 +242,10 @@ export function electricalGauge(model, { samples = 16, seed = 2, span = 20 } = {
     const { u, uLo, Vhat } = randomState(model, rand, span);
     const s = (2 * rand() - 1) * span;
     const a = evaluate(model, u, uLo, Vhat, workspace(model));
-    const u2 = u.map((v, j) => v + L.gauge[j] * s), V2 = Vhat.map((v) => v + s);
+    // (a terminal driven by a current keeps its current: only voltages move; its V is an unknown,
+    // of gauge 1, so it moves with u)
+    const kinds = model.drive().terminalKinds;
+    const u2 = u.map((v, j) => v + L.gauge[j] * s), V2 = Vhat.map((v, t) => (kinds[t] === 'I' ? v : v + s));
     const b = evaluate(model, u2, uLo, V2, workspace(model));
     compare(model, snapshot(a, u), snapshot(b, u2), a, `shift ${s.toFixed(3)}`, out, s);
   }
@@ -500,16 +504,18 @@ export function patch(model, { samples = 12, seed = 7, span = 8 } = {}) {
 // The second law per kind (a0-face-design.md §4): every channel declares one (layout.js refuses
 // an undeclared one, and one contradicting what it is), and each kind has its own check.
 //   dissipative  r·A > 0 off A = 0 and r = 0 at it (secondLaw), a coupled group's together (coupled);
+//                a series resistance into a terminal among them, its affinity V̂_applied − V̂;
 //   store        the Jacobian of what it books on its rows, in those rows' own levels, symmetric, by
 //                duals: a charge channel (a displacement: ν_a·∂r/∂φ̂_b = ν_b·∂r/∂φ̂_a) and every
 //                species store (its amount n on its balance row and −z·n in its Gauss row, in η and
 //                φ̂: the Maxwell relation ∂n/∂φ̂ = −z·∂n/∂η), where both its rows are solved;
 //   tie          layout's conjugacy, read again: a kept tie's input is its link's affinity up to a
 //                factor (a shared tie is conjugate by construction: R's level is L's);
-//   exchange     what does its work, named (exempt: what the second law isn't asked of);
+//   driven       what does its work, named (exempt: what the second law isn't asked of): a lamp, a
+//                pump, a terminal's current source;
 //   modulating   its bounds held (at its level's lower bound ν·r ≥ 0, at its upper ν·r ≤ 0) and a
 //                nonnegative conductance, ∂(ν·r)/∂(its level) ≤ 0 inside them.
-// byKind(model) → { dissipative, store, tie, exchange, modulating }, each { channels (how many
+// byKind(model) → { dissipative, store, tie, driven, modulating }, each { channels (how many
 // declare it), violations }.
 export function byKind(model, { samples = 16, seed = 9, span = 8 } = {}) {
   const L = model.layout, count = (k) => L.channels.filter((c) => c.secondLaw === k).length;
@@ -521,7 +527,7 @@ export function byKind(model, { samples = 16, seed = 9, span = 8 } = {}) {
       const why = c && (c.A.form.slots.length || t.input.form.slots.length) ? conjugacy(t, c) : null;
       return why ? [{ check: 'tie: its row is its link\'s affinity', record: t.record, channel: c.id, why }] : [];
     }) },
-    exchange: { channels: count('exchange'), violations: L.channels.filter((c) => c.secondLaw === 'exchange' && !c.work).map((c) => ({ check: 'exchange: names its work', record: c.record, channel: c.id })) },
+    driven: { channels: count('driven'), violations: L.channels.filter((c) => c.secondLaw === 'driven' && !c.work).map((c) => ({ check: 'driven: names its work', record: c.record, channel: c.id })) },
     modulating: { channels: count('modulating'), violations: modulating(model, { samples, seed, span }) },
   };
 }
@@ -594,5 +600,5 @@ export function modulating(model, { samples = 16, seed = 9, span = 8 } = {}) {
 }
 
 export function exempt(model) {
-  return model.layout.channels.filter((c) => c.carries === 'species' && !c.passive).map((c) => ({ record: c.record, channel: c.id, work: c.work }));
+  return model.layout.channels.filter((c) => c.secondLaw === 'driven').map((c) => ({ record: c.record, channel: c.id, work: c.work }));
 }

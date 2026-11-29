@@ -36,8 +36,10 @@
 // three are judged and reported (diagnostics.identities); the first that fails is the reason
 // (options.identities: false returns the state anyway, diagnostics.unchecked naming it: for a test
 // that a check is reached, never for a solution). maxStalls steps in a row at the smallest damping
-// end the solve with a reason. A current drive is refused: its laws are facts, its solve isn't in
-// the slice.
+// end the solve with a reason. A terminal driven by a current, or through a series resistance,
+// has its voltage as an unknown, its row the terminal's current (layout.js): Newton solves it with
+// the rest, and a held current that changes a conserved amount (a plate charging) is refused:
+// there is no steady state.
 //
 // solve(model, state, controls, options) adds the policy: from the state where one is given,
 // then cold (keeping the state's held amounts), and where that fails at a drive away from
@@ -64,6 +66,7 @@ import { floors, rowFloor } from './row-floor.js';
 import { islandBorder, islandsOf } from './linear-analysis.js';
 import { form } from './forms.js';
 import { leftNullSpace } from './integer.js';
+import { FARADAY } from './constants.js';
 import { ladders, countFactor } from './ladders.js';
 
 export { floors };
@@ -123,6 +126,14 @@ export function lawsOf(model, drive, amounts, storeAmounts) {
       if (st.row < 0 || st.row >= L.n) continue; // (a held box's store is its terminal's)
       const weight = w[D.stretches.id[st.row]];
       if (weight !== 0) terms.push({ store: st, weight });
+    }
+    // a terminal's charge, where a held current leaves it in a conserved amount: its plates
+    // (a Gauss readback's charge, at a pinned contact, is no store's: refused by name)
+    for (let t = 0; t < D.nt; t++) {
+      const weight = w[D.ns + t];
+      if (weight === 0) continue;
+      if (L.chargeReadbacks.some((rb) => rb.terminal === t)) throw new RangeError(`laws: terminal ${L.terminals[t].name}'s charge is in a conserved amount (a held current there), but it sits in a pinned contact's Gauss readback, which no law yet sums (give it a capacitive φ law)`);
+      for (const st of L.stores) if (st.terminal === t) terms.push({ store: st, weight: weight * st.charge });
     }
     // local where every amount it sums reads only the row's block and its neighbours (an
     // immobile species' own node): it then takes its row in place, no border scalar
@@ -199,7 +210,8 @@ function lawSlopes(laws, ws) {
   return out;
 }
 
-const vhat = (model, controls) => Float64Array.from(model.terminals, (t) => (controls.V?.[t.name] ?? t.V) / model.VT);
+// the drive sample: a held voltage's V̂, a source's behind its resistance, a held current's I/F
+const vhat = (model, controls) => model.driveSample(controls);
 
 // Residuals against their tolerances: the worst row, the laws' residuals, and whether all pass.
 function measure(model, ws, laws, targets, replaced, opts) {
@@ -235,7 +247,9 @@ function telescopes(model, ws, laws, opts) {
       const w = law.w[D.stretches.id[r]];
       if (w) size += Math.abs(w) * (opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r]);
     }
-    if (!(Math.abs(ws.F[law.row]) <= size * Math.max(1, Math.abs(law.w[law.stretch])) + Number.MIN_VALUE)) {
+    // (a terminal's charge in the law, its row the terminal's: that row's own floor)
+    if (law.stretch < 0) size += opts.rtol * ws.scale[law.row] + opts.atolRT * ws.rowJ[law.row];
+    if (!(Math.abs(ws.F[law.row]) <= size * Math.max(1, Math.abs(law.w[law.stretch] ?? 1)) + Number.MIN_VALUE)) {
       return { row: L.keys[law.row], F: ws.F[law.row], limit: size };
     }
   }
@@ -491,7 +505,9 @@ function slowGroups(model, u, ws, delta, opts, drive) {
   const parent = new Int32Array(rows), open = new Uint8Array(rows), general = new Uint8Array(rows);
   const find = (a) => { while (parent[a] !== a) a = parent[a] = parent[parent[a]]; return a; };
   for (const t of levels) {
-    for (let r = 0; r < rows; r++) { parent[r] = r; open[r] = r >= D.ns && drive.kinds[r - D.ns] === 'V' ? 1 : 0; general[r] = 0; }
+    // (a terminal's charge row opens its pool: a held voltage's current is free, a held current's
+    // is the terminal row's, not the slow processes')
+    for (let r = 0; r < rows; r++) { parent[r] = r; open[r] = r >= D.ns ? 1 : 0; general[r] = 0; }
     const fast = list.filter((c) => c.g > t), slow = list.filter((c) => c.g <= t);
     const union = (a, b) => { a = find(a); b = find(b); if (a !== b) { parent[b] = a; open[a] |= open[b]; general[a] |= general[b]; } };
     for (const c of fast) {
@@ -569,7 +585,8 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
   const opts = { ...OPTIONS, ...options };
   const stopTol = correctionTol ?? opts.stepTol;
   const L = model.layout, drive = model.drive(controls), Vhat = vhat(model, controls);
-  if (drive.kinds.some((k) => k !== 'V')) return { ok: false, reason: 'a current drive is not in the 2.0 slice\'s steady solve (its laws are: driveFacts)', diagnostics: {} };
+  const charging = noSteadyState(model, drive, Vhat);
+  if (charging) return { ok: false, reason: charging, diagnostics: {} };
   const ws = workspace(model), trial = workspace(model);
   const u = Float64Array.from(start.u), uLo = Float64Array.from(start.uLo);
   evaluate(model, u, uLo, Vhat, ws);
@@ -589,7 +606,7 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
   const replaced = new Set(laws.map((law) => law.row));
   const plain = planOf(model, laws);
   let plan = plain, border, shape = '';
-  const potential = Uint8Array.from(L.kind, (k) => (k === 'phi' || k === 'level' ? 1 : 0));
+  const potential = Uint8Array.from(L.kind, (k) => (k === 'phi' || k === 'level' || k === 'V' ? 1 : 0));
   const diagnostics = { iterations: 0, factorizations: 0, refinementSteps: 0, dampedSteps: 0, laws: laws.length, history: [] };
   let rhs = new Float64Array(plan.size), delta = new Float64Array(plan.size), atol = new Float64Array(plan.size);
   let simplified = new Float64Array(plan.size);
@@ -687,7 +704,7 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
       diagnostics.identities = identities;
       const k = identities.kirchhoff ?? identities.stretches ?? identities.cuts;
       if (k && opts.identities !== false) return { ok: false, reason: k, diagnostics };
-      const state = { modelKey: model.key, u, uLo, targets, status: 'steady', stepTolerance: opts.stepTol, driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), controls: { V: Object.fromEntries(model.terminals.map((t, k) => [t.name, Vhat[k] * model.VT])) } };
+      const state = { modelKey: model.key, u, uLo, targets, status: 'steady', stepTolerance: opts.stepTol, driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), controls: model.controlsOf(Vhat) };
       const tail = contraction < 1 ? size * contraction / (1 - contraction) : NaN;
       return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size,
         ...(tail > opts.stepTol && { correctionTail: { estimate: tail, contraction } }), ...(k && { unchecked: k }) } };
@@ -754,10 +771,19 @@ export function solve(model, state, controls = {}, options = {}) {
   return { ...refined, diagnostics: { ...result.diagnostics, worst, lastCorrection, tailRefinement: details } };
 }
 
+// a held current that changes a conserved amount (a plate charging) leaves no steady state: the reason
+function noSteadyState(model, drive, Vhat) {
+  for (const [j, list] of drive.prescribed.entries()) {
+    const rate = list.reduce((a, [t, w]) => a + w * Vhat[t], 0);
+    if (rate !== 0) return `the held current${list.length > 1 ? 's' : ''} at ${list.map(([t]) => model.terminals[t].name).join(' and ')} change${list.length > 1 ? '' : 's'} a conserved amount (combination ${j}) at ${(rate * FARADAY).toExponential(3)} A/m² of charge: there is no steady state (advance it)`;
+  }
+  return null;
+}
+
 function solveSteady(model, state, controls, options, probeIslands = false) {
   if (state && state.modelKey !== model.key) throw new RangeError(`solve: the state is another model's (${state.modelKey}, not ${model.key})`);
-  // (the ramp below re-drives by voltages alone: a current drive must not reach it)
-  if (model.drive(controls).kinds.some((k) => k !== 'V')) return { ok: false, reason: 'a current drive is not in the 2.0 slice\'s steady solve (its laws are: driveFacts)', diagnostics: {} };
+  const charging = noSteadyState(model, model.drive(controls), model.driveSample(controls));
+  if (charging) return { ok: false, reason: charging, diagnostics: {} };
   const Vhat = vhat(model, controls);
   const warm = state ? runNewton(model, state, controls, options, { probeIslands }) : null;
   if (warm?.ok) return warm;
@@ -778,10 +804,17 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   let result = attempt(Vhat, controls, options);
   if (result.ok) return result;
   if (warm) result = { ...result, reason: `from the state: ${warm.reason}; cold: ${result.reason}` };
-  // a ramp from equilibrium: every terminal at the first's voltage, then toward the controls
-  const V = model.terminals.map((t, k) => Vhat[k] * model.VT);
-  if (V.every((v) => v === V[0])) return result;
-  const at = (f) => ({ V: Object.fromEntries(model.terminals.map((t, k) => [t.name, V[0] + f * (V[k] - V[0])])) });
+  // a ramp from equilibrium: every voltage at the first's (a held current at zero), then toward
+  // the controls
+  // (in volts and A/m², as the controls are given)
+  const kinds = model.drive().terminalKinds, v0 = kinds.findIndex((k) => k !== 'I');
+  const value = Array.from(Vhat, (v, k) => v * (kinds[k] === 'I' ? FARADAY : model.VT)), eq = value.map((v, k) => (kinds[k] === 'I' ? 0 : value[v0]));
+  if (value.every((v, k) => v === eq[k])) return result;
+  const at = (f) => {
+    const c = { V: {} };
+    model.terminals.forEach((t, k) => { const x = eq[k] + f * (value[k] - eq[k]); if (kinds[k] === 'I') (c.I ??= {})[t.name] = x; else c.V[t.name] = x; });
+    return c;
+  };
   const first = at(0);
   let base = attempt(vhat(model, first), first, options);
   if (!base.ok) return { ...result, reason: `${result.reason}; and from equilibrium: ${base.reason}` };

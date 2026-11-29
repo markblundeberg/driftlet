@@ -150,3 +150,19 @@ export const constant = Object.freeze({
 });
 
 export const LAWS = Object.freeze({ sg, linear, massAction, ideal, constant });
+
+// A source: its rate is its one input, what's applied (a terminal's current over F, read from the
+// drive): no affinity, its work the drive's (a 'driven' channel).
+export const source = Object.freeze({
+  name: 'source', arity: 1, scratch: 0,
+  value(p, x, slope) {
+    slope[0] = p[0];
+    return p[0] * x[0];
+  },
+  change(p, dx) {
+    return p[0] * dx[0];
+  },
+  dual(p, X, out) {
+    return dual.scale(out, X[0], p[0]);
+  },
+});

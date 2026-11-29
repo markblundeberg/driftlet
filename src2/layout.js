@@ -7,6 +7,13 @@
 // the operator's stencils from the same compiled terms the assembler evaluates, so the matrix, the
 // exact action and the residual come from one source.
 //
+// A terminal driven by a current, or through a series resistance, declares its voltage as an
+// unknown (kind 'V', in its end node's block); every input's drive term for that terminal reads
+// it, and its applied term what's driven there (the drive sample: I/F, or the source's V̂). Its
+// row, kind 'terminal', is fed by its source's channel and by Σ z·(its held boxes' supplies),
+// whose stencils (Jr, JrV, Mr, MrV, Mq, MqV) are copied onto it, its storage those supplies'
+// storage and the terminal's charge Q. M's stencils carry a multiplier (multM) for that copy.
+//
 // The row space: the n solved rows, then one readback row per hold, the held box's physical row
 // (the species balance of a held level; the Gauss row of a held or neutral φ̂). A channel's
 // endpoint or a store on a held box writes into its readback row, never a solved one: the
@@ -37,11 +44,12 @@
 //     channel's own), which must equal sign × (−Σν·level) over the channel's endpoints, held
 //     levels included (a law reading another reservoir level than the hold's refuses here);
 //   - the second law's kind: every channel declares one (secondLaw: dissipative, store, tie,
-//     exchange, modulating; a0-face-design.md §4) and it must be what the channel is: a tie is
-//     an ideal link (a slot, no law) and an ideal link a tie; an exchange names its work and a
-//     channel naming work is an exchange; dissipative and modulating are species channels with
-//     laws; a charge channel with a law is a store (a displacement); a modulating channel has
-//     one endpoint, no affinity and bounds [lo, hi]. probe.js byKind runs each kind's check;
+//     driven, modulating; a0-face-design.md §4) and it must be what the channel is: a tie is
+//     an ideal link (a slot, no law) and an ideal link a tie; a driven channel names its work
+//     and a channel naming work is driven; dissipative channels are species channels with laws,
+//     or a series resistance into a terminal; a charge channel with a law between Gauss rows is
+//     a store (a displacement); a modulating channel is a species channel with one endpoint, no
+//     affinity and bounds [lo, hi]. probe.js byKind runs each kind's check;
 //   - conjugacy: a tie on a multiplier channel's slot is that channel's −Σν·level up to a
 //     factor, with a constant only for a charge channel (a dipole): an ideal link can't hold a
 //     step in a level (a current from nothing);
@@ -76,7 +84,7 @@ const need = (ok, message) => {
 };
 const WORK = new Set(['drive', 'light', 'pump']);
 // the second law's five kinds (2.0/stage2/a0-face-design.md §4), and a face's unknowns' kinds today
-export const SECOND_LAW = new Set(['dissipative', 'store', 'tie', 'exchange', 'modulating']);
+export const SECOND_LAW = new Set(['dissipative', 'store', 'tie', 'driven', 'modulating']);
 const FACE_KINDS = new Set(['D', 'flux', 'phi', 'level']);
 
 export function layout(records, blockOrder, terminals, { checkGauge = true } = {}) {
@@ -94,6 +102,23 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
     }
   }
   const terminalIndex = new Map(terminals.map((t, k) => [t.name, k]));
+  // a terminal driven by a current, or through a series resistance, has its voltage as an unknown
+  // (kind 'V', its row the terminal's: what its held boxes supply, less what its source sends);
+  // every input reading its voltage (drive) reads that unknown, and what's driven there (the
+  // current, or the source's voltage) is the input's applied part
+  const terminalV = new Map(); // terminal name → its V key
+  for (const u of unknowns.values()) {
+    if (u.kind !== 'V') continue;
+    const who = owner.get(u.key);
+    need(terminalIndex.has(u.terminal), `${who}: the terminal voltage ${u.key} names no terminal (${JSON.stringify(u.terminal)})`);
+    need(!terminalV.has(u.terminal), `${who}: terminal ${u.terminal} has two voltage unknowns (${terminalV.get(u.terminal)} and ${u.key})`);
+    need(u.gauge === 1, `${who}: a terminal's voltage moves with the electrical gauge (gauge 1), got ${u.gauge}`);
+    need((terminals[terminalIndex.get(u.terminal)].drive ?? 'V') !== 'V', `${who}: terminal ${u.terminal} is held at a voltage, so its voltage is the drive's, not an unknown`);
+    terminalV.set(u.terminal, u.key);
+  }
+  for (const t of terminals) need((t.drive ?? 'V') === 'V' || terminalV.has(t.name), `terminal ${t.name}: driven by ${t.drive}, but no record declares its voltage as an unknown (kind 'V')`);
+  // what a unit of each terminal's applied value moves the electrical gauge by: a voltage 1, a current 0
+  const appliedGauge = terminals.map((t) => (t.drive === 'I' ? 0 : 1));
 
   // --- holds: a held level leaves the unknowns; a neutral hold keeps φ̂, its row the box's charge
   const held = new Map(); // key → { level (raw), terminal, record } for a held level
@@ -158,7 +183,9 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
   }
   // Row kinds: a level's row is its balance, φ̂'s its Gauss row (or, held neutral, the box's
   // charge), every other slot algebraic.
-  const rowKind = meta.map((u) => (u.kind === 'level' ? 'balance' : u.kind === 'phi' ? (neutral.has(u.key) ? 'neutrality' : 'gauss') : 'algebraic'));
+  const rowKind = meta.map((u) => (u.kind === 'level' ? 'balance' : u.kind === 'phi' ? (neutral.has(u.key) ? 'neutrality' : 'gauss') : u.kind === 'V' ? 'terminal' : 'algebraic'));
+  // each terminal's voltage slot (−1: held at a voltage, its V̂ the drive's)
+  const terminalSlot = Int32Array.from(terminals, (t) => (terminalV.has(t.name) ? slotOf.get(terminalV.get(t.name)) : -1));
 
   // --- readback rows: one per hold, the held box's physical row
   const readbacks = [], readbackOf = new Map(); // key → its readback (the balance, or the Gauss row)
@@ -180,7 +207,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
     const s = slotOf.get(k);
     return s;
   }
-  const isLevel = (k) => unknowns.has(k) && ['level', 'phi'].includes(unknowns.get(k).kind);
+  const isLevel = (k) => unknowns.has(k) && ['level', 'phi', 'V'].includes(unknowns.get(k).kind);
 
   // --- inputs: held levels substituted, borrowed activities expanded, terms merged
   const compiledInputs = []; // { input, where } for the static chemical check
@@ -205,6 +232,13 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
     acc.constant += w * (a.constant ?? 0);
     for (const [t, v] of a.drive ?? []) {
       need(terminalIndex.has(t), `${where}: no terminal ${t}`);
+      // (a terminal whose voltage is an unknown: the input reads that unknown)
+      if (terminalV.has(t)) acc.terms.set(terminalV.get(t), (acc.terms.get(terminalV.get(t)) ?? 0) + w * v);
+      else acc.drive.set(t, (acc.drive.get(t) ?? 0) + w * v);
+    }
+    for (const [t, v] of a.applied ?? []) {
+      need(terminalIndex.has(t), `${where}: no terminal ${t}`);
+      need(terminalV.has(t), `${where}: applied reads what's driven at a current- or resistance-driven terminal; ${t} is held at a voltage (read it as drive)`);
       acc.drive.set(t, (acc.drive.get(t) ?? 0) + w * v);
     }
     for (const [i, v] of a.refs ?? []) acc.refs.set(i, (acc.refs.get(i) ?? 0) + w * v);
@@ -226,7 +260,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
     // Electrical gauge covariance: under φ̂ + s, η_i + z_i·s, V̂_t + s every input is unchanged.
     let shift = 0, size = 0;
     for (let j = 0; j < f.slots.length; j++) { shift += f.weights[j] * gauge[f.slots[j]]; size += Math.abs(f.weights[j] * gauge[f.slots[j]]); }
-    for (const [, w] of drive) { shift += w; size += Math.abs(w); }
+    for (const [t, w] of drive) { shift += w * appliedGauge[t]; size += Math.abs(w * appliedGauge[t]); }
     need(!invariant || !checkGauge || Math.abs(shift) <= 1e-12 * size,
       `${where}: not invariant under the electrical gauge (it moves by ${shift} per unit shift of φ̂, η_i by z_i and the terminals' V/V_T)`);
     // its net weight on each species' reference: its slots' chem weights and its refs
@@ -239,7 +273,10 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
   // −Σν·level over a channel's endpoints, as a compiled input (held levels their holds').
   // (affinityConstant: a shared tie's offset on an endpoint, ties.js: −Σν·offset over the
   // endpoints read through an alias with one, a φ̂ across a face with a dipole)
-  const affinityOf = (c, where) => input({ terms: c.nu.map(([k, v]) => [k, -v]), constant: c.affinityConstant ?? 0 }, `${where} (its affinity, −Σν·level)`);
+  // (reservoir: a channel's endpoints on a terminal's applied level, a source's voltage: [[terminal, ν]])
+  // (a driven channel's affinity isn't held to the gauge: its work is the driver's, a source's
+  // depending on where its other end is, and nothing reads it but the record)
+  const affinityOf = (c, where) => input({ terms: c.nu.map(([k, v]) => [k, -v]), constant: c.affinityConstant ?? 0, applied: (c.reservoir ?? []).map(([t, v]) => [t, -v]) }, `${where} (its affinity, −Σν·level)`, !c.work);
 
   // --- channels and stores, with their slope offsets
   let slopeCount = 0;
@@ -260,10 +297,13 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
       need(c.carries === 'species' || c.carries === 'charge', `${where}: carries must be 'species' or 'charge'`);
       need(Array.isArray(c.nu) && c.nu.length > 0, `${where}: no endpoints`);
       need(c.terminal === undefined, `${where}: a channel exchanges with a terminal through a held level (an endpoint on the key a hold names); the terminal's charge is derived from the gauge weights, never declared`);
-      const want = c.carries === 'species' ? 'balance' : 'gauss';
+      const onTerminal = c.nu.some(([k]) => unknowns.get(k)?.kind === 'V');
+      need(!onTerminal || (c.carries === 'charge' && c.nu.every(([k]) => unknowns.get(k)?.kind === 'V')), `${where}: a channel into a terminal's row (a source, a series resistance) carries charge, and all its endpoints are terminal voltages`);
+      const want = onTerminal ? 'terminal' : c.carries === 'species' ? 'balance' : 'gauss';
+      for (const [t] of c.reservoir ?? []) need(terminalV.has(t), `${where}: its reservoir is terminal ${t}'s applied level, which only a current- or resistance-driven terminal has`);
       const ends = c.nu.map(([k, v]) => {
         need(unknowns.has(k), `${where}: no unknown ${k}`);
-        need(isLevel(k), `${where}: endpoint ${k} is not a level (η or φ̂)`);
+        need(isLevel(k), `${where}: endpoint ${k} is not a level (η, φ̂ or a terminal's V)`);
         const r = rowOf(k, want, where);
         need(extKind(r) === want, `${where}: endpoint ${k} is not a ${want} row`);
         need(Number.isFinite(v) && v !== 0, `${where}: endpoint ${k} has ν ${v}`);
@@ -281,7 +321,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
       // passive, derived: a species channel is passive unless it names what does its work
       need(c.passive !== false || c.work, `${where}: passive: false needs what does its work (work: { by: 'drive' | 'light' | 'pump', name }); a bare passive: false is refused`);
       if (c.work !== undefined) {
-        need(c.carries === 'species', `${where}: only a species channel does work (a charge channel stores it)`);
+        need(c.carries === 'species' || onTerminal, `${where}: only a species channel does work, or a source into a terminal (a charge channel between Gauss rows stores it)`);
         need(WORK.has(c.work?.by) && typeof c.work.name === 'string' && c.work.name.length > 0, `${where}: work must be { by: 'drive' | 'light' | 'pump', name }`);
       }
       if (c.group !== undefined) {
@@ -316,12 +356,13 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
       need((second === 'tie') === (join === 'equilibrium'), second === 'tie'
         ? `${where}: a tie is an ideal link, a slot with no law whose row is its tie (this one ${c.law ? 'has a law' : 'has no slot'})`
         : `${where}: a slot with no law is an ideal link, so its second-law kind is 'tie', not '${second}'`);
-      need((second === 'exchange') === !!c.work, second === 'exchange'
-        ? `${where}: an exchange with a reservoir names what does its work (work: { by, name }); a passive channel is 'dissipative'`
-        : `${where}: a channel that names what does its work (${c.work?.by}) is an 'exchange' with a declared reservoir, not '${second}'`);
-      if (second === 'dissipative' || second === 'modulating') need(c.carries === 'species' && c.law, `${where}: a ${second} channel is a species channel with a law`);
-      if (second === 'store') need(c.carries === 'charge' && c.law, `${where}: a 'store' channel is a charge channel with a law (a displacement: the field's energy); a species store is a store, not a channel`);
-      if (c.carries === 'charge' && c.law) need(second === 'store', `${where}: a charge channel with a law stores the field's energy: its second-law kind is 'store', not '${second}'`);
+      need((second === 'driven') === !!c.work, second === 'driven'
+        ? `${where}: a driven channel names what does its work (work: { by, name }); a passive channel is 'dissipative'`
+        : `${where}: a channel that names what does its work (${c.work?.by}) is 'driven' (by a declared reservoir), not '${second}'`);
+      if (second === 'modulating') need(c.carries === 'species' && c.law, `${where}: a modulating channel is a species channel with a law`);
+      if (second === 'dissipative') need(c.law && (c.carries === 'species' || onTerminal), `${where}: a dissipative channel is a species channel with a law, or a series resistance into a terminal`);
+      if (second === 'store') need(c.carries === 'charge' && c.law && !onTerminal, `${where}: a 'store' channel is a charge channel with a law between Gauss rows (a displacement: the field's energy); a species store is a store, not a channel`);
+      if (c.carries === 'charge' && c.law && !onTerminal) need(second === 'store', `${where}: a charge channel with a law stores the field's energy: its second-law kind is 'store', not '${second}'`);
       let bounds = null;
       if (second === 'modulating') {
         need(c.affinity === undefined && !c.law.affinity, `${where}: a modulating channel (a gate) has no affinity: it relaxes a state within its bounds, and moves nothing downhill`);
@@ -479,9 +520,9 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
   // (the difference of a level and the held level beside it keeps its digits). An input that reads
   // only the drive, no slot, has no place in the operator: its stencil goes into the family's
   // drive-only twin (JV, MV, JrV, MrV, MqV, each { scatter, drive }).
-  const J = [], srcJ = [], multJ = [], M = [], srcM = [];
+  const J = [], srcJ = [], multJ = [], M = [], srcM = [], multM = [];
   const Jr = [], srcJr = [], multJr = [], Mr = [], srcMr = [], Mq = [], srcMq = [], multMq = [];
-  const JV = [], srcJV = [], multJV = [], MV = [], srcMV = [];
+  const JV = [], srcJV = [], multJV = [], MV = [], srcMV = [], multMV = [];
   const JrV = [], srcJrV = [], multJrV = [], MrV = [], srcMrV = [], MqV = [], srcMqV = [], multMqV = [];
   const unit = (s) => form([s], [1]);
   const driveOf = (x) => (x.drive?.length ? form(x.drive.map(([t]) => t), x.drive.map(([, w]) => w)) : null);
@@ -489,13 +530,13 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
   const put = (fam, twin, scatter, x, src, mult) => {
     const d = driveOf(x);
     if (x.form.slots.length) {
-      fam[0].push(d ? { scatter, form: x.form, drive: d } : { scatter, form: x.form }); fam[1].push(src); fam[2]?.push(mult);
+      fam[0].push(d ? { scatter, form: x.form, drive: d } : { scatter, form: x.form }); fam[1].push(src); fam[2]?.push(mult ?? 1);
     } else if (d) {
-      twin[0].push({ scatter, drive: d }); twin[1].push(src); twin[2]?.push(mult);
+      twin[0].push({ scatter, drive: d }); twin[1].push(src); twin[2]?.push(mult ?? 1);
     }
   };
   const fJ = [J, srcJ, multJ], fJV = [JV, srcJV, multJV], fJr = [Jr, srcJr, multJr], fJrV = [JrV, srcJrV, multJrV];
-  const fM = [M, srcM], fMV = [MV, srcMV], fMr = [Mr, srcMr], fMrV = [MrV, srcMrV], fMq = [Mq, srcMq, multMq], fMqV = [MqV, srcMqV, multMqV];
+  const fM = [M, srcM, multM], fMV = [MV, srcMV, multMV], fMr = [Mr, srcMr], fMrV = [MrV, srcMrV], fMq = [Mq, srcMq, multMq], fMqV = [MqV, srcMqV, multMqV];
   // a scatter over extended rows, split into the solved part and the readback part
   const split = (pairs) => {
     const a = pairs.filter(([r]) => r < n), b = pairs.filter(([r]) => r >= n);
@@ -553,21 +594,42 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
   });
   toCharge(Jr, srcJr, multJr, true);
   toCharge(JrV, srcJrV, multJrV, false);
+  // a terminal's row, where its voltage is an unknown: Σ over its held boxes' supplies, each with
+  // its gauge weight (the current into the device, per F), less its source; its storage, the
+  // supplies' storage likewise and the terminal's charge Q (I/F = Σ z·(R + dSR/dt) + dQ/dt). Each
+  // readback stencil is copied onto the row, so the row's J and M are the same terms' derivatives.
+  const supplyWeight = (rbIndex) => { const rb = readbacks[rbIndex]; return rb.kind === 'supply' && terminalSlot[rb.terminal] >= 0 ? [terminalSlot[rb.terminal], rb.gauge] : null; };
+  const onto = (list, src, mult, fam, weigh) => list.forEach((j, q) => {
+    const rows = new Map();
+    j.scatter.slots.forEach((r, k) => { const at = weigh(r); if (at) rows.set(at[0], (rows.get(at[0]) ?? 0) + at[1] * j.scatter.weights[k]); });
+    for (const [ts, w] of rows) {
+      if (w === 0) continue;
+      const scatter = form([ts], [w]);
+      fam[0].push(j.form ? (j.drive ? { scatter, form: j.form, drive: j.drive } : { scatter, form: j.form }) : { scatter, drive: j.drive });
+      fam[1].push(src[q]); fam[2].push(mult ? mult[q] : 1);
+    }
+  });
+  if (terminalSlot.some((s) => s >= 0)) {
+    const toTerminal = (t) => (terminalSlot[t] >= 0 ? [terminalSlot[t], 1] : null);
+    onto(Jr, srcJr, multJr, fJ, supplyWeight); onto(JrV, srcJrV, multJrV, fJV, supplyWeight);
+    onto(Mr, srcMr, null, fM, supplyWeight); onto(MrV, srcMrV, null, fMV, supplyWeight);
+    onto(Mq, srcMq, multMq, fM, toTerminal); onto(MqV, srcMqV, multMqV, fMV, toTerminal);
+  }
   // each stencil's weight on the potentials (φ̂, η), the RT-unit columns: a row's sensitivity
   // rowJ (assemble.js) is in its own units per RT, so a flux slot's coefficient 1 isn't in it
-  const isPotential = (s) => kind[s] === 'phi' || kind[s] === 'level';
+  const isPotential = (s) => kind[s] === 'phi' || kind[s] === 'level' || kind[s] === 'V';
   const potentialWeight = (list) => Float64Array.from(list, (j) => j.form.weights.reduce((t, w, k) => t + (isPotential(j.form.slots[k]) ? Math.abs(w) : 0), 0));
 
   return {
     n, nRows, sizes, keys, slotOf, kind, rowKind, gauge, chem, species, node, block, blockOrder: kept.map((k) => blockOrder[k]), terminals,
-    channels, stores, holds, ties, faces, readbacks, chargeReadbacks, held: new Set(held.keys()), chargeBox, slopeCount,
+    channels, stores, holds, ties, faces, readbacks, chargeReadbacks, terminalSlot, held: new Set(held.keys()), chargeBox, slopeCount,
     arity: Math.max(1, ...channels.map((c) => c.inputs?.length ?? 0), ...stores.map((st) => st.inputs.length)),
     stencils: {
-      J, srcJ: Int32Array.from(srcJ), multJ: Float64Array.from(multJ), normJ: potentialWeight(J), M, srcM: Int32Array.from(srcM),
+      J, srcJ: Int32Array.from(srcJ), multJ: Float64Array.from(multJ), normJ: potentialWeight(J), M, srcM: Int32Array.from(srcM), multM: Float64Array.from(multM),
       Jr, srcJr: Int32Array.from(srcJr), multJr: Float64Array.from(multJr), normJr: potentialWeight(Jr), Mr, srcMr: Int32Array.from(srcMr),
       Mq, srcMq: Int32Array.from(srcMq), multMq: Float64Array.from(multMq),
       // the drive-only twins (see above), for ∂/∂V̂ with the drive parts the families carry
-      JV, srcJV: Int32Array.from(srcJV), multJV: Float64Array.from(multJV), MV, srcMV: Int32Array.from(srcMV),
+      JV, srcJV: Int32Array.from(srcJV), multJV: Float64Array.from(multJV), MV, srcMV: Int32Array.from(srcMV), multMV: Float64Array.from(multMV),
       JrV, srcJrV: Int32Array.from(srcJrV), multJrV: Float64Array.from(multJrV), MrV, srcMrV: Int32Array.from(srcMrV),
       MqV, srcMqV: Int32Array.from(srcMqV), multMqV: Float64Array.from(multMqV),
     },

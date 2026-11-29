@@ -73,7 +73,7 @@ test('review W17, W15: Onsager reciprocity in a coupled group; a store whose amo
 
 test('review W16 and the patch test\'s reach: a lamp (work named, a law of no inputs) compiles; a passive hop isn\'t held to drift–diffusion', () => {
   const gen = { name: 'generation', arity: 0, scratch: 0, value: (p) => p[0], dual: (p, X, out) => { out.fill(0); out[0] = p[0]; return out; } };
-  const lamp = (r) => [...r, { id: 'light', unknowns: [], stores: [], holds: [], ties: [], channels: [{ id: 'G', carries: 'species', secondLaw: 'exchange', nu: [['eta@5:0', 1]], law: gen, params: [1e-9], inputs: [], work: { by: 'light', name: 'lamp' } }] }];
+  const lamp = (r) => [...r, { id: 'light', unknowns: [], stores: [], holds: [], ties: [], channels: [{ id: 'G', carries: 'species', secondLaw: 'driven', nu: [['eta@5:0', 1]], law: gen, params: [1e-9], inputs: [], work: { by: 'light', name: 'lamp' } }] }];
   const m = compile(fx.isomers(), { records: lamp });
   assert.deepEqual(P.exempt(m).map((x) => x.channel), ['G']);
   // a passive hop, r = k·2·sinh(A/2), across one segment: admissible, and not SG's claim

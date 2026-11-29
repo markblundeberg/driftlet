@@ -18,7 +18,9 @@
 //     one array Fall (n + holds) in the row space; S and SR likewise of Sall; scale and scaleR
 //     (Σ|contribution| per row) of scaleAll;
 //   Q (per terminal: its charge in mol/m², its plate stores and its Gauss readbacks; its current's
-//     displacement part is F·dQ/dt);
+//     displacement part is F·dQ/dt); a terminal driven by a current or through a resistance has
+//     its voltage as an unknown, whose row is Σ z·(its held boxes' supplies) less its source's
+//     share, its storage Σ z·SR + Q (layout.js);
 //   rowJ (n, Σ|J entry| on the potential columns per row: a row's sensitivity to a level or φ̂, in
 //     its units per RT; rowJr the readbacks'), coefJ, coefM, coefJr, coefMr, coefMq, their drive-only
 //     twins' coefJV, coefMV, coefJrV, coefMrV, coefMqV (layout.js: with the drive each stencil
@@ -117,6 +119,23 @@ export function evaluate(model, u, uLo, Vhat, ws) {
   }
   for (let r = 0; r < Fall.length; r++) Fall[r] = Fhi[r] + Flo[r];
   for (const rb of chargeReadbacks) Q[rb.terminal] += Fall[rb.index];
+  // a terminal's row, where its voltage is an unknown: its held boxes' supplies with their gauge
+  // weights (the current into the device, per F) beside its source's share, already scattered;
+  // its storage those supplies' storage and the terminal's charge (layout.js)
+  const { terminalSlot, readbacks } = L;
+  if (terminalSlot.some((x) => x >= 0)) {
+    const two = ws.two;
+    for (const rb of readbacks) {
+      const ts = terminalSlot[rb.terminal];
+      if (ts < 0 || rb.kind !== 'supply') continue;
+      two[0] = Fhi[ts]; two[1] = Flo[ts];
+      addTerm(two, rb.gauge, Fhi[rb.index], Flo[rb.index]);
+      Fhi[ts] = two[0]; Flo[ts] = two[1];
+      scaleAll[ts] += Math.abs(rb.gauge) * scaleAll[rb.index];
+      Sall[ts] += rb.gauge * Sall[rb.index];
+    }
+    terminalSlot.forEach((ts, t) => { if (ts >= 0) { Sall[ts] += Q[t]; Fall[ts] = Fhi[ts] + Flo[ts]; } });
+  }
 
   // the operator's coefficients, and each row's sensitivity
   const { srcJ, multJ, srcM, J, normJ } = stencils, slopes = ws.slopes, coefJ = ws.coefJ, rowJ = ws.rowJ;
@@ -126,7 +145,8 @@ export function evaluate(model, u, uLo, Vhat, ws) {
     const sc = J[j].scatter, size = Math.abs(c) * normJ[j];
     for (let k = 0; k < sc.slots.length; k++) rowJ[sc.slots[k]] += Math.abs(sc.weights[k]) * size;
   }
-  for (let j = 0; j < ws.coefM.length; j++) ws.coefM[j] = slopes[srcM[j]];
+  const { multM, multMV } = stencils;
+  for (let j = 0; j < ws.coefM.length; j++) ws.coefM[j] = srcM[j] >= 0 ? multM[j] * slopes[srcM[j]] : multM[j];
   const { srcJr, multJr, srcMr, srcMq, multMq, Jr, normJr } = stencils, rowJr = ws.rowJr;
   rowJr.fill(0);
   for (let j = 0; j < ws.coefJr.length; j++) {
@@ -139,7 +159,7 @@ export function evaluate(model, u, uLo, Vhat, ws) {
   // the drive-only twins (an input reading a terminal's voltage and no slot): ∂/∂V̂ alone
   const { srcJV, multJV, srcMV, srcJrV, multJrV, srcMrV, srcMqV, multMqV } = stencils;
   for (let j = 0; j < ws.coefJV.length; j++) ws.coefJV[j] = srcJV[j] >= 0 ? multJV[j] * slopes[srcJV[j]] : multJV[j];
-  for (let j = 0; j < ws.coefMV.length; j++) ws.coefMV[j] = slopes[srcMV[j]];
+  for (let j = 0; j < ws.coefMV.length; j++) ws.coefMV[j] = srcMV[j] >= 0 ? multMV[j] * slopes[srcMV[j]] : multMV[j];
   for (let j = 0; j < ws.coefJrV.length; j++) ws.coefJrV[j] = srcJrV[j] >= 0 ? multJrV[j] * slopes[srcJrV[j]] : multJrV[j];
   for (let j = 0; j < ws.coefMrV.length; j++) ws.coefMrV[j] = slopes[srcMrV[j]];
   for (let j = 0; j < ws.coefMqV.length; j++) ws.coefMqV[j] = srcMqV[j] >= 0 ? multMqV[j] * slopes[srcMqV[j]] : multMqV[j];

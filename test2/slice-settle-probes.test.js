@@ -60,9 +60,9 @@ test('7. a coupled pair is one process: its dissipation and its Onsager matrix p
 
 test('8. a non-passive species channel names what does its work: it is listed, and the second law isn\'t asked of it', () => {
   const pumping = (second) => (records) => records.map((rec) => ({ ...rec, channels: rec.channels.map((c) => (c.id === 'sg@5:0' ? { ...c, secondLaw: second, passive: false, work: { by: 'pump', name: 'Na⁺ pump' } } : c)) }));
-  const model = compile(fx.salt(), { records: pumping('exchange') });
-  // (an exchange with a declared reservoir, by its second-law kind: still 'dissipative', it's refused)
-  assert.throws(() => compile(fx.salt(), { records: pumping('dissipative') }), /names what does its work \(pump\) is an 'exchange' with a declared reservoir, not 'dissipative'/);
+  const model = compile(fx.salt(), { records: pumping('driven') });
+  // (driven by a declared reservoir, by its second-law kind: still 'dissipative', it's refused)
+  assert.throws(() => compile(fx.salt(), { records: pumping('dissipative') }), /names what does its work \(pump\) is 'driven' \(by a declared reservoir\), not 'dissipative'/);
   assert.deepEqual(exempt(model), [{ record: 'segments:0', channel: 'sg@5:0', work: { by: 'pump', name: 'Na⁺ pump' } }]);
   none(secondLaw(model), 'the passive rest');
   assert.deepEqual(exempt(compile(fx.salt())), []);

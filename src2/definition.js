@@ -9,9 +9,11 @@
 // c0 (mol/m³) and grid options; faces between regions (interfaces: an array by position, or an
 // object keyed 'A|B' by the two regions' names, read left to right; each face's normalised name
 // is that key) with the default links ('equilibrium' or
-// 'blocked' per species, φ 'pinned' with a dipole or step); contacts held at a constant V, each
-// species 'equilibrium' or 'blocked', φ 'bulk', 'neutral', 'pinned' or capacitive (with
-// zeroCharge); bulk reactions A = B, first-order reversible mass action, kf per material.
+// 'blocked' per species, φ 'pinned' with a dipole or step); contacts, each species 'equilibrium'
+// or 'blocked', φ 'bulk', 'neutral', 'pinned' or capacitive (with zeroCharge), each driven at a
+// constant voltage V, by a constant current I (A/m², into the device) or by a source V behind a
+// series resistance R (Ω·m²), at most one by a current; bulk reactions A = B, first-order
+// reversible mass action, kf per material.
 //
 // Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
 import { FARADAY, GAS_CONSTANT } from './constants.js';
@@ -332,10 +334,18 @@ export function normalize(def) {
   for (const side of ['left', 'right']) {
     const path = `contacts.${side}`, cdef = def.contacts?.[side] ?? {};
     need(isObject(cdef), `${path} must be an object`);
-    fields(cdef, path, ['V', 'terminal', 'species', 'phi', 'zeroCharge'], ['I', 'R', 'bath']);
+    fields(cdef, path, ['V', 'I', 'R', 'terminal', 'species', 'phi', 'zeroCharge'], ['bath']);
     const reg = regions[side === 'left' ? 0 : regions.length - 1], mat = materials[reg.material];
+    // its drive: held at V (the default), driven by a current I (A/m², positive into the device),
+    // or a source V behind a series resistance R (Ω·m²)
     need(cdef.V === undefined || typeof cdef.V === 'number', `${path}.V: a waveform is not in the 2.0 slice`);
+    need(cdef.I === undefined || typeof cdef.I === 'number', `${path}.I: a waveform is not in the 2.0 slice`);
+    need(cdef.V === undefined || cdef.I === undefined, `${path}: give V (held, or behind R) or I (a held current), not both`);
+    need(cdef.R === undefined || cdef.I === undefined, `${path}.R: a series resistance is behind a voltage source (V and R); with a held current it changes nothing`);
+    const drive = cdef.I !== undefined ? 'I' : cdef.R !== undefined ? 'R' : 'V';
     const V = cdef.V === undefined ? 0 : finite(cdef.V, `${path}.V`);
+    const I = drive === 'I' ? finite(cdef.I, `${path}.I`) : null;
+    const R = drive === 'R' ? positive(cdef.R, `${path}.R (Ω·m²)`) : null;
     let terminal = null;
     if (cdef.terminal !== undefined) {
       need(speciesIndex.has(cdef.terminal), `${path}.terminal: unknown species ${shown(cdef.terminal)}`);
@@ -385,8 +395,10 @@ export function normalize(def) {
       if (reg.fixedCharge !== 0) signs.add(Math.sign(reg.fixedCharge));
       need(signs.size === 2, `${path}.phi: 'bulk' holds the contact neutral, but '${reg.name}' can't be: its charged species and fixed charge all have one sign. Use phi: 'pinned' (with zeroCharge) for a layer of one carrier`);
     }
-    contacts[side] = { side, V, terminal, links, phi };
+    need(drive === 'V' || connected || phi.type === 'capacitive', `${path}: driven by ${drive === 'I' ? 'a current' : 'a series resistance'}, but nothing passes it (no connected species, no capacitive plate)`);
+    contacts[side] = { side, drive, V, I, R, terminal, links, phi };
   }
+  need(contacts.left.drive !== 'I' || contacts.right.drive !== 'I', 'contacts: both terminals are driven by a current, so nothing sets the device\'s level: hold one at a voltage (V, or V behind R)');
 
   // --- bulk reactions: first-order reversible mass action, A = B
   need(def.bulkReactions === undefined || Array.isArray(def.bulkReactions), 'bulkReactions must be an array');
