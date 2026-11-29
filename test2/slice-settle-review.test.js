@@ -120,6 +120,24 @@ test('review N8: a dead end behind a barrier, stepped in voltage: the far end is
   assert.ok(Math.abs(solution(b, fresh.state).mu.A[mid] / RT + 5) < 1e-9);
 });
 
+test('a refused Newton direction is retried on island rows: the dead end solves cold at every barrier, with either kind of tie', () => {
+  // The well is an island, held to the lead by an e⁻ᴮ leak. Before, Newton had island rows only in
+  // the ramp's retry (an equilibrium has no ramp), and the cold start's factor was refused
+  // ("singular Schur complement") at scattered barriers: B = 40, 65, 80 with multipliers, 40, 60,
+  // 65, 90 with shared ties.
+  let retried = 0;
+  for (const ties of ['multipliers', 'shared']) {
+    for (let B = 30; B <= 90; B += 5) {
+      const m = compile(deadEnd(B), { ties }), g = m.spec.grid, mid = (g.regionStart[2] + g.regionEnd[2]) >> 1;
+      const r = solve(m, null, { V: { left: 0, right: 0 } });
+      assert.ok(r.ok, `${ties}, B ${B}: ${r.reason}`);
+      assert.ok(Math.abs(solution(m, r.state).mu['X+'][mid] / F) < 1e-9, `${ties}, B ${B}: the well at the contact's level`);
+      if (r.diagnostics.islandRows) retried++;
+    }
+  }
+  assert.ok(retried >= 4, `the island rows were reached (${retried} times)`);
+});
+
 test('review N1: two barriers\' fluxes 31 times apart no longer pass under a lead\'s round-off', () => {
   // the slice review's neutral well between two barriers, at B = 112, η 5 and 3 RT apart: before,
   // ok with −1.430e-48 into the well and −4.446e-47 out (the cuts' tolerance carried ε of the

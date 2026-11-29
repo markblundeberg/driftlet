@@ -8,7 +8,9 @@
 // row is still checked at the end against its combination's scale (the discarded equation must
 // telescope). Steps: solve K δ = −F (refined against the operator's true residual, each row to
 // its own floor, no forward stop; a factor the operator refuses, or a solve that does not come back
-// ok, ends Newton with the operator's reason, never a step; the first factor of each run is probed
+// ok, is retried once on the island rows where the state has islands (the same iteration again,
+// and the island rows kept to the end of the run: diagnostics.islandRows says from which), and
+// otherwise ends Newton with the operator's reason, never a step; the first factor of each run is probed
 // in report mode, and diagnostics.matrix says whether a generic forcing would refine: an island,
 // a level held only by leaks, fails that and is solved all the same, its state then judged by the
 // identities below), scale δ so no potential moves more than maxStep thermal units, then halve
@@ -619,6 +621,21 @@ function runNewton(model, start, controls, options, useIslands) {
       ? 'singular to working precision for a generic forcing (its first factor\'s probe): a converged state rests on the identity checks'
       : 'regular';
     if (typeof solved === 'string') {
+      // A refused direction where the state has islands: the same iteration again on their rows
+      // (the island border: each island's balances summed into one row, its internal exchange
+      // cancelled before it's multiplied), and so to the end of this solve. A dead-end well
+      // behind a barrier of B RT, held to its lead by an e⁻ᴮ leak, had its cold start's plain
+      // factor refused ("singular Schur complement") at scattered B, with either kind of tie
+      // (40, 65, 80 with multipliers; 40, 60, 65, 90 shared); on the island's rows each factors. A
+      // direction the plain rows solve never reaches this: a solve that converged without it
+      // takes the same path.
+      if (!useIslands && islandsOf(L, ws, replaced, ISLAND_RATIO).length) {
+        useIslands = true;
+        ladders.newtonIsland++;
+        diagnostics.islandRows = { from: it, refused: solved };
+        it--;
+        continue;
+      }
       return { ok: false, reason: `the Newton system could not be solved at iteration ${it}: ${solved}`, diagnostics: { ...diagnostics, operator: op.diagnostics } };
     }
     diagnostics.loosestSolve = Math.max(diagnostics.loosestSolve ?? 0, solved);
