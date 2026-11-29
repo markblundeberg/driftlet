@@ -612,8 +612,35 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       fam[1].push(src[q]); fam[2].push(mult ? mult[q] : 1);
     }
   });
+  // A record may also fold solved rows into a terminal's row (terminalRows: { terminal, rows: [[key,
+  // w]] }): a conductor behind its contact, whose nodes store nothing but at its face, adds its
+  // carrier's balance rows weighted by z, exact at a solution (they are zero there), and its ohmic
+  // fluxes cancel in the sum term by term: the row then reads the current at the face, where it's
+  // resolved, not through a conductance 1e8 times the face's own terms (which cancelled to working
+  // precision there: the Fe³⁺/Fe²⁺ cell at a held I = 0 was singular).
+  const folded = new Map(), foldJ = []; // solved row → [terminal slot, w]; the J copies it made
+  const foldOf = terminals.map(() => []);
+  for (const rec of records) {
+    if (!rec.terminalRows) continue;
+    const { terminal, rows } = rec.terminalRows, t = terminalIndex.get(terminal), where = `${rec.id} › terminalRows`;
+    need(t !== undefined && terminalSlot[t] >= 0, `${where}: terminal ${terminal} has no row of its own (held at a voltage)`);
+    for (const [k, w] of rows) {
+      need(slotOf.has(k) && rowKind[slotOf.get(k)] === 'balance', `${where}: ${k} is not a solved balance row`);
+      need(!folded.has(slotOf.get(k)), `${where}: ${k} is folded twice`);
+      need(Number.isFinite(w) && w !== 0, `${where}: ${k}'s weight ${w}`);
+      folded.set(slotOf.get(k), [terminalSlot[t], w]);
+      foldOf[t].push([slotOf.get(k), w]);
+    }
+  }
   if (terminalSlot.some((s) => s >= 0)) {
     const toTerminal = (t) => (terminalSlot[t] >= 0 ? [terminalSlot[t], 1] : null);
+    const foldWeight = (r) => folded.get(r) ?? null;
+    if (folded.size) {
+      const j0 = J.length;
+      onto(J, srcJ, multJ, fJ, foldWeight);
+      for (let j = j0; j < J.length; j++) foldJ.push(j); // (marked: the start's projection unfolds the row)
+      onto(JV, srcJV, multJV, fJV, foldWeight); onto(M, srcM, multM, fM, foldWeight); onto(MV, srcMV, multMV, fMV, foldWeight);
+    }
     onto(Jr, srcJr, multJr, fJ, supplyWeight); onto(JrV, srcJrV, multJrV, fJV, supplyWeight);
     onto(Mr, srcMr, null, fM, supplyWeight); onto(MrV, srcMrV, null, fMV, supplyWeight);
     onto(Mq, srcMq, multMq, fM, toTerminal); onto(MqV, srcMqV, multMqV, fMV, toTerminal);
@@ -642,10 +669,10 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   }
   return {
     n, nRows, sizes, keys, slotOf, kind, rowKind, gauge, chem, species, node, block, blockOrder: kept.map((k) => blockOrder[k]), terminals, border: n - sizes.reduce((a, b) => a + b, 0),
-    channels, stores, holds, ties, faces, readbacks, chargeReadbacks, terminalSlot, held: new Set(held.keys()), chargeBox, slopeCount,
+    channels, stores, holds, ties, faces, readbacks, chargeReadbacks, terminalSlot, terminalFold: foldOf, held: new Set(held.keys()), chargeBox, slopeCount,
     arity: Math.max(1, ...channels.map((c) => c.inputs?.length ?? 0), ...stores.map((st) => st.inputs.length)),
     stencils: {
-      J, srcJ: Int32Array.from(srcJ), multJ: Float64Array.from(multJ), normJ: potentialWeight(J), M, srcM: Int32Array.from(srcM), multM: Float64Array.from(multM),
+      J, srcJ: Int32Array.from(srcJ), multJ: Float64Array.from(multJ), normJ: potentialWeight(J), foldJ: Int32Array.from(foldJ), M, srcM: Int32Array.from(srcM), multM: Float64Array.from(multM),
       Jr, srcJr: Int32Array.from(srcJr), multJr: Float64Array.from(multJr), normJr: potentialWeight(Jr), Mr, srcMr: Int32Array.from(srcMr),
       Mq, srcMq: Int32Array.from(srcMq), multMq: Float64Array.from(multMq),
       // the drive-only twins (see above), for ∂/∂V̂ with the drive parts the families carry

@@ -65,7 +65,8 @@
 // so that a level beside a held one keeps its digits.
 //
 // Readings. With two terminals, one at each end, every cut between neighbouring nodes carries the
-// same total current (conduction F·Σ z·δN plus displacement iω·F·δD, every channel crossing it):
+// same total current (conduction F·Σ z·δN plus displacement iω·F·δD, every channel crossing it,
+// and iω·F·z·δn of a store whose balance and Gauss rows sit on either side: a conductor's surface charge):
 // Σ_i z_i·(each balance row) + iω·(Gauss row) is zero at every node. So the left terminal's
 // current is read at its readback, at minus the right one's, and at each cut, each from the same
 // channel slopes. A reading's terms carry the operator's own coefficients (a slope times small
@@ -324,6 +325,19 @@ export function impedance(model, state, options = {}) {
         byCut.get(g).push({ c, w });
       }
     }
+    // a store whose balance and Gauss rows sit at different nodes (a conductor's surface charge, its
+    // carriers at the metal's edge and their charge booked in the electrolyte's): the displacement
+    // across every cut between them, iω·z·δn rightward with the metal on the left
+    const crossing = new Map();
+    for (const st of L.stores) {
+      if (st.of !== 'species' || st.row < 0 || st.gauss < 0) continue;
+      const a = nodeOf(st.row), b = nodeOf(st.gauss);
+      if (a === b) continue;
+      for (let g = Math.min(a, b); g < Math.max(a, b); g++) {
+        if (!crossing.has(g)) crossing.set(g, []);
+        crossing.get(g).push({ st, w: (a < b ? 1 : -1) * st.charge });
+      }
+    }
     for (let g = 0; g < last; g++) {
       const list = byCut.get(g);
       if (!list) continue;
@@ -333,6 +347,9 @@ export function impedance(model, state, options = {}) {
         const im = c.carries === 'charge' ? 1 : 0;
         if (c.slot >= 0) terms.push({ reading: index, coef: unitConst, j: 0, form: { slots: Int32Array.of(c.slot), weights: Float64Array.of(1) }, drive: null, factor: w, im });
         else c.inputs.forEach((x, q) => terms.push({ reading: index, coef: ws.slopes, j: c.offset + q, form: x.form.slots.length ? x.form : null, drive: x.drive.length ? { slots: Int32Array.from(x.drive, ([t]) => t), weights: Float64Array.from(x.drive, ([, v]) => v) } : null, factor: w, im }));
+      }
+      for (const { st, w } of crossing.get(g) ?? []) {
+        st.inputs.forEach((x, q) => terms.push({ reading: index, coef: ws.slopes, j: st.offset + q, form: x.form.slots.length ? x.form : null, drive: x.drive.length ? { slots: Int32Array.from(x.drive, ([t]) => t), weights: Float64Array.from(x.drive, ([, v]) => v) } : null, factor: w, im: 1 }));
       }
     }
   }
