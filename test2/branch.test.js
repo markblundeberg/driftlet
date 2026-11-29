@@ -139,16 +139,19 @@ test('dI/dV along the branch is impedance\'s Y(0), on every leg (a held-voltage 
 
 test('on stable stretches the points are fresh steady solves at the same voltage', () => {
   const diode = trace(fx.diode(), null, { terminal: 'left', to: 0.7 });
-  for (const [name, { model, r }, terminal, keep] of [
-    ['switch, upper leg', switchTrace, 'right', (p, i) => p.V < 0.29 && i < 20],
-    ['switch, lower leg', switchTrace, 'right', (p, i) => p.V > 0.51 && i > 20],
-    ['diode', diode, 'left', () => true],
+  // (between the folds three states share a voltage: the lower leg's fresh solves start from the
+  // lower leg at 1 V, which a cold start, on the upper root, wouldn't reach; Newton alone, from there)
+  const lowEnd = switchTrace.r.points.at(-1).state;
+  for (const [name, { model, r }, terminal, keep, from] of [
+    ['switch, upper leg', switchTrace, 'right', (p, i) => p.V < 0.29 && i < folds(switchTrace.r)[0].between[0], null],
+    ['switch, lower leg', switchTrace, 'right', (p, i) => p.V > 0.31 && i > folds(switchTrace.r)[1].between[1], lowEnd],
+    ['diode', diode, 'left', () => true, null],
   ]) {
     const list = r.points.filter(keep);
     assert.ok(list.length >= 4, `${name}: ${list.length}`);
     for (const p of list) {
       const controls = { V: { left: terminal === 'left' ? p.V : 0, right: terminal === 'right' ? p.V : 0 } };
-      const fresh = solve(model, null, controls);
+      const fresh = from ? newton(model, from, controls) : solve(model, null, controls);
       assert.ok(fresh.ok, `${name} at ${p.V} V: ${fresh.reason}`);
       const I = solution(model, fresh.state).terminals[terminal].current;
       near(p.terminals[terminal].current, I, 1e-9 * Math.abs(I) + 1e-9, `${name}'s current at ${p.V} V`);
@@ -202,8 +205,11 @@ test('mirror and permutation: the same branch', () => {
 
 test('branches meant to fool it: two folds closer than a step, a narrow S inside one, a Hopf beside a fold', () => {
   // two folds 2 mV apart (the default step reaches 50 mV), then 20 µV, and with a large first step
-  for (const [halfWidth, options] of [[1e-3, {}], [1e-5, {}], [1e-3, { initialStep: 2, maxDelta: 8 }]]) {
-    const D = switchDevice({ halfWidth, Vc: 0.4 });
+  // (and S's small in the state too: w = 0.05, legs 0.1 apart in y, 20 mV wide, which only the
+  // marks see, its fold's real mode heading for zero; and w = 0.2 at 2 mV without marks, which
+  // the corrector's miss and the predictor's distance see)
+  for (const [halfWidth, options, w] of [[1e-3, {}], [1e-5, {}], [1e-3, { initialStep: 2, maxDelta: 8 }], [1e-2, {}, 0.05], [1e-3, { stability: false }, 0.2]]) {
+    const D = switchDevice({ halfWidth, Vc: 0.4, ...(w && { w }) });
     const { r } = trace(D.def, D.records, { to: 1, ...options });
     assert.ok(r.ok, `${halfWidth}: ${r.reason}`);
     const f = folds(r);
@@ -280,19 +286,19 @@ test('refusals: a bad request or state is a reason; from a fold\'s own state the
   assert.match(branch(model, { ...s, status: 'stepped' }, { to: 1 }).reason, /must be a steady state/);
   const other = compile(fx.resistor());
   assert.match(branch(other, s, { to: 1 }).reason, /not this model's/);
-  // from the located fold's own state (certified at fixed drive just inside the upper leg): toward
-  // 1 V the fold turns it back along the middle leg through its start, where it lands; toward
-  // 0 V it walks the upper leg down
+  // from the located fold's own state: its fixed-drive certification lands it just inside one of
+  // the fold's two legs; toward 1 V and toward 0 V the trace then follows that leg's closed form
   const fold = folds(switchTrace.r)[0].point.state;
-  const up = branch(model, fold, { to: 1 });
-  assert.ok(up.ok, up.reason);
-  assert.match(up.end, /returned to the starting drive/);
-  assert.equal(folds(up).length, 1);
-  assert.ok(S.yOf(model, up.points.at(-1).state) < S.params.w / Math.sqrt(3), 'landed on the middle leg');
-  const down = branch(model, fold, { to: 0 });
-  assert.ok(down.ok, down.reason);
-  assert.equal(folds(down).length, 0);
-  near(S.yOf(model, down.points.at(-1).state), S.roots(0).at(-1), 1e-9, 'the upper leg at 0 V');
+  for (const to of [1, 0]) {
+    const q = branch(model, fold, { to });
+    assert.ok(q.ok, q.reason);
+    const upper = S.yOf(model, q.points[0].state) > S.params.w / Math.sqrt(3);
+    // upper leg toward 1 V: back at once along the middle leg through the start; toward 0 V: down
+    // it. Middle leg toward 1 V: through the start at once; toward 0 V: the lower fold, then down
+    if (to === 1) assert.match(q.end, /returned to the starting drive/);
+    else assert.equal(folds(q).length, upper ? 0 : 1);
+    if (to === 0) near(S.yOf(model, q.points.at(-1).state), upper ? S.roots(0).at(-1) : S.roots(0)[0], 1e-9, 'the leg at 0 V');
+  }
 });
 
 test('stability: false traces without marks, and maxSteps ends with a reason', () => {

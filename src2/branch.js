@@ -27,7 +27,10 @@
 //
 // Each point is certified at fixed drive by steady.js's newton (its row test, laws and identities:
 // Kirchhoff, stretches, processes, cuts) from the corrected state, and its tangent solved there;
-// a point Newton refuses is no point (the step shrinks). Each point carries the terminals' V and
+// a point Newton refuses is no point (the step shrinks). One Newton moved more than maxSlide
+// thermal units from the corrector's point is beside a fold (its fixed-drive Jacobian nearly
+// singular, it slides along the near-null direction, possibly onto the fold's other leg): the
+// step lengthens by 1.6, up to four times, to land past it, then shrinks. Each point carries the terminals' V and
 // current (A/m², positive into the device), dV/ds and dI/ds along the tangent (dI from the
 // readback stencils with their drive parts), dI/dV = (dI/ds)/(dV/ds) (A/(V·m²): at a held
 // voltage the DC admittance, impedance's Y(0)), its stability mark and, with states, its state.
@@ -36,15 +39,20 @@
 // below stepTol in every potential and V̂, within maxCorrector iterations) and Newton certifies
 // it; the corrector moved no potential (nor V̂) more than maxCorrection thermal units from the
 // predictor (more, and it may have reached another leg: a narrow S stepped over lands on the far
-// leg with its chord still along both tangents); no potential moved more than maxDelta thermal
+// leg with its chord still along both tangents), and the miss, in the metric, is at most maxMiss
+// times ds·|τ_B − τ_A| (a smooth arc's is about half: the scale-free form of the same test, for an
+// S that is small in the state too); no potential moved more than maxDelta thermal
 // units and V moved at most `step`; successive
 // tangents agree (cos ≥ cosTurn); the chord agrees with both tangents (cos ≥ cosChord); Hermite's
-// cubic through the ends in V̂ along the chord turns no more often than the ends' τ_p signs show
+// cubic through the ends in V̂ along the chord doesn't turn twice where the ends' τ_p agree in sign
 // (two folds hidden in one step); and no matched complex pair's real part moved by more than
 // 0.75 of the larger of its own size, its bar and 1e-3 of its frequency (a pair that crossed and
 // came back). Otherwise the step halves; below minStep (relative to the span) the trace ends
 // with the last reason. An easy step (≤ 3 corrector iterations, turn cos > 0.99, the corrector
-// within a quarter of maxCorrection) doubles the next, up to the span.
+// within a quarter of maxCorrection) doubles the next, up to the span; and with marks, a real mode
+// heading for zero (|λ| falling, same sign) caps the next step at twice the distance where λ²,
+// extrapolated linearly in the arclength, vanishes: a fold's λ ~ √distance, so the step crosses it
+// rather than stepping over its S with both ends on stable legs.
 //
 // Marks (stability: true, or stability()'s options; false for none). Each point's mark is
 // stability()'s result at its state, summarised: growing, the count of modes with Re λ above kBar
@@ -76,7 +84,7 @@
 // changes the count with no event: a mismatch, not located).
 //
 // Options: terminal, to; maxSteps (400), step (∞, V), maxDelta (8 thermal units), maxCorrection
-// (0.5 thermal units), initialStep (metric units; default min(span/16, 1)), minStep (1e-9 of max(1, span)), cosTurn
+// (0.5 thermal units), maxMiss (2), maxSlide (1e-6 thermal units), initialStep (metric units; default min(span/16, 1)), minStep (1e-9 of max(1, span)), cosTurn
 // (0.9), cosChord (0.85), maxCorrector (12), maxRefine (6), kBar (10), stability (true), states
 // (true), islands (true), islandRatio (1e-8), rtol, atolRT, lawTol, stepTol (Newton's: 1e-11,
 // 1e-13, 1e-12, 1e-8), locateTol (1e-10), maxLocate (60).
@@ -98,10 +106,11 @@ import { pairResolution } from './row-floor.js';
 
 const EPS = Number.EPSILON;
 const OPTIONS = {
-  terminal: 'right', maxSteps: 400, step: Infinity, maxDelta: 8, maxCorrection: 0.5, initialStep: null, minStep: 1e-9,
+  terminal: 'right', maxSteps: 400, step: Infinity, maxDelta: 8, maxCorrection: 0.5, maxMiss: 2, maxSlide: 1e-6, initialStep: null, minStep: 1e-9,
   cosTurn: 0.9, cosChord: 0.85, maxCorrector: 12, maxRefine: 6, kBar: 10,
   stability: true, states: true, islands: true, islandRatio: 1e-8,
   rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, stepTol: 1e-8, locateTol: 1e-10, maxLocate: 60,
+  trace: null, // trace({ kind: 'reject', key, why, V, ds, B?, miss?, bent?, turn?, chord?, moved? }) on each refused trial
 };
 
 const refuse = (reason, extra = {}) => ({ ok: false, reason: `branch: ${reason}`, points: [], events: [], ...extra });
@@ -524,6 +533,13 @@ export function branch(model, state, options = {}) {
     const P = makePoint(cert, base.tau, base.tauP);
     if (P.reason) return P;
     P.corrector = c.iterations;
+    P.corrected = c;
+    // how far the fixed-drive Newton moved it: beside a fold its Jacobian is nearly singular and
+    // it slides along the near-null direction, by up to √ of what the rows allow (possibly onto
+    // the fold's other leg, which lies as close)
+    let slide = 0;
+    for (const k of potentials) slide = Math.max(slide, Math.abs((P.u[k] - c.u[k]) + (P.uLo[k] - c.uLo[k])));
+    P.slide = slide;
     return P;
   }
   const predictor = (base, sigma) => {
@@ -624,34 +640,59 @@ export function branch(model, state, options = {}) {
   const sHat = Math.abs(span);
   let ds = opts.initialStep ?? Math.min(sHat / 16, 1);
   const dsMin = opts.minStep * Math.max(1, sHat);
-  let lastDecided = A.mark && A.mark.growing !== null ? 0 : -1, refinements = 0, lastReason = '';
+  let lastDecided = A.mark && A.mark.growing !== null ? 0 : -1, refinements = 0, lastReason = '', slides = 0;
   const stepCap = opts.step / VT;
   const past = (q) => direction * (q - pTo) > 0, behind = (q) => direction * (q - p0) < 0;
   let ended = null;
-  const retry = (why, key) => { reject(key); lastReason = why; ds /= 2; };
+  let trial = null; // (for the trace hook: the trial in hand)
+  const retry = (why, key) => { reject(key); lastReason = why; if (opts.trace) opts.trace({ kind: 'reject', key, why, V: A.V, ds, ...trial }); ds /= 2; };
   while (!ended) {
     if (points.length >= opts.maxSteps) { ended = `maxSteps (${opts.maxSteps}) reached at ${A.V} V`; result.ok = false; break; }
     if (ds < dsMin) { ended = `the step fell below its minimum at ${A.V} V: ${lastReason}`; result.ok = false; break; }
     const guess = predictor(A, ds);
     const B = pointOn(A, ds, guess);
     if (B.reason) { retry(B.reason, 'corrector'); continue; }
+    // a certification that slid is a point too close to a fold: step past it, a longer step (the
+    // fold's neighbourhood where the fixed-drive Jacobian is too nearly singular is narrow)
+    if (B.slide > opts.maxSlide) {
+      if (slides < 4) { slides++; reject('slide'); lastReason = `the fixed-drive Newton slid ${B.slide.toExponential(2)} thermal units (beside a fold)`; ds *= 1.6; continue; }
+      retry(`the fixed-drive Newton slid ${B.slide.toExponential(2)} thermal units (beside a fold)`, 'slide'); continue;
+    }
     // how far the corrector went from the predictor: far, and it may have reached another leg
-    // (a narrow S stepped over lands on the far leg with a chord still along the tangents)
-    let moved = Math.abs(B.p - guess.p);
-    for (const k of potentials) moved = Math.max(moved, Math.abs((B.u[k] - guess.u[k]) + (B.uLo[k] - guess.uLo[k])));
+    // (a narrow S stepped over lands on the far leg with a chord still along the tangents); the
+    // corrector's own point, not the certified one
+    const C = B.corrected;
+    let moved = Math.abs(C.p - guess.p);
+    for (const k of potentials) moved = Math.max(moved, Math.abs((C.u[k] - guess.u[k]) + (C.uLo[k] - guess.uLo[k])));
     if (moved > opts.maxCorrection) { retry(`the corrector moved ${moved.toFixed(3)} thermal units from the predictor`, 'predictor'); continue; }
     // guards: the largest potential change, the drive cap, tangent continuity, the chord, Hermite
     const { c, cp, len } = chord(A, B);
     let biggest = 0;
     for (const k of potentials) biggest = Math.max(biggest, Math.abs(c[k]));
     const turn = dot(A.tau, A.tauP, B.tau, B.tauP);
+    // the corrector's miss (B less the predictor, in the metric) against what the tangents' turn
+    // says a smooth arc would miss by: on an arc of curvature κ the miss is κds²/2 and
+    // ds·|τ_B − τ_A| is κds², so their ratio is about 1/2 whatever the scale; a step over a
+    // narrow S that is small in the state too (both legs alike, the chord along both tangents)
+    // misses by the gap between its legs, with tangents that barely turn
+    let miss2 = 0, bent2 = 0;
+    for (const k of potentials) {
+      const e = (C.u[k] - guess.u[k]) + (C.uLo[k] - guess.uLo[k]), d = B.tau[k] - A.tau[k];
+      miss2 += e * e; bent2 += d * d;
+    }
+    const miss = Math.sqrt(W * miss2 + WP * (C.p - guess.p) * (C.p - guess.p)), bent = ds * Math.sqrt(W * bent2 + WP * (B.tauP - A.tauP) * (B.tauP - A.tauP));
     const chordA = dot(c, cp, A.tau, A.tauP) / len, chordB = dot(c, cp, B.tau, B.tauP) / len;
     const signChange = Math.sign(A.tauP) !== Math.sign(B.tauP);
     if (biggest > opts.maxDelta) { retry(`a potential moved ${biggest.toFixed(3)} thermal units`, 'maxDelta'); continue; }
     if (Math.abs(cp) > stepCap * (1 + 1e-12)) { retry(`the drive moved ${(cp * VT).toExponential(3)} V, more than step`, 'step'); continue; }
+    trial = { B: { V: B.V, dVds: B.dVds }, miss, bent, turn, chord: [chordA, chordB], moved };
+    // (a point is certified to stepTol: no miss below it is measured)
+    if (miss > opts.maxMiss * bent + opts.stepTol) { retry(`the corrector missed the predictor by ${(miss / Math.max(bent, 1e-300)).toPrecision(3)} times what the tangents' turn allows`, 'miss'); continue; }
     if (turn < opts.cosTurn) { retry(`the tangent turned (cos ${turn.toFixed(4)})`, 'turn'); continue; }
     if (Math.min(chordA, chordB) < opts.cosChord) { retry(`the chord left the tangents (cos ${chordA.toFixed(4)}, ${chordB.toFixed(4)})`, 'chord'); continue; }
-    if (hiddenTurns(A, B, len) > (signChange ? 1 : 0)) { retry('Hermite\'s cubic turns inside the step', 'hermite'); continue; }
+    // (two turns where the ends show none; a single one beside a sign change is the fold itself,
+    // and a root at an end slope of ~0 can fall either side of the interval's edge)
+    if (!signChange && hiddenTurns(A, B, len) >= 2) { retry('Hermite\'s cubic turns inside the step', 'hermite'); continue; }
     B.mark = mark(B.state);
     // a complex pair whose real part moved by more than its own size can have crossed and come back
     const cross = crossings(A.mark, B.mark);
@@ -733,11 +774,30 @@ export function branch(model, state, options = {}) {
     else if (!stabilityOptions) lastDecided = points.length;
     events.push(...found);
     points.push(Q);
+    slides = 0;
+    const A0 = A;
     A = Q;
     if (land) { ended = land.why; break; }
     // the next step: longer after an easy one, shorter after a hard one
     const easy = B.corrector <= 3 && turn > 0.99 && biggest < 0.5 * opts.maxDelta && moved < 0.25 * opts.maxCorrection;
     ds = easy ? Math.min(2 * ds, sHat) : turn < 0.97 || B.corrector > 6 || moved > 0.5 * opts.maxCorrection ? ds / 1.5 : ds;
+    // The marks as a step controller: a real mode heading for zero, as a fold's does (λ² linear in
+    // the arclength), is at most twice its extrapolated distance away from the next point, so a
+    // fold is approached and crossed rather than stepped over with its S (an S small in V and in
+    // the state too: its legs barely differ, and the guards above can't see it)
+    const lam = (P) => {
+      if (!P.mark) return null;
+      let best = null;
+      for (const m of P.mark.modes) if (m.im === 0 && (!best || Math.abs(m.re) < Math.abs(best.re))) best = m;
+      return best ? best.re : null;
+    };
+    const lA = lam(A0), lB = lam(Q);
+    if (lA !== null && lB !== null && Math.sign(lA) === Math.sign(lB) && Math.abs(lB) < Math.abs(lA)) {
+      const dist = (len * lB * lB) / (lA * lA - lB * lB);
+      // (at most a quarter of the step at a time: an estimate that keeps falling short would
+      // otherwise approach the fold geometrically and never cross it)
+      if (2 * dist < ds) { ds = Math.max(2 * dist, ds / 4, 4 * dsMin); diagnostics.markSteps = (diagnostics.markSteps ?? 0) + 1; }
+    }
   }
   result.end = ended;
   if (!result.ok && !result.reason) result.reason = `branch: ${ended}`;
