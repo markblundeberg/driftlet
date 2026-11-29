@@ -111,8 +111,8 @@ a small current is the contact box's majority drift and diffusion cancelling: 5e
 diode's default grid against a reverse current of 1e-6. So steady Newton reads the row at a cut
 (steady.js `terminalCuts`): it adds z times every balance row on the terminal's side of the cut of
 least conductance, a row operation whose internal transfers cancel exactly, with the terminal's
-voltage a border unknown as an island's level is. Advance and branch's corrector still read it at
-the box. A conductor's rows behind the contact are folded into the row in layout as well
+voltage a border unknown as an island's level is. Advance's steps (the step's storage changes in
+the sum) and branch's bordered system read it at a cut the same way (`terminal-cuts.js`). A conductor's rows behind the contact are folded into the row in layout as well
 (`terminalRows`, below), and the cut keeps them. solution() and branch report a driven terminal's
 current as its source's (I, or (V_app − V)/R), and the other terminal's as minus that at a steady
 state.

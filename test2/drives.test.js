@@ -375,6 +375,51 @@ test('a cell whose supplies store: Na⁺-reversible electrodes behind Stern plat
   }
 });
 
+test('advance at a tiny held current reads the row at a cut too: a 1% step deep in reverse on a diode and an open base, against the voltage-held twin', () => {
+  // Read at the contact box a reverse current is the majority carriers' drift and diffusion
+  // cancelling; steady reads it at a cut (round 2), and advance's steps and branch's corrector did
+  // not: a 1% step in the held current deep in reverse refused its first 100 s step ("Newton
+  // stalled"), and branch in I from rest refused its first tangent. Truth: the voltage-held device,
+  // driven by the voltages the held run records at its step ends (fixed steps, the drive sampled
+  // there: the same discrete equations), carries the held current; each branch point is the
+  // voltage-held steady state at its V.
+  const dt = 100, N = 6;
+  for (const [name, def, side, Vt] of [['diode', fx.diode(), 'left', -1], ['open base', openBase(), 'right', -0.2]]) {
+    const vm = compile(def), vs = solve(vm, null, { V: { [side]: Vt } }), I = solution(vm, vs.state).terminals[side].current;
+    const im = compile(drive(def, side, { I })), is = solve(im, null);
+    assert.ok(is.ok, is.reason);
+    const I2 = 1.01 * I, Vs = [solution(im, is.state).terminals[side].V];
+    let s = { ...is.state, time: 0 };
+    for (let k = 1; k <= N; k++) {
+      const r = advance(im, s, { I: { [side]: I2 } }, { t1: k * dt, step: dt });
+      assert.ok(r.ok, `${name}, the held run, step ${k}: ${r.reason}`);
+      s = r.state;
+      Vs.push(solution(im, s).terminals[side].V);
+    }
+    assert.ok(Math.abs(Vs.at(-1) - Vt) > 1e-3, `${name}: the voltage moves (${Vs.at(-1)})`);
+    let ts = { ...vs.state, time: 0 };
+    for (let k = 1; k <= N; k++) {
+      const r = advance(vm, ts, (time) => ({ V: { [side]: Vs[k - 1] + ((Vs[k] - Vs[k - 1]) * (time - (k - 1) * dt)) / dt } }), { t1: k * dt, step: dt });
+      assert.ok(r.ok, `${name}, the twin, step ${k}: ${r.reason}`);
+      ts = r.state;
+      near(ts.terminals[side].current, I2, 1e-6, `${name}, step ${k}: the twin's current`);
+    }
+  }
+});
+
+test('branch traced in a held current through a reverse diode\'s tiny currents reads the row at a cut: each point the voltage-held device at its V', () => {
+  // (before: refused at its first tangent, the bordered solve not converging, from rest to −1 V's current)
+  const vm = compile(fx.diode()), I = solution(vm, solve(vm, null, { V: { left: -1 } }).state).terminals.left.current;
+  const im = compile(drive(fx.diode(), 'left', { I: 0 })), b = branch(im, solve(im, null).state, { terminal: 'left', to: I, stability: false });
+  assert.ok(b.ok, b.reason);
+  assert.ok(Math.abs(b.points.at(-1).V + 1) < 1e-9, `it ends at ${b.points.at(-1).V} V`);
+  for (const p of b.points.slice(1)) {
+    const v = solve(vm, null, { V: { left: p.V } });
+    assert.ok(v.ok, v.reason);
+    near(solution(vm, v.state).terminals.left.current, p.I, 1e-10, `the point at ${p.V} V`);
+  }
+});
+
 test('the consistency harness under a held current and through a resistance, with the voltage-held twin', () => {
   for (const [name, def, side] of [['diode', fx.diode({ Va: 0.3 }), 'left'], ['resistor', fx.resistor({ V: 0.01 }), 'right']]) {
     const vm = compile(def), vs = solve(vm, null).state, I = solution(vm, vs).terminals[side].current;

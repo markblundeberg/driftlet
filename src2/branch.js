@@ -7,7 +7,9 @@
 // Behind a resistance two voltages differ: `to`, coverage.step, dVds and dIdV are in the source's
 // volts (the drive), and a point's or an event's V is the device's; each point and event then also
 // carries `source`, the source's voltage (V + I·R). A driven terminal's current is its source's
-// (I, or (V_source − V)/R) and the other terminal's minus it (readout.js).
+// (I, or (V_source − V)/R) and the other terminal's minus it (readout.js). Its row is read at a cut
+// in the bordered system, as steady's is (terminal-cuts.js; the cut chosen at the first plan): from
+// its contact box a reverse diode's tangent didn't solve.
 //
 // branch(model, state, { terminal = 'right', to, ...options })
 //   → { ok, reason?, terminal, points, events, end, diagnostics }
@@ -147,7 +149,8 @@ import { islandsOf, islandBorder, factorPencil, steadyLinearization } from './li
 import { stability as stabilityAt } from './stability.js';
 import { FARADAY } from './constants.js';
 import { ladders, countFactor } from './ladders.js';
-import { pairResolution } from './row-floor.js';
+import { pairResolution, rowFloor } from './row-floor.js';
+import { terminalCuts, chooseCuts, cutTransform, cutPins } from './terminal-cuts.js';
 
 const EPS = Number.EPSILON;
 const OPTIONS = {
@@ -250,16 +253,23 @@ export function branch(model, state, options = {}) {
   const coefJ = new Float64Array(S.J.length + S.JV.length);
   const lawCoefs = new Float64Array(laws.reduce((s, law) => s + law.terms.reduce((q, { store }) => q + store.inputs.length, 0), 0));
   const plans = new Map();
+  // (a current- or resistance-driven terminal's row read at a cut, as steady's: terminal-cuts.js;
+  // its cut chosen at the first plan, from the start's state)
+  const cutTerminals = terminalCuts(model, replaced);
+  let cutAt = null;
   function planFor(islands) {
     const key = islands.map(({ pin, rows }) => pin + '/' + rows.join(',')).join(';');
     if (plans.has(key)) return plans.get(key);
-    const nb = nt + islands.length;
-    const { transform, pins: islandPins } = islandBorder(n, nt, islands);
+    const cuts = chooseCuts(model, cutTerminals, ws, n + nt + islands.length);
+    cutAt ??= cuts.map((cut) => cut.at);
+    const nb = nt + islands.length + cuts.length;
+    const { transform: islandT, pins: islandPins } = islandBorder(n, nt, islands), cutT = cutTransform(cuts);
+    const transform = (sc) => islandT(cutT(sc));
     const J = [...S.J.map((st) => ({ scatter: transform(st.scatter), form: withDrive(st.form, st.drive) })),
       ...S.JV.map((st) => ({ scatter: transform(st.scatter), form: withDrive(form([], []), st.drive) }))];
     const fixed = [];
     for (let j = 0; j < nt; j++) if (j !== t) fixed.push({ scatter: form([n + j], [1]), form: form([n + j], [1]) });
-    fixed.push(...islandPins);
+    fixed.push(...islandPins, ...cutPins(cuts));
     const arcStart = fixed.length;
     for (const k of potentials) fixed.push({ scatter: form([n + t], [1]), form: form([k], [1]) });
     fixed.push({ scatter: form([n + t], [1]), form: form([n + t], [1]) });
@@ -270,8 +280,14 @@ export function branch(model, state, options = {}) {
     const fixedCoef = new Float64Array(fixed.length).fill(1);
     const member = new Map();
     islands.forEach((isl, i) => { for (const r of isl.rows) member.set(r, i); });
+    // each cut row's sensitivity: its transformed stencils' (the pack's floor)
+    const cutSlopes = cuts.map(() => []);
+    J.forEach(({ scatter }, j) => scatter.slots.forEach((r, k) => {
+      const i = cuts.findIndex((cut) => cut.row === r);
+      if (i >= 0 && j < S.J.length) cutSlopes[i].push([j, Math.abs(scatter.weights[k]) * S.normJ[j]]);
+    }));
     const entry = {
-      plan, islands, nb, arcStart, fixedCoef, member, pinned: new Set(islands.map((isl) => isl.pin)),
+      plan, islands, cuts, cutSlopes, nb, arcStart, fixedCoef, member, pinned: new Set([...islands.map((isl) => isl.pin), ...cuts.map((cut) => cut.ts)]),
       rhs: new Float64Array(plan.size), x: new Float64Array(plan.size), lo: new Float64Array(plan.size), simplified: new Float64Array(plan.size),
       balance: new Float64Array(n + nb), lawRhs: new Float64Array(laws.length), atol: new Float64Array(plan.size),
     };
@@ -282,7 +298,9 @@ export function branch(model, state, options = {}) {
   // --- one evaluation: residuals, slopes and the plan for its islands
   const ws = workspace(model), Vhat = Float64Array.from(state.driveSample);
   const rowLimit = new Float64Array(n);
+  let atU, atULo; // (the state at() evaluated: a multiplier's rate is its slot)
   function at(u, uLo, p, plan = true) {
+    atU = u; atULo = uLo;
     Vhat[t] = p;
     evaluate(model, u, uLo, Vhat, ws);
     for (let j = 0; j < S.J.length; j++) coefJ[j] = ws.coefJ[j];
@@ -320,14 +338,25 @@ export function branch(model, state, options = {}) {
   }
   // the right-hand side: −F on the transformed rows, the terminals' pins 0, the arclength row's
   // residual given, each island's row −Σ F over its rows (its pinned row 0)
-  function pack(entry, arcResidual, lawRes) {
-    const { balance, member, pinned, islands } = entry;
+  // (residual false: the tangent's, every row's residual zero)
+  function pack(entry, arcResidual, lawRes, residual = true) {
+    const { balance, member, pinned, islands, cuts } = entry;
     balance.fill(0);
     for (let r = 0; r < n; r++) {
       const i = member.get(r);
       if (i !== undefined) balance[n + nt + i] -= ws.F[r];
       if (!pinned.has(r)) balance[r] = -ws.F[r];
     }
+    // a cut row: −(the charge its weighted channels carry), from their rates, compensated
+    cuts.forEach((cut, i) => {
+      two[0] = two[1] = 0;
+      let gross = 0, slope = 0;
+      if (residual) for (const [c, w] of cut.channels) { const r = c.slot >= 0 ? atU[c.slot] : ws.rate[c.index]; addTerm(two, -w, r, c.slot >= 0 ? atULo[c.slot] : 0); gross += Math.abs(w * r); }
+      balance[cut.row] = two[0] + two[1];
+      for (const [j, w] of entry.cutSlopes[i]) slope += w * Math.abs(coefJ[j]);
+      cut.floor = rowFloor(gross, slope, opts.rtol, opts.atolRT) || Number.MIN_VALUE;
+      cut.slope = slope;
+    });
     balance[n + t] = arcResidual;
     entry.lawRhs.set(lawRes);
     entry.plan.packRhs(balance, entry.lawRhs, entry.rhs);
@@ -338,6 +367,7 @@ export function branch(model, state, options = {}) {
     for (const r of pinned) atol[r] = EPS;
     for (let j = 0; j < nt; j++) atol[n + j] = EPS;
     islands.forEach((isl, i) => { let s = 0; for (const r of isl.rows) s += rowLimit[r]; atol[n + nt + i] = s; });
+    for (const cut of cuts) atol[cut.row] = cut.floor;
     let y = n + entry.nb;
     laws.forEach((law, j) => { atol[lawLocal[j] ? law.row : y++] = opts.lawTol * Math.abs(targets[j]); });
   }
@@ -479,7 +509,7 @@ export function branch(model, state, options = {}) {
     // (pack with F replaced by zero: the tangent's right-hand side is the arclength row's 1 alone)
     const keep = Float64Array.from(ws.F);
     ws.F.fill(0);
-    pack(entry, 1, lawZero);
+    pack(entry, 1, lawZero, false);
     ws.F.set(keep);
     // each row's floor: what the pair iterate resolves, 64ε² of its sensitivity to the potentials
     // per unit of the tangent (impedance's), not Newton's residual floor, which leaves a majority
@@ -489,6 +519,7 @@ export function branch(model, state, options = {}) {
       const { atol } = entry;
       for (let r = 0; r < n; r++) atol[r] = pairResolution * Math.max(ws.rowJ[r], Number.MIN_VALUE);
       entry.islands.forEach((isl, i) => { let q = 0; for (const r of isl.rows) q += ws.rowJ[r]; atol[n + nt + i] = pairResolution * q; });
+      for (const cut of entry.cuts) atol[cut.row] = pairResolution * Math.max(cut.slope, Number.MIN_VALUE);
       let y = n + entry.nb, c = 0;
       laws.forEach((law, j) => {
         let sens = 0;
