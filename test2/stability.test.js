@@ -269,6 +269,13 @@ test('the shared island border resolves the inversion layer, open base and charg
     assert.ok(result.diagnostics.islands.length > 0);
     const without = stability(model, state, { modes: 1, shifts: [0], islands: false });
     assert.ok(!without.ok || Math.abs(without.modes[0].lambda.re / rate - 1) < 1e-6, without.reason);
+    if (name === 'MOS') {
+      // This detuning leaves the first split unresolved. The shift factors
+      // with another exchange budget and must recover the same mode.
+      const nearPole = stability(model, state, { modes: 1, shifts: [-0.016560931320732622] });
+      assert.ok(nearPole.ok, nearPole.reason);
+      close(nearPole.modes[0].lambda.re, rate, 1e-6 * Math.abs(rate), 'MOS after the exchange retry');
+    }
     t.diagnostic(`${name} zero ${rate} s⁻¹, mode ${result.modes[0].lambda.re} s⁻¹, without islands ${without.ok ? 'resolved' : 'refused'}`);
   }
   const { model, state, result } = analyze(chargedWell(28), { modes: 1, shifts: [0] });
