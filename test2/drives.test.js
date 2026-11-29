@@ -300,6 +300,30 @@ test('branch in a held current passes the voltage folds of the switch\'s S, each
   }
 });
 
+test('branch behind a resistance publishes the source\'s voltage on each point and event beside the device\'s', () => {
+  // The switch behind 2e-10 Ω·m², traced in its source's voltage: its folds were reported "at V =
+  // 0.4998, 0.3001", the device's, where the source turns at 0.5800 and 0.3324 V (the drives' cold
+  // review, finding 6). Truth: the current-traced branch's V + I·R.
+  const S = switchDevice({}), Rs = 2e-10, opts = { records: S.records };
+  const rm = compile(drive(S.def, 'right', { V: 0, R: Rs }), opts), b = branch(rm, solve(rm, null).state, { to: 1, stability: false });
+  assert.ok(b.ok, b.reason);
+  for (const p of b.points) assert.ok(Math.abs(p.source - (p.V + p.terminals.right.current * Rs)) <= 1e-12, `source ${p.source} vs V + I·R ${p.V + p.terminals.right.current * Rs}`);
+  const im = compile(drive(S.def, 'right', { I: 0 }), opts), bi = branch(im, solve(im, null).state, { to: 4.5e8, stability: false });
+  assert.ok(bi.ok, bi.reason);
+  // the source along the current trace turns at a local maximum, then a local minimum
+  const src = bi.points.map((p) => p.V + p.I * Rs);
+  let top = 1; while (top + 1 < src.length && !(src[top] > src[top + 1])) top++;
+  let low = top + 1; while (low + 1 < src.length && !(src[low] < src[low + 1])) low++;
+  const bottom = src[low];
+  const folds = b.events.filter((e) => e.kind === 'fold');
+  assert.equal(folds.length, 2);
+  // (the current trace samples the turn; the located fold is its extremum, just beyond the samples)
+  assert.ok(folds[0].source >= src[top] && folds[0].source - src[top] < 1e-5, `upper fold: source ${folds[0].source}, current trace ${src[top]}`);
+  assert.ok(folds[1].source <= bottom && bottom - folds[1].source < 1e-5, `lower fold: source ${folds[1].source}, current trace ${bottom}`);
+  for (const f of folds) near(f.source, f.V + f.point.terminals.right.current * Rs, 1e-12, 'the fold\'s source, V + I·R');
+  assert.ok(Math.abs(b.events.at(-1).source - 1) < 1e-12, 'the end at to, in the source\'s volts');
+});
+
 test('the consistency harness under a held current and through a resistance, with the voltage-held twin', () => {
   for (const [name, def, side] of [['diode', fx.diode({ Va: 0.3 }), 'left'], ['resistor', fx.resistor({ V: 0.01 }), 'right']]) {
     const vm = compile(def), vs = solve(vm, null).state, I = solution(vm, vs).terminals[side].current;
