@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, CompileError } from '../src2/compile.js';
-import { solve } from '../src2/steady.js';
+import { solve, newton } from '../src2/steady.js';
 import { solution } from '../src2/readout.js';
 import { coldStart } from '../src2/start.js';
 import { evaluate, workspace } from '../src2/assemble.js';
@@ -181,15 +181,14 @@ test('10c. a row is floored at least where its multiplier is resolved: an immobi
   assert.ok(Math.abs(left.current + right.current) <= 1e-9 * Math.max(Math.abs(left.current), 1e-30), `${left.current}, ${right.current}`);
 });
 
-test('a step too small to show a contraction is a stall: the charged well at B = 100 refuses by name, not by overflowing', () => {
-  // (with no contact multipliers left, its flux slots stay put; its potentials' correction grew a
-  // hundredfold an iteration, every step passing 1 − λ/4 = 1 at λ down to 1e-306, until the
-  // linear solve overflowed at iteration 98). It then stalled by name, until Newton retried a
-  // refused factor with other exchange budgets: now its rows converge, and the cut identity names
-  // the well behind its barrier as the part that only leaks reach, which is the physical reason.
-  const r = solve(compile(well(100)), null, {});
-  assert.equal(r.ok, false);
-  assert.match(r.reason, /^(Newton stalled at iteration \d+: no step down to|.*isn't one flux at the converged rows: .*only leaks reach)/);
+test('the charged well at B = 100 recovers a constant leak flux', () => {
+  const { model, result, sol } = steady(well(100));
+  const plain = newton(model, coldStart(model, Vhat(model)), {});
+  assert.equal(plain.ok, false);
+  assert.match(plain.reason, /no step down to|isn't one flux/);
+  assert.equal(result.diagnostics.probeIslandRetry, true);
+  const want = fx.seriesLevels(model, sol, 'X+');
+  assert.ok(sol.mu['X+'].every((v, k) => Math.abs(v / RT - want[k]) < 1e-8));
 });
 
 test('identities: each careful check is reached and says why, where the cheaper ones pass', () => {
@@ -207,7 +206,10 @@ test('identities: each careful check is reached and says why, where the cheaper 
   assert.equal(w.id.stretches, null);
   assert.match(w.id.cuts, /isn't one flux/);
   assert.ok(Math.abs(w.sol.mu['X+'][mid] / F - 0.09998) > 0.05, `the well at ${w.sol.mu['X+'][mid] / F} V`);
-  assert.match(solve(compile(well(60)), null, {}).reason, /isn't one flux/);
+  const certified = solve(w.model, null, {});
+  assert.ok(certified.ok, certified.reason);
+  const s = solution(w.model, certified.state), want = fx.seriesLevels(w.model, s, 'X+');
+  assert.ok(s.mu['X+'].every((v, i) => Math.abs(v / RT - want[i]) < 1e-8));
   // a stretch's balance alone: the isomers frozen at k_f = 1e-18, n_B/n_A where it began
   const z = blind(fx.isomers({ kf: 1e-18 }));
   assert.equal(z.id.kirchhoff, null);

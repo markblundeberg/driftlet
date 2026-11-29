@@ -128,6 +128,10 @@ that doesn't come back ok) at a state with islands is retried on the same island
 the run keeps them to its end (`diagnostics.islandRows`). An equilibrium has no ramp, so this
 is what solves a dead-end well behind a barrier cold: its factor was refused at scattered
 barrier heights with either kind of face tie.
+If the ordinary solve policy reaches the global checks after a failed first matrix
+probe and an identity vetoes the result, `solve` repeats the policy with island rows
+where those probes fail. The retry must pass all of the checks to return a state
+(`diagnostics.probeIslandRetry`).
 
 ### Linear stability on the slice
 
