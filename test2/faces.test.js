@@ -90,3 +90,40 @@ test('planes and gaps: every other structure is refused by name, as planned', ()
   refuses(keyed({ gaps: [{ dipole: 0.05 }, {}], dipole: 0.05 }), /dipole and step are a one-plane face's spelling of its gaps' dipole; with gaps given, the dipole is on a gap/);
   refuses(keyed({ planes: [{ name: 'S' }] }), /an interface between different materials needs an alignment/);
 });
+
+import { CompileError } from '../src2/compile.js';
+const plant = (def, edit, ties = 'shared') => compile(def, { ties, records: (recs) => recs.map((r) => (r.face ? { ...r, face: edit(r.face) } : r)) });
+
+test('the face\'s unknowns, typed: shared, the tied φ̂ and levels in the interface block; with multipliers, the multipliers in the face\'s', () => {
+  const s = compile(fx.diode({ Va: 0.3 }), { ties: 'shared' }), m = compile(fx.diode({ Va: 0.3 }), { ties: 'multipliers' });
+  const [fs] = s.layout.faces, [fm] = m.layout.faces;
+  assert.deepEqual([fs.name, fs.block, fs.structure, fs.planes], ['p|n', 'i0', 'pinned', [{ name: 'face', charge: 0 }]]);
+  assert.deepEqual(fs.unknowns.map((e) => [e.kind, e.species ?? null, e.tie, e.secondLaw, e.planes]), [['phi', null, 'shared', 'tie', ['face']], ['level', 0, 'shared', 'tie', ['face']], ['level', 1, 'shared', 'tie', ['face']]]);
+  // what each stores: a shared level books both edge boxes' amounts of its species; φ̂ the charges in
+  // the summed Gauss row (both boxes' species and fixed charge)
+  const L = s.spec.grid.regionEnd[0], R = s.spec.grid.regionStart[1];
+  assert.deepEqual(fs.unknowns[1].stores, { of: 'species', ids: [`amount@${L}:0`, `amount@${R}:0`] });
+  assert.deepEqual(fs.unknowns[0].stores, { of: 'charge', ids: [`amount@${L}:0`, `amount@${L}:1`, `fixed@${L}`, `amount@${R}:0`, `amount@${R}:1`, `fixed@${R}`] });
+  assert.deepEqual([fm.block, ...fm.unknowns.map((e) => [e.kind, e.tie, e.stores])], ['f0', ['D', 'multiplier', null], ['flux', 'multiplier', null], ['flux', 'multiplier', null]]);
+  // facts read the list: both edge boxes' level is one stretch, one compartment
+  const [ff] = s.facts.faces;
+  assert.equal(ff.name, 'p|n');
+  assert.ok(ff.unknowns.filter((e) => e.kind === 'level').every((e) => Number.isInteger(e.stretch) && e.stretch >= 0));
+  // readout reads it: each face's ties named by their face
+  const r = solve(s, null);
+  assert.deepEqual(solution(s, r.state).faces.map((f) => [f.name, f.kind, f.species, f.by]), [['p|n', 'D', null, 'readback'], ['p|n', 'flux', 'e-', 'readback'], ['p|n', 'flux', 'h+', 'readback']]);
+});
+
+test('layout refuses a face\'s list that isn\'t true of its unknowns, saying which', () => {
+  const d = fx.diode({ Va: 0.3 });
+  const refused = (edit, pattern, ties) => assert.throws(() => plant(d, edit, ties), (e) => e instanceof CompileError && pattern.test(e.message), `expected ${pattern}`);
+  // an entry outside the face's block: a node's φ̂ listed as the face's
+  refused((fc) => ({ ...fc, unknowns: [...fc.unknowns, { key: 'phi@3', kind: 'phi', planes: ['face'], secondLaw: 'tie', tie: 'shared' }] }), /face:0 \(face p\|n\) › phi@3: sits in block n3, outside the face's i0/);
+  // mis-typed: the multiplier D listed as a flux
+  refused((fc) => ({ ...fc, unknowns: fc.unknowns.map((e) => (e.kind === 'D' ? { ...e, kind: 'flux' } : e)) }), /› face@0:D: listed as a flux, but it is a D/, 'multipliers');
+  // a plane the face hasn't, and a second-law kind that isn't one
+  refused((fc) => ({ ...fc, unknowns: fc.unknowns.map((e, j) => (j === 0 ? { ...e, planes: ['OHP'] } : e)) }), /names planes \["OHP"\], not this face's \(face\)/);
+  refused((fc) => ({ ...fc, unknowns: fc.unknowns.map((e, j) => (j === 0 ? { ...e, secondLaw: 'ideal' } : e)) }), /its second-law kind must be one of dissipative, store, tie, exchange, modulating, got "ideal"/);
+  // a key that isn't solved
+  refused((fc) => ({ ...fc, unknowns: [...fc.unknowns, { key: 'face@0:N:7', kind: 'flux', planes: ['face'], secondLaw: 'tie', tie: 'multiplier' }] }), /› face@0:N:7: not a solved unknown/);
+});

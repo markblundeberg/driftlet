@@ -13,6 +13,9 @@
 // terminal's supply (a species' flux into the device, a plate's charge) is that row's completed
 // balance, evaluated by the same assembler (assemble.js) and never an unknown.
 //
+// A face's record lists the face's unknowns, typed (features.js: face); layout resolves the list
+// into L.faces (each entry's slot and what its row stores, refusing an entry outside the face's
+// block or not of the kind it says), the one description of a face anything downstream reads.
 // A face's tie reaches layout as compile made it (ties.js): shared (by default), R's unknown gone
 // and every input, endpoint and store that named it naming L's, so the two sides' rows are one
 // row, and nothing here is face-specific but an endpoint's offset in the affinity check
@@ -66,6 +69,9 @@ const need = (ok, message) => {
   if (!ok) throw new CompileError(message);
 };
 const WORK = new Set(['drive', 'light', 'pump']);
+// the second law's five kinds (2.0/stage2/a0-face-design.md §4), and a face's unknowns' kinds today
+export const SECOND_LAW = new Set(['dissipative', 'store', 'tie', 'exchange', 'modulating']);
+const FACE_KINDS = new Set(['D', 'flux', 'phi', 'level']);
 
 export function layout(records, blockOrder, terminals, { checkGauge = true } = {}) {
   // --- declarations: unknowns and raw stores, once each
@@ -393,6 +399,36 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
     need(!why, `${t.record} › tie on ${keys[t.slot]}: its row isn't ${c.id}'s affinity −Σν·level up to a factor (${why}): an ideal link passes any flux, so the second law needs its affinity held at zero`);
   }
 
+  // --- faces: each face record's typed list of its unknowns, resolved: each entry's slot (a solved
+  // unknown of the kind it says, in the face's block: the interface block L ∪ face ∪ R once ties
+  // share, the face's own block with multipliers) and what its row stores (derived: the species
+  // stores whose balance it is, for a level; the charges in its Gauss row, for φ̂; nothing, for a
+  // multiplier). Only this list says what a face is to anything downstream.
+  const faces = [];
+  for (const rec of records) {
+    if (rec.face === undefined) continue;
+    const fc = rec.face, where = `${rec.id} (face ${fc.name})`;
+    need(Number.isInteger(fc.index) && typeof fc.name === 'string' && typeof fc.block === 'string' && Array.isArray(fc.unknowns), `${where}: a face says its index, name, block and unknowns`);
+    need(blockIndex.has(fc.block), `${where}: its block ${fc.block} is not in the block order`);
+    const planeNames = new Set((fc.planes ?? []).map((p) => p.name));
+    const list = fc.unknowns.map((e) => {
+      const at = `${where} › ${e.key}`;
+      need(SECOND_LAW.has(e.secondLaw), `${at}: its second-law kind must be one of ${[...SECOND_LAW].join(', ')}, got ${JSON.stringify(e.secondLaw)}`);
+      need(FACE_KINDS.has(e.kind), `${at}: a face's unknown is one of ${[...FACE_KINDS].join(', ')}, got ${JSON.stringify(e.kind)}`);
+      need(e.tie === 'multiplier' || e.tie === 'shared' || e.tie === undefined, `${at}: tie is 'multiplier' or 'shared'`);
+      need(Array.isArray(e.planes) && e.planes.length > 0 && e.planes.every((p) => planeNames.has(p)), `${at}: names planes ${JSON.stringify(e.planes)}, not this face's (${[...planeNames].join(', ')})`);
+      need(slotOf.has(e.key), `${at}: not a solved unknown`);
+      const slot = slotOf.get(e.key);
+      need(kind[slot] === e.kind, `${at}: listed as a ${e.kind}, but it is a ${kind[slot]}`);
+      const inBlock = blockOrder[kept[block[slot]]];
+      need(inBlock === fc.block, `${at}: sits in block ${inBlock}, outside the face's ${fc.block}`);
+      const booked = e.kind === 'level' ? stores.filter((st) => st.row === slot) : e.kind === 'phi' ? stores.filter((st) => st.gauss === slot) : [];
+      return { ...e, slot, stores: booked.length ? { of: e.kind === 'level' ? 'species' : 'charge', ids: booked.map((st) => st.id) } : null };
+    });
+    faces.push({ index: fc.index, name: fc.name, structure: fc.structure, planes: fc.planes, gaps: fc.gaps, block: fc.block, record: rec.id, unknowns: list });
+  }
+  faces.sort((a, b) => a.index - b.index);
+
   // --- the chemical gauge, statically: each input's reference weights in the span of the reactions
   {
     const nSpecies = Math.max(0, ...[...unknowns.values()].map((u) => (u.chem ?? -1) + 1), ...compiledInputs.flatMap(({ chemWeight }) => [...chemWeight.keys()].map((i) => i + 1)));
@@ -499,7 +535,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true } = {
 
   return {
     n, nRows, sizes, keys, slotOf, kind, rowKind, gauge, chem, species, node, block, blockOrder: kept.map((k) => blockOrder[k]), terminals,
-    channels, stores, holds, ties, readbacks, chargeReadbacks, held: new Set(held.keys()), chargeBox, slopeCount,
+    channels, stores, holds, ties, faces, readbacks, chargeReadbacks, held: new Set(held.keys()), chargeBox, slopeCount,
     arity: Math.max(1, ...channels.map((c) => c.inputs?.length ?? 0), ...stores.map((st) => st.inputs.length)),
     stencils: {
       J, srcJ: Int32Array.from(srcJ), multJ: Float64Array.from(multJ), normJ: potentialWeight(J), M, srcM: Int32Array.from(srcM),

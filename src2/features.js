@@ -3,7 +3,7 @@
 // in the schema of the 2.0 facts report (~/.cache/driftlet-claude/2.0/facts/report.md), as
 // settled after the slice's cold review (~/.cache/driftlet-claude/2.0/slice/review.md):
 //
-//   record = { id, unknowns, channels, stores, holds, ties }
+//   record = { id, unknowns, channels, stores, holds, ties, face? }
 //   unknown = { key, block, kind, species?, node?, gauge, chem? }
 //     key: a stable physical key ('phi@g', 'eta@g:i', 'face@f:D', 'face@f:N:i', …);
 //     block: the geometric block it lives in ('n<g>' a node, 'f<f>' a face; null for a level
@@ -56,6 +56,15 @@
 //   tie  = { slot, inputs: [input] }: the slot's own row ties two internal quantities (equal
 //     levels across a face, a φ̂ jump by a dipole); the slot is a multiplier channel's, and the
 //     tie must be that channel's affinity (checked at compile).
+//
+//   face = { index, name, structure, planes, gaps, block, unknowns: [entry] }: a face's record
+//     says what the face is (its normalised cross-section, definition.js) and lists the face's
+//     unknowns, each entry { key, kind, species?, planes, secondLaw, tie }: kind 'D' or 'flux' (a
+//     tie's multiplier: the displacement, a linked species' flux), or, once ties.js shares a tie,
+//     'phi' or 'level' (the shared unknown, L's key, with alias: R's, offset and readback: each
+//     side's terms); planes, the planes it sits on; secondLaw, its kind (today every one a 'tie');
+//     tie, 'multiplier' or 'shared'. layout.js resolves the list (each entry's slot, the stores its
+//     row books, refusing one outside the face's block); nothing downstream reads a face otherwise.
 //
 // Units: balance rows mol/(m²·s), Gauss rows mol/m² (charge/F), amounts mol/m², levels in RT.
 // Nothing outside this file reads a feature's kind: every pass reads these roles.
@@ -141,18 +150,22 @@ function face(spec, f) {
   // one case per structure the definition admits (definition.js faceStack); the slice's one is
   // 'pinned': one plane, thin gaps, φ̂ tied across with their summed dipole, each linked level tied
   if (faces[f].structure !== 'pinned') throw new RangeError(`face ${faces[f].name}: no builder for a ${faces[f].structure} face`);
-  const L = grid.regionEnd[f], R = grid.regionStart[f + 1], block = `f${f}`;
+  const L = grid.regionEnd[f], R = grid.regionStart[f + 1], block = `f${f}`, plane = [faces[f].planes[0].name];
   const unknowns = [{ key: key.faceD(f), block, kind: 'D', gauge: 0 }];
+  // the face's unknowns, typed (layout.js resolves them; ties.js swaps a shared tie's in)
+  const list = [{ key: key.faceD(f), kind: 'D', planes: plane, secondLaw: 'tie', tie: 'multiplier' }];
   const channels = [{ id: `faceD@${f}`, carries: 'charge', nu: [[key.phi(L), -1], [key.phi(R), 1]], support: [], slot: key.faceD(f) }];
   const ties = [{ slot: key.faceD(f), inputs: [affine([[key.phi(R), 1], [key.phi(L), -1]], -faces[f].dipole / VT)] }];
   species.forEach((sp, i) => {
     if (faces[f].links[i] !== 'equilibrium') return;
     const slot = key.faceN(f, i);
     unknowns.push({ key: slot, block, kind: 'flux', species: i, gauge: 0 });
+    list.push({ key: slot, kind: 'flux', species: i, planes: plane, secondLaw: 'tie', tie: 'multiplier' });
     channels.push({ id: `faceN@${f}:${i}`, carries: 'species', nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]], support: [], slot });
     ties.push({ slot, inputs: [affine([[key.eta(R, i), 1], [key.eta(L, i), -1]])] });
   });
-  return { id: `face:${f}`, unknowns, channels, stores: [], holds: [], ties };
+  const { name, structure, planes, gaps } = faces[f];
+  return { id: `face:${f}`, unknowns, channels, stores: [], holds: [], ties, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
 }
 
 // A contact: its outside phase's levels, a rigid ladder slid by the terminal voltage. Each
