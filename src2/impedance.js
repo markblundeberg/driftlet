@@ -41,9 +41,12 @@
 // same total current (conduction F·Σ z·δN plus displacement iω·F·δD, every channel crossing it):
 // Σ_i z_i·(each balance row) + iω·(Gauss row) is zero at every node. So the left terminal's
 // current is read at its readback, at minus the right one's, and at each cut, each from the same
-// channel slopes. Each reading's resolution is the same functional applied term by term in
-// absolute value to the solve's last correction (operator.js: the correction at the returned
-// iterate, its error estimate component by component), plus its rounding. The best-resolved
+// channel slopes. A reading's terms carry the operator's own coefficients (a slope times small
+// integers: exact), its conduction and its iω parts summed apart, compensated, and multiplied by
+// ω and F/V_T once at the end, so it is exactly the functional the rows hold to. Its resolution
+// is the same functional applied term by term in absolute value to the solve's last correction
+// (operator.js: the correction at the returned iterate, its error estimate component by
+// component), plus its rounding. The best-resolved
 // reading is reported (points[q].readAt), and every other must agree with it within ten times
 // their two resolutions. (A contact's own readback can be a difference of majority conductances
 // 1e17 times what passes, as through a heavily doped junction; the depletion region's cut reads
@@ -198,7 +201,7 @@ export function impedance(model, state, options = {}) {
         for (let q = 0; q < st.scatter.slots.length; q++) {
           const rb = L.readbacks[st.scatter.slots[q]];
           if (rb.terminal !== a || rb.kind !== 'supply' || rb.gauge === 0) continue;
-          terms.push({ reading: index, coef: ws[coef], j, form: st.form ?? null, drive: st.drive ?? null, factor: per * rb.gauge * st.scatter.weights[q], im });
+          terms.push({ reading: index, coef: ws[coef], j, form: st.form ?? null, drive: st.drive ?? null, factor: rb.gauge * st.scatter.weights[q], im });
         }
       });
     }
@@ -206,7 +209,7 @@ export function impedance(model, state, options = {}) {
       S[list].forEach((st, j) => {
         for (let q = 0; q < st.scatter.slots.length; q++) {
           if (st.scatter.slots[q] !== a) continue;
-          terms.push({ reading: index, coef: ws[coef], j, form: st.form ?? null, drive: st.drive ?? null, factor: per * st.scatter.weights[q], im: 1 });
+          terms.push({ reading: index, coef: ws[coef], j, form: st.form ?? null, drive: st.drive ?? null, factor: st.scatter.weights[q], im: 1 });
         }
       });
     }
@@ -243,14 +246,20 @@ export function impedance(model, state, options = {}) {
       readings.push({ kind: 'cut', terminal: ends[0], sign: 1, g, at: `the cut between nodes ${g} and ${g + 1}` });
       for (const { c, w } of list) {
         const im = c.carries === 'charge' ? 1 : 0;
-        if (c.slot >= 0) terms.push({ reading: index, coef: unitConst, j: 0, form: { slots: Int32Array.of(c.slot), weights: Float64Array.of(1) }, drive: null, factor: per * w, im });
-        else c.inputs.forEach((x, q) => terms.push({ reading: index, coef: ws.slopes, j: c.offset + q, form: x.form.slots.length ? x.form : null, drive: x.drive.length ? { slots: Int32Array.from(x.drive, ([t]) => t), weights: Float64Array.from(x.drive, ([, v]) => v) } : null, factor: per * w, im }));
+        if (c.slot >= 0) terms.push({ reading: index, coef: unitConst, j: 0, form: { slots: Int32Array.of(c.slot), weights: Float64Array.of(1) }, drive: null, factor: w, im });
+        else c.inputs.forEach((x, q) => terms.push({ reading: index, coef: ws.slopes, j: c.offset + q, form: x.form.slots.length ? x.form : null, drive: x.drive.length ? { slots: Int32Array.from(x.drive, ([t]) => t), weights: Float64Array.from(x.drive, ([, v]) => v) } : null, factor: w, im }));
       }
     }
   }
   const nr = readings.length;
   // flatten the terms for the loop
   const T = terms.length;
+  // (each term's coefficient is the operator's own, a slope times a small integer, the charge it
+  // carries and its scatter weight: exact, so the readings are the functionals the rows hold to;
+  // F/V_T and ω multiply each reading once, at the end. A coefficient rounded per term, slope·F/V_T,
+  // left ε of every term in the net: 1e-14 of a reverse junction's current, where drift and
+  // diffusion cancel across its depletion region)
+  for (const t of terms) if (!Number.isInteger(t.factor)) throw new Error(`impedance: a reading's weight ${t.factor} isn't an integer`);
   const tReading = Int32Array.from(terms, (t) => t.reading), tCoef = Float64Array.from(terms, (t) => t.coef[t.j] * t.factor), tIm = Uint8Array.from(terms, (t) => t.im);
   const tFormStart = new Int32Array(T + 1), tDriveStart = new Int32Array(T + 1);
   for (let j = 0; j < T; j++) {
@@ -271,7 +280,7 @@ export function impedance(model, state, options = {}) {
   const xLo = { re: new Float64Array(size), im: new Float64Array(size) };
   const dx = { re: new Float64Array(size), im: new Float64Array(size) };
   const balRe = new Float64Array(n + nt), balIm = new Float64Array(n + nt), lawZero = new Float64Array(laws.length);
-  const value = new Float64Array(4 * nr), gross = new Float64Array(nr), resolution = new Float64Array(nr);
+  const value = new Float64Array(4 * nr), parts = new Float64Array(8 * nr), gross = new Float64Array(nr), resolution = new Float64Array(nr);
   const accRe = new Float64Array(2), accIm = new Float64Array(2), cur = new Float64Array(2), pair = new Float64Array(2);
   // Each row's floor (the solve's per-row atol): what the pair iterate can resolve, 64ε² of the
   // row's sensitivity to the potentials per unit drive (Σ|J| + ω·Σ|M| on the level and φ̂ columns).
@@ -314,9 +323,11 @@ export function impedance(model, state, options = {}) {
 
   // every reading at (x + xLo, e_b), with its gross and its resolution (|d| through the same terms)
   function read(w) {
-    value.fill(0); gross.fill(0); resolution.fill(0);
+    // per reading, two compensated complex sums: A, the conduction terms, and B, the storage and
+    // displacement terms; the current is (F/V_T)·(A + iω·B), rounded once
+    parts.fill(0); gross.fill(0); resolution.fill(0);
     for (let j = 0; j < T; j++) {
-      // the term's input, compensated: re and im of form·(x + xLo) + drive·e_b
+      // the term's input, compensated: re and im of form·(x + xLo) + drive·(the pins)
       accRe[0] = accRe[1] = accIm[0] = accIm[1] = 0;
       let dRe = 0, dIm = 0;
       for (let q = tFormStart[j]; q < tFormStart[j + 1]; q++) {
@@ -331,26 +342,19 @@ export function impedance(model, state, options = {}) {
         addTerm(accIm, v, x.im[s], xLo.im[s]);
         dRe += v * dx.re[s]; dIm += v * dx.im[s];
       }
-      const c = tCoef[j], r = tReading[j], o = 4 * r;
-      // c·(re + i·im), times iω where the term is storage or displacement
-      if (tIm[j]) {
-        const cw = c * w;
-        pair[0] = value[o]; pair[1] = value[o + 1]; addTerm(pair, -cw, accIm[0], accIm[1]); value[o] = pair[0]; value[o + 1] = pair[1];
-        pair[0] = value[o + 2]; pair[1] = value[o + 3]; addTerm(pair, cw, accRe[0], accRe[1]); value[o + 2] = pair[0]; value[o + 3] = pair[1];
-        gross[r] += Math.abs(cw) * (Math.abs(accRe[0]) + Math.abs(accIm[0]));
-        resolution[r] += Math.abs(cw) * (Math.abs(dRe) + Math.abs(dIm));
-      } else {
-        pair[0] = value[o]; pair[1] = value[o + 1]; addTerm(pair, c, accRe[0], accRe[1]); value[o] = pair[0]; value[o + 1] = pair[1];
-        pair[0] = value[o + 2]; pair[1] = value[o + 3]; addTerm(pair, c, accIm[0], accIm[1]); value[o + 2] = pair[0]; value[o + 3] = pair[1];
-        gross[r] += Math.abs(c) * (Math.abs(accRe[0]) + Math.abs(accIm[0]));
-        resolution[r] += Math.abs(c) * (Math.abs(dRe) + Math.abs(dIm));
-      }
+      const c = tCoef[j], r = tReading[j], o = 8 * r + (tIm[j] ? 4 : 0), scale = tIm[j] ? w : 1;
+      pair[0] = parts[o]; pair[1] = parts[o + 1]; addTerm(pair, c, accRe[0], accRe[1]); parts[o] = pair[0]; parts[o + 1] = pair[1];
+      pair[0] = parts[o + 2]; pair[1] = parts[o + 3]; addTerm(pair, c, accIm[0], accIm[1]); parts[o + 2] = pair[0]; parts[o + 3] = pair[1];
+      gross[r] += scale * Math.abs(c) * (Math.abs(accRe[0]) + Math.abs(accIm[0]));
+      resolution[r] += scale * Math.abs(c) * (Math.abs(dRe) + Math.abs(dIm));
     }
-    // each reading's rounding: its final rounding, and what its compensated terms leave
+    // each reading: (F/V_T)·(A + iω·B), with its rounding (the final products and sum, and what the
+    // compensated terms leave) beside the correction's reach
     for (let r = 0; r < nr; r++) {
-      const re = value[4 * r] + value[4 * r + 1], im = value[4 * r + 2] + value[4 * r + 3];
+      const o = 8 * r, aRe = parts[o] + parts[o + 1], aIm = parts[o + 2] + parts[o + 3], bRe = parts[o + 4] + parts[o + 5], bIm = parts[o + 6] + parts[o + 7];
+      const re = per * (aRe - w * bIm), im = per * (aIm + w * bRe);
       value[4 * r] = re; value[4 * r + 2] = im;
-      resolution[r] += 2 * EPS * (Math.abs(re) + Math.abs(im)) + 8 * EPS * EPS * gross[r];
+      resolution[r] = per * resolution[r] + 4 * EPS * per * (Math.abs(aRe) + Math.abs(aIm) + w * (Math.abs(bRe) + Math.abs(bIm))) + 8 * EPS * EPS * per * gross[r];
     }
   }
 
