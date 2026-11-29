@@ -87,7 +87,8 @@
 // the readings agree. An exact zero is an answer at DC from a reading with no conduction terms (a
 // blocking terminal's iω·δQ: exactly 0 whatever δx, so the other readings' disagreement is δx's,
 // not the current's), and at any ω from a reading with no terms at all (nothing charged reaches
-// the terminal); anywhere else it is underflow, refused. An ω > 0 whose product with the device's
+// the terminal) or from a response that is exactly zero (a terminal whose voltage nothing reads);
+// anywhere else it is underflow, refused. An ω > 0 whose product with the device's
 // smallest storage coefficient is below 2^-1022/ε (~1e-292) is refused: products there lose their
 // digits to the subnormal range (1e-315 rad/s read the salt cell's C·ω 30% off). A Z = 1/Y beyond
 // the double range is refused too (Y is kept). Otherwise points[q] says why, and its Y, Z, currents
@@ -558,6 +559,10 @@ export function impedance(model, state, options = {}) {
         break;
       }
       read(w);
+      // (a response that is exactly zero, a terminal nothing reads the voltage of, carries exactly
+      // zero current: no product underflowed to make it)
+      let silent = true;
+      for (let i = 0; i < n && silent; i++) if (x.re[i] !== 0 || x.im[i] !== 0 || xLo.re[i] !== 0 || xLo.im[i] !== 0) silent = false; // (the device's slots: the driven pin is 1)
       if (opts.response) opts.response({ q, omega: w, terminal: model.terminals[b].name, x, xLo, correction: dx, pins: n });
       if (opts.trace) opts.trace({ q, omega: w, terminal: model.terminals[b].name, readings: readings.map((R, r) => ({ at: R.at, re: R.sign * value[4 * r], im: R.sign * value[4 * r + 2], roundoff: resolution[r] })) });
       // the readback at every terminal (the twin a Kirchhoff check reads)
@@ -599,7 +604,7 @@ export function impedance(model, state, options = {}) {
         if (why) break;
         // an exact zero is an answer only at DC (a blocking port's readback is iω·δQ alone) or from a
         // reading with no terms at all (nothing charged reaches the terminal); elsewhere it is underflow
-        const exactZero = res === 0 && size === 0 && (w === 0 || noTerms[best]);
+        const exactZero = res === 0 && size === 0 && (w === 0 || noTerms[best] || silent);
         if (!(res <= opts.currentTol * size && size > 0) && !exactZero) {
           why = size === 0
             ? `the current at ω = ${w} rad/s (terminal ${model.terminals[a].name}, driven at ${model.terminals[b].name}) reads exactly 0 (${readings[best].at}), which only a terminal nothing charged reaches can carry at ω > 0: its terms underflow`

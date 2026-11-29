@@ -298,6 +298,11 @@ test('the double range: an ω whose storage products would be subnormal is refus
   const C = r.Y.im[5] / 1;
   assert.ok(r.points[3].ok && Math.abs(r.Y.im[3] / 1e-250 / C - 1) < 1e-9, `ω 1e-250: C ${r.Y.im[3] / 1e-250} vs ${C} at 1 rad/s`);
   assert.ok(r.points[4].ok && r.Y.re[4] === 0 && r.Y.im[4] === 0, 'DC: a blocking cell\'s exact zero');
+  // and an exact zero that is the answer at ω > 0: a contact whose voltage nothing reads (no species
+  // held, φ held neutral) is open, its response exactly 0 (the cold review's helper's device)
+  const open = steady({ ...fx.salt({}), contacts: { left: { V: 0, phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0 }, right: {} } });
+  const ro = Z(open.model, open.state, [0, 1, 1e6], { terminals: ['right', 'left'] });
+  for (let q = 0; q < 3; q++) assert.ok(ro.currents.re[(q * 2 + 0) * 2 + 0] === 0 && ro.currents.re[(q * 2 + 1) * 2 + 0] === 0, `ω ${ro.omega[q]}: driving the open contact moves nothing`);
 });
 
 test('laws: false is always probed: a closed amount\'s mode, held by iωM alone, is refused, never returned', () => {
