@@ -84,6 +84,9 @@ The method restarts at an edge. At a voltage jump, the driver projects Gauss at 
 particle inventories before taking a step. `state.impulses` lists the jump time and each terminal's
 instantaneous charge in C/m². The first step measures regular current from the projected state,
 and the next step uses BDF2 if its ratio is eligible. Fixed steps use `step` in seconds.
+If fixed-step Newton fails to converge and detects a weakly coupled island, the driver
+retries the same step from the last accepted sample. It uses the island's summed flux
+and storage balance while checking every original physical row and the same step identities.
 The driver reports steps that fell back to BE because of their ratio in
 `diagnostics.ratioFallbacks` and the largest such ratio in `diagnostics.maxFallbackRatio`.
 Otherwise the driver compares a trial to two half steps, using the state and terminal currents.

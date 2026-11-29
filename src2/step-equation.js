@@ -3,7 +3,12 @@
 // At convergence audit Kirchhoff, conserved amounts, the individual stretch/process budgets
 // and flux cuts with precisely the same time weights. Current readback includes held box
 // storage and the terminal's Gauss/plate change. The equation owns reusable work arrays.
+// A stalled fixed step can retry with an equivalent island row. Its residual sums the
+// weighted storage increments and the net channel rates, cancelling internal transfers
+// before multiplying by the step length. The final audit still uses the physical rows.
 import { compileOperator } from './operator.js';
+import { islandBorder, islandsOf } from './linear-analysis.js';
+import { form } from './forms.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { levelFloor, pairResolution } from './row-floor.js';
@@ -109,6 +114,68 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       }
     }
     for (let r = 0; r < n; r++) F[r] += compensation[r];
+  }
+
+  function coefficients(ws) {
+    for (let j = 0; j < S.J.length; j++) bounds.J[j] = ws.coefJ[j] * (dynamic[j] ? h : 1);
+    bounds.M = ws.coefM;
+    bounds.b = a;
+    return bounds;
+  }
+
+  function islandEquation(ws) {
+    const islands = islandsOf(L, ws, new Set(), 1e-8);
+    if (!islands.length) return null;
+    const { transform, pins } = islandBorder(n, 0, islands);
+    const lift = list => list.map(st => ({ ...st, scatter: transform(st.scatter) }));
+    const J = lift(S.J), M = lift(S.M);
+    const bordered = compileOperator({ sizes: L.sizes, border: islands.length, J, M, fixed: pins });
+    const finalF = new Float64Array(bordered.size), finalScale = new Float64Array(bordered.size);
+    const finalSensitivity = new Float64Array(bordered.size);
+    const terms = islands.map(() => ({ channels: [], stores: [], J: [], M: [] }));
+    const member = new Int32Array(n).fill(-1);
+    islands.forEach(({ rows }, i) => { for (const r of rows) member[r] = i; });
+    for (const st of L.stores) if (member[st.row] >= 0) terms[member[st.row]].stores.push(st);
+    for (const channel of L.channels) {
+      if (channel.carries !== 'species') continue;
+      const sc = transform(form(channel.rows, channel.nu));
+      sc.slots.forEach((r, j) => { if (r >= n) terms[r - n].channels.push([channel, -sc.weights[j]]); });
+    }
+    function collect(list, part, weight) {
+      list.forEach(({ scatter }, j) => scatter.slots.forEach((r, k) => {
+        if (r >= n) terms[r - n][part].push([j, Math.abs(scatter.weights[k]) * weight(j)]);
+      }));
+    }
+    collect(J, 'J', j => S.normJ[j]);
+    collect(M, 'M', j => M[j].form.weights.reduce((sum, w) => sum + Math.abs(w), 0));
+    return {
+      size: bordered.size, F: finalF, scale: finalScale, sensitivity: finalSensitivity,
+      replaced: { rows: islands.map(({ pin }) => pin), F, scale, sensitivity },
+      rowName: r => r < n ? L.keys[r] : `the island of ${L.keys[islands[r - n].pin]}`,
+      bind: x => bordered.bind(coefficients(x.ws)),
+      check,
+      residual(x) {
+        residual(x);
+        finalF.set(F); finalScale.set(scale); finalSensitivity.set(sensitivity);
+        islands.forEach(({ pin, rows }, i) => {
+          const t = terms[i], row = n + i;
+          let gross = 0, response = 0;
+          acc.fill(0);
+          for (const st of t.stores) addTerm(acc, 1, amount[st.index], 0);
+          for (const r of rows) gross += storageGross[r];
+          for (const [c, w] of t.channels) {
+            const rate = c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot];
+            const low = c.slot < 0 ? 0 : x.uLo[c.slot];
+            addTerm(acc, h * w, rate, low);
+            gross += h * Math.abs(w * rate);
+          }
+          for (const [j, w] of t.J) response += h * w * Math.abs(x.ws.coefJ[j]);
+          for (const [j, w] of t.M) response += a * w * Math.abs(x.ws.coefM[j]);
+          finalF[pin] = finalScale[pin] = 0; finalSensitivity[pin] = 1;
+          finalF[row] = acc[0] + acc[1]; finalScale[row] = gross; finalSensitivity[row] = response;
+        });
+      },
+    };
   }
 
   function check(x, correction) {
@@ -289,7 +356,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     F, scale, sensitivity, current, displacement, supply,
     get currentFloor() { return currentFloor; },
     get currentResolution() { return currentResolution; },
-    residual, check,
+    residual, check, islandEquation,
     use(before, older, dt, last) {
       old = before;
       h = dt;
@@ -299,11 +366,6 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       if (older) changes(older, old, previousAmount, previousPlate);
       else { previousAmount.fill(0); previousPlate.fill(0); }
     },
-    bind({ ws }) {
-      for (let j = 0; j < S.J.length; j++) bounds.J[j] = ws.coefJ[j] * (dynamic[j] ? h : 1);
-      bounds.M = ws.coefM;
-      bounds.b = a;
-      return plan.bind(bounds);
-    },
+    bind: x => plan.bind(coefficients(x.ws)),
   };
 }

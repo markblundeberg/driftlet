@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { advance } from '../src2/advance.js';
 import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
+import { stability } from '../src2/stability.js';
 import { solution } from '../src2/readout.js';
 import { EPS0, FARADAY } from '../src2/constants.js';
 import { diode, isomers, salt } from './slice-fixtures.js';
+import { mos } from './stability-fixtures.js';
 
 const voltage = (right, left = 0) => ({ V: { left, right } });
 const zero = voltage(0);
@@ -16,6 +18,34 @@ const accept = (r) => {
 const rest = (m) => accept(advance(m, null, zero, { t1: 0 }));
 const saltCell = () => compile(salt({ V: 0, grid: { hmin: 1e-9, hmax: 20e-9 } }));
 const qRight = (m, s) => solution(m, s).terminals.right.charge;
+
+test('a fixed MOS startup step resolves the weak inversion-layer decay', () => {
+  const model = compile(mos(0.8)), steady = accept(solve(model, null));
+  const spectrum = stability(model, steady, { modes: 2 });
+  assert.ok(spectrum.ok, spectrum.reason);
+  const [mode] = spectrum.modes;
+  assert.ok(mode.left && !mode.left.constrained);
+  const S = solution(model, steady).workspace.S;
+  const amplitude = state => solution(model, state).workspace.S.reduce((sum, v, i) =>
+    sum + (mode.left.re[i] + mode.left.lo.re[i]) * (v - S[i]), 0);
+  const step = 0.94375;
+  // BDF2 without previous history starts with BE. On a sufficiently small
+  // kick along one mode, its amplification is 1/(1−hλ).
+  for (const kick of [1e-7, 1e-9]) {
+    const start = { ...steady, u: steady.u.slice(), uLo: steady.uLo.slice() };
+    for (let i = 0; i < model.layout.n; i++) {
+      start.uLo[i] += kick * (mode.profile.slots.re[i] + mode.profile.lo.re[i]);
+    }
+    const r = advance(model, start, steady.controls, { t1: step, step, stepTol: 1e-13 });
+    assert.ok(r.ok, r.reason);
+    assert.equal(r.diagnostics.accepted, 1);
+    assert.equal(r.diagnostics.be, 1);
+    assert.equal(r.diagnostics.rejected, 0);
+    const got = amplitude(r.state) / amplitude(start);
+    const expected = 1 / (1 - step * mode.lambda.re);
+    assert.ok(Math.abs(got - expected) < 2e-6, `BE amplification ${got}, expected ${expected}`);
+  }
+});
 
 test('default adaptive sampling sees a smooth pulse hidden from the whole-interval trial', () => {
   const m = saltCell(), start = rest(m), t1 = 3.5e-6;
