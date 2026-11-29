@@ -808,6 +808,14 @@ export function bounded(model, result, controls, options = {}) {
   if (!refined.ok) {
     return { ...result, diagnostics: { ...result.diagnostics, unbounded: `${first}; and Newton from it on island rows refused: ${refined.reason}`, refinement: { from: first, refused: refined.reason } } };
   }
+  // A refinement that took no step measured the first state's accurate correction below RESOLVED
+  // of stepTol: the first state is within that, and is kept as it was (its polish would move it by
+  // rounding), now with its bound.
+  if (refined.diagnostics.iterations === 0 && !refined.diagnostics.unbounded) {
+    const { unbounded: _u, ...d } = result.diagnostics;
+    return { ...result, state: { ...result.state, errorBound: refined.state.errorBound },
+      diagnostics: { ...d, refinement: { from: first, measured: refined.diagnostics.lastCorrection, iterations: 0, rows: refined.diagnostics.finish.rows } } };
+  }
   // the policy's record (its route, ramp, retries) with the judged state's own: its worst row,
   // correction, finish and identities; the first run's finish under refinement
   const { worst, lastCorrection, finish, identities, unbounded, unchecked, ...work } = refined.diagnostics;
