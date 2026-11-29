@@ -8,7 +8,7 @@
 // factorPencil retries the same pencil with other exchange budgets if a probe or
 // factor fails. Different promotions can leave an ideal face's zero diagonal exposed.
 import { evaluate, workspace } from './assemble.js';
-import { floors } from './steady.js';
+import { floors } from './row-floor.js';
 import { form } from './forms.js';
 
 // Islands: sets of balance rows coupled strongly among themselves and only weakly to the rest (a

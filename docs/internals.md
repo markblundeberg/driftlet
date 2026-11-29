@@ -99,6 +99,15 @@ Ideal species ties at interior faces still use flux multipliers. A smooth diode 
 full time order in face flux at a fixed observation time. The first step uses BE and its
 multiplier and displacement readouts have first-order accuracy there.
 
+### Steady solve on the slice
+
+`solve` tries the supplied state, then a cold start, then a voltage ramp from equilibrium.
+If the ramp stalls with weakly coupled balance rows, it retries from the last certified
+point with the same island row transformation used by impedance. The summed right-hand
+side uses only channels with a net transfer across the island boundary. This resolves
+the floating level even when the internal balance rows span many more digits than its
+leaks. The Newton damping, physical row tolerances and final identities still apply.
+
 ### Linear stability on the slice
 
 Call `stability(model, state, { modes, shifts, dimension })` from `src2/stability.js` after
