@@ -5,7 +5,9 @@
 // can feed src2 the same scenarios as 1.26.0 and see a refusal where the slice ends.
 //
 // The subset: species with z (and cRef); materials with a finite ε > 0, ideal statistics, and
-// per species D, mu0, cRef; regions with a material, length, numeric fixedCharge (C/m³), numeric
+// per species D, mu0, cRef, or a conductor ({ conductor: { species, conductivity } }: one carrier,
+// ohmic, no ε, μ° or cRef, φ undefined inside; its regions one cell, with no c0, fixed charge or
+// grid; its contact holds its carrier, with no φ law, 1.x's phi: 'bulk' accepted); regions with a material, length, numeric fixedCharge (C/m³), numeric
 // c0 (mol/m³) and grid options; faces between regions (interfaces: an array by position, or an
 // object keyed 'A|B' by the two regions' names, read left to right; each face's normalised name
 // is that key) with the default links ('equilibrium' or
@@ -205,6 +207,21 @@ export function normalize(def) {
   for (const [name, mat] of Object.entries(def.materials)) {
     const path = `materials.${name}`;
     need(isObject(mat), `${path} must be an object`);
+    if (mat.conductor !== undefined) {
+      // a conductor: one carrier at a conductivity, no ε, μ° or cRef, φ undefined inside (1.x's)
+      fields(mat, path, ['conductor', 'T'], ['statistics']);
+      if (mat.T !== undefined) positive(mat.T, `${path}.T (the temperature its data are for, K)`);
+      need(isObject(mat.conductor), `${path}.conductor must be { species, conductivity }`);
+      fields(mat.conductor, `${path}.conductor`, ['species', 'conductivity']);
+      need(speciesIndex.has(mat.conductor.species), `${path}.conductor.species: unknown species ${shown(mat.conductor.species)}`);
+      const i = speciesIndex.get(mat.conductor.species);
+      need(species[i].z !== 0, `${path}.conductor.species: '${mat.conductor.species}' is neutral; a conductor carries charge`);
+      const present = new Uint8Array(n), D = new Float64Array(n), mu0 = new Float64Array(n), cRef = new Float64Array(n).fill(NaN);
+      present[i] = 1;
+      materialIndex.set(name, materials.length);
+      materials.push({ name, epsr: 0, present, D, mu0, cRef, conductor: { species: i, sigma: positive(mat.conductor.conductivity, `${path}.conductor.conductivity (S/m)`) } });
+      continue;
+    }
     fields(mat, path, ['epsr', 'species', 'T', 'mu0T'], ['conductor', 'statistics']);
     // (the temperatures its data and its μ° are for: 1.x only warns where they differ from the
     // device's, which the slice doesn't, but a bad value is refused as there)
@@ -243,6 +260,11 @@ export function normalize(def) {
     need(materialIndex.has(reg.material), `${path}.material: unknown material ${shown(reg.material)}`);
     const m = materialIndex.get(reg.material), mat = materials[m];
     const length = positive(reg.length, `${path}.length`);
+    if (mat.conductor) {
+      // (nothing is stored inside, so its carrier's level is linear across it: one cell, as 1.x)
+      for (const k of ['fixedCharge', 'c0', 'grid']) need(reg[k] === undefined, `${path}.${k}: a conductor region takes none (its carrier's level is linear across it, one cell)`);
+      return { name: reg.name ?? `region ${r}`, material: m, length, fixedCharge: 0, c0: new Float64Array(n).fill(NaN), cells: [length], conductor: true };
+    }
     need(reg.fixedCharge === undefined || typeof reg.fixedCharge === 'number', `${path}.fixedCharge: a profile is not in the 2.0 slice`);
     const fixedCharge = reg.fixedCharge === undefined ? 0 : finite(reg.fixedCharge, `${path}.fixedCharge`);
     const c0 = new Float64Array(n).fill(NaN);
@@ -286,6 +308,7 @@ export function normalize(def) {
     need(isObject(idef), `${path} must be an object`);
     fields(idef, path, ['phi', 'dipole', 'step', 'species', 'planes', 'gaps'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface', 'zeroCharge']);
     const matL = materials[regions[f].material], matR = materials[regions[f + 1].material];
+    need(!matL.conductor && !matR.conductor, `${path}: a face beside a conductor is not built yet`);
     const phi = idef.phi === undefined ? 'pinned' : idef.phi;
     need(phi === 'pinned' || (isObject(phi) && phi.type === 'pinned' && Object.keys(phi).length === 1),
       `${path}.phi: only 'pinned' is in the 2.0 slice`);
@@ -379,6 +402,15 @@ export function normalize(def) {
     const connected = links.some((l) => l.type !== 'blocked');
     need(terminal === null || links[terminal].type !== 'blocked', `${path}.terminal: '${species[terminal]?.name}' is blocked at this contact; a terminal is a species it connects`);
     need(cdef.zeroCharge === undefined || cdef.phi !== undefined, `${path}.zeroCharge: only a capacitive or pinned φ law takes an alignment`);
+    if (mat.conductor) {
+      // a conductor has no φ: its contact holds its carrier's level alone ('bulk', 1.x's spelling, or none)
+      const p = typeof cdef.phi === 'string' ? cdef.phi : cdef.phi?.type;
+      need(cdef.phi === undefined || p === 'bulk', `${path}.phi: a conductor has no φ to hold; give 'bulk' (1.x's spelling) or none`);
+      need(cdef.zeroCharge === undefined, `${path}.zeroCharge: a conductor's contact has no φ law to align`);
+      need(links.some((l, i) => l.type !== 'blocked' && i === mat.conductor.species), `${path}.species: a conductor's contact holds its carrier, '${species[mat.conductor.species].name}', in equilibrium`);
+      contacts[side] = { side, drive, V, I, R, terminal, links, phi: { type: 'none' } };
+      continue;
+    }
     need(cdef.phi !== undefined || !connected, `${path}.phi: a contact with connected species needs an explicit φ law ('bulk', 'neutral', capacitive or pinned)`);
     const raw = cdef.phi === undefined ? { type: 'neutral' } : typeof cdef.phi === 'string' ? { type: cdef.phi } : cdef.phi;
     need(isObject(raw) && ['bulk', 'neutral', 'pinned', 'capacitive'].includes(raw.type), `${path}.phi.type must be one of bulk, neutral, pinned, capacitive`);

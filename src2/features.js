@@ -99,12 +99,19 @@ const affine = (terms, constant = 0, drive = [], refs = []) => ({ terms, constan
 const activity = (storeId) => ({ activities: [[storeId, 1]] });
 
 // A region's material: φ̂ and each present species' η at every node, the species' stored amounts
-// (with their charge in Gauss) and the fixed charge. The store's input is the species' activity
+// (with their charge in Gauss) and the fixed charge. A conductor's: its carrier's η at each node,
+// nothing stored, no φ̂ (its segments ohmic, its charge only at a charged face). The store's input is the species' activity
 // input, ζ = η − zφ̂ − μ°/RT, built here and only here.
 function material(spec, r) {
   const { grid, regions, materials, species, RT } = spec;
   const reg = regions[r], mat = materials[reg.material];
   const unknowns = [], stores = [];
+  if (mat.conductor) {
+    // a conductor: its carrier's level at each node, nothing stored, no φ̂ (φ undefined inside)
+    const i = mat.conductor.species;
+    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) unknowns.push({ key: key.eta(g, i), block: `n${g}`, kind: 'level', species: i, node: g, gauge: species[i].z, chem: i });
+    return { id: `region:${r}`, unknowns, channels: [], stores, holds: [], ties: [] };
+  }
   for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
     const block = `n${g}`, vol = grid.vol[g];
     unknowns.push({ key: key.phi(g), block, kind: 'phi', node: g, gauge: 1 });
@@ -130,6 +137,18 @@ function material(spec, r) {
 function segments(spec, r) {
   const { grid, regions, materials, species, RT } = spec;
   const mat = materials[regions[r].material];
+  if (mat.conductor) {
+    // ohmic: its carrier's flux N = σ·(μ̄_L − μ̄_R)/(z²F²h), in RT units g·(η_L − η_R), g = σRT/(z²F²h)
+    const i = mat.conductor.species, z = species[i].z, channels = [];
+    for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
+      const h = grid.segLength[g];
+      channels.push({
+        id: `ohm@${g}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(g, i), -1], [key.eta(g + 1, i), 1]], support: [[g, h / 2], [g + 1, h / 2]],
+        law: linear, params: [(mat.conductor.sigma * RT) / (z * z * FARADAY * FARADAY * h)], inputs: [affine([[key.eta(g, i), 1], [key.eta(g + 1, i), -1]])],
+      });
+    }
+    return { id: `segments:${r}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
+  }
   const epsHat = (mat.epsr * EPS0 * RT) / (FARADAY * FARADAY); // ε·RT/F²: D/F per unit Δφ̂·m
   const channels = [];
   for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
@@ -202,7 +221,7 @@ function contact(spec, side) {
       level: sp.z === 0 ? affine([], link.mu / RT, [], [[i, 1]]) : affine([], (sp.z * link.offset) / VT, [[side, sp.z]], [[i, 1]]),
     });
   });
-  const phi = c.phi;
+  const phi = c.phi; // ('none' at a conductor: it has no φ to hold)
   if (phi.type === 'pinned') holds.push({ key: key.phi(g), terminal: side, level: affine([], -phi.zeroCharge / VT, [[side, 1]]) });
   else if (phi.type === 'bulk') holds.push({ key: key.phi(g), terminal: side, neutral: true });
   else if (phi.type === 'capacitive') {
