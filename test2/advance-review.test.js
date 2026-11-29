@@ -29,21 +29,30 @@ test('a fixed MOS startup step resolves the weak inversion-layer decay', () => {
   const amplitude = state => solution(model, state).workspace.S.reduce((sum, v, i) =>
     sum + (mode.left.re[i] + mode.left.lo.re[i]) * (v - S[i]), 0);
   const step = 0.94375;
-  // BDF2 without previous history starts with BE. On a sufficiently small
-  // kick along one mode, its amplification is 1/(1−hλ).
-  for (const kick of [1e-7, 1e-9]) {
+  // The measurement's floor: the amplitude the same step leaves from the unkicked state (its
+  // Newton's own round-off). At a 1e-9 kick it is 1.2e-6 (shared ties) to 2.1e-6 (multipliers) of
+  // the kick's amplitude, and the amplification scatters by as much either way.
+  const kicked = (kick) => {
     const start = { ...steady, u: steady.u.slice(), uLo: steady.uLo.slice() };
     for (let i = 0; i < model.layout.n; i++) {
       start.uLo[i] += kick * (mode.profile.slots.re[i] + mode.profile.lo.re[i]);
     }
-    const r = advance(model, start, steady.controls, { t1: step, step, stepTol: 1e-13 });
+    return { start, r: advance(model, start, steady.controls, { t1: step, step, stepTol: 1e-13 }) };
+  };
+  const still = kicked(0).r;
+  assert.ok(still.ok, still.reason);
+  const floor = Math.abs(amplitude(still.state));
+  // BDF2 without previous history starts with BE. On a sufficiently small
+  // kick along one mode, its amplification is 1/(1−hλ).
+  for (const kick of [1e-7, 1e-9]) {
+    const { start, r } = kicked(kick);
     assert.ok(r.ok, r.reason);
     assert.equal(r.diagnostics.accepted, 1);
     assert.equal(r.diagnostics.be, 1);
     assert.equal(r.diagnostics.rejected, 0);
     const got = amplitude(r.state) / amplitude(start);
-    const expected = 1 / (1 - step * mode.lambda.re);
-    assert.ok(Math.abs(got - expected) < 2e-6, `BE amplification ${got}, expected ${expected}`);
+    const expected = 1 / (1 - step * mode.lambda.re), resolution = 3 * floor / Math.abs(amplitude(start));
+    assert.ok(Math.abs(got - expected) < 2e-6 + resolution, `BE amplification ${got}, expected ${expected} (resolution ${resolution})`);
   }
 });
 

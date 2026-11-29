@@ -100,9 +100,13 @@ with the step's own storage change (`state.ties`), which is what the multiplier 
 
 Without external work, BE dissipates the slice's convex free energy, including the electric
 field and the plate energy. BDF2 can increase ordinary free energy on an individual step.
-Ideal species ties at interior faces still use flux multipliers. A smooth diode ramp recovers
-full time order in face flux at a fixed observation time. The first step uses BE and its
-multiplier and displacement readouts have first-order accuracy there.
+An interior face's ties are shared by default (`compile(def, { ties })`, `src2/ties.js`): R's
+tied level, or φ̂ with the dipole, is L's unknown and the two sides' rows are summed, so the face
+is index 1 and has no multiplier; a tie another law reads, or one of several species, stays a
+multiplier, named in `model.keptTies`. `ties: 'multipliers'` keeps the 1.x structure for a
+release cycle as the twin to check against. A smooth diode ramp recovers full time order in face
+flux at a fixed observation time either way. The first step uses BE and its face flux and
+displacement readouts have first-order accuracy there.
 
 ### Steady solve on the slice
 

@@ -1,6 +1,8 @@
-// Face ties, two ways (compile's options.ties; the prototype of the A0 face design, §4–§5).
+// Face ties, two ways (compile's options.ties; the A0 face design, §4–§5).
 //
-// 'multipliers' (the default): each tie is a multiplier slot in the face's own block, its row the
+// 'shared' (the default) is described below; 'multipliers' stays selectable for a release cycle,
+// the twin to check it against.
+// 'multipliers': each tie is a multiplier slot in the face's own block, its row the
 //   tie (η_R − η_L = 0 for an equilibrium link; φ̂_R − φ̂_L − dipole/V_T = 0 for a pinned φ), its
 //   channel moving the flux (or D) between the two edge nodes' balance (or Gauss) rows.
 // 'grouped': the same records, with node L, the face's own unknowns and node R in one interface
@@ -9,7 +11,8 @@
 //   (a level as it is; φ̂_R as φ̂_L + dipole/V_T), so every input that read R's reads L's, every
 //   endpoint and store on R's row writes L's (the two sides' rows summed into one), and the
 //   multiplier, its channel and its tie are gone. The flux, or D, is read back from either side's
-//   completed balance (tieReadback): steady states only.
+//   completed balance (tieReader): at a steady state its channels and Gauss charges, over a step
+//   with the step's storage change too (step-equation.js; solution().faces reports both).
 //
 // shareTies(records, spec) → { records, ties, kept }
 //   ties: per identified tie { face, kind: 'level' | 'phi', species, keep, alias, offset, sides:

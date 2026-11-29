@@ -215,12 +215,17 @@ test('steady Newton reaches the long-held forward open base past the drive-ramp 
   assert.ok(ramp.ok, ramp.reason);
   const held = advance(model, ramp.state, controls, { t1: ramp.state.time + 1e9 });
   assert.ok(held.ok, held.reason);
+  // Where the ramp stalls (multipliers) its island retry ends the solve quadratically, the last
+  // correction 4e-15 RT; with the faces' ties shared it doesn't stall, and the plain rows converge
+  // linearly on the floating base (θ ≈ 0.7 an iteration), Newton stopping at a last correction of
+  // 7.6e-9 RT with the base 1.6e-8 RT from the hold: the stop's own error, δθ/(1 − θ) ≲ 3δ.
+  const tolerance = 1e-8 + 3 * fixed.diagnostics.lastCorrection;
   const { u, uLo } = fixed.state;
   for (let k = 0; k < model.layout.n; k++) {
     const kind = model.layout.kind[k];
     if (kind === 'phi' || kind === 'level') {
       const delta = (u[k] - held.state.u[k]) + (uLo[k] - held.state.uLo[k]);
-      assert.ok(Math.abs(delta) < 1e-8, `${model.layout.keys[k]} differs by ${delta} RT`);
+      assert.ok(Math.abs(delta) < tolerance, `${model.layout.keys[k]} differs by ${delta} RT (tolerance ${tolerance})`);
     }
   }
 });

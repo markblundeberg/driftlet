@@ -1,4 +1,6 @@
-// The steady solve: damped Newton on the bound operator. newton(model, start, controls, options)
+// The steady solve: damped Newton on the bound operator. A face's tie is whatever compile made it
+// (ties.js): a shared tie is no unknown and no row of its own, a kept one a multiplier; Newton
+// sees an ordinary layout either way. newton(model, start, controls, options)
 // → { ok: true, state, diagnostics } | { ok: false, reason, diagnostics }; it never returns an
 // unconverged state as a solution.
 //

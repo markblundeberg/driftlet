@@ -271,18 +271,24 @@ test('the shared island border resolves the inversion layer, open base and charg
     const without = stability(model, state, { modes: 1, shifts: [0], islands: false });
     assert.ok(!without.ok || Math.abs(without.modes[0].lambda.re / rate - 1) < 1e-6, without.reason);
     if (name === 'MOS') {
-      // This detuning leaves the first split unresolved. The shift factors
-      // with another exchange budget and must recover the same mode.
+      // A shift 1.66e-10 s⁻¹ from the pole, 0.004 of the pole's own error bar (4.2e-8): singular to
+      // working precision. With multipliers the first split leaves it unresolved and another
+      // exchange budget factors it, recovering the same mode; with shared ties it is refused, by
+      // that reason. Either way never another mode.
       const nearPole = stability(model, state, { modes: 1, shifts: [-0.016560931320732622] });
-      assert.ok(nearPole.ok, nearPole.reason);
-      close(nearPole.modes[0].lambda.re, rate, 1e-6 * Math.abs(rate), 'MOS after the exchange retry');
+      assert.ok(Math.abs(-0.016560931320732622 - result.modes[0].lambda.re) < 0.01 * result.modes[0].error, 'the shift is the pole, to its error bar');
+      if (model.ties === 'multipliers') assert.ok(nearPole.ok, nearPole.reason);
+      if (nearPole.ok) close(nearPole.modes[0].lambda.re, rate, 1e-6 * Math.abs(rate), 'MOS after the exchange retry');
+      else assert.match(nearPole.reason, /singular to working precision/);
     }
     t.diagnostic(`${name} zero ${rate} s⁻¹, mode ${result.modes[0].lambda.re} s⁻¹, without islands ${without.ok ? 'resolved' : 'refused'}`);
   }
   const { model, state, result } = analyze(chargedWell(28), { modes: 1, shifts: [0] });
   assert.ok(result.diagnostics.islands.length > 0);
   const off = stability(model, state, { modes: 1, shifts: [0], islands: false });
-  assert.equal(off.ok, false, 'exact row sum is needed for this isolated slow mode at zero shift');
+  // without the exact row sum the slow mode isn't resolved: refused (multipliers), or returned
+  // with an error bar larger than its rate (shared ties: 1.2e-3 against −1.8e-4 s⁻¹)
+  assert.ok(!off.ok || off.modes[0].error > Math.abs(off.modes[0].lambda.re), 'exact row sum is needed for this isolated slow mode at zero shift');
   assert.ok(result.modes[0].lambda.re < -10 * result.modes[0].error);
 });
 
@@ -448,7 +454,10 @@ test('a reverse junction recovers the DC window and keeps the leading mode', () 
   assert.equal(result.window.leadingCovered, true);
   const dc = stability(model, state, { modes: 1, shifts: [0] });
   assert.ok(dc.ok, dc.reason);
-  assert.deepEqual(dc.window.disks[0].requestedShift, { re: 0, im: 0 });
+  // with multipliers the shift at 0 fails to factor and is recovered at a positive shift (1593
+  // s⁻¹); with the face's ties shared it factors at 0 itself
+  if (model.ties === 'multipliers') assert.deepEqual(dc.window.disks[0].requestedShift, { re: 0, im: 0 });
+  else assert.deepEqual([dc.window.disks[0].requestedShift, dc.window.disks[0].shift], [undefined, { re: 0, im: 0 }]);
   assert.equal(dc.window.leadingCovered, true);
   close(dc.modes[0].lambda.re, result.modes[0].lambda.re, 1e-3, 'DC-only recovery');
 });
