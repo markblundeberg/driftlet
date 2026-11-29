@@ -73,35 +73,70 @@ test('salt cell between blocking plates: linear PNP (Macdonald) behind two Stern
   }
 });
 
-test('diode forward: the DC limit dI/dV, and the diffusion admittance θ·coth θ of each short side (its long-diode limit above D/W²)', () => {
-  // pn at 0.6 V, 1e16 cm⁻³ each side, no recombination: each minority carrier diffuses across its
-  // quasi-neutral side, W = L − W_dep/2 (the depletion approximation), to an ohmic contact. Linear
+test('diode forward: the DC limit dI/dV, and the diffusion admittance θ·coth θ of each short side, the junction\'s own loss measured apart', () => {
+  // pn at 0.5 V, 1e16 cm⁻³ each side, no recombination: each minority carrier diffuses across its
+  // quasi-neutral side, W = L − W_dep/2 (the depletion approximation), to an ohmic contact; linear
   // diffusion with δp(W) = 0 gives the side's admittance G_k·θ coth θ, θ = W·√(iω/D_k), G_k = J_k/V_T
-  // (each carrier's current from its own hold's readback); above ω ~ D/W² coth θ → 1, Re ∝ √ω: the
-  // long diode with infinite lifetime. The junction's admittance is 1/(Z − R_s), R_s the bulks'
-  // series resistance (Re Z at 1e11 rad/s, where the depletion capacitance shorts the junction),
-  // and the depletion capacitance is lossless, so Re Y_j is the diffusion part alone. Its shape,
-  // Re Y_j(ω)/Re Y_j(0), against the closed form's, 1e8 … 1e10 rad/s, to 2% (measured within 0.8%:
-  // the depletion edge's own width, high injection at 0.5%).
-  const Va = 0.6, N = fx.perCm3(1e16), L = 2e-6, RT = R * fx.T300, VT = RT / F;
-  const { model, state } = steady(fx.diode({ Va }));
-  const sup = Object.fromEntries(solution(model, state).supply.filter((s) => s.terminal === 'left').map((s) => [s.key, s.value]));
+  // (each carrier's current from its own hold's readback), its long-diode limit Re ∝ √ω above D/W².
+  // The junction's admittance is 1/(Z − R_s) (R_s the bulks', Re Z at 1e11 rad/s). The depletion
+  // capacitance isn't lossless: the space-charge region's own carriers give it a conductance
+  // ∝ ω²·C_j², measured at 0 V where diffusion is negligible (4.7e-10·ω²C_j², and 4.6e-10 at −0.5 V)
+  // and taken off. Against the closed form, the shape Re Y(ω)/Re Y(0) from 1e8 to 1e10 rad/s
+  // within 2% (measured within 1.1%). What the closed form leaves out shows on either side: without
+  // that loss taken off, +26% at 1e10 rad/s; at 0.6 V and up, the injection the low-injection form
+  // ignores (p/N 5e-3), −4% and growing. (The test this replaces checked 0.6 V, where the two
+  // errors cancel to 0.8%: the cold review's find.)
+  const N = fx.perCm3(1e16), L = 2e-6, RT = R * fx.T300, VT = RT / F;
+  const omegas = [0, 1e8, 3e8, 1e9, 3e9, 1e10, 1e11];
+  const junction = (Va) => {
+    const { model, state } = steady(fx.diode({ Va }));
+    const r = Z(model, state, omegas, { terminals: ['left'] });
+    const Yj = omegas.map((_, q) => c.div([1, 0], [r.Z.re[q] - r.Z.re[6], r.Z.im[q]]));
+    return { model, state, r, Yj, Cj: Yj[1][1] / 1e8 };
+  };
+  const rest = junction(0), loss = (w, Cj) => (rest.Yj[5][0] / (rest.Cj * rest.Cj)) * (w / 1e10) * (w / 1e10) * Cj * Cj;
+  for (const q of [1, 3, 5]) assert.ok(Math.abs(rest.Yj[q][0] / (rest.Yj[5][0] * (omegas[q] / 1e10) ** 2) - 1) < 0.02, `the loss at 0 V goes as ω²: ω ${omegas[q]}`);
+  const Va = 0.5, d = junction(Va);
+  assert.ok(Math.abs(d.r.Z.re[0] * dIdV(d.model, d.state, 'left') - 1) < 1e-8, 'the DC limit');
+  const sup = Object.fromEntries(solution(d.model, d.state).supply.filter((x) => x.terminal === 'left').map((x) => [x.key, x.value]));
   const Gn = (-F * sup['eta@0:0']) / VT, Gp = (F * sup['eta@0:1']) / VT;
   assert.ok(Math.abs(Gn / Gp / (fx.si.Dn / fx.si.Dp) - 1) < 1e-9, 'J_n/J_p = D_n/D_p, the two sides equal');
   const vbi = VT * Math.log((N * N) / fx.ni2()), W = L - Math.sqrt(((2 * 11.7 * EPS0 * (vbi - Va)) / F) * (2 / N)) / 2;
-  const omegas = [0, 1e8, 3e8, 1e9, 3e9, 1e10, 1e11];
-  const r = Z(model, state, omegas, { terminals: ['left'] });
-  assert.ok(Math.abs(r.Z.re[0] * dIdV(model, state, 'left') - 1) < 1e-8, 'the DC limit');
-  const Rs = r.Z.re[6], Yj = (q) => c.div([1, 0], [r.Z.re[q] - Rs, r.Z.im[q]]);
   const side = (Wk, D, w) => (w === 0 ? [1, 0] : c.mul(c.mul([Wk, 0], c.sqrt([0, w / D])), c.coth(c.mul([Wk, 0], c.sqrt([0, w / D])))));
   const Yd = (w) => c.add(c.mul([Gn, 0], side(W, fx.si.Dn, w)), c.mul([Gp, 0], side(W, fx.si.Dp, w)));
   for (let q = 1; q <= 5; q++) {
-    const got = Yj(q)[0] / Yj(0)[0], want = Yd(omegas[q])[0] / Yd(0)[0];
+    const got = (d.Yj[q][0] - loss(omegas[q], d.Cj)) / d.Yj[0][0], want = Yd(omegas[q])[0] / Yd(0)[0];
     assert.ok(Math.abs(got / want - 1) < 2e-2, `ω ${omegas[q]}: Re Y_j rises ×${got}, θ coth θ ×${want}`);
   }
-  // the long-diode regime: at 1e10, θ_n = 2.25(1 + i), coth θ within 1% of 1, Re Y ∝ √ω
-  const longDiode = Gn * W * Math.sqrt(1e10 / (2 * fx.si.Dn)) + Gp * W * Math.sqrt(1e10 / (2 * fx.si.Dp));
-  assert.ok(Math.abs(Yd(1e10)[0] / longDiode - 1) < 2e-2, 'the closed form is the long diode there');
+  // the loss is what made the difference: without it, 26% at 1e10
+  assert.ok(d.Yj[5][0] / d.Yj[0][0] / (Yd(1e10)[0] / Yd(0)[0]) - 1 > 0.2, 'the junction\'s own loss, uncorrected');
+});
+
+test('the diffusion admittance where nothing has to be subtracted: a trace cation between two Stern electrodes, G·u·coth u', () => {
+  // The cold review's closed form (its warburg.mjs): T⁺ (1 µM in 100 mM NaCl, λ_D 0.96 nm in a 10 µm
+  // gap) held at both Stern electrodes, which block Na⁺ and Cl⁻. Below the cell's charging rate the
+  // bulk field is screened and T⁺ crosses by diffusion between two planes whose concentrations follow
+  // the electrodes, so Y_T = G_T·u·coth u, u = (L/2)·√(iω/D_T), G_T = F²D_T·c_T/(RT·L), c_T the bulk's
+  // in the steady state. Y_T = Y(with T⁺) − Y(the same cell, plates blocking). Exact at DC; within
+  // 1e-4 to ω = 10 rad/s, through the bend at ω ≈ 28 (O(λ_D/L) corrections, growing as λ_D√(ω/D)).
+  const T = 298.15, RT = R * T, VT = RT / F, L = 1e-5, c0 = 100, DT = 0.7e-9, cT = 1e-3;
+  const grid = { hmin: 1e-10, hmax: L / 100, ratio: 1.15 };
+  const cell = (withT) => {
+    const mat = { epsr: 78.4, species: { 'Na+': { D: 1e-9, mu0: 0, cRef: 1000 }, 'Cl-': { D: 1e-9, mu0: 0, cRef: 1000 }, ...(withT ? { 'T+': { D: DT, mu0: 0, cRef: 1000 } } : {}) } };
+    const el = (V) => (withT ? { V, terminal: 'T+', species: { 'T+': { type: 'equilibrium', offset: VT * Math.log(cT / 1000) } }, phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0 } : { V, phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0 });
+    return { T, species: [{ name: 'Na+', z: 1 }, { name: 'Cl-', z: -1 }, ...(withT ? [{ name: 'T+', z: 1 }] : [])], materials: { water: mat },
+      regions: [{ material: 'water', length: L, c0: { 'Na+': c0, 'Cl-': c0 + (withT ? cT : 0), ...(withT ? { 'T+': cT } : {}) }, grid }], contacts: { left: el(0), right: el(0) } };
+  };
+  const a = steady(cell(true)), b = steady(cell(false));
+  const sol = solution(a.model, a.state), mid = Math.floor(a.model.spec.grid.nNodes / 2);
+  const G = (F * F * DT * 1000 * Math.exp((sol.mu['T+'][mid] - F * sol.phi[mid]) / RT)) / (RT * L);
+  const omegas = [0, 0.1, 1, 3, 10];
+  const ya = Z(a.model, a.state, omegas), yb = Z(b.model, b.state, omegas);
+  omegas.forEach((w, q) => {
+    const yT = [ya.Y.re[q] - yb.Y.re[q], ya.Y.im[q] - yb.Y.im[q]], u = c.mul([L / 2, 0], c.sqrt([0, w / DT]));
+    const want = w === 0 ? [G, 0] : c.mul([G, 0], c.mul(u, c.coth(u)));
+    assert.ok(c.abs(c.sub(yT, want)) <= (w === 0 ? 1e-12 : 1e-4) * c.abs(want), `ω ${w}: Y_T ${yT} vs G·u·coth u ${want}`);
+  });
 });
 
 test('isomer cell: its dielectric at every ω; the chemistry, closed and neutral, is silent at the plates', () => {
