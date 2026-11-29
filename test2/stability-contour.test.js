@@ -9,7 +9,7 @@ import { brusselator, brusselatorWindow } from './branch-fixtures.js';
 // Leave the result assertions active when running these tests against the
 // predecessor, which had stability but no contour implementation.
 const { stability } = await import('../src2/stability.js');
-const { assessContour, phaseStep } = await import('../src2/stability-contour.js').catch(error => {
+const { appendPhase, assessContour, phaseStep } = await import('../src2/stability-contour.js').catch(error => {
   if (error.code !== 'ERR_MODULE_NOT_FOUND' || !error.url?.endsWith('/src2/stability-contour.js')) throw error;
   return {};
 });
@@ -159,4 +159,17 @@ test('a count in contradiction to a verified mode or complete decay is refused',
     assert.equal(contour.unstable, null);
     assert.match(contour.reason, /disagrees/);
   }
+});
+
+test('phase joins telescope endpoint errors across pivot permutations', () => {
+  const phase = { angle: 0, uncertainty: 0, absoluteAngle: 0, endpoint: 0 };
+  const wrap = v => v - Math.PI * Math.round(v / Math.PI);
+  for (let j = 0; j < 32; j++) {
+    // Exact change 1/4 rad. Beginning and ending approximations have
+    // opposite errors, and adjacent segments may reverse row parity.
+    const first = j / 4 + 0.1 + (j % 2) * Math.PI;
+    const last = (j + 1) / 4 - 0.1 + (j % 2) * Math.PI;
+    appendPhase(phase, { angle: last - first, beginPhase: wrap(first), endPhase: wrap(last), roundoff: 0 });
+  }
+  assert.ok(Math.abs(phase.angle + 0.1 - 8) < 1e-12);
 });
