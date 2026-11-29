@@ -13,6 +13,12 @@
 // terminal's supply (a species' flux into the device, a plate's charge) is that row's completed
 // balance, evaluated by the same assembler (assemble.js) and never an unknown.
 //
+// A face's tie reaches layout as compile made it (ties.js): shared (by default), R's unknown gone
+// and every input, endpoint and store that named it naming L's, so the two sides' rows are one
+// row, and nothing here is face-specific but an endpoint's offset in the affinity check
+// (affinityConstant, a φ̂ across a dipole); or kept as a multiplier (a slot whose row is its tie,
+// its channel an ideal link: the conjugacy check below).
+//
 // Derived, never declared (a record that declares them is refused): a store's charge per amount
 // (its row's gauge weight, or 1 for an amount of charge), a store's species (its row's), a
 // channel's join (a multiplier slot with no law is an ideal link), a channel's passivity (a

@@ -15,7 +15,8 @@
 //   stretches: solved balance rows joined by transfers (pure transport-connected endpoints
 //     collapsed). A held box is not in any: it is its terminal's reservoir;
 //   compartments: rows (balance or Gauss, solved or readback) joined by channels whose join is
-//     'equilibrium' (an ideal link: a face's tie): the sets whose level an ideal link makes one;
+//     'equilibrium' (an ideal link: a face's tie kept as a multiplier): the sets whose level an
+//     ideal link makes one (a shared tie has already made its two sides one row: ties.js);
 //   B: rows are the stretches, then one charge row per terminal (its charge Q_t: its plate stores
 //     and its boxes' Gauss readbacks); columns are every species channel that isn't a transfer
 //     (reactions, and exchanges: a channel with an endpoint on a held box, whose rate leaves its

@@ -8,6 +8,7 @@ export const ladders = {
   tangentRetry: 0, // branch's tangent: a refined solve that stalled, retried at other budgets
   advanceIsland: 0, // advance: a step retried with the island equation
   rampIsland: 0, // steady's ramp: a stall retried with island rows
+  newtonIsland: 0, // steady's Newton: a refused direction retried on island rows
   factors: 0, exchanges: 0, // every counted factor, and the slots it exchanged into the border
 };
 export const resetLadders = () => { for (const k of Object.keys(ladders)) ladders[k] = 0; };

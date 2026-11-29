@@ -1,6 +1,6 @@
 // Readouts of a state, in 1.x's units and node layout: solution(model, state) →
 // { x, region, phi (V), mu: { species: J/mol per node, NaN where absent }, terminals: { name:
-// { V, current, charge } }, supply, amounts, workspace }. Each is evaluated from the same channels
+// { V, current, charge } }, supply, amounts, faces, workspace }. Each is evaluated from the same channels
 // and stores as the residual (one assembly at the state). A held level is its hold's drive value;
 // a terminal's current is F·Σ z·(its held boxes' supplies), each supply the held box's completed
 // balance (its readback, ws.R: every channel at the box; at a steady state its storage doesn't
@@ -8,10 +8,16 @@
 // a stepped state includes the accepted time formula’s supply and displacement currents;
 // its charge is F·Q_t (C/m², its plate stores and its boxes' Gauss readbacks). supply lists each
 // hold's readback: { key, terminal, kind: 'supply' (mol/(m²·s)) | 'charge' (mol/m²), value };
-// amounts, each stretch's total (mol/m²).
+// amounts, each stretch's total (mol/m²); faces, each interior face's ties: { face, kind: 'flux'
+// (a linked species' flux from the face's left side to its right, mol/(m²·s)) | 'D' (the
+// displacement across a pinned φ, C/m²), species (its name, or null), value, by }, by 'multiplier'
+// (a tie kept as an unknown: its value), 'readback' (a shared tie at a steady or initial state:
+// a side's completed balance, ties.js) or 'step' (a shared tie at a stepped state: the accepted
+// step's reading, its balance with the step's storage change, as the terminal currents are).
 import { FARADAY } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
+import { tieReadback } from './ties.js';
 
 export function solution(model, state) {
   const L = model.layout, { spec } = model, { grid, species } = spec;
@@ -46,8 +52,24 @@ export function solution(model, state) {
     return { key: rb.key, terminal: model.terminals[rb.terminal].name, kind: rb.kind, value };
   });
   const terminals = Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: Vhat[k] * model.VT, current: current[k], ...state.terminals?.[t.name], charge: FARADAY * ws.Q[k] }]));
+  const faces = [];
+  for (const c of L.channels) {
+    const f = /^face:(\d+)$/.exec(c.record)?.[1];
+    if (f === undefined || c.slot < 0 || c.law) continue;
+    const value = state.u[c.slot] + state.uLo[c.slot], D = c.carries !== 'species';
+    faces.push({ face: +f, kind: D ? 'D' : 'flux', species: D ? null : species[L.species[c.rows[0]]].name, value: D ? FARADAY * value : value, by: 'multiplier' });
+  }
+  if (model.sharedTies?.length) {
+    const stepped = state.status === 'stepped' && state.ties?.length === model.sharedTies.length;
+    const read = stepped ? null : tieReadback(model, ws);
+    model.sharedTies.forEach((t, j) => {
+      const value = stepped ? state.ties[j] : read[j].value, D = t.kind === 'phi';
+      faces.push({ face: t.face, kind: D ? 'D' : 'flux', species: D ? null : species[t.species].name, value: D ? FARADAY * value : value, by: stepped ? 'step' : 'readback' });
+    });
+  }
+  faces.sort((a, b) => a.face - b.face || (a.kind === 'D' ? -1 : 0) - (b.kind === 'D' ? -1 : 0) || spec.species.findIndex((sp) => sp.name === a.species) - spec.species.findIndex((sp) => sp.name === b.species));
   return {
-    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply,
+    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces,
     amounts: stateFacts(L, model.facts, ws).amounts.slice(0, model.facts.ns), workspace: ws,
   };
 }

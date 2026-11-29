@@ -186,7 +186,9 @@ test('reflecting the stack or permuting species preserves the finite spectrum th
   const reference = analyze(equivalent[0], { modes: 4, shifts: [0] }).result.modes;
   for (const def of equivalent.slice(1)) {
     const { model, result } = analyze(def, { modes: 4, shifts: [0] });
-    assert.ok(model.layout.ties.length >= 3);
+    // (a tie kept as a multiplier: its constraint on each mode's profile; a shared tie holds by
+    // construction, R's unknown being L's)
+    assert.ok(model.layout.ties.length + model.sharedTies.length >= 3);
     for (let j = 0; j < reference.length; j++) {
       const { lambda, error } = result.modes[j], expected = reference[j];
       close(lambda.re, expected.lambda.re, 10 * (error + expected.error), 'mirror or permutation');
@@ -269,18 +271,24 @@ test('the shared island border resolves the inversion layer, open base and charg
     const without = stability(model, state, { modes: 1, shifts: [0], islands: false });
     assert.ok(!without.ok || Math.abs(without.modes[0].lambda.re / rate - 1) < 1e-6, without.reason);
     if (name === 'MOS') {
-      // This detuning leaves the first split unresolved. The shift factors
-      // with another exchange budget and must recover the same mode.
+      // A shift 1.66e-10 s⁻¹ from the pole, 0.004 of the pole's own error bar (4.2e-8): singular to
+      // working precision. With multipliers the first split leaves it unresolved and another
+      // exchange budget factors it, recovering the same mode; with shared ties it is refused, by
+      // that reason. Either way never another mode.
       const nearPole = stability(model, state, { modes: 1, shifts: [-0.016560931320732622] });
-      assert.ok(nearPole.ok, nearPole.reason);
-      close(nearPole.modes[0].lambda.re, rate, 1e-6 * Math.abs(rate), 'MOS after the exchange retry');
+      assert.ok(Math.abs(-0.016560931320732622 - result.modes[0].lambda.re) < 0.01 * result.modes[0].error, 'the shift is the pole, to its error bar');
+      if (model.ties === 'multipliers') assert.ok(nearPole.ok, nearPole.reason);
+      if (nearPole.ok) close(nearPole.modes[0].lambda.re, rate, 1e-6 * Math.abs(rate), 'MOS after the exchange retry');
+      else assert.match(nearPole.reason, /singular to working precision/);
     }
     t.diagnostic(`${name} zero ${rate} s⁻¹, mode ${result.modes[0].lambda.re} s⁻¹, without islands ${without.ok ? 'resolved' : 'refused'}`);
   }
   const { model, state, result } = analyze(chargedWell(28), { modes: 1, shifts: [0] });
   assert.ok(result.diagnostics.islands.length > 0);
   const off = stability(model, state, { modes: 1, shifts: [0], islands: false });
-  assert.equal(off.ok, false, 'exact row sum is needed for this isolated slow mode at zero shift');
+  // without the exact row sum the slow mode isn't resolved: refused (multipliers), or returned
+  // with an error bar larger than its rate (shared ties: 1.2e-3 against −1.8e-4 s⁻¹)
+  assert.ok(!off.ok || off.modes[0].error > Math.abs(off.modes[0].lambda.re), 'exact row sum is needed for this isolated slow mode at zero shift');
   assert.ok(result.modes[0].lambda.re < -10 * result.modes[0].error);
 });
 
@@ -291,10 +299,10 @@ test('strong ideal face exchange keeps the finite reaction and diffusion modes',
   for (const species of Object.values(single.materials.film.species)) species.D = D;
   const split = { ...single, regions: Array(2).fill({ ...single.regions[0], length: L / 2, grid: { minCells: N / 2 } }) };
   const { model, result } = analyze(split, { modes: 3, shifts: [0, 1e8] });
-  assert.equal(model.layout.ties.length, 3);
+  assert.equal(model.layout.ties.length + model.sharedTies.length, 3, 'φ̂ and both species tied at the face (multipliers or shared)');
   const [reaction, diffusion, both] = result.modes;
   const s = Math.sin(Math.PI / (2 * N)), d = -4 * D * (N / L) * (N / L) * s * s;
-  close(reaction.lambda.re, -2 * kf, 1e-12, 'reaction beside two index-2 ties');
+  close(reaction.lambda.re, -2 * kf, 1e-12, 'reaction beside the face\'s ties');
   close(diffusion.lambda.re, d, 1e-6, 'first diffusion mode');
   close(both.lambda.re, d - 2 * kf, 1e-6, 'closely spaced diffusion plus reaction mode');
   // At this much tighter separation a factor can refuse the first two
@@ -446,7 +454,10 @@ test('a reverse junction recovers the DC window and keeps the leading mode', () 
   assert.equal(result.window.leadingCovered, true);
   const dc = stability(model, state, { modes: 1, shifts: [0] });
   assert.ok(dc.ok, dc.reason);
-  assert.deepEqual(dc.window.disks[0].requestedShift, { re: 0, im: 0 });
+  // with multipliers the shift at 0 fails to factor and is recovered at a positive shift (1593
+  // s⁻¹); with the face's ties shared it factors at 0 itself
+  if (model.ties === 'multipliers') assert.deepEqual(dc.window.disks[0].requestedShift, { re: 0, im: 0 });
+  else assert.deepEqual([dc.window.disks[0].requestedShift, dc.window.disks[0].shift], [undefined, { re: 0, im: 0 }]);
   assert.equal(dc.window.leadingCovered, true);
   close(dc.modes[0].lambda.re, result.modes[0].lambda.re, 1e-3, 'DC-only recovery');
 });

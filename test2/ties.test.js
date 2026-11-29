@@ -7,6 +7,7 @@ import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { stability } from '../src2/stability.js';
 import { impedance } from '../src2/impedance.js';
+import { advance } from '../src2/advance.js';
 import { solution } from '../src2/readout.js';
 import { evaluate, workspace } from '../src2/assemble.js';
 import { tieReadback } from '../src2/ties.js';
@@ -41,6 +42,28 @@ test('the flux and D read back from either side as exactly as the multiplier hel
   }
 });
 
+test('solution().faces: each face\'s flux and D, the multiplier\'s value or the readback, steady and over a step', () => {
+  // a step's shared reading is a side's balance with the step's own storage change (BE, then
+  // BDF2): what the multiplier holds, to the step's Newton tolerance
+  const [a, b] = both(fx.diode({ Va: 0.3 }));
+  const fa = solution(a.m, a.s).faces, fb = solution(b.m, b.s).faces;
+  assert.deepEqual(fa.map((f) => [f.face, f.kind, f.species, f.by]), [[0, 'D', null, 'multiplier'], [0, 'flux', 'e-', 'multiplier'], [0, 'flux', 'h+', 'multiplier']]);
+  assert.deepEqual(fb.map((f) => f.by), ['readback', 'readback', 'readback']);
+  fa.forEach((f, j) => near(fb[j].value, f.value, 1e-12, `steady ${f.kind} ${f.species ?? ''}`));
+  const drive = (t) => ({ V: { left: 0.3 + 1e8 * t, right: 0 } });
+  let sa = a.s, sb = b.s;
+  for (const t1 of [1e-10, 2e-10, 3e-10]) {
+    const ra = advance(a.m, sa, drive, { t1, step: 1e-10 }), rb = advance(b.m, sb, drive, { t1, step: 1e-10 });
+    assert.ok(ra.ok && rb.ok, ra.reason ?? rb.reason);
+    sa = ra.state; sb = rb.state;
+    const ga = solution(a.m, sa).faces, gb = solution(b.m, sb).faces;
+    assert.deepEqual(gb.map((f) => f.by), ['step', 'step', 'step']);
+    // (the fluxes move 20–98% a step here, and a side's channels alone, the steady formula, read
+    // them 7% off; the step's reading agrees with the multiplier to 4e-14)
+    ga.forEach((f, j) => near(gb[j].value, f.value, 1e-12, `${t1} s: ${f.kind} ${f.species ?? ''}`));
+  }
+});
+
 test('shared ties keep the leading modes and the admittance (diode, MOS, open-base npn)', () => {
   for (const [name, def, terminal] of [['diode', fx.diode({ Va: 0.3 }), 'left'], ['MOS', mos(0.8), 'right'], ['npn', openBase(), 'right']]) {
     const [a, b] = both(def);
@@ -65,7 +88,7 @@ test('kept as a multiplier: a tie whose flux another law reads', () => {
 
 test('grouped: one interface block per face, the same equations', () => {
   const def = fx.chargedWell(12);
-  const a = compile(def), g = compile(def, { ties: 'grouped' });
+  const a = compile(def, { ties: 'multipliers' }), g = compile(def, { ties: 'grouped' });
   assert.equal(a.layout.sizes.length - g.layout.sizes.length, 2 * 4); // four faces, three blocks become one
   assert.equal(g.layout.n, a.layout.n);
   const sa = solve(a, null), sg = solve(g, null);

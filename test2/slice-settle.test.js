@@ -29,10 +29,12 @@ test('1. a held level is not an unknown: a contact\'s levels leave the layout, a
   const { model, sol } = steady(fx.diode({ Va: 0.3 }));
   const L = model.layout, last = model.x.length - 1;
   for (const k of ['eta@0:0', 'eta@0:1', `eta@${last}:0`, `eta@${last}:1`]) assert.ok(!L.slotOf.has(k), `${k} is the drive's, not an unknown`);
-  // the only multiplier slots left are a face's ties: no contact pairs a level it holds with a
-  // flux it supplies (an index-2 pair, a Jordan block at infinity in stability's pencil)
+  // the only multiplier slots left are a face's ties kept as multipliers: no contact pairs a level
+  // it holds with a flux it supplies (an index-2 pair, a Jordan block at infinity in stability's
+  // pencil); with shared ties the diode has none at all (its three ties are shared)
   const multipliers = L.channels.filter((c) => c.slot >= 0 && !c.law);
-  assert.ok(multipliers.length > 0 && multipliers.every((c) => c.record.startsWith('face:')), multipliers.map((c) => c.id).join());
+  assert.ok(multipliers.every((c) => c.record.startsWith('face:')), multipliers.map((c) => c.id).join());
+  assert.equal(multipliers.length + model.sharedTies.length, 3, 'the face\'s three ties, as multipliers or shared');
   // the supply is the held box's balance: at a steady state, exactly the end segment's flux
   const rate = (id) => sol.workspace.rate[L.channels.find((c) => c.id === id).index];
   const supply = (key) => sol.supply.find((s) => s.key === key).value;
@@ -145,17 +147,27 @@ test('10b. no row has a zero floor: a balance fed only by a face\'s flux borrows
     regions: ['a', 'a', 'b'].map((material, k) => ({ material, length: 3e-8, c0: { s0: [1.1080052447505295, 0.6144834952428937, 1.2477099089883268][k] }, grid: { hmin: 1e-9, hmax: 3e-9 } })),
     interfaces: [{ dipole: -0.04276732325088233 }, { dipole: 0.025370821519754828 }],
     contacts: { left: { V: 0.020639868592843415, phi: 'pinned', zeroCharge: 0, species: { s0: { type: 'equilibrium', mu: -141.59042201936245 } } }, right: { V: -0.02533384463749826, phi: 'pinned', zeroCharge: 0 } } };
-  const { model, result } = steady(def);
   const { floors } = await import('../src2/steady.js');
   assert.equal(typeof floors, 'function', 'the floors are a function of their own');
-  const L = model.layout, ws = evaluate(model, result.state.u, result.state.uLo, Vhat(model), workspace(model));
-  const opts = { rtol: 1e-11, atolRT: 1e-13 }, out = floors(L, ws, opts, new Float64Array(L.n));
-  assert.ok(out.every((v) => v > 0), 'every floor positive');
-  // the immobile node at the a | b face: only the face's flux slot reaches its row
-  const face = L.channels.find((c) => c.id === 'faceN@1:0'), [lRow, rRow] = face.rows;
-  const own = opts.rtol * ws.scale[lRow] + opts.atolRT * ws.rowJ[lRow], partner = opts.rtol * ws.scale[rRow] + opts.atolRT * ws.rowJ[rRow];
-  assert.ok(own < 1e-12 * partner, `its own floor is nothing (rtol of its flux's dust): ${own} beside ${partner}`);
-  assert.equal(out[lRow], partner, 'it borrows the mobile side\'s');
+  const opts = { rtol: 1e-11, atolRT: 1e-13 };
+  for (const ties of ['multipliers', 'shared']) {
+    const model = compile(def, { ties }), result = solve(model, null);
+    assert.ok(result.ok, `${ties}: ${result.reason}`);
+    const L = model.layout, ws = evaluate(model, result.state.u, result.state.uLo, Vhat(model), workspace(model));
+    const out = floors(L, ws, opts, new Float64Array(L.n)), own = (r) => opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r];
+    assert.ok(out.every((v) => v > 0), `${ties}: every floor positive`);
+    if (ties === 'multipliers') {
+      // the immobile node at the a | b face: only the face's flux slot reaches its row
+      const [lRow, rRow] = L.channels.find((c) => c.id === 'faceN@1:0').rows;
+      assert.ok(own(lRow) < 1e-12 * own(rRow), `its own floor is nothing (rtol of its flux's dust): ${own(lRow)} beside ${own(rRow)}`);
+      assert.equal(out[lRow], own(rRow), 'it borrows the mobile side\'s');
+    } else {
+      // shared: the two sides' rows are one, the mobile side's terms in it, so its own floor is
+      // the mobile side's (no row is fed by a face's flux alone)
+      const row = L.slotOf.get(model.sharedTies.find((t) => t.face === 1 && t.kind === 'level').keep);
+      assert.ok(own(row) > 0 && out[row] === own(row), `the summed row's own floor: ${own(row)}, ${out[row]}`);
+    }
+  }
 });
 
 test('10c. a row is floored at least where its multiplier is resolved: an immobile node across a face from a mobile one', async () => {

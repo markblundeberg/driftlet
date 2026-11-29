@@ -5,7 +5,14 @@
 // options.checkGauge: false skips layout's static gauge checks, electrical and chemical (for a
 // probe's own test: the dynamic probe shown failing on a record compile would refuse). Then
 // every key a record names is resolved, each slot paired with its row and each row checked to
-// have one writer (layout.js).
+// have one writer (layout.js). options.ties says what an interior face's tie is (ties.js):
+// 'shared' (the default), each shareable tie R's unknown read as L's and the two sides' rows
+// summed, with no multiplier (index 1 at the face; its flux read back, solution().faces); the
+// others kept as multipliers, by name, in model.keptTies; 'multipliers', every tie a multiplier
+// unknown and its row (the 1.x structure, index 2 for a level tie: kept for a release cycle as
+// the twin to check against); 'grouped', multipliers in one block with the face's two nodes (a
+// measurement of the prototype). DRIFTLET_TIES in the environment changes the default (a test run
+// in another mode).
 // The neighbour rules the report lists for resolve (a hold moving across an equality link, a face
 // coupling nothing where φ is undefined on both sides, a layer's D slope) have no instance among
 // the slice's features: a hold takes its own held box out of the solve (its level the drive's,
@@ -32,10 +39,10 @@ function hash(text) {
   return h.toString(16).padStart(8, '0');
 }
 
-// (the prototype's default for a forced test run: DRIFTLET_TIES=grouped|shared; Worker-safe)
+// (the default for a forced test run: DRIFTLET_TIES=multipliers|grouped|shared; Worker-safe)
 const envTies = typeof process !== 'undefined' ? process.env?.DRIFTLET_TIES : undefined;
 
-export function compile(def, { records: rewrite, checkGauge = true, ties = envTies ?? 'multipliers' } = {}) {
+export function compile(def, { records: rewrite, checkGauge = true, ties = envTies ?? 'shared' } = {}) {
   if (!['multipliers', 'grouped', 'shared'].includes(ties)) throw new RangeError(`compile: ties must be 'multipliers', 'grouped' or 'shared', got ${JSON.stringify(ties)}`);
   const spec = normalize(def);
   let recs = featureRecords(spec);

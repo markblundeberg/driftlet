@@ -94,13 +94,19 @@ The current comparison includes a round-off floor from differentiating the charg
 The default starting step is bounded by the interval and the continuity Jacobian's rate scale.
 Use `maxStep` to resolve narrow features of smooth drives that could fall between samples. The last
 accepted step's currents and their estimated numerical resolution are available on the returned
-state and through `src2/readout.js`.
+state and through `src2/readout.js`, and so is each face tie's flux or displacement
+(`solution().faces`): a multiplier's value, or a shared tie's reading from one side's balance
+with the step's own storage change (`state.ties`), which is what the multiplier would have held.
 
 Without external work, BE dissipates the slice's convex free energy, including the electric
 field and the plate energy. BDF2 can increase ordinary free energy on an individual step.
-Ideal species ties at interior faces still use flux multipliers. A smooth diode ramp recovers
-full time order in face flux at a fixed observation time. The first step uses BE and its
-multiplier and displacement readouts have first-order accuracy there.
+An interior face's ties are shared by default (`compile(def, { ties })`, `src2/ties.js`): R's
+tied level, or φ̂ with the dipole, is L's unknown and the two sides' rows are summed, so the face
+is index 1 and has no multiplier; a tie another law reads, or one of several species, stays a
+multiplier, named in `model.keptTies`. `ties: 'multipliers'` keeps the 1.x structure for a
+release cycle as the twin to check against. A smooth diode ramp recovers full time order in face
+flux at a fixed observation time either way. The first step uses BE and its face flux and
+displacement readouts have first-order accuracy there.
 
 ### Steady solve on the slice
 
@@ -111,6 +117,11 @@ impedance. The summed right-hand
 side uses only channels with a net transfer across the island boundary. This resolves
 the floating level even when the internal balance rows span many more digits than its
 leaks. The Newton damping, physical row tolerances and final identities still apply.
+Inside any Newton run, a refused direction (a factor the operator refuses, or a refined solve
+that doesn't come back ok) at a state with islands is retried on the same island rows, and
+the run keeps them to its end (`diagnostics.islandRows`). An equilibrium has no ramp, so this
+is what solves a dead-end well behind a barrier cold: its factor was refused at scattered
+barrier heights with either kind of face tie.
 
 ### Linear stability on the slice
 

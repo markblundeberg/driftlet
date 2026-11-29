@@ -6,7 +6,9 @@
 // vectors of the transformed pencil are in the new row basis. The island does not change
 // finite eigenvalues, and internal exchange cancels before a coefficient is multiplied.
 // factorPencil retries the same pencil with other exchange budgets if a probe or
-// factor fails. Different promotions can leave an ideal face's zero diagonal exposed.
+// factor fails. Different promotions can leave an ideal face's zero diagonal exposed, or, with
+// no face at all, a fold's corrector pencil singular (with the faces' ties shared, 437 of
+// test2's pencils are factored at a later budget, 425 of them branch's on faceless devices).
 import { evaluate, workspace } from './assemble.js';
 import { floors } from './row-floor.js';
 import { form } from './forms.js';
