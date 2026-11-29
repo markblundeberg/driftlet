@@ -117,17 +117,28 @@ pencil. The Krylov basis is built from the scaled storage action $`M(J+sM)^{-1}`
 Two initial applications remove the nilpotent part associated with algebraic faces
 and flux ties. Near-zero eigenvalues of this inverse map are discarded. Finite candidates
 are lifted and refined on the pencil in both directions. The weighting of the error bar
-includes the angle between the left vector and the right vector's storage image. The bar
-estimates the numerical uncertainty of a mode in this discrete pencil at the given state.
+includes the angle between the left vector and the right vector's storage image.
+`uncertainty` gives the bar's iteration, entry roundoff and state sensitivity terms.
+The state term samples the local change in constitutive slopes at Newton's thermal step
+tolerance. The combined bar estimates numerical uncertainty in the discrete pencil.
+The constitutive interface supplies first derivatives, so the estimate has no certified
+state enclosure near a fold or a multiple root.
 
 `shifts` accepts real numbers and `{ re, im }` in s⁻¹. The defaults use DC and two scales
-from the continuity rows. `dimension` limits the Arnoldi basis per shift. `window.disks`
-reports each shift and the cutoff radius set by the inverse map's resolution. A bounded
-Arnoldi search can miss modes, including inside those radii. `ok` means the requested
-number of modes was verified and there is no unresolved leading Ritz candidate above the
-search's residual threshold. A growing mode with a real part above ten error bars yields
-`unstable`. A `stable` verdict requires resolved decay and either a complete finite count
-or exact detailed balance of the native records. Otherwise the verdict is `undecided`.
+from the continuity rows. A single positive real shift on a native device also searches
+DC. `dimension` limits the Arnoldi basis per shift. `window.disks` gives each shift's
+`cutoffRadius` from the inverse map and `convergedRadius` from its converged Ritz prefix.
+`window.leadingCovered` reports whether those prefixes cover the real interval from DC
+through the returned rates. A bounded search can still miss modes, even inside the disks.
+`window.rightmost` and `mode.multiplicityResolved` require a complete finite count.
+`window.cluster` identifies an unresolved cluster that affects the requested list.
+`ok` means the requested number of modes was verified and the driver detected no gap or
+unresolved candidate in the leading list. A growing mode with a real part above ten error
+bars yields `unstable`. `stable` requires resolved decay and either a complete finite count
+or native detailed balance to roundoff. The latter requires off-affinity slopes no bigger
+than 64 machine epsilons times the channel conductance. The corresponding exact balance
+projection has real nonpositive rates. A verified growing or oscillatory mode outside its
+error invalidates the check. Otherwise the verdict is `undecided`.
 
 The slice's `impedance` also accepts `rates` in place of `omegas` to evaluate terminal
 response at complex Laplace rates. At held voltage, a terminal-coupled mode gives a pole

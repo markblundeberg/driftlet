@@ -57,8 +57,9 @@ export function linearChemistry(matrix, { diffusivity = 1e-9, cells = 8 } = {}) 
   };
 }
 
-export function bistable(rate, width) {
-  const def = isomers({ V: 0, muB: 0, cA: 1, cB: 1 });
+export function bistable(rate, width, y0 = 0) {
+  const constant = y0 * (width * width - y0 * y0);
+  const def = isomers({ V: 0, muB: 0, cA: 1 + y0, cB: 1 });
   def.bulkReactions = [];
   def.grid = { minCells: 10 };
   return {
@@ -69,7 +70,7 @@ export function bistable(rate, width) {
         value([volume], x, out) {
           const c = Math.exp(x[0] + Math.log(1000)), y = c - 1;
           out[0] = -volume * rate * (width * width - 3 * y * y) * c;
-          return -volume * rate * y * (width * width - y * y);
+          return -volume * rate * (y * (width * width - y * y) - constant);
         },
       };
       records.push({ id: 'bistable', stores: [], holds: [], ties: [], unknowns: [],

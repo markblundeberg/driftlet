@@ -3,7 +3,8 @@
 // returns { ok, modes, verdict, window, diagnostics, reason? }. Each mode has lambda
 // ({re, im}, s⁻¹), error (estimated numerical resolution in s⁻¹), the left and right
 // resolvent residuals, and a profile. A complex conjugate pair occupies two slots.
-// The error bars are local residual estimates for the discrete pencil at this state.
+// uncertainty splits the error into iteration, entry roundoff and sensitivity to
+// the steady-state tolerance. These are local estimates for the discrete pencil.
 // A nonnormal pencil can have larger errors, especially near a multiple root.
 //
 // Laws replace independent balance rows by wᵀM v = 0, using the exact null space of
@@ -12,11 +13,13 @@
 // T = M K⁻¹ with K = J + σ M. Starting with two applications discards the nilpotent
 // part for the slice's index-1 and index-2 faces. Zero Ritz values are outside the
 // search, and every candidate is lifted and checked on the pencil from both sides.
-// The result's window lists the shifts used, their Ritz radius cutoffs, and whether
-// the finite spectrum is accounted for. The radius only describes the resolvable
-// range of the inverse map. A finite verified growing mode can decide the verdict on
-// its own. 'stable' needs a complete search or native exact detailed balance, and
-// the returned modes' real parts must be negative by ten times their resolution.
+// The result's window reports each shift's inverse-map cutoff and the distance to
+// the end of its converged Ritz prefix. Even that prefix can miss modes. Window
+// rightmost and mode multiplicityResolved require a complete finite count.
+// A verified growing mode can decide the verdict on its own. 'stable' requires
+// resolved decay and either a complete count or native detailed balance to roundoff.
+// At that threshold the detailed-balance projection has real nonpositive rates;
+// a verified growing or oscillatory mode outside its error invalidates the check.
 // A shift is a real number or {re, im} in s⁻¹. Defaults use zero and two scales
 // from the continuity rows. dimension bounds the basis per shift (at most 128).
 // islands, islandRatio and maxExchanges control the shared island/factor policy.
@@ -28,32 +31,43 @@ import { factorPencil, islandBorder, islandsOf, steadyLinearization } from './li
 import { arnoldi, dot, norm, vector } from './kernels/arnoldi.js';
 import { pairResolution } from './row-floor.js';
 import { addTerm } from './kernels/sum.js';
+import { stabilityError } from './stability-error.js';
 
 const EPS = Number.EPSILON;
+const RITZ_RESOLUTION = 1e-6;
+const BALANCE_ROUNDOFF = 64 * EPS;
 const DEFAULTS = {
   modes: 4, tolerance: 1e-6, stateRtol: 1e-11, stateAtolRT: 1e-13,
   islands: true, islandRatio: 1e-8, maxExchanges: 4,
 };
 const refusal = (reason) => ({ ok: false, verdict: 'undecided', modes: [], reason: `stability: ${reason}` });
 
-function pencil(model, ws, drive, options) {
+// A model owns at most one compiled shape. Islands and the choice of law
+// rows depend on the state, so reuse only when both are unchanged.
+const pencilCache = new WeakMap();
+function pencil(model, ws, drive, options, cache) {
   const L = model.layout, D = model.facts;
   const laws = lawsOf(model, drive, stateFacts(L, D, ws).amounts, ws.amount);
   const lawRows = new Set(laws.map((law) => law.row));
   const islands = options.islands ? islandsOf(L, ws, lawRows, options.islandRatio) : [];
-  const { transform, pins } = islandBorder(L.n, 0, islands);
-  const transformed = (list) => islands.length ? list.map((st) => ({ ...st, scatter: transform(st.scatter) })) : list;
-  const J = transformed(L.stencils.J), M = transformed(L.stencils.M);
-  const lawCoef = [];
-  const lawStencils = laws.map((law) => ({
-    row: law.row, local: law.local,
-    forms: law.terms.flatMap(({ store, weight }) => store.inputs.map((input, k) => {
-      lawCoef.push(weight * ws.slopes[store.offset + k]);
-      return input.form;
-    })),
-  }));
-  const plan = compileOperator({ sizes: L.sizes, border: islands.length, J, M, fixed: pins, laws: lawStencils });
-  const storage = plan.storage().bind({ M: ws.coefM });
+  const key = laws.map(law => law.row).join(',') + ':' +
+    islands.map(({ pin, rows }) => pin + '/' + rows.join(',')).join(';');
+  const reused = cache.key === key;
+  if (!reused) {
+    const { transform, pins } = islandBorder(L.n, 0, islands);
+    const transformed = (list) => islands.length ? list.map((st) => ({ ...st, scatter: transform(st.scatter) })) : list;
+    const J = transformed(L.stencils.J), M = transformed(L.stencils.M);
+    const lawStencils = laws.map((law) => ({
+      row: law.row, local: law.local,
+      forms: law.terms.flatMap(({ store }) => store.inputs.map(input => input.form)),
+    }));
+    const plan = compileOperator({ sizes: L.sizes, border: islands.length, J, M, fixed: pins, laws: lawStencils });
+    Object.assign(cache, { key, plan, storagePlan: plan.storage(), J, M, pins });
+  }
+  const { plan, storagePlan, J, M, pins } = cache;
+  const storage = storagePlan.bind({ M: ws.coefM });
+  const lawCoef = laws.flatMap(law => law.terms.flatMap(({ store, weight }) =>
+    store.inputs.map((_, k) => weight * ws.slopes[store.offset + k])));
   const values = { J: ws.coefJ, M: ws.coefM, laws: lawCoef };
   const rowJ = new Float64Array(plan.size), colJ = new Float64Array(plan.size);
   const rowM = new Float64Array(plan.size), colM = new Float64Array(plan.size);
@@ -89,7 +103,13 @@ function pencil(model, ws, drive, options) {
       slowest = Math.min(slowest, rate);
     }
   }
-  return { plan, storage, values, laws, islands, rowJ, rowM, colJ, colM, fastest, slowest, rankBound };
+  // A native ideal particle link contracts its two amount coordinates into
+  // one. The multiplier is recovered from the discarded balance. Electrical
+  // ties already act on algebraic coordinates.
+  if (model.native && ws.coefM.every(coefficient => coefficient > 0)) {
+    for (const c of L.channels) if (c.carries === 'species' && c.join === 'equilibrium') rankBound--;
+  }
+  return { plan, storage, values, laws, lawRows, islands, J, M, rowJ, rowM, colJ, colM, fastest, slowest, rankBound };
 }
 
 function seeded(out, salt = 0) {
@@ -145,8 +165,8 @@ function search(p, shift, options, diagnostics) {
       if (complex) out.im[i] /= size;
     }
   }
-  function prepare(out) {
-    seeded(x);
+  function prepare(out, seed = 0) {
+    seeded(x, seed * 537537);
     p.storage.apply(x, work);
     for (let i = 0; i < n; i++) if (rowM[i] !== 0) work.re[i] /= rowM[i];
     // M already removes one member of each infinite Jordan chain. Two more
@@ -156,7 +176,7 @@ function search(p, shift, options, diagnostics) {
     out.re.set(work.re);
     if (complex) out.im.set(work.im);
   }
-  const qr = arnoldi(n, options.dimension, complex, prepare, apply, options.traceArnoldi);
+  const qr = arnoldi(n, options.dimension, complex, prepare, apply, options.traceArnoldi, !complex && options.block && options.dimension >= 4);
   diagnostics.steps += qr.steps;
   const candidates = [], inv = new Float64Array(2);
   const radius = 1 / (qr.scale * Math.sqrt(EPS));
@@ -165,13 +185,17 @@ function search(p, shift, options, diagnostics) {
     divide(1 / qr.scale, 0, ritz.re, ritz.im, inv);
     const re = shift.re - inv[0], im = shift.im - inv[1];
     if (!Number.isFinite(Math.hypot(re, im))) continue;
-    candidates.push({ re, im, ritz, qr, shift, gap: Infinity });
+    const distance = Math.hypot(inv[0], inv[1]);
+    // Transform the projected residual as well as the center. Subtracting
+    // reciprocal Ritz values from a far shift can lose every digit of a slow rate.
+    const locationError = distance * Math.max(ritz.defect, 64 * EPS);
+    candidates.push({ re, im, ritz, qr, shift, distance, locationError, gap: Infinity });
   }
   for (const a of candidates) for (const b of candidates) {
     const gap = Math.hypot(a.re - b.re, a.im - b.im);
-    if (a !== b && gap > 8 * EPS * Math.hypot(a.re, a.im)) a.gap = Math.min(a.gap, gap);
+    if (a !== b && gap > a.locationError + b.locationError) a.gap = Math.min(a.gap, gap);
   }
-  return { candidates, radius, converged: qr.converged };
+  return { candidates, radius, converged: qr.converged, steps: qr.steps };
 }
 
 function factor(p, re, im, opts) {
@@ -248,13 +272,16 @@ function refiner(p, options) {
     out.re.set(hi.re); out.im.set(hi.im); low.re.set(lo.re); low.im.set(lo.im);
     normalization(out, low, 1 / mag, sum);
   }
-  return (candidate) => {
+  function iterate(candidate, relativeBump, trial) {
     candidate.qr.lift(candidate.ritz, rhs);
     for (let i = 0; i < n; i++) { rhs.re[i] *= p.rowM[i]; rhs.im[i] *= p.rowM[i]; }
     seeded(dual, 483);
     let { re, im } = candidate;
     const rate = Math.hypot(re, im) || EPS * (Number.isFinite(p.slowest) ? p.slowest : p.fastest);
-    const bump = Math.max(16 * EPS * rate, Math.min(rate * 1e-4, candidate.gap * 0.01));
+    const wholeCluster = trial === 2 && candidate.gap <= RITZ_RESOLUTION * rate;
+    const neighbour = wholeCluster ? Infinity : candidate.gap * (trial ? 0.2 : 0.01);
+    const offset = Math.max(16 * EPS * rate, Math.min(rate * relativeBump, neighbour));
+    const bump = trial % 2 ? -offset : offset;
     if (!(rate > 0 && Number.isFinite(rate))) return null;
     let result = null;
     for (let pass = 0; pass < 4; pass++) {
@@ -262,7 +289,7 @@ function refiner(p, options) {
       // quotient if the initial Ritz value or either vector still needs polishing.
       const sr = re + bump, si = im;
       const op = factor(p, sr, si, options);
-      const floor = pairResolution / bump, magnitude = Math.hypot(sr, si);
+      const floor = pairResolution / Math.abs(bump), magnitude = Math.hypot(sr, si);
       for (let i = 0; i < n; i++) {
         rightFloor[i] = floor * (p.rowJ[i] + magnitude * p.rowM[i]);
         leftFloor[i] = floor * (p.colJ[i] + magnitude * p.colM[i]);
@@ -293,12 +320,15 @@ function refiner(p, options) {
       const condition = weightedNorm(w, p.rowM, false) * massNorm / overlap;
       const defect = Math.hypot(ratio[0], ratio[1]) * (left + right);
       const error = Math.max(8 * EPS * rate, defect, Math.hypot(nextRe - re, nextIm - im)) * Math.max(1, condition);
-      const goal = options.tolerance * rate;
+      const tolerance = Math.min(options.tolerance, RITZ_RESOLUTION);
+      const goal = tolerance * rate;
       if (Number.isFinite(error) && condition < 1 / Math.sqrt(EPS) &&
-          left <= options.tolerance && right <= options.tolerance && error <= goal) {
+          left <= tolerance && right <= tolerance && error <= goal) {
         // Since near-degenerate rates can be much closer than the requested tolerance,
         // keep the exact quotient and use a paired overlap for duplicate detection.
-        result = { re: nextRe, im: nextIm, error, residual: { left, right }, overlap };
+        const travel = Math.hypot(nextRe - candidate.re, nextIm - candidate.im);
+        if (wholeCluster && travel > 8 * candidate.locationError) return null;
+        result = { re: nextRe, im: nextIm, error, residual: { left, right }, overlap, wholeCluster };
         break;
       }
       const move = Math.hypot(nextRe - candidate.re, nextIm - candidate.im);
@@ -306,7 +336,21 @@ function refiner(p, options) {
       re = nextRe; im = nextIm;
     }
     if (!result) return null;
-    return { ...result, x, xl, w, mass: rhs };
+    return { ...result, x, xl, w, wl, mass: rhs };
+  }
+  return (candidate) => {
+    let first;
+    const offsets = [1e-4, 1e-3, candidate.gap <= RITZ_RESOLUTION * Math.hypot(candidate.re, candidate.im) ? 1e-4 : 1e-2];
+    for (let trial = 0; trial < offsets.length; trial++) {
+      try {
+        const result = iterate(candidate, offsets[trial], trial);
+        if (result) return result;
+      } catch (error) {
+        first ??= error;
+      }
+    }
+    if (first) throw first;
+    return null;
   };
 }
 
@@ -362,21 +406,103 @@ function profile(model, ws, x, low) {
 // from amounts to levels is the free-energy Hessian: positive ideal storage
 // energy plus the nonnegative energy of the Gauss solution. Held voltages do
 // no perturbation work and ties do no work. Thus all finite rates are real and
-// nonpositive. A nonzero off-affinity slope means this argument cannot be used
-// at the supplied state, even when the steady residual is very small.
+// nonpositive. At a numerical state use this projection only when each discarded
+// off-affinity slope is at the roundoff scale of its channel's conductance.
 function detailedBalance(model, ws) {
   if (!model.native) return false;
   for (const c of model.layout.channels) {
     if (!c.law || c.carries !== 'species') continue;
+    const { input, sign } = c.affinity;
+    const conductance = ws.slopes[c.offset + input] * sign;
+    if (conductance < 0) return false;
     for (let k = 0; k < c.inputs.length; k++) {
-      const slope = ws.slopes[c.offset + k];
-      if (k === c.affinity.input ? slope * c.affinity.sign < 0 : slope !== 0) return false;
+      if (k !== input && Math.abs(ws.slopes[c.offset + k]) > BALANCE_ROUNDOFF * conductance) return false;
     }
   }
   return true;
 }
 
+// A converged prefix in the distance ordering of a shift. A Ritz value
+// near a different verified rate is evidence for that location even when
+// the back-transformed center lost digits. Stop before the first hole.
+function convergedRadius(search, verified) {
+  const { candidates, radius, converged } = search;
+  if (!converged) return 0;
+  let edge = 0;
+  for (const c of candidates.slice().sort((a, b) => a.distance - b.distance)) {
+    const match = verified.find(({ lambda, resolution }) =>
+      Math.hypot(lambda.re - c.re, lambda.im - c.im) <= Math.max(8 * resolution, 2 * c.locationError));
+    if (!match && c.ritz.defect > RITZ_RESOLUTION) break;
+    const distance = match ? Math.hypot(match.lambda.re - c.shift.re, match.lambda.im - c.shift.im) : c.distance;
+    edge = Math.max(edge, distance);
+  }
+  return Math.min(radius, edge);
+}
+
+function coveredRealInterval(disks, lo, hi) {
+  const intervals = [];
+  for (const d of disks) {
+    const r = d.convergedRadius;
+    if (!(r > Math.abs(d.shift.im))) continue;
+    const half = Math.sqrt(r - Math.abs(d.shift.im)) * Math.sqrt(r + Math.abs(d.shift.im));
+    const pad = 64 * EPS * Math.max(r, Math.abs(d.shift.re), Math.abs(lo), Math.abs(hi));
+    intervals.push([d.shift.re - half - pad, d.shift.re + half + pad]);
+  }
+  for (const [a, b] of intervals.sort((a, b) => a[0] - b[0])) {
+    if (a > lo) break;
+    lo = Math.max(lo, b);
+    if (lo >= hi) return true;
+  }
+  return false;
+}
+
+function normalMass(out, mass, weights) {
+  for (let i = 0; i < weights.length; i++) {
+    out.re[i] = weights[i] ? mass.re[i] / weights[i] : 0;
+    out.im[i] = weights[i] ? mass.im[i] / weights[i] : 0;
+  }
+  const n = norm(out);
+  for (let i = 0; i < weights.length; i++) {
+    out.re[i] /= n;
+    out.im[i] /= n;
+  }
+}
+
+// Orthogonalize only against modes at the same resolved rate. An independent
+// storage direction at a repeated root is a second mode, even if its left
+// vector overlaps the first.
+function removeCopies(x, verified, re, im, error, inner) {
+  for (let pass = 0; pass < 2; pass++) {
+    for (const prev of verified) {
+      const radius = Math.max(RITZ_RESOLUTION * Math.hypot(re, im), 8 * (prev.resolution + error));
+      if (Math.hypot(prev.lambda.re - re, prev.lambda.im - im) > radius) continue;
+      dot(prev.basis, x, inner, true);
+      const [a, b] = inner;
+      for (let i = 0; i < x.re.length; i++) {
+        x.re[i] -= a * prev.basis.re[i] - b * prev.basis.im[i];
+        x.im[i] -= b * prev.basis.re[i] + a * prev.basis.im[i];
+      }
+    }
+  }
+  return norm(x);
+}
+
 export function stability(model, state, options = {}) {
+  if (!model || typeof model !== 'object') return refusal('a compiled model is required');
+  let cache = pencilCache.get(model);
+  if (!cache) pencilCache.set(model, cache = {});
+  // A record's callback can enter stability again. It gets an independent
+  // plan while the outer invocation still owns its bound operators.
+  if (cache.busy) cache = {};
+  cache.busy = true;
+  try {
+    return runStability(model, state, options, cache);
+  } finally {
+    cache.busy = false;
+  }
+}
+
+function runStability(model, state, options, cache) {
   const opts = { ...DEFAULTS, ...options };
   if (!Number.isSafeInteger(opts.modes) || opts.modes < 1 || opts.modes > 64) return refusal('modes must be an integer in [1, 64]');
   if (!(opts.tolerance > 0 && opts.tolerance <= 1e-2)) return refusal('tolerance must be in (0, 0.01]');
@@ -391,7 +517,7 @@ export function stability(model, state, options = {}) {
     const linear = steadyLinearization(model, state, opts);
     if (linear.reason) return refusal(linear.reason);
     ws = linear.ws;
-    p = pencil(model, ws, linear.drive, opts);
+    p = pencil(model, ws, linear.drive, opts, cache);
   } catch (error) {
     return refusal(`cannot prepare the pencil: ${error.message}`);
   }
@@ -401,83 +527,136 @@ export function stability(model, state, options = {}) {
   if (!shifts.length || shifts.some((s) => !Number.isFinite(s?.re) || !Number.isFinite(s?.im))) {
     return refusal('shifts must be a nonempty list of finite rates (numbers or {re, im}, in s⁻¹)');
   }
+  // A single rate to the right of DC can find individual modes while missing
+  // a slower branch entirely. Anchor the real native search at DC as well.
+  if (model.native && shifts.length === 1 && shifts[0].im === 0 && shifts[0].re > 0) shifts.unshift({ re: 0, im: 0 });
   const passive = detailedBalance(model, ws);
   const diagnostics = { steps: 0, detailedBalance: passive, rankBound: p.rankBound, deflation: p.laws.map((l) => Array.from(l.w)),
     islands: p.islands.map(({ pin, rows }) => ({ pin: model.layout.keys[pin], rows: rows.length })), rejected: [] };
-  const window = { disks: [], complete: false };
+  const window = { disks: [], complete: false, rightmost: false };
   if (!p.rankBound) {
     try {
       factor(p, 0, 0, opts);
-      window.complete = true;
+      window.complete = window.rightmost = true;
       return { ok: true, verdict: 'stable', modes: [], window, diagnostics };
     } catch (error) {
       return { ...refusal(error.message), window, diagnostics };
     }
   }
-  opts.dimension = Math.min(p.rankBound, opts.dimension ?? Math.min(128, Math.max(24, 2 * opts.modes + 8)));
-  const all = [];
+  opts.dimension = Math.min(p.rankBound, opts.dimension ?? Math.min(128, Math.max(model.native || opts.shifts ? 24 : 80, 2 * opts.modes + 8)));
+  opts.block = opts.modes > 1 && (!model.native || model.spec.species.filter((sp) => sp.z === 0).length > 1);
+  const all = [], searches = [];
   for (const shift of shifts) {
     try {
       const q = search(p, shift, opts, diagnostics);
-      window.disks.push({ shift, cutoffRadius: q.radius, converged: q.converged });
+      const candidateRadius = q.candidates.reduce((r, c) => Math.max(r, c.distance), 0);
+      const disk = { shift, cutoffRadius: q.radius, candidateRadius, converged: q.converged, convergedRadius: 0 };
+      window.disks.push(disk);
+      searches.push({ disk, ...q });
       all.push(...q.candidates);
     } catch (error) {
-      window.disks.push({ shift, reason: error.message });
+      window.disks.push({ shift, convergedRadius: 0, reason: error.message });
     }
   }
   all.sort((a, b) => b.re - a.re || b.im - a.im);
   const modes = [], verified = [], refine = refiner(p, opts), cross = new Float64Array(2);
+  const projection = vector(p.plan.size, true), errorAt = stabilityError(model, state, p, ws);
+  diagnostics.refinements = diagnostics.duplicateRitz = 0;
   const requested = Math.min(opts.modes, p.rankBound), scanAll = p.rankBound <= opts.dimension;
   for (const candidate of all) {
     const cutoff = modes.at(-1);
     if (!scanAll && modes.length >= requested && candidate.re < 0 &&
-        candidate.re + opts.tolerance * Math.hypot(candidate.re, candidate.im) < cutoff.lambda.re - cutoff.error) break;
+        candidate.re + opts.tolerance * Math.hypot(candidate.re, candidate.im) < cutoff.lambda.re - cutoff.uncertainty.iteration) break;
+    // A close Ritz center and the same storage direction are both needed
+    // to skip polishing a candidate already found at another shift.
+    if (verified.some(m => Math.hypot(m.lambda.re - candidate.re, m.lambda.im - candidate.im) <=
+      8 * (m.resolution + candidate.locationError))) {
+      candidate.qr.lift(candidate.ritz, projection);
+      if (removeCopies(projection, verified, candidate.re, candidate.im, candidate.locationError, cross) < 1e-4) {
+        diagnostics.duplicateRitz++;
+        continue;
+      }
+    }
     let r, failure;
     try {
+      diagnostics.refinements++;
       r = refine(candidate);
     } catch (error) {
       failure = error.message;
     }
     if (!r) {
-      diagnostics.rejected.push({ re: candidate.re, im: candidate.im, defect: candidate.ritz.defect,
+      diagnostics.rejected.push({ re: candidate.re, im: candidate.im, defect: candidate.ritz.defect, locationError: candidate.locationError,
         reason: failure ?? 'the two-sided inverse iteration did not resolve this Ritz value' });
       continue;
     }
-    const duplicate = verified.some((prev) => {
-      if (Math.hypot(prev.lambda.re - r.re, prev.lambda.im - r.im) > 8 * (prev.error + r.error)) return false;
-      dot(prev.left, r.mass, cross, false);
-      return Math.hypot(cross[0], cross[1]) > 0.1 * r.overlap;
-    });
-    if (duplicate) continue;
+    normalMass(projection, r.mass, p.rowM);
+    const independent = removeCopies(projection, verified, r.re, r.im, r.error, cross);
+    if (!(independent > 1e-2)) continue;
     const lambda = { re: r.re, im: r.im };
-    const mode = { lambda, error: r.error, residual: r.residual, profile: profile(model, ws, r.x, r.xl) };
-    verified.push({ lambda, error: r.error, left: { re: r.w.re.slice(), im: r.w.im.slice() } });
+    const uncertainty = errorAt(r);
+    const error = uncertainty.iteration + uncertainty.entries + uncertainty.state;
+    const mode = { lambda, error, uncertainty, residual: r.residual, profile: profile(model, ws, r.x, r.xl),
+      ...(r.wholeCluster && { cluster: true }) };
+    verified.push({ lambda, error, resolution: r.error, basis: {
+      re: projection.re.map(v => v / independent), im: projection.im.map(v => v / independent),
+    } });
     modes.push(mode);
     modes.sort((a, b) => b.lambda.re - a.lambda.re || b.lambda.im - a.lambda.im);
     if (modes.length > opts.modes) modes.pop();
   }
   const unstable = modes.some(({ lambda, error }) => lambda.re > 10 * error);
   const leadingCutoff = modes.at(-1);
-  const unresolved = diagnostics.rejected.find(({ re, im, defect }) =>
-    defect <= opts.tolerance && (!leadingCutoff || re >= leadingCutoff.lambda.re - leadingCutoff.error) &&
+  const unresolved = diagnostics.rejected.find(({ re, im, locationError }) =>
+    locationError <= RITZ_RESOLUTION * Math.hypot(re, im) && (!leadingCutoff || re >= leadingCutoff.lambda.re - leadingCutoff.uncertainty.iteration) &&
     !verified.some((m) => Math.hypot(m.lambda.re - re, m.lambda.im - im) <=
-      8 * m.error + 64 * EPS * Math.hypot(re, im)));
+      8 * m.resolution + 64 * EPS * Math.hypot(re, im)));
   const balanceConflict = passive && verified.some(({ lambda, error }) =>
     lambda.re > 10 * error || Math.abs(lambda.im) > 10 * error);
-  const resolved = modes.length >= requested && !unresolved && !balanceConflict;
+  for (const q of searches) q.disk.convergedRadius = convergedRadius(q, verified);
+  const noLeadingReject = modes.length >= requested && !unresolved && !balanceConflict;
   const damped = verified.every(({ lambda, error }) => lambda.re < -10 * error);
   // The upper rank bound counts multiplicity. For a completed list require centers
   // with disjoint estimated disks, so a numerical copy of a repeated root cannot
   // stand in for a missing root.
-  window.complete = resolved && verified.length === p.rankBound && verified.every((a, i) =>
-    verified.slice(i + 1).every(b => Math.hypot(a.lambda.re - b.lambda.re, a.lambda.im - b.lambda.im) > a.error + b.error));
+  window.complete = noLeadingReject && verified.length === p.rankBound && verified.every((a, i) =>
+    verified.slice(i + 1).every(b => Math.hypot(a.lambda.re - b.lambda.re, a.lambda.im - b.lambda.im) > a.resolution + b.resolution));
+  for (const m of modes) m.multiplicityResolved = window.complete;
+  const front = modes[0], last = modes.at(-1);
+  const covered = last && coveredRealInterval(window.disks, Math.min(last.lambda.re, 0), Math.max(front.lambda.re, 0));
+  // Real-axis coverage cannot establish completeness, even for passive pencils.
+  window.rightmost = window.complete;
+  window.leadingCovered = !!covered;
+  const narrow = opts.dimension < requested + 4 && !scanAll;
+  const lostDC = window.disks.some(d => d.shift.re === 0 && d.shift.im === 0 && d.reason) &&
+    (!front || Math.hypot(front.lambda.re, front.lambda.im) > Math.sqrt(EPS) * p.fastest);
+  const onlyDC = shifts.length === 1 && shifts[0].re === 0 && shifts[0].im === 0;
+  const dcGap = onlyDC && !model.native &&
+    (!scanAll || p.fastest > 100 * window.disks[0].convergedRadius);
+  const cluster = last && (diagnostics.rejected.find(({ re, im, locationError }) =>
+    locationError <= 1e-3 * Math.hypot(re, im) &&
+    re - locationError > last.lambda.re + 0.05 * Math.hypot(re, im) &&
+    !verified.some(m => Math.hypot(m.lambda.re - re, m.lambda.im - im) <= RITZ_RESOLUTION * Math.hypot(re, im))) ??
+    modes.find((m, i) => i > 0 && Math.hypot(m.lambda.re - modes[i - 1].lambda.re, m.lambda.im - modes[i - 1].lambda.im)
+      < RITZ_RESOLUTION * Math.hypot(m.lambda.re, m.lambda.im) &&
+      m.lambda.re > 0 && last.lambda.re < 0)?.lambda);
+  const tight = unresolved && diagnostics.rejected.some(q => q !== unresolved &&
+    Math.hypot(q.re - unresolved.re, q.im - unresolved.im) <= RITZ_RESOLUTION * Math.hypot(q.re, q.im));
+  if (cluster || tight) {
+    const q = cluster ?? unresolved;
+    window.cluster = { re: q.re, im: q.im };
+  }
+  const gap = !window.complete && (lostDC || requested > 1 && (narrow || dcGap || cluster || requested > 16 && !covered));
+  const resolved = noLeadingReject && !gap;
   const verdict = unstable && !balanceConflict ? 'unstable' : resolved && (window.complete || passive) && damped ? 'stable' : 'undecided';
   return {
     ok: resolved, modes, verdict, window, diagnostics,
-    ...(resolved && verdict !== 'undecided' ? {} : { reason: resolved
-      ? 'the finite search is incomplete or its rightmost sign is unresolved'
-      : balanceConflict ? 'a verified mode conflicts with the exact detailed-balance pencil'
-        : unresolved ? `could not verify the Ritz value ${unresolved.re} + ${unresolved.im}i s⁻¹: ${unresolved.reason}`
-        : window.disks.find((d) => d.reason)?.reason ?? 'the shifted search did not resolve the requested leading modes' }),
+    ...(resolved && verdict !== 'undecided' && window.rightmost ? {} : { reason: resolved
+      ? !window.rightmost ? 'the bounded search may miss modes farther right. Try a larger dimension or shifts on additional rate scales.'
+        : 'the rightmost sign is unresolved within its reported error'
+      : balanceConflict ? 'a verified mode conflicts with the numerical detailed-balance certificate'
+        : (tight || gap && cluster) ? 'a cluster could not be split before a faster mode. Try fewer modes or a shift near the cluster.'
+          : gap ? 'the converged windows do not cover the requested leading list. Try a larger dimension or shifts on additional rate scales.'
+        : unresolved ? `could not verify a candidate in the leading window: ${unresolved.reason}`
+        : `${window.disks.find((d) => d.reason)?.reason ?? 'the shifted search did not resolve the requested leading modes'}. Try a larger dimension, fewer modes or shifts on additional rate scales.` }),
   };
 }

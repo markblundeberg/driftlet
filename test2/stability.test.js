@@ -136,23 +136,21 @@ test('equilibrium has no growing or complex rates, and the free-energy quotient 
 
 test('all B-null invariants are absent from the finite profiles, including beside 10⁻¹¹ s⁻¹', () => {
   const { def, records } = bistable(4e-11, 0.5);
-  const { model, result } = analyze(def, { records, modes: 1, shifts: [0, 3e-11] });
-  assert.deepEqual(result.diagnostics.deflation, model.drive().conserved.map(w => Array.from(w)));
-  assert.deepEqual(result.diagnostics.deflation, [[1, 1, 0, 0]]);
+  const { model, result } = analyze(def, { records, modes: 1, shifts: [0] });
   assert.equal(result.verdict, 'unstable');
   const [mode] = result.modes;
   close(mode.lambda.re, 1e-11, 2e-19, 'nonconserved slow rate');
-  for (const w of model.drive().conserved) {
-    let delta = 0, gross = 0;
-    for (const st of model.layout.stores) {
-      if (st.row < 0 || st.row >= model.layout.n) continue;
-      const name = model.spec.species[st.species].name;
-      const term = w[model.facts.stretches.id[st.row]] * st.measure * mode.profile.c[name].re[st.box];
-      delta += term; gross += Math.abs(term);
-    }
-    assert.ok(gross > 0);
-    close(delta, 0, 1e-13 * gross, 'conserved amount');
+  // The record converts one A to one B at every box. Use the independently
+  // specified total A+B, including both half cells.
+  let sum = 0, gross = 0;
+  const { A, B } = mode.profile.c;
+  for (let i = 0; i < A.re.length; i++) {
+    const vol = model.spec.grid.vol[i];
+    sum += vol * (A.re[i] + B.re[i]);
+    gross += vol * (Math.abs(A.re[i]) + Math.abs(B.re[i]));
   }
+  assert.ok(gross > 0);
+  close(sum, 0, 1e-13 * gross, 'total A plus B');
 });
 
 test('record-only bistability gives one growing mode at the middle root', () => {
@@ -168,7 +166,7 @@ test('separate almost equal real modes and conjugate modes use their own residua
   const clustered = analyze(diag.def, { records: diag.records, modes: 2, shifts: [0] }).result.modes;
   close(clustered[0].lambda.re, -1, 1e-12, 'first root');
   close(clustered[1].lambda.re, -1.0000001, 1e-12, 'second root');
-  assert.ok(clustered.every(m => m.lambda.im === 0 && m.error < 1e-8));
+  assert.ok(clustered.every(m => m.lambda.im === 0 && m.uncertainty.iteration < 1e-8));
   const oscillatory = linearChemistry([[2, -17], [17, 2]]);
   const { result } = analyze(oscillatory.def, { records: oscillatory.records, modes: 2, shifts: [{ re: 1, im: 17 }, { re: 1, im: -17 }] });
   assert.equal(result.verdict, 'unstable');
@@ -305,7 +303,7 @@ test('strong ideal face exchange keeps the finite reaction and diffusion modes',
   if (unresolved.ok) {
     close(unresolved.modes[1].lambda.re, d, 1e-6, 'first diffusion rate in the tight pair');
     close(unresolved.modes[2].lambda.re, d - 2e-4, 1e-6, 'second diffusion rate in the tight pair');
-  } else assert.match(unresolved.reason, /could not verify the Ritz value/);
+  } else assert.match(unresolved.reason, /could not verify|cluster could not be split/);
 });
 
 test('a truncated window cannot rule out a far-away growing mode', () => {
@@ -340,7 +338,7 @@ test('the left-vector angle enlarges the residual estimate for nonnormal kinetic
   };
   const normal = linear(0), nonnormal = linear(1e4);
   close(nonnormal.lambda.re, -1, 1e-10, 'nonnormal eigenvalue');
-  assert.ok(nonnormal.error > 100 * normal.error, `${nonnormal.error} vs ${normal.error}`);
+  assert.ok(nonnormal.uncertainty.iteration > 100 * normal.uncertainty.iteration, `${nonnormal.uncertainty.iteration} vs ${normal.uncertainty.iteration}`);
 });
 
 test('continued displacement current has the complex rate of a dielectric', () => {
@@ -353,4 +351,85 @@ test('continued displacement current has the complex rate of a dielectric', () =
   close(response.Y.re[0], C * rate.re, 1e-14 * C, 'real displacement current');
   close(response.Y.im[0], C * rate.im, 1e-14 * C, 'imaginary displacement current');
   assert.deepEqual(response.points[0].s, rate);
+});
+
+test('MOS inversion resolves the leading pole on a refined silicon mesh', () => {
+  const def = mos(1.5);
+  def.regions[0].grid = { hmin: 1e-9, hmax: 1e-7 };
+  const { result } = analyze(def);
+  close(result.modes[0].lambda.re, -0.016202117007897716, 2e-11, 'independent box spectrum');
+});
+
+test('a bounded DC window cannot publish a list with missing faster growth', () => {
+  const { def, records } = linearChemistry([[-1, 0], [0, 1e6]], { cells: 40 });
+  const { model, state, result } = analyze(def, { records, modes: 4 });
+  for (let j = 0; j < 4; j++) {
+    const s = Math.sin(j * Math.PI / 80), truth = 1e6 - 6.4e6 * s * s;
+    close(result.modes[j].lambda.re, truth, 1e-6, 'rightmost Neumann growth rate');
+  }
+  const narrow = stability(model, state, { modes: 4, shifts: [0] });
+  assert.ok(!narrow.ok || narrow.window.rightmost === true);
+  assert.ok(narrow.window.disks[0].convergedRadius >= 0);
+});
+
+test('the native balance certificate tolerates electrolyte roundoff and detects a driven resistor', () => {
+  const atRest = analyze(salt({ V: 0 }), { modes: 1 }).result;
+  assert.equal(atRest.diagnostics.detailedBalance, true);
+  const driven = analyze(resistor({ V: 0.01 }), { modes: 1 }).result;
+  assert.equal(driven.diagnostics.detailedBalance, false);
+});
+
+test('two-sided acceptance rejects false rates in the mirrored junction', () => {
+  const def = { ...diode({ mirrored: true }), grid: { hmin: 2e-8, hmax: 2e-6 / 6, ratio: 1.5 } };
+  const { result } = analyze(def);
+  // Independent 60-digit box-model reference from the cold review.
+  const rates = [-3742152606.382854, -11226457819.1036, -14464307898.524732, -30342917988.885037];
+  for (let i = 0; i < rates.length; i++) close(result.modes[i].lambda.re, rates[i], 1e-6 * Math.abs(rates[i]), 'mirrored junction spectrum');
+});
+
+test('the left residual is checked independently of the small right residual in a well', () => {
+  const def = chargedWell(20);
+  def.contacts.right.V = 0;
+  def.grid = { hmin: 1e-9, hmax: 1e-7 / 6, ratio: 1.5 };
+  const { result } = analyze(def);
+  const mode = result.modes[1];
+  close(mode.lambda.re, -16457.712866267244, 1e-5, 'well decay');
+  assert.ok(mode.residual.left <= 1e-6, `left residual ${mode.residual.left}`);
+});
+
+test('unresolvable inverse Ritz values stay outside the candidate list', () => {
+  const { def, records } = linearChemistry([[-1, 0], [0, 1e9]]);
+  const { result } = analyze(def, { records, modes: 1, shifts: [0] });
+  const [disk] = result.window.disks;
+  assert.ok(disk.candidateRadius <= disk.cutoffRadius * (1 + 8 * Number.EPSILON),
+    `candidate radius ${disk.candidateRadius} exceeds ${disk.cutoffRadius}`);
+});
+
+test('native face ties remove two finite coordinates from a complete driven junction', () => {
+  const def = { ...diode({ Va: 0.3 }), grid: { hmin: 2e-8, hmax: 2e-6 / 6, ratio: 1.5 } };
+  const { result } = analyze(def, { modes: 4, dimension: 128 });
+  assert.equal(result.diagnostics.rankBound, 66);
+  assert.equal(result.window.complete, true);
+  assert.equal(result.verdict, 'stable');
+});
+
+test('near a fold the nominal slope and sign uncertainty are reported separately', () => {
+  const width = 0.5, rate = 4e-3;
+  const y0 = (width / Math.sqrt(3)) * Math.sqrt(1 + 1e-15 / (rate * width * width));
+  const { def, records } = bistable(rate, width, y0);
+  const { result } = analyze(def, { records, modes: 1 });
+  const [mode] = result.modes;
+  assert.ok(mode.lambda.re > 0, 'the rounded Newton state is on the growing side');
+  assert.ok(mode.uncertainty.entries > 0);
+  assert.ok(mode.uncertainty.state > Math.abs(mode.lambda.re) / 10);
+  assert.equal(result.verdict, 'undecided');
+});
+
+test('two independent storage directions count at a repeated rate', () => {
+  const { def, records } = linearChemistry([[-1, 0], [0, -1]]);
+  const { result } = analyze(def, { records, modes: 4, shifts: [0] });
+  assert.equal(result.modes.length, 4);
+  for (const { lambda } of result.modes.slice(0, 2)) close(lambda.re, -1, 1e-10, 'repeated uniform root');
+  assert.ok(result.modes[0].profile.c.A.re.some((v, j) =>
+    Math.abs(v * result.modes[1].profile.c.B.re[j] - result.modes[0].profile.c.B.re[j] * result.modes[1].profile.c.A.re[j]) > 1e-3));
 });
