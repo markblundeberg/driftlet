@@ -754,7 +754,15 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
   const u = Float64Array.from(start.u), uLo = Float64Array.from(start.uLo);
   evaluate(model, u, uLo, Vhat, ws);
   const amounts = stateFacts(L, model.facts, ws).amounts;
-  const laws = lawsOf(model, drive, amounts, ws.amount);
+  // (a conserved amount the slice can't write as a law is a reason, not a throw: a held current at
+  // a pinned contact, its charge a Gauss readback)
+  let laws;
+  try {
+    laws = lawsOf(model, drive, amounts, ws.amount);
+  } catch (error) {
+    if (!(error instanceof RangeError) || !error.message.startsWith('laws: ')) throw error;
+    return { ok: false, reason: error.message.slice('laws: '.length), diagnostics: {} };
+  }
   // Each law's target: the amount held from the start, its closed stretches' prescribed amounts
   // where the start says (a definition's c0), else the starting state's.
   const targets = start.targets && start.targets.length === laws.length ? Float64Array.from(start.targets)
