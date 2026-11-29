@@ -380,48 +380,101 @@ function groupBalance(model, u, ws, delta, opts, drive) {
   return null;
 }
 
-// Slow processes together: at each conductance level, the processes no faster than it are the
-// slow set; every combination w that all the faster columns (and the held terminals' free
-// columns) conserve changes at Σ (w·col_c)·r_c over the slow ones alone, which a steady state
-// must make zero, judged against those slow terms' gross and their own drift and level reach. A
-// fast column never enters such a w (w·col = 0 for it), so its reach can't cover a slow mode.
+// Slow processes together, judged where they run. Channels with the same column over the
+// stretches (a reaction at the nodes of one set of stretches, an exchange) are one class, its
+// conductance the sum of theirs (Σ |∂rate/∂level| over each channel's inputs; a multiplier's is
+// ∞), so a reaction slow in one film and fast in another is two classes, each judged at its own
+// place. The classes are split into slow and fast at every gap of more than 100× between their
+// sorted conductances (within a band of 100× the fast ones' level reach, atolRT of their
+// conductance, hides no affinity above 1e-11 RT of a slow one). At each split the fast classes
+// conserve the combinations w with w·col = 0: a fast transfer (−a on one stretch, +a on another)
+// joins its two stretches into one pool, a fast class with one end (a source, an exchange with a
+// held terminal, whose voltage is free) opens its pool, and any other fast class leaves its pool
+// to an exact null space of that pool's own rows (pools of up to 64 stretches; larger ones are
+// left open and counted in diagnostics). Each closed pool's combination (weight 1 on its
+// stretches, or the exact basis) changes at Σ (w·col)·r over the slow classes alone, which a
+// steady state must make zero, judged against those slow terms' gross and their own drift and
+// level reach: a fast class never enters it, so its reach can't cover a slow mode.
 // It sees what no single process's combination can: A ⇌ B and A ⇌ C both slow beside a fast
 // B ⇌ C, A held, leave no combination of either reaction alone, while B + C is the pair's (the
-// cold review's two-slow cells, where a state with B and C frozen at the cold start's −5 RT, for
-// −5.566, passed; 10 of 45 with 61ba3a8's level reach in the stretch's floor, 7 before it).
-// (A process's conductance: Σ |∂rate/∂level| over its channels' inputs; a multiplier's is ∞.)
+// cold review's two-slow cells: 6 wrong of 45 on ad76201's steady.js, 9 on 61ba3a8); and, being
+// local, a film where the A reactions are slow beside one where they are fast (the re-check's
+// two-film cell: 34 wrong of 126 when the classes were whole processes summed over the grid).
+// Cost: linear in the classes and stretches per split (union-find), and at most ~15 splits.
 function slowGroups(model, u, ws, delta, opts, drive) {
   const L = model.layout, D = model.facts, rows = D.ns + D.nt, groups = drive.groups;
-  if (groups.length < 3) return null; // (one or two processes: groupBalance has them)
-  const g = groups.map((G) => {
-    let s = 0;
-    for (const { channel: c } of G.members) {
-      if (c.slot >= 0 || !c.law) return Infinity;
-      c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') s += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
+  const classes = new Map();
+  for (const G of groups) {
+    for (const { channel: c, col } of G.members) {
+      const key = [...col].sort((a, b) => a[0] - b[0]).map(([r, v]) => r + ':' + v).join(' ');
+      let cls = classes.get(key);
+      if (!cls) classes.set(key, (cls = { col: [...col], g: 0, members: [], key: G.key }));
+      cls.members.push(c);
+      if (c.slot >= 0 || !c.law) cls.g = Infinity;
+      else c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') cls.g += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
     }
-    return s;
-  });
-  const free = model.terminals.map((t, k) => k).filter((k) => drive.kinds[k] === 'V').map((k) => new Map([[D.ns + k, 1]]));
-  const levels = [...new Set(g.filter(Number.isFinite))].sort((a, b) => a - b);
+  }
+  const list = [...classes.values()];
+  if (list.length < 3) return null; // (one or two classes: the stretch and process identities have them)
+  for (const cls of list) {
+    cls.rate = 0; cls.size = 0; cls.floor = 0;
+    for (const c of cls.members) {
+      const r = rateOf(c, u, ws);
+      cls.rate += r; cls.size += Math.abs(r); cls.floor += drift(c, ws, delta) + levelReach(L, c, ws, opts);
+    }
+  }
+  const sorted = [...new Set(list.map((c) => c.g).filter(Number.isFinite))].sort((a, b) => a - b);
+  const levels = [];
+  for (let k = 0; k + 1 < sorted.length; k++) if (sorted[k + 1] > 100 * sorted[k]) levels.push(sorted[k]);
+  const parent = new Int32Array(rows), open = new Uint8Array(rows), general = new Uint8Array(rows);
+  const find = (a) => { while (parent[a] !== a) a = parent[a] = parent[parent[a]]; return a; };
   for (const t of levels) {
-    const slow = groups.filter((_, k) => g[k] <= t);
-    if (slow.length < 2 || slow.length === groups.length) continue;
-    const fastCols = [...groups.filter((_, k) => g[k] > t).flatMap((G) => G.members.map((m) => m.col)), ...free];
-    const B = Array.from({ length: rows }, (_, r) => fastCols.map((col) => col.get(r) ?? 0));
-    for (const w of leftNullSpace(B)) {
-      let sum = 0, size = 0, floor = 0;
-      for (const G of slow) {
-        for (const { channel: c, col } of G.members) {
-          let v = 0;
-          for (const [r, x] of col) v += w[r] * x;
-          if (v === 0) continue;
-          const rate = rateOf(c, u, ws);
-          sum += v * rate; size += Math.abs(v * rate); floor += Math.abs(v) * (drift(c, ws, delta) + levelReach(L, c, ws, opts));
-        }
+    for (let r = 0; r < rows; r++) { parent[r] = r; open[r] = r >= D.ns && drive.kinds[r - D.ns] === 'V' ? 1 : 0; general[r] = 0; }
+    const fast = list.filter((c) => c.g > t), slow = list.filter((c) => c.g <= t);
+    const union = (a, b) => { a = find(a); b = find(b); if (a !== b) { parent[b] = a; open[a] |= open[b]; general[a] |= general[b]; } };
+    for (const c of fast) {
+      if (c.col.length === 1) open[c.col[0][0]] = 1;
+      else if (c.col.length === 2 && c.col[0][1] === -c.col[1][1]) union(c.col[0][0], c.col[1][0]);
+      else { for (let k = 1; k < c.col.length; k++) union(c.col[0][0], c.col[k][0]); general[find(c.col[0][0])] = 1; }
+    }
+    // (open after the unions: a pool is open if any of its stretches is)
+    for (let r = 0; r < rows; r++) if (open[r]) open[find(r)] = 1;
+    // each slow class's change of each closed pool it touches: for a pool with weight 1 on its
+    // stretches, the sum of the class's entries there; a general pool's classes kept for its basis
+    const acc = new Map(), touching = new Map(); // root → [sum, size, floor]; root → classes
+    for (const c of slow) {
+      const per = new Map();
+      for (const [r, x] of c.col) { const q = find(r); if (!open[q]) per.set(q, (per.get(q) ?? 0) + x); }
+      for (const [q, v] of per) {
+        if (general[q]) { if (!touching.has(q)) touching.set(q, []); touching.get(q).push(c); continue; }
+        if (v === 0) continue;
+        const a = acc.get(q) ?? [0, 0, 0];
+        a[0] += v * c.rate; a[1] += Math.abs(v) * c.size; a[2] += Math.abs(v) * c.floor;
+        acc.set(q, a);
       }
+    }
+    const fail = (sum, size, names) => `the slow processes (${names.join('; ')}) don't come to rest together at the converged rows: a combination the faster ones conserve moves at ${sum.toExponential(3)} of ${size.toExponential(3)} mol/(m²·s). ` +
+      'A mode too slow for each row\'s test to see (reactions too slow to resolve beside a fast one)';
+    for (const [q, [sum, size, floor]] of acc) {
       if (size > 0 && !(Math.abs(sum) <= opts.kirchhoffTol * size + 10 * floor)) {
-        return `the slow processes (${slow.map((G) => G.key).join('; ')}) don't come to rest together at the converged rows: a combination the faster ones conserve moves at ${sum.toExponential(3)} of ${size.toExponential(3)} mol/(m²·s). ` +
-          'A mode too slow for each row\'s test to see (reactions too slow to resolve beside a fast one)';
+        return fail(sum, size, [...new Set(slow.filter((c) => c.col.some(([r]) => find(r) === q)).map((c) => c.key))]);
+      }
+    }
+    for (const [q, cs] of touching) {
+      const rs = [];
+      for (let r = 0; r < rows; r++) if (find(r) === q) rs.push(r);
+      if (rs.length > 64) { slowGroups.skipped = (slowGroups.skipped ?? 0) + 1; continue; }
+      const index = new Map(rs.map((r, k) => [r, k])), cols = fast.filter((c) => index.has(c.col[0][0]));
+      const B = rs.map((r) => (cols.length ? cols.map((c) => c.col.find(([x]) => x === r)?.[1] ?? 0) : [0]));
+      for (const wv of leftNullSpace(B)) {
+        let sum = 0, size = 0, floor = 0;
+        for (const c of cs) {
+          let v = 0;
+          for (const [r, x] of c.col) if (index.has(r)) v += wv[index.get(r)] * x;
+          if (v === 0) continue;
+          sum += v * c.rate; size += Math.abs(v) * c.size; floor += Math.abs(v) * c.floor;
+        }
+        if (size > 0 && !(Math.abs(sum) <= opts.kirchhoffTol * size + 10 * floor)) return fail(sum, size, [...new Set(cs.map((c) => c.key))]);
       }
     }
   }
