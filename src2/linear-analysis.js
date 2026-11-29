@@ -1,0 +1,130 @@
+// Shared linear-analysis row transformations and factor policy. islandsOf finds weakly
+// connected sets of balances, excluding any row already taken by a conservation law.
+// islandBorder transforms every stencil's scatter by the same elementary row operations,
+// saving the sum of the island's physical rows in the border and pinning the vacated slot
+// to its border coordinate. Transform both J and M, and any inhomogeneous forcing. Left
+// vectors of the transformed pencil are in the new row basis. The island does not change
+// finite eigenvalues, and internal exchange cancels before a coefficient is multiplied.
+// factorPencil retries the same pencil with other exchange budgets if a probe or
+// factor fails. Different promotions can leave an ideal face's zero diagonal exposed.
+import { evaluate, workspace } from './assemble.js';
+import { floors } from './steady.js';
+import { form } from './forms.js';
+
+// Islands: sets of balance rows coupled strongly among themselves and only weakly to the rest (a
+// transistor's open base, an inversion layer fed by minority carriers through the bulk, a well
+// behind barriers, two species a fast reaction joins beside a slow one). Rows joined by any species
+// channel form groups; within a group, the channels weaker than ratio·(its strongest) are cut, and
+// the strong channels left join its rows into pieces. A piece of two rows or more that isn't its
+// whole group, that holds no law's row (the law's amount fixes that mode) and that no exchange
+// holds as strongly as ratio·(its weakest internal channel) is an island. Its pin is its row of
+// strongest channels. A channel's strength is its conductance |∂rate/∂affinity| (an ideal link's
+// is infinite, and a piece joined by ideal links alone is no island: nothing large cancels in it).
+export function islandsOf(L, ws, lawRows, ratio) {
+  const n = L.n, conductance = (c) => (c.slot >= 0 ? Infinity : c.affinity ? Math.abs(ws.slopes[c.offset + c.affinity.input]) : 0);
+  const find = (parent, a) => { while (parent[a] !== a) a = parent[a] = parent[parent[a]]; return a; };
+  const internal = L.channels.filter((c) => c.carries === 'species' && c.rows.length >= 2 && c.readback.length === 0 && conductance(c) > 0).map((c) => ({ c, g: conductance(c) }));
+  const group = Int32Array.from({ length: n }, (_, k) => k), piece = Int32Array.from({ length: n }, (_, k) => k);
+  for (const { c } of internal) for (let j = 1; j < c.rows.length; j++) group[find(group, c.rows[j])] = find(group, c.rows[0]);
+  const gmax = new Float64Array(n);
+  for (const { c, g } of internal) { const r = find(group, c.rows[0]); if (g < Infinity && g > gmax[r]) gmax[r] = g; }
+  const strong = internal.filter(({ c, g }) => g >= ratio * gmax[find(group, c.rows[0])]);
+  for (const { c } of strong) for (let j = 1; j < c.rows.length; j++) piece[find(piece, c.rows[j])] = find(piece, c.rows[0]);
+  const members = new Map(), weakest = new Map(), around = new Float64Array(n);
+  for (let r = 0; r < n; r++) {
+    if (L.rowKind[r] !== 'balance') continue;
+    const p = find(piece, r);
+    if (!members.has(p)) members.set(p, []);
+    members.get(p).push(r);
+  }
+  for (const { c, g } of strong) {
+    const p = find(piece, c.rows[0]);
+    if (g < Infinity) weakest.set(p, Math.min(weakest.get(p) ?? Infinity, g));
+    for (const r of c.rows) around[r] += g < Infinity ? g : 0;
+  }
+  const groupSize = new Map();
+  for (let r = 0; r < n; r++) if (L.rowKind[r] === 'balance') { const gr = find(group, r); groupSize.set(gr, (groupSize.get(gr) ?? 0) + 1); }
+  const out = [];
+  for (const [p, rows] of members) {
+    if (rows.length < 2 || rows.length === groupSize.get(find(group, rows[0])) || rows.some((r) => lawRows.has(r))) continue;
+    // (a piece joined only by ideal links, a face's two edge rows in a weak region, holds no large
+    // conductance to cancel: not an island)
+    if (!weakest.has(p)) continue;
+    const set = new Set(rows), wk = weakest.get(p);
+    if (L.channels.some((c) => c.readback.length && c.rows.some((r) => set.has(r)) && conductance(c) >= ratio * wk)) continue;
+    let pin = rows[0];
+    for (const r of rows) if (around[r] > around[pin]) pin = r;
+    out.push({ rows, pin });
+  }
+  return out;
+}
+
+export function islandBorder(n, borderStart, islands) {
+  const pinned = new Map(islands.map((isl, i) => [isl.pin, i]));
+  const member = new Map();
+  islands.forEach((isl, i) => { for (const r of isl.rows) member.set(r, i); });
+  // a stencil's scatter on the transformed rows: an island's pinned row gives its equation to the
+  // island's border row, which sums every row of the island (internal transfers cancel exactly:
+  // their weights are ±1 on two of its rows)
+  const sums = new Float64Array(islands.length);
+  const transform = (sc) => {
+    if (!islands.length) return sc;
+    sums.fill(0);
+    let touched = false;
+    const rows = [], weights = [];
+    for (let k = 0; k < sc.slots.length; k++) {
+      const r = sc.slots[k], i = member.get(r);
+      if (i !== undefined) { sums[i] += sc.weights[k]; touched = true; }
+      if (!pinned.has(r)) { rows.push(r); weights.push(sc.weights[k]); }
+    }
+    if (!touched) return sc;
+    for (let i = 0; i < islands.length; i++) if (sums[i] !== 0) { rows.push(n + borderStart + i); weights.push(sums[i]); }
+    return form(rows, weights);
+  };
+  const pins = islands.map(({ pin }, i) => ({
+    scatter: form([pin], [1]), form: form([pin, n + borderStart + i], [1, -1]),
+  }));
+  return { transform, pins };
+}
+
+export function factorPencil(bind, { probe, maxExchanges }) {
+  let first;
+  for (const budget of new Set([maxExchanges, 1, 8, 16])) {
+    try {
+      return bind().factor({ probe, maxExchanges: budget });
+    } catch (error) {
+      first ??= error;
+    }
+  }
+  throw first;
+}
+
+// Recheck the steady rows at the stored, frozen drive sample before using their slopes.
+export function steadyLinearization(model, state, opts) {
+  const L = model.layout, D = model.facts, { n } = L, nt = model.terminals.length;
+  const refuse = (reason) => ({ reason });
+  if (!state || state.modelKey !== model.key) return refuse('the state is not this model\'s');
+  if (state.status !== 'steady') return refuse(`the state must be a steady state Newton certified (status 'steady'; this one is ${JSON.stringify(state.status)})`);
+  if (!(state.u instanceof Float64Array && state.uLo instanceof Float64Array && state.u.length === n && state.uLo.length === n)) return refuse('the state\'s unknowns don\'t match the model');
+  if (!(state.driveSample instanceof Float64Array) || state.driveSample.length !== nt || !state.driveSample.every(Number.isFinite)) return refuse('the state has no drive sample');
+  if (model.drive(state.controls ?? {}).kinds.some((kind) => kind !== 'V')) return refuse('a current drive is not in the 2.0 slice');
+  const ws = evaluate(model, state.u, state.uLo, Float64Array.from(state.driveSample), workspace(model));
+  for (const a of [ws.F, ws.amount, ws.rate, ws.slopes]) if (!a.every(Number.isFinite)) return refuse('the state overflows a rate or an amount');
+  const drive = model.drive();
+  const conservedStretch = new Uint8Array(D.ns);
+  for (const w of drive.conserved) for (let s = 0; s < D.ns; s++) if (w[s] !== 0) conservedStretch[s] = 1;
+  {
+    const limit = floors(L, ws, { rtol: opts.stateRtol, atolRT: opts.stateAtolRT }, new Float64Array(n));
+    const stretchLimit = new Float64Array(D.ns);
+    for (let r = 0; r < n; r++) if (L.rowKind[r] === 'balance') stretchLimit[D.stretches.id[r]] += limit[r];
+    for (let r = 0; r < n; r++) {
+      const s = L.rowKind[r] === 'balance' ? D.stretches.id[r] : -1;
+      const allowed = s >= 0 && conservedStretch[s] ? stretchLimit[s] : limit[r];
+      if (!(Math.abs(ws.F[r]) <= allowed)) {
+        return refuse(`the state is not steady at ${L.keys[r]} (residual ${ws.F[r].toExponential(3)}, Newton's floor ${allowed.toExponential(3)}): solve it first`);
+      }
+    }
+  }
+
+  return { ws, drive };
+}

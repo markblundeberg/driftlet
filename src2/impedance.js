@@ -128,13 +128,13 @@
 // work arrays are made at the call's start and reused for every frequency; the operator's factor
 // storage is the plan's, reused by every bind.
 import { compileOperator } from './operator.js';
-import { evaluate, workspace } from './assemble.js';
 import { form } from './forms.js';
-import { lawsOf, floors } from './steady.js';
+import { lawsOf } from './steady.js';
 import { stateFacts } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { pairResolution } from './row-floor.js';
+import { islandsOf, islandBorder, factorPencil, steadyLinearization } from './linear-analysis.js';
 
 const OPTIONS = {
   terminals: ['right'], laws: true, probe: true, rtol: 1e-13, xtol: 1e-12, maxSteps: 8, currentTol: 1e-6,
@@ -153,54 +153,6 @@ function cdiv(a, b, c, d, out) {
   } else {
     const r = c / d, den = c * r + d;
     out[0] = (a * r + b) / den; out[1] = (b * r - a) / den;
-  }
-  return out;
-}
-
-// Islands: sets of balance rows coupled strongly among themselves and only weakly to the rest (a
-// transistor's open base, an inversion layer fed by minority carriers through the bulk, a well
-// behind barriers, two species a fast reaction joins beside a slow one). Rows joined by any species
-// channel form groups; within a group, the channels weaker than ratio·(its strongest) are cut, and
-// the strong channels left join its rows into pieces. A piece of two rows or more that isn't its
-// whole group, that holds no law's row (the law's amount fixes that mode) and that no exchange
-// holds as strongly as ratio·(its weakest internal channel) is an island. Its pin is its row of
-// strongest channels. A channel's strength is its conductance |∂rate/∂affinity| (an ideal link's
-// is infinite, and a piece joined by ideal links alone is no island: nothing large cancels in it).
-function islandsOf(L, D, ws, lawRows, ratio) {
-  const n = L.n, conductance = (c) => (c.slot >= 0 ? Infinity : c.affinity ? Math.abs(ws.slopes[c.offset + c.affinity.input]) : 0);
-  const find = (parent, a) => { while (parent[a] !== a) a = parent[a] = parent[parent[a]]; return a; };
-  const internal = L.channels.filter((c) => c.carries === 'species' && c.rows.length >= 2 && c.readback.length === 0 && conductance(c) > 0).map((c) => ({ c, g: conductance(c) }));
-  const group = Int32Array.from({ length: n }, (_, k) => k), piece = Int32Array.from({ length: n }, (_, k) => k);
-  for (const { c } of internal) for (let j = 1; j < c.rows.length; j++) group[find(group, c.rows[j])] = find(group, c.rows[0]);
-  const gmax = new Float64Array(n);
-  for (const { c, g } of internal) { const r = find(group, c.rows[0]); if (g < Infinity && g > gmax[r]) gmax[r] = g; }
-  const strong = internal.filter(({ c, g }) => g >= ratio * gmax[find(group, c.rows[0])]);
-  for (const { c } of strong) for (let j = 1; j < c.rows.length; j++) piece[find(piece, c.rows[j])] = find(piece, c.rows[0]);
-  const members = new Map(), weakest = new Map(), around = new Float64Array(n);
-  for (let r = 0; r < n; r++) {
-    if (L.rowKind[r] !== 'balance') continue;
-    const p = find(piece, r);
-    if (!members.has(p)) members.set(p, []);
-    members.get(p).push(r);
-  }
-  for (const { c, g } of strong) {
-    const p = find(piece, c.rows[0]);
-    if (g < Infinity) weakest.set(p, Math.min(weakest.get(p) ?? Infinity, g));
-    for (const r of c.rows) around[r] += g < Infinity ? g : 0;
-  }
-  const groupSize = new Map();
-  for (let r = 0; r < n; r++) if (L.rowKind[r] === 'balance') { const gr = find(group, r); groupSize.set(gr, (groupSize.get(gr) ?? 0) + 1); }
-  const out = [];
-  for (const [p, rows] of members) {
-    if (rows.length < 2 || rows.length === groupSize.get(find(group, rows[0])) || rows.some((r) => lawRows.has(r))) continue;
-    // (a piece joined only by ideal links, a face's two edge rows in a weak region, holds no large
-    // conductance to cancel: not an island)
-    if (!weakest.has(p)) continue;
-    const set = new Set(rows), wk = weakest.get(p);
-    if (L.channels.some((c) => c.readback.length && c.rows.some((r) => set.has(r)) && conductance(c) >= ratio * wk)) continue;
-    let pin = rows[0];
-    for (const r of rows) if (around[r] > around[pin]) pin = r;
-    out.push({ rows, pin });
   }
   return out;
 }
@@ -233,29 +185,8 @@ export function impedance(model, state, options = {}) {
   if (!(opts.islandRatio > 0 && opts.islandRatio < 1)) return refuse('impedance: islandRatio must be in (0, 1)');
 
   // --- the steady state
-  if (!state || state.modelKey !== model.key) return refuse('impedance: the state is not this model\'s');
-  if (state.status !== 'steady') return refuse(`impedance: the state must be a steady state Newton certified (status 'steady'; this one is ${JSON.stringify(state.status)})`);
-  if (!(state.u instanceof Float64Array && state.uLo instanceof Float64Array && state.u.length === n && state.uLo.length === n)) return refuse('impedance: the state\'s unknowns don\'t match the model');
-  if (!(state.driveSample instanceof Float64Array) || state.driveSample.length !== nt || !state.driveSample.every(Number.isFinite)) return refuse('impedance: the state has no drive sample');
-  if (model.drive(state.controls ?? {}).kinds.some((kind) => kind !== 'V')) return refuse('impedance: a current drive is not in the 2.0 slice');
-  const Vhat = Float64Array.from(state.driveSample), u = state.u, uLo = state.uLo;
-  const ws = evaluate(model, u, uLo, Vhat, workspace(model));
-  for (const a of [ws.F, ws.amount, ws.rate, ws.slopes]) if (!a.every(Number.isFinite)) return refuse('impedance: the state overflows a rate or an amount');
-  const drive = model.drive();
-  const conservedStretch = new Uint8Array(D.ns);
-  for (const w of drive.conserved) for (let s = 0; s < D.ns; s++) if (w[s] !== 0) conservedStretch[s] = 1;
-  {
-    const limit = floors(L, ws, { rtol: opts.stateRtol, atolRT: opts.stateAtolRT }, new Float64Array(n));
-    const stretchLimit = new Float64Array(D.ns);
-    for (let r = 0; r < n; r++) if (L.rowKind[r] === 'balance') stretchLimit[D.stretches.id[r]] += limit[r];
-    for (let r = 0; r < n; r++) {
-      const s = L.rowKind[r] === 'balance' ? D.stretches.id[r] : -1;
-      const allowed = s >= 0 && conservedStretch[s] ? stretchLimit[s] : limit[r];
-      if (!(Math.abs(ws.F[r]) <= allowed)) {
-        return refuse(`impedance: the state is not steady at ${L.keys[r]} (residual ${ws.F[r].toExponential(3)}, Newton's floor ${allowed.toExponential(3)}): solve it first`);
-      }
-    }
-  }
+  const { ws, drive, reason } = steadyLinearization(model, state, opts);
+  if (reason) return refuse(`impedance: ${reason}`);
 
   // --- the pencil: the solved rows, then each terminal's V̂ as a border unknown pinned by its own
   // row, so that every stencil's drive part is in its form (the operator contracts form·x in
@@ -276,34 +207,14 @@ export function impedance(model, state, options = {}) {
   const S = L.stencils;
   const withDrive = (f, d) => (d ? form([...f.slots, ...Array.from(d.slots, (t) => n + t)], [...f.weights, ...d.weights]) : f);
   const driveForm = (x) => (x.drive.length ? form(x.drive.map(([t]) => t), x.drive.map(([, w]) => w)) : null);
-  const islands = opts.islands ? islandsOf(L, D, ws, new Set(laws.map((law) => law.row)), opts.islandRatio) : [];
+  const islands = opts.islands ? islandsOf(L, ws, new Set(laws.map((law) => law.row)), opts.islandRatio) : [];
   const nb = nt + islands.length; // the border: each terminal's V̂, then each island's level
-  const pinned = new Map(islands.map((isl, i) => [isl.pin, i]));
-  const member = new Map();
-  islands.forEach((isl, i) => { for (const r of isl.rows) member.set(r, i); });
-  // a stencil's scatter on the transformed rows: an island's pinned row gives its equation to the
-  // island's border row, which sums every row of the island (internal transfers cancel exactly:
-  // their weights are ±1 on two of its rows)
-  const sums = new Float64Array(islands.length);
-  const transform = (sc) => {
-    if (!islands.length) return sc;
-    sums.fill(0);
-    let touched = false;
-    const rows = [], weights = [];
-    for (let k = 0; k < sc.slots.length; k++) {
-      const r = sc.slots[k], i = member.get(r);
-      if (i !== undefined) { sums[i] += sc.weights[k]; touched = true; }
-      if (!pinned.has(r)) { rows.push(r); weights.push(sc.weights[k]); }
-    }
-    if (!touched) return sc;
-    for (let i = 0; i < islands.length; i++) if (sums[i] !== 0) { rows.push(n + nt + i); weights.push(sums[i]); }
-    return form(rows, weights);
-  };
+  const { transform, pins: islandPins } = islandBorder(n, nt, islands);
   const pencilJ = [...S.J.map((st) => ({ scatter: transform(st.scatter), form: withDrive(st.form, st.drive) })), ...S.JV.map((st) => ({ scatter: transform(st.scatter), form: withDrive(form([], []), st.drive) }))];
   const pencilM = [...S.M.map((st) => ({ scatter: transform(st.scatter), form: withDrive(st.form, st.drive) })), ...S.MV.map((st) => ({ scatter: transform(st.scatter), form: withDrive(form([], []), st.drive) }))];
   const pins = [
     ...model.terminals.map((_, t) => ({ scatter: form([n + t], [1]), form: form([n + t], [1]) })),
-    ...islands.map((isl, i) => ({ scatter: form([isl.pin], [1]), form: form([isl.pin, n + nt + i], [1, -1]) })),
+    ...islandPins,
   ];
   const lawForms = laws.map((law) => law.terms.flatMap(({ store }) => store.inputs.map((x) => withDrive(x.form, driveForm(x)))));
   const lawLocal = laws.map((law, j) => law.local && lawForms[j].every((f) => f.slots.every((sl) => sl < n)));
@@ -520,24 +431,11 @@ export function impedance(model, state, options = {}) {
     }
     for (let r = 0; r < n + nb; r++) if (!fixedFloor[r]) atol[r] = pairResolution * (rowJ[r] + w * rowM[r]);
     bWeight[1] = w;
-    let op, refusal = null;
-    // (the operator's exchanges are a heuristic: a face's multiplier, its block's diagonal zero
-    // until its neighbour is eliminated, can be left singular by exchanges made for lost digits
-    // elsewhere, where fewer or more succeed: a well behind B = 28 barriers factors at 1e-12 rad/s
-    // with one exchange or eight and not with four. A refused factor is tried again on the other
-    // budgets before the point is refused; each that succeeds is probed as the first was)
-    for (const budget of [factorOptions.maxExchanges, 1, 8, 16]) {
-      try {
-        op = plan.bind({ J: coefJ, M: coefM, laws: lawCoef, a: 1, b: w === 0 ? 0 : bWeight });
-        op.factor({ ...factorOptions, maxExchanges: budget });
-        refusal = null;
-        break;
-      } catch (error) {
-        refusal ??= error.message;
-      }
-    }
-    if (refusal) {
-      point.reason = `the pencil at ω = ${w} rad/s is refused: ${refusal}`;
+    let op;
+    try {
+      op = factorPencil(() => plan.bind({ J: coefJ, M: coefM, laws: lawCoef, a: 1, b: w === 0 ? 0 : bWeight }), factorOptions);
+    } catch (error) {
+      point.reason = `the pencil at ω = ${w} rad/s is refused: ${error.message}`;
       continue;
     }
     let worst = null, why = null, readAt = null, worstRes = 0, worstSpread = 0;
