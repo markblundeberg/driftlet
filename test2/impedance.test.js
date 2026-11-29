@@ -232,6 +232,18 @@ test('cancellation: a junction whose current is 1e-17 of its contacts\' terms, r
   }
 });
 
+test('a reverse-biased junction, drift and diffusion cancelling across its depletion region: every reading one current, Re Y the steady dI/dV', () => {
+  // 1e17 cm⁻³ each side at −1 V: what passes is 1.3e-8 S/m², and across the depletion region each SG
+  // flux's derivative is a difference of drift and diffusion terms far larger than it. A reading
+  // whose coefficients were rounded per term (slope·F/V_T) carried ε of each of those into the net,
+  // 1e-14 of the current: two cuts then disagreed beyond their resolutions and the point was refused
+  // (the fool set's find). Read with the rows' own coefficients, every reading agrees.
+  const N = fx.perCm3(1e17), { model, state } = steady(fx.diode({ NA: N, ND: N, L: 1e-6, Va: -1 }));
+  const G = dIdV(model, state, 'left', 1e-4);
+  const r = Z(model, state, [0, 1e-6, 1, 1e6], { terminals: ['left'] });
+  for (const q of [0, 1]) assert.ok(Math.abs(r.Y.re[q] / G - 1) < 1e-6, `ω ${r.omega[q]}: Re Y ${r.Y.re[q]} vs dI/dV ${G}`);
+});
+
 test('converge or say why: a singular pencil refused, a bad request, a state that isn\'t steady, an unresolved current', () => {
   const { model, state } = steady(fx.salt({ V: 0 }));
   // without its laws, the closed cell's DC pencil is singular: refused by the factor's probe, not solved
