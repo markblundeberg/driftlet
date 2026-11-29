@@ -3,12 +3,18 @@
 // records pass; none needs 1.x. They read only roles (channels, stores, inputs, gauge weights),
 // so they check an extension's record exactly as a built-in's.
 //
-//   secondLaw(model)        every passive species channel with a law:
+//   secondLaw(model)        every passive species channel with a law, outside a coupled group:
 //                           rate·A > 0 wherever its affinity A (−Σν·level over its endpoints,
 //                           held levels their holds': the compiled affinity, which compile has
 //                           checked is its law's own affinity input) is nonzero, and rate = 0
 //                           where A = 0. The incidence a channel declares and the law it computes
 //                           must agree on which way is downhill.
+//   coupled(model)          every coupled group (channels of one record sharing a group: drag,
+//                           electro-osmosis): its dissipation Σ r_k·A_k ≥ 0 at random states;
+//                           every r_k = 0 where every A_k = 0; and there, the symmetric part of
+//                           ∂r/∂A (central differences in the affinities) positive semidefinite.
+//                           Per-channel positivity is wrong for these: a dragged flux can run
+//                           uphill in its own affinity, paid for by its partner's.
 //   electricalGauge(model)  φ̂ + s, η_i + z_i·s, every terminal's V̂ + s leaves every rate, amount,
 //                           residual row, readback and terminal charge unchanged.
 //   chemicalGauge(def, λ)   η_i + λ_i with μ°_i + λ_i·RT in every material and each contact's level
@@ -25,6 +31,14 @@
 //                           potential it reads: a displacement or a plate's charge grows with the
 //                           drop it reads (ε > 0, C > 0), a mobile charge store screens (its charge
 //                           in the box falls as the box's φ̂ rises).
+//   patch(model)            a patch test per transport channel (two endpoints of one species, ν
+//                           opposite, a law): at uniform concentration in any field, and at zero
+//                           field for any two concentrations, its flux is G·c·A and G·(c_L − c_R)
+//                           with one conductance G > 0 for every sample: the exactness the second
+//                           law can't see (a first-order drift scheme is admissible, and not
+//                           this). Returns violations, each channel's G in `.conductances`.
+//   exempt(model)           the non-passive species channels, each with what does its work: what
+//                           the second law isn't asked of.
 //
 // Static checks moved into compile (layout.js), where a record can't get past them at all: the
 // conjugacy of a tie with its multiplier's affinity, a law's affinity input against its own
@@ -68,7 +82,7 @@ function zero(x, s, u, uLo, Vhat, acc) {
 
 export function secondLaw(model, { samples = 64, seed = 1, span = 20 } = {}) {
   const L = model.layout, rand = random(seed), ws = workspace(model), acc = new Float64Array(2), out = [];
-  const channels = L.channels.filter((c) => c.carries === 'species' && c.passive && c.law);
+  const channels = L.channels.filter((c) => c.carries === 'species' && c.passive && c.law && !c.group);
   for (let k = 0; k < samples; k++) {
     const { u, uLo, Vhat } = randomState(model, rand, span);
     evaluateLaws(model, u, uLo, Vhat, ws);
@@ -89,6 +103,86 @@ export function secondLaw(model, { samples = 64, seed = 1, span = 20 } = {}) {
       }
       u[s] = keep; uLo[s] = keepLo;
       evaluateLaws(model, u, uLo, Vhat, ws);
+    }
+  }
+  return out;
+}
+
+// Solve the small dense system A x = b in place (partial pivoting); false where it's singular.
+function dense(A, b) {
+  const m = b.length;
+  for (let c = 0; c < m; c++) {
+    let p = c;
+    for (let r = c + 1; r < m; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    if (!(Math.abs(A[p][c]) > 0)) return false;
+    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+    for (let r = c + 1; r < m; r++) {
+      const f = A[r][c] / A[c][c];
+      for (let q = c; q < m; q++) A[r][q] -= f * A[c][q];
+      b[r] -= f * b[c];
+    }
+  }
+  for (let c = m - 1; c >= 0; c--) {
+    let v = b[c];
+    for (let q = c + 1; q < m; q++) v -= A[c][q] * b[q];
+    b[c] = v / A[c][c];
+  }
+  return true;
+}
+
+export function coupled(model, { samples = 32, seed = 6, span = 6, h = 1e-6 } = {}) {
+  const L = model.layout, rand = random(seed), ws = workspace(model), acc = new Float64Array(2), out = [];
+  const groups = new Map();
+  for (const c of L.channels) if (c.group) { if (!groups.has(c.group)) groups.set(c.group, []); groups.get(c.group).push(c); }
+  for (const [name, members] of groups) {
+    const m = members.length;
+    // one distinct level per affinity to move it with, and the weights it moves each affinity by
+    const slots = [];
+    for (const c of members) {
+      const s = Array.from(c.A.form.slots).find((q) => !slots.includes(q));
+      if (s === undefined) { out.push({ check: 'coupled: no level to move each affinity by', group: name }); break; }
+      slots.push(s);
+    }
+    if (slots.length < m) continue;
+    const W = members.map((c) => slots.map((s) => { const k = Array.from(c.A.form.slots).indexOf(s); return k < 0 ? 0 : c.A.form.weights[k]; }));
+    const affinities = (u, uLo, Vhat) => members.map((c) => affine(c.A, u, uLo, Vhat, acc));
+    const rates = (u, uLo, Vhat) => { evaluateLaws(model, u, uLo, Vhat, ws); return members.map((c) => ws.rate[c.index]); };
+    // move the chosen levels so the affinities become `target`
+    const setAffinities = (u, uLo, Vhat, target) => {
+      const now = affinities(u, uLo, Vhat), b = target.map((t, k) => t - now[k]), A = W.map((row) => row.slice());
+      if (!dense(A, b)) return false;
+      slots.forEach((s, k) => { u[s] += b[k]; });
+      return true;
+    };
+    for (let k = 0; k < samples; k++) {
+      const { u, uLo, Vhat } = randomState(model, rand, span);
+      const A = affinities(u, uLo, Vhat), r = rates(u, uLo, Vhat);
+      let diss = 0, size = 0;
+      for (let q = 0; q < m; q++) { diss += r[q] * A[q]; size += Math.abs(r[q] * A[q]); }
+      if (!(diss >= -1e-12 * size)) out.push({ check: 'coupled: Σ r·A ≥ 0', group: name, dissipation: diss, rates: r, affinities: A });
+      // at equilibrium (every affinity of the group at 0): no rate, and a PSD linear response
+      if (!setAffinities(u, uLo, Vhat, new Array(m).fill(0))) { out.push({ check: 'coupled: affinities not independent', group: name }); continue; }
+      const r0 = rates(u, uLo, Vhat), scale = Math.max(...r.map(Math.abs), 1e-300);
+      if (!r0.every((v) => Math.abs(v) <= 1e-9 * scale)) out.push({ check: 'coupled: r = 0 at A = 0', group: name, rates: r0 });
+      const Lmat = members.map(() => new Array(m).fill(0));
+      for (let q = 0; q < m; q++) {
+        const e = new Array(m).fill(0);
+        const up = u.slice(); e[q] = h; setAffinities(up, uLo, Vhat, e);
+        const dn = u.slice(); e[q] = -h; setAffinities(dn, uLo, Vhat, e);
+        const rp = rates(up, uLo, Vhat), rm = rates(dn, uLo, Vhat);
+        for (let p = 0; p < m; p++) Lmat[p][q] = (rp[p] - rm[p]) / (2 * h);
+      }
+      // the symmetric part, positive semidefinite: a Cholesky with a relative floor
+      const S = Lmat.map((row, p) => row.map((v, q) => (v + Lmat[q][p]) / 2)), big = Math.max(...S.flat().map(Math.abs), 1e-300);
+      for (let c = 0; c < m; c++) {
+        for (let j = 0; j < c; j++) S[c][c] -= S[c][j] * S[c][j];
+        if (!(S[c][c] >= -1e-8 * big)) { out.push({ check: 'coupled: ∂r/∂A not positive semidefinite', group: name, response: Lmat }); break; }
+        const d = Math.sqrt(Math.max(S[c][c], 0));
+        for (let p = c + 1; p < m; p++) {
+          for (let j = 0; j < c; j++) S[p][c] -= S[p][j] * S[c][j];
+          S[p][c] = d > 1e-8 * Math.sqrt(big) ? S[p][c] / d : 0;
+        }
+      }
     }
   }
   return out;
@@ -274,4 +368,65 @@ export function chargeSign(model, { samples = 4, seed = 5, span = 20 } = {}) {
     }
   }
   return out;
+}
+
+export function patch(model, { samples = 12, seed = 7, span = 8 } = {}) {
+  const L = model.layout, rand = random(seed), ws = workspace(model), acc = new Float64Array(2), out = [];
+  out.conductances = new Map();
+  const storeAt = new Map();
+  for (const st of L.stores) if (st.row >= 0 && st.inputs.length === 1 && st.law.inverse) storeAt.set(st.row, st);
+  const slotOf = (x, kind) => Array.from(x.form.slots).find((s) => L.kind[s] === kind);
+  const speciesOf = (r) => (r < L.n ? L.species[r] : L.readbacks[r - L.n].species);
+  for (const c of L.channels) {
+    if (c.carries !== 'species' || !c.law || c.ends.length !== 2 || c.ends[0].nu !== -c.ends[1].nu) continue;
+    if (speciesOf(c.ends[0].row) !== speciesOf(c.ends[1].row)) continue; // (a reaction, not transport)
+    const [a, b] = c.ends[0].nu < 0 ? c.ends : [c.ends[1], c.ends[0]]; // flux a → b is ν_b·rate
+    const sa = storeAt.get(a.row), sb = storeAt.get(b.row);
+    if (!sa || !sb) continue;
+    const etaA = slotOf(sa.inputs[0], 'level'), etaB = slotOf(sb.inputs[0], 'level');
+    const phiA = slotOf(sa.inputs[0], 'phi'), phiB = slotOf(sb.inputs[0], 'phi');
+    const amountOf = (st, u, Vhat) => st.law.value(st.params, [affine(st.inputs[0], u, null, Vhat, acc)], new Float64Array(1));
+    // set the store's level so its concentration is c (where its level is a slot)
+    const setConc = (st, eta, cval, u, Vhat) => {
+      const w = st.inputs[0].form.weights[Array.from(st.inputs[0].form.slots).indexOf(eta)];
+      const want = st.law.inverse(st.params, cval * st.measure), now = affine(st.inputs[0], u, null, Vhat, acc);
+      u[eta] += (want - now) / w;
+    };
+    const G = [];
+    for (let k = 0; k < samples; k++) {
+      const { u, Vhat } = randomState(model, rand, span);
+      const uniform = k % 2 === 0;
+      // the end whose level is a slot follows the other (a held box's is its hold's)
+      const [lead, follow, eta] = etaB !== undefined ? [sa, sb, etaB] : etaA !== undefined ? [sb, sa, etaA] : [null, null, undefined];
+      if (eta === undefined) break;
+      const phiF = follow === sb ? phiB : phiA, phiL = follow === sb ? phiA : phiB;
+      if (!uniform) {
+        // zero field: the following end's φ̂ at the leading end's (where both are slots; a neutral
+        // species reads none, and is field-free already; one end's φ̂ held, this sample is skipped)
+        if (phiF !== undefined && phiL !== undefined) u[phiF] = u[phiL];
+        else if (phiF !== undefined || phiL !== undefined) continue;
+      }
+      const cl = amountOf(lead, u, Vhat) / lead.measure;
+      setConc(follow, eta, uniform ? cl : cl * Math.exp(2 * rand() - 1), u, Vhat);
+      evaluateLaws(model, u, null, Vhat, ws);
+      const N = b.nu * ws.rate[c.index], A = affine(c.A, u, null, Vhat, acc);
+      const ca = amountOf(sa, u, Vhat) / sa.measure, cb = amountOf(sb, u, Vhat) / sb.measure;
+      if (uniform && !(Math.abs(A) > 1e-6)) continue; // (a neutral species at uniform c: no affinity)
+      G.push({ g: uniform ? N / (ca * A) : N / (ca - cb), uniform, N, A, ca, cb });
+    }
+    if (!G.length) continue;
+    const g0 = G[0].g;
+    out.conductances.set(c.id, g0);
+    for (const s of G) {
+      if (!(s.g > 0) || !(Math.abs(s.g - g0) <= 1e-9 * Math.abs(g0))) {
+        out.push({ check: s.uniform ? 'patch: uniform c in a field gives G·c·A' : 'patch: zero field gives G·(c_L − c_R)', record: c.record, channel: c.id, G: s.g, first: g0, flux: s.N, affinity: s.A });
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+export function exempt(model) {
+  return model.layout.channels.filter((c) => c.carries === 'species' && !c.passive).map((c) => ({ record: c.record, channel: c.id, work: c.work }));
 }
