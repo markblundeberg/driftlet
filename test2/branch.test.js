@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
 import { solve, newton } from '../src2/steady.js';
-import { branch } from '../src2/branch.js';
+import { branch, arclengthCertificate } from '../src2/branch.js';
 import { impedance } from '../src2/impedance.js';
 import { solution } from '../src2/readout.js';
 import * as fx from './slice-fixtures.js';
@@ -401,5 +401,55 @@ test('a mark whose stability call lost a shift decides nothing', () => {
   for (const p of r.points) {
     assert.equal(p.growing, null);
     assert.match(p.stability.reason, /the shift at .* failed/);
+  }
+});
+
+test('the arclength certificate: only a singular refusal beside a fold, and there Kirchhoff and the cuts bind', () => {
+  const clean = { kirchhoff: null, stretches: null, cuts: null };
+  const singular = 'the Newton system could not be solved at iteration 0: operator: singular Schur complement';
+  // beside a fold (|τ_p| a hundredth of the trace's largest), a singular refusal: certified
+  assert.deepEqual(arclengthCertificate({ identities: clean, fixedReason: singular, tauP: 0.01, tauRef: 1 }), {});
+  // there, a failing Kirchhoff or cut refuses; a failing stretch is reported, not binding
+  assert.match(arclengthCertificate({ identities: { ...clean, kirchhoff: 'Kirchhoff fails' }, fixedReason: singular, tauP: 0.01, tauRef: 1 }).reason, /Kirchhoff fails/);
+  assert.match(arclengthCertificate({ identities: { ...clean, cuts: 'isn\'t one flux' }, fixedReason: singular, tauP: 0.01, tauRef: 1 }).reason, /one flux/);
+  assert.deepEqual(arclengthCertificate({ identities: { ...clean, stretches: 'doesn\'t balance' }, fixedReason: singular, tauP: 0.01, tauRef: 1 }), { inconclusive: 'doesn\'t balance' });
+  // a refusal by an identity stays a refusal, beside a fold or not (the re-check's slow switch:
+  // 'the stretch … doesn't balance' 0.3 V from a fold came back ok, 8e-7 off its root)
+  assert.match(arclengthCertificate({ identities: clean, fixedReason: 'the stretch of eta@0:1 doesn\'t balance', tauP: 0.01, tauRef: 1 }).reason, /not certified at fixed drive/);
+  // a singular refusal away from a fold stays one
+  assert.match(arclengthCertificate({ identities: clean, fixedReason: singular, tauP: 0.5, tauRef: 1 }).reason, /not beside a fold/);
+  // a fold's own samples are not asked about Newton, and the identities still bind
+  assert.deepEqual(arclengthCertificate({ identities: clean, fixedReason: null, tauP: 0, tauRef: 1, sample: true }), {});
+  assert.match(arclengthCertificate({ identities: { ...clean, kirchhoff: 'Kirchhoff fails' }, fixedReason: null, tauP: 0, tauRef: 1, sample: true }).reason, /Kirchhoff/);
+});
+
+test('an ok result says what it covered and how its points were certified', () => {
+  const { r } = switchTrace;
+  assert.ok(r.ok);
+  near(r.coverage.step, 0.05, 1e-15, 'the ceiling');
+  assert.equal(r.coverage.marks, true);
+  assert.equal(r.certified.fixedDrive + r.certified.arclength, r.points.length);
+  assert.equal(r.certified.arclength, r.points.filter((p) => p.certified === 'arclength').length);
+  const off = trace(S.def, S.records, { to: 1, stability: false }).r;
+  assert.equal(off.coverage.marks, false);
+  assert.match(off.coverage.note, /without marks/);
+  // a step set finer than span/400: maxSteps follows it (three per step of the span)
+  const fine = trace(fx.resistor({ V: 0 }), null, { to: 1, step: 1e-3, stability: false }).r;
+  assert.ok(fine.ok, fine.reason);
+  assert.ok(fine.points.length > 400, `${fine.points.length} points`);
+});
+
+test('a slow switch: a refusal by an identity is no arclength point (every point on its closed-form root)', () => {
+  // the re-check's f1-arc case (rate 1e-28, to 0.1 V): fixed-drive Newton refuses the stretch
+  // everywhere; with any refusal taken as the corrector's, 20 of 26 points came back 'arclength'
+  // with 'the stretch … doesn't balance', up to 0.3 V from a fold, one 8e-7 off its root
+  for (const rate of [1e-28, 1e-12]) {
+    const D = switchDevice({ rate }), { model, r } = trace(D.def, D.records, { to: 0.1 });
+    for (const p of r.points) {
+      if (p.certified === 'arclength') assert.match(p.fixedReason, /could not be solved|singular/);
+      if (!r.ok) continue;
+      const y = D.yOf(model, p.state), roots = D.roots(p.V);
+      assert.ok(roots.some((v) => Math.abs(v - y) <= 1e-8), `rate ${rate}: ${p.V} V, y ${y}`);
+    }
   }
 });

@@ -126,7 +126,7 @@ import { pairResolution } from './row-floor.js';
 
 const EPS = Number.EPSILON;
 const OPTIONS = {
-  terminal: 'right', maxSteps: 400, step: null, maxDelta: 8, maxCorrection: 0.5, maxMiss: 2, initialStep: null, minStep: 1e-9,
+  terminal: 'right', maxSteps: null, step: null, maxDelta: 8, maxCorrection: 0.5, maxMiss: 2, foldTau: 0.1, initialStep: null, minStep: 1e-9,
   cosTurn: 0.9, cosChord: 0.85, maxCorrector: 12, maxRefine: 6, kBar: 10,
   stability: true, states: true, islands: true, islandRatio: 1e-8,
   rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, stepTol: 1e-8, locateTol: 1e-10, maxLocate: 60,
@@ -147,6 +147,23 @@ function lawAmount(law, ws, two) {
   return [two[0] + two[1], size];
 }
 
+// The corrector's certificate for a point fixed-drive Newton refused (or a fold's sample, which
+// it isn't asked about): the identities against the bordered correction, Kirchhoff and the cuts
+// binding, the stretch and process identities inconclusive (beside a fold its critical mode, at
+// λ → 0, leaves a reaction's rate a second-order residue that their floor, ∝ the rate's slope,
+// no longer covers). Allowed only where Newton's refusal was its linear system's (singular, or
+// not solvable) and the point is beside a fold: |τ_p| below foldTau of the largest |τ_p| on the
+// trace. Any other refusal stays a refusal. → { reason } | { inconclusive? }
+export function arclengthCertificate({ identities, fixedReason, tauP, tauRef, foldTau = 0.1, sample = false }) {
+  if (!sample) {
+    if (!/could not be solved|singular/.test(fixedReason ?? '')) return { reason: `not certified at fixed drive: ${fixedReason}` };
+    if (!(Math.abs(tauP) < foldTau * tauRef)) return { reason: `not certified at fixed drive (${fixedReason}), and not beside a fold (|dV/ds| ${Math.abs(tauP).toExponential(2)} of ${tauRef.toExponential(2)} on this trace)` };
+  }
+  const bad = identities.kirchhoff ?? identities.cuts;
+  if (bad) return { reason: fixedReason ? `not certified at fixed drive (${fixedReason}), nor by the corrector's identities: ${bad}` : `the corrector's identities: ${bad}` };
+  return identities.stretches ? { inconclusive: identities.stretches } : {};
+}
+
 export function branch(model, state, options = {}) {
   const opts = { ...OPTIONS, ...options };
   const L = model.layout, D = model.facts, { n } = L, nt = model.terminals.length, VT = model.VT;
@@ -156,7 +173,7 @@ export function branch(model, state, options = {}) {
   if (!(typeof opts.to === 'number' && Number.isFinite(opts.to))) return refuse('to must be a finite voltage (V)');
   for (const key of ['maxDelta', 'minStep', 'stepTol', 'locateTol']) if (!(opts[key] > 0 && opts[key] < Infinity)) return refuse(`${key} must be finite and > 0`);
   if (opts.step !== null && !(opts.step > 0)) return refuse('step must be > 0 (V), or null for a twentieth of the span');
-  if (!Number.isSafeInteger(opts.maxSteps) || opts.maxSteps < 1) return refuse('maxSteps must be an integer ≥ 1');
+  if (opts.maxSteps !== null && (!Number.isSafeInteger(opts.maxSteps) || opts.maxSteps < 1)) return refuse('maxSteps must be an integer ≥ 1, or null to follow the span over step');
   const lin = steadyLinearization(model, state, { stateRtol: opts.rtol, stateAtolRT: opts.atolRT });
   if (lin.reason) return refuse(lin.reason);
   const drive = lin.drive;
@@ -297,6 +314,7 @@ export function branch(model, state, options = {}) {
     fixedCoef[arcStart + potentials.length] = WP * tauP;
     return () => entry.plan.bind({ J: coefJ, laws: lawCoefs, fixed: fixedCoef, a: 1, b: 0 });
   }
+  let tauScale = 1; // (the largest |τ_p| on the trace so far: what 'beside a fold' is measured against)
   const diagnostics = { corrector: 0, factorizations: 0, solves: 0, stability: 0, rejected: {}, certifications: 0, refinements: 0 };
   const reject = (why) => { diagnostics.rejected[why] = (diagnostics.rejected[why] ?? 0) + 1; };
   function factor(entry, tau, tauP, probe) {
@@ -543,6 +561,7 @@ export function branch(model, state, options = {}) {
   if (Math.sign(A.tauP) !== direction) { for (let k = 0; k < n; k++) A.tau[k] = -A.tau[k]; A.tauP = -A.tauP; A.dVds = -A.dVds; for (const k in A.dIds) A.dIds[k] = -A.dIds[k]; }
   A.mark = mark(A.state);
   A.corrector = 0;
+  tauScale = Math.abs(A.tauP);
   const points = [A], events = [];
   const result = { ok: true, terminal: opts.terminal, points: null, events, end: null, diagnostics };
 
@@ -555,27 +574,24 @@ export function branch(model, state, options = {}) {
     if (c.reason) return { reason: c.reason };
     let cert = fixed ? certify(c.u, c.uLo, c.p) : null, fixedReason = null;
     if (cert && cert.reason) { fixedReason = cert.reason; cert = null; }
-    if (!cert) {
-      // the corrector's own certificate: its rows at Newton's floors, the laws, its bordered
-      // correction below stepTol, and the identities (Kirchhoff, stretches, processes, slow
-      // groups, cuts) against that correction
-      // (Kirchhoff and the cuts bind. The stretch and process identities don't here: at a fold a
-      // reaction's rate is stationary in its level, so their floor, its drift and level reach,
-      // vanishes while the rate keeps its second-order residue (½·r″·stepTol², 1.4e-23 of
-      // 1.4e-23 mol/(m²·s) on the switch), and the fold's critical mode, at λ = 0, can't be told
-      // from a frozen one: they are reported, as inconclusive)
-      const bad = c.identities.kirchhoff ?? c.identities.cuts;
-      if (bad) return { reason: fixedReason ? `not certified at fixed drive (${fixedReason}), nor by the corrector's identities: ${bad}` : `the corrector's identities: ${bad}` };
-      if (c.identities.stretches) diagnostics.inconclusive = (diagnostics.inconclusive ?? 0) + 1;
-      cert = { state: { modelKey: model.key, u: c.u, uLo: c.uLo, targets: Float64Array.from(targets), status: 'steady', certified: 'arclength', stepTolerance: opts.stepTol, driveSample: Float64Array.from(state.driveSample).fill(c.p, t, t + 1), controls: controlsAt(c.p) } };
-      if (fixedReason) diagnostics.arclengthPoints = (diagnostics.arclengthPoints ?? 0) + 1;
+    if (cert) {
+      const P = makePoint(cert, base.tau, base.tauP);
+      if (P.reason) return P;
+      P.corrector = c.iterations;
+      P.corrected = c;
+      return P;
     }
-    const P = makePoint(cert, base.tau, base.tauP);
+    // the corrector's own certificate, for a fold's samples, or where fixed-drive Newton refused
+    // on its singular linear system beside a fold (arclengthCertificate)
+    const st = { modelKey: model.key, u: c.u, uLo: c.uLo, targets: Float64Array.from(targets), status: 'steady', certified: 'arclength', stepTolerance: opts.stepTol, driveSample: Float64Array.from(state.driveSample).fill(c.p, t, t + 1), controls: controlsAt(c.p) };
+    const P = makePoint({ state: st }, base.tau, base.tauP);
     if (P.reason) return P;
+    const verdict = arclengthCertificate({ identities: c.identities, fixedReason, tauP: P.tauP, tauRef: tauScale, foldTau: opts.foldTau, sample: !fixed });
+    if (verdict.reason) return { reason: verdict.reason };
     P.corrector = c.iterations;
     P.corrected = c;
-    if (fixedReason) P.fixedReason = fixedReason;
-    if (P.state.certified === 'arclength' && c.identities.stretches) P.inconclusive = c.identities.stretches;
+    if (fixedReason) { P.fixedReason = fixedReason; diagnostics.arclengthPoints = (diagnostics.arclengthPoints ?? 0) + 1; }
+    if (verdict.inconclusive) { P.inconclusive = verdict.inconclusive; diagnostics.inconclusive = (diagnostics.inconclusive ?? 0) + 1; }
     return P;
   }
   const predictor = (base, sigma) => {
@@ -690,12 +706,14 @@ export function branch(model, state, options = {}) {
   // which what ok covers is stated (a window narrower than it can fall between two points)
   const stepCap = (opts.step ?? Math.abs(opts.to - p0 * VT) / 20) / VT;
   diagnostics.step = stepCap * VT;
+  // (null: 400, or three steps per ceiling's width of the span where step is set finer)
+  const maxSteps = opts.maxSteps ?? Math.max(400, Math.ceil(3 * Math.abs(span) / stepCap));
   const past = (q) => direction * (q - pTo) > 0, behind = (q) => direction * (q - p0) < 0;
   let ended = null;
   let trial = null; // (for the trace hook: the trial in hand)
   const retry = (why, key) => { reject(key); lastReason = why; if (opts.trace) opts.trace({ kind: 'reject', key, why, V: A.V, ds, ...trial }); ds /= 2; };
   while (!ended) {
-    if (points.length >= opts.maxSteps) { ended = `maxSteps (${opts.maxSteps}) reached at ${A.V} V`; result.ok = false; break; }
+    if (points.length >= maxSteps) { ended = `maxSteps (${maxSteps}) reached at ${A.V} V`; result.ok = false; break; }
     if (ds < dsMin) { ended = `the step fell below its minimum at ${A.V} V: ${lastReason}`; result.ok = false; break; }
     // (the ceiling on |ΔV| taken before the step, not by refusing it: a step doubled past it and
     // halved back would leave the marks' step control a quarter of a step that is still the
@@ -829,6 +847,7 @@ export function branch(model, state, options = {}) {
     else if (!stabilityOptions) lastDecided = points.length;
     events.push(...found);
     points.push(Q);
+    tauScale = Math.max(tauScale, Math.abs(Q.tauP));
     const A0 = A;
     A = Q;
     if (land) { ended = land.why; break; }
@@ -871,5 +890,9 @@ export function branch(model, state, options = {}) {
   }
   events.push({ kind: 'end', V: A.V, why: ended });
   result.points = points.map(publish);
+  // what an ok result covers, and how its points were certified, where a caller reading only ok
+  // sees it
+  result.coverage = { step: stepCap * VT, marks: !!stabilityOptions, note: `features narrower than ${(stepCap * VT).toPrecision(3)} V in V can fall between points${stabilityOptions ? '' : '; without marks a fold pair whose legs differ by up to about 0.4 thermal units can be stepped over at any width'}` };
+  result.certified = { fixedDrive: points.filter((P) => (P.state.certified ?? 'fixed drive') === 'fixed drive').length, arclength: points.filter((P) => P.state.certified === 'arclength').length, inconclusive: points.filter((P) => P.inconclusive).length };
   return result;
 }
