@@ -27,7 +27,25 @@
 // same answer at every ω > 0, exactly: wᵀJ = 0 and wᵀ∂F/∂V̂ = 0 hold identically (the
 // combination is conserved by every column), so the replaced row is implied by the others and the
 // law. It also keeps the pencil regular as ω → 0, where without it a closed amount is an
-// eigenvalue of order iω (options.laws: false drops it, for a twin; then ω = 0 is refused).
+// eigenvalue of order iω (options.laws: false drops it, for a twin; then ω = 0 is refused, and the
+// factor is always probed: without the law that mode is held by iωM alone, which no row's floor
+// sees below ω ~ 1e-23 rad/s).
+//
+// Islands. A region a junction's leak alone connects to the rest (a transistor's open base, a MOS
+// inversion layer fed through the bulk by minority carriers, a well behind barriers, two species a
+// fast reaction joins beside a slow one) makes the pencil singular to working precision at low ω:
+// eliminated toward the region, the last pivot is a large conductance less itself, the leak left,
+// 17 digits down in an inversion layer. Such a set S of balance rows (islandsOf: rows joined by
+// channels within ratio 1e-8 of their group's strongest, not its whole group, held by no exchange
+// and holding no law's row) is given a border unknown s, its level: one row k of S becomes the pin
+// x_k − s = 0, and k's equation moves to a border row that sums every row of S. Internal transfers
+// and reactions cancel there exactly (their scatter weights are ±1 on two of its rows), leaving
+// the leaks and iω times the island's storage: its charge balance. An invertible row operation and
+// a renaming, so exact at every ω, and the factor no longer subtracts the island's conductances
+// from themselves (a MOS capacitor's C(ω) from 1e-12 rad/s up, and Y(0) = 0, where every ω ≤ 1
+// rad/s was refused). A refused factor is tried again with other exchange budgets (the operator's
+// exchanges are a heuristic, and a face's multiplier, its block's diagonal zero until its
+// neighbour is eliminated, can be left singular by exchanges made for digits lost elsewhere).
 //
 // The current at terminal a, positive into the device, per volt of δV_b:
 //   δI_a = (F/V_T)·[ Σ over a's held boxes of z·(δR + iω·δSR) + iω·δQ_a ],
@@ -43,19 +61,21 @@
 // current is read at its readback, at minus the right one's, and at each cut, each from the same
 // channel slopes. A reading's terms carry the operator's own coefficients (a slope times small
 // integers: exact), its conduction and its iω parts summed apart, compensated, and multiplied by
-// ω and F/V_T once at the end, so it is exactly the functional the rows hold to. Its resolution
-// is the same functional applied term by term in absolute value to the solve's last correction
+// ω and F/V_T once at the end, so it is exactly the functional the rows hold to. Its round-off is
+// the same functional applied term by term in absolute value to the solve's last correction
 // (operator.js: the correction at the returned iterate, its error estimate component by
-// component), plus its rounding. The best-resolved reading is reported (points[q].readAt), and
-// every other must agree with it within ten times their two resolutions. (A contact's own readback can be a difference of majority conductances
-// 1e17 times what passes, as through a heavily doped junction; the depletion region's cut reads
-// it.) With more terminals each is read at its readback alone.
+// component), plus its rounding: an estimate, not a bound. The reading of least round-off is
+// reported (points[q].readAt), and every other must agree with it within ten times their two
+// round-offs plus 1e-2·currentTol of the current. With more terminals each is read at its readback
+// alone. (Every reading is a functional of one δx with one set of slopes, so the agreement sees an
+// error in one family, not one they share.)
 //
 // The solve refines a (hi, lo) pair against the operator's exact action, each row to its own floor
 // (atol): what the pair can resolve, 64ε² of the row's sensitivity to the potentials per unit drive
-// (Σ|J| + ω·Σ|M| on its level and φ̂ columns; a law's from its coefficients), since a row whose terms
-// all vanish at the solution can't pass a relative test on rounding dust (at DC an equilibrium
-// shifts as a whole, every flux term zero); a pin's floor is ε of a thermal volt.
+// (Σ|J| + ω·Σ|M| on its level and φ̂ columns, from the pencil's own stencils; a law's from its
+// coefficients; an island's pin likewise), since a row whose terms all vanish at the solution can't
+// pass a relative test on rounding dust (at DC an equilibrium shifts as a whole, every flux term
+// zero); a terminal's pin's floor is ε of a thermal volt.
 //
 // Only voltages drive here. A chemical drive (a reservoir's μ holding a species at a contact)
 // would enter the same way: its hold's level reading a μ control as it reads V̂ now, that control a
@@ -63,24 +83,44 @@
 // holds read terminal voltages alone, so it isn't built.
 //
 // Each frequency is ok when its factor (probed: a singular pencil is refused, never solved) and
-// every column's solve converged, each current is resolved to currentTol of its size (or is an
-// exact zero: an open port at DC, whose readback is exactly iω·δQ = 0), and the readings agree.
-// Otherwise points[q] says why, and its Y, Z and currents are NaN: never a silent number.
+// every column's solve converged, each current's round-off is within currentTol of its size, and
+// the readings agree. An exact zero is an answer at DC from a reading with no conduction terms (a
+// blocking terminal's iω·δQ: exactly 0 whatever δx, so the other readings' disagreement is δx's,
+// not the current's), and at any ω from a reading with no terms at all (nothing charged reaches
+// the terminal); anywhere else it is underflow, refused. An ω > 0 whose product with the device's
+// smallest storage coefficient is below 2^-1022/ε (~1e-292) is refused: products there lose their
+// digits to the subnormal range (1e-315 rad/s read the salt cell's C·ω 30% off). A Z = 1/Y beyond
+// the double range is refused too (Y is kept). Otherwise points[q] says why, and its Y, Z, currents
+// and readbacks are NaN: never a silent number.
+//
+// What ok doesn't promise. It is the current to currentTol (1e-6) of |I|, in |I|'s scale: a part of
+// Z far smaller than |Z| (the loss of a nearly ideal capacitor, Re Z at 1e-13 of |Z|) carries no
+// promise of its own, though it is usually right far below that. And roundoff is the round-off of
+// this linear solve and its readings alone: it knows nothing of the grid's error (the salt cell's
+// default grid is 3.8e-3 from Macdonald's Z beside a roundoff of 9e-16) or of the steady state's
+// (a level certified 2e-8 RT from its root moves Y by 3e-10 of itself).
 //
 // Outputs: omega (Float64Array); terminals (the driven ones' names); Y (k×k per ω, flat, index
 // (q·k + a)·k + b: S/m², δI_a per δV_b, a and b over the driven terminals); currents (every
 // terminal's, nt×k per ω, index (q·nt + a)·k + b); Z (one driven terminal: 1/Y, Ω·m²; a zero
-// admittance has Z = Infinity + 0i); points[q] = { omega, ok, reason?, readAt, resolution (each
-// driven column's largest, relative to its current), solve: { steps, backward, forward,
-// digitsLost } (the worst column's) }; diagnostics: { laws, readbacks (each column's readback
-// current at every terminal, the same layout as currents: the twin a Kirchhoff check reads),
-// factorizations, refinementSteps, exchanges }.
+// admittance has Z = Infinity + 0i); points[q] = { omega, ok, reason?, readAt, roundoff (the
+// reported reading's round-off over its current, the worst column's), spread (the readings'
+// largest disagreement over the current), solve: { steps, backward, forward, digitsLost } (the
+// worst column's) }; diagnostics: { laws, islands (each island's row count and pin), readings (the
+// name of each reading), readbacks (each column's readback current at every terminal, the same
+// layout as currents: the twin a Kirchhoff check reads), factorizations, refinementSteps,
+// exchanges }.
+//
+// Options: terminals, omegas; laws (true), islands (true), islandRatio (1e-8), probe (true),
+// maxExchanges (4, the first budget tried), rtol (1e-13), xtol (1e-12), maxSteps (8) for the solve;
+// currentTol (1e-6); stateRtol (1e-11) and stateAtolRT (1e-13), the steady state's check (Newton's
+// own), each at most 1e-6.
 //
 // Hooks, for profiles and tests: options.response({ q, omega, terminal, x, xLo, correction, pins })
 // after each column's solve (x + xLo the response per unit δV̂ of that terminal: the first n
-// entries the layout's slots, then each terminal's δV̂ from index pins; views of the call's own
-// work arrays, valid only inside the hook); options.trace({ q, omega, terminal, readings }) with
-// every reading of every current, its value and resolution.
+// entries the layout's slots, then each terminal's δV̂ from index pins, then each island's level;
+// views of the call's own work arrays, valid only inside the hook); options.trace({ q, omega,
+// terminal, readings }) with every reading of every current, its value and round-off.
 //
 // Cost: one complex factor per frequency (probed), one refined solve per driven terminal. All
 // work arrays are made at the call's start and reused for every frequency; the operator's factor
@@ -96,10 +136,12 @@ import { pairResolution } from './row-floor.js';
 
 const OPTIONS = {
   terminals: ['right'], laws: true, probe: true, rtol: 1e-13, xtol: 1e-12, maxSteps: 8, currentTol: 1e-6,
+  islands: true, islandRatio: 1e-8, maxExchanges: 4,
   // the steady state's check: Newton's own row test (steady.js)
   stateRtol: 1e-11, stateAtolRT: 1e-13,
 };
 const EPS = Number.EPSILON;
+const NORMAL = 2.2250738585072014e-308 / EPS; // (products below it have lost digits to the subnormal range)
 
 // (a + ib)/(c + id), Smith's scaling
 function cdiv(a, b, c, d, out) {
@@ -109,6 +151,54 @@ function cdiv(a, b, c, d, out) {
   } else {
     const r = c / d, den = c * r + d;
     out[0] = (a * r + b) / den; out[1] = (b * r - a) / den;
+  }
+  return out;
+}
+
+// Islands: sets of balance rows coupled strongly among themselves and only weakly to the rest (a
+// transistor's open base, an inversion layer fed by minority carriers through the bulk, a well
+// behind barriers, two species a fast reaction joins beside a slow one). Rows joined by any species
+// channel form groups; within a group, the channels weaker than ratio·(its strongest) are cut, and
+// the strong channels left join its rows into pieces. A piece of two rows or more that isn't its
+// whole group, that holds no law's row (the law's amount fixes that mode) and that no exchange
+// holds as strongly as ratio·(its weakest internal channel) is an island. Its pin is its row of
+// strongest channels. A channel's strength is its conductance |∂rate/∂affinity| (an ideal link's
+// is infinite, and a piece joined by ideal links alone is no island: nothing large cancels in it).
+function islandsOf(L, D, ws, lawRows, ratio) {
+  const n = L.n, conductance = (c) => (c.slot >= 0 ? Infinity : c.affinity ? Math.abs(ws.slopes[c.offset + c.affinity.input]) : 0);
+  const find = (parent, a) => { while (parent[a] !== a) a = parent[a] = parent[parent[a]]; return a; };
+  const internal = L.channels.filter((c) => c.carries === 'species' && c.rows.length >= 2 && c.readback.length === 0 && conductance(c) > 0).map((c) => ({ c, g: conductance(c) }));
+  const group = Int32Array.from({ length: n }, (_, k) => k), piece = Int32Array.from({ length: n }, (_, k) => k);
+  for (const { c } of internal) for (let j = 1; j < c.rows.length; j++) group[find(group, c.rows[j])] = find(group, c.rows[0]);
+  const gmax = new Float64Array(n);
+  for (const { c, g } of internal) { const r = find(group, c.rows[0]); if (g < Infinity && g > gmax[r]) gmax[r] = g; }
+  const strong = internal.filter(({ c, g }) => g >= ratio * gmax[find(group, c.rows[0])]);
+  for (const { c } of strong) for (let j = 1; j < c.rows.length; j++) piece[find(piece, c.rows[j])] = find(piece, c.rows[0]);
+  const members = new Map(), weakest = new Map(), around = new Float64Array(n);
+  for (let r = 0; r < n; r++) {
+    if (L.rowKind[r] !== 'balance') continue;
+    const p = find(piece, r);
+    if (!members.has(p)) members.set(p, []);
+    members.get(p).push(r);
+  }
+  for (const { c, g } of strong) {
+    const p = find(piece, c.rows[0]);
+    if (g < Infinity) weakest.set(p, Math.min(weakest.get(p) ?? Infinity, g));
+    for (const r of c.rows) around[r] += g < Infinity ? g : 0;
+  }
+  const groupSize = new Map();
+  for (let r = 0; r < n; r++) if (L.rowKind[r] === 'balance') { const gr = find(group, r); groupSize.set(gr, (groupSize.get(gr) ?? 0) + 1); }
+  const out = [];
+  for (const [p, rows] of members) {
+    if (rows.length < 2 || rows.length === groupSize.get(find(group, rows[0])) || rows.some((r) => lawRows.has(r))) continue;
+    // (a piece joined only by ideal links, a face's two edge rows in a weak region, holds no large
+    // conductance to cancel: not an island)
+    if (!weakest.has(p)) continue;
+    const set = new Set(rows), wk = weakest.get(p);
+    if (L.channels.some((c) => c.readback.length && c.rows.some((r) => set.has(r)) && conductance(c) >= ratio * wk)) continue;
+    let pin = rows[0];
+    for (const r of rows) if (around[r] > around[pin]) pin = r;
+    out.push({ rows, pin });
   }
   return out;
 }
@@ -136,6 +226,9 @@ export function impedance(model, state, options = {}) {
   for (const w of omegas) if (!(typeof w === 'number' && Number.isFinite(w) && w >= 0)) return refuse(`impedance: an angular frequency must be finite and ≥ 0, got ${w}`);
   for (const key of ['rtol', 'xtol', 'currentTol']) if (!(opts[key] >= 0 && opts[key] < Infinity)) return refuse(`impedance: ${key} must be finite and ≥ 0`);
   if (!Number.isSafeInteger(opts.maxSteps) || opts.maxSteps < 0) return refuse('impedance: maxSteps must be an integer ≥ 0');
+  if (!Number.isSafeInteger(opts.maxExchanges) || opts.maxExchanges < 0) return refuse('impedance: maxExchanges must be an integer ≥ 0');
+  for (const key of ['stateRtol', 'stateAtolRT']) if (!(opts[key] >= 0 && opts[key] <= 1e-6)) return refuse(`impedance: ${key} must be in [0, 1e-6] (the steady state's check)`);
+  if (!(opts.islandRatio > 0 && opts.islandRatio < 1)) return refuse('impedance: islandRatio must be in (0, 1)');
 
   // --- the steady state
   if (!state || state.modelKey !== model.key) return refuse('impedance: the state is not this model\'s');
@@ -181,18 +274,57 @@ export function impedance(model, state, options = {}) {
   const S = L.stencils;
   const withDrive = (f, d) => (d ? form([...f.slots, ...Array.from(d.slots, (t) => n + t)], [...f.weights, ...d.weights]) : f);
   const driveForm = (x) => (x.drive.length ? form(x.drive.map(([t]) => t), x.drive.map(([, w]) => w)) : null);
-  const pencilJ = [...S.J.map((st) => ({ scatter: st.scatter, form: withDrive(st.form, st.drive) })), ...S.JV.map((st) => ({ scatter: st.scatter, form: withDrive(form([], []), st.drive) }))];
-  const pencilM = [...S.M.map((st) => ({ scatter: st.scatter, form: withDrive(st.form, st.drive) })), ...S.MV.map((st) => ({ scatter: st.scatter, form: withDrive(form([], []), st.drive) }))];
-  const pins = model.terminals.map((_, t) => ({ scatter: form([n + t], [1]), form: form([n + t], [1]) }));
+  const islands = opts.islands ? islandsOf(L, D, ws, new Set(laws.map((law) => law.row)), opts.islandRatio) : [];
+  const nb = nt + islands.length; // the border: each terminal's V̂, then each island's level
+  const pinned = new Map(islands.map((isl, i) => [isl.pin, i]));
+  const member = new Map();
+  islands.forEach((isl, i) => { for (const r of isl.rows) member.set(r, i); });
+  // a stencil's scatter on the transformed rows: an island's pinned row gives its equation to the
+  // island's border row, which sums every row of the island (internal transfers cancel exactly:
+  // their weights are ±1 on two of its rows)
+  const sums = new Float64Array(islands.length);
+  const transform = (sc) => {
+    if (!islands.length) return sc;
+    sums.fill(0);
+    let touched = false;
+    const rows = [], weights = [];
+    for (let k = 0; k < sc.slots.length; k++) {
+      const r = sc.slots[k], i = member.get(r);
+      if (i !== undefined) { sums[i] += sc.weights[k]; touched = true; }
+      if (!pinned.has(r)) { rows.push(r); weights.push(sc.weights[k]); }
+    }
+    if (!touched) return sc;
+    for (let i = 0; i < islands.length; i++) if (sums[i] !== 0) { rows.push(n + nt + i); weights.push(sums[i]); }
+    return form(rows, weights);
+  };
+  const pencilJ = [...S.J.map((st) => ({ scatter: transform(st.scatter), form: withDrive(st.form, st.drive) })), ...S.JV.map((st) => ({ scatter: transform(st.scatter), form: withDrive(form([], []), st.drive) }))];
+  const pencilM = [...S.M.map((st) => ({ scatter: transform(st.scatter), form: withDrive(st.form, st.drive) })), ...S.MV.map((st) => ({ scatter: transform(st.scatter), form: withDrive(form([], []), st.drive) }))];
+  const pins = [
+    ...model.terminals.map((_, t) => ({ scatter: form([n + t], [1]), form: form([n + t], [1]) })),
+    ...islands.map((isl, i) => ({ scatter: form([isl.pin], [1]), form: form([isl.pin, n + nt + i], [1, -1]) })),
+  ];
   const lawForms = laws.map((law) => law.terms.flatMap(({ store }) => store.inputs.map((x) => withDrive(x.form, driveForm(x)))));
   const lawLocal = laws.map((law, j) => law.local && lawForms[j].every((f) => f.slots.every((sl) => sl < n)));
   const plan = compileOperator({
-    sizes: L.sizes, border: nt, J: pencilJ, M: pencilM, fixed: pins,
+    sizes: L.sizes, border: nb, J: pencilJ, M: pencilM, fixed: pins,
     laws: laws.map((law, j) => ({ row: law.row, local: lawLocal[j], forms: lawForms[j] })),
   });
   const coefJ = Float64Array.from([...ws.coefJ, ...ws.coefJV]), coefM = Float64Array.from([...ws.coefM, ...ws.coefMV]);
   const lawCoef = [];
   for (const law of laws) for (const { store, weight } of law.terms) for (let j = 0; j < store.inputs.length; j++) lawCoef.push(weight * ws.slopes[store.offset + j]);
+  // each row's sensitivity to the potentials per unit drive, J and M apart, from the pencil's own
+  // stencils (its floor below: the island rows and pins included)
+  const rowJ = new Float64Array(n + nb), rowM = new Float64Array(n + nb);
+  {
+    const potential = (sl) => sl >= n || L.kind[sl] === 'phi' || L.kind[sl] === 'level';
+    for (const [list, coef, sens] of [[pencilJ, coefJ, rowJ], [pencilM, coefM, rowM]]) {
+      list.forEach((st, j) => {
+        let f = 0;
+        for (let q = 0; q < st.form.slots.length; q++) if (potential(st.form.slots[q])) f += Math.abs(st.form.weights[q]);
+        for (let q = 0; q < st.scatter.slots.length; q++) sens[st.scatter.slots[q]] += Math.abs(st.scatter.weights[q] * coef[j]) * f;
+      });
+    }
+  }
 
   // --- the readings, compiled once: each a list of terms coef·(form·δx + drive·δV̂), each term's
   // value multiplied by factor (real) or iω·factor (storage and displacement: im = 1), into one
@@ -262,6 +394,8 @@ export function impedance(model, state, options = {}) {
     }
   }
   const nr = readings.length;
+  const noTerms = new Uint8Array(nr).fill(1), conductionFree = new Uint8Array(nr).fill(1);
+  for (const t of terms) { noTerms[t.reading] = 0; if (!t.im) conductionFree[t.reading] = 0; }
   // flatten the terms for the loop
   const T = terms.length;
   // (each term's coefficient is the operator's own, a slope times a small integer, the charge it
@@ -289,7 +423,7 @@ export function impedance(model, state, options = {}) {
   const x = { re: new Float64Array(size), im: new Float64Array(size) };
   const xLo = { re: new Float64Array(size), im: new Float64Array(size) };
   const dx = { re: new Float64Array(size), im: new Float64Array(size) };
-  const balRe = new Float64Array(n + nt), balIm = new Float64Array(n + nt), lawZero = new Float64Array(laws.length);
+  const balRe = new Float64Array(n + nb), balIm = new Float64Array(n + nb), lawZero = new Float64Array(laws.length);
   const value = new Float64Array(4 * nr), parts = new Float64Array(8 * nr), gross = new Float64Array(nr), resolution = new Float64Array(nr);
   const accRe = new Float64Array(2), accIm = new Float64Array(2), cur = new Float64Array(2), pair = new Float64Array(2);
   // Each row's floor (the solve's per-row atol): what the pair iterate can resolve, 64ε² of the
@@ -299,17 +433,12 @@ export function impedance(model, state, options = {}) {
   // A law's row likewise, from its coefficients. A pin's: the drive vector is known to ε of a
   // thermal volt (an AC-grounded terminal's pin, exactly 0, kept 2e-27 of a Schur
   // back-substitution's dust in the blocking cell).
-  const atol = new Float64Array(size);
-  for (let t = 0; t < nt; t++) atol[n + t] = EPS;
-  const rowM = new Float64Array(n);
+  const atol = new Float64Array(size), fixedFloor = new Uint8Array(size);
+  for (let t = 0; t < nt; t++) { atol[n + t] = EPS; fixedFloor[n + t] = 1; }
+  islands.forEach((isl) => { atol[isl.pin] = pairResolution; fixedFloor[isl.pin] = 1; });
   {
-    const isPotential = (sl) => sl < n && (L.kind[sl] === 'phi' || L.kind[sl] === 'level');
-    S.M.forEach((st, j) => {
-      let f = 0;
-      for (let k = 0; k < st.form.slots.length; k++) if (isPotential(st.form.slots[k])) f += Math.abs(st.form.weights[k]);
-      for (let k = 0; k < st.scatter.slots.length; k++) rowM[st.scatter.slots[k]] += Math.abs(st.scatter.weights[k] * ws.coefM[j]) * f;
-    });
-    let at = 0, y = n + nt;
+    const isPotential = (sl) => sl >= n || L.kind[sl] === 'phi' || L.kind[sl] === 'level';
+    let at = 0, y = n + nb;
     laws.forEach((law, j) => {
       let sens = 0;
       for (const f of lawForms[j]) {
@@ -317,11 +446,15 @@ export function impedance(model, state, options = {}) {
         for (let k = 0; k < f.slots.length; k++) if (isPotential(f.slots[k])) w += Math.abs(f.weights[k]);
         sens += Math.abs(lawCoef[at++]) * w;
       }
-      atol[lawLocal[j] ? law.row : y++] = pairResolution * sens; // (a law's equation: its row, or its border y)
+      const row = lawLocal[j] ? law.row : y++; // (a law's equation: its row, or its border y)
+      atol[row] = pairResolution * sens;
+      fixedFloor[row] = 1;
     });
   }
   const bWeight = [0, 0], solveOptions = { rtol: opts.rtol, atol, xtol: opts.xtol, maxSteps: opts.maxSteps, lo: xLo, correction: dx };
-  const factorOptions = { probe: opts.probe };
+  // (without its laws a closed amount's mode is held by iωM alone, which each row's floor can't see
+  // below ω ~ 1e-23: the factor's probe is then the only check, so laws: false always probes)
+  const factorOptions = { probe: opts.laws ? opts.probe : true, maxExchanges: opts.maxExchanges };
   const m = omegas.length;
   const omega = Float64Array.from(omegas);
   const Y = { re: new Float64Array(m * k * k).fill(NaN), im: new Float64Array(m * k * k).fill(NaN) };
@@ -329,7 +462,7 @@ export function impedance(model, state, options = {}) {
   const readbackCurrents = { re: new Float64Array(m * nt * k).fill(NaN), im: new Float64Array(m * nt * k).fill(NaN) };
   const Z = k === 1 ? { re: new Float64Array(m).fill(NaN), im: new Float64Array(m).fill(NaN) } : undefined;
   const points = new Array(m);
-  const diagnostics = { laws: laws.length, readings: readings.map((r) => r.at), factorizations: 0, refinementSteps: 0, exchanges: 0, readbacks: readbackCurrents };
+  const diagnostics = { laws: laws.length, islands: islands.map((isl) => ({ rows: isl.rows.length, pin: L.keys[isl.pin] })), readings: readings.map((r) => r.at), factorizations: 0, refinementSteps: 0, exchanges: 0, readbacks: readbackCurrents };
 
   // every reading at (x + xLo, e_b), with its gross and its resolution (|d| through the same terms)
   function read(w) {
@@ -368,22 +501,44 @@ export function impedance(model, state, options = {}) {
     }
   }
 
+  // the smallest storage coefficient ω multiplies, in the pencil or a reading: below NORMAL its
+  // product with ω has lost digits to the subnormal range (an ω of 1e-315 rad/s read the salt cell's
+  // C·ω 30% off, and 1e-320 as an exact zero)
+  let smallestM = Infinity;
+  for (const c of coefM) if (c !== 0 && Math.abs(c) < smallestM) smallestM = Math.abs(c);
+  for (let j = 0; j < T; j++) if (tIm[j] && tCoef[j] !== 0 && Math.abs(tCoef[j]) < smallestM) smallestM = Math.abs(tCoef[j]); // (a reading's iω part: ω multiplies its sum before F/V_T)
   const zq = new Float64Array(2);
   for (let q = 0; q < m; q++) {
     const w = omega[q];
     const point = { omega: w, ok: false };
-    for (let r = 0; r < n; r++) atol[r] = pairResolution * (ws.rowJ[r] + w * rowM[r]);
     points[q] = point;
-    bWeight[1] = w;
-    let op;
-    try {
-      op = plan.bind({ J: coefJ, M: coefM, laws: lawCoef, a: 1, b: w === 0 ? 0 : bWeight });
-      op.factor(factorOptions);
-    } catch (error) {
-      point.reason = `the pencil at ω = ${w} rad/s is refused: ${error.message}`;
+    if (w > 0 && w * smallestM < NORMAL) {
+      point.reason = `ω = ${w} rad/s is below what doubles carry for this device: ω times its smallest storage coefficient (${smallestM.toExponential(2)}) is under ${NORMAL.toExponential(1)}, where products lose their digits (give ω = 0 for the DC limit)`;
       continue;
     }
-    let worst = null, why = null, readAt = null, worstRes = 0;
+    for (let r = 0; r < n + nb; r++) if (!fixedFloor[r]) atol[r] = pairResolution * (rowJ[r] + w * rowM[r]);
+    bWeight[1] = w;
+    let op, refusal = null;
+    // (the operator's exchanges are a heuristic: a face's multiplier, its block's diagonal zero
+    // until its neighbour is eliminated, can be left singular by exchanges made for lost digits
+    // elsewhere, where fewer or more succeed: a well behind B = 28 barriers factors at 1e-12 rad/s
+    // with one exchange or eight and not with four. A refused factor is tried again on the other
+    // budgets before the point is refused; each that succeeds is probed as the first was)
+    for (const budget of [factorOptions.maxExchanges, 1, 8, 16]) {
+      try {
+        op = plan.bind({ J: coefJ, M: coefM, laws: lawCoef, a: 1, b: w === 0 ? 0 : bWeight });
+        op.factor({ ...factorOptions, maxExchanges: budget });
+        refusal = null;
+        break;
+      } catch (error) {
+        refusal ??= error.message;
+      }
+    }
+    if (refusal) {
+      point.reason = `the pencil at ω = ${w} rad/s is refused: ${refusal}`;
+      continue;
+    }
+    let worst = null, why = null, readAt = null, worstRes = 0, worstSpread = 0;
     for (let col = 0; col < k && !why; col++) {
       const b = driven[col];
       // (the solved rows' forcing is in the forms; only the driven terminal's pin reads 1)
@@ -404,7 +559,7 @@ export function impedance(model, state, options = {}) {
       }
       read(w);
       if (opts.response) opts.response({ q, omega: w, terminal: model.terminals[b].name, x, xLo, correction: dx, pins: n });
-      if (opts.trace) opts.trace({ q, omega: w, terminal: model.terminals[b].name, readings: readings.map((R, r) => ({ at: R.at, re: R.sign * value[4 * r], im: R.sign * value[4 * r + 2], resolution: resolution[r] })) });
+      if (opts.trace) opts.trace({ q, omega: w, terminal: model.terminals[b].name, readings: readings.map((R, r) => ({ at: R.at, re: R.sign * value[4 * r], im: R.sign * value[4 * r + 2], roundoff: resolution[r] })) });
       // the readback at every terminal (the twin a Kirchhoff check reads)
       for (let a = 0; a < nt; a++) {
         const o = (q * nt + a) * k + col;
@@ -422,20 +577,34 @@ export function impedance(model, state, options = {}) {
         }
         const sb = readings[best].sign, re = sb * value[4 * best], im = sb * value[4 * best + 2], res = resolution[best];
         const size = Math.hypot(re, im);
-        for (let r = 0; r < nr; r++) {
+        // (at DC a reading with no conduction terms, a blocking terminal's iω·δQ, is exactly 0 by its
+        // structure, whatever δx: the other readings' disagreement is then δx's error, not the current's)
+        const structural = w === 0 && conductionFree[best] && !noTerms[best];
+        for (let r = 0; r < nr && !structural; r++) {
           const R = readings[r];
           if (r === best || !(R.terminal === a || (ends && R.of === a))) continue;
-          const gap = Math.hypot(R.sign * value[4 * r] - re, R.sign * value[4 * r + 2] - im);
-          if (!(gap <= 10 * (resolution[r] + res))) {
-            why = `the current at ω = ${w} rad/s isn't one current: ${R.at} reads ${(R.sign * value[4 * r]).toExponential(6)} + ${(R.sign * value[4 * r + 2]).toExponential(6)}i A/(V·m²) ` +
-              `where ${readings[best].at} reads ${re.toExponential(6)} + ${im.toExponential(6)}i, ${gap.toExponential(2)} apart beyond their resolutions (${resolution[r].toExponential(2)}, ${res.toExponential(2)})`;
+          const vr = R.sign * value[4 * r], vi = R.sign * value[4 * r + 2], gap = Math.hypot(vr - re, vi - im);
+          // (each resolution is the reading of one signed correction, an estimate, not a bound: the
+          // true error has been 5 times it on accepted points; so ten times both, and a floor well
+          // below what ok promises, 1e-2·currentTol of the current: two cuts 2.7e-14 apart of a
+          // reverse junction's current were refused without it)
+          const allowed = 10 * (resolution[r] + res) + 1e-2 * opts.currentTol * Math.max(size, Math.hypot(vr, vi));
+          if (!(gap <= allowed)) {
+            why = `the current at ω = ${w} rad/s isn't one current: ${R.at} reads ${vr.toExponential(6)} + ${vi.toExponential(6)}i A/(V·m²) ` +
+              `where ${readings[best].at} reads ${re.toExponential(6)} + ${im.toExponential(6)}i, ${gap.toExponential(2)} apart beyond what their round-off allows (${allowed.toExponential(2)})`;
             break;
           }
+          if (size > 0) worstSpread = Math.max(worstSpread, gap / size);
         }
         if (why) break;
-        if (!(res <= opts.currentTol * size || (res === 0 && size === 0))) {
-          why = `the current at ω = ${w} rad/s (terminal ${model.terminals[a].name}, driven at ${model.terminals[b].name}) isn't resolved: ${re.toExponential(4)} + ${im.toExponential(4)}i A/(V·m²) ` +
-            `at best to ${res.toExponential(2)} (${readings[best].at})`;
+        // an exact zero is an answer only at DC (a blocking port's readback is iω·δQ alone) or from a
+        // reading with no terms at all (nothing charged reaches the terminal); elsewhere it is underflow
+        const exactZero = res === 0 && size === 0 && (w === 0 || noTerms[best]);
+        if (!(res <= opts.currentTol * size && size > 0) && !exactZero) {
+          why = size === 0
+            ? `the current at ω = ${w} rad/s (terminal ${model.terminals[a].name}, driven at ${model.terminals[b].name}) reads exactly 0 (${readings[best].at}), which only a terminal nothing charged reaches can carry at ω > 0: its terms underflow`
+            : `the current at ω = ${w} rad/s (terminal ${model.terminals[a].name}, driven at ${model.terminals[b].name}) isn't resolved: ${re.toExponential(4)} + ${im.toExponential(4)}i A/(V·m²) ` +
+              `at best to ${res.toExponential(2)} (${readings[best].at})`;
           break;
         }
         worstRes = Math.max(worstRes, size > 0 ? res / size : 0);
@@ -455,12 +624,18 @@ export function impedance(model, state, options = {}) {
     point.solve = worst;
     if (why) {
       point.reason = why;
-      for (let a = 0; a < nt; a++) for (let col = 0; col < k; col++) { currents.re[(q * nt + a) * k + col] = NaN; currents.im[(q * nt + a) * k + col] = NaN; }
+      for (let a = 0; a < nt; a++) {
+        for (let col = 0; col < k; col++) {
+          const o = (q * nt + a) * k + col;
+          currents.re[o] = currents.im[o] = readbackCurrents.re[o] = readbackCurrents.im[o] = NaN;
+        }
+      }
       continue;
     }
     point.ok = true;
     point.readAt = readAt;
-    point.resolution = worstRes;
+    point.roundoff = worstRes;
+    point.spread = worstSpread;
     for (let a = 0; a < k; a++) {
       for (let col = 0; col < k; col++) {
         Y.re[(q * k + a) * k + col] = currents.re[(q * nt + driven[a]) * k + col];
@@ -470,7 +645,15 @@ export function impedance(model, state, options = {}) {
     if (Z) {
       const yr = Y.re[q], yi = Y.im[q];
       if (yr === 0 && yi === 0) { Z.re[q] = Infinity; Z.im[q] = 0; }
-      else { cdiv(1, 0, yr, yi, zq); Z.re[q] = zq[0]; Z.im[q] = zq[1]; }
+      else {
+        cdiv(1, 0, yr, yi, zq);
+        if (Number.isFinite(zq[0]) && Number.isFinite(zq[1])) { Z.re[q] = zq[0]; Z.im[q] = zq[1]; }
+        else {
+          // (Y is right, and kept; its reciprocal is beyond the double range)
+          point.ok = false;
+          point.reason = `Z = 1/Y overflows at ω = ${w} rad/s (|Y| = ${Math.hypot(yr, yi).toExponential(3)} S/m²): read Y`;
+        }
+      }
     }
   }
   const out = { ok: points.every((p) => p.ok), omega, terminals: driven.map((t) => model.terminals[t].name), Y, currents, points, diagnostics };

@@ -19,7 +19,8 @@
 //               outside this adapter's transient subset.
 //   impedance(f, { terminal = 'right' }) as 1.x's: the steady state solved again (from the device's
 //               state, as solve()), then src2/impedance.js at ω = 2πf, Z in Ω·m² with current
-//               into the device, impedanceError each frequency's resolution (relative); a refused
+//               into the device, impedanceError each frequency's round-off (relative; its solve and
+//               readings alone, not the grid's error, so not 1.x's relError); a refused
 //               frequency refuses the call, which leaves the device as it was, and a measured
 //               one leaves it at that steady state. profiles aren't in the slice;
 //   stability and branch are refused.
@@ -250,7 +251,7 @@ function doImpedance(device, [frequencies, opts = {}]) {
   device.steadyAt = JSON.stringify(controls);
   return {
     status: 'ok', warnings: [], context: { temperature: device.model.T, currentArea: 1 },
-    data: { f: frequencies.slice(), Z: { re: Array.from(result.Z.re), im: Array.from(result.Z.im) }, impedanceError: result.points.map((p) => p.resolution) },
+    data: { f: frequencies.slice(), Z: { re: Array.from(result.Z.re), im: Array.from(result.Z.im) }, impedanceError: result.points.map((p) => p.roundoff) },
   };
 }
 

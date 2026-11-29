@@ -244,6 +244,78 @@ test('a reverse-biased junction, drift and diffusion cancelling across its deple
   for (const q of [0, 1]) assert.ok(Math.abs(r.Y.re[q] / G - 1) < 1e-6, `ω ${r.omega[q]}: Re Y ${r.Y.re[q]} vs dI/dV ${G}`);
 });
 
+// a current that crosses a reaction: A⁺ held at the left Stern electrode, B⁺ at the right, A⁺ ⇌ B⁺
+// between them (k = 1 s⁻¹, slow beside the transport); and Na⁺ held at pinned-φ electrodes with Cl⁻
+// closed, where the conserved amount's row reads the held φ̂ beside it (the cold review's devices)
+const relay = (k, V) => {
+  const el = (v, sp) => ({ V: v, terminal: sp, species: { [sp]: 'equilibrium' }, phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0 });
+  return { T: 298.15, species: [{ name: 'A+', z: 1 }, { name: 'B+', z: 1 }, { name: 'Cl-', z: -1 }],
+    materials: { water: { epsr: 78.4, species: { 'A+': { D: 1e-9, mu0: 0, cRef: 1000 }, 'B+': { D: 1e-9, mu0: -1000, cRef: 1000 }, 'Cl-': { D: 1e-9, mu0: 0, cRef: 1000 } } } },
+    regions: [{ material: 'water', length: 1e-6, c0: { 'A+': 0.4, 'B+': 0.6, 'Cl-': 1 } }], bulkReactions: [{ equation: 'A+ = B+', kf: { water: k } }],
+    contacts: { left: el(0, 'A+'), right: el(V, 'B+') } };
+};
+const pinnedNa = (V, cells) => {
+  const d = fx.salt({ V }), el = (v) => ({ V: v, terminal: 'Na+', species: { 'Na+': 'equilibrium' }, phi: 'pinned', zeroCharge: -0.177 });
+  return { ...d, regions: [{ ...d.regions[0], ...(cells && { grid: { minCells: cells, hmax: 1 } }) }], contacts: { left: el(0), right: el(V) } };
+};
+
+test('DC against steady solves, which share no stencils with the small signal: a current through a reaction, a closed ion in pinned boxes', () => {
+  // Y(0) is the steady current's slope. Two steady solves difference the residual's values, not its
+  // slopes, so a wrong slope, a wrong stencil or a wrong law row moves Y(0) and not them (the
+  // energy balance can't see these: both its sides move together). Central differences at 0.2 and
+  // 0.1 mV, Richardson. And on the pinned cell, whose two terminals are alike, Y_LL = Y_RR.
+  const fd = (model, state, side) => (4 * dIdV(model, state, side, 1e-4) - dIdV(model, state, side, 2e-4)) / 3;
+  const cases = [
+    ['a current through A⁺ ⇌ B⁺ (k = 1 s⁻¹) at 0.05 V', relay(1, 0.05), ['right', 'left']],
+    ['the same at rest, k = 1e3 s⁻¹', relay(1e3, 0), ['right']],
+    ['Na⁺ through pinned-φ electrodes, Cl⁻ closed, 3 cells, 0.05 V', pinnedNa(0.05, 3), ['right', 'left']],
+    ['the same on its default grid', pinnedNa(0.05), ['right', 'left']],
+    ['diode at 0.3 V', fx.diode({ Va: 0.3 }), ['left']],
+    ['two-carrier resistor', fx.resistor({ carriers: ['e-', 'h+'] }), ['right']],
+  ];
+  for (const [name, def, sides] of cases) {
+    const { model, state } = steady(def);
+    const r = Z(model, state, [0], { terminals: sides });
+    sides.forEach((side, a) => {
+      const y = r.Y.re[(0 * sides.length + a) * sides.length + a], G = fd(model, state, side);
+      assert.ok(Math.abs(y / G - 1) < 1e-6, `${name}, ${side}: Y(0) ${y} vs dI/dV ${G}`);
+    });
+    if (sides.length === 2 && name.startsWith('Na')) assert.ok(Math.abs(r.Y.re[0] / r.Y.re[3] - 1) < 1e-12, `${name}: Y_RR ${r.Y.re[0]} vs Y_LL ${r.Y.re[3]}`);
+  }
+});
+
+test('the double range: an ω whose storage products would be subnormal is refused, an exact zero accepted only at DC or from nothing', () => {
+  // The cold review's find: at ω = 1e-315 rad/s the salt cell's C·ω came back 30% off and 1e-320 as
+  // an exact zero, both ok with a round-off of 0. ω times the smallest storage coefficient below
+  // 2^-1022/ε is refused, with the DC limit offered; well above it, right.
+  const { model, state } = steady(fx.salt({ V: 0 }));
+  const r = impedance(model, state, { omegas: [1e-320, 1e-315, 1e-308, 1e-250, 0, 1] });
+  for (const q of [0, 1, 2]) {
+    assert.equal(r.points[q].ok, false, `ω ${r.omega[q]}`);
+    assert.match(r.points[q].reason, /below what doubles carry/);
+  }
+  // (the cell's own capacitance, its grid's: at 1 rad/s it is already the low-frequency one)
+  const C = r.Y.im[5] / 1;
+  assert.ok(r.points[3].ok && Math.abs(r.Y.im[3] / 1e-250 / C - 1) < 1e-9, `ω 1e-250: C ${r.Y.im[3] / 1e-250} vs ${C} at 1 rad/s`);
+  assert.ok(r.points[4].ok && r.Y.re[4] === 0 && r.Y.im[4] === 0, 'DC: a blocking cell\'s exact zero');
+});
+
+test('laws: false is always probed: a closed amount\'s mode, held by iωM alone, is refused, never returned', () => {
+  // With laws and the probe both off, Na⁺ held at two Stern electrodes (a DC path) beside closed Cl⁻
+  // returned Y = 5840.55 S/m² at ω = 1e-32 for the true 3271.87, its round-off 9e-16 (each row's
+  // floor hid the iωM part). laws: false now probes regardless: refused, or right.
+  const d = fx.salt({ V: 0.05 }), el = (v) => ({ V: v, terminal: 'Na+', species: { 'Na+': 'equilibrium' }, phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0 });
+  const { model, state } = steady({ ...d, contacts: { left: el(0), right: el(0.05) } });
+  const omegas = [1e-32, 1e-24, 1e-16, 1e-8, 1];
+  const ref = Z(model, state, omegas), off = impedance(model, state, { omegas, laws: false, probe: false });
+  for (let q = 0; q < omegas.length; q++) {
+    if (!off.points[q].ok) continue;
+    const a = [off.Y.re[q], off.Y.im[q]], b = [ref.Y.re[q], ref.Y.im[q]];
+    assert.ok(c.abs(c.sub(a, b)) <= 1e-6 * c.abs(b), `ω ${omegas[q]}: laws off ${a} vs ${b}`);
+  }
+  assert.equal(off.points[0].ok, false, 'ω = 1e-32 refused');
+});
+
 test('converge or say why: a singular pencil refused, a bad request, a state that isn\'t steady, an unresolved current', () => {
   const { model, state } = steady(fx.salt({ V: 0 }));
   // without its laws, the closed cell's DC pencil is singular: refused by the factor's probe, not solved
@@ -272,6 +344,21 @@ test('converge or say why: a singular pencil refused, a bad request, a state tha
     } finally {
       src.set(saved);
     }
+  }
+  // a refused point leaves no finite number anywhere, the readbacks' twin included
+  {
+    const refusedPoint = impedance(model, state, { omegas: [0], laws: false });
+    assert.equal(refusedPoint.points[0].ok, false);
+    assert.ok([...refusedPoint.diagnostics.readbacks.re, ...refusedPoint.currents.re].every(Number.isNaN), 'NaN everywhere at a refused point');
+  }
+  // two cuts agreeing to 2.7e-14 of the current are one current (a 1e18 junction at −3 V, DC: it was
+  // refused while its round-offs, estimates and not bounds, were 1e-24)
+  {
+    const j3 = steady(fx.diode({ NA: fx.perCm3(1e18), ND: fx.perCm3(1e18), L: 1e-6, Va: -3 }));
+    const r3 = Z(j3.model, j3.state, [0], { terminals: ['left'] });
+    const G3 = dIdV(j3.model, j3.state, 'left', 1e-3);
+    assert.ok(Math.abs(r3.Y.re[0] / G3 - 1) < 1e-4, `−3 V: Y(0) ${r3.Y.re[0]} vs dI/dV ${G3}`);
+    assert.ok(r3.points[0].spread < 1e-8, `the readings' spread ${r3.points[0].spread}`);
   }
   // a current no reading resolves: the junction's at a looser currentTol passes, at an absurd one not
   const j = steady(fx.diode({ NA: fx.perCm3(1e18), ND: fx.perCm3(1e18), L: 1e-6 }));
