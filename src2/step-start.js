@@ -1,0 +1,104 @@
+// Algebraic projection at the accepted initial controls. Preserve the specified seed in each
+// independently storing compartment (otherwise its cold guess's amount). Across an ideal
+// link, prescribe the sum and solve the tie. The remaining balance rows in that compartment
+// set its link fluxes to zero for this projection. Those fluxes are recomputed in the first
+// real step. Gauss, plate stores, neutrality and the non-species algebraic rows are unchanged.
+import { evaluate } from './assemble.js';
+import { compileOperator } from './operator.js';
+import { form } from './forms.js';
+import { coldStart } from './start.js';
+
+export function projectStart(model, x, newton) {
+  const L = model.layout, D = model.facts;
+  const cold = coldStart(model, x.V);
+  x.u.set(cold.u);
+  x.uLo.set(cold.uLo);
+  evaluate(model, x.u, x.uLo, x.V, x.ws);
+  const groups = D.compartments.lists.map(() => []);
+  for (const st of L.stores) if (st.row >= 0 && st.row < L.n) groups[D.compartments.id[st.row]].push(st);
+  const keep = new Uint8Array(L.n).fill(1), owner = new Int32Array(L.n).fill(-1);
+  const Drows = [], terms = [], merge = new Uint8Array(L.sizes.length);
+  for (let j = 0; j < groups.length; j++) {
+    const stores = groups[j];
+    if (!stores.length) continue;
+    const rows = D.compartments.lists[j];
+    for (const row of rows) if (row < L.n) keep[row] = 0;
+    if (rows.some((row) => row >= L.n)) continue; // this compartment's level is held
+    const row = rows[0];
+    const one = form([row], [1]);
+    const targets = Float64Array.from(stores, (s) => Number.isFinite(s.seed) ? s.seed : x.ws.amount[s.index]);
+    const target = targets.reduce((total, a) => total + a, 0);
+    Drows.push({ row, stores, targets, target });
+    let lo = L.block[row], hi = lo;
+    for (const st of stores) {
+      for (let k = 0; k < st.inputs.length; k++) {
+        const f = st.inputs[k].form;
+        if (!f.slots.length) continue;
+        terms.push({ stencil: { scatter: one, form: f }, slope: st.offset + k });
+        for (const s of f.slots) { lo = Math.min(lo, L.block[s]); hi = Math.max(hi, L.block[s]); }
+      }
+    }
+    for (let b = lo; b < hi; b++) merge[b] = 1;
+    owner[row] = j;
+  }
+  const sizes = [];
+  for (let b = 0, n = 0; b < L.sizes.length; b++) {
+    n += L.sizes[b];
+    if (!merge[b]) { sizes.push(n); n = 0; }
+  }
+
+  const links = new Map(L.channels.filter((c) => c.join === 'equilibrium' && c.carries === 'species').map((c) => [c.slot, c]));
+  const J = [], indices = [];
+  for (let j = 0; j < L.stencils.J.length; j++) {
+    const stencil = L.stencils.J[j], { slots, weights } = stencil.scatter;
+    const isLink = L.stencils.srcJ[j] < 0 && stencil.form.slots.length === 1 && links.has(stencil.form.slots[0]);
+    const rows = [], w = [];
+    for (let k = 0; k < slots.length; k++) {
+      const row = slots[k];
+      if (keep[row] || (isLink && owner[row] < 0)) { rows.push(row); w.push(weights[k]); }
+    }
+    if (rows.length) {
+      J.push({ form: stencil.form, scatter: form(rows, w) });
+      indices.push(j);
+    }
+  }
+  const plan = compileOperator({ sizes, J, fixed: terms.map((t) => t.stencil) });
+  const F = new Float64Array(L.n), scale = new Float64Array(L.n), sensitivity = new Float64Array(L.n);
+  const coefficients = { J: new Float64Array(J.length), fixed: new Float64Array(terms.length) };
+  const equation = {
+    F, scale, sensitivity,
+    residual(point) {
+      const { ws, u, uLo } = point;
+      for (let r = 0; r < L.n; r++) {
+        F[r] = keep[r] ? ws.F[r] : 0;
+        scale[r] = keep[r] ? ws.scale[r] : 0;
+        sensitivity[r] = keep[r] ? ws.rowJ[r] : 0;
+      }
+      for (const c of links.values()) {
+        const rate = u[c.slot] + uLo[c.slot];
+        for (let k = 0; k < c.rows.length; k++) {
+          const r = c.rows[k];
+          if (keep[r] || owner[r] >= 0) continue;
+          F[r] -= c.nu[k] * rate;
+          scale[r] += Math.abs(c.nu[k] * rate);
+        }
+      }
+      for (const { row, stores, targets, target } of Drows) {
+        scale[row] = target;
+        for (let k = 0; k < stores.length; k++) {
+          const amount = ws.amount[stores[k].index];
+          F[row] += amount - targets[k];
+          scale[row] += Math.abs(amount);
+          sensitivity[row] += Math.abs(amount);
+        }
+      }
+    },
+    bind({ ws }) {
+      for (let j = 0; j < J.length; j++) coefficients.J[j] = ws.coefJ[indices[j]];
+      for (let j = 0; j < terms.length; j++) coefficients.fixed[j] = ws.slopes[terms[j].slope];
+      return plan.bind(coefficients);
+    },
+    check() { return null; },
+  };
+  return newton(equation, x);
+}

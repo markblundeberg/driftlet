@@ -34,7 +34,8 @@
 // solve(model, state, controls, options) adds the policy: from the state where one is given,
 // then cold (keeping the state's held amounts), and where that fails at a drive away from
 // equilibrium, a ramp from every terminal at the first's voltage, halving its steps where one
-// fails. A state from another model is refused. The returned state owns its buffers.
+// fails. A state from another model is refused. The returned state owns its buffers and retains
+// the supplied state's time. A steady solve starts a fresh transient history.
 import { compileOperator } from './operator.js';
 import { evaluate, workspace, EVALUATED } from './assemble.js';
 import { addToState } from './kernels/state.js';
@@ -449,7 +450,7 @@ export function newton(model, start, controls, options = {}) {
       diagnostics.identities = identities;
       const k = identities.kirchhoff ?? identities.stretches ?? identities.cuts;
       if (k && opts.identities !== false) return { ok: false, reason: k, diagnostics };
-      const state = { modelKey: model.key, u, uLo, targets, status: 'steady', controls: { V: Object.fromEntries(model.terminals.map((t, k) => [t.name, Vhat[k] * model.VT])) } };
+      const state = { modelKey: model.key, u, uLo, targets, status: 'steady', driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), controls: { V: Object.fromEntries(model.terminals.map((t, k) => [t.name, Vhat[k] * model.VT])) } };
       return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size, ...(k && { unchecked: k }) } };
     }
     let lambda = Math.min(1, opts.maxStep / size);
@@ -506,7 +507,7 @@ export function solve(model, state, controls = {}, options = {}) {
   // cold, holding what the state held where there is one (its laws' targets: a closed salt's
   // inventory must not fall back to its c0 because a warm start failed)
   // (a start the slice can't make is a reason, not a throw)
-  const cold = (V) => ({ ...coldStart(model, V), ...(state && { targets: state.targets }) });
+  const cold = (V) => ({ ...coldStart(model, V), ...(state && { targets: state.targets, time: state.time }) });
   const attempt = (V, c, o) => {
     let start;
     try {

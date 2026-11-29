@@ -1,0 +1,369 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { advance } from '../src2/advance.js';
+import { compile } from '../src2/compile.js';
+import { solve } from '../src2/steady.js';
+import { solution } from '../src2/readout.js';
+import { storagePlan } from '../src2/storage.js';
+import { sample } from '../src2/step-newton.js';
+import { evaluate } from '../src2/assemble.js';
+import { EPS0, FARADAY as F } from '../src2/constants.js';
+import { diode, isomers, perCm3, resistor, salt, si } from './slice-fixtures.js';
+
+const volts = (left, right) => ({ V: { left, right } });
+const zero = volts(0, 0);
+const near = (a, b, tolerance, name) => assert.ok(Math.abs(a - b) <= tolerance, `${name}: ${a} vs ${b}, tolerance ${tolerance}`);
+function accepted(result) {
+  assert.ok(result.ok, result.reason);
+  return result.state;
+}
+const at = (m, state, drive, options) => accepted(advance(m, state, drive, options));
+const initial = (m, drive = zero) => at(m, null, drive, { t1: 0 });
+
+function oxide(C = 0.01) {
+  const def = isomers({ L: 1e-8, V: 0 });
+  def.materials.film.epsr = 4;
+  def.bulkReactions = [];
+  def.contacts.left.phi = { type: 'capacitive', C };
+  def.grid = { minCells: 8 };
+  return def;
+}
+
+test('finite changes retain sub-ulp ideal storage and plate displacement', () => {
+  const m = compile(oxide());
+  const s = initial(m, volts(0.1, 0)), x = sample(m), y = sample(m);
+  x.u.set(s.u); x.uLo.set(s.uLo); x.V.set(s.driveSample);
+  y.u.set(x.u); y.uLo.set(x.uLo); y.V.set(x.V);
+  const st = m.layout.stores.find((st) => st.row >= 0 && st.row < m.layout.n);
+  const ps = m.layout.slotOf.get('phi@0'), ds = 1e-18;
+  y.uLo[st.row] += ds;
+  y.uLo[ps] += ds;
+  for (const z of [x, y]) evaluate(m, z.u, z.uLo, z.V, z.ws);
+  const dS = new Float64Array(m.layout.stores.length), dQ = new Float64Array(2);
+  storagePlan(m)(x, y, dS, dQ);
+  assert.equal(x.ws.amount[st.index], y.ws.amount[st.index]);
+  const expected = x.ws.amount[st.index] * Math.expm1(y.uLo[st.row] - x.uLo[st.row]);
+  near(dS[st.index], expected, Math.abs(expected) * 1e-14, 'sub-ulp store change');
+  near(dQ[0] * F, -0.01 * m.VT * (y.uLo[ps] - x.uLo[ps]), 1e-37, 'sub-ulp plate change');
+});
+
+test('cold voltage over a capacitor and dielectric starts with both plates charged', () => {
+  const C = 0.01, m = compile(oxide(C)), V = volts(0.1, 0);
+  const cold = initial(m, V), previous = solution(m, cold);
+  const ceq = 1 / (1 / C + 1e-8 / (4 * EPS0)), q = ceq * 0.1;
+  near(previous.terminals.left.charge, q, 1e-16, 'initial left charge');
+  near(previous.terminals.right.charge, -q, 1e-16, 'initial right charge');
+  const first = at(m, cold, V, { t1: 1e-12, step: 1e-12 });
+  for (const term of Object.values(first.terminals)) near(term.current, 0, 1e-4, 'no cold-start impulse');
+  const jump = at(m, cold, volts(0.2, 0), { t1: 1e-12, step: 1e-12 });
+  near(jump.terminals.left.current * 1e-12, q, 1e-16, 'physical first impulse');
+  near(jump.terminals.right.current * 1e-12, -q, 1e-16, 'opposing first impulse');
+  const after = at(m, jump, volts(0.2, 0), { t1: 2e-12, step: 1e-12 });
+  for (const term of Object.values(after.terminals)) near(term.current, 0, 1e-4, 'no recycled jump in BDF2');
+});
+
+test('held half cells, displacement and free charge close Kirchhoff each step', () => {
+  const def = resistor({ V: 0 });
+  def.grid = { minCells: 9 };
+  def.contacts.left.phi = { type: 'capacitive', C: 0.02 };
+  def.contacts.left.zeroCharge = 0.2;
+  const m = compile(def);
+  const drive = (t) => volts(0.002 * Math.sin(t / 1e-11), 0);
+  let state = initial(m, drive);
+  const q = (x) => {
+    const s = solution(m, x);
+    let free = 0, bulk = 0;
+    for (const st of m.layout.stores) {
+      if (st.row < 0) continue;
+      const v = st.charge * s.workspace.amount[st.index] * F;
+      bulk += v;
+      if (st.row < m.layout.n) free += v;
+    }
+    const plates = s.terminals.left.charge + s.terminals.right.charge;
+    return { free, bulk, plates };
+  };
+  let prev = q(state);
+  for (let k = 1; k <= 12; k++) {
+    const dt = 2e-12;
+    state = at(m, state, drive, { method: 'be', t1: k * dt, step: dt });
+    const curr = q(state), L = state.terminals.left, R = state.terminals.right;
+    const absolute = 2e-13;
+    near((L.current + R.current) * dt, 0, absolute, 'total current');
+    near((L.displacement + R.displacement) * dt, curr.plates - prev.plates, absolute, 'plate current');
+    near((L.conduction + R.conduction) * dt, curr.bulk - prev.bulk, absolute, 'supplied charge');
+    near(curr.bulk + curr.plates, prev.bulk + prev.plates, absolute, 'Gauss ledger');
+    prev = curr;
+  }
+});
+
+test('closed isomers conserve at each step, relax analytically and dissipate under BE', () => {
+  const cA = 1, cB = 0.5, length = 1e-6, muB = -2000, kf = 10, V = volts(0, 0.1);
+  const m = compile(isomers({ cA, cB, L: length, muB, kf }));
+  const K = Math.exp(-muB / m.RT), kb = kf / K, equilibrium = (cA + cB) / (1 + K);
+  const total = (cA + cB) * length;
+  const energy = (s) => {
+    let result = 0;
+    for (const st of m.layout.stores) {
+      const amount = s.workspace.amount[st.index];
+      const mu = m.spec.materials[0].mu0[st.species];
+      result += amount * (mu + m.RT * (Math.log(amount / st.params[0]) - 1));
+    }
+    for (const c of m.layout.channels) {
+      if (c.carries !== 'charge') continue;
+      const q = s.workspace.rate[c.index];
+      result += m.RT * q * q / (2 * c.params[0]);
+    }
+    return result;
+  };
+  for (const method of ['be', 'bdf2']) {
+    let state = initial(m, V), prev = energy(solution(m, state));
+    const steps = 128, t1 = 0.05, dt = t1 / steps;
+    for (let k = 1; k <= steps; k++) {
+      state = at(m, state, V, { t1: k * dt, step: dt, method });
+      const s = solution(m, state), e = energy(s);
+      near(s.amounts[0] + s.amounts[1], total, 64 * Number.EPSILON * total, 'isomer total');
+      if (method === 'be') assert.ok(e < prev, `free energy rose at t=${state.time}`);
+      prev = e;
+    }
+    const [a] = solution(m, state).amounts;
+    const expected = equilibrium + (cA - equilibrium) * Math.exp(-(kf + kb) * t1);
+    near(a / length, expected, method === 'be' ? 9e-4 : 9e-6, 'first-order reversible relaxation');
+  }
+});
+
+test('constant equilibrium is fixed by both time formulas', () => {
+  const m = compile(salt({ V: 0.01, grid: { hmin: 1e-9, hmax: 20e-9 } }));
+  const V = volts(0, 0.01), s = accepted(solve(m, null, V));
+  for (const method of ['be', 'bdf2']) {
+    const y = at(m, s, V, { method, t1: 1e-6, step: 1e-7 });
+    for (let r = 0; r < s.u.length; r++) {
+      near((y.u[r] - s.u[r]) + (y.uLo[r] - s.uLo[r]), 0, 1e-13, m.layout.keys[r]);
+    }
+    for (const term of Object.values(y.terminals)) near(term.current, 0, 1e-8, 'current at equilibrium');
+  }
+});
+
+test('mirror and species/reaction permutation reproduce the trajectory', () => {
+  const def = isomers({ V: 0 });
+  const mat = def.materials.film;
+  mat.species.C = { D: 2e-9, mu0: 1400, cRef: 1000 };
+  def.species.push({ name: 'C', z: 0 });
+  def.bulkReactions.push({ equation: 'B = C', kf: { film: 1 } });
+  def.regions = [
+    { ...def.regions[0], length: 3e-7, c0: { A: 1, B: 0.5, C: 0.31 }, grid: { minCells: 4 } },
+    { ...def.regions[0], length: 7e-7, c0: { A: 0.6, B: 0.7, C: 0.22 }, grid: { minCells: 5 } },
+  ];
+  def.contacts.left.phi = { type: 'capacitive', C: 0.03 };
+  const mirrored = structuredClone(def);
+  mirrored.species.reverse();
+  mirrored.bulkReactions.reverse();
+  mirrored.regions.reverse();
+  mirrored.contacts = { left: def.contacts.right, right: def.contacts.left };
+  const m = compile(def), n = compile(mirrored);
+  let a = initial(m), b = initial(n), time = 0;
+  for (let k = 0; k < 12; k++) {
+    const dt = k % 2 ? 7e-5 : 4e-5;
+    time += dt;
+    const v = (t) => 0.2 * Math.sin(500 * t);
+    a = at(m, a, (t) => volts(0, v(t)), { t1: time, step: dt });
+    b = at(n, b, (t) => volts(v(t), 0), { t1: time, step: dt });
+    const x = solution(m, a), y = solution(n, b);
+    near(x.terminals.left.current, y.terminals.right.current, 1e-10, 'mirror current');
+    near(x.terminals.right.current, y.terminals.left.current, 1e-10, 'mirror current');
+    for (let j = 0; j < x.phi.length; j++) {
+      const i = x.phi.length - 1 - j;
+      near(x.phi[j], y.phi[i], 2e-13, 'mirror potential');
+      for (const name of ['A', 'B', 'C']) near(x.mu[name][j], y.mu[name][i], 2e-8, `mirror ${name} level`);
+    }
+  }
+});
+
+test('adaptive steps reject inaccurate trials and preserve accepted history across a kink', () => {
+  const m = compile(oxide()), C = 1 / (1 / 0.01 + 1e-8 / (4 * EPS0));
+  const edge = 1e-6, drive = (t) => volts(t <= edge ? 1e5 * t : 0.1 - 3e4 * (t - edge), 0);
+  const result = advance(m, null, drive, { t1: 2e-6, breakpoints: [edge] });
+  const end = accepted(result);
+  assert.equal(result.diagnostics.be, 2);
+  near(end.terminals.left.current, -C * 3e4, 1e-8, 'post-kink slope');
+  const chemistry = compile(isomers({ V: 0 }));
+  const start = initial(chemistry);
+  const before = structuredClone(start);
+  const r = advance(chemistry, start, zero, { t1: 0.1, rtol: 3e-6 });
+  const s = accepted(r);
+  assert.ok(r.diagnostics.rejected > 0, 'large initial step must be rejected');
+  assert.ok(r.diagnostics.bdf2 > 0, 'BDF2 after startup');
+  const [amount] = solution(chemistry, s).amounts;
+  const K = Math.exp(2000 / chemistry.RT), a = 1.5 / (1 + K);
+  near(amount / 1e-6, a + (1 - a) * Math.exp(-1 - 1 / K), 1e-4, 'adaptive analytic answer');
+  assert.deepEqual(start, before);
+  const rejected = advance(chemistry, start, zero, { t1: 0.1, rtol: 1e-12, maxAttempts: 1 });
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.state, undefined);
+  assert.deepEqual(start, before);
+});
+
+test('small blocking-cell voltage step follows the Stern and diffuse-layer RC time', (t) => {
+  const length = 1e-6, C = 0.2, V = 1e-4, D = 1e-9, eps = 78.4 * EPS0;
+  for (const factor of [1, 0.5]) {
+    const m = compile(salt({ V: 0, L: length, C, grid: { hmin: factor * 1e-9, hmax: factor * 20e-9 } }));
+    const debye = Math.sqrt(eps * m.RT / (2 * F * F));
+    const cdl = 1 / (1 / C + debye / eps);
+    const sigma = 2 * F * F * D / m.RT;
+    const tau = length * cdl / (2 * sigma);
+    const step = tau / 48, start = initial(m);
+    const charged = (x) => solution(m, x).terminals.right.charge;
+    const qInf = charged(accepted(solve(m, null, volts(0, V))));
+    const qGeometric = V / (2 / C + length / eps);
+    const y = at(m, start, volts(0, V), { method: 'bdf2', t1: tau, step });
+    const fraction = (charged(y) - qGeometric) / (qInf - qGeometric);
+    const measured = -tau / Math.log1p(-fraction);
+    near(qInf, V * cdl / 2, 0.005 * V * cdl / 2, 'series capacitance');
+    near(measured, tau, 0.04 * tau, 'charging time');
+    for (const a of solution(m, y).amounts) near(a, length, 64 * Number.EPSILON * length, 'independent ion inventory');
+    t.diagnostic(`hmin=${factor} nm, λD=${debye}, R=${length / sigma}, Ccell=${cdl / 2}, τRC=${tau}, measured=${measured}, qInf=${qInf}`);
+  }
+});
+
+test('resistor voltage step has the ohmic current and the geometric displacement impulse', (t) => {
+  const ND = perCm3(1e16), length = 1e-6, eps = si.epsr * EPS0, V = 0.01;
+  const def = resistor({ ND, L: length, V: 0 });
+  def.grid = { minCells: 12 };
+  const m = compile(def), start = initial(m);
+  const sigma = F * F * si.Dn * ND / m.RT, tau = eps / sigma;
+  const first = at(m, start, volts(0, V), { t1: tau, step: tau });
+  const next = at(m, first, volts(0, V), { t1: 2 * tau, step: tau });
+  const dc = sigma * V / length;
+  near(first.terminals.right.conduction, dc, dc * 1e-11, 'uniform ohmic current');
+  near(first.terminals.right.displacement * tau, eps * V / length, eps * V / length * 1e-10, 'geometric impulse');
+  near(next.terminals.right.current, dc, dc * 1e-11, 'current after dielectric relaxation time');
+
+  // A seeded sinusoidal perturbation independently exercises dielectric relaxation.
+  // The linearized finite-volume rate on this uniform grid is σ/ε + D·4 sin²(π/2N)/h².
+  const amplitude = 1e-5, mode = (x) => Math.sin(Math.PI * x / length);
+  const perturbed = compile(def, {
+    records(records, spec) {
+      const { grid } = spec;
+      for (const rec of records) for (const st of rec.stores) {
+        if (st.of === 'species') st.seed = st.measure * ND * (1 + amplitude * mode(grid.x[st.box]));
+      }
+      return records;
+    },
+  });
+  const p0 = initial(perturbed), p1 = at(perturbed, p0, zero, { t1: tau, step: tau / 80 });
+  const h = length / 12, s = Math.sin(Math.PI / 24);
+  const decay = Math.exp(-1 - tau * si.Dn * 4 * s * s / (h * h));
+  const mid = perturbed.layout.stores.find((st) => st.row >= 0 && st.box === 6);
+  const measured = (solution(perturbed, p1).workspace.amount[mid.index] / (mid.measure * ND) - 1) / amplitude;
+  near(measured, decay, 1e-4, 'dielectric plus diffusion decay');
+  t.diagnostic(`σ=${sigma}, ε/σ=${tau}, I=${dc}, mode decay=${measured} vs ${decay}`);
+});
+
+test('diode forward-bias transient reaches the independent steady solution', (t) => {
+  const def = diode();
+  def.grid = { minCells: 12 };
+  const m = compile(def);
+  const start = accepted(solve(m, null, zero)), bias = volts(0.3, 0);
+  const transient = at(m, start, bias, { t1: 1e-7, step: 1e-9 });
+  const steady = accepted(solve(m, null, bias));
+  const target = solution(m, steady);
+  const computed = solution(m, transient);
+  for (let k = 0; k < target.phi.length; k++) near(computed.phi[k], target.phi[k], 1e-9, 'steady potential');
+  for (const name of ['left', 'right']) {
+    near(computed.terminals[name].current, target.terminals[name].current, 1e-8, 'steady terminal current');
+  }
+  t.diagnostic(`Ileft at 100 ns = ${computed.terminals.left.current} vs steady ${target.terminals.left.current}`);
+});
+
+test('smooth diode ramp gives BE and BDF2 order in state, both contact currents and face flux', (t) => {
+  const def = diode();
+  def.grid = { minCells: 8 };
+  const m = compile(def), t1 = 3e-9;
+  const drive = (t) => {
+    const s = t / t1;
+    return volts(0.08 + 0.11 * s + 0.07 * s * s, 0);
+  };
+  const start = accepted(solve(m, null, drive(0)));
+  const face = m.layout.slotOf.get('face@0:N:0');
+  const run = (method, n) => {
+    const s = at(m, start, drive, { t1, step: t1 / n, method });
+    return [s.u, s.terminals.left.current, s.terminals.right.current, s.u[face] * F];
+  };
+  const reference = run('bdf2', 1536);
+  for (const [method, expected] of [['be', 1], ['bdf2', 2]]) {
+    const errors = [];
+    for (const n of [24, 48, 96]) {
+      const [u, left, right, flux] = run(method, n);
+      errors.push([u.reduce((max, v, k) => m.layout.rowKind[k] === 'algebraic' ? max : Math.max(max, Math.abs(v - reference[0][k])), 0),
+        Math.abs(left - reference[1]), Math.abs(right - reference[2]), Math.abs(flux - reference[3])]);
+    }
+    const orders = errors.slice(1).map((e, n) => e.map((value, k) => Math.log2(errors[n][k] / value)));
+    t.diagnostic(`${method} errors [state, left, right, face] ${JSON.stringify(errors)} orders ${JSON.stringify(orders)}`);
+    for (const order of orders[1]) near(order, expected, 0.25, method);
+  }
+});
+
+test('variable-step BDF2 matches the unequal-step recurrence in amount', () => {
+  const m = compile(isomers({ muB: 0, V: 0 }));
+  let state = initial(m), previous = 0.25, older = 0, last = 0, time = 0;
+  for (const h of [0.002, 0.004, 0.001, 0.0015, 0.002]) {
+    const ratio = last ? h / last : 0;
+    const a = 1 + ratio / (1 + ratio), b = ratio * ratio / (1 + ratio);
+    const expected = ((a + b) * previous - b * older) / (a + 20 * h);
+    time += h;
+    const r = advance(m, state, zero, { t1: time, step: h });
+    state = accepted(r);
+    assert.equal(r.diagnostics.bdf2, Number(last > 0));
+    near(solution(m, state).amounts[0] / 1e-6 - 0.75, expected, 2e-14, 'variable-step BDF2 recurrence');
+    older = previous;
+    previous = expected;
+    last = h;
+  }
+});
+
+test('BE dissipates ionic and electric free energy without applied voltage', () => {
+  const m = compile(salt({ V: 0, grid: { hmin: 1e-9, hmax: 30e-9 } }));
+  const charged = accepted(solve(m, null, volts(0, 0.025)));
+  const dt = 3e-7;
+  let x = at(m, charged, zero, { t1: dt, step: dt, method: 'be' });
+  const energy = (state) => {
+    const s = solution(m, state);
+    let e = 0;
+    for (const st of m.layout.stores) {
+      const n = s.workspace.amount[st.index];
+      if (st.row >= 0) e += m.RT * (n * Math.log(n / st.measure) - n + st.measure);
+      else if (st.terminal >= 0) e += m.RT * n * n / (2 * st.params[0]);
+    }
+    for (const c of m.layout.channels) {
+      if (c.carries === 'charge') {
+        const q = s.workspace.rate[c.index];
+        e += m.RT * q * q / (2 * c.params[0]);
+      }
+    }
+    return e;
+  };
+  let prev = energy(x);
+  for (let k = 2; k <= 12; k++) {
+    x = at(m, x, zero, { t1: k * dt, step: dt, method: 'be' });
+    const e = energy(x);
+    assert.ok(e < prev, `free energy ${e} after ${prev}`);
+    prev = e;
+  }
+});
+
+test('BDF2 can increase ordinary free energy on an individual unforced step', () => {
+  const m = compile(isomers({ muB: 0, V: 0 }));
+  let state = initial(m);
+  let previous = 0;
+  const h = 0.05; // (k_f+k_b)h = 1; the exact BDF2 recurrence rises on step six
+  for (let k = 1; k <= 6; k++) {
+    state = at(m, state, zero, { t1: k * h, step: h });
+    const a = solution(m, state).amounts[0] / 1e-6;
+    const b = 1.5 - a;
+    const energy = a * Math.log(a / 0.75) + b * Math.log(b / 0.75);
+    if (k === 6) assert.ok(energy > previous);
+    previous = energy;
+  }
+  const settled = accepted(solve(m, state, zero));
+  assert.equal(settled.time, state.time);
+  assert.equal(settled.history, undefined);
+});

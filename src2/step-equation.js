@@ -1,0 +1,297 @@
+// Physical rows for one BE or variable-step BDF2 solve. For balance rows the residual is
+// a·(S_new − S_old) − b·(S_old − S_older) + h·F_new. All other rows keep F_new.
+// At convergence audit Kirchhoff, conserved amounts, the individual stretch/process budgets
+// and flux cuts with precisely the same time weights. Current readback includes held box
+// storage and the terminal's Gauss/plate change. The equation owns reusable work arrays.
+import { compileOperator } from './operator.js';
+import { addTerm } from './kernels/sum.js';
+import { FARADAY } from './constants.js';
+
+const EPS = Number.EPSILON;
+const rateAt = (x, c) => c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot] + x.uLo[c.slot];
+
+export function stepEquation(model, drive, changes, opts, diagnostics) {
+  const L = model.layout, D = model.facts;
+  const { n, nRows, stencils: S } = L;
+  const balance = Uint8Array.from(L.rowKind, (kind) => Number(kind === 'balance'));
+  // Every compiled J stencil has homogeneous scatter (a particle channel, a charge channel,
+  // or a single algebraic row). Continuity alone gets weight h, even when h is tiny.
+  const dynamic = Uint8Array.from(S.J, (term) => {
+    const b = balance[term.scatter.slots[0]];
+    if (term.scatter.slots.some((r) => balance[r] !== b)) throw new RangeError('advance: mixed rows in a Jacobian scatter');
+    return b;
+  });
+  const plan = compileOperator({ sizes: L.sizes, J: S.J, M: S.M });
+  const bounds = { J: new Float64Array(S.J.length), M: null, b: 1 };
+  const F = new Float64Array(n), scale = new Float64Array(n), sensitivity = new Float64Array(n);
+  const amount = new Float64Array(L.stores.length), previousAmount = new Float64Array(amount.length);
+  const plate = new Float64Array(D.nt), previousPlate = new Float64Array(D.nt);
+  const acc = new Float64Array(2), compensation = new Float64Array(n);
+  const rowStorage = new Float64Array(nRows), storageGross = new Float64Array(nRows);
+  const rowStorageDrift = new Float64Array(nRows), source = new Float64Array(n), sourceDrift = new Float64Array(n);
+  const sourceGross = new Float64Array(n), cutRate = new Float64Array(n), cutDrift = new Float64Array(n);
+  const stretchHi = new Float64Array(D.ns), stretchLo = new Float64Array(D.ns);
+  const stretchDrift = new Float64Array(D.ns), stretchGross = new Float64Array(D.ns);
+  const stretchAmount = new Float64Array(D.ns);
+  const channelDrift = new Float64Array(L.channels.length);
+  const current = new Float64Array(D.nt), supply = new Float64Array(D.nt), displacement = new Float64Array(D.nt);
+  const conserved = drive.conserved.map(sparse);
+  const processes = [];
+  for (const g of drive.groups) {
+    for (let k = 0; k < g.combinations.length; k++) {
+      processes.push({
+        name: g.key, weights: sparse(g.weights[k]),
+        channels: g.members.flatMap(({ channel }, j) => g.combinations[k][j] ? [[channel, g.combinations[k][j]]] : []),
+      });
+    }
+  }
+  let old, h, a, b;
+
+  function sparse(w) {
+    return w.flatMap((v, s) => v ? [[s, v]] : []);
+  }
+
+  // A channel's change under the final Newton correction; scale the correction's rounding
+  // against that channel's inputs rather than the fastest process in the block.
+  function motion(c, ws, delta) {
+    if (c.slot >= 0) return Math.abs(delta[c.slot]);
+    acc.fill(0);
+    let gross = 0;
+    for (let k = 0; k < c.inputs.length; k++) {
+      const f = c.inputs[k].form;
+      for (let j = 0; j < f.slots.length; j++) {
+        const weight = ws.slopes[c.offset + k] * f.weights[j];
+        addTerm(acc, weight, delta[f.slots[j]], 0);
+        gross += Math.abs(weight * delta[f.slots[j]]);
+      }
+    }
+    return Math.abs(acc[0] + acc[1]) + 8 * EPS * gross;
+  }
+
+  function residual(x) {
+    changes(old, x, amount, plate);
+    compensation.fill(0);
+    rowStorage.fill(0);
+    storageGross.fill(0);
+    for (const st of L.stores) {
+      const row = st.row;
+      if (row < 0) continue;
+      const j = st.index, next = a * amount[j], past = b * previousAmount[j];
+      rowStorage[row] += next - past;
+      storageGross[row] += Math.abs(next) + Math.abs(past);
+      amount[j] = next - past;
+    }
+    const { ws } = x;
+    for (let r = 0; r < n; r++) {
+      const w = balance[r] ? h : 1;
+      F[r] = w * ws.Fhi[r];
+      compensation[r] = w * ws.Flo[r];
+      scale[r] = w * ws.scale[r] + storageGross[r];
+      sensitivity[r] = w * ws.rowJ[r];
+    }
+    for (const st of L.stores) {
+      if (st.row < 0 || st.row >= n) continue;
+      const r = st.row;
+      acc[0] = F[r]; acc[1] = compensation[r];
+      const j = st.index;
+      // Keep the storage increment's cancellation with F. The identities use it too.
+      addTerm(acc, 1, amount[j], 0);
+      F[r] = acc[0]; compensation[r] = acc[1];
+      for (let k = 0; k < st.inputs.length; k++) {
+        const f = st.inputs[k].form;
+        for (let i = 0; i < f.slots.length; i++) {
+          sensitivity[r] += a * Math.abs(ws.slopes[st.offset + k] * f.weights[i]);
+        }
+      }
+    }
+    for (let r = 0; r < n; r++) F[r] += compensation[r];
+  }
+
+  function check(x, correction) {
+    const { ws } = x;
+    stretchHi.fill(0); stretchLo.fill(0); stretchDrift.fill(0); stretchGross.fill(0); stretchAmount.fill(0);
+    rowStorageDrift.fill(0); source.fill(0); sourceGross.fill(0); sourceDrift.fill(0);
+    let mobile = 0, bulkCharge = 0, chargeGross = 0, mobileGross = 0, mobileDrift = 0;
+    for (const st of L.stores) {
+      if (st.row < 0) continue;
+      const j = st.index, row = st.row, d = amount[j], s = row < n ? D.stretches.id[row] : -1;
+      let drift = 0;
+      for (let k = 0; k < st.inputs.length; k++) {
+        const f = st.inputs[k].form;
+        let dInput = 0;
+        for (let i = 0; i < f.slots.length; i++) dInput += f.weights[i] * correction[f.slots[i]];
+        drift += a * Math.abs(ws.slopes[st.offset + k] * dInput);
+      }
+      rowStorageDrift[row] += drift;
+      if (s >= 0) {
+        acc[0] = stretchHi[s]; acc[1] = stretchLo[s];
+        addTerm(acc, 1, d, 0);
+        stretchHi[s] = acc[0]; stretchLo[s] = acc[1];
+        stretchGross[s] += Math.abs(d);
+        stretchAmount[s] += Math.abs(ws.amount[j]);
+        stretchDrift[s] += drift;
+        mobile += st.charge * d;
+        mobileGross += Math.abs(st.charge * d);
+        mobileDrift += Math.abs(st.charge) * drift;
+      }
+      // All physical species storage, held or solved, enters Gauss.
+      bulkCharge += st.charge * d;
+      chargeGross += Math.abs(st.charge) * storageGross[row];
+    }
+
+    for (const weights of conserved) {
+      acc.fill(0);
+      let size = 0;
+      for (const [s, w] of weights) {
+        addTerm(acc, w, stretchHi[s], stretchLo[s]);
+        size += Math.abs(w) * stretchAmount[s];
+      }
+      const gap = Math.abs(acc[0] + acc[1]);
+      if (!(gap <= 128 * EPS * size + Number.MIN_VALUE)) return 'a conserved combination moved beyond round-off';
+      diagnostics.conservationError = Math.max(diagnostics.conservationError, size ? gap / size : 0);
+    }
+    for (const c of L.channels) channelDrift[c.index] = c.carries === 'species' ? h * motion(c, ws, correction) : 0;
+    for (const { channel: c } of D.columns) {
+      const transfer = h * rateAt(x, c);
+      for (let j = 0; j < c.rows.length; j++) {
+        const r = c.rows[j], weight = c.nu[j];
+        source[r] += weight * transfer;
+        sourceGross[r] += Math.abs(weight * transfer);
+        sourceDrift[r] += Math.abs(weight) * channelDrift[c.index];
+      }
+    }
+    for (let r = 0; r < n; r++) {
+      source[r] -= rowStorage[r];
+      sourceGross[r] += storageGross[r];
+      sourceDrift[r] += rowStorageDrift[r];
+    }
+
+    for (const chain of D.chains) {
+      if (!chain) continue;
+      const { rows, edges } = chain, m = edges.length;
+      let best = 0;
+      for (let k = 0; k < m; k++) {
+        let v = 0, drift = 0;
+        for (const { channel: c, sign } of edges[k]) {
+          const flux = h * rateAt(x, c);
+          v += sign * flux;
+          drift += Math.abs(sign) * (channelDrift[c.index] + 8 * EPS * Math.abs(flux));
+        }
+        cutRate[k] = v; cutDrift[k] = drift;
+        if (drift < cutDrift[best]) best = k;
+      }
+      for (let direction = -1; direction <= 1; direction += 2) {
+        let sourceSum = 0, gross = 0, drift = 0;
+        for (let k = best + direction; k >= -1 && k <= m; k += direction) {
+          const r = rows[direction < 0 ? k + 1 : k];
+          sourceSum += source[r];
+          gross += sourceGross[r];
+          drift += sourceDrift[r];
+          const endpoint = k < 0 || k === m;
+          const flow = endpoint ? 0 : cutRate[k], error = endpoint ? 0 : cutDrift[k];
+          const gap = Math.abs(direction * (flow - cutRate[best]) - sourceSum);
+          if (!(gap <= opts.balanceTol * (Math.abs(flow) + Math.abs(cutRate[best]) + gross)
+            + 10 * (error + cutDrift[best] + drift) + Number.MIN_VALUE)) {
+            return `the storage and flux at a cut of ${L.keys[rows[0]]} do not balance`;
+          }
+        }
+      }
+    }
+    for (const rows of D.stretches.lists) {
+      acc.fill(0);
+      let gross = 0, drift = 0;
+      for (const r of rows) {
+        addTerm(acc, 1, source[r], 0);
+        gross += sourceGross[r]; drift += sourceDrift[r];
+      }
+      if (!(Math.abs(acc[0] + acc[1]) <= opts.balanceTol * gross + 10 * drift + Number.MIN_VALUE)) {
+        return `the storage and sources in the stretch of ${L.keys[rows[0]]} do not balance`;
+      }
+    }
+    for (const g of processes) {
+      acc.fill(0);
+      let gross = 0, drift = 0;
+      for (const [s, w] of g.weights) {
+        addTerm(acc, w, stretchHi[s], stretchLo[s]);
+        gross += Math.abs(w) * stretchGross[s];
+        drift += Math.abs(w) * stretchDrift[s];
+      }
+      for (const [c, w] of g.channels) {
+        const v = h * rateAt(x, c);
+        addTerm(acc, -w, v, 0);
+        gross += Math.abs(w * v); drift += Math.abs(w) * channelDrift[c.index];
+      }
+      if (!(Math.abs(acc[0] + acc[1]) <= opts.balanceTol * gross + 10 * drift + Number.MIN_VALUE)) {
+        return `the storage and sources of ${g.name} do not balance`;
+      }
+    }
+    // Charge continuity for the free device, and the difference of its two Gauss ledgers.
+    // Held boxes' mobile storage is part of their terminal supply, including in a contact
+    // with a capacitor; it must cancel the held charge in the second identity.
+    supply.fill(0);
+    let supplied = 0, exchangeGross = 0, supplyDrift = 0, sumPlate = 0, net = 0, netGross = 0;
+    for (const rb of L.readbacks) {
+      if (rb.kind !== 'supply' || !rb.gauge) continue;
+      const r = rb.index, f = h * ws.R[r - n], d = rowStorage[r];
+      supply[rb.terminal] += rb.gauge * (f + d);
+      supplied += rb.gauge * f;
+      exchangeGross += Math.abs(rb.gauge * f);
+    }
+    for (const c of L.channels) {
+      for (const { h: rbIndex, nu } of c.readback) {
+        const rb = L.readbacks[rbIndex];
+        if (rb.kind === 'supply') supplyDrift += Math.abs(rb.gauge * nu) * channelDrift[c.index];
+      }
+    }
+    for (let t = 0; t < D.nt; t++) {
+      const dq = a * plate[t] - b * previousPlate[t];
+      sumPlate += dq;
+      chargeGross += Math.abs(a * plate[t]) + Math.abs(b * previousPlate[t]);
+      const through = supply[t] + dq;
+      net += through;
+      netGross += Math.abs(supply[t]) + Math.abs(dq);
+      current[t] = FARADAY * through / h;
+      displacement[t] = FARADAY * dq / h;
+      supply[t] *= FARADAY / h;
+      if (!Number.isFinite(current[t])) return 'a terminal current overflows';
+    }
+    if (!(Math.abs(supplied - mobile) <= opts.balanceTol * (exchangeGross + mobileGross)
+      + 10 * (mobileDrift + supplyDrift) + Number.MIN_VALUE)) return 'Kirchhoff does not balance the free boxes and terminal supplies';
+    // Difference of near-identical Gauss rows can be smaller than their individual assembly
+    // rounding. That floor is in charge units, independent of the step size.
+    let gaussRoundoff = 0, gaussDrift = 0;
+    for (let r = 0; r < n; r++) {
+      if (L.rowKind[r] === 'gauss' || L.rowKind[r] === 'neutrality') {
+        gaussRoundoff += EPS * (a * (ws.scale[r] + old.ws.scale[r]) + 2 * b * old.ws.scale[r]);
+        gaussDrift += Math.abs(ws.F[r]);
+      }
+    }
+    const chargeFloor = 16 * gaussRoundoff + 2 * (a + b) * gaussDrift + Number.MIN_VALUE;
+    if (!(Math.abs(bulkCharge + sumPlate) <= opts.balanceTol * chargeGross + chargeFloor)) {
+      return 'Kirchhoff does not balance the plate and bulk charge changes';
+    }
+    if (!(Math.abs(net) <= opts.balanceTol * (netGross + exchangeGross + mobileGross)
+      + 10 * (mobileDrift + supplyDrift) + chargeFloor)) return 'Kirchhoff does not balance the total terminal currents';
+    return null;
+  }
+
+  return {
+    F, scale, sensitivity, current, displacement, supply,
+    residual, check,
+    use(before, older, dt, last) {
+      old = before;
+      h = dt;
+      const q = older ? dt / last : 0;
+      a = 1 + q / (1 + q);
+      b = q * (q / (1 + q));
+      if (older) changes(older, old, previousAmount, previousPlate);
+      else { previousAmount.fill(0); previousPlate.fill(0); }
+    },
+    bind({ ws }) {
+      for (let j = 0; j < S.J.length; j++) bounds.J[j] = ws.coefJ[j] * (dynamic[j] ? h : 1);
+      bounds.M = ws.coefM;
+      bounds.b = a;
+      return plan.bind(bounds);
+    },
+  };
+}

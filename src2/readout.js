@@ -5,6 +5,7 @@
 // a terminal's current is F·Σ z·(its held boxes' supplies), each supply the held box's completed
 // balance (its readback, ws.R: every channel at the box; at a steady state its storage doesn't
 // change), positive into the device (conduction; a steady state's displacement current is zero);
+// a stepped state includes the accepted time formula’s supply and displacement currents;
 // its charge is F·Q_t (C/m², its plate stores and its boxes' Gauss readbacks). supply lists each
 // hold's readback: { key, terminal, kind: 'supply' (mol/(m²·s)) | 'charge' (mol/m²), value };
 // amounts, each stretch's total (mol/m²).
@@ -14,13 +15,13 @@ import { stateFacts } from './facts.js';
 
 export function solution(model, state) {
   const L = model.layout, { spec } = model, { grid, species } = spec;
-  const Vhat = Float64Array.from(model.terminals, (t) => (state.controls?.V?.[t.name] ?? t.V) / model.VT);
+  const Vhat = state.driveSample ?? Float64Array.from(model.terminals, (t) => (state.controls?.V?.[t.name] ?? t.V) / model.VT);
   const ws = evaluate(model, state.u, state.uLo, Vhat, workspace(model));
   const phi = new Array(grid.nNodes).fill(NaN);
   const mu = Object.fromEntries(species.map((sp) => [sp.name, new Array(grid.nNodes).fill(NaN)]));
   for (let s = 0; s < L.n; s++) {
     const g = L.node[s];
-    if (L.kind[s] === 'phi') phi[g] = state.u[s] * model.VT;
+    if (L.kind[s] === 'phi') phi[g] = (state.u[s] + state.uLo[s]) * model.VT;
     else if (L.kind[s] === 'level') mu[species[L.species[s]].name][g] = (state.u[s] + state.uLo[s]) * model.RT;
   }
   const acc = new Float64Array(2);
@@ -36,7 +37,7 @@ export function solution(model, state) {
     if (rb.kind === 'supply') current[rb.terminal] += FARADAY * rb.gauge * value;
     return { key: rb.key, terminal: model.terminals[rb.terminal].name, kind: rb.kind, value };
   });
-  const terminals = Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: Vhat[k] * model.VT, current: current[k], charge: FARADAY * ws.Q[k] }]));
+  const terminals = Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: Vhat[k] * model.VT, current: current[k], ...state.terminals?.[t.name], charge: FARADAY * ws.Q[k] }]));
   return {
     x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply,
     amounts: stateFacts(L, model.facts, ws).amounts.slice(0, model.facts.ns), workspace: ws,

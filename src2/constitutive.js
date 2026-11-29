@@ -4,7 +4,10 @@
 //   value(p, x, slope) → the value, with slope[k] = ∂value/∂x[k] (analytic, stable kernels);
 //   dual(p, X, out, t) → the same function on dual registers X[k] into out (t: scratch
 //     registers, at least `scratch` of them, each as wide as out), for the probes.
-// Neither allocates. A law knows nothing of nodes, slots or rows: the assembler composes its
+// A store, or a calculated displacement channel, also supplies
+//   change(p, dx, before, after) → finite change, with dx the difference of affine inputs
+//   formed before rounding either endpoint. before and after are the evaluated amounts/rates.
+// None allocates. A law knows nothing of nodes, slots or rows: the assembler composes its
 // slopes with the input forms, and scatters its value by the channel's ν (rule 3).
 // A channel's law names its affinity input, affinity: { input: k, sign } (k < 0 counts from the
 // end), so that sign·x[k] is the channel's affinity −Σν·η over its endpoints in RT (−Σν·φ̂ for a
@@ -78,6 +81,9 @@ export const linear = Object.freeze({
   dual(p, X, out) {
     return dual.scale(out, X[0], p[0]);
   },
+  change(p, dx) {
+    return p[0] * dx[0];
+  },
 });
 
 export const massAction = Object.freeze({
@@ -121,12 +127,20 @@ export const ideal = Object.freeze({
   inverse(p, amount) {
     return Math.log(amount / p[0]);
   },
+  change(p, dx, before, after) {
+    // Use the larger endpoint when the input changes appreciably: expm1's argument then
+    // stays nonpositive even when the smaller population has underflowed.
+    return dx[0] <= 1 ? before * Math.expm1(dx[0]) : -after * Math.expm1(-dx[0]);
+  },
 });
 
 export const constant = Object.freeze({
   name: 'constant', arity: 0, scratch: 0,
   value(p) {
     return p[0];
+  },
+  change() {
+    return 0;
   },
   dual(p, X, out) {
     out.fill(0);

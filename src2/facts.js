@@ -252,7 +252,7 @@ export function driveFacts(L, D, drive) {
 // terminal's exchanges of one species are one; any other column is its own. For each group, the
 // conserved combinations of every other column (the free current columns included): each such w
 // changes at exactly Σ (w·col_c)·r_c over the group's own columns, which a steady state must
-// make zero. Kept, per group: those w that the group moves, as each member's coefficient w·col_c.
+// make zero. Kept, per group: the weights w and each member's coefficient w·col_c.
 function columnGroups(D, free, L) {
   const byKey = new Map();
   D.columns.forEach(({ channel, col, terminals }, j) => {
@@ -263,7 +263,7 @@ function columnGroups(D, free, L) {
     }
     const sigma = [...net].filter(([, v]) => v !== 0).sort((a, b) => a[0] - b[0]);
     const key = sigma.length ? `reaction ${JSON.stringify(sigma)}` : terminals.length ? `exchange ${terminals.join()} of ${JSON.stringify([...net.keys()].sort())}` : `column ${j}`;
-    if (!byKey.has(key)) byKey.set(key, { key, members: [], terminals: terminals.length > 0, combinations: [] });
+    if (!byKey.has(key)) byKey.set(key, { key, members: [], terminals: terminals.length > 0, combinations: [], weights: [] });
     byKey.get(key).members.push({ channel, col, j });
   });
   const groups = [...byKey.values()], rows = D.ns + D.nt;
@@ -274,7 +274,10 @@ function columnGroups(D, free, L) {
     const B = Array.from({ length: rows }, (_, s) => cols.length ? cols.map((col) => col.get(s) ?? 0) : [0]);
     for (const w of leftNullSpace(B)) {
       const coefficients = group.members.map(({ col }) => { let v = 0; for (const [s, x] of col) v += w[s] * x; return v; });
-      if (coefficients.some((v) => v !== 0)) group.combinations.push(coefficients);
+      if (coefficients.some((v) => v !== 0)) {
+        group.combinations.push(coefficients);
+        group.weights.push(w);
+      }
     }
   }
   return groups;

@@ -21,7 +21,7 @@
 //     displacement part is F·dQ/dt);
 //   rowJ (n, Σ|J entry| on the potential columns per row: a row's sensitivity to a level or φ̂, in
 //     its units per RT; rowJr the readbacks'), coefJ, coefM, coefJr, coefMr, coefMq, rate (per channel; a slot
-//     channel's is in u), amount (per store) and slopes.
+//     channel's is in u + uLo), amount (per store) and slopes.
 // Each workspace belongs to one call; evaluate allocates nothing.
 import { addTerm } from './kernels/sum.js';
 
@@ -74,38 +74,41 @@ export function evaluateLaws(model, u, uLo, Vhat, ws) {
   }
 }
 
+// Accumulate one physical contribution, including a slot's low word when available.
+function scatter(ws, r, w, v, lo = 0) {
+  const { two, Fhi, Flo, scaleAll } = ws;
+  two[0] = Fhi[r]; two[1] = Flo[r];
+  addTerm(two, w, v, lo);
+  Fhi[r] = two[0]; Flo[r] = two[1];
+  scaleAll[r] += Math.abs(w * v);
+}
+
 export function evaluate(model, u, uLo, Vhat, ws) {
   const L = model.layout, { channels, stores, holds, ties, chargeBox, chargeReadbacks, stencils } = L;
-  const { Fhi, Flo, Fall, Sall, scaleAll, two, rate, amount, Q } = ws;
+  const { Fhi, Flo, Fall, Sall, scaleAll, rate, amount, Q } = ws;
   evaluateLaws(model, u, uLo, Vhat, ws);
   Fhi.fill(0); Flo.fill(0); Sall.fill(0); scaleAll.fill(0); Q.fill(0);
-  const add = (r, w, v) => {
-    two[0] = Fhi[r]; two[1] = Flo[r];
-    addTerm(two, w, v, 0);
-    Fhi[r] = two[0]; Flo[r] = two[1];
-    scaleAll[r] += Math.abs(w * v);
-  };
   for (const c of channels) {
     const r = c.slot >= 0 ? u[c.slot] : rate[c.index];
-    for (const e of c.ends) add(e.row, -e.nu, r);
+    for (const e of c.ends) scatter(ws, e.row, -e.nu, r, c.slot >= 0 && uLo ? uLo[c.slot] : 0);
     if (c.slot >= 0 && c.law) {
-      add(c.slot, 1, u[c.slot]);
-      add(c.slot, -1, rate[c.index]);
+      scatter(ws, c.slot, 1, u[c.slot], uLo ? uLo[c.slot] : 0);
+      scatter(ws, c.slot, -1, rate[c.index]);
     }
   }
   for (const st of stores) {
     const a = amount[st.index];
     if (st.row >= 0) Sall[st.row] += a;
-    if (st.gauss >= 0 && st.charge !== 0) add(st.gauss, -st.charge, a);
+    if (st.gauss >= 0 && st.charge !== 0) scatter(ws, st.gauss, -st.charge, a);
     if (st.terminal >= 0) Q[st.terminal] += st.charge * a;
   }
   for (const t of ties) {
-    add(t.slot, 1, affine(t.input, u, uLo, Vhat, ws.acc));
+    scatter(ws, t.slot, 1, affine(t.input, u, uLo, Vhat, ws.acc));
     scaleAll[t.slot] += magnitude(t.input, u, Vhat);
   }
   for (const h of holds) {
     if (!h.neutral) continue;
-    for (const st of chargeBox.get(h.box) ?? []) add(h.slot, st.charge, amount[st.index]);
+    for (const st of chargeBox.get(h.box) ?? []) scatter(ws, h.slot, st.charge, amount[st.index]);
   }
   for (let r = 0; r < Fall.length; r++) Fall[r] = Fhi[r] + Flo[r];
   for (const rb of chargeReadbacks) Q[rb.terminal] += Fall[rb.index];
