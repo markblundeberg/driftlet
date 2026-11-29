@@ -73,6 +73,10 @@ function targetDrift(state, states) {
 // The kick and its window. (Later windows and larger kicks were tried: past ε ≈ 1e-5 advance rightly
 // refuses the kicked state as algebraically inconsistent, and the late windows were no sharper.)
 const T1 = 0.5, T2 = 1.5, EPSK = 1e-7;
+// Newton inside each step to 1e-13 RT, not advance's default 1e-9: the kick is 1e-7 and decays, so
+// at the default each step's stopping point is a percent of the signal (the open base read 0.6%
+// off its λ, and its rates wandered with the step size instead of converging as h²).
+const STEP = { method: 'bdf2', stepTol: 1e-13 };
 function modeChecks(model, state, terminal, checks) {
   const st = stability(model, state, { modes: 2 });
   if (!st.ok) { checks.push({ name: 'leading mode', pass: null, note: `stability refused: ${st.reason}` }); return; }
@@ -82,8 +86,13 @@ function modeChecks(model, state, terminal, checks) {
   // decay (or growth) under advance
   const L = model.layout, base = solution(model, state);
   const stores = L.stores.filter((s) => s.row >= 0 && s.row < L.n);
+  // The mode's amplitude in a state: its left vector y on the storage change, a = yᵀ(S − S₀)
+  // (yᵀMx = 1, and y annihilates every other mode's Mx: stability.js's left). Without it, the
+  // stored amounts projected on the mode's own δn, which lets neighbouring modes in (the forward
+  // diode read 1.8% off), so its tolerance is the loose one and the check says so.
+  const y = mode.left && !mode.left.constrained ? mode.left : null;
   const dn = stores.map((s) => s.measure * mode.profile.c[model.spec.species[s.species].name].re[s.box]);
-  const norm = dn.reduce((a, b) => a + b * b, 0);
+  const norm = y ? 1 : dn.reduce((a, b) => a + b * b, 0);
   if (!(norm > 0)) {
     checks.push({ name: 'decay vs advance', value: lam, pass: null, note: 'the mode moves no stored amount' });
   } else {
@@ -92,16 +101,19 @@ function modeChecks(model, state, terminal, checks) {
       for (let k = 0; k < L.n; k++) p.uLo[k] += eps * (mode.profile.slots.re[k] + mode.profile.lo.re[k]);
       return p;
     };
-    const project = (s) => { const a = solution(model, s).workspace.amount; return stores.reduce((sum, x, i) => sum + dn[i] * (a[x.index] - base.workspace.amount[x.index]), 0) / norm; };
+    const S0 = base.workspace.S.slice();
+    const project = y
+      ? (s) => { const S = solution(model, s).workspace.S; let sum = 0; for (let r = 0; r < L.n; r++) sum += (y.re[r] + y.lo.re[r]) * (S[r] - S0[r]); return sum; }
+      : (s) => { const a = solution(model, s).workspace.amount; return stores.reduce((sum, x, i) => sum + dn[i] * (a[x.index] - base.workspace.amount[x.index]), 0) / norm; };
     const t1 = T1 / Math.abs(lam), t2 = T2 / Math.abs(lam), rates = [];
     let fail;
     const legs = [];
     for (const N of [48, 96, 192]) {
       const P = [];
       for (const eps of [EPSK, -EPSK]) {
-        const a = advance(model, kicked(eps), state.controls, { t1, step: t2 / N, method: 'bdf2' });
+        const a = advance(model, kicked(eps), state.controls, { ...STEP, t1, step: t2 / N });
         if (!a.ok) { fail = a.reason; break; }
-        const b = advance(model, a.state, state.controls, { t1: t2, step: t2 / N, method: 'bdf2' });
+        const b = advance(model, a.state, state.controls, { ...STEP, t1: t2, step: t2 / N });
         if (!b.ok) { fail = b.reason; break; }
         P.push([project(a.state), project(b.state)]);
         legs.push([a.state, b.state]);
@@ -115,9 +127,9 @@ function modeChecks(model, state, terminal, checks) {
       checks.push({ name: 'decay vs advance', value: lam, pass: null, note: `the projected kick doesn't resolve a decay (rates ${rates.map((r) => r.toPrecision(3)).join(', ')}): the mode is below the projection's rounding` });
     } else {
       const r1 = (4 * rates[1] - rates[0]) / 3, r2 = (4 * rates[2] - rates[1]) / 3, spread = Math.abs(r2 - r1);
-      const tol = Math.max(10 * spread, 10 * mode.error, 1e-6 * Math.abs(lam));
+      const tol = y ? Math.max(3 * spread, 3 * mode.error, 1e-9 * Math.abs(lam)) : Math.max(10 * spread, 10 * mode.error, 1e-6 * Math.abs(lam));
       checks.push({ name: 'decay vs advance', value: lam, reference: r2, error: Math.abs(lam - r2), tol, pass: Math.abs(lam - r2) <= tol,
-        note: `Richardson spread ${spread.toExponential(2)}, stability's bar ${mode.error.toExponential(2)}` });
+        note: `${y ? 'left-vector projection' : 'δn projection (no left vector: loose)'}; Richardson spread ${spread.toExponential(2)}, stability's bar ${mode.error.toExponential(2)}` });
       // each leg against its own start: the kick itself moves the amounts at second order
       let worst = 0, scale = 0;
       for (const [a, b] of legs) for (let i = 0; i < a.targets.length; i++) {

@@ -1,8 +1,8 @@
 // The four drivers against each other (test2/consistency.js) on the slice's devices. Binding now:
 // Y(0) from impedance = the slope of fresh steady solves = branch's dI/dV, and every conserved
-// amount fixed along branch and advance. The decay check (stability's leading λ against advance's
-// kick) may not fail where it runs; it binds as required once stability returns left vectors,
-// which make its projection exact (today a kick projected on δn alone lets neighbours leak in).
+// amount fixed along branch and advance, and stability's leading λ against advance carrying a kick
+// along the mode, projected with the mode's left vector (each to about 3e-7 of λ). The MOS
+// capacitor's kick is refused by fixed-step advance ("Newton stalled"): a skip with its reason.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
@@ -25,10 +25,10 @@ for (const [name, def] of [
   ['diode, reverse 1 V', fx.diode({ Va: -1 })],
   ['open-base npn', sf.openBase()],
 ]) {
-  test(`drivers agree on the ${name}: Y(0) three ways, no check failed`, () => {
+  test(`drivers agree on the ${name}: Y(0) three ways and the leading mode's decay`, () => {
     const r = run(def);
     assert.ok(r.ok, show(r));
-    for (const c of ['Y(0) vs fresh solves', 'Y(0) vs branch']) assert.equal(byName(r, c)?.pass, true, `${c} must run and pass:\n${show(r)}`);
+    for (const c of ['Y(0) vs fresh solves', 'Y(0) vs branch', 'decay vs advance']) assert.equal(byName(r, c)?.pass, true, `${c} must run and pass:\n${show(r)}`);
     assert.ok(byName(r, 'Y(0) vs fresh solves').value !== 0, 'a conducting device has a nonzero Y(0)');
   });
 }
