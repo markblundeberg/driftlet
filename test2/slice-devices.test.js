@@ -147,15 +147,7 @@ test('slow modes the rows can\'t see refuse, saying which identity fails: a char
   // the barriers B·RT high. At B = 20 the well sits at V_X = 0.099980 V (1.26.0 agrees); at B = 88
   // every row, the correction and Kirchhoff passed with the well at 0 V, its barriers carrying
   // 2.8e-56 and −2.7e-33 A/m² into it. Now the cuts along its stretch disagree, and it says so.
-  const RT = R * fx.T298;
-  const well = (B) => {
-    const mat = (mu) => ({ epsr: 78, species: { 'X+': { D: 1e-9, mu0: mu, cRef: 1000 } } });
-    const reg = (material) => ({ material, length: 1e-7, fixedCharge: -1 * F });
-    const contact = (V) => ({ V, terminal: 'X+', phi: 'bulk', species: { 'X+': 'equilibrium' } });
-    return { T: fx.T298, species: [{ name: 'X+', z: 1 }], materials: { lead: mat(0), barrier: mat(B * RT) },
-      regions: [reg('lead'), reg('barrier'), reg('lead'), reg('barrier'), reg('lead')], interfaces: Array(4).fill({ dipole: 0 }),
-      contacts: { left: contact(0), right: contact(0.2) } };
-  };
+  const well = fx.chargedWell;
   const { model, sol } = steady(well(20)), g = model.spec.grid, mid = (g.regionStart[2] + g.regionEnd[2]) >> 1;
   near(sol.mu['X+'][mid] / F, 0.09998, 1e-5, 'the well at B = 20');
   // at B = 28 its Newton matrices lose 14 digits and refine slowly, but they refine: not refused

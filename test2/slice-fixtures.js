@@ -73,6 +73,19 @@ export function isomers({ muA = 0, muB = -2000, kf = 10, cA = 1, cB = 0.5, L = 1
   };
 }
 
+// The slice review's charged well (its N6): one cation over a fixed charge through lead | barrier
+// | well | barrier | lead between two bulk contacts 0.2 V apart, the barriers B·RT higher in μ°.
+// The well's level is 0.099980 V wherever the barriers dominate (B = 12 … 28, and 1.26.0).
+export function chargedWell(B) {
+  const RT = R * T298;
+  const mat = (mu) => ({ epsr: 78, species: { 'X+': { D: 1e-9, mu0: mu, cRef: 1000 } } });
+  const reg = (material) => ({ material, length: 1e-7, fixedCharge: -1 * F });
+  const contact = (V) => ({ V, terminal: 'X+', phi: 'bulk', species: { 'X+': 'equilibrium' } });
+  return { T: T298, species: [{ name: 'X+', z: 1 }], materials: { lead: mat(0), barrier: mat(B * RT) },
+    regions: [reg('lead'), reg('barrier'), reg('lead'), reg('barrier'), reg('lead')], interfaces: Array(4).fill({ dipole: 0 }),
+    contacts: { left: contact(0), right: contact(0.2) } };
+}
+
 export const all = () => ({ resistor: resistor(), diode: diode({ Va: 0.3 }), salt: salt(), isomers: isomers() });
 
 // A constitutive law no feature of the library has, for a record-only extension in the tests:

@@ -23,15 +23,7 @@ const steady = (def, controls, options) => {
 };
 const Vhat = (model) => Float64Array.from(model.terminals, (t) => t.V / model.VT);
 
-// The cold review's charged well (N6): one cation through lead | barrier | well | barrier | lead.
-export const well = (B) => {
-  const mat = (mu) => ({ epsr: 78, species: { 'X+': { D: 1e-9, mu0: mu, cRef: 1000 } } });
-  const reg = (material) => ({ material, length: 1e-7, fixedCharge: -1 * F });
-  const contact = (V) => ({ V, terminal: 'X+', phi: 'bulk', species: { 'X+': 'equilibrium' } });
-  return { T: fx.T298, species: [{ name: 'X+', z: 1 }], materials: { lead: mat(0), barrier: mat(B * RT) },
-    regions: [reg('lead'), reg('barrier'), reg('lead'), reg('barrier'), reg('lead')], interfaces: Array(4).fill({ dipole: 0 }),
-    contacts: { left: contact(0), right: contact(0.2) } };
-};
+const well = fx.chargedWell;
 
 test('1. a held level is not an unknown: a contact\'s levels leave the layout, and it supplies its held box\'s completed balance', () => {
   const { model, sol } = steady(fx.diode({ Va: 0.3 }));

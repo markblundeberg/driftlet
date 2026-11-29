@@ -2,7 +2,8 @@
 // the facts report's two phases. First resolve: the definition is normalised and each feature
 // instance becomes a record (features.js); options.records(list, spec), where given, returns the
 // records to compile in their place (an extension adds its own, a probe's test swaps one), and
-// options.checkGauge: false skips layout's static gauge check (for a probe's own test). Then
+// options.checkGauge: false skips layout's static gauge checks, electrical and chemical (for a
+// probe's own test: the dynamic probe shown failing on a record compile would refuse). Then
 // every key a record names is resolved, each slot paired with its row and each row checked to
 // have one writer (layout.js).
 // The neighbour rules the report lists for resolve (a hold moving across an equality link, a face
