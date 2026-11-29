@@ -35,6 +35,31 @@ test('drives: a contact holds V, I (A/m², into the device) or V behind R (Ω·m
   assert.ok(m.layout.terminalSlot[0] >= 0 && m.layout.terminalSlot[1] === -1, 'its V is an unknown; the held one\'s is the drive\'s');
 });
 
+test('controls name only what the device has: an unknown terminal, a terminal named twice, a kind its contact doesn\'t hold, refused by name everywhere', () => {
+  // controls.I.lfet = 7 was accepted silently (the drives' cold review): solve, advance and newton
+  // ran at the definition's drive
+  const vm = compile(fx.resistor()), im = compile(drive(fx.resistor(), 'left', { I: 1 }));
+  const sv = solve(vm, null).state, si = solve(im, null).state;
+  for (const [m, st, c, pattern] of [
+    [vm, sv, { I: { lfet: 7 } }, /controls\.I\.lfet: no terminal "lfet" \(this device has left, right\)/],
+    [vm, sv, { V: { lfet: 7 } }, /controls\.V\.lfet: no terminal "lfet"/],
+    [vm, sv, { Vx: { left: 1 } }, /controls\.Vx: controls take V \(volts\), I \(A\/m²\) and kind/],
+    [im, si, { V: { left: 1 }, I: { left: 2 } }, /controls: terminal left is named twice, in V and in I/],
+    [im, si, { V: { left: 1 } }, /controls\.V\.left: left is driven by a current \(give controls\.I\.left/],
+    [vm, sv, { I: { left: 1 } }, /controls\.I\.left: left is driven by a voltage \(give controls\.V\.left\)/],
+  ]) {
+    const what = JSON.stringify(c);
+    for (const [driver, r] of [['solve', solve(m, null, c)], ['newton', newton(m, st, c)], ['advance', advance(m, st, c, { t1: 1e-12 })]]) {
+      assert.equal(r.ok, false, `${driver}, ${what}: accepted`);
+      assert.match(r.reason, pattern, `${driver}, ${what}`);
+    }
+    assert.throws(() => m.driveSample(c), pattern, `driveSample, ${what}`);
+  }
+  // (impedance and branch take terminal names, refused by name already)
+  assert.match(impedance(vm, sv, { terminals: ['lfet'], omegas: [1] }).reason, /no terminal "lfet"/);
+  assert.match(branch(vm, sv, { terminal: 'lfet', to: 1 }).reason, /no terminal "lfet"/);
+});
+
 test('a resistor at held current: V_left − V_right = I·L/σ (closed form), either sign, one carrier and two', () => {
   const L = 1e-6, RT = R * fx.T300;
   for (const carriers of [['e-'], ['e-', 'h+']]) {

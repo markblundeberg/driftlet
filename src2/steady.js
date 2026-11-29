@@ -657,7 +657,21 @@ export function identitiesAt(model, u, ws, delta, options, drive) {
   };
 }
 
-export function newton(model, start, controls, options = {}) {
+// (controls the device doesn't have, or of the wrong kind, are a reason: model.driveSample's)
+function controlsProblem(model, controls) {
+  try {
+    model.drive(controls);
+    model.driveSample(controls);
+    return null;
+  } catch (error) {
+    if (error instanceof RangeError || error.name === 'CompileError') return error.message;
+    throw error;
+  }
+}
+
+export function newton(model, start, controls = {}, options = {}) {
+  const bad = controlsProblem(model, controls);
+  if (bad) return { ok: false, reason: bad, diagnostics: {} };
   return runNewton(model, start, controls, options);
 }
 
@@ -845,6 +859,8 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
 
 /** A steady state at the controls: from `state`, or cold; converged, or a reason. */
 export function solve(model, state, controls = {}, options = {}) {
+  const bad = controlsProblem(model, controls);
+  if (bad) return { ok: false, reason: bad, diagnostics: {} };
   let result = solveSteady(model, state, controls, options);
   if (!result.ok && result.diagnostics.identities && result.diagnostics.matrix === FAILED_PROBE && options.identities !== false) {
     const retry = solveSteady(model, state, controls, options, true);
