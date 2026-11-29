@@ -13,7 +13,9 @@ import { srh, auger, massAction } from '../src2/constitutive.js';
 import * as dual from '../src2/dual.js';
 import * as P from '../src2/probe.js';
 import * as fx from './slice-fixtures.js';
-import { cm6, cm3, ni2, ni, slab, rx, trapped, carriers } from './recombination-fixtures.js';
+import { checkConsistency } from './consistency.js';
+import { cm6, cm3, ni2, ni, slab, rx, trapped, carriers, longDiode, thyristor } from './recombination-fixtures.js';
+import { FARADAY as F, GAS_CONSTANT, EPS0 } from '../src2/constants.js';
 
 const near = (a, b, rel, what) => assert.ok(Math.abs(a - b) <= rel * Math.abs(b) + 1e-300, `${what}: ${a} vs ${b}`);
 const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
@@ -228,4 +230,77 @@ test('the projection at t0 keeps each closed compartment\'s amount, beside a sha
     const total = ['X0', 'X-'].reduce((t, name) => t + ws.amount[mt.layout.stores.find((st) => st.id === `amount@${g}:${mt.spec.speciesIndex.get(name)}`).index], 0);
     near(total / grid.vol[g], Nt, 1e-9, `node ${g}: its trap total`);
   }
+});
+
+// The long diode (recombination-fixtures' longDiode), its steady current split at the depletion
+// approximation's edges: outside, Shockley's J0(e^{V_j/V_T} − 1) with coth for the contacts five
+// diffusion lengths away, V_j the quasi-levels' split at the junction (the neutral regions' series
+// resistance takes the rest of V: 12% of the current at 0.6 V); inside, Sah–Noyce–Shockley's
+// F n_i e^{V_j/2V_T}·π V_T/(2τE), E where n = p (a textbook estimate, to its order: the field
+// varies across the recombining layer); reverse, the generation current's slope in W, F n_i/(2τ).
+// On three grids.
+test('the long diode with SRH: Shockley\'s J0, Sah–Noyce–Shockley\'s depletion recombination, and reverse generation, on three grids', () => {
+  const VT = (GAS_CONSTANT * 300) / F, eps = fx.si.epsr * EPS0;
+  for (const scale of [2, 1, 0.5]) {
+    const { def, NA, ND, Ln, Lp, Wp, Wn, tau } = longDiode({ scale });
+    const m = compile(def), { grid } = m.spec, xs = grid.x, jn = grid.regionEnd[0];
+    const Vbi = VT * Math.log((NA * ND) / ni2), Wdep = (V) => Math.sqrt((2 * eps * (Vbi - V - 2 * VT) * (1 / NA + 1 / ND)) / F);
+    const coth = (x) => 1 / Math.tanh(x);
+    const J0 = F * ni2 * ((fx.si.Dp / (Lp * ND)) * coth(Wn / Lp) + (fx.si.Dn / (Ln * NA)) * coth(Wp / Ln));
+    const rxs = m.layout.channels.filter((c) => c.id.startsWith('rx'));
+    let state = solve(m, null).state;
+    const at = (V) => {
+      const r = solve(m, state, { V: { left: V } });
+      assert.ok(r.ok, `scale ${scale}, ${V} V: ${r.reason}`);
+      const sol = solution(m, r.state), ws = evaluate(m, r.state.u, r.state.uLo, m.driveSample({ V: { left: V } }), workspace(m));
+      const W = Wdep(V), xp = Wp - (W * ND) / (NA + ND), xn = Wp + (W * NA) / (NA + ND);
+      let inside = 0;
+      for (const c of rxs) { const x = xs[Number(c.id.split('@')[1])]; if (x > xp && x < xn) inside += F * ws.rate[c.index]; }
+      return { J: sol.terminals.left.current, inside, sol, state: r.state };
+    };
+    const ratios = [];
+    for (const V of [0.15, 0.3, 0.45, 0.55]) {
+      const { J, inside, sol, state: s } = at(V);
+      state = s;
+      const Vj = (sol.mu['h+'][jn] - sol.mu['e-'][jn]) / F;
+      near(J - inside, J0 * Math.expm1(Vj / VT), 8e-3, `scale ${scale}, ${V} V: outside the depletion region vs Shockley`);
+      // E at the node where n = p (ζ_n = ζ_p + ln(N_v/N_c), μ° of the holes the gap)
+      let g = -1, gap = Infinity;
+      for (let k = 1; k < xs.length - 1; k++) {
+        const d = sol.mu['e-'][k] / (GAS_CONSTANT * 300) + sol.phi[k] / VT - ((sol.mu['h+'][k] - fx.si.Eg) / (GAS_CONSTANT * 300) - sol.phi[k] / VT + Math.log(fx.si.Nv / fx.si.Nc));
+        if (Number.isFinite(d) && Math.abs(d) < gap) { gap = Math.abs(d); g = k; }
+      }
+      const E = Math.abs((sol.phi[g + 1] - sol.phi[g - 1]) / (xs[g + 1] - xs[g - 1]));
+      const sns = ((F * ni * Math.expm1(Vj / VT)) / Math.exp(Vj / (2 * VT))) * ((Math.PI * VT) / (2 * tau * E));
+      ratios.push(inside / sns);
+    }
+    assert.ok(ratios.every((q) => q > 0.9 && q < 1.35), `scale ${scale}: SNS's estimate within its order (${ratios})`);
+    // ideality 2 at low bias: the depletion region's share dominates, and its slope is near 1/(2V_T)
+    const [a, b] = [0.1, 0.2].map((V) => at(V));
+    const ideality = 0.1 / (VT * Math.log(b.J / a.J));
+    assert.ok(ideality > 1.75 && ideality < 2, `scale ${scale}: ideality ${ideality} between 0.1 and 0.2 V`);
+    // reverse: the generation current grows with W at F n_i/(2τ)
+    const [r2, r8] = [-2, -8].map((V) => at(V));
+    near((r8.J - r2.J) / (Wdep(-8) - Wdep(-2)), (-F * ni) / (2 * tau), 0.02, `scale ${scale}: dJ/dW, reverse`);
+  }
+});
+
+// every driver against the others, on the new devices: held at a voltage, and at a current with its
+// voltage-held twin (the device at the V it settles to)
+test('every driver: the consistency harness on the SRH diode, the three-law diode and the thyristor\'s blocking leg', () => {
+  const shown = (r) => r.checks.map((c) => `${c.name}: ${c.pass} ${c.error ?? ''} ${c.note ?? ''}`).join('\n');
+  for (const [name, reactions, Va] of [['SRH', [rx.srh({ tauN: 1e-7, tauP: 1e-7 })], 0.3], ['SRH, Auger, radiative', [rx.srh({ tauN: 1e-7, tauP: 3e-8, n1: fx.perCm3(1e12) }), rx.auger(), rx.radiative()], 0.5]]) {
+    const vm = compile({ ...fx.diode({ Va }), bulkReactions: reactions }), vs = solve(vm, null).state;
+    const rv = checkConsistency(vm, vs, { terminal: 'left' });
+    assert.ok(rv.ok, `${name}, held at ${Va} V:\n${shown(rv)}`);
+    const d = fx.diode({ Va }), I = solution(vm, vs).terminals.left.current;
+    delete d.contacts.left.V;
+    d.contacts.left.I = I;
+    const im = compile({ ...d, bulkReactions: reactions }), ri = checkConsistency(im, solve(im, null).state, { terminal: 'left', twin: { model: vm, state: vs } });
+    assert.ok(ri.ok, `${name}, held at ${I} A/m²:\n${shown(ri)}`);
+    for (const r of [rv, ri]) assert.ok(r.checks.filter((c) => c.pass === true).length >= 3, shown(r));
+  }
+  const tm = compile(thyristor({ drive: { V: 2 } })), rt = checkConsistency(tm, solve(tm, null).state, { terminal: 'left' });
+  assert.ok(rt.ok && rt.checks.every((c) => c.pass === true), `the thyristor at 2 V:\n${shown(rt)}`);
+  assert.deepEqual(P.secondLaw(tm), []);
 });

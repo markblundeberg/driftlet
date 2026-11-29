@@ -41,3 +41,38 @@ export function trapped(def, { Nt, tauN, tauP, doping }) {
   d.bulkReactions = [{ equation: 'e- + X0 = X-', kf: { Si: 1 / (tauN * Nt) } }, { equation: 'X- + h+ = X0', kf: { Si: 1 / (tauP * Nt) } }];
   return d;
 }
+
+// The long pn diode with SRH (τ_n = τ_p = τ): 1e16 | 1e16 cm⁻³, each side five diffusion lengths
+// (L = √(Dτ)) to an ohmic contact, graded from hmin = 2 nm·scale at the junction and the contacts
+// to hmax = 200 nm·scale. p on the left, Va its voltage.
+export function longDiode({ Va = 0, tau = 1e-7, scale = 1 } = {}) {
+  const NA = fx.perCm3(1e16), ND = fx.perCm3(1e16), Ln = Math.sqrt(fx.si.Dn * tau), Lp = Math.sqrt(fx.si.Dp * tau);
+  const grid = { hmin: 2e-9 * scale, hmax: 2e-7 * scale, ratio: 1 + 0.1 * Math.min(1, scale) };
+  const d = fx.diode({ NA, ND, Va });
+  d.regions[0] = { ...d.regions[0], length: 5 * Ln, grid };
+  d.regions[1] = { ...d.regions[1], length: 5 * Lp, grid };
+  d.bulkReactions = [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: tau } } }];
+  return { def: d, NA, ND, Ln, Lp, Wp: 5 * Ln, Wn: 5 * Lp, tau };
+}
+
+// A pnpn thyristor with SRH: my own geometry, of a textbook's proportions (not taken from a
+// source): a p⁺ anode emitter 1e18 cm⁻³, 2 µm; a lightly doped n base 1e15, 10 µm; a p base 1e17,
+// 2 µm; an n⁺ cathode emitter 1e18, 2 µm; τ_n = τ_p = 0.1 µs. The anode on the left (or the right,
+// mirrored), held as `drive` says; the cathode at 0. Its S: blocking to ~11.1 V at ~0.07 A/m²,
+// breakover by the two transistors' gains (α rising with current as the emitters' depletion
+// recombination gives way to injection; no avalanche in the model), on from ~0.457 V at ~1.3 A/m².
+// Graded from hmin = 2 nm·scale at every face and contact to min(len/30, 1 µm)·scale.
+export function thyristor({ drive = { V: 0 }, scale = 1, tau = 1e-7, mirrored = false, reversedSpecies = false } = {}) {
+  const grid = (len) => ({ hmin: 2e-9 * scale, hmax: Math.min(len / 30, 1e-6) * scale, ratio: 1 + 0.15 * Math.min(1, scale) });
+  const layer = (name, N, len) => ({ name, material: 'Si', length: len, fixedCharge: fx.perCm3(N) * F, grid: grid(len) });
+  const regions = [layer('anode', -1e18, 2e-6), layer('nbase', 1e15, 10e-6), layer('pbase', -1e17, 2e-6), layer('cathode', 1e18, 2e-6)];
+  const anode = { ...fx.ohmic(0), ...drive };
+  if (drive.V === undefined) delete anode.V;
+  const species = [...carriers];
+  return {
+    T: 300, species: reversedSpecies ? species.reverse() : species, materials: { Si: fx.silicon() },
+    regions: mirrored ? regions.reverse() : regions,
+    contacts: mirrored ? { left: fx.ohmic(0), right: anode } : { left: anode, right: fx.ohmic(0) },
+    bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: tau } } }],
+  };
+}
