@@ -242,3 +242,17 @@ test('the consistency harness under a held current and through a resistance, wit
     assert.equal(rr.checks.find((x) => x.name === 'Y(0) vs fresh solves')?.pass, true, `${name} behind R`);
   }
 });
+
+test('mirror and permutation at held current: the mirrored diode driven at its p contact, and its species reversed, give the same Z and modes', () => {
+  const I = 0.2, omegas = [0, 1e6];
+  const base = (() => { const m = compile(drive(fx.diode(), 'left', { I })), s = solve(m, null).state; return { m, s, z: impedance(m, s, { terminals: ['left'], omegas }), st: stability(m, s, { modes: 2 }) }; })();
+  const permuted = fx.diode(); permuted.species = [...permuted.species].reverse();
+  for (const [name, def, side] of [['mirrored', drive(fx.diode({ mirrored: true }), 'right', { I }), 'right'], ['species reversed', drive(permuted, 'left', { I }), 'left']]) {
+    const m = compile(def), s = solve(m, null);
+    assert.ok(s.ok, `${name}: ${s.reason}`);
+    const z = impedance(m, s.state, { terminals: [side], omegas }), st = stability(m, s.state, { modes: 2 });
+    assert.ok(z.ok && st.ok, `${name}: ${z.reason ?? st.reason}`);
+    for (let q = 0; q < omegas.length; q++) cnear([z.Z.re[q], z.Z.im[q]], [base.z.Z.re[q], base.z.Z.im[q]], 1e-8, `${name}, ω ${omegas[q]}: Z`);
+    st.modes.forEach((mode, j) => near(mode.lambda.re, base.st.modes[j].lambda.re, 1e-6, `${name}: mode ${j}`));
+  }
+});
