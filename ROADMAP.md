@@ -734,6 +734,14 @@ one when this list is worth it.
   agree with 1.26 to 1e-7, so the bar is far wider than the error. The contour count can't
   separate the resolved axon's pencil from zero at DC, so its rest is undecided there (certified
   stable on 20 nm cells, at contourBudget 16384).
+- **src2 impedance: near a zero of Y, the readings' agreement refuses early.** Held at a voltage, a
+  zero of Y is no singularity of the solve (Z = 1/Y has the pole, and Y is kept). But the check
+  that every reading is one current allows ten times their round-off estimates (from the solve's
+  last correction) plus 1e-2·currentTol of |I|, and both shrink with |Y| while the readings' spread
+  doesn't: the HH axon on 20 nm cells at |Y| ≈ 1.6e-8 A/(V·m²) was refused at a spread of 1.1e-8
+  of the current, inside the 1e-6 that ok promises (the cold HH review's hopfy-1.ndjson). Likely
+  missing from the allowance: the residuals of the rows between two cuts, which pass at rtol
+  1e-13 of their terms (a guess, not yet checked). A refusal, never a wrong Y.
 - **src2 advance: a held current with gates at a tight stepTol.** The axon held at a current has
   its steps refused at stepTol ≤ 1e-12, Newton over 24 iterations on the m gate's row. It runs
   at the default. The harness's decay-vs-advance check is skipped there; held at a voltage it
@@ -741,7 +749,8 @@ one when this list is worth it.
 
 - **src2: the diffuse isotherm's mesh condition at branch's points.** `conditions.js` refuses a
   state below the edge width its layer needs in solve, advance, stability and impedance. Branch's
-  points are certified by steady's Newton, not solve, and aren't checked. Also not yet ported from
+  points are certified by steady's Newton, not solve, and aren't checked (stability's 'stable' at
+  them is: detailed balance now decides only with the storage form convex, src2/storage-inertia.js). Also not yet ported from
   1.x's layer: its crowded (lattice) form, the draw across it (Frumkin/Levich, F7), and the layer
   beside a conductor's face.
 - **src2 advance: small steps on a strictly neutral device.** A step shorter than about 1 ns on

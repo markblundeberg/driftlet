@@ -33,7 +33,9 @@
 // Even a converged prefix can miss modes. Window rightmost and mode
 // multiplicityResolved require a complete finite count.
 // A verified growing mode can decide the verdict on its own. 'stable' requires
-// resolved decay and either a complete count or native detailed balance to roundoff.
+// resolved decay and either a complete count or native detailed balance to roundoff
+// with a convex store: the storage form δη·δn, on the states the algebraic rows allow,
+// has no negative direction (storage-inertia.js, a block LDLᵀ; diagnostics.storage).
 // At that threshold the detailed-balance projection has real nonpositive rates;
 // a verified growing or oscillatory mode outside its error invalidates the check.
 // With contour: true a separate argument count on the nominal pencil can
@@ -56,6 +58,7 @@ import { pairResolution } from './row-floor.js';
 import { addTerm } from './kernels/sum.js';
 import { stabilityError } from './stability-error.js';
 import { assessContour, contourCount } from './stability-contour.js';
+import { storageInertia } from './storage-inertia.js';
 
 const EPS = Number.EPSILON;
 const RITZ_RESOLUTION = 1e-6;
@@ -296,11 +299,22 @@ function refiner(p, options) {
   const rightFloor = new Float64Array(n), leftFloor = new Float64Array(n);
   const ro = { rtol: 1e-11, xtol: 1e-11, lo: yl, atol: rightFloor };
   const le = { rtol: 1e-11, xtol: 1e-11, lo: zl, atol: leftFloor };
+  // A solve that spends its budget with its rows passing and its forward estimate within 1e-3 of
+  // the tolerance is enough for inverse iteration: the mode is accepted on its own resolvent
+  // residuals, and the estimate joins its error (inexact). Near the pole on a fine grid the shifted
+  // operator loses 12–14 digits and refinement contracts slowly: the HH axon's pair on 1002 nodes of
+  // 0.04 nm ended its 8 corrections at a forward estimate of 2.6e-11 against xtol's 1e-11 (backward
+  // 3.6e-15), and was dropped at every trial, the mode list then refused as an unsplit cluster.
+  const slack = 1e-3 * Math.min(options.tolerance, RITZ_RESOLUTION);
+  let inexact = 0;
+  const enough = (r, o) => r.ok || (r.reason === 'budget' && r.backward <= o.rtol && r.forward <= slack);
   function step(op) {
     const forward = op.solve(rhs, y, ro);
-    if (!forward.ok) throw new Error(`right iteration ${forward.reason} (backward ${forward.backward.toExponential(2)})`);
+    if (!enough(forward, ro)) throw new Error(`right iteration ${forward.reason} (backward ${forward.backward.toExponential(2)})`);
     const left = op.solveT(dual, z, le);
-    if (!left.ok) throw new Error(`left iteration ${left.reason} (backward ${left.backward.toExponential(2)})`);
+    if (!enough(left, le)) throw new Error(`left iteration ${left.reason} (backward ${left.backward.toExponential(2)})`);
+    if (!forward.ok) inexact = Math.max(inexact, forward.forward);
+    if (!left.ok) inexact = Math.max(inexact, left.forward);
   }
   function next(out, low, hi, lo) {
     const mag = norm(hi);
@@ -326,6 +340,7 @@ function refiner(p, options) {
       // quotient if the initial Ritz value or either vector still needs polishing.
       const sr = re + bump, si = im;
       const op = factor(p, sr, si, options);
+      inexact = 0;
       const floor = pairResolution / Math.abs(bump), magnitude = Math.hypot(sr, si);
       for (let i = 0; i < n; i++) {
         rightFloor[i] = floor * (p.rowJ[i] + magnitude * p.rowM[i]);
@@ -355,7 +370,7 @@ function refiner(p, options) {
       const overlap = Math.hypot(denominator[0], denominator[1]);
       const massNorm = weightedNorm(rhs, p.rowM, true);
       const condition = weightedNorm(w, p.rowM, false) * massNorm / overlap;
-      const defect = Math.hypot(ratio[0], ratio[1]) * (left + right);
+      const defect = Math.hypot(ratio[0], ratio[1]) * (left + right + inexact);
       const error = Math.max(candidate.nearDC ? roundoff : 8 * EPS * rate, defect, Math.hypot(nextRe - re, nextIm - im)) * Math.max(1, condition);
       const tolerance = Math.min(options.tolerance, RITZ_RESOLUTION);
       const goal = candidate.nearDC ? Math.max(tolerance * rate, 8 * roundoff) : tolerance * rate;
@@ -511,9 +526,10 @@ function leftProfiles(model, p, cache) {
 // At exact detailed balance the native continuity Jacobian is a sum of g·ννᵀ
 // in electrochemical levels. On the constrained amount space, the linear map
 // from amounts to levels is the free-energy Hessian: positive ideal storage
-// energy plus the nonnegative energy of the Gauss solution. Held voltages do
-// no perturbation work and ties do no work. Thus all finite rates are real and
-// nonpositive. At a numerical state use this projection only when each discarded
+// energy plus the nonnegative energy of the Gauss solution, when every store is convex
+// (a diffuse layer below its mesh condition isn't: storageInertia checks it, the caller
+// below). Held voltages do no perturbation work and ties do no work. Thus all finite
+// rates are real and nonpositive. At a numerical state use this projection only when each discarded
 // off-affinity slope is at the roundoff scale of its channel's conductance.
 function detailedBalance(model, ws) {
   if (!model.native) return false;
@@ -669,8 +685,11 @@ function runStability(model, state, options, cache) {
   // a slower branch entirely. Anchor the real native search at DC as well.
   const anchored = model.native && shifts.length === 1 && shifts[0].im === 0 && shifts[0].re > 0;
   if (anchored) shifts.unshift({ re: 0, im: 0 });
-  const passive = detailedBalance(model, ws);
-  const diagnostics = { steps: 0, detailedBalance: passive, rankBound: p.rankBound, deflation: p.laws.map((l) => Array.from(l.w)),
+  // (detailed balance decides only with a convex store: the storage form's inertia, storage-inertia.js)
+  const balanced = detailedBalance(model, ws);
+  const storage = balanced ? storageInertia(model, ws, cache) : undefined;
+  const passive = balanced && storage.ok && storage.negative === 0;
+  const diagnostics = { steps: 0, detailedBalance: balanced, ...(storage && { storage }), rankBound: p.rankBound, deflation: p.laws.map((l) => Array.from(l.w)),
     islands: p.islands.map(({ pin, rows }) => ({ pin: model.layout.keys[pin], rows: rows.length })), rejected: [] };
   const window = { disks: [], complete: false, rightmost: false };
   if (!p.rankBound) {
@@ -849,10 +868,14 @@ function runStability(model, state, options, cache) {
     });
     if (verdict === null) return { ...refusal(diagnostics.contour.reason), modes, window, diagnostics };
   }
+  // (with detailed balance but no convex store, say why the shortcut didn't decide)
+  const unconvex = !(balanced && !passive && verdict === 'undecided') ? undefined : storage.ok
+    ? `the stored amounts' free energy is not convex at this state (${storage.negative} direction${storage.negative > 1 ? 's' : ''} where it curves down), so detailed balance doesn't decide and the search found no growing mode`
+    : `detailed balance decides only with a convex store, and its check didn't conclude: ${storage.reason}`;
   const decided = verdict !== 'undecided';
   const reason = resolved && decided && (window.rightmost || opts.contour) ? undefined
     : opts.contour && decided ? `the verdict is ${verdict}. Mode search: ${window.modeReason}`
-    : diagnostics.contour?.reason ?? window.modeReason ?? (!window.rightmost
+    : diagnostics.contour?.reason ?? window.modeReason ?? unconvex ?? (!window.rightmost
       ? 'the bounded search may miss modes farther right. Try a larger dimension or shifts on additional rate scales.'
       : 'the rightmost sign is unresolved within its reported error');
   return { ok: resolved || opts.contour && decided, modes, verdict, window, diagnostics, ...(reason && { reason }) };
