@@ -89,6 +89,7 @@ import { sg, linear, massAction, srh, auger, ideal, constant, source, butlerVolm
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 import { coverageStore, adsorptionRate } from './adsorption.js';
 import { hopRate } from './host.js';
+import { butlerVolmerDrawn } from './draw.js';
 
 export const key = {
   phi: (g) => `phi@${g}`,
@@ -413,14 +414,23 @@ function conductorFace(spec, f) {
   // Frumkin's correction (the outer plane's concentrations, and the affinity less their logarithms
   // the drop across the Stern gap alone)
   const zetaAtPlane = (t) => ({ terms: [[key.eta(E, t.i), 1], [P, -spec.species[t.i].z]], constant: -elec.mu0[t.i] / spec.RT, drive: [], refs: [[t.i, -1]] });
+  // On a diffuse layer's plane each participant is drawn across the layer too (draw.js: the rate with
+  // the layer's resistance in series, Frumkin/Levich): its law reads the layer's drop and the edge's
+  // ions besides, for each participant's K
+  const layer = layers[0], layerIons = layer?.ions ?? [], { A } = d ? diffuseUnits(d.epsr * EPS0, spec.RT, FARADAY) : { A: 0 };
+  const zetaAtEdge = (j) => affine([[key.eta(E, j), 1], [key.phi(E), -spec.species[j].z]], -elec.mu0[j] / spec.RT, [], [[j, -1]]);
   face.reactions.forEach((rx, k) => {
     const nodeOf = (t) => (t.plane === 'metal' ? M : E);
     const free = rx.nu.filter((t) => t.plane === 'edge');
     const exps = free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
+    const affinity = affine(rx.nu.map((t) => [key.eta(nodeOf(t), t.i), -t.nu]));
+    const base = { id: `bv${k}@${f}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [key.eta(nodeOf(t), t.i), t.nu]), support: [] };
+    if (!d) { channels.push({ ...base, law: butlerVolmer, params: [rx.k0, rx.alpha, ...exps], inputs: [...free.map((t) => activity(key.amount(E, t.i))), affinity] }); return; }
     channels.push({
-      id: `bv${k}@${f}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [key.eta(nodeOf(t), t.i), t.nu]), support: [],
-      law: butlerVolmer, params: [rx.k0, rx.alpha, ...exps],
-      inputs: [...free.map((t) => (d ? zetaAtPlane(t) : activity(key.amount(E, t.i)))), affine(rx.nu.map((t) => [key.eta(nodeOf(t), t.i), -t.nu]))],
+      ...base, law: butlerVolmerDrawn, affinity: { input: free.length, sign: 1 },
+      params: [rx.k0, rx.alpha, free.length, ...exps, ...free.map((t) => t.nu), ...free.map((t) => elec.D[t.i]), ...free.map((t) => layerIons.indexOf(t.i)),
+        layerIons.length, A, ...layerIons.map((j) => elec.cRef[j]), ...layerIons.map((j) => spec.species[j].z)],
+      inputs: [...free.map(zetaAtPlane), affinity, affine([[P, 1], [key.phi(E), -1]]), ...layerIons.map(zetaAtEdge)],
     });
   });
   const { name, structure, planes, gaps } = face;

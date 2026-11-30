@@ -160,12 +160,16 @@ export function frumkinCell(V, { k0 = 1e-5, alpha = 0.4, c = 0.1, salt = 1, C = 
     grid: grid ?? (analytic ? ANALYTIC : { hmin: 2e-11, hmax: 5e-9, ratio: 1.05 }) };
 }
 
-test('Frumkin\'s correction: Butler–Volmer at the outer plane, against an independent solve of Stern, multi-ion Grahame and Butler–Volmer, at low salt where it is large', () => {
+import { layerK } from './draw-fixtures.js';
+
+test('Frumkin\'s correction: Butler–Volmer at the outer plane, drawn across the layer, against an independent solve of Stern, multi-ion Grahame, the layer\'s resistance and Butler–Volmer, at low salt where it is large', () => {
   // The independent solve reads the working face's edge node alone (its bulk c and φ, the Fermi
   // level): the plane's drop φ2 from C·(E − zeroCharge − φ2) = −q(φ2), q the multi-ion Grahame charge
-  // −sign(φ2)·√(2εRT Σ c_i(e^{−z_i fφ2} − 1)); then r = k0·(c_ox,s/c_ref)^{1−α}(c_red,s/c_ref)^α
-  // ·(e^{αa} − e^{−(1−α)a}), c_s = c·e^{−z fφ2}, a = ln(c_ox/c_red) − f·E (μ° equal), I = −F·r
-  const k0 = 1e-5, alpha = 0.4, C = 0.2, zc = -0.2, z = [3, 2, 1, -1], names = ['Fe3+', 'Fe2+', 'Na+', 'Cl-'];
+  // −sign(φ2)·√(2εRT Σ c_i(e^{−z_i fφ2} − 1)); then the undrawn rates at the plane, r̄_f − r̄_b =
+  // k0·(c_ox,s/c_ref)^{1−α}(c_red,s/c_ref)^α·(e^{αa} − e^{−(1−α)a}), c_s = c·e^{−z fφ2}, a = ln(c_ox/c_red)
+  // − f·E (μ° equal); then drawn, one reactant and one product: r = (r̄_f − r̄_b)/(1 + r̄_f·κ_ox +
+  // r̄_b·κ_red), κ = K/(D·c) (layerK above, by its own quadrature; both repelled here, K > 0), I = −F·r
+  const k0 = 1e-5, alpha = 0.4, C = 0.2, zc = -0.2, z = [3, 2, 1, -1], names = ['Fe3+', 'Fe2+', 'Na+', 'Cl-'], D = 1e-7;
   for (const V of [-0.1, -0.05, 0.05, 0.1]) {
     const m = compile(frumkinCell(V)), s = solve(m, null);
     assert.ok(s.ok, `${V} V: ${s.reason}`);
@@ -175,10 +179,15 @@ test('Frumkin\'s correction: Butler–Volmer at the outer plane, against an inde
     let lo = -2, hi = 2;
     for (let k = 0; k < 300; k++) { const p = (lo + hi) / 2; if (C * (E - zc - p) + q(p) > 0) lo = p; else hi = p; }
     const p2 = (lo + hi) / 2, a = Math.log(c[0] / c[1]) - f * E;
-    const rate = (ox, red) => k0 * (ox / 1000) ** (1 - alpha) * (red / 1000) ** alpha * Math.exp(-(1 - alpha) * a) * Math.expm1(a);
-    const I = -F * rate(c[0] * Math.exp(-3 * f * p2), c[1] * Math.exp(-2 * f * p2)), plain = -F * rate(c[0], c[1]);
-    near(sol.terminals.left.current, I, 1e-12, `${V} V: the current, Frumkin's`);
+    const pre = (ox, red) => k0 * (ox / 1000) ** (1 - alpha) * (red / 1000) ** alpha;
+    const [ox, red] = [c[0] * Math.exp(-3 * f * p2), c[1] * Math.exp(-2 * f * p2)], rf = pre(ox, red) * Math.exp(alpha * a), rb = pre(ox, red) * Math.exp(-(1 - alpha) * a);
+    const [kox, kred] = [layerK(c, z, 3, p2) / (D * c[0]), layerK(c, z, 2, p2) / (D * c[1])];
+    assert.ok(kox > 0 && kred > 0, 'both repelled');
+    const I = -F * (rf - rb) / (1 + rf * kox + rb * kred), undrawn = -F * (rf - rb), plain = -F * pre(c[0], c[1]) * Math.exp(-(1 - alpha) * a) * Math.expm1(a);
+    near(sol.terminals.left.current, I, 1e-9, `${V} V: the current, Frumkin's, drawn`);
     assert.ok(Math.abs(Math.log(I / plain)) > 0.8, `${V} V: the correction is large here, ×${I / plain}`);
+    // (the draw itself is small at these currents, ~1e-8: its own test is electrode-draw.test.js)
+    near(I, undrawn, 1e-6, `${V} V: drawn against undrawn`);
     // the same cell with its layer resolved (ε = 78.3, hmin 2e-11): Frumkin from the grid itself
     const mr = compile(frumkinCell(V, { analytic: false })), sr = solve(mr, null);
     assert.ok(sr.ok, sr.reason);
@@ -198,28 +207,35 @@ function feAnalytic(V, grid = { hmin: 1e-8, hmax: 1e-7, ratio: 1.1 }, Dscale = 1
 }
 const sweep = (m, Vs) => { let state = null; return Vs.map((V) => { const r = solve(m, state, { V: { right: V } }); assert.ok(r.ok, `${V} V: ${r.reason}`); state = r.state; return solution(m, state).terminals.right.current; }); };
 
-test('the Fe³⁺/Fe²⁺ fold two ways: the analytic layer agrees at low current and has no fold; the fold is Fe²⁺\'s transport across the anode\'s layer, which an isotherm leaves out', () => {
-  // The resolved series converges to the continuum's fold, −87.326 A/m² at −1.13216 V (the electrode
-  // review's collocation solve; electrode.test.js's refinement), where I(−0.5 V) = −0.5534909 and
-  // I(−1.0 V) = −66.50655 A/m². The analytic layer is in equilibrium with its edge node, so it carries
-  // no transport across itself: its model error is the Δμ a flux N needs there, for Fe²⁺ at the anode
-  // ~N·λ_D·e^{2fφ2}/(D·c) in RT (Fe²⁺ depleted e^{−2fφ2} at the plane): 0.011 at −0.5 V, 10 at −1.0 V
-  // (x/transport.mjs). Measured, the currents part by ~0.04 of it (0.5% at −0.7 V, 9% at −0.9 V).
+test('the Fe³⁺/Fe²⁺ fold two ways: with the draw, the analytic layer folds where the continuum does, −87.326 A/m² at −1.13216 V, to its bulk grid\'s error', () => {
+  // The reference: the electrode review's collocation solve of the continuum (electrode.test.js's
+  // refinement converges the resolved cell to it): I = −87.28482149, −87.32229665, −87.31960034 A/m² at
+  // −1.125, −1.13, −1.135 V, the fold their parabola's, −87.32606042 at −1.13216440 V; I(−0.5 V) =
+  // −0.5534909, I(−1.0 V) = −66.50655. The fold is Fe²⁺'s transport limit across the anode's layer,
+  // which repels it by e^{−2fφ2}: without the draw the analytic cell has none to −2.5 V (round 3,
+  // 30% over the continuum at −1.0 V); with it, the layer's resistance K in series with the reaction
+  // (draw.js), the same parabola on two grids, the cells halved: the gap falls with the bulk's grid
+  // error (8.6e-5, then 2.6e-5 A/m²; finer, the mesh condition refuses the edge cell)
+  const pts = [-87.28482149160710, -87.32229665237494, -87.31960033994588], Vs = [-1.125, -1.13, -1.135];
+  const vertex = (I) => {
+    const [[x0, y0], [x1, y1], [x2, y2]] = Vs.map((v, k) => [v, I[k]]), den = (x0 - x1) * (x0 - x2) * (x1 - x2);
+    const a = (x2 * (y1 - y0) + x1 * (y0 - y2) + x0 * (y2 - y1)) / den, b = (x2 * x2 * (y0 - y1) + x1 * x1 * (y2 - y0) + x0 * x0 * (y1 - y2)) / den;
+    return { V: -b / (2 * a), I: y1 - a * x1 * x1 - b * x1 - (b * b) / (4 * a) };
+  };
   const grid = (s) => ({ hmin: 1e-8 / s, hmax: 1e-7 / s, ratio: 1 + 0.1 / s });
-  const coarse = sweep(compile(feAnalytic(-0.5, grid(1))), [-0.5, -1.0]), finer = sweep(compile(feAnalytic(-0.5, grid(2))), [-0.5, -1.0]);
-  coarse.forEach((I, k) => near(I, finer[k], 1e-5, `the analytic cell at ${[-0.5, -1.0][k]} V: its cells halved (the bulk resolved, no layer to resolve)`));
-  near(coarse[0], -0.5534909, 1e-3, '−0.5 V: the continuum\'s, within the transport error (~4e-4) and the layer\'s thickness');
-  const over = coarse[1] / -66.50655 - 1;
-  assert.ok(over > 0.2 && over < 0.4, `−1.0 V: the analytic cell overshoots the continuum by ${over}, the layer's transport left out`);
-  // no fold: |I| rises to −2.5 V (the resolved cell turns at −1.132 V and falls to 23.5 A/m² there)
-  const I = sweep(compile(feAnalytic(-0.9)), [-0.9, -1.0, -1.13, -1.3, -1.6, -2.0, -2.5]);
-  for (let k = 1; k < I.length; k++) assert.ok(I[k] < I[k - 1], `no fold: ${I.join(', ')}`);
-  // the layer's transport made fast (every D ×1000): the resolved cell and the isotherm agree at the
-  // old fold's voltage, where at the true D they part by 89%
-  const d = feSpec({ V: -1.13 }); d.grid = { hmin: d.grid.hmin / 32, hmax: d.grid.hmax / 4, ratio: 1.025 };
-  for (const sp of Object.values(d.materials.water.species)) sp.D *= 1000;
-  const [Ia] = sweep(compile(feAnalytic(-1.13, grid(1), 1000)), [-1.13]), [Ir] = sweep(compile(d), [-1.13]);
-  near(Ia, Ir, 2e-3, 'D ×1000, −1.13 V: analytic against resolved');
+  const gaps = [1, 2].map((s) => {
+    const I = sweep(compile(feAnalytic(-0.5, grid(s))), [-0.5, -1.0, ...Vs]);
+    near(I[0], -0.5534909, 1e-6, `grid ${s}: −0.5 V`);
+    near(I[1], -66.50655, 1e-6, `grid ${s}: −1.0 V`);
+    I.slice(2).forEach((x, k) => near(x, pts[k], 2e-6, `grid ${s}: ${Vs[k]} V`));
+    const fold = vertex(I.slice(2));
+    assert.ok(Math.abs(fold.V - -1.1321643996081565) < 3e-8, `grid ${s}: the fold's V ${fold.V}`);
+    return fold.I - -87.32606041866097;
+  });
+  assert.ok(Math.abs(gaps[0]) < 1.5e-4 && Math.abs(gaps[1]) < Math.abs(gaps[0]) / 2.5, `the fold's I, off the continuum's by ${gaps.join(', ')}`);
+  // and beyond it the current falls again: a fold (the resolved cell's 23.5 A/m² at −2.5 V)
+  const far = sweep(compile(feAnalytic(-1.13)), [-1.13, -1.5, -2.5]);
+  assert.ok(far[1] > far[0] && far[2] > far[1], `past the fold |I| falls: ${far}`);
 });
 
 test('Cottrell\'s transient with the analytic layer: the 100 µm cell stepped to 0.6 V, I(t) = F·c·√(D/πt)', () => {

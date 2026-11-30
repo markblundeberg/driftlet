@@ -236,6 +236,16 @@ and needs one. The metal's surface charge reads that plane's φ̂ and is booked 
 σ_M + q = 0 there and the Stern gap is the plane's drop from the metal. Its Butler–Volmer
 participants read their activities at the plane, c_edge·e^{−z·s}, beside the same affinity. That is
 Frumkin's correction: the outer plane's concentrations, and the drop across the Stern gap alone.
+Each participant is drawn across the layer too (`src2/draw.js`, 1.x's F7, Frumkin/Levich): it
+crosses the layer against its resistance K = ∫(c/c(x) − 1)dx (`diffuse.js` layerResistance), in
+series with the reaction. Mass action puts the forward rate on the reactants' plane concentrations
+and the backward one on the products', each drawn by 1 − N·K/(D·c), so the rate is the root of one
+equation in r, which rises strictly where K ≥ 0: the root is unique and has the affinity's sign
+(dissipative). Where the layer gathers a participant, K < 0 (bounded by its width), is a negative
+resistance whose factor can fall through zero. That participant is read undrawn, an error of
+N·|K|/(D·c), the order of the layer's thickness the analytic model leaves out. The draw is exact
+for a trace species. It is what sets Frumkin's dip's current maximum (ferricyanide, 2.3× there
+undrawn) and the Fe³⁺/Fe²⁺ cell's fold.
 `solution().electrodes` marks such a face `diffuse: true`, resolution 0. Inner planes (the
 adsorbates below) are refused beside a conductor's face.
 
