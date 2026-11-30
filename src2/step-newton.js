@@ -8,10 +8,10 @@
 // for bit (43% of the CV's assemblies were such repeats). The equation's own work arrays are left as
 // the trial's residual wrote them, which is the residual at x.
 // A point that passes its rows after a full step is confirmed by the chord correction, the last
-// factor's, where that is below stepTol/2 and a quarter of the step before it; the state then
-// differs from a fresh factor's by what the two corrections differ by, far below stepTol (measured
-// on the suite: states within 1.3e-9 RT, currents above their floor within 1e-5 of themselves, a
-// third of the factorizations gone). opts.chordFinish: false factors every point instead.
+// factor's, where that is below 1e-3 of stepTol and a quarter of the step before it; the state then
+// differs from a fresh factor's by what the two corrections differ by, at most about the chord's own
+// size, a thousandth of stepTol (a third of advance's factorizations go). opts.chordFinish: false
+// factors every point instead.
 import { countFactor } from './ladders.js';
 import { evaluate, workspace, EVALUATED } from './assemble.js';
 import { addToState } from './kernels/state.js';
@@ -114,16 +114,20 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
     for (let it = 0; it < opts.maxIterations; it++) {
       // A point that passes its rows is confirmed by its correction alone. A third of all
       // factorizations were taken for that, at the point a full step had just reached: the chord
-      // correction, the last factor's, measures it there instead. Taken where it is below half of
-      // stepTol and a quarter of the step before it (the iteration contracting, so the Newton
-      // correction is within a factor of two of it); else the point is factored as before.
+      // correction, the last factor's, measures it there instead, where it is below 1e-3 of
+      // stepTol and a quarter of the step before it; else the point is factored as before. (The
+      // chord's correction can differ from Newton's by its own size where the factor's point moved
+      // the Jacobian a lot (a thyristor's blocking leg): admitted at stepTol/2 it left each step
+      // ~stepTol off, against the quadratic finish's ~0, and the consistency harness's decay, from
+      // a 1e-7 kick at stepTol 1e-13, read 3.0e-4 off where Newton's read 2e-5. At 1e-3 of stepTol
+      // that is a thousandth of stepTol at worst, and the harness reads Newton's to the bit.)
       if (chord && previous <= 1 && opts.chordFinish !== false) {
         let ok = false;
         try {
           ok = chord.solve(rhs, delta, solveOptions).ok;
         } catch {}
         const size = ok ? norm(delta) : Infinity;
-        if (size <= opts.stepTol / 2 && size <= chordFrom / 4) {
+        if (size <= 1e-3 * opts.stepTol && size <= chordFrom / 4) {
           diagnostics.chordFinishes = (diagnostics.chordFinishes ?? 0) + 1;
           return finish(eqn, x);
         }
