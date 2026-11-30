@@ -224,6 +224,7 @@ test('Debye–Hückel\'s range and fold: a state past |ln γ| ≤ 1 or κa ≤ 1
   const m = dhCell(4e-10, 3000), s0 = solve(m, null), s1 = solve(m, s0.state, { V: { right: -0.2 } });
   assert.ok(s0.ok && s1.ok, `${s0.reason} ${s1.reason}`);
   const w = s1.warnings?.find((x) => x.kind === 'debye-huckel');
+  assert.ok(w, `the 3 M salt polarised to −0.2 V comes back without a warning: ${JSON.stringify(s1.warnings)}`);
   // (the right end's c from its store, and κa and |ln γ| from it by the closed form: a check apart from dhState)
   const st = m.layout.stores.find((x) => x.id === `amount@${w?.node}:0`), c = solution(m, s1.state).workspace.amount[st.index] / st.measure, k = Math.sqrt(2 * Q * c);
   assert.ok(w && Math.abs(w.ionic / c - 1) < 1e-12 && Math.abs(w.kappaA / (k * 4e-10) - 1) < 1e-12 && Math.abs(w.lnGamma / ((lB * k) / (2 * (1 + k * 4e-10))) - 1) < 1e-12 && c > 1.8e5,
