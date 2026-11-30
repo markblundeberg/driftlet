@@ -91,6 +91,7 @@
 // its buffers, retains the supplied state's time, and carries errorBound where it's promised.
 // A steady solve starts a fresh transient history.
 import { told, namedError } from './names.js';
+import { atCall } from './carry.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
 import { compileOperator } from './operator.js';
 import { evaluate, workspace, EVALUATED } from './assemble.js';
@@ -750,7 +751,10 @@ function controlsProblem(model, controls) {
 // (its refusals, warnings and throws in the definition's names: names.js)
 export function newton(model, start, controls, options) {
   try {
-    return told(model?.spec, newtonRun(model, start, controls, options));
+    // (the start's own drive variant, switched where the controls name another kind: carry.js)
+    const at = atCall(model, start, controls, 'newton');
+    if (at.reason) return told(model?.spec, { ok: false, reason: at.reason, diagnostics: {} });
+    return told(at.model?.spec, newtonRun(at.model, at.state, at.controls, options));
   } catch (error) {
     throw namedError(model?.spec, error);
   }
@@ -977,7 +981,11 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
 // (its refusals, warnings and throws in the definition's names: names.js)
 export function solve(model, state, controls, options) {
   try {
-    return told(model?.spec, solveRun(model, state, controls, options));
+    // (the state's own drive variant, switched where the controls name another kind; each terminal
+    // they don't name keeps the state's drive: carry.js)
+    const at = atCall(model, state, controls, 'solve');
+    if (at.reason) return told(model?.spec, { ok: false, reason: at.reason, diagnostics: {} });
+    return told(at.model?.spec, solveRun(at.model, at.state, at.controls, options));
   } catch (error) {
     throw namedError(model?.spec, error);
   }
