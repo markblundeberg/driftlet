@@ -123,7 +123,7 @@ const rewrite = (part, pick, change) => (records) => records.map((rec) => ({ ...
 test('the review\'s wrong records: refused at compile (W1, W2b, W3, W4, W5, W6), caught by a probe (W3′, W7)', () => {
   for (const [name, def] of Object.entries(defs())) none(chargeSign(compile(def)), `${name} chargeSign`);
   // W1: a face's equal-level tie with a built-in 1 RT step (a current from nothing at 0 V)
-  assert.throws(() => compile(fx.diode(), { records: rewrite('ties', (t) => t.slot === 'face@0:N:0', (t) => ({ ...t, inputs: [{ ...t.inputs[0], constant: -1 }] })) }), /isn't faceN@0:0's affinity/);
+  assert.throws(() => compile(fx.diode(), { records: rewrite('ties', (t) => t.slot === 'face@0:N:0', (t) => ({ ...t, inputs: [{ ...t.inputs[0], constant: -1 }] })) }), /isn't the passage of e- across face 'p\|n''s affinity/);
   // W5: the left contact's hold pinning e⁻ one node in from where it supplies: a hold is one
   // declaration, its key both what it pins and where it supplies; a value reading a level refuses
   assert.throws(() => compile(fx.resistor(), { records: rewrite('holds', (h) => h.key === 'eta@0:0', (h) => ({ ...h, level: { ...h.level, terms: [['eta@1:0', 1]] } })) }), /comes from the drive alone/);

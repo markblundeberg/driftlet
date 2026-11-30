@@ -118,14 +118,14 @@ test('layout refuses a face\'s list that isn\'t true of its unknowns, saying whi
   const d = fx.diode({ Va: 0.3 });
   const refused = (edit, pattern, ties) => assert.throws(() => plant(d, edit, ties), (e) => e instanceof CompileError && pattern.test(e.message), `expected ${pattern}`);
   // an entry outside the face's block: a node's φ̂ listed as the face's
-  refused((fc) => ({ ...fc, unknowns: [...fc.unknowns, { key: 'phi@3', kind: 'phi', planes: ['face'], secondLaw: 'tie', tie: 'shared' }] }), /face:0 \(face p\|n\) › phi@3: sits in block n3, outside the face's i0/);
+  refused((fc) => ({ ...fc, unknowns: [...fc.unknowns, { key: 'phi@3', kind: 'phi', planes: ['face'], secondLaw: 'tie', tie: 'shared' }] }), /face 'p\|n' \(face p\|n\) › φ at x = [0-9.]+ nm \(node 3, region 'p'\): sits in block n3, outside the face's i0/);
   // mis-typed: the multiplier D listed as a flux
-  refused((fc) => ({ ...fc, unknowns: fc.unknowns.map((e) => (e.kind === 'D' ? { ...e, kind: 'flux' } : e)) }), /› face@0:D: listed as a flux, but it is a D/, 'multipliers');
+  refused((fc) => ({ ...fc, unknowns: fc.unknowns.map((e) => (e.kind === 'D' ? { ...e, kind: 'flux' } : e)) }), /› the displacement across face '[^']+': listed as a flux, but it is a D/, 'multipliers');
   // a plane the face hasn't, and a second-law kind that isn't one
   refused((fc) => ({ ...fc, unknowns: fc.unknowns.map((e, j) => (j === 0 ? { ...e, planes: ['OHP'] } : e)) }), /names planes \["OHP"\], not this face's \(face\)/);
   refused((fc) => ({ ...fc, unknowns: fc.unknowns.map((e, j) => (j === 0 ? { ...e, secondLaw: 'ideal' } : e)) }), /its second-law kind must be one of dissipative, store, tie, driven, modulating, got "ideal"/);
   // a key that isn't solved
-  refused((fc) => ({ ...fc, unknowns: [...fc.unknowns, { key: 'face@0:N:7', kind: 'flux', planes: ['face'], secondLaw: 'tie', tie: 'multiplier' }] }), /› face@0:N:7: not a solved unknown/);
+  refused((fc) => ({ ...fc, unknowns: [...fc.unknowns, { key: 'face@0:N:7', kind: 'flux', planes: ['face'], secondLaw: 'tie', tie: 'multiplier' }] }), /› the flux of species 7 across face '[^']+': not a solved unknown/);
 });
 
 import * as P from '../src2/probe.js';
@@ -153,13 +153,13 @@ test('second-law kinds: every slice channel declares one, and each kind\'s check
 
 test('second-law kinds: an undeclared or contradicted kind is refused at compile, saying which', () => {
   const d = fx.diode(), refused = (records, pattern, ties = 'shared') => assert.throws(() => compile(d, { ties, records }), (e) => e instanceof CompileError && pattern.test(e.message), `expected ${pattern}`);
-  refused(withChannel('sg@3:0', ({ secondLaw, ...c }) => c), /segments:0 › sg@3:0: declares no second-law kind \(secondLaw: one of dissipative, store, tie, driven, modulating\), got undefined/);
-  refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'tie' })), /sg@3:0: a tie is an ideal link, a slot with no law whose row is its tie \(this one has a law\)/);
-  refused(withChannel('faceN@0:0', (c) => ({ ...c, secondLaw: 'dissipative' })), /faceN@0:0: a slot with no law is an ideal link, so its second-law kind is 'tie', not 'dissipative'/, 'multipliers');
-  refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'driven' })), /sg@3:0: a driven channel names what does its work/);
-  refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'store' })), /sg@3:0: a 'store' channel is a charge channel with a law/);
-  refused(withChannel('disp@3', (c) => ({ ...c, secondLaw: 'dissipative' })), /disp@3: a dissipative channel is a species channel with a law/);
-  refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'modulating', bounds: [-1, 1] })), /sg@3:0: a modulating channel is a state's channel \(a gate's\) with a law/);
+  refused(withChannel('sg@3:0', ({ secondLaw, ...c }) => c), /the transport in region 'p' › the flux of e- from x = [0-9.]+ nm to [0-9.]+ nm \(nodes 3–4, region 'p'\): declares no second-law kind \(secondLaw: one of dissipative, store, tie, driven, modulating\), got undefined/);
+  refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'tie' })), /the flux of e- from x = [0-9.]+ nm to [0-9.]+ nm \(nodes 3–4, region '[^']+'\): a tie is an ideal link, a slot with no law whose row is its tie \(this one has a law\)/);
+  refused(withChannel('faceN@0:0', (c) => ({ ...c, secondLaw: 'dissipative' })), /the passage of e- across face '[^']+': a slot with no law is an ideal link, so its second-law kind is 'tie', not 'dissipative'/, 'multipliers');
+  refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'driven' })), /the flux of e- from x = [0-9.]+ nm to [0-9.]+ nm \(nodes 3–4, region '[^']+'\): a driven channel names what does its work/);
+  refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'store' })), /the flux of e- from x = [0-9.]+ nm to [0-9.]+ nm \(nodes 3–4, region '[^']+'\): a 'store' channel is a charge channel with a law/);
+  refused(withChannel('disp@3', (c) => ({ ...c, secondLaw: 'dissipative' })), /the displacement from x = [0-9.]+ nm to [0-9.]+ nm \(nodes 3–4, region '[^']+'\): a dissipative channel is a species channel with a law/);
+  refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'modulating', bounds: [-1, 1] })), /the flux of e- from x = [0-9.]+ nm to [0-9.]+ nm \(nodes 3–4, region '[^']+'\): a modulating channel is a state's channel \(a gate's\) with a law/);
   // a gate (a state's channel) whose law claims an affinity, or relaxes two states, or has no bounds
   const gateWith = (edit) => (recs) => gate(0)(recs).map((r) => (r.id === 'gate' ? { ...r, channels: r.channels.map(edit) } : r));
   refused(gateWith((c) => ({ ...c, law: { ...c.law, affinity: { input: 0, sign: -1 } } })), /gate › theta: a modulating channel \(a gate\) has no affinity/);
@@ -202,7 +202,7 @@ test('second-law kinds: each check fails on a planted mis-declaration', () => {
   const twice = kinds(compile(fx.diode(), { checkGauge: false, records: trap }));
   assert.ok(twice.store.violations.some((v) => v.piece === 'trap@3'), JSON.stringify(twice.store.violations.slice(0, 1)));
   // tie: a kept tie whose row isn't its link's affinity (a level step at the face) doesn't compile
-  assert.throws(() => compile(fx.diode(), { ties: 'multipliers', records: (recs) => recs.map((r) => ({ ...r, ties: r.ties.map((t) => (t.slot === 'face@0:N:0' ? { ...t, inputs: [{ ...t.inputs[0], constant: -1 }] } : t)) })) }), /tie on face@0:N:0: its row isn't faceN@0:0's affinity/);
+  assert.throws(() => compile(fx.diode(), { ties: 'multipliers', records: (recs) => recs.map((r) => ({ ...r, ties: r.ties.map((t) => (t.slot === 'face@0:N:0' ? { ...t, inputs: [{ ...t.inputs[0], constant: -1 }] } : t)) })) }), /tie on the flux of e- across face 'p\|n': its row isn't the passage of e- across face 'p\|n''s affinity/);
   assert.deepEqual(kinds(compile(fx.diode(), { ties: 'multipliers' })).tie.violations, [], 'the true ties are conjugate');
   // driven: work named but declared dissipative, or a driven channel naming none: refused (above, and here)
   assert.throws(() => compile(fx.diode(), { records: withChannel('sg@3:0', (c) => ({ ...c, work: { by: 'pump', name: 'p' } })) }), /names what does its work \(pump\) is 'driven'/);

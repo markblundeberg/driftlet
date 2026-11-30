@@ -166,7 +166,7 @@ test('a held current past the host\'s capacity: advance names the lattice that e
   assert.ok(s.ok, s.reason);
   const r = advance(m, s.state, { I: { electrolyte: -100 } }, { t1: 1e4 });
   assert.equal(r.ok, false);
-  assert.match(r.reason, /^electrolyte's V diverges under its held current: .*: the held current has emptied amount@0:0 \(θ = [0-9.e-]+\) faster than it spreads, a lattice at its limit, so V runs away \(the step then underflowed/);
+  assert.match(r.reason, /^electrolyte's V diverges under its held current: .*: the held current has emptied the amount of [^ ]+ at x = 0 m \(node 0, the left end of [^)]+\) \(θ = [0-9.e-]+\) faster than it spreads, a lattice at its limit, so V runs away \(the step then underflowed/);
   assert.doesNotMatch(r.reason, /fold of I\(V\)/);
 });
 
