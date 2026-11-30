@@ -18,6 +18,15 @@
 // stepping estimates endpoint error against two half steps in the same time formula. The norm
 // includes storage, potentials and regular terminal currents, with scales rtol, atol (thermal
 // units), amountAtol (mol/m²), currentAtol (A/m²). Rejected trials keep the accepted history.
+// errorScale says what a stored amount's local error is measured against: 'amount' (the default),
+// rtol of the amount itself; 'change', rtol of its change over the step (at least the step Newton's
+// resolution of it, 64·levelTol of the amount), so the error over a run is bounded by rtol times
+// how far each amount moved. The first is the usual norm and the cheaper; the second is the one for
+// a small signal on a large background, which the first controls only to rtol of the background:
+// a minority excess 1e-3 of its equilibrium population, decaying by SRH, came out 2.7e-4 off its
+// closed form at rtol 1e-8 (6e-7 at rtol 1e-6 with 'change'). With either, amountAtol is an absolute
+// floor in mol/m²: below a minority population's own (3.5e-22 a box in an n slab) it caps the
+// relative accuracy (1e-30 is 3e-9 of that), so set it below the amounts that matter.
 // Declare drive kinks and interior jumps in breakpoints. For narrower smooth signals supply a
 // maxStep resolving the drive. One BE step starts the history after an edge. At a voltage jump
 // Gauss is projected at fixed independent particle inventories before integrating. The
@@ -42,13 +51,14 @@ import { FARADAY } from './constants.js';
 import { solve } from './steady.js';
 
 const OPTIONS = {
-  method: 'bdf2', rtol: 1e-4, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10,
+  method: 'bdf2', rtol: 1e-4, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10, errorScale: 'amount',
   maxStep: Infinity, minStep: 0, maxAttempts: 100000, maxIterations: 24,
   rowTol: 2e-13, levelTol: 2e-14, stepTol: 1e-9, balanceTol: 1e-8,
 };
 
 function optionsProblem(o) {
   if (o.method !== 'be' && o.method !== 'bdf2') return `unknown time formula ${o.method}`;
+  if (o.errorScale !== 'amount' && o.errorScale !== 'change') return `errorScale is 'amount' or 'change', got ${JSON.stringify(o.errorScale)}`;
   if (!(Number.isFinite(o.t0) && Number.isFinite(o.t1) && o.t1 >= o.t0 && Number.isFinite(o.t1 - o.t0))) return 't0 and t1 must define a finite forward interval';
   for (const k of ['rtol', 'atol', 'amountAtol', 'currentAtol', 'minStep', 'rowTol', 'levelTol', 'stepTol', 'balanceTol']) {
     if (!(Number.isFinite(o[k]) && o[k] >= 0)) return `${k} must be finite and nonnegative`;
@@ -257,6 +267,7 @@ export function advance(model, state, drive = {}, options = {}) {
   }
 
   let currentLimited = false;
+  const byChange = opts.errorScale === 'change';
   function estimate() {
     currentLimited = false;
     changes(candidate, fine, dStore, dPlate);
@@ -272,7 +283,10 @@ export function advance(model, state, drive = {}, options = {}) {
       if (st.row < 0 && st.terminal < 0) continue;
       const j = st.index;
       const size = Math.max(Math.abs(candidate.ws.amount[j]), Math.abs(fine.ws.amount[j]));
-      error = Math.max(error, Math.abs(dStore[j]) / (opts.amountAtol + amountFloor[j] + opts.rtol * size || Number.MIN_VALUE));
+      // (errorScale 'change': rtol of the amount's change over the step, at least the step Newton's
+      // resolution of it, 64·levelTol of the amount)
+      const allowed = byChange ? Math.max(opts.rtol * Math.abs(fine.ws.amount[j] - old.ws.amount[j]), 64 * opts.levelTol * size) : opts.rtol * size;
+      error = Math.max(error, Math.abs(dStore[j]) / (opts.amountAtol + amountFloor[j] + allowed || Number.MIN_VALUE));
     }
     for (let k = 0; k < coarseI.length; k++) {
       const size = Math.max(Math.abs(eqn.current[k]), Math.abs(coarseI[k]));

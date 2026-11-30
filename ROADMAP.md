@@ -706,10 +706,13 @@ one when this list is worth it.
   modes found all decay; the bounded search can't certify the count, or the split is singular at
   the blocking leg's low current), and Auger or radiative recombination alone in a p slab (0.1 and
   10 s⁻¹ beside a 1e10 s⁻¹ dielectric relaxation). Refusals, never a wrong verdict.
-- **src2 advance: its adaptive control on recombination.** A uniform slab's SRH decay at rtol 1e-8
-  comes out 2.3e-4 off over one decay time (fixed steps converge as h², to 5e-9 extrapolated), and a
-  high-injection Auger slab takes 7076 steps, 1627 rejected, for its first picosecond (its
-  dielectric relaxation ~1e-15 s). Its error measure, not the laws: the tests use fixed steps.
+- **src2 advance: its adaptive control on recombination.** The SRH slab's 2.3e-4 at rtol 1e-8 was
+  the norm's scale, not the stiffness: each amount's error is measured against the amount, the
+  minority population 1001 times the excess the closed form describes; and amountAtol (1e-30 mol/m²)
+  is 3e-9 of a box's holes there. `errorScale: 'change'` (the error against the amount's change over
+  the step) meets rtol on the excess; the default stays the amount, as the cheaper norm. Still open:
+  the high-injection Auger slab's 7076 steps, 1627 rejected, for its first picosecond (its dielectric
+  relaxation ~1e-15 s).
 
 ### The shape: simpler and harder to break
 
