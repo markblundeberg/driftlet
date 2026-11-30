@@ -158,6 +158,23 @@ test('on a fine uniform grid (1002 nodes of 0.04 nm) stability keeps the Hopf pa
   near(h.I * 100, 8.8528231 + 9.24e-4, 2e-7, 'the 0.04 nm grid\'s Hopf');
 });
 
+test('solution().resolution: each side of the membrane, its edge cell against the local Debye length, an indicator of the grid\'s share of the Hopf', () => {
+  // (the Hopf's own error, against the resolved limit 8.8504 µA/cm²: 9.9%, 5.9%, 0.30%, 0.034%)
+  const worst = {};
+  for (const [name, grid] of Object.entries(GRIDS)) {
+    const m = compile(H.axon({ I: 0, grid })), r = solution(m, solve(m, null).state);
+    assert.deepEqual(r.resolution.map((q) => [q.face, q.side]), [[0, 'left'], [0, 'right']], name);
+    for (const q of r.resolution) near(q.resolution, q.edgeCell / q.debye, 1e-15, `${name} ${q.side}`);
+    assert.ok(r.resolution.every((q) => q.debye > 4.3e-10 && q.debye < 4.6e-10), `${name}: λ_D ${r.resolution.map((q) => q.debye)}`);
+    worst[name] = Math.max(...r.resolution.map((q) => q.resolution));
+  }
+  // 43.9, 4.21, 0.451, 0.114
+  assert.ok(worst.g20 > 40 && worst.g2 > 4 && worst.g02 < 0.5 && worst.g005 < 0.12, JSON.stringify(worst));
+  // the ε = 0 axon's layers are analytic: nothing screens on its grid
+  const a = compile(H.axon({ I: 0, analytic: true }));
+  assert.deepEqual(solution(a, solve(a, null).state).resolution, []);
+});
+
 test('the axon mirrored (the inside on the left), and with its species listed the other way round: the same Hopf', () => {
   const ref = hopfByStability(GRIDS.g20);
   for (const opts of [{ mirrored: true }, { reversedSpecies: true }]) {

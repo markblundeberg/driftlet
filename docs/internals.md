@@ -184,7 +184,10 @@ A charged face's reaction current carries a Frumkin factor of its diffuse drop, 
 is far larger than its charge's. `errorBound` is Newton's distance and doesn't see it.
 `solution().electrodes` gives each face's edge cell against its local Debye length: the current's
 relative error has been at most 0.8·(edgeCell/λ_D)² in the states checked. It is an indicator, and
-refining hmin, hmax and the ratio together is the check.
+refining hmin, hmax and the ratio together is the check. `solution().resolution` gives the same
+for each side of every conductor or capacitive face whose medium screens on the grid (ε > 0), a
+membrane's two sides among them: a resolved membrane on a grid that doesn't resolve λ_D is a
+different axon, silently (the HH axon's Hopf is 9.9% high at a resolution of 44, 0.30% at 0.45).
 
 ### Recombination on the slice
 
