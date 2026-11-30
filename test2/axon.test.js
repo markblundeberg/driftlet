@@ -7,9 +7,11 @@
 // V_m = σ/C_m (design §7). Its Hopf is at 8.852875 µA/cm², ω 573.57 rad/s. (Gates on the
 // bulk-to-bulk voltage instead, C_eff·dV/dt = I − Σg(V − E) with one V, put it at 9.738394; the
 // textbook ODE, C_m alone, at 9.775438, the audit's 9.7754.) The device sits below that limit by
-// the water's own concentration polarization, ∝ its length L (its μm against √(2D/ω) ≈ 2.6 μm):
-// −2.25e-3, −1.10e-3, −0.47e-3 µA/cm² at L = 1, 0.5, 0.25 μm on the finest grid, 2.0 and 1.26
-// alike (the mesh study's REPORT.md).
+// the water's own concentration polarization, −2.434e-3 µA/cm² at L = 1 μm: by the analytic (ε = 0,
+// grid-free) device, −3.793e-3, −2.434e-3, −1.281e-3, −0.648e-3, −0.325e-3, −0.163e-3 at L = 2, 1,
+// 0.5, 0.25, 0.125, 0.0625 μm (the cold review's Lscan-analytic.ndjson; 1, 0.5 and 0.25 rerun here).
+// That is ∝ L only below about 0.5 μm, already sub-linear at 1 μm (against √(2D/ω) ≈ 2.6 μm). (The
+// mesh study's −2.25e-3 carried its 994-node grid's +1.8e-4.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
@@ -39,12 +41,15 @@ export const ODE = {
 const REF126 = { g20: 9.730260007040386, g2: 9.371256075112207, g02: 8.877165325687033, g005: 8.85343852404377 };
 
 // The Hopf by stability: its leading pair's Re λ at fixed held currents, zero by regula falsi
-// (Illinois) from a bracket, each point a fresh certified steady state.
+// (Illinois) from a bracket, each point a fresh certified steady state and a resolved mode list
+// (st.ok: an unresolved list may lack the pair, or hold a stand-in for it).
 export function hopfByStability(grid, opts = {}, [a0, b0] = [0.085, 0.1]) {
   const lead = (I) => {
     const m = compile(H.axon({ I, grid, ...opts })), s = solve(m, null);
     assert.ok(s.ok, s.reason);
-    const q = stability(m, s.state, { modes: 2 }).modes.find((p) => Math.abs(p.lambda.im) > 1);
+    const st = stability(m, s.state, { modes: 2 });
+    assert.ok(st.ok, `stability at ${I}: ${st.reason}`);
+    const q = st.modes.find((p) => Math.abs(p.lambda.im) > 1);
     assert.ok(q, `no pair at ${I}`);
     return { re: q.lambda.re, im: Math.abs(q.lambda.im), error: q.error };
   };
@@ -134,6 +139,42 @@ test('the Hopf converges on the ODE\'s as the grid resolves the diffuse layers (
   near(I.g005, ode, 1e-3, 'resolved, the ODE\'s device limit');
 });
 
+test('on a fine uniform grid (1002 nodes of 0.04 nm) stability keeps the Hopf pair, and its crossing is that grid\'s', () => {
+  // The cold review's diag.log: here, with 4 modes or 2, stability dropped the pair (Re ≈ −0.073 at
+  // 0.885 A/m²), refusing the list as an unsplit cluster: near the pole its refinement's solves lost
+  // 12–14 digits and ended their budget at a forward estimate of 2.6e-11 against 1e-11. Its crossing
+  // on this grid, by the voltage-held Y's zero on uniform grids (the review's uniform-L20nm.ndjson:
+  // errors 3.680e-3, 9.24e-4, 2.31e-4, 5.8e-5 at h = 0.08, 0.04, 0.02, 0.01 nm from the limit
+  // 8.8528231), is 8.8537471 µA/cm².
+  const grid = { hmin: 4e-11, hmax: 4e-11 }, opts = { L: 2e-8 };
+  const m = compile(H.axon({ I: 0.0885, grid, ...opts })), s = solve(m, null);
+  assert.equal(m.spec.grid.nNodes, 1002);
+  for (const modes of [4, 2]) {
+    const st = stability(m, s.state, { modes });
+    assert.ok(st.ok, `${modes} modes: ${st.reason}`);
+    assert.ok(st.modes.some((q) => Math.abs(q.lambda.im - 573.546) < 0.01), `${modes} modes: ${JSON.stringify(st.modes.map((q) => q.lambda))}`);
+  }
+  const h = hopfByStability(grid, opts, [0.0885, 0.0886]);
+  near(h.I * 100, 8.8528231 + 9.24e-4, 2e-7, 'the 0.04 nm grid\'s Hopf');
+});
+
+test('solution().resolution: each side of the membrane, its edge cell against the local Debye length, an indicator of the grid\'s share of the Hopf', () => {
+  // (the Hopf's own error, against the resolved limit 8.8504 µA/cm²: 9.9%, 5.9%, 0.30%, 0.034%)
+  const worst = {};
+  for (const [name, grid] of Object.entries(GRIDS)) {
+    const m = compile(H.axon({ I: 0, grid })), r = solution(m, solve(m, null).state);
+    assert.deepEqual(r.resolution.map((q) => [q.face, q.side]), [[0, 'left'], [0, 'right']], name);
+    for (const q of r.resolution) near(q.resolution, q.edgeCell / q.debye, 1e-15, `${name} ${q.side}`);
+    assert.ok(r.resolution.every((q) => q.debye > 4.3e-10 && q.debye < 4.6e-10), `${name}: λ_D ${r.resolution.map((q) => q.debye)}`);
+    worst[name] = Math.max(...r.resolution.map((q) => q.resolution));
+  }
+  // 43.9, 4.21, 0.451, 0.114
+  assert.ok(worst.g20 > 40 && worst.g2 > 4 && worst.g02 < 0.5 && worst.g005 < 0.12, JSON.stringify(worst));
+  // the ε = 0 axon's layers are analytic: nothing screens on its grid
+  const a = compile(H.axon({ I: 0, analytic: true }));
+  assert.deepEqual(solution(a, solve(a, null).state).resolution, []);
+});
+
 test('the axon mirrored (the inside on the left), and with its species listed the other way round: the same Hopf', () => {
   const ref = hopfByStability(GRIDS.g20);
   for (const opts of [{ mirrored: true }, { reversedSpecies: true }]) {
@@ -161,8 +202,12 @@ test('the axon mirrored (the inside on the left), and with its species listed th
 // capacitance grows (ε raised: C_d = ε/λ_D ∝ √ε), the 0.77 mV between V_m and V_b at the Hopf
 // shrinks, and the device's Hopf climbs to the textbook's, its deficit halving with each ×4 in ε
 // (the ODE's: 0.9226, 0.4604, 0.2299, 0.1149, 0.0574 at ε × 1, 4, 16, 64, 256): the 9% is the
-// diffuse layers and nothing else. (The device stays ~2e-3 below the ODE at each ε: the water's
-// own polarization, above.)
+// diffuse layers and nothing else, in this model. Which voltage HH's rates are read in is a
+// calibration convention, not a correction to their axon: translated to V_m (each gate's midpoint and
+// scale × 0.9870908, C_m 1.01308 µF/cm² so that it's 1 in series with the layers) the textbook
+// returns, 9.775075 on the analytic device at L = 125 nm (the cold review's rescale.log, rerun
+// here; its ODE, 9.775408). (The device stays ~2e-3 below the ODE at each ε: the water's own
+// polarization, above.)
 const ODE_EPS = { 1: 8.852875070646657, 4: 9.315079303894112, 16: 9.545490897347959, 64: 9.660522701241382, 256: 9.717994936063148 };
 const TEXTBOOK = 9.775437995393126;
 test('as the diffuse layers\' capacitance grows, the Hopf climbs to the textbook\'s 9.775438: the 9% is the diffuse layers', () => {
@@ -183,8 +228,12 @@ test('as the diffuse layers\' capacitance grows, the Hopf climbs to the textbook
 // The same axon with its water strictly neutral (ε = 0) and each side's diffuse layer the face's
 // isotherm of ε = 78.3 (Wave 2B, test2/diffuse.test.js): no grid resolves λ_D ≈ 0.44 nm, so its Hopf
 // should hold on any grid, at the resolved device's own limit. The resolved device: 8.853439,
-// 8.851033, 8.850622 µA/cm² on 292, 588 and 994 nodes (the mesh study; 1.26 alike), converging to
-// about 8.8505.
+// 8.851033, 8.850622 µA/cm² on 292, 588 and 994 nodes (the mesh study; 1.26 alike). Those refine hmin
+// and hmax, not the grading ratio, a second discretisation parameter: at hmin 0.01 nm it is
+// 8.8506221, 8.8505477, 8.8505198 at ratio 1.03, 1.015, 1.0075, and 8.8504864 at (0.005 nm, 1.015)
+// (the cold review's resolved-ratio.ndjson). So the resolved device converges to the analytic one's
+// 8.85044, not to the 8.85054 the hmin sequence alone extrapolated to; on uniform grids the
+// convergence is cleanly second order (the test below).
 const RESOLVED_FINEST = 8.8506221; // (994 nodes: hmin 0.01 nm, hmax 12.5 nm, ratio 1.03)
 test('the ε = 0 axon with an analytic diffuse layer: its Hopf the same on any grid, the resolved device\'s limit', () => {
   const runs = [{ hmin: 2e-7, hmax: 2e-7 }, GRIDS.g20, { hmin: 5e-9, hmax: 5e-8, ratio: 1.1 }].map((grid) => hopfByStability(grid, { analytic: true }));
@@ -192,12 +241,22 @@ test('the ε = 0 axon with an analytic diffuse layer: its Hopf the same on any g
   // 18, 42 and 104 nodes: 8.8504416, 8.8504407, 8.8504404
   assert.ok(Math.max(...I) - Math.min(...I) < 2e-6, `grid-independent: ${I}`);
   near(I[2], RESOLVED_FINEST, 3e-5, 'the resolved device on its finest grid');
-  // (within the resolved sequence's last step, 4.1e-4: extrapolated, its limit is about 8.85054, 1e-4
-  // above this, the size of its own grid error)
-  assert.ok(Math.abs(I[2] - RESOLVED_FINEST) < 8.8510334 - RESOLVED_FINEST, `within the resolved sequence's last step: ${I[2]}`);
+  // (below it, as the resolved device is below each coarser grid: its ratio refined, 8.8504864)
+  assert.ok(I[2] < 8.8504864 && 8.8504864 < RESOLVED_FINEST, `below the resolved device's finest grids: ${I[2]}`);
   near(runs[2].omega, 573.5077, 2e-5, 'its ω');
-  // and the ODE's device limit less the water's polarization, −2.25e-3 at L = 1 μm (above)
-  assert.ok(Math.abs(I[2] - (ODE.hopf.I * 100 - 2.25e-3)) < 2e-4, `vs the ODE: ${I[2]}`);
+  // and the ODE's device limit less the water's polarization, −2.434e-3 at L = 1 μm (above)
+  assert.ok(Math.abs(I[2] - (ODE.hopf.I * 100 - 2.434e-3)) < 1e-6, `vs the ODE: ${I[2]}`);
+});
+
+test('the resolved device converges on the analytic one: uniform grids at L = 20 nm, second order, Richardson to the analytic layers\' Hopf', () => {
+  // (the cold review's uniform-L20nm.ndjson: errors 3.680e-3, 9.24e-4, 2.31e-4, 5.8e-5 at h = 0.08,
+  // 0.04, 0.02, 0.01 nm, Richardson 8.8528231 against the analytic device's 8.8528230; two grids here)
+  const L = { L: 2e-8 }, at = (h) => hopfByStability({ hmin: h, hmax: h }, L, [0.0885, 0.0886]).I * 100;
+  const coarse = at(8e-11), fine = at(4e-11), analytic = hopfByStability({ hmin: 2e-9, hmax: 2e-9 }, { ...L, analytic: true }).I * 100;
+  near(analytic, 8.852823033, 1e-9, 'the analytic device at L = 20 nm');
+  const ratio = (coarse - analytic) / (fine - analytic);
+  assert.ok(ratio > 3.9 && ratio < 4.1, `second order: the error falls ${ratio}-fold (${coarse}, ${fine})`);
+  assert.ok(Math.abs((4 * fine - coarse) / 3 - analytic) < 1e-5, `Richardson ${(4 * fine - coarse) / 3} vs ${analytic}`);
 });
 
 test('every driver on the analytic axon and a leaky salt cell; the analytic axon mirrored and with its species reordered', async () => {

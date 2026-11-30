@@ -443,7 +443,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       // charge, its carrier at the metal's edge and its charge in the electrolyte edge's Gauss row)
       const straddles = straddling.has(st.id);
       stores.push({
-        id: st.id, record: rec.id, of: st.of, species: sp, row, gauss, charge, box: st.box, terminal, etaWeight, straddles, isotherm: st.isotherm ?? null,
+        id: st.id, record: rec.id, of: st.of, species: sp, row, gauss, charge, box: st.box, terminal, etaWeight, straddles, isotherm: st.isotherm ?? null, statistic: st.statistic ?? null,
         measure: st.measure, law: st.law, params: Float64Array.from(st.params), inputs, seed: st.seed ?? NaN,
         offset: slopeCount, index: stores.length,
       });

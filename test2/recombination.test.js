@@ -14,14 +14,15 @@ import * as dual from '../src2/dual.js';
 import * as P from '../src2/probe.js';
 import * as fx from './slice-fixtures.js';
 import { checkConsistency } from './consistency.js';
+import * as X from './exact.js';
 import { cm6, cm3, ni2, ni, slab, rx, trapped, carriers, longDiode, thyristor } from './recombination-fixtures.js';
 import { FARADAY as F, GAS_CONSTANT, EPS0 } from '../src2/constants.js';
 
 const near = (a, b, rel, what) => assert.ok(Math.abs(a - b) <= rel * Math.abs(b) + 1e-300, `${what}: ${a} vs ${b}`);
 const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
 // each law's value against its closed form, its slopes against central differences, its duals
-// against both, and the backward-rate form past a < −700 against the forward one at its edge
-test('SRH, Auger and mass action: closed forms, slopes, duals, and the deep form past a = −700', () => {
+// against both, and the backward-rate form below a = 0 against the forward one at its edge
+test('SRH, Auger and mass action: closed forms, slopes, duals, and the two forms meeting at a = 0', () => {
   const vol = 3e-9, cn = fx.si.Nc, cp = fx.si.Nv, tp = 2e-6, tn = 1e-6, n1 = 3e-3, p1 = 7e-12 / n1;
   const laws = [
     ['srh', srh, [vol, cn, cp, tp, tn, tp * n1 + tn * p1], (n, p, a) => vol * n * p * -Math.expm1(-a) / (tp * (n + n1) + tn * (p + p1))],
@@ -47,9 +48,73 @@ test('SRH, Auger and mass action: closed forms, slopes, duals, and the deep form
       near(out[0], r, 1e-13, `${name} at ${x}: dual value`);
       for (let k = 0; k < 3; k++) near(out[1 + k], slope[k], 1e-12, `${name} at ${x}: dual slope ${k}`);
     }
-    // the two forms meet at −700 to rounding
-    near(law.value(p, [-30, -30, -700 + 1e-12], s2), law.value(p, [-30, -30, -700 - 1e-12], slope), 1e-11, `${name}: continuous at −700`);
+    // the two forms meet at 0: the value through it, and each slope continuous
+    const up = law.value(p, [-30, -31, 1e-13], s2), dn = law.value(p, [-30, -31, -1e-13], slope);
+    near(up, -dn, 1e-12, `${name}: odd through a = 0`);
+    for (let k = 0; k < 3; k++) near(k < 2 ? -slope[k] : slope[k], s2[k], 2e-13, `${name}: slope ${k} continuous at a = 0 (odd in a but ∂/∂a)`);
   }
+});
+
+// With the inputs a state has, n p e^{−a} = n_i² (ζ_n + ζ_p = a − E_g/RT), each law's value and
+// three slopes against a 1600-bit reference (exact.js), a from ±1e-15 to ±740: e^{s} goes
+// denormal for a < −665 in silicon and sooner for a wider gap, where a forward form underflows
+// against e^{−a} (1.x's switch at −700 was 11% off at −699.9, and 0 from −690 for mass action).
+// Depletion (n = p) and each majority, at three gaps, r·a > 0 throughout; the duals likewise.
+test('the laws with a state\'s inputs, n p e^{−a} = n_i²: value and slopes against a 1600-bit reference from a = ±1e-15 to ±740', () => {
+  const { fromDouble: Q, add, sub, mul, div, exp, toDouble } = X;
+  const vol = 3e-9, cn = fx.si.Nc, cp = fx.si.Nv, tp = 2e-6, tn = 1e-6, Cn = 2e-7, Cp = 5e-8, k = 4e3;
+  const RT = GAS_CONSTANT * 300, one = Q(1);
+  const affinities = [1e-15, 1e-9, 1e-3, 0.3, 3, 30, 300, 600, 660, 680, 690, 695, 698, 699, 699.9, 700.01, 710, 740];
+  const slope = new Float64Array(3), Xr = [0, 1, 2].map(() => new Float64Array(4)), out = new Float64Array(4), t = [0, 1, 2, 3].map(() => new Float64Array(4));
+  let worst = 0, checked = 0;
+  for (const EgV of [1.12, 1.42, 3.2]) {
+    const Eg = (EgV * F) / RT, ni = Math.sqrt(cn * cp * Math.exp(-Eg)), n1 = ni, p1 = ni, K = tp * n1 + tn * p1;
+    const laws = [
+      // [name, law, p, reference (n, p, e^s, e^{s−a}) → [r, ∂/∂ζ_n, ∂/∂ζ_p, ∂/∂a] in rationals]
+      ['srh', srh, [vol, cn, cp, tp, tn, K], (N, P, es, esa) => {
+        const den = add(add(mul(Q(tp), N), mul(Q(tn), P)), Q(K)), c = mul(Q(vol * 1), mul(Q(cn), Q(cp)));
+        const r = div(mul(c, sub(es, esa)), den);
+        return [r, mul(r, sub(one, div(mul(Q(tp), N), den))), mul(r, sub(one, div(mul(Q(tn), P), den))), div(mul(c, esa), den)];
+      }],
+      ['auger', auger, [vol, cn, cp, Cn, Cp], (N, P, es, esa) => {
+        const c = mul(Q(vol), mul(Q(cn), Q(cp))), fN = mul(Q(Cn), N), fP = mul(Q(Cp), P), f = add(fN, fP), e = mul(c, sub(es, esa));
+        return [mul(f, e), mul(add(f, fN), e), mul(add(f, fP), e), mul(c, mul(f, esa))];
+      }],
+      ['massAction', massAction, [vol * k * cn * cp, 1, 1], (N, P, es, esa) => {
+        const c = Q(vol * k * cn * cp), r = mul(c, sub(es, esa));
+        return [r, r, r, mul(c, esa)];
+      }],
+    ];
+    for (const sign of [-1, 1]) for (const mag of affinities) {
+      const a = sign * mag, s = a - Eg;
+      // depletion n = p; the n side (n = 1e17 cm⁻³, or n = p where that's the larger); the p side
+      const zEq = (s + Math.log(cp / cn)) / 2, zMaj = Math.max(Math.log(fx.perCm3(1e17) / cn), zEq), zMajP = Math.max(Math.log(fx.perCm3(1e17) / cp), s - zEq);
+      for (const [zn, zp] of [[zEq, s - zEq], [zMaj, s - zMaj], [s - zMajP, zMajP]]) {
+        const x = [zn, zp, a], sq = add(Q(zn), Q(zp));
+        const N = mul(Q(cn), exp(Q(zn))), P = mul(Q(cp), exp(Q(zp))), es = exp(sq), esa = exp(sub(sq, Q(a)));
+        // the inputs' own rounding: e^{ζ} moves by |ζ| ulps of its argument, so allow 4 ulps per unit of |ζ_n| + |ζ_p| + |a|
+        const tol = 2.3e-16 * (8 + 4 * (Math.abs(zn) + Math.abs(zp) + Math.abs(a)));
+        for (const [name, law, p, ref] of laws) {
+          const want = ref(N, P, es, esa);
+          if (!want.every((w) => Number.isFinite(toDouble(w)))) continue; // past a double (a > 0 only)
+          const r = law.value(p, x, slope);
+          assert.ok(r * a > 0, `${name} at Eg ${EgV}, ${x}: r·a > 0 (${r})`);
+          Xr.forEach((reg, j) => dual.seed(reg, x[j], j));
+          law.dual(p, Xr, out, t);
+          const got = [[r, ...slope], [...out]];
+          for (const [g, what] of [[got[0], 'value'], [got[1], 'dual']]) for (let i = 0; i < 4; i++) {
+            // (a dual's slope is a product rule's sum and may cancel against den's: held to the rate's scale)
+            const scale = what === 'dual' && i > 0 && Math.abs(toDouble(want[i])) < Math.abs(r) ? Q(r) : want[i];
+            const rel = Math.abs(toDouble(div(sub(Q(g[i]), want[i]), scale)));
+            worst = Math.max(worst, rel / tol);
+            checked++;
+            assert.ok(rel <= (what === 'dual' ? 4 : 1) * tol, `${name} (${what}) at Eg ${EgV} eV, a ${a}, ζ ${zn}, ${zp}: ${['r', '∂/∂ζ_n', '∂/∂ζ_p', '∂/∂a'][i]} ${g[i]} is ${rel.toExponential(2)} off (allowed ${tol.toExponential(1)})`);
+          }
+        }
+      }
+    }
+  }
+  assert.ok(checked > 1500, `${checked} comparisons`);
 });
 test('bulk reactions: kf, srh or auger, one of them; SRH and Auger on a negative and a positive carrier making nothing', () => {
   const base = (r) => ({ ...fx.diode(), bulkReactions: [r] });
@@ -109,6 +174,36 @@ test('a uniform slab decays at SRH\'s rate: stability\'s leading mode and advanc
   near(adaptive('change', 1e-6), rate, 1e-6, 'adaptive, errorScale change, rtol 1e-6');
   near(adaptive('change', 1e-4), rate, 1e-4, 'adaptive, errorScale change, rtol 1e-4');
   assert.ok(Math.abs(adaptive('amount', 1e-6) / rate - 1) > 1e-3, 'the default norm, rtol 1e-6: the background\'s scale');
+});
+
+// The same in a p slab, 1/τ_n to p1/p0: at 1e17 cm⁻³, where the fixture's n0 once cancelled
+// (0.6% off, six times the excess advance follows), and at 1e18, where it was 0. The fixture's
+// equilibrium first, then steady's against it, the leading mode, and advance's decay.
+test('a p slab decays at SRH\'s rate too: the fixture\'s equilibrium, stability\'s leading mode and advance', () => {
+  const tauN = 1e-6, tauP = 2e-6, L = 1e-6, t1 = 2e-6;
+  for (const ND of [fx.perCm3(-1e17), fx.perCm3(-1e18)]) {
+    const { n0, p0, def } = slab({ ND, reactions: [rx.srh({ tauN, tauP })] }), what = `ND ${ND}`;
+    near(n0 * p0, ni2, 4e-16, `${what}: n0 p0 = n_i²`);
+    near(n0 - p0, ND, 4e-16, `${what}: n0 − p0 = N_D`);
+    const rate = (n0 + p0) / (tauP * (n0 + ni) + tauN * (p0 + ni));
+    near(rate, 1 / tauN, 2e-6, `${what}: the closed form is 1/τ_n, to p1/p0`);
+    const m = compile(def), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    near(solution(m, s.state).amounts[0], n0 * L, 1e-10, `${what}: steady's equilibrium is the fixture's`);
+    const st = stability(m, s.state, { modes: 2 });
+    assert.ok(st.ok, st.reason);
+    near(-st.modes[0].lambda.re, rate, 1e-12, `${what}: leading mode vs the closed form`);
+    // advance from an excess 1e-3 of n0, fixed steps, BDF2 extrapolated (Richardson on 200 and 400)
+    const d = n0 * 1e-3, mx = compile(slab({ ND, d, reactions: [rx.srh({ tauN, tauP })] }).def);
+    const seen = (N) => {
+      const a = advance(mx, null, {}, { t1, step: t1 / N, method: 'bdf2' });
+      assert.ok(a.ok, a.reason);
+      return -Math.log((solution(mx, a.state).amounts[0] - n0 * L) / (d * L)) / t1;
+    };
+    const [b200, b400] = [seen(200), seen(400)];
+    near((4 * b400 - b200) / 3, rate, 2e-8, `${what}: BDF2, extrapolated`);
+    near((b200 - rate) / (b400 - rate), 4, 0.02, `${what}: BDF2 converges as h²`);
+  }
 });
 
 test('at equilibrium every recombination\'s rate is 0 to rounding and nothing grows', () => {
@@ -263,6 +358,46 @@ test('the projection at t0 keeps each closed compartment\'s amount, beside a sha
     const total = ['X0', 'X-'].reduce((t, name) => t + ws.amount[mt.layout.stores.find((st) => st.id === `amount@${g}:${mt.spec.speciesIndex.get(name)}`).index], 0);
     near(total / grid.vol[g], Nt, 1e-9, `node ${g}: its trap total`);
   }
+});
+
+// A large reverse jump on the trapped junction: each node's traps keep their total, the contact
+// nodes' too, where φ̂ starts moved with the held levels and the trap's own level with it (from φ̂
+// moved alone, the contact node's trapped state sat e^{85} off and Newton stalled at its level).
+// Every stored amount kept, the charge it moves is the geometric capacitor's, ε·ΔV/L.
+test('a reverse jump on the trapped junction, 0.2 → −2 and −20 V: each node\'s trap total kept, the geometric impulse', () => {
+  const Nt = fx.perCm3(1e10), NA = fx.perCm3(1e16), ND = fx.perCm3(1e16);
+  const mt = compile(trapped(fx.diode({ NA, ND, Va: 0.2 }), { Nt, tauN: 1e-8, tauP: 1e-8, doping: [-NA, ND] })), s = solve(mt, null);
+  assert.ok(s.ok, s.reason);
+  const { grid } = mt.spec, id = (g, name) => mt.layout.stores.find((st) => st.id === `amount@${g}:${mt.spec.speciesIndex.get(name)}`).index;
+  const totals = (state) => {
+    const ws = evaluate(mt, state.u, state.uLo, state.driveSample, workspace(mt));
+    return Array.from({ length: grid.nNodes }, (_, g) => ws.amount[id(g, 'X0')] + ws.amount[id(g, 'X-')]);
+  };
+  const was = totals(s.state);
+  for (const V of [-2, -20]) {
+    const a = advance(mt, { ...s.state, time: 0 }, { V: { left: V } }, { t1: 1e-30, step: 1e-30 });
+    assert.ok(a.ok, `${V} V: ${a.reason}`);
+    totals(a.state).forEach((t, g) => near(t, was[g], 1e-13, `${V} V, node ${g}: its trap total`));
+    const geo = (fx.si.epsr * EPS0 * (V - 0.2)) / 4e-6;
+    near(a.state.impulses[0].terminals.left.charge, geo, 1e-12, `${V} V: the geometric impulse`);
+  }
+});
+
+// A slab under a plate at −5 V, its body grounded through its electrons: from the cold guess the
+// projected start is a deep-depletion solve of its own with no continuation (24 iterations reach
+// about −0.6 V; past −1 V it stalls, or its step matrix goes singular as the holes it keeps
+// underflow), and refuses, saying where to start instead. steady's policy takes the drive cold,
+// and advance continues from its state.
+test('a cold advance under a plate at −5 V: refused with where to start instead, and from solve()\'s state it runs', () => {
+  const { def } = slab({ ND: fx.perCm3(1e16), L: 3e-6, reactions: [rx.srh({ tauN: 1e-7, tauP: 1e-7 })] });
+  def.contacts.right = fx.ohmic(0, ['e-']);
+  const m = compile(def), drive = { V: { left: -5 } };
+  const cold = advance(m, null, drive, { t1: 1e-12 });
+  assert.ok(!cold.ok && /^the Gauss-consistent start: .*\(the cold start is projected in one solve at the drive: start from solve\(\)'s state there instead, or from rest with a ramp\)$/.test(cold.reason), cold.reason);
+  const s = solve(m, null, drive);
+  assert.ok(s.ok, s.reason);
+  const a = advance(m, s.state, drive, { t1: 1e-9 });
+  assert.ok(a.ok, a.reason);
 });
 
 // The long diode (recombination-fixtures' longDiode), its steady current split at the depletion

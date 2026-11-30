@@ -23,23 +23,23 @@
     },
     "resistor: advance adaptive": {
       "ms": 26.65,
-      "factorizations": 63,
-      "solves": 67,
+      "factorizations": 59,
+      "solves": 59,
       "refinementSteps": 0,
-      "applies": 67,
-      "work": 26838,
-      "iterations": 63,
+      "applies": 59,
+      "work": 25134,
+      "iterations": 59,
       "accepted": 19,
       "rejected": 0
     },
     "resistor: advance fixed, 20 steps": {
       "ms": 7.85,
-      "factorizations": 26,
-      "solves": 30,
+      "factorizations": 22,
+      "solves": 22,
       "refinementSteps": 0,
-      "applies": 30,
-      "work": 11076,
-      "iterations": 26,
+      "applies": 22,
+      "work": 9372,
+      "iterations": 22,
       "accepted": 20,
       "rejected": 0
     },
@@ -82,23 +82,23 @@
     },
     "diode 0.3 V: advance adaptive": {
       "ms": 1159.42,
-      "factorizations": 3623,
-      "solves": 4826,
+      "factorizations": 3619,
+      "solves": 4818,
       "refinementSteps": 0,
-      "applies": 4826,
-      "work": 10474093,
-      "iterations": 3623,
-      "accepted": 354,
-      "rejected": 49
+      "applies": 4818,
+      "work": 10462529,
+      "iterations": 3619,
+      "accepted": 353,
+      "rejected": 50
     },
     "diode 0.3 V: advance fixed, 20 steps": {
       "ms": 19.57,
-      "factorizations": 54,
-      "solves": 72,
+      "factorizations": 50,
+      "solves": 64,
       "refinementSteps": 0,
-      "applies": 72,
-      "work": 156114,
-      "iterations": 54,
+      "applies": 64,
+      "work": 144550,
+      "iterations": 50,
       "accepted": 20,
       "rejected": 0
     },
@@ -140,23 +140,23 @@
     },
     "diode −1 V: advance adaptive": {
       "ms": 1171.93,
-      "factorizations": 3573,
-      "solves": 4747,
+      "factorizations": 3581,
+      "solves": 4748,
       "refinementSteps": 0,
-      "applies": 4747,
-      "work": 10329543,
-      "iterations": 3573,
+      "applies": 4748,
+      "work": 10352671,
+      "iterations": 3581,
       "accepted": 344,
-      "rejected": 56
+      "rejected": 58
     },
     "diode −1 V: advance fixed, 20 steps": {
       "ms": 20.18,
-      "factorizations": 47,
-      "solves": 64,
+      "factorizations": 42,
+      "solves": 51,
       "refinementSteps": 0,
-      "applies": 64,
-      "work": 135877,
-      "iterations": 47,
+      "applies": 51,
+      "work": 121422,
+      "iterations": 42,
       "accepted": 20,
       "rejected": 0
     },
@@ -200,23 +200,23 @@
     },
     "open base 0.2 V: advance adaptive": {
       "ms": 1859.42,
-      "factorizations": 3500,
-      "solves": 4635,
+      "factorizations": 3542,
+      "solves": 4689,
       "refinementSteps": 0,
-      "applies": 4635,
-      "work": 15221500,
-      "iterations": 3500,
-      "accepted": 341,
-      "rejected": 55
+      "applies": 4689,
+      "work": 15404158,
+      "iterations": 3542,
+      "accepted": 342,
+      "rejected": 59
     },
     "open base 0.2 V: advance fixed, 20 steps": {
       "ms": 34.56,
-      "factorizations": 37,
-      "solves": 46,
+      "factorizations": 33,
+      "solves": 38,
       "refinementSteps": 0,
-      "applies": 46,
-      "work": 160913,
-      "iterations": 37,
+      "applies": 38,
+      "work": 143517,
+      "iterations": 33,
       "accepted": 20,
       "rejected": 0
     },
@@ -296,7 +296,8 @@
       "applies": 165,
       "work": 10269,
       "arnoldi": 26,
-      "refinements": 4
+      "refinements": 4,
+      "inertia": 7040
     },
     "salt cell 0.1 V: solve cold": {
       "ms": 3.31,
@@ -354,7 +355,8 @@
       "applies": 238,
       "work": 14930,
       "arnoldi": 72,
-      "refinements": 5
+      "refinements": 5,
+      "inertia": 7040
     },
     "isomer film 0.1 V: solve cold": {
       "ms": 3.49,
@@ -412,7 +414,8 @@
       "applies": 231,
       "work": 11584,
       "arnoldi": 72,
-      "refinements": 4
+      "refinements": 4,
+      "inertia": 6816
     },
     "charged well B = 12, 0.2 V: solve cold": {
       "ms": 8.25,
@@ -434,23 +437,23 @@
     },
     "charged well B = 12, 0.2 V: advance adaptive": {
       "ms": 587.11,
-      "factorizations": 1077,
-      "solves": 1438,
+      "factorizations": 1073,
+      "solves": 1430,
       "refinementSteps": 0,
-      "applies": 1438,
-      "work": 2319858,
-      "iterations": 1077,
+      "applies": 1430,
+      "work": 2311242,
+      "iterations": 1073,
       "accepted": 117,
       "rejected": 2
     },
     "charged well B = 12, 0.2 V: advance fixed, 20 steps": {
       "ms": 53.53,
-      "factorizations": 80,
-      "solves": 118,
+      "factorizations": 76,
+      "solves": 110,
       "refinementSteps": 0,
-      "applies": 118,
-      "work": 172320,
-      "iterations": 80,
+      "applies": 110,
+      "work": 163704,
+      "iterations": 76,
       "accepted": 20,
       "rejected": 0
     },
@@ -756,6 +759,17 @@
       "corrector": 85,
       "certifications": 25
     },
+    "ε = 0 salt cell, analytic layers, 0.1 V: stability": {
+      "ms": 28.79,
+      "factorizations": 12,
+      "solves": 150,
+      "refinementSteps": 48,
+      "applies": 219,
+      "work": 27552,
+      "arnoldi": 72,
+      "refinements": 5,
+      "inertia": 11936
+    },
     "isomer film 0.1 V: stability, contour": {
       "ms": 33.61,
       "factorizations": 8,
@@ -765,7 +779,8 @@
       "work": 11584,
       "arnoldi": 72,
       "refinements": 4,
-      "contour": 66
+      "contour": 66,
+      "inertia": 6816
     }
   }
 }

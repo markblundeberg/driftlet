@@ -734,6 +734,14 @@ one when this list is worth it.
   agree with 1.26 to 1e-7, so the bar is far wider than the error. The contour count can't
   separate the resolved axon's pencil from zero at DC, so its rest is undecided there (certified
   stable on 20 nm cells, at contourBudget 16384).
+- **src2 impedance: near a zero of Y, the readings' agreement refuses early.** Held at a voltage, a
+  zero of Y is no singularity of the solve (Z = 1/Y has the pole, and Y is kept). But the check
+  that every reading is one current allows ten times their round-off estimates (from the solve's
+  last correction) plus 1e-2·currentTol of |I|, and both shrink with |Y| while the readings' spread
+  doesn't: the HH axon on 20 nm cells at |Y| ≈ 1.6e-8 A/(V·m²) was refused at a spread of 1.1e-8
+  of the current, inside the 1e-6 that ok promises (the cold HH review's hopfy-1.ndjson). Likely
+  missing from the allowance: the residuals of the rows between two cuts, which pass at rtol
+  1e-13 of their terms (a guess, not yet checked). A refusal, never a wrong Y.
 - **src2 advance: a held current with gates at a tight stepTol.** The axon held at a current has
   its steps refused at stepTol ≤ 1e-12, Newton over 24 iterations on the m gate's row. It runs
   at the default. The harness's decay-vs-advance check is skipped there; held at a voltage it
@@ -741,7 +749,8 @@ one when this list is worth it.
 
 - **src2: the diffuse isotherm's mesh condition at branch's points.** `conditions.js` refuses a
   state below the edge width its layer needs in solve, advance, stability and impedance. Branch's
-  points are certified by steady's Newton, not solve, and aren't checked. Also not yet ported from
+  points are certified by steady's Newton, not solve, and aren't checked (stability's 'stable' at
+  them is: detailed balance now decides only with the storage form convex, src2/storage-inertia.js). Also not yet ported from
   1.x's layer: its crowded (lattice) form (its draw, Frumkin/Levich, and the layer beside a
   conductor's face are built).
 - **src2 advance: small steps on a strictly neutral device.** A step shorter than about 1 ns on
@@ -757,6 +766,19 @@ one when this list is worth it.
   meets it too: the harness's decay is refused at the insertion window's node at t ≈ 2e3 s, its
   tail slow. Its Y(0) is exactly 0, which impedance refuses as unresolved (the test's harness uses
   the transmissive slab).
+- **src2 statistics: what 1.x has that 2.0 doesn't yet.** Custom statistics (a function isn't
+  data), 1.x's insertion pair (2.0's host holds neutral Li⁰ instead), and phase separation
+  (Cahn–Hilliard: a non-convex Redlich–Kister is refused). Also not yet: Debye–Hückel's
+  warnings (an ion left out of κ's sum, a model on ε > 0, a reference-less bath's voltage), a
+  degeneracy warning under Boltzmann, and statistics in a face's diffuse layer.
+- **src2 statistics: a 3e-5 between two routes to a diode's current.** The degenerate n⁺p diode of
+  test2/statistics.test.js against its independent BVP (test2/fixtures/diode_fd.py) differs by a
+  steady 2.4e-5 to 4.7e-5. Both routes converge far below that (grids, tolerances), and it is the
+  same non-degenerate, with recombination a hundredth, and with the junction half as wide. It is
+  held at 1e-4 and not yet attributed. Also, the BVP stops at 0.3 V (solve_bvp's mesh).
+- **The band data's sources.** src2/data.js sets silicon's N_v from its measured n_i (PVEducation,
+  opened). Green, J. Appl. Phys. 67, 2944 (1990), the one paper that would settle N_c, N_v and E_g
+  as a set, wasn't opened (paywalled).
 - **src2 hosts: more of them.** Built: one inserted neutral species on a Frumkin lattice, met
   through a port's reaction (test2/host.test.js). Not yet: several inserted species sharing sites,
   tabulated OCV statistics, g ≤ −4 (two phases), a host's face toward an electrolyte region
@@ -888,6 +910,14 @@ notes), ranked by how much each trips an agent writing its first device:
 
 ## Later
 
+- **1.x's bulk laws below a ≈ −665 RT (src/regions.js; found on 2.0's, 29 Nov 2026).** With a
+  state's inputs (n p e^{−a} = n_i²), `_srhRate` forms n p·(1 − e^{−a}) down to −700, where n p has
+  gone denormal: SRH 1.3e-4 low at −699.9 in silicon and, at a 1.42 eV gap, 10% low at −695 and 0
+  from −698; mass action (`_bulkMassAction`, `bulkRate`) has no deep form, 0 there and NaN at
+  −720 (e^{−a} overflows past −709.8; measured with the formula as bulkRate writes it). 2.0 writes each net rate from its larger one-way rate (constitutive.js). No steady device
+  seen reaches the band (a reverse junction holds a ≈ −25), so only Newton iterates and states
+  with no generation do. Fix in 1.x as 2.0 did if a device turns up
+  (~/.cache/driftlet-claude/2.0/recomb-review-fixes/scratch/law-1x.mjs).
 - **Open from Neon's first review (20 Nov 2026).** (Its first point, the left-to-right sweep, is
   done: the cold start finds its anchors and runs outward, mirror-symmetric by construction;
   Unreleased.) A time step's charge rows assume the step starts
