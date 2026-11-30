@@ -378,3 +378,87 @@ test('a conductor-backed terminal at a held current: its row is paired unfolded,
     if (I) assert.match(st.reason, /the dissipation certificate failed: the dissipation form has 1 where it is zero to within its rounding/, label);
   }
 });
+
+// --- native instabilities, through the shipped gate (the builder's switch and Brusselator were
+// compiled with { records }, so model.native was false and the certificate refused them unseen) ---
+const blinded = (m, s) => stability(m, s.state, { modes: 1, shifts: [-1e7] });
+
+test('Schlögl\'s cubic autocatalysis, native: the middle root grows and its form is indefinite, down to a growth of 1e-2 s⁻¹ beside its fold; a search that misses it is undecided; the outer roots certify', async () => {
+  const { schlogl, schloglRoots } = await import('./instability-fixtures.js');
+  const roots = schloglRoots(1);
+  assert.equal(roots.length, 3);
+  for (const [k, x] of roots.entries()) {
+    const { m, s, at } = schlogl(1, x), st = stability(m, s.state, { modes: 2 }), d = st.diagnostics.dissipation;
+    assert.ok(m.native, 'native');
+    assert.ok(at('X').every((v) => Math.abs(v / x - 1) < 1e-2), `root ${x}: ${at('X')}`);
+    if (k === 1) {
+      assert.equal(st.verdict, 'unstable', st.reason);
+      assert.ok(st.modes[0].lambda.re > 0.5, `${st.modes[0].lambda.re}`);
+      assert.ok(!d.ok && d.negative >= 1, JSON.stringify(d));
+      const blind = blinded(m, s);
+      assert.equal(blind.verdict, 'undecided', blind.reason);
+      assert.match(blind.reason, /the dissipation certificate failed/);
+    } else {
+      assert.equal(st.verdict, 'stable', st.reason);
+      assert.ok(d.ok && st.modes[0].lambda.re <= -d.rate, `root ${x}: ${st.modes[0].lambda.re} against −${d.rate}`);
+    }
+  }
+  // beside the fold where the middle and upper roots merge (b* = (x*³ − 6x*² + 11x*)/6, x* = 2 + 1/√3),
+  // at 1e-4 of the way to b = 1: the middle root grows at about 1.4e-2 s⁻¹ beside rates of 1e4 and up
+  const xs = 2 + 1 / Math.sqrt(3), bs = (xs * xs * xs - 6 * xs * xs + 11 * xs) / 6, b = bs + 1e-4 * (1 - bs);
+  const { m, s } = schlogl(b, schloglRoots(b)[1]), st = stability(m, s.state, { modes: 2 });
+  assert.equal(st.verdict, 'unstable', st.reason);
+  assert.ok(st.modes[0].lambda.re > 5e-3 && st.modes[0].lambda.re < 5e-2, `${st.modes[0].lambda.re}`);
+  assert.equal(st.diagnostics.dissipation.ok, false);
+  assert.equal(blinded(m, s).verdict, 'undecided');
+});
+
+test('a native Hopf, the Brusselator through an intermediate: past b = 1 + a² a complex pair grows, found and never certified; before it the pair decays and the form is still indefinite (sufficient, not necessary)', async () => {
+  const { brusselator } = await import('./instability-fixtures.js');
+  for (const b of [1.9, 2.1]) {
+    const { m, s, at } = brusselator(b), st = stability(m, s.state, { modes: 2 }), d = st.diagnostics.dissipation;
+    assert.ok(m.native && at('X').every((v) => Math.abs(v - 1) < 1e-3), `b ${b}: x ${at('X')}`);
+    const [q] = st.modes, ode = (b - 2) / 2;
+    // the ODE's pair (b − 2)/2 ± i·√(1 − ((b − 2)/2)²), shifted by W's finite speed
+    assert.ok(Math.abs(q.lambda.re - ode) < 0.01 && Math.abs(Math.abs(q.lambda.im) / Math.sqrt(1 - ode * ode) - 1) < 0.01, `b ${b}: ${q.lambda.re} ± ${q.lambda.im}i`);
+    assert.equal(st.verdict, b > 2 ? 'unstable' : 'undecided', st.reason);
+    assert.ok(!d.ok && d.negative >= 1, `b ${b}: ${JSON.stringify(d)}`);
+    assert.equal(blinded(m, s).verdict, 'undecided', `b ${b}`);
+  }
+});
+
+test('an S-shaped NDR behind a load: the thyristor\'s middle leg through R < |r_d| grows; the form is indefinite at every load, so a growth the search can\'t see (R = 0.99|r_d|, by det J\'s sign) is undecided, not stable', () => {
+  const scale = 8, I0 = 0.3;
+  const at = (I) => { const m = compile(thyristor({ scale, drive: { I } })), s = solve(m, null); assert.ok(s.ok, s.reason); return { m, s, V: solution(m, s.state).terminals.left.V }; };
+  const a = at(I0), rd = (at(I0 * 1.001).V - at(I0 * 0.999).V) / (0.002 * I0);
+  assert.ok(rd < -0.1 && rd > -0.2, `r_d ${rd} Ω·m²`);
+  const loaded = (f) => {
+    const R = -rd * f, m = compile(thyristor({ scale, drive: { V: a.V + I0 * R, R } })), base = solve(m, null).state, u = Float64Array.from(base.u);
+    for (let r = 0; r < m.layout.n; r++) { const j = a.m.layout.slotOf.get(m.layout.keys[r]); if (j !== undefined) u[r] = a.s.state.u[j] + a.s.state.uLo[j]; }
+    const s = solve(m, { ...base, u, uLo: new Float64Array(m.layout.n), status: 'start' });
+    assert.ok(s.ok && Math.abs(solution(m, s.state).terminals.left.current / I0 - 1) < 1e-4, `R/|r_d| ${f}: on the leg`);
+    return { m, s, st: stability(m, s.state, { modes: 2 }), sign: detSign(dense(m, evaluate(m, s.state.u, s.state.uLo, s.state.driveSample, workspace(m))).J) };
+  };
+  const [half, near, twice] = [0.5, 0.99, 2].map(loaded);
+  assert.equal(half.st.verdict, 'unstable', half.st.reason);
+  assert.ok(half.st.modes[0].lambda.re > 100 && half.st.modes[0].lambda.im === 0);
+  // one real mode crosses zero at R = |r_d|: det J has the growing side's sign at 0.99, the other at 2
+  assert.equal(near.sign, half.sign);
+  assert.equal(twice.sign, -half.sign);
+  assert.equal(near.st.verdict, 'undecided', near.st.reason);
+  for (const { st } of [half, near, twice]) assert.ok(!st.diagnostics.dissipation.ok && st.diagnostics.dissipation.negative >= 1, JSON.stringify(st.diagnostics.dissipation));
+});
+// the sign of a dense determinant (LU with partial pivoting)
+function detSign(J) {
+  const n = J.length, A = J.map((r) => Float64Array.from(r));
+  let sign = 1;
+  for (let k = 0; k < n; k++) {
+    let p = k;
+    for (let i = k + 1; i < n; i++) if (Math.abs(A[i][k]) > Math.abs(A[p][k])) p = i;
+    if (A[p][k] === 0) return 0;
+    if (p !== k) { [A[p], A[k]] = [A[k], A[p]]; sign = -sign; }
+    if (A[k][k] < 0) sign = -sign;
+    for (let i = k + 1; i < n; i++) { const f = A[i][k] / A[k][k]; if (f) for (let j = k; j < n; j++) A[i][j] -= f * A[k][j]; }
+  }
+  return sign;
+}
