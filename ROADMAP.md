@@ -801,9 +801,18 @@ one when this list is worth it.
   steady 2.4e-5 to 4.7e-5. Both routes converge far below that (grids, tolerances), and it is the
   same non-degenerate, with recombination a hundredth, and with the junction half as wide. It is
   held at 1e-4 and not yet attributed. Also, the BVP stops at 0.3 V (solve_bvp's mesh).
-- **The band data's sources.** src2/data.js sets silicon's N_v from its measured n_i (PVEducation,
-  opened). Green, J. Appl. Phys. 67, 2944 (1990), the one paper that would settle N_c, N_v and E_g
-  as a set, wasn't opened (paywalled).
+- **The band data's sources.** Silicon's N_c, N_v and E_g are now Green, J. Appl. Phys. 67, 2944
+  (1990), opened, with his temperature laws (n_i(300 K) = 1.07e10 cm⁻³; src2/data.js). Not yet
+  opened: the later n_i's, Sproul and Green 1991 (1.00e10) and Altermatt et al. 2003 (9.65e9, known
+  through PVEducation), and Sze for silicon's ε, χ and mobilities, and for Ge and GaAs.
+- **src2 hosts: a battery modeller's notes (the ports review).** A host's insertion is
+  Butler–Volmer in activities, so its exchange current goes as a_Li^α = (θ/(1 − θ))^α·e^{αgθ}: it grows
+  without bound as the host fills (9.95× its θ = 0.5 value at θ = 0.99). DFN's c_s^α(c_max − c_s)^α
+  and Bazant's excluded-site transition state (√(θ(1 − θ)) at α = ½, as the review recalls it, not
+  opened) vanish there instead, 50× apart at θ = 0.99. Both are thermodynamically consistent, and
+  only the kinetics differ. A site-excluding prefactor is the option to add. The port's voltage
+  against the collector is +μ_Li/F, the opposite sign to an OCV against Li/Li⁺ (docs/internals.md
+  "Insertion hosts on the slice" says how to read it).
 - **src2 hosts: more of them.** Built: one inserted neutral species on a Frumkin lattice, met
   through a port's reaction (test2/host.test.js). Not yet: several inserted species sharing sites,
   tabulated OCV statistics, g ≤ −4 (two phases), a host's face toward an electrolyte region

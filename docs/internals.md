@@ -332,9 +332,24 @@ reference shift moves `offset`. A window's end box is kept even where a contact 
 plate's countercharge is in the contact's readback (1.x dropped that box, half a cell short).
 Driven by a current or through a resistance, the port's voltage is an unknown read across the
 window, so layout makes it global. Three or more terminals have no cut readings (impedance reads
-each terminal at its readbacks). test2/ports.test.js holds de Levie's line (whose exact form here
-conducts κ + D·aC: neutrality makes ρ = −aσ, and it diffuses), an independent linearised solve
-with a reaction, and 1.26's ports.
+each terminal at its readbacks). A port held at a current conserves its plates' charge where its
+window blocks (a supercapacitor's electrode): that law takes the port's own row, a border row, its
+current's balance an identity there (operator.js admits a bordered law in the border); a cold
+start's terminal is uncharged. At a voltage jump the window's end box beside a contact that holds
+its ions charges at once, an impulse of a·C·(h/2)·ΔV: O(h), gone as h → 0.
+
+What the pore is: a Donnan pore, the limit where the pore is much narrower than λ_D, its
+countercharge spread through its volume, so the ions' own capacitance F²Σz²c/RT per volume sits in
+series with the double layer; the diffuse layer itself belongs inside the user's C (Gouy–Chapman's
+ε/λ_D is a few F/m², the ions' capacitance hundreds). test2/ports.test.js holds de Levie's line in
+that model: for a z:z salt of equal D at zero charge, Z = coth(γL)/(κγ), γ² = jωaC/(κ + D·aC), exact.
+D·aC enters twice: in γ, the charge density ρ = −aσ diffusing (the layer's excess conducting at bulk
+mobility), and in a Donnan step at the mouth, where the pore's end sits at ψ(0) = −δV/(1 + β),
+β = D·aC/κ = aC/(F²Σz²c/RT), which cancels it from the prefactor. Off zero charge or with unequal D the
+closed form isn't exact, while the code still matches an independent linearised solve there, its
+error second order in h (the ports review's, not in the suite). Where β ≥ 1, at high a and low salt (activated carbon, CDI), the model leaves de Levie's line
+altogether: `solution().ports` reports β per port. The suite has also an independent linearised
+solve with a reaction, and 1.26's ports.
 
 ### Insertion hosts on the slice
 
@@ -348,7 +363,12 @@ takes a grid and c0 for its inserted species. It meets the electrolyte through a
 carrier at the node, Li⁰ at the node. So the port is the electrolyte with its Li reference, and
 its window the host's surface layer. test2/host.test.js holds the finite Warburg forms (coth with
 the collector blocking Li, tanh with it holding Li), the chemical capacitance F²·∂c/∂μ, and a
-galvanostatic charge whose inventory is I·t/F and whose rest voltage reads μ(θ).
+galvanostatic charge whose inventory is I·t/F and whose rest voltage reads μ(θ). How to read that
+voltage: the port's V less the collector's is V_Li⁺ − V_e = +μ_Li/F, rising as the host fills. An
+OCV against Li/Li⁺ is −(μ_Li − μ°_Li,metal)/F, falling with lithiation: E vs Li = −(V_port −
+V_collector) + μ°_Li,metal/F, with μ°_Li,metal the lithium metal's μ in the same gauge (0 where the
+host's μ° is measured against it). A held current's cold start keeps the host's c0, its inventory's
+only way in being the current.
 
 ### Statistics on the slice
 
@@ -376,9 +396,10 @@ A region's `grade` (1.x's spelling) gives a species' μ°, c_ref and D, and the 
 graded c_ref enters Scharfetter–Gummel as its ratio ρ across the segment: −ln ρ in the drift and
 +ln ρ on the right end's activity (statistics.js sgStat's ρ for a Fermi–Dirac species), so a level
 μ̄ still carries exactly nothing. c_ref can be graded only for ideal and Fermi–Dirac species.
-`fixedCharge` may be a profile too. src2/data.js holds the band data: silicon's N_v is set from
-its measured n_i(300 K) = 9.65e9 cm⁻³, since 1.x's (Sze 1981) N_v halved n_i². Its sources, and
-which of them were opened, are in its head comment.
+`fixedCharge` may be a profile too. src2/data.js holds the band data: silicon's N_c, N_v and E_g
+are one set, Green (1990)'s, with his temperature laws, so n_i(300 K) = 1.07e10 cm⁻³; later work,
+not opened, puts it at 1.00e10 and 9.65e9. Its head comment gives each number's source, whether it
+was opened, and how to use another n_i.
 
 ### Transients on the slice
 

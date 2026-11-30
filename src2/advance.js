@@ -157,6 +157,12 @@ function bdf2Ratio(h, last, end, time) {
 // continuation; where it can't, the refusal says what reaches the same drive: steady's policy, or
 // a ramp (a breakpoint at its end) through ordinary steps.
 const COLD_HINT = ' (the cold start is projected in one solve at the drive: start from solve()\'s state there instead, or from rest with a ramp)';
+// (a null start's steps that fail: a cold guess relaxing far faster than the device, or a rest
+// state stepped to its held current; a solve at the drive starts it where the drive holds it)
+const STEPS_HINT = {
+  cold: ' (from a null state, its first steps follow the cold guess\'s relaxation: solve(model, null) at the drive and advance from its state)',
+  rest: ' (from a null state, the device at rest stepped to its held current: solve(model, null) at the drive and advance from its state)',
+};
 const JUMP_HINT = ' (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)';
 
 export function advance(model, state, drive = {}, options = {}) {
@@ -167,6 +173,12 @@ export function advance(model, state, drive = {}, options = {}) {
     lastError: null, lastTime: t0, lastRejection: null, ratioFallbacks: 0, maxFallbackRatio: 0,
   };
   const fail = (reason) => ({ ok: false, reason, diagnostics });
+  // (a null start that fails in its steps: its first instants are the cold guess relaxing, often far
+  // faster than the device, or the rest state stepped to its held current; a solve at the drive
+  // starts it there instead, the ports review's finding 6, the Fe pore at a held current and behind
+  // R. Not where V diverges: that names its cause, and there's no steady state at the drive.)
+  const cold = !state;
+  const stepFail = (reason) => fail(cold && !/ V diverges under its held current/.test(reason) ? `${reason}${STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold']}` : reason);
   const invalid = optionsProblem(opts);
   if (invalid) return fail(invalid);
   const L = model.layout;
@@ -434,6 +446,20 @@ export function advance(model, state, drive = {}, options = {}) {
   // the run-away, not the last steps' collapse: at the Fe cell's −110 A/m² its last 8 steps covered
   // 1e-11 s at −97 V)
   const heldI = model.terminals.map((_, t) => kinds[t] === 'I' && L.terminalSlot[t] >= 0);
+  // the store on a lattice nearest its limit at a state, if within 1e-4 of full or empty: a coverage
+  // (an adsorbate's, a host's Frumkin sites, p[0] its sites) or a lattice or Redlich–Kister model's
+  // (statistics.js: p = [measure, a, kind, m, c_max, …])
+  function saturated(point) {
+    let best = null;
+    for (const st of L.stores) {
+      const p = st.params, a = point.ws.amount[st.index];
+      const theta = st.law.name === 'coverage' ? a / p[0] : st.law.name === 'statistics' && (p[2] === 3 || p[2] === 4) ? a / (p[0] * p[4]) : NaN;
+      if (!Number.isFinite(theta)) continue;
+      const room = Math.min(theta, 1 - theta);
+      if (room < 1e-4 && (!best || room < best.room)) best = { id: st.id, theta, full: theta > 0.5, room };
+    }
+    return best;
+  }
   let trail = [];
   function underflow(reason) {
     if (!heldI.some(Boolean) || trail.length < 8) return reason;
@@ -454,14 +480,18 @@ export function advance(model, state, drive = {}, options = {}) {
       try { steady = solve(model, here, here.controls); } catch (error) { steady = { ok: false, reason: error.message }; }
       if (steady.ok) return reason;
       const name = model.terminals[t].name, V0 = run[0].V[t], V1 = run.at(-1).V[t];
+      // (a lattice at its limit, a host's or an adsorbate's sites full or empty where the current
+      // enters, is the cause rather than a fold of I(V): the ports review's overcharged host)
+      const filled = saturated(old);
       return `${name}'s V diverges under its held current: ${V0.toPrecision(6)} V at t=${run[0].time.toPrecision(3)} → ${V1.toPrecision(6)} V at t=${time}, ` +
-        `not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before), and solve from there finds no steady state (${steady.reason}): past a fold of I(V) a held current drives V ` +
-        `without bound (the step then underflowed: ${reason})`;
+        `not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before), and solve from there finds no steady state (${steady.reason}): ` +
+        (filled ? `the held current has ${filled.full ? 'filled' : 'emptied'} ${filled.id} (θ = ${filled.theta.toPrecision(6)}) faster than it spreads, a lattice at its limit, so V runs away ` : 'past a fold of I(V) a held current drives V without bound ') +
+        `(the step then underflowed: ${reason})`;
     }
     return reason;
   }
   for (let attempts = 0; time < t1; attempts++) {
-    if (attempts >= opts.maxAttempts) return fail(`step budget exhausted at t=${time}${lastRejection()}`);
+    if (attempts >= opts.maxAttempts) return stepFail(`step budget exhausted at t=${time}${lastRejection()}`);
     const limitAbs = edges[edge] ?? t1, limit = limitAbs - origin;
     if (switched) {
       try {
@@ -479,7 +509,7 @@ export function advance(model, state, drive = {}, options = {}) {
     const endTau = proposal >= limit - rounding ? limit : proposal;
     const end = endTau === limit ? limitAbs : origin + endTau;
     const h = endTau - tau, hitEdge = endTau === limit && limitAbs === edges[edge];
-    if (!(h > 0)) return fail(underflow(`step size underflows at t=${time}${lastRejection()}`));
+    if (!(h > 0)) return stepFail(underflow(`step size underflows at t=${time}${lastRejection()}`));
     const haveHistory = method === 'bdf2' && !atBreakpoint && dtLast > 0;
     const useOlder = haveHistory && bdf2Ratio(h, dtLast, endTau, tau) ? older : null;
     let why, error = 0;
@@ -492,7 +522,7 @@ export function advance(model, state, drive = {}, options = {}) {
         currentResolution = eqn.currentResolution;
         if (!fixed) {
           const mid = tau + h / 2;
-          if (!(mid > tau && mid < endTau)) return fail(underflow(`half step underflows at t=${time}${lastRejection()}`));
+          if (!(mid > tau && mid < endTau)) return stepFail(underflow(`half step underflows at t=${time}${lastRejection()}`));
           const h1 = mid - tau, h2 = endTau - mid;
           sampleDrive(middle.V, origin + mid, 'right');
           fine.V.set(candidate.V);
@@ -509,7 +539,7 @@ export function advance(model, state, drive = {}, options = {}) {
       diagnostics.rejected++;
       const problem = why ?? `local error ratio ${error.toPrecision(3)}`;
       diagnostics.lastRejection = problem;
-      if (fixed || h / 2 < opts.minStep) return fail(`the step ending at t=${end}: ${problem}`);
+      if (fixed || h / 2 < opts.minStep) return stepFail(`the step ending at t=${end}: ${problem}`);
       step = h / 2;
       continue;
     }

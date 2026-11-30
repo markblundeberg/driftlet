@@ -723,14 +723,29 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
     if (!(error instanceof RangeError) || !error.message.startsWith('laws: ')) throw error;
     return { ok: false, reason: error.message.slice('laws: '.length), diagnostics: {} };
   }
-  // Each law's target: the amount held from the start, its closed stretches' prescribed amounts
-  // where the start says (a definition's c0), else the starting state's.
+  // Each law's target: the amount held from the start. A law conserves its stretches' inventory (no
+  // held level feeds them: at a held current the current is the only way in), so a cold start's is
+  // their seeds' total (a definition's c0), each store's seed where it has one, its starting amount
+  // where not (a diffuse layer's excess). (Before, an unclosed stretch, one a reaction joins to a
+  // held level, took the start's amount: a host held at I = 0 started at its reaction's zero
+  // affinity against the port's V = 0, θ = 0.5 whatever c0 said, the ports review's finding 1.)
+  // (amounts lists the stretches, then each terminal's charge: a cold start's terminal is uncharged,
+  // 1.x's convention, a floating double layer starting uncharged; a stretch's, its seeds)
+  const seedTotal = new Float64Array(amounts.length);
+  const cold = start.seeded !== undefined; // (coldStart's: a state from a solve or a step carries its amounts)
+  if (cold) {
+    for (const st of L.stores) {
+      if (!(st.row >= 0 && st.row < L.n)) continue;
+      const s = model.facts.stretches.id[st.row];
+      seedTotal[s] += Number.isFinite(st.seed) ? st.seed : ws.amount[st.index];
+    }
+  }
   const targets = start.targets && start.targets.length === laws.length ? Float64Array.from(start.targets)
     : Float64Array.from(laws, (law) => {
       const two = new Float64Array(2);
       for (const [s, a] of amounts.entries()) {
         const w = law.w[s];
-        if (w) addTerm(two, w, Number.isFinite(start.seeded?.[s]) ? start.seeded[s] : a, 0);
+        if (w) addTerm(two, w, cold ? seedTotal[s] : Number.isFinite(start.seeded?.[s]) ? start.seeded[s] : a, 0);
       }
       return two[0] + two[1];
     });

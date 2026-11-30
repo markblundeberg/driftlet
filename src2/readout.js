@@ -1,6 +1,6 @@
 // Readouts of a state, in 1.x's units and node layout: solution(model, state) →
 // { x, region, phi (V), mu: { species: J/mol per node, NaN where absent }, terminals: { name:
-// { V, current, charge } }, supply, amounts, faces, electrodes, resolution, neutralBulk, workspace }. Each is evaluated from the same channels
+// { V, current, charge } }, supply, amounts, faces, electrodes, resolution, neutralBulk, ports, workspace }. Each is evaluated from the same channels
 // and stores as the residual (one assembly at the state). A held level is its hold's drive value
 // (at a terminal driven by a current or through a resistance, its level reads the terminal's V,
 // an unknown: a terminal's V is the drive's where held at a voltage, else that unknown's);
@@ -45,6 +45,10 @@
 // (the layer's), kappa (its least conductivity over its nodes, S/m), onset: kappa/ε (rad/s), where
 // the bulk displacement the ε = 0 model leaves out would set in }. An indicator: impedance answers
 // above it too.
+// ports, each port with a capacitance: { name, beta }, β = aC/(F²Σz²c/RT) (its double layer against
+// its window's ions' capacitance, the largest over its nodes, at its most dilute; D·aC/κ at equal D
+// and zero charge, falling as a charge draws ions in). The Donnan pore is de Levie's line while
+// β ≪ 1 and leaves it as β nears 1 (high a, low salt).
 import { FARADAY, EPS0 } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
@@ -188,8 +192,20 @@ export function solution(model, state) {
     }
     neutralBulk.push({ region: r, name: spec.regions[r].name, epsr: layer.epsr, kappa, onset: kappa / (layer.epsr * EPS0) });
   }
+  // each port with a capacitance: β = aC/(F²Σz²c/RT), its double layer against its window's ions'
+  // own capacitance, the largest over the window's nodes (= D·aC/κ at equal D and zero charge):
+  // where it nears 1 the Donnan pore parts from de Levie's line (the ports review)
+  const ports = (spec.ports ?? []).filter((p) => p.capacitance).map((p) => {
+    let beta = 0;
+    for (const { g } of p.nodes) {
+      let s2 = 0;
+      for (const st of L.stores) if (st.of === 'species' && !st.isotherm && st.box === g && st.measure > 0 && st.charge !== 0) s2 += st.charge * st.charge * (ws.amount[st.index] / st.measure);
+      beta = Math.max(beta, (p.area * p.capacitance.C * model.RT) / (FARADAY * FARADAY * s2));
+    }
+    return { name: p.name, beta };
+  });
   return {
-    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces, electrodes, resolution, neutralBulk,
+    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces, electrodes, resolution, neutralBulk, ports,
     layers: layerReach(model, state.u, state.uLo, Vhat),
     amounts: stateFacts(L, model.facts, ws).amounts.slice(0, model.facts.ns), workspace: ws,
   };

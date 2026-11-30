@@ -168,7 +168,13 @@ export function projectStart(model, x, newton, before, changes) {
     const held = L.stores.filter((st) => rows.has(st.row));
     if ((!stencils.length && !held.length) || chargelessTerminal(model, t)) return;
     keep[ts] = 0;
-    Trows.push({ ts, t, stencils, held, gauge: held.map((st) => rows.get(st.row)), target: x.ws.S[ts] });
+    // (its charge's own scale, the terminal's capacitance at the state, Σ|∂Q/∂input| over its plates,
+    // for a unit of input: an uncharged plate's Q is rounding, and against |Q| alone a jump that kept
+    // a double-layer pore's charge to 1.7e-80 mol/m² was refused, the ports review's finding 5)
+    let capacitance = 0;
+    const sw = (before ?? x).ws;
+    for (const st of L.stores) if (st.terminal === t) for (let k = 0; k < st.inputs.length; k++) capacitance += Math.abs(st.charge * sw.slopes[st.offset + k]);
+    Trows.push({ ts, t, stencils, held, gauge: held.map((st) => rows.get(st.row)), target: x.ws.S[ts], capacitance });
     for (const j of stencils) {
       const f = L.stencils.M[j].form;
       terms.push({ stencil: { scatter: L.stencils.M[j].scatter, form: f }, coefM: j });
@@ -257,13 +263,13 @@ export function projectStart(model, x, newton, before, changes) {
         scale[row] = Math.abs(level) + 1;
         sensitivity[row] = 1;
       }
-      for (const { ts, t, held, gauge, target } of Trows) {
+      for (const { ts, t, held, gauge, target, capacitance } of Trows) {
         if (before) {
           let d = plate[t];
           held.forEach((st, k) => { d += gauge[k] * increment[st.index]; });
           F[ts] = d;
         } else F[ts] = ws.S[ts] - target;
-        scale[ts] = Math.abs(target) + Math.abs(ws.S[ts]);
+        scale[ts] = Math.abs(target) + Math.abs(ws.S[ts]) + capacitance;
         sensitivity[ts] = Math.abs(ws.S[ts]);
       }
       // (a diffuse layer's surface excess may be negative, a depleted ion's: the inventory's

@@ -48,8 +48,9 @@ function deLevieRct(omega, { kappa, a = 1e6, C = 0.2, Rct, L = 1e-5 }) {
 }
 
 test('de Levie\'s line: a blocking porous electrode, the double layer per volume through an ε = 0 pore, against its closed form; de Levie\'s own as its limit', () => {
-  // (in this model ρ = −aσ diffuses too, so the line conducts κ + D·aC: Z = coth(γL)/(κγ),
-  // γ² = jωaC/(κ + D·aC), port-fixtures.js; de Levie's, κ alone, is 2.7e-4 from it here, D·aC/κ)
+  // (the Donnan pore: ρ = −aσ diffuses too, so the line conducts κ + D·aC, and a Donnan step at the
+  // mouth takes (1 + β) back out: Z = coth(γL)/(κγ), γ² = jωaC/(κ + D·aC), port-fixtures.js, exact at
+  // zero charge with equal D; de Levie's, κ alone, is β = D·aC/κ = 2.7e-4 from it here)
   const omegas = [1e2, 1e3, 1e4, 1e5, 1e6];
   const ref = lines('transmission.ndjson')[0];
   // the closed form against the independent solve (fixtures/transmission.py), every ω
@@ -64,6 +65,24 @@ test('de Levie\'s line: a blocking porous electrode, the double layer per volume
   // at 1e7 rad/s the line penetrates 0.6 µm: its error halves the cells and falls by four
   const e1 = rel(Zport(pore(), [1e7]).Z[0], deLevie(1e7)), e2 = rel(Zport(pore({ grid: { hmin: 5e-9, hmax: 5e-9 } }), [1e7]).Z[0], deLevie(1e7));
   assert.ok(e1 / e2 > 3.6 && e1 / e2 < 4.4 && e2 < 1e-5, `second order: ${e1} then ${e2}`);
+});
+
+test('solution().ports: β = aC/(F²Σz²c/RT), the Donnan pore\'s distance from de Levie\'s line, D·aC/κ at equal D', () => {
+  for (const [o, beta] of [[{}, (1e6 * 0.2 * RT) / (F * F * 200)], [{ c: 10, area: 1e7 }, (1e7 * 0.2 * RT) / (F * F * 20)]]) {
+    const m = compile(pore({ V: 0, ...o })), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const [p] = solution(m, s.state).ports;
+    assert.equal(p.name, 'electrode');
+    assert.ok(Math.abs(p.beta / beta - 1) < 1e-9, `β ${p.beta} vs ${beta}`);
+    const kappa = (2 * F * F * 1e-9 * (o.c ?? 100)) / RT;
+    assert.ok(Math.abs(p.beta / ((1e-9 * (o.area ?? 1e6) * 0.2) / kappa) - 1) < 1e-9, 'D·aC/κ');
+  }
+  // charged, the ions crowd in (c± = c·e^{∓ψ}, Σz²c = 2c·cosh ψ at rest): β falls
+  const m = compile(pore({ V: 0.05 })), s = solve(m, null), sol = solution(m, s.state);
+  assert.ok(s.ok && sol.ports[0].beta < (1e6 * 0.2 * RT) / (F * F * 200), `${sol.ports[0].beta}`);
+  // a port without a capacitance has none
+  const fe = compile(pore({ C: 0, extra: [['Fe3+', 3, 10], ['Fe2+', 2, 10]], terminal: 'e-', reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-6, alpha: 0.4 }] }));
+  assert.deepEqual(solution(fe, solve(fe, null).state).ports, []);
 });
 
 test('the same pore reacting (Fe³⁺/Fe²⁺ through the port), against an independent linearised solve; de Levie\'s with R_ct beside C where the couple\'s own diffusion is negligible', () => {
@@ -167,6 +186,70 @@ test('the porous electrode through the probes and every driver; stable at rest; 
   const mir = fe(); mir.contacts = { left: mir.contacts.right, right: {} };
   const rev = fe(); rev.species = [...rev.species].reverse();
   for (const [label, d] of [['mirrored', mir], ['reordered', rev]]) Zport(d, om).Z.forEach((z, k) => assert.ok(rel(z, base[k]) < 1e-10, `${label} at ${om[k]}: ${z} vs ${base[k]}`));
+});
+
+test('a blocking port at a held current: at I = 0 it solves (a cold start uncharged, V at its zeroCharge; a charged state keeps its charge, I·t), at I ≠ 0 no steady state, by name', () => {
+  // (the ports review's finding 3: "operator: invalid or duplicate law row". The port's voltage is
+  // global, a border row, and the law conserving its plates' charge takes that row, the current's,
+  // which the held current makes an identity: the operator took a law's row in the interior only)
+  for (const zeroCharge of [0, 0.25]) {
+    const d = pore({ grid: { hmin: 2e-7, hmax: 2e-7 }, zeroCharge }); delete d.ports[0].V; d.ports[0].I = 0;
+    const m = compile(d), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const t = solution(m, s.state).terminals.electrode;
+    assert.ok(Math.abs(t.charge) < 1e-12 && Math.abs(t.V - zeroCharge) < 1e-9, `zeroCharge ${zeroCharge}: uncharged at V ${t.V}, charge ${t.charge}`);
+    // charged by 1 mA/m² for 10 s, then held at I = 0 from there: the charge I·t stays
+    // (fixed steps: adaptive BDF2 on this pore is the advance helper's, the review's finding 4)
+    const a = advance(m, s.state, { I: { electrode: 1e-3 } }, { t1: 10, step: 0.5 });
+    assert.ok(a.ok, a.reason);
+    const warm = solve(m, a.state, { I: { electrode: 0 } });
+    assert.ok(warm.ok, warm.reason);
+    const w = solution(m, warm.state).terminals.electrode;
+    assert.ok(Math.abs(w.charge / 1e-2 - 1) < 1e-9, `kept ${w.charge} C/m² of I·t = 1e-2`);
+    const charging = solve(m, null, { I: { electrode: 1e-3 } });
+    assert.ok(!charging.ok && /no steady state/.test(charging.reason), charging.reason);
+  }
+});
+
+test('a source step behind R on the double-layer pore: the jump passes no impulse, the port\'s charge continuous, its first current at most ΔV/R', () => {
+  // (the ports review's finding 5: "the jump changes terminal electrode's charge" on a pore at rest,
+  // whose Q is rounding, 1e-67, against which the check measured a change of 1.7e-80: the check's
+  // scale now has the terminal's capacitance in it. Fixed steps: adaptive BDF2 on this pore is the
+  // advance helper's, finding 4)
+  const R = 1, dV = 0.01, d = pore({ grid: { hmin: 2e-7, hmax: 2e-7 }, V: 0 }); d.ports[0].R = R;
+  const m = compile(d), s = solve(m, null);
+  assert.ok(s.ok, s.reason);
+  const Q0 = solution(m, s.state).terminals.electrode.charge;
+  const a = advance(m, s.state, { V: { electrode: dV } }, { t1: 4e-12, step: 1e-12 });
+  assert.ok(a.ok, a.reason);
+  const imp = a.state.impulses?.[0]?.terminals?.electrode?.charge ?? 0;
+  assert.ok(Math.abs(imp) < 1e-15, `no impulse behind R: ${imp}`);
+  const t = solution(m, a.state).terminals.electrode;
+  assert.ok(t.current > 0 && t.current <= dV / R * (1 + 1e-9), `the first current ${t.current} ≤ ΔV/R ${dV / R}`);
+  assert.ok(Math.abs(t.charge - Q0 - t.current * 4e-12) < 1e-3 * Math.abs(t.current * 4e-12) + 1e-20, 'the charge only what the current brought');
+  const b = advance(m, a.state, { V: { electrode: dV } }, { t0: 4e-12, t1: 1e-3, step: 1e-5 });
+  assert.ok(b.ok, b.reason);
+});
+
+test('the Fe pore from a null state: at a held current and behind R a refused cold run says to solve at the drive first, and that start advances', () => {
+  // (the ports review's finding 6: its first instants are the cold guess relaxing, or the rest
+  // state stepped to the current, far faster than the pore; a solve at the drive is the start.
+  // Adaptive steps on this pore are the advance helper's, finding 4: here only the refusal's words)
+  const fe = (o) => { const d = pore({ grid: { hmin: 2e-7, hmax: 2e-7 }, extra: [['Fe3+', 3, 10], ['Fe2+', 2, 10]], terminal: 'e-', reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-6, alpha: 0.4 }] }); delete d.ports[0].V; Object.assign(d.ports[0], o); return d; };
+  for (const [o, step, start] of [[{ I: 1e-3 }, { I: { electrode: 2e-3 } }, 'the device at rest stepped to its held current'], [{ V: 0.02, R: 2 }, { V: { electrode: 0.03 } }, 'the cold guess']]) {
+    const m = compile(fe(o));
+    const cold = advance(m, null, {}, { t1: 1e-3 });
+    if (!cold.ok) assert.match(cold.reason, new RegExp(`${start}.*: solve\\(model, null\\) at the drive and advance from its state\\)$`));
+    const s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const warm = advance(m, s.state, step, { t1: 1e-3 });
+    assert.ok(warm.ok, warm.reason);
+  }
+  // (a supplied state's refusal carries no such hint: it has a start)
+  const m = compile(fe({ V: 0.02 })), s = solve(m, null);
+  const tiny = advance(m, s.state, { V: { electrode: 0.03 } }, { t1: 1e-3, maxAttempts: 2 });
+  assert.equal(tiny.ok, false);
+  assert.doesNotMatch(tiny.reason, /solve\(model, null\)/);
 });
 
 test('ports: their spelling, and what is refused by name', () => {

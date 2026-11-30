@@ -320,7 +320,18 @@ test('two laws: each row replaced by its own law, targets in declaration order',
   assert.equal(report.steps, 0);
   for (let k = 0; k < 6; k++) assert.ok(Math.abs(report.x[k] - want[k]) <= 1e-13 * maxAbs(want), `slot ${k}`);
   assert.deepEqual([report.x[6], report.x[7]], [report.x[3], report.x[1]]);
-  assert.throws(() => compileOperator({ sizes: [1, 1], border: 1, laws: [{ row: 2, form: unit(0) }] }), /law row/);
+  // a bordered law may take a border row (a port's V held at a current: its law on the port's own
+  // row), against the same dense solve; past the physical rows, or a local law there, refused
+  const borderPlan = compileOperator({ sizes: Array(5).fill(1), border: 1, J, laws: [laws[0], { row: 5, form: form([2, 5], [1, -1]) }] });
+  const borderOp = borderPlan.bind({ J: c, laws: lawC });
+  const borderRows = denseOf(6, J, c);
+  borderRows[3] = floats([1.5, 3, 0, 0, -0.7, 0]);
+  borderRows[5] = floats([0, 0, 2.5, 0, 0, -2.5]); // law 1 now in place of the border row
+  const borderWant = denseSolve(borderRows, floats([1, 99, -2, targets[0], 0.5, targets[1]]));
+  const borderReport = borderOp.solve(borderPlan.packRhs(floats([1, 99, -2, 99, 0.5, 3]), targets, zeros(8)), zeros(8));
+  for (let k = 0; k < 6; k++) assert.ok(Math.abs(borderReport.x[k] - borderWant[k]) <= 1e-13 * maxAbs(borderWant), `border law: slot ${k}`);
+  assert.throws(() => compileOperator({ sizes: [1, 1], border: 1, laws: [{ row: 3, form: unit(0) }] }), /law row/);
+  assert.throws(() => compileOperator({ sizes: [1, 1], border: 1, laws: [{ row: 2, local: true, forms: [unit(0)] }] }), /law row/);
   assert.throws(() => compileOperator({ sizes: [1, 1], laws: [{ row: 1, form: unit(0) }, { row: 1, form: unit(1) }] }), /law row/);
   assert.throws(() => op.solve(floats([1, 1, 0, 0, 0, 0, 0, 0]), zeros(8)), /law-pinned row 1/);
 });
