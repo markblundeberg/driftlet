@@ -92,7 +92,8 @@ for (const b of branchCases) {
   cases.push({ name: `branch: ${b.name}`, setup: () => { const m = compile(b.def()); return { m, s: steadyState(m) }; },
     run: ({ m, s }) => branch(m, s, { terminal: b.terminal, to: value(b.to), stability: b.stability ?? false }) });
 }
-// at detailed balance, where stability's 'stable' needs the storage form's inertia (the only case that runs it)
+// an ε = 0 device at detailed balance, where stability's 'stable' needs the storage form's inertia (as on the
+// MOS, salt and isomer cases: their 'inertia' counter)
 cases.push({ name: 'ε = 0 salt cell, analytic layers, 0.1 V: stability', setup: () => { const m = compile(df.saltCell({ V: 0.1 })); return { m, s: steadyState(m) }; }, run: ({ m, s }) => stability(m, s) });
 cases.push({ name: 'isomer film 0.1 V: stability, contour', setup: () => { const m = compile(fx.isomers({ V: 0.1 })); return { m, s: steadyState(m) }; }, run: ({ m, s }) => stability(m, s, { contour: true }) });
 
