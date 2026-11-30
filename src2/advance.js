@@ -18,6 +18,11 @@
 // stepping estimates endpoint error against two half steps in the same time formula. The norm
 // includes storage, potentials and regular terminal currents, with scales rtol, atol (thermal
 // units), amountAtol (mol/m²), currentAtol (A/m²). Rejected trials keep the accepted history.
+// Through a cross-section (a geometry) both floors stay per area: currentAtol times each terminal's
+// cross-section (a contact's A at its end, a port's mean A over its window), amountAtol times A at
+// each store's box, so a microelectrode's step is judged as the planar one's (the 2C review's finding
+// 2: at a = 1e-9 m² the charged well's current came out 9.3e-3 off where planar is 6.7e-4, on the
+// floor of 1e-10 A).
 //
 // What rtol promises (adaptive steps; errorControl 'global', the default): at the time a call
 // returns, not per step, each quantity the norm measures within about rtol of the trajectory's:
@@ -306,7 +311,7 @@ export function advance(model, state, drive = {}, options = {}) {
   // passed a reverse-biased diode's current 12% off as ok, 6.5e-5 A/m² against a 1.16e-4 signal
   // that the readback resolves to 4e-5 of itself: the re-check of the review's fixes,
   // 2.0/advance-recheck. The picovolt step it was aimed at is held by amountFloor below.)
-  const currentAtol = opts.currentAtol;
+  const currentAtol = terminalAreas(model).map((a) => opts.currentAtol * a);
   // (and a signed store on a balance row, a conductor face's charge: at zero charge its rtol·|amount|
   // is no floor, and the hold of the blocking cell at rest was refused on its 1e-25 mol/m² of noise)
   // A signed store's capacity, the amount one RT of its inputs moves: its error is also judged
@@ -409,7 +414,7 @@ export function advance(model, state, drive = {}, options = {}) {
       // already: it takes rtol, not κ·rtol, which only put every step on the floor below)
       const byRtol = Math.max(byChange ? opts.rtol * Math.abs(fine.ws.amount[j] - old.ws.amount[j]) : rtolL * size, kappa * (opts.atol + opts.rtol) * capacity[j]);
       const floor = byChange ? 64 * opts.levelTol * size : 0;
-      const ratio = Math.abs(dStore[j]) / (opts.amountAtol + amountFloor[j] + Math.max(byRtol, floor) || Number.MIN_VALUE);
+      const ratio = Math.abs(dStore[j]) / (opts.amountAtol * model.spec.grid.area[st.box] + amountFloor[j] + Math.max(byRtol, floor) || Number.MIN_VALUE);
       if (ratio > error) { error = ratio; floorLimited = floor > byRtol; }
     }
     for (let k = 0; k < coarseI.length; k++) {
@@ -417,7 +422,7 @@ export function advance(model, state, drive = {}, options = {}) {
       // Differentiating charge amplifies the Gauss solve's round-off by 1/h.
       // Refining in time cannot resolve the part of this gap below that floor.
       const gap = Math.max(0, Math.abs(eqn.current[k] - coarseI[k]) - coarseFloor - eqn.currentFloor);
-      const ratio = gap / (currentAtol + rtolL * size || Number.MIN_VALUE);
+      const ratio = gap / (currentAtol[k] + rtolL * size || Number.MIN_VALUE);
       if (ratio > error) {
         error = ratio;
         currentLimited = true;
@@ -635,4 +640,19 @@ export function advance(model, state, drive = {}, options = {}) {
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time } } }),
     },
   };
+}
+
+// Each terminal's cross-section (m², 1 planar): a contact's A at its end node (where A vanishes there, a
+// sphere's centre, its first segment's), a port's mean over its window (its nodes' ∫A dx over the
+// window's length).
+export function terminalAreas(model) {
+  const { grid, ports = [] } = model.spec;
+  return model.terminals.map((t) => {
+    if (t.name === 'left' || t.name === 'right') {
+      const g = t.name === 'left' ? 0 : grid.nNodes - 1;
+      return grid.area[g] > 0 ? grid.area[g] : grid.segArea[t.name === 'left' ? 0 : grid.nNodes - 2];
+    }
+    const p = ports.find((q) => q.name === t.name);
+    return p ? p.nodes.reduce((q, nd) => q + nd.w, 0) / (p.to - p.from) : 1;
+  });
 }

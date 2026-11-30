@@ -6,9 +6,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
 import { solve, newton } from '../src2/steady.js';
+import { advance } from '../src2/advance.js';
 import { solution } from '../src2/readout.js';
 import { scaledTwin } from './consistency.js';
-import { T298 } from './slice-fixtures.js';
+import { T298, chargedWell } from './slice-fixtures.js';
 import { FARADAY as F, GAS_CONSTANT } from '../src2/constants.js';
 
 const RT = GAS_CONSTANT * T298, AREAS = [1e-12, 1e-6, 1, 1e3];
@@ -37,5 +38,25 @@ test('steady\'s cut identity reads a cut\'s conductance in its flux\'s units: ne
       const s1 = solve(m, r0.state, { V: { left: 0.1, right: 0 } });
       assert.ok(s1.ok && Math.abs(solution(m, s1.state).mu['X+'][mid] / F - 0.1) < 1e-6, `B ${B}, a ${a}: solve`);
     }
+  }
+});
+
+test('advance\'s absolute floors are per area: a jump on the charged well takes the planar steps to the planar current at every cross-section', () => {
+  // (currentAtol 1e-10 A/m² and amountAtol 1e-30 mol/m² were read against totals: at a = 1e-9 m² the
+  // current after a 0.2 → 0.21 V jump came out 9.3e-3 off in 54 steps where planar is 6.7e-4 in 161,
+  // the 2C review's finding 2. Now each is times the terminal's or the store's cross-section)
+  const run = (a) => {
+    const m = compile(scaledTwin(chargedWell(12), a)), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const ad = advance(m, s.state, { V: { right: 0.21 } }, { t1: 1e-6 });
+    assert.ok(ad.ok, ad.reason);
+    return { I: solution(m, ad.state).terminals.right.current / a, steps: ad.diagnostics.accepted };
+  };
+  const base = run(1);
+  for (const a of [1e-12, 1e-6, 1e3]) {
+    const r = run(a);
+    // (the same steps; the currents agree to Newton's resolution along two rounding paths, 2.5e-6,
+    // against the run's own 6.7e-4 from the trajectory at rtol 1e-3)
+    assert.ok(r.steps === base.steps && Math.abs(r.I / base.I - 1) < 1e-5, `a ${a}: ${r.steps} steps to ${r.I} A/m², planar ${base.steps} to ${base.I}`);
   }
 });
