@@ -101,6 +101,27 @@ test('a conductor\'s face: capacitive with zeroCharge, no alignment, no other la
   assert.deepEqual(m.spec.faces.map((f) => f.gaps[1]), [{ dipole: -0.1, C: 0.2 }, { dipole: 0.1, C: 0.2 }], 'its gap: C, dipole −zeroCharge read left to right');
 });
 
+import { normalize } from '../src2/definition.js';
+import { records as featureRecords } from '../src2/features.js';
+test('a conductor\'s face is built from its stack: the metal\'s side from its planes, C and zeroCharge from its gaps (one source, not a copy beside it)', () => {
+  // (before: features read face.C and face.zeroCharge, and the gaps were a description: a dipole of the
+  // wrong sign there failed only the test that read it, the review's plant P4)
+  const VT = (Rg * 298.15) / F, surface = (spec) => featureRecords(spec).flatMap((r) => r.stores).filter((st) => st.id.startsWith('surface@'));
+  const spec = normalize(cellDef(0.01)), base = surface(spec);
+  // σ_M = C·(V_F − zeroCharge − φ_edge): the store's constant −z·zeroCharge/V_T, its slope C·V_T/(z²F)
+  assert.deepEqual(base.map((st) => st.inputs[0].constant), [0.1 / VT, 0.1 / VT], 'z = −1: +zeroCharge/V_T at both faces');
+  assert.deepEqual(base.map((st) => st.params[0]), [(0.2 * VT) / F, (0.2 * VT) / F]);
+  const moved = structuredClone(spec);
+  moved.faces[0].gaps[1] = { ...moved.faces[0].gaps[1], dipole: 0.3, C: 0.5 };
+  moved.faces[1].gaps[0] = { ...moved.faces[1].gaps[0], dipole: 0.05 };
+  const st = surface(moved);
+  near(st[0].inputs[0].constant, -0.3 / VT, 1e-15, 'metal on the left: zeroCharge = −Σ dipole');
+  near(st[0].params[0], (0.5 * VT) / F, 1e-15, 'and C its middle gap\'s');
+  near(st[1].inputs[0].constant, 0.15 / VT, 1e-15, 'metal on the right: zeroCharge = +Σ dipole, an outer gap\'s included');
+  const odd = structuredClone(spec); odd.faces[0].planes[0].charge = 1;
+  assert.throws(() => featureRecords(odd), /no builder for this conductor face's stack/);
+});
+
 import { stability } from '../src2/stability.js';
 const FE = ['Fe3+', 'Fe2+', 'Na+', 'Cl-', 'e-'];
 const feSpecies = () => [{ name: 'Fe3+', z: 3, cRef: 1000 }, { name: 'Fe2+', z: 2, cRef: 1000 }, { name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }, { name: 'e-', z: -1 }];
