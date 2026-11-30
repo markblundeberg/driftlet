@@ -678,7 +678,8 @@ function driveOf(cdef, path) {
 // window of no width is refused, a capacitance or an exchange at a point being a face's). In it, any
 // of:
 // - species links (1.x's P1, P2): 'equilibrium' holds the species' level at each node inside the
-//   window (its x in [from, to]) at the outside's, its supply the held boxes' completed balances; a
+//   window (its x in [from, to]) at the outside's, its supply the held boxes' completed balances
+//   (an edge between two nodes cuts that segment's link to the edge: features.js cutLink); a
 //   conductance { G } (S/m³; charged) or an exchange { k } (mol/(m³·s); neutral) passes
 //   G·RT/(z²F²)·(η_out − η) or k·(η_out − η) per volume, dissipative. The outside's level: z·(V +
 //   offset) for a charged species (offset 0 by default for the terminal species alone, the port's
@@ -729,14 +730,26 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     // each node's share of the window: its box's overlap with it (m per m² of cross-section; with a
     // geometry its volume, ∫A dx over the overlap: by length, 1.x's sphere window held 1.5% too much);
     // and the nodes inside it, x in [from, to], which a held level holds
-    const x0 = grid.x[grid.regionStart[r]], nodes = [], inside = [], tol = 1e-12 * reg.length;
+    const x0 = grid.x[grid.regionStart[r]], nodes = [], inside = [];
     for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
       const lo = g === grid.regionStart[r] ? grid.x[g] : (grid.x[g - 1] + grid.x[g]) / 2;
       const hi = g === grid.regionEnd[r] ? grid.x[g] : (grid.x[g] + grid.x[g + 1]) / 2;
       const a = Math.max(lo, x0 + from), b = Math.min(hi, x0 + to), w = b - a;
       if (w > 0) nodes.push({ g, w: Acs ? Acs.integral(a, b) : w });
-      if (grid.x[g] >= x0 + from - tol && grid.x[g] <= x0 + to + tol) inside.push(g);
     }
+    // A held level's window: its edges, each on a node (within a hundredth of its cell) or between
+    // two, where the held side's link for the species runs to the edge, not to the node past it
+    // (features.js segments: a cut). The nodes held are those inside the edges.
+    const edge = (e, side) => {
+      for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
+        const xl = grid.x[g], xr = grid.x[g + 1], near = 1e-2 * (xr - xl);
+        if (e > xr && g < grid.regionEnd[r] - 1) continue;
+        return e - xl <= near ? { x: xl } : xr - e <= near ? { x: xr } : { x: e, cut: { seg: g, side: side === 'from' ? 'R' : 'L', at: e } };
+      }
+      return { x: e };
+    };
+    const lower = edge(x0 + from, 'from'), upper = edge(x0 + to, 'to'), tol = 1e-12 * reg.length;
+    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) if (grid.x[g] >= lower.x - tol && grid.x[g] <= upper.x + tol) inside.push(g);
     const { drive, V, I, R } = driveOf(pdef, path);
     let terminal = null;
     if (pdef.terminal !== undefined) {
@@ -831,6 +844,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
         }
         out.held = inside;
         need(out.held.length > 0, `${lpath}: the window [${from}, ${to}] holds no grid node for its level; widen it or refine the grid`);
+        out.cuts = [lower.cut, upper.cut].filter(Boolean);
       }
       links[i] = out;
     }

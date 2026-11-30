@@ -39,13 +39,35 @@ test('a well held through a window: the salt\'s line into it and its current aga
     // its current all crosses at the window's edge: the left contact passes it back
     assert.ok(Math.abs(sol.terminals.left.current + I) < 1e-10 * Math.abs(I));
   }
-  // a window whose edge falls between nodes holds from the first node past it: the closed form there
-  const { sol } = solved(well({ a: 6.1e-5, h: 2e-6 }));
-  assert.ok(Math.abs(sol.terminals.well.current / wellClosed({ a: 6.2e-5 }).I - 1) < 2e-4, `edge at 61 µm, held from 62: ${sol.terminals.well.current}`);
   // and the readout: per node of the held window, what it supplies (all at its first node)
   const p = solution(...(() => { const r = solved(well()); return [r.m, r.s.state]; })()).ports[0];
   assert.ok(Math.abs(p.x[0] - 6e-5) < 1e-15, `${p.x[0]}`);
   assert.ok(Math.abs(p.current[0] / wellClosed().I - 1) < 2e-4 && p.current.slice(1).every((v) => Math.abs(v) < 1e-9 * Math.abs(p.current[0])), JSON.stringify(p.current.slice(0, 3)));
+});
+
+test('a held window\'s edge between nodes: the held species\' link runs to the edge, its level there, so the current is second order wherever the edge falls; ideal, under a model, graded, with a flow', () => {
+  // (Snapped to the next node, the window started there: −1.6% at 61 µm on 2 µm cells, −2.9% at
+  // 60.2, −1.3% at 60.2 on 1 µm, first order in h: the review's finding 6.) The closed form at the
+  // stated edge, within the on-node grid error's envelope (1.5e-4 at 2 µm, 3.7e-5 at 1 µm)
+  for (const a of [6.1e-5, 6.02e-5, 5.9e-5, 6.19e-5]) for (const h of [2e-6, 1e-6]) {
+    const I = solved(well({ a, h })).sol.terminals.well.current, e = I / wellClosed({ a }).I - 1;
+    assert.ok(Math.abs(e) < 50e-6 * (h / 1e-6) ** 2, `a ${a}, h ${h}: ${e}`);
+  }
+  // the window's other edge (to), mirrored: the same line
+  const mir = well({ a: 6.1e-5 }); mir.contacts = { left: {}, right: mir.contacts.left }; mir.ports[0].from = 0; mir.ports[0].to = 3.9e-5;
+  assert.ok(Math.abs(solved(mir).sol.terminals.well.current / wellClosed({ a: 6.1e-5 }).I - 1) < 2e-4, 'mirrored');
+  // off the ideal path, against a fine grid with a node at the edge (each 1.5e-2 … 1.7e-2 off before)
+  const variants = {
+    lattice: (d) => { d.materials.water.statistics = [{ type: 'lattice', species: ['Na+', 'Cl-'], cMax: 3000 }]; },
+    'Debye–Hückel': (d) => { d.materials.water.statistics = [{ type: 'debye-huckel', species: ['Na+', 'Cl-'], epsr: 78.3, a: 4e-10 }]; },
+    flow: (d) => { d.regions[0].velocity = -2e-5; },
+    'graded D': (d) => { d.regions[0].grade = { 'Na+': { D: { x: [0, 1e-4], values: [1.334e-9, 0.6e-9] } } }; },
+  };
+  for (const [name, edit] of Object.entries(variants)) {
+    const I = (h) => { const d = well({ a: 6.1e-5, h }); edit(d); return solved(d).sol.terminals.well.current; };
+    const e = I(2e-6) / I(2.5e-7) - 1;
+    assert.ok(Math.abs(e) < 2e-4, `${name}: the cut at 2 µm against 0.25 µm: ${e}`);
+  }
 });
 
 test('a held level at a region\'s last node, an equilibrium link onward: held at both of the link\'s nodes, the link idle (1.x held the next region\'s first node instead); every driver steps it', () => {

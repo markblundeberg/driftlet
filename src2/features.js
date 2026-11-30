@@ -25,7 +25,9 @@
 //     Σ w·λ_species. activities borrows a store's activity input (its ζ) by the store's id, so a
 //     flux or a reaction never rebuilds ζ = η − zφ̂ − μ°/RT: the store builds it, once.
 //   channel = { id, carries: 'species' | 'charge' | 'state', secondLaw, nu: [[key, ν]], support, slot?, law?,
-//               params?, inputs?, work?, group?, bounds? }
+//               params?, inputs?, work?, group?, bounds?, cut? }
+//     cut: { L, R }, a segment's link cut by a held window's edge (cutLink), each end's edge x or
+//       null at its node: probe.js's patch test, whose premise is the nodes' c, skips it;
 //     secondLaw: its kind, declared (a0-face-design.md §4), each with its own check (probe.js
 //       byKind): 'dissipative' (a passive species channel with a law: r·A ≥ 0, zero only at
 //       A = 0; a coupled group's together), 'store' (a charge channel with a law, a displacement:
@@ -213,6 +215,48 @@ function zetaAt(spec, g, i, mat) {
   return affine([[key.eta(g, i), 1], ...(mat.phiFree ? [] : [[key.phi(g), -spec.species[i].z]])], -mat.mu0[i] / spec.RT, [], [[i, -1]]);
 }
 
+// A segment's link for species i cut by a held window's edge (segments, above): Scharfetter–Gummel
+// (ideal, under a model, or with a flow) between the points pL, pR, each the node or the edge (cut.L
+// or cut.R, held there at the held node's level). At a point p, t = (p − x_L)/h: φ̂_p = (1 − t)φ̂_L +
+// t·φ̂_R, μ° and c_ref read there (graded), and a held species' ζ = η_held − zφ̂_p − μ°(p)/RT; a
+// model's other species' ζ, held there too or interpolated between the nodes.
+function cutLink(spec, reg, base, g, i, cut, heldAt, A) {
+  const { grid, species, RT } = spec, z = species[i].z, L = g, R = g + 1, xL = grid.x[L], h = grid.segLength[g];
+  const pt = (side) => {
+    const p = cut[side] ?? (side === 'L' ? grid.x[L] : grid.x[R]), t = (p - xL) / h;
+    return { p, t, mat: gradedAt(base, reg, p), node: side === 'L' ? L : R, cut: cut[side] !== undefined };
+  };
+  const a = pt('L'), b = pt('R'), d = b.p - a.p, mid = gradedAt(base, reg, 0.5 * (a.p + b.p));
+  const phiAt = (q, w) => (base.phiFree ? [] : [[key.phi(L), w * (1 - q.t)], [key.phi(R), w * q.t]]);
+  // ζ_j at a point: its node's (a store's own form), held there, or the nodes' interpolate
+  const zeta = (q, j) => {
+    if (!q.cut) return zetaAt(spec, q.node, j, gradedAt(base, reg, grid.x[q.node]));
+    if (heldAt(g, q === a ? 'L' : 'R', j, q.p)) return affine([[key.eta(q.node, j), 1], ...phiAt(q, -species[j].z)], -q.mat.mu0[j] / RT, [], [[j, -1]]);
+    const zl = zetaAt(spec, L, j, gradedAt(base, reg, grid.x[L])), zr = zetaAt(spec, R, j, gradedAt(base, reg, grid.x[R]));
+    return affine([...zl.terms.map(([k, w]) => [k, w * (1 - q.t)]), ...zr.terms.map(([k, w]) => [k, w * q.t])], (1 - q.t) * zl.constant + q.t * zr.constant, [], [[j, -1]]);
+  };
+  const lnRho = Math.log(b.mat.cRef[i] / a.mat.cRef[i]);
+  // the drift d = z(φ̂_pR − φ̂_pL) + Δ(μ°/RT) − ln ρ
+  const drift = affine(base.phiFree ? [] : [[key.phi(L), z * (a.t - b.t)], [key.phi(R), z * (b.t - a.t)]], (b.mat.mu0[i] - a.mat.mu0[i]) / RT - lnRho);
+  const e = [[key.eta(R, i), 1], [key.eta(L, i), -1]];
+  // (through a cross-section: the cut's length over ∫dx/A, as grid.js's segArea)
+  const scale = !A ? 1 : A.at(a.p) > 0 && A.at(b.p) > 0 ? d / A.resistance(a.p, b.p) : A.at(0.5 * (a.p + b.p));
+  const base0 = { id: `sg@${g}:${i}`, carries: 'species', nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]], support: [[L, h / 2], [R, h / 2]], scale, cut: { L: cut.L ?? null, R: cut.R ?? null } };
+  const k = mid.modelOf?.[i] ?? -1;
+  if (k >= 0) {
+    const md = mid.models[k];
+    return {
+      ...base0, secondLaw: 'dissipative', law: sgStat, params: [mid.D[i] / d, mid.slotOf[i], Math.exp(lnRho), ...modelAt(md, a.mat)],
+      inputs: [...md.species.map((j) => zeta(a, j)), ...md.species.map((j) => zeta(b, j)), affine(e), drift],
+    };
+  }
+  const zR = zeta(b, i);
+  const ends = [zeta(a, i), { ...zR, constant: zR.constant + lnRho }];
+  const flow = reg.velocity !== 0 ? { secondLaw: 'driven', work: { by: 'flow', name: `the flow in ${reg.name}` }, law: sgFlow, params: [(mid.D[i] / d) * a.mat.cRef[i], (reg.velocity * d) / mid.D[i]] }
+    : { secondLaw: 'dissipative', law: sg, params: [(mid.D[i] / d) * a.mat.cRef[i]] };
+  return { ...base0, ...flow, inputs: [...ends, affine(e), drift] };
+}
+
 // A region's segments: a Scharfetter–Gummel flux per mobile species and the displacement. SG's
 // inputs borrow both ends' activities from their stores; its drift d = e + ζ_L − ζ_R is the
 // same borrowing (z·Δφ̂ + Δμ°/RT, the levels cancelling at compile).
@@ -240,6 +284,26 @@ function segments(spec, r) {
     return { id: `segments:${r}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
   }
   const channels = [], reg = regions[r], base = mat;
+  // A held window's edges between two nodes (definition.js portsOf: cuts): on that segment the
+  // held species' link runs from the free node to the edge, at the held level there, φ̂ the
+  // segment's linear interpolate, over the edge's distance d, not h. Snapped to the node past it,
+  // the window's current was first order in h, −1.6% … −2.9% on 2 µm cells (the review's finding
+  // 6); cut, a steady current into the window is second order on any grid. (A Maxwell–Stefan
+  // mixture's and eddy mixing's coupled groups keep the node: their other species aren't held.)
+  const cuts = new Map(); // `${g}:${i}` → { L?: x, R?: x, held: Set of the species held at that cut }
+  for (const p of spec.ports ?? []) {
+    if (p.region !== r) continue;
+    p.links.forEach((l, i) => {
+      for (const c of l?.cuts ?? []) {
+        const k = `${c.seg}:${i}`, e = cuts.get(k) ?? {};
+        e[c.side] = c.at;
+        cuts.set(k, e);
+      }
+    });
+  }
+  // whether species j is held at that cut point too (a model's other species there are, or interpolate)
+  const heldAt = (g, side, j, x) => cuts.get(`${g}:${j}`)?.[side] === x;
+  const A = spec.geometry && spec.geometry.type !== 'planar' ? crossSection(spec.geometry) : null;
   for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
     const h = grid.segLength[g], L = g, R = g + 1, scale = grid.segArea[g]; // (its rates per area, through its effective cross-section)
     // (a graded region: D and ε at the segment's midpoint, μ° and c_ref at its ends)
@@ -266,6 +330,8 @@ function segments(spec, r) {
     species.forEach((sp, i) => {
       if (!mat.present[i] || !(mat.D[i] > 0) || mat.ms) return;
       const e = [[key.eta(R, i), 1], [key.eta(L, i), -1]];
+      const cut = cuts.get(`${g}:${i}`);
+      if (cut) { channels.push(cutLink(spec, reg, base, g, i, cut, heldAt, A)); return; }
       // under a statistics model: Scharfetter–Gummel in μ̄, the excess in its drift (statistics.js)
       // a graded c_ref: its ratio across the segment, ρ = c_ref,R/c_ref,L, in the drift (−ln ρ) and on
       // the right end's activity (+ln ρ), so that both ends' forms agree (c_R = c_L·e^{e − d})

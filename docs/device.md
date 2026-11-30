@@ -937,7 +937,13 @@ ports: [{
 
 The window holds exactly `to − from` of exchange, electrode and capacitance however the grid
 falls: each node whose box reaches into it takes the part of its box inside. A held level
-(`'equilibrium'`) holds the nodes inside the window, so it needs one there. A window of no width
+(`'equilibrium'`) holds the nodes inside the window, so it needs one there. Where an edge falls
+between two nodes, the held species' link from the node outside runs to the edge itself, at the
+held level there, so the current into the window is the same however the nodes fall (second order
+in the grid; a node within a hundredth of a cell of the edge is on it). The storage beside the edge
+is still the nodes' boxes', so a transient there, a source in that cell, and a Maxwell–Stefan
+mixture's or eddy mixing's link (whose other species aren't held) see the edge at the next node: first
+order. A window of no width
 is the node at that point, its whole box (`to` equal to `from`: one merely narrow holds what its width does). Where the window reaches its region's end at a face that
 carries the species in equilibrium, the level is held there through the face: at the next
 region's first node, the same level by the link (the port's flux counts it all). So a node's

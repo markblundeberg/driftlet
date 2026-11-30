@@ -389,7 +389,14 @@ closed form stated beside its device (test2/port-rest-fixtures.js), and to 1.26 
 
 - **A held level** (`'equilibrium'`) holds η at each node inside the window, x in [from, to], at the
   outside's level; it is not an unknown, and its supply, the held box's completed balance, is the
-  port's. A window that reaches a device end node whose contact holds the species is refused by
+  port's. An edge between two nodes cuts that segment's link for the species (features.js cutLink,
+  Scharfetter–Gummel ideal, under a model or with a flow): it runs from the free node to the edge,
+  over that distance d, at the held level there with φ̂ the segment's linear interpolate (and μ°,
+  c_ref read there), so a steady current into the window is second order on any grid (snapped to
+  the next node it was first order, −1.6% … −2.9% on 2 µm cells; test2/port-links.test.js against
+  the well's closed form, and four variants against a fine grid). A node within 1e-2 of a cell of the
+  edge is on it (d ≥ h/100). The boxes beside the edge are the nodes', so storage there, a source in
+  that cell, and a coupled group's link (Maxwell–Stefan, eddy mixing) keep the node: first order. A window that reaches a device end node whose contact holds the species is refused by
   name: the contact's level and the port's would meet one cell apart, so the current would be the
   grid's (the review's well: I·h constant from h = 4 to 0.5 µm, ok, no warning); a window short of
   the contact has its limit, the drop across the gap (test2/port-links.test.js). Where a held
