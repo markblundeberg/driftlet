@@ -970,6 +970,57 @@ newton from no state (it has no cold start), and a driven species channel that m
 (layout's electrical gauge on its affinity; a current source, onto its own terminal's row, is the
 circuit's).
 
+### Carry, regrid and edit on the slice
+
+`src2/carry.js` is 1.x's `set()` as three verbs (the Stage 3 API draft §2.6; D3, D8, D9), its
+contract at its head. A drive's kind is a control of the call: `variant(model, kinds)` compiles the
+definition with a terminal held at V, at I, or at V behind R, once per kind set, held by the family
+of the model it came from. Every verb starts at `atCall(model, state, controls)`: it runs on the
+state's own variant (a state names it by its key; its controls name each terminal's kind, R by
+value), switches where the call names another kind (I on a terminal held at V, R, V on one held at
+I), carrying the state across exactly, and fills each terminal the call doesn't name with the
+state's drive (cold, the definition's: the review's finding 1). `solve(model, s, { I: { left: I0 } })`
+from a state held at V switches the terminal; at the state's own current it returns the state (to
+3e-15 RT, no Newton iteration), and Z at the held current is 1/Y at the held voltage.
+
+`regrid(model, grid)` and `edit(model, patch)` compile new models from the model's own copy of its
+definition (`model.definition`, `model.options`). A regrid's device options replace the definition's
+grid and every region's own grid but those it names in `regions`. An edit's patch is `'/'`-paths by
+name (a region or port by its name, a face by `'A|B'`, an element without a name by its position),
+each value replacing what's there whole; the grid, a terminal's drive and a region's c0 are refused
+as other verbs' jobs (regrid; a control of the call; a cold start).
+
+`carry(model, state)` maps a state of the device model was made from (found through regrid's, edit's
+and the variants' lineage, or `{ from }`):
+
+| What changed | What carry keeps | How |
+| --- | --- | --- |
+| nothing (the same key) | the state itself | returned as it is |
+| a drive's kind (a variant) | everything, exactly; a steady state stays steady | the new terminal's V the old drive's; the switched drive the state's own: I its readout current, V its voltage, a source behind R at V + I·R |
+| the grid | a node's unknowns at its place: region by name, fraction along it; every conserved stretch's amount; a face's, port's and terminal's own unknowns by name | linear between old nodes, copied (both words) at one; then rule 2 and 3 below |
+| a region's length | the same, by fraction | a sealed region keeps its amount (half the concentration at twice the length); an open one its levels |
+| a material constant (ε, D, μ°, statistics) | levels where the stretch is open, amounts where it is sealed | rule 2 and 3 |
+| a contact's kind (a bath ⇄ a plate) | as above, by what the new device conserves | a bath's held edge box counts in what a seal then keeps |
+| a reaction added or removed | each stretch's amount where the new drive conserves it | the new combinations' targets the carried amounts' |
+| a face's structure (a dipole, a capacitance) | levels and amounts as above; φ̂ by Gauss | its own unknowns by name |
+| a species, region or port added or removed; regions reordered or renamed; any unknown with no counterpart | refused, by name | the reason says what carry would have to invent or destroy |
+
+Rule 2: each stretch the new drive conserves gets back the old stores' amounts summed by what their
+rows mean (a region and a species, held boxes included), its levels shifted together, jointly with
+φ̂ at every strictly neutral node held to its box's neutrality (one Newton solve over the stretches,
+φ̂'s diagonal eliminated). Rule 3: the step's own projection onto the algebraic rows
+(step-start.js `projectStart`, before = the carried state, its `levels` option holding an open
+stretch's levels): every box keeps its amount to 128 ulps, every terminal its stored charge. The
+clock is kept; the BDF2 history isn't (warning `carry.restart`), and the status is `'carried'`,
+which impedance, stability and branch refuse: solve from it first.
+
+A state of any other device is refused by every verb and by `solution()`, naming carry; a model's
+key counts a function by its source (two extensions with one law name and parameters but other code
+were one key). test2/carry.test.js holds regrid then solve against cold on five devices (open,
+sealed at ε > 0, sealed and strictly neutral with a port, open with a port, HH gates), each edit
+kind's rule and refusal, the review's between-call paths and a chained session against cold; eleven
+targeted mutations of the carry each fail one of them (~/.cache/driftlet-claude/2.0/carry/mut).
+
 ## From a definition to a solution
 
 - `src/device.js`: `normalizeDevice(def)` validates a plain definition and returns the

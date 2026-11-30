@@ -68,6 +68,8 @@
 // or region's worst node: { kind: 'debye-huckel', record, node, x, lnGamma, kappaA, ionic (mol/m³),
 // severity, text } past |ln γ| ≤ 1 or κa ≤ 1; { kind: 'degenerate', record, node, x, species, ratio
 // (c/c_ref), severity, text } for ideal e⁻ or h⁺ past a quarter of c_ref. Indicators: nothing refuses.
+// A state of one of model's drive variants is read on that variant; one of another device throws,
+// naming carry (carry.js): read through another layout, its unknowns would be misread silently.
 import { FARADAY, EPS0 } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
@@ -77,8 +79,17 @@ import { layerReach, cautions } from './conditions.js';
 import { transportMatrix } from './stefan.js';
 import { gradedAt } from './definition.js';
 import { excessOf, KIND } from './statistics.js';
+import { stateModel, FOREIGN } from './carry.js';
 
 export function solution(model, state) {
+  // (a state of one of model's drive variants is read on its own; one of another device is refused:
+  // read on model, its unknowns would be another layout's, carry.js)
+  // (a failed result has no state: read as one, its undefined was a TypeError, the groundwork review's
+  // finding 3)
+  if (!state || typeof state !== 'object' || !state.u) throw new RangeError(`solution: ${state === undefined || state === null ? `no state (got ${state}): a failed result has none, its reason says why; read the last result that was ok` : 'a state is an object with u and uLo (a solve\'s, an advance\'s or a branch\'s)'}`);
+  const own = stateModel(model, state);
+  if (!own && state.modelKey !== undefined) throw new RangeError(FOREIGN('solution', state.modelKey));
+  model = own ?? model;
   const L = model.layout, { spec } = model, { grid, species } = spec;
   const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
   const ws = evaluate(model, state.u, state.uLo, Vhat, workspace(model));

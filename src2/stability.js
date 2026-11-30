@@ -61,6 +61,7 @@
 // islands, islandRatio and maxExchanges control the shared island/factor policy.
 // traceArnoldi is an internal observation hook around the warmed iteration loop.
 import { told, namedError } from './names.js';
+import { atCall } from './carry.js';
 import { admissible, cautions } from './conditions.js';
 import { compileOperator } from './operator.js';
 import { lawsOf } from './steady.js';
@@ -725,6 +726,10 @@ function removeCopies(x, verified, re, im, error, inner) {
 // (its refusals, warnings and throws in the definition's names: names.js)
 export function stability(model, state, options) {
   try {
+    // (the state's own drive variant: a terminal's kind travels with its state, carry.js)
+    const at = atCall(model, state, {}, null);
+    if (at.reason) return told(model?.spec, refusal(at.reason));
+    ({ model, state } = at);
     const out = stabilityRun(model, state, options);
     // (what the model can't describe at the state it reads: conditions.js cautions)
     const read = state?.u instanceof Float64Array && state.modelKey === model.key;
