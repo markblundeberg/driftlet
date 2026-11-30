@@ -474,8 +474,9 @@ logarithmic mean of its two ends, so it conducts no current (zᵀP = 0), adds D_
 species' diffusivity exactly, and is zero at a level μ̄. Its projected drive is written without the
 cancellation e_i − z_i·q has. Both are under ideal statistics (a statistics model's flow and mixing
 are refused by name). test2/flow.test.js holds the convection–diffusion profile and flux at Pe from
-−40 to 40 on three grids, D + D_mix, a junction's EMF unchanged by mixing (its grid's change
-vanishing at second order), and a front against Ogata–Banks: its centre moving at v and spreading
+−40 to 40 on three grids, D + D_mix, a binary salt's junction EMF unchanged by mixing (its grid's
+change vanishing at second order; a mixture's moves, HCl + KCl from Planck's toward Henderson's,
+0.62 mV, held against an independent BVP), and a front against Ogata–Banks: its centre moving at v and spreading
 as √(2Dt).
 
 ### Light on the slice
