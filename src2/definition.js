@@ -199,7 +199,9 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
     need(alpha >= 0 && alpha <= 1, `${rp}.alpha must be in [0, 1], got ${alpha}`);
     return { k0, alpha, nu };
   });
-  return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'conductor', metal, C, zeroCharge, planes, gaps, dipole: NaN, links, reactions };
+  // (its stack is the one source: features.js reads the metal's side from its planes, C and
+  // zeroCharge from its gaps)
+  return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'conductor', planes, gaps, dipole: NaN, links, reactions };
 }
 
 // A capacitive face between two regions (1.x's { phi: { type: 'capacitive', C } }), each of ε > 0

@@ -14,7 +14,8 @@
 //   3. levels a reaction fixes: a species channel with one participant left unknown takes it at
 //      zero affinity (its compiled affinity, a held participant at its hold's level);
 //   4. closed stretches: one flat level that puts the seeds' total in the stretch (the level its
-//      amount fixes), or, missing a seed, a refusal naming the store;
+//      amount fixes; a floating conductor's face charges seed 0, an uncharged electrode), or,
+//      missing a seed, a refusal naming the store;
 //   5. states (a gate's fraction): its modulating channel's zero at the levels above, within its
 //      bounds (a gate at α/(α + β) of the starting membrane voltage).
 // Flux and displacement slots start at zero; a held level is no slot (its value is the drive's). The policy (the tiers' order, interpolation, the
@@ -156,8 +157,9 @@ export function coldStart(model, Vhat) {
     if (members.every((r) => known[r])) continue;
     // (a diffuse layer's excess, an isotherm's store, is no inventory of its own: nearly 0 at the start)
     const own = stores.filter((st) => st.row >= 0 && st.row < n && members.includes(st.row) && !st.isotherm);
+    // (a signed store, a floating conductor's face charge, seeds any finite amount: 0, uncharged)
     for (const st of own) {
-      if (!(st.seed > 0)) {
+      if (!(st.seed > 0 || (st.law.signed && Number.isFinite(st.seed)))) {
         throw new StartError(`${st.record}: ${st.id} is sealed in (nothing reaches its stretch), so its starting amount must be given (c0)`);
       }
     }

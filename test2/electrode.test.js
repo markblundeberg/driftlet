@@ -2,7 +2,7 @@
 // Butler–Volmer across that face, aimed at 1.x's Fe³⁺/Fe²⁺ thin-layer cell and its fold.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compile, SliceError } from '../src2/compile.js';
+import { compile, SliceError, CompileError } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { solution } from '../src2/readout.js';
 import * as P from '../src2/probe.js';
@@ -28,6 +28,18 @@ test('a conductor: one carrier at a conductivity, one cell, ohmic: V = I·L/σ a
   }
   const Rs = 1e-12, mr = compile(wire({ V: 1e-3, R: Rs })), sr = solve(mr, null);
   near(solution(mr, sr.state).terminals.right.current, 1e-3 / (Rs + L / sigma), 1e-13, 'behind R');
+  // in time (before: every step refused, "singular Schur complement": the projection asked the
+  // terminal, which stores nothing, to keep its storage, 0 = 0): a current step, a cold start, and
+  // a step of the source behind R, each Ohm's law at once
+  const a = advance(m, solve(m, null).state, { I: { right: -2e8 } }, { t1: 1e-6 });
+  assert.ok(a.ok, a.reason);
+  near(solution(m, a.state).terminals.right.V, (-2e8 * L) / sigma, 1e-13, 'a current step');
+  const cold = advance(m, null, { I: { right: 1e9 } }, { t1: 1e-6 });
+  assert.ok(cold.ok, cold.reason);
+  near(solution(m, cold.state).terminals.right.V, (1e9 * L) / sigma, 1e-13, 'a cold start at a held current');
+  const ar = advance(mr, sr.state, { V: { right: 2e-3 } }, { t1: 1e-6 });
+  assert.ok(ar.ok, ar.reason);
+  near(ar.state.terminals.right.current, 2e-3 / (Rs + L / sigma), 1e-13, 'a step behind R');
   for (const mm of [m, mr]) {
     assert.deepEqual(P.derivatives(mm), []);
     assert.deepEqual(P.electricalGauge(mm), []);
@@ -45,6 +57,7 @@ test('a conductor takes no ε, μ°, c0, fixed charge or grid, and its contact h
 });
 
 import { FARADAY as F, GAS_CONSTANT as Rg, EPS0 } from '../src2/constants.js';
+import { evaluate, workspace } from '../src2/assemble.js';
 // Pt | NaCl in water | Pt, each face capacitive: a blocking cell
 const cellDef = (V, { C = 0.2, zc = 0.1, c0 = 1, epsr = 78.4, Lw = 1e-6, T = 298.15, mirrored = false } = {}) => ({
   T, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }, { name: 'e-', z: -1 }],
@@ -100,25 +113,55 @@ test('a conductor\'s face: capacitive with zeroCharge, no alignment, no other la
   assert.deepEqual(m.spec.faces.map((f) => f.gaps[1]), [{ dipole: -0.1, C: 0.2 }, { dipole: 0.1, C: 0.2 }], 'its gap: C, dipole −zeroCharge read left to right');
 });
 
+import { normalize } from '../src2/definition.js';
+import { records as featureRecords } from '../src2/features.js';
+test('a conductor\'s face is built from its stack: the metal\'s side from its planes, C and zeroCharge from its gaps (one source, not a copy beside it)', () => {
+  // (before: features read face.C and face.zeroCharge, and the gaps were a description: a dipole of the
+  // wrong sign there failed only the test that read it, the review's plant P4)
+  const VT = (Rg * 298.15) / F, surface = (spec) => featureRecords(spec).flatMap((r) => r.stores).filter((st) => st.id.startsWith('surface@'));
+  const spec = normalize(cellDef(0.01)), base = surface(spec);
+  // σ_M = C·(V_F − zeroCharge − φ_edge): the store's constant −z·zeroCharge/V_T, its slope C·V_T/(z²F)
+  assert.deepEqual(base.map((st) => st.inputs[0].constant), [0.1 / VT, 0.1 / VT], 'z = −1: +zeroCharge/V_T at both faces');
+  assert.deepEqual(base.map((st) => st.params[0]), [(0.2 * VT) / F, (0.2 * VT) / F]);
+  const moved = structuredClone(spec);
+  moved.faces[0].gaps[1] = { ...moved.faces[0].gaps[1], dipole: 0.3, C: 0.5 };
+  moved.faces[1].gaps[0] = { ...moved.faces[1].gaps[0], dipole: 0.05 };
+  const st = surface(moved);
+  near(st[0].inputs[0].constant, -0.3 / VT, 1e-15, 'metal on the left: zeroCharge = −Σ dipole');
+  near(st[0].params[0], (0.5 * VT) / F, 1e-15, 'and C its middle gap\'s');
+  near(st[1].inputs[0].constant, 0.15 / VT, 1e-15, 'metal on the right: zeroCharge = +Σ dipole, an outer gap\'s included');
+  const odd = structuredClone(spec); odd.faces[0].planes[0].charge = 1;
+  assert.throws(() => featureRecords(odd), /no builder for this conductor face's stack/);
+});
+
 import { stability } from '../src2/stability.js';
 const FE = ['Fe3+', 'Fe2+', 'Na+', 'Cl-', 'e-'];
 // one electrode, the rest made negligible: a 0.1 µm layer, fast diffusion (no concentration drop),
 // 1 M of supporting salt and a Stern C of 1e-4 F/m² (the diffuse layer's drop, a Frumkin shift,
-// ~1e-3 of the current at 0.2 V), the counter electrode's k0 a million times the working one's
-function bvCell(V, { k0 = 1e-4, alpha = 0.4, c = 10, salt = 1000, C = 1e-4, counter = 1e6, D = 1e-7, L = 1e-7, T = 298.15 } = {}) {
-  const face = (k) => ({ phi: { type: 'capacitive', C }, zeroCharge: 0, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: k, alpha }] });
-  const sp = { D, mu0: 0 };
-  return { T, species: feSpecies(),
-    materials: { water: { epsr: 78.4, species: { 'Fe3+': sp, 'Fe2+': sp, 'Na+': sp, 'Cl-': sp } }, Pt: metal() },
-    regions: [{ material: 'Pt', length: 1e-6 }, { material: 'water', length: L, c0: { 'Fe3+': c, 'Fe2+': c, 'Na+': salt, 'Cl-': salt + 5 * c } }, { material: 'Pt', length: 1e-6 }],
+// ~1e-3 of the current at 0.2 V), the counter electrode's k0 a million times the working one's.
+// Its oxidant and reductant at unequal concentrations (30 and 3 mol/m³), so that i0 sees the
+// reaction orders (with them equal, swapping the two exponents left every test here passing: the
+// review's plant P5), and zeroCharge at the Nernst potential, so each face is uncharged at rest.
+function bvCell(V, { k0 = 1e-4, alpha = 0.4, ox = 30, red = 3, salt = 1000, C = 1e-4, counter = 1e6, D = 1e-7, L = 1e-7, T = 298.15, n = 1 } = {}) {
+  const reduced = n === 1 ? 'Fe2+' : 'Fe+', E = ((Rg * T) / (n * F)) * Math.log(ox / red);
+  const face = (k) => ({ phi: { type: 'capacitive', C }, zeroCharge: E, reactions: [{ equation: n === 1 ? 'Fe3+ + e- = Fe2+' : 'Fe3+ + 2 e- = Fe+', k0: k, alpha }] });
+  const sp = { D, mu0: 0 }, species = feSpecies();
+  if (n !== 1) species[1] = { name: 'Fe+', z: 1, cRef: 1000 };
+  return { T, species,
+    materials: { water: { epsr: 78.4, species: { 'Fe3+': sp, [reduced]: sp, 'Na+': sp, 'Cl-': sp } }, Pt: metal() },
+    regions: [{ material: 'Pt', length: 1e-6 }, { material: 'water', length: L, c0: { 'Fe3+': ox, [reduced]: red, 'Na+': salt, 'Cl-': salt + 3 * ox + (3 - n) * red } }, { material: 'Pt', length: 1e-6 }],
     interfaces: [face(k0), face(k0 * counter)], contacts: { left: held({ V }), right: held() }, grid: { hmin: 3e-11, hmax: 2e-9, ratio: 1.15 } };
 }
 
-test('Butler–Volmer\'s closed form: I(η) = i0·(e^{(1−α)fη} − e^{−αfη}), i0 = F·k0·(c_ox/c_ref)^{1−α}(c_red/c_ref)^α, and its Tafel slopes', () => {
-  // (α is 1.x's, the forward (reduction) one: the anodic branch's slope is (1−α)f)
-  const T = 298.15, f = F / (Rg * T), k0 = 1e-4, alpha = 0.4, c = 10, i0 = F * k0 * (c / 1000) ** (1 - alpha) * (c / 1000) ** alpha;
-  const I = (eta) => { const m = compile(bvCell(eta)), s = solve(m, null); assert.ok(s.ok, s.reason); return solution(m, s.state).terminals.left.current; };
-  for (const eta of [-0.2, -0.1, -0.02, 0.02, 0.1, 0.2]) near(I(eta), i0 * (Math.exp((1 - alpha) * f * eta) - Math.exp(-alpha * f * eta)), 2e-3, `η ${eta} V`);
+test('Butler–Volmer\'s closed form: I(η) = i0·(e^{(1−α)nfη} − e^{−αnfη}), i0 = nF·k0·(c_ox/c_ref)^{1−α}(c_red/c_ref)^α, its Tafel slopes, and two electrons', () => {
+  // (α is 1.x's, the forward (reduction) one: the anodic branch's slope is (1−α)nf, an n-electron
+  // step concerted; η is V, each face at its Nernst potential at rest)
+  const T = 298.15, f = F / (Rg * T), k0 = 1e-4, alpha = 0.4;
+  const I = (eta, n = 1) => { const m = compile(bvCell(eta, { n })), s = solve(m, null); assert.ok(s.ok, s.reason); return solution(m, s.state).terminals.left.current; };
+  for (const n of [1, 2]) {
+    const i0 = n * F * k0 * (30 / 1000) ** (1 - alpha) * (3 / 1000) ** alpha;
+    for (const eta of n === 1 ? [-0.2, -0.1, -0.02, 0.02, 0.1, 0.2] : [-0.1, -0.03, 0.03, 0.1]) near(I(eta, n), i0 * (Math.exp((1 - alpha) * n * f * eta) - Math.exp(-alpha * n * f * eta)), 2e-3, `n ${n}, η ${eta} V`);
+  }
   near(Math.log(I(0.2) / I(0.18)) / 0.02, (1 - alpha) * f, 5e-3, 'the anodic Tafel slope (1 − α)f');
   near(Math.log(I(-0.2) / I(-0.18)) / -0.02, -alpha * f, 5e-3, 'the cathodic Tafel slope −αf');
 });
@@ -157,6 +200,43 @@ test('second law on the electrode: Butler–Volmer dissipative (r·A > 0 off A =
   refuses(face({ equation: 'Fe3+ = Fe2+ + Na+', k0: 1 }), /no electron crosses/);
   refuses(face({ equation: 'Fe3+ + e- = Fe2+', k0: 1, alpha: 1.5 }), /alpha must be in \[0, 1\]/);
   refuses(face({ equation: 'Fe3+ + e- = Fe2+', k0: 1, fixed: {} }), /fixed: planned \(A2\)/);
+});
+
+test('the electrode\'s chemical gauge: a reference shift on the reaction\'s null space changes nothing, zeroCharge moving with the electron\'s; off it, or with zeroCharge left behind, it does', () => {
+  // (before: P.chemicalGauge threw on any device with a conductor, reading a conductor's μ°)
+  const def = feSpec({ V: -0.5 }), lam = (o) => def.species.map((sp) => o[sp.name] ?? 0), VT = (Rg * 300) / F;
+  // Fe³⁺ + e⁻ = Fe²⁺: λ_Fe³⁺ + λ_e⁻ − λ_Fe²⁺ = 0
+  const on = lam({ 'Fe3+': 0.3, 'e-': 0.7, 'Fe2+': 1.0, 'Na+': 0.2, 'Cl-': -0.4 });
+  assert.deepEqual(P.chemicalGauge(def, on, { samples: 4 }), []);
+  assert.deepEqual(P.chemicalGauge(cellDef(0.01), [0.2, -0.4, 0.7], { samples: 4 }), [], 'the blocking cell, its carrier moved');
+  assert.ok(P.chemicalGauge(def, lam({ 'e-': 0.7 }), { samples: 2 }).length > 0, 'the electron moved alone: the reaction\'s affinity moves');
+  // at the cell's steady state, the shifted cell at the shifted levels: each face's stored charge the
+  // same when zeroCharge moves by λ_e·V_T/z_e, and not when it's left where it was
+  const A = compile(def), s = solve(A, null), L = A.layout, faces = L.stores.filter((x) => x.id.startsWith('surface@'));
+  const u2 = s.state.u.map((v, j) => v + (L.chem[j] >= 0 ? on[L.chem[j]] : 0)), shifted = P.shiftReferences(def, on);
+  const a = evaluate(A, s.state.u, s.state.uLo, s.state.driveSample, workspace(A));
+  const charge = (d) => { const B = compile(d), b = evaluate(B, u2, s.state.uLo, s.state.driveSample, workspace(B)); return faces.map((x) => b.amount[x.index] / a.amount[x.index] - 1); };
+  assert.ok(shifted.interfaces.every((x, f) => Math.abs(x.zeroCharge - def.interfaces[f].zeroCharge - (0.7 * VT) / -1) < 1e-15), 'zeroCharge moved by λ_e·V_T/z_e');
+  for (const q of charge(shifted)) assert.ok(Math.abs(q) < 1e-12, `with zeroCharge moved: ${q}`);
+  for (const q of charge({ ...shifted, interfaces: def.interfaces })) assert.ok(Math.abs(q) > 0.01, `with zeroCharge left behind, the face's charge moves: ${q}`);
+});
+
+import { butlerVolmer } from '../src2/constitutive.js';
+test('Butler–Volmer far from equilibrium: its exponents summed where an underflow meets an overflow, its rate the true one or ±∞, never NaN or 0 off A = 0', () => {
+  // (before: ζ = −750 underflowed the prefactor, and at a = 1000 met expm1's ∞: NaN; at a = −1000, 0)
+  const p = [1, 0.5, 1], slope = new Float64Array(2);
+  for (const a of [1000, -1000]) {
+    const r = butlerVolmer.value(p, [-750, a], slope);
+    near(r, Math.sign(a) * Math.exp(-250), 1e-12, `a ${a}: the rate e^{−750 ± α·a}`);
+    near(slope[0], r, 1e-15, `a ${a}: ∂r/∂ζ`);
+    near(slope[1], 0.5 * Math.exp(-250), 1e-12, `a ${a}: ∂r/∂a`);
+  }
+  assert.equal(butlerVolmer.value(p, [0, 2000], slope), Infinity, 'beyond a double: +∞');
+  assert.equal(butlerVolmer.value(p, [0, -2000], slope), -Infinity, 'and −∞');
+  assert.equal(butlerVolmer.value(p, [0, 0], slope), 0, 'zero at A = 0');
+  // in range, the product form, bit for bit
+  const x = [0.3, 1.7], pre = Math.exp(0.3), r = butlerVolmer.value(p, x, slope);
+  assert.equal(r, pre * Math.exp(-0.5 * 1.7) * Math.expm1(1.7));
 });
 
 import { impedance } from '../src2/impedance.js';
@@ -198,8 +278,10 @@ test('the Fe cell traced in current: branch locates its fold, the stability mark
   const { m, r, fold } = trace();
   // 1.26.0 on this grid (~/.cache/driftlet-claude/ref-1.26.0, the same protocol): fold I* =
   // −108.1199193304509 A/m² at V* = −1.1221573990658833, back at I0 at V = −2.035692620317808.
-  // This is the test grid's fold: the double layer isn't resolved here, and as hmin shrinks the fold
-  // moves to −96.09, −90.63, −88.74, −88.11 (hmin/16), both codes alike (2.0/electrode/REPORT.md)
+  // This is the test grid's fold, 24% from the continuum's (−87.326 A/m², the refinement test below):
+  // two codes sharing one model agree on one grid, which says nothing of the grid. Refining hmin
+  // alone moves it to −96.09, −90.63, −88.74, −88.11 (hmin/16), both codes alike, toward about −87.8,
+  // the limit of this grid's ratio (1.194): the spacing a Debye length out stays (ratio − 1)·x
   assert.ok(fold.located);
   near(fold.I, -108.1199193304509, 1e-10, 'the fold\'s current');
   assert.ok(Math.abs(fold.V - -1.1221573990658833) < 1e-8, `the fold's voltage ${fold.V}`);
@@ -214,12 +296,62 @@ test('the Fe cell traced in current: branch locates its fold, the stability mark
   const vm = compile(feSpec({ V: fold.V })), sol = solution(vm, solve(vm, null).state), mat = vm.spec.materials[vm.spec.regions[1].material], i = vm.spec.speciesIndex.get('Cl-'), RT = Rg * 300;
   const cl = sol.mu['Cl-'].map((mu, k) => (Number.isFinite(mu) ? mat.cRef[i] * Math.exp((mu + F * sol.phi[k] - mat.mu0[i]) / RT) : 0));
   assert.ok(Math.max(...cl) > 20e3, `the layer's Cl⁻ at ${Math.max(...cl)} mol/m³`);
+  // and its grid says so: the anode's edge cell is wider than its local Debye length
+  const worst = Math.max(...sol.electrodes.map((e) => e.resolution));
+  assert.ok(worst > 1, `solution().electrodes: resolution ${worst}`);
 });
 
-test('the fold converges as the grid refines, 2.0 and 1.26 alike on each (hmin/4)', () => {
+test('at hmin/4 alone, 2.0 and 1.26 agree on the fold grid by grid', () => {
   const { fold } = trace({ gridScale: 0.25 });
   near(fold.I, -90.63487120592005, 1e-10, 'hmin/4: 1.26\'s −90.63487120592005');
   assert.ok(Math.abs(fold.V - -1.130907990085411) < 1e-8, `hmin/4: the fold's V ${fold.V}`);
+});
+
+test('the fold converges to the continuum\'s, −87.326 A/m² at −1.13216 V, as hmin, hmax and the ratio refine together, at second order', () => {
+  // The reference: the continuum problem (PNP, Stern, Butler–Volmer, the three conserved amounts) as
+  // a boundary-value problem, solved by SciPy's adaptive collocation (solve_bvp at tolerance 1e-7,
+  // 1663–1682 nodes of its own mesh; no code or grid shared with driftlet: the electrode review's
+  // febvp_fold.py), held at −1.125, −1.13 and −1.135 V: I = −87.28482149, −87.32229665, −87.31960034
+  // A/m², the fold the parabola through them, −87.32606042 A/m² at −1.13216440 V (stable to 1e-9
+  // over tolerances 1e-5 … 3e-8). Here the same three voltages, held, on grids that halve hmin,
+  // ratio − 1 and hmax at each level: the gap to it falls by ~4 a level (hmin alone stalls near
+  // −87.8: the test above), and the last two levels' Richardson extrapolation lands within 1e-5.
+  const bvp = { pts: [-87.28482149160710, -87.32229665237494, -87.31960033994588], I: -87.32606041866097, V: -1.1321643996081565 };
+  const Vs = [-1.125, -1.13, -1.135], vertex = (I) => {
+    const [[x0, y0], [x1, y1], [x2, y2]] = Vs.map((v, k) => [v, I[k]]), den = (x0 - x1) * (x0 - x2) * (x1 - x2);
+    const a = (x2 * (y1 - y0) + x1 * (y0 - y2) + x0 * (y2 - y1)) / den, b = (x2 * x2 * (y0 - y1) + x1 * x1 * (y2 - y0) + x0 * x0 * (y1 - y2)) / den;
+    const c = y1 - a * x1 * x1 - b * x1;
+    return { V: -b / (2 * a), I: c - (b * b) / (4 * a) };
+  };
+  const levels = [[8, 0.1, 1], [16, 0.05, 2], [32, 0.025, 4], [64, 0.0125, 8]].map(([s, dr, hs]) => {
+    const d = feSpec({ V: -0.95 }); d.grid = { hmin: d.grid.hmin / s, hmax: d.grid.hmax / hs, ratio: 1 + dr };
+    const m = compile(d);
+    let state = null;
+    let resolution;
+    const I = [-0.95, -1.1, ...Vs].map((V) => {
+      const r = solve(m, state, { V: { right: V } }), sol = r.ok && solution(m, r.state);
+      assert.ok(r.ok, `hmin/${s}, ${V} V: ${r.reason}`);
+      state = r.state;
+      if (V === -1.13) resolution = Math.max(...sol.electrodes.map((e) => e.resolution));
+      return sol.terminals.right.current;
+    }).slice(2);
+    return { I, fold: vertex(I), resolution };
+  });
+  // solution().electrodes: each face's edge cell against its local Debye length, an indicator of the
+  // current's grid error (at most 0.8·resolution² in the states checked: here 0.09 … 0.19 of it)
+  levels.forEach((l, k) => {
+    assert.ok(Math.abs(l.I[1] / bvp.pts[1] - 1) <= l.resolution ** 2, `level ${k}: the current's error ${l.I[1] / bvp.pts[1] - 1} against resolution² ${l.resolution ** 2}`);
+    if (k) near(levels[k - 1].resolution / l.resolution, 2, 0.05, `level ${k}: the edge cell halves against the Debye length`);
+  });
+  const gaps = levels.map((l) => l.fold.I - bvp.I);
+  for (let k = 1; k < gaps.length; k++) {
+    const ratio = gaps[k - 1] / gaps[k];
+    assert.ok(ratio > 3.5 && ratio < 4.5, `level ${k}: the gap falls by ${ratio} (second order: 4), ${gaps.join(', ')}`);
+  }
+  levels.at(-1).I.forEach((I, k) => near(I, bvp.pts[k], 2.5e-4, `hmin/64, ratio 1.0125, hmax/8: I at ${Vs[k]} V`));
+  const [a, b] = levels.slice(-2).map((l) => l.fold);
+  near(b.I + (b.I - a.I) / 3, bvp.I, 1e-5, 'the fold\'s I, extrapolated');
+  assert.ok(Math.abs(b.V + (b.V - a.V) / 3 - bvp.V) < 1e-6, `the fold's V, extrapolated: ${b.V + (b.V - a.V) / 3}`);
 });
 
 test('mirror and permutation of the cell: driven at its left electrode, and its species reversed, the same fold', () => {
@@ -256,14 +388,97 @@ test('the cell through every driver at I0 on its stable leg: impedance, advance,
   }
 });
 
-test('a jump beside a conductor\'s face: the metal\'s face node keeps its level (the electrolyte behind it would float), and the cell charges from there', () => {
-  // (before: every amount kept, nothing tied the electrolyte's φ̂ to the contact but the metal's
-  // ohmic link, a rate: a 1 mV jump's projection never converged)
-  const m = compile(cellDef(0.01)), s = solve(m, null);
-  const a = advance(m, s.state, { V: { right: 0.011 } }, { t1: 1e-6 });
-  assert.ok(a.ok, a.reason);
-  for (const imp of a.state.impulses ?? []) for (const x of Object.values(imp.terminals)) assert.equal(x.charge, 0, 'the metal\'s RC (~1e-14 s) is the first steps\', not an impulse');
-  const later = advance(m, a.state, { V: { right: 0.011 } }, { t1: 1e-3 }), steady = solve(m, s.state, { V: { right: 0.011 } });
-  assert.ok(later.ok && steady.ok);
-  near(charges(m, later.state).metalCharge[1], charges(m, steady.state).metalCharge[1], 1e-6, 'charged to the steady plate at 11 mV');
+test('a jump beside a conductor\'s face: each metal moves with its contact (its RC an impulse, the geometric capacitor\'s charge), and the cell charges from there', () => {
+  // (before: the face node kept its level, so the step resolved the metal's RC spike, ΔV/R_metal,
+  // at h ~ 1e-4·RC, where the electrolyte's φ̂ is lost to round-off; Pt at σ = 1e12 was refused)
+  const C = 0.2, epsr = 78.4, Lw = 1e-6, dV = 1e-3;
+  // the ions can't move at the jump: the field steps uniformly across the water, the plates in series
+  const dq = dV / (2 / C + Lw / (epsr * EPS0));
+  for (const sigma of [9.523809523809524e6, 1e12]) {
+    const d = cellDef(0.01); d.materials.Pt = metal(sigma);
+    const m = compile(d), s = solve(m, null);
+    const a = advance(m, s.state, { V: { right: 0.01 + dV } }, { t1: 1e-6 });
+    assert.ok(a.ok, `σ ${sigma}: ${a.reason}`);
+    const imp = a.state.impulses[0].terminals;
+    near(imp.right.charge, dq, 1e-9, `σ ${sigma}: the impulse at the right, ΔV/(2/C + L/ε)`);
+    near(imp.left.charge, -dq, 1e-9, `σ ${sigma}: and its opposite at the left`);
+    const later = advance(m, a.state, { V: { right: 0.01 + dV } }, { t1: 1e-3 }), steady = solve(m, s.state, { V: { right: 0.01 + dV } });
+    assert.ok(later.ok && steady.ok, later.reason ?? steady.reason);
+    near(charges(m, later.state).metalCharge[1], charges(m, steady.state).metalCharge[1], 1e-6, `σ ${sigma}: charged to the steady plate at 11 mV`);
+  }
 });
+
+test('Cottrell\'s transient on a 100 µm cell: a step to 0.6 V across two fast Fe³⁺/Fe²⁺ electrodes, I(t) = F·c·√(D/πt) while √(Dt) ≪ L', () => {
+  // (before: every jump on this cell was refused, 1 mV to 0.6 V: the review's cottrell.mjs). 1 mM of
+  // each, 1 M of salt (no migration), k0 1e2 at both faces: each takes half the step, 0.3 V, ~12 V_T
+  // past its Nernst potential, so its reactant's surface concentration is ~e^{−12}·2c: semi-infinite
+  // diffusion to each face, the counter's mirror of the working one's, until √(Dt) nears L
+  const D = 1e-9, L = 1e-4, c = 1, sp = { D, mu0: 0 };
+  const face = { phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e2, alpha: 0.5 }] };
+  const m = compile({ T: 298.15, species: feSpecies(),
+    materials: { water: { epsr: 78.4, species: { 'Fe3+': sp, 'Fe2+': sp, 'Na+': sp, 'Cl-': sp } }, Pt: metal() },
+    regions: [{ material: 'Pt', length: 1e-6 }, { material: 'water', length: L, c0: { 'Fe3+': c, 'Fe2+': c, 'Na+': 1000, 'Cl-': 1005 } }, { material: 'Pt', length: 1e-6 }],
+    interfaces: [face, face], contacts: { left: held(), right: held() }, grid: { hmin: 5e-11, hmax: 1e-6, ratio: 1.1 } });
+  const rest = solve(m, null);
+  assert.ok(rest.ok, rest.reason);
+  let state = rest.state, t0 = 0;
+  for (const t1 of [1e-3, 1e-2, 1e-1]) {
+    const a = advance(m, state, { V: { left: 0.6 } }, { t0, t1 });
+    assert.ok(a.ok, `to ${t1} s: ${a.reason}`);
+    near(a.state.terminals.left.current, F * c * Math.sqrt(D / (Math.PI * t1)), 5e-3, `I at ${t1} s, Cottrell's`);
+    near(a.state.terminals.right.current, -a.state.terminals.left.current, 1e-6, `at ${t1} s: the counter's, its opposite`);
+    state = a.state; t0 = t1;
+  }
+});
+
+test('refusals beside conductors say what\'s so: a floating electrode starts uncharged, a wire held at both ends has nothing to solve, Y at a held voltage against a held current is 0', () => {
+  // a floating middle electrode, Pt | water | Pt | water | Pt (before: "surface@1 is sealed in … its
+  // starting amount must be given (c0)", which a conductor refuses): it starts uncharged. Blocking,
+  // each compartment keeps its ions, so the middle stays uncharged and the series of two cells at V
+  // is each cell at V/2. Carrying its reaction (a bipolar electrode), no amount of it is conserved
+  // (the outer faces' reactions feed both compartments): it floats to its steady charge, and one
+  // current passes through
+  const one = (V, blocking) => { const d = bvCell(V, { counter: 1, C: 0.2 }); if (blocking) d.interfaces = d.interfaces.map(({ phi, zeroCharge }) => ({ phi, zeroCharge })); return d; };
+  const pair = (V, blocking) => { const d = one(V, blocking); return { ...d, regions: [d.regions[0], d.regions[1], d.regions[2], d.regions[1], d.regions[2]], interfaces: [d.interfaces[0], d.interfaces[0], d.interfaces[0], d.interfaces[0]] }; };
+  for (const blocking of [true, false]) {
+    const m2 = compile(pair(0.2, blocking)), s2 = solve(m2, null);
+    assert.ok(s2.ok, `blocking ${blocking}: ${s2.reason}`);
+    const q2 = charges(m2, s2.state).metalCharge, sol = solution(m2, s2.state);
+    near(sol.terminals.right.current, -sol.terminals.left.current, 1e-9, `blocking ${blocking}: one current through`);
+    if (!blocking) { assert.ok(Math.abs(sol.terminals.left.current) > 1e-3, `the bipolar electrode passes ${sol.terminals.left.current} A/m²`); continue; }
+    const m1 = compile(one(0.1, true)), s1 = solve(m1, null), q1 = charges(m1, s1.state).metalCharge;
+    assert.ok(Math.abs(q2[0] + q2[3]) <= 1e-10 * Math.abs(q2[0]), `the outer plates sum to ${q2[0] + q2[3]} of ${q2[0]}`);
+    assert.ok(Math.abs(q2[1] + q2[2]) <= 1e-10 * Math.abs(q2[1]), `the middle electrode's net charge ${q2[1] + q2[2]}`);
+    near(q2[0], q1[0], 1e-6, 'the outer plate, the half cell\'s');
+    near(q2[1], q1[1], 1e-6, 'the middle\'s left face, the half cell\'s right one');
+  }
+  // a wire held at a voltage at both ends (before: every driver threw "operator: invalid layout")
+  assert.throws(() => compile(wire({ V: 1e-3 })), (e) => e instanceof CompileError && /nothing to solve: every unknown is held by a contact \(a conductor between two contacts held at a voltage carries its ohmic current/.test(e.message));
+  // Y at the held voltage of a cell whose other terminal holds its current is 0 by Kirchhoff (before:
+  // each point refused as "isn't resolved" or "reads exactly 0")
+  const m = compile(feSpec({ I: 0 })), s = solve(m, null), z = impedance(m, s.state, { terminals: ['left'], omegas: [0, 1] });
+  assert.equal(z.ok, false);
+  assert.match(z.reason, /terminal left is held at a voltage and every other terminal holds its current, so by Kirchhoff no current can change: Y there is 0/);
+});
+
+test('a held current into the blocking cell: the plate takes I·t, and once the electrolyte has relaxed the voltage climbs at I/C, the plates and diffuse layers in series', () => {
+  // (before: its rest, the steady solve at I = 0, was singular, the law on the right plate's charge
+  // taking the metal's face row, which the terminal's row folds in; and the first step was 9.5e-33 s,
+  // from the folded face charge's ~0. Refused on all 15 of the review's variants)
+  const C = 0.2, c0 = 1, epsr = 78.4, I = 1, T = 298.15, RT = Rg * T;
+  const d = cellDef(0); d.contacts.right = held({ I: 0 }); delete d.contacts.right.V;
+  const m = compile(d), rest = advance(m, null, { I: { right: 0 } }, { t0: 0, t1: 0 });
+  assert.ok(rest.ok, rest.reason);
+  const lambda = Math.sqrt((epsr * EPS0 * RT) / (2 * F * F * c0)), Cs = 1 / (2 / C + (2 * lambda) / (epsr * EPS0));
+  const at = [];
+  let state = rest.state, t0 = 0;
+  for (const t1 of [2e-5, 1e-4]) {
+    const a = advance(m, state, { I: { right: I } }, { t0, t1 });
+    assert.ok(a.ok, `to ${t1} s: ${a.reason}`);
+    near(charges(m, a.state).metalCharge[1], I * t1, 1e-9, `the right plate at ${t1} s, I·t`);
+    at.push(solution(m, a.state).terminals.right.V);
+    state = a.state; t0 = t1;
+  }
+  near((at[1] - at[0]) / 8e-5, I / Cs, 0.01, 'dV/dt, I over the series capacitance');
+});
+
