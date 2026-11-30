@@ -790,6 +790,14 @@ one when this list is worth it.
 - **The band data's sources.** src2/data.js sets silicon's N_v from its measured n_i (PVEducation,
   opened). Green, J. Appl. Phys. 67, 2944 (1990), the one paper that would settle N_c, N_v and E_g
   as a set, wasn't opened (paywalled).
+- **src2 hosts: a battery modeller's notes (the ports review).** A host's insertion is
+  Butler–Volmer in activities, so its exchange current goes as a_Li^α = (θ/(1 − θ))^α·e^{αgθ}: it grows
+  without bound as the host fills (9.95× its θ = 0.5 value at θ = 0.99). DFN's c_s^α(c_max − c_s)^α
+  and Bazant's excluded-site transition state (√(θ(1 − θ)) at α = ½, as the review recalls it, not
+  opened) vanish there instead, 50× apart at θ = 0.99. Both are thermodynamically consistent, and
+  only the kinetics differ. A site-excluding prefactor is the option to add. The port's voltage
+  against the collector is +μ_Li/F, the opposite sign to an OCV against Li/Li⁺ (docs/internals.md
+  "Insertion hosts on the slice" says how to read it).
 - **src2 hosts: more of them.** Built: one inserted neutral species on a Frumkin lattice, met
   through a port's reaction (test2/host.test.js). Not yet: several inserted species sharing sites,
   tabulated OCV statistics, g ≤ −4 (two phases), a host's face toward an electrolyte region

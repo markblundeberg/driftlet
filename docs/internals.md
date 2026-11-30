@@ -326,7 +326,12 @@ takes a grid and c0 for its inserted species. It meets the electrolyte through a
 carrier at the node, Li⁰ at the node. So the port is the electrolyte with its Li reference, and
 its window the host's surface layer. test2/host.test.js holds the finite Warburg forms (coth with
 the collector blocking Li, tanh with it holding Li), the chemical capacitance F²·∂c/∂μ, and a
-galvanostatic charge whose inventory is I·t/F and whose rest voltage reads μ(θ).
+galvanostatic charge whose inventory is I·t/F and whose rest voltage reads μ(θ). How to read that
+voltage: the port's V less the collector's is V_Li⁺ − V_e = +μ_Li/F, rising as the host fills. An
+OCV against Li/Li⁺ is −(μ_Li − μ°_Li,metal)/F, falling with lithiation: E vs Li = −(V_port −
+V_collector) + μ°_Li,metal/F, with μ°_Li,metal the lithium metal's μ in the same gauge (0 where the
+host's μ° is measured against it). A held current's cold start keeps the host's c0, its inventory's
+only way in being the current.
 
 ### Statistics on the slice
 
