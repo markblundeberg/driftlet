@@ -36,12 +36,15 @@
 // (65 at 1e-6 under 'local'); the stated factor is 3. It costs 1.0–4× the factorizations of
 // 'local' at one rtol (2.4× in total at 1e-3, 3.1× at 1e-4), so the default rtol is 1e-3: at
 // 1.4× the old default's work (rtol 1e-4, 'local'), whose worst was 14 times its rtol, 1.4e-3.
-// What it doesn't cover: a terminal current read where it is a small difference of large fluxes.
-// A reverse diode's contact early in a transient (1e-10 s after a −1 → −1.1 V step) reads its
-// majority carriers' drift and diffusion cancelling, so it inherits the potentials' error times
-// their conductance: 7% off at rtol 1e-4, its state within 9e-7 RT of a tight run's, its
-// currentResolution 0.4%. (Reading it at its cut of least conductance, as steady does, is the
-// fix: ROADMAP.) And a small signal on a large background, below.
+// What it doesn't cover: a terminal current set by a potential drop far below the potentials'
+// tolerance. A reverse diode 1e-10 s after a −1 → −1.1 V step recharges its depletion layer through
+// its neutral p side, where the majority level drops 1.5e-7 RT. The state's error there (1e-8 RT,
+// well within its promise) is 6.5% of that drop, and the current came out 7% off at rtol 1e-4; the
+// step's current check doesn't see it, since it subtracts the contact's Gauss-ledger floor (0.45% of
+// that current). Where it is read makes no difference: at a converged step the current at the cut of
+// least conductance (as steady reads it) and at the contact agree to 1e-12, by conservation, here
+// and on three other devices (2.0/advance-current-cut; ROADMAP). And a small signal on a large
+// background, below.
 // errorScale says what a stored amount's error is measured against: 'amount' (the default), rtol
 // of the amount itself; 'change', rtol of its change over each step (rtol itself, not κ·rtol:
 // summed over the steps it is rtol of the amount's change over the run), the norm for a small signal

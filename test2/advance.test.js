@@ -621,3 +621,17 @@ test('a double-layer pore stepped 10 mV: advance runs, its charge within 3·rtol
   const m = compile(fe), a = advance(m, null, { V: { electrode: 0.02 } }, { t1: 1e-2 });
   assert.ok(a.ok, a.reason);
 });
+
+// A limit, written down (advance.js's head, ROADMAP): a current set by a potential drop far below the
+// potentials' tolerance. The diode's reverse step, 1e-10 s on: its current is the depletion layer's
+// recharge through the neutral p side, whose majority level drops 1.5e-7 RT; the state's error there
+// (1e-8 RT, within its promise) is 6.5% of it. The truth here: steps capped at 1e-13 s, and at
+// 5e-14 s to show it settled.
+test('a limit: the reverse diode\'s current 1e-10 s after its step, set by a drop far below the potentials\' tolerance, is off by more than rtol', () => {
+  const m = compile(diode({ Va: -1 })), s = solve(m, null), c = { V: { left: -1.1 } }, t1 = 1e-7 * Math.pow(2, -10);
+  assert.ok(s.ok, s.reason);
+  const current = (o) => at(m, { ...s.state, time: 0 }, c, { t1, rtol: 1e-4, ...o }).terminals.left.current;
+  const [capped, finer, run] = [current({ maxStep: 1e-13 }), current({ maxStep: 5e-14 }), current({})];
+  near(capped, finer, 3e-3 * Math.abs(finer), 'the capped runs settled');
+  assert.ok(Math.abs(run / finer - 1) > 0.03, `the limit still holds (${run} against ${finer}): when it lifts, flip this into a test of the promise`);
+});
