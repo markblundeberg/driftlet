@@ -63,8 +63,14 @@ export function workspace(model) {
 export const EVALUATED = ['Fhi', 'Flo', 'Fall', 'Sall', 'scaleAll', 'Q', 'rowJ', 'rowJr', 'slopes', 'coefJ', 'coefM', 'coefJr', 'coefMr', 'coefMq',
   'coefJV', 'coefMV', 'coefJrV', 'coefMrV', 'coefMqV', 'rate', 'amount'];
 
+// Work counters, as operator.js's operatorWork: whole assemblies (evaluate) and constitutive
+// passes (evaluateLaws, each evaluate's included). Deterministic; never read to decide anything.
+export const assemblyWork = { evaluations: 0, laws: 0 };
+export const resetAssemblyWork = () => { assemblyWork.evaluations = 0; assemblyWork.laws = 0; };
+
 // The physical inputs and the constitutive evaluations alone (no scatter): rates and amounts.
 export function evaluateLaws(model, u, uLo, Vhat, ws) {
+  assemblyWork.laws++;
   const { channels, stores } = model.layout, { acc, slopes, slope, rate, amount } = ws;
   for (const c of channels) {
     if (!c.law) continue;
@@ -93,6 +99,7 @@ function scatter(ws, r, w, v, lo = 0) {
 export function evaluate(model, u, uLo, Vhat, ws) {
   const L = model.layout, { channels, stores, holds, ties, chargeBox, chargeReadbacks, stencils } = L;
   const { Fhi, Flo, Fall, Sall, scaleAll, rate, amount, Q } = ws;
+  assemblyWork.evaluations++;
   evaluateLaws(model, u, uLo, Vhat, ws);
   Fhi.fill(0); Flo.fill(0); Sall.fill(0); scaleAll.fill(0); Q.fill(0);
   for (const c of channels) {
