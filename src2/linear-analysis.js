@@ -23,8 +23,13 @@ import { ladders, countFactor } from './ladders.js';
 // holds as strongly as ratio·(its weakest internal channel) is an island. Its pin is its row of
 // strongest channels. A channel's strength is its conductance |∂rate/∂affinity| (an ideal link's
 // is infinite, and a piece joined by ideal links alone is no island: nothing large cancels in it).
+// (its four row arrays are the layout's scratch, made once: islandsOf runs at each evaluation of
+// branch's corrector and each island-mode Newton iteration)
+const islandScratch = new WeakMap();
 export function islandsOf(L, ws, lawRows, ratio) {
   const n = L.n;
+  let scratch = islandScratch.get(L);
+  if (!scratch) islandScratch.set(L, (scratch = { group: new Int32Array(n), piece: new Int32Array(n), gmax: new Float64Array(n), around: new Float64Array(n) }));
   function conductance(c) {
     if (c.slot >= 0) return Infinity;
     if (c.affinity) return Math.abs(ws.slopes[c.offset + c.affinity.input]);
@@ -36,13 +41,14 @@ export function islandsOf(L, ws, lawRows, ratio) {
   }
   const find = (parent, a) => { while (parent[a] !== a) a = parent[a] = parent[parent[a]]; return a; };
   const internal = L.channels.filter((c) => c.carries === 'species' && c.rows.length >= 2 && c.readback.length === 0 && conductance(c) > 0).map((c) => ({ c, g: conductance(c) }));
-  const group = Int32Array.from({ length: n }, (_, k) => k), piece = Int32Array.from({ length: n }, (_, k) => k);
+  const { group, piece, gmax, around } = scratch;
+  for (let k = 0; k < n; k++) { group[k] = k; piece[k] = k; }
+  gmax.fill(0); around.fill(0);
   for (const { c } of internal) for (let j = 1; j < c.rows.length; j++) group[find(group, c.rows[j])] = find(group, c.rows[0]);
-  const gmax = new Float64Array(n);
   for (const { c, g } of internal) { const r = find(group, c.rows[0]); if (g < Infinity && g > gmax[r]) gmax[r] = g; }
   const strong = internal.filter(({ c, g }) => g >= ratio * gmax[find(group, c.rows[0])]);
   for (const { c } of strong) for (let j = 1; j < c.rows.length; j++) piece[find(piece, c.rows[j])] = find(piece, c.rows[0]);
-  const members = new Map(), weakest = new Map(), around = new Float64Array(n);
+  const members = new Map(), weakest = new Map();
   for (let r = 0; r < n; r++) {
     if (L.rowKind[r] !== 'balance') continue;
     const p = find(piece, r);

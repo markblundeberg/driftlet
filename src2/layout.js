@@ -5,7 +5,9 @@
 // balance, φ̂'s its Gauss row or, held neutral, the box's charge, any other slot's the row its
 // owner writes), and compiles each channel, store, hold and tie into indexed inputs. It also emits
 // the operator's stencils from the same compiled terms the assembler evaluates, so the matrix, the
-// exact action and the residual come from one source.
+// exact action and the residual come from one source. Its options: checkGauge; global (unknowns
+// compiled after the blocks); straddling, the stores compile found booking their charge at another
+// node than their level's as the records declared them (each store's straddles).
 //
 // A terminal driven by a current, or through a series resistance, declares its voltage as an
 // unknown (kind 'V', in its end node's block); every input's drive term for that terminal reads
@@ -42,13 +44,14 @@
 //     its μ°_i refuses here);
 //   - affinity: a species channel with a law names its affinity input (law.affinity or the
 //     channel's own), which must equal sign × (−Σν·level) over the channel's endpoints, held
-//     levels included (a law reading another reservoir level than the hold's refuses here);
+//     levels included (a law reading another reservoir level than the hold's refuses here); a
+//     charge channel's, up to a constant (its gap's dipole);
 //   - the second law's kind: every channel declares one (secondLaw: dissipative, store, tie,
 //     driven, modulating; a0-face-design.md §4) and it must be what the channel is: a tie is
 //     an ideal link (a slot, no law) and an ideal link a tie; a driven channel names its work
 //     and a channel naming work is driven; dissipative channels are species channels with laws,
 //     or a series resistance into a terminal; a charge channel with a law between Gauss rows is
-//     a store (a displacement); a modulating channel is a species channel with one endpoint, no
+//     a store (a displacement); a modulating channel is a state's (a gate's) with one endpoint, no
 //     affinity and bounds [lo, hi]. probe.js byKind runs each kind's check;
 //   - conjugacy: a tie on a multiplier channel's slot is that channel's −Σν·level up to a
 //     factor, with a constant only for a charge channel (a dipole): an ideal link can't hold a
@@ -85,9 +88,9 @@ const need = (ok, message) => {
 const WORK = new Set(['drive', 'light', 'pump']);
 // the second law's five kinds (2.0/stage2/a0-face-design.md §4), and a face's unknowns' kinds today
 export const SECOND_LAW = new Set(['dissipative', 'store', 'tie', 'driven', 'modulating']);
-const FACE_KINDS = new Set(['D', 'flux', 'phi', 'level']);
+const FACE_KINDS = new Set(['D', 'flux', 'phi', 'level', 'state']);
 
-export function layout(records, blockOrder, terminals, { checkGauge = true, global = new Set() } = {}) {
+export function layout(records, blockOrder, terminals, { checkGauge = true, global = new Set(), straddling = new Set() } = {}) {
   // --- declarations: unknowns and raw stores, once each
   const unknowns = new Map(), owner = new Map(), rawStores = new Map();
   for (const rec of records) {
@@ -186,7 +189,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   }
   // Row kinds: a level's row is its balance, φ̂'s its Gauss row (or, held neutral, the box's
   // charge), every other slot algebraic.
-  const rowKind = meta.map((u) => (u.kind === 'level' ? 'balance' : u.kind === 'phi' ? (neutral.has(u.key) ? 'neutrality' : 'gauss') : u.kind === 'V' ? 'terminal' : 'algebraic'));
+  const rowKind = meta.map((u) => (u.kind === 'level' ? 'balance' : u.kind === 'phi' ? (neutral.has(u.key) ? 'neutrality' : 'gauss') : u.kind === 'V' ? 'terminal' : u.kind === 'state' ? 'state' : 'algebraic'));
   // each terminal's voltage slot (−1: held at a voltage, its V̂ the drive's)
   const terminalSlot = Int32Array.from(terminals, (t) => (terminalV.has(t.name) ? slotOf.get(terminalV.get(t.name)) : -1));
 
@@ -210,7 +213,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
     const s = slotOf.get(k);
     return s;
   }
-  const isLevel = (k) => unknowns.has(k) && ['level', 'phi', 'V'].includes(unknowns.get(k).kind);
+  const isLevel = (k) => unknowns.has(k) && ['level', 'phi', 'V', 'state'].includes(unknowns.get(k).kind);
 
   // --- inputs: held levels substituted, borrowed activities expanded, terms merged
   const compiledInputs = []; // { input, where } for the static chemical check
@@ -297,16 +300,16 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
     const declared = new Set(rec.unknowns.map((u) => u.key));
     for (const c of rec.channels) {
       const where = `${rec.id} › ${c.id}`;
-      need(c.carries === 'species' || c.carries === 'charge', `${where}: carries must be 'species' or 'charge'`);
+      need(c.carries === 'species' || c.carries === 'charge' || c.carries === 'state', `${where}: carries must be 'species', 'charge' or 'state' (a gate's)`);
       need(Array.isArray(c.nu) && c.nu.length > 0, `${where}: no endpoints`);
       need(c.terminal === undefined, `${where}: a channel exchanges with a terminal through a held level (an endpoint on the key a hold names); the terminal's charge is derived from the gauge weights, never declared`);
       const onTerminal = c.nu.some(([k]) => unknowns.get(k)?.kind === 'V');
       need(!onTerminal || (c.carries === 'charge' && c.nu.every(([k]) => unknowns.get(k)?.kind === 'V')), `${where}: a channel into a terminal's row (a source, a series resistance) carries charge, and all its endpoints are terminal voltages`);
-      const want = onTerminal ? 'terminal' : c.carries === 'species' ? 'balance' : 'gauss';
+      const want = onTerminal ? 'terminal' : c.carries === 'species' ? 'balance' : c.carries === 'state' ? 'state' : 'gauss';
       for (const [t] of c.reservoir ?? []) need(terminalV.has(t), `${where}: its reservoir is terminal ${t}'s applied level, which only a current- or resistance-driven terminal has`);
       const ends = c.nu.map(([k, v]) => {
         need(unknowns.has(k), `${where}: no unknown ${k}`);
-        need(isLevel(k), `${where}: endpoint ${k} is not a level (η, φ̂ or a terminal's V)`);
+        need(isLevel(k), `${where}: endpoint ${k} is not a level (η, φ̂, a terminal's V or a state)`);
         const r = rowOf(k, want, where);
         need(extKind(r) === want, `${where}: endpoint ${k} is not a ${want} row`);
         need(Number.isFinite(v) && v !== 0, `${where}: endpoint ${k} has ν ${v}`);
@@ -346,7 +349,9 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
         if (declaredAff) {
           const k = declaredAff.input < 0 ? inputs.length + declaredAff.input : declaredAff.input, sign = declaredAff.sign;
           need(Number.isInteger(k) && k >= 0 && k < inputs.length && (sign === 1 || sign === -1), `${where}: affinity { input: ${declaredAff.input}, sign: ${sign} } names no input`);
-          const why = differ(inputs[k], A, sign);
+          // (a charge channel's drop may carry its gap's dipole, a constant: a capacitive face's
+          // displacement C·(φ_L − φ_R + dipole), as a tie's conjugacy allows it)
+          const why = differ(inputs[k], A, sign, c.carries === 'charge');
           need(!why, `${where}: its law's affinity input ${k} isn't ${sign < 0 ? '−' : ''}(−Σν·level) over its own endpoints (${why}): a rate reading another level than the one it moves (a reservoir's, a step) breaks the second law`);
           aff = { input: k, sign };
         }
@@ -362,7 +367,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       need((second === 'driven') === !!c.work, second === 'driven'
         ? `${where}: a driven channel names what does its work (work: { by, name }); a passive channel is 'dissipative'`
         : `${where}: a channel that names what does its work (${c.work?.by}) is 'driven' (by a declared reservoir), not '${second}'`);
-      if (second === 'modulating') need(c.carries === 'species' && c.law, `${where}: a modulating channel is a species channel with a law`);
+      if (second === 'modulating') need(c.carries === 'state' && c.law, `${where}: a modulating channel is a state's channel (a gate's) with a law`);
       if (second === 'dissipative') need(c.law && (c.carries === 'species' || onTerminal), `${where}: a dissipative channel is a species channel with a law, or a series resistance into a terminal`);
       if (second === 'store') need(c.carries === 'charge' && c.law && !onTerminal, `${where}: a 'store' channel is a charge channel with a law between Gauss rows (a displacement: the field's energy); a species store is a store, not a channel`);
       if (c.carries === 'charge' && c.law && !onTerminal) need(second === 'store', `${where}: a charge channel with a law stores the field's energy: its second-law kind is 'store', not '${second}'`);
@@ -389,7 +394,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
     }
     for (const st of rec.stores) {
       const where = `${rec.id} › ${st.id}`;
-      need(st.of === 'species' || st.of === 'charge', `${where}: of must be 'species' or 'charge'`);
+      need(st.of === 'species' || st.of === 'charge' || st.of === 'state', `${where}: of must be 'species', 'charge' or 'state' (a gate's fraction)`);
       need(st.charge === undefined && st.species === undefined, `${where}: a store's charge and species are derived from its row's unknown (z is declared once, as the level's gauge weight), never declared`);
       let row = -1, charge = 1, sp = -1;
       if (st.of === 'species') {
@@ -397,6 +402,12 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
         row = rowOf(st.row, 'balance', where);
         charge = unknowns.get(st.row).gauge;
         sp = unknowns.get(st.row).species;
+      } else if (st.of === 'state') {
+        // a state's own amount (a gate's fraction): on its row, no charge, no Gauss box
+        need(typeof st.row === 'string' && unknowns.get(st.row)?.kind === 'state', `${where}: a state store names its state's row (row)`);
+        need(st.gauss === undefined, `${where}: a state holds no charge (no gauss)`);
+        row = rowOf(st.row, 'state', where);
+        charge = 0;
       } else need(st.row === undefined, `${where}: an amount of charge sits in a Gauss row, not a balance`);
       let gauss = -1;
       if (st.gauss !== undefined) {
@@ -427,8 +438,12 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       // (its own level's weight in its input, before a hold substitutes the level: the probes'
       // ∂n/∂η where the level is the drive's)
       const etaWeight = st.of === 'species' ? (new Map(st.inputs?.[0]?.terms ?? []).get(st.row) ?? 0) : 0;
+      // (whether it books its charge at another node than its level's, as the records declared it
+      // before a shared tie merged two edges' unknowns: compile's straddling, a conductor's surface
+      // charge, its carrier at the metal's edge and its charge in the electrolyte edge's Gauss row)
+      const straddles = straddling.has(st.id);
       stores.push({
-        id: st.id, record: rec.id, of: st.of, species: sp, row, gauss, charge, box: st.box, terminal, etaWeight,
+        id: st.id, record: rec.id, of: st.of, species: sp, row, gauss, charge, box: st.box, terminal, etaWeight, straddles,
         measure: st.measure, law: st.law, params: Float64Array.from(st.params), inputs, seed: st.seed ?? NaN,
         offset: slopeCount, index: stores.length,
       });
@@ -491,8 +506,8 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       need(kind[slot] === e.kind, `${at}: listed as a ${e.kind}, but it is a ${kind[slot]}`);
       const inBlock = blockOrder[kept[block[slot]]];
       need(inBlock === fc.block, `${at}: sits in block ${inBlock}, outside the face's ${fc.block}`);
-      const booked = e.kind === 'level' ? stores.filter((st) => st.row === slot) : e.kind === 'phi' ? stores.filter((st) => st.gauss === slot) : [];
-      return { ...e, slot, stores: booked.length ? { of: e.kind === 'level' ? 'species' : 'charge', ids: booked.map((st) => st.id) } : null };
+      const booked = e.kind === 'level' || e.kind === 'state' ? stores.filter((st) => st.row === slot) : e.kind === 'phi' ? stores.filter((st) => st.gauss === slot) : [];
+      return { ...e, slot, stores: booked.length ? { of: e.kind === 'level' ? 'species' : e.kind === 'state' ? 'state' : 'charge', ids: booked.map((st) => st.id) } : null };
     });
     faces.push({ index: fc.index, name: fc.name, structure: fc.structure, planes: fc.planes, gaps: fc.gaps, block: fc.block, record: rec.id, unknowns: list });
   }
@@ -665,7 +680,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       for (const r of rows) if (kind[r] === 'V' && block[r] >= 0 && Array.from(st.form.slots).some((s) => block[s] >= 0 && Math.abs(block[s] - block[r]) > 1)) far.add(keys[r]);
     });
     look(J); look(M);
-    if (far.size) return layout(records, blockOrder, terminals, { checkGauge, global: new Set([...global, ...far]) });
+    if (far.size) return layout(records, blockOrder, terminals, { checkGauge, global: new Set([...global, ...far]), straddling });
   }
   return {
     n, nRows, sizes, keys, slotOf, kind, rowKind, gauge, chem, species, node, block, blockOrder: kept.map((k) => blockOrder[k]), terminals, border: n - sizes.reduce((a, b) => a + b, 0),
@@ -684,7 +699,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
 }
 
 // Two compiled inputs as the same affine function, x = sign·y: a reason they differ, or null.
-function differ(x, y, sign) {
+function differ(x, y, sign, constantFree = false) {
   const a = new Map(), b = new Map();
   x.form.slots.forEach((s, k) => a.set(s, x.form.weights[k]));
   y.form.slots.forEach((s, k) => b.set(s, sign * y.form.weights[k]));
@@ -697,6 +712,7 @@ function differ(x, y, sign) {
     const p = da.get(t) ?? 0, q = db.get(t) ?? 0;
     if (!(Math.abs(p - q) <= 1e-12 * Math.max(Math.abs(p), Math.abs(q)))) return `terminal ${t}: weight ${p} for ${q}`;
   }
+  if (constantFree) return null;
   const p = x.constant, q = sign * y.constant;
   if (!(Math.abs(p - q) <= 1e-12 * Math.max(1, Math.abs(p), Math.abs(q)))) return `a constant ${p} for ${q}`;
   return null;

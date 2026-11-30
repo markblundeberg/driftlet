@@ -165,7 +165,7 @@ export function advance(model, state, drive = {}, options = {}) {
     if (!ws.F.every(Number.isFinite) || !ws.amount.every(Number.isFinite) ||
       !ws.rate.every(Number.isFinite)) return 'overflows a rate or an amount';
     for (let r = 0; r < L.n; r++) {
-      if (L.rowKind[r] !== 'balance' && L.rowKind[r] !== 'terminal' && Math.abs(ws.F[r]) >
+      if (L.rowKind[r] !== 'balance' && L.rowKind[r] !== 'terminal' && L.rowKind[r] !== 'state' && Math.abs(ws.F[r]) >
         opts.rowTol * ws.scale[r] + opts.levelTol * ws.rowJ[r] + Number.MIN_VALUE) {
         return `is algebraically inconsistent at ${L.keys[r]}`;
       }
@@ -216,7 +216,7 @@ export function advance(model, state, drive = {}, options = {}) {
   const dStore = new Float64Array(L.stores.length), dPlate = new Float64Array(nextV.length);
   // each conductor face's store whose conductor a contact holds at a voltage (step-start.js)
   const conductorFaces = L.stores.flatMap((st) => {
-    const link = st.row >= 0 && st.row < L.n && st.gauss >= 0 && st.gauss < L.n && L.node[st.gauss] !== L.node[st.row] && conductorLink(L, st.row);
+    const link = st.straddles && st.row >= 0 && st.row < L.n && conductorLink(L, st.row);
     return link ? [{ st, terminal: link.terminal }] : [];
   });
   const amountFloor = new Float64Array(dStore.length);

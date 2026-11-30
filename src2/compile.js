@@ -77,11 +77,15 @@ export function compile(def, { records: rewrite, checkGauge = true, ties = envTi
     for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) blockOrder.push(`n${g}`);
     if (r < spec.regions.length - 1) blockOrder.push(`f${r}`);
   }
+  // the stores booking their charge at another node than their level's, as the records declare
+  // them (a conductor's surface charge), before a shared tie merges two edges' unknowns
+  const nodeOf = new Map(recs.flatMap((rec) => rec.unknowns.map((u) => [u.key, u.node])));
+  const straddling = new Set(recs.flatMap((rec) => rec.stores.filter((st) => st.of === 'species' && st.gauss !== undefined && nodeOf.has(st.gauss) && nodeOf.has(st.row) && nodeOf.get(st.gauss) !== nodeOf.get(st.row)).map((st) => st.id)));
   let shared = [], kept = [];
   if (ties === 'shared') ({ records: recs, ties: shared, kept } = shareTies(recs, spec));
   if (ties !== 'multipliers') ({ records: recs, blockOrder } = interfaceBlocks(spec, recs, blockOrder));
   const terminals = ['left', 'right'].map((name) => { const c = spec.contacts[name]; return { name, drive: c.drive, V: c.V, I: c.I, R: c.R }; });
-  const L = layout(recs, blockOrder, terminals, { checkGauge });
+  const L = layout(recs, blockOrder, terminals, { checkGauge, straddling });
   // (a conductor alone between two voltage-held contacts: both its nodes held, nothing to solve;
   // before, every driver threw a bare 'operator: invalid layout')
   if (L.n === 0) throw new CompileError(`nothing to solve: every unknown is held by a contact (${spec.regions.length === 1 && spec.materials[spec.regions[0].material].conductor ? 'a conductor between two contacts held at a voltage carries its ohmic current, σ·ΔV/L' : 'every node is a contact\'s'}): drive one contact by a current, or through a resistance`);

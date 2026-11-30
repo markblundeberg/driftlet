@@ -101,6 +101,13 @@ import { form } from './forms.js';
 import { Layout, Border } from './border.js';
 import { modulus } from './kernels/blockTridiagonal.js';
 
+// Work done by every operator, process-wide, for the work-counter benchmark (bench2): factorizations,
+// solves, refinement steps, actions (applies), and the factorizations' block work, Σ m³ over the
+// plan's blocks plus the border's (with its exchanged slots) cubed. Plain counts; nothing reads them
+// to decide anything. Reset with resetOperatorWork.
+export const operatorWork = { factorizations: 0, solves: 0, refinementSteps: 0, applies: 0, work: 0 };
+export const resetOperatorWork = () => { for (const k of Object.keys(operatorWork)) operatorWork[k] = 0; };
+
 const SPLIT = 134217729; // 2^27 + 1, Dekker's split of a double into two 26-bit halves
 // The floor under each row's limit, per unit of its undifferenced terms: what the iterate handed
 // back can represent. A (hi, lo) pair: its own rounding. A double (no lo asked for): rounding the
@@ -261,6 +268,8 @@ export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [],
   const interior = sizes.reduce((n, m) => n + m, 0);
   const bordered = laws.filter(law => !law.local).length;
   const physical = interior + border, size = physical + bordered;
+  let blockWork = 0;
+  for (const m of sizes) blockWork += m * m * m;
   if (size > 0x7fffffff) throw new RangeError('operator: layout exceeds compact slot range');
   const node = new Int32Array(interior);
   let base = 0;
@@ -347,7 +356,7 @@ export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [],
   }
   const gM = J.length, gF = gM + M.length, gL = gF + fixed.length, gP = gL + lawForms;
   const P = {
-    sizes, size, physical, T, gM, gF, gL, gP, counts: [J.length, M.length, fixed.length, lawForms],
+    sizes, size, physical, T, gM, gF, gL, gP, counts: [J.length, M.length, fixed.length, lawForms], blockWork, borderWidth: size - interior,
     fStart, fSlot, fW, sStart, sSlot, sW, eStart, eW, nE: eStart[T], replacedRows: Int32Array.from(replacedRows),
     pinRows: Int32Array.from(pinRows), pinY: Int32Array.from(pinY),
   };
@@ -491,6 +500,8 @@ function makeCore(P) {
       // carrier balance beside a Gauss row); the action and the residuals stay in physical rows
       F.equilibrate(rowScale);
       ws.counts.factorizations++;
+      operatorWork.factorizations++;
+      { const b = P.borderWidth + promoted.length; operatorWork.work += P.blockWork + b * b * b; }
       let failure = null;
       try {
         A.factor();
@@ -577,6 +588,7 @@ function makeCore(P) {
   // hi + lo = op(v + vLo), with scale and spread when measuring
   function act(v, vLo, mode, measure, imaginary) {
     ws.counts.applies++;
+    operatorWork.applies++;
     const b = buffers(imaginary), { hi, lo } = b;
     hi.re.fill(0);
     lo.re.fill(0);
@@ -790,12 +802,14 @@ function makeCore(P) {
       pin(x, xl, mode, src, imaginary);
       steps++;
       ws.counts.refinementSteps++;
+      operatorWork.refinementSteps++;
       previousBeta = beta;
       previousPhi = phi;
     }
   }
 
   function solve(rhs, out, mode, options = {}) {
+    operatorWork.solves++;
     const { rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo, correction, report = {}, allowRefactor = true } = options;
     const rowAtol = atol instanceof Float64Array;
     if (rowAtol ? atol.length !== size || atol.some(a => !(a >= 0 && a < Infinity)) : !(Number.isFinite(atol) && atol >= 0)) {

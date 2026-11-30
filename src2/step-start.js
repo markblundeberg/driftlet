@@ -7,14 +7,16 @@
 // terminal driven by a current or through a resistance keeps its storage (its supplies' and its
 // charge), the cold start's at t0, the sample's before a jump: it passes no impulse (behind a
 // conductor its row is the current through the metal instead, the metal's charge its face node's).
-// A conductor's face node is set by its level, not its amount: the electrolyte behind it would
-// float. At a jump it moves rigidly with the contact that holds the conductor (its ohmic drop, so
-// its current, carries across): the metal's RC (~1e-14 s for 1 µm of Pt on 0.28 F/m²) is booked as
-// an impulse, its face's charge change, as 1.x books an ideal metal's. (Kept at its level instead,
-// the step had to resolve the RC spike, ΔV/R_metal, to its rtol at h ~ 1e-4·RC, where the
-// electrolyte's φ̂, tied to the contact by h·g alone, is lost to Gauss's round-off: Pt at σ = 1e12
-// and 1e15, and every jump on a 100 µm cell, were refused.) A conductor whose contact isn't held
-// at a voltage (driven by a current or behind a resistance), or that has no contact, keeps its level.
+// A compartment whose only stores are a conductor's face charges is set by its level, not its
+// amount: the electrolyte behind it would float. At a jump it moves rigidly with the contact that
+// holds the conductor (its ohmic drop, so its current, carries across): the metal's RC (~1e-14 s for
+// 1 µm of Pt on 0.28 F/m²) is booked as an impulse, its face's charge change, as 1.x books an ideal
+// metal's. (Kept at its level instead, the step had to resolve the RC spike, ΔV/R_metal, to its
+// rtol at h ~ 1e-4·RC, where the electrolyte's φ̂, tied to the contact by h·g alone, is lost to
+// Gauss's round-off: Pt at σ = 1e12 and 1e15, and every jump on a 100 µm cell, were refused.) A
+// conductor whose contact isn't held at a voltage (driven by a current or behind a resistance), or
+// that has no contact, keeps its level. A state (a gate's fraction) keeps its amount: a gate
+// doesn't jump.
 import { evaluate } from './assemble.js';
 import { affineChange } from './storage.js';
 import { compileOperator } from './operator.js';
@@ -46,24 +48,31 @@ export function projectStart(model, x, newton, before, changes) {
   }
   const increment = before && new Float64Array(L.stores.length);
   const plate = before && new Float64Array(D.nt);
-  const groups = D.compartments.lists.map(() => []);
-  for (const st of L.stores) if (st.row >= 0 && st.row < L.n) groups[D.compartments.id[st.row]].push(st);
+  // (a state's row, a gate's, is in no compartment: it is one of its own, keeping its amount, a
+  // gate's fraction, through the projection, as a closed compartment keeps its inventory)
+  const lists = [...D.compartments.lists], id = Int32Array.from(D.compartments.id);
+  for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'state') { id[r] = lists.length; lists.push([r]); }
+  const groups = lists.map(() => []);
+  for (const st of L.stores) if (st.row >= 0 && st.row < L.n) groups[id[st.row]].push(st);
   const keep = new Uint8Array(L.n).fill(1), owner = new Int32Array(L.n).fill(-1);
   const Drows = [], Prows = [], terms = [], merge = new Uint8Array(L.sizes.length);
   for (let j = 0; j < groups.length; j++) {
     const stores = groups[j];
     if (!stores.length) continue;
-    const rows = D.compartments.lists[j];
+    const rows = lists[j];
     for (const row of rows) if (row < L.n) keep[row] = 0;
     if (rows.some((row) => row >= L.n)) continue; // this compartment's level is held
     const row = rows[0];
     const one = form([row], [1]);
-    // a conductor's face node, its one store the metal's surface charge booked in the electrolyte
-    // edge's Gauss row (a store straddling two nodes): its level is kept, not its amount. Behind it
-    // the electrolyte would float, its φ̂ fixed only up to a constant once every amount is, its one
-    // tie to the contact the metal's ohmic link, a rate (the metal's RC, ~1e-14 s, is the first
-    // step's): nothing in it changes at the jump itself
-    if (stores.some((st) => st.gauss >= 0 && st.gauss < L.n && L.node[st.gauss] !== L.node[st.row])) {
+    // a conductor's carrier, which stores nothing in its bulk: its compartment's only stores are its
+    // faces' surface charges, each booked in the electrolyte edge's Gauss row (straddling two
+    // nodes). Its level is set, not its amount. Behind it the electrolyte would float, its φ̂ fixed
+    // only up to a constant once every amount is, its one tie to the contact the metal's ohmic
+    // link, a rate. (Straddling as declared, layout's straddles: a face's far-side stores book their
+    // charge in the near side's Gauss row across a shared tie of φ̂, and a compartment holding them
+    // keeps its amount. Read from the slots' nodes, those had been pinned too, and the traps'
+    // inventory at a pn junction's face came out 479 times its seed.)
+    if (stores.every((st) => st.straddles)) {
       let level = before ? before.u[row] + before.uLo[row] : x.u[row] + x.uLo[row];
       // (at a jump: by its contact's held level's change, the drive part of its ohmic link into the
       // held contact box, read as the link's input reads it)

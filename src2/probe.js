@@ -82,9 +82,15 @@ export function random(seed = 1) {
   };
 }
 
+// (a state, a gate's fraction, inside the bounds its modulating channel holds: a state is never
+// outside them, and a gated link's conductance Π x^p is nonnegative only inside)
+const stateBounds = (L) => new Map(L.channels.filter((c) => c.secondLaw === 'modulating' && c.rows.length === 1).map((c) => [c.rows[0], c.bounds]));
 function randomState(model, rand, span) {
-  const L = model.layout, u = new Float64Array(L.n), uLo = new Float64Array(L.n);
-  for (let s = 0; s < L.n; s++) u[s] = (2 * rand() - 1) * (L.kind[s] === 'phi' || L.kind[s] === 'level' || L.kind[s] === 'V' ? span : 1e-3);
+  const L = model.layout, u = new Float64Array(L.n), uLo = new Float64Array(L.n), bounds = stateBounds(L);
+  for (let s = 0; s < L.n; s++) {
+    const b = L.kind[s] === 'state' ? bounds.get(s) : null;
+    u[s] = b ? b[0] + (b[1] - b[0]) * rand() : (2 * rand() - 1) * (L.kind[s] === 'phi' || L.kind[s] === 'level' || L.kind[s] === 'V' ? span : 1e-3);
+  }
   const Vhat = Float64Array.from(model.terminals, () => (2 * rand() - 1) * span);
   return { u, uLo, Vhat };
 }
@@ -109,7 +115,9 @@ export function secondLaw(model, { samples = 64, seed = 1, span = 20 } = {}) {
     evaluateLaws(model, u, uLo, Vhat, ws);
     for (const c of channels) {
       const r = ws.rate[c.index], A = affine(c.A, u, uLo, Vhat, acc);
-      if (!(r * A > 0)) out.push({ check: 'rate·A > 0', record: c.record, channel: c.id, rate: r, affinity: A });
+      // (an affinity exactly 0 where the drive alone sets it, a reaction between two levels a contact
+      // holds alike: its rate 0)
+      if (A === 0 ? r !== 0 : !(r * A > 0)) out.push({ check: A === 0 ? 'rate = 0 at A = 0' : 'rate·A > 0', record: c.record, channel: c.id, rate: r, affinity: A });
       // at zero affinity: move one of its levels onto it (a channel between two held boxes has
       // its affinity from the drive alone, and is tested off zero only)
       const s = c.A.form.slots[0];

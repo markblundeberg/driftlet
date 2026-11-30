@@ -59,8 +59,9 @@ function gaussIncrements(L) {
 export function stepEquation(model, drive, changes, opts, diagnostics) {
   const L = model.layout, D = model.facts;
   const { n, nRows, stencils: S } = L;
-  // (a terminal's row, where its voltage is an unknown, is a rate row with storage, as a balance)
-  const balance = Uint8Array.from(L.rowKind, (kind) => Number(kind === 'balance' || kind === 'terminal'));
+  // (a terminal's row, where its voltage is an unknown, is a rate row with storage, as a balance; so
+  // is a state's, a gate's)
+  const balance = Uint8Array.from(L.rowKind, (kind) => Number(kind === 'balance' || kind === 'terminal' || kind === 'state'));
   const terminalRows = [];
   L.terminalSlot.forEach((ts, t) => {
     if (ts < 0) return;

@@ -18,6 +18,9 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm test
       - run: npm run bench -- --check
+      # 2.0's work counters (src2): a branch without bench2 (master, until 2.0) skips it
+      - if: hashFiles('bench2/bench.js') != ''
+        run: npm run bench2 -- --check
       - run: npm run types
       - run: npx -y -p typescript@5 tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext types/index.d.ts types/kit.d.ts types/plot.d.ts
 
