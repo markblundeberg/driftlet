@@ -266,7 +266,21 @@ resistance whose factor can fall through zero. That participant is read undrawn,
 N·|K|/(D·c), the order of the layer's thickness the analytic model leaves out. The draw is exact
 for a trace species. It is what sets Frumkin's dip's current maximum (ferricyanide, 2.3× there
 undrawn) and the Fe³⁺/Fe²⁺ cell's fold.
-`solution().electrodes` marks such a face `diffuse: true`, resolution 0.
+`solution().electrodes` marks such a face `diffuse: true`, resolution 0, and lists its `draw`: each
+electrolyte participant's θ = N·K/(D·c) (its plane activity's deficit, 1 − d) and `shift`, the change
+in the layer's drop (V_T) its draw would make if the layer's charge felt it. To first order the flux
+depletes the layer's content by θ·c·J/K, J = ∫(c(x)/c)·K(x)dx (`diffuse.js` layerDraw). For a
+repelled participant J/K goes as e^{−|zs|/2}, so the feedback is small wherever θ is large: 1e-6
+V_T for Fe²⁺ at θ 0.91 at the Fe cell's fold, which agrees with the continuum to 3e-7.
+
+The isotherm is a semi-infinite layer, so `conditions.js` also asks it to have bulk enough. With d
+its region's length (half that when two layers share the region), a layer at a small drop holds
+tanh(d/λ_D) of a semi-infinite one's charge against a midplane and coth(d/λ_D) against a bath, so
+it is off by about 2e^{−2d/λ_D}. The analytic face's capacitance comes out
+(tanh(d/λ_D) − 1)·C_s/(C_s + εκ) off the resolved one's, within 2% of that deviation at λ_D/d from
+0.25 to 0.35 (test2/layer-reach.test.js). `solution().layers` reads that `reach` for every layer, and
+a state past 1e-2 (d < 2.65 λ_D) is refused by name. A held current can bring this on, as the layers
+take the bulk's ions; a step that underflows at such a state says so.
 
 A conductor's face takes an inner plane on its electrolyte's side (the adsorbates below, the same
 records, features.js innerSide): its stack is then metal, inner plane, the electrolyte's plane, the

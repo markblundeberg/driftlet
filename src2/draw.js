@@ -24,12 +24,22 @@
 // it didn't (its draw moves the layer's charge too), and past the limiting current a repelled one's
 // plane runs out (d → 0: r → the layer's transport limit D·c/K).
 //
+// What it leaves out, as an indicator at a state (drawReport, readout.js electrodes' draw): each
+// electrolyte participant's θ = N·K/(D·c), its plane activity's deficit (1 − d; a gathered one's
+// N·K/(D·c) too, its error read undrawn), and the shift of the layer's drop its draw would make
+// were the layer's charge to feel it: its content falls by θ·c·J/K (diffuse.js layerDraw), a charge
+// δq = −z·F·θ·c·J/K, the drop moving by −δq/(∂q/∂s) (thermal units, the plane's charge held: an
+// upper bound, the Stern gap in series taking part). A repelled participant's J/K goes as e^{−u}
+// (u = |z·s|/2), so the feedback is small wherever θ is large: θ near 1 needs K ≳ the bulk's
+// length, a strong repulsion.
+//
 // butlerVolmerDrawn, inputs (ζ_0 … ζ_{m−1} of the electrolyte participants at the plane, a the
 // affinity, s the layer's drop, ζ_0 … ζ_{n−1} of the layer's ions at the edge); p = [k0, α, m, e…(m),
 // ν…(m), D…(m), ion…(m) (each participant's index among the layer's ions, −1 for a neutral one), n,
 // A, c_ref…(n), z…(n)]. Its affinity input is a (input m). Dual: first order, from the analytic
 // gradient (implicit in r).
-import { layerResistance } from './diffuse.js';
+import { layerResistance, layerDraw, diffuseLayer, diffuseScratch } from './diffuse.js';
+import { FARADAY } from './constants.js';
 import { butlerVolmer } from './constitutive.js';
 
 // d^q for a stoichiometric (integer) q ≥ 1
@@ -148,3 +158,22 @@ export const butlerVolmerDrawn = Object.freeze({
     return out;
   },
 });
+
+/** The draw at a state, per electrolyte participant k: { k, theta, drawn, shift } (above). */
+export function drawReport(p, x, r) {
+  const u = unpack(p), { m, n } = u, c = new Float64Array(n), z = new Float64Array(n), s = x[m + 1];
+  for (let j = 0; j < n; j++) { c[j] = p[u.cref + j] * Math.exp(x[m + 2 + j]); z[j] = p[u.zi + j]; }
+  const out = diffuseScratch(n), B = 2 * FARADAY * u.A;
+  diffuseLayer(c, z, n, s, { A: u.A, B }, out);
+  const res = { dKdc: new Float64Array(n) }, list = [];
+  for (let k = 0; k < m; k++) {
+    const i = p[u.ion + k];
+    if (i < 0) { list.push({ k, theta: 0, drawn: false, shift: 0 }); continue; }
+    layerResistance(c, z, n, s, u.A, z[i], res);
+    const theta = (-p[u.nu + k] * r * res.K) / (p[u.D + k] * c[i]);
+    const { J } = layerDraw(c, z, n, s, u.A, z[i]);
+    const dq = res.K !== 0 ? (-z[i] * FARADAY * theta * c[i] * J) / res.K : 0;
+    list.push({ k, theta, drawn: res.K > 0, shift: out.dqds !== 0 ? -dq / out.dqds : 0 });
+  }
+  return list;
+}

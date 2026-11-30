@@ -12,7 +12,7 @@ import { advance } from '../src2/advance.js';
 import { branch } from '../src2/branch.js';
 import * as P from '../src2/probe.js';
 import { checkConsistency } from './consistency.js';
-import { layerResistance, diffuseUnits } from '../src2/diffuse.js';
+import { layerResistance, layerDraw, diffuseUnits } from '../src2/diffuse.js';
 import { butlerVolmer } from '../src2/constitutive.js';
 import { butlerVolmerDrawn } from '../src2/draw.js';
 import { FARADAY as F } from '../src2/constants.js';
@@ -152,4 +152,34 @@ test('the drawn electrode through every driver, on Frumkin\'s cell and the Fe³�
   const base = I({}, 'left');
   near(I({ mirrored: true }, 'right'), base, 1e-9, 'mirrored');
   near(I({ permuted: true }, 'left'), base, 1e-12, 'permuted');
+});
+
+test('the draw\'s indicator: each participant\'s θ = N·K/(D·c) at the state, its feedback on the layer (J\'s closed form), small where θ is large', () => {
+  // J = ∫ (c_i(x)/c_i)·K(x) dx, K(x) the layer's resistance beyond x: a z:z salt's closed form
+  // (Gouy–Chapman), u = ±z·s/2 for an ion of charge ±z, J = (4/κ²)(1 − ln 2 − e^{−u} + ln(1 + e^{−u})),
+  // tested for z = 1, 2 at 10 and 1 mol/m³, s from −8 to 12
+  for (const [zz, c] of [[1, 10], [2, 1]]) for (const s of [-8, -1, 0.3, 4, 12]) for (const sign of [1, -1]) {
+    const kap = Math.sqrt((2 * zz * zz * c * F * F) / (eps * RT)), u = (sign * zz * s) / 2;
+    const r = layerDraw(Float64Array.from([c, c]), Float64Array.from([zz, -zz]), 2, s, A, sign * zz);
+    near(r.J, (4 / (kap * kap)) * (1 - Math.log(2) - Math.exp(-u) + Math.log1p(Math.exp(-u))), 1e-12, `z ${zz}, c ${c}, s ${s}, ${sign > 0 ? '+' : '−'}: J`);
+    near(r.K, (2 / kap) * Math.expm1(u), 1e-12, `z ${zz}, c ${c}, s ${s}: K`);
+  }
+  // Frumkin's dip at −1.0 and −1.3 V: θ of each participant against the closed form's r·K/(D·c), K by
+  // Simpson (draw-fixtures.js), ferricyanide toward its transport limit (θ 0.57, then 0.996), and the
+  // feedback below 1e-6 V_T (repelled: J/K ~ e^{−u}): the trace draw holds where θ is large
+  const m = compile(dipCell(0));
+  let state = null;
+  for (let k = 1; k <= 13; k++) {
+    const V = -0.1 * k, r = solve(m, state, { V: { left: V } });
+    assert.ok(r.ok, r.reason);
+    state = r.state;
+    if (k < 10 || k === 12 || k === 11) continue;
+    const sol = solution(m, state), E0 = m.spec.grid.regionStart[1];
+    const c = DIP.names.map((n) => conc(m, sol, n, E0)), E = sol.mu['e-'][m.spec.grid.regionEnd[0]] / -F - sol.phi[E0];
+    const fr = faceRate({ c, z: DIP.z, E, C: DIP.C, zc: DIP.zc, iox: 0, ired: 1, k0: DIP.k0, alpha: DIP.alpha, D: DIP.D });
+    const draw = sol.electrodes[0].draw, ox = draw.find((d) => d.species === 'ferri'), red = draw.find((d) => d.species === 'ferro');
+    near(ox.theta, (fr.r * fr.Kox) / (DIP.D[0] * c[0]), 1e-7, `${V} V: θ of ferricyanide`);
+    near(red.theta, (-fr.r * fr.Kred) / (DIP.D[1] * c[1]), 1e-7, `${V} V: θ of ferrocyanide`);
+    assert.ok(ox.drawn && red.drawn && ox.theta > (k === 10 ? 0.5 : 0.99) && Math.abs(ox.shift) < 1e-6 && Math.abs(red.shift) < 1e-6, `${V} V: ${JSON.stringify(draw)}`);
+  }
 });

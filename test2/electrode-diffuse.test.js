@@ -239,6 +239,51 @@ test('the Fe³⁺/Fe²⁺ fold two ways: with the draw, the analytic layer folds
   assert.ok(far[1] > far[0] && far[2] > far[1], `past the fold |I| falls: ${far}`);
 });
 
+test('a positive control for the fold test: Frumkin\'s own fold at low salt near zero charge, where the two ways agree, the flux small (θ ~ 1e-10)', () => {
+  // (the face review's, x/frumkin_fold.mjs.) Fe³⁺/Fe²⁺ 0.1 mol/m³ in 1 mol/m³ NaCl across 1 µm, D 1e-7,
+  // zeroCharge 0, k0 1e-5 at the working face (α 0.4), the counter 1e6 times faster: a repelled
+  // reactant whose layer takes more of each added volt than (1 − α)/(3 − α), so I(V) peaks, at
+  // 2.74985e-5 A/m² near 20.12 mV (the review's, before the draw). The analytic peak by a cubic
+  // through four held voltages and by branch in I (its located fold); the resolved twin (ε = 78.3)
+  // on two grids converging on it at second order. The draw's θ there is 4e-10: the fold is the
+  // layer's equilibrium, not its transport, so both ways have it
+  const cell = (drive, analytic = true, grid) => {
+    const face = (k) => ({ phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: k, alpha: 0.4 }], ...(analytic && { diffuse: { epsr: EPSR } }) });
+    const sp = { D: 1e-7, mu0: 0 }, c = held(drive);
+    if (drive.I !== undefined) c.V = undefined;
+    return { T, species: feSpecies(), materials: { water: { epsr: analytic ? 0 : EPSR, species: { 'Fe3+': sp, 'Fe2+': sp, 'Na+': sp, 'Cl-': sp } }, Pt: metal() },
+      regions: [{ material: 'Pt', length: 1e-6 }, { material: 'water', length: 1e-6, c0: { 'Fe3+': 0.1, 'Fe2+': 0.1, 'Na+': 1, 'Cl-': 1.5 } }, { material: 'Pt', length: 1e-6 }],
+      interfaces: [face(1e-5), face(1e1)], contacts: { left: c, right: held() }, grid: grid ?? (analytic ? { hmin: 5e-8, hmax: 1e-7, ratio: 1.2 } : { hmin: 2e-11, hmax: 5e-9, ratio: 1.05 }) };
+  };
+  const peak = (analytic, grid) => {
+    const Vs = [0.019, 0.020, 0.021, 0.022], m = compile(cell({ V: 0 }, analytic, grid)), I = [];
+    let st = null, sol = null;
+    for (const V of [0.005, 0.01, 0.015, ...Vs]) {
+      const r = solve(m, st, { V: { left: V } });
+      assert.ok(r.ok, r.reason);
+      st = r.state; sol = solution(m, st);
+      if (Vs.includes(V)) I.push(sol.terminals.left.current);
+    }
+    // the cubic's maximum (Lagrange, Newton on its derivative)
+    const p = (x) => Vs.reduce((t, xi, i) => t + I[i] * Vs.reduce((u, xj, j) => (j === i ? u : (u * (x - xj)) / (xi - xj)), 1), 0);
+    let x = 0.0205;
+    for (let k = 0; k < 40; k++) { const h = 1e-7, d1 = (p(x + h) - p(x - h)) / (2 * h), d2 = (p(x + h) - 2 * p(x) + p(x - h)) / (h * h); x -= d1 / d2; }
+    return { V: x, I: p(x), sol };
+  };
+  const a = peak(true);
+  near(a.I, 2.74985e-5, 2e-6, 'the analytic peak');
+  assert.ok(Math.abs(a.V - 0.020123) < 1e-6, `at ${a.V} V`);
+  for (const d of a.sol.electrodes[0].draw) assert.ok(Math.abs(d.theta) < 1e-8, `θ of ${d.species}: ${d.theta}`);
+  // branch in I from 1e-5 toward 5e-5: a located fold at the same peak
+  const mi = compile(cell({ I: 1e-5 })), b = branch(mi, solve(mi, null).state, { terminal: 'left', to: 5e-5 });
+  const fold = b.events.find((e) => e.kind === 'fold');
+  assert.ok(b.ok && fold?.located, `branch: ${b.reason ?? JSON.stringify(b.events)}`);
+  near(fold.I, a.I, 5e-7, 'branch\'s fold in I (the cubic\'s 1.8e-7 its spacing\'s)'); assert.ok(Math.abs(fold.V - a.V) < 1e-6, `branch's fold at ${fold.V} V`);
+  // the resolved twin: 7.6e-5 then 2.0e-5 off the analytic peak's I
+  const gaps = [{ hmin: 2e-11, hmax: 5e-9, ratio: 1.05 }, { hmin: 1e-11, hmax: 2.5e-9, ratio: 1.025 }].map((grid) => { const r = peak(false, grid); return [r.I / a.I - 1, r.V - a.V]; });
+  assert.ok(Math.abs(gaps[1][0]) < 3e-5 && Math.abs(gaps[1][0]) < Math.abs(gaps[0][0]) / 3 && Math.abs(gaps[1][1]) < 1e-6, `resolved: ${JSON.stringify(gaps)}`);
+});
+
 test('Cottrell\'s transient with the analytic layer: the 100 µm cell stepped to 0.6 V, I(t) = F·c·√(D/πt)', () => {
   // electrode.test.js's cell, its water strictly neutral: 1 mM of each, 1 M of salt (no migration,
   // a layer of λ_D 0.3 nm whose transport is nothing to the bulk's), k0 1e2 at both faces

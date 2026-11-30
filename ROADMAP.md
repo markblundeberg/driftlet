@@ -678,6 +678,9 @@ one when this list is worth it.
   `diffuse`) and its participants drawn across it (src2/draw.js, 1.x's F7), the analytic cell folds
   where the continuum does, −87.32598 and −87.32603 A/m² on 66 and 124 nodes (the bulk's grid error),
   at −1.13216 V to 2e-8 (test2/electrode-diffuse.test.js); without the draw it has no fold to −2.5 V.
+  Its positive control: Frumkin's own fold at low salt near zero charge (2.74985e-5 A/m² at 20.12 mV,
+  the draw's θ 4e-10), where the resolved twin agrees at second order. `solution().electrodes` reads
+  each participant's θ and the draw's feedback on the layer (1e-6 V_T at the Fe fold).
 - **src2 steady: a slow mode behind a barrier inside one stretch passes.** The slow-process
   identity (`slowGroups`) judges classes per stretch, and a stretch runs through any barrier. Two
   films with a middle layer where B and C sit at μ° + 60 RT, A held at both contacts, A ⇌ B and

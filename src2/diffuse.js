@@ -155,6 +155,39 @@ export function layerResistance(c, z, n, s, A, zi, out) {
   return out;
 }
 
+/**
+ * The draw's feedback on the layer, for the trace-species test (readout.js electrodes' draw): with
+ * K(x) the resistance of the layer beyond x (K(plane) = K above), J = ∫ (c_i(x)/c_i)·K(x) dx (m²),
+ * A·∫₀ˢ e^{−zi·t}·K(t)/(t·√R(t)) dt, K(t) = A·∫₀ᵗ H(u)/√R(u) du accumulated along the same panels
+ * (8 points within each panel to each point). A flux N toward the plane depletes the layer's c_i(x)
+ * by (N/(D·c_i))·c_i(x)·K(x) (Nernst–Planck at a fixed ψ), so its content by θ·c_i·J/K, θ = N·K/(D·c_i):
+ * what the trace draw leaves out of the layer's charge. A z:z salt's closed form, u = ±z·s/2 for an
+ * ion of charge ±z: J = (4/κ²)·(1 − ln 2 − e^{−u} + ln(1 + e^{−u})) (test2/electrode-draw.test.js).
+ * Returns { K, J }.
+ */
+export function layerDraw(c, z, n, s, A, zi) {
+  const at = { R: 0, Rj: new Float64Array(n), E: new Float64Array(n) };
+  if (zi === 0 || s === 0) return { K: 0, J: 0 };
+  let zmax = Math.abs(zi);
+  for (let i = 0; i < n; i++) if (c[i] > 0) zmax = Math.max(zmax, Math.abs(z[i]));
+  const H = (t) => zi * eps1(-zi * t), g = (t) => (functionsAt(c, z, n, t, at), H(t) / Math.sqrt(at.R));
+  const panels = Math.max(1, Math.ceil(Math.min(Math.abs(s), CAP) * zmax)), h = s / panels;
+  let K = 0, J = 0;
+  for (let p = 0; p < panels; p++) {
+    const ta = p * h;
+    for (let k = 0; k < 8; k++) {
+      const t = ta + GL_X[k] * h, w = GL_W[k] * h;
+      // K(t): the panels before, and this one's part to t
+      let Kt = K;
+      for (let q = 0; q < 8; q++) Kt += GL_W[q] * (t - ta) * g(ta + GL_X[q] * (t - ta));
+      functionsAt(c, z, n, t, at);
+      J += (w * Math.exp(-zi * t) * Kt) / (t * Math.sqrt(at.R));
+    }
+    for (let q = 0; q < 8; q++) K += GL_W[q] * h * g(ta + GL_X[q] * h);
+  }
+  return { K: A * K, J: A * A * J };
+}
+
 /** A scratch object for diffuseLayer over n species. */
 export function diffuseScratch(n) {
   return {

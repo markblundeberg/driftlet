@@ -8,8 +8,18 @@
 // branch.test.js:868 artefact). The face design's choice: check it at every state and refuse below
 // it by name, naming the edge width the state needs, never growing the cell silently.
 //
+// And a second: the isotherm is a semi-infinite layer, so its bulk must reach well past it. With d
+// the bulk it has, its region's length (shared with another layer in the same region: half each,
+// the midplane), a layer at a small drop holds tanh(d/λ_D) of a semi-infinite one's charge against
+// a midplane, coth(d/λ_D) against a bath at d: off by about reach = 2e^{−2d/λ_D}, λ_D its edge's
+// bulk Debye length at the layer's ε (the review's thin cell: 3.0% at λ_D/d = 0.48, 51% at 1.9;
+// tanh's −3.07% and −51.7%; at larger drops less, the tail the same and the charge larger). Refused
+// past reach 1e-2 (d < 2.65 λ_D) by name; a held current can bring it on, the layers taking the
+// bulk's ions (the review's low-salt cell at 3e-5 A/m²: its NaCl from 1 to 4e-4 mol/m³ by 5261 s).
+//
 // admissible(model, u, uLo, Vhat) → null, or the reason (a string): each layer (model.layers, from
 // the records) at the state, its ζ and s read from its own stores' inputs.
+// layerReach(model, u, uLo, Vhat) → each layer's { face, name, side, debye (m), span (d, m), reach }.
 import { affine } from './assemble.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { FARADAY, EPS0 } from './constants.js';
@@ -78,17 +88,43 @@ function storage(layer, c, z, s, units) {
   };
 }
 
+export const REACH = 1e-2;
+
+// a layer at the state: its composition and drop, from its own stores' inputs (ζ_i input 0, s input
+// 1, c_i = c_ref,i e^{ζ_i}), its bulk Debye length and the bulk it has (d)
+function layerAt(model, layer, u, uLo, Vhat, acc) {
+  const L = model.layout, { grid } = model.spec, members = L.stores.filter((st) => st.isotherm === layer.iso);
+  if (!members.length) return null;
+  const z = members.map((st) => model.spec.species[st.species].z);
+  const c = members.map((st, j) => st.params[4 + j] * Math.exp(affine(st.inputs[0], u, uLo, Vhat, acc)));
+  const s = affine(members[0].inputs[1], u, uLo, Vhat, acc);
+  const ionic = c.reduce((x, v, j) => x + z[j] * z[j] * v, 0), debye = Math.sqrt((layer.epsr * EPS0 * model.RT) / (FARADAY * FARADAY * ionic));
+  const r = grid.nodeRegion[layer.edge], shared = model.layers.filter((q) => grid.nodeRegion[q.edge] === r).length;
+  const span = (grid.x[grid.regionEnd[r]] - grid.x[grid.regionStart[r]]) / shared;
+  return { c, z, s, debye, span, reach: 2 * Math.exp((-2 * span) / debye) };
+}
+
+export function layerReach(model, u, uLo, Vhat) {
+  const acc = new Float64Array(2), out = [];
+  for (const layer of model.layers ?? []) {
+    const at = layerAt(model, layer, u, uLo, Vhat, acc);
+    if (at) out.push({ face: layer.face, name: model.spec.faces[layer.face].name, side: layer.side, debye: at.debye, span: at.span, reach: at.reach });
+  }
+  return out;
+}
+
 export function admissible(model, u, uLo, Vhat) {
-  const L = model.layout, layers = model.layers ?? [];
+  const layers = model.layers ?? [];
   if (!layers.length) return null;
   const acc = new Float64Array(2);
   for (const layer of layers) {
-    const members = L.stores.filter((st) => st.isotherm === layer.iso);
-    if (!members.length) continue;
-    const z = members.map((st) => model.spec.species[st.species].z);
-    // its composition and drop, from its own stores' inputs: ζ_i (input 0), s (input 1), c_i = c_ref,i e^{ζ_i}
-    const c = members.map((st, j) => st.params[4 + j] * Math.exp(affine(st.inputs[0], u, uLo, Vhat, acc)));
-    const s = affine(members[0].inputs[1], u, uLo, Vhat, acc);
+    const at = layerAt(model, layer, u, uLo, Vhat, acc);
+    if (!at) continue;
+    const { c, z, s } = at, name = model.spec.faces[layer.face].name;
+    if (!(at.reach <= REACH)) {
+      const ionic = c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2;
+      return `face ${name}'s diffuse layer on its ${layer.side} side reaches across its bulk: λ_D ${at.debye.toExponential(3)} m (its edge's ions at ${ionic.toPrecision(3)} mol/m³ of charge each way) against ${at.span.toExponential(3)} m of bulk to its region's end or the midplane with the next layer, and the analytic layer is semi-infinite: its charge off by about 2e^{−2d/λ_D} = ${at.reach.toPrecision(3)} (past ${REACH}). A longer region, more salt, or the layer resolved (an electrolyte of ε > 0); a held current can bring this on, the layers taking the bulk's ions`;
+    }
     const units = diffuseUnits(layer.epsr * EPS0, model.RT, FARADAY), w = model.spec.grid.vol[layer.edge];
     const f = storage(layer, c, z, s, units);
     if (f(w) > 0) continue;
@@ -96,8 +132,8 @@ export function admissible(model, u, uLo, Vhat) {
     let lo = w, hi = Math.max(2 * w, 1e-12);
     for (let k = 0; k < 200 && !(f(hi) > 0); k++) hi *= 2;
     for (let k = 0; k < 80; k++) { const mid = 0.5 * (lo + hi); if (f(mid) > 0) hi = mid; else lo = mid; }
-    const ionic = c.reduce((x, v, j) => x + z[j] * z[j] * v, 0), lambda = Math.sqrt((layer.epsr * EPS0 * model.RT) / (FARADAY * FARADAY * ionic));
-    return `face ${model.spec.faces[layer.face].name}'s diffuse layer on its ${layer.side} side is not a stable store at this state: its edge half-cell is ${w.toExponential(3)} m, and at a diffuse drop of ${(s * model.VT * 1e3).toFixed(2)} mV (λ_D ${lambda.toExponential(3)} m) it needs more than ${hi.toExponential(3)} m (a0-face-design §2; a z:z salt's h/2 > λ_D(1 − sech(s/2))): give that face's edge cell at least ${(2 * hi).toExponential(3)} m`;
+    const lambda = at.debye;
+    return `face ${name}'s diffuse layer on its ${layer.side} side is not a stable store at this state: its edge half-cell is ${w.toExponential(3)} m, and at a diffuse drop of ${(s * model.VT * 1e3).toFixed(2)} mV (λ_D ${lambda.toExponential(3)} m) it needs more than ${hi.toExponential(3)} m (a0-face-design §2; a z:z salt's h/2 > λ_D(1 − sech(s/2))): give that face's edge cell at least ${(2 * hi).toExponential(3)} m`;
   }
   return null;
 }
