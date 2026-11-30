@@ -91,6 +91,7 @@
 // its buffers, retains the supplied state's time, and carries errorBound where it's promised.
 // A steady solve starts a fresh transient history.
 import { told, namedError } from './names.js';
+import { optionsProblem } from './options.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
 import { compileOperator } from './operator.js';
 import { evaluate, workspace, EVALUATED } from './assemble.js';
@@ -113,6 +114,7 @@ const OPTIONS = {
   maxIterations: 200, maxStep: 10, rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, stepTol: 1e-8, kirchhoffTol: 1e-6, minDamping: 1 / 1024, maxStalls: 8,
   solveTolerances: [1e-12, 1e-8], trace: null, // trace({ it, lambda, theta, worst }) on each trial step
 };
+const SOLVE_KEYS = new Set([...Object.keys(OPTIONS), 'identities', 'traceCuts']);
 const FAILED_PROBE = 'singular to working precision for a generic forcing (its first factor\'s probe): a converged state rests on the identity checks';
 
 // One linear solve: Newton's correction, each row to its own floor (atol, Newton's own convergence
@@ -727,6 +729,8 @@ export function newton(model, start, controls, options) {
 }
 
 function newtonRun(model, start, controls = {}, options = {}) {
+  const unknown = optionsProblem('newton', options, SOLVE_KEYS);
+  if (unknown) return { ok: false, reason: unknown, diagnostics: {} };
   // (it has no cold start: from null it read start.u and threw a TypeError, the Stage 3 draft's §6.11)
   if (!start || !start.u || !start.uLo) return { ok: false, reason: `newton: it starts from a state (a solve's, an advance's or a branch's), and has no cold start of its own: got ${start === null ? 'null' : typeof start === 'object' ? 'an object with no u and uLo' : String(start)} (solve(model, null) makes the cold start)`, diagnostics: {} };
   if (start.modelKey !== undefined && start.modelKey !== model.key) return { ok: false, reason: `newton: the state is another model's (${start.modelKey}, not ${model.key})`, diagnostics: {} };
@@ -946,6 +950,8 @@ export function solve(model, state, controls, options) {
 }
 
 function solveRun(model, state, controls = {}, options = {}) {
+  const unknown = optionsProblem('solve', options, SOLVE_KEYS);
+  if (unknown) return { ok: false, reason: unknown, diagnostics: {} };
   const bad = controlsProblem(model, controls);
   if (bad) return { ok: false, reason: bad, diagnostics: {} };
   let result = solveSteady(model, state, controls, options);

@@ -103,6 +103,7 @@
 // and can be passed back for BDF2 history. No state is returned on failure. A zero-length call
 // initializes and qualifies the state without advancing. Each interval owns its work arrays.
 import { told, namedError } from './names.js';
+import { optionsProblem as unknownOption } from './options.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
 import { ladders } from './ladders.js';
 import { addToState } from './kernels/state.js';
@@ -239,7 +240,10 @@ export function advance(model, state, drive, options) {
   }
 }
 
+const ADVANCE_KEYS = new Set([...Object.keys(OPTIONS), 't0', 't1', 'step', 'initialStep', 'breakpoints', 'record']);
 function advanceRun(model, state, drive = {}, options = {}) {
+  const unknown = unknownOption('advance', options, ADVANCE_KEYS);
+  if (unknown) return { ok: false, reason: unknown, diagnostics: {} };
   const opts = { ...OPTIONS, t0: state?.time ?? 0, ...options };
   const { t0, t1, method } = opts, fixed = opts.step !== undefined;
   const diagnostics = {
