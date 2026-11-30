@@ -446,8 +446,12 @@ with whatever drives the liquid. So a flow's channel is `driven`, `work: { by: '
 its law splits r·A exactly for its fitted profile: along a segment N − v·c = −(D/h)·c·η′, so the
 profile dissipates (D/h)∫c·η′² ds = r·A + v·I ≥ 0, I = ∫c dη = Δc + d·∫c ds in closed form, and the
 pump puts in v·I (`carriedPower`; for a neutral species the flow carries at the ends' logarithmic
-mean). probe.js byKind runs `flowSplit` on it (the dissipation ≥ 0 at random states; it needn't
-vanish at A = 0, the level rising and falling again across a cell), and the ledger books v·I as the
+mean). In doubles that ≥ 0 holds to the rounding of the terms summed: near rest (c_L = c_R, d = 0)
+r·A and v·I are first order and their sum second, so the booked dissipation is within 16ε of
+|r·A| + `carriedScale` (Δc formed as c·expm1, from the larger end), and of either sign below that.
+probe.js byKind runs `flowSplit` on it (the dissipation ≥ 0 at random states, half of them near rest,
+down to 1e-15 of the span; it needn't vanish at A = 0, the level rising and falling again across a
+cell), and the ledger books v·I as the
 pump's exchange and r·A + v·I as dissipation, exact on any grid (4611b57's split at the mean level's
 concentration was second order: 1.131 and 0.430 of the exact dissipation on 8 cells at Pe 40).
 
