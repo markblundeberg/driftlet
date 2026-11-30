@@ -3,13 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, SliceError, CompileError } from '../src2/compile.js';
-import { solve } from '../src2/steady.js';
+import { solve, newton, bounded } from '../src2/steady.js';
 import { solution } from '../src2/readout.js';
 import * as P from '../src2/probe.js';
 
 const near = (a, b, rel, what) => assert.ok(Math.abs(a - b) <= rel * Math.abs(b) + 1e-300, `${what}: ${a} vs ${b}`);
 const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
-import { metal, held, feSpecies, feSpec } from './electrode-fixtures.js';
+import { metal, held, feSpecies, feSpec, thinCell } from './electrode-fixtures.js';
 export { feSpec };
 
 // a Pt wire between two contacts: its carrier's level linear across it, one cell
@@ -482,3 +482,36 @@ test('a held current into the blocking cell: the plate takes I·t, and once the 
   near((at[1] - at[0]) / 8e-5, I / Cs, 0.01, 'dV/dt, I over the series capacitance');
 });
 
+
+// The electrode review's thin cell (thinCell) refused 43 of its 288 cold solves: a face far from its
+// zero charge (zc 1.5 V), at low salt, or behind a stiff Stern C holds a diffuse layer much of the
+// 0.1 µm cell's inventory, which neither the cold start nor the ramp from rest could build. Truth by
+// a route that shares nothing with the homotopy: cells compiled at zeroCharge λ·zc, each warm from
+// the last (Newton, then bounded()), the last a fresh compile of the cell itself.
+test('a face far from its zero charge: the cold solve refused is reached by a homotopy in zeroCharge, the state a warm ladder of cells reaches', () => {
+  const grid2 = { hmin: 2.5e-11, hmax: 1e-9, ratio: 1.05 }, stepTol = 1e-8;
+  const distance = (m, a, b) => { let d = 0; for (let k = 0; k < m.layout.n; k++) if (m.layout.kind[k] === 'phi' || m.layout.kind[k] === 'level') d = Math.max(d, Math.abs((a.u[k] - b.u[k]) + (a.uLo[k] - b.uLo[k]))); return d; };
+  for (const [V, o] of [[-0.05, { salt: 1, c3: 0.1, c2: 0.1, zc: 0.2, grid: grid2 }], [0.05, { C: 5, zc: 0.3 }], [0.05, { zc: 1.5, grid: grid2 }]]) {
+    const what = `${V} V, ${JSON.stringify({ ...o, grid: undefined })}`, at = (l) => compile(thinCell(V, { ...o, zc: l * o.zc })), m = at(1);
+    const r = solve(m, null);
+    assert.ok(r.ok, `${what}: ${r.reason}`);
+    assert.ok(r.diagnostics.homotopy?.stages >= 1, `${what}: by the homotopy`);
+    assert.equal(r.state.errorBound, 2 * stepTol, `${what}: its bound`);
+    let s = solve(at(0), null).state;
+    for (let k = 1; k <= 8; k++) {
+      const mk = at(k / 8), n = newton(mk, { ...s, modelKey: mk.key });
+      assert.ok(n.ok, `${what}: the ladder at ${k}/8: ${n.reason}`);
+      s = bounded(mk, n, {}).state;
+    }
+    assert.ok(distance(m, r.state, s) <= 2 * stepTol, `${what}: ${distance(m, r.state, s)} RT from the ladder's`);
+  }
+  // k0 1e-30: the faces all but block, Kirchhoff can't be judged with or without the offsets, and
+  // the refusal says so at each; at zc 0 there is nothing to scale, and the reason is the policy's
+  const coarse = { k0: 1e-30, grid: { hmin: 1e-10, hmax: 4e-9, ratio: 1.2 } };
+  const r = solve(compile(thinCell(-0.5, { ...coarse, zc: 0.3 })), null), r0 = solve(compile(thinCell(-0.5, coarse)), null);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^Kirchhoff fails.*; and a homotopy in the faces' zero-charge offsets: at λ = 0 \(no offset\): Kirchhoff fails/);
+  assert.equal(r0.ok, false);
+  assert.equal(r0.diagnostics.homotopy, undefined);
+  assert.doesNotMatch(r0.reason, /homotopy/);
+});

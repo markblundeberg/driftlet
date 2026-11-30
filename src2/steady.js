@@ -69,6 +69,12 @@
 // If the ordinary policy refuses a physical identity after a failed probe,
 // retry that policy with island rows wherever a run's first probe fails.
 // Return the original refusal unless the retry passes every check.
+// Where all of that refuses and the model holds charge at zero drop (a capacitive face's or a
+// plate's zeroCharge: the constant of a linear store's input), a homotopy in those constants
+// (chargeHomotopy): each scaled by λ, the policy above at λ = 0, then Newton warm from each stage
+// to λ = 1, its step doubling on a pass and halving on a refusal down to 1e-3. The last stage is
+// the device's own model, its constants restored exactly and every check applying
+// (diagnostics.homotopy: its stages); refused, the reason adds where it stalled.
 // After this policy certifies the requested drive, a result whose finish doesn't bound its state
 // is refined (bounded()): Newton again from the certified state, on island rows wherever it has
 // islands, to a correction RESOLVED·stepTol, the damped step and every check applying again. Its
@@ -77,7 +83,7 @@
 // state's); otherwise the first state, its unbounded reason saying the refinement refused too.
 // (In the review's twins island-row Newton from a certified state finished in zero or one step; a
 // slow tail on island rows inside islands, a film behind a barrier, took 16 to 19.)
-// options.identities: false skips the retry and the refinement: its state is unchecked, and
+// options.identities: false skips the retries, the homotopy and the refinement: its state is unchecked, and
 // unbounded where its finish is. A state from another model is refused. The returned state owns
 // its buffers, retains the supplied state's time, and carries errorBound where it's promised.
 // A steady solve starts a fresh transient history.
@@ -95,6 +101,7 @@ import { form } from './forms.js';
 import { leftNullSpace } from './integer.js';
 import { FARADAY } from './constants.js';
 import { ladders, countFactor } from './ladders.js';
+import { linear } from './constitutive.js';
 
 export { floors };
 
@@ -886,6 +893,11 @@ export function solve(model, state, controls = {}, options = {}) {
     const retry = solveSteady(model, state, controls, options, true);
     if (retry.ok) result = { ...retry, diagnostics: { ...retry.diagnostics, probeIslandRetry: true } };
   }
+  if (!result.ok && options.identities !== false) {
+    const h = chargeHomotopy(model, state, controls, options);
+    if (h?.ok) result = h;
+    else if (h) result = { ...result, reason: `${result.reason}; and a homotopy in the faces' zero-charge offsets: ${h.reason}`, diagnostics: { ...result.diagnostics, homotopy: h.diagnostics.homotopy } };
+  }
   const out = options.identities === false ? result : bounded(model, result, controls, options);
   // (a diffuse layer's isotherm, below its mesh condition, is no passive store: conditions.js)
   const why = out.ok && admissible(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {}));
@@ -942,6 +954,44 @@ function foldHint(trail, name) {
   const m = trail.length - 1, first = slope(1), s1 = slope(m - 2), s2 = slope(m - 1), s3 = slope(m);
   if (!(Math.abs(s3) >= 4 * Math.abs(first) && Math.abs(s3) > Math.abs(s2) && Math.abs(s2) > Math.abs(s1))) return '';
   return `. ${name}'s voltage was turning faster and faster per unit of current, ${(Math.abs(s3) / Math.abs(first)).toPrecision(2)} times the ramp's first step at its last: a current fold (the I–V curve's turning point) likely lies just past the stall, beyond which this leg carries no steady state (branch in the current traces through it to the other leg)`;
+}
+
+// A homotopy in the zero-charge offsets: where the policy refused, every capacitive store's
+// constant (a capacitive face's or a plate's zeroCharge/V_T, the constant of a linear law's input:
+// the charge it holds at zero drop) scaled by λ, solved at λ = 0 by the policy, then warm to λ = 1,
+// its step doubling on success and halving on a stall (to 1e-3, then refused). A face far from its
+// zero charge (zeroCharge 1.5 V from rest), at low salt or with a stiff Stern C, holds a charge whose
+// diffuse excess is much of a thin cell's inventory, which Newton can't build from a flat start (the
+// electrode review's 0.1 µm cell: 43 of 288 cold solves refused, 37 reached this way). The last
+// stage runs on the device's own constants, restored exactly, so every check is the true model's.
+// null where the model has no such constant; else the result, its stages in diagnostics.homotopy.
+function chargeHomotopy(model, state, controls, options) {
+  const offsets = [];
+  for (const st of model.layout.stores) {
+    if (st.law !== linear) continue;
+    for (const x of st.inputs) if (x.constant !== 0) offsets.push([x, x.constant]);
+  }
+  if (!offsets.length) return null;
+  const set = (lambda) => { for (const [x, c] of offsets) x.constant = lambda === 1 ? c : lambda * c; };
+  let stages = 0;
+  try {
+    set(0);
+    const start = solveSteady(model, state, controls, options);
+    if (!start.ok) return { ok: false, reason: `at λ = 0 (no offset): ${start.reason}`, diagnostics: { homotopy: { stages, lambda: 0 } } };
+    let lambda = 0, step = 0.25, at = start;
+    while (lambda < 1) {
+      const next = Math.min(1, lambda + step);
+      set(next);
+      const r = runNewton(model, at.state, controls, options);
+      stages++;
+      if (r.ok) { at = r; lambda = next; step = Math.min(1, 2 * step); continue; }
+      step /= 2;
+      if (step < 1e-3) return { ok: false, reason: `stalled past λ = ${lambda.toPrecision(4)} (each offset that fraction of its own): ${r.reason}`, diagnostics: { homotopy: { stages, lambda } } };
+    }
+    return { ...at, diagnostics: { ...at.diagnostics, homotopy: { stages, of: offsets.length } } };
+  } finally {
+    set(1);
+  }
 }
 
 function solveSteady(model, state, controls, options, probeIslands = false) {
