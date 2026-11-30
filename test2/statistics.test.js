@@ -29,6 +29,7 @@ import { sg } from '../src2/constitutive.js';
 import * as dual from '../src2/dual.js';
 import * as P from '../src2/probe.js';
 import { FARADAY as F, GAS_CONSTANT, EPS0, AVOGADRO } from '../src2/constants.js';
+import { semiconductor, SEMICONDUCTORS } from '../src2/data.js';
 
 const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
 const none = (v, what) => assert.ok(v.length === 0, `${what}: ${v.length} findings, e.g. ${JSON.stringify(v.slice(0, 3))}`);
@@ -212,6 +213,83 @@ test('Debye–Hückel: γ± against its closed form; the fold of the limiting la
   const want = (Math.PI ** 2 * Damb * tf) / (4 * 1e-12), sm = stability(m, s.state, { modes: 2 });
   assert.ok(Math.abs(-sm.modes[0].lambda.re / want - 1) < 1e-4, `salt mode ${-sm.modes[0].lambda.re} vs ${want} (thermodynamic factor ${tf})`);
   for (const [kind, v] of Object.entries(P.byKind(m, { samples: 4 }))) none(v.violations, kind);
+});
+
+test('the generalised Einstein relation, two routes to one current: a species held at ζ_L and ζ_R carries N = (D/L)∫c dζ (the pressure\'s difference): exact on any grid for the lattice gas, second order for Fermi–Dirac and Redlich–Kister', () => {
+  // (N = −(Dc/RT)∂μ/∂x with μ = RT ζ, constant D and N: dx = −(D/N) c dζ, so N·L = D·[P(ζ_L) − P(ζ_R)],
+  // P = ∫c dζ, here by Simpson's rule on the model's own c(ζ), independent of the flux's discretisation)
+  const D = 1e-9, L = 1e-5, c1 = new Float64Array(4), K1 = new Float64Array(16);
+  for (const stat of [{ type: 'lattice', species: ['A'], cMax: 1000 }, { type: 'fermi-dirac', species: ['A'] }, { type: 'redlich-kister', species: ['A'], cMax: 1000, A: [1.2 * RT, 0.5 * RT] }]) {
+    const zL = 1.5, zR = -2;
+    const errs = [20, 80, 320].map((n) => {
+      const d = slab(stat, { n });
+      d.contacts = { left: { species: { A: { type: 'equilibrium', mu: RT * zL } }, phi: 'neutral' }, right: { species: { A: { type: 'equilibrium', mu: RT * zR } }, phi: 'neutral' } };
+      const m = compile(d), s = solve(m, null);
+      assert.ok(s.ok, s.reason);
+      const M = m.layout.stores.find((x) => x.id === 'amount@5:0').params.slice(2);
+      const N = solution(m, s.state).supply.find((x) => x.key === 'eta@0:0').value;
+      let P = 0;
+      const k = 4000, hz = (zL - zR) / k, c = (z) => (evaluate(M, [z], c1, K1), c1[0]);
+      for (let j = 0; j <= k; j++) P += (j === 0 || j === k ? 1 : j % 2 ? 4 : 2) * c(zR + j * hz);
+      P *= hz / 3;
+      return Math.abs(N / ((D / L) * P) - 1);
+    });
+    // (a lattice gas of one species with no field along it is exact on any grid, as 1.x's docs say:
+    // its excess's drift is the one Scharfetter–Gummel integrates exactly; the others second order)
+    if (stat.type === 'lattice') assert.ok(errs.every((e) => e < 1e-13), `lattice: exact, ${errs}`);
+    else assert.ok(errs[2] < 1e-5 && errs[1] < errs[0] / 10 && errs[2] < errs[1] / 10, `${stat.type}: second order, ${errs}`);
+  }
+});
+
+test('Debye–Hückel in a concentration cell: 100 | 10 mM NaCl between Cl⁻-reversible baths at no current reads 2t₊V_T[ln(c₁/c₂) + ln γ₁ − ln γ₂], the limiting law\'s 5 mV from the ideal; second order in h (the mesh instrument)', () => {
+  // (ε = 0, D₊ 1.334e-9, D₋ 2.032e-9, t₊ = D₊/(D₊ + D₋) constant; each bath at its c: ζ = ln(c/c_ref) + ln γ(c),
+  // Cl⁻ the terminal at offset 0, Na⁺ at 2V_Tζ, so the bath fixes the salt's level alone)
+  const lng = (c, a) => { const k = Math.sqrt(2 * Q * c); return (-lB * k) / (2 * (1 + k * a)); };
+  const tp = 1.334 / (1.334 + 2.032);
+  for (const a of [4e-10, 0]) {
+    const want = 2 * tp * VT * (Math.log(10) + lng(100, a) - lng(10, a));
+    const errs = [1e-6, 1e-7, 1e-8].map((h) => {
+      const bath = (c, extra) => ({ terminal: 'Cl-', phi: 'bulk', species: { 'Na+': { type: 'equilibrium', offset: 2 * VT * (Math.log(c / 1000) + lng(c, a)) }, 'Cl-': { type: 'equilibrium', offset: 0 } }, ...extra });
+      const m = compile({ T, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],
+        materials: { w: { epsr: 0, species: { 'Na+': { D: 1.334e-9, mu0: 0 }, 'Cl-': { D: 2.032e-9, mu0: 0 } }, statistics: [{ type: 'debye-huckel', species: ['Na+', 'Cl-'], epsr: 78.3, a }] } },
+        regions: [{ material: 'w', length: 1e-5, c0: { 'Na+': 50, 'Cl-': 50 }, grid: { hmin: h, hmax: h } }],
+        contacts: { left: bath(100, { V: 0 }), right: bath(10, { I: 0 }) } });
+      const s = solve(m, null);
+      assert.ok(s.ok, s.reason);
+      return Math.abs(solution(m, s.state).terminals.right.V / want - 1);
+    });
+    assert.ok(errs[2] < 1e-6 && errs[1] < errs[0] / 50 && errs[2] < errs[1] / 50, `a ${a}: ${errs}`);
+    assert.ok(Math.abs(want - 2 * tp * VT * Math.log(10)) > (a === 0 ? 5e-3 : 3e-3), 'the activities show');
+  }
+});
+
+test('a degenerate n⁺p silicon diode (N_D = 5 N_c, Fermi–Dirac for both carriers): its current from 0.1 to 0.3 V against an independent BVP (fixtures/diode_fd.py, scipy\'s collocation), and under Boltzmann statistics another current', () => {
+  // (the BVP's doping, N(x) = (N_D − N_A)/2 − (N_D + N_A)/2·tanh((x − 0.2 µm)/1 nm), given here as a
+  // fixed-charge profile; silicon at 300 K from src2/data.js; mass action k = 1e7 m³/(mol·s) in
+  // activities; ohmic contacts. Both routes converge well below their difference: driftlet's current
+  // moves < 1e-8 between grids (hmin 1e-11 to 4e-11, hmax 5 to 20 nm), the BVP's < 1e-11 between
+  // its tolerances 1e-6 and 1e-7. They differ by a steady 2.4e-5 to 4.7e-5, the same with N_D = 1e18
+  // cm⁻³ (not degenerate), with k a hundredth, and with the junction half as wide (both currents then
+  // move by the same −3.3e-5): unexplained, and held at 1e-4.)
+  const si = semiconductor('Si', { T: 300 }), Nc = si.materials.Si.species['e-'].cRef, NA = 1e17 * 1e6 / AVOGADRO, ND = 5 * Nc;
+  const xs = [], vs = [];
+  for (let k = -4000; k <= 4000; k++) { const x = 0.2e-6 + k * 5e-12; xs.push(x); vs.push(F * (0.5 * (ND - NA) - 0.5 * (ND + NA) * Math.tanh((x - 0.2e-6) / 1e-9))); }
+  const prof = { x: xs, values: vs }, hold = (V) => ({ V, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' });
+  const device = (V, fd = true) => {
+    const mats = structuredClone(si.materials);
+    if (fd) mats.Si.statistics = [{ type: 'fermi-dirac', species: ['e-', 'h+'] }];
+    return { T: 300, species: si.species, materials: mats, regions: [{ material: 'Si', length: 0.2e-6, fixedCharge: prof }, { material: 'Si', length: 1e-6, fixedCharge: prof }],
+      interfaces: [{ dipole: 0 }], contacts: { left: hold(0), right: hold(V) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e7 } }], grid: { hmin: 2e-11, hmax: 1e-8, ratio: 1.03 } };
+  };
+  const I = (d) => { const m = compile(d), s = solve(m, null); assert.ok(s.ok, s.reason); return solution(m, s.state).terminals.right.current; };
+  for (const r of readFileSync(new URL('./fixtures/diode_fd.ndjson', import.meta.url), 'utf8').trim().split('\n').map(JSON.parse)) {
+    assert.ok(r.Jspread < 1e-12 && Math.abs(r.NvCm3 / SEMICONDUCTORS.Si.Nv - 1) < 1e-12, 'the fixture: its current constant through it, its N_v data.js\'s');
+    const J = I(device(r.V));
+    assert.ok(Math.abs(J / r.J - 1) < 1e-4, `${r.V} V: ${J} vs the BVP's ${r.J}`);
+    // (Boltzmann's: 2.1e-3 more at 0.3 V, the n⁺ side's hole injection, a small share of the current
+    // there, which electrons into the p side carry; 20 times the tolerance, 60 times the offset)
+    if (r.V === 0.3) assert.ok(Math.abs(I(device(r.V, false)) / J - 1) > 1e-3, 'Boltzmann statistics give another current');
+  }
 });
 
 test('statistics through the probes on shared models (a three-ion lattice, Debye–Hückel); mirrored and reordered the same state', () => {

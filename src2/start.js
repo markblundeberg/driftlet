@@ -51,13 +51,21 @@ function interpolate(points, x) {
   return points[points.length - 1][1];
 }
 
-// A root of a decreasing function f on the line by bracketing and bisection, or NaN.
+// A root of a decreasing function f on the line by bracketing and bisection, or NaN. (Where f has no
+// value, NaN, an end steps back toward the guess: a statistics model past its fold, Debye–Hückel's
+// at a φ̂ that would crowd one ion, is beyond the root, not short of it.)
 function bisect(f, guess) {
+  // (the guess itself without a value: the nearest point that has one, outward both ways)
+  if (Number.isNaN(f(guess))) {
+    for (let k = 0, found = false; k < 60 && !found; k++) {
+      for (const sgn of [1, -1]) { const x = guess + sgn * 2 ** (k - 3); if (!Number.isNaN(f(x))) { guess = x; found = true; break; } }
+    }
+  }
   let lo = guess - 1, hi = guess + 1, flo = f(lo), fhi = f(hi);
   for (let k = 0; k < 60 && !(flo >= 0 && fhi <= 0); k++) {
     const w = (hi - lo) * 2;
-    if (!(flo >= 0)) { lo -= w; flo = f(lo); }
-    if (!(fhi <= 0)) { hi += w; fhi = f(hi); }
+    if (Number.isNaN(flo)) { lo = 0.5 * (lo + guess); flo = f(lo); } else if (!(flo >= 0)) { lo -= w; flo = f(lo); }
+    if (Number.isNaN(fhi)) { hi = 0.5 * (hi + guess); fhi = f(hi); } else if (!(fhi <= 0)) { hi += w; fhi = f(hi); }
   }
   if (!(flo >= 0 && fhi <= 0)) return NaN;
   for (let k = 0; k < 200; k++) {

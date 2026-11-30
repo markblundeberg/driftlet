@@ -71,6 +71,18 @@ test('graded μ°: a neutral species down a linear μ° carries the exact Scharf
   for (const [kind, v] of Object.entries(P.byKind(m, { samples: 4 }))) none(v.violations, kind);
 });
 
+test('graded c_ref off equilibrium: c_ref = c₀e^{kx} at every node of a uniform grid makes −ln c_ref linear there, so the flux is Scharfetter–Gummel\'s exactly, N = (D/L)[B(Δ)c_L − B(−Δ)c_R], Δ = −kL', () => {
+  // (A held at c_L and c_R, its μ° uniform: N = −D(∂c/∂x − c ∂ln c_ref/∂x), a drift down −ln c_ref;
+  // the profile a table at the nodes' x, read exactly there)
+  const n = 50, h = L / n, kx = -3 / L, cL = 400, cR = 900;
+  const xs = Array.from({ length: n + 1 }, (_, j) => j * h), crefs = xs.map((x) => 1000 * Math.exp(kx * x));
+  const d = neutral({ muL: RT * Math.log(cL / crefs[0]), muR: RT * Math.log(cR / crefs[n]), grade: { A: { cRef: { x: xs, values: crefs } } }, grid: { hmin: h, hmax: h } });
+  const m = compile(d), s = solve(m, null);
+  assert.ok(s.ok, s.reason);
+  const Dl = -kx * L, want = (D / L) * (B(Dl) * cL - B(-Dl) * cR);
+  assert.ok(Math.abs(flux(m, s) / want - 1) < 1e-10, `${flux(m, s)} vs ${want}`);
+});
+
 test('graded D: a neutral species through a D rising linearly is a series of resistances, N = Δc/∫dx/D, second order in h', () => {
   const D0 = 1e-9, D1 = 4e-9, cL = 500, cR = 100, want = (cL - cR) / ((L * Math.log(D1 / D0)) / (D1 - D0));
   const errs = [L / 20, L / 80, L / 320].map((h) => {
@@ -136,14 +148,17 @@ test('graded gap: at equilibrium μ̄ is flat, nothing flows, and n p = N_c(x)N_
 });
 
 test('graded gap: a face beside a graded region aligns by the standard levels at its edge', () => {
-  const def = layer(gapFrom(1e-6));
+  // (the graded region's e⁻ μ° at its edge 3 kJ/mol, not its material's 0)
+  const grade = gapFrom(1e-6);
+  grade['e-'].mu0 = { x: [1e-6, 3e-6], values: [3e3, -15e3] };
+  const def = layer(grade);
   def.regions.unshift({ material: 'Si', length: 1e-6, fixedCharge: -F * 0.166 });
   def.interfaces = [{ step: { species: 'e-', value: 2000 } }];
   const m = compile(def), s = solve(m, null);
   assert.ok(s.ok, s.reason);
-  // the step is e⁻'s standard level μ° + zFφ across the face: μ° there is the graded region's at its edge (0)
+  // the step is e⁻'s standard level μ° + zFφ across the face: μ° there is the graded region's at its edge
   const sol = solution(m, s.state), g = m.spec.grid.regionStart[1];
-  const jump = (0 - F * sol.phi[g]) - (0 - F * sol.phi[g - 1]);
+  const jump = (3e3 - F * sol.phi[g]) - (0 - F * sol.phi[g - 1]);
   assert.ok(Math.abs(jump - 2000) < 1e-6, `${jump}`);
 });
 

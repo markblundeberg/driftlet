@@ -955,7 +955,9 @@ export function normalize(def) {
       need(links.some((l, i) => l.type !== 'blocked' && species[i].z !== 0), `${path}.phi: 'bulk' needs at least one connected charged species at this contact`);
       // neutral at the end must be possible: charge of both signs there, mobile or fixed
       const signs = new Set(species.flatMap((sp, i) => (mat.present[i] && sp.z !== 0 ? [Math.sign(sp.z)] : [])));
-      if (reg.fixedCharge !== 0) signs.add(Math.sign(reg.fixedCharge));
+      // (a fixed-charge profile: its value at this end)
+      const fixedHere = reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[side === 'left' ? 0 : grid.nNodes - 1]) : reg.fixedCharge;
+      if (fixedHere !== 0) signs.add(Math.sign(fixedHere));
       need(signs.size === 2, `${path}.phi: 'bulk' holds the contact neutral, but '${reg.name}' can't be: its charged species and fixed charge all have one sign. Use phi: 'pinned' (with zeroCharge) for a layer of one carrier`);
     }
     // (a pinned contact passes its displacement current: behind a resistance it charges through it, as
