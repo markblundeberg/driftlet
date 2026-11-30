@@ -3,7 +3,7 @@
 // in the schema of the 2.0 facts report (~/.cache/driftlet-claude/2.0/facts/report.md), as
 // settled after the slice's cold review (~/.cache/driftlet-claude/2.0/slice/review.md):
 //
-//   record = { id, unknowns, channels, stores, holds, ties, face? }
+//   record = { id, unknowns, channels, stores, holds, ties, face?, closures? }
 //   unknown = { key, block, kind, species?, node?, gauge, chem? }
 //     key: a stable physical key ('phi@g', 'eta@g:i', 'face@f:D', 'face@f:N:i', …);
 //     block: the geometric block it lives in ('n<g>' a node, 'f<f>' a face; null for a level
@@ -77,6 +77,11 @@
 //     levels across a face, a φ̂ jump by a dipole); the slot is a multiplier channel's, and the
 //     tie must be that channel's affinity (checked at compile).
 //
+//   closure = { slot, stores: [[storeId, w]], constant }: the slot's row is Σ w·amount + constant
+//     over one box's species stores (a Maxwell–Stefan mixture's stationary solvent: Σ v̄_k n_k = vol,
+//     over v̄_S); the slot is a driven species channel's rate with no law, the solvent's supply into
+//     the box (layout.js; its join 'rate', not a tie's).
+//
 //   face = { index, name, structure, planes, gaps, block, unknowns: [entry] }: a face's record
 //     says what the face is (its normalised cross-section, definition.js) and lists the face's
 //     unknowns, each entry { key, kind, species?, planes, secondLaw, tie }: kind 'D' or 'flux' (a
@@ -94,7 +99,7 @@ import { sg, sgFlow, mixing, linear, massAction, srh, srhStat, auger, ideal, con
 import { crossSection } from './grid.js';
 import { maxwellStefan } from './stefan.js';
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
-import { coverageStore, adsorptionRate } from './adsorption.js';
+import { coverageStore, adsorptionRate, sited } from './adsorption.js';
 import { hopRate } from './host.js';
 import { butlerVolmerDrawn } from './draw.js';
 import { statStore, sgStat, inConcentrations, KIND } from './statistics.js';
@@ -111,6 +116,7 @@ export const key = {
   plane: (f, side) => `plane@${f}:${side}`,
   inner: (f, side) => `inner@${f}:${side}`,
   adsorbate: (f, side) => `ads@${f}:${side}`,
+  supply: (g, i) => `supply@${g}:${i}`,
 };
 
 const affine = (terms, constant = 0, drive = [], refs = []) => ({ terms, constant, drive, refs });
@@ -140,7 +146,7 @@ function material(spec, r) {
     }
     return { id: `region:${r}`, unknowns, channels: [], stores, holds: [], ties: [] };
   }
-  const base = mat;
+  const base = mat, channels = [], closures = [];
   for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
     const block = `n${g}`, vol = grid.vol[g], mat = gradedAt(base, reg, grid.x[g]); // (a graded region's μ° and c_ref at the node)
     // (a φ-free material, strictly neutral with only neutral species, has no φ̂: its stores book no charge)
@@ -163,16 +169,35 @@ function material(spec, r) {
       }
       stores.push({
         id: key.amount(g, i), of: 'species', row: key.eta(g, i), ...(!mat.phiFree && { gauss: key.phi(g) }),
-        box: g, measure: vol, law: ideal, params: [vol * mat.cRef[i]], seed: vol * c0At(reg, i, grid.x[g]),
+        box: g, measure: vol, law: ideal, params: [vol * mat.cRef[i]], seed: vol * (i === mat.ms?.solvent && mat.ms.closure ? closed(mat.ms, reg, grid.x[g]) : c0At(reg, i, grid.x[g])),
         inputs: [zetaAt(spec, g, i, mat)],
       });
     });
+    // a Maxwell–Stefan mixture's stationary solvent (definition.js maxwellStefanOf): its amount is
+    // its closure's, Σ v̄_k n_k = vol, written in the solvent's amount (over v̄_S) as the row of
+    // its supply, a driven channel from outside the box: what the stationary frame leaves out (the
+    // flow that keeps the total at uniform p, or the volume), never conserved, 0 at a steady state
+    // where nothing else makes or takes the solvent
+    if (mat.ms?.closure) {
+      const { list, solvent: S, closure: { volumes } } = mat.ms, vS = volumes[list.indexOf(S)], slot = key.supply(g, S);
+      unknowns.push({ key: slot, block, kind: 'flux', species: S, node: g, gauge: 0 });
+      channels.push({ id: `supply@${g}:${S}`, carries: 'species', secondLaw: 'driven', work: { by: 'flow', name: `the closure of '${mat.name}': its solvent '${species[S].name}' kept at Σ v̄c = 1` }, nu: [[key.eta(g, S), 1]], support: [], slot });
+      closures.push({ slot, stores: list.flatMap((k, q) => (volumes[q] !== 0 ? [[key.amount(g, k), volumes[q] / vS]] : [])), constant: -vol / vS });
+    }
     const fixed = reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[g]) : reg.fixedCharge;
     if (fixed !== 0) {
       stores.push({ id: `fixed@${g}`, of: 'charge', gauss: key.phi(g), box: g, measure: vol, law: constant, params: [vol * fixed / FARADAY], inputs: [] });
     }
   }
-  return { id: `region:${r}`, unknowns, channels: [], stores, holds: [], ties: [] };
+  return { id: `region:${r}`, unknowns, channels, stores, holds: [], ties: [], ...(closures.length && { closures }) };
+}
+
+// a closed solvent's concentration at x from the other species' c0 (NaN where one has none)
+function closed(ms, reg, x) {
+  const { list, solvent, closure: { volumes } } = ms;
+  let rest = 1;
+  list.forEach((k, q) => { if (k !== solvent) rest -= volumes[q] * c0At(reg, k, x); });
+  return rest / volumes[list.indexOf(solvent)];
 }
 
 // a statistics model's block at a node of a graded region: a Fermi–Dirac species' c_ref there
@@ -330,7 +355,8 @@ function face(spec, f) {
 // m): the plane a φ̂ of its own in the face's block, the layer between it and the edge, its excesses
 // Γ_i stores on the edge's balance rows (their charge in its Gauss row), its displacement −q/F from
 // the plane to the edge a store channel, one isotherm (src2/diffuse.js; a0-face-design §1–§2). Into
-// the face's lists; returns the plane's key.
+// the face's lists; returns the plane's key. The isotherm is planar's, times the face's A: on a
+// curved face it is first order in λ_D·|A'|/2A off (conditions.js, refused past 1e-2).
 function diffuseSide(spec, f, side, E, m, d, block, { unknowns, list, stores, channels, layers }, planeName = side) {
   const { species, RT } = spec;
   const P = key.plane(f, side), iso = `diffuse@${f}:${side}`;
@@ -531,7 +557,8 @@ function conductorFace(spec, f) {
   const zetaAtPlane = (t) => ({ terms: [[key.eta(E, t.i), 1], [P, -spec.species[t.i].z]], constant: -elec.mu0[t.i] / spec.RT, drive: [], refs: [[t.i, -1]] });
   // On a diffuse layer's plane each participant is drawn across the layer too (draw.js: the rate with
   // the layer's resistance in series, Frumkin/Levich): its law reads the layer's drop and the edge's
-  // ions besides, for each participant's K
+  // ions besides, for each participant's K (and its D: under Maxwell–Stefan its Đ with the solvent,
+  // the dilute limit, draw.js)
   const layer = layers[0], layerIons = layer?.ions ?? [], { A } = d ? diffuseUnits(d.epsr * EPS0, spec.RT, FARADAY) : { A: 0 };
   const zetaAtEdge = (j) => affine([[key.eta(E, j), 1], [key.phi(E), -spec.species[j].z]], -elec.mu0[j] / spec.RT, [], [[j, -1]]);
   face.reactions.forEach((rx, k) => {
@@ -661,42 +688,117 @@ function reaction(spec, k, r) {
 }
 
 // An internal port (definition.js portsOf; a0-face-design §6, the second host of a face's
-// processes): at each node g of its window, weighted by its electrode there (a·w_g per unit
-// cross-section, w_g the node's share of the window), a plate store of charge, C·(V − zeroCharge −
-// φ_g) per area on the port's side, in the node's Gauss row (at ε = 0 its neutrality ρ + aσ = 0),
-// the port's terminal's charge; and each reaction, Butler–Volmer as at a conductor's face, its node
-// participants borrowing their activities from their stores, its outside one (the terminal
-// species) at activity 1 and at a held level of the port's outside phase: one unknown outside every
-// block, held at z·(V̂ + offset/V_T) (its supply, the port's current, that level's readback). Driven by a current
-// or through a resistance, its voltage is an unknown (layout makes it global: it is read across
-// the window), its row the port's current.
+// processes): at each node g of its window, weighted by its share of the window (w_g, m of window
+// per m² of cross-section) and its electrode there (a·w_g):
+// - a plate store of charge, C·(V − zeroCharge − φ_g) per area on the port's side, in the node's
+//   Gauss row (at ε = 0 its neutrality ρ + aσ = 0), the port's terminal's charge;
+// - each gate (a state of the node's block, its fraction on its own row), relaxed by a modulating
+//   channel at α(1 − x) − βx in the membrane's voltage there, V_m = φ_g − (V − zeroCharge);
+// - each species link: a held ('equilibrium') level holds η at each node inside the window at the
+//   outside's (not an unknown: its supply the held box's completed balance, the port's); a
+//   conductance or exchange, a dissipative channel from the port's outside level for that species
+//   (one unknown outside every block, held at its level: z·(V̂ + offset/V_T), or μ/RT) to the
+//   node, w·k·(η_out − η), k = G·RT/(z²F²) or k, gated by Π x^p of the node's gates;
+// - each surface species: its level (an unknown of the node's block, kind 'level'; a species index
+//   past the device's, its own) and its amount a·w·Γ·θ on a Langmuir lattice of the node's sites
+//   (statistics.js's lattice, c_ref = c_max = Γ, so ζ = ln(θ/θ₀));
+// - each reaction, Butler–Volmer as at a conductor's face, its prefactor in concentrations
+//   (kinetics()'s: an ideal participant's borrowed ζ, a modelled one's ln(c/c_ref) through its
+//   model's excess, a surface species' coverage θ through its lattice's), times θ₀^(m − αΔ)
+//   (adsorption.js sited) where it meets the surface, its outside one (the terminal species) at
+//   activity 1 and at the port's outside level of it.
+// Driven by a current or through a resistance, its voltage is an unknown (layout makes it global:
+// it is read across the window), its row the port's current.
 function port(spec, k) {
-  const { species, VT } = spec, p = spec.ports[k], name = p.name;
+  const { species, VT, RT } = spec, p = spec.ports[k], name = p.name;
   const unknowns = [], channels = [], stores = [], holds = [];
-  const outside = (i) => `port@${name}:${i}`;
-  if (p.terminal !== null && p.reactions.length) {
-    const i = p.terminal, z = species[i].z;
-    unknowns.push({ key: outside(i), block: null, kind: 'level', species: i, gauge: z, chem: i });
-    holds.push({ key: outside(i), terminal: name, level: affine([], (z * p.offset) / VT, [[name, z]], [[i, 1]]) });
-  }
+  const outside = (i) => `port@${name}:${i}`, outsides = new Set();
+  // the outside phase's level of species i: z·(V̂ + offset/V_T), or a neutral one's μ/RT
+  const levelOf = (i, l) => (species[i].z === 0 ? affine([], l.mu / RT, [], [[i, 1]]) : affine([], (species[i].z * l.offset) / VT, [[name, species[i].z]], [[i, 1]]));
+  const outsideLevel = (i, level) => {
+    if (outsides.has(i)) return;
+    outsides.add(i);
+    unknowns.push({ key: outside(i), block: null, kind: 'level', species: i, gauge: species[i].z, chem: i });
+    holds.push({ key: outside(i), terminal: name, level });
+  };
+  if (p.terminal !== null && p.reactions.length) outsideLevel(p.terminal, levelOf(p.terminal, { offset: p.offset }));
+  const gateKey = (q, g) => `pgate@${name}:${q}:${g}`, surfKey = (s, g) => `psurf@${name}:${s}:${g}`, covId = (s, g) => `pcov@${name}:${s}:${g}`;
+  const host = spec.materials[spec.regions[p.region].material];
+  // held levels: each node inside the window, at the outside's
+  species.forEach((sp, i) => {
+    const l = p.links[i];
+    if (l?.type !== 'equilibrium') return;
+    const level = levelOf(i, l);
+    for (const g of l.held) holds.push({ key: key.eta(g, i), terminal: name, level });
+  });
   for (const { g, w } of p.nodes) {
-    const A = p.area * w; // m² of electrode per m² of cross-section at this node
+    const A = (p.area ?? 0) * w; // m² of electrode per m² of cross-section at this node
     if (p.capacitance) {
       stores.push({
         id: `pcap@${name}:${g}`, of: 'charge', gauss: key.phi(g), box: g, measure: A, terminal: name,
         law: linear, params: [(p.capacitance.C * A * VT) / FARADAY], inputs: [affine([[key.phi(g), -1]], -p.capacitance.zeroCharge / VT, [[name, 1]])],
       });
     }
-    p.reactions.forEach((rx, q) => {
-      const keyOf = (t) => (t.at === 'outside' ? outside(t.i) : key.eta(g, t.i));
-      // (the node's participants that store: a conductor's carrier, a host's, has activity 1)
-      const free = rx.nu.filter((t) => t.at === 'node' && spec.materials[spec.regions[p.region].material].conductor?.species !== t.i);
-      const exps = free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
-      const reg = spec.regions[p.region], mat = gradedAt(spec.materials[reg.material], reg, spec.grid.x[g]);
+    // gates: each a fraction at the node, in the membrane's voltage there
+    p.gates.forEach((gt, q) => {
+      const x = gateKey(q, g), r = (y) => [y.type, y.rate, y.midpoint, y.scale];
+      unknowns.push({ key: x, block: `n${g}`, kind: 'state', node: g, gauge: 0 });
+      stores.push({ id: x, of: 'state', row: x, box: g, measure: 1, law: linear, params: [1], inputs: [affine([[x, 1]])], seed: NaN });
+      channels.push({ id: x, carries: 'state', secondLaw: 'modulating', bounds: [0, 1], nu: [[x, 1]], support: [[g, w]],
+        law: hhGate, params: [VT, ...r(gt.alpha), ...r(gt.beta)], inputs: [affine([[x, 1]]), affine([[key.phi(g), 1]], p.capacitance.zeroCharge / VT, [[name, -1]])] });
+    });
+    // exchange links: from the outside level to the node, gated where the link names gates
+    species.forEach((sp, i) => {
+      const l = p.links[i];
+      if (!l || l.type === 'equilibrium') return;
+      outsideLevel(i, levelOf(i, l));
+      const kk = l.type === 'conductance' ? (l.G * RT) / (sp.z * sp.z * FARADAY * FARADAY) : l.k;
+      const inputs = [affine([[outside(i), 1], [key.eta(g, i), -1]])];
       channels.push({
-        id: `pbv${q}@${name}:${g}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [keyOf(t), t.nu]), support: [[g, w]],
-        ...kinetics(spec, g, mat, free.map((t) => t.i), butlerVolmer, [rx.k0 * A, rx.alpha, ...exps], [affine(rx.nu.map((t) => [keyOf(t), -t.nu]))]),
+        id: `plink@${name}:${i}:${g}`, carries: 'species', secondLaw: 'dissipative', nu: [[outside(i), -1], [key.eta(g, i), 1]], support: [[g, w]],
+        ...(l.gates.length === 0 ? { law: linear, params: [kk * w], inputs } : {
+          law: gated(linear, 1, l.gates.length), params: [kk * w, ...l.gates.map((x) => x.power)], inputs: [...inputs, ...l.gates.map((x) => affine([[gateKey(x.gate, g), 1]]))],
+        }),
       });
+    });
+    // the electrode's surface: a Langmuir lattice of its sites, Γ per area of electrode
+    const m = p.surface.length, M = m ? [KIND.lattice, m, p.surface[0].capacity, ...p.surface.map((sf) => sf.capacity)] : null;
+    if (m) {
+      const G = p.surface[0].capacity;
+      const zeta = (s) => affine([[surfKey(s, g), 1]], -p.surface[s].mu0 / RT);
+      p.surface.forEach((sf, s) => {
+        unknowns.push({ key: surfKey(s, g), block: `n${g}`, kind: 'level', species: sf.index, node: g, gauge: 0 });
+        stores.push({ id: covId(s, g), of: 'species', row: surfKey(s, g), box: g, measure: A, statistic: `psurf@${name}:${g}`,
+          law: statStore, params: [A, s, ...M], seed: A * G * sf.theta0, inputs: Array.from({ length: m }, (_, q) => zeta((s + q) % m)) });
+      });
+    }
+    p.reactions.forEach((rx, q) => {
+      const keyOf = (t) => (t.at === 'outside' ? outside(t.i) : t.at === 'surface' ? surfKey(t.s, g) : key.eta(g, t.i));
+      // (the node's participants that store: a conductor's carrier, a host's, has activity 1)
+      const free = rx.nu.filter((t) => t.at === 'surface' || (t.at === 'node' && host.conductor?.species !== t.i));
+      const exps = free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
+      // its prefactor in concentrations, as kinetics() writes a face's or a bulk reaction's: each node
+      // participant an ideal store's borrowed ζ, or under a statistics model the model's ζ there; each
+      // surface species its lattice's ζ (ln(θ/θ₀)), read as ln(c/c_ref) = ln θ through the lattice's
+      // excess, ln(1 + Σw) = −ln θ₀ (statistics.js inConcentrations, excessOf)
+      const reg = spec.regions[p.region], mat = gradedAt(host, reg, spec.grid.x[g]), zs = (s) => affine([[surfKey(s, g), 1]], -p.surface[s].mu0 / RT);
+      const inputs = [], shape = [], blocks = [];
+      for (const t of free) {
+        if (t.at === 'surface') { inputs.push(...p.surface.map((_, s) => zs(s))); shape.push(M.length); blocks.push(t.s, ...M); continue; }
+        const k = mat.modelOf?.[t.i] ?? -1;
+        if (k < 0) { inputs.push(activity(key.amount(g, t.i))); shape.push(0); continue; }
+        const md = mat.models[k], Mm = modelAt(md, mat);
+        inputs.push(...md.species.map((j) => zetaAt(spec, g, j, mat))); shape.push(Mm.length); blocks.push(mat.slotOf[t.i], ...Mm);
+      }
+      inputs.push(affine(rx.nu.map((t) => [keyOf(t), -t.nu])));
+      let law = butlerVolmer, params = [rx.k0 * A, rx.alpha, ...exps];
+      if (blocks.length) { law = inConcentrations(butlerVolmer, params.length, free.length + 1, shape); params = [...params, ...blocks]; }
+      // and on a surface, its transition state's bare sites: with the prefactor at the coverages,
+      // θ₀^(m − αΔ) makes 1.x's Langmuir kinetics, forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ) (adsorption.js sited)
+      if (m && (rx.bare !== 0 || rx.delta !== 0 || free.some((t) => t.at === 'surface'))) {
+        law = sited(law, inputs.length, m); params = [...params, rx.bare - rx.alpha * rx.delta]; inputs.push(...p.surface.map((_, s) => zs(s)));
+      }
+      channels.push({ id: `pbv${q}@${name}:${g}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [keyOf(t), t.nu]), support: [[g, w]], law, params, inputs });
     });
   }
   if (p.drive !== 'V') {
@@ -719,19 +821,26 @@ function port(spec, k) {
 // counts what it brings in at the made species' levels (probe.js ledger). Beer–Lambert's flux Φ is per
 // area at the face it enters by, and through a cross-section the beam spreads or converges with it,
 // its photons conserved: A(x)·Φ(x) = A_entry·Φ·e^{−α·depth}, so each box takes A_entry times the planar
-// closed form, Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), and the light makes A_entry·Φ·(1 − e^{−α(to −
-// from)}) on any grid. (G per volume times A(x), 4611b57's, made 34.8 pairs per absorbed photon lit
-// outward from r₀ = 1 µm, 0.45 inward: the 2C review's finding 4.) A uniform rate is per volume,
+// closed form, Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), and the light makes A_entry·Φ·(1 − e^{−α·d}) on
+// any grid, d its material's length in [from, to]. Its depth is optical: the path through its own
+// material alone, every other region transparent to it, so a window in front passes the beam intact
+// (counted from where it enters, a window of 20 µm at α = 1e5 /m took 86.5% of the photons, absorbed
+// nowhere: the MS review's finding 4), and two runs of its material share one beam. What it doesn't
+// absorb leaves the device. (G per volume times A(x), 4611b57's, made 34.8 pairs per absorbed photon
+// lit outward from r₀ = 1 µm, 0.45 inward: the 2C review's finding 4.) A uniform rate is per volume,
 // rate·∫A dx over the box.
 function light(spec, k) {
   const { grid, regions } = spec, lt = spec.light[k], channels = [];
   const A = spec.geometry && spec.geometry.type !== 'planar' ? crossSection(spec.geometry) : null;
   const entry = A ? A.at(lt.toward === '+x' ? lt.from : lt.to) : 1;
+  // its material's runs within [from, to]: the optical depth at x is their length between the entry and x
+  const runs = regions.flatMap((reg, r) => (reg.material === lt.material ? [[Math.max(grid.x[grid.regionStart[r]], lt.from), Math.min(grid.x[grid.regionEnd[r]], lt.to)]] : [])).filter(([a, b]) => b > a);
+  const depth = (x) => runs.reduce((q, [a, b]) => q + (lt.toward === '+x' ? Math.max(0, Math.min(b, x) - a) : Math.max(0, b - Math.max(a, x))), 0);
   const total = (a, b) => {
     if (lt.kind === 'uniform') return lt.rate * (A ? A.integral(a, b) : b - a);
-    // Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), depth from where it enters, times the entry's cross-section
-    const [near, far] = lt.toward === '+x' ? [a - lt.from, b - lt.from] : [lt.to - b, lt.to - a];
-    return entry * lt.flux * Math.exp(-lt.alpha * near) * -Math.expm1(-lt.alpha * (far - near));
+    // Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), the box in one run, times the entry's cross-section
+    const near = depth(lt.toward === '+x' ? a : b);
+    return entry * lt.flux * Math.exp(-lt.alpha * near) * -Math.expm1(-lt.alpha * (b - a));
   };
   regions.forEach((reg, r) => {
     if (reg.material !== lt.material) return;

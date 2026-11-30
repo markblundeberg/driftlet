@@ -52,7 +52,8 @@ function contourPlan(model, p) {
       const w = f.weights[k];
       add(i, w);
       const ph = phi.get(L.node[i]);
-      if (L.kind[i] === 'level' && ph !== undefined) add(ph, w * model.spec.species[L.species[i]].z);
+      // (a level's gauge weight is its z: a port's surface species, past the device's, has 0)
+      if (L.kind[i] === 'level' && ph !== undefined) add(ph, w * L.gauge[i]);
       const dc = island.get(i);
       if (dc !== undefined) add(dc, w);
     });

@@ -27,10 +27,23 @@
 // which differs from Nernst–Planck at first order in the solute fraction (test2/stefan.test.js holds
 // it: the ratio is 1 + (c_L + c_R)/2c_S exactly for a neutral solute against a uniform solvent). x_i =
 // c̃_i/c̄_T with c̄_T the two ends' mean total, which makes binary diffusion through a stagnant gas
-// (Stefan's tube, the solvent frame) exact on any grid, where c_T is uniform. Elsewhere the coupled
+// (Stefan's tube, the solvent frame) exact on any grid, where c_T is uniform (a gas's closure makes
+// it so, whatever the start: test2/stefan.test.js's tube starts uniform). Elsewhere the coupled
 // fluxes aren't exponentially fitted: c̃'s fitting is each species' own, and the coupling between
 // species is second order in the grid (a ternary gas through a stagnant third, the concentrated
 // electrolyte's polarization; equimolar counter-diffusion in the mass frame likewise).
+//
+// The solvent's closure (definition.js maxwellStefanOf, features.js). In the solvent's frame the
+// solvent stands still on the grid: its flux is 0 everywhere, so no balance finds its concentration.
+// A closure gives it instead, at every node and every time: a fixed volume Σ v̄_k c_k = 1 (partial
+// molar volumes; a fixed total c_T, an ideal gas at uniform T and p, is every v̄ = 1/c_T). The solvent
+// a node then needs or sheds is supplied from outside the box (a driven channel: the flow the
+// stationary frame leaves out), so it is not conserved. At a steady state where nothing else makes
+// or takes it the supply is 0 and the solvent is stagnant, as it is in Stefan's tube or a sealed
+// cell: there the closure is exact. In a transient the real solvent moves (v₀ ≠ 0 where the volume
+// shifts: Newman's binary equation in the solvent's frame, from memory); here it doesn't, and the
+// supply is what that costs, readable per node. With every solute's v̄ 0 the solvent stays at 1/v̄_S,
+// the dilute picture's fixed solvent (the solutes take no room).
 //
 // The law (constitutive.js's form): maxwellStefan, one channel per species of the group (the
 // solvent's left out in its own frame, where its flux is 0), its rate species `own`'s N (mol/(m²·s)).

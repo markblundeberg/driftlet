@@ -11,22 +11,13 @@ import { branch } from '../src2/branch.js';
 import { feSpec } from './electrode-fixtures.js';
 import { saltCell } from './diffuse-fixtures.js';
 import { solution } from '../src2/readout.js';
+import { evaluate, workspace } from '../src2/assemble.js';
+import { islandsOf } from '../src2/linear-analysis.js';
 import { scaledTwin, checkScaledTwin } from './consistency.js';
-import { T298, chargedWell } from './slice-fixtures.js';
+import { T298, chargedWell, deadEnd } from './slice-fixtures.js';
 import { FARADAY as F, GAS_CONSTANT } from '../src2/constants.js';
 
 const RT = GAS_CONSTANT * T298, AREAS = [1e-12, 1e-6, 1, 1e3];
-
-// the settle review's N8: a dead end behind a barrier B RT high, stepped warm 0 → 0.1 V; Newton from
-// the old state leaves the well where it was, which the cut identity refuses (it can't be solved in
-// the slice)
-const deadEnd = (B) => {
-  const mat = (m) => ({ epsr: 78, species: { 'X+': { D: 1e-9, mu0: m, cRef: 1000 } } });
-  const reg = (material) => ({ material, length: 1e-7, fixedCharge: -1 * F, c0: { 'X+': 1 } });
-  return { T: T298, species: [{ name: 'X+', z: 1 }], materials: { lead: mat(0), barrier: mat(B * RT) },
-    regions: [reg('lead'), reg('barrier'), reg('lead')], interfaces: Array(2).fill({ dipole: 0 }),
-    contacts: { left: { V: 0, terminal: 'X+', phi: 'bulk', species: { 'X+': 'equilibrium' } }, right: { V: 0, phi: 'pinned', zeroCharge: 0 } } };
-};
 
 test('steady\'s cut identity reads a cut\'s conductance in its flux\'s units: newton() refuses a dead end left 0.1 V off at every cross-section', () => {
   // (a cut's conductance was summed per area against a total flux: through a ≤ 1e-6 m² newton()
@@ -83,7 +74,7 @@ test('branch at a held current judges a fold by the drive\'s weighted component:
   }
 });
 
-test('the scaled twin through every driver (consistency.js checkScaledTwin): the charged well, the Fe cell at a voltage and a salt cell with analytic layers', () => {
+test('the scaled twin through every driver (consistency.js checkScaledTwin): the charged well, the Fe cell at a voltage and at a current, a salt cell with analytic layers and a dead end, none skipped', () => {
   // (solve, newton, impedance, stability, an advance across a jump and branch, at a ∈ {1e-12, 1e-6,
   // 1, 1e3} m², against planar: the class of the 2C review's findings 1, 2 and 5. The thyristor at a
   // held current isn't among them: stability's search on it moves with the last bit (a = 0.9999999
@@ -92,8 +83,31 @@ test('the scaled twin through every driver (consistency.js checkScaledTwin): the
     ['charged well', chargedWell(12), { jump: { V: { right: 0.21 } }, branchTo: 0.3 }],
     ['Fe cell at V', feSpec({ V: -0.5 }), { jump: { V: { right: -0.52 } }, branchTo: -0.6 }],
     ['salt cell, analytic layers', saltCell({ V: 0.1 }), { jump: { V: { right: 0.12 } }, branchTo: 0.2 }],
+    // (at a held current: branch's fold test; the 2C review's finding 5 reverted passed the three above)
+    ['Fe cell at I', feSpec(), { jump: { I: { right: -60 } }, branchTo: -70 }],
+    // (newton's verdict a refusal: the dead end left 0.1 V off, which the cut identity refuses at every a;
+    // its finding 1 reverted certified it below 1e-6 m²)
+    ['dead end', deadEnd(50), { jump: { V: { left: 0.1, right: 0 } }, terminal: 'left' }],
   ]) {
     const r = checkScaledTwin(def, opts);
-    assert.ok(r.ok, `${name}:\n${r.checks.filter((c) => !c.pass).map((c) => `a ${c.a} ${c.driver}: ${c.note}`).join('\n')}`);
+    assert.ok(r.ok, `${name}:\n${r.checks.filter((c) => c.pass !== true).map((c) => `a ${c.a} ${c.driver}: ${c.note}`).join('\n')}`);
+    assert.equal(r.judged, r.checks.length, `${name}: a driver skipped`);
   }
+});
+
+test('islandsOf reads a channel\'s conductance in its rows\' units, times its scale: a sealed stretch through a 1e-10 constriction is two islands', () => {
+  // (a uniform scale can't show it: every channel moves together. A neutral X sealed in a profile whose
+  // cross-section drops to 1e-10 m² over its middle tenth, uniform otherwise: per area every segment's
+  // conductance is D·c/h, one piece; in its rows' units (mol/s) the middle ones are 1e-10 of the rest,
+  // and the two sides are islands, the 2C review's finding 9, pinned by nothing until now)
+  const L = 1e-4, def = { T: T298, species: [{ name: 'X', z: 0, cRef: 1000 }], materials: { w: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } },
+    regions: [{ name: 'w', material: 'w', length: L, c0: { X: 1 } }], contacts: { left: {}, right: {} },
+    geometry: { area: { x: [0, 0.4 * L, 0.45 * L, 0.55 * L, 0.6 * L, L], values: [1, 1, 1e-10, 1e-10, 1, 1] } }, grid: { hmin: L / 20, hmax: L / 20 } };
+  const m = compile(def), s = solve(m, null);
+  assert.ok(s.ok, s.reason);
+  const ws = workspace(m);
+  evaluate(m, s.state.u, s.state.uLo, m.driveSample(), ws);
+  const islands = islandsOf(m.layout, ws, new Set(), 1e-8), x = (r) => m.spec.grid.x[m.layout.node[r]];
+  assert.equal(islands.length, 2, `islands: ${islands.map((i) => i.rows.length)}`);
+  assert.ok(islands.every((i) => i.rows.every((r) => x(r) < 0.5 * L) || i.rows.every((r) => x(r) > 0.5 * L)), 'one each side of the constriction');
 });

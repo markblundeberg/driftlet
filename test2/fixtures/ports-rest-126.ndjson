@@ -1,0 +1,6 @@
+{"kind":"links","label":"the well at 20 mV","device":"well","args":{"h":0.000002},"port":"well","I":323.38560301697254}
+{"kind":"links","label":"the bar, G 1e6, at 10 mV","device":"bar","args":{"G":1000000,"h":0.000002,"drive":{"V":0.01}},"port":"p","freqs":[0.1,100],"I":0.5677291940410781,"Z":[[0.017614031663267367,1.0176116097827054e-18],[0.017614031663267693,3.924566898800613e-16]]}
+{"kind":"surface","label":"HER through H_ads at −0.2 V","device":"her","args":{"V":-0.2,"mu0":-50000},"port":"electrode","I":-3.9448515921163615e-7}
+{"kind":"surface","label":"HER through H_ads at −0.5 V, its bare fraction ~1e-10","device":"her","args":{"V":-0.5,"mu0":-50000},"port":"electrode","I":-0.00013538030823082427}
+{"kind":"cable","label":"the squid axon's cable at rest","device":"cable","args":{"h":0.001,"port":{"from":0.0005}},"port":"left","freqs":[0.5,50],"I":-4.2175944957976095e-16,"Z":[[0.002309055414068421,-0.000005047996693970275],[0.0021570029927324794,-0.00044463435316717515]]}
+{"kind":"wire","label":"the floating electrode, wired at 10 mV past its rest","device":"wire","args":{"drive":{"V":0.033541872126594395}},"port":"wire","freqs":[1,1000],"I":0.0013210816097825586,"Z":[[0.2047167966316011,-0.9600297214449436],[0.10000577110454584,-0.0009714697022378301]]}

@@ -33,6 +33,8 @@
 //   statStore   a species' amount measure·c_a(ζ_1 … ζ_m) on its balance row: inputs the model's ζ
 //               at its node from its own (input q species (a + q) mod m's), p = [measure, a, …M]; slopes measure·K_ab, jointly symmetric over the
 //               model's stores (probe.js byKind). inverse (a one-species model): ζ at an amount.
+//               change over a step: a lattice's in closed form (latticeChange, every term a fraction
+//               times an expm1: no cancellation near saturation), the others' by their path's slopes.
 //   sgStat      species a's flux L → R, Scharfetter–Gummel in μ̄ (1.x's "transport with non-ideal
 //               statistics"): N = −g·c_a,L·B(d′)·expm1(e) = g·c_a,R·B(−d′)·expm1(−e), d′ = d +
 //               ex_a,R − ex_a,L, ex = ζ − ln(c/c_ref) the excess; inputs (ζ_L (m), ζ_R (m), e = η_R −
@@ -183,7 +185,9 @@ export function evaluate(M, zeta, c, K) {
     let s = Math.exp(-top);
     for (let a = 0; a < m; a++) { lw[a] = Math.exp(zeta[a] + Math.log(M[3 + a] / cMax) - top); s += lw[a]; }
     for (let a = 0; a < m; a++) c[a] = (cMax * lw[a]) / s;
-    for (let a = 0; a < m; a++) for (let b = 0; b < m; b++) K[a * m + b] = (a === b ? c[a] : 0) - (c[a] * c[b]) / cMax;
+    // (K_aa = c_a·(1 − θ_a), 1 − θ_a summed from the others and the bare sites: c_a − c_a²/c_max
+    // lost ε/(1 − θ_a) of itself near saturation, 1e-7 at a bare fraction of 1e-9)
+    for (let a = 0; a < m; a++) for (let b = 0; b < m; b++) K[a * m + b] = a === b ? (c[a] * (s - lw[a])) / s : -(c[a] * c[b]) / cMax;
   } else if (kind === KIND.redlichKister) {
     rkOccupancy(zeta[0], M, tmp);
     c[0] = M[2] * tmp[0]; K[0] = M[2] * tmp[2];
@@ -264,9 +268,38 @@ export const statStore = Object.freeze({
   },
   pathChange: true,
   change(p, dx, before, after, x0) {
+    if (p[2] === KIND.lattice && x0) return latticeChange(p, x0, dx);
     return pathChange(storeValue, p, x0, dx, before, after);
   },
 });
+
+// A lattice store's change over a step, in closed form without cancellation: with θ_b = w_b·θ₀ and
+// w_b′ = w_b·e^{dx_b}, θ_a′ − θ_a = θ_a·[θ₀′·expm1(dx_a) + Σ_{b≠a} θ_b′·expm1(dx_a − dx_b)], every term
+// a fraction in [0, 1] times a well-conditioned expm1. (after − before loses ε·|amount|, and near
+// saturation the amount barely moves with its level, (1 − θ)·amount per RT: a port's surface at a
+// bare fraction of 1e-3 jittered 1e-13 RT, above Newton's floor, and every step stalled in it.)
+const lt0 = new Float64Array(MAX), lt1 = new Float64Array(MAX);
+function latticeFractions(M, zeta, out) {
+  const m = M[1], cMax = M[2];
+  let top = 0;
+  for (let b = 0; b < m; b++) top = Math.max(top, zeta[b] + Math.log(M[3 + b] / cMax));
+  let s = Math.exp(-top);
+  for (let b = 0; b < m; b++) { out[b] = Math.exp(zeta[b] + Math.log(M[3 + b] / cMax) - top); s += out[b]; }
+  for (let b = 0; b < m; b++) out[b] /= s;
+  return Math.exp(-top) / s; // θ₀
+}
+const zEnd = new Float64Array(MAX);
+function latticeChange(p, x0, dx) {
+  const measure = p[0], a = p[1], M = block(p, 2), m = M[1];
+  // the inputs are rotated to start at a's own ζ (storeValue)
+  for (let q = 0; q < m; q++) { zr[(a + q) % m] = x0[q]; zEnd[(a + q) % m] = x0[q] + dx[q]; }
+  latticeFractions(M, zr, lt0);
+  const bare1 = latticeFractions(M, zEnd, lt1);
+  const da = dx[0];
+  let bracket = bare1 * Math.expm1(da);
+  for (let q = 1; q < m; q++) bracket += lt1[(a + q) % m] * Math.expm1(da - dx[q]);
+  return measure * M[2] * lt0[a] * bracket;
+}
 
 // The excess of species a, ex_a = ζ_a − ln(c_a/c_ref,a), and dex[b] = ∂ex_a/∂ζ_b = δ_ab − K_ab/c_a,
 // each from the model in the log domain, never through ln c: finite where c underflows (ex → 0 as

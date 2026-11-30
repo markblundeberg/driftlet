@@ -7,7 +7,8 @@
 // terminal driven by a current or through a resistance keeps its storage (its supplies' and its
 // charge), the cold start's at t0, the sample's before a jump: it passes no impulse (behind a
 // conductor its row is the current through the metal instead, the metal's charge its face node's).
-// A compartment whose only stores are a conductor's face charges is set by its level, not its
+// A cold start may pin current-held terminals' V̂ (pins: Map terminal → V̂): advance's prepared start,
+// a c0 profile at a held current, each at the device's rest V. A compartment whose only stores are a conductor's face charges is set by its level, not its
 // amount: the electrolyte behind it would float. At a jump it moves rigidly with the contact that
 // holds the conductor (its ohmic drop, so its current, carries across): the metal's RC (~1e-14 s for
 // 1 µm of Pt on 0.28 F/m²) is booked as an impulse, its face's charge change, as 1.x books an ideal
@@ -18,7 +19,9 @@
 // that has no contact, keeps its level. A state (a gate's fraction) keeps its amount: a gate
 // doesn't jump. A closed charge cluster of a strictly neutral device (Gauss rows joined by face
 // charge channels, no bulk displacement, no terminal, every store's amount kept) has one Gauss row
-// redundant: current continuity, Σ z·F over its balance rows, takes its place.
+// redundant: current continuity, Σ z·F over its balance rows, takes its place. A closed solvent (a
+// Maxwell–Stefan mixture's, layout's closures) keeps no amount: its closure's row sets it, and its
+// balance sets its supply to zero for this projection, as a link's flux.
 import { evaluate } from './assemble.js';
 import { affineChange } from './storage.js';
 import { compileOperator } from './operator.js';
@@ -81,7 +84,7 @@ export function chargelessTerminal(model, t) {
   return boxes.length > 0 && boxes.every((rb) => { if (rb.node < 0) return false; const m = materials[regions[grid.nodeRegion[rb.node]].material]; return m.epsr === 0 && !m.conductor; });
 }
 
-export function projectStart(model, x, newton, before, changes) {
+export function projectStart(model, x, newton, before, changes, pins = null) {
   const L = model.layout, D = model.facts, acc = new Float64Array(2);
   if (before) {
     x.u.set(before.u);
@@ -103,12 +106,14 @@ export function projectStart(model, x, newton, before, changes) {
   for (const st of L.stores) if (st.row >= 0 && st.row < L.n) groups[id[st.row]].push(st);
   const keep = new Uint8Array(L.n).fill(1), owner = new Int32Array(L.n).fill(-1);
   const Drows = [], Prows = [], terms = [], merge = new Uint8Array(L.sizes.length);
+  const closedRows = new Set((L.closures ?? []).map((cl) => cl.solvent));
   for (let j = 0; j < groups.length; j++) {
     const stores = groups[j];
     if (!stores.length) continue;
     const rows = lists[j];
     for (const row of rows) if (row < L.n) keep[row] = 0;
     if (rows.some((row) => row >= L.n)) continue; // this compartment's level is held
+    if (rows.some((row) => closedRows.has(row))) continue; // (a closed solvent's: its closure's)
     const row = rows[0];
     const one = form([row], [1]);
     // a conductor's carrier, which stores nothing in its bulk: its compartment's only stores are its
@@ -162,6 +167,14 @@ export function projectStart(model, x, newton, before, changes) {
   // step of a lone wire was refused, "singular Schur complement")
   terminalSlot.forEach((ts, t) => {
     if (ts < 0 || unfold[t]) return;
+    // (pins: a cold start's current-held terminal at a given V̂, the rest state's, advance.js: its
+    // storage is then what the Gauss rows make of the seeds there, not the cold guess's)
+    if (pins?.has(t)) {
+      keep[ts] = 0;
+      Prows.push({ row: ts, level: pins.get(t) });
+      terms.push({ stencil: { scatter: form([ts], [1]), form: form([ts], [1]) }, unit: true });
+      return;
+    }
     const stencils = [];
     L.stencils.M.forEach((st, j) => { if (st.scatter.slots.length === 1 && st.scatter.slots[0] === ts) stencils.push(j); });
     const rows = new Map([...L.readbacks.filter((rb) => rb.kind === 'supply' && rb.terminal === t).map((rb) => [rb.index, rb.gauge]), ...L.terminalFold[t]]);
@@ -213,7 +226,8 @@ export function projectStart(model, x, newton, before, changes) {
     if (!merge[b]) { sizes.push(n); n = 0; }
   }
 
-  const links = new Map(L.channels.filter((c) => c.join === 'equilibrium' && c.carries === 'species').map((c) => [c.slot, c]));
+  const closureSlots = new Set((L.closures ?? []).map((cl) => cl.slot));
+  const links = new Map(L.channels.filter((c) => (c.join === 'equilibrium' || closureSlots.has(c.slot)) && c.carries === 'species').map((c) => [c.slot, c]));
   const J = [], indices = [], foldJ = new Set(L.stencils.foldJ ?? []);
   for (let j = 0; j < L.stencils.J.length; j++) {
     if (foldJ.has(j)) continue;
