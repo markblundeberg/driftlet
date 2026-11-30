@@ -669,8 +669,10 @@ one when this list is worth it.
 - **src2: non-ideal statistics (Wave 2C), with a reason on file.** 1.x's Fe³⁺/Fe²⁺ thin-layer cell,
   now in src2 (test2/electrode.test.js), holds Cl⁻ at 25 M in its double layer at the fold on the
   test's grid and 37 M at hmin/16 (6 M at rest: its zeroCharge sits far from its rest potential), in
-  an ideal solution, ideal statistics being src2's only ones: its fold (−108.12 A/m² on that grid,
-  converging toward about −88 as hmin shrinks, src2 and 1.26 alike) is this model's, not water's.
+  an ideal solution, ideal statistics being src2's only ones: its fold (−108.12 A/m² on that grid;
+  −87.33 A/m² at −1.1322 V in the continuum, by a collocation solve sharing no code or grid, which
+  src2 reaches as hmin, hmax and the ratio refine together, while hmin alone stalls near −87.8, the
+  coarse ratio's own limit; src2 and 1.26 alike grid by grid) is this model's, not water's.
 - **src2 steady: a slow mode behind a barrier inside one stretch passes.** The slow-process
   identity (`slowGroups`) judges classes per stretch, and a stretch runs through any barrier. Two
   films with a middle layer where B and C sit at μ° + 60 RT, A held at both contacts, A ⇌ B and
@@ -713,6 +715,19 @@ one when this list is worth it.
   the step) meets rtol on the excess; the default stays the amount, as the cheaper norm. Still open:
   the high-injection Auger slab's 7076 steps, 1627 rejected, for its first picosecond (its dielectric
   relaxation ~1e-15 s).
+
+- **src2 branch and stability: the HH axon's Hopf on resolved grids.** Once the diffuse layers are
+  resolved (0.05 nm cells and finer), stability's bar on the leading pair is 0.3–4.6 s⁻¹. That bar
+  is the entries' rounding bound, which grows with the grid, against Re λ moving 20 s⁻¹ per
+  µA/cm². Branch's marks near the Hopf are then undecided, and the trace reports a mismatch (ok
+  false) instead of the Hopf (test2/axon.test.js uses stability's crossing instead). The values
+  agree with 1.26 to 1e-7, so the bar is far wider than the error. The contour count can't
+  separate the resolved axon's pencil from zero at DC, so its rest is undecided there (certified
+  stable on 20 nm cells, at contourBudget 16384).
+- **src2 advance: a held current with gates at a tight stepTol.** The axon held at a current has
+  its steps refused at stepTol ≤ 1e-12, Newton over 24 iterations on the m gate's row. It runs
+  at the default. The harness's decay-vs-advance check is skipped there; held at a voltage it
+  passes at 1e-13.
 
 ### The shape: simpler and harder to break
 

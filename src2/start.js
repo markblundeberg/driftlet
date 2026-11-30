@@ -14,7 +14,10 @@
 //   3. levels a reaction fixes: a species channel with one participant left unknown takes it at
 //      zero affinity (its compiled affinity, a held participant at its hold's level);
 //   4. closed stretches: one flat level that puts the seeds' total in the stretch (the level its
-//      amount fixes), or, missing a seed, a refusal naming the store.
+//      amount fixes; a floating conductor's face charges seed 0, an uncharged electrode), or,
+//      missing a seed, a refusal naming the store;
+//   5. states (a gate's fraction): its modulating channel's zero at the levels above, within its
+//      bounds (a gate at α/(α + β) of the starting membrane voltage).
 // Flux and displacement slots start at zero; a held level is no slot (its value is the drive's). The policy (the tiers' order, interpolation, the
 // screened-bulk guess) is the start's own; every number it reads is a record's.
 import { affine } from './assemble.js';
@@ -153,8 +156,9 @@ export function coldStart(model, Vhat) {
   for (const [s, members] of D.stretches.lists.entries()) {
     if (members.every((r) => known[r])) continue;
     const own = stores.filter((st) => st.row >= 0 && st.row < n && members.includes(st.row));
+    // (a signed store, a floating conductor's face charge, seeds any finite amount: 0, uncharged)
     for (const st of own) {
-      if (!(st.seed > 0)) {
+      if (!(st.seed > 0 || (st.law.signed && Number.isFinite(st.seed)))) {
         throw new StartError(`${st.record}: ${st.id} is sealed in (nothing reaches its stretch), so its starting amount must be given (c0)`);
       }
     }
@@ -172,6 +176,20 @@ export function coldStart(model, Vhat) {
     const level = bisect(f, first.law.inverse ? first.law.inverse(first.params, first.seed) - rest : 0);
     if (!Number.isFinite(level)) throw new StartError(`${own[0]?.record}: no level holds the starting amount of ${own[0]?.id}'s stretch`);
     for (const r of members) { u[r] = level; known[r] = 1; }
+  }
+  // 5. states (a gate's fraction): its modulating channel's zero at the levels above, r(lo)/(r(lo) −
+  // r(hi)) (exact where the rate is affine in the state, a gate's α(1 − x) − βx), within its bounds
+  for (const c of channels) {
+    if (c.secondLaw !== 'modulating' || c.rows.length !== 1) continue;
+    const s = c.rows[0], [lo, hi] = c.bounds;
+    const rate = (v) => {
+      u[s] = v;
+      for (let k = 0; k < c.inputs.length; k++) X[k] = affine(c.inputs[k], u, uLo, Vhat, acc);
+      return c.nu[0] * c.law.value(c.params, X.subarray(0, c.inputs.length), slope);
+    };
+    const rLo = rate(lo), rHi = rate(hi);
+    u[s] = rLo - rHi > 0 ? Math.min(hi, Math.max(lo, lo + ((hi - lo) * rLo) / (rLo - rHi))) : 0.5 * (lo + hi);
+    known[s] = 1;
   }
   // a start beyond a double's range is a device the slice can't represent: say which store
   for (const st of stores) {

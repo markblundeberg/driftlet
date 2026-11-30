@@ -13,7 +13,19 @@
 // a cut the same way (terminal-cuts.js: cutEquation, its cut chosen at the first step's state;
 // at the contact box a 1% step of a reverse diode's held current stalled at a 100 s step). The
 // final audit still uses the physical rows.
+// Beside a conductor, each Gauss row is read as its change over the step (each displacement's and
+// store's a stable difference, storage.js): its round-off is ε of what the step changes, not of the
+// charge it holds, and the start's own Gauss residual (within Newton's floor, ~1e-20 mol/m²) is
+// carried, not repaired. The electrolyte behind a metal is tied to its contact by the metal's
+// conductance alone, h·g in the step's rows: its φ̂ is fixed by the island's charge balance. Summed
+// from absolute charges, that balance jittered by ~1e-20 mol/m² from one iterate to the next, and
+// at h below ~1e-4 of the metal's RC that was a correction of ~1e-2 V_T Newton never got under
+// stepTol (the hold of the blocking cell at zero charge, every step at σ ≤ 1 S/m); repairing the
+// start's residual instead pushed it through the metal in one step, a kick of the island's φ̂ ∝ 1/h
+// that the error estimate refused (a start on the Fe cell's far leg, its edge box depleted, its
+// first step 1.6e-23 s).
 import { compileOperator } from './operator.js';
+import { affineChange } from './storage.js';
 import { islandBorder, islandsOf } from './linear-analysis.js';
 import { form } from './forms.js';
 import { addTerm } from './kernels/sum.js';
@@ -25,11 +37,31 @@ import { terminalCuts, chooseCuts, cutTransform, cutPins } from './terminal-cuts
 const EPS = Number.EPSILON;
 const rateAt = (x, c) => c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot] + x.uLo[c.slot];
 
+// Gauss rows' contributors (each charge channel's end and each store booked there, with its weight
+// in the row), where the device has a conductor's face (a signed store on a balance row); null
+// elsewhere, or where a contributor's change isn't a stable difference (a law with no change).
+function gaussIncrements(L) {
+  if (!L.stores.some((st) => st.law.signed && st.row >= 0 && st.row < L.n)) return null;
+  const out = new Map();
+  for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'gauss') out.set(r, { row: r, channels: [], stores: [] });
+  for (const c of L.channels) {
+    for (const e of c.ends) {
+      const g = out.get(e.row);
+      if (!g) continue;
+      if (c.slot < 0 && typeof c.law?.change !== 'function') return null;
+      g.channels.push([c, -e.nu]);
+    }
+  }
+  for (const st of L.stores) if (st.charge !== 0 && out.has(st.gauss)) out.get(st.gauss).stores.push([st, -st.charge]);
+  return [...out.values()];
+}
+
 export function stepEquation(model, drive, changes, opts, diagnostics) {
   const L = model.layout, D = model.facts;
   const { n, nRows, stencils: S } = L;
-  // (a terminal's row, where its voltage is an unknown, is a rate row with storage, as a balance)
-  const balance = Uint8Array.from(L.rowKind, (kind) => Number(kind === 'balance' || kind === 'terminal'));
+  // (a terminal's row, where its voltage is an unknown, is a rate row with storage, as a balance; so
+  // is a state's, a gate's)
+  const balance = Uint8Array.from(L.rowKind, (kind) => Number(kind === 'balance' || kind === 'terminal' || kind === 'state'));
   const terminalRows = [];
   L.terminalSlot.forEach((ts, t) => {
     if (ts < 0) return;
@@ -72,6 +104,10 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     }
   }
   const ties = tieReader(model);
+  // each Gauss row's contributions, for its increment beside a conductor (null: read absolute)
+  const gaussIncrement = gaussIncrements(L);
+  const incrementAcc = new Float64Array(2), incrementAcc2 = new Float64Array(2), storeChange = new Float64Array(L.stores.length);
+  const changeInputs = Array.from({ length: L.arity + 1 }, (_, k) => new Float64Array(k));
   let old, h, a, b;
 
   function sparse(w) {
@@ -98,6 +134,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
 
   function residual(x) {
     changes(old, x, amount, plate);
+    if (gaussIncrement) storeChange.set(amount);
     compensation.fill(0);
     rowStorage.fill(0);
     storageGross.fill(0);
@@ -124,6 +161,15 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       scale[r] = w * ws.scale[r] + storageGross[r];
       sensitivity[r] = w * ws.rowJ[r];
     }
+    if (gaussIncrement) {
+      for (const { row, channels, stores } of gaussIncrement) {
+        const acc2 = incrementAcc;
+        acc2[0] = 0; acc2[1] = 0;
+        for (const [c, w] of channels) addTerm(acc2, w, channelChange(c, x), 0);
+        for (const [st, w] of stores) addTerm(acc2, w, storeChange[st.index], 0);
+        F[row] = acc2[0]; compensation[row] = acc2[1];
+      }
+    }
     for (const st of L.stores) {
       if (st.row < 0 || st.row >= n) continue;
       const r = st.row;
@@ -146,6 +192,19 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       for (const [j, w] of storing) sensitivity[ts] += a * Math.abs(ws.coefM[j] * w);
     }
     for (let r = 0; r < n; r++) F[r] += compensation[r];
+  }
+
+  // a charge channel's change over the step: a slot's compensated difference, a law's own change
+  function channelChange(c, x) {
+    if (c.slot >= 0) {
+      incrementAcc2.fill(0);
+      addTerm(incrementAcc2, 1, x.u[c.slot], x.uLo[c.slot]);
+      addTerm(incrementAcc2, -1, old.u[c.slot], old.uLo[c.slot]);
+      return incrementAcc2[0] + incrementAcc2[1];
+    }
+    const dx = changeInputs[c.inputs.length];
+    for (let k = 0; k < dx.length; k++) dx[k] = affineChange(c.inputs[k], old, x, incrementAcc2);
+    return c.law.change(c.params, dx, old.ws.rate[c.index], x.ws.rate[c.index]);
   }
 
   function coefficients(ws) {

@@ -310,12 +310,42 @@ function columnGroups(D, free, L) {
 
 // The laws' rows: for each conserved combination, one balance row of its support to replace,
 // chosen by elimination so the replaced set stays independent, largest amount first (a charge
-// row has no balance of its own: a combination takes a stretch's row).
+// row has no balance of its own: a combination takes a stretch's row). Except where a current- or
+// resistance-driven terminal's row has its combination's stretches folded into it (a conductor
+// behind its contact, layout.js terminalRows) with the combination's own weights: that row is then
+// the combination's identity, and the law takes it. (Taking the metal's face row instead, a blocking
+// cell held at I = 0 lost the one row tying the terminal's V to its metal: singular at every budget.)
+function foldedIdentity(L, D, w) {
+  for (let t = 0; t < D.nt; t++) {
+    const wt = w[D.ns + t], fold = L.terminalFold[t];
+    if (wt === 0 || L.terminalSlot[t] < 0 || !fold.length) continue;
+    const folded = new Map();
+    for (const [r, z] of fold) {
+      const s = D.stretches.id[r];
+      if (folded.has(s) && folded.get(s) !== z) { folded.set(s, NaN); continue; }
+      folded.set(s, z);
+    }
+    // (each folded stretch whole, at the combination's weight relative to the terminal's)
+    const whole = [...folded.keys()].every((s) => D.stretches.lists[s].every((r) => fold.some(([q]) => q === r)));
+    let same = whole;
+    for (let s = 0; s < D.ns && same; s++) same = w[s] === 0 ? !folded.has(s) : folded.get(s) * wt === w[s];
+    for (let k = 0; k < D.nt && same; k++) same = k === t || w[D.ns + k] === 0;
+    if (same) return t;
+  }
+  return -1;
+}
+
 export function lawRows(L, D, conserved, amounts, storeAmounts) {
   const rows = [], used = new Set();
   const reduced = conserved.map((w) => w.slice());
   for (let j = 0; j < reduced.length; j++) {
     const w = reduced[j];
+    const ft = foldedIdentity(L, D, w);
+    if (ft >= 0 && !used.has(`t${ft}`)) {
+      used.add(`t${ft}`);
+      rows.push({ stretch: -1, terminal: ft, row: L.terminalSlot[ft] });
+      continue;
+    }
     let best = -1, bestSize = -1;
     for (let s = 0; s < D.ns; s++) {
       if (w[s] === 0 || used.has(s)) continue;

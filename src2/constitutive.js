@@ -14,6 +14,9 @@
 // charge channel): compile checks the channel's input k against its own endpoints' levels
 // (layout.js), and the second-law probe reads the affinity from it. A transport law that claims to
 // be exact for dilute drift–diffusion says patch: true, and probe.js's patch test holds it to that.
+// A law whose value takes either sign (a capacitor's charge) says signed: true: as a store, its
+// amount is no scale of its own (near zero charge it is ~0), so advance reads its slope instead,
+// for a starting step and an error floor.
 //
 // The laws and their inputs (η = μ̄/RT, φ̂ = Fφ/RT, ζ = η − zφ̂ − μ°/RT):
 //   sg          N = −g·c_ref·e^{ζ_L}·B(d)·expm1(e) = g·c_ref·e^{ζ_R}·B(−d)·expm1(−e), inputs (ζ_L,
@@ -36,6 +39,9 @@
 //   ideal       amount = p[0]·e^{ζ}, p = [measure·c_ref]: a dilute species' stored amount;
 //               inverse(p, amount) → ζ, the seed relation the cold start uses.
 //   constant    amount = p[0], no inputs: a fixed charge.
+//   hhGate      a gate's relaxation α(V)(1 − x) − β(V)x, inputs (x, v), v the face's gap drop in
+//               thermal units (below): a modulating channel, no affinity.
+//   gated(base, nParams, m)  a base law's rate times Π x_k^{p_k} over m gates (below).
 import * as dual from './dual.js';
 import { bernoulli, bernoulliDerivative } from './kernels/bernoulli.js';
 
@@ -82,7 +88,7 @@ export const sg = Object.freeze({
 });
 
 export const linear = Object.freeze({
-  name: 'linear', arity: 1, scratch: 0, affinity: Object.freeze({ input: 0, sign: 1 }), // a displacement's drop
+  name: 'linear', arity: 1, scratch: 0, signed: true, affinity: Object.freeze({ input: 0, sign: 1 }), // a displacement's drop
   value(p, x, slope) {
     slope[0] = p[0];
     return p[0] * x[0];
@@ -283,7 +289,11 @@ export const source = Object.freeze({
 // inputs (ζ_0 … ζ_{m−1}, a), ζ_k = ln(c_k/c_ref) of each participant with an activity (a conductor's
 // carrier has none: activity 1), p = [k0, α, e_0 … e_{m−1}], e_k = |ν|(1−α) for a reactant and να
 // for a product. The kinetic factor is written e^{−(1−α)a}·expm1(a), exact near a = 0: r·a ≥ 0 with
-// equality only at a = 0, whatever k0 and α (a dissipative channel).
+// equality only at a = 0, whatever k0 and α (a dissipative channel). Where that product isn't
+// finite (|a| ≳ 700 against an underflowing prefactor: 0·∞), or is 0 off a = 0 (the prefactor
+// underflowed alone), the exponents are summed first,
+// r = ±e^{ln k0 + Σe_k·ζ_k + αa or −(1−α)a}·(1 − e^{−|a|}): the true rate wherever it is a double,
+// ±∞ where it isn't, never NaN (the value's dual is unchanged, the probes' moderate range).
 export const butlerVolmer = Object.freeze({
   name: 'butler-volmer', arity: -1, scratch: 3, affinity: Object.freeze({ input: -1, sign: 1 }),
   value(p, x, slope) {
@@ -291,9 +301,15 @@ export const butlerVolmer = Object.freeze({
     let s = 0;
     for (let k = 0; k < m; k++) s += p[2 + k] * x[k];
     const pre = p[0] * Math.exp(s), back = Math.exp(-(1 - alpha) * a), em = Math.expm1(a);
-    const r = pre * back * em;
+    let r = pre * back * em, ra = pre * back * (1 + alpha * em);
+    if ((!(Number.isFinite(r) && Number.isFinite(ra)) || (r === 0 && a !== 0)) && !Number.isNaN(s + a)) {
+      // (a > 0: e^{αa}·(1 − e^{−a}); a < 0: −e^{−(1−α)a}·(1 − e^{a}); its a-slope likewise)
+      const lead = Math.log(p[0]) + s + (a > 0 ? alpha * a : -(1 - alpha) * a), e = Math.exp(lead), tail = Math.exp(-Math.abs(a));
+      r = a === 0 ? 0 : Math.sign(a) * e * -Math.expm1(-Math.abs(a));
+      ra = e * (a > 0 ? alpha + (1 - alpha) * tail : 1 - alpha + alpha * tail);
+    }
     for (let k = 0; k < m; k++) slope[k] = p[2 + k] * r;
-    slope[m] = pre * back * (1 + alpha * em);
+    slope[m] = ra;
     return r;
   },
   dual(p, X, out, t) {
@@ -309,3 +325,93 @@ export const butlerVolmer = Object.freeze({
     return dual.multiply(out, t[0], t[1]);
   },
 });
+
+// A gate (Hodgkin–Huxley's): dx/dt = α(V)(1 − x) − β(V)x, inputs (x, v), v = (φ̂_R − φ̂_L) − dipole/V_T
+// its face's gap drop in thermal units (V = V_T·v, volts), p = [V_T, α's (type, rate, midpoint,
+// scale), β's], each rate one of NeuroML's forms (type 0 'exp' rate·e^{(V−m)/s}, 1 'sigmoid'
+// rate/(1 + e^{(m−V)/s}), 2 'expLinear' rate·y/(1 − e^{−y}) = rate·B(−y), y = (V − m)/s, B(x) =
+// x/(eˣ − 1)). No affinity: a modulating channel, holding [0, 1] (at x = 0 its rate is α ≥ 0, at
+// x = 1 −β ≤ 0) with a negative slope −(α + β) in x.
+function rateOf(type, rate, m, s, V, out) {
+  if (type === 0) { const e = Math.exp((V - m) / s); out[0] = rate * e; out[1] = (rate * e) / s; return out; }
+  if (type === 1) { const q = Math.exp((m - V) / s), d = 1 + q; out[0] = rate / d; out[1] = (rate * q) / (s * d * d); return out; }
+  const y = (V - m) / s;
+  out[0] = rate * bernoulli(-y); out[1] = (-rate * bernoulliDerivative(-y)) / s;
+  return out;
+}
+function rateDual(type, rate, m, s, Vd, out, t) {
+  // Vd: V on dual registers; t: one scratch register
+  dual.scale(t, Vd, 1 / s);
+  t[0] -= m / s;
+  if (type === 0) { dual.exp(out, t); return dual.scale(out, out, rate); }
+  if (type === 1) {
+    dual.scale(t, t, -1); dual.exp(t, t); t[0] += 1; // 1 + e^{(m − V)/s}
+    dual.log(t, t); dual.scale(t, t, -1); dual.exp(out, t); // 1/(1 + q)
+    return dual.scale(out, out, rate);
+  }
+  dual.scale(t, t, -1); dual.bernoulli(out, t);
+  return dual.scale(out, out, rate);
+}
+const ab = new Float64Array(2), bb = new Float64Array(2);
+export const hhGate = Object.freeze({
+  name: 'hh-gate', arity: 2, scratch: 4,
+  value(p, x, slope) {
+    const V = p[0] * x[1], g = x[0];
+    rateOf(p[1], p[2], p[3], p[4], V, ab);
+    rateOf(p[5], p[6], p[7], p[8], V, bb);
+    slope[0] = -(ab[0] + bb[0]);
+    slope[1] = p[0] * (ab[1] * (1 - g) - bb[1] * g);
+    return ab[0] * (1 - g) - bb[0] * g;
+  },
+  dual(p, X, out, t) {
+    const [V, a, b, w] = t;
+    dual.scale(V, X[1], p[0]);
+    rateDual(p[1], p[2], p[3], p[4], V, a, w);
+    rateDual(p[5], p[6], p[7], p[8], V, b, w);
+    // α(1 − x) − βx = α − (α + β)x
+    dual.add(w, a, b);
+    dual.multiply(w, w, X[0]);
+    return dual.subtract(out, a, w);
+  },
+});
+
+// Gated rates: a base law's rate times Π x_k^{p_k}, the gates' fractions its last inputs (a
+// gate is in [0, 1], so the factor is a nonnegative conductance and the second law is the base
+// law's). gated(base, nParams, m): inputs (the base's arity, then m gates), p = [the base's
+// nParams…, p_1 … p_m]; the base reads only its own inputs and params (linear, sg). Memoised, so
+// one (base, nParams, m) is one law.
+const gatedLaws = new Map();
+export function gated(base, nParams, m) {
+  const id = `${base.name}/${nParams}/${m}`;
+  if (gatedLaws.has(id)) return gatedLaws.get(id);
+  const nb = base.arity, baseSlope = new Float64Array(nb);
+  const law = Object.freeze({
+    name: `gated-${base.name}-${m}`, arity: nb + m, scratch: base.scratch + 2, affinity: base.affinity,
+    value(p, x, slope) {
+      const r0 = base.value(p, x, baseSlope);
+      let f = 1;
+      for (let k = 0; k < m; k++) f *= x[nb + k] ** p[nParams + k];
+      for (let k = 0; k < nb; k++) slope[k] = baseSlope[k] * f;
+      for (let k = 0; k < m; k++) {
+        const pk = p[nParams + k];
+        let rest = 1;
+        for (let j = 0; j < m; j++) if (j !== k) rest *= x[nb + j] ** p[nParams + j];
+        slope[nb + k] = r0 * rest * pk * x[nb + k] ** (pk - 1);
+      }
+      return r0 * f;
+    },
+    dual(p, X, out, t) {
+      const q = t[base.scratch + 1];
+      base.dual(p, X, out, t);
+      for (let k = 0; k < m; k++) {
+        for (let e = 0; e < p[nParams + k]; e++) {
+          dual.multiply(q, out, X[nb + k]);
+          out.set(q);
+        }
+      }
+      return out;
+    },
+  });
+  gatedLaws.set(id, law);
+  return law;
+}

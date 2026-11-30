@@ -151,13 +151,30 @@ inside, so its carrier's level is linear across it. Its segments are ohmic, diss
 and its contact holds its carrier with no φ law. A face beside a conductor is capacitive, with 1.x's
 `zeroCharge`. In the skeleton's terms it is k = 2: the metal's plane, which carries the carrier's
 level and no φ of its own, and the electrolyte's edge, with the gap between them holding C, dipole
-−zeroCharge. Its record is one store, the metal's surface charge as the carrier's excess at the
-metal's edge node, booked as charge in the electrolyte edge's Gauss row. A conductor's face may
+−zeroCharge. The builder reads that stack (its planes for the metal's side, its gaps for C and
+zeroCharge), with no copy beside it. Its record is one store, the metal's surface charge as the
+carrier's excess at the metal's edge node, booked as charge in the electrolyte edge's Gauss row. It
+seeds 0, so a floating conductor (between two electrolytes) starts uncharged. A conductor's face may
 carry Butler–Volmer reactions. Each participant sits on its plane (the carrier on the metal's, the
 ions on the edge's), and the channel is dissipative. A current- or resistance-driven terminal
 behind a conductor folds the metal's solved rows into its own (`terminalRows`, weight z), so its row
 reads the current at the face rather than through the metal's conductance. Impedance's cuts carry
 the displacement of a store whose rows straddle them.
+
+In time, three things are particular to a conductor. A jump moves each conductor that a contact
+holds at a voltage rigidly with that contact, so its ohmic drop and current carry across. Its face's
+charge change is booked as the impulse: the geometric capacitor's, since the ions can't move at the
+jump. The metal's RC (~1e-14 s for 1 µm of Pt) is not resolved. The face's store is signed, so the
+starting step and its error floor read its slope rather than its amount, which is ~0 at zero charge.
+Beside a conductor the step's Gauss rows are read as their change over the step. Behind a metal the
+electrolyte's φ̂ is tied to its contact by h·g alone, and absolute Gauss round-off left it
+unresolved below h ~ 1e-4 of the metal's RC.
+
+A charged face's reaction current carries a Frumkin factor of its diffuse drop, so its grid error
+is far larger than its charge's. `errorBound` is Newton's distance and doesn't see it.
+`solution().electrodes` gives each face's edge cell against its local Debye length: the current's
+relative error has been at most 0.8·(edgeCell/λ_D)² in the states checked. It is an indicator, and
+refining hmin, hmax and the ratio together is the check.
 
 ### Recombination on the slice
 
@@ -170,6 +187,24 @@ where e^{−a} would overflow. Explicit traps (two immobile states, D = 0, fille
 mass-action reactions) need nothing more. Each node keeps its own trap total, a closed compartment
 of its own. A jump's projection keeps that amount: compile marks a store as straddling two nodes
 only as its record declares it (a conductor's surface charge), not as shared ties merge the slots.
+
+### Membranes and gates on the slice
+
+A capacitive face between two regions of ε > 0, 1.x's `{ phi: { type: 'capacitive', C } }`, is a
+membrane: k = 2, its planes the two edge nodes, its middle gap C with the face's dipole. Its
+displacement D = C·(φ_L − φ_R + dipole) is a store channel between the edges' Gauss rows, and each
+side's countercharge sits in its resolved diffuse layer, in series with C. Its links are
+'equilibrium' ties, conductances G (the current G·(V_i,L − V_i,R)) or GHK permeabilities P (SG
+across the face with D/h → P), each optionally gated. A gate is a state of its face: an unknown
+of kind `state`, with a row of its own (a rate row with storage, conserving nothing and holding no
+charge) and its fraction stored there. A modulating channel relaxes it at α(V)(1 − x) − β(V)x,
+with V the gap's drop −D/C (a0-face-design §7), and a gated link's law is its base law times
+Π x^p. A gate reads the membrane's own drop, not the bath-to-bath voltage: that is the field its
+sensor sits in, and it is gauge-invariant (master's d8add2d). Hodgkin and Huxley fitted α and β to
+the bath-to-bath voltage, so with resolved diffuse layers the space-clamped axon's Hopf is
+8.853 µA/cm², not the textbook's 9.775, and it climbs to 9.775 as the layers' capacitance grows
+(test2/axon.test.js). The cold start puts a gate at α/(α + β) of the starting drop. A jump's projection keeps its
+fraction. The ε = 0 version (1.x's countercharge in the edge cells) is refused, for 2B.
 
 ### Transients on the slice
 
