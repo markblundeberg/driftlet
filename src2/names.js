@@ -16,8 +16,9 @@
 // is the list named() rewrites, one per key family, in the order tried. A key family features.js adds
 // without a pattern here is caught by that scan, not silently passed.
 //
-// told(spec, result) → the result with its reason and each warning's message named (the verbs'
-// exits); observe(sink) installs a function that sees every named refusal and warning (null to
+// told(spec, result) → the result with its reason and each warning's message and where named, and
+// warnings an array, empty where there are none (the verbs' exits: a warning is { code, message,
+// where?, …its numbers }, conditions.js cautions and each verb's own); observe(sink) installs a function that sees every named refusal and warning (null to
 // remove): the scan's hook, nothing in the library sets one.
 
 const sinks = { refusal: null };
@@ -118,6 +119,9 @@ export const KEY_PATTERNS = [
 // "light: { … }" or "regions[0]" is not one)
 export const RAW = /\b(?:face|faceN|faceD|faceC|diffuse|innerC|inner|adsorb|ads|plane|gate|link|surface|bv\d+|pbv\d+|pcap|port|plate|source|series|V|light|rx\d+|stat|fixed|sg|ms|mix|hop|ohm|disp|amount|eta|phi)@[\w+-]|\b(?:region|segments|face|contact|port|reaction):[\w]/;
 
+// a node in words: x = 0.25 µm (node 5, region 'cell')
+export function nodeWords(spec, g) { return context(spec).at(g); }
+
 export function named(spec, text) {
   if (typeof text !== 'string' || !spec || !RAW.test(text)) return text;
   const c = context(spec);
@@ -129,14 +133,15 @@ export function named(spec, text) {
 // a verb's result, its reason and warnings named; the sink sees each
 export function told(spec, result) {
   if (!result || typeof result !== 'object') return result;
-  let out = result;
+  // (every verb's result carries warnings, [] where there are none: one channel, read the same way)
+  let out = Array.isArray(result.warnings) ? result : { ...result, warnings: [] };
   if (typeof result.reason === 'string') {
     const reason = named(spec, result.reason);
     if (reason !== result.reason) out = { ...out, reason };
     sinks.refusal?.({ kind: 'reason', text: reason });
   }
-  if (Array.isArray(result.warnings) && result.warnings.length) {
-    const warnings = result.warnings.map((w) => ({ ...w, message: named(spec, w.message), ...(w.where !== undefined && { where: named(spec, w.where) }) }));
+  if (out.warnings.length) {
+    const warnings = out.warnings.map((w) => ({ ...w, message: named(spec, w.message), ...(w.where !== undefined && { where: named(spec, w.where) }) }));
     out = { ...out, warnings };
     for (const w of warnings) sinks.refusal?.({ kind: 'warning', text: `${w.message}${w.where ? ` (${w.where})` : ''}` });
   }

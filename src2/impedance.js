@@ -141,7 +141,8 @@
 // work arrays are made at the call's start and reused for every frequency; the operator's factor
 // storage is the plan's, reused by every bind.
 import { told, namedError } from './names.js';
-import { admissible } from './conditions.js';
+import { admissible, cautions } from './conditions.js';
+import { solution } from './readout.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
 import { lawsOf } from './steady.js';
@@ -176,10 +177,31 @@ function refuse(reason) {
   return { ok: false, reason };
 }
 
+// Its warnings (names.js names them): what the model can't describe at the state it reads
+// (conditions.js cautions), and frequencies near or past where a strictly neutral (ε = 0) bulk's own
+// displacement would set in (readout.js neutralBulk: κ/ε at its least conductive node), which the
+// model leaves out: there an admittance isn't the resolved one's (the 2B faces review: 9% off at a
+// tenth of the onset, 68% at its 1e8 rad/s on 10 mol/m³ NaCl). A tenth of the onset is the line.
+function impedanceWarnings(model, state, out) {
+  const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
+  const warnings = cautions(model, state.u, state.uLo, Vhat);
+  if (model.layers?.length) {
+    let top = 0;
+    for (let q = 0; q < out.omega.length; q++) top = Math.max(top, Math.hypot(out.omega[q], out.s?.re[q] ?? 0));
+    for (const b of solution(model, state).neutralBulk) {
+      if (!(top > 0.1 * b.onset)) continue;
+      warnings.push({ code: 'impedance.neutral-bulk', region: b.name, onset: b.onset, where: `region:${b.region}`,
+        message: `region:${b.region} is strictly neutral (ε = 0), and its own displacement, which the model leaves out, sets in near κ/ε = ${b.onset.toPrecision(3)} rad/s; the highest rate asked, ${top.toPrecision(3)} rad/s, is past a tenth of that, where the admittance isn't a resolved bulk's (9% off at a tenth, 68% at the onset, in the case measured): resolve the region (ε > 0) for those frequencies` });
+    }
+  }
+  return warnings;
+}
+
 // (its refusals, warnings and throws in the definition's names: names.js)
 export function impedance(model, state, options) {
   try {
-    return told(model?.spec, impedanceRun(model, state, options));
+    const out = impedanceRun(model, state, options);
+    return told(model?.spec, out.omega ? { ...out, warnings: impedanceWarnings(model, state, out) } : out);
   } catch (error) {
     throw namedError(model?.spec, error);
   }

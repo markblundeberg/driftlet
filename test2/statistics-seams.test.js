@@ -223,22 +223,22 @@ test('Debye–Hückel\'s range and fold: a state past |ln γ| ≤ 1 or κa ≤ 1
   const Q = (F * F) / (78.3 * EPS0 * GAS_CONSTANT * 298.15), lB = Q / (4 * Math.PI * AVOGADRO);
   const m = dhCell(4e-10, 3000), s0 = solve(m, null), s1 = solve(m, s0.state, { V: { right: -0.2 } });
   assert.ok(s0.ok && s1.ok, `${s0.reason} ${s1.reason}`);
-  const w = s1.warnings?.find((x) => x.kind === 'debye-huckel');
+  const w = s1.warnings?.find((x) => x.code === 'statistics.debye-huckel');
   assert.ok(w, `the 3 M salt polarised to −0.2 V comes back without a warning: ${JSON.stringify(s1.warnings)}`);
   // (the right end's c from its store, and κa and |ln γ| from it by the closed form: a check apart from dhState)
   const st = m.layout.stores.find((x) => x.id === `amount@${w?.node}:0`), c = solution(m, s1.state).workspace.amount[st.index] / st.measure, k = Math.sqrt(2 * Q * c);
   assert.ok(w && Math.abs(w.ionic / c - 1) < 1e-12 && Math.abs(w.kappaA / (k * 4e-10) - 1) < 1e-12 && Math.abs(w.lnGamma / ((lB * k) / (2 * (1 + k * 4e-10))) - 1) < 1e-12 && c > 1.8e5,
     `solve's warning ${JSON.stringify(w)}, c ${c}`);
-  assert.match(w.text, /Debye–Hückel past its range at an ionic strength of 184\.\d M/);
-  assert.ok(solution(m, s1.state).warnings.some((x) => x.kind === 'debye-huckel'), 'solution()');
-  assert.ok(branch(m, s0.state, { terminal: 'right', to: -0.2 }).warnings?.some((x) => x.kind === 'debye-huckel' && x.ionic > 1.8e5), 'branch');
-  assert.ok(advance(m, s0.state, { V: { right: -0.2 } }, { t1: 1 }).warnings?.some((x) => x.kind === 'debye-huckel' && x.ionic > 1.8e5), 'advance');
+  assert.match(w.message, /Debye–Hückel past its range at an ionic strength of 184\.\d M/);
+  assert.ok(solution(m, s1.state).warnings.some((x) => x.code === 'statistics.debye-huckel'), 'solution()');
+  assert.ok(branch(m, s0.state, { terminal: 'right', to: -0.2 }).warnings?.some((x) => x.code === 'statistics.debye-huckel' && x.ionic > 1.8e5), 'branch');
+  assert.ok(advance(m, s0.state, { V: { right: -0.2 } }, { t1: 1 }).warnings?.some((x) => x.code === 'statistics.debye-huckel' && x.ionic > 1.8e5), 'advance');
   // the null: 100 mM at rest, both bounds well inside (κa 0.42, |ln γ| 0.25); and the bounds' own edges
   const r = solve(dhCell(4e-10, 100), null);
-  assert.ok(r.ok && !r.warnings, JSON.stringify(r.warnings));
+  assert.ok(r.ok && !r.warnings.some((x) => x.code.startsWith('statistics.')), JSON.stringify(r.warnings));
   for (const [c0, warns] of [[560, false], [600, true]]) { // (κa = 1 at 577 mol/m³ for a = 4 Å)
     const q = solve(dhCell(4e-10, c0), null);
-    assert.equal(!!q.warnings?.length, warns, `${c0} mol/m³: ${JSON.stringify(q.warnings)}`);
+    assert.equal(q.warnings.some((x) => x.code.startsWith('statistics.')), warns, `${c0} mol/m³: ${JSON.stringify(q.warnings)}`);
   }
   // the fold, a = 0, as a refusal at a state built past it (admissible) and named by each driver crossing it
   const f = dhCell(0, 1000), rest = solve(f, null), u = Float64Array.from(rest.state.u), g = 30, fold = Math.log(8 / (Q * lB * lB * 1000)) - 2;
@@ -266,12 +266,12 @@ test('ideal electrons or holes past a quarter of their band\'s density of states
   for (const [ratio, fd, want] of [[5, false, 5], [0.3, false, 0.3], [0.2, false, null], [5, true, null]]) {
     const m = slab(ratio, fd), s = solve(m, null);
     assert.ok(s.ok, s.reason);
-    const w = s.warnings?.filter((x) => x.kind === 'degenerate') ?? [];
+    const w = s.warnings?.filter((x) => x.code === 'statistics.degenerate') ?? [];
     if (want === null) { assert.equal(w.length, 0, `${ratio} N_c${fd ? ' FD' : ''}: ${JSON.stringify(w)}`); continue; }
     assert.ok(w.length === 1 && w[0].species === 'e-' && Math.abs(w[0].ratio / want - 1) < 1e-6, `${ratio} N_c: ${JSON.stringify(w)}`);
-    assert.deepEqual(solution(m, s.state).warnings.map((x) => x.text), s.warnings.map((x) => x.text), 'solution() says the same');
+    assert.deepEqual(solution(m, s.state).warnings.map((x) => x.message), s.warnings.filter((x) => x.code.startsWith('statistics.')).map((x) => x.message), 'solution() says the same');
   }
-  assert.match(solve(slab(5), null).warnings[0].text, /e- reaches 5\.00 of its cRef .* past 0\.25, .* Boltzmann's concentration is 2\.19 times Fermi–Dirac's/);
+  assert.match(solve(slab(5), null).warnings.find((x) => x.code === 'statistics.degenerate').message, /e- reaches 5\.00 of its cRef .* past 0\.25, .* Boltzmann's concentration is 2\.19 times Fermi–Dirac's/);
 });
 
 test('a conductor face\'s zero charge against a reference couple reads the couple\'s activities under the solution\'s model: Fe³⁺/Fe²⁺ under Debye–Hückel moves it by −V_T·(ln γ₂ − ln γ₃) = −5V_T·f(κ), κ from the named solution\'s whole ionic strength; at must name the model\'s every ion', () => {

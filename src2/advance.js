@@ -1,5 +1,6 @@
 // advance(model, state, drive, options) integrates to t1 and returns {ok, state, diagnostics,
-// warnings?} (warnings: what the model can't describe at its final state, conditions.js cautions)
+// warnings} (warnings, { code, message, where? }: what the model can't describe at its final state,
+// conditions.js cautions; steps on errorScale 'change''s floor; a cold start's conserved amounts)
 // or {ok: false, reason, diagnostics}. A null state is projected at t0, except where a terminal holds
 // a current: there a null state is the device at rest, the steady state (solve's) with every such
 // terminal open (I = 0) and the others at their drive at t0, and the current at t0 steps on as a
@@ -637,9 +638,14 @@ function advanceRun(model, state, drive = {}, options = {}) {
     for (let s = 0; s < w.length; s++) if (w[s]) addTerm(two, w[s], amounts[s], 0);
     return two[0] + two[1];
   });
-  const warnings = cautions(model, old.u, old.uLo, old.V); // (its final state's: conditions.js)
+  // (its final state's: conditions.js; steps whose accuracy was the step Newton's floor, not rtol's;
+  // a cold start's conserved amounts, the definition's)
+  const warnings = cautions(model, old.u, old.uLo, old.V);
+  if (diagnostics.changeFloor) warnings.push({ code: 'advance.change-floor', steps: diagnostics.changeFloor, message: `${diagnostics.changeFloor} of its ${diagnostics.accepted} steps had their amounts' error set by the step Newton's resolution (64·levelTol of each amount), not by rtol of their change (errorScale 'change'): the accuracy there is that floor's` });
+  const sealed = cold ? model.drive().conserved.length : 0;
+  if (sealed) warnings.push({ code: 'cold.sealed', count: sealed, message: `a cold start: ${sealed === 1 ? 'one conserved amount' : `${sealed} conserved amounts`} (a stretch nothing feeds, or a terminal's charge under a held current) ${sealed === 1 ? 'is' : 'are'} the definition's (each region's c0; a terminal uncharged), not any state's: start from a state to keep its own` });
   return {
-    ok: true, diagnostics, ...(warnings.length && { warnings }),
+    ok: true, diagnostics, warnings,
     state: {
       modelKey: model.key, u: old.u, uLo: old.uLo, time, controls, driveSample: old.V, targets,
       atBreakpoint, status: accepted ? 'stepped' : state?.status ?? 'initial',

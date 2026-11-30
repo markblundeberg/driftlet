@@ -727,7 +727,8 @@ function newtonRun(model, start, controls = {}, options = {}) {
   if (start.modelKey !== undefined && start.modelKey !== model.key) return { ok: false, reason: `newton: the state is another model's (${start.modelKey}, not ${model.key})`, diagnostics: {} };
   const bad = controlsProblem(model, controls);
   if (bad) return { ok: false, reason: bad, diagnostics: {} };
-  return runNewton(model, start, controls, options);
+  const out = runNewton(model, start, controls, options);
+  return { ...out, warnings: steadyWarnings(model, out) };
 }
 
 function runNewton(model, start, controls, options, { useIslands = false, probeIslands = false, correctionTol } = {}) {
@@ -928,8 +929,8 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
 }
 
 /** A steady state at the controls: from `state`, or cold; converged, or a reason. A converged state
- * the model can't describe (Debye–Hückel past its range, ideal carriers past degeneracy: conditions.js
- * cautions) also carries warnings, [{ kind, text, … }]. */
+ * the model can't describe (conditions.js cautions), not bounded, or cold with conserved amounts says
+ * so in warnings, [{ code, message, where?, … }] (steadyWarnings). */
 // (its refusals, warnings and throws in the definition's names: names.js)
 export function solve(model, state, controls, options) {
   try {
@@ -958,10 +959,21 @@ function solveRun(model, state, controls = {}, options = {}) {
   // (a diffuse layer's isotherm, below its mesh condition, is no passive store: conditions.js)
   const why = out.ok && admissible(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {}));
   if (why) return { ok: false, reason: why, diagnostics: out.diagnostics };
-  // (the state solves the model, but the model may not describe it: Debye–Hückel past its range,
-  // Boltzmann carriers past degeneracy; said, never refused: conditions.js cautions)
-  const warnings = out.ok ? cautions(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {})) : [];
-  return warnings.length ? { ...out, warnings } : out;
+  return { ...out, warnings: steadyWarnings(model, out, { cold: !state, controls }) };
+}
+
+// A steady result's warnings (names.js names them): the state solves the model, but the model may
+// not describe it (Debye–Hückel past its range, Boltzmann carriers past degeneracy, a layer the grid
+// doesn't resolve: conditions.js cautions); a converged state whose distance from the root isn't
+// bounded (diagnostics.unbounded, finishUnbounded); a cold start whose conserved amounts are the
+// definition's c0 (a terminal's charge under a held current, 0), not any state's. Said, never refused.
+export function steadyWarnings(model, out, { cold = false, controls = {} } = {}) {
+  if (!out.ok) return [];
+  const st = out.state, warnings = cautions(model, st.u, st.uLo, st.driveSample ?? model.driveSample(st.controls ?? {}));
+  if (out.diagnostics?.unbounded) warnings.push({ code: 'solve.unbounded', message: `converged, but its distance from the steady state isn't bounded (the state carries no errorBound): ${out.diagnostics.unbounded}` });
+  const n = cold ? model.drive(controls).conserved.length : 0;
+  if (n) warnings.push({ code: 'cold.sealed', count: n, message: `a cold start: ${n === 1 ? 'one conserved amount' : `${n} conserved amounts`} (a stretch nothing feeds, or a terminal's charge under a held current) ${n === 1 ? 'is' : 'are'} the definition's (each region's c0; a terminal uncharged), not any state's: start from a state to keep its own` });
+  return warnings;
 }
 
 // The finish's verdict (finishUnbounded): where it doesn't bound the distance, Newton again from
