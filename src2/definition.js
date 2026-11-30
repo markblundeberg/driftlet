@@ -240,7 +240,7 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
     need(nu.some((t) => t.plane === 'metal'), `${where}: no electron crosses (the metal's carrier takes no part): not an electrode reaction`);
     const k0 = positive(rdef.k0, `${rp}.k0 (mol/(m²·s))`), alpha = rdef.alpha === undefined ? 0.5 : finite(rdef.alpha, `${rp}.alpha`);
     need(alpha >= 0 && alpha <= 1, `${rp}.alpha must be in [0, 1], got ${alpha}`);
-    return { k0, alpha, nu };
+    return { k0, alpha, nu, equation: rdef.equation ?? null };
   });
   // (its stack is the one source: features.js reads the metal's side from its planes, C and
   // zeroCharge from its gaps)
@@ -1211,7 +1211,7 @@ export function normalize(def) {
       }
       runs[m] = 1;
     }
-    return { nu, law, kf, runs, params, carriers, path };
+    return { nu, law, kf, runs, params, carriers, path, equation: typeof rdef.equation === 'string' ? rdef.equation : null };
   });
 
   const light = lightOf(def, species, speciesIndex, materials, materialIndex, grid, geometry);

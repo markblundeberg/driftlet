@@ -828,6 +828,15 @@ conserved amounts are the definition's (`cold.sealed`), a converged state with n
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
 impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`). Never a refusal.
 
+`solution()` reads, beside φ and μ̄: c, V = μ̄/(zF) and Vstd = μ°/(zF) + φ per species and node (c
+its store's amount over its volume, under any statistics model; NaN where absent, V and Vstd for a
+neutral species, c and Vstd in a conductor), each terminal's `supply` by species (its held boxes'
+supplies, into the device), `bulkReactions[k]` (`rate` per node, mol/(m³·s), and `total`) and
+`faceReactions` (each face reaction's rate per area and total), each toward its products as
+written. test2/readouts.test.js holds each against a second route: c against the ideal law of μ̄
+and φ, Vstd's gap against the band data, each carrier's supplies against what recombines, SRH's rate
+against its closed form in c, and a face reaction's against the Fe cell's current.
+
 Refused by name where they ran on or crashed: a material whose data are for another temperature than
 the device's (its `T`, which semiconductor() stamps; definition.js dataTemperature, at 0.01 K),
 newton from no state (it has no cold start), and a driven species channel that makes net charge
