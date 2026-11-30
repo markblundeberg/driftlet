@@ -104,7 +104,7 @@ import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 import { coverageStore, adsorptionRate, sited } from './adsorption.js';
 import { hopRate } from './host.js';
 import { butlerVolmerDrawn } from './draw.js';
-import { statStore, sgStat, inConcentrations, KIND } from './statistics.js';
+import { statStore, sgStat, sgExcess, inConcentrations, KIND } from './statistics.js';
 import { gradedAt, profileAt, c0At } from './definition.js';
 
 export const key = {
@@ -464,10 +464,13 @@ function innerSide(spec, f, side, E, m, a, Ci, O, block, { unknowns, list, store
   const zetaAds = affine([[A, 1], ...(z !== 0 ? [[Q, -z]] : [])], -a.mu0 / RT, [], [[i, -1]]);
   stores.push({ id: `ads@${f}:${side}`, of: 'species', row: A, ...(z !== 0 && { gauss: Q }), box: E, measure: Af, law: coverageStore, params: [a.sites * Af, a.g],
     seed: a.sites * Af * a.theta0, inputs: [zetaAds] });
-  // the species at the outer plane: its ζ there (η at the edge, flat across the diffuse layer, less zφ̂ of the plane)
-  const zetaOut = affine([[key.eta(E, i), 1], ...(z !== 0 ? [[O, -z]] : [])], -m.mu0[i] / RT, [], [[i, -1]]);
+  // the species at the outer plane: its ζ there (η at the edge, flat across the diffuse layer, less
+  // zφ̂ of the plane), its rate's prefactor its concentration there (planeKinetics: under a model, its
+  // model's ζ at the plane, ln(c/c_ref) = ζ − ex; read as e^ζ it was the activity, 14.8× under a
+  // lattice, 38% off under Debye–Hückel: the review's finding 7)
+  const zetaOut = (j) => affine([[key.eta(E, j), 1], ...(species[j].z !== 0 ? [[O, -species[j].z]] : [])], -m.mu0[j] / RT, [], [[j, -1]]);
   channels.push({ id: `adsorb@${f}:${side}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(E, i), -1], [A, 1]], support: [], scale: Af,
-    law: adsorptionRate, params: [a.k, a.g], inputs: [zetaOut, zetaAds, affine([[key.eta(E, i), 1], [A, -1]])] });
+    ...planeKinetics(m, [i], zetaOut, adsorptionRate, [a.k, a.g], [zetaAds, affine([[key.eta(E, i), 1], [A, -1]])]) });
   adsorbates.push({ face: f, side, species: i, key: A, plane: Q });
   return Q;
 }
@@ -549,9 +552,25 @@ function membraneFace(spec, f) {
     // diffuse side c·e^{−zs}: ζ at the plane, η − zφ̂_plane − μ°/RT), its drift their ζ difference
     // plus e (the levels cancel)
     const e = [[key.eta(R, i), 1], [key.eta(L, i), -1]];
-    const zetaAt = (E, P, m) => ({ terms: [[key.eta(E, i), 1], [P, -sp.z]], constant: -materials[regions[m].material].mu0[i] / RT, drive: [], refs: [[i, -1]] });
+    const zetaAt = (E, P, m, j = i) => ({ terms: [[key.eta(E, j), 1], [P, -species[j].z]], constant: -materials[regions[m].material].mu0[j] / RT, drive: [], refs: [[j, -1]] });
     const zL = zetaAt(L, planeOf[0], f), zR = zetaAt(R, planeOf[1], f + 1);
     const d = { terms: [...e, ...zL.terms, ...zR.terms.map(([k, w]) => [k, -w])], constant: zL.constant - zR.constant, drive: [], refs: [[i, -1], [i, 1]] };
+    // under a model on either side, at the planes' concentrations (device.md), each side's model's
+    // ζ at its plane and its excess in the drift (statistics.js sgExcess); read as e^ζ the flux was
+    // the activities', 9.1× the lattice's concentration form (the review's finding 7)
+    const [mL, mR] = [materials[regions[f].material], materials[regions[f + 1].material]];
+    if (modelled(mL, i) || modelled(mR, i)) {
+      const end = (m, E, P, r) => {
+        const k = m.modelOf?.[i] ?? -1;
+        if (k < 0) return { inputs: [zetaAt(E, P, r)], shape: 0, block: [] };
+        const md = m.models[k], M = modelAt(md, m);
+        return { inputs: md.species.map((j) => zetaAt(E, P, r, j)), shape: M.length, block: [m.slotOf[i], ...M] };
+      };
+      const a = end(mL, L, planeOf[0], f), b = end(mR, R, planeOf[1], f + 1);
+      channels.push({ id: `link@${f}:${i}`, carries: 'species', secondLaw: 'dissipative', nu, support: [], scale: Af,
+        ...gatedBy(link, inConcentrations(sgExcess, 1, 4, [a.shape, b.shape], true), [link.P * mat.cRef[i], ...a.block, ...b.block], [...a.inputs, ...b.inputs, merged(d), affine(e)]) });
+      return;
+    }
     channels.push({ id: `link@${f}:${i}`, carries: 'species', secondLaw: 'dissipative', nu, support: [], scale: Af,
       ...gatedBy(link, sg, [link.P * mat.cRef[i]], [zL, zR, affine(e), merged(d)]) });
   });
@@ -635,12 +654,14 @@ function conductorFace(spec, f) {
     const base = { id: `bv${k}@${f}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [key.eta(nodeOf(t), t.i), t.nu]), support: [], scale: Af };
     // (at the edge node: each participant's concentration, as a bulk reaction's)
     if (!d) { channels.push({ ...base, ...kinetics(spec, E, gradedAt(elec, regions[metal === 'left' ? f + 1 : f], grid.x[E]), free.map((t) => t.i), butlerVolmer, [rx.k0, rx.alpha, ...exps], [affinity]) }); return; }
-    channels.push({
-      ...base, law: butlerVolmerDrawn, affinity: { input: free.length, sign: 1 },
-      params: [rx.k0, rx.alpha, free.length, ...exps, ...free.map((t) => t.nu), ...free.map((t) => elec.D[t.i]), ...free.map((t) => layerIons.indexOf(t.i)),
-        layerIons.length, A, ...layerIons.map((j) => elec.cRef[j]), ...layerIons.map((j) => spec.species[j].z)],
-      inputs: [...free.map(zetaAtPlane), affinity, affine([[P, 1], [key.phi(E), -1]]), ...layerIons.map(zetaAtEdge)],
-    });
+    // (its prefactor at the participants' concentrations at the plane: a modelled one, neutral there,
+    // through its model's ζ, planeKinetics; read as e^ζ it was the activity, up to 5× under a lattice
+    // or Redlich–Kister sites: the review's finding 7)
+    const rest = [affinity, affine([[P, 1], [key.phi(E), -1]]), ...layerIons.map(zetaAtEdge)];
+    const kin = planeKinetics(elec, free.map((t) => t.i), (j) => zetaAtPlane({ i: j }), butlerVolmerDrawn,
+      [rx.k0, rx.alpha, free.length, ...exps, ...free.map((t) => t.nu), ...free.map((t) => elec.D[t.i]), ...free.map((t) => layerIons.indexOf(t.i)),
+        layerIons.length, A, ...layerIons.map((j) => elec.cRef[j]), ...layerIons.map((j) => spec.species[j].z)], rest);
+    channels.push({ ...base, ...kin, affinity: { input: kin.inputs.length - rest.length, sign: 1 } });
   });
   const { name, structure, planes, gaps } = face;
   return { id: `face:${f}`, unknowns, channels, stores, holds: [], ties: [], ...(layers.length && { layers }), ...(adsorbates.length && { adsorbates }), face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
@@ -722,6 +743,23 @@ function kinetics(spec, g, mat, participants, base, params, rest, excess = false
   return { law: inConcentrations(base, params.length, participants.length + rest.length, shape, excess), params: [...params, ...blocks], inputs: [...inputs, ...rest] };
 }
 const modelled = (mat, ...ids) => ids.some((i) => (mat.modelOf?.[i] ?? -1) >= 0);
+
+// The same at a face's plane: each participant's ζ there (zetaOf(j), η − zφ̂_plane − μ°/RT), under a
+// model its model's ζ there in the model's order, so the law reads ln(c/c_ref) = ζ − ex at the plane.
+// (Where the plane is a diffuse layer's, its ions are ideal, definition.js layerIsIdeal: a modelled
+// participant there is neutral, its ζ at the plane the edge's.) rest and excess as kinetics's.
+function planeKinetics(mat, participants, zetaOf, base, params, rest, excess = false) {
+  const inputs = [], shape = [], blocks = [];
+  for (const i of participants) {
+    const k = mat.modelOf?.[i] ?? -1;
+    if (k < 0) { inputs.push(zetaOf(i)); shape.push(0); continue; }
+    const md = mat.models[k], M = modelAt(md, mat);
+    inputs.push(...md.species.map(zetaOf));
+    shape.push(M.length); blocks.push(mat.slotOf[i], ...M);
+  }
+  if (!blocks.length) return { law: base, params, inputs: [...inputs, ...rest] };
+  return { law: inConcentrations(base, params.length, participants.length + rest.length, shape, excess), params: [...params, ...blocks], inputs: [...inputs, ...rest] };
+}
 
 // A bulk reaction, at every node of every region whose material it runs in: mass action, its
 // forward rate reading the reactants' concentrations; or SRH or Auger on a negative and a positive

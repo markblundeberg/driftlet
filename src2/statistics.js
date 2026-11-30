@@ -411,9 +411,33 @@ export const sgStat = Object.freeze({
   },
 });
 
+// Scharfetter–Gummel between two ends each of which may be under a model (a membrane's permeability,
+// features.js membraneFace): inConcentrations's base in its excess mode, inputs (x_L, x_R, d, e, ex_L,
+// ex_R), x = ln(c/c_ref) at each end, d = z·Δφ̂ + Δ(μ°/RT) the ideal drift, e = η_R − η_L = −A;
+// p = [g·c_ref]. The drift takes the ends' excesses, dd = d + ex_R − ex_L, so the two ends' forms
+// agree (c_R = c_L·e^{e − dd}) and the flux g·(c_L·B(dd) − c_R·B(−dd)) vanishes with e: GHK at the
+// ends' concentrations, as sgStat is within one model.
+export const sgExcess = Object.freeze({
+  name: 'sg-excess', arity: 6, scratch: 0, affinity: Object.freeze({ input: 3, sign: -1 }),
+  value(p, x, slope) {
+    const e = x[3], dd = x[2] + x[5] - x[4];
+    let N, dNdd;
+    if (e <= 0) {
+      const c = p[0] * Math.exp(x[0]), b = bernoulli(dd), E = Math.expm1(e);
+      N = -c * b * E; slope[0] = N; slope[1] = 0; slope[3] = -c * b * Math.exp(e); dNdd = -c * bernoulliDerivative(dd) * E;
+    } else {
+      const c = p[0] * Math.exp(x[1]), b = bernoulli(-dd), E = Math.expm1(-e);
+      N = c * b * E; slope[0] = 0; slope[1] = N; slope[3] = -c * b * Math.exp(-e); dNdd = -c * bernoulliDerivative(-dd) * E;
+    }
+    slope[2] = dNdd; slope[4] = -dNdd; slope[5] = dNdd;
+    return N;
+  },
+});
+
 // Kinetics in concentrations (inConcentrations): a rate law whose first G inputs are its
-// participants' ζ in its kinetic prefactor (massAction, srh, auger, butlerVolmer: each forms
-// c_ref·e^{x}), and whose affinity input is its last. Under a model, x = ln(c/c_ref) = ζ − ex: the
+// participants' ζ in its kinetic prefactor (massAction, srh, auger, butlerVolmer, adsorptionRate,
+// butlerVolmerDrawn, sgExcess: each forms c_ref·e^{x}), and whose affinity input is its last (or,
+// butlerVolmerDrawn's, named by its channel). Under a model, x = ln(c/c_ref) = ζ − ex: the
 // prefactor is a rate of encounters, so it reads concentrations; the affinity stays −Σν·η, so the
 // (1 − e^{−a}) factor, detailed balance and the second-law kind are the base law's. (1.x's choice,
 // src/regions.js, and the textbooks'; the alternative, generalised Planck's e^{Δμ/kT} at fixed
@@ -431,7 +455,8 @@ export function inConcentrations(base, nb, nIn, shape, excess = false) {
   const xb = new Float64Array(nb2), sb = new Float64Array(nb2), ex = new Float64Array(G), z = new Float64Array(MAX);
   const dex = shape.map(() => new Float64Array(MAX)), own = new Int32Array(G), width = new Int32Array(G), grad = new Float64Array(G * MAX + nIn);
   const law = Object.freeze({
-    name: `concentrations-${base.name}`, arity: -1, scratch: 0, affinity: Object.freeze({ input: -1, sign: base.affinity.sign }),
+    // (a base that names no affinity of its own, butler-volmer-drawn's, has its channel name it)
+    name: `concentrations-${base.name}`, arity: -1, scratch: 0, ...(base.affinity && { affinity: Object.freeze({ input: -1, sign: base.affinity.sign }) }),
     value(p, x, slope) {
       let xi = 0, po = nb;
       for (let k = 0; k < G; k++) {

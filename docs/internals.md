@@ -209,7 +209,14 @@ participants' inputs are the model's ζ at the node, read as ln(c/c_ref) = ζ �
 (statistics.js `inConcentrations`, the excess from the model in the log domain), while the
 affinity stays −Σν·η; SRH then scales each emission term by its carrier's γ = e^{−ex} (constitutive.js
 `srhStat`, 1.x's n₁ = γ_n n₁₀), and Butler–Volmer at a resolved face or a port reads its
-participants the same way. A model of several species (a shared lattice, Debye–Hückel) is no
+participants the same way, as do Butler–Volmer drawn across an analytic layer (a modelled
+participant there is neutral), an adsorbate's exchange at its outer plane, and a membrane's
+permeability, GHK at the planes' concentrations with each side's excess in its drift
+(statistics.js sgExcess; features.js planeKinetics). Those three read activities until the ports
+review's seams fixes (14.8×, 5× and up to 1.7e4× their concentration forms under a lattice).
+test2/wiring.test.js holds every rate law's prefactor in nine devices against its documented form at
+the stores' concentrations, and refuses a species channel there that no judge covers. The one exception is
+documented: a host's insertion is Butler–Volmer in activities (ROADMAP). A model of several species (a shared lattice, Debye–Hückel) is no
 longer refused there. The choice and its alternative (generalised Planck, activities in the
 prefactor) are in [device](device.md#bulk-reactions); test2/statistics-seams.test.js holds the rates
 at 5 and 20 N_c against mpmath's 𝓕_{1/2}. A graded region's reactions read the node's c_ref. At a negative affinity each law is written from its backward rate,
