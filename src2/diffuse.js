@@ -204,17 +204,45 @@ export function diffuseUnits(eps, RT, F) {
 }
 
 // --- the laws (constitutive.js's form) ---
-// the layer at the inputs' composition: c_j = c_ref,j·e^{ζ_j}, into a per-n scratch
-const scratches = new Map();
-function scratchFor(n) {
-  if (!scratches.has(n)) scratches.set(n, { out: diffuseScratch(n), c: new Float64Array(n), z: new Float64Array(n), g: new Float64Array(n + 1) });
-  return scratches.get(n);
+// the layer at the inputs' composition: c_j = c_ref,j·e^{ζ_j}. A layer is one function of (c, z, s,
+// A, B), read by each of its species' excesses and by its charge, at each evaluated point and along
+// each step's path (kernels/path.js): 82% of the axon's quadratures were repeats. So the last RING
+// layers are kept, each in its own scratch, and a call whose arguments match one bit for bit
+// (Object.is: −0 is not 0) returns it. diffuseLayer is pure and fills every output its callers read,
+// so a kept layer is the recomputation's value exactly. (A caller reads its layer before the next
+// call: a ring slot is overwritten only after RING misses.)
+const RING = 8;
+const rings = new Map();
+function ringFor(n) {
+  let R = rings.get(n);
+  if (!R) {
+    const slot = () => ({ out: diffuseScratch(n), c: new Float64Array(n), z: new Float64Array(n), s: NaN, A: NaN, B: NaN });
+    R = { next: 0, used: 0, slots: Array.from({ length: RING }, slot), c: new Float64Array(n), z: new Float64Array(n) };
+    rings.set(n, R);
+  }
+  return R;
+}
+// the layer at R.c, R.z (the probe, filled by the caller), s, A, B: kept or computed
+function layerOf(R, n, s, A, B) {
+  const { c, z } = R;
+  for (let q = 0; q < R.used; q++) {
+    const S = R.slots[q];
+    if (!Object.is(S.s, s) || !Object.is(S.A, A) || !Object.is(S.B, B)) continue;
+    let same = true;
+    for (let j = 0; j < n && same; j++) same = Object.is(S.c[j], c[j]) && Object.is(S.z[j], z[j]);
+    if (same) return S;
+  }
+  const S = R.slots[R.next];
+  R.next = (R.next + 1) % RING;
+  if (R.used < RING) R.used++;
+  S.c.set(c); S.z.set(z); S.s = s; S.A = A; S.B = B;
+  diffuseLayer(S.c, S.z, n, s, { A, B }, S.out);
+  return S;
 }
 function layerAt(p, base, s, zetaOf) {
-  const n = p[0], S = scratchFor(n);
-  for (let j = 0; j < n; j++) { S.c[j] = p[base + j] * Math.exp(zetaOf(j)); S.z[j] = p[base + n + j]; }
-  diffuseLayer(S.c, S.z, n, s, { A: p[base - 2], B: p[base - 1] }, S.out);
-  return S;
+  const n = p[0], R = ringFor(n);
+  for (let j = 0; j < n; j++) { R.c[j] = p[base + j] * Math.exp(zetaOf(j)); R.z[j] = p[base + n + j]; }
+  return layerOf(R, n, s, p[base - 2], p[base - 1]);
 }
 // a first-order dual from a value and its gradient over the inputs
 function dualOf(value, grad, X, out) {
@@ -255,9 +283,9 @@ export const diffuseExcess = Object.freeze({
 function chargeValue(p, x, slope) {
   const n = p[0], F = p[3];
   // (layerAt reads A, B just before its base: here p[1], p[2], so base 4 with F between: copy)
-  const S = scratchFor(n);
-  for (let j = 0; j < n; j++) { S.c[j] = p[4 + j] * Math.exp(x[1 + j]); S.z[j] = p[4 + n + j]; }
-  diffuseLayer(S.c, S.z, n, x[0], { A: p[1], B: p[2] }, S.out);
+  const R = ringFor(n);
+  for (let j = 0; j < n; j++) { R.c[j] = p[4 + j] * Math.exp(x[1 + j]); R.z[j] = p[4 + n + j]; }
+  const S = layerOf(R, n, x[0], p[1], p[2]);
   slope[0] = -S.out.dqds / F;
   for (let j = 0; j < n; j++) slope[1 + j] = (-S.out.dqdc[j] * S.c[j]) / F;
   return -S.out.q / F;
