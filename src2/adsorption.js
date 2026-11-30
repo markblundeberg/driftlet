@@ -11,7 +11,8 @@
 // The laws (constitutive.js's form):
 //   coverageStore    the adsorbed amount Γ_s·θ(ζ) (mol/m²), a store on the adsorbate's balance row
 //                    with its charge in the plane's Gauss row: input ζ; p = [Γ_s, g]. Convex in ζ at
-//                    any edge cell (a positive coverage: design §2's last point).
+//                    any edge cell (a positive coverage: design §2's last point). An insertion host's
+//                    lattice too (host.js): Γ_s = c_max·vol per node, its species neutral.
 //   adsorptionRate   its exchange with its own species beside the plane, r = k·(c/c_ref)·(1 − θ)·
 //                    (1 − e^{−a}) (mol/(m²·s), toward the plane), a dissipative channel: inputs (ζ_s of
 //                    the species at the outer plane, the adsorbate's ζ, a = η_species − η_adsorbate);
