@@ -276,6 +276,10 @@ export function coldStart(model, Vhat) {
     const a = storeAmount(st);
     if (!Number.isFinite(a)) {
       const level = st.inputs[0] ? affine(st.inputs[0], u, uLo, Vhat, acc) : NaN;
+      // (Debye–Hückel past its fold: no composition on its dilute branch at that level, statistics.js)
+      if (st.law.name === 'statistics' && st.params[2] === 5) {
+        throw new StartError(`${st.record}: ${st.id} has no composition at ζ = ${level.toPrecision(4)} on Debye–Hückel's dilute branch: past its fold (the activity coefficients' convexity limit, where ∂c/∂ζ diverges; statistics.js). Its levels are beyond what the extended law describes: a smaller ionic strength, or a larger distance of closest approach a`);
+      }
       throw new StartError(`${st.record}: ${st.id} starts at c_ref·e^${level.toFixed(0)}, beyond any density (a double holds e^709): a held level that far from its band at the start`);
     }
   }

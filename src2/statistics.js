@@ -1,0 +1,276 @@
+// Statistics (Wave 2C; 1.x's docs/statistics.md): how a material's concentrations follow from its
+// species' reduced chemical potentials ζ_i = η_i − z_iφ̂ − μ°_i/RT. A model covers m species and
+// gives c(ζ) (mol/m³) and K = ∂c/∂ζ, the Hessian of a pressure P(ζ) (c = ∂P/∂ζ), so K is symmetric;
+// where P is convex it is positive definite, and F²K/RT is the chemical capacitance per volume.
+// Every model tends to the ideal c_ref·e^ζ as its species go dilute together, so μ° and c_ref keep
+// their dilute (Henry's-law) meaning.
+//
+// CONTRACT
+//
+// A model is a parameter block M = [kind, m, …] (modelBlock builds it from a definition's model);
+// evaluate(M, zeta, c, K) fills c (m) and K (m×m, row-major) at ζ, or NaN where the state has no
+// composition on the model's dilute branch:
+//   fermi-dirac  c = c_ref·𝓕_{1/2}(ζ) (3D band), or c_ref·ln(1 + e^ζ) (order 0, 2D), each species on
+//                its own; M = [1 | 2, 1, c_ref].
+//   lattice      species sharing c_max sites: c_a = c_max·w_a/(1 + Σw), w_a = (c_ref,a/c_max)·e^{ζ_a};
+//                K_ab = c_a δ_ab − c_a c_b/c_max; M = [3, m, c_max, c_ref,1 … c_ref,m].
+//   redlich-kister  one species on its own c_max sites, ζ = ln(x/(1 − x)) + ln(c_max/c_ref) +
+//                (g(x) − g(0))/RT, x = c/c_max, g the excess chemical potential of the excess
+//                Gibbs energy per site x(1 − x)·Σ A_k (1 − 2x)^k; M = [4, 1, c_max, c_ref, n, A_0/RT
+//                … A_{n−1}/RT]. Convex iff 1 + x(1 − x)·g′(x)/RT > 0 on (0, 1) (Ω < 2RT for the
+//                regular solution, A = [Ω]): checked at construction (rkConvex), since with μ̄ the
+//                unknown a non-convex isotherm has no single composition at a level (three, inside
+//                its loop), so no state can sit on its unstable branch. The Frumkin isotherm of
+//                adsorption.js and a host's lattice is its regular case: ζ = y + gθ with c_ref =
+//                c_max is A = [Ω], g = −2Ω/RT.
+//   debye-huckel  ions with c_i = c_ref,i·e^{ζ_i}/γ_i, ln γ_i = −z_i²·f(κ), f = ℓ_B κ/(2(1 + κa)),
+//                κ² = (F²/(εRT))·Σ z_i² c_i, the sum over the model's species; κ solves its fixed
+//                point on the dilute branch (the least root). K_ab = c_a δ_ab + c_a z_a² f′ ∂κ/∂ζ_b,
+//                ∂κ/∂ζ_b = Q z_b² c_b/Δ, Δ = 2κ − Q f′ Σ z_i⁴ c_i, Q = F²/(εRT): positive definite
+//                while Δ > 0, the branch's fold at Δ = 0 (dhMargin reads Δ/2κ; conditions.js refuses a
+//                state below its margin). M = [5, m, Q, ℓ_B, a, c_ref,1 … , z_1 …].
+// The laws (constitutive.js's form; their duals first order, from the analytic gradient):
+//   statStore   a species' amount measure·c_a(ζ_1 … ζ_m) on its balance row: inputs the model's ζ
+//               at its node from its own (input q species (a + q) mod m's), p = [measure, a, …M]; slopes measure·K_ab, jointly symmetric over the
+//               model's stores (probe.js byKind). inverse (a one-species model): ζ at an amount.
+//   sgStat      species a's flux L → R, Scharfetter–Gummel in μ̄ (1.x's "transport with non-ideal
+//               statistics"): N = −g·c_a,L·B(d′)·expm1(e) = g·c_a,R·B(−d′)·expm1(−e), d′ = d +
+//               ex_a,R − ex_a,L, ex = ζ − ln(c/c_ref) the excess; inputs (ζ_L (m), ζ_R (m), e = η_R −
+//               η_L, d = z Δφ̂ + Δμ°/RT), p = [g = D/h, a, …M]. Zero at e = 0 exactly, r·A ≥ 0, and
+//               in the continuum N = −(D c/RT)·∂μ̄/∂x: the generalised Einstein relation by
+//               construction (D the dilute coefficient). Ideal statistics give sg's flux.
+import { fermiHalf, fermiMinusHalf, fermiHalfInverse } from './fermi.js';
+import { bernoulli, bernoulliDerivative } from './kernels/bernoulli.js';
+
+export const KIND = Object.freeze({ fermiHalf: 1, fermiZero: 2, lattice: 3, redlichKister: 4, debyeHuckel: 5 });
+const MAX = 16; // species per model (a scratch bound)
+const sig = (y) => (y >= 0 ? 1 / (1 + Math.exp(-y)) : Math.exp(y) / (1 + Math.exp(y)));
+
+// --- Redlich–Kister on its sites: g(x) and g′(x) from Σ A_k u^k, u = 1 − 2x (A in RT units)
+function rkPoly(M, off, n, u, d) {
+  let s = 0;
+  for (let k = n - 1; k >= d; k--) {
+    let coef = M[off + k];
+    for (let q = 0; q < d; q++) coef *= k - q;
+    s = s * u + coef;
+  }
+  return s;
+}
+const rkG = (M, off, n, x) => { const u = 1 - 2 * x; return u * rkPoly(M, off, n, u, 0) - ((1 - u * u) / 2) * rkPoly(M, off, n, u, 1); };
+const rkGp = (M, off, n, x) => { const u = 1 - 2 * x; return -2 * rkPoly(M, off, n, u, 0) - 4 * u * rkPoly(M, off, n, u, 1) + (1 - u * u) * rkPoly(M, off, n, u, 2); };
+
+// x(ζ) on the sites, into out [x, 1 − x, dx/dζ]: Newton in y = ln(x/(1 − x)) on y + (g(x) − g(0)) = t,
+// t = ζ − ln(c_max/c_ref), its slope 1 + x(1 − x)g′ > 0 (convex), safeguarded by bisection. M is a
+// Redlich–Kister block [4, 1, c_max, c_ref, n, A_0/RT …].
+export function rkOccupancy(zeta, M, out) {
+  const off = 5, n = M[4], t = zeta - Math.log(M[2] / M[3]);
+  // (one coefficient: the regular solution, g(x) − g(0) = −2Ωx written as Frumkin's gx, uncancelled)
+  if (n === 1) return regularOccupancy(t, -2 * M[off], out);
+  const g0 = rkG(M, off, n, 0);
+  let y = t;
+  if (n > 0) {
+    let lo = -Infinity, hi = Infinity;
+    for (let k = 0; k < 200; k++) {
+      const x = sig(y), w = sig(-y), f = y + rkG(M, off, n, x) - g0 - t, d = 1 + x * w * rkGp(M, off, n, x);
+      if (f > 0) hi = y; else lo = y;
+      let next = y - f / d;
+      if (!(next > lo && next < hi)) next = Number.isFinite(lo) && Number.isFinite(hi) ? 0.5 * (lo + hi) : y - Math.sign(f) * Math.max(1, Math.abs(f));
+      if (Math.abs(next - y) <= 2 * Number.EPSILON * Math.max(1, Math.abs(y))) { y = next; break; }
+      y = next;
+    }
+  }
+  const x = sig(y), w = sig(-y);
+  out[0] = x; out[1] = w; out[2] = (x * w) / (1 + x * w * rkGp(M, off, n, x));
+  return out;
+}
+
+// The regular solution's (Frumkin's) occupancy: y + gθ = t, y = ln(θ/(1 − θ)), g = −2Ω/RT > −4, into
+// out [θ, 1 − θ, dθ/dζ]: Newton, its slope 1 + gθ(1 − θ) > 0, to |dy| ≤ 1e-15·max(1, |y|).
+export function regularOccupancy(t, g, out) {
+  let y = t;
+  if (g !== 0) {
+    for (let k = 0; k < 60; k++) {
+      const th = sig(y), f = y + g * th - t, d = 1 + g * th * (1 - th), dy = f / d;
+      y -= dy;
+      if (Math.abs(dy) <= 1e-15 * Math.max(1, Math.abs(y))) break;
+    }
+  }
+  const th = sig(y), u = sig(-y);
+  out[0] = th; out[1] = u; out[2] = (th * u) / (1 + g * th * u);
+  return out;
+}
+
+// Convexity of a Redlich–Kister excess (A in RT units): 1 + x(1 − x)g′(x) > 0 on (0, 1), sampled
+// at 4001 points and exact for the regular solution (Ω < 2RT); returns the least slope and where.
+export function rkConvex(A) {
+  const M = [0, 0, 0, ...A], n = A.length;
+  let least = Infinity, at = 0;
+  for (let k = 1; k < 4000; k++) {
+    const x = k / 4000, s = 1 + x * (1 - x) * rkGp(M, 3, n, x);
+    if (s < least) { least = s; at = x; }
+  }
+  if (n === 1) { least = Math.min(least, 1 - A[0] / 2); }
+  return { least, at };
+}
+
+// --- Debye–Hückel: κ on the dilute branch, by the monotone fixed point κ ← √(Q Σ z² c(κ)) from 0
+// (the least root: its right side rises with κ), then Newton; NaN past the fold
+const dh = { c: new Float64Array(MAX), e: new Float64Array(MAX) };
+function dhKappa(M, zeta, m) {
+  const Q = M[2], lB = M[3], a = M[4];
+  const f = (k) => (lB * k) / (2 * (1 + k * a)), fp = (k) => lB / (2 * (1 + k * a) * (1 + k * a));
+  for (let i = 0; i < m; i++) dh.e[i] = M[5 + i] * Math.exp(zeta[i]); // c_ref e^ζ
+  const rhs = (k) => { let s = 0; for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] ** 2; s += z2 * dh.e[i] * Math.exp(z2 * f(k)); } return Q * s; };
+  let k = Math.sqrt(rhs(0));
+  for (let it = 0; it < 400; it++) {
+    const next = Math.sqrt(rhs(k));
+    if (!(next < 1e30)) return NaN;
+    if (Math.abs(next - k) <= 1e-6 * next) { k = next; break; }
+    k = next;
+    if (it === 399) return NaN;
+  }
+  // Newton on h(κ) = κ² − rhs(κ), h′ = 2κ − rhs′ (= Δ at the root)
+  for (let it = 0; it < 50; it++) {
+    let s = 0, s4 = 0;
+    for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] ** 2, ci = dh.e[i] * Math.exp(z2 * f(k)); s += z2 * ci; s4 += z2 * z2 * ci; }
+    const h = k * k - Q * s, dh_ = 2 * k - Q * fp(k) * s4;
+    if (!(dh_ > 0)) return NaN; // past the fold: no dilute-branch root
+    const step = h / dh_;
+    k -= step;
+    if (Math.abs(step) <= 2 * Number.EPSILON * k) break;
+  }
+  return k;
+}
+
+const tmp = new Float64Array(3), lw = new Float64Array(MAX);
+/** c and K of a model at ζ (per volume). */
+export function evaluate(M, zeta, c, K) {
+  const kind = M[0], m = M[1];
+  if (kind === KIND.fermiHalf) {
+    c[0] = M[2] * fermiHalf(zeta[0]); K[0] = M[2] * fermiMinusHalf(zeta[0]);
+  } else if (kind === KIND.fermiZero) {
+    // ln(1 + e^ζ), its slope the logistic
+    c[0] = M[2] * (zeta[0] > 0 ? zeta[0] + Math.log1p(Math.exp(-zeta[0])) : Math.log1p(Math.exp(zeta[0]))); K[0] = M[2] * sig(zeta[0]);
+  } else if (kind === KIND.lattice) {
+    const cMax = M[2];
+    // w_a = e^{v_a}, v_a = ζ_a + ln(c_ref,a/c_max), each written against top = max(0, v) so that no
+    // exponential overflows: c_a = c_max·e^{v_a − top}/(e^{−top} + Σ e^{v − top})
+    let top = 0;
+    for (let a = 0; a < m; a++) top = Math.max(top, zeta[a] + Math.log(M[3 + a] / cMax));
+    let s = Math.exp(-top);
+    for (let a = 0; a < m; a++) { lw[a] = Math.exp(zeta[a] + Math.log(M[3 + a] / cMax) - top); s += lw[a]; }
+    for (let a = 0; a < m; a++) c[a] = (cMax * lw[a]) / s;
+    for (let a = 0; a < m; a++) for (let b = 0; b < m; b++) K[a * m + b] = (a === b ? c[a] : 0) - (c[a] * c[b]) / cMax;
+  } else if (kind === KIND.redlichKister) {
+    rkOccupancy(zeta[0], M, tmp);
+    c[0] = M[2] * tmp[0]; K[0] = M[2] * tmp[2];
+  } else if (kind === KIND.debyeHuckel) {
+    const k = dhKappa(M, zeta, m), Q = M[2], lB = M[3], a = M[4];
+    if (!Number.isFinite(k)) { c.fill(NaN, 0, m); K.fill(NaN, 0, m * m); return; }
+    const f = (lB * k) / (2 * (1 + k * a)), fp = lB / (2 * (1 + k * a) * (1 + k * a));
+    let s4 = 0;
+    for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] ** 2; c[i] = M[5 + i] * Math.exp(zeta[i] + z2 * f); s4 += z2 * z2 * c[i]; }
+    const D = 2 * k - Q * fp * s4;
+    for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) {
+      const zi2 = M[5 + m + i] ** 2, zj2 = M[5 + m + j] ** 2;
+      K[i * m + j] = (i === j ? c[i] : 0) + (k > 0 ? (c[i] * zi2 * fp * Q * zj2 * c[j]) / D : 0);
+    }
+  } else throw new RangeError(`statistics: no model of kind ${kind}`);
+}
+
+/** Debye–Hückel's distance from its fold at ζ: Δ/(2κ) ∈ (0, 1], 1 dilute, 0 at the fold (NaN past it). */
+export function dhMargin(M, zeta) {
+  const m = M[1], k = dhKappa(M, zeta, m);
+  if (!Number.isFinite(k)) return NaN;
+  if (k === 0) return 1;
+  const lB = M[3], a = M[4], f = (lB * k) / (2 * (1 + k * a)), fp = lB / (2 * (1 + k * a) * (1 + k * a));
+  let s4 = 0;
+  for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] ** 2; s4 += z2 * z2 * M[5 + i] * Math.exp(zeta[i] + z2 * f); }
+  return (2 * k - M[2] * fp * s4) / (2 * k);
+}
+
+// --- the laws
+const sc = new Float64Array(MAX), sK = new Float64Array(MAX * MAX), sc2 = new Float64Array(MAX), sK2 = new Float64Array(MAX * MAX), gr = new Float64Array(2 * MAX + 2);
+const block = (p, off) => p.subarray ? p.subarray(off) : p.slice(off);
+function firstOrder(v, grad, X, out, n) {
+  out.fill(0);
+  out[0] = v;
+  for (let k = 0; k < n; k++) for (let q = 1; q < out.length; q++) out[q] += grad[k] * X[k][q];
+  return out;
+}
+
+// (its inputs rotated to start at its own species: input q is species (a + q) mod m's ζ)
+const zr = new Float64Array(MAX);
+function storeValue(p, x, slope) {
+  const measure = p[0], a = p[1], M = block(p, 2), m = M[1];
+  for (let q = 0; q < m; q++) zr[(a + q) % m] = x[q];
+  evaluate(M, zr, sc, sK);
+  for (let q = 0; q < m; q++) slope[q] = measure * sK[a * m + ((a + q) % m)];
+  return measure * sc[a];
+}
+export const statStore = Object.freeze({
+  name: 'statistics', arity: -1, scratch: 0,
+  value: storeValue,
+  dual(p, X, out) {
+    const m = p[3], x = new Float64Array(m);
+    for (let b = 0; b < m; b++) x[b] = X[b][0];
+    const v = storeValue(p, x, gr);
+    return firstOrder(v, gr, X, out, m);
+  },
+  // (a one-species model's: ζ at an amount, the cold start's seed relation)
+  inverse(p, amount) {
+    const measure = p[0], M = block(p, 2), y = amount / measure;
+    if (M[0] === KIND.fermiHalf) return fermiHalfInverse(y / M[2]);
+    if (M[0] === KIND.fermiZero) { const r = y / M[2]; return r > 30 ? r + Math.log(-Math.expm1(-r)) : Math.log(Math.expm1(r)); }
+    if (M[0] === KIND.lattice && M[1] === 1) return Math.log(y / (M[2] - y)) + Math.log(M[2] / M[3]); // (Langmuir: w = c/(c_max − c))
+    if (M[0] === KIND.redlichKister) {
+      const xx = y / M[2], n = M[4];
+      return Math.log(xx / (1 - xx)) + Math.log(M[2] / M[3]) + rkG(M, 5, n, xx) - rkG(M, 5, n, 0);
+    }
+    return NaN;
+  },
+  change(p, dx, before, after) {
+    return after - before;
+  },
+});
+
+// ex = ζ − ln(c/c_ref) of species a, and ∂ex/∂ζ_b = δ_ab − K_ab/c_a
+function crefOf(M, a) {
+  const kind = M[0];
+  return kind === KIND.lattice ? M[3 + a] : kind === KIND.debyeHuckel ? M[5 + a] : kind === KIND.redlichKister ? M[3] : M[2];
+}
+function sgValue(p, x, slope) {
+  const g = p[0], a = p[1], M = block(p, 2), m = M[1];
+  const zL = x.subarray ? x.subarray(0, m) : x.slice(0, m), zR = x.subarray ? x.subarray(m, 2 * m) : x.slice(m, 2 * m);
+  const e = x[2 * m], d = x[2 * m + 1], cref = crefOf(M, a);
+  evaluate(M, zL, sc, sK);
+  evaluate(M, zR, sc2, sK2);
+  const cL = sc[a], cR = sc2[a];
+  const exL = zL[a] - Math.log(cL / cref), exR = zR[a] - Math.log(cR / cref), dd = d + exR - exL;
+  let N, dNdcL = 0, dNdcR = 0, dNdd, dNde;
+  if (e <= 0) {
+    const b = bernoulli(dd), E = Math.expm1(e);
+    N = -g * cL * b * E; dNdcL = N / cL; dNdd = -g * cL * bernoulliDerivative(dd) * E; dNde = -g * cL * b * Math.exp(e);
+  } else {
+    const b = bernoulli(-dd), E = Math.expm1(-e);
+    N = g * cR * b * E; dNdcR = N / cR; dNdd = -g * cR * bernoulliDerivative(-dd) * E; dNde = -g * cR * b * Math.exp(-e);
+  }
+  // through c_a and ex_a at each end: ∂c_a/∂ζ_b = K_ab, ∂ex_a/∂ζ_b = δ_ab − K_ab/c_a
+  for (let b = 0; b < m; b++) {
+    const kL = sK[a * m + b], kR = sK2[a * m + b];
+    slope[b] = dNdcL * kL - dNdd * ((a === b ? 1 : 0) - kL / cL);
+    slope[m + b] = dNdcR * kR + dNdd * ((a === b ? 1 : 0) - kR / cR);
+  }
+  slope[2 * m] = dNde; slope[2 * m + 1] = dNdd;
+  return N;
+}
+export const sgStat = Object.freeze({
+  name: 'sg-statistics', arity: -1, scratch: 0, affinity: Object.freeze({ input: -2, sign: -1 }), // e = η_R − η_L = −A
+  value: sgValue,
+  dual(p, X, out) {
+    const n = X.length, x = new Float64Array(n);
+    for (let k = 0; k < n; k++) x[k] = X[k][0];
+    const v = sgValue(p, x, gr);
+    return firstOrder(v, gr, X, out, n);
+  },
+});

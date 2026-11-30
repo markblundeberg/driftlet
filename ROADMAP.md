@@ -752,6 +752,11 @@ one when this list is worth it.
   meets it too: the harness's decay is refused at the insertion window's node at t ≈ 2e3 s, its
   tail slow. Its Y(0) is exactly 0, which impedance refuses as unresolved (the test's harness uses
   the transmissive slab).
+- **src2 statistics: what 1.x has that 2.0 doesn't yet.** Custom statistics (a function isn't
+  data), 1.x's insertion pair (2.0's host holds neutral Li⁰ instead), and phase separation
+  (Cahn–Hilliard: a non-convex Redlich–Kister is refused). Also not yet: Debye–Hückel's
+  warnings (an ion left out of κ's sum, a model on ε > 0, a reference-less bath's voltage), a
+  degeneracy warning under Boltzmann, and statistics in a face's diffuse layer.
 - **src2 hosts: more of them.** Built: one inserted neutral species on a Frumkin lattice, met
   through a port's reaction (test2/host.test.js). Not yet: several inserted species sharing sites,
   tabulated OCV statistics, g ≤ −4 (two phases), a host's face toward an electrolyte region

@@ -556,6 +556,7 @@ export function patch(model, { samples = 12, seed = 7, span = 8 } = {}) {
 //                species store (its amount n on its balance row and −z·n in its Gauss row, in η and
 //                φ̂: the Maxwell relation ∂n/∂φ̂ = −z·∂n/∂η), where both its rows are solved; an
 //                isotherm's stores and channel jointly (Gibbs), at a neutral bulk on neutral directions;
+//                a statistics model's stores jointly, their capacitance positive definite;
 //   tie          layout's conjugacy, read again: a kept tie's input is its link's affinity up to a
 //                factor (a shared tie is conjugate by construction: R's level is L's);
 //   driven       what does its work, named (exempt: what the second law isn't asked of): a lamp, a
@@ -601,10 +602,10 @@ export function storeSymmetry(model, { samples = 16, seed = 9, span = 8 } = {}) 
     pieces.push({ what: c, lanes: Array.from(c.rows), weights: Array.from(c.nu), inputs: c.inputs, law: c.law, params: c.params });
   }
   for (const st of L.stores) {
-    if (st.of !== 'species' || st.isotherm || !(st.row >= 0 && st.row < L.n) || !(st.gauss >= 0 && st.gauss < L.n) || st.charge === 0) continue;
+    if (st.of !== 'species' || st.isotherm || st.statistic || !(st.row >= 0 && st.row < L.n) || !(st.gauss >= 0 && st.gauss < L.n) || st.charge === 0) continue;
     pieces.push({ what: st, lanes: [st.row, st.gauss], weights: [1, -st.charge], inputs: st.inputs, law: st.law, params: st.params });
   }
-  out.push(...isothermSymmetry(model, rand, span, samples));
+  out.push(...isothermSymmetry(model, rand, span, samples), ...statisticsSymmetry(model, rand, span, samples));
   for (let k = 0; k < samples; k++) {
     const { u, uLo, Vhat } = randomState(model, rand, span);
     for (const p of pieces) {
@@ -618,6 +619,45 @@ export function storeSymmetry(model, { samples = 16, seed = 9, span = 8 } = {}) 
         if (!(Math.abs(ab - ba) <= 1e-12 * size + Number.MIN_VALUE)) {
           out.push({ check: 'store: its Jacobian is symmetric', record: p.what.record, piece: p.what.id, rows: [L.keys[p.lanes[a]], L.keys[p.lanes[b]]], ab, ba });
         }
+      }
+    }
+  }
+  return out;
+}
+
+// A statistics model's stores at a node (statistics.js; their amounts n_a = vol·c_a(ζ) on the
+// members' balance rows, −z_a·n_a in the node's Gauss row) are symmetric jointly, as the Hessian of
+// the model's pressure, not store by store (each reads the others' ζ); and their capacitance in
+// the members' levels, vol·K, positive definite (the statistics convex), by its Cholesky factor.
+// Each sample: a random state, every member's dual over the lanes (the members' levels, the box's
+// φ̂ where solved).
+function statisticsSymmetry(model, rand, span, samples) {
+  const L = model.layout, acc = new Float64Array(2), out = [], groups = new Map();
+  for (const st of L.stores) if (st.statistic && st.row >= 0 && st.row < L.n) { if (!groups.has(st.statistic)) groups.set(st.statistic, []); groups.get(st.statistic).push(st); }
+  for (let k = 0; k < samples; k++) {
+    const { u, uLo, Vhat } = randomState(model, rand, span);
+    for (const [id, stores] of groups) {
+      const E = stores[0].gauss, lanes = [...stores.map((st) => st.row), ...(E >= 0 && E < L.n ? [E] : [])], m = lanes.length, ns = stores.length;
+      const J = Array.from({ length: m }, () => new Float64Array(m));
+      for (const st of stores) {
+        const D = lawDual(st.law, st.params, st.inputs.map((x) => dualInput(x, lanes, u, uLo, Vhat, acc)), m);
+        const rows = [[lanes.indexOf(st.row), 1], ...(m > ns ? [[ns, -st.charge]] : [])];
+        for (const [a, w] of rows) for (let b = 0; b < m; b++) J[a][b] += w * D[b + 1];
+      }
+      if (!J.every((row) => row.every(Number.isFinite))) continue; // (a state past a model's fold: no composition there)
+      let size = 0;
+      for (let a = 0; a < m; a++) for (let b = 0; b < m; b++) size = Math.max(size, Math.abs(J[a][b]));
+      for (let a = 0; a < m; a++) for (let b = a + 1; b < m; b++) {
+        if (!(Math.abs(J[a][b] - J[b][a]) <= 1e-12 * size + Number.MIN_VALUE)) out.push({ check: 'store: a statistics model\'s stores are jointly symmetric', record: stores[0].record, piece: id, rows: [L.keys[lanes[a]], L.keys[lanes[b]]], ab: J[a][b], ba: J[b][a] });
+      }
+      // Cholesky of the members' block
+      const C = Array.from({ length: ns }, (_, a) => Float64Array.from({ length: ns }, (_, b) => J[a][b]));
+      for (let j = 0; j < ns; j++) {
+        let d = C[j][j];
+        for (let q = 0; q < j; q++) d -= C[j][q] * C[j][q];
+        if (!(d > 1e-14 * Math.abs(J[j][j]))) { out.push({ check: 'store: a statistics model\'s capacitance is positive definite (convex)', record: stores[0].record, piece: id, pivot: d }); break; }
+        C[j][j] = Math.sqrt(d);
+        for (let i = j + 1; i < ns; i++) { let v = C[i][j]; for (let q = 0; q < j; q++) v -= C[i][q] * C[j][q]; C[i][j] = v / C[j][j]; }
       }
     }
   }
