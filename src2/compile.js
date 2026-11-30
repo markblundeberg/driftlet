@@ -84,7 +84,8 @@ export function compile(def, { records: rewrite, checkGauge = true, ties = envTi
   let shared = [], kept = [];
   if (ties === 'shared') ({ records: recs, ties: shared, kept } = shareTies(recs, spec));
   if (ties !== 'multipliers') ({ records: recs, blockOrder } = interfaceBlocks(spec, recs, blockOrder));
-  const terminals = ['left', 'right'].map((name) => { const c = spec.contacts[name]; return { name, drive: c.drive, V: c.V, I: c.I, R: c.R }; });
+  const terminals = [...['left', 'right'].map((name) => spec.contacts[name]).map((c) => ({ name: c.side, drive: c.drive, V: c.V, I: c.I, R: c.R })),
+    ...spec.ports.map((p) => ({ name: p.name, drive: p.drive, V: p.V, I: p.I, R: p.R, port: true }))];
   const L = layout(recs, blockOrder, terminals, { checkGauge, straddling });
   // (a conductor alone between two voltage-held contacts: both its nodes held, nothing to solve;
   // before, every driver threw a bare 'operator: invalid layout')

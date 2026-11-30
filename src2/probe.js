@@ -266,7 +266,7 @@ export function electricalGauge(model, { samples = 16, seed = 2, span = 20 } = {
 }
 
 // The definition with species i's reference moved by λ_i (in RT): its μ° in every material and on every face's adsorbates, its
-// held level at every contact, and a conductor's face's zeroCharge, in its carrier's frame (a
+// held level at every contact and in every port's outside phase, and a conductor's face's zeroCharge, in its carrier's frame (a
 // conductor itself has no μ°).
 export function shiftReferences(def, lambda) {
   const RT = 8.31446261815324 * (def.T ?? 298.15), VT = RT / 96485.33212331001;
@@ -296,6 +296,12 @@ export function shiftReferences(def, lambda) {
     if (name === undefined || !Number.isFinite(x?.zeroCharge)) continue;
     const i = index.get(name);
     d.interfaces[k] = { ...x, zeroCharge: x.zeroCharge + (lambda[i] * VT) / d.species[i].z };
+  }
+  // a port's outside phase: its terminal species at z·(V + offset)
+  for (const [k, pt] of (d.ports ?? []).entries()) {
+    if (pt?.terminal === undefined || !index.has(pt.terminal)) continue;
+    const i = index.get(pt.terminal);
+    d.ports[k] = { ...pt, offset: (pt.offset ?? 0) + (lambda[i] * VT) / d.species[i].z };
   }
   for (const side of ['left', 'right']) {
     if (!d.contacts?.[side]?.species) continue;

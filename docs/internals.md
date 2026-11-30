@@ -254,6 +254,26 @@ fixed by kept amounts, so one of its Gauss rows is redundant, and nothing sets t
 row becomes current continuity, Σ z·F over the balance rows whose stores book charge in the
 cluster.
 
+### Ports on the slice
+
+A port is the second host for a face's processes (a0-face-design §6): an outside phase at a
+terminal's voltage acting through a window [from, to] of one region, per area of electrode,
+`area` (m²/m³) times each node's share of the window. A node's share is its box's overlap with the
+window, so the window holds a·(to − from) of electrode on any grid. 1.x gave a point window its
+node's whole box, a·C·h/2, a capacitance set by the mesh. A window of no width is refused here:
+at a point the host is a face (a capacitive face or contact). The record places, at each node of
+the window, a plate store, C·(V − zeroCharge − φ) per area, in the node's Gauss row (at ε = 0, its
+neutrality ρ + aσ = 0), which is the terminal's charge; and each reaction, Butler–Volmer, its node
+participants at their stores' activities. The outside phase is one held level per outside species,
+outside every block, at z·(V̂ + offset/V_T). Its readback is the port's current, and the probe's
+reference shift moves `offset`. A window's end box is kept even where a contact sets φ there: its
+plate's countercharge is in the contact's readback (1.x dropped that box, half a cell short).
+Driven by a current or through a resistance, the port's voltage is an unknown read across the
+window, so layout makes it global. Three or more terminals have no cut readings (impedance reads
+each terminal at its readbacks). test2/ports.test.js holds de Levie's line (whose exact form here
+conducts κ + D·aC: neutrality makes ρ = −aσ, and it diffuses), an independent linearised solve
+with a reaction, and 1.26's ports.
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.

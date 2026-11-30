@@ -1,5 +1,5 @@
 // Features → fact records. Each built-in feature instance of a normalised definition (a region's
-// material, its segments, a face, a contact, a bulk reaction in a region) compiles to one record
+// material, its segments, a face, a contact, a port, a bulk reaction in a region) compiles to one record
 // in the schema of the 2.0 facts report (~/.cache/driftlet-claude/2.0/facts/report.md), as
 // settled after the slice's cold review (~/.cache/driftlet-claude/2.0/slice/review.md):
 //
@@ -478,6 +478,59 @@ function reaction(spec, k, r) {
   return { id: `reaction:${k}@${r}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
 }
 
+// An internal port (definition.js portsOf; a0-face-design §6, the second host of a face's
+// processes): at each node g of its window, weighted by its electrode there (a·w_g per unit
+// cross-section, w_g the node's share of the window), a plate store of charge, C·(V − zeroCharge −
+// φ_g) per area on the port's side, in the node's Gauss row (at ε = 0 its neutrality ρ + aσ = 0),
+// the port's terminal's charge; and each reaction, Butler–Volmer as at a conductor's face, its node
+// participants borrowing their activities from their stores, its outside one (the terminal
+// species) at activity 1 and at a held level of the port's outside phase: one unknown outside every
+// block, held at z·(V̂ + offset/V_T) (its supply, the port's current, that level's readback). Driven by a current
+// or through a resistance, its voltage is an unknown (layout makes it global: it is read across
+// the window), its row the port's current.
+function port(spec, k) {
+  const { species, VT } = spec, p = spec.ports[k], name = p.name;
+  const unknowns = [], channels = [], stores = [], holds = [];
+  const outside = (i) => `port@${name}:${i}`;
+  if (p.terminal !== null && p.reactions.length) {
+    const i = p.terminal, z = species[i].z;
+    unknowns.push({ key: outside(i), block: null, kind: 'level', species: i, gauge: z, chem: i });
+    holds.push({ key: outside(i), terminal: name, level: affine([], (z * p.offset) / VT, [[name, z]], [[i, 1]]) });
+  }
+  for (const { g, w } of p.nodes) {
+    const A = p.area * w; // m² of electrode per m² of cross-section at this node
+    if (p.capacitance) {
+      stores.push({
+        id: `pcap@${name}:${g}`, of: 'charge', gauss: key.phi(g), box: g, measure: A, terminal: name,
+        law: linear, params: [(p.capacitance.C * A * VT) / FARADAY], inputs: [affine([[key.phi(g), -1]], -p.capacitance.zeroCharge / VT, [[name, 1]])],
+      });
+    }
+    p.reactions.forEach((rx, q) => {
+      const keyOf = (t) => (t.at === 'outside' ? outside(t.i) : key.eta(g, t.i));
+      // (the node's participants that store: a conductor's carrier, a host's, has activity 1)
+      const free = rx.nu.filter((t) => t.at === 'node' && spec.materials[spec.regions[p.region].material].conductor?.species !== t.i);
+      const exps = free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
+      channels.push({
+        id: `pbv${q}@${name}:${g}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [keyOf(t), t.nu]), support: [[g, w]],
+        law: butlerVolmer, params: [rx.k0 * A, rx.alpha, ...exps],
+        inputs: [...free.map((t) => activity(key.amount(g, t.i))), affine(rx.nu.map((t) => [keyOf(t), -t.nu]))],
+      });
+    });
+  }
+  if (p.drive !== 'V') {
+    const v = key.terminalV(name);
+    unknowns.push({ key: v, block: `n${p.nodes[0].g}`, kind: 'V', terminal: name, gauge: 1 });
+    if (p.drive === 'I') {
+      channels.push({ id: `source@${name}`, carries: 'charge', secondLaw: 'driven', work: { by: 'drive', name: `the current source at port ${name}` },
+        nu: [[v, 1]], support: [], law: source, params: [1], inputs: [{ terms: [], constant: 0, applied: [[name, 1]] }] });
+    } else {
+      channels.push({ id: `series@${name}`, carries: 'charge', secondLaw: 'dissipative', nu: [[v, 1]], reservoir: [[name, -1]], support: [],
+        law: linear, params: [VT / (p.R * FARADAY)], inputs: [{ terms: [[v, -1]], constant: 0, applied: [[name, 1]] }] });
+    }
+  }
+  return { id: `port:${name}`, unknowns, channels, stores, holds, ties: [] };
+}
+
 /** The records of a normalised definition, in a fixed order. */
 export function records(spec) {
   const out = [];
@@ -485,6 +538,7 @@ export function records(spec) {
   spec.regions.forEach((_, r) => out.push(segments(spec, r)));
   spec.faces.forEach((_, f) => out.push(face(spec, f)));
   out.push(contact(spec, 'left'), contact(spec, 'right'));
+  spec.ports.forEach((_, k) => out.push(port(spec, k)));
   spec.reactions.forEach((rx, k) => spec.regions.forEach((reg, r) => {
     if (rx.runs[reg.material]) out.push(reaction(spec, k, r));
   }));

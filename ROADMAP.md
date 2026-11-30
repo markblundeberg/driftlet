@@ -744,6 +744,11 @@ one when this list is worth it.
   mol/(m²·s) the consistency harness's advance is refused at its cut check, a gap of 1.38e-23
   against a tolerance of 1.2e-23. The tolerance is scaled by flux, and Newton's rows by amount
   (test2/adsorbates.test.js runs at k = 1e3).
+- **src2 ports: the rest of 1.x's.** Built: the capacitance and Butler–Volmer through a window
+  (test2/ports.test.js). Not yet: levels held or exchanged per volume (P1, P2), an electrode's
+  surface (P4), gated membrane ports (P6), a port on a conductor (a wire, P7), `area` as a
+  profile, reactions in an ε > 0 region (1.x refused them too), a reaction's outside participants
+  beyond its terminal species, and Marcus–Hush–Chidsey kinetics.
 - **src2 faces: more of the inner plane.** Not built: an adsorbate's charge split over two planes
   (partial charge transfer), several adsorbates on one plane (a shared bare fraction), Frumkin's
   g ≤ −4 (a two-phase coverage), and an inner plane beside a conductor's face. With that last
