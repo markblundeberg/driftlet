@@ -184,7 +184,10 @@ A charged face's reaction current carries a Frumkin factor of its diffuse drop, 
 is far larger than its charge's. `errorBound` is Newton's distance and doesn't see it.
 `solution().electrodes` gives each face's edge cell against its local Debye length: the current's
 relative error has been at most 0.8·(edgeCell/λ_D)² in the states checked. It is an indicator, and
-refining hmin, hmax and the ratio together is the check.
+refining hmin, hmax and the ratio together is the check. `solution().resolution` gives the same
+for each side of every conductor or capacitive face whose medium screens on the grid (ε > 0), a
+membrane's two sides among them: a resolved membrane on a grid that doesn't resolve λ_D is a
+different axon, silently (the HH axon's Hopf is 9.9% high at a resolution of 44, 0.30% at 0.45).
 
 ### Recombination on the slice
 
@@ -192,8 +195,9 @@ Bulk reactions take 1.x's recombination laws on `'e- + h+ = 0'`, per material: `
 n1 }` and `auger: { Cn, Cp }` (constitutive.js's `srh` and `auger`, inputs ζ_n, ζ_p and the
 affinity), and mass action of any stoichiometry among the species, radiative recombination among
 them. Under ideal statistics, src2's only ones, SRH's n₁ defaults to n_i from the material's own μ°
-and cRef, and p₁ = n_i²/n₁. Past an affinity of −700 RT each law is written as its backward rate,
-where e^{−a} would overflow. Explicit traps (two immobile states, D = 0, filled and emptied by two
+and cRef, and p₁ = n_i²/n₁. At a negative affinity each law is written from its backward rate,
+n p e^{−a}·expm1(a), and at a positive one from its forward rate: the forward rate alone would go
+denormal against an overflowing e^{−a} well before −700 RT. Explicit traps (two immobile states, D = 0, filled and emptied by two
 mass-action reactions) need nothing more. Each node keeps its own trap total, a closed compartment
 of its own. A jump's projection keeps that amount: compile marks a store as straddling two nodes
 only as its record declares it (a conductor's surface charge), not as shared ties merge the slots.
@@ -210,10 +214,19 @@ of kind `state`, with a row of its own (a rate row with storage, conserving noth
 charge) and its fraction stored there. A modulating channel relaxes it at α(V)(1 − x) − β(V)x,
 with V the gap's drop −D/C (a0-face-design §7), and a gated link's law is its base law times
 Π x^p. A gate reads the membrane's own drop, not the bath-to-bath voltage: that is the field its
-sensor sits in, and it is gauge-invariant (master's d8add2d). Hodgkin and Huxley fitted α and β to
-the bath-to-bath voltage, so with resolved diffuse layers the space-clamped axon's Hopf is
-8.853 µA/cm², not the textbook's 9.775, and it climbs to 9.775 as the layers' capacitance grows
-(test2/axon.test.js). The cold start puts a gate at α/(α + β) of the starting drop. A jump's projection keeps its
+sensor sits in, and it is gauge-invariant (master's d8add2d). Which voltage the rates are read in
+is a calibration convention, not a correction to Hodgkin and Huxley: their α, β and C_m are fits in
+the bath-to-bath voltage, which folds in the diffuse layers' drop. Read in the membrane's drop
+unchanged, they make a different axon, whose space-clamped Hopf with the layers resolved is
+8.8504 µA/cm² (the analytic layers' value, which the resolved device converges to), not the
+textbook's 9.7754; in that model the 9% is the diffuse layers, and it closes as their capacitance
+grows (test2/axon.test.js). Translated to the membrane's drop instead (each gate's midpoint and
+scale × 0.98709, the drop's share of the bath-to-bath voltage near rest, and C_m 1.01308 µF/cm², so
+that C_m in series with the layers is the fitted 1), the textbook returns: the analytic device's Hopf
+is 9.775075 µA/cm² at L = 125 nm, the water's polarization below 9.7754, and the cold HH review's
+ODE gives 9.775408. As physics the layers' share is good to a factor of two at best: at
+0.45 M, λ_D = 0.44 nm is an ion's diameter, there is no Stern layer, and ε is water's at 25 °C.
+The cold start puts a gate at α/(α + β) of the starting drop. A jump's projection keeps its
 fraction. The ε = 0 version (1.x's countercharge in the edge cells) is refused, for 2B.
 
 ### Diffuse layers on the slice
@@ -229,7 +242,16 @@ neutral directions. The lumped store is passive only above a mesh condition (a0-
 the edge half-cell plus the layer at fixed plane charge must be positive definite on neutral
 changes of composition (for a z:z salt, h/2 > λ_D(1 − sech(s/2))). `conditions.js` checks it in
 solve, advance's steps, stability and impedance, and refuses below it, naming the edge width
-the state needs.
+the state needs. Stability checks convexity on the device as a whole as well, before detailed
+balance may decide (below).
+
+A conductor's face beside an ε = 0 electrolyte takes the same layer on its electrolyte plane,
+and needs one. The metal's surface charge reads that plane's φ̂ and is booked in its Gauss row, so
+σ_M + q = 0 there and the Stern gap is the plane's drop from the metal. Its Butler–Volmer
+participants read their activities at the plane, c_edge·e^{−z·s}, beside the same affinity. That is
+Frumkin's correction: the outer plane's concentrations, and the drop across the Stern gap alone.
+`solution().electrodes` marks such a face `diffuse: true`, resolution 0. Inner planes (the
+adsorbates below) are refused beside a conductor's face.
 
 ### Inner planes and adsorbates
 
@@ -254,6 +276,70 @@ fixed by kept amounts, so one of its Gauss rows is redundant, and nothing sets t
 row becomes current continuity, Σ z·F over the balance rows whose stores book charge in the
 cluster.
 
+### Ports on the slice
+
+A port is the second host for a face's processes (a0-face-design §6): an outside phase at a
+terminal's voltage acting through a window [from, to] of one region, per area of electrode,
+`area` (m²/m³) times each node's share of the window. A node's share is its box's overlap with the
+window, so the window holds a·(to − from) of electrode on any grid. 1.x gave a point window its
+node's whole box, a·C·h/2, a capacitance set by the mesh. A window of no width is refused here:
+at a point the host is a face (a capacitive face or contact). The record places, at each node of
+the window, a plate store, C·(V − zeroCharge − φ) per area, in the node's Gauss row (at ε = 0, its
+neutrality ρ + aσ = 0), which is the terminal's charge; and each reaction, Butler–Volmer, its node
+participants at their stores' activities. The outside phase is one held level per outside species,
+outside every block, at z·(V̂ + offset/V_T). Its readback is the port's current, and the probe's
+reference shift moves `offset`. A window's end box is kept even where a contact sets φ there: its
+plate's countercharge is in the contact's readback (1.x dropped that box, half a cell short).
+Driven by a current or through a resistance, the port's voltage is an unknown read across the
+window, so layout makes it global. Three or more terminals have no cut readings (impedance reads
+each terminal at its readbacks). test2/ports.test.js holds de Levie's line (whose exact form here
+conducts κ + D·aC: neutrality makes ρ = −aσ, and it diffuses), an independent linearised solve
+with a reaction, and 1.26's ports.
+
+### Insertion hosts on the slice
+
+A host is a φ-free material: a conductor (its carrier ohmic, no φ) that also holds an inserted
+neutral species, `inserted: { Li: { D, mu0, cMax, g } }`, Li⁰ = Li⁺ + e⁻ in the solid. Each node
+stores c_max·vol·θ(ζ) (adsorption.js's Frumkin coverage), and neighbours exchange it by
+src2/host.js's hop, r = (D·c_max/h)·√(θ_L(1 − θ_L)θ_R(1 − θ_R))·2 sinh(a/2). That is Fick exactly for
+a lattice gas, dissipative and antisymmetric, and Darken's flux in the continuum. The host's region
+takes a grid and c0 for its inserted species. It meets the electrolyte through a port's reaction
+`'Li+ + e- = Li'`: Li⁺ from the port's outside phase (the electrolyte, terminal Li⁺), e⁻ the host's
+carrier at the node, Li⁰ at the node. So the port is the electrolyte with its Li reference, and
+its window the host's surface layer. test2/host.test.js holds the finite Warburg forms (coth with
+the collector blocking Li, tanh with it holding Li), the chemical capacitance F²·∂c/∂μ, and a
+galvanostatic charge whose inventory is I·t/F and whose rest voltage reads μ(θ).
+
+### Statistics on the slice
+
+A material's `statistics` (1.x's spelling) are models in src2/statistics.js. Each takes its
+species' ζ = η − zφ̂ − μ°/RT to c(ζ) and K = ∂c/∂ζ, the Hessian of a pressure, so K is symmetric. The
+models are Fermi–Dirac (𝓕_{1/2}, src2/fermi.js, or order 0), a shared lattice, Redlich–Kister on
+its own sites, and Debye–Hückel. Each species' store reads the whole model's ζ at its node, its
+inputs rotated so its own comes first (layout's Maxwell check reads that one). The probe checks a
+model's stores jointly: symmetric, and positive definite by Cholesky. Transport is Scharfetter–
+Gummel in μ̄: the excess ex = ζ − ln(c/c_ref) enters the drift, so the flux is zero at a level μ̄
+and is −(Dc/RT)∂μ̄/∂x in the continuum (the generalised Einstein relation, D the dilute
+coefficient). A non-convex Redlich–Kister is refused at construction. With μ̄ the unknown, its
+isotherm has three compositions at one level inside the loop, so no state can sit on the
+unstable branch, and the condition is a property of the parameters. Debye–Hückel's dilute branch
+folds at high ionic strength. A level past the fold has no composition, and the cold start names
+it. adsorption.js's Frumkin coverage (a host's lattice too) is the regular solution, one solver.
+A material that is strictly neutral and holds only neutral species is φ-free: it has no φ̂, its
+contacts take no φ law, and a face between two such materials ties no φ.
+
+### Graded regions and band data on the slice
+
+A region's `grade` (1.x's spelling) gives a species' μ°, c_ref and D, and the region's ε, as profiles
+{ x, values } against the device's x. μ° and c_ref are read at nodes, D and ε at segments' midpoints
+(definition.js gradedAt, the one reader: a face's step reads the edge's levels through it). A
+graded c_ref enters Scharfetter–Gummel as its ratio ρ across the segment: −ln ρ in the drift and
++ln ρ on the right end's activity (statistics.js sgStat's ρ for a Fermi–Dirac species), so a level
+μ̄ still carries exactly nothing. c_ref can be graded only for ideal and Fermi–Dirac species.
+`fixedCharge` may be a profile too. src2/data.js holds the band data: silicon's N_v is set from
+its measured n_i(300 K) = 9.65e9 cm⁻³, since 1.x's (Sze 1981) N_v halved n_i². Its sources, and
+which of them were opened, are in its head comment.
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.
@@ -271,8 +357,14 @@ capacitive plate stores and Gauss readbacks contribute displacement current.
 A drive callback returns `{ V: { left, right } }` with voltages in volts. Give each kink and jump
 in `breakpoints` and use `drive(t, 'left')` and `drive(t, 'right')` for the two limits of a jump.
 The method restarts at an edge. At a voltage jump, the driver projects Gauss at fixed independent
-particle inventories before taking a step. `state.impulses` lists the jump time and each terminal's
-instantaneous charge in C/m². The first step measures regular current from the projected state,
+particle inventories before taking a step. Its Newton starts with each held contact box's φ̂ moved
+with the box's held levels (its stores' inputs, so each carrier's ζ, unchanged, and a trapped
+state's level beside it with it), and caps an iteration at 10 in the largest change of a store's
+input rather than of a potential: a jump moves every potential together while the kept amounts fix
+each ζ, so a diode takes a 0.2 → −50 V jump, its impulse the geometric capacitor's ε·ΔV/L. The
+cold start and a jump are each one Newton solve with no continuation; where it fails, the refusal
+says what reaches the drive instead (steady's state, or a ramp). `state.impulses` lists the jump
+time and each terminal's instantaneous charge in C/m². The first step measures regular current from the projected state,
 and the next step uses BDF2 if its ratio is eligible. Fixed steps use `step` in seconds.
 If fixed-step Newton fails to converge and detects a weakly coupled island, the driver
 retries the same step from the last accepted sample. It uses the island's summed flux
@@ -395,7 +487,17 @@ to recover the default multiscale search.
 unresolved candidate in the leading list. A growing mode with a real part above ten error
 bars yields `unstable`. `stable` requires resolved decay and either a complete finite count
 or native detailed balance to roundoff. The latter requires off-affinity slopes no bigger
-than 64 machine epsilons times the channel conductance. The corresponding exact balance
+than 64 machine epsilons times the channel conductance, and a convex store: the free energy's
+second variation δη·δn, on the states the algebraic rows allow, has no negative direction. That
+is the inertia of the KKT form $`[[Q, A^\mathsf{T}], [A, 0]]`$ (Q the storage rows' δη·(M δx),
+A the Gauss, neutrality and face rows), against the same form with a positive store in Q's place,
+both by a block LDLᵀ in the node blocks (src2/storage-inertia.js; `diagnostics.storage`, its
+`negative` the count). It costs Σm³ ≈ 12k on the salt cell's 288 unknowns, a few ms. Each
+feature still guards its own convexity (the diffuse layer's mesh condition, above), but a store
+nothing guards, or a guard bypassed, now withholds the verdict instead of passing it: CaCl₂ with
+the mesh condition bypassed at a 1.77 nm edge has one negative direction, and a mode growing at
++7.86e8 s⁻¹ that the default shifts miss. With a negative direction, or a check that doesn't
+conclude, the verdict falls to the count, and `reason` says why. The corresponding exact balance
 projection has real nonpositive rates. A verified growing or oscillatory mode outside its
 error invalidates the check. Otherwise the verdict is `undecided`.
 

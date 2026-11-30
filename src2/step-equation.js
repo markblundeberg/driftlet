@@ -23,7 +23,9 @@
 // stepTol (the hold of the blocking cell at zero charge, every step at σ ≤ 1 S/m); repairing the
 // start's residual instead pushed it through the metal in one step, a kick of the island's φ̂ ∝ 1/h
 // that the error estimate refused (a start on the Fe cell's far leg, its edge box depleted, its
-// first step 1.6e-23 s).
+// first step 1.6e-23 s). So is a closed charge cluster's (clusters.js: a strictly neutral node, a
+// face between two such sides), and in a step too short for its transport to pin its potential one
+// of them becomes its charge continuity: the rule the jump's projection follows at h = 0.
 import { compileOperator } from './operator.js';
 import { affineChange } from './storage.js';
 import { islandBorder, islandsOf } from './linear-analysis.js';
@@ -33,17 +35,21 @@ import { FARADAY } from './constants.js';
 import { levelFloor, pairResolution, rowFloor } from './row-floor.js';
 import { tieReader } from './ties.js';
 import { terminalCuts, chooseCuts, cutTransform, cutPins } from './terminal-cuts.js';
+import { closedClusters } from './clusters.js';
 
 const EPS = Number.EPSILON;
 const rateAt = (x, c) => c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot] + x.uLo[c.slot];
 
 // Gauss rows' contributors (each charge channel's end and each store booked there, with its weight
-// in the row), where the device has a conductor's face (a signed store on a balance row); null
-// elsewhere, or where a contributor's change isn't a stable difference (a law with no change).
-function gaussIncrements(L) {
-  if (!L.stores.some((st) => st.law.signed && st.row >= 0 && st.row < L.n)) return null;
+// in the row): every Gauss row where the device has a conductor's face (a signed store on a balance
+// row), else a closed cluster's (clusters.js, whose two forms then solve one equation, the start's
+// neutrality carried in both); null elsewhere, or where a contributor's change isn't a stable
+// difference (a law with no change).
+function gaussIncrements(L, clusterRows) {
+  const conductor = L.stores.some((st) => st.law.signed && st.row >= 0 && st.row < L.n);
+  if (!conductor && !clusterRows.size) return null;
   const out = new Map();
-  for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'gauss') out.set(r, { row: r, channels: [], stores: [] });
+  for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'gauss' && (conductor || clusterRows.has(r))) out.set(r, { row: r, channels: [], stores: [] });
   for (const c of L.channels) {
     for (const e of c.ends) {
       const g = out.get(e.row);
@@ -70,15 +76,62 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     S.M.forEach((st, j) => { if (st.scatter.slots.length === 1 && st.scatter.slots[0] === ts) storing.push([j, st.scatter.weights[0] * st.form.weights.reduce((q, w) => q + Math.abs(w), 0)]); });
     terminalRows.push({ ts, t, supplies, storing });
   });
-  // Every compiled J stencil has homogeneous scatter (a particle channel, a charge channel,
-  // or a single algebraic row). Continuity alone gets weight h, even when h is tiny.
-  const dynamic = Uint8Array.from(S.J, (term) => {
-    const b = balance[term.scatter.slots[0]];
-    if (term.scatter.slots.some((r) => balance[r] !== b)) throw new RangeError('advance: mixed rows in a Jacobian scatter');
-    return b;
-  });
-  const plan = compileOperator({ sizes: L.sizes, border: L.border, J: S.J, M: S.M });
-  const bounds = { J: new Float64Array(S.J.length), M: null, b: 1 };
+  // A closed charge cluster (clusters.js: a strictly neutral node, a face between two such sides, a
+  // conductor's face on an analytic layer): as Gauss, its potential is fixed through h × its flux
+  // alone, so as h falls below the cluster's own charging time the step's matrix goes singular
+  // (fixed steps under ~1e-12 s on the analytic axon and the uncharged salt cell, every adaptive step
+  // at a held current there, refused). In such a step one of its Gauss rows becomes its charge
+  // continuity, Σ z·F over its sources' rows less (b/h)·ΔQ_old, a row of order one at every h: its J
+  // terms copies of its sources' rates' stencils weighted by z, read without h; the Gauss row's own
+  // go. Exact as Gauss is, but it leaves the cluster's neutrality to its balance rows' floors, which
+  // a slowly decaying state's stretch cut checks are finer than (a leaky adsorbing cell's decay,
+  // refused by 9%): so a step takes it only where Gauss loses the potential, h·g < 1e-4·a·C (g the
+  // cluster's transport sensitivity, C its stores' capacity; Gauss fails near ε/(h·g/aC) ~ stepTol,
+  // 2e-7). (A store reading charge in from a terminal, a plate's or a held box's, opens its cluster;
+  // so does a source row with a store booked outside it, whose identity would then not hold.)
+  const clusters = closedClusters(L, {
+    eligible: () => true,
+    frees: (st) => st.terminal >= 0 || ((st.row < 0 || st.row >= n) && st.inputs.length > 0),
+    counts: (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < n,
+  }).filter(({ gauss, sources }) => {
+    const inside = new Set(gauss), rows = new Set(sources.map(([r]) => r));
+    return L.stores.every((st) => !rows.has(st.row) || st.charge === 0 || inside.has(st.gauss));
+  }).map((c) => ({ ...c, stores: L.stores.filter((st) => c.sources.some(([r]) => r === st.row) && st.charge !== 0) }));
+  // each form of the step's J: its stencils, which compiled stencil each copies (and whether a
+  // continuity copy, read without h), whether each is continuity's (h), its plan and its bounds
+  function stencilForm(list, source, copy) {
+    // Every compiled J stencil has homogeneous scatter (a particle channel, a charge channel,
+    // or a single algebraic row). Continuity alone gets weight h, even when h is tiny.
+    const dynamic = Uint8Array.from(list, (term) => {
+      const b = balance[term.scatter.slots[0]];
+      if (term.scatter.slots.some((r) => balance[r] !== b)) throw new RangeError('advance: mixed rows in a Jacobian scatter');
+      return b;
+    });
+    return {
+      list, dynamic, src: source ? (j) => source[j] : (j) => j, isCopy: copy ? (j) => copy[j] === 1 : () => false,
+      plan: compileOperator({ sizes: L.sizes, border: L.border, J: list, M: S.M }), bounds: { J: new Float64Array(list.length), M: null, b: 1 },
+    };
+  }
+  const gaussForm = stencilForm(S.J, null, null);
+  let continuityForm = null;
+  if (clusters.length) {
+    const list = [], source = [], copy = [], into = new Map();
+    for (const c of clusters) for (const [r, z] of c.sources) { if (!into.has(r)) into.set(r, []); into.get(r).push([c.row, z]); }
+    S.J.forEach((term, j) => {
+      const { slots, weights } = term.scatter, keep = [];
+      for (let k = 0; k < slots.length; k++) if (!clusters.some((c) => c.row === slots[k])) keep.push(k);
+      if (keep.length) {
+        list.push(keep.length === slots.length ? term : { ...term, scatter: form(keep.map((k) => slots[k]), keep.map((k) => weights[k])) });
+        source.push(j); copy.push(0);
+      }
+      const onto = new Map();
+      for (let k = 0; k < slots.length; k++) for (const [g, z] of into.get(slots[k]) ?? []) onto.set(g, (onto.get(g) ?? 0) + z * weights[k]);
+      for (const [g, w] of onto) if (w !== 0) { list.push({ ...term, scatter: form([g], [w]) }); source.push(j); copy.push(1); }
+    });
+    continuityForm = stencilForm(list, source, copy);
+  }
+  let active = gaussForm;
+  const clusterOld = new Float64Array(clusters.length);
   const F = new Float64Array(n), scale = new Float64Array(n), sensitivity = new Float64Array(n);
   const amount = new Float64Array(L.stores.length), previousAmount = new Float64Array(amount.length);
   const plate = new Float64Array(D.nt), previousPlate = new Float64Array(D.nt);
@@ -105,7 +158,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   }
   const ties = tieReader(model);
   // each Gauss row's contributions, for its increment beside a conductor (null: read absolute)
-  const gaussIncrement = gaussIncrements(L);
+  const gaussIncrement = gaussIncrements(L, new Set(clusters.flatMap((c) => c.gauss)));
   const incrementAcc = new Float64Array(2), incrementAcc2 = new Float64Array(2), storeChange = new Float64Array(L.stores.length);
   const changeInputs = Array.from({ length: L.arity + 1 }, (_, k) => new Float64Array(k));
   let old, h, a, b;
@@ -191,6 +244,14 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       F[ts] = acc[0]; compensation[ts] = acc[1];
       for (const [j, w] of storing) sensitivity[ts] += a * Math.abs(ws.coefM[j] * w);
     }
+    // each closed cluster's continuity row: its sources' rates, z-weighted, less the history term
+    if (active === continuityForm) clusters.forEach((c, k) => {
+      acc[0] = 0; acc[1] = 0;
+      let gross = 0, sens = 0;
+      for (const [r, z] of c.sources) { addTerm(acc, z, ws.Fhi[r], ws.Flo[r]); gross += Math.abs(z) * ws.scale[r]; sens += Math.abs(z) * ws.rowJ[r]; }
+      if (b !== 0) { addTerm(acc, -b / h, clusterOld[k], 0); gross += Math.abs((b / h) * clusterOld[k]); }
+      F[c.row] = acc[0]; compensation[c.row] = acc[1]; scale[c.row] = gross; sensitivity[c.row] = sens;
+    });
     for (let r = 0; r < n; r++) F[r] += compensation[r];
   }
 
@@ -208,7 +269,8 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   }
 
   function coefficients(ws) {
-    for (let j = 0; j < S.J.length; j++) bounds.J[j] = ws.coefJ[j] * (dynamic[j] ? h : 1);
+    const { list, dynamic, src, bounds } = active;
+    for (let j = 0; j < list.length; j++) bounds.J[j] = ws.coefJ[src(j)] * (dynamic[j] ? h : 1);
     bounds.M = ws.coefM;
     bounds.b = a;
     return bounds;
@@ -225,7 +287,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     const { transform: islandT, pins: islandPins } = islandBorder(n, 0, islands), cutT = cutTransform(cuts);
     const transform = (sc) => islandT(cutT(sc));
     const lift = list => list.map(st => ({ ...st, scatter: transform(st.scatter) }));
-    const J = lift(S.J), M = lift(S.M), nb = islands.length + cuts.length;
+    const { src: srcJ, isCopy } = active, J = lift(active.list), M = lift(S.M), nb = islands.length + cuts.length;
     const bordered = compileOperator({ sizes: L.sizes, border: L.border + nb, J, M, fixed: [...islandPins, ...cutPins(cuts)] });
     const finalF = new Float64Array(bordered.size), finalScale = new Float64Array(bordered.size);
     const finalSensitivity = new Float64Array(bordered.size);
@@ -255,7 +317,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
         if (r >= n) terms[r - n][part].push([j, Math.abs(scatter.weights[k]) * weight(j)]);
       }));
     }
-    collect(J, 'J', j => S.normJ[j]);
+    collect(J, 'J', j => S.normJ[srcJ(j)]);
     collect(M, 'M', j => M[j].form.weights.reduce((sum, w) => sum + Math.abs(w), 0));
     return {
       size: bordered.size, F: finalF, scale: finalScale, sensitivity: finalSensitivity,
@@ -280,7 +342,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
             addTerm(acc, h * w, rate, low);
             gross += h * Math.abs(w * rate);
           }
-          for (const [j, w] of t.J) response += h * w * Math.abs(x.ws.coefJ[j]);
+          for (const [j, w] of t.J) response += (isCopy(j) ? 1 : h) * w * Math.abs(x.ws.coefJ[srcJ(j)]);
           for (const [j, w] of t.M) response += a * w * Math.abs(x.ws.coefM[j]);
           finalF[pin] = finalScale[pin] = 0; finalSensitivity[pin] = 1;
           finalF[row] = acc[0] + acc[1]; finalScale[row] = gross; finalSensitivity[row] = response;
@@ -300,7 +362,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
             addTerm(acc, h * w, rate, low);
             gross += h * Math.abs(w * rate);
           }
-          for (const [j, w] of t.J) response += h * w * Math.abs(x.ws.coefJ[j]);
+          for (const [j, w] of t.J) response += (isCopy(j) ? 1 : h) * w * Math.abs(x.ws.coefJ[srcJ(j)]);
           for (const [j, w] of t.M) response += a * w * Math.abs(x.ws.coefM[j]);
           finalF[cut.ts] = finalScale[cut.ts] = 0; finalSensitivity[cut.ts] = 1;
           finalF[row] = acc[0] + acc[1]; finalScale[row] = gross; finalSensitivity[row] = response;
@@ -312,8 +374,13 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const islandEquation = (ws) => (islandsOf(L, ws, new Set(), 1e-8).length ? rowEquation(ws, true) : null);
   // the step's rows where a terminal's row is read at a cut: made once, at the first step's state
   const cutTerminals = terminalCuts(model);
-  let cutEq;
-  const cutEquation = (ws) => (cutTerminals.length ? (cutEq ??= rowEquation(ws, false)) : null);
+  // (one per form of the step's J)
+  const cutEqs = new Map();
+  const cutEquation = (ws) => {
+    if (!cutTerminals.length) return null;
+    if (!cutEqs.has(active)) cutEqs.set(active, rowEquation(ws, false));
+    return cutEqs.get(active);
+  };
 
   function check(x, correction) {
     const { ws } = x;
@@ -517,7 +584,17 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       b = q * (q / (1 + q));
       if (older) changes(older, old, previousAmount, previousPlate);
       else { previousAmount.fill(0); previousPlate.fill(0); }
+      // each cluster's charge change over the previous step, ΔQ_old (its history term), and the form
+      // this step takes: continuity where some cluster's transport pins its potential by less than
+      // 1e-4 of its storage over the step, h·g < 1e-4·a·C, read at the step's start
+      clusters.forEach((c, k) => { let q = 0; for (const st of c.stores) q += st.charge * previousAmount[st.index]; clusterOld[k] = q; });
+      active = continuityForm && clusters.some((c) => {
+        let g = 0, cap = 0;
+        for (const [r, z] of c.sources) g += Math.abs(z) * before.ws.rowJ[r];
+        for (const st of c.stores) for (let k = 0; k < st.inputs.length; k++) cap += Math.abs(st.charge * before.ws.slopes[st.offset + k]);
+        return h * g < 1e-4 * a * cap;
+      }) ? continuityForm : gaussForm;
     },
-    bind: x => plan.bind(coefficients(x.ws)),
+    bind: x => active.plan.bind(coefficients(x.ws)),
   };
 }

@@ -45,6 +45,8 @@
 //                           (the Maxwell relation between the amount it stores and the charge it
 //                           puts in Gauss), at random states (a held level's store: its ∂n/∂η from
 //                           its law's slope and its level's weight before the hold substituted it).
+//                           An isotherm's stores (a diffuse layer's Γ_i, reading its plane's φ̂ and
+//                           the other ions) are byKind's, checked jointly with its charge (Gibbs).
 //   chargeSign(model)       every charge contribution to a Gauss row carries charge down the
 //                           potential it reads: a displacement or a plate's charge grows with the
 //                           drop it reads (ε > 0, C > 0), a mobile charge store screens (its charge
@@ -265,18 +267,29 @@ export function electricalGauge(model, { samples = 16, seed = 2, span = 20 } = {
   return out;
 }
 
-// The definition with species i's reference moved by λ_i (in RT): its μ° in every material and on every face's adsorbates, its
-// held level at every contact, and a conductor's face's zeroCharge, in its carrier's frame (a
+// The definition with species i's reference moved by λ_i (in RT): its μ° in every material, every graded region and on every face's adsorbates, its
+// held level at every contact and in every port's outside phase, and a conductor's face's zeroCharge, in its carrier's frame (a
 // conductor itself has no μ°).
 export function shiftReferences(def, lambda) {
   const RT = 8.31446261815324 * (def.T ?? 298.15), VT = RT / 96485.33212331001;
   const d = structuredClone(def);
   const index = new Map(d.species.map((sp, i) => [sp.name, i]));
   for (const mat of Object.values(d.materials)) {
-    if (mat.conductor) continue;
+    if (mat.conductor) {
+      // (a host's inserted species have their μ°; its carrier none)
+      for (const [name, q] of Object.entries(mat.inserted ?? {})) mat.inserted[name] = { ...q, mu0: q.mu0 + lambda[index.get(name)] * RT };
+      continue;
+    }
     // (a fresh entry each: a definition may share one parameter object between species, as a
     // structured clone keeps it shared)
     for (const [name, p] of Object.entries(mat.species)) mat.species[name] = { ...p, mu0: p.mu0 + lambda[index.get(name)] * RT };
+  }
+  // (a graded region's μ° profile is its species' too)
+  for (const reg of d.regions ?? []) {
+    for (const [name, gr] of Object.entries(reg?.grade ?? {})) {
+      if (!index.has(name) || !gr?.mu0) continue;
+      reg.grade[name] = { ...gr, mu0: { ...gr.mu0, values: gr.mu0.values.map((v) => v + lambda[index.get(name)] * RT) } };
+    }
   }
   // (an adsorbate's μ° on a face is its species' too)
   for (const face of Array.isArray(d.interfaces) ? d.interfaces : Object.values(d.interfaces ?? {})) {
@@ -296,6 +309,12 @@ export function shiftReferences(def, lambda) {
     if (name === undefined || !Number.isFinite(x?.zeroCharge)) continue;
     const i = index.get(name);
     d.interfaces[k] = { ...x, zeroCharge: x.zeroCharge + (lambda[i] * VT) / d.species[i].z };
+  }
+  // a port's outside phase: its terminal species at z·(V + offset)
+  for (const [k, pt] of (d.ports ?? []).entries()) {
+    if (pt?.terminal === undefined || !index.has(pt.terminal)) continue;
+    const i = index.get(pt.terminal);
+    d.ports[k] = { ...pt, offset: (pt.offset ?? 0) + (lambda[i] * VT) / d.species[i].z };
   }
   for (const side of ['left', 'right']) {
     if (!d.contacts?.[side]?.species) continue;
@@ -429,7 +448,9 @@ export function storage(model, { samples = 8, seed = 8, span = 20 } = {}) {
     const { u, uLo, Vhat } = randomState(model, rand, span);
     evaluateLaws(model, u, uLo, Vhat, ws);
     for (const st of L.stores) {
-      if (st.of !== 'species') continue;
+      // (an isotherm's stores read their plane's φ̂ and the other ions' activities by design, and are
+      // checked jointly with its charge, byKind's store check: Gibbs, not a store's own Maxwell)
+      if (st.of !== 'species' || st.isotherm) continue;
       const slope = (s) => st.inputs.reduce((t, x, j) => t + ws.slopes[st.offset + j] * weightOn(x, s), 0);
       const a = ws.amount[st.index], phi = st.gauss >= 0 ? phiOf(st.gauss) : -1;
       const dEta = st.row < L.n ? slope(st.row) : ws.slopes[st.offset] * st.etaWeight, dPhi = phi >= 0 ? slope(phi) : 0;
@@ -546,6 +567,7 @@ export function patch(model, { samples = 12, seed = 7, span = 8 } = {}) {
 //                species store (its amount n on its balance row and −z·n in its Gauss row, in η and
 //                φ̂: the Maxwell relation ∂n/∂φ̂ = −z·∂n/∂η), where both its rows are solved; an
 //                isotherm's stores and channel jointly (Gibbs), at a neutral bulk on neutral directions;
+//                a statistics model's stores jointly, their capacitance positive definite;
 //   tie          layout's conjugacy, read again: a kept tie's input is its link's affinity up to a
 //                factor (a shared tie is conjugate by construction: R's level is L's);
 //   driven       what does its work, named (exempt: what the second law isn't asked of): a lamp, a
@@ -591,10 +613,10 @@ export function storeSymmetry(model, { samples = 16, seed = 9, span = 8 } = {}) 
     pieces.push({ what: c, lanes: Array.from(c.rows), weights: Array.from(c.nu), inputs: c.inputs, law: c.law, params: c.params });
   }
   for (const st of L.stores) {
-    if (st.of !== 'species' || st.isotherm || !(st.row >= 0 && st.row < L.n) || !(st.gauss >= 0 && st.gauss < L.n) || st.charge === 0) continue;
+    if (st.of !== 'species' || st.isotherm || st.statistic || !(st.row >= 0 && st.row < L.n) || !(st.gauss >= 0 && st.gauss < L.n) || st.charge === 0) continue;
     pieces.push({ what: st, lanes: [st.row, st.gauss], weights: [1, -st.charge], inputs: st.inputs, law: st.law, params: st.params });
   }
-  out.push(...isothermSymmetry(model, rand, span, samples));
+  out.push(...isothermSymmetry(model, rand, span, samples), ...statisticsSymmetry(model, rand, span, samples));
   for (let k = 0; k < samples; k++) {
     const { u, uLo, Vhat } = randomState(model, rand, span);
     for (const p of pieces) {
@@ -608,6 +630,45 @@ export function storeSymmetry(model, { samples = 16, seed = 9, span = 8 } = {}) 
         if (!(Math.abs(ab - ba) <= 1e-12 * size + Number.MIN_VALUE)) {
           out.push({ check: 'store: its Jacobian is symmetric', record: p.what.record, piece: p.what.id, rows: [L.keys[p.lanes[a]], L.keys[p.lanes[b]]], ab, ba });
         }
+      }
+    }
+  }
+  return out;
+}
+
+// A statistics model's stores at a node (statistics.js; their amounts n_a = vol·c_a(ζ) on the
+// members' balance rows, −z_a·n_a in the node's Gauss row) are symmetric jointly, as the Hessian of
+// the model's pressure, not store by store (each reads the others' ζ); and their capacitance in
+// the members' levels, vol·K, positive definite (the statistics convex), by its Cholesky factor.
+// Each sample: a random state, every member's dual over the lanes (the members' levels, the box's
+// φ̂ where solved).
+function statisticsSymmetry(model, rand, span, samples) {
+  const L = model.layout, acc = new Float64Array(2), out = [], groups = new Map();
+  for (const st of L.stores) if (st.statistic && st.row >= 0 && st.row < L.n) { if (!groups.has(st.statistic)) groups.set(st.statistic, []); groups.get(st.statistic).push(st); }
+  for (let k = 0; k < samples; k++) {
+    const { u, uLo, Vhat } = randomState(model, rand, span);
+    for (const [id, stores] of groups) {
+      const E = stores[0].gauss, lanes = [...stores.map((st) => st.row), ...(E >= 0 && E < L.n ? [E] : [])], m = lanes.length, ns = stores.length;
+      const J = Array.from({ length: m }, () => new Float64Array(m));
+      for (const st of stores) {
+        const D = lawDual(st.law, st.params, st.inputs.map((x) => dualInput(x, lanes, u, uLo, Vhat, acc)), m);
+        const rows = [[lanes.indexOf(st.row), 1], ...(m > ns ? [[ns, -st.charge]] : [])];
+        for (const [a, w] of rows) for (let b = 0; b < m; b++) J[a][b] += w * D[b + 1];
+      }
+      if (!J.every((row) => row.every(Number.isFinite))) continue; // (a state past a model's fold: no composition there)
+      let size = 0;
+      for (let a = 0; a < m; a++) for (let b = 0; b < m; b++) size = Math.max(size, Math.abs(J[a][b]));
+      for (let a = 0; a < m; a++) for (let b = a + 1; b < m; b++) {
+        if (!(Math.abs(J[a][b] - J[b][a]) <= 1e-12 * size + Number.MIN_VALUE)) out.push({ check: 'store: a statistics model\'s stores are jointly symmetric', record: stores[0].record, piece: id, rows: [L.keys[lanes[a]], L.keys[lanes[b]]], ab: J[a][b], ba: J[b][a] });
+      }
+      // Cholesky of the members' block
+      const C = Array.from({ length: ns }, (_, a) => Float64Array.from({ length: ns }, (_, b) => J[a][b]));
+      for (let j = 0; j < ns; j++) {
+        let d = C[j][j];
+        for (let q = 0; q < j; q++) d -= C[j][q] * C[j][q];
+        if (!(d > 1e-14 * Math.abs(J[j][j]))) { out.push({ check: 'store: a statistics model\'s capacitance is positive definite (convex)', record: stores[0].record, piece: id, pivot: d }); break; }
+        C[j][j] = Math.sqrt(d);
+        for (let i = j + 1; i < ns; i++) { let v = C[i][j]; for (let q = 0; q < j; q++) v -= C[i][q] * C[j][q]; C[i][j] = v / C[j][j]; }
       }
     }
   }

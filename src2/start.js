@@ -51,13 +51,21 @@ function interpolate(points, x) {
   return points[points.length - 1][1];
 }
 
-// A root of a decreasing function f on the line by bracketing and bisection, or NaN.
+// A root of a decreasing function f on the line by bracketing and bisection, or NaN. (Where f has no
+// value, NaN, an end steps back toward the guess: a statistics model past its fold, Debye–Hückel's
+// at a φ̂ that would crowd one ion, is beyond the root, not short of it.)
 function bisect(f, guess) {
+  // (the guess itself without a value: the nearest point that has one, outward both ways)
+  if (Number.isNaN(f(guess))) {
+    for (let k = 0, found = false; k < 60 && !found; k++) {
+      for (const sgn of [1, -1]) { const x = guess + sgn * 2 ** (k - 3); if (!Number.isNaN(f(x))) { guess = x; found = true; break; } }
+    }
+  }
   let lo = guess - 1, hi = guess + 1, flo = f(lo), fhi = f(hi);
   for (let k = 0; k < 60 && !(flo >= 0 && fhi <= 0); k++) {
     const w = (hi - lo) * 2;
-    if (!(flo >= 0)) { lo -= w; flo = f(lo); }
-    if (!(fhi <= 0)) { hi += w; fhi = f(hi); }
+    if (Number.isNaN(flo)) { lo = 0.5 * (lo + guess); flo = f(lo); } else if (!(flo >= 0)) { lo -= w; flo = f(lo); }
+    if (Number.isNaN(fhi)) { hi = 0.5 * (hi + guess); fhi = f(hi); } else if (!(fhi <= 0)) { hi += w; fhi = f(hi); }
   }
   if (!(flo >= 0 && fhi <= 0)) return NaN;
   for (let k = 0; k < 200; k++) {
@@ -276,6 +284,10 @@ export function coldStart(model, Vhat) {
     const a = storeAmount(st);
     if (!Number.isFinite(a)) {
       const level = st.inputs[0] ? affine(st.inputs[0], u, uLo, Vhat, acc) : NaN;
+      // (Debye–Hückel past its fold: no composition on its dilute branch at that level, statistics.js)
+      if (st.law.name === 'statistics' && st.params[2] === 5) {
+        throw new StartError(`${st.record}: ${st.id} has no composition at ζ = ${level.toPrecision(4)} on Debye–Hückel's dilute branch: past its fold (the activity coefficients' convexity limit, where ∂c/∂ζ diverges; statistics.js). Its levels are beyond what the extended law describes: a smaller ionic strength, or a larger distance of closest approach a`);
+      }
       throw new StartError(`${st.record}: ${st.id} starts at c_ref·e^${level.toFixed(0)}, beyond any density (a double holds e^709): a held level that far from its band at the start`);
     }
   }

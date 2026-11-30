@@ -96,7 +96,9 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
         measure(eqn, x, rhs, atol);
         return eqn.check(x, delta);
       }
-      let lambda = Math.min(1, 10 / size), accepted = false;
+      // (at most 10 a step: in the potentials, or in what the equation says its step moves, its
+      // laws' inputs for a jump's projection, where every potential may move together far further)
+      let lambda = Math.min(1, 10 / (eqn.reach ? eqn.reach(delta) : size)), accepted = false;
       for (let j = 0; j < 12; j++, lambda /= 2) {
         propose(x, lambda);
         const ratio = measure(eqn, trial, next, limit);

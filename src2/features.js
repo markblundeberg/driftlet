@@ -1,5 +1,5 @@
 // Features → fact records. Each built-in feature instance of a normalised definition (a region's
-// material, its segments, a face, a contact, a bulk reaction in a region) compiles to one record
+// material, its segments, a face, a contact, a port, a bulk reaction in a region) compiles to one record
 // in the schema of the 2.0 facts report (~/.cache/driftlet-claude/2.0/facts/report.md), as
 // settled after the slice's cold review (~/.cache/driftlet-claude/2.0/slice/review.md):
 //
@@ -88,6 +88,9 @@ import { FARADAY, EPS0 } from './constants.js';
 import { sg, linear, massAction, srh, auger, ideal, constant, source, butlerVolmer, hhGate, gated } from './constitutive.js';
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 import { coverageStore, adsorptionRate } from './adsorption.js';
+import { hopRate } from './host.js';
+import { statStore, sgStat, KIND } from './statistics.js';
+import { gradedAt, profileAt } from './definition.js';
 
 export const key = {
   phi: (g) => `phi@${g}`,
@@ -117,25 +120,64 @@ function material(spec, r) {
     // a conductor: its carrier's level at each node, nothing stored, no φ̂ (φ undefined inside)
     const i = mat.conductor.species;
     for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) unknowns.push({ key: key.eta(g, i), block: `n${g}`, kind: 'level', species: i, node: g, gauge: species[i].z, chem: i });
+    // a host's inserted species: its level and its lattice's amount c_max·vol·θ(ζ), ζ = η − μ°/RT
+    // (host.js; neutral, φ-free: no Gauss row)
+    for (const [j, q] of mat.inserted ?? []) {
+      for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
+        const vol = grid.vol[g];
+        unknowns.push({ key: key.eta(g, j), block: `n${g}`, kind: 'level', species: j, node: g, gauge: 0, chem: j });
+        stores.push({ id: key.amount(g, j), of: 'species', row: key.eta(g, j), box: g, measure: vol, law: coverageStore, params: [q.cMax * vol, q.g],
+          seed: vol * reg.c0[j], inputs: [affine([[key.eta(g, j), 1]], -mat.mu0[j] / RT, [], [[j, -1]])] });
+      }
+    }
     return { id: `region:${r}`, unknowns, channels: [], stores, holds: [], ties: [] };
   }
+  const base = mat;
   for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
-    const block = `n${g}`, vol = grid.vol[g];
-    unknowns.push({ key: key.phi(g), block, kind: 'phi', node: g, gauge: 1 });
+    const block = `n${g}`, vol = grid.vol[g], mat = gradedAt(base, reg, grid.x[g]); // (a graded region's μ° and c_ref at the node)
+    // (a φ-free material, strictly neutral with only neutral species, has no φ̂: its stores book no charge)
+    if (!mat.phiFree) unknowns.push({ key: key.phi(g), block, kind: 'phi', node: g, gauge: 1 });
     species.forEach((sp, i) => {
       if (!mat.present[i]) return;
       unknowns.push({ key: key.eta(g, i), block, kind: 'level', species: i, node: g, gauge: sp.z, chem: i });
+      // a species under a statistics model (statistics.js): its amount vol·c_a(ζ of the model's
+      // species), its inputs the model's ζ rotated to start at its own (layout's Maxwell check reads
+      // the first), the model's stores one group for the probe
+      const k = mat.modelOf?.[i] ?? -1;
+      if (k >= 0) {
+        const md = mat.models[k], a = mat.slotOf[i], m = md.species.length;
+        stores.push({
+          id: key.amount(g, i), of: 'species', row: key.eta(g, i), ...(!mat.phiFree && { gauss: key.phi(g) }), box: g, measure: vol, statistic: `stat@${g}:${k}`,
+          law: statStore, params: [vol, a, ...modelAt(md, mat)], seed: vol * reg.c0[i],
+          inputs: Array.from({ length: m }, (_, q) => zetaAt(spec, g, md.species[(a + q) % m], mat)),
+        });
+        return;
+      }
       stores.push({
-        id: key.amount(g, i), of: 'species', row: key.eta(g, i), gauss: key.phi(g),
+        id: key.amount(g, i), of: 'species', row: key.eta(g, i), ...(!mat.phiFree && { gauss: key.phi(g) }),
         box: g, measure: vol, law: ideal, params: [vol * mat.cRef[i]], seed: vol * reg.c0[i],
-        inputs: [affine([[key.eta(g, i), 1], [key.phi(g), -sp.z]], -mat.mu0[i] / RT, [], [[i, -1]])],
+        inputs: [zetaAt(spec, g, i, mat)],
       });
     });
-    if (reg.fixedCharge !== 0) {
-      stores.push({ id: `fixed@${g}`, of: 'charge', gauss: key.phi(g), box: g, measure: vol, law: constant, params: [vol * reg.fixedCharge / FARADAY], inputs: [] });
+    const fixed = reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[g]) : reg.fixedCharge;
+    if (fixed !== 0) {
+      stores.push({ id: `fixed@${g}`, of: 'charge', gauss: key.phi(g), box: g, measure: vol, law: constant, params: [vol * fixed / FARADAY], inputs: [] });
     }
   }
   return { id: `region:${r}`, unknowns, channels: [], stores, holds: [], ties: [] };
+}
+
+// a statistics model's block at a node of a graded region: a Fermi–Dirac species' c_ref there
+function modelAt(md, mat) {
+  if (md.M[0] !== KIND.fermiHalf && md.M[0] !== KIND.fermiZero) return md.M;
+  const M = Float64Array.from(md.M);
+  M[2] = mat.cRef[md.species[0]];
+  return M;
+}
+
+// species i's ζ = η − zφ̂ − μ°/RT at node g, in material mat
+function zetaAt(spec, g, i, mat) {
+  return affine([[key.eta(g, i), 1], ...(mat.phiFree ? [] : [[key.phi(g), -spec.species[i].z]])], -mat.mu0[i] / spec.RT, [], [[i, -1]]);
 }
 
 // A region's segments: a Scharfetter–Gummel flux per mobile species and the displacement. SG's
@@ -153,24 +195,49 @@ function segments(spec, r) {
         id: `ohm@${g}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(g, i), -1], [key.eta(g + 1, i), 1]], support: [[g, h / 2], [g + 1, h / 2]],
         law: linear, params: [(mat.conductor.sigma * RT) / (z * z * FARADAY * FARADAY * h)], inputs: [affine([[key.eta(g, i), 1], [key.eta(g + 1, i), -1]])],
       });
+      // a host's inserted species hopping between the nodes' lattices (host.js)
+      for (const [j, q] of mat.inserted ?? []) {
+        if (!(mat.D[j] > 0)) continue;
+        channels.push({
+          id: `hop@${g}:${j}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(g, j), -1], [key.eta(g + 1, j), 1]], support: [[g, h / 2], [g + 1, h / 2]],
+          law: hopRate, params: [(mat.D[j] * q.cMax) / h, q.g], inputs: [activity(key.amount(g, j)), activity(key.amount(g + 1, j)), affine([[key.eta(g, j), 1], [key.eta(g + 1, j), -1]])],
+        });
+      }
     }
     return { id: `segments:${r}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
   }
-  const epsHat = (mat.epsr * EPS0 * RT) / (FARADAY * FARADAY); // ε·RT/F²: D/F per unit Δφ̂·m
-  const channels = [];
+  const channels = [], reg = regions[r], base = mat;
   for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
     const h = grid.segLength[g], L = g, R = g + 1;
+    // (a graded region: D and ε at the segment's midpoint, μ° and c_ref at its ends)
+    const mat = gradedAt(base, reg, 0.5 * (grid.x[L] + grid.x[R])), mL = gradedAt(base, reg, grid.x[L]), mR = gradedAt(base, reg, grid.x[R]);
+    const epsHat = (mat.epsr * EPS0 * RT) / (FARADAY * FARADAY); // ε·RT/F²: D/F per unit Δφ̂·m
     species.forEach((sp, i) => {
       if (!mat.present[i] || !(mat.D[i] > 0)) return;
       const e = [[key.eta(R, i), 1], [key.eta(L, i), -1]];
+      // under a statistics model: Scharfetter–Gummel in μ̄, the excess in its drift (statistics.js)
+      // a graded c_ref: its ratio across the segment, ρ = c_ref,R/c_ref,L, in the drift (−ln ρ) and on
+      // the right end's activity (+ln ρ), so that both ends' forms agree (c_R = c_L·e^{e − d})
+      const lnRho = Math.log(mR.cRef[i] / mL.cRef[i]);
+      const k = mat.modelOf?.[i] ?? -1;
+      if (k >= 0) {
+        const md = mat.models[k], m = md.species.length;
+        channels.push({
+          id: `sg@${g}:${i}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
+          support: [[L, h / 2], [R, h / 2]], law: sgStat, params: [mat.D[i] / h, mat.slotOf[i], Math.exp(lnRho), ...modelAt(md, mL)],
+          inputs: [...md.species.map((j) => zetaAt(spec, L, j, mL)), ...md.species.map((j) => zetaAt(spec, R, j, mR)), affine(e),
+            affine(base.phiFree ? [] : [[key.phi(R), sp.z], [key.phi(L), -sp.z]], (mR.mu0[i] - mL.mu0[i]) / RT - lnRho)],
+        });
+        return;
+      }
       channels.push({
         id: `sg@${g}:${i}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
-        support: [[L, h / 2], [R, h / 2]], law: sg, params: [(mat.D[i] / h) * mat.cRef[i]],
+        support: [[L, h / 2], [R, h / 2]], law: sg, params: [(mat.D[i] / h) * mL.cRef[i]],
         inputs: [
           activity(key.amount(L, i)),
-          activity(key.amount(R, i)),
+          lnRho === 0 ? activity(key.amount(R, i)) : { activities: [[key.amount(R, i), 1]], constant: lnRho },
           affine(e),
-          { terms: e, activities: [[key.amount(L, i), 1], [key.amount(R, i), -1]] },
+          { terms: e, activities: [[key.amount(L, i), 1], [key.amount(R, i), -1]], constant: -lnRho },
         ],
       });
     });
@@ -196,11 +263,13 @@ function face(spec, f) {
   if (faces[f].structure === 'capacitive') return membraneFace(spec, f);
   if (faces[f].structure !== 'pinned') throw new RangeError(`face ${faces[f].name}: no builder for a ${faces[f].structure} face`);
   const L = grid.regionEnd[f], R = grid.regionStart[f + 1], block = `f${f}`, plane = [faces[f].planes[0].name];
-  const unknowns = [{ key: key.faceD(f), block, kind: 'D', gauge: 0 }];
+  // (between two φ-free materials, no φ to tie: its links alone)
+  const phiFree = spec.materials[spec.regions[f].material].phiFree && spec.materials[spec.regions[f + 1].material].phiFree;
+  const unknowns = phiFree ? [] : [{ key: key.faceD(f), block, kind: 'D', gauge: 0 }];
   // the face's unknowns, typed (layout.js resolves them; ties.js swaps a shared tie's in)
-  const list = [{ key: key.faceD(f), kind: 'D', planes: plane, secondLaw: 'tie', tie: 'multiplier' }];
-  const channels = [{ id: `faceD@${f}`, carries: 'charge', secondLaw: 'tie', nu: [[key.phi(L), -1], [key.phi(R), 1]], support: [], slot: key.faceD(f) }];
-  const ties = [{ slot: key.faceD(f), inputs: [affine([[key.phi(R), 1], [key.phi(L), -1]], -faces[f].dipole / VT)] }];
+  const list = phiFree ? [] : [{ key: key.faceD(f), kind: 'D', planes: plane, secondLaw: 'tie', tie: 'multiplier' }];
+  const channels = phiFree ? [] : [{ id: `faceD@${f}`, carries: 'charge', secondLaw: 'tie', nu: [[key.phi(L), -1], [key.phi(R), 1]], support: [], slot: key.faceD(f) }];
+  const ties = phiFree ? [] : [{ slot: key.faceD(f), inputs: [affine([[key.phi(R), 1], [key.phi(L), -1]], -faces[f].dipole / VT)] }];
   species.forEach((sp, i) => {
     if (faces[f].links[i] !== 'equilibrium') return;
     const slot = key.faceN(f, i);
@@ -211,6 +280,31 @@ function face(spec, f) {
   });
   const { name, structure, planes, gaps } = faces[f];
   return { id: `face:${f}`, unknowns, channels, stores: [], holds: [], ties, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
+}
+
+// A face's diffuse layer on its plane beside a strictly neutral (ε = 0) side's edge node E (material
+// m): the plane a φ̂ of its own in the face's block, the layer between it and the edge, its excesses
+// Γ_i stores on the edge's balance rows (their charge in its Gauss row), its displacement −q/F from
+// the plane to the edge a store channel, one isotherm (src2/diffuse.js; a0-face-design §1–§2). Into
+// the face's lists; returns the plane's key.
+function diffuseSide(spec, f, side, E, m, d, block, { unknowns, list, stores, channels, layers }, planeName = side) {
+  const { species, RT } = spec;
+  const P = key.plane(f, side), iso = `diffuse@${f}:${side}`;
+  unknowns.push({ key: P, block, kind: 'phi', node: E, gauge: 1 });
+  list.push({ key: P, kind: 'phi', planes: [planeName], secondLaw: 'store' });
+  const ions = species.map((sp, i) => i).filter((i) => m.present[i] && species[i].z !== 0);
+  const { A, B } = diffuseUnits(d.epsr * EPS0, RT, FARADAY), n = ions.length;
+  const cRef = ions.map((i) => m.cRef[i]), z = ions.map((i) => species[i].z);
+  const zeta = (i) => affine([[key.eta(E, i), 1], [key.phi(E), -species[i].z]], -m.mu0[i] / RT, [], [[i, -1]]);
+  const s = affine([[P, 1], [key.phi(E), -1]]);
+  ions.forEach((i, j) => stores.push({
+    id: `diffuse@${f}:${side}:${i}`, of: 'species', row: key.eta(E, i), gauss: key.phi(E), box: E, measure: 1, isotherm: iso, seed: NaN,
+    law: diffuseExcess, params: [n, j, A, B, ...cRef, ...z], inputs: [zeta(i), s, ...ions.filter((q) => q !== i).map(zeta)],
+  }));
+  channels.push({ id: iso, carries: 'charge', secondLaw: 'store', isotherm: iso, nu: [[P, -1], [key.phi(E), 1]], support: [],
+    law: diffuseCharge, params: [n, A, B, FARADAY, ...cRef, ...z], inputs: [s, ...ions.map(zeta)] });
+  layers.push({ face: f, side, iso, plane: P, edge: E, ions, epsr: d.epsr });
+  return P;
 }
 
 // A capacitive face (definition.js membraneFace): each side's outer plane (its edge's φ̂, or beside a
@@ -235,26 +329,10 @@ function membraneFace(spec, f) {
   // the diffuse layer between them: its excesses Γ_i stores on the edge's balance rows (their charge
   // in its Gauss row), its displacement −q/F from the plane to the edge a store channel, one
   // isotherm (src2/diffuse.js; a0-face-design §1–§2)
-  const layers = [], adsorbates = [];
+  const layers = [], adsorbates = [], into = { unknowns, list, stores, channels, layers };
   const planeOf = ['left', 'right'].map((side, k) => {
     const E = k === 0 ? L : R, d = face.diffuse[k];
-    if (!d) return key.phi(E);
-    const P = key.plane(f, side), m = materials[regions[f + k].material], iso = `diffuse@${f}:${side}`;
-    unknowns.push({ key: P, block, kind: 'phi', node: E, gauge: 1 });
-    list.push({ key: P, kind: 'phi', planes: [side], secondLaw: 'store' });
-    const ions = species.map((sp, i) => i).filter((i) => m.present[i] && species[i].z !== 0);
-    const { A, B } = diffuseUnits(d.epsr * EPS0, RT, FARADAY), n = ions.length;
-    const cRef = ions.map((i) => m.cRef[i]), z = ions.map((i) => species[i].z);
-    const zeta = (i) => affine([[key.eta(E, i), 1], [key.phi(E), -species[i].z]], -m.mu0[i] / RT, [], [[i, -1]]);
-    const s = affine([[P, 1], [key.phi(E), -1]]);
-    ions.forEach((i, j) => stores.push({
-      id: `diffuse@${f}:${side}:${i}`, of: 'species', row: key.eta(E, i), gauss: key.phi(E), box: E, measure: 1, isotherm: iso, seed: NaN,
-      law: diffuseExcess, params: [n, j, A, B, ...cRef, ...z], inputs: [zeta(i), s, ...ions.filter((q) => q !== i).map(zeta)],
-    }));
-    channels.push({ id: iso, carries: 'charge', secondLaw: 'store', isotherm: iso, nu: [[P, -1], [key.phi(E), 1]], support: [],
-      law: diffuseCharge, params: [n, A, B, FARADAY, ...cRef, ...z], inputs: [s, ...ions.map(zeta)] });
-    layers.push({ face: f, side, iso, plane: P, edge: E, ions, epsr: d.epsr });
-    return P;
+    return d ? diffuseSide(spec, f, side, E, materials[regions[f + k].material], d, block, into) : key.phi(E);
   });
   // each side's inner plane (an IHP), between its outer plane and the membrane: a φ̂ of its own, its
   // gap C to the outer plane a store channel, and its adsorbate: a level of its own species (kind
@@ -366,26 +444,37 @@ function conductorFace(spec, f) {
   const drop = g0.dipole + g1.dipole + g2.dipole, zeroCharge = metal === 'left' ? -drop : drop;
   const [M, E] = metal === 'left' ? [L, R] : [R, L];
   const mat = materials[regions[metal === 'left' ? f : f + 1].material], i = mat.conductor.species, z = spec.species[i].z;
-  const stores = [{
+  const elec = materials[regions[metal === 'left' ? f + 1 : f].material], block = `f${f}`;
+  const unknowns = [], list = [], stores = [], channels = [], layers = [];
+  // the electrolyte's plane: its edge node's φ̂, or beside a strictly neutral one its own, with the
+  // diffuse layer between it and the edge (diffuseSide)
+  const d = face.planes.find((p) => p.name === 'edge').diffuse;
+  const P = d ? diffuseSide(spec, f, metal === 'left' ? 'right' : 'left', E, elec, d, block, { unknowns, list, stores, channels, layers }, 'edge') : key.phi(E);
+  stores.push({
     // (seed 0: a conductor no contact holds, a floating electrode, starts uncharged)
-    id: `surface@${f}`, of: 'species', row: key.eta(M, i), gauss: key.phi(E), box: M, measure: 1, law: linear, params: [(g1.C * VT) / (z * z * FARADAY)], seed: 0,
-    inputs: [affine([[key.eta(M, i), 1], [key.phi(E), -z]], (-z * zeroCharge) / VT, [], [[i, -1]])],
-  }];
-  // each reaction, Butler–Volmer: its participants at their planes' nodes (the carrier at the metal's
-  // edge, the rest at the electrolyte's), its rate borrowing the electrolyte participants' activities
-  // from their stores, its affinity −Σν·η over all of them (the carrier's level the Fermi level)
-  const channels = face.reactions.map((rx, k) => {
+    id: `surface@${f}`, of: 'species', row: key.eta(M, i), gauss: P, box: M, measure: 1, law: linear, params: [(g1.C * VT) / (z * z * FARADAY)], seed: 0,
+    inputs: [affine([[key.eta(M, i), 1], [P, -z]], (-z * zeroCharge) / VT, [], [[i, -1]])],
+  });
+  // each reaction, Butler–Volmer: its participants at their planes (the carrier at the metal's edge
+  // node, the rest at the electrolyte's plane), its affinity −Σν·η over all of them (the carrier's
+  // level the Fermi level; the layer is in equilibrium, so a level at the plane is the edge's). Its
+  // rate reads each electrolyte participant's activity at the plane: at the edge node it borrows the
+  // store's; on a diffuse layer's plane it is c_edge·e^{−z·s}, ζ = η − zφ̂_plane − μ°/RT. That is
+  // Frumkin's correction (the outer plane's concentrations, and the affinity less their logarithms
+  // the drop across the Stern gap alone)
+  const zetaAtPlane = (t) => ({ terms: [[key.eta(E, t.i), 1], [P, -spec.species[t.i].z]], constant: -elec.mu0[t.i] / spec.RT, drive: [], refs: [[t.i, -1]] });
+  face.reactions.forEach((rx, k) => {
     const nodeOf = (t) => (t.plane === 'metal' ? M : E);
     const free = rx.nu.filter((t) => t.plane === 'edge');
     const exps = free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
-    return {
+    channels.push({
       id: `bv${k}@${f}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [key.eta(nodeOf(t), t.i), t.nu]), support: [],
       law: butlerVolmer, params: [rx.k0, rx.alpha, ...exps],
-      inputs: [...free.map((t) => activity(key.amount(E, t.i))), affine(rx.nu.map((t) => [key.eta(nodeOf(t), t.i), -t.nu]))],
-    };
+      inputs: [...free.map((t) => (d ? zetaAtPlane(t) : activity(key.amount(E, t.i)))), affine(rx.nu.map((t) => [key.eta(nodeOf(t), t.i), -t.nu]))],
+    });
   });
   const { name, structure, planes, gaps } = face;
-  return { id: `face:${f}`, unknowns: [], channels, stores, holds: [], ties: [], face: { index: f, name, structure, planes, gaps, block: `f${f}`, unknowns: [] } };
+  return { id: `face:${f}`, unknowns, channels, stores, holds: [], ties: [], ...(layers.length && { layers }), face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
 }
 
 // A contact: its outside phase's levels, a rigid ladder slid by the terminal voltage. Each
@@ -478,6 +567,59 @@ function reaction(spec, k, r) {
   return { id: `reaction:${k}@${r}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
 }
 
+// An internal port (definition.js portsOf; a0-face-design §6, the second host of a face's
+// processes): at each node g of its window, weighted by its electrode there (a·w_g per unit
+// cross-section, w_g the node's share of the window), a plate store of charge, C·(V − zeroCharge −
+// φ_g) per area on the port's side, in the node's Gauss row (at ε = 0 its neutrality ρ + aσ = 0),
+// the port's terminal's charge; and each reaction, Butler–Volmer as at a conductor's face, its node
+// participants borrowing their activities from their stores, its outside one (the terminal
+// species) at activity 1 and at a held level of the port's outside phase: one unknown outside every
+// block, held at z·(V̂ + offset/V_T) (its supply, the port's current, that level's readback). Driven by a current
+// or through a resistance, its voltage is an unknown (layout makes it global: it is read across
+// the window), its row the port's current.
+function port(spec, k) {
+  const { species, VT } = spec, p = spec.ports[k], name = p.name;
+  const unknowns = [], channels = [], stores = [], holds = [];
+  const outside = (i) => `port@${name}:${i}`;
+  if (p.terminal !== null && p.reactions.length) {
+    const i = p.terminal, z = species[i].z;
+    unknowns.push({ key: outside(i), block: null, kind: 'level', species: i, gauge: z, chem: i });
+    holds.push({ key: outside(i), terminal: name, level: affine([], (z * p.offset) / VT, [[name, z]], [[i, 1]]) });
+  }
+  for (const { g, w } of p.nodes) {
+    const A = p.area * w; // m² of electrode per m² of cross-section at this node
+    if (p.capacitance) {
+      stores.push({
+        id: `pcap@${name}:${g}`, of: 'charge', gauss: key.phi(g), box: g, measure: A, terminal: name,
+        law: linear, params: [(p.capacitance.C * A * VT) / FARADAY], inputs: [affine([[key.phi(g), -1]], -p.capacitance.zeroCharge / VT, [[name, 1]])],
+      });
+    }
+    p.reactions.forEach((rx, q) => {
+      const keyOf = (t) => (t.at === 'outside' ? outside(t.i) : key.eta(g, t.i));
+      // (the node's participants that store: a conductor's carrier, a host's, has activity 1)
+      const free = rx.nu.filter((t) => t.at === 'node' && spec.materials[spec.regions[p.region].material].conductor?.species !== t.i);
+      const exps = free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
+      channels.push({
+        id: `pbv${q}@${name}:${g}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [keyOf(t), t.nu]), support: [[g, w]],
+        law: butlerVolmer, params: [rx.k0 * A, rx.alpha, ...exps],
+        inputs: [...free.map((t) => activity(key.amount(g, t.i))), affine(rx.nu.map((t) => [keyOf(t), -t.nu]))],
+      });
+    });
+  }
+  if (p.drive !== 'V') {
+    const v = key.terminalV(name);
+    unknowns.push({ key: v, block: `n${p.nodes[0].g}`, kind: 'V', terminal: name, gauge: 1 });
+    if (p.drive === 'I') {
+      channels.push({ id: `source@${name}`, carries: 'charge', secondLaw: 'driven', work: { by: 'drive', name: `the current source at port ${name}` },
+        nu: [[v, 1]], support: [], law: source, params: [1], inputs: [{ terms: [], constant: 0, applied: [[name, 1]] }] });
+    } else {
+      channels.push({ id: `series@${name}`, carries: 'charge', secondLaw: 'dissipative', nu: [[v, 1]], reservoir: [[name, -1]], support: [],
+        law: linear, params: [VT / (p.R * FARADAY)], inputs: [{ terms: [[v, -1]], constant: 0, applied: [[name, 1]] }] });
+    }
+  }
+  return { id: `port:${name}`, unknowns, channels, stores, holds, ties: [] };
+}
+
 /** The records of a normalised definition, in a fixed order. */
 export function records(spec) {
   const out = [];
@@ -485,6 +627,7 @@ export function records(spec) {
   spec.regions.forEach((_, r) => out.push(segments(spec, r)));
   spec.faces.forEach((_, f) => out.push(face(spec, f)));
   out.push(contact(spec, 'left'), contact(spec, 'right'));
+  spec.ports.forEach((_, k) => out.push(port(spec, k)));
   spec.reactions.forEach((rx, k) => spec.regions.forEach((reg, r) => {
     if (rx.runs[reg.material]) out.push(reaction(spec, k, r));
   }));

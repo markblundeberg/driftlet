@@ -527,3 +527,16 @@ test('past the Fe cell\'s fold in current: the ramp\'s own refusal, its fraction
   assert.equal(r.diagnostics.homotopy, undefined);
   assert.doesNotMatch(r.reason, /homotopy/);
 });
+test('past the fold at a held current, advance says V diverges; just before it, it settles on the steady state', () => {
+  // (before: "half step underflows at t=0.2155: Newton stalled at eta@2:1". The test grid's fold is at
+  // −108.12 A/m²: at −110 no steady state exists, and V runs from −0.93 V to −97 V in 0.2155 s, its
+  // double layers charged by the current the reaction can't carry)
+  const m = compile(feSpec({ I: I0 })), s = solve(m, null).state;
+  const past = advance(m, s, { I: { right: -110 } }, { t1: 0.3 });
+  assert.equal(past.ok, false);
+  assert.match(past.reason, /^right's V diverges under its held current: -0\.92\d+ V at t=.* → -9\d\.\d+ V at t=0\.21\d+, not settling .* and solve from there finds no steady state \(.*\): past a fold of I\(V\) a held current drives V without bound/);
+  const before = advance(m, s, { I: { right: -105 } }, { t1: 5 }), steady = solve(m, s, { I: { right: -105 } });
+  assert.ok(before.ok && steady.ok, before.reason ?? steady.reason);
+  near(solution(m, before.state).terminals.right.V, solution(m, steady.state).terminals.right.V, 1e-9, 'at −105 A/m² it settles');
+});
+

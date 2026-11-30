@@ -27,15 +27,17 @@
 //   massAction  r = p[0]·Π_k e^{p[1+k]·ζ_k}·(1 − e^{−a}), inputs (ζ_1 … ζ_m of the reactants, a),
 //               p = [k_f·Π c_ref^{|ν|}·measure, |ν_1| … |ν_m|]: mass action, a = −Σν η the
 //               affinity in RT.
-//               Past a < −700 written p[0]·Π e^{p[1+k]ζ_k − a}·expm1(a) (1.x's), where e^{−a}
-//               would overflow against a vanishing forward rate (generation in a deep depletion).
+//               For a < 0 written p[0]·Π e^{p[1+k]ζ_k − a}·expm1(a), the backward rate times
+//               expm1(a) ∈ (−1, 0): the forward rate alone underflows while e^{−a} overflows
+//               against it long before 1.x's switch at −700 (a forward rate ~1e-300 at −690 with
+//               n p e^{−a} = n_i²), and the backward form has no cancellation anywhere below 0.
 //   srh         r = p[0]·n p (1 − e^{−a}) / (τ_p n + τ_n p + K), n = p[1]·e^{ζ_n}, p = p[2]·e^{ζ_p},
 //               inputs (ζ_n, ζ_p, a), p = [measure, c_ref,n, c_ref,p, τ_p, τ_n, K = τ_p n₁ + τ_n p₁]:
 //               trap-assisted recombination of a negative and a positive carrier (mol/(m²·s)).
 //   auger       r = p[0]·(C_n n + C_p p)·n p (1 − e^{−a}), inputs (ζ_n, ζ_p, a), p = [measure,
 //               c_ref,n, c_ref,p, C_n, C_p]: Auger recombination.
 //               Both are dissipative whatever their parameters (r·a ≥ 0, zero only at a = 0), and
-//               both take 1.x's large-negative-a form, n p e^{−a}·expm1(a), past a < −700.
+//               both take the backward form, n p e^{−a}·expm1(a), for every a < 0 (as mass action).
 //   ideal       amount = p[0]·e^{ζ}, p = [measure·c_ref]: a dilute species' stored amount;
 //               inverse(p, amount) → ζ, the seed relation the cold start uses.
 //   constant    amount = p[0], no inputs: a fixed charge.
@@ -101,9 +103,12 @@ export const linear = Object.freeze({
   },
 });
 
-// The affinity (in RT) below which a reaction's net rate is written as its backward one-way
-// rate: e^{−a} would overflow there (1.x's −700).
-const DEEP = -700;
+// Below a = 0 a reaction's net rate is written from its backward one-way rate, f_b·expm1(a), and
+// above it from its forward one, f·(−expm1(−a)): each factor then stays in (−1, 1) and the one-way
+// rate it multiplies is the larger, so neither underflows against the other's overflow (1.x
+// switched at −700, where the forward rate had long since gone denormal: 11% off, then 0, between
+// −700 and −690 in silicon). The slopes come from the same one-way rate, so value and slopes are
+// exact (to rounding of the inputs' sum) over the whole range, and continuous at 0.
 
 export const massAction = Object.freeze({
   name: 'massAction', arity: -1, scratch: 2, affinity: Object.freeze({ input: -1, sign: 1 }), // a, the last
@@ -111,7 +116,7 @@ export const massAction = Object.freeze({
     const m = x.length - 1, a = x[m];
     let log = 0;
     for (let k = 0; k < m; k++) log += p[1 + k] * x[k];
-    if (a < DEEP) { // the backward rate alone, its e^{−a} folded in
+    if (a < 0) { // from the backward rate, its e^{−a} folded in
       const back = p[0] * Math.exp(log - a), r = back * Math.expm1(a);
       for (let k = 0; k < m; k++) slope[k] = p[1 + k] * r;
       slope[m] = back; // (∂r/∂a = the backward rate, k_f·Π e^{ζ}·e^{−a})
@@ -120,7 +125,7 @@ export const massAction = Object.freeze({
     const forward = p[0] * Math.exp(log);
     const r = forward * -Math.expm1(-a);
     for (let k = 0; k < m; k++) slope[k] = p[1 + k] * r;
-    slope[m] = forward * Math.exp(-a);
+    slope[m] = p[0] * Math.exp(log - a); // the backward rate, from its own exponent (forward·e^{−a} would go denormal first)
     return r;
   },
   dual(p, X, out, t) {
@@ -130,7 +135,7 @@ export const massAction = Object.freeze({
       dual.scale(q, X[k], p[1 + k]);
       dual.add(s, s, q);
     }
-    if (X[m][0] < DEEP) {
+    if (X[m][0] < 0) {
       dual.subtract(s, s, X[m]);
       dual.exp(s, s);
       dual.expm1(q, X[m]);
@@ -148,19 +153,18 @@ export const massAction = Object.freeze({
 // n p (1 − e^{−a}) from ζ_n + ζ_p = s (n p = c·e^{s}, c = c_ref,n·c_ref,p), and its slopes in s and a:
 // into out [value, ∂/∂s, ∂/∂a].
 function excess(c, s, a, out) {
-  if (a < DEEP) {
+  if (a < 0) {
     const back = c * Math.exp(s - a);
     out[0] = back * Math.expm1(a); out[1] = out[0]; out[2] = back;
     return out;
   }
-  const np = c * Math.exp(s);
-  out[0] = np * -Math.expm1(-a); out[1] = out[0]; out[2] = np * Math.exp(-a);
+  out[0] = c * Math.exp(s) * -Math.expm1(-a); out[1] = out[0]; out[2] = c * Math.exp(s - a); // (not np·e^{−a}: that goes denormal first)
   return out;
 }
 // the same on dual registers: out = n p (1 − e^{−a}), with s, q scratch
 function excessDual(c, Xn, Xp, Xa, out, s, q) {
   dual.add(s, Xn, Xp);
-  if (Xa[0] < DEEP) {
+  if (Xa[0] < 0) {
     dual.subtract(s, s, Xa);
     dual.exp(s, s);
     dual.expm1(q, Xa);
@@ -184,8 +188,8 @@ export const srh = Object.freeze({
     const tn = p[3] * n, tq = p[4] * q, den = tn + tq + p[5];
     excess(p[1] * p[2], x[0] + x[1], x[2], pair);
     const r = (p[0] * pair[0]) / den;
-    slope[0] = r * (1 - tn / den);
-    slope[1] = r * (1 - tq / den);
+    slope[0] = (r * (tq + p[5])) / den; // r·(1 − τ_p n/den), without its cancellation where n dominates
+    slope[1] = (r * (tn + p[5])) / den;
     slope[2] = (p[0] * pair[2]) / den;
     return r;
   },

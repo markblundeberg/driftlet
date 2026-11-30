@@ -1,0 +1,231 @@
+// The storage form's inertia: stability's 'stable' shortcut checks the convexity it rests on.
+//
+// storageInertia(model, ws, cache) → { ok, negative, zero, size, work, reason? }
+//
+// At detailed balance stability decides 'stable' without a complete mode count: the continuity
+// Jacobian is a sum of g·ννᵀ in the levels, so every finite rate is real and ≤ 0, provided the
+// stored amounts' free energy is convex on the states the algebraic rows allow (2.0/stage2/
+// a0-face-design.md §4, the store kind). Each feature used to guard that alone (the diffuse
+// layer's mesh condition); with the guard bypassed on CaCl₂ the shortcut said 'stable' while the
+// held-voltage Y(s) had a pole at s ≈ +8e8 s⁻¹. This checks it on the device as a whole.
+//
+// The form is the second variation of the free energy over RT, δη·δn: Q(x) = Σ x_r (M x)_r over
+// the rows that store (a species balance, whose slot is its level η = μ̄/RT; a terminal's, whose
+// slot is V̂ and whose storage is its charge over F), symmetrised (the store kind's own check, the
+// probes' byKind, is that it's symmetric where it's defined), on the null space of the algebraic
+// rows' Jacobian A (Gauss, neutrality, a face's algebraic rows). The unknowns are every slot that
+// Q or A reads (a gate's state is neither: its rows relax on their own at detailed balance).
+// The KKT form K = [[Q, Aᵀ], [A, 0]] has n₋(K) = rank A + n₋(Q on null A) (Sylvester's law, in a
+// basis of null A and a complement A maps one to one), and the same form with Q a positive
+// diagonal has n₋(K₀) = rank A. So negative = n₋(K) − n₋(K₀) counts the directions in which the
+// free energy curves down: the shortcut stands only when it is 0. A zero of Q there (a strictly
+// neutral node's local gauge, δη_i = z_i with δφ = 1, stores nothing) is allowed: semidefinite is
+// enough, its rates are then 0 or infinite, and 'stable' still needs every verified rate decaying.
+//
+// Both inertias come from a block LDLᵀ in the operator's node blocks (the pivot blocks' inertias
+// add up to K's: Haynsworth), each unknown and each of A's rows in its own block (the operator is
+// block tridiagonal, so K is), after a symmetric Ruiz scaling (inertia is a congruence invariant;
+// carriers 12 decades apart get like weights). Each pivot block is diagonalised (Jacobi): an
+// eigenvalue within ZERO of the terms it was formed from is a zero, kept out of the inverse, and
+// allowed only if its vector doesn't reach the next block (a decoupled null direction). One that
+// does, or a border unknown, and ok is false with the reason: nothing is decided here. work is
+// Σ m³ over the pivot blocks of both factorizations.
+import { compileOperator } from './operator.js';
+
+const ZERO = 1e-10, REACH = 1e-8, SWEEPS = 4;
+const STORES = new Set(['balance', 'terminal']), CONSTRAINTS = new Set(['gauss', 'neutrality', 'algebraic']);
+
+export function storageInertia(model, ws, cache = {}) {
+  const L = model.layout, n = L.n;
+  const refuse = (reason) => ({ ok: false, reason });
+  if (L.border > 0) return refuse('the device has unknowns outside its node blocks, which this check doesn\'t cover');
+  cache.inertiaPlan ??= compileOperator({ sizes: L.sizes, border: 0, J: L.stencils.J, M: L.stencils.M });
+  const plan = cache.inertiaPlan;
+  const J = plan.bind({ J: ws.coefJ, M: ws.coefM, a: 1, b: 0 }).expand().A;
+  const M = plan.bind({ J: ws.coefJ, M: ws.coefM, a: 0, b: 1 }).expand().A;
+  const { sizes, offA, offB, offC, offX } = J, nb = J.n;
+  const blockOf = new Int32Array(n);
+  for (let b = 0; b < nb; b++) blockOf.fill(b, offX[b], offX[b] + sizes[b]);
+  const at = (X, r, s) => {
+    const i = blockOf[r], j = blockOf[s];
+    if (Math.abs(i - j) > 1) return 0;
+    const values = j === i ? X.B : j < i ? X.A : X.C, off = (j === i ? offB : j < i ? offA : offC)[i];
+    return values[off + (r - offX[i]) * sizes[j] + (s - offX[j])];
+  };
+  const store = (r) => STORES.has(L.rowKind[r]), constraint = (r) => CONSTRAINTS.has(L.rowKind[r]);
+  // the unknowns the form reads: every storing slot, and any slot a stored amount or an algebraic
+  // row reads. (A slot that only an algebraic row reads, a face's flux there, is free in it: the null
+  // space only grows, so a negative direction can't hide.)
+  const reads = new Uint8Array(n);
+  for (let r = 0; r < n; r++) {
+    if (store(r)) reads[r] = 1;
+    else if (!constraint(r)) continue;
+    const top = Math.min(blockOf[r] + 1, nb - 1);
+    for (let s = offX[Math.max(blockOf[r] - 1, 0)]; s < offX[top] + sizes[top]; s++) if ((store(r) ? at(M, r, s) : at(J, r, s)) !== 0) reads[s] = 1;
+  }
+  // K's indices: per block, its variables then its constraints
+  const index = [], local = [];
+  for (let b = 0; b < nb; b++) {
+    const list = [];
+    for (let s = offX[b]; s < offX[b] + sizes[b]; s++) if (reads[s]) list.push({ slot: s, con: false });
+    for (let r = offX[b]; r < offX[b] + sizes[b]; r++) if (constraint(r)) list.push({ slot: r, con: true });
+    index.push(list);
+  }
+  // A's rows touching no variable constrain nothing here (a neutral hold's own row)
+  for (const list of index) for (let k = list.length - 1; k >= 0; k--) {
+    const e = list[k];
+    if (!e.con) continue;
+    let any = false;
+    for (let b = Math.max(blockOf[e.slot] - 1, 0); b <= Math.min(blockOf[e.slot] + 1, nb - 1) && !any; b++) for (const v of index[b]) if (!v.con && at(J, e.slot, v.slot) !== 0) { any = true; break; }
+    if (!any) list.splice(k, 1);
+  }
+  const entry = (p, q, reference) => {
+    if (p.con && q.con) return 0;
+    if (p.con) return at(J, p.slot, q.slot);
+    if (q.con) return at(J, q.slot, p.slot);
+    if (reference) return p.slot === q.slot ? 1 : 0;
+    return ((store(p.slot) ? at(M, p.slot, q.slot) : 0) + (store(q.slot) ? at(M, q.slot, p.slot) : 0)) / 2;
+  };
+  const blocks = (reference) => {
+    const diag = [], upper = [];
+    for (let b = 0; b < nb; b++) {
+      const I = index[b], m = I.length;
+      diag.push(Float64Array.from({ length: m * m }, (_, k) => entry(I[Math.floor(k / m)], I[k % m], reference)));
+      const N = b + 1 < nb ? index[b + 1] : [], w = N.length;
+      upper.push(Float64Array.from({ length: m * w }, (_, k) => entry(I[Math.floor(k / w)], N[k % w], reference)));
+    }
+    return { diag, upper };
+  };
+  // the device's form first; the reference's diagonal is 1 in the scaled variables, so scale it first
+  const K = blocks(false), scale = ruiz(K, index), K0 = blocks(true);
+  applyScale(K0, index, scale, true);
+  const a = ldl(K, index), b = ldl(K0, index);
+  if (a.reason || b.reason) return refuse(a.reason ?? b.reason);
+  return { ok: true, negative: a.negative - b.negative, zero: a.zero - b.zero, size: index.reduce((t, l) => t + l.length, 0), work: a.work + b.work };
+}
+
+// symmetric scaling d·K·d toward unit row maxima (each sweep d_i /= √max_j |K_ij|)
+function ruiz(K, index) {
+  const nb = index.length, scale = index.map((l) => new Float64Array(l.length).fill(1));
+  for (let sweep = 0; sweep < SWEEPS; sweep++) {
+    const big = index.map((l) => new Float64Array(l.length));
+    for (let b = 0; b < nb; b++) {
+      const m = index[b].length, w = b + 1 < nb ? index[b + 1].length : 0;
+      for (let i = 0; i < m; i++) {
+        for (let j = 0; j < m; j++) big[b][i] = Math.max(big[b][i], Math.abs(K.diag[b][i * m + j]));
+        for (let j = 0; j < w; j++) {
+          const v = Math.abs(K.upper[b][i * w + j]);
+          big[b][i] = Math.max(big[b][i], v);
+          big[b + 1][j] = Math.max(big[b + 1][j], v);
+        }
+      }
+    }
+    const d = big.map((l) => l.map((v) => (v > 0 && Number.isFinite(v) ? 1 / Math.sqrt(v) : 1)));
+    applyScale(K, index, d, false);
+    for (let b = 0; b < nb; b++) for (let i = 0; i < scale[b].length; i++) scale[b][i] *= d[b][i];
+  }
+  return scale;
+}
+
+// d·K·d; with reference, the variables' diagonal is left as it is (the reference store: 1 after scaling)
+function applyScale(K, index, d, reference) {
+  const nb = index.length;
+  for (let b = 0; b < nb; b++) {
+    const m = index[b].length, w = b + 1 < nb ? index[b + 1].length : 0;
+    for (let i = 0; i < m; i++) {
+      for (let j = 0; j < m; j++) if (!(reference && i === j && !index[b][i].con)) K.diag[b][i * m + j] *= d[b][i] * d[b][j];
+      for (let j = 0; j < w; j++) K.upper[b][i * w + j] *= d[b][i] * d[b + 1][j];
+    }
+  }
+}
+
+// block LDLᵀ: S_b = K_bb − U_{b−1}ᵀ S_{b−1}⁺ U_{b−1}, each S_b diagonalised; Σ its signs is K's inertia
+function ldl(K, index) {
+  const nb = index.length;
+  let negative = 0, zero = 0, work = 0, prev = null; // prev: { m, inverse } of block b − 1
+  for (let b = 0; b < nb; b++) {
+    const m = index[b].length;
+    if (m === 0) { prev = null; continue; }
+    const S = Float64Array.from(K.diag[b]);
+    let gross = 0;
+    for (const v of S) gross = Math.max(gross, Math.abs(v));
+    if (prev && prev.m) {
+      const U = K.upper[b - 1], p = prev.m, X = prev.inverse;
+      // S −= Uᵀ X U  (U is p × m)
+      const XU = new Float64Array(p * m);
+      for (let i = 0; i < p; i++) for (let j = 0; j < m; j++) {
+        let t = 0;
+        for (let k = 0; k < p; k++) t += X[i * p + k] * U[k * m + j];
+        XU[i * m + j] = t;
+      }
+      for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) {
+        let t = 0, g = 0;
+        for (let k = 0; k < p; k++) { const q = U[k * m + i] * XU[k * m + j]; t += q; g += Math.abs(q); }
+        S[i * m + j] -= t;
+        gross = Math.max(gross, g);
+      }
+    }
+    for (let i = 0; i < m; i++) for (let j = 0; j < i; j++) S[i * m + j] = S[j * m + i] = (S[i * m + j] + S[j * m + i]) / 2;
+    const { values, vectors } = jacobi(S, m);
+    work += m * m * m;
+    const inverse = new Float64Array(m * m);
+    const next = b + 1 < nb ? K.upper[b] : null, w = b + 1 < nb ? index[b + 1].length : 0;
+    let reach = 0;
+    if (next) for (const v of next) reach = Math.max(reach, Math.abs(v));
+    for (let k = 0; k < m; k++) {
+      const e = values[k];
+      if (!Number.isFinite(e)) return { reason: `the storage form's pivot block in node block ${b} is not finite` };
+      if (Math.abs(e) <= ZERO * gross) {
+        zero++;
+        // a null direction is allowed only if it stays in its block
+        for (let j = 0; j < w; j++) {
+          let t = 0;
+          for (let i = 0; i < m; i++) t += vectors[i * m + k] * next[i * w + j];
+          if (Math.abs(t) > REACH * reach) return { reason: `the storage form is singular in node block ${b}, in a direction that reaches the next block` };
+        }
+        continue;
+      }
+      if (e < 0) negative++;
+      for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) inverse[i * m + j] += (vectors[i * m + k] * vectors[j * m + k]) / e;
+    }
+    prev = { m, inverse };
+  }
+  return { negative, zero, work };
+}
+
+// cyclic Jacobi on a small symmetric matrix (row-major, m × m): eigenvalues, and eigenvectors in columns
+function jacobi(S, m) {
+  const a = Float64Array.from(S), v = new Float64Array(m * m);
+  for (let i = 0; i < m; i++) v[i * m + i] = 1;
+  for (let sweep = 0; sweep < 64; sweep++) {
+    let off = 0, diag = 0;
+    for (let i = 0; i < m; i++) {
+      diag += a[i * m + i] * a[i * m + i];
+      for (let j = i + 1; j < m; j++) off += a[i * m + j] * a[i * m + j];
+    }
+    if (!(off > 1e-34 * diag)) break;
+    for (let p = 0; p < m; p++) for (let q = p + 1; q < m; q++) {
+      const apq = a[p * m + q];
+      if (apq === 0) continue;
+      const theta = (a[q * m + q] - a[p * m + p]) / (2 * apq);
+      const t = (theta >= 0 ? 1 : -1) / (Math.abs(theta) + Math.hypot(1, theta));
+      const c = 1 / Math.hypot(1, t), s = t * c;
+      for (let k = 0; k < m; k++) {
+        const kp = a[k * m + p], kq = a[k * m + q];
+        a[k * m + p] = c * kp - s * kq;
+        a[k * m + q] = s * kp + c * kq;
+      }
+      for (let k = 0; k < m; k++) {
+        const pk = a[p * m + k], qk = a[q * m + k];
+        a[p * m + k] = c * pk - s * qk;
+        a[q * m + k] = s * pk + c * qk;
+      }
+      for (let k = 0; k < m; k++) {
+        const kp = v[k * m + p], kq = v[k * m + q];
+        v[k * m + p] = c * kp - s * kq;
+        v[k * m + q] = s * kp + c * kq;
+      }
+    }
+  }
+  return { values: Array.from({ length: m }, (_, i) => a[i * m + i]), vectors: v };
+}

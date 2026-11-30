@@ -8,9 +8,12 @@ export const ni2 = fx.ni2(), ni = Math.sqrt(ni2);
 export const carriers = [{ name: 'e-', z: -1 }, { name: 'h+', z: 1 }];
 
 // A uniform slab between a capacitive plate (its charge stays 0: the slab is neutral and closed)
-// and a blocked face, an excess d of both carriers at the start.
+// and a blocked face, an excess d of both carriers at the start. ND < 0 is a p slab. Its equilibrium
+// n0 p0 = n_i², n0 − p0 = ND, the majority from the root without cancellation and the minority as
+// n_i² over it (N_D/2 + √(N_D²/4 + n_i²) for N_D < 0 is a difference of equals: 0 at −1e18 cm⁻³).
 export function slab({ ND = fx.perCm3(1e16), d = 0, L = 1e-6, reactions, reversed = false } = {}) {
-  const n0 = ND / 2 + Math.sqrt((ND * ND) / 4 + ni2), p0 = ni2 / n0;
+  const major = Math.abs(ND) / 2 + Math.sqrt((ND * ND) / 4 + ni2), minor = ni2 / major;
+  const [n0, p0] = ND >= 0 ? [major, minor] : [minor, major];
   const species = reversed ? [...carriers].reverse() : carriers;
   return {
     n0, p0,
