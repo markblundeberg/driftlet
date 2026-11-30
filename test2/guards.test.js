@@ -23,7 +23,7 @@ test('newton from a null start is a reason naming the cold start, not a TypeErro
   assert.ok(s.ok, s.reason);
   assert.ok(newton(model, s.state).ok, 'from a state it runs');
   const other = compile(slab(2e-6));
-  assert.match(newton(other, s.state).reason, /^newton: the state is another model's/);
+  assert.match(newton(other, s.state).reason, /^newton: the state is another device's \(its key [0-9a-f]+\): a state moves to a new device by carry\(model, state\)/);
 });
 
 // test2/slice-facts.test.js's two gel regions, X⁺ and Y⁺ blocked at the face, with a driven channel

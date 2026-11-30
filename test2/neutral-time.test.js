@@ -23,11 +23,14 @@ test('the blocking salt cell in time, analytic against resolved: a step from res
   const I = (analytic) => {
     const grid = GRID[analytic ? 'analytic' : 'resolved'], m0 = compile(saltCell({ V: 0, analytic, grid })), s0 = solve(m0, null);
     const step = ran(advance(m0, s0.state, { V: { right: 0.1 } }, { t1: 1e-4 }), 'a 0.1 V step from rest');
-    const cold = ran(advance(compile(saltCell({ V: 0.1, analytic, grid })), null, { V: { right: 0.1 } }, { t1: 1e-4 }), 'a cold start at 0.1 V');
+    const m1 = compile(saltCell({ V: 0.1, analytic, grid }));
+    const cold = ran(advance(m1, null, { V: { right: 0.1 } }, { t1: 1e-4 }), 'a cold start at 0.1 V');
     ran(advance(m0, s0.state, { V: { right: 0 } }, { t1: 1e-4 }), 'held, uncharged');
     const ramp = ran(advance(m0, s0.state, (t) => ({ V: { right: 0.1 * Math.min(1, t / 1e-5) } }), { t1: 1e-4, breakpoints: [1e-5] }), 'a 10 µs ramp');
     for (const h of [1e-12, 1e-15, 1e-18]) ran(advance(m0, s0.state, { V: { right: 0 } }, { t1: 4 * h, step: h }), `uncharged, 4 fixed steps of ${h} s`);
-    return [step, cold, ramp].map((r) => solution(m0, r.state).terminals.right.current);
+    // (each read on its own device: the cold start's is the 0.1 V definition's, read through m0 it was
+    // another device's state, refused now, solution(): carry.js)
+    return [[m0, step], [m1, cold], [m0, ramp]].map(([m, r]) => solution(m, r.state).terminals.right.current);
   };
   const [a, r] = [I(true), I(false)];
   ['the step', 'the cold start', 'the ramp'].forEach((what, k) => near(a[k], r[k], 0.012, `${what}'s current at 0.1 ms`));

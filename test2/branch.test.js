@@ -296,7 +296,7 @@ test('refusals: a bad request or state is a reason; from a fold\'s own state the
   assert.match(branch(model, s, { to: 0 }).reason, /to is the starting voltage/);
   assert.match(branch(model, { ...s, status: 'stepped' }, { to: 1 }).reason, /must be a steady state/);
   const other = compile(fx.resistor());
-  assert.match(branch(other, s, { to: 1 }).reason, /not this model's/);
+  assert.match(branch(other, s, { to: 1 }).reason, /the state is another device's .*carry\(model, state\)/);
   // from the located fold's own state: its fixed-drive certification lands it just inside one of
   // the fold's two legs; toward 1 V and toward 0 V the trace then follows that leg's closed form
   const fold = folds(switchTrace.r)[0].point.state;

@@ -77,8 +77,14 @@ import { layerReach, cautions } from './conditions.js';
 import { transportMatrix } from './stefan.js';
 import { gradedAt } from './definition.js';
 import { excessOf, KIND } from './statistics.js';
+import { stateModel } from './carry.js';
 
 export function solution(model, state) {
+  // (a state of one of model's drive variants is read on its own; one of another device is refused:
+  // read on model, its unknowns would be another layout's, carry.js)
+  const own = stateModel(model, state);
+  if (!own && state?.modelKey !== undefined) throw new RangeError(`solution: the state is another device's (its key ${state.modelKey}, not ${model.key}): carry it onto this one first, carry(model, state)`);
+  model = own ?? model;
   const L = model.layout, { spec } = model, { grid, species } = spec;
   const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
   const ws = evaluate(model, state.u, state.uLo, Vhat, workspace(model));
