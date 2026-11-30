@@ -24,6 +24,7 @@ import { affineChange } from './storage.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
 import { coldStart } from './start.js';
+import { closedClusters } from './clusters.js';
 
 // A conductor's face node's link into the contact box that holds its conductor: a species channel
 // with a law on that one solved row and a readback (the held box), its input reading the terminal's
@@ -35,6 +36,18 @@ export function conductorLink(L, row) {
     if (j >= 0 && input.drive.length) return { input, weight: input.form.weights[j], terminal: L.readbacks[c.readback[0].h].terminal };
   }
   return null;
+}
+
+// A terminal whose stored charge is identically zero: no plate, and every box it holds in a strictly
+// neutral (ε = 0) region, where a box's charge is zero (held neutral). Its storage is no scale and
+// no constraint: the projection keeps its physical row, the current's balance (as a wire's), and
+// advance's starting step skips it. (Kept as storage, a held current's jump on the analytic axon
+// was singular, and its first step 1e-24 s, from a box charge of 5e-22 mol/m².)
+export function chargelessTerminal(model, t) {
+  const L = model.layout, { grid, regions, materials } = model.spec;
+  if (L.stores.some((st) => st.terminal === t)) return false;
+  const boxes = L.readbacks.filter((rb) => rb.terminal === t && rb.kind === 'supply');
+  return boxes.length > 0 && boxes.every((rb) => { const m = materials[regions[grid.nodeRegion[rb.node]].material]; return m.epsr === 0 && !m.conductor; });
 }
 
 export function projectStart(model, x, newton, before, changes) {
@@ -84,8 +97,11 @@ export function projectStart(model, x, newton, before, changes) {
       terms.push({ stencil: { scatter: one, form: one }, unit: true });
       continue;
     }
+    // (cold, a diffuse layer's excess has no seed of its own: it forms from its edge's, which holds
+    // the compartment's ions. At its cold guess's drop instead, the cluster's target charge was
+    // q_L + q_R ≠ 0, which no state meets: the salt cell's null start refused at every V)
     const targets = Float64Array.from(stores, (s) => before ? before.ws.amount[s.index] :
-      Number.isFinite(s.seed) ? s.seed : x.ws.amount[s.index]);
+      Number.isFinite(s.seed) ? s.seed : s.isotherm ? 0 : x.ws.amount[s.index]);
     const target = targets.reduce((total, a) => total + a, 0);
     Drows.push({ row, stores, targets, target });
     let lo = L.block[row], hi = lo;
@@ -118,7 +134,7 @@ export function projectStart(model, x, newton, before, changes) {
     L.stencils.M.forEach((st, j) => { if (st.scatter.slots.length === 1 && st.scatter.slots[0] === ts) stencils.push(j); });
     const rows = new Map([...L.readbacks.filter((rb) => rb.kind === 'supply' && rb.terminal === t).map((rb) => [rb.index, rb.gauge]), ...L.terminalFold[t]]);
     const held = L.stores.filter((st) => rows.has(st.row));
-    if (!stencils.length && !held.length) return;
+    if ((!stencils.length && !held.length) || chargelessTerminal(model, t)) return;
     keep[ts] = 0;
     Trows.push({ ts, t, stencils, held, gauge: held.map((st) => rows.get(st.row)), target: x.ws.S[ts] });
     for (const j of stencils) {
@@ -128,45 +144,25 @@ export function projectStart(model, x, newton, before, changes) {
       for (const s of f.slots) { if (L.block[ts] < 0 || L.block[s] < 0) continue; const lo = Math.min(L.block[ts], L.block[s]), hi = Math.max(L.block[ts], L.block[s]); for (let b = lo; b < hi; b++) merge[b] = 1; }
     }
   });
-  // A closed charge cluster: Gauss rows joined by charge channels (displacements, a membrane, a
-  // diffuse layer) that no terminal reads or holds, a strictly neutral (ε = 0) node alone or a face
-  // between two such sides. Its total charge is its stores', which kept amounts already fix, so
-  // the sum of its Gauss rows is redundant, and nothing there sets the current through it (φ̂ + λ
-  // with every η_i + z_i·λ on an ε = 0 node changed no row of the projection: every jump on an
-  // ε = 0 device, "singular Schur complement"). The constraint behind that charge, current
-  // continuity, Σ z·F over the balance rows whose stores book charge in the cluster (the DAE's
-  // index-2 part), takes one of its Gauss rows' place.
+  // A closed charge cluster (clusters.js: Gauss rows that face charge channels join, no bulk
+  // displacement, no terminal) whose charge kept amounts fix: one of its Gauss rows is redundant, and
+  // nothing there sets the current through it (every jump on an ε = 0 device, "singular Schur
+  // complement"). Its charge continuity, Σ z·F over the balance rows whose stores book charge in the
+  // cluster, takes that row's place: the h = 0 case of the step's rule.
   const cont = new Map(), Crows = [];
   {
-    const parent = new Map(), find = (x) => { while (parent.get(x) !== x) x = parent.get(x); return x; };
-    const open = new Set();
-    for (let g = 0; g < L.n; g++) if (L.rowKind[g] === 'gauss' && keep[g]) parent.set(g, g);
-    for (const c of L.channels) {
-      if (c.carries !== 'charge' || !c.law) continue;
-      const rows = Array.from(c.rows).filter((r) => parent.has(r));
-      // (a bulk displacement, over segments, is a field: a resolved electrolyte's Gauss rows aren't
-      // redundant, its charge free to move to its edges)
-      if (c.readback.length || rows.length !== c.rows.length || c.support.length) { for (const r of rows) open.add(r); continue; }
-      for (let k = 1; k < rows.length; k++) parent.set(find(rows[k]), find(rows[0]));
-    }
     // (a store whose amount the projection doesn't keep, a plate's, a held box's, a conductor's face
     // charge set by its level, frees its cluster's charge)
     const kept = new Set(Drows.map((d) => d.row).flatMap((row) => lists[id[row]]));
-    for (const st of L.stores) if (parent.has(st.gauss) && (st.terminal >= 0 || st.straddles || !(st.row >= 0 && st.row < L.n && kept.has(st.row)))) open.add(st.gauss);
-    const closedRoot = new Map(); // root → { gauss rows, open }
-    for (const g of parent.keys()) { const r = find(g); if (!closedRoot.has(r)) closedRoot.set(r, { rows: [], open: false }); const e = closedRoot.get(r); e.rows.push(g); if (open.has(g)) e.open = true; }
-    for (const { rows: gs, open: isOpen } of closedRoot.values()) {
-      if (isOpen) continue;
-      const inCluster = new Set(gs), weights = new Map();
-      for (const st of L.stores) {
-        if (st.of !== 'species' || st.charge === 0 || !inCluster.has(st.gauss) || !(st.row >= 0 && st.row < L.n) || keep[st.row]) continue;
-        weights.set(st.row, L.gauge[st.row]);
-      }
-      if (!weights.size) continue;
-      const g = gs[gs.length - 1];
+    const clusters = closedClusters(L, {
+      eligible: (g) => keep[g] === 1,
+      frees: (st) => st.terminal >= 0 || st.straddles || !(st.row >= 0 && st.row < L.n && kept.has(st.row)),
+      counts: (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < L.n && !keep[st.row],
+    });
+    for (const { row: g, sources } of clusters) {
       keep[g] = 0;
-      Crows.push({ g, rows: [...weights.keys()] });
-      for (const [r, z] of weights) cont.set(r, [g, z]);
+      Crows.push({ g, rows: sources.map(([r]) => r) });
+      for (const [r, z] of sources) cont.set(r, [g, z]);
     }
   }
   const sizes = [];

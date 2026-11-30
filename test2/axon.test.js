@@ -81,10 +81,8 @@ test('every driver at rest: the consistency harness held at a current (with its 
   const rv = checkConsistency(vm, vs, { terminal: 'right' });
   assert.ok(rv.ok && rv.checks.every((c) => c.pass === true), shown(rv));
   const ri = checkConsistency(im, is, { terminal: 'right', twin: { model: vm, state: vs } });
-  assert.ok(ri.ok, shown(ri));
-  // (decay vs advance is skipped at a held current: advance refuses its steps at the harness's
-  // stepTol of 1e-13 on the m gate's row (it runs at its default); every other check passes)
-  assert.ok(ri.checks.filter((c) => c.pass === true).length >= 5, shown(ri));
+  // (every check, decay vs advance at the held current included)
+  assert.ok(ri.ok && ri.checks.every((c) => c.pass === true), shown(ri));
 });
 
 test('the Hopf held at a current: branch locates it, stability\'s pair crosses there, and a kicked advance grows or decays at Re λ', () => {
@@ -210,7 +208,9 @@ test('every driver on the analytic axon and a leaky salt cell; the analytic axon
   const rv = checkConsistency(vm, vs, { terminal: 'right' });
   assert.ok(rv.ok && rv.checks.every((c) => c.pass === true), shown(rv));
   const ri = checkConsistency(im, is, { terminal: 'right', twin: { model: vm, state: vs } });
-  assert.ok(ri.ok && ri.checks.filter((c) => c.pass === true).length >= 5, shown(ri)); // (decay vs advance skipped: above)
+  // (every check, as the resolved axon's: before, decay vs advance was skipped here, advance refusing
+  // its steps at a held current, the strictly neutral water's φ̂ fixed only through h × its flux)
+  assert.ok(ri.ok && ri.checks.every((c) => c.pass === true), shown(ri));
   // a salt cell whose face passes Na⁺ (50 S/m²): a DC current through both layers
   const leaky = saltCell({ V: 0.1 });
   leaky.interfaces[0].species['Na+'] = { type: 'conductance', G: 50 };

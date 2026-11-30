@@ -48,7 +48,7 @@ import { addToState } from './kernels/state.js';
 import { sharedEntries } from './ties.js';
 import { evaluate } from './assemble.js';
 import { sample, stepNewton } from './step-newton.js';
-import { projectStart, conductorLink } from './step-start.js';
+import { projectStart, conductorLink, chargelessTerminal } from './step-start.js';
 import { storagePlan } from './storage.js';
 import { stepEquation } from './step-equation.js';
 import { stateFacts } from './facts.js';
@@ -95,7 +95,7 @@ function sameV(a, b) {
 // the amount one thermal unit moves. Its amount is no scale: at zero charge it is ~0, and a hold of
 // the blocking cell at rest started at 4e-30 s, where the electrolyte behind the metal, tied to its
 // contact by h·g alone, floated.)
-function startingStep(L, x, span) {
+function startingStep(L, x, span, skip) {
   let step = span / 128;
   const capacity = new Float64Array(L.n).fill(-1);
   for (const st of L.stores) {
@@ -112,6 +112,7 @@ function startingStep(L, x, span) {
     if (any) capacity[ts] = c;
   });
   for (let r = 0; r < L.n; r++) {
+    if (skip[r]) continue;
     const amount = capacity[r] >= 0 ? capacity[r] : Math.abs(x.ws.S[r]), response = x.ws.rowJ[r];
     if (amount > 0 && response > 0) step = Math.min(step, 0.25 * (amount / response));
   }
@@ -231,6 +232,9 @@ export function advance(model, state, drive = {}, options = {}) {
     return fail(`advance at t=${time}: ${error.message}`);
   }
 
+  // (a chargeless terminal's row, beside an ε = 0 bath: its storage is no scale for a first step)
+  const noScale = new Uint8Array(L.n);
+  L.terminalSlot.forEach((ts, t) => { if (ts >= 0 && chargelessTerminal(model, t)) noScale[ts] = 1; });
   const dStore = new Float64Array(L.stores.length), dPlate = new Float64Array(nextV.length);
   // each conductor face's store whose conductor a contact holds at a voltage (step-start.js)
   const conductorFaces = L.stores.flatMap((st) => {
@@ -361,7 +365,7 @@ export function advance(model, state, drive = {}, options = {}) {
   let stepIndex = 1, segmentStart = 0, origin = t0, tau = 0;
   const span = t1 - t0;
   const maxStep = !fixed && typeof drive === 'function' ? Math.min(opts.maxStep, Math.max(opts.minStep, span / 32)) : opts.maxStep;
-  let step = Math.min(opts.step ?? opts.initialStep ?? (dtLast && !switched ? dtLast : startingStep(L, old, span)), maxStep);
+  let step = Math.min(opts.step ?? opts.initialStep ?? (dtLast && !switched ? dtLast : startingStep(L, old, span, noScale)), maxStep);
   if (!fixed) step = Math.max(opts.minStep, step);
   const lastRejection = () => diagnostics.lastRejection ? `: ${diagnostics.lastRejection}` : '';
   // Past a fold of I(V) a held current has no steady state, and its terminal's V runs away until the
@@ -409,7 +413,7 @@ export function advance(model, state, drive = {}, options = {}) {
       try {
         const reason = projectJump();
         if (reason) return fail(`the voltage jump at t=${time}: ${reason}`);
-        if (!fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, limit - tau)));
+        if (!fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, limit - tau, noScale)));
       } catch (error) {
         return fail(`the voltage jump at t=${time}: ${error.message}`);
       }
