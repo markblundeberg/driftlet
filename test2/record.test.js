@@ -1,0 +1,106 @@
+// A trace inside one advance call (the Stage 3 draft's §6.1): options.record, { every: Δt } or
+// { at: [t, …] }, lands on each time, without restarting the step control (no breakpoint: the history
+// and the step carry on), and reports each terminal's V, current and passed charge there, and each
+// jump's impulse. Recording by chunks, one call a landing, restarted the step every time: the
+// draft's Fe CV took 40,598 steps for a point a millivolt, against 1,145 for the sweep unrecorded.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile } from '../src2/compile.js';
+import { solve } from '../src2/steady.js';
+import { advance } from '../src2/advance.js';
+import { solution } from '../src2/readout.js';
+import { FARADAY as F } from '../src2/constants.js';
+import * as fx from './slice-fixtures.js';
+import { cvCell, sweep, c, D, VT, Ehalf } from './cv-fixtures.js';
+
+test('the Fe³⁺/Fe²⁺ CV recorded every millivolt in one call: about the unrecorded call\'s steps, each time landed on, its peak the chunked run\'s and Randles–Ševčík\'s', () => {
+  const nu = 0.1, every = 1e-3 / nu, m = compile(cvCell()), sw = sweep(nu), start = solve(m, null, { V: { left: sw.from } });
+  assert.ok(start.ok, start.reason);
+  const plain = advance(m, start.state, sw.drive, { t1: sw.period, breakpoints: sw.breakpoints });
+  const cv = advance(m, start.state, sw.drive, { t1: sw.period, breakpoints: sw.breakpoints, record: { every } });
+  assert.ok(plain.ok && cv.ok, `${plain.reason} ${cv.reason}`);
+  // the steps: 1,145 unrecorded; recorded, at least one a landing (1,200) and under twice that
+  // (1,708 on 1e8a70b + this change; one call a landing took 40,598)
+  const [n0, n1] = [plain.diagnostics.accepted, cv.diagnostics.accepted];
+  assert.ok(n0 > 1000 && n0 < 1300, `unrecorded: ${n0} steps`);
+  assert.ok(n1 >= 1200 && n1 < 2 * n0, `recorded: ${n1} steps against ${n0} unrecorded`);
+  assert.ok(cv.diagnostics.rejected < 3 * plain.diagnostics.rejected + 10, `rejected: ${cv.diagnostics.rejected} against ${plain.diagnostics.rejected}`);
+  // each time landed on: k·Δt exactly, but the turn and the end, which fall a bit from their
+  // breakpoints (12.000000000000002 / 2) and are reported at them
+  const tr = cv.trace;
+  assert.equal(tr.t.length, 1200);
+  tr.t.forEach((t, k) => assert.ok(t === (k + 1) * every || sw.breakpoints.includes(t), `${k}: ${t}`));
+  tr.t.forEach((t, k) => assert.ok(Math.abs(tr.terminals.left.V[k] - sw.E(t)) < 1e-15, `the drive at ${t}: ${tr.terminals.left.V[k]} against ${sw.E(t)}`));
+  // the wave: the chunked run's (the draft's cv-zc0.out: 22.660 A/m² at E½ + 28.76 mV, peaks 58.00 mV
+  // apart), and Randles–Ševčík's 22.780 within 0.6% (Nicholson and Shain: E½ + 28.5 mV, 57.7 apart)
+  const I = tr.terminals.left.current, E = tr.terminals.left.V.map((v, k) => v - tr.terminals.right.V[k]);
+  const ka = I.indexOf(Math.max(...I)), kc = I.indexOf(Math.min(...I)), rs = 0.4463 * F * c * Math.sqrt((nu * D['Fe2+']) / VT);
+  assert.ok(Math.abs(I[ka] / 22.660 - 1) < 5e-4, `peak ${I[ka]} A/m² against the chunked run's 22.660`);
+  assert.ok(Math.abs(I[ka] / rs - 1) < 6e-3, `peak ${I[ka]} against Randles–Ševčík ${rs}`);
+  assert.ok(Math.abs((E[ka] - Ehalf) * 1e3 - 28.76) < 0.5 && Math.abs((E[ka] - E[kc]) * 1e3 - 58.0) < 1, `at E½ + ${(E[ka] - Ehalf) * 1e3} mV, ${(E[ka] - E[kc]) * 1e3} mV apart`);
+  // and the call's end is the unrecorded call's, to its rtol
+  const end = (r) => solution(m, r.state).terminals.left.current;
+  assert.ok(Math.abs(end(cv) - end(plain)) < 1e-3 * Math.max(...I), `at the end: ${end(cv)} against ${end(plain)} A/m²`);
+});
+
+test('passed: the charge each terminal has passed since the call began, a jump\'s impulse whole; the blocking salt cell against its plates\' charge', () => {
+  // between two blocking Stern plates nothing passes but displacement: what a terminal passed is its
+  // plate's change of charge (a state function, solution().terminals[t].charge)
+  const m = compile(fx.salt({ V: 0, grid: { hmin: 5e-10, hmax: 2e-8, ratio: 1.1 } })), rest = solve(m, null), q0 = solution(m, rest.state).terminals;
+  assert.ok(rest.ok, rest.reason);
+  for (const [what, drive, breakpoints] of [
+    ['a 0.1 V step at the start', { V: { right: 0.1 } }, undefined],
+    ['a 10 µs ramp to 0.1 V', (t) => ({ V: { right: 0.1 * Math.min(1, t / 1e-5) } }), [1e-5]],
+  ]) {
+    const r = advance(m, rest.state, drive, { t1: 1e-4, breakpoints, record: { every: 1e-6 } });
+    assert.ok(r.ok, `${what}: ${r.reason}`);
+    const q = solution(m, r.state).terminals, tr = r.trace;
+    for (const side of ['left', 'right']) {
+      const passed = tr.terminals[side].passed.at(-1), dq = q[side].charge - q0[side].charge;
+      assert.ok(Math.abs(passed - dq) < 2e-3 * Math.abs(dq), `${what}, ${side}: passed ${passed} against the plate's ${dq} C/m²`);
+    }
+    // a step at the start is a jump: its impulse is in the trace and in passed from the first point
+    if (!breakpoints) {
+      assert.equal(tr.impulses.length, 1);
+      const J = tr.impulses[0].terminals.right.charge;
+      // (the layers then charge through the bulk, 10× the impulse by the first point at 1 µs; without
+      // the impulse, passed would miss the plate's change by more than the check above allows)
+      const dq = q.right.charge - q0.right.charge;
+      assert.ok(Math.abs(tr.terminals.right.passed.at(-1) - J - dq) > 2e-3 * Math.abs(dq), `the impulse ${J} is seen against ${dq}`);
+      assert.ok(J > 0 && tr.terminals.right.passed[0] > J, `impulse ${J}, passed at the first point ${tr.terminals.right.passed[0]}`);
+    } else assert.equal(tr.impulses.length, 0);
+    assert.equal(tr.t.length, 100);
+    assert.equal(tr.t.at(-1), 1e-4);
+  }
+});
+
+test('record: at a list of times, with fixed steps (each landing off the grid one step more, the grid kept), and what it refuses', () => {
+  const m = compile(fx.diode({ Va: 0 })), s = solve(m, null), drive = { V: { right: 0.3 } };
+  const at = [3.3e-10, 1e-9, 7.77e-10];
+  const r = advance(m, s.state, drive, { t1: 1e-9, record: { at } });
+  assert.ok(r.ok, r.reason);
+  assert.deepEqual(r.trace.t, [3.3e-10, 7.77e-10, 1e-9], 'sorted, each landed on');
+  assert.ok(r.trace.terminals.right.V.every((v) => v === 0.3), 'the right terminal held at its drive');
+  // fixed steps of 1e-7 on the salt cell stepped 10 mV: ten, and one more for each of the two landings
+  // off the grid, the grid's points all still landed on (its 1e-6 among them)
+  const sm = compile(fx.salt({ V: 0 })), rest = solve(sm, null), small = { V: { right: 0.01 } }, at2 = [3.3e-7, 1e-6, 7.77e-7];
+  const f = advance(sm, rest.state, small, { t1: 1e-6, step: 1e-7, record: { at: at2 } }), g = advance(sm, rest.state, small, { t1: 1e-6, step: 1e-7 });
+  assert.ok(f.ok && g.ok, `${f.reason} ${g.reason}`);
+  assert.deepEqual([g.diagnostics.accepted, f.diagnostics.accepted], [10, 12]);
+  assert.deepEqual(f.trace.t, [3.3e-7, 7.77e-7, 1e-6]);
+  assert.equal(f.state.time, 1e-6);
+  // refused by name, before any step
+  for (const [record, pattern] of [
+    [{ every: 0 }, /^record\.every must be a positive spacing in s, got 0/],
+    [{ at: [0] }, /^record\.at: each time is after the call's start and no later than its end \(0 < t ≤ 1e-9 s\), got 0/],
+    [{ at: [2e-9] }, /got 2e-9/],
+    [{ every: 1e-10, at: [1e-10] }, /^record takes one of every .* or at .*, got "every", "at"/],
+    [{ times: [1e-10] }, /got "times"/],
+    [[1e-10], /^record must be \{ every: Δt \} or \{ at: \[t, …\] \}/],
+  ]) {
+    const x = advance(m, s.state, drive, { t1: 1e-9, record });
+    assert.ok(!x.ok && pattern.test(x.reason), `${JSON.stringify(record)}: ${x.reason}`);
+  }
+  // no record, no trace
+  assert.equal(g.trace, undefined);
+});

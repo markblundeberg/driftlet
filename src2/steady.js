@@ -2,7 +2,8 @@
 // (ties.js): a shared tie is no unknown and no row of its own, a kept one a multiplier; Newton
 // sees an ordinary layout either way. newton(model, start, controls, options)
 // → { ok: true, state, diagnostics } | { ok: false, reason, diagnostics }; it never returns an
-// unconverged state as a solution.
+// unconverged state as a solution. Its start is a state (this model's): it has no cold start, and
+// a null start, or another model's state, is a reason, not a throw.
 //
 // The equations: every physical row F(x) = 0, except that each conserved combination w (the
 // drive's facts) replaces one balance row of its support, through the operator's law mechanism,
@@ -89,6 +90,7 @@
 // unbounded where its finish is. A state from another model is refused. The returned state owns
 // its buffers, retains the supplied state's time, and carries errorBound where it's promised.
 // A steady solve starts a fresh transient history.
+import { told, namedError } from './names.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
 import { compileOperator } from './operator.js';
 import { evaluate, workspace, EVALUATED } from './assemble.js';
@@ -745,10 +747,23 @@ function controlsProblem(model, controls) {
   }
 }
 
-export function newton(model, start, controls = {}, options = {}) {
+// (its refusals, warnings and throws in the definition's names: names.js)
+export function newton(model, start, controls, options) {
+  try {
+    return told(model?.spec, newtonRun(model, start, controls, options));
+  } catch (error) {
+    throw namedError(model?.spec, error);
+  }
+}
+
+function newtonRun(model, start, controls = {}, options = {}) {
+  // (it has no cold start: from null it read start.u and threw a TypeError, the Stage 3 draft's §6.11)
+  if (!start || !start.u || !start.uLo) return { ok: false, reason: `newton: it starts from a state (a solve's, an advance's or a branch's), and has no cold start of its own: got ${start === null ? 'null' : typeof start === 'object' ? 'an object with no u and uLo' : String(start)} (solve(model, null) makes the cold start)`, diagnostics: {} };
+  if (start.modelKey !== undefined && start.modelKey !== model.key) return { ok: false, reason: `newton: the state is another model's (${start.modelKey}, not ${model.key})`, diagnostics: {} };
   const bad = controlsProblem(model, controls);
   if (bad) return { ok: false, reason: bad, diagnostics: {} };
-  return runNewton(model, start, controls, options);
+  const out = runNewton(model, start, controls, options);
+  return { ...out, warnings: steadyWarnings(model, out) };
 }
 
 function runNewton(model, start, controls, options, flags) {
@@ -957,9 +972,18 @@ function newtonRun(model, start, controls, options, { useIslands = false, probeI
 }
 
 /** A steady state at the controls: from `state`, or cold; converged, or a reason. A converged state
- * the model can't describe (Debye–Hückel past its range, ideal carriers past degeneracy: conditions.js
- * cautions) also carries warnings, [{ kind, text, … }]. */
-export function solve(model, state, controls = {}, options = {}) {
+ * the model can't describe (conditions.js cautions), not bounded, or cold with conserved amounts says
+ * so in warnings, [{ code, message, where?, … }] (steadyWarnings). */
+// (its refusals, warnings and throws in the definition's names: names.js)
+export function solve(model, state, controls, options) {
+  try {
+    return told(model?.spec, solveRun(model, state, controls, options));
+  } catch (error) {
+    throw namedError(model?.spec, error);
+  }
+}
+
+function solveRun(model, state, controls = {}, options = {}) {
   const bad = controlsProblem(model, controls);
   if (bad) return { ok: false, reason: bad, diagnostics: {} };
   let result = solveSteady(model, state, controls, options);
@@ -978,10 +1002,21 @@ export function solve(model, state, controls = {}, options = {}) {
   // (a diffuse layer's isotherm, below its mesh condition, is no passive store: conditions.js)
   const why = out.ok && admissible(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {}));
   if (why) return { ok: false, reason: why, diagnostics: out.diagnostics };
-  // (the state solves the model, but the model may not describe it: Debye–Hückel past its range,
-  // Boltzmann carriers past degeneracy; said, never refused: conditions.js cautions)
-  const warnings = out.ok ? cautions(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {})) : [];
-  return warnings.length ? { ...out, warnings } : out;
+  return { ...out, warnings: steadyWarnings(model, out, { cold: !state, controls }) };
+}
+
+// A steady result's warnings (names.js names them): the state solves the model, but the model may
+// not describe it (Debye–Hückel past its range, Boltzmann carriers past degeneracy, a layer the grid
+// doesn't resolve: conditions.js cautions); a converged state whose distance from the root isn't
+// bounded (diagnostics.unbounded, finishUnbounded); a cold start whose conserved amounts are the
+// definition's c0 (a terminal's charge under a held current, 0), not any state's. Said, never refused.
+export function steadyWarnings(model, out, { cold = false, controls = {} } = {}) {
+  if (!out.ok) return [];
+  const st = out.state, warnings = cautions(model, st.u, st.uLo, st.driveSample ?? model.driveSample(st.controls ?? {}));
+  if (out.diagnostics?.unbounded) warnings.push({ code: 'solve.unbounded', message: `converged, but its distance from the steady state isn't bounded (the state carries no errorBound): ${out.diagnostics.unbounded}` });
+  const n = cold ? model.drive(controls).conserved.length : 0;
+  if (n) warnings.push({ code: 'cold.sealed', count: n, message: `a cold start: ${n === 1 ? 'one conserved amount' : `${n} conserved amounts`} (a stretch nothing feeds, or a terminal's charge under a held current) ${n === 1 ? 'is' : 'are'} the definition's (each region's c0; a terminal uncharged), not any state's: start from a state to keep its own` });
+  return warnings;
 }
 
 // The finish's verdict (finishUnbounded): where it doesn't bound the distance, Newton again from

@@ -240,7 +240,7 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
     need(nu.some((t) => t.plane === 'metal'), `${where}: no electron crosses (the metal's carrier takes no part): not an electrode reaction`);
     const k0 = positive(rdef.k0, `${rp}.k0 (mol/(m²·s))`), alpha = rdef.alpha === undefined ? 0.5 : finite(rdef.alpha, `${rp}.alpha`);
     need(alpha >= 0 && alpha <= 1, `${rp}.alpha must be in [0, 1], got ${alpha}`);
-    return { k0, alpha, nu };
+    return { k0, alpha, nu, equation: rdef.equation ?? null };
   });
   // (its stack is the one source: features.js reads the metal's side from its planes, C and
   // zeroCharge from its gaps)
@@ -930,6 +930,20 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
   return ports;
 }
 
+// A material that says what temperature its data are for (T: semiconductor() stamps it) is
+// refused in a device at another: its n_i, gap, mobilities (or μ°, ε and D) are that T's, and
+// read at the device's they are silently wrong there (350 K silicon from 300 K data: n_i² 2.67×
+// low). 1.x warned; 2.0 refuses, naming both temperatures and the fix. The data's own temperature
+// laws are applied where the data are made, semiconductor(name, { T }), not here: compile sees
+// numbers, not where they came from. (A tolerance of 0.01 K, 1.x's.)
+function dataTemperature(mat, name, path, T, defaulted) {
+  if (mat.T === undefined || Math.abs(mat.T - T) <= 0.01) return;
+  const own = Object.keys(mat.species ?? {}), semi = own.includes('e-') && own.includes('h+');
+  need(false, `${path}: its data are for ${mat.T} K and the device is at ${T} K${defaulted ? ' (the default, as the definition gives no T)' : ''}: ` +
+    (semi ? `make the material at ${T} K (semiconductor('${name}', { T: ${T} }) applies its temperature laws to n_i, the gap and the mobilities)` : `give the material its data for ${T} K and T: ${T}`) +
+    `, or give the device T: ${mat.T}`);
+}
+
 /**
  * Validate a 1.x definition against the slice and normalise it.
  * @param {object} def a plain 1.x device definition
@@ -969,6 +983,7 @@ export function normalize(def) {
       // at D (host.js), φ-free as its carrier
       fields(mat, path, ['conductor', 'T', ...(mat.inserted !== undefined ? ['inserted'] : [])], ['statistics']);
       if (mat.T !== undefined) positive(mat.T, `${path}.T (the temperature its data are for, K)`);
+      dataTemperature(mat, name, path, T, def.T === undefined);
       need(isObject(mat.conductor), `${path}.conductor must be { species, conductivity }`);
       fields(mat.conductor, `${path}.conductor`, ['species', 'conductivity']);
       need(speciesIndex.has(mat.conductor.species), `${path}.conductor.species: unknown species ${shown(mat.conductor.species)}`);
@@ -998,9 +1013,11 @@ export function normalize(def) {
       continue;
     }
     fields(mat, path, ['epsr', 'species', 'T', 'mu0T', 'statistics', 'maxwellStefan'], ['conductor']);
-    // (the temperatures its data and its μ° are for: 1.x only warns where they differ from the
-    // device's, which the slice doesn't, but a bad value is refused as there)
+    // (the temperatures its data and its μ° are for: a material's T is refused at another device
+    // T, dataTemperature below; mu0T is validated and not compared, as μ° at another T is a
+    // model's choice that 1.x only warned about where a reaction read it)
     if (mat.T !== undefined) positive(mat.T, `${path}.T (the temperature its data are for, K)`);
+    dataTemperature(mat, name, path, T, def.T === undefined);
     if (mat.mu0T !== undefined) positive(mat.mu0T, `${path}.mu0T (the temperature its μ° are for, K)`);
     const epsr = nonNegative(mat.epsr, `${path}.epsr`);
     need(isObject(mat.species), `${path}.species must be an object mapping species names to parameters`);
@@ -1395,7 +1412,7 @@ export function normalize(def) {
       }
       runs[m] = 1;
     }
-    return { nu, law, kf, runs, params, carriers, path };
+    return { nu, law, kf, runs, params, carriers, path, equation: typeof rdef.equation === 'string' ? rdef.equation : null };
   });
 
   const light = lightOf(def, species, speciesIndex, materials, materialIndex, grid, geometry);

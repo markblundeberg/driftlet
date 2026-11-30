@@ -55,23 +55,33 @@
 // off (𝓕_{1/2}⁻¹(1/4) − ln(1/4)); at 1 (1.x's bar) 31% and 9.0 mV, at 5 a junction's V_bi is 42.9 mV
 // off. A quarter keeps the silent error under a tenth of V_T and of c. Other species are left alone:
 // an ideal solution at c_ref is a modelling choice, not a band filling.
-// cautions(model, u, uLo, Vhat) → [{ kind, record, node, x, severity, text, … }], each model's or
-// region's worst node: Debye–Hückel past its range (kind 'debye-huckel': lnGamma, kappaA, ionic
-// (mol/m³); severity max(|ln γ|, κa)), and ideal electrons or holes past DEGENERATE (kind
-// 'degenerate': species, ratio c/c_ref = severity). The drivers return them as warnings (solve,
-// advance at its state, branch the worst over its points) and solution() as warnings: never a refusal.
-import { affine } from './assemble.js';
+// And a face's layer the grid doesn't resolve: each side of a conductor's or capacitive face whose
+// medium screens on the grid (ε > 0, charged species at its edge node), its edge cell longer than
+// the local Debye length (resolution = edgeCell/λ_D > 1, readout.js's indicator; λ_D from the edge
+// node's stored concentrations). What reads the layer carries the grid's error: a reaction current
+// at a charged face up to 0.8·resolution² in the cases measured, an axon's Hopf 5.9% off at 4.2.
+// cautions(model, u, uLo, Vhat) → [{ code, message, where, record, node, x, severity, … }], each
+// model's or region's worst node, in the warnings' one form ({ code, message, where }, the verbs'
+// channel, names.js naming them): Debye–Hückel past its range (code 'statistics.debye-huckel':
+// lnGamma, kappaA, ionic (mol/m³); severity max(|ln γ|, κa)), ideal electrons or holes past
+// DEGENERATE ('statistics.degenerate': species, ratio c/c_ref = severity), and each face side whose
+// layer the grid doesn't resolve ('grid.debye': face, side, edgeCell, debye, resolution = severity).
+// The drivers return them as warnings (solve and newton at their state, advance at its end, branch
+// the worst over its points, impedance and stability at the state they read) and solution() as
+// warnings: never a refusal.
+import { affine, evaluate, workspace } from './assemble.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { FARADAY, EPS0 } from './constants.js';
 import { crossSection } from './grid.js';
 import { dhMargin, dhState, KIND } from './statistics.js';
 import { fermiHalf } from './fermi.js';
+import { named, nodeWords } from './names.js';
 
 // the worst of each kind and record over several states' cautions (branch's points)
 export function worstCautions(lists) {
   const best = new Map();
   for (const list of lists) for (const c of list) {
-    const key = `${c.kind}|${c.record}|${c.species ?? ''}`, prev = best.get(key);
+    const key = `${c.code}|${c.record}|${c.species ?? ''}|${c.side ?? ''}`, prev = best.get(key);
     if (!prev || c.severity > prev.severity) best.set(key, c);
   }
   return [...best.values()];
@@ -232,8 +242,8 @@ export function cautions(model, u, uLo, Vhat) {
   for (const { st, ratio } of deg.values()) {
     const g = st.box, reg = regions[grid.nodeRegion[g]], name = species[st.species].name;
     out.push({
-      kind: 'degenerate', record: st.record, node: g, x: grid.x[g], species: name, ratio, severity: ratio,
-      text: `${reg.name}: ${name} reaches ${ratio.toPrecision(3)} of its cRef (the band's effective density of states) at x = ${grid.x[g].toExponential(4)} m under Boltzmann statistics, past ${DEGENERATE}, where they no longer hold (at that level Boltzmann's concentration is ${(ratio / fermiHalf(Math.log(ratio))).toPrecision(3)} times Fermi–Dirac's): give the material Fermi–Dirac statistics for its ${name}, or ask whether this state is physical`,
+      code: 'statistics.degenerate', where: nodeWords(model.spec, g), record: st.record, node: g, x: grid.x[g], species: name, ratio, severity: ratio,
+      message: `region:${grid.nodeRegion[g]}: ${name} reaches ${ratio.toPrecision(3)} of its cRef (the band's effective density of states) at x = ${grid.x[g].toExponential(4)} m under Boltzmann statistics, past ${DEGENERATE}, where they no longer hold (at that level Boltzmann's concentration is ${(ratio / fermiHalf(Math.log(ratio))).toPrecision(3)} times Fermi–Dirac's): give the material Fermi–Dirac statistics for its ${name}, or ask whether this state is physical`,
     });
   }
   for (const d of dhStores(model)) {
@@ -246,8 +256,51 @@ export function cautions(model, u, uLo, Vhat) {
   }
   for (const { d, at } of worst.values()) {
     out.push({
-      kind: 'debye-huckel', record: d.st.record, node: d.st.box, x: model.spec.grid.x[d.st.box], lnGamma: at.lnGamma, kappaA: at.kappaA, ionic: at.ionic, severity: Math.max(at.lnGamma, at.kappaA),
-      text: `${where(model, d)}: Debye–Hückel past its range at an ionic strength of ${(at.ionic / 1000).toPrecision(4)} M (the worst node of its model): |ln γ| up to ${at.lnGamma.toPrecision(3)} and κa ${at.kappaA.toPrecision(3)}, where the law asks both ≤ 1 (a first-order theory, its cloud outside a: conditions.js). The state solves the law, but the law no longer describes the solution`,
+      code: 'statistics.debye-huckel', where: nodeWords(model.spec, d.st.box), record: d.st.record, node: d.st.box, x: model.spec.grid.x[d.st.box], lnGamma: at.lnGamma, kappaA: at.kappaA, ionic: at.ionic, severity: Math.max(at.lnGamma, at.kappaA),
+      message: `${where(model, d)}: Debye–Hückel past its range at an ionic strength of ${(at.ionic / 1000).toPrecision(4)} M (the worst node of its model): |ln γ| up to ${at.lnGamma.toPrecision(3)} and κa ${at.kappaA.toPrecision(3)}, where the law asks both ≤ 1 (a first-order theory, its cloud outside a: conditions.js). The state solves the law, but the law no longer describes the solution`,
+    });
+  }
+  for (const w of unresolved(model, u, uLo, Vhat)) out.push(w);
+  // (in the definition's names, as every verb's are: names.js)
+  for (const w of out) { w.message = named(model.spec, w.message); w.where = named(model.spec, w.where); }
+  return out;
+}
+
+// each face side whose medium screens on the grid: its edge node, edge cell and the species stores
+// there (per model, once)
+const sideCache = new WeakMap();
+function screeningSides(model) {
+  if (!sideCache.has(model)) {
+    const { spec, layout: L } = model, { grid } = spec, sides = [];
+    spec.faces.forEach((fc, f) => {
+      if (fc.structure !== 'conductor' && fc.structure !== 'capacitive') return;
+      const metal = fc.structure === 'conductor' ? (fc.planes[0].name === 'metal' ? 'left' : 'right') : null;
+      for (const side of ['left', 'right']) {
+        if (side === metal) continue;
+        const E = side === 'right' ? grid.regionStart[f + 1] : grid.regionEnd[f], mat = spec.materials[spec.regions[grid.nodeRegion[E]].material];
+        const stores = L.stores.filter((st) => st.of === 'species' && !st.isotherm && st.box === E && st.measure > 0 && st.charge !== 0);
+        if (mat.epsr > 0 && stores.length) sides.push({ face: f, name: fc.name, side, E, epsr: mat.epsr, edgeCell: grid.segLength[side === 'right' ? E : E - 1], stores });
+      }
+    });
+    sideCache.set(model, sides.length ? { sides, ws: null } : null);
+  }
+  return sideCache.get(model);
+}
+
+function unresolved(model, u, uLo, Vhat) {
+  const at = screeningSides(model);
+  if (!at) return [];
+  at.ws ??= workspace(model);
+  evaluate(model, u, uLo, Vhat, at.ws);
+  const out = [];
+  for (const { face, name, side, E, epsr, edgeCell, stores } of at.sides) {
+    let s2 = 0;
+    for (const st of stores) s2 += st.charge * st.charge * (at.ws.amount[st.index] / st.measure);
+    const debye = s2 > 0 ? Math.sqrt((epsr * EPS0 * model.RT) / (FARADAY * FARADAY * s2)) : NaN, resolution = edgeCell / debye;
+    if (!(resolution > 1)) continue;
+    out.push({
+      code: 'grid.debye', where: `face:${face}, on its ${side} side`, face: name, side, node: E, x: model.spec.grid.x[E], edgeCell, debye, resolution, severity: resolution,
+      message: `face:${face}: on its ${side} side the edge cell, ${edgeCell.toPrecision(3)} m, is ${resolution.toPrecision(3)} times the local Debye length (${debye.toPrecision(3)} m), so the grid doesn't resolve the layer there, and what reads it carries the grid's error (a reaction current at a charged face up to about 0.8·resolution² in the cases measured; an axon's Hopf 5.9% off at 4.2): give the region a finer hmin there`,
     });
   }
   return out;

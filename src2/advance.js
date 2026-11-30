@@ -1,5 +1,6 @@
 // advance(model, state, drive, options) integrates to t1 and returns {ok, state, diagnostics,
-// warnings?} (warnings: what the model can't describe at its final state, conditions.js cautions)
+// warnings} (warnings, { code, message, where? }: what the model can't describe at its final state,
+// conditions.js cautions; steps on errorScale 'change''s floor; a cold start's conserved amounts)
 // or {ok: false, reason, diagnostics}. A null state is projected at t0, except where a terminal holds
 // a current: there a null state is the device at rest, the steady state (solve's) with every such
 // terminal open (I = 0) and the others at their drive at t0, and the current at t0 steps on as a
@@ -78,6 +79,19 @@
 // Gauss is projected at fixed independent particle inventories before integrating. The
 // impulse is returned separately in state.impulses (C/m², positive into the device).
 //
+// options.record, { every: Δt } or { at: [t, …] } (times on the state's clock, t0 < t ≤ t1), asks a
+// trace: result.trace = { t, terminals: { name: { V, current, passed } }, impulses }, at each time.
+// Each is landed on within the one call, the step that would cross it cut to end there (and one
+// less than two steps away reached in two even steps); no breakpoint: the BDF2 history and the step
+// control carry on through it, a cut step's successor the step the control had proposed. V is the
+// drive's at a terminal held at a voltage, else its unknown; current the accepted step's (as the
+// state's terminals); passed the charge it has passed into the device since the call began (C/m²),
+// the trapezoid of the step-end currents over each step (the first after the start or a jump the
+// step's own current, where the start's isn't known) and each jump's impulse whole. A time within
+// a few ulps of a breakpoint is that breakpoint, reported at it; one at a jump is its left side.
+// (Recording by chunks restarted the step at every call: the Stage 3 draft's Fe CV took 40,598
+// steps for a point a millivolt, recorded here in 1,708, against 1,145 unrecorded.)
+//
 // Past a fold at a held current, where the step underflows with that terminal's V running away one
 // way without slowing and solve from the last state finds no steady state, the reason says that its
 // V diverges (a relabelling, never a refusal of its own).
@@ -88,6 +102,7 @@
 // terminal currents are (solution() reports them as faces). It owns its buffers and one previous sample at most. It is structured-cloneable
 // and can be passed back for BDF2 history. No state is returned on failure. A zero-length call
 // initializes and qualifies the state without advancing. Each interval owns its work arrays.
+import { told, namedError } from './names.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
 import { ladders } from './ladders.js';
 import { addToState } from './kernels/state.js';
@@ -101,6 +116,7 @@ import { stateFacts } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { solve } from './steady.js';
+import { solution } from './readout.js';
 
 const OPTIONS = {
   method: 'bdf2', rtol: 1e-3, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10, errorScale: 'amount', errorControl: 'global',
@@ -172,6 +188,34 @@ function bdf2Ratio(h, last, end, time) {
   return h <= 2 * last + Math.min(uncertainty, last / 8);
 }
 
+// The times options.record asks a trace at: { every: Δt } (t0 + kΔt for k = 1, 2, … to t1, t1 itself
+// where the last falls within rounding of it) or { at: [t, …] } (each in (t0, t1], sorted, each once).
+// → null (no trace), the times, or a reason. (A cap of 1e7 times: each holds a sample per terminal.)
+function recordTimes(record, t0, t1) {
+  if (record === undefined) return null;
+  if (record === null || typeof record !== 'object' || Array.isArray(record)) return 'record must be { every: Δt } or { at: [t, …] } (times on the state\'s clock, s)';
+  const keys = Object.keys(record);
+  if (keys.length !== 1 || !['every', 'at'].includes(keys[0])) return `record takes one of every (a spacing, s) or at (a list of times, s), got ${keys.map((k) => JSON.stringify(k)).join(', ') || 'nothing'}`;
+  let times;
+  if (record.every !== undefined) {
+    const dt = record.every;
+    if (!(typeof dt === 'number' && Number.isFinite(dt) && dt > 0)) return `record.every must be a positive spacing in s, got ${dt}`;
+    const n = Math.floor((t1 - t0) / dt + 1e-9);
+    if (n > 1e7) return `record.every: ${n} times from t0 to t1 (at most 1e7)`;
+    times = [];
+    for (let k = 1; k <= n; k++) {
+      const t = t0 + k * dt;
+      times.push(t > t1 || Math.abs(t - t1) <= 4 * Number.EPSILON * Math.max(Math.abs(t1), Math.abs(t0)) * k ? t1 : t);
+    }
+  } else {
+    if (!(Array.isArray(record.at) || ArrayBuffer.isView(record.at))) return 'record.at must be a list of times (s, on the state\'s clock)';
+    if (record.at.length > 1e7) return `record.at: ${record.at.length} times (at most 1e7)`;
+    for (const t of record.at) if (!(typeof t === 'number' && t > t0 && t <= t1)) return `record.at: each time is after the call's start and no later than its end (${t0} < t ≤ ${t1} s), got ${t}`;
+    times = [...new Set(record.at)].sort((a, b) => a - b);
+  }
+  return times;
+}
+
 // A cold start (state null) and a jump are each projected in one Newton solve, with no
 // continuation; where it can't, the refusal says what reaches the same drive: steady's policy, or
 // a ramp (a breakpoint at its end) through ordinary steps.
@@ -184,17 +228,25 @@ const STEPS_HINT = {
 };
 const JUMP_HINT = ' (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)';
 
-// (the call's step equation leases its model's symbolic part, step-equation.js: released however the
-// call returns)
-export function advance(model, state, drive = {}, options = {}) {
+// (its refusals, warnings and throws in the definition's names: names.js; and the call's step
+// equation leases its model's symbolic part, step-equation.js, released however the call returns)
+export function advance(model, state, drive, options) {
+  try {
+    return told(model?.spec, advanceLeased(model, state, drive, options));
+  } catch (error) {
+    throw namedError(model?.spec, error);
+  }
+}
+function advanceLeased(model, state, drive, options) {
   const leases = [];
   try {
-    return advanceCall(model, state, drive, options, leases);
+    return advanceRun(model, state, drive, options, leases);
   } finally {
     for (const eqn of leases) eqn.release();
   }
 }
-function advanceCall(model, state, drive, options, leases) {
+
+function advanceRun(model, state, drive = {}, options = {}, leases) {
   const opts = { ...OPTIONS, t0: state?.time ?? 0, ...options };
   const { t0, t1, method } = opts, fixed = opts.step !== undefined;
   const diagnostics = {
@@ -217,6 +269,12 @@ function advanceCall(model, state, drive, options, leases) {
     return fail('breakpoints must be an array of finite times');
   }
   const edges = [...new Set(opts.breakpoints ?? [])].filter((t) => t >= t0 && t <= t1).sort((a, b) => a - b);
+  // the times a trace lands on (recordTimes): each step ending past the next is cut to end on it
+  const recorded = recordTimes(opts.record, t0, t1);
+  if (typeof recorded === 'string') return fail(recorded);
+  // (a record time within a few ulps of a breakpoint is that breakpoint: 600 × 0.01 s and a sweep's
+  // turn at 12/2 s differ in the last bit, and the sliver step between them underflowed)
+  if (recorded) for (let k = 0; k < recorded.length; k++) for (const e of edges) if (Math.abs(recorded[k] - e) <= 64 * Number.EPSILON * Math.abs(e)) recorded[k] = e;
   // a null start where a terminal holds a current: the device at rest, those terminals open; but
   // where a region's c0 is a profile (a table or a function of x: a prepared composition), the null
   // state is its seeds, projected as at a held voltage, with each terminal whose V is an unknown (a
@@ -383,6 +441,10 @@ function advanceCall(model, state, drive, options, leases) {
     }
     if (!(Math.abs(net) <= opts.balanceTol * gross + roundoff + Number.MIN_VALUE)) return 'the jump charges do not balance';
     impulses.push({ time, terminals });
+    if (recorded) {
+      for (let k = 0; k < nextV.length; k++) trace.passedNow[k] += terminals[model.terminals[k].name].charge;
+      trace.havePrev = false; // (the current after a jump is the next step's)
+    }
     const spare = old;
     old = candidate; candidate = spare;
     dtLast = 0;
@@ -465,6 +527,42 @@ function advanceCall(model, state, drive, options, leases) {
     return 2 * error;
   }
 
+  // The trace (options.record): at each record time, each terminal's V (the drive's where held at a
+  // voltage, else its unknown), its current (the accepted step's, as the state's terminals report
+  // it) and passed, the charge it has passed into the device since the call began (C/m²): the
+  // trapezoid of the step-end currents over each step (the first step after the start or a jump, the
+  // step's own current where the start's isn't known), and each jump's impulse whole.
+  const nt = nextV.length;
+  const trace = recorded && {
+    next: 0, t: [], V: model.terminals.map(() => []), current: model.terminals.map(() => []), passed: model.terminals.map(() => []),
+    passedNow: new Float64Array(nt), prev: new Float64Array(nt), havePrev: false,
+  };
+  if (trace && state?.terminals && state.status === 'stepped' && !switched) {
+    model.terminals.forEach((t, k) => { trace.prev[k] = state.terminals[t.name]?.current ?? NaN; });
+    trace.havePrev = trace.prev.every(Number.isFinite);
+  } else if (trace && state?.status === 'steady' && !switched) {
+    const sol = solution(model, { ...state, driveSample: old.V });
+    model.terminals.forEach((t, k) => { trace.prev[k] = sol.terminals[t.name].current; });
+    trace.havePrev = trace.prev.every(Number.isFinite);
+  }
+  function record(h) {
+    for (let k = 0; k < nt; k++) {
+      trace.passedNow[k] += h * ((trace.havePrev ? trace.prev[k] : coarseI[k]) + coarseI[k]) / 2;
+      trace.prev[k] = coarseI[k];
+    }
+    trace.havePrev = true;
+    // (each record time this step ended on: one, or an edge's or t1's that is also a record time)
+    // (and one within a few ulps past it, which no step could end on: the same instant)
+    while (trace.next < recorded.length && recorded[trace.next] <= time + 64 * Number.EPSILON * Math.abs(time)) {
+      trace.t.push(recorded[trace.next++]);
+      for (let k = 0; k < nt; k++) {
+        trace.V[k].push((L.terminalSlot[k] >= 0 ? old.u[L.terminalSlot[k]] + old.uLo[L.terminalSlot[k]] : old.V[k]) * model.VT);
+        trace.current[k].push(coarseI[k]);
+        trace.passed[k].push(trace.passedNow[k]);
+      }
+    }
+  }
+
   let edge = edges[0] === t0 ? 1 : 0, atBreakpoint = edges[0] === t0 || !!state?.atBreakpoint;
   // The step arithmetic runs on the offset tau from the segment's origin (t0, then each edge,
   // exactly), so the clock resolves steps relative to tau, not to t: a jump's femtosecond
@@ -535,7 +633,10 @@ function advanceCall(model, state, drive, options, leases) {
   }
   for (let attempts = 0; time < t1; attempts++) {
     if (attempts >= opts.maxAttempts) return stepFail(`step budget exhausted at t=${time}${lastRejection()}`);
-    const limitAbs = edges[edge] ?? t1, limit = limitAbs - origin;
+    // (a record time before the next edge or t1 is a landing: the step ends on it, as on an edge,
+    // but it is no breakpoint: the history and the step control carry on through it)
+    const edgeAbs = edges[edge] ?? t1, landing = recorded !== null && trace.next < recorded.length && recorded[trace.next] < edgeAbs;
+    const limitAbs = landing ? recorded[trace.next] : edgeAbs, limit = limitAbs - origin;
     if (switched) {
       try {
         const reason = projectJump();
@@ -546,7 +647,11 @@ function advanceCall(model, state, drive, options, leases) {
         return fail(`the voltage jump at t=${time}: ${error.message}${JUMP_HINT}`);
       }
     }
-    const proposal = fixed ? segmentStart + stepIndex * step : tau + step;
+    // (approaching a record time less than two steps away, two even steps reach it, not a step and a
+    // sliver: the sliver's ratio to the step after it passed BDF2's bound of 2, and that step fell
+    // back to BE and was rejected, 423 times in the Fe CV recorded every mV, against 11 unrecorded)
+    const gap = limit - tau, even = landing && !fixed && gap > step && gap < 2 * step;
+    const proposal = fixed ? segmentStart + stepIndex * step : even ? tau + gap / 2 : tau + step, intended = step;
     // limit carries the rounding of limitAbs − origin, so a step that ends within it ends there.
     const rounding = 4 * Number.EPSILON * Math.max(Math.abs(limitAbs), Math.abs(origin), Math.abs(tau));
     const endTau = proposal >= limit - rounding ? limit : proposal;
@@ -613,7 +718,10 @@ function advanceCall(model, state, drive, options, leases) {
     tau = endTau;
     atBreakpoint = hitEdge;
     switched = false;
-    stepIndex++;
+    // (a fixed step cut short to land on a record time keeps its grid: the next ends on it again)
+    const landed = landing && endTau === limit;
+    if (!(fixed && landed && endTau !== proposal)) stepIndex++;
+    if (recorded) record(h);
     if (hitEdge) {
       edge++;
       stepIndex = 1;
@@ -638,6 +746,9 @@ function advanceCall(model, state, drive, options, leases) {
       // Target the interior of the error limit so small changes in the next defect
       // do not repeatedly send an otherwise smooth trajectory through rejection.
       step = Math.min(maxStep, Math.max(opts.minStep, h * Math.max(0.5, Math.min(2, 0.75 * ratio))));
+      // (a step cut short to land on a record time, or to reach it evenly, says nothing against the step it was cut from:
+      // where its error asks for no smaller step, the next is the one the control had proposed)
+      if ((landed || even) && h < intended && 0.75 * ratio >= 1) step = Math.max(step, Math.min(maxStep, intended));
     }
   }
 
@@ -656,9 +767,19 @@ function advanceCall(model, state, drive, options, leases) {
     for (let s = 0; s < w.length; s++) if (w[s]) addTerm(two, w[s], amounts[s], 0);
     return two[0] + two[1];
   });
-  const warnings = cautions(model, old.u, old.uLo, old.V); // (its final state's: conditions.js)
+  // (its final state's: conditions.js; steps whose accuracy was the step Newton's floor, not rtol's;
+  // a cold start's conserved amounts, the definition's)
+  const warnings = cautions(model, old.u, old.uLo, old.V);
+  if (diagnostics.changeFloor) warnings.push({ code: 'advance.change-floor', steps: diagnostics.changeFloor, message: `${diagnostics.changeFloor} of its ${diagnostics.accepted} steps had their amounts' error set by the step Newton's resolution (64·levelTol of each amount), not by rtol of their change (errorScale 'change'): the accuracy there is that floor's` });
+  const sealed = cold ? model.drive().conserved.length : 0;
+  if (sealed) warnings.push({ code: 'cold.sealed', count: sealed, message: `a cold start: ${sealed === 1 ? 'one conserved amount' : `${sealed} conserved amounts`} (a stretch nothing feeds, or a terminal's charge under a held current) ${sealed === 1 ? 'is' : 'are'} the definition's (each region's c0; a terminal uncharged), not any state's: start from a state to keep its own` });
   return {
-    ok: true, diagnostics, ...(warnings.length && { warnings }),
+    ok: true, diagnostics, warnings,
+    ...(trace && { trace: {
+      t: trace.t,
+      terminals: Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: trace.V[k], current: trace.current[k], passed: trace.passed[k] }])),
+      impulses: impulses.map((p) => ({ time: p.time, terminals: p.terminals })),
+    } }),
     state: {
       modelKey: model.key, u: old.u, uLo: old.uLo, time, controls, driveSample: old.V, targets,
       atBreakpoint, status: accepted ? 'stepped' : state?.status ?? 'initial',
