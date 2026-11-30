@@ -7,11 +7,13 @@
 // rows (adopt) rather than measuring the same point again: the state a re-measure would leave, bit
 // for bit (43% of the CV's assemblies were such repeats). The equation's own work arrays are left as
 // the trial's residual wrote them, which is the residual at x.
-// A point that passes its rows after a full step is confirmed by the chord correction, the last
-// factor's, where that is below 1e-3 of stepTol and a quarter of the step before it; the state then
-// differs from a fresh factor's by what the two corrections differ by, at most about the chord's own
-// size, a thousandth of stepTol (a third of advance's factorizations go). opts.chordFinish: false
-// factors every point instead.
+// opts.chordFinish: true (off by default) confirms a point that passes its rows after a full step by
+// the chord correction, the last factor's, where that is below 1e-3 of stepTol and a quarter of the
+// step before it, instead of a new factorization (a third of advance's factorizations). It isn't
+// safe in general, so it is asked for: where the Jacobian moved a lot since the factor (the Fe cell
+// held past its fold, its diffuse layers past their e^600 cap at −97 V) the chord read 1e-12 where a
+// fresh factor said the point wasn't converged, and the run went on to −163 V at t = 0.3 s instead of
+// stalling at 0.2155 s and saying V diverges; no test on the chord itself sees a Jacobian that moved.
 import { countFactor } from './ladders.js';
 import { evaluate, workspace, EVALUATED } from './assemble.js';
 import { addToState } from './kernels/state.js';
@@ -121,7 +123,7 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
       // ~stepTol off, against the quadratic finish's ~0, and the consistency harness's decay, from
       // a 1e-7 kick at stepTol 1e-13, read 3.0e-4 off where Newton's read 2e-5. At 1e-3 of stepTol
       // that is a thousandth of stepTol at worst, and the harness reads Newton's to the bit.)
-      if (chord && previous <= 1 && opts.chordFinish !== false) {
+      if (chord && previous <= 1 && opts.chordFinish === true) {
         let ok = false;
         try {
           ok = chord.solve(rhs, delta, solveOptions).ok;

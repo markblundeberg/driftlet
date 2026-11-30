@@ -6,7 +6,7 @@
 //   - a diffuse layer kept in its ring is the quadrature's value exactly, and −0 is its own key;
 //   - leased plans (the step equation's symbolic part, steady's plans) give the bits fresh ones
 //     give, released after a refusal, and a call nested in another on the same model makes its own;
-//   - the chord finish moves a state by far less than stepTol, and chordFinish: false is the old path.
+//   - the chord finish (asked for with chordFinish: true) moves a state by far less than stepTol.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
@@ -128,12 +128,12 @@ test('leased plans give the bits fresh ones give: advance and solve again on one
   assert.ok(same(nestedSolve.state.u, s3.state.u), 'the nested solve');
 });
 
-test('the chord finish: a third fewer factorizations, the state within 1e-9 RT, and chordFinish: false the old path', () => {
+test('the chord finish, asked for: a third fewer factorizations, the state within 1e-9 RT; off by default', () => {
   // (bench2's devices and steps: the diode's left contact, the salt cell's right)
   for (const [def, drive] of [[fx.diode({ Va: 0.3 }), { V: { left: 0.32 } }], [fx.salt({ V: 0.1 }), { V: { right: 0.11 } }]]) {
     const m = compile(def), s = solve(m, null, {}).state;
-    const chord = advance(m, { ...s, time: 0 }, drive, { t1: 1e-7 });
-    const plain = advance(m, { ...s, time: 0 }, drive, { t1: 1e-7, chordFinish: false });
+    const chord = advance(m, { ...s, time: 0 }, drive, { t1: 1e-7, chordFinish: true });
+    const plain = advance(m, { ...s, time: 0 }, drive, { t1: 1e-7 });
     assert.ok(chord.ok && plain.ok);
     assert.ok(chord.diagnostics.chordFinishes > 0 && plain.diagnostics.chordFinishes === undefined);
     assert.ok(chord.diagnostics.factorizations < 0.8 * plain.diagnostics.factorizations);
