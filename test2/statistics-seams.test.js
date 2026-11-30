@@ -13,6 +13,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
+import { advance } from '../src2/advance.js';
+import { branch } from '../src2/branch.js';
+import { solution } from '../src2/readout.js';
+import * as K from '../src2/conditions.js'; // (a namespace, as S)
 import { semiconductor } from '../src2/data.js';
 import { evaluate, workspace } from '../src2/assemble.js';
 import * as P from '../src2/probe.js';
@@ -22,7 +26,7 @@ import { thinCell, metal, held } from './electrode-fixtures.js';
 import { saltCell } from './diffuse-fixtures.js';
 import { SliceError } from '../src2/compile.js';
 import { pore } from './port-fixtures.js';
-import { FARADAY as F, GAS_CONSTANT, AVOGADRO } from '../src2/constants.js';
+import { FARADAY as F, GAS_CONSTANT, AVOGADRO, EPS0 } from '../src2/constants.js';
 
 const none = (v, what) => assert.ok(v.length === 0, `${what}: ${v.length} findings, e.g. ${JSON.stringify(v.slice(0, 3))}`);
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8').trim().split('\n').map(JSON.parse);
@@ -195,3 +199,56 @@ test('an analytic diffuse layer beside ions under a statistics model is refused 
   assert.ok(compile(electrode(lattice, 78.3)) && compile(electrode(dh, 78.3)));
   assert.ok(compile(electrode(null)) && compile(saltCell()));
 });
+
+// A 1:1 salt under Debye–Hückel (ε_r 78.3, 25 °C), Cl⁻-reversible at both ends, Na⁺ blocked at the right:
+// a held voltage piles the salt up there (2.0/review-stats finding 4's cell, x/dh_drivers.mjs)
+function dhCell(a, c0, { L = 1e-5 } = {}) {
+  const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / F, Q = (F * F) / (78.3 * EPS0 * RT), lB = Q / (4 * Math.PI * AVOGADRO);
+  const lng = (c) => { const k = Math.sqrt(2 * Q * c); return (-lB * k) / (2 * (1 + k * a)); };
+  return compile({
+    T, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],
+    materials: { w: { epsr: 0, species: { 'Na+': { D: 1.334e-9, mu0: 0 }, 'Cl-': { D: 2.032e-9, mu0: 0 } }, statistics: [{ type: 'debye-huckel', species: ['Na+', 'Cl-'], epsr: 78.3, a }] } },
+    regions: [{ material: 'w', length: L, c0: { 'Na+': c0, 'Cl-': c0 }, grid: { hmin: L / 200, hmax: L / 50 } }],
+    contacts: {
+      left: { terminal: 'Cl-', phi: 'bulk', V: 0, species: { 'Na+': { type: 'equilibrium', offset: 2 * VT * (Math.log(c0 / 1000) + lng(c0)) }, 'Cl-': { type: 'equilibrium', offset: 0 } } },
+      right: { terminal: 'Cl-', phi: 'bulk', V: 0, species: { 'Na+': 'blocked', 'Cl-': { type: 'equilibrium', offset: 0 } } },
+    },
+  });
+}
+
+test('Debye–Hückel\'s range and fold: a state past |ln γ| ≤ 1 or κa ≤ 1 comes back with a warning from solve, branch, advance and solution(), a state past the fold is refused by name (conditions.js, as statistics.js\'s contract says), and the drivers name the fold where they crossed it mid-run', () => {
+  // (2.0/review-stats finding 4: a 3 M salt polarised to 184 M came back plainly ok; the limiting
+  // law's fold, crossed mid-run, read as "a rate or an amount overflows")
+  const Q = (F * F) / (78.3 * EPS0 * GAS_CONSTANT * 298.15), lB = Q / (4 * Math.PI * AVOGADRO);
+  const m = dhCell(4e-10, 3000), s0 = solve(m, null), s1 = solve(m, s0.state, { V: { right: -0.2 } });
+  assert.ok(s0.ok && s1.ok, `${s0.reason} ${s1.reason}`);
+  const w = s1.warnings?.find((x) => x.kind === 'debye-huckel');
+  // (the right end's c from its store, and κa and |ln γ| from it by the closed form: a check apart from dhState)
+  const st = m.layout.stores.find((x) => x.id === `amount@${w?.node}:0`), c = solution(m, s1.state).workspace.amount[st.index] / st.measure, k = Math.sqrt(2 * Q * c);
+  assert.ok(w && Math.abs(w.ionic / c - 1) < 1e-12 && Math.abs(w.kappaA / (k * 4e-10) - 1) < 1e-12 && Math.abs(w.lnGamma / ((lB * k) / (2 * (1 + k * 4e-10))) - 1) < 1e-12 && c > 1.8e5,
+    `solve's warning ${JSON.stringify(w)}, c ${c}`);
+  assert.match(w.text, /Debye–Hückel past its range at an ionic strength of 184\.\d M/);
+  assert.ok(solution(m, s1.state).warnings.some((x) => x.kind === 'debye-huckel'), 'solution()');
+  assert.ok(branch(m, s0.state, { terminal: 'right', to: -0.2 }).warnings?.some((x) => x.kind === 'debye-huckel' && x.ionic > 1.8e5), 'branch');
+  assert.ok(advance(m, s0.state, { V: { right: -0.2 } }, { t1: 1 }).warnings?.some((x) => x.kind === 'debye-huckel' && x.ionic > 1.8e5), 'advance');
+  // the null: 100 mM at rest, both bounds well inside (κa 0.42, |ln γ| 0.25); and the bounds' own edges
+  const r = solve(dhCell(4e-10, 100), null);
+  assert.ok(r.ok && !r.warnings, JSON.stringify(r.warnings));
+  for (const [c0, warns] of [[560, false], [600, true]]) { // (κa = 1 at 577 mol/m³ for a = 4 Å)
+    const q = solve(dhCell(4e-10, c0), null);
+    assert.equal(!!q.warnings?.length, warns, `${c0} mol/m³: ${JSON.stringify(q.warnings)}`);
+  }
+  // the fold, a = 0, as a refusal at a state built past it (admissible) and named by each driver crossing it
+  const f = dhCell(0, 1000), rest = solve(f, null), u = Float64Array.from(rest.state.u), g = 30, fold = Math.log(8 / (Q * lB * lB * 1000)) - 2;
+  const phiHat = u[f.layout.slotOf.get(`phi@${g}`)];
+  u[f.layout.slotOf.get(`eta@${g}:0`)] = fold + 0.05 + phiHat; // (η = ζ + zφ̂, μ° = 0: both ions 0.05 past the fold)
+  u[f.layout.slotOf.get(`eta@${g}:1`)] = fold + 0.05 - phiHat;
+  assert.match(K.admissible(f, u, rest.state.uLo, rest.state.driveSample) ?? '', /amount@30:0 .* is past Debye–Hückel's fold/);
+  assert.equal(K.admissible(f, rest.state.u, rest.state.uLo, rest.state.driveSample), null, 'the rest state, inside the fold');
+  const fold1 = /past Debye–Hückel's fold/;
+  const sv = solve(f, rest.state, { V: { right: -0.2 } }), bv = branch(f, rest.state, { terminal: 'right', to: -0.2 }), av = advance(f, rest.state, { V: { right: -0.2 } }, { t1: 1 });
+  assert.ok(!sv.ok && fold1.test(sv.reason), `solve: ${sv.reason}`);
+  assert.ok(fold1.test(bv.events.at(-1).why), `branch: ${bv.events.at(-1).why}`);
+  assert.ok(!av.ok && fold1.test(av.reason), `advance: ${av.reason}`);
+});
+

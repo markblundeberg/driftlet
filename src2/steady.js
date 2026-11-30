@@ -89,7 +89,7 @@
 // unbounded where its finish is. A state from another model is refused. The returned state owns
 // its buffers, retains the supplied state's time, and carries errorBound where it's promised.
 // A steady solve starts a fresh transient history.
-import { admissible } from './conditions.js';
+import { admissible, overflowReason, cautions } from './conditions.js';
 import { compileOperator } from './operator.js';
 import { evaluate, workspace, EVALUATED } from './assemble.js';
 import { addToState } from './kernels/state.js';
@@ -778,7 +778,7 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
     return big;
   };
   let stalled = 0, previousSize;
-  if (!finite(ws)) return { ok: false, reason: 'the starting state overflows a rate or an amount', diagnostics };
+  if (!finite(ws)) return { ok: false, reason: overflowReason(model, u, uLo, Vhat, 'the starting state overflows a rate or an amount'), diagnostics };
   let m = measure(model, ws, laws, targets, replaced, opts);
 
   for (let it = 0; ; it++) {
@@ -893,7 +893,7 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
       if (theta <= bar && bar < 1) { accepted = true; break; }
     }
     if (!accepted && !finite(trial)) { // (the smallest step tried, the state kept below)
-      return { ok: false, reason: `every damped step at iteration ${it} overflows a rate or an amount (down to ${(lambda * 2).toExponential(1)} of the full one)`, diagnostics };
+      return { ok: false, reason: overflowReason(model, tu, tuLo, Vhat, `every damped step at iteration ${it} overflows a rate or an amount (down to ${(lambda * 2).toExponential(1)} of the full one)`), diagnostics };
     }
     if (!accepted) {
       lambda *= 2; // the smallest step tried: a run of these ends below with a reason
@@ -913,7 +913,8 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
   }
 }
 
-/** A steady state at the controls: from `state`, or cold; converged, or a reason. */
+/** A steady state at the controls: from `state`, or cold; converged, or a reason. A converged state
+ * the model can't describe (Debye–Hückel past its range: conditions.js cautions) also carries warnings, [{ kind, text, … }]. */
 export function solve(model, state, controls = {}, options = {}) {
   const bad = controlsProblem(model, controls);
   if (bad) return { ok: false, reason: bad, diagnostics: {} };
@@ -932,7 +933,11 @@ export function solve(model, state, controls = {}, options = {}) {
   const out = options.identities === false ? result : bounded(model, result, controls, options);
   // (a diffuse layer's isotherm, below its mesh condition, is no passive store: conditions.js)
   const why = out.ok && admissible(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {}));
-  return why ? { ok: false, reason: why, diagnostics: out.diagnostics } : out;
+  if (why) return { ok: false, reason: why, diagnostics: out.diagnostics };
+  // (the state solves the model, but the model may not describe it: Debye–Hückel past its range;
+  // said, never refused: conditions.js cautions)
+  const warnings = out.ok ? cautions(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {})) : [];
+  return warnings.length ? { ...out, warnings } : out;
 }
 
 // The finish's verdict (finishUnbounded): where it doesn't bound the distance, Newton again from

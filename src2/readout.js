@@ -54,12 +54,15 @@
 // its window's ions' capacitance, the largest over its nodes, at its most dilute; D·aC/κ at equal D
 // and zero charge, falling as a charge draws ions in). The Donnan pore is de Levie's line while
 // β ≪ 1 and leaves it as β nears 1 (high a, low salt).
+// warnings, what the model solves but can't describe at the state (conditions.js cautions), each model's
+// worst node: { kind: 'debye-huckel', record, node, x, lnGamma, kappaA, ionic (mol/m³), severity, text }
+// past |ln γ| ≤ 1 or κa ≤ 1. Indicators: nothing refuses.
 import { FARADAY, EPS0 } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
 import { tieReadback, sharedEntries } from './ties.js';
 import { butlerVolmerDrawn, drawReport } from './draw.js';
-import { layerReach } from './conditions.js';
+import { layerReach, cautions } from './conditions.js';
 import { transportMatrix } from './stefan.js';
 
 export function solution(model, state) {
@@ -224,7 +227,7 @@ export function solution(model, state) {
   });
   return {
     x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces, electrodes, resolution, neutralBulk, ports, electrolytes,
-    layers: layerReach(model, state.u, state.uLo, Vhat),
+    layers: layerReach(model, state.u, state.uLo, Vhat), warnings: cautions(model, state.u, state.uLo, Vhat),
     amounts: stateFacts(L, model.facts, ws).amounts.slice(0, model.facts.ns), workspace: ws,
   };
 }

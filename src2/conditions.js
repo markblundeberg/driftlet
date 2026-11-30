@@ -18,12 +18,45 @@
 // ions (the review's low-salt cell at 3e-5 A/m²: its NaCl from 1 to 0.09 mol/m³ by 5000 s), and
 // both refusals name the edge's ions.
 //
+// And Debye–Hückel's (statistics.js): its dilute branch folds where Δ = 2κ − Q f′ Σ z⁴c reaches 0, and
+// past the fold a level has no composition on it. A state is refused within DH_MARGIN of the fold
+// (dhMargin = Δ/2κ, 1 dilute, 0 at the fold: K's added term goes as 1/Δ, so 1e-6 of it leaves Δ ten
+// digits above its own rounding), naming the fold, its node and the ionic strength; and a driver
+// whose step overflows names the fold too when that is what it crossed (overflowReason), where it
+// said "a rate or an amount overflows".
+// Short of the fold, the law can still be past where it means anything. DH is first order in the
+// ions' interaction (the linearised Poisson–Boltzmann of a point ion with its cloud outside a), so
+// it describes a state while (i) every ion's |ln γ| ≤ 1, the correction a perturbation of the ideal
+// rather than its equal, and (ii) κa ≤ 1, the Debye length no shorter than the closest approach the
+// cloud is placed outside of. A z:z salt's fold has |ln γ| = 2(1 + κa) ≥ 2 (Δ = 0 at z²ℓ_Bκ =
+// 4(1 + κa)²), so (i) fires before any z:z fold. (These bound meaning, not accuracy: the textbooks
+// put the extended law's accuracy near 0.1 M and the limiting law's near 1e-3 M, from memory; a 1:1
+// salt at a = 4 Å in water reaches κa = 1 at 0.58 M, and the limiting law |ln γ| = 1 at 0.72 M.)
+// cautions reports each model's worst node past either, never refuses.
+//
 // admissible(model, u, uLo, Vhat) → null, or the reason (a string): each layer (model.layers, from
-// the records) at the state, its ζ and s read from its own stores' inputs.
+// the records) at the state, its ζ and s read from its own stores' inputs; and Debye–Hückel's fold.
 // layerReach(model, u, uLo, Vhat) → each layer's { face, name, side, debye (m), span (d, m), reach }.
+// overflowReason(model, u, uLo, Vhat, plain) → the fold's reason where a Debye–Hückel model is past
+// it at the state, else plain (a driver's own words for an overflow).
+// cautions(model, u, uLo, Vhat) → [{ kind, record, node, x, severity, text, … }], each model's
+// worst node: Debye–Hückel past its range (kind 'debye-huckel': lnGamma, kappaA, ionic
+// (mol/m³); severity max(|ln γ|, κa)). The drivers return them as warnings (solve,
+// advance at its state, branch the worst over its points) and solution() as warnings: never a refusal.
 import { affine } from './assemble.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { FARADAY, EPS0 } from './constants.js';
+import { dhMargin, dhState, KIND } from './statistics.js';
+
+// the worst of each kind and record over several states' cautions (branch's points)
+export function worstCautions(lists) {
+  const best = new Map();
+  for (const list of lists) for (const c of list) {
+    const key = `${c.kind}|${c.record}|${c.species ?? ''}`, prev = best.get(key);
+    if (!prev || c.severity > prev.severity) best.set(key, c);
+  }
+  return [...best.values()];
+}
 
 // the smallest eigenvalue of a small symmetric matrix (cyclic Jacobi), m×m in a flat array
 function smallest(M, m) {
@@ -114,7 +147,61 @@ export function layerReach(model, u, uLo, Vhat) {
   return out;
 }
 
+// --- Debye–Hückel: each model's first store at each node (its inputs the model's ζ in its order), cached
+export const DH_MARGIN = 1e-6;
+const dhCache = new WeakMap();
+function dhStores(model) {
+  if (!dhCache.has(model)) {
+    dhCache.set(model, model.layout.stores.filter((st) => st.law.name === 'statistics' && st.params[2] === KIND.debyeHuckel && st.params[1] === 0)
+      .map((st) => ({ st, M: st.params.subarray(2), zeta: new Float64Array(st.params[3]) })));
+  }
+  return dhCache.get(model);
+}
+function dhZeta(d, u, uLo, Vhat, acc) {
+  for (let q = 0; q < d.zeta.length; q++) d.zeta[q] = affine(d.st.inputs[q], u, uLo, Vhat, acc);
+  return d.zeta;
+}
+const where = (model, d) => `${d.st.record}: ${d.st.id} (x = ${model.spec.grid.x[d.st.box].toExponential(4)} m)`;
+function dhFold(model, u, uLo, Vhat) {
+  const acc = new Float64Array(2);
+  for (const d of dhStores(model)) {
+    const margin = dhMargin(d.M, dhZeta(d, u, uLo, Vhat, acc));
+    if (margin >= DH_MARGIN) continue;
+    const at = dhState(d.M, d.zeta);
+    if (!Number.isFinite(margin)) {
+      return `${where(model, d)} is past Debye–Hückel's fold: its levels have no composition on the law's dilute branch (the activity coefficients' convexity limit, where ∂c/∂ζ diverges; statistics.js). The extended law doesn't reach these levels: a smaller ionic strength, a larger distance of closest approach a, or ideal statistics`;
+    }
+    return `${where(model, d)} is at Debye–Hückel's fold: Δ/2κ = ${margin.toExponential(2)} (below ${DH_MARGIN}), its ionic strength ${(at.ionic / 1000).toPrecision(4)} M, where ∂c/∂ζ diverges and the dilute branch ends (statistics.js). A smaller ionic strength, a larger distance of closest approach a, or ideal statistics`;
+  }
+  return null;
+}
+
+export function overflowReason(model, u, uLo, Vhat, plain) {
+  return (dhStores(model).length && dhFold(model, u, uLo, Vhat)) || plain;
+}
+
+export function cautions(model, u, uLo, Vhat) {
+  const out = [], acc = new Float64Array(2), worst = new Map(); // record → its worst node's
+  for (const d of dhStores(model)) {
+    const at = dhState(d.M, dhZeta(d, u, uLo, Vhat, acc));
+    if (!Number.isFinite(at.kappa)) continue; // (past the fold: admissible's)
+    const over = Math.max(at.lnGamma, at.kappaA);
+    if (!(over > 1)) continue;
+    const prev = worst.get(d.st.record);
+    if (!prev || over > prev.over) worst.set(d.st.record, { d, at, over });
+  }
+  for (const { d, at } of worst.values()) {
+    out.push({
+      kind: 'debye-huckel', record: d.st.record, node: d.st.box, x: model.spec.grid.x[d.st.box], lnGamma: at.lnGamma, kappaA: at.kappaA, ionic: at.ionic, severity: Math.max(at.lnGamma, at.kappaA),
+      text: `${where(model, d)}: Debye–Hückel past its range at an ionic strength of ${(at.ionic / 1000).toPrecision(4)} M (the worst node of its model): |ln γ| up to ${at.lnGamma.toPrecision(3)} and κa ${at.kappaA.toPrecision(3)}, where the law asks both ≤ 1 (a first-order theory, its cloud outside a: conditions.js). The state solves the law, but the law no longer describes the solution`,
+    });
+  }
+  return out;
+}
+
 export function admissible(model, u, uLo, Vhat) {
+  const fold = dhStores(model).length ? dhFold(model, u, uLo, Vhat) : null;
+  if (fold) return fold;
   const layers = model.layers ?? [];
   if (!layers.length) return null;
   const acc = new Float64Array(2);
