@@ -685,7 +685,17 @@ one when this list is worth it.
   round (29 Nov) such a state is no longer silent: its finish was on plain rows beside an island,
   the refinement on island rows refuses, and the result says `unbounded` with no `errorBound`
   (11 of the 22 ok-and-wrong cells of the review's s4 family; the other 11 the refinement now
-  answers right). It is still ok, not refused.
+  answers right). It is still ok, not refused. Neither cold-start continuation reaches it (29
+  Nov: the zeroCharge homotopy has no offset in a neutral cell, and the site start no two-state
+  site). A ladder in the slow rate does, up to a point (cells at A ⇌ B, C = 1, 1e-1, …, warm
+  Newton and bounded() from each to the next, against the network reference): every rung to 1e-16
+  certified within 4e-12 RT or refused, and below it refused or ok with no bound; but the refusals (about half the
+  rungs from 1e-9, the flux identity) flip with the state's last bits, its sources upstream of the
+  barrier at ±6e-29 beside a 3.4e-28 mol/(m²·s) leak; and at 1e-17 and 1e-18 Newton from the true
+  neighbour drifts 5e-5 to 6e-4 RT inside the rows' floors. So the state is beyond what the rows
+  resolve, not only beyond the start: reaching it needs film 1's balance on island rows whose
+  floors are its external channels' (the slow reactions and the barrier's leak), not its internal
+  transport's 1e-10 mol/(m²·s); refusing it needs the split stretches above.
 - **src2 drives: a held current at an ohmic contact of a blocking device.** The MOS capacitor held at
   I = 0 on its body (`drive(sf.mos(0.8), 'left', { I: 0 })` in test2/drives.test.js, "the small
   ones"): the conserved amount is the semiconductor's charge with its contact's Gauss readback (a
