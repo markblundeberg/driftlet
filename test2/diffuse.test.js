@@ -195,6 +195,31 @@ test('the mesh condition: just below the edge width the state needs, refused by 
   assert.equal(st.diagnostics.storage.negative, 2);
 });
 
+test('the mesh condition bypassed, swept across widths: below it the default verdict is never \'stable\' and a shift finds the growing mode; above it, stable and none', () => {
+  // (the 2B faces review's finding 7: the bypass test sampled one width, where the default search sees
+  // the mode, while at others detailed balance said 'stable' on a state with λ = +6.1e9 s⁻¹. Since the
+  // HH review's fixes, the store's inertia withholds 'stable' wherever the form curves down.) The
+  // widths are its hunt.mjs's: NaCl 10 mol/m³ at 0.5 V needs a half-cell of 2.395 nm, CaCl₂ 2.100 nm
+  const cases = [[NACL(10), 2.395e-9, [4.4e-9, 4.9e-9, 5.05e-9, 5.3e-9]], [CACL2(10), 2.100e-9, [2.4e-9, 2.9e-9, 3.4e-9, 4.0e-9, 4.6e-9]]];
+  for (const [ions, need, list] of cases) for (const hmin of list) {
+    const m = compile(saltCell({ ions, V: 0.5, grid: { hmin, hmax: 1e-7 } })), half = m.spec.grid.vol[m.spec.grid.regionEnd[0]];
+    const b = { ...m, layers: [] }, s = solve(b, null);
+    assert.ok(s.ok, s.reason);
+    const label = `${ions[0][0]}, half-cell ${half.toExponential(3)}`;
+    const plain = stability(b, s.state, { modes: 2 }), shifted = stability(b, s.state, { modes: 2, shifts: [1e9] });
+    const grows = (r) => (r.modes ?? []).some((q) => q.lambda.re > 0);
+    if (half < need) {
+      assert.equal(solve(m, null).ok, false, `${label}: the condition refuses it`);
+      assert.notEqual(plain.verdict, 'stable', `${label}: bypassed, never 'stable'`);
+      assert.ok(grows(shifted), `${label}: a shift finds the growing mode`);
+    } else {
+      assert.ok(solve(m, null).ok, `${label}: the condition admits it`);
+      assert.equal(plain.verdict, 'stable', `${label}: stable`);
+      assert.ok(!grows(shifted), `${label}: no growth`);
+    }
+  }
+});
+
 test('the mesh condition in time: advance checks every accepted state, so a path that leaves the admissible region is refused where it leaves, by name, however the run is split', () => {
   // NaCl 10 mol/m³ stepped 0.1 → 0.5 V (the 2B faces review's finding 1: only the start was checked).
   // While the layers charge, the edge depletes and λ_D grows past its rest values: a grid admissible
