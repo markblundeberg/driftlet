@@ -957,7 +957,10 @@ export function normalize(def) {
       continue;
     }
     fields(idef, path, ['phi', 'dipole', 'step', 'species', 'planes', 'gaps'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface', 'zeroCharge', 'inner']);
-    need(!neutralSide(matL) && !neutralSide(matR), `${path}: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge: give it a capacitive φ law with a diffuse layer ({ phi: { type: 'capacitive', C }, diffuse: { epsr } }); a neutral (Donnan) face is planned (2B)`);
+    // (between two φ-free sides, ε = 0 and neutral species alone, two gases, there is no charge to
+    // hold and no φ to tie: the face is its links alone, features.js face)
+    const phiFree = !!(matL.phiFree && matR.phiFree);
+    need(phiFree || (!neutralSide(matL) && !neutralSide(matR)), `${path}: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face doesn't hold, and ε = 0 has no field to put it in a layer): give it a capacitive φ law with a diffuse layer ({ phi: { type: 'capacitive', C }, diffuse: { epsr } }); a neutral (Donnan) face is planned (2B). (Between two sides of neutral species alone at ε = 0 it is a face of links)`);
     const phi = idef.phi === undefined ? 'pinned' : idef.phi;
     need(phi === 'pinned' || (isObject(phi) && phi.type === 'pinned' && Object.keys(phi).length === 1),
       `${path}.phi: only 'pinned' is in the 2.0 slice`);
@@ -965,7 +968,8 @@ export function normalize(def) {
     need(given.length <= 1, given.includes('gaps')
       ? `${path}: dipole and step are a one-plane face's spelling of its gaps' dipole; with gaps given, the dipole is on a gap`
       : `${path}: give exactly one alignment, got ${given.join(' and ')}`);
-    need(given.length === 1 || regions[f].material === regions[f + 1].material,
+    need(!phiFree || given.length === 0, `${path}: neither side has a φ (ε = 0 and neutral species alone), so there is nothing to align: give no ${given.join(', ')}`);
+    need(given.length === 1 || regions[f].material === regions[f + 1].material || phiFree,
       `${path}: an interface between different materials needs an alignment ({ dipole }, { step: { species, value } } or gaps with their dipoles); there is no default`);
     // the dipole that dipole or step gives a one-plane face (on its left gap)
     let dipole = 0;

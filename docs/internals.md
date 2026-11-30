@@ -398,7 +398,10 @@ unstable branch, and the condition is a property of the parameters. Debye–Hüc
 folds at high ionic strength. A level past the fold has no composition, and the cold start names
 it. adsorption.js's Frumkin coverage (a host's lattice too) is the regular solution, one solver.
 A material that is strictly neutral and holds only neutral species is φ-free: it has no φ̂, its
-contacts take no φ law, and a face between two such materials ties no φ.
+contacts take no φ law, and a face between two such materials ties no φ: it is its links alone, and
+takes no alignment (before, refused as "a pinned face beside a strictly neutral side", two gases
+couldn't be joined). A pinned face beside an ε = 0 side holding charged species stays refused: its
+countercharge has no plane charge and no field to sit in.
 
 ### Graded regions and band data on the slice
 
@@ -533,7 +536,9 @@ it is refused: each box's mass is then a conserved combination per node, which f
 find. `solution().electrolytes` reads a binary electrolyte's t⁰₊ (relative to the solvent), κ and
 thermodynamic factor at each node from the model. test2/stefan.test.js holds Stefan's tube (binary,
 exact from a uniform start, by solve and by advance; ternary against the constant-flux solution,
-second order), a liquid's volume closure against its polarization's closed form, the dilute limit, a concentrated
+second order), two gases joined at a face, a liquid's volume closure against its polarization's
+closed form, the readouts for 2:1, 1:2, 3:1 and 2:2 salts, a drawn Butler–Volmer face (whose draw
+reads each participant's Đ with the solvent, the dilute limit, draw.js), the dilute limit, a concentrated
 electrolyte's readouts against Newman's forms and its steady polarization and limiting current, a
 concentration cell's EMF with transference, the mass frame's law, and the probes and every driver.
 

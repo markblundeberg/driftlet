@@ -62,6 +62,25 @@ test('Stefan\'s tube: A through a stagnant gas B, N_A = c_T·Đ·ln(x_B,L/x_B,0)
   }
 });
 
+test('two gases joined at a face (ε = 0, neutral species alone: a face of links): Stefan\'s tube through both, N = c_T·ln(x_B,L/x_B,0)/(L₁/Đ₁ + L₂/Đ₂), exact', () => {
+  // (in series, B stagnant in both, c_T uniform: x_B = x_B0·e^{N∫dz/(c_T Đ)}, so the flux is the
+  // two lengths over their Đ in series; exact on any grid, as in one. A face between two ε = 0 sides
+  // was refused whatever they held, "nothing to hold its charge": φ-free sides hold none. Its solvent
+  // is blocked there by default, its closure's on each side; a dipole between them is refused)
+  const cT = 40, xA0 = 0.3, xAL = 0.01, D1 = 1e-5, D2 = 3e-6, L1 = 4e-3, L2 = 6e-3, N = (cT * Math.log((1 - xAL) / (1 - xA0))) / (L1 / D1 + L2 / D2);
+  const mat = (D) => ({ epsr: 0, species: { A: { mu0: 0 }, B: { mu0: 0 } }, maxwellStefan: { frame: 'solvent', solvent: 'B', closure: { total: cT }, D: { 'A|B': D } } });
+  const def = (cells) => ({ T, species: ['A', 'B'].map((name) => ({ name, z: 0, cRef: 1 })), materials: { g1: mat(D1), g2: mat(D2) },
+    regions: [{ name: 'one', material: 'g1', length: L1, c0: { A: 20 }, grid: { hmin: L1 / cells, hmax: L1 / cells } }, { name: 'two', material: 'g2', length: L2, c0: { A: 20 }, grid: { hmin: L2 / cells, hmax: L2 / cells } }],
+    contacts: { left: { species: { A: { type: 'equilibrium', mu: RT * Math.log(cT * xA0) } } }, right: { species: { A: { type: 'equilibrium', mu: RT * Math.log(cT * xAL) } } } } });
+  for (const cells of [4, 40]) {
+    const { m, s } = solved(def(cells));
+    assert.ok(Math.abs(supplied(m, s.state, 'left', 'A') / N - 1) < 1e-12, `${cells} cells: ${supplied(m, s.state, 'left', 'A')} vs ${N}`);
+  }
+  const d = def(4);
+  d.interfaces = [{ dipole: 0 }];
+  assert.throws(() => compile(d), (e) => e instanceof SliceError && /neither side has a φ .* nothing to align/.test(e.message));
+});
+
 test('a liquid\'s volume closure, Σ v̄_i c_i = 1: a concentrated electrolyte\'s polarization against its closed form, second order; the solvent\'s level and the volume at every node', () => {
   // (Li⁺ X⁻ in S, the salt's partial molar volume v = v̄₊ + v̄₋ = 5e-5 m³/mol and the solvent's 1e-4
   // (c_S = (1 − v·c)/v̄_S: 9500 at 1 mol/L, 10 000 with no salt). X⁻ blocked, S still, I held: the two
@@ -203,6 +222,31 @@ test('a concentrated binary electrolyte\'s readouts: t⁰₊ = Đ₊S/(Đ₊S + 
   assert.ok(Math.abs(np.t0plus[0] - 1.33 / 3.36) < 1e-12 && Math.abs(np.conductivity[0] / ((F * F * 3.36e-9 * 10) / RT) - 1) < 1e-12 && Math.abs(np.thermodynamicFactor[0] - 1) < 1e-12, `${np.t0plus[0]}, ${np.conductivity[0]}, ${np.thermodynamicFactor[0]}`);
 });
 
+test('a binary electrolyte\'s readouts for 2:1, 1:2, 3:1 and 2:2 salts, a trace salt and a molten one: t⁰₊ and κ against Newman\'s binary forms', () => {
+  // (Newman ch. 12, from memory, and the MS review's own 2×2 solve: t⁰₊ = z₊Đ₀₊/(z₊Đ₀₊ − z₋Đ₀₋),
+  // 1/κ = −RT/(c_T z₊z₋F²)·(1/Đ₊₋ + c₀t⁰₋/(c₊Đ₀₋)), c₊ = ν₊c; the 1:1 salt is the test above's. The
+  // molten salt (20 000 of salt in 10 of solvent) reads its trace solvent's closure to Newton's
+  // resolution, amplified by c/c_S = 2000: 1e-11 there)
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  for (const { zp, zm, c, cS, Dp0, Dm0, Dpm0, tol } of [
+    { zp: 2, zm: -1, c: 500, cS: 20000, Dp0: 2e-10, Dm0: 9e-10, Dpm0: 5e-11, tol: 1e-13 },
+    { zp: 1, zm: -2, c: 800, cS: 5000, Dp0: 6e-10, Dm0: 1e-10, Dpm0: 3e-10, tol: 1e-13 },
+    { zp: 3, zm: -1, c: 100, cS: 55000, Dp0: 4e-10, Dm0: 2e-9, Dpm0: 1e-11, tol: 1e-13 },
+    { zp: 2, zm: -2, c: 3000, cS: 4000, Dp0: 4e-10, Dm0: 2e-10, Dpm0: 1e-9, tol: 1e-13 },
+    { zp: 1, zm: -1, c: 1e-6, cS: 55000, Dp0: 1e-9, Dm0: 2e-9, Dpm0: 1e-10, tol: 1e-13 },
+    { zp: 1, zm: -1, c: 20000, cS: 10, Dp0: 1e-9, Dm0: 2e-9, Dpm0: 1e-10, tol: 1e-9 },
+  ]) {
+    const k = gcd(zp, -zm), cp = (-zm / k) * c, cm = (zp / k) * c, cT = cp + cm + cS, held = { M: { type: 'equilibrium', offset: (VT / zp) * Math.log(cp / 1000) } };
+    const { sol } = solved({ T, species: [{ name: 'M', z: zp, cRef: 1000 }, { name: 'X', z: zm, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
+      materials: { el: { epsr: 0, species: { M: { mu0: 0 }, X: { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { frame: 'solvent', solvent: 'S', closure: { volumes: { M: 0, X: 0, S: 1 / cS } }, D: { 'M|S': Dp0, 'X|S': Dm0, 'M|X': Dpm0 } } } },
+      regions: [{ name: 'el', material: 'el', length: 1e-4, c0: { M: cp, X: cm } }],
+      contacts: { left: { V: 0, terminal: 'M', species: held, phi: 'bulk' }, right: { V: 0, terminal: 'M', species: held, phi: 'bulk' } }, grid: { hmin: 1e-5, hmax: 1e-5 } });
+    const e = sol.electrolytes[0], t = (zp * Dp0) / (zp * Dp0 - zm * Dm0), kappa = 1 / ((-RT / (cT * zp * zm * F * F)) * (1 / Dpm0 + (cS * (1 - t)) / (cp * Dm0)));
+    e.x.forEach((_, g) => assert.ok(Math.abs(e.t0plus[g] / t - 1) < tol && Math.abs(e.conductivity[g] / kappa - 1) < tol && Math.abs(e.c[g] / c - 1) < 1e-12,
+      `${zp}:${-zm} at node ${g}: t⁰₊ ${e.t0plus[g]} vs ${t}, κ ${e.conductivity[g]} vs ${kappa}, c ${e.c[g]}`));
+  }
+});
+
 // the steady polarization's closed form: with X⁻ blocked (N₋ = 0) and S still (N_S = 0), summing the two
 // ions' Maxwell–Stefan equations, dc/dx = −N₊·x_S/(2Đ₊S), x_S = c_S/(c_S + 2c): c + c²/c_S = K − β·x,
 // β = N₊/(2Đ₊S) = (1 − t⁰₊)·N₊/D in Newman's terms, K from the anions' conservation, ∫c dx = c₀L; the
@@ -260,6 +304,22 @@ test('a concentration cell with transference: its EMF (2RT/F)·∫t⁰₋ d ln a
   // (N₊ = N₋, x₊ = x₋); discretised the two ions' fitted means differ, so it moves the EMF by what the
   // grid makes of that, 2.3e-2, 1.7e-3, 1.1e-4: vanishing at second order)
   assert.ok(moved[2] < 2e-4 && moved[0] / moved[1] > 12 && moved[1] / moved[2] > 12, `Đ₊₋'s change, the grid's: ${moved}`);
+});
+
+test('a drawn Butler–Volmer face on an analytic diffuse layer under Maxwell–Stefan: the dilute limit, Nernst–Planck\'s current as c_S → ∞', () => {
+  // (Pt | Fe³⁺/Fe²⁺ in NaCl, ε = 0 with analytic layers | Pt, the left face slow: Maxwell–Stefan with
+  // every ion's Đ with the solvent the Nernst–Planck D and the ions' mutual Đ 1e3 (no friction), c_S
+  // 1e8, against Nernst–Planck: the draw reads each participant's Đ with the solvent, the dilute limit
+  // (draw.js), so the two agree to rounding; 5e-15 measured)
+  const ions = ['Fe3+', 'Fe2+', 'Na+', 'Cl-'], cell = (ms) => ({ T, species: [{ name: 'Fe3+', z: 3, cRef: 1000 }, { name: 'Fe2+', z: 2, cRef: 1000 }, { name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }, { name: 'e-', z: -1 }, ...(ms ? [{ name: 'S', z: 0, cRef: 1000 }] : [])],
+    materials: { water: ms ? { epsr: 0, species: Object.fromEntries([...ions, 'S'].map((n) => [n, { mu0: 0 }])), maxwellStefan: { frame: 'solvent', solvent: 'S', closure: { volumes: { 'Fe3+': 0, 'Fe2+': 0, 'Na+': 0, 'Cl-': 0, S: 1e-8 } },
+      D: Object.fromEntries([...ions.map((n) => [`${n}|S`, 1e-7]), ...ions.flatMap((a, i) => ions.slice(i + 1).map((b) => [`${a}|${b}`, 1e3]))]) } } : { epsr: 0, species: Object.fromEntries(ions.map((n) => [n, { D: 1e-7, mu0: 0 }])) },
+    Pt: { conductor: { species: 'e-', conductivity: 9.5e6 } } },
+    regions: [{ material: 'Pt', length: 1e-6 }, { material: 'water', length: 1e-6, c0: { 'Fe3+': 0.1, 'Fe2+': 0.1, 'Na+': 1, 'Cl-': 1.5 } }, { material: 'Pt', length: 1e-6 }],
+    interfaces: [1e-5, 1e1].map((k0) => ({ phi: { type: 'capacitive', C: 0.2 }, zeroCharge: -0.2, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0, alpha: 0.4 }], diffuse: { epsr: 78.3 } })),
+    contacts: { left: { terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'bulk', V: -0.2 }, right: { terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'bulk', V: 0 } }, grid: { hmin: 5e-8, hmax: 1e-7, ratio: 1.2 } });
+  const I = (ms) => solved(cell(ms)).sol.terminals.left.current, np = I(false), ms = I(true);
+  assert.ok(Math.abs(ms / np - 1) < 1e-11, `${ms} vs ${np}`);
 });
 
 test('the mass frame, in the law: L symmetric and positive semidefinite, Σ M_i·N_i = 0 for every drive; as a device, refused by name', () => {

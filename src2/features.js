@@ -557,7 +557,8 @@ function conductorFace(spec, f) {
   const zetaAtPlane = (t) => ({ terms: [[key.eta(E, t.i), 1], [P, -spec.species[t.i].z]], constant: -elec.mu0[t.i] / spec.RT, drive: [], refs: [[t.i, -1]] });
   // On a diffuse layer's plane each participant is drawn across the layer too (draw.js: the rate with
   // the layer's resistance in series, Frumkin/Levich): its law reads the layer's drop and the edge's
-  // ions besides, for each participant's K
+  // ions besides, for each participant's K (and its D: under Maxwell–Stefan its Đ with the solvent,
+  // the dilute limit, draw.js)
   const layer = layers[0], layerIons = layer?.ions ?? [], { A } = d ? diffuseUnits(d.epsr * EPS0, spec.RT, FARADAY) : { A: 0 };
   const zetaAtEdge = (j) => affine([[key.eta(E, j), 1], [key.phi(E), -spec.species[j].z]], -elec.mu0[j] / spec.RT, [], [[j, -1]]);
   face.reactions.forEach((rx, k) => {
