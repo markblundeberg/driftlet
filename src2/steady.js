@@ -591,6 +591,10 @@ function slowGroups(model, u, ws, delta, opts, drive) {
   const classes = new Map();
   for (const G of groups) {
     for (const { channel: c, col } of G.members) {
+      // (a process with no column changes no stretch and no terminal's charge: a reaction at a held
+      // node, all its participants held and its charge to the terminal summing to zero, e⁻ + h⁺ → 0 at
+      // an ohmic contact. It belongs to no pool, slow or fast; as a fast class it read col[0] of nothing)
+      if (!col.size) continue;
       const key = [...col].sort((a, b) => a[0] - b[0]).map(([r, v]) => r + ':' + v).join(' ');
       let cls = classes.get(key);
       if (!cls) classes.set(key, (cls = { col: [...col], g: 0, members: [], key: G.key }));

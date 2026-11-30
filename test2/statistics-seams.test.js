@@ -146,3 +146,24 @@ test('sgStat in the far tail: every model\'s flux and slopes finite where c unde
     }
   }
 });
+
+test('solve() with a fast reaction at the ohmic contacts\' nodes, its participants all held (its column empty: it changes no stretch, and its charge to the terminal sums to zero): ideal and Fermi–Dirac slabs solve, where slowGroups read col[0] of nothing', () => {
+  // (2.0/review-stats finding 2; reached under ideal statistics too: radiative k = 1e13 m³/(mol·s) at
+  // N_D = N_c, the contacts' reaction class a thousand times faster than the slowest)
+  const si = semiconductor('Si', { T: 300 }), Nc = si.materials.Si.species['e-'].cRef, C = 1e-12 * AVOGADRO * AVOGADRO;
+  const hold = (o) => ({ V: 0, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: o } }, phi: 'bulk' });
+  const slab = (ratio, rx, fd) => {
+    const mats = structuredClone(si.materials);
+    if (fd) mats.Si.statistics = [{ type: 'fermi-dirac', species: ['e-', 'h+'] }];
+    return compile({ T: 300, species: si.species, materials: mats, regions: [{ material: 'Si', length: 2e-7, fixedCharge: F * ratio * Nc }],
+      contacts: { left: hold(0.3), right: hold(0) }, bulkReactions: [{ equation: 'e- + h+ = 0', ...rx }] });
+  };
+  for (const [label, m] of [
+    ['ideal, radiative 1e13 at N_c', slab(1, { kf: { Si: 1e13 } }, false)],
+    ['ideal, Auger ×1000 at 20 N_c', slab(20, { auger: { Si: { Cn: 2.8e-28 * C, Cp: 1e-28 * C } } }, false)],
+    ['Fermi–Dirac, Auger ×1000 at 20 N_c', slab(20, { auger: { Si: { Cn: 2.8e-28 * C, Cp: 1e-28 * C } } }, true)],
+  ]) {
+    const s = solve(m, null);
+    assert.ok(s.ok, `${label}: ${s.reason}`);
+  }
+});
