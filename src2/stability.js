@@ -422,7 +422,7 @@ function profile(model, ws, x, low) {
     out.re[rb.node] = out.im[rb.node] = 0;
   }
   for (const store of L.stores) {
-    if (store.row < 0) continue;
+    if (store.row < 0 || store.of !== 'species') continue; // (a state's store, a gate's, profiles no species)
     const out = c[species[store.species].name];
     for (const part of ['re', 'im']) {
       sum[0] = sum[1] = 0;

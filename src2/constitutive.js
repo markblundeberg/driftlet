@@ -36,6 +36,9 @@
 //   ideal       amount = p[0]·e^{ζ}, p = [measure·c_ref]: a dilute species' stored amount;
 //               inverse(p, amount) → ζ, the seed relation the cold start uses.
 //   constant    amount = p[0], no inputs: a fixed charge.
+//   hhGate      a gate's relaxation α(V)(1 − x) − β(V)x, inputs (x, v), v the face's gap drop in
+//               thermal units (below): a modulating channel, no affinity.
+//   gated(base, nParams, m)  a base law's rate times Π x_k^{p_k} over m gates (below).
 import * as dual from './dual.js';
 import { bernoulli, bernoulliDerivative } from './kernels/bernoulli.js';
 
@@ -309,3 +312,93 @@ export const butlerVolmer = Object.freeze({
     return dual.multiply(out, t[0], t[1]);
   },
 });
+
+// A gate (Hodgkin–Huxley's): dx/dt = α(V)(1 − x) − β(V)x, inputs (x, v), v = (φ̂_R − φ̂_L) − dipole/V_T
+// its face's gap drop in thermal units (V = V_T·v, volts), p = [V_T, α's (type, rate, midpoint,
+// scale), β's], each rate one of NeuroML's forms (type 0 'exp' rate·e^{(V−m)/s}, 1 'sigmoid'
+// rate/(1 + e^{(m−V)/s}), 2 'expLinear' rate·y/(1 − e^{−y}) = rate·B(−y), y = (V − m)/s, B(x) =
+// x/(eˣ − 1)). No affinity: a modulating channel, holding [0, 1] (at x = 0 its rate is α ≥ 0, at
+// x = 1 −β ≤ 0) with a negative slope −(α + β) in x.
+function rateOf(type, rate, m, s, V, out) {
+  if (type === 0) { const e = Math.exp((V - m) / s); out[0] = rate * e; out[1] = (rate * e) / s; return out; }
+  if (type === 1) { const q = Math.exp((m - V) / s), d = 1 + q; out[0] = rate / d; out[1] = (rate * q) / (s * d * d); return out; }
+  const y = (V - m) / s;
+  out[0] = rate * bernoulli(-y); out[1] = (-rate * bernoulliDerivative(-y)) / s;
+  return out;
+}
+function rateDual(type, rate, m, s, Vd, out, t) {
+  // Vd: V on dual registers; t: one scratch register
+  dual.scale(t, Vd, 1 / s);
+  t[0] -= m / s;
+  if (type === 0) { dual.exp(out, t); return dual.scale(out, out, rate); }
+  if (type === 1) {
+    dual.scale(t, t, -1); dual.exp(t, t); t[0] += 1; // 1 + e^{(m − V)/s}
+    dual.log(t, t); dual.scale(t, t, -1); dual.exp(out, t); // 1/(1 + q)
+    return dual.scale(out, out, rate);
+  }
+  dual.scale(t, t, -1); dual.bernoulli(out, t);
+  return dual.scale(out, out, rate);
+}
+const ab = new Float64Array(2), bb = new Float64Array(2);
+export const hhGate = Object.freeze({
+  name: 'hh-gate', arity: 2, scratch: 4,
+  value(p, x, slope) {
+    const V = p[0] * x[1], g = x[0];
+    rateOf(p[1], p[2], p[3], p[4], V, ab);
+    rateOf(p[5], p[6], p[7], p[8], V, bb);
+    slope[0] = -(ab[0] + bb[0]);
+    slope[1] = p[0] * (ab[1] * (1 - g) - bb[1] * g);
+    return ab[0] * (1 - g) - bb[0] * g;
+  },
+  dual(p, X, out, t) {
+    const [V, a, b, w] = t;
+    dual.scale(V, X[1], p[0]);
+    rateDual(p[1], p[2], p[3], p[4], V, a, w);
+    rateDual(p[5], p[6], p[7], p[8], V, b, w);
+    // α(1 − x) − βx = α − (α + β)x
+    dual.add(w, a, b);
+    dual.multiply(w, w, X[0]);
+    return dual.subtract(out, a, w);
+  },
+});
+
+// Gated rates: a base law's rate times Π x_k^{p_k}, the gates' fractions its last inputs (a
+// gate is in [0, 1], so the factor is a nonnegative conductance and the second law is the base
+// law's). gated(base, nParams, m): inputs (the base's arity, then m gates), p = [the base's
+// nParams…, p_1 … p_m]; the base reads only its own inputs and params (linear, sg). Memoised, so
+// one (base, nParams, m) is one law.
+const gatedLaws = new Map();
+export function gated(base, nParams, m) {
+  const id = `${base.name}/${nParams}/${m}`;
+  if (gatedLaws.has(id)) return gatedLaws.get(id);
+  const nb = base.arity, baseSlope = new Float64Array(nb);
+  const law = Object.freeze({
+    name: `gated-${base.name}-${m}`, arity: nb + m, scratch: base.scratch + 2, affinity: base.affinity,
+    value(p, x, slope) {
+      const r0 = base.value(p, x, baseSlope);
+      let f = 1;
+      for (let k = 0; k < m; k++) f *= x[nb + k] ** p[nParams + k];
+      for (let k = 0; k < nb; k++) slope[k] = baseSlope[k] * f;
+      for (let k = 0; k < m; k++) {
+        const pk = p[nParams + k];
+        let rest = 1;
+        for (let j = 0; j < m; j++) if (j !== k) rest *= x[nb + j] ** p[nParams + j];
+        slope[nb + k] = r0 * rest * pk * x[nb + k] ** (pk - 1);
+      }
+      return r0 * f;
+    },
+    dual(p, X, out, t) {
+      const q = t[base.scratch + 1];
+      base.dual(p, X, out, t);
+      for (let k = 0; k < m; k++) {
+        for (let e = 0; e < p[nParams + k]; e++) {
+          dual.multiply(q, out, X[nb + k]);
+          out.set(q);
+        }
+      }
+      return out;
+    },
+  });
+  gatedLaws.set(id, law);
+  return law;
+}

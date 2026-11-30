@@ -147,7 +147,7 @@ export function advance(model, state, drive = {}, options = {}) {
     if (!ws.F.every(Number.isFinite) || !ws.amount.every(Number.isFinite) ||
       !ws.rate.every(Number.isFinite)) return 'overflows a rate or an amount';
     for (let r = 0; r < L.n; r++) {
-      if (L.rowKind[r] !== 'balance' && L.rowKind[r] !== 'terminal' && Math.abs(ws.F[r]) >
+      if (L.rowKind[r] !== 'balance' && L.rowKind[r] !== 'terminal' && L.rowKind[r] !== 'state' && Math.abs(ws.F[r]) >
         opts.rowTol * ws.scale[r] + opts.levelTol * ws.rowJ[r] + Number.MIN_VALUE) {
         return `is algebraically inconsistent at ${L.keys[r]}`;
       }

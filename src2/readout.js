@@ -12,12 +12,13 @@
 // a stepped state includes the accepted time formula’s supply and displacement currents;
 // its charge is F·Q_t (C/m², its plate stores and its boxes' Gauss readbacks). supply lists each
 // hold's readback: { key, terminal, kind: 'supply' (mol/(m²·s)) | 'charge' (mol/m²), value };
-// amounts, each stretch's total (mol/m²); faces, each interior face's ties: { face, name, kind: 'flux'
+// amounts, each stretch's total (mol/m²); faces, each interior face's ties and gates: { face, name, kind: 'flux'
 // (a linked species' flux from the face's left side to its right, mol/(m²·s)) | 'D' (the
 // displacement across a pinned φ, C/m²), species (its name, or null), value, by }, by 'multiplier'
 // (a tie kept as an unknown: its value), 'readback' (a shared tie at a steady or initial state:
 // a side's completed balance, ties.js) or 'step' (a shared tie at a stepped state: the accepted
-// step's reading, its balance with the step's storage change, as the terminal currents are).
+// step's reading, its balance with the step's storage change, as the terminal currents are); or
+// a gate, { face, name, kind: 'gate', gate (its name), value (its fraction), by: 'state' }.
 import { FARADAY } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
@@ -77,6 +78,12 @@ export function solution(model, state) {
   let j = 0;
   const faces = [];
   for (const fc of L.faces) for (const e of fc.unknowns) {
+    if (e.kind === 'state') {
+      // a gate: its fraction, its name the definition's
+      const k = fc.unknowns.filter((q) => q.kind === 'state').indexOf(e);
+      faces.push({ face: fc.index, name: fc.name, kind: 'gate', gate: spec.faces[fc.index].gates[k].name, value: state.u[e.slot] + state.uLo[e.slot], by: 'state' });
+      continue;
+    }
     const D = e.kind === 'D' || e.kind === 'phi';
     let value, by;
     if (e.tie === 'multiplier') { value = state.u[e.slot] + state.uLo[e.slot]; by = 'multiplier'; }
