@@ -11,8 +11,11 @@
 //   - Fick's flux exactly at g = 0: the prefactor is (1 − θ_L)(1 − θ_R)·e^{(y_L + y_R)/2}, and
 //     with ζ = y that times 2 sinh((y_L − y_R)/2) is θ_L − θ_R, so r = D·c_max·(θ_L − θ_R)/h;
 //   - dissipative, r·a ≥ 0, zero only at a = 0, and antisymmetric under L ↔ R;
-//   - in the continuum, Darken's J = −D·c_max·θ(1 − θ)·∂ζ/∂x, a chemical diffusivity
-//     D(1 + gθ(1 − θ)).
+//   - in the continuum, J = −D·c_max·θ(1 − θ)·∂ζ/∂x, a chemical diffusivity D(1 + gθ(1 − θ)): a
+//     mean-field lattice-gas mobility, θ(1 − θ) the excluded-site transition state's (a hop needs an
+//     occupied site and a free one). The thermodynamics doesn't imply it at g ≠ 0: another transition
+//     state (one that feels the interaction g) gives another D_chem(θ). (Darken's relation is the
+//     general D_chem = D*·(the thermodynamic factor), here D* = D(1 − θ), correlation ignored.)
 //   inputs (ζ_L, ζ_R, a), each ζ borrowed from its node's store; p = [k, g]. Its dual is first
 //   order, from the analytic gradient.
 import { coverage } from './adsorption.js';

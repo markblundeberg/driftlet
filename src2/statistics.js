@@ -28,7 +28,7 @@
 //                point on the dilute branch (the least root). K_ab = c_a δ_ab + c_a z_a² f′ ∂κ/∂ζ_b,
 //                ∂κ/∂ζ_b = Q z_b² c_b/Δ, Δ = 2κ − Q f′ Σ z_i⁴ c_i, Q = F²/(εRT): positive definite
 //                while Δ > 0, the branch's fold at Δ = 0 (dhMargin reads Δ/2κ; conditions.js refuses a
-//                state below its margin). M = [5, m, Q, ℓ_B, a, c_ref,1 … , z_1 …].
+//                state below its margin, DH_MARGIN, and reports one past the law's range, dhState). M = [5, m, Q, ℓ_B, a, c_ref,1 … , z_1 …].
 // The laws (constitutive.js's form; their duals first order, from the analytic gradient):
 //   statStore   a species' amount measure·c_a(ζ_1 … ζ_m) on its balance row: inputs the model's ζ
 //               at its node from its own (input q species (a + q) mod m's), p = [measure, a, …M]; slopes measure·K_ab, jointly symmetric over the
@@ -152,6 +152,8 @@ function dhKappa(M, zeta, m) {
     k = next;
     if (it === 399) return NaN;
   }
+  // (no ions at all, every c_ref·e^ζ underflowed: κ = 0 is the root, where Newton's slope is 0)
+  if (k === 0) return 0;
   // Newton on h(κ) = κ² − rhs(κ), h′ = 2κ − rhs′ (= Δ at the root)
   for (let it = 0; it < 50; it++) {
     let s = 0, s4 = 0;
@@ -212,6 +214,16 @@ export function dhMargin(M, zeta) {
   let s4 = 0;
   for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] ** 2; s4 += z2 * z2 * M[5 + i] * Math.exp(zeta[i] + z2 * f); }
   return (2 * k - M[2] * fp * s4) / (2 * k);
+}
+
+/** Debye–Hückel at ζ: { kappa (1/m), ionic (I = ½Σz²c, mol/m³), lnGamma (the largest |ln γ_i|), kappaA }, NaN past its fold (conditions.js's range). */
+export function dhState(M, zeta) {
+  const m = M[1], k = dhKappa(M, zeta, m), lB = M[3], a = M[4];
+  if (!Number.isFinite(k)) return { kappa: NaN, ionic: NaN, lnGamma: NaN, kappaA: NaN };
+  const f = (lB * k) / (2 * (1 + k * a));
+  let z2max = 0;
+  for (let i = 0; i < m; i++) z2max = Math.max(z2max, M[5 + m + i] * M[5 + m + i]);
+  return { kappa: k, ionic: (k * k) / (2 * M[2]), lnGamma: z2max * f, kappaA: k * a };
 }
 
 // --- the laws
@@ -289,36 +301,104 @@ function latticeChange(p, x0, dx) {
   return measure * M[2] * lt0[a] * bracket;
 }
 
-// ex = ζ − ln(c/c_ref) of species a, and ∂ex/∂ζ_b = δ_ab − K_ab/c_a
-function crefOf(M, a) {
-  const kind = M[0];
-  return kind === KIND.lattice ? M[3 + a] : kind === KIND.debyeHuckel ? M[5 + a] : kind === KIND.redlichKister ? M[3] : M[2];
+// The excess of species a, ex_a = ζ_a − ln(c_a/c_ref,a), and dex[b] = ∂ex_a/∂ζ_b = δ_ab − K_ab/c_a,
+// each from the model in the log domain, never through ln c: finite where c underflows (ex → 0 as
+// the species goes dilute, the model's ideal limit), so a flux or a rate on it tends to the ideal
+// law's instead of 0/0. NaN past Debye–Hückel's fold.
+const SQRT8 = Math.sqrt(8), rkOut = new Float64Array(3);
+export function excessOf(M, a, zeta, dex) {
+  const kind = M[0], m = M[1];
+  if (kind === KIND.fermiHalf || kind === KIND.fermiZero) {
+    const z = zeta[0];
+    // (below −30, the series' first term: 𝓕_{1/2}e^{−ζ} = 1 − e^ζ/√8 + …, ln(1 + e^ζ)e^{−ζ} = 1 − e^ζ/2 + …,
+    // so ex and its slope are e^ζ/√8 or e^ζ/2 to a relative e^ζ)
+    if (z < -30) { const u = kind === KIND.fermiHalf ? Math.exp(z) / SQRT8 : 0.5 * Math.exp(z); dex[0] = u; return u; }
+    if (kind === KIND.fermiHalf) { const f = fermiHalf(z); dex[0] = 1 - fermiMinusHalf(z) / f; return z - Math.log(f); }
+    const c = z > 0 ? z + Math.log1p(Math.exp(-z)) : Math.log1p(Math.exp(z));
+    dex[0] = 1 - sig(z) / c;
+    return z - Math.log(c);
+  }
+  if (kind === KIND.lattice) {
+    // ex_a = ln(1 + Σw) for every a, ∂/∂ζ_b = w_b/(1 + Σw) = c_b/c_max
+    const cMax = M[2];
+    let top = 0;
+    for (let b = 0; b < m; b++) top = Math.max(top, zeta[b] + Math.log(M[3 + b] / cMax));
+    let s = Math.exp(-top), w = 0;
+    for (let b = 0; b < m; b++) { lw[b] = Math.exp(zeta[b] + Math.log(M[3 + b] / cMax) - top); s += lw[b]; w += lw[b]; }
+    for (let b = 0; b < m; b++) dex[b] = lw[b] / s;
+    return top === 0 ? Math.log1p(w) : top + Math.log(s);
+  }
+  if (kind === KIND.redlichKister) {
+    // ζ = ln(x/(1 − x)) + ln(c_max/c_ref) + g(x) − g(0), c = c_max·x: ex = −ln(1 − x) + g(x) − g(0), and
+    // 1 − K/c = 1 − (1 − x)/(1 + x(1 − x)g′) = x(1 + (1 − x)g′)/(1 + x(1 − x)g′)
+    rkOccupancy(zeta[0], M, rkOut);
+    const x = rkOut[0], w = rkOut[1], n = M[4], gp = rkGp(M, 5, n, x);
+    dex[0] = (x * (1 + w * gp)) / (1 + x * w * gp);
+    return (x < 0.5 ? -Math.log1p(-x) : -Math.log(w)) + rkG(M, 5, n, x) - rkG(M, 5, n, 0);
+  }
+  if (kind === KIND.debyeHuckel) {
+    // ex_a = ln γ_a = −z_a²f(κ), ∂ex_a/∂ζ_b = −z_a² f′ Q z_b² c_b/Δ
+    const k = dhKappa(M, zeta, m);
+    if (!Number.isFinite(k)) { dex.fill(NaN, 0, m); return NaN; }
+    const Q = M[2], lB = M[3], ra = M[4], f = (lB * k) / (2 * (1 + k * ra)), fp = lB / (2 * (1 + k * ra) * (1 + k * ra));
+    const za2 = M[5 + m + a] * M[5 + m + a];
+    let s4 = 0;
+    for (let b = 0; b < m; b++) { const z2 = M[5 + m + b] * M[5 + m + b]; lw[b] = z2 * M[5 + b] * Math.exp(zeta[b] + z2 * f); s4 += z2 * lw[b]; }
+    const D = 2 * k - Q * fp * s4;
+    for (let b = 0; b < m; b++) dex[b] = k > 0 ? (-za2 * fp * Q * lw[b]) / D : 0;
+    return -za2 * f;
+  }
+  throw new RangeError(`statistics: no model of kind ${kind}`);
 }
+
+// The excess of species a at given concentrations c (mol/m³, the model's order): explicit in every
+// model, the inverse of evaluate's c(ζ), ζ_a = ln(c_a/c_ref,a) + ex_a (a reference couple's level in a
+// named solution, definition.js zeroChargeOf). NaN where c isn't a composition of the model (a lattice
+// past c_max).
+export function excessAt(M, a, c) {
+  const kind = M[0], m = M[1];
+  if (kind === KIND.fermiHalf) { const y = c[0] / M[2]; return fermiHalfInverse(y) - Math.log(y); }
+  if (kind === KIND.fermiZero) { const y = c[0] / M[2]; return (y > 30 ? y + Math.log(-Math.expm1(-y)) : Math.log(Math.expm1(y))) - Math.log(y); }
+  if (kind === KIND.lattice) { let s = 0; for (let b = 0; b < m; b++) s += c[b]; return s < M[2] ? -Math.log1p(-s / M[2]) : NaN; }
+  if (kind === KIND.redlichKister) { const x = c[0] / M[2], n = M[4]; return x < 1 ? -Math.log1p(-x) + rkG(M, 5, n, x) - rkG(M, 5, n, 0) : NaN; }
+  if (kind === KIND.debyeHuckel) {
+    let s = 0;
+    for (let b = 0; b < m; b++) s += M[5 + m + b] * M[5 + m + b] * c[b];
+    const k = Math.sqrt(M[2] * s), za = M[5 + m + a];
+    return (-za * za * M[3] * k) / (2 * (1 + k * M[4]));
+  }
+  throw new RangeError(`statistics: no model of kind ${kind}`);
+}
+
+const exL = new Float64Array(MAX), exR = new Float64Array(MAX), zl = new Float64Array(MAX), zrr = new Float64Array(MAX);
 function sgValue(p, x, slope) {
   const g = p[0], a = p[1], rho = p[2], M = block(p, 3), m = M[1];
-  const zL = x.subarray ? x.subarray(0, m) : x.slice(0, m), zR = x.subarray ? x.subarray(m, 2 * m) : x.slice(m, 2 * m);
-  const e = x[2 * m], d = x[2 * m + 1], cref = crefOf(M, a);
-  evaluate(M, zL, sc, sK);
-  evaluate(M, zR, sc2, sK2);
-  // (the right end's c at its own c_ref, ρ·c_ref,L: a graded Fermi–Dirac species'; ex is c_ref's free)
-  const cL = sc[a], cR = rho * sc2[a];
-  const exL = zL[a] - Math.log(cL / cref), exR = zR[a] - Math.log(sc2[a] / cref), dd = d + exR - exL;
-  let N, dNdcL = 0, dNdcR = 0, dNdd, dNde;
+  for (let b = 0; b < m; b++) { zl[b] = x[b]; zrr[b] = x[m + b]; }
+  const e = x[2 * m], d = x[2 * m + 1];
+  // (ln(c/c_ref) = ζ − ex at each end, from the model's own excess: the right end's c at its own
+  // c_ref, ρ·c_ref,L, a graded Fermi–Dirac species'; ex is c_ref's free)
+  const xL = excessOf(M, a, zl, exL), xR = excessOf(M, a, zrr, exR), dd = d + xR - xL;
+  const cref = crefOf(M, a);
+  let N, nL = 0, nR = 0, dNdd, dNde;
   if (e <= 0) {
-    const b = bernoulli(dd), E = Math.expm1(e);
-    N = -g * cL * b * E; dNdcL = N / cL; dNdd = -g * cL * bernoulliDerivative(dd) * E; dNde = -g * cL * b * Math.exp(e);
+    const cL = cref * Math.exp(zl[a] - xL), b = bernoulli(dd), E = Math.expm1(e);
+    N = -g * cL * b * E; nL = N; dNdd = -g * cL * bernoulliDerivative(dd) * E; dNde = -g * cL * b * Math.exp(e);
   } else {
-    const b = bernoulli(-dd), E = Math.expm1(-e);
-    N = g * cR * b * E; dNdcR = N / cR; dNdd = -g * cR * bernoulliDerivative(-dd) * E; dNde = -g * cR * b * Math.exp(-e);
+    const cR = rho * cref * Math.exp(zrr[a] - xR), b = bernoulli(-dd), E = Math.expm1(-e);
+    N = g * cR * b * E; nR = N; dNdd = -g * cR * bernoulliDerivative(-dd) * E; dNde = -g * cR * b * Math.exp(-e);
   }
-  // through c_a and ex_a at each end: ∂c_a/∂ζ_b = K_ab, ∂ex_a/∂ζ_b = δ_ab − K_ab/c_a
+  // through ln c_a and ex_a at each end: ∂ln c_a/∂ζ_b = δ_ab − ∂ex_a/∂ζ_b
   for (let b = 0; b < m; b++) {
-    const kL = sK[a * m + b], kR = sK2[a * m + b];
-    slope[b] = dNdcL * kL - dNdd * ((a === b ? 1 : 0) - kL / cL);
-    slope[m + b] = dNdcR * rho * kR + dNdd * ((a === b ? 1 : 0) - kR / sc2[a]);
+    const own = a === b ? 1 : 0;
+    slope[b] = nL * (own - exL[b]) - dNdd * exL[b];
+    slope[m + b] = nR * (own - exR[b]) + dNdd * exR[b];
   }
   slope[2 * m] = dNde; slope[2 * m + 1] = dNdd;
   return N;
+}
+function crefOf(M, a) {
+  const kind = M[0];
+  return kind === KIND.lattice ? M[3 + a] : kind === KIND.debyeHuckel ? M[5 + a] : kind === KIND.redlichKister ? M[3] : M[2];
 }
 export const sgStat = Object.freeze({
   name: 'sg-statistics', arity: -1, scratch: 0, affinity: Object.freeze({ input: -2, sign: -1 }), // e = η_R − η_L = −A
@@ -330,3 +410,58 @@ export const sgStat = Object.freeze({
     return firstOrder(v, gr, X, out, n);
   },
 });
+
+// Kinetics in concentrations (inConcentrations): a rate law whose first G inputs are its
+// participants' ζ in its kinetic prefactor (massAction, srh, auger, butlerVolmer: each forms
+// c_ref·e^{x}), and whose affinity input is its last. Under a model, x = ln(c/c_ref) = ζ − ex: the
+// prefactor is a rate of encounters, so it reads concentrations; the affinity stays −Σν·η, so the
+// (1 − e^{−a}) factor, detailed balance and the second-law kind are the base law's. (1.x's choice,
+// src/regions.js, and the textbooks'; the alternative, generalised Planck's e^{Δμ/kT} at fixed
+// absorptivity, is the activity form, docs/device.md.) inConcentrations(base, nb, nIn, shape,
+// excess): base's nb params and nIn inputs; shape[k] for each of its first G inputs: 0 for one passed
+// through (an ideal participant's ζ), or the length of its model's block, whose m ζ inputs (in the
+// model's order) stand in its place; p = [the base's nb params…, then per model participant: a (its
+// slot), M…]. excess: the base takes each participant's ex after its own inputs (srhStat's emission
+// terms). Memoised by shape. Its dual is first order, from the analytic gradient (as the stores').
+const kineticLaws = new Map();
+export function inConcentrations(base, nb, nIn, shape, excess = false) {
+  const id = `${base.name}/${nb}/${nIn}/${shape.join(',')}/${excess}`;
+  if (kineticLaws.has(id)) return kineticLaws.get(id);
+  const G = shape.length, nb2 = excess ? nIn + G : nIn;
+  const xb = new Float64Array(nb2), sb = new Float64Array(nb2), ex = new Float64Array(G), z = new Float64Array(MAX);
+  const dex = shape.map(() => new Float64Array(MAX)), own = new Int32Array(G), width = new Int32Array(G), grad = new Float64Array(G * MAX + nIn);
+  const law = Object.freeze({
+    name: `concentrations-${base.name}`, arity: -1, scratch: 0, affinity: Object.freeze({ input: -1, sign: base.affinity.sign }),
+    value(p, x, slope) {
+      let xi = 0, po = nb;
+      for (let k = 0; k < G; k++) {
+        if (shape[k] === 0) { xb[k] = x[xi]; ex[k] = 0; width[k] = 1; xi++; continue; }
+        const a = p[po], M = block(p, po + 1), m = M[1];
+        for (let b = 0; b < m; b++) z[b] = x[xi + b];
+        ex[k] = excessOf(M, a, z, dex[k]);
+        xb[k] = z[a] - ex[k]; own[k] = a; width[k] = m;
+        xi += m; po += 1 + shape[k];
+      }
+      for (let k = G; k < nIn; k++) xb[k] = x[xi + k - G];
+      if (excess) for (let k = 0; k < G; k++) xb[nIn + k] = ex[k];
+      const r = base.value(p, xb, sb);
+      xi = 0;
+      for (let k = 0; k < G; k++) {
+        if (shape[k] === 0) { slope[xi++] = sb[k]; continue; }
+        const d = dex[k], se = excess ? sb[nIn + k] : 0;
+        for (let b = 0; b < width[k]; b++) slope[xi + b] = sb[k] * ((b === own[k] ? 1 : 0) - d[b]) + se * d[b];
+        xi += width[k];
+      }
+      for (let k = G; k < nIn; k++) slope[xi + k - G] = sb[k];
+      return r;
+    },
+    dual(p, X, out) {
+      const n = X.length, x = new Float64Array(n);
+      for (let k = 0; k < n; k++) x[k] = X[k][0];
+      const v = law.value(p, x, grad);
+      return firstOrder(v, grad, X, out, n);
+    },
+  });
+  kineticLaws.set(id, law);
+  return law;
+}

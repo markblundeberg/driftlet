@@ -200,8 +200,16 @@ different axon, silently (the HH axon's Hopf is 9.9% high at a resolution of 44,
 Bulk reactions take 1.x's recombination laws on `'e- + h+ = 0'`, per material: `srh: { tauN, tauP,
 n1 }` and `auger: { Cn, Cp }` (constitutive.js's `srh` and `auger`, inputs ζ_n, ζ_p and the
 affinity), and mass action of any stoichiometry among the species, radiative recombination among
-them. Under ideal statistics, src2's only ones, SRH's n₁ defaults to n_i from the material's own μ°
-and cRef, and p₁ = n_i²/n₁. At a negative affinity each law is written from its backward rate,
+them. SRH's n₁ defaults to n_i from the material's own μ° and cRef (ideal statistics' n_i), and
+p₁ = n_i²/n₁. Under a statistics model each law's prefactor reads concentrations: its
+participants' inputs are the model's ζ at the node, read as ln(c/c_ref) = ζ − ex
+(statistics.js `inConcentrations`, the excess from the model in the log domain), while the
+affinity stays −Σν·η; SRH then scales each emission term by its carrier's γ = e^{−ex} (constitutive.js
+`srhStat`, 1.x's n₁ = γ_n n₁₀), and Butler–Volmer at a resolved face or a port reads its
+participants the same way. A model of several species (a shared lattice, Debye–Hückel) is no
+longer refused there. The choice and its alternative (generalised Planck, activities in the
+prefactor) are in [device](device.md#bulk-reactions); test2/statistics-seams.test.js holds the rates
+at 5 and 20 N_c against mpmath's 𝓕_{1/2}. A graded region's reactions read the node's c_ref. At a negative affinity each law is written from its backward rate,
 n p e^{−a}·expm1(a), and at a positive one from its forward rate: the forward rate alone would go
 denormal against an overflowing e^{−a} well before −700 RT. Explicit traps (two immobile states, D = 0, filled and emptied by two
 mass-action reactions) need nothing more. Each node keeps its own trap total, a closed compartment
@@ -219,7 +227,7 @@ across the face with D/h → P), each optionally gated. A gate is a state of its
 of kind `state`, with a row of its own (a rate row with storage, conserving nothing and holding no
 charge) and its fraction stored there. A modulating channel relaxes it at α(V)(1 − x) − β(V)x,
 with V the gap's drop −D/C (a0-face-design §7), and a gated link's law is its base law times
-Π x^p. A gate reads the membrane's own drop, not the bath-to-bath voltage: that is the field its
+Π x^p. A gate carries no gating charge (no capacitive gating current), as Hodgkin–Huxley's don't. A gate reads the membrane's own drop, not the bath-to-bath voltage: that is the field its
 sensor sits in, and it is gauge-invariant (master's d8add2d). Which voltage the rates are read in
 is a calibration convention, not a correction to Hodgkin and Huxley: their α, β and C_m are fits in
 the bath-to-bath voltage, which folds in the diffuse layers' drop. Read in the membrane's drop
@@ -246,7 +254,7 @@ and its displacement −q/F from plane to edge is a store channel. Together they
 of one grand potential, so the probe checks their joint Jacobian symmetric, at a neutral edge on
 neutral directions. The lumped store is passive only above a mesh condition (a0-face-design §2):
 the edge half-cell plus the layer at fixed plane charge must be positive definite on neutral
-changes of composition (for a z:z salt, h/2 > λ_D(1 − sech(s/2))). `conditions.js` checks it in
+changes of composition (for a z:z salt, h/2 > λ_D(1 − sech(zs/2)), λ_D with its z). `conditions.js` checks it in
 solve, advance's start and every accepted step (a path leaving the admissible region is refused
 where it leaves), stability and impedance, and refuses below it, naming the edge width
 the state needs. Stability checks convexity on the device as a whole as well, before detailed
@@ -338,10 +346,17 @@ current's balance an identity there (operator.js admits a bordered law in the bo
 start's terminal is uncharged. At a voltage jump the window's end box beside a contact that holds
 its ions charges at once, an impulse of a·C·(h/2)·ΔV: O(h), gone as h → 0.
 
-What the pore is: a Donnan pore, the limit where the pore is much narrower than λ_D, its
-countercharge spread through its volume, so the ions' own capacitance F²Σz²c/RT per volume sits in
-series with the double layer; the diffuse layer itself belongs inside the user's C (Gouy–Chapman's
-ε/λ_D is a few F/m², the ions' capacitance hundreds). test2/ports.test.js holds de Levie's line in
+What the pore is: its countercharge spread through its volume at one potential (Donnan's form), so
+the ions' own capacitance F²Σz²c/RT per volume, (ε/λ_D)·x per wall area with x = 1/(aλ_D) the
+pore's volume per wall area over λ_D, sits in series with the port's C. Which C to give depends on
+x. Against a slit's linearised Poisson–Boltzmann at zero charge, 1/C should be the Stern layer's
+plus (λ_D/ε)(coth x − 1/x) of the diffuse layer: in a pore much wider than λ_D (x ≫ 1), the whole
+double layer, Gouy–Chapman's ε/λ_D included, and then β = aC/(F²Σz²c/RT) ≪ 1; in the Donnan limit,
+a pore much narrower than λ_D (x ≪ 1), the Stern layer alone, the ions' term being the diffuse layer
+itself. Between, near a pore 2λ_D across (x ≈ 1), neither is good to tens of percent: Gouy–Chapman
+in C puts the diffuse part 52% high, the Stern layer alone 24% low (the expert reading's verifier,
+recomputed). test2/ports.test.js's pore is the wide case: 100 mol/m³ at a = 1e6 m²/m³, so x = 1040
+(λ_D 0.96 nm), C = 0.2 F/m² against the ions' 751 F/m² of wall, β = 2.7e-4. It holds de Levie's line in
 that model: for a z:z salt of equal D at zero charge, Z = coth(γL)/(κγ), γ² = jωaC/(κ + D·aC), exact.
 D·aC enters twice: in γ, the charge density ρ = −aσ diffusing (the layer's excess conducting at bulk
 mobility), and in a Donnan step at the mouth, where the pore's end sits at ψ(0) = −δV/(1 + β),
@@ -382,9 +397,12 @@ closed form stated beside its device (test2/port-rest-fixtures.js), and to 1.26 
 - **A surface** is a Langmuir lattice of the electrode's sites at each node: each species a level of
   the node's block (a species index past the device's: it is conserved with its reactions as a
   species is, and no readout reads it by a species' name), its amount a·w·Γ·θ (statistics.js's
-  lattice, c_ref = c_max = Γ, so ζ = ln(θ/θ₀)). A reaction that meets the surface is Butler–Volmer
-  times θ₀^K (adsorption.js sited), K = m + n_r, which turns its prefactor's ζ into 1.x's kinetics:
-  forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ), m = max(Δ, 0) (≥ 1 with `bare`). The cold start sets a
+  lattice, c_ref = c_max = Γ, so ζ = ln(θ/θ₀)). A port's reaction reads its prefactor in
+  concentrations as a face's does (features.js kinetics, statistics.js inConcentrations): a modelled
+  node participant at ln(c/c_ref) = ζ − ex, a surface species at ln θ through its lattice's excess,
+  ex = ln(1 + Σw) = −ln θ₀ (excessOf). Where it meets the surface it is then times θ₀^(m − αΔ)
+  (adsorption.js sited), which makes 1.x's kinetics: forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ),
+  m = max(Δ, 0) (≥ 1 with `bare`), Δ the sites it fills going forward. The cold start sets a
   lattice's levels from their seeds together (start.js tier 3b), and a step's change of a lattice
   store is its closed form, θ_a′ − θ_a = θ_a·[θ₀′·expm1(dx_a) + Σ_{b≠a} θ_b′·expm1(dx_a − dx_b)]
   (statistics.js latticeChange): after − before loses ε·|amount|, and near saturation an amount
@@ -407,7 +425,8 @@ A host is a φ-free material: a conductor (its carrier ohmic, no φ) that also h
 neutral species, `inserted: { Li: { D, mu0, cMax, g } }`, Li⁰ = Li⁺ + e⁻ in the solid. Each node
 stores c_max·vol·θ(ζ) (adsorption.js's Frumkin coverage), and neighbours exchange it by
 src2/host.js's hop, r = (D·c_max/h)·√(θ_L(1 − θ_L)θ_R(1 − θ_R))·2 sinh(a/2). That is Fick exactly for
-a lattice gas, dissipative and antisymmetric, and Darken's flux in the continuum. The host's region
+a lattice gas, dissipative and antisymmetric, and in the continuum a mean-field lattice-gas flux,
+mobility θ(1 − θ) (an excluded-site transition state: another gives another D_chem(θ) at g ≠ 0). The host's region
 takes a grid and c0 for its inserted species. It meets the electrolyte through a port's reaction
 `'Li+ + e- = Li'`: Li⁺ from the port's outside phase (the electrolyte, terminal Li⁺), e⁻ the host's
 carrier at the node, Li⁰ at the node. So the port is the electrolyte with its Li reference, and
@@ -430,12 +449,25 @@ inputs rotated so its own comes first (layout's Maxwell check reads that one). T
 model's stores jointly: symmetric, and positive definite by Cholesky. Transport is Scharfetter–
 Gummel in μ̄: the excess ex = ζ − ln(c/c_ref) enters the drift, so the flux is zero at a level μ̄
 and is −(Dc/RT)∂μ̄/∂x in the continuum (the generalised Einstein relation, D the dilute
-coefficient). A non-convex Redlich–Kister is refused at construction. With μ̄ the unknown, its
+coefficient); on a grid it is second order, not exact as ideal SG is (a Fermi–Dirac segment 1–3%
+off at |Δζ| = 0.5 and a drift of 10, up to 11%: numerics.md). The excess comes from the model in
+the log domain (statistics.js excessOf), so a flux stays finite, and tends to ideal SG's, where c
+underflows. A non-convex Redlich–Kister is refused at construction. With μ̄ the unknown, its
 isotherm has three compositions at one level inside the loop, so no state can sit on the
 unstable branch, and the condition is a property of the parameters. Debye–Hückel's dilute branch
 folds at high ionic strength. A level past the fold has no composition, and the cold start names
-it. adsorption.js's Frumkin coverage (a host's lattice too) is the regular solution, one solver.
-A material that is strictly neutral and holds only neutral species is φ-free: it has no φ̂, its
+it; conditions.js refuses a state within 1e-6 of the fold (Δ/2κ, statistics.js dhMargin), and a
+driver whose step crossed it names it where it said "overflows". Short of the fold the law can be
+past where it means anything: it is first order (linearised Poisson–Boltzmann, the cloud outside a),
+so a state with some ion's |ln γ| > 1 or κa > 1 comes back with a warning (solve's, branch's,
+advance's and solution()'s `warnings`; a z:z salt's fold has |ln γ| = 2(1 + κa), so the warning
+always comes first). That bounds meaning, not accuracy (1:1 at a = 4 Å in water: κa = 1 at 0.58 M).
+Under ideal statistics an e⁻ or h⁺ past a quarter of its c_ref is warned of the same way: there
+Boltzmann's c at a level is 8.5% above Fermi–Dirac's, and at 5 N_c a junction's V_bi is 42.9 mV
+off. adsorption.js's Frumkin coverage (a host's lattice too) is the regular solution, one solver.
+A face's analytic diffuse layer is Gouy–Chapman's isotherm, of ideal ions, so beside ions under a
+model it is refused at compile by name (definition.js layerIsIdeal); a layer resolved in cells
+(ε > 0) takes the model like any node. A material that is strictly neutral and holds only neutral species is φ-free: it has no φ̂, its
 contacts take no φ law, and a face between two such materials ties no φ.
 
 ### Graded regions and band data on the slice
@@ -446,7 +478,8 @@ A region's `grade` (1.x's spelling) gives a species' μ°, c_ref and D, and the 
 graded c_ref enters Scharfetter–Gummel as its ratio ρ across the segment: −ln ρ in the drift and
 +ln ρ on the right end's activity (statistics.js sgStat's ρ for a Fermi–Dirac species), so a level
 μ̄ still carries exactly nothing. c_ref can be graded only for ideal and Fermi–Dirac species.
-`fixedCharge` may be a profile too. src2/data.js holds the band data: silicon's N_c, N_v and E_g
+`fixedCharge` may be a profile too, read at each node as 1.x's is: a box holds its node's value, so
+a step at a node is off by half its jump times the box, one between nodes exact (device.md). src2/data.js holds the band data: silicon's N_c, N_v and E_g
 are one set, Green (1990)'s, with his temperature laws, so n_i(300 K) = 1.07e10 cm⁻³; later work,
 not opened, puts it at 1.00e10 and 9.65e9. Its head comment gives each number's source, whether it
 was opened, and how to use another n_i.
@@ -480,7 +513,8 @@ A region's `velocity` (m/s toward +x, uniform: incompressible in 1D) carries eve
 exponential fitting with the flow's Péclet number Pe = vh/D in the drift: constitutive.js `sgFlow` is
 `sg` at the inputs e − Pe and d − Pe, so the steady convection–diffusion profile is exact between
 nodes at any Pe. Advection is neither a dissipative channel nor a store: it exchanges free energy
-with whatever drives the liquid. So a flow's channel is `driven`, `work: { by: 'flow', name }`, and
+with whatever drives the liquid, in the continuum v times the solute's osmotic-pressure drop
+(−v∫c ∂μ/∂x dx = v·(Π_in − Π_out)): the pump's work against it. So a flow's channel is `driven`, `work: { by: 'flow', name }`, and
 its law splits r·A exactly for its fitted profile: along a segment N − v·c = −(D/h)·c·η′, so the
 profile dissipates (D/h)∫c·η′² ds = r·A + v·I ≥ 0, I = ∫c dη = Δc + d·∫c ds in closed form, and the
 pump puts in v·I (`carriedPower`; for a neutral species the flow carries at the ends' logarithmic
@@ -495,8 +529,9 @@ logarithmic mean of its two ends, so it conducts no current (zᵀP = 0), adds D_
 species' diffusivity exactly, and is zero at a level μ̄. Its projected drive is written without the
 cancellation e_i − z_i·q has. Both are under ideal statistics (a statistics model's flow and mixing
 are refused by name). test2/flow.test.js holds the convection–diffusion profile and flux at Pe from
-−40 to 40 on three grids, D + D_mix, a junction's EMF unchanged by mixing (its grid's change
-vanishing at second order), and a front against Ogata–Banks: its centre moving at v and spreading
+−40 to 40 on three grids, D + D_mix, a binary salt's junction EMF unchanged by mixing (its grid's
+change vanishing at second order; a mixture's moves, HCl + KCl from Planck's toward Henderson's,
+0.62 mV, held against an independent BVP), and a front against Ogata–Banks: its centre moving at v and spreading
 as √(2Dt).
 
 ### Light on the slice
@@ -507,11 +542,16 @@ cross-section Φ is per area at the face it enters by and the beam spreads or co
 photons conserved (A(x)·Φ(x) = A_entry·Φ·e^{−α·depth}): each node of its material takes what's
 deposited in its box, A_entry times the planar closed form, so the light makes A_entry·Φ·(1 −
 e^{−αd}) on any grid; it can't enter where A = 0. Each node's channel is `driven`,
-`work: { by: 'light', name }`, a constant rate: r ≠ 0 at A = 0, the second law's second kind. What
-it makes (`makes`, 'e- + h+' by default) balances its charge. probe.js `ledger(model, state)` is the
+`work: { by: 'light', name }`, a constant rate: r ≠ 0 at A = 0, a driven channel (not a passive
+one, so no second-law test applies to it). Its rate doesn't depend on the quasi-Fermi splitting, so
+there's no stimulated emission or band filling in it: detailed balance with the light (Shockley–
+Queisser's) appears only if you add radiative recombination yourself. What it makes (`makes`, 'e- + h+' by default) balances its charge. probe.js `ledger(model, state)` is the
 second law's book at a steady state: since each solved balance row's rates sum to 0 there, Σ s·r·A
 over the species channels is Σ R_h·η_h over the held boxes, so what the light brings in at the
-levels of what it makes equals the dissipation plus what leaves each terminal, to rounding.
+levels of what it makes equals the dissipation plus what leaves each terminal, to rounding. That
+book is an identity at a steady state (the balance rows sum to zero), so its content is each
+channel's r·A ≥ 0; and "what the light brings in" is the generation times the quasi-Fermi
+splitting, not the photons' free energy: thermalisation is outside it.
 test2/light.test.js holds a uniformly lit absorber (n = n₀ + Δ exactly; V_oc its quasi-Fermi
 splitting), the short-circuit current qG·L·tanh(d/L), V_oc against kT·ln(I_sc/I₀ + 1), Beer–Lambert's
 totals through a slab and a sphere, and the ledger at short circuit, open circuit and under load.

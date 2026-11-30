@@ -95,11 +95,15 @@ export const adsorptionRate = Object.freeze({
 // species' ζ_s = ln(θ_s/θ₀) are its last m inputs, K ≥ 0 its last param. A positive factor, so the
 // base's second law is its own (r·A ≥ 0, zero only at A = 0), and its affinity input the base's.
 // sited(base, nb, m): inputs (the base's nb, then the m ζ_s), p = [the base's …, K]. Memoised, so one
-// (base, nb, m) is one law. Its dual is first order, from the analytic gradient.
-const sitedLaws = new Map();
+// (base, nb, m) is one law. Its dual is first order, from the analytic gradient. On a port's surface
+// the base reads its prefactor at the coverages (inConcentrations) and K = m − αΔ (features.js).
+// (memoised by the base law itself: inConcentrations's laws share a name across their shapes)
+const sitedLaws = new WeakMap();
 export function sited(base, nb, m) {
-  const id = `${base.name}/${nb}/${m}`;
-  if (sitedLaws.has(id)) return sitedLaws.get(id);
+  const id = `${nb}/${m}`;
+  if (!sitedLaws.has(base)) sitedLaws.set(base, new Map());
+  const known = sitedLaws.get(base);
+  if (known.has(id)) return known.get(id);
   const xs = new Float64Array(nb), bs = new Float64Array(nb), grad = new Float64Array(nb + m), xv = new Float64Array(nb + m);
   function value(p, x, slope) {
     for (let k = 0; k < nb; k++) xs[k] = x[k];
@@ -123,6 +127,6 @@ export function sited(base, nb, m) {
       return dualOf(value(p, xv, grad), grad, X, out);
     },
   });
-  sitedLaws.set(id, law);
+  known.set(id, law);
   return law;
 }

@@ -36,6 +36,8 @@
 //               trap-assisted recombination of a negative and a positive carrier (mol/(m²·s)).
 //   auger       r = p[0]·(C_n n + C_p p)·n p (1 − e^{−a}), inputs (ζ_n, ζ_p, a), p = [measure,
 //               c_ref,n, c_ref,p, C_n, C_p]: Auger recombination.
+//               Under a statistics model each reads its participants' ln(c/c_ref) in place of ζ
+//               (statistics.js inConcentrations; SRH as srhStat, its emission scaled by γ).
 //               Both are dissipative whatever their parameters (r·a ≥ 0, zero only at a = 0), and
 //               both take the backward form, n p e^{−a}·expm1(a), for every a < 0 (as mass action).
 //   sgFlow      sg with a flow: inputs as sg's, p = [g·c_ref, Pe = v·h/D]; driven (by the flow), its
@@ -341,6 +343,27 @@ export const srh = Object.freeze({
     dual.exp(d, d); // 1/den
     dual.multiply(out, out, d);
     return dual.scale(out, out, p[0]);
+  },
+});
+
+// SRH under a statistics model (statistics.js inConcentrations, never a channel's law alone): srh's
+// rate at concentrations n = c_ref,n·e^{x_n}, p = c_ref,p·e^{x_p} (x = ln(c/c_ref)), its emission terms
+// scaled by each carrier's own γ = e^{−ex} (1.x's n₁ = γ_n n₁₀, p₁ = γ_p p₁₀, src/regions.js _srhRate):
+// inputs (x_n, x_p, a, ex_n, ex_p), p = [measure, c_ref,n, c_ref,p, τ_p, τ_n, τ_p n₁₀, τ_n p₁₀]. Then
+// n₁p₁ = γ_nγ_p n_i² = n p e^{−a} at a = 0, so it vanishes at equilibrium, as srh; with ex = 0 it is srh.
+export const srhStat = Object.freeze({
+  name: 'srh-statistics', arity: 5, scratch: 0, affinity: Object.freeze({ input: 2, sign: 1 }),
+  value(p, x, slope) {
+    const n = p[1] * Math.exp(x[0]), q = p[2] * Math.exp(x[1]);
+    const tn = p[3] * n, tq = p[4] * q, en = p[5] * Math.exp(-x[3]), ep = p[6] * Math.exp(-x[4]), den = tn + tq + en + ep;
+    excess(p[1] * p[2], x[0] + x[1], x[2], pair);
+    const r = (p[0] * pair[0]) / den;
+    slope[0] = (r * (tq + en + ep)) / den;
+    slope[1] = (r * (tn + en + ep)) / den;
+    slope[2] = (p[0] * pair[2]) / den;
+    slope[3] = (r * en) / den;
+    slope[4] = (r * ep) / den;
+    return r;
   },
 });
 

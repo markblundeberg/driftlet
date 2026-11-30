@@ -60,14 +60,19 @@
 // The Donnan pore is de Levie's line while β ≪ 1 and leaves it as β nears 1, high a, low salt), Vm
 // and gates (with gates: per node of its window, V_m = φ − (V − zeroCharge), V, and each gate's
 // fraction by its name), theta and bare (with a surface: each species' coverage per node by its name, and
-// the bare fraction θ₀ per node, from the levels) }.
+// the bare fraction θ₀ per node, e^{−ex} from the levels, ex the lattice's excess (statistics.js excessOf)) }.
+// warnings, what the model solves but can't describe at the state (conditions.js cautions), each model's
+// or region's worst node: { kind: 'debye-huckel', record, node, x, lnGamma, kappaA, ionic (mol/m³),
+// severity, text } past |ln γ| ≤ 1 or κa ≤ 1; { kind: 'degenerate', record, node, x, species, ratio
+// (c/c_ref), severity, text } for ideal e⁻ or h⁺ past a quarter of c_ref. Indicators: nothing refuses.
 import { FARADAY, EPS0 } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
 import { tieReadback, sharedEntries } from './ties.js';
 import { butlerVolmerDrawn, drawReport } from './draw.js';
-import { layerReach } from './conditions.js';
+import { layerReach, cautions } from './conditions.js';
 import { transportMatrix } from './stefan.js';
+import { excessOf, KIND } from './statistics.js';
 
 export function solution(model, state) {
   const L = model.layout, { spec } = model, { grid, species } = spec;
@@ -251,10 +256,9 @@ export function solution(model, state) {
         return st.measure > 0 ? ws.amount[st.index] / (st.measure * sf.capacity) : NaN;
       })]));
       // (the bare fraction from the levels, θ₀ = 1/(1 + Σ e^ζ): as 1 − Σθ it is lost to rounding below ~1e-13)
-      out.bare = p.nodes.map(({ g }) => {
-        const z = p.surface.map((sf, q) => val(slot(`psurf@${p.name}:${q}:${g}`)) - sf.mu0 / model.RT), top = Math.max(0, ...z);
-        return Math.exp(-top) / (Math.exp(-top) + z.reduce((t, y) => t + Math.exp(y - top), 0));
-      });
+      // (e^{−ex}: the lattice's excess is ln(1 + Σw) = −ln θ₀ for every species on it)
+      const M = Float64Array.from([KIND.lattice, p.surface.length, p.surface[0].capacity, ...p.surface.map((sf) => sf.capacity)]), dex = new Float64Array(p.surface.length);
+      out.bare = p.nodes.map(({ g }) => Math.exp(-excessOf(M, 0, p.surface.map((sf, q) => val(slot(`psurf@${p.name}:${q}:${g}`)) - sf.mu0 / model.RT), dex)));
     }
     return out;
   });
@@ -276,7 +280,7 @@ export function solution(model, state) {
   });
   return {
     x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces, electrodes, resolution, neutralBulk, ports, electrolytes,
-    layers: layerReach(model, state.u, state.uLo, Vhat),
+    layers: layerReach(model, state.u, state.uLo, Vhat), warnings: cautions(model, state.u, state.uLo, Vhat),
     amounts: stateFacts(L, model.facts, ws).amounts.slice(0, model.facts.ns), workspace: ws,
   };
 }

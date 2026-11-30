@@ -81,6 +81,8 @@ from the field, a tunnelling estimate) is a model on top of it: label it as one.
 - **No ballistic transport.** Across a layer not much wider than its carriers' mean free path
   (~0.1 µm for electrons in GaAs), drift–diffusion overstates the current.
 - **One uniform temperature**, and no optics beyond a Beer–Lambert generation profile.
+- **Heavy doping**: dopants are fully ionised fixed charge, and there's no band-gap narrowing
+  (give a heavily doped region's band data yourself; Fermi–Dirac statistics are there).
 - **1D only**: no MOSFET pinch-off, no porous battery electrode with diffusion inside its
   particles (P2D).
 - **No cross-diffusion** (Stefan–Maxwell), and no fitting: it solves forward problems.

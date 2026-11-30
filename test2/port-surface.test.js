@@ -10,7 +10,7 @@ import { solution } from '../src2/readout.js';
 import { advance } from '../src2/advance.js';
 import { impedance } from '../src2/impedance.js';
 import { branch } from '../src2/branch.js';
-import { statStore, KIND } from '../src2/statistics.js';
+import { statStore, excessOf, KIND } from '../src2/statistics.js';
 import * as P from '../src2/probe.js';
 import { checkConsistency, checkScaledTwin } from './consistency.js';
 import { film, her, herBare, laviron, LAV, drivers, RT, VT } from './port-rest-fixtures.js';
@@ -65,6 +65,42 @@ test('HER through an adsorbed intermediate: each node\'s coverage the Volmer–H
   for (const c of lines('ports-rest-126.ndjson').filter((q) => q.kind === 'surface')) {
     const I = solved(her(c.args)).sol.terminals.electrode.current;
     assert.ok(Math.abs(I / c.I - 1) < 1e-9, `${c.label}: ${I} vs 1.26's ${c.I}`);
+  }
+});
+
+test('under a statistics model a port\'s reactions read their prefactor in concentrations, as a face\'s do: HER in Debye–Hückel HCl, each node against the Volmer–Heyrovsky steady state with c^{1−α}a^α; the surface lattice\'s excess is excessOf\'s', () => {
+  // (ln γ ≈ −0.3 at 0.1 M: c and a differ by a third, so a prefactor read at the activity, or the
+  // surface's at ζ = ln(θ/θ₀) instead of ln θ, misses by e^{0.3α} and more)
+  for (const V of [0, -0.2]) {
+    const def = her({ V, mu0: -3e4 });
+    def.materials.water.statistics = [{ type: 'debye-huckel', species: ['H+', 'Cl-'], epsr: 78.3, a: 4e-10 }];
+    const { m, sol } = solved(def), L = m.layout, ws = sol.workspace, p = sol.ports[0];
+    let gamma = 0;
+    p.x.forEach((x, j) => {
+      const st = L.stores.find((q) => q.id === `amount@${j}:0`), cH = ws.amount[st.index] / (st.measure * 1000);
+      const aH = Math.exp(sol.mu['H+'][j] / RT - sol.phi[j] / VT);
+      gamma = Math.max(gamma, Math.abs(Math.log(aH / cH)));
+      const ref = herBare(aH, Math.exp(sol.mu.H2[j] / RT), sol.phi[j] / VT, V / VT, -3e4, cH);
+      assert.ok(Math.abs(p.bare[j] / ref.bare - 1) < 1e-10 && Math.abs(p.theta.Hads[j] / ref.theta - 1) < 1e-10, `V ${V}, node ${j}: θ₀ ${p.bare[j]} vs ${ref.bare}`);
+      // (the coverage is insensitive here, both steps' prefactors scaling alike; the current isn't:
+      // read at the activity it is γ^{−1/2} off)
+      const I = -F * def.ports[0].area * m.spec.ports[0].nodes[j].w * ref.rate;
+      assert.ok(Math.abs(p.current[j] / I - 1) < 1e-9, `V ${V}, node ${j}: I ${p.current[j]} vs ${I}`);
+    });
+    assert.ok(gamma > 0.1, `|ln γ| ${gamma}: the model in force`);
+  }
+  // the lattice's excess: ex = ζ − ln θ for each of its species, its amounts' own (θ₀ not small),
+  // and the readout's bare fraction e^{−ex}
+  const { m, s: rest, sol } = solved(laviron({ k0: 1e3, bare: 0.2, V: 0.01 })), L = m.layout, ws = sol.workspace;
+  const M = Float64Array.from([KIND.lattice, 2, LAV.Gam, LAV.Gam, LAV.Gam]), dex = new Float64Array(2);
+  for (let g = 0; g < 5; g++) {
+    const z = [0, 1].map((s) => { const k = L.slotOf.get(`psurf@electrode:${s}:${g}`); return rest.state.u[k] + rest.state.uLo[k]; });
+    const th = [0, 1].map((s) => { const st = L.stores.find((q) => q.id === `pcov@electrode:${s}:${g}`); return ws.amount[st.index] / (st.measure * LAV.Gam); });
+    for (const a of [0, 1]) {
+      const ex = excessOf(M, a, z, dex);
+      assert.ok(Math.abs(ex - (z[a] - Math.log(th[a]))) < 1e-12, `node ${g}, species ${a}: excessOf ${ex} vs ζ − ln θ ${z[a] - Math.log(th[a])}`);
+    }
+    assert.ok(Math.abs(sol.ports[0].bare[g] / (1 - th[0] - th[1]) - 1) < 1e-12, `node ${g}: bare ${sol.ports[0].bare[g]} vs 1 − Σθ ${1 - th[0] - th[1]}`);
   }
 });
 

@@ -130,11 +130,20 @@ export function her({ V = 0, mu0 = -7e4, h = 1e-7, drive } = {}) {
       reactions: [{ equation: 'H+ + e- = Hads', k0: k1, alpha: a1 }, { equation: 'Hads + H+ + e- = H2', k0: k2, alpha: a2 }] }],
   };
 }
-export function herBare(aH, aH2, phiHat, Vhat, mu0) {
+// Under a statistics model, the prefactor reads H⁺ at its concentration c (as c/c_ref) and the
+// affinity at its activity a, so each one-way rate is the ideal one's with a_H replaced: forward by
+// c^{1−α}·a^α, backward times (c/a)^{1−α} (Volmer: F₁ = c^{1−α₁}a^{α₁}, B₁ = (c/a)^{1−α₁}; Heyrovsky
+// likewise), and the steady state stays linear in θ:
+//     θ₀ = (k₁B₁e^{−(1−α₁)u₁} + k₂F₂e^{α₂u₂})/(k₁(F₁e^{α₁u₁} + B₁e^{−(1−α₁)u₁}) + k₂(F₂e^{α₂u₂} + B₂a_H₂e^{−(1−α₂)u₂})).
+// (c = a: the ideal form above.)
+export function herBare(aH, aH2, phiHat, Vhat, mu0, cH = aH) {
   const { k1, k2, a1, a2 } = HER, u1 = phiHat - Vhat - mu0 / RT, u2 = phiHat - Vhat + mu0 / RT;
   const e1 = Math.exp(a1 * u1), e1b = Math.exp(-(1 - a1) * u1), e2 = Math.exp(a2 * u2), e2b = Math.exp(-(1 - a2) * u2);
-  const den = k1 * (aH * e1 + e1b) + k2 * (aH * e2 + aH2 * e2b);
-  return { bare: (k1 * e1b + k2 * aH * e2) / den, theta: (k1 * aH * e1 + k2 * aH2 * e2b) / den };
+  const F1 = cH ** (1 - a1) * aH ** a1, B1 = (cH / aH) ** (1 - a1), F2 = cH ** (1 - a2) * aH ** a2, B2 = (cH / aH) ** (1 - a2);
+  const den = k1 * (F1 * e1 + B1 * e1b) + k2 * (F2 * e2 + B2 * aH2 * e2b);
+  const bare = (k1 * B1 * e1b + k2 * F2 * e2) / den, theta = (k1 * F1 * e1 + k2 * B2 * aH2 * e2b) / den;
+  // and the electrons the two take per area, mol/(m²·s)
+  return { bare, theta, rate: k1 * (F1 * bare * e1 - B1 * theta * e1b) + k2 * (F2 * theta * e2 - B2 * aH2 * bare * e2b) };
 }
 
 // A thin film's adsorbed couple, O + e⁻ = R + Cl⁻ (O and R on the electrode's sites, neutral; the
