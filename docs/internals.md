@@ -635,16 +635,35 @@ even inside the disks. For a DC-only search across separated rate scales, omit `
 to recover the default multiscale search.
 `window.rightmost` and `mode.multiplicityResolved` require a complete finite count.
 `window.cluster` identifies an unresolved cluster that affects the requested list.
-`ok` means the requested number of modes was verified and the driver detected no gap or
-unresolved candidate in the leading list. A growing mode with a real part above ten error
+`ok` means one of two things, and `window.modesResolved` says which. Either the requested number
+of modes was verified and the driver detected no gap or unresolved candidate in the leading list
+(`modesResolved`), or a certificate decided the verdict (the dissipation certificate below, or the
+contour count when asked) while the list stayed unresolved: then `modes` may not be the leading
+list, and `reason` says so after the verdict ("the verdict is stable. Mode search: …"). On the salt
+flowing at 2 mm/s, at 50 mV, the certificate decides 'stable' with −2106 s⁻¹ listed first, while
+the rightmost mode is −264.6 (a dense shift-invert, the cold review's). Read `modes[0]` as the
+leading mode only with `modesResolved`. A growing mode with a real part above ten error
 bars yields `unstable`. `stable` requires resolved decay and either a complete finite count
 or native detailed balance to roundoff. The latter requires off-affinity slopes no bigger
 than 64 machine epsilons times the channel conductance, and a convex store: the free energy's
 second variation δη·δn, on the states the algebraic rows allow, has no negative direction. That
-is the inertia of the KKT form $`[[Q, A^\mathsf{T}], [A, 0]]`$ (Q the storage rows' δη·(M δx),
-A the Gauss, neutrality and face rows), against the same form with a positive store in Q's place,
-both by a block LDLᵀ in the node blocks (src2/storage-inertia.js; `diagnostics.storage`, its
-`negative` the count). It costs Σm³ ≈ 12k on the salt cell's 288 unknowns, a few ms. Each
+is read from the inertia of the KKT form $`K = [[Q, A^\mathsf{T}], [A, 0]]`$ (Q the storage rows'
+δη·(M δx), A's m rows the Gauss, neutrality and face rows), by a block LDLᵀ in the node blocks
+(src2/storage-inertia.js; `diagnostics.storage`, its `negative` the count). With A of rank r,
+$`\mathrm{In}(K) = \mathrm{In}(Q|_{\ker A}) + (r, r, m - r)`$, so the form's non-positive directions
+number $`n_-(K) + n_0(K) - m`$ whatever r is; telling negatives from zeros needs r, which the same
+form with a positive store in Q's place gives ($`n_-(K_0) = r`$). That reference is trusted only when
+each of its pivots is an exact zero (within $`10^{-12}`$ of its block's scale) or resolved beyond
+$`10^{-8}`$: two nearly dependent rows give it a pivot near $`-\sigma^2`$ that it and K needn't
+classify alike (the thin cell's 7e-7, which made "1 negative, −1 zero" of a definite form).
+Q's own zeros are allowed (a strictly neutral node's gauge stores nothing) but only as zeros to
+rounding: they come out at 1e-16–3e-14 of their block's scale, so a zero is one within
+$`10^{-12}`$, and a curvature between that and $`10^{-8}`$ is unresolved, a refusal. (Within
+$`10^{-10}`$ it used to count as a zero: CaCl₂ with the mesh condition bypassed on a 1.95 nm edge
+at 0.405716298520565 V curves down by −1.8e-11 of its scale and was called 'stable'.) A terminal
+whose row has a conductor's balance rows folded into it (layout.js `terminalRows`) is paired
+unfolded, less each folded row that stores: folded, it paired the face's electron store with
+V̂, and the Fe³⁺/Fe²⁺ cell at a held current read as not convex. It costs Σm³ ≈ 12k on the salt cell's 288 unknowns, a few ms. Each
 feature still guards its own convexity (the diffuse layer's mesh condition, above), but a store
 nothing guards, or a guard bypassed, now withholds the verdict instead of passing it: CaCl₂ with
 the mesh condition bypassed at a 1.77 nm edge has one negative direction, and a mode growing at
@@ -663,23 +682,46 @@ and so $`\operatorname{Re}\lambda = -H(v)/Q(v)`$ with $`H`$ the symmetric part o
 $`J`$. With $`Q`$ convex and $`H - \tau Q`$ positive definite on that space (and on the conserved
 amounts' constraints $`w^\mathsf{T}Mv = 0`$, which a finite nonzero mode keeps), every finite mode
 has $`\operatorname{Re}\lambda \le -\tau`$: no growing or neutral mode can hide from it however
-incomplete the search. At detailed balance $`H`$ is the dissipation and $`\tau`$ the slowest rate;
-a drive adds a skew. Both inertias come from the block LDLᵀ above (src2/storage-inertia.js,
+incomplete the search. It proves more than that: along the linearised flow $`dQ/dt = -2H \le -2\tau Q`$
+for every perturbation the algebraic rows allow, so $`Q`$ decays monotonically at $`2\tau`$, with no
+transient growth (H − τQ > 0 bounds the numerical range of the reduced operator in Q's norm).
+This is Glansdorff and Prigogine's criterion: $`Q = \delta^2 F`$ the Lyapunov function, $`H`$ the
+excess dissipation $`\delta\eta\cdot\delta r`$, sufficient and never necessary. At detailed balance
+$`H`$ is the dissipation and $`\tau`$ the slowest rate; a drive adds a skew, and autocatalysis or a
+regenerative loop makes the symmetric part itself indefinite (Schlögl's middle root, below), which
+is where it fails first, long before a mode grows. Both inertias come from the block LDLᵀ above (src2/storage-inertia.js,
 `dissipationForms` and `dissipationInertia`; the laws a border diagonalised with the last block),
-each tested less $`10^{-8}`$ times the identity in the Ruiz-scaled variables, so a form definite
-only within its rounding is no certificate (the thyristor's on state at 10 A/m², definite at
+the dissipation form's decided by $`n_-(K) + n_0(K) - m = 0`$ from its own factorization alone, so
+no rank of the constraints can move it, and tested less $`10^{-8}`$ times the identity in the
+Ruiz-scaled variables, so a form definite only within its rounding is no certificate (the thyristor's on state at 10 A/m², definite at
 $`10^{-12}`$ of its scale but not $`10^{-10}`$). `diagnostics.dissipation` has `ok`, `rate` (the
-largest τ tried that passed, halving from the rightmost verified rate and then three steps within
-the last factor of two: on the lit cell 1.82e6 s⁻¹ against its leading 1.987e6), and on a failure
-the counts and `reason`. A verified mode past −rate refuses the result. The dissipation form needs
+largest τ that passed on a grid of $`2^{k/8}`$ s⁻¹, searched down from above the rightmost verified
+rate, so it doesn't move with the mode list: on the lit cell 1.923e6 s⁻¹ against its leading
+1.987e6), and on a failure the counts and `reason`. A verified mode past −rate refuses the result. The dissipation form needs
 `model.native` (a record's store or rate law has no pairing known to be symmetric); the premise
 that the storage pairing's skew part vanishes on the constraint space is tested against dense
-null spaces (test2/stability-dissipation.test.js: 1e-16 of the symmetric part on the cells, the
-sphere, a diode's face, the thyristor). It is sufficient, not necessary: a regenerative device
+null spaces, scale-free: $`\kappa = \lVert Q^{-1/2} S Q^{-1/2}\rVert_2`$ on Q's range, the error a
+complex mode's $`\operatorname{Re}\lambda = -H/Q`$ makes being about $`\kappa\,|\operatorname{Im}\lambda|`$
+(test2/stability-dissipation.test.js: at most 2.3e-7 on the cells, the sphere, a diode's face, the
+thyristor; a terminal's row paired folded gave 2.2e-4, where the entrywise max|S|/max|Q| read below
+1e-6). Nothing measures it at run time. The LDLᵀ is unpivoted: each count is exact for its computed
+pivots, and that their signs are right is measured (dense eigenvalues on the null space, the cells
+above and the thin cell's family), not proved. It is sufficient, not necessary: a regenerative device
 near its folds (the thyristor's on state below about 0.47 V, its blocking leg above about 6 V)
 has a direction where $`H < 0`$ while every mode still decays, and so does the spherical salt cell
-at 0.6 V (at 0.3 V it passes). It costs one LDLᵀ and about six more for the rate: 14k–82k of Σm³
-on bench2's stability cases (its `dissipation` counter), 200k on the thyristor. Otherwise the verdict is `undecided`, and `reason` says
+at 0.6 V (at 0.3 V it passes), Schlögl's upper root within 1% of its fold, and the Brusselator
+before its Hopf. Built to be unstable, natively (test2/instability-fixtures.js), it never passes:
+Schlögl's middle root down to a growth of 1.4e-2 s⁻¹ beside its fold, the Brusselator's growing
+pair past $`b = 1 + a^2`$, the thyristor's middle leg behind a load below $`|r_d|`$ (at 0.99 $`|r_d|`$
+the search misses the slow growth that det J's sign shows, and the verdict is `undecided`). It can't
+decide some devices at all. One with an active gate: a gate's state has no diagonal in $`H`$ (its row
+isn't a store); pairing each gate's row with its own state would give it one, its relaxation
+$`\alpha + \beta`$ dissipating, but HH at rest keeps a direction below zero for every weight per gate
+from 1e-9 to 1e6, sodium activation being regenerative. And a metal | electrolyte | metal cell at a
+held current: unfolded its store is convex, but the metal's ohmic link to the terminal is 1e10 times
+the face's reaction, and V̂'s last pivot block is resolved only to rounding. It costs one LDLᵀ (a second on a failure, the reference that splits its count) and about six
+more for the rate: 7k–41k of Σm³ on bench2's stability cases (its `dissipation` counter, which
+its baseline doesn't yet record). Otherwise the verdict is `undecided`, and `reason` says
 which certificates failed (the count, how many of the rank bound's modes were verified; the
 dissipation form, its directions; the contour, if asked) and that `contour: true` is left.
 
