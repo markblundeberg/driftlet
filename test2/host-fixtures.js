@@ -44,7 +44,8 @@ export const tanh = (z) => (z[0] > 300 ? [1, 0] : sub([1, 0], div([2, 0], add(ce
 export function slabZ(omega, { L = 1e-5, D = 1e-14, cMax = 3e4, theta = 0.5, g = 0, mu0 = 0, k0 = 1e-2, w = 2e-9, held = false } = {}) {
   const zeta = Math.log(theta / (1 - theta)) + g * theta;
   const cm = (cMax * theta * (1 - theta)) / (1 + g * theta * (1 - theta)), Dm = D * cMax * theta * (1 - theta);
-  const gr = (1 / w) * k0 * Math.exp(0.5 * (zeta + mu0 / RT)), jwc = [0, omega * cm];
+  // (the rate's prefactor reads the store's ζ = η − μ°/RT, gauge-free: e^{αζ}, not e^{α(ζ + μ°/RT)})
+  const gr = (1 / w) * k0 * Math.exp(0.5 * zeta), jwc = [0, omega * cm];
   const up = div([gr, 0], add([gr, 0], jwc));
   const q1 = csqrt(div(add(jwc, [gr, 0]), [Dm, 0])), q2 = csqrt(div(jwc, [Dm, 0]));
   const x2 = mul(q2, [L - w, 0]);

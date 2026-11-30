@@ -73,7 +73,9 @@ test('the hop: Fick\'s flux exactly on a lattice gas, antisymmetric, dissipative
 
 test('finite-space Warburg in a host slab: its impedance against the exact form with its insertion window; Warburg\'s coth (Li blocked at the collector) and tanh (held there) as its limit, the brief\'s form with R_ct beside it', () => {
   const om = [1e-7, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1];
-  for (const o of [{}, { held: true }, { g: 2, theta: 0.3 }, { held: true, g: 2, theta: 0.7 }]) {
+  // (μ° ≠ 0 too: the fixture's exchange read e^{α(ζ + μ°/RT)}, the code's gauge-free e^{αζ}, 3.3e-2 apart at
+  // μ° 3 kJ/mol, the ports review's finding 7)
+  for (const o of [{}, { held: true }, { g: 2, theta: 0.3 }, { held: true, g: 2, theta: 0.7 }, { mu0: 3000, theta: 0.4 }]) {
     const label = JSON.stringify(o);
     // the exact form → Warburg's as the window thins and its kinetics speed up (closed forms alone)
     // (its residue goes as w: 9e-8 at 1 rad/s for w = 1e-14 m)
