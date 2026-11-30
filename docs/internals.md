@@ -837,6 +837,13 @@ written. test2/readouts.test.js holds each against a second route: c against the
 and φ, Vstd's gap against the band data, each carrier's supplies against what recombines, SRH's rate
 against its closed form in c, and a face reaction's against the Fe cell's current.
 
+`advance`'s `record` (`{ every }` or `{ at }`) lands on each time inside the one call, the step
+that would cross it cut to end there (or, under two steps away, reached in two even steps), with no
+breakpoint: the history and the step control carry on through it. Its `trace` gives each terminal's
+V, current and passed charge (the trapezoid of step-end currents, each jump's impulse whole) at each
+time. The Fe CV recorded every millivolt takes 1,708 steps in one call, against 1,145 unrecorded and
+40,598 by chunks, one call a landing (test2/record.test.js).
+
 Refused by name where they ran on or crashed: a material whose data are for another temperature than
 the device's (its `T`, which semiconductor() stamps; definition.js dataTemperature, at 0.01 K),
 newton from no state (it has no cold start), and a driven species channel that makes net charge
