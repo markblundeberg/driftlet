@@ -108,13 +108,36 @@ test('its chemical capacitance: ∂Q/∂V = F²·∂c/∂μ over the slab, from 
   }
 });
 
+test('a held current\'s cold start keeps a conserved inventory: a blocked host at I = 0 starts at its c0, through solve and advance, held at the port or at the collector', () => {
+  // (the ports review's finding 1, a silent wrong state: the Li stretch isn't closed, a reaction joins
+  // it to the held Li⁺ level, so the start set it at zero affinity against the port's V = 0, θ 0.5
+  // at g = 0, and the steady solve's law took that for its target. With the current the only way
+  // in, the law's target is the seeds' total.)
+  const grid = { hmin: 2e-9, hmax: 4e-7, ratio: 1.1 }, L = 1e-5, cMax = 3e4;
+  for (const theta of [0.3, 0.7]) for (const at of ['port', 'collector']) {
+    const d = slab({ theta, grid, ...(at === 'port' ? { I: 0 } : {}) });
+    if (at === 'collector') { d.contacts.right = { ...d.contacts.right, I: 0 }; }
+    const m = compile(d), s = solve(m, null), a = advance(m, null, {}, { t1: 0 });
+    assert.ok(s.ok && a.ok, s.reason ?? a.reason);
+    for (const [route, st] of [['solve', s.state], ['advance', a.state]]) {
+      const th = inventory(m, st) / (cMax * L);
+      assert.ok(Math.abs(th / theta - 1) < 1e-12, `θ0 ${theta}, I = 0 at the ${at}, ${route}(null): θ ${th}`);
+    }
+  }
+});
+
 test('a galvanostatic charge through advance: the inventory adds to I·t/F exactly; at rest, the open-circuit voltage reads the host\'s μ(θ), its slope ∂μ/∂c', () => {
   for (const [g, mu0] of [[0, 0], [2, 3000]]) {
     const I = 0.05, t1 = 2e3, L = 1e-5, cMax = 3e4;
-    // (at rest, I = 0: the port floats to the host's level)
+    // (at rest, I = 0: the host holds its c0, θ 0.3, the only way in its current, and the port floats
+    // to the host's level, V_T(ζ(θ) + μ°/RT). Before, the start took the port's V = 0 and the host
+    // floated to it, θ 0.5 at g = 0: the ports review's finding 1; differences of inventory missed it)
     const m = compile(slab({ theta: 0.3, g, mu0, I: 0, grid: { hmin: 2e-9, hmax: 4e-7, ratio: 1.1 } })), s0 = solve(m, null);
     assert.ok(s0.ok, s0.reason);
     const N0 = inventory(m, s0.state);
+    assert.ok(Math.abs(N0 / (0.3 * cMax * L) - 1) < 1e-12, `g ${g}: the start holds c0, θ ${N0 / (cMax * L)}`);
+    const V0 = solution(m, s0.state).terminals.electrolyte.V;
+    assert.ok(Math.abs(V0 - VT * (Math.log(0.3 / 0.7) + g * 0.3 + mu0 / RT)) < 1e-9, `g ${g}: the port at the host's level, ${V0}`);
     const a = advance(m, s0.state, { I: { electrolyte: I } }, { t1 });
     assert.ok(a.ok, a.reason);
     const N = inventory(m, a.state);
