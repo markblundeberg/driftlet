@@ -9,7 +9,8 @@ import { sample } from '../src2/step-newton.js';
 import { stepEquation } from '../src2/step-equation.js';
 import { affine, evaluate } from '../src2/assemble.js';
 import { EPS0, FARADAY as F } from '../src2/constants.js';
-import { diode, isomers, perCm3, resistor, salt, si } from './slice-fixtures.js';
+import { chargedWell, diode, isomers, perCm3, resistor, salt, si } from './slice-fixtures.js';
+import { pore } from './port-fixtures.js';
 
 const volts = (left, right) => ({ V: { left, right } });
 const zero = volts(0, 0);
@@ -543,6 +544,34 @@ test('the same step response from t = 0 and from late on the clock, to the bit',
   assert.equal(h.state.time, 620);
 });
 
+// What rtol promises (advance.js's head): the error at the end of a call, not per step. The charged
+// well (bench2's: three leads behind two barriers 12 RT high, stepped 0.2 → 0.21 V, its current
+// falling from 70 to 4.7 A/m² over 1 µs) is the measured set's worst under the per-step control,
+// its current 14 times rtol off at rtol 1e-4 (65 at 1e-6). The truth shares nothing with the
+// adaptive control: fixed BDF2 steps on a doubling grid ([0, T0] in M steps of T0/M, then each
+// [T, 2T] in M steps of T/M, T0 = 1e-6·2^−24 s), at M = 32, 64 and 128, Richardson-extrapolated.
+test('the charged well\'s current at rtol 1e-4 is within 3·rtol of a fixed-step Richardson reference at the end, where the per-step control was 14× off', () => {
+  const m = compile(chargedWell(12)), s = solve(m, null, volts(0, 0.2)), c = volts(0, 0.21), span = 1e-6;
+  assert.ok(s.ok, s.reason);
+  const fixedGrid = (M) => {
+    let st = { ...s.state, time: 0 }, T = span * Math.pow(2, -24), h = T / M;
+    const run = (t1) => { st = at(m, st, c, { t1, step: h }); };
+    run(T);
+    while (st.time < span) { run(2 * T); T *= 2; h = T / M; }
+    return st.terminals.right.current;
+  };
+  const [i32, i64, i128] = [32, 64, 128].map(fixedGrid), rich = (a, b) => b + (b - a) / 3;
+  const truth = rich(i64, i128), rtol = 1e-4;
+  // (second order: successive differences in the ratio 4, and the extrapolation settled to a tenth of what's judged)
+  near((i64 - i32) / (i128 - i64), 4, 0.05, 'the grid\'s order');
+  assert.ok(Math.abs(truth - rich(i32, i64)) < 0.1 * rtol * Math.abs(truth), `the reference settled: ${Math.abs(truth - rich(i32, i64))}`);
+  for (const [errorControl, within] of [['global', true], ['local', false]]) {
+    const I = at(m, { ...s.state, time: 0 }, c, { t1: span, rtol, errorControl }).terminals.right;
+    const ratio = Math.abs(I.current - truth) / (rtol * Math.abs(truth) + 1e-10 + I.currentResolution);
+    assert.equal(ratio <= 3, within, `${errorControl}: ${ratio.toFixed(2)} times its promise (${I.current} against ${truth})`);
+  }
+});
+
 // A voltage jump on a diode keeps every stored amount, so the charge it moves is the geometric
 // capacitor's alone, ε·ΔV/L, whatever its size. Its projection's Newton started from the state
 // before the jump, where each contact box's carriers sit e^{±ΔV/V_T} from their held levels, and
@@ -570,4 +599,25 @@ test('a diode takes a reverse jump of any size: the geometric impulse, its store
   const m = compile(diode({ Va: 0.2 })), s = solve(m, null);
   const r = advance(m, { ...s.state, time: 0 }, { V: { left: -2 } }, { t1: 1e-30, step: 1e-30, maxIterations: 1 });
   assert.ok(!r.ok && /^the voltage jump at t=0: Newton exceeded 1 iterations .*: ramp the drive over a short time instead, or raise maxIterations\)$/.test(r.reason), r.reason);
+});
+
+// A capacitor's charge from rest has no amount of its own to be rtol of. The double-layer pore (a
+// port's capacitive window along 10 µm of 100 mM NaCl, 200 nm cells), stepped 10 mV: its charge at
+// the mouth sat at 1.5e-20 mol/m² of Newton's resolution, 3e-13 RT across its capacity, against rtol
+// of a charge of 1e-19, and every step size was refused (ratio 200; the ports review, finding 4). A
+// signed store is now judged against the potentials' tolerance across its capacity too. The truth:
+// fixed steps of 1e-8 and 5e-9 s, Richardson-extrapolated, and that against the review's mpmath
+// Talbot inversion of de Levie's κγ·tanh(γL)·ΔV/s² at 1e-5 s, 0.0135795 C/m² (the grid's error 4e-5).
+test('a double-layer pore stepped 10 mV: advance runs, its charge within 3·rtol of a fixed-step reference; the Fe pore starts cold', () => {
+  const p = compile(pore({ grid: { hmin: 2e-7, hmax: 2e-7 } })), ps = solve(p, null), c = { V: { electrode: 0.01 } }, t1 = 1e-5;
+  assert.ok(ps.ok, ps.reason);
+  const charge = (o) => solution(p, at(p, ps.state, c, { t1, ...o })).terminals.electrode.charge;
+  const [q1, q2] = [charge({ step: 1e-8 }), charge({ step: 5e-9 })], truth = q2 + (q2 - q1) / 3;
+  near(truth, 0.0135795, 1e-4 * 0.0135795, 'the fixed-step reference against the Talbot inversion');
+  for (const rtol of [1e-3, 1e-4]) near(charge({ rtol }), truth, 3 * rtol * truth, `adaptive, rtol ${rtol}`);
+  // (the ports review's finding 6: cold, at a held V, refused at 9.9e-9 s on the same ratio)
+  const fe = pore({ grid: { hmin: 2e-7, hmax: 2e-7 }, extra: [['Fe3+', 3, 10], ['Fe2+', 2, 10]], terminal: 'e-', V: 0.02, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-6, alpha: 0.4 }] });
+  fe.materials.water.species['Fe3+'].D = 6e-10; fe.materials.water.species['Fe2+'].D = 7e-10;
+  const m = compile(fe), a = advance(m, null, { V: { electrode: 0.02 } }, { t1: 1e-2 });
+  assert.ok(a.ok, a.reason);
 });

@@ -18,15 +18,42 @@
 // stepping estimates endpoint error against two half steps in the same time formula. The norm
 // includes storage, potentials and regular terminal currents, with scales rtol, atol (thermal
 // units), amountAtol (mol/m²), currentAtol (A/m²). Rejected trials keep the accepted history.
-// errorScale says what a stored amount's local error is measured against: 'amount' (the default),
-// rtol of the amount itself; 'change', rtol of its change over the step (at least the step Newton's
-// resolution of it, 64·levelTol of the amount), so the error over a run is bounded by rtol times
-// how far each amount moved. The first is the usual norm and the cheaper; the second is the one for
-// a small signal on a large background, which the first controls only to rtol of the background:
-// a minority excess 1e-3 of its equilibrium population, decaying by SRH, came out 2.7e-4 off its
-// closed form at rtol 1e-8 (6e-7 at rtol 1e-6 with 'change'). With either, amountAtol is an absolute
-// floor in mol/m²: below a minority population's own (3.5e-22 a box in an n slab) it caps the
-// relative accuracy (1e-30 is 3e-9 of that), so set it below the amounts that matter.
+//
+// What rtol promises (adaptive steps; errorControl 'global', the default): at the time a call
+// returns, not per step, each quantity the norm measures within about rtol of the trajectory's:
+// every potential (φ̂, a level, a current-held terminal's V) within (rtol + atol) RT; every stored
+// amount within rtol of itself + amountAtol (a signed one, a capacitor's charge, or within the
+// potentials' tolerance across its capacity, (rtol + atol) RT of it, as its voltage is: a charge
+// from rest has no amount of its own to be rtol of); every regular terminal current within rtol of itself
+// + currentAtol + its reported currentResolution. How: each step's local error is held to κ·rtol,
+// κ = √rtol. Held to rtol itself (errorControl 'local', the control before 2.0's), BDF2's error at
+// the end grows as the 2/3 power of the local tolerance, so it falls behind rtol as rtol falls:
+// the charged well's current came out 6.5, 14 and 65 times rtol off at rtol 1e-3, 1e-4 and 1e-6.
+// κ ∝ √rtol makes it proportional to rtol. Measured, not proved: on fifteen devices against
+// fixed-step BDF2 references Richardson-extrapolated on a doubling grid
+// (~/.cache/driftlet-claude/2.0/advance-accuracy), the worst ratio over currents, voltages,
+// potentials and amounts at four times per run was 0.68 at rtol 1e-3, 1.1 at 1e-4 and 2.6 at 1e-6
+// (65 at 1e-6 under 'local'); the stated factor is 3. It costs 1.0–4× the factorizations of
+// 'local' at one rtol (2.4× in total at 1e-3, 3.1× at 1e-4), so the default rtol is 1e-3: at
+// 1.4× the old default's work (rtol 1e-4, 'local'), whose worst was 14 times its rtol, 1.4e-3.
+// What it doesn't cover: a terminal current read where it is a small difference of large fluxes.
+// A reverse diode's contact early in a transient (1e-10 s after a −1 → −1.1 V step) reads its
+// majority carriers' drift and diffusion cancelling, so it inherits the potentials' error times
+// their conductance: 7% off at rtol 1e-4, its state within 9e-7 RT of a tight run's, its
+// currentResolution 0.4%. (Reading it at its cut of least conductance, as steady does, is the
+// fix: ROADMAP.) And a small signal on a large background, below.
+// errorScale says what a stored amount's error is measured against: 'amount' (the default), rtol
+// of the amount itself; 'change', rtol of its change over each step (rtol itself, not κ·rtol:
+// summed over the steps it is rtol of the amount's change over the run), the norm for a small signal
+// on a large background, which 'amount' controls only to rtol of the background (the SRH slab's
+// minority excess, 1e-3 of its population, came out 20–22 times rtol of its own change off under
+// 'amount' at every rtol). 'change' has a floor: at least the step Newton's resolution of the
+// amount, 64·levelTol of it, below which rtol buys nothing (the slab's accuracy plateaus there:
+// rtol 1e-6, 1e-7 and 1e-8 ran the identical steps). Where that floor sets a step's error,
+// diagnostics.changeFloor counts the step: the accuracy there is the floor's, not rtol's. 'change'
+// costs 2–6× 'amount' on the measured devices. With either, amountAtol is an absolute floor in
+// mol/m²: below a minority population's own (3.5e-22 a box in an n slab) it caps the relative
+// accuracy (1e-30 is 3e-9 of that), so set it below the amounts that matter.
 // Declare drive kinks and interior jumps in breakpoints. For narrower smooth signals supply a
 // maxStep resolving the drive. One BE step starts the history after an edge. At a voltage jump
 // Gauss is projected at fixed independent particle inventories before integrating. The
@@ -57,7 +84,7 @@ import { FARADAY } from './constants.js';
 import { solve } from './steady.js';
 
 const OPTIONS = {
-  method: 'bdf2', rtol: 1e-4, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10, errorScale: 'amount',
+  method: 'bdf2', rtol: 1e-3, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10, errorScale: 'amount', errorControl: 'global',
   maxStep: Infinity, minStep: 0, maxAttempts: 100000, maxIterations: 24,
   rowTol: 2e-13, levelTol: 2e-14, stepTol: 1e-9, balanceTol: 1e-8,
 };
@@ -65,6 +92,7 @@ const OPTIONS = {
 function optionsProblem(o) {
   if (o.method !== 'be' && o.method !== 'bdf2') return `unknown time formula ${o.method}`;
   if (o.errorScale !== 'amount' && o.errorScale !== 'change') return `errorScale is 'amount' or 'change', got ${JSON.stringify(o.errorScale)}`;
+  if (o.errorControl !== 'global' && o.errorControl !== 'local') return `errorControl is 'global' or 'local', got ${JSON.stringify(o.errorControl)}`;
   if (!(Number.isFinite(o.t0) && Number.isFinite(o.t1) && o.t1 >= o.t0 && Number.isFinite(o.t1 - o.t0))) return 't0 and t1 must define a finite forward interval';
   for (const k of ['rtol', 'atol', 'amountAtol', 'currentAtol', 'minStep', 'rowTol', 'levelTol', 'stepTol', 'balanceTol']) {
     if (!(Number.isFinite(o[k]) && o[k] >= 0)) return `${k} must be finite and nonnegative`;
@@ -261,9 +289,16 @@ export function advance(model, state, drive = {}, options = {}) {
   const currentAtol = opts.currentAtol;
   // (and a signed store on a balance row, a conductor face's charge: at zero charge its rtol·|amount|
   // is no floor, and the hold of the blocking cell at rest was refused on its 1e-25 mol/m² of noise)
+  // A signed store's capacity, the amount one RT of its inputs moves: its error is also judged
+  // against the potentials' tolerance across it, (rtol + atol) RT of capacity, as its voltage is
+  // (a capacitor's charge from rest has no amount of its own to be rtol of: the double-layer
+  // pore's, stepped 10 mV, sat at 1.5e-20 mol/m² of Newton's resolution, 3e-13 RT across its
+  // capacity, against rtol of a charge of 1e-19, and every step size was refused at a ratio of 200)
+  const capacity = new Float64Array(dStore.length);
   for (const st of L.stores) if (st.terminal >= 0 || (st.law.signed && st.row >= 0 && st.row < L.n)) {
     for (let k = 0; k < st.inputs.length; k++) {
       amountFloor[st.index] += 64 * Number.EPSILON * Math.abs(old.ws.slopes[st.offset + k]);
+      if (st.law.signed) capacity[st.index] += Math.abs(old.ws.slopes[st.offset + k]);
     }
   }
 
@@ -329,10 +364,12 @@ export function advance(model, state, drive = {}, options = {}) {
     return stepNewton(model, opts, diagnostics, island.size)(island, out) ? why : null;
   }
 
-  let currentLimited = false;
+  let currentLimited = false, floorLimited = false;
   const byChange = opts.errorScale === 'change';
+  // each step's local tolerance, κ·rtol: κ = √rtol makes the error at the end proportional to rtol (the head)
+  const kappa = opts.errorControl === 'global' ? Math.sqrt(opts.rtol) : 1, rtolL = kappa * opts.rtol;
   function estimate() {
-    currentLimited = false;
+    currentLimited = false; floorLimited = false;
     changes(candidate, fine, dStore, dPlate);
     let error = 0;
     for (let r = 0; r < L.n; r++) {
@@ -340,7 +377,7 @@ export function advance(model, state, drive = {}, options = {}) {
       // Potential error in thermal units; keep the comparison independent of the absolute
       // reference of a chemical level or of the voltage gauge.
       const gap = (fine.u[r] - candidate.u[r]) + (fine.uLo[r] - candidate.uLo[r]);
-      error = Math.max(error, Math.abs(gap) / (opts.atol + opts.rtol || Number.MIN_VALUE));
+      error = Math.max(error, Math.abs(gap) / (kappa * (opts.atol + opts.rtol) || Number.MIN_VALUE));
     }
     for (const st of L.stores) {
       if (st.row < 0 && st.terminal < 0) continue;
@@ -348,18 +385,23 @@ export function advance(model, state, drive = {}, options = {}) {
       const size = Math.max(Math.abs(candidate.ws.amount[j]), Math.abs(fine.ws.amount[j]));
       // (errorScale 'change': rtol of the amount's change over the step, at least the step Newton's
       // resolution of it, 64·levelTol of the amount)
-      const allowed = byChange ? Math.max(opts.rtol * Math.abs(fine.ws.amount[j] - old.ws.amount[j]), 64 * opts.levelTol * size) : opts.rtol * size;
-      error = Math.max(error, Math.abs(dStore[j]) / (opts.amountAtol + amountFloor[j] + allowed || Number.MIN_VALUE));
+      // ('change' sums over the steps to rtol of each amount's change over the run, a bound at the end
+      // already: it takes rtol, not κ·rtol, which only put every step on the floor below)
+      const byRtol = Math.max(byChange ? opts.rtol * Math.abs(fine.ws.amount[j] - old.ws.amount[j]) : rtolL * size, kappa * (opts.atol + opts.rtol) * capacity[j]);
+      const floor = byChange ? 64 * opts.levelTol * size : 0;
+      const ratio = Math.abs(dStore[j]) / (opts.amountAtol + amountFloor[j] + Math.max(byRtol, floor) || Number.MIN_VALUE);
+      if (ratio > error) { error = ratio; floorLimited = floor > byRtol; }
     }
     for (let k = 0; k < coarseI.length; k++) {
       const size = Math.max(Math.abs(eqn.current[k]), Math.abs(coarseI[k]));
       // Differentiating charge amplifies the Gauss solve's round-off by 1/h.
       // Refining in time cannot resolve the part of this gap below that floor.
       const gap = Math.max(0, Math.abs(eqn.current[k] - coarseI[k]) - coarseFloor - eqn.currentFloor);
-      const ratio = gap / (currentAtol + opts.rtol * size || Number.MIN_VALUE);
+      const ratio = gap / (currentAtol + rtolL * size || Number.MIN_VALUE);
       if (ratio > error) {
         error = ratio;
         currentLimited = true;
+        floorLimited = false;
       }
     }
     // For equal half steps the BE endpoint difference is half the coarse local
@@ -478,6 +520,7 @@ export function advance(model, state, drive = {}, options = {}) {
     const leaves = admissible(model, candidate.u, candidate.uLo, candidate.V);
     if (leaves) return fail(`the step ending at t=${end}: the state there ${leaves}`);
     diagnostics.accepted++;
+    if (floorLimited && !fixed) diagnostics.changeFloor = (diagnostics.changeFloor ?? 0) + 1;
     if (useOlder) diagnostics.bdf2++; else diagnostics.be++;
     if (haveHistory && !useOlder) {
       diagnostics.ratioFallbacks++;
