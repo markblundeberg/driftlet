@@ -737,6 +737,12 @@ one when this list is worth it.
   points are certified by steady's Newton, not solve, and aren't checked. Also not yet ported from
   1.x's layer: its crowded (lattice) form, the draw across it (Frumkin/Levich, F7), and the layer
   beside a conductor's face.
+- **src2 advance: small steps on a strictly neutral device.** A step shorter than about 1 ns on
+  the ε = 0 salt cell (2:1 CaCl₂; at stepTol 1e-13 on 1:1 too) is refused, "singular Schur
+  complement": as h → 0 the storage terms swamp the fluxes, and φ̂ + λ with η_i + z_iλ moves only
+  the fluxes. It's the index-2 part the jump's projection now handles (its continuity row,
+  docs/internals.md); the same row in the step equation, Σ z·(balance) less the stored charge,
+  would lift it. Default steps run.
 
 ### The shape: simpler and harder to break
 
