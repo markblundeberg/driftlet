@@ -286,6 +286,18 @@ a state past 1e-2 (d < 2.65 λ_D) is refused by name. A held current can thin th
 take its ions, so this refusal and the mesh condition's both name the edge's ions (the review's
 low-salt cell past its fold: refused at 5124 s, its NaCl down to 0.05 mol/m³ from 1).
 
+The isotherm is planar too. On a curved face (a cross-section, `geometry`) a layer's own capacitance
+at small drops is $`\varepsilon(\kappa + A'/2A)`$ (Debye–Hückel about a sphere, $`\varepsilon(\kappa + 1/r)`$;
+a cylinder's $`1/2r`$), and the analytic layer keeps the planar $`\varepsilon\kappa`$, so its charge is off
+by its share of the series capacitance times the curvature $`\lambda_D|A'|/2A`$ ($`\lambda_D/r`$ on a
+sphere), first order: −0.065% at r = 1 µm and −5.9% at 10 nm for 100 mol/m³ NaCl beside a 2 F/m²
+gap. Where two like layers face each other the first-order terms cancel, to $`(\lambda_D/r)^2`$.
+`solution().layers` reads each layer's `curvature`, and a state past 1e-2 (1% at most) is refused by
+name. The resolved layer (ε > 0 to the face) is curved: test2/curved-layer.test.js holds it to that
+Debye–Hückel closed form within 3e-6 of the charge, for the curvature term from 6.5e-4 to 1.8e-2 of
+it. (The 2c-fixes report's "−52% at r = 1 µm" was a ratio of two zeros: a sealed inner salt, whose
+face holds no charge in either model.)
+
 A conductor's face takes an inner plane on its electrolyte's side (the adsorbates below, the same
 records, features.js innerSide): its stack is then metal, inner plane, the electrolyte's plane, the
 Stern gap C (its dipole −zeroCharge) between the metal and the inner plane, and C_i onward. The

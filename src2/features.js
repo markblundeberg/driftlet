@@ -355,7 +355,8 @@ function face(spec, f) {
 // m): the plane a φ̂ of its own in the face's block, the layer between it and the edge, its excesses
 // Γ_i stores on the edge's balance rows (their charge in its Gauss row), its displacement −q/F from
 // the plane to the edge a store channel, one isotherm (src2/diffuse.js; a0-face-design §1–§2). Into
-// the face's lists; returns the plane's key.
+// the face's lists; returns the plane's key. The isotherm is planar's, times the face's A: on a
+// curved face it is first order in λ_D·|A'|/2A off (conditions.js, refused past 1e-2).
 function diffuseSide(spec, f, side, E, m, d, block, { unknowns, list, stores, channels, layers }, planeName = side) {
   const { species, RT } = spec;
   const P = key.plane(f, side), iso = `diffuse@${f}:${side}`;
