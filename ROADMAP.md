@@ -896,6 +896,18 @@ state where it is stagnant, the supply standing in for v₀ in a transient). A h
   against a reference solved at zero charge and the pzc's shift as Esin–Markov's integral
   (test2/electrode-inner.test.js).
 
+- **src2 groundwork for the Stage 3 facade (30 Nov), done:** a material's data carry their `T` and a
+  device at another is refused by name (semiconductor() stamps it; 300 K silicon at 350 K had n_i²
+  2.67× low); newton from no state is a reason; a driven species channel that makes net charge is
+  refused at compile; every refusal, warning and throw names the definition's regions, faces,
+  species and terminals (src2/names.js; `node tools/refusals.js` scans the suite's for a raw key);
+  one `warnings` channel, `{ code, message, where }`, on every verb; solution() reads c, V, Vstd,
+  each terminal's supply by species and bulk and face reaction rates; advance's `record` lands a
+  trace inside one call (the Fe CV every millivolt in 1,708 steps, not 40,598). Still to come for
+  the facade (api-draft §6): carry, regrid and edit; R and light as controls; fixed participants;
+  `budgetMs` and `until`; the extension API's handles and compile-time probes, and a mirror probe;
+  the bath's 1.x guards; a port's reaction rates as a readout.
+
 ### The shape: simpler and harder to break
 
 The API list below is the easy half. The other half is internal: 2.0 is the time to reshape the code

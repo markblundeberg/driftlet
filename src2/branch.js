@@ -12,8 +12,9 @@
 // its contact box a reverse diode's tangent didn't solve.
 //
 // branch(model, state, { terminal = 'right', to, ...options })
-//   → { ok, reason?, terminal, points, events, end, diagnostics, warnings? } (warnings: the worst over
-//   its points of what the model can't describe there, conditions.js cautions)
+//   → { ok, reason?, terminal, points, events, end, diagnostics, warnings } (warnings, { code, message,
+//   where? }: the worst over its points of what the model can't describe there, conditions.js
+//   cautions, and each event found and not located, or a stability mismatch)
 //
 // The state is a steady state Newton certified (steady.js), this model's, rechecked here
 // (linear-analysis.js: every row within Newton's floor at its drive sample). The other terminals
@@ -139,6 +140,7 @@
 // Newton (usually one iteration), one tangent factor and solve, and one stability() call (about
 // three quarters of the time on the reverse diode: 1270 of 1640 ms); a located event adds a point
 // per sample (about five).
+import { told, namedError } from './names.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
 import { evaluate, workspace } from './assemble.js';
@@ -198,7 +200,16 @@ export function arclengthCertificate({ identities, fixedReason, tauP, tauRef, fo
   return identities.stretches ? { inconclusive: identities.stretches } : {};
 }
 
-export function branch(model, state, options = {}) {
+// (its refusals, warnings and throws in the definition's names: names.js)
+export function branch(model, state, options) {
+  try {
+    return told(model?.spec, branchRun(model, state, options));
+  } catch (error) {
+    throw namedError(model?.spec, error);
+  }
+}
+
+function branchRun(model, state, options = {}) {
   const opts = { ...OPTIONS, ...options };
   const L = model.layout, D = model.facts, { n } = L, nt = model.terminals.length, VT = model.VT;
   // --- the request
@@ -1014,7 +1025,13 @@ export function branch(model, state, options = {}) {
   result.points = points.map(publish);
   // (the worst over its points of what the model can't describe: conditions.js cautions)
   const warnings = worstCautions(result.points.map((P) => cautions(model, P.state.u, P.state.uLo, P.state.driveSample ?? model.driveSample(P.state.controls ?? {}))));
-  if (warnings.length) result.warnings = warnings;
+  // (and each event it found and couldn't locate, or where the stability marks disagreed: the
+  // event lists it, and the warnings say it where a caller reading only ok and warnings looks)
+  for (const e of events) {
+    if (e.kind === 'mismatch') warnings.push({ code: 'branch.mismatch', V: e.V, message: `the stability marks disagree near V = ${e.V.toPrecision(6)} V (between points ${e.between[0]} and ${e.between[1]}): ${e.note}` });
+    else if ((e.kind === 'fold' || e.kind === 'hopf') && e.located === false) warnings.push({ code: 'branch.unlocated', V: e.V, message: `a ${e.kind === 'fold' ? 'fold' : 'Hopf point'} between points ${e.between?.[0] ?? '?'} and ${e.between?.[1] ?? '?'}${Number.isFinite(e.V) ? ` near V = ${e.V.toPrecision(6)} V` : ''} was found and not located: ${e.note ?? 'no reason given'}` });
+  }
+  result.warnings = warnings;
   // what an ok result covers, and how its points were certified, where a caller reading only ok
   // sees it
   result.coverage = { step: stepCap * unit, marks: !!stabilityOptions, note: `features narrower than ${(stepCap * unit).toPrecision(3)} ${unitName} in the drive can fall between points${stabilityOptions ? '' : '; without marks a fold pair whose legs differ by up to about 0.4 thermal units can be stepped over at any width'}` };

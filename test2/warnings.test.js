@@ -1,0 +1,107 @@
+// One warnings channel on every verb (the Stage 3 draft's §6.5): solve, newton, advance, impedance,
+// stability, branch and solution() each return warnings, an array of { code, message, where?, …its
+// numbers } ([] where there are none, ok or refused), in the definition's names. What routes through
+// it: conditions.js cautions (statistics past their range, a layer the grid doesn't resolve), a cold
+// start's conserved amounts, a steady state with no error bound, steps on errorScale 'change''s floor,
+// a branch's unlocated events, an impedance past an ε = 0 bulk's onset.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile } from '../src2/compile.js';
+import { solve, newton } from '../src2/steady.js';
+import { advance } from '../src2/advance.js';
+import { impedance } from '../src2/impedance.js';
+import { stability } from '../src2/stability.js';
+import { branch } from '../src2/branch.js';
+import { solution } from '../src2/readout.js';
+import { RAW } from '../src2/names.js';
+import { saltCell } from './diffuse-fixtures.js';
+import * as fx from './slice-fixtures.js';
+import { slab, rx } from './recombination-fixtures.js';
+
+const shaped = (r, what) => {
+  assert.ok(Array.isArray(r.warnings), `${what}: warnings is an array (${JSON.stringify(r.warnings)})`);
+  for (const w of r.warnings) {
+    assert.ok(typeof w.code === 'string' && /^[a-z]+\.[a-z-]+$/.test(w.code) && typeof w.message === 'string' && w.message.length > 0, `${what}: ${JSON.stringify(w)}`);
+    assert.ok(!RAW.test(w.message) && (w.where === undefined || (typeof w.where === 'string' && !RAW.test(w.where))), `${what}: named (${w.message} | ${w.where})`);
+  }
+  return r.warnings;
+};
+const codes = (r) => r.warnings.map((w) => w.code);
+
+// a sealed salt cell between Stern plates, its ions' c0 given
+const plates = { phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0, V: 0 };
+const sealed = { T: 298.15, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],
+  materials: { water: { epsr: 78.4, species: { 'Na+': { D: 1e-9, mu0: 0 }, 'Cl-': { D: 1e-9, mu0: 0 } } } },
+  regions: [{ name: 'cell', material: 'water', length: 1e-6, c0: { 'Na+': 1, 'Cl-': 1 } }], contacts: { left: plates, right: plates },
+  grid: { hmin: 2e-10, hmax: 2e-8, ratio: 1.1 } };
+
+test('every verb returns warnings, an array of { code, message, where? } in the definition\'s names, ok or refused', () => {
+  const m = compile(fx.diode({ Va: 0.3 })), s = solve(m, null);
+  assert.ok(s.ok, s.reason);
+  shaped(s, 'solve');
+  shaped(newton(m, s.state), 'newton');
+  shaped(newton(m, null), 'newton refused');
+  shaped(advance(m, s.state, {}, { t1: 1e-9 }), 'advance');
+  shaped(advance(m, s.state, {}, { t1: 1e-9, rtol: -1 }), 'advance refused');
+  shaped(impedance(m, s.state, { terminals: 'right', omegas: [1e3] }), 'impedance');
+  shaped(impedance(m, s.state, { terminals: 'nowhere', omegas: [1e3] }), 'impedance refused');
+  shaped(stability(m, s.state), 'stability');
+  shaped(branch(m, s.state, { terminal: 'right', to: 0.35 }), 'branch');
+  shaped(solve(m, null, { V: { nowhere: 1 } }), 'solve refused');
+  shaped(solution(m, s.state), 'solution()');
+});
+
+test('a cold start whose amounts are conserved says they are the definition\'s c0; from a state, nothing', () => {
+  const m = compile(sealed), cold = solve(m, null);
+  assert.ok(cold.ok, cold.reason);
+  const w = shaped(cold, 'cold solve').find((x) => x.code === 'cold.sealed');
+  assert.ok(w && w.count === m.drive().conserved.length && w.count > 0, JSON.stringify(cold.warnings));
+  assert.match(w.message, /^a cold start: .* the definition's \(each region's c0; a terminal uncharged\), not any state's: start from a state to keep its own$/);
+  assert.ok(!codes(solve(m, cold.state, { V: { right: 0.05 } })).includes('cold.sealed'), 'from a state');
+  assert.ok(codes(advance(m, null, {}, { t1: 1e-9 })).includes('cold.sealed'), 'a cold advance');
+  assert.ok(!codes(advance(m, cold.state, {}, { t1: 1e-9 })).includes('cold.sealed'), 'an advance from a state');
+  // a device every contact feeds conserves nothing: no warning
+  assert.ok(!codes(solve(compile(fx.diode({ Va: 0.3 })), null)).includes('cold.sealed'));
+});
+
+test('a layer the grid doesn\'t resolve: each face side whose edge cell is longer than the local Debye length, as solution().resolution reads it', () => {
+  // the blocking salt cell resolved on the grid (ε = 78.3): its default 5 nm edge cells against λ_D ≈ 3 nm, then 0.1 nm ones
+  for (const [grid, warns] of [[{ hmin: 5e-9, hmax: 1e-7 }, true], [{ hmin: 1e-10, hmax: 1e-7, ratio: 1.15 }, false]]) {
+    const m = compile(saltCell({ V: 0.1, analytic: false, grid })), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const w = shaped(s, 'solve').filter((x) => x.code === 'grid.debye'), sides = solution(m, s.state).resolution.filter((r) => r.resolution > 1);
+    assert.equal(w.length, sides.length, `${JSON.stringify(w)} against ${JSON.stringify(sides)}`);
+    assert.equal(w.length > 0, warns, JSON.stringify(sides));
+    for (const x of w) {
+      const r = sides.find((q) => q.side === x.side);
+      assert.ok(Math.abs(x.resolution / r.resolution - 1) < 1e-12 && Math.abs(x.debye / r.debye - 1) < 1e-12, `${x.resolution} vs ${r.resolution}`);
+      assert.match(x.message, new RegExp(`^face 'a\\|b': on its ${x.side} side the edge cell, [0-9.]+e-9 m, is [0-9.]+ times the local Debye length`));
+    }
+    // (the same from advance at its end, impedance and stability at the state they read, and solution())
+    for (const [r, what] of [[advance(m, s.state, {}, { t1: 1e-12 }), 'advance'], [impedance(m, s.state, { terminals: 'right', omegas: [1] }), 'impedance'], [stability(m, s.state), 'stability'], [solution(m, s.state), 'solution()']]) {
+      assert.equal(shaped(r, what).filter((x) => x.code === 'grid.debye').length, w.length, what);
+    }
+  }
+});
+
+test('an impedance past a tenth of an ε = 0 bulk\'s onset (κ/ε, where its own displacement would set in) says so; below it, nothing', () => {
+  const m = compile(saltCell({ V: 0 })), s = solve(m, null), onset = solution(m, s.state).neutralBulk[0].onset;
+  assert.ok(onset > 1e8 && onset < 1.2e8, `onset ${onset}`);
+  const low = impedance(m, s.state, { terminals: 'right', omegas: [1, 0.05 * onset] }), high = impedance(m, s.state, { terminals: 'right', omegas: [1, 0.2 * onset] });
+  assert.ok(low.ok && high.ok, `${low.reason} ${high.reason}`);
+  assert.ok(!codes(low).includes('impedance.neutral-bulk'), JSON.stringify(low.warnings));
+  const w = shaped(high, 'impedance').filter((x) => x.code === 'impedance.neutral-bulk');
+  assert.ok(w.length === 2 && w.every((x) => x.onset > 1e8), JSON.stringify(w));
+  assert.match(w[0].message, /^region 'a' is strictly neutral \(ε = 0\), and its own displacement, which the model leaves out, sets in near κ\/ε = /);
+});
+
+test('steps whose accuracy is errorScale \'change\'\'s floor, not rtol\'s, are counted in a warning', () => {
+  // (test2/recombination.test.js's SRH slab, its small excess decaying, at rtol 1e-8 by the amounts'
+  // change: below its floor, nearly every step is decided by it)
+  const reactions = [rx.srh({ tauN: 1e-6, tauP: 2e-6 })], { p0 } = slab({ reactions });
+  const r = advance(compile(slab({ d: 1e-3 * p0, reactions }).def), null, {}, { t1: 2e-6, rtol: 1e-8, errorScale: 'change', amountAtol: 1e-40 });
+  assert.ok(r.ok, r.reason);
+  const w = shaped(r, 'advance').find((x) => x.code === 'advance.change-floor');
+  assert.ok(w && w.steps === r.diagnostics.changeFloor && w.steps > 0, JSON.stringify(r.warnings));
+  assert.match(w.message, new RegExp(`^${w.steps} of its ${r.diagnostics.accepted} steps had their amounts' error set by the step Newton's resolution`));
+});

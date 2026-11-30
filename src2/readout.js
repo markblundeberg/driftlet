@@ -4,8 +4,11 @@
 // (… and electrolytes: each region of one cation and one anion, per node { x, c (the salt's), t0plus,
 // conductivity (S/m), thermodynamicFactor }, read from the model's transport and statistics:
 // transportAt, at this file's end)
-// { x, region, phi (V), mu: { species: J/mol per node, NaN where absent }, terminals: { name:
-// { V, current, charge } }, supply, amounts, faces, electrodes, resolution, neutralBulk, ports, workspace }. Each is evaluated from the same channels
+// { x, region, phi (V), mu: { species: J/mol per node, NaN where absent }, c, V, Vstd (per species
+// and node: speciesProfiles, below), terminals: { name: { V, current, charge, supply: { species:
+// mol/(m²·s) into the device, its held boxes' supplies of it } } }, supply, amounts, faces,
+// electrodes, resolution, neutralBulk, ports, bulkReactions, faceReactions (each reaction's rates:
+// reactionRates, below), warnings, workspace }. Each is evaluated from the same channels
 // and stores as the residual (one assembly at the state). A held level is its hold's drive value
 // (at a terminal driven by a current or through a resistance, its level reads the terminal's V,
 // an unknown: a terminal's V is the drive's where held at a voltage, else that unknown's);
@@ -72,6 +75,7 @@ import { tieReadback, sharedEntries } from './ties.js';
 import { butlerVolmerDrawn, drawReport } from './draw.js';
 import { layerReach, cautions } from './conditions.js';
 import { transportMatrix } from './stefan.js';
+import { gradedAt } from './definition.js';
 import { excessOf, KIND } from './statistics.js';
 
 export function solution(model, state) {
@@ -278,11 +282,79 @@ export function solution(model, state) {
     }
     electrolytes.push(out);
   });
+  // each species' concentration, species voltage and standard level as a voltage, per node
+  // (speciesProfiles); each terminal's supply by species; each reaction's rates
+  const { c, V, Vstd } = speciesProfiles(model, ws, phi, mu);
+  // (a terminal's supply of each species it holds: the sum of its held boxes' supplies of it, into
+  // the device, mol/(m²·s), mol/s through a cross-section; F·Σ z·supply is its conduction current)
+  for (const t of Object.values(terminals)) t.supply = {};
+  L.readbacks.forEach((rb, k) => {
+    if (rb.kind !== 'supply' || rb.species < 0) return;
+    const into = terminals[model.terminals[rb.terminal].name].supply, name = species[rb.species].name;
+    into[name] = (into[name] ?? 0) + supply[k].value;
+  });
+  const { bulkReactions, faceReactions } = reactionRates(model, ws);
   return {
-    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces, electrodes, resolution, neutralBulk, ports, electrolytes,
+    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, c, V, Vstd, terminals, supply, faces, electrodes, resolution, neutralBulk, ports, electrolytes, bulkReactions, faceReactions,
     layers: layerReach(model, state.u, state.uLo, Vhat), warnings: cautions(model, state.u, state.uLo, Vhat),
     amounts: stateFacts(L, model.facts, ws).amounts.slice(0, model.facts.ns), workspace: ws,
   };
+}
+
+// Per species and node: c, its concentration (mol/m³: its store's amount over its box's volume, under
+// any statistics model; a host's inserted species too); V = μ̄/(zF), the species voltage (charged
+// species, a conductor's carrier included); Vstd = (μ° + zFφ)/(zF), its standard level as a voltage
+// (μ° the node's, a graded region's at the node: Vstd_h⁺ − Vstd_e⁻ is the gap, Eg/q, and −Vstd_e⁻
+// the conduction band edge in eV). NaN where the species is absent, V and Vstd for a neutral
+// species, and c and Vstd in a conductor (a metal has a Fermi level, no concentration or standard
+// level: 1.x's solution()).
+function speciesProfiles(model, ws, phi, mu) {
+  const { spec, layout: L } = model, { grid, species, regions, materials } = spec, nn = grid.nNodes;
+  const c = {}, V = {}, Vstd = {};
+  for (const sp of species) { c[sp.name] = new Array(nn).fill(NaN); V[sp.name] = new Array(nn).fill(NaN); Vstd[sp.name] = new Array(nn).fill(NaN); }
+  for (const st of L.stores) {
+    if (st.of !== 'species' || st.isotherm || !(st.measure > 0) || !/^amount@\d+:\d+$/.test(st.id)) continue;
+    c[species[st.species].name][st.box] = ws.amount[st.index] / st.measure;
+  }
+  for (let g = 0; g < nn; g++) {
+    const reg = regions[grid.nodeRegion[g]], base = materials[reg.material], mat = base.conductor ? base : gradedAt(base, reg, grid.x[g]);
+    species.forEach((sp, i) => {
+      if (sp.z === 0) return;
+      const m = mu[sp.name][g];
+      if (Number.isFinite(m)) V[sp.name][g] = m / (sp.z * FARADAY);
+      if (!base.conductor && mat.present[i] && Number.isFinite(phi[g])) Vstd[sp.name][g] = mat.mu0[i] / (sp.z * FARADAY) + phi[g];
+    });
+  }
+  return { c, V, Vstd };
+}
+
+// Each reaction's rate at the state, toward its products (as written), from the channels that
+// carry it: bulkReactions[k] = { path, equation (as the definition wrote it, or null), rate (per node, mol/(m³·s): its box's rate over its
+// volume; NaN where it doesn't run), total (Σ over its boxes: mol/(m²·s), or mol/s through a
+// cross-section), regions (their names) }; faceReactions, each face's: { face, name, reaction (its
+// index on the face), equation, rate (mol/(m²·s), per area of face), total (rate × the face's
+// cross-section) }.
+function reactionRates(model, ws) {
+  const { spec, layout: L } = model, { grid } = spec;
+  const bulkReactions = spec.reactions.map((rx) => ({ path: rx.path, equation: rx.equation ?? null, rate: new Array(grid.nNodes).fill(NaN), total: 0, regions: [] }));
+  const faceReactions = [];
+  for (const c of L.channels) {
+    let m = /^rx(\d+)@(\d+)$/.exec(c.id);
+    if (m && /^reaction:/.test(c.record)) {
+      const out = bulkReactions[+m[1]], g = +m[2], r = ws.rate[c.index] * c.scale;
+      out.rate[g] = r / grid.vol[g];
+      out.total += r;
+      const name = spec.regions[grid.nodeRegion[g]].name;
+      if (!out.regions.includes(name)) out.regions.push(name);
+      continue;
+    }
+    m = /^bv(\d+)@(\d+)$/.exec(c.id);
+    if (m && /^face:/.test(c.record)) {
+      const f = +m[2], k = +m[1], fc = spec.faces[f];
+      faceReactions.push({ face: f, name: fc.name, reaction: k, equation: fc.reactions[k]?.equation ?? null, rate: ws.rate[c.index], total: ws.rate[c.index] * c.scale });
+    }
+  }
+  return { bulkReactions, faceReactions };
 }
 
 // A node's transport, read from the model: the mixture's L (N = −L·∇η, its species' own Nernst–Planck

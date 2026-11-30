@@ -471,8 +471,8 @@ folds at high ionic strength. A level past the fold has no composition, and the 
 it; conditions.js refuses a state within 1e-6 of the fold (Δ/2κ, statistics.js dhMargin), and a
 driver whose step crossed it names it where it said "overflows". Short of the fold the law can be
 past where it means anything: it is first order (linearised Poisson–Boltzmann, the cloud outside a),
-so a state with some ion's |ln γ| > 1 or κa > 1 comes back with a warning (solve's, branch's,
-advance's and solution()'s `warnings`; a z:z salt's fold has |ln γ| = 2(1 + κa), so the warning
+so a state with some ion's |ln γ| > 1 or κa > 1 comes back with a warning (`statistics.debye-huckel`
+in every verb's and solution()'s `warnings`; a z:z salt's fold has |ln γ| = 2(1 + κa), so the warning
 always comes first). That bounds meaning, not accuracy (1:1 at a = 4 Å in water: κa = 1 at 0.58 M).
 Under ideal statistics an e⁻ or h⁺ past a quarter of its c_ref is warned of the same way: there
 Boltzmann's c at a level is 8.5% above Fermi–Dirac's, and at 5 N_c a junction's V_bi is 42.9 mV
@@ -910,6 +910,50 @@ The slice's `impedance` also accepts `rates` in place of `omegas` to evaluate te
 response at complex Laplace rates. At held voltage, a terminal-coupled mode gives a pole
 of admittance and a zero of impedance. Impedance poles impose zero perturbation current
 and belong to the corresponding current-held pencil.
+
+### Messages, warnings and the facade's groundwork on the slice
+
+What a user reads is in the definition's words. `src2/names.js` turns each internal key family the
+records and the layout use (`eta@g:i`, `amount@g:i`, `phi@g`, `face@f:N:i`, `gate@f:k`, `V@left`, and
+the record and channel ids `region:r`, `sg@g:i`, `bv0@f`, `contact:left`, `port:base`, …) into what
+the definition calls it: a region by its name, a face by its key, a species by its name, a node by
+its x, its index and its region, a reaction by its path. `compile` names its refusals past
+`normalize` (whose own already name definition paths), and solve, newton, advance, impedance,
+stability and branch name their reasons, warnings and throws at their exits (`model.named(text)`
+for anything else). Its table is checked two ways: test2/names.test.js names every key the records
+of fifteen devices make, each family met; `node tools/refusals.js` runs the suite with names.js's
+observer installed and scans every refusal, warning and throw it provokes for a raw key (`RAW`).
+
+Every verb's result carries `warnings`, an array ([] where there are none, ok or refused) of
+`{ code, message, where?, …its numbers }`: conditions.js cautions at the state it reads
+(`statistics.debye-huckel`, `statistics.degenerate`, and `grid.debye`, a face side whose edge cell
+is longer than the local Debye length, readout.js's resolution past 1), a cold start whose
+conserved amounts are the definition's (`cold.sealed`), a converged state with no error bound
+(`solve.unbounded`), steps on errorScale 'change''s floor (`advance.change-floor`), a branch event
+found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
+impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`). Never a refusal.
+
+`solution()` reads, beside φ and μ̄: c, V = μ̄/(zF) and Vstd = μ°/(zF) + φ per species and node (c
+its store's amount over its volume, under any statistics model; NaN where absent, V and Vstd for a
+neutral species, c and Vstd in a conductor), each terminal's `supply` by species (its held boxes'
+supplies, into the device), `bulkReactions[k]` (`rate` per node, mol/(m³·s), and `total`) and
+`faceReactions` (each face reaction's rate per area and total), each toward its products as
+written. test2/readouts.test.js holds each against a second route: c against the ideal law of μ̄
+and φ, Vstd's gap against the band data, each carrier's supplies against what recombines, SRH's rate
+against its closed form in c, and a face reaction's against the Fe cell's current.
+
+`advance`'s `record` (`{ every }` or `{ at }`) lands on each time inside the one call, the step
+that would cross it cut to end there (or, under two steps away, reached in two even steps), with no
+breakpoint: the history and the step control carry on through it. Its `trace` gives each terminal's
+V, current and passed charge (the trapezoid of step-end currents, each jump's impulse whole) at each
+time. The Fe CV recorded every millivolt takes 1,708 steps in one call, against 1,145 unrecorded and
+40,598 by chunks, one call a landing (test2/record.test.js).
+
+Refused by name where they ran on or crashed: a material whose data are for another temperature than
+the device's (its `T`, which semiconductor() stamps; definition.js dataTemperature, at 0.01 K),
+newton from no state (it has no cold start), and a driven species channel that makes net charge
+(layout's electrical gauge on its affinity; a current source, onto its own terminal's row, is the
+circuit's).
 
 ## From a definition to a solution
 
