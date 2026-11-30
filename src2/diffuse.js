@@ -31,8 +31,8 @@
 //                  in order), ζ = ln(c/c_ref); p = [n, i, A, B, c_ref…, z…], value Γ_i·measure (1);
 //   diffuseCharge  the layer's displacement from its plane to its edge, −q/F (mol/m² of charge), a
 //                  store channel: inputs (s, ζ_0 … ζ_{n−1}); p = [n, A, B, F, c_ref…, z…]; its affinity s.
-// Their duals are first order, from the analytic gradient; Γ_i's finite change over a step is its two
-// evaluated values' difference.
+// Their duals are first order, from the analytic gradient; Γ_i's and −q/F's finite change over a step
+// is the two evaluated values' difference.
 
 // Gauss–Legendre, 8 points on [0, 1].
 const GL_X = [0.019855071751231856, 0.10166676129318664, 0.2372337950418355, 0.4082826787521751, 0.5917173212478249, 0.7627662049581645, 0.8983332387068134, 0.9801449282487681];
@@ -193,6 +193,9 @@ const chargeGrad = new Map();
 export const diffuseCharge = Object.freeze({
   name: 'diffuse-charge', arity: -1, scratch: 0, affinity: Object.freeze({ input: 0, sign: 1 }),
   value: chargeValue,
+  // (a step's finite change, as Γ_i's: the two evaluated values' difference; advance reads Gauss
+  // rows beside a conductor as their change, step-equation.js, and needs one from each contributor)
+  change(p, dx, before, after) { return after - before; },
   dual(p, X, out) {
     const m = X.length;
     if (!chargeGrad.has(m)) chargeGrad.set(m, { x: new Float64Array(m), g: new Float64Array(m) });

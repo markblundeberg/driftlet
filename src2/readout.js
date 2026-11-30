@@ -22,7 +22,8 @@
 // plane beside a diffuse layer, { face, name, kind: 'plane', plane (its side), value (its φ, V), by: 'unknown' }.
 // electrodes, each conductor's face: { face, name, charge (the metal's, C/m²), edgeCell (m), debye
 // (the local Debye length at the electrolyte's edge node, from its stored concentrations, m),
-// resolution: edgeCell/debye }. A charged face's reaction current goes as a Frumkin factor of its
+// resolution: edgeCell/debye; on an analytic layer, an ε = 0 electrolyte's, debye at the layer's ε,
+// resolution 0 and diffuse: true: no cell resolves it }. A charged face's reaction current goes as a Frumkin factor of its
 // diffuse drop, so its grid error is far larger than its charge's (the electrode review: charge to
 // 0.3%, current 12–15% off on one grid), and errorBound is Newton's distance, not the grid's. Its
 // relative error has been at most 0.8·resolution² (second order) in the 26 states checked (the
@@ -112,13 +113,15 @@ export function solution(model, state) {
     if (fc.structure !== 'conductor') return;
     const left = fc.planes[0].name === 'metal', E = left ? grid.regionStart[f + 1] : grid.regionEnd[f];
     const edgeCell = grid.segLength[left ? E : E - 1], mat = spec.materials[spec.regions[grid.nodeRegion[E]].material];
+    // (an analytic layer, on an ε = 0 electrolyte's plane: its ε the layer's, and no cell resolves it)
+    const layer = fc.planes.find((p) => p.name === 'edge').diffuse, epsr = layer ? layer.epsr : mat.epsr;
     let charge = 0, s2 = 0;
     for (const st of L.stores) {
       if (st.id === `surface@${f}`) charge = FARADAY * st.charge * ws.amount[st.index];
-      else if (st.of === 'species' && st.box === E && st.measure > 0) s2 += st.charge * st.charge * (ws.amount[st.index] / st.measure);
+      else if (st.of === 'species' && !st.isotherm && st.box === E && st.measure > 0) s2 += st.charge * st.charge * (ws.amount[st.index] / st.measure);
     }
-    const debye = s2 > 0 ? Math.sqrt((mat.epsr * EPS0 * model.RT) / (FARADAY * FARADAY * s2)) : NaN;
-    electrodes.push({ face: f, name: fc.name, charge, edgeCell, debye, resolution: edgeCell / debye });
+    const debye = s2 > 0 ? Math.sqrt((epsr * EPS0 * model.RT) / (FARADAY * FARADAY * s2)) : NaN;
+    electrodes.push({ face: f, name: fc.name, charge, edgeCell, debye, resolution: layer ? 0 : edgeCell / debye, ...(layer && { diffuse: true }) });
   });
   return {
     x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces, electrodes,

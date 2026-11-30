@@ -126,6 +126,23 @@ export function projectStart(model, x, newton, before, changes) {
       for (const s of f.slots) { if (L.block[ts] < 0 || L.block[s] < 0) continue; const lo = Math.min(L.block[ts], L.block[s]), hi = Math.max(L.block[ts], L.block[s]); for (let b = lo; b < hi; b++) merge[b] = 1; }
     }
   });
+  // A Gauss row no charge channel reaches (no displacement: an ε = 0 node's, its neutrality) whose
+  // stores all keep their amounts here: the amounts already fix it, so it says nothing of the node's
+  // φ̂, which in an electroneutral bulk the current sets, not Gauss. It takes the node's charge
+  // continuity instead, Σ z·(each of its balance rows' transport), the quasi-static current through
+  // the bulk. (Read as Gauss, every jump and cold start of a cell with an ε = 0 electrolyte was
+  // refused, "singular Schur complement".)
+  const reached = new Set(), booked = new Map(), continuity = new Map(), sourceOf = new Map();
+  for (const c of L.channels) for (const e of c.ends) reached.add(e.row);
+  for (const st of L.stores) if (st.gauss >= 0 && st.gauss < L.n) { if (!booked.has(st.gauss)) booked.set(st.gauss, []); booked.get(st.gauss).push(st); }
+  for (const [r, list] of booked) {
+    if (L.rowKind[r] !== 'gauss' || !keep[r] || reached.has(r)) continue;
+    const species = list.filter((st) => st.inputs.length > 0);
+    if (!species.length || !species.every((st) => st.of === 'species' && st.row >= 0 && st.row < L.n && owner[st.row] >= 0)) continue;
+    continuity.set(r, species.map((st) => [st.row, st.charge]));
+    for (const st of species) { if (!sourceOf.has(st.row)) sourceOf.set(st.row, []); sourceOf.get(st.row).push([r, st.charge]); }
+    keep[r] = 0;
+  }
   const sizes = [];
   for (let b = 0, n = 0; b < L.sizes.length; b++) {
     n += L.sizes[b];
@@ -138,11 +155,14 @@ export function projectStart(model, x, newton, before, changes) {
     if (foldJ.has(j)) continue;
     const stencil = L.stencils.J[j], { slots, weights } = stencil.scatter;
     const isLink = L.stencils.srcJ[j] < 0 && stencil.form.slots.length === 1 && links.has(stencil.form.slots[0]);
-    const rows = [], w = [];
+    const onto = new Map();
     for (let k = 0; k < slots.length; k++) {
       const row = slots[k];
-      if (keep[row] || (isLink && owner[row] < 0)) { rows.push(row); w.push(weights[k]); }
+      if (keep[row] || (isLink && owner[row] < 0)) onto.set(row, (onto.get(row) ?? 0) + weights[k]);
+      // (a balance row's transport, into its node's continuity row, weighted by its charge)
+      for (const [r, z] of sourceOf.get(row) ?? []) onto.set(r, (onto.get(r) ?? 0) + z * weights[k]);
     }
+    const rows = [...onto.keys()].filter((r) => onto.get(r) !== 0), w = rows.map((r) => onto.get(r));
     if (rows.length) {
       J.push({ form: stencil.form, scatter: form(rows, w) });
       indices.push(j);
@@ -162,6 +182,9 @@ export function projectStart(model, x, newton, before, changes) {
         sensitivity[r] = keep[r] ? ws.rowJ[r] : 0;
       }
       terminalSlot.forEach((ts, t) => { if (unfold[t]) for (const [r, w] of L.terminalFold[t]) F[ts] -= w * ws.F[r]; });
+      for (const [r, list] of continuity) {
+        for (const [b, z] of list) { F[r] += z * ws.F[b]; scale[r] += Math.abs(z) * ws.scale[b]; sensitivity[r] += Math.abs(z) * ws.rowJ[b]; }
+      }
       for (const c of links.values()) {
         const rate = u[c.slot] + uLo[c.slot];
         for (let k = 0; k < c.rows.length; k++) {
