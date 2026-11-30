@@ -128,8 +128,10 @@
 // Each is landed on within the one call, the step that would cross it cut to end there (and one
 // less than two steps away reached in two even steps); no breakpoint: the BDF2 history and the step
 // control carry on through it, a cut step's successor the step the control had proposed. V is the
-// drive's at a terminal held at a voltage, else its unknown; current the accepted step's (as the
-// state's terminals); passed the charge it has passed into the device since the call began (C/m²):
+// drive's at a terminal held at a voltage, else its unknown; current the state's reading there,
+// refreshed at each landing with its carried error (currentError), as the end state's (two
+// factorizations a landing: +2,400 on the Fe CV's 1,200, +16%; +600 on the axon's 300, +10%);
+// passed the charge it has passed into the device since the call began (C/m²):
 // each step's charge as its time formula implies it, h·I under BE (the step's current is its mean)
 // and (h·I + b·ΔQ_prev)/a under BDF2 (record, below), and each jump's impulse whole. A time within
 // a few ulps of a breakpoint is that breakpoint, reported at it; one at a jump is its left side.
@@ -731,7 +733,7 @@ function attempt(model, state, drive, options, control) {
   // step's own current where the start's isn't known), and each jump's impulse whole.
   const nt = nextV.length;
   const trace = recorded && {
-    next: 0, t: [], V: model.terminals.map(() => []), current: model.terminals.map(() => []), passed: model.terminals.map(() => []),
+    next: 0, t: [], V: model.terminals.map(() => []), current: model.terminals.map(() => []), currentError: model.terminals.map(() => []), passed: model.terminals.map(() => []),
     passedNow: new Float64Array(nt), prev: new Float64Array(nt), havePrev: false,
   };
   // (a stepped state whose BDF2 history this call continues: its last step's charge, estimated as
@@ -752,7 +754,7 @@ function attempt(model, state, drive, options, control) {
   function traceOut() {
     return {
       t: trace.t,
-      terminals: Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: trace.V[k], current: trace.current[k], passed: trace.passed[k] }])),
+      terminals: Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: trace.V[k], current: trace.current[k], currentError: trace.currentError[k], passed: trace.passed[k] }])),
       total: Object.fromEntries(model.terminals.map((t, k) => [t.name, trace.passedNow[k]])),
       impulses: impulses.map((p) => ({ time: p.time, terminals: p.terminals })),
     };
@@ -768,11 +770,22 @@ function attempt(model, state, drive, options, control) {
     trace.havePrev = true;
     // (each record time this step ended on: one, or an edge's or t1's that is also a record time)
     // (and one within a few ulps past it, which no step could end on: the same instant)
+    // (the current at a landing is the state's reading, refreshed there with its carried error, as at
+    // the call's end: finalReading without its resolution, two factorizations a landing; where it
+    // can't be read, the step's ledger current and NaN)
+    let reading;
     while (trace.next < recorded.length && recorded[trace.next] <= time + 64 * Number.EPSILON * Math.abs(time)) {
       trace.t.push(recorded[trace.next++]);
+      if (reading === undefined) {
+        reading = finalReading(false);
+        diagnostics.landingReadings = (diagnostics.landingReadings ?? 0) + 1;
+        // (the step loop's last reading, re-read on the λ refreshed here, as after a jump)
+        if (readable) sc.read(old, readLast, null);
+      }
       for (let k = 0; k < nt; k++) {
         trace.V[k].push((L.terminalSlot[k] >= 0 ? old.u[L.terminalSlot[k]] + old.uLo[L.terminalSlot[k]] : old.V[k]) * model.VT);
-        trace.current[k].push(coarseI[k]);
+        trace.current[k].push(reading ? reading.current[k] : coarseI[k]);
+        trace.currentError[k].push(reading ? reading.error[k] : NaN);
         trace.passed[k].push(trace.passedNow[k]);
       }
     }
@@ -1027,7 +1040,7 @@ function attempt(model, state, drive, options, control) {
   // inside the sum, on the reverse diode, the MOS and the open base. Newton's own tolerance,
   // rowTol of each row's gross, is no measure of it: it gave 2.6e-3 A/m² on the reverse diode's
   // 0.099, where three fixed-step routes agree to 3e-7.)
-  function finalReading() {
+  function finalReading(withResolution = true) {
     let rate = null;
     if (typeof drive === 'function') {
       // (the drive's rate at t1, from the left: the second-order backward difference of three samples
@@ -1046,7 +1059,7 @@ function attempt(model, state, drive, options, control) {
     if (!refreshReading(old)) return null;
     sc.read(old, out.current, rate, out);
     for (let t = 0; t < nT; t++) out.error[t] = carryLost ? NaN : !(big > 0) ? 0 : below ? (out.current[t] - below[t]) / s : NaN;
-    if (!lastInfo) return out;
+    if (!lastInfo || !withResolution) return out;
     try {
       eqn.use(older, lastInfo.older ? candidate : null, lastInfo.h, lastInfo.last);
       const q = (lastInfo.cut && eqn.cutEquation(older.ws)) || eqn;

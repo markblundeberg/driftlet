@@ -953,8 +953,9 @@ against its closed form in c, and a face reaction's against the Fe cell's curren
 `advance`'s `record` (`{ every }` or `{ at }`) lands on each time inside the one call, the step
 that would cross it cut to end there (or, under two steps away, reached in two even steps), with no
 breakpoint: the history and the step control carry on through it; a fixed step lands on its own
-grid at the clock's resolution. Its `trace` gives each terminal's V, current and passed charge at
-each time, t1 always the last, and `total`, each terminal's passed over the call; a refused call
+grid at the clock's resolution. Its `trace` gives each terminal's V, current (the state's reading,
+refreshed at each landing with its `currentError`, two factorizations a landing: +16% on the Fe CV
+every millivolt, +10% on the axon's 300 points) and passed charge at each time, t1 always the last, and `total`, each terminal's passed over the call; a refused call
 returns its trace to where it stopped. passed books each step's charge as its time formula implies
 it, ΔQ = (h·I + b·ΔQ_prev)/a (step-equation.js's a and b; BE's h·I), and each jump's impulse whole:
 on the blocking cell, all of whose current is storage, it is the plates' change of charge to 1e-15

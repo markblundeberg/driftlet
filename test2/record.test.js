@@ -38,6 +38,11 @@ test('the Fe³⁺/Fe²⁺ CV recorded every millivolt in one call: about the unr
   assert.ok(Math.abs(I[ka] / 22.660 - 1) < 5e-4, `peak ${I[ka]} A/m² against the chunked run's 22.660`);
   assert.ok(Math.abs(I[ka] / rs - 1) < 6e-3, `peak ${I[ka]} against Randles–Ševčík ${rs}`);
   assert.ok(Math.abs((E[ka] - Ehalf) * 1e3 - 28.76) < 0.5 && Math.abs((E[ka] - E[kc]) * 1e3 - 58.0) < 1, `at E½ + ${(E[ka] - Ehalf) * 1e3} mV, ${(E[ka] - E[kc]) * 1e3} mV apart`);
+  // each landed current is the state's reading, refreshed there with its carried error (two
+  // factorizations a landing), the last the end state's own
+  assert.equal(cv.diagnostics.landingReadings, 1200);
+  assert.ok(tr.terminals.left.currentError.length === 1200 && tr.terminals.left.currentError.every(Number.isFinite), 'currentError at each landing');
+  assert.ok(Math.abs(I.at(-1) - cv.state.terminals.left.current) <= 1e-12 * Math.abs(cv.state.terminals.left.current), `${I.at(-1)} against the state's ${cv.state.terminals.left.current}`);
   // and the call's end is the unrecorded call's, to its rtol
   const end = (r) => solution(m, r.state).terminals.left.current;
   assert.ok(Math.abs(end(cv) - end(plain)) < 1e-3 * Math.max(...I), `at the end: ${end(cv)} against ${end(plain)} A/m²`);
