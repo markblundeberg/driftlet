@@ -189,6 +189,21 @@ the bath-to-bath voltage, so with resolved diffuse layers the space-clamped axon
 (test2/axon.test.js). The cold start puts a gate at α/(α + β) of the starting drop. A jump's projection keeps its
 fraction. The ε = 0 version (1.x's countercharge in the edge cells) is refused, for 2B.
 
+### Diffuse layers on the slice
+
+A strictly neutral (ε = 0) material carries no field: its segments have no displacement, so each
+node's Gauss row is its charge. Beside it, a capacitive face takes `diffuse: { epsr }`, and that
+side's countercharge becomes an isotherm (src2/diffuse.js, exact multi-ion Gouy–Chapman, 1.x's
+dilute case). The side gets a plane of its own, a φ̂ in the face's block with its Gauss row. The
+layer's excesses Γ_i are stores on the edge node's balance rows, their charge in its Gauss row,
+and its displacement −q/F from plane to edge is a store channel. Together they are the gradient
+of one grand potential, so the probe checks their joint Jacobian symmetric, at a neutral edge on
+neutral directions. The lumped store is passive only above a mesh condition (a0-face-design §2):
+the edge half-cell plus the layer at fixed plane charge must be positive definite on neutral
+changes of composition (for a z:z salt, h/2 > λ_D(1 − sech(s/2))). `conditions.js` checks it in
+solve, advance's steps, stability and impedance, and refuses below it, naming the edge width
+the state needs.
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.
