@@ -848,7 +848,7 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
       continue;
     }
     if (directionRefused) {
-      return { ok: false, reason: `the Newton system could not be solved at iteration ${it}: ${solved}`, diagnostics: { ...diagnostics, operator: op.diagnostics } };
+      return { ok: false, reason: `the Newton system could not be solved at iteration ${it}: ${borderWords(model, laws, op, solved)}`, diagnostics: { ...diagnostics, operator: op.diagnostics } };
     }
     diagnostics.loosestSolve = Math.max(diagnostics.loosestSolve ?? 0, solved);
     const size = norm(delta);
@@ -1017,6 +1017,26 @@ export function bounded(model, result, controls, options = {}) {
 }
 
 // a held current that changes a conserved amount (a plate charging) leaves no steady state: the reason
+// What a singular Schur complement is singular in: the border's unknowns, those Newton solves
+// together after the blocks (each conserved amount's law, by its species and region; a terminal's
+// voltage at a held current or behind a resistance; the slots exchanged into it). A bare "operator:
+// singular Schur complement" (the blocking cell at 60 V) named nothing a user could act on: the
+// groundwork review's finding 9.
+function borderWords(model, laws, op, solved) {
+  if (!/singular Schur complement/.test(solved)) return solved;
+  const L = model.layout, { species, regions, grid } = model.spec, parts = [];
+  const amounts = (laws ?? []).filter((law) => !law.local).map((law) => {
+    const i = L.species[law.row], g = L.node[law.row];
+    return i >= 0 && g >= 0 ? `the amount of ${species[i].name} held in ${regions[grid.nodeRegion[g]].name === `region ${grid.nodeRegion[g]}` ? `regions[${grid.nodeRegion[g]}]` : `region '${regions[grid.nodeRegion[g]].name}'`} and what it reaches` : `the law of ${L.keys[law.row]}`;
+  });
+  if (amounts.length) parts.push(`${amounts.length} conserved amount${amounts.length > 1 ? 's' : ''} (${amounts.join('; ')})`);
+  const volts = model.terminals.filter((_, t) => L.terminalSlot[t] >= 0).map((t) => `contact or port '${t.name}'`);
+  if (volts.length) parts.push(`the voltage of ${volts.join(' and ')} (its current held, or behind a resistance)`);
+  const exchanged = [...new Set(op.diagnostics?.exchanges ?? [])].map((slot) => L.keys[slot]).filter(Boolean);
+  if (exchanged.length) parts.push(`${exchanged.join(', ')} (exchanged into it for its pivots)`);
+  return `the operator's border, the unknowns solved together after the blocks, is singular${parts.length ? `: ${parts.join('; ')}` : ''}. At this drive no correction moves them consistently; a drive that far past the last solved state can ask more of a conserved amount than it holds (a smaller step of the drive, or the amounts' c0)`;
+}
+
 function noSteadyState(model, drive, Vhat) {
   for (const [j, list] of drive.prescribed.entries()) {
     const rate = list.reduce((a, [t, w]) => a + w * Vhat[t], 0);
@@ -1031,7 +1051,38 @@ function noSteadyState(model, drive, Vhat) {
 // leg carries no steady state. The switch held just past its fold (4.05685e8 A/m² against
 // 4.0568e8) stalled at 99.99% with no word of it; its slope there was 11.7 times the first's. A hint
 // in the reason, not a diagnosis: '' where the voltage wasn't turning.
-function foldHint(trail, name) {
+// (Not where an electrode's reaction has exhausted a participant at the electrode: there the voltage
+// runs away toward a limiting current, mass transport carrying no more, and there is no other leg
+// to branch to: the Fe cell at 3.5 A/m² against F·D·c/L = 2.775 was sent to branch, the groundwork
+// review's finding 9. A participant at under 1% of its most anywhere in the device, at the reaction's
+// node, at the last state the ramp reached, is that.)
+function limitingHint(model, state, name) {
+  if (!state) return null;
+  const { spec, layout: L } = model, { grid, faces, ports = [], species } = spec;
+  const sites = [];
+  faces.forEach((fc, f) => {
+    if (fc.structure !== 'conductor' || !fc.reactions?.length) return;
+    const E = fc.planes[0].name === 'metal' ? grid.regionStart[f + 1] : grid.regionEnd[f];
+    for (const rx of fc.reactions) for (const t of rx.nu) if (t.plane !== 'metal') sites.push({ g: E, i: t.i, where: `face '${fc.name}'` });
+  });
+  for (const p of ports) for (const rx of p.reactions ?? []) for (const t of rx.nu ?? []) if (t.at === 'node') for (const { g } of p.nodes) sites.push({ g, i: t.i, where: `port '${p.name}'` });
+  if (!sites.length) return null;
+  const ws = evaluate(model, state.u, state.uLo, state.driveSample, workspace(model)), c = new Map();
+  for (const st of L.stores) if (st.of === 'species' && !st.isotherm && st.measure > 0 && /^amount@\d+:\d+$/.test(st.id)) c.set(`${st.box}:${st.species}`, ws.amount[st.index] / st.measure);
+  for (const s of sites) {
+    let most = 0;
+    for (const [k, v] of c) if (k.endsWith(`:${s.i}`)) most = Math.max(most, v);
+    const here = c.get(`${s.g}:${s.i}`);
+    if (here !== undefined && most > 0 && here < 1e-2 * most) {
+      return `. At the ramp's last state ${species[s.i].name}, where the reaction of ${s.where} takes it, is ${(here / most).toExponential(2)} of its most in the device: the reaction has exhausted it there, so the held current at ${name} is past a limiting current, where transport to the electrode can carry no more; there is no steady state past it, and no other leg to branch to (a held current below it, or advance to see the voltage run away)`;
+    }
+  }
+  return null;
+}
+
+function foldHint(trail, name, model, state) {
+  const limit = model ? limitingHint(model, state, name) : null;
+  if (limit) return limit;
   if (trail.length < 4) return '';
   const slope = (k) => (trail[k][1] - trail[k - 1][1]) / (trail[k][0] - trail[k - 1][0]);
   const m = trail.length - 1, first = slope(1), s1 = slope(m - 2), s2 = slope(m - 1), s3 = slope(m);
@@ -1140,7 +1191,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     const early = !firstRefusal && !r.diagnostics.identities && islandsHere();
     if (!early && step >= 1e-4 && steps - retryAt <= 200) continue;
     if (firstRefusal) return firstRefusal;
-    const refusal = { ...r, reason: `the drive ramp stalled at ${(100 * f).toFixed(2)}% of the way to the controls: ${r.reason}${foldHint(trail, model.terminals[ramped]?.name)}`, diagnostics: { ...r.diagnostics, rampStalled: f } };
+    const refusal = { ...r, reason: `the drive ramp stalled at ${(100 * f).toFixed(2)}% of the way to the controls: ${r.reason}${foldHint(trail, model.terminals[ramped]?.name, ramped >= 0 ? model : null, base.state)}`, diagnostics: { ...r.diagnostics, rampStalled: f } };
     // The global identities already give a diagnosis for this state. Retry
     // only a failure to converge the Newton iteration on the ramp.
     if (r.diagnostics.identities) return refusal;

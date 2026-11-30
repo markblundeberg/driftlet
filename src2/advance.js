@@ -257,6 +257,7 @@ function advanceRun(model, state, drive = {}, options = {}) {
   // R. Not where V diverges: that names its cause, and there's no steady state at the drive.)
   const cold = !state;
   const stepFail = (reason) => fail(cold && !/ V diverges under its held current/.test(reason) ? `${reason}${STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold']}` : reason);
+  const underflowFail = (reason) => stepFail(`${reason}${jumpHint(time)}`);
   const invalid = optionsProblem(opts);
   if (invalid) return fail(invalid);
   const L = model.layout;
@@ -308,6 +309,30 @@ function advanceRun(model, state, drive = {}, options = {}) {
     model.drive(controls);
     V.set(model.driveSample(controls));
   }
+  // Where a drive function jumps: sampled at t, t ± δ and t ± 2δ (δ ~1e-9 of the span, at least the
+  // clock's resolution), a change across the first δ beyond 1e-9 of the values and 1e3 times the next
+  // δ's is a jump, not a slope. At a breakpoint the function must say which side it gives ('left'
+  // before a jump, 'right' after); one that ignores its second argument gave the same value on both,
+  // and the steps took the jump for a transient: 199.9 s and 99,759 rejected steps before "step budget
+  // exhausted" (the groundwork review's finding 9). Refused at the start, naming it; and an underflow
+  // near an undeclared jump says to declare it.
+  const probeV = new Float64Array(model.terminals.length), probeW = new Float64Array(probeV.length), probeX = new Float64Array(probeV.length);
+  function jumpsAt(t, dir, side) {
+    if (typeof drive !== 'function') return false;
+    const d = dir * Math.max(1e-9 * (t1 - t0), 64 * Number.EPSILON * Math.abs(t));
+    setDrive(probeV, drive(t, side)); setDrive(probeW, drive(t + d, side)); setDrive(probeX, drive(t + 2 * d, side));
+    for (let k = 0; k < probeV.length; k++) {
+      const d1 = Math.abs(probeW[k] - probeV[k]), d2 = Math.abs(probeX[k] - probeW[k]), size = Math.max(Math.abs(probeV[k]), Math.abs(probeW[k]), Math.abs(probeX[k]));
+      if (d1 > 1e-9 * size && d1 > 1e3 * d2) return true;
+    }
+    return false;
+  }
+  const jumpHint = (t) => {
+    try {
+      return typeof drive === 'function' && !edges.some((e) => Math.abs(e - t) <= 1e-6 * (t1 - t0)) && (jumpsAt(t, 1, 'right') || jumpsAt(t, -1, 'left'))
+        ? ` (the drive jumps at t=${t}: a jump is declared in breakpoints, and the drive gives its two sides there by side)` : '';
+    } catch { return ''; }
+  };
 
   let old = sample(model), older = sample(model), candidate = sample(model);
   const middle = fixed ? null : sample(model), fine = fixed ? null : sample(model);
@@ -335,6 +360,12 @@ function advanceRun(model, state, drive = {}, options = {}) {
     return null;
   }
   try {
+    for (const e of edges) {
+      const right = e < t1 && jumpsAt(e, 1, 'right'), left = e > t0 && jumpsAt(e, -1, 'left');
+      if (right || left) {
+        return fail(`the drive jumps ${right ? 'just after' : 'just before'} its breakpoint at t=${e} without saying so by side: drive(t, side) at a breakpoint gives the value before a jump for 'left' and after it for 'right', and ${right ? `its 'right' value at t=${e} is not the one just after` : `its 'left' value at t=${e} is not the one just before`} (write it (t, side) => …, side 'right' taking the jump's new value at t; read without its side, the jump falls inside a step, which takes it for a transient, at thousands of rejected steps)`);
+      }
+    }
     sampleDrive(nextV, t0, 'right');
     if (!state) {
       old.V.set(nextV);
@@ -659,7 +690,7 @@ function advanceRun(model, state, drive = {}, options = {}) {
     const endTau = proposal >= limit - rounding ? limit : proposal;
     const end = endTau === limit ? limitAbs : origin + endTau;
     const h = endTau - tau, hitEdge = endTau === limit && limitAbs === edges[edge];
-    if (!(h > 0)) return stepFail(underflow(`step size underflows at t=${time}${lastRejection()}`));
+    if (!(h > 0)) return underflowFail(underflow(`step size underflows at t=${time}${lastRejection()}`));
     const haveHistory = method === 'bdf2' && !atBreakpoint && dtLast > 0;
     const useOlder = haveHistory && bdf2Ratio(h, dtLast, endTau, tau) ? older : null, qStep = useOlder ? h / dtLast : 0;
     let why, error = 0;
@@ -672,7 +703,7 @@ function advanceRun(model, state, drive = {}, options = {}) {
         currentResolution = eqn.currentResolution;
         if (!fixed) {
           const mid = tau + h / 2;
-          if (!(mid > tau && mid < endTau)) return stepFail(underflow(`half step underflows at t=${time}${lastRejection()}`));
+          if (!(mid > tau && mid < endTau)) return underflowFail(underflow(`half step underflows at t=${time}${lastRejection()}`));
           const h1 = mid - tau, h2 = endTau - mid;
           sampleDrive(middle.V, origin + mid, 'right');
           fine.V.set(candidate.V);
