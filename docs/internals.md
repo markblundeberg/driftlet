@@ -488,7 +488,9 @@ underflows. A non-convex Redlich–Kister is refused at construction. With μ̄ 
 isotherm has three compositions at one level inside the loop, so no state can sit on the
 unstable branch, and the condition is a property of the parameters. Debye–Hückel's dilute branch
 folds at high ionic strength. A level past the fold has no composition, and the cold start names
-it; conditions.js refuses a state within 1e-6 of the fold (Δ/2κ, statistics.js dhMargin), and a
+it; conditions.js refuses a state within 1e-6 of the fold (Δ/2κ, statistics.js dhMargin, whose κ
+reaches that margin by Newton from below where the fixed point crawls: it gave up at about 0.01, 2%
+short in ionic strength, until the ports review's seams fixes; test2/statistics.test.js), and a
 driver whose step crossed it names it where it said "overflows". Short of the fold the law can be
 past where it means anything: it is first order (linearised Poisson–Boltzmann, the cloud outside a),
 so a state with some ion's |ln γ| > 1 or κa > 1 comes back with a warning (`statistics.debye-huckel`

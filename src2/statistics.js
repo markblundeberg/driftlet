@@ -150,7 +150,7 @@ function dhKappa(M, zeta, m) {
     if (!(next < 1e30)) return NaN;
     if (Math.abs(next - k) <= 1e-6 * next) { k = next; break; }
     k = next;
-    if (it === 399) return NaN;
+    if (it === 399) return dhNearFold(k, Q, f, fp, m, M);
   }
   // (no ions at all, every c_ref·e^ζ underflowed: κ = 0 is the root, where Newton's slope is 0)
   if (k === 0) return 0;
@@ -165,6 +165,50 @@ function dhKappa(M, zeta, m) {
     if (Math.abs(step) <= 2 * Number.EPSILON * k) break;
   }
   return k;
+}
+
+// Near the fold the fixed point crawls, like (1 − 2·margin)^n, and its 400 rounds left every state
+// with a margin below about 0.01 unconverged, refused as past the fold though it has a composition
+// (a 1:1 salt at a = 0: from 2825 mol/m³, the fold at 2883; the ports review's finding 8). From where
+// it stopped (below the least root, h < 0), Newton on h(κ) = κ² − rhs(κ) from below: a step is taken
+// where it lands still below the root on h's rising side (h ≤ 0, h′ > 0; h is concave near the fold,
+// where the root is double, so Newton lands short of it and climbs), else the fixed point's; a step
+// past the root (h > 0) brackets it, and safeguarded Newton finishes in the bracket. No root (past
+// the fold): neither converges, NaN.
+const hdOut = new Float64Array(2);
+function dhNearFold(k, Q, f, fp, m, M) {
+  const hd = (x) => {
+    let s = 0, s4 = 0;
+    for (let i = 0; i < m; i++) { const z = M[5 + m + i], z2 = z * z, ci = dh.e[i] * Math.exp(z2 * f(x)); s += z2 * ci; s4 += z2 * z2 * ci; }
+    hdOut[0] = x * x - Q * s; hdOut[1] = 2 * x - Q * fp(x) * s4;
+    return hdOut;
+  };
+  let lo = k, hi = NaN;
+  for (let it = 0; it < 400; it++) {
+    const [h, d] = hd(k);
+    if (!(h < 0)) return h === 0 ? k : NaN;
+    const climb = Math.sqrt(k * k - h); // the fixed point's step, √rhs(κ): below the root
+    let next = climb;
+    if (d > 0) {
+      const kn = k - h / d, [hn, dn] = hd(kn);
+      if (hn > 0) { hi = kn; lo = k; break; }
+      if (hn <= 0 && dn > 0 && kn > next) next = kn;
+    }
+    if (!(next < 1e30)) return NaN;
+    if (next - k <= 2 * Number.EPSILON * next) return next;
+    k = next;
+    if (it === 399) return NaN;
+  }
+  // the root in [lo, hi], h(lo) < 0 < h(hi): Newton kept inside, else bisection
+  let x = 0.5 * (lo + hi);
+  for (let it = 0; it < 200 && hi - lo > 4 * Number.EPSILON * hi; it++) {
+    const [h, d] = hd(x);
+    if (h === 0) return x;
+    if (h < 0) lo = x; else hi = x;
+    const xn = d > 0 ? x - h / d : NaN;
+    x = xn > lo && xn < hi ? xn : 0.5 * (lo + hi);
+  }
+  return x;
 }
 
 const tmp = new Float64Array(3), lw = new Float64Array(MAX);
