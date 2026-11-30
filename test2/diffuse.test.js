@@ -195,6 +195,36 @@ test('the mesh condition: just below the edge width the state needs, refused by 
   assert.equal(st.diagnostics.storage.negative, 2);
 });
 
+test('the mesh condition in time: advance checks every accepted state, so a path that leaves the admissible region is refused where it leaves, by name, however the run is split', () => {
+  // NaCl 10 mol/m³ stepped 0.1 → 0.5 V (the 2B faces review's finding 1: only the start was checked).
+  // While the layers charge, the edge depletes and λ_D grows past its rest values: a grid admissible
+  // at both end states can be inadmissible between them (5.6 nm: 2.594 nm of half-cell, 2.595 needed
+  // near 6.6 µs); 6 nm stays inside all the way
+  const cell = (hmin, V = 0.1) => compile(saltCell({ V, grid: { hmin, hmax: 1e-7 } }));
+  const layerRefusal = /^the step ending at t=(\S+): the state there face a\|b's diffuse layer on its left side is not a stable store at this state: its edge half-cell is .* it needs more than/;
+  const when = (r) => Number(layerRefusal.exec(r.reason)?.[1]);
+  for (const hmin of [4.4e-9, 5.6e-9]) {
+    const m = cell(hmin), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const one = advance(m, s.state, { V: { right: 0.5 } }, { t1: 1e-3 }), split = advance(m, s.state, { V: { right: 0.5 } }, { t1: 1e-5 });
+    assert.ok(!one.ok && layerRefusal.test(one.reason), `${hmin}: one call: ${one.reason}`);
+    assert.ok(!split.ok && when(split) === when(one), `${hmin}: split at 1e-5 s, refused where the one call was (${split.reason})`);
+    const cold = advance(cell(hmin, 0.5), null, { V: { right: 0.5 } }, { t1: 1e-3 });
+    assert.ok(!cold.ok && layerRefusal.test(cold.reason), `${hmin}: cold at 0.5 V: ${cold.reason}`);
+  }
+  // (4.4 nm with fixed short steps: named, where it was "Newton stalled at eta@35:0")
+  const m44 = cell(4.4e-9), s44 = solve(m44, null), fixed = advance(m44, s44.state, { V: { right: 0.5 } }, { t1: 2e-6, step: 2e-10 });
+  assert.ok(!fixed.ok && layerRefusal.test(fixed.reason), fixed.reason);
+  // 5.6 nm is admissible at both ends of its path
+  const m56 = cell(5.6e-9);
+  assert.ok(solve(m56, null).ok && solve(m56, null, { V: { right: 0.5 } }).ok, 'admissible at rest at 0.1 and 0.5 V');
+  // 6 nm stays inside: every route passes
+  const m6 = cell(6e-9), s6 = solve(m6, null);
+  const a = advance(m6, s6.state, { V: { right: 0.5 } }, { t1: 1e-5 }), b = a.ok && advance(m6, a.state, { V: { right: 0.5 } }, { t0: 1e-5, t1: 1e-3 });
+  assert.ok(a.ok && b.ok, a.reason ?? b.reason);
+  assert.ok(advance(cell(6e-9, 0.5), null, { V: { right: 0.5 } }, { t1: 1e-3 }).ok, 'cold at 0.5 V');
+});
+
 test('the mesh condition bypassed on CaCl₂, where the default search misses the growing mode: the store\'s inertia withholds \'stable\', and a shift finds the mode', () => {
   // CaCl₂ 10 mol/m³ at 0.5 V: the left layer's condition asks an edge half-cell of 2.100 nm. At
   // 1.77 nm, bypassed, the default shifts find only decaying modes (−2465 s⁻¹ first), and detailed
