@@ -1,0 +1,62 @@
+// An insertion host's fixtures (test2/host.test.js): a slab of host (Li⁰ on a lattice, its
+// electrons ohmic, φ-free), Li inserted through a port's reaction at its left face (the port's
+// outside phase the electrolyte, its terminal Li⁺), its electrons collected at the right contact
+// (V = 0), which blocks Li (or holds it: transmissive). 25 °C.
+import { GAS_CONSTANT, FARADAY as F } from '../src2/constants.js';
+
+export const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / F;
+
+export function slab({ L = 1e-5, D = 1e-14, cMax = 3e4, theta = 0.5, g = 0, mu0 = 0, k0 = 1e-2, w = 2e-9, V, I, sigma = 1e8, grid = { hmin: 1e-9, hmax: 2e-7, ratio: 1.05 }, held = false } = {}) {
+  const c0 = theta * cMax;
+  // the port at its rest (θ uniform): V = V_T·(ζ(θ) + μ°/RT)
+  const rest = VT * (Math.log(theta / (1 - theta)) + g * theta + mu0 / RT);
+  return {
+    T,
+    species: [{ name: 'Li', z: 0 }, { name: 'e-', z: -1 }, { name: 'Li+', z: 1 }],
+    materials: { host: { conductor: { species: 'e-', conductivity: sigma }, inserted: { Li: { D, mu0, cMax, g } } } },
+    regions: [{ name: 'host', material: 'host', length: L, c0: { Li: c0 }, grid }],
+    contacts: {
+      left: {},
+      right: { terminal: 'e-', species: { 'e-': 'equilibrium', ...(held && { Li: { type: 'equilibrium', mu: mu0 + RT * (Math.log(theta / (1 - theta)) + g * theta) } }) } },
+    },
+    ports: [{ name: 'electrolyte', region: 'host', from: 0, to: w, terminal: 'Li+', area: 1 / w, ...(I !== undefined ? { I } : { V: V ?? rest }),
+      reactions: [{ equation: 'Li+ + e- = Li', k0, alpha: 0.5 }] }],
+  };
+}
+
+// complex arithmetic on [re, im]
+const add = (p, q) => [p[0] + q[0], p[1] + q[1]], sub = (p, q) => [p[0] - q[0], p[1] - q[1]];
+const mul = (p, q) => [p[0] * q[0] - p[1] * q[1], p[0] * q[1] + p[1] * q[0]];
+const div = (p, q) => { const d = q[0] ** 2 + q[1] ** 2; return [(p[0] * q[0] + p[1] * q[1]) / d, (p[1] * q[0] - p[0] * q[1]) / d]; };
+const csqrt = (p) => { const r = Math.sqrt(Math.hypot(...p)), t = Math.atan2(p[1], p[0]) / 2; return [r * Math.cos(t), r * Math.sin(t)]; };
+// coth z = 1 + 2/(e^{2z} − 1) and tanh z = 1 − 2/(e^{2z} + 1), Re z ≥ 0, without overflow or cancellation
+function ce2m1([a, b]) { return [Math.expm1(2 * a) * Math.cos(2 * b) - 2 * Math.sin(b) ** 2, Math.exp(2 * a) * Math.sin(2 * b)]; }
+export const coth = (z) => (z[0] > 300 ? [1, 0] : add([1, 0], div([2, 0], ce2m1(z))));
+export const tanh = (z) => (z[0] > 300 ? [1, 0] : sub([1, 0], div([2, 0], add(ce2m1(z), [2, 0]))));
+
+// The slab's impedance at the port, linearised at a uniform θ (Ω·m², [re, im]): in the window
+// [0, w], jω·c_m·u = D_m·u'' + g_r·(v − u) (the insertion, g_r = a·k0·e^{αζ}, per volume); beyond
+// it, jω·c_m·u = D_m·u''; u' = 0 at the left face; at L, u' = 0 (blocked: Li stays) or u = 0 (held).
+// u = δζ of Li, v = δ(V_port − V_collector)/V_T, c_m = c_max·dθ/dζ, D_m = D·c_max·θ(1 − θ) (Darken).
+// Inside: u = u_p + B·cosh(q1 x), u_p = g_r v/(g_r + jωc_m), q1² = (jωc_m + g_r)/D_m; beyond:
+// f(x) = cosh or sinh of q2(L − x), q2² = jωc_m/D_m, t = f'/f at w; matching at w gives
+// A·f(w) = u_p/(1 − t·coth(q1 w)/q1), and I = F·g_r·[w(v − u_p) − A f(w)·t/q1²].
+export function slabZ(omega, { L = 1e-5, D = 1e-14, cMax = 3e4, theta = 0.5, g = 0, mu0 = 0, k0 = 1e-2, w = 2e-9, held = false } = {}) {
+  const zeta = Math.log(theta / (1 - theta)) + g * theta;
+  const cm = (cMax * theta * (1 - theta)) / (1 + g * theta * (1 - theta)), Dm = D * cMax * theta * (1 - theta);
+  const gr = (1 / w) * k0 * Math.exp(0.5 * (zeta + mu0 / RT)), jwc = [0, omega * cm];
+  const up = div([gr, 0], add([gr, 0], jwc));
+  const q1 = csqrt(div(add(jwc, [gr, 0]), [Dm, 0])), q2 = csqrt(div(jwc, [Dm, 0]));
+  const x2 = mul(q2, [L - w, 0]);
+  const t = mul([-1, 0], mul(q2, held ? coth(x2) : tanh(x2)));
+  const Af = div(up, sub([1, 0], div(mul(t, coth(mul(q1, [w, 0]))), q1)));
+  const I = mul([F * gr, 0], sub(mul([w, 0], sub([1, 0], up)), div(mul(Af, t), mul(q1, q1))));
+  return div([VT, 0], I);
+}
+// Warburg's finite forms, R_D = RT·L/(F²·D_m), τ = L²·c_m/D_m: blocked R_D·coth(√(jωτ))/√(jωτ),
+// held (transmissive) R_D·tanh(√(jωτ))/√(jωτ)
+export function warburg(omega, { L = 1e-5, D = 1e-14, cMax = 3e4, theta = 0.5, g = 0, held = false } = {}) {
+  const cm = (cMax * theta * (1 - theta)) / (1 + g * theta * (1 - theta)), Dm = D * cMax * theta * (1 - theta);
+  const RD = (RT * L) / (F * F * Dm), s = csqrt([0, (omega * L * L * cm) / Dm]);
+  return mul([RD, 0], div(held ? tanh(s) : coth(s), s));
+}
