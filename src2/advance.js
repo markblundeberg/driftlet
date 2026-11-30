@@ -179,7 +179,17 @@ const STEPS_HINT = {
 };
 const JUMP_HINT = ' (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)';
 
+// (the call's step equation leases its model's symbolic part, step-equation.js: released however the
+// call returns)
 export function advance(model, state, drive = {}, options = {}) {
+  const leases = [];
+  try {
+    return advanceCall(model, state, drive, options, leases);
+  } finally {
+    for (const eqn of leases) eqn.release();
+  }
+}
+function advanceCall(model, state, drive, options, leases) {
   const opts = { ...OPTIONS, t0: state?.time ?? 0, ...options };
   const { t0, t1, method } = opts, fixed = opts.step !== undefined;
   const diagnostics = {
@@ -294,6 +304,7 @@ export function advance(model, state, drive = {}, options = {}) {
     }
     changes = storagePlan(model);
     eqn = stepEquation(model, model.drive(), changes, opts, diagnostics);
+    leases.push(eqn);
   } catch (error) {
     return fail(`advance at t=${time}: ${error.message}`);
   }

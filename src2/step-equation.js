@@ -62,9 +62,10 @@ function gaussIncrements(L, clusterRows) {
   return [...out.values()];
 }
 
-export function stepEquation(model, drive, changes, opts, diagnostics) {
-  const L = model.layout, D = model.facts;
-  const { n, nRows, stencils: S } = L;
+// The step equation's symbolic part, a function of the model alone: row kinds, the terminals' rows,
+// the closed clusters, and each form of the step's J with its compiled operator plan.
+function symbolicPart(model) {
+  const L = model.layout, { n, stencils: S } = L;
   // (a terminal's row, where its voltage is an unknown, is a rate row with storage, as a balance; so
   // is a state's, a gate's)
   const balance = Uint8Array.from(L.rowKind, (kind) => Number(kind === 'balance' || kind === 'terminal' || kind === 'state'));
@@ -130,6 +131,27 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     });
     continuityForm = stencilForm(list, source, copy);
   }
+  return { balance, terminalRows, clusters, gaussForm, continuityForm };
+}
+// Each model's symbolic part, leased (stability.js's pencil cache, the same rule): the kept one when no
+// live equation holds it, else (a call nested inside another on the same model, a drive that steps
+// the model itself) one of its own, since a plan's bind expires the operator bound before. The
+// caller releases its lease once its equation is done (advance, however it returns).
+const symbolicParts = new WeakMap();
+function symbolicLease(model) {
+  const kept = symbolicParts.get(model);
+  if (kept && !kept.busy) { kept.busy = true; return kept; }
+  if (kept) return { symbolic: symbolicPart(model), release() {} };
+  const entry = { symbolic: symbolicPart(model), busy: true, release() { entry.busy = false; } };
+  symbolicParts.set(model, entry);
+  return entry;
+}
+
+export function stepEquation(model, drive, changes, opts, diagnostics) {
+  const L = model.layout, D = model.facts;
+  const { n, nRows, stencils: S } = L;
+  const lease = symbolicLease(model);
+  const { balance, terminalRows, clusters, gaussForm, continuityForm } = lease.symbolic;
   let active = gaussForm;
   const clusterOld = new Float64Array(clusters.length);
   const F = new Float64Array(n), scale = new Float64Array(n), sensitivity = new Float64Array(n);
@@ -577,6 +599,8 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     get currentFloor() { return currentFloor; },
     get currentResolution() { return currentResolution; },
     residual, check, islandEquation, cutEquation,
+    // (its lease on the model's symbolic part, symbolicLease: once the caller is done with it)
+    release: () => lease.release(),
     use(before, older, dt, last) {
       old = before;
       h = dt;
