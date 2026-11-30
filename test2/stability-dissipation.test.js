@@ -475,3 +475,21 @@ test('an active gate: the undecided reason says the form can\'t pass with one (a
   assert.equal(sp.verdict, 'stable', sp.reason);
   assert.ok(sp.diagnostics.dissipation.ok && sp.modes[0].lambda.re <= -sp.diagnostics.dissipation.rate);
 });
+
+test('ok with an unresolved list: the certificate decides, window.modesResolved and the reason say the list may not be the leading one, and the certified rate doesn\'t move with the search', () => {
+  // The cold review's F5: the salt flowing at 2 mm/s, 50 mV: 'stable' and ok, with −2106 s⁻¹ listed
+  // first while the rightmost mode is −264.598 (its dense shift-invert); the rate read 3.459, 3.201 or
+  // 3.427 s⁻¹ as the options changed the list it started from.
+  const { m, s } = solved(flowing({ v: 2e-3, right: 0.05 }));
+  const rates = [];
+  for (const opts of [{ modes: 2 }, { modes: 2, shifts: [-260] }, { modes: 4, dimension: 64 }]) {
+    const st = stability(m, s.state, opts), d = st.diagnostics.dissipation;
+    assert.equal(st.verdict, 'stable', JSON.stringify(opts));
+    assert.ok(st.ok && d.ok, JSON.stringify(opts));
+    assert.equal(st.window.modesResolved, false, JSON.stringify(opts));
+    assert.match(st.reason, /^the verdict is stable\. Mode search: /);
+    assert.ok(d.rate < 264.598, `${d.rate}`);
+    rates.push(d.rate);
+  }
+  assert.ok(rates.every((r) => r === rates[0]), `${rates}`);
+});
