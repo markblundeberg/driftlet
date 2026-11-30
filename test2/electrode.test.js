@@ -45,6 +45,7 @@ test('a conductor takes no ε, μ°, c0, fixed charge or grid, and its contact h
 });
 
 import { FARADAY as F, GAS_CONSTANT as Rg, EPS0 } from '../src2/constants.js';
+import { evaluate, workspace } from '../src2/assemble.js';
 // Pt | NaCl in water | Pt, each face capacitive: a blocking cell
 const cellDef = (V, { C = 0.2, zc = 0.1, c0 = 1, epsr = 78.4, Lw = 1e-6, T = 298.15, mirrored = false } = {}) => ({
   T, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }, { name: 'e-', z: -1 }],
@@ -179,6 +180,25 @@ test('second law on the electrode: Butler–Volmer dissipative (r·A > 0 off A =
   refuses(face({ equation: 'Fe3+ = Fe2+ + Na+', k0: 1 }), /no electron crosses/);
   refuses(face({ equation: 'Fe3+ + e- = Fe2+', k0: 1, alpha: 1.5 }), /alpha must be in \[0, 1\]/);
   refuses(face({ equation: 'Fe3+ + e- = Fe2+', k0: 1, fixed: {} }), /fixed: planned \(A2\)/);
+});
+
+test('the electrode\'s chemical gauge: a reference shift on the reaction\'s null space changes nothing, zeroCharge moving with the electron\'s; off it, or with zeroCharge left behind, it does', () => {
+  // (before: P.chemicalGauge threw on any device with a conductor, reading a conductor's μ°)
+  const def = feSpec({ V: -0.5 }), lam = (o) => def.species.map((sp) => o[sp.name] ?? 0), VT = (Rg * 300) / F;
+  // Fe³⁺ + e⁻ = Fe²⁺: λ_Fe³⁺ + λ_e⁻ − λ_Fe²⁺ = 0
+  const on = lam({ 'Fe3+': 0.3, 'e-': 0.7, 'Fe2+': 1.0, 'Na+': 0.2, 'Cl-': -0.4 });
+  assert.deepEqual(P.chemicalGauge(def, on, { samples: 4 }), []);
+  assert.deepEqual(P.chemicalGauge(cellDef(0.01), [0.2, -0.4, 0.7], { samples: 4 }), [], 'the blocking cell, its carrier moved');
+  assert.ok(P.chemicalGauge(def, lam({ 'e-': 0.7 }), { samples: 2 }).length > 0, 'the electron moved alone: the reaction\'s affinity moves');
+  // at the cell's steady state, the shifted cell at the shifted levels: each face's stored charge the
+  // same when zeroCharge moves by λ_e·V_T/z_e, and not when it's left where it was
+  const A = compile(def), s = solve(A, null), L = A.layout, faces = L.stores.filter((x) => x.id.startsWith('surface@'));
+  const u2 = s.state.u.map((v, j) => v + (L.chem[j] >= 0 ? on[L.chem[j]] : 0)), shifted = P.shiftReferences(def, on);
+  const a = evaluate(A, s.state.u, s.state.uLo, s.state.driveSample, workspace(A));
+  const charge = (d) => { const B = compile(d), b = evaluate(B, u2, s.state.uLo, s.state.driveSample, workspace(B)); return faces.map((x) => b.amount[x.index] / a.amount[x.index] - 1); };
+  assert.ok(shifted.interfaces.every((x, f) => Math.abs(x.zeroCharge - def.interfaces[f].zeroCharge - (0.7 * VT) / -1) < 1e-15), 'zeroCharge moved by λ_e·V_T/z_e');
+  for (const q of charge(shifted)) assert.ok(Math.abs(q) < 1e-12, `with zeroCharge moved: ${q}`);
+  for (const q of charge({ ...shifted, interfaces: def.interfaces })) assert.ok(Math.abs(q) > 0.01, `with zeroCharge left behind, the face's charge moves: ${q}`);
 });
 
 import { impedance } from '../src2/impedance.js';
