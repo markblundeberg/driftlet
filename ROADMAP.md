@@ -747,6 +747,18 @@ one when this list is worth it.
   with the honest floor at rtol 1e-3, the current at 1e-10 s was still 6% off. What would: the
   potentials judged against the drops that set the currents (the cut's conduction relative to its own
   size, not RT), or the current's error carried from step to step, not estimated afresh each step.
+  (Advance-refusals, 30 Nov.)
+  - The check is blind almost everywhere, not only here: at rtol 1e-4 the floor exceeds the
+    tolerance on 13 of the 15 devices (600 of 1338 checks on the charged well, every one on the Fe
+    cell and the slab), whose currents are nonetheless within the promise. So a "blind" flag would
+    fire on nearly everything.
+  - A per-terminal floor (the Gauss rows at the terminal's own boxes and its supplies' drift, not
+    the whole device's ledger) runs the charged well, forward diode and salt cell at ≤1.2× the work.
+    But the reverse diode and the MOS collapse near 1e-10 s: the coarse and half-step currents differ
+    by ~6e-24 mol/m²/h, growing as h shrinks. That is about levelTol of the contact boxes' amounts,
+    Newton's resolution in two solves, which no floor here counts.
+  - The next step is that floor (rowStorageDrift-like, for the supplies' rows); then the current
+    check's cost on the table; then a promise, or a flag, resting on it.
 
 - **src2 branch and stability: the HH axon's Hopf on resolved grids.** Once the diffuse layers are
   resolved (0.05 nm cells and finer), stability's bar on the leading pair is 0.3–4.6 s⁻¹. That bar
