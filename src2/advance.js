@@ -47,15 +47,38 @@
 // cells) kept its promise under 'local' (0.6–2.6 times rtol at the end), and 'global' overkept it
 // (0.03–0.06) at 3–7 times the steps, 2e5 for 10 s at rtol 1e-7. There 'local' is the cheaper
 // honest choice.
-// What it doesn't cover: a terminal current set by a potential drop far below the potentials'
-// tolerance. A reverse diode 1e-10 s after a −1 → −1.1 V step recharges its depletion layer through
-// its neutral p side, where the majority level drops 1.5e-7 RT. The state's error there (1e-8 RT,
-// well within its promise) is 6.5% of that drop, and the current came out 7% off at rtol 1e-4; the
-// step's current check doesn't see it, since it subtracts the contact's Gauss-ledger floor (0.45% of
-// that current). Where it is read makes no difference: at a converged step the current at the cut of
-// least conductance (as steady reads it) and at the contact agree to 1e-12, by conservation, here
-// and on three other devices (2.0/advance-current-cut; ROADMAP). And a small signal on a large
-// background, below.
+// A terminal current is held to more than the norm sees: each held terminal's current is read from
+// the state and returned with currentError, advance's own estimate of its error at that time, and
+// diagnostics.currentPromise its ratio to rtol·|I| + currentAtol + currentResolution. Why: a current read while it decays through many e-folds is set by a
+// mode the norm can't see (a reverse diode 1e-10 s after a −1 → −1.1 V step recharges its depletion
+// layer through a drop of 1.5e-7 RT), and BDF2 loses z³/3 of a decaying mode a step, z = h/τ, which
+// the control let grow to 0.36: 17 e-folds in, the current was 7.4% off at rtol 1e-4 and said nothing
+// (the MOS 2.9–4.4%, the open base 5.9–6.4%; 2.0/advance-current-design). What each part is:
+// - the reading (state-current.js): I = F·(Σ gauge·R − λ·[F; …]), λ the step's matrix's left vector
+//   at h = 0, the Shockley–Ramo weight; no storage difference over a step, so neither the Gauss rows'
+//   repaired residual (a·F·Δ/h in the contact's reading, 0.34% under small steps) nor 1/h enters.
+//   Both terminals of a two-terminal device read one current to rounding. conduction and
+//   displacement are its split (its boxes' storage and supplies, its charge); ledger the last step's
+//   storage-difference reading, {current, conduction, displacement, resolution}, which closes the
+//   charge ledger over that step exactly. A terminal whose V is an unknown reads its source (the
+//   drive's I, or (V_app − V)/R) and also returns voltageError (volts). Where λ can't be found (the
+//   Fe cell at a held current: its metal's row folded into its terminal's, so at h = 0 two rows fix
+//   one face charge and V has no column; it needs that row read as its rate at h = 0) a two-terminal
+//   device's other current is minus the source's, by Kirchhoff, exactly (diagnostics.currentReading).
+// - currentError: the linearized error carried step by step (state.carried, through every call that
+//   passes its state on, and through a jump by its projection's own map). The numerical states solve
+//   the step's rows; the trajectory solves them with BDF2's defect, −c₃·h³·F̈ (BE's (h²/2)·Ḟ): one
+//   back-substitution a step with the step's own factor. Measured, not proved: 0.93–1.05 of the true
+//   error on the seven devices where a reference resolves it, and on the axon's membrane voltage.
+// - currentResolution: how far the reading moves, to first order, under an ulp of every row's gross
+//   in the last step's equation (Σ|μ_r|·ε·scale_r, Jᵀμ = ∇I), with what its Newton left. It is where
+//   the promise stops: the reverse diode's current at 7.8e-10 s, 2.07e-6 A/m², is resolved to 9.5e-8
+//   (4.6%), the MOS's at 7.8e-9 s, 1.2e-6, to 8.4e-10; readings of runs whose steps differ scatter
+//   within it (measured sd 0.5–1.0 of its root-sum-square, every range 2.5–5× inside it).
+// It covers the time stepping since the start state (a solve's, or a cold start's), not the grid, a
+// start's own error, or Newton's floor in earlier steps.
+// Cost: 3 factorizations a call, 1 a jump, one back-substitution a step (+0.1% of the factorizations
+// on the 15 devices).
 // errorScale says what a stored amount's error is measured against: 'amount' (the default), rtol
 // of the amount itself; 'change', rtol of its change over each step (rtol itself, not κ·rtol:
 // summed over the steps it is rtol of the amount's change over the run), the norm for a small signal
@@ -77,8 +100,8 @@
 // way without slowing and solve from the last state finds no steady state, the reason says that its
 // V diverges (a relabelling, never a refusal of its own).
 //
-// A returned state includes the last step's terminal currents and their estimated numerical
-// resolution in A/m², and (state.ties, in the face list's order: ties.js sharedEntries) each shared face tie's flux or
+// A returned state includes each terminal's current (above: the state's reading, currentError,
+// currentResolution and the last step's ledger), and (state.ties, in the face list's order: ties.js sharedEntries) each shared face tie's flux or
 // displacement over that step, read from a side's balance with the step's storage change, as its
 // terminal currents are (solution() reports them as faces). It owns its buffers and one previous sample at most. It is structured-cloneable
 // and can be passed back for BDF2 history. No state is returned on failure. A zero-length call
@@ -96,6 +119,7 @@ import { stateFacts } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { solve } from './steady.js';
+import { stateCurrent } from './state-current.js';
 
 const OPTIONS = {
   method: 'bdf2', rtol: 1e-3, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10, errorScale: 'amount', errorControl: 'global',
@@ -179,7 +203,9 @@ const STEPS_HINT = {
 };
 const JUMP_HINT = ' (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)';
 
-export function advance(model, state, drive = {}, options = {}) {
+// One call's integration (advance, below, may run it up to three times). control: { cap, tighten }
+// (the e-fold step cap on, and its factor's extra tightening).
+function attempt(model, state, drive, options, control) {
   const opts = { ...OPTIONS, t0: state?.time ?? 0, ...options };
   const { t0, t1, method } = opts, fixed = opts.step !== undefined;
   const diagnostics = {
@@ -328,6 +354,113 @@ export function advance(model, state, drive = {}, options = {}) {
     }
   }
 
+  // ---- each held current read from the state, and its error carried (the head: currentError) ----
+  const sc = stateCurrent(model, eqn), nT = nextV.length;
+  const E = new Float64Array(L.n), Eprevious = new Float64Array(L.n), Enext = new Float64Array(L.n);
+  const probeA = sample(model), probeB = sample(model);
+  const readNow = new Float64Array(nT), readFine = new Float64Array(nT), readLast = new Float64Array(nT), zetaOf = new Float64Array(nT), rhoOf = new Float64Array(nT);
+  let lastEq = null, lastRun = null, carryLost = null, readable = false, efolds = 0, zeta = 0, capFactor = 1, coarseCut = false, lastInfo = null;
+  if (state?.carried) {
+    const c = state.carried;
+    if (c.lost) carryLost = `carried in: ${c.lost}`;
+    else {
+      if (!(c.E instanceof Float64Array) || c.E.length !== L.n || !c.E.every(Number.isFinite) || !(Number.isFinite(c.efolds) && c.efolds >= 0) ||
+        (c.Eprevious !== undefined && !(c.Eprevious instanceof Float64Array && c.Eprevious.length === L.n && c.Eprevious.every(Number.isFinite)))) return fail('invalid carried error (state.carried)');
+      E.set(c.E);
+      if (dtLast > 0 && c.Eprevious) Eprevious.set(c.Eprevious);
+      efolds = c.efolds;
+    }
+  }
+  const perturbed = (into, from, v, s) => {
+    into.u.set(from.u); into.uLo.set(from.uLo); into.V.set(from.V);
+    addToState(into.u, into.uLo, v, s);
+    evaluate(model, into.u, into.uLo, into.V, into.ws);
+    return into;
+  };
+  const largest = (v) => { let m = 0; for (let k = 0; k < v.length; k++) m = Math.max(m, Math.abs(v[k])); return m; };
+  function refreshReading(point) {
+    readable = sc.refresh(point).usable;
+    diagnostics.factorizations++;
+    if (!sc.state.ok) diagnostics.currentReading = sc.state.why;
+    return readable;
+  }
+  // the drive's rate in V̂ per second at the held voltages, between two samples (null: none moves)
+  const vdot = new Float64Array(nT);
+  function driveRate(Va, Vb, dt) {
+    let any = false;
+    for (let t = 0; t < nT; t++) { vdot[t] = L.terminalSlot[t] < 0 && kinds[t] !== 'I' ? (Vb[t] - Va[t]) / dt : 0; if (vdot[t]) any = true; }
+    return any ? vdot : null;
+  }
+  const work = new Map();
+  const buffers = (size) => {
+    let b = work.get(size);
+    if (!b) work.set(size, b = Object.fromEntries(['rhs', 'sol', 'Fp', 'rc', 'ro', 'roo', 'zero', 'floor'].map((k) => [k, new Float64Array(size)])));
+    return b;
+  };
+  // The carried error through the coarse step. The numerical states solve the step's rows exactly
+  // (to Newton's floor); the trajectory solves them with BDF2's defect, its error in differencing the
+  // storage, c₃·h³·d³S/dt³ = −c₃·h³·d²F/dt² on a rate row (c₃ = −(1 + ω)/(6ω), ω = h/h_prev: −1/3 at
+  // equal steps), BE's −(h²/2)·S̈ = (h²/2)·Ḟ; an algebraic row none. So J·E_new = −G_hist·(E, E_prev) −
+  // τ: one back-substitution with the step's own factor (whatever equation its Newton solved: a cut's,
+  // an island's), the history's product by a difference of the step's residual, Ḟ and F̈ divided
+  // differences of the rates at the step's three samples. (2.0/advance-current-design: within 0.93–1.05
+  // of the true error wherever a reference resolves it; a scalar mode's own recursion to 3–4 digits.)
+  function carry(useOlder, h) {
+    Enext.fill(0);
+    if (carryLost) return;
+    const q = lastEq, op = lastRun?.op;
+    if (!q || !op) { carryLost = `the step ending at t=${origin + tau + h}: no factor to carry it through`; return; }
+    const B = buffers(q.size);
+    B.rhs.fill(0);
+    const big = Math.max(largest(E), useOlder ? largest(Eprevious) : 0);
+    if (big > 0) {
+      const s = 1e-7 / big;
+      perturbed(probeA, old, E, s);
+      if (useOlder) perturbed(probeB, older, Eprevious, s);
+      eqn.use(probeA, useOlder ? probeB : null, h, dtLast); q.residual(candidate); B.Fp.set(q.F);
+      eqn.use(old, useOlder, h, dtLast); q.residual(candidate);
+      for (let r = 0; r < q.size; r++) B.rhs[r] = -(B.Fp[r] - q.F[r]) / s;
+    }
+    q.rates(candidate, B.rc); q.rates(old, B.ro);
+    if (useOlder) {
+      q.rates(older, B.roo);
+      const w = h / dtLast, a = 1 + w / (1 + w), b = (w * w) / (1 + w), v = 1 + 1 / w, c3 = (a - b * (v * v * v - 1)) / 6, h3 = h * h * h;
+      for (let r = 0; r < q.size; r++) B.rhs[r] += (c3 * h3 * 2 * ((B.rc[r] - B.ro[r]) / h - (B.ro[r] - B.roo[r]) / dtLast)) / (h + dtLast);
+    } else for (let r = 0; r < q.size; r++) B.rhs[r] -= 0.5 * h * (B.rc[r] - B.ro[r]);
+    let report;
+    try { report = op.solve(B.rhs, B.sol, { atol: B.zero, rtol: 1e-13, xtol: Infinity }); } catch (error) { report = { ok: false, reason: error.message }; }
+    if (!report.ok || !B.sol.every(Number.isFinite)) { carryLost = `the step ending at t=${origin + tau + h}: its back-substitution ${report.reason ?? 'is not finite'}`; return; }
+    for (let k = 0; k < L.n; k++) Enext[k] = B.sol[k];
+  }
+  // through a jump: the projection's own map, by differencing it (it keeps compartments' inventories
+  // and sets conductors' levels, not K's rows): E after = (projection from x + s·E − x after)/s
+  function carryJump(before, after) {
+    Eprevious.fill(0);
+    const big = largest(E);
+    if (carryLost || !(big > 0)) return;
+    const s = 1e-5 / big;
+    perturbed(probeA, before, E, s);
+    probeB.V.set(after.V);
+    const why = projectStart(model, probeB, project, probeA, changes);
+    if (why) { carryLost = `the voltage jump at t=${time}: its projection from the carried error's perturbed state: ${why}`; return; }
+    for (let k = 0; k < L.n; k++) E[k] = ((probeB.u[k] - after.u[k]) + (probeB.uLo[k] - after.uLo[k])) / s;
+  }
+  // each terminal's current error read from a state: its reading at x less that at x − s·E, over s
+  function errorsAt(point, into, rate) {
+    const big = largest(E);
+    into.fill(0);
+    if (carryLost) { into.fill(NaN); return into; }
+    if (!(big > 0)) return into;
+    const s = big < 1e-6 ? 1e-6 / big : 1;
+    sc.read(point, readNow, rate);
+    sc.read(perturbed(probeA, point, E, -s), readFine, rate);
+    for (let t = 0; t < nT; t++) into[t] = (readNow[t] - readFine[t]) / s;
+    return into;
+  }
+  // the promise's scale per terminal: rtol·|I| + currentAtol (+ its resolution, where given)
+  const scaleOf = (I, t, res = 0) => opts.rtol * Math.abs(I) + currentAtol[t] + res;
+  // ---- end of the reading's setup ----
+
   function projectJump() {
     candidate.V.set(nextV);
     const why = projectStart(model, candidate, project, old, changes);
@@ -380,6 +513,7 @@ export function advance(model, state, drive = {}, options = {}) {
     // (a current- or resistance-driven terminal's row read at a cut: terminal-cuts.js)
     const cut = eqn.cutEquation(start.ws);
     const why = cut ? (cutNewton ??= stepNewton(model, opts, diagnostics, cut.size))(cut, out) : project(eqn, out);
+    lastEq = cut ?? eqn; lastRun = cut ? cutNewton : project;
     if (!fixed || !/^Newton (stalled|exceeded)\b/.test(why ?? '')) return why;
     out.u.set(start.u); out.uLo.set(start.uLo);
     evaluate(model, out.u, out.uLo, out.V, out.ws);
@@ -387,7 +521,9 @@ export function advance(model, state, drive = {}, options = {}) {
     if (!island) return why;
     diagnostics.islandRetries = (diagnostics.islandRetries ?? 0) + 1;
     ladders.advanceIsland++;
-    return stepNewton(model, opts, diagnostics, island.size)(island, out) ? why : null;
+    const islandRun = stepNewton(model, opts, diagnostics, island.size);
+    lastEq = island; lastRun = islandRun;
+    return islandRun(island, out) ? why : null;
   }
 
   let currentLimited = false, floorLimited = false;
@@ -504,6 +640,15 @@ export function advance(model, state, drive = {}, options = {}) {
     }
     return reason;
   }
+  // the reading at the start (after a jump at t0, at the jump), and what the state carries in: its
+  // estimate's ratio to the scale at t0 sets the cap's budget (control.cap, the head)
+  let carriedIn = 0;
+  if (!switched && refreshReading(old)) {
+    sc.read(old, readLast, null);
+    const into = errorsAt(old, new Float64Array(nT), null);
+    for (let t = 0; t < nT; t++) if (Number.isFinite(into[t])) carriedIn = Math.max(carriedIn, Math.abs(into[t]) / scaleOf(readLast[t], t));
+  }
+  const efoldsIn = efolds;
   for (let attempts = 0; time < t1; attempts++) {
     if (attempts >= opts.maxAttempts) return stepFail(`step budget exhausted at t=${time}${lastRejection()}`);
     const limitAbs = edges[edge] ?? t1, limit = limitAbs - origin;
@@ -512,6 +657,10 @@ export function advance(model, state, drive = {}, options = {}) {
         const reason = projectJump();
         // ('the jump …' refusals are the jump's own, its balances; any other is its Newton's)
         if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : JUMP_HINT}`);
+        // (the carried error through it, and the reading after it; the cap counts e-folds from here)
+        carryJump(candidate, old);
+        efolds = 0;
+        if (refreshReading(old)) sc.read(old, readLast, null);
         if (!fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, limit - tau, noScale)));
       } catch (error) {
         return fail(`the voltage jump at t=${time}: ${error.message}${JUMP_HINT}`);
@@ -534,6 +683,8 @@ export function advance(model, state, drive = {}, options = {}) {
         coarseI.set(eqn.current); coarseD.set(eqn.displacement); coarseSupply.set(eqn.supply); coarseTies.set(eqn.ties);
         coarseFloor = eqn.currentFloor;
         currentResolution = eqn.currentResolution;
+        coarseCut = lastEq !== eqn;
+        carry(useOlder, h);
         if (!fixed) {
           const mid = tau + h / 2;
           if (!(mid > tau && mid < endTau)) return stepFail(underflow(`half step underflows at t=${time}${lastRejection()}`));
@@ -564,6 +715,28 @@ export function advance(model, state, drive = {}, options = {}) {
     const leaves = admissible(model, candidate.u, candidate.uLo, candidate.V);
     if (leaves) return fail(`the step ending at t=${end}: the state there ${leaves}`);
     diagnostics.accepted++;
+    // the error carried on; each current's e-folds over the step (the cap's ζ), counted where it is
+    // above currentAtol and the step's two solves resolve its change (their gap under a tenth), with
+    // its scale relative to itself, ρ = rtol + currentAtol/|I| (the cap's tolerance: rtol while rtol·|I|
+    // is above the floor; past it, as the floor allows. Counted only while rtol·|I| was, an RC's
+    // current decaying past 1e-7 A/m² went uncapped, its z far past 1, and BDF2 decayed it slower
+    // than the truth: the analytic electrode at 1 ms, 4.8× its scale after the rerun)
+    Eprevious.set(E); E.set(Enext);
+    lastInfo = { h, last: dtLast, older: !!useOlder, cut: coarseCut };
+    zeta = 0; zetaOf.fill(0);
+    if (readable) {
+      const rate = driveRate(old.V, candidate.V, h);
+      sc.read(candidate, readNow, rate);
+      if (!fixed) sc.read(fine, readFine, rate);
+      for (let t = 0; t < nT; t++) {
+        const r = readNow[t] / readLast[t], size = Math.abs(readNow[t]);
+        if (!(r > 0) || !Number.isFinite(r) || !(size > currentAtol[t])) continue;
+        const z = Math.abs(Math.log(r));
+        if (fixed || Math.abs(readNow[t] - readFine[t]) < 0.1 * z * size) { zetaOf[t] = z; rhoOf[t] = opts.rtol + currentAtol[t] / size; zeta = Math.max(zeta, z); }
+      }
+      efolds += zeta;
+      readLast.set(readNow);
+    }
     if (floorLimited && !fixed) diagnostics.changeFloor = (diagnostics.changeFloor ?? 0) + 1;
     if (useOlder) diagnostics.bdf2++; else diagnostics.be++;
     if (haveHistory && !useOlder) {
@@ -571,6 +744,7 @@ export function advance(model, state, drive = {}, options = {}) {
       diagnostics.maxFallbackRatio = Math.max(diagnostics.maxFallbackRatio, h / dtLast);
     }
     diagnostics.lastTime = end;
+    diagnostics.largestStep = Math.max(diagnostics.largestStep ?? 0, h);
     const spare = older;
     older = old; old = candidate; candidate = spare;
     if (heldI.some(Boolean)) {
@@ -612,15 +786,109 @@ export function advance(model, state, drive = {}, options = {}) {
     }
   }
 
+  // The returned reading at the final state: each current from the state (λ fresh there), its error
+  // from the carried E (λ refreshed at x − s·E too: no frozen-weight term), and its resolution: how
+  // far the reading moves, to first order, when every row of the last step's equation moves by an
+  // ulp of its gross, Σ|μ_r|·ε·scale_r with Jᵀμ = ∇I (J that step's own matrix), plus what its
+  // Newton left, |μ·r|, and the reading's own rounding. (Measured: readings of runs whose steps
+  // differ scatter with an sd of 0.5–1.0 of √Σ(μ_r·ε·scale_r)², and every range seen sat 2.5–5×
+  // inside the sum, on the reverse diode, the MOS and the open base. Newton's own tolerance,
+  // rowTol of each row's gross, is no measure of it: it gave 2.6e-3 A/m² on the reverse diode's
+  // 0.099, where three fixed-step routes agree to 3e-7.)
+  function finalReading() {
+    let rate = null;
+    if (typeof drive === 'function') {
+      // (the drive's rate at t1, from the left: the second-order backward difference of three samples
+      // 1e-3 of the last step apart; first order, a sine's peak read C·V̈·δ/2 of displacement, 3e-11
+      // A/m² on a reverse diode at 10 Hz, and 1e-6 apart the samples' rounding, 3e-10)
+      const a = new Float64Array(nT), b = new Float64Array(nT), c = new Float64Array(nT);
+      const delta = Math.max(1e-3 * lastStep, 64 * Number.EPSILON * Math.abs(time)), ta = time - delta, dt = time - ta, tb = time - 2 * dt;
+      sampleDrive(c, tb, 'right'); sampleDrive(a, ta, 'right'); sampleDrive(b, time, atBreakpoint ? 'left' : 'right');
+      for (let t = 0; t < nT; t++) { a[t] = b[t] - (4 * (b[t] - a[t]) - (b[t] - c[t])) / 2; }
+      rate = driveRate(a, b, dt);
+    }
+    const out = { current: new Float64Array(nT), conduction: new Float64Array(nT), displacement: new Float64Array(nT), error: new Float64Array(nT), resolution: new Float64Array(nT).fill(NaN) };
+    const big = largest(E), s = big < 1e-6 ? 1e-6 / big : 1;
+    let below = null;
+    if (!carryLost && big > 0 && refreshReading(perturbed(probeB, old, E, -s))) below = Float64Array.from(sc.read(probeB, readFine, rate));
+    if (!refreshReading(old)) return null;
+    sc.read(old, out.current, rate, out);
+    for (let t = 0; t < nT; t++) out.error[t] = carryLost ? NaN : !(big > 0) ? 0 : below ? (out.current[t] - below[t]) / s : NaN;
+    if (!lastInfo) return out;
+    try {
+      eqn.use(older, lastInfo.older ? candidate : null, lastInfo.h, lastInfo.last);
+      const q = (lastInfo.cut && eqn.cutEquation(older.ws)) || eqn;
+      const op = q.bind(old);
+      op.factor({ probe: false });
+      diagnostics.factorizations++;
+      q.residual(old);
+      const B = buffers(q.size), grad = new Float64Array(L.n);
+      // (each row's rounding: an ulp of its gross, ε·scale_r)
+      for (let r = 0; r < q.size; r++) B.floor[r] = Number.EPSILON * q.scale[r];
+      for (let t = 0; t < nT; t++) {
+        sc.gradient(old, t, grad);
+        B.rhs.fill(0); B.rhs.set(grad);
+        // (a bound wants μ to a few digits: where the refinement says it stalled, its answer is
+        // checked by the transposed action itself, |Jᵀμ − ∇I| within 1e-9 of ∇I's largest entry. Behind
+        // R the cut's pinned V row reads a backward error of 1 on its own tiny terms where Jᵀμ met ∇I
+        // to 6e-13 of 26)
+        const report = op.solveT(B.rhs, B.sol, { rtol: 1e-13, atol: 0, xtol: Infinity });
+        let good = report.ok && B.sol.every(Number.isFinite);
+        if (!good && B.sol.every(Number.isFinite)) {
+          op.applyT(B.sol, B.Fp);
+          let miss = 0, size = 0;
+          for (let r = 0; r < q.size; r++) { miss = Math.max(miss, Math.abs(B.Fp[r] - B.rhs[r])); size = Math.max(size, Math.abs(B.rhs[r])); }
+          good = miss <= 1e-9 * size;
+        }
+        if (!good) { diagnostics.currentReading = `the resolution's left solve: ${report.reason} (backward error ${report.backward})`; continue; }
+        let v = 0, realized = 0;
+        for (let r = 0; r < q.size; r++) { v += Math.abs(B.sol[r]) * B.floor[r]; realized += B.sol[r] * q.F[r]; }
+        out.resolution[t] = v + Math.abs(realized) + sc.rounding(old, t);
+      }
+    } catch (error) {
+      diagnostics.currentReading = `the resolution's matrix: ${error.message}`;
+    }
+    return out;
+  }
+
   const terminals = {};
+  const accepted = diagnostics.accepted !== 0;
+  const reading = accepted ? finalReading() : null;
   const controls = model.controlsOf(old.V);
   for (let k = 0; k < nextV.length; k++) {
     const name = model.terminals[k].name;
-    if (diagnostics.accepted) {
-      terminals[name] = { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], currentResolution };
-    }
+    if (!accepted) continue;
+    const ledger = { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], resolution: currentResolution };
+    terminals[name] = reading
+      ? { current: reading.current[k], conduction: reading.conduction[k], displacement: reading.displacement[k], currentError: reading.error[k], currentResolution: reading.resolution[k],
+        // (a terminal whose voltage is an unknown: its V's carried error, in volts)
+        ...(L.terminalSlot[k] >= 0 && { voltageError: carryLost ? NaN : E[L.terminalSlot[k]] * model.VT }), ledger }
+      : { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], currentError: NaN, currentResolution, ledger };
   }
-  const accepted = diagnostics.accepted !== 0;
+  // the promise (the head): each current's estimate against 3·(rtol·|I| + currentAtol + its resolution)
+  if (reading) {
+    // (a terminal whose estimate or resolution isn't a number is named in unestimated, and doesn't
+    // hide another's ratio)
+    let worst = { ratio: 0 };
+    const unestimated = [];
+    for (let k = 0; k < nT; k++) {
+      const scale = scaleOf(reading.current[k], k, reading.resolution[k]), ratio = Math.abs(reading.error[k]) / scale;
+      if (!Number.isFinite(ratio)) { unestimated.push(model.terminals[k].name); continue; }
+      if (ratio > worst.ratio || !worst.terminal) worst = { terminal: model.terminals[k].name, ratio, error: reading.error[k], current: reading.current[k], scale, time };
+    }
+    if (unestimated.length) worst.unestimated = unestimated;
+    // (a terminal whose V is an unknown: its carried error against the potentials' tolerance,
+    // (rtol + atol)·V_T, reported, not acted on: the cap follows currents' e-folds, and a held
+    // current's has none. The axon's membrane on its spike's upstroke, 5× at 2.2 ms at rtol 1e-3 and
+    // 1e-4, the estimate 0.96–0.99 of it: 2.0/advance-current-build.)
+    let voltage = null;
+    L.terminalSlot.forEach((ts, k) => {
+      if (ts < 0 || carryLost) return;
+      const ratio = Math.abs(E[ts]) / (opts.rtol + opts.atol);
+      if (!voltage || ratio > voltage.ratio) voltage = { terminal: model.terminals[k].name, ratio, error: E[ts] * model.VT };
+    });
+    diagnostics.currentPromise = { ...worst, carriedIn, efolds, efoldsIn, ...(voltage && { voltage }), ...(carryLost && { lost: carryLost }) };
+  }
   const { amounts } = stateFacts(L, model.facts, old.ws), two = old.ws.two;
   const targets = Float64Array.from(model.drive().conserved, (w) => {
     two.fill(0);
@@ -639,9 +907,14 @@ export function advance(model, state, drive = {}, options = {}) {
       }),
       ...(coarseTies.length && (accepted ? { ties: Float64Array.from(coarseTies) } : state?.ties && { ties: Float64Array.from(state.ties) })),
       ...(impulses.length && { impulses }),
+      carried: carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds },
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time } } }),
     },
   };
+}
+
+export function advance(model, state, drive = {}, options = {}) {
+  return attempt(model, state, drive, options, {});
 }
 
 // Each terminal's cross-section (m², 1 planar): a contact's A at its end node (where A vanishes there, a

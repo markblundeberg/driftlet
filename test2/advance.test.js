@@ -88,7 +88,8 @@ test('held half cells, displacement and free charge close Kirchhoff each step', 
     for (let k = 1; k <= 12; k++) {
       const dt = 2e-12;
       state = at(m, state, drive, { method, t1: k * dt, step: dt });
-      const curr = q(state), L = state.terminals.left, R = state.terminals.right;
+      // (the step's charge ledger: its storage changes over h by the time formula, as its rows read them)
+      const curr = q(state), L = state.terminals.left.ledger, R = state.terminals.right.ledger;
       const b = method === 'bdf2' && k > 1 ? 0.5 : 0;
       const change = (name) => (1 + b) * (curr[name] - prev[name]) - b * (prev[name] - older[name]);
       const absolute = 2e-13;

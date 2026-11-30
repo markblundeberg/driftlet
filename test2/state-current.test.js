@@ -1,11 +1,13 @@
 // A terminal's current read from the state (state-current.js): the discrete Shockley–Ramo reading.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { advance } from '../src2/advance.js';
 import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { solution } from '../src2/readout.js';
 import { diode, chargedWell } from './slice-fixtures.js';
 import { openBase } from './stability-fixtures.js';
+import { feSpec } from './electrode-fixtures.js';
 import { stateCurrent } from '../src2/state-current.js';
 import { stepEquation } from '../src2/step-equation.js';
 import { storagePlan } from '../src2/storage.js';
@@ -27,4 +29,33 @@ test('at a steady state the state reading is steady\'s current, at both terminal
     const I = sc.read(x, new Float64Array(2));
     m.terminals.forEach((t, k) => assert.ok(Math.abs(I[k] - want[t.name].current) <= 1e-9 * Math.abs(want[t.name].current) + 1e-18, `${name} ${t.name}: ${I[k]} against steady's ${want[t.name].current}`));
   }
+});
+
+// The contact's reading differentiates charge over the step: the next solve repairs the accepted
+// state's Gauss residual (within Newton's floor), and the repair shows as a·F·Δ/h. The state's
+// reading has no storage difference in it. (The design study's offset: 2.0/advance-current-design §2.)
+test('a reverse diode mid-decay, stepped 1e-17 s: the state reading stays put where the contact\'s ledger swings by F·Δ/h', () => {
+  const m = compile(diode({ Va: -1 })), s = ran(solve(m, null), 'steady'), c = { V: { left: -1.1 } };
+  const mid = ran(advance(m, { ...s.state, time: 0 }, c, { t1: 1e-7 / 1024, rtol: 1e-3 }), 'to 9.8e-11 s').state;
+  const before = mid.terminals.left.current;
+  const tiny = ran(advance(m, mid, c, { t1: mid.time + 1e-17, step: 1e-17 }), 'one step of 1e-17 s').state.terminals.left;
+  // (in 1e-17 s the current itself moves by I·h/τ, 2e-8 of it; the reading moves within its resolution,
+  // where the next solve's repair of the Gauss residual leaves the state)
+  assert.ok(Math.abs(tiny.current - before) <= tiny.currentResolution, `the state reading: ${tiny.current} after ${before}, its resolution ${tiny.currentResolution}`);
+  assert.ok(Math.abs(tiny.ledger.current - before) > 100 * tiny.currentResolution, `the ledger swung: ${tiny.ledger.current}`);
+  // and both terminals read one current
+  assert.ok(Math.abs(mid.terminals.right.current + before) <= 1e-9 * Math.abs(before), 'Kirchhoff between the readings');
+});
+
+// The Fe cell at a held current: its metal's balance row is folded into its terminal's row, so at h = 0
+// both fix one face charge and V has no column, and the step's matrix at h = 0 is singular. The other
+// terminal's current is minus the drive's, by Kirchhoff, at every instant (the total charge is zero).
+test('the Fe cell at a held current: the held-V terminal reads minus the drive, by Kirchhoff, and says why', () => {
+  const m = compile(feSpec({ I: 0 })), s = ran(solve(m, null, { I: { right: 0 } }), 'at rest');
+  const a = ran(advance(m, { ...s.state, time: 0 }, { I: { right: -10 } }, { t1: 1e-8, rtol: 1e-3 }), 'a −10 A/m² step');
+  const { left, right } = a.state.terminals;
+  assert.ok(Math.abs(right.current + 10) <= 1e-13 && left.current === -right.current, `${left.current}, ${right.current}`);
+  assert.equal(right.currentError, 0);
+  assert.match(a.diagnostics.currentReading, /singular/);
+  assert.ok(Number.isFinite(right.voltageError), 'its V\'s carried error');
 });

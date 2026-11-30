@@ -430,7 +430,9 @@ test('advance at a tiny held current reads the row at a cut too: a 1% step deep 
       const r = advance(vm, ts, (time) => ({ V: { [side]: Vs[k - 1] + ((Vs[k] - Vs[k - 1]) * (time - (k - 1) * dt)) / dt } }), { t1: k * dt, step: dt });
       assert.ok(r.ok, `${name}, the twin, step ${k}: ${r.reason}`);
       ts = r.state;
-      near(ts.terminals[side].current, I2, 1e-6, `${name}, step ${k}: the twin's current`);
+      // (the same discrete equations: the step's ledger, its storage changes over h, carries I2; the
+      // state's reading is the instant's current at the step's end, the ramp's slope there)
+      near(ts.terminals[side].ledger.current, I2, 1e-6, `${name}, step ${k}: the twin's current`);
     }
   }
 });
