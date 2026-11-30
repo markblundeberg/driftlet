@@ -307,3 +307,18 @@ test('strictly neutral sides: what takes a diffuse layer, and what is refused by
   refuses({ ...d, interfaces: [{ species: d.interfaces[0].species }] }, /a pinned face beside a strictly neutral \(ε = 0\) side has nothing to hold its charge/);
   refuses({ ...d, contacts: { ...d.contacts, left: { V: 0, phi: 'pinned', zeroCharge: 0 } } }, /contacts\.left\.phi: beside a strictly neutral \(ε = 0\) region a contact is 'bulk'/);
 });
+
+test('the ε = 0 bulk in frequency: solution().neutralBulk reports where its own displacement would set in, κ/ε, which the model leaves out', () => {
+  // (the 2B faces review: the analytic cell's admittance is 0.7% off the resolved one's at 1e6 rad/s,
+  // 9% at 1e7 and 68% at 1e8 on 10 mol/m³ NaCl, and impedance says nothing; κ = F²Σz²Dc/RT, ε the
+  // layer's, at the bulk's least conductive node: here the cell at rest, uniform)
+  const m = compile(saltCell({ V: 0 })), s = solve(m, null), b = solution(m, s.state).neutralBulk;
+  assert.equal(b.length, 2);
+  const kappa = (F * F * 2 * 1e-9 * 10) / (GAS_CONSTANT * 298.15);
+  for (const x of b) {
+    assert.ok(Math.abs(x.kappa / kappa - 1) < 1e-9 && x.epsr === 78.3, JSON.stringify(x));
+    assert.ok(Math.abs(x.onset / (kappa / (78.3 * EPS0)) - 1) < 1e-9 && x.onset > 1e8 && x.onset < 1.2e8, `onset ${x.onset}`);
+  }
+  // a resolved cell (no analytic layer) reports none
+  assert.equal(solution(compile(saltCell({ V: 0, analytic: false })), solve(compile(saltCell({ V: 0, analytic: false })), null).state).neutralBulk.length, 0);
+});

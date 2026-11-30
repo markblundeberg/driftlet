@@ -245,6 +245,8 @@ solve, advance's start and every accepted step (a path leaving the admissible re
 where it leaves), stability and impedance, and refuses below it, naming the edge width
 the state needs. Stability checks convexity on the device as a whole as well, before detailed
 balance may decide (below).
+In frequency an ε = 0 bulk has no displacement of its own: `solution().neutralBulk` reports
+where it would set in, κ/ε at the bulk's least conductive node, ε the layer's (an indicator).
 
 A conductor's face beside an ε = 0 electrolyte takes the same layer on its electrolyte plane,
 and needs one. The metal's surface charge reads that plane's φ̂ and is booked in its Gauss row, so
