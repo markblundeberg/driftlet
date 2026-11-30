@@ -34,6 +34,32 @@ test('the blocking salt cell in time, analytic against resolved: a step from res
   near(a[1], a[0], 1e-4, 'a cold start at 0.1 V is the step from rest');
 });
 
+test('the charged salt cell at tiny steps: 1 mV past 0.25 V, the instant\'s current keeps its digits from 1e-16 down to 1e-20 s, a 2:1 salt too', () => {
+  // (the 2B faces review's finding 8: the conduction current was 2.6e-4 off at h = 1e-16 s and 10% off
+  // at 1e-18, CaCl₂ 85% at 1e-20: a diffuse layer's finite change was after − before of two
+  // excesses of the layer's size, which a step that short moves by a part in 1e15. Now a small
+  // step's change is the path integral of the layer's slopes, kernels/path.js.) At these times
+  // nothing but the bulk's resistance answers the jump, so the current is the instant's, the same
+  // at every h. NaCl's conduction is that current to the digit. CaCl₂'s split into conduction and
+  // displacement isn't: the bath box's neutrality is solved to its rounding, and that residue's
+  // change over h shows as a displacement that a strictly neutral cell hasn't got. It stays
+  // within currentResolution, which says so, and the total keeps its digits.
+  for (const ions of [[['Na+', 1, 10], ['Cl-', -1, 10]], [['Ca2+', 2, 10], ['Cl-', -1, 20]]]) {
+    const m = compile(saltCell({ ions, V: 0.25, grid: GRID.analytic })), s = solve(m, null);
+    ran(s, 'at rest at 0.25 V');
+    const at = (h) => ran(advance(m, s.state, { V: { right: 0.251 } }, { t1: 4 * h, step: h }), `4 fixed steps of ${h} s`).state.terminals;
+    // (the instant's current: by 4e-16 s the cell's RC, ~µs, has decayed it by 1e-10; by 4e-12 s by 5e-6)
+    const ref = at(1e-16).right.current;
+    for (const h of [1e-17, 1e-18, 1e-19, 1e-20]) {
+      const t = at(h);
+      near(t.right.current, ref, 1e-9, `${ions[0][0]}, h ${h}: the right terminal's current`);
+      near(-t.left.current, ref, 1e-9, `${ions[0][0]}, h ${h}: the left's`);
+      if (ions[0][1] === 1) near(t.right.conduction, ref, 1e-9, `NaCl, h ${h}: its conduction`);
+      else assert.ok(Math.abs(t.right.displacement) <= t.right.currentResolution, `CaCl₂, h ${h}: the split's residue within currentResolution`);
+    }
+  }
+});
+
 test('the analytic axon in time: a current step from rest, a held current adaptively, a clamp step, a cold start (its harness: axon.test.js)', () => {
   // the two devices rest 0.33 mV apart (the analytic layer's model error at the membrane); the
   // 0.2 A/m² step's rise from rest agrees to 1% at 50 µs

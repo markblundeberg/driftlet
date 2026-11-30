@@ -73,7 +73,9 @@ test('the hop: Fick\'s flux exactly on a lattice gas, antisymmetric, dissipative
 
 test('finite-space Warburg in a host slab: its impedance against the exact form with its insertion window; Warburg\'s coth (Li blocked at the collector) and tanh (held there) as its limit, the brief\'s form with R_ct beside it', () => {
   const om = [1e-7, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1];
-  for (const o of [{}, { held: true }, { g: 2, theta: 0.3 }, { held: true, g: 2, theta: 0.7 }]) {
+  // (μ° ≠ 0 too: the fixture's exchange read e^{α(ζ + μ°/RT)}, the code's gauge-free e^{αζ}, 3.3e-2 apart at
+  // μ° 3 kJ/mol, the ports review's finding 7)
+  for (const o of [{}, { held: true }, { g: 2, theta: 0.3 }, { held: true, g: 2, theta: 0.7 }, { mu0: 3000, theta: 0.4 }]) {
     const label = JSON.stringify(o);
     // the exact form → Warburg's as the window thins and its kinetics speed up (closed forms alone)
     // (its residue goes as w: 9e-8 at 1 rad/s for w = 1e-14 m)
@@ -108,13 +110,36 @@ test('its chemical capacitance: ∂Q/∂V = F²·∂c/∂μ over the slab, from 
   }
 });
 
+test('a held current\'s cold start keeps a conserved inventory: a blocked host at I = 0 starts at its c0, through solve and advance, held at the port or at the collector', () => {
+  // (the ports review's finding 1, a silent wrong state: the Li stretch isn't closed, a reaction joins
+  // it to the held Li⁺ level, so the start set it at zero affinity against the port's V = 0, θ 0.5
+  // at g = 0, and the steady solve's law took that for its target. With the current the only way
+  // in, the law's target is the seeds' total.)
+  const grid = { hmin: 2e-9, hmax: 4e-7, ratio: 1.1 }, L = 1e-5, cMax = 3e4;
+  for (const theta of [0.3, 0.7]) for (const at of ['port', 'collector']) {
+    const d = slab({ theta, grid, ...(at === 'port' ? { I: 0 } : {}) });
+    if (at === 'collector') { d.contacts.right = { ...d.contacts.right, I: 0 }; }
+    const m = compile(d), s = solve(m, null), a = advance(m, null, {}, { t1: 0 });
+    assert.ok(s.ok && a.ok, s.reason ?? a.reason);
+    for (const [route, st] of [['solve', s.state], ['advance', a.state]]) {
+      const th = inventory(m, st) / (cMax * L);
+      assert.ok(Math.abs(th / theta - 1) < 1e-12, `θ0 ${theta}, I = 0 at the ${at}, ${route}(null): θ ${th}`);
+    }
+  }
+});
+
 test('a galvanostatic charge through advance: the inventory adds to I·t/F exactly; at rest, the open-circuit voltage reads the host\'s μ(θ), its slope ∂μ/∂c', () => {
   for (const [g, mu0] of [[0, 0], [2, 3000]]) {
     const I = 0.05, t1 = 2e3, L = 1e-5, cMax = 3e4;
-    // (at rest, I = 0: the port floats to the host's level)
+    // (at rest, I = 0: the host holds its c0, θ 0.3, the only way in its current, and the port floats
+    // to the host's level, V_T(ζ(θ) + μ°/RT). Before, the start took the port's V = 0 and the host
+    // floated to it, θ 0.5 at g = 0: the ports review's finding 1; differences of inventory missed it)
     const m = compile(slab({ theta: 0.3, g, mu0, I: 0, grid: { hmin: 2e-9, hmax: 4e-7, ratio: 1.1 } })), s0 = solve(m, null);
     assert.ok(s0.ok, s0.reason);
     const N0 = inventory(m, s0.state);
+    assert.ok(Math.abs(N0 / (0.3 * cMax * L) - 1) < 1e-12, `g ${g}: the start holds c0, θ ${N0 / (cMax * L)}`);
+    const V0 = solution(m, s0.state).terminals.electrolyte.V;
+    assert.ok(Math.abs(V0 - VT * (Math.log(0.3 / 0.7) + g * 0.3 + mu0 / RT)) < 1e-9, `g ${g}: the port at the host's level, ${V0}`);
     const a = advance(m, s0.state, { I: { electrolyte: I } }, { t1 });
     assert.ok(a.ok, a.reason);
     const N = inventory(m, a.state);
@@ -132,6 +157,17 @@ test('a galvanostatic charge through advance: the inventory adds to I·t/F exact
     const tm = (th + th3) / 2, slope = (V3 - V) / (th3 - th), want = VT * (1 / (tm * (1 - tm)) + g);
     assert.ok(Math.abs(slope / want - 1) < 1e-4, `g ${g}: OCV slope ${slope} vs ${want}`);
   }
+});
+
+test('a held current past the host\'s capacity: advance names the lattice that emptied, not a fold of I(V)', () => {
+  // (the ports review's small things, item 8: a host drained at −100 A/m² from θ 0.1 empties at its surface
+  // faster than Li diffuses back, and V runs away; the refusal said "past a fold of I(V)")
+  const m = compile(slab({ theta: 0.1, I: 0, grid: { hmin: 2e-9, hmax: 4e-7, ratio: 1.1 } })), s = solve(m, null);
+  assert.ok(s.ok, s.reason);
+  const r = advance(m, s.state, { I: { electrolyte: -100 } }, { t1: 1e4 });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^electrolyte's V diverges under its held current: .*: the held current has emptied amount@0:0 \(θ = [0-9.e-]+\) faster than it spreads, a lattice at its limit, so V runs away \(the step then underflowed/);
+  assert.doesNotMatch(r.reason, /fold of I\(V\)/);
 });
 
 test('the host through the probes and every driver; stable at rest, its slowest mode π²D_chem/4L²; mirrored and reordered, the same impedance', () => {

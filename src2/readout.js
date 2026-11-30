@@ -1,6 +1,6 @@
 // Readouts of a state, in 1.x's units and node layout: solution(model, state) →
 // { x, region, phi (V), mu: { species: J/mol per node, NaN where absent }, terminals: { name:
-// { V, current, charge } }, supply, amounts, faces, electrodes, resolution, workspace }. Each is evaluated from the same channels
+// { V, current, charge } }, supply, amounts, faces, electrodes, resolution, neutralBulk, ports, workspace }. Each is evaluated from the same channels
 // and stores as the residual (one assembly at the state). A held level is its hold's drive value
 // (at a terminal driven by a current or through a resistance, its level reads the terminal's V,
 // an unknown: a terminal's V is the drive's where held at a voltage, else that unknown's);
@@ -24,7 +24,11 @@
 // electrodes, each conductor's face: { face, name, charge (the metal's, C/m²), edgeCell (m), debye
 // (the local Debye length at the electrolyte's edge node, from its stored concentrations, m),
 // resolution: edgeCell/debye; on an analytic layer, an ε = 0 electrolyte's, debye at the layer's ε,
-// resolution 0 and diffuse: true: no cell resolves it }. A charged face's reaction current goes as a Frumkin factor of its
+// resolution 0 and diffuse: true: no cell resolves it, and draw: each reaction's electrolyte
+// participants, { reaction, species, theta (N·K/(D·c), the draw's deficit at the plane), drawn (K > 0),
+// shift (the layer drop's change, V_T, its draw would make: draw.js drawReport) } }. layers, each
+// analytic diffuse layer: { face, name, side, debye (m), span (its bulk d, m), reach (2e^{−2d/λ_D}:
+// conditions.js) }. A charged face's reaction current goes as a Frumkin factor of its
 // diffuse drop, so its grid error is far larger than its charge's (the electrode review: charge to
 // 0.3%, current 12–15% off on one grid), and errorBound is Newton's distance, not the grid's. Its
 // relative error has been at most 0.8·resolution² (second order) in the 26 states checked (the
@@ -37,10 +41,20 @@
 // axon: the HH axon's Hopf (test2/axon.test.js) is 9.9% above its converged 8.8504 µA/cm² at a
 // worst side's resolution of 44 (19 nm edge cells, λ_D 0.44 nm), 5.9% at 4.2, 0.30% at 0.45 and
 // 0.034% at 0.11.
+// neutralBulk, each strictly neutral region beside an analytic diffuse layer: { region, name, epsr
+// (the layer's), kappa (its least conductivity over its nodes, S/m), onset: kappa/ε (rad/s), where
+// the bulk displacement the ε = 0 model leaves out would set in }. An indicator: impedance answers
+// above it too.
+// ports, each port with a capacitance: { name, beta }, β = aC/(F²Σz²c/RT) (its double layer against
+// its window's ions' capacitance, the largest over its nodes, at its most dilute; D·aC/κ at equal D
+// and zero charge, falling as a charge draws ions in). The Donnan pore is de Levie's line while
+// β ≪ 1 and leaves it as β nears 1 (high a, low salt).
 import { FARADAY, EPS0 } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
 import { tieReadback, sharedEntries } from './ties.js';
+import { butlerVolmerDrawn, drawReport } from './draw.js';
+import { layerReach } from './conditions.js';
 
 export function solution(model, state) {
   const L = model.layout, { spec } = model, { grid, species } = spec;
@@ -148,11 +162,51 @@ export function solution(model, state) {
       if (!metal) continue;
       let charge = 0;
       for (const st of L.stores) if (st.id === `surface@${f}`) charge = FARADAY * st.charge * ws.amount[st.index];
-      electrodes.push({ face: f, name: fc.name, charge, ...r, ...(layer && { resolution: 0, diffuse: true }) });
+      // (on an analytic layer each reaction's draw: draw.js drawReport, per electrolyte participant)
+      const draw = [];
+      if (layer) {
+        for (const c of L.channels) {
+          if (c.law !== butlerVolmerDrawn || !c.id.endsWith(`@${f}`)) continue;
+          const x = c.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), rx = fc.reactions[+c.id.slice(2, c.id.indexOf('@'))];
+          const free = rx.nu.filter((t) => t.plane === 'edge');
+          for (const e of drawReport(c.params, x, ws.rate[c.index])) draw.push({ reaction: c.id, species: species[free[e.k].i].name, theta: e.theta, drawn: e.drawn, shift: e.shift });
+        }
+      }
+      electrodes.push({ face: f, name: fc.name, charge, ...r, ...(layer && { resolution: 0, diffuse: true, draw }) });
     }
   });
+  // each strictly neutral (ε = 0) region beside an analytic diffuse layer: where its bulk's own
+  // displacement would set in, κ/ε at its least conductive node, ε the layer's solvent's. The ε = 0
+  // model leaves that displacement out, so near and above this rate an admittance isn't the resolved
+  // one's (the 2B faces review: 9% off at 1e7 rad/s and 68% at 1e8 on 10 mol/m³ NaCl, onset 1.1e8)
+  const neutralBulk = [];
+  for (const layer of model.layers ?? []) {
+    const r = grid.nodeRegion[layer.edge];
+    if (neutralBulk.some((b) => b.region === r)) continue;
+    const mat = spec.materials[spec.regions[r].material];
+    let kappa = Infinity;
+    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
+      let k = 0;
+      for (const st of L.stores) if (st.of === 'species' && !st.isotherm && st.box === g && st.measure > 0 && st.charge !== 0) k += st.charge * st.charge * mat.D[st.species] * (ws.amount[st.index] / st.measure);
+      kappa = Math.min(kappa, (FARADAY * FARADAY * k) / model.RT);
+    }
+    neutralBulk.push({ region: r, name: spec.regions[r].name, epsr: layer.epsr, kappa, onset: kappa / (layer.epsr * EPS0) });
+  }
+  // each port with a capacitance: β = aC/(F²Σz²c/RT), its double layer against its window's ions'
+  // own capacitance, the largest over the window's nodes (= D·aC/κ at equal D and zero charge):
+  // where it nears 1 the Donnan pore parts from de Levie's line (the ports review)
+  const ports = (spec.ports ?? []).filter((p) => p.capacitance).map((p) => {
+    let beta = 0;
+    for (const { g } of p.nodes) {
+      let s2 = 0;
+      for (const st of L.stores) if (st.of === 'species' && !st.isotherm && st.box === g && st.measure > 0 && st.charge !== 0) s2 += st.charge * st.charge * (ws.amount[st.index] / st.measure);
+      beta = Math.max(beta, (p.area * p.capacitance.C * model.RT) / (FARADAY * FARADAY * s2));
+    }
+    return { name: p.name, beta };
+  });
   return {
-    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces, electrodes, resolution,
+    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces, electrodes, resolution, neutralBulk, ports,
+    layers: layerReach(model, state.u, state.uLo, Vhat),
     amounts: stateFacts(L, model.facts, ws).amounts.slice(0, model.facts.ns), workspace: ws,
   };
 }

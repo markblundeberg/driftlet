@@ -8,7 +8,8 @@
 //   {row, forms, local: true} whose forms read only its row's block and neighbours is written into
 //   the row itself, with no y: node-local invariants stay in their blocks instead of widening the
 //   border with the mesh (a trap species at 154 nodes: a 13.9 s solve became 0.2 s). A row named
-//   by two laws, or outside the interior, is refused, as is a local law that reads further.
+//   by two laws, or outside the physical rows (a local law's, the interior), is refused, as is a
+//   local law that reads further.
 // plan.bind({J, M, fixed, laws, a = 1, b = 0}) → operator
 //   snapshots one real coefficient per stencil (default 1) and real or [re, im] weights: a·J +
 //   b·M, with fixed terms (tangents, auxiliary pins) and laws at unit weight. Binding reuses the
@@ -278,8 +279,11 @@ export function compileOperator({ sizes, border = 0, J = [], M = [], fixed = [],
     base += sizes[j];
   }
   const replaced = new Uint8Array(size), replacedRows = [];
-  for (const { row } of laws) {
-    if (!Number.isInteger(row) || row < 0 || row >= interior || replaced[row]) {
+  // (a bordered law may take a border row, its pin x[row] − y there: a port's terminal voltage, read
+  // across its window and so global, whose current's row a held current makes an identity; a local
+  // law is written into its row, so that must be the interior's)
+  for (const { row, local } of laws) {
+    if (!Number.isInteger(row) || row < 0 || row >= (local ? interior : physical) || replaced[row]) {
       throw new RangeError('operator: invalid or duplicate law row');
     }
     replaced[row] = 1;

@@ -35,6 +35,7 @@
 // is the two evaluated values' difference.
 
 // Gauss–Legendre, 8 points on [0, 1].
+import { pathChange } from './kernels/path.js';
 const GL_X = [0.019855071751231856, 0.10166676129318664, 0.2372337950418355, 0.4082826787521751, 0.5917173212478249, 0.7627662049581645, 0.8983332387068134, 0.9801449282487681];
 const GL_W = [0.05061426814518813, 0.11119051722668724, 0.15685332293894363, 0.18134189168918100, 0.18134189168918100, 0.15685332293894363, 0.11119051722668724, 0.05061426814518813];
 const CAP = 600;
@@ -117,6 +118,77 @@ export function diffuseLayer(c, z, n, s, { A, B }, out) {
   return out;
 }
 
+/**
+ * The layer's resistance to a trace species of charge zi crossing it, K = ∫ (c_i/c_i(x) − 1) dx (m),
+ * the length of bulk the layer adds to its path (c_i(x) = c_i·e^{−zi·ψ(x)}): A·∫₀ˢ H(t)/√R(t) dt,
+ * H(t) = (e^{zi·t} − 1)/t, by the excesses' quadrature. Its flux N toward the plane leaves the plane's
+ * activity a_edge·(1 − N·K/(D·c)) (1.x's src/diffuse.js draw). K > 0 where the layer repels it (it
+ * grows as c/c_plane), K < 0 where it gathers it, bounded by the layer's width (−2/κ for a z:z
+ * salt's counter-ion). Fills out { K, dKds, dKdc[j] } (out.dKdc of length n); a z:z salt's closed
+ * form K_± = (2/κ)(e^{±z s/2} − 1) (test2/electrode-draw.test.js).
+ */
+export function layerResistance(c, z, n, s, A, zi, out) {
+  const at = out.at ?? (out.at = { R: 0, Rj: new Float64Array(n), E: new Float64Array(n) });
+  out.K = 0; out.dKds = 0; out.dKdc.fill(0);
+  if (zi === 0 || s === 0) {
+    if (zi !== 0) { functionsAt(c, z, n, 0, at); out.dKds = (A * zi) / Math.sqrt(at.R); }
+    return out;
+  }
+  let zmax = Math.abs(zi);
+  for (let i = 0; i < n; i++) if (c[i] > 0) zmax = Math.max(zmax, Math.abs(z[i]));
+  const H = (t) => zi * eps1(-zi * t);
+  functionsAt(c, z, n, s, at);
+  out.dKds = (A * H(s)) / Math.sqrt(at.R);
+  const panels = Math.max(1, Math.ceil(Math.min(Math.abs(s), CAP) * zmax)), h = s / panels;
+  let K = 0;
+  for (let p = 0; p < panels; p++) {
+    for (let k = 0; k < 8; k++) {
+      const t = (p + GL_X[k]) * h, w = GL_W[k] * h;
+      functionsAt(c, z, n, t, at);
+      const r12 = 1 / Math.sqrt(at.R), Ht = H(t);
+      K += w * Ht * r12;
+      const f = -0.5 * w * Ht * r12 / at.R;
+      for (let j = 0; j < n; j++) out.dKdc[j] += f * at.Rj[j];
+    }
+  }
+  out.K = A * K;
+  for (let j = 0; j < n; j++) out.dKdc[j] *= A;
+  return out;
+}
+
+/**
+ * The draw's feedback on the layer, for the trace-species test (readout.js electrodes' draw): with
+ * K(x) the resistance of the layer beyond x (K(plane) = K above), J = ∫ (c_i(x)/c_i)·K(x) dx (m²),
+ * A·∫₀ˢ e^{−zi·t}·K(t)/(t·√R(t)) dt, K(t) = A·∫₀ᵗ H(u)/√R(u) du accumulated along the same panels
+ * (8 points within each panel to each point). A flux N toward the plane depletes the layer's c_i(x)
+ * by (N/(D·c_i))·c_i(x)·K(x) (Nernst–Planck at a fixed ψ), so its content by θ·c_i·J/K, θ = N·K/(D·c_i):
+ * what the trace draw leaves out of the layer's charge. A z:z salt's closed form, u = ±z·s/2 for an
+ * ion of charge ±z: J = (4/κ²)·(1 − ln 2 − e^{−u} + ln(1 + e^{−u})) (test2/electrode-draw.test.js).
+ * Returns { K, J }.
+ */
+export function layerDraw(c, z, n, s, A, zi) {
+  const at = { R: 0, Rj: new Float64Array(n), E: new Float64Array(n) };
+  if (zi === 0 || s === 0) return { K: 0, J: 0 };
+  let zmax = Math.abs(zi);
+  for (let i = 0; i < n; i++) if (c[i] > 0) zmax = Math.max(zmax, Math.abs(z[i]));
+  const H = (t) => zi * eps1(-zi * t), g = (t) => (functionsAt(c, z, n, t, at), H(t) / Math.sqrt(at.R));
+  const panels = Math.max(1, Math.ceil(Math.min(Math.abs(s), CAP) * zmax)), h = s / panels;
+  let K = 0, J = 0;
+  for (let p = 0; p < panels; p++) {
+    const ta = p * h;
+    for (let k = 0; k < 8; k++) {
+      const t = ta + GL_X[k] * h, w = GL_W[k] * h;
+      // K(t): the panels before, and this one's part to t
+      let Kt = K;
+      for (let q = 0; q < 8; q++) Kt += GL_W[q] * (t - ta) * g(ta + GL_X[q] * (t - ta));
+      functionsAt(c, z, n, t, at);
+      J += (w * Math.exp(-zi * t) * Kt) / (t * Math.sqrt(at.R));
+    }
+    for (let q = 0; q < 8; q++) K += GL_W[q] * h * g(ta + GL_X[q] * h);
+  }
+  return { K: A * K, J: A * A * J };
+}
+
 /** A scratch object for diffuseLayer over n species. */
 export function diffuseScratch(n) {
   return {
@@ -165,10 +237,10 @@ function excessValue(p, x, slope) {
 export const diffuseExcess = Object.freeze({
   name: 'diffuse-excess', arity: -1, scratch: 0,
   value: excessValue,
-  // (a step's finite change: the two evaluated excesses' difference, both of the layer's size)
-  change(p, dx, before, after) {
-    return after - before;
-  },
+  // (a step's finite change: along a small step the path integral of its slopes, kernels/path.js;
+  // after − before, two values of the layer's size, lost the change at tiny steps)
+  pathChange: true,
+  change(p, dx, before, after, x0) { return pathChange(excessValue, p, x0, dx, before, after); },
   dual(p, X, out) {
     const m = X.length;
     if (!excessGrad.has(m)) excessGrad.set(m, { x: new Float64Array(m), g: new Float64Array(m) });
@@ -193,9 +265,10 @@ const chargeGrad = new Map();
 export const diffuseCharge = Object.freeze({
   name: 'diffuse-charge', arity: -1, scratch: 0, affinity: Object.freeze({ input: 0, sign: 1 }),
   value: chargeValue,
-  // (a step's finite change, as Γ_i's: the two evaluated values' difference; advance reads Gauss
-  // rows beside a conductor as their change, step-equation.js, and needs one from each contributor)
-  change(p, dx, before, after) { return after - before; },
+  // (a step's finite change, as Γ_i's, kernels/path.js; advance reads Gauss rows beside a conductor
+  // as their change, step-equation.js, and needs one from each contributor)
+  pathChange: true,
+  change(p, dx, before, after, x0) { return pathChange(chargeValue, p, x0, dx, before, after); },
   dual(p, X, out) {
     const m = X.length;
     if (!chargeGrad.has(m)) chargeGrad.set(m, { x: new Float64Array(m), g: new Float64Array(m) });

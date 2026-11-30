@@ -29,6 +29,7 @@
 // Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
 import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
 import { KIND, rkConvex } from './statistics.js';
+import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { buildGrid, defaultSpacing, gridGiven } from './grid.js';
 
 export class SliceError extends Error {
@@ -163,19 +164,33 @@ function faceStack(idef, path, dipole) {
 // (design §1, k = 2: planes metal and edge, three gaps, the
 // middle one C with dipole −zeroCharge, or +zeroCharge with the metal on the right). zeroCharge
 // is 1.x's number, V_F − φ_edge at zero charge, or an electrode potential against a named
-// reference (zeroChargeOf). Refused: two conductors, a 'neutral' face beside one (planned), an
-// alignment (a conductor has no φ to align), the cross-section spelt out.
+// reference (zeroChargeOf). With an inner plane on its electrolyte's side (inner: { side: { C,
+// adsorbates } }, innerPlane), k = 3: planes metal, edge-inner (its adsorbate on it) and edge, the
+// Stern gap C between the metal and the inner plane (its dipole as above: zeroCharge is then
+// V_F − φ_inner at zero charge), C_i onward. Refused: two conductors, a 'neutral' face beside one
+// (planned), an alignment (a conductor has no φ to align), the cross-section spelt out, an inner
+// plane on the metal's side (planned).
 function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex, RT) {
   need(!(matL.conductor && matR.conductor), `${path}: a face between two conductors (neutral) is planned, not built`);
   for (const k of ['dipole', 'step']) need(idef[k] === undefined, `${path}.${k}: a conductor has no φ, so its face takes no alignment (zeroCharge sets its capacitor)`);
   need(idef.planes === undefined && idef.gaps === undefined, `${path}: a conductor's face is spelt phi: { type: 'capacitive', C } with zeroCharge`);
-  fields(idef, path, ['phi', 'zeroCharge', 'species', 'reactions', 'diffuse'], ['sheetCharge', 'gates', 'surface', 'inner']);
+  fields(idef, path, ['phi', 'zeroCharge', 'species', 'reactions', 'diffuse', 'inner'], ['sheetCharge', 'gates', 'surface']);
   const phi = idef.phi === undefined ? { type: 'neutral' } : typeof idef.phi === 'string' ? { type: idef.phi } : idef.phi;
   need(isObject(phi) && (phi.type === 'capacitive' || phi.type === 'neutral'), `${path}.phi: beside a conductor, 'neutral' or { type: 'capacitive', C } (a pinned φ is a contact's)`);
   need(phi.type === 'capacitive', `${path}.phi: a neutral face beside a conductor is planned, not built; give { type: 'capacitive', C } with zeroCharge`);
   fields(phi, `${path}.phi`, ['type', 'C']);
-  const metal = matL.conductor ? 'left' : 'right';
-  const C = positive(phi.C, `${path}.phi.C (F/m²)`), zeroCharge = zeroChargeOf(idef.zeroCharge, `${path}.zeroCharge`, metal === 'left' ? matR : matL, metal === 'left' ? matL : matR, species, speciesIndex, RT);
+  const metal = matL.conductor ? 'left' : 'right', side = metal === 'left' ? 'right' : 'left';
+  // an inner plane on the electrolyte's side (an IHP between the metal and the outer plane), its
+  // adsorbate on it (innerPlane): the face's C then the metal's gap to it, inner.C its gap onward
+  // (side-keyed as a membrane's, [left, right], the metal's null: a plane inside a metal is planned)
+  const innerBy = [null, null];
+  if (idef.inner !== undefined) {
+    need(isObject(idef.inner), `${path}.inner must be { ${side}: { C, adsorbates } }, on the electrolyte's side`);
+    fields(idef.inner, `${path}.inner`, [side], [metal]);
+    if (idef.inner[side] !== undefined) innerBy[side === 'left' ? 0 : 1] = innerPlane(idef.inner[side], `${path}.inner.${side}`, metal === 'left' ? matR : matL, side, species, speciesIndex);
+  }
+  const inner = innerBy[side === 'left' ? 0 : 1];
+  const C = positive(phi.C, `${path}.phi.C (F/m²)`);
   need(idef.species === undefined, `${path}.species: nothing crosses a conductor's face but by a reaction`);
   // beside a strictly neutral (ε = 0) electrolyte, its countercharge in a diffuse layer on the
   // electrolyte's plane (an isotherm, src2/diffuse.js), the plane then a φ of its own beside the edge
@@ -188,9 +203,12 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
     fields(idef.diffuse, `${path}.diffuse`, ['epsr']);
     diffuse = { epsr: positive(idef.diffuse.epsr, `${path}.diffuse.epsr`) };
   } else need(idef.diffuse === undefined, `${path}.diffuse: a diffuse layer is a strictly neutral (ε = 0) electrolyte's; '${electrolyte.name}' (ε > 0) resolves its own in its cells`);
+  const zeroCharge = zeroChargeOf(idef.zeroCharge, `${path}.zeroCharge`, electrolyte, metal === 'left' ? matL : matR, species, speciesIndex, RT, { inner, epsr: diffuse ? diffuse.epsr : electrolyte.epsr });
   const edge = { name: 'edge', charge: 0, ...(diffuse && { diffuse }) };
-  const planes = metal === 'left' ? [{ name: 'metal', charge: 0 }, edge] : [edge, { name: 'metal', charge: 0 }];
-  const gaps = [{ dipole: 0, C: null }, { dipole: metal === 'left' ? -zeroCharge : zeroCharge, C }, { dipole: 0, C: null }];
+  const ihp = inner && { name: 'edge-inner', charge: 0, adsorbate: species[inner.species].name };
+  const planes = metal === 'left' ? [{ name: 'metal', charge: 0 }, ...(ihp ? [ihp] : []), edge] : [edge, ...(ihp ? [ihp] : []), { name: 'metal', charge: 0 }];
+  const stern = { dipole: metal === 'left' ? -zeroCharge : zeroCharge, C }, onward = inner && { dipole: 0, C: inner.C };
+  const gaps = [{ dipole: 0, C: null }, ...(metal === 'left' ? [stern, ...(onward ? [onward] : [])] : [...(onward ? [onward] : []), stern]), { dipole: 0, C: null }];
   const n = matL.present.length, links = Array.from({ length: n }, () => 'blocked');
   const metalMat = metal === 'left' ? matL : matR, other = metal === 'left' ? matR : matL;
   // reactions across it, Butler–Volmer: each participant on its plane, the conductor's carrier on
@@ -218,10 +236,11 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   });
   // (its stack is the one source: features.js reads the metal's side from its planes, C and
   // zeroCharge from its gaps)
-  return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'conductor', planes, gaps, dipole: NaN, links, reactions, diffuse };
+  return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'conductor', planes, gaps, dipole: NaN, links, reactions, diffuse, inner: innerBy };
 }
 
-// A conductor's face's zeroCharge: a number, 1.x's V_F − φ_edge at zero charge (V); or
+// A conductor's face's zeroCharge: a number, 1.x's V_F − φ at the metal's facing plane at zero charge
+// (V: the edge's, or with an inner plane the inner plane's, the Stern gap's dipole); or
 // { E, vs: { equation, at } }, the potential of zero charge E (V) measured against a reference
 // electrode: the couple `equation` (as a face's reaction, the metal's carrier one participant) in
 // equilibrium in the solution beside the face at the composition `at` (mol/m³ of each of the
@@ -230,10 +249,15 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
 // c_ref; charge balance cancels φ from V_F,ref − φ. With no specific adsorption the layer is flat at
 // zero charge, φ_edge = φ_bulk, so zeroCharge = E − Σ_j ν_j(μ°_j + RT·ln(c_j/c_ref,j))/(ν_e·z_e·F).
 // A shift of references that respects the couple moves it by λ_e·V_T/z_e, as the probe moves a
-// number (probe.js shiftReferences): the spelling is gauge-free. (With an adsorbate on the face,
-// φ_edge ≠ φ_bulk at zero charge, and the conversion needs the face's layer solved there:
-// Esin–Markov, with an inner plane beside a conductor, planned.)
-function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT) {
+// number (probe.js shiftReferences): the spelling is gauge-free.
+// With an adsorbate on an inner plane (layer.inner), the plane isn't at φ_bulk at zero charge: the
+// adsorbate's charge q_a = z_a·F·Γ_s·θ sits there with its countercharge in the diffuse layer, so
+// zeroCharge is that less x1 = φ_inner − φ_bulk, from the face's triple layer at σ_M = 0 in the named
+// solution (`at` then names each of its ions, neutral): q_d(x2) = −q_a (Grahame, layer.epsr),
+// x1 = x2 + q_a/C_i, and θ from Frumkin's isotherm at the inner plane, ln(θ/(1 − θ)) + gθ =
+// ln(c_a/c_ref) − z_a·x1/V_T + (μ°_solution − μ°_adsorbed)/RT; its residual rises in θ for an adsorbate
+// of either sign (or none), bisected. Esin–Markov is its shift with composition (test2/electrode-inner.test.js).
+function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT, layer = {}) {
   if (!isObject(zc)) return finite(zc, `${path} (V_F − φ_edge at zero charge, V)`);
   fields(zc, path, ['E', 'vs']);
   const E = finite(zc.E, `${path}.E (V, the potential of zero charge against vs)`), vp = `${path}.vs`;
@@ -254,8 +278,60 @@ function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT) {
   }
   need(nuE !== 0, `${where}: the metal's carrier '${species[e].name}' takes no part: not a reference couple`);
   need(charge === 0, `${where}: charge doesn't balance`);
-  for (const name of Object.keys(zc.vs.at)) need(terms.some((t) => t.name === name && speciesIndex.get(name) !== e), `${vp}.at.${name}: not one of the couple's dissolved species`);
-  return E - sum / (nuE * species[e].z * FARADAY);
+  const flat = E - sum / (nuE * species[e].z * FARADAY);
+  const a = layer.inner;
+  if (!a) {
+    for (const name of Object.keys(zc.vs.at)) need(terms.some((t) => t.name === name && speciesIndex.get(name) !== e), `${vp}.at.${name}: not one of the couple's dissolved species`);
+    return flat;
+  }
+  // the named solution, whole: the layer's ions (each charged species present), neutral
+  const ions = species.map((sp, i) => i).filter((i) => solution.present[i] && species[i].z !== 0);
+  for (const name of Object.keys(zc.vs.at)) need(speciesIndex.has(name) && solution.present[speciesIndex.get(name)], `${vp}.at.${name}: not a species of '${solution.name}', the solution beside the face`);
+  for (const i of [...ions, ...(ions.includes(a.species) ? [] : [a.species])]) {
+    need(zc.vs.at[species[i].name] !== undefined, `${vp}.at.${species[i].name}: with an adsorbate on the face its triple layer is solved at zero charge in the named solution, so at names each of its ions and the adsorbate's species`);
+  }
+  const c = ions.map((i) => positive(zc.vs.at[species[i].name], `${vp}.at.${species[i].name} (mol/m³)`)), z = ions.map((i) => species[i].z);
+  const net = c.reduce((t, cj, j) => t + z[j] * cj, 0), gross = c.reduce((t, cj, j) => t + Math.abs(z[j]) * cj, 0);
+  need(Math.abs(net) <= 1e-9 * gross, `${vp}.at: the named solution isn't neutral (Σ z·c = ${net} mol/m³)`);
+  const VT = RT / FARADAY, n = ions.length, units = diffuseUnits(layer.epsr * EPS0, RT, FARADAY), out = diffuseScratch(n);
+  const qd = (s) => diffuseLayer(c, z, n, s, units, out).q;
+  const ca = positive(zc.vs.at[species[a.species].name], `${vp}.at.${species[a.species].name} (mol/m³)`), za = species[a.species].z;
+  const drive = Math.log(ca / solution.cRef[a.species]) + (solution.mu0[a.species] - a.mu0) / RT;
+  // at a coverage θ = σ(y): the diffuse drop holding −q_a (q_d falls in s), the inner plane past it
+  const planeAt = (y) => {
+    const theta = y >= 0 ? 1 / (1 + Math.exp(-y)) : Math.exp(y) / (1 + Math.exp(y)), qa = za * FARADAY * a.sites * theta;
+    let lo = -60, hi = 60;
+    need(qd(lo) >= -qa && qd(hi) <= -qa, `${path}: the adsorbate's charge at zero metal charge is past what the diffuse layer holds within 60 V_T`);
+    for (let k = 0; k < 200 && hi - lo > 1e-15 * Math.max(1, Math.abs(lo)); k++) { const m = (lo + hi) / 2; if (qd(m) > -qa) lo = m; else hi = m; }
+    const s1 = (lo + hi) / 2 + qa / (a.C * VT);
+    return { theta, s1, res: y + a.g * theta - (drive - za * s1) };
+  };
+  let lo = -700, hi = 700;
+  for (let k = 0; k < 200 && hi - lo > 1e-15 * Math.max(1, Math.abs(lo)); k++) { const m = (lo + hi) / 2; if (planeAt(m).res > 0) hi = m; else lo = m; }
+  return flat - planeAt((lo + hi) / 2).s1 * VT;
+}
+
+// A face side's inner plane (an IHP, a0-face-design §1), its specifically adsorbed species on it:
+// { C (F/m², its gap to the side's outer plane), adsorbates: { species: { mu0 (J/mol), sites
+// (mol/m²), g (Frumkin, > −4; 0 Langmuir), k (mol/(m²·s)), theta0 } } }, on a membrane's side or a
+// conductor's face's electrolyte side.
+function innerPlane(d, at, mat, side, species, speciesIndex) {
+  need(isObject(d), `${at} must be { C, adsorbates }`);
+  fields(d, at, ['C', 'adsorbates']);
+  const Ci = positive(d.C, `${at}.C (F/m², the gap from the inner plane to the outer)`);
+  need(isObject(d.adsorbates) && Object.keys(d.adsorbates).length > 0, `${at}.adsorbates must map a species to { mu0, sites, g, k }`);
+  need(Object.keys(d.adsorbates).length === 1, `${at}.adsorbates: several adsorbates sharing a plane's sites are planned; the slice puts one on a plane`);
+  const [[name, a]] = Object.entries(d.adsorbates), ap = `${at}.adsorbates.${name}`;
+  need(speciesIndex.has(name), `${ap}: unknown species '${name}'`);
+  const i = speciesIndex.get(name);
+  need(mat.present[i], `${ap}: '${name}' is absent from the ${side} side's material`);
+  need(isObject(a), `${ap} must be { mu0, sites, g, k, theta0 }`);
+  fields(a, ap, ['mu0', 'sites', 'g', 'k', 'theta0'], ['charge']);
+  const g = a.g === undefined ? 0 : finite(a.g, `${ap}.g`);
+  need(g > -4, `${ap}.g: a Frumkin attraction g ≤ −4 splits the isotherm into two phases (planned); give g > −4`);
+  const theta0 = a.theta0 === undefined ? 1e-6 : positive(a.theta0, `${ap}.theta0`);
+  need(theta0 < 1, `${ap}.theta0 must be a coverage in (0, 1)`);
+  return { C: Ci, species: i, mu0: finite(a.mu0, `${ap}.mu0 (J/mol)`), sites: positive(a.sites, `${ap}.sites (mol/m²)`), g, k: positive(a.k, `${ap}.k (mol/(m²·s))`), theta0 };
 }
 
 // A capacitive face between two regions (1.x's { phi: { type: 'capacitive', C } }), each of ε > 0
@@ -343,24 +419,7 @@ function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex)
     need(isObject(idef.inner), `${path}.inner must be { left?, right? }`);
     fields(idef.inner, `${path}.inner`, ['left', 'right']);
     ['left', 'right'].forEach((side, k) => {
-      const d = idef.inner[side], at = `${path}.inner.${side}`, mat = k === 0 ? matL : matR;
-      if (d === undefined) return;
-      need(isObject(d), `${at} must be { C, adsorbates }`);
-      fields(d, at, ['C', 'adsorbates']);
-      const Ci = positive(d.C, `${at}.C (F/m², the gap from the inner plane to the outer)`);
-      need(isObject(d.adsorbates) && Object.keys(d.adsorbates).length > 0, `${at}.adsorbates must map a species to { mu0, sites, g, k }`);
-      need(Object.keys(d.adsorbates).length === 1, `${at}.adsorbates: several adsorbates sharing a plane's sites are planned; the slice puts one on a plane`);
-      const [[name, a]] = Object.entries(d.adsorbates), ap = `${at}.adsorbates.${name}`;
-      need(speciesIndex.has(name), `${ap}: unknown species '${name}'`);
-      const i = speciesIndex.get(name);
-      need(mat.present[i], `${ap}: '${name}' is absent from the ${side} side's material`);
-      need(isObject(a), `${ap} must be { mu0, sites, g, k, theta0 }`);
-      fields(a, ap, ['mu0', 'sites', 'g', 'k', 'theta0'], ['charge']);
-      const g = a.g === undefined ? 0 : finite(a.g, `${ap}.g`);
-      need(g > -4, `${ap}.g: a Frumkin attraction g ≤ −4 splits the isotherm into two phases (planned); give g > −4`);
-      const theta0 = a.theta0 === undefined ? 1e-6 : positive(a.theta0, `${ap}.theta0`);
-      need(theta0 < 1, `${ap}.theta0 must be a coverage in (0, 1)`);
-      inner[k] = { C: Ci, species: i, mu0: finite(a.mu0, `${ap}.mu0 (J/mol)`), sites: positive(a.sites, `${ap}.sites (mol/m²)`), g, k: positive(a.k, `${ap}.k (mol/(m²·s))`), theta0 };
+      if (idef.inner[side] !== undefined) inner[k] = innerPlane(idef.inner[side], `${path}.inner.${side}`, k === 0 ? matL : matR, side, species, speciesIndex);
     });
   }
   const planes = [

@@ -195,6 +195,61 @@ test('the mesh condition: just below the edge width the state needs, refused by 
   assert.equal(st.diagnostics.storage.negative, 2);
 });
 
+test('the mesh condition bypassed, swept across widths: below it the default verdict is never \'stable\' and a shift finds the growing mode; above it, stable and none', () => {
+  // (the 2B faces review's finding 7: the bypass test sampled one width, where the default search sees
+  // the mode, while at others detailed balance said 'stable' on a state with λ = +6.1e9 s⁻¹. Since the
+  // HH review's fixes, the store's inertia withholds 'stable' wherever the form curves down.) The
+  // widths are its hunt.mjs's: NaCl 10 mol/m³ at 0.5 V needs a half-cell of 2.395 nm, CaCl₂ 2.100 nm
+  const cases = [[NACL(10), 2.395e-9, [4.4e-9, 4.9e-9, 5.05e-9, 5.3e-9]], [CACL2(10), 2.100e-9, [2.4e-9, 2.9e-9, 3.4e-9, 4.0e-9, 4.6e-9]]];
+  for (const [ions, need, list] of cases) for (const hmin of list) {
+    const m = compile(saltCell({ ions, V: 0.5, grid: { hmin, hmax: 1e-7 } })), half = m.spec.grid.vol[m.spec.grid.regionEnd[0]];
+    const b = { ...m, layers: [] }, s = solve(b, null);
+    assert.ok(s.ok, s.reason);
+    const label = `${ions[0][0]}, half-cell ${half.toExponential(3)}`;
+    const plain = stability(b, s.state, { modes: 2 }), shifted = stability(b, s.state, { modes: 2, shifts: [1e9] });
+    const grows = (r) => (r.modes ?? []).some((q) => q.lambda.re > 0);
+    if (half < need) {
+      assert.equal(solve(m, null).ok, false, `${label}: the condition refuses it`);
+      assert.notEqual(plain.verdict, 'stable', `${label}: bypassed, never 'stable'`);
+      assert.ok(grows(shifted), `${label}: a shift finds the growing mode`);
+    } else {
+      assert.ok(solve(m, null).ok, `${label}: the condition admits it`);
+      assert.equal(plain.verdict, 'stable', `${label}: stable`);
+      assert.ok(!grows(shifted), `${label}: no growth`);
+    }
+  }
+});
+
+test('the mesh condition in time: advance checks every accepted state, so a path that leaves the admissible region is refused where it leaves, by name, however the run is split', () => {
+  // NaCl 10 mol/m³ stepped 0.1 → 0.5 V (the 2B faces review's finding 1: only the start was checked).
+  // While the layers charge, the edge depletes and λ_D grows past its rest values: a grid admissible
+  // at both end states can be inadmissible between them (5.6 nm: 2.594 nm of half-cell, 2.595 needed
+  // near 6.6 µs); 6 nm stays inside all the way
+  const cell = (hmin, V = 0.1) => compile(saltCell({ V, grid: { hmin, hmax: 1e-7 } }));
+  const layerRefusal = /^the step ending at t=(\S+): the state there face a\|b's diffuse layer on its left side is not a stable store at this state: its edge half-cell is .* it needs more than/;
+  const when = (r) => Number(layerRefusal.exec(r.reason)?.[1]);
+  for (const hmin of [4.4e-9, 5.6e-9]) {
+    const m = cell(hmin), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const one = advance(m, s.state, { V: { right: 0.5 } }, { t1: 1e-3 }), split = advance(m, s.state, { V: { right: 0.5 } }, { t1: 1e-5 });
+    assert.ok(!one.ok && layerRefusal.test(one.reason), `${hmin}: one call: ${one.reason}`);
+    assert.ok(!split.ok && when(split) === when(one), `${hmin}: split at 1e-5 s, refused where the one call was (${split.reason})`);
+    const cold = advance(cell(hmin, 0.5), null, { V: { right: 0.5 } }, { t1: 1e-3 });
+    assert.ok(!cold.ok && layerRefusal.test(cold.reason), `${hmin}: cold at 0.5 V: ${cold.reason}`);
+  }
+  // (4.4 nm with fixed short steps: named, where it was "Newton stalled at eta@35:0")
+  const m44 = cell(4.4e-9), s44 = solve(m44, null), fixed = advance(m44, s44.state, { V: { right: 0.5 } }, { t1: 2e-6, step: 2e-10 });
+  assert.ok(!fixed.ok && layerRefusal.test(fixed.reason), fixed.reason);
+  // 5.6 nm is admissible at both ends of its path
+  const m56 = cell(5.6e-9);
+  assert.ok(solve(m56, null).ok && solve(m56, null, { V: { right: 0.5 } }).ok, 'admissible at rest at 0.1 and 0.5 V');
+  // 6 nm stays inside: every route passes
+  const m6 = cell(6e-9), s6 = solve(m6, null);
+  const a = advance(m6, s6.state, { V: { right: 0.5 } }, { t1: 1e-5 }), b = a.ok && advance(m6, a.state, { V: { right: 0.5 } }, { t0: 1e-5, t1: 1e-3 });
+  assert.ok(a.ok && b.ok, a.reason ?? b.reason);
+  assert.ok(advance(cell(6e-9, 0.5), null, { V: { right: 0.5 } }, { t1: 1e-3 }).ok, 'cold at 0.5 V');
+});
+
 test('the mesh condition bypassed on CaCl₂, where the default search misses the growing mode: the store\'s inertia withholds \'stable\', and a shift finds the mode', () => {
   // CaCl₂ 10 mol/m³ at 0.5 V: the left layer's condition asks an edge half-cell of 2.100 nm. At
   // 1.77 nm, bypassed, the default shifts find only decaying modes (−2465 s⁻¹ first), and detailed
@@ -251,4 +306,19 @@ test('strictly neutral sides: what takes a diffuse layer, and what is refused by
   refuses({ ...r, interfaces: [{ ...r.interfaces[0], diffuse: { epsr: 78.3 } }] }, /diffuse: a diffuse layer is a strictly neutral \(ε = 0\) side's/);
   refuses({ ...d, interfaces: [{ species: d.interfaces[0].species }] }, /a pinned face beside a strictly neutral \(ε = 0\) side has nothing to hold its charge/);
   refuses({ ...d, contacts: { ...d.contacts, left: { V: 0, phi: 'pinned', zeroCharge: 0 } } }, /contacts\.left\.phi: beside a strictly neutral \(ε = 0\) region a contact is 'bulk'/);
+});
+
+test('the ε = 0 bulk in frequency: solution().neutralBulk reports where its own displacement would set in, κ/ε, which the model leaves out', () => {
+  // (the 2B faces review: the analytic cell's admittance is 0.7% off the resolved one's at 1e6 rad/s,
+  // 9% at 1e7 and 68% at 1e8 on 10 mol/m³ NaCl, and impedance says nothing; κ = F²Σz²Dc/RT, ε the
+  // layer's, at the bulk's least conductive node: here the cell at rest, uniform)
+  const m = compile(saltCell({ V: 0 })), s = solve(m, null), b = solution(m, s.state).neutralBulk;
+  assert.equal(b.length, 2);
+  const kappa = (F * F * 2 * 1e-9 * 10) / (GAS_CONSTANT * 298.15);
+  for (const x of b) {
+    assert.ok(Math.abs(x.kappa / kappa - 1) < 1e-9 && x.epsr === 78.3, JSON.stringify(x));
+    assert.ok(Math.abs(x.onset / (kappa / (78.3 * EPS0)) - 1) < 1e-9 && x.onset > 1e8 && x.onset < 1.2e8, `onset ${x.onset}`);
+  }
+  // a resolved cell (no analytic layer) reports none
+  assert.equal(solution(compile(saltCell({ V: 0, analytic: false })), solve(compile(saltCell({ V: 0, analytic: false })), null).state).neutralBulk.length, 0);
 });

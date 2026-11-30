@@ -168,8 +168,14 @@ electrons sit at ν_e·μ̄_e = −Σ ν_j μ̄_j, and charge balance cancels φ
 adsorption the layer is flat at zero charge, so the face's V_F − φ_edge there is E + V_F,ref − φ, a
 closed form at compile time (definition.js zeroChargeOf). A shift of references that respects the
 couple moves it as the probe moves a numeric zeroCharge, so the spelling's numbers are
-measurable ones (test2/zero-charge.test.js). With an adsorbate on the face the conversion would
-need the layer solved at zero charge (Esin–Markov): planned with an inner plane beside a conductor.
+measurable ones (test2/zero-charge.test.js). With an adsorbate on the face the layer isn't flat at
+zero charge: the conversion solves the face's triple layer at σ_M = 0 in the named solution (`at`
+then names each of its ions, neutral), q_d(x2) = −q_a, x1 = x2 + q_a/C_i and θ from the isotherm,
+bisected in θ, where its residual rises for an adsorbate of either sign, and the face's number is
+V_F − φ_inner there, the Stern gap's dipole. Its shift with composition is the Esin–Markov integral,
+(∂(V_F − φ_b)/∂s)_σ = −Σ_i (∂Γ_i/∂σ_M)_s·∂μ_i/∂s, Γ_i each ion's whole excess (test2/electrode-inner.test.js:
+−8.36 mV from 10 to 40 mol/m³ of NaCl with Cl⁻ adsorbed, the device, the closed form and the
+excesses' integral within 1e-10 V).
 
 In time, three things are particular to a conductor. A jump moves each conductor that a contact
 holds at a voltage rigidly with that contact, so its ohmic drop and current carry across. Its face's
@@ -241,17 +247,51 @@ of one grand potential, so the probe checks their joint Jacobian symmetric, at a
 neutral directions. The lumped store is passive only above a mesh condition (a0-face-design §2):
 the edge half-cell plus the layer at fixed plane charge must be positive definite on neutral
 changes of composition (for a z:z salt, h/2 > λ_D(1 − sech(s/2))). `conditions.js` checks it in
-solve, advance's steps, stability and impedance, and refuses below it, naming the edge width
+solve, advance's start and every accepted step (a path leaving the admissible region is refused
+where it leaves), stability and impedance, and refuses below it, naming the edge width
 the state needs. Stability checks convexity on the device as a whole as well, before detailed
 balance may decide (below).
+In frequency an ε = 0 bulk has no displacement of its own: `solution().neutralBulk` reports
+where it would set in, κ/ε at the bulk's least conductive node, ε the layer's (an indicator).
 
 A conductor's face beside an ε = 0 electrolyte takes the same layer on its electrolyte plane,
 and needs one. The metal's surface charge reads that plane's φ̂ and is booked in its Gauss row, so
 σ_M + q = 0 there and the Stern gap is the plane's drop from the metal. Its Butler–Volmer
 participants read their activities at the plane, c_edge·e^{−z·s}, beside the same affinity. That is
 Frumkin's correction: the outer plane's concentrations, and the drop across the Stern gap alone.
-`solution().electrodes` marks such a face `diffuse: true`, resolution 0. Inner planes (the
-adsorbates below) are refused beside a conductor's face.
+Each participant is drawn across the layer too (`src2/draw.js`, 1.x's F7, Frumkin/Levich): it
+crosses the layer against its resistance K = ∫(c/c(x) − 1)dx (`diffuse.js` layerResistance), in
+series with the reaction. Mass action puts the forward rate on the reactants' plane concentrations
+and the backward one on the products', each drawn by 1 − N·K/(D·c), so the rate is the root of one
+equation in r, which rises strictly where K ≥ 0: the root is unique and has the affinity's sign
+(dissipative). Where the layer gathers a participant, K < 0 (bounded by its width), is a negative
+resistance whose factor can fall through zero. That participant is read undrawn, an error of
+N·|K|/(D·c), the order of the layer's thickness the analytic model leaves out. The draw is exact
+for a trace species. It is what sets Frumkin's dip's current maximum (ferricyanide, 2.3× there
+undrawn) and the Fe³⁺/Fe²⁺ cell's fold.
+`solution().electrodes` marks such a face `diffuse: true`, resolution 0, and lists its `draw`: each
+electrolyte participant's θ = N·K/(D·c) (its plane activity's deficit, 1 − d) and `shift`, the change
+in the layer's drop (V_T) its draw would make if the layer's charge felt it. To first order the flux
+depletes the layer's content by θ·c·J/K, J = ∫(c(x)/c)·K(x)dx (`diffuse.js` layerDraw). For a
+repelled participant J/K goes as e^{−|zs|/2}, so the feedback is small wherever θ is large: 1e-6
+V_T for Fe²⁺ at θ 0.91 at the Fe cell's fold, which agrees with the continuum to 3e-7.
+
+The isotherm is a semi-infinite layer, so `conditions.js` also asks it to have bulk enough. With d
+its region's length (half that when two layers share the region), a layer at a small drop holds
+tanh(d/λ_D) of a semi-infinite one's charge against a midplane and coth(d/λ_D) against a bath, so
+it is off by about 2e^{−2d/λ_D}. The analytic face's capacitance comes out
+(tanh(d/λ_D) − 1)·C_s/(C_s + εκ) off the resolved one's, within 2% of that deviation at λ_D/d from
+0.25 to 0.35 (test2/layer-reach.test.js). `solution().layers` reads that `reach` for every layer, and
+a state past 1e-2 (d < 2.65 λ_D) is refused by name. A held current can thin the bulk as the layers
+take its ions, so this refusal and the mesh condition's both name the edge's ions (the review's
+low-salt cell past its fold: refused at 5124 s, its NaCl down to 0.05 mol/m³ from 1).
+
+A conductor's face takes an inner plane on its electrolyte's side (the adsorbates below, the same
+records, features.js innerSide): its stack is then metal, inner plane, the electrolyte's plane, the
+Stern gap C (its dipole −zeroCharge) between the metal and the inner plane, and C_i onward. The
+metal's surface charge faces the inner plane, its store booked in that plane's Gauss row and read
+across C to it; reactions keep their participants at the outer plane (Frumkin's correction there,
+drawn across the diffuse layer). An inner plane on the metal's side is refused (planned).
 
 ### Inner planes and adsorbates
 
@@ -292,9 +332,24 @@ reference shift moves `offset`. A window's end box is kept even where a contact 
 plate's countercharge is in the contact's readback (1.x dropped that box, half a cell short).
 Driven by a current or through a resistance, the port's voltage is an unknown read across the
 window, so layout makes it global. Three or more terminals have no cut readings (impedance reads
-each terminal at its readbacks). test2/ports.test.js holds de Levie's line (whose exact form here
-conducts κ + D·aC: neutrality makes ρ = −aσ, and it diffuses), an independent linearised solve
-with a reaction, and 1.26's ports.
+each terminal at its readbacks). A port held at a current conserves its plates' charge where its
+window blocks (a supercapacitor's electrode): that law takes the port's own row, a border row, its
+current's balance an identity there (operator.js admits a bordered law in the border); a cold
+start's terminal is uncharged. At a voltage jump the window's end box beside a contact that holds
+its ions charges at once, an impulse of a·C·(h/2)·ΔV: O(h), gone as h → 0.
+
+What the pore is: a Donnan pore, the limit where the pore is much narrower than λ_D, its
+countercharge spread through its volume, so the ions' own capacitance F²Σz²c/RT per volume sits in
+series with the double layer; the diffuse layer itself belongs inside the user's C (Gouy–Chapman's
+ε/λ_D is a few F/m², the ions' capacitance hundreds). test2/ports.test.js holds de Levie's line in
+that model: for a z:z salt of equal D at zero charge, Z = coth(γL)/(κγ), γ² = jωaC/(κ + D·aC), exact.
+D·aC enters twice: in γ, the charge density ρ = −aσ diffusing (the layer's excess conducting at bulk
+mobility), and in a Donnan step at the mouth, where the pore's end sits at ψ(0) = −δV/(1 + β),
+β = D·aC/κ = aC/(F²Σz²c/RT), which cancels it from the prefactor. Off zero charge or with unequal D the
+closed form isn't exact, while the code still matches an independent linearised solve there, its
+error second order in h (the ports review's, not in the suite). Where β ≥ 1, at high a and low salt (activated carbon, CDI), the model leaves de Levie's line
+altogether: `solution().ports` reports β per port. The suite has also an independent linearised
+solve with a reaction, and 1.26's ports.
 
 ### Insertion hosts on the slice
 
@@ -308,7 +363,12 @@ takes a grid and c0 for its inserted species. It meets the electrolyte through a
 carrier at the node, Li⁰ at the node. So the port is the electrolyte with its Li reference, and
 its window the host's surface layer. test2/host.test.js holds the finite Warburg forms (coth with
 the collector blocking Li, tanh with it holding Li), the chemical capacitance F²·∂c/∂μ, and a
-galvanostatic charge whose inventory is I·t/F and whose rest voltage reads μ(θ).
+galvanostatic charge whose inventory is I·t/F and whose rest voltage reads μ(θ). How to read that
+voltage: the port's V less the collector's is V_Li⁺ − V_e = +μ_Li/F, rising as the host fills. An
+OCV against Li/Li⁺ is −(μ_Li − μ°_Li,metal)/F, falling with lithiation: E vs Li = −(V_port −
+V_collector) + μ°_Li,metal/F, with μ°_Li,metal the lithium metal's μ in the same gauge (0 where the
+host's μ° is measured against it). A held current's cold start keeps the host's c0, its inventory's
+only way in being the current.
 
 ### Statistics on the slice
 
@@ -336,9 +396,10 @@ A region's `grade` (1.x's spelling) gives a species' μ°, c_ref and D, and the 
 graded c_ref enters Scharfetter–Gummel as its ratio ρ across the segment: −ln ρ in the drift and
 +ln ρ on the right end's activity (statistics.js sgStat's ρ for a Fermi–Dirac species), so a level
 μ̄ still carries exactly nothing. c_ref can be graded only for ideal and Fermi–Dirac species.
-`fixedCharge` may be a profile too. src2/data.js holds the band data: silicon's N_v is set from
-its measured n_i(300 K) = 9.65e9 cm⁻³, since 1.x's (Sze 1981) N_v halved n_i². Its sources, and
-which of them were opened, are in its head comment.
+`fixedCharge` may be a profile too. src2/data.js holds the band data: silicon's N_c, N_v and E_g
+are one set, Green (1990)'s, with his temperature laws, so n_i(300 K) = 1.07e10 cm⁻³; later work,
+not opened, puts it at 1.00e10 and 9.65e9. Its head comment gives each number's source, whether it
+was opened, and how to use another n_i.
 
 ### Transients on the slice
 

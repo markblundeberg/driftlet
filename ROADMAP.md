@@ -673,11 +673,14 @@ one when this list is worth it.
   −87.33 A/m² at −1.1322 V in the continuum, by a collocation solve sharing no code or grid, which
   src2 reaches as hmin, hmax and the ratio refine together, while hmin alone stalls near −87.8, the
   coarse ratio's own limit; src2 and 1.26 alike grid by grid) is this model's, not water's. The fold
-  is Fe²⁺'s transport across the anode's diffuse layer, which depletes it by e^{−2fφ2}: with the layer
-  an equilibrium isotherm (ε = 0 water, `diffuse`) the cell has no fold to −2.5 V, and with every D
-  ×1000 the resolved cell has none at −1.13 V either (test2/electrode-diffuse.test.js). So an
-  analytic layer can't stand in for the resolved one here: its model error, no transport across
-  the layer, is ~0.04·N·λ_D·e^{zfφ2}/(D·c) of the current.
+  is Fe²⁺'s transport across the anode's diffuse layer, which depletes it by e^{−2fφ2}: with every D
+  ×1000 the resolved cell has none at −1.13 V. With the layer an equilibrium isotherm (ε = 0 water,
+  `diffuse`) and its participants drawn across it (src2/draw.js, 1.x's F7), the analytic cell folds
+  where the continuum does, −87.32598 and −87.32603 A/m² on 66 and 124 nodes (the bulk's grid error),
+  at −1.13216 V to 2e-8 (test2/electrode-diffuse.test.js); without the draw it has no fold to −2.5 V.
+  Its positive control: Frumkin's own fold at low salt near zero charge (2.74985e-5 A/m² at 20.12 mV,
+  the draw's θ 4e-10), where the resolved twin agrees at second order. `solution().electrodes` reads
+  each participant's θ and the draw's feedback on the layer (1e-6 V_T at the Fe fold).
 - **src2 steady: a slow mode behind a barrier inside one stretch passes.** The slow-process
   identity (`slowGroups`) judges classes per stretch, and a stretch runs through any barrier. Two
   films with a middle layer where B and C sit at μ° + 60 RT, A held at both contacts, A ⇌ B and
@@ -770,8 +773,8 @@ one when this list is worth it.
   state below the edge width its layer needs in solve, advance, stability and impedance. Branch's
   points are certified by steady's Newton, not solve, and aren't checked (stability's 'stable' at
   them is: detailed balance now decides only with the storage form convex, src2/storage-inertia.js). Also not yet ported from
-  1.x's layer: its crowded (lattice) form, the draw across it (Frumkin/Levich, F7), and the layer
-  beside a conductor's face.
+  1.x's layer: its crowded (lattice) form (its draw, Frumkin/Levich, and the layer beside a
+  conductor's face are built).
 - **src2 advance: small steps on a strictly neutral device.** A step shorter than about 1 ns on
   the ε = 0 salt cell (2:1 CaCl₂; at stepTol 1e-13 on 1:1 too) is refused, "singular Schur
   complement": as h → 0 the storage terms swamp the fluxes, and φ̂ + λ with η_i + z_iλ moves only
@@ -785,6 +788,17 @@ one when this list is worth it.
   meets it too: the harness's decay is refused at the insertion window's node at t ≈ 2e3 s, its
   tail slow. Its Y(0) is exactly 0, which impedance refuses as unresolved (the test's harness uses
   the transmissive slab).
+- **src2 faces: three limits from the 2B faces review.** (1) zeroCharge against a reference takes
+  only a couple of dissolved species (definition.js zeroChargeOf): not SHE (a gas), Ag/AgCl or
+  calomel (a solid), and no liquid-junction term; a fixed-activity participant would open them.
+  (2) An ε = 0 bulk in frequency: its own displacement is left out, so the analytic cell's
+  admittance is 0.7% off the resolved one's at 1e6 rad/s, 9% at 1e7 and 68% at 1e8 (10 mol/m³ NaCl).
+  `solution().neutralBulk` reports the onset κ/ε (1.1e8 rad/s there); impedance itself still
+  answers above it without a word. (3) The adsorption rate, r = k·(c_OHP/c_ref)·(1 − θ)·(1 − e^{−a}),
+  puts all of the inner gap's drop and g·θ on desorption: a transfer (symmetry) coefficient of 0.
+  It is thermodynamically sound, but most would write r = k·(c/c_ref)^{1−β}…·(e^{βa} − e^{−(1−β)a}) with a
+  symmetry factor β, as Butler–Volmer does. test2/fixtures/relax.py takes the same form, so the
+  kinetics test checks the code, not the choice.
 - **src2 statistics: what 1.x has that 2.0 doesn't yet.** Custom statistics (a function isn't
   data), 1.x's insertion pair (2.0's host holds neutral Li⁰ instead), and phase separation
   (Cahn–Hilliard: a non-convex Redlich–Kister is refused). Also not yet: Debye–Hückel's
@@ -795,9 +809,18 @@ one when this list is worth it.
   steady 2.4e-5 to 4.7e-5. Both routes converge far below that (grids, tolerances), and it is the
   same non-degenerate, with recombination a hundredth, and with the junction half as wide. It is
   held at 1e-4 and not yet attributed. Also, the BVP stops at 0.3 V (solve_bvp's mesh).
-- **The band data's sources.** src2/data.js sets silicon's N_v from its measured n_i (PVEducation,
-  opened). Green, J. Appl. Phys. 67, 2944 (1990), the one paper that would settle N_c, N_v and E_g
-  as a set, wasn't opened (paywalled).
+- **The band data's sources.** Silicon's N_c, N_v and E_g are now Green, J. Appl. Phys. 67, 2944
+  (1990), opened, with his temperature laws (n_i(300 K) = 1.07e10 cm⁻³; src2/data.js). Not yet
+  opened: the later n_i's, Sproul and Green 1991 (1.00e10) and Altermatt et al. 2003 (9.65e9, known
+  through PVEducation), and Sze for silicon's ε, χ and mobilities, and for Ge and GaAs.
+- **src2 hosts: a battery modeller's notes (the ports review).** A host's insertion is
+  Butler–Volmer in activities, so its exchange current goes as a_Li^α = (θ/(1 − θ))^α·e^{αgθ}: it grows
+  without bound as the host fills (9.95× its θ = 0.5 value at θ = 0.99). DFN's c_s^α(c_max − c_s)^α
+  and Bazant's excluded-site transition state (√(θ(1 − θ)) at α = ½, as the review recalls it, not
+  opened) vanish there instead, 50× apart at θ = 0.99. Both are thermodynamically consistent, and
+  only the kinetics differ. A site-excluding prefactor is the option to add. The port's voltage
+  against the collector is +μ_Li/F, the opposite sign to an OCV against Li/Li⁺ (docs/internals.md
+  "Insertion hosts on the slice" says how to read it).
 - **src2 hosts: more of them.** Built: one inserted neutral species on a Frumkin lattice, met
   through a port's reaction (test2/host.test.js). Not yet: several inserted species sharing sites,
   tabulated OCV statistics, g ≤ −4 (two phases), a host's face toward an electrolyte region
@@ -810,10 +833,10 @@ one when this list is worth it.
   beyond its terminal species, and Marcus–Hush–Chidsey kinetics.
 - **src2 faces: more of the inner plane.** Not built: an adsorbate's charge split over two planes
   (partial charge transfer), several adsorbates on one plane (a shared bare fraction), Frumkin's
-  g ≤ −4 (a two-phase coverage), and an inner plane beside a conductor's face. With that last
-  comes zeroCharge against a reference with specific adsorption: the conversion then needs the
-  face's triple layer solved at zero charge in the named solution, and the pzc's shift with
-  composition is the Esin–Markov integral (built without adsorption: test2/zero-charge.test.js).
+  g ≤ −4 (a two-phase coverage), and an inner plane on a conductor's own side (a metal's
+  surface states). Built: an inner plane on a conductor face's electrolyte side, with zeroCharge
+  against a reference solved at zero charge and the pzc's shift as Esin–Markov's integral
+  (test2/electrode-inner.test.js).
 
 ### The shape: simpler and harder to break
 

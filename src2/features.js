@@ -89,6 +89,7 @@ import { sg, linear, massAction, srh, auger, ideal, constant, source, butlerVolm
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 import { coverageStore, adsorptionRate } from './adsorption.js';
 import { hopRate } from './host.js';
+import { butlerVolmerDrawn } from './draw.js';
 import { statStore, sgStat, KIND } from './statistics.js';
 import { gradedAt, profileAt } from './definition.js';
 
@@ -307,6 +308,33 @@ function diffuseSide(spec, f, side, E, m, d, block, { unknowns, list, stores, ch
   return P;
 }
 
+// A face side's inner plane (an IHP) between its outer plane O and what's inside it (a membrane, a
+// metal): a φ̂ of its own beside the edge node E, its gap C_i to the outer plane a store channel, and
+// its adsorbate a (definition.js innerPlane): a level of its own species (kind 'level' on the face,
+// its balance row), its amount Γ_s·θ(ζ) a store booked in the inner plane's Gauss row, exchanging
+// with the species at the outer plane by a dissipative channel (adsorption.js). Into the face's
+// lists; returns the plane's key.
+function innerSide(spec, f, side, E, m, a, Ci, O, block, { unknowns, list, stores, channels, adsorbates }, planeName) {
+  const { species, RT } = spec;
+  const Q = key.inner(f, side), i = a.species, z = species[i].z;
+  unknowns.push({ key: Q, block, kind: 'phi', node: E, gauge: 1 });
+  list.push({ key: Q, kind: 'phi', planes: [planeName], secondLaw: 'store' });
+  channels.push({ id: `innerC@${f}:${side}`, carries: 'charge', secondLaw: 'store', nu: [[Q, -1], [O, 1]], support: [],
+    law: linear, params: [(Ci * RT) / (FARADAY * FARADAY)], inputs: [affine([[Q, 1], [O, -1]])] });
+  const A = key.adsorbate(f, side);
+  unknowns.push({ key: A, block, kind: 'level', species: i, node: E, gauge: z, chem: i });
+  list.push({ key: A, kind: 'level', species: i, planes: [planeName], secondLaw: 'store' });
+  const zetaAds = affine([[A, 1], ...(z !== 0 ? [[Q, -z]] : [])], -a.mu0 / RT, [], [[i, -1]]);
+  stores.push({ id: `ads@${f}:${side}`, of: 'species', row: A, ...(z !== 0 && { gauss: Q }), box: E, measure: 1, law: coverageStore, params: [a.sites, a.g],
+    seed: a.sites * a.theta0, inputs: [zetaAds] });
+  // the species at the outer plane: its ζ there (η at the edge, flat across the diffuse layer, less zφ̂ of the plane)
+  const zetaOut = affine([[key.eta(E, i), 1], ...(z !== 0 ? [[O, -z]] : [])], -m.mu0[i] / RT, [], [[i, -1]]);
+  channels.push({ id: `adsorb@${f}:${side}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(E, i), -1], [A, 1]], support: [],
+    law: adsorptionRate, params: [a.k, a.g], inputs: [zetaOut, zetaAds, affine([[key.eta(E, i), 1], [A, -1]])] });
+  adsorbates.push({ face: f, side, species: i, key: A, plane: Q });
+  return Q;
+}
+
 // A capacitive face (definition.js membraneFace): each side's outer plane (its edge's φ̂, or beside a
 // strictly neutral side a diffuse layer's plane), then on a side that has one an inner plane (an
 // IHP: its gap C_i to the outer plane, its adsorbate's charge in its Gauss row); the membrane's
@@ -341,23 +369,7 @@ function membraneFace(spec, f) {
   const innerOf = ['left', 'right'].map((side, k) => {
     const a = face.inner?.[k];
     if (!a) return planeOf[k];
-    const E = k === 0 ? L : R, m = materials[regions[f + k].material], O = planeOf[k], Q = key.inner(f, side), i = a.species, z = species[i].z;
-    unknowns.push({ key: Q, block, kind: 'phi', node: E, gauge: 1 });
-    list.push({ key: Q, kind: 'phi', planes: [`${side}-inner`], secondLaw: 'store' });
-    channels.push({ id: `innerC@${f}:${side}`, carries: 'charge', secondLaw: 'store', nu: [[Q, -1], [O, 1]], support: [],
-      law: linear, params: [(a.C * RT) / (FARADAY * FARADAY)], inputs: [affine([[Q, 1], [O, -1]])] });
-    const A = key.adsorbate(f, side);
-    unknowns.push({ key: A, block, kind: 'level', species: i, node: E, gauge: z, chem: i });
-    list.push({ key: A, kind: 'level', species: i, planes: [`${side}-inner`], secondLaw: 'store' });
-    const zetaAds = affine([[A, 1], ...(z !== 0 ? [[Q, -z]] : [])], -a.mu0 / RT, [], [[i, -1]]);
-    stores.push({ id: `ads@${f}:${side}`, of: 'species', row: A, ...(z !== 0 && { gauss: Q }), box: E, measure: 1, law: coverageStore, params: [a.sites, a.g],
-      seed: a.sites * a.theta0, inputs: [zetaAds] });
-    // the species at the outer plane: its ζ there (η at the edge, flat across the diffuse layer, less zφ̂ of the plane)
-    const zetaOut = affine([[key.eta(E, i), 1], ...(z !== 0 ? [[O, -z]] : [])], -m.mu0[i] / RT, [], [[i, -1]]);
-    channels.push({ id: `adsorb@${f}:${side}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(E, i), -1], [A, 1]], support: [],
-      law: adsorptionRate, params: [a.k, a.g], inputs: [zetaOut, zetaAds, affine([[key.eta(E, i), 1], [A, -1]])] });
-    adsorbates.push({ face: f, side, species: i, key: A, plane: Q });
-    return Q;
+    return innerSide(spec, f, side, k === 0 ? L : R, materials[regions[f + k].material], a, a.C, planeOf[k], block, { unknowns, list, stores, channels, adsorbates }, `${side}-inner`);
   });
   // the membrane (the gap between the two innermost planes): D = C·(φ_L − φ_R + dipole) toward +x
   channels.push({
@@ -437,23 +449,32 @@ function conductorFace(spec, f) {
   const { grid, faces, materials, regions, VT } = spec, face = faces[f];
   const L = grid.regionEnd[f], R = grid.regionStart[f + 1];
   const metal = face.planes[0]?.name === 'metal' ? 'left' : face.planes.at(-1)?.name === 'metal' ? 'right' : null;
-  const [g0, g1, g2] = face.gaps;
-  if (!metal || face.planes.length !== 2 || face.planes.some((p) => p.charge !== 0) || face.gaps.length !== 3 || g0.C !== null || g2.C !== null || !(g1.C > 0)) {
-    throw new RangeError(`face ${face.name}: no builder for this conductor face's stack (two uncharged planes, the metal's outermost, one capacitive gap between them)`);
+  // its stack, read from the metal outward: the metal's plane, an inner plane (an IHP, its adsorbate
+  // on it) or none, the electrolyte's plane; thin outer gaps, the Stern gap C next to the metal (its
+  // dipole the zeroCharge), the inner plane's gap C_i onward
+  const out = metal === 'left' ? face.planes : [...face.planes].reverse(), gout = metal === 'left' ? face.gaps : [...face.gaps].reverse();
+  const k = out.length;
+  if (!metal || (k !== 2 && !(k === 3 && out[1].name === 'edge-inner')) || out.some((p) => p.charge !== 0) || gout.length !== k + 1
+    || gout[0].C !== null || gout[k].C !== null || gout.slice(1, k).some((g) => !(g.C > 0)) || gout.slice(2, k).some((g) => g.dipole !== 0)) {
+    throw new RangeError(`face ${face.name}: no builder for this conductor face's stack (uncharged planes, the metal's outermost, an inner plane between or none, capacitive gaps between them)`);
   }
-  const drop = g0.dipole + g1.dipole + g2.dipole, zeroCharge = metal === 'left' ? -drop : drop;
+  const g1 = gout[1], drop = gout.reduce((t, g) => t + g.dipole, 0), zeroCharge = metal === 'left' ? -drop : drop;
+  const eside = metal === 'left' ? 'right' : 'left', ihp = face.inner?.[eside === 'left' ? 0 : 1];
   const [M, E] = metal === 'left' ? [L, R] : [R, L];
   const mat = materials[regions[metal === 'left' ? f : f + 1].material], i = mat.conductor.species, z = spec.species[i].z;
   const elec = materials[regions[metal === 'left' ? f + 1 : f].material], block = `f${f}`;
-  const unknowns = [], list = [], stores = [], channels = [], layers = [];
+  const unknowns = [], list = [], stores = [], channels = [], layers = [], adsorbates = [];
   // the electrolyte's plane: its edge node's φ̂, or beside a strictly neutral one its own, with the
   // diffuse layer between it and the edge (diffuseSide)
   const d = face.planes.find((p) => p.name === 'edge').diffuse;
-  const P = d ? diffuseSide(spec, f, metal === 'left' ? 'right' : 'left', E, elec, d, block, { unknowns, list, stores, channels, layers }, 'edge') : key.phi(E);
+  const P = d ? diffuseSide(spec, f, eside, E, elec, d, block, { unknowns, list, stores, channels, layers }, 'edge') : key.phi(E);
+  // an inner plane between: its φ̂ Q, its gap C_i to P, its adsorbate (innerSide, as a membrane's),
+  // the metal's surface charge then facing Q across the Stern gap (the triple layer)
+  const S = ihp ? innerSide(spec, f, eside, E, elec, ihp, ihp.C, P, block, { unknowns, list, stores, channels, adsorbates }, 'edge-inner') : P;
   stores.push({
     // (seed 0: a conductor no contact holds, a floating electrode, starts uncharged)
-    id: `surface@${f}`, of: 'species', row: key.eta(M, i), gauss: P, box: M, measure: 1, law: linear, params: [(g1.C * VT) / (z * z * FARADAY)], seed: 0,
-    inputs: [affine([[key.eta(M, i), 1], [P, -z]], (-z * zeroCharge) / VT, [], [[i, -1]])],
+    id: `surface@${f}`, of: 'species', row: key.eta(M, i), gauss: S, box: M, measure: 1, law: linear, params: [(g1.C * VT) / (z * z * FARADAY)], seed: 0,
+    inputs: [affine([[key.eta(M, i), 1], [S, -z]], (-z * zeroCharge) / VT, [], [[i, -1]])],
   });
   // each reaction, Butler–Volmer: its participants at their planes (the carrier at the metal's edge
   // node, the rest at the electrolyte's plane), its affinity −Σν·η over all of them (the carrier's
@@ -463,18 +484,27 @@ function conductorFace(spec, f) {
   // Frumkin's correction (the outer plane's concentrations, and the affinity less their logarithms
   // the drop across the Stern gap alone)
   const zetaAtPlane = (t) => ({ terms: [[key.eta(E, t.i), 1], [P, -spec.species[t.i].z]], constant: -elec.mu0[t.i] / spec.RT, drive: [], refs: [[t.i, -1]] });
+  // On a diffuse layer's plane each participant is drawn across the layer too (draw.js: the rate with
+  // the layer's resistance in series, Frumkin/Levich): its law reads the layer's drop and the edge's
+  // ions besides, for each participant's K
+  const layer = layers[0], layerIons = layer?.ions ?? [], { A } = d ? diffuseUnits(d.epsr * EPS0, spec.RT, FARADAY) : { A: 0 };
+  const zetaAtEdge = (j) => affine([[key.eta(E, j), 1], [key.phi(E), -spec.species[j].z]], -elec.mu0[j] / spec.RT, [], [[j, -1]]);
   face.reactions.forEach((rx, k) => {
     const nodeOf = (t) => (t.plane === 'metal' ? M : E);
     const free = rx.nu.filter((t) => t.plane === 'edge');
     const exps = free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
+    const affinity = affine(rx.nu.map((t) => [key.eta(nodeOf(t), t.i), -t.nu]));
+    const base = { id: `bv${k}@${f}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [key.eta(nodeOf(t), t.i), t.nu]), support: [] };
+    if (!d) { channels.push({ ...base, law: butlerVolmer, params: [rx.k0, rx.alpha, ...exps], inputs: [...free.map((t) => activity(key.amount(E, t.i))), affinity] }); return; }
     channels.push({
-      id: `bv${k}@${f}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [key.eta(nodeOf(t), t.i), t.nu]), support: [],
-      law: butlerVolmer, params: [rx.k0, rx.alpha, ...exps],
-      inputs: [...free.map((t) => (d ? zetaAtPlane(t) : activity(key.amount(E, t.i)))), affine(rx.nu.map((t) => [key.eta(nodeOf(t), t.i), -t.nu]))],
+      ...base, law: butlerVolmerDrawn, affinity: { input: free.length, sign: 1 },
+      params: [rx.k0, rx.alpha, free.length, ...exps, ...free.map((t) => t.nu), ...free.map((t) => elec.D[t.i]), ...free.map((t) => layerIons.indexOf(t.i)),
+        layerIons.length, A, ...layerIons.map((j) => elec.cRef[j]), ...layerIons.map((j) => spec.species[j].z)],
+      inputs: [...free.map(zetaAtPlane), affinity, affine([[P, 1], [key.phi(E), -1]]), ...layerIons.map(zetaAtEdge)],
     });
   });
   const { name, structure, planes, gaps } = face;
-  return { id: `face:${f}`, unknowns, channels, stores, holds: [], ties: [], ...(layers.length && { layers }), face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
+  return { id: `face:${f}`, unknowns, channels, stores, holds: [], ties: [], ...(layers.length && { layers }), ...(adsorbates.length && { adsorbates }), face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
 }
 
 // A contact: its outside phase's levels, a rigid ladder slid by the terminal voltage. Each
