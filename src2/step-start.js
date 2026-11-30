@@ -16,7 +16,9 @@
 // Gauss's round-off: Pt at σ = 1e12 and 1e15, and every jump on a 100 µm cell, were refused.) A
 // conductor whose contact isn't held at a voltage (driven by a current or behind a resistance), or
 // that has no contact, keeps its level. A state (a gate's fraction) keeps its amount: a gate
-// doesn't jump.
+// doesn't jump. A closed charge cluster of a strictly neutral device (Gauss rows joined by face
+// charge channels, no bulk displacement, no terminal, every store's amount kept) has one Gauss row
+// redundant: current continuity, Σ z·F over its balance rows, takes its place.
 import { evaluate } from './assemble.js';
 import { affineChange } from './storage.js';
 import { compileOperator } from './operator.js';
@@ -126,6 +128,47 @@ export function projectStart(model, x, newton, before, changes) {
       for (const s of f.slots) { if (L.block[ts] < 0 || L.block[s] < 0) continue; const lo = Math.min(L.block[ts], L.block[s]), hi = Math.max(L.block[ts], L.block[s]); for (let b = lo; b < hi; b++) merge[b] = 1; }
     }
   });
+  // A closed charge cluster: Gauss rows joined by charge channels (displacements, a membrane, a
+  // diffuse layer) that no terminal reads or holds, a strictly neutral (ε = 0) node alone or a face
+  // between two such sides. Its total charge is its stores', which kept amounts already fix, so
+  // the sum of its Gauss rows is redundant, and nothing there sets the current through it (φ̂ + λ
+  // with every η_i + z_i·λ on an ε = 0 node changed no row of the projection: every jump on an
+  // ε = 0 device, "singular Schur complement"). The constraint behind that charge, current
+  // continuity, Σ z·F over the balance rows whose stores book charge in the cluster (the DAE's
+  // index-2 part), takes one of its Gauss rows' place.
+  const cont = new Map(), Crows = [];
+  {
+    const parent = new Map(), find = (x) => { while (parent.get(x) !== x) x = parent.get(x); return x; };
+    const open = new Set();
+    for (let g = 0; g < L.n; g++) if (L.rowKind[g] === 'gauss' && keep[g]) parent.set(g, g);
+    for (const c of L.channels) {
+      if (c.carries !== 'charge' || !c.law) continue;
+      const rows = Array.from(c.rows).filter((r) => parent.has(r));
+      // (a bulk displacement, over segments, is a field: a resolved electrolyte's Gauss rows aren't
+      // redundant, its charge free to move to its edges)
+      if (c.readback.length || rows.length !== c.rows.length || c.support.length) { for (const r of rows) open.add(r); continue; }
+      for (let k = 1; k < rows.length; k++) parent.set(find(rows[k]), find(rows[0]));
+    }
+    // (a store whose amount the projection doesn't keep, a plate's, a held box's, a conductor's face
+    // charge set by its level, frees its cluster's charge)
+    const kept = new Set(Drows.map((d) => d.row).flatMap((row) => lists[id[row]]));
+    for (const st of L.stores) if (parent.has(st.gauss) && (st.terminal >= 0 || st.straddles || !(st.row >= 0 && st.row < L.n && kept.has(st.row)))) open.add(st.gauss);
+    const closedRoot = new Map(); // root → { gauss rows, open }
+    for (const g of parent.keys()) { const r = find(g); if (!closedRoot.has(r)) closedRoot.set(r, { rows: [], open: false }); const e = closedRoot.get(r); e.rows.push(g); if (open.has(g)) e.open = true; }
+    for (const { rows: gs, open: isOpen } of closedRoot.values()) {
+      if (isOpen) continue;
+      const inCluster = new Set(gs), weights = new Map();
+      for (const st of L.stores) {
+        if (st.of !== 'species' || st.charge === 0 || !inCluster.has(st.gauss) || !(st.row >= 0 && st.row < L.n) || keep[st.row]) continue;
+        weights.set(st.row, L.gauge[st.row]);
+      }
+      if (!weights.size) continue;
+      const g = gs[gs.length - 1];
+      keep[g] = 0;
+      Crows.push({ g, rows: [...weights.keys()] });
+      for (const [r, z] of weights) cont.set(r, [g, z]);
+    }
+  }
   const sizes = [];
   for (let b = 0, n = 0; b < L.sizes.length; b++) {
     n += L.sizes[b];
@@ -138,11 +181,13 @@ export function projectStart(model, x, newton, before, changes) {
     if (foldJ.has(j)) continue;
     const stencil = L.stencils.J[j], { slots, weights } = stencil.scatter;
     const isLink = L.stencils.srcJ[j] < 0 && stencil.form.slots.length === 1 && links.has(stencil.form.slots[0]);
-    const rows = [], w = [];
+    const onto = new Map();
     for (let k = 0; k < slots.length; k++) {
       const row = slots[k];
-      if (keep[row] || (isLink && owner[row] < 0)) { rows.push(row); w.push(weights[k]); }
+      if (keep[row] || (isLink && owner[row] < 0)) onto.set(row, (onto.get(row) ?? 0) + weights[k]);
+      else if (cont.has(row)) { const [g, z] = cont.get(row); onto.set(g, (onto.get(g) ?? 0) + z * weights[k]); }
     }
+    const rows = [...onto.keys()], w = rows.map((r) => onto.get(r));
     if (rows.length) {
       J.push({ form: stencil.form, scatter: form(rows, w) });
       indices.push(j);
@@ -171,6 +216,14 @@ export function projectStart(model, x, newton, before, changes) {
           scale[r] += Math.abs(c.nu[k] * rate);
         }
       }
+      for (const { g, rows } of Crows) {
+        for (const r of rows) {
+          const z = L.gauge[r];
+          F[g] += z * ws.F[r];
+          scale[g] += Math.abs(z) * ws.scale[r];
+          sensitivity[g] += Math.abs(z) * ws.rowJ[r];
+        }
+      }
       for (const { row, level } of Prows) {
         F[row] = (u[row] - level) + uLo[row];
         scale[row] = Math.abs(level) + 1;
@@ -185,8 +238,10 @@ export function projectStart(model, x, newton, before, changes) {
         scale[ts] = Math.abs(target) + Math.abs(ws.S[ts]);
         sensitivity[ts] = Math.abs(ws.S[ts]);
       }
+      // (a diffuse layer's surface excess may be negative, a depleted ion's: the inventory's
+      // round-off scale is its stores' magnitudes)
       for (const { row, stores, targets, target } of Drows) {
-        scale[row] = target;
+        scale[row] = Math.abs(target);
         for (let k = 0; k < stores.length; k++) {
           const amount = ws.amount[stores[k].index];
           F[row] += before ? increment[stores[k].index] : amount - targets[k];
@@ -202,8 +257,8 @@ export function projectStart(model, x, newton, before, changes) {
     },
     check() {
       if (!before) return null;
-      for (const { row, target } of Drows) {
-        if (Math.abs(F[row]) > 128 * Number.EPSILON * target + Number.MIN_VALUE) {
+      for (const { row } of Drows) {
+        if (Math.abs(F[row]) > 128 * Number.EPSILON * scale[row] + Number.MIN_VALUE) {
           return `the jump changes the independent inventory at ${L.keys[row]}`;
         }
       }

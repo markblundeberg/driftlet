@@ -19,7 +19,8 @@
 // a side's completed balance, ties.js) or 'step' (a shared tie at a stepped state: the accepted
 // step's reading, its balance with the step's storage change, as the terminal currents are); or
 // a gate, { face, name, kind: 'gate', gate (its name), value (its fraction), by: 'state' }; or a
-// plane beside a diffuse layer, { face, name, kind: 'plane', plane (its side), value (its φ, V), by: 'unknown' }.
+// plane beside a diffuse layer or an inner one, { face, name, kind: 'plane', plane (its name), value (its φ, V),
+// by: 'unknown' }; or an adsorbate, { face, name, kind: 'adsorbate', plane, species, theta, mu (J/mol), by: 'unknown' }.
 // electrodes, each conductor's face: { face, name, charge (the metal's, C/m²), edgeCell (m), debye
 // (the local Debye length at the electrolyte's edge node, from its stored concentrations, m),
 // resolution: edgeCell/debye }. A charged face's reaction current goes as a Frumkin factor of its
@@ -39,7 +40,7 @@ export function solution(model, state) {
   const phi = new Array(grid.nNodes).fill(NaN);
   const mu = Object.fromEntries(species.map((sp) => [sp.name, new Array(grid.nNodes).fill(NaN)]));
   // (a face's own plane, beside a diffuse layer, is no node's φ: it's reported with the face)
-  const planes = new Set(L.faces.flatMap((fc) => fc.unknowns.filter((e) => e.kind === 'phi' && e.tie === undefined).map((e) => e.slot)));
+  const planes = new Set(L.faces.flatMap((fc) => fc.unknowns.filter((e) => (e.kind === 'phi' || e.kind === 'level') && e.tie === undefined).map((e) => e.slot)));
   for (let s = 0; s < L.n; s++) {
     const g = L.node[s];
     if (planes.has(s)) continue;
@@ -89,6 +90,13 @@ export function solution(model, state) {
   let j = 0;
   const faces = [];
   for (const fc of L.faces) for (const e of fc.unknowns) {
+    if (e.kind === 'level' && e.tie === undefined) {
+      // an adsorbate on an inner plane: its coverage θ (its store's amount over its sites) and μ̄ (J/mol)
+      const st = L.stores.find((q) => q.row === e.slot);
+      faces.push({ face: fc.index, name: fc.name, kind: 'adsorbate', plane: e.planes[0], species: species[e.species].name,
+        theta: ws.amount[st.index] / st.params[0], mu: (state.u[e.slot] + state.uLo[e.slot]) * model.RT, by: 'unknown' });
+      continue;
+    }
     if (e.kind === 'phi' && e.tie === undefined) {
       // a plane beside a diffuse layer: its φ (V)
       faces.push({ face: fc.index, name: fc.name, kind: 'plane', plane: e.planes[0], value: (state.u[e.slot] + state.uLo[e.slot]) * model.VT, by: 'unknown' });

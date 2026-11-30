@@ -87,6 +87,7 @@
 import { FARADAY, EPS0 } from './constants.js';
 import { sg, linear, massAction, srh, auger, ideal, constant, source, butlerVolmer, hhGate, gated } from './constitutive.js';
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
+import { coverageStore, adsorptionRate } from './adsorption.js';
 
 export const key = {
   phi: (g) => `phi@${g}`,
@@ -97,6 +98,8 @@ export const key = {
   terminalV: (side) => `V@${side}`,
   gate: (f, k) => `gate@${f}:${k}`,
   plane: (f, side) => `plane@${f}:${side}`,
+  inner: (f, side) => `inner@${f}:${side}`,
+  adsorbate: (f, side) => `ads@${f}:${side}`,
 };
 
 const affine = (terms, constant = 0, drive = [], refs = []) => ({ terms, constant, drive, refs });
@@ -210,16 +213,20 @@ function face(spec, f) {
   return { id: `face:${f}`, unknowns, channels, stores: [], holds: [], ties, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
 }
 
-// A capacitive face between two regions of ε > 0 (definition.js membraneFace): the membrane's
-// displacement D = C·(φ_L − φ_R + dipole) toward +x, a store channel from the left edge's Gauss row
-// to the right's (each side's countercharge in its resolved diffuse layer), and each species'
+// A capacitive face (definition.js membraneFace): each side's outer plane (its edge's φ̂, or beside a
+// strictly neutral side a diffuse layer's plane), then on a side that has one an inner plane (an
+// IHP: its gap C_i to the outer plane, its adsorbate's charge in its Gauss row); the membrane's
+// displacement D = C·(φ_L − φ_R + dipole) toward +x between the innermost planes, a store channel
+// from the left's Gauss row to the right's (each side's countercharge in its diffuse layer, the
+// adsorbate's and the layer's together), and each species'
 // link: an equilibrium link's tie as at a pinned face; a conductance's flux
 // G·RT/(z²F²)·(η_L − η_R) toward +x (the current G·(V_i,L − V_i,R)), dissipative; a permeability's
 // Scharfetter–Gummel flux with g = P, borrowing both edges' activities; a gated link's rate times
 // Π x^p. Each gate is a state of the face (its unknown in the face's block, kind 'state'): its
 // fraction x stored on its own row (measure 1), relaxed by a modulating channel at α(1 − x) − βx,
-// reading the gap's drop −D/C = φ_R − φ_L − dipole (design §7), bounds [0, 1]. Its unknowns: the
-// ties' multipliers and the gates.
+// reading the gap's drop −D/C = φ_R − φ_L − dipole (design §7), bounds [0, 1]. A link crosses
+// from outer plane to outer plane (its drop the inner gaps' too). Its unknowns: the ties'
+// multipliers, the gates, the planes and each adsorbate's level (its μ̄, kind 'level').
 function membraneFace(spec, f) {
   const { grid, faces, species, materials, regions, RT, VT } = spec, face = faces[f];
   const L = grid.regionEnd[f], R = grid.regionStart[f + 1], block = `f${f}`, mat = materials[regions[f].material];
@@ -228,7 +235,7 @@ function membraneFace(spec, f) {
   // the diffuse layer between them: its excesses Γ_i stores on the edge's balance rows (their charge
   // in its Gauss row), its displacement −q/F from the plane to the edge a store channel, one
   // isotherm (src2/diffuse.js; a0-face-design §1–§2)
-  const layers = [];
+  const layers = [], adsorbates = [];
   const planeOf = ['left', 'right'].map((side, k) => {
     const E = k === 0 ? L : R, d = face.diffuse[k];
     if (!d) return key.phi(E);
@@ -249,12 +256,37 @@ function membraneFace(spec, f) {
     layers.push({ face: f, side, iso, plane: P, edge: E, ions, epsr: d.epsr });
     return P;
   });
-  // the membrane (the gap between the two planes): D = C·(φ_L − φ_R + dipole) toward +x
-  channels.push({
-    id: `faceC@${f}`, carries: 'charge', secondLaw: 'store', nu: [[planeOf[0], -1], [planeOf[1], 1]], support: [],
-    law: linear, params: [(face.C * RT) / (FARADAY * FARADAY)], inputs: [affine([[planeOf[0], 1], [planeOf[1], -1]], face.dipole / VT)],
+  // each side's inner plane (an IHP), between its outer plane and the membrane: a φ̂ of its own, its
+  // gap C to the outer plane a store channel, and its adsorbate: a level of its own species (kind
+  // 'level' on the face, its balance row), its amount Γ_s·θ(ζ) a store booked in the inner plane's
+  // Gauss row, exchanging with the species at the outer plane by a dissipative channel (adsorption.js)
+  const innerOf = ['left', 'right'].map((side, k) => {
+    const a = face.inner?.[k];
+    if (!a) return planeOf[k];
+    const E = k === 0 ? L : R, m = materials[regions[f + k].material], O = planeOf[k], Q = key.inner(f, side), i = a.species, z = species[i].z;
+    unknowns.push({ key: Q, block, kind: 'phi', node: E, gauge: 1 });
+    list.push({ key: Q, kind: 'phi', planes: [`${side}-inner`], secondLaw: 'store' });
+    channels.push({ id: `innerC@${f}:${side}`, carries: 'charge', secondLaw: 'store', nu: [[Q, -1], [O, 1]], support: [],
+      law: linear, params: [(a.C * RT) / (FARADAY * FARADAY)], inputs: [affine([[Q, 1], [O, -1]])] });
+    const A = key.adsorbate(f, side);
+    unknowns.push({ key: A, block, kind: 'level', species: i, node: E, gauge: z, chem: i });
+    list.push({ key: A, kind: 'level', species: i, planes: [`${side}-inner`], secondLaw: 'store' });
+    const zetaAds = affine([[A, 1], ...(z !== 0 ? [[Q, -z]] : [])], -a.mu0 / RT, [], [[i, -1]]);
+    stores.push({ id: `ads@${f}:${side}`, of: 'species', row: A, ...(z !== 0 && { gauss: Q }), box: E, measure: 1, law: coverageStore, params: [a.sites, a.g],
+      seed: a.sites * a.theta0, inputs: [zetaAds] });
+    // the species at the outer plane: its ζ there (η at the edge, flat across the diffuse layer, less zφ̂ of the plane)
+    const zetaOut = affine([[key.eta(E, i), 1], ...(z !== 0 ? [[O, -z]] : [])], -m.mu0[i] / RT, [], [[i, -1]]);
+    channels.push({ id: `adsorb@${f}:${side}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(E, i), -1], [A, 1]], support: [],
+      law: adsorptionRate, params: [a.k, a.g], inputs: [zetaOut, zetaAds, affine([[key.eta(E, i), 1], [A, -1]])] });
+    adsorbates.push({ face: f, side, species: i, key: A, plane: Q });
+    return Q;
   });
-  const drop = affine([[planeOf[1], 1], [planeOf[0], -1]], -face.dipole / VT);
+  // the membrane (the gap between the two innermost planes): D = C·(φ_L − φ_R + dipole) toward +x
+  channels.push({
+    id: `faceC@${f}`, carries: 'charge', secondLaw: 'store', nu: [[innerOf[0], -1], [innerOf[1], 1]], support: [],
+    law: linear, params: [(face.C * RT) / (FARADAY * FARADAY)], inputs: [affine([[innerOf[0], 1], [innerOf[1], -1]], face.dipole / VT)],
+  });
+  const drop = affine([[innerOf[1], 1], [innerOf[0], -1]], -face.dipole / VT);
   face.gates.forEach((g, k) => {
     const x = key.gate(f, k);
     unknowns.push({ key: x, block, kind: 'state', gauge: 0 });
@@ -297,7 +329,7 @@ function membraneFace(spec, f) {
       ...gatedBy(link, sg, [link.P * mat.cRef[i]], [zL, zR, affine(e), merged(d)]) });
   });
   const { name, structure, planes, gaps } = face;
-  return { id: `face:${f}`, unknowns, channels, stores, holds: [], ties, layers, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
+  return { id: `face:${f}`, unknowns, channels, stores, holds: [], ties, layers, adsorbates, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
 }
 
 // an input's terms merged by key (a key named twice summed; zero weights dropped), refs summed by species
