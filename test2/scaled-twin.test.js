@@ -37,6 +37,7 @@ test('steady\'s cut identity reads a cut\'s conductance in its flux\'s units: ne
       assert.ok(r0.ok, r0.reason);
       const n1 = newton(m, r0.state, { V: { left: 0.1, right: 0 } });
       assert.ok(!n1.ok && /isn't one flux/.test(n1.reason), `B ${B}, a ${a}: newton ${n1.ok ? `certified the well at ${solution(m, n1.state).mu['X+'][mid] / F} V` : n1.reason}`);
+      assert.match(n1.reason, /mol\/s at its best-resolved cut/, 'a total, named as one through a cross-section');
       const s1 = solve(m, r0.state, { V: { left: 0.1, right: 0 } });
       assert.ok(s1.ok && Math.abs(solution(m, s1.state).mu['X+'][mid] / F - 0.1) < 1e-6, `B ${B}, a ${a}: solve`);
     }

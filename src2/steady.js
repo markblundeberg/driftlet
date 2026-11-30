@@ -399,7 +399,7 @@ function kirchhoff(model, u, ws, delta, opts) {
   let sum = 0, size = 0, floor = 0;
   for (let t = 0; t < I.length; t++) { sum += I[t]; size += Math.abs(I[t]); floor += Math.abs(dI[t]); }
   if (Math.abs(sum) <= opts.kirchhoffTol * size + 10 * floor) return null;
-  return `Kirchhoff fails at the converged rows: the terminal currents ${Array.from(I, (v) => v.toExponential(4)).join(', ')} A/m² add to ${sum.toExponential(3)}. ` +
+  return `Kirchhoff fails at the converged rows: the terminal currents ${Array.from(I, (v) => v.toExponential(4)).join(', ')} ${U(model).current} add to ${sum.toExponential(3)}. ` +
     'A part of the device whose level only weak leaks set (an island) is beyond what each row\'s test can see, and beyond the slice';
 }
 
@@ -419,6 +419,8 @@ function drift(c, ws, delta) {
   return Math.abs(d) + 4 * Number.EPSILON * size;
 }
 const rateOf = (c, u, ws) => (c.slot >= 0 ? u[c.slot] : ws.rate[c.index]);
+// the units a refusal names: densities planar, totals through a cross-section (definition.js geometry)
+const U = (model) => (model.spec.geometry && model.spec.geometry.type !== 'planar' ? { flux: 'mol/s', current: 'A' } : { flux: 'mol/(m²·s)', current: 'A/m²' });
 
 // A channel's rate is known no better than a level change of atolRT across it moves it (the unit
 // Newton's row test admits, in thermal units of each row's sensitivity): its conductance to the
@@ -449,7 +451,7 @@ function stretchBalance(model, u, ws, delta, opts) {
   }
   for (let s = 0; s < ns; s++) {
     if (!(Math.abs(sum[s]) <= opts.kirchhoffTol * size[s] + 10 * floor[s])) {
-      return `the stretch of ${L.keys[D.stretches.lists[s][0]]} doesn't balance at the converged rows: its reactions and exchanges add to ${sum[s].toExponential(3)} of ${size[s].toExponential(3)} mol/(m²·s). ` +
+      return `the stretch of ${L.keys[D.stretches.lists[s][0]]} doesn't balance at the converged rows: its reactions and exchanges add to ${sum[s].toExponential(3)} of ${size[s].toExponential(3)} ${U(model).flux}. ` +
         'A mode too slow for each row\'s test to see (a reaction too slow to resolve, a part only leaks reach)';
     }
   }
@@ -512,7 +514,7 @@ function cuts(model, u, ws, delta, opts) {
     let best = 0;
     for (let k = 1; k < m; k++) if (res(k) < res(best)) best = k;
     if (!Number.isFinite(res(best))) continue;
-    const fail = (what) => `the flux of ${L.keys[chain.rows[0]]}'s stretch isn't one flux at the converged rows: ${N[best].toExponential(3)} mol/(m²·s) at its best-resolved cut, ${what}. ` +
+    const fail = (what) => `the flux of ${L.keys[chain.rows[0]]}'s stretch isn't one flux at the converged rows: ${N[best].toExponential(3)} ${U(model).flux} at its best-resolved cut, ${what}. ` +
       'A part of the device only leaks reach (an island, a dead end behind a barrier) sits wherever the start left it; solving it is not in the slice';
     for (let k = 0; k < m; k++) {
       if (k === best) continue;
@@ -546,7 +548,7 @@ function groupBalance(model, u, ws, delta, opts, drive) {
       if (!(Math.abs(sum) <= opts.kirchhoffTol * size + 10 * floor)) {
         const c = group.members[0].channel;
         const what = group.key.startsWith('reaction') ? 'the reaction' : group.key.startsWith('exchange') ? 'the supply' : 'the process';
-        return `${what} of ${c.record} › ${c.id} (with its ${group.members.length - 1} like it) doesn't come to rest at the converged rows: a combination only it changes moves at ${sum.toExponential(3)} of ${size.toExponential(3)} mol/(m²·s). ` +
+        return `${what} of ${c.record} › ${c.id} (with its ${group.members.length - 1} like it) doesn't come to rest at the converged rows: a combination only it changes moves at ${sum.toExponential(3)} of ${size.toExponential(3)} ${U(model).flux}. ` +
           'A mode too slow for each row\'s test to see (a reaction too slow to resolve, a part only leaks reach)';
       }
     }
@@ -646,7 +648,7 @@ function slowGroups(model, u, ws, delta, opts, drive) {
         acc.set(q, a);
       }
     }
-    const fail = (sum, size, names) => `the slow processes (${names.join('; ')}) don't come to rest together at the converged rows: a combination the faster ones conserve moves at ${sum.toExponential(3)} of ${size.toExponential(3)} mol/(m²·s). ` +
+    const fail = (sum, size, names) => `the slow processes (${names.join('; ')}) don't come to rest together at the converged rows: a combination the faster ones conserve moves at ${sum.toExponential(3)} of ${size.toExponential(3)} ${U(model).flux}. ` +
       'A mode too slow for each row\'s test to see (reactions too slow to resolve beside a fast one)';
     for (const [q, [sum, size, floor]] of acc) {
       if (size > 0 && !(Math.abs(sum) <= opts.kirchhoffTol * size + 10 * floor)) {
@@ -962,7 +964,7 @@ export function bounded(model, result, controls, options = {}) {
 function noSteadyState(model, drive, Vhat) {
   for (const [j, list] of drive.prescribed.entries()) {
     const rate = list.reduce((a, [t, w]) => a + w * Vhat[t], 0);
-    if (rate !== 0) return `the held current${list.length > 1 ? 's' : ''} at ${list.map(([t]) => model.terminals[t].name).join(' and ')} change${list.length > 1 ? '' : 's'} a conserved amount (combination ${j}) at ${(rate * FARADAY).toExponential(3)} A/m² of charge: there is no steady state (advance it)`;
+    if (rate !== 0) return `the held current${list.length > 1 ? 's' : ''} at ${list.map(([t]) => model.terminals[t].name).join(' and ')} change${list.length > 1 ? '' : 's'} a conserved amount (combination ${j}) at ${(rate * FARADAY).toExponential(3)} ${U(model).current} of charge: there is no steady state (advance it)`;
   }
   return null;
 }

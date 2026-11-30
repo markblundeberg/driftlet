@@ -30,6 +30,10 @@ export function closedClusters(L, { eligible, frees, counts }) {
   const open = new Set();
   for (let g = 0; g < L.n; g++) if (L.rowKind[g] === 'gauss' && eligible(g)) parent.set(g, g);
   for (const c of L.channels) {
+    // (a charge channel with a slot and no law, a pinned face's kept displacement D, is skipped: it
+    // would join its Gauss rows like any other. No built-in device reaches it, beside an ε = 0 side
+    // a pinned face is refused at definition, in either tie mode; a records-level extension would.
+    // The 2C review's finding 9.)
     if (c.carries !== 'charge' || !c.law) continue;
     const rows = Array.from(c.rows).filter((r) => parent.has(r));
     if (c.readback.length || rows.length !== c.rows.length || c.support.length) { for (const r of rows) open.add(r); continue; }
