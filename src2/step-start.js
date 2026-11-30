@@ -7,7 +7,8 @@
 // terminal driven by a current or through a resistance keeps its storage (its supplies' and its
 // charge), the cold start's at t0, the sample's before a jump: it passes no impulse (behind a
 // conductor its row is the current through the metal instead, the metal's charge its face node's).
-// A compartment whose only stores are a conductor's face charges is set by its level, not its
+// A cold start may pin current-held terminals' V̂ (pins: Map terminal → V̂): advance's prepared start,
+// a c0 profile at a held current, each at the device's rest V. A compartment whose only stores are a conductor's face charges is set by its level, not its
 // amount: the electrolyte behind it would float. At a jump it moves rigidly with the contact that
 // holds the conductor (its ohmic drop, so its current, carries across): the metal's RC (~1e-14 s for
 // 1 µm of Pt on 0.28 F/m²) is booked as an impulse, its face's charge change, as 1.x books an ideal
@@ -83,7 +84,7 @@ export function chargelessTerminal(model, t) {
   return boxes.length > 0 && boxes.every((rb) => { if (rb.node < 0) return false; const m = materials[regions[grid.nodeRegion[rb.node]].material]; return m.epsr === 0 && !m.conductor; });
 }
 
-export function projectStart(model, x, newton, before, changes) {
+export function projectStart(model, x, newton, before, changes, pins = null) {
   const L = model.layout, D = model.facts, acc = new Float64Array(2);
   if (before) {
     x.u.set(before.u);
@@ -166,6 +167,14 @@ export function projectStart(model, x, newton, before, changes) {
   // step of a lone wire was refused, "singular Schur complement")
   terminalSlot.forEach((ts, t) => {
     if (ts < 0 || unfold[t]) return;
+    // (pins: a cold start's current-held terminal at a given V̂, the rest state's, advance.js: its
+    // storage is then what the Gauss rows make of the seeds there, not the cold guess's)
+    if (pins?.has(t)) {
+      keep[ts] = 0;
+      Prows.push({ row: ts, level: pins.get(t) });
+      terms.push({ stencil: { scatter: form([ts], [1]), form: form([ts], [1]) }, unit: true });
+      return;
+    }
     const stencils = [];
     L.stencils.M.forEach((st, j) => { if (st.scatter.slots.length === 1 && st.scatter.slots[0] === ts) stencils.push(j); });
     const rows = new Map([...L.readbacks.filter((rb) => rb.kind === 'supply' && rb.terminal === t).map((rb) => [rb.index, rb.gauge]), ...L.terminalFold[t]]);
