@@ -717,6 +717,19 @@ one when this list is worth it.
   high-injection Auger slab takes 7076 steps, 1627 rejected, for its first picosecond (its
   dielectric relaxation ~1e-15 s). Its error measure, not the laws: the tests use fixed steps.
 
+- **src2 branch and stability: the HH axon's Hopf on resolved grids.** Once the diffuse layers are
+  resolved (0.05 nm cells and finer), stability's bar on the leading pair is 0.3–4.6 s⁻¹. That bar
+  is the entries' rounding bound, which grows with the grid, against Re λ moving 20 s⁻¹ per
+  µA/cm². Branch's marks near the Hopf are then undecided, and the trace reports a mismatch (ok
+  false) instead of the Hopf (test2/axon.test.js uses stability's crossing instead). The values
+  agree with 1.26 to 1e-7, so the bar is far wider than the error. The contour count can't
+  separate the resolved axon's pencil from zero at DC, so its rest is undecided there (certified
+  stable on 20 nm cells, at contourBudget 16384).
+- **src2 advance: a held current with gates at a tight stepTol.** The axon held at a current has
+  its steps refused at stepTol ≤ 1e-12, Newton over 24 iterations on the m gate's row. It runs
+  at the default. The harness's decay-vs-advance check is skipped there; held at a voltage it
+  passes at 1e-13.
+
 ### The shape: simpler and harder to break
 
 The API list below is the easy half. The other half is internal: 2.0 is the time to reshape the code
