@@ -122,7 +122,7 @@ function modeChecks(model, state, terminal, checks, twin) {
   const lam = mode.lambda.re;
   // decay (or growth) under advance
   const L = model.layout, base = solution(model, state);
-  const stores = L.stores.filter((s) => s.row >= 0 && s.row < L.n);
+  const stores = L.stores.filter((s) => s.row >= 0 && s.row < L.n && s.of === 'species'); // (a gate's state stores no species)
   // The mode's amplitude in a state: its left vector y on the storage change, a = yᵀ(S − S₀)
   // (yᵀMx = 1, and y annihilates every other mode's Mx: stability.js's left). Without it, the
   // stored amounts projected on the mode's own δn, which lets neighbouring modes in (the forward

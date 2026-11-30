@@ -8,7 +8,8 @@
 // charge), the cold start's at t0, the sample's before a jump: it passes no impulse (behind a
 // conductor its row is the current through the metal instead, the metal's charge its face node's).
 // A compartment whose only stores are a conductor's face charges keeps its level, not its amount:
-// the electrolyte behind it would float.
+// the electrolyte behind it would float. A state (a gate's fraction) keeps its amount: a gate
+// doesn't jump.
 import { evaluate } from './assemble.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
@@ -27,14 +28,18 @@ export function projectStart(model, x, newton, before, changes) {
   }
   const increment = before && new Float64Array(L.stores.length);
   const plate = before && new Float64Array(D.nt);
-  const groups = D.compartments.lists.map(() => []);
-  for (const st of L.stores) if (st.row >= 0 && st.row < L.n) groups[D.compartments.id[st.row]].push(st);
+  // (a state's row, a gate's, is in no compartment: it is one of its own, keeping its amount, a
+  // gate's fraction, through the projection, as a closed compartment keeps its inventory)
+  const lists = [...D.compartments.lists], id = Int32Array.from(D.compartments.id);
+  for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'state') { id[r] = lists.length; lists.push([r]); }
+  const groups = lists.map(() => []);
+  for (const st of L.stores) if (st.row >= 0 && st.row < L.n) groups[id[st.row]].push(st);
   const keep = new Uint8Array(L.n).fill(1), owner = new Int32Array(L.n).fill(-1);
   const Drows = [], Prows = [], terms = [], merge = new Uint8Array(L.sizes.length);
   for (let j = 0; j < groups.length; j++) {
     const stores = groups[j];
     if (!stores.length) continue;
-    const rows = D.compartments.lists[j];
+    const rows = lists[j];
     for (const row of rows) if (row < L.n) keep[row] = 0;
     if (rows.some((row) => row >= L.n)) continue; // this compartment's level is held
     const row = rows[0];

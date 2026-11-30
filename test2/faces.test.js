@@ -130,6 +130,7 @@ test('layout refuses a face\'s list that isn\'t true of its unknowns, saying whi
 
 import * as P from '../src2/probe.js';
 import * as dual from '../src2/dual.js';
+import { linear } from '../src2/constitutive.js';
 const withChannel = (id, edit) => (recs) => recs.map((r) => ({ ...r, channels: r.channels.map((c) => (c.id === id ? edit(c) : c)) }));
 const counts = (k) => Object.fromEntries(Object.entries(k).map(([name, v]) => [name, v.channels]));
 const clean = (k, what) => { for (const [name, v] of Object.entries(k)) assert.deepEqual(v.violations, [], `${what}: ${name}`); };
@@ -158,7 +159,12 @@ test('second-law kinds: an undeclared or contradicted kind is refused at compile
   refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'driven' })), /sg@3:0: a driven channel names what does its work/);
   refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'store' })), /sg@3:0: a 'store' channel is a charge channel with a law/);
   refused(withChannel('disp@3', (c) => ({ ...c, secondLaw: 'dissipative' })), /disp@3: a dissipative channel is a species channel with a law/);
-  refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'modulating', bounds: [-1, 1] })), /sg@3:0: a modulating channel \(a gate\) has no affinity/);
+  refused(withChannel('sg@3:0', (c) => ({ ...c, secondLaw: 'modulating', bounds: [-1, 1] })), /sg@3:0: a modulating channel is a state's channel \(a gate's\) with a law/);
+  // a gate (a state's channel) whose law claims an affinity, or relaxes two states, or has no bounds
+  const gateWith = (edit) => (recs) => gate(0)(recs).map((r) => (r.id === 'gate' ? { ...r, channels: r.channels.map(edit) } : r));
+  refused(gateWith((c) => ({ ...c, law: { ...c.law, affinity: { input: 0, sign: -1 } } })), /gate › theta: a modulating channel \(a gate\) has no affinity/);
+  refused(gateWith(({ bounds, ...c }) => c), /gate › theta: a modulating channel's bounds are \[lo, hi\]/);
+  refused(gateWith((c) => ({ ...c, carries: 'species' })), /gate › theta: endpoint theta@3 is not a balance row/);
 });
 
 // a nonlocal displacement, D = p·(φ̂_L − φ̂_R) + q·(φ̂_L − φ̂_{L−1}): gauge-invariant and of no
@@ -170,12 +176,15 @@ const lopsided = { name: 'lopsided', arity: 2, scratch: 1,
 const leaky = { name: 'leaky', arity: 2, scratch: 2,
   value(p, x, slope) { const e = p[0] * Math.exp(x[0]), f = 1 + 0.1 * x[1]; slope[0] = e * f; slope[1] = 0.1 * e; return e * f; },
   dual(p, X, out, t) { dual.exp(t[0], X[0]); dual.scale(t[0], t[0], p[0]); dual.scale(t[1], X[1], 0.1); t[1][0] += 1; return dual.multiply(out, t[0], t[1]); } };
-// a gate's relaxation r = k·(θ∞ − θ) on one level, bounds [−1, 1]
+// a gate's relaxation r = k·(θ∞ − θ) on a state of its own (kind 'state', its fraction stored on its
+// row), bounds [−1, 1]
 const relax = (target) => ({ name: 'relax', arity: 1, scratch: 0,
   value(p, x, slope) { slope[0] = -p[0]; return p[0] * (target - x[0]); },
   dual(p, X, out) { dual.scale(out, X[0], -p[0]); out[0] += p[0] * target; return out; } });
-const gate = (target, k = 1) => (recs) => [...recs, { id: 'gate', unknowns: [], stores: [], holds: [], ties: [], channels: [
-  { id: 'theta', carries: 'species', secondLaw: 'modulating', bounds: [-1, 1], nu: [['eta@3:0', 1]], law: relax(target), params: [k], inputs: [{ terms: [['eta@3:0', 1]] }] }] }];
+const gate = (target, k = 1) => (recs) => [...recs, { id: 'gate', holds: [], ties: [],
+  unknowns: [{ key: 'theta@3', block: 'n3', kind: 'state', gauge: 0 }],
+  stores: [{ id: 'theta@3', of: 'state', row: 'theta@3', box: 3, measure: 1, law: linear, params: [1], inputs: [{ terms: [['theta@3', 1]] }], seed: NaN }],
+  channels: [{ id: 'theta', carries: 'state', secondLaw: 'modulating', bounds: [-1, 1], nu: [['theta@3', 1]], law: relax(target), params: [k], inputs: [{ terms: [['theta@3', 1]] }] }] }];
 
 test('second-law kinds: each check fails on a planted mis-declaration', () => {
   const kinds = (m) => P.byKind(m, { samples: 2 });

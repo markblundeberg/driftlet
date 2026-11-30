@@ -171,6 +171,20 @@ mass-action reactions) need nothing more. Each node keeps its own trap total, a 
 of its own. A jump's projection keeps that amount: compile marks a store as straddling two nodes
 only as its record declares it (a conductor's surface charge), not as shared ties merge the slots.
 
+### Membranes and gates on the slice
+
+A capacitive face between two regions of ε > 0, 1.x's `{ phi: { type: 'capacitive', C } }`, is a
+membrane: k = 2, its planes the two edge nodes, its middle gap C with the face's dipole. Its
+displacement D = C·(φ_L − φ_R + dipole) is a store channel between the edges' Gauss rows, and each
+side's countercharge sits in its resolved diffuse layer, in series with C. Its links are
+'equilibrium' ties, conductances G (the current G·(V_i,L − V_i,R)) or GHK permeabilities P (SG
+across the face with D/h → P), each optionally gated. A gate is a state of its face: an unknown
+of kind `state`, with a row of its own (a rate row with storage, conserving nothing and holding no
+charge) and its fraction stored there. A modulating channel relaxes it at α(V)(1 − x) − β(V)x,
+with V the gap's drop −D/C (a0-face-design §7), and a gated link's law is its base law times
+Π x^p. The cold start puts a gate at α/(α + β) of the starting drop. A jump's projection keeps its
+fraction. The ε = 0 version (1.x's countercharge in the edge cells) is refused, for 2B.
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.

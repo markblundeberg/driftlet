@@ -11,7 +11,10 @@
 // c0 (mol/m³) and grid options; faces between regions (interfaces: an array by position, or an
 // object keyed 'A|B' by the two regions' names, read left to right; each face's normalised name
 // is that key) with the default links ('equilibrium' or
-// 'blocked' per species, φ 'pinned' with a dipole or step); contacts, each species 'equilibrium'
+// 'blocked' per species, φ 'pinned' with a dipole or step), or capacitive between two regions of
+// ε > 0 (a membrane: { phi: { type: 'capacitive', C } }, its links 'equilibrium', 'blocked',
+// conductances { G } or GHK permeabilities { P }, each optionally gated by the face's gates,
+// 1.x's NeuroML rates reading the gap's drop); contacts, each species 'equilibrium'
 // or 'blocked', φ 'bulk', 'neutral', 'pinned' or capacitive (with zeroCharge), each driven at a
 // constant voltage V, by a constant current I (A/m², into the device) or by a source V behind a
 // series resistance R (Ω·m²), at most one by a current; bulk reactions among the species:
@@ -197,6 +200,97 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'conductor', metal, C, zeroCharge, planes, gaps, dipole: NaN, links, reactions };
 }
 
+// A capacitive face between two regions of ε > 0 (1.x's { phi: { type: 'capacitive', C } }): a
+// membrane, or a Helmholtz layer between two phases. k = 2 (design §1): its planes are the two edge
+// nodes, the middle gap holds C with the face's dipole (D = −C·(Δφ − dipole) toward +x, Δφ = φ_R −
+// φ_L), the outer gaps thin; each side's countercharge sits in its resolved diffuse layer. Its
+// species links: 'equilibrium' (a tie), 'blocked', { type: 'conductance', G } (S/m²: the current
+// G·(V_i,L − V_i,R) toward +x, V_i = μ̄_i/(z_i F)) or { type: 'permeability', P } (m/s: GHK,
+// Scharfetter–Gummel across the face with D/h → P, on two sides of one cRef), each optionally gated
+// (gates, parsed by gatesOf). The alignment as a pinned face's (dipole or step; none between two
+// regions of one material).
+function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex) {
+  fields(idef, path, ['phi', 'dipole', 'step', 'species', 'gates'], ['sheetCharge', 'reactions', 'diffuse', 'surface', 'zeroCharge', 'planes', 'gaps']);
+  fields(idef.phi, `${path}.phi`, ['type', 'C']);
+  const C = positive(idef.phi.C, `${path}.phi.C (F/m²)`);
+  need(idef.dipole === undefined || idef.step === undefined, `${path}: give exactly one alignment, got dipole and step`);
+  need(idef.dipole !== undefined || idef.step !== undefined || regions[f].material === regions[f + 1].material,
+    `${path}: an interface between different materials needs an alignment ({ dipole } or { step: { species, value } }); there is no default`);
+  let dipole = 0;
+  if (idef.dipole !== undefined) dipole = finite(idef.dipole, `${path}.dipole`);
+  else if (idef.step !== undefined) {
+    const st = idef.step;
+    need(isObject(st), `${path}.step must be { species, value }`);
+    fields(st, `${path}.step`, ['species', 'value']);
+    need(speciesIndex.has(st.species), `${path}.step.species: unknown species ${shown(st.species)}`);
+    const i = speciesIndex.get(st.species), z = species[i].z;
+    need(z !== 0, `${path}.step.species: '${st.species}' is neutral; alignment needs a charged species`);
+    need(matL.present[i] && matR.present[i], `${path}.step.species: '${st.species}' must be present on both sides`);
+    dipole = (finite(st.value, `${path}.step.value`) - (matR.mu0[i] - matL.mu0[i])) / (z * FARADAY);
+  }
+  const gates = gatesOf(idef.gates, `${path}.gates`);
+  const moves = (mat, i) => mat.D[i] > 0;
+  const links = species.map((_, i) => (matL.present[i] && matR.present[i] && (moves(matL, i) || moves(matR, i)) ? 'equilibrium' : 'blocked'));
+  if (idef.species !== undefined) {
+    need(isObject(idef.species), `${path}.species must map species names to links`);
+    for (const [sname, raw] of Object.entries(idef.species)) {
+      const lpath = `${path}.species.${sname}`;
+      need(speciesIndex.has(sname), `${lpath}: unknown species '${sname}'`);
+      const i = speciesIndex.get(sname), type = typeof raw === 'string' ? raw : isObject(raw) ? raw.type : undefined;
+      need(['equilibrium', 'blocked', 'conductance', 'permeability'].includes(type), `${lpath}: a link is 'equilibrium', 'blocked', { type: 'conductance', G } or { type: 'permeability', P }`);
+      if (type === 'blocked') { links[i] = 'blocked'; continue; }
+      need(matL.present[i] && matR.present[i], `${lpath}: '${sname}' must be present on both sides`);
+      if (type === 'equilibrium') {
+        need(typeof raw === 'string' || Object.keys(raw).length === 1, `${lpath}: an equilibrium link takes no parameters`);
+        links[i] = 'equilibrium';
+        continue;
+      }
+      need(species[i].z !== 0 || type === 'permeability', `${lpath}: a conductance carries charge; '${sname}' is neutral (give it a permeability)`);
+      fields(raw, lpath, type === 'conductance' ? ['type', 'G', 'gates'] : ['type', 'P', 'gates']);
+      if (type === 'permeability') need(matL.cRef[i] === matR.cRef[i], `${lpath}: a permeability between two cRef of '${sname}' is planned; the slice's two sides share one`);
+      const value = type === 'conductance' ? positive(raw.G, `${lpath}.G (S/m²)`) : positive(raw.P, `${lpath}.P (m/s)`);
+      let by = [];
+      if (raw.gates !== undefined) {
+        need(isObject(raw.gates) && Object.keys(raw.gates).length > 0, `${lpath}.gates must map the face's gate names to exponents`);
+        by = Object.entries(raw.gates).map(([g, p]) => {
+          need(gates.some((x) => x.name === g), `${lpath}.gates.${g}: the face has no gate '${g}' (it has ${gates.map((x) => x.name).join(', ') || 'none'})`);
+          need(Number.isInteger(p) && p >= 1, `${lpath}.gates.${g}: an exponent is a positive integer, got ${shown(p)}`);
+          return { gate: gates.findIndex((x) => x.name === g), power: p };
+        });
+      }
+      links[i] = { type, [type === 'conductance' ? 'G' : 'P']: value, gates: by };
+    }
+  }
+  const used = new Set(links.flatMap((l) => (isObject(l) ? l.gates.map((g) => g.gate) : [])));
+  gates.forEach((g, k) => need(used.has(k), `${path}.gates.${g.name}: no link names it`));
+  const planes = [{ name: 'left', charge: 0 }, { name: 'right', charge: 0 }];
+  const gaps = [{ dipole: 0, C: null }, { dipole, C }, { dipole: 0, C: null }];
+  return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'capacitive', C, planes, gaps, dipole, links, gates };
+}
+
+// A face's gates (1.x's, docs/device.md "Voltage-gated channels"): { name: { alpha, beta } }, each
+// rate one of NeuroML's three forms { type: 'exp' | 'sigmoid' | 'expLinear', rate (1/s), midpoint
+// (V), scale (V) }. Each gate is a fraction in [0, 1] reading the face's gap drop, −D/C (design §7).
+const RATE_TYPES = ['exp', 'sigmoid', 'expLinear'];
+function gatesOf(def, path) {
+  if (def === undefined) return [];
+  need(isObject(def) && Object.keys(def).length > 0, `${path} must map gate names to { alpha, beta }`);
+  return Object.entries(def).map(([name, g]) => {
+    const at = `${path}.${name}`;
+    need(isObject(g), `${at} must be { alpha, beta }`);
+    fields(g, at, ['alpha', 'beta']);
+    const rate = (r, rp) => {
+      need(isObject(r), `${rp} must be { type, rate, midpoint, scale }`);
+      fields(r, rp, ['type', 'rate', 'midpoint', 'scale']);
+      need(RATE_TYPES.includes(r.type), `${rp}.type must be one of ${RATE_TYPES.join(', ')}, got ${shown(r.type)}`);
+      const scale = finite(r.scale, `${rp}.scale (V)`);
+      need(scale !== 0, `${rp}.scale must be nonzero`);
+      return { type: RATE_TYPES.indexOf(r.type), rate: positive(r.rate, `${rp}.rate (1/s)`), midpoint: finite(r.midpoint, `${rp}.midpoint (V)`), scale };
+    };
+    return { name, alpha: rate(g.alpha, `${at}.alpha`), beta: rate(g.beta, `${at}.beta`) };
+  });
+}
+
 // 'A = B' or { A: -1, B: 1 }: signed stoichiometry, ν < 0 consumed by the forward reaction.
 function stoichiometry(rdef, path) {
   need((rdef.nu === undefined) !== (rdef.equation === undefined), `${path}: give the reaction as nu or as an equation, one of them`);
@@ -280,7 +374,7 @@ export function normalize(def) {
     if (mat.T !== undefined) positive(mat.T, `${path}.T (the temperature its data are for, K)`);
     if (mat.mu0T !== undefined) positive(mat.mu0T, `${path}.mu0T (the temperature its μ° are for, K)`);
     const epsr = nonNegative(mat.epsr, `${path}.epsr`);
-    need(epsr > 0, `${path}.epsr: 0 (strictly neutral) is not in the 2.0 slice; give a finite ε`);
+    need(epsr > 0, `${path}.epsr: 0 (strictly neutral) is planned (2B: the ε = 0 face, its charge on the face's planes, a0-face-design §2 and §8), not in the 2.0 slice; give a finite ε (78.3 for water) and resolve the diffuse layers`);
     need(isObject(mat.species), `${path}.species must be an object mapping species names to parameters`);
     const present = new Uint8Array(n), D = new Float64Array(n), mu0 = new Float64Array(n), cRef = new Float64Array(n);
     for (const [sname, p] of Object.entries(mat.species)) {
@@ -361,6 +455,10 @@ export function normalize(def) {
     const matL = materials[regions[f].material], matR = materials[regions[f + 1].material];
     if (matL.conductor || matR.conductor) {
       faces.push(conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex));
+      continue;
+    }
+    if (isObject(idef.phi) && idef.phi.type === 'capacitive') {
+      faces.push(membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex));
       continue;
     }
     fields(idef, path, ['phi', 'dipole', 'step', 'species', 'planes', 'gaps'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface', 'zeroCharge']);
