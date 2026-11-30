@@ -25,9 +25,39 @@ import { thyristor } from './recombination-fixtures.js';
 
 const near = (a, b, rel, what) => assert.ok(Math.abs(a - b) <= rel * Math.abs(b) + 1e-300, `${what}: ${a} vs ${b}`);
 const SCALE = 2;
-// 1.26.0 on the same definition and grid (~/.cache/driftlet-claude/2.0/recombination,
-// thy126-vtrace2.mjs: the same two voltage traces; its breakover fold is reported unlocated)
-const REF = { hold: { V: 0.4570350188933118, I: 1.2524502754595934 }, breakover: { V: 10.672680311246745, I: 0.07162204785576355 } };
+// 1.26.0 on the same definition and grid, its folds by the zero of dV/dI at held current
+// (foldsInCurrent's route, ~/.cache/driftlet-claude/2.0/recomb-review-fixes/scratch/thy-routeA-126.mjs).
+// (1.26's own voltage trace read its fold currents as steady's at the fold's V: 3.5e-6 and 1.9e-5
+// off, since at a fold I moves as √ΔV.)
+const REF = { hold: { V: 0.4570350188931558, I: 1.2524545658939144 }, breakover: { V: 10.672680313070302, I: 0.07162070853900748 } };
+
+// The folds without branch: steady at held currents (the S is single-valued in I), each fold the
+// zero of dV/dI, by secant on its central difference extrapolated (Richardson on h and 2h, h =
+// 1e-4·I: the plain central difference sits 7e-9 off the fold's current at holding, its h²
+// truncation). Well conditioned where V at a held V is not: at a fold I goes as √ΔV, so one ulp
+// of V moves steady's current there by 6.5e-8, and a V 1e-15 off moved it by 3.3e-7.
+function foldsInCurrent(opts = {}) {
+  const side = opts.mirrored ? 'right' : 'left', sign = opts.mirrored ? -1 : 1;
+  const m = compile(thyristor({ ...opts, scale: SCALE, drive: { I: 3 * sign } }));
+  let warm = null;
+  const V = (I) => {
+    const r = solve(m, warm, { I: { [side]: sign * I } });
+    assert.ok(r.ok, r.reason);
+    warm = r.state;
+    return sign * solution(m, r.state).terminals[side].V;
+  };
+  const central = (I, h) => (V(I + h) - V(I - h)) / (2 * h);
+  const dVdI = (I) => (4 * central(I, 1e-4 * I) - central(I, 2e-4 * I)) / 3;
+  const zero = (Ia, Ib) => {
+    let Da = dVdI(Ia), Db = dVdI(Ib);
+    for (let k = 0; k < 40 && Math.abs(Ib - Ia) > 2e-10 * Ib; k++) [Ia, Da, Ib] = [Ib, Db, Ib - (Db * (Ib - Ia)) / (Db - Da)], Db = dVdI(Ib);
+    return { I: Ib, V: V(Ib) };
+  };
+  for (const I of [3, 2, 1.5]) V(I); // down the on-state to the holding point, then along the S to breakover
+  const hold = zero(1.33, 1.24);
+  for (const I of [1, 0.8, 0.6, 0.5, 0.42, 0.36, 0.3, 0.26, 0.22, 0.19, 0.17, 0.15, 0.13, 0.115, 0.1, 0.092, 0.085]) V(I);
+  return [hold, zero(0.076, 0.071)];
+}
 
 // The two voltage traces, chained: from the on-state at V1 down to the holding fold and back up the
 // negative-resistance leg to V1; from there up to breakover and down the blocking leg to V1.
@@ -49,13 +79,8 @@ export function traceS(opts = {}) {
     legs.push(r);
     start = r.points.at(-1).state;
   }
-  // each fold's current from steady at its V, warm from its own state (the truth the fold point's
-  // reported current is held to: see the first test)
-  const folds = legs.flatMap((r) => r.events.filter((e) => e.kind === 'fold')).map((e) => {
-    const re = solve(m, e.point.state, { V: { [side]: e.V } });
-    assert.ok(re.ok, re.reason);
-    return { ...e, I: solution(m, re.state).terminals[side].current };
-  });
+  // each fold's current as branch reports it at the fold's point
+  const folds = legs.flatMap((r) => r.events.filter((e) => e.kind === 'fold')).map((e) => ({ ...e, I: e.point.terminals[side].current }));
   return { m, side, on, legs, folds };
 }
 
@@ -75,7 +100,7 @@ test('the thyristor\'s S held at a voltage: both folds located against 1.26 on i
   for (const [f, ref, name] of [[hold, REF.hold, 'holding'], [breakover, REF.breakover, 'breakover']]) {
     assert.ok(f.located, `${name}: located`);
     near(f.V, ref.V, 1e-9, `${name}: V`);
-    near(f.I, ref.I, 1e-4, `${name}: I (to the fold's own definition in I: V is quadratic there)`);
+    near(f.I, ref.I, 1e-9, `${name}: I`);
   }
   assert.equal(hold.direction, 1, 'past the holding point a mode grows');
   // the legs: the on-state stable, the negative-resistance leg one growing mode, the blocking leg
@@ -92,8 +117,13 @@ test('the thyristor\'s S held at a voltage: both folds located against 1.26 on i
   // errorBound 2·stepTol). Its terminal current, read at the anode's contact box where the p⁺
   // emitter's majority drift and diffusion cancel, carried that error amplified: 1% off at
   // breakover (0.0709891 for 0.0716207 A/m²), 6.8e-5 at holding. Read at the cut of least
-  // conductance (terminal-cuts.js cutReader), it is steady's at the fold's V.
-  for (const [f, name] of [[hold, 'holding'], [breakover, 'breakover']]) near(f.point.terminals.left.current, f.I, 1e-8, `${name}: the fold point's reported current against steady's at its V`);
+  // conductance (terminal-cuts.js cutReader), it is the fold's: against the zero of dV/dI from
+  // held-current solves, no branch involved.
+  const byCurrent = foldsInCurrent();
+  for (const [f, g, name] of [[hold, byCurrent[0], 'holding'], [breakover, byCurrent[1], 'breakover']]) {
+    near(f.I, g.I, 1e-10, `${name}: the fold point's reported current against dV/dI = 0 at held current`);
+    near(f.V, g.V, 1e-12, `${name}: its V against V at that current`);
+  }
 });
 
 test('traced in current, the S has no fold: the holding point is an ordinary point, at the voltage trace\'s fold', () => {
