@@ -14,14 +14,15 @@ import * as dual from '../src2/dual.js';
 import * as P from '../src2/probe.js';
 import * as fx from './slice-fixtures.js';
 import { checkConsistency } from './consistency.js';
+import * as X from './exact.js';
 import { cm6, cm3, ni2, ni, slab, rx, trapped, carriers, longDiode, thyristor } from './recombination-fixtures.js';
 import { FARADAY as F, GAS_CONSTANT, EPS0 } from '../src2/constants.js';
 
 const near = (a, b, rel, what) => assert.ok(Math.abs(a - b) <= rel * Math.abs(b) + 1e-300, `${what}: ${a} vs ${b}`);
 const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
 // each law's value against its closed form, its slopes against central differences, its duals
-// against both, and the backward-rate form past a < −700 against the forward one at its edge
-test('SRH, Auger and mass action: closed forms, slopes, duals, and the deep form past a = −700', () => {
+// against both, and the backward-rate form below a = 0 against the forward one at its edge
+test('SRH, Auger and mass action: closed forms, slopes, duals, and the two forms meeting at a = 0', () => {
   const vol = 3e-9, cn = fx.si.Nc, cp = fx.si.Nv, tp = 2e-6, tn = 1e-6, n1 = 3e-3, p1 = 7e-12 / n1;
   const laws = [
     ['srh', srh, [vol, cn, cp, tp, tn, tp * n1 + tn * p1], (n, p, a) => vol * n * p * -Math.expm1(-a) / (tp * (n + n1) + tn * (p + p1))],
@@ -47,9 +48,73 @@ test('SRH, Auger and mass action: closed forms, slopes, duals, and the deep form
       near(out[0], r, 1e-13, `${name} at ${x}: dual value`);
       for (let k = 0; k < 3; k++) near(out[1 + k], slope[k], 1e-12, `${name} at ${x}: dual slope ${k}`);
     }
-    // the two forms meet at −700 to rounding
-    near(law.value(p, [-30, -30, -700 + 1e-12], s2), law.value(p, [-30, -30, -700 - 1e-12], slope), 1e-11, `${name}: continuous at −700`);
+    // the two forms meet at 0: the value through it, and each slope continuous
+    const up = law.value(p, [-30, -31, 1e-13], s2), dn = law.value(p, [-30, -31, -1e-13], slope);
+    near(up, -dn, 1e-12, `${name}: odd through a = 0`);
+    for (let k = 0; k < 3; k++) near(k < 2 ? -slope[k] : slope[k], s2[k], 2e-13, `${name}: slope ${k} continuous at a = 0 (odd in a but ∂/∂a)`);
   }
+});
+
+// With the inputs a state has, n p e^{−a} = n_i² (ζ_n + ζ_p = a − E_g/RT), each law's value and
+// three slopes against a 1600-bit reference (exact.js), a from ±1e-15 to ±740: e^{s} goes
+// denormal for a < −665 in silicon and sooner for a wider gap, where a forward form underflows
+// against e^{−a} (1.x's switch at −700 was 11% off at −699.9, and 0 from −690 for mass action).
+// Depletion (n = p) and each majority, at three gaps, r·a > 0 throughout; the duals likewise.
+test('the laws with a state\'s inputs, n p e^{−a} = n_i²: value and slopes against a 1600-bit reference from a = ±1e-15 to ±740', () => {
+  const { fromDouble: Q, add, sub, mul, div, exp, toDouble } = X;
+  const vol = 3e-9, cn = fx.si.Nc, cp = fx.si.Nv, tp = 2e-6, tn = 1e-6, Cn = 2e-7, Cp = 5e-8, k = 4e3;
+  const RT = GAS_CONSTANT * 300, one = Q(1);
+  const affinities = [1e-15, 1e-9, 1e-3, 0.3, 3, 30, 300, 600, 660, 680, 690, 695, 698, 699, 699.9, 700.01, 710, 740];
+  const slope = new Float64Array(3), Xr = [0, 1, 2].map(() => new Float64Array(4)), out = new Float64Array(4), t = [0, 1, 2, 3].map(() => new Float64Array(4));
+  let worst = 0, checked = 0;
+  for (const EgV of [1.12, 1.42, 3.2]) {
+    const Eg = (EgV * F) / RT, ni = Math.sqrt(cn * cp * Math.exp(-Eg)), n1 = ni, p1 = ni, K = tp * n1 + tn * p1;
+    const laws = [
+      // [name, law, p, reference (n, p, e^s, e^{s−a}) → [r, ∂/∂ζ_n, ∂/∂ζ_p, ∂/∂a] in rationals]
+      ['srh', srh, [vol, cn, cp, tp, tn, K], (N, P, es, esa) => {
+        const den = add(add(mul(Q(tp), N), mul(Q(tn), P)), Q(K)), c = mul(Q(vol * 1), mul(Q(cn), Q(cp)));
+        const r = div(mul(c, sub(es, esa)), den);
+        return [r, mul(r, sub(one, div(mul(Q(tp), N), den))), mul(r, sub(one, div(mul(Q(tn), P), den))), div(mul(c, esa), den)];
+      }],
+      ['auger', auger, [vol, cn, cp, Cn, Cp], (N, P, es, esa) => {
+        const c = mul(Q(vol), mul(Q(cn), Q(cp))), fN = mul(Q(Cn), N), fP = mul(Q(Cp), P), f = add(fN, fP), e = mul(c, sub(es, esa));
+        return [mul(f, e), mul(add(f, fN), e), mul(add(f, fP), e), mul(c, mul(f, esa))];
+      }],
+      ['massAction', massAction, [vol * k * cn * cp, 1, 1], (N, P, es, esa) => {
+        const c = Q(vol * k * cn * cp), r = mul(c, sub(es, esa));
+        return [r, r, r, mul(c, esa)];
+      }],
+    ];
+    for (const sign of [-1, 1]) for (const mag of affinities) {
+      const a = sign * mag, s = a - Eg;
+      // depletion n = p; the n side (n = 1e17 cm⁻³, or n = p where that's the larger); the p side
+      const zEq = (s + Math.log(cp / cn)) / 2, zMaj = Math.max(Math.log(fx.perCm3(1e17) / cn), zEq), zMajP = Math.max(Math.log(fx.perCm3(1e17) / cp), s - zEq);
+      for (const [zn, zp] of [[zEq, s - zEq], [zMaj, s - zMaj], [s - zMajP, zMajP]]) {
+        const x = [zn, zp, a], sq = add(Q(zn), Q(zp));
+        const N = mul(Q(cn), exp(Q(zn))), P = mul(Q(cp), exp(Q(zp))), es = exp(sq), esa = exp(sub(sq, Q(a)));
+        // the inputs' own rounding: e^{ζ} moves by |ζ| ulps of its argument, so allow 4 ulps per unit of |ζ_n| + |ζ_p| + |a|
+        const tol = 2.3e-16 * (8 + 4 * (Math.abs(zn) + Math.abs(zp) + Math.abs(a)));
+        for (const [name, law, p, ref] of laws) {
+          const want = ref(N, P, es, esa);
+          if (!want.every((w) => Number.isFinite(toDouble(w)))) continue; // past a double (a > 0 only)
+          const r = law.value(p, x, slope);
+          assert.ok(r * a > 0, `${name} at Eg ${EgV}, ${x}: r·a > 0 (${r})`);
+          Xr.forEach((reg, j) => dual.seed(reg, x[j], j));
+          law.dual(p, Xr, out, t);
+          const got = [[r, ...slope], [...out]];
+          for (const [g, what] of [[got[0], 'value'], [got[1], 'dual']]) for (let i = 0; i < 4; i++) {
+            // (a dual's slope is a product rule's sum and may cancel against den's: held to the rate's scale)
+            const scale = what === 'dual' && i > 0 && Math.abs(toDouble(want[i])) < Math.abs(r) ? Q(r) : want[i];
+            const rel = Math.abs(toDouble(div(sub(Q(g[i]), want[i]), scale)));
+            worst = Math.max(worst, rel / tol);
+            checked++;
+            assert.ok(rel <= (what === 'dual' ? 4 : 1) * tol, `${name} (${what}) at Eg ${EgV} eV, a ${a}, ζ ${zn}, ${zp}: ${['r', '∂/∂ζ_n', '∂/∂ζ_p', '∂/∂a'][i]} ${g[i]} is ${rel.toExponential(2)} off (allowed ${tol.toExponential(1)})`);
+          }
+        }
+      }
+    }
+  }
+  assert.ok(checked > 1500, `${checked} comparisons`);
 });
 test('bulk reactions: kf, srh or auger, one of them; SRH and Auger on a negative and a positive carrier making nothing', () => {
   const base = (r) => ({ ...fx.diode(), bulkReactions: [r] });

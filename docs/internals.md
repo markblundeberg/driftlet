@@ -192,8 +192,9 @@ Bulk reactions take 1.x's recombination laws on `'e- + h+ = 0'`, per material: `
 n1 }` and `auger: { Cn, Cp }` (constitutive.js's `srh` and `auger`, inputs ζ_n, ζ_p and the
 affinity), and mass action of any stoichiometry among the species, radiative recombination among
 them. Under ideal statistics, src2's only ones, SRH's n₁ defaults to n_i from the material's own μ°
-and cRef, and p₁ = n_i²/n₁. Past an affinity of −700 RT each law is written as its backward rate,
-where e^{−a} would overflow. Explicit traps (two immobile states, D = 0, filled and emptied by two
+and cRef, and p₁ = n_i²/n₁. At a negative affinity each law is written from its backward rate,
+n p e^{−a}·expm1(a), and at a positive one from its forward rate: the forward rate alone would go
+denormal against an overflowing e^{−a} well before −700 RT. Explicit traps (two immobile states, D = 0, filled and emptied by two
 mass-action reactions) need nothing more. Each node keeps its own trap total, a closed compartment
 of its own. A jump's projection keeps that amount: compile marks a store as straddling two nodes
 only as its record declares it (a conductor's surface charge), not as shared ties merge the slots.
