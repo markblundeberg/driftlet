@@ -86,6 +86,7 @@
 // Nothing outside this file reads a feature's kind: every pass reads these roles.
 import { FARADAY, EPS0 } from './constants.js';
 import { sg, linear, massAction, srh, auger, ideal, constant, source, butlerVolmer, hhGate, gated } from './constitutive.js';
+import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 
 export const key = {
   phi: (g) => `phi@${g}`,
@@ -95,6 +96,7 @@ export const key = {
   faceN: (f, i) => `face@${f}:N:${i}`,
   terminalV: (side) => `V@${side}`,
   gate: (f, k) => `gate@${f}:${k}`,
+  plane: (f, side) => `plane@${f}:${side}`,
 };
 
 const affine = (terms, constant = 0, drive = [], refs = []) => ({ terms, constant, drive, refs });
@@ -169,7 +171,8 @@ function segments(spec, r) {
         ],
       });
     });
-    channels.push({
+    // (a strictly neutral, ε = 0, material carries no field: its nodes' Gauss rows are their charge)
+    if (mat.epsr > 0) channels.push({
       id: `disp@${g}`, carries: 'charge', secondLaw: 'store', nu: [[key.phi(L), -1], [key.phi(R), 1]], support: [[L, h / 2], [R, h / 2]],
       law: linear, params: [epsHat / h], inputs: [affine([[key.phi(L), 1], [key.phi(R), -1]])],
     });
@@ -220,12 +223,38 @@ function face(spec, f) {
 function membraneFace(spec, f) {
   const { grid, faces, species, materials, regions, RT, VT } = spec, face = faces[f];
   const L = grid.regionEnd[f], R = grid.regionStart[f + 1], block = `f${f}`, mat = materials[regions[f].material];
-  const unknowns = [], list = [], ties = [], stores = [];
-  const channels = [{
-    id: `faceC@${f}`, carries: 'charge', secondLaw: 'store', nu: [[key.phi(L), -1], [key.phi(R), 1]], support: [],
-    law: linear, params: [(face.C * RT) / (FARADAY * FARADAY)], inputs: [affine([[key.phi(L), 1], [key.phi(R), -1]], face.dipole / VT)],
-  }];
-  const drop = affine([[key.phi(R), 1], [key.phi(L), -1]], -face.dipole / VT);
+  const unknowns = [], list = [], ties = [], stores = [], channels = [];
+  // each side's plane: its edge node's φ̂, or (a strictly neutral side) a φ̂ of its own beside it,
+  // the diffuse layer between them: its excesses Γ_i stores on the edge's balance rows (their charge
+  // in its Gauss row), its displacement −q/F from the plane to the edge a store channel, one
+  // isotherm (src2/diffuse.js; a0-face-design §1–§2)
+  const layers = [];
+  const planeOf = ['left', 'right'].map((side, k) => {
+    const E = k === 0 ? L : R, d = face.diffuse[k];
+    if (!d) return key.phi(E);
+    const P = key.plane(f, side), m = materials[regions[f + k].material], iso = `diffuse@${f}:${side}`;
+    unknowns.push({ key: P, block, kind: 'phi', node: E, gauge: 1 });
+    list.push({ key: P, kind: 'phi', planes: [side], secondLaw: 'store' });
+    const ions = species.map((sp, i) => i).filter((i) => m.present[i] && species[i].z !== 0);
+    const { A, B } = diffuseUnits(d.epsr * EPS0, RT, FARADAY), n = ions.length;
+    const cRef = ions.map((i) => m.cRef[i]), z = ions.map((i) => species[i].z);
+    const zeta = (i) => affine([[key.eta(E, i), 1], [key.phi(E), -species[i].z]], -m.mu0[i] / RT, [], [[i, -1]]);
+    const s = affine([[P, 1], [key.phi(E), -1]]);
+    ions.forEach((i, j) => stores.push({
+      id: `diffuse@${f}:${side}:${i}`, of: 'species', row: key.eta(E, i), gauss: key.phi(E), box: E, measure: 1, isotherm: iso, seed: NaN,
+      law: diffuseExcess, params: [n, j, A, B, ...cRef, ...z], inputs: [zeta(i), s, ...ions.filter((q) => q !== i).map(zeta)],
+    }));
+    channels.push({ id: iso, carries: 'charge', secondLaw: 'store', isotherm: iso, nu: [[P, -1], [key.phi(E), 1]], support: [],
+      law: diffuseCharge, params: [n, A, B, FARADAY, ...cRef, ...z], inputs: [s, ...ions.map(zeta)] });
+    layers.push({ face: f, side, iso, plane: P, edge: E, ions, epsr: d.epsr });
+    return P;
+  });
+  // the membrane (the gap between the two planes): D = C·(φ_L − φ_R + dipole) toward +x
+  channels.push({
+    id: `faceC@${f}`, carries: 'charge', secondLaw: 'store', nu: [[planeOf[0], -1], [planeOf[1], 1]], support: [],
+    law: linear, params: [(face.C * RT) / (FARADAY * FARADAY)], inputs: [affine([[planeOf[0], 1], [planeOf[1], -1]], face.dipole / VT)],
+  });
+  const drop = affine([[planeOf[1], 1], [planeOf[0], -1]], -face.dipole / VT);
   face.gates.forEach((g, k) => {
     const x = key.gate(f, k);
     unknowns.push({ key: x, block, kind: 'state', gauge: 0 });
@@ -257,13 +286,26 @@ function membraneFace(spec, f) {
         ...gatedBy(link, linear, [(link.G * RT) / (sp.z * sp.z * FARADAY * FARADAY)], [affine([[key.eta(L, i), 1], [key.eta(R, i), -1]])]) });
       return;
     }
-    // a permeability: SG across the face, its drift the edges' ζ difference plus e (the levels cancel)
+    // a permeability: SG across the membrane between its planes, at the planes' concentrations (on a
+    // diffuse side c·e^{−zs}: ζ at the plane, η − zφ̂_plane − μ°/RT), its drift their ζ difference
+    // plus e (the levels cancel)
     const e = [[key.eta(R, i), 1], [key.eta(L, i), -1]];
+    const zetaAt = (E, P, m) => ({ terms: [[key.eta(E, i), 1], [P, -sp.z]], constant: -materials[regions[m].material].mu0[i] / RT, drive: [], refs: [[i, -1]] });
+    const zL = zetaAt(L, planeOf[0], f), zR = zetaAt(R, planeOf[1], f + 1);
+    const d = { terms: [...e, ...zL.terms, ...zR.terms.map(([k, w]) => [k, -w])], constant: zL.constant - zR.constant, drive: [], refs: [[i, -1], [i, 1]] };
     channels.push({ id: `link@${f}:${i}`, carries: 'species', secondLaw: 'dissipative', nu, support: [],
-      ...gatedBy(link, sg, [link.P * mat.cRef[i]], [activity(key.amount(L, i)), activity(key.amount(R, i)), affine(e), { terms: e, activities: [[key.amount(L, i), 1], [key.amount(R, i), -1]] }]) });
+      ...gatedBy(link, sg, [link.P * mat.cRef[i]], [zL, zR, affine(e), merged(d)]) });
   });
   const { name, structure, planes, gaps } = face;
-  return { id: `face:${f}`, unknowns, channels, stores, holds: [], ties, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
+  return { id: `face:${f}`, unknowns, channels, stores, holds: [], ties, layers, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
+}
+
+// an input's terms merged by key (a key named twice summed; zero weights dropped), refs summed by species
+function merged(x) {
+  const t = new Map(), r = new Map();
+  for (const [k, w] of x.terms) t.set(k, (t.get(k) ?? 0) + w);
+  for (const [i, w] of x.refs ?? []) r.set(i, (r.get(i) ?? 0) + w);
+  return { ...x, terms: [...t].filter(([, w]) => w !== 0), refs: [...r].filter(([, w]) => w !== 0) };
 }
 
 // A face beside a conductor (definition.js conductorFace): the metal's surface charge is its

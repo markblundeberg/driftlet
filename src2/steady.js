@@ -81,6 +81,7 @@
 // unbounded where its finish is. A state from another model is refused. The returned state owns
 // its buffers, retains the supplied state's time, and carries errorBound where it's promised.
 // A steady solve starts a fresh transient history.
+import { admissible } from './conditions.js';
 import { compileOperator } from './operator.js';
 import { evaluate, workspace, EVALUATED } from './assemble.js';
 import { addToState } from './kernels/state.js';
@@ -885,7 +886,10 @@ export function solve(model, state, controls = {}, options = {}) {
     const retry = solveSteady(model, state, controls, options, true);
     if (retry.ok) result = { ...retry, diagnostics: { ...retry.diagnostics, probeIslandRetry: true } };
   }
-  return options.identities === false ? result : bounded(model, result, controls, options);
+  const out = options.identities === false ? result : bounded(model, result, controls, options);
+  // (a diffuse layer's isotherm, below its mesh condition, is no passive store: conditions.js)
+  const why = out.ok && admissible(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {}));
+  return why ? { ok: false, reason: why, diagnostics: out.diagnostics } : out;
 }
 
 // The finish's verdict (finishUnbounded): where it doesn't bound the distance, Newton again from

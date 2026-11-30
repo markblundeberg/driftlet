@@ -155,7 +155,8 @@ export function coldStart(model, Vhat) {
   const seeded = new Float64Array(D.stretches.lists.length).fill(NaN);
   for (const [s, members] of D.stretches.lists.entries()) {
     if (members.every((r) => known[r])) continue;
-    const own = stores.filter((st) => st.row >= 0 && st.row < n && members.includes(st.row));
+    // (a diffuse layer's excess, an isotherm's store, is no inventory of its own: nearly 0 at the start)
+    const own = stores.filter((st) => st.row >= 0 && st.row < n && members.includes(st.row) && !st.isotherm);
     // (a signed store, a floating conductor's face charge, seeds any finite amount: 0, uncharged)
     for (const st of own) {
       if (!(st.seed > 0 || (st.law.signed && Number.isFinite(st.seed)))) {

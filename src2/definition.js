@@ -4,7 +4,8 @@
 // is refused by name ("not in the 2.0 slice"), never ignored, so that the differential oracle
 // can feed src2 the same scenarios as 1.26.0 and see a refusal where the slice ends.
 //
-// The subset: species with z (and cRef); materials with a finite ε > 0, ideal statistics, and
+// The subset: species with z (and cRef); materials with a finite ε ≥ 0 (ε = 0: strictly neutral,
+// each node's charge zero, beside a capacitive face with a diffuse layer or a 'bulk' contact only), ideal statistics, and
 // per species D, mu0, cRef, or a conductor ({ conductor: { species, conductivity } }: one carrier,
 // ohmic, no ε, μ° or cRef, φ undefined inside; its regions one cell, with no c0, fixed charge or
 // grid; its contact holds its carrier, with no φ law, 1.x's phi: 'bulk' accepted); regions with a material, length, numeric fixedCharge (C/m³), numeric
@@ -12,7 +13,8 @@
 // object keyed 'A|B' by the two regions' names, read left to right; each face's normalised name
 // is that key) with the default links ('equilibrium' or
 // 'blocked' per species, φ 'pinned' with a dipole or step), or capacitive between two regions of
-// ε > 0 (a membrane: { phi: { type: 'capacitive', C } }, its links 'equilibrium', 'blocked',
+// ε > 0, or with a diffuse layer ({ diffuse: { epsr } }) on each strictly neutral side (a membrane:
+// { phi: { type: 'capacitive', C } }, its links 'equilibrium', 'blocked',
 // conductances { G } or GHK permeabilities { P }, each optionally gated by the face's gates,
 // 1.x's NeuroML rates reading the gap's drop); contacts, each species 'equilibrium'
 // or 'blocked', φ 'bulk', 'neutral', 'pinned' or capacitive (with zeroCharge), each driven at a
@@ -202,19 +204,33 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'conductor', planes, gaps, dipole: NaN, links, reactions };
 }
 
-// A capacitive face between two regions of ε > 0 (1.x's { phi: { type: 'capacitive', C } }): a
+// A capacitive face between two regions (1.x's { phi: { type: 'capacitive', C } }), each of ε > 0
+// or strictly neutral (ε = 0) with a diffuse layer (diffuse: { epsr }) on that side's plane: a
 // membrane, or a Helmholtz layer between two phases. k = 2 (design §1): its planes are the two edge
-// nodes, the middle gap holds C with the face's dipole (D = −C·(Δφ − dipole) toward +x, Δφ = φ_R −
-// φ_L), the outer gaps thin; each side's countercharge sits in its resolved diffuse layer. Its
+// nodes (on a strictly neutral side, a plane of its own beside its edge node), the middle gap holds C
+// with the face's dipole (D = −C·(Δφ − dipole) toward +x, Δφ = φ_R − φ_L between the planes), the
+// outer gaps thin; each side's countercharge sits in its resolved diffuse layer, or in its diffuse
+// isotherm (src2/diffuse.js) between the plane and the edge's neutral bulk. Its
 // species links: 'equilibrium' (a tie), 'blocked', { type: 'conductance', G } (S/m²: the current
 // G·(V_i,L − V_i,R) toward +x, V_i = μ̄_i/(z_i F)) or { type: 'permeability', P } (m/s: GHK,
 // Scharfetter–Gummel across the face with D/h → P, on two sides of one cRef), each optionally gated
 // (gates, parsed by gatesOf). The alignment as a pinned face's (dipole or step; none between two
 // regions of one material).
 function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex) {
-  fields(idef, path, ['phi', 'dipole', 'step', 'species', 'gates'], ['sheetCharge', 'reactions', 'diffuse', 'surface', 'zeroCharge', 'planes', 'gaps']);
+  fields(idef, path, ['phi', 'dipole', 'step', 'species', 'gates', 'diffuse'], ['sheetCharge', 'reactions', 'surface', 'zeroCharge', 'planes', 'gaps']);
   fields(idef.phi, `${path}.phi`, ['type', 'C']);
   const C = positive(idef.phi.C, `${path}.phi.C (F/m²)`);
+  // a diffuse layer on each strictly neutral (ε = 0) side: its countercharge, an isotherm on the
+  // face's plane on that side (a0-face-design §1–§2), of its own permittivity
+  const neutral = [matL.epsr === 0, matR.epsr === 0];
+  let diffuse = null;
+  if (idef.diffuse !== undefined) {
+    need(isObject(idef.diffuse), `${path}.diffuse must be { epsr }`);
+    fields(idef.diffuse, `${path}.diffuse`, ['epsr']);
+    need(neutral[0] || neutral[1], `${path}.diffuse: a diffuse layer is a strictly neutral (ε = 0) side's; both sides here resolve their own (ε > 0)`);
+    diffuse = { epsr: positive(idef.diffuse.epsr, `${path}.diffuse.epsr`) };
+  }
+  need(diffuse || !(neutral[0] || neutral[1]), `${path}: its ${neutral[0] ? 'left' : 'right'} side is strictly neutral (ε = 0), so its countercharge needs a diffuse layer: give diffuse: { epsr } (78.3 for water). (1.x held it in the edge cell instead, a capacitance set by the mesh: not offered)`);
   need(idef.dipole === undefined || idef.step === undefined, `${path}: give exactly one alignment, got dipole and step`);
   need(idef.dipole !== undefined || idef.step !== undefined || regions[f].material === regions[f + 1].material,
     `${path}: an interface between different materials needs an alignment ({ dipole } or { step: { species, value } }); there is no default`);
@@ -265,9 +281,9 @@ function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex)
   }
   const used = new Set(links.flatMap((l) => (isObject(l) ? l.gates.map((g) => g.gate) : [])));
   gates.forEach((g, k) => need(used.has(k), `${path}.gates.${g.name}: no link names it`));
-  const planes = [{ name: 'left', charge: 0 }, { name: 'right', charge: 0 }];
+  const planes = [{ name: 'left', charge: 0, ...(neutral[0] && { diffuse }) }, { name: 'right', charge: 0, ...(neutral[1] && { diffuse }) }];
   const gaps = [{ dipole: 0, C: null }, { dipole, C }, { dipole: 0, C: null }];
-  return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'capacitive', C, planes, gaps, dipole, links, gates };
+  return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'capacitive', C, planes, gaps, dipole, links, gates, diffuse: neutral.map((x) => (x ? diffuse : null)) };
 }
 
 // A face's gates (1.x's, docs/device.md "Voltage-gated channels"): { name: { alpha, beta } }, each
@@ -376,7 +392,6 @@ export function normalize(def) {
     if (mat.T !== undefined) positive(mat.T, `${path}.T (the temperature its data are for, K)`);
     if (mat.mu0T !== undefined) positive(mat.mu0T, `${path}.mu0T (the temperature its μ° are for, K)`);
     const epsr = nonNegative(mat.epsr, `${path}.epsr`);
-    need(epsr > 0, `${path}.epsr: 0 (strictly neutral) is planned (2B: the ε = 0 face, its charge on the face's planes, a0-face-design §2 and §8), not in the 2.0 slice; give a finite ε (78.3 for water) and resolve the diffuse layers`);
     need(isObject(mat.species), `${path}.species must be an object mapping species names to parameters`);
     const present = new Uint8Array(n), D = new Float64Array(n), mu0 = new Float64Array(n), cRef = new Float64Array(n);
     for (const [sname, p] of Object.entries(mat.species)) {
@@ -455,7 +470,9 @@ export function normalize(def) {
     const { path, def: idef = {} } = named[f];
     need(isObject(idef), `${path} must be an object`);
     const matL = materials[regions[f].material], matR = materials[regions[f + 1].material];
+    const neutralSide = (m) => !m.conductor && m.epsr === 0;
     if (matL.conductor || matR.conductor) {
+      need(!neutralSide(matL) && !neutralSide(matR), `${path}: a conductor's face beside a strictly neutral (ε = 0) side is planned (2B: its diffuse layer as an isotherm on the face's plane, as a capacitive face between two electrolytes takes one)`);
       faces.push(conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex));
       continue;
     }
@@ -464,6 +481,7 @@ export function normalize(def) {
       continue;
     }
     fields(idef, path, ['phi', 'dipole', 'step', 'species', 'planes', 'gaps'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface', 'zeroCharge']);
+    need(!neutralSide(matL) && !neutralSide(matR), `${path}: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge: give it a capacitive φ law with a diffuse layer ({ phi: { type: 'capacitive', C }, diffuse: { epsr } }); a neutral (Donnan) face is planned (2B)`);
     const phi = idef.phi === undefined ? 'pinned' : idef.phi;
     need(phi === 'pinned' || (isObject(phi) && phi.type === 'pinned' && Object.keys(phi).length === 1),
       `${path}.phi: only 'pinned' is in the 2.0 slice`);
@@ -569,6 +587,7 @@ export function normalize(def) {
     need(cdef.phi !== undefined || !connected, `${path}.phi: a contact with connected species needs an explicit φ law ('bulk', 'neutral', capacitive or pinned)`);
     const raw = cdef.phi === undefined ? { type: 'neutral' } : typeof cdef.phi === 'string' ? { type: cdef.phi } : cdef.phi;
     need(isObject(raw) && ['bulk', 'neutral', 'pinned', 'capacitive'].includes(raw.type), `${path}.phi.type must be one of bulk, neutral, pinned, capacitive`);
+    need(mat.epsr > 0 || raw.type === 'bulk', `${path}.phi: beside a strictly neutral (ε = 0) region a contact is 'bulk' (its end node neutral); a ${raw.type} contact there needs a diffuse layer, planned (2B)`);
     fields(raw, `${path}.phi`, raw.type === 'capacitive' ? ['type', 'C'] : ['type']);
     const phi = { type: raw.type };
     if (raw.type === 'capacitive' || raw.type === 'pinned') {

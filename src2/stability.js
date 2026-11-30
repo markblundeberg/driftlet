@@ -46,6 +46,7 @@
 // from the continuity rows. dimension bounds the basis per shift (at most 128).
 // islands, islandRatio and maxExchanges control the shared island/factor policy.
 // traceArnoldi is an internal observation hook around the warmed iteration loop.
+import { admissible } from './conditions.js';
 import { compileOperator } from './operator.js';
 import { lawsOf } from './steady.js';
 import { stateFacts } from './facts.js';
@@ -610,6 +611,9 @@ function removeCopies(x, verified, re, im, error, inner) {
 
 export function stability(model, state, options = {}) {
   if (!model || typeof model !== 'object') return refusal('a compiled model is required');
+  // (a diffuse layer below its mesh condition is no passive store: its modes would be the mesh's)
+  const why = state?.u && admissible(model, state.u, state.uLo, state.driveSample ?? model.driveSample(state.controls ?? {}));
+  if (why) return refusal(why);
   let cache = pencilCache.get(model);
   if (!cache) pencilCache.set(model, cache = {});
   // A record's callback can enter stability again. It gets an independent

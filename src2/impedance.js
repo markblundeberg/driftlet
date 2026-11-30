@@ -140,6 +140,7 @@
 // Cost: one complex factor per frequency (probed), one refined solve per driven terminal. All
 // work arrays are made at the call's start and reused for every frequency; the operator's factor
 // storage is the plan's, reused by every bind.
+import { admissible } from './conditions.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
 import { lawsOf } from './steady.js';
@@ -177,6 +178,9 @@ function refuse(reason) {
 export function impedance(model, state, options = {}) {
   const opts = { ...OPTIONS, ...options };
   const L = model.layout, D = model.facts, { n } = L, nt = model.terminals.length;
+  // (a diffuse layer below its mesh condition is no passive store: conditions.js)
+  const inadmissible = state?.u && admissible(model, state.u, state.uLo, state.driveSample ?? model.driveSample(state.controls ?? {}));
+  if (inadmissible) return refuse(`impedance: ${inadmissible}`);
   // --- the request
   const names = typeof opts.terminals === 'string' ? [opts.terminals] : opts.terminals;
   if (!Array.isArray(names) || !names.length) return refuse('impedance: terminals must name at least one terminal');

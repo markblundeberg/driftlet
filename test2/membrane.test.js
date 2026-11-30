@@ -64,7 +64,8 @@ test('the membrane face: its spelling, and what is refused', () => {
   refuses(base({ ...cap, species: { 'K+': { type: 'conductance', G: 1, gates: { n: 4 } } } }), /interfaces\[0\]\.species\.K\+\.gates\.n: the face has no gate 'n'/);
   refuses(base({ ...cap, species: { 'K+': { type: 'conductance' } } }), /interfaces\[0\]\.species\.K\+\.G \(S\/m²\) must be a positive number/);
   refuses(base({ ...cap, species: { 'K+': { type: 'leak', G: 1 } } }), /a link is 'equilibrium', 'blocked', \{ type: 'conductance', G \} or \{ type: 'permeability', P \}/);
-  // the ε = 0 version (1.x's): its face's charge held in the edge cells, refused by name for 2B
+  // the ε = 0 version as 1.x built it (its face's charge held in the edge cells, a capacitance set by
+  // the mesh): refused, naming the diffuse layer that holds it instead (test2/diffuse.test.js)
   const d = base(cap);
-  refuses({ ...d, materials: { water: { ...d.materials.water, epsr: 0 } } }, /epsr: 0 \(strictly neutral\) is planned \(2B: the ε = 0 face/);
+  refuses({ ...d, materials: { water: { ...d.materials.water, epsr: 0 } } }, /its left side is strictly neutral \(ε = 0\), so its countercharge needs a diffuse layer/);
 });

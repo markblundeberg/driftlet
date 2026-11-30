@@ -181,3 +181,48 @@ test('as the diffuse layers\' capacitance grows, the Hopf climbs to the textbook
   }
   assert.ok(deficit[256] < 0.065 && deficit[256] > 0, `ε × 256: ${deficit[256]} below the textbook`);
 });
+
+// The same axon with its water strictly neutral (ε = 0) and each side's diffuse layer the face's
+// isotherm of ε = 78.3 (Wave 2B, test2/diffuse.test.js): no grid resolves λ_D ≈ 0.44 nm, so its Hopf
+// should hold on any grid, at the resolved device's own limit. The resolved device: 8.853439,
+// 8.851033, 8.850622 µA/cm² on 292, 588 and 994 nodes (the mesh study; 1.26 alike), converging to
+// about 8.8505.
+const RESOLVED_FINEST = 8.8506221; // (994 nodes: hmin 0.01 nm, hmax 12.5 nm, ratio 1.03)
+test('the ε = 0 axon with an analytic diffuse layer: its Hopf the same on any grid, the resolved device\'s limit', () => {
+  const runs = [{ hmin: 2e-7, hmax: 2e-7 }, GRIDS.g20, { hmin: 5e-9, hmax: 5e-8, ratio: 1.1 }].map((grid) => hopfByStability(grid, { analytic: true }));
+  const I = runs.map((r) => r.I * 100);
+  // 18, 42 and 104 nodes: 8.8504416, 8.8504407, 8.8504404
+  assert.ok(Math.max(...I) - Math.min(...I) < 2e-6, `grid-independent: ${I}`);
+  near(I[2], RESOLVED_FINEST, 3e-5, 'the resolved device on its finest grid');
+  // (within the resolved sequence's last step, 4.1e-4: extrapolated, its limit is about 8.85054, 1e-4
+  // above this, the size of its own grid error)
+  assert.ok(Math.abs(I[2] - RESOLVED_FINEST) < 8.8510334 - RESOLVED_FINEST, `within the resolved sequence's last step: ${I[2]}`);
+  near(runs[2].omega, 573.5077, 2e-5, 'its ω');
+  // and the ODE's device limit less the water's polarization, −2.25e-3 at L = 1 μm (above)
+  assert.ok(Math.abs(I[2] - (ODE.hopf.I * 100 - 2.25e-3)) < 2e-4, `vs the ODE: ${I[2]}`);
+});
+
+test('every driver on the analytic axon and a leaky salt cell; the analytic axon mirrored and with its species reordered', async () => {
+  const { saltCell } = await import('./diffuse-fixtures.js');
+  const shown = (r) => r.checks.map((c) => `${c.name}: ${c.pass} ${c.error ?? ''} ${c.note ?? ''}`).join('\n');
+  const im = compile(H.axon({ I: 0, analytic: true })), is = solve(im, null).state, V = solution(im, is).terminals.right.V;
+  const vm = compile(H.axon({ right: { V }, analytic: true })), vs = solve(vm, null).state;
+  const rv = checkConsistency(vm, vs, { terminal: 'right' });
+  assert.ok(rv.ok && rv.checks.every((c) => c.pass === true), shown(rv));
+  const ri = checkConsistency(im, is, { terminal: 'right', twin: { model: vm, state: vs } });
+  assert.ok(ri.ok && ri.checks.filter((c) => c.pass === true).length >= 5, shown(ri)); // (decay vs advance skipped: above)
+  // a salt cell whose face passes Na⁺ (50 S/m²): a DC current through both layers
+  const leaky = saltCell({ V: 0.1 });
+  leaky.interfaces[0].species['Na+'] = { type: 'conductance', G: 50 };
+  const lm = compile(leaky), rl = checkConsistency(lm, solve(lm, null).state, { terminal: 'right' });
+  assert.ok(rl.ok && rl.checks.every((c) => c.pass === true), shown(rl));
+  // mirrored, and reordered
+  const ref = hopfByStability(GRIDS.g20, { analytic: true });
+  for (const opts of [{ mirrored: true }, { reversedSpecies: true }]) {
+    const side = opts.mirrored ? 'left' : 'right';
+    const m = compile(H.axon({ I: ref.I, grid: GRIDS.g20, analytic: true, ...opts })), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const re = stability(m, s.state, { modes: 2 }).modes.find((p) => Math.abs(p.lambda.im) > 1).lambda.re;
+    assert.ok(Math.abs(re) < 1e-6 * ref.omega, `${JSON.stringify(opts)}: Re λ at the Hopf ${re}`);
+  }
+});

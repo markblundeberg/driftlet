@@ -732,6 +732,12 @@ one when this list is worth it.
   at the default. The harness's decay-vs-advance check is skipped there; held at a voltage it
   passes at 1e-13.
 
+- **src2: the diffuse isotherm's mesh condition at branch's points.** `conditions.js` refuses a
+  state below the edge width its layer needs in solve, advance, stability and impedance. Branch's
+  points are certified by steady's Newton, not solve, and aren't checked. Also not yet ported from
+  1.x's layer: its crowded (lattice) form, the draw across it (Frumkin/Levich, F7), and the layer
+  beside a conductor's face.
+
 ### The shape: simpler and harder to break
 
 The API list below is the easy half. The other half is internal: 2.0 is the time to reshape the code

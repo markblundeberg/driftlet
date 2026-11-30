@@ -538,7 +538,8 @@ export function patch(model, { samples = 12, seed = 7, span = 8 } = {}) {
 //   store        the Jacobian of what it books on its rows, in those rows' own levels, symmetric, by
 //                duals: a charge channel (a displacement: ν_a·∂r/∂φ̂_b = ν_b·∂r/∂φ̂_a) and every
 //                species store (its amount n on its balance row and −z·n in its Gauss row, in η and
-//                φ̂: the Maxwell relation ∂n/∂φ̂ = −z·∂n/∂η), where both its rows are solved;
+//                φ̂: the Maxwell relation ∂n/∂φ̂ = −z·∂n/∂η), where both its rows are solved; an
+//                isotherm's stores and channel jointly (Gibbs), at a neutral bulk on neutral directions;
 //   tie          layout's conjugacy, read again: a kept tie's input is its link's affinity up to a
 //                factor (a shared tie is conjugate by construction: R's level is L's);
 //   driven       what does its work, named (exempt: what the second law isn't asked of): a lamp, a
@@ -580,13 +581,14 @@ export function storeSymmetry(model, { samples = 16, seed = 9, span = 8 } = {}) 
   // each piece: its lanes (the solved levels of its rows) and its outputs' weights on its value
   const pieces = [];
   for (const c of L.channels) {
-    if (c.secondLaw !== 'store') continue;
+    if (c.secondLaw !== 'store' || c.isotherm) continue;
     pieces.push({ what: c, lanes: Array.from(c.rows), weights: Array.from(c.nu), inputs: c.inputs, law: c.law, params: c.params });
   }
   for (const st of L.stores) {
-    if (st.of !== 'species' || !(st.row >= 0 && st.row < L.n) || !(st.gauss >= 0 && st.gauss < L.n) || st.charge === 0) continue;
+    if (st.of !== 'species' || st.isotherm || !(st.row >= 0 && st.row < L.n) || !(st.gauss >= 0 && st.gauss < L.n) || st.charge === 0) continue;
     pieces.push({ what: st, lanes: [st.row, st.gauss], weights: [1, -st.charge], inputs: st.inputs, law: st.law, params: st.params });
   }
+  out.push(...isothermSymmetry(model, rand, span, samples));
   for (let k = 0; k < samples; k++) {
     const { u, uLo, Vhat } = randomState(model, rand, span);
     for (const p of pieces) {
@@ -601,6 +603,53 @@ export function storeSymmetry(model, { samples = 16, seed = 9, span = 8 } = {}) 
           out.push({ check: 'store: its Jacobian is symmetric', record: p.what.record, piece: p.what.id, rows: [L.keys[p.lanes[a]], L.keys[p.lanes[b]]], ab, ba });
         }
       }
+    }
+  }
+  return out;
+}
+
+// An isotherm (a diffuse layer: its excesses on its edge's balance rows, its charge displacement
+// from its plane to its edge, src2/diffuse.js) is symmetric jointly, as the Hessian of its grand
+// potential (Gibbs adsorption), not piece by piece; and only where its bulk is neutral, along
+// neutral changes of composition (its charge's linear term, zero there, keeps it finite off them).
+// Each sample: a random state with the edge's φ̂ moved to make its composition neutral, the joint
+// Jacobian of every piece's output on the rows (a store's amount on its balance row and −z·amount
+// in its Gauss row, a channel's −ν·r, as assembled) over the lanes (the members' levels, the
+// plane's φ̂), and aᵀJb against bᵀJa for directions a, b with Σ z c δη = 0 and the edge's φ̂ held.
+function isothermSymmetry(model, rand, span, samples) {
+  const L = model.layout, acc = new Float64Array(2), out = [], groups = new Map();
+  for (const st of L.stores) if (st.isotherm) { if (!groups.has(st.isotherm)) groups.set(st.isotherm, { stores: [], channel: null }); groups.get(st.isotherm).stores.push(st); }
+  for (const c of L.channels) if (c.isotherm && groups.has(c.isotherm)) groups.get(c.isotherm).channel = c;
+  for (const [id, { stores, channel }] of groups) {
+    if (!channel) continue;
+    const E = stores[0].gauss, P = channel.rows[0] === E ? channel.rows[1] : channel.rows[0];
+    const z = stores.map((st) => st.charge), lanes = [...stores.map((st) => st.row), P, E], m = lanes.length;
+    for (let k = 0; k < samples; k++) {
+      const { u, uLo, Vhat } = randomState(model, rand, span);
+      // the edge's φ̂ that makes its bulk composition neutral: Σ z c(φ̂_E) decreases in φ̂_E
+      const charge = (phi) => { u[E] = phi; uLo[E] = 0; return stores.reduce((q, st, j) => q + z[j] * st.params[4 + j] * Math.exp(affine(st.inputs[0], u, uLo, Vhat, acc)), 0); };
+      let lo = -200, hi = 200;
+      for (let it = 0; it < 200; it++) { const mid = 0.5 * (lo + hi); if (charge(mid) > 0) lo = mid; else hi = mid; }
+      u[E] = 0.5 * (lo + hi);
+      const J = Array.from({ length: m }, () => new Float64Array(m));
+      const add = (rowsW, D) => rowsW.forEach(([row, w]) => { const a = lanes.indexOf(row); if (a >= 0) for (let b = 0; b < m; b++) J[a][b] += w * D[b + 1]; });
+      for (const st of stores) add([[st.row, 1], [st.gauss, -st.charge]], lawDual(st.law, st.params, st.inputs.map((x) => dualInput(x, lanes, u, uLo, Vhat, acc)), m));
+      add(Array.from(channel.rows, (r, q) => [r, -channel.nu[q]]), lawDual(channel.law, channel.params, channel.inputs.map((x) => dualInput(x, lanes, u, uLo, Vhat, acc)), m));
+      // directions: neutral in the members' levels (c_j δη_j weighted by z_j sums to 0), the plane free, the edge held
+      const c = stores.map((st, j) => st.params[4 + j] * Math.exp(affine(st.inputs[0], u, uLo, Vhat, acc)));
+      const dir = () => {
+        const v = new Float64Array(m);
+        for (let j = 0; j < stores.length; j++) v[j] = 2 * rand() - 1;
+        v[stores.length] = 2 * rand() - 1;
+        const w = v.slice(0, stores.length).reduce((q, x, j) => q + z[j] * c[j] * x, 0), zz = z.reduce((q, x, j) => q + x * x * c[j], 0);
+        for (let j = 0; j < stores.length; j++) v[j] -= (w * z[j]) / zz;
+        return v;
+      };
+      const a = dir(), b = dir(), form = (x, y) => { let t = 0; for (let p = 0; p < m; p++) for (let q = 0; q < m; q++) t += x[p] * J[p][q] * y[q]; return t; };
+      let size = 0;
+      for (let p = 0; p < m; p++) for (let q = 0; q < m; q++) size = Math.max(size, Math.abs(J[p][q]));
+      const ab = form(a, b), ba = form(b, a);
+      if (!(Math.abs(ab - ba) <= 1e-9 * size * m + Number.MIN_VALUE)) out.push({ check: 'store: an isotherm\'s Jacobian is symmetric (Gibbs), on neutral directions', record: channel.record, piece: id, ab, ba });
     }
   }
   return out;

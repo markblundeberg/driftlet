@@ -18,7 +18,8 @@
 // (a tie kept as an unknown: its value), 'readback' (a shared tie at a steady or initial state:
 // a side's completed balance, ties.js) or 'step' (a shared tie at a stepped state: the accepted
 // step's reading, its balance with the step's storage change, as the terminal currents are); or
-// a gate, { face, name, kind: 'gate', gate (its name), value (its fraction), by: 'state' }.
+// a gate, { face, name, kind: 'gate', gate (its name), value (its fraction), by: 'state' }; or a
+// plane beside a diffuse layer, { face, name, kind: 'plane', plane (its side), value (its φ, V), by: 'unknown' }.
 // electrodes, each conductor's face: { face, name, charge (the metal's, C/m²), edgeCell (m), debye
 // (the local Debye length at the electrolyte's edge node, from its stored concentrations, m),
 // resolution: edgeCell/debye }. A charged face's reaction current goes as a Frumkin factor of its
@@ -37,8 +38,11 @@ export function solution(model, state) {
   const ws = evaluate(model, state.u, state.uLo, Vhat, workspace(model));
   const phi = new Array(grid.nNodes).fill(NaN);
   const mu = Object.fromEntries(species.map((sp) => [sp.name, new Array(grid.nNodes).fill(NaN)]));
+  // (a face's own plane, beside a diffuse layer, is no node's φ: it's reported with the face)
+  const planes = new Set(L.faces.flatMap((fc) => fc.unknowns.filter((e) => e.kind === 'phi' && e.tie === undefined).map((e) => e.slot)));
   for (let s = 0; s < L.n; s++) {
     const g = L.node[s];
+    if (planes.has(s)) continue;
     if (L.kind[s] === 'phi') phi[g] = (state.u[s] + state.uLo[s]) * model.VT;
     else if (L.kind[s] === 'level') mu[species[L.species[s]].name][g] = (state.u[s] + state.uLo[s]) * model.RT;
   }
@@ -85,6 +89,11 @@ export function solution(model, state) {
   let j = 0;
   const faces = [];
   for (const fc of L.faces) for (const e of fc.unknowns) {
+    if (e.kind === 'phi' && e.tie === undefined) {
+      // a plane beside a diffuse layer: its φ (V)
+      faces.push({ face: fc.index, name: fc.name, kind: 'plane', plane: e.planes[0], value: (state.u[e.slot] + state.uLo[e.slot]) * model.VT, by: 'unknown' });
+      continue;
+    }
     if (e.kind === 'state') {
       // a gate: its fraction, its name the definition's
       const k = fc.unknowns.filter((q) => q.kind === 'state').indexOf(e);

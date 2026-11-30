@@ -385,7 +385,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       }
       const solved = ends.filter(([r]) => r < n), back = ends.filter(([r]) => r >= n);
       channels.push({
-        id: c.id, record: rec.id, carries: c.carries, join, secondLaw: second, bounds, passive: c.carries === 'species' && !c.work, work: c.work ?? null,
+        id: c.id, record: rec.id, carries: c.carries, join, secondLaw: second, bounds, passive: c.carries === 'species' && !c.work, work: c.work ?? null, isotherm: c.isotherm ?? null,
         group: c.group ?? null,
         rows: Int32Array.from(solved, ([r]) => r), nu: Float64Array.from(solved, ([, v]) => v),
         readback: back.map(([r, v]) => ({ h: r - n, nu: v })), ends: ends.map(([r, v]) => ({ row: r, nu: v })),
@@ -434,7 +434,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       const reads = [...(st.inputs ?? []).reduce((set, a) => drivenBy(a, set), new Set())];
       if (st.of === 'charge') need(reads.every((t) => t === st.terminal), `${where}: its amount reads ${reads.join(', ')}'s voltage, but it names ${st.terminal === undefined ? 'no terminal' : `terminal ${st.terminal}`}: a plate's charge is the terminal's whose voltage it reads`);
       const inputs = st.inputs.map((a, k) => input(a, `${where} input ${k}`));
-      need(inputs.length === st.law.arity, `${where}: law ${st.law.name} takes ${st.law.arity} inputs, got ${inputs.length}`);
+      need(st.law.arity < 0 ? inputs.length > 0 : inputs.length === st.law.arity, `${where}: law ${st.law.name} takes ${st.law.arity < 0 ? 'one or more' : st.law.arity} inputs, got ${inputs.length}`);
       // (its own level's weight in its input, before a hold substitutes the level: the probes'
       // ∂n/∂η where the level is the drive's)
       const etaWeight = st.of === 'species' ? (new Map(st.inputs?.[0]?.terms ?? []).get(st.row) ?? 0) : 0;
@@ -443,7 +443,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       // charge, its carrier at the metal's edge and its charge in the electrolyte edge's Gauss row)
       const straddles = straddling.has(st.id);
       stores.push({
-        id: st.id, record: rec.id, of: st.of, species: sp, row, gauss, charge, box: st.box, terminal, etaWeight, straddles,
+        id: st.id, record: rec.id, of: st.of, species: sp, row, gauss, charge, box: st.box, terminal, etaWeight, straddles, isotherm: st.isotherm ?? null,
         measure: st.measure, law: st.law, params: Float64Array.from(st.params), inputs, seed: st.seed ?? NaN,
         offset: slopeCount, index: stores.length,
       });
