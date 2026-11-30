@@ -24,7 +24,8 @@
 // series resistance R (Ω·m²), at most one by a current; bulk reactions among the species:
 // reversible mass action of any stoichiometry (kf per material; radiative recombination is
 // 'e- + h+ = 0' so), or on 'e- + h+ = 0' SRH (srh: { tauN, tauP, n1 }, n1 by default n_i) or
-// Auger (auger: { Cn, Cp }) per material, each 1.x's under ideal statistics; a cross-section
+// Auger (auger: { Cn, Cp }) per material, each 1.x's (under a statistics model, the prefactor in
+// concentrations, features.js kinetics); a cross-section
 // (geometry: 1.x's spelling, spherical or cylindrical shells about r0, or { area: { x, values } }; A = 0
 // only at an end, where a contact connects nothing), a region's flow (velocity, m/s toward +x, planar
 // only) and eddy mixing (mixing, D_mix), under ideal statistics; and light (lightOf, below). A region's
@@ -34,7 +35,7 @@
 //
 // Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
 import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
-import { KIND, rkConvex } from './statistics.js';
+import { KIND, rkConvex, excessAt } from './statistics.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { buildGrid, applyGeometry, crossSection, defaultSpacing, gridGiven } from './grid.js';
 
@@ -208,6 +209,7 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
     need(isObject(idef.diffuse), `${path}.diffuse must be { epsr }`);
     fields(idef.diffuse, `${path}.diffuse`, ['epsr']);
     diffuse = { epsr: positive(idef.diffuse.epsr, `${path}.diffuse.epsr`) };
+    layerIsIdeal(electrolyte, `${path}.diffuse`, species);
   } else need(idef.diffuse === undefined, `${path}.diffuse: a diffuse layer is a strictly neutral (ε = 0) electrolyte's; '${electrolyte.name}' (ε > 0) resolves its own in its cells`);
   const zeroCharge = zeroChargeOf(idef.zeroCharge, `${path}.zeroCharge`, electrolyte, metal === 'left' ? matL : matR, species, speciesIndex, RT, { inner, epsr: diffuse ? diffuse.epsr : electrolyte.epsr });
   const edge = { name: 'edge', charge: 0, ...(diffuse && { diffuse }) };
@@ -255,7 +257,11 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
 // c_ref; charge balance cancels φ from V_F,ref − φ. With no specific adsorption the layer is flat at
 // zero charge, φ_edge = φ_bulk, so zeroCharge = E − Σ_j ν_j(μ°_j + RT·ln(c_j/c_ref,j))/(ν_e·z_e·F).
 // A shift of references that respects the couple moves it by λ_e·V_T/z_e, as the probe moves a
-// number (probe.js shiftReferences): the spelling is gauge-free.
+// number (probe.js shiftReferences): the spelling is gauge-free. Under a statistics model on a
+// couple's species its level is μ°_j + RT·(ln(c_j/c_ref,j) + ex_j), the excess at the named
+// composition (statistics.js excessAt: Debye–Hückel's ln γ needs the whole ionic strength, a lattice
+// its every occupant), so `at` then names each species of that model too (it read ideal before, the
+// stats review's finding 10).
 // With an adsorbate on an inner plane (layer.inner), the plane isn't at φ_bulk at zero charge: the
 // adsorbate's charge q_a = z_a·F·Γ_s·θ sits there with its countercharge in the diffuse layer, so
 // zeroCharge is that less x1 = φ_inner − φ_bulk, from the face's triple layer at σ_M = 0 in the named
@@ -273,6 +279,18 @@ function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT, laye
   need(isObject(zc.vs.at), `${vp}.at must map each of the couple's dissolved species to its concentration (mol/m³)`);
   const e = metal.conductor.species;
   let nuE = 0, sum = 0, charge = 0;
+  // (a couple's species under a model: the model's every species named in at, its excess there)
+  const modelled = new Set();
+  const excess = (i) => {
+    const k = solution.modelOf?.[i] ?? -1;
+    if (k < 0) return 0;
+    const md = solution.models[k];
+    for (const j of md.species) need(zc.vs.at[species[j].name] !== undefined, `${vp}.at.${species[j].name}: '${species[i].name}' has ${md.type} statistics in '${solution.name}', whose activity depends on the model's every species there (${md.species.map((q) => species[q].name).join(', ')}): name each one's concentration`);
+    md.species.forEach((j) => modelled.add(j));
+    const c = md.species.map((j) => positive(zc.vs.at[species[j].name], `${vp}.at.${species[j].name} (mol/m³)`)), x = excessAt(md.M, solution.slotOf[i], c);
+    need(Number.isFinite(x), `${vp}.at: no composition of '${solution.name}''s ${md.type} statistics (${c.join(', ')} mol/m³)`);
+    return x;
+  };
   for (const t of terms) {
     need(speciesIndex.has(t.name), `${where}: '${t.name}' is not a species (fixed participants, a solid's, are planned)`);
     const i = speciesIndex.get(t.name);
@@ -280,16 +298,19 @@ function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT, laye
     if (i === e) { nuE += t.nu; continue; }
     need(solution.present[i], `${where}: '${t.name}' is absent from '${solution.name}', the solution beside the face`);
     const c = positive(zc.vs.at[t.name], `${vp}.at.${t.name} (mol/m³)`);
-    sum += t.nu * (solution.mu0[i] + RT * Math.log(c / solution.cRef[i]));
+    sum += t.nu * (solution.mu0[i] + RT * (Math.log(c / solution.cRef[i]) + excess(i)));
   }
   need(nuE !== 0, `${where}: the metal's carrier '${species[e].name}' takes no part: not a reference couple`);
   need(charge === 0, `${where}: charge doesn't balance`);
   const flat = E - sum / (nuE * species[e].z * FARADAY);
   const a = layer.inner;
   if (!a) {
-    for (const name of Object.keys(zc.vs.at)) need(terms.some((t) => t.name === name && speciesIndex.get(name) !== e), `${vp}.at.${name}: not one of the couple's dissolved species`);
+    for (const name of Object.keys(zc.vs.at)) need((terms.some((t) => t.name === name) && speciesIndex.get(name) !== e) || modelled.has(speciesIndex.get(name)), `${vp}.at.${name}: not one of the couple's dissolved species${modelled.size ? ' or of their statistics model' : ''}`);
     return flat;
   }
+  // (the triple layer below is Gouy–Chapman's of ideal ions, and the adsorbate's isotherm reads c/c_ref)
+  const md = solution.models?.find((q) => q.species?.some((i) => species[i].z !== 0 || i === a.species));
+  need(!md, `${path}: an adsorbate's zero charge is solved in the named solution with ideal ions (Gouy–Chapman's triple layer), and '${solution.name}' has ${md?.type} statistics: planned`);
   // the named solution, whole: the layer's ions (each charged species present), neutral
   const ions = species.map((sp, i) => i).filter((i) => solution.present[i] && species[i].z !== 0);
   for (const name of Object.keys(zc.vs.at)) need(speciesIndex.has(name) && solution.present[speciesIndex.get(name)], `${vp}.at.${name}: not a species of '${solution.name}', the solution beside the face`);
@@ -352,6 +373,16 @@ function innerPlane(d, at, mat, side, species, speciesIndex) {
 // Scharfetter–Gummel across the face with D/h → P, on two sides of one cRef), each optionally gated
 // (gates, parsed by gatesOf). The alignment as a pinned face's (dipole or step; none between two
 // regions of one material).
+// An analytic diffuse layer (src2/diffuse.js) is Gouy–Chapman's isotherm, of ideal ions: beside a
+// material whose ions have a statistics model it would work from c_ref·e^ζ, not the model's
+// concentrations (a 1 M salt under a lattice of 3000 sites holds 600 mol/m³ in the bulk, the layer
+// 1000), and silently. Refused by name until the isotherm takes the model (its charge generalises,
+// q² = 2εRT·ΔP over the model's pressure, but its excesses Γ_i don't in closed form).
+function layerIsIdeal(mat, path, species) {
+  const md = mat.models?.find((m) => m.species?.some((i) => species[i].z !== 0));
+  need(!md, `${path}: '${mat.name}' has ${md?.type} statistics on its ions (${md?.species.filter((i) => species[i].z !== 0).map((i) => species[i].name).join(', ')}), and an analytic diffuse layer is Gouy–Chapman's, of ideal ions: statistics in a face's diffuse layer are planned. Resolve the layer in cells (a material of ε > 0) to use them there`);
+}
+
 function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex) {
   fields(idef, path, ['phi', 'dipole', 'step', 'species', 'gates', 'diffuse', 'inner'], ['sheetCharge', 'reactions', 'surface', 'zeroCharge', 'planes', 'gaps']);
   fields(idef.phi, `${path}.phi`, ['type', 'C']);
@@ -365,6 +396,7 @@ function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex)
     fields(idef.diffuse, `${path}.diffuse`, ['epsr']);
     need(neutral[0] || neutral[1], `${path}.diffuse: a diffuse layer is a strictly neutral (ε = 0) side's; both sides here resolve their own (ε > 0)`);
     diffuse = { epsr: positive(idef.diffuse.epsr, `${path}.diffuse.epsr`) };
+    [matL, matR].forEach((m, k) => { if (neutral[k]) layerIsIdeal(m, `${path}.diffuse`, species); });
   }
   need(diffuse || !(neutral[0] || neutral[1]), `${path}: its ${neutral[0] ? 'left' : 'right'} side is strictly neutral (ε = 0), so its countercharge needs a diffuse layer: give diffuse: { epsr } (78.3 for water). (1.x held it in the edge cell instead, a capacitance set by the mesh: not offered)`);
   need(idef.dipole === undefined || idef.step === undefined, `${path}: give exactly one alignment, got dipole and step`);
@@ -1107,7 +1139,7 @@ export function normalize(def) {
 
   // --- bulk reactions: reversible mass action, any stoichiometry among the species (kf per
   // material), or on 'e- + h+ = 0' SRH (srh: { tauN, tauP, n1 } per material) or Auger
-  // (auger: { Cn, Cp }): 1.x's, under ideal statistics
+  // (auger: { Cn, Cp }): 1.x's, their prefactors in concentrations under any statistics
   need(def.bulkReactions === undefined || Array.isArray(def.bulkReactions), 'bulkReactions must be an array');
   const reactions = (def.bulkReactions ?? []).map((rdef, k) => {
     const path = `bulkReactions[${k}]`;

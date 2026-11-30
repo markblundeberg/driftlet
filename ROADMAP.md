@@ -669,7 +669,7 @@ one when this list is worth it.
 - **src2: non-ideal statistics (Wave 2C), with a reason on file.** 1.x's Fe³⁺/Fe²⁺ thin-layer cell,
   now in src2 (test2/electrode.test.js), holds Cl⁻ at 25 M in its double layer at the fold on the
   test's grid and 37 M at hmin/16 (6 M at rest: its zeroCharge sits far from its rest potential), in
-  an ideal solution, ideal statistics being src2's only ones: its fold (−108.12 A/m² on that grid;
+  an ideal solution (the cell keeps ideal statistics; src2's models haven't been tried on it): its fold (−108.12 A/m² on that grid;
   −87.33 A/m² at −1.1322 V in the continuum, by a collocation solve sharing no code or grid, which
   src2 reaches as hmin, hmax and the ratio refine together, while hmin alone stalls near −87.8, the
   coarse ratio's own limit; src2 and 1.26 alike grid by grid) is this model's, not water's. The fold
@@ -824,8 +824,11 @@ one when this list is worth it.
 - **src2 statistics: what 1.x has that 2.0 doesn't yet.** Custom statistics (a function isn't
   data), 1.x's insertion pair (2.0's host holds neutral Li⁰ instead), and phase separation
   (Cahn–Hilliard: a non-convex Redlich–Kister is refused). Also not yet: Debye–Hückel's
-  warnings (an ion left out of κ's sum, a model on ε > 0, a reference-less bath's voltage), a
-  degeneracy warning under Boltzmann, and statistics in a face's diffuse layer.
+  warnings beyond its range (|ln γ| or κa past 1, warned of since 30 Nov): an ion left out of κ's
+  sum, a model on ε > 0, a reference-less bath's voltage; and statistics in a face's diffuse layer (an analytic layer
+  beside ions under a model is refused at compile by name: Gouy–Chapman's isotherm is of ideal ions,
+  and its charge would generalise as q² = 2εRT·ΔP over the model's pressure, but its excesses Γ_i
+  have no closed form).
 - **src2 statistics: a 3e-5 between two routes to a diode's current.** The degenerate n⁺p diode of
   test2/statistics.test.js against its independent BVP (test2/fixtures/diode_fd.py) differs by a
   steady 2.4e-5 to 4.7e-5. Both routes converge far below that (grids, tolerances), and it is the

@@ -5,7 +5,8 @@ from the physics, not from driftlet's code:
     ψ' = −D/ε,  D' = F(p − n + N(x))                  (Gauss; N the net doping, mol/m³)
     n = N_c 𝓕_{1/2}((ψ − φ_n)/V_T),  p = N_v 𝓕_{1/2}((φ_p − ψ − E_g)/V_T)
     φ_n' = N_n V_T/(D_n n),  φ_p' = −N_p V_T/(D_p p)   (fluxes in μ̄: the generalised Einstein relation)
-    N_n' = N_p' = −R,  R = k N_c N_v e^{ζ_n + ζ_p}(1 − e^{−(φ_p − φ_n)/V_T})   (mass action in activities)
+    N_n' = N_p' = −R,  R = k n p (1 − e^{−(φ_p − φ_n)/V_T})   (mass action: its prefactor in concentrations,
+                                                       its affinity from the levels)
 with φ_n = −μ̄_e/F, φ_p = μ̄_h/F; at each contact φ_n = φ_p (0 left, V right) and neutrality. The
 current density is F(N_p − N_n). 𝓕_{1/2} is mpmath's polylog, tabulated at 40 digits and
 interpolated by a quintic spline in ζ (its error below 1e-11, checked at the midpoints), e^ζ's own
@@ -55,7 +56,7 @@ def rhs(x, y):
     psi, Dd, pn, pp, Nn, Np = y
     zn = (psi - pn) / VT; zp = (pp - psi - Eg / 1.0 * F / F) / VT
     n, _ = F12(zn); p, _ = F12(zp); n = Nc * n; p = Nv * p
-    Rr = k * Nc * Nv * np.exp(zn + zp) * (-np.expm1(-(pp - pn) / VT))
+    Rr = k * n * p * (-np.expm1(-(pp - pn) / VT))
     return np.vstack([-Dd / eps, F * (p - n + dop(x)), Nn * VT / (Dn * n), -Np * VT / (Dp * p), -Rr, -Rr])
 
 def neutral_psi(N, phin, phip):

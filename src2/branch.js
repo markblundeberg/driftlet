@@ -12,7 +12,8 @@
 // its contact box a reverse diode's tangent didn't solve.
 //
 // branch(model, state, { terminal = 'right', to, ...options })
-//   → { ok, reason?, terminal, points, events, end, diagnostics }
+//   → { ok, reason?, terminal, points, events, end, diagnostics, warnings? } (warnings: the worst over
+//   its points of what the model can't describe there, conditions.js cautions)
 //
 // The state is a steady state Newton certified (steady.js), this model's, rechecked here
 // (linear-analysis.js: every row within Newton's floor at its drive sample). The other terminals
@@ -145,6 +146,7 @@ import { addToState } from './kernels/state.js';
 import { addTerm } from './kernels/sum.js';
 import { lawsOf, floors, newton, bounded, identitiesAt, BOUND } from './steady.js';
 import { stateFacts } from './facts.js';
+import { overflowReason, cautions, worstCautions } from './conditions.js';
 import { islandsOf, islandBorder, factorPencil, steadyLinearization } from './linear-analysis.js';
 import { stability as stabilityAt } from './stability.js';
 import { FARADAY } from './constants.js';
@@ -429,7 +431,7 @@ export function branch(model, state, options = {}) {
     for (let it = 0; it < opts.maxCorrector; it++) {
       diagnostics.corrector++;
       let entry = at(u, uLo, p);
-      if (!finite()) return { reason: 'a rate or an amount overflows' };
+      if (!finite()) return { reason: overflowReason(model, u, uLo, Vhat, 'a rate or an amount overflows') };
       const pass = rowsPass(lawRes);
       pack(entry, -arc(), lawRes);
       const op = factor(entry, tau, tauP, 'report');
@@ -1010,6 +1012,9 @@ export function branch(model, state, options = {}) {
   }
   events.push({ kind: 'end', V: A.V, ...(kind === 'R' && { source: A.source }), why: ended });
   result.points = points.map(publish);
+  // (the worst over its points of what the model can't describe: conditions.js cautions)
+  const warnings = worstCautions(result.points.map((P) => cautions(model, P.state.u, P.state.uLo, P.state.driveSample ?? model.driveSample(P.state.controls ?? {}))));
+  if (warnings.length) result.warnings = warnings;
   // what an ok result covers, and how its points were certified, where a caller reading only ok
   // sees it
   result.coverage = { step: stepCap * unit, marks: !!stabilityOptions, note: `features narrower than ${(stepCap * unit).toPrecision(3)} ${unitName} in the drive can fall between points${stabilityOptions ? '' : '; without marks a fold pair whose legs differ by up to about 0.4 thermal units can be stepped over at any width'}` };

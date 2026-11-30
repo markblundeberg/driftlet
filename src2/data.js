@@ -27,6 +27,11 @@
 //     −2.7325e-4 and −2.73e-4 eV/K, so Eg is continuous with a 0.1% kink; Table IV's own values at
 //     300 K, 1.12398 and 1.12410 eV, sit 0.2 and 0.1 meV under Table I's. n_i(T) then follows Table I
 //     to 0.8% from 150 to 500 K (test2/graded.test.js).
+//     Its mobilities' exponents, 2.42 and 2.20, are the "Compilation (Ref. 42)" row of Green's Table
+//     VI (200–300 K, Jacoboni et al.'s, which Green rates low for its Hall factor), not his assigned
+//     2.5(2) and 2.5(3) (opened). From Sze's 1500 and 450 cm²/Vs at 300 K (Green's own: 1430(46) and
+//     480(17)) they give 435.7 and 146.3 at 500 K, 6.8% above his Table VII's 408(39) and 137(23),
+//     within its uncertainty.
 //   Ge and GaAs: Nc, Nv ∝ T^1.5, Eg(T) by Varshni's shift from 300 K (Thurmond's parameters as 1.x
 //     tabulates them).
 import { FARADAY, GAS_CONSTANT, AVOGADRO } from './constants.js';

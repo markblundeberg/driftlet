@@ -171,6 +171,11 @@ With `T`, each 300 K number moves by a standard temperature law:
 | Ge | 0.7437 | 4.774 | 235 | 0.6634 | 1.66 | 2.33 |
 | GaAs | 1.519 | 5.405 | 204 | 1.4225 | 1.0 | 2.1 |
 
+Silicon's $`\gamma_n`$ and $`\gamma_p`$ are the "Compilation" row of Green's Table VI (J. Appl. Phys. 67,
+2944 (1990); 200–300 K, Jacoboni et al.'s), not the 2.5 he assigns to each. From the 300 K
+mobilities above they give 436 and 146 cm²/Vs at 500 K, 7% above his Table VII (408 ± 39 and
+137 ± 23), within its uncertainty.
+
 Outside 150–500 K the call is refused: Varshni's fits and the lattice-limited mobilities are
 not meant for the cold, where impurities and freeze-out take over. With these laws, silicon's
 $`n_i`$ grows 8.3% per kelvin near room temperature. In the tests, a silicon cell's

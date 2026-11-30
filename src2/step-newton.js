@@ -6,6 +6,7 @@ import { countFactor } from './ladders.js';
 import { evaluate, workspace } from './assemble.js';
 import { addToState } from './kernels/state.js';
 import { rowFloor } from './row-floor.js';
+import { overflowReason } from './conditions.js';
 
 export function sample(model) {
   return {
@@ -70,7 +71,7 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
   return function run(eqn, x) {
     trial.V.set(x.V);
     let previous = measure(eqn, x, rhs, atol);
-    if (previous === Infinity) return 'the starting assembly overflows';
+    if (previous === Infinity) return overflowReason(model, x.u, x.uLo, x.V, 'the starting assembly overflows');
     for (let it = 0; it < opts.maxIterations; it++) {
       let op;
       try {

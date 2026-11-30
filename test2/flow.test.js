@@ -6,6 +6,7 @@
 // boundary conditions and the range it holds over beside it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { compile, SliceError } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { advance } from '../src2/advance.js';
@@ -94,7 +95,7 @@ function nacl({ Dm = 0, v = 0, c1 = 10, c2 = 100, L = 1e-4, Dp = 1.33e-9, Dn = 2
   };
 }
 
-test('a liquid junction\'s EMF is unchanged by eddy mixing: −2t₊(RT/F)·ln(c₂/c₁) between electrodes reversible to Cl⁻', () => {
+test('a binary salt\'s liquid junction EMF is unchanged by eddy mixing: −2t₊(RT/F)·ln(c₂/c₁) between electrodes reversible to Cl⁻', () => {
   // (zero current: Σ z_i J_i = 0, and mixing carries none (zᵀP = 0), so the drift that balances
   // diffusion, φ̂′ = −(D₊ − D₋)/(D₊ + D₋)·(ln c)′, is the same whatever the salt's profile: its integral
   // depends on the ends alone. Between Cl⁻-reversible electrodes the cell's EMF is that diffusion
@@ -196,6 +197,36 @@ test('a pulse carried by the flow: its centre moves at v and it spreads as √(2
   // form, 3.0e-4 then 7.5e-5 of A: second order)
   for (const [q, tol] of [[0, 1e-9], [3, 1e-9]]) assert.ok(err[0][q] < tol && err[1][q] < tol, `measure ${q}: ${err[0][q]}, ${err[1][q]}`);
   for (const q of [1, 2]) assert.ok(err[1][q] < 2e-4 && err[0][q] / err[1][q] > 3.5, `measure ${q}: ${err[0][q]} then ${err[1][q]}`);
+});
+
+test('a mixture\'s junction EMF is not: HCl 90 + KCl 10 | HCl 5 + KCl 50 mol/m³, its diffusion potential from Planck\'s (no mixing) toward Henderson\'s (well mixed), 0.62 mV apart, against an independent shooting BVP (fixtures/junction3.py)', () => {
+  // (the expert reading's finding 2: "unchanged by mixing" holds for a binary salt only. With three
+  // ions the diffusion potential depends on the profile, and mixing, which mixes the solution as a
+  // whole, takes it toward Henderson's linear mixing)
+  const L = 1e-4, left = { 'H+': 90, 'K+': 10 }, right = { 'H+': 5, 'K+': 50 };
+  const bath = (c) => { const cl = c['H+'] + c['K+']; return { terminal: 'Cl-', phi: 'bulk', species: {
+    'H+': { type: 'equilibrium', offset: VT * (Math.log(c['H+'] / 1000) + Math.log(cl / 1000)) },
+    'K+': { type: 'equilibrium', offset: VT * (Math.log(c['K+'] / 1000) + Math.log(cl / 1000)) }, 'Cl-': { type: 'equilibrium', offset: 0 } } }; };
+  const dphi = (Dm) => {
+    const m = compile({
+      T, species: [{ name: 'H+', z: 1, cRef: 1000 }, { name: 'K+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],
+      materials: { w: { epsr: 0, species: { 'H+': { D: 9.31e-9, mu0: 0 }, 'K+': { D: 1.96e-9, mu0: 0 }, 'Cl-': { D: 2.03e-9, mu0: 0 } } } },
+      regions: [{ name: 'w', material: 'w', length: L, c0: { 'H+': 30, 'K+': 30, 'Cl-': 60 }, ...(Dm && { mixing: Dm }) }],
+      contacts: { left: { V: 0, ...bath(left) }, right: { I: 0, ...bath(right) } }, grid: { hmin: L / 256, hmax: L / 256 },
+    });
+    const s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    return solution(m, s.state).terminals.right.V + VT * Math.log(55 / 100); // (the EMF less the Cl⁻ electrodes' (RT/F)ln(c_Cl,2/c_Cl,1))
+  };
+  const rows = readFileSync(new URL('./fixtures/junction3.ndjson', import.meta.url), 'utf8').trim().split('\n').map(JSON.parse);
+  const henderson = rows.find((r) => r.henderson).henderson;
+  for (const r of rows.filter((q) => q.Dmix !== undefined)) {
+    assert.ok(r.miss < 1e-9, 'the fixture\'s shooting closed');
+    const got = dphi(r.Dmix);
+    assert.ok(Math.abs(got - r.dphi) < 3e-7, `D_mix ${r.Dmix}: ${got} V against the BVP's ${r.dphi}`);
+  }
+  const planck = rows[0].dphi, mixed = rows.find((q) => q.Dmix === 1e-6).dphi;
+  assert.ok(henderson - planck > 6e-4 && Math.abs(mixed - henderson) < 1e-6, `Planck ${planck}, mixed ${mixed}, Henderson ${henderson}`);
 });
 
 test('a flow and its mixing through the probes and every driver; the ledger counts what the flow carries; mirrored (v → −v) and reordered, the same', () => {
