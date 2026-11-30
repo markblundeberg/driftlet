@@ -25,6 +25,11 @@
 //   chemicalGauge(def, λ)   η_i + λ_i with μ°_i + λ_i·RT in every material and each contact's level
 //                           for i moved with it (offset + λ_i·V_T/z_i, or μ + λ_i·RT) leaves them
 //                           unchanged, for λ orthogonal to every reaction (a reference shift).
+//                           A conductor has no μ° (its carrier's reference is its contacts'), and
+//                           its face's zeroCharge (V_F − φ_edge at zero charge) is in its carrier's
+//                           frame: it moves by λ_i·V_T/z_i with it. Covariance holds only so: with
+//                           zeroCharge left where it was, the face's stored charge changes (the
+//                           Fe cell's by ~9% at λ_e = 0.7), and the probe reports it.
 //                           Compile checks the same statically, on each input's declared refs; this
 //                           checks that the refs are true of the numbers (the constants move).
 //   derivatives(model)      each law's analytic slopes against its dual evaluation, and against
@@ -261,17 +266,34 @@ export function electricalGauge(model, { samples = 16, seed = 2, span = 20 } = {
 }
 
 // The definition with species i's reference moved by λ_i (in RT): its μ° in every material, its
-// held level at every contact.
+// held level at every contact, and a conductor's face's zeroCharge, in its carrier's frame (a
+// conductor itself has no μ°).
 export function shiftReferences(def, lambda) {
   const RT = 8.31446261815324 * (def.T ?? 298.15), VT = RT / 96485.33212331001;
   const d = structuredClone(def);
   const index = new Map(d.species.map((sp, i) => [sp.name, i]));
   for (const mat of Object.values(d.materials)) {
-    for (const [name, p] of Object.entries(mat.species)) p.mu0 += lambda[index.get(name)] * RT;
+    if (mat.conductor) continue;
+    // (a fresh entry each: a definition may share one parameter object between species, as a
+    // structured clone keeps it shared)
+    for (const [name, p] of Object.entries(mat.species)) mat.species[name] = { ...p, mu0: p.mu0 + lambda[index.get(name)] * RT };
+  }
+  // each face (an array by position, or keyed 'A|B' by its regions' names) beside a conductor
+  const carrier = (r) => d.materials[d.regions[r]?.material]?.conductor?.species;
+  const faces = Array.isArray(d.interfaces) ? d.interfaces.map((x, f) => [f, f])
+    : Object.keys(d.interfaces ?? {}).map((k) => {
+      const [a, b] = k.split('|').map((y) => y.trim());
+      return [k, d.regions.findIndex((reg, r) => reg.name?.trim() === a && d.regions[r + 1]?.name?.trim() === b)];
+    });
+  for (const [k, f] of faces) {
+    const x = d.interfaces[k], name = f >= 0 ? carrier(f) ?? carrier(f + 1) : undefined;
+    if (name === undefined || !Number.isFinite(x?.zeroCharge)) continue;
+    const i = index.get(name);
+    d.interfaces[k] = { ...x, zeroCharge: x.zeroCharge + (lambda[i] * VT) / d.species[i].z };
   }
   for (const side of ['left', 'right']) {
-    const c = d.contacts?.[side];
-    if (!c?.species) continue;
+    if (!d.contacts?.[side]?.species) continue;
+    const c = d.contacts[side] = { ...d.contacts[side], species: { ...d.contacts[side].species } };
     for (const [name, raw] of Object.entries(c.species)) {
       const i = index.get(name), z = d.species[i].z, link = typeof raw === 'string' ? { type: raw } : { ...raw };
       if (link.type !== 'equilibrium') continue;

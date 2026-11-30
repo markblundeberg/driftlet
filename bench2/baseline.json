@@ -493,13 +493,13 @@
     },
     "Fe³⁺/Fe²⁺ cell at I = 0: advance adaptive": {
       "ms": 144.12,
-      "factorizations": 192,
-      "solves": 208,
+      "factorizations": 216,
+      "solves": 232,
       "refinementSteps": 0,
-      "applies": 208,
-      "work": 2627326,
-      "iterations": 192,
-      "accepted": 29,
+      "applies": 232,
+      "work": 2955742,
+      "iterations": 216,
+      "accepted": 33,
       "rejected": 0
     },
     "Fe³⁺/Fe²⁺ cell at I = 0: advance fixed, 20 steps": {

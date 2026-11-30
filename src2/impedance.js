@@ -12,7 +12,8 @@
 // it, the others' drives held (δ = 0): a held voltage's δV̂ (the others at AC ground), a source's
 // behind its resistance (Y then per volt of the source: the resistance in series with the
 // device), a held current's δ(I/F) (its voltage moving: Z = δV/δI read directly, every current
-// of that column per volt of its δV, Y = 1/Z). omegas are
+// of that column per volt of its δV, Y = 1/Z). (A held voltage where every other terminal holds its
+// current is refused: by Kirchhoff its Y is 0 identically.) omegas are
 // angular frequencies (rad/s), finite and ≥ 0; ω = 0 is the DC limit, on the fixed-amount manifold.
 // Alternatively rates holds real numbers or {re, im} Laplace rates s (s⁻¹), continuing
 // the same calculation from s = iω to J + sM and the current A + sB. With rates, result.s
@@ -185,6 +186,14 @@ export function impedance(model, state, options = {}) {
     if (t < 0) return refuse(`impedance: no terminal ${JSON.stringify(name)} (this device has ${model.terminals.map((term) => term.name).join(', ')})`);
     if (driven.includes(t)) return refuse(`impedance: terminal ${name} is named twice`);
     driven.push(t);
+  }
+  // a terminal held at a voltage while every other holds its current: by Kirchhoff no current can
+  // change, so Y there is 0 at every ω (before: each point refused as unresolved, or "reads exactly 0")
+  const kinds0 = model.drive().terminalKinds ?? [];
+  for (const t of driven) {
+    if (nt > 1 && kinds0[t] === 'V' && model.terminals.every((_, a) => a === t || kinds0[a] === 'I')) {
+      return refuse(`impedance: terminal ${model.terminals[t].name} is held at a voltage and every other terminal holds its current, so by Kirchhoff no current can change: Y there is 0 at every ω and Z unbounded. Drive a current-held terminal (Z there is δV/δI)`);
+    }
   }
   const k = driven.length;
   const { omegas, rates } = opts;

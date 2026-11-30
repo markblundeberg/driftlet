@@ -271,15 +271,31 @@ function membraneFace(spec, f) {
 // the electrolyte edge's Gauss row: n = C·V_T/(z²F)·(η − zφ̂_edge − z·zeroCharge/V_T), its charge
 // z·n = σ_M/F, σ_M = C·(V_F − zeroCharge − φ_edge) with V_F = V_T·η/z. Its input reads the edge's
 // φ̂ with −z times the level's weight (the Maxwell relation), and zeroCharge is the carrier's
-// reference's (refs). The face then has no unknown of its own.
+// reference's (refs). The face then has no unknown of its own. Its stack is read, not a copy beside
+// it: the metal's side from its two planes (uncharged), C from its middle gap, and zeroCharge from
+// the gaps' dipoles read left to right (σ_M = C·(V_F − φ_edge ± Σ dipole), + with the metal on the
+// left; the outer gaps thin). (A copy beside the stack let a dipole of the wrong sign pass every
+// test but the one that read the description: the review's plant P4.)
+// Its reactions read the edge node's activities, so a charged face's current carries a Frumkin
+// factor of the diffuse drop, e^{−z·f·φ2} at its participants' z: its grid error is z·f times φ2's,
+// far above its charge's (the review: charge to 0.3%, current 12–15% off on one grid, and the Fe
+// cell's fold 24% off on its test's). errorBound doesn't see it (it is Newton's distance);
+// solution().electrodes gives each face's edge cell against its Debye length as an indicator.
 function conductorFace(spec, f) {
   const { grid, faces, materials, regions, VT } = spec, face = faces[f];
   const L = grid.regionEnd[f], R = grid.regionStart[f + 1];
-  const [M, E] = face.metal === 'left' ? [L, R] : [R, L];
-  const mat = materials[regions[face.metal === 'left' ? f : f + 1].material], i = mat.conductor.species, z = spec.species[i].z;
+  const metal = face.planes[0]?.name === 'metal' ? 'left' : face.planes.at(-1)?.name === 'metal' ? 'right' : null;
+  const [g0, g1, g2] = face.gaps;
+  if (!metal || face.planes.length !== 2 || face.planes.some((p) => p.charge !== 0) || face.gaps.length !== 3 || g0.C !== null || g2.C !== null || !(g1.C > 0)) {
+    throw new RangeError(`face ${face.name}: no builder for this conductor face's stack (two uncharged planes, the metal's outermost, one capacitive gap between them)`);
+  }
+  const drop = g0.dipole + g1.dipole + g2.dipole, zeroCharge = metal === 'left' ? -drop : drop;
+  const [M, E] = metal === 'left' ? [L, R] : [R, L];
+  const mat = materials[regions[metal === 'left' ? f : f + 1].material], i = mat.conductor.species, z = spec.species[i].z;
   const stores = [{
-    id: `surface@${f}`, of: 'species', row: key.eta(M, i), gauss: key.phi(E), box: M, measure: 1, law: linear, params: [(face.C * VT) / (z * z * FARADAY)], seed: NaN,
-    inputs: [affine([[key.eta(M, i), 1], [key.phi(E), -z]], (-z * face.zeroCharge) / VT, [], [[i, -1]])],
+    // (seed 0: a conductor no contact holds, a floating electrode, starts uncharged)
+    id: `surface@${f}`, of: 'species', row: key.eta(M, i), gauss: key.phi(E), box: M, measure: 1, law: linear, params: [(g1.C * VT) / (z * z * FARADAY)], seed: 0,
+    inputs: [affine([[key.eta(M, i), 1], [key.phi(E), -z]], (-z * zeroCharge) / VT, [], [[i, -1]])],
   }];
   // each reaction, Butler–Volmer: its participants at their planes' nodes (the carrier at the metal's
   // edge, the rest at the electrolyte's), its rate borrowing the electrolyte participants' activities

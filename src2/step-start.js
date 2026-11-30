@@ -7,16 +7,36 @@
 // terminal driven by a current or through a resistance keeps its storage (its supplies' and its
 // charge), the cold start's at t0, the sample's before a jump: it passes no impulse (behind a
 // conductor its row is the current through the metal instead, the metal's charge its face node's).
-// A compartment whose only stores are a conductor's face charges keeps its level, not its amount:
-// the electrolyte behind it would float. A state (a gate's fraction) keeps its amount: a gate
+// A compartment whose only stores are a conductor's face charges is set by its level, not its
+// amount: the electrolyte behind it would float. At a jump it moves rigidly with the contact that
+// holds the conductor (its ohmic drop, so its current, carries across): the metal's RC (~1e-14 s for
+// 1 µm of Pt on 0.28 F/m²) is booked as an impulse, its face's charge change, as 1.x books an ideal
+// metal's. (Kept at its level instead, the step had to resolve the RC spike, ΔV/R_metal, to its
+// rtol at h ~ 1e-4·RC, where the electrolyte's φ̂, tied to the contact by h·g alone, is lost to
+// Gauss's round-off: Pt at σ = 1e12 and 1e15, and every jump on a 100 µm cell, were refused.) A
+// conductor whose contact isn't held at a voltage (driven by a current or behind a resistance), or
+// that has no contact, keeps its level. A state (a gate's fraction) keeps its amount: a gate
 // doesn't jump.
 import { evaluate } from './assemble.js';
+import { affineChange } from './storage.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
 import { coldStart } from './start.js';
 
+// A conductor's face node's link into the contact box that holds its conductor: a species channel
+// with a law on that one solved row and a readback (the held box), its input reading the terminal's
+// drive (held at a voltage). Returns its input and the row's weight in it, or null.
+export function conductorLink(L, row) {
+  for (const c of L.channels) {
+    if (c.carries !== 'species' || !c.law || c.rows.length !== 1 || c.rows[0] !== row || !c.readback.length || c.inputs.length !== 1) continue;
+    const input = c.inputs[0], j = input.form.slots.indexOf(row);
+    if (j >= 0 && input.drive.length) return { input, weight: input.form.weights[j], terminal: L.readbacks[c.readback[0].h].terminal };
+  }
+  return null;
+}
+
 export function projectStart(model, x, newton, before, changes) {
-  const L = model.layout, D = model.facts;
+  const L = model.layout, D = model.facts, acc = new Float64Array(2);
   if (before) {
     x.u.set(before.u);
     x.uLo.set(before.uLo);
@@ -46,15 +66,19 @@ export function projectStart(model, x, newton, before, changes) {
     const one = form([row], [1]);
     // a conductor's carrier, which stores nothing in its bulk: its compartment's only stores are its
     // faces' surface charges, each booked in the electrolyte edge's Gauss row (straddling two
-    // nodes). Its level is kept, not its amount. Behind it the electrolyte would float, its φ̂ fixed
+    // nodes). Its level is set, not its amount. Behind it the electrolyte would float, its φ̂ fixed
     // only up to a constant once every amount is, its one tie to the contact the metal's ohmic
-    // link, a rate (the metal's RC, ~1e-14 s, is the first step's): nothing in it changes at the
-    // jump itself. (Straddling as declared, layout's straddles: a face's far-side stores book their
+    // link, a rate. (Straddling as declared, layout's straddles: a face's far-side stores book their
     // charge in the near side's Gauss row across a shared tie of φ̂, and a compartment holding them
     // keeps its amount. Read from the slots' nodes, those had been pinned too, and the traps'
     // inventory at a pn junction's face came out 479 times its seed.)
     if (stores.every((st) => st.straddles)) {
-      Prows.push({ row, level: before ? before.u[row] + before.uLo[row] : x.u[row] + x.uLo[row] });
+      let level = before ? before.u[row] + before.uLo[row] : x.u[row] + x.uLo[row];
+      // (at a jump: by its contact's held level's change, the drive part of its ohmic link into the
+      // held contact box, read as the link's input reads it)
+      const link = before && conductorLink(L, row);
+      if (link) level -= affineChange(link.input, before, { u: before.u, uLo: before.uLo, V: x.V }, acc) / link.weight;
+      Prows.push({ row, level });
       terms.push({ stencil: { scatter: one, form: one }, unit: true });
       continue;
     }
@@ -83,13 +107,17 @@ export function projectStart(model, x, newton, before, changes) {
   // held there, so the terminal's own row is the unfolded one, the current through the metal, an
   // algebraic row: at a jump its V moves by the metal's ohmic drop alone)
   const unfold = terminalSlot.map((ts, t) => ts >= 0 && L.terminalFold[t].length > 0);
+  // (a terminal that stores nothing, a wire's, whose boxes hold no amount and no plate, keeps its
+  // physical row, the current's balance: a storage target there was the identity 0 = 0, and every
+  // step of a lone wire was refused, "singular Schur complement")
   terminalSlot.forEach((ts, t) => {
     if (ts < 0 || unfold[t]) return;
-    keep[ts] = 0;
     const stencils = [];
     L.stencils.M.forEach((st, j) => { if (st.scatter.slots.length === 1 && st.scatter.slots[0] === ts) stencils.push(j); });
     const rows = new Map([...L.readbacks.filter((rb) => rb.kind === 'supply' && rb.terminal === t).map((rb) => [rb.index, rb.gauge]), ...L.terminalFold[t]]);
     const held = L.stores.filter((st) => rows.has(st.row));
+    if (!stencils.length && !held.length) return;
+    keep[ts] = 0;
     Trows.push({ ts, t, stencils, held, gauge: held.map((st) => rows.get(st.row)), target: x.ws.S[ts] });
     for (const j of stencils) {
       const f = L.stencils.M[j].form;
