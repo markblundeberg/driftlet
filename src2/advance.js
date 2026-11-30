@@ -87,6 +87,14 @@ function startingStep(L, x, span) {
     capacity[st.row] = Math.max(capacity[st.row], 0);
     for (let k = 0; k < st.inputs.length; k++) capacity[st.row] += Math.abs(x.ws.slopes[st.offset + k]);
   }
+  // (a terminal's row that folds in a conductor's rows reads theirs: a blocking cell at rest,
+  // charged by a held current, started at 9.5e-33 s from the folded face charge's ~0)
+  L.terminalSlot.forEach((ts, t) => {
+    if (ts < 0) return;
+    let c = 0, any = false;
+    for (const [r, w] of L.terminalFold[t]) if (capacity[r] >= 0) { c += Math.abs(w) * capacity[r]; any = true; }
+    if (any) capacity[ts] = c;
+  });
   for (let r = 0; r < L.n; r++) {
     const amount = capacity[r] >= 0 ? capacity[r] : Math.abs(x.ws.S[r]), response = x.ws.rowJ[r];
     if (amount > 0 && response > 0) step = Math.min(step, 0.25 * (amount / response));

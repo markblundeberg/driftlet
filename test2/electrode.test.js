@@ -28,6 +28,18 @@ test('a conductor: one carrier at a conductivity, one cell, ohmic: V = I·L/σ a
   }
   const Rs = 1e-12, mr = compile(wire({ V: 1e-3, R: Rs })), sr = solve(mr, null);
   near(solution(mr, sr.state).terminals.right.current, 1e-3 / (Rs + L / sigma), 1e-13, 'behind R');
+  // in time (before: every step refused, "singular Schur complement": the projection asked the
+  // terminal, which stores nothing, to keep its storage, 0 = 0): a current step, a cold start, and
+  // a step of the source behind R, each Ohm's law at once
+  const a = advance(m, solve(m, null).state, { I: { right: -2e8 } }, { t1: 1e-6 });
+  assert.ok(a.ok, a.reason);
+  near(solution(m, a.state).terminals.right.V, (-2e8 * L) / sigma, 1e-13, 'a current step');
+  const cold = advance(m, null, { I: { right: 1e9 } }, { t1: 1e-6 });
+  assert.ok(cold.ok, cold.reason);
+  near(solution(m, cold.state).terminals.right.V, (1e9 * L) / sigma, 1e-13, 'a cold start at a held current');
+  const ar = advance(mr, sr.state, { V: { right: 2e-3 } }, { t1: 1e-6 });
+  assert.ok(ar.ok, ar.reason);
+  near(ar.state.terminals.right.current, 2e-3 / (Rs + L / sigma), 1e-13, 'a step behind R');
   for (const mm of [m, mr]) {
     assert.deepEqual(P.derivatives(mm), []);
     assert.deepEqual(P.electricalGauge(mm), []);
@@ -469,5 +481,26 @@ test('refusals beside conductors say what\'s so: a floating electrode starts unc
   const m = compile(feSpec({ I: 0 })), s = solve(m, null), z = impedance(m, s.state, { terminals: ['left'], omegas: [0, 1] });
   assert.equal(z.ok, false);
   assert.match(z.reason, /terminal left is held at a voltage and every other terminal holds its current, so by Kirchhoff no current can change: Y there is 0/);
+});
+
+test('a held current into the blocking cell: the plate takes I·t, and once the electrolyte has relaxed the voltage climbs at I/C, the plates and diffuse layers in series', () => {
+  // (before: its rest, the steady solve at I = 0, was singular, the law on the right plate's charge
+  // taking the metal's face row, which the terminal's row folds in; and the first step was 9.5e-33 s,
+  // from the folded face charge's ~0. Refused on all 15 of the review's variants)
+  const C = 0.2, c0 = 1, epsr = 78.4, I = 1, T = 298.15, RT = Rg * T;
+  const d = cellDef(0); d.contacts.right = held({ I: 0 }); delete d.contacts.right.V;
+  const m = compile(d), rest = advance(m, null, { I: { right: 0 } }, { t0: 0, t1: 0 });
+  assert.ok(rest.ok, rest.reason);
+  const lambda = Math.sqrt((epsr * EPS0 * RT) / (2 * F * F * c0)), Cs = 1 / (2 / C + (2 * lambda) / (epsr * EPS0));
+  const at = [];
+  let state = rest.state, t0 = 0;
+  for (const t1 of [2e-5, 1e-4]) {
+    const a = advance(m, state, { I: { right: I } }, { t0, t1 });
+    assert.ok(a.ok, `to ${t1} s: ${a.reason}`);
+    near(charges(m, a.state).metalCharge[1], I * t1, 1e-9, `the right plate at ${t1} s, I·t`);
+    at.push(solution(m, a.state).terminals.right.V);
+    state = a.state; t0 = t1;
+  }
+  near((at[1] - at[0]) / 8e-5, I / Cs, 0.01, 'dV/dt, I over the series capacitance');
 });
 
