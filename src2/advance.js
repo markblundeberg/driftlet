@@ -36,6 +36,11 @@
 // (65 at 1e-6 under 'local'); the stated factor is 3. It costs 1.0–4× the factorizations of
 // 'local' at one rtol (2.4× in total at 1e-3, 3.1× at 1e-4), so the default rtol is 1e-3: at
 // 1.4× the old default's work (rtol 1e-4, 'local'), whose worst was 14 times its rtol, 1.4e-3.
+// Its price is the order's: steps go as rtol^(−1/2), against rtol^(−1/3) under 'local'. Where
+// errors damp rather than accumulate, it buys nothing: a diffusion front (X into 2 mm of water, 2 µm
+// cells) kept its promise under 'local' (0.6–2.6 times rtol at the end), and 'global' overkept it
+// (0.03–0.06) at 3–7 times the steps, 2e5 for 10 s at rtol 1e-7. There 'local' is the cheaper
+// honest choice.
 // What it doesn't cover: a terminal current set by a potential drop far below the potentials'
 // tolerance. A reverse diode 1e-10 s after a −1 → −1.1 V step recharges its depletion layer through
 // its neutral p side, where the majority level drops 1.5e-7 RT. The state's error there (1e-8 RT,
