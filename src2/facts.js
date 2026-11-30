@@ -36,7 +36,7 @@
 //     a cluster is anchored where some input's electrical gauge weight Σ w·gauge over its slots is
 //     nonzero (it reads a potential against a terminal's V, a held level's drive term), else φ̂
 //     floats there, which compile refuses.
-import { conservedBasis, moieties, leftNullSpace } from './integer.js';
+import { conservedBasis, leftNullSpace } from './integer.js';
 import { CompileError } from './layout.js';
 
 export const CADENCE = Object.freeze({
@@ -250,8 +250,7 @@ export function driveFacts(L, D, drive) {
   const B = Array.from({ length: ns + nt }, () => new Array(D.columns.length + free.length).fill(0));
   D.columns.forEach(({ col }, j) => { for (const [s, v] of col) B[s][j] = v; });
   free.forEach((t, k) => { B[ns + t][D.columns.length + k] = 1; });
-  const { basis, dimension, nonnegative } = conservedBasis(B);
-  const extreme = moieties(B);
+  const { basis, dimension, nonnegative, moieties: extreme } = conservedBasis(B);
   const prescribed = basis.map((w) => kinds.map((k, t) => (k === 'I' && w[ns + t] !== 0 ? [t, w[ns + t]] : null)).filter(Boolean));
 
   // reached: stretches an exchange with a terminal feeds, and onward along reaction columns
