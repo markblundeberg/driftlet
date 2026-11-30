@@ -2,7 +2,12 @@
 // a held current (the terminal's V then an unknown, its row the current: a terminal-coupled mode is
 // then a pole of Z, a zero of the voltage-held Y), or a source behind its resistance (a load).
 // stability(model, state, { modes = 4, shifts, dimension, tolerance = 1e-6, ... })
-// returns { ok, modes, verdict, window, diagnostics, reason? }. Each mode has lambda
+// returns { ok, modes, verdict, window, diagnostics, reason? }. ok is one of two things, and
+// window.modesResolved says which: the requested leading list is verified with no gap or
+// unresolved candidate in it (modesResolved), or a certificate decided the verdict (the dissipation
+// certificate, or the contour count when asked) while the list stayed unresolved. Then modes may
+// not be the leading list (the salt flowing at 2 mm/s: −2106 s⁻¹ listed, −264.6 the rightmost), and
+// reason says so after the verdict. Read modes[0] as the leading mode only with modesResolved. Each mode has lambda
 // ({re, im}, s⁻¹), error (estimated numerical resolution in s⁻¹), the left and right
 // resolvent residuals, a right profile x and a left vector y. A complex conjugate
 // pair occupies two slots. left.{re,im} plus left.lo.{re,im} are in the physical
@@ -562,8 +567,8 @@ function detailedBalance(model, ws) {
 // from it, however incomplete the search. It's sufficient, not necessary: near detailed balance H is
 // the dissipation and τ the slowest rate; a drive skews J, and a regenerative device (a thyristor
 // near its folds) has a direction where H < 0 while every mode still decays. Native devices only (a
-// record's store or rate law has no pairing known to be symmetric). rate: the largest τ tried that
-// passed (halving from the rightmost verified rate, then three steps between the last two).
+// record's store or rate law has no pairing known to be symmetric). rate: the largest τ on a grid of
+// 2^(k/8) s⁻¹ that passed, searched down from above the rightmost verified rate.
 function dissipation(model, ws, cache, storage, front, slowest, laws, balanced) {
   const fail = (reason, extra = {}) => ({ ok: false, reason, ...extra });
   if (!model.native) return fail('the dissipation form is defined for native devices: a record\'s store or rate law has no pairing known to be symmetric');
@@ -572,26 +577,37 @@ function dissipation(model, ws, cache, storage, front, slowest, laws, balanced) 
   const forms = dissipationForms(model, ws, cache, laws);
   // (each test less DISSIPATION_MARGIN·I in the form's scaled variables: definite by more than its
   // rounding. Only on a failure, the same form without it, to say which it was)
-  const at = dissipationInertia(forms, 0, DISSIPATION_MARGIN);
+  const at = dissipationInertia(forms, 0, DISSIPATION_MARGIN, false);
   if (!at.ok) return fail(`the dissipation form's check didn't conclude: ${at.reason}`, { work: at.work ?? 0 });
   let work = at.work;
-  if (at.negative || at.zero) {
+  if (at.nonpositive) {
     const bare = dissipationInertia(forms, 0);
     work += bare.work ?? 0;
     // (at detailed balance the form is the dissipation itself, never negative: a negative sign there is
     // rounding, though a zero, a direction that dissipates nothing, can be real)
-    if (bare.ok && !bare.zero && (!bare.negative || balanced)) return fail(`the dissipation form is definite only within its rounding: by less than ${DISSIPATION_MARGIN} of its scale, which rounding could fake (a slow rate beside a fast one, or a near-cancellation)`, { work });
-    const neg = bare.ok ? bare.negative : at.negative, nil = bare.ok ? bare.zero : at.zero;
-    const parts = [neg && `${neg} direction${neg > 1 ? 's' : ''} where the drive's skew outweighs the dissipation`,
-      nil && `${nil} where nothing dissipates`].filter(Boolean).join(' and ');
-    return fail(`the dissipation form has ${parts}`, { negative: neg, zero: nil, work });
+    if (bare.ok && (!bare.nonpositive || balanced && bare.zero === 0)) return fail(`the dissipation form is definite only within its rounding: by less than ${DISSIPATION_MARGIN} of its scale, which rounding could fake (a slow rate beside a fast one, or a near-cancellation)`, { work });
+    const split = bare.ok && bare.zero !== undefined, all = bare.ok ? bare.nonpositive : at.nonpositive;
+    const neg = split ? bare.negative : undefined, nil = split ? bare.zero : undefined;
+    const parts = split ? [neg && `${neg} direction${neg > 1 ? 's' : ''} where the drive's skew outweighs the dissipation`,
+      nil && `${nil} where it is zero to within its rounding (nothing dissipates there, or too little to resolve beside the form's scale)`].filter(Boolean).join(' and ')
+      : `${all} direction${all > 1 ? 's' : ''} where it isn't positive (negative or zero: the constraint rows are too nearly dependent to say which)`;
+    // (a gate's state has no diagonal in H, so with a gate active nothing passes: say so. Pairing each
+    // gate's row with its own state would give it one, its relaxation α + β dissipating, but HH at
+    // rest still keeps a direction below zero for every weight per gate from 1e-9 to 1e6: sodium
+    // activation is regenerative, as the thyristor is)
+    const gated = forms.gates ? `; ${forms.gates} gate state${forms.gates > 1 ? 's' : ''} enter${forms.gates > 1 ? '' : 's'} it with no diagonal of ${forms.gates > 1 ? 'their' : 'its'} own (a gate's row isn't a store), so a device with an active gate never passes it` : '';
+    return fail(`the dissipation form has ${parts}${gated}`, { nonpositive: all, ...(split && { negative: neg, zero: nil }), work });
   }
   const pass = (tau) => {
-    const r = dissipationInertia(forms, tau, DISSIPATION_MARGIN);
+    const r = dissipationInertia(forms, tau, DISSIPATION_MARGIN, false);
     work += r.work ?? 0;
-    return r.ok && r.negative === 0 && r.zero === 0;
+    return r.ok && r.nonpositive === 0;
   };
+  // (on a grid of powers of two from above the rightmost verified rate, which bounds τ: the rate is the
+  // grid's largest that passes, the same from any start above it, so it doesn't move with the list:
+  // the fast-flowing salt's read 3.459, 3.201 or 3.427 s⁻¹ as the search's options changed its list)
   let hi = front && front.lambda.re < 0 ? -front.lambda.re : Number.isFinite(slowest) ? slowest : 0, lo = 0, steps = 0;
+  if (hi > 0) { let p = 1; while (p < hi) p *= 2; while (p / 2 >= hi) p /= 2; hi = p; }
   for (let k = 0; k < 24 && hi > 0; k++, steps++) {
     if (pass(hi)) { lo = hi; break; }
     hi /= 2;

@@ -181,9 +181,9 @@ function nullBasis(C, n) {
   }
   return Z;
 }
-// eigenvalues of a small symmetric matrix (cyclic Jacobi)
-function eigenvalues(S) {
-  const m = S.length, a = S.map((r) => Float64Array.from(r));
+// eigenvalues of a small symmetric matrix (cyclic Jacobi), and with vectors: eigen(S).vectors[k] is the kth's
+function eigen(S) {
+  const m = S.length, a = S.map((r) => Float64Array.from(r)), v = Array.from({ length: m }, (_, i) => Float64Array.from({ length: m }, (_, j) => (i === j ? 1 : 0)));
   for (let sweep = 0; sweep < 100; sweep++) {
     let off = 0;
     for (let i = 0; i < m; i++) for (let j = i + 1; j < m; j++) off += a[i][j] * a[i][j];
@@ -194,13 +194,27 @@ function eigenvalues(S) {
       const c = 1 / Math.hypot(1, t), s = t * c;
       for (let k = 0; k < m; k++) { const kp = a[k][p], kq = a[k][q]; a[k][p] = c * kp - s * kq; a[k][q] = s * kp + c * kq; }
       for (let k = 0; k < m; k++) { const pk = a[p][k], qk = a[q][k]; a[p][k] = c * pk - s * qk; a[q][k] = s * pk + c * qk; }
+      for (let k = 0; k < m; k++) { const kp = v[k][p], kq = v[k][q]; v[k][p] = c * kp - s * kq; v[k][q] = s * kp + c * kq; }
     }
   }
-  return a.map((r, i) => r[i]);
+  return { values: a.map((r, i) => r[i]), vectors: Array.from({ length: m }, (_, k) => Float64Array.from({ length: m }, (_, i) => v[i][k])) };
+}
+const eigenvalues = (S) => eigen(S).values;
+// the skew part's size against the symmetric part, scale-free: κ = ‖Q^{-1/2} S Q^{-1/2}‖₂ on Q's range
+// (the error a complex mode's Re λ = −H/Q makes is about κ·|Im λ|). Not max|S|/max|Q|, which a large
+// entry of Q elsewhere hides: on the folded Fe cell it read 1.5e-8 where κ is 3e-2.
+function kappa(Q, S, cut = 1e-9) {
+  const { values, vectors } = eigen(Q), top = Math.max(...values);
+  const R = vectors.map((u, k) => (values[k] > cut * top ? u.map((x) => x / Math.sqrt(values[k])) : null)).filter(Boolean);
+  const T = R.map((a) => R.map((b) => { let t = 0; for (let i = 0; i < a.length; i++) for (let j = 0; j < a.length; j++) t += a[i] * S[i][j] * b[j]; return t; }));
+  const TT = T.map((_, i) => T.map((_, j) => { let t = 0; for (let k = 0; k < T.length; k++) t += T[k][i] * T[k][j]; return t; }));
+  return Math.sqrt(Math.max(0, ...eigenvalues(TT)));
 }
 // the forms on the constraint space, dense: Zᵀ(H − τQ)Z with its eigenvalues, and the skew part of the
-// storage pairing there against its symmetric part
-function denseForms(m, s, { laws = false, tau = 0 } = {}) {
+// storage pairing there against its symmetric part (κ). folded: pair a terminal's row as built, its
+// conductor's folded rows in it (the default unfolds them, as the certificate does: a second route,
+// row combinations of the dense matrices)
+function denseForms(m, s, { laws = false, tau = 0, folded = false } = {}) {
   const L = m.layout, n = L.n, ws = evaluate(m, s.state.u, s.state.uLo, s.state.driveSample, workspace(m));
   const { J, M } = dense(m, ws);
   const store = (r) => L.rowKind[r] === 'balance' || L.rowKind[r] === 'terminal';
@@ -216,6 +230,12 @@ function denseForms(m, s, { laws = false, tau = 0 } = {}) {
   }
   // scale each column (a congruence: the inertia is the same) so carriers decades apart weigh alike
   const d = Array.from({ length: n }, (_, i) => { let big = 0; for (let r = 0; r < n; r++) big = Math.max(big, Math.abs(J[r][i]), Math.abs(J[i][r])); return big > 0 ? 1 / Math.sqrt(big) : 1; });
+  // the pairing's rows: a terminal's less w × each folded row that stores
+  const PJ = J.map((r) => Float64Array.from(r)), PM = M.map((r) => Float64Array.from(r));
+  if (!folded) (L.terminalFold ?? []).forEach((fold, t) => {
+    const ts = L.terminalSlot[t];
+    for (const [k, w] of fold) if (ts >= 0 && M[k].some((v) => v !== 0)) for (let j = 0; j < n; j++) { PJ[ts][j] -= w * J[k][j]; PM[ts][j] -= w * M[k][j]; }
+  });
   const pair = (X, i, j) => ((store(i) ? X[i][j] : 0) + (store(j) ? X[j][i] : 0)) / 2 * d[i] * d[j];
   const Z = nullBasis(C.map((r) => r.map((v, j) => v * d[j])), n);
   const project = (f) => {
@@ -223,12 +243,13 @@ function denseForms(m, s, { laws = false, tau = 0 } = {}) {
     const XZ = Z.map((b) => Float64Array.from({ length: n }, (_, i) => { let t = 0; for (let j = 0; j < n; j++) t += X[i][j] * b[j]; return t; }));
     return Z.map((a) => XZ.map((xb) => { let t = 0; for (let i = 0; i < n; i++) t += a[i] * xb[i]; return t; }));
   };
-  const H = project((i, j) => pair(J, i, j) - tau * pair(M, i, j));
-  const Q = project((i, j) => pair(M, i, j));
-  const S = project((i, j) => ((store(i) ? M[i][j] : 0) - (store(j) ? M[j][i] : 0)) / 2 * d[i] * d[j]);
-  const h = eigenvalues(H), big = Math.max(...h.map(Math.abs));
+  const H = project((i, j) => pair(PJ, i, j) - tau * pair(PM, i, j));
+  const Q = project((i, j) => pair(PM, i, j));
+  const S = project((i, j) => ((store(i) ? PM[i][j] : 0) - (store(j) ? PM[j][i] : 0)) / 2 * d[i] * d[j]);
+  const h = eigenvalues(H), big = Math.max(...h.map(Math.abs)), q = eigenvalues(Q), qbig = Math.max(...q.map(Math.abs));
   return { h, big, negative: h.filter((e) => e < -1e-13 * big).length, zero: h.filter((e) => Math.abs(e) <= 1e-13 * big).length,
-    skew: Math.max(...S.flat().map(Math.abs)), store: Math.max(...Q.flat().map(Math.abs)), lawList, ws };
+    curvesDown: q.filter((e) => e < -1e-11 * qbig).length, kappa: kappa(Q, S),
+    entries: Math.max(...S.flat().map(Math.abs)) / Math.max(...Q.flat().map(Math.abs)), lawList, ws };
 }
 const blockForms = (m, ws, lawList, tau = 0, margin = 0) => dissipationInertia(dissipationForms(m, ws, {}, lawList), tau, margin);
 
@@ -245,7 +266,7 @@ test('the block LDLᵀ\'s inertia against dense eigenvalues on the null space, a
   ];
   for (const [label, { m, s }, negative, zero] of cases) {
     const f = denseForms(m, s);
-    assert.ok(f.skew <= 1e-12 * f.store, `${label}: the storage pairing's skew part on the null space ${f.skew} of ${f.store}`);
+    assert.ok(f.kappa <= 1e-6, `${label}: the storage pairing's skew part on the null space, κ = ${f.kappa}`);
     const b = blockForms(m, f.ws, []);
     assert.ok(b.ok, `${label}: ${b.reason}`);
     assert.deepEqual([b.negative, b.zero], [f.negative, f.zero], `${label}: block ${b.negative}/${b.zero} vs dense ${f.negative}/${f.zero} (dense eigenvalues ${f.h.slice().sort((x, y) => x - y).slice(0, 3)})`);
@@ -300,4 +321,175 @@ test('a form definite only within its rounding is a refusal that says so: Auger 
   const ston = stability(on.m, on.s.state, { modes: 1 });
   assert.equal(ston.verdict, 'undecided', ston.reason);
   assert.match(ston.reason, /the dissipation form is definite only within its rounding/);
+});
+
+test('nearly dependent constraint rows (the thin cell\'s, 7e-7 in the scaled variables): the form is decided by its own factorization\'s count, which no rank can move, and dense eigenvalues agree wherever it passes', async () => {
+  // The cold review's F2: thinCell(0.1) was refused with "1 direction … and -1 where nothing
+  // dissipates": n₋(K) − n₋(K₀) differenced two factorizations that classified one near-dependent
+  // constraint pivot differently (K₀'s −σ² at −1.4e-11 a zero, K's resolved); the mirror image would
+  // have cancelled a real negative direction. The count is now n₋(K) + n₀(K) − m from K alone; K₀
+  // only splits a failure into negatives and zeros, and only when it resolves its constraint pivots.
+  const { thinCell } = await import('./electrode-fixtures.js');
+  const family = [[0.1, 5e-11, 5e-9], [-0.1, 2e-11, 5e-9], [0.3, 2e-10, 5e-9], [-0.3, 2e-11, 5e-9]];
+  for (const [V, hmin, hmax] of family) {
+    const label = `thinCell(${V}), hmin ${hmin}`, { m, s } = solved(thinCell(V, { grid: { hmin, hmax, ratio: 1.3 } }));
+    const f = denseForms(m, s, { laws: true }), forms = dissipationForms(m, f.ws, {}, f.lawList);
+    const at = dissipationInertia(forms, 0, 1e-8), bare = dissipationInertia(forms, 0);
+    assert.ok(at.ok && bare.ok, `${label}: ${at.reason ?? bare.reason}`);
+    assert.ok(at.nonpositive >= 0 && bare.nonpositive <= at.nonpositive, `${label}: ${at.nonpositive}, ${bare.nonpositive}`);
+    if (bare.zero !== undefined) assert.ok(bare.negative >= 0 && bare.zero >= 0 && bare.negative + bare.zero === bare.nonpositive, `${label}: split ${bare.negative}/${bare.zero}`);
+    // where it passes, the form is positive definite on the null space by the dense route too
+    if (at.nonpositive === 0) assert.ok(Math.min(...f.h) > 0, `${label}: passed, dense minimum ${Math.min(...f.h)} of ${f.big}`);
+    const st = stability(m, s.state, { modes: 1 }), d = st.diagnostics.dissipation;
+    if (at.nonpositive === 0) {
+      assert.equal(st.verdict, 'stable', `${label}: ${st.reason}`);
+      assert.ok(d.ok && st.modes[0].lambda.re <= -d.rate, `${label}: ${st.modes[0].lambda.re} against −${d.rate}`);
+    } else assert.match(st.reason, /definite only within its rounding/, label);
+  }
+  // the review's case: K₀ loses the pivot that K resolves, so it gives no split, and the form passes
+  const { m, s } = solved(thinCell(0.1, { grid: { hmin: 5e-11, hmax: 5e-9, ratio: 1.3 } }));
+  const ws = evaluate(m, s.state.u, s.state.uLo, s.state.driveSample, workspace(m));
+  const b = dissipationInertia(dissipationForms(m, ws, {}, lawsOf(m, m.drive(), stateFacts(m.layout, m.facts, ws).amounts, ws.amount)), 0);
+  assert.deepEqual([b.nonpositive, b.negative, b.zero], [0, undefined, undefined]);
+});
+
+test('a conductor-backed terminal at a held current: its row is paired unfolded, so the store is convex and its pairing symmetric, which κ measures and max|S|/max|Q| could not', async () => {
+  // The cold review's F1: behind a conductor the terminal's row has the metal carrier's balance at
+  // the face folded in (layout.js terminalRows), so pairing it with V̂ paired the face's electron store
+  // with V̂, which stores nothing: the storage form had a negative direction on a convex device, and
+  // the certificate said "the stored amounts' free energy is not convex here". The Fe³⁺/Fe²⁺ cell at a
+  // held current, on a coarse grid
+  const { feSpec } = await import('./electrode-fixtures.js');
+  for (const I of [-30, 0]) {
+    const def = feSpec({ I });
+    def.grid = { hmin: 2e-9, hmax: 4e-7, ratio: 1.5 };
+    const { m, s } = solved(def), label = `I = ${I} A/m²`;
+    assert.ok(m.layout.terminalFold.some((f) => f.length > 0), `${label}: a folded row`);
+    const unfolded = denseForms(m, s, { laws: true }), folded = denseForms(m, s, { laws: true, folded: true });
+    assert.equal(unfolded.curvesDown, 0, `${label}: unfolded, the store is convex`);
+    assert.ok(unfolded.kappa <= 1e-6, `${label}: unfolded, κ = ${unfolded.kappa}`);
+    assert.ok(folded.curvesDown >= 1 && folded.kappa > 1e-5, `${label}: folded, ${folded.curvesDown} negative, κ = ${folded.kappa}`);
+    assert.ok(folded.entries < 1e-6, `${label}: the entrywise measure doesn't see it (${folded.entries})`);
+    const st = stability(m, s.state, { modes: 1 });
+    assert.deepEqual([st.diagnostics.storage.ok, st.diagnostics.storage.negative], [true, 0], `${label}: ${JSON.stringify(st.diagnostics.storage)}`);
+    assert.doesNotMatch(st.reason ?? '', /not convex/, label);
+    // (it isn't certified: the metal's ohmic link to the terminal is 1e10 times the face's reaction,
+    // so the form's last pivot block, V̂'s, is resolved only to rounding)
+    if (I) assert.match(st.reason, /the dissipation certificate failed: the dissipation form has 1 where it is zero to within its rounding/, label);
+  }
+});
+
+// --- native instabilities, through the shipped gate (the builder's switch and Brusselator were
+// compiled with { records }, so model.native was false and the certificate refused them unseen) ---
+const blinded = (m, s) => stability(m, s.state, { modes: 1, shifts: [-1e7] });
+
+test('Schlögl\'s cubic autocatalysis, native: the middle root grows and its form is indefinite, down to a growth of 1e-2 s⁻¹ beside its fold; a search that misses it is undecided; the outer roots certify', async () => {
+  const { schlogl, schloglRoots } = await import('./instability-fixtures.js');
+  const roots = schloglRoots(1);
+  assert.equal(roots.length, 3);
+  for (const [k, x] of roots.entries()) {
+    const { m, s, at } = schlogl(1, x), st = stability(m, s.state, { modes: 2 }), d = st.diagnostics.dissipation;
+    assert.ok(m.native, 'native');
+    assert.ok(at('X').every((v) => Math.abs(v / x - 1) < 1e-2), `root ${x}: ${at('X')}`);
+    if (k === 1) {
+      assert.equal(st.verdict, 'unstable', st.reason);
+      assert.ok(st.modes[0].lambda.re > 0.5, `${st.modes[0].lambda.re}`);
+      assert.ok(!d.ok && d.negative >= 1, JSON.stringify(d));
+      const blind = blinded(m, s);
+      assert.equal(blind.verdict, 'undecided', blind.reason);
+      assert.match(blind.reason, /the dissipation certificate failed/);
+    } else {
+      assert.equal(st.verdict, 'stable', st.reason);
+      assert.ok(d.ok && st.modes[0].lambda.re <= -d.rate, `root ${x}: ${st.modes[0].lambda.re} against −${d.rate}`);
+    }
+  }
+  // beside the fold where the middle and upper roots merge (b* = (x*³ − 6x*² + 11x*)/6, x* = 2 + 1/√3),
+  // at 1e-4 of the way to b = 1: the middle root grows at about 1.4e-2 s⁻¹ beside rates of 1e4 and up
+  const xs = 2 + 1 / Math.sqrt(3), bs = (xs * xs * xs - 6 * xs * xs + 11 * xs) / 6, b = bs + 1e-4 * (1 - bs);
+  const { m, s } = schlogl(b, schloglRoots(b)[1]), st = stability(m, s.state, { modes: 2 });
+  assert.equal(st.verdict, 'unstable', st.reason);
+  assert.ok(st.modes[0].lambda.re > 5e-3 && st.modes[0].lambda.re < 5e-2, `${st.modes[0].lambda.re}`);
+  assert.equal(st.diagnostics.dissipation.ok, false);
+  assert.equal(blinded(m, s).verdict, 'undecided');
+});
+
+test('a native Hopf, the Brusselator through an intermediate: past b = 1 + a² a complex pair grows, found and never certified; before it the pair decays and the form is still indefinite (sufficient, not necessary)', async () => {
+  const { brusselator } = await import('./instability-fixtures.js');
+  for (const b of [1.9, 2.1]) {
+    const { m, s, at } = brusselator(b), st = stability(m, s.state, { modes: 2 }), d = st.diagnostics.dissipation;
+    assert.ok(m.native && at('X').every((v) => Math.abs(v - 1) < 1e-3), `b ${b}: x ${at('X')}`);
+    const [q] = st.modes, ode = (b - 2) / 2;
+    // the ODE's pair (b − 2)/2 ± i·√(1 − ((b − 2)/2)²), shifted by W's finite speed
+    assert.ok(Math.abs(q.lambda.re - ode) < 0.01 && Math.abs(Math.abs(q.lambda.im) / Math.sqrt(1 - ode * ode) - 1) < 0.01, `b ${b}: ${q.lambda.re} ± ${q.lambda.im}i`);
+    assert.equal(st.verdict, b > 2 ? 'unstable' : 'undecided', st.reason);
+    assert.ok(!d.ok && d.negative >= 1, `b ${b}: ${JSON.stringify(d)}`);
+    assert.equal(blinded(m, s).verdict, 'undecided', `b ${b}`);
+  }
+});
+
+test('an S-shaped NDR behind a load: the thyristor\'s middle leg through R < |r_d| grows; the form is indefinite at every load, so a growth the search can\'t see (R = 0.99|r_d|, by det J\'s sign) is undecided, not stable', () => {
+  const scale = 8, I0 = 0.3;
+  const at = (I) => { const m = compile(thyristor({ scale, drive: { I } })), s = solve(m, null); assert.ok(s.ok, s.reason); return { m, s, V: solution(m, s.state).terminals.left.V }; };
+  const a = at(I0), rd = (at(I0 * 1.001).V - at(I0 * 0.999).V) / (0.002 * I0);
+  assert.ok(rd < -0.1 && rd > -0.2, `r_d ${rd} Ω·m²`);
+  const loaded = (f) => {
+    const R = -rd * f, m = compile(thyristor({ scale, drive: { V: a.V + I0 * R, R } })), base = solve(m, null).state, u = Float64Array.from(base.u);
+    for (let r = 0; r < m.layout.n; r++) { const j = a.m.layout.slotOf.get(m.layout.keys[r]); if (j !== undefined) u[r] = a.s.state.u[j] + a.s.state.uLo[j]; }
+    const s = solve(m, { ...base, u, uLo: new Float64Array(m.layout.n), status: 'start' });
+    assert.ok(s.ok && Math.abs(solution(m, s.state).terminals.left.current / I0 - 1) < 1e-4, `R/|r_d| ${f}: on the leg`);
+    return { m, s, st: stability(m, s.state, { modes: 2 }), sign: detSign(dense(m, evaluate(m, s.state.u, s.state.uLo, s.state.driveSample, workspace(m))).J) };
+  };
+  const [half, near, twice] = [0.5, 0.99, 2].map(loaded);
+  assert.equal(half.st.verdict, 'unstable', half.st.reason);
+  assert.ok(half.st.modes[0].lambda.re > 100 && half.st.modes[0].lambda.im === 0);
+  // one real mode crosses zero at R = |r_d|: det J has the growing side's sign at 0.99, the other at 2
+  assert.equal(near.sign, half.sign);
+  assert.equal(twice.sign, -half.sign);
+  assert.equal(near.st.verdict, 'undecided', near.st.reason);
+  for (const { st } of [half, near, twice]) assert.ok(!st.diagnostics.dissipation.ok && st.diagnostics.dissipation.negative >= 1, JSON.stringify(st.diagnostics.dissipation));
+});
+// the sign of a dense determinant (LU with partial pivoting)
+function detSign(J) {
+  const n = J.length, A = J.map((r) => Float64Array.from(r));
+  let sign = 1;
+  for (let k = 0; k < n; k++) {
+    let p = k;
+    for (let i = k + 1; i < n; i++) if (Math.abs(A[i][k]) > Math.abs(A[p][k])) p = i;
+    if (A[p][k] === 0) return 0;
+    if (p !== k) { [A[p], A[k]] = [A[k], A[p]]; sign = -sign; }
+    if (A[k][k] < 0) sign = -sign;
+    for (let i = k + 1; i < n; i++) { const f = A[i][k] / A[k][k]; if (f) for (let j = k; j < n; j++) A[i][j] -= f * A[k][j]; }
+  }
+  return sign;
+}
+
+test('an active gate: the undecided reason says the form can\'t pass with one (a gate\'s state has no diagonal in H), and the same membrane with fixed conductances certifies', async () => {
+  // The cold review's F4: HH at rest (leading pair −120.7 s⁻¹) was 'undecided' with "2 directions …
+  // and 1 where nothing dissipates", hiding that no gated device can ever pass.
+  const { axon } = await import('./hh-fixtures.js');
+  const { m, s } = solved(axon({ I: 0 })), st = stability(m, s.state, { modes: 2 });
+  assert.equal(st.verdict, 'undecided');
+  assert.match(st.reason, /the dissipation certificate failed: the dissipation form has .*; 3 gate states enter it with no diagonal of their own \(a gate's row isn't a store\), so a device with an active gate never passes it/);
+  const plain = solved(axon({ I: 0.05, gates: null, links: { 'Na+': { type: 'conductance', G: 12 }, 'K+': { type: 'conductance', G: 360 }, 'Cl-': { type: 'conductance', G: 3 }, 'A-': 'blocked' } }));
+  const sp = stability(plain.m, plain.s.state, { modes: 1 });
+  assert.equal(sp.verdict, 'stable', sp.reason);
+  assert.ok(sp.diagnostics.dissipation.ok && sp.modes[0].lambda.re <= -sp.diagnostics.dissipation.rate);
+});
+
+test('ok with an unresolved list: the certificate decides, window.modesResolved and the reason say the list may not be the leading one, and the certified rate doesn\'t move with the search', () => {
+  // The cold review's F5: the salt flowing at 2 mm/s, 50 mV: 'stable' and ok, with −2106 s⁻¹ listed
+  // first while the rightmost mode is −264.598 (its dense shift-invert); the rate read 3.459, 3.201 or
+  // 3.427 s⁻¹ as the options changed the list it started from.
+  const { m, s } = solved(flowing({ v: 2e-3, right: 0.05 }));
+  const rates = [];
+  for (const opts of [{ modes: 2 }, { modes: 2, shifts: [-260] }, { modes: 4, dimension: 64 }]) {
+    const st = stability(m, s.state, opts), d = st.diagnostics.dissipation;
+    assert.equal(st.verdict, 'stable', JSON.stringify(opts));
+    assert.ok(st.ok && d.ok, JSON.stringify(opts));
+    assert.equal(st.window.modesResolved, false, JSON.stringify(opts));
+    assert.match(st.reason, /^the verdict is stable\. Mode search: /);
+    assert.ok(d.rate < 264.598, `${d.rate}`);
+    rates.push(d.rate);
+  }
+  assert.ok(rates.every((r) => r === rates[0]), `${rates}`);
 });
