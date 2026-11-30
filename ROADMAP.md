@@ -769,6 +769,17 @@ one when this list is worth it.
   meets it too: the harness's decay is refused at the insertion window's node at t ≈ 2e3 s, its
   tail slow. Its Y(0) is exactly 0, which impedance refuses as unresolved (the test's harness uses
   the transmissive slab).
+- **src2 faces: three limits from the 2B faces review.** (1) zeroCharge against a reference takes
+  only a couple of dissolved species (definition.js zeroChargeOf): not SHE (a gas), Ag/AgCl or
+  calomel (a solid), and no liquid-junction term; a fixed-activity participant would open them.
+  (2) An ε = 0 bulk in frequency: its own displacement is left out, so the analytic cell's
+  admittance is 0.7% off the resolved one's at 1e6 rad/s, 9% at 1e7 and 68% at 1e8 (10 mol/m³ NaCl).
+  `solution().neutralBulk` reports the onset κ/ε (1.1e8 rad/s there); impedance itself still
+  answers above it without a word. (3) The adsorption rate, r = k·(c_OHP/c_ref)·(1 − θ)·(1 − e^{−a}),
+  puts all of the inner gap's drop and g·θ on desorption: a transfer (symmetry) coefficient of 0.
+  It is thermodynamically sound, but most would write r = k·(c/c_ref)^{1−β}…·(e^{βa} − e^{−(1−β)a}) with a
+  symmetry factor β, as Butler–Volmer does. test2/fixtures/relax.py takes the same form, so the
+  kinetics test checks the code, not the choice.
 - **src2 statistics: what 1.x has that 2.0 doesn't yet.** Custom statistics (a function isn't
   data), 1.x's insertion pair (2.0's host holds neutral Li⁰ instead), and phase separation
   (Cahn–Hilliard: a non-convex Redlich–Kister is refused). Also not yet: Debye–Hückel's

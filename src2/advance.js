@@ -206,6 +206,9 @@ export function advance(model, state, drive = {}, options = {}) {
       // slab, its depletion to set, exceeded 24 iterations, past −1 V it stalls; steady's policy
       // takes it, and advance continues from its state)
       if (reason) return fail(`the Gauss-consistent start: ${reason}${COLD_HINT}`);
+      // (a diffuse layer's mesh condition at the start it projected: conditions.js)
+      const coldInadmissible = admissible(model, old.u, old.uLo, old.V);
+      if (coldInadmissible) return fail(`the Gauss-consistent start: ${coldInadmissible}`);
     } else {
       if (state.driveSample !== undefined) {
         if (!(state.driveSample instanceof Float64Array) || state.driveSample.length !== nextV.length ||
@@ -473,6 +476,12 @@ export function advance(model, state, drive = {}, options = {}) {
       step = h / 2;
       continue;
     }
+    // every accepted state meets the conditions no row says (a diffuse layer's mesh condition,
+    // conditions.js): a path that leaves the admissible region is refused where it leaves, by name,
+    // never accepted (the 2B faces review's finding 1: only the start was checked, so a run passed
+    // or failed by where the caller split it, and with short steps the artefact mode grew to a stall)
+    const leaves = admissible(model, candidate.u, candidate.uLo, candidate.V);
+    if (leaves) return fail(`the step ending at t=${end}: the state there ${leaves}`);
     diagnostics.accepted++;
     if (useOlder) diagnostics.bdf2++; else diagnostics.be++;
     if (haveHistory && !useOlder) {

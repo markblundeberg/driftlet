@@ -1,6 +1,6 @@
 // Readouts of a state, in 1.x's units and node layout: solution(model, state) →
 // { x, region, phi (V), mu: { species: J/mol per node, NaN where absent }, terminals: { name:
-// { V, current, charge } }, supply, amounts, faces, electrodes, resolution, workspace }. Each is evaluated from the same channels
+// { V, current, charge } }, supply, amounts, faces, electrodes, resolution, neutralBulk, workspace }. Each is evaluated from the same channels
 // and stores as the residual (one assembly at the state). A held level is its hold's drive value
 // (at a terminal driven by a current or through a resistance, its level reads the terminal's V,
 // an unknown: a terminal's V is the drive's where held at a voltage, else that unknown's);
@@ -41,6 +41,10 @@
 // axon: the HH axon's Hopf (test2/axon.test.js) is 9.9% above its converged 8.8504 µA/cm² at a
 // worst side's resolution of 44 (19 nm edge cells, λ_D 0.44 nm), 5.9% at 4.2, 0.30% at 0.45 and
 // 0.034% at 0.11.
+// neutralBulk, each strictly neutral region beside an analytic diffuse layer: { region, name, epsr
+// (the layer's), kappa (its least conductivity over its nodes, S/m), onset: kappa/ε (rad/s), where
+// the bulk displacement the ε = 0 model leaves out would set in }. An indicator: impedance answers
+// above it too.
 import { FARADAY, EPS0 } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
@@ -167,8 +171,25 @@ export function solution(model, state) {
       electrodes.push({ face: f, name: fc.name, charge, ...r, ...(layer && { resolution: 0, diffuse: true, draw }) });
     }
   });
+  // each strictly neutral (ε = 0) region beside an analytic diffuse layer: where its bulk's own
+  // displacement would set in, κ/ε at its least conductive node, ε the layer's solvent's. The ε = 0
+  // model leaves that displacement out, so near and above this rate an admittance isn't the resolved
+  // one's (the 2B faces review: 9% off at 1e7 rad/s and 68% at 1e8 on 10 mol/m³ NaCl, onset 1.1e8)
+  const neutralBulk = [];
+  for (const layer of model.layers ?? []) {
+    const r = grid.nodeRegion[layer.edge];
+    if (neutralBulk.some((b) => b.region === r)) continue;
+    const mat = spec.materials[spec.regions[r].material];
+    let kappa = Infinity;
+    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
+      let k = 0;
+      for (const st of L.stores) if (st.of === 'species' && !st.isotherm && st.box === g && st.measure > 0 && st.charge !== 0) k += st.charge * st.charge * mat.D[st.species] * (ws.amount[st.index] / st.measure);
+      kappa = Math.min(kappa, (FARADAY * FARADAY * k) / model.RT);
+    }
+    neutralBulk.push({ region: r, name: spec.regions[r].name, epsr: layer.epsr, kappa, onset: kappa / (layer.epsr * EPS0) });
+  }
   return {
-    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces, electrodes, resolution,
+    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces, electrodes, resolution, neutralBulk,
     layers: layerReach(model, state.u, state.uLo, Vhat),
     amounts: stateFacts(L, model.facts, ws).amounts.slice(0, model.facts.ns), workspace: ws,
   };

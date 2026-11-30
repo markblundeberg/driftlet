@@ -35,6 +35,7 @@
 // is the two evaluated values' difference.
 
 // Gauss–Legendre, 8 points on [0, 1].
+import { pathChange } from './kernels/path.js';
 const GL_X = [0.019855071751231856, 0.10166676129318664, 0.2372337950418355, 0.4082826787521751, 0.5917173212478249, 0.7627662049581645, 0.8983332387068134, 0.9801449282487681];
 const GL_W = [0.05061426814518813, 0.11119051722668724, 0.15685332293894363, 0.18134189168918100, 0.18134189168918100, 0.15685332293894363, 0.11119051722668724, 0.05061426814518813];
 const CAP = 600;
@@ -236,10 +237,10 @@ function excessValue(p, x, slope) {
 export const diffuseExcess = Object.freeze({
   name: 'diffuse-excess', arity: -1, scratch: 0,
   value: excessValue,
-  // (a step's finite change: the two evaluated excesses' difference, both of the layer's size)
-  change(p, dx, before, after) {
-    return after - before;
-  },
+  // (a step's finite change: along a small step the path integral of its slopes, kernels/path.js;
+  // after − before, two values of the layer's size, lost the change at tiny steps)
+  pathChange: true,
+  change(p, dx, before, after, x0) { return pathChange(excessValue, p, x0, dx, before, after); },
   dual(p, X, out) {
     const m = X.length;
     if (!excessGrad.has(m)) excessGrad.set(m, { x: new Float64Array(m), g: new Float64Array(m) });
@@ -264,9 +265,10 @@ const chargeGrad = new Map();
 export const diffuseCharge = Object.freeze({
   name: 'diffuse-charge', arity: -1, scratch: 0, affinity: Object.freeze({ input: 0, sign: 1 }),
   value: chargeValue,
-  // (a step's finite change, as Γ_i's: the two evaluated values' difference; advance reads Gauss
-  // rows beside a conductor as their change, step-equation.js, and needs one from each contributor)
-  change(p, dx, before, after) { return after - before; },
+  // (a step's finite change, as Γ_i's, kernels/path.js; advance reads Gauss rows beside a conductor
+  // as their change, step-equation.js, and needs one from each contributor)
+  pathChange: true,
+  change(p, dx, before, after, x0) { return pathChange(chargeValue, p, x0, dx, before, after); },
   dual(p, X, out) {
     const m = X.length;
     if (!chargeGrad.has(m)) chargeGrad.set(m, { x: new Float64Array(m), g: new Float64Array(m) });

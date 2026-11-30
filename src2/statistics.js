@@ -42,6 +42,7 @@
 //               construction (D the dilute coefficient). Ideal statistics give sg's flux.
 import { fermiHalf, fermiMinusHalf, fermiHalfInverse } from './fermi.js';
 import { bernoulli, bernoulliDerivative } from './kernels/bernoulli.js';
+import { pathChange } from './kernels/path.js';
 
 export const KIND = Object.freeze({ fermiHalf: 1, fermiZero: 2, lattice: 3, redlichKister: 4, debyeHuckel: 5 });
 const MAX = 16; // species per model (a scratch bound)
@@ -86,14 +87,33 @@ export function rkOccupancy(zeta, M, out) {
 }
 
 // The regular solution's (Frumkin's) occupancy: y + gθ = t, y = ln(θ/(1 − θ)), g = −2Ω/RT > −4, into
-// out [θ, 1 − θ, dθ/dζ]: Newton, its slope 1 + gθ(1 − θ) > 0, to |dy| ≤ 1e-15·max(1, |y|).
+// out [θ, 1 − θ, dθ/dζ]: safeguarded Newton, its slope 1 + gθ(1 − θ) > 0, to |dy| ≤ 1e-15·max(1, |y|).
+// (ζ(θ) rises monotonically for every g > −4, since 1/(θ(1 − θ)) ≥ 4: θ(ζ) is single-valued there, g > 0 a
+// repulsion, so the definition's g > −4 is the whole of it.)
+// (Newton alone, from y = t, falls into a two-cycle for a strong repulsion, g ≳ 11.5, and returned a
+// wrong θ after its 60 rounds: coverage(6, 12) = 0.9952 for 0.5, the 2B faces review's finding 3.
+// The root lies in the bracket y ∈ [t − max(g, 0), t − min(g, 0)], since 0 < θ < 1; each Newton step
+// is kept strictly inside it (a step that isn't bisects instead: a two-cycle lands on its ends), and
+// the bracket shrinks with every evaluation: right to the last bit for every g > −4. Where Newton stays
+// inside and converges, its iterates are the unguarded ones, bit for bit.)
 export function regularOccupancy(t, g, out) {
   let y = t;
   if (g !== 0) {
-    for (let k = 0; k < 60; k++) {
-      const th = sig(y), f = y + g * th - t, d = 1 + g * th * (1 - th), dy = f / d;
-      y -= dy;
-      if (Math.abs(dy) <= 1e-15 * Math.max(1, Math.abs(y))) break;
+    let lo = t - Math.max(g, 0), hi = t - Math.min(g, 0), width = hi - lo, sides = 0;
+    for (let k = 0; k < 200; k++) {
+      const th = sig(y), f = y + g * th - t, d = 1 + g * th * (1 - th);
+      if (f > 0) { hi = Math.min(hi, y); sides |= 1; } else if (f < 0) { lo = Math.max(lo, y); sides |= 2; } else break;
+      const dy = f / d, next = y - dy;
+      // (Newton's step converged: taken, as unguarded; else only a step strictly inside the bracket
+      // is Newton's (a two-cycle lands on its ends); and past 60 rounds, once both ends have moved,
+      // every fourth round it must have halved since the last check, or it bisects (a slow spiral)
+      if (Math.abs(dy) <= 1e-15 * Math.max(1, Math.abs(next))) { y = next; break; }
+      // (past the unguarded's 60 rounds only, where it had returned a wrong θ: within them the
+      // iterates are its own)
+      const stalled = k >= 60 && sides === 3 && k % 4 === 3 && hi - lo > 0.5 * width;
+      if (k % 4 === 3) width = hi - lo;
+      y = next > lo && next < hi && !stalled ? next : 0.5 * (lo + hi);
+      if (hi - lo <= 2 * Number.EPSILON * Math.max(1, Math.abs(y))) break;
     }
   }
   const th = sig(y), u = sig(-y);
@@ -230,8 +250,9 @@ export const statStore = Object.freeze({
     }
     return NaN;
   },
-  change(p, dx, before, after) {
-    return after - before;
+  pathChange: true,
+  change(p, dx, before, after, x0) {
+    return pathChange(storeValue, p, x0, dx, before, after);
   },
 });
 
