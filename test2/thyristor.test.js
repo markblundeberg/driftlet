@@ -49,9 +49,8 @@ export function traceS(opts = {}) {
     legs.push(r);
     start = r.points.at(-1).state;
   }
-  // each fold's current from steady at its V, warm from its own state: a located fold's point is
-  // certified to the bordered corrector's tolerance, and its terminal current, read at the contact
-  // box where the majority fluxes cancel, carries that (1% at breakover; see the last test)
+  // each fold's current from steady at its V, warm from its own state (the truth the fold point's
+  // reported current is held to: see the first test)
   const folds = legs.flatMap((r) => r.events.filter((e) => e.kind === 'fold')).map((e) => {
     const re = solve(m, e.point.state, { V: { [side]: e.V } });
     assert.ok(re.ok, re.reason);
@@ -89,12 +88,12 @@ test('the thyristor\'s S held at a voltage: both folds located against 1.26 on i
   assert.ok(slope(down, 0) > 0 && slope(up, up.points.length - 2) > 0, 'the on-state and the blocking leg rise');
   assert.ok(slope(up, 2) < 0, 'the negative-resistance leg falls');
   assert.ok(breakover.V > 20 * hold.V && breakover.I < hold.I / 10, 'breakover well above the holding point, at a far smaller current');
-  // A limit of branch's, written down: a located fold's point is certified to the bordered
-  // corrector's tolerance (stepTol; its errorBound 2·stepTol), and its terminal current, read at the
-  // anode's contact box where the p⁺ emitter's majority drift and diffusion cancel, carries that
-  // error amplified (the drives' reverse diode, the same cancellation). Its V is the fold's to
-  // 1e-10; its current is 1% off at breakover. When branch reads it where it's resolved, this flips.
-  assert.ok(Math.abs(breakover.point.terminals.left.current / breakover.I - 1) > 1e-3, `breakover: reported ${breakover.point.terminals.left.current}, resolved ${breakover.I}`);
+  // A located fold's point is certified to the bordered corrector's tolerance (stepTol; its
+  // errorBound 2·stepTol). Its terminal current, read at the anode's contact box where the p⁺
+  // emitter's majority drift and diffusion cancel, carried that error amplified: 1% off at
+  // breakover (0.0709891 for 0.0716207 A/m²), 6.8e-5 at holding. Read at the cut of least
+  // conductance (terminal-cuts.js cutReader), it is steady's at the fold's V.
+  for (const [f, name] of [[hold, 'holding'], [breakover, 'breakover']]) near(f.point.terminals.left.current, f.I, 1e-8, `${name}: the fold point's reported current against steady's at its V`);
 });
 
 test('traced in current, the S has no fold: the holding point is an ordinary point, at the voltage trace\'s fold', () => {

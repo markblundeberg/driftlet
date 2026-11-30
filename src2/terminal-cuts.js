@@ -27,6 +27,8 @@
 //   weight W (the charge per unit rate the summed row carries, F's sign: Σ −ν·w);
 // cutTransform(cuts) → a stencil scatter's transform; cutPins(cuts) → the pins (x_V − s = 0).
 import { form } from './forms.js';
+import { addTerm } from './kernels/sum.js';
+import { FARADAY } from './constants.js';
 
 export function terminalCuts(model, replaced = new Set()) {
   const L = model.layout, n = L.n, nt = model.terminals.length;
@@ -110,3 +112,57 @@ export function cutTransform(cuts) {
 }
 
 export const cutPins = (cuts) => cuts.map((cut) => ({ scatter: form([cut.ts], [1]), form: form([cut.ts, cut.row], [1, -1]) }));
+
+// A steady state's terminal current read at a cut. Every cut between neighbouring nodes carries the
+// same current at a steady state (two terminals, one at each end), and each reading's rounding is
+// that of the rates crossing it: at a contact box the majority carriers' drift and diffusion, which
+// cancel there, so a state certified to stepTol by branch's corrector (a located fold's) read 1% off
+// at a thyristor's breakover (0.0709891 A/m² for 0.0716207). cutReader(model) → null (not two
+// terminals at the ends) or (ws, u, uLo) → terminal 0's current, A/m² positive into the device,
+// read at the cut whose crossing channels have the least conductance at that state; terminal 1's is
+// minus it.
+export function cutReader(model) {
+  const L = model.layout, n = L.n;
+  if (model.terminals.length !== 2) return null;
+  const nodeOf = (row) => (row < n ? L.node[row] : L.readbacks[row - n].node);
+  const gaugeOf = (row) => (row < n ? (L.rowKind[row] === 'balance' ? L.gauge[row] : 0) : (L.readbacks[row - n].kind === 'supply' ? L.readbacks[row - n].gauge : 0));
+  const span = model.terminals.map(() => [Infinity, -Infinity]);
+  for (const rb of L.readbacks) { span[rb.terminal][0] = Math.min(span[rb.terminal][0], rb.node); span[rb.terminal][1] = Math.max(span[rb.terminal][1], rb.node); }
+  const left = span[0][1] < span[1][0] ? 0 : span[1][1] < span[0][0] ? 1 : -1;
+  if (left < 0) return null;
+  const lo = span[left][1], hi = span[1 - left][0];
+  // per cut g (left side: nodes ≤ g), each species channel crossing it with its net charge weight
+  const byCut = new Map();
+  for (const c of L.channels) {
+    if (c.carries !== 'species') continue;
+    const nodes = c.ends.map((e) => nodeOf(e.row));
+    const a = Math.max(lo, Math.min(...nodes)), b = Math.min(hi, Math.max(...nodes));
+    for (let g = a; g < b; g++) {
+      let w = 0;
+      c.ends.forEach((e, k) => { if (nodes[k] <= g) w -= e.nu * gaugeOf(e.row); });
+      if (w === 0) continue;
+      if (!byCut.has(g)) byCut.set(g, []);
+      byCut.get(g).push([c, w]);
+    }
+  }
+  const cuts = [...byCut.values()], two = new Float64Array(2);
+  const conductance = (c, ws) => {
+    if (c.slot >= 0 || !c.law) return 0;
+    let g = 0;
+    c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] !== 'flux') g += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
+    return g;
+  };
+  const sign = left === 0 ? 1 : -1; // (the charge crossing left to right enters at the left end's terminal)
+  return (ws, u, uLo) => {
+    let best = null, bestScale = Infinity;
+    for (const list of cuts) {
+      let scale = 0;
+      for (const [c, w] of list) scale += Math.abs(w) * conductance(c, ws);
+      if (scale < bestScale) { bestScale = scale; best = list; }
+    }
+    if (!best) return NaN;
+    two[0] = two[1] = 0;
+    for (const [c, w] of best) addTerm(two, w, c.slot >= 0 ? u[c.slot] : ws.rate[c.index], c.slot >= 0 ? uLo[c.slot] : 0);
+    return sign * FARADAY * (two[0] + two[1]);
+  };
+}

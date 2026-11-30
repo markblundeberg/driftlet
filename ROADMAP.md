@@ -702,12 +702,6 @@ one when this list is worth it.
   cold start once N_t ≳ 1e14 cm⁻³ below ~0.6 V, nor at ≲ 0.2 V for 1e12: Newton's first step won't
   damp into descent at the junction's first n-side node. 1.26 solves every one. advance reaches
   the state and steady certifies from it; the test holds the limit, to flip when it lifts.
-- **src2 branch: a located fold's current is the corrector's.** A fold's point is certified to the
-  bordered corrector's tolerance, and its terminal current, read at the contact box, carries that
-  amplified where majority fluxes cancel: the thyristor's breakover reports 0.0729 A/m², 1% off the
-  0.0722 steady gives at the fold's own V from that point (test2/thyristor.test.js holds the limit).
-  Reading a terminal's current at a cut where it's resolved, as impedance does, would lift this and
-  the drives' reverse diode at a held current.
 - **src2 stability: undecided where it should say stable.** The thyristor held at a current (its
   modes found all decay; the bounded search can't certify the count, or the split is singular at
   the blocking leg's low current), and Auger or radiative recombination alone in a p slab (0.1 and
