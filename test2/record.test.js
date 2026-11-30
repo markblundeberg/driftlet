@@ -143,3 +143,24 @@ test('passed under BE and at a BDF2 run\'s first step is the charge the step\'s 
     }
   }
 });
+
+test('the trace\'s end: a point at t1 whatever the spacing, the call\'s total passed, and a refused call\'s trace to where it stopped', () => {
+  // (the review's every P/4 to 3.4 P: the last point at 3.25 P was read as the call's total, 13% off)
+  const m = compile(fx.salt({ V: 0, grid: { hmin: 5e-10, hmax: 2e-8, ratio: 1.1 } })), rest = solve(m, null), q0 = solution(m, rest.state).terminals.right.charge;
+  const P = 2e-5, drive = (t) => ({ V: { right: 0.1 * Math.min(1, t / P) } });
+  const r = advance(m, rest.state, drive, { t1: 3.4 * P, breakpoints: [P], record: { every: P / 4 } });
+  assert.ok(r.ok, r.reason);
+  assert.equal(r.trace.t.at(-1), 3.4 * P);
+  assert.equal(r.trace.t.at(-2), 3.25 * P);
+  const dq = solution(m, r.state).terminals.right.charge - q0;
+  assert.equal(r.trace.total.right, r.trace.terminals.right.passed.at(-1));
+  assert.ok(Math.abs(r.trace.total.right / dq - 1) < 1e-10, `total ${r.trace.total.right} against the plate's ${dq}`);
+  // a call refused partway returns what it recorded before
+  const cut = advance(m, rest.state, drive, { t1: 3.4 * P, breakpoints: [P], record: { every: P / 40 }, maxAttempts: 40 });
+  assert.ok(!cut.ok && /step budget exhausted/.test(cut.reason), cut.reason);
+  assert.ok(cut.trace && cut.trace.t.length > 0 && cut.trace.t.at(-1) < 3.4 * P, JSON.stringify(cut.trace?.t));
+  assert.equal(cut.trace.terminals.right.passed.length, cut.trace.t.length);
+  assert.ok(Number.isFinite(cut.trace.total.right) && cut.trace.total.right >= cut.trace.terminals.right.passed.at(-1));
+  // record.at gets t1 too
+  assert.deepEqual(advance(m, rest.state, drive, { t1: 2 * P, breakpoints: [P], record: { at: [P / 2] } }).trace.t, [P / 2, 2 * P]);
+});

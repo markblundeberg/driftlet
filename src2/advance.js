@@ -79,8 +79,10 @@
 // Gauss is projected at fixed independent particle inventories before integrating. The
 // impulse is returned separately in state.impulses (C/m², positive into the device).
 //
-// options.record, { every: Δt } or { at: [t, …] } (times on the state's clock, t0 < t ≤ t1), asks a
-// trace: result.trace = { t, terminals: { name: { V, current, passed } }, impulses }, at each time.
+// options.record, { every: Δt } or { at: [t, …] } (times on the state's clock, t0 < t ≤ t1; t1 is
+// always the last), asks a trace: result.trace = { t, terminals: { name: { V, current, passed } },
+// total: { name: passed over the call }, impulses }, at each time. A refused call returns the trace
+// to where it stopped.
 // Each is landed on within the one call, the step that would cross it cut to end there (and one
 // less than two steps away reached in two even steps); no breakpoint: the BDF2 history and the step
 // control carry on through it, a cut step's successor the step the control had proposed. V is the
@@ -116,7 +118,7 @@ import { stepEquation } from './step-equation.js';
 import { stateFacts } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
-import { solve } from './steady.js';
+import { solve, chargedAtRest, coldCharge } from './steady.js';
 
 const OPTIONS = {
   method: 'bdf2', rtol: 1e-3, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10, errorScale: 'amount', errorControl: 'global',
@@ -216,6 +218,8 @@ function recordTimes(record, t0, t1) {
     for (const t of record.at) if (!(typeof t === 'number' && t > t0 && t <= t1)) return `record.at: each time is after the call's start and no later than its end (${t0} < t ≤ ${t1} s), got ${t}`;
     times = [...new Set(record.at)].sort((a, b) => a - b);
   }
+  // (and t1 always, the call's end: a trace whose last time fell short of it read as the call's total)
+  if (times.at(-1) !== t1) times.push(t1);
   return times;
 }
 
@@ -250,7 +254,9 @@ function advanceRun(model, state, drive = {}, options = {}) {
     accepted: 0, rejected: 0, be: 0, bdf2: 0, iterations: 0, factorizations: 0, conservationError: 0,
     lastError: null, lastTime: t0, lastRejection: null, ratioFallbacks: 0, maxFallbackRatio: 0,
   };
-  const fail = (reason) => ({ ok: false, reason, diagnostics });
+  // (a refused call returns the trace it recorded before its refusal, its points to where it stopped)
+  let partial = () => null;
+  const fail = (reason) => { const trace = partial(); return { ok: false, reason, diagnostics, ...(trace && { trace }) }; };
   // (a null start that fails in its steps: its first instants are the cold guess relaxing, often far
   // faster than the device, or the rest state stepped to its held current; a solve at the drive
   // starts it there instead, the ports review's finding 6, the Fe pore at a held current and behind
@@ -576,6 +582,17 @@ function advanceRun(model, state, drive = {}, options = {}) {
   // so a terminal whose current is all storage passes exactly its change of charge. (The trapezoid of
   // step-end currents before was first order under BE and at a BDF2 run's first step: −10.3% on a
   // ramp from rest in 5 steps, the groundwork review's finding 4.)
+  // the trace as a result reads it: each terminal's V, current and passed at each time; the impulses;
+  // and total, each terminal's passed over the call (at a refusal, to the last accepted step)
+  function traceOut() {
+    return {
+      t: trace.t,
+      terminals: Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: trace.V[k], current: trace.current[k], passed: trace.passed[k] }])),
+      total: Object.fromEntries(model.terminals.map((t, k) => [t.name, trace.passedNow[k]])),
+      impulses: impulses.map((p) => ({ time: p.time, terminals: p.terminals })),
+    };
+  }
+  if (trace) partial = () => traceOut();
   function record(h, q) {
     const a = (1 + 2 * q) / (1 + q), b = (q * q) / (1 + q);
     for (let k = 0; k < nt; k++) {
@@ -807,15 +824,11 @@ function advanceRun(model, state, drive = {}, options = {}) {
   // a cold start's conserved amounts, the definition's)
   const warnings = cautions(model, old.u, old.uLo, old.V);
   if (diagnostics.changeFloor) warnings.push({ code: 'advance.change-floor', steps: diagnostics.changeFloor, message: `${diagnostics.changeFloor} of its ${diagnostics.accepted} steps had their amounts' error set by the step Newton's resolution (64·levelTol of each amount), not by rtol of their change (errorScale 'change'): the accuracy there is that floor's` });
-  const sealed = cold ? model.drive().conserved.length : 0;
-  if (sealed) warnings.push({ code: 'cold.sealed', count: sealed, message: `a cold start: ${sealed === 1 ? 'one conserved amount' : `${sealed} conserved amounts`} (a stretch nothing feeds, or a terminal's charge under a held current) ${sealed === 1 ? 'is' : 'are'} the definition's (each region's c0; a terminal uncharged), not any state's: start from a state to keep its own` });
+  const held = cold ? chargedAtRest(model) : [];
+  if (held.length) warnings.push(coldCharge(held));
   return {
     ok: true, diagnostics, warnings,
-    ...(trace && { trace: {
-      t: trace.t,
-      terminals: Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: trace.V[k], current: trace.current[k], passed: trace.passed[k] }])),
-      impulses: impulses.map((p) => ({ time: p.time, terminals: p.terminals })),
-    } }),
+    ...(trace && { trace: traceOut() }),
     state: {
       modelKey: model.key, u: old.u, uLo: old.uLo, time, controls, driveSample: old.V, targets,
       atBreakpoint, status: accepted ? 'stepped' : state?.status ?? 'initial',

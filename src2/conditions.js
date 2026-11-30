@@ -265,7 +265,7 @@ export function cautions(model, u, uLo, Vhat) {
   }
   for (const w of unresolved(model, u, uLo, Vhat)) out.push(w);
   // (in the definition's names, as every verb's are: names.js)
-  for (const w of out) { w.message = named(model.spec, w.message); w.where = named(model.spec, w.where); }
+  for (const w of out) { w.message = named(model.spec, w.message); w.where = named(model.spec, w.where); if (w.record !== undefined) w.record = named(model.spec, w.record); }
   return out;
 }
 

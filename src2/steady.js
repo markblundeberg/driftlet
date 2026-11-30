@@ -976,14 +976,24 @@ function solveRun(model, state, controls = {}, options = {}) {
 // A steady result's warnings (names.js names them): the state solves the model, but the model may
 // not describe it (Debye–Hückel past its range, Boltzmann carriers past degeneracy, a layer the grid
 // doesn't resolve: conditions.js cautions); a converged state whose distance from the root isn't
-// bounded (diagnostics.unbounded, finishUnbounded); a cold start whose conserved amounts are the
-// definition's c0 (a terminal's charge under a held current, 0), not any state's. Said, never refused.
+// bounded (diagnostics.unbounded, finishUnbounded); a cold start that set a terminal's conserved
+// charge, under a held current, to 0. Said, never refused.
+// (cold.sealed speaks only where a cold start chose for the user: a sealed stretch's amount is the c0
+// the definition gave, which is no news, but a terminal's charge conserved under a held current starts
+// at 0, which nothing in the definition said; on every first solve of every sealed cell it taught its
+// reader to skip it: the groundwork review's finding 11)
+export function chargedAtRest(model, controls = {}) {
+  const ns = model.facts.ns;
+  return model.terminals.filter((_, t) => model.drive(controls).conserved.some((w) => w[ns + t] !== 0)).map((t) => t.name);
+}
+export const coldCharge = (held) => ({ code: 'cold.sealed', terminals: held, message: `a cold start: the charge of ${held.map((n) => `'${n}'`).join(' and ')}, conserved under ${held.length > 1 ? 'their' : 'its'} held current, starts at 0 (uncharged), which the definition doesn't say: start from a state to keep its own` });
+
 export function steadyWarnings(model, out, { cold = false, controls = {} } = {}) {
   if (!out.ok) return [];
   const st = out.state, warnings = cautions(model, st.u, st.uLo, st.driveSample ?? model.driveSample(st.controls ?? {}));
   if (out.diagnostics?.unbounded) warnings.push({ code: 'solve.unbounded', message: `converged, but its distance from the steady state isn't bounded (the state carries no errorBound): ${out.diagnostics.unbounded}` });
-  const n = cold ? model.drive(controls).conserved.length : 0;
-  if (n) warnings.push({ code: 'cold.sealed', count: n, message: `a cold start: ${n === 1 ? 'one conserved amount' : `${n} conserved amounts`} (a stretch nothing feeds, or a terminal's charge under a held current) ${n === 1 ? 'is' : 'are'} the definition's (each region's c0; a terminal uncharged), not any state's: start from a state to keep its own` });
+  const held = cold ? chargedAtRest(model, controls) : [];
+  if (held.length) warnings.push(coldCharge(held));
   return warnings;
 }
 
