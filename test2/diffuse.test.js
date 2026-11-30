@@ -181,13 +181,50 @@ test('the mesh condition: just below the edge width the state needs, refused by 
   assert.match(r.reason, /diffuse layer on its left side is not a stable store at this state: its edge half-cell is 2\.1\d\de-9 m, and at a diffuse drop of 114\.\d\d mV \(λ_D 3\.038e-9 m\) it needs more than 2\.39\de-9 m/);
   const s = solve(above, null);
   assert.ok(s.ok, s.reason);
-  assert.equal(stability(above, s.state, { modes: 3 }).verdict, 'stable');
+  // (stable by detailed balance, which stands on the store's convexity: no negative direction)
+  const sa = stability(above, s.state, { modes: 3 });
+  assert.equal(sa.verdict, 'stable');
+  assert.equal(sa.diagnostics.storage.negative, 0);
   // the refusal bypassed (no layers to check): the state solves, and a real mode grows, the storage
-  // coefficient through zero (1.x's branch.test.js:868 artefact)
+  // coefficient through zero (1.x's branch.test.js:868 artefact); the storage form curves down once
+  // per side
   const bypass = { ...below, layers: [] }, sb = solve(bypass, null);
   assert.ok(sb.ok, sb.reason);
   const st = stability(bypass, sb.state, { modes: 2 });
   assert.ok(st.modes.length && st.modes[0].lambda.re > 1e6 && st.modes[0].lambda.im === 0, JSON.stringify(st.modes.map((q) => q.lambda)));
+  assert.equal(st.diagnostics.storage.negative, 2);
+});
+
+test('the mesh condition bypassed on CaCl₂, where the default search misses the growing mode: the store\'s inertia withholds \'stable\', and a shift finds the mode', () => {
+  // CaCl₂ 10 mol/m³ at 0.5 V: the left layer's condition asks an edge half-cell of 2.100 nm. At
+  // 1.77 nm, bypassed, the default shifts find only decaying modes (−2465 s⁻¹ first), and detailed
+  // balance alone said 'stable' (the cold review's mesh3.log: the held-voltage Y(s) has a pole near
+  // s = +7.9e8 s⁻¹). The storage form has one negative direction there, so the shortcut doesn't
+  // decide; a shift at 1e9 s⁻¹ finds the mode, +7.86e8 s⁻¹. At 2.14 nm, past the condition, the
+  // form is convex and the verdict 'stable' stands, the same shift finding no growth.
+  const cell = (hmin) => compile(saltCell({ ions: CACL2(10), V: 0.5, grid: { hmin, hmax: 1e-7 } }));
+  const half = (m) => m.spec.grid.vol[m.spec.grid.regionEnd[0]];
+  const narrow = cell(3.6e-9), wide = cell(4.6e-9);
+  assert.ok(half(narrow) > 1.7e-9 && half(narrow) < 1.8e-9 && half(wide) > 2.1e-9, `${half(narrow)}, ${half(wide)}`);
+  assert.equal(solve(narrow, null).ok, false, 'the condition refuses it');
+  const bypass = { ...narrow, layers: [] }, sb = solve(bypass, null);
+  assert.ok(sb.ok, sb.reason);
+  const st = stability(bypass, sb.state, { modes: 3 });
+  assert.notEqual(st.verdict, 'stable');
+  assert.equal(st.diagnostics.storage.negative, 1);
+  assert.ok(st.modes.every((q) => q.lambda.re < 0), 'the default search sees only decay');
+  assert.match(st.reason, /free energy is not convex at this state \(1 direction where it curves down\)/);
+  const shifted = stability(bypass, sb.state, { modes: 2, shifts: [1e9] });
+  assert.equal(shifted.verdict, 'unstable');
+  near(shifted.modes[0].lambda.re, 7.86e8, 1e-3, 'the growing mode');
+  // past the condition (bypassed too, so nothing but the inertia stands in the way)
+  const bw = { ...wide, layers: [] }, sw = solve(bw, null);
+  assert.ok(sw.ok, sw.reason);
+  for (const opts of [{ modes: 3 }, { modes: 2, shifts: [1e9] }]) {
+    const r = stability(bw, sw.state, opts);
+    assert.equal(r.verdict, 'stable', JSON.stringify(opts));
+    assert.equal(r.diagnostics.storage.negative, 0);
+  }
 });
 
 test('the face\'s isotherm through the probes: duals, both gauges, the second law per kind (its stores jointly symmetric); a flipped charge is caught', () => {

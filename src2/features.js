@@ -282,6 +282,31 @@ function face(spec, f) {
   return { id: `face:${f}`, unknowns, channels, stores: [], holds: [], ties, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
 }
 
+// A face's diffuse layer on its plane beside a strictly neutral (ε = 0) side's edge node E (material
+// m): the plane a φ̂ of its own in the face's block, the layer between it and the edge, its excesses
+// Γ_i stores on the edge's balance rows (their charge in its Gauss row), its displacement −q/F from
+// the plane to the edge a store channel, one isotherm (src2/diffuse.js; a0-face-design §1–§2). Into
+// the face's lists; returns the plane's key.
+function diffuseSide(spec, f, side, E, m, d, block, { unknowns, list, stores, channels, layers }, planeName = side) {
+  const { species, RT } = spec;
+  const P = key.plane(f, side), iso = `diffuse@${f}:${side}`;
+  unknowns.push({ key: P, block, kind: 'phi', node: E, gauge: 1 });
+  list.push({ key: P, kind: 'phi', planes: [planeName], secondLaw: 'store' });
+  const ions = species.map((sp, i) => i).filter((i) => m.present[i] && species[i].z !== 0);
+  const { A, B } = diffuseUnits(d.epsr * EPS0, RT, FARADAY), n = ions.length;
+  const cRef = ions.map((i) => m.cRef[i]), z = ions.map((i) => species[i].z);
+  const zeta = (i) => affine([[key.eta(E, i), 1], [key.phi(E), -species[i].z]], -m.mu0[i] / RT, [], [[i, -1]]);
+  const s = affine([[P, 1], [key.phi(E), -1]]);
+  ions.forEach((i, j) => stores.push({
+    id: `diffuse@${f}:${side}:${i}`, of: 'species', row: key.eta(E, i), gauss: key.phi(E), box: E, measure: 1, isotherm: iso, seed: NaN,
+    law: diffuseExcess, params: [n, j, A, B, ...cRef, ...z], inputs: [zeta(i), s, ...ions.filter((q) => q !== i).map(zeta)],
+  }));
+  channels.push({ id: iso, carries: 'charge', secondLaw: 'store', isotherm: iso, nu: [[P, -1], [key.phi(E), 1]], support: [],
+    law: diffuseCharge, params: [n, A, B, FARADAY, ...cRef, ...z], inputs: [s, ...ions.map(zeta)] });
+  layers.push({ face: f, side, iso, plane: P, edge: E, ions, epsr: d.epsr });
+  return P;
+}
+
 // A capacitive face (definition.js membraneFace): each side's outer plane (its edge's φ̂, or beside a
 // strictly neutral side a diffuse layer's plane), then on a side that has one an inner plane (an
 // IHP: its gap C_i to the outer plane, its adsorbate's charge in its Gauss row); the membrane's
@@ -304,26 +329,10 @@ function membraneFace(spec, f) {
   // the diffuse layer between them: its excesses Γ_i stores on the edge's balance rows (their charge
   // in its Gauss row), its displacement −q/F from the plane to the edge a store channel, one
   // isotherm (src2/diffuse.js; a0-face-design §1–§2)
-  const layers = [], adsorbates = [];
+  const layers = [], adsorbates = [], into = { unknowns, list, stores, channels, layers };
   const planeOf = ['left', 'right'].map((side, k) => {
     const E = k === 0 ? L : R, d = face.diffuse[k];
-    if (!d) return key.phi(E);
-    const P = key.plane(f, side), m = materials[regions[f + k].material], iso = `diffuse@${f}:${side}`;
-    unknowns.push({ key: P, block, kind: 'phi', node: E, gauge: 1 });
-    list.push({ key: P, kind: 'phi', planes: [side], secondLaw: 'store' });
-    const ions = species.map((sp, i) => i).filter((i) => m.present[i] && species[i].z !== 0);
-    const { A, B } = diffuseUnits(d.epsr * EPS0, RT, FARADAY), n = ions.length;
-    const cRef = ions.map((i) => m.cRef[i]), z = ions.map((i) => species[i].z);
-    const zeta = (i) => affine([[key.eta(E, i), 1], [key.phi(E), -species[i].z]], -m.mu0[i] / RT, [], [[i, -1]]);
-    const s = affine([[P, 1], [key.phi(E), -1]]);
-    ions.forEach((i, j) => stores.push({
-      id: `diffuse@${f}:${side}:${i}`, of: 'species', row: key.eta(E, i), gauss: key.phi(E), box: E, measure: 1, isotherm: iso, seed: NaN,
-      law: diffuseExcess, params: [n, j, A, B, ...cRef, ...z], inputs: [zeta(i), s, ...ions.filter((q) => q !== i).map(zeta)],
-    }));
-    channels.push({ id: iso, carries: 'charge', secondLaw: 'store', isotherm: iso, nu: [[P, -1], [key.phi(E), 1]], support: [],
-      law: diffuseCharge, params: [n, A, B, FARADAY, ...cRef, ...z], inputs: [s, ...ions.map(zeta)] });
-    layers.push({ face: f, side, iso, plane: P, edge: E, ions, epsr: d.epsr });
-    return P;
+    return d ? diffuseSide(spec, f, side, E, materials[regions[f + k].material], d, block, into) : key.phi(E);
   });
   // each side's inner plane (an IHP), between its outer plane and the membrane: a φ̂ of its own, its
   // gap C to the outer plane a store channel, and its adsorbate: a level of its own species (kind
@@ -435,26 +444,37 @@ function conductorFace(spec, f) {
   const drop = g0.dipole + g1.dipole + g2.dipole, zeroCharge = metal === 'left' ? -drop : drop;
   const [M, E] = metal === 'left' ? [L, R] : [R, L];
   const mat = materials[regions[metal === 'left' ? f : f + 1].material], i = mat.conductor.species, z = spec.species[i].z;
-  const stores = [{
+  const elec = materials[regions[metal === 'left' ? f + 1 : f].material], block = `f${f}`;
+  const unknowns = [], list = [], stores = [], channels = [], layers = [];
+  // the electrolyte's plane: its edge node's φ̂, or beside a strictly neutral one its own, with the
+  // diffuse layer between it and the edge (diffuseSide)
+  const d = face.planes.find((p) => p.name === 'edge').diffuse;
+  const P = d ? diffuseSide(spec, f, metal === 'left' ? 'right' : 'left', E, elec, d, block, { unknowns, list, stores, channels, layers }, 'edge') : key.phi(E);
+  stores.push({
     // (seed 0: a conductor no contact holds, a floating electrode, starts uncharged)
-    id: `surface@${f}`, of: 'species', row: key.eta(M, i), gauss: key.phi(E), box: M, measure: 1, law: linear, params: [(g1.C * VT) / (z * z * FARADAY)], seed: 0,
-    inputs: [affine([[key.eta(M, i), 1], [key.phi(E), -z]], (-z * zeroCharge) / VT, [], [[i, -1]])],
-  }];
-  // each reaction, Butler–Volmer: its participants at their planes' nodes (the carrier at the metal's
-  // edge, the rest at the electrolyte's), its rate borrowing the electrolyte participants' activities
-  // from their stores, its affinity −Σν·η over all of them (the carrier's level the Fermi level)
-  const channels = face.reactions.map((rx, k) => {
+    id: `surface@${f}`, of: 'species', row: key.eta(M, i), gauss: P, box: M, measure: 1, law: linear, params: [(g1.C * VT) / (z * z * FARADAY)], seed: 0,
+    inputs: [affine([[key.eta(M, i), 1], [P, -z]], (-z * zeroCharge) / VT, [], [[i, -1]])],
+  });
+  // each reaction, Butler–Volmer: its participants at their planes (the carrier at the metal's edge
+  // node, the rest at the electrolyte's plane), its affinity −Σν·η over all of them (the carrier's
+  // level the Fermi level; the layer is in equilibrium, so a level at the plane is the edge's). Its
+  // rate reads each electrolyte participant's activity at the plane: at the edge node it borrows the
+  // store's; on a diffuse layer's plane it is c_edge·e^{−z·s}, ζ = η − zφ̂_plane − μ°/RT. That is
+  // Frumkin's correction (the outer plane's concentrations, and the affinity less their logarithms
+  // the drop across the Stern gap alone)
+  const zetaAtPlane = (t) => ({ terms: [[key.eta(E, t.i), 1], [P, -spec.species[t.i].z]], constant: -elec.mu0[t.i] / spec.RT, drive: [], refs: [[t.i, -1]] });
+  face.reactions.forEach((rx, k) => {
     const nodeOf = (t) => (t.plane === 'metal' ? M : E);
     const free = rx.nu.filter((t) => t.plane === 'edge');
     const exps = free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
-    return {
+    channels.push({
       id: `bv${k}@${f}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [key.eta(nodeOf(t), t.i), t.nu]), support: [],
       law: butlerVolmer, params: [rx.k0, rx.alpha, ...exps],
-      inputs: [...free.map((t) => activity(key.amount(E, t.i))), affine(rx.nu.map((t) => [key.eta(nodeOf(t), t.i), -t.nu]))],
-    };
+      inputs: [...free.map((t) => (d ? zetaAtPlane(t) : activity(key.amount(E, t.i)))), affine(rx.nu.map((t) => [key.eta(nodeOf(t), t.i), -t.nu]))],
+    });
   });
   const { name, structure, planes, gaps } = face;
-  return { id: `face:${f}`, unknowns: [], channels, stores, holds: [], ties: [], face: { index: f, name, structure, planes, gaps, block: `f${f}`, unknowns: [] } };
+  return { id: `face:${f}`, unknowns, channels, stores, holds: [], ties: [], ...(layers.length && { layers }), face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
 }
 
 // A contact: its outside phase's levels, a rigid ladder slid by the terminal voltage. Each
