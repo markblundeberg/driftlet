@@ -8,7 +8,9 @@
 //
 // coverage(ζ, g) → θ, and dθ/dζ = θ(1 − θ)/(1 + gθ(1 − θ)): Redlich–Kister's regular solution
 //   (statistics.js regularOccupancy, Ω = −g·RT/2 on its own sites), Newton in
-//   y = ln(θ/(1 − θ)) on y + gθ = ζ (its slope 1 + gθ(1 − θ) > 0 for g > −4), to the last bit.
+//   y = ln(θ/(1 − θ)) on y + gθ = ζ (its slope 1 + gθ(1 − θ) > 0 for g > −4), safeguarded by a
+//   bracket, to the problem's conditioning: y within a few ulps of max(|ζ|, g), θ and 1 − θ that
+//   times dθ/dζ. Single-valued for every g > −4 (g > 0 a repulsion).
 // The laws (constitutive.js's form):
 //   coverageStore    the adsorbed amount Γ_s·θ(ζ) (mol/m²), a store on the adsorbate's balance row
 //                    with its charge in the plane's Gauss row: input ζ; p = [Γ_s, g]. Convex in ζ at
