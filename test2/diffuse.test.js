@@ -169,9 +169,25 @@ test('a voltage jump on the strictly neutral cell: no impulse (no geometric capa
   near(a.state.terminals.left.current, -dV / R, 1e-6, 'and the left\'s');
 });
 
+test('the mesh condition\'s closed form for a z:z salt is λ_D(1 − sech(zs/2)), with its z: the refusal prints it beside the width its check bisects, the same number for 1:1, 2:2 and 3:3 salts (the old λ_D(1 − sech(s/2)) is 2–4× short)', () => {
+  // (the expert reading's finding 3: conditions.js and internals.md had dropped the z; the check
+  // itself, the general matrix at fixed charge, was right)
+  for (const [zz, V] of [[1, 0.5], [2, 0.3], [3, 0.2]]) {
+    const d = saltCell({ ions: [[`M${zz}+`, zz, 10], [`X${zz}-`, -zz, 10]], V, grid: { hmin: 1e-9, hmax: 1e-7 } });
+    d.contacts.left.terminal = d.contacts.right.terminal = `X${zz}-`;
+    const r = solve(compile(d), null);
+    assert.equal(r.ok, false, `${zz}:${zz}`);
+    const hit = /\(λ_D ([\d.e+-]+) m\) it needs more than ([\d.e+-]+) m \(a0-face-design §2; for this (\d):\d salt λ_D\(1 − sech\(zs\/2\)\) = ([\d.e+-]+) m\)/.exec(r.reason);
+    assert.ok(hit && +hit[3] === zz, `${zz}:${zz}: ${r.reason}`);
+    const [lambda, check, form] = [+hit[1], +hit[2], +hit[4]], drop = +/diffuse drop of ([\d.-]+) mV/.exec(r.reason)[1] / 1e3 / VT25;
+    assert.ok(Math.abs(form / check - 1) < 2e-3, `${zz}:${zz}: the closed form ${form} against the check's ${check}`);
+    assert.ok(check / (lambda * (1 - 1 / Math.cosh(drop / 2))) > (zz === 1 ? 0.99 : 1.9), `${zz}:${zz}: the z-less form is short`);
+  }
+});
+
 test('the mesh condition: just below the edge width the state needs, refused by name; just above, it solves and is stable; bypassed, the growing mode returns', () => {
   // NaCl 10 mol/m³ at 0.5 V: λ_D 3.04 nm, a diffuse drop of 115 mV, so the edge half-cell must
-  // exceed λ_D(1 − sech(s/2)) = 2.39 nm
+  // exceed λ_D(1 − sech(zs/2)) = 2.39 nm (z = 1)
   const cell = (hmin) => saltCell({ V: 0.5, grid: { hmin, hmax: 1e-7 } });
   const below = compile(cell(4.4e-9)), above = compile(cell(5.6e-9));
   const half = (m) => m.spec.grid.vol[m.spec.grid.regionEnd[0]];

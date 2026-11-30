@@ -3,7 +3,8 @@
 // half-cell's bulk amount w·c (w the node's box, h/2), and that lumped store is passive only while
 //     ∂N_i/∂ln c_j at fixed plane charge, N_i = w·c_i + Γ_i(s, c),
 // is positive definite on neutral changes of the edge's composition (Σ z_j c_j δln c_j = 0). For a
-// z:z salt that is the review's h/2 > λ_D(1 − sech(s/2)) (stage2/a0-review finding 2): below it a
+// z:z salt that is h/2 > λ_D(1 − sech(zs/2)), λ_D with its z (s = Fψ/RT, diffuse.js; the review's
+// 1:1 form, stage2/a0-review finding 2, had dropped the z when it was copied here): below it a
 // storage coefficient crosses zero and a mode grows that the device doesn't have (1.x's
 // branch.test.js:868 artefact). The face design's choice: check it at every state and refuse below
 // it by name, naming the edge width the state needs, never growing the cell silently.
@@ -18,12 +19,54 @@
 // ions (the review's low-salt cell at 3e-5 A/m²: its NaCl from 1 to 0.09 mol/m³ by 5000 s), and
 // both refusals name the edge's ions.
 //
+// And Debye–Hückel's (statistics.js): its dilute branch folds where Δ = 2κ − Q f′ Σ z⁴c reaches 0, and
+// past the fold a level has no composition on it. A state is refused within DH_MARGIN of the fold
+// (dhMargin = Δ/2κ, 1 dilute, 0 at the fold: K's added term goes as 1/Δ, so 1e-6 of it leaves Δ ten
+// digits above its own rounding), naming the fold, its node and the ionic strength; and a driver
+// whose step overflows names the fold too when that is what it crossed (overflowReason), where it
+// said "a rate or an amount overflows".
+// Short of the fold, the law can still be past where it means anything. DH is first order in the
+// ions' interaction (the linearised Poisson–Boltzmann of a point ion with its cloud outside a), so
+// it describes a state while (i) every ion's |ln γ| ≤ 1, the correction a perturbation of the ideal
+// rather than its equal, and (ii) κa ≤ 1, the Debye length no shorter than the closest approach the
+// cloud is placed outside of. A z:z salt's fold has |ln γ| = 2(1 + κa) ≥ 2 (Δ = 0 at z²ℓ_Bκ =
+// 4(1 + κa)²), so (i) fires before any z:z fold. (These bound meaning, not accuracy: the textbooks
+// put the extended law's accuracy near 0.1 M and the limiting law's near 1e-3 M, from memory; a 1:1
+// salt at a = 4 Å in water reaches κa = 1 at 0.58 M, and the limiting law |ln γ| = 1 at 0.72 M.)
+// cautions reports each model's worst node past either, never refuses.
+//
 // admissible(model, u, uLo, Vhat) → null, or the reason (a string): each layer (model.layers, from
-// the records) at the state, its ζ and s read from its own stores' inputs.
+// the records) at the state, its ζ and s read from its own stores' inputs; and Debye–Hückel's fold.
 // layerReach(model, u, uLo, Vhat) → each layer's { face, name, side, debye (m), span (d, m), reach }.
+// overflowReason(model, u, uLo, Vhat, plain) → the fold's reason where a Debye–Hückel model is past
+// it at the state, else plain (a driver's own words for an overflow).
+// And under Boltzmann (ideal) statistics, electrons or holes (species named e- and h+, data.js's, as
+// 1.x's stateWarnings) dense enough to be degenerate: c/c_ref above DEGENERATE = 1/4, c_ref the band's
+// effective density of states at the node. There Boltzmann's c at a level is 8.5% above Fermi–Dirac's
+// (e^ζ/𝓕_{1/2}(ζ) = 1.0846 at e^ζ = 1/4, mpmath), and at a c its level is 0.088 V_T (2.3 mV at 300 K)
+// off (𝓕_{1/2}⁻¹(1/4) − ln(1/4)); at 1 (1.x's bar) 31% and 9.0 mV, at 5 a junction's V_bi is 42.9 mV
+// off. A quarter keeps the silent error under a tenth of V_T and of c. Other species are left alone:
+// an ideal solution at c_ref is a modelling choice, not a band filling.
+// cautions(model, u, uLo, Vhat) → [{ kind, record, node, x, severity, text, … }], each model's or
+// region's worst node: Debye–Hückel past its range (kind 'debye-huckel': lnGamma, kappaA, ionic
+// (mol/m³); severity max(|ln γ|, κa)), and ideal electrons or holes past DEGENERATE (kind
+// 'degenerate': species, ratio c/c_ref = severity). The drivers return them as warnings (solve,
+// advance at its state, branch the worst over its points) and solution() as warnings: never a refusal.
 import { affine } from './assemble.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { FARADAY, EPS0 } from './constants.js';
+import { dhMargin, dhState, KIND } from './statistics.js';
+import { fermiHalf } from './fermi.js';
+
+// the worst of each kind and record over several states' cautions (branch's points)
+export function worstCautions(lists) {
+  const best = new Map();
+  for (const list of lists) for (const c of list) {
+    const key = `${c.kind}|${c.record}|${c.species ?? ''}`, prev = best.get(key);
+    if (!prev || c.severity > prev.severity) best.set(key, c);
+  }
+  return [...best.values()];
+}
 
 // the smallest eigenvalue of a small symmetric matrix (cyclic Jacobi), m×m in a flat array
 function smallest(M, m) {
@@ -114,7 +157,85 @@ export function layerReach(model, u, uLo, Vhat) {
   return out;
 }
 
+// --- Debye–Hückel: each model's first store at each node (its inputs the model's ζ in its order), cached
+export const DH_MARGIN = 1e-6;
+const dhCache = new WeakMap();
+function dhStores(model) {
+  if (!dhCache.has(model)) {
+    dhCache.set(model, model.layout.stores.filter((st) => st.law.name === 'statistics' && st.params[2] === KIND.debyeHuckel && st.params[1] === 0)
+      .map((st) => ({ st, M: st.params.subarray(2), zeta: new Float64Array(st.params[3]) })));
+  }
+  return dhCache.get(model);
+}
+function dhZeta(d, u, uLo, Vhat, acc) {
+  for (let q = 0; q < d.zeta.length; q++) d.zeta[q] = affine(d.st.inputs[q], u, uLo, Vhat, acc);
+  return d.zeta;
+}
+const where = (model, d) => `${d.st.record}: ${d.st.id} (x = ${model.spec.grid.x[d.st.box].toExponential(4)} m)`;
+function dhFold(model, u, uLo, Vhat) {
+  const acc = new Float64Array(2);
+  for (const d of dhStores(model)) {
+    const margin = dhMargin(d.M, dhZeta(d, u, uLo, Vhat, acc));
+    if (margin >= DH_MARGIN) continue;
+    const at = dhState(d.M, d.zeta);
+    if (!Number.isFinite(margin)) {
+      return `${where(model, d)} is past Debye–Hückel's fold: its levels have no composition on the law's dilute branch (the activity coefficients' convexity limit, where ∂c/∂ζ diverges; statistics.js). The extended law doesn't reach these levels: a smaller ionic strength, a larger distance of closest approach a, or ideal statistics`;
+    }
+    return `${where(model, d)} is at Debye–Hückel's fold: Δ/2κ = ${margin.toExponential(2)} (below ${DH_MARGIN}), its ionic strength ${(at.ionic / 1000).toPrecision(4)} M, where ∂c/∂ζ diverges and the dilute branch ends (statistics.js). A smaller ionic strength, a larger distance of closest approach a, or ideal statistics`;
+  }
+  return null;
+}
+
+export function overflowReason(model, u, uLo, Vhat, plain) {
+  return (dhStores(model).length && dhFold(model, u, uLo, Vhat)) || plain;
+}
+
+export const DEGENERATE = 0.25;
+const carrierCache = new WeakMap();
+function idealCarriers(model) {
+  if (!carrierCache.has(model)) {
+    const { species } = model.spec;
+    carrierCache.set(model, model.layout.stores.filter((st) => st.law.name === 'ideal' && st.of === 'species' && st.species >= 0 && (species[st.species].name === 'e-' || species[st.species].name === 'h+')));
+  }
+  return carrierCache.get(model);
+}
+
+export function cautions(model, u, uLo, Vhat) {
+  const out = [], acc = new Float64Array(2), worst = new Map(); // record → its worst node's
+  const { grid, regions, species } = model.spec, deg = new Map();
+  for (const st of idealCarriers(model)) {
+    const ratio = Math.exp(affine(st.inputs[0], u, uLo, Vhat, acc)); // (an ideal store: c/c_ref = e^ζ)
+    if (!(ratio > DEGENERATE)) continue;
+    const key = `${grid.nodeRegion[st.box]}:${st.species}`, prev = deg.get(key);
+    if (!prev || ratio > prev.ratio) deg.set(key, { st, ratio });
+  }
+  for (const { st, ratio } of deg.values()) {
+    const g = st.box, reg = regions[grid.nodeRegion[g]], name = species[st.species].name;
+    out.push({
+      kind: 'degenerate', record: st.record, node: g, x: grid.x[g], species: name, ratio, severity: ratio,
+      text: `${reg.name}: ${name} reaches ${ratio.toPrecision(3)} of its cRef (the band's effective density of states) at x = ${grid.x[g].toExponential(4)} m under Boltzmann statistics, past ${DEGENERATE}, where they no longer hold (at that level Boltzmann's concentration is ${(ratio / fermiHalf(Math.log(ratio))).toPrecision(3)} times Fermi–Dirac's): give the material Fermi–Dirac statistics for its ${name}, or ask whether this state is physical`,
+    });
+  }
+  for (const d of dhStores(model)) {
+    const at = dhState(d.M, dhZeta(d, u, uLo, Vhat, acc));
+    if (!Number.isFinite(at.kappa)) continue; // (past the fold: admissible's)
+    const over = Math.max(at.lnGamma, at.kappaA);
+    if (!(over > 1)) continue;
+    const prev = worst.get(d.st.record);
+    if (!prev || over > prev.over) worst.set(d.st.record, { d, at, over });
+  }
+  for (const { d, at } of worst.values()) {
+    out.push({
+      kind: 'debye-huckel', record: d.st.record, node: d.st.box, x: model.spec.grid.x[d.st.box], lnGamma: at.lnGamma, kappaA: at.kappaA, ionic: at.ionic, severity: Math.max(at.lnGamma, at.kappaA),
+      text: `${where(model, d)}: Debye–Hückel past its range at an ionic strength of ${(at.ionic / 1000).toPrecision(4)} M (the worst node of its model): |ln γ| up to ${at.lnGamma.toPrecision(3)} and κa ${at.kappaA.toPrecision(3)}, where the law asks both ≤ 1 (a first-order theory, its cloud outside a: conditions.js). The state solves the law, but the law no longer describes the solution`,
+    });
+  }
+  return out;
+}
+
 export function admissible(model, u, uLo, Vhat) {
+  const fold = dhStores(model).length ? dhFold(model, u, uLo, Vhat) : null;
+  if (fold) return fold;
   const layers = model.layers ?? [];
   if (!layers.length) return null;
   const acc = new Float64Array(2);
@@ -134,7 +255,10 @@ export function admissible(model, u, uLo, Vhat) {
     for (let k = 0; k < 200 && !(f(hi) > 0); k++) hi *= 2;
     for (let k = 0; k < 80; k++) { const mid = 0.5 * (lo + hi); if (f(mid) > 0) hi = mid; else lo = mid; }
     const lambda = at.debye;
-    return `face ${name}'s diffuse layer on its ${layer.side} side is not a stable store at this state: its edge half-cell is ${w.toExponential(3)} m, and at a diffuse drop of ${(s * model.VT * 1e3).toFixed(2)} mV (λ_D ${lambda.toExponential(3)} m) it needs more than ${hi.toExponential(3)} m (a0-face-design §2; a z:z salt's h/2 > λ_D(1 − sech(s/2))): give that face's edge cell at least ${(2 * hi).toExponential(3)} m (its edge's ions at ${(c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2).toPrecision(3)} mol/m³ of charge each way: a held current can thin them, the layers taking the bulk's ions)`;
+    // (a z:z salt's closed form beside the check's own width: the same number, two routes)
+    const zz = c.length === 2 && z[0] === -z[1] && Math.abs(c[0] - c[1]) <= 1e-12 * c[0] ? Math.abs(z[0]) : 0;
+    const form = zz ? `; for this ${zz}:${zz} salt λ_D(1 − sech(zs/2)) = ${(lambda * (1 - 1 / Math.cosh((zz * s) / 2))).toExponential(3)} m` : '; a z:z salt\'s h/2 > λ_D(1 − sech(zs/2))';
+    return `face ${name}'s diffuse layer on its ${layer.side} side is not a stable store at this state: its edge half-cell is ${w.toExponential(3)} m, and at a diffuse drop of ${(s * model.VT * 1e3).toFixed(2)} mV (λ_D ${lambda.toExponential(3)} m) it needs more than ${hi.toExponential(3)} m (a0-face-design §2${form}): give that face's edge cell at least ${(2 * hi).toExponential(3)} m (its edge's ions at ${(c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2).toPrecision(3)} mol/m³ of charge each way: a held current can thin them, the layers taking the bulk's ions)`;
   }
   return null;
 }

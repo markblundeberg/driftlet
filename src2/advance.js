@@ -1,4 +1,5 @@
-// advance(model, state, drive, options) integrates to t1 and returns {ok, state, diagnostics}
+// advance(model, state, drive, options) integrates to t1 and returns {ok, state, diagnostics,
+// warnings?} (warnings: what the model can't describe at its final state, conditions.js cautions)
 // or {ok: false, reason, diagnostics}. A null state is projected at t0, except where a terminal holds
 // a current: there a null state is the device at rest, the steady state (solve's) with every such
 // terminal open (I = 0) and the others at their drive at t0, and the current at t0 steps on as a
@@ -83,7 +84,7 @@
 // and can be passed back for BDF2 history. No state is returned on failure. A zero-length call
 // initializes and qualifies the state without advancing. Each interval owns its work arrays.
 import { told, namedError } from './names.js';
-import { admissible } from './conditions.js';
+import { admissible, overflowReason, cautions } from './conditions.js';
 import { ladders } from './ladders.js';
 import { addToState } from './kernels/state.js';
 import { sharedEntries } from './ties.js';
@@ -249,7 +250,7 @@ function advanceRun(model, state, drive = {}, options = {}) {
     evaluate(model, point.u, point.uLo, point.V, point.ws);
     const { ws } = point;
     if (!ws.F.every(Number.isFinite) || !ws.amount.every(Number.isFinite) ||
-      !ws.rate.every(Number.isFinite)) return 'overflows a rate or an amount';
+      !ws.rate.every(Number.isFinite)) return overflowReason(model, point.u, point.uLo, point.V, 'overflows a rate or an amount');
     const inadmissible = admissible(model, point.u, point.uLo, point.V); // (a diffuse layer's mesh condition: conditions.js)
     if (inadmissible) return inadmissible;
     for (let r = 0; r < L.n; r++) {
@@ -636,8 +637,9 @@ function advanceRun(model, state, drive = {}, options = {}) {
     for (let s = 0; s < w.length; s++) if (w[s]) addTerm(two, w[s], amounts[s], 0);
     return two[0] + two[1];
   });
+  const warnings = cautions(model, old.u, old.uLo, old.V); // (its final state's: conditions.js)
   return {
-    ok: true, diagnostics,
+    ok: true, diagnostics, ...(warnings.length && { warnings }),
     state: {
       modelKey: model.key, u: old.u, uLo: old.uLo, time, controls, driveSample: old.V, targets,
       atBreakpoint, status: accepted ? 'stepped' : state?.status ?? 'initial',
