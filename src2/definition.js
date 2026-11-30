@@ -948,9 +948,13 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
 // numbers, not where they came from. (A tolerance of 0.01 K, 1.x's.)
 function dataTemperature(mat, name, path, T, defaulted) {
   if (mat.T === undefined || Math.abs(mat.T - T) <= 0.01) return;
-  const own = Object.keys(mat.species ?? {}), semi = own.includes('e-') && own.includes('h+');
+  // (the data's own name, where the piece that made them stamps it (data: semiconductor()'s 'Si'), not
+  // the definition's key: materials.silicon from semiconductor('Si') suggested semiconductor('silicon',
+  // …), which throws, the groundwork review's finding 8)
+  const call = mat.data?.semiconductor === undefined ? null
+    : `semiconductor('${mat.data.semiconductor}', { T: ${T}${name === mat.data.semiconductor ? '' : `, material: '${name}'`} })`;
   need(false, `${path}: its data are for ${mat.T} K and the device is at ${T} K${defaulted ? ' (the default, as the definition gives no T)' : ''}: ` +
-    (semi ? `make the material at ${T} K (semiconductor('${name}', { T: ${T} }) applies its temperature laws to n_i, the gap and the mobilities)` : `give the material its data for ${T} K and T: ${T}`) +
+    (call ? `make the material at ${T} K (${call} applies its temperature laws to n_i, the gap and the mobilities)` : `give the material its data for ${T} K and T: ${T}`) +
     `, or give the device T: ${mat.T}`);
 }
 
@@ -1022,7 +1026,9 @@ export function normalize(def) {
       materials.push({ name, epsr: 0, present, D, mu0, cRef, conductor: { species: i, sigma: positive(mat.conductor.conductivity, `${path}.conductor.conductivity (S/m)`) }, ...(inserted && { inserted, phiFree: true }) });
       continue;
     }
-    fields(mat, path, ['epsr', 'species', 'T', 'mu0T', 'statistics', 'maxwellStefan'], ['conductor']);
+    fields(mat, path, ['epsr', 'species', 'T', 'mu0T', 'data', 'statistics', 'maxwellStefan'], ['conductor']);
+    // (where its data came from, as the piece that made them says: { semiconductor: 'Si' })
+    need(mat.data === undefined || (isObject(mat.data) && Object.values(mat.data).every((v) => typeof v === 'string')), `${path}.data: where the material's data came from, { semiconductor: 'Si' } as semiconductor() writes it`);
     // (the temperatures its data and its μ° are for: a material's T is refused at another device
     // T, dataTemperature below; mu0T is validated and not compared, as μ° at another T is a
     // model's choice that 1.x only warned about where a reaction read it)
