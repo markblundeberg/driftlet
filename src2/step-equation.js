@@ -131,7 +131,7 @@ function symbolicPart(model) {
     });
     continuityForm = stencilForm(list, source, copy);
   }
-  return { balance, terminalRows, clusters, gaussForm, continuityForm };
+  return { balance, terminalRows, clusters, gaussForm, continuityForm, cutTerminals: terminalCuts(model), rowShapes: new Map() };
 }
 // Each model's symbolic part, leased (stability.js's pencil cache, the same rule): the kept one when no
 // live equation holds it, else (a call nested inside another on the same model, a drive that steps
@@ -151,7 +151,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const L = model.layout, D = model.facts;
   const { n, nRows, stencils: S } = L;
   const lease = symbolicLease(model);
-  const { balance, terminalRows, clusters, gaussForm, continuityForm } = lease.symbolic;
+  const { balance, terminalRows, clusters, gaussForm, continuityForm, cutTerminals, rowShapes } = lease.symbolic;
   let active = gaussForm;
   const clusterOld = new Float64Array(clusters.length);
   const F = new Float64Array(n), scale = new Float64Array(n), sensitivity = new Float64Array(n);
@@ -303,17 +303,14 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   // resistance-driven terminal's row read at a cut (terminal-cuts.js), its residual the w-sum of the
   // step's rows: h times the net rates of the channels the sum leaves, and the weighted storage
   // changes (the cut side's stores, the terminal's supplies and its charge), compensated.
-  function rowEquation(ws, withIslands) {
-    const islands = withIslands ? islandsOf(L, ws, new Set(), 1e-8) : [];
-    const cuts = chooseCuts(model, cutTerminals, ws, n + islands.length);
-    if (!islands.length && !cuts.length) return null;
+  // (its structure, a function of the form, the islands and the cuts alone: the bordered plan and each
+  // border row's terms; a cut equation's is kept in the leased symbolic part, keyed by its form and cuts)
+  function rowShape(islands, cuts) {
     const { transform: islandT, pins: islandPins } = islandBorder(n, 0, islands), cutT = cutTransform(cuts);
     const transform = (sc) => islandT(cutT(sc));
     const lift = list => list.map(st => ({ ...st, scatter: transform(st.scatter) }));
-    const { src: srcJ, isCopy } = active, J = lift(active.list), M = lift(S.M), nb = islands.length + cuts.length;
+    const { src: srcJ } = active, J = lift(active.list), M = lift(S.M), nb = islands.length + cuts.length;
     const bordered = compileOperator({ sizes: L.sizes, border: L.border + nb, J, M, fixed: [...islandPins, ...cutPins(cuts)] });
-    const finalF = new Float64Array(bordered.size), finalScale = new Float64Array(bordered.size);
-    const finalSensitivity = new Float64Array(bordered.size);
     const terms = Array.from({ length: nb }, () => ({ channels: [], stores: [], J: [], M: [] }));
     const member = new Int32Array(n).fill(-1);
     islands.forEach(({ rows }, i) => { for (const r of rows) member[r] = i; });
@@ -342,6 +339,22 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     }
     collect(J, 'J', j => S.normJ[srcJ(j)]);
     collect(M, 'M', j => M[j].form.weights.reduce((sum, w) => sum + Math.abs(w), 0));
+    return { bordered, terms };
+  }
+  function rowEquation(ws, withIslands) {
+    const islands = withIslands ? islandsOf(L, ws, new Set(), 1e-8) : [];
+    const cuts = chooseCuts(model, cutTerminals, ws, n + islands.length);
+    if (!islands.length && !cuts.length) return null;
+    let shape;
+    if (withIslands) shape = rowShape(islands, cuts);
+    else {
+      const key = `${active === gaussForm ? 'gauss' : 'continuity'} ${cuts.map((cut) => `${cut.t}@${cut.at}`).join(';')}`;
+      shape = rowShapes.get(key);
+      if (!shape) rowShapes.set(key, (shape = rowShape(islands, cuts)));
+    }
+    const { bordered, terms } = shape, { src: srcJ, isCopy } = active;
+    const finalF = new Float64Array(bordered.size), finalScale = new Float64Array(bordered.size);
+    const finalSensitivity = new Float64Array(bordered.size);
     return {
       size: bordered.size, F: finalF, scale: finalScale, sensitivity: finalSensitivity,
       replaced: { rows: [...islands.map(({ pin }) => pin), ...cuts.map((cut) => cut.ts)], F, scale, sensitivity },
@@ -396,7 +409,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   // a stalled fixed step's retry: island rows (with the cuts), where there are islands
   const islandEquation = (ws) => (islandsOf(L, ws, new Set(), 1e-8).length ? rowEquation(ws, true) : null);
   // the step's rows where a terminal's row is read at a cut: made once, at the first step's state
-  const cutTerminals = terminalCuts(model);
+  // (the terminals' cut candidates are the model's: in the symbolic part)
   // (one per form of the step's J)
   const cutEqs = new Map();
   const cutEquation = (ws) => {
