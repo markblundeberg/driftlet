@@ -793,7 +793,11 @@ one of the two. `window.disks` gives each shift's
 `cutoffRadius` from the inverse map and `convergedRadius` from its converged Ritz prefix.
 A failed DC solve retries on a small positive shift to recover the window, including a
 possible pole at zero. The disk records `requestedShift` and `initialFailure` when this
-happens. `window.leadingCovered` requires the prefixes to span the real interval from DC
+happens. Each shift-invert solve is refined componentwise to 1e-11; one that stalls is refined
+once more against a per-row floor at its solution's scale, rtol·(|J| + |s|·|M|)·|x|∞ (a local law's
+row its own coefficients), since a row whose exact solution is 0 (a contact box's neutrality beside a
+blocked immobile species) can't pass on the dust elimination leaves in it: the cable fixture on 21
+nodes returned no modes at all for it (test2/cable.test.js). `window.leadingCovered` requires the prefixes to span the real interval from DC
 through the returned rates with no detected gap. A bounded search can still miss modes,
 even inside the disks. For a DC-only search across separated rate scales, omit `shifts`
 to recover the default multiscale search.
