@@ -994,16 +994,24 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     steps++;
     if (r.ok) { base = r; f = next; track(f, r.state); step = Math.min(0.5, step * 2); continue; }
     step /= 2;
-    if (step >= 1e-4 && steps - retryAt <= 200) continue;
+    // A Newton stall on plain rows at a state with islands goes to island rows at once: halving the
+    // step first only crawls (the open base's cold solve spent 980 of its 1033 factorizations there,
+    // 29 plain-row ramp steps between 53 and 55.4% of the drive, accepted ones at up to 151 iterations,
+    // before the island rows took the last 45% in 21)
+    const islandsHere = () => {
+      const { u, uLo, driveSample } = base.state;
+      const ws = evaluate(model, u, uLo, driveSample, workspace(model));
+      const laws = lawsOf(model, model.drive(first), stateFacts(model.layout, model.facts, ws).amounts, ws.amount);
+      return islandsOf(model.layout, ws, new Set(laws.map(law => law.row)), ISLAND_RATIO).length > 0;
+    };
+    const early = !firstRefusal && !r.diagnostics.identities && islandsHere();
+    if (!early && step >= 1e-4 && steps - retryAt <= 200) continue;
     if (firstRefusal) return firstRefusal;
     const refusal = { ...r, reason: `the drive ramp stalled at ${(100 * f).toFixed(2)}% of the way to the controls: ${r.reason}${foldHint(trail, model.terminals[ramped]?.name)}` };
     // The global identities already give a diagnosis for this state. Retry
     // only a failure to converge the Newton iteration on the ramp.
     if (r.diagnostics.identities) return refusal;
-    const { u, uLo, driveSample } = base.state;
-    const ws = evaluate(model, u, uLo, driveSample, workspace(model));
-    const laws = lawsOf(model, model.drive(first), stateFacts(model.layout, model.facts, ws).amounts, ws.amount);
-    if (!islandsOf(model.layout, ws, new Set(laws.map(law => law.row)), ISLAND_RATIO).length) return refusal;
+    if (!early && !islandsHere()) return refusal;
     firstRefusal = refusal;
     ladders.rampIsland++;
     retryAt = steps;
