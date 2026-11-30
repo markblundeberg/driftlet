@@ -260,7 +260,7 @@ test('ports: their spelling, and what is refused by name', () => {
   refuses(p({ area: 0 }), /ports\[0\]\.area \(m² of electrode per m³ of the window\) must be a positive number/);
   refuses(p({ capacitance: { C: 0.2 } }), /capacitance\.zeroCharge \(V − φ at zero charge, V\) must be a finite number/);
   refuses(p({ capacitance: undefined }), /ports\[0\]: it does nothing/);
-  refuses(p({ species: { 'Na+': 'equilibrium' } }), /ports\[0\]\.species: not in the 2\.0 slice/);
+  refuses(p({ species: { 'Na+': 'equilibrium' } }), /ports\[0\]\.species\.Na\+\.offset: give V_i − V \(V\); only the terminal species defaults/);
   const noTerminal = pore({ extra: [['Fe3+', 3, 10], ['Fe2+', 2, 10]], terminal: 'e-', reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1 }] });
   delete noTerminal.ports[0].terminal;
   refuses(noTerminal, /species 'e-' is not present in any material, nor a port's terminal/);

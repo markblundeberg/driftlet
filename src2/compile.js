@@ -83,6 +83,13 @@ export function compile(def, { records: rewrite, checkGauge = true, ties = envTi
 function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
   let recs = featureRecords(spec);
   if (rewrite) recs = rewrite(recs, spec);
+  // a closed solvent's level (a Maxwell–Stefan mixture's, features.js) is its closure's: a hold or an
+  // ideal link on it would set it twice (definition.js refuses the contact's and the face's by name)
+  const closed = new Set(recs.flatMap((rec) => (rec.closures ?? []).map((cl) => rec.channels.find((c) => c.slot === cl.slot)?.nu[0][0])));
+  for (const rec of recs) {
+    for (const h of rec.holds) if (closed.has(h.key)) throw new CompileError(`${rec.id}: holds ${h.key}, a stationary solvent's level, which its closure sets (maxwellStefan.closure): hold the solutes instead`);
+    for (const c of rec.channels) if (c.slot !== undefined && !c.law && !c.work && c.nu.some(([k]) => closed.has(k))) throw new CompileError(`${rec.id} › ${c.id}: an ideal link on ${c.nu.map(([k]) => k).join(', ')}, a stationary solvent's level, which its closure sets (maxwellStefan.closure): block the solvent there`);
+  }
   const { grid } = spec;
   let blockOrder = [];
   for (let r = 0; r < spec.regions.length; r++) {

@@ -162,7 +162,12 @@ export function lawsOf(model, drive, amounts, storeAmounts) {
     const terms = [];
     for (const st of L.stores) {
       if (st.row < 0 || st.row >= L.n) continue; // (a held box's store is its terminal's)
-      const weight = w[D.stretches.id[st.row]];
+      // (a state's row, a gate's fraction, is in no stretch: it conserves nothing. Read as w[−1],
+      // undefined, its weight made every law beside a port's gates NaN, "operator: nonfinite
+      // coefficient": the axon's A⁻, blocked, beside its membrane's gates)
+      const s = D.stretches.id[st.row];
+      if (s < 0) continue;
+      const weight = w[s];
       if (weight !== 0) terms.push({ store: st, weight });
     }
     // a terminal's charge, where a held current leaves it in a conserved amount: its plates, and its

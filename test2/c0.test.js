@@ -56,6 +56,43 @@ test('advance from a null state keeps each node\'s c0, and the cold start reache
   assert.ok(h.ok, h.reason);
 });
 
+test('at a held current too, advance from a null state starts at a c0 profile, each terminal whose V is an unknown at its rest V: a salt\'s cosine relaxes at D_salt·(π/L)²', () => {
+  // (Li⁺ X⁻, dilute, between two lithium electrodes, the left held at 0 V, the right at a held
+  // current. A null start at a held current is the device at rest (advance.js), which for a c0 profile
+  // was uniform at 1000, ok, the profile gone (the review's finding 2: a decay rate 65 times too fast
+  // read from a profile that was never there). Now the seeds are projected with the right terminal at
+  // its rest V. At I = 0 and ε = 0 the current is 0 everywhere, so Li⁺ and X⁻ move together and the
+  // walls pass neither: the salt diffuses at D_salt = 2D₊D₋/(D₊ + D₋) with no flux at either end, its
+  // cosine an eigenmode, Δc(t) = c(0) − c(L) = 1000·e^{−D_salt(π/L)²t}, second order in the grid: 8.4e-4
+  // then 2.1e-4 on 20 and 40 cells)
+  const L = 1e-4, Dp = 3e-10, Dm = 7e-10;
+  const li = { terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' };
+  const cell = (epsr, right, c0, cells) => ({ T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }],
+    materials: { el: { epsr, species: { 'Li+': { D: Dp, mu0: 0 }, 'X-': { D: Dm, mu0: 0 } } } }, regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': c0, 'X-': c0 } }],
+    contacts: { left: { V: 0, ...li }, right: { ...right, ...li } }, grid: { hmin: L / cells, hmax: L / cells } });
+  const cos = (x) => 1000 * (1 + 0.5 * Math.cos((Math.PI * x) / L)), salt = (sol, g) => 1000 * Math.exp((sol.mu['X-'][g] + 96485.33212 * sol.phi[g]) / RT);
+  // (and behind a resistance, whose terminal's V is an unknown too: at ε 78 its cold projection stalled)
+  for (const epsr of [0, 78]) for (const right of [{ I: 0 }, { I: 10 }, { V: 0.01, R: 10 }]) {
+    const m = compile(cell(epsr, right, cos, 10)), a = advance(m, null, {}, { t1: 1e-9 });
+    assert.ok(a.ok, `ε ${epsr}, ${JSON.stringify(right)}: ${a.reason}`);
+    assert.equal(a.diagnostics.start, 'seeds');
+    const sol = solution(m, a.state);
+    for (const g of [0, 5, 10]) assert.ok(Math.abs(salt(sol, g) / cos(sol.x[g]) - 1) < 1e-4, `ε ${epsr}, ${JSON.stringify(right)}, node ${g}: ${salt(sol, g)} vs ${cos(sol.x[g])}`);
+  }
+  const t = 1, want = 1000 * Math.exp(-((2 * Dp * Dm) / (Dp + Dm)) * (Math.PI / L) ** 2 * t);
+  const err = [20, 40].map((cells) => {
+    const m = compile(cell(0, { I: 0 }, cos, cells)), a = advance(m, null, {}, { t1: t, rtol: 1e-6 });
+    assert.ok(a.ok, a.reason);
+    const sol = solution(m, a.state);
+    return Math.abs((salt(sol, 0) - salt(sol, cells)) / want - 1);
+  });
+  assert.ok(err[1] < 3e-4 && err[0] / err[1] > 3.5, `Δc against 1000·e^{−D_salt(π/L)²t}: ${err}`);
+  // a uniform c0 (a number) is still the device at rest
+  const r = advance(compile(cell(0, { I: 10 }, 1000, 10)), null, {}, { t1: 1e-9 });
+  assert.ok(r.ok, r.reason);
+  assert.equal(r.diagnostics.start, 'rest');
+});
+
 test('c0: its spelling, and what is refused by name', () => {
   const refuses = (c0, pattern) => assert.throws(() => compile(sealed(c0)), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
   refuses({ x: [0, 1e-4], values: [1, -1] }, /c0\.X\.values\[1\] must be a concentration > 0/);

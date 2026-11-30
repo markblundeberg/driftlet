@@ -416,7 +416,7 @@ function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex)
   }
   const gates = gatesOf(idef.gates, `${path}.gates`);
   const moves = (mat, i) => mat.D[i] > 0;
-  const links = species.map((_, i) => (matL.present[i] && matR.present[i] && (moves(matL, i) || moves(matR, i)) ? 'equilibrium' : 'blocked'));
+  const links = species.map((_, i) => (matL.present[i] && matR.present[i] && (moves(matL, i) || moves(matR, i)) && !closedSolvent(matL, i) && !closedSolvent(matR, i) ? 'equilibrium' : 'blocked'));
   if (idef.species !== undefined) {
     need(isObject(idef.species), `${path}.species must map species names to links`);
     for (const [sname, raw] of Object.entries(idef.species)) {
@@ -426,6 +426,7 @@ function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex)
       need(['equilibrium', 'blocked', 'conductance', 'permeability'].includes(type), `${lpath}: a link is 'equilibrium', 'blocked', { type: 'conductance', G } or { type: 'permeability', P }`);
       if (type === 'blocked') { links[i] = 'blocked'; continue; }
       need(matL.present[i] && matR.present[i], `${lpath}: '${sname}' must be present on both sides`);
+      need(!closedSolvent(matL, i) && !closedSolvent(matR, i), `${lpath}: '${sname}' is a stationary solvent here, its concentration its closure's (maxwellStefan.closure): it crosses no face (block it)`);
       if (type === 'equilibrium') {
         need(typeof raw === 'string' || Object.keys(raw).length === 1, `${lpath}: an equilibrium link takes no parameters`);
         links[i] = 'equilibrium';
@@ -672,43 +673,69 @@ function driveOf(cdef, path) {
 
 // Internal ports (1.x's, Wave 2B; a0-face-design §6): an outside phase at the port's terminal
 // voltage, acting through a window [from, to] (m from its region's left end; the whole region by
-// default) of one region, per area of electrode: area (m²/m³) times each node's share of the window,
-// the overlap of its box with it (so the window holds a·(to − from) of electrode on any grid; a
-// window of no width is refused, a capacitance at a point being a face's). In it: a capacitance
-// { C (F/m²), zeroCharge (V − φ at zero charge, V) }, its plate on the port's side and the window's
-// charge balance the opposite; and reactions (Butler–Volmer, as at a conductor's face), their
-// participants the region's species at the node and the port's outside phase: its terminal
-// species at activity 1 and its level z·(V + offset) (1.x's carrier at the port's level; offset
-// 0 by default, a reference shift's to move). Each is a terminal with its own drive, named by
-// its name.
-function portsOf(def, regions, materials, species, speciesIndex, grid, contacts, geometry) {
-  const Acs = geometry.type !== 'planar' ? crossSection(geometry) : null;
+// default) of one region. Per volume, each node's share of the window is the overlap of its box with
+// it (so the window holds a·(to − from) of electrode, and (to − from) of exchange, on any grid; a
+// window of no width is refused, a capacitance or an exchange at a point being a face's). In it, any
+// of:
+// - species links (1.x's P1, P2): 'equilibrium' holds the species' level at each node inside the
+//   window (its x in [from, to]) at the outside's, its supply the held boxes' completed balances; a
+//   conductance { G } (S/m³; charged) or an exchange { k } (mol/(m³·s); neutral) passes
+//   G·RT/(z²F²)·(η_out − η) or k·(η_out − η) per volume, dissipative. The outside's level: z·(V +
+//   offset) for a charged species (offset 0 by default for the terminal species alone, the port's
+//   own offset), μ for a neutral one (J/mol), or from a bath's composition (below). A held level
+//   at a region's last node is held there, the face's tie carrying it on (1.x held it at the next
+//   region's first node instead, a workaround for its block solver: ties.js keeps such a tie a
+//   multiplier); two holds on one level (two ports, or a port and a contact, on nodes one
+//   equilibrium link ties) are refused, and a device end node whose contact holds the species is
+//   left to the contact;
+// - a capacitance { C (F/m²), zeroCharge (V − φ at zero charge, V) } per area of electrode (area,
+//   m²/m³), its plate on the port's side and the window's charge balance the opposite;
+// - gates (1.x's P6; with a capacitance): at each node, each gate a fraction with Hodgkin–Huxley
+//   kinetics in the voltage across the capacitance there, V_m = φ − (V − zeroCharge); a
+//   conductance link names the gates that scale it (G·Π x^p);
+// - a bath { c }: the outside's composition, each linked species' level there μ° + RT·ln(c/c_ref)
+//   (ideal statistics; its region ungraded for it), against the port's V as the outside's φ;
+// - reactions (Butler–Volmer, as at a conductor's face), their participants the region's species
+//   at the node, the port's outside phase (its terminal species at activity 1 and level
+//   z·(V + offset)), and the electrode's surface species;
+// - surface (1.x's P4; with reactions): species on the electrode's sites, Γ (capacity, mol/m² of
+//   electrode) shared, a Langmuir lattice: μ = μ° + RT·ln(θ/θ₀), θ₀ = 1 − Σθ; each a level per
+//   node storing Γ·θ per area of electrode. In a reaction's prefactor a surface species counts at
+//   its coverage, and the reaction holds m = max(Δ, 0) bare sites in its transition state (Δ the
+//   sites it fills going forward; m ≥ 1 with bare: true): forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ).
+// On a conductor (1.x's P7) a port is a wire: no window, its carrier's link alone, G per area (S/m²)
+// spread over the region's length. Each port is a terminal with its own drive, named by its name.
+function portsOf(def, regions, materials, species, speciesIndex, grid, contacts, geometry, faces, RT) {
+  const Acs = geometry.type !== 'planar' ? crossSection(geometry) : null, VT = RT / FARADAY;
   need(def.ports === undefined || Array.isArray(def.ports), 'ports must be an array');
   const names = new Set(['left', 'right']);
-  return (def.ports ?? []).map((pdef, k) => {
+  const ports = (def.ports ?? []).map((pdef, k) => {
     const path = `ports[${k}]`;
     need(isObject(pdef), `${path} must be an object`);
-    fields(pdef, path, ['name', 'region', 'from', 'to', 'V', 'I', 'R', 'terminal', 'offset', 'area', 'capacitance', 'reactions'], ['species', 'surface', 'gates', 'bath']);
+    fields(pdef, path, ['name', 'region', 'from', 'to', 'V', 'I', 'R', 'terminal', 'offset', 'area', 'capacitance', 'reactions', 'species', 'surface', 'gates', 'bath'], []);
     need(typeof pdef.name === 'string' && pdef.name.length > 0, `${path}.name must be a string (the port's terminal is named by it)`);
     need(!names.has(pdef.name), `${path}.name ${shown(pdef.name)} is already a terminal's (left and right are the contacts')`);
     names.add(pdef.name);
     const r = typeof pdef.region === 'number' ? pdef.region : regions.findIndex((reg) => reg.name === pdef.region);
     need(Number.isInteger(r) && r >= 0 && r < regions.length, `${path}.region: no region ${shown(pdef.region)} (a name or an index)`);
     const reg = regions[r], mat = materials[reg.material];
-    need(!mat.conductor || mat.inserted, `${path}.region: '${reg.name}' is a conductor: a port on a conductor (a wire) is planned`);
+    // a conductor (not a host): a wire to the whole of it
+    const wire = Boolean(mat.conductor) && !mat.inserted;
+    need(!wire || (pdef.from === undefined && pdef.to === undefined), `${path}: '${reg.name}' is a conductor, and a port on a conductor is a wire to the whole of it: give no window (from, to)`);
     const from = pdef.from === undefined ? 0 : finite(pdef.from, `${path}.from (m from the region's left end)`);
     const to = pdef.to === undefined ? reg.length : finite(pdef.to, `${path}.to (m from the region's left end)`);
     need(from >= 0 && to <= reg.length * (1 + 1e-12), `${path}: the window [${from}, ${to}] must lie in '${reg.name}', [0, ${reg.length}]`);
-    need(to > from, `${path}: the window has no width (from ${from}, to ${to}): a port holds a·(to − from) of electrode, and at a point that's a face's (a capacitive face or contact)`);
-    const area = positive(pdef.area, `${path}.area (m² of electrode per m³ of the window)`);
+    need(to > from, `${path}: the window has no width (from ${from}, to ${to}): a port holds a·(to − from) of electrode and (to − from) of exchange, and at a point that's a face's (a capacitive face or contact)`);
     // each node's share of the window: its box's overlap with it (m per m² of cross-section; with a
-    // geometry its volume, ∫A dx over the overlap: by length, 1.x's sphere window held 1.5% too much)
-    const x0 = grid.x[grid.regionStart[r]], nodes = [];
+    // geometry its volume, ∫A dx over the overlap: by length, 1.x's sphere window held 1.5% too much);
+    // and the nodes inside it, x in [from, to], which a held level holds
+    const x0 = grid.x[grid.regionStart[r]], nodes = [], inside = [], tol = 1e-12 * reg.length;
     for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
       const lo = g === grid.regionStart[r] ? grid.x[g] : (grid.x[g - 1] + grid.x[g]) / 2;
       const hi = g === grid.regionEnd[r] ? grid.x[g] : (grid.x[g] + grid.x[g + 1]) / 2;
       const a = Math.max(lo, x0 + from), b = Math.min(hi, x0 + to), w = b - a;
       if (w > 0) nodes.push({ g, w: Acs ? Acs.integral(a, b) : w });
+      if (grid.x[g] >= x0 + from - tol && grid.x[g] <= x0 + to + tol) inside.push(g);
     }
     const { drive, V, I, R } = driveOf(pdef, path);
     let terminal = null;
@@ -716,7 +743,6 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       need(speciesIndex.has(pdef.terminal), `${path}.terminal: unknown species ${shown(pdef.terminal)}`);
       terminal = speciesIndex.get(pdef.terminal);
       need(species[terminal].z !== 0, `${path}.terminal: '${pdef.terminal}' is neutral; name a charged one`);
-      need(!mat.present[terminal], `${path}.terminal: '${pdef.terminal}' is in '${reg.name}' too, so a reaction's '${pdef.terminal}' would be two species; the port's terminal is its outside phase's (an electrode's carrier)`);
     }
     need(pdef.offset === undefined || terminal !== null, `${path}.offset: the terminal species' level is z·(V + offset); give the terminal`);
     const offset = pdef.offset === undefined ? 0 : finite(pdef.offset, `${path}.offset (V_terminal − V, V)`);
@@ -725,34 +751,183 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       const cp = `${path}.capacitance`;
       need(isObject(pdef.capacitance), `${cp} must be { C, zeroCharge }`);
       fields(pdef.capacitance, cp, ['C', 'zeroCharge']);
-      need(!mat.phiFree, `${cp}: '${reg.name}' has no φ for a capacitance to hold against`);
+      need(!mat.phiFree && !mat.conductor, `${cp}: '${reg.name}' has no φ for a capacitance to hold against`);
       capacitance = { C: positive(pdef.capacitance.C, `${cp}.C (F/m²)`), zeroCharge: finite(pdef.capacitance.zeroCharge, `${cp}.zeroCharge (V − φ at zero charge, V)`) };
+    }
+    // gates: they follow the voltage across the port's capacitance (a membrane's)
+    const gates = gatesOf(pdef.gates, `${path}.gates`);
+    need(gates.length === 0 || capacitance, `${path}.gates: a gate follows the voltage across the port's capacitance (a membrane's), V_m = φ − (V − zeroCharge): give the port one`);
+    // a bath: the outside's composition, each linked species' level there μ° + RT·ln(c/c_ref), the
+    // port's V the outside's φ
+    let bath = null;
+    if (pdef.bath !== undefined) {
+      const bp = `${path}.bath`;
+      need(isObject(pdef.bath) && isObject(pdef.bath.c), `${bp} must be { c: { species: concentration (mol/m³) } }`);
+      fields(pdef.bath, bp, ['c']);
+      need(!mat.conductor, `${bp}: '${reg.name}' is a conductor, which has no μ° or c_ref for a composition outside to set its carrier's level by; link its carrier (an offset from the port's V)`);
+      bath = new Map();
+      for (const [sname, c] of Object.entries(pdef.bath.c)) {
+        need(speciesIndex.has(sname), `${bp}.c.${sname}: unknown species '${sname}'`);
+        const i = speciesIndex.get(sname);
+        need(mat.present[i], `${bp}.c.${sname}: '${sname}' is absent from '${reg.name}', so its level outside means nothing here`);
+        bath.set(i, positive(c, `${bp}.c.${sname} (mol/m³; a trace, not 0, for a species the bath barely holds)`));
+      }
+    }
+    const bathLevel = (i, lpath) => {
+      const c = bath?.get(i);
+      if (c === undefined) return undefined;
+      need(!(mat.modelOf?.[i] >= 0), `${lpath}: '${species[i].name}' has non-ideal statistics in '${reg.name}', and a bath's level through them is planned; give the link its level (an offset, or mu)`);
+      need(!reg.grade?.[i]?.mu0 && !reg.grade?.[i]?.cRef, `${lpath}: '${reg.name}' grades '${species[i].name}'s mu0 or cRef, so a composition outside gives no one level across the window; give the link its level (an offset, or mu)`);
+      return mat.mu0[i] + RT * Math.log(c / mat.cRef[i]); // μ̄ − zFφ outside, J/mol
+    };
+    // species links
+    need(pdef.species === undefined || isObject(pdef.species), `${path}.species must map species names to links ('equilibrium', { type: 'conductance', G }, { type: 'exchange', k })`);
+    need(pdef.species === undefined || !mat.inserted, `${path}.species: a link into an insertion host is planned (its species meet a port through a reaction)`);
+    const links = species.map(() => null);
+    for (const [sname, raw] of Object.entries(pdef.species ?? {})) {
+      const lpath = `${path}.species.${sname}`;
+      need(speciesIndex.has(sname), `${lpath}: unknown species '${sname}'`);
+      const i = speciesIndex.get(sname), z = species[i].z;
+      const link = typeof raw === 'string' ? { type: raw } : raw;
+      need(isObject(link) && ['blocked', 'equilibrium', 'conductance', 'exchange'].includes(link.type), `${lpath}: a link is 'equilibrium', 'blocked', { type: 'conductance', G } or { type: 'exchange', k }`);
+      fields(link, lpath, { blocked: ['type'], equilibrium: ['type', 'offset', 'mu'], conductance: ['type', 'G', 'offset', 'gates'], exchange: ['type', 'k', 'mu'] }[link.type]);
+      if (link.type === 'blocked') continue;
+      need(mat.present[i], `${lpath}: '${sname}' is absent from '${reg.name}'`);
+      if (wire) need(i === mat.conductor.species, `${lpath}: a wire passes only its conductor's carrier, '${species[mat.conductor.species].name}'`);
+      const fromBath = link.mu === undefined && link.offset === undefined ? bathLevel(i, lpath) : undefined;
+      const out = { type: link.type };
+      if (z === 0) {
+        need(link.type !== 'conductance', `${lpath}: a neutral species exchanges by { type: 'exchange', k, mu } (a conductance carries charge)`);
+        need(link.offset === undefined, `${lpath}.offset: a neutral species' level outside is its μ, not an offset from a voltage`);
+        out.mu = finite(link.mu ?? fromBath, `${lpath}.mu (the outside's μ, J/mol${bath ? `; or give '${sname}' in the bath` : ''})`);
+      } else {
+        need(link.type !== 'exchange', `${lpath}: a charged species passes by { type: 'conductance', G } (an exchange is a neutral species')`);
+        need(link.mu === undefined, `${lpath}.mu: a charged species' level outside is an offset from the port's voltage, not a μ`);
+        const o = link.offset ?? (fromBath !== undefined ? fromBath / (z * FARADAY) : !bath && i === terminal ? offset : undefined);
+        need(o !== undefined, bath ? `${lpath}: give '${sname}' in the bath (or an offset, V_i − V)` : `${lpath}.offset: give V_i − V (V); only the terminal species defaults (to the port's offset)`);
+        out.offset = finite(o, `${lpath}.offset (V_i − V, V)`);
+      }
+      // (on a wire, G is per area, S/m², a resistance R·A to the port as G = 1/(R·A), spread over its length)
+      if (link.type === 'conductance') out.G = wire ? positive(link.G, `${lpath}.G (S/m² on a conductor)`) / reg.length : positive(link.G, `${lpath}.G (S/m³)`);
+      if (link.type === 'exchange') out.k = positive(link.k, `${lpath}.k (mol/(m³·s))`);
+      out.gates = [];
+      if (link.gates !== undefined) {
+        need(isObject(link.gates) && Object.keys(link.gates).length > 0, `${lpath}.gates must map the port's gate names to exponents`);
+        out.gates = Object.entries(link.gates).map(([gname, p]) => {
+          need(gates.some((x) => x.name === gname), `${lpath}.gates.${gname}: the port has no gate '${gname}' (it has ${gates.map((x) => x.name).join(', ') || 'none'})`);
+          need(Number.isInteger(p) && p >= 1, `${lpath}.gates.${gname}: an exponent is a positive integer, got ${shown(p)}`);
+          return { gate: gates.findIndex((x) => x.name === gname), power: p };
+        });
+      }
+      if (link.type === 'equilibrium') {
+        // the nodes it holds: inside the window, but a device end node whose contact holds the species
+        out.held = inside.filter((g) => !((g === 0 && contacts.left.links[i].type !== 'blocked') || (g === grid.nNodes - 1 && contacts.right.links[i].type !== 'blocked')));
+        need(out.held.length > 0, `${lpath}: the window [${from}, ${to}] holds no grid node for its level${inside.length ? ' but a device end node, which its contact holds' : ''}; widen it or refine the grid`);
+      }
+      links[i] = out;
+    }
+    const used = new Set(links.flatMap((l) => (l ? l.gates.map((g) => g.gate) : [])));
+    gates.forEach((g, q) => need(used.has(q), `${path}.gates.${g.name}: no link names it`));
+    // the electrode's surface: species on its sites, one capacity Γ, a Langmuir lattice
+    let surface = [];
+    if (pdef.surface !== undefined) {
+      const sp = `${path}.surface`;
+      need(isObject(pdef.surface) && Object.keys(pdef.surface).length > 0, `${sp} must map surface species to { mu0, capacity, theta0 }`);
+      surface = Object.entries(pdef.surface).map(([sname, d]) => {
+        const at = `${sp}.${sname}`;
+        need(!speciesIndex.has(sname), `${at}: '${sname}' is a species of the device; a surface species is the electrode's own, with its own name`);
+        need(isObject(d), `${at} must be { mu0, capacity, theta0 }`);
+        fields(d, at, ['mu0', 'capacity', 'theta0']);
+        const theta0 = d.theta0 === undefined ? 1e-6 : positive(d.theta0, `${at}.theta0 (its starting coverage)`);
+        return { name: sname, mu0: finite(d.mu0, `${at}.mu0 (J/mol)`), capacity: positive(d.capacity, `${at}.capacity (mol of sites per m² of electrode)`), theta0 };
+      });
+      need(new Set(surface.map((s) => s.capacity)).size === 1, `${sp}: its species share the electrode's sites, so give them one capacity`);
+      need(surface.reduce((t, s) => t + s.theta0, 0) < 1, `${sp}: the starting coverages (theta0) must sum to less than 1`);
     }
     need(pdef.reactions === undefined || Array.isArray(pdef.reactions), `${path}.reactions must be an array`);
     const reactions = (pdef.reactions ?? []).map((rdef, q) => {
       const rp = `${path}.reactions[${q}]`;
       need(isObject(rdef), `${rp} must be an object`);
-      fields(rdef, rp, ['equation', 'nu', 'k0', 'alpha'], ['fixed', 'bare', 'lambda']);
+      fields(rdef, rp, ['equation', 'nu', 'k0', 'alpha', 'bare'], ['fixed', 'lambda']);
       const terms = stoichiometry(rdef, rp), where = rdef.equation === undefined ? `${rp}.nu` : `${rp}.equation`;
       need(new Set(terms.map((t) => t.name)).size === terms.length, `${where}: a participant appears twice; give the net reaction`);
       const nu = terms.map((t) => {
-        need(speciesIndex.has(t.name), `${where}: '${t.name}' is not a species (fixed participants are planned)`);
+        const s = surface.findIndex((x) => x.name === t.name);
+        if (s >= 0) return { s, nu: t.nu, at: 'surface' };
+        need(speciesIndex.has(t.name), `${where}: '${t.name}' is neither a species nor the port's surface species (fixed participants are planned)`);
         const i = speciesIndex.get(t.name), at = mat.present[i] ? 'node' : i === terminal ? 'outside' : null;
         need(at, `${where}: '${t.name}' is neither in '${reg.name}' nor the port's terminal (its outside phase holds its terminal species alone)`);
         return { i, nu: t.nu, at };
       });
-      need(nu.reduce((c, t) => c + t.nu * species[t.i].z, 0) === 0, `${where}: charge doesn't balance`);
+      need(nu.reduce((c, t) => c + (t.at === 'surface' ? 0 : t.nu * species[t.i].z), 0) === 0, `${where}: charge doesn't balance (surface species carry none)`);
       need(nu.some((t) => t.at === 'outside'), `${where}: nothing crosses from the port's outside phase (its terminal species takes no part): a bulk reaction's, not a port's`);
       const k0 = positive(rdef.k0, `${rp}.k0 (mol/(m²·s) of electrode)`), alpha = rdef.alpha === undefined ? 0.5 : finite(rdef.alpha, `${rp}.alpha`);
       need(alpha >= 0 && alpha <= 1, `${rp}.alpha must be in [0, 1], got ${alpha}`);
-      return { k0, alpha, nu };
+      need(rdef.bare === undefined || typeof rdef.bare === 'boolean', `${rp}.bare must be true or false`);
+      need(!rdef.bare || surface.length, `${rp}.bare: a reaction needs bare sites only on an electrode with a surface (give the port its surface species)`);
+      // Δ, the sites it fills going forward
+      const delta = nu.reduce((t, x) => t + (x.at === 'surface' ? x.nu : 0), 0);
+      // (m: the bare sites its transition state holds; features.js writes them as θ₀^(m − αΔ) on a
+      // prefactor at the coverages)
+      return { k0, alpha, nu, bare: surface.length ? Math.max(delta, rdef.bare ? 1 : 0) : 0, delta };
     });
-    need(reactions.length === 0 || terminal !== null, `${path}: its reactions cross from its outside phase, so give its terminal (the species whose level its V is)`);
-    need(reactions.length === 0 || mat.epsr === 0 || mat.phiFree, `${path}.reactions: '${reg.name}' has ε > 0: an electrode spread through a window takes its double layers below the grid, in a strictly neutral (ε = 0) region (or a φ-free host)`);
-    need(capacitance || reactions.length, `${path}: it does nothing (give a capacitance or reactions)`);
-    need(drive === 'V' || reactions.length || capacitance, `${path}: driven by ${drive}, but nothing passes it`);
-    return { name: pdef.name, region: r, from, to, area, nodes, drive, V, I, R, terminal, offset, capacitance, reactions };
+    surface.forEach((s, q) => need(reactions.some((rx) => rx.nu.some((t) => t.at === 'surface' && t.s === q)), `${path}.surface.${s.name}: no reaction of the port makes or uses it`));
+    need(surface.length === 0 || reactions.length, `${path}.surface: only an electrode (a port with reactions) has a surface`);
+    if (reactions.length) {
+      need(!wire, `${path}.reactions: '${reg.name}' is a conductor, and a port on it is a wire: reactions belong on a face, or on a port in the solution`);
+      need(terminal !== null, `${path}: its reactions cross from its outside phase, so give its terminal (the species whose level its V is)`);
+      need(!mat.present[terminal], `${path}.terminal: '${species[terminal].name}' is in '${reg.name}' too, so a reaction's '${species[terminal].name}' would be two species; the port's terminal is its outside phase's (an electrode's carrier)`);
+      need(mat.epsr === 0 || mat.phiFree, `${path}.reactions: '${reg.name}' has ε > 0: an electrode spread through a window takes its double layers below the grid, in a strictly neutral (ε = 0) region (or a φ-free host)`);
+    }
+    const electrode = Boolean(capacitance || reactions.length), linked = links.some(Boolean);
+    need(electrode || linked, `${path}: it does nothing (give a capacitance, reactions or species links)`);
+    let area = null;
+    if (electrode) area = positive(pdef.area, `${path}.area (m² of electrode per m³ of the window)`);
+    else need(pdef.area === undefined, `${path}.area: only an electrode (a port with a capacitance or reactions) has an area`);
+    // one that exchanges only neutral species passes no current, so its voltage means nothing
+    const passes = electrode || links.some((l, i) => l && species[i].z !== 0);
+    for (const f of ['I', 'R', 'terminal']) need(passes || pdef[f] === undefined, `${path}.${f}: this port passes no current (it exchanges only neutral species), so it has no voltage: give it no ${f === 'terminal' ? 'terminal' : 'drive'}`);
+    need(passes || V === 0, `${path}.V: this port passes no current (it exchanges only neutral species), so it has no voltage: give it none`);
+    return { name: pdef.name, region: r, from, to, area, nodes, drive, V, I, R, terminal, offset, capacitance, reactions, links, gates, surface, bath: Boolean(bath), passes, wire };
   });
+  // each surface species its own index past the device's species (a level of its own, conserved
+  // with its reactions by facts.js as a species is, read by no species' name)
+  let next = species.length;
+  for (const p of ports) for (const sf of p.surface) sf.index = next++;
+  // A level is held at one value: the nodes one equilibrium link ties (across pinned and
+  // capacitive faces) hold one level, so two holds on them (two ports', or a port's and a
+  // contact's) are refused, whichever holds it. A port holding a node of such a tie holds every
+  // node it ties (its level there is the same, by the link), and the link between two nodes it
+  // holds is idle: whatever crosses it stays in the port's held boxes, whose completed balances
+  // sum to the port's supply either way. (1.x held a region's last node at the next region's
+  // first instead, a workaround for its block solver. Held at one end, the face's tie stays a
+  // multiplier on a held level, whose jump the step's projection refuses: measured, Newton
+  // exceeded at the window's φ̂ on a voltage step, ports-rest/x/face2.mjs.)
+  species.forEach((sp, i) => {
+    const up = Int32Array.from({ length: grid.nNodes }, (_, g) => g);
+    const root = (g) => { while (up[g] !== g) g = up[g]; return g; };
+    faces.forEach((fc, f) => { if (fc.links?.[i] === 'equilibrium') up[root(grid.regionStart[f + 1])] = root(grid.regionEnd[f]); });
+    const holder = new Map();
+    for (const [side, g] of [['left', 0], ['right', grid.nNodes - 1]]) if (contacts[side].links[i].type !== 'blocked') holder.set(root(g), { what: `the ${side} contact`, g });
+    ports.forEach((p, k) => {
+      const l = p.links[i];
+      if (!l?.held) return;
+      for (const g of l.held) {
+        const h = holder.get(root(g));
+        need(!h || h.what === `ports[${k}]`, `ports[${k}].species.${sp.name}: ${h?.what} holds '${sp.name}'s level ${h?.g === g ? 'at the same node' : `at x = ${grid.x[h?.g]?.toExponential(3)} m, which an equilibrium link ties to its node at x = ${grid.x[g].toExponential(3)} m`}: a level is held at one value, so hold it in one, move the window, or link it otherwise`);
+        holder.set(root(g), { what: `ports[${k}]`, g });
+      }
+      // every node its held nodes tie, and the links between them idle
+      const roots = new Set(l.held.map(root));
+      l.held = Array.from({ length: grid.nNodes }, (_, g) => g).filter((g) => roots.has(root(g)));
+      faces.forEach((fc, f) => {
+        if (fc.links?.[i] !== 'equilibrium' || !roots.has(root(grid.regionEnd[f]))) return;
+        fc.links[i] = 'blocked';
+        (fc.idle ??= []).push({ species: i, port: p.name });
+      });
+    });
+  });
+  return ports;
 }
 
 // A material that says what temperature its data are for (T: semiconductor() stamps it) is
@@ -964,6 +1139,22 @@ export function normalize(def) {
       need(typeof v === 'number' && Number.isFinite(v) && v > 0, `regions[${r}].c0.${species[i].name}: ${shown(v)} at x = ${grid.x[g]} m is no concentration (> 0, mol/m³)`);
     }
   }));
+  // a stationary solvent's c0 is its closure's: positive at every node where every solute's is given,
+  // and, given too, the closure's to 1e-9 (a frozen c_S is never silent)
+  regions.forEach((reg, r) => {
+    const ms = materials[reg.material].ms;
+    if (!ms?.closure) return;
+    const { list, solvent, closure: { volumes } } = ms, sname = species[solvent].name, vS = volumes[list.indexOf(solvent)];
+    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
+      let rest = 1, size = 0, all = true;
+      list.forEach((k, q) => { if (k === solvent) return; const c = c0At(reg, k, grid.x[g]); all &&= Number.isFinite(c); rest -= volumes[q] * c; size += Math.abs(volumes[q] * c); });
+      const own = c0At(reg, solvent, grid.x[g]);
+      need(all || !Number.isFinite(own), `regions[${r}].c0.${sname}: '${sname}' is a stationary solvent, its concentration its closure's; give every solute's c0 (or none of the solvent's)`);
+      if (!all) continue;
+      need(rest > 0, `regions[${r}].c0: at x = ${grid.x[g]} m the solutes fill the closure's volume (Σ v̄_i c_i = ${(1 - rest).toPrecision(4)} ≥ 1 without the solvent '${sname}')`);
+      need(!Number.isFinite(own) || Math.abs(own * vS - rest) <= 1e-9 * (size + own * vS), `regions[${r}].c0.${sname}: ${own} at x = ${grid.x[g]} m, where its closure gives ${rest / vS} (maxwellStefan.closure: a stationary solvent's concentration is the closure's; leave its c0 out)`);
+    }
+  });
   // (zero only at an end, as at a sphere's centre: nothing passes there)
   const inside = (x) => x > 0 && x < grid.length;
   need(grid.area.every((a, g) => a > 0 || g === 0 || g === grid.nNodes - 1) && (geometry.type !== 'profile' || geometry.values.every((a, k) => a > 0 || !inside(geometry.x[k]))),
@@ -989,7 +1180,10 @@ export function normalize(def) {
       continue;
     }
     fields(idef, path, ['phi', 'dipole', 'step', 'species', 'planes', 'gaps'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface', 'zeroCharge', 'inner']);
-    need(!neutralSide(matL) && !neutralSide(matR), `${path}: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge: give it a capacitive φ law with a diffuse layer ({ phi: { type: 'capacitive', C }, diffuse: { epsr } }); a neutral (Donnan) face is planned (2B)`);
+    // (between two φ-free sides, ε = 0 and neutral species alone, two gases, there is no charge to
+    // hold and no φ to tie: the face is its links alone, features.js face)
+    const phiFree = !!(matL.phiFree && matR.phiFree);
+    need(phiFree || (!neutralSide(matL) && !neutralSide(matR)), `${path}: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face doesn't hold, and ε = 0 has no field to put it in a layer): give it a capacitive φ law with a diffuse layer ({ phi: { type: 'capacitive', C }, diffuse: { epsr } }); a neutral (Donnan) face is planned (2B). (Between two sides of neutral species alone at ε = 0 it is a face of links)`);
     const phi = idef.phi === undefined ? 'pinned' : idef.phi;
     need(phi === 'pinned' || (isObject(phi) && phi.type === 'pinned' && Object.keys(phi).length === 1),
       `${path}.phi: only 'pinned' is in the 2.0 slice`);
@@ -997,7 +1191,8 @@ export function normalize(def) {
     need(given.length <= 1, given.includes('gaps')
       ? `${path}: dipole and step are a one-plane face's spelling of its gaps' dipole; with gaps given, the dipole is on a gap`
       : `${path}: give exactly one alignment, got ${given.join(' and ')}`);
-    need(given.length === 1 || regions[f].material === regions[f + 1].material,
+    need(!phiFree || given.length === 0, `${path}: neither side has a φ (ε = 0 and neutral species alone), so there is nothing to align: give no ${given.join(', ')}`);
+    need(given.length === 1 || regions[f].material === regions[f + 1].material || phiFree,
       `${path}: an interface between different materials needs an alignment ({ dipole }, { step: { species, value } } or gaps with their dipoles); there is no default`);
     // the dipole that dipole or step gives a one-plane face (on its left gap)
     let dipole = 0;
@@ -1014,7 +1209,7 @@ export function normalize(def) {
     }
     const { planes, gaps } = faceStack(idef, path, dipole);
     const moves = (mat, i) => mat.D[i] > 0;
-    const links = species.map((_, i) => (matL.present[i] && matR.present[i] && (moves(matL, i) || moves(matR, i)) ? 'equilibrium' : 'blocked'));
+    const links = species.map((_, i) => (matL.present[i] && matR.present[i] && (moves(matL, i) || moves(matR, i)) && !closedSolvent(matL, i) && !closedSolvent(matR, i) ? 'equilibrium' : 'blocked'));
     if (idef.species !== undefined) {
       need(isObject(idef.species), `${path}.species must map species names to links`);
       for (const [sname, raw] of Object.entries(idef.species)) {
@@ -1024,6 +1219,7 @@ export function normalize(def) {
         need(type === 'equilibrium' || type === 'blocked', `${lpath}: only 'equilibrium' and 'blocked' are in the 2.0 slice`);
         const i = speciesIndex.get(sname);
         if (type === 'equilibrium') need(matL.present[i] && matR.present[i], `${lpath}: '${sname}' must be present on both sides`);
+        need(type === 'blocked' || (!closedSolvent(matL, i) && !closedSolvent(matR, i)), `${lpath}: '${sname}' is a stationary solvent here, its concentration its closure's (maxwellStefan.closure): it crosses no face (block it)`);
         links[i] = type;
       }
     }
@@ -1069,6 +1265,7 @@ export function normalize(def) {
         fields(link, lpath, link.type === 'equilibrium' ? ['type', 'offset', 'mu'] : ['type']);
         if (link.type === 'blocked') continue;
         need(mat.present[i], `${lpath}: '${sname}' is absent from the end material '${mat.name}', so it can only be blocked`);
+        need(!closedSolvent(mat, i), `${lpath}: '${sname}' is '${mat.name}''s stationary solvent, its concentration its closure's (maxwellStefan.closure): a contact holds the solutes (at a fixed total, x_S = 1 − Σx_i follows), so block it`);
         if (species[i].z === 0) {
           need(link.offset === undefined, `${lpath}.offset: a neutral species is held at its μ, not by an offset`);
           links[i] = { type: 'equilibrium', mu: finite(link.mu, `${lpath}.mu (a neutral species is held at its μ̄, J/mol)`) };
@@ -1090,7 +1287,10 @@ export function normalize(def) {
       need(cdef.zeroCharge === undefined, `${path}.zeroCharge: a conductor's contact has no φ law to align`);
       // (a host's end a contact connects nothing at, its insulated end, is no terminal of current;
       // a wire's must hold its carrier)
-      need((mat.inserted && !connected) || links.some((l, i) => l.type !== 'blocked' && i === mat.conductor.species), `${path}.species: a conductor's contact holds its carrier, '${species[mat.conductor.species].name}', in equilibrium`);
+      // (nor a metal's a port wires: a floating electrode, tied through its wire, ports[k] on it)
+      const r = side === 'left' ? 0 : regions.length - 1;
+      const wired = Array.isArray(def.ports) && def.ports.some((p) => p?.region === r || p?.region === reg.name);
+      need(((mat.inserted || wired) && !connected) || links.some((l, i) => l.type !== 'blocked' && i === mat.conductor.species), `${path}.species: a conductor's contact holds its carrier, '${species[mat.conductor.species].name}', in equilibrium${wired ? ' (or nothing: its port wires it)' : ''}`);
       contacts[side] = { side, drive, V, I, R, terminal, links, phi: { type: 'none' } };
       continue;
     }
@@ -1149,8 +1349,9 @@ export function normalize(def) {
     const mat = materials[reg.material], blocked = species.map((_, i) => i).filter((i) => mat.present[i] && mat.D[i] > 0 && contacts[side].links[i].type === 'blocked');
     need(!blocked.length, `regions[${r}].velocity: the flow carries ${blocked.map((i) => `'${species[i].name}'`).join(', ')} into the ${side} contact, which blocks ${blocked.length > 1 ? 'them' : 'it'}: in 1D the liquid has nowhere to go, and what it carries piles up at the wall. Hold ${blocked.length > 1 ? 'them' : 'it'} there (an outlet), or end the flow at a face`);
   }
-  const ports = portsOf(def, regions, materials, species, speciesIndex, grid, contacts, geometry);
-  need([contacts.left, contacts.right, ...ports].some((t) => t.drive !== 'I'), ports.length
+  const ports = portsOf(def, regions, materials, species, speciesIndex, grid, contacts, geometry, faces, RT);
+  // (a port that passes no current, exchanging only neutral species, sets no level)
+  need([contacts.left, contacts.right, ...ports.filter((p) => p.passes)].some((t) => t.drive !== 'I'), ports.length
     ? 'contacts and ports: every terminal is driven by a current, so nothing sets the device\'s level: hold one at a voltage (V, or V behind R)'
     : 'contacts: both terminals are driven by a current, so nothing sets the device\'s level: hold one at a voltage (V, or V behind R)');
 
@@ -1222,7 +1423,8 @@ export function normalize(def) {
 // material, at a rate the light sets alone (r ≠ 0 at A = 0: a 'driven' channel, its work the light's,
 // named). Each entry { name, material, makes, from, to, toward } and either Beer–Lambert's { flux,
 // alpha }, a photon flux Φ (mol/(m²·s)) entering at from heading toward +x (or at to heading −x,
-// toward: '-x') and absorbed at G(x) = Φα·e^{−α·depth} (mol/(m³·s)) until it leaves [from, to], or a
+// toward: '-x') and absorbed at G(x) = Φα·e^{−α·depth} (mol/(m³·s)) in its material until it leaves
+// [from, to], depth the path through its material alone (every other region transparent to it), or a
 // uniform { rate } (mol/(m³·s)) over [from, to] (a thin film lit evenly). from and to are the device's
 // x (default its ends); makes what one absorbed photon makes, 'e- + h+' (the default where both are
 // species) or { species: ν > 0 }, its charge balanced. Through a cross-section Φ is per area at the face
@@ -1295,9 +1497,19 @@ function lightOf(def, species, speciesIndex, materials, materialIndex, grid, geo
 // part. Each one's D (in place of its own, refused beside this) is its Đ with the solvent, or, in the
 // mass frame, with the species it moves against least, for what reads a species' mobility: the
 // solvent in its own frame doesn't move (D 0).
+//
+// closure (required in the solvent's frame): what the solvent's concentration is, since a stationary
+// solvent has no balance to find it by. Either { total: c_T } (mol/m³), a fixed total concentration,
+// c_S = c_T − Σ c_i (an ideal gas at uniform T and p: Stefan's tube), or { volumes: { species: v̄ } }
+// (m³/mol, every species of the mixture, the solvent's > 0), a fixed volume, Σ v̄_i c_i = 1 (a liquid;
+// a solute of v̄ 0 takes no room, so with every solute at 0 the solvent stays at 1/v̄_S). Each node's
+// solvent is then supplied from outside as the closure needs (features.js: a driven channel, the
+// flow the stationary frame leaves out), never conserved; a level held for the solvent is refused.
+const closedSolvent = (mat, i) => !!mat.ms?.closure && mat.ms.solvent === i;
+
 function maxwellStefanOf(raw, path, { present, species, speciesIndex, D }) {
-  need(isObject(raw), `${path} must be { frame, solvent, D, M }`);
-  fields(raw, path, ['frame', 'solvent', 'D', 'M']);
+  need(isObject(raw), `${path} must be { frame, solvent, closure, D, M }`);
+  fields(raw, path, ['frame', 'solvent', 'closure', 'D', 'M']);
   const list = species.map((_, i) => i).filter((i) => present[i]);
   need(list.length >= 2, `${path}: a mixture of at least two species`);
   const frame = raw.frame === undefined ? 'solvent' : raw.frame;
@@ -1330,11 +1542,31 @@ function maxwellStefanOf(raw, path, { present, species, speciesIndex, D }) {
     for (const [k, i] of list.entries()) w[k] = positive(raw.M[species[i].name], `${path}.M.${species[i].name} (kg/mol)`);
     for (const nm of Object.keys(raw.M)) need(speciesIndex.has(nm) && at.has(speciesIndex.get(nm)), `${path}.M.${nm}: not one of the mixture's species`);
   } else need(raw.M === undefined, `${path}.M: only the mass frame takes molar masses`);
+  // the solvent's closure: a volume per species (a fixed total is every v̄ = 1/c_T)
+  let closure = null;
+  if (frame === 'solvent') {
+    const forms = `closure: { total: c_T } (mol/m³: an ideal gas at uniform T and p, c_S = c_T − Σ c_i) or { volumes: { ${list.map((i) => species[i].name).join(', ')} } } (m³/mol, partial molar volumes: a liquid, Σ v̄_i c_i = 1)`;
+    need(isObject(raw.closure), `${path}.closure: the stationary solvent's concentration follows a closure, which must be given: ${forms}`);
+    need(Object.keys(raw.closure).length === 1 && (raw.closure.total !== undefined || raw.closure.volumes !== undefined), `${path}.closure: one of ${forms}`);
+    const v = new Float64Array(m);
+    if (raw.closure.total !== undefined) v.fill(1 / positive(raw.closure.total, `${path}.closure.total (c_T, mol/m³)`));
+    else {
+      const vols = raw.closure.volumes;
+      need(isObject(vols), `${path}.closure.volumes must map each of the mixture's species to its partial molar volume (m³/mol)`);
+      for (const nm of Object.keys(vols)) need(speciesIndex.has(nm) && at.has(speciesIndex.get(nm)), `${path}.closure.volumes.${nm}: not one of the mixture's species (${list.map((i) => species[i].name).join(', ')})`);
+      for (const [k, i] of list.entries()) {
+        const vp = `${path}.closure.volumes.${species[i].name}`;
+        need(vols[species[i].name] !== undefined, `${vp}: every species of the mixture takes a partial molar volume (m³/mol; 0 for a solute that takes no room)`);
+        v[k] = i === solvent ? positive(vols[species[i].name], `${vp} (the solvent's, m³/mol)`) : finite(vols[species[i].name], `${vp} (m³/mol)`);
+      }
+    }
+    closure = { volumes: v, total: raw.closure.total ?? null };
+  } else need(raw.closure === undefined, `${path}.closure: the mass frame has no stationary solvent to close`);
   list.forEach((i, k) => {
     if (i === solvent) { D[i] = 0; return; }
     D[i] = solvent >= 0 ? Dm[k * m + at.get(solvent)] : Math.max(...list.filter((j) => j !== i).map((j) => Dm[k * m + at.get(j)]));
   });
-  return { frame, solvent, list, D: Dm, w };
+  return { frame, solvent, list, D: Dm, w, closure };
 }
 
 // The device's cross-section A(x), 1.26's spelling: planar (the default, A = 1 m², so currents read

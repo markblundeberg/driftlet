@@ -13,6 +13,8 @@
 //      plate's point of zero charge;
 //   3. levels a reaction fixes: a species channel with one participant left unknown takes it at
 //      zero affinity (its compiled affinity, a held participant at its hold's level);
+//   3b. a lattice's sites (a port's surface): its species' levels from their seeds together, where
+//      no level knows them yet;
 //   4. closed stretches: first a site's two states (two closed one-store stretches that every
 //      species channel touching either joins only to the other, a trap's empty and filled
 //      states), their seeds' total shared where those channels' net rate vanishes at the levels
@@ -20,7 +22,10 @@
 //      (the level its amount fixes; a floating conductor's face charges seed 0, an uncharged
 //      electrode), or, missing a seed, a refusal naming the store;
 //   5. states (a gate's fraction): its modulating channel's zero at the levels above, within its
-//      bounds (a gate at α/(α + β) of the starting membrane voltage).
+//      bounds (a gate at α/(α + β) of the starting membrane voltage);
+//   6. a closed solvent (layout's closures, a Maxwell–Stefan mixture's): its amount the one its
+//      closure's row leaves at the other stores' amounts above, its level by its law's inverse
+//      (passed over by tiers 3 and 4: what it holds is its closure's, never a seed's).
 // With { seeds: true } (a start advance projects onto its seeds), after tier 2 each seeded neutral
 // store's level is the one its seed fixes, by its law's inverse, in place of tier 1's.
 // Flux and displacement slots start at zero; a held level is no slot (its value is the drive's). The policy (the tiers' order, interpolation, the
@@ -258,6 +263,34 @@ export function coldStart(model, Vhat, { seeds = false } = {}) {
     }
   }
 
+  // (6. below: a closed solvent's level is its closure's, so no seed sets it)
+  const closures = L.closures ?? [];
+  for (const cl of closures) known[cl.solvent] = 1;
+  // 3b. a lattice's sites shared by species no level knows yet (a port's surface, features.js): each
+  // species' level from the seeds together, ζ_a = ln(c_a/(c_max − Σc)) + ln(c_max/c_ref,a), each store's
+  // amount its seed (one store alone can't say its level: its amount reads its partners' too)
+  {
+    const groups = new Map();
+    for (const st of stores) if (st.statistic && st.law.name === 'statistics' && st.params[2] === 3 && st.row >= 0 && st.row < n) {
+      if (!groups.has(st.statistic)) groups.set(st.statistic, []);
+      groups.get(st.statistic).push(st);
+    }
+    for (const group of groups.values()) {
+      const p = group[0].params, measure = p[0], cMax = p[4];
+      if (group.length !== p[3] || group.some((st) => known[st.row] || !(st.seed > 0))) continue;
+      const free = cMax - group.reduce((t, st) => t + st.seed / measure, 0);
+      if (!(free > 0)) continue;
+      for (const st of group) {
+        const a = st.params[1], zeta = Math.log(st.seed / measure / free) + Math.log(cMax / p[5 + a]);
+        const f = st.inputs[0].form, j = Array.from(f.slots).indexOf(st.row);
+        if (j < 0) continue;
+        u[st.row] = 0;
+        const rest = affine(st.inputs[0], u, uLo, Vhat, acc);
+        for (const m of D.stretches.lists[D.stretches.id[st.row]]) { u[m] = (zeta - rest) / f.weights[j]; uLo[m] = 0; known[m] = 1; }
+      }
+    }
+  }
+
   // 4. closed stretches: one flat level holding the seeds' total, which is the stretch's amount
   const seeded = new Float64Array(D.stretches.lists.length).fill(NaN);
   sites(model, u, uLo, Vhat, known, seeded, X, slope);
@@ -300,6 +333,18 @@ export function coldStart(model, Vhat, { seeds = false } = {}) {
     const rLo = rate(lo), rHi = rate(hi);
     u[s] = rLo - rHi > 0 ? Math.min(hi, Math.max(lo, lo + ((hi - lo) * rLo) / (rLo - rHi))) : 0.5 * (lo + hi);
     known[s] = 1;
+  }
+  // 6. a closed solvent: the amount its closure leaves, Σ w·n + constant = 0 over its box
+  for (const cl of closures) {
+    const own = cl.stores.find(({ store }) => store.row === cl.solvent);
+    let rest = cl.constant;
+    for (const { store, w } of cl.stores) if (store !== own.store) rest += w * storeAmount(store);
+    const amount = -rest / own.w, st = own.store, f = st.inputs[0].form, j = Array.from(f.slots).indexOf(st.row);
+    if (!(amount > 0)) throw new StartError(`${st.record}: the solutes at node ${L.node[st.row]} fill its closure's volume (the solvent's amount there would be ${amount.toPrecision(3)}): a starting composition the closure can't hold`);
+    u[st.row] = 0;
+    const others = affine(st.inputs[0], u, uLo, Vhat, acc);
+    u[st.row] = (st.law.inverse(st.params, amount) - others) / f.weights[j];
+    uLo[st.row] = 0;
   }
   // a start beyond a double's range is a device the slice can't represent: say which store
   for (const st of stores) {

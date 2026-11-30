@@ -6,7 +6,12 @@
 // terminal open (I = 0) and the others at their drive at t0, and the current at t0 steps on as a
 // jump from it (diagnostics.start: 'rest'; a refused rest is advance's refusal). A cold start's
 // composition can't drain through a held current: a diode held at 1 µA/m² started forward-biased
-// by its built-in 0.735 V and took ~10 s to forget it (the drives' cold review, finding 2). A
+// by its built-in 0.735 V and took ~10 s to forget it (the drives' cold review, finding 2). But where
+// a region's c0 is a profile (a table or a function of x), a prepared composition, the null state is
+// its seeds, projected as at a held voltage, each terminal whose V is an unknown (a held current's,
+// a source's behind R) pinned at its V at rest (diagnostics.start: 'seeds'): at rest the profile
+// was gone, ok (the MS review's finding 2), and from the cold guess's V a plate's charge relaxed
+// at the Debye time (a salt cell at ε 78 neither projected nor stepped). A
 // supplied state keeps
 // its physical charge and controls at t0. A drive sample is {V: {name: volts}, I: {name: A/m²}}
 // as each terminal's definition takes it (model.driveSample); drive(time, side) samples it
@@ -261,9 +266,14 @@ function advanceRun(model, state, drive = {}, options = {}) {
   // (a record time within a few ulps of a breakpoint is that breakpoint: 600 × 0.01 s and a sweep's
   // turn at 12/2 s differ in the last bit, and the sliver step between them underflowed)
   if (recorded) for (let k = 0; k < recorded.length; k++) for (const e of edges) if (Math.abs(recorded[k] - e) <= 64 * Number.EPSILON * Math.abs(e)) recorded[k] = e;
-  // a null start where a terminal holds a current: the device at rest, those terminals open
+  // a null start where a terminal holds a current: the device at rest, those terminals open; but
+  // where a region's c0 is a profile (a table or a function of x: a prepared composition), the null
+  // state is its seeds, projected as at a held voltage, with each terminal whose V is an unknown (a
+  // held current's, a source's behind R) pinned at its V at rest (diagnostics.start: 'seeds')
   const kinds = model.drive().terminalKinds ?? [];
-  if (!state && kinds.includes('I')) {
+  const prepared = model.spec.regions.some((reg) => (reg.c0Profile ?? []).some(Boolean));
+  let pins = null;
+  if (!state && (kinds.includes('I') || (prepared && kinds.includes('R')))) {
     let c0;
     try {
       c0 = typeof drive === 'function' ? drive(t0, 'right') : drive;
@@ -272,9 +282,17 @@ function advanceRun(model, state, drive = {}, options = {}) {
     }
     const open = { ...c0, I: { ...(c0?.I ?? {}), ...Object.fromEntries(model.terminals.filter((_, k) => kinds[k] === 'I').map((t) => [t.name, 0])) } };
     const rest = solve(model, null, open);
-    if (!rest.ok) return fail(`a null start at a held current is the device at rest (that terminal open, I = 0), and its steady solve refused: ${rest.reason}`);
-    state = { ...rest.state, time: t0 };
-    diagnostics.start = 'rest';
+    if (!rest.ok) return fail(`a null start ${prepared ? 'from a c0 profile pins each terminal driven by a current or through a resistance at its V at rest' : 'at a held current is the device at rest'} (a held current's terminal open, I = 0), and its steady solve refused: ${rest.reason}`);
+    if (prepared) {
+      // (the cold guess's own charge on its plate instead relaxed at the Debye time: on a salt cell at
+      // ε 78 neither the projection nor the first steps converged, at a held current or behind R; at
+      // rest the prepared profile was gone, the review's finding 2)
+      pins = new Map(Array.from(model.layout.terminalSlot).flatMap((ts, t) => (ts >= 0 ? [[t, rest.state.u[ts] + rest.state.uLo[ts]]] : [])));
+      diagnostics.start = 'seeds';
+    } else {
+      state = { ...rest.state, time: t0 };
+      diagnostics.start = 'rest';
+    }
   }
   const sampleDrive = (V, time, side) => setDrive(V, typeof drive === 'function' ? drive(time, side) : drive);
   // each sample of the drive: a held voltage's V̂, a source's behind its resistance, a held current's
@@ -314,7 +332,7 @@ function advanceRun(model, state, drive = {}, options = {}) {
     sampleDrive(nextV, t0, 'right');
     if (!state) {
       old.V.set(nextV);
-      const reason = projectStart(model, old, project);
+      const reason = projectStart(model, old, project, undefined, undefined, pins);
       // (from the cold guess it is a solve of its own, no continuation in it: a plate at −1 V on a
       // slab, its depletion to set, exceeded 24 iterations, past −1 V it stalls; steady's policy
       // takes it, and advance continues from its state)

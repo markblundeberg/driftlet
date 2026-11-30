@@ -34,10 +34,18 @@
 // put the extended law's accuracy near 0.1 M and the limiting law's near 1e-3 M, from memory; a 1:1
 // salt at a = 4 Å in water reaches κa = 1 at 0.58 M, and the limiting law |ln γ| = 1 at 0.72 M.)
 // cautions reports each model's worst node past either, never refuses.
+// And a third: the isotherm is planar. On a curved face (a cross-section A(x), definition.js
+// geometry) the layer's own capacitance at small drops is ε(κ + A'/2A) (Debye–Hückel about a sphere,
+// ε(κ + 1/r); a cylinder's ε(κ + 1/2r), from memory), the planar ε·κ missing its first-order term,
+// so the layer's charge is off by its share of the series capacitance times curvature = λ_D·|A'|/2A
+// (λ_D/r on a sphere): −0.065% at r = 1 µm and −5.9% at 10 nm for 100 mol/m³ NaCl beside a 2 F/m²
+// gap (the MS review's finding 3, against that closed form; where two like layers face each other
+// the first-order terms cancel to (λ_D/r)²). Refused past curvature 1e-2 (1% at most) by name.
 //
 // admissible(model, u, uLo, Vhat) → null, or the reason (a string): each layer (model.layers, from
 // the records) at the state, its ζ and s read from its own stores' inputs; and Debye–Hückel's fold.
-// layerReach(model, u, uLo, Vhat) → each layer's { face, name, side, debye (m), span (d, m), reach }.
+// layerReach(model, u, uLo, Vhat) → each layer's { face, name, side, debye (m), span (d, m), reach,
+// curvature }.
 // overflowReason(model, u, uLo, Vhat, plain) → the fold's reason where a Debye–Hückel model is past
 // it at the state, else plain (a driver's own words for an overflow).
 // And under Boltzmann (ideal) statistics, electrons or holes (species named e- and h+, data.js's, as
@@ -64,6 +72,7 @@
 import { affine, evaluate, workspace } from './assemble.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { FARADAY, EPS0 } from './constants.js';
+import { crossSection } from './grid.js';
 import { dhMargin, dhState, KIND } from './statistics.js';
 import { fermiHalf } from './fermi.js';
 import { named, nodeWords } from './names.js';
@@ -142,7 +151,18 @@ function storage(layer, c, z, s, units) {
   };
 }
 
-export const REACH = 1e-2;
+export const REACH = 1e-2, CURVATURE = 1e-2;
+
+// |A'|/2A at a layer's face (1/r on a sphere, 1/2r on a cylinder; a profile's over the layer's own
+// λ_D on its side), 0 planar
+function bend(model, layer, debye) {
+  const { geometry, grid } = model.spec;
+  if (!geometry || geometry.type === 'planar') return 0;
+  const x = grid.x[layer.edge];
+  if (geometry.type === 'spherical' || geometry.type === 'cylindrical') return (geometry.type === 'spherical' ? 1 : 0.5) / (geometry.r0 + x);
+  const A = crossSection(geometry), toward = layer.side === 'left' ? -1 : 1, a0 = A.at(x), a1 = A.at(x + toward * debye);
+  return a0 > 0 && a1 > 0 ? Math.abs(Math.log(a1 / a0)) / (2 * debye) : Infinity;
+}
 
 // a layer at the state: its composition and drop, from its own stores' inputs (ζ_i input 0, s input
 // 1, c_i = c_ref,i e^{ζ_i}), its bulk Debye length and the bulk it has (d)
@@ -155,14 +175,14 @@ function layerAt(model, layer, u, uLo, Vhat, acc) {
   const ionic = c.reduce((x, v, j) => x + z[j] * z[j] * v, 0), debye = Math.sqrt((layer.epsr * EPS0 * model.RT) / (FARADAY * FARADAY * ionic));
   const r = grid.nodeRegion[layer.edge], shared = model.layers.filter((q) => grid.nodeRegion[q.edge] === r).length;
   const span = (grid.x[grid.regionEnd[r]] - grid.x[grid.regionStart[r]]) / shared;
-  return { c, z, s, debye, span, reach: 2 * Math.exp((-2 * span) / debye) };
+  return { c, z, s, debye, span, reach: 2 * Math.exp((-2 * span) / debye), curvature: debye * bend(model, layer, debye) };
 }
 
 export function layerReach(model, u, uLo, Vhat) {
   const acc = new Float64Array(2), out = [];
   for (const layer of model.layers ?? []) {
     const at = layerAt(model, layer, u, uLo, Vhat, acc);
-    if (at) out.push({ face: layer.face, name: model.spec.faces[layer.face].name, side: layer.side, debye: at.debye, span: at.span, reach: at.reach });
+    if (at) out.push({ face: layer.face, name: model.spec.faces[layer.face].name, side: layer.side, debye: at.debye, span: at.span, reach: at.reach, curvature: at.curvature });
   }
   return out;
 }
@@ -299,6 +319,9 @@ export function admissible(model, u, uLo, Vhat) {
     if (!(at.reach <= REACH)) {
       const ionic = c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2;
       return `face ${name}'s diffuse layer on its ${layer.side} side reaches across its bulk: λ_D ${at.debye.toExponential(3)} m (its edge's ions at ${ionic.toPrecision(3)} mol/m³ of charge each way) against ${at.span.toExponential(3)} m of bulk to its region's end or the midplane with the next layer, and the analytic layer is semi-infinite: its charge off by about 2e^{−2d/λ_D} = ${at.reach.toPrecision(3)} (past ${REACH}). A longer region, more salt, or the layer resolved (an electrolyte of ε > 0); a held current can bring this on, the layers taking the bulk's ions`;
+    }
+    if (!(at.curvature <= CURVATURE)) {
+      return `face ${name}'s diffuse layer on its ${layer.side} side is curved: λ_D ${at.debye.toExponential(3)} m against the face's radius of curvature ${(at.debye / at.curvature).toExponential(3)} m (|A'|/2A = 1/r on a sphere), λ_D/r = ${at.curvature.toPrecision(3)}, past ${CURVATURE}: the analytic layer is the planar isotherm, its charge off by up to λ_D/r (its share of the series capacitance times it). Resolve the layer (an electrolyte of ε > 0 to the face), or more salt`;
     }
     const units = diffuseUnits(layer.epsr * EPS0, model.RT, FARADAY), w = model.spec.grid.vol[layer.edge] / model.spec.grid.area[layer.edge]; // (the edge half-cell's length: its box over the face's cross-section)
     const f = storage(layer, c, z, s, units);

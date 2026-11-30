@@ -20,6 +20,12 @@
 // participant is read undrawn (κ = 0): an error in its plane activity of |N·K/(D·c)| ≤ 2λ_D·N/(D·c),
 // of the order of the layer's own thickness, which the analytic layer leaves out (its bulk resistor
 // spans the cell, ~3λ_D/L in Y: test2/electrode-diffuse.test.js).
+// Under Maxwell–Stefan (stefan.js) D_i is the participant's Đ with the solvent (definition.js
+// maxwellStefanOf): the draw is the dilute limit of the mixture's transport across the layer, as the
+// layer's isotherm is dilute Poisson–Boltzmann, exact as c_S → ∞ (a Fe³⁺/Fe²⁺ cell against Nernst–
+// Planck: 5e-15 at c_S = 1e8; test2/stefan.test.js), off at first order in the solutes' fraction and
+// in their mutual friction (−1.4e-4 of the current at −0.2 V with 1.6 mol/m³ of ions in 30 of
+// solvent and ion–ion Đ 1e-9, bulk and layer together; the MS review's finding 7, run).
 // Exact past the trace limit: no. A participant concentrated enough to shape the layer is drawn as if
 // it didn't (its draw moves the layer's charge too), and past the limiting current a repelled one's
 // plane runs out (d → 0: r → the layer's transport limit D·c/K).

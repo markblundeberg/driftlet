@@ -440,7 +440,8 @@ function profile(model, ws, x, low) {
   normalization(slots, lo, 1 / amplitude, sum);
   for (let r = 0; r < L.n; r++) {
     const node = L.node[r], kind = L.kind[r];
-    const out = kind === 'phi' ? phi : kind === 'level' ? mu[species[L.species[r]].name] : null;
+    // (a port's surface species, an index past the device's, has no profile here)
+    const out = kind === 'phi' ? phi : kind === 'level' && L.species[r] < species.length ? mu[species[L.species[r]].name] : null;
     if (!out) continue;
     const unit = kind === 'phi' ? model.VT : model.RT;
     out.re[node] = unit * (slots.re[r] + lo.re[r]); out.im[node] = unit * (slots.im[r] + lo.im[r]);
@@ -452,7 +453,8 @@ function profile(model, ws, x, low) {
     out.re[rb.node] = out.im[rb.node] = 0;
   }
   for (const store of L.stores) {
-    if (store.row < 0 || store.of !== 'species') continue; // (a state's store, a gate's, profiles no species)
+    // (a state's store, a gate's, profiles no species; nor does a port's surface species, past the device's)
+    if (store.row < 0 || store.of !== 'species' || !(store.species < species.length)) continue;
     const out = c[species[store.species].name];
     for (const part of ['re', 'im']) {
       sum[0] = sum[1] = 0;
