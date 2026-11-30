@@ -196,14 +196,35 @@ test('explicit traps: immobile states and two capture reactions recombine at the
     near(solution(m, s.state).terminals.left.current, solution(ml, sl.state).terminals.left.current, tol, `N_t ${Nt}, ${Va} V: traps vs the law`);
     assert.deepEqual(P.secondLaw(m), []);
   }
-  // A limit, written down: from the cold start, steady can't reach the traps' state below ~0.6 V
-  // once N_t ≳ 1e14 cm⁻³ (Newton's first step can't be damped into descent at the junction's
-  // first n-side node; 1.26 solves these). advance gets there, and steady certifies from it.
+});
+
+test('explicit traps from the cold start at N_t up to the doping: each node\'s traps shared where their captures balance, the state advance reaches', () => {
+  // Before, steady refused from the cold start at N_t ≥ 1e11 cm⁻³ below 0.4–0.6 V, and at every
+  // bias at 1e16 (21 of 25 cases at 1e12–1e16 × −0.5…0.6 V): at the junction's first n-side node,
+  // whose φ̂ is the shared tie's, each trap state kept its n bulk's seed, the capture 18.5 RT from
+  // zero affinity, and Newton's first correction moved the empty state's level by 5e6 RT. The start
+  // now shares each node's traps where their two captures' net rate vanishes (start.js, a site's
+  // two states). Truth by another route: advance from rest, and steady from where it stops.
+  const NA = fx.perCm3(1e16), ND = fx.perCm3(1e16), tauN = 1e-8, tauP = 1e-8, stepTol = 1e-8;
+  const law = (Va) => ({ ...fx.diode({ NA, ND, Va }), bulkReactions: [rx.srh({ tauN, tauP })] });
+  const distance = (m, a, b) => { let d = 0; for (let k = 0; k < m.layout.n; k++) if (m.layout.kind[k] === 'phi' || m.layout.kind[k] === 'level') d = Math.max(d, Math.abs((a.u[k] - b.u[k]) + (a.uLo[k] - b.uLo[k]))); return d; };
   const Nt = fx.perCm3(1e14), m = compile(trapped(fx.diode({ NA, ND, Va: 0.2 }), { Nt, tauN, tauP, doping: [-NA, ND] }));
-  assert.equal(solve(m, null).ok, false, 'the limit still holds: when it lifts, drop the advance below');
+  const c = solve(m, null);
+  assert.ok(c.ok, c.reason);
+  assert.equal(c.state.errorBound, 2 * stepTol);
   const a = advance(m, null, { V: { left: 0.2 } }, { t1: 1e-3 }), s = solve(m, a.state);
   assert.ok(s.ok, s.reason);
-  near(solution(m, s.state).terminals.left.current, solution(compile(law(0.2)), solve(compile(law(0.2)), null).state).terminals.left.current, 3e-2, 'N_t 1e14 at 0.2 V, from advance');
+  assert.ok(distance(m, c.state, s.state) <= 2 * 2 * stepTol, `${distance(m, c.state, s.state)} RT from advance's`);
+  near(solution(m, c.state).terminals.left.current, solution(compile(law(0.2)), solve(compile(law(0.2)), null).state).terminals.left.current, 3e-2, 'N_t 1e14 at 0.2 V');
+  // N_t at the doping, at rest: every capture at zero affinity, every level of a carrier flat, no current
+  const m16 = compile(trapped(fx.diode({ NA, ND, Va: 0 }), { Nt: fx.perCm3(1e16), tauN, tauP, doping: [-NA, ND] })), r = solve(m16, null);
+  assert.ok(r.ok, r.reason);
+  const sol = solution(m16, r.state), RT = GAS_CONSTANT * 300;
+  for (let k = 0; k < m16.spec.grid.nNodes; k++) {
+    assert.ok(Math.abs(sol.mu['X-'][k] - sol.mu.X0[k] - sol.mu['e-'][k]) <= 1e-7 * RT, `node ${k}: e- + X0 = X- at zero affinity`);
+    assert.ok(Math.abs(sol.mu['e-'][k]) <= 1e-7 * RT && Math.abs(sol.mu['h+'][k]) <= 1e-7 * RT, `node ${k}: the carriers' levels flat`);
+  }
+  assert.ok(Math.abs(sol.terminals.left.current) < 1e-9, `${sol.terminals.left.current} A/m² at rest`);
 });
 
 test('the probes: duals, both gauges and the second law on SRH, Auger and radiative together; a backwards SRH is caught', () => {
