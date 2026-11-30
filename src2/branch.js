@@ -142,6 +142,7 @@
 // per sample (about five).
 import { told, namedError } from './names.js';
 import { optionsProblem } from './options.js';
+import { atCall } from './carry.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
 import { evaluate, workspace } from './assemble.js';
@@ -204,7 +205,10 @@ export function arclengthCertificate({ identities, fixedReason, tauP, tauRef, fo
 // (its refusals, warnings and throws in the definition's names: names.js)
 export function branch(model, state, options) {
   try {
-    return told(model?.spec, branchRun(model, state, options));
+    // (the state's own drive variant: a terminal's kind travels with its state, carry.js)
+    const at = atCall(model, state, {}, null);
+    if (at.reason) return told(model?.spec, refuse(at.reason));
+    return told(at.model?.spec, branchRun(at.model, at.state, options));
   } catch (error) {
     throw namedError(model?.spec, error);
   }

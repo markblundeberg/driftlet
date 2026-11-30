@@ -1,0 +1,678 @@
+// A state onto another device: set() as three verbs (the Stage 3 API draft, §2.6; D3, D8, D9).
+//
+// CONTRACT
+//
+// regrid(model, grid) → a new model, the same definition on a new grid. grid holds the device's grid
+// options (hmin, hmax, ratio, minCells, hLeft, hRight), which replace the definition's grid whole, and
+// regions: { name: options }, each replacing that region's own grid whole. Device options given, every
+// region's own grid is dropped but those named in regions (regrid({ hmin }) on regions that each had
+// their own grid would otherwise change nothing, unsaid); regions alone, the others keep theirs.
+// Anything else is refused by name.
+//
+// edit(model, patch) → a new model with a hardware change. patch is { 'a/b/c': value }, paths by name
+// and separated by '/' (D8): an array of regions or ports is entered by an element's name, a face by
+// its key 'A|B' (interfaces given as an array or keyed), a contact by its side, a material, species
+// list or other object by its key (species by name). Each value replaces what is at its path whole;
+// undefined removes it. Refused by name: a path through nothing ("no region 'x'"), the grid (a
+// regrid's job: regrid(model, grid)), a terminal's drive (V, I or R of a contact or port: a control of
+// the call), and a region's c0 (a carried state keeps its own composition; a new c0 is a cold start's:
+// compile the edited definition and solve it from null).
+//
+// carry(model, state, { from }?) → { ok, state, warnings, carried } or { ok: false, reason, warnings }:
+// the state of another device (from, or found among the devices model was made from by regrid, edit
+// or a drive variant) mapped onto model. A state of model itself comes back as it is. The rules:
+//   1. Every unknown of model is matched by what it means, never by its index: a node's (φ̂, a
+//      species' level, a port's gate, surface level or coverage) by its region's name, its fraction
+//      along that region and its species, port, gate or surface species by name, linear between the
+//      old nodes (in the high and low words summed), copied exactly (both words) where it sits at an
+//      old node to 1e-12 of the region; a face's own (a plane's φ, an inner plane's, an adsorbate's
+//      level, a gate, a kept tie's multiplier) by the face's key and its own names; a terminal's
+//      voltage and a port's outside level by the terminal's and species' names. A terminal voltage
+//      the old device held as a drive is that drive's value. Anything else with no counterpart is
+//      refused, naming what carry would have had to invent; so are a species, a region or a port
+//      added or removed, and regions reordered.
+//   2. Each stretch the new device conserves (a weight in one of its drive's conserved
+//      combinations) gets back its amount in the old state: the old stores' amounts summed by what
+//      their rows mean (a region and species, a face's adsorbate, a port's surface species), over
+//      every one the stretch now holds. Its levels are shifted together until it does, jointly
+//      with φ̂ at each strictly neutral (ε = 0) node held to its box's neutrality: one Newton solve.
+//      Elsewhere levels are as interpolated. (So a region open to a bath keeps its levels, a sealed
+//      one its amounts, a sealed region made longer the same amount at a lower concentration: an
+//      edit can't make or destroy matter.)
+//   3. The state is then put on the new device's algebraic rows (Gauss, faces, terminals) as a
+//      transient's jump is (step-start.js projectStart, before = the carried state): every box keeps
+//      its amount and every terminal its stored charge, to 128 ulps.
+//   4. Clock kept. Its laws' targets are its own amounts' (each conserved combination of the new
+//      drive), its controls and drive sample the old ones by terminal name. The BDF2 history, the
+//      last step's terminal currents and tie fluxes are not carried: the next advance starts with a
+//      backward-Euler step, and a carried state with history says so (warning 'carry.restart'). The
+//      status is 'carried', which impedance, stability and branch refuse (solve from it first),
+//      except across a drive's kind alone (rule 5).
+//   5. Between two drive variants of one definition (a terminal held at V, at I, or at V behind R:
+//      variant(), below) nothing but the terminals changes: every unknown is copied exactly, a new
+//      terminal voltage is the old drive's, and the switched terminal's drive is the state's own (a
+//      current its readout, (V_src − V)/R behind R; a voltage its V; a source behind R' at V + I·R').
+//      A steady state stays steady (its status, bound and certificate kept): the switch is a new
+//      steady problem only once a call names another value.
+//
+// variant(model, kinds) → the model with terminals driven otherwise: kinds { name: 'V' | 'I' | ['R',
+// Ω·m²] }, the others as model's. Compiled once per kind set and held by its family (its root's
+// definition and options), so a state of one names its variant by its key. stateModel(model, state) →
+// the variant of model's family the state belongs to, or null. atCall(model, state, controls) → the
+// variant a call runs on ({ model, state, controls }) or { reason }: the state's own variant, switched
+// where the call names another kind (I on a terminal held at V; R; V on one held at I), the state
+// carried across by rule 5; each terminal the call doesn't name keeps the state's drive (its value and
+// kind), cold the definition's. A state no device of model's family or lineage has made is refused,
+// naming carry. Every verb starts here (steady.js, advance.js, impedance.js, stability.js, branch.js,
+// readout.js).
+import { compile, copyDefinition } from './compile.js';
+import { evaluate } from './assemble.js';
+import { stateFacts } from './facts.js';
+import { sample, stepNewton } from './step-newton.js';
+import { projectStart } from './step-start.js';
+import { storagePlan } from './storage.js';
+import { addTerm } from './kernels/sum.js';
+import { FARADAY } from './constants.js';
+import { named, namedError, told } from './names.js';
+import { solution } from './readout.js';
+
+const GRID_KEYS = ['hmin', 'hmax', 'ratio', 'minCells', 'hLeft', 'hRight'];
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+export class CarryError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'CarryError';
+  }
+}
+const need = (ok, message) => { if (!ok) throw new CarryError(message); };
+
+// --- the devices a state can come from: each model's family (its drive variants) and lineage
+const families = new WeakMap(); // model → { root, byKinds, byKey }
+const parents = new WeakMap(); // model → the model regrid or edit made it from
+function familyOf(model) {
+  let f = families.get(model);
+  if (!f) {
+    f = { root: model, byKinds: new Map([[kindsKey(model, {}), model]]), byKey: new Map([[model.key, model]]) };
+    families.set(model, f);
+  }
+  return f;
+}
+const kindOf = (t) => (t.drive === 'R' ? ['R', t.R] : t.drive);
+function kindsKey(model, kinds) {
+  return JSON.stringify(model.terminals.map((t) => kinds[t.name] ?? kindOf(t)));
+}
+const sameKind = (a, b) => (Array.isArray(a) ? Array.isArray(b) && a[1] === b[1] : a === b);
+
+// the definition with each named terminal driven as kinds says (a contact by its side, a port by
+// name): V keeps the definition's V where it had one, I starts at 0, R keeps V
+function variantDefinition(def, kinds) {
+  const out = copyDefinition(def);
+  for (const [name, kind] of Object.entries(kinds)) {
+    const at = name === 'left' || name === 'right' ? out.contacts?.[name] : (out.ports ?? []).find((p) => p?.name === name);
+    need(at, `variant: no terminal ${JSON.stringify(name)}`);
+    const V = at.V ?? 0;
+    delete at.V; delete at.I; delete at.R;
+    if (kind === 'I') at.I = 0;
+    else if (kind === 'V') at.V = V;
+    else { need(Array.isArray(kind) && kind[0] === 'R' && kind[1] > 0 && Number.isFinite(kind[1]), `variant: terminal ${name}'s kind is 'V', 'I' or ['R', Ω·m² > 0], got ${JSON.stringify(kind)}`); at.V = V; at.R = kind[1]; }
+  }
+  return out;
+}
+
+export function variant(model, kinds) {
+  const fam = familyOf(model), root = fam.root;
+  // (relative to the root: model's own switches, then kinds')
+  const full = {};
+  model.terminals.forEach((t, k) => { const rk = kindOf(root.terminals[k]), mk = kindOf(t); if (!sameKind(rk, mk)) full[t.name] = mk; });
+  for (const [name, kind] of Object.entries(kinds)) {
+    const t = root.terminals.find((q) => q.name === name);
+    need(t, `variant: no terminal ${JSON.stringify(name)} (this device has ${root.terminals.map((q) => q.name).join(', ')})`);
+    if (sameKind(kind, kindOf(t))) delete full[name]; else full[name] = kind;
+  }
+  const key = kindsKey(root, full);
+  let m = fam.byKinds.get(key);
+  if (!m) {
+    m = compile(variantDefinition(root.definition, full), root.options);
+    fam.byKinds.set(key, m);
+    fam.byKey.set(m.key, m);
+    families.set(m, fam);
+  }
+  return m;
+}
+
+// the kinds a state's controls name: I by terminal, R by terminal with its value (controlsOf)
+function kindsOfControls(model, controls = {}) {
+  const kinds = {};
+  for (const t of model.terminals) {
+    if (controls.I?.[t.name] !== undefined) kinds[t.name] = 'I';
+    else if (controls.R?.[t.name] !== undefined) kinds[t.name] = controls.R[t.name] === 0 ? 'V' : ['R', controls.R[t.name]];
+    else if (controls.V?.[t.name] !== undefined) kinds[t.name] = 'V';
+  }
+  return kinds;
+}
+
+export function stateModel(model, state) {
+  if (!state || !model) return null;
+  if (state.modelKey === model.key) return model;
+  const fam = familyOf(model);
+  if (fam.byKey.has(state.modelKey)) return fam.byKey.get(state.modelKey);
+  // (a variant compiled elsewhere, a Worker's: its controls name its kinds; the key decides)
+  if (state.controls && typeof state.controls === 'object') {
+    try {
+      const m = variant(model, kindsOfControls(fam.root, state.controls));
+      if (m.key === state.modelKey) return m;
+    } catch (error) {
+      if (!(error instanceof CarryError) && error.name !== 'SliceError' && error.name !== 'CompileError') throw error;
+    }
+  }
+  return null;
+}
+
+// the model in model's lineage (it and its parents, each with its family) that made the state
+function origin(model, state) {
+  for (let m = model; m; m = parents.get(familyOf(m).root) ?? parents.get(m)) {
+    const found = stateModel(m, state);
+    if (found) return found;
+  }
+  return null;
+}
+
+export const FOREIGN = (verb, key) => `${verb ? `${verb}: ` : ''}the state is another device's (its key ${key}): a state moves to a new device by carry(model, state), which maps it by its rule, never by its index`;
+
+// A verb's call: its model and state (the state's own drive variant, switched where the call names
+// another kind), and its controls, every terminal named (the state's drive where the call names none)
+export function atCall(model, state, controls = {}, verb = 'solve') {
+  if (!model || typeof model !== 'object' || !model.layout) return { model, state, controls };
+  let m = model, s = state ?? null;
+  if (s) {
+    if (typeof s !== 'object') return { reason: `${verb ? `${verb}: ` : ''}a state is an object (a solve's, an advance's or a branch's), got ${String(s)}` };
+    // (a start with no key, built by hand or by a driver from its own model's arrays, is model's)
+    m = s.modelKey === undefined ? model : stateModel(model, s);
+    if (!m) return { reason: FOREIGN(verb, s.modelKey) };
+  }
+  if (controls === null || typeof controls !== 'object') return { model: m, state: s, controls };
+  // the kinds the call asks: I or R named switch a terminal to it, V named on one held at I to V
+  const want = {};
+  for (const t of m.terminals) {
+    const now = kindOf(t);
+    if (controls.I?.[t.name] !== undefined) { if (now !== 'I') want[t.name] = 'I'; }
+    else if (controls.R?.[t.name] !== undefined) { const R = controls.R[t.name], k = R === 0 ? 'V' : ['R', R]; if (!sameKind(k, now)) want[t.name] = k; }
+    else if (controls.V?.[t.name] !== undefined && now === 'I') want[t.name] = 'V';
+  }
+  if (Object.keys(want).length) {
+    let m2;
+    try {
+      m2 = variant(m, want);
+    } catch (error) {
+      if (error instanceof CarryError) return { reason: `${verb ? `${verb}: ` : ''}${error.message}` };
+      throw error;
+    }
+    if (s) {
+      const c = carryBetween(m2, m, s);
+      if (!c.ok) return { reason: `${verb ? `${verb}: ` : ''}switching ${Object.keys(want).join(', ')}'s drive: ${c.reason}` };
+      s = c.state;
+    }
+    m = m2;
+  }
+  return { model: m, state: s, controls: fillControls(m, controls, s?.controls) };
+}
+
+// controls with each terminal they don't name at the state's drive (own: the state's controls), R
+// dropped (its kind is the model's now)
+export function fillControls(model, controls, own) {
+  if (controls === null || typeof controls !== 'object') return controls;
+  const out = { ...controls };
+  delete out.R;
+  if (!own) return out;
+  for (const t of model.terminals) {
+    if (controls.V?.[t.name] !== undefined || controls.I?.[t.name] !== undefined) continue;
+    const key = t.drive === 'I' ? 'I' : 'V', v = own[key]?.[t.name];
+    if (v !== undefined) out[key] = { ...out[key], [t.name]: v };
+  }
+  return out;
+}
+
+// --- what each unknown means, apart from its index
+
+// node families: [prefix, regex groups → { node, name }]
+const NODE_KEYS = [
+  [/^phi@(\d+)$/, (sp, g) => ({ node: +g, name: 'phi' })],
+  [/^eta@(\d+):(\d+)$/, (sp, g, i) => ({ node: +g, name: `eta:${speciesName(sp, +i)}` })],
+  [/^(pgate|psurf|pcov)@([^:]+):(\d+):(\d+)$/, (sp, fam, p, q, g) => ({ node: +g, name: `${fam}:${p}:${portPart(sp, p, fam === 'pgate' ? 'gates' : 'surface', +q)}` })],
+  [/^plink@([^:]+):(\d+):(\d+)$/, (sp, p, i, g) => ({ node: +g, name: `plink:${p}:${speciesName(sp, +i)}` })],
+  [/^(pcap|psurf)@([^:]+):(\d+)$/, (sp, fam, p, g) => ({ node: +g, name: `${fam}:${p}` })],
+];
+const speciesName = (sp, i) => sp.species[i]?.name ?? `#${i}`;
+const portPart = (sp, p, part, q) => { const x = sp.ports.find((pt) => pt.name === p)?.[part]?.[q]; return x?.name ?? `#${q}`; };
+const faceName = (sp, f) => sp.faces[f]?.name ?? `face ${f}`;
+
+// a key's meaning: { name, region, w } for a node's (w its fraction along the region), { name } else
+function meaningOf(model, key) {
+  const sp = model.spec, { grid } = sp;
+  for (const [re, read] of NODE_KEYS) {
+    const m = re.exec(key);
+    if (!m) continue;
+    const { node, name } = read(sp, ...m.slice(1));
+    const r = grid.nodeRegion[node], x0 = grid.x[grid.regionStart[r]], len = grid.x[grid.regionEnd[r]] - x0;
+    return { name, region: sp.regions[r].name, w: len > 0 ? (grid.x[node] - x0) / len : 0 };
+  }
+  let m;
+  if ((m = /^V@(.+)$/.exec(key))) return { name: key };
+  if ((m = /^port@([^:]+):(\d+)$/.exec(key))) return { name: `port:${m[1]}:${speciesName(sp, +m[2])}` };
+  if ((m = /^face@(\d+):N:(\d+)$/.exec(key))) return { name: `face:${faceName(sp, +m[1])}:N:${speciesName(sp, +m[2])}` };
+  if ((m = /^gate@(\d+):(\d+)$/.exec(key))) return { name: `gate:${faceName(sp, +m[1])}:${sp.faces[+m[1]]?.gates?.[+m[2]]?.name ?? `#${m[2]}`}` };
+  if ((m = /^diffuse@(\d+):(left|right):(\d+)$/.exec(key))) return { name: `diffuse:${faceName(sp, +m[1])}:${m[2]}:${speciesName(sp, +m[3])}` };
+  if ((m = /^link@(\d+):(\d+)$/.exec(key))) return { name: `link:${faceName(sp, +m[1])}:${speciesName(sp, +m[2])}` };
+  if ((m = /^([A-Za-z]+)@(\d+)(:.*)?$/.exec(key))) return { name: `${m[1]}:${faceName(sp, +m[2])}${m[3] ?? ''}` };
+  return { name: key };
+}
+
+// per meaning: a node family's old values by region, sorted along it, or a face's or terminal's slot
+function meanings(model) {
+  const L = model.layout, nodes = new Map(), named = new Map(), of = new Array(L.n);
+  for (let s = 0; s < L.n; s++) {
+    const m = meaningOf(model, L.keys[s]);
+    of[s] = m;
+    if (m.region !== undefined) {
+      const id = `${m.name}@${m.region}`;
+      if (!nodes.has(id)) nodes.set(id, []);
+      nodes.get(id).push({ w: m.w, slot: s });
+    } else named.set(m.name, s);
+  }
+  for (const list of nodes.values()) list.sort((a, b) => a.w - b.w);
+  return { nodes, named, of };
+}
+const groupOf = (m) => (m.region !== undefined ? `${m.name}@${m.region}` : m.name);
+
+// a node family's value at fraction w: copied at a node, linear between two, the end's past them
+function along(list, w, u, uLo, out) {
+  let k = 0;
+  while (k < list.length - 1 && list[k + 1].w <= w) k++;
+  const a = list[k];
+  if (Math.abs(a.w - w) <= 1e-12 || list.length === 1 || w < a.w) { out[0] = u[a.slot]; out[1] = uLo[a.slot]; return a.w === w || Math.abs(a.w - w) <= 1e-12; }
+  if (k === list.length - 1) { out[0] = u[a.slot]; out[1] = uLo[a.slot]; return false; }
+  const b = list[k + 1];
+  if (Math.abs(b.w - w) <= 1e-12) { out[0] = u[b.slot]; out[1] = uLo[b.slot]; return true; }
+  const f = (w - a.w) / (b.w - a.w), va = u[a.slot] + uLo[a.slot], vb = u[b.slot] + uLo[b.slot];
+  out[0] = va + f * (vb - va); out[1] = 0;
+  return false;
+}
+
+// --- what a carry would have to invent or destroy, refused by name
+function compareDevices(old, now) {
+  const os = old.spec, ns = now.spec, names = (xs) => xs.map((x) => x.name);
+  const lost = names(os.species).filter((n) => !names(ns.species).includes(n));
+  need(!lost.length, `species ${lost.map((n) => `'${n}'`).join(', ')} ${lost.length > 1 ? 'are' : 'is'} gone from the new device: carry would destroy ${lost.length > 1 ? 'their amounts' : 'its amount'} (compile the new device and solve it cold, or keep the species)`);
+  const added = names(ns.species).filter((n) => !names(os.species).includes(n));
+  need(!added.length, `species ${added.map((n) => `'${n}'`).join(', ')} ${added.length > 1 ? 'are' : 'is'} new: carry would have to invent ${added.length > 1 ? 'their amounts and levels' : 'its amount and levels'} everywhere (compile the new device and solve it cold)`);
+  const oldR = names(os.regions), newR = names(ns.regions);
+  const goneR = oldR.filter((n) => !newR.includes(n)), newRegions = newR.filter((n) => !oldR.includes(n));
+  need(!newRegions.length, `region ${newRegions.map((n) => `'${n}'`).join(', ')} is new${goneR.length ? ` (and ${goneR.map((n) => `'${n}'`).join(', ')} gone: a region is matched by its name)` : ''}: carry would have to invent ${newRegions.length > 1 ? 'their contents' : 'its contents'} (its c0 is a cold start's: compile the new device and solve it cold)`);
+  need(!goneR.length, `region ${goneR.map((n) => `'${n}'`).join(', ')} is gone from the new device: carry would destroy what ${goneR.length > 1 ? 'they hold' : 'it holds'}`);
+  need(oldR.every((n, r) => newR[r] === n), `the regions are in another order (${newR.join(', ')}, from ${oldR.join(', ')}): a region's faces and contacts are its neighbours', so carry can't map it`);
+  const oldP = names(os.ports), newP = names(ns.ports);
+  const pAdded = newP.filter((n) => !oldP.includes(n)), pGone = oldP.filter((n) => !newP.includes(n));
+  need(!pAdded.length, `port ${pAdded.map((n) => `'${n}'`).join(', ')} is new: carry would have to invent its state (its gates, its surface, its charge)`);
+  need(!pGone.length, `port ${pGone.map((n) => `'${n}'`).join(', ')} is gone from the new device: carry would destroy what it holds`);
+}
+
+// --- carry
+
+const PROJECT = { rowTol: 2e-13, levelTol: 2e-14, stepTol: 1e-9, maxIterations: 24 };
+
+export function carry(model, state, { from } = {}) {
+  try {
+    if (!model || !model.layout) return told(undefined, { ok: false, reason: 'carry: a compiled model is required' });
+    if (!state || typeof state !== 'object' || !state.u) return told(model.spec, { ok: false, reason: `carry: a state is required (a solve's, an advance's or a branch's), got ${state === null ? 'null' : typeof state}` });
+    const own = stateModel(model, state);
+    if (own === model) return told(model.spec, { ok: true, state, warnings: [], carried: { same: true } });
+    const said = (r) => told(model.spec, r.ok ? r : { ...r, reason: `carry: ${r.reason}` });
+    if (own) return said(carryBetween(model, own, state));
+    const old = from ? stateModel(from, state) : origin(model, state);
+    if (!old) return told(model.spec, { ok: false, reason: `carry: the state's device (its key ${state.modelKey}) is not one this device was made from by regrid, edit or a drive's variant: pass it, carry(model, state, { from: itsModel })` });
+    return said(carryBetween(model, old, state));
+  } catch (error) {
+    if (error instanceof CarryError) return told(model?.spec, { ok: false, reason: `carry: ${error.message}` });
+    throw namedError(model?.spec, error);
+  }
+}
+
+// A state of old onto model (the contract's rules). Kinds alone (old and model one family's, the
+// same definition otherwise): rule 5, exact.
+function carryBetween(model, old, state) {
+  try {
+    return carryRun(model, old, state);
+  } catch (error) {
+    if (error instanceof CarryError) return { ok: false, reason: error.message, warnings: [] };
+    throw error;
+  }
+}
+
+function carryRun(model, old, state) {
+  const L = model.layout, OL = old.layout, warnings = [];
+  need(state.u instanceof Float64Array && state.uLo instanceof Float64Array && state.u.length === OL.n && state.uLo.length === OL.n, 'the state\'s unknowns don\'t match its own device');
+  const switchOnly = familyOf(model) === familyOf(old);
+  if (!switchOnly) compareDevices(old, model);
+  const oldDrive = state.driveSample instanceof Float64Array ? state.driveSample : old.driveSample(state.controls ?? {});
+  const from = meanings(old), to = meanings(model);
+  const u = new Float64Array(L.n), uLo = new Float64Array(L.n), two = new Float64Array(2);
+  let exact = true;
+  const invented = [];
+  for (let s = 0; s < L.n; s++) {
+    const m = to.of[s];
+    if (m.region !== undefined) {
+      const list = from.nodes.get(groupOf(m));
+      if (!list) { invented.push(L.keys[s]); continue; }
+      if (!along(list, m.w, state.u, state.uLo, two)) exact = false;
+      u[s] = two[0]; uLo[s] = two[1];
+      continue;
+    }
+    const o = from.named.get(m.name);
+    if (o !== undefined) { u[s] = state.u[o]; uLo[s] = state.uLo[o]; continue; }
+    const tv = /^V@(.+)$/.exec(L.keys[s]);
+    const t = tv ? old.terminals.findIndex((q) => q.name === tv[1]) : -1;
+    if (t >= 0) { u[s] = oldDrive[t]; uLo[s] = 0; continue; } // (a terminal the old device held at V: its drive)
+    invented.push(L.keys[s]);
+  }
+  need(!invented.length, `the new device has ${invented.slice(0, 4).map((k) => named(model.spec, k)).join('; ')}${invented.length > 4 ? ` and ${invented.length - 4} more` : ''}, which the state has nothing to say about: carry would have to invent ${invented.length > 1 ? 'them' : 'it'}`);
+  // (what the old device held that the new has no place for: a closed amount there would be lost)
+  if (!switchOnly) {
+    const kept = new Set(to.of.map(groupOf));
+    const lost = [...new Set(from.of.map(groupOf))].filter((g) => !kept.has(g) && !g.startsWith('V@'));
+    need(!lost.length, `the old device's ${lost.slice(0, 4).map((g) => JSON.stringify(g)).join(', ')} ${lost.length > 1 ? 'have' : 'has'} no place in the new one: carry would destroy ${lost.length > 1 ? 'them' : 'it'}`);
+  }
+
+  // the drive by terminal name: each terminal's own value, its kind the new device's (rule 5)
+  const drive = Float64Array.from(model.terminals, (t, k) => {
+    const j = old.terminals.findIndex((q) => q.name === t.name), ot = old.terminals[j];
+    if (j < 0) return model.driveSample({})[k];
+    const kind = t.drive, was = ot.drive, here = oldDrive[j];
+    if (kind === was && (kind !== 'R' || t.R === ot.R)) return here;
+    // a terminal switched: the state's own drive in the new kind
+    const VT = model.VT, Vhat = was === 'V' ? here : state.u[OL.slotOf.get(`V@${t.name}`)] + state.uLo[OL.slotOf.get(`V@${t.name}`)];
+    const I = currentOf(old, state, t.name); // A/m² into the device (a total, through a cross-section)
+    if (kind === 'I') return I / FARADAY;
+    if (kind === 'V') return Vhat;
+    return Vhat + (I * t.R) / VT; // (behind R: the source that drives the state's current through it)
+  });
+
+  let out = { u, uLo };
+  if (switchOnly) {
+    // rule 5: nothing moves
+  } else {
+    restoreAmounts(model, old, state, oldDrive, u, uLo, drive, from, to);
+    out = project(model, u, uLo, drive, openRows(model));
+  }
+  // the laws' targets: the carried state's own amounts, by the new drive's conserved combinations
+  const ws = evaluate(model, out.u, out.uLo, drive, sample(model).ws);
+  const { amounts } = stateFacts(L, model.facts, ws);
+  const targets = Float64Array.from(model.drive().conserved, (w) => {
+    two.fill(0);
+    for (let s = 0; s < w.length; s++) if (w[s]) addTerm(two, w[s], amounts[s], 0);
+    return two[0] + two[1];
+  });
+  if (state.history) warnings.push({ code: 'carry.restart', message: `the state's transient history (its last step, ${state.history.step} s) is not carried${switchOnly ? ' across a switch of a drive\'s kind' : ' onto a new device'}: the next advance starts with a backward-Euler step` });
+  const steady = switchOnly && state.status === 'steady';
+  const next = {
+    modelKey: model.key, u: out.u, uLo: out.uLo, targets, driveSample: drive, controls: model.controlsOf(drive),
+    status: steady ? 'steady' : 'carried', ...(state.time !== undefined && { time: state.time }),
+    ...(steady && state.errorBound !== undefined && { errorBound: state.errorBound }), ...(steady && state.certified && { certified: state.certified }),
+  };
+  return { ok: true, state: next, warnings, carried: { exact: switchOnly || exact, switched: switchOnly } };
+}
+
+// a terminal's current at a state (A/m², into the device): its readout
+function currentOf(model, state, name) {
+  const I = solution(model, state).terminals[name]?.current;
+  need(Number.isFinite(I), `terminal ${name}'s current at the state isn't finite (${I})`);
+  return I;
+}
+
+// Rule 2: each conserved stretch's old amount, its levels shifted together, jointly with φ̂ at each
+// strictly neutral node held to its box's neutrality (one Newton solve, its Jacobian by differences,
+// φ̂'s diagonal eliminated: a Schur complement over the stretches)
+function restoreAmounts(model, old, state, oldDrive, u, uLo, drive, from, to) {
+  const L = model.layout, D = model.facts, OL = old.layout;
+  // the old amounts by what their rows mean
+  const ows = evaluate(old, state.u, state.uLo, oldDrive, sample(old).ws);
+  const byGroup = new Map();
+  // (a held box's too, its readback's species at its node: a bath's edge box is the region's, and a
+  // bath replaced by a seal keeps what it held)
+  const heldGroup = (rb) => (rb.kind === 'supply' && rb.node >= 0 ? groupOf(meaningOf(old, rb.key)) : null);
+  for (const st of OL.stores) {
+    let g = null;
+    if (st.row >= 0 && st.row < OL.n && OL.rowKind[st.row] === 'balance') g = groupOf(from.of[st.row]);
+    else if (st.row >= OL.n && st.of === 'species') g = heldGroup(OL.readbacks[st.row - OL.n]);
+    if (g === null) continue;
+    if (!byGroup.has(g)) byGroup.set(g, new Float64Array(2));
+    addTerm(byGroup.get(g), 1, ows.amount[st.index], 0);
+  }
+  const conserved = new Uint8Array(D.ns);
+  for (const w of model.drive().conserved) for (let s = 0; s < D.ns; s++) if (w[s] !== 0) conserved[s] = 1;
+  const closed = [];
+  for (let s = 0; s < D.ns; s++) {
+    if (!conserved[s]) continue;
+    const groups = new Set(D.stretches.lists[s].map((r) => groupOf(to.of[r])));
+    const two = new Float64Array(2);
+    for (const g of groups) {
+      need(byGroup.has(g), `${JSON.stringify(g)} is sealed in the new device, and the state holds no amount of it to keep: carry would have to invent it`);
+      addTerm(two, 1, byGroup.get(g)[0], byGroup.get(g)[1]);
+    }
+    closed.push({ s, target: two[0] + two[1], rows: D.stretches.lists[s].filter((r) => L.kind[r] === 'level') });
+  }
+  const neutral = [];
+  for (let s = 0; s < L.n; s++) if (L.kind[s] === 'phi' && L.rowKind[s] === 'neutrality') neutral.push(s);
+  if (!closed.length && !neutral.length) return;
+  const k = closed.length, nN = neutral.length, ws = sample(model).ws;
+  const at = new Int32Array(L.n).fill(-1);
+  neutral.forEach((s, j) => { at[s] = j; });
+  // each store's φ̂ slot where that φ̂ is a neutral node's (its row's node), for the amounts' slopes
+  const phiOfNode = new Map();
+  for (let s = 0; s < L.n; s++) if (L.kind[s] === 'phi') phiOfNode.set(L.node[s], s);
+  const storeOf = L.stores.map((st) => (st.row >= 0 && st.row < L.n ? at[phiOfNode.get(L.node[st.row]) ?? -1] ?? -1 : -1));
+  const amountsOf = () => stateFacts(L, D, ws).amounts;
+  const h = 1e-7;
+  const r = new Float64Array(k), F = new Float64Array(nN);
+  for (let it = 0; it < 60; it++) {
+    evaluate(model, u, uLo, drive, ws);
+    const a = amountsOf();
+    let worst = 0;
+    closed.forEach((c, i) => { r[i] = a[c.s] - c.target; worst = Math.max(worst, Math.abs(r[i]) / (64 * Number.EPSILON * Math.abs(c.target) + Number.MIN_VALUE)); });
+    neutral.forEach((s, j) => { F[j] = ws.F[s]; worst = Math.max(worst, Math.abs(F[j]) / (PROJECT.rowTol * ws.scale[s] + Number.MIN_VALUE)); });
+    if (worst <= 1) return;
+    const base = Float64Array.from(ws.amount), baseF = Float64Array.from(neutral, (s) => ws.F[s]), baseA = Float64Array.from(a);
+    // columns for each stretch's shift
+    const A = closed.map(() => new Float64Array(k)), C = Array.from({ length: nN }, () => new Float64Array(k));
+    closed.forEach((c, i) => {
+      for (const row of c.rows) u[row] += h;
+      evaluate(model, u, uLo, drive, ws);
+      const a2 = amountsOf();
+      closed.forEach((c2, i2) => { A[i2][i] = (a2[c2.s] - baseA[c2.s]) / h; });
+      neutral.forEach((s, j) => { C[j][i] = (ws.F[s] - baseF[j]) / h; });
+      for (const row of c.rows) u[row] -= h;
+    });
+    // φ̂'s: its own row's slope, and each stretch's amount's
+    const P = new Float64Array(nN), B = closed.map(() => new Float64Array(nN));
+    if (nN) {
+      for (const s of neutral) u[s] += h;
+      evaluate(model, u, uLo, drive, ws);
+      neutral.forEach((s, j) => { P[j] = (ws.F[s] - baseF[j]) / h; });
+      const stretchIndex = new Map(closed.map((c, i) => [c.s, i]));
+      L.stores.forEach((st, q) => {
+        const j = storeOf[q];
+        if (j < 0 || L.rowKind[st.row] !== 'balance') return;
+        const i = stretchIndex.get(D.stretches.id[st.row]);
+        if (i !== undefined) B[i][j] += (ws.amount[st.index] - base[st.index]) / h;
+      });
+      for (const s of neutral) u[s] -= h;
+    }
+    // Schur: (A − B P⁻¹ C) dδ = −r + B P⁻¹ F; dφ = −P⁻¹ (F + C dδ)
+    const M = closed.map((_, i) => Float64Array.from(A[i])), rhs = Float64Array.from(r, (v) => -v);
+    for (let j = 0; j < nN; j++) {
+      need(P[j] !== 0 && Number.isFinite(P[j]), `the neutrality of ${named(model.spec, L.keys[neutral[j]])} doesn't move with φ there`);
+      for (let i = 0; i < k; i++) {
+        if (B[i][j] === 0) continue;
+        const f = B[i][j] / P[j];
+        rhs[i] += f * F[j];
+        for (let i2 = 0; i2 < k; i2++) M[i][i2] -= f * C[j][i2];
+      }
+    }
+    const dd = solveDense(M, rhs);
+    need(dd, `the closed amounts can't be met by shifting their levels (${closed.map((c) => named(model.spec, L.keys[c.rows[0]] ?? '')).join(', ')})`);
+    // (a step capped at 4 RT, in the shifts and in φ̂)
+    let big = 0;
+    for (const v of dd) big = Math.max(big, Math.abs(v));
+    const dphi = Float64Array.from(neutral, (_, j) => { let v = F[j]; for (let i = 0; i < k; i++) v += C[j][i] * dd[i]; return -v / P[j]; });
+    for (const v of dphi) big = Math.max(big, Math.abs(v));
+    const lambda = big > 4 ? 4 / big : 1;
+    closed.forEach((c, i) => { for (const row of c.rows) u[row] += lambda * dd[i]; });
+    neutral.forEach((s, j) => { u[s] += lambda * dphi[j]; });
+  }
+  throw new CarryError(`restoring the closed amounts${neutral.length ? ' at neutrality' : ''} did not converge in 60 iterations`);
+}
+
+// Gaussian elimination with partial pivoting; null where singular
+function solveDense(M, b) {
+  const n = b.length, A = M.map((row) => Float64Array.from(row)), x = Float64Array.from(b);
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    if (!(Math.abs(A[p][c]) > 0)) return null;
+    [A[c], A[p]] = [A[p], A[c]]; [x[c], x[p]] = [x[p], x[c]];
+    for (let r = c + 1; r < n; r++) {
+      const f = A[r][c] / A[c][c];
+      if (f === 0) continue;
+      for (let j = c; j < n; j++) A[r][j] -= f * A[c][j];
+      x[r] -= f * x[c];
+    }
+  }
+  for (let c = n - 1; c >= 0; c--) {
+    let v = x[c];
+    for (let j = c + 1; j < n; j++) v -= A[c][j] * x[j];
+    x[c] = v / A[c][c];
+  }
+  return x.every(Number.isFinite) ? x : null;
+}
+
+// Rule 3: onto the algebraic rows at fixed amounts, as a transient's jump (projectStart, its start
+// the carried state itself)
+// the level rows of the stretches the new drive conserves nothing of (open to a reservoir)
+function openRows(model) {
+  const L = model.layout, D = model.facts, open = new Uint8Array(L.n);
+  const conserved = new Uint8Array(D.ns);
+  for (const w of model.drive().conserved) for (let s = 0; s < D.ns; s++) if (w[s] !== 0) conserved[s] = 1;
+  for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'balance' && L.kind[r] === 'level' && D.stretches.id[r] >= 0 && !conserved[D.stretches.id[r]]) open[r] = 1;
+  return open;
+}
+
+function project(model, u, uLo, drive, levels) {
+  const before = sample(model), x = sample(model);
+  before.u.set(u); before.uLo.set(uLo); before.V.set(drive);
+  evaluate(model, before.u, before.uLo, before.V, before.ws);
+  x.V.set(drive);
+  const diagnostics = { iterations: 0, factorizations: 0 };
+  const why = projectStart(model, x, stepNewton(model, PROJECT, diagnostics), before, storagePlan(model), null, levels);
+  need(!why, `putting the carried state on the new device's algebraic rows (Gauss, its faces, its terminals) at its amounts: ${why}`);
+  return { u: Float64Array.from(x.u), uLo: Float64Array.from(x.uLo) };
+}
+
+// --- regrid and edit
+
+export function regrid(model, grid) {
+  try {
+    need(model && model.layout && model.definition, 'regrid: a compiled model is required');
+    need(isObject(grid), 'regrid: the grid is an object of grid options ({ hmin, hmax, ratio, minCells, hLeft, hRight }, and regions: { name: options })');
+    const def = copyDefinition(model.definition);
+    const { regions, ...top } = grid;
+    for (const k of Object.keys(top)) need(GRID_KEYS.includes(k), `regrid: ${JSON.stringify(k)} is no grid option (${GRID_KEYS.join(', ')}, and regions by name)${['V', 'I', 'R', 'light'].includes(k) ? ': a drive is a control of the call' : ''}`);
+    if (Object.keys(top).length) {
+      def.grid = top;
+      for (const reg of def.regions) if (reg && typeof reg === 'object') delete reg.grid;
+    }
+    if (regions !== undefined) {
+      need(isObject(regions), 'regrid: regions is an object, { name: grid options }');
+      for (const [name, g] of Object.entries(regions)) {
+        const reg = def.regions.find((x) => x?.name === name);
+        need(reg, `regrid: regions.${name}: no region named ${JSON.stringify(name)} (this device has ${def.regions.map((x) => JSON.stringify(x?.name)).join(', ')})`);
+        need(isObject(g), `regrid: regions.${name} is an object of grid options`);
+        for (const k of Object.keys(g)) need(GRID_KEYS.includes(k), `regrid: regions.${name}.${k} is no grid option (${GRID_KEYS.join(', ')})`);
+        reg.grid = g;
+      }
+    }
+    const out = compile(def, model.options);
+    parents.set(out, model);
+    return out;
+  } catch (error) {
+    throw namedError(model?.spec, error);
+  }
+}
+
+// the element of a definition's container a path segment names (arrays by name; the interfaces by
+// face key; objects by key)
+function entry(def, container, path, seg) {
+  if (container === def.interfaces) {
+    const f = def.regions.findIndex((r, k) => k + 1 < def.regions.length && `${r.name}|${def.regions[k + 1].name}` === seg);
+    if (f < 0) return { missing: `no face '${seg}' (the faces are ${def.regions.slice(1).map((r, k) => `'${def.regions[k].name}|${r.name}'`).join(', ') || 'none'})` };
+    if (Array.isArray(container)) {
+      while (container.length <= f) container.push({});
+      return { index: f };
+    }
+    return { key: seg };
+  }
+  if (Array.isArray(container)) {
+    let k = container.findIndex((x) => x?.name === seg);
+    // (an element with no name of its own by its position, as its definition path names it)
+    if (k < 0 && /^\d+$/.test(seg) && +seg < container.length && container[+seg]?.name === undefined) k = +seg;
+    return k < 0 ? { missing: `no ${path || 'element'} named ${JSON.stringify(seg)} (${container.map((x) => JSON.stringify(x?.name)).join(', ') || 'none'})` } : { index: k };
+  }
+  return { key: seg };
+}
+
+export function edit(model, patch) {
+  try {
+    need(model && model.layout && model.definition, 'edit: a compiled model is required');
+    need(isObject(patch), "edit: the patch is an object of '/'-paths by name, each value replacing what is there whole ({ 'regions/n/length': 2e-6 })");
+    const def = copyDefinition(model.definition);
+    for (const [path, value] of Object.entries(patch)) {
+      const segs = path.split('/');
+      // (a face of a definition that set none: the interfaces keyed by face, from here)
+      if (segs[0] === 'interfaces' && segs.length > 1 && def.interfaces === undefined) def.interfaces = {};
+      need(segs.every((s) => s.length > 0), `edit: ${JSON.stringify(path)}: a path is names separated by '/', none empty`);
+      const at = `edit: '${path}'`;
+      need(segs[0] !== 'grid' && !(segs[0] === 'regions' && segs[2] === 'grid'), `${at}: that is a regrid, which keeps every physical quantity: regrid(model, grid)`);
+      need(!((segs[0] === 'contacts' || segs[0] === 'ports') && segs.length === 3 && ['V', 'I', 'R'].includes(segs[2])), `${at}: a terminal's drive is a control of the call (solve(model, state, { ${segs[2]}: { ${segs[1]}: … } })), not hardware`);
+      need(!(segs[0] === 'regions' && segs[2] === 'c0'), `${at}: a new c0 is a cold start's (a carried state keeps its own composition): compile the edited definition and solve it from null`);
+      need(!(segs[0] === 'regions' && segs.length === 2 && isObject(value) && 'c0' in value && !deepSame(value.c0, def.regions.find((r) => r?.name === segs[1])?.c0)), `${at}: the region's c0 changes, which is a cold start's (a carried state keeps its own composition): compile the edited definition and solve it from null`);
+      let container = def;
+      for (let k = 0; k < segs.length - 1; k++) {
+        const e = entry(def, container, segs.slice(0, k).join('/'), segs[k]);
+        need(!e.missing, `${at}: ${e.missing}`);
+        let next = e.index !== undefined ? container[e.index] : container[e.key];
+        if (next === undefined && container === def.interfaces) next = container[e.index ?? e.key] = {}; // (a face its definition left at its defaults)
+        need(next !== null && typeof next === 'object', `${at}: ${segs.slice(0, k + 1).join('/')} is ${next === undefined ? 'not there' : `not an object (${JSON.stringify(next)})`}`);
+        container = next;
+      }
+      const last = segs.at(-1), e = entry(def, container, segs.slice(0, -1).join('/'), last);
+      if (e.index !== undefined) {
+        if (value === undefined) container.splice(e.index, 1); else container[e.index] = copyDefinition(value);
+      } else {
+        need(!e.missing || value !== undefined, `${at}: ${e.missing}`);
+        need(!Array.isArray(container) || e.key !== undefined, `${at}: ${e.missing}`);
+        if (e.missing) need(false, `${at}: ${e.missing} (an element is added by replacing its whole list)`);
+        if (value === undefined) delete container[e.key]; else container[e.key] = copyDefinition(value);
+      }
+    }
+    const out = compile(def, model.options);
+    parents.set(out, model);
+    return out;
+  } catch (error) {
+    throw namedError(model?.spec, error);
+  }
+}
+
+function deepSame(a, b) {
+  if (a === b) return true;
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false;
+  const ka = Object.keys(a), kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => deepSame(a[k], b[k]));
+}

@@ -106,6 +106,7 @@
 // initializes and qualifies the state without advancing. Each interval owns its work arrays.
 import { told, namedError } from './names.js';
 import { optionsProblem as unknownOption } from './options.js';
+import { atCall, fillControls } from './carry.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
 import { ladders } from './ladders.js';
 import { addToState } from './kernels/state.js';
@@ -238,7 +239,17 @@ const JUMP_HINT = ' (a jump is projected in one solve: ramp the drive over a sho
 // (its refusals, warnings and throws in the definition's names: names.js)
 export function advance(model, state, drive, options) {
   try {
-    return told(model?.spec, advanceRun(model, state, drive, options));
+    // (the state's own drive variant, switched where the drive at t0 names another kind; each terminal
+    // it doesn't name keeps the state's drive: carry.js)
+    let first = drive ?? {};
+    if (typeof drive === 'function') {
+      try { first = drive(options?.t0 ?? state?.time ?? 0, 'right') ?? {}; } catch { first = {}; }
+    }
+    const at = atCall(model, state, first, 'advance');
+    if (at.reason) return told(model?.spec, { ok: false, reason: at.reason, diagnostics: {} });
+    const own = at.state?.controls;
+    const d = typeof drive === 'function' ? (t, side) => fillControls(at.model, drive(t, side), own) : at.controls;
+    return told(at.model?.spec, advanceRun(at.model, at.state, d, options));
   } catch (error) {
     throw namedError(model?.spec, error);
   }

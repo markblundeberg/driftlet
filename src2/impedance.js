@@ -142,6 +142,7 @@
 // storage is the plan's, reused by every bind.
 import { told, namedError } from './names.js';
 import { optionsProblem } from './options.js';
+import { atCall } from './carry.js';
 import { admissible, cautions } from './conditions.js';
 import { solution } from './readout.js';
 import { compileOperator } from './operator.js';
@@ -201,6 +202,10 @@ function impedanceWarnings(model, state, out) {
 // (its refusals, warnings and throws in the definition's names: names.js)
 export function impedance(model, state, options) {
   try {
+    // (the state's own drive variant: a terminal's kind travels with its state, carry.js)
+    const at = atCall(model, state, {}, 'impedance');
+    if (at.reason) return told(model?.spec, refuse(at.reason));
+    ({ model, state } = at);
     const out = impedanceRun(model, state, options);
     return told(model?.spec, out.omega ? { ...out, warnings: impedanceWarnings(model, state, out) } : out);
   } catch (error) {
