@@ -68,6 +68,8 @@
 // or region's worst node: { kind: 'debye-huckel', record, node, x, lnGamma, kappaA, ionic (mol/m³),
 // severity, text } past |ln γ| ≤ 1 or κa ≤ 1; { kind: 'degenerate', record, node, x, species, ratio
 // (c/c_ref), severity, text } for ideal e⁻ or h⁺ past a quarter of c_ref. Indicators: nothing refuses.
+// A state of one of model's drive variants is read on that variant; one of another device throws,
+// naming carry (carry.js): read through another layout, its unknowns would be misread silently.
 import { FARADAY, EPS0 } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';

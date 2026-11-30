@@ -909,9 +909,19 @@ state where it is stagnant, the supply standing in for v₀ in a transient). A h
   one `warnings` channel, `{ code, message, where }`, on every verb; solution() reads c, V, Vstd,
   each terminal's supply by species and bulk and face reaction rates; advance's `record` lands a
   trace inside one call (the Fe CV every millivolt in 1,708 steps, not 40,598). Still to come for
-  the facade (api-draft §6): carry, regrid and edit; R and light as controls; fixed participants;
+  the facade (api-draft §6): light as a control; fixed participants;
   `budgetMs` and `until`; the extension API's handles and compile-time probes, and a mirror probe;
   the bath's 1.x guards; a port's reaction rates as a readout.
+- **Carry, regrid and edit in src2 (30 Nov), done:** src2/carry.js, set() as three verbs. A drive's
+  kind (V, I, V behind R) is a control of the call, compiled once per variant and carried with the
+  state, and a terminal the call doesn't name keeps the state's drive in every verb (a V state
+  switched to I at its own current solves back to itself); regrid(grid) and edit('/'-path patch)
+  give new devices, and carry(state) maps a state by meaning, each closed amount kept to rounding,
+  an open stretch's levels kept, then the step's projection; what it would have to invent or destroy
+  (a species, region or port added or removed) is refused by name; a state of another device is
+  refused by every verb and solution(), and the key counts functions by their source (docs/internals.md,
+  "Carry, regrid and edit"). Not yet: light as a control; a port or a region added with a stated
+  start (carry refuses both); carry by an explicit map for a renamed region.
 
 ### The shape: simpler and harder to break
 
