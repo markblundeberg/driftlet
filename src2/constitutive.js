@@ -162,7 +162,7 @@ export const mixing = Object.freeze({
     const z0 = p[2 + 2 * m], N = -k0 * c[0] * a[0];
     // (1 − z_0² c̄_0/S, written as the others' share Σ_{k≠0} z_k² c̄_k/S: no cancellation where it is small)
     let others = 0;
-    for (let k = 1; k < m; k++) others += p[2 + 2 * m + k] ** 2 * c[k];
+    for (let k = 1; k < m; k++) { const zk = p[2 + 2 * m + k]; others += zk * zk * c[k]; }
     const rest = S > 0 ? others / S : 1;
     for (let j = 0; j < m; j++) {
       const zj = p[2 + 2 * m + j];

@@ -30,7 +30,7 @@ function smallest(M, m) {
   const a = Float64Array.from(M);
   for (let sweep = 0; sweep < 60; sweep++) {
     let off = 0;
-    for (let p = 0; p < m; p++) for (let q = p + 1; q < m; q++) off += a[p * m + q] ** 2;
+    for (let p = 0; p < m; p++) for (let q = p + 1; q < m; q++) { const v = a[p * m + q]; off += v * v; }
     if (off < 1e-30 * (a.reduce((x, v) => x + v * v, 0) + 1e-300)) break;
     for (let p = 0; p < m; p++) for (let q = p + 1; q < m; q++) {
       const apq = a[p * m + q];
