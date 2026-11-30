@@ -227,7 +227,7 @@ across the face with D/h → P), each optionally gated. A gate is a state of its
 of kind `state`, with a row of its own (a rate row with storage, conserving nothing and holding no
 charge) and its fraction stored there. A modulating channel relaxes it at α(V)(1 − x) − β(V)x,
 with V the gap's drop −D/C (a0-face-design §7), and a gated link's law is its base law times
-Π x^p. A gate reads the membrane's own drop, not the bath-to-bath voltage: that is the field its
+Π x^p. A gate carries no gating charge (no capacitive gating current), as Hodgkin–Huxley's don't. A gate reads the membrane's own drop, not the bath-to-bath voltage: that is the field its
 sensor sits in, and it is gauge-invariant (master's d8add2d). Which voltage the rates are read in
 is a calibration convention, not a correction to Hodgkin and Huxley: their α, β and C_m are fits in
 the bath-to-bath voltage, which folds in the diffuse layers' drop. Read in the membrane's drop
@@ -372,7 +372,8 @@ A host is a φ-free material: a conductor (its carrier ohmic, no φ) that also h
 neutral species, `inserted: { Li: { D, mu0, cMax, g } }`, Li⁰ = Li⁺ + e⁻ in the solid. Each node
 stores c_max·vol·θ(ζ) (adsorption.js's Frumkin coverage), and neighbours exchange it by
 src2/host.js's hop, r = (D·c_max/h)·√(θ_L(1 − θ_L)θ_R(1 − θ_R))·2 sinh(a/2). That is Fick exactly for
-a lattice gas, dissipative and antisymmetric, and Darken's flux in the continuum. The host's region
+a lattice gas, dissipative and antisymmetric, and in the continuum a mean-field lattice-gas flux,
+mobility θ(1 − θ) (an excluded-site transition state: another gives another D_chem(θ) at g ≠ 0). The host's region
 takes a grid and c0 for its inserted species. It meets the electrolyte through a port's reaction
 `'Li+ + e- = Li'`: Li⁺ from the port's outside phase (the electrolyte, terminal Li⁺), e⁻ the host's
 carrier at the node, Li⁰ at the node. So the port is the electrolyte with its Li reference, and
@@ -459,7 +460,8 @@ A region's `velocity` (m/s toward +x, uniform: incompressible in 1D) carries eve
 exponential fitting with the flow's Péclet number Pe = vh/D in the drift: constitutive.js `sgFlow` is
 `sg` at the inputs e − Pe and d − Pe, so the steady convection–diffusion profile is exact between
 nodes at any Pe. Advection is neither a dissipative channel nor a store: it exchanges free energy
-with whatever drives the liquid. So a flow's channel is `driven`, `work: { by: 'flow', name }`, and
+with whatever drives the liquid, in the continuum v times the solute's osmotic-pressure drop
+(−v∫c ∂μ/∂x dx = v·(Π_in − Π_out)): the pump's work against it. So a flow's channel is `driven`, `work: { by: 'flow', name }`, and
 its law splits r·A exactly for its fitted profile: along a segment N − v·c = −(D/h)·c·η′, so the
 profile dissipates (D/h)∫c·η′² ds = r·A + v·I ≥ 0, I = ∫c dη = Δc + d·∫c ds in closed form, and the
 pump puts in v·I (`carriedPower`; for a neutral species the flow carries at the ends' logarithmic
@@ -487,11 +489,16 @@ cross-section Φ is per area at the face it enters by and the beam spreads or co
 photons conserved (A(x)·Φ(x) = A_entry·Φ·e^{−α·depth}): each node of its material takes what's
 deposited in its box, A_entry times the planar closed form, so the light makes A_entry·Φ·(1 −
 e^{−αd}) on any grid; it can't enter where A = 0. Each node's channel is `driven`,
-`work: { by: 'light', name }`, a constant rate: r ≠ 0 at A = 0, the second law's second kind. What
-it makes (`makes`, 'e- + h+' by default) balances its charge. probe.js `ledger(model, state)` is the
+`work: { by: 'light', name }`, a constant rate: r ≠ 0 at A = 0, a driven channel (not a passive
+one, so no second-law test applies to it). Its rate doesn't depend on the quasi-Fermi splitting, so
+there's no stimulated emission or band filling in it: detailed balance with the light (Shockley–
+Queisser's) appears only if you add radiative recombination yourself. What it makes (`makes`, 'e- + h+' by default) balances its charge. probe.js `ledger(model, state)` is the
 second law's book at a steady state: since each solved balance row's rates sum to 0 there, Σ s·r·A
 over the species channels is Σ R_h·η_h over the held boxes, so what the light brings in at the
-levels of what it makes equals the dissipation plus what leaves each terminal, to rounding.
+levels of what it makes equals the dissipation plus what leaves each terminal, to rounding. That
+book is an identity at a steady state (the balance rows sum to zero), so its content is each
+channel's r·A ≥ 0; and "what the light brings in" is the generation times the quasi-Fermi
+splitting, not the photons' free energy: thermalisation is outside it.
 test2/light.test.js holds a uniformly lit absorber (n = n₀ + Δ exactly; V_oc its quasi-Fermi
 splitting), the short-circuit current qG·L·tanh(d/L), V_oc against kT·ln(I_sc/I₀ + 1), Beer–Lambert's
 totals through a slab and a sphere, and the ledger at short circuit, open circuit and under load.

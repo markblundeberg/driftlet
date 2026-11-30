@@ -20,7 +20,8 @@
 // Invariants (each checked in test2/diffuse.test.js):
 //   1. F Σ z_i Γ_i = q at a neutral bulk (Gauss's law across the layer), to the quadrature's error;
 //   2. a z:z salt's closed forms, q = −√(8εRTc)·sinh(zs/2), Γ_± = (2c/κ)(e^{∓zs/2} − 1);
-//   3. Gibbs adsorption, dω = −(q/F)·RT ds − Σ Γ_i dμ_i: at a neutral bulk along neutral changes
+//   3. Gibbs adsorption, dω = +(q/F)·RT ds − Σ Γ_i dμ_i (q the layer's charge, the plane's −q:
+//      Lippmann's dγ = −σ dψ − ΣΓ dμ with σ = −q): at a neutral bulk along neutral changes
 //      of composition, ∂Γ_i/∂s = −∂(q/F)/∂ln c_i and ∂Γ_i/∂ln c_j = ∂Γ_j/∂ln c_i (the linear term,
 //      zero there, is what breaks them off it);
 //   4. the derivatives are the functions' (central differences).
