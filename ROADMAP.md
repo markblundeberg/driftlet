@@ -729,16 +729,24 @@ one when this list is worth it.
   reports (diagnostics.changeFloor); the default stays the amount, as the cheaper norm. Still open:
   the high-injection Auger slab's 7076 steps, 1627 rejected, for its first picosecond (its dielectric
   relaxation ~1e-15 s).
-- **src2 advance: a transient current read at its contact.** rtol now bounds the error at the end
-  of a call (errorControl 'global', advance.js's head), but a terminal current is read at its
-  contact box, from the step's supply there. Where that is a small difference of large fluxes (a
-  reverse diode's majority carriers early in a transient, 1e-10 s after a −1 → −1.1 V step), it
-  inherits the potentials' error times their conductance: 7% off at rtol 1e-4 with the state within
-  9e-7 RT of a tight run's, and its currentResolution (0.4%) doesn't include that. The fix is
-  steady's: read it at the cut of least conductance (terminal-cuts.js cutReader), there its
-  conduction across the cut plus the time derivative of the charge on one side. That touches the
-  step's Kirchhoff checks and the error estimate, which reads the same current (its current-limited
-  rejections are erratic there: a 1.5× step moving the estimate 10×).
+- **src2 advance: a transient current set by a drop below the potentials' tolerance.** rtol bounds
+  the error at the end of a call (errorControl 'global', advance.js's head). But a reverse diode 1e-10 s
+  after a −1 → −1.1 V step reads its current 7% off at rtol 1e-4 (0.45% at rtol 1e-6, 0.3% with
+  maxStep 1e-13). The current is the depletion layer's recharge through the neutral p side, whose
+  majority level drops 1.5e-7 RT there (I/G). The state's error in that drop, 1e-8 RT, is well within
+  the potentials' promise but 6.5% of the drop. It is not where the current is read: reading it at the
+  cut of least conductance, with the storage between contact and cut counted by the step's time
+  formula, agrees with the contact's reading to 1e-12 at every converged step (this diode, the open
+  base, the MOS, the forward diode), by conservation (2.0/advance-current-cut, its code kept there). It
+  is that the step's current check can't see it. The check subtracts the contact's Gauss-ledger floor,
+  F·(the device's Gauss rounding and residuals)/h, 0.45% of this current, so the current never limits a
+  step here. With the cut reading's own floor it limits every step (steps of 2e-14 s, the budget spent
+  by 9e-12 s at rtol 1e-4). And past 1.2e-10 s a ±5.7e-27 mol/m² offset between the coarse and the
+  half-step readings, of opposite signs and in neither floor, collapses the step: its source is the
+  next thing to find. Even then, holding the current to rtol locally doesn't bound it at the end:
+  with the honest floor at rtol 1e-3, the current at 1e-10 s was still 6% off. What would: the
+  potentials judged against the drops that set the currents (the cut's conduction relative to its own
+  size, not RT), or the current's error carried from step to step, not estimated afresh each step.
 
 - **src2 branch and stability: the HH axon's Hopf on resolved grids.** Once the diffuse layers are
   resolved (0.05 nm cells and finer), stability's bar on the leading pair is 0.3–4.6 s⁻¹. That bar
