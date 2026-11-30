@@ -182,7 +182,11 @@ across the face with D/h → P), each optionally gated. A gate is a state of its
 of kind `state`, with a row of its own (a rate row with storage, conserving nothing and holding no
 charge) and its fraction stored there. A modulating channel relaxes it at α(V)(1 − x) − β(V)x,
 with V the gap's drop −D/C (a0-face-design §7), and a gated link's law is its base law times
-Π x^p. The cold start puts a gate at α/(α + β) of the starting drop. A jump's projection keeps its
+Π x^p. A gate reads the membrane's own drop, not the bath-to-bath voltage: that is the field its
+sensor sits in, and it is gauge-invariant (master's d8add2d). Hodgkin and Huxley fitted α and β to
+the bath-to-bath voltage, so with resolved diffuse layers the space-clamped axon's Hopf is
+8.853 µA/cm², not the textbook's 9.775, and it climbs to 9.775 as the layers' capacitance grows
+(test2/axon.test.js). The cold start puts a gate at α/(α + β) of the starting drop. A jump's projection keeps its
 fraction. The ε = 0 version (1.x's countercharge in the edge cells) is refused, for 2B.
 
 ### Transients on the slice

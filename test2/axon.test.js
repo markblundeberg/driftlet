@@ -151,3 +151,33 @@ test('the axon mirrored (the inside on the left), and with its species listed th
     near(a.V, plain, 1e-10, `${JSON.stringify(opts)}: the inside's V at the Hopf current`);
   }
 });
+
+// Why 8.85 and not the textbook's 9.775 (hh_ode.py, hh_eps.py: the ODE, three ways, µA/cm²):
+//   textbook   C_m·dV/dt = I − Σg(x)(V − E), the gates on V             9.775438  ω 586.23
+//   one V      C_eff·dV/dt = I − Σg(x)(V − E), the gates on V          9.738394  ω 588.54
+//   the device's limit: the links on the bulk-to-bulk V_b = σ/C_m + ψ_in + ψ_out (two Gouy–Chapman
+//              layers), the gates on the membrane's own drop V_m = σ/C_m   8.852875  ω 573.57
+// The gates read V_m (design §7: the field the voltage sensor sits in, gauge-invariant; master's
+// d8add2d). Hodgkin and Huxley fitted α and β to the bath-to-bath voltage, with the diffuse layers'
+// share folded in, so the textbook's is this model with the diffuse layers assumed away. As their
+// capacitance grows (ε raised: C_d = ε/λ_D ∝ √ε), the 0.77 mV between V_m and V_b at the Hopf
+// shrinks, and the device's Hopf climbs to the textbook's, its deficit halving with each ×4 in ε
+// (the ODE's: 0.9226, 0.4604, 0.2299, 0.1149, 0.0574 at ε × 1, 4, 16, 64, 256): the 9% is the
+// diffuse layers and nothing else. (The device stays ~2e-3 below the ODE at each ε: the water's
+// own polarization, above.)
+const ODE_EPS = { 1: 8.852875070646657, 4: 9.315079303894112, 16: 9.545490897347959, 64: 9.660522701241382, 256: 9.717994936063148 };
+const TEXTBOOK = 9.775437995393126;
+test('as the diffuse layers\' capacitance grows, the Hopf climbs to the textbook\'s 9.775438: the 9% is the diffuse layers', () => {
+  const deficit = {};
+  for (const f of [1, 4, 16, 64, 256]) {
+    // (λ_D ∝ √ε: the grid that resolves it at ε = 78.3, widened with it)
+    const I = hopfByStability({ hmin: 5e-11 * Math.sqrt(f), hmax: 5e-8, ratio: 1.1 }, { epsr: 78.3 * f }).I * 100;
+    assert.ok(Math.abs(I - ODE_EPS[f]) < 3e-3, `ε × ${f}: ${I} vs the ODE's ${ODE_EPS[f]}`);
+    deficit[f] = TEXTBOOK - I;
+  }
+  for (const [a, b] of [[1, 4], [4, 16], [16, 64], [64, 256]]) {
+    const ratio = deficit[a] / deficit[b];
+    assert.ok(ratio > 1.9 && ratio < 2.15, `ε × ${a} → ${b}: the deficit falls by ${ratio}, not √4`);
+  }
+  assert.ok(deficit[256] < 0.065 && deficit[256] > 0, `ε × 256: ${deficit[256]} below the textbook`);
+});
