@@ -150,6 +150,8 @@ function dhKappa(M, zeta, m) {
     k = next;
     if (it === 399) return NaN;
   }
+  // (no ions at all, every c_ref·e^ζ underflowed: κ = 0 is the root, where Newton's slope is 0)
+  if (k === 0) return 0;
   // Newton on h(κ) = κ² − rhs(κ), h′ = 2κ − rhs′ (= Δ at the root)
   for (let it = 0; it < 50; it++) {
     let s = 0, s4 = 0;
@@ -256,36 +258,85 @@ export const statStore = Object.freeze({
   },
 });
 
-// ex = ζ − ln(c/c_ref) of species a, and ∂ex/∂ζ_b = δ_ab − K_ab/c_a
-function crefOf(M, a) {
-  const kind = M[0];
-  return kind === KIND.lattice ? M[3 + a] : kind === KIND.debyeHuckel ? M[5 + a] : kind === KIND.redlichKister ? M[3] : M[2];
+// The excess of species a, ex_a = ζ_a − ln(c_a/c_ref,a), and dex[b] = ∂ex_a/∂ζ_b = δ_ab − K_ab/c_a,
+// each from the model in the log domain, never through ln c: finite where c underflows (ex → 0 as
+// the species goes dilute, the model's ideal limit), so a flux or a rate on it tends to the ideal
+// law's instead of 0/0. NaN past Debye–Hückel's fold.
+const SQRT8 = Math.sqrt(8), rkOut = new Float64Array(3);
+export function excessOf(M, a, zeta, dex) {
+  const kind = M[0], m = M[1];
+  if (kind === KIND.fermiHalf || kind === KIND.fermiZero) {
+    const z = zeta[0];
+    // (below −30, the series' first term: 𝓕_{1/2}e^{−ζ} = 1 − e^ζ/√8 + …, ln(1 + e^ζ)e^{−ζ} = 1 − e^ζ/2 + …,
+    // so ex and its slope are e^ζ/√8 or e^ζ/2 to a relative e^ζ)
+    if (z < -30) { const u = kind === KIND.fermiHalf ? Math.exp(z) / SQRT8 : 0.5 * Math.exp(z); dex[0] = u; return u; }
+    if (kind === KIND.fermiHalf) { const f = fermiHalf(z); dex[0] = 1 - fermiMinusHalf(z) / f; return z - Math.log(f); }
+    const c = z > 0 ? z + Math.log1p(Math.exp(-z)) : Math.log1p(Math.exp(z));
+    dex[0] = 1 - sig(z) / c;
+    return z - Math.log(c);
+  }
+  if (kind === KIND.lattice) {
+    // ex_a = ln(1 + Σw) for every a, ∂/∂ζ_b = w_b/(1 + Σw) = c_b/c_max
+    const cMax = M[2];
+    let top = 0;
+    for (let b = 0; b < m; b++) top = Math.max(top, zeta[b] + Math.log(M[3 + b] / cMax));
+    let s = Math.exp(-top), w = 0;
+    for (let b = 0; b < m; b++) { lw[b] = Math.exp(zeta[b] + Math.log(M[3 + b] / cMax) - top); s += lw[b]; w += lw[b]; }
+    for (let b = 0; b < m; b++) dex[b] = lw[b] / s;
+    return top === 0 ? Math.log1p(w) : top + Math.log(s);
+  }
+  if (kind === KIND.redlichKister) {
+    // ζ = ln(x/(1 − x)) + ln(c_max/c_ref) + g(x) − g(0), c = c_max·x: ex = −ln(1 − x) + g(x) − g(0), and
+    // 1 − K/c = 1 − (1 − x)/(1 + x(1 − x)g′) = x(1 + (1 − x)g′)/(1 + x(1 − x)g′)
+    rkOccupancy(zeta[0], M, rkOut);
+    const x = rkOut[0], w = rkOut[1], n = M[4], gp = rkGp(M, 5, n, x);
+    dex[0] = (x * (1 + w * gp)) / (1 + x * w * gp);
+    return (x < 0.5 ? -Math.log1p(-x) : -Math.log(w)) + rkG(M, 5, n, x) - rkG(M, 5, n, 0);
+  }
+  if (kind === KIND.debyeHuckel) {
+    // ex_a = ln γ_a = −z_a²f(κ), ∂ex_a/∂ζ_b = −z_a² f′ Q z_b² c_b/Δ
+    const k = dhKappa(M, zeta, m);
+    if (!Number.isFinite(k)) { dex.fill(NaN, 0, m); return NaN; }
+    const Q = M[2], lB = M[3], ra = M[4], f = (lB * k) / (2 * (1 + k * ra)), fp = lB / (2 * (1 + k * ra) * (1 + k * ra));
+    const za2 = M[5 + m + a] * M[5 + m + a];
+    let s4 = 0;
+    for (let b = 0; b < m; b++) { const z2 = M[5 + m + b] * M[5 + m + b]; lw[b] = z2 * M[5 + b] * Math.exp(zeta[b] + z2 * f); s4 += z2 * lw[b]; }
+    const D = 2 * k - Q * fp * s4;
+    for (let b = 0; b < m; b++) dex[b] = k > 0 ? (-za2 * fp * Q * lw[b]) / D : 0;
+    return -za2 * f;
+  }
+  throw new RangeError(`statistics: no model of kind ${kind}`);
 }
+
+const exL = new Float64Array(MAX), exR = new Float64Array(MAX), zl = new Float64Array(MAX), zrr = new Float64Array(MAX);
 function sgValue(p, x, slope) {
   const g = p[0], a = p[1], rho = p[2], M = block(p, 3), m = M[1];
-  const zL = x.subarray ? x.subarray(0, m) : x.slice(0, m), zR = x.subarray ? x.subarray(m, 2 * m) : x.slice(m, 2 * m);
-  const e = x[2 * m], d = x[2 * m + 1], cref = crefOf(M, a);
-  evaluate(M, zL, sc, sK);
-  evaluate(M, zR, sc2, sK2);
-  // (the right end's c at its own c_ref, ρ·c_ref,L: a graded Fermi–Dirac species'; ex is c_ref's free)
-  const cL = sc[a], cR = rho * sc2[a];
-  const exL = zL[a] - Math.log(cL / cref), exR = zR[a] - Math.log(sc2[a] / cref), dd = d + exR - exL;
-  let N, dNdcL = 0, dNdcR = 0, dNdd, dNde;
+  for (let b = 0; b < m; b++) { zl[b] = x[b]; zrr[b] = x[m + b]; }
+  const e = x[2 * m], d = x[2 * m + 1];
+  // (ln(c/c_ref) = ζ − ex at each end, from the model's own excess: the right end's c at its own
+  // c_ref, ρ·c_ref,L, a graded Fermi–Dirac species'; ex is c_ref's free)
+  const xL = excessOf(M, a, zl, exL), xR = excessOf(M, a, zrr, exR), dd = d + xR - xL;
+  const cref = crefOf(M, a);
+  let N, nL = 0, nR = 0, dNdd, dNde;
   if (e <= 0) {
-    const b = bernoulli(dd), E = Math.expm1(e);
-    N = -g * cL * b * E; dNdcL = N / cL; dNdd = -g * cL * bernoulliDerivative(dd) * E; dNde = -g * cL * b * Math.exp(e);
+    const cL = cref * Math.exp(zl[a] - xL), b = bernoulli(dd), E = Math.expm1(e);
+    N = -g * cL * b * E; nL = N; dNdd = -g * cL * bernoulliDerivative(dd) * E; dNde = -g * cL * b * Math.exp(e);
   } else {
-    const b = bernoulli(-dd), E = Math.expm1(-e);
-    N = g * cR * b * E; dNdcR = N / cR; dNdd = -g * cR * bernoulliDerivative(-dd) * E; dNde = -g * cR * b * Math.exp(-e);
+    const cR = rho * cref * Math.exp(zrr[a] - xR), b = bernoulli(-dd), E = Math.expm1(-e);
+    N = g * cR * b * E; nR = N; dNdd = -g * cR * bernoulliDerivative(-dd) * E; dNde = -g * cR * b * Math.exp(-e);
   }
-  // through c_a and ex_a at each end: ∂c_a/∂ζ_b = K_ab, ∂ex_a/∂ζ_b = δ_ab − K_ab/c_a
+  // through ln c_a and ex_a at each end: ∂ln c_a/∂ζ_b = δ_ab − ∂ex_a/∂ζ_b
   for (let b = 0; b < m; b++) {
-    const kL = sK[a * m + b], kR = sK2[a * m + b];
-    slope[b] = dNdcL * kL - dNdd * ((a === b ? 1 : 0) - kL / cL);
-    slope[m + b] = dNdcR * rho * kR + dNdd * ((a === b ? 1 : 0) - kR / sc2[a]);
+    const own = a === b ? 1 : 0;
+    slope[b] = nL * (own - exL[b]) - dNdd * exL[b];
+    slope[m + b] = nR * (own - exR[b]) + dNdd * exR[b];
   }
   slope[2 * m] = dNde; slope[2 * m + 1] = dNdd;
   return N;
+}
+function crefOf(M, a) {
+  const kind = M[0];
+  return kind === KIND.lattice ? M[3 + a] : kind === KIND.debyeHuckel ? M[5 + a] : kind === KIND.redlichKister ? M[3] : M[2];
 }
 export const sgStat = Object.freeze({
   name: 'sg-statistics', arity: -1, scratch: 0, affinity: Object.freeze({ input: -2, sign: -1 }), // e = η_R − η_L = −A
@@ -297,3 +348,4 @@ export const sgStat = Object.freeze({
     return firstOrder(v, gr, X, out, n);
   },
 });
+
