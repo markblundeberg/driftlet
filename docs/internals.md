@@ -621,7 +621,37 @@ the mesh condition bypassed at a 1.77 nm edge has one negative direction, and a 
 +7.86e8 s⁻¹ that the default shifts miss. With a negative direction, or a check that doesn't
 conclude, the verdict falls to the count, and `reason` says why. The corresponding exact balance
 projection has real nonpositive rates. A verified growing or oscillatory mode outside its
-error invalidates the check. Otherwise the verdict is `undecided`.
+error invalidates the check. Otherwise the dissipation certificate below can decide.
+
+Off detailed balance, by any amount (the off-affinity slopes pass 64 machine epsilons at a bias
+of 1e-15 V on the dark cell), `stable` can still be certified without a complete count, by the
+same pairing. At a finite mode $`(J + \lambda M)v = 0`$ the algebraic rows give $`Av = 0`$, and
+pairing each storing row with its own slot gives $`v^*Jv + \lambda\, v^*Mv = 0`$ over those rows.
+On $`A`$'s null space $`v^*Mv = Q(v)`$ is real (the store is a free energy's Hessian, and a Gauss
+row books the charges its stores do, so the electrostatic part is $`\varepsilon|\nabla\delta\phi|^2`$),
+and so $`\operatorname{Re}\lambda = -H(v)/Q(v)`$ with $`H`$ the symmetric part of the pairing of
+$`J`$. With $`Q`$ convex and $`H - \tau Q`$ positive definite on that space (and on the conserved
+amounts' constraints $`w^\mathsf{T}Mv = 0`$, which a finite nonzero mode keeps), every finite mode
+has $`\operatorname{Re}\lambda \le -\tau`$: no growing or neutral mode can hide from it however
+incomplete the search. At detailed balance $`H`$ is the dissipation and $`\tau`$ the slowest rate;
+a drive adds a skew. Both inertias come from the block LDLᵀ above (src2/storage-inertia.js,
+`dissipationForms` and `dissipationInertia`; the laws a border diagonalised with the last block),
+each tested less $`10^{-8}`$ times the identity in the Ruiz-scaled variables, so a form definite
+only within its rounding is no certificate (the thyristor's on state at 10 A/m², definite at
+$`10^{-12}`$ of its scale but not $`10^{-10}`$). `diagnostics.dissipation` has `ok`, `rate` (the
+largest τ tried that passed, halving from the rightmost verified rate and then three steps within
+the last factor of two: on the lit cell 1.82e6 s⁻¹ against its leading 1.987e6), and on a failure
+the counts and `reason`. A verified mode past −rate refuses the result. The dissipation form needs
+`model.native` (a record's store or rate law has no pairing known to be symmetric); the premise
+that the storage pairing's skew part vanishes on the constraint space is tested against dense
+null spaces (test2/stability-dissipation.test.js: 1e-16 of the symmetric part on the cells, the
+sphere, a diode's face, the thyristor). It is sufficient, not necessary: a regenerative device
+near its folds (the thyristor's on state below about 0.47 V, its blocking leg above about 6 V)
+has a direction where $`H < 0`$ while every mode still decays, and so does the spherical salt cell
+at 0.6 V (at 0.3 V it passes). It costs one LDLᵀ and about six more for the rate: 14k–82k of Σm³
+on bench2's stability cases (its `dissipation` counter), 200k on the thyristor. Otherwise the verdict is `undecided`, and `reason` says
+which certificates failed (the count, how many of the rank bound's modes were verified; the
+dissipation form, its directions; the contour, if asked) and that `contour: true` is left.
 
 Pass `contour: true` to count growing modes independently of the Krylov search.
 `diagnostics.contour.unstable` is the number of finite roots in the open right half-plane,

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
-import { isomers, resistor, diode, salt } from './slice-fixtures.js';
+import { isomers, resistor, diode, salt, chargedWell } from './slice-fixtures.js';
 import { bistable, linearChemistry, openBase } from './stability-fixtures.js';
 import { brusselator, brusselatorWindow } from './branch-fixtures.js';
 
@@ -103,8 +103,9 @@ test('the driven slice counts agree with the independent small-grid reference', 
     const contour = result.diagnostics?.contour;
     assert.equal(contour?.unstable ?? contour?.nominalUnstable, 0, contour?.reason ?? result.reason);
     if (contour.unstable === null) {
-      assert.equal(result.verdict, 'undecided');
-      assert.match(result.reason, /verified mode is within its reported error/);
+      // (the count withheld leaves the verdict to the other certificates: here the dissipation's)
+      assert.match(contour.reason, /verified mode is within its reported error/);
+      assert.equal(result.verdict, result.diagnostics.dissipation?.ok ? 'stable' : 'undecided', result.reason);
     } else {
       assert.equal(result.verdict, 'stable');
     }
@@ -114,10 +115,18 @@ test('the driven slice counts agree with the independent small-grid reference', 
 });
 
 test('an exhausted contour budget leaves the verdict undecided', () => {
-  const result = analyze(resistor({ V: 0.01 }), { contourBudget: 1 });
+  // (a device the dissipation certificate can't decide either: the charged well, its form one
+  // direction short of definite; the resistor it decides, the exhausted count withheld beside it)
+  const result = analyze(chargedWell(12), { contourBudget: 1 });
   assert.equal(result.diagnostics?.contour?.unstable, null);
+  assert.equal(result.diagnostics.dissipation.ok, false);
   assert.equal(result.verdict, 'undecided');
   assert.match(result.reason, /contour budget of 1 attempts ended at .* s⁻¹/);
+  const decided = analyze(resistor({ V: 0.01 }), { contourBudget: 1 });
+  assert.equal(decided.diagnostics?.contour?.unstable, null);
+  assert.match(decided.diagnostics.contour.reason, /contour budget of 1 attempts ended at .* s⁻¹/);
+  assert.equal(decided.verdict, 'stable');
+  assert.ok(decided.diagnostics.dissipation.ok);
 });
 
 test('a refused contour preserves independently decided decay and growth', () => {

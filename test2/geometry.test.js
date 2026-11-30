@@ -172,8 +172,8 @@ test('a cross-section through the probes and every driver; a profile A(x) mirror
   for (const [kind, v] of Object.entries(P.byKind(m, { samples: 4 }))) none(v.violations, kind);
   const s = solve(m, null);
   assert.ok(s.ok, s.reason);
-  const st = stability(m, s.state, { modes: 2 });
-  assert.ok(st.verdict === 'stable' || st.verdict === 'undecided', `${st.verdict}: ${st.reason}`);
+  const st = stability(m, s.state, { modes: 2 }); // (biased: 'stable' by the dissipation certificate)
+  assert.equal(st.verdict, 'stable', st.reason);
   assert.ok(st.modes[0].lambda.re < 0, 'its leading mode decays');
   const z = impedance(m, s.state, { terminals: ['left'], omegas: [1, 1e4, 1e8] });
   assert.ok(z.ok, z.reason);

@@ -136,10 +136,9 @@ test('a lit cell through the probes and every driver; mirrored (lit from the oth
   const { s, sol } = solved(def);
   // (stability: its leading mode the base's slowest, Δn = 0 at the collecting contact and Δn′ = 0 at
   // the other, λ = −(1/τ_eff + D(π/2d)²) in low injection, τ_eff = 1/(k(n₀ + p₀)); the verdict
-  // 'undecided' (a biased device, lit or dark, has no detailed balance and the search no complete
-  // count: the plan's "driven devices come out undecided"), never 'unstable')
+  // 'stable', by the dissipation certificate: no detailed balance under light, and no complete count)
   const st = stability(m, s.state, { modes: 2 });
-  assert.ok(st.verdict === 'stable' || st.verdict === 'undecided', `${st.verdict}: ${st.reason}`);
+  assert.equal(st.verdict, 'stable', st.reason);
   const slow = -(k * (n0 + p0) + D * (Math.PI / (2 * 50e-6)) ** 2);
   assert.ok(Math.abs(st.modes[0].lambda.re / slow - 1) < 1e-3, `slowest ${st.modes[0].lambda.re} vs ${slow}`);
   const z = impedance(m, s.state, { terminals: ['right'], omegas: [1, 1e4, 1e7] });
