@@ -393,12 +393,7 @@ export function advance(model, state, drive = {}, options = {}) {
   // 1e-11 s at −97 V)
   const heldI = model.terminals.map((_, t) => kinds[t] === 'I' && L.terminalSlot[t] >= 0);
   let trail = [];
-  // (and an underflow at a state its layers' conditions refuse says so: a held current through an
-  // ε = 0 electrolyte can hand the layers its bulk's ions until a layer reaches across it,
-  // conditions.js, the review's low-salt cell at 5261.24 s on two grids)
   function underflow(reason) {
-    const why = admissible(model, old.u, old.uLo, old.V);
-    if (why) return `${reason}; at the last accepted state (t=${time}) ${why}`;
     if (!heldI.some(Boolean) || trail.length < 8) return reason;
     const run = trail;
     for (let t = 0; t < heldI.length; t++) {

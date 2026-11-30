@@ -5,7 +5,7 @@
 // past 1e-2. Its closed form, stated before testing: the analytic face's capacitance over the
 // resolved one's, less 1, is (tanh(d/λ_D) − 1)·C_s/(C_s + εκ) at a small drop (the Stern C_s in
 // series with the layer's εκ), for NaCl at 0.01 mol/m³ (λ_D 96 nm) across d = λ_D/0.1 to λ_D/0.35, at
-// 10 mV, 25 °C. And a held current that hands the layers the bulk's ions: its refusal says so.
+// 10 mV, 25 °C. And a held current that hands the layers the bulk's ions: its refusal names them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, SliceError } from '../src2/compile.js';
@@ -40,22 +40,24 @@ test('a layer\'s reach across its bulk: the analytic capacitance off the resolve
   assert.ok(!s.ok && /diffuse layer on its (left|right) side reaches across its bulk: λ_D 9\.6\d+e-8 m .* off by about 2e\^\{−2d\/λ_D\} = 0\.0104 \(past 0\.01\)/.test(s.reason), s.reason);
 });
 
-test('a held current that hands the layers the bulk\'s ions: the step underflows where a layer reaches across the emptied bulk, and the refusal says so', () => {
+test('a held current that hands the layers the bulk\'s ions: refused where its path leaves the layers\' conditions, the thinned ions named', () => {
   // the review's low-salt cell (Fe³⁺/Fe²⁺ 0.1 mol/m³ in 1 mol/m³ NaCl, 1 µm, D 1e-7), stepped from 1e-5
   // to 3e-5 A/m², past Frumkin's fold (2.75e-5): V climbs as the layers charge, and they take the
-  // bulk's ions (its NaCl at 0.09 mol/m³ by 5000 s, 4e-4 by 5261.24) until the step underflows there
+  // bulk's ions (its NaCl at 0.09 mol/m³ by 5000 s; before the per-step check, the step underflowed
+  // at 5261.24 s, 4e-4 mol/m³ left, with no word of why). Refused at the step where a layer's edge
+  // cell no longer holds it (the mesh condition), its edge's ions in the reason
   const face = (k) => ({ phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: k, alpha: 0.4 }], diffuse: { epsr: 78.3 } });
   const sp = { D: 1e-7, mu0: 0 }, contact = held({ I: 1e-5 });
   contact.V = undefined;
   const m = compile({ T, species: feSpecies(), materials: { water: { epsr: 0, species: { 'Fe3+': sp, 'Fe2+': sp, 'Na+': sp, 'Cl-': sp } }, Pt: metal() },
     regions: [{ material: 'Pt', length: 1e-6 }, { material: 'water', length: 1e-6, c0: { 'Fe3+': 0.1, 'Fe2+': 0.1, 'Na+': 1, 'Cl-': 1.5 } }, { material: 'Pt', length: 1e-6 }],
-    interfaces: [face(1e-5), face(10)], contacts: { left: contact, right: held() }, grid: { hmin: 5e-8, hmax: 1e-7, ratio: 1.2 } });
+    interfaces: [face(1e-5), face(10)], contacts: { left: contact, right: held() }, grid: { hmin: 4e-7, hmax: 4e-7, ratio: 1.2 } });
   const s = solve(m, null);
   assert.ok(s.ok, s.reason);
   // (two layers in one region: each has half its bulk, to the midplane)
   for (const l of solution(m, s.state).layers) near(l.span, 5e-7, 1e-12, `${l.name}: its bulk`);
   const a = advance(m, s.state, { I: { left: 3e-5 } }, { t1: 1e4 });
-  assert.ok(!a.ok && /underflows at t=5261\.24.*at the last accepted state .* reaches across its bulk/.test(a.reason), a.reason);
+  assert.ok(!a.ok && /^the step ending at t=51\d\d\.\d+: .* is not a stable store .* \(its edge's ions at 0\.0\d+ mol\/m³ of charge each way: a held current can thin them/.test(a.reason), a.reason);
 });
 
 const near = (a, b, rel, what) => assert.ok(Math.abs(a - b) <= rel * Math.abs(b) + 1e-300, `${what}: ${a} vs ${b}`);

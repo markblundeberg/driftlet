@@ -14,8 +14,9 @@
 // a midplane, coth(d/λ_D) against a bath at d: off by about reach = 2e^{−2d/λ_D}, λ_D its edge's
 // bulk Debye length at the layer's ε (the review's thin cell: 3.0% at λ_D/d = 0.48, 51% at 1.9;
 // tanh's −3.07% and −51.7%; at larger drops less, the tail the same and the charge larger). Refused
-// past reach 1e-2 (d < 2.65 λ_D) by name; a held current can bring it on, the layers taking the
-// bulk's ions (the review's low-salt cell at 3e-5 A/m²: its NaCl from 1 to 4e-4 mol/m³ by 5261 s).
+// past reach 1e-2 (d < 2.65 λ_D) by name. A held current can thin the bulk, the layers taking its
+// ions (the review's low-salt cell at 3e-5 A/m²: its NaCl from 1 to 0.09 mol/m³ by 5000 s), and
+// both refusals name the edge's ions.
 //
 // admissible(model, u, uLo, Vhat) → null, or the reason (a string): each layer (model.layers, from
 // the records) at the state, its ζ and s read from its own stores' inputs.
@@ -133,7 +134,7 @@ export function admissible(model, u, uLo, Vhat) {
     for (let k = 0; k < 200 && !(f(hi) > 0); k++) hi *= 2;
     for (let k = 0; k < 80; k++) { const mid = 0.5 * (lo + hi); if (f(mid) > 0) hi = mid; else lo = mid; }
     const lambda = at.debye;
-    return `face ${name}'s diffuse layer on its ${layer.side} side is not a stable store at this state: its edge half-cell is ${w.toExponential(3)} m, and at a diffuse drop of ${(s * model.VT * 1e3).toFixed(2)} mV (λ_D ${lambda.toExponential(3)} m) it needs more than ${hi.toExponential(3)} m (a0-face-design §2; a z:z salt's h/2 > λ_D(1 − sech(s/2))): give that face's edge cell at least ${(2 * hi).toExponential(3)} m`;
+    return `face ${name}'s diffuse layer on its ${layer.side} side is not a stable store at this state: its edge half-cell is ${w.toExponential(3)} m, and at a diffuse drop of ${(s * model.VT * 1e3).toFixed(2)} mV (λ_D ${lambda.toExponential(3)} m) it needs more than ${hi.toExponential(3)} m (a0-face-design §2; a z:z salt's h/2 > λ_D(1 − sech(s/2))): give that face's edge cell at least ${(2 * hi).toExponential(3)} m (its edge's ions at ${(c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2).toPrecision(3)} mol/m³ of charge each way: a held current can thin them, the layers taking the bulk's ions)`;
   }
   return null;
 }

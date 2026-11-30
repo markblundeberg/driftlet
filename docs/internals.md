@@ -282,8 +282,9 @@ tanh(d/λ_D) of a semi-infinite one's charge against a midplane and coth(d/λ_D)
 it is off by about 2e^{−2d/λ_D}. The analytic face's capacitance comes out
 (tanh(d/λ_D) − 1)·C_s/(C_s + εκ) off the resolved one's, within 2% of that deviation at λ_D/d from
 0.25 to 0.35 (test2/layer-reach.test.js). `solution().layers` reads that `reach` for every layer, and
-a state past 1e-2 (d < 2.65 λ_D) is refused by name. A held current can bring this on, as the layers
-take the bulk's ions; a step that underflows at such a state says so.
+a state past 1e-2 (d < 2.65 λ_D) is refused by name. A held current can thin the bulk as the layers
+take its ions, so this refusal and the mesh condition's both name the edge's ions (the review's
+low-salt cell past its fold: refused at 5124 s, its NaCl down to 0.05 mol/m³ from 1).
 
 A conductor's face takes an inner plane on its electrolyte's side (the adsorbates below, the same
 records, features.js innerSide): its stack is then metal, inner plane, the electrolyte's plane, the
