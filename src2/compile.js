@@ -21,9 +21,15 @@
 // Then Facts: the definition's derived facts, once (facts.js), and the drive's, memoised per
 // drive kind (model.drive(controls)).
 //
-// The model is frozen. It holds the normalised definition (spec), the records, the layout, the
-// facts, whether the built-in records were used intact, the terminals (the two contacts, with their V from the definition) and a key that names
-// the definition, its records and its layout for state checks. Nothing in it changes after compile.
+// The model is frozen. It holds the normalised definition (spec), its own copy of the definition as
+// given (definition) and the compile options (options), from which regrid, edit and a drive's variant
+// compile (carry.js), the records, the layout, the facts, whether the built-in records were used
+// intact, the terminals (the two contacts, with their V from the definition) and a key that names
+// the definition, its records and its layout for state checks (a function counted by its source:
+// two closures of one source over different values share a key). Nothing in it changes after
+// compile. A state's controls (controlsOf) name each terminal's kind: V, I by name, and R by name
+// with its resistance where a source is behind one; a call's controls may name R too (carry.js
+// switches the variant; the model's own drive sample accepts only its own R, 0 for a held V).
 import { normalize, SliceError } from './definition.js';
 import { records as featureRecords } from './features.js';
 import { layout, CompileError } from './layout.js';
@@ -40,7 +46,7 @@ function checkControls(controls, terminals) {
   if (controls === null || typeof controls !== 'object') throw new RangeError('controls must be an object ({ V: { name: volts }, I: { name: A/m² } })');
   const names = terminals.map((t) => t.name);
   for (const key of Object.keys(controls)) {
-    if (!['V', 'I', 'kind'].includes(key)) throw new RangeError(`controls.${key}: controls take V (volts), I (A/m²) and kind, by terminal`);
+    if (!['V', 'I', 'R', 'kind'].includes(key)) throw new RangeError(`controls.${key}: controls take V (volts), I (A/m²), R (Ω·m², a source V behind it) and kind, by terminal`);
     const part = controls[key];
     if (part === undefined) continue;
     if (part === null || typeof part !== 'object') throw new RangeError(`controls.${key} must be an object by terminal name`);
@@ -49,7 +55,8 @@ function checkControls(controls, terminals) {
     }
   }
   for (const name of names) {
-    if (controls.V?.[name] !== undefined && controls.I?.[name] !== undefined) throw new RangeError(`controls: terminal ${name} is named twice, in V and in I (a terminal holds one drive, its definition's)`);
+    if (controls.V?.[name] !== undefined && controls.I?.[name] !== undefined) throw new RangeError(`controls: terminal ${name} is named twice, in V and in I (a terminal holds one drive: a voltage, a current, or a voltage behind R)`);
+    if (controls.R?.[name] !== undefined && controls.I?.[name] !== undefined) throw new RangeError(`controls: terminal ${name} is named in I and in R (a series resistance is behind a voltage source: give V and R, or I alone)`);
   }
 }
 
@@ -57,7 +64,10 @@ const DRIVE_NAME = { V: 'a voltage', I: 'a current', R: 'a source behind a serie
 
 export { SliceError, CompileError };
 
-const plain = (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : v); // (a law's functions drop out; its name and parameters stay)
+// (a function counts by its source: dropped, two extensions with one name and parameters but other
+// code, or two c0 functions, made one key, and a state of either was accepted by the other, the Stage
+// 3 review's finding 8. Two closures of one source over different values still share one: say so.)
+const plain = (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : typeof v === 'function' ? `function ${v.toString()}` : v);
 function hash(text) {
   let h = 0x811c9dc5;
   for (let k = 0; k < text.length; k++) h = Math.imul(h ^ text.charCodeAt(k), 0x01000193) >>> 0;
@@ -67,6 +77,16 @@ function hash(text) {
 // (the default for a forced test run: DRIFTLET_TIES=multipliers|grouped|shared; Worker-safe)
 const envTies = typeof process !== 'undefined' ? process.env?.DRIFTLET_TIES : undefined;
 
+// A definition's own copy (plain data, its functions and typed arrays kept by reference to their
+// values: a typed array copied, a function as it is): what a model keeps, so a caller's later change
+// to its definition changes neither the model nor what regrid and edit (carry.js) compile from it.
+export function copyDefinition(v) {
+  if (ArrayBuffer.isView(v)) return v.slice();
+  if (Array.isArray(v)) return v.map(copyDefinition);
+  if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, copyDefinition(x)]));
+  return v;
+}
+
 export function compile(def, { records: rewrite, checkGauge = true, ties = envTies ?? 'shared' } = {}) {
   if (!['multipliers', 'grouped', 'shared'].includes(ties)) throw new RangeError(`compile: ties must be 'multipliers', 'grouped' or 'shared', got ${JSON.stringify(ties)}`);
   // (a refusal past normalize, in the records' keys, is named in the definition's: names.js;
@@ -74,7 +94,7 @@ export function compile(def, { records: rewrite, checkGauge = true, ties = envTi
   let spec;
   try {
     spec = normalize(def);
-    return compileSpec(def, spec, { rewrite, checkGauge, ties });
+    return compileSpec(copyDefinition(def), spec, { rewrite, checkGauge, ties });
   } catch (error) {
     throw namedError(spec, error);
   }
@@ -119,6 +139,9 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
   const model = {
     // (the records too: two models of one definition whose records differ are two models)
     key: hash(JSON.stringify(def, plain) + JSON.stringify(recs, plain) + L.keys.join()),
+    // (the definition it was compiled from, its own copy, and the options: regrid, edit and a drive
+    // kind's variant compile from them, carry.js)
+    definition: def, options: Object.freeze({ records: rewrite, checkGauge, ties }),
     native: !rewrite && checkGauge, ties, sharedTies: shared, keptTies: kept, spec, records: recs, layout: L, facts, terminals, x: grid.x, T: spec.T, RT: spec.RT, VT: spec.VT,
     // (each diffuse layer's isotherm, its condition checked at every state: conditions.js)
     layers: recs.flatMap((rec) => rec.layers ?? []),
@@ -142,14 +165,20 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
     // voltage's V̂ = V/V_T, a source's behind R likewise, a held current's I/F (mol/(m²·s));
     // controls { V: { name: volts }, I: { name: A/m² } }, each defaulting to the definition's
     // and back: the controls a drive sample is
+    // (and R by terminal where a source is behind one: a state's controls name its every terminal's
+    // kind, so a verb can tell which drive variant the state is of, carry.js)
     controlsOf(sample) {
-      const V = {}, I = {};
-      terminals.forEach((t, k) => { if (t.drive === 'I') I[t.name] = sample[k] * FARADAY; else V[t.name] = sample[k] * spec.VT; });
-      return Object.keys(I).length ? { V, I } : { V };
+      const V = {}, I = {}, R = {};
+      terminals.forEach((t, k) => { if (t.drive === 'I') I[t.name] = sample[k] * FARADAY; else V[t.name] = sample[k] * spec.VT; if (t.drive === 'R') R[t.name] = t.R; });
+      return { V, ...(Object.keys(I).length && { I }), ...(Object.keys(R).length && { R }) };
     },
     driveSample(controls = {}) {
       checkControls(controls, terminals);
       return Float64Array.from(terminals, (t) => {
+        // (R names the drive's kind with its value: this model's, or another variant's, which the verbs
+        // switch to before they get here, carry.js; R: 0 is a held voltage)
+        const R = controls.R?.[t.name];
+        if (R !== undefined && R !== (t.drive === 'R' ? t.R : t.drive === 'V' ? 0 : NaN)) throw new RangeError(`controls.R.${t.name}: ${t.name} is driven by ${t.drive === 'R' ? `a source behind ${t.R} Ω·m²` : DRIVE_NAME[t.drive]} in this model, not behind ${R} Ω·m² (the verbs switch a drive's kind: carry.js)`);
         if (t.drive === 'I') {
           if (controls.V?.[t.name] !== undefined) throw new RangeError(`controls.V.${t.name}: ${t.name} is driven by a current (give controls.I.${t.name}, A/m²)`);
           const I = controls.I?.[t.name] ?? t.I;
