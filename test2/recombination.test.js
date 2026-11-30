@@ -98,17 +98,26 @@ test('a uniform slab decays at SRH\'s rate: stability\'s leading mode and advanc
   const [e200, e400] = [seen('be', 200), seen('be', 400)];
   near((e200 - rate) / (e400 - rate), 2, 0.02, 'BE converges as h');
   // by advance's own step control: its default norm measures each amount's error against the amount,
-  // here the minority population, 1001 times the excess the closed form describes (2.7e-4 off at
-  // rtol 1e-8); errorScale 'change' measures it against the amount's change, and meets rtol (with
-  // amountAtol below a box's 3.5e-22 mol/m² of holes)
-  const adaptive = (errorScale, rtol) => {
-    const a = advance(mx, null, {}, { t1, rtol, errorScale, amountAtol: 1e-40 });
+  // here the minority population, 1001 times the excess the closed form describes; errorScale
+  // 'change' measures it against the amount's change, and meets rtol (with amountAtol below a box's
+  // 3.5e-22 mol/m² of holes) down to its floor, 64·levelTol of the amount, which it reports
+  const adaptive = (errorScale, rtol, errorControl) => {
+    const a = advance(mx, null, {}, { t1, rtol, errorScale, amountAtol: 1e-40, ...(errorControl && { errorControl }) });
     assert.ok(a.ok, a.reason);
-    return -Math.log((solution(mx, a.state).amounts[1] - p0 * L) / (d * L)) / t1;
+    return { rel: -Math.log((solution(mx, a.state).amounts[1] - p0 * L) / (d * L)) / t1 / rate - 1, floor: a.diagnostics.changeFloor ?? 0, steps: a.diagnostics.accepted };
   };
-  near(adaptive('change', 1e-6), rate, 1e-6, 'adaptive, errorScale change, rtol 1e-6');
-  near(adaptive('change', 1e-4), rate, 1e-4, 'adaptive, errorScale change, rtol 1e-4');
-  assert.ok(Math.abs(adaptive('amount', 1e-6) / rate - 1) > 1e-3, 'the default norm, rtol 1e-6: the background\'s scale');
+  assert.ok(Math.abs(adaptive('change', 1e-6).rel) <= 1e-6, 'adaptive, errorScale change, rtol 1e-6');
+  assert.ok(Math.abs(adaptive('change', 1e-4).rel) <= 1e-4, 'adaptive, errorScale change, rtol 1e-4');
+  // below the floor rtol buys nothing, and the result says so: rtol 1e-8 lands where 1e-6 did (6.0e-7)
+  // with nearly every step decided by the floor
+  const below = adaptive('change', 1e-8);
+  assert.ok(Math.abs(below.rel) > 1e-7 && below.floor > 0.9 * below.steps, `the floor: ${below.rel}, ${below.floor} of ${below.steps} steps`);
+  // 'amount': the background's scale. Per step (errorControl 'local', the control before 2.0's),
+  // 4.6e-3 off at rtol 1e-6; at the end (the default), 5.1e-5: 50 times rtol, the background
+  // still setting the scale of what 'amount' promises
+  assert.ok(Math.abs(adaptive('amount', 1e-6, 'local').rel) > 1e-3, 'per step, rtol 1e-6: the background\'s scale');
+  const amount = adaptive('amount', 1e-6).rel;
+  assert.ok(Math.abs(amount) < 1e-4 && Math.abs(amount) > 1e-5, `at the end, rtol 1e-6: ${amount}`);
 });
 
 test('at equilibrium every recombination\'s rate is 0 to rounding and nothing grows', () => {

@@ -717,9 +717,20 @@ one when this list is worth it.
   the norm's scale, not the stiffness: each amount's error is measured against the amount, the
   minority population 1001 times the excess the closed form describes; and amountAtol (1e-30 mol/m²)
   is 3e-9 of a box's holes there. `errorScale: 'change'` (the error against the amount's change over
-  the step) meets rtol on the excess; the default stays the amount, as the cheaper norm. Still open:
+  the step) meets rtol on the excess down to its floor, 64·levelTol of the amount, which it now
+  reports (diagnostics.changeFloor); the default stays the amount, as the cheaper norm. Still open:
   the high-injection Auger slab's 7076 steps, 1627 rejected, for its first picosecond (its dielectric
   relaxation ~1e-15 s).
+- **src2 advance: a transient current read at its contact.** rtol now bounds the error at the end
+  of a call (errorControl 'global', advance.js's head), but a terminal current is read at its
+  contact box, from the step's supply there. Where that is a small difference of large fluxes (a
+  reverse diode's majority carriers early in a transient, 1e-10 s after a −1 → −1.1 V step), it
+  inherits the potentials' error times their conductance: 7% off at rtol 1e-4 with the state within
+  9e-7 RT of a tight run's, and its currentResolution (0.4%) doesn't include that. The fix is
+  steady's: read it at the cut of least conductance (terminal-cuts.js cutReader), there its
+  conduction across the cut plus the time derivative of the charge on one side. That touches the
+  step's Kirchhoff checks and the error estimate, which reads the same current (its current-limited
+  rejections are erratic there: a 1.5× step moving the estimate 10×).
 
 - **src2 branch and stability: the HH axon's Hopf on resolved grids.** Once the diffuse layers are
   resolved (0.05 nm cells and finer), stability's bar on the leading pair is 0.3–4.6 s⁻¹. That bar
