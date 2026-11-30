@@ -57,7 +57,7 @@ test('passed: the charge each terminal has passed since the call began, a jump\'
     const q = solution(m, r.state).terminals, tr = r.trace;
     for (const side of ['left', 'right']) {
       const passed = tr.terminals[side].passed.at(-1), dq = q[side].charge - q0[side].charge;
-      assert.ok(Math.abs(passed - dq) < 2e-3 * Math.abs(dq), `${what}, ${side}: passed ${passed} against the plate's ${dq} C/m²`);
+      assert.ok(Math.abs(passed - dq) < 1e-10 * Math.abs(dq), `${what}, ${side}: passed ${passed} against the plate's ${dq} C/m²`);
     }
     // a step at the start is a jump: its impulse is in the trace and in passed from the first point
     if (!breakpoints) {
@@ -125,4 +125,21 @@ test('fixed steps recorded on their own grid from clocks that aren\'t 0, and pas
   const k = advance(m, rest.state, (t) => ({ V: { right: tri(t) } }), { t1: 1.5e-3, breakpoints: [1e-3], step: 1e-4, record: { every: 1e-4 } });
   assert.ok(k.ok, k.reason);
   assert.deepEqual([k.diagnostics.accepted, k.trace.t.length], [15, 15]);
+});
+
+test('passed under BE and at a BDF2 run\'s first step is the charge the step\'s formula implies: the blocking cell\'s plates to 1e-12, fixed steps on a ramp from rest and a held step', () => {
+  // (the trapezoid of step-end currents before: −10.3% (BE) and −9.7% (BDF2) on a ramp in 5 steps,
+  // +10.2% on a held step under BE at 1 µs: the groundwork review's finding 4)
+  const m = compile(fx.salt({ V: 0, grid: { hmin: 5e-10, hmax: 2e-8, ratio: 1.1 } })), rest = solve(m, null), q0 = solution(m, rest.state).terminals.right.charge;
+  for (const method of ['be', 'bdf2']) {
+    for (const [what, drive, opts] of [
+      ['a ramp to 0.1 V over 1 ms, 5 steps', (t) => ({ V: { right: 0.1 * Math.min(1, t / 1e-3) } }), { t1: 5e-4, step: 1e-4, breakpoints: [1e-3] }],
+      ['a held 0.1 V step, steps of 1 µs', { V: { right: 0.1 } }, { t1: 1e-5, step: 1e-6 }],
+    ]) {
+      const r = advance(m, rest.state, drive, { ...opts, method, record: { every: opts.step } });
+      assert.ok(r.ok, `${method}, ${what}: ${r.reason}`);
+      const dq = solution(m, r.state).terminals.right.charge - q0, passed = r.trace.terminals.right.passed.at(-1);
+      assert.ok(Math.abs(passed / dq - 1) < 1e-12, `${method}, ${what}: passed ${passed} against the plate's ${dq}`);
+    }
+  }
 });

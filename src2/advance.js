@@ -85,9 +85,9 @@
 // less than two steps away reached in two even steps); no breakpoint: the BDF2 history and the step
 // control carry on through it, a cut step's successor the step the control had proposed. V is the
 // drive's at a terminal held at a voltage, else its unknown; current the accepted step's (as the
-// state's terminals); passed the charge it has passed into the device since the call began (C/m²),
-// the trapezoid of the step-end currents over each step (the first after the start or a jump the
-// step's own current, where the start's isn't known) and each jump's impulse whole. A time within
+// state's terminals); passed the charge it has passed into the device since the call began (C/m²):
+// each step's charge as its time formula implies it, h·I under BE (the step's current is its mean)
+// and (h·I + b·ΔQ_prev)/a under BDF2 (record, below), and each jump's impulse whole. A time within
 // a few ulps of a breakpoint is that breakpoint, reported at it; one at a jump is its left side.
 // (Recording by chunks restarted the step at every call: the Stage 3 draft's Fe CV took 40,598
 // steps for a point a millivolt, recorded here in 1,708, against 1,145 unrecorded.)
@@ -116,7 +116,6 @@ import { stateFacts } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { solve } from './steady.js';
-import { solution } from './readout.js';
 
 const OPTIONS = {
   method: 'bdf2', rtol: 1e-3, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10, errorScale: 'amount', errorControl: 'global',
@@ -436,7 +435,7 @@ function advanceRun(model, state, drive = {}, options = {}) {
     impulses.push({ time, terminals });
     if (recorded) {
       for (let k = 0; k < nextV.length; k++) trace.passedNow[k] += terminals[model.terminals[k].name].charge;
-      trace.havePrev = false; // (the current after a jump is the next step's)
+      trace.havePrev = false; // (the jump's charge is no step's: the next is BE)
     }
     const spare = old;
     old = candidate; candidate = spare;
@@ -530,18 +529,24 @@ function advanceRun(model, state, drive = {}, options = {}) {
     next: 0, t: [], V: model.terminals.map(() => []), current: model.terminals.map(() => []), passed: model.terminals.map(() => []),
     passedNow: new Float64Array(nt), prev: new Float64Array(nt), havePrev: false,
   };
-  if (trace && state?.terminals && state.status === 'stepped' && !switched) {
-    model.terminals.forEach((t, k) => { trace.prev[k] = state.terminals[t.name]?.current ?? NaN; });
-    trace.havePrev = trace.prev.every(Number.isFinite);
-  } else if (trace && state?.status === 'steady' && !switched) {
-    const sol = solution(model, { ...state, driveSample: old.V });
-    model.terminals.forEach((t, k) => { trace.prev[k] = sol.terminals[t.name].current; });
+  // (a stepped state whose BDF2 history this call continues: its last step's charge, estimated as
+  // that step's h·I, for the first step's formula)
+  if (trace && state?.terminals && state.history && state.lastStep > 0 && !switched) {
+    model.terminals.forEach((t, k) => { trace.prev[k] = state.lastStep * (state.terminals[t.name]?.current ?? NaN); });
     trace.havePrev = trace.prev.every(Number.isFinite);
   }
-  function record(h) {
+  // Each step's charge as its time formula implies it (step-equation.js: h·I = a·ΔQ − b·ΔQ_prev, a =
+  // (1 + 2q)/(1 + q), b = q²/(1 + q), q = h/h_prev, BE's q = 0): ΔQ = (h·I + b·ΔQ_prev)/a. Under BE it
+  // is h·I, the step's current being its mean; under BDF2 the charge its derivative was taken of,
+  // so a terminal whose current is all storage passes exactly its change of charge. (The trapezoid of
+  // step-end currents before was first order under BE and at a BDF2 run's first step: −10.3% on a
+  // ramp from rest in 5 steps, the groundwork review's finding 4.)
+  function record(h, q) {
+    const a = (1 + 2 * q) / (1 + q), b = (q * q) / (1 + q);
     for (let k = 0; k < nt; k++) {
-      trace.passedNow[k] += h * ((trace.havePrev ? trace.prev[k] : coarseI[k]) + coarseI[k]) / 2;
-      trace.prev[k] = coarseI[k];
+      const dq = (h * coarseI[k] + (q > 0 ? b * (trace.havePrev ? trace.prev[k] : h * coarseI[k] / q) : 0)) / a;
+      trace.passedNow[k] += dq;
+      trace.prev[k] = dq;
     }
     trace.havePrev = true;
     // (each record time this step ended on: one, or an edge's or t1's that is also a record time)
@@ -652,7 +657,7 @@ function advanceRun(model, state, drive = {}, options = {}) {
     const h = endTau - tau, hitEdge = endTau === limit && limitAbs === edges[edge];
     if (!(h > 0)) return stepFail(underflow(`step size underflows at t=${time}${lastRejection()}`));
     const haveHistory = method === 'bdf2' && !atBreakpoint && dtLast > 0;
-    const useOlder = haveHistory && bdf2Ratio(h, dtLast, endTau, tau) ? older : null;
+    const useOlder = haveHistory && bdf2Ratio(h, dtLast, endTau, tau) ? older : null, qStep = useOlder ? h / dtLast : 0;
     let why, error = 0;
     try {
       sampleDrive(candidate.V, end, hitEdge ? 'left' : 'right');
@@ -717,7 +722,7 @@ function advanceRun(model, state, drive = {}, options = {}) {
     // the grid point to rounding, not to the bit, and read as off the grid it held stepIndex, so the
     // next step ended where this one did: 56 of 65 clocks refused, the groundwork review's finding 2)
     if (!(fixed && landed && Math.abs(endTau - proposal) > rounding)) stepIndex++;
-    if (recorded) record(h);
+    if (recorded) record(h, qStep);
     if (hitEdge) {
       edge++;
       stepIndex = 1;
