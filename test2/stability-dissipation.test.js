@@ -181,9 +181,9 @@ function nullBasis(C, n) {
   }
   return Z;
 }
-// eigenvalues of a small symmetric matrix (cyclic Jacobi)
-function eigenvalues(S) {
-  const m = S.length, a = S.map((r) => Float64Array.from(r));
+// eigenvalues of a small symmetric matrix (cyclic Jacobi), and with vectors: eigen(S).vectors[k] is the kth's
+function eigen(S) {
+  const m = S.length, a = S.map((r) => Float64Array.from(r)), v = Array.from({ length: m }, (_, i) => Float64Array.from({ length: m }, (_, j) => (i === j ? 1 : 0)));
   for (let sweep = 0; sweep < 100; sweep++) {
     let off = 0;
     for (let i = 0; i < m; i++) for (let j = i + 1; j < m; j++) off += a[i][j] * a[i][j];
@@ -194,13 +194,27 @@ function eigenvalues(S) {
       const c = 1 / Math.hypot(1, t), s = t * c;
       for (let k = 0; k < m; k++) { const kp = a[k][p], kq = a[k][q]; a[k][p] = c * kp - s * kq; a[k][q] = s * kp + c * kq; }
       for (let k = 0; k < m; k++) { const pk = a[p][k], qk = a[q][k]; a[p][k] = c * pk - s * qk; a[q][k] = s * pk + c * qk; }
+      for (let k = 0; k < m; k++) { const kp = v[k][p], kq = v[k][q]; v[k][p] = c * kp - s * kq; v[k][q] = s * kp + c * kq; }
     }
   }
-  return a.map((r, i) => r[i]);
+  return { values: a.map((r, i) => r[i]), vectors: Array.from({ length: m }, (_, k) => Float64Array.from({ length: m }, (_, i) => v[i][k])) };
+}
+const eigenvalues = (S) => eigen(S).values;
+// the skew part's size against the symmetric part, scale-free: κ = ‖Q^{-1/2} S Q^{-1/2}‖₂ on Q's range
+// (the error a complex mode's Re λ = −H/Q makes is about κ·|Im λ|). Not max|S|/max|Q|, which a large
+// entry of Q elsewhere hides: on the folded Fe cell it read 1.5e-8 where κ is 3e-2.
+function kappa(Q, S, cut = 1e-9) {
+  const { values, vectors } = eigen(Q), top = Math.max(...values);
+  const R = vectors.map((u, k) => (values[k] > cut * top ? u.map((x) => x / Math.sqrt(values[k])) : null)).filter(Boolean);
+  const T = R.map((a) => R.map((b) => { let t = 0; for (let i = 0; i < a.length; i++) for (let j = 0; j < a.length; j++) t += a[i] * S[i][j] * b[j]; return t; }));
+  const TT = T.map((_, i) => T.map((_, j) => { let t = 0; for (let k = 0; k < T.length; k++) t += T[k][i] * T[k][j]; return t; }));
+  return Math.sqrt(Math.max(0, ...eigenvalues(TT)));
 }
 // the forms on the constraint space, dense: Zᵀ(H − τQ)Z with its eigenvalues, and the skew part of the
-// storage pairing there against its symmetric part
-function denseForms(m, s, { laws = false, tau = 0 } = {}) {
+// storage pairing there against its symmetric part (κ). folded: pair a terminal's row as built, its
+// conductor's folded rows in it (the default unfolds them, as the certificate does: a second route,
+// row combinations of the dense matrices)
+function denseForms(m, s, { laws = false, tau = 0, folded = false } = {}) {
   const L = m.layout, n = L.n, ws = evaluate(m, s.state.u, s.state.uLo, s.state.driveSample, workspace(m));
   const { J, M } = dense(m, ws);
   const store = (r) => L.rowKind[r] === 'balance' || L.rowKind[r] === 'terminal';
@@ -216,6 +230,12 @@ function denseForms(m, s, { laws = false, tau = 0 } = {}) {
   }
   // scale each column (a congruence: the inertia is the same) so carriers decades apart weigh alike
   const d = Array.from({ length: n }, (_, i) => { let big = 0; for (let r = 0; r < n; r++) big = Math.max(big, Math.abs(J[r][i]), Math.abs(J[i][r])); return big > 0 ? 1 / Math.sqrt(big) : 1; });
+  // the pairing's rows: a terminal's less w × each folded row that stores
+  const PJ = J.map((r) => Float64Array.from(r)), PM = M.map((r) => Float64Array.from(r));
+  if (!folded) (L.terminalFold ?? []).forEach((fold, t) => {
+    const ts = L.terminalSlot[t];
+    for (const [k, w] of fold) if (ts >= 0 && M[k].some((v) => v !== 0)) for (let j = 0; j < n; j++) { PJ[ts][j] -= w * J[k][j]; PM[ts][j] -= w * M[k][j]; }
+  });
   const pair = (X, i, j) => ((store(i) ? X[i][j] : 0) + (store(j) ? X[j][i] : 0)) / 2 * d[i] * d[j];
   const Z = nullBasis(C.map((r) => r.map((v, j) => v * d[j])), n);
   const project = (f) => {
@@ -223,12 +243,13 @@ function denseForms(m, s, { laws = false, tau = 0 } = {}) {
     const XZ = Z.map((b) => Float64Array.from({ length: n }, (_, i) => { let t = 0; for (let j = 0; j < n; j++) t += X[i][j] * b[j]; return t; }));
     return Z.map((a) => XZ.map((xb) => { let t = 0; for (let i = 0; i < n; i++) t += a[i] * xb[i]; return t; }));
   };
-  const H = project((i, j) => pair(J, i, j) - tau * pair(M, i, j));
-  const Q = project((i, j) => pair(M, i, j));
-  const S = project((i, j) => ((store(i) ? M[i][j] : 0) - (store(j) ? M[j][i] : 0)) / 2 * d[i] * d[j]);
-  const h = eigenvalues(H), big = Math.max(...h.map(Math.abs));
+  const H = project((i, j) => pair(PJ, i, j) - tau * pair(PM, i, j));
+  const Q = project((i, j) => pair(PM, i, j));
+  const S = project((i, j) => ((store(i) ? PM[i][j] : 0) - (store(j) ? PM[j][i] : 0)) / 2 * d[i] * d[j]);
+  const h = eigenvalues(H), big = Math.max(...h.map(Math.abs)), q = eigenvalues(Q), qbig = Math.max(...q.map(Math.abs));
   return { h, big, negative: h.filter((e) => e < -1e-13 * big).length, zero: h.filter((e) => Math.abs(e) <= 1e-13 * big).length,
-    skew: Math.max(...S.flat().map(Math.abs)), store: Math.max(...Q.flat().map(Math.abs)), lawList, ws };
+    curvesDown: q.filter((e) => e < -1e-11 * qbig).length, kappa: kappa(Q, S),
+    entries: Math.max(...S.flat().map(Math.abs)) / Math.max(...Q.flat().map(Math.abs)), lawList, ws };
 }
 const blockForms = (m, ws, lawList, tau = 0, margin = 0) => dissipationInertia(dissipationForms(m, ws, {}, lawList), tau, margin);
 
@@ -245,7 +266,7 @@ test('the block LDLᵀ\'s inertia against dense eigenvalues on the null space, a
   ];
   for (const [label, { m, s }, negative, zero] of cases) {
     const f = denseForms(m, s);
-    assert.ok(f.skew <= 1e-12 * f.store, `${label}: the storage pairing's skew part on the null space ${f.skew} of ${f.store}`);
+    assert.ok(f.kappa <= 1e-6, `${label}: the storage pairing's skew part on the null space, κ = ${f.kappa}`);
     const b = blockForms(m, f.ws, []);
     assert.ok(b.ok, `${label}: ${b.reason}`);
     assert.deepEqual([b.negative, b.zero], [f.negative, f.zero], `${label}: block ${b.negative}/${b.zero} vs dense ${f.negative}/${f.zero} (dense eigenvalues ${f.h.slice().sort((x, y) => x - y).slice(0, 3)})`);
@@ -330,4 +351,30 @@ test('nearly dependent constraint rows (the thin cell\'s, 7e-7 in the scaled var
   const ws = evaluate(m, s.state.u, s.state.uLo, s.state.driveSample, workspace(m));
   const b = dissipationInertia(dissipationForms(m, ws, {}, lawsOf(m, m.drive(), stateFacts(m.layout, m.facts, ws).amounts, ws.amount)), 0);
   assert.deepEqual([b.nonpositive, b.negative, b.zero], [0, undefined, undefined]);
+});
+
+test('a conductor-backed terminal at a held current: its row is paired unfolded, so the store is convex and its pairing symmetric, which κ measures and max|S|/max|Q| could not', async () => {
+  // The cold review's F1: behind a conductor the terminal's row has the metal carrier's balance at
+  // the face folded in (layout.js terminalRows), so pairing it with V̂ paired the face's electron store
+  // with V̂, which stores nothing: the storage form had a negative direction on a convex device, and
+  // the certificate said "the stored amounts' free energy is not convex here". The Fe³⁺/Fe²⁺ cell at a
+  // held current, on a coarse grid
+  const { feSpec } = await import('./electrode-fixtures.js');
+  for (const I of [-30, 0]) {
+    const def = feSpec({ I });
+    def.grid = { hmin: 2e-9, hmax: 4e-7, ratio: 1.5 };
+    const { m, s } = solved(def), label = `I = ${I} A/m²`;
+    assert.ok(m.layout.terminalFold.some((f) => f.length > 0), `${label}: a folded row`);
+    const unfolded = denseForms(m, s, { laws: true }), folded = denseForms(m, s, { laws: true, folded: true });
+    assert.equal(unfolded.curvesDown, 0, `${label}: unfolded, the store is convex`);
+    assert.ok(unfolded.kappa <= 1e-6, `${label}: unfolded, κ = ${unfolded.kappa}`);
+    assert.ok(folded.curvesDown >= 1 && folded.kappa > 1e-5, `${label}: folded, ${folded.curvesDown} negative, κ = ${folded.kappa}`);
+    assert.ok(folded.entries < 1e-6, `${label}: the entrywise measure doesn't see it (${folded.entries})`);
+    const st = stability(m, s.state, { modes: 1 });
+    assert.deepEqual([st.diagnostics.storage.ok, st.diagnostics.storage.negative], [true, 0], `${label}: ${JSON.stringify(st.diagnostics.storage)}`);
+    assert.doesNotMatch(st.reason ?? '', /not convex/, label);
+    // (it isn't certified: the metal's ohmic link to the terminal is 1e10 times the face's reaction,
+    // so the form's last pivot block, V̂'s, is resolved only to rounding)
+    if (I) assert.match(st.reason, /the dissipation certificate failed: the dissipation form has 1 where it is zero to within its rounding/, label);
+  }
 });

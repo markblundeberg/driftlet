@@ -584,7 +584,7 @@ function dissipation(model, ws, cache, storage, front, slowest, laws, balanced) 
     const split = bare.ok && bare.zero !== undefined, all = bare.ok ? bare.nonpositive : at.nonpositive;
     const neg = split ? bare.negative : undefined, nil = split ? bare.zero : undefined;
     const parts = split ? [neg && `${neg} direction${neg > 1 ? 's' : ''} where the drive's skew outweighs the dissipation`,
-      nil && `${nil} where nothing dissipates`].filter(Boolean).join(' and ')
+      nil && `${nil} where it is zero to within its rounding (nothing dissipates there, or too little to resolve beside the form's scale)`].filter(Boolean).join(' and ')
       : `${all} direction${all > 1 ? 's' : ''} where it isn't positive (negative or zero: the constraint rows are too nearly dependent to say which)`;
     return fail(`the dissipation form has ${parts}`, { nonpositive: all, ...(split && { negative: neg, zero: nil }), work });
   }

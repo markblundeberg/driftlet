@@ -21,7 +21,8 @@
 //
 // The form is the second variation of the free energy over RT, δη·δn: Q(x) = Σ x_r (M x)_r over
 // the rows that store (a species balance, whose slot is its level η = μ̄/RT; a terminal's, whose
-// slot is V̂ and whose storage is its charge over F), symmetrised (the store kind's own check, the
+// slot is V̂ and whose storage is its charge over F, its row paired unfolded where a conductor's
+// balance rows are folded into it), symmetrised (the store kind's own check, the
 // probes' byKind, is that it's symmetric where it's defined), on the null space of the algebraic
 // rows' Jacobian A (Gauss, neutrality, a face's algebraic rows). The unknowns are every slot that
 // Q or A reads (a gate's state is neither: its rows relax on their own at detailed balance).
@@ -94,6 +95,35 @@ function prepareForms(model, ws, cache, kind, laws = []) {
     return values[off + (r - offX[i]) * sizes[j] + (s - offX[j])];
   };
   const store = (r) => STORES.has(L.rowKind[r]), constraint = (r) => CONSTRAINTS.has(L.rowKind[r]);
+  const near = (r) => { const top = Math.min(blockOf[r] + 1, nb - 1); return [offX[Math.max(blockOf[r] - 1, 0)], offX[top] + sizes[top]]; };
+  // A conductor behind a current-driven terminal has its carrier's balance rows folded into the
+  // terminal's row (layout.js terminalRows: Σ w·row added, exact at a solution). Paired with V̂ as it
+  // is, the row's storage is the face node's, which nothing stores against V̂: the pairing is then
+  // neither symmetric nor convex (the cold review's F1, the Fe³⁺/Fe²⁺ cell at a held current). Any
+  // combination of a mode's rows is zero too, so pair the row unfolded: less w·row of each folded row
+  // that stores (the rest store nothing, and their rates telescope in the sum). Each must read only
+  // slots beside the terminal's block, as the form's entries are.
+  const unfold = new Map();
+  for (let t = 0; t < (L.terminalFold?.length ?? 0); t++) {
+    const ts = L.terminalSlot[t], list = [];
+    if (ts < 0) continue;
+    for (const [k, w] of L.terminalFold[t]) {
+      const [lo, hi] = near(k);
+      let stores = false;
+      for (let s = lo; s < hi && !stores; s++) stores = at(M, k, s) !== 0;
+      if (!stores) continue;
+      for (let s = lo; s < hi; s++) if ((at(M, k, s) !== 0 || at(J, k, s) !== 0) && Math.abs(blockOf[s] - blockOf[ts]) > 1) return refuse(`the terminal ${L.keys[ts]}'s folded row ${L.keys[k]} reads past the blocks beside the terminal's, which this check doesn't cover`);
+      list.push([k, w]);
+    }
+    if (list.length) unfold.set(ts, list);
+  }
+  // a storing row's entries, unfolded
+  const row = (X, r, s) => {
+    let v = at(X, r, s);
+    const list = unfold.get(r);
+    if (list) for (const [k, w] of list) v -= w * at(X, k, s);
+    return v;
+  };
   // the unknowns the form reads: every storing slot, and any slot a stored amount (or, for the
   // dissipation form, a storing row's rate) or an algebraic row reads. (A slot that only an algebraic
   // row reads, a face's flux there, is free in it: the null space only grows, so a negative direction
@@ -102,9 +132,9 @@ function prepareForms(model, ws, cache, kind, laws = []) {
   for (let r = 0; r < n; r++) {
     if (store(r)) reads[r] = 1;
     else if (!constraint(r)) continue;
-    const top = Math.min(blockOf[r] + 1, nb - 1);
-    for (let s = offX[Math.max(blockOf[r] - 1, 0)]; s < offX[top] + sizes[top]; s++) {
-      if (store(r) ? at(M, r, s) !== 0 || (kind === 'dissipation' && at(J, r, s) !== 0) : at(J, r, s) !== 0) reads[s] = 1;
+    const [lo, hi] = near(r);
+    for (let s = lo; s < hi; s++) {
+      if (store(r) ? row(M, r, s) !== 0 || (kind === 'dissipation' && row(J, r, s) !== 0) : at(J, r, s) !== 0) reads[s] = 1;
     }
   }
   // each law's row over the slots (its amounts' slopes, as the pencil's law rows): a variable each
@@ -139,13 +169,13 @@ function prepareForms(model, ws, cache, kind, laws = []) {
     for (let b = Math.max(blockOf[e.slot] - 1, 0); b <= Math.min(blockOf[e.slot] + 1, nb - 1) && !any; b++) for (const v of index[b]) if (!v.con && at(J, e.slot, v.slot) !== 0) { any = true; break; }
     if (!any) list.splice(k, 1);
   }
-  return { J, M, at, store, index, nb, lawRows };
+  return { J, M, at, row, store, index, nb, lawRows };
 }
 
-function inertia({ J, M, at, store, index, nb, lawRows = [] }, kind, shift, margin = 0, split = true) {
+function inertia({ J, M, at, row, store, index, nb, lawRows = [] }, kind, shift, margin = 0, split = true) {
   const refuse = (reason) => ({ ok: false, reason });
-  // the pairing of a storing row with its own slot: δx_r·(X δx)_r, symmetrised
-  const pair = (X, p, q) => ((store(p.slot) ? at(X, p.slot, q.slot) : 0) + (store(q.slot) ? at(X, q.slot, p.slot) : 0)) / 2;
+  // the pairing of a storing row (unfolded) with its own slot: δx_r·(X δx)_r, symmetrised
+  const pair = (X, p, q) => ((store(p.slot) ? row(X, p.slot, q.slot) : 0) + (store(q.slot) ? row(X, q.slot, p.slot) : 0)) / 2;
   const entry = (p, q, reference) => {
     if (p.con && q.con) return 0;
     if (p.con) return at(J, p.slot, q.slot);
@@ -191,7 +221,9 @@ function inertia({ J, M, at, store, index, nb, lawRows = [] }, kind, shift, marg
   // dependent pair of rows, the thin cell's 7e-7 in the scaled variables, gives K₀ a pivot near
   // −σ², which the two factorizations needn't classify alike: n₋(K) − n₋(K₀) then miscounts).
   const m = index.reduce((t, I) => t + I.filter((e) => e.con).length, 0) + nl, size = index.reduce((t, l) => t + l.length, 0);
-  const a = ldl(K, index, kind, G, nl, ZERO);
+  // (a zero within ZERO for a decision: conservative; the bare dissipation form, a diagnosis only,
+  // resolves signs down to ROUND, so a direction positive by 4e-11 of its scale isn't called a zero)
+  const a = ldl(K, index, kind, G, nl, kind === 'dissipation' && !margin ? ROUND : ZERO);
   if (a.reason) return refuse(a.reason);
   const nonpositive = a.negative + a.zero - m;
   if (nonpositive < 0) return refuse(`the ${kind} form's factorization counted more positive directions than it has variables (${-nonpositive} too many): its signs aren't resolved`);
