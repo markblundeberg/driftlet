@@ -1211,7 +1211,19 @@ of Ranvier and each internode its own, with a port each: the nodes' gated, the i
 capacitance (myelin) and nothing else. The grid refines at every node's faces, and the spike jumps
 node to node, arriving at each within 1 µs of a compartmental cable's prediction (the same test).
 Each solution's `ports[k]` reports the gates at each node of the window, `gates[name][j]`,
-and the voltage they follow, `Vm[j]`. A gated window can't overlap another port's gated or
+and the voltage they follow, `Vm[j]`.
+
+What a transient starts from. A cold start (`advance(model, null, …)` at a held voltage)
+projects each region's `c0` with every plate uncharged, so the membrane starts at
+$`V_m = 0`$ (but beside a contact that holds its φ), the gates at their $`x_\infty(0)`$, and it
+repolarises through a whole transient: on a 2 cm squid cable, 30 ms leaves it 7 µV from rest, and
+a spike started there arrives some 10 µs late; from 60 ms it moves less than 0.1 µV. Let it settle
+100 ms before you measure. With the injecting end held at a current, a null start is the device
+at rest instead, `solve()`'s steady state with that terminal open (`diagnostics.start: 'rest'`),
+and without pumps that is the run-down axon, not the one `c0` describes: $`V_m`$ −50 mV at the
+contact to −11 mV at the sealed end, Na⁺ in and K⁺ out through every link. Give `c0` as functions
+of x to start from it: the null start is then its seeds, the terminal pinned at its voltage at rest
+(`start: 'seeds'`), which settles to −64.9964 mV on the same cable. A gated window can't overlap another port's gated or
 surfaced one.
 
 ### What a solution reports

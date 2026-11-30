@@ -136,7 +136,9 @@ held current passes no impulse. That storage includes another terminal's plate i
 port's window reaching the contact's end box: its ions carry the plate's countercharge (once let
 move, the cable's injecting contact passed a·C·(h/2)·ΔI·h/κ at a jump, and the spike came 1.8 µs
 early at h = 0.4 mm; test2/cable.test.js). A null start at a held current is the device at rest: solve's
-state with that terminal open, from which the current steps on. Impedance at a held current excites δ(I/F) and reads Z = δV/δI
+state with that terminal open, from which the current steps on; where nothing pumps it is the
+run-down device (an axon's, V_m −50 … −11 mV), which device.md's gated port says, with how to start
+from c0's seeds instead (c0 as a profile). Impedance at a held current excites δ(I/F) and reads Z = δV/δI
 from the terminal's own unknown; behind R its Y is per volt of the source. Stability freezes the
 drive: at a held current a terminal-coupled mode is a pole of Z, which is a zero of the
 voltage-held Y(s). The consistency harness checks that, given the voltage-held twin. Branch traces
