@@ -288,8 +288,10 @@ test('the Fe cell traced in current: branch locates its fold, the stability mark
   const { m, r, fold } = trace();
   // 1.26.0 on this grid (~/.cache/driftlet-claude/ref-1.26.0, the same protocol): fold I* =
   // −108.1199193304509 A/m² at V* = −1.1221573990658833, back at I0 at V = −2.035692620317808.
-  // This is the test grid's fold: the double layer isn't resolved here, and as hmin shrinks the fold
-  // moves to −96.09, −90.63, −88.74, −88.11 (hmin/16), both codes alike (2.0/electrode/REPORT.md)
+  // This is the test grid's fold, 24% from the continuum's (−87.326 A/m², the refinement test below):
+  // two codes sharing one model agree on one grid, which says nothing of the grid. Refining hmin
+  // alone moves it to −96.09, −90.63, −88.74, −88.11 (hmin/16), both codes alike, toward about −87.8,
+  // the limit of this grid's ratio (1.194): the spacing a Debye length out stays (ratio − 1)·x
   assert.ok(fold.located);
   near(fold.I, -108.1199193304509, 1e-10, 'the fold\'s current');
   assert.ok(Math.abs(fold.V - -1.1221573990658833) < 1e-8, `the fold's voltage ${fold.V}`);
@@ -306,10 +308,44 @@ test('the Fe cell traced in current: branch locates its fold, the stability mark
   assert.ok(Math.max(...cl) > 20e3, `the layer's Cl⁻ at ${Math.max(...cl)} mol/m³`);
 });
 
-test('the fold converges as the grid refines, 2.0 and 1.26 alike on each (hmin/4)', () => {
+test('at hmin/4 alone, 2.0 and 1.26 agree on the fold grid by grid', () => {
   const { fold } = trace({ gridScale: 0.25 });
   near(fold.I, -90.63487120592005, 1e-10, 'hmin/4: 1.26\'s −90.63487120592005');
   assert.ok(Math.abs(fold.V - -1.130907990085411) < 1e-8, `hmin/4: the fold's V ${fold.V}`);
+});
+
+test('the fold converges to the continuum\'s, −87.326 A/m² at −1.13216 V, as hmin, hmax and the ratio refine together, at second order', () => {
+  // The reference: the continuum problem (PNP, Stern, Butler–Volmer, the three conserved amounts) as
+  // a boundary-value problem, solved by SciPy's adaptive collocation (solve_bvp at tolerance 1e-7,
+  // 1663–1682 nodes of its own mesh; no code or grid shared with driftlet: the electrode review's
+  // febvp_fold.py), held at −1.125, −1.13 and −1.135 V: I = −87.28482149, −87.32229665, −87.31960034
+  // A/m², the fold the parabola through them, −87.32606042 A/m² at −1.13216440 V (stable to 1e-9
+  // over tolerances 1e-5 … 3e-8). Here the same three voltages, held, on grids that halve hmin,
+  // ratio − 1 and hmax at each level: the gap to it falls by ~4 a level (hmin alone stalls near
+  // −87.8: the test above), and the last two levels' Richardson extrapolation lands within 1e-5.
+  const bvp = { pts: [-87.28482149160710, -87.32229665237494, -87.31960033994588], I: -87.32606041866097, V: -1.1321643996081565 };
+  const Vs = [-1.125, -1.13, -1.135], vertex = (I) => {
+    const [[x0, y0], [x1, y1], [x2, y2]] = Vs.map((v, k) => [v, I[k]]), den = (x0 - x1) * (x0 - x2) * (x1 - x2);
+    const a = (x2 * (y1 - y0) + x1 * (y0 - y2) + x0 * (y2 - y1)) / den, b = (x2 * x2 * (y0 - y1) + x1 * x1 * (y2 - y0) + x0 * x0 * (y1 - y2)) / den;
+    const c = y1 - a * x1 * x1 - b * x1;
+    return { V: -b / (2 * a), I: c - (b * b) / (4 * a) };
+  };
+  const levels = [[8, 0.1, 1], [16, 0.05, 2], [32, 0.025, 4], [64, 0.0125, 8]].map(([s, dr, hs]) => {
+    const d = feSpec({ V: -0.95 }); d.grid = { hmin: d.grid.hmin / s, hmax: d.grid.hmax / hs, ratio: 1 + dr };
+    const m = compile(d);
+    let state = null;
+    const I = [-0.95, -1.1, ...Vs].map((V) => { const r = solve(m, state, { V: { right: V } }); assert.ok(r.ok, `hmin/${s}, ${V} V: ${r.reason}`); state = r.state; return solution(m, r.state).terminals.right.current; }).slice(2);
+    return { I, fold: vertex(I) };
+  });
+  const gaps = levels.map((l) => l.fold.I - bvp.I);
+  for (let k = 1; k < gaps.length; k++) {
+    const ratio = gaps[k - 1] / gaps[k];
+    assert.ok(ratio > 3.5 && ratio < 4.5, `level ${k}: the gap falls by ${ratio} (second order: 4), ${gaps.join(', ')}`);
+  }
+  levels.at(-1).I.forEach((I, k) => near(I, bvp.pts[k], 2.5e-4, `hmin/64, ratio 1.0125, hmax/8: I at ${Vs[k]} V`));
+  const [a, b] = levels.slice(-2).map((l) => l.fold);
+  near(b.I + (b.I - a.I) / 3, bvp.I, 1e-5, 'the fold\'s I, extrapolated');
+  assert.ok(Math.abs(b.V + (b.V - a.V) / 3 - bvp.V) < 1e-6, `the fold's V, extrapolated: ${b.V + (b.V - a.V) / 3}`);
 });
 
 test('mirror and permutation of the cell: driven at its left electrode, and its species reversed, the same fold', () => {
