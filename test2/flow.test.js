@@ -256,4 +256,12 @@ test('flow and mixing: their spelling, and what is refused by name', () => {
   refuses(tracer({ v: Infinity }), /velocity/);
   const stat = tracer({ v: 1e-5 }); stat.materials.w.statistics = [{ type: 'lattice', species: ['X'], cMax: 2000 }];
   refuses(stat, /statistics model, is planned/);
+  // a flow into a contact that blocks what it carries (the 2C review's finding 7: at Pe 5 it solved
+  // with 148× the inlet's concentration at the wall, unwarned; at Pe 40 Newton stalled, unnamed)
+  const wall = tracer({ v: 1e-5 }); wall.contacts.right = {};
+  refuses(wall, /the flow carries 'X' into the right contact, which blocks it: in 1D the liquid has nowhere to go/);
+  const back = tracer({ v: -1e-5 }); back.contacts.left = {};
+  refuses(back, /into the left contact/);
+  const away = tracer({ v: -1e-5 }); away.contacts.right = {};
+  assert.ok(compile(away), 'a flow away from a blocking contact (an inlet that rejects it) compiles');
 });

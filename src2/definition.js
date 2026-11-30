@@ -1064,6 +1064,15 @@ export function normalize(def) {
     need(!what, `contacts.${side}: the cross-section is zero at this end (a sphere's centre or a cylinder's axis), a point that nothing passes, yet the contact ${what}, ` +
       "which passes only what the mesh makes of it. Leave it connecting nothing (the centre is then closed), or put the electrode at a radius: geometry's r0 > 0");
   }
+  // A flow into a contact that blocks a species it carries: in 1D the liquid has nowhere to go, and
+  // the solute piles up at the wall (148× the inlet's at Pe 5, unwarned) or Newton stalls (Pe 40,
+  // unnamed): the 2C review's finding 7. Its outlet must pass every mobile species the flow carries.
+  for (const [side, r] of [['left', 0], ['right', regions.length - 1]]) {
+    const reg = regions[r], v = reg.velocity ?? 0;
+    if (!(side === 'right' ? v > 0 : v < 0)) continue;
+    const mat = materials[reg.material], blocked = species.map((_, i) => i).filter((i) => mat.present[i] && mat.D[i] > 0 && contacts[side].links[i].type === 'blocked');
+    need(!blocked.length, `regions[${r}].velocity: the flow carries ${blocked.map((i) => `'${species[i].name}'`).join(', ')} into the ${side} contact, which blocks ${blocked.length > 1 ? 'them' : 'it'}: in 1D the liquid has nowhere to go, and what it carries piles up at the wall. Hold ${blocked.length > 1 ? 'them' : 'it'} there (an outlet), or end the flow at a face`);
+  }
   const ports = portsOf(def, regions, materials, species, speciesIndex, grid, contacts, geometry);
   need([contacts.left, contacts.right, ...ports].some((t) => t.drive !== 'I'), ports.length
     ? 'contacts and ports: every terminal is driven by a current, so nothing sets the device\'s level: hold one at a voltage (V, or V behind R)'
