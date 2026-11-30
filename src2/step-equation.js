@@ -328,6 +328,18 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       cuts: cuts.map((cut) => ({ terminal: cut.terminal, between: [cut.at, cut.at + 1] })),
       bind: x => bordered.bind(coefficients(x.ws)),
       check,
+      // each row's rate part at a sample, the part its residual multiplies by h (rates, below): a kept
+      // row's own, a border row's net channel rates, 0 on a pin
+      rates(x, into) {
+        rates(x, into);
+        for (const r of this.replaced.rows) into[r] = 0;
+        for (let i = 0; i < nb; i++) {
+          let v = 0;
+          for (const [c, w] of terms[i].channels) v += w * (c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot] + x.uLo[c.slot]);
+          into[n + i] = v;
+        }
+        return into;
+      },
       residual(x) {
         residual(x);
         finalF.set(F); finalScale.set(scale); finalSensitivity.set(sensitivity);
@@ -572,11 +584,21 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     return null;
   }
 
+  // Each row's rate part at an evaluated sample x, the term the residual multiplies by h: a balance,
+  // terminal or state row's F, 0 on an algebraic row (Gauss, neutrality, a cluster's continuity,
+  // which the trajectory solves exactly). On the trajectory a rate row's storage moves as
+  // dS/dt = −(its rate part), so BDF2's defect on that row is c₃·h³·d²/dt² of it (advance.js,
+  // carried error); a transformed equation's (a cut's, an island's) rows give theirs the same way.
+  function rates(x, into) {
+    for (let r = 0; r < n; r++) into[r] = balance[r] ? x.ws.F[r] : 0;
+    return into;
+  }
+
   return {
-    F, scale, sensitivity, current, displacement, supply, ties: ties.value,
+    F, scale, sensitivity, current, displacement, supply, ties: ties.value, size: n,
     get currentFloor() { return currentFloor; },
     get currentResolution() { return currentResolution; },
-    residual, check, islandEquation, cutEquation,
+    residual, check, islandEquation, cutEquation, rates,
     use(before, older, dt, last) {
       old = before;
       h = dt;
