@@ -25,6 +25,8 @@ import { pore, deLevie, cothC, RT } from './port-fixtures.js';
 import { FARADAY as F } from '../src2/constants.js';
 
 const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
+// (a probe's findings, the first few shown: a deep comparison of thousands overwhelms the reporter)
+const none = (v, what) => assert.ok(v.length === 0, `${what}: ${v.length} findings, e.g. ${JSON.stringify(v.slice(0, 3))}`);
 const rel = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) / Math.hypot(b[0], b[1]);
 const lines = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8').trim().split('\n').map(JSON.parse);
 // the port's impedance (Ω·m²), each other terminal held
@@ -128,11 +130,11 @@ test('the porous electrode through the probes and every driver; stable at rest; 
     return d;
   };
   const def = fe({ V: 0.02 }), m = compile(def);
-  assert.deepEqual(P.derivatives(m), []);
-  assert.deepEqual(P.electricalGauge(m), []);
+  none(P.derivatives(m), 'derivatives');
+  none(P.electricalGauge(m), 'electrical gauge');
   // (species Na⁺, Cl⁻, Fe³⁺, Fe²⁺, e⁻: a shift respecting the couple, λ_Fe²⁺ = λ_Fe³⁺ + λ_e)
-  assert.deepEqual(P.chemicalGauge(def, [0.3, -0.2, 0.5, 0.1, -0.4]), []);
-  for (const [kind, v] of Object.entries(P.byKind(m, { samples: 4 }))) assert.deepEqual(v.violations, [], kind);
+  none(P.chemicalGauge(def, [0.3, -0.2, 0.5, 0.1, -0.4]), 'chemical gauge');
+  for (const [kind, v] of Object.entries(P.byKind(m, { samples: 4 }))) none(v.violations, kind);
   const s = solve(m, null);
   assert.ok(s.ok, s.reason);
   const rest = compile(fe()), sr = solve(rest, null);

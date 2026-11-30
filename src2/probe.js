@@ -273,7 +273,11 @@ export function shiftReferences(def, lambda) {
   const d = structuredClone(def);
   const index = new Map(d.species.map((sp, i) => [sp.name, i]));
   for (const mat of Object.values(d.materials)) {
-    if (mat.conductor) continue;
+    if (mat.conductor) {
+      // (a host's inserted species have their μ°; its carrier none)
+      for (const [name, q] of Object.entries(mat.inserted ?? {})) mat.inserted[name] = { ...q, mu0: q.mu0 + lambda[index.get(name)] * RT };
+      continue;
+    }
     // (a fresh entry each: a definition may share one parameter object between species, as a
     // structured clone keeps it shared)
     for (const [name, p] of Object.entries(mat.species)) mat.species[name] = { ...p, mu0: p.mu0 + lambda[index.get(name)] * RT };

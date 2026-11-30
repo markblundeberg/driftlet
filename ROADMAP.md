@@ -743,7 +743,15 @@ one when this list is worth it.
 - **src2 advance: its cut check at a slow adsorbate.** With an adsorbate's exchange at k = 1e-3
   mol/(m²·s) the consistency harness's advance is refused at its cut check, a gap of 1.38e-23
   against a tolerance of 1.2e-23. The tolerance is scaled by flux, and Newton's rows by amount
-  (test2/adsorbates.test.js runs at k = 1e3).
+  (test2/adsorbates.test.js runs at k = 1e3). An insertion host with its collector blocking Li
+  meets it too: the harness's decay is refused at the insertion window's node at t ≈ 2e3 s, its
+  tail slow. Its Y(0) is exactly 0, which impedance refuses as unresolved (the test's harness uses
+  the transmissive slab).
+- **src2 hosts: more of them.** Built: one inserted neutral species on a Frumkin lattice, met
+  through a port's reaction (test2/host.test.js). Not yet: several inserted species sharing sites,
+  tabulated OCV statistics, g ≤ −4 (two phases), a host's face toward an electrolyte region
+  (Donnan or Butler–Volmer with the host's species on its plane), and a host's carrier with its
+  own statistics (a semiconducting host).
 - **src2 ports: the rest of 1.x's.** Built: the capacitance and Butler–Volmer through a window
   (test2/ports.test.js). Not yet: levels held or exchanged per volume (P1, P2), an electrode's
   surface (P4), gated membrane ports (P6), a port on a conductor (a wire, P7), `area` as a

@@ -274,6 +274,20 @@ each terminal at its readbacks). test2/ports.test.js holds de Levie's line (whos
 conducts κ + D·aC: neutrality makes ρ = −aσ, and it diffuses), an independent linearised solve
 with a reaction, and 1.26's ports.
 
+### Insertion hosts on the slice
+
+A host is a φ-free material: a conductor (its carrier ohmic, no φ) that also holds an inserted
+neutral species, `inserted: { Li: { D, mu0, cMax, g } }`, Li⁰ = Li⁺ + e⁻ in the solid. Each node
+stores c_max·vol·θ(ζ) (adsorption.js's Frumkin coverage), and neighbours exchange it by
+src2/host.js's hop, r = (D·c_max/h)·√(θ_L(1 − θ_L)θ_R(1 − θ_R))·2 sinh(a/2). That is Fick exactly for
+a lattice gas, dissipative and antisymmetric, and Darken's flux in the continuum. The host's region
+takes a grid and c0 for its inserted species. It meets the electrolyte through a port's reaction
+`'Li+ + e- = Li'`: Li⁺ from the port's outside phase (the electrolyte, terminal Li⁺), e⁻ the host's
+carrier at the node, Li⁰ at the node. So the port is the electrolyte with its Li reference, and
+its window the host's surface layer. test2/host.test.js holds the finite Warburg forms (coth with
+the collector blocking Li, tanh with it holding Li), the chemical capacitance F²·∂c/∂μ, and a
+galvanostatic charge whose inventory is I·t/F and whose rest voltage reads μ(θ).
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.

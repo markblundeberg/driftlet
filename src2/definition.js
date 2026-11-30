@@ -445,7 +445,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts)
     const r = typeof pdef.region === 'number' ? pdef.region : regions.findIndex((reg) => reg.name === pdef.region);
     need(Number.isInteger(r) && r >= 0 && r < regions.length, `${path}.region: no region ${shown(pdef.region)} (a name or an index)`);
     const reg = regions[r], mat = materials[reg.material];
-    need(!mat.conductor, `${path}.region: '${reg.name}' is a conductor: a port on a conductor (a wire) is planned`);
+    need(!mat.conductor || mat.inserted, `${path}.region: '${reg.name}' is a conductor: a port on a conductor (a wire) is planned`);
     const from = pdef.from === undefined ? 0 : finite(pdef.from, `${path}.from (m from the region's left end)`);
     const to = pdef.to === undefined ? reg.length : finite(pdef.to, `${path}.to (m from the region's left end)`);
     need(from >= 0 && to <= reg.length * (1 + 1e-12), `${path}: the window [${from}, ${to}] must lie in '${reg.name}', [0, ${reg.length}]`);
@@ -538,8 +538,11 @@ export function normalize(def) {
     const path = `materials.${name}`;
     need(isObject(mat), `${path} must be an object`);
     if (mat.conductor !== undefined) {
-      // a conductor: one carrier at a conductivity, no ε, μ° or cRef, φ undefined inside (1.x's)
-      fields(mat, path, ['conductor', 'T'], ['statistics']);
+      // a conductor: one carrier at a conductivity, no ε, μ° or cRef, φ undefined inside (1.x's);
+      // an insertion host (inserted: { species: { D, mu0, cMax, g } }) holds neutral species too,
+      // each on a lattice of cMax sites per volume, Frumkin's g (> −4; 0 a lattice gas), hopping
+      // at D (host.js), φ-free as its carrier
+      fields(mat, path, ['conductor', 'inserted', 'T'], ['statistics']);
       if (mat.T !== undefined) positive(mat.T, `${path}.T (the temperature its data are for, K)`);
       need(isObject(mat.conductor), `${path}.conductor must be { species, conductivity }`);
       fields(mat.conductor, `${path}.conductor`, ['species', 'conductivity']);
@@ -548,8 +551,25 @@ export function normalize(def) {
       need(species[i].z !== 0, `${path}.conductor.species: '${mat.conductor.species}' is neutral; a conductor carries charge`);
       const present = new Uint8Array(n), D = new Float64Array(n), mu0 = new Float64Array(n), cRef = new Float64Array(n).fill(NaN);
       present[i] = 1;
+      let inserted = null;
+      if (mat.inserted !== undefined) {
+        need(isObject(mat.inserted) && Object.keys(mat.inserted).length > 0, `${path}.inserted must map neutral species to { D, mu0, cMax, g }`);
+        inserted = new Map();
+        for (const [sname, q] of Object.entries(mat.inserted)) {
+          const sp = `${path}.inserted.${sname}`;
+          need(speciesIndex.has(sname), `${sp}: unknown species '${sname}'`);
+          const j = speciesIndex.get(sname);
+          need(species[j].z === 0, `${sp}: '${sname}' carries charge; a host inserts neutral species (Li⁰ = Li⁺ + e⁻ in the solid), its charge carried by its carrier`);
+          need(isObject(q), `${sp} must be { D, mu0, cMax, g }`);
+          fields(q, sp, ['D', 'mu0', 'cMax', 'g']);
+          const g = q.g === undefined ? 0 : finite(q.g, `${sp}.g`);
+          need(g > -4, `${sp}.g: a Frumkin attraction g ≤ −4 splits the host into two phases (planned)`);
+          present[j] = 1; D[j] = nonNegative(q.D, `${sp}.D`); mu0[j] = finite(q.mu0, `${sp}.mu0`);
+          inserted.set(j, { cMax: positive(q.cMax, `${sp}.cMax (mol/m³ of sites)`), g });
+        }
+      }
       materialIndex.set(name, materials.length);
-      materials.push({ name, epsr: 0, present, D, mu0, cRef, conductor: { species: i, sigma: positive(mat.conductor.conductivity, `${path}.conductor.conductivity (S/m)`) } });
+      materials.push({ name, epsr: 0, present, D, mu0, cRef, conductor: { species: i, sigma: positive(mat.conductor.conductivity, `${path}.conductor.conductivity (S/m)`) }, ...(inserted && { inserted, phiFree: true }) });
       continue;
     }
     fields(mat, path, ['epsr', 'species', 'T', 'mu0T'], ['conductor', 'statistics']);
@@ -591,6 +611,23 @@ export function normalize(def) {
     need(materialIndex.has(reg.material), `${path}.material: unknown material ${shown(reg.material)}`);
     const m = materialIndex.get(reg.material), mat = materials[m];
     const length = positive(reg.length, `${path}.length`);
+    if (mat.conductor && mat.inserted) {
+      // a host: its inserted species' c0 (each in (0, cMax)) and a grid, as any region
+      for (const k of ['fixedCharge']) need(reg[k] === undefined, `${path}.${k}: a host takes none (its carrier balances what it holds)`);
+      const c0 = new Float64Array(n).fill(NaN);
+      need(isObject(reg.c0), `${path}.c0 must give each inserted species' concentration (mol/m³)`);
+      for (const [j, q] of mat.inserted) {
+        const v = reg.c0[species[j].name];
+        need(typeof v === 'number' && v > 0 && v < q.cMax, `${path}.c0.${species[j].name} must be a concentration in (0, cMax = ${q.cMax})`);
+        c0[j] = v;
+      }
+      for (const sname of Object.keys(reg.c0)) need(speciesIndex.has(sname) && mat.inserted.has(speciesIndex.get(sname)), `${path}.c0.${sname}: not one of '${mat.name}''s inserted species`);
+      if (reg.grid !== undefined) {
+        need(isObject(reg.grid), `${path}.grid must be an object`);
+        fields(reg.grid, `${path}.grid`, ['hmin', 'hmax', 'ratio', 'minCells', 'hLeft', 'hRight']);
+      }
+      return { name: reg.name ?? `region ${r}`, material: m, length, fixedCharge: 0, c0, grid: gridGiven(reg.grid) ? reg.grid : gridGiven(def.grid) ? undefined : defaultSpacing(length) };
+    }
     if (mat.conductor) {
       // (nothing is stored inside, so its carrier's level is linear across it: one cell, as 1.x)
       for (const k of ['fixedCharge', 'c0', 'grid']) need(reg[k] === undefined, `${path}.${k}: a conductor region takes none (its carrier's level is linear across it, one cell)`);
@@ -748,7 +785,8 @@ export function normalize(def) {
       const p = typeof cdef.phi === 'string' ? cdef.phi : cdef.phi?.type;
       need(cdef.phi === undefined || p === 'bulk', `${path}.phi: a conductor has no φ to hold; give 'bulk' (1.x's spelling) or none`);
       need(cdef.zeroCharge === undefined, `${path}.zeroCharge: a conductor's contact has no φ law to align`);
-      need(links.some((l, i) => l.type !== 'blocked' && i === mat.conductor.species), `${path}.species: a conductor's contact holds its carrier, '${species[mat.conductor.species].name}', in equilibrium`);
+      // (an end a contact connects nothing at, a host's insulated end, is no terminal of current)
+      need(!connected || links.some((l, i) => l.type !== 'blocked' && i === mat.conductor.species), `${path}.species: a conductor's contact holds its carrier, '${species[mat.conductor.species].name}', in equilibrium`);
       contacts[side] = { side, drive, V, I, R, terminal, links, phi: { type: 'none' } };
       continue;
     }

@@ -88,6 +88,7 @@ import { FARADAY, EPS0 } from './constants.js';
 import { sg, linear, massAction, srh, auger, ideal, constant, source, butlerVolmer, hhGate, gated } from './constitutive.js';
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 import { coverageStore, adsorptionRate } from './adsorption.js';
+import { hopRate } from './host.js';
 
 export const key = {
   phi: (g) => `phi@${g}`,
@@ -117,6 +118,16 @@ function material(spec, r) {
     // a conductor: its carrier's level at each node, nothing stored, no φ̂ (φ undefined inside)
     const i = mat.conductor.species;
     for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) unknowns.push({ key: key.eta(g, i), block: `n${g}`, kind: 'level', species: i, node: g, gauge: species[i].z, chem: i });
+    // a host's inserted species: its level and its lattice's amount c_max·vol·θ(ζ), ζ = η − μ°/RT
+    // (host.js; neutral, φ-free: no Gauss row)
+    for (const [j, q] of mat.inserted ?? []) {
+      for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
+        const vol = grid.vol[g];
+        unknowns.push({ key: key.eta(g, j), block: `n${g}`, kind: 'level', species: j, node: g, gauge: 0, chem: j });
+        stores.push({ id: key.amount(g, j), of: 'species', row: key.eta(g, j), box: g, measure: vol, law: coverageStore, params: [q.cMax * vol, q.g],
+          seed: vol * reg.c0[j], inputs: [affine([[key.eta(g, j), 1]], -mat.mu0[j] / RT, [], [[j, -1]])] });
+      }
+    }
     return { id: `region:${r}`, unknowns, channels: [], stores, holds: [], ties: [] };
   }
   for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
@@ -153,6 +164,14 @@ function segments(spec, r) {
         id: `ohm@${g}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(g, i), -1], [key.eta(g + 1, i), 1]], support: [[g, h / 2], [g + 1, h / 2]],
         law: linear, params: [(mat.conductor.sigma * RT) / (z * z * FARADAY * FARADAY * h)], inputs: [affine([[key.eta(g, i), 1], [key.eta(g + 1, i), -1]])],
       });
+      // a host's inserted species hopping between the nodes' lattices (host.js)
+      for (const [j, q] of mat.inserted ?? []) {
+        if (!(mat.D[j] > 0)) continue;
+        channels.push({
+          id: `hop@${g}:${j}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(g, j), -1], [key.eta(g + 1, j), 1]], support: [[g, h / 2], [g + 1, h / 2]],
+          law: hopRate, params: [(mat.D[j] * q.cMax) / h, q.g], inputs: [activity(key.amount(g, j)), activity(key.amount(g + 1, j)), affine([[key.eta(g, j), 1], [key.eta(g + 1, j), -1]])],
+        });
+      }
     }
     return { id: `segments:${r}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
   }
