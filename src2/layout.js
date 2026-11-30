@@ -90,7 +90,7 @@ export class CompileError extends Error {
 const need = (ok, message) => {
   if (!ok) throw new CompileError(message);
 };
-const WORK = new Set(['drive', 'light', 'pump']);
+const WORK = new Set(['drive', 'light', 'pump', 'flow']);
 // the second law's five kinds (2.0/stage2/a0-face-design.md §4), and a face's unknowns' kinds today
 export const SECOND_LAW = new Set(['dissipative', 'store', 'tie', 'driven', 'modulating']);
 const FACE_KINDS = new Set(['D', 'flux', 'phi', 'level', 'state']);
@@ -337,7 +337,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       need(c.passive !== false || c.work, `${where}: passive: false needs what does its work (work: { by: 'drive' | 'light' | 'pump', name }); a bare passive: false is refused`);
       if (c.work !== undefined) {
         need(c.carries === 'species' || onTerminal, `${where}: only a species channel does work, or a source into a terminal (a charge channel between Gauss rows stores it)`);
-        need(WORK.has(c.work?.by) && typeof c.work.name === 'string' && c.work.name.length > 0, `${where}: work must be { by: 'drive' | 'light' | 'pump', name }`);
+        need(WORK.has(c.work?.by) && typeof c.work.name === 'string' && c.work.name.length > 0, `${where}: work must be { by: 'drive' | 'light' | 'pump' | 'flow', name }`);
       }
       if (c.group !== undefined) {
         need(typeof c.group === 'string' && c.carries === 'species' && c.law, `${where}: a coupled group is of species channels with laws`);

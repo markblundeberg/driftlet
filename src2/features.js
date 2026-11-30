@@ -46,8 +46,9 @@
 //       affinity input (law.affinity) has it checked at compile against −Σν·level over the
 //       channel's own endpoints, held levels included: the reservoir's level is declared once,
 //       by its hold, and a flux that reads another can't compile;
-//     work: what does a non-passive species channel's work ({ by: 'drive' | 'light' | 'pump',
-//       name }); without it a species channel is passive, its rate vanishing with its affinity.
+//     work: what does a non-passive species channel's work ({ by: 'drive' | 'light' | 'pump' |
+//       'flow', name }); without it a species channel is passive, its rate vanishing with its affinity.
+//       A flow's channel (advection, sgFlow) is driven.
 //       A bare passive: false is refused;
 //     scale: the cross-section its per-area rate acts through (1 planar): a segment's effective area,
 //       its length over ∫dx/A, a face's or a contact's A there; its ν is scattered times it, its
@@ -89,7 +90,7 @@
 // a cross-section (definition.js geometry) totals: mol/s, mol, a channel's rate per area times its scale.
 // Nothing outside this file reads a feature's kind: every pass reads these roles.
 import { FARADAY, EPS0 } from './constants.js';
-import { sg, linear, massAction, srh, auger, ideal, constant, source, butlerVolmer, hhGate, gated } from './constitutive.js';
+import { sg, sgFlow, mixing, linear, massAction, srh, auger, ideal, constant, source, butlerVolmer, hhGate, gated } from './constitutive.js';
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 import { coverageStore, adsorptionRate } from './adsorption.js';
 import { hopRate } from './host.js';
@@ -235,9 +236,13 @@ function segments(spec, r) {
         });
         return;
       }
+      // a flow (definition.js: the region's velocity): exponential fitting with its Péclet number in the
+      // drift (constitutive.js sgFlow), not passive: driven by what moves the liquid, named
+      const flow = reg.velocity !== 0 ? { secondLaw: 'driven', work: { by: 'flow', name: `the flow in ${reg.name}` }, law: sgFlow, params: [(mat.D[i] / h) * mL.cRef[i], (reg.velocity * h) / mat.D[i]] }
+        : { secondLaw: 'dissipative', law: sg, params: [(mat.D[i] / h) * mL.cRef[i]] };
       channels.push({
-        id: `sg@${g}:${i}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
-        support: [[L, h / 2], [R, h / 2]], scale, law: sg, params: [(mat.D[i] / h) * mL.cRef[i]],
+        id: `sg@${g}:${i}`, carries: 'species', nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
+        support: [[L, h / 2], [R, h / 2]], scale, ...flow,
         inputs: [
           activity(key.amount(L, i)),
           lnRho === 0 ? activity(key.amount(R, i)) : { activities: [[key.amount(R, i), 1]], constant: lnRho },
@@ -246,6 +251,20 @@ function segments(spec, r) {
         ],
       });
     });
+    // eddy mixing (definition.js: the region's mixing, D_mix): one coupled group over the segment's
+    // mobile species, each channel's inputs rotated to start at its own (constitutive.js mixing)
+    if (reg.mixing > 0) {
+      const on = species.map((_, i) => i).filter((i) => mat.present[i] && mat.D[i] > 0);
+      on.forEach((i, j) => {
+        const rot = on.map((_, q) => on[(j + q) % on.length]);
+        channels.push({
+          id: `mix@${g}:${i}`, carries: 'species', secondLaw: 'dissipative', group: `mix@${g}`, nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
+          support: [[L, h / 2], [R, h / 2]], scale, law: mixing,
+          params: [reg.mixing / h, rot.length, ...rot.map((k) => mL.cRef[k]), ...rot.map((k) => mR.cRef[k]), ...rot.map((k) => species[k].z)],
+          inputs: rot.flatMap((k) => [activity(key.amount(L, k)), activity(key.amount(R, k)), affine([[key.eta(R, k), 1], [key.eta(L, k), -1]])]),
+        });
+      });
+    }
     // (a strictly neutral, ε = 0, material carries no field: its nodes' Gauss rows are their charge)
     if (mat.epsr > 0) channels.push({
       id: `disp@${g}`, carries: 'charge', secondLaw: 'store', nu: [[key.phi(L), -1], [key.phi(R), 1]], support: [[L, h / 2], [R, h / 2]], scale,

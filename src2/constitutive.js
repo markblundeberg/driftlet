@@ -38,6 +38,9 @@
 //               c_ref,n, c_ref,p, C_n, C_p]: Auger recombination.
 //               Both are dissipative whatever their parameters (r·a ≥ 0, zero only at a = 0), and
 //               both take the backward form, n p e^{−a}·expm1(a), for every a < 0 (as mass action).
+//   sgFlow      sg with a flow: inputs as sg's, p = [g·c_ref, Pe = v·h/D]; driven (by the flow), its
+//               carried part at the segment's mean level, the rest dissipative (below).
+//   mixing      eddy mixing, one species' share of a segment's coupled group (below).
 //   ideal       amount = p[0]·e^{ζ}, p = [measure·c_ref]: a dilute species' stored amount;
 //               inverse(p, amount) → ζ, the seed relation the cold start uses.
 //   constant    amount = p[0], no inputs: a fixed charge.
@@ -88,6 +91,123 @@ export const sg = Object.freeze({
     return dual.scale(out, a, p[0]);
   },
 });
+
+// Scharfetter–Gummel with a flow (advection by an imposed velocity v): exponential fitting with the
+// flow's Péclet number Pe = v·h/D in the drift, N = (D/h)·(B(w)·c_L − B(−w)·c_R), w = d − Pe, which
+// is sg's law at its inputs e − Pe and d − Pe (c_R/c_L = e^{e−d} either way): exact for steady
+// convection–diffusion between the nodes at any Pe, inputs (ζ_L, ζ_R, e = η_R − η_L, d) as sg's,
+// p = [g·c_ref, Pe]. Not passive: at A = 0 it carries what the flow carries. Its split (carried):
+// N = N_flow + N_diss, N_flow = −g·c*·B(w)·expm1(−Pe) the flux at the segment's mean level η̄ =
+// (η_L + η_R)/2 (c* = c_ref·e^{ζ_L + e/2}, the left end's concentration at that level), and the
+// rest, −g·c*·B(w)·[e^{−Pe}(e^{e/2} − 1) + 1 − e^{−e/2}], has the sign of A = −e and vanishes only at
+// A = 0, for every Pe (each bracketed term has e's sign): what the flow doesn't carry is
+// dissipative. The split is mirror-symmetric (L ↔ R, d → −d, Pe → −Pe). probe.js byKind reads it.
+const flowShift = new Float64Array(4), flowRegs = [null, null, null, null];
+export const sgFlow = Object.freeze({
+  name: 'sg-flow', arity: 4, scratch: 5, affinity: Object.freeze({ input: 2, sign: -1 }),
+  value(p, x, slope) {
+    flowShift[0] = x[0]; flowShift[1] = x[1]; flowShift[2] = x[2] - p[1]; flowShift[3] = x[3] - p[1];
+    return sg.value(p, flowShift, slope);
+  },
+  dual(p, X, out, t) {
+    const e = t[3], d = t[4];
+    e.set(X[2]); e[0] -= p[1];
+    d.set(X[3]); d[0] -= p[1];
+    flowRegs[0] = X[0]; flowRegs[1] = X[1]; flowRegs[2] = e; flowRegs[3] = d;
+    return sg.dual(p, flowRegs, out, t);
+  },
+  // what the flow carries at the mean level (the probe's and the ledger's split)
+  carried(p, x) {
+    return -p[0] * Math.exp(x[0] + x[2] / 2) * bernoulli(x[3] - p[1]) * Math.expm1(-p[1]);
+  },
+});
+
+// Eddy mixing (1.x's _segmentMixing, dilute): N_i = −k0·c̄_i·(e_i − z_i·q), q = Σ z_k c̄_k e_k / Σ z_k² c̄_k,
+// c̄ each mobile species' logarithmic mean of its two ends' concentrations, e_k = η_R − η_L its level
+// difference: −(D_mix/RT)·P·∇μ̄, P = C − (Cz)(Cz)ᵀ/(zᵀCz), symmetric, positive semidefinite, carrying no
+// current (zᵀP = 0) and zero at a level μ̄. One channel per species of a segment's coupled group (its
+// rates pass the second law together: Σ N_i·(−e_i) = k0·[Σ c̄ e² − (Σ z c̄ e)²/Σ z² c̄] ≥ 0). Inputs,
+// rotated so the channel's own species comes first: (ζ_L, ζ_R, e) per species, m of them; p = [k0, m,
+// c_ref,L…, c_ref,R…, z…] in the same rotation. c̄ = c_L/B(l), l = ln(c_R/c_L), from the larger end
+// (c_R/B(−l) where l > 0): no overflow, its slope one term. The projected drive a_i = e_i − z_i·q is
+// written Σ_{k≠i} z_k c̄_k (z_k e_i − z_i e_k)/S (S = Σ z_k² c̄_k), its own term exactly 0: e_i − z_i q
+// cancelled where the projection takes most of e_i (a salt's two ions, a₊ = c̄₋(e₊ + e₋)/S), and its
+// rounding was the value's (1.5e-13 between two orders, probe.js derivatives).
+const mixScratch = new Map();
+function mixWork(m) {
+  if (!mixScratch.has(m)) mixScratch.set(m, { c: new Float64Array(m), dL: new Float64Array(m), dR: new Float64Array(m), a: new Float64Array(m) });
+  return mixScratch.get(m);
+}
+export const mixing = Object.freeze({
+  name: 'mixing', arity: -1, scratch: 6, affinity: Object.freeze({ input: 2, sign: -1 }),
+  value(p, x, slope) {
+    const k0 = p[0], m = p[1], W = mixWork(m), { c, dL, dR, a } = W;
+    let S = 0;
+    for (let k = 0; k < m; k++) {
+      const zL = x[3 * k], zR = x[3 * k + 1], cl = p[2 + k] * Math.exp(zL), cr = p[2 + m + k] * Math.exp(zR), l = zR - zL + Math.log(p[2 + m + k] / p[2 + k]);
+      if (l <= 0) { const b = bernoulli(l), db = bernoulliDerivative(l); c[k] = cl / b; dR[k] = (-cl * db) / (b * b); dL[k] = c[k] - dR[k]; }
+      else { const b = bernoulli(-l), db = bernoulliDerivative(-l); c[k] = cr / b; dL[k] = (-cr * db) / (b * b); dR[k] = c[k] - dL[k]; }
+      const z = p[2 + 2 * m + k];
+      S += z * z * c[k];
+    }
+    // a_i = Σ_{k≠i} z_k c̄_k (z_k e_i − z_i e_k)/S, without cancelling (a_i = e_i where nothing is charged)
+    for (let i = 0; i < m; i++) {
+      if (!(S > 0)) { a[i] = x[3 * i + 2]; continue; }
+      const zi = p[2 + 2 * m + i], ei = x[3 * i + 2];
+      let t = 0;
+      for (let k = 0; k < m; k++) { if (k === i) continue; const zk = p[2 + 2 * m + k]; t += zk * c[k] * (zk * ei - zi * x[3 * k + 2]); }
+      a[i] = t / S;
+    }
+    // N_0 (its own species, rotated first), and its slopes
+    const z0 = p[2 + 2 * m], N = -k0 * c[0] * a[0];
+    // (1 − z_0² c̄_0/S, written as the others' share Σ_{k≠0} z_k² c̄_k/S: no cancellation where it is small)
+    let others = 0;
+    for (let k = 1; k < m; k++) others += p[2 + 2 * m + k] ** 2 * c[k];
+    const rest = S > 0 ? others / S : 1;
+    for (let j = 0; j < m; j++) {
+      const zj = p[2 + 2 * m + j];
+      // ∂N_0/∂e_j = −k0 c̄_0 (δ_0j − z_0 z_j c̄_j / S); ∂N_0/∂c̄_j = −k0 (δ_0j a_0 − c̄_0 z_0 z_j a_j / S)
+      const de = -k0 * c[0] * (j === 0 ? rest : S > 0 ? -(z0 * zj * c[j]) / S : 0);
+      const dc = -k0 * (j === 0 ? a[0] * rest : S > 0 ? -(c[0] * z0 * zj * a[j]) / S : 0);
+      slope[3 * j] = dc * dL[j]; slope[3 * j + 1] = dc * dR[j]; slope[3 * j + 2] = de;
+    }
+    return N;
+  },
+  dual(p, X, out, t) {
+    // by its definition, on dual registers: c̄_k and S, then a_0 = Σ_{k≠0} z_k c̄_k (z_k e_0 − z_0 e_k)/S, then N_0
+    const k0 = p[0], m = p[1], [cb, S, P, w, v, a0] = t;
+    S.fill(0);
+    const cbs = mixDual(m, out.length);
+    for (let k = 0; k < m; k++) {
+      const z = p[2 + 2 * m + k], ck = cbs[k];
+      // l = ζ_R − ζ_L + ln(c_ref,R/c_ref,L)
+      dual.subtract(w, X[3 * k + 1], X[3 * k]); w[0] += Math.log(p[2 + m + k] / p[2 + k]);
+      if (w[0] <= 0) { dual.exp(v, X[3 * k]); dual.scale(v, v, p[2 + k]); dual.bernoulli(cb, w); }
+      else { dual.exp(v, X[3 * k + 1]); dual.scale(v, v, p[2 + m + k]); dual.scale(w, w, -1); dual.bernoulli(cb, w); }
+      dual.reciprocal(cb, cb); dual.multiply(ck, v, cb);
+      dual.scale(v, ck, z * z); dual.add(S, S, v);
+    }
+    if (!(S[0] > 0)) a0.set(X[2]);
+    else {
+      const z0 = p[2 + 2 * m];
+      P.fill(0);
+      for (let k = 1; k < m; k++) {
+        const zk = p[2 + 2 * m + k];
+        dual.scale(w, X[2], zk); dual.scale(v, X[3 * k + 2], z0); dual.subtract(w, w, v);
+        dual.multiply(w, cbs[k], w); dual.scale(w, w, zk); dual.add(P, P, w);
+      }
+      dual.reciprocal(w, S); dual.multiply(a0, P, w);
+    }
+    dual.multiply(out, cbs[0], a0);
+    return dual.scale(out, out, -k0);
+  },
+});
+const mixDuals = new Map();
+function mixDual(m, width) {
+  const key = m * 4096 + width;
+  if (!mixDuals.has(key)) mixDuals.set(key, Array.from({ length: m }, () => new Float64Array(width)));
+  return mixDuals.get(key);
+}
 
 export const linear = Object.freeze({
   name: 'linear', arity: 1, scratch: 0, signed: true, affinity: Object.freeze({ input: 0, sign: 1 }), // a displacement's drop

@@ -424,6 +424,29 @@ diffusion to a sphere and a cylinder, and through a profile (exact on any grid),
 spherical term, a sphere's uptake from its surface, Debye–Hückel around a charged sphere, and a
 leaky spherical capacitor's admittance (σ + jωε)·4π/(1/r₀ − 1/r₁), exact on any grid.
 
+### Flow and mixing on the slice
+
+A region's `velocity` (m/s toward +x, uniform: incompressible in 1D) carries every mobile species by
+exponential fitting with the flow's Péclet number Pe = vh/D in the drift: constitutive.js `sgFlow` is
+`sg` at the inputs e − Pe and d − Pe, so the steady convection–diffusion profile is exact between
+nodes at any Pe. Advection is neither a dissipative channel nor a store: it exchanges free energy
+with whatever drives the liquid. So a flow's channel is `driven`, `work: { by: 'flow', name }`, and
+its law splits its rate exactly into what the flow carries at the segment's mean level η̄,
+N_flow = −g·c*·B(w)·expm1(−Pe) (c* the left end's concentration at η̄), and the rest, which has the
+sign of the affinity for every Pe and is 0 only at A = 0. probe.js `byKind` runs `flowSplit` on it
+(the rest dissipative at random states, nothing but what is carried at A = 0), and the ledger counts
+N_flow·A as the pump's exchange and the rest as dissipation. The split is mirror-symmetric.
+
+A region's `mixing` (D_mix, m²/s) is 1.x's eddy mixing, −(D_mix/RT)·P∇μ̄ with P = C − (Cz)(Cz)ᵀ/(zᵀCz):
+one coupled group per segment over the mobile species (constitutive.js `mixing`), its c̄ each species'
+logarithmic mean of its two ends, so it conducts no current (zᵀP = 0), adds D_mix to a neutral
+species' diffusivity exactly, and is zero at a level μ̄. Its projected drive is written without the
+cancellation e_i − z_i·q has. Both are under ideal statistics (a statistics model's flow and mixing
+are refused by name). test2/flow.test.js holds the convection–diffusion profile and flux at Pe from
+−40 to 40 on three grids, D + D_mix, a junction's EMF unchanged by mixing (its grid's change
+vanishing at second order), and a front against Ogata–Banks: its centre moving at v and spreading
+as √(2Dt).
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.

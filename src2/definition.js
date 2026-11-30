@@ -24,9 +24,10 @@
 // series resistance R (Ω·m²), at most one by a current; bulk reactions among the species:
 // reversible mass action of any stoichiometry (kf per material; radiative recombination is
 // 'e- + h+ = 0' so), or on 'e- + h+ = 0' SRH (srh: { tauN, tauP, n1 }, n1 by default n_i) or
-// Auger (auger: { Cn, Cp }) per material, each 1.x's under ideal statistics; and a cross-section
+// Auger (auger: { Cn, Cp }) per material, each 1.x's under ideal statistics; a cross-section
 // (geometry: 1.x's spelling, spherical or cylindrical shells about r0, or { area: { x, values } }; A = 0
-// only at an end, where a contact connects nothing).
+// only at an end, where a contact connects nothing), a region's flow (velocity, m/s toward +x, planar
+// only) and eddy mixing (mixing, D_mix), under ideal statistics.
 //
 // Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
 import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
@@ -818,7 +819,7 @@ export function normalize(def) {
   const regions = def.regions.map((reg, r) => {
     const path = `regions[${r}]`;
     need(isObject(reg), `${path} must be an object`);
-    fields(reg, path, ['name', 'material', 'length', 'fixedCharge', 'c0', 'grid', 'grade'], ['velocity', 'mixing']);
+    fields(reg, path, ['name', 'material', 'length', 'fixedCharge', 'c0', 'grid', 'grade', 'velocity', 'mixing']);
     need(reg.name === undefined || typeof reg.name === 'string', `${path}.name must be a string`);
     need(materialIndex.has(reg.material), `${path}.material: unknown material ${shown(reg.material)}`);
     const m = materialIndex.get(reg.material), mat = materials[m];
@@ -842,7 +843,7 @@ export function normalize(def) {
     }
     if (mat.conductor) {
       // (nothing is stored inside, so its carrier's level is linear across it: one cell, as 1.x)
-      for (const k of ['fixedCharge', 'c0', 'grid']) need(reg[k] === undefined, `${path}.${k}: a conductor region takes none (its carrier's level is linear across it, one cell)`);
+      for (const k of ['fixedCharge', 'c0', 'grid', 'velocity', 'mixing']) need(reg[k] === undefined, `${path}.${k}: a conductor region takes none (its carrier's level is linear across it, one cell)`);
       return { name: reg.name ?? `region ${r}`, material: m, length, fixedCharge: 0, c0: new Float64Array(n).fill(NaN), cells: [length], conductor: true };
     }
     need(!mat.phiFree || !reg.fixedCharge, `${path}.fixedCharge: '${mat.name}' holds no charged species to balance it (strictly neutral, φ-free)`);
@@ -865,8 +866,15 @@ export function normalize(def) {
       need(isObject(reg.grid), `${path}.grid must be an object`);
       fields(reg.grid, `${path}.grid`, ['hmin', 'hmax', 'ratio', 'minCells', 'hLeft', 'hRight']);
     }
+    // a flow: an imposed velocity toward +x (m/s), uniform in the region (incompressible in 1D),
+    // carrying every mobile species; eddy mixing D_mix (m²/s), mixing composition without carrying
+    // current. Under ideal statistics (a statistics model's flow and mixing: planned)
+    const velocity = reg.velocity === undefined ? 0 : finite(reg.velocity, `${path}.velocity (m/s, toward +x)`);
+    const mixing = reg.mixing === undefined ? 0 : nonNegative(reg.mixing, `${path}.mixing (D_mix, m²/s)`);
+    need((velocity === 0 && mixing === 0) || !(mat.models?.length), `${path}: a flow or eddy mixing in '${mat.name}', under a statistics model, is planned (under ideal statistics they are built)`);
+    need(velocity === 0 || geometry.type === 'planar', `${path}.velocity: flow is for a planar device (a uniform velocity through a varying cross-section wouldn't conserve the liquid)`);
     return {
-      name: reg.name ?? `region ${r}`, material: m, length, fixedCharge, fixedProfile, c0, grade, gradeEpsr,
+      name: reg.name ?? `region ${r}`, material: m, length, fixedCharge, fixedProfile, c0, grade, gradeEpsr, velocity, mixing,
       grid: gridGiven(reg.grid) ? reg.grid : gridGiven(def.grid) ? undefined : defaultSpacing(length),
     };
   });

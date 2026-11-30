@@ -51,6 +51,11 @@ export function log(out, x) {
   return unary(out, x, Math.log(x[0]), 1 / x[0]);
 }
 
+export function reciprocal(out, x) {
+  const value = 1 / x[0];
+  return unary(out, x, value, -value * value);
+}
+
 export function bernoulli(out, x) {
   return unary(out, x, B(x[0]), dB(x[0]));
 }
