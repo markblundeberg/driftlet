@@ -586,7 +586,12 @@ function dissipation(model, ws, cache, storage, front, slowest, laws, balanced) 
     const parts = split ? [neg && `${neg} direction${neg > 1 ? 's' : ''} where the drive's skew outweighs the dissipation`,
       nil && `${nil} where it is zero to within its rounding (nothing dissipates there, or too little to resolve beside the form's scale)`].filter(Boolean).join(' and ')
       : `${all} direction${all > 1 ? 's' : ''} where it isn't positive (negative or zero: the constraint rows are too nearly dependent to say which)`;
-    return fail(`the dissipation form has ${parts}`, { nonpositive: all, ...(split && { negative: neg, zero: nil }), work });
+    // (a gate's state has no diagonal in H, so with a gate active nothing passes: say so. Pairing each
+    // gate's row with its own state would give it one, its relaxation α + β dissipating, but HH at
+    // rest still keeps a direction below zero for every weight per gate from 1e-9 to 1e6: sodium
+    // activation is regenerative, as the thyristor is)
+    const gated = forms.gates ? `; ${forms.gates} gate state${forms.gates > 1 ? 's' : ''} enter${forms.gates > 1 ? '' : 's'} it with no diagonal of ${forms.gates > 1 ? 'their' : 'its'} own (a gate's row isn't a store), so a device with an active gate never passes it` : '';
+    return fail(`the dissipation form has ${parts}${gated}`, { nonpositive: all, ...(split && { negative: neg, zero: nil }), work });
   }
   const pass = (tau) => {
     const r = dissipationInertia(forms, tau, DISSIPATION_MARGIN, false);

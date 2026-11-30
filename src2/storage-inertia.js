@@ -171,7 +171,10 @@ function prepareForms(model, ws, cache, kind, laws = []) {
     for (let b = Math.max(blockOf[e.slot] - 1, 0); b <= Math.min(blockOf[e.slot] + 1, nb - 1) && !any; b++) for (const v of index[b]) if (!v.con && at(J, e.slot, v.slot) !== 0) { any = true; break; }
     if (!any) list.splice(k, 1);
   }
-  return { J, M, at, row, store, index, nb, lawRows };
+  // a gate's state, when a storing row's rate reads it, is a variable with no diagonal of its own
+  // (its row isn't a storing row): the form can't be definite there, whatever the device does
+  const gates = kind === 'dissipation' ? index.reduce((t, I) => t + I.filter((e) => !e.con && L.rowKind[e.slot] === 'state').length, 0) : 0;
+  return { J, M, at, row, store, index, nb, lawRows, gates };
 }
 
 function inertia({ J, M, at, row, store, index, nb, lawRows = [] }, kind, shift, margin = 0, split = true) {

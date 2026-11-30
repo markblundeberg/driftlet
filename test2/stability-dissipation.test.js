@@ -462,3 +462,16 @@ function detSign(J) {
   }
   return sign;
 }
+
+test('an active gate: the undecided reason says the form can\'t pass with one (a gate\'s state has no diagonal in H), and the same membrane with fixed conductances certifies', async () => {
+  // The cold review's F4: HH at rest (leading pair −120.7 s⁻¹) was 'undecided' with "2 directions …
+  // and 1 where nothing dissipates", hiding that no gated device can ever pass.
+  const { axon } = await import('./hh-fixtures.js');
+  const { m, s } = solved(axon({ I: 0 })), st = stability(m, s.state, { modes: 2 });
+  assert.equal(st.verdict, 'undecided');
+  assert.match(st.reason, /the dissipation certificate failed: the dissipation form has .*; 3 gate states enter it with no diagonal of their own \(a gate's row isn't a store\), so a device with an active gate never passes it/);
+  const plain = solved(axon({ I: 0.05, gates: null, links: { 'Na+': { type: 'conductance', G: 12 }, 'K+': { type: 'conductance', G: 360 }, 'Cl-': { type: 'conductance', G: 3 }, 'A-': 'blocked' } }));
+  const sp = stability(plain.m, plain.s.state, { modes: 1 });
+  assert.equal(sp.verdict, 'stable', sp.reason);
+  assert.ok(sp.diagnostics.dissipation.ok && sp.modes[0].lambda.re <= -sp.diagnostics.dissipation.rate);
+});
