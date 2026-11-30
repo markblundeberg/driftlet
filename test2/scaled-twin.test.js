@@ -9,8 +9,9 @@ import { solve, newton } from '../src2/steady.js';
 import { advance } from '../src2/advance.js';
 import { branch } from '../src2/branch.js';
 import { feSpec } from './electrode-fixtures.js';
+import { saltCell } from './diffuse-fixtures.js';
 import { solution } from '../src2/readout.js';
-import { scaledTwin } from './consistency.js';
+import { scaledTwin, checkScaledTwin } from './consistency.js';
 import { T298, chargedWell } from './slice-fixtures.js';
 import { FARADAY as F, GAS_CONSTANT } from '../src2/constants.js';
 
@@ -79,5 +80,20 @@ test('branch at a held current judges a fold by the drive\'s weighted component:
   for (const a of [1e-12, 1e-6, 1e3]) {
     const r = run(a);
     assert.ok(r.n === base.n && Math.abs(r.V - base.V) < 1e-9, `a ${a}: ${r.n} points to ${r.V} V, planar ${base.n} to ${base.V}`);
+  }
+});
+
+test('the scaled twin through every driver (consistency.js checkScaledTwin): the charged well, the Fe cell at a voltage and a salt cell with analytic layers', () => {
+  // (solve, newton, impedance, stability, an advance across a jump and branch, at a ∈ {1e-12, 1e-6,
+  // 1, 1e3} m², against planar: the class of the 2C review's findings 1, 2 and 5. The thyristor at a
+  // held current isn't among them: stability's search on it moves with the last bit (a = 0.9999999
+  // loses its leading modes, every power of two down to 2⁻⁴⁰ keeps them), the stability helper's)
+  for (const [name, def, opts] of [
+    ['charged well', chargedWell(12), { jump: { V: { right: 0.21 } }, branchTo: 0.3 }],
+    ['Fe cell at V', feSpec({ V: -0.5 }), { jump: { V: { right: -0.52 } }, branchTo: -0.6 }],
+    ['salt cell, analytic layers', saltCell({ V: 0.1 }), { jump: { V: { right: 0.12 } }, branchTo: 0.2 }],
+  ]) {
+    const r = checkScaledTwin(def, opts);
+    assert.ok(r.ok, `${name}:\n${r.checks.filter((c) => !c.pass).map((c) => `a ${c.a} ${c.driver}: ${c.note}`).join('\n')}`);
   }
 });

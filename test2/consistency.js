@@ -26,7 +26,8 @@
 // The tolerances are the routes' own: a difference quotient's Richardson spread, advance's two
 // extrapolations' spread, never a fixed number alone. For a Stage 2 feature: build its device, solve
 // it, and call this; every driver must agree with every other before the feature is in.
-import { solve } from '../src2/steady.js';
+import { solve, newton } from '../src2/steady.js';
+import { compile } from '../src2/compile.js';
 import { impedance } from '../src2/impedance.js';
 import { stability } from '../src2/stability.js';
 import { advance } from '../src2/advance.js';
@@ -264,4 +265,47 @@ export function scaledTwin(def, a) {
     if (c?.R !== undefined) c.R /= a;
   }
   return d;
+}
+
+// checkScaledTwin(def, { areas, terminal, jump, branchTo, controls }) → { ok, checks }: every driver on the
+// planar device and on its scaled twins (scaledTwin) — solve, newton from the planar-equivalent start,
+// impedance at three ω, stability's verdict and leading mode, an advance across a jump, branch — the
+// twin's verdicts the planar ones and its totals a times the planar densities: currents and Y to 1e-8,
+// φ to 1e-9 V, the leading mode to 1e-6, advance's steps the same and its current to 1e-5 (Newton's
+// resolution along two rounding paths), branch's points the same and its end to 1e-9 V. Each check
+// { a, driver, pass, note }; a refused driver on the planar device is skipped for every twin.
+export function checkScaledTwin(def, { areas = [1e-12, 1e-6, 1, 1e3], terminal = 'right', jump, branchTo, controls = {} } = {}) {
+  const checks = [];
+  const run = (d, a) => {
+    const out = {}, m = compile(d), s = solve(m, null, controls);
+    out.solve = s;
+    if (!s.ok) return out;
+    const sol = solution(m, s.state);
+    out.I = Object.fromEntries(Object.entries(sol.terminals).map(([k, v]) => [k, v.current / a]));
+    out.phi = sol.phi;
+    out.newton = newton(m, s.state, controls);
+    out.Y = impedance(m, s.state, { terminals: [terminal], omegas: [1, 1e4, 1e8] });
+    out.stability = stability(m, s.state, { modes: 1 });
+    if (jump) { const ad = advance(m, s.state, jump, { t1: 1e-6 }); out.advance = ad.ok ? { steps: ad.diagnostics.accepted, I: solution(m, ad.state).terminals[terminal].current / a } : { reason: ad.reason }; }
+    if (branchTo !== undefined) { const b = branch(m, s.state, { terminal, to: branchTo * (model(m).kind === 'I' ? a : 1) }); out.branch = b.ok ? { n: b.points.length, V: b.points.at(-1).V } : { reason: b.reason }; }
+    return out;
+    function model(mm) { return { kind: mm.drive().terminalKinds[mm.terminals.findIndex((t) => t.name === terminal)] }; }
+  };
+  const base = run(def, 1);
+  const rel = (x, y) => Math.abs(x - y) / (Math.abs(y) || 1e-300);
+  for (const a of areas) {
+    const r = run(scaledTwin(def, a), a), push = (driver, pass, note) => checks.push({ a, driver, pass, note });
+    push('solve', r.solve.ok === base.solve.ok, r.solve.ok ? '' : r.solve.reason);
+    if (!(r.solve.ok && base.solve.ok)) continue;
+    // (a current below 1e-20 A/m² is rounding at a converged state, an equilibrium's: not compared)
+    const dI = Math.max(0, ...Object.keys(base.I).filter((k) => Math.abs(base.I[k]) > 1e-20).map((k) => rel(r.I[k], base.I[k]))), dphi = Math.max(...base.phi.map((v, g) => (Number.isNaN(v) ? 0 : Math.abs(r.phi[g] - v))));
+    push('solve: totals', dI < 1e-8, `I/a ${dI.toExponential(2)}`);
+    push('solve: φ', dphi < 1e-9, `${dphi.toExponential(2)} V`);
+    push('newton', r.newton.ok === base.newton.ok, r.newton.ok ? '' : r.newton.reason);
+    if (base.Y.ok) push('impedance', r.Y.ok && [0, 1, 2].every((k) => Math.hypot(r.Y.Y.re[k] / a - base.Y.Y.re[k], r.Y.Y.im[k] / a - base.Y.Y.im[k]) <= 1e-8 * Math.hypot(base.Y.Y.re[k], base.Y.Y.im[k])), r.Y.ok ? '' : r.Y.reason);
+    if (base.stability.ok) push('stability', r.stability.ok && r.stability.verdict === base.stability.verdict && rel(r.stability.modes[0].lambda.re, base.stability.modes[0].lambda.re) < 1e-6, `${r.stability.verdict} ${r.stability.modes?.[0]?.lambda.re} vs ${base.stability.verdict} ${base.stability.modes[0].lambda.re}`);
+    if (base.advance && !base.advance.reason) push('advance', !r.advance.reason && r.advance.steps === base.advance.steps && rel(r.advance.I, base.advance.I) < 1e-5, r.advance.reason ?? `${r.advance.steps} steps, I/a ${r.advance.I} vs ${base.advance.steps}, ${base.advance.I}`);
+    if (base.branch && !base.branch.reason) push('branch', !r.branch.reason && r.branch.n === base.branch.n && Math.abs(r.branch.V - base.branch.V) < 1e-9, r.branch.reason ?? `${r.branch.n} points to ${r.branch.V} V vs ${base.branch.n}, ${base.branch.V}`);
+  }
+  return { ok: checks.every((c) => c.pass), checks };
 }
