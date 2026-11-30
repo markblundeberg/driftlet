@@ -16,6 +16,7 @@ import { solution } from '../src2/readout.js';
 import * as P from '../src2/probe.js';
 import { checkConsistency } from './consistency.js';
 import { FARADAY as F, GAS_CONSTANT } from '../src2/constants.js';
+import { sgFlow } from '../src2/constitutive.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / F, Dx = 1e-9;
 const none = (v, what) => assert.ok(v.length === 0, `${what}: ${v.length} findings, e.g. ${JSON.stringify(v.slice(0, 3))}`);
@@ -214,6 +215,38 @@ test('a flow and its mixing through the probes and every driver; the ledger coun
   const at = (h) => { const q = compile(nacl({ v, Dm: 5e-10, grid: { hmin: h, hmax: 20 * h, ratio: 1.1 }, right: { V: 0.01 } })), qs = solve(q, null); assert.ok(qs.ok, qs.reason); return solution(q, qs.state).terminals.right.current; };
   const h0 = L / 200, Is = [at(10 * h0 > L / 4 ? L / 4 : 10 * h0), at(h0), at(h0 / 10)];
   assert.ok(Math.abs(Is[2] / Is[1] - 1) < 1e-3 && Math.abs(Is[1] / Is[0] - 1) < 5e-2, `the mesh: ${Is}`);
+});
+
+test('the flow\'s split is exact: the ledger\'s dissipation the fitted profile\'s, RT·[N·ln(c_in/c_out) + v·(c_out − c_in)] for a tracer on any grid; for a charged species against quadrature', () => {
+  // (a neutral tracer held at c_in and c_out, steady: the exact profile's dissipation is
+  // RT·∫(N − v·c)(−∂η) dx = RT·[N·ln(c_in/c_out) + v·(c_out − c_in)] (the 2C review's closed form), and
+  // exponential fitting is that profile node by node, so on any grid: Pe 40 on 2 and 8 cells, both
+  // ways. 4611b57's split at the mean level's concentration booked 1.131 and 0.430 of it on 8 cells)
+  const L = 1e-4, Pe = 40, v = (Pe * Dx) / L;
+  for (const [cIn, cOut] of [[1, 1e-3], [1e-3, 1]]) {
+    for (const cells of [2, 8]) {
+      const m = compile(tracer({ L, v, cIn, cOut, grid: { hmin: L / cells, hmax: L / cells } })), s = solve(m, null);
+      assert.ok(s.ok, s.reason);
+      const book = P.ledger(m, s.state), N = supplied(m, s.state, 'left');
+      const want = RT * (N * Math.log(cIn / cOut) + v * (cOut - cIn));
+      assert.ok(Math.abs(book.dissipation / want - 1) < 1e-12 && Math.abs(book.input[0].power / (RT * v * (cOut - cIn)) - 1) < 1e-12, `${cIn} → ${cOut}, ${cells} cells: ${book.dissipation} vs ${want}`);
+    }
+  }
+  // a segment's split, charged or not: r·A + v·I against (D/h)∫c·η′² ds over its fitted profile
+  // c(s) = (c_L + n/w)e^{−ws} − n/w, η = ln c + d·s, by 65536-panel composite Simpson (an independent
+  // route), at random states, a level that rises and falls across the cell among them
+  let seed = 3;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+  for (let k = 0; k < 400; k++) {
+    const zL = 4 * rand(), zR = 4 * rand(), d = 8 * rand(), Pe2 = 30 * rand(), p = [1, Pe2], e = zR - zL + d, w = d - Pe2;
+    const slope = new Float64Array(4), N = sgFlow.value(p, [zL, zR, e, d], slope), P2 = sgFlow.carriedPower(p, [zL, zR, e, d]);
+    const cL = Math.exp(zL), n = N, c = (t) => (cL + n / w) * Math.exp(-w * t) - n / w, deta = (t) => (-w * c(t) - n) / c(t) + d;
+    let q = 0;
+    const M = 65536;
+    for (let j = 0; j <= M; j++) { const t = j / M, f = c(t) * deta(t) * deta(t); q += (j === 0 || j === M ? 1 : j % 2 ? 4 : 2) * f; }
+    q /= 3 * M;
+    assert.ok(Math.abs(N * -e + P2 - q) < 1e-8 * (Math.abs(q) + Math.abs(N * e)), `state ${k}: ${N * -e + P2} vs ${q}`);
+  }
 });
 
 test('flow and mixing: their spelling, and what is refused by name', () => {

@@ -61,9 +61,9 @@
 //                           the channels it couldn't sample in `.skipped` (a skip is no pass).
 //   exempt(model)           the driven channels (a lamp, a pump, a current source), each with what does its work: what
 //                           the second law isn't asked of.
-//   flowSplit(model)        each flow's channel (advection, work by 'flow'): what the flow doesn't carry
-//                           (its rate less its law's carried, at the segment's mean level) is
-//                           dissipative, at random states; byKind's driven check runs it.
+//   flowSplit(model)        each flow's channel (advection, work by 'flow'): what the pump doesn't put
+//                           in is dissipated, r·A + carriedPower ≥ 0 at random states (the fitted
+//                           profile's (D/h)∫c·η′², constitutive.js sgFlow); byKind's driven check runs it.
 //   ledger(model, state)    at a steady state, the second law's ledger in W (per m² planar): what the
 //                           driven channels bring in (a light, a flow), what is dissipated, and what
 //                           leaves at each terminal, input = dissipation + ties + out to rounding.
@@ -581,10 +581,11 @@ export function patch(model, { samples = 12, seed = 7, span = 8 } = {}) {
 //   modulating   its bounds held (at its level's lower bound ν·r ≥ 0, at its upper ν·r ≤ 0) and a
 //                nonnegative conductance, ∂(ν·r)/∂(its level) ≤ 0 inside them.
 //                A flow's channel (work by 'flow': advection, constitutive.js sgFlow) is driven too, and
-//                its law splits its rate: what the flow carries at the segment's mean level (carried)
-//                and the rest, which must be dissipative: (r − carried)·A > 0 off A = 0, 0 at it
-//                (flowSplit). A light's (work by 'light') makes its species at a rate the light alone
-//                sets, r ≠ 0 at A = 0, so nothing is asked of its sign: the ledger (below) counts it.
+//                its law splits r·A exactly: the pump's power v·I (carriedPower) and the profile's
+//                dissipation r·A + v·I, which must be ≥ 0 at every state (flowSplit; it needn't vanish
+//                at A = 0: the level can rise and fall again across a cell). A light's (work by
+//                'light') makes its species at a rate the light alone sets, r ≠ 0 at A = 0, so
+//                nothing is asked of its sign: the ledger (below) counts it.
 // byKind(model) → { dissipative, store, tie, driven, modulating }, each { channels (how many
 // declare it), violations }.
 export function byKind(model, { samples = 16, seed = 9, span = 8 } = {}) {
@@ -602,33 +603,21 @@ export function byKind(model, { samples = 16, seed = 9, span = 8 } = {}) {
   };
 }
 
-// A flow's channels: what the flow doesn't carry is dissipative, at random states, and at A = 0
-// (one level moved onto it) nothing is left but what the flow carries.
+// A flow's channels: what the pump doesn't put in is dissipated, r·A + v·I ≥ 0 (the fitted profile's
+// (D/h)∫c·η′² ds, constitutive.js sgFlow), at random states, to its rounding.
 export function flowSplit(model, { samples = 64, seed = 1, span = 20 } = {}) {
   const L = model.layout, rand = random(seed), ws = workspace(model), acc = new Float64Array(2), out = [];
-  const channels = L.channels.filter((c) => c.secondLaw === 'driven' && c.work?.by === 'flow' && c.law?.carried);
+  const channels = L.channels.filter((c) => c.secondLaw === 'driven' && c.work?.by === 'flow' && c.law?.carriedPower);
   if (!channels.length) return out;
   const x = new Float64Array(Math.max(...channels.map((c) => c.inputs.length)));
-  const rest = (c, u, uLo, Vhat) => {
-    c.inputs.forEach((q, k) => { x[k] = affine(q, u, uLo, Vhat, acc); });
-    return ws.rate[c.index] - c.law.carried(c.params, x);
-  };
   for (let k = 0; k < samples; k++) {
     const { u, uLo, Vhat } = randomState(model, rand, span / 4);
     evaluateLaws(model, u, uLo, Vhat, ws);
     for (const c of channels) {
-      const d = rest(c, u, uLo, Vhat), A = affine(c.A, u, uLo, Vhat, acc), r = ws.rate[c.index];
-      if (!Number.isFinite(d)) continue; // (a flux beyond a double)
-      if (A === 0 ? Math.abs(d) > 1e-12 * Math.abs(r) : !(d * A > 0)) out.push({ check: 'flow: what it does not carry is dissipative', record: c.record, channel: c.id, rest: d, affinity: A });
-      const s = c.A.form.slots[0];
-      if (s === undefined) continue;
-      const keep = u[s], keepLo = uLo[s];
-      zero(c.A, s, u, uLo, Vhat, acc);
-      evaluateLaws(model, u, uLo, Vhat, ws);
-      const d0 = rest(c, u, uLo, Vhat), r0 = ws.rate[c.index], A1 = affine(c.A, u, uLo, Vhat, acc);
-      if (Number.isFinite(d0) && !(Math.abs(d0) <= 1e-9 * Math.abs(r0) + 4 * Math.abs(A1 * r0) + Number.MIN_VALUE)) out.push({ check: 'flow: at A = 0 it carries all it moves', record: c.record, channel: c.id, rest: d0, rate: r0 });
-      u[s] = keep; uLo[s] = keepLo;
-      evaluateLaws(model, u, uLo, Vhat, ws);
+      c.inputs.forEach((q, j) => { x[j] = affine(q, u, uLo, Vhat, acc); });
+      const r = ws.rate[c.index], A = affine(c.A, u, uLo, Vhat, acc), P = c.law.carriedPower(c.params, x), diss = r * A + P;
+      if (!Number.isFinite(diss)) continue; // (a flux beyond a double)
+      if (!(diss >= -1e-12 * (Math.abs(r * A) + Math.abs(P)))) out.push({ check: 'flow: what the pump doesn\'t put in is dissipated', record: c.record, channel: c.id, dissipation: diss, rA: r * A, power: P });
     }
   }
   return out;
@@ -639,10 +628,15 @@ export function flowSplit(model, { samples = 64, seed = 1, span = 20 } = {}) {
 // telescopes onto the held boxes: Σ_c s·r·A = Σ_h R_h·η_h over every species channel (A = −Σν·η its
 // affinity, s its scale, R_h what a held box supplies). Read as what comes in, what is lost and what
 // leaves: input, each driven channel's −r·A·RT by what does its work (a light's at the levels of what
-// it makes; a flow's, what it carries, −r_flow·A·RT); dissipation, every dissipative channel's r·A·RT
-// and the rest of each flow's, (r − r_flow)·A·RT; ties, the ideal links' (0 to rounding: their levels
-// equal); out, each terminal's Σ −R_h·μ̄_h (what leaves it, at its level). The identity: input =
-// dissipation + ties + out, to rounding (residual, against scale, Σ|terms|), at any steady state.
+// it makes; a flow's, the pump's power v·I·RT, constitutive.js sgFlow carriedPower); dissipation, every
+// dissipative channel's r·A·RT and each flow's (r·A + v·I)·RT, its fitted profile's; ties, the ideal
+// links' (0 to rounding: their levels equal); out, each terminal's Σ −R_h·μ̄_h (what leaves it, at its
+// level). The identity: input = dissipation + ties + out, to rounding (residual, against scale,
+// Σ|terms|), at any steady state. What it checks: that each channel's affinity is its scattered ν's (a
+// scale on the affinity, or one missing from the scatter, shows), that the balance rows are at rest and
+// that the supplies are their rows' completed balances. It is a tautology for how a flow's r·A splits
+// between pump and dissipation (flowSplit checks the dissipation's sign, test2/flow.test.js its value
+// against the closed form), for a light's rate and for which kind a channel is booked under.
 export function ledger(model, state) {
   const L = model.layout, RT = model.RT, Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
   const { u, uLo } = state, ws = evaluate(model, u, uLo, Vhat, workspace(model)), acc = new Float64Array(2);
@@ -654,14 +648,15 @@ export function ledger(model, state) {
     const r = (c.slot >= 0 ? u[c.slot] + uLo[c.slot] : ws.rate[c.index]) * c.scale, A = affine(c.A, u, uLo, Vhat, acc), p = r * A * RT;
     scale += Math.abs(p);
     if (c.secondLaw === 'driven') {
-      let carried = r;
-      if (c.work.by === 'flow' && c.law?.carried) {
+      // (a flow's r·A splits exactly: the pump's v·I in, r·A + v·I dissipated; a light's all input)
+      let power = -p;
+      if (c.work.by === 'flow' && c.law?.carriedPower) {
         c.inputs.forEach((q, k) => { x[k] = affine(q, u, uLo, Vhat, acc); });
-        carried = c.law.carried(c.params, x) * c.scale;
-        dissipation += (r - carried) * A * RT;
+        power = c.law.carriedPower(c.params, x) * c.scale * RT;
+        dissipation += p + power;
       }
       const key = `${c.work.by}: ${c.work.name}`;
-      input.set(key, (input.get(key) ?? 0) - carried * A * RT);
+      input.set(key, (input.get(key) ?? 0) + power);
     } else if (c.secondLaw === 'tie') ties += p;
     else dissipation += p;
   }

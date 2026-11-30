@@ -39,7 +39,7 @@
 //               Both are dissipative whatever their parameters (r·a ≥ 0, zero only at a = 0), and
 //               both take the backward form, n p e^{−a}·expm1(a), for every a < 0 (as mass action).
 //   sgFlow      sg with a flow: inputs as sg's, p = [g·c_ref, Pe = v·h/D]; driven (by the flow), its
-//               carried part at the segment's mean level, the rest dissipative (below).
+//               r·A split exactly into the pump's power and the fitted profile's dissipation (below).
 //   mixing      eddy mixing, one species' share of a segment's coupled group (below).
 //   ideal       amount = p[0]·e^{ζ}, p = [measure·c_ref]: a dilute species' stored amount;
 //               inverse(p, amount) → ζ, the seed relation the cold start uses.
@@ -96,13 +96,25 @@ export const sg = Object.freeze({
 // flow's Péclet number Pe = v·h/D in the drift, N = (D/h)·(B(w)·c_L − B(−w)·c_R), w = d − Pe, which
 // is sg's law at its inputs e − Pe and d − Pe (c_R/c_L = e^{e−d} either way): exact for steady
 // convection–diffusion between the nodes at any Pe, inputs (ζ_L, ζ_R, e = η_R − η_L, d) as sg's,
-// p = [g·c_ref, Pe]. Not passive: at A = 0 it carries what the flow carries. Its split (carried):
-// N = N_flow + N_diss, N_flow = −g·c*·B(w)·expm1(−Pe) the flux at the segment's mean level η̄ =
-// (η_L + η_R)/2 (c* = c_ref·e^{ζ_L + e/2}, the left end's concentration at that level), and the
-// rest, −g·c*·B(w)·[e^{−Pe}(e^{e/2} − 1) + 1 − e^{−e/2}], has the sign of A = −e and vanishes only at
-// A = 0, for every Pe (each bracketed term has e's sign): what the flow doesn't carry is
-// dissipative. The split is mirror-symmetric (L ↔ R, d → −d, Pe → −Pe). probe.js byKind reads it.
+// p = [g·c_ref, Pe]. Not passive: at A = 0 it carries what the flow carries. Its split
+// (carriedPower), exact for the fitted profile: along the segment (s ∈ [0, 1]) the profile solves
+// N = −(D/h)(c′ + w·c), w = d − Pe, and its level is η(s) = ln c + d·s, so N − v·c = −(D/h)·c·η′ and
+// the profile's dissipation per RT is −∫(N − v·c)·η′ ds = (D/h)∫c·η′² ds ≥ 0, = N·A + v·I with A =
+// −e and I = ∫c dη = Δc + d·∫c ds, ∫c ds = c_L·g(w) + c_R·g(−w), g(w) = (1 − B(w))/w. So the pump
+// puts in v·I (carriedPower, per RT: what the flow carries times the levels it carries it through),
+// and N·A + v·I is dissipated, nonnegative at every state for any species, charged or not, without
+// dividing by e (where η isn't monotone across a cell a carried flux v·I/e would be unbounded). For a
+// neutral species I = Δc: the flow carries at the ends' logarithmic mean. (The split at the mean
+// level's concentration, 4611b57's, was second order: on 8 cells at Pe 40 it booked 1.131 and 0.430
+// of the exact dissipation, the 2C review's finding 3.) Mirror-symmetric. probe.js byKind reads it.
 const flowShift = new Float64Array(4), flowRegs = [null, null, null, null];
+// g(w) = (1 − B(w))/w = (expm1(w) − w)/(w·expm1(w)), the fitted profile's mean over the segment per
+// unit of c_L (its series below |w| = 1e-2, where the difference cancels)
+function oneLessB(w) {
+  if (Math.abs(w) < 1e-2) return 0.5 + w * (-1 / 12 + w * w * (1 / 720 - (w * w) / 30240));
+  const E = Math.expm1(w);
+  return Number.isFinite(E) ? (E - w) / (w * E) : 1 / w;
+}
 export const sgFlow = Object.freeze({
   name: 'sg-flow', arity: 4, scratch: 5, affinity: Object.freeze({ input: 2, sign: -1 }),
   value(p, x, slope) {
@@ -116,9 +128,10 @@ export const sgFlow = Object.freeze({
     flowRegs[0] = X[0]; flowRegs[1] = X[1]; flowRegs[2] = e; flowRegs[3] = d;
     return sg.dual(p, flowRegs, out, t);
   },
-  // what the flow carries at the mean level (the probe's and the ledger's split)
-  carried(p, x) {
-    return -p[0] * Math.exp(x[0] + x[2] / 2) * bernoulli(x[3] - p[1]) * Math.expm1(-p[1]);
+  // what the pump puts in, per RT: v·I = Pe·g·c_ref·Ĩ (the probe's and the ledger's split)
+  carriedPower(p, x) {
+    const cL = Math.exp(x[0]), cR = Math.exp(x[1]), d = x[3], w = d - p[1];
+    return p[1] * p[0] * (cR - cL + d * (cL * oneLessB(w) + cR * oneLessB(-w)));
   },
 });
 
