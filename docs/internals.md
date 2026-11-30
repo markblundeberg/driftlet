@@ -477,6 +477,17 @@ levels of what it makes equals the dissipation plus what leaves each terminal, t
 test2/light.test.js holds a uniformly lit absorber (n = n₀ + Δ exactly; V_oc its quasi-Fermi
 splitting), the short-circuit current qG·L·tanh(d/L), V_oc against kT·ln(I_sc/I₀ + 1), Beer–Lambert's
 totals through a slab and a sphere, and the ledger at short circuit, open circuit and under load.
+About equilibrium the light obeys Lundeberg and Koppens's reciprocity (arXiv:2011.04311, Eq. 9;
+Rau–Brendel's, Donolato's): a pair made at x sends I/(F·g) = (δV_h(x) − δV_e(x))/δV_b out of a
+terminal, δV the dark device's response to a bias there. test2/consistency.js `checkReciprocity`
+computes both from one DC factor (the light's channel driven as a source through a port of its own;
+impedance's response at the node the light names) and finds them equal to rounding, 64ε of the map,
+since the operator at equilibrium is symmetric in the levels: a p-n diode with and without SRH,
+graded μ° and c_ref beside a face, a sphere and a cylinder (test2/reciprocity.test.js), and the
+absorber against Donolato's cosh((d − x)/L)/cosh(d/L). (Refined only to impedance's default 1e-13
+the routes differed by up to 8.5e-13, 3800ε: the solve's stopping point. An off-affinity slope of
+1e-9 at A = 0, a pair's h⁺ made at the next node, and a downstream scatter weight of 1 + 1e-9 all
+show, the last through a cross-section: on a slab impedance's integer weights refuse it first.)
 
 ### Starting profiles and Maxwell–Stefan on the slice
 

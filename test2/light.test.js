@@ -13,7 +13,7 @@ import { stability } from '../src2/stability.js';
 import { branch } from '../src2/branch.js';
 import { solution } from '../src2/readout.js';
 import * as P from '../src2/probe.js';
-import { checkConsistency } from './consistency.js';
+import { checkConsistency, checkReciprocity } from './consistency.js';
 import { FARADAY as F, GAS_CONSTANT } from '../src2/constants.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / F;
@@ -179,6 +179,26 @@ test('a lit cell through the probes and every driver; mirrored (lit from the oth
   const at = (h) => solved(cell({ light: lightB, right: { V: 0.02 }, grid: { hmin: h, hmax: h } })).sol.terminals.right.current;
   const Is = [at(50e-6 / 10), at(50e-6 / 100), at(50e-6 / 1000)];
   assert.ok(Math.abs(Is[2] / Is[1] - 1) < 1e-4 && Math.abs((Is[0] - Is[1]) / (Is[1] - Is[2])) > 50, `the mesh: ${Is}`);
+});
+
+test('reciprocity (arXiv:2011.04311, Eq. 9): the absorber\'s photocurrent map is the dark bias\'s δV_h − δV_e, to rounding, from either contact, and in low injection Donolato\'s collection probability cosh((d − x)/L)/cosh(d/L)', () => {
+  // (test2/consistency.js checkReciprocity: route 1, each node's pair source driven alone, its
+  // short-circuit current per pair; route 2, the dark device biased at a contact, the splitting of
+  // the levels at that node per volt; and Eq. 8, the lit cell's own short-circuit current against
+  // Σ r·F·g. Here the products' levels are one held and one solved at the contacts' nodes. Biased at
+  // the hole contact, the holes' level is flat at δV̂ = 1 and the splitting u = δη̂_e + δη̂_h solves
+  // Du″ − u/τ = 0 with u(0) = 1 at the electron contact and u′(d) = 0 at the blocking one: Donolato's
+  // map, in a quasi-neutral base with linear recombination, the field's share of order n/p (2e-5)
+  // and Gτ/p₀: read 3.1e-5 off on this grid)
+  const d = 50e-6;
+  for (const light of [[{ name: 'sun', material: 'abs', rate: 1e-3 }], [{ name: 'sun', material: 'abs', flux: 1e-8, alpha: 3e4 }]]) {
+    const right = checkReciprocity(cell({ light }), { sample: 100 }), left = checkReciprocity(cell({ light }), { terminal: 'left', sample: 100 });
+    for (const [side, r] of [['right', right], ['left', left]]) assert.ok(r.ok && r.r.length > 50, `${side}: ${r.checks.filter((c) => !c.pass).map((c) => `${c.name}: ${c.value} vs ${c.reference} (${c.error} > ${c.tol}) ${c.note ?? ''}`).join('\n')}`);
+    right.r.forEach((e, j) => {
+      const want = Math.cosh((d - e.x) / Ld) / Math.cosh(d / Ld);
+      assert.ok(Math.abs(e.r2 - want) < 1e-4 && Math.abs(left.r[j].r2 + e.r2) < 64 * Number.EPSILON, `${e.id} at ${e.x}: r ${e.r2} vs ${want}; from the left ${left.r[j].r2}`);
+    });
+  }
 });
 
 test('light: its spelling, and what is refused by name', () => {
