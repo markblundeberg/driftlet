@@ -97,6 +97,18 @@ test('a uniform slab decays at SRH\'s rate: stability\'s leading mode and advanc
   near((b200 - rate) / (b400 - rate), 4, 0.02, 'BDF2 converges as h²');
   const [e200, e400] = [seen('be', 200), seen('be', 400)];
   near((e200 - rate) / (e400 - rate), 2, 0.02, 'BE converges as h');
+  // by advance's own step control: its default norm measures each amount's error against the amount,
+  // here the minority population, 1001 times the excess the closed form describes (2.7e-4 off at
+  // rtol 1e-8); errorScale 'change' measures it against the amount's change, and meets rtol (with
+  // amountAtol below a box's 3.5e-22 mol/m² of holes)
+  const adaptive = (errorScale, rtol) => {
+    const a = advance(mx, null, {}, { t1, rtol, errorScale, amountAtol: 1e-40 });
+    assert.ok(a.ok, a.reason);
+    return -Math.log((solution(mx, a.state).amounts[1] - p0 * L) / (d * L)) / t1;
+  };
+  near(adaptive('change', 1e-6), rate, 1e-6, 'adaptive, errorScale change, rtol 1e-6');
+  near(adaptive('change', 1e-4), rate, 1e-4, 'adaptive, errorScale change, rtol 1e-4');
+  assert.ok(Math.abs(adaptive('amount', 1e-6) / rate - 1) > 1e-3, 'the default norm, rtol 1e-6: the background\'s scale');
 });
 
 test('at equilibrium every recombination\'s rate is 0 to rounding and nothing grows', () => {

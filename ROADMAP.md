@@ -709,20 +709,17 @@ one when this list is worth it.
   cold start once N_t ≳ 1e14 cm⁻³ below ~0.6 V, nor at ≲ 0.2 V for 1e12: Newton's first step won't
   damp into descent at the junction's first n-side node. 1.26 solves every one. advance reaches
   the state and steady certifies from it; the test holds the limit, to flip when it lifts.
-- **src2 branch: a located fold's current is the corrector's.** A fold's point is certified to the
-  bordered corrector's tolerance, and its terminal current, read at the contact box, carries that
-  amplified where majority fluxes cancel: the thyristor's breakover reports 0.0729 A/m², 1% off the
-  0.0722 steady gives at the fold's own V from that point (test2/thyristor.test.js holds the limit).
-  Reading a terminal's current at a cut where it's resolved, as impedance does, would lift this and
-  the drives' reverse diode at a held current.
 - **src2 stability: undecided where it should say stable.** The thyristor held at a current (its
   modes found all decay; the bounded search can't certify the count, or the split is singular at
   the blocking leg's low current), and Auger or radiative recombination alone in a p slab (0.1 and
   10 s⁻¹ beside a 1e10 s⁻¹ dielectric relaxation). Refusals, never a wrong verdict.
-- **src2 advance: its adaptive control on recombination.** A uniform slab's SRH decay at rtol 1e-8
-  comes out 2.3e-4 off over one decay time (fixed steps converge as h², to 5e-9 extrapolated), and a
-  high-injection Auger slab takes 7076 steps, 1627 rejected, for its first picosecond (its
-  dielectric relaxation ~1e-15 s). Its error measure, not the laws: the tests use fixed steps.
+- **src2 advance: its adaptive control on recombination.** The SRH slab's 2.3e-4 at rtol 1e-8 was
+  the norm's scale, not the stiffness: each amount's error is measured against the amount, the
+  minority population 1001 times the excess the closed form describes; and amountAtol (1e-30 mol/m²)
+  is 3e-9 of a box's holes there. `errorScale: 'change'` (the error against the amount's change over
+  the step) meets rtol on the excess; the default stays the amount, as the cheaper norm. Still open:
+  the high-injection Auger slab's 7076 steps, 1627 rejected, for its first picosecond (its dielectric
+  relaxation ~1e-15 s).
 
 - **src2 branch and stability: the HH axon's Hopf on resolved grids.** Once the diffuse layers are
   resolved (0.05 nm cells and finer), stability's bar on the leading pair is 0.3–4.6 s⁻¹. That bar
