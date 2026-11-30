@@ -9,7 +9,8 @@
 //     box's into its readback's storage SR), its charge, with weight −charge, into its box's
 //     Gauss row (or that box's readback), and a terminal's store into that terminal's charge Q;
 //   - writes each algebraic row from its one owner: a tie (its affine input), a neutral hold (its
-//     box's charge stores), or a rate slot (slot − rate);
+//     box's charge stores), a closure (its box's stores, weighted, and a constant), or a rate slot
+//     (slot − rate);
 //   - fills the operator's coefficients from the same slopes.
 // No feature writes a residual row. Outputs, in ws:
 //   F (n, the solved rows, each rounded once from a two-word sum) and R (one per hold: the held
@@ -151,7 +152,7 @@ function scatter(ws, r, w, v, lo = 0) {
 }
 
 export function evaluate(model, u, uLo, Vhat, ws) {
-  const L = model.layout, { holds, ties, chargeBox, chargeReadbacks, stencils } = L;
+  const L = model.layout, { holds, ties, closures, chargeBox, chargeReadbacks, stencils } = L;
   const { Fhi, Flo, Fall, Sall, scaleAll, rate, amount, Q } = ws;
   assemblyWork.evaluations++;
   evaluateLaws(model, u, uLo, Vhat, ws);
@@ -185,6 +186,10 @@ export function evaluate(model, u, uLo, Vhat, ws) {
   for (const h of holds) {
     if (!h.neutral) continue;
     for (const st of chargeBox.get(h.box) ?? []) scatter(ws, h.slot, st.charge, amount[st.index]);
+  }
+  for (const cl of closures) {
+    scatter(ws, cl.slot, 1, cl.constant);
+    for (const { store, w } of cl.stores) scatter(ws, cl.slot, w, amount[store.index]);
   }
   for (let r = 0; r < Fall.length; r++) Fall[r] = Fhi[r] + Flo[r];
   for (const rb of chargeReadbacks) Q[rb.terminal] += Fall[rb.index];

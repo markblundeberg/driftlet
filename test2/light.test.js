@@ -201,6 +201,42 @@ test('reciprocity (arXiv:2011.04311, Eq. 9): the absorber\'s photocurrent map is
   }
 });
 
+test('a beam crosses other materials intact: an absorber behind a window makes Φ·A_entry·(1 − e^{−αd}), lit either way, through a sphere, and over two runs of its material one beam', () => {
+  // (the absorber's light, from and to at the device's ends: its depth is the path through its own
+  // material, the window (another material, no source of its own) transparent. Counted from where
+  // it entered, a 20 µm window at α = 1e5 /m took e^{−2} of it: 1.344e-7 made of 9.933e-7, the rest
+  // absorbed nowhere (the MS review's finding 4). Two runs of the absorber with the window between:
+  // one beam, Φ(1 − e^{−α(d₁ + d₂)}) in all, the second run's share e^{−αd₁} of what the first left.
+  // Through a sphere about r₀ = 10 µm the beam's photons, A_entry·Φ, enter at the entry face)
+  const Phi = 1e-6, alpha = 1e5, w = 20e-6, d = 50e-6;
+  const made = (m) => m.layout.channels.filter((c) => c.id.startsWith('light@')).reduce((q, c) => q + c.params[0], 0);
+  const stack = (names, toward, geometry) => {
+    const def = cell({ d, light: [{ name: 'sun', material: 'abs', flux: Phi, alpha, ...(toward && { toward }) }], grid: { hmin: 1e-6, hmax: 2e-6 } });
+    // (ε 10 both sides, so the faces between them are pinned ones: compile alone reads the rates)
+    def.materials = { abs: { ...def.materials.abs, epsr: 10 }, win: { ...def.materials.abs, epsr: 10 } };
+    const len = { abs: d, abs2: 10e-6, win: w };
+    def.regions = names.map((nm) => ({ ...def.regions[0], name: nm, material: nm === 'win' ? 'win' : 'abs', length: len[nm] }));
+    def.interfaces = names.slice(1).map(() => ({ dipole: 0 }));
+    if (geometry) def.geometry = geometry;
+    return compile(def);
+  };
+  const want = Phi * -Math.expm1(-alpha * d);
+  for (const [names, toward] of [[['win', 'abs'], undefined], [['abs', 'win'], '-x'], [['win', 'abs', 'win'], undefined], [['win', 'abs', 'win'], '-x']]) {
+    const got = made(stack(names, toward));
+    assert.ok(Math.abs(got / want - 1) < 1e-12, `${names.join('|')} lit ${toward ?? '+x'}: ${got} vs ${want}`);
+  }
+  // two runs of the absorber: one beam
+  const two = stack(['abs', 'win', 'abs2']), both = Phi * -Math.expm1(-alpha * (d + 10e-6));
+  assert.ok(Math.abs(made(two) / both - 1) < 1e-12, `two runs: ${made(two)} vs ${both}`);
+  const second = two.layout.channels.filter((c) => c.id.startsWith('light@')).filter((c) => two.spec.grid.x[c.support[0][0]] > d + w - 1e-12).reduce((q, c) => q + c.params[0], 0);
+  assert.ok(Math.abs(second / (Phi * Math.exp(-alpha * d) * -Math.expm1(-alpha * 10e-6)) - 1) < 1e-12, `the second run's share: ${second}`);
+  // through a sphere, a window in front of the absorber both ways (entering at r₀ + 0, or at the far end)
+  for (const [names, toward] of [[['win', 'abs'], undefined], [['abs', 'win'], '-x']]) {
+    const r0 = 10e-6, m = stack(names, toward, { type: 'spherical', r0 }), entry = 4 * Math.PI * (toward ? r0 + w + d : r0) ** 2;
+    assert.ok(Math.abs(made(m) / (entry * want) - 1) < 1e-12, `a sphere, ${names.join('|')}: ${made(m)} vs ${entry * want}`);
+  }
+});
+
 test('light: its spelling, and what is refused by name', () => {
   const refuses = (light, pattern, extra = {}) => assert.throws(() => compile({ ...cell({ light }), ...extra }), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
   refuses([{ material: 'abs', rate: 1, makes: 'e-' }], /charge doesn't balance/);

@@ -170,6 +170,7 @@ export function definitionFacts(L) {
     const slots = [h.slot];
     for (const st of L.chargeBox.get(h.box) ?? []) for (const x of st.inputs) visit(x, slots, h.key);
   }
+  for (const cl of L.closures ?? []) for (const { store } of cl.stores) for (const x of store.inputs) visit(x, [cl.slot], L.keys[cl.slot]);
   const charged = [];
   for (let s = 0; s < n; s++) if (L.gauge[s] !== 0) charged.push(s);
   const clusters = components(gUF, charged, n).lists.map((members) => {

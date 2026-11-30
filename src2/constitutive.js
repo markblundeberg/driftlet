@@ -110,6 +110,13 @@ export const sg = Object.freeze({
 // neutral species I = Δc: the flow carries at the ends' logarithmic mean. (The split at the mean
 // level's concentration, 4611b57's, was second order: on 8 cells at Pe 40 it booked 1.131 and 0.430
 // of the exact dissipation, the 2C review's finding 3.) Mirror-symmetric. probe.js byKind reads it.
+// In doubles: near rest (c_L = c_R, d = 0) N·A and v·I are first order in the departure and their sum
+// second, so the booked dissipation is ≥ 0 only to the rounding of the terms it sums: within 16ε of
+// |N·A| + carriedScale (|v|·(|Δc| + |d|·∫c ds), per RT), Δc formed as c·expm1 of the ζ difference
+// from the larger end. (As e^{ζ_R} − e^{ζ_L} its rounding was ulp(v·c), not of the terms: at e ≈ 1e-11
+// and Pe 19 it booked −1.5e-12 where the true value is ~1e-18, the MS review's finding 6.) A sign-
+// keeping closed form exists, (Pe·∫c − n)²/∫c + n·(Δc − l·∫c)/∫c (n = N/g, l = ζ_R − ζ_L), but its last
+// factor is third order in l and wants a two-variable series.
 const flowShift = new Float64Array(4), flowRegs = [null, null, null, null];
 // g(w) = (1 − B(w))/w = (expm1(w) − w)/(w·expm1(w)), the fitted profile's mean over the segment per
 // unit of c_L (its series below |w| = 1e-2, where the difference cancels)
@@ -133,8 +140,13 @@ export const sgFlow = Object.freeze({
   },
   // what the pump puts in, per RT: v·I = Pe·g·c_ref·Ĩ (the probe's and the ledger's split)
   carriedPower(p, x) {
-    const cL = Math.exp(x[0]), cR = Math.exp(x[1]), d = x[3], w = d - p[1];
-    return p[1] * p[0] * (cR - cL + d * (cL * oneLessB(w) + cR * oneLessB(-w)));
+    const cL = Math.exp(x[0]), cR = Math.exp(x[1]), d = x[3], w = d - p[1], l = x[1] - x[0];
+    return p[1] * p[0] * ((l <= 0 ? cL * Math.expm1(l) : -cR * Math.expm1(-l)) + d * (cL * oneLessB(w) + cR * oneLessB(-w)));
+  },
+  // the size of what carriedPower sums, per RT, for its rounding: |v|·(|Δc| + |d|·∫c ds)
+  carriedScale(p, x) {
+    const cL = Math.exp(x[0]), cR = Math.exp(x[1]), d = x[3], w = d - p[1], l = x[1] - x[0];
+    return Math.abs(p[1] * p[0]) * (Math.abs(l <= 0 ? cL * Math.expm1(l) : cR * Math.expm1(-l)) + Math.abs(d) * (cL * oneLessB(w) + cR * oneLessB(-w)));
   },
 });
 
