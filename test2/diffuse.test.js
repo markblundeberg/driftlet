@@ -322,3 +322,28 @@ test('the ε = 0 bulk in frequency: solution().neutralBulk reports where its own
   // a resolved cell (no analytic layer) reports none
   assert.equal(solution(compile(saltCell({ V: 0, analytic: false })), solve(compile(saltCell({ V: 0, analytic: false })), null).state).neutralBulk.length, 0);
 });
+
+test('the store\'s convexity has a margin: CaCl₂ bypassed at the edge of its mesh condition, a curvature of −1.8e-11 of its scale is unresolved, not a zero', () => {
+  // The cold review's F3: the storage form counted a pivot within 1e-10 of its block's scale as a
+  // zero, so a store curving down by less than that passed as convex, and the detailed-balance
+  // shortcut (or the dissipation certificate, whose bound divides by Q) stood on it. Bisected in V on
+  // the 1.95 nm edge half-cell: the layer's pivot crosses zero at 0.40571630 V, with admissible()
+  // refusing from there on (it and the device-wide form agree to 3e-10 of the scale). At
+  // 0.405716298520565 V the pivot is −1.8e-11: a zero before, and the verdict 'stable'.
+  const at = (V) => compile(saltCell({ ions: CACL2(10), V, grid: { hmin: 4.1e-9, hmax: 1e-7 } }));
+  const m = at(0.405716298520565);
+  assert.equal(solve(m, null).ok, false, 'the condition refuses it');
+  const b = { ...m, layers: [] }, s = solve(b, null);
+  assert.ok(s.ok, s.reason);
+  const st = stability(b, s.state, { modes: 2 });
+  assert.equal(st.diagnostics.detailedBalance, true);
+  assert.equal(st.diagnostics.storage.ok, false);
+  assert.match(st.diagnostics.storage.reason, /the stored amounts' curvature in 1 direction is within 1e-8 of its scale/);
+  assert.notEqual(st.verdict, 'stable', st.reason);
+  // well inside the condition the store is resolved convex and the shortcut decides
+  const w = at(0.4), sw = solve(w, null);
+  assert.ok(sw.ok, sw.reason);
+  const r = stability(w, sw.state, { modes: 2 });
+  assert.equal(r.verdict, 'stable', r.reason);
+  assert.deepEqual([r.diagnostics.storage.ok, r.diagnostics.storage.negative], [true, 0]);
+});

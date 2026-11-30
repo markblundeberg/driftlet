@@ -45,7 +45,9 @@
 // add up to K's: Haynsworth), each unknown and each of A's rows in its own block (the operator is
 // block tridiagonal, so K is), after a symmetric Ruiz scaling (inertia is a congruence invariant;
 // carriers 12 decades apart get like weights). Each pivot block is diagonalised (Jacobi): an
-// eigenvalue within ZERO of the terms it was formed from is a zero, kept out of the inverse, and
+// eigenvalue within ZERO of the terms it was formed from is a zero (the dissipation form's
+// decisions, which subtract a margin first; ROUND for the storage form, which has none and whose
+// curvatures between ROUND and MARGIN are refused as unresolved, and for K₀), kept out of the inverse, and
 // allowed only if its vector doesn't reach the next block (a decoupled null direction). One that
 // does, or a border unknown, and ok is false with the reason: nothing is decided here. work is
 // Σ m³ over the pivot blocks of the factorizations made (split: false skips K₀ where it isn't needed).
@@ -221,10 +223,16 @@ function inertia({ J, M, at, row, store, index, nb, lawRows = [] }, kind, shift,
   // dependent pair of rows, the thin cell's 7e-7 in the scaled variables, gives K₀ a pivot near
   // −σ², which the two factorizations needn't classify alike: n₋(K) − n₋(K₀) then miscounts).
   const m = index.reduce((t, I) => t + I.filter((e) => e.con).length, 0) + nl, size = index.reduce((t, l) => t + l.length, 0);
-  // (a zero within ZERO for a decision: conservative; the bare dissipation form, a diagnosis only,
-  // resolves signs down to ROUND, so a direction positive by 4e-11 of its scale isn't called a zero)
-  const a = ldl(K, index, kind, G, nl, kind === 'dissipation' && !margin ? ROUND : ZERO);
+  // (the dissipation form's zero within ZERO for a decision: conservative, a margin below it; the
+  // bare form, a diagnosis only, resolves signs down to ROUND)
+  // The storage form has no margin to subtract (its true zeros, a neutral node's gauge, come out at
+  // 1e-16–3e-14 of their block's scale): a zero is one within ROUND, and a curvature between ROUND
+  // and MARGIN of its scale is unresolved, not a zero (the cold review's F3: a curvature of −1e-11
+  // passed as a zero, and the bound divides by Q; the bypassed CaCl₂ layer at 0.4057163 V has one of
+  // −1.8e-11, where admissible() already refuses it).
+  const a = ldl(K, index, kind, G, nl, kind === 'storage' || !margin ? ROUND : ZERO);
   if (a.reason) return refuse(a.reason);
+  if (kind === 'storage' && a.gray) return refuse(`the stored amounts' curvature in ${a.gray} direction${a.gray > 1 ? 's' : ''} is within ${MARGIN} of its scale, so its sign (convex or not) isn't resolved`);
   const nonpositive = a.negative + a.zero - m;
   if (nonpositive < 0) return refuse(`the ${kind} form's factorization counted more positive directions than it has variables (${-nonpositive} too many): its signs aren't resolved`);
   if (kind === 'dissipation' && !split) return { ok: true, nonpositive, size, work: a.work };
