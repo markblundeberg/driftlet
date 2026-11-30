@@ -18,7 +18,9 @@
 //     6.7e9 with 1.x's Eg = 1.12 eV, half of n_i²: the 2.0 audit, helper-entries.md ~1650.)
 // semiconductor(name, { T }) → { species: [e⁻, h⁺], materials: { [name]: … } }, 1.x's form: c_ref
 //   = Nc, Nv (mol/m³), μ°_e⁻ = 0, μ°_h⁺ = Eg(T)·F, D = μkT/q (lattice-limited power laws). Ideal
-//   statistics; add Fermi–Dirac for degenerate doping. T in [150, 500] K.
+//   statistics; add Fermi–Dirac for degenerate doping. T in [150, 500] K, 300 by default. The
+//   material carries the T its data are for (T), and compile refuses it in a device at another
+//   (definition.js: 350 K silicon from 300 K data had n_i² 2.67× low, silently).
 //   Si: Green's temperature laws through his 300 K set. Nc = 2.86e19·(T/300)^1.58, Nv =
 //     3.10e19·(T/300)^1.85 (eqs. 14 and 15, "within about 2%" over 200–500 K; at 150 K, 2.5% and 5.4%
 //     from Table I). Eg(T) = 1.1242 eV plus Table IV's change from 300 K: its 150–300 K fit
@@ -59,6 +61,7 @@ export function semiconductor(name, { material = name, T = 300 } = {}) {
     materials: {
       [material]: {
         epsr: sc.epsr,
+        T,
         species: {
           'e-': { D: sc.mun * powr(t, -gn) * 1e-4 * VT, mu0: 0, cRef: perCm3(sc.Nc * powr(t, nc)) },
           'h+': { D: sc.mup * powr(t, -gp) * 1e-4 * VT, mu0: Eg * FARADAY, cRef: perCm3(sc.Nv * powr(t, nv)) },
