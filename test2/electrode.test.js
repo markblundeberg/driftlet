@@ -2,7 +2,7 @@
 // Butler–Volmer across that face, aimed at 1.x's Fe³⁺/Fe²⁺ thin-layer cell and its fold.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compile, SliceError } from '../src2/compile.js';
+import { compile, SliceError, CompileError } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { solution } from '../src2/readout.js';
 import * as P from '../src2/probe.js';
@@ -388,3 +388,34 @@ test('Cottrell\'s transient on a 100 µm cell: a step to 0.6 V across two fast F
     state = a.state; t0 = t1;
   }
 });
+
+test('refusals beside conductors say what\'s so: a floating electrode starts uncharged, a wire held at both ends has nothing to solve, Y at a held voltage against a held current is 0', () => {
+  // a floating middle electrode, Pt | water | Pt | water | Pt (before: "surface@1 is sealed in … its
+  // starting amount must be given (c0)", which a conductor refuses): it starts uncharged. Blocking,
+  // each compartment keeps its ions, so the middle stays uncharged and the series of two cells at V
+  // is each cell at V/2. Carrying its reaction (a bipolar electrode), no amount of it is conserved
+  // (the outer faces' reactions feed both compartments): it floats to its steady charge, and one
+  // current passes through
+  const one = (V, blocking) => { const d = bvCell(V, { counter: 1, C: 0.2 }); if (blocking) d.interfaces = d.interfaces.map(({ phi, zeroCharge }) => ({ phi, zeroCharge })); return d; };
+  const pair = (V, blocking) => { const d = one(V, blocking); return { ...d, regions: [d.regions[0], d.regions[1], d.regions[2], d.regions[1], d.regions[2]], interfaces: [d.interfaces[0], d.interfaces[0], d.interfaces[0], d.interfaces[0]] }; };
+  for (const blocking of [true, false]) {
+    const m2 = compile(pair(0.2, blocking)), s2 = solve(m2, null);
+    assert.ok(s2.ok, `blocking ${blocking}: ${s2.reason}`);
+    const q2 = charges(m2, s2.state).metalCharge, sol = solution(m2, s2.state);
+    near(sol.terminals.right.current, -sol.terminals.left.current, 1e-9, `blocking ${blocking}: one current through`);
+    if (!blocking) { assert.ok(Math.abs(sol.terminals.left.current) > 1e-3, `the bipolar electrode passes ${sol.terminals.left.current} A/m²`); continue; }
+    const m1 = compile(one(0.1, true)), s1 = solve(m1, null), q1 = charges(m1, s1.state).metalCharge;
+    assert.ok(Math.abs(q2[0] + q2[3]) <= 1e-10 * Math.abs(q2[0]), `the outer plates sum to ${q2[0] + q2[3]} of ${q2[0]}`);
+    assert.ok(Math.abs(q2[1] + q2[2]) <= 1e-10 * Math.abs(q2[1]), `the middle electrode's net charge ${q2[1] + q2[2]}`);
+    near(q2[0], q1[0], 1e-6, 'the outer plate, the half cell\'s');
+    near(q2[1], q1[1], 1e-6, 'the middle\'s left face, the half cell\'s right one');
+  }
+  // a wire held at a voltage at both ends (before: every driver threw "operator: invalid layout")
+  assert.throws(() => compile(wire({ V: 1e-3 })), (e) => e instanceof CompileError && /nothing to solve: every unknown is held by a contact \(a conductor between two contacts held at a voltage carries its ohmic current/.test(e.message));
+  // Y at the held voltage of a cell whose other terminal holds its current is 0 by Kirchhoff (before:
+  // each point refused as "isn't resolved" or "reads exactly 0")
+  const m = compile(feSpec({ I: 0 })), s = solve(m, null), z = impedance(m, s.state, { terminals: ['left'], omegas: [0, 1] });
+  assert.equal(z.ok, false);
+  assert.match(z.reason, /terminal left is held at a voltage and every other terminal holds its current, so by Kirchhoff no current can change: Y there is 0/);
+});
+

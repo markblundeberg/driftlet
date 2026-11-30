@@ -82,6 +82,9 @@ export function compile(def, { records: rewrite, checkGauge = true, ties = envTi
   if (ties !== 'multipliers') ({ records: recs, blockOrder } = interfaceBlocks(spec, recs, blockOrder));
   const terminals = ['left', 'right'].map((name) => { const c = spec.contacts[name]; return { name, drive: c.drive, V: c.V, I: c.I, R: c.R }; });
   const L = layout(recs, blockOrder, terminals, { checkGauge });
+  // (a conductor alone between two voltage-held contacts: both its nodes held, nothing to solve;
+  // before, every driver threw a bare 'operator: invalid layout')
+  if (L.n === 0) throw new CompileError(`nothing to solve: every unknown is held by a contact (${spec.regions.length === 1 && spec.materials[spec.regions[0].material].conductor ? 'a conductor between two contacts held at a voltage carries its ohmic current, σ·ΔV/L' : 'every node is a contact\'s'}): drive one contact by a current, or through a resistance`);
   const facts = definitionFacts(L);
   for (const c of facts.clusters) {
     if (!c.anchored) {
