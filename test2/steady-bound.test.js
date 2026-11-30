@@ -88,8 +88,11 @@ test('a film behind a barrier: two finishes no tail estimate could judge meet th
 });
 
 test('newton alone doesn\'t refine: a blind finish says so and promises nothing, and bounded() refines it', () => {
-  // the H = 20 cell with multipliers by newton from the cold start (solve's own first route there)
-  const model = compile(nested([20, 1e-30, 1e-3, 1e-6]), { ties: 'multipliers' });
+  // an H = 20 cell with multipliers by newton from the cold start (solve's own first route there).
+  // Where a blind finish lands is rounding's: the laws' backward form below a = 0 (cbaaee6) moved
+  // (1e-3, 1e-6)'s from 1.0e-7 to 3.6e-11 off, so the witness is (1e-4, 1e-7), 2.4e-7 off (of 75
+  // cells in H 16…24, k2 1e-4…1e-2, k3 1e-7…1e-5, four land past 5e-8 now, bounded to 2e-15)
+  const model = compile(nested([20, 1e-30, 1e-4, 1e-7]), { ties: 'multipliers' });
   const r = steady.newton(model, coldStart(model, Float64Array.from(model.terminals, (t) => t.V / model.VT)), {});
   assert.ok(r.ok, r.reason);
   assert.match(r.diagnostics.unbounded, /islands .* plain rows/);
