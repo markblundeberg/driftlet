@@ -82,6 +82,7 @@
 // terminal currents are (solution() reports them as faces). It owns its buffers and one previous sample at most. It is structured-cloneable
 // and can be passed back for BDF2 history. No state is returned on failure. A zero-length call
 // initializes and qualifies the state without advancing. Each interval owns its work arrays.
+import { told, namedError } from './names.js';
 import { admissible } from './conditions.js';
 import { ladders } from './ladders.js';
 import { addToState } from './kernels/state.js';
@@ -178,7 +179,16 @@ const STEPS_HINT = {
 };
 const JUMP_HINT = ' (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)';
 
-export function advance(model, state, drive = {}, options = {}) {
+// (its refusals, warnings and throws in the definition's names: names.js)
+export function advance(model, state, drive, options) {
+  try {
+    return told(model?.spec, advanceRun(model, state, drive, options));
+  } catch (error) {
+    throw namedError(model?.spec, error);
+  }
+}
+
+function advanceRun(model, state, drive = {}, options = {}) {
   const opts = { ...OPTIONS, t0: state?.time ?? 0, ...options };
   const { t0, t1, method } = opts, fixed = opts.step !== undefined;
   const diagnostics = {

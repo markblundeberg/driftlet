@@ -140,6 +140,7 @@
 // Cost: one complex factor per frequency (probed), one refined solve per driven terminal. All
 // work arrays are made at the call's start and reused for every frequency; the operator's factor
 // storage is the plan's, reused by every bind.
+import { told, namedError } from './names.js';
 import { admissible } from './conditions.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
@@ -175,7 +176,16 @@ function refuse(reason) {
   return { ok: false, reason };
 }
 
-export function impedance(model, state, options = {}) {
+// (its refusals, warnings and throws in the definition's names: names.js)
+export function impedance(model, state, options) {
+  try {
+    return told(model?.spec, impedanceRun(model, state, options));
+  } catch (error) {
+    throw namedError(model?.spec, error);
+  }
+}
+
+function impedanceRun(model, state, options = {}) {
   const opts = { ...OPTIONS, ...options };
   const L = model.layout, D = model.facts, { n } = L, nt = model.terminals.length;
   // (a diffuse layer below its mesh condition is no passive store: conditions.js)

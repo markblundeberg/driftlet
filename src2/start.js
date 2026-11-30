@@ -268,7 +268,8 @@ export function coldStart(model, Vhat, { seeds = false } = {}) {
     // (a signed store, a floating conductor's face charge, seeds any finite amount: 0, uncharged)
     for (const st of own) {
       if (!(st.seed > 0 || (st.law.signed && Number.isFinite(st.seed)))) {
-        throw new StartError(`${st.record}: ${st.id} is sealed in (nothing reaches its stretch), so its starting amount must be given (c0)`);
+        const i = /^amount@\d+:(\d+)$/.exec(st.id)?.[1], c0 = i === undefined ? 'c0' : `c0['${model.spec.species[i].name}']`;
+        throw new StartError(`${st.record}: ${st.id} is sealed in (nothing reaches its stretch), so its starting amount must be given (the region's ${c0})`);
       }
     }
     const total = own.reduce((t, st) => t + st.seed, 0);

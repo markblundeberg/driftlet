@@ -90,6 +90,7 @@
 // unbounded where its finish is. A state from another model is refused. The returned state owns
 // its buffers, retains the supplied state's time, and carries errorBound where it's promised.
 // A steady solve starts a fresh transient history.
+import { told, namedError } from './names.js';
 import { admissible } from './conditions.js';
 import { compileOperator } from './operator.js';
 import { evaluate, workspace, EVALUATED } from './assemble.js';
@@ -707,7 +708,16 @@ function controlsProblem(model, controls) {
   }
 }
 
-export function newton(model, start, controls = {}, options = {}) {
+// (its refusals, warnings and throws in the definition's names: names.js)
+export function newton(model, start, controls, options) {
+  try {
+    return told(model?.spec, newtonRun(model, start, controls, options));
+  } catch (error) {
+    throw namedError(model?.spec, error);
+  }
+}
+
+function newtonRun(model, start, controls = {}, options = {}) {
   // (it has no cold start: from null it read start.u and threw a TypeError, the Stage 3 draft's §6.11)
   if (!start || !start.u || !start.uLo) return { ok: false, reason: `newton: it starts from a state (a solve's, an advance's or a branch's), and has no cold start of its own: got ${start === null ? 'null' : typeof start === 'object' ? 'an object with no u and uLo' : String(start)} (solve(model, null) makes the cold start)`, diagnostics: {} };
   if (start.modelKey !== undefined && start.modelKey !== model.key) return { ok: false, reason: `newton: the state is another model's (${start.modelKey}, not ${model.key})`, diagnostics: {} };
@@ -914,7 +924,16 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
 }
 
 /** A steady state at the controls: from `state`, or cold; converged, or a reason. */
-export function solve(model, state, controls = {}, options = {}) {
+// (its refusals, warnings and throws in the definition's names: names.js)
+export function solve(model, state, controls, options) {
+  try {
+    return told(model?.spec, solveRun(model, state, controls, options));
+  } catch (error) {
+    throw namedError(model?.spec, error);
+  }
+}
+
+function solveRun(model, state, controls = {}, options = {}) {
   const bad = controlsProblem(model, controls);
   if (bad) return { ok: false, reason: bad, diagnostics: {} };
   let result = solveSteady(model, state, controls, options);

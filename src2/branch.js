@@ -138,6 +138,7 @@
 // Newton (usually one iteration), one tangent factor and solve, and one stability() call (about
 // three quarters of the time on the reverse diode: 1270 of 1640 ms); a located event adds a point
 // per sample (about five).
+import { told, namedError } from './names.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
 import { evaluate, workspace } from './assemble.js';
@@ -196,7 +197,16 @@ export function arclengthCertificate({ identities, fixedReason, tauP, tauRef, fo
   return identities.stretches ? { inconclusive: identities.stretches } : {};
 }
 
-export function branch(model, state, options = {}) {
+// (its refusals, warnings and throws in the definition's names: names.js)
+export function branch(model, state, options) {
+  try {
+    return told(model?.spec, branchRun(model, state, options));
+  } catch (error) {
+    throw namedError(model?.spec, error);
+  }
+}
+
+function branchRun(model, state, options = {}) {
   const opts = { ...OPTIONS, ...options };
   const L = model.layout, D = model.facts, { n } = L, nt = model.terminals.length, VT = model.VT;
   // --- the request

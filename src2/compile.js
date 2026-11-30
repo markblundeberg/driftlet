@@ -30,6 +30,7 @@ import { layout, CompileError } from './layout.js';
 import { definitionFacts, driveFacts } from './facts.js';
 import { shareTies, interfaceBlocks } from './ties.js';
 import { FARADAY } from './constants.js';
+import { named, namedError } from './names.js';
 
 // Controls name only what the device has: { V: { name: volts }, I: { name: A/m² }, kind } (kind:
 // what a caller expects each terminal's drive to be, checked against the definition's). A key that
@@ -68,7 +69,18 @@ const envTies = typeof process !== 'undefined' ? process.env?.DRIFTLET_TIES : un
 
 export function compile(def, { records: rewrite, checkGauge = true, ties = envTies ?? 'shared' } = {}) {
   if (!['multipliers', 'grouped', 'shared'].includes(ties)) throw new RangeError(`compile: ties must be 'multipliers', 'grouped' or 'shared', got ${JSON.stringify(ties)}`);
-  const spec = normalize(def);
+  // (a refusal past normalize, in the records' keys, is named in the definition's: names.js;
+  // normalize's own name their definition paths already)
+  let spec;
+  try {
+    spec = normalize(def);
+    return compileSpec(def, spec, { rewrite, checkGauge, ties });
+  } catch (error) {
+    throw namedError(spec, error);
+  }
+}
+
+function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
   let recs = featureRecords(spec);
   if (rewrite) recs = rewrite(recs, spec);
   const { grid } = spec;
@@ -103,6 +115,9 @@ export function compile(def, { records: rewrite, checkGauge = true, ties = envTi
     native: !rewrite && checkGauge, ties, sharedTies: shared, keptTies: kept, spec, records: recs, layout: L, facts, terminals, x: grid.x, T: spec.T, RT: spec.RT, VT: spec.VT,
     // (each diffuse layer's isotherm, its condition checked at every state: conditions.js)
     layers: recs.flatMap((rec) => rec.layers ?? []),
+    // a message's internal keys in this definition's names (names.js; every verb's reason and
+    // warnings already are)
+    named: (text) => named(spec, text),
     // the drive's facts: each terminal's kind is the definition's (V, I, or V behind R; a
     // series resistance leaves the current free, as a held voltage does)
     drive(controls = {}) {
