@@ -1192,7 +1192,8 @@ export function normalize(def) {
 // material, at a rate the light sets alone (r ≠ 0 at A = 0: a 'driven' channel, its work the light's,
 // named). Each entry { name, material, makes, from, to, toward } and either Beer–Lambert's { flux,
 // alpha }, a photon flux Φ (mol/(m²·s)) entering at from heading toward +x (or at to heading −x,
-// toward: '-x') and absorbed at G(x) = Φα·e^{−α·depth} (mol/(m³·s)) until it leaves [from, to], or a
+// toward: '-x') and absorbed at G(x) = Φα·e^{−α·depth} (mol/(m³·s)) in its material until it leaves
+// [from, to], depth the path through its material alone (every other region transparent to it), or a
 // uniform { rate } (mol/(m³·s)) over [from, to] (a thin film lit evenly). from and to are the device's
 // x (default its ends); makes what one absorbed photon makes, 'e- + h+' (the default where both are
 // species) or { species: ν > 0 }, its charge balanced. Through a cross-section Φ is per area at the face

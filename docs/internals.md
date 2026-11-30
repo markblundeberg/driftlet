@@ -468,7 +468,11 @@ source: Beer–Lambert's G = Φα·e^{−α·depth} (or a uniform rate per volum
 cross-section Φ is per area at the face it enters by and the beam spreads or converges with A, its
 photons conserved (A(x)·Φ(x) = A_entry·Φ·e^{−α·depth}): each node of its material takes what's
 deposited in its box, A_entry times the planar closed form, so the light makes A_entry·Φ·(1 −
-e^{−αd}) on any grid; it can't enter where A = 0. Each node's channel is `driven`,
+e^{−αd}) on any grid, d its material's length in [from, to]; it can't enter where A = 0. Its depth is
+the path through its own material: other materials are transparent to it, so a window in front
+passes the beam intact, and two runs of its material share one beam (test2/light.test.js; a beam
+absorbed by two materials is one source per material, each seeing the flux that enters it, planned).
+What isn't absorbed leaves the device. Each node's channel is `driven`,
 `work: { by: 'light', name }`, a constant rate: r ≠ 0 at A = 0, the second law's second kind. What
 it makes (`makes`, 'e- + h+' by default) balances its charge. probe.js `ledger(model, state)` is the
 second law's book at a steady state: since each solved balance row's rates sum to 0 there, Σ s·r·A

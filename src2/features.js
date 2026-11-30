@@ -728,19 +728,26 @@ function port(spec, k) {
 // counts what it brings in at the made species' levels (probe.js ledger). Beer–Lambert's flux Φ is per
 // area at the face it enters by, and through a cross-section the beam spreads or converges with it,
 // its photons conserved: A(x)·Φ(x) = A_entry·Φ·e^{−α·depth}, so each box takes A_entry times the planar
-// closed form, Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), and the light makes A_entry·Φ·(1 − e^{−α(to −
-// from)}) on any grid. (G per volume times A(x), 4611b57's, made 34.8 pairs per absorbed photon lit
-// outward from r₀ = 1 µm, 0.45 inward: the 2C review's finding 4.) A uniform rate is per volume,
+// closed form, Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), and the light makes A_entry·Φ·(1 − e^{−α·d}) on
+// any grid, d its material's length in [from, to]. Its depth is optical: the path through its own
+// material alone, every other region transparent to it, so a window in front passes the beam intact
+// (counted from where it enters, a window of 20 µm at α = 1e5 /m took 86.5% of the photons, absorbed
+// nowhere: the MS review's finding 4), and two runs of its material share one beam. What it doesn't
+// absorb leaves the device. (G per volume times A(x), 4611b57's, made 34.8 pairs per absorbed photon
+// lit outward from r₀ = 1 µm, 0.45 inward: the 2C review's finding 4.) A uniform rate is per volume,
 // rate·∫A dx over the box.
 function light(spec, k) {
   const { grid, regions } = spec, lt = spec.light[k], channels = [];
   const A = spec.geometry && spec.geometry.type !== 'planar' ? crossSection(spec.geometry) : null;
   const entry = A ? A.at(lt.toward === '+x' ? lt.from : lt.to) : 1;
+  // its material's runs within [from, to]: the optical depth at x is their length between the entry and x
+  const runs = regions.flatMap((reg, r) => (reg.material === lt.material ? [[Math.max(grid.x[grid.regionStart[r]], lt.from), Math.min(grid.x[grid.regionEnd[r]], lt.to)]] : [])).filter(([a, b]) => b > a);
+  const depth = (x) => runs.reduce((q, [a, b]) => q + (lt.toward === '+x' ? Math.max(0, Math.min(b, x) - a) : Math.max(0, b - Math.max(a, x))), 0);
   const total = (a, b) => {
     if (lt.kind === 'uniform') return lt.rate * (A ? A.integral(a, b) : b - a);
-    // Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), depth from where it enters, times the entry's cross-section
-    const [near, far] = lt.toward === '+x' ? [a - lt.from, b - lt.from] : [lt.to - b, lt.to - a];
-    return entry * lt.flux * Math.exp(-lt.alpha * near) * -Math.expm1(-lt.alpha * (far - near));
+    // Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), the box in one run, times the entry's cross-section
+    const near = depth(lt.toward === '+x' ? a : b);
+    return entry * lt.flux * Math.exp(-lt.alpha * near) * -Math.expm1(-lt.alpha * (b - a));
   };
   regions.forEach((reg, r) => {
     if (reg.material !== lt.material) return;
