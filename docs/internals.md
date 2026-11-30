@@ -393,7 +393,9 @@ isotherm has three compositions at one level inside the loop, so no state can si
 unstable branch, and the condition is a property of the parameters. Debye–Hückel's dilute branch
 folds at high ionic strength. A level past the fold has no composition, and the cold start names
 it. adsorption.js's Frumkin coverage (a host's lattice too) is the regular solution, one solver.
-A material that is strictly neutral and holds only neutral species is φ-free: it has no φ̂, its
+A face's analytic diffuse layer is Gouy–Chapman's isotherm, of ideal ions, so beside ions under a
+model it is refused at compile by name (definition.js layerIsIdeal); a layer resolved in cells
+(ε > 0) takes the model like any node. A material that is strictly neutral and holds only neutral species is φ-free: it has no φ̂, its
 contacts take no φ law, and a face between two such materials ties no φ.
 
 ### Graded regions and band data on the slice

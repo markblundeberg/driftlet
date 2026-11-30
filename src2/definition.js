@@ -209,6 +209,7 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
     need(isObject(idef.diffuse), `${path}.diffuse must be { epsr }`);
     fields(idef.diffuse, `${path}.diffuse`, ['epsr']);
     diffuse = { epsr: positive(idef.diffuse.epsr, `${path}.diffuse.epsr`) };
+    layerIsIdeal(electrolyte, `${path}.diffuse`, species);
   } else need(idef.diffuse === undefined, `${path}.diffuse: a diffuse layer is a strictly neutral (ε = 0) electrolyte's; '${electrolyte.name}' (ε > 0) resolves its own in its cells`);
   const zeroCharge = zeroChargeOf(idef.zeroCharge, `${path}.zeroCharge`, electrolyte, metal === 'left' ? matL : matR, species, speciesIndex, RT, { inner, epsr: diffuse ? diffuse.epsr : electrolyte.epsr });
   const edge = { name: 'edge', charge: 0, ...(diffuse && { diffuse }) };
@@ -353,6 +354,16 @@ function innerPlane(d, at, mat, side, species, speciesIndex) {
 // Scharfetter–Gummel across the face with D/h → P, on two sides of one cRef), each optionally gated
 // (gates, parsed by gatesOf). The alignment as a pinned face's (dipole or step; none between two
 // regions of one material).
+// An analytic diffuse layer (src2/diffuse.js) is Gouy–Chapman's isotherm, of ideal ions: beside a
+// material whose ions have a statistics model it would work from c_ref·e^ζ, not the model's
+// concentrations (a 1 M salt under a lattice of 3000 sites holds 600 mol/m³ in the bulk, the layer
+// 1000), and silently. Refused by name until the isotherm takes the model (its charge generalises,
+// q² = 2εRT·ΔP over the model's pressure, but its excesses Γ_i don't in closed form).
+function layerIsIdeal(mat, path, species) {
+  const md = mat.models?.find((m) => m.species?.some((i) => species[i].z !== 0));
+  need(!md, `${path}: '${mat.name}' has ${md?.type} statistics on its ions (${md?.species.filter((i) => species[i].z !== 0).map((i) => species[i].name).join(', ')}), and an analytic diffuse layer is Gouy–Chapman's, of ideal ions: statistics in a face's diffuse layer are planned. Resolve the layer in cells (a material of ε > 0) to use them there`);
+}
+
 function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex) {
   fields(idef, path, ['phi', 'dipole', 'step', 'species', 'gates', 'diffuse', 'inner'], ['sheetCharge', 'reactions', 'surface', 'zeroCharge', 'planes', 'gaps']);
   fields(idef.phi, `${path}.phi`, ['type', 'C']);
@@ -366,6 +377,7 @@ function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex)
     fields(idef.diffuse, `${path}.diffuse`, ['epsr']);
     need(neutral[0] || neutral[1], `${path}.diffuse: a diffuse layer is a strictly neutral (ε = 0) side's; both sides here resolve their own (ε > 0)`);
     diffuse = { epsr: positive(idef.diffuse.epsr, `${path}.diffuse.epsr`) };
+    [matL, matR].forEach((m, k) => { if (neutral[k]) layerIsIdeal(m, `${path}.diffuse`, species); });
   }
   need(diffuse || !(neutral[0] || neutral[1]), `${path}: its ${neutral[0] ? 'left' : 'right'} side is strictly neutral (ε = 0), so its countercharge needs a diffuse layer: give diffuse: { epsr } (78.3 for water). (1.x held it in the edge cell instead, a capacitance set by the mesh: not offered)`);
   need(idef.dipole === undefined || idef.step === undefined, `${path}: give exactly one alignment, got dipole and step`);

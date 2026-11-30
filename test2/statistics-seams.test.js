@@ -18,7 +18,9 @@ import { evaluate, workspace } from '../src2/assemble.js';
 import * as P from '../src2/probe.js';
 import * as S from '../src2/statistics.js'; // (a namespace: an export added here is undefined, not an import error, on older code)
 import { sg } from '../src2/constitutive.js';
-import { thinCell } from './electrode-fixtures.js';
+import { thinCell, metal, held } from './electrode-fixtures.js';
+import { saltCell } from './diffuse-fixtures.js';
+import { SliceError } from '../src2/compile.js';
 import { pore } from './port-fixtures.js';
 import { FARADAY as F, GAS_CONSTANT, AVOGADRO } from '../src2/constants.js';
 
@@ -166,4 +168,30 @@ test('solve() with a fast reaction at the ohmic contacts\' nodes, its participan
     const s = solve(m, null);
     assert.ok(s.ok, `${label}: ${s.reason}`);
   }
+});
+
+test('an analytic diffuse layer beside ions under a statistics model is refused by name (it is Gouy–Chapman\'s, of ideal ions), at a conductor\'s face and a membrane\'s; beside a model of neutral species alone, or resolved in cells, it builds', () => {
+  // (2.0/review-stats finding 3: a 1 M salt on a lattice of 3000 sites compiled, its bulk at 600
+  // mol/m³ and its layer working from 1000, the plane's potential bit-identical to the ideal salt's)
+  const refused = (d, what) => assert.throws(() => compile(d), (e) => e instanceof SliceError && /statistics on its ions \(Na\+, Cl-\).*Gouy–Chapman's, of ideal ions: statistics in a face's diffuse layer are planned/.test(e.message), what);
+  const electrode = (stat, epsr = 0) => ({
+    T: 298.15, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }, { name: 'X', z: 0, cRef: 1000 }, { name: 'e-', z: -1 }],
+    materials: { water: { epsr, species: { 'Na+': { D: 2e-9, mu0: 0 }, 'Cl-': { D: 2e-9, mu0: 0 }, X: { D: 1e-9, mu0: 0 } }, ...(stat && { statistics: [stat] }) }, Pt: metal() },
+    regions: [{ material: 'Pt', length: 1e-6 }, { material: 'water', length: 1e-5, c0: { 'Na+': 1000, 'Cl-': 1000, X: 10 } }],
+    interfaces: [{ phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0, ...(epsr === 0 && { diffuse: { epsr: 78.3 } }) }],
+    contacts: { left: held({ V: 0.1 }), right: { V: 0, terminal: 'Cl-', phi: 'bulk', species: { 'Na+': { type: 'equilibrium', offset: 0 }, 'Cl-': { type: 'equilibrium', offset: 0 }, X: { type: 'equilibrium', mu: 0 } } } },
+    grid: { hmin: 2e-8, hmax: 5e-7, ratio: 1.1 },
+  });
+  const lattice = { type: 'lattice', species: ['Na+', 'Cl-'], cMax: 3000 }, dh = { type: 'debye-huckel', species: ['Na+', 'Cl-'], epsr: 78.3, a: 4e-10 };
+  refused(electrode(lattice), 'a conductor face beside a lattice');
+  refused(electrode(dh), 'a conductor face beside Debye–Hückel');
+  for (const stat of [lattice, dh]) {
+    const d = saltCell();
+    d.materials.salt.statistics = [stat];
+    refused(d, `a membrane face beside ${stat.type}`);
+  }
+  // the null cases: a model of the neutral species alone; the same models with the layer resolved (ε > 0)
+  assert.ok(compile(electrode({ type: 'lattice', species: ['X'], cMax: 3000 })));
+  assert.ok(compile(electrode(lattice, 78.3)) && compile(electrode(dh, 78.3)));
+  assert.ok(compile(electrode(null)) && compile(saltCell()));
 });
