@@ -201,6 +201,24 @@ test('the electrode\'s chemical gauge: a reference shift on the reaction\'s null
   for (const q of charge({ ...shifted, interfaces: def.interfaces })) assert.ok(Math.abs(q) > 0.01, `with zeroCharge left behind, the face's charge moves: ${q}`);
 });
 
+import { butlerVolmer } from '../src2/constitutive.js';
+test('Butler–Volmer far from equilibrium: its exponents summed where an underflow meets an overflow, its rate the true one or ±∞, never NaN or 0 off A = 0', () => {
+  // (before: ζ = −750 underflowed the prefactor, and at a = 1000 met expm1's ∞: NaN; at a = −1000, 0)
+  const p = [1, 0.5, 1], slope = new Float64Array(2);
+  for (const a of [1000, -1000]) {
+    const r = butlerVolmer.value(p, [-750, a], slope);
+    near(r, Math.sign(a) * Math.exp(-250), 1e-12, `a ${a}: the rate e^{−750 ± α·a}`);
+    near(slope[0], r, 1e-15, `a ${a}: ∂r/∂ζ`);
+    near(slope[1], 0.5 * Math.exp(-250), 1e-12, `a ${a}: ∂r/∂a`);
+  }
+  assert.equal(butlerVolmer.value(p, [0, 2000], slope), Infinity, 'beyond a double: +∞');
+  assert.equal(butlerVolmer.value(p, [0, -2000], slope), -Infinity, 'and −∞');
+  assert.equal(butlerVolmer.value(p, [0, 0], slope), 0, 'zero at A = 0');
+  // in range, the product form, bit for bit
+  const x = [0.3, 1.7], pre = Math.exp(0.3), r = butlerVolmer.value(p, x, slope);
+  assert.equal(r, pre * Math.exp(-0.5 * 1.7) * Math.expm1(1.7));
+});
+
 import { impedance } from '../src2/impedance.js';
 test('the electrode\'s current is read where it\'s resolved: at a held current its row folds the metal\'s nodes in, and the cuts carry the face\'s displacement', () => {
   // the cell at rest, held at 0 V and at I = 0: the same Z at every ω (before: at ω > 0 the cuts

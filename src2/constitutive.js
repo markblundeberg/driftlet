@@ -171,7 +171,11 @@ export const source = Object.freeze({
 // inputs (ζ_0 … ζ_{m−1}, a), ζ_k = ln(c_k/c_ref) of each participant with an activity (a conductor's
 // carrier has none: activity 1), p = [k0, α, e_0 … e_{m−1}], e_k = |ν|(1−α) for a reactant and να
 // for a product. The kinetic factor is written e^{−(1−α)a}·expm1(a), exact near a = 0: r·a ≥ 0 with
-// equality only at a = 0, whatever k0 and α (a dissipative channel).
+// equality only at a = 0, whatever k0 and α (a dissipative channel). Where that product isn't
+// finite (|a| ≳ 700 against an underflowing prefactor: 0·∞), or is 0 off a = 0 (the prefactor
+// underflowed alone), the exponents are summed first,
+// r = ±e^{ln k0 + Σe_k·ζ_k + αa or −(1−α)a}·(1 − e^{−|a|}): the true rate wherever it is a double,
+// ±∞ where it isn't, never NaN (the value's dual is unchanged, the probes' moderate range).
 export const butlerVolmer = Object.freeze({
   name: 'butler-volmer', arity: -1, scratch: 3, affinity: Object.freeze({ input: -1, sign: 1 }),
   value(p, x, slope) {
@@ -179,9 +183,15 @@ export const butlerVolmer = Object.freeze({
     let s = 0;
     for (let k = 0; k < m; k++) s += p[2 + k] * x[k];
     const pre = p[0] * Math.exp(s), back = Math.exp(-(1 - alpha) * a), em = Math.expm1(a);
-    const r = pre * back * em;
+    let r = pre * back * em, ra = pre * back * (1 + alpha * em);
+    if ((!(Number.isFinite(r) && Number.isFinite(ra)) || (r === 0 && a !== 0)) && !Number.isNaN(s + a)) {
+      // (a > 0: e^{αa}·(1 − e^{−a}); a < 0: −e^{−(1−α)a}·(1 − e^{a}); its a-slope likewise)
+      const lead = Math.log(p[0]) + s + (a > 0 ? alpha * a : -(1 - alpha) * a), e = Math.exp(lead), tail = Math.exp(-Math.abs(a));
+      r = a === 0 ? 0 : Math.sign(a) * e * -Math.expm1(-Math.abs(a));
+      ra = e * (a > 0 ? alpha + (1 - alpha) * tail : 1 - alpha + alpha * tail);
+    }
     for (let k = 0; k < m; k++) slope[k] = p[2 + k] * r;
-    slope[m] = pre * back * (1 + alpha * em);
+    slope[m] = ra;
     return r;
   },
   dual(p, X, out, t) {
