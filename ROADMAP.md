@@ -723,7 +723,7 @@ one when this list is worth it.
   near its folds, held at a current or a voltage (its dissipation form has a direction where the
   regenerative gain wins, and the contour can't separate its pencil from zero at DC; at 10 and 100
   A/m² the form is definite only to 1e-12 of its scale, under the 1e-8 margin), the spherical salt
-  cell past about 0.3 V (the form fails; `contour: true` decides it), and Auger alone in a closed p
+  cell at 0.6 V (the form fails; `contour: true` decides it), and Auger alone in a closed p
   slab (0.1 s⁻¹ beside a 1e10 s⁻¹ relaxation: at detailed balance, but its slow mode is below what
   the forms and the search resolve, the search missing it outright). Next: the contour's leading
   matrix at infinity for a strictly neutral device (ε = 0), singular by its index (each neutral

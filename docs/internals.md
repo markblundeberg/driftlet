@@ -647,9 +647,9 @@ that the storage pairing's skew part vanishes on the constraint space is tested 
 null spaces (test2/stability-dissipation.test.js: 1e-16 of the symmetric part on the cells, the
 sphere, a diode's face, the thyristor). It is sufficient, not necessary: a regenerative device
 near its folds (the thyristor's on state below about 0.47 V, its blocking leg above about 6 V)
-has a direction where $`H < 0`$ while every mode still decays, and the spherical salt cell past
-about 0.3 V likewise. It costs one LDLᵀ and about six more for the rate: 30k–200k of Σm³ on the
-cells and the thyristor, a few to 50 ms. Otherwise the verdict is `undecided`, and `reason` says
+has a direction where $`H < 0`$ while every mode still decays, and so does the spherical salt cell
+at 0.6 V (at 0.3 V it passes). It costs one LDLᵀ and about six more for the rate: 14k–82k of Σm³
+on bench2's stability cases (its `dissipation` counter), 200k on the thyristor. Otherwise the verdict is `undecided`, and `reason` says
 which certificates failed (the count, how many of the rank bound's modes were verified; the
 dissipation form, its directions; the contour, if asked) and that `contour: true` is left.
 
