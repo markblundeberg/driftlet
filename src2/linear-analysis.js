@@ -30,14 +30,17 @@ export function islandsOf(L, ws, lawRows, ratio) {
   const n = L.n;
   let scratch = islandScratch.get(L);
   if (!scratch) islandScratch.set(L, (scratch = { group: new Int32Array(n), piece: new Int32Array(n), gmax: new Float64Array(n), around: new Float64Array(n) }));
+  // (each in the rows' own units: its slopes times its scale, a cross-section; per area they judged
+  // weak and strong by the wrong numbers across a profile spanning decades of A, the 2C review's
+  // finding 9: conditioning only, the row operations being exact either way)
   function conductance(c) {
     if (c.slot >= 0) return Infinity;
-    if (c.affinity) return Math.abs(ws.slopes[c.offset + c.affinity.input]);
+    if (c.affinity) return Math.abs(ws.slopes[c.offset + c.affinity.input]) * c.scale;
     // A powered record need not declare an affinity. Its level derivatives
     // still connect groups; without this a weak reaction looks like no path.
     let strength = 0;
     for (let k = 0; k < c.inputs.length; k++) strength = Math.max(strength, Math.abs(ws.slopes[c.offset + k]));
-    return strength;
+    return strength * c.scale;
   }
   const find = (parent, a) => { while (parent[a] !== a) a = parent[a] = parent[parent[a]]; return a; };
   const internal = L.channels.filter((c) => c.carries === 'species' && c.rows.length >= 2 && c.readback.length === 0 && conductance(c) > 0).map((c) => ({ c, g: conductance(c) }));
