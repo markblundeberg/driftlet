@@ -1,9 +1,10 @@
 // The storage form's inertia: stability's 'stable' shortcut checks the convexity it rests on. And
 // the dissipation form's, on the same states, for stability's certificate at any drive.
 //
-// storageInertia(model, ws, cache) → { ok, negative, zero, size, work, reason? }
+// storageInertia(model, ws, cache) → { ok, negative, zero, nonpositive, size, work, reason? }
 // dissipationForms(model, ws, cache, laws) → prepared forms (J, M expanded once), then
-// dissipationInertia(forms, shift = 0, margin = 0) → the same result for H − shift·Q − margin·I:
+// dissipationInertia(forms, shift = 0, margin = 0, split = true) → { ok, nonpositive, negative?,
+// zero?, size, work, reason? } for H − shift·Q − margin·I:
 // H the symmetric part of δx·(J δx) over the storing rows (each paired with its own slot, as Q is),
 // I in the Ruiz-scaled variables (entries at most 1). laws (steady.js lawsOf) add the constraint
 // rows wᵀM δx = 0, a dense border carried through the elimination and diagonalised with the last
@@ -24,12 +25,20 @@
 // probes' byKind, is that it's symmetric where it's defined), on the null space of the algebraic
 // rows' Jacobian A (Gauss, neutrality, a face's algebraic rows). The unknowns are every slot that
 // Q or A reads (a gate's state is neither: its rows relax on their own at detailed balance).
-// The KKT form K = [[Q, Aᵀ], [A, 0]] has n₋(K) = rank A + n₋(Q on null A) (Sylvester's law, in a
-// basis of null A and a complement A maps one to one), and the same form with Q a positive
-// diagonal has n₋(K₀) = rank A. So negative = n₋(K) − n₋(K₀) counts the directions in which the
-// free energy curves down: the shortcut stands only when it is 0. A zero of Q there (a strictly
-// neutral node's local gauge, δη_i = z_i with δφ = 1, stores nothing) is allowed: semidefinite is
-// enough, its rates are then 0 or infinite, and 'stable' still needs every verified rate decaying.
+// The KKT form K = [[Q, Aᵀ], [A, 0]], A with m rows of rank r, has In(K) = In(Q on null A) +
+// (r, r, m − r) (Sylvester's law, in a basis of null A and a complement A maps one to one). So
+// nonpositive = n₋(K) + n₀(K) − m counts the form's directions that aren't positive whatever r is:
+// one factorization decides a definite form (the dissipation form's test), and nothing about how
+// nearly A's rows depend on each other can move that count. Splitting it needs r: the same form
+// with Q a positive diagonal has n₋(K₀) = r, so negative = n₋(K) − n₋(K₀) and zero = n₀(K) − n₀(K₀),
+// given only when K₀ calls each of its pivots an exact zero (within ROUND) or resolves it beyond
+// MARGIN (a nearly dependent pair of rows gives K₀ a pivot near −σ², which K and K₀ needn't classify
+// alike: the thin cell's 7e-7 in the scaled variables made the difference "1 negative, −1 zero" on a
+// definite form). The storage form, which needs the split (a zero is allowed, a negative isn't),
+// refuses without it. negative counts the directions in which the free energy curves down: the
+// shortcut stands only when it is 0. A zero of Q there (a strictly neutral node's local gauge,
+// δη_i = z_i with δφ = 1, stores nothing) is allowed: semidefinite is enough, its rates are then 0 or
+// infinite, and 'stable' still needs every verified rate decaying.
 //
 // Both inertias come from a block LDLᵀ in the operator's node blocks (the pivot blocks' inertias
 // add up to K's: Haynsworth), each unknown and each of A's rows in its own block (the operator is
@@ -38,10 +47,14 @@
 // eigenvalue within ZERO of the terms it was formed from is a zero, kept out of the inverse, and
 // allowed only if its vector doesn't reach the next block (a decoupled null direction). One that
 // does, or a border unknown, and ok is false with the reason: nothing is decided here. work is
-// Σ m³ over the pivot blocks of both factorizations.
+// Σ m³ over the pivot blocks of the factorizations made (split: false skips K₀ where it isn't needed).
+// The block LDLᵀ is unpivoted: each count is exact for the computed pivots, and their signs are
+// right while no pivot block is near singular; that it holds here is measured (dense eigenvalues,
+// test2/stability-dissipation.test.js), not proved.
 import { compileOperator } from './operator.js';
 
-const ZERO = 1e-10, REACH = 1e-8, SWEEPS = 4;
+const ZERO = 1e-10, ROUND = 1e-12, REACH = 1e-8, SWEEPS = 4;
+export const MARGIN = 1e-8;
 const STORES = new Set(['balance', 'terminal']), CONSTRAINTS = new Set(['gauss', 'neutrality', 'algebraic']);
 
 export function storageInertia(model, ws, cache = {}) {
@@ -59,8 +72,8 @@ export function storageInertia(model, ws, cache = {}) {
 export function dissipationForms(model, ws, cache = {}, laws = []) {
   return prepareForms(model, ws, cache, 'dissipation', laws);
 }
-export function dissipationInertia(forms, shift = 0, margin = 0) {
-  return forms.reason ? forms : inertia(forms, 'dissipation', shift, margin);
+export function dissipationInertia(forms, shift = 0, margin = 0, split = true) {
+  return forms.reason ? forms : inertia(forms, 'dissipation', shift, margin, split);
 }
 
 function prepareForms(model, ws, cache, kind, laws = []) {
@@ -129,7 +142,7 @@ function prepareForms(model, ws, cache, kind, laws = []) {
   return { J, M, at, store, index, nb, lawRows };
 }
 
-function inertia({ J, M, at, store, index, nb, lawRows = [] }, kind, shift, margin = 0) {
+function inertia({ J, M, at, store, index, nb, lawRows = [] }, kind, shift, margin = 0, split = true) {
   const refuse = (reason) => ({ ok: false, reason });
   // the pairing of a storing row with its own slot: δx_r·(X δx)_r, symmetrised
   const pair = (X, p, q) => ((store(p.slot) ? at(X, p.slot, q.slot) : 0) + (store(q.slot) ? at(X, q.slot, p.slot) : 0)) / 2;
@@ -169,9 +182,28 @@ function inertia({ J, M, at, store, index, nb, lawRows = [] }, kind, shift, marg
     }));
     if (big > 0) for (const g of G) for (let i = l; i < g.length; i += nl) g[i] /= big;
   }
-  const a = ldl(K, index, kind, G, nl), b = ldl(K0, index, kind, G, nl);
-  if (a.reason || b.reason) return refuse(a.reason ?? b.reason);
-  return { ok: true, negative: a.negative - b.negative, zero: a.zero - b.zero, size: index.reduce((t, l) => t + l.length, 0), work: a.work + b.work };
+  // In(K) = In(form on the null space) + (r, r, m − r), r the constraints' rank and m their count
+  // (with A of full row rank: Sylvester's law in a basis of null A and a complement A maps one to
+  // one; a dependent row adds a zero to K and one to m alike). So the form's directions that aren't
+  // positive number n₋(K) + n₀(K) − m whatever r is: that count, from K alone, decides the
+  // dissipation form. Splitting it into negatives and zeros needs r, from K₀ (n₋(K₀) = r): only
+  // when K₀ resolves every constraint pivot by MARGIN or calls it an exact zero (a nearly
+  // dependent pair of rows, the thin cell's 7e-7 in the scaled variables, gives K₀ a pivot near
+  // −σ², which the two factorizations needn't classify alike: n₋(K) − n₋(K₀) then miscounts).
+  const m = index.reduce((t, I) => t + I.filter((e) => e.con).length, 0) + nl, size = index.reduce((t, l) => t + l.length, 0);
+  const a = ldl(K, index, kind, G, nl, ZERO);
+  if (a.reason) return refuse(a.reason);
+  const nonpositive = a.negative + a.zero - m;
+  if (nonpositive < 0) return refuse(`the ${kind} form's factorization counted more positive directions than it has variables (${-nonpositive} too many): its signs aren't resolved`);
+  if (kind === 'dissipation' && !split) return { ok: true, nonpositive, size, work: a.work };
+  const b = ldl(K0, index, kind, G, nl, ROUND);
+  const work = a.work + (b.work ?? 0);
+  const negative = a.negative - (b.negative ?? 0), zero = a.zero - (b.zero ?? 0);
+  const clean = !b.reason && !b.gray && negative >= 0 && zero >= 0;
+  if (kind === 'dissipation') return { ok: true, nonpositive, ...(clean && { negative, zero }), size, work };
+  if (b.reason) return refuse(b.reason);
+  if (!clean) return refuse(`the constraint rows are nearly dependent here (a pivot of the reference form within ${MARGIN} of its scale), so the count can't tell the form's directions from theirs`);
+  return { ok: true, negative, zero, nonpositive, size, work };
 }
 
 // symmetric scaling d·K·d toward unit row maxima (each sweep d_i /= √max_j |K_ij|)
@@ -213,12 +245,12 @@ function applyScale(K, index, d, reference) {
 // A border of nl law columns G (zero diagonal) rides along: G_b −= U_{b−1}ᵀ S_{b−1}⁺ G_{b−1}, the
 // border's own block gathers −G_bᵀ S_b⁺ G_b, and it is diagonalised with the last block (a conserved
 // direction spans the device, so its zero meets its law only there).
-function ldl(K, index, kind, G = null, nl = 0) {
+function ldl(K, index, kind, G = null, nl = 0, tol = ZERO) {
   const nb = index.length;
   let last = nb - 1;
   while (last >= 0 && index[last].length === 0) last--;
   const border = new Float64Array(nl * nl);
-  let negative = 0, zero = 0, work = 0, prev = null, borderGross = 0; // prev: { m, inverse, g } of block b − 1
+  let negative = 0, zero = 0, gray = 0, work = 0, prev = null, borderGross = 0; // prev: { m, inverse, g } of block b − 1
   for (let b = 0; b < nb; b++) {
     const m = index[b].length;
     if (m === 0) { prev = null; continue; }
@@ -261,10 +293,13 @@ function ldl(K, index, kind, G = null, nl = 0) {
       work += w * w * w;
       for (const e of values) {
         if (!Number.isFinite(e)) return { reason: `the ${kind} form's last pivot block, with its conserved amounts, is not finite` };
-        if (Math.abs(e) <= ZERO * gross) zero++;
-        else if (e < 0) negative++;
+        if (Math.abs(e) <= tol * gross) zero++;
+        else {
+          if (Math.abs(e) <= MARGIN * gross) gray++;
+          if (e < 0) negative++;
+        }
       }
-      return { negative, zero, work };
+      return { negative, zero, gray, work };
     }
     const { values, vectors } = jacobi(S, m);
     work += m * m * m;
@@ -276,7 +311,7 @@ function ldl(K, index, kind, G = null, nl = 0) {
     for (let k = 0; k < m; k++) {
       const e = values[k];
       if (!Number.isFinite(e)) return { reason: `the ${kind} form's pivot block in node block ${b} is not finite` };
-      if (Math.abs(e) <= ZERO * gross) {
+      if (Math.abs(e) <= tol * gross) {
         zero++;
         // a null direction is allowed only if it stays in its block
         for (let j = 0; j < w; j++) {
@@ -291,6 +326,7 @@ function ldl(K, index, kind, G = null, nl = 0) {
         }
         continue;
       }
+      if (Math.abs(e) <= MARGIN * gross) gray++;
       if (e < 0) negative++;
       for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) inverse[i * m + j] += (vectors[i * m + k] * vectors[j * m + k]) / e;
     }
@@ -302,7 +338,7 @@ function ldl(K, index, kind, G = null, nl = 0) {
     }
     prev = { m, inverse, g };
   }
-  return { negative, zero, work };
+  return { negative, zero, gray, work };
 }
 
 // cyclic Jacobi on a small symmetric matrix (row-major, m × m): eigenvalues, and eigenvectors in columns

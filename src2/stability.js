@@ -572,24 +572,26 @@ function dissipation(model, ws, cache, storage, front, slowest, laws, balanced) 
   const forms = dissipationForms(model, ws, cache, laws);
   // (each test less DISSIPATION_MARGIN·I in the form's scaled variables: definite by more than its
   // rounding. Only on a failure, the same form without it, to say which it was)
-  const at = dissipationInertia(forms, 0, DISSIPATION_MARGIN);
+  const at = dissipationInertia(forms, 0, DISSIPATION_MARGIN, false);
   if (!at.ok) return fail(`the dissipation form's check didn't conclude: ${at.reason}`, { work: at.work ?? 0 });
   let work = at.work;
-  if (at.negative || at.zero) {
+  if (at.nonpositive) {
     const bare = dissipationInertia(forms, 0);
     work += bare.work ?? 0;
     // (at detailed balance the form is the dissipation itself, never negative: a negative sign there is
     // rounding, though a zero, a direction that dissipates nothing, can be real)
-    if (bare.ok && !bare.zero && (!bare.negative || balanced)) return fail(`the dissipation form is definite only within its rounding: by less than ${DISSIPATION_MARGIN} of its scale, which rounding could fake (a slow rate beside a fast one, or a near-cancellation)`, { work });
-    const neg = bare.ok ? bare.negative : at.negative, nil = bare.ok ? bare.zero : at.zero;
-    const parts = [neg && `${neg} direction${neg > 1 ? 's' : ''} where the drive's skew outweighs the dissipation`,
-      nil && `${nil} where nothing dissipates`].filter(Boolean).join(' and ');
-    return fail(`the dissipation form has ${parts}`, { negative: neg, zero: nil, work });
+    if (bare.ok && (!bare.nonpositive || balanced && bare.zero === 0)) return fail(`the dissipation form is definite only within its rounding: by less than ${DISSIPATION_MARGIN} of its scale, which rounding could fake (a slow rate beside a fast one, or a near-cancellation)`, { work });
+    const split = bare.ok && bare.zero !== undefined, all = bare.ok ? bare.nonpositive : at.nonpositive;
+    const neg = split ? bare.negative : undefined, nil = split ? bare.zero : undefined;
+    const parts = split ? [neg && `${neg} direction${neg > 1 ? 's' : ''} where the drive's skew outweighs the dissipation`,
+      nil && `${nil} where nothing dissipates`].filter(Boolean).join(' and ')
+      : `${all} direction${all > 1 ? 's' : ''} where it isn't positive (negative or zero: the constraint rows are too nearly dependent to say which)`;
+    return fail(`the dissipation form has ${parts}`, { nonpositive: all, ...(split && { negative: neg, zero: nil }), work });
   }
   const pass = (tau) => {
-    const r = dissipationInertia(forms, tau, DISSIPATION_MARGIN);
+    const r = dissipationInertia(forms, tau, DISSIPATION_MARGIN, false);
     work += r.work ?? 0;
-    return r.ok && r.negative === 0 && r.zero === 0;
+    return r.ok && r.nonpositive === 0;
   };
   let hi = front && front.lambda.re < 0 ? -front.lambda.re : Number.isFinite(slowest) ? slowest : 0, lo = 0, steps = 0;
   for (let k = 0; k < 24 && hi > 0; k++, steps++) {

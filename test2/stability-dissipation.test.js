@@ -301,3 +301,33 @@ test('a form definite only within its rounding is a refusal that says so: Auger 
   assert.equal(ston.verdict, 'undecided', ston.reason);
   assert.match(ston.reason, /the dissipation form is definite only within its rounding/);
 });
+
+test('nearly dependent constraint rows (the thin cell\'s, 7e-7 in the scaled variables): the form is decided by its own factorization\'s count, which no rank can move, and dense eigenvalues agree wherever it passes', async () => {
+  // The cold review's F2: thinCell(0.1) was refused with "1 direction … and -1 where nothing
+  // dissipates": n₋(K) − n₋(K₀) differenced two factorizations that classified one near-dependent
+  // constraint pivot differently (K₀'s −σ² at −1.4e-11 a zero, K's resolved); the mirror image would
+  // have cancelled a real negative direction. The count is now n₋(K) + n₀(K) − m from K alone; K₀
+  // only splits a failure into negatives and zeros, and only when it resolves its constraint pivots.
+  const { thinCell } = await import('./electrode-fixtures.js');
+  const family = [[0.1, 5e-11, 5e-9], [-0.1, 2e-11, 5e-9], [0.3, 2e-10, 5e-9], [-0.3, 2e-11, 5e-9]];
+  for (const [V, hmin, hmax] of family) {
+    const label = `thinCell(${V}), hmin ${hmin}`, { m, s } = solved(thinCell(V, { grid: { hmin, hmax, ratio: 1.3 } }));
+    const f = denseForms(m, s, { laws: true }), forms = dissipationForms(m, f.ws, {}, f.lawList);
+    const at = dissipationInertia(forms, 0, 1e-8), bare = dissipationInertia(forms, 0);
+    assert.ok(at.ok && bare.ok, `${label}: ${at.reason ?? bare.reason}`);
+    assert.ok(at.nonpositive >= 0 && bare.nonpositive <= at.nonpositive, `${label}: ${at.nonpositive}, ${bare.nonpositive}`);
+    if (bare.zero !== undefined) assert.ok(bare.negative >= 0 && bare.zero >= 0 && bare.negative + bare.zero === bare.nonpositive, `${label}: split ${bare.negative}/${bare.zero}`);
+    // where it passes, the form is positive definite on the null space by the dense route too
+    if (at.nonpositive === 0) assert.ok(Math.min(...f.h) > 0, `${label}: passed, dense minimum ${Math.min(...f.h)} of ${f.big}`);
+    const st = stability(m, s.state, { modes: 1 }), d = st.diagnostics.dissipation;
+    if (at.nonpositive === 0) {
+      assert.equal(st.verdict, 'stable', `${label}: ${st.reason}`);
+      assert.ok(d.ok && st.modes[0].lambda.re <= -d.rate, `${label}: ${st.modes[0].lambda.re} against −${d.rate}`);
+    } else assert.match(st.reason, /definite only within its rounding/, label);
+  }
+  // the review's case: K₀ loses the pivot that K resolves, so it gives no split, and the form passes
+  const { m, s } = solved(thinCell(0.1, { grid: { hmin: 5e-11, hmax: 5e-9, ratio: 1.3 } }));
+  const ws = evaluate(m, s.state.u, s.state.uLo, s.state.driveSample, workspace(m));
+  const b = dissipationInertia(dissipationForms(m, ws, {}, lawsOf(m, m.drive(), stateFacts(m.layout, m.facts, ws).amounts, ws.amount)), 0);
+  assert.deepEqual([b.nonpositive, b.negative, b.zero], [0, undefined, undefined]);
+});
