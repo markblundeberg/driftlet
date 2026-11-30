@@ -310,6 +310,36 @@ its window the host's surface layer. test2/host.test.js holds the finite Warburg
 the collector blocking Li, tanh with it holding Li), the chemical capacitance F²·∂c/∂μ, and a
 galvanostatic charge whose inventory is I·t/F and whose rest voltage reads μ(θ).
 
+### Statistics on the slice
+
+A material's `statistics` (1.x's spelling) are models in src2/statistics.js. Each takes its
+species' ζ = η − zφ̂ − μ°/RT to c(ζ) and K = ∂c/∂ζ, the Hessian of a pressure, so K is symmetric. The
+models are Fermi–Dirac (𝓕_{1/2}, src2/fermi.js, or order 0), a shared lattice, Redlich–Kister on
+its own sites, and Debye–Hückel. Each species' store reads the whole model's ζ at its node, its
+inputs rotated so its own comes first (layout's Maxwell check reads that one). The probe checks a
+model's stores jointly: symmetric, and positive definite by Cholesky. Transport is Scharfetter–
+Gummel in μ̄: the excess ex = ζ − ln(c/c_ref) enters the drift, so the flux is zero at a level μ̄
+and is −(Dc/RT)∂μ̄/∂x in the continuum (the generalised Einstein relation, D the dilute
+coefficient). A non-convex Redlich–Kister is refused at construction. With μ̄ the unknown, its
+isotherm has three compositions at one level inside the loop, so no state can sit on the
+unstable branch, and the condition is a property of the parameters. Debye–Hückel's dilute branch
+folds at high ionic strength. A level past the fold has no composition, and the cold start names
+it. adsorption.js's Frumkin coverage (a host's lattice too) is the regular solution, one solver.
+A material that is strictly neutral and holds only neutral species is φ-free: it has no φ̂, its
+contacts take no φ law, and a face between two such materials ties no φ.
+
+### Graded regions and band data on the slice
+
+A region's `grade` (1.x's spelling) gives a species' μ°, c_ref and D, and the region's ε, as profiles
+{ x, values } against the device's x. μ° and c_ref are read at nodes, D and ε at segments' midpoints
+(definition.js gradedAt, the one reader: a face's step reads the edge's levels through it). A
+graded c_ref enters Scharfetter–Gummel as its ratio ρ across the segment: −ln ρ in the drift and
++ln ρ on the right end's activity (statistics.js sgStat's ρ for a Fermi–Dirac species), so a level
+μ̄ still carries exactly nothing. c_ref can be graded only for ideal and Fermi–Dirac species.
+`fixedCharge` may be a profile too. src2/data.js holds the band data: silicon's N_v is set from
+its measured n_i(300 K) = 9.65e9 cm⁻³, since 1.x's (Sze 1981) N_v halved n_i². Its sources, and
+which of them were opened, are in its head comment.
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.

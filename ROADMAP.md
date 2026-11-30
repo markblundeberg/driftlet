@@ -766,6 +766,19 @@ one when this list is worth it.
   meets it too: the harness's decay is refused at the insertion window's node at t ≈ 2e3 s, its
   tail slow. Its Y(0) is exactly 0, which impedance refuses as unresolved (the test's harness uses
   the transmissive slab).
+- **src2 statistics: what 1.x has that 2.0 doesn't yet.** Custom statistics (a function isn't
+  data), 1.x's insertion pair (2.0's host holds neutral Li⁰ instead), and phase separation
+  (Cahn–Hilliard: a non-convex Redlich–Kister is refused). Also not yet: Debye–Hückel's
+  warnings (an ion left out of κ's sum, a model on ε > 0, a reference-less bath's voltage), a
+  degeneracy warning under Boltzmann, and statistics in a face's diffuse layer.
+- **src2 statistics: a 3e-5 between two routes to a diode's current.** The degenerate n⁺p diode of
+  test2/statistics.test.js against its independent BVP (test2/fixtures/diode_fd.py) differs by a
+  steady 2.4e-5 to 4.7e-5. Both routes converge far below that (grids, tolerances), and it is the
+  same non-degenerate, with recombination a hundredth, and with the junction half as wide. It is
+  held at 1e-4 and not yet attributed. Also, the BVP stops at 0.3 V (solve_bvp's mesh).
+- **The band data's sources.** src2/data.js sets silicon's N_v from its measured n_i (PVEducation,
+  opened). Green, J. Appl. Phys. 67, 2944 (1990), the one paper that would settle N_c, N_v and E_g
+  as a set, wasn't opened (paywalled).
 - **src2 hosts: more of them.** Built: one inserted neutral species on a Frumkin lattice, met
   through a port's reaction (test2/host.test.js). Not yet: several inserted species sharing sites,
   tabulated OCV statistics, g ≤ −4 (two phases), a host's face toward an electrolyte region

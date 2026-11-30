@@ -6,7 +6,8 @@
 //
 // The subset: species with z (and cRef); materials with a finite ε ≥ 0 (ε = 0: strictly neutral,
 // each node's charge zero, beside a capacitive face with a diffuse layer, a conductor's face with
-// one, or a 'bulk' contact only), ideal statistics, and
+// one, or a 'bulk' contact only; φ-free where its species are all neutral), statistics (ideal,
+// fermi-dirac, lattice, redlich-kister, debye-huckel: statisticsOf), and
 // per species D, mu0, cRef, or a conductor ({ conductor: { species, conductivity } }: one carrier,
 // ohmic, no ε, μ° or cRef, φ undefined inside; its regions one cell, with no c0, fixed charge or
 // grid; its contact holds its carrier, with no φ law, 1.x's phi: 'bulk' accepted); regions with a material, length, numeric fixedCharge (C/m³), numeric
@@ -26,7 +27,8 @@
 // Auger (auger: { Cn, Cp }) per material, each 1.x's under ideal statistics.
 //
 // Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
-import { FARADAY, GAS_CONSTANT } from './constants.js';
+import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
+import { KIND, rkConvex } from './statistics.js';
 import { buildGrid, defaultSpacing, gridGiven } from './grid.js';
 
 export class SliceError extends Error {
@@ -422,6 +424,137 @@ function stoichiometry(rdef, path) {
   return terms;
 }
 
+// A profile { x, values } against the device's x (1.x's): x strictly increasing, read linearly
+// inside and constantly beyond its ends (profileAt).
+function profile(v, path, what, ok, okText) {
+  const form = `${path} must be a profile { x, values }: two arrays of the same length, positions (m, the device's x) and ${what}`;
+  need(isObject(v), `${form}, got ${shown(v)}`);
+  fields(v, path, ['x', 'values']);
+  need(Array.isArray(v.x) && Array.isArray(v.values) && v.x.length > 0 && v.x.length === v.values.length, form);
+  v.x.forEach((xk, k) => need(Number.isFinite(xk) && (k === 0 || xk > v.x[k - 1]), `${path}.x must be finite and strictly increasing, but x[${k}] is ${shown(xk)}`));
+  v.values.forEach((y, k) => need(Number.isFinite(y) && ok(y), `${path}.values[${k}] must be ${okText}, got ${shown(y)}`));
+  return { x: Float64Array.from(v.x), values: Float64Array.from(v.values) };
+}
+export function profileAt({ x, values: c }, at) {
+  if (at <= x[0]) return c[0];
+  const last = x.length - 1;
+  if (at >= x[last]) return c[last];
+  let lo = 0, hi = last;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (x[mid] <= at) lo = mid; else hi = mid; }
+  return c[lo] + ((c[hi] - c[lo]) * (at - x[lo])) / (x[hi] - x[lo]);
+}
+
+/** A region's material as it is at x: a graded region's μ°, cRef, D and ε there, the rest the material's. */
+export function gradedAt(mat, reg, x) {
+  if (!reg.gradeEpsr && !reg.grade?.some(Boolean)) return mat;
+  const mu0 = Float64Array.from(mat.mu0), cRef = Float64Array.from(mat.cRef), D = Float64Array.from(mat.D);
+  reg.grade.forEach((gr, i) => {
+    if (gr?.mu0) mu0[i] = profileAt(gr.mu0, x);
+    if (gr?.cRef) cRef[i] = profileAt(gr.cRef, x);
+    if (gr?.D) D[i] = profileAt(gr.D, x);
+  });
+  return { ...mat, mu0, cRef, D, epsr: reg.gradeEpsr ? profileAt(reg.gradeEpsr, x) : mat.epsr };
+}
+
+// A graded region (1.x's grade): a species' μ° (J/mol), cRef (mol/m³) and D (m²/s), and the
+// region's epsr, as profiles against the device's x in place of its material's: μ° and cRef read at
+// each node, D and ε at each segment's midpoint (features.js gradedAt). cRef only of an ideal or
+// Fermi–Dirac species; nothing in a conductor; nothing switching a motion or the electrostatics on
+// or off (a D or an ε graded where the material's is 0).
+function gradeOf(raw, path, mat, species, speciesIndex) {
+  const grade = new Array(species.length).fill(null);
+  let gradeEpsr = null;
+  if (raw === undefined) return { grade, gradeEpsr };
+  need(isObject(raw), `${path} must map species names to { mu0, cRef, D } (each a profile { x, values }), and may give epsr, a profile`);
+  need(!mat.conductor, `${path}: '${mat.name}' is a conductor, whose species have no concentrations to grade`);
+  const read = (v, k, at, what, ok, okText) => {
+    if (v[k] === undefined) return null;
+    need(isObject(v[k]), `${at}.${k} must be a profile { x, values } against the device's x (${what}), got ${shown(v[k])}`);
+    return profile(v[k], `${at}.${k}`, what, ok, okText);
+  };
+  for (const [sname, v] of Object.entries(raw)) {
+    const at = `${path}.${sname}`;
+    if (sname === 'epsr' && !speciesIndex.has('epsr')) {
+      need(mat.epsr > 0, `${at}: '${mat.name}' is strictly neutral (epsr 0), and a graded permittivity would make it otherwise; give the material an epsr > 0`);
+      need(!mat.models.some((md) => md.type === 'debye-huckel'), `${at}: '${mat.name}' has Debye–Hückel statistics, whose ε is their own: grading the region's would part Poisson's from the activities'`);
+      gradeEpsr = read(raw, 'epsr', path, 'relative permittivities', (e) => e > 0, 'a relative permittivity > 0');
+      continue;
+    }
+    need(speciesIndex.has(sname), `${at}: unknown species '${sname}' (or epsr, the permittivity)`);
+    const i = speciesIndex.get(sname);
+    need(mat.present[i], `${at}: '${sname}' is absent from material '${mat.name}'`);
+    need(isObject(v), `${at} must be { mu0, cRef, D }, each a profile { x, values } against the device's x`);
+    fields(v, at, ['mu0', 'cRef', 'D']);
+    need(v.cRef === undefined || mat.modelOf[i] < 0 || mat.models[mat.modelOf[i]].type === 'fermi-dirac', `${at}.cRef: '${sname}' has ${mat.models[mat.modelOf[i]]?.type} statistics in '${mat.name}'; only an ideal or Fermi–Dirac species' cRef can be graded (its mu0 and D can)`);
+    need(v.D === undefined || mat.D[i] > 0, `${at}.D: '${sname}' doesn't move in '${mat.name}' (D 0), and a graded D would make it move; give the material a D > 0`);
+    grade[i] = {
+      mu0: read(v, 'mu0', at, 'standard chemical potentials (J/mol)', () => true, 'finite'),
+      cRef: read(v, 'cRef', at, 'reference concentrations (mol/m³)', (c) => c > 0, 'a concentration > 0 (mol/m³)'),
+      D: read(v, 'D', at, 'diffusion coefficients (m²/s)', (d) => d > 0, 'a diffusion coefficient > 0 (m²/s)'),
+    };
+  }
+  return { grade, gradeEpsr };
+}
+
+// A material's statistics (src2/statistics.js; 1.x's spelling): a list of models, each naming the
+// species it covers (a species in at most one; the rest ideal). Each becomes a parameter block M
+// for the store and flux laws: fermi-dirac ({ order: 1/2 (default) | 0 }, each species its own
+// model), lattice ({ cMax }), redlich-kister ({ cMax, A: [J/mol] }, one species, convex: refused
+// where 1 + x(1 − x)g′/RT ≤ 0 anywhere on (0, 1), a miscibility gap, since with μ̄ the unknown such an
+// isotherm has three compositions at one level), debye-huckel ({ epsr (the solvent's; the
+// material's if it has one), a (m, default 0, the limiting law) }, charged species; its fold
+// checked at every state, conditions.js). 1.x's insertion statistics are a host's inserted species
+// here (a conductor's inserted); custom (a function) isn't data, so planned.
+function statisticsOf(list, path, { present, cRef, epsr, species, speciesIndex, RT, name }) {
+  if (list === undefined) return { models: [], modelOf: new Int32Array(species.length).fill(-1), slotOf: new Int32Array(species.length).fill(-1) };
+  need(Array.isArray(list), `${path} must be a list of models ({ type, species, … })`);
+  const models = [], modelOf = new Int32Array(species.length).fill(-1), slotOf = new Int32Array(species.length).fill(-1);
+  list.forEach((sm, k) => {
+    const sp = `${path}[${k}]`;
+    need(isObject(sm), `${sp} must be { type, species, … }`);
+    const type = sm.type;
+    need(type !== 'insertion', `${sp}.type: 'insertion' is a host's here: a conductor material's inserted species (materials.<host>.inserted, neutral Li⁰ on a lattice)`);
+    need(type !== 'custom', `${sp}.type: 'custom' statistics (a function) aren't data: planned`);
+    need(['ideal', 'fermi-dirac', 'lattice', 'redlich-kister', 'debye-huckel'].includes(type), `${sp}.type must be ideal, fermi-dirac, lattice, redlich-kister or debye-huckel, got ${shown(type)}`);
+    const allowed = { ideal: [], 'fermi-dirac': ['order'], lattice: ['cMax'], 'redlich-kister': ['cMax', 'A'], 'debye-huckel': ['epsr', 'a'] }[type];
+    fields(sm, sp, ['type', 'species', ...allowed]);
+    need(Array.isArray(sm.species) && sm.species.length > 0, `${sp}.species must list the species it covers`);
+    const idx = sm.species.map((n) => {
+      need(speciesIndex.has(n), `${sp}.species: unknown species ${shown(n)}`);
+      const i = speciesIndex.get(n);
+      need(present[i], `${sp}.species: '${n}' is absent from '${name}'`);
+      need(modelOf[i] < 0 && !models.some((md) => md.ideal?.includes(i)), `${sp}.species: '${n}' is in two models`);
+      return i;
+    });
+    need(new Set(idx).size === idx.length, `${sp}.species: a species listed twice`);
+    if (type === 'ideal') { models.push({ ideal: idx }); return; }
+    const add = (ids, M) => { const mk = models.length; models.push({ type, species: ids, M: Float64Array.from(M) }); ids.forEach((i, a) => { modelOf[i] = mk; slotOf[i] = a; }); };
+    if (type === 'fermi-dirac') {
+      const order = sm.order === undefined ? 0.5 : sm.order;
+      need(order === 0.5 || order === 0, `${sp}.order: 1/2 (a 3D band) or 0 (2D), got ${shown(order)}`);
+      for (const i of idx) add([i], [order === 0.5 ? KIND.fermiHalf : KIND.fermiZero, 1, cRef[i]]);
+    } else if (type === 'lattice') {
+      const cMax = positive(sm.cMax, `${sp}.cMax (sites, mol/m³)`);
+      add(idx, [KIND.lattice, idx.length, cMax, ...idx.map((i) => cRef[i])]);
+    } else if (type === 'redlich-kister') {
+      need(idx.length === 1, `${sp}.species: Redlich–Kister covers one species on its own sites`);
+      const cMax = positive(sm.cMax, `${sp}.cMax (sites, mol/m³)`);
+      need(Array.isArray(sm.A) && sm.A.every((v) => Number.isFinite(v)), `${sp}.A must be a list of J/mol (the excess's coefficients; [Ω] a regular solution)`);
+      const A = sm.A.map((v) => v / RT), { least, at } = rkConvex(A);
+      need(least > 1e-9, `${sp}: not convex near x = ${at.toFixed(3)} (1 + x(1 − x)·g′(x)/RT = ${least.toPrecision(3)} ≤ 0: a miscibility gap, Ω ≥ 2RT for a regular solution). With μ̄ the unknown, a composition inside the gap has three at one level; phase separation (Cahn–Hilliard) is planned`);
+      add(idx, [KIND.redlichKister, 1, cMax, cRef[idx[0]], A.length, ...A]);
+    } else {
+      for (const i of idx) need(species[i].z !== 0, `${sp}.species: '${species[i].name}' is neutral; Debye–Hückel's activity coefficients are an ion's`);
+      const er = sm.epsr === undefined ? epsr : positive(sm.epsr, `${sp}.epsr (the solvent's)`);
+      need(er > 0, `${sp}.epsr: '${name}' is strictly neutral (ε = 0); give the solvent's ε_r for Debye–Hückel's theory`);
+      const a = sm.a === undefined ? 0 : nonNegative(sm.a, `${sp}.a (m, the distance of closest approach)`);
+      const Q = (FARADAY * FARADAY) / (er * EPS0 * RT), lB = Q / (4 * Math.PI * AVOGADRO);
+      add(idx, [KIND.debyeHuckel, idx.length, Q, lB, a, ...idx.map((i) => cRef[i]), ...idx.map((i) => species[i].z)]);
+    }
+  });
+  return { models, modelOf, slotOf };
+}
+
 // A terminal's drive (a contact's or a port's): held at V (the default), driven by a current I
 // (A/m², positive into the device), or a source V behind a series resistance R (Ω·m²).
 function driveOf(cdef, path) {
@@ -587,7 +720,7 @@ export function normalize(def) {
       materials.push({ name, epsr: 0, present, D, mu0, cRef, conductor: { species: i, sigma: positive(mat.conductor.conductivity, `${path}.conductor.conductivity (S/m)`) }, ...(inserted && { inserted, phiFree: true }) });
       continue;
     }
-    fields(mat, path, ['epsr', 'species', 'T', 'mu0T'], ['conductor', 'statistics']);
+    fields(mat, path, ['epsr', 'species', 'T', 'mu0T', 'statistics'], ['conductor']);
     // (the temperatures its data and its μ° are for: 1.x only warns where they differ from the
     // device's, which the slice doesn't, but a bad value is refused as there)
     if (mat.T !== undefined) positive(mat.T, `${path}.T (the temperature its data are for, K)`);
@@ -609,7 +742,9 @@ export function normalize(def) {
       cRef[i] = positive(c, `${spath}.cRef`);
     }
     materialIndex.set(name, materials.length);
-    materials.push({ name, epsr, present, D, mu0, cRef });
+    // (strictly neutral and holding no charged species: no φ to solve for, φ-free, as a host is)
+    const phiFree = epsr === 0 && species.every((sp, i) => !present[i] || sp.z === 0);
+    materials.push({ name, epsr, present, D, mu0, cRef, ...(phiFree && { phiFree }), ...statisticsOf(mat.statistics, `${path}.statistics`, { present, cRef, epsr, species, speciesIndex, RT, name }) });
   }
 
   // (a port's terminal species may live only in its outside phase: an electrode's carrier)
@@ -621,7 +756,7 @@ export function normalize(def) {
   const regions = def.regions.map((reg, r) => {
     const path = `regions[${r}]`;
     need(isObject(reg), `${path} must be an object`);
-    fields(reg, path, ['name', 'material', 'length', 'fixedCharge', 'c0', 'grid'], ['velocity', 'mixing', 'grade']);
+    fields(reg, path, ['name', 'material', 'length', 'fixedCharge', 'c0', 'grid', 'grade'], ['velocity', 'mixing']);
     need(reg.name === undefined || typeof reg.name === 'string', `${path}.name must be a string`);
     need(materialIndex.has(reg.material), `${path}.material: unknown material ${shown(reg.material)}`);
     const m = materialIndex.get(reg.material), mat = materials[m];
@@ -648,8 +783,11 @@ export function normalize(def) {
       for (const k of ['fixedCharge', 'c0', 'grid']) need(reg[k] === undefined, `${path}.${k}: a conductor region takes none (its carrier's level is linear across it, one cell)`);
       return { name: reg.name ?? `region ${r}`, material: m, length, fixedCharge: 0, c0: new Float64Array(n).fill(NaN), cells: [length], conductor: true };
     }
-    need(reg.fixedCharge === undefined || typeof reg.fixedCharge === 'number', `${path}.fixedCharge: a profile is not in the 2.0 slice`);
-    const fixedCharge = reg.fixedCharge === undefined ? 0 : finite(reg.fixedCharge, `${path}.fixedCharge`);
+    need(!mat.phiFree || !reg.fixedCharge, `${path}.fixedCharge: '${mat.name}' holds no charged species to balance it (strictly neutral, φ-free)`);
+    // (a number, C/m³, or a profile { x, values } against the device's x, read at each node)
+    const fixedProfile = isObject(reg.fixedCharge) ? profile(reg.fixedCharge, `${path}.fixedCharge`, 'fixed charge densities (C/m³)', () => true, 'finite') : null;
+    const fixedCharge = fixedProfile ? NaN : reg.fixedCharge === undefined ? 0 : finite(reg.fixedCharge, `${path}.fixedCharge`);
+    const { grade, gradeEpsr } = gradeOf(reg.grade, `${path}.grade`, mat, species, speciesIndex);
     const c0 = new Float64Array(n).fill(NaN);
     if (reg.c0 !== undefined) {
       need(isObject(reg.c0), `${path}.c0 must map species names to concentrations`);
@@ -666,7 +804,7 @@ export function normalize(def) {
       fields(reg.grid, `${path}.grid`, ['hmin', 'hmax', 'ratio', 'minCells', 'hLeft', 'hRight']);
     }
     return {
-      name: reg.name ?? `region ${r}`, material: m, length, fixedCharge, c0,
+      name: reg.name ?? `region ${r}`, material: m, length, fixedCharge, fixedProfile, c0, grade, gradeEpsr,
       grid: gridGiven(reg.grid) ? reg.grid : gridGiven(def.grid) ? undefined : defaultSpacing(length),
     };
   });
@@ -689,7 +827,8 @@ export function normalize(def) {
   for (let f = 0; f < nf; f++) {
     const { path, def: idef = {} } = named[f];
     need(isObject(idef), `${path} must be an object`);
-    const matL = materials[regions[f].material], matR = materials[regions[f + 1].material];
+    // (each side as it is at the face: a graded region's μ°, c_ref, D and ε at its edge)
+    const matL = gradedAt(materials[regions[f].material], regions[f], grid.x[grid.regionEnd[f]]), matR = gradedAt(materials[regions[f + 1].material], regions[f + 1], grid.x[grid.regionStart[f + 1]]);
     const neutralSide = (m) => !m.conductor && m.epsr === 0;
     if (matL.conductor || matR.conductor) {
       faces.push(conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex, RT));
@@ -805,6 +944,15 @@ export function normalize(def) {
       contacts[side] = { side, drive, V, I, R, terminal, links, phi: { type: 'none' } };
       continue;
     }
+    if (mat.phiFree) {
+      // a φ-free material (strictly neutral, neutral species alone): no φ to hold
+      const p = typeof cdef.phi === 'string' ? cdef.phi : cdef.phi?.type;
+      need(cdef.phi === undefined || p === 'neutral', `${path}.phi: '${mat.name}' has no φ (strictly neutral, its species all neutral): give 'neutral' or none`);
+      need(cdef.zeroCharge === undefined, `${path}.zeroCharge: '${mat.name}' has no φ law to align`);
+      need(drive === 'V', `${path}: '${mat.name}' carries no current (its species all neutral), so its contact takes no current or resistance`);
+      contacts[side] = { side, drive, V, I, R, terminal, links, phi: { type: 'none' } };
+      continue;
+    }
     need(cdef.phi !== undefined || !connected, `${path}.phi: a contact with connected species needs an explicit φ law ('bulk', 'neutral', capacitive or pinned)`);
     const raw = cdef.phi === undefined ? { type: 'neutral' } : typeof cdef.phi === 'string' ? { type: cdef.phi } : cdef.phi;
     need(isObject(raw) && ['bulk', 'neutral', 'pinned', 'capacitive'].includes(raw.type), `${path}.phi.type must be one of bulk, neutral, pinned, capacitive`);
@@ -821,7 +969,9 @@ export function normalize(def) {
       need(links.some((l, i) => l.type !== 'blocked' && species[i].z !== 0), `${path}.phi: 'bulk' needs at least one connected charged species at this contact`);
       // neutral at the end must be possible: charge of both signs there, mobile or fixed
       const signs = new Set(species.flatMap((sp, i) => (mat.present[i] && sp.z !== 0 ? [Math.sign(sp.z)] : [])));
-      if (reg.fixedCharge !== 0) signs.add(Math.sign(reg.fixedCharge));
+      // (a fixed-charge profile: its value at this end)
+      const fixedHere = reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[side === 'left' ? 0 : grid.nNodes - 1]) : reg.fixedCharge;
+      if (fixedHere !== 0) signs.add(Math.sign(fixedHere));
       need(signs.size === 2, `${path}.phi: 'bulk' holds the contact neutral, but '${reg.name}' can't be: its charged species and fixed charge all have one sign. Use phi: 'pinned' (with zeroCharge) for a layer of one carrier`);
     }
     // (a pinned contact passes its displacement current: behind a resistance it charges through it, as

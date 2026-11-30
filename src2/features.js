@@ -89,6 +89,8 @@ import { sg, linear, massAction, srh, auger, ideal, constant, source, butlerVolm
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 import { coverageStore, adsorptionRate } from './adsorption.js';
 import { hopRate } from './host.js';
+import { statStore, sgStat, KIND } from './statistics.js';
+import { gradedAt, profileAt } from './definition.js';
 
 export const key = {
   phi: (g) => `phi@${g}`,
@@ -130,23 +132,52 @@ function material(spec, r) {
     }
     return { id: `region:${r}`, unknowns, channels: [], stores, holds: [], ties: [] };
   }
+  const base = mat;
   for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
-    const block = `n${g}`, vol = grid.vol[g];
-    unknowns.push({ key: key.phi(g), block, kind: 'phi', node: g, gauge: 1 });
+    const block = `n${g}`, vol = grid.vol[g], mat = gradedAt(base, reg, grid.x[g]); // (a graded region's μ° and c_ref at the node)
+    // (a φ-free material, strictly neutral with only neutral species, has no φ̂: its stores book no charge)
+    if (!mat.phiFree) unknowns.push({ key: key.phi(g), block, kind: 'phi', node: g, gauge: 1 });
     species.forEach((sp, i) => {
       if (!mat.present[i]) return;
       unknowns.push({ key: key.eta(g, i), block, kind: 'level', species: i, node: g, gauge: sp.z, chem: i });
+      // a species under a statistics model (statistics.js): its amount vol·c_a(ζ of the model's
+      // species), its inputs the model's ζ rotated to start at its own (layout's Maxwell check reads
+      // the first), the model's stores one group for the probe
+      const k = mat.modelOf?.[i] ?? -1;
+      if (k >= 0) {
+        const md = mat.models[k], a = mat.slotOf[i], m = md.species.length;
+        stores.push({
+          id: key.amount(g, i), of: 'species', row: key.eta(g, i), ...(!mat.phiFree && { gauss: key.phi(g) }), box: g, measure: vol, statistic: `stat@${g}:${k}`,
+          law: statStore, params: [vol, a, ...modelAt(md, mat)], seed: vol * reg.c0[i],
+          inputs: Array.from({ length: m }, (_, q) => zetaAt(spec, g, md.species[(a + q) % m], mat)),
+        });
+        return;
+      }
       stores.push({
-        id: key.amount(g, i), of: 'species', row: key.eta(g, i), gauss: key.phi(g),
+        id: key.amount(g, i), of: 'species', row: key.eta(g, i), ...(!mat.phiFree && { gauss: key.phi(g) }),
         box: g, measure: vol, law: ideal, params: [vol * mat.cRef[i]], seed: vol * reg.c0[i],
-        inputs: [affine([[key.eta(g, i), 1], [key.phi(g), -sp.z]], -mat.mu0[i] / RT, [], [[i, -1]])],
+        inputs: [zetaAt(spec, g, i, mat)],
       });
     });
-    if (reg.fixedCharge !== 0) {
-      stores.push({ id: `fixed@${g}`, of: 'charge', gauss: key.phi(g), box: g, measure: vol, law: constant, params: [vol * reg.fixedCharge / FARADAY], inputs: [] });
+    const fixed = reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[g]) : reg.fixedCharge;
+    if (fixed !== 0) {
+      stores.push({ id: `fixed@${g}`, of: 'charge', gauss: key.phi(g), box: g, measure: vol, law: constant, params: [vol * fixed / FARADAY], inputs: [] });
     }
   }
   return { id: `region:${r}`, unknowns, channels: [], stores, holds: [], ties: [] };
+}
+
+// a statistics model's block at a node of a graded region: a Fermi–Dirac species' c_ref there
+function modelAt(md, mat) {
+  if (md.M[0] !== KIND.fermiHalf && md.M[0] !== KIND.fermiZero) return md.M;
+  const M = Float64Array.from(md.M);
+  M[2] = mat.cRef[md.species[0]];
+  return M;
+}
+
+// species i's ζ = η − zφ̂ − μ°/RT at node g, in material mat
+function zetaAt(spec, g, i, mat) {
+  return affine([[key.eta(g, i), 1], ...(mat.phiFree ? [] : [[key.phi(g), -spec.species[i].z]])], -mat.mu0[i] / spec.RT, [], [[i, -1]]);
 }
 
 // A region's segments: a Scharfetter–Gummel flux per mobile species and the displacement. SG's
@@ -175,21 +206,38 @@ function segments(spec, r) {
     }
     return { id: `segments:${r}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
   }
-  const epsHat = (mat.epsr * EPS0 * RT) / (FARADAY * FARADAY); // ε·RT/F²: D/F per unit Δφ̂·m
-  const channels = [];
+  const channels = [], reg = regions[r], base = mat;
   for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
     const h = grid.segLength[g], L = g, R = g + 1;
+    // (a graded region: D and ε at the segment's midpoint, μ° and c_ref at its ends)
+    const mat = gradedAt(base, reg, 0.5 * (grid.x[L] + grid.x[R])), mL = gradedAt(base, reg, grid.x[L]), mR = gradedAt(base, reg, grid.x[R]);
+    const epsHat = (mat.epsr * EPS0 * RT) / (FARADAY * FARADAY); // ε·RT/F²: D/F per unit Δφ̂·m
     species.forEach((sp, i) => {
       if (!mat.present[i] || !(mat.D[i] > 0)) return;
       const e = [[key.eta(R, i), 1], [key.eta(L, i), -1]];
+      // under a statistics model: Scharfetter–Gummel in μ̄, the excess in its drift (statistics.js)
+      // a graded c_ref: its ratio across the segment, ρ = c_ref,R/c_ref,L, in the drift (−ln ρ) and on
+      // the right end's activity (+ln ρ), so that both ends' forms agree (c_R = c_L·e^{e − d})
+      const lnRho = Math.log(mR.cRef[i] / mL.cRef[i]);
+      const k = mat.modelOf?.[i] ?? -1;
+      if (k >= 0) {
+        const md = mat.models[k], m = md.species.length;
+        channels.push({
+          id: `sg@${g}:${i}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
+          support: [[L, h / 2], [R, h / 2]], law: sgStat, params: [mat.D[i] / h, mat.slotOf[i], Math.exp(lnRho), ...modelAt(md, mL)],
+          inputs: [...md.species.map((j) => zetaAt(spec, L, j, mL)), ...md.species.map((j) => zetaAt(spec, R, j, mR)), affine(e),
+            affine(base.phiFree ? [] : [[key.phi(R), sp.z], [key.phi(L), -sp.z]], (mR.mu0[i] - mL.mu0[i]) / RT - lnRho)],
+        });
+        return;
+      }
       channels.push({
         id: `sg@${g}:${i}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
-        support: [[L, h / 2], [R, h / 2]], law: sg, params: [(mat.D[i] / h) * mat.cRef[i]],
+        support: [[L, h / 2], [R, h / 2]], law: sg, params: [(mat.D[i] / h) * mL.cRef[i]],
         inputs: [
           activity(key.amount(L, i)),
-          activity(key.amount(R, i)),
+          lnRho === 0 ? activity(key.amount(R, i)) : { activities: [[key.amount(R, i), 1]], constant: lnRho },
           affine(e),
-          { terms: e, activities: [[key.amount(L, i), 1], [key.amount(R, i), -1]] },
+          { terms: e, activities: [[key.amount(L, i), 1], [key.amount(R, i), -1]], constant: -lnRho },
         ],
       });
     });
@@ -215,11 +263,13 @@ function face(spec, f) {
   if (faces[f].structure === 'capacitive') return membraneFace(spec, f);
   if (faces[f].structure !== 'pinned') throw new RangeError(`face ${faces[f].name}: no builder for a ${faces[f].structure} face`);
   const L = grid.regionEnd[f], R = grid.regionStart[f + 1], block = `f${f}`, plane = [faces[f].planes[0].name];
-  const unknowns = [{ key: key.faceD(f), block, kind: 'D', gauge: 0 }];
+  // (between two φ-free materials, no φ to tie: its links alone)
+  const phiFree = spec.materials[spec.regions[f].material].phiFree && spec.materials[spec.regions[f + 1].material].phiFree;
+  const unknowns = phiFree ? [] : [{ key: key.faceD(f), block, kind: 'D', gauge: 0 }];
   // the face's unknowns, typed (layout.js resolves them; ties.js swaps a shared tie's in)
-  const list = [{ key: key.faceD(f), kind: 'D', planes: plane, secondLaw: 'tie', tie: 'multiplier' }];
-  const channels = [{ id: `faceD@${f}`, carries: 'charge', secondLaw: 'tie', nu: [[key.phi(L), -1], [key.phi(R), 1]], support: [], slot: key.faceD(f) }];
-  const ties = [{ slot: key.faceD(f), inputs: [affine([[key.phi(R), 1], [key.phi(L), -1]], -faces[f].dipole / VT)] }];
+  const list = phiFree ? [] : [{ key: key.faceD(f), kind: 'D', planes: plane, secondLaw: 'tie', tie: 'multiplier' }];
+  const channels = phiFree ? [] : [{ id: `faceD@${f}`, carries: 'charge', secondLaw: 'tie', nu: [[key.phi(L), -1], [key.phi(R), 1]], support: [], slot: key.faceD(f) }];
+  const ties = phiFree ? [] : [{ slot: key.faceD(f), inputs: [affine([[key.phi(R), 1], [key.phi(L), -1]], -faces[f].dipole / VT)] }];
   species.forEach((sp, i) => {
     if (faces[f].links[i] !== 'equilibrium') return;
     const slot = key.faceN(f, i);

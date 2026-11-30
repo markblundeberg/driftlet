@@ -6,8 +6,9 @@
 //
 // CONTRACT
 //
-// coverage(ζ, g) → θ, and dθ/dζ = θ(1 − θ)/(1 + gθ(1 − θ)): Newton in y = ln(θ/(1 − θ)) on
-//   y + g·σ(y) = ζ (its slope 1 + gσ(1 − σ) > 0 for g > −4), to the last bit.
+// coverage(ζ, g) → θ, and dθ/dζ = θ(1 − θ)/(1 + gθ(1 − θ)): Redlich–Kister's regular solution
+//   (statistics.js regularOccupancy, Ω = −g·RT/2 on its own sites), Newton in
+//   y = ln(θ/(1 − θ)) on y + gθ = ζ (its slope 1 + gθ(1 − θ) > 0 for g > −4), to the last bit.
 // The laws (constitutive.js's form):
 //   coverageStore    the adsorbed amount Γ_s·θ(ζ) (mol/m²), a store on the adsorbate's balance row
 //                    with its charge in the plane's Gauss row: input ζ; p = [Γ_s, g]. Convex in ζ at
@@ -21,21 +22,12 @@
 //                    its backward rate (constitutive.js's massAction: no underflow against e^{−a}).
 // Their duals are first order, from the analytic gradient.
 
-const sig = (y) => (y >= 0 ? 1 / (1 + Math.exp(-y)) : Math.exp(y) / (1 + Math.exp(y)));
+import { regularOccupancy } from './statistics.js';
 
-/** θ and dθ/dζ at ζ, for Frumkin's g (> −4), into out [θ, 1 − θ, dθ/dζ]. */
+/** θ and dθ/dζ at ζ, for Frumkin's g (> −4), into out [θ, 1 − θ, dθ/dζ]: Redlich–Kister's regular
+ * solution on its own sites (statistics.js regularOccupancy, one solver), A = [Ω], Ω = −g·RT/2, c_ref = c_max. */
 export function coverage(zeta, g, out = new Float64Array(3)) {
-  let y = zeta;
-  if (g !== 0) {
-    for (let k = 0; k < 60; k++) {
-      const t = sig(y), f = y + g * t - zeta, d = 1 + g * t * (1 - t), dy = f / d;
-      y -= dy;
-      if (Math.abs(dy) <= 1e-15 * Math.max(1, Math.abs(y))) break;
-    }
-  }
-  const t = sig(y), u = sig(-y);
-  out[0] = t; out[1] = u; out[2] = (t * u) / (1 + g * t * u);
-  return out;
+  return regularOccupancy(zeta, g, out);
 }
 
 const cv = new Float64Array(3);
