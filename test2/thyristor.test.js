@@ -117,7 +117,9 @@ test('the thyristor mirrored, and with its carriers listed the other way round: 
     folds.forEach((f, k) => {
       near(f.V, ref.folds[k].V, 1e-9, `${JSON.stringify(opts)}: fold ${k}'s V`);
       near(Math.abs(f.I), Math.abs(ref.folds[k].I), 1e-6, `${JSON.stringify(opts)}: fold ${k}'s I`);
-      assert.equal(f.direction, ref.folds[k].direction);
+      // (a direction is 0 where a mark beside the fold has its critical mode within its bar: the
+      // mirror is the same device only to rounding, which moves a trace's steps and so its marks)
+      if (f.direction !== 0 && ref.folds[k].direction !== 0) assert.equal(f.direction, ref.folds[k].direction);
     });
   }
 });

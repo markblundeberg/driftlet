@@ -39,6 +39,7 @@
 // and can be passed back for BDF2 history. No state is returned on failure. A zero-length call
 // initializes and qualifies the state without advancing. Each interval owns its work arrays.
 import { ladders } from './ladders.js';
+import { addToState } from './kernels/state.js';
 import { sharedEntries } from './ties.js';
 import { evaluate } from './assemble.js';
 import { sample, stepNewton } from './step-newton.js';
@@ -249,9 +250,21 @@ export function advance(model, state, drive = {}, options = {}) {
     return null;
   }
 
+  // Each step's Newton starts from the line through its history where it has one (BDF2's previous
+  // point, the same one the time formula reads): x + (h/h_last)·(x − x_prev). From x alone, the
+  // diode's adaptive advance took 4 iterations a solve (1104 of 1213), 13.4 an accepted step with the
+  // two half steps; from the line, 3 (bench2: 4728 → 3623). A step after a breakpoint or a jump has
+  // no history and starts from x, and so does a fixed step: one far longer than a fast transient
+  // already over would carry the transient's slope past it (the diode's 20 fixed steps after its
+  // voltage step took 59 iterations from the line, 54 from x). Adaptive steps follow the dynamics.
+  const lean = new Float64Array(L.n);
   function solveStep(out, start, previous, h, last) {
     out.u.set(start.u);
     out.uLo.set(start.uLo);
+    if (!fixed && previous && last > 0) {
+      for (let k = 0; k < L.n; k++) lean[k] = (start.u[k] - previous.u[k]) + (start.uLo[k] - previous.uLo[k]);
+      addToState(out.u, out.uLo, lean, h / last);
+    }
     eqn.use(start, previous, h, last);
     // (a current- or resistance-driven terminal's row read at a cut: terminal-cuts.js)
     const cut = eqn.cutEquation(start.ws);
