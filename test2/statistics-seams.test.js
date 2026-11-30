@@ -24,6 +24,7 @@ import * as S from '../src2/statistics.js'; // (a namespace: an export added her
 import { sg } from '../src2/constitutive.js';
 import { thinCell, metal, held } from './electrode-fixtures.js';
 import { saltCell } from './diffuse-fixtures.js';
+import { bathCell } from './inner-fixtures.js';
 import { SliceError } from '../src2/compile.js';
 import { pore } from './port-fixtures.js';
 import { FARADAY as F, GAS_CONSTANT, AVOGADRO, EPS0 } from '../src2/constants.js';
@@ -270,4 +271,29 @@ test('ideal electrons or holes past a quarter of their band\'s density of states
     assert.deepEqual(solution(m, s.state).warnings.map((x) => x.text), s.warnings.map((x) => x.text), 'solution() says the same');
   }
   assert.match(solve(slab(5), null).warnings[0].text, /e- reaches 5\.00 of its cRef .* past 0\.25, .* Boltzmann's concentration is 2\.19 times Fermi–Dirac's/);
+});
+
+test('a conductor face\'s zero charge against a reference couple reads the couple\'s activities under the solution\'s model: Fe³⁺/Fe²⁺ under Debye–Hückel moves it by −V_T·(ln γ₂ − ln γ₃) = −5V_T·f(κ), κ from the named solution\'s whole ionic strength; at must name the model\'s every ion', () => {
+  // (2.0/review-stats finding 10: definition.js zeroChargeOf read the couple's concentrations as ideal)
+  const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / F, a = 3e-10, Q = (F * F) / (78.4 * EPS0 * RT), lB = Q / (4 * Math.PI * AVOGADRO);
+  const at = { 'Fe3+': 10, 'Fe2+': 10, 'Na+': 100, 'Cl-': 150 };
+  const cell = (stat, named) => {
+    const d = thinCell(0, { zc: { E: 0.1, vs: { equation: 'Fe3+ + e- = Fe2+', at: named } } });
+    if (stat) d.materials.water.statistics = [{ type: 'debye-huckel', species: ['Fe3+', 'Fe2+', 'Na+', 'Cl-'], a }];
+    return d;
+  };
+  const zc = (d) => -compile(d).spec.faces[0].gaps[1].dipole; // (the metal on the left: its Stern gap's dipole is −zeroCharge)
+  const k = Math.sqrt(Q * (9 * 10 + 4 * 10 + 100 + 150)), f = (lB * k) / (2 * (1 + k * a));
+  assert.ok(Math.abs(zc(cell(false, { 'Fe3+': 10, 'Fe2+': 10 })) - 0.1) < 1e-15, 'ideal: E itself, the couple at equal concentrations');
+  const got = zc(cell(true, at));
+  assert.ok(Math.abs(got - (0.1 - 5 * VT * f)) < 1e-14, `Debye–Hückel: ${got} against ${0.1 - 5 * VT * f} (f ${f})`);
+  assert.throws(() => compile(cell(true, { 'Fe3+': 10, 'Fe2+': 10 })), /at\.Na\+: 'Fe3\+' has debye-huckel statistics in 'water', whose activity depends on the model's every species there/);
+  // with an adsorbate on an inner plane its zero charge is a triple layer of ideal ions: refused by name
+  // under a model on a resolved electrolyte (an analytic one is refused already, for its layer)
+  const d = bathCell(0, { ads: { species: 'Cl-', mu0: -137228, sites: 1e-6, g: 2, k: 1e3 }, ions: [['Na+', 1, 10], ['Cl-', -1, 17], ['Fe3+', 3, 1], ['Fe2+', 2, 2]], analytic: false,
+    extra: { zeroCharge: { E: 0.2, vs: { equation: 'Fe3+ + e- = Fe2+', at: { 'Na+': 10, 'Cl-': 17, 'Fe3+': 1, 'Fe2+': 2 } } } } });
+  const water = Object.keys(d.materials).find((k) => !d.materials[k].conductor);
+  assert.ok(compile(d), 'the ideal triple layer builds');
+  d.materials[water].statistics = [{ type: 'debye-huckel', species: ['Na+', 'Cl-', 'Fe3+', 'Fe2+'], a }];
+  assert.throws(() => compile(d), /an adsorbate's zero charge is solved in the named solution with ideal ions \(Gouy–Chapman's triple layer\), and '.*' has debye-huckel statistics: planned/);
 });

@@ -417,7 +417,8 @@ A region's `grade` (1.x's spelling) gives a species' μ°, c_ref and D, and the 
 graded c_ref enters Scharfetter–Gummel as its ratio ρ across the segment: −ln ρ in the drift and
 +ln ρ on the right end's activity (statistics.js sgStat's ρ for a Fermi–Dirac species), so a level
 μ̄ still carries exactly nothing. c_ref can be graded only for ideal and Fermi–Dirac species.
-`fixedCharge` may be a profile too. src2/data.js holds the band data: silicon's N_c, N_v and E_g
+`fixedCharge` may be a profile too, read at each node as 1.x's is: a box holds its node's value, so
+a step at a node is off by half its jump times the box, one between nodes exact (device.md). src2/data.js holds the band data: silicon's N_c, N_v and E_g
 are one set, Green (1990)'s, with his temperature laws, so n_i(300 K) = 1.07e10 cm⁻³; later work,
 not opened, puts it at 1.00e10 and 9.65e9. Its head comment gives each number's source, whether it
 was opened, and how to use another n_i.

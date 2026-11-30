@@ -108,7 +108,10 @@ regions: [
 - `name`: optional, a string: a port can name its region by it, and `set()` carries a region's state by it.
 - `fixedCharge`: immobile charge density (doping, ionomer), C/m³. Default 0. Or a profile
   `{ x: [...], values: [...] }` against the device's x, piecewise linear (graded doping), read
-  at each node; the grid's resolution of it is checked as a starting profile's is. A `'bulk'`
+  at each node; the grid's resolution of it is checked as a starting profile's is. Each node's box
+  takes its node's value, so a linear stretch's total is exact, and a step between two nodes too,
+  but a step at a node puts that node's side on the whole box: the total is off by half the jump
+  times the box (put an abrupt junction between nodes, or refine at it, where its charge matters). A `'bulk'`
   contact holds its end neutral with the fixed charge there counted. In an insertion host it's
   balanced by background electronic carriers, and must be a number.
 - `c0`: initial concentrations, mol/m³: the starting state of each species given. Species

@@ -318,6 +318,25 @@ export function excessOf(M, a, zeta, dex) {
   throw new RangeError(`statistics: no model of kind ${kind}`);
 }
 
+// The excess of species a at given concentrations c (mol/m³, the model's order): explicit in every
+// model, the inverse of evaluate's c(ζ), ζ_a = ln(c_a/c_ref,a) + ex_a (a reference couple's level in a
+// named solution, definition.js zeroChargeOf). NaN where c isn't a composition of the model (a lattice
+// past c_max).
+export function excessAt(M, a, c) {
+  const kind = M[0], m = M[1];
+  if (kind === KIND.fermiHalf) { const y = c[0] / M[2]; return fermiHalfInverse(y) - Math.log(y); }
+  if (kind === KIND.fermiZero) { const y = c[0] / M[2]; return (y > 30 ? y + Math.log(-Math.expm1(-y)) : Math.log(Math.expm1(y))) - Math.log(y); }
+  if (kind === KIND.lattice) { let s = 0; for (let b = 0; b < m; b++) s += c[b]; return s < M[2] ? -Math.log1p(-s / M[2]) : NaN; }
+  if (kind === KIND.redlichKister) { const x = c[0] / M[2], n = M[4]; return x < 1 ? -Math.log1p(-x) + rkG(M, 5, n, x) - rkG(M, 5, n, 0) : NaN; }
+  if (kind === KIND.debyeHuckel) {
+    let s = 0;
+    for (let b = 0; b < m; b++) s += M[5 + m + b] * M[5 + m + b] * c[b];
+    const k = Math.sqrt(M[2] * s), za = M[5 + m + a];
+    return (-za * za * M[3] * k) / (2 * (1 + k * M[4]));
+  }
+  throw new RangeError(`statistics: no model of kind ${kind}`);
+}
+
 const exL = new Float64Array(MAX), exR = new Float64Array(MAX), zl = new Float64Array(MAX), zrr = new Float64Array(MAX);
 function sgValue(p, x, slope) {
   const g = p[0], a = p[1], rho = p[2], M = block(p, 3), m = M[1];
