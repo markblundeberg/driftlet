@@ -1129,7 +1129,7 @@ export function normalize(def) {
     return { nu, law, kf, runs, params, carriers, path };
   });
 
-  const light = lightOf(def, species, speciesIndex, materials, materialIndex, grid);
+  const light = lightOf(def, species, speciesIndex, materials, materialIndex, grid, geometry);
   return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid, geometry, light };
 }
 
@@ -1140,10 +1140,11 @@ export function normalize(def) {
 // toward: '-x') and absorbed at G(x) = Φα·e^{−α·depth} (mol/(m³·s)) until it leaves [from, to], or a
 // uniform { rate } (mol/(m³·s)) over [from, to] (a thin film lit evenly). from and to are the device's
 // x (default its ends); makes what one absorbed photon makes, 'e- + h+' (the default where both are
-// species) or { species: ν > 0 }, its charge balanced. G is per volume and A(x) weighs it: each node
-// takes ∫A·G dx over its box's part of [from, to] (features.js light), exact on any grid in a planar
-// device (light absorbed within a fraction of a cell still generates what it should).
-function lightOf(def, species, speciesIndex, materials, materialIndex, grid) {
+// species) or { species: ν > 0 }, its charge balanced. Through a cross-section Φ is per area at the face
+// it enters by and the beam spreads or converges with A, its photons conserved; a uniform rate is per
+// volume. Each node takes what's deposited in its box's part of [from, to] (features.js light), exact
+// on any grid (light absorbed within a fraction of a cell still generates what it should).
+function lightOf(def, species, speciesIndex, materials, materialIndex, grid, geometry) {
   need(def.light === undefined || Array.isArray(def.light), 'light must be an array of sources');
   const names = new Set();
   return (def.light ?? []).map((ldef, k) => {
@@ -1197,6 +1198,8 @@ function lightOf(def, species, speciesIndex, materials, materialIndex, grid) {
     } else {
       kind = 'beer'; flux = positive(ldef.flux, `${path}.flux (photons, mol/(m²·s))`); alpha = positive(ldef.alpha, `${path}.alpha (1/m)`);
     }
+    // (through a cross-section a beam's flux is per area at the face it enters by: none enters a point)
+    if (kind === 'beer' && geometry.type !== 'planar') need(crossSection(geometry).at(toward === '+x' ? from : to) > 0, `${path}: the light enters at x = ${toward === '+x' ? from : to} m, where the cross-section is 0 (a sphere's centre): no photons enter there`);
     return { name, material: m, makes, from, to, toward, kind, flux, alpha, rate, path };
   });
 }

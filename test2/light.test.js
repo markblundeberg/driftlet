@@ -84,10 +84,9 @@ test('its short-circuit current, qG over the collection length L·tanh(d/L); V_o
   assert.ok(Math.abs(Voc - VT * Math.log(I / i0 + 1)) < 1e-3 * VT, `V_oc ${Voc} vs kT ln(I_sc/I₀ + 1) ${VT * Math.log(I / i0 + 1)}`);
 });
 
-test('Beer–Lambert: each node takes ∫A·G dx over its box, so the light generates Φ(1 − e^{−αd}) on any grid; through a sphere\'s shells, ∫4πr²·Φα e^{−α(r − r₀)} dr', () => {
-  // (G = Φα·e^{−α·depth} on [from, to], toward +x or −x; planar its integral over each box in closed
-  // form, so the total is exact however coarse the grid against 1/α; a sphere's by Gauss–Legendre
-  // against the closed form of ∫(r₀ + u)²·αe^{−αu} du)
+test('Beer–Lambert: each node takes what\'s deposited in its box, so the light generates Φ(1 − e^{−αd}) on any grid; through a sphere or a cylinder, A_entry·Φ(1 − e^{−αd}), its photons conserved, both ways', () => {
+  // (G = Φα·e^{−α·depth} on [from, to], toward +x or −x; its integral over each box in closed form, so
+  // the total is exact however coarse the grid against 1/α)
   const d = 50e-6, Phi = 1e-3;
   for (const alpha of [1e2, 1e5, 1e7]) {
     for (const toward of ['+x', '-x']) {
@@ -101,12 +100,25 @@ test('Beer–Lambert: each node takes ∫A·G dx over its box, so the light gene
   // a window [from, to] inside the device: only there
   const { m, sol } = solved(cell({ light: [{ name: 'sun', material: 'abs', flux: Phi, alpha: 1e5, from: 10e-6, to: 30e-6 }], grid: { hmin: d / 7, hmax: d / 7 } }));
   assert.ok(Math.abs(generated(m, sol) / (-Phi * Math.expm1(-1e5 * 20e-6)) - 1) < 1e-12, 'a window');
-  // a sphere's shells, r₀ = 20 µm outward: ∫(r₀ + u)²αe^{−αu} du = [−(r₀ + u)² − 2(r₀ + u)/α − 2/α²]e^{−αu}
-  const r0 = 20e-6, alpha = 2e5, sph = cell({ light: [{ name: 'sun', material: 'abs', flux: Phi, alpha }], grid: { hmin: d / 11, hmax: d / 11 } });
-  sph.geometry = { type: 'spherical', r0 };
-  const S = solved(sph), prim = (u) => -((r0 + u) ** 2 + (2 * (r0 + u)) / alpha + 2 / alpha ** 2) * Math.exp(-alpha * u);
-  const want = 4 * Math.PI * Phi * (prim(d) - prim(0));
-  assert.ok(Math.abs(generated(S.m, S.sol) / want - 1) < 1e-12, `sphere: ${generated(S.m, S.sol)} vs ${want} mol/s`);
+  // through a cross-section the beam spreads or converges with it, its photons conserved: Φ is per
+  // area at the face it enters by, and the light makes A_entry·Φ·(1 − e^{−αd}), every photon absorbed
+  // making one pair, on any grid: a sphere and a cylinder from r₀ = 1 µm, lit outward and inward
+  // (G per volume times A(x) made 34.8 pairs per absorbed photon outward, 0.45 inward: the 2C
+  // review's finding 4)
+  for (const type of ['spherical', 'cylindrical']) {
+    for (const toward of ['+x', '-x']) {
+      const r0 = 1e-6, alpha = 1e5, geo = cell({ light: [{ name: 'sun', material: 'abs', flux: Phi, alpha, toward }], grid: { hmin: d / 11, hmax: d / 11 } });
+      geo.geometry = { type, r0 };
+      const S = solved(geo), Aat = (r) => (type === 'spherical' ? 4 * Math.PI * r * r : 2 * Math.PI * r);
+      const want = Aat(toward === '+x' ? r0 : r0 + d) * -Phi * Math.expm1(-alpha * d);
+      assert.ok(Math.abs(generated(S.m, S.sol) / want - 1) < 1e-12, `${type}, ${toward}: ${generated(S.m, S.sol)} pairs vs ${want} photons absorbed (mol/s)`);
+    }
+  }
+  // a beam can't enter at a sphere's centre (A = 0 there)
+  const centre = cell({ light: [{ name: 'sun', material: 'abs', flux: Phi, alpha: 1e5 }] });
+  centre.geometry = { type: 'spherical', r0: 0 };
+  centre.contacts.left = {};
+  assert.throws(() => compile(centre), (e) => e instanceof SliceError && /cross-section is 0 .* no photons enter there/.test(e.message));
 });
 
 test('the second law\'s ledger under light: what the light brings in at the levels of what it makes = dissipation + what leaves, at short circuit, open circuit and under load', () => {

@@ -678,31 +678,24 @@ function port(spec, k) {
 }
 
 // A light (definition.js lightOf): at each node of its material whose box reaches into [from, to], a
-// driven channel making its species at the rate ∫A·G dx over the box's part of it (mol/s; mol/(m²·s)
-// planar), its work the light's, named: constant (r ≠ 0 at A = 0), so the second-law ledger counts
-// what it brings in at the made species' levels (probe.js ledger). Beer–Lambert in a planar device in
-// closed form (exact on any grid); with a cross-section by Gauss–Legendre, 8 points a panel and a
-// panel per half absorption length (its error far below the grid's).
-const GL8 = [[0.019855071751231856, 0.05061426814518813], [0.10166676129318664, 0.11119051722668724], [0.2372337950418355, 0.15685332293894363], [0.4082826787521751, 0.18134189168918100],
-  [0.5917173212478249, 0.18134189168918100], [0.7627662049581645, 0.15685332293894363], [0.8983332387068134, 0.11119051722668724], [0.9801449282487681, 0.05061426814518813]];
+// driven channel making its species at the rate the light deposits in the box's part of it (mol/s;
+// mol/(m²·s) planar), its work the light's, named: constant (r ≠ 0 at A = 0), so the second-law ledger
+// counts what it brings in at the made species' levels (probe.js ledger). Beer–Lambert's flux Φ is per
+// area at the face it enters by, and through a cross-section the beam spreads or converges with it,
+// its photons conserved: A(x)·Φ(x) = A_entry·Φ·e^{−α·depth}, so each box takes A_entry times the planar
+// closed form, Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), and the light makes A_entry·Φ·(1 − e^{−α(to −
+// from)}) on any grid. (G per volume times A(x), 4611b57's, made 34.8 pairs per absorbed photon lit
+// outward from r₀ = 1 µm, 0.45 inward: the 2C review's finding 4.) A uniform rate is per volume,
+// rate·∫A dx over the box.
 function light(spec, k) {
   const { grid, regions } = spec, lt = spec.light[k], channels = [];
   const A = spec.geometry && spec.geometry.type !== 'planar' ? crossSection(spec.geometry) : null;
-  const G = (x) => (lt.kind === 'uniform' ? lt.rate : lt.flux * lt.alpha * Math.exp(-lt.alpha * (lt.toward === '+x' ? x - lt.from : lt.to - x)));
+  const entry = A ? A.at(lt.toward === '+x' ? lt.from : lt.to) : 1;
   const total = (a, b) => {
-    if (!A) {
-      if (lt.kind === 'uniform') return lt.rate * (b - a);
-      // Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), depth from where it enters
-      const [near, far] = lt.toward === '+x' ? [a - lt.from, b - lt.from] : [lt.to - b, lt.to - a];
-      return lt.flux * Math.exp(-lt.alpha * near) * -Math.expm1(-lt.alpha * (far - near));
-    }
-    const panels = lt.kind === 'uniform' ? 1 : Math.min(4096, Math.max(1, Math.ceil(2 * lt.alpha * (b - a))));
-    let sum = 0;
-    for (let q = 0; q < panels; q++) {
-      const lo = a + ((b - a) * q) / panels, w = (b - a) / panels;
-      for (const [t, wt] of GL8) { const x = lo + t * w; sum += wt * w * A.at(x) * G(x); }
-    }
-    return sum;
+    if (lt.kind === 'uniform') return lt.rate * (A ? A.integral(a, b) : b - a);
+    // Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), depth from where it enters, times the entry's cross-section
+    const [near, far] = lt.toward === '+x' ? [a - lt.from, b - lt.from] : [lt.to - b, lt.to - a];
+    return entry * lt.flux * Math.exp(-lt.alpha * near) * -Math.expm1(-lt.alpha * (far - near));
   };
   regions.forEach((reg, r) => {
     if (reg.material !== lt.material) return;
