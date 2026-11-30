@@ -130,6 +130,25 @@ export function her({ V = 0, mu0 = -7e4, h = 1e-7, drive } = {}) {
       reactions: [{ equation: 'H+ + e- = Hads', k0: k1, alpha: a1 }, { equation: 'Hads + H+ + e- = H2', k0: k2, alpha: a2 }] }],
   };
 }
+// HER by Volmer–Tafel: Volmer H⁺ + e⁻ = H_ads (fills a site, m = 1) and Tafel's chemical step
+// 2 H_ads = H₂ (frees two, Δ = −2, m = 0: Butler–Volmer with α = 0), so per area
+//     r₁ = k₁(a_H·θ₀·e^{α₁u₁} − θ·e^{−(1−α₁)u₁}),  u₁ = φ̂ − V̂ − μ°_ads/RT,
+//     r₃ = k₃(θ² − a_H₂·θ₀²·e^{−2μ°_ads/RT}),
+// and each node's steady state r₁ = 2r₃ (its sites' balance; θ₀ = 1 − θ) has one root in θ, r₁ falling
+// and r₃ rising with θ: exact per node, whatever the film's transport does.
+export const TAFEL = { k1: 1e-6, k3: 1e-5, a1: 0.5, mu0: -1e4 };
+export function volmerTafel({ V = 0, h = 1e-7, k3 = TAFEL.k3, drive } = {}) {
+  const d = her({ V, mu0: TAFEL.mu0, h, drive });
+  d.ports[0].reactions = [{ equation: 'H+ + e- = Hads', k0: TAFEL.k1, alpha: TAFEL.a1 }, { equation: '2 Hads = H2', k0: k3 }];
+  return d;
+}
+export function tafelTheta(aH, aH2, phiHat, Vhat, k3 = TAFEL.k3) {
+  const { k1, a1, mu0 } = TAFEL, u1 = phiHat - Vhat - mu0 / RT, E3 = Math.exp((-2 * mu0) / RT);
+  const f = (th) => k1 * (aH * (1 - th) * Math.exp(a1 * u1) - th * Math.exp(-(1 - a1) * u1)) - 2 * k3 * (th * th - aH2 * (1 - th) * (1 - th) * E3);
+  let lo = 0, hi = 1;
+  for (let k = 0; k < 200; k++) { const mid = 0.5 * (lo + hi); if (f(mid) > 0) lo = mid; else hi = mid; }
+  return 0.5 * (lo + hi);
+}
 // Under a statistics model, the prefactor reads H⁺ at its concentration c (as c/c_ref) and the
 // affinity at its activity a, so each one-way rate is the ideal one's with a_H replaced: forward by
 // c^{1−α}·a^α, backward times (c/a)^{1−α} (Volmer: F₁ = c^{1−α₁}a^{α₁}, B₁ = (c/a)^{1−α₁}; Heyrovsky

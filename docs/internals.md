@@ -434,7 +434,9 @@ closed form stated beside its device (test2/port-rest-fixtures.js), and to 1.26 
   node participant at ln(c/c_ref) = ζ − ex, a surface species at ln θ through its lattice's excess,
   ex = ln(1 + Σw) = −ln θ₀ (excessOf). Where it meets the surface it is then times θ₀^(m − αΔ)
   (adsorption.js sited), which makes 1.x's kinetics: forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ),
-  m = max(Δ, 0) (≥ 1 with `bare`), Δ the sites it fills going forward. The cold start sets a
+  m = max(Δ, 0) (≥ 1 with `bare`), Δ the sites it fills going forward. A chemical step (no outside
+  participant, a surface species taking part: Tafel's 2 H_ads = H₂) is the same with α = 0,
+  k0·Π x^|ν|·θ₀^m·(1 − e^{−A}) (test2/port-surface.test.js: Volmer–Tafel's steady state per node). The cold start sets a
   lattice's levels from their seeds together (start.js tier 3b), and a step's change of a lattice
   store is its closed form, θ_a′ − θ_a = θ_a·[θ₀′·expm1(dx_a) + Σ_{b≠a} θ_b′·expm1(dx_a − dx_b)]
   (statistics.js latticeChange): after − before loses ε·|amount|, and near saturation an amount

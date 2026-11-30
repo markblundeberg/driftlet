@@ -704,6 +704,8 @@ function driveOf(cdef, path) {
 //   node storing Γ·θ per area of electrode. In a reaction's prefactor a surface species counts at
 //   its coverage, and the reaction holds m = max(Δ, 0) bare sites in its transition state (Δ the
 //   sites it fills going forward; m ≥ 1 with bare: true): forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ).
+//   A chemical step (no outside participant, a surface species taking part: Tafel's 2 Hads = H2)
+//   is Butler–Volmer with α = 0 (none given), k0·Π (reactants' c/c_ref or θ)^|ν|·θ₀^m·(1 − e^{−A}).
 // On a conductor (1.x's P7) a port is a wire: no window, its carrier's link alone, G per area (S/m²)
 // spread over the region's length. Each port is a terminal with its own drive, named by its name.
 function portsOf(def, regions, materials, species, speciesIndex, grid, contacts, geometry, faces, RT) {
@@ -882,8 +884,12 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
         return { i, nu: t.nu, at };
       });
       need(nu.reduce((c, t) => c + (t.at === 'surface' ? 0 : t.nu * species[t.i].z), 0) === 0, `${where}: charge doesn't balance (surface species carry none)`);
-      need(nu.some((t) => t.at === 'outside'), `${where}: nothing crosses from the port's outside phase (its terminal species takes no part): a bulk reaction's, not a port's`);
-      const k0 = positive(rdef.k0, `${rp}.k0 (mol/(m²·s) of electrode)`), alpha = rdef.alpha === undefined ? 0.5 : finite(rdef.alpha, `${rp}.alpha`);
+      // a chemical step (nothing crosses from the outside phase: Tafel's 2 Hads = H2) on the
+      // electrode's sites: Butler–Volmer with α = 0, k0·Π (its reactants' c/c_ref or θ)^|ν|·θ₀^m·(1 − e^{−A})
+      const chemical = !nu.some((t) => t.at === 'outside');
+      need(!chemical || nu.some((t) => t.at === 'surface'), `${where}: nothing crosses from the port's outside phase (its terminal species takes no part) and no surface species of the port takes part: a bulk reaction's (bulkReactions), not a port's`);
+      need(!chemical || rdef.alpha === undefined, `${rp}.alpha: a chemical step (nothing crosses from the port's outside phase) has no transfer coefficient: its rate is k0·Π (its reactants' c/c_ref or θ)^|ν|·θ₀^m·(1 − e^{−A})`);
+      const k0 = positive(rdef.k0, `${rp}.k0 (mol/(m²·s) of electrode)`), alpha = chemical ? 0 : rdef.alpha === undefined ? 0.5 : finite(rdef.alpha, `${rp}.alpha`);
       need(alpha >= 0 && alpha <= 1, `${rp}.alpha must be in [0, 1], got ${alpha}`);
       need(rdef.bare === undefined || typeof rdef.bare === 'boolean', `${rp}.bare must be true or false`);
       need(!rdef.bare || surface.length, `${rp}.bare: a reaction needs bare sites only on an electrode with a surface (give the port its surface species)`);
@@ -891,13 +897,14 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       const delta = nu.reduce((t, x) => t + (x.at === 'surface' ? x.nu : 0), 0);
       // (m: the bare sites its transition state holds; features.js writes them as θ₀^(m − αΔ) on a
       // prefactor at the coverages)
-      return { k0, alpha, nu, bare: surface.length ? Math.max(delta, rdef.bare ? 1 : 0) : 0, delta };
+      return { k0, alpha, nu, bare: surface.length ? Math.max(delta, rdef.bare ? 1 : 0) : 0, delta, chemical };
     });
     surface.forEach((s, q) => need(reactions.some((rx) => rx.nu.some((t) => t.at === 'surface' && t.s === q)), `${path}.surface.${s.name}: no reaction of the port makes or uses it`));
     need(surface.length === 0 || reactions.length, `${path}.surface: only an electrode (a port with reactions) has a surface`);
     if (reactions.length) {
       need(!wire, `${path}.reactions: '${reg.name}' is a conductor, and a port on it is a wire: reactions belong on a face, or on a port in the solution`);
-      need(terminal !== null, `${path}: its reactions cross from its outside phase, so give its terminal (the species whose level its V is)`);
+      need(reactions.some((rx) => !rx.chemical) || capacitance, `${path}.reactions: each is a chemical step (nothing crosses from the outside phase), so the port passes no current: give it an electrochemical step (one its terminal species takes part in) or a capacitance`);
+      need(terminal !== null || reactions.every((rx) => rx.chemical), `${path}: its reactions cross from its outside phase, so give its terminal (the species whose level its V is)`);
       need(!mat.present[terminal], `${path}.terminal: '${species[terminal].name}' is in '${reg.name}' too, so a reaction's '${species[terminal].name}' would be two species; the port's terminal is its outside phase's (an electrode's carrier)`);
       need(mat.epsr === 0 || mat.phiFree, `${path}.reactions: '${reg.name}' has ε > 0: an electrode spread through a window takes its double layers below the grid, in a strictly neutral (ε = 0) region (or a φ-free host)`);
     }

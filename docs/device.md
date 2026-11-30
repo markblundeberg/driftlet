@@ -1063,8 +1063,12 @@ that fills $`\Delta`$ sites going forward holds $`m = \max(\Delta, 0)`$ bare one
 state, so its forward rate goes as $`\theta_0^{\,m}`$ and its backward as $`\theta_0^{\,m-\Delta}`$.
 Adsorption goes on at a rate ∝ $`\theta_0`$ and off ∝ $`\theta`$, an adsorbed couple converts at a
 rate ∝ its coverage, and $`2\mathrm{H_{ads}} \to \mathrm{H_2}`$ goes as $`\theta_H^2`$ and back as
-$`\theta_0^2`$ (at a face: a port's reactions each pass an electron to or from the electrode, so a
-chemical step like that one goes at a face). A reaction with `bare: true` runs only on bare metal,
+$`\theta_0^2`$. A chemical step like that one, Tafel's `'2 Hads = H2'` beside Volmer's
+`'H+ + e- = Hads'`, passes no electron: give it `k0` and no `alpha`, and it runs as
+$`k_0 \prod x^{|\nu|}\,\theta_0^{\,m}\,(1 - e^{-A/RT})`$ over its reactants (each at $`\theta`$ or
+$`c/c_{\mathrm{ref}}`$), Butler–Volmer with $`\alpha = 0`$. It needs a surface species taking part (else
+it's a bulk reaction), and a port whose reactions are all chemical steps passes no current, so it
+needs an electrochemical one or a capacitance beside them. A reaction with `bare: true` runs only on bare metal,
 needing a bare site even where it fills none ($`m \ge 1`$): a metal dissolving, blocked by a film. (So
 `bare` isn't symmetric under writing a reaction backwards: $`m \ge 1`$ either way, so with it
 `'Hads = H+ + e-'` adsorbs, its backward rate, as $`\theta_0^2`$, where `'H+ + e- = Hads'` adsorbs as
