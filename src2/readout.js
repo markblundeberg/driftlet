@@ -1,6 +1,6 @@
 // Readouts of a state, in 1.x's units and node layout: solution(model, state) →
 // { x, region, phi (V), mu: { species: J/mol per node, NaN where absent }, terminals: { name:
-// { V, current, charge } }, supply, amounts, faces, workspace }. Each is evaluated from the same channels
+// { V, current, charge } }, supply, amounts, faces, electrodes, workspace }. Each is evaluated from the same channels
 // and stores as the residual (one assembly at the state). A held level is its hold's drive value
 // (at a terminal driven by a current or through a resistance, its level reads the terminal's V,
 // an unknown: a terminal's V is the drive's where held at a voltage, else that unknown's);
@@ -18,7 +18,14 @@
 // (a tie kept as an unknown: its value), 'readback' (a shared tie at a steady or initial state:
 // a side's completed balance, ties.js) or 'step' (a shared tie at a stepped state: the accepted
 // step's reading, its balance with the step's storage change, as the terminal currents are).
-import { FARADAY } from './constants.js';
+// electrodes, each conductor's face: { face, name, charge (the metal's, C/m²), edgeCell (m), debye
+// (the local Debye length at the electrolyte's edge node, from its stored concentrations, m),
+// resolution: edgeCell/debye }. A charged face's reaction current goes as a Frumkin factor of its
+// diffuse drop, so its grid error is far larger than its charge's (the electrode review: charge to
+// 0.3%, current 12–15% off on one grid), and errorBound is Newton's distance, not the grid's. Its
+// relative error has been at most 0.8·resolution² (second order) in the 26 states checked (the
+// Frumkin family's and the Fe³⁺/Fe²⁺ cell's grids, 2.0/electrode-r2): an indicator, not a bound.
+import { FARADAY, EPS0 } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
 import { tieReadback, sharedEntries } from './ties.js';
@@ -83,8 +90,22 @@ export function solution(model, state) {
     else { value = stepped ? state.ties[j] : read[j].value; by = stepped ? 'step' : 'readback'; j++; }
     faces.push({ face: fc.index, name: fc.name, kind: D ? 'D' : 'flux', species: D ? null : species[e.species].name, value: D ? FARADAY * value : value, by });
   }
+  // each conductor's face: its plate charge, and its edge cell against the local Debye length
+  const electrodes = [];
+  spec.faces.forEach((fc, f) => {
+    if (fc.structure !== 'conductor') return;
+    const left = fc.planes[0].name === 'metal', E = left ? grid.regionStart[f + 1] : grid.regionEnd[f];
+    const edgeCell = grid.segLength[left ? E : E - 1], mat = spec.materials[spec.regions[grid.nodeRegion[E]].material];
+    let charge = 0, s2 = 0;
+    for (const st of L.stores) {
+      if (st.id === `surface@${f}`) charge = FARADAY * st.charge * ws.amount[st.index];
+      else if (st.of === 'species' && st.box === E && st.measure > 0) s2 += st.charge * st.charge * (ws.amount[st.index] / st.measure);
+    }
+    const debye = s2 > 0 ? Math.sqrt((mat.epsr * EPS0 * model.RT) / (FARADAY * FARADAY * s2)) : NaN;
+    electrodes.push({ face: f, name: fc.name, charge, edgeCell, debye, resolution: edgeCell / debye });
+  });
   return {
-    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces,
+    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces, electrodes,
     amounts: stateFacts(L, model.facts, ws).amounts.slice(0, model.facts.ns), workspace: ws,
   };
 }

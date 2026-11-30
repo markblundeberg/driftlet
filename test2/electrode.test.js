@@ -306,6 +306,9 @@ test('the Fe cell traced in current: branch locates its fold, the stability mark
   const vm = compile(feSpec({ V: fold.V })), sol = solution(vm, solve(vm, null).state), mat = vm.spec.materials[vm.spec.regions[1].material], i = vm.spec.speciesIndex.get('Cl-'), RT = Rg * 300;
   const cl = sol.mu['Cl-'].map((mu, k) => (Number.isFinite(mu) ? mat.cRef[i] * Math.exp((mu + F * sol.phi[k] - mat.mu0[i]) / RT) : 0));
   assert.ok(Math.max(...cl) > 20e3, `the layer's Cl⁻ at ${Math.max(...cl)} mol/m³`);
+  // and its grid says so: the anode's edge cell is wider than its local Debye length
+  const worst = Math.max(...sol.electrodes.map((e) => e.resolution));
+  assert.ok(worst > 1, `solution().electrodes: resolution ${worst}`);
 });
 
 test('at hmin/4 alone, 2.0 and 1.26 agree on the fold grid by grid', () => {
@@ -334,8 +337,21 @@ test('the fold converges to the continuum\'s, −87.326 A/m² at −1.13216 V, a
     const d = feSpec({ V: -0.95 }); d.grid = { hmin: d.grid.hmin / s, hmax: d.grid.hmax / hs, ratio: 1 + dr };
     const m = compile(d);
     let state = null;
-    const I = [-0.95, -1.1, ...Vs].map((V) => { const r = solve(m, state, { V: { right: V } }); assert.ok(r.ok, `hmin/${s}, ${V} V: ${r.reason}`); state = r.state; return solution(m, r.state).terminals.right.current; }).slice(2);
-    return { I, fold: vertex(I) };
+    let resolution;
+    const I = [-0.95, -1.1, ...Vs].map((V) => {
+      const r = solve(m, state, { V: { right: V } }), sol = r.ok && solution(m, r.state);
+      assert.ok(r.ok, `hmin/${s}, ${V} V: ${r.reason}`);
+      state = r.state;
+      if (V === -1.13) resolution = Math.max(...sol.electrodes.map((e) => e.resolution));
+      return sol.terminals.right.current;
+    }).slice(2);
+    return { I, fold: vertex(I), resolution };
+  });
+  // solution().electrodes: each face's edge cell against its local Debye length, an indicator of the
+  // current's grid error (at most 0.8·resolution² in the states checked: here 0.09 … 0.19 of it)
+  levels.forEach((l, k) => {
+    assert.ok(Math.abs(l.I[1] / bvp.pts[1] - 1) <= l.resolution ** 2, `level ${k}: the current's error ${l.I[1] / bvp.pts[1] - 1} against resolution² ${l.resolution ** 2}`);
+    if (k) near(levels[k - 1].resolution / l.resolution, 2, 0.05, `level ${k}: the edge cell halves against the Debye length`);
   });
   const gaps = levels.map((l) => l.fold.I - bvp.I);
   for (let k = 1; k < gaps.length; k++) {

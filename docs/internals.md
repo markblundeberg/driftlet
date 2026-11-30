@@ -151,13 +151,30 @@ inside, so its carrier's level is linear across it. Its segments are ohmic, diss
 and its contact holds its carrier with no φ law. A face beside a conductor is capacitive, with 1.x's
 `zeroCharge`. In the skeleton's terms it is k = 2: the metal's plane, which carries the carrier's
 level and no φ of its own, and the electrolyte's edge, with the gap between them holding C, dipole
-−zeroCharge. Its record is one store, the metal's surface charge as the carrier's excess at the
-metal's edge node, booked as charge in the electrolyte edge's Gauss row. A conductor's face may
+−zeroCharge. The builder reads that stack (its planes for the metal's side, its gaps for C and
+zeroCharge), with no copy beside it. Its record is one store, the metal's surface charge as the
+carrier's excess at the metal's edge node, booked as charge in the electrolyte edge's Gauss row. It
+seeds 0, so a floating conductor (between two electrolytes) starts uncharged. A conductor's face may
 carry Butler–Volmer reactions. Each participant sits on its plane (the carrier on the metal's, the
 ions on the edge's), and the channel is dissipative. A current- or resistance-driven terminal
 behind a conductor folds the metal's solved rows into its own (`terminalRows`, weight z), so its row
 reads the current at the face rather than through the metal's conductance. Impedance's cuts carry
 the displacement of a store whose rows straddle them.
+
+In time, three things are particular to a conductor. A jump moves each conductor that a contact
+holds at a voltage rigidly with that contact, so its ohmic drop and current carry across. Its face's
+charge change is booked as the impulse: the geometric capacitor's, since the ions can't move at the
+jump. The metal's RC (~1e-14 s for 1 µm of Pt) is not resolved. The face's store is signed, so the
+starting step and its error floor read its slope rather than its amount, which is ~0 at zero charge.
+Beside a conductor the step's Gauss rows are read as their change over the step. Behind a metal the
+electrolyte's φ̂ is tied to its contact by h·g alone, and absolute Gauss round-off left it
+unresolved below h ~ 1e-4 of the metal's RC.
+
+A charged face's reaction current carries a Frumkin factor of its diffuse drop, so its grid error
+is far larger than its charge's. `errorBound` is Newton's distance and doesn't see it.
+`solution().electrodes` gives each face's edge cell against its local Debye length: the current's
+relative error has been at most 0.8·(edgeCell/λ_D)² in the states checked. It is an indicator, and
+refining hmin, hmax and the ratio together is the check.
 
 ### Transients on the slice
 

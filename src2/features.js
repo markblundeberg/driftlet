@@ -214,6 +214,11 @@ function face(spec, f) {
 // the gaps' dipoles read left to right (σ_M = C·(V_F − φ_edge ± Σ dipole), + with the metal on the
 // left; the outer gaps thin). (A copy beside the stack let a dipole of the wrong sign pass every
 // test but the one that read the description: the review's plant P4.)
+// Its reactions read the edge node's activities, so a charged face's current carries a Frumkin
+// factor of the diffuse drop, e^{−z·f·φ2} at its participants' z: its grid error is z·f times φ2's,
+// far above its charge's (the review: charge to 0.3%, current 12–15% off on one grid, and the Fe
+// cell's fold 24% off on its test's). errorBound doesn't see it (it is Newton's distance);
+// solution().electrodes gives each face's edge cell against its Debye length as an indicator.
 function conductorFace(spec, f) {
   const { grid, faces, materials, regions, VT } = spec, face = faces[f];
   const L = grid.regionEnd[f], R = grid.regionStart[f + 1];
