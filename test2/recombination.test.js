@@ -176,6 +176,36 @@ test('a uniform slab decays at SRH\'s rate: stability\'s leading mode and advanc
   assert.ok(Math.abs(adaptive('amount', 1e-6) / rate - 1) > 1e-3, 'the default norm, rtol 1e-6: the background\'s scale');
 });
 
+// The same in a p slab, 1/τ_n to p1/p0: at 1e17 cm⁻³, where the fixture's n0 once cancelled
+// (0.6% off, six times the excess advance follows), and at 1e18, where it was 0. The fixture's
+// equilibrium first, then steady's against it, the leading mode, and advance's decay.
+test('a p slab decays at SRH\'s rate too: the fixture\'s equilibrium, stability\'s leading mode and advance', () => {
+  const tauN = 1e-6, tauP = 2e-6, L = 1e-6, t1 = 2e-6;
+  for (const ND of [fx.perCm3(-1e17), fx.perCm3(-1e18)]) {
+    const { n0, p0, def } = slab({ ND, reactions: [rx.srh({ tauN, tauP })] }), what = `ND ${ND}`;
+    near(n0 * p0, ni2, 4e-16, `${what}: n0 p0 = n_i²`);
+    near(n0 - p0, ND, 4e-16, `${what}: n0 − p0 = N_D`);
+    const rate = (n0 + p0) / (tauP * (n0 + ni) + tauN * (p0 + ni));
+    near(rate, 1 / tauN, 2e-6, `${what}: the closed form is 1/τ_n, to p1/p0`);
+    const m = compile(def), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    near(solution(m, s.state).amounts[0], n0 * L, 1e-10, `${what}: steady's equilibrium is the fixture's`);
+    const st = stability(m, s.state, { modes: 2 });
+    assert.ok(st.ok, st.reason);
+    near(-st.modes[0].lambda.re, rate, 1e-12, `${what}: leading mode vs the closed form`);
+    // advance from an excess 1e-3 of n0, fixed steps, BDF2 extrapolated (Richardson on 200 and 400)
+    const d = n0 * 1e-3, mx = compile(slab({ ND, d, reactions: [rx.srh({ tauN, tauP })] }).def);
+    const seen = (N) => {
+      const a = advance(mx, null, {}, { t1, step: t1 / N, method: 'bdf2' });
+      assert.ok(a.ok, a.reason);
+      return -Math.log((solution(mx, a.state).amounts[0] - n0 * L) / (d * L)) / t1;
+    };
+    const [b200, b400] = [seen(200), seen(400)];
+    near((4 * b400 - b200) / 3, rate, 2e-8, `${what}: BDF2, extrapolated`);
+    near((b200 - rate) / (b400 - rate), 4, 0.02, `${what}: BDF2 converges as h²`);
+  }
+});
+
 test('at equilibrium every recombination\'s rate is 0 to rounding and nothing grows', () => {
   for (const [name, reactions] of [['srh', [rx.srh()]], ['auger', [rx.auger()]], ['radiative', [rx.radiative()]], ['all three', [rx.srh(), rx.auger(), rx.radiative()]]]) {
     for (const ND of [fx.perCm3(1e16), fx.perCm3(-1e15)]) {
