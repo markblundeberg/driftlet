@@ -743,6 +743,13 @@ one when this list is worth it.
   the fluxes. It's the index-2 part the jump's projection now handles (its continuity row,
   docs/internals.md); the same row in the step equation, Σ z·(balance) less the stored charge,
   would lift it. Default steps run.
+- **src2 advance: its cut check at a slow adsorbate.** With an adsorbate's exchange at k = 1e-3
+  mol/(m²·s) the consistency harness's advance is refused at its cut check, a gap of 1.38e-23
+  against a tolerance of 1.2e-23. The tolerance is scaled by flux, and Newton's rows by amount
+  (test2/adsorbates.test.js runs at k = 1e3).
+- **src2 faces: more of the inner plane.** Not built: an adsorbate's charge split over two planes
+  (partial charge transfer), several adsorbates on one plane (a shared bare fraction), Frumkin's
+  g ≤ −4 (a two-phase coverage), and an inner plane beside a conductor's face.
 
 ### The shape: simpler and harder to break
 

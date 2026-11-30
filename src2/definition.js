@@ -164,7 +164,7 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   need(!(matL.conductor && matR.conductor), `${path}: a face between two conductors (neutral) is planned, not built`);
   for (const k of ['dipole', 'step']) need(idef[k] === undefined, `${path}.${k}: a conductor has no φ, so its face takes no alignment (zeroCharge sets its capacitor)`);
   need(idef.planes === undefined && idef.gaps === undefined, `${path}: a conductor's face is spelt phi: { type: 'capacitive', C } with zeroCharge`);
-  fields(idef, path, ['phi', 'zeroCharge', 'species', 'reactions'], ['sheetCharge', 'gates', 'diffuse', 'surface']);
+  fields(idef, path, ['phi', 'zeroCharge', 'species', 'reactions'], ['sheetCharge', 'gates', 'diffuse', 'surface', 'inner']);
   const phi = idef.phi === undefined ? { type: 'neutral' } : typeof idef.phi === 'string' ? { type: idef.phi } : idef.phi;
   need(isObject(phi) && (phi.type === 'capacitive' || phi.type === 'neutral'), `${path}.phi: beside a conductor, 'neutral' or { type: 'capacitive', C } (a pinned φ is a contact's)`);
   need(phi.type === 'capacitive', `${path}.phi: a neutral face beside a conductor is planned, not built; give { type: 'capacitive', C } with zeroCharge`);
@@ -217,7 +217,7 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
 // (gates, parsed by gatesOf). The alignment as a pinned face's (dipole or step; none between two
 // regions of one material).
 function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex) {
-  fields(idef, path, ['phi', 'dipole', 'step', 'species', 'gates', 'diffuse'], ['sheetCharge', 'reactions', 'surface', 'zeroCharge', 'planes', 'gaps']);
+  fields(idef, path, ['phi', 'dipole', 'step', 'species', 'gates', 'diffuse', 'inner'], ['sheetCharge', 'reactions', 'surface', 'zeroCharge', 'planes', 'gaps']);
   fields(idef.phi, `${path}.phi`, ['type', 'C']);
   const C = positive(idef.phi.C, `${path}.phi.C (F/m²)`);
   // a diffuse layer on each strictly neutral (ε = 0) side: its countercharge, an isotherm on the
@@ -281,9 +281,42 @@ function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex)
   }
   const used = new Set(links.flatMap((l) => (isObject(l) ? l.gates.map((g) => g.gate) : [])));
   gates.forEach((g, k) => need(used.has(k), `${path}.gates.${g.name}: no link names it`));
-  const planes = [{ name: 'left', charge: 0, ...(neutral[0] && { diffuse }) }, { name: 'right', charge: 0, ...(neutral[1] && { diffuse }) }];
-  const gaps = [{ dipole: 0, C: null }, { dipole, C }, { dipole: 0, C: null }];
-  return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'capacitive', C, planes, gaps, dipole, links, gates, diffuse: neutral.map((x) => (x ? diffuse : null)) };
+  // an inner plane on either side (a0-face-design §1: k up to 4), its specifically adsorbed ions on
+  // it: inner: { left | right: { C (F/m², its gap to the side's outer plane), adsorbates: { species:
+  // { mu0 (J/mol), sites (mol/m²), g (Frumkin, > −4; 0 Langmuir), k (mol/(m²·s)), theta0 } } } }
+  const inner = [null, null];
+  if (idef.inner !== undefined) {
+    need(isObject(idef.inner), `${path}.inner must be { left?, right? }`);
+    fields(idef.inner, `${path}.inner`, ['left', 'right']);
+    ['left', 'right'].forEach((side, k) => {
+      const d = idef.inner[side], at = `${path}.inner.${side}`, mat = k === 0 ? matL : matR;
+      if (d === undefined) return;
+      need(isObject(d), `${at} must be { C, adsorbates }`);
+      fields(d, at, ['C', 'adsorbates']);
+      const Ci = positive(d.C, `${at}.C (F/m², the gap from the inner plane to the outer)`);
+      need(isObject(d.adsorbates) && Object.keys(d.adsorbates).length > 0, `${at}.adsorbates must map a species to { mu0, sites, g, k }`);
+      need(Object.keys(d.adsorbates).length === 1, `${at}.adsorbates: several adsorbates sharing a plane's sites are planned; the slice puts one on a plane`);
+      const [[name, a]] = Object.entries(d.adsorbates), ap = `${at}.adsorbates.${name}`;
+      need(speciesIndex.has(name), `${ap}: unknown species '${name}'`);
+      const i = speciesIndex.get(name);
+      need(mat.present[i], `${ap}: '${name}' is absent from the ${side} side's material`);
+      need(isObject(a), `${ap} must be { mu0, sites, g, k, theta0 }`);
+      fields(a, ap, ['mu0', 'sites', 'g', 'k', 'theta0'], ['charge']);
+      const g = a.g === undefined ? 0 : finite(a.g, `${ap}.g`);
+      need(g > -4, `${ap}.g: a Frumkin attraction g ≤ −4 splits the isotherm into two phases (planned); give g > −4`);
+      const theta0 = a.theta0 === undefined ? 1e-6 : positive(a.theta0, `${ap}.theta0`);
+      need(theta0 < 1, `${ap}.theta0 must be a coverage in (0, 1)`);
+      inner[k] = { C: Ci, species: i, mu0: finite(a.mu0, `${ap}.mu0 (J/mol)`), sites: positive(a.sites, `${ap}.sites (mol/m²)`), g, k: positive(a.k, `${ap}.k (mol/(m²·s))`), theta0 };
+    });
+  }
+  const planes = [
+    { name: 'left', charge: 0, ...(neutral[0] && { diffuse }) },
+    ...(inner[0] ? [{ name: 'left-inner', charge: 0, adsorbate: species[inner[0].species].name }] : []),
+    ...(inner[1] ? [{ name: 'right-inner', charge: 0, adsorbate: species[inner[1].species].name }] : []),
+    { name: 'right', charge: 0, ...(neutral[1] && { diffuse }) },
+  ];
+  const gaps = [{ dipole: 0, C: null }, ...(inner[0] ? [{ dipole: 0, C: inner[0].C }] : []), { dipole, C }, ...(inner[1] ? [{ dipole: 0, C: inner[1].C }] : []), { dipole: 0, C: null }];
+  return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'capacitive', C, planes, gaps, dipole, links, gates, inner, diffuse: neutral.map((x) => (x ? diffuse : null)) };
 }
 
 // A face's gates (1.x's, docs/device.md "Voltage-gated channels"): { name: { alpha, beta } }, each
@@ -480,7 +513,7 @@ export function normalize(def) {
       faces.push(membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex));
       continue;
     }
-    fields(idef, path, ['phi', 'dipole', 'step', 'species', 'planes', 'gaps'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface', 'zeroCharge']);
+    fields(idef, path, ['phi', 'dipole', 'step', 'species', 'planes', 'gaps'], ['sheetCharge', 'reactions', 'gates', 'diffuse', 'surface', 'zeroCharge', 'inner']);
     need(!neutralSide(matL) && !neutralSide(matR), `${path}: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge: give it a capacitive φ law with a diffuse layer ({ phi: { type: 'capacitive', C }, diffuse: { epsr } }); a neutral (Donnan) face is planned (2B)`);
     const phi = idef.phi === undefined ? 'pinned' : idef.phi;
     need(phi === 'pinned' || (isObject(phi) && phi.type === 'pinned' && Object.keys(phi).length === 1),
