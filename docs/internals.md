@@ -132,7 +132,10 @@ contact's held φ ('bulk' or 'neutral') the same law (the device's charge with i
 refused by name: its Newton system came back singular (ROADMAP 2.0).
 
 Every driver takes the drives. advance keeps the terminal's storage across a jump, so a step in a
-held current passes no impulse. A null start at a held current is the device at rest: solve's
+held current passes no impulse. That storage includes another terminal's plate in its boxes, a
+port's window reaching the contact's end box: its ions carry the plate's countercharge (once let
+move, the cable's injecting contact passed a·C·(h/2)·ΔI·h/κ at a jump, and the spike came 1.8 µs
+early at h = 0.4 mm; test2/cable.test.js). A null start at a held current is the device at rest: solve's
 state with that terminal open, from which the current steps on. Impedance at a held current excites δ(I/F) and reads Z = δV/δI
 from the terminal's own unknown; behind R its Y is per volt of the source. Stability freezes the
 drive: at a held current a terminal-coupled mode is a pole of Z, which is a zero of the

@@ -76,10 +76,16 @@ function followHeldLevels(L, x, before) {
 // port's outside level) is no such box, and its terminal keeps its storage. Its storage is no scale and
 // no constraint: the projection keeps its physical row, the current's balance (as a wire's), and
 // advance's starting step skips it. (Kept as storage, a held current's jump on the analytic axon
-// was singular, and its first step 1e-24 s, from a box charge of 5e-22 mol/m².)
+// was singular, and its first step 1e-24 s, from a box charge of 5e-22 mol/m².) A box that holds
+// another terminal's plate (a port's window reaching the contact's end box) is no such box: its
+// ions carry the plate's countercharge, which moves with the terminal's V, so the terminal keeps
+// it. (Called chargeless, the cable's injecting contact let it move at a jump in its current, an
+// impulse a·C·(h/2)·ΔI·h/κ, 7.2e-5 C/m² at h = 0.4 mm, and the spike came 1.8 µs early: the
+// review's cable helper, finding 5.)
 export function chargelessTerminal(model, t) {
   const L = model.layout, { grid, regions, materials } = model.spec;
   if (L.stores.some((st) => st.terminal === t)) return false;
+  if (L.stores.some((st) => st.terminal >= 0 && st.gauss >= L.n && L.readbacks[st.gauss - L.n].terminal === t)) return false;
   const boxes = L.readbacks.filter((rb) => rb.terminal === t && rb.kind === 'supply');
   return boxes.length > 0 && boxes.every((rb) => { if (rb.node < 0) return false; const m = materials[regions[grid.nodeRegion[rb.node]].material]; return m.epsr === 0 && !m.conductor; });
 }
