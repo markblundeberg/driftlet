@@ -574,9 +574,22 @@ The driver reports steps that fell back to BE because of their ratio in
 Otherwise the driver compares a trial to two half steps, using the state and terminal currents.
 The current comparison includes a round-off floor from differentiating the charge balance.
 The default starting step is bounded by the interval and the continuity Jacobian's rate scale.
-Use `maxStep` to resolve narrow features of smooth drives that could fall between samples. The last
-accepted step's currents and their estimated numerical resolution are available on the returned
-state and through `src2/readout.js`, and so is each face tie's flux or displacement
+Use `maxStep` to resolve narrow features of smooth drives that could fall between samples.
+
+Each terminal's current at the returned time is read from the state, not from the last step's
+storage difference (`src2/state-current.js`): with $`K^\mathsf{T}\lambda = \partial T/\partial x`$, $`K`$ the step's
+matrix at $`h = 0`$ and $`T`$ the terminal's stored charge, $`I/F = \sum g\,R - \lambda\cdot F`$ (plus the drive's
+rate through the held voltages), the discrete Shockley–Ramo theorem. The last step's own reading, which
+closes its charge ledger exactly, stays as `ledger`. Beside each current advance carries its error:
+the numerical states solve the step's rows, the trajectory solves them with BDF2's defect
+$`-c_3 h^3 \ddot F`$, so one back-substitution a step with the step's own factor carries the
+linearized error forward (through a cut's or an island's equation, through a jump by differencing
+its projection, and from call to call in `state.carried`). It is returned as `currentError`, with
+`currentResolution`, $`\sum_r |\mu_r|\,\varepsilon\,\mathrm{scale}_r`$ for $`J^\mathsf{T}\mu = \nabla I`$, what an ulp of
+every row of the last step moves the reading by. Where the estimate is over twice the promise's
+scale, the call runs again with steps capped to the current's e-fold time, and refuses by name if
+that doesn't bring it inside three times (advance.js's head). The returned state also carries each
+face tie's flux or displacement
 (`solution().faces`): a multiplier's value, or a shared tie's reading from one side's balance
 with the step's own storage change (`state.ties`), which is what the multiplier would have held.
 
