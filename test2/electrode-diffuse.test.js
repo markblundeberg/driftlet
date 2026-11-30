@@ -139,3 +139,40 @@ test('mirror and permutation of the analytic electrode: the same charges', () =>
   near(mir[0], base[1], 1e-10, 'mirrored'); near(mir[1], base[0], 1e-10, 'mirrored');
   near(per[0], base[0], 1e-12, 'permuted'); near(per[1], base[1], 1e-12, 'permuted');
 });
+
+// Fe³⁺/Fe²⁺ (0.1 mol/m³ each) in 1 mM NaCl, Pt | water | Pt: the working face's zeroCharge −0.2 V
+// charges it positive, the counter's k0 a million times the working one's
+import { feSpecies } from './electrode-fixtures.js';
+export function frumkinCell(V, { k0 = 1e-5, alpha = 0.4, c = 0.1, salt = 1, C = 0.2, zc = -0.2, analytic = true, grid } = {}) {
+  const face = (k) => ({ phi: { type: 'capacitive', C }, zeroCharge: zc, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: k, alpha }], ...(analytic && { diffuse: { epsr: EPSR } }) });
+  const sp = { D: 1e-7, mu0: 0 };
+  return { T, species: feSpecies(), materials: { water: { epsr: analytic ? 0 : EPSR, species: { 'Fe3+': sp, 'Fe2+': sp, 'Na+': sp, 'Cl-': sp } }, Pt: metal() },
+    regions: [{ material: 'Pt', length: 1e-6 }, { material: 'water', length: 1e-6, c0: { 'Fe3+': c, 'Fe2+': c, 'Na+': salt, 'Cl-': salt + 5 * c } }, { material: 'Pt', length: 1e-6 }],
+    interfaces: [face(k0), face(k0 * 1e6)], contacts: { left: held({ V }), right: held() }, grid: grid ?? (analytic ? ANALYTIC : { hmin: 2e-11, hmax: 5e-9, ratio: 1.05 }) };
+}
+
+test('Frumkin\'s correction: Butler–Volmer at the outer plane, against an independent solve of Stern, multi-ion Grahame and Butler–Volmer, at low salt where it is large', () => {
+  // The independent solve reads the working face's edge node alone (its bulk c and φ, the Fermi
+  // level): the plane's drop φ2 from C·(E − zeroCharge − φ2) = −q(φ2), q the multi-ion Grahame charge
+  // −sign(φ2)·√(2εRT Σ c_i(e^{−z_i fφ2} − 1)); then r = k0·(c_ox,s/c_ref)^{1−α}(c_red,s/c_ref)^α
+  // ·(e^{αa} − e^{−(1−α)a}), c_s = c·e^{−z fφ2}, a = ln(c_ox/c_red) − f·E (μ° equal), I = −F·r
+  const k0 = 1e-5, alpha = 0.4, C = 0.2, zc = -0.2, z = [3, 2, 1, -1], names = ['Fe3+', 'Fe2+', 'Na+', 'Cl-'];
+  for (const V of [-0.1, -0.05, 0.05, 0.1]) {
+    const m = compile(frumkinCell(V)), s = solve(m, null);
+    assert.ok(s.ok, `${V} V: ${s.reason}`);
+    const sol = solution(m, s.state), E0 = m.spec.grid.regionStart[1], c = names.map((n) => conc(m, sol, n, E0));
+    const E = sol.mu['e-'][m.spec.grid.regionEnd[0]] / -F - sol.phi[E0];
+    const q = (p) => -Math.sign(p) * Math.sqrt(Math.max(0, 2 * eps * RT * c.reduce((t, ci, i) => t + ci * Math.expm1(-z[i] * f * p), 0)));
+    let lo = -2, hi = 2;
+    for (let k = 0; k < 300; k++) { const p = (lo + hi) / 2; if (C * (E - zc - p) + q(p) > 0) lo = p; else hi = p; }
+    const p2 = (lo + hi) / 2, a = Math.log(c[0] / c[1]) - f * E;
+    const rate = (ox, red) => k0 * (ox / 1000) ** (1 - alpha) * (red / 1000) ** alpha * Math.exp(-(1 - alpha) * a) * Math.expm1(a);
+    const I = -F * rate(c[0] * Math.exp(-3 * f * p2), c[1] * Math.exp(-2 * f * p2)), plain = -F * rate(c[0], c[1]);
+    near(sol.terminals.left.current, I, 1e-12, `${V} V: the current, Frumkin's`);
+    assert.ok(Math.abs(Math.log(I / plain)) > 0.8, `${V} V: the correction is large here, ×${I / plain}`);
+    // the same cell with its layer resolved (ε = 78.3, hmin 2e-11): Frumkin from the grid itself
+    const mr = compile(frumkinCell(V, { analytic: false })), sr = solve(mr, null);
+    assert.ok(sr.ok, sr.reason);
+    near(solution(mr, sr.state).terminals.left.current, I, 2e-3, `${V} V: the resolved cell's current`);
+  }
+});
