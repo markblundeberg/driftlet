@@ -22,7 +22,9 @@
 // What rtol promises (adaptive steps; errorControl 'global', the default): at the time a call
 // returns, not per step, each quantity the norm measures within about rtol of the trajectory's:
 // every potential (φ̂, a level, a current-held terminal's V) within (rtol + atol) RT; every stored
-// amount within rtol of itself + amountAtol; every regular terminal current within rtol of itself
+// amount within rtol of itself + amountAtol (a signed one, a capacitor's charge, or within the
+// potentials' tolerance across its capacity, (rtol + atol) RT of it, as its voltage is: a charge
+// from rest has no amount of its own to be rtol of); every regular terminal current within rtol of itself
 // + currentAtol + its reported currentResolution. How: each step's local error is held to κ·rtol,
 // κ = √rtol. Held to rtol itself (errorControl 'local', the control before 2.0's), BDF2's error at
 // the end grows as the 2/3 power of the local tolerance, so it falls behind rtol as rtol falls:
@@ -284,9 +286,16 @@ export function advance(model, state, drive = {}, options = {}) {
   const currentAtol = opts.currentAtol;
   // (and a signed store on a balance row, a conductor face's charge: at zero charge its rtol·|amount|
   // is no floor, and the hold of the blocking cell at rest was refused on its 1e-25 mol/m² of noise)
+  // A signed store's capacity, the amount one RT of its inputs moves: its error is also judged
+  // against the potentials' tolerance across it, (rtol + atol) RT of capacity, as its voltage is
+  // (a capacitor's charge from rest has no amount of its own to be rtol of: the double-layer
+  // pore's, stepped 10 mV, sat at 1.5e-20 mol/m² of Newton's resolution, 3e-13 RT across its
+  // capacity, against rtol of a charge of 1e-19, and every step size was refused at a ratio of 200)
+  const capacity = new Float64Array(dStore.length);
   for (const st of L.stores) if (st.terminal >= 0 || (st.law.signed && st.row >= 0 && st.row < L.n)) {
     for (let k = 0; k < st.inputs.length; k++) {
       amountFloor[st.index] += 64 * Number.EPSILON * Math.abs(old.ws.slopes[st.offset + k]);
+      if (st.law.signed) capacity[st.index] += Math.abs(old.ws.slopes[st.offset + k]);
     }
   }
 
@@ -375,7 +384,8 @@ export function advance(model, state, drive = {}, options = {}) {
       // resolution of it, 64·levelTol of the amount)
       // ('change' sums over the steps to rtol of each amount's change over the run, a bound at the end
       // already: it takes rtol, not κ·rtol, which only put every step on the floor below)
-      const byRtol = byChange ? opts.rtol * Math.abs(fine.ws.amount[j] - old.ws.amount[j]) : rtolL * size, floor = byChange ? 64 * opts.levelTol * size : 0;
+      const byRtol = Math.max(byChange ? opts.rtol * Math.abs(fine.ws.amount[j] - old.ws.amount[j]) : rtolL * size, kappa * (opts.atol + opts.rtol) * capacity[j]);
+      const floor = byChange ? 64 * opts.levelTol * size : 0;
       const ratio = Math.abs(dStore[j]) / (opts.amountAtol + amountFloor[j] + Math.max(byRtol, floor) || Number.MIN_VALUE);
       if (ratio > error) { error = ratio; floorLimited = floor > byRtol; }
     }
