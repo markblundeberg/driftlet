@@ -181,10 +181,10 @@ test('a flow and its mixing through the probes and every driver; the ledger coun
   const book = P.ledger(m, s.state);
   assert.ok(Math.abs(book.residual) < 1e-12 * book.scale, `ledger residual ${book.residual} of ${book.scale}`);
   assert.ok(book.dissipation > 0 && book.input.some((e) => e.work.startsWith('flow')), JSON.stringify(book));
-  // (a biased device: no detailed balance, so 'stable' needs a complete count the search doesn't
-  // have; 'undecided', as the dark diode's at a bias, never 'unstable')
+  // (a biased device: no detailed balance and no complete count, so 'stable' by the dissipation
+  // certificate)
   const st = stability(m, s.state, { modes: 2 });
-  assert.ok(st.verdict === 'stable' || st.verdict === 'undecided', `${st.verdict}: ${st.reason}`);
+  assert.equal(st.verdict, 'stable', st.reason);
   assert.ok(st.modes[0].lambda.re < 0, 'its leading mode decays');
   const z = impedance(m, s.state, { terminals: ['right'], omegas: [1e-2, 1, 1e2] });
   assert.ok(z.ok, z.reason);

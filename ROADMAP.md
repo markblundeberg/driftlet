@@ -717,10 +717,20 @@ one when this list is worth it.
   only the identities. None seen in test2 or the review's families; a probe-failed, island-free
   finish (8 of test2's solves) could be refined the same way at one factorization each.
 
-- **src2 stability: undecided where it should say stable.** The thyristor held at a current (its
-  modes found all decay; the bounded search can't certify the count, or the split is singular at
-  the blocking leg's low current), and Auger or radiative recombination alone in a p slab (0.1 and
-  10 s⁻¹ beside a 1e10 s⁻¹ dielectric relaxation). Refusals, never a wrong verdict.
+- **src2 stability: undecided where it should say stable.** Biased devices now decide by the
+  dissipation certificate (docs/internals.md; the lit and dark cells, the flowing salt, the
+  spherical cell, diodes and resistors to 1.5 V). Still undecided, each saying why: the thyristor
+  near its folds, held at a current or a voltage (its dissipation form has a direction where the
+  regenerative gain wins, and the contour can't separate its pencil from zero at DC; at 10 and 100
+  A/m² the form is definite only to 1e-12 of its scale, under the 1e-8 margin), the spherical salt
+  cell past about 0.3 V (the form fails; `contour: true` decides it), and Auger alone in a closed p
+  slab (0.1 s⁻¹ beside a 1e10 s⁻¹ relaxation: at detailed balance, but its slow mode is below what
+  the forms and the search resolve, the search missing it outright). Next: the contour's leading
+  matrix at infinity for a strictly neutral device (ε = 0), singular by its index (each neutral
+  node's charge row is the charge combination of its balances' storage: the rank bound counts 142
+  finite modes on the lit cell, which has 72), so `contour: true` refuses every ε = 0 device; and
+  a metric better than the storage form's for regenerative devices. Refusals, never a wrong
+  verdict.
 - **src2 advance: its adaptive control on recombination.** The SRH slab's 2.3e-4 at rtol 1e-8 was
   the norm's scale, not the stiffness: each amount's error is measured against the amount, the
   minority population 1001 times the excess the closed form describes; and amountAtol (1e-30 mol/m²)
@@ -841,9 +851,9 @@ one when this list is worth it.
   the way, not this work's: an ε = 0 cell with selective 'bulk' contacts refuses a voltage jump
   ("singular Schur complement" in the jump's projection; a ramp passes; on origin/next as here);
   advance took 1e5 steps to carry a diffusion front 10 s at rtol 1e-7 (v = 0 too), and refused a
-  sphere's uptake from c0 = 1e-12 against a held 1 (the cold start's one projection solve); and a
-  biased device, lit or dark, comes out 'undecided' from stability (no detailed balance, no complete
-  count), its leading mode right (a lit base's −(1/τ + D(π/2d)²) to 1e-3).
+  sphere's uptake from c0 = 1e-12 against a held 1 (the cold start's one projection solve). (A
+  biased device, lit or dark, came out 'undecided' from stability; the dissipation certificate now
+  decides them, above.)
 - **src2 faces: more of the inner plane.** Not built: an adsorbate's charge split over two planes
   (partial charge transfer), several adsorbates on one plane (a shared bare fraction), Frumkin's
   g ≤ −4 (a two-phase coverage), and an inner plane on a conductor's own side (a metal's
