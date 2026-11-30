@@ -138,17 +138,24 @@ test('mirror and permutation of the analytic electrode: the same charges', () =>
   const base = q({}), mir = q({ mirrored: true }), per = q({ permuted: true });
   near(mir[0], base[1], 1e-10, 'mirrored'); near(mir[1], base[0], 1e-10, 'mirrored');
   near(per[0], base[0], 1e-12, 'permuted'); near(per[1], base[1], 1e-12, 'permuted');
+  // and Frumkin's cell: its working electrode on the right, its species reversed
+  const I = (o, side) => { const m = compile(frumkinCell(-0.1, o)), s = solve(m, null); assert.ok(s.ok, s.reason); return solution(m, s.state).terminals[side].current; };
+  const Ib = I({}, 'left');
+  near(I({ mirrored: true }, 'right'), Ib, 1e-9, 'Frumkin, mirrored');
+  near(I({ permuted: true }, 'left'), Ib, 1e-12, 'Frumkin, permuted');
 });
 
 // Fe³⁺/Fe²⁺ (0.1 mol/m³ each) in 1 mM NaCl, Pt | water | Pt: the working face's zeroCharge −0.2 V
 // charges it positive, the counter's k0 a million times the working one's
 import { feSpecies } from './electrode-fixtures.js';
-export function frumkinCell(V, { k0 = 1e-5, alpha = 0.4, c = 0.1, salt = 1, C = 0.2, zc = -0.2, analytic = true, grid } = {}) {
+export function frumkinCell(V, { k0 = 1e-5, alpha = 0.4, c = 0.1, salt = 1, C = 0.2, zc = -0.2, analytic = true, grid, mirrored = false, permuted = false } = {}) {
   const face = (k) => ({ phi: { type: 'capacitive', C }, zeroCharge: zc, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: k, alpha }], ...(analytic && { diffuse: { epsr: EPSR } }) });
   const sp = { D: 1e-7, mu0: 0 };
-  return { T, species: feSpecies(), materials: { water: { epsr: analytic ? 0 : EPSR, species: { 'Fe3+': sp, 'Fe2+': sp, 'Na+': sp, 'Cl-': sp } }, Pt: metal() },
+  const faces = [face(k0), face(k0 * 1e6)];
+  return { T, species: permuted ? [...feSpecies()].reverse() : feSpecies(), materials: { water: { epsr: analytic ? 0 : EPSR, species: { 'Fe3+': sp, 'Fe2+': sp, 'Na+': sp, 'Cl-': sp } }, Pt: metal() },
     regions: [{ material: 'Pt', length: 1e-6 }, { material: 'water', length: 1e-6, c0: { 'Fe3+': c, 'Fe2+': c, 'Na+': salt, 'Cl-': salt + 5 * c } }, { material: 'Pt', length: 1e-6 }],
-    interfaces: [face(k0), face(k0 * 1e6)], contacts: { left: held({ V }), right: held() }, grid: grid ?? (analytic ? ANALYTIC : { hmin: 2e-11, hmax: 5e-9, ratio: 1.05 }) };
+    interfaces: mirrored ? faces.reverse() : faces, contacts: mirrored ? { left: held(), right: held({ V }) } : { left: held({ V }), right: held() },
+    grid: grid ?? (analytic ? ANALYTIC : { hmin: 2e-11, hmax: 5e-9, ratio: 1.05 }) };
 }
 
 test('Frumkin\'s correction: Butler–Volmer at the outer plane, against an independent solve of Stern, multi-ion Grahame and Butler–Volmer, at low salt where it is large', () => {
@@ -211,4 +218,25 @@ test('the Fe³⁺/Fe²⁺ fold two ways: the analytic layer agrees at low curren
   for (const sp of Object.values(d.materials.water.species)) sp.D *= 1000;
   const [Ia] = sweep(compile(feAnalytic(-1.13, grid(1), 1000)), [-1.13]), [Ir] = sweep(compile(d), [-1.13]);
   near(Ia, Ir, 2e-3, 'D ×1000, −1.13 V: analytic against resolved');
+});
+
+test('Cottrell\'s transient with the analytic layer: the 100 µm cell stepped to 0.6 V, I(t) = F·c·√(D/πt)', () => {
+  // electrode.test.js's cell, its water strictly neutral: 1 mM of each, 1 M of salt (no migration,
+  // a layer of λ_D 0.3 nm whose transport is nothing to the bulk's), k0 1e2 at both faces
+  const D = 1e-9, L = 1e-4, c = 1, sp = { D, mu0: 0 };
+  const face = { phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e2, alpha: 0.5 }], diffuse: { epsr: EPSR } };
+  const m = compile({ T, species: feSpecies(),
+    materials: { water: { epsr: 0, species: { 'Fe3+': sp, 'Fe2+': sp, 'Na+': sp, 'Cl-': sp } }, Pt: metal() },
+    regions: [{ material: 'Pt', length: 1e-6 }, { material: 'water', length: L, c0: { 'Fe3+': c, 'Fe2+': c, 'Na+': 1000, 'Cl-': 1005 } }, { material: 'Pt', length: 1e-6 }],
+    interfaces: [face, face], contacts: { left: held(), right: held() }, grid: { hmin: 2e-9, hmax: 1e-6, ratio: 1.1 } });
+  const rest = solve(m, null);
+  assert.ok(rest.ok, rest.reason);
+  let state = rest.state, t0 = 0;
+  for (const t1 of [1e-3, 1e-2, 1e-1]) {
+    const a = advance(m, state, { V: { left: 0.6 } }, { t0, t1 });
+    assert.ok(a.ok, `to ${t1} s: ${a.reason}`);
+    near(a.state.terminals.left.current, F * c * Math.sqrt(D / (Math.PI * t1)), 5e-3, `I at ${t1} s, Cottrell's`);
+    near(a.state.terminals.right.current, -a.state.terminals.left.current, 1e-6, `at ${t1} s: the counter's, its opposite`);
+    state = a.state; t0 = t1;
+  }
 });
