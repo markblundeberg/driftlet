@@ -212,6 +212,27 @@ test('a source step behind R on the double-layer pore: the jump passes no impuls
   assert.ok(b.ok, b.reason);
 });
 
+test('the Fe pore from a null state: at a held current and behind R a refused cold run says to solve at the drive first, and that start advances', () => {
+  // (the ports review's finding 6: its first instants are the cold guess relaxing, or the rest
+  // state stepped to the current, far faster than the pore; a solve at the drive is the start.
+  // Adaptive steps on this pore are the advance helper's, finding 4: here only the refusal's words)
+  const fe = (o) => { const d = pore({ grid: { hmin: 2e-7, hmax: 2e-7 }, extra: [['Fe3+', 3, 10], ['Fe2+', 2, 10]], terminal: 'e-', reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-6, alpha: 0.4 }] }); delete d.ports[0].V; Object.assign(d.ports[0], o); return d; };
+  for (const [o, step, start] of [[{ I: 1e-3 }, { I: { electrode: 2e-3 } }, 'the device at rest stepped to its held current'], [{ V: 0.02, R: 2 }, { V: { electrode: 0.03 } }, 'the cold guess']]) {
+    const m = compile(fe(o));
+    const cold = advance(m, null, {}, { t1: 1e-3 });
+    if (!cold.ok) assert.match(cold.reason, new RegExp(`${start}.*: solve\\(model, null\\) at the drive and advance from its state\\)$`));
+    const s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const warm = advance(m, s.state, step, { t1: 1e-3 });
+    assert.ok(warm.ok, warm.reason);
+  }
+  // (a supplied state's refusal carries no such hint: it has a start)
+  const m = compile(fe({ V: 0.02 })), s = solve(m, null);
+  const tiny = advance(m, s.state, { V: { electrode: 0.03 } }, { t1: 1e-3, maxAttempts: 2 });
+  assert.equal(tiny.ok, false);
+  assert.doesNotMatch(tiny.reason, /solve\(model, null\)/);
+});
+
 test('ports: their spelling, and what is refused by name', () => {
   const p = (o) => { const d = pore(); d.ports[0] = { ...d.ports[0], ...o }; return d; };
   refuses(p({ region: 'nowhere' }), /ports\[0\]\.region: no region "nowhere"/);

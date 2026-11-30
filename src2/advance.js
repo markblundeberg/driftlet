@@ -129,6 +129,12 @@ function bdf2Ratio(h, last, end, time) {
 // continuation; where it can't, the refusal says what reaches the same drive: steady's policy, or
 // a ramp (a breakpoint at its end) through ordinary steps.
 const COLD_HINT = ' (the cold start is projected in one solve at the drive: start from solve()\'s state there instead, or from rest with a ramp)';
+// (a null start's steps that fail: a cold guess relaxing far faster than the device, or a rest
+// state stepped to its held current; a solve at the drive starts it where the drive holds it)
+const STEPS_HINT = {
+  cold: ' (from a null state, its first steps follow the cold guess\'s relaxation: solve(model, null) at the drive and advance from its state)',
+  rest: ' (from a null state, the device at rest stepped to its held current: solve(model, null) at the drive and advance from its state)',
+};
 const JUMP_HINT = ' (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)';
 
 export function advance(model, state, drive = {}, options = {}) {
@@ -139,6 +145,12 @@ export function advance(model, state, drive = {}, options = {}) {
     lastError: null, lastTime: t0, lastRejection: null, ratioFallbacks: 0, maxFallbackRatio: 0,
   };
   const fail = (reason) => ({ ok: false, reason, diagnostics });
+  // (a null start that fails in its steps: its first instants are the cold guess relaxing, often far
+  // faster than the device, or the rest state stepped to its held current; a solve at the drive
+  // starts it there instead, the ports review's finding 6, the Fe pore at a held current and behind
+  // R. Not where V diverges: that names its cause, and there's no steady state at the drive.)
+  const cold = !state;
+  const stepFail = (reason) => fail(cold && !/ V diverges under its held current/.test(reason) ? `${reason}${STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold']}` : reason);
   const invalid = optionsProblem(opts);
   if (invalid) return fail(invalid);
   const L = model.layout;
@@ -437,7 +449,7 @@ export function advance(model, state, drive = {}, options = {}) {
     const endTau = proposal >= limit - rounding ? limit : proposal;
     const end = endTau === limit ? limitAbs : origin + endTau;
     const h = endTau - tau, hitEdge = endTau === limit && limitAbs === edges[edge];
-    if (!(h > 0)) return fail(underflow(`step size underflows at t=${time}${lastRejection()}`));
+    if (!(h > 0)) return stepFail(underflow(`step size underflows at t=${time}${lastRejection()}`));
     const haveHistory = method === 'bdf2' && !atBreakpoint && dtLast > 0;
     const useOlder = haveHistory && bdf2Ratio(h, dtLast, endTau, tau) ? older : null;
     let why, error = 0;
@@ -450,7 +462,7 @@ export function advance(model, state, drive = {}, options = {}) {
         currentResolution = eqn.currentResolution;
         if (!fixed) {
           const mid = tau + h / 2;
-          if (!(mid > tau && mid < endTau)) return fail(underflow(`half step underflows at t=${time}${lastRejection()}`));
+          if (!(mid > tau && mid < endTau)) return stepFail(underflow(`half step underflows at t=${time}${lastRejection()}`));
           const h1 = mid - tau, h2 = endTau - mid;
           sampleDrive(middle.V, origin + mid, 'right');
           fine.V.set(candidate.V);
@@ -467,7 +479,7 @@ export function advance(model, state, drive = {}, options = {}) {
       diagnostics.rejected++;
       const problem = why ?? `local error ratio ${error.toPrecision(3)}`;
       diagnostics.lastRejection = problem;
-      if (fixed || h / 2 < opts.minStep) return fail(`the step ending at t=${end}: ${problem}`);
+      if (fixed || h / 2 < opts.minStep) return stepFail(`the step ending at t=${end}: ${problem}`);
       step = h / 2;
       continue;
     }
