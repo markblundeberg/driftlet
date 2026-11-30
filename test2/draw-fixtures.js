@@ -31,12 +31,12 @@ export function layerK(c, z, zi, phi2, n = 4000) {
 // ox + e⁻ = red (ions iox, ired; α, k0, D each), the plane's c·e^{−z fφ2}, a = ln(c_ox/c_red) − f·E
 // (μ° equal), r̄_f, r̄_b = k0·(c_ox,s/c_ref)^{1−α}(c_red,s/c_ref)^α·e^{αa}, ·e^{−(1−α)a}, and drawn
 // r = (r̄_f − r̄_b)/(1 + r̄_f κ_ox + r̄_b κ_red), κ = max(K, 0)/(D c). Returns r, its undrawn r̄_f − r̄_b,
-// φ2 and each K.
-export function faceRate({ c, z, E, C, zc, iox, ired, k0, alpha, D }) {
+// φ2 and each K. (phi2 given: the plane's drop from elsewhere, a triple layer's: inner-fixtures.js.)
+export function faceRate({ c, z, E, C, zc, iox, ired, k0, alpha, D, phi2 }) {
   const q = (p) => -Math.sign(p) * Math.sqrt(Math.max(0, 2 * eps * RT * c.reduce((t, ci, i) => t + ci * Math.expm1(-z[i] * f * p), 0)));
   let lo = -3, hi = 3;
-  for (let k = 0; k < 300; k++) { const p = (lo + hi) / 2; if (C * (E - zc - p) + q(p) > 0) lo = p; else hi = p; }
-  const p2 = (lo + hi) / 2, a = Math.log(c[iox] / c[ired]) - f * E;
+  for (let k = 0; k < 300 && phi2 === undefined; k++) { const p = (lo + hi) / 2; if (C * (E - zc - p) + q(p) > 0) lo = p; else hi = p; }
+  const p2 = phi2 ?? (lo + hi) / 2, a = Math.log(c[iox] / c[ired]) - f * E;
   const ox = c[iox] * Math.exp(-z[iox] * f * p2), red = c[ired] * Math.exp(-z[ired] * f * p2);
   const pre = k0 * (ox / 1000) ** (1 - alpha) * (red / 1000) ** alpha, rf = pre * Math.exp(alpha * a), rb = pre * Math.exp(-(1 - alpha) * a);
   const Kox = layerK(c, z, z[iox], p2), Kred = layerK(c, z, z[ired], p2);

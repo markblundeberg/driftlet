@@ -168,8 +168,14 @@ electrons sit at ν_e·μ̄_e = −Σ ν_j μ̄_j, and charge balance cancels φ
 adsorption the layer is flat at zero charge, so the face's V_F − φ_edge there is E + V_F,ref − φ, a
 closed form at compile time (definition.js zeroChargeOf). A shift of references that respects the
 couple moves it as the probe moves a numeric zeroCharge, so the spelling's numbers are
-measurable ones (test2/zero-charge.test.js). With an adsorbate on the face the conversion would
-need the layer solved at zero charge (Esin–Markov): planned with an inner plane beside a conductor.
+measurable ones (test2/zero-charge.test.js). With an adsorbate on the face the layer isn't flat at
+zero charge: the conversion solves the face's triple layer at σ_M = 0 in the named solution (`at`
+then names each of its ions, neutral), q_d(x2) = −q_a, x1 = x2 + q_a/C_i and θ from the isotherm,
+bisected in θ, where its residual rises for an adsorbate of either sign, and the face's number is
+V_F − φ_inner there, the Stern gap's dipole. Its shift with composition is the Esin–Markov integral,
+(∂(V_F − φ_b)/∂s)_σ = −Σ_i (∂Γ_i/∂σ_M)_s·∂μ_i/∂s, Γ_i each ion's whole excess (test2/electrode-inner.test.js:
+−8.36 mV from 10 to 40 mol/m³ of NaCl with Cl⁻ adsorbed, the device, the closed form and the
+excesses' integral within 1e-10 V).
 
 In time, three things are particular to a conductor. A jump moves each conductor that a contact
 holds at a voltage rigidly with that contact, so its ohmic drop and current carry across. Its face's
@@ -246,8 +252,14 @@ resistance whose factor can fall through zero. That participant is read undrawn,
 N·|K|/(D·c), the order of the layer's thickness the analytic model leaves out. The draw is exact
 for a trace species. It is what sets Frumkin's dip's current maximum (ferricyanide, 2.3× there
 undrawn) and the Fe³⁺/Fe²⁺ cell's fold.
-`solution().electrodes` marks such a face `diffuse: true`, resolution 0. Inner planes (the
-adsorbates below) are refused beside a conductor's face.
+`solution().electrodes` marks such a face `diffuse: true`, resolution 0.
+
+A conductor's face takes an inner plane on its electrolyte's side (the adsorbates below, the same
+records, features.js innerSide): its stack is then metal, inner plane, the electrolyte's plane, the
+Stern gap C (its dipole −zeroCharge) between the metal and the inner plane, and C_i onward. The
+metal's surface charge faces the inner plane, its store booked in that plane's Gauss row and read
+across C to it; reactions keep their participants at the outer plane (Frumkin's correction there,
+drawn across the diffuse layer). An inner plane on the metal's side is refused (planned).
 
 ### Inner planes and adsorbates
 
