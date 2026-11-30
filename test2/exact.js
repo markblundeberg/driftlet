@@ -50,8 +50,24 @@ export function toDouble(a) {
   const negative = a.n < 0n, n = negative ? -a.n : a.n;
   const s = 64 - (n.toString(2).length - a.d.toString(2).length);
   const quotient = s >= 0 ? (n << BigInt(s)) / a.d : n / (a.d << BigInt(-s));
-  const value = Number(quotient) * pow2(-s);
+  // (in two factors where 2^−s alone would underflow though the value doesn't: a denormal)
+  const value = s > 1000 ? Number(quotient) * pow2(600 - s) * pow2(-600) : Number(quotient) * pow2(-s);
   return negative ? -value : value;
+}
+
+/** e^a for a rational a (|a| ≲ 1000), to within 2^−bits absolutely (fixed point, then reduced):
+ * a reference for a law's exponentials past where a double's e^x and its products round or
+ * underflow. Halves a 40 times, sums Taylor to 2^−bits, and squares back. */
+export function exp(a, bits = 1600) {
+  const P = BigInt(bits), k = 40n, one = 1n << P;
+  const y = (a.n << P) / (a.d << k); // a/2^40 in fixed point (|y| < 1e-9 of one)
+  let sum = one, term = one;
+  for (let i = 1n; term !== 0n; i++) {
+    term = (term * y) / (one * i);
+    sum += term;
+  }
+  for (let j = 0n; j < k; j++) sum = (sum * sum) >> P;
+  return q(sum, one);
 }
 
 /** x with A x = b, A given as rows of rationals; throws on a singular A. */

@@ -17,11 +17,10 @@
 //                    (1 − e^{−a}) (mol/(m²·s), toward the plane), a dissipative channel: inputs (ζ_s of
 //                    the species at the outer plane, the adsorbate's ζ, a = η_species − η_adsorbate);
 //                    p = [k, g]. On at the plane's concentration onto bare sites, off from the
-//                    covered ones (detailed balance by its affinity, exact). Past a < −700 written as
-//                    its backward rate.
+//                    covered ones (detailed balance by its affinity, exact). For a < 0 written from
+//                    its backward rate (constitutive.js's massAction: no underflow against e^{−a}).
 // Their duals are first order, from the analytic gradient.
 
-const DEEP = -700;
 const sig = (y) => (y >= 0 ? 1 / (1 + Math.exp(-y)) : Math.exp(y) / (1 + Math.exp(y)));
 
 /** θ and dθ/dζ at ζ, for Frumkin's g (> −4), into out [θ, 1 − θ, dθ/dζ]. */
@@ -73,13 +72,13 @@ function rateValue(p, x, slope) {
   const k = p[0], g = p[1], a = x[2];
   coverage(x[1], g, cv);
   const bare = cv[1], dbare = -cv[2];
-  if (a < DEEP) {
+  if (a < 0) {
     const back = k * Math.exp(x[0] - a), r = back * bare * Math.expm1(a);
     slope[0] = r; slope[1] = back * dbare * Math.expm1(a); slope[2] = back * bare;
     return r;
   }
   const fwd = k * Math.exp(x[0]), E = -Math.expm1(-a), r = fwd * bare * E;
-  slope[0] = r; slope[1] = fwd * dbare * E; slope[2] = fwd * bare * Math.exp(-a);
+  slope[0] = r; slope[1] = fwd * dbare * E; slope[2] = k * Math.exp(x[0] - a) * bare;
   return r;
 }
 export const adsorptionRate = Object.freeze({

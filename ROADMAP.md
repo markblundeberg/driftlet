@@ -897,6 +897,14 @@ notes), ranked by how much each trips an agent writing its first device:
 
 ## Later
 
+- **1.x's bulk laws below a ≈ −665 RT (src/regions.js; found on 2.0's, 29 Nov 2026).** With a
+  state's inputs (n p e^{−a} = n_i²), `_srhRate` forms n p·(1 − e^{−a}) down to −700, where n p has
+  gone denormal: SRH 1.3e-4 low at −699.9 in silicon and, at a 1.42 eV gap, 10% low at −695 and 0
+  from −698; mass action (`_bulkMassAction`, `bulkRate`) has no deep form, 0 there and NaN at
+  −720 (e^{−a} overflows past −709.8; measured with the formula as bulkRate writes it). 2.0 writes each net rate from its larger one-way rate (constitutive.js). No steady device
+  seen reaches the band (a reverse junction holds a ≈ −25), so only Newton iterates and states
+  with no generation do. Fix in 1.x as 2.0 did if a device turns up
+  (~/.cache/driftlet-claude/2.0/recomb-review-fixes/scratch/law-1x.mjs).
 - **Open from Neon's first review (20 Nov 2026).** (Its first point, the left-to-right sweep, is
   done: the cold start finds its anchors and runs outward, mirror-symmetric by construction;
   Unreleased.) A time step's charge rows assume the step starts

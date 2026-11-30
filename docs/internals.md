@@ -195,8 +195,9 @@ Bulk reactions take 1.x's recombination laws on `'e- + h+ = 0'`, per material: `
 n1 }` and `auger: { Cn, Cp }` (constitutive.js's `srh` and `auger`, inputs ζ_n, ζ_p and the
 affinity), and mass action of any stoichiometry among the species, radiative recombination among
 them. Under ideal statistics, src2's only ones, SRH's n₁ defaults to n_i from the material's own μ°
-and cRef, and p₁ = n_i²/n₁. Past an affinity of −700 RT each law is written as its backward rate,
-where e^{−a} would overflow. Explicit traps (two immobile states, D = 0, filled and emptied by two
+and cRef, and p₁ = n_i²/n₁. At a negative affinity each law is written from its backward rate,
+n p e^{−a}·expm1(a), and at a positive one from its forward rate: the forward rate alone would go
+denormal against an overflowing e^{−a} well before −700 RT. Explicit traps (two immobile states, D = 0, filled and emptied by two
 mass-action reactions) need nothing more. Each node keeps its own trap total, a closed compartment
 of its own. A jump's projection keeps that amount: compile marks a store as straddling two nodes
 only as its record declares it (a conductor's surface charge), not as shared ties merge the slots.
@@ -326,8 +327,14 @@ capacitive plate stores and Gauss readbacks contribute displacement current.
 A drive callback returns `{ V: { left, right } }` with voltages in volts. Give each kink and jump
 in `breakpoints` and use `drive(t, 'left')` and `drive(t, 'right')` for the two limits of a jump.
 The method restarts at an edge. At a voltage jump, the driver projects Gauss at fixed independent
-particle inventories before taking a step. `state.impulses` lists the jump time and each terminal's
-instantaneous charge in C/m². The first step measures regular current from the projected state,
+particle inventories before taking a step. Its Newton starts with each held contact box's φ̂ moved
+with the box's held levels (its stores' inputs, so each carrier's ζ, unchanged, and a trapped
+state's level beside it with it), and caps an iteration at 10 in the largest change of a store's
+input rather than of a potential: a jump moves every potential together while the kept amounts fix
+each ζ, so a diode takes a 0.2 → −50 V jump, its impulse the geometric capacitor's ε·ΔV/L. The
+cold start and a jump are each one Newton solve with no continuation; where it fails, the refusal
+says what reaches the drive instead (steady's state, or a ramp). `state.impulses` lists the jump
+time and each terminal's instantaneous charge in C/m². The first step measures regular current from the projected state,
 and the next step uses BDF2 if its ratio is eligible. Fixed steps use `step` in seconds.
 If fixed-step Newton fails to converge and detects a weakly coupled island, the driver
 retries the same step from the last accepted sample. It uses the island's summed flux
