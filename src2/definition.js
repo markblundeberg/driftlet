@@ -1461,7 +1461,8 @@ function lightOf(def, species, speciesIndex, materials, materialIndex, grid, geo
     const path = `light[${k}]`;
     need(isObject(ldef), `${path} must be an object`);
     fields(ldef, path, ['name', 'material', 'makes', 'from', 'to', 'toward', 'flux', 'alpha', 'rate']);
-    const name = ldef.name === undefined ? `light ${k}` : ldef.name;
+    // (an unnamed source is light-k: its name is carried in the keys, which a space breaks)
+    const name = ldef.name === undefined ? `light-${k}` : ldef.name;
     need(typeof name === 'string' && name.length > 0 && !names.has(name), `${path}.name must be a string, each source's own`);
     keyName(name, `${path}.name`, 'the source\'s name');
     names.add(name);
