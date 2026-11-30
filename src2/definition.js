@@ -542,7 +542,7 @@ export function normalize(def) {
       // an insertion host (inserted: { species: { D, mu0, cMax, g } }) holds neutral species too,
       // each on a lattice of cMax sites per volume, Frumkin's g (> −4; 0 a lattice gas), hopping
       // at D (host.js), φ-free as its carrier
-      fields(mat, path, ['conductor', 'inserted', 'T'], ['statistics']);
+      fields(mat, path, ['conductor', 'T', ...(mat.inserted !== undefined ? ['inserted'] : [])], ['statistics']);
       if (mat.T !== undefined) positive(mat.T, `${path}.T (the temperature its data are for, K)`);
       need(isObject(mat.conductor), `${path}.conductor must be { species, conductivity }`);
       fields(mat.conductor, `${path}.conductor`, ['species', 'conductivity']);
@@ -785,8 +785,9 @@ export function normalize(def) {
       const p = typeof cdef.phi === 'string' ? cdef.phi : cdef.phi?.type;
       need(cdef.phi === undefined || p === 'bulk', `${path}.phi: a conductor has no φ to hold; give 'bulk' (1.x's spelling) or none`);
       need(cdef.zeroCharge === undefined, `${path}.zeroCharge: a conductor's contact has no φ law to align`);
-      // (an end a contact connects nothing at, a host's insulated end, is no terminal of current)
-      need(!connected || links.some((l, i) => l.type !== 'blocked' && i === mat.conductor.species), `${path}.species: a conductor's contact holds its carrier, '${species[mat.conductor.species].name}', in equilibrium`);
+      // (a host's end a contact connects nothing at, its insulated end, is no terminal of current;
+      // a wire's must hold its carrier)
+      need((mat.inserted && !connected) || links.some((l, i) => l.type !== 'blocked' && i === mat.conductor.species), `${path}.species: a conductor's contact holds its carrier, '${species[mat.conductor.species].name}', in equilibrium`);
       contacts[side] = { side, drive, V, I, R, terminal, links, phi: { type: 'none' } };
       continue;
     }
