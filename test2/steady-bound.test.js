@@ -65,7 +65,9 @@ test('the open base reverse-biased lands within its bound of a 1e9 s hold, in bo
       assert.ok(hold.ok, hold.reason);
       passMark(r, distance(model, r.state, hold.state), `${ties}, ${V} V`);
       assert.equal(r.diagnostics.unbounded, undefined, `${ties}, ${V} V: bounded`);
-      assert.match(r.diagnostics.refinement.from, /islands/, `${ties}, ${V} V: refined for its plain rows`);
+      // (its last correction on rows that see the island: refined for plain rows, or the ramp's own
+      // island rows, which a stall on plain rows now takes at once)
+      assert.ok(r.diagnostics.finish.rows === 'islands' || /islands/.test(r.diagnostics.refinement?.from), `${ties}, ${V} V: on island rows, or refined for its plain rows`);
     }
   }
 });
@@ -112,4 +114,24 @@ test('a refinement that refuses leaves its reason on the first state: the barrie
     assert.equal(r.state.errorBound, undefined, ties);
     assert.ok(r.diagnostics.refinement.refused, ties);
   }
+});
+
+test('the open base\'s cold solve takes island rows at its ramp\'s first stall: a fifth of the work, the same certified state', async () => {
+  // Before: 1033 factorizations, 980 of them the ramp on plain rows crawling between 53 and 55.4%
+  // of the drive (29 steps, accepted ones at up to 151 iterations) until its step fell below 1e-4;
+  // then the island rows took the last 45% in 21. Truth: the same drive reached by another route,
+  // warm from the state at 0.21 V (the 1e9 s hold forward runs out of steps).
+  const { operatorWork, resetOperatorWork } = await import('../src2/operator.js');
+  const model = compile(openBase()), c = { V: { left: 0, right: 0.2 } };
+  resetOperatorWork();
+  const r = steady.solve(model, null, c);
+  assert.ok(r.ok, r.reason);
+  assert.ok(operatorWork.factorizations < 400, `${operatorWork.factorizations} factorizations (1033 before)`);
+  assert.ok(r.diagnostics.ramp <= 10, `${r.diagnostics.ramp} ramp steps (32 before)`);
+  assert.equal(r.state.errorBound, K * stepTol, 'its bound kept');
+  const there = steady.solve(model, null, { V: { left: 0, right: 0.21 } });
+  assert.ok(there.ok, there.reason);
+  const back = steady.solve(model, there.state, c);
+  assert.ok(back.ok, back.reason);
+  assert.ok(distance(model, r.state, back.state) <= 2 * K * stepTol, `${distance(model, r.state, back.state)} RT from the warm route's`);
 });

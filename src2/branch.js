@@ -150,7 +150,7 @@ import { stability as stabilityAt } from './stability.js';
 import { FARADAY } from './constants.js';
 import { ladders, countFactor } from './ladders.js';
 import { pairResolution, rowFloor } from './row-floor.js';
-import { terminalCuts, chooseCuts, cutTransform, cutPins } from './terminal-cuts.js';
+import { terminalCuts, chooseCuts, cutTransform, cutPins, cutReader } from './terminal-cuts.js';
 
 const EPS = Number.EPSILON;
 const OPTIONS = {
@@ -255,7 +255,7 @@ export function branch(model, state, options = {}) {
   const plans = new Map();
   // (a current- or resistance-driven terminal's row read at a cut, as steady's: terminal-cuts.js;
   // its cut chosen at the first plan, from the start's state)
-  const cutTerminals = terminalCuts(model, replaced);
+  const cutTerminals = terminalCuts(model, replaced), readCut = cutReader(model);
   let cutAt = null;
   function planFor(islands) {
     const key = islands.map(({ pin, rows }) => pin + '/' + rows.join(',')).join(';');
@@ -629,10 +629,15 @@ export function branch(model, state, options = {}) {
     for (const rb of L.readbacks) if (rb.kind === 'supply' && rb.gauge !== 0) current[rb.terminal] += FARADAY * rb.gauge * ws.R[rb.index - n];
     // each terminal's V: its unknown's where a current or a resistance drives it, else the drive's
     const Vof = (j) => (L.terminalSlot[j] >= 0 ? s.u[L.terminalSlot[j]] + s.uLo[L.terminalSlot[j]] : (j === t ? p : state.driveSample[j])) * VT;
-    // a driven terminal's current: its source's, exact (readout.js), the other's minus it
+    // a driven terminal's current: its source's, exact (readout.js), the other's minus it; else, with
+    // two terminals at the ends, read at the cut of least conductance (terminal-cuts.js cutReader):
+    // at a contact box a located fold's corrector-certified state read 1% off at breakover
     if (L.terminalSlot[t] >= 0 && nt === 2) {
       current[t] = kind === 'I' ? p * FARADAY : (p * VT - Vof(t)) / model.terminals[t].R;
       current[1 - t] = -current[t];
+    } else if (readCut) {
+      current[0] = readCut(ws, s.u, s.uLo);
+      current[1] = -current[0];
     }
     // (dV/ds and dI/dV per volt of the drive: a held voltage's, a source's behind its resistance, as
     // impedance's Y; at a held current per volt the terminal's own V moves)
