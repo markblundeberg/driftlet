@@ -3,7 +3,8 @@
 // half-cell's bulk amount w·c (w the node's box, h/2), and that lumped store is passive only while
 //     ∂N_i/∂ln c_j at fixed plane charge, N_i = w·c_i + Γ_i(s, c),
 // is positive definite on neutral changes of the edge's composition (Σ z_j c_j δln c_j = 0). For a
-// z:z salt that is the review's h/2 > λ_D(1 − sech(s/2)) (stage2/a0-review finding 2): below it a
+// z:z salt that is h/2 > λ_D(1 − sech(zs/2)), λ_D with its z (s = Fψ/RT, diffuse.js; the review's
+// 1:1 form, stage2/a0-review finding 2, had dropped the z when it was copied here): below it a
 // storage coefficient crosses zero and a mode grows that the device doesn't have (1.x's
 // branch.test.js:868 artefact). The face design's choice: check it at every state and refuse below
 // it by name, naming the edge width the state needs, never growing the cell silently.
@@ -254,7 +255,10 @@ export function admissible(model, u, uLo, Vhat) {
     for (let k = 0; k < 200 && !(f(hi) > 0); k++) hi *= 2;
     for (let k = 0; k < 80; k++) { const mid = 0.5 * (lo + hi); if (f(mid) > 0) hi = mid; else lo = mid; }
     const lambda = at.debye;
-    return `face ${name}'s diffuse layer on its ${layer.side} side is not a stable store at this state: its edge half-cell is ${w.toExponential(3)} m, and at a diffuse drop of ${(s * model.VT * 1e3).toFixed(2)} mV (λ_D ${lambda.toExponential(3)} m) it needs more than ${hi.toExponential(3)} m (a0-face-design §2; a z:z salt's h/2 > λ_D(1 − sech(s/2))): give that face's edge cell at least ${(2 * hi).toExponential(3)} m (its edge's ions at ${(c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2).toPrecision(3)} mol/m³ of charge each way: a held current can thin them, the layers taking the bulk's ions)`;
+    // (a z:z salt's closed form beside the check's own width: the same number, two routes)
+    const zz = c.length === 2 && z[0] === -z[1] && Math.abs(c[0] - c[1]) <= 1e-12 * c[0] ? Math.abs(z[0]) : 0;
+    const form = zz ? `; for this ${zz}:${zz} salt λ_D(1 − sech(zs/2)) = ${(lambda * (1 - 1 / Math.cosh((zz * s) / 2))).toExponential(3)} m` : '; a z:z salt\'s h/2 > λ_D(1 − sech(zs/2))';
+    return `face ${name}'s diffuse layer on its ${layer.side} side is not a stable store at this state: its edge half-cell is ${w.toExponential(3)} m, and at a diffuse drop of ${(s * model.VT * 1e3).toFixed(2)} mV (λ_D ${lambda.toExponential(3)} m) it needs more than ${hi.toExponential(3)} m (a0-face-design §2${form}): give that face's edge cell at least ${(2 * hi).toExponential(3)} m (its edge's ions at ${(c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2).toPrecision(3)} mol/m³ of charge each way: a held current can thin them, the layers taking the bulk's ions)`;
   }
   return null;
 }

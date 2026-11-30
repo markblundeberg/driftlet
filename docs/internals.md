@@ -254,7 +254,7 @@ and its displacement −q/F from plane to edge is a store channel. Together they
 of one grand potential, so the probe checks their joint Jacobian symmetric, at a neutral edge on
 neutral directions. The lumped store is passive only above a mesh condition (a0-face-design §2):
 the edge half-cell plus the layer at fixed plane charge must be positive definite on neutral
-changes of composition (for a z:z salt, h/2 > λ_D(1 − sech(s/2))). `conditions.js` checks it in
+changes of composition (for a z:z salt, h/2 > λ_D(1 − sech(zs/2)), λ_D with its z). `conditions.js` checks it in
 solve, advance's start and every accepted step (a path leaving the admissible region is refused
 where it leaves), stability and impedance, and refuses below it, naming the edge width
 the state needs. Stability checks convexity on the device as a whole as well, before detailed
