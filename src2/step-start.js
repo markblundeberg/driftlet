@@ -37,11 +37,42 @@ export function conductorLink(L, row) {
   return null;
 }
 
+// The jump's Newton starts from the sample before it, but where a store's input reads a held
+// level (a contact box's carrier, η from the drive) beside one potential (its node's φ̂), φ̂ starts
+// moved with the drive so that input, the carrier's ζ, is unchanged. From φ̂ as it was the box's
+// carrier was e^{±ΔV/V_T} off, and Newton climbs an exponential's side about 1 RT an iteration: a
+// 0.2 → −2 V step on a diode (85 RT) exceeded its 24 at phi@0. Only the start: the projected
+// equations, so their solution, are the same. A store beside it that reads its own level and that
+// φ̂ (a trap's, an amount the jump keeps) starts with its level moved too, keeping its ζ. (A slot
+// two inputs would move differently, an ill-matched pair of held levels, keeps its value.)
+function followHeldLevels(L, x, before) {
+  const shift = new Map();
+  for (const st of L.stores) for (const { form: f, drive } of st.inputs) {
+    if (f.slots.length !== 1 || !drive.length || L.kind[f.slots[0]] !== 'phi') continue;
+    let d = 0;
+    for (const [t, w] of drive) d += w * (x.V[t] - before.V[t]);
+    const slot = f.slots[0], move = -d / f.weights[0], seen = shift.get(slot);
+    if (!Number.isFinite(move) || move === 0) continue;
+    shift.set(slot, seen === undefined ? move : Math.abs(seen - move) <= 1e-12 * Math.abs(move) ? seen : NaN);
+  }
+  for (const [slot, move] of shift) if (!Number.isFinite(move)) shift.delete(slot);
+  const level = new Map();
+  for (const st of L.stores) for (const { form: f, drive } of st.inputs) {
+    if (f.slots.length !== 2 || drive.length) continue;
+    const j = shift.has(f.slots[0]) ? 0 : shift.has(f.slots[1]) ? 1 : -1, other = f.slots[1 - j];
+    if (j < 0 || L.kind[other] === 'phi' || shift.has(other)) continue;
+    const move = (-f.weights[j] * shift.get(f.slots[j])) / f.weights[1 - j], seen = level.get(other);
+    level.set(other, seen === undefined ? move : Math.abs(seen - move) <= 1e-12 * Math.abs(move) ? seen : NaN);
+  }
+  for (const map of [shift, level]) for (const [slot, move] of map) if (Number.isFinite(move)) x.u[slot] += move;
+}
+
 export function projectStart(model, x, newton, before, changes) {
   const L = model.layout, D = model.facts, acc = new Float64Array(2);
   if (before) {
     x.u.set(before.u);
     x.uLo.set(before.uLo);
+    followHeldLevels(L, x, before);
   } else {
     const cold = coldStart(model, x.V);
     x.u.set(cold.u);
@@ -249,6 +280,20 @@ export function projectStart(model, x, newton, before, changes) {
           sensitivity[row] += Math.abs(amount);
         }
       }
+    },
+    // how far a correction moves the laws' inputs (each an affine form of the unknowns: ζ, a
+    // level difference, a potential drop), its largest: a jump moves every potential together,
+    // by up to ΔV/V_T, but the amounts it keeps fix each ζ, and the drop across a segment is a
+    // share of ΔV. (Capped in the potentials, Newton took 10 RT an iteration: a 0.2 → −20 V step
+    // on a diode exceeded its 24 at phi@1.)
+    reach(delta) {
+      let most = 0;
+      for (const c of L.stores) for (const { form: f } of c.inputs) {
+        let d = 0;
+        for (let k = 0; k < f.slots.length; k++) d += f.weights[k] * delta[f.slots[k]];
+        if (!(Math.abs(d) <= most)) most = Math.abs(d);
+      }
+      return most;
     },
     bind({ ws }) {
       for (let j = 0; j < J.length; j++) coefficients.J[j] = ws.coefJ[indices[j]];

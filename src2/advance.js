@@ -120,6 +120,10 @@ function bdf2Ratio(h, last, end, time) {
   return h <= 2 * last + Math.min(uncertainty, last / 8);
 }
 
+// A jump keeps every stored amount and solves the rest at once; where its Newton can't, a ramp
+// over a short time (a breakpoint at its end) reaches the same drive through ordinary steps.
+const JUMP_HINT = ' (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)';
+
 export function advance(model, state, drive = {}, options = {}) {
   const opts = { ...OPTIONS, t0: state?.time ?? 0, ...options };
   const { t0, t1, method } = opts, fixed = opts.step !== undefined;
@@ -366,10 +370,11 @@ export function advance(model, state, drive = {}, options = {}) {
     if (switched) {
       try {
         const reason = projectJump();
-        if (reason) return fail(`the voltage jump at t=${time}: ${reason}`);
+        // ('the jump …' refusals are the jump's own, its balances; any other is its Newton's)
+        if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : JUMP_HINT}`);
         if (!fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, limit - tau)));
       } catch (error) {
-        return fail(`the voltage jump at t=${time}: ${error.message}`);
+        return fail(`the voltage jump at t=${time}: ${error.message}${JUMP_HINT}`);
       }
     }
     const proposal = fixed ? segmentStart + stepIndex * step : tau + step;

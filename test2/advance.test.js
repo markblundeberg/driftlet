@@ -542,3 +542,32 @@ test('the same step response from t = 0 and from late on the clock, to the bit',
   assert.ok(h.ok, h.reason);
   assert.equal(h.state.time, 620);
 });
+
+// A voltage jump on a diode keeps every stored amount, so the charge it moves is the geometric
+// capacitor's alone, ε·ΔV/L, whatever its size. Its projection's Newton started from the state
+// before the jump, where each contact box's carriers sit e^{±ΔV/V_T} from their held levels, and
+// moved at most 10 RT an iteration in the potentials, which a large step moves together: 0.2 →
+// −2 V (85 RT) exceeded its 24 iterations, and −20 V overflowed the first assembly. Now the box's
+// φ̂ starts moved with its held levels and the cap is on what the step moves in the laws' stores.
+test('a diode takes a reverse jump of any size: the geometric impulse, its stored amounts kept', () => {
+  const eps = si.epsr * EPS0, length = 4e-6;
+  for (const [V0, V1] of [[0.2, -2], [0.2, -20], [0.2, -50], [-5, 0.6], [0.2, 0.8]]) {
+    const m = compile(diode({ Va: V0 })), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    // (one step of 1e-30 s after it: the state at the jump, t = 0⁺)
+    const a = advance(m, { ...s.state, time: 0 }, { V: { left: V1 } }, { t1: 1e-30, step: 1e-30 });
+    assert.ok(a.ok, `${V0} → ${V1} V: ${a.reason}`);
+    const q = a.state.impulses[0].terminals.left, geo = (eps * (V1 - V0)) / length;
+    near(q.displacement, geo, 1e-12 * Math.abs(geo), `${V0} → ${V1} V: the geometric impulse`);
+    near(q.storage, 0, 1e-12 * Math.abs(geo), `${V0} → ${V1} V: no stored charge crosses`);
+    // every amount the projection keeps (each node's carriers; a held box's float), as it was
+    const before = sample(m), after = sample(m), L = m.layout;
+    evaluate(m, s.state.u, s.state.uLo, s.state.driveSample, before.ws);
+    evaluate(m, a.state.u, a.state.uLo, a.state.driveSample, after.ws);
+    for (const st of L.stores) if (st.row >= 0 && st.row < L.n) near(after.ws.amount[st.index], before.ws.amount[st.index], 1e-13 * before.ws.amount[st.index], `${V0} → ${V1} V: store ${st.index} kept`);
+  }
+  // where its Newton can't (held here to 1 iteration), the refusal says what to do instead
+  const m = compile(diode({ Va: 0.2 })), s = solve(m, null);
+  const r = advance(m, { ...s.state, time: 0 }, { V: { left: -2 } }, { t1: 1e-30, step: 1e-30, maxIterations: 1 });
+  assert.ok(!r.ok && /^the voltage jump at t=0: Newton exceeded 1 iterations .*: ramp the drive over a short time instead, or raise maxIterations\)$/.test(r.reason), r.reason);
+});

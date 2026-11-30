@@ -360,6 +360,29 @@ test('the projection at t0 keeps each closed compartment\'s amount, beside a sha
   }
 });
 
+// A large reverse jump on the trapped junction: each node's traps keep their total, the contact
+// nodes' too, where φ̂ starts moved with the held levels and the trap's own level with it (from φ̂
+// moved alone, the contact node's trapped state sat e^{85} off and Newton stalled at its level).
+// Every stored amount kept, the charge it moves is the geometric capacitor's, ε·ΔV/L.
+test('a reverse jump on the trapped junction, 0.2 → −2 and −20 V: each node\'s trap total kept, the geometric impulse', () => {
+  const Nt = fx.perCm3(1e10), NA = fx.perCm3(1e16), ND = fx.perCm3(1e16);
+  const mt = compile(trapped(fx.diode({ NA, ND, Va: 0.2 }), { Nt, tauN: 1e-8, tauP: 1e-8, doping: [-NA, ND] })), s = solve(mt, null);
+  assert.ok(s.ok, s.reason);
+  const { grid } = mt.spec, id = (g, name) => mt.layout.stores.find((st) => st.id === `amount@${g}:${mt.spec.speciesIndex.get(name)}`).index;
+  const totals = (state) => {
+    const ws = evaluate(mt, state.u, state.uLo, state.driveSample, workspace(mt));
+    return Array.from({ length: grid.nNodes }, (_, g) => ws.amount[id(g, 'X0')] + ws.amount[id(g, 'X-')]);
+  };
+  const was = totals(s.state);
+  for (const V of [-2, -20]) {
+    const a = advance(mt, { ...s.state, time: 0 }, { V: { left: V } }, { t1: 1e-30, step: 1e-30 });
+    assert.ok(a.ok, `${V} V: ${a.reason}`);
+    totals(a.state).forEach((t, g) => near(t, was[g], 1e-13, `${V} V, node ${g}: its trap total`));
+    const geo = (fx.si.epsr * EPS0 * (V - 0.2)) / 4e-6;
+    near(a.state.impulses[0].terminals.left.charge, geo, 1e-12, `${V} V: the geometric impulse`);
+  }
+});
+
 // The long diode (recombination-fixtures' longDiode), its steady current split at the depletion
 // approximation's edges: outside, Shockley's J0(e^{V_j/V_T} − 1) with coth for the contacts five
 // diffusion lengths away, V_j the quasi-levels' split at the junction (the neutral regions' series
