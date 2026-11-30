@@ -39,14 +39,23 @@
 // layerReach(model, u, uLo, Vhat) → each layer's { face, name, side, debye (m), span (d, m), reach }.
 // overflowReason(model, u, uLo, Vhat, plain) → the fold's reason where a Debye–Hückel model is past
 // it at the state, else plain (a driver's own words for an overflow).
-// cautions(model, u, uLo, Vhat) → [{ kind, record, node, x, severity, text, … }], each model's
-// worst node: Debye–Hückel past its range (kind 'debye-huckel': lnGamma, kappaA, ionic
-// (mol/m³); severity max(|ln γ|, κa)). The drivers return them as warnings (solve,
+// And under Boltzmann (ideal) statistics, electrons or holes (species named e- and h+, data.js's, as
+// 1.x's stateWarnings) dense enough to be degenerate: c/c_ref above DEGENERATE = 1/4, c_ref the band's
+// effective density of states at the node. There Boltzmann's c at a level is 8.5% above Fermi–Dirac's
+// (e^ζ/𝓕_{1/2}(ζ) = 1.0846 at e^ζ = 1/4, mpmath), and at a c its level is 0.088 V_T (2.3 mV at 300 K)
+// off (𝓕_{1/2}⁻¹(1/4) − ln(1/4)); at 1 (1.x's bar) 31% and 9.0 mV, at 5 a junction's V_bi is 42.9 mV
+// off. A quarter keeps the silent error under a tenth of V_T and of c. Other species are left alone:
+// an ideal solution at c_ref is a modelling choice, not a band filling.
+// cautions(model, u, uLo, Vhat) → [{ kind, record, node, x, severity, text, … }], each model's or
+// region's worst node: Debye–Hückel past its range (kind 'debye-huckel': lnGamma, kappaA, ionic
+// (mol/m³); severity max(|ln γ|, κa)), and ideal electrons or holes past DEGENERATE (kind
+// 'degenerate': species, ratio c/c_ref = severity). The drivers return them as warnings (solve,
 // advance at its state, branch the worst over its points) and solution() as warnings: never a refusal.
 import { affine } from './assemble.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { FARADAY, EPS0 } from './constants.js';
 import { dhMargin, dhState, KIND } from './statistics.js';
+import { fermiHalf } from './fermi.js';
 
 // the worst of each kind and record over several states' cautions (branch's points)
 export function worstCautions(lists) {
@@ -180,8 +189,32 @@ export function overflowReason(model, u, uLo, Vhat, plain) {
   return (dhStores(model).length && dhFold(model, u, uLo, Vhat)) || plain;
 }
 
+export const DEGENERATE = 0.25;
+const carrierCache = new WeakMap();
+function idealCarriers(model) {
+  if (!carrierCache.has(model)) {
+    const { species } = model.spec;
+    carrierCache.set(model, model.layout.stores.filter((st) => st.law.name === 'ideal' && st.of === 'species' && st.species >= 0 && (species[st.species].name === 'e-' || species[st.species].name === 'h+')));
+  }
+  return carrierCache.get(model);
+}
+
 export function cautions(model, u, uLo, Vhat) {
   const out = [], acc = new Float64Array(2), worst = new Map(); // record → its worst node's
+  const { grid, regions, species } = model.spec, deg = new Map();
+  for (const st of idealCarriers(model)) {
+    const ratio = Math.exp(affine(st.inputs[0], u, uLo, Vhat, acc)); // (an ideal store: c/c_ref = e^ζ)
+    if (!(ratio > DEGENERATE)) continue;
+    const key = `${grid.nodeRegion[st.box]}:${st.species}`, prev = deg.get(key);
+    if (!prev || ratio > prev.ratio) deg.set(key, { st, ratio });
+  }
+  for (const { st, ratio } of deg.values()) {
+    const g = st.box, reg = regions[grid.nodeRegion[g]], name = species[st.species].name;
+    out.push({
+      kind: 'degenerate', record: st.record, node: g, x: grid.x[g], species: name, ratio, severity: ratio,
+      text: `${reg.name}: ${name} reaches ${ratio.toPrecision(3)} of its cRef (the band's effective density of states) at x = ${grid.x[g].toExponential(4)} m under Boltzmann statistics, past ${DEGENERATE}, where they no longer hold (at that level Boltzmann's concentration is ${(ratio / fermiHalf(Math.log(ratio))).toPrecision(3)} times Fermi–Dirac's): give the material Fermi–Dirac statistics for its ${name}, or ask whether this state is physical`,
+    });
+  }
   for (const d of dhStores(model)) {
     const at = dhState(d.M, dhZeta(d, u, uLo, Vhat, acc));
     if (!Number.isFinite(at.kappa)) continue; // (past the fold: admissible's)

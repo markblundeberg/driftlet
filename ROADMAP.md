@@ -825,8 +825,7 @@ one when this list is worth it.
   data), 1.x's insertion pair (2.0's host holds neutral Li⁰ instead), and phase separation
   (Cahn–Hilliard: a non-convex Redlich–Kister is refused). Also not yet: Debye–Hückel's
   warnings beyond its range (|ln γ| or κa past 1, warned of since 30 Nov): an ion left out of κ's
-  sum, a model on ε > 0, a reference-less bath's voltage; a degeneracy warning under Boltzmann; and
-  statistics in a face's diffuse layer (an analytic layer
+  sum, a model on ε > 0, a reference-less bath's voltage; and statistics in a face's diffuse layer (an analytic layer
   beside ions under a model is refused at compile by name: Gouy–Chapman's isotherm is of ideal ions,
   and its charge would generalise as q² = 2εRT·ΔP over the model's pressure, but its excesses Γ_i
   have no closed form).

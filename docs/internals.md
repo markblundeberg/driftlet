@@ -397,7 +397,10 @@ driver whose step crossed it names it where it said "overflows". Short of the fo
 past where it means anything: it is first order (linearised Poisson–Boltzmann, the cloud outside a),
 so a state with some ion's |ln γ| > 1 or κa > 1 comes back with a warning (solve's, branch's,
 advance's and solution()'s `warnings`; a z:z salt's fold has |ln γ| = 2(1 + κa), so the warning
-always comes first). That bounds meaning, not accuracy (1:1 at a = 4 Å in water: κa = 1 at 0.58 M). adsorption.js's Frumkin coverage (a host's lattice too) is the regular solution, one solver.
+always comes first). That bounds meaning, not accuracy (1:1 at a = 4 Å in water: κa = 1 at 0.58 M).
+Under ideal statistics an e⁻ or h⁺ past a quarter of its c_ref is warned of the same way: there
+Boltzmann's c at a level is 8.5% above Fermi–Dirac's, and at 5 N_c a junction's V_bi is 42.9 mV
+off. adsorption.js's Frumkin coverage (a host's lattice too) is the regular solution, one solver.
 A face's analytic diffuse layer is Gouy–Chapman's isotherm, of ideal ions, so beside ions under a
 model it is refused at compile by name (definition.js layerIsIdeal); a layer resolved in cells
 (ε > 0) takes the model like any node. A material that is strictly neutral and holds only neutral species is φ-free: it has no φ̂, its

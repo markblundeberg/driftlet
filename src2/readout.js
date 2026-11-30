@@ -55,8 +55,9 @@
 // and zero charge, falling as a charge draws ions in). The Donnan pore is de Levie's line while
 // β ≪ 1 and leaves it as β nears 1 (high a, low salt).
 // warnings, what the model solves but can't describe at the state (conditions.js cautions), each model's
-// worst node: { kind: 'debye-huckel', record, node, x, lnGamma, kappaA, ionic (mol/m³), severity, text }
-// past |ln γ| ≤ 1 or κa ≤ 1. Indicators: nothing refuses.
+// or region's worst node: { kind: 'debye-huckel', record, node, x, lnGamma, kappaA, ionic (mol/m³),
+// severity, text } past |ln γ| ≤ 1 or κa ≤ 1; { kind: 'degenerate', record, node, x, species, ratio
+// (c/c_ref), severity, text } for ideal e⁻ or h⁺ past a quarter of c_ref. Indicators: nothing refuses.
 import { FARADAY, EPS0 } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';

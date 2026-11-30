@@ -252,3 +252,22 @@ test('Debye–Hückel\'s range and fold: a state past |ln γ| ≤ 1 or κa ≤ 1
   assert.ok(!av.ok && fold1.test(av.reason), `advance: ${av.reason}`);
 });
 
+test('ideal electrons or holes past a quarter of their band\'s density of states come back with a warning (Boltzmann\'s c at a level 8.5% above Fermi–Dirac\'s there), the worst node of each region; below it, or under Fermi–Dirac, none', () => {
+  // (2.0/review-stats finding 6; 1.x's stateWarnings at c > c_ref)
+  const si = semiconductor('Si', { T: 300 }), Nc = si.materials.Si.species['e-'].cRef;
+  const hold = { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' };
+  const slab = (ratio, fd = false) => {
+    const mats = structuredClone(si.materials);
+    if (fd) mats.Si.statistics = [{ type: 'fermi-dirac', species: ['e-', 'h+'] }];
+    return compile({ T: 300, species: si.species, materials: mats, regions: [{ material: 'Si', length: 2e-7, fixedCharge: F * ratio * Nc }], contacts: { left: hold, right: hold } });
+  };
+  for (const [ratio, fd, want] of [[5, false, 5], [0.3, false, 0.3], [0.2, false, null], [5, true, null]]) {
+    const m = slab(ratio, fd), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const w = s.warnings?.filter((x) => x.kind === 'degenerate') ?? [];
+    if (want === null) { assert.equal(w.length, 0, `${ratio} N_c${fd ? ' FD' : ''}: ${JSON.stringify(w)}`); continue; }
+    assert.ok(w.length === 1 && w[0].species === 'e-' && Math.abs(w[0].ratio / want - 1) < 1e-6, `${ratio} N_c: ${JSON.stringify(w)}`);
+    assert.deepEqual(solution(m, s.state).warnings.map((x) => x.text), s.warnings.map((x) => x.text), 'solution() says the same');
+  }
+  assert.match(solve(slab(5), null).warnings[0].text, /e- reaches 5\.00 of its cRef .* past 0\.25, .* Boltzmann's concentration is 2\.19 times Fermi–Dirac's/);
+});

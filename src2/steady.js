@@ -914,7 +914,8 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
 }
 
 /** A steady state at the controls: from `state`, or cold; converged, or a reason. A converged state
- * the model can't describe (Debye–Hückel past its range: conditions.js cautions) also carries warnings, [{ kind, text, … }]. */
+ * the model can't describe (Debye–Hückel past its range, ideal carriers past degeneracy: conditions.js
+ * cautions) also carries warnings, [{ kind, text, … }]. */
 export function solve(model, state, controls = {}, options = {}) {
   const bad = controlsProblem(model, controls);
   if (bad) return { ok: false, reason: bad, diagnostics: {} };
@@ -934,8 +935,8 @@ export function solve(model, state, controls = {}, options = {}) {
   // (a diffuse layer's isotherm, below its mesh condition, is no passive store: conditions.js)
   const why = out.ok && admissible(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {}));
   if (why) return { ok: false, reason: why, diagnostics: out.diagnostics };
-  // (the state solves the model, but the model may not describe it: Debye–Hückel past its range;
-  // said, never refused: conditions.js cautions)
+  // (the state solves the model, but the model may not describe it: Debye–Hückel past its range,
+  // Boltzmann carriers past degeneracy; said, never refused: conditions.js cautions)
   const warnings = out.ok ? cautions(model, out.state.u, out.state.uLo, out.state.driveSample ?? model.driveSample(out.state.controls ?? {})) : [];
   return warnings.length ? { ...out, warnings } : out;
 }
