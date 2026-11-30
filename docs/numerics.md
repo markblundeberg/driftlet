@@ -199,7 +199,14 @@ excess-chemical-potential generalisation of Scharfetter–Gummel: still exactly 
 equilibrium, since the expm1 factor is untouched. It's exact for a single diffusing species on
 a lattice with no field along it (neutral, or where $`\phi`$ is level: its excess is then
 proportional to its grand potential, linear in $`x`$ at steady state) and second order otherwise,
-a lattice species in a field included (one cell across $`\Delta\hat\phi = 1`$ is 5% off). Its Jacobian couples each flux to every species at both nodes through
+a lattice species in a field included (one cell across $`\Delta\hat\phi = 1`$ is 5% off). A
+Fermi–Dirac species' flux is second order too, not exact on any grid as ideal Scharfetter–Gummel
+is: one segment against the exact two-point solution with a linear potential (mpmath's
+$`\mathcal{F}_{1/2}`$, shooting; 2.0/review-stats `sg_exact.py`, rerun against this code) is
+1.0% off at a mean $`\zeta`$ of 0, 2.7% at 5, 2.1% at 10, 1.3% at 20 and 0.7% at 40, with
+$`|\Delta\zeta| = 0.5`$ and a drift of 10 thermal units across it (1e-4 at $`\zeta = -5`$), and
+11% at worst for $`|\Delta\zeta| \le 2`$, $`|\Delta| \le 10`$ ($`\zeta`$ from 4 to 6). Refined, the
+error falls as $`h^2`$ once the drift per cell is small, and about as $`h`$ while it is large. Its Jacobian couples each flux to every species at both nodes through
 $`K`$, which fills the blocks but keeps them tridiagonal.
 
 ## Interfaces: doubled nodes plus a flux node

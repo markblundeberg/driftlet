@@ -213,7 +213,8 @@ console.log(`E_c rises ${(Ec(end) - Ec(0)).toFixed(4)} eV, E_v ${(Ev(end) - Ev(0
 - **Where the values are taken**: $`\mu^\circ`$ and $`c_{\mathrm{ref}}`$ at the nodes, and the
   Scharfetter–Gummel flux along each segment drifts down the whole change in
   $`z\hat\phi + \mu^\circ/RT - \ln c_{\mathrm{ref}}`$ across it. So a level $`\bar\mu`$ still
-  carries exactly nothing, and a linear $`\mu^\circ`$ gives the exact flux on any grid.
+  carries exactly nothing, and a linear $`\mu^\circ`$ gives the exact flux on any grid (under ideal
+  statistics; a Fermi–Dirac species' flux is second order, [numerics](numerics.md#fluxes)).
   $`D`$ and $`\varepsilon_r`$ at each segment's midpoint, where its flux and displacement are:
   second order in the cell, held to a series resistance ($`\Delta c / \int dx/D`$) and a series
   capacitance ($`\varepsilon_0 / \int dx/\varepsilon_r`$) in test/graded.test.js. `sol.D` reads

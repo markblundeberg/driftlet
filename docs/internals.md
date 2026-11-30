@@ -388,7 +388,10 @@ inputs rotated so its own comes first (layout's Maxwell check reads that one). T
 model's stores jointly: symmetric, and positive definite by Cholesky. Transport is Scharfetter–
 Gummel in μ̄: the excess ex = ζ − ln(c/c_ref) enters the drift, so the flux is zero at a level μ̄
 and is −(Dc/RT)∂μ̄/∂x in the continuum (the generalised Einstein relation, D the dilute
-coefficient). A non-convex Redlich–Kister is refused at construction. With μ̄ the unknown, its
+coefficient); on a grid it is second order, not exact as ideal SG is (a Fermi–Dirac segment 1–3%
+off at |Δζ| = 0.5 and a drift of 10, up to 11%: numerics.md). The excess comes from the model in
+the log domain (statistics.js excessOf), so a flux stays finite, and tends to ideal SG's, where c
+underflows. A non-convex Redlich–Kister is refused at construction. With μ̄ the unknown, its
 isotherm has three compositions at one level inside the loop, so no state can sit on the
 unstable branch, and the condition is a property of the parameters. Debye–Hückel's dilute branch
 folds at high ionic strength. A level past the fold has no composition, and the cold start names
