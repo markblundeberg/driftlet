@@ -90,14 +90,14 @@
 // a cross-section (definition.js geometry) totals: mol/s, mol, a channel's rate per area times its scale.
 // Nothing outside this file reads a feature's kind: every pass reads these roles.
 import { FARADAY, EPS0 } from './constants.js';
-import { sg, sgFlow, mixing, linear, massAction, srh, auger, ideal, constant, source, butlerVolmer, hhGate, gated } from './constitutive.js';
+import { sg, sgFlow, mixing, linear, massAction, srh, srhStat, auger, ideal, constant, source, butlerVolmer, hhGate, gated } from './constitutive.js';
 import { crossSection } from './grid.js';
 import { maxwellStefan } from './stefan.js';
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 import { coverageStore, adsorptionRate } from './adsorption.js';
 import { hopRate } from './host.js';
 import { butlerVolmerDrawn } from './draw.js';
-import { statStore, sgStat, KIND } from './statistics.js';
+import { statStore, sgStat, inConcentrations, KIND } from './statistics.js';
 import { gradedAt, profileAt, c0At } from './definition.js';
 
 export const key = {
@@ -540,7 +540,8 @@ function conductorFace(spec, f) {
     const exps = free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
     const affinity = affine(rx.nu.map((t) => [key.eta(nodeOf(t), t.i), -t.nu]));
     const base = { id: `bv${k}@${f}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [key.eta(nodeOf(t), t.i), t.nu]), support: [], scale: Af };
-    if (!d) { channels.push({ ...base, law: butlerVolmer, params: [rx.k0, rx.alpha, ...exps], inputs: [...free.map((t) => activity(key.amount(E, t.i))), affinity] }); return; }
+    // (at the edge node: each participant's concentration, as a bulk reaction's)
+    if (!d) { channels.push({ ...base, ...kinetics(spec, E, gradedAt(elec, regions[metal === 'left' ? f + 1 : f], grid.x[E]), free.map((t) => t.i), butlerVolmer, [rx.k0, rx.alpha, ...exps], [affinity]) }); return; }
     channels.push({
       ...base, law: butlerVolmerDrawn, affinity: { input: free.length, sign: 1 },
       params: [rx.k0, rx.alpha, free.length, ...exps, ...free.map((t) => t.nu), ...free.map((t) => elec.D[t.i]), ...free.map((t) => layerIons.indexOf(t.i)),
@@ -610,35 +611,51 @@ function contact(spec, side) {
   return { id: `contact:${side}`, unknowns, channels, stores, holds, ties: [], ...(terminalRows && { terminalRows }) };
 }
 
+// A rate law's kinetic prefactor at node g, in concentrations: each participant's input an ideal
+// store's borrowed ζ, or under a statistics model the model's ζ there (its store's inputs, in the
+// model's order), and then the law wrapped to read ln(c/c_ref) = ζ − ex (statistics.js
+// inConcentrations). With every participant ideal, the base law as it is. rest: the inputs after the
+// participants' (the affinity last); excess: the base reads each participant's ex too (srhStat).
+function kinetics(spec, g, mat, participants, base, params, rest, excess = false) {
+  const inputs = [], shape = [], blocks = [];
+  for (const i of participants) {
+    const k = mat.modelOf?.[i] ?? -1;
+    if (k < 0) { inputs.push(activity(key.amount(g, i))); shape.push(0); continue; }
+    const md = mat.models[k], M = modelAt(md, mat);
+    inputs.push(...md.species.map((j) => zetaAt(spec, g, j, mat)));
+    shape.push(M.length); blocks.push(mat.slotOf[i], ...M);
+  }
+  if (!blocks.length) return { law: base, params, inputs: [...inputs, ...rest] };
+  return { law: inConcentrations(base, params.length, participants.length + rest.length, shape, excess), params: [...params, ...blocks], inputs: [...inputs, ...rest] };
+}
+const modelled = (mat, ...ids) => ids.some((i) => (mat.modelOf?.[i] ?? -1) >= 0);
+
 // A bulk reaction, at every node of every region whose material it runs in: mass action, its
-// forward rate borrowing the reactants' activities from their stores; or SRH or Auger on a
-// negative and a positive carrier, borrowing both carriers' activities.
+// forward rate reading the reactants' concentrations; or SRH or Auger on a negative and a positive
+// carrier, reading both carriers' (kinetics, above: an ideal store's activity is its c/c_ref). The
+// affinity is −Σν·η whatever the statistics. A graded region's c_ref and μ° are the node's.
 function reaction(spec, k, r) {
   const { grid, regions, materials, reactions } = spec;
-  const rx = reactions[k], m = regions[r].material, mat = materials[m];
+  const rx = reactions[k], m = regions[r].material, base = materials[m];
   const channels = [];
   const reactants = rx.nu.filter((p) => p.nu < 0);
   for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
-    const vol = grid.vol[g];
+    const vol = grid.vol[g], mat = gradedAt(base, regions[r], grid.x[g]);
     if (!(vol > 0)) continue;
     const a = affine(rx.nu.map(({ i, nu }) => [key.eta(g, i), -nu]));
     const nu = rx.nu.map(({ i, nu }) => [key.eta(g, i), nu]);
-    let law, params, inputs;
+    let built;
     if (rx.law === 'massAction') {
       let pre = rx.kf[m] * vol;
       for (const { i, nu: v } of reactants) for (let q = 0; q < -v; q++) pre *= mat.cRef[i];
-      law = massAction; params = [pre, ...reactants.map(({ nu: v }) => -v)];
-      inputs = [...reactants.map(({ i }) => activity(key.amount(g, i))), a];
+      built = kinetics(spec, g, mat, reactants.map(({ i }) => i), massAction, [pre, ...reactants.map(({ nu: v }) => -v)], [a]);
     } else {
       const { n, p } = rx.carriers, P = rx.params[m];
-      inputs = [activity(key.amount(g, n)), activity(key.amount(g, p)), a];
-      if (rx.law === 'srh') {
-        law = srh; params = [vol, mat.cRef[n], mat.cRef[p], P.tauP, P.tauN, P.tauP * P.n1 + P.tauN * P.p1];
-      } else {
-        law = auger; params = [vol, mat.cRef[n], mat.cRef[p], P.Cn, P.Cp];
-      }
+      if (rx.law === 'auger') built = kinetics(spec, g, mat, [n, p], auger, [vol, mat.cRef[n], mat.cRef[p], P.Cn, P.Cp], [a]);
+      else if (!modelled(mat, n, p)) built = kinetics(spec, g, mat, [n, p], srh, [vol, mat.cRef[n], mat.cRef[p], P.tauP, P.tauN, P.tauP * P.n1 + P.tauN * P.p1], [a]);
+      else built = kinetics(spec, g, mat, [n, p], srhStat, [vol, mat.cRef[n], mat.cRef[p], P.tauP, P.tauN, P.tauP * P.n1, P.tauN * P.p1], [a], true);
     }
-    channels.push({ id: `rx${k}@${g}`, carries: 'species', secondLaw: 'dissipative', nu, support: [[g, vol]], law, params, inputs });
+    channels.push({ id: `rx${k}@${g}`, carries: 'species', secondLaw: 'dissipative', nu, support: [[g, vol]], ...built });
   }
   return { id: `reaction:${k}@${r}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
 }
@@ -675,10 +692,10 @@ function port(spec, k) {
       // (the node's participants that store: a conductor's carrier, a host's, has activity 1)
       const free = rx.nu.filter((t) => t.at === 'node' && spec.materials[spec.regions[p.region].material].conductor?.species !== t.i);
       const exps = free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
+      const reg = spec.regions[p.region], mat = gradedAt(spec.materials[reg.material], reg, spec.grid.x[g]);
       channels.push({
         id: `pbv${q}@${name}:${g}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [keyOf(t), t.nu]), support: [[g, w]],
-        law: butlerVolmer, params: [rx.k0 * A, rx.alpha, ...exps],
-        inputs: [...free.map((t) => activity(key.amount(g, t.i))), affine(rx.nu.map((t) => [keyOf(t), -t.nu]))],
+        ...kinetics(spec, g, mat, free.map((t) => t.i), butlerVolmer, [rx.k0 * A, rx.alpha, ...exps], [affine(rx.nu.map((t) => [keyOf(t), -t.nu]))]),
       });
     });
   }

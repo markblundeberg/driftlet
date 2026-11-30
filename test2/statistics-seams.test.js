@@ -38,6 +38,80 @@ function ratesAt(m, zeta, mu0 = m.spec.materials[0].mu0) {
   return (id) => ws.rate[L.channels.find((ch) => ch.id === id).index];
 }
 
+test('bulk recombination under Fermi–Dirac reads concentrations: radiative, Auger and SRH at 5 and 20 N_c against mpmath (fixtures/kinetics_fd.py), at a = ±0.1 V/V_T; a shared lattice\'s mass action and a graded region\'s likewise', () => {
+  const T = 300, RT = GAS_CONSTANT * T, Nc = 47.49, Nv = 51.48, Eg = 1.1242, k = 1e7, Cn = 1e-7, Cp = 3.6e-8, tauN = 1e-6, tauP = 3e-6;
+  const hold = { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' };
+  const vol = (m, g) => m.layout.stores.find((st) => st.id === `amount@${g}:0`).measure;
+  const device = (rx, fd = true) => compile({
+    T, species: [{ name: 'e-', z: -1, cRef: Nc }, { name: 'h+', z: 1, cRef: Nv }],
+    materials: { Si: { epsr: 11.7, species: { 'e-': { D: 1e-2, mu0: 0 }, 'h+': { D: 1e-3, mu0: Eg * F } }, ...(fd && { statistics: [{ type: 'fermi-dirac', species: ['e-', 'h+'] }] }) } },
+    regions: [{ material: 'Si', length: 1e-7, fixedCharge: F * 5 * Nc, grid: { hmin: 1e-8, hmax: 1e-8 } }],
+    contacts: { left: hold, right: hold }, bulkReactions: [{ equation: 'e- + h+ = 0', ...rx }],
+  });
+  const laws = {
+    radiative: { kf: { Si: k } }, auger: { auger: { Si: { Cn, Cp } } },
+    srh: { srh: { Si: { tauN, tauP } } }, srhN1: { srh: { Si: { tauN, tauP, n1: 10 * Nc } } },
+  };
+  let rows = 0;
+  for (const r of fixture('kinetics_fd.ndjson').filter((r) => !r.lattice)) {
+    assert.ok(Math.abs(r.zn + r.zp + (Eg * F) / RT - (r.split * F) / RT) < 1e-9, 'the fixture\'s affinity');
+    for (const [law, rx] of Object.entries(laws)) {
+      const m = device(rx), rate = ratesAt(m, [r.zn, r.zp]), g = 4;
+      const got = rate(`rx0@${g}`) / vol(m, g);
+      assert.ok(Math.abs(got / r[law] - 1) < 1e-10, `${law} at ${r.ratio} N_c, ${r.split} V: ${got} against mpmath's ${r[law]} (${(got / r[law]).toPrecision(6)}×)`);
+      rows++;
+    }
+  }
+  assert.equal(rows, 16);
+  // a shared lattice, A + B → C (refused before: a borrowed activity needs a store of one input)
+  const lat = compile({
+    T, species: ['A', 'B', 'C'].map((name) => ({ name, z: 0 })),
+    materials: { w: { epsr: 0, species: { A: { D: 1e-9, mu0: 0, cRef: 1000 }, B: { D: 1e-9, mu0: 0, cRef: 500 }, C: { D: 1e-9, mu0: 0, cRef: 800 } },
+      statistics: [{ type: 'lattice', species: ['A', 'B', 'C'], cMax: 3000 }] } },
+    regions: [{ material: 'w', length: 1e-6, c0: { A: 100, B: 100, C: 100 }, grid: { hmin: 1e-7, hmax: 1e-7 } }],
+    contacts: { left: {}, right: {} }, bulkReactions: [{ equation: 'A + B = C', kf: { w: k } }],
+  });
+  for (const r of fixture('kinetics_fd.ndjson').filter((r) => r.lattice)) {
+    const got = ratesAt(lat, [r.zA, r.zB, r.zC])('rx0@3') / vol(lat, 3);
+    assert.ok(Math.abs(got / r.rate - 1) < 1e-12, `lattice at ζ ${r.zA}, ${r.zB}, ${r.zC}: ${got} against ${r.rate}`);
+  }
+  none(P.derivatives(lat), 'the lattice\'s reaction: derivatives');
+  none(P.secondLaw(lat), 'the lattice\'s reaction: second law');
+  // a graded region's reaction reads the node's c_ref, as its store does: A → B at k c_A (1 − e^{−a}),
+  // c_A = c_ref,A(x)·e^{ζ_A} with c_ref,A from 1000 to 4000 mol/m³ across the region
+  const gr = compile({
+    T, species: [{ name: 'A', z: 0, cRef: 1000 }, { name: 'B', z: 0, cRef: 1000 }],
+    materials: { w: { epsr: 0, species: { A: { D: 1e-9, mu0: 0 }, B: { D: 1e-9, mu0: 0 } } } },
+    regions: [{ material: 'w', length: 1e-6, c0: { A: 100, B: 100 }, grade: { A: { cRef: { x: [0, 1e-6], values: [1000, 4000] } } }, grid: { hmin: 1e-7, hmax: 1e-7 } }],
+    contacts: { left: {}, right: {} }, bulkReactions: [{ equation: 'A = B', kf: { w: k } }],
+  });
+  for (const g of [2, 7]) {
+    const x = gr.spec.grid.x[g], cA = (1000 + 3000 * x / 1e-6) * Math.exp(-0.3), got = ratesAt(gr, [-0.3, -1.1])(`rx0@${g}`) / vol(gr, g);
+    assert.ok(Math.abs(got / (k * cA * -Math.expm1(-0.8)) - 1) < 1e-12, `graded, node ${g}: ${got} against ${k * cA * -Math.expm1(-0.8)}`);
+  }
+  // the Boltzmann twin: the old laws, n = N_c e^ζ (a check that could disagree, and here doesn't)
+  const r = fixture('kinetics_fd.ndjson')[0], m = device(laws.auger, false), got = ratesAt(m, [r.zn, r.zp])('rx0@4') / vol(m, 4);
+  const n = Nc * Math.exp(r.zn), p = Nv * Math.exp(r.zp);
+  assert.ok(Math.abs(got / ((Cn * n + Cp * p) * n * p * -Math.expm1(-(r.split * F) / RT)) - 1) < 1e-10, 'Boltzmann\'s Auger in N_c e^ζ');
+});
+
+test('Butler–Volmer at a resolved face and at a port reads concentrations: under a shared lattice of Fe³⁺ and Fe²⁺, its rate over the ideal twin\'s at one state is 1/(1 + w₃ + w₂), the exponents (1 − α) + α summing to 1', () => {
+  const lattice = (d) => { d.materials.water.statistics = [{ type: 'lattice', species: ['Fe3+', 'Fe2+'], cMax: 100 }]; return d; };
+  const zeta = [0.4, -0.7, -2.1, -1.6, 0]; // Fe³⁺, Fe²⁺, Na⁺, Cl⁻ (thinCell's order), e⁻
+  const w = (1000 / 100) * Math.exp(zeta[0]) + (1000 / 100) * Math.exp(zeta[1]);
+  const ideal = compile(thinCell(0)), lat = compile(lattice(thinCell(0)));
+  const r0 = ratesAt(ideal, zeta, [0, 0, 0, 0, 0])('bv0@0'), r1 = ratesAt(lat, zeta, [0, 0, 0, 0, 0])('bv0@0');
+  assert.ok(r0 !== 0 && Math.abs(r1 / r0 - 1 / (1 + w)) < 1e-13, `the face: ${r1 / r0} against ${1 / (1 + w)}`);
+  // a port (its Fe³⁺/Fe²⁺ through the pore's window), the same ratio at a window node
+  const cell = { from: 1.3e-6, to: 8.7e-6, grid: { hmin: 5e-8, hmax: 5e-8 }, extra: [['Fe3+', 3, 10], ['Fe2+', 2, 4]], terminal: 'e-', reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-6, alpha: 0.4 }] };
+  const pz = [-2.1, -1.6, 0.4, -0.7, 0]; // Na⁺, Cl⁻, Fe³⁺, Fe²⁺ (the pore's order), e⁻
+  const p0 = compile(pore(cell)), p1 = compile(lattice(pore(cell))), id = p0.layout.channels.find((c) => c.id.startsWith('pbv0@electrode:')).id;
+  const q0 = ratesAt(p0, pz)(id), q1 = ratesAt(p1, pz)(id);
+  assert.ok(q0 !== 0 && Math.abs(q1 / q0 - 1 / (1 + w)) < 1e-13, `the port: ${q1 / q0} against ${1 / (1 + w)}`);
+  none(P.derivatives(lat), 'the face under a lattice: derivatives');
+  none(P.secondLaw(lat), 'the face under a lattice: second law');
+});
+
 test('sgStat in the far tail: every model\'s flux and slopes finite where c underflows (ζ < −745), and equal to ideal SG\'s there; the excess ζ − ln(c/c_ref) from the model in the log domain, against the direct route where that is exact, and its slope against a difference', () => {
   // (2.0/review-stats finding 7: ex = ζ − ln(c/c_ref) was +∞ − ∞ once c underflowed, NaN flux)
   const models = {

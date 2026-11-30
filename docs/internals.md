@@ -200,8 +200,16 @@ different axon, silently (the HH axon's Hopf is 9.9% high at a resolution of 44,
 Bulk reactions take 1.x's recombination laws on `'e- + h+ = 0'`, per material: `srh: { tauN, tauP,
 n1 }` and `auger: { Cn, Cp }` (constitutive.js's `srh` and `auger`, inputs ζ_n, ζ_p and the
 affinity), and mass action of any stoichiometry among the species, radiative recombination among
-them. Under ideal statistics, src2's only ones, SRH's n₁ defaults to n_i from the material's own μ°
-and cRef, and p₁ = n_i²/n₁. At a negative affinity each law is written from its backward rate,
+them. SRH's n₁ defaults to n_i from the material's own μ° and cRef (ideal statistics' n_i), and
+p₁ = n_i²/n₁. Under a statistics model each law's prefactor reads concentrations: its
+participants' inputs are the model's ζ at the node, read as ln(c/c_ref) = ζ − ex
+(statistics.js `inConcentrations`, the excess from the model in the log domain), while the
+affinity stays −Σν·η; SRH then scales each emission term by its carrier's γ = e^{−ex} (constitutive.js
+`srhStat`, 1.x's n₁ = γ_n n₁₀), and Butler–Volmer at a resolved face or a port reads its
+participants the same way. A model of several species (a shared lattice, Debye–Hückel) is no
+longer refused there. The choice and its alternative (generalised Planck, activities in the
+prefactor) are in [device](device.md#bulk-reactions); test2/statistics-seams.test.js holds the rates
+at 5 and 20 N_c against mpmath's 𝓕_{1/2}. A graded region's reactions read the node's c_ref. At a negative affinity each law is written from its backward rate,
 n p e^{−a}·expm1(a), and at a positive one from its forward rate: the forward rate alone would go
 denormal against an overflowing e^{−a} well before −700 RT. Explicit traps (two immobile states, D = 0, filled and emptied by two
 mass-action reactions) need nothing more. Each node keeps its own trap total, a closed compartment

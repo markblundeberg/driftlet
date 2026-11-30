@@ -349,3 +349,57 @@ export const sgStat = Object.freeze({
   },
 });
 
+// Kinetics in concentrations (inConcentrations): a rate law whose first G inputs are its
+// participants' ζ in its kinetic prefactor (massAction, srh, auger, butlerVolmer: each forms
+// c_ref·e^{x}), and whose affinity input is its last. Under a model, x = ln(c/c_ref) = ζ − ex: the
+// prefactor is a rate of encounters, so it reads concentrations; the affinity stays −Σν·η, so the
+// (1 − e^{−a}) factor, detailed balance and the second-law kind are the base law's. (1.x's choice,
+// src/regions.js, and the textbooks'; the alternative, generalised Planck's e^{Δμ/kT} at fixed
+// absorptivity, is the activity form, docs/device.md.) inConcentrations(base, nb, nIn, shape,
+// excess): base's nb params and nIn inputs; shape[k] for each of its first G inputs: 0 for one passed
+// through (an ideal participant's ζ), or the length of its model's block, whose m ζ inputs (in the
+// model's order) stand in its place; p = [the base's nb params…, then per model participant: a (its
+// slot), M…]. excess: the base takes each participant's ex after its own inputs (srhStat's emission
+// terms). Memoised by shape. Its dual is first order, from the analytic gradient (as the stores').
+const kineticLaws = new Map();
+export function inConcentrations(base, nb, nIn, shape, excess = false) {
+  const id = `${base.name}/${nb}/${nIn}/${shape.join(',')}/${excess}`;
+  if (kineticLaws.has(id)) return kineticLaws.get(id);
+  const G = shape.length, nb2 = excess ? nIn + G : nIn;
+  const xb = new Float64Array(nb2), sb = new Float64Array(nb2), ex = new Float64Array(G), z = new Float64Array(MAX);
+  const dex = shape.map(() => new Float64Array(MAX)), own = new Int32Array(G), width = new Int32Array(G), grad = new Float64Array(G * MAX + nIn);
+  const law = Object.freeze({
+    name: `concentrations-${base.name}`, arity: -1, scratch: 0, affinity: Object.freeze({ input: -1, sign: base.affinity.sign }),
+    value(p, x, slope) {
+      let xi = 0, po = nb;
+      for (let k = 0; k < G; k++) {
+        if (shape[k] === 0) { xb[k] = x[xi]; ex[k] = 0; width[k] = 1; xi++; continue; }
+        const a = p[po], M = block(p, po + 1), m = M[1];
+        for (let b = 0; b < m; b++) z[b] = x[xi + b];
+        ex[k] = excessOf(M, a, z, dex[k]);
+        xb[k] = z[a] - ex[k]; own[k] = a; width[k] = m;
+        xi += m; po += 1 + shape[k];
+      }
+      for (let k = G; k < nIn; k++) xb[k] = x[xi + k - G];
+      if (excess) for (let k = 0; k < G; k++) xb[nIn + k] = ex[k];
+      const r = base.value(p, xb, sb);
+      xi = 0;
+      for (let k = 0; k < G; k++) {
+        if (shape[k] === 0) { slope[xi++] = sb[k]; continue; }
+        const d = dex[k], se = excess ? sb[nIn + k] : 0;
+        for (let b = 0; b < width[k]; b++) slope[xi + b] = sb[k] * ((b === own[k] ? 1 : 0) - d[b]) + se * d[b];
+        xi += width[k];
+      }
+      for (let k = G; k < nIn; k++) slope[xi + k - G] = sb[k];
+      return r;
+    },
+    dual(p, X, out) {
+      const n = X.length, x = new Float64Array(n);
+      for (let k = 0; k < n; k++) x[k] = X[k][0];
+      const v = law.value(p, x, grad);
+      return firstOrder(v, grad, X, out, n);
+    },
+  });
+  kineticLaws.set(id, law);
+  return law;
+}

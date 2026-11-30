@@ -24,7 +24,8 @@
 // series resistance R (Ω·m²), at most one by a current; bulk reactions among the species:
 // reversible mass action of any stoichiometry (kf per material; radiative recombination is
 // 'e- + h+ = 0' so), or on 'e- + h+ = 0' SRH (srh: { tauN, tauP, n1 }, n1 by default n_i) or
-// Auger (auger: { Cn, Cp }) per material, each 1.x's under ideal statistics; a cross-section
+// Auger (auger: { Cn, Cp }) per material, each 1.x's (under a statistics model, the prefactor in
+// concentrations, features.js kinetics); a cross-section
 // (geometry: 1.x's spelling, spherical or cylindrical shells about r0, or { area: { x, values } }; A = 0
 // only at an end, where a contact connects nothing), a region's flow (velocity, m/s toward +x, planar
 // only) and eddy mixing (mixing, D_mix), under ideal statistics; and light (lightOf, below). A region's
@@ -1107,7 +1108,7 @@ export function normalize(def) {
 
   // --- bulk reactions: reversible mass action, any stoichiometry among the species (kf per
   // material), or on 'e- + h+ = 0' SRH (srh: { tauN, tauP, n1 } per material) or Auger
-  // (auger: { Cn, Cp }): 1.x's, under ideal statistics
+  // (auger: { Cn, Cp }): 1.x's, their prefactors in concentrations under any statistics
   need(def.bulkReactions === undefined || Array.isArray(def.bulkReactions), 'bulkReactions must be an array');
   const reactions = (def.bulkReactions ?? []).map((rdef, k) => {
     const path = `bulkReactions[${k}]`;

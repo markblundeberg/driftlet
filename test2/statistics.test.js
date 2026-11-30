@@ -265,8 +265,11 @@ test('Debye–Hückel in a concentration cell: 100 | 10 mM NaCl between Cl⁻-re
 
 test('a degenerate n⁺p silicon diode (N_D = 5 N_c, Fermi–Dirac for both carriers): its current from 0.1 to 0.3 V against an independent BVP (fixtures/diode_fd.py, scipy\'s collocation), and under Boltzmann statistics another current', () => {
   // (the BVP's doping, N(x) = (N_D − N_A)/2 − (N_D + N_A)/2·tanh((x − 0.2 µm)/1 nm), given here as a
-  // fixed-charge profile; silicon at 300 K from src2/data.js; mass action k = 1e7 m³/(mol·s) in
-  // activities; ohmic contacts. Both routes converge well below their difference: driftlet's current
+  // fixed-charge profile; silicon at 300 K from src2/data.js; mass action k = 1e7 m³/(mol·s), its
+  // prefactor k·n·p in concentrations and its affinity from the levels (as the kinetics are; until 30
+  // Nov the fixture and driftlet both had k·N_cN_v·e^{ζ_n+ζ_p}, activities; the change moves the
+  // BVP's current by −2.1e-5, below this test's offset, so statistics-seams.test.js's rates are what
+  // see it); ohmic contacts. Both routes converge well below their difference: driftlet's current
   // moves < 1e-8 between grids (hmin 1e-11 to 4e-11, hmax 5 to 20 nm), the BVP's < 1e-11 between
   // its tolerances 1e-6 and 1e-7. They differ by a steady 2.4e-5 to 4.7e-5, the same with N_D = 1e18
   // cm⁻³ (not degenerate), with k a hundredth, and with the junction half as wide (both currents then

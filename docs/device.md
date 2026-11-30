@@ -725,11 +725,24 @@ A on a lattice of $`c_{\max} = c_{\mathrm{ref}}`$ and equal $`\mu^\circ`$, $`k_b
 names to forward rate constants (units making r mol/(m³·s)), and the reaction runs only in
 those materials.
 
+That split is a choice of kinetics, the textbooks' (Sze; Selberherr) and the one SRH, Auger and
+radiative coefficients are measured against: the prefactor is a rate of encounters, so it counts
+concentrations, and the affinity carries the thermodynamics, so detailed balance holds under any
+statistics. The other choice puts activities in the prefactor: generalised Planck emission (Würfel)
+makes the radiative rate $`\propto e^{\Delta\mu/kT}`$ at fixed absorptivity, which is the activity
+form, and it books a degenerate emitter's radiative rate $`1/\gamma_n`$ times higher (5.3 times at
+$`n = 5 N_c`$) and its Auger rate $`1/\gamma_n^2`$ times (28 times). Neither is exact under degeneracy:
+band filling lowers the absorptivity that generalised Planck holds fixed, and for a direct gap
+the transitions conserve k, which neither form follows. Explicit kinetics in activities are a
+reaction you write out with the activities you mean.
+
 **SRH (trap-assisted) recombination** replaces `kf` with `srh`, a map from material names to
 `{ tauN, tauP, n1 }`, on a reaction consuming one negative and one positive species and making
 none, with no fixed participants (`'e- + h+ = 0'`):
 $`r = n p (1 - e^{-A/RT}) / (\tau_p (n + n_1) + \tau_n (p + p_1))`$, with lifetimes in s and $`n_1`$ as
-for [interface SRH](#interfaces) (default the intrinsic level). It's what explicit trap species reduce to when
+for [interface SRH](#interfaces) (default the intrinsic level; under Fermi–Dirac statistics each
+carrier's emission term scales by its own $`\gamma`$, $`n_1 \to \gamma_n n_1`$ and $`p_1 \to \gamma_p p_1`$,
+as at an interface). It's what explicit trap species reduce to when
 the traps are few and fast, without them. Where their charge matters, write them out: two
 immobile species (D = 0) for the trap's charge states, filled and emptied by
 `'e- + X0 = X-'` and `'X- + h+ = X0'` (acceptor-like) at rates $`k_n = 1/(\tau_n N_t)`$ and
