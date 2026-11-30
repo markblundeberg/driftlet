@@ -39,12 +39,15 @@ export const ODE = {
 const REF126 = { g20: 9.730260007040386, g2: 9.371256075112207, g02: 8.877165325687033, g005: 8.85343852404377 };
 
 // The Hopf by stability: its leading pair's Re λ at fixed held currents, zero by regula falsi
-// (Illinois) from a bracket, each point a fresh certified steady state.
+// (Illinois) from a bracket, each point a fresh certified steady state and a resolved mode list
+// (st.ok: an unresolved list may lack the pair, or hold a stand-in for it).
 export function hopfByStability(grid, opts = {}, [a0, b0] = [0.085, 0.1]) {
   const lead = (I) => {
     const m = compile(H.axon({ I, grid, ...opts })), s = solve(m, null);
     assert.ok(s.ok, s.reason);
-    const q = stability(m, s.state, { modes: 2 }).modes.find((p) => Math.abs(p.lambda.im) > 1);
+    const st = stability(m, s.state, { modes: 2 });
+    assert.ok(st.ok, `stability at ${I}: ${st.reason}`);
+    const q = st.modes.find((p) => Math.abs(p.lambda.im) > 1);
     assert.ok(q, `no pair at ${I}`);
     return { re: q.lambda.re, im: Math.abs(q.lambda.im), error: q.error };
   };
@@ -134,6 +137,25 @@ test('the Hopf converges on the ODE\'s as the grid resolves the diffuse layers (
   assert.ok(Math.abs(seq[3] - seq[2]) < Math.abs(seq[2] - seq[1]) / 10, `converging: ${seq}`);
   assert.ok(Math.abs(I.g20 / 9.738394 - 1) < 2e-3, `unresolved, the gates read about the bulk-to-bulk voltage: ${I.g20}`);
   near(I.g005, ode, 1e-3, 'resolved, the ODE\'s device limit');
+});
+
+test('on a fine uniform grid (1002 nodes of 0.04 nm) stability keeps the Hopf pair, and its crossing is that grid\'s', () => {
+  // The cold review's diag.log: here, with 4 modes or 2, stability dropped the pair (Re ≈ −0.073 at
+  // 0.885 A/m²), refusing the list as an unsplit cluster: near the pole its refinement's solves lost
+  // 12–14 digits and ended their budget at a forward estimate of 2.6e-11 against 1e-11. Its crossing
+  // on this grid, by the voltage-held Y's zero on uniform grids (the review's uniform-L20nm.ndjson:
+  // errors 3.680e-3, 9.24e-4, 2.31e-4, 5.8e-5 at h = 0.08, 0.04, 0.02, 0.01 nm from the limit
+  // 8.8528231), is 8.8537471 µA/cm².
+  const grid = { hmin: 4e-11, hmax: 4e-11 }, opts = { L: 2e-8 };
+  const m = compile(H.axon({ I: 0.0885, grid, ...opts })), s = solve(m, null);
+  assert.equal(m.spec.grid.nNodes, 1002);
+  for (const modes of [4, 2]) {
+    const st = stability(m, s.state, { modes });
+    assert.ok(st.ok, `${modes} modes: ${st.reason}`);
+    assert.ok(st.modes.some((q) => Math.abs(q.lambda.im - 573.546) < 0.01), `${modes} modes: ${JSON.stringify(st.modes.map((q) => q.lambda))}`);
+  }
+  const h = hopfByStability(grid, opts, [0.0885, 0.0886]);
+  near(h.I * 100, 8.8528231 + 9.24e-4, 2e-7, 'the 0.04 nm grid\'s Hopf');
 });
 
 test('the axon mirrored (the inside on the left), and with its species listed the other way round: the same Hopf', () => {

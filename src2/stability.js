@@ -299,11 +299,22 @@ function refiner(p, options) {
   const rightFloor = new Float64Array(n), leftFloor = new Float64Array(n);
   const ro = { rtol: 1e-11, xtol: 1e-11, lo: yl, atol: rightFloor };
   const le = { rtol: 1e-11, xtol: 1e-11, lo: zl, atol: leftFloor };
+  // A solve that spends its budget with its rows passing and its forward estimate within 1e-3 of
+  // the tolerance is enough for inverse iteration: the mode is accepted on its own resolvent
+  // residuals, and the estimate joins its error (inexact). Near the pole on a fine grid the shifted
+  // operator loses 12–14 digits and refinement contracts slowly: the HH axon's pair on 1002 nodes of
+  // 0.04 nm ended its 8 corrections at a forward estimate of 2.6e-11 against xtol's 1e-11 (backward
+  // 3.6e-15), and was dropped at every trial, the mode list then refused as an unsplit cluster.
+  const slack = 1e-3 * Math.min(options.tolerance, RITZ_RESOLUTION);
+  let inexact = 0;
+  const enough = (r, o) => r.ok || (r.reason === 'budget' && r.backward <= o.rtol && r.forward <= slack);
   function step(op) {
     const forward = op.solve(rhs, y, ro);
-    if (!forward.ok) throw new Error(`right iteration ${forward.reason} (backward ${forward.backward.toExponential(2)})`);
+    if (!enough(forward, ro)) throw new Error(`right iteration ${forward.reason} (backward ${forward.backward.toExponential(2)})`);
     const left = op.solveT(dual, z, le);
-    if (!left.ok) throw new Error(`left iteration ${left.reason} (backward ${left.backward.toExponential(2)})`);
+    if (!enough(left, le)) throw new Error(`left iteration ${left.reason} (backward ${left.backward.toExponential(2)})`);
+    if (!forward.ok) inexact = Math.max(inexact, forward.forward);
+    if (!left.ok) inexact = Math.max(inexact, left.forward);
   }
   function next(out, low, hi, lo) {
     const mag = norm(hi);
@@ -329,6 +340,7 @@ function refiner(p, options) {
       // quotient if the initial Ritz value or either vector still needs polishing.
       const sr = re + bump, si = im;
       const op = factor(p, sr, si, options);
+      inexact = 0;
       const floor = pairResolution / Math.abs(bump), magnitude = Math.hypot(sr, si);
       for (let i = 0; i < n; i++) {
         rightFloor[i] = floor * (p.rowJ[i] + magnitude * p.rowM[i]);
@@ -358,7 +370,7 @@ function refiner(p, options) {
       const overlap = Math.hypot(denominator[0], denominator[1]);
       const massNorm = weightedNorm(rhs, p.rowM, true);
       const condition = weightedNorm(w, p.rowM, false) * massNorm / overlap;
-      const defect = Math.hypot(ratio[0], ratio[1]) * (left + right);
+      const defect = Math.hypot(ratio[0], ratio[1]) * (left + right + inexact);
       const error = Math.max(candidate.nearDC ? roundoff : 8 * EPS * rate, defect, Math.hypot(nextRe - re, nextIm - im)) * Math.max(1, condition);
       const tolerance = Math.min(options.tolerance, RITZ_RESOLUTION);
       const goal = candidate.nearDC ? Math.max(tolerance * rate, 8 * roundoff) : tolerance * rate;
