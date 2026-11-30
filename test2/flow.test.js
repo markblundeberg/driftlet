@@ -166,6 +166,37 @@ test('a front carried by the flow: its centre moves at v and it spreads as √(2
   assert.ok(err[1] < 2e-3 && err[0] / err[1] > 3, `errors ${err} (the profile's, and the centre's in units of √(2Dt))`);
 });
 
+test('a pulse carried by the flow: its centre moves at v and it spreads as √(2Dt), against the travelling Gaussian', () => {
+  // (∂c/∂t + v∂c/∂x = D∂²c/∂x² on the whole line, c(x, 0) = c_b + A·e^{−(x − x₀)²/2σ₀²}: c = c_b +
+  // A(σ₀/σ)·e^{−(x − x₀ − vt)²/2σ²}, σ² = σ₀² + 2Dt, for every t. Here on [0, 3 mm], each end held at
+  // c_b more than five widths from the pulse (its tail there below 1e-7 of A), so the line's form to
+  // that. Its start is c0 as a function of x, the advance from a null state keeping each node's seed;
+  // its centre and variance from the excess's moments over the boxes, the profile node by node;
+  // second order in the grid)
+  const v = 1e-5, L = 3e-3, x0 = 1e-3, s0 = 60e-6, A = 1, cb = 1e-3, t1 = 10;
+  const exact = (x, t) => { const s2 = s0 * s0 + 2 * Dx * t; return cb + A * Math.sqrt((s0 * s0) / s2) * Math.exp(-((x - x0 - v * t) ** 2) / (2 * s2)); };
+  const err = [1, 2].map((k) => {
+    const h = 10e-6 / k, def = tracer({ L, v, cIn: cb, cOut: cb, grid: { hmin: h, hmax: h } });
+    def.regions[0].c0 = { X: (x) => exact(x, 0) };
+    const m = compile(def), a = advance(m, null, {}, { t1, rtol: 1e-6, maxAttempts: 1e5 });
+    assert.ok(a.ok, a.reason);
+    const sol = solution(m, a.state), ws = sol.workspace;
+    let m0 = 0, m1 = 0, m2 = 0, worst = 0;
+    for (const st of m.layout.stores) {
+      const x = sol.x[st.box], c = ws.amount[st.index] / st.measure;
+      m0 += st.measure * (c - cb); m1 += st.measure * (c - cb) * x; m2 += st.measure * (c - cb) * x * x;
+      worst = Math.max(worst, Math.abs(c - exact(x, t1)) / A);
+    }
+    const centre = m1 / m0, variance = m2 / m0 - centre * centre;
+    return [Math.abs(centre - (x0 + v * t1)) / s0, Math.abs(Math.sqrt(variance - s0 * s0) / Math.sqrt(2 * Dx * t1) - 1), worst, Math.abs(m0 / (A * s0 * Math.sqrt(2 * Math.PI)) - 1)];
+  });
+  // (the centre at x₀ + vt to 2e-11 of σ₀ and the excess's amount kept to 1e-12, on both grids; the
+  // spread √(variance − σ₀²) against √(2Dt), 4.2e-4 then 1.0e-4, and the profile against the closed
+  // form, 3.0e-4 then 7.5e-5 of A: second order)
+  for (const [q, tol] of [[0, 1e-9], [3, 1e-9]]) assert.ok(err[0][q] < tol && err[1][q] < tol, `measure ${q}: ${err[0][q]}, ${err[1][q]}`);
+  for (const q of [1, 2]) assert.ok(err[1][q] < 2e-4 && err[0][q] / err[1][q] > 3.5, `measure ${q}: ${err[0][q]} then ${err[1][q]}`);
+});
+
 test('a flow and its mixing through the probes and every driver; the ledger counts what the flow carries; mirrored (v → −v) and reordered, the same', () => {
   const L = 1e-4, v = 2e-5, grid = { hmin: L / 200, hmax: L / 20, ratio: 1.2 };
   const def = nacl({ v, Dm: 5e-10, grid, right: { V: 0.01 } }), m = compile(def);

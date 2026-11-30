@@ -27,7 +27,9 @@
 // Auger (auger: { Cn, Cp }) per material, each 1.x's under ideal statistics; a cross-section
 // (geometry: 1.x's spelling, spherical or cylindrical shells about r0, or { area: { x, values } }; A = 0
 // only at an end, where a contact connects nothing), a region's flow (velocity, m/s toward +x, planar
-// only) and eddy mixing (mixing, D_mix), under ideal statistics; and light (lightOf, below).
+// only) and eddy mixing (mixing, D_mix), under ideal statistics; and light (lightOf, below). A region's
+// c0 per species is a number, a table { x, values } or a function of x (each node's seed its value
+// there).
 //
 // Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
 import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
@@ -497,6 +499,10 @@ function profile(v, path, what, ok, okText) {
   v.values.forEach((y, k) => need(Number.isFinite(y) && ok(y), `${path}.values[${k}] must be ${okText}, got ${shown(y)}`));
   return { x: Float64Array.from(v.x), values: Float64Array.from(v.values) };
 }
+// A region's starting concentration of species i at x (mol/m³; NaN where none is given).
+export function c0At(reg, i, x) {
+  return reg.c0Profile?.[i] ? reg.c0Profile[i].at(x) : reg.c0[i];
+}
 export function profileAt({ x, values: c }, at) {
   if (at <= x[0]) return c[0];
   const last = x.length - 1;
@@ -851,15 +857,20 @@ export function normalize(def) {
     const fixedProfile = isObject(reg.fixedCharge) ? profile(reg.fixedCharge, `${path}.fixedCharge`, 'fixed charge densities (C/m³)', () => true, 'finite') : null;
     const fixedCharge = fixedProfile ? NaN : reg.fixedCharge === undefined ? 0 : finite(reg.fixedCharge, `${path}.fixedCharge`);
     const { grade, gradeEpsr } = gradeOf(reg.grade, `${path}.grade`, mat, species, speciesIndex);
-    const c0 = new Float64Array(n).fill(NaN);
+    // c0: per species a concentration (mol/m³), a profile { x, values } against the device's x (read
+    // linearly, constant beyond its ends) or a function of x; each node's seed is its value there (1.x
+    // samples at the nodes: a c0 balancing a fixedCharge profile starts neutral node by node), checked
+    // positive at every node once the grid is built (c0At)
+    const c0 = new Float64Array(n).fill(NaN), c0Profile = new Array(n).fill(null);
     if (reg.c0 !== undefined) {
       need(isObject(reg.c0), `${path}.c0 must map species names to concentrations`);
       for (const [sname, v] of Object.entries(reg.c0)) {
         need(speciesIndex.has(sname), `${path}.c0.${sname}: unknown species '${sname}'`);
         const i = speciesIndex.get(sname);
         need(mat.present[i], `${path}.c0.${sname}: '${sname}' is absent from '${mat.name}'`);
-        need(typeof v === 'number', `${path}.c0.${sname}: a profile is not in the 2.0 slice`);
-        c0[i] = positive(v, `${path}.c0.${sname}`);
+        if (typeof v === 'function') c0Profile[i] = { at: v };
+        else if (isObject(v)) { const p = profile(v, `${path}.c0.${sname}`, 'concentrations (mol/m³)', (y) => y > 0, 'a concentration > 0'); c0Profile[i] = { at: (x) => profileAt(p, x) }; }
+        else c0[i] = positive(v, `${path}.c0.${sname} (mol/m³, a profile { x, values } or a function of x)`);
       }
     }
     if (reg.grid !== undefined) {
@@ -874,7 +885,7 @@ export function normalize(def) {
     need((velocity === 0 && mixing === 0) || !(mat.models?.length), `${path}: a flow or eddy mixing in '${mat.name}', under a statistics model, is planned (under ideal statistics they are built)`);
     need(velocity === 0 || geometry.type === 'planar', `${path}.velocity: flow is for a planar device (a uniform velocity through a varying cross-section wouldn't conserve the liquid)`);
     return {
-      name: reg.name ?? `region ${r}`, material: m, length, fixedCharge, fixedProfile, c0, grade, gradeEpsr, velocity, mixing,
+      name: reg.name ?? `region ${r}`, material: m, length, fixedCharge, fixedProfile, c0, c0Profile, grade, gradeEpsr, velocity, mixing,
       grid: gridGiven(reg.grid) ? reg.grid : gridGiven(def.grid) ? undefined : defaultSpacing(length),
     };
   });
@@ -888,6 +899,15 @@ export function normalize(def) {
   } catch (error) {
     throw new SliceError(`grid: ${error.message}`);
   }
+  // a c0 profile's value at each of its region's nodes: a concentration
+  regions.forEach((reg, r) => (reg.c0Profile ?? []).forEach((p, i) => {
+    if (!p) return;
+    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
+      let v;
+      try { v = p.at(grid.x[g]); } catch (error) { need(false, `regions[${r}].c0.${species[i].name}: the function threw at x = ${grid.x[g]} m (${error.message})`); }
+      need(typeof v === 'number' && Number.isFinite(v) && v > 0, `regions[${r}].c0.${species[i].name}: ${shown(v)} at x = ${grid.x[g]} m is no concentration (> 0, mol/m³)`);
+    }
+  }));
   // (zero only at an end, as at a sphere's centre: nothing passes there)
   const inside = (x) => x > 0 && x < grid.length;
   need(grid.area.every((a, g) => a > 0 || g === 0 || g === grid.nNodes - 1) && (geometry.type !== 'profile' || geometry.values.every((a, k) => a > 0 || !inside(geometry.x[k]))),

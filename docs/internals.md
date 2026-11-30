@@ -462,6 +462,16 @@ test2/light.test.js holds a uniformly lit absorber (n = n₀ + Δ exactly; V_oc 
 splitting), the short-circuit current qG·L·tanh(d/L), V_oc against kT·ln(I_sc/I₀ + 1), Beer–Lambert's
 totals through a slab and a sphere, and the ledger at short circuit, open circuit and under load.
 
+### Starting profiles on the slice
+
+A region's `c0` per species may be a number, a table `{ x, values }` against the device's x, or a
+function of x; each node's seed is its value at the node (1.x samples there), checked positive at
+every node. `solve(model, null)` keeps a sealed stretch's seeds' total; `advance` from a null state
+projects onto each node's seed, and its cold start (`coldStart(…, { seeds: true })`) puts each
+seeded neutral store at its seed by its law's inverse, so a start 12 decades below a held level no
+longer climbs an exponential's side in the projection's Newton. test2/c0.test.js and flow.test.js's
+pulse (a Gaussian's centre at x₀ + vt, its spread √(2Dt), second order) hold it.
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.

@@ -97,7 +97,7 @@ import { coverageStore, adsorptionRate } from './adsorption.js';
 import { hopRate } from './host.js';
 import { butlerVolmerDrawn } from './draw.js';
 import { statStore, sgStat, KIND } from './statistics.js';
-import { gradedAt, profileAt } from './definition.js';
+import { gradedAt, profileAt, c0At } from './definition.js';
 
 export const key = {
   phi: (g) => `phi@${g}`,
@@ -155,14 +155,14 @@ function material(spec, r) {
         const md = mat.models[k], a = mat.slotOf[i], m = md.species.length;
         stores.push({
           id: key.amount(g, i), of: 'species', row: key.eta(g, i), ...(!mat.phiFree && { gauss: key.phi(g) }), box: g, measure: vol, statistic: `stat@${g}:${k}`,
-          law: statStore, params: [vol, a, ...modelAt(md, mat)], seed: vol * reg.c0[i],
+          law: statStore, params: [vol, a, ...modelAt(md, mat)], seed: vol * c0At(reg, i, grid.x[g]),
           inputs: Array.from({ length: m }, (_, q) => zetaAt(spec, g, md.species[(a + q) % m], mat)),
         });
         return;
       }
       stores.push({
         id: key.amount(g, i), of: 'species', row: key.eta(g, i), ...(!mat.phiFree && { gauss: key.phi(g) }),
-        box: g, measure: vol, law: ideal, params: [vol * mat.cRef[i]], seed: vol * reg.c0[i],
+        box: g, measure: vol, law: ideal, params: [vol * mat.cRef[i]], seed: vol * c0At(reg, i, grid.x[g]),
         inputs: [zetaAt(spec, g, i, mat)],
       });
     });

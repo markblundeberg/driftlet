@@ -84,10 +84,10 @@ test('diffusion into a spherical electrode after a step: Cottrell plus the spher
 test('a sphere filling from its surface, centre at x = 0: the uptake 1 − (6/π²) Σ e^(−n²π²Dt/R²)/n²', () => {
   // (∂c/∂t = D∇²c in r < R, c = 0 at t = 0, c(R) = c_s for t > 0, regular at the centre: Crank's
   // uptake fraction, every t; the centre a contact connecting nothing, A = 0 there. It starts at
-  // 1e-6 c_s, 1e-6 of the uptake: 1.x's 1e-12 is refused by the cold start's one projection solve,
-  // advance's, "Newton exceeded 24 iterations" at the held edge)
+  // 1e-12 c_s, 1.x's: the cold start puts each seeded store at its seed for the projection (from the
+  // held edge's level, its Newton needed 27 iterations to climb down 12 decades, refused at 24))
   const R = 10e-6, cs = 1;
-  const m = compile(shell({ type: 'spherical', r0: 0 }, R, { cOut: cs, c0: 1e-6, grid: { hmin: R / 400, hmax: R / 100, ratio: 1.1 } }));
+  const m = compile(shell({ type: 'spherical', r0: 0 }, R, { cOut: cs, c0: 1e-12, grid: { hmin: R / 400, hmax: R / 100, ratio: 1.1 } }));
   const full = (4 / 3) * Math.PI * R ** 3 * cs;
   let state = null, t0 = 0;
   for (const t of [0.005, 0.02, 0.1]) {
