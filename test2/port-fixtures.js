@@ -22,10 +22,13 @@ export function pore({ L = 1e-5, c = 100, D = 1e-9, area = 1e6, C = 0.2, zeroCha
   };
 }
 
-// The blocking pore's impedance in this model (ε = 0, equal D, 1:1): the salt's sum stays 0 and
-// the charge density, −aσ, diffuses too, so the line's conductance is κ + D·aC:
+// The blocking pore's impedance in this model (a Donnan pore at ε = 0; a z:z salt of equal D at
+// zero charge, where alone it is exact): the salt's sum stays 0 and the charge density, −aσ, diffuses
+// too, so the line's conductance is κ + D·aC; and a Donnan step at the mouth, ψ(0) = −δV/(1 + β),
+// β = D·aC/κ, cancels (1 + β) from the prefactor:
 //     Z = coth(γL)/(κγ),  γ² = jω·aC/(κ + D·aC),  κ = 2F²Dc/RT
-// (de Levie's √(R/(jωC))·coth(L√(jωRC)), R = 1/κ, is its limit D·aC ≪ κ). Complex: [re, im].
+// (de Levie's √(R/(jωC))·coth(L√(jωRC)), R = 1/κ, is its limit D·aC ≪ κ; the conductance's alone
+// would give coth(γL)/((κ + D·aC)γ), 2.7e-4 off here). Complex: [re, im].
 export function deLevie(omega, { L = 1e-5, c = 100, D = 1e-9, area = 1e6, C = 0.2, exact = true } = {}) {
   const kappa = (2 * F * F * D * c) / RT, aC = area * C, keff = exact ? kappa + D * aC : kappa;
   // γ = √(jω aC/keff) = √(ω aC/(2 keff))·(1 + j)

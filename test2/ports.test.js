@@ -48,8 +48,9 @@ function deLevieRct(omega, { kappa, a = 1e6, C = 0.2, Rct, L = 1e-5 }) {
 }
 
 test('de Levie\'s line: a blocking porous electrode, the double layer per volume through an ε = 0 pore, against its closed form; de Levie\'s own as its limit', () => {
-  // (in this model ρ = −aσ diffuses too, so the line conducts κ + D·aC: Z = coth(γL)/(κγ),
-  // γ² = jωaC/(κ + D·aC), port-fixtures.js; de Levie's, κ alone, is 2.7e-4 from it here, D·aC/κ)
+  // (the Donnan pore: ρ = −aσ diffuses too, so the line conducts κ + D·aC, and a Donnan step at the
+  // mouth takes (1 + β) back out: Z = coth(γL)/(κγ), γ² = jωaC/(κ + D·aC), port-fixtures.js, exact at
+  // zero charge with equal D; de Levie's, κ alone, is β = D·aC/κ = 2.7e-4 from it here)
   const omegas = [1e2, 1e3, 1e4, 1e5, 1e6];
   const ref = lines('transmission.ndjson')[0];
   // the closed form against the independent solve (fixtures/transmission.py), every ω
@@ -64,6 +65,24 @@ test('de Levie\'s line: a blocking porous electrode, the double layer per volume
   // at 1e7 rad/s the line penetrates 0.6 µm: its error halves the cells and falls by four
   const e1 = rel(Zport(pore(), [1e7]).Z[0], deLevie(1e7)), e2 = rel(Zport(pore({ grid: { hmin: 5e-9, hmax: 5e-9 } }), [1e7]).Z[0], deLevie(1e7));
   assert.ok(e1 / e2 > 3.6 && e1 / e2 < 4.4 && e2 < 1e-5, `second order: ${e1} then ${e2}`);
+});
+
+test('solution().ports: β = aC/(F²Σz²c/RT), the Donnan pore\'s distance from de Levie\'s line, D·aC/κ at equal D', () => {
+  for (const [o, beta] of [[{}, (1e6 * 0.2 * RT) / (F * F * 200)], [{ c: 10, area: 1e7 }, (1e7 * 0.2 * RT) / (F * F * 20)]]) {
+    const m = compile(pore({ V: 0, ...o })), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const [p] = solution(m, s.state).ports;
+    assert.equal(p.name, 'electrode');
+    assert.ok(Math.abs(p.beta / beta - 1) < 1e-9, `β ${p.beta} vs ${beta}`);
+    const kappa = (2 * F * F * 1e-9 * (o.c ?? 100)) / RT;
+    assert.ok(Math.abs(p.beta / ((1e-9 * (o.area ?? 1e6) * 0.2) / kappa) - 1) < 1e-9, 'D·aC/κ');
+  }
+  // charged, the ions crowd in (c± = c·e^{∓ψ}, Σz²c = 2c·cosh ψ at rest): β falls
+  const m = compile(pore({ V: 0.05 })), s = solve(m, null), sol = solution(m, s.state);
+  assert.ok(s.ok && sol.ports[0].beta < (1e6 * 0.2 * RT) / (F * F * 200), `${sol.ports[0].beta}`);
+  // a port without a capacitance has none
+  const fe = compile(pore({ C: 0, extra: [['Fe3+', 3, 10], ['Fe2+', 2, 10]], terminal: 'e-', reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-6, alpha: 0.4 }] }));
+  assert.deepEqual(solution(fe, solve(fe, null).state).ports, []);
 });
 
 test('the same pore reacting (Fe³⁺/Fe²⁺ through the port), against an independent linearised solve; de Levie\'s with R_ct beside C where the couple\'s own diffusion is negligible', () => {

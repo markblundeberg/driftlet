@@ -295,9 +295,24 @@ reference shift moves `offset`. A window's end box is kept even where a contact 
 plate's countercharge is in the contact's readback (1.x dropped that box, half a cell short).
 Driven by a current or through a resistance, the port's voltage is an unknown read across the
 window, so layout makes it global. Three or more terminals have no cut readings (impedance reads
-each terminal at its readbacks). test2/ports.test.js holds de Levie's line (whose exact form here
-conducts κ + D·aC: neutrality makes ρ = −aσ, and it diffuses), an independent linearised solve
-with a reaction, and 1.26's ports.
+each terminal at its readbacks). A port held at a current conserves its plates' charge where its
+window blocks (a supercapacitor's electrode): that law takes the port's own row, a border row, its
+current's balance an identity there (operator.js admits a bordered law in the border); a cold
+start's terminal is uncharged. At a voltage jump the window's end box beside a contact that holds
+its ions charges at once, an impulse of a·C·(h/2)·ΔV: O(h), gone as h → 0.
+
+What the pore is: a Donnan pore, the limit where the pore is much narrower than λ_D, its
+countercharge spread through its volume, so the ions' own capacitance F²Σz²c/RT per volume sits in
+series with the double layer; the diffuse layer itself belongs inside the user's C (Gouy–Chapman's
+ε/λ_D is a few F/m², the ions' capacitance hundreds). test2/ports.test.js holds de Levie's line in
+that model: for a z:z salt of equal D at zero charge, Z = coth(γL)/(κγ), γ² = jωaC/(κ + D·aC), exact.
+D·aC enters twice: in γ, the charge density ρ = −aσ diffusing (the layer's excess conducting at bulk
+mobility), and in a Donnan step at the mouth, where the pore's end sits at ψ(0) = −δV/(1 + β),
+β = D·aC/κ = aC/(F²Σz²c/RT), which cancels it from the prefactor. Off zero charge or with unequal D the
+closed form isn't exact, while the code still matches an independent linearised solve there, its
+error second order in h (the ports review's, not in the suite). Where β ≥ 1, at high a and low salt (activated carbon, CDI), the model leaves de Levie's line
+altogether: `solution().ports` reports β per port. The suite has also an independent linearised
+solve with a reaction, and 1.26's ports.
 
 ### Insertion hosts on the slice
 
