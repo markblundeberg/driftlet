@@ -134,7 +134,15 @@ export function named(spec, text) {
   if (typeof text !== 'string' || !spec || !RAW.test(text)) return text;
   const c = context(spec);
   let out = text;
-  for (const [pattern, words] of KEY_PATTERNS) out = out.replace(pattern, (_, ...g) => words(c, ...g.slice(0, words.length - 1)));
+  for (const [pattern, words] of KEY_PATTERNS) {
+    out = out.replace(pattern, (match, ...g) => {
+      // (a key that runs on past where its pattern stopped, a name the grammar can't carry or a
+      // family it doesn't know, is left raw, so RAW sees it, and the observer is told)
+      const at = g.at(-2), str = g.at(-1), next = str.slice(at + match.length, at + match.length + 2);
+      if (/^[:@][\w]|^[\w]/.test(next)) { sinks.refusal?.({ kind: 'misparse', text: `${match}${next}… in: ${text}` }); return match; }
+      return words(c, ...g.slice(0, words.length - 1));
+    });
+  }
   return out;
 }
 

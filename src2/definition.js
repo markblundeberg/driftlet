@@ -50,6 +50,15 @@ const need = (ok, message) => {
   if (!ok) throw new SliceError(message);
 };
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+// A port's or a light source's name is carried in the solver's keys (pcap@NAME:g, light@NAME:g:
+// features.js), which names.js reads back into words; a name holding the keys' own punctuation or a
+// space read as another port and another node ('WE:1' at node 3 as 'WE' at node 1: the groundwork
+// review's finding 7), so such a name is refused, naming the character.
+const KEY_UNSAFE = /[\s:@,;()'"›|/]/;
+const keyName = (name, path, what) => {
+  const bad = KEY_UNSAFE.exec(name)?.[0];
+  need(bad === undefined, `${path}: ${what} ${JSON.stringify(name)} holds ${/\s/.test(bad ?? '') ? 'a space' : JSON.stringify(bad)}, which the solver's keys can't carry: use letters, digits and - _ . + (as ${JSON.stringify(name.replace(/[\s:@,;()'"›|/]+/g, '_'))})`);
+};
 const shown = (v) => (typeof v === 'string' ? JSON.stringify(v) : typeof v === 'number' ? String(v) : JSON.stringify(v) ?? String(v));
 const finite = (v, path) => {
   need(typeof v === 'number' && Number.isFinite(v), `${path} must be a finite number, got ${shown(v)}`);
@@ -714,6 +723,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     need(isObject(pdef), `${path} must be an object`);
     fields(pdef, path, ['name', 'region', 'from', 'to', 'V', 'I', 'R', 'terminal', 'offset', 'area', 'capacitance', 'reactions', 'species', 'surface', 'gates', 'bath'], []);
     need(typeof pdef.name === 'string' && pdef.name.length > 0, `${path}.name must be a string (the port's terminal is named by it)`);
+    keyName(pdef.name, `${path}.name`, 'the port\'s name');
     need(!names.has(pdef.name), `${path}.name ${shown(pdef.name)} is already a terminal's (left and right are the contacts')`);
     names.add(pdef.name);
     const r = typeof pdef.region === 'number' ? pdef.region : regions.findIndex((reg) => reg.name === pdef.region);
@@ -1447,6 +1457,7 @@ function lightOf(def, species, speciesIndex, materials, materialIndex, grid, geo
     fields(ldef, path, ['name', 'material', 'makes', 'from', 'to', 'toward', 'flux', 'alpha', 'rate']);
     const name = ldef.name === undefined ? `light ${k}` : ldef.name;
     need(typeof name === 'string' && name.length > 0 && !names.has(name), `${path}.name must be a string, each source's own`);
+    keyName(name, `${path}.name`, 'the source\'s name');
     names.add(name);
     need(materialIndex.has(ldef.material), `${path}.material: unknown material ${shown(ldef.material)} (the light generates in one material: one source per material it reaches)`);
     const m = materialIndex.get(ldef.material), mat = materials[m];
