@@ -2,8 +2,13 @@
 // preallocated residuals, gross term magnitudes and potential sensitivities from one assembly,
 // and binds the linearization at that sample. Trial evaluations never overwrite the current
 // factor. A result is accepted only after both the row tests and the measured correction pass.
+// measure is a pure function of the sample (its evaluation, the equation's residual at it, and the
+// rows' floors), so an accepted trial hands x its point together with its evaluation and measured
+// rows (adopt) rather than measuring the same point again: the state a re-measure would leave, bit
+// for bit (43% of the CV's assemblies were such repeats). The equation's own work arrays are left as
+// the trial's residual wrote them, which is the residual at x.
 import { countFactor } from './ladders.js';
-import { evaluate, workspace } from './assemble.js';
+import { evaluate, workspace, EVALUATED } from './assemble.js';
 import { addToState } from './kernels/state.js';
 import { rowFloor } from './row-floor.js';
 import { overflowReason } from './conditions.js';
@@ -62,6 +67,17 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
     return worst;
   }
 
+  // x takes the trial's point, its evaluation and its measured rows (the trial was the last sample
+  // the equation's residual read)
+  function adopt(x, ratio) {
+    x.u.set(trial.u);
+    x.uLo.set(trial.uLo);
+    for (const k of EVALUATED) x.ws[k].set(trial.ws[k]);
+    rhs.set(next);
+    atol.set(limit);
+    return ratio;
+  }
+
   function propose(x, lambda) {
     trial.u.set(x.u);
     trial.uLo.set(x.uLo);
@@ -90,11 +106,9 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
         // Polish with the correction already in hand. This also resolves multiplier changes
         // when the potentials themselves were converged.
         propose(x, 1);
-        if (measure(eqn, trial, next, limit) <= 1) {
-          x.u.set(trial.u);
-          x.uLo.set(trial.uLo);
-        }
-        measure(eqn, x, rhs, atol);
+        const polished = measure(eqn, trial, next, limit);
+        if (polished <= 1) adopt(x, polished);
+        else measure(eqn, x, rhs, atol);
         return eqn.check(x, delta);
       }
       // (at most 10 a step: in the potentials, or in what the equation says its step moves, its
@@ -114,9 +128,7 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
           }
         }
         accepted = true;
-        x.u.set(trial.u);
-        x.uLo.set(trial.uLo);
-        previous = measure(eqn, x, rhs, atol);
+        previous = adopt(x, ratio);
         break;
       }
       if (!accepted) return `Newton stalled at ${rowName(eqn)}`;
