@@ -404,6 +404,20 @@ export function advance(model, state, drive = {}, options = {}) {
   // the run-away, not the last steps' collapse: at the Fe cell's −110 A/m² its last 8 steps covered
   // 1e-11 s at −97 V)
   const heldI = model.terminals.map((_, t) => kinds[t] === 'I' && L.terminalSlot[t] >= 0);
+  // the store on a lattice nearest its limit at a state, if within 1e-4 of full or empty: a coverage
+  // (an adsorbate's, a host's Frumkin sites, p[0] its sites) or a lattice or Redlich–Kister model's
+  // (statistics.js: p = [measure, a, kind, m, c_max, …])
+  function saturated(point) {
+    let best = null;
+    for (const st of L.stores) {
+      const p = st.params, a = point.ws.amount[st.index];
+      const theta = st.law.name === 'coverage' ? a / p[0] : st.law.name === 'statistics' && (p[2] === 3 || p[2] === 4) ? a / (p[0] * p[4]) : NaN;
+      if (!Number.isFinite(theta)) continue;
+      const room = Math.min(theta, 1 - theta);
+      if (room < 1e-4 && (!best || room < best.room)) best = { id: st.id, theta, full: theta > 0.5, room };
+    }
+    return best;
+  }
   let trail = [];
   function underflow(reason) {
     if (!heldI.some(Boolean) || trail.length < 8) return reason;
@@ -424,14 +438,18 @@ export function advance(model, state, drive = {}, options = {}) {
       try { steady = solve(model, here, here.controls); } catch (error) { steady = { ok: false, reason: error.message }; }
       if (steady.ok) return reason;
       const name = model.terminals[t].name, V0 = run[0].V[t], V1 = run.at(-1).V[t];
+      // (a lattice at its limit, a host's or an adsorbate's sites full or empty where the current
+      // enters, is the cause rather than a fold of I(V): the ports review's overcharged host)
+      const filled = saturated(old);
       return `${name}'s V diverges under its held current: ${V0.toPrecision(6)} V at t=${run[0].time.toPrecision(3)} → ${V1.toPrecision(6)} V at t=${time}, ` +
-        `not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before), and solve from there finds no steady state (${steady.reason}): past a fold of I(V) a held current drives V ` +
-        `without bound (the step then underflowed: ${reason})`;
+        `not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before), and solve from there finds no steady state (${steady.reason}): ` +
+        (filled ? `the held current has ${filled.full ? 'filled' : 'emptied'} ${filled.id} (θ = ${filled.theta.toPrecision(6)}) faster than it spreads, a lattice at its limit, so V runs away ` : 'past a fold of I(V) a held current drives V without bound ') +
+        `(the step then underflowed: ${reason})`;
     }
     return reason;
   }
   for (let attempts = 0; time < t1; attempts++) {
-    if (attempts >= opts.maxAttempts) return fail(`step budget exhausted at t=${time}${lastRejection()}`);
+    if (attempts >= opts.maxAttempts) return stepFail(`step budget exhausted at t=${time}${lastRejection()}`);
     const limitAbs = edges[edge] ?? t1, limit = limitAbs - origin;
     if (switched) {
       try {

@@ -159,6 +159,17 @@ test('a galvanostatic charge through advance: the inventory adds to I·t/F exact
   }
 });
 
+test('a held current past the host\'s capacity: advance names the lattice that emptied, not a fold of I(V)', () => {
+  // (the ports review's small things, item 8: a host drained at −100 A/m² from θ 0.1 empties at its surface
+  // faster than Li diffuses back, and V runs away; the refusal said "past a fold of I(V)")
+  const m = compile(slab({ theta: 0.1, I: 0, grid: { hmin: 2e-9, hmax: 4e-7, ratio: 1.1 } })), s = solve(m, null);
+  assert.ok(s.ok, s.reason);
+  const r = advance(m, s.state, { I: { electrolyte: -100 } }, { t1: 1e4 });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^electrolyte's V diverges under its held current: .*: the held current has emptied amount@0:0 \(θ = [0-9.e-]+\) faster than it spreads, a lattice at its limit, so V runs away \(the step then underflowed/);
+  assert.doesNotMatch(r.reason, /fold of I\(V\)/);
+});
+
 test('the host through the probes and every driver; stable at rest, its slowest mode π²D_chem/4L²; mirrored and reordered, the same impedance', () => {
   const grid = { hmin: 2e-9, hmax: 4e-7, ratio: 1.1 };
   const def = slab({ theta: 0.4, g: 1, grid }), m = compile(def);
