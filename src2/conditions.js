@@ -76,6 +76,7 @@ import { crossSection } from './grid.js';
 import { dhMargin, dhState, KIND } from './statistics.js';
 import { fermiHalf } from './fermi.js';
 import { named, nodeWords } from './names.js';
+import { gradedAt, profileAt } from './definition.js';
 
 // the worst of each kind and record over several states' cautions (branch's points)
 export function worstCautions(lists) {
@@ -266,41 +267,103 @@ export function cautions(model, u, uLo, Vhat) {
   return out;
 }
 
-// each face side whose medium screens on the grid: its edge node, edge cell and the species stores
-// there (per model, once)
-const sideCache = new WeakMap();
-function screeningSides(model) {
-  if (!sideCache.has(model)) {
-    const { spec, layout: L } = model, { grid } = spec, sides = [];
-    spec.faces.forEach((fc, f) => {
-      if (fc.structure !== 'conductor' && fc.structure !== 'capacitive') return;
-      const metal = fc.structure === 'conductor' ? (fc.planes[0].name === 'metal' ? 'left' : 'right') : null;
-      for (const side of ['left', 'right']) {
-        if (side === metal) continue;
-        const E = side === 'right' ? grid.regionStart[f + 1] : grid.regionEnd[f], mat = spec.materials[spec.regions[grid.nodeRegion[E]].material];
-        const stores = L.stores.filter((st) => st.of === 'species' && !st.isotherm && st.box === E && st.measure > 0 && st.charge !== 0);
-        if (mat.epsr > 0 && stores.length) sides.push({ face: f, name: fc.name, side, E, epsr: mat.epsr, edgeCell: grid.segLength[side === 'right' ? E : E - 1], stores });
-      }
+// Where a layer forms, and how well the grid resolves it. Every node of a material that screens on
+// the grid (ε > 0, charged species stored at the node, conductors aside) whose net charge is more
+// than LAYER (1%) of its gross, |ρ|/(F·Σ|z|c + |ρ_fixed|): a contact's plate, a face's sides, a
+// junction, a depletion edge inside a region, a port's plates. Consecutive such nodes are one layer.
+// A node's resolution is its cell (the longer of its segments in its region) over its local Debye
+// length, √(εRT/(F²Σz²c)) from its stored concentrations. A layer at a wall (a contact's plate or
+// pinned φ, a capacitive or conductor face, a port with a capacitance) is read at its wall node,
+// where its charge sits densest; one with no wall (a junction, a depletion edge) at its worst node (a
+// depleted node has a long λ_D: its edges, where the carriers come back, carry the resolution).
+// (Before, only interior conductor and capacitive faces were read, past a resolution of 1: a plate at
+// a contact at 10 λ_D was +138% and silent, a junction at 8 λ_D +3–4%: the groundwork review.)
+// Each kind has its error law, e ≈ A·resolution², measured against the finest of seven or eight
+// grids (2.0/groundwork-fixes/x/layers.mjs, layers.out): an electrode's reaction current, through
+// its Frumkin factor, A 0.36–0.42 at +0.3 V and 0.06–0.17 at −0.3 V on the electrode review's thin
+// cell (0.42 taken); a plate's charge, A 0.08–0.13 at resolutions 0.06–0.48 on the blocking salt cell
+// (0.13 taken; below 0.06 the reference's own error shows); a junction's current, A 0.0002–0.0012 on
+// a pn diode at 0.5 and −1 V, resolutions 0.4–9.5 (0.0012 taken). It warns where A·resolution²
+// passes ACCURACY, 1%: past resolutions of 0.15 at an electrode, 0.28 at a plate and 2.9 at a
+// junction. Measured on three devices, not proved: the law is a measured worst, an order of
+// magnitude past resolution ~1, where the error grows slower than r².
+const LAYER = 1e-2, ACCURACY = 1e-2;
+export const LAYER_LAW = Object.freeze({ electrode: 0.42, plate: 0.13, junction: 0.0012 });
+// (a layer is the kind of the place it touches, an electrode before a plate before a junction; its
+// resolution its worst node's)
+const PRIORITY = { junction: 0, plate: 1, electrode: 2 };
+const layerCache = new WeakMap();
+function layerNodes(model) {
+  if (!layerCache.has(model)) {
+    const { spec, layout: L } = model, { grid, regions, materials, faces, contacts, ports = [] } = spec, nodes = [];
+    const kind = new Map();
+    faces.forEach((fc, f) => {
+      const k = fc.structure === 'conductor' ? 'electrode' : fc.structure === 'capacitive' ? 'plate' : null;
+      if (k) for (const g of [grid.regionEnd[f], grid.regionStart[f + 1]]) kind.set(g, k);
     });
-    sideCache.set(model, sides.length ? { sides, ws: null } : null);
+    for (const [side, g] of [['left', 0], ['right', grid.nNodes - 1]]) {
+      const t = contacts[side]?.phi?.type;
+      if (t === 'capacitive' || t === 'pinned') kind.set(g, 'plate');
+    }
+    for (const p of ports) if (p.capacitance) for (const { g } of p.nodes) kind.set(g, 'plate');
+    for (let g = 0; g < grid.nNodes; g++) {
+      const r = grid.nodeRegion[g], reg = regions[r], base = materials[reg.material];
+      if (base.conductor) continue;
+      const mat = gradedAt(base, reg, grid.x[g]);
+      if (!(mat.epsr > 0)) continue;
+      const stores = L.stores.filter((st) => st.of === 'species' && !st.isotherm && st.box === g && st.measure > 0 && st.charge !== 0);
+      if (!stores.length) continue;
+      const lo = g > grid.regionStart[r] ? grid.segLength[g - 1] : 0, hi = g < grid.regionEnd[r] ? grid.segLength[g] : 0;
+      const fixed = (reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[g]) : reg.fixedCharge) / FARADAY;
+      nodes.push({ g, epsr: mat.epsr, cell: Math.max(lo, hi), fixed, stores, kind: kind.get(g) ?? 'junction' });
+    }
+    layerCache.set(model, nodes.length ? { nodes, ws: null } : null);
   }
-  return sideCache.get(model);
+  return layerCache.get(model);
 }
 
-function unresolved(model, u, uLo, Vhat) {
-  const at = screeningSides(model);
+// each layer at the state: { kind, node, cell, debye, resolution, error (A·resolution²) } at its worst node
+export function layerResolution(model, u, uLo, Vhat) {
+  const at = layerNodes(model);
   if (!at) return [];
   at.ws ??= workspace(model);
   evaluate(model, u, uLo, Vhat, at.ws);
   const out = [];
-  for (const { face, name, side, E, epsr, edgeCell, stores } of at.sides) {
-    let s2 = 0;
-    for (const st of stores) s2 += st.charge * st.charge * (at.ws.amount[st.index] / st.measure);
-    const debye = s2 > 0 ? Math.sqrt((epsr * EPS0 * model.RT) / (FARADAY * FARADAY * s2)) : NaN, resolution = edgeCell / debye;
-    if (!(resolution > 1)) continue;
+  let run = null, last = -2;
+  for (const n of at.nodes) {
+    let s2 = 0, gross = Math.abs(n.fixed), net = n.fixed;
+    for (const st of n.stores) {
+      const c = at.ws.amount[st.index] / st.measure;
+      s2 += st.charge * st.charge * c; gross += Math.abs(st.charge) * c; net += st.charge * c;
+    }
+    if (!(gross > 0 && Math.abs(net) > LAYER * gross)) continue;
+    const debye = s2 > 0 ? Math.sqrt((n.epsr * EPS0 * model.RT) / (FARADAY * FARADAY * s2)) : Infinity, resolution = n.cell / debye;
+    const here = { node: n.g, cell: n.cell, debye, resolution }, wall = n.kind !== 'junction';
+    if (!run || n.g !== last + 1) out.push(run = { kind: n.kind, from: n.g, to: n.g, worst: here, wall: wall ? here : null });
+    else {
+      run.to = n.g;
+      if (PRIORITY[n.kind] > PRIORITY[run.kind]) run.kind = n.kind;
+      if (resolution > run.worst.resolution) run.worst = here;
+      if (wall && !(run.wall?.resolution >= resolution)) run.wall = here;
+    }
+    last = n.g;
+  }
+  // (a layer at a wall is read at the wall, where its charge sits densest; one with none at its worst node)
+  return out.map(({ kind, from, to, worst, wall }) => {
+    const at = wall ?? worst;
+    return { kind, from, to, ...at, readAt: wall ? 'wall' : 'worst', error: LAYER_LAW[kind] * at.resolution * at.resolution };
+  });
+}
+
+const KIND_WORDS = { electrode: "an electrode's reaction current, through its Frumkin factor", plate: "a plate's charge", junction: "a junction's current" };
+function unresolved(model, u, uLo, Vhat) {
+  const out = [];
+  for (const l of layerResolution(model, u, uLo, Vhat)) {
+    if (!(l.error > ACCURACY)) continue;
+    const x = model.spec.grid.x, m = (v) => Number(v.toPrecision(4)), span = l.from === l.to ? `node ${l.node}` : `nodes ${l.from}–${l.to}, x = ${m(x[l.from])} to ${m(x[l.to])} m`;
     out.push({
-      code: 'grid.debye', where: `face:${face}, on its ${side} side`, face: name, side, node: E, x: model.spec.grid.x[E], edgeCell, debye, resolution, severity: resolution,
-      message: `face:${face}: on its ${side} side the edge cell, ${edgeCell.toPrecision(3)} m, is ${resolution.toPrecision(3)} times the local Debye length (${debye.toPrecision(3)} m), so the grid doesn't resolve the layer there, and what reads it carries the grid's error (a reaction current at a charged face up to about 0.8·resolution² in the cases measured; an axon's Hopf 5.9% off at 4.2): give the region a finer hmin there`,
+      code: 'grid.debye', where: `the layer at ${nodeWords(model.spec, l.node)}`, kind: l.kind, node: l.node, x: model.spec.grid.x[l.node], cell: l.cell, debye: l.debye, resolution: l.resolution, error: l.error, severity: l.resolution,
+      message: `a layer the grid doesn't resolve (${span}): at its ${l.readAt === 'wall' ? 'wall' : 'worst node'} the cell, ${l.cell.toPrecision(3)} m, is ${l.resolution.toPrecision(3)} times the local Debye length (${l.debye.toPrecision(3)} m), so what reads it carries an error of about ${LAYER_LAW[l.kind]}·${l.resolution.toPrecision(2)}² = ${(100 * l.error).toPrecision(2)}% (${KIND_WORDS[l.kind]}, by the law conditions.js measured, a worst case below resolution 0.5 and an order of magnitude past 1): give the region a finer hmin there (cells of ${(Math.sqrt(ACCURACY / LAYER_LAW[l.kind]) * l.debye).toPrecision(2)} m for ${100 * ACCURACY}%)`,
     });
   }
   return out;

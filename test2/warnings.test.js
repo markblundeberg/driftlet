@@ -64,18 +64,17 @@ test('a cold start whose amounts are conserved says they are the definition\'s c
   assert.ok(!codes(solve(compile(fx.diode({ Va: 0.3 })), null)).includes('cold.sealed'));
 });
 
-test('a layer the grid doesn\'t resolve: each face side whose edge cell is longer than the local Debye length, as solution().resolution reads it', () => {
-  // the blocking salt cell resolved on the grid (ε = 78.3): its default 5 nm edge cells against λ_D ≈ 3 nm, then 0.1 nm ones
+test('a layer the grid doesn\'t resolve: grid.debye is each layer solution().gridLayers reads past its 1% law, from every verb', () => {
+  // the blocking salt cell resolved on the grid (ε = 78.3), its capacitive face's sides: 5 nm edge cells against λ_D ≈ 3 nm, then 0.1 nm ones
   for (const [grid, warns] of [[{ hmin: 5e-9, hmax: 1e-7 }, true], [{ hmin: 1e-10, hmax: 1e-7, ratio: 1.15 }, false]]) {
     const m = compile(saltCell({ V: 0.1, analytic: false, grid })), s = solve(m, null);
     assert.ok(s.ok, s.reason);
-    const w = shaped(s, 'solve').filter((x) => x.code === 'grid.debye'), sides = solution(m, s.state).resolution.filter((r) => r.resolution > 1);
-    assert.equal(w.length, sides.length, `${JSON.stringify(w)} against ${JSON.stringify(sides)}`);
-    assert.equal(w.length > 0, warns, JSON.stringify(sides));
-    for (const x of w) {
-      const r = sides.find((q) => q.side === x.side);
-      assert.ok(Math.abs(x.resolution / r.resolution - 1) < 1e-12 && Math.abs(x.debye / r.debye - 1) < 1e-12, `${x.resolution} vs ${r.resolution}`);
-      assert.match(x.message, new RegExp(`^face 'a\\|b': on its ${x.side} side the edge cell, [0-9.]+e-9 m, is [0-9.]+ times the local Debye length`));
+    const w = shaped(s, 'solve').filter((x) => x.code === 'grid.debye'), layers = solution(m, s.state).gridLayers.filter((l) => l.error > 0.01);
+    assert.equal(w.length, layers.length, `${JSON.stringify(w)} against ${JSON.stringify(layers)}`);
+    assert.equal(w.length > 0, warns, JSON.stringify(layers));
+    for (const [k, x] of w.entries()) {
+      assert.ok(x.kind === 'plate' && x.resolution === layers[k].resolution && x.error === layers[k].error, `${JSON.stringify(x)} vs ${JSON.stringify(layers[k])}`);
+      assert.match(x.message, /^a layer the grid doesn't resolve \(nodes \d+–\d+, x = [0-9.e-]+ to [0-9.e-]+ m\): at its wall the cell, [0-9.]+e-9 m, is [0-9.]+ times the local Debye length/);
     }
     // (the same from advance at its end, impedance and stability at the state they read, and solution())
     for (const [r, what] of [[advance(m, s.state, {}, { t1: 1e-12 }), 'advance'], [impedance(m, s.state, { terminals: 'right', omegas: [1] }), 'impedance'], [stability(m, s.state), 'stability'], [solution(m, s.state), 'solution()']]) {

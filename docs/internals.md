@@ -913,8 +913,11 @@ observer installed and scans every refusal, warning and throw it provokes for a 
 
 Every verb's result carries `warnings`, an array ([] where there are none, ok or refused) of
 `{ code, message, where?, …its numbers }`: conditions.js cautions at the state it reads
-(`statistics.debye-huckel`, `statistics.degenerate`, and `grid.debye`, a face side whose edge cell
-is longer than the local Debye length, readout.js's resolution past 1), a cold start whose
+(`statistics.debye-huckel`, `statistics.degenerate`, and `grid.debye`, a layer the grid doesn't resolve: every non-neutral
+run of nodes, a contact's plate, a face's side, a junction or a depletion edge, read at its wall
+or its worst node, its cell over its local Debye length, warned of where its kind's measured error
+law, A·resolution² with A 0.42 at an electrode, 0.13 at a plate and 0.0012 at a junction, passes 1%;
+`solution().gridLayers` lists them all), a cold start whose
 conserved amounts are the definition's (`cold.sealed`), a converged state with no error bound
 (`solve.unbounded`), steps on errorScale 'change''s floor (`advance.change-floor`), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
