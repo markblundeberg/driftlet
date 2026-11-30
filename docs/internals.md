@@ -184,7 +184,10 @@ A charged face's reaction current carries a Frumkin factor of its diffuse drop, 
 is far larger than its charge's. `errorBound` is Newton's distance and doesn't see it.
 `solution().electrodes` gives each face's edge cell against its local Debye length: the current's
 relative error has been at most 0.8·(edgeCell/λ_D)² in the states checked. It is an indicator, and
-refining hmin, hmax and the ratio together is the check.
+refining hmin, hmax and the ratio together is the check. `solution().resolution` gives the same
+for each side of every conductor or capacitive face whose medium screens on the grid (ε > 0), a
+membrane's two sides among them: a resolved membrane on a grid that doesn't resolve λ_D is a
+different axon, silently (the HH axon's Hopf is 9.9% high at a resolution of 44, 0.30% at 0.45).
 
 ### Recombination on the slice
 
@@ -211,10 +214,19 @@ of kind `state`, with a row of its own (a rate row with storage, conserving noth
 charge) and its fraction stored there. A modulating channel relaxes it at α(V)(1 − x) − β(V)x,
 with V the gap's drop −D/C (a0-face-design §7), and a gated link's law is its base law times
 Π x^p. A gate reads the membrane's own drop, not the bath-to-bath voltage: that is the field its
-sensor sits in, and it is gauge-invariant (master's d8add2d). Hodgkin and Huxley fitted α and β to
-the bath-to-bath voltage, so with resolved diffuse layers the space-clamped axon's Hopf is
-8.853 µA/cm², not the textbook's 9.775, and it climbs to 9.775 as the layers' capacitance grows
-(test2/axon.test.js). The cold start puts a gate at α/(α + β) of the starting drop. A jump's projection keeps its
+sensor sits in, and it is gauge-invariant (master's d8add2d). Which voltage the rates are read in
+is a calibration convention, not a correction to Hodgkin and Huxley: their α, β and C_m are fits in
+the bath-to-bath voltage, which folds in the diffuse layers' drop. Read in the membrane's drop
+unchanged, they make a different axon, whose space-clamped Hopf with the layers resolved is
+8.8504 µA/cm² (the analytic layers' value, which the resolved device converges to), not the
+textbook's 9.7754; in that model the 9% is the diffuse layers, and it closes as their capacitance
+grows (test2/axon.test.js). Translated to the membrane's drop instead (each gate's midpoint and
+scale × 0.98709, the drop's share of the bath-to-bath voltage near rest, and C_m 1.01308 µF/cm², so
+that C_m in series with the layers is the fitted 1), the textbook returns: the analytic device's Hopf
+is 9.775075 µA/cm² at L = 125 nm, the water's polarization below 9.7754, and the cold HH review's
+ODE gives 9.775408. As physics the layers' share is good to a factor of two at best: at
+0.45 M, λ_D = 0.44 nm is an ion's diameter, there is no Stern layer, and ε is water's at 25 °C.
+The cold start puts a gate at α/(α + β) of the starting drop. A jump's projection keeps its
 fraction. The ε = 0 version (1.x's countercharge in the edge cells) is refused, for 2B.
 
 ### Diffuse layers on the slice
@@ -230,7 +242,16 @@ neutral directions. The lumped store is passive only above a mesh condition (a0-
 the edge half-cell plus the layer at fixed plane charge must be positive definite on neutral
 changes of composition (for a z:z salt, h/2 > λ_D(1 − sech(s/2))). `conditions.js` checks it in
 solve, advance's steps, stability and impedance, and refuses below it, naming the edge width
-the state needs.
+the state needs. Stability checks convexity on the device as a whole as well, before detailed
+balance may decide (below).
+
+A conductor's face beside an ε = 0 electrolyte takes the same layer on its electrolyte plane,
+and needs one. The metal's surface charge reads that plane's φ̂ and is booked in its Gauss row, so
+σ_M + q = 0 there and the Stern gap is the plane's drop from the metal. Its Butler–Volmer
+participants read their activities at the plane, c_edge·e^{−z·s}, beside the same affinity. That is
+Frumkin's correction: the outer plane's concentrations, and the drop across the Stern gap alone.
+`solution().electrodes` marks such a face `diffuse: true`, resolution 0. Inner planes (the
+adsorbates below) are refused beside a conductor's face.
 
 ### Inner planes and adsorbates
 
@@ -436,7 +457,17 @@ to recover the default multiscale search.
 unresolved candidate in the leading list. A growing mode with a real part above ten error
 bars yields `unstable`. `stable` requires resolved decay and either a complete finite count
 or native detailed balance to roundoff. The latter requires off-affinity slopes no bigger
-than 64 machine epsilons times the channel conductance. The corresponding exact balance
+than 64 machine epsilons times the channel conductance, and a convex store: the free energy's
+second variation δη·δn, on the states the algebraic rows allow, has no negative direction. That
+is the inertia of the KKT form $`[[Q, A^\mathsf{T}], [A, 0]]`$ (Q the storage rows' δη·(M δx),
+A the Gauss, neutrality and face rows), against the same form with a positive store in Q's place,
+both by a block LDLᵀ in the node blocks (src2/storage-inertia.js; `diagnostics.storage`, its
+`negative` the count). It costs Σm³ ≈ 12k on the salt cell's 288 unknowns, a few ms. Each
+feature still guards its own convexity (the diffuse layer's mesh condition, above), but a store
+nothing guards, or a guard bypassed, now withholds the verdict instead of passing it: CaCl₂ with
+the mesh condition bypassed at a 1.77 nm edge has one negative direction, and a mode growing at
++7.86e8 s⁻¹ that the default shifts miss. With a negative direction, or a check that doesn't
+conclude, the verdict falls to the count, and `reason` says why. The corresponding exact balance
 projection has real nonpositive rates. A verified growing or oscillatory mode outside its
 error invalidates the check. Otherwise the verdict is `undecided`.
 

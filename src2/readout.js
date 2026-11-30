@@ -1,6 +1,6 @@
 // Readouts of a state, in 1.x's units and node layout: solution(model, state) →
 // { x, region, phi (V), mu: { species: J/mol per node, NaN where absent }, terminals: { name:
-// { V, current, charge } }, supply, amounts, faces, electrodes, workspace }. Each is evaluated from the same channels
+// { V, current, charge } }, supply, amounts, faces, electrodes, resolution, workspace }. Each is evaluated from the same channels
 // and stores as the residual (one assembly at the state). A held level is its hold's drive value
 // (at a terminal driven by a current or through a resistance, its level reads the terminal's V,
 // an unknown: a terminal's V is the drive's where held at a voltage, else that unknown's);
@@ -23,11 +23,20 @@
 // by: 'unknown' }; or an adsorbate, { face, name, kind: 'adsorbate', plane, species, theta, mu (J/mol), by: 'unknown' }.
 // electrodes, each conductor's face: { face, name, charge (the metal's, C/m²), edgeCell (m), debye
 // (the local Debye length at the electrolyte's edge node, from its stored concentrations, m),
-// resolution: edgeCell/debye }. A charged face's reaction current goes as a Frumkin factor of its
+// resolution: edgeCell/debye; on an analytic layer, an ε = 0 electrolyte's, debye at the layer's ε,
+// resolution 0 and diffuse: true: no cell resolves it }. A charged face's reaction current goes as a Frumkin factor of its
 // diffuse drop, so its grid error is far larger than its charge's (the electrode review: charge to
 // 0.3%, current 12–15% off on one grid), and errorBound is Newton's distance, not the grid's. Its
 // relative error has been at most 0.8·resolution² (second order) in the 26 states checked (the
 // Frumkin family's and the Fe³⁺/Fe²⁺ cell's grids, 2.0/electrode-r2): an indicator, not a bound.
+// resolution, each side of every conductor or capacitive face whose medium screens on the grid (ε >
+// 0, charged species at its edge node; an ε = 0 side's diffuse layer is analytic, grid-free): { face,
+// name, side ('left' | 'right'), edgeCell (m), debye (m), resolution: edgeCell/debye }, the
+// electrodes' numbers among them. An indicator, not a refusal: nothing checks it, and Newton's
+// error bound can't see it. A resolved membrane on a grid that doesn't resolve λ_D is a different
+// axon: the HH axon's Hopf (test2/axon.test.js) is 9.9% above its converged 8.8504 µA/cm² at a
+// worst side's resolution of 44 (19 nm edge cells, λ_D 0.44 nm), 5.9% at 4.2, 0.30% at 0.45 and
+// 0.034% at 0.11.
 import { FARADAY, EPS0 } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
@@ -114,22 +123,36 @@ export function solution(model, state) {
     else { value = stepped ? state.ties[j] : read[j].value; by = stepped ? 'step' : 'readback'; j++; }
     faces.push({ face: fc.index, name: fc.name, kind: D ? 'D' : 'flux', species: D ? null : species[e.species].name, value: D ? FARADAY * value : value, by });
   }
-  // each conductor's face: its plate charge, and its edge cell against the local Debye length
-  const electrodes = [];
+  // a face's side: its edge cell against the local Debye length, from its edge node's stored
+  // concentrations (screens is whether it does on the grid: ε > 0 and charged species there). An
+  // analytic layer (on an ε = 0 electrolyte's plane) takes its ε from the layer, and no cell resolves it.
+  const side = (f, which, epsrOf) => {
+    const E = which === 'right' ? grid.regionStart[f + 1] : grid.regionEnd[f];
+    const edgeCell = grid.segLength[which === 'right' ? E : E - 1], mat = spec.materials[spec.regions[grid.nodeRegion[E]].material];
+    const epsr = epsrOf ?? mat.epsr;
+    let s2 = 0;
+    for (const st of L.stores) if (st.of === 'species' && !st.isotherm && st.box === E && st.measure > 0) s2 += st.charge * st.charge * (ws.amount[st.index] / st.measure);
+    const debye = s2 > 0 ? Math.sqrt((epsr * EPS0 * model.RT) / (FARADAY * FARADAY * s2)) : NaN;
+    return { edgeCell, debye, resolution: edgeCell / debye, screens: mat.epsr > 0 && s2 > 0 };
+  };
+  // each conductor's face: its plate charge and its electrolyte's side; each side of a capacitive one
+  const electrodes = [], resolution = [];
   spec.faces.forEach((fc, f) => {
-    if (fc.structure !== 'conductor') return;
-    const left = fc.planes[0].name === 'metal', E = left ? grid.regionStart[f + 1] : grid.regionEnd[f];
-    const edgeCell = grid.segLength[left ? E : E - 1], mat = spec.materials[spec.regions[grid.nodeRegion[E]].material];
-    let charge = 0, s2 = 0;
-    for (const st of L.stores) {
-      if (st.id === `surface@${f}`) charge = FARADAY * st.charge * ws.amount[st.index];
-      else if (st.of === 'species' && st.box === E && st.measure > 0) s2 += st.charge * st.charge * (ws.amount[st.index] / st.measure);
+    if (fc.structure !== 'conductor' && fc.structure !== 'capacitive') return;
+    const metal = fc.structure === 'conductor' ? (fc.planes[0].name === 'metal' ? 'left' : 'right') : null;
+    const layer = metal ? fc.planes.find((p) => p.name === 'edge')?.diffuse : undefined;
+    for (const which of ['left', 'right']) {
+      if (which === metal) continue;
+      const { screens, ...r } = side(f, which, layer?.epsr);
+      if (screens) resolution.push({ face: f, name: fc.name, side: which, ...r });
+      if (!metal) continue;
+      let charge = 0;
+      for (const st of L.stores) if (st.id === `surface@${f}`) charge = FARADAY * st.charge * ws.amount[st.index];
+      electrodes.push({ face: f, name: fc.name, charge, ...r, ...(layer && { resolution: 0, diffuse: true }) });
     }
-    const debye = s2 > 0 ? Math.sqrt((mat.epsr * EPS0 * model.RT) / (FARADAY * FARADAY * s2)) : NaN;
-    electrodes.push({ face: f, name: fc.name, charge, edgeCell, debye, resolution: edgeCell / debye });
   });
   return {
-    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces, electrodes,
+    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces, electrodes, resolution,
     amounts: stateFacts(L, model.facts, ws).amounts.slice(0, model.facts.ns), workspace: ws,
   };
 }

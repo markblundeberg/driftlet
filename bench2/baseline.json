@@ -296,7 +296,8 @@
       "applies": 165,
       "work": 10269,
       "arnoldi": 26,
-      "refinements": 4
+      "refinements": 4,
+      "inertia": 7040
     },
     "salt cell 0.1 V: solve cold": {
       "ms": 3.31,
@@ -354,7 +355,8 @@
       "applies": 238,
       "work": 14930,
       "arnoldi": 72,
-      "refinements": 5
+      "refinements": 5,
+      "inertia": 7040
     },
     "isomer film 0.1 V: solve cold": {
       "ms": 3.49,
@@ -412,7 +414,8 @@
       "applies": 231,
       "work": 11584,
       "arnoldi": 72,
-      "refinements": 4
+      "refinements": 4,
+      "inertia": 6816
     },
     "charged well B = 12, 0.2 V: solve cold": {
       "ms": 8.25,
@@ -756,6 +759,17 @@
       "corrector": 85,
       "certifications": 25
     },
+    "ε = 0 salt cell, analytic layers, 0.1 V: stability": {
+      "ms": 28.79,
+      "factorizations": 12,
+      "solves": 150,
+      "refinementSteps": 48,
+      "applies": 219,
+      "work": 27552,
+      "arnoldi": 72,
+      "refinements": 5,
+      "inertia": 11936
+    },
     "isomer film 0.1 V: stability, contour": {
       "ms": 33.61,
       "factorizations": 8,
@@ -765,7 +779,8 @@
       "work": 11584,
       "arnoldi": 72,
       "refinements": 4,
-      "contour": 66
+      "contour": 66,
+      "inertia": 6816
     }
   }
 }
