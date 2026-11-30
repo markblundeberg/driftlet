@@ -635,3 +635,30 @@ test('a limit: the reverse diode\'s current 1e-10 s after its step, set by a dro
   near(capped, finer, 3e-3 * Math.abs(finer), 'the capped runs settled');
   assert.ok(Math.abs(run / finer - 1) > 0.03, `the limit still holds (${run} against ${finer}): when it lifts, flip this into a test of the promise`);
 });
+
+// A strictly neutral (ε = 0) semiconductor: each node's Gauss row is its own closed charge cluster,
+// replaced by its charge continuity in the jump's projection (clusters.js). A fixed charge, which has
+// no inputs and never changes, had counted as an unkept store that frees its cluster: every doped
+// node's cluster was open, its Gauss row kept beside amounts that already fix its charge, and every
+// jump and cold start was refused, "singular Schur complement" (the 2C builder's p slab with
+// selective contacts, lit or dark). Truth: the jump keeps every amount, and ramps of 1e-10 and 1e-11 s
+// converge on its state linearly in their duration (at 1e-8 s).
+test('an ε = 0 p slab with selective contacts takes a voltage jump: its amounts kept, and fast ramps converge on its state', () => {
+  const T = 298.15, RT = 8.31446261815324 * T, NA = 1e-2, d = 50e-6;
+  const hold = (name) => ({ terminal: name, species: { [name]: { type: 'equilibrium' } }, phi: 'bulk' });
+  const m = compile({ T, species: [{ name: 'e-', z: -1, cRef: 1 }, { name: 'h+', z: 1, cRef: 1 }],
+    materials: { abs: { epsr: 0, species: { 'e-': { D: 1e-3, mu0: 0 }, 'h+': { D: 1e-3, mu0: 20 * RT } } } },
+    regions: [{ name: 'abs', material: 'abs', length: d, fixedCharge: -F * NA, c0: { 'e-': 1e-6, 'h+': NA } }],
+    bulkReactions: [{ equation: 'e- + h+ = 0', kf: { abs: 1 / (1e-6 * NA) } }],
+    contacts: { left: { V: 0, ...hold('e-') }, right: { V: 0.02, ...hold('h+') } }, grid: { hmin: d / 400, hmax: d / 40, ratio: 1.1 } });
+  const s = solve(m, null), L = m.layout, c = { V: { right: 0.04 } };
+  assert.ok(s.ok, s.reason);
+  const kick = at(m, s.state, c, { t1: 1e-30, step: 1e-30 }), before = sample(m), after = sample(m);
+  evaluate(m, s.state.u, s.state.uLo, s.state.driveSample, before.ws);
+  evaluate(m, kick.u, kick.uLo, kick.driveSample, after.ws);
+  for (const st of L.stores) if (st.row >= 0 && st.row < L.n) near(after.ws.amount[st.index], before.ws.amount[st.index], 1e-13 * before.ws.amount[st.index], `${st.id} across the jump`);
+  const dist = (x, y) => { let g = 0; for (let k = 0; k < L.n; k++) if (L.kind[k] === 'phi' || L.kind[k] === 'level') g = Math.max(g, Math.abs(x.u[k] + x.uLo[k] - y.u[k] - y.uLo[k])); return g; };
+  const t1 = 1e-8, jumped = at(m, s.state, c, { t1, rtol: 1e-5 });
+  const [g10, g11] = [1e-10, 1e-11].map((tr) => dist(at(m, s.state, (t) => ({ V: { right: 0.02 + 0.02 * Math.min(1, t / tr) } }), { t1, breakpoints: [tr], rtol: 1e-5 }), jumped));
+  assert.ok(g10 < 3e-3 && g11 < 3e-4 && g10 / g11 > 5, `ramps converge on the jump: ${g10}, ${g11} RT`);
+});

@@ -190,11 +190,15 @@ export function projectStart(model, x, newton, before, changes) {
   const cont = new Map(), Crows = [];
   {
     // (a store whose amount the projection doesn't keep, a plate's, a held box's, a conductor's face
-    // charge set by its level, frees its cluster's charge)
+    // charge set by its level, frees its cluster's charge; a fixed charge, a store with no inputs,
+    // never changes and frees nothing: counted as unkept, every doped strictly neutral node's cluster
+    // was open, its Gauss row kept beside amounts that already fix its charge, and every jump and cold
+    // start of an ε = 0 semiconductor was refused, "singular Schur complement", as the step's rule
+    // (step-equation.js) already knew)
     const kept = new Set(Drows.map((d) => d.row).flatMap((row) => lists[id[row]]));
     const clusters = closedClusters(L, {
       eligible: (g) => keep[g] === 1,
-      frees: (st) => st.terminal >= 0 || st.straddles || !(st.row >= 0 && st.row < L.n && kept.has(st.row)),
+      frees: (st) => st.terminal >= 0 || st.straddles || (st.inputs.length > 0 && !(st.row >= 0 && st.row < L.n && kept.has(st.row))),
       counts: (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < L.n && !keep[st.row],
     });
     for (const { row: g, sources } of clusters) {
