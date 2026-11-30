@@ -28,6 +28,7 @@ import { operatorWork, resetOperatorWork } from '../src2/operator.js';
 import * as fx from '../test2/slice-fixtures.js';
 import * as sf from '../test2/stability-fixtures.js';
 import { feSpec } from '../test2/electrode-fixtures.js';
+import * as df from '../test2/diffuse-fixtures.js';
 
 // (2%: above the cross-platform rounding of a counter in the thousands, below one extra
 // factorization in the smallest case's six)
@@ -91,6 +92,8 @@ for (const b of branchCases) {
   cases.push({ name: `branch: ${b.name}`, setup: () => { const m = compile(b.def()); return { m, s: steadyState(m) }; },
     run: ({ m, s }) => branch(m, s, { terminal: b.terminal, to: value(b.to), stability: b.stability ?? false }) });
 }
+// at detailed balance, where stability's 'stable' needs the storage form's inertia (the only case that runs it)
+cases.push({ name: 'ε = 0 salt cell, analytic layers, 0.1 V: stability', setup: () => { const m = compile(df.saltCell({ V: 0.1 })); return { m, s: steadyState(m) }; }, run: ({ m, s }) => stability(m, s) });
 cases.push({ name: 'isomer film 0.1 V: stability, contour', setup: () => { const m = compile(fx.isomers({ V: 0.1 })); return { m, s: steadyState(m) }; }, run: ({ m, s }) => stability(m, s, { contour: true }) });
 
 // --- each driver's own counters, from its result
@@ -101,6 +104,7 @@ function driverCounters(r) {
   put('ramp', d.ramp);
   put('accepted', d.accepted); put('rejected', d.rejected);
   put('arnoldi', d.steps); put('refinements', d.refinements);
+  put('inertia', d.storage?.work); // (stability's storage-inertia check: Σ m³ of its block LDLᵀs)
   put('contour', d.contour?.attempts ?? d.contour?.segments);
   if (Array.isArray(r.points) && r.points[0]?.dIdV !== undefined) put('points', r.points.length);
   put('corrector', d.corrector); put('certifications', d.certifications);
@@ -156,7 +160,7 @@ const width = Math.max(...Object.keys(results).map((n) => n.length));
 for (const [name, r] of Object.entries(results)) {
   const b = base[name];
   if (r.failure) { console.log(`${name.padEnd(width)}  FAILED ${r.failure}`); worse.push(`${name}: ${r.failure}`); continue; }
-  const shown = ['factorizations', 'solves', 'refinementSteps', 'work', 'iterations', 'accepted', 'rejected', 'arnoldi', 'points', 'corrector'].filter((k) => k in r).map((k) => `${short[k] ?? k} ${human(r[k])}`).join(', ');
+  const shown = ['factorizations', 'solves', 'refinementSteps', 'work', 'iterations', 'accepted', 'rejected', 'arnoldi', 'inertia', 'points', 'corrector'].filter((k) => k in r).map((k) => `${short[k] ?? k} ${human(r[k])}`).join(', ');
   const t = b?.ms ? ` (${r.ms > b.ms ? '+' : ''}${((100 * (r.ms - b.ms)) / b.ms).toFixed(0)}%)` : '';
   console.log(`${name.padEnd(width)}  ${String(r.ms).padStart(9)} ms${t.padEnd(7)}  ${shown}`);
   if (r.refused) console.log(`${''.padEnd(width)}  (refused: ${r.refused})`);

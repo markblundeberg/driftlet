@@ -229,7 +229,8 @@ neutral directions. The lumped store is passive only above a mesh condition (a0-
 the edge half-cell plus the layer at fixed plane charge must be positive definite on neutral
 changes of composition (for a z:z salt, h/2 > λ_D(1 − sech(s/2))). `conditions.js` checks it in
 solve, advance's steps, stability and impedance, and refuses below it, naming the edge width
-the state needs.
+the state needs. Stability checks convexity on the device as a whole as well, before detailed
+balance may decide (below).
 
 ### Inner planes and adsorbates
 
@@ -395,7 +396,17 @@ to recover the default multiscale search.
 unresolved candidate in the leading list. A growing mode with a real part above ten error
 bars yields `unstable`. `stable` requires resolved decay and either a complete finite count
 or native detailed balance to roundoff. The latter requires off-affinity slopes no bigger
-than 64 machine epsilons times the channel conductance. The corresponding exact balance
+than 64 machine epsilons times the channel conductance, and a convex store: the free energy's
+second variation δη·δn, on the states the algebraic rows allow, has no negative direction. That
+is the inertia of the KKT form $`[[Q, A^\mathsf{T}], [A, 0]]`$ (Q the storage rows' δη·(M δx),
+A the Gauss, neutrality and face rows), against the same form with a positive store in Q's place,
+both by a block LDLᵀ in the node blocks (src2/storage-inertia.js; `diagnostics.storage`, its
+`negative` the count). It costs Σm³ ≈ 12k on the salt cell's 288 unknowns, a few ms. Each
+feature still guards its own convexity (the diffuse layer's mesh condition, above), but a store
+nothing guards, or a guard bypassed, now withholds the verdict instead of passing it: CaCl₂ with
+the mesh condition bypassed at a 1.77 nm edge has one negative direction, and a mode growing at
++7.86e8 s⁻¹ that the default shifts miss. With a negative direction, or a check that doesn't
+conclude, the verdict falls to the count, and `reason` says why. The corresponding exact balance
 projection has real nonpositive rates. A verified growing or oscillatory mode outside its
 error invalidates the check. Otherwise the verdict is `undecided`.
 
