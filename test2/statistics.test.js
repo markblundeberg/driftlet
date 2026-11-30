@@ -82,7 +82,7 @@ test('the models: K = ∂c/∂ζ by differences, symmetric, positive definite; i
   // the store's and SG's slopes against differences, their duals against the slopes; SG at a dilute
   // Fermi–Dirac species is sg's flux; consistent inputs (ζ_R − ζ_L = e − d), r·A ≥ 0
   const s = new Float64Array(8), s2 = new Float64Array(8);
-  const p = [1e-3, 0, ...MODELS['fermi-dirac']];
+  const p = [1e-3, 0, 1, ...MODELS['fermi-dirac']];
   for (const [zL, e, d] of [[-30, 0.3, -1.2], [2, -0.5, 3], [10, 1e-3, 0.4], [-3, 1.0, -20], [40, -2, 0.1]]) {
     const x = [zL, zL + e - d, e, d], N = sgStat.value(p, x, s);
     assert.ok(N * -e >= 0, `dissipative at ${x}`);

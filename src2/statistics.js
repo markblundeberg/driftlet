@@ -36,7 +36,8 @@
 //   sgStat      species a's flux L → R, Scharfetter–Gummel in μ̄ (1.x's "transport with non-ideal
 //               statistics"): N = −g·c_a,L·B(d′)·expm1(e) = g·c_a,R·B(−d′)·expm1(−e), d′ = d +
 //               ex_a,R − ex_a,L, ex = ζ − ln(c/c_ref) the excess; inputs (ζ_L (m), ζ_R (m), e = η_R −
-//               η_L, d = z Δφ̂ + Δμ°/RT), p = [g = D/h, a, …M]. Zero at e = 0 exactly, r·A ≥ 0, and
+//               η_L, d = z Δφ̂ + Δμ°/RT − ln ρ), p = [g = D/h, a, ρ, …M_L], ρ = c_ref,R/c_ref,L (a graded
+//               Fermi–Dirac species'; 1 else), c_R = ρ·c(M_L, ζ_R). Zero at e = 0 exactly, r·A ≥ 0, and
 //               in the continuum N = −(D c/RT)·∂μ̄/∂x: the generalised Einstein relation by
 //               construction (D the dilute coefficient). Ideal statistics give sg's flux.
 import { fermiHalf, fermiMinusHalf, fermiHalfInverse } from './fermi.js';
@@ -240,13 +241,14 @@ function crefOf(M, a) {
   return kind === KIND.lattice ? M[3 + a] : kind === KIND.debyeHuckel ? M[5 + a] : kind === KIND.redlichKister ? M[3] : M[2];
 }
 function sgValue(p, x, slope) {
-  const g = p[0], a = p[1], M = block(p, 2), m = M[1];
+  const g = p[0], a = p[1], rho = p[2], M = block(p, 3), m = M[1];
   const zL = x.subarray ? x.subarray(0, m) : x.slice(0, m), zR = x.subarray ? x.subarray(m, 2 * m) : x.slice(m, 2 * m);
   const e = x[2 * m], d = x[2 * m + 1], cref = crefOf(M, a);
   evaluate(M, zL, sc, sK);
   evaluate(M, zR, sc2, sK2);
-  const cL = sc[a], cR = sc2[a];
-  const exL = zL[a] - Math.log(cL / cref), exR = zR[a] - Math.log(cR / cref), dd = d + exR - exL;
+  // (the right end's c at its own c_ref, ρ·c_ref,L: a graded Fermi–Dirac species'; ex is c_ref's free)
+  const cL = sc[a], cR = rho * sc2[a];
+  const exL = zL[a] - Math.log(cL / cref), exR = zR[a] - Math.log(sc2[a] / cref), dd = d + exR - exL;
   let N, dNdcL = 0, dNdcR = 0, dNdd, dNde;
   if (e <= 0) {
     const b = bernoulli(dd), E = Math.expm1(e);
@@ -259,7 +261,7 @@ function sgValue(p, x, slope) {
   for (let b = 0; b < m; b++) {
     const kL = sK[a * m + b], kR = sK2[a * m + b];
     slope[b] = dNdcL * kL - dNdd * ((a === b ? 1 : 0) - kL / cL);
-    slope[m + b] = dNdcR * kR + dNdd * ((a === b ? 1 : 0) - kR / cR);
+    slope[m + b] = dNdcR * rho * kR + dNdd * ((a === b ? 1 : 0) - kR / sc2[a]);
   }
   slope[2 * m] = dNde; slope[2 * m + 1] = dNdd;
   return N;

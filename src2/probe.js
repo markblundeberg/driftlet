@@ -265,7 +265,7 @@ export function electricalGauge(model, { samples = 16, seed = 2, span = 20 } = {
   return out;
 }
 
-// The definition with species i's reference moved by λ_i (in RT): its μ° in every material and on every face's adsorbates, its
+// The definition with species i's reference moved by λ_i (in RT): its μ° in every material, every graded region and on every face's adsorbates, its
 // held level at every contact and in every port's outside phase, and a conductor's face's zeroCharge, in its carrier's frame (a
 // conductor itself has no μ°).
 export function shiftReferences(def, lambda) {
@@ -281,6 +281,13 @@ export function shiftReferences(def, lambda) {
     // (a fresh entry each: a definition may share one parameter object between species, as a
     // structured clone keeps it shared)
     for (const [name, p] of Object.entries(mat.species)) mat.species[name] = { ...p, mu0: p.mu0 + lambda[index.get(name)] * RT };
+  }
+  // (a graded region's μ° profile is its species' too)
+  for (const reg of d.regions ?? []) {
+    for (const [name, gr] of Object.entries(reg?.grade ?? {})) {
+      if (!index.has(name) || !gr?.mu0) continue;
+      reg.grade[name] = { ...gr, mu0: { ...gr.mu0, values: gr.mu0.values.map((v) => v + lambda[index.get(name)] * RT) } };
+    }
   }
   // (an adsorbate's μ° on a face is its species' too)
   for (const face of Array.isArray(d.interfaces) ? d.interfaces : Object.values(d.interfaces ?? {})) {

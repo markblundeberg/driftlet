@@ -409,6 +409,78 @@ function stoichiometry(rdef, path) {
   return terms;
 }
 
+// A profile { x, values } against the device's x (1.x's): x strictly increasing, read linearly
+// inside and constantly beyond its ends (profileAt).
+function profile(v, path, what, ok, okText) {
+  const form = `${path} must be a profile { x, values }: two arrays of the same length, positions (m, the device's x) and ${what}`;
+  need(isObject(v), `${form}, got ${shown(v)}`);
+  fields(v, path, ['x', 'values']);
+  need(Array.isArray(v.x) && Array.isArray(v.values) && v.x.length > 0 && v.x.length === v.values.length, form);
+  v.x.forEach((xk, k) => need(Number.isFinite(xk) && (k === 0 || xk > v.x[k - 1]), `${path}.x must be finite and strictly increasing, but x[${k}] is ${shown(xk)}`));
+  v.values.forEach((y, k) => need(Number.isFinite(y) && ok(y), `${path}.values[${k}] must be ${okText}, got ${shown(y)}`));
+  return { x: Float64Array.from(v.x), values: Float64Array.from(v.values) };
+}
+export function profileAt({ x, values: c }, at) {
+  if (at <= x[0]) return c[0];
+  const last = x.length - 1;
+  if (at >= x[last]) return c[last];
+  let lo = 0, hi = last;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (x[mid] <= at) lo = mid; else hi = mid; }
+  return c[lo] + ((c[hi] - c[lo]) * (at - x[lo])) / (x[hi] - x[lo]);
+}
+
+/** A region's material as it is at x: a graded region's μ°, cRef, D and ε there, the rest the material's. */
+export function gradedAt(mat, reg, x) {
+  if (!reg.gradeEpsr && !reg.grade?.some(Boolean)) return mat;
+  const mu0 = Float64Array.from(mat.mu0), cRef = Float64Array.from(mat.cRef), D = Float64Array.from(mat.D);
+  reg.grade.forEach((gr, i) => {
+    if (gr?.mu0) mu0[i] = profileAt(gr.mu0, x);
+    if (gr?.cRef) cRef[i] = profileAt(gr.cRef, x);
+    if (gr?.D) D[i] = profileAt(gr.D, x);
+  });
+  return { ...mat, mu0, cRef, D, epsr: reg.gradeEpsr ? profileAt(reg.gradeEpsr, x) : mat.epsr };
+}
+
+// A graded region (1.x's grade): a species' μ° (J/mol), cRef (mol/m³) and D (m²/s), and the
+// region's epsr, as profiles against the device's x in place of its material's: μ° and cRef read at
+// each node, D and ε at each segment's midpoint (features.js gradedAt). cRef only of an ideal or
+// Fermi–Dirac species; nothing in a conductor; nothing switching a motion or the electrostatics on
+// or off (a D or an ε graded where the material's is 0).
+function gradeOf(raw, path, mat, species, speciesIndex) {
+  const grade = new Array(species.length).fill(null);
+  let gradeEpsr = null;
+  if (raw === undefined) return { grade, gradeEpsr };
+  need(isObject(raw), `${path} must map species names to { mu0, cRef, D } (each a profile { x, values }), and may give epsr, a profile`);
+  need(!mat.conductor, `${path}: '${mat.name}' is a conductor, whose species have no concentrations to grade`);
+  const read = (v, k, at, what, ok, okText) => {
+    if (v[k] === undefined) return null;
+    need(isObject(v[k]), `${at}.${k} must be a profile { x, values } against the device's x (${what}), got ${shown(v[k])}`);
+    return profile(v[k], `${at}.${k}`, what, ok, okText);
+  };
+  for (const [sname, v] of Object.entries(raw)) {
+    const at = `${path}.${sname}`;
+    if (sname === 'epsr' && !speciesIndex.has('epsr')) {
+      need(mat.epsr > 0, `${at}: '${mat.name}' is strictly neutral (epsr 0), and a graded permittivity would make it otherwise; give the material an epsr > 0`);
+      need(!mat.models.some((md) => md.type === 'debye-huckel'), `${at}: '${mat.name}' has Debye–Hückel statistics, whose ε is their own: grading the region's would part Poisson's from the activities'`);
+      gradeEpsr = read(raw, 'epsr', path, 'relative permittivities', (e) => e > 0, 'a relative permittivity > 0');
+      continue;
+    }
+    need(speciesIndex.has(sname), `${at}: unknown species '${sname}' (or epsr, the permittivity)`);
+    const i = speciesIndex.get(sname);
+    need(mat.present[i], `${at}: '${sname}' is absent from material '${mat.name}'`);
+    need(isObject(v), `${at} must be { mu0, cRef, D }, each a profile { x, values } against the device's x`);
+    fields(v, at, ['mu0', 'cRef', 'D']);
+    need(v.cRef === undefined || mat.modelOf[i] < 0 || mat.models[mat.modelOf[i]].type === 'fermi-dirac', `${at}.cRef: '${sname}' has ${mat.models[mat.modelOf[i]]?.type} statistics in '${mat.name}'; only an ideal or Fermi–Dirac species' cRef can be graded (its mu0 and D can)`);
+    need(v.D === undefined || mat.D[i] > 0, `${at}.D: '${sname}' doesn't move in '${mat.name}' (D 0), and a graded D would make it move; give the material a D > 0`);
+    grade[i] = {
+      mu0: read(v, 'mu0', at, 'standard chemical potentials (J/mol)', () => true, 'finite'),
+      cRef: read(v, 'cRef', at, 'reference concentrations (mol/m³)', (c) => c > 0, 'a concentration > 0 (mol/m³)'),
+      D: read(v, 'D', at, 'diffusion coefficients (m²/s)', (d) => d > 0, 'a diffusion coefficient > 0 (m²/s)'),
+    };
+  }
+  return { grade, gradeEpsr };
+}
+
 // A material's statistics (src2/statistics.js; 1.x's spelling): a list of models, each naming the
 // species it covers (a species in at most one; the rest ideal). Each becomes a parameter block M
 // for the store and flux laws: fermi-dirac ({ order: 1/2 (default) | 0 }, each species its own
@@ -669,7 +741,7 @@ export function normalize(def) {
   const regions = def.regions.map((reg, r) => {
     const path = `regions[${r}]`;
     need(isObject(reg), `${path} must be an object`);
-    fields(reg, path, ['name', 'material', 'length', 'fixedCharge', 'c0', 'grid'], ['velocity', 'mixing', 'grade']);
+    fields(reg, path, ['name', 'material', 'length', 'fixedCharge', 'c0', 'grid', 'grade'], ['velocity', 'mixing']);
     need(reg.name === undefined || typeof reg.name === 'string', `${path}.name must be a string`);
     need(materialIndex.has(reg.material), `${path}.material: unknown material ${shown(reg.material)}`);
     const m = materialIndex.get(reg.material), mat = materials[m];
@@ -696,9 +768,11 @@ export function normalize(def) {
       for (const k of ['fixedCharge', 'c0', 'grid']) need(reg[k] === undefined, `${path}.${k}: a conductor region takes none (its carrier's level is linear across it, one cell)`);
       return { name: reg.name ?? `region ${r}`, material: m, length, fixedCharge: 0, c0: new Float64Array(n).fill(NaN), cells: [length], conductor: true };
     }
-    need(reg.fixedCharge === undefined || typeof reg.fixedCharge === 'number', `${path}.fixedCharge: a profile is not in the 2.0 slice`);
     need(!mat.phiFree || !reg.fixedCharge, `${path}.fixedCharge: '${mat.name}' holds no charged species to balance it (strictly neutral, φ-free)`);
-    const fixedCharge = reg.fixedCharge === undefined ? 0 : finite(reg.fixedCharge, `${path}.fixedCharge`);
+    // (a number, C/m³, or a profile { x, values } against the device's x, read at each node)
+    const fixedProfile = isObject(reg.fixedCharge) ? profile(reg.fixedCharge, `${path}.fixedCharge`, 'fixed charge densities (C/m³)', () => true, 'finite') : null;
+    const fixedCharge = fixedProfile ? NaN : reg.fixedCharge === undefined ? 0 : finite(reg.fixedCharge, `${path}.fixedCharge`);
+    const { grade, gradeEpsr } = gradeOf(reg.grade, `${path}.grade`, mat, species, speciesIndex);
     const c0 = new Float64Array(n).fill(NaN);
     if (reg.c0 !== undefined) {
       need(isObject(reg.c0), `${path}.c0 must map species names to concentrations`);
@@ -715,7 +789,7 @@ export function normalize(def) {
       fields(reg.grid, `${path}.grid`, ['hmin', 'hmax', 'ratio', 'minCells', 'hLeft', 'hRight']);
     }
     return {
-      name: reg.name ?? `region ${r}`, material: m, length, fixedCharge, c0,
+      name: reg.name ?? `region ${r}`, material: m, length, fixedCharge, fixedProfile, c0, grade, gradeEpsr,
       grid: gridGiven(reg.grid) ? reg.grid : gridGiven(def.grid) ? undefined : defaultSpacing(length),
     };
   });
@@ -738,7 +812,8 @@ export function normalize(def) {
   for (let f = 0; f < nf; f++) {
     const { path, def: idef = {} } = named[f];
     need(isObject(idef), `${path} must be an object`);
-    const matL = materials[regions[f].material], matR = materials[regions[f + 1].material];
+    // (each side as it is at the face: a graded region's μ°, c_ref, D and ε at its edge)
+    const matL = gradedAt(materials[regions[f].material], regions[f], grid.x[grid.regionEnd[f]]), matR = gradedAt(materials[regions[f + 1].material], regions[f + 1], grid.x[grid.regionStart[f + 1]]);
     const neutralSide = (m) => !m.conductor && m.epsr === 0;
     if (matL.conductor || matR.conductor) {
       need(!neutralSide(matL) && !neutralSide(matR), `${path}: a conductor's face beside a strictly neutral (ε = 0) side is planned (2B: its diffuse layer as an isotherm on the face's plane, as a capacitive face between two electrolytes takes one)`);

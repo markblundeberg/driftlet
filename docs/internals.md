@@ -306,6 +306,18 @@ it. adsorption.js's Frumkin coverage (a host's lattice too) is the regular solut
 A material that is strictly neutral and holds only neutral species is φ-free: it has no φ̂, its
 contacts take no φ law, and a face between two such materials ties no φ.
 
+### Graded regions and band data on the slice
+
+A region's `grade` (1.x's spelling) gives a species' μ°, c_ref and D, and the region's ε, as profiles
+{ x, values } against the device's x. μ° and c_ref are read at nodes, D and ε at segments' midpoints
+(definition.js gradedAt, the one reader: a face's step reads the edge's levels through it). A
+graded c_ref enters Scharfetter–Gummel as its ratio ρ across the segment: −ln ρ in the drift and
++ln ρ on the right end's activity (statistics.js sgStat's ρ for a Fermi–Dirac species), so a level
+μ̄ still carries exactly nothing. c_ref can be graded only for ideal and Fermi–Dirac species.
+`fixedCharge` may be a profile too. src2/data.js holds the band data: silicon's N_v is set from
+its measured n_i(300 K) = 9.65e9 cm⁻³, since 1.x's (Sze 1981) N_v halved n_i². Its sources, and
+which of them were opened, are in its head comment.
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.
