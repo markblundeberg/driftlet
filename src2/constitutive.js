@@ -14,6 +14,9 @@
 // charge channel): compile checks the channel's input k against its own endpoints' levels
 // (layout.js), and the second-law probe reads the affinity from it. A transport law that claims to
 // be exact for dilute drift–diffusion says patch: true, and probe.js's patch test holds it to that.
+// A law whose value takes either sign (a capacitor's charge) says signed: true: as a store, its
+// amount is no scale of its own (near zero charge it is ~0), so advance reads its slope instead,
+// for a starting step and an error floor.
 //
 // The laws and their inputs (η = μ̄/RT, φ̂ = Fφ/RT, ζ = η − zφ̂ − μ°/RT):
 //   sg          N = −g·c_ref·e^{ζ_L}·B(d)·expm1(e) = g·c_ref·e^{ζ_R}·B(−d)·expm1(−e), inputs (ζ_L,
@@ -73,7 +76,7 @@ export const sg = Object.freeze({
 });
 
 export const linear = Object.freeze({
-  name: 'linear', arity: 1, scratch: 0, affinity: Object.freeze({ input: 0, sign: 1 }), // a displacement's drop
+  name: 'linear', arity: 1, scratch: 0, signed: true, affinity: Object.freeze({ input: 0, sign: 1 }), // a displacement's drop
   value(p, x, slope) {
     slope[0] = p[0];
     return p[0] * x[0];

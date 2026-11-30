@@ -346,14 +346,45 @@ test('the cell through every driver at I0 on its stable leg: impedance, advance,
   }
 });
 
-test('a jump beside a conductor\'s face: the metal\'s face node keeps its level (the electrolyte behind it would float), and the cell charges from there', () => {
-  // (before: every amount kept, nothing tied the electrolyte's φ̂ to the contact but the metal's
-  // ohmic link, a rate: a 1 mV jump's projection never converged)
-  const m = compile(cellDef(0.01)), s = solve(m, null);
-  const a = advance(m, s.state, { V: { right: 0.011 } }, { t1: 1e-6 });
-  assert.ok(a.ok, a.reason);
-  for (const imp of a.state.impulses ?? []) for (const x of Object.values(imp.terminals)) assert.equal(x.charge, 0, 'the metal\'s RC (~1e-14 s) is the first steps\', not an impulse');
-  const later = advance(m, a.state, { V: { right: 0.011 } }, { t1: 1e-3 }), steady = solve(m, s.state, { V: { right: 0.011 } });
-  assert.ok(later.ok && steady.ok);
-  near(charges(m, later.state).metalCharge[1], charges(m, steady.state).metalCharge[1], 1e-6, 'charged to the steady plate at 11 mV');
+test('a jump beside a conductor\'s face: each metal moves with its contact (its RC an impulse, the geometric capacitor\'s charge), and the cell charges from there', () => {
+  // (before: the face node kept its level, so the step resolved the metal's RC spike, ΔV/R_metal,
+  // at h ~ 1e-4·RC, where the electrolyte's φ̂ is lost to round-off; Pt at σ = 1e12 was refused)
+  const C = 0.2, epsr = 78.4, Lw = 1e-6, dV = 1e-3;
+  // the ions can't move at the jump: the field steps uniformly across the water, the plates in series
+  const dq = dV / (2 / C + Lw / (epsr * EPS0));
+  for (const sigma of [9.523809523809524e6, 1e12]) {
+    const d = cellDef(0.01); d.materials.Pt = metal(sigma);
+    const m = compile(d), s = solve(m, null);
+    const a = advance(m, s.state, { V: { right: 0.01 + dV } }, { t1: 1e-6 });
+    assert.ok(a.ok, `σ ${sigma}: ${a.reason}`);
+    const imp = a.state.impulses[0].terminals;
+    near(imp.right.charge, dq, 1e-9, `σ ${sigma}: the impulse at the right, ΔV/(2/C + L/ε)`);
+    near(imp.left.charge, -dq, 1e-9, `σ ${sigma}: and its opposite at the left`);
+    const later = advance(m, a.state, { V: { right: 0.01 + dV } }, { t1: 1e-3 }), steady = solve(m, s.state, { V: { right: 0.01 + dV } });
+    assert.ok(later.ok && steady.ok, later.reason ?? steady.reason);
+    near(charges(m, later.state).metalCharge[1], charges(m, steady.state).metalCharge[1], 1e-6, `σ ${sigma}: charged to the steady plate at 11 mV`);
+  }
+});
+
+test('Cottrell\'s transient on a 100 µm cell: a step to 0.6 V across two fast Fe³⁺/Fe²⁺ electrodes, I(t) = F·c·√(D/πt) while √(Dt) ≪ L', () => {
+  // (before: every jump on this cell was refused, 1 mV to 0.6 V: the review's cottrell.mjs). 1 mM of
+  // each, 1 M of salt (no migration), k0 1e2 at both faces: each takes half the step, 0.3 V, ~12 V_T
+  // past its Nernst potential, so its reactant's surface concentration is ~e^{−12}·2c: semi-infinite
+  // diffusion to each face, the counter's mirror of the working one's, until √(Dt) nears L
+  const D = 1e-9, L = 1e-4, c = 1, sp = { D, mu0: 0 };
+  const face = { phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e2, alpha: 0.5 }] };
+  const m = compile({ T: 298.15, species: feSpecies(),
+    materials: { water: { epsr: 78.4, species: { 'Fe3+': sp, 'Fe2+': sp, 'Na+': sp, 'Cl-': sp } }, Pt: metal() },
+    regions: [{ material: 'Pt', length: 1e-6 }, { material: 'water', length: L, c0: { 'Fe3+': c, 'Fe2+': c, 'Na+': 1000, 'Cl-': 1005 } }, { material: 'Pt', length: 1e-6 }],
+    interfaces: [face, face], contacts: { left: held(), right: held() }, grid: { hmin: 5e-11, hmax: 1e-6, ratio: 1.1 } });
+  const rest = solve(m, null);
+  assert.ok(rest.ok, rest.reason);
+  let state = rest.state, t0 = 0;
+  for (const t1 of [1e-3, 1e-2, 1e-1]) {
+    const a = advance(m, state, { V: { left: 0.6 } }, { t0, t1 });
+    assert.ok(a.ok, `to ${t1} s: ${a.reason}`);
+    near(a.state.terminals.left.current, F * c * Math.sqrt(D / (Math.PI * t1)), 5e-3, `I at ${t1} s, Cottrell's`);
+    near(a.state.terminals.right.current, -a.state.terminals.left.current, 1e-6, `at ${t1} s: the counter's, its opposite`);
+    state = a.state; t0 = t1;
+  }
 });

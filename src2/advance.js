@@ -33,7 +33,7 @@ import { ladders } from './ladders.js';
 import { sharedEntries } from './ties.js';
 import { evaluate } from './assemble.js';
 import { sample, stepNewton } from './step-newton.js';
-import { projectStart } from './step-start.js';
+import { projectStart, conductorLink } from './step-start.js';
 import { storagePlan } from './storage.js';
 import { stepEquation } from './step-equation.js';
 import { stateFacts } from './facts.js';
@@ -75,10 +75,20 @@ function sameV(a, b) {
 
 // A local inverse rate scale from the same continuity Jacobian used by Newton.
 // The interval cap samples a callback before its first and last values can alias.
+// (A row holding a signed store, a conductor face's charge, reads its capacity, its stores' slopes:
+// the amount one thermal unit moves. Its amount is no scale: at zero charge it is ~0, and a hold of
+// the blocking cell at rest started at 4e-30 s, where the electrolyte behind the metal, tied to its
+// contact by h·g alone, floated.)
 function startingStep(L, x, span) {
   let step = span / 128;
+  const capacity = new Float64Array(L.n).fill(-1);
+  for (const st of L.stores) {
+    if (!st.law.signed || st.row < 0 || st.row >= L.n) continue;
+    capacity[st.row] = Math.max(capacity[st.row], 0);
+    for (let k = 0; k < st.inputs.length; k++) capacity[st.row] += Math.abs(x.ws.slopes[st.offset + k]);
+  }
   for (let r = 0; r < L.n; r++) {
-    const amount = Math.abs(x.ws.S[r]), response = x.ws.rowJ[r];
+    const amount = capacity[r] >= 0 ? capacity[r] : Math.abs(x.ws.S[r]), response = x.ws.rowJ[r];
     if (amount > 0 && response > 0) step = Math.min(step, 0.25 * (amount / response));
   }
   return step;
@@ -196,13 +206,20 @@ export function advance(model, state, drive = {}, options = {}) {
   }
 
   const dStore = new Float64Array(L.stores.length), dPlate = new Float64Array(nextV.length);
+  // each conductor face's store whose conductor a contact holds at a voltage (step-start.js)
+  const conductorFaces = L.stores.flatMap((st) => {
+    const link = st.row >= 0 && st.row < L.n && st.gauss >= 0 && st.gauss < L.n && L.node[st.gauss] !== L.node[st.row] && conductorLink(L, st.row);
+    return link ? [{ st, terminal: link.terminal }] : [];
+  });
   const amountFloor = new Float64Array(dStore.length);
   // The caller's floor alone. (A floor raised from every balance row's gross flux, 32ε·F·|z|·rowJ,
   // passed a reverse-biased diode's current 12% off as ok, 6.5e-5 A/m² against a 1.16e-4 signal
   // that the readback resolves to 4e-5 of itself: the re-check of the review's fixes,
   // 2.0/advance-recheck. The picovolt step it was aimed at is held by amountFloor below.)
   const currentAtol = opts.currentAtol;
-  for (const st of L.stores) if (st.terminal >= 0) {
+  // (and a signed store on a balance row, a conductor face's charge: at zero charge its rtol·|amount|
+  // is no floor, and the hold of the blocking cell at rest was refused on its 1e-25 mol/m² of noise)
+  for (const st of L.stores) if (st.terminal >= 0 || (st.law.signed && st.row >= 0 && st.row < L.n)) {
     for (let k = 0; k < st.inputs.length; k++) {
       amountFloor[st.index] += 64 * Number.EPSILON * Math.abs(old.ws.slopes[st.offset + k]);
     }
@@ -218,6 +235,8 @@ export function advance(model, state, drive = {}, options = {}) {
       const rb = L.readbacks[st.row - L.n];
       held[rb.terminal] += st.charge * dStore[st.index];
     }
+    // a conductor's face charge, carried in through its contact (the metal's RC, an impulse)
+    for (const { st, terminal } of conductorFaces) held[terminal] += st.charge * dStore[st.index];
     let net = 0, gross = 0, roundoff = 0;
     const terminals = {};
     for (let k = 0; k < nextV.length; k++) {
