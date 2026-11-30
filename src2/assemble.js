@@ -104,13 +104,15 @@ function kernelOf(L) {
   return K;
 }
 
-// The running two-word sum H + E of an input or a row, and addTerm (kernels/sum.js) on it, the same
-// operations in the same order: E collects the roundings of each product and partial sum.
-let H = 0, E = 0;
+// The running two-word sum HE[0] + HE[1] of an input or a row, and addTerm (kernels/sum.js) on it,
+// the same operations in the same order: HE[1] collects the roundings of each product and partial sum.
+// (A typed array, not two module variables: V8 boxes every double written to a module variable, and
+// that was half of a step's allocation, 0.6 GB in 5% of the CV's sweep.)
+const HE = new Float64Array(2);
 const SPLIT = 134217729;
 function term(nu, x, xLo) {
-  const hi = H, p = nu * x, s = hi + p;
-  H = s;
+  const hi = HE[0], p = nu * x, s = hi + p;
+  HE[0] = s;
   if (s - s !== 0) return;
   let e = Math.abs(hi) >= Math.abs(p) ? hi - s + p : p - s + hi;
   if (nu !== 1 && nu !== -1) {
@@ -118,7 +120,7 @@ function term(nu, x, xLo) {
     const cn = SPLIT * nu, nh = cn - (cn - nu), nl = nu - nh;
     e += nh * xh - p + nh * xl + nl * xh + nl * xl;
   }
-  E += e + nu * xLo;
+  HE[1] += e + nu * xLo;
 }
 
 // The physical inputs and the constitutive evaluations alone (no scatter): rates and amounts.
@@ -130,10 +132,10 @@ export function evaluateLaws(model, u, uLo, Vhat, ws) {
     const i0 = inStart[r], m = inStart[r + 1] - i0, x = xs[m];
     for (let k = 0; k < m; k++) {
       const i = i0 + k;
-      H = input[i].constant; E = 0;
+      HE[0] = input[i].constant; HE[1] = 0;
       for (let d = dStart[i]; d < dStart[i + 1]; d++) term(dW[d], Vhat[dT[d]], 0);
       for (let j = sStart[i]; j < sStart[i + 1]; j++) { const q = sS[j]; term(sW[j], u[q], uLo ? uLo[q] : 0); }
-      x[k] = H + E;
+      x[k] = HE[0] + HE[1];
     }
     const v = law[r].value(params[r], x, slope);
     if (store[r]) amount[index[r]] = v; else rate[index[r]] = v;
@@ -145,9 +147,9 @@ export function evaluateLaws(model, u, uLo, Vhat, ws) {
 // Accumulate one physical contribution, including a slot's low word when available.
 function scatter(ws, r, w, v, lo = 0) {
   const { Fhi, Flo, scaleAll } = ws;
-  H = Fhi[r]; E = Flo[r];
+  HE[0] = Fhi[r]; HE[1] = Flo[r];
   term(w, v, lo);
-  Fhi[r] = H; Flo[r] = E;
+  Fhi[r] = HE[0]; Flo[r] = HE[1];
   scaleAll[r] += Math.abs(w * v);
 }
 
@@ -162,9 +164,9 @@ export function evaluate(model, u, uLo, Vhat, ws) {
     const slot = cSlot[c], r = slot >= 0 ? u[slot] : rate[cIndex[c]], lo = slot >= 0 && uLo ? uLo[slot] : 0;
     for (let e = eStart[c]; e < eStart[c + 1]; e++) {
       const row = eRow[e], w = eW[e];
-      H = Fhi[row]; E = Flo[row];
+      HE[0] = Fhi[row]; HE[1] = Flo[row];
       term(w, r, lo);
-      Fhi[row] = H; Flo[row] = E;
+      Fhi[row] = HE[0]; Flo[row] = HE[1];
       scaleAll[row] += Math.abs(w * r);
     }
     if (slot >= 0 && cLaw[c]) {

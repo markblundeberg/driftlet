@@ -27,6 +27,12 @@ export function sample(model) {
   };
 }
 
+// every entry finite (a loop: .every(Number.isFinite) boxed each entry, a tenth of a step's allocation)
+function finite(a) {
+  for (let k = 0; k < a.length; k++) if (a[k] - a[k] !== 0) return false;
+  return true;
+}
+
 export function stepNewton(model, opts, diagnostics, equationSize = model.layout.n) {
   const L = model.layout;
   const n = L.n, trial = sample(model);
@@ -46,7 +52,7 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
   const rowName = eqn => eqn.rowName?.(worstRow) ?? L.keys[worstRow];
   function measure(eqn, x, out, floors) {
     evaluate(model, x.u, x.uLo, x.V, x.ws);
-    if (!x.ws.amount.every(Number.isFinite) || !x.ws.rate.every(Number.isFinite)) return Infinity;
+    if (!finite(x.ws.amount) || !finite(x.ws.rate)) return Infinity;
     eqn.residual(x);
     let worst = 0;
     for (let r = 0; r < equationSize; r++) {
