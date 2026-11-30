@@ -272,8 +272,14 @@ capacitive plate stores and Gauss readbacks contribute displacement current.
 A drive callback returns `{ V: { left, right } }` with voltages in volts. Give each kink and jump
 in `breakpoints` and use `drive(t, 'left')` and `drive(t, 'right')` for the two limits of a jump.
 The method restarts at an edge. At a voltage jump, the driver projects Gauss at fixed independent
-particle inventories before taking a step. `state.impulses` lists the jump time and each terminal's
-instantaneous charge in C/m². The first step measures regular current from the projected state,
+particle inventories before taking a step. Its Newton starts with each held contact box's φ̂ moved
+with the box's held levels (its stores' inputs, so each carrier's ζ, unchanged, and a trapped
+state's level beside it with it), and caps an iteration at 10 in the largest change of a store's
+input rather than of a potential: a jump moves every potential together while the kept amounts fix
+each ζ, so a diode takes a 0.2 → −50 V jump, its impulse the geometric capacitor's ε·ΔV/L. The
+cold start and a jump are each one Newton solve with no continuation; where it fails, the refusal
+says what reaches the drive instead (steady's state, or a ramp). `state.impulses` lists the jump
+time and each terminal's instantaneous charge in C/m². The first step measures regular current from the projected state,
 and the next step uses BDF2 if its ratio is eligible. Fixed steps use `step` in seconds.
 If fixed-step Newton fails to converge and detects a weakly coupled island, the driver
 retries the same step from the last accepted sample. It uses the island's summed flux
