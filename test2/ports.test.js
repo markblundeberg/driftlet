@@ -192,6 +192,26 @@ test('a blocking port at a held current: at I = 0 it solves (a cold start unchar
   }
 });
 
+test('a source step behind R on the double-layer pore: the jump passes no impulse, the port\'s charge continuous, its first current at most ΔV/R', () => {
+  // (the ports review's finding 5: "the jump changes terminal electrode's charge" on a pore at rest,
+  // whose Q is rounding, 1e-67, against which the check measured a change of 1.7e-80: the check's
+  // scale now has the terminal's capacitance in it. Fixed steps: adaptive BDF2 on this pore is the
+  // advance helper's, finding 4)
+  const R = 1, dV = 0.01, d = pore({ grid: { hmin: 2e-7, hmax: 2e-7 }, V: 0 }); d.ports[0].R = R;
+  const m = compile(d), s = solve(m, null);
+  assert.ok(s.ok, s.reason);
+  const Q0 = solution(m, s.state).terminals.electrode.charge;
+  const a = advance(m, s.state, { V: { electrode: dV } }, { t1: 4e-12, step: 1e-12 });
+  assert.ok(a.ok, a.reason);
+  const imp = a.state.impulses?.[0]?.terminals?.electrode?.charge ?? 0;
+  assert.ok(Math.abs(imp) < 1e-15, `no impulse behind R: ${imp}`);
+  const t = solution(m, a.state).terminals.electrode;
+  assert.ok(t.current > 0 && t.current <= dV / R * (1 + 1e-9), `the first current ${t.current} ≤ ΔV/R ${dV / R}`);
+  assert.ok(Math.abs(t.charge - Q0 - t.current * 4e-12) < 1e-3 * Math.abs(t.current * 4e-12) + 1e-20, 'the charge only what the current brought');
+  const b = advance(m, a.state, { V: { electrode: dV } }, { t0: 4e-12, t1: 1e-3, step: 1e-5 });
+  assert.ok(b.ok, b.reason);
+});
+
 test('ports: their spelling, and what is refused by name', () => {
   const p = (o) => { const d = pore(); d.ports[0] = { ...d.ports[0], ...o }; return d; };
   refuses(p({ region: 'nowhere' }), /ports\[0\]\.region: no region "nowhere"/);
