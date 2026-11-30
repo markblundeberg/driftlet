@@ -200,12 +200,15 @@ function recordTimes(record, t0, t1) {
   if (record.every !== undefined) {
     const dt = record.every;
     if (!(typeof dt === 'number' && Number.isFinite(dt) && dt > 0)) return `record.every must be a positive spacing in s, got ${dt}`;
-    const n = Math.floor((t1 - t0) / dt + 1e-9);
+    // (counted at the clock's resolution: (t1 − t0)/Δt at t0 = 12.5 s and Δt = 3e-7 s came to
+    // 9.99999999 and dropped the last point)
+    const clock = 64 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(t1));
+    const n = Math.floor((t1 - t0 + clock) / dt + 1e-9);
     if (n > 1e7) return `record.every: ${n} times from t0 to t1 (at most 1e7)`;
     times = [];
     for (let k = 1; k <= n; k++) {
       const t = t0 + k * dt;
-      times.push(t > t1 || Math.abs(t - t1) <= 4 * Number.EPSILON * Math.max(Math.abs(t1), Math.abs(t0)) * k ? t1 : t);
+      times.push(t > t1 || Math.abs(t - t1) <= clock + 4 * Number.EPSILON * Math.abs(t1) * k ? t1 : t);
     }
   } else {
     if (!(Array.isArray(record.at) || ArrayBuffer.isView(record.at))) return 'record.at must be a list of times (s, on the state\'s clock)';
@@ -710,7 +713,10 @@ function advanceRun(model, state, drive = {}, options = {}) {
     switched = false;
     // (a fixed step cut short to land on a record time keeps its grid: the next ends on it again)
     const landed = landing && endTau === limit;
-    if (!(fixed && landed && endTau !== proposal)) stepIndex++;
+    // (off the grid at the clock's resolution: a record time t0 + k·h formed on the absolute clock is
+    // the grid point to rounding, not to the bit, and read as off the grid it held stepIndex, so the
+    // next step ended where this one did: 56 of 65 clocks refused, the groundwork review's finding 2)
+    if (!(fixed && landed && Math.abs(endTau - proposal) > rounding)) stepIndex++;
     if (recorded) record(h);
     if (hitEdge) {
       edge++;

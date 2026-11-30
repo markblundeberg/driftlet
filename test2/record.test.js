@@ -104,3 +104,25 @@ test('record: at a list of times, with fixed steps (each landing off the grid on
   // no record, no trace
   assert.equal(g.trace, undefined);
 });
+
+test('fixed steps recorded on their own grid from clocks that aren\'t 0, and past a breakpoint: each the unrecorded call\'s steps, every point landed', () => {
+  // (a record time t0 + k·h is the grid point to rounding, not to the bit: read as off the grid it
+  // held the step index, and 56 of the groundwork review's 65 clocks refused "step size underflows")
+  const m = compile(fx.salt({ V: 0 })), rest = solve(m, null), drive = { V: { right: 0.01 } };
+  let n = 0;
+  for (const t0 of [0.1, 0.3, 0.7, 1, 1.7, 12.5, 600, 1e-3, 2.5e-6]) for (const step of [0.1, 1e-3, 1e-6, 3e-7]) {
+    const s = { ...rest.state, time: t0 }, t1 = t0 + 10 * step;
+    const plain = advance(m, s, drive, { t1, step }), r = advance(m, s, drive, { t1, step, record: { every: step } });
+    assert.ok(plain.ok && r.ok, `t0 ${t0}, step ${step}: ${plain.reason ?? ''} ${r.reason ?? ''}`);
+    assert.deepEqual([r.diagnostics.accepted, r.diagnostics.be, r.trace.t.length], [10, plain.diagnostics.be, 10], `t0 ${t0}, step ${step}`);
+    const a = r.state.terminals.right.current, b = plain.state.terminals.right.current;
+    assert.ok(Math.abs(a - b) <= 1e-9 * Math.max(...r.trace.terminals.right.current.map(Math.abs)), `t0 ${t0}, step ${step}: ${a} against ${b}`); // (at the end of a long step the current is noise, 1e-16)
+    n++;
+  }
+  assert.equal(n, 36);
+  // past a breakpoint the grid starts again at it (a triangle's kink, record every step from 0)
+  const tri = (t) => 0.1 * (t <= 1e-3 ? t / 1e-3 : 2 - t / 1e-3);
+  const k = advance(m, rest.state, (t) => ({ V: { right: tri(t) } }), { t1: 1.5e-3, breakpoints: [1e-3], step: 1e-4, record: { every: 1e-4 } });
+  assert.ok(k.ok, k.reason);
+  assert.deepEqual([k.diagnostics.accepted, k.trace.t.length], [15, 15]);
+});
