@@ -943,8 +943,8 @@ carries the species in equilibrium, the level is held there through the face: at
 region's first node, the same level by the link (the port's flux counts it all). So a node's
 level is held by one port: two windows that both hold it there, overlapping or on either side of
 such a face, are refused. A port that acts on no node at all (an electrode whose `area` is 0
-throughout its window, a capacitance only in the box of an end node whose contact sets φ, a level
-held only at a device end its contact links) is refused too.
+throughout its window, a capacitance only in the box of an end node whose contact sets φ) is
+refused too.
 
 On a [conductor region](#materials), a port is a wire to the whole conductor: it takes no window,
 only the conductor's carrier, and a conductance link's `G` is per area (S/m², a resistance
@@ -963,7 +963,11 @@ species: {
 
 Links and offsets are those of contacts, per volume instead of per area: 0 by default only for
 the terminal species, and an absolute `mu` for neutral species. A held (`'equilibrium'`) level
-leaves the device's two end nodes to their contacts. A port that exchanges only neutral species
+whose window reaches a device end where the contact holds the same species is refused: the two
+levels would meet one cell apart, and the current between them would be the grid's, doubling as
+the cells halve. `from` and `to` default to the region's ends, so give the window a gap from that
+contact (its drop then sits across the gap, and the current has its limit), or block the species
+there. A port that exchanges only neutral species
 carries no current, so its voltage means nothing: give it no drive (`V`, `R` or `I`) and no `terminal`.
 
 A port driven by a current floats to whatever voltage delivers it: with a conductance `G` per

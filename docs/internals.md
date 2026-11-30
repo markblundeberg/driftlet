@@ -386,7 +386,10 @@ closed form stated beside its device (test2/port-rest-fixtures.js), and to 1.26 
 
 - **A held level** (`'equilibrium'`) holds η at each node inside the window, x in [from, to], at the
   outside's level; it is not an unknown, and its supply, the held box's completed balance, is the
-  port's. A device end node whose contact holds the species is left to the contact. Where a held
+  port's. A window that reaches a device end node whose contact holds the species is refused by
+  name: the contact's level and the port's would meet one cell apart, so the current would be the
+  grid's (the review's well: I·h constant from h = 4 to 0.5 µm, ok, no warning); a window short of
+  the contact has its limit, the drop across the gap (test2/port-links.test.js). Where a held
   node is tied onward by an equilibrium link (a pinned or capacitive face), the port holds every
   node the link ties, the same level by the link, and the link between them is idle: what crosses
   it stays in the port's held boxes, whose balances sum to the port's supply either way. (1.x held a

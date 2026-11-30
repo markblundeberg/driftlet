@@ -686,8 +686,8 @@ function driveOf(cdef, path) {
 //   at a region's last node is held there, the face's tie carrying it on (1.x held it at the next
 //   region's first node instead, a workaround for its block solver: ties.js keeps such a tie a
 //   multiplier); two holds on one level (two ports, or a port and a contact, on nodes one
-//   equilibrium link ties) are refused, and a device end node whose contact holds the species is
-//   left to the contact;
+//   equilibrium link ties) are refused, and so is a window that reaches a device end node whose
+//   contact holds the species (the two levels one cell apart: a current set by the grid);
 // - a capacitance { C (F/m²), zeroCharge (V − φ at zero charge, V) } per area of electrode (area,
 //   m²/m³), its plate on the port's side and the window's charge balance the opposite;
 // - gates (1.x's P6; with a capacitance): at each node, each gate a fraction with Hodgkin–Huxley
@@ -820,9 +820,17 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
         });
       }
       if (link.type === 'equilibrium') {
-        // the nodes it holds: inside the window, but a device end node whose contact holds the species
-        out.held = inside.filter((g) => !((g === 0 && contacts.left.links[i].type !== 'blocked') || (g === grid.nNodes - 1 && contacts.right.links[i].type !== 'blocked')));
-        need(out.held.length > 0, `${lpath}: the window [${from}, ${to}] holds no grid node for its level${inside.length ? ' but a device end node, which its contact holds' : ''}; widen it or refine the grid`);
+        // the nodes it holds: inside the window. One that reaches a device end node whose contact
+        // holds the species is refused: the contact's level and the port's would meet one cell
+        // apart, the whole drop on that cell, so the current between them would be the mesh's (∝ 1/h,
+        // with no limit as h → 0: the review's well, I·h constant over h 4 … 0.5 µm)
+        const end = inside.find((g) => (g === 0 && contacts.left.links[i].type !== 'blocked') || (g === grid.nNodes - 1 && contacts.right.links[i].type !== 'blocked'));
+        if (end !== undefined) {
+          const side = end === 0 ? 'left' : 'right';
+          need(false, `${lpath}: the window [${from}, ${to}] reaches the ${side} contact, which holds '${sname}' at its own level: the two levels would meet one cell apart, so the current between them would be the grid's, growing as 1/h; end the window short of the contact (${side === 'left' ? 'from > 0' : `to < ${reg.length}`}, the distance its drop then sits across), or block '${sname}' at the contact`);
+        }
+        out.held = inside;
+        need(out.held.length > 0, `${lpath}: the window [${from}, ${to}] holds no grid node for its level; widen it or refine the grid`);
       }
       links[i] = out;
     }
