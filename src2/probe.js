@@ -45,6 +45,8 @@
 //                           (the Maxwell relation between the amount it stores and the charge it
 //                           puts in Gauss), at random states (a held level's store: its ∂n/∂η from
 //                           its law's slope and its level's weight before the hold substituted it).
+//                           An isotherm's stores (a diffuse layer's Γ_i, reading its plane's φ̂ and
+//                           the other ions) are byKind's, checked jointly with its charge (Gibbs).
 //   chargeSign(model)       every charge contribution to a Gauss row carries charge down the
 //                           potential it reads: a displacement or a plate's charge grows with the
 //                           drop it reads (ε > 0, C > 0), a mobile charge store screens (its charge
@@ -439,7 +441,9 @@ export function storage(model, { samples = 8, seed = 8, span = 20 } = {}) {
     const { u, uLo, Vhat } = randomState(model, rand, span);
     evaluateLaws(model, u, uLo, Vhat, ws);
     for (const st of L.stores) {
-      if (st.of !== 'species') continue;
+      // (an isotherm's stores read their plane's φ̂ and the other ions' activities by design, and are
+      // checked jointly with its charge, byKind's store check: Gibbs, not a store's own Maxwell)
+      if (st.of !== 'species' || st.isotherm) continue;
       const slope = (s) => st.inputs.reduce((t, x, j) => t + ws.slopes[st.offset + j] * weightOn(x, s), 0);
       const a = ws.amount[st.index], phi = st.gauss >= 0 ? phiOf(st.gauss) : -1;
       const dEta = st.row < L.n ? slope(st.row) : ws.slopes[st.offset] * st.etaWeight, dPhi = phi >= 0 ? slope(phi) : 0;

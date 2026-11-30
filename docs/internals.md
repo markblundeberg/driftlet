@@ -231,6 +231,14 @@ changes of composition (for a z:z salt, h/2 > λ_D(1 − sech(s/2))). `condition
 solve, advance's steps, stability and impedance, and refuses below it, naming the edge width
 the state needs.
 
+A conductor's face beside an ε = 0 electrolyte takes the same layer on its electrolyte plane,
+and needs one. The metal's surface charge reads that plane's φ̂ and is booked in its Gauss row, so
+σ_M + q = 0 there and the Stern gap is the plane's drop from the metal. Its Butler–Volmer
+participants read their activities at the plane, c_edge·e^{−z·s}, beside the same affinity. That is
+Frumkin's correction: the outer plane's concentrations, and the drop across the Stern gap alone.
+`solution().electrodes` marks such a face `diffuse: true`, resolution 0. Inner planes (the
+adsorbates below) are refused beside a conductor's face.
+
 ### Inner planes and adsorbates
 
 A capacitive face's side can take an inner plane, `inner: { left | right: { C, adsorbates: {
