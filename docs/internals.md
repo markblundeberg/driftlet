@@ -241,9 +241,12 @@ of one grand potential, so the probe checks their joint Jacobian symmetric, at a
 neutral directions. The lumped store is passive only above a mesh condition (a0-face-design §2):
 the edge half-cell plus the layer at fixed plane charge must be positive definite on neutral
 changes of composition (for a z:z salt, h/2 > λ_D(1 − sech(s/2))). `conditions.js` checks it in
-solve, advance's steps, stability and impedance, and refuses below it, naming the edge width
+solve, advance's start and every accepted step (a path leaving the admissible region is refused
+where it leaves), stability and impedance, and refuses below it, naming the edge width
 the state needs. Stability checks convexity on the device as a whole as well, before detailed
 balance may decide (below).
+In frequency an ε = 0 bulk has no displacement of its own: `solution().neutralBulk` reports
+where it would set in, κ/ε at the bulk's least conductive node, ε the layer's (an indicator).
 
 A conductor's face beside an ε = 0 electrolyte takes the same layer on its electrolyte plane,
 and needs one. The metal's surface charge reads that plane's φ̂ and is booked in its Gauss row, so

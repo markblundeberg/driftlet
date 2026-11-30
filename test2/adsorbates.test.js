@@ -175,6 +175,35 @@ test('the triple layer through the probes and every driver; stable at equilibriu
   near(rr.theta, ref.theta, 1e-12, 'reordered: θ');
 });
 
+test('Frumkin\'s isotherm for every g > −4 against a 50-digit reference (fixtures/frumkin.py): θ, 1 − θ and dθ/dζ within its conditioning; a strong repulsion through a device', () => {
+  // (ζ(θ) = ln(θ/(1 − θ)) + gθ rises for every g > −4, 1/(θ(1 − θ)) ≥ 4: θ(ζ) single-valued, g > 0 a
+  // repulsion. The unguarded Newton fell into a two-cycle past g ≈ 11.475: coverage(6, 12) was 0.9952,
+  // the 2B faces review's finding 3. The bound: y = ζ − gθ formed from numbers of size max(|ζ|, g)
+  // carries a few of their ulps, θ that times dθ/dζ)
+  for (const l of readFileSync(new URL('./fixtures/frumkin.ndjson', import.meta.url), 'utf8').trim().split('\n').map(JSON.parse)) {
+    const o = coverage(l.zeta, l.g), slope = Number(l.slope), bound = 8 * Number.EPSILON * (1 + Math.max(Math.abs(l.zeta), Math.abs(l.g))) * slope;
+    assert.ok(Math.abs(o[0] - Number(l.theta)) <= bound + 2 * Number.EPSILON * Number(l.theta), `g ${l.g}, ζ ${l.zeta}: θ ${o[0]} vs ${l.theta}`);
+    assert.ok(Math.abs(o[1] - Number(l.bare)) <= bound + 2 * Number.EPSILON * Number(l.bare), `g ${l.g}, ζ ${l.zeta}: 1 − θ ${o[1]} vs ${l.bare}`);
+    assert.ok(Math.abs(o[2] / slope - 1) <= 1e-12, `g ${l.g}, ζ ${l.zeta}: dθ/dζ`);
+  }
+  assert.ok(Math.abs(coverage(6, 12)[0] - 0.5) < 1e-15 && Math.abs(coverage(10, 20)[0] - 0.5) < 1e-15, 'the review\'s two cases');
+  // a dense sweep of the isotherm's residual where Newton can cycle or spiral (the review's
+  // cov_fuzz.mjs: at g = 20 two of its 7300 points, ζ 3.22 and 16.77, spiral without closing in)
+  for (const g of [11.475, 12, 20, 50, 200]) {
+    for (let zeta = -40; zeta <= 40 + g; zeta += 0.0137) {
+      const [t, u] = coverage(zeta, g), r = Math.log(t / u) + g * t - zeta;
+      assert.ok(Math.abs(r) <= 16 * Number.EPSILON * (1 + Math.abs(zeta) + g), `g ${g}, ζ ${zeta}: residual ${r}`);
+    }
+  }
+  // through a device: g = 20 (the review's batch4.mjs g: "Newton did not converge … inner@0:right")
+  for (const a of [{ g: 20, mu0: -45000 }, { g: 15, mu0: -40000 }]) {
+    const m = compile(saltCell({ V: 0.1, inner: innerOf('Cl-', { sites: 3e-6, k: 1e3, ...a }), grid: { hmin: 2e-8, hmax: 1e-7 } })), s = solve(m, null);
+    assert.ok(s.ok, `${JSON.stringify(a)}: ${s.reason}`);
+    const th = readout(m, s.state).theta;
+    assert.ok(th > 0.05 && th < 0.95, `${JSON.stringify(a)}: θ ${th} mid-range`);
+  }
+});
+
 test('inner planes: their spelling, and what is refused by name', () => {
   const d = (a, extra = {}) => saltCell({ V: 0.1, inner: { right: { C: 0.8, adsorbates: { 'Cl-': { mu0: -6000, sites: 1e-6, k: 1e-3, ...a } }, ...extra } } });
   refuses(d({ g: -4 }), /g: a Frumkin attraction g ≤ −4 splits the isotherm into two phases \(planned\)/);
