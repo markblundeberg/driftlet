@@ -337,8 +337,16 @@ test('the review\'s between-call paths: a state meets only its own device, its d
       assert.equal(r.ok, false, `${verb}: accepted another device's state`);
       assert.match(r.reason, foreign, verb);
     }
-    assert.throws(() => solution(dev, st), /solution: the state is another device's .*carry it onto this one first/);
+    assert.throws(() => solution(dev, st), foreign, 'solution');
   }
+  // (the same cell at another plate capacitance, the groundwork review's dev3: its plate charge was
+  // read off the other's unknowns, 7.0e-4 C/m² where A's is 2.8e-3; and a failed result's state)
+  const plateA = compile(fx.salt({ V: 0.1 })), plateB = compile(fx.salt({ V: 0.1, C: 0.1 })), sP = solve(plateA, null).state;
+  assert.equal(plateA.layout.n, plateB.layout.n, 'one layout size');
+  assert.throws(() => solution(plateB, sP), /solution: the state is another device's .*carry\(model, state\)/);
+  const failed = newton(m, { ...on.state, u: on.state.u.map(() => NaN) });
+  assert.equal(failed.ok, false);
+  assert.throws(() => solution(m, failed.state), /solution: no state \(got undefined\): a failed result has none, its reason says why/);
   // 2. a terminal the call doesn't name keeps the state's drive (0.4 V), not the definition's (0)
   const again = solve(m, on.state, {});
   assert.ok(again.ok && Math.abs(solution(m, again.state).terminals.left.V - 0.4) <= 1e-15);

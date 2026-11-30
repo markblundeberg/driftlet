@@ -79,13 +79,16 @@ import { layerReach, cautions } from './conditions.js';
 import { transportMatrix } from './stefan.js';
 import { gradedAt } from './definition.js';
 import { excessOf, KIND } from './statistics.js';
-import { stateModel } from './carry.js';
+import { stateModel, FOREIGN } from './carry.js';
 
 export function solution(model, state) {
   // (a state of one of model's drive variants is read on its own; one of another device is refused:
   // read on model, its unknowns would be another layout's, carry.js)
+  // (a failed result has no state: read as one, its undefined was a TypeError, the groundwork review's
+  // finding 3)
+  if (!state || typeof state !== 'object' || !state.u) throw new RangeError(`solution: ${state === undefined || state === null ? `no state (got ${state}): a failed result has none, its reason says why; read the last result that was ok` : 'a state is an object with u and uLo (a solve\'s, an advance\'s or a branch\'s)'}`);
   const own = stateModel(model, state);
-  if (!own && state?.modelKey !== undefined) throw new RangeError(`solution: the state is another device's (its key ${state.modelKey}, not ${model.key}): carry it onto this one first, carry(model, state)`);
+  if (!own && state.modelKey !== undefined) throw new RangeError(FOREIGN('solution', state.modelKey));
   model = own ?? model;
   const L = model.layout, { spec } = model, { grid, species } = spec;
   const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});

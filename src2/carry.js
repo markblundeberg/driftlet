@@ -177,7 +177,7 @@ function origin(model, state) {
   return null;
 }
 
-const FOREIGN = (verb, key) => `${verb ? `${verb}: ` : ''}the state is another device's (its key ${key}): a state moves to a new device by carry(model, state), which maps it by its rule, never by its index`;
+export const FOREIGN = (verb, key) => `${verb ? `${verb}: ` : ''}the state is another device's (its key ${key}): a state moves to a new device by carry(model, state), which maps it by its rule, never by its index`;
 
 // A verb's call: its model and state (the state's own drive variant, switched where the call names
 // another kind), and its controls, every terminal named (the state's drive where the call names none)
