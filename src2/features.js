@@ -94,7 +94,7 @@ import { sg, sgFlow, mixing, linear, massAction, srh, auger, ideal, constant, so
 import { crossSection } from './grid.js';
 import { maxwellStefan } from './stefan.js';
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
-import { coverageStore, adsorptionRate } from './adsorption.js';
+import { coverageStore, adsorptionRate, sited } from './adsorption.js';
 import { hopRate } from './host.js';
 import { butlerVolmerDrawn } from './draw.js';
 import { statStore, sgStat, KIND } from './statistics.js';
@@ -644,42 +644,102 @@ function reaction(spec, k, r) {
 }
 
 // An internal port (definition.js portsOf; a0-face-design §6, the second host of a face's
-// processes): at each node g of its window, weighted by its electrode there (a·w_g per unit
-// cross-section, w_g the node's share of the window), a plate store of charge, C·(V − zeroCharge −
-// φ_g) per area on the port's side, in the node's Gauss row (at ε = 0 its neutrality ρ + aσ = 0),
-// the port's terminal's charge; and each reaction, Butler–Volmer as at a conductor's face, its node
-// participants borrowing their activities from their stores, its outside one (the terminal
-// species) at activity 1 and at a held level of the port's outside phase: one unknown outside every
-// block, held at z·(V̂ + offset/V_T) (its supply, the port's current, that level's readback). Driven by a current
-// or through a resistance, its voltage is an unknown (layout makes it global: it is read across
-// the window), its row the port's current.
+// processes): at each node g of its window, weighted by its share of the window (w_g, m of window
+// per m² of cross-section) and its electrode there (a·w_g):
+// - a plate store of charge, C·(V − zeroCharge − φ_g) per area on the port's side, in the node's
+//   Gauss row (at ε = 0 its neutrality ρ + aσ = 0), the port's terminal's charge;
+// - each gate (a state of the node's block, its fraction on its own row), relaxed by a modulating
+//   channel at α(1 − x) − βx in the membrane's voltage there, V_m = φ_g − (V − zeroCharge);
+// - each species link: a held ('equilibrium') level holds η at each node inside the window at the
+//   outside's (not an unknown: its supply the held box's completed balance, the port's); a
+//   conductance or exchange, a dissipative channel from the port's outside level for that species
+//   (one unknown outside every block, held at its level: z·(V̂ + offset/V_T), or μ/RT) to the
+//   node, w·k·(η_out − η), k = G·RT/(z²F²) or k, gated by Π x^p of the node's gates;
+// - each surface species: its level (an unknown of the node's block, kind 'level'; a species index
+//   past the device's, its own) and its amount a·w·Γ·θ on a Langmuir lattice of the node's sites
+//   (statistics.js's lattice, c_ref = c_max = Γ, so ζ = ln(θ/θ₀));
+// - each reaction, Butler–Volmer as at a conductor's face, its node participants borrowing their
+//   activities from their stores (a surface species' ζ = ln(θ/θ₀)), times θ₀^K (adsorption.js
+//   sited) where it meets the surface, its outside one (the terminal species) at activity 1 and at
+//   the port's outside level of it.
+// Driven by a current or through a resistance, its voltage is an unknown (layout makes it global:
+// it is read across the window), its row the port's current.
 function port(spec, k) {
-  const { species, VT } = spec, p = spec.ports[k], name = p.name;
+  const { species, VT, RT } = spec, p = spec.ports[k], name = p.name;
   const unknowns = [], channels = [], stores = [], holds = [];
-  const outside = (i) => `port@${name}:${i}`;
-  if (p.terminal !== null && p.reactions.length) {
-    const i = p.terminal, z = species[i].z;
-    unknowns.push({ key: outside(i), block: null, kind: 'level', species: i, gauge: z, chem: i });
-    holds.push({ key: outside(i), terminal: name, level: affine([], (z * p.offset) / VT, [[name, z]], [[i, 1]]) });
-  }
+  const outside = (i) => `port@${name}:${i}`, outsides = new Set();
+  // the outside phase's level of species i: z·(V̂ + offset/V_T), or a neutral one's μ/RT
+  const levelOf = (i, l) => (species[i].z === 0 ? affine([], l.mu / RT, [], [[i, 1]]) : affine([], (species[i].z * l.offset) / VT, [[name, species[i].z]], [[i, 1]]));
+  const outsideLevel = (i, level) => {
+    if (outsides.has(i)) return;
+    outsides.add(i);
+    unknowns.push({ key: outside(i), block: null, kind: 'level', species: i, gauge: species[i].z, chem: i });
+    holds.push({ key: outside(i), terminal: name, level });
+  };
+  if (p.terminal !== null && p.reactions.length) outsideLevel(p.terminal, levelOf(p.terminal, { offset: p.offset }));
+  const gateKey = (q, g) => `pgate@${name}:${q}:${g}`, surfKey = (s, g) => `psurf@${name}:${s}:${g}`, covId = (s, g) => `pcov@${name}:${s}:${g}`;
+  const host = spec.materials[spec.regions[p.region].material];
+  // held levels: each node inside the window, at the outside's
+  species.forEach((sp, i) => {
+    const l = p.links[i];
+    if (l?.type !== 'equilibrium') return;
+    const level = levelOf(i, l);
+    for (const g of l.held) holds.push({ key: key.eta(g, i), terminal: name, level });
+  });
   for (const { g, w } of p.nodes) {
-    const A = p.area * w; // m² of electrode per m² of cross-section at this node
+    const A = (p.area ?? 0) * w; // m² of electrode per m² of cross-section at this node
     if (p.capacitance) {
       stores.push({
         id: `pcap@${name}:${g}`, of: 'charge', gauss: key.phi(g), box: g, measure: A, terminal: name,
         law: linear, params: [(p.capacitance.C * A * VT) / FARADAY], inputs: [affine([[key.phi(g), -1]], -p.capacitance.zeroCharge / VT, [[name, 1]])],
       });
     }
-    p.reactions.forEach((rx, q) => {
-      const keyOf = (t) => (t.at === 'outside' ? outside(t.i) : key.eta(g, t.i));
-      // (the node's participants that store: a conductor's carrier, a host's, has activity 1)
-      const free = rx.nu.filter((t) => t.at === 'node' && spec.materials[spec.regions[p.region].material].conductor?.species !== t.i);
-      const exps = free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
+    // gates: each a fraction at the node, in the membrane's voltage there
+    p.gates.forEach((gt, q) => {
+      const x = gateKey(q, g), r = (y) => [y.type, y.rate, y.midpoint, y.scale];
+      unknowns.push({ key: x, block: `n${g}`, kind: 'state', node: g, gauge: 0 });
+      stores.push({ id: x, of: 'state', row: x, box: g, measure: 1, law: linear, params: [1], inputs: [affine([[x, 1]])], seed: NaN });
+      channels.push({ id: x, carries: 'state', secondLaw: 'modulating', bounds: [0, 1], nu: [[x, 1]], support: [[g, w]],
+        law: hhGate, params: [VT, ...r(gt.alpha), ...r(gt.beta)], inputs: [affine([[x, 1]]), affine([[key.phi(g), 1]], p.capacitance.zeroCharge / VT, [[name, -1]])] });
+    });
+    // exchange links: from the outside level to the node, gated where the link names gates
+    species.forEach((sp, i) => {
+      const l = p.links[i];
+      if (!l || l.type === 'equilibrium') return;
+      outsideLevel(i, levelOf(i, l));
+      const kk = l.type === 'conductance' ? (l.G * RT) / (sp.z * sp.z * FARADAY * FARADAY) : l.k;
+      const inputs = [affine([[outside(i), 1], [key.eta(g, i), -1]])];
       channels.push({
-        id: `pbv${q}@${name}:${g}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [keyOf(t), t.nu]), support: [[g, w]],
-        law: butlerVolmer, params: [rx.k0 * A, rx.alpha, ...exps],
-        inputs: [...free.map((t) => activity(key.amount(g, t.i))), affine(rx.nu.map((t) => [keyOf(t), -t.nu]))],
+        id: `plink@${name}:${i}:${g}`, carries: 'species', secondLaw: 'dissipative', nu: [[outside(i), -1], [key.eta(g, i), 1]], support: [[g, w]],
+        ...(l.gates.length === 0 ? { law: linear, params: [kk * w], inputs } : {
+          law: gated(linear, 1, l.gates.length), params: [kk * w, ...l.gates.map((x) => x.power)], inputs: [...inputs, ...l.gates.map((x) => affine([[gateKey(x.gate, g), 1]]))],
+        }),
       });
+    });
+    // the electrode's surface: a Langmuir lattice of its sites, Γ per area of electrode
+    const m = p.surface.length;
+    if (m) {
+      const G = p.surface[0].capacity, M = [KIND.lattice, m, G, ...p.surface.map(() => G)];
+      const zeta = (s) => affine([[surfKey(s, g), 1]], -p.surface[s].mu0 / RT);
+      p.surface.forEach((sf, s) => {
+        unknowns.push({ key: surfKey(s, g), block: `n${g}`, kind: 'level', species: sf.index, node: g, gauge: 0 });
+        stores.push({ id: covId(s, g), of: 'species', row: surfKey(s, g), box: g, measure: A, statistic: `psurf@${name}:${g}`,
+          law: statStore, params: [A, s, ...M], seed: A * G * sf.theta0, inputs: Array.from({ length: m }, (_, q) => zeta((s + q) % m)) });
+      });
+    }
+    p.reactions.forEach((rx, q) => {
+      const keyOf = (t) => (t.at === 'outside' ? outside(t.i) : t.at === 'surface' ? surfKey(t.s, g) : key.eta(g, t.i));
+      // (the node's participants that store: a conductor's carrier, a host's, has activity 1)
+      const free = rx.nu.filter((t) => t.at === 'surface' || (t.at === 'node' && host.conductor?.species !== t.i));
+      const exps = free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
+      // (a surface species' ζ = ln(θ/θ₀) as its lattice store reads it: a store of the lattice's inputs
+      // has no one activity input to borrow)
+      const zs = (q) => affine([[surfKey(q, g), 1]], -p.surface[q].mu0 / RT);
+      const inputs = [...free.map((t) => (t.at === 'surface' ? zs(t.s) : activity(key.amount(g, t.i)))), affine(rx.nu.map((t) => [keyOf(t), -t.nu]))];
+      const base = { id: `pbv${q}@${name}:${g}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [keyOf(t), t.nu]), support: [[g, w]] };
+      if (!rx.sites) { channels.push({ ...base, law: butlerVolmer, params: [rx.k0 * A, rx.alpha, ...exps], inputs }); return; }
+      channels.push({ ...base, law: sited(butlerVolmer, inputs.length, m), params: [rx.k0 * A, rx.alpha, ...exps, rx.sites],
+        inputs: [...inputs, ...p.surface.map((sf, s) => zs(s))] });
     });
   }
   if (p.drive !== 'V') {

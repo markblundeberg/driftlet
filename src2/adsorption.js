@@ -22,6 +22,9 @@
 //                    p = [k, g]. On at the plane's concentration onto bare sites, off from the
 //                    covered ones (detailed balance by its affinity, exact). For a < 0 written from
 //                    its backward rate (constitutive.js's massAction: no underflow against e^{−a}).
+//   sited(base, nb, m)  a base law's rate on an electrode's sites (a port's surface): times θ₀^K,
+//                    θ₀ = 1/(1 + Σ e^{ζ_s}) over its last m inputs, K its last param; a positive
+//                    factor, so the base's second law and affinity input are its own.
 // Their duals are first order, from the analytic gradient.
 
 import { regularOccupancy } from './statistics.js';
@@ -86,3 +89,40 @@ export const adsorptionRate = Object.freeze({
     return dualOf(v, rg, X, out);
   },
 });
+
+// A rate on an electrode's sites (a port's surface, definition.js portsOf; 1.x's Langmuir kinetics):
+// a base law's rate times θ₀^K, θ₀ = 1/(1 + Σ e^{ζ_s}) the bare fraction of a Langmuir lattice whose
+// species' ζ_s = ln(θ_s/θ₀) are its last m inputs, K ≥ 0 its last param. A positive factor, so the
+// base's second law is its own (r·A ≥ 0, zero only at A = 0), and its affinity input the base's.
+// sited(base, nb, m): inputs (the base's nb, then the m ζ_s), p = [the base's …, K]. Memoised, so one
+// (base, nb, m) is one law. Its dual is first order, from the analytic gradient.
+const sitedLaws = new Map();
+export function sited(base, nb, m) {
+  const id = `${base.name}/${nb}/${m}`;
+  if (sitedLaws.has(id)) return sitedLaws.get(id);
+  const xs = new Float64Array(nb), bs = new Float64Array(nb), grad = new Float64Array(nb + m), xv = new Float64Array(nb + m);
+  function value(p, x, slope) {
+    for (let k = 0; k < nb; k++) xs[k] = x[k];
+    const r0 = base.value(p, xs, bs), K = p[p.length - 1];
+    // L = ln(1 + Σ e^ζ) = −ln θ₀, without overflow
+    let top = 0;
+    for (let s = 0; s < m; s++) top = Math.max(top, x[nb + s]);
+    let S = Math.exp(-top);
+    for (let s = 0; s < m; s++) S += Math.exp(x[nb + s] - top);
+    const L = top + Math.log(S), f = Math.exp(-K * L), r = r0 * f;
+    for (let k = 0; k < nb; k++) slope[k] = bs[k] * f;
+    for (let s = 0; s < m; s++) slope[nb + s] = -K * Math.exp(x[nb + s] - L) * r;
+    return r;
+  }
+  const aff = base.affinity && base.affinity.input < 0 ? Object.freeze({ input: nb + base.affinity.input, sign: base.affinity.sign }) : base.affinity;
+  const law = Object.freeze({
+    name: `sited-${base.name}-${nb}-${m}`, arity: nb + m, scratch: 0, ...(aff && { affinity: aff }),
+    value,
+    dual(p, X, out) {
+      for (let k = 0; k < nb + m; k++) xv[k] = X[k][0];
+      return dualOf(value(p, xv, grad), grad, X, out);
+    },
+  });
+  sitedLaws.set(id, law);
+  return law;
+}

@@ -13,6 +13,8 @@
 //      plate's point of zero charge;
 //   3. levels a reaction fixes: a species channel with one participant left unknown takes it at
 //      zero affinity (its compiled affinity, a held participant at its hold's level);
+//   3b. a lattice's sites (a port's surface): its species' levels from their seeds together, where
+//      no level knows them yet;
 //   4. closed stretches: first a site's two states (two closed one-store stretches that every
 //      species channel touching either joins only to the other, a trap's empty and filled
 //      states), their seeds' total shared where those channels' net rate vanishes at the levels
@@ -255,6 +257,31 @@ export function coldStart(model, Vhat, { seeds = false } = {}) {
       const rest = affine(c.A, u, uLo, Vhat, acc);
       for (const m of D.stretches.lists[D.stretches.id[r]]) { u[m] = rest / c.stoich[j]; known[m] = 1; } // (its affinity's ν, the declared one, not the scattered)
       changed = true;
+    }
+  }
+
+  // 3b. a lattice's sites shared by species no level knows yet (a port's surface, features.js): each
+  // species' level from the seeds together, ζ_a = ln(c_a/(c_max − Σc)) + ln(c_max/c_ref,a), each store's
+  // amount its seed (one store alone can't say its level: its amount reads its partners' too)
+  {
+    const groups = new Map();
+    for (const st of stores) if (st.statistic && st.law.name === 'statistics' && st.params[2] === 3 && st.row >= 0 && st.row < n) {
+      if (!groups.has(st.statistic)) groups.set(st.statistic, []);
+      groups.get(st.statistic).push(st);
+    }
+    for (const group of groups.values()) {
+      const p = group[0].params, measure = p[0], cMax = p[4];
+      if (group.length !== p[3] || group.some((st) => known[st.row] || !(st.seed > 0))) continue;
+      const free = cMax - group.reduce((t, st) => t + st.seed / measure, 0);
+      if (!(free > 0)) continue;
+      for (const st of group) {
+        const a = st.params[1], zeta = Math.log(st.seed / measure / free) + Math.log(cMax / p[5 + a]);
+        const f = st.inputs[0].form, j = Array.from(f.slots).indexOf(st.row);
+        if (j < 0) continue;
+        u[st.row] = 0;
+        const rest = affine(st.inputs[0], u, uLo, Vhat, acc);
+        for (const m of D.stretches.lists[D.stretches.id[st.row]]) { u[m] = (zeta - rest) / f.weights[j]; uLo[m] = 0; known[m] = 1; }
+      }
     }
   }
 

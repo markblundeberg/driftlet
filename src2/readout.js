@@ -50,10 +50,17 @@
 // (the layer's), kappa (its least conductivity over its nodes, S/m), onset: kappa/ε (rad/s), where
 // the bulk displacement the ε = 0 model leaves out would set in }. An indicator: impedance answers
 // above it too.
-// ports, each port with a capacitance: { name, beta }, β = aC/(F²Σz²c/RT) (its double layer against
-// its window's ions' capacitance, the largest over its nodes, at its most dilute; D·aC/κ at equal D
-// and zero charge, falling as a charge draws ions in). The Donnan pore is de Levie's line while
-// β ≪ 1 and leaves it as β nears 1 (high a, low salt).
+// ports, each port that acts on its window's nodes through more than reactions: { name, x (its
+// window's nodes, and the nodes its held levels hold), current (A/m² per node: what its links,
+// reactions and held boxes pass into the device there; a plate's charging not included), shunt
+// ((Σ|I_g| − |Σ I_g|)/2: what passes from node to node through the port's outside phase, all of its
+// conduction at I = 0, where a large G or a held level shorts the window), beta (with a capacitance:
+// aC/(F²Σz²c/RT), its double layer against its window's ions' capacitance, the largest over its
+// nodes, at its most dilute; D·aC/κ at equal D and zero charge, falling as a charge draws ions in.
+// The Donnan pore is de Levie's line while β ≪ 1 and leaves it as β nears 1, high a, low salt), Vm
+// and gates (with gates: per node of its window, V_m = φ − (V − zeroCharge), V, and each gate's
+// fraction by its name), theta and bare (with a surface: each species' coverage per node by its name, and
+// the bare fraction θ₀ per node, from the levels) }.
 import { FARADAY, EPS0 } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
@@ -74,7 +81,8 @@ export function solution(model, state) {
     const g = L.node[s];
     if (planes.has(s)) continue;
     if (L.kind[s] === 'phi') phi[g] = (state.u[s] + state.uLo[s]) * model.VT;
-    else if (L.kind[s] === 'level') mu[species[L.species[s]].name][g] = (state.u[s] + state.uLo[s]) * model.RT;
+    // (a port's surface species, an index past the device's, is reported with its port)
+    else if (L.kind[s] === 'level' && L.species[s] < species.length) mu[species[L.species[s]].name][g] = (state.u[s] + state.uLo[s]) * model.RT;
   }
   // (a shared tie's removed side reads its kept one's: a level as it is, φ̂ with its offset)
   for (const fc of L.faces) for (const e of fc.unknowns) {
@@ -194,17 +202,61 @@ export function solution(model, state) {
     for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) kappa = Math.min(kappa, transportAt(model, ws, mat, g).kappa);
     neutralBulk.push({ region: r, name: spec.regions[r].name, epsr: layer.epsr, kappa, onset: kappa / (layer.epsr * EPS0) });
   }
-  // each port with a capacitance: β = aC/(F²Σz²c/RT), its double layer against its window's ions'
-  // own capacitance, the largest over the window's nodes (= D·aC/κ at equal D and zero charge):
-  // where it nears 1 the Donnan pore parts from de Levie's line (the ports review)
-  const ports = (spec.ports ?? []).filter((p) => p.capacitance).map((p) => {
-    let beta = 0;
-    for (const { g } of p.nodes) {
-      let s2 = 0;
-      for (const st of L.stores) if (st.of === 'species' && !st.isotherm && st.box === g && st.measure > 0 && st.charge !== 0) s2 += st.charge * st.charge * (ws.amount[st.index] / st.measure);
-      beta = Math.max(beta, (p.area * p.capacitance.C * model.RT) / (FARADAY * FARADAY * s2));
+  // each port that acts on its window's nodes (not a reaction's alone): per node of its window, its
+  // current into the device there (A/m²: what its links, reactions and held boxes pass at the node)
+  // and their shunt, (Σ|I_g| − |Σ I_g|)/2, what passes from node to node through its outside phase
+  // (at I = 0 all of it: a large G, or a held level, shorts the window); with a capacitance, β =
+  // aC/(F²Σz²c/RT), its double layer against its window's ions' own capacitance, the largest over
+  // its nodes (= D·aC/κ at equal D and zero charge): where it nears 1 the Donnan pore parts from de
+  // Levie's line (the ports review); with gates, each gate's fraction per node and the membrane's
+  // voltage they follow, V_m = φ − (V − zeroCharge); with a surface, each species' coverage θ per node.
+  const ports = (spec.ports ?? []).filter((p) => p.capacitance || p.gates.length || p.surface.length || p.links.some(Boolean)).map((p, k) => {
+    const t = model.terminals.findIndex((q) => q.name === p.name), at = new Map(p.nodes.map(({ g }) => [g, 0]));
+    for (const g of p.links.flatMap((l) => l?.held ?? [])) if (!at.has(g)) at.set(g, 0);
+    const out = { name: p.name, x: [], current: [] };
+    for (const c of L.channels) {
+      if (c.record !== `port:${p.name}` || !c.law || c.carries !== 'species') continue;
+      // (what leaves the port's outside levels: its node's box may be another terminal's, a contact's)
+      const g = c.support[0]?.[0], r = ws.rate[c.index];
+      let q = 0;
+      for (const e of c.ends) {
+        if (e.row < L.n) continue;
+        const rb = L.readbacks[e.row - L.n];
+        if (rb.terminal === t && rb.node < 0) q -= rb.gauge * e.nu;
+      }
+      if (at.has(g)) at.set(g, at.get(g) + FARADAY * q * r);
     }
-    return { name: p.name, beta };
+    L.readbacks.forEach((rb) => { if (rb.terminal === t && rb.kind === 'supply' && at.has(rb.node)) at.set(rb.node, at.get(rb.node) + FARADAY * rb.gauge * ws.R[rb.index - L.n]); });
+    const nodes = [...at.keys()].sort((a, b) => a - b);
+    let sum = 0, abs = 0;
+    for (const g of nodes) { out.x.push(grid.x[g]); out.current.push(at.get(g)); sum += at.get(g); abs += Math.abs(at.get(g)); }
+    out.shunt = (abs - Math.abs(sum)) / 2;
+    if (p.capacitance) {
+      let beta = 0;
+      for (const { g } of p.nodes) {
+        let s2 = 0;
+        for (const st of L.stores) if (st.of === 'species' && !st.isotherm && st.box === g && st.measure > 0 && st.charge !== 0) s2 += st.charge * st.charge * (ws.amount[st.index] / st.measure);
+        beta = Math.max(beta, (p.area * p.capacitance.C * model.RT) / (FARADAY * FARADAY * s2));
+      }
+      out.beta = beta;
+    }
+    const slot = (key) => L.slotOf.get(key), val = (s) => state.u[s] + state.uLo[s];
+    if (p.gates.length) {
+      out.Vm = p.nodes.map(({ g }) => phi[g] - (Vof(t) - p.capacitance.zeroCharge));
+      out.gates = Object.fromEntries(p.gates.map((gt, q) => [gt.name, p.nodes.map(({ g }) => val(slot(`pgate@${p.name}:${q}:${g}`)))]));
+    }
+    if (p.surface.length) {
+      out.theta = Object.fromEntries(p.surface.map((sf, q) => [sf.name, p.nodes.map(({ g }) => {
+        const st = L.stores.find((x) => x.id === `pcov@${p.name}:${q}:${g}`);
+        return st.measure > 0 ? ws.amount[st.index] / (st.measure * sf.capacity) : NaN;
+      })]));
+      // (the bare fraction from the levels, θ₀ = 1/(1 + Σ e^ζ): as 1 − Σθ it is lost to rounding below ~1e-13)
+      out.bare = p.nodes.map(({ g }) => {
+        const z = p.surface.map((sf, q) => val(slot(`psurf@${p.name}:${q}:${g}`)) - sf.mu0 / model.RT), top = Math.max(0, ...z);
+        return Math.exp(-top) / (Math.exp(-top) + z.reduce((t, y) => t + Math.exp(y - top), 0));
+      });
+    }
+    return out;
   });
   // each region of one cation and one anion (and neutral species beside them): a binary electrolyte's
   // t⁰₊, κ and thermodynamic factor at each node (transportAt)

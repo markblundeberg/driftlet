@@ -849,10 +849,24 @@ one when this list is worth it.
   (Donnan or Butler–Volmer with the host's species on its plane), and a host's carrier with its
   own statistics (a semiconducting host).
 - **src2 ports: the rest of 1.x's.** Built: the capacitance and Butler–Volmer through a window
-  (test2/ports.test.js). Not yet: levels held or exchanged per volume (P1, P2), an electrode's
-  surface (P4), gated membrane ports (P6), a port on a conductor (a wire, P7), `area` as a
-  profile, reactions in an ε > 0 region (1.x refused them too), a reaction's outside participants
-  beyond its terminal species, and Marcus–Hush–Chidsey kinetics.
+  (test2/ports.test.js); levels held, conductances and exchanges per volume, a bath (test2/
+  port-links.test.js); an electrode's surface, Langmuir with 1.x's site kinetics (port-surface.test.js);
+  gated membrane ports, cable theory out of them (cable.test.js); a wire on a conductor, a floating
+  electrode (wire.test.js). docs/internals.md "A port's links, gates, surface and wire". Not yet:
+  `area` as a profile; `fixed` participants (a metal's own μ, Fe(s)) and Marcus–Hush–Chidsey on a
+  port's reactions; a bath under non-ideal statistics or a graded region; links into an insertion
+  host; a point window holding one node's level (1.x's `to === from`; a window of no width is refused
+  here, as it is for an electrode); reactions in an ε > 0 region (1.x refused them too); a reaction's
+  outside participants beyond its terminal species. Limits found: a surface whose sites no reaction
+  fills or frees solves to θ₀ ~ ε/stepTol ≈ 2e-8 only (its law's amounts hold θ₀ in their last
+  digits; advance steps it lower; a reformulation conserving the bare sites themselves would lift
+  it); a held-current step onto a near-saturated surface with no capacitance beside it is refused at
+  its projection (with the double layer it steps); the consistency harness's decay check can't
+  separate a window's per-node surface modes (degenerate to 1e-4) or resolve a kick of 1e-7 RT on a
+  surface at θ₀ ~ 1e-6, so its tests run on one node, a tenth bare. A held level at a current in an
+  ε > 0 region steps as slowly as a contact's does there (the dielectric time, ~1e-10 s: a contact's
+  advance there ran out of steps at 4.5e-7 s, a port's refused at 1e-10 s), so the held-current
+  tests are strictly neutral.
 - **src2 transport and geometry: what's built and what isn't.** Built (Wave 2C, second step): a
   cross-section A(x) (test2/geometry.test.js), a region's flow and eddy mixing (test2/flow.test.js)
   and light as a declared source with the second law's ledger (test2/light.test.js). Not yet: flow

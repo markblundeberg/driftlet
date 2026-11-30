@@ -351,6 +351,56 @@ error second order in h (the ports review's, not in the suite). Where β ≥ 1, 
 altogether: `solution().ports` reports β per port. The suite has also an independent linearised
 solve with a reaction, and 1.26's ports.
 
+### A port's links, gates, surface and wire
+
+The rest of 1.x's ports (`species`, `bath`, `gates`, `surface`, a port on a conductor), on the same
+window. test2/port-links.test.js, port-surface.test.js, cable.test.js and wire.test.js hold each to a
+closed form stated beside its device (test2/port-rest-fixtures.js), and to 1.26 where 1.x has it.
+
+- **A held level** (`'equilibrium'`) holds η at each node inside the window, x in [from, to], at the
+  outside's level; it is not an unknown, and its supply, the held box's completed balance, is the
+  port's. A device end node whose contact holds the species is left to the contact. Where a held
+  node is tied onward by an equilibrium link (a pinned or capacitive face), the port holds every
+  node the link ties, the same level by the link, and the link between them is idle: what crosses
+  it stays in the port's held boxes, whose balances sum to the port's supply either way. (1.x held a
+  region's last node at the next region's first instead, a workaround for its block solver. Held at
+  one end only, the face's tie stays a multiplier on a held level, and a voltage step was refused:
+  "Newton exceeded 24 iterations" at the window's φ̂.) Two holds on one level, two ports' or a
+  port's and a contact's on nodes one link ties, are refused by name.
+- **A conductance or an exchange** per volume is a dissipative channel from the port's outside level
+  of that species (one held level outside every block, as a reaction's terminal species has) to each
+  node, w·k·(η_out − η), k = G·RT/(z²F²) or k (mol/(m³·s)). At I = 0 the outside phase still ties the
+  window's nodes together: a large G, or a held level, shorts the window, and `solution().ports[k]`
+  reports it, `shunt` = (Σ|I_g| − |Σ I_g|)/2, what passes node to node through the outside phase.
+- **A bath** gives each linked species' level outside from its composition, μ° + RT·ln(c/c_ref)
+  (ideal statistics; its region ungraded for it), against the port's V as the outside's φ.
+- **Gates** are states of each node's block, each a fraction relaxed by a modulating channel in the
+  membrane's voltage there, V_m = φ_g − (V − zeroCharge), and a gated conductance link is its law
+  times Π x^p (constitutive.js gated). An axon is then a strictly neutral axoplasm with its membrane
+  a port along it, and cable theory comes out: the input impedance coth(L/λ)·λ/κ, λ = √(κ/(a_m·y_m)),
+  second order in the grid, while the ions' own response (~4e-5/ω of Z) stays below.
+- **A surface** is a Langmuir lattice of the electrode's sites at each node: each species a level of
+  the node's block (a species index past the device's: it is conserved with its reactions as a
+  species is, and no readout reads it by a species' name), its amount a·w·Γ·θ (statistics.js's
+  lattice, c_ref = c_max = Γ, so ζ = ln(θ/θ₀)). A reaction that meets the surface is Butler–Volmer
+  times θ₀^K (adsorption.js sited), K = m + n_r, which turns its prefactor's ζ into 1.x's kinetics:
+  forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ), m = max(Δ, 0) (≥ 1 with `bare`). The cold start sets a
+  lattice's levels from their seeds together (start.js tier 3b), and a step's change of a lattice
+  store is its closed form, θ_a′ − θ_a = θ_a·[θ₀′·expm1(dx_a) + Σ_{b≠a} θ_b′·expm1(dx_a − dx_b)]
+  (statistics.js latticeChange): after − before loses ε·|amount|, and near saturation an amount
+  moves (1 − θ)·amount per RT, so a surface at a bare fraction of 1e-3 jittered 1e-13 RT, above
+  Newton's floor, and every step stalled. A surface whose θ₀ a reaction sets solves to θ₀ = 5e-14
+  (HER through H_ads, exact per node). One whose sites no reaction fills or frees conserves θ₀, and
+  its law sums amounts that hold θ₀ in their last digits: steady's Newton can't resolve the sites'
+  common level below θ₀ ~ ε/stepTol ≈ 2e-8 (at 1e-9 a solve stalled on the drive's ramp), though
+  advance steps it there. A held-current step onto a near-saturated surface with no capacitance
+  beside it (θ₀ 5.8e-7, a 10% step) is a jump no one solve projects ("Newton stalled at V@…"); with
+  the port's double layer it steps.
+- **A wire**, a port on a conductor (not a host), takes no window and only the carrier's link: G per
+  area (S/m²) over the conductor's one cell, G/2 a half box. A conductor's contact that connects
+  nothing is admitted where a port wires it: a floating electrode, which a wire at I = 0 reads at its
+  rest potential exactly.
+
 ### Insertion hosts on the slice
 
 A host is a φ-free material: a conductor (its carrier ohmic, no φ) that also holds an inserted
