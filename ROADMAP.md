@@ -699,11 +699,6 @@ one when this list is worth it.
   only the identities. None seen in test2 or the review's families; a probe-failed, island-free
   finish (8 of test2's solves) could be refined the same way at one factorization each.
 
-- **src2 steady: explicit traps from the cold start.** A pn junction with 1.x's `trap()` written
-  out (two immobile states, two capture reactions; test2/recombination.test.js) can't leave the
-  cold start once N_t ≳ 1e14 cm⁻³ below ~0.6 V, nor at ≲ 0.2 V for 1e12: Newton's first step won't
-  damp into descent at the junction's first n-side node. 1.26 solves every one. advance reaches
-  the state and steady certifies from it; the test holds the limit, to flip when it lifts.
 - **src2 stability: undecided where it should say stable.** The thyristor held at a current (its
   modes found all decay; the bounded search can't certify the count, or the split is singular at
   the blocking leg's low current), and Auger or radiative recombination alone in a p slab (0.1 and

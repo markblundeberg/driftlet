@@ -13,9 +13,12 @@
 //      plate's point of zero charge;
 //   3. levels a reaction fixes: a species channel with one participant left unknown takes it at
 //      zero affinity (its compiled affinity, a held participant at its hold's level);
-//   4. closed stretches: one flat level that puts the seeds' total in the stretch (the level its
-//      amount fixes; a floating conductor's face charges seed 0, an uncharged electrode), or,
-//      missing a seed, a refusal naming the store;
+//   4. closed stretches: first a site's two states (two closed one-store stretches that every
+//      species channel touching either joins only to the other, a trap's empty and filled
+//      states), their seeds' total shared where those channels' net rate vanishes at the levels
+//      above (sites()); then each other one flat level that puts the seeds' total in the stretch
+//      (the level its amount fixes; a floating conductor's face charges seed 0, an uncharged
+//      electrode), or, missing a seed, a refusal naming the store;
 //   5. states (a gate's fraction): its modulating channel's zero at the levels above, within its
 //      bounds (a gate at α/(α + β) of the starting membrane voltage).
 // Flux and displacement slots start at zero; a held level is no slot (its value is the drive's). The policy (the tiers' order, interpolation, the
@@ -63,6 +66,81 @@ function bisect(f, guess) {
     if (f(mid) > 0) lo = mid; else hi = mid;
   }
   return 0.5 * (lo + hi);
+}
+
+// Tier 4's first case, a site's two states: two closed stretches of one store each (with its
+// inverse, seeded above 0) that every species channel touching either joins only to the other, at
+// ν opposite and equal (their sum conserved), at rates whose other participants are known: a
+// trap's empty and filled states. Their seeds' total is shared where those channels' net rate
+// into the second vanishes at the known levels (zero affinity where one channel joins them; SRH's
+// occupancy where each carrier's capture does), a root in the log-odds of the split by bisection,
+// not seed by seed: at a pn junction's face the n side's seeds are its bulk's occupancy at a φ̂
+// (the shared tie's) 18.5 RT from its bulk's, the capture 18.5 RT from zero affinity, and Newton's
+// first correction moved an empty trap's level by 5e6 RT. Each stretch keeps its seed in seeded.
+function sites(model, u, uLo, Vhat, known, seeded, X, slope) {
+  const L = model.layout, D = model.facts, n = L.n, acc = new Float64Array(2);
+  const id = D.stretches.id, open = (r) => r < n && !known[r];
+  const own = new Map();
+  for (const st of L.stores) if (st.row >= 0 && open(st.row) && !st.isotherm) own.set(id[st.row], [...(own.get(id[st.row]) ?? []), st]);
+  const touching = new Map();
+  for (const c of L.channels) {
+    if (c.carries !== 'species') continue;
+    for (const r of c.rows) if (open(r)) touching.set(id[r], new Set([...(touching.get(id[r]) ?? []), c]));
+  }
+  // the channels' ν on stretch s, if each touches exactly {s, t} among the open ones at ν opposite
+  // and equal, with a rate; else null
+  const nuOn = (s, t) => {
+    const out = [];
+    for (const c of touching.get(s) ?? []) {
+      if (!c.law || c.join === 'equilibrium') return null;
+      let ns = 0, nt = 0;
+      for (let j = 0; j < c.rows.length; j++) {
+        const r = c.rows[j];
+        if (!open(r)) continue;
+        if (id[r] === s) ns += c.nu[j]; else if (id[r] === t) nt += c.nu[j]; else return null;
+      }
+      if (ns === 0 || ns !== -nt) return null;
+      out.push([c, nt]);
+    }
+    return out;
+  };
+  const level = (st, amount, members) => {
+    for (const r of members) u[r] = 0;
+    return st.law.inverse(st.params, amount) - affine(st.inputs[0], u, uLo, Vhat, acc);
+  };
+  for (const [s, ss] of own) {
+    if (ss.length !== 1 || !(ss[0].seed > 0) || !ss[0].law.inverse || ss[0].inputs.length !== 1) continue;
+    const partners = new Set();
+    for (const c of touching.get(s) ?? []) for (const r of c.rows) if (open(r) && id[r] !== s) partners.add(id[r]);
+    if (partners.size !== 1) continue;
+    const [t] = partners, ts = own.get(t);
+    if (!ts || ts.length !== 1 || !(ts[0].seed > 0) || !ts[0].law.inverse || ts[0].inputs.length !== 1) continue;
+    // (each way: every channel touching either joins it to the other; into: their ν on b)
+    const into = nuOn(s, t);
+    if (!into || !into.length || !nuOn(t, s)) continue;
+    const a = ss[0], b = ts[0], A = D.stretches.lists[s], B = D.stretches.lists[t], total = a.seed + b.seed;
+    // y: the log-odds of a's share; the net rate into b rises with it
+    const put = (y) => {
+      const la = level(a, total / (1 + Math.exp(-y)), A), lb = level(b, total / (1 + Math.exp(y)), B);
+      for (const r of A) u[r] = la;
+      for (const r of B) u[r] = lb;
+    };
+    const net = (y) => {
+      put(y);
+      let p = 0;
+      for (const [c, nu] of into) {
+        for (let k = 0; k < c.inputs.length; k++) X[k] = affine(c.inputs[k], u, uLo, Vhat, acc);
+        p += nu * c.law.value(c.params, X.subarray(0, c.inputs.length), slope);
+      }
+      return -p;
+    };
+    const y = bisect(net, Math.log(a.seed / b.seed));
+    if (!Number.isFinite(y)) continue;
+    put(y);
+    for (const r of [...A, ...B]) known[r] = 1;
+    seeded[s] = a.seed;
+    seeded[t] = b.seed;
+  }
 }
 
 export function coldStart(model, Vhat) {
@@ -153,6 +231,7 @@ export function coldStart(model, Vhat) {
 
   // 4. closed stretches: one flat level holding the seeds' total, which is the stretch's amount
   const seeded = new Float64Array(D.stretches.lists.length).fill(NaN);
+  sites(model, u, uLo, Vhat, known, seeded, X, slope);
   for (const [s, members] of D.stretches.lists.entries()) {
     if (members.every((r) => known[r])) continue;
     // (a diffuse layer's excess, an isotherm's store, is no inventory of its own: nearly 0 at the start)
