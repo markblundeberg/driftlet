@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
 import { solve, newton } from '../src2/steady.js';
 import { advance } from '../src2/advance.js';
+import { branch } from '../src2/branch.js';
+import { feSpec } from './electrode-fixtures.js';
 import { solution } from '../src2/readout.js';
 import { scaledTwin } from './consistency.js';
 import { T298, chargedWell } from './slice-fixtures.js';
@@ -58,5 +60,23 @@ test('advance\'s absolute floors are per area: a jump on the charged well takes 
     // (the same steps; the currents agree to Newton's resolution along two rounding paths, 2.5e-6,
     // against the run's own 6.7e-4 from the trajectory at rtol 1e-3)
     assert.ok(r.steps === base.steps && Math.abs(r.I / base.I - 1) < 1e-5, `a ${a}: ${r.steps} steps to ${r.I} A/m², planar ${base.steps} to ${base.I}`);
+  }
+});
+
+test('branch at a held current judges a fold by the drive\'s weighted component: the Fe cell at I through every cross-section, the planar points and end', () => {
+  // (its fold test read |τ_P| > 1e-12 in I/F: through a small cross-section every tangent's drive
+  // component is under it, and branch refused below about 1e-6 A, "the start is at a fold", the 2C
+  // review's finding 5; now √WP·|τ_P|, the arclength's own weighing, invariant under a)
+  const run = (a) => {
+    const m = compile(scaledTwin(feSpec(), a)), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const b = branch(m, s.state, { terminal: 'right', to: -70 * a });
+    assert.ok(b.ok, `a ${a}: ${b.reason}`);
+    return { n: b.points.length, V: b.points.at(-1).V };
+  };
+  const base = run(1);
+  for (const a of [1e-12, 1e-6, 1e3]) {
+    const r = run(a);
+    assert.ok(r.n === base.n && Math.abs(r.V - base.V) < 1e-9, `a ${a}: ${r.n} points to ${r.V} V, planar ${base.n} to ${base.V}`);
   }
 });

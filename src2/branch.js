@@ -663,7 +663,10 @@ export function branch(model, state, options = {}) {
   const eP = new Float64Array(n);
   let A = makePoint(cert0, eP, direction);
   if (A.reason) return refuse(`the start's tangent: ${A.reason}`);
-  if (!(Math.abs(A.tauP) > 1e-12)) return refuse('the start is at a fold (its tangent has no drive component)');
+  // (the drive's component as the arclength weighs it, √WP·|τ_P|: raw, in I/F through a small
+  // cross-section, it was under 1e-12 everywhere, and a sphere at 1e-12 A was refused as at a fold,
+  // the 2C review's finding 5)
+  if (!(Math.abs(A.tauP) * Math.sqrt(WP) > 1e-12)) return refuse('the start is at a fold (its tangent has no drive component)');
   if (Math.sign(A.tauP) !== direction) { for (let k = 0; k < n; k++) A.tau[k] = -A.tau[k]; A.tauP = -A.tauP; A.dVds = -A.dVds; for (const k in A.dIds) A.dIds[k] = -A.dIds[k]; }
   A.mark = mark(A.state);
   A.corrector = 0;
