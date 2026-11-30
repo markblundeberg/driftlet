@@ -48,8 +48,8 @@
 // curvature }.
 // overflowReason(model, u, uLo, Vhat, plain) → the fold's reason where a Debye–Hückel model is past
 // it at the state, else plain (a driver's own words for an overflow).
-// And under Boltzmann (ideal) statistics, electrons or holes (species named e- and h+, data.js's, as
-// 1.x's stateWarnings) dense enough to be degenerate: c/c_ref above DEGENERATE = 1/4, c_ref the band's
+// And under Boltzmann (ideal) statistics, a band's carriers (a material's species with band:
+// 'conduction' or 'valence', as semiconductor() stamps them, whatever their names) dense enough to be degenerate: c/c_ref above DEGENERATE = 1/4, c_ref the band's
 // effective density of states at the node. There Boltzmann's c at a level is 8.5% above Fermi–Dirac's
 // (e^ζ/𝓕_{1/2}(ζ) = 1.0846 at e^ζ = 1/4, mpmath), and at a c its level is 0.088 V_T (2.3 mV at 300 K)
 // off (𝓕_{1/2}⁻¹(1/4) − ln(1/4)); at 1 (1.x's bar) 31% and 9.0 mV, at 5 a junction's V_bi is 42.9 mV
@@ -225,8 +225,10 @@ export const DEGENERATE = 0.25;
 const carrierCache = new WeakMap();
 function idealCarriers(model) {
   if (!carrierCache.has(model)) {
-    const { species } = model.spec;
-    carrierCache.set(model, model.layout.stores.filter((st) => st.law.name === 'ideal' && st.of === 'species' && st.species >= 0 && (species[st.species].name === 'e-' || species[st.species].name === 'h+')));
+    // (a band carrier by its material's word, band: 'conduction' | 'valence', not by its name: named
+    // n/p or electron/hole it was silent, the groundwork review's finding 6)
+    const { regions, materials, grid } = model.spec;
+    carrierCache.set(model, model.layout.stores.filter((st) => st.law.name === 'ideal' && st.of === 'species' && st.species >= 0 && st.box >= 0 && materials[regions[grid.nodeRegion[st.box]].material].band?.[st.species]));
   }
   return carrierCache.get(model);
 }

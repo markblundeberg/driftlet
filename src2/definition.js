@@ -1021,14 +1021,21 @@ export function normalize(def) {
     if (mat.mu0T !== undefined) positive(mat.mu0T, `${path}.mu0T (the temperature its μ° are for, K)`);
     const epsr = nonNegative(mat.epsr, `${path}.epsr`);
     need(isObject(mat.species), `${path}.species must be an object mapping species names to parameters`);
-    const present = new Uint8Array(n), D = new Float64Array(n), mu0 = new Float64Array(n), cRef = new Float64Array(n);
+    const present = new Uint8Array(n), D = new Float64Array(n), mu0 = new Float64Array(n), cRef = new Float64Array(n), band = new Array(n).fill(null);
     for (const [sname, p] of Object.entries(mat.species)) {
       const spath = `${path}.species.${sname}`;
       need(speciesIndex.has(sname), `${spath}: unknown species '${sname}'`);
       need(isObject(p), `${spath} must be an object`);
-      fields(p, spath, ['D', 'mu0', 'cRef']);
+      fields(p, spath, ['D', 'mu0', 'cRef', 'band']);
       const i = speciesIndex.get(sname);
       present[i] = 1;
+      // (a band carrier, its cRef the band's effective density of states: semiconductor() says so;
+      // what the degeneracy caution reads, conditions.js, not the species' name)
+      if (p.band !== undefined) {
+        need(p.band === 'conduction' || p.band === 'valence', `${spath}.band: 'conduction' or 'valence' (a band carrier, its cRef the band's effective density of states), got ${shown(p.band)}`);
+        need(species[i].z === (p.band === 'conduction' ? -1 : 1), `${spath}.band: a ${p.band} band's carrier has z = ${p.band === 'conduction' ? -1 : 1}, and '${sname}' has ${species[i].z}`);
+        band[i] = p.band;
+      }
       // (under Maxwell–Stefan its Đ_ij replace D: maxwellStefanOf)
       need(mat.maxwellStefan === undefined || p.D === undefined, `${spath}.D: '${name}' takes Maxwell–Stefan's Đ (maxwellStefan.D, per pair) in place of each species' D`);
       D[i] = mat.maxwellStefan === undefined ? nonNegative(p.D, `${spath}.D`) : NaN;
@@ -1043,7 +1050,7 @@ export function normalize(def) {
     const stats = statisticsOf(mat.statistics, `${path}.statistics`, { present, cRef, epsr, species, speciesIndex, RT, name });
     const ms = mat.maxwellStefan === undefined ? null : maxwellStefanOf(mat.maxwellStefan, `${path}.maxwellStefan`, { present, species, speciesIndex, D });
     need(!ms || !stats.models.length, `${path}: Maxwell–Stefan under a statistics model is planned (built under ideal statistics)`);
-    materials.push({ name, epsr, present, D, mu0, cRef, ...(phiFree && { phiFree }), ...stats, ...(ms && { ms }) });
+    materials.push({ name, epsr, present, D, mu0, cRef, band, ...(phiFree && { phiFree }), ...stats, ...(ms && { ms }) });
   }
 
   // (a port's terminal species may live only in its outside phase: an electrode's carrier)
