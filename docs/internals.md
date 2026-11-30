@@ -908,17 +908,22 @@ its x, its index and its region, a reaction by its path. `compile` names its ref
 `normalize` (whose own already name definition paths), and solve, newton, advance, impedance,
 stability and branch name their reasons, warnings and throws at their exits (`model.named(text)`
 for anything else). Its table is checked two ways: test2/names.test.js names every key the records
-of fifteen devices make, each family met; `node tools/refusals.js` runs the suite with names.js's
-observer installed and scans every refusal, warning and throw it provokes for a raw key (`RAW`).
+of eighteen devices make, each family met; `node tools/refusals.js` runs the suite with names.js's
+observer installed and scans every refusal, warning and throw it provokes for a raw key (`RAW`)
+and for a key names.js read short of (`misparse`: one that runs on past where its pattern stops is
+left raw and reported). A port's or a light source's name is carried in the keys, so one holding a
+space or the keys' punctuation is refused at compile. Every verb also refuses an option it doesn't
+know, naming the nearest spelling (src2/options.js).
 
 Every verb's result carries `warnings`, an array ([] where there are none, ok or refused) of
 `{ code, message, where?, …its numbers }`: conditions.js cautions at the state it reads
-(`statistics.debye-huckel`, `statistics.degenerate`, and `grid.debye`, a layer the grid doesn't resolve: every non-neutral
+(`statistics.debye-huckel`; `statistics.degenerate`, a band carrier, a species its material marks
+`band: 'conduction' | 'valence'` as semiconductor() does, past a quarter of its c_ref; and `grid.debye`, a layer the grid doesn't resolve: every non-neutral
 run of nodes, a contact's plate, a face's side, a junction or a depletion edge, read at its wall
 or its worst node, its cell over its local Debye length, warned of where its kind's measured error
 law, A·resolution² with A 0.42 at an electrode, 0.13 at a plate and 0.0012 at a junction, passes 1%;
-`solution().gridLayers` lists them all), a cold start whose
-conserved amounts are the definition's (`cold.sealed`), a converged state with no error bound
+`solution().gridLayers` lists them all), a cold start that set a terminal's charge, conserved under
+a held current, to 0 (`cold.sealed`; a sealed stretch's amount is the c0 it gave, no news), a converged state with no error bound
 (`solve.unbounded`), steps on errorScale 'change''s floor (`advance.change-floor`), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
 impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`). Never a refusal.
@@ -934,13 +939,19 @@ against its closed form in c, and a face reaction's against the Fe cell's curren
 
 `advance`'s `record` (`{ every }` or `{ at }`) lands on each time inside the one call, the step
 that would cross it cut to end there (or, under two steps away, reached in two even steps), with no
-breakpoint: the history and the step control carry on through it. Its `trace` gives each terminal's
-V, current and passed charge (the trapezoid of step-end currents, each jump's impulse whole) at each
-time. The Fe CV recorded every millivolt takes 1,708 steps in one call, against 1,145 unrecorded and
+breakpoint: the history and the step control carry on through it; a fixed step lands on its own
+grid at the clock's resolution. Its `trace` gives each terminal's V, current and passed charge at
+each time, t1 always the last, and `total`, each terminal's passed over the call; a refused call
+returns its trace to where it stopped. passed books each step's charge as its time formula implies
+it, ΔQ = (h·I + b·ΔQ_prev)/a (step-equation.js's a and b; BE's h·I), and each jump's impulse whole:
+on the blocking cell, all of whose current is storage, it is the plates' change of charge to 1e-15
+under BE and BDF2, fixed and adaptive. The Fe CV recorded every millivolt takes 1,708 steps in one call, against 1,145 unrecorded and
 40,598 by chunks, one call a landing (test2/record.test.js).
 
 Refused by name where they ran on or crashed: a material whose data are for another temperature than
-the device's (its `T`, which semiconductor() stamps; definition.js dataTemperature, at 0.01 K),
+the device's (its `T`, which semiconductor() stamps with the data's name, `data: { semiconductor }`,
+so the fix names the call that makes them; definition.js dataTemperature, at 0.01 K), a drive that
+jumps at a breakpoint without saying so by its side,
 newton from no state (it has no cold start), and a driven species channel that makes net charge
 (layout's electrical gauge on its affinity; a current source, onto its own terminal's row, is the
 circuit's).
