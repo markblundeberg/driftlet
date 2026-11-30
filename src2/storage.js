@@ -24,6 +24,25 @@ export function affineChange(x, before, after, acc) {
   return acc[0] + acc[1];
 }
 
+const flats = new WeakMap();
+function flatInputs(L) {
+  let f = flats.get(L);
+  if (f) return f;
+  const inputs = L.stores.flatMap((st) => st.inputs);
+  const inStart = new Int32Array(L.stores.length + 1);
+  L.stores.forEach((st, k) => { inStart[k + 1] = inStart[k] + st.inputs.length; });
+  const dStart = new Int32Array(inputs.length + 1), sStart = new Int32Array(inputs.length + 1);
+  inputs.forEach((x, i) => { dStart[i + 1] = dStart[i] + x.drive.length; sStart[i + 1] = sStart[i] + x.form.slots.length; });
+  f = {
+    inStart, dStart, sStart,
+    dT: Int32Array.from(inputs.flatMap((x) => x.drive.map(([t]) => t))), dW: Float64Array.from(inputs.flatMap((x) => x.drive.map(([, w]) => w))),
+    sS: Int32Array.from(inputs.flatMap((x) => Array.from(x.form.slots))), sW: Float64Array.from(inputs.flatMap((x) => Array.from(x.form.weights))),
+    plateOf: Int32Array.from(L.stores, (st) => (st.gauss >= L.n ? L.readbacks[st.gauss - L.n].terminal : -1)),
+  };
+  flats.set(L, f);
+  return f;
+}
+
 export function storagePlan(model) {
   const L = model.layout;
   const charges = L.channels.filter((c) => c.carries === 'charge' && c.readback.length);
@@ -40,15 +59,9 @@ export function storagePlan(model) {
   const startOf = (inputs, before) => { const x = x0[inputs.length]; for (let k = 0; k < x.length; k++) x[k] = affine(inputs[k], before.u, before.uLo, before.V, acc); return x; };
   // The stores' inputs in flat arrays (their drive and slot terms, in the records' order), so each
   // change is affineChange's terms, the same additions in the same order, without the walk through
-  // objects; and each store's plate: its terminal, or its Gauss readback's
-  const inputs = L.stores.flatMap((st) => st.inputs);
-  const inStart = new Int32Array(L.stores.length + 1);
-  L.stores.forEach((st, k) => { inStart[k + 1] = inStart[k] + st.inputs.length; });
-  const dStart = new Int32Array(inputs.length + 1), sStart = new Int32Array(inputs.length + 1);
-  inputs.forEach((x, i) => { dStart[i + 1] = dStart[i] + x.drive.length; sStart[i + 1] = sStart[i] + x.form.slots.length; });
-  const dT = Int32Array.from(inputs.flatMap((x) => x.drive.map(([t]) => t))), dW = Float64Array.from(inputs.flatMap((x) => x.drive.map(([, w]) => w)));
-  const sS = Int32Array.from(inputs.flatMap((x) => Array.from(x.form.slots))), sW = Float64Array.from(inputs.flatMap((x) => Array.from(x.form.weights)));
-  const plateOf = Int32Array.from(L.stores, (st) => (st.gauss >= L.n ? L.readbacks[st.gauss - L.n].terminal : -1));
+  // objects; and each store's plate: its terminal, or its Gauss readback's. (Made once per layout:
+  // advance makes a plan each call, and at a landing a step that was 8% of a recorded CV.)
+  const { inStart, dStart, sStart, dT, dW, sS, sW, plateOf } = flatInputs(L);
   return function changes(before, after, stores, plates) {
     plates.fill(0);
     const bu = before.u, buLo = before.uLo, bV = before.V, au = after.u, auLo = after.uLo, aV = after.V;

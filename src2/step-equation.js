@@ -141,7 +141,10 @@ function symbolicPart(model) {
     start[k + 1] = terms.length;
   });
   const motionTerms = { start, slope: Int32Array.from(terms, (t) => t[0]), slot: Int32Array.from(terms, (t) => t[1]), weight: Float64Array.from(terms, (t) => t[2]) };
-  return { balance, terminalRows, clusters, gaussForm, continuityForm, cutTerminals: terminalCuts(model), rowShapes: new Map(), motionTerms };
+  // each Gauss row's contributions, for its increment beside a conductor (null: read absolute)
+  const gaussIncrement = gaussIncrements(L, new Set(clusters.flatMap((c) => c.gauss)));
+  return { balance, terminalRows, clusters, gaussForm, continuityForm, cutTerminals: terminalCuts(model), rowShapes: new Map(), motionTerms,
+    gaussIncrement, ties: tieReader(model) };
 }
 // Each model's symbolic part, leased (stability.js's pencil cache, the same rule): the kept one when no
 // live equation holds it, else (a call nested inside another on the same model, a drive that steps
@@ -161,7 +164,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const L = model.layout, D = model.facts;
   const { n, nRows, stencils: S } = L;
   const lease = symbolicLease(model);
-  const { balance, terminalRows, clusters, gaussForm, continuityForm, cutTerminals, rowShapes, motionTerms } = lease.symbolic;
+  const { balance, terminalRows, clusters, gaussForm, continuityForm, cutTerminals, rowShapes, motionTerms, gaussIncrement, ties } = lease.symbolic;
   let active = gaussForm;
   const clusterOld = new Float64Array(clusters.length);
   const F = new Float64Array(n), scale = new Float64Array(n), sensitivity = new Float64Array(n);
@@ -189,9 +192,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       });
     }
   }
-  const ties = tieReader(model);
-  // each Gauss row's contributions, for its increment beside a conductor (null: read absolute)
-  const gaussIncrement = gaussIncrements(L, new Set(clusters.flatMap((c) => c.gauss)));
+  // (the shared ties' reader and the Gauss rows' increments are the model's: in the symbolic part)
   const incrementAcc = new Float64Array(2), incrementAcc2 = new Float64Array(2), storeChange = new Float64Array(L.stores.length);
   const changeInputs = Array.from({ length: L.arity + 1 }, (_, k) => new Float64Array(k));
   let old, h, a, b;
