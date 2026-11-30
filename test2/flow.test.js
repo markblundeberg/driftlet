@@ -311,6 +311,32 @@ test('the flow\'s split is exact: the ledger\'s dissipation the fitted profile\'
   }
 });
 
+test('the flow\'s split near rest: its booked dissipation ≥ 0 to 16ε of the terms it sums, and the probe\'s default reaches there', () => {
+  // (near rest, c_L = c_R and d = 0, N·A and v·I are first order and their sum second: v·I formed from
+  // e^{ζ_R} − e^{ζ_L} carried ulp(v·c), and at span 1e-6 the probe found 25 negatives on this healthy
+  // device, 1733 at 1e-9, while its default span, 20, never sampled there: the MS review's finding 6.
+  // Now Δc is c·expm1 of the ζ difference, the tolerance 16ε of |N·A| + carriedScale, and half the
+  // default's samples lie between span and 1e-15·span)
+  const L = 1e-4, salt = (c) => ({ 'Na+': { type: 'equilibrium', offset: VT * Math.log(c / 1000) }, 'Cl-': { type: 'equilibrium', offset: -VT * Math.log(c / 1000) } });
+  const def = { T, species: [{ name: 'X', z: 0, cRef: 1000 }, { name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],
+    materials: { w: { epsr: 78, species: { X: { D: 1e-9, mu0: 0 }, 'Na+': { D: 1.3e-9, mu0: 0 }, 'Cl-': { D: 2e-9, mu0: 0 } } } },
+    regions: [{ name: 'w', material: 'w', length: L, c0: { X: 1, 'Na+': 10, 'Cl-': 10 }, velocity: 1e-3 }],
+    contacts: { left: { V: 0, terminal: 'Na+', phi: 'bulk', species: { X: { type: 'equilibrium', mu: RT * Math.log(1e-3) }, ...salt(10) } },
+      right: { V: 0, terminal: 'Na+', phi: 'bulk', species: { X: { type: 'equilibrium', mu: RT * Math.log(2e-3) }, ...salt(10) } } },
+    grid: { hmin: L / 20, hmax: L / 20 } };
+  const m = compile(def);
+  for (const span of [20, 1e-3, 1e-6, 1e-9, 1e-12]) none(P.flowSplit(m, { samples: 128, span }), `flowSplit at span ${span}`);
+  const dflt = P.flowSplit(m, { samples: 128 });
+  none(dflt, 'flowSplit by default');
+  assert.ok(dflt.nearest < 1e-12, `the default's nearest state to rest: |A| ${dflt.nearest}`);
+  // the law alone, at rest exactly (c_L = c_R, d = 0, e = 0): N = v·c carried, nothing dissipated, exactly
+  for (const Pe of [1e-3, 19.3, -40]) {
+    const x = [0.3, 0.3, 0, 0], N = sgFlow.value([1, Pe], x, new Float64Array(4));
+    assert.ok(sgFlow.carriedPower([1, Pe], x) === 0, 'nothing carried through a level');
+    assert.ok(Math.abs(N / (Pe * Math.exp(0.3)) - 1) < 1e-14, `Pe ${Pe}: N ${N}`);
+  }
+});
+
 test('flow and mixing: their spelling, and what is refused by name', () => {
   const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
   refuses({ ...tracer({ v: 1e-5 }), geometry: { type: 'spherical', r0: 1e-6 } }, /flow is for a planar device/);

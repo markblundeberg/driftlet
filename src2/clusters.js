@@ -39,7 +39,8 @@ export function closedClusters(L, { eligible, frees, counts }) {
     if (c.readback.length || rows.length !== c.rows.length || c.support.length) { for (const r of rows) open.add(r); continue; }
     for (let k = 1; k < rows.length; k++) parent.set(find(rows[k]), find(rows[0]));
   }
-  for (const st of L.stores) if (parent.has(st.gauss) && frees(st)) open.add(st.gauss);
+  // (a store of no charge, a neutral species' in the box, lets none in, whatever frees says)
+  for (const st of L.stores) if (parent.has(st.gauss) && st.charge !== 0 && frees(st)) open.add(st.gauss);
   const roots = new Map();
   for (const g of parent.keys()) {
     const r = find(g);

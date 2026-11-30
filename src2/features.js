@@ -3,7 +3,7 @@
 // in the schema of the 2.0 facts report (~/.cache/driftlet-claude/2.0/facts/report.md), as
 // settled after the slice's cold review (~/.cache/driftlet-claude/2.0/slice/review.md):
 //
-//   record = { id, unknowns, channels, stores, holds, ties, face? }
+//   record = { id, unknowns, channels, stores, holds, ties, face?, closures? }
 //   unknown = { key, block, kind, species?, node?, gauge, chem? }
 //     key: a stable physical key ('phi@g', 'eta@g:i', 'face@f:D', 'face@f:N:i', …);
 //     block: the geometric block it lives in ('n<g>' a node, 'f<f>' a face; null for a level
@@ -77,6 +77,11 @@
 //     levels across a face, a φ̂ jump by a dipole); the slot is a multiplier channel's, and the
 //     tie must be that channel's affinity (checked at compile).
 //
+//   closure = { slot, stores: [[storeId, w]], constant }: the slot's row is Σ w·amount + constant
+//     over one box's species stores (a Maxwell–Stefan mixture's stationary solvent: Σ v̄_k n_k = vol,
+//     over v̄_S); the slot is a driven species channel's rate with no law, the solvent's supply into
+//     the box (layout.js; its join 'rate', not a tie's).
+//
 //   face = { index, name, structure, planes, gaps, block, unknowns: [entry] }: a face's record
 //     says what the face is (its normalised cross-section, definition.js) and lists the face's
 //     unknowns, each entry { key, kind, species?, planes, secondLaw, tie }: kind 'D' or 'flux' (a
@@ -111,6 +116,7 @@ export const key = {
   plane: (f, side) => `plane@${f}:${side}`,
   inner: (f, side) => `inner@${f}:${side}`,
   adsorbate: (f, side) => `ads@${f}:${side}`,
+  supply: (g, i) => `supply@${g}:${i}`,
 };
 
 const affine = (terms, constant = 0, drive = [], refs = []) => ({ terms, constant, drive, refs });
@@ -140,7 +146,7 @@ function material(spec, r) {
     }
     return { id: `region:${r}`, unknowns, channels: [], stores, holds: [], ties: [] };
   }
-  const base = mat;
+  const base = mat, channels = [], closures = [];
   for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
     const block = `n${g}`, vol = grid.vol[g], mat = gradedAt(base, reg, grid.x[g]); // (a graded region's μ° and c_ref at the node)
     // (a φ-free material, strictly neutral with only neutral species, has no φ̂: its stores book no charge)
@@ -163,16 +169,35 @@ function material(spec, r) {
       }
       stores.push({
         id: key.amount(g, i), of: 'species', row: key.eta(g, i), ...(!mat.phiFree && { gauss: key.phi(g) }),
-        box: g, measure: vol, law: ideal, params: [vol * mat.cRef[i]], seed: vol * c0At(reg, i, grid.x[g]),
+        box: g, measure: vol, law: ideal, params: [vol * mat.cRef[i]], seed: vol * (i === mat.ms?.solvent && mat.ms.closure ? closed(mat.ms, reg, grid.x[g]) : c0At(reg, i, grid.x[g])),
         inputs: [zetaAt(spec, g, i, mat)],
       });
     });
+    // a Maxwell–Stefan mixture's stationary solvent (definition.js maxwellStefanOf): its amount is
+    // its closure's, Σ v̄_k n_k = vol, written in the solvent's amount (over v̄_S) as the row of
+    // its supply, a driven channel from outside the box: what the stationary frame leaves out (the
+    // flow that keeps the total at uniform p, or the volume), never conserved, 0 at a steady state
+    // where nothing else makes or takes the solvent
+    if (mat.ms?.closure) {
+      const { list, solvent: S, closure: { volumes } } = mat.ms, vS = volumes[list.indexOf(S)], slot = key.supply(g, S);
+      unknowns.push({ key: slot, block, kind: 'flux', species: S, node: g, gauge: 0 });
+      channels.push({ id: `supply@${g}:${S}`, carries: 'species', secondLaw: 'driven', work: { by: 'flow', name: `the closure of '${mat.name}': its solvent '${species[S].name}' kept at Σ v̄c = 1` }, nu: [[key.eta(g, S), 1]], support: [], slot });
+      closures.push({ slot, stores: list.flatMap((k, q) => (volumes[q] !== 0 ? [[key.amount(g, k), volumes[q] / vS]] : [])), constant: -vol / vS });
+    }
     const fixed = reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[g]) : reg.fixedCharge;
     if (fixed !== 0) {
       stores.push({ id: `fixed@${g}`, of: 'charge', gauss: key.phi(g), box: g, measure: vol, law: constant, params: [vol * fixed / FARADAY], inputs: [] });
     }
   }
-  return { id: `region:${r}`, unknowns, channels: [], stores, holds: [], ties: [] };
+  return { id: `region:${r}`, unknowns, channels, stores, holds: [], ties: [], ...(closures.length && { closures }) };
+}
+
+// a closed solvent's concentration at x from the other species' c0 (NaN where one has none)
+function closed(ms, reg, x) {
+  const { list, solvent, closure: { volumes } } = ms;
+  let rest = 1;
+  list.forEach((k, q) => { if (k !== solvent) rest -= volumes[q] * c0At(reg, k, x); });
+  return rest / volumes[list.indexOf(solvent)];
 }
 
 // a statistics model's block at a node of a graded region: a Fermi–Dirac species' c_ref there
@@ -330,7 +355,8 @@ function face(spec, f) {
 // m): the plane a φ̂ of its own in the face's block, the layer between it and the edge, its excesses
 // Γ_i stores on the edge's balance rows (their charge in its Gauss row), its displacement −q/F from
 // the plane to the edge a store channel, one isotherm (src2/diffuse.js; a0-face-design §1–§2). Into
-// the face's lists; returns the plane's key.
+// the face's lists; returns the plane's key. The isotherm is planar's, times the face's A: on a
+// curved face it is first order in λ_D·|A'|/2A off (conditions.js, refused past 1e-2).
 function diffuseSide(spec, f, side, E, m, d, block, { unknowns, list, stores, channels, layers }, planeName = side) {
   const { species, RT } = spec;
   const P = key.plane(f, side), iso = `diffuse@${f}:${side}`;
@@ -531,7 +557,8 @@ function conductorFace(spec, f) {
   const zetaAtPlane = (t) => ({ terms: [[key.eta(E, t.i), 1], [P, -spec.species[t.i].z]], constant: -elec.mu0[t.i] / spec.RT, drive: [], refs: [[t.i, -1]] });
   // On a diffuse layer's plane each participant is drawn across the layer too (draw.js: the rate with
   // the layer's resistance in series, Frumkin/Levich): its law reads the layer's drop and the edge's
-  // ions besides, for each participant's K
+  // ions besides, for each participant's K (and its D: under Maxwell–Stefan its Đ with the solvent,
+  // the dilute limit, draw.js)
   const layer = layers[0], layerIons = layer?.ions ?? [], { A } = d ? diffuseUnits(d.epsr * EPS0, spec.RT, FARADAY) : { A: 0 };
   const zetaAtEdge = (j) => affine([[key.eta(E, j), 1], [key.phi(E), -spec.species[j].z]], -elec.mu0[j] / spec.RT, [], [[j, -1]]);
   face.reactions.forEach((rx, k) => {
@@ -719,19 +746,26 @@ function port(spec, k) {
 // counts what it brings in at the made species' levels (probe.js ledger). Beer–Lambert's flux Φ is per
 // area at the face it enters by, and through a cross-section the beam spreads or converges with it,
 // its photons conserved: A(x)·Φ(x) = A_entry·Φ·e^{−α·depth}, so each box takes A_entry times the planar
-// closed form, Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), and the light makes A_entry·Φ·(1 − e^{−α(to −
-// from)}) on any grid. (G per volume times A(x), 4611b57's, made 34.8 pairs per absorbed photon lit
-// outward from r₀ = 1 µm, 0.45 inward: the 2C review's finding 4.) A uniform rate is per volume,
+// closed form, Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), and the light makes A_entry·Φ·(1 − e^{−α·d}) on
+// any grid, d its material's length in [from, to]. Its depth is optical: the path through its own
+// material alone, every other region transparent to it, so a window in front passes the beam intact
+// (counted from where it enters, a window of 20 µm at α = 1e5 /m took 86.5% of the photons, absorbed
+// nowhere: the MS review's finding 4), and two runs of its material share one beam. What it doesn't
+// absorb leaves the device. (G per volume times A(x), 4611b57's, made 34.8 pairs per absorbed photon
+// lit outward from r₀ = 1 µm, 0.45 inward: the 2C review's finding 4.) A uniform rate is per volume,
 // rate·∫A dx over the box.
 function light(spec, k) {
   const { grid, regions } = spec, lt = spec.light[k], channels = [];
   const A = spec.geometry && spec.geometry.type !== 'planar' ? crossSection(spec.geometry) : null;
   const entry = A ? A.at(lt.toward === '+x' ? lt.from : lt.to) : 1;
+  // its material's runs within [from, to]: the optical depth at x is their length between the entry and x
+  const runs = regions.flatMap((reg, r) => (reg.material === lt.material ? [[Math.max(grid.x[grid.regionStart[r]], lt.from), Math.min(grid.x[grid.regionEnd[r]], lt.to)]] : [])).filter(([a, b]) => b > a);
+  const depth = (x) => runs.reduce((q, [a, b]) => q + (lt.toward === '+x' ? Math.max(0, Math.min(b, x) - a) : Math.max(0, b - Math.max(a, x))), 0);
   const total = (a, b) => {
     if (lt.kind === 'uniform') return lt.rate * (A ? A.integral(a, b) : b - a);
-    // Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), depth from where it enters, times the entry's cross-section
-    const [near, far] = lt.toward === '+x' ? [a - lt.from, b - lt.from] : [lt.to - b, lt.to - a];
-    return entry * lt.flux * Math.exp(-lt.alpha * near) * -Math.expm1(-lt.alpha * (far - near));
+    // Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), the box in one run, times the entry's cross-section
+    const near = depth(lt.toward === '+x' ? a : b);
+    return entry * lt.flux * Math.exp(-lt.alpha * near) * -Math.expm1(-lt.alpha * (b - a));
   };
   regions.forEach((reg, r) => {
     if (reg.material !== lt.material) return;

@@ -875,7 +875,10 @@ one when this list is worth it.
   facts.js's integer conserved combinations can't find, so steady's Jacobian is singular: those
   combinations, or a frame-aware record, would let it in); Maxwell–Stefan under a statistics model
   (its K in place of C in the friction, the thermodynamic factor in the drive), with a flow, eddy
-  mixing or a grade; pressure (a gas's stagnant profile is imposed by c0, not found). A held current
+  mixing or a grade; a moving solvent (its own balance and velocity v₀, where a transient shifts the
+volume: today the solvent stands still and a closure, a fixed total or partial molar volumes,
+sets its concentration at every node, supplied from outside the box as it needs: exact at a steady
+state where it is stagnant, the supply standing in for v₀ in a transient). A held current
   past the limiting current is refused as "the drive ramp stalled … overflows", not by name.
 - **src2 faces: more of the inner plane.** Not built: an adsorbate's charge split over two planes
   (partial charge transfer), several adsorbates on one plane (a shared bare fraction), Frumkin's

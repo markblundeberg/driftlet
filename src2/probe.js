@@ -62,8 +62,9 @@
 //   exempt(model)           the driven channels (a lamp, a pump, a current source), each with what does its work: what
 //                           the second law isn't asked of.
 //   flowSplit(model)        each flow's channel (advection, work by 'flow'): what the pump doesn't put
-//                           in is dissipated, r·A + carriedPower ≥ 0 at random states (the fitted
-//                           profile's (D/h)∫c·η′², constitutive.js sgFlow); byKind's driven check runs it.
+//                           in is dissipated, r·A + carriedPower ≥ 0 at random states, half of them
+//                           near rest, to 16ε of the terms summed (the fitted profile's (D/h)∫c·η′²,
+//                           constitutive.js sgFlow); byKind's driven check runs it.
 //   ledger(model, state)    at a steady state, the second law's ledger in W (per m² planar): what the
 //                           driven channels bring in (a light, a flow), what is dissipated, and what
 //                           leaves at each terminal, input = dissipation + ties + out to rounding.
@@ -604,20 +605,26 @@ export function byKind(model, { samples = 16, seed = 9, span = 8 } = {}) {
 }
 
 // A flow's channels: what the pump doesn't put in is dissipated, r·A + v·I ≥ 0 (the fitted profile's
-// (D/h)∫c·η′² ds, constitutive.js sgFlow), at random states, to its rounding.
+// (D/h)∫c·η′² ds, constitutive.js sgFlow), at random states, to its rounding: 16ε of |r·A| and the
+// terms v·I sums (carriedScale). Half the samples at span, half at span·10^{−15u} (u uniform on
+// [0, 1]): near rest, where the two are first order and their sum second (at span 20 alone it never
+// went there, and asked at 1e-6 it found 25 negatives on a healthy device, the MS review's finding 6).
+// Returns the violations, and in `.nearest` the smallest |A| it sampled.
 export function flowSplit(model, { samples = 64, seed = 1, span = 20 } = {}) {
   const L = model.layout, rand = random(seed), ws = workspace(model), acc = new Float64Array(2), out = [];
   const channels = L.channels.filter((c) => c.secondLaw === 'driven' && c.work?.by === 'flow' && c.law?.carriedPower);
+  out.nearest = Infinity;
   if (!channels.length) return out;
   const x = new Float64Array(Math.max(...channels.map((c) => c.inputs.length)));
   for (let k = 0; k < samples; k++) {
-    const { u, uLo, Vhat } = randomState(model, rand, span / 4);
+    const { u, uLo, Vhat } = randomState(model, rand, (k % 2 ? span * 10 ** (-15 * rand()) : span) / 4);
     evaluateLaws(model, u, uLo, Vhat, ws);
     for (const c of channels) {
       c.inputs.forEach((q, j) => { x[j] = affine(q, u, uLo, Vhat, acc); });
       const r = ws.rate[c.index], A = affine(c.A, u, uLo, Vhat, acc), P = c.law.carriedPower(c.params, x), diss = r * A + P;
       if (!Number.isFinite(diss)) continue; // (a flux beyond a double)
-      if (!(diss >= -1e-12 * (Math.abs(r * A) + Math.abs(P)))) out.push({ check: 'flow: what the pump doesn\'t put in is dissipated', record: c.record, channel: c.id, dissipation: diss, rA: r * A, power: P });
+      out.nearest = Math.min(out.nearest, Math.abs(A));
+      if (!(diss >= -16 * Number.EPSILON * (Math.abs(r * A) + c.law.carriedScale(c.params, x)))) out.push({ check: 'flow: what the pump doesn\'t put in is dissipated', record: c.record, channel: c.id, dissipation: diss, rA: r * A, power: P });
     }
   }
   return out;
