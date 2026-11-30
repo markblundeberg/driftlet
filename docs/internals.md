@@ -346,10 +346,17 @@ current's balance an identity there (operator.js admits a bordered law in the bo
 start's terminal is uncharged. At a voltage jump the window's end box beside a contact that holds
 its ions charges at once, an impulse of a·C·(h/2)·ΔV: O(h), gone as h → 0.
 
-What the pore is: a Donnan pore, the limit where the pore is much narrower than λ_D, its
-countercharge spread through its volume, so the ions' own capacitance F²Σz²c/RT per volume sits in
-series with the double layer; the diffuse layer itself belongs inside the user's C (Gouy–Chapman's
-ε/λ_D is a few F/m², the ions' capacitance hundreds). test2/ports.test.js holds de Levie's line in
+What the pore is: its countercharge spread through its volume at one potential (Donnan's form), so
+the ions' own capacitance F²Σz²c/RT per volume, (ε/λ_D)·x per wall area with x = 1/(aλ_D) the
+pore's volume per wall area over λ_D, sits in series with the port's C. Which C to give depends on
+x. Against a slit's linearised Poisson–Boltzmann at zero charge, 1/C should be the Stern layer's
+plus (λ_D/ε)(coth x − 1/x) of the diffuse layer: in a pore much wider than λ_D (x ≫ 1), the whole
+double layer, Gouy–Chapman's ε/λ_D included, and then β = aC/(F²Σz²c/RT) ≪ 1; in the Donnan limit,
+a pore much narrower than λ_D (x ≪ 1), the Stern layer alone, the ions' term being the diffuse layer
+itself. Between, near a pore 2λ_D across (x ≈ 1), neither is good to tens of percent: Gouy–Chapman
+in C puts the diffuse part 52% high, the Stern layer alone 24% low (the expert reading's verifier,
+recomputed). test2/ports.test.js's pore is the wide case: 100 mol/m³ at a = 1e6 m²/m³, so x = 1040
+(λ_D 0.96 nm), C = 0.2 F/m² against the ions' 751 F/m² of wall, β = 2.7e-4. It holds de Levie's line in
 that model: for a z:z salt of equal D at zero charge, Z = coth(γL)/(κγ), γ² = jωaC/(κ + D·aC), exact.
 D·aC enters twice: in γ, the charge density ρ = −aσ diffusing (the layer's excess conducting at bulk
 mobility), and in a Donnan step at the mouth, where the pore's end sits at ψ(0) = −δV/(1 + β),
