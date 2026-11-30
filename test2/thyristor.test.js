@@ -119,6 +119,15 @@ test('the thyristor\'s S held at a voltage: both folds located against 1.26 on i
   // breakover (0.0709891 for 0.0716207 A/m²), 6.8e-5 at holding. Read at the cut of least
   // conductance (terminal-cuts.js cutReader), it is the fold's: against the zero of dV/dI from
   // held-current solves, no branch involved.
+  // steady at a fold's V, warm from its point: ok, and either bounded or saying why not (steady.js's
+  // contract: the review read errorBound alone, undefined at both, where diagnostics.unbounded
+  // says the island-row refinement can't resolve its correction on the fold's singular Jacobian)
+  const { m } = reference();
+  for (const f of [hold, breakover]) {
+    const re = solve(m, f.point.state, { V: { left: f.V } });
+    assert.ok(re.ok, re.reason);
+    assert.ok((re.state.errorBound === undefined) !== (re.diagnostics.unbounded === undefined), `errorBound ${re.state.errorBound}, unbounded ${re.diagnostics.unbounded}`);
+  }
   const byCurrent = foldsInCurrent();
   for (const [f, g, name] of [[hold, byCurrent[0], 'holding'], [breakover, byCurrent[1], 'breakover']]) {
     near(f.I, g.I, 1e-10, `${name}: the fold point's reported current against dV/dI = 0 at held current`);

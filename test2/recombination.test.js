@@ -383,6 +383,23 @@ test('a reverse jump on the trapped junction, 0.2 → −2 and −20 V: each nod
   }
 });
 
+// A slab under a plate at −5 V, its body grounded through its electrons: from the cold guess the
+// projected start is a deep-depletion solve of its own with no continuation (24 iterations reach
+// about −0.6 V; past −1 V it stalls, or its step matrix goes singular as the holes it keeps
+// underflow), and refuses, saying where to start instead. steady's policy takes the drive cold,
+// and advance continues from its state.
+test('a cold advance under a plate at −5 V: refused with where to start instead, and from solve()\'s state it runs', () => {
+  const { def } = slab({ ND: fx.perCm3(1e16), L: 3e-6, reactions: [rx.srh({ tauN: 1e-7, tauP: 1e-7 })] });
+  def.contacts.right = fx.ohmic(0, ['e-']);
+  const m = compile(def), drive = { V: { left: -5 } };
+  const cold = advance(m, null, drive, { t1: 1e-12 });
+  assert.ok(!cold.ok && /^the Gauss-consistent start: .*\(the cold start is projected in one solve at the drive: start from solve\(\)'s state there instead, or from rest with a ramp\)$/.test(cold.reason), cold.reason);
+  const s = solve(m, null, drive);
+  assert.ok(s.ok, s.reason);
+  const a = advance(m, s.state, drive, { t1: 1e-9 });
+  assert.ok(a.ok, a.reason);
+});
+
 // The long diode (recombination-fixtures' longDiode), its steady current split at the depletion
 // approximation's edges: outside, Shockley's J0(e^{V_j/V_T} − 1) with coth for the contacts five
 // diffusion lengths away, V_j the quasi-levels' split at the junction (the neutral regions' series

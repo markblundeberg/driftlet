@@ -120,8 +120,10 @@ function bdf2Ratio(h, last, end, time) {
   return h <= 2 * last + Math.min(uncertainty, last / 8);
 }
 
-// A jump keeps every stored amount and solves the rest at once; where its Newton can't, a ramp
-// over a short time (a breakpoint at its end) reaches the same drive through ordinary steps.
+// A cold start (state null) and a jump are each projected in one Newton solve, with no
+// continuation; where it can't, the refusal says what reaches the same drive: steady's policy, or
+// a ramp (a breakpoint at its end) through ordinary steps.
+const COLD_HINT = ' (the cold start is projected in one solve at the drive: start from solve()\'s state there instead, or from rest with a ramp)';
 const JUMP_HINT = ' (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)';
 
 export function advance(model, state, drive = {}, options = {}) {
@@ -195,7 +197,10 @@ export function advance(model, state, drive = {}, options = {}) {
     if (!state) {
       old.V.set(nextV);
       const reason = projectStart(model, old, project);
-      if (reason) return fail(`the Gauss-consistent start: ${reason}`);
+      // (from the cold guess it is a solve of its own, no continuation in it: a plate at −1 V on a
+      // slab, its depletion to set, exceeded 24 iterations, past −1 V it stalls; steady's policy
+      // takes it, and advance continues from its state)
+      if (reason) return fail(`the Gauss-consistent start: ${reason}${COLD_HINT}`);
     } else {
       if (state.driveSample !== undefined) {
         if (!(state.driveSample instanceof Float64Array) || state.driveSample.length !== nextV.length ||
