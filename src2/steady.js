@@ -769,12 +769,12 @@ function newtonRun(model, start, controls = {}, options = {}) {
 function runNewton(model, start, controls, options, flags) {
   const held = [];
   try {
-    return newtonRun(model, start, controls, options, flags, held);
+    return leasedNewton(model, start, controls, options, flags, held);
   } finally {
     for (const entry of held) entry.busy = false;
   }
 }
-function newtonRun(model, start, controls, options, { useIslands = false, probeIslands = false, correctionTol } = {}, held) {
+function leasedNewton(model, start, controls, options, { useIslands = false, probeIslands = false, correctionTol } = {}, held) {
   const opts = { ...OPTIONS, ...options };
   const stopTol = correctionTol ?? opts.stepTol;
   const L = model.layout, drive = model.drive(controls), Vhat = vhat(model, controls);
