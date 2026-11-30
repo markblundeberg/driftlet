@@ -211,22 +211,32 @@ test('graded μ° and c_ref under Fermi–Dirac: at one level, c = c_ref(x)𝓕_
   assert.ok(so.ok && flux(off, so) > 0, so.reason);
 });
 
-test('the band data (src2/data.js): silicon\'s n p at equilibrium is the measured n_i² (9.65e9 cm⁻³, Altermatt 2003 via PVEducation), in a device; Ge and GaAs near the n_i Sze quotes', () => {
+test('the band data (src2/data.js): silicon is Green 1990\'s set, n_i(T) against his Table I from 150 to 500 K and n p = n_i² in a device; Ge and GaAs near the n_i Sze quotes', () => {
   const RT300 = GAS_CONSTANT * 300, perCm3 = (n) => (n * 1e6) / 6.02214076e23;
-  // (Ge's and GaAs's quoted n_i and tolerances: 1.x's test/data.test.js, Sze 2nd ed.'s, not opened)
-  for (const [name, ni, tol] of [['Si', 9.65e9, 1e-9], ['Ge', 2.4e13, 0.1], ['GaAs', 1.79e6, 0.15]]) {
-    const lib = semiconductor(name, { T: 300 }), mat = lib.materials[name].species;
-    const nc = mat['e-'].cRef, nv = mat['h+'].cRef, gap = mat['h+'].mu0;
-    const want = perCm3(ni) ** 2, closed = nc * nv * Math.exp(-gap / RT300);
-    assert.ok(Math.abs(closed / want - 1) < (name === 'Si' ? 1e-9 : 2 * tol + tol * tol), `${name}: n_i² ${closed} vs ${want}`);
-    if (name !== 'Si') continue;
-    // and through a device: an intrinsic slab between contacts holding both carriers at V = 0
-    const m = compile({ T: 300, species: lib.species, materials: lib.materials, regions: [{ material: name, length: 1e-6 }],
-      contacts: { left: hold, right: hold }, grid: { hmin: 1e-8, hmax: 1e-7 } });
-    const s = solve(m, null), ws = solution(m, s.state).workspace, amt = (i) => { const st = m.layout.stores.find((q) => q.id === `amount@20:${i}`); return ws.amount[st.index] / st.measure; };
-    assert.ok(s.ok, s.reason);
-    assert.ok(Math.abs((amt(0) * amt(1)) / want - 1) < 1e-9, `Si in a device: n p ${amt(0) * amt(1)} vs n_i² ${want}`);
+  const niOf = (name, T) => { const mat = semiconductor(name, { T }).materials[name].species; return Math.sqrt(mat['e-'].cRef * mat['h+'].cRef * Math.exp(-mat['h+'].mu0 / (GAS_CONSTANT * T))) / perCm3(1); };
+  // (silicon at 300 K: √(N_c N_v)·e^{−E_g/2kT} from Table I's 2.86e19, 3.10e19 cm⁻³ and 1.1242 eV, by
+  // hand 1.0739e10 cm⁻³, where Table I prints 1.07e10; it was 9.65e9 (Altermatt 2003, via
+  // PVEducation) before Green's set was opened and taken whole: Nc, Nv and Eg from one source)
+  assert.ok(Math.abs(niOf('Si', 300) / 1.0739e10 - 1) < 1e-4, `Si n_i(300 K) ${niOf('Si', 300)}`);
+  // n_i(T) and E_g(T) through Green's laws (eqs. 14, 15, Table IV) against his Table I, M. A. Green,
+  // J. Appl. Phys. 67, 2944 (1990), opened: n_i within 1% (three digits printed), E_g within 0.5 meV
+  const table = [[150, 3.16e-1, 1.1579], [200, 5.03e4, 1.1483], [250, 7.59e7, 1.1367], [300, 1.07e10, 1.1242], [350, 3.92e11, 1.1104], [400, 6.00e12, 1.0968], [450, 5.11e13, 1.0832], [500, 2.89e14, 1.0695]];
+  for (const [T, ni, Eg] of table) {
+    assert.ok(Math.abs(niOf('Si', T) / ni - 1) < 0.01, `Si n_i(${T} K) ${niOf('Si', T)} vs Table I's ${ni}`);
+    const gap = semiconductor('Si', { T }).materials.Si.species['h+'].mu0 / F;
+    assert.ok(Math.abs(gap - Eg) < 5e-4, `Si E_g(${T} K) ${gap} vs Table I's ${Eg}`);
   }
+  // (Ge's and GaAs's quoted n_i and tolerances: 1.x's test/data.test.js, Sze 2nd ed.'s, not opened)
+  for (const [name, ni, tol] of [['Ge', 2.4e13, 0.1], ['GaAs', 1.79e6, 0.15]]) {
+    assert.ok(Math.abs(niOf(name, 300) ** 2 / ni ** 2 - 1) < 2 * tol + tol * tol, `${name}: n_i ${niOf(name, 300)} vs ${ni}`);
+  }
+  // and through a device: an intrinsic silicon slab between contacts holding both carriers at V = 0
+  const lib = semiconductor('Si', { T: 300 }), mat = lib.materials.Si.species, want = mat['e-'].cRef * mat['h+'].cRef * Math.exp(-mat['h+'].mu0 / RT300);
+  const m = compile({ T: 300, species: lib.species, materials: lib.materials, regions: [{ material: 'Si', length: 1e-6 }],
+    contacts: { left: hold, right: hold }, grid: { hmin: 1e-8, hmax: 1e-7 } });
+  const s = solve(m, null), ws = solution(m, s.state).workspace, amt = (i) => { const st = m.layout.stores.find((q) => q.id === `amount@20:${i}`); return ws.amount[st.index] / st.measure; };
+  assert.ok(s.ok, s.reason);
+  assert.ok(Math.abs((amt(0) * amt(1)) / want - 1) < 1e-9, `Si in a device: n p ${amt(0) * amt(1)} vs n_i² ${want}`);
 });
 
 test('grade: what it refuses, and says why', () => {

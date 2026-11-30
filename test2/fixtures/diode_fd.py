@@ -22,10 +22,8 @@ from scipy.interpolate import make_interp_spline
 mp.mp.dps = 40
 F = 96485.33212331001; R = 8.31446261815324; T = 300.0; VT = R * T / F; EPS0 = 8.8541878188e-12; NA = 6.02214076e23
 eps = 11.9 * EPS0
-kT = 1.380649e-23 * T / 1.602176634e-19
-Eg = 1.12
-NcCm, NiCm = 2.8e19, 9.65e9
-NvCm = NiCm ** 2 * np.exp(Eg / kT) / NcCm
+Eg = 1.1242
+NcCm, NvCm = 2.86e19, 3.10e19  # (Green, J. Appl. Phys. 67, 2944, 1990, Table I at 300 K: src2/data.js's silicon)
 Nc, Nv = NcCm * 1e6 / NA, NvCm * 1e6 / NA
 Dn, Dp = 1500e-4 * VT, 450e-4 * VT
 ND, NAc = 5 * Nc, 1e17 * 1e6 / NA
