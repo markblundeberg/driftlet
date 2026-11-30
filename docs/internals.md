@@ -401,6 +401,29 @@ are one set, Green (1990)'s, with his temperature laws, so n_i(300 K) = 1.07e10 
 not opened, puts it at 1.00e10 and 9.65e9. Its head comment gives each number's source, whether it
 was opened, and how to use another n_i.
 
+### Cross-sections on the slice
+
+`geometry` (1.x's spelling: spherical or cylindrical shells about a centre r₀ to the left of x = 0, or
+`{ area: { x, values } }`) gives the grid a cross-section A(x) (grid.js `applyGeometry`, 1.26's): each
+box holds ∫A dx, and each segment's transport acts through its length over ∫dx/A, which makes steady
+diffusion between two nodes exact for any A (the 1/r and ln r profiles on any grid). A face, a contact
+and a port window sit at a point of A(x). The records carry it two ways:
+- a channel with a rate law takes a `scale`, the cross-section its per-area rate acts through. A
+  segment's is its effective area; a face's law's or a contact's, A there. layout.js scatters its ν
+  times the scale, never its affinity, and keeps the declared ν beside it as `stoich`, which facts.js's
+  conserved combinations read (integer) and the steady and step checks multiply back by the scale.
+  A channel's rate therefore stays per area: a face's Butler–Volmer reads as it would in a slab;
+- a store at a face or a contact takes A in its parameters (the diffuse layer's A and B, which keeps
+  its Gibbs relation with its charge; an adsorbate's sites; a conductor face's and a plate's C).
+
+Currents, supplies, charges and amounts are then totals (A, mol/s, C, mol; per metre for a
+cylinder), and an `I` drive, a series `R` and the impedance with them; concentrations and a face's
+rates stay per volume and per area. A cross-section may vanish only at an end (a sphere's centre),
+whose contact must connect nothing. Flow is planar only. test2/geometry.test.js holds steady
+diffusion to a sphere and a cylinder, and through a profile (exact on any grid), Cottrell with the
+spherical term, a sphere's uptake from its surface, Debye–Hückel around a charged sphere, and a
+leaky spherical capacitor's admittance (σ + jωε)·4π/(1/r₀ − 1/r₁), exact on any grid.
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.

@@ -24,13 +24,15 @@
 // series resistance R (Ω·m²), at most one by a current; bulk reactions among the species:
 // reversible mass action of any stoichiometry (kf per material; radiative recombination is
 // 'e- + h+ = 0' so), or on 'e- + h+ = 0' SRH (srh: { tauN, tauP, n1 }, n1 by default n_i) or
-// Auger (auger: { Cn, Cp }) per material, each 1.x's under ideal statistics.
+// Auger (auger: { Cn, Cp }) per material, each 1.x's under ideal statistics; and a cross-section
+// (geometry: 1.x's spelling, spherical or cylindrical shells about r0, or { area: { x, values } }; A = 0
+// only at an end, where a contact connects nothing).
 //
 // Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
 import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
 import { KIND, rkConvex } from './statistics.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
-import { buildGrid, defaultSpacing, gridGiven } from './grid.js';
+import { buildGrid, applyGeometry, crossSection, defaultSpacing, gridGiven } from './grid.js';
 
 export class SliceError extends Error {
   constructor(message) {
@@ -639,7 +641,8 @@ function driveOf(cdef, path) {
 // species at activity 1 and its level z·(V + offset) (1.x's carrier at the port's level; offset
 // 0 by default, a reference shift's to move). Each is a terminal with its own drive, named by
 // its name.
-function portsOf(def, regions, materials, species, speciesIndex, grid, contacts) {
+function portsOf(def, regions, materials, species, speciesIndex, grid, contacts, geometry) {
+  const Acs = geometry.type !== 'planar' ? crossSection(geometry) : null;
   need(def.ports === undefined || Array.isArray(def.ports), 'ports must be an array');
   const names = new Set(['left', 'right']);
   return (def.ports ?? []).map((pdef, k) => {
@@ -658,13 +661,14 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts)
     need(from >= 0 && to <= reg.length * (1 + 1e-12), `${path}: the window [${from}, ${to}] must lie in '${reg.name}', [0, ${reg.length}]`);
     need(to > from, `${path}: the window has no width (from ${from}, to ${to}): a port holds a·(to − from) of electrode, and at a point that's a face's (a capacitive face or contact)`);
     const area = positive(pdef.area, `${path}.area (m² of electrode per m³ of the window)`);
-    // each node's share of the window: its box's overlap with it
+    // each node's share of the window: its box's overlap with it (m per m² of cross-section; with a
+    // geometry its volume, ∫A dx over the overlap: by length, 1.x's sphere window held 1.5% too much)
     const x0 = grid.x[grid.regionStart[r]], nodes = [];
     for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
       const lo = g === grid.regionStart[r] ? grid.x[g] : (grid.x[g - 1] + grid.x[g]) / 2;
       const hi = g === grid.regionEnd[r] ? grid.x[g] : (grid.x[g] + grid.x[g + 1]) / 2;
-      const w = Math.min(hi, x0 + to) - Math.max(lo, x0 + from);
-      if (w > 0) nodes.push({ g, w });
+      const a = Math.max(lo, x0 + from), b = Math.min(hi, x0 + to), w = b - a;
+      if (w > 0) nodes.push({ g, w: Acs ? Acs.integral(a, b) : w });
     }
     const { drive, V, I, R } = driveOf(pdef, path);
     let terminal = null;
@@ -718,8 +722,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts)
 export function normalize(def) {
   need(isObject(def), 'device: the definition must be an object');
   fields(def, 'device', ['T', 'species', 'materials', 'regions', 'interfaces', 'bulkReactions', 'contacts', 'grid', 'ports', 'geometry'], []);
-  need(def.geometry === undefined || (isObject(def.geometry) && def.geometry.type === 'planar' && Object.keys(def.geometry).length === 1),
-    'geometry: not in the 2.0 slice (planar only)');
+  const geometry = geometryOf(def.geometry);
   const T = def.T === undefined ? 298.15 : positive(def.T, 'T');
   const RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 
@@ -873,10 +876,14 @@ export function normalize(def) {
   }
   let grid;
   try {
-    grid = buildGrid(regions, def.grid ?? {});
+    grid = applyGeometry(buildGrid(regions, def.grid ?? {}), geometry);
   } catch (error) {
     throw new SliceError(`grid: ${error.message}`);
   }
+  // (zero only at an end, as at a sphere's centre: nothing passes there)
+  const inside = (x) => x > 0 && x < grid.length;
+  need(grid.area.every((a, g) => a > 0 || g === 0 || g === grid.nNodes - 1) && (geometry.type !== 'profile' || geometry.values.every((a, k) => a > 0 || !inside(geometry.x[k]))),
+    'geometry: the cross-section vanishes inside the device; only an end may have A = 0');
 
   // --- faces: an array by position, or an object keyed by the two regions' names ('A|B', read
   // left to right)
@@ -1039,7 +1046,17 @@ export function normalize(def) {
     need(drive === 'V' || connected || phi.type === 'capacitive' || phi.type === 'pinned', `${path}: driven by ${drive === 'I' ? 'a current' : 'a series resistance'}, but nothing passes it (no connected species, no capacitive plate)`);
     contacts[side] = { side, drive, V, I, R, terminal, links, phi };
   }
-  const ports = portsOf(def, regions, materials, species, speciesIndex, grid, contacts);
+  // An end of no cross-section (a sphere's centre, a cylinder's axis) is a point that nothing passes:
+  // a level or φ held there passed what the end box made of it (1.x: 1.08 mol/s into a sphere's centre
+  // on 4 cells, 0.016 on 256, converged and unwarned)
+  for (const side of ['left', 'right']) {
+    if (grid.area[side === 'left' ? 0 : grid.nNodes - 1] > 0) continue;
+    const c = contacts[side], held = c.links.findIndex((l) => l.type !== 'blocked');
+    const what = held >= 0 ? `holds '${species[held].name}'s level` : !['neutral', 'none'].includes(c.phi.type) ? `holds φ there ('${c.phi.type}')` : c.drive !== 'V' ? 'is driven by a current or a resistance' : '';
+    need(!what, `contacts.${side}: the cross-section is zero at this end (a sphere's centre or a cylinder's axis), a point that nothing passes, yet the contact ${what}, ` +
+      "which passes only what the mesh makes of it. Leave it connecting nothing (the centre is then closed), or put the electrode at a radius: geometry's r0 > 0");
+  }
+  const ports = portsOf(def, regions, materials, species, speciesIndex, grid, contacts, geometry);
   need([contacts.left, contacts.right, ...ports].some((t) => t.drive !== 'I'), ports.length
     ? 'contacts and ports: every terminal is driven by a current, so nothing sets the device\'s level: hold one at a voltage (V, or V behind R)'
     : 'contacts: both terminals are driven by a current, so nothing sets the device\'s level: hold one at a voltage (V, or V behind R)');
@@ -1104,5 +1121,29 @@ export function normalize(def) {
     return { nu, law, kf, runs, params, carriers, path };
   });
 
-  return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid };
+  return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid, geometry };
+}
+
+// The device's cross-section A(x), 1.26's spelling: planar (the default, A = 1 m², so currents read
+// as densities), spherical or cylindrical about a centre r0 to the left of x = 0 (r = r0 + x), or
+// a profile { area: { x, values } } of A in m². Every flux, current and amount is then a total
+// through A (grid.js applyGeometry).
+function geometryOf(g) {
+  if (g === undefined || g === 'planar') return { type: 'planar' };
+  if (g === 'spherical' || g === 'cylindrical') g = { type: g };
+  need(isObject(g), "geometry must be 'planar', 'spherical', 'cylindrical', { type, r0 } or { area: { x, values } }");
+  if (g.area !== undefined) {
+    fields(g, 'geometry', ['area']);
+    const p = profile(g.area, 'geometry.area', 'cross-sections (m²)', (a) => a >= 0, 'a cross-section ≥ 0 (m²)');
+    need([...p.values].some((a) => a > 0), 'geometry.area: the cross-section is zero everywhere');
+    return { type: 'profile', x: p.x, values: p.values };
+  }
+  fields(g, 'geometry', ['type', 'r0']);
+  need(['planar', 'spherical', 'cylindrical'].includes(g.type), "geometry.type must be 'planar', 'spherical' or 'cylindrical'");
+  if (g.type === 'planar') {
+    need(g.r0 === undefined, "geometry.r0: a planar device has no centre; r0 is for 'spherical' or 'cylindrical'");
+    return { type: 'planar' };
+  }
+  const r0 = g.r0 === undefined ? 0 : nonNegative(g.r0, 'geometry.r0 (m, the radius at x = 0)');
+  return { type: g.type, r0 };
 }

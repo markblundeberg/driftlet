@@ -377,8 +377,10 @@ export function impedance(model, state, options = {}) {
   // carries and its scatter weight: exact, so the readings are the functionals the rows hold to;
   // F/V_T and ω multiply each reading once, at the end. A coefficient rounded per term, slope·F/V_T,
   // left ε of every term in the net: 1e-14 of a reverse junction's current, where drift and
-  // diffusion cancel across its depletion region)
-  for (const t of terms) if (!Number.isInteger(t.factor)) throw new Error(`impedance: a reading's weight ${t.factor} isn't an integer`);
+  // diffusion cancel across its depletion region. Through a cross-section a channel's ν is scaled by
+  // it, and its weight is that scattered ν times an integer, the operator's own still: checked as an
+  // integer where every scale is 1)
+  if (L.channels.every((c) => c.scale === 1)) for (const t of terms) if (!Number.isInteger(t.factor)) throw new Error(`impedance: a reading's weight ${t.factor} isn't an integer`);
   const tReading = Int32Array.from(terms, (t) => t.reading), tCoef = Float64Array.from(terms, (t) => t.coef[t.j] * t.factor), tIm = Uint8Array.from(terms, (t) => t.im);
   const tFormStart = new Int32Array(T + 1), tDriveStart = new Int32Array(T + 1);
   for (let j = 0; j < T; j++) {

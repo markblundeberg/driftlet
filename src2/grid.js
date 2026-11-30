@@ -5,8 +5,13 @@
 // two nodes with the same x, joined by a zero-length link (segRegion −1, segFace its face).
 //
 // Contract: buildGrid(regions, opts) returns { nNodes, x, nodeRegion, segLength, segRegion,
-// segFace, vol, regionStart, regionEnd, length }, typed arrays, vol the box length per unit area.
+// segFace, vol, area, segArea, regionStart, regionEnd, length }, typed arrays: vol each node's box
+// (its length per unit area, planar), area A at each node and segArea each segment's (1, planar).
 // It throws a RangeError naming the option that can't build a grid.
+// applyGeometry(grid, geometry) gives it a cross-section A(x) (crossSection, 1.26's): area at the
+// nodes, segArea each segment's length over ∫dx/A (so a flux D·segArea·Δc/h is exact for steady
+// diffusion between its nodes; A at its middle where A vanishes at an end, a sphere's centre;
+// a zero-length link A at its node), and vol each box's ∫A dx (m³; per metre for a cylinder).
 
 // The defaults, here only: device.js and check() read them (check()'s grid twice as fine is
 // twice these; written out in each, a change to one would refine another grid quietly).
@@ -136,8 +141,80 @@ export function buildGrid(regions, opts = {}) {
     segRegion,
     segFace,
     vol,
+    area: new Float64Array(nNodes).fill(1),
+    segArea: new Float64Array(nSeg).fill(1),
     regionStart,
     regionEnd,
     length: x0,
   };
+}
+
+// The cross-section A(x) (m²), for a device that isn't planar (1.26's src/grid.js): the conservation
+// laws hold for the totals through it, flux × A, and a box holds ∫A dx. A planar device has A = 1
+// everywhere, and its currents read as densities.
+//   spherical: A = 4π r², cylindrical: A = 2π r (per metre of length), r = r0 + x;
+//   a profile: A(x) piecewise linear through the points given, constant beyond them.
+// ∫A dx and ∫dx/A over [a, b] are written in the shell's thickness h = b − a and inner radius r,
+// the differences of cubes, squares and reciprocals cancelled: a thin shell far from the centre
+// came out of round-off (1.x: a nm shell at 1e6 m 37% off, one at 1e16 m of no volume).
+export function crossSection(geometry) {
+  const { type } = geometry;
+  if (type === 'spherical' || type === 'cylindrical') {
+    const r0 = geometry.r0, sph = type === 'spherical';
+    return {
+      at: (x) => (sph ? 4 * Math.PI * (r0 + x) * (r0 + x) : 2 * Math.PI * (r0 + x)),
+      integral: (a, b) => {
+        const r = r0 + a, h = b - a;
+        return sph ? 4 * Math.PI * h * (r * r + r * h + (h * h) / 3) : Math.PI * h * (2 * r + h);
+      },
+      resistance: (a, b) => {
+        const r = r0 + a, h = b - a;
+        return sph ? h / (4 * Math.PI * r * (r0 + b)) : Math.log1p(h / r) / (2 * Math.PI);
+      },
+    };
+  }
+  const xs = geometry.x, vs = geometry.values, last = xs.length - 1;
+  const at = (x) => {
+    if (x <= xs[0]) return vs[0];
+    if (x >= xs[last]) return vs[last];
+    let k = 0;
+    while (xs[k + 1] < x) k++;
+    return vs[k] + ((vs[k + 1] - vs[k]) * (x - xs[k])) / (xs[k + 1] - xs[k]);
+  };
+  // over [a, b], split at the profile's points, where A is linear on each piece
+  const pieces = (a, b, f) => {
+    let s = 0, lo = a;
+    for (const xk of [...Array.from(xs).filter((v) => v > a && v < b), b]) {
+      s += f(lo, xk, at(lo), at(xk));
+      lo = xk;
+    }
+    return s;
+  };
+  return {
+    at,
+    integral: (a, b) => pieces(a, b, (p, q, A1, A2) => ((A1 + A2) / 2) * (q - p)),
+    resistance: (a, b) => pieces(a, b, (p, q, A1, A2) => {
+      const d = A2 - A1, m = (A1 + A2) / 2;
+      return Math.abs(d) < 1e-6 * m ? (q - p) / m : ((q - p) * Math.log(A2 / A1)) / d;
+    }),
+  };
+}
+
+export function applyGeometry(grid, geometry) {
+  const { nNodes, x, segLength } = grid;
+  if (!geometry || geometry.type === 'planar') return grid;
+  const A = crossSection(geometry);
+  for (let g = 0; g < nNodes; g++) grid.area[g] = A.at(x[g]);
+  for (let s = 0; s < nNodes - 1; s++) {
+    const h = segLength[s];
+    if (h === 0) grid.segArea[s] = grid.area[s];
+    else if (grid.area[s] > 0 && grid.area[s + 1] > 0) grid.segArea[s] = h / A.resistance(x[s], x[s + 1]);
+    else grid.segArea[s] = A.at(x[s] + h / 2);
+  }
+  for (let g = 0; g < nNodes; g++) {
+    // (a box ends at a region's end: the doubled node's box is its own region's side alone)
+    const lo = g > 0 && segLength[g - 1] > 0 ? x[g] - segLength[g - 1] / 2 : x[g], hi = g < nNodes - 1 && segLength[g] > 0 ? x[g] + segLength[g] / 2 : x[g];
+    grid.vol[g] = hi > lo ? A.integral(lo, hi) : 0;
+  }
+  return grid;
 }

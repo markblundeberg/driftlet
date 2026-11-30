@@ -443,7 +443,8 @@ function stretchBalance(model, u, ws, delta, opts) {
   const L = model.layout, D = model.facts, ns = D.stretches.lists.length;
   const sum = new Float64Array(ns), size = new Float64Array(ns), floor = new Float64Array(ns);
   for (const { channel: c, col } of D.columns) {
-    const r = rateOf(c, u, ws), d = drift(c, ws, delta) + levelReach(L, c, ws, opts);
+    // (col is its declared, integer stoichiometry; its rate acts through its scale, a face's cross-section)
+    const r = rateOf(c, u, ws) * c.scale, d = (drift(c, ws, delta) + levelReach(L, c, ws, opts)) * c.scale;
     for (const [s, v] of col) { if (s < ns) { sum[s] += v * r; size[s] += Math.abs(v * r); floor[s] += Math.abs(v) * d; } }
   }
   for (let s = 0; s < ns; s++) {
@@ -533,7 +534,8 @@ function cuts(model, u, ws, delta, opts) {
 function groupBalance(model, u, ws, delta, opts, drive) {
   for (const group of drive.groups) {
     if (!group.combinations.length) continue;
-    const rates = group.members.map(({ channel: c }) => rateOf(c, u, ws)), drifts = group.members.map(({ channel: c }) => drift(c, ws, delta) + levelReach(model.layout, c, ws, opts));
+    // (through each one's scale: its coefficients are its declared stoichiometry's)
+    const rates = group.members.map(({ channel: c }) => rateOf(c, u, ws) * c.scale), drifts = group.members.map(({ channel: c }) => (drift(c, ws, delta) + levelReach(model.layout, c, ws, opts)) * c.scale);
     for (const coefficients of group.combinations) {
       let sum = 0, size = 0, floor = 0;
       coefficients.forEach((v, k) => { sum += v * rates[k]; size += Math.abs(v * rates[k]); floor += Math.abs(v) * drifts[k]; });
@@ -588,7 +590,7 @@ function slowGroups(model, u, ws, delta, opts, drive) {
       if (!cls) classes.set(key, (cls = { col: [...col], g: 0, members: [], key: G.key }));
       cls.members.push(c);
       if (c.slot >= 0 || !c.law) cls.g = Infinity;
-      else c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') cls.g += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
+      else c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') cls.g += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]) * c.scale; });
     }
   }
   const list = [...classes.values()];
@@ -596,8 +598,8 @@ function slowGroups(model, u, ws, delta, opts, drive) {
   for (const cls of list) {
     cls.rate = 0; cls.size = 0; cls.floor = 0;
     for (const c of cls.members) {
-      const r = rateOf(c, u, ws);
-      cls.rate += r; cls.size += Math.abs(r); cls.floor += drift(c, ws, delta) + levelReach(L, c, ws, opts);
+      const r = rateOf(c, u, ws) * c.scale; // (through its cross-section: col is its declared stoichiometry)
+      cls.rate += r; cls.size += Math.abs(r); cls.floor += (drift(c, ws, delta) + levelReach(L, c, ws, opts)) * c.scale;
     }
   }
   const sorted = [...new Set(list.map((c) => c.g).filter(Number.isFinite))].sort((a, b) => a - b);

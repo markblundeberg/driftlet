@@ -20,7 +20,8 @@
 //   B: rows are the stretches, then one charge row per terminal (its charge Q_t: its plate stores
 //     and its boxes' Gauss readbacks); columns are every species channel that isn't a transfer
 //     (reactions, and exchanges: a channel with an endpoint on a held box, whose rate leaves its
-//     terminal), each the sum of ν over each stretch, an exchange with −(the charge it carries
+//     terminal), each the sum of its declared ν (its ends' stoich, integer: a channel's scale, a
+//     cross-section, multiplies its rate, not its column) over each stretch, an exchange with −(the charge it carries
 //     into the device) on its terminal's charge row; then one current column per terminal, +1 on
 //     its charge row (I_t/F = the charge it exchanges + dQ_t/dt). A terminal held at a voltage
 //     leaves its current free; a current drive prescribes it, so n + Q/F of a monovalent ion
@@ -98,14 +99,15 @@ export function definitionFacts(L) {
   for (const c of channels) {
     if (c.carries !== 'species' || isTransfer(L, c)) continue;
     const col = new Map(), terminals = new Set();
+    // (its declared stoichiometry, not its scattered ν: a face's reaction scaled by its cross-section)
     c.rows.forEach((r, j) => {
       const s = stretches.id[r];
-      col.set(s, (col.get(s) ?? 0) + c.nu[j]);
+      col.set(s, (col.get(s) ?? 0) + c.stoich[j]);
     });
-    for (const { h, nu } of c.readback) {
+    for (const { h, stoich } of c.readback) {
       const rb = readbacks[h];
       terminals.add(rb.terminal);
-      col.set(ns + rb.terminal, (col.get(ns + rb.terminal) ?? 0) + nu * rb.gauge);
+      col.set(ns + rb.terminal, (col.get(ns + rb.terminal) ?? 0) + stoich * rb.gauge);
     }
     for (const [s, v] of col) if (v === 0) col.delete(s);
     columns.push({ channel: c, col, terminals: [...terminals] });
@@ -282,9 +284,9 @@ function columnGroups(D, free, L) {
   const byKey = new Map();
   D.columns.forEach(({ channel, col, terminals }, j) => {
     const net = new Map();
-    for (const { row, nu } of channel.ends) {
+    for (const { row, stoich } of channel.ends) {
       const sp = row < L.n ? L.species[row] : L.readbacks[row - L.n].species;
-      net.set(sp, (net.get(sp) ?? 0) + nu);
+      net.set(sp, (net.get(sp) ?? 0) + stoich);
     }
     const sigma = [...net].filter(([, v]) => v !== 0).sort((a, b) => a[0] - b[0]);
     const key = sigma.length ? `reaction ${JSON.stringify(sigma)}` : terminals.length ? `exchange ${terminals.join()} of ${JSON.stringify([...net.keys()].sort())}` : `column ${j}`;

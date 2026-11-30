@@ -232,7 +232,7 @@ export function coldStart(model, Vhat) {
       const r = open[0], j = c.rows.indexOf(r);
       u[r] = 0;
       const rest = affine(c.A, u, uLo, Vhat, acc);
-      for (const m of D.stretches.lists[D.stretches.id[r]]) { u[m] = rest / c.nu[j]; known[m] = 1; }
+      for (const m of D.stretches.lists[D.stretches.id[r]]) { u[m] = rest / c.stoich[j]; known[m] = 1; } // (its affinity's ν, the declared one, not the scattered)
       changed = true;
     }
   }

@@ -152,7 +152,8 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     for (let k = 0; k < g.combinations.length; k++) {
       processes.push({
         name: g.key, weights: sparse(g.weights[k]),
-        channels: g.members.flatMap(({ channel }, j) => g.combinations[k][j] ? [[channel, g.combinations[k][j]]] : []),
+        // (its coefficients the declared stoichiometry's: its rate acts through its scale, a cross-section)
+        channels: g.members.flatMap(({ channel }, j) => g.combinations[k][j] ? [[channel, g.combinations[k][j] * channel.scale]] : []),
       });
     }
   }

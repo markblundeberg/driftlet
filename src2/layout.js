@@ -31,6 +31,11 @@
 // (affinityConstant, a φ̂ across a dipole); or kept as a multiplier (a slot whose row is its tie,
 // its channel an ideal link: the conjugacy check below).
 //
+// A channel's scale (its record's, 1 by default; a cross-section, features.js) multiplies its ν where
+// it is scattered (ends, rows, readback, the stencils), never its affinity, which is its declared ν's;
+// each compiled end keeps that declared ν as stoich (integer where declared so: facts.js's conserved
+// combinations, a reaction's key, the step's and steady's process checks multiply back by scale).
+//
 // Derived, never declared (a record that declares them is refused): a store's charge per amount
 // (its row's gauge weight, or 1 for an amount of charge), a store's species (its row's), a
 // channel's join (a multiplier slot with no law is an ideal link), a channel's passivity (a
@@ -307,13 +312,17 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       need(!onTerminal || (c.carries === 'charge' && c.nu.every(([k]) => unknowns.get(k)?.kind === 'V')), `${where}: a channel into a terminal's row (a source, a series resistance) carries charge, and all its endpoints are terminal voltages`);
       const want = onTerminal ? 'terminal' : c.carries === 'species' ? 'balance' : c.carries === 'state' ? 'state' : 'gauss';
       for (const [t] of c.reservoir ?? []) need(terminalV.has(t), `${where}: its reservoir is terminal ${t}'s applied level, which only a current- or resistance-driven terminal has`);
+      // (scale: the cross-section where a per-area rate acts, its scatter's weight, never its affinity's)
+      const scale = c.scale ?? 1;
+      need(Number.isFinite(scale) && scale > 0, `${where}: scale (the cross-section its rate acts through) must be a positive number, got ${scale}`);
+      need(scale === 1 || (c.law && c.slot === undefined), `${where}: only a rate law's channel takes a scale (a slot's rate is its own total)`);
       const ends = c.nu.map(([k, v]) => {
         need(unknowns.has(k), `${where}: no unknown ${k}`);
         need(isLevel(k), `${where}: endpoint ${k} is not a level (η, φ̂, a terminal's V or a state)`);
         const r = rowOf(k, want, where);
         need(extKind(r) === want, `${where}: endpoint ${k} is not a ${want} row`);
         need(Number.isFinite(v) && v !== 0, `${where}: endpoint ${k} has ν ${v}`);
-        return [r, v];
+        return [r, v * scale, v];
       });
       need(new Set(ends.map(([r]) => r)).size === ends.length, `${where}: an endpoint appears twice`);
       need(c.slot !== undefined || c.law, `${where}: a channel needs a rate, a slot or a law`);
@@ -388,8 +397,11 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
         id: c.id, record: rec.id, carries: c.carries, join, secondLaw: second, bounds, passive: c.carries === 'species' && !c.work, work: c.work ?? null, isotherm: c.isotherm ?? null,
         group: c.group ?? null,
         rows: Int32Array.from(solved, ([r]) => r), nu: Float64Array.from(solved, ([, v]) => v),
-        readback: back.map(([r, v]) => ({ h: r - n, nu: v })), ends: ends.map(([r, v]) => ({ row: r, nu: v })),
-        slot: rateSlot, A, affinity: aff, support: c.support ?? [], ...(compiled ?? { law: null }), index: channels.length,
+        readback: back.map(([r, v, v0]) => ({ h: r - n, nu: v, stoich: v0 })), ends: ends.map(([r, v, v0]) => ({ row: r, nu: v, stoich: v0 })),
+        // (its declared stoichiometry, unscaled and so integer where declared so: facts.js's conserved
+        // combinations; nu is it times scale, what it scatters)
+        stoich: Float64Array.from(solved, ([, , v0]) => v0),
+        slot: rateSlot, A, affinity: aff, scale, support: c.support ?? [], ...(compiled ?? { law: null }), index: channels.length,
       });
     }
     for (const st of rec.stores) {

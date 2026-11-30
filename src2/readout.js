@@ -1,4 +1,6 @@
-// Readouts of a state, in 1.x's units and node layout: solution(model, state) →
+// Readouts of a state, in 1.x's units and node layout (through a cross-section, definition.js geometry,
+// currents, supplies, charges and amounts are totals: A, mol/s, C, mol; concentrations and a face's
+// rates per volume and per area as ever): solution(model, state) →
 // { x, region, phi (V), mu: { species: J/mol per node, NaN where absent }, terminals: { name:
 // { V, current, charge } }, supply, amounts, faces, electrodes, resolution, neutralBulk, ports, workspace }. Each is evaluated from the same channels
 // and stores as the residual (one assembly at the state). A held level is its hold's drive value
