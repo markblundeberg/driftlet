@@ -36,13 +36,15 @@ export function bath(c, drive, species) {
 
 // links: the membrane's species links (default HH's, linear and gated); right: the inside bath's
 // drive (default a held current I, A/m², into the device); grid: { hmin, hmax, ratio }; epsr the
-// water's (78.3; raised, its diffuse layers' capacitance grows as √ε).
-export function axon({ I = 0, right, L = 1e-6, grid = { hmin: 20e-9, hmax: 0.2e-6 }, links, gates = HH_GATES, mirrored = false, reversedSpecies = false, C = 0.01, epsr = 78.3 } = {}) {
+// water's (78.3; raised, its diffuse layers' capacitance grows as √ε); analytic: the water strictly
+// neutral (ε = 0), each side's diffuse layer the face's isotherm of that ε instead.
+export function axon({ I = 0, right, L = 1e-6, grid = { hmin: 20e-9, hmax: 0.2e-6 }, links, gates = HH_GATES, mirrored = false, reversedSpecies = false, C = 0.01, epsr = 78.3, analytic = false } = {}) {
   const names = ['Na+', 'K+', 'Cl-', 'A-'];
   const species = (reversedSpecies ? [...names].reverse() : names).map((name) => ({ name, z: z[name], cRef: 1000 }));
-  const water = { epsr, species: Object.fromEntries(names.map((s) => [s, { D: D[s], mu0: 0 }])) };
+  const water = { epsr: analytic ? 0 : epsr, species: Object.fromEntries(names.map((s) => [s, { D: D[s], mu0: 0 }])) };
   const face = {
     phi: { type: 'capacitive', C },
+    ...(analytic && { diffuse: { epsr } }),
     ...(gates && { gates }),
     species: links ?? {
       'Na+': { type: 'conductance', G: G['Na+'], gates: { m: 3, h: 1 } },

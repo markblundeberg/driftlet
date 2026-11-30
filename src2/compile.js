@@ -97,6 +97,8 @@ export function compile(def, { records: rewrite, checkGauge = true, ties = envTi
     // (the records too: two models of one definition whose records differ are two models)
     key: hash(JSON.stringify(def, plain) + JSON.stringify(recs, plain) + L.keys.join()),
     native: !rewrite && checkGauge, ties, sharedTies: shared, keptTies: kept, spec, records: recs, layout: L, facts, terminals, x: grid.x, T: spec.T, RT: spec.RT, VT: spec.VT,
+    // (each diffuse layer's isotherm, its condition checked at every state: conditions.js)
+    layers: recs.flatMap((rec) => rec.layers ?? []),
     // the drive's facts: each terminal's kind is the definition's (V, I, or V behind R; a
     // series resistance leaves the current free, as a held voltage does)
     drive(controls = {}) {

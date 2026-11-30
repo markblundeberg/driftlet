@@ -29,6 +29,7 @@
 // terminal currents are (solution() reports them as faces). It owns its buffers and one previous sample at most. It is structured-cloneable
 // and can be passed back for BDF2 history. No state is returned on failure. A zero-length call
 // initializes and qualifies the state without advancing. Each interval owns its work arrays.
+import { admissible } from './conditions.js';
 import { ladders } from './ladders.js';
 import { sharedEntries } from './ties.js';
 import { evaluate } from './assemble.js';
@@ -146,6 +147,8 @@ export function advance(model, state, drive = {}, options = {}) {
     const { ws } = point;
     if (!ws.F.every(Number.isFinite) || !ws.amount.every(Number.isFinite) ||
       !ws.rate.every(Number.isFinite)) return 'overflows a rate or an amount';
+    const inadmissible = admissible(model, point.u, point.uLo, point.V); // (a diffuse layer's mesh condition: conditions.js)
+    if (inadmissible) return inadmissible;
     for (let r = 0; r < L.n; r++) {
       if (L.rowKind[r] !== 'balance' && L.rowKind[r] !== 'terminal' && L.rowKind[r] !== 'state' && Math.abs(ws.F[r]) >
         opts.rowTol * ws.scale[r] + opts.levelTol * ws.rowJ[r] + Number.MIN_VALUE) {

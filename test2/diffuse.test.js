@@ -90,3 +90,111 @@ test('the laws: Γ_i and −q/F as functions of (ζ, s), their slopes and duals'
   assert.deepEqual(diffuseCharge.affinity, { input: 0, sign: 1 });
   for (const t of [-5, -0.1, 0.1, 5]) assert.ok(diffuseCharge.value(p, [t, ...zeta], slope) * t > 0, `s ${t}`);
 });
+
+// --- step 2: the layer on a face beside a strictly neutral side
+import { compile, SliceError } from '../src2/compile.js';
+import { solve } from '../src2/steady.js';
+import { stability } from '../src2/stability.js';
+import { impedance } from '../src2/impedance.js';
+import { solution } from '../src2/readout.js';
+import * as P from '../src2/probe.js';
+import { saltCell, NACL, CACL2, VT as VT25 } from './diffuse-fixtures.js';
+
+// Gouy–Chapman–Stern for the blocking cell, written out here: each side's layer of charge
+// q(s) = −sign(s)·√(2εRT Σ c (e^{−z s} − 1)) (the first integral at a neutral bulk), the membrane
+// −C·V_m = q(s_L) = −q(s_R) (V_m = φ_R,plane − φ_L,plane), and V = V_m + V_T·(s_L − s_R)
+function gcs(ions, Cs, V, epsr = 78.3) {
+  const RT = GAS_CONSTANT * 298.15, eps = epsr * EPS0;
+  const q = (s) => -Math.sign(s) * Math.sqrt(2 * eps * RT * ions.reduce((a, [, z, c]) => a + c * Math.expm1(-z * s), 0));
+  const sOf = (target) => { let lo = -60, hi = 60; for (let k = 0; k < 200; k++) { const mid = 0.5 * (lo + hi); if (q(mid) > target) lo = mid; else hi = mid; } return 0.5 * (lo + hi); };
+  const at = (Vm) => { const sL = sOf(-Cs * Vm), sR = sOf(Cs * Vm); return { Vm, sL, sR, V: Vm + VT25 * (sL - sR) }; };
+  let lo = 0, hi = V;
+  for (let k = 0; k < 200; k++) { const mid = 0.5 * (lo + hi); if (at(mid).V < V) lo = mid; else hi = mid; }
+  const r = at(0.5 * (lo + hi));
+  // the small-signal capacitance: C_s in series with each layer's dq/dψ
+  const Cd = (s) => { const h = 1e-6; return Math.abs(q(s + h) - q(s - h)) / (2 * h * VT25); };
+  return { ...r, sigma: Cs * r.Vm, C: 1 / (1 / Cs + 1 / Cd(r.sL) + 1 / Cd(r.sR)), CdL: Cd(r.sL) };
+}
+const planes = (m, s) => solution(m, s).faces.filter((e) => e.kind === 'plane').map((e) => e.value);
+
+test('Gouy–Chapman–Stern: a blocking cell\'s membrane charge and capacitance, a 1:1 salt and a 2:1 one, against the closed forms', () => {
+  for (const ions of [NACL(10), CACL2(10)]) for (const V of [0.01, 0.1, 0.25]) {
+    const m = compile(saltCell({ ions, V })), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const ref = gcs(ions, 0.2, V), [pL, pR] = planes(m, s.state);
+    near(pR - pL, ref.Vm, 1e-10, `${ions.map((x) => x[0])}, ${V} V: the membrane's drop`);
+    // the capacitance, from the admittance at 1 rad/s: iωC in series with nothing that dissipates at DC
+    const z = impedance(m, s.state, { terminals: ['right'], omegas: [1] });
+    assert.ok(z.ok, JSON.stringify(z.points.map((p) => p.reason)));
+    near(z.Y.im[0], ref.C, 1e-6, `${ions.map((x) => x[0])}, ${V} V: C in series with both layers`);
+    // a 1:1 salt's layer: (ε/λ_D)·cosh(s/2)
+    if (ions[0][1] === 1) {
+      const lambda = Math.sqrt((78.3 * EPS0 * GAS_CONSTANT * 298.15) / (2 * F * F * 10));
+      near(ref.CdL, ((78.3 * EPS0) / lambda) * Math.cosh(ref.sL / 2), 1e-6, `${V} V: (ε/λ_D)·cosh(s/2)`);
+    }
+  }
+});
+
+test('the same cell two ways: the analytic layer on coarse cells against the layer resolved on fine ones (ε = 78.3)', () => {
+  const omegas = [1e3, 1e4, 1e5], Y = {};
+  for (const [name, analytic, grid] of [['analytic 50 nm', true, { hmin: 5e-8, hmax: 1e-7 }], ['analytic 10 nm', true, { hmin: 1e-8, hmax: 5e-8 }], ['resolved 0.1 nm', false, { hmin: 1e-10, hmax: 2.5e-8, ratio: 1.05 }]]) {
+    const m = compile(saltCell({ V: 0.1, analytic, grid })), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const z = impedance(m, s.state, { terminals: ['right'], omegas });
+    assert.ok(z.ok, JSON.stringify(z.points.map((p) => p.reason)));
+    Y[name] = omegas.map((w, q) => [z.Y.re[q], z.Y.im[q]]);
+  }
+  omegas.forEach((w, q) => {
+    const [a, b, r] = ['analytic 50 nm', 'analytic 10 nm', 'resolved 0.1 nm'].map((k) => Y[k][q]);
+    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) <= 3e-3 * Math.hypot(...b), `${w} rad/s: the analytic layer's grids`);
+    // (up to 1e5 rad/s: above it the resolved salt's own ε carries displacement the ε = 0 bulk can't)
+    assert.ok(Math.hypot(b[0] - r[0], b[1] - r[1]) <= 3e-3 * Math.hypot(...r), `${w} rad/s: analytic ${b} vs resolved ${r}`);
+  });
+});
+
+test('the mesh condition: just below the edge width the state needs, refused by name; just above, it solves and is stable; bypassed, the growing mode returns', () => {
+  // NaCl 10 mol/m³ at 0.5 V: λ_D 3.04 nm, a diffuse drop of 115 mV, so the edge half-cell must
+  // exceed λ_D(1 − sech(s/2)) = 2.39 nm
+  const cell = (hmin) => saltCell({ V: 0.5, grid: { hmin, hmax: 1e-7 } });
+  const below = compile(cell(4.4e-9)), above = compile(cell(5.6e-9));
+  const half = (m) => m.spec.grid.vol[m.spec.grid.regionEnd[0]];
+  assert.ok(half(below) < 2.39e-9 && half(above) > 2.39e-9, `${half(below)}, ${half(above)}`);
+  const r = solve(below, null);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /diffuse layer on its left side is not a stable store at this state: its edge half-cell is 2\.1\d\de-9 m, and at a diffuse drop of 114\.\d\d mV \(λ_D 3\.038e-9 m\) it needs more than 2\.39\de-9 m/);
+  const s = solve(above, null);
+  assert.ok(s.ok, s.reason);
+  assert.equal(stability(above, s.state, { modes: 3 }).verdict, 'stable');
+  // the refusal bypassed (no layers to check): the state solves, and a real mode grows, the storage
+  // coefficient through zero (1.x's branch.test.js:868 artefact)
+  const bypass = { ...below, layers: [] }, sb = solve(bypass, null);
+  assert.ok(sb.ok, sb.reason);
+  const st = stability(bypass, sb.state, { modes: 2 });
+  assert.ok(st.modes.length && st.modes[0].lambda.re > 1e6 && st.modes[0].lambda.im === 0, JSON.stringify(st.modes.map((q) => q.lambda)));
+});
+
+test('the face\'s isotherm through the probes: duals, both gauges, the second law per kind (its stores jointly symmetric); a flipped charge is caught', () => {
+  for (const ions of [NACL(10), CACL2(10)]) {
+    const def = saltCell({ ions, V: 0.1 }), m = compile(def);
+    assert.deepEqual(P.derivatives(m), []);
+    assert.deepEqual(P.electricalGauge(m), []);
+    assert.deepEqual(P.chemicalGauge(def, [0.3, -0.7]), []);
+    for (const [kind, v] of Object.entries(P.byKind(m, { samples: 4 }))) assert.deepEqual(v.violations, [], kind);
+  }
+  // the layer's displacement with its sign flipped: +q/F from plane to edge, not a gradient
+  const flipped = { ...diffuseCharge, name: 'flipped',
+    value(p, x, s) { const r = diffuseCharge.value(p, x, s); for (let k = 0; k < s.length; k++) s[k] = -s[k]; return -r; },
+    dual(p, X, o) { diffuseCharge.dual(p, X, o); for (let k = 0; k < o.length; k++) o[k] = -o[k]; return o; } };
+  const m = compile(saltCell({ V: 0.1 }), { records: (recs) => recs.map((r) => ({ ...r, channels: r.channels.map((c) => (c.isotherm ? { ...c, law: flipped } : c)) })) });
+  assert.ok(P.byKind(m, { samples: 3 }).store.violations.some((v) => /isotherm/.test(v.check)), 'the flipped layer');
+});
+
+test('strictly neutral sides: what takes a diffuse layer, and what is refused by name', () => {
+  const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
+  const d = saltCell();
+  refuses({ ...d, interfaces: [{ ...d.interfaces[0], diffuse: undefined }] }, /its left side is strictly neutral \(ε = 0\), so its countercharge needs a diffuse layer: give diffuse: \{ epsr \}/);
+  const r = saltCell({ analytic: false });
+  refuses({ ...r, interfaces: [{ ...r.interfaces[0], diffuse: { epsr: 78.3 } }] }, /diffuse: a diffuse layer is a strictly neutral \(ε = 0\) side's/);
+  refuses({ ...d, interfaces: [{ species: d.interfaces[0].species }] }, /a pinned face beside a strictly neutral \(ε = 0\) side has nothing to hold its charge/);
+  refuses({ ...d, contacts: { ...d.contacts, left: { V: 0, phi: 'pinned', zeroCharge: 0 } } }, /contacts\.left\.phi: beside a strictly neutral \(ε = 0\) region a contact is 'bulk'/);
+});
