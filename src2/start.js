@@ -20,7 +20,10 @@
 //      (the level its amount fixes; a floating conductor's face charges seed 0, an uncharged
 //      electrode), or, missing a seed, a refusal naming the store;
 //   5. states (a gate's fraction): its modulating channel's zero at the levels above, within its
-//      bounds (a gate at α/(α + β) of the starting membrane voltage).
+//      bounds (a gate at α/(α + β) of the starting membrane voltage);
+//   6. a closed solvent (layout's closures, a Maxwell–Stefan mixture's): its amount the one its
+//      closure's row leaves at the other stores' amounts above, its level by its law's inverse
+//      (passed over by tiers 3 and 4: what it holds is its closure's, never a seed's).
 // With { seeds: true } (a start advance projects onto its seeds), after tier 2 each seeded neutral
 // store's level is the one its seed fixes, by its law's inverse, in place of tier 1's.
 // Flux and displacement slots start at zero; a held level is no slot (its value is the drive's). The policy (the tiers' order, interpolation, the
@@ -258,6 +261,9 @@ export function coldStart(model, Vhat, { seeds = false } = {}) {
     }
   }
 
+  // (6. below: a closed solvent's level is its closure's, so no seed sets it)
+  const closures = L.closures ?? [];
+  for (const cl of closures) known[cl.solvent] = 1;
   // 4. closed stretches: one flat level holding the seeds' total, which is the stretch's amount
   const seeded = new Float64Array(D.stretches.lists.length).fill(NaN);
   sites(model, u, uLo, Vhat, known, seeded, X, slope);
@@ -299,6 +305,18 @@ export function coldStart(model, Vhat, { seeds = false } = {}) {
     const rLo = rate(lo), rHi = rate(hi);
     u[s] = rLo - rHi > 0 ? Math.min(hi, Math.max(lo, lo + ((hi - lo) * rLo) / (rLo - rHi))) : 0.5 * (lo + hi);
     known[s] = 1;
+  }
+  // 6. a closed solvent: the amount its closure leaves, Σ w·n + constant = 0 over its box
+  for (const cl of closures) {
+    const own = cl.stores.find(({ store }) => store.row === cl.solvent);
+    let rest = cl.constant;
+    for (const { store, w } of cl.stores) if (store !== own.store) rest += w * storeAmount(store);
+    const amount = -rest / own.w, st = own.store, f = st.inputs[0].form, j = Array.from(f.slots).indexOf(st.row);
+    if (!(amount > 0)) throw new StartError(`${st.record}: the solutes at node ${L.node[st.row]} fill its closure's volume (the solvent's amount there would be ${amount.toPrecision(3)}): a starting composition the closure can't hold`);
+    u[st.row] = 0;
+    const others = affine(st.inputs[0], u, uLo, Vhat, acc);
+    u[st.row] = (st.law.inverse(st.params, amount) - others) / f.weights[j];
+    uLo[st.row] = 0;
   }
   // a start beyond a double's range is a device the slice can't represent: say which store
   for (const st of stores) {

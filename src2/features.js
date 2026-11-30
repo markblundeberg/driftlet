@@ -3,7 +3,7 @@
 // in the schema of the 2.0 facts report (~/.cache/driftlet-claude/2.0/facts/report.md), as
 // settled after the slice's cold review (~/.cache/driftlet-claude/2.0/slice/review.md):
 //
-//   record = { id, unknowns, channels, stores, holds, ties, face? }
+//   record = { id, unknowns, channels, stores, holds, ties, face?, closures? }
 //   unknown = { key, block, kind, species?, node?, gauge, chem? }
 //     key: a stable physical key ('phi@g', 'eta@g:i', 'face@f:D', 'face@f:N:i', …);
 //     block: the geometric block it lives in ('n<g>' a node, 'f<f>' a face; null for a level
@@ -77,6 +77,11 @@
 //     levels across a face, a φ̂ jump by a dipole); the slot is a multiplier channel's, and the
 //     tie must be that channel's affinity (checked at compile).
 //
+//   closure = { slot, stores: [[storeId, w]], constant }: the slot's row is Σ w·amount + constant
+//     over one box's species stores (a Maxwell–Stefan mixture's stationary solvent: Σ v̄_k n_k = vol,
+//     over v̄_S); the slot is a driven species channel's rate with no law, the solvent's supply into
+//     the box (layout.js; its join 'rate', not a tie's).
+//
 //   face = { index, name, structure, planes, gaps, block, unknowns: [entry] }: a face's record
 //     says what the face is (its normalised cross-section, definition.js) and lists the face's
 //     unknowns, each entry { key, kind, species?, planes, secondLaw, tie }: kind 'D' or 'flux' (a
@@ -111,6 +116,7 @@ export const key = {
   plane: (f, side) => `plane@${f}:${side}`,
   inner: (f, side) => `inner@${f}:${side}`,
   adsorbate: (f, side) => `ads@${f}:${side}`,
+  supply: (g, i) => `supply@${g}:${i}`,
 };
 
 const affine = (terms, constant = 0, drive = [], refs = []) => ({ terms, constant, drive, refs });
@@ -140,7 +146,7 @@ function material(spec, r) {
     }
     return { id: `region:${r}`, unknowns, channels: [], stores, holds: [], ties: [] };
   }
-  const base = mat;
+  const base = mat, channels = [], closures = [];
   for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
     const block = `n${g}`, vol = grid.vol[g], mat = gradedAt(base, reg, grid.x[g]); // (a graded region's μ° and c_ref at the node)
     // (a φ-free material, strictly neutral with only neutral species, has no φ̂: its stores book no charge)
@@ -163,16 +169,35 @@ function material(spec, r) {
       }
       stores.push({
         id: key.amount(g, i), of: 'species', row: key.eta(g, i), ...(!mat.phiFree && { gauss: key.phi(g) }),
-        box: g, measure: vol, law: ideal, params: [vol * mat.cRef[i]], seed: vol * c0At(reg, i, grid.x[g]),
+        box: g, measure: vol, law: ideal, params: [vol * mat.cRef[i]], seed: vol * (i === mat.ms?.solvent && mat.ms.closure ? closed(mat.ms, reg, grid.x[g]) : c0At(reg, i, grid.x[g])),
         inputs: [zetaAt(spec, g, i, mat)],
       });
     });
+    // a Maxwell–Stefan mixture's stationary solvent (definition.js maxwellStefanOf): its amount is
+    // its closure's, Σ v̄_k n_k = vol, written in the solvent's amount (over v̄_S) as the row of
+    // its supply, a driven channel from outside the box: what the stationary frame leaves out (the
+    // flow that keeps the total at uniform p, or the volume), never conserved, 0 at a steady state
+    // where nothing else makes or takes the solvent
+    if (mat.ms?.closure) {
+      const { list, solvent: S, closure: { volumes } } = mat.ms, vS = volumes[list.indexOf(S)], slot = key.supply(g, S);
+      unknowns.push({ key: slot, block, kind: 'flux', species: S, node: g, gauge: 0 });
+      channels.push({ id: `supply@${g}:${S}`, carries: 'species', secondLaw: 'driven', work: { by: 'flow', name: `the closure of '${mat.name}': its solvent '${species[S].name}' kept at Σ v̄c = 1` }, nu: [[key.eta(g, S), 1]], support: [], slot });
+      closures.push({ slot, stores: list.flatMap((k, q) => (volumes[q] !== 0 ? [[key.amount(g, k), volumes[q] / vS]] : [])), constant: -vol / vS });
+    }
     const fixed = reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[g]) : reg.fixedCharge;
     if (fixed !== 0) {
       stores.push({ id: `fixed@${g}`, of: 'charge', gauss: key.phi(g), box: g, measure: vol, law: constant, params: [vol * fixed / FARADAY], inputs: [] });
     }
   }
-  return { id: `region:${r}`, unknowns, channels: [], stores, holds: [], ties: [] };
+  return { id: `region:${r}`, unknowns, channels, stores, holds: [], ties: [], ...(closures.length && { closures }) };
+}
+
+// a closed solvent's concentration at x from the other species' c0 (NaN where one has none)
+function closed(ms, reg, x) {
+  const { list, solvent, closure: { volumes } } = ms;
+  let rest = 1;
+  list.forEach((k, q) => { if (k !== solvent) rest -= volumes[q] * c0At(reg, k, x); });
+  return rest / volumes[list.indexOf(solvent)];
 }
 
 // a statistics model's block at a node of a graded region: a Fermi–Dirac species' c_ref there

@@ -476,19 +476,31 @@ seeded neutral store at its seed by its law's inverse, so a start 12 decades bel
 longer climbs an exponential's side in the projection's Newton. test2/c0.test.js and flow.test.js's
 pulse (a Gaussian's centre at x₀ + vt, its spread √(2Dt), second order) hold it.
 
-A material's `maxwellStefan: { frame: 'solvent', solvent, D: { 'A|B': Đ } }` replaces its species'
+A material's `maxwellStefan: { frame: 'solvent', solvent, closure, D: { 'A|B': Đ } }` replaces its species'
 own D with a concentrated mixture's transport (src2/stefan.js): every species of the material takes
 part, one coupled group per segment, N = −C·Q·M⁺·Qᵀ·C·Δη/h with M the friction Laplacian and Q the
 frame's projection, so L is symmetric and positive semidefinite at any state (byKind's coupled check),
 zero at a level μ̄, and the solvent's level never enters its own frame. Each concentration in C is
 that species' own Scharfetter–Gummel mean, so the dilute limit is SG exactly, times c̄_T/c̃_solvent
 (first order in the solutes' fraction), and binary diffusion through a stagnant gas is exact on any
-grid; the coupling between species is second order. Its elimination is GTH's (each pivot a sum of
+grid where c_T is uniform; the coupling between species is second order. The solvent stands still on
+the grid, so no balance sets its concentration: `closure` does, at every node and time, and is
+required. `{ total: c_T }` is an ideal gas at uniform T and p, c_S = c_T − Σc_i; `{ volumes: { S: v̄,
+… } }` a liquid, Σ v̄_i c_i = 1 over every species (a solute of v̄ 0 takes no room: with every solute
+at 0, c_S = 1/v̄_S, the dilute picture's fixed solvent). It is a row per node (layout's `closures`:
+Σ w·amount + constant over the box's stores, written like a neutral hold's) on the slot of a driven
+channel that supplies the solvent from outside the box, the flow the stationary frame leaves out:
+the solvent isn't conserved, its supply 0 at a steady state where nothing else makes or takes it,
+where the closure is exact (Stefan's tube, a sealed cell). In a transient the real solvent would
+move (v₀ ≠ 0 where the volume shifts); here the supply stands in for it. A level held for the
+solvent (a contact's, an ideal link at a face) would set it twice and is refused by name, and a
+given c0 for it must be the closure's (to 1e-9). Its elimination is GTH's (each pivot a sum of
 magnitudes), accurate where concentrations span decades. The mass frame's law is built, but a device in
 it is refused: each box's mass is then a conserved combination per node, which facts.js can't yet
 find. `solution().electrolytes` reads a binary electrolyte's t⁰₊ (relative to the solvent), κ and
 thermodynamic factor at each node from the model. test2/stefan.test.js holds Stefan's tube (binary,
-exact; ternary against the constant-flux solution, second order), the dilute limit, a concentrated
+exact from a uniform start, by solve and by advance; ternary against the constant-flux solution,
+second order), a liquid's volume closure against its polarization's closed form, the dilute limit, a concentrated
 electrolyte's readouts against Newman's forms and its steady polarization and limiting current, a
 concentration cell's EMF with transference, the mass frame's law, and the probes and every driver.
 
