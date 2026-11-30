@@ -69,8 +69,10 @@
 // If the ordinary policy refuses a physical identity after a failed probe,
 // retry that policy with island rows wherever a run's first probe fails.
 // Return the original refusal unless the retry passes every check.
-// Where all of that refuses and the model holds charge at zero drop (a capacitive face's or a
-// plate's zeroCharge: the constant of a linear store's input), a homotopy in those constants
+// Where all of that finds no state at rest (a ramp that solved its rest state and then stalled
+// says diagnostics.rampStalled, its fraction, and takes none: a held current past a fold) and
+// the model holds charge at zero drop (a capacitive face's or a plate's zeroCharge: the constant
+// of a linear store's input), a homotopy in those constants
 // (chargeHomotopy): each scaled by λ, the policy above at λ = 0, then Newton warm from each stage
 // to λ = 1, its step doubling on a pass and halving on a refusal down to 1e-3. The last stage is
 // the device's own model, its constants restored exactly and every check applying
@@ -893,7 +895,9 @@ export function solve(model, state, controls = {}, options = {}) {
     const retry = solveSteady(model, state, controls, options, true);
     if (retry.ok) result = { ...retry, diagnostics: { ...retry.diagnostics, probeIslandRetry: true } };
   }
-  if (!result.ok && options.identities !== false) {
+  // (only where the policy found no state at rest: a ramp that stalls on its way from one, as at a
+  // held current past a fold, is no start's to mend)
+  if (!result.ok && options.identities !== false && result.diagnostics.rampStalled === undefined) {
     const h = chargeHomotopy(model, state, controls, options);
     if (h?.ok) result = h;
     else if (h) result = { ...result, reason: `${result.reason}; and a homotopy in the faces' zero-charge offsets: ${h.reason}`, diagnostics: { ...result.diagnostics, homotopy: h.diagnostics.homotopy } };
@@ -1057,7 +1061,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     const early = !firstRefusal && !r.diagnostics.identities && islandsHere();
     if (!early && step >= 1e-4 && steps - retryAt <= 200) continue;
     if (firstRefusal) return firstRefusal;
-    const refusal = { ...r, reason: `the drive ramp stalled at ${(100 * f).toFixed(2)}% of the way to the controls: ${r.reason}${foldHint(trail, model.terminals[ramped]?.name)}` };
+    const refusal = { ...r, reason: `the drive ramp stalled at ${(100 * f).toFixed(2)}% of the way to the controls: ${r.reason}${foldHint(trail, model.terminals[ramped]?.name)}`, diagnostics: { ...r.diagnostics, rampStalled: f } };
     // The global identities already give a diagnosis for this state. Retry
     // only a failure to converge the Newton iteration on the ramp.
     if (r.diagnostics.identities) return refusal;

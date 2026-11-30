@@ -515,3 +515,15 @@ test('a face far from its zero charge: the cold solve refused is reached by a ho
   assert.equal(r0.diagnostics.homotopy, undefined);
   assert.doesNotMatch(r0.reason, /homotopy/);
 });
+
+// A ramp that solved the rest state and stalled on its way (a held current past the Fe cell's
+// fold, which advance shows V running away from) is no start's to mend: the zeroCharge homotopy
+// stays out of it (before, it ran a second ramp at λ = 0 and added its own stall to the reason).
+test('past the Fe cell\'s fold in current: the ramp\'s own refusal, its fraction said, no homotopy', () => {
+  const r = solve(compile(feSpec({ I: -115 })), null);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^the drive ramp stalled at 94\.\d\d% of the way to the controls/);
+  assert.ok(r.diagnostics.rampStalled > 0.9 && r.diagnostics.rampStalled < 1, `${r.diagnostics.rampStalled}`);
+  assert.equal(r.diagnostics.homotopy, undefined);
+  assert.doesNotMatch(r.reason, /homotopy/);
+});
