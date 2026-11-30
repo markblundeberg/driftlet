@@ -27,7 +27,7 @@
 // Auger (auger: { Cn, Cp }) per material, each 1.x's under ideal statistics; a cross-section
 // (geometry: 1.x's spelling, spherical or cylindrical shells about r0, or { area: { x, values } }; A = 0
 // only at an end, where a contact connects nothing), a region's flow (velocity, m/s toward +x, planar
-// only) and eddy mixing (mixing, D_mix), under ideal statistics.
+// only) and eddy mixing (mixing, D_mix), under ideal statistics; and light (lightOf, below).
 //
 // Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
 import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
@@ -722,7 +722,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
  */
 export function normalize(def) {
   need(isObject(def), 'device: the definition must be an object');
-  fields(def, 'device', ['T', 'species', 'materials', 'regions', 'interfaces', 'bulkReactions', 'contacts', 'grid', 'ports', 'geometry'], []);
+  fields(def, 'device', ['T', 'species', 'materials', 'regions', 'interfaces', 'bulkReactions', 'contacts', 'grid', 'ports', 'geometry', 'light'], []);
   const geometry = geometryOf(def.geometry);
   const T = def.T === undefined ? 298.15 : positive(def.T, 'T');
   const RT = GAS_CONSTANT * T, VT = RT / FARADAY;
@@ -1129,7 +1129,76 @@ export function normalize(def) {
     return { nu, law, kf, runs, params, carriers, path };
   });
 
-  return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid, geometry };
+  const light = lightOf(def, species, speciesIndex, materials, materialIndex, grid);
+  return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid, geometry, light };
+}
+
+// Light: a declared external source (Wave 2C), generating its species where it's absorbed in one
+// material, at a rate the light sets alone (r ≠ 0 at A = 0: a 'driven' channel, its work the light's,
+// named). Each entry { name, material, makes, from, to, toward } and either Beer–Lambert's { flux,
+// alpha }, a photon flux Φ (mol/(m²·s)) entering at from heading toward +x (or at to heading −x,
+// toward: '-x') and absorbed at G(x) = Φα·e^{−α·depth} (mol/(m³·s)) until it leaves [from, to], or a
+// uniform { rate } (mol/(m³·s)) over [from, to] (a thin film lit evenly). from and to are the device's
+// x (default its ends); makes what one absorbed photon makes, 'e- + h+' (the default where both are
+// species) or { species: ν > 0 }, its charge balanced. G is per volume and A(x) weighs it: each node
+// takes ∫A·G dx over its box's part of [from, to] (features.js light), exact on any grid in a planar
+// device (light absorbed within a fraction of a cell still generates what it should).
+function lightOf(def, species, speciesIndex, materials, materialIndex, grid) {
+  need(def.light === undefined || Array.isArray(def.light), 'light must be an array of sources');
+  const names = new Set();
+  return (def.light ?? []).map((ldef, k) => {
+    const path = `light[${k}]`;
+    need(isObject(ldef), `${path} must be an object`);
+    fields(ldef, path, ['name', 'material', 'makes', 'from', 'to', 'toward', 'flux', 'alpha', 'rate']);
+    const name = ldef.name === undefined ? `light ${k}` : ldef.name;
+    need(typeof name === 'string' && name.length > 0 && !names.has(name), `${path}.name must be a string, each source's own`);
+    names.add(name);
+    need(materialIndex.has(ldef.material), `${path}.material: unknown material ${shown(ldef.material)} (the light generates in one material: one source per material it reaches)`);
+    const m = materialIndex.get(ldef.material), mat = materials[m];
+    need(!mat.conductor, `${path}.material: '${mat.name}' is a conductor`);
+    let makes;
+    if (ldef.makes === undefined || typeof ldef.makes === 'string') {
+      const text = ldef.makes ?? 'e- + h+';
+      need(ldef.makes !== undefined || (speciesIndex.has('e-') && speciesIndex.has('h+')), `${path}.makes: give what the light makes (no e- and h+ to default to)`);
+      // terms split on ' + ' (spaced, as 1.x's equations: 'h+' keeps its sign), each 'ν name' or 'name'
+      makes = text.split(/\s\+\s/).map((t) => t.trim());
+      const nu = new Map();
+      for (const t of makes) {
+        const mm = /^(\d+)?\s*(\S+)$/.exec(t);
+        need(mm && speciesIndex.has(mm[2]), `${path}.makes: unknown species in '${text}' ('${t}')`);
+        const i = speciesIndex.get(mm[2]);
+        nu.set(i, (nu.get(i) ?? 0) + (mm[1] ? Number(mm[1]) : 1));
+      }
+      makes = [...nu].map(([i, v]) => ({ i, nu: v }));
+    } else {
+      need(isObject(ldef.makes), `${path}.makes must be a string ('e- + h+') or { species: ν }`);
+      makes = Object.entries(ldef.makes).map(([sname, v]) => {
+        need(speciesIndex.has(sname), `${path}.makes.${sname}: unknown species`);
+        need(Number.isInteger(v) && v > 0, `${path}.makes.${sname}: ν must be a positive integer`);
+        return { i: speciesIndex.get(sname), nu: v };
+      });
+    }
+    need(makes.length > 0, `${path}.makes: it makes nothing`);
+    need(makes.reduce((q, t) => q + t.nu * species[t.i].z, 0) === 0, `${path}.makes: its charge doesn't balance (light makes no net charge)`);
+    for (const t of makes) {
+      need(mat.present[t.i], `${path}.makes: '${species[t.i].name}' is absent from '${mat.name}'`);
+      need(mat.modelOf[t.i] < 0, `${path}.makes: '${species[t.i].name}' has a statistics model in '${mat.name}': light into it is planned`);
+    }
+    const from = ldef.from === undefined ? 0 : finite(ldef.from, `${path}.from (m, the device's x)`);
+    const to = ldef.to === undefined ? grid.length : finite(ldef.to, `${path}.to (m, the device's x)`);
+    need(to > from, `${path}: [from, to] = [${from}, ${to}] holds nothing`);
+    const toward = ldef.toward === undefined ? '+x' : ldef.toward;
+    need(toward === '+x' || toward === '-x', `${path}.toward must be '+x' or '-x'`);
+    let kind, flux = 0, alpha = 0, rate = 0;
+    if (ldef.rate !== undefined) {
+      need(ldef.flux === undefined && ldef.alpha === undefined, `${path}: give a uniform rate, or Beer–Lambert's flux and alpha, not both`);
+      need(ldef.toward === undefined, `${path}.toward: a uniform rate has no direction`);
+      kind = 'uniform'; rate = positive(ldef.rate, `${path}.rate (mol/(m³·s))`);
+    } else {
+      kind = 'beer'; flux = positive(ldef.flux, `${path}.flux (photons, mol/(m²·s))`); alpha = positive(ldef.alpha, `${path}.alpha (1/m)`);
+    }
+    return { name, material: m, makes, from, to, toward, kind, flux, alpha, rate, path };
+  });
 }
 
 // The device's cross-section A(x), 1.26's spelling: planar (the default, A = 1 m², so currents read

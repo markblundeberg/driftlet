@@ -48,7 +48,7 @@
 //       by its hold, and a flux that reads another can't compile;
 //     work: what does a non-passive species channel's work ({ by: 'drive' | 'light' | 'pump' |
 //       'flow', name }); without it a species channel is passive, its rate vanishing with its affinity.
-//       A flow's channel (advection, sgFlow) is driven.
+//       A light's channel (a constant rate, the light's) and a flow's (advection, sgFlow) are driven.
 //       A bare passive: false is refused;
 //     scale: the cross-section its per-area rate acts through (1 planar): a segment's effective area,
 //       its length over ∫dx/A, a face's or a contact's A there; its ν is scattered times it, its
@@ -91,6 +91,7 @@
 // Nothing outside this file reads a feature's kind: every pass reads these roles.
 import { FARADAY, EPS0 } from './constants.js';
 import { sg, sgFlow, mixing, linear, massAction, srh, auger, ideal, constant, source, butlerVolmer, hhGate, gated } from './constitutive.js';
+import { crossSection } from './grid.js';
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 import { coverageStore, adsorptionRate } from './adsorption.js';
 import { hopRate } from './host.js';
@@ -676,6 +677,51 @@ function port(spec, k) {
   return { id: `port:${name}`, unknowns, channels, stores, holds, ties: [] };
 }
 
+// A light (definition.js lightOf): at each node of its material whose box reaches into [from, to], a
+// driven channel making its species at the rate ∫A·G dx over the box's part of it (mol/s; mol/(m²·s)
+// planar), its work the light's, named: constant (r ≠ 0 at A = 0), so the second-law ledger counts
+// what it brings in at the made species' levels (probe.js ledger). Beer–Lambert in a planar device in
+// closed form (exact on any grid); with a cross-section by Gauss–Legendre, 8 points a panel and a
+// panel per half absorption length (its error far below the grid's).
+const GL8 = [[0.019855071751231856, 0.05061426814518813], [0.10166676129318664, 0.11119051722668724], [0.2372337950418355, 0.15685332293894363], [0.4082826787521751, 0.18134189168918100],
+  [0.5917173212478249, 0.18134189168918100], [0.7627662049581645, 0.15685332293894363], [0.8983332387068134, 0.11119051722668724], [0.9801449282487681, 0.05061426814518813]];
+function light(spec, k) {
+  const { grid, regions } = spec, lt = spec.light[k], channels = [];
+  const A = spec.geometry && spec.geometry.type !== 'planar' ? crossSection(spec.geometry) : null;
+  const G = (x) => (lt.kind === 'uniform' ? lt.rate : lt.flux * lt.alpha * Math.exp(-lt.alpha * (lt.toward === '+x' ? x - lt.from : lt.to - x)));
+  const total = (a, b) => {
+    if (!A) {
+      if (lt.kind === 'uniform') return lt.rate * (b - a);
+      // Φ·(e^{−α·depth(a)} − e^{−α·depth(b)}), depth from where it enters
+      const [near, far] = lt.toward === '+x' ? [a - lt.from, b - lt.from] : [lt.to - b, lt.to - a];
+      return lt.flux * Math.exp(-lt.alpha * near) * -Math.expm1(-lt.alpha * (far - near));
+    }
+    const panels = lt.kind === 'uniform' ? 1 : Math.min(4096, Math.max(1, Math.ceil(2 * lt.alpha * (b - a))));
+    let sum = 0;
+    for (let q = 0; q < panels; q++) {
+      const lo = a + ((b - a) * q) / panels, w = (b - a) / panels;
+      for (const [t, wt] of GL8) { const x = lo + t * w; sum += wt * w * A.at(x) * G(x); }
+    }
+    return sum;
+  };
+  regions.forEach((reg, r) => {
+    if (reg.material !== lt.material) return;
+    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
+      const lo = g === grid.regionStart[r] ? grid.x[g] : grid.x[g] - grid.segLength[g - 1] / 2;
+      const hi = g === grid.regionEnd[r] ? grid.x[g] : grid.x[g] + grid.segLength[g] / 2;
+      const a = Math.max(lo, lt.from), b = Math.min(hi, lt.to);
+      if (!(b > a)) continue;
+      const rate = total(a, b);
+      if (!(rate > 0)) continue;
+      channels.push({
+        id: `light@${lt.name}:${g}`, carries: 'species', secondLaw: 'driven', work: { by: 'light', name: `light '${lt.name}'` },
+        nu: lt.makes.map((t) => [key.eta(g, t.i), t.nu]), support: [[g, b - a]], law: constant, params: [rate], inputs: [],
+      });
+    }
+  });
+  return { id: `light:${lt.name}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
+}
+
 /** The records of a normalised definition, in a fixed order. */
 export function records(spec) {
   const out = [];
@@ -687,5 +733,6 @@ export function records(spec) {
   spec.reactions.forEach((rx, k) => spec.regions.forEach((reg, r) => {
     if (rx.runs[reg.material]) out.push(reaction(spec, k, r));
   }));
+  (spec.light ?? []).forEach((_, k) => out.push(light(spec, k)));
   return out;
 }

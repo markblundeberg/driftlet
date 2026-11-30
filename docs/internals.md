@@ -447,6 +447,21 @@ are refused by name). test2/flow.test.js holds the convection–diffusion profil
 vanishing at second order), and a front against Ogata–Banks: its centre moving at v and spreading
 as √(2Dt).
 
+### Light on the slice
+
+`light: [{ name, material, makes, from, to, toward, flux, alpha | rate }]` is a declared external
+source: Beer–Lambert's G = Φα·e^{−α·depth} per volume (or a uniform rate) over [from, to], weighted by
+A(x), each node of its material taking ∫A·G dx over its box (closed form planar, so the total is
+exact on any grid; Gauss–Legendre through a cross-section). Each node's channel is `driven`,
+`work: { by: 'light', name }`, a constant rate: r ≠ 0 at A = 0, the second law's second kind. What
+it makes (`makes`, 'e- + h+' by default) balances its charge. probe.js `ledger(model, state)` is the
+second law's book at a steady state: since each solved balance row's rates sum to 0 there, Σ s·r·A
+over the species channels is Σ R_h·η_h over the held boxes, so what the light brings in at the
+levels of what it makes equals the dissipation plus what leaves each terminal, to rounding.
+test2/light.test.js holds a uniformly lit absorber (n = n₀ + Δ exactly; V_oc its quasi-Fermi
+splitting), the short-circuit current qG·L·tanh(d/L), V_oc against kT·ln(I_sc/I₀ + 1), Beer–Lambert's
+totals through a slab and a sphere, and the ledger at short circuit, open circuit and under load.
+
 ### Transients on the slice
 
 `src2/advance.js` advances held-voltage controls with backward Euler or variable-step BDF2.

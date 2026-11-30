@@ -583,7 +583,8 @@ export function patch(model, { samples = 12, seed = 7, span = 8 } = {}) {
 //                A flow's channel (work by 'flow': advection, constitutive.js sgFlow) is driven too, and
 //                its law splits its rate: what the flow carries at the segment's mean level (carried)
 //                and the rest, which must be dissipative: (r − carried)·A > 0 off A = 0, 0 at it
-//                (flowSplit); the ledger (below) counts what it carries.
+//                (flowSplit). A light's (work by 'light') makes its species at a rate the light alone
+//                sets, r ≠ 0 at A = 0, so nothing is asked of its sign: the ledger (below) counts it.
 // byKind(model) → { dissipative, store, tie, driven, modulating }, each { channels (how many
 // declare it), violations }.
 export function byKind(model, { samples = 16, seed = 9, span = 8 } = {}) {

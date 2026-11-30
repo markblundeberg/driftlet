@@ -823,6 +823,19 @@ one when this list is worth it.
   surface (P4), gated membrane ports (P6), a port on a conductor (a wire, P7), `area` as a
   profile, reactions in an ε > 0 region (1.x refused them too), a reaction's outside participants
   beyond its terminal species, and Marcus–Hush–Chidsey kinetics.
+- **src2 transport and geometry: what's built and what isn't.** Built (Wave 2C, second step): a
+  cross-section A(x) (test2/geometry.test.js), a region's flow and eddy mixing (test2/flow.test.js)
+  and light as a declared source with the second law's ledger (test2/light.test.js). Not yet: flow
+  through a cross-section (1.x refused it too), flow, mixing and light under a statistics model
+  (crowded mixing's K̄, 1.x's `_mixCrowded`), a profile for `velocity` or `mixing`, light through
+  several materials as one source (one entry per material, as 1.x's kit), and a c0 profile, so a
+  pulse can't be posed as a start: the flow's rate test is a front (Ogata–Banks) instead. Seen along
+  the way, not this work's: an ε = 0 cell with selective 'bulk' contacts refuses a voltage jump
+  ("singular Schur complement" in the jump's projection; a ramp passes; on origin/next as here);
+  advance took 1e5 steps to carry a diffusion front 10 s at rtol 1e-7 (v = 0 too), and refused a
+  sphere's uptake from c0 = 1e-12 against a held 1 (the cold start's one projection solve); and a
+  biased device, lit or dark, comes out 'undecided' from stability (no detailed balance, no complete
+  count), its leading mode right (a lit base's −(1/τ + D(π/2d)²) to 1e-3).
 - **src2 faces: more of the inner plane.** Not built: an adsorbate's charge split over two planes
   (partial charge transfer), several adsorbates on one plane (a shared bare fraction), Frumkin's
   g ≤ −4 (a two-phase coverage), and an inner plane on a conductor's own side (a metal's
