@@ -127,3 +127,14 @@ export function seriesLevels(model, sol, name) {
   const eta = sol.mu[name], a = Math.exp(eta[0] / model.RT), b = Math.exp(eta.at(-1) / model.RT);
   return resistance.map(r => Math.log(a + (b - a) * r / sum));
 }
+
+// the settle review's N8: a dead end behind a barrier B RT high, stepped warm 0 → 0.1 V; Newton from
+// the old state leaves the well where it was, which the cut identity refuses (it can't be solved in
+// the slice)
+export const deadEnd = (B) => {
+  const RT = R * T298, mat = (m) => ({ epsr: 78, species: { 'X+': { D: 1e-9, mu0: m, cRef: 1000 } } });
+  const reg = (material) => ({ material, length: 1e-7, fixedCharge: -1 * F, c0: { 'X+': 1 } });
+  return { T: T298, species: [{ name: 'X+', z: 1 }], materials: { lead: mat(0), barrier: mat(B * RT) },
+    regions: [reg('lead'), reg('barrier'), reg('lead')], interfaces: Array(2).fill({ dipole: 0 }),
+    contacts: { left: { V: 0, terminal: 'X+', phi: 'bulk', species: { 'X+': 'equilibrium' } }, right: { V: 0, phi: 'pinned', zeroCharge: 0 } } };
+};

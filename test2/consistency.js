@@ -270,47 +270,93 @@ export function scaledTwin(def, a) {
   return d;
 }
 
-// checkScaledTwin(def, { areas, terminal, jump, branchTo, controls }) → { ok, checks }: every driver on the
-// planar device and on its scaled twins (scaledTwin) — solve, newton from the planar-equivalent start,
-// impedance at three ω, stability's verdict and leading mode, an advance across a jump, branch — the
-// twin's verdicts the planar ones and its totals a times the planar densities: currents and Y to 1e-8,
-// φ to 1e-9 V, the leading mode to 1e-6, advance's steps the same and its current to 1e-5 (Newton's
-// resolution along two rounding paths), branch's points the same and its end to 1e-9 V. Each check
-// { a, driver, pass, note }; a refused driver on the planar device is skipped for every twin.
+// checkScaledTwin(def, { areas, terminal, jump, branchTo, controls }) → { ok, checks, judged }: every
+// driver on the planar device and on its scaled twins (scaledTwin), each twin's held currents (in
+// controls and jump too) times a: solve; newton from the solved state to the jump's controls (a start
+// it must move from: from the solved state itself it was converged before it began, and the 2C
+// review's cut identity reverted passed it, the MS review's finding 5); impedance at three ω;
+// stability's verdict and leading mode; an advance across the jump, and again with the potentials'
+// and the currents' floors out of the way (atol 1e3 RT, currentAtol 1e9 A/m²) so its stores' error
+// sets its steps, at amountAtol a thousandth of the planar state's mean amount per area (the floor
+// that, read against a total, passed unseen); branch. The twin's verdicts the planar ones and its
+// totals a times the planar densities: currents and Y to 1e-8, φ to 1e-9 V, newton's to 1e-8, the
+// leading mode to 1e-6 (newton's verdict the planar one's, a refusal included), advance's steps the same and its current to 1e-5 (Newton's resolution along
+// two rounding paths), branch's points the same and its end to 1e-9 V.
+// Each check { a, driver, pass, note }. A driver the planar device refuses is no pass: its check is
+// pushed with pass null for every twin and fails the run (`judged` counts the checks that ran).
+// (Uniform A alone: what reads A at a wrong place, or a conditioning that a uniform scale leaves
+// invariant, islandsOf's, is test2/scaled-twin.test.js's to pin, on a profile.)
 export function checkScaledTwin(def, { areas = [1e-12, 1e-6, 1, 1e3], terminal = 'right', jump, branchTo, controls = {} } = {}) {
   const checks = [];
+  // a drive sample's held currents times a
+  const times = (c, a) => (c?.I ? { ...c, I: Object.fromEntries(Object.entries(c.I).map(([k, v]) => [k, v * a])) } : c);
+  let amountAtol = null;
   const run = (d, a) => {
-    const out = {}, m = compile(d), s = solve(m, null, controls);
+    const out = {}, m = compile(d), ctl = times(controls, a), s = solve(m, null, ctl), at = (st) => solution(m, st);
     out.solve = s;
     if (!s.ok) return out;
-    const sol = solution(m, s.state);
+    const sol = at(s.state), kind = m.drive().terminalKinds[m.terminals.findIndex((t) => t.name === terminal)];
     out.I = Object.fromEntries(Object.entries(sol.terminals).map(([k, v]) => [k, v.current / a]));
+    out.V = sol.terminals[terminal].V;
     out.phi = sol.phi;
-    out.newton = newton(m, s.state, controls);
+    // (the planar state's mean amount per area, for the stores' floor)
+    if (amountAtol === null) amountAtol = (1e-3 * m.layout.stores.reduce((q, st) => q + Math.abs(sol.workspace.amount[st.index]) / m.spec.grid.area[st.box], 0)) / m.layout.stores.length;
+    const nw = newton(m, s.state, times(jump ?? controls, a));
+    out.newton = nw.ok ? { ok: true, I: at(nw.state).terminals[terminal].current / a, V: at(nw.state).terminals[terminal].V } : { ok: false, reason: nw.reason };
     out.Y = impedance(m, s.state, { terminals: [terminal], omegas: [1, 1e4, 1e8] });
     out.stability = stability(m, s.state, { modes: 1 });
-    if (jump) { const ad = advance(m, s.state, jump, { t1: 1e-6 }); out.advance = ad.ok ? { steps: ad.diagnostics.accepted, I: solution(m, ad.state).terminals[terminal].current / a } : { reason: ad.reason }; }
-    if (branchTo !== undefined) { const b = branch(m, s.state, { terminal, to: branchTo * (model(m).kind === 'I' ? a : 1) }); out.branch = b.ok ? { n: b.points.length, V: b.points.at(-1).V } : { reason: b.reason }; }
+    if (jump) {
+      for (const [name, opts] of [['advance', {}], ['advance: stores', { atol: 1e3, currentAtol: 1e9, amountAtol }]]) {
+        const ad = advance(m, s.state, times(jump, a), { t1: 1e-6, ...opts });
+        out[name] = ad.ok ? { steps: ad.diagnostics.accepted, I: at(ad.state).terminals[terminal].current / a } : { reason: ad.reason };
+      }
+    }
+    if (branchTo !== undefined) { const b = branch(m, s.state, { terminal, to: branchTo * (kind === 'I' ? a : 1) }); out.branch = b.ok ? { n: b.points.length, V: b.points.at(-1).V } : { reason: b.reason }; }
     return out;
-    function model(mm) { return { kind: mm.drive().terminalKinds[mm.terminals.findIndex((t) => t.name === terminal)] }; }
   };
   const base = run(def, 1);
   const rel = (x, y) => Math.abs(x - y) / (Math.abs(y) || 1e-300);
+  const DRIVERS = ['solve: totals', 'solve: φ', 'newton', 'impedance', 'stability', ...(jump ? ['advance', 'advance: stores'] : []), ...(branchTo !== undefined ? ['branch'] : [])];
+  // what the planar device refused (a driver it can't run is skipped for every twin: reported, failing)
+  const refused = (driver) => {
+    if (!base.solve.ok) return `solve: ${base.solve.reason}`;
+    if (driver === 'impedance') return base.Y.ok ? null : base.Y.reason;
+    if (driver === 'stability') return base.stability.ok ? null : base.stability.reason;
+    if (driver.startsWith('advance') || driver === 'branch') return base[driver]?.reason ?? null;
+    return null;
+  };
   for (const a of areas) {
     const r = run(scaledTwin(def, a), a), push = (driver, pass, note) => checks.push({ a, driver, pass, note });
     push('solve', r.solve.ok === base.solve.ok, r.solve.ok ? '' : r.solve.reason);
-    if (!(r.solve.ok && base.solve.ok)) continue;
-    // (a current below 1e-20 A/m² is rounding at a converged state, an equilibrium's: not compared)
-    const dI = Math.max(0, ...Object.keys(base.I).filter((k) => Math.abs(base.I[k]) > 1e-20).map((k) => rel(r.I[k], base.I[k]))), dphi = Math.max(...base.phi.map((v, g) => (Number.isNaN(v) ? 0 : Math.abs(r.phi[g] - v))));
-    push('solve: totals', dI < 1e-8, `I/a ${dI.toExponential(2)}`);
-    push('solve: φ', dphi < 1e-9, `${dphi.toExponential(2)} V`);
-    push('newton', r.newton.ok === base.newton.ok, r.newton.ok ? '' : r.newton.reason);
-    if (base.Y.ok) push('impedance', r.Y.ok && [0, 1, 2].every((k) => Math.hypot(r.Y.Y.re[k] / a - base.Y.Y.re[k], r.Y.Y.im[k] / a - base.Y.Y.im[k]) <= 1e-8 * Math.hypot(base.Y.Y.re[k], base.Y.Y.im[k])), r.Y.ok ? '' : r.Y.reason);
-    if (base.stability.ok) push('stability', r.stability.ok && r.stability.verdict === base.stability.verdict && rel(r.stability.modes[0].lambda.re, base.stability.modes[0].lambda.re) < 1e-6, `${r.stability.verdict} ${r.stability.modes?.[0]?.lambda.re} vs ${base.stability.verdict} ${base.stability.modes[0].lambda.re}`);
-    if (base.advance && !base.advance.reason) push('advance', !r.advance.reason && r.advance.steps === base.advance.steps && rel(r.advance.I, base.advance.I) < 1e-5, r.advance.reason ?? `${r.advance.steps} steps, I/a ${r.advance.I} vs ${base.advance.steps}, ${base.advance.I}`);
-    if (base.branch && !base.branch.reason) push('branch', !r.branch.reason && r.branch.n === base.branch.n && Math.abs(r.branch.V - base.branch.V) < 1e-9, r.branch.reason ?? `${r.branch.n} points to ${r.branch.V} V vs ${base.branch.n}, ${base.branch.V}`);
+    for (const driver of DRIVERS) {
+      const why = refused(driver);
+      if (why) { push(driver, null, `skipped: the planar device refused it (${String(why).slice(0, 160)})`); continue; }
+      if (!r.solve.ok) { push(driver, false, `the twin's solve refused: ${r.solve.reason}`); continue; }
+      if (driver === 'solve: totals') {
+        // (a current below 1e-20 A/m² is rounding at a converged state, an equilibrium's: not compared)
+        const dI = Math.max(0, ...Object.keys(base.I).filter((k) => Math.abs(base.I[k]) > 1e-20).map((k) => rel(r.I[k], base.I[k])));
+        push(driver, dI < 1e-8 && Math.abs(r.V - base.V) < 1e-9, `I/a ${dI.toExponential(2)}, V ${Math.abs(r.V - base.V).toExponential(2)} V`);
+      } else if (driver === 'solve: φ') {
+        const dphi = Math.max(...base.phi.map((v, g) => (Number.isNaN(v) ? 0 : Math.abs(r.phi[g] - v))));
+        push(driver, dphi < 1e-9, `${dphi.toExponential(2)} V`);
+      } else if (driver === 'newton') {
+        // (its verdict the planar one's, a refusal included: the dead end's cut identity refuses)
+        const n = r.newton, b = base.newton;
+        push(driver, n.ok === b.ok && (!n.ok || ((Math.abs(b.I) < 1e-20 || rel(n.I, b.I) < 1e-8) && Math.abs(n.V - b.V) < 1e-9)), n.ok ? `ok: I/a ${n.I} vs ${b.ok ? b.I : `refused (${b.reason})`}, V ${n.V}` : `refused: ${n.reason}${b.ok ? '' : ', as planar'}`);
+      } else if (driver === 'impedance') {
+        push(driver, r.Y.ok && [0, 1, 2].every((k) => Math.hypot(r.Y.Y.re[k] / a - base.Y.Y.re[k], r.Y.Y.im[k] / a - base.Y.Y.im[k]) <= 1e-8 * Math.hypot(base.Y.Y.re[k], base.Y.Y.im[k])), r.Y.ok ? '' : r.Y.reason);
+      } else if (driver === 'stability') {
+        push(driver, r.stability.ok && r.stability.verdict === base.stability.verdict && rel(r.stability.modes[0].lambda.re, base.stability.modes[0].lambda.re) < 1e-6, `${r.stability.verdict} ${r.stability.modes?.[0]?.lambda.re} vs ${base.stability.verdict} ${base.stability.modes[0].lambda.re}`);
+      } else if (driver.startsWith('advance')) {
+        const x = r[driver], b = base[driver];
+        push(driver, !x.reason && x.steps === b.steps && rel(x.I, b.I) < 1e-5, x.reason ?? `${x.steps} steps, I/a ${x.I} vs ${b.steps}, ${b.I}`);
+      } else if (driver === 'branch') {
+        const x = r.branch, b = base.branch;
+        push(driver, !x.reason && x.n === b.n && Math.abs(x.V - b.V) < 1e-9, x.reason ?? `${x.n} points to ${x.V} vs ${b.n}, ${b.V}`);
+      }
+    }
   }
-  return { ok: checks.every((c) => c.pass), checks };
+  return { ok: checks.every((c) => c.pass === true), checks, judged: checks.filter((c) => c.pass !== null).length };
 }
 
 // Light's reciprocity (M. B. Lundeberg and F. H. L. Koppens, "Thermodynamic reciprocity in scanning
