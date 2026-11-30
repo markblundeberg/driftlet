@@ -64,8 +64,10 @@
 // model's or region's worst node, in the warnings' one form ({ code, message, where }, the verbs'
 // channel, names.js naming them): Debye–Hückel past its range (code 'statistics.debye-huckel':
 // lnGamma, kappaA, ionic (mol/m³); severity max(|ln γ|, κa)), ideal electrons or holes past
-// DEGENERATE ('statistics.degenerate': species, ratio c/c_ref = severity), and each face side whose
-// layer the grid doesn't resolve ('grid.debye': face, side, edgeCell, debye, resolution = severity).
+// DEGENERATE ('statistics.degenerate': species, ratio c/c_ref = severity), each face side whose
+// layer the grid doesn't resolve ('grid.debye': face, side, edgeCell, debye, resolution = severity),
+// and each Maxwell–Stefan region whose compression has moved ('mixture.compression': compression =
+// ε, severity |ε|; compressed, below).
 // The drivers return them as warnings (solve and newton at their state, advance at its end, branch
 // the worst over its points, impedance and stability at the state they read) and solution() as
 // warnings: never a refusal.
@@ -260,9 +262,32 @@ export function cautions(model, u, uLo, Vhat) {
       message: `${where(model, d)}: Debye–Hückel past its range at an ionic strength of ${(at.ionic / 1000).toPrecision(4)} M (the worst node of its model): |ln γ| up to ${at.lnGamma.toPrecision(3)} and κa ${at.kappaA.toPrecision(3)}, where the law asks both ≤ 1 (a first-order theory, its cloud outside a: conditions.js). The state solves the law, but the law no longer describes the solution`,
     });
   }
+  for (const w of compressed(model, u, uLo)) out.push(w);
   for (const w of unresolved(model, u, uLo, Vhat)) out.push(w);
   // (in the definition's names, as every verb's are: names.js)
   for (const w of out) { w.message = named(model.spec, w.message); w.where = named(model.spec, w.where); }
+  return out;
+}
+
+// each Maxwell–Stefan region with no open end whose compression ε (Σ v̄c = 1 + ε, features.js) has moved
+// off 0: a liquid's past LIQUID_SQUEEZE (it is incompressible: its boundary would move, or an osmotic
+// pressure rise, neither modelled), a gas's past GAS_SQUEEZE (1 + ε is its pressure ratio p/p₀, but
+// its Đ stay the closure's, where they go as 1/p)
+export const LIQUID_SQUEEZE = 1e-6, GAS_SQUEEZE = 1e-2;
+function compressed(model, u, uLo) {
+  const out = [], L = model.layout;
+  model.spec.regions.forEach((reg, r) => {
+    const ms = model.spec.materials[reg.material].ms, s = L.slotOf.get(`compress@${r}`);
+    if (!ms || s === undefined) return;
+    const eps = u[s] + uLo[s], gas = ms.closure.total !== null;
+    if (!(Math.abs(eps) > (gas ? GAS_SQUEEZE : LIQUID_SQUEEZE))) return;
+    out.push({
+      code: 'mixture.compression', where: `region:${r}`, record: `region:${r}`, node: -1, x: NaN, compression: eps, severity: Math.abs(eps),
+      message: gas
+        ? `region:${r}: its gas's pressure is ${(1 + eps).toPrecision(6)} times the closure's (Σ c_i = c_T·(1 + ε), its ends passing more than they let out, or a reaction making moles, in a region with no open end), and its Đ are still the closure's, where a gas's go as 1/p: give it an open end (a contact holding every species), or scale its Đ`
+        : `region:${r}: its liquid's volume has moved by ε = ${eps.toPrecision(3)} of the closure's (Σ v̄_i c_i = 1 + ε, in a region with no open end): a liquid doesn't compress, so its boundary would move or its pressure rise (osmosis), neither modelled. What makes or takes volume there (its ends, a port, a reaction) doesn't balance: give it an open end (a contact holding every species)`,
+    });
+  });
   return out;
 }
 

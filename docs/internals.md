@@ -602,35 +602,67 @@ seeded neutral store at its seed by its law's inverse, so a start 12 decades bel
 longer climbs an exponential's side in the projection's Newton. test2/c0.test.js and flow.test.js's
 pulse (a Gaussian's centre at x₀ + vt, its spread √(2Dt), second order) hold it.
 
-A material's `maxwellStefan: { frame: 'solvent', solvent, closure, D: { 'A|B': Đ } }` replaces its species'
-own D with a concentrated mixture's transport (src2/stefan.js): every species of the material takes
-part, one coupled group per segment, N = −C·Q·M⁺·Qᵀ·C·Δη/h with M the friction Laplacian and Q the
-frame's projection, so L is symmetric and positive semidefinite at any state (byKind's coupled check),
-zero at a level μ̄, and the solvent's level never enters its own frame. Each concentration in C is
-that species' own Scharfetter–Gummel mean, so the dilute limit is SG exactly, times c̄_T/c̃_solvent
-(first order in the solutes' fraction), and binary diffusion through a stagnant gas is exact on any
-grid where c_T is uniform; the coupling between species is second order. The solvent stands still on
-the grid, so no balance sets its concentration: `closure` does, at every node and time, and is
-required. `{ total: c_T }` is an ideal gas at uniform T and p, c_S = c_T − Σc_i; `{ volumes: { S: v̄,
-… } }` a liquid, Σ v̄_i c_i = 1 over every species (a solute of v̄ 0 takes no room: with every solute
-at 0, c_S = 1/v̄_S, the dilute picture's fixed solvent). It is a row per node (layout's `closures`:
-Σ w·amount + constant over the box's stores, written like a neutral hold's) on the slot of a driven
-channel that supplies the solvent from outside the box, the flow the stationary frame leaves out:
-the solvent isn't conserved, its supply 0 at a steady state where nothing else makes or takes it,
-where the closure is exact (Stefan's tube, a sealed cell). In a transient the real solvent would
-move (v₀ ≠ 0 where the volume shifts); here the supply stands in for it. A level held for the
-solvent (a contact's, an ideal link at a face) would set it twice and is refused by name, and a
-given c0 for it must be the closure's (to 1e-9). Its elimination is GTH's (each pivot a sum of
-magnitudes), accurate where concentrations span decades. The mass frame's law is built, but a device in
-it is refused: each box's mass is then a conserved combination per node, which facts.js can't yet
-find. `solution().electrolytes` reads a binary electrolyte's t⁰₊ (relative to the solvent), κ and
-thermodynamic factor at each node from the model. test2/stefan.test.js holds Stefan's tube (binary,
-exact from a uniform start, by solve and by advance; ternary against the constant-flux solution,
-second order), two gases joined at a face, a liquid's volume closure against its polarization's
-closed form, the readouts for 2:1, 1:2, 3:1 and 2:2 salts, a drawn Butler–Volmer face (whose draw
-reads each participant's Đ with the solvent, the dilute limit, draw.js), the dilute limit, a concentrated
-electrolyte's readouts against Newman's forms and its steady polarization and limiting current, a
-concentration cell's EMF with transference, the mass frame's law, and the probes and every driver.
+A material's `maxwellStefan: { closure, D: { 'A|B': Đ } }` replaces its species' own D with a
+concentrated mixture's transport (src2/stefan.js): every species of the material takes part and
+every one moves, its flux its velocity in the lab. Per segment that is two channels per species: its
+diffusion, one coupled group N = −C·Q·M⁺·Qᵀ·C·Δη/h with M the friction Laplacian and Q the frame's
+projection (L symmetric and positive semidefinite at any state, byKind's coupled check, zero at a
+level μ̄), and what the lab's motion carries of it, c̃_i·u_ref with u_ref = (v − Σ v̄_k J_k)/(Σ v̄_k c̃_k),
+so that Σ v̄_i N_i = v on every segment exactly (a driven channel, work by flow: its total r·A per
+segment is −u_ref·Σ c̃_i Δη_i, the Gibbs–Duhem residual times the frame's velocity, zero for an ideal gas
+at uniform c_T). The diffusion's frame is the matrix's (a liquid's solvent: the mixture's one neutral
+species taking the most room, its own flux 0 in that frame and its level never entering it) where
+there is one, else the volume frame: under a liquid's volume closure the ideal levels on the molar
+scale break Gibbs–Duhem in the continuum (Σ c_i∇η_i = ∇c_T at uniform p), and putting that residual in
+the matrix's equation is Newman's binary electrolyte (the solvent's potential from Gibbs–Duhem); spread
+along C·v̄ it relaxed a sealed salt 4% to 15% off Newman's φ_S·D. Each concentration in C is that
+species' own Scharfetter–Gummel mean, so the dilute limit is SG exactly, times c̄_T/c̃_matrix (first
+order in the solutes' fraction), and binary diffusion through a stagnant gas is exact on any grid
+where c_T is uniform; the coupling between species is second order.
+
+`closure` is required: `{ total: c_T }`, an ideal gas at uniform T and p (every v̄ = 1/c_T), or
+`{ volumes: { A: v̄, … } }`, a liquid, Σ v̄_i c_i = 1 over every species (one at least taking room; a
+species of v̄ 0 takes none). Each box keeps every species' balance and its closure, a row per box
+(layout's `closures`: Σ w·amount + constant over the box's stores, in the amount of the species taking
+the most room), and each segment carries the volume-averaged velocity v as an unknown of its box
+(features.js `mixturePlan`): summed with v̄ over a box's balances, the closure makes v step across the
+box by the volume its sources make, one first-order equation per box in the block-tridiagonal
+structure. So v is uniform where nothing makes or takes volume, and a port's window or a reaction
+that makes volume steps it. An end whose contact holds every species of the mixture is open (a
+reservoir; its levels must keep the closure, checked at compile where they are all neutral), else
+closed; a face is closed (a face passing every species is refused: both closures would set one
+composition). One open end (Stefan's tube, its top open): v is set at the closed end. Two: v = 0 on
+the first segment, equal pressures with no viscous drag modelled, so v = 0 throughout, and a source of
+volume there is refused by name (how it divides between the ends is drag's). None (a sealed cell, a
+plating cell, a membrane-bounded tube): the region's compression ε (Σ v̄c = 1 + ε, one global unknown,
+the last box's closure, its free species' level beside it in the border: at an equilibrium a matrix's
+level enters nothing but its closure, and the interior pivoted on rounding there) keeps every species
+conserved; it stays 0 wherever the ends' volume fluxes agree (sealed; a plating cell at ε_r = 0,
+Kirchhoff making the Li⁺ in and out equal), and for a gas 1 + ε is the pressure ratio p/p₀ (a sealed
+tube where a reaction makes moles, or a gas trapped while another passes its ends: physical, its Đ
+held at the closure's). A liquid's ε past 1e-6 and a gas's past 1e-2 are warned
+(`mixture.compression`, conditions.js), and a liquid region with no open end refuses a reaction that
+makes or takes volume, and a port passing a neutral species that takes room (a charged one's passage
+is tied to the other terminals' by Kirchhoff, so volume-neutral where their species match). `solution().mixtures` reads each region's velocity per segment and
+its compression. A start (start.js tier 6, step-start's projection) sets each closure's free species
+(the matrix, else the unheld neutral species taking the most room) from the closure. A region's c0 may
+leave one species out (the closure gives it), and with every one given must keep the closure to
+1e-9. The solvent's frame (`frame: 'solvent'`, `solvent: name`), in which a named species stood
+still and a supply from outside each box kept its closure, is refused by name with the rename: in a
+transient it relaxed a closed cell at the true rate over the solvent's volume fraction (a 90:10 gas
+tube at 10 Đ or 1.11 Đ by which gas was named), and Stefan's tube filled 1% to 15% slow. The mass
+frame's law is built, but a device in it is refused: each box's mass is then a conserved combination
+per node, which facts.js can't yet find. `solution().electrolytes` reads a binary electrolyte's t⁰₊
+(relative to the matrix), κ and thermodynamic factor at each node from the model. test2/stefan.test.js
+and stefan-frame.test.js hold Stefan's tube (binary, exact from a uniform start, by solve and by
+advance; its filling against Arnold's solution; ternary against the constant-flux solution, second
+order), two gases joined at a face, sealed gases and liquids relaxing at the true rate, two
+reservoirs, reactions and exchanges that make volume, the compression, a liquid's volume closure
+against its polarization's closed form, impedance's Warburg time, the readouts for 2:1, 1:2, 3:1 and
+2:2 salts, a drawn Butler–Volmer face (its draw reading each participant's Đ with the matrix, the
+dilute limit, draw.js), the dilute limit, a concentrated electrolyte's readouts against Newman's forms
+and its steady polarization and limiting current, a concentration cell's EMF with transference, the
+mass frame's law, and the probes and every driver.
 
 ### Transients on the slice
 

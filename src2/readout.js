@@ -3,7 +3,10 @@
 // rates per volume and per area as ever): solution(model, state) →
 // (… and electrolytes: each region of one cation and one anion, per node { x, c (the salt's), t0plus,
 // conductivity (S/m), thermodynamicFactor }, read from the model's transport and statistics:
-// transportAt, at this file's end)
+// transportAt, at this file's end; and mixtures: each Maxwell–Stefan region's { region, name,
+// closure ('total' | 'volumes'), ends ({ left, right }: 'open' | 'closed'), x (segment midpoints),
+// velocity (the volume-averaged velocity per segment, m/s), compression (ε in Σ v̄c = 1 + ε, for a
+// gas p/p₀ − 1; null where an end is open) })
 // { x, region, phi (V), mu: { species: J/mol per node, NaN where absent }, c, V, Vstd (per species
 // and node: speciesProfiles, below), terminals: { name: { V, current, charge, supply: { species:
 // mol/(m²·s) into the device, its held boxes' supplies of it } } }, supply, amounts, faces,
@@ -76,6 +79,7 @@ import { butlerVolmerDrawn, drawReport } from './draw.js';
 import { layerReach, cautions } from './conditions.js';
 import { transportMatrix } from './stefan.js';
 import { gradedAt } from './definition.js';
+import { mixturePlan } from './features.js';
 import { excessOf, KIND } from './statistics.js';
 
 export function solution(model, state) {
@@ -282,6 +286,22 @@ export function solution(model, state) {
     }
     electrolytes.push(out);
   });
+  // each Maxwell–Stefan region's volume-averaged velocity per segment (m/s, toward +x: 0 on a segment
+  // that carries none) and its compression ε (Σ v̄c = 1 + ε; for a gas 1 + ε = p/p₀; null where an
+  // end is open), from their unknowns (features.js mixturePlan)
+  const mixtures = [];
+  spec.regions.forEach((reg, r) => {
+    const mat = spec.materials[reg.material];
+    if (!mat.ms) return;
+    const plan = mixturePlan(spec, r), value = (k) => { const s = L.slotOf.get(k); return s === undefined ? 0 : state.u[s] + state.uLo[s]; };
+    const out = { region: r, name: reg.name, closure: mat.ms.closure.total !== null ? 'total' : 'volumes', ends: { ...reg.mixtureEnds }, x: [], velocity: [], compression: plan.compression ? value(plan.compression) : null };
+    for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
+      const k = plan.velocity(g);
+      out.x.push(0.5 * (grid.x[g] + grid.x[g + 1]));
+      out.velocity.push(k ? value(k) : 0);
+    }
+    mixtures.push(out);
+  });
   // each species' concentration, species voltage and standard level as a voltage, per node
   // (speciesProfiles); each terminal's supply by species; each reaction's rates
   const { c, V, Vstd } = speciesProfiles(model, ws, phi, mu);
@@ -295,7 +315,7 @@ export function solution(model, state) {
   });
   const { bulkReactions, faceReactions } = reactionRates(model, ws);
   return {
-    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, c, V, Vstd, terminals, supply, faces, electrodes, resolution, neutralBulk, ports, electrolytes, bulkReactions, faceReactions,
+    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, c, V, Vstd, terminals, supply, faces, electrodes, resolution, neutralBulk, ports, electrolytes, mixtures, bulkReactions, faceReactions,
     layers: layerReach(model, state.u, state.uLo, Vhat), warnings: cautions(model, state.u, state.uLo, Vhat),
     amounts: stateFacts(L, model.facts, ws).amounts.slice(0, model.facts.ns), workspace: ws,
   };
@@ -373,13 +393,15 @@ function transportAt(model, ws, mat, g, cation = -1, anion = -1) {
   if (mat.ms && !list.every((i) => cOf.has(i))) return { kappa: NaN, t0plus: NaN, thermo: NaN, salt: NaN };
   let Lm;
   if (mat.ms) {
-    const { list: ms, frame, solvent, D, w } = mat.ms;
-    Lm = transportMatrix([1, ms.length, 0, frame === 'solvent' ? 0 : 1, frame === 'solvent' ? ms.indexOf(solvent) : -1, ...w, ...ms.map((k) => mat.cRef[k]), ...D], ms.map((k) => cOf.get(k)));
+    // (relative to the matrix, a liquid's solvent, where the mixture has one: Newman's t⁰₊; else in
+    // the volume frame, read against its most concentrated species below)
+    const { list: ms, matrix, D, w } = mat.ms;
+    Lm = transportMatrix([1, ms.length, 0, matrix >= 0 ? 0 : 1, matrix >= 0 ? ms.indexOf(matrix) : -1, ...w, ...ms.map((k) => mat.cRef[k]), ...D], ms.map((k) => cOf.get(k)));
   } else Lm = list.map((i, a) => list.map((j, b) => (a === b ? mat.D[i] * cOf.get(i) : 0)));
   const z = list.map((i) => species[i].z);
-  // a unit field (Δη_k = z_k): the fluxes, then relative to the solvent where the mass frame moves it
+  // a unit field (Δη_k = z_k): the fluxes, then relative to the solvent where the frame moves it
   const N = Lm.map((row) => -row.reduce((q, v, b) => q + v * z[b], 0));
-  if (mat.ms && mat.ms.frame === 'mass') {
+  if (mat.ms && mat.ms.matrix < 0) {
     // (the solvent here: the most concentrated species, whose velocity the others' are read against)
     let s = 0;
     list.forEach((i, a) => { if (cOf.get(i) > cOf.get(list[s])) s = a; });

@@ -19,9 +19,11 @@
 // that has no contact, keeps its level. A state (a gate's fraction) keeps its amount: a gate
 // doesn't jump. A closed charge cluster of a strictly neutral device (Gauss rows joined by face
 // charge channels, no bulk displacement, no terminal, every store's amount kept) has one Gauss row
-// redundant: current continuity, Σ z·F over its balance rows, takes its place. A closed solvent (a
-// Maxwell–Stefan mixture's, layout's closures) keeps no amount: its closure's row sets it, and its
-// balance sets its supply to zero for this projection, as a link's flux.
+// redundant: current continuity, Σ z·F over its balance rows, takes its place. At each box of a
+// Maxwell–Stefan mixture's closure (layout's closures) its free species keeps no amount: the
+// closure's row sets it, and its balance row pins the closure's slot (a segment's volume-averaged
+// velocity, or the region's compression) at its value before (0 cold), as a link's flux: the
+// velocities are recomputed in the first real step, and the compression is the amounts' already.
 import { evaluate } from './assemble.js';
 import { affineChange } from './storage.js';
 import { compileOperator } from './operator.js';
@@ -106,14 +108,14 @@ export function projectStart(model, x, newton, before, changes, pins = null) {
   for (const st of L.stores) if (st.row >= 0 && st.row < L.n) groups[id[st.row]].push(st);
   const keep = new Uint8Array(L.n).fill(1), owner = new Int32Array(L.n).fill(-1);
   const Drows = [], Prows = [], terms = [], merge = new Uint8Array(L.sizes.length);
-  const closedRows = new Set((L.closures ?? []).map((cl) => cl.solvent));
+  const closedRows = new Set((L.closures ?? []).map((cl) => cl.free));
   for (let j = 0; j < groups.length; j++) {
     const stores = groups[j];
     if (!stores.length) continue;
     const rows = lists[j];
     for (const row of rows) if (row < L.n) keep[row] = 0;
     if (rows.some((row) => row >= L.n)) continue; // this compartment's level is held
-    if (rows.some((row) => closedRows.has(row))) continue; // (a closed solvent's: its closure's)
+    if (rows.some((row) => closedRows.has(row))) continue; // (a closure's free species: its closure's)
     const row = rows[0];
     const one = form([row], [1]);
     // a conductor's carrier, which stores nothing in its bulk: its compartment's only stores are its
@@ -226,8 +228,10 @@ export function projectStart(model, x, newton, before, changes, pins = null) {
     if (!merge[b]) { sizes.push(n); n = 0; }
   }
 
-  const closureSlots = new Set((L.closures ?? []).map((cl) => cl.slot));
-  const links = new Map(L.channels.filter((c) => (c.join === 'equilibrium' || closureSlots.has(c.slot)) && c.carries === 'species').map((c) => [c.slot, c]));
+  const links = new Map(L.channels.filter((c) => c.join === 'equilibrium' && c.carries === 'species').map((c) => [c.slot, c]));
+  // each closure's slot, pinned in its free species' balance row (above)
+  const Vpins = (L.closures ?? []).map((cl) => ({ row: cl.free, slot: cl.slot, level: before ? before.u[cl.slot] + before.uLo[cl.slot] : 0 }));
+  for (const { row, slot } of Vpins) terms.push({ stencil: { scatter: form([row], [1]), form: form([slot], [1]) }, unit: true });
   const J = [], indices = [], foldJ = new Set(L.stencils.foldJ ?? []);
   for (let j = 0; j < L.stencils.J.length; j++) {
     if (foldJ.has(j)) continue;
@@ -278,6 +282,11 @@ export function projectStart(model, x, newton, before, changes, pins = null) {
       }
       for (const { row, level } of Prows) {
         F[row] = (u[row] - level) + uLo[row];
+        scale[row] = Math.abs(level) + 1;
+        sensitivity[row] = 1;
+      }
+      for (const { row, slot, level } of Vpins) {
+        F[row] = (u[slot] - level) + uLo[slot];
         scale[row] = Math.abs(level) + 1;
         sensitivity[row] = 1;
       }
