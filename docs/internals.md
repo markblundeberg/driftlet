@@ -462,7 +462,7 @@ test2/light.test.js holds a uniformly lit absorber (n = n₀ + Δ exactly; V_oc 
 splitting), the short-circuit current qG·L·tanh(d/L), V_oc against kT·ln(I_sc/I₀ + 1), Beer–Lambert's
 totals through a slab and a sphere, and the ledger at short circuit, open circuit and under load.
 
-### Starting profiles on the slice
+### Starting profiles and Maxwell–Stefan on the slice
 
 A region's `c0` per species may be a number, a table `{ x, values }` against the device's x, or a
 function of x; each node's seed is its value at the node (1.x samples there), checked positive at
@@ -471,6 +471,22 @@ projects onto each node's seed, and its cold start (`coldStart(…, { seeds: tru
 seeded neutral store at its seed by its law's inverse, so a start 12 decades below a held level no
 longer climbs an exponential's side in the projection's Newton. test2/c0.test.js and flow.test.js's
 pulse (a Gaussian's centre at x₀ + vt, its spread √(2Dt), second order) hold it.
+
+A material's `maxwellStefan: { frame: 'solvent', solvent, D: { 'A|B': Đ } }` replaces its species'
+own D with a concentrated mixture's transport (src2/stefan.js): every species of the material takes
+part, one coupled group per segment, N = −C·Q·M⁺·Qᵀ·C·Δη/h with M the friction Laplacian and Q the
+frame's projection, so L is symmetric and positive semidefinite at any state (byKind's coupled check),
+zero at a level μ̄, and the solvent's level never enters its own frame. Each concentration in C is
+that species' own Scharfetter–Gummel mean, so the dilute limit is SG exactly, times c̄_T/c̃_solvent
+(first order in the solutes' fraction), and binary diffusion through a stagnant gas is exact on any
+grid; the coupling between species is second order. Its elimination is GTH's (each pivot a sum of
+magnitudes), accurate where concentrations span decades. The mass frame's law is built, but a device in
+it is refused: each box's mass is then a conserved combination per node, which facts.js can't yet
+find. `solution().electrolytes` reads a binary electrolyte's t⁰₊ (relative to the solvent), κ and
+thermodynamic factor at each node from the model. test2/stefan.test.js holds Stefan's tube (binary,
+exact; ternary against the constant-flux solution, second order), the dilute limit, a concentrated
+electrolyte's readouts against Newman's forms and its steady polarization and limiting current, a
+concentration cell's EMF with transference, the mass frame's law, and the probes and every driver.
 
 ### Transients on the slice
 

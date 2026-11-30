@@ -844,6 +844,15 @@ one when this list is worth it.
   sphere's uptake from c0 = 1e-12 against a held 1 (the cold start's one projection solve); and a
   biased device, lit or dark, comes out 'undecided' from stability (no detailed balance, no complete
   count), its leading mode right (a lit base's −(1/τ + D(π/2d)²) to 1e-3).
+- **src2 Maxwell–Stefan: what's built and what isn't.** Built: a concentrated mixture's coupled
+  transport in the solvent's frame under ideal statistics, and a binary electrolyte's t⁰₊, κ and
+  thermodynamic factor as readouts (test2/stefan.test.js). Not yet: a device in the mass frame (its law
+  is built; each box's mass is then conserved, a per-node combination with non-integer weights that
+  facts.js's integer conserved combinations can't find, so steady's Jacobian is singular: those
+  combinations, or a frame-aware record, would let it in); Maxwell–Stefan under a statistics model
+  (its K in place of C in the friction, the thermodynamic factor in the drive), with a flow, eddy
+  mixing or a grade; pressure (a gas's stagnant profile is imposed by c0, not found). A held current
+  past the limiting current is refused as "the drive ramp stalled … overflows", not by name.
 - **src2 faces: more of the inner plane.** Not built: an adsorbate's charge split over two planes
   (partial charge transfer), several adsorbates on one plane (a shared bare fraction), Frumkin's
   g ≤ −4 (a two-phase coverage), and an inner plane on a conductor's own side (a metal's

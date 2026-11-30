@@ -1,0 +1,294 @@
+// Maxwell–Stefan transport (Wave 2C, third step; src2/stefan.js): a concentrated mixture's fluxes
+// from −(c_i/RT)∇μ̄_i = Σ_j (x_j N_i − x_i N_j)/Đ_ij in a declared frame, one coupled group per
+// segment. Each closed form with its boundary conditions and the range it holds over beside it.
+// References from memory, not opened: Taylor and Krishna, Multicomponent Mass Transfer (Stefan's tube,
+// the constant-flux solution); Newman, Electrochemical Systems, ch. 12–14 (a concentrated binary
+// electrolyte's t⁰₊, κ and its polarization).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile, SliceError } from '../src2/compile.js';
+import { solve } from '../src2/steady.js';
+import { advance } from '../src2/advance.js';
+import { impedance } from '../src2/impedance.js';
+import { stability } from '../src2/stability.js';
+import { branch } from '../src2/branch.js';
+import { solution } from '../src2/readout.js';
+import { transportMatrix } from '../src2/stefan.js';
+import * as P from '../src2/probe.js';
+import { checkConsistency } from './consistency.js';
+import { FARADAY as F, GAS_CONSTANT, EPS0, ELEMENTARY_CHARGE, BOLTZMANN } from '../src2/constants.js';
+
+const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / F;
+const none = (v, what) => assert.ok(v.length === 0, `${what}: ${v.length} findings, e.g. ${JSON.stringify(v.slice(0, 3))}`);
+const supplied = (m, state, side, name) => { const i = m.spec.speciesIndex.get(name); return solution(m, state).supply.find((s) => s.terminal === side && s.kind === 'supply' && s.key.endsWith(`:${i}`)).value; };
+const solved = (def) => { const m = compile(def), s = solve(m, null); assert.ok(s.ok, s.reason); return { m, s, sol: solution(m, s.state) }; };
+
+// --- gases: ideal, neutral, c_ref 1 mol/m³ (μ = RT ln c), a tube of length L
+const gas = (names, D, { frame = { frame: 'solvent', solvent: names.at(-1) }, c0, ends, L = 1e-2, grid }) => ({
+  T, species: names.map((name) => ({ name, z: 0, cRef: 1 })),
+  materials: { gas: { epsr: 0, species: Object.fromEntries(names.map((nm) => [nm, { mu0: 0 }])), maxwellStefan: { ...frame, D } } },
+  regions: [{ name: 'tube', material: 'gas', length: L, c0 }],
+  contacts: Object.fromEntries(['left', 'right'].map((side, k) => [side, { species: Object.fromEntries(Object.entries(ends).map(([nm, c]) => [nm, { type: 'equilibrium', mu: RT * Math.log(c[k]) }])) }])),
+  grid,
+});
+
+test('Stefan\'s tube: A through a stagnant gas B, N_A = c_T·Đ·ln(x_B,L/x_B,0)/L, exact on any grid', () => {
+  // (steady, isothermal, ideal, uniform c_T, B stagnant (the solvent's frame), x_A held at both ends:
+  // x_B(z) = x_B0·(x_BL/x_B0)^{z/L}. This model has no pressure: the stagnant gas's profile is what
+  // mechanical equilibrium sets, so it starts there (c0 as a function), and its boxes, sealed, keep it.
+  // With c_T uniform each segment's flux is exact, so the profile and flux are, on any grid)
+  const cT = 40, D = 1e-5, L = 1e-2, xA0 = 0.3, xAL = 0.01;
+  const xB = (z) => (1 - xA0) * Math.exp((z / L) * Math.log((1 - xAL) / (1 - xA0)));
+  const N = (cT * D * Math.log((1 - xAL) / (1 - xA0))) / L;
+  for (const grid of [{ hmin: L / 8, hmax: L / 8 }, { hmin: L / 100, hmax: L / 20, ratio: 1.3 }, { hmin: L / 1000, hmax: L / 100, ratio: 1.1 }]) {
+    const { m, s, sol } = solved(gas(['A', 'B'], { 'A|B': D }, { c0: { A: (z) => cT * (1 - xB(z)), B: (z) => cT * xB(z) }, ends: { A: [cT * xA0, cT * xAL] }, L, grid }));
+    assert.ok(Math.abs(supplied(m, s.state, 'left', 'A') / N - 1) < 1e-12, `${supplied(m, s.state, 'left', 'A')} vs ${N} mol/(m²·s)`);
+    for (let g = 1; g < sol.x.length - 1; g += 3) assert.ok(Math.abs(Math.exp(sol.mu.A[g] / RT) / (cT * (1 - xB(sol.x[g]))) - 1) < 1e-12, `x_A at ${sol.x[g]}`);
+  }
+});
+
+// The constant-flux solution of a ternary through a stagnant third (Toor; Taylor and Krishna, from
+// memory): with N_C = 0 and c_T uniform, c_T·dx_i/dz = Σ_j (x_i N_j − x_j N_i)/Đ_ij is linear in
+// x = (x_A, x_B) for fixed fluxes, y′ = Φy + φ: integrated by RK4 (2e4 steps, its error ~1e-16 here)
+// and the fluxes found by Newton so that x(L) is held.
+function ternary({ cT, D: { AB, AC, BC }, x0, xL, L }) {
+  const rhs = (y, NA, NB) => [
+    (y[0] * (NB / AB + NA / AC) + y[1] * NA * (1 / AC - 1 / AB) - NA / AC) / cT,
+    (y[0] * NB * (1 / BC - 1 / AB) + y[1] * (NA / AB + NB / BC) - NB / BC) / cT,
+  ];
+  const run = (NA, NB, to, steps = 20000) => {
+    let y = [...x0];
+    const h = to / steps;
+    for (let k = 0; k < steps; k++) {
+      const k1 = rhs(y, NA, NB), k2 = rhs(y.map((v, i) => v + (h / 2) * k1[i]), NA, NB), k3 = rhs(y.map((v, i) => v + (h / 2) * k2[i]), NA, NB), k4 = rhs(y.map((v, i) => v + h * k3[i]), NA, NB);
+      y = y.map((v, i) => v + (h / 6) * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+    }
+    return y;
+  };
+  let N = [(cT * AC * (x0[0] - xL[0])) / L, (cT * BC * (x0[1] - xL[1])) / L];
+  for (let it = 0; it < 30; it++) {
+    const r = run(N[0], N[1], L).map((v, i) => v - xL[i]);
+    const d = 1e-7 * Math.max(Math.abs(N[0]), Math.abs(N[1]));
+    const J = [0, 1].map((j) => { const Nj = [...N]; Nj[j] += d; return run(Nj[0], Nj[1], L).map((v, i) => (v - xL[i] - r[i]) / d); });
+    const det = J[0][0] * J[1][1] - J[1][0] * J[0][1];
+    const step = [(r[0] * J[1][1] - r[1] * J[1][0]) / det, (J[0][0] * r[1] - J[0][1] * r[0]) / det];
+    N = [N[0] - step[0], N[1] - step[1]];
+    if (Math.hypot(...step) < 1e-15 * Math.hypot(...N)) break;
+  }
+  return { N, at: (z) => run(N[0], N[1], z, Math.max(1, Math.round((20000 * z) / L))) };
+}
+
+test('two gases through a stagnant third (a ternary Stefan tube): the fluxes against the constant-flux solution, second order in the grid', () => {
+  // (A and B held at both ends, C stagnant, steady, isothermal, uniform c_T: the fluxes and profiles
+  // are the linear ODE's above. The stagnant gas starts at its steady profile (c0 as a function).
+  // Each species' own exponential fitting is exact, but the coupling between them isn't: the error
+  // second order, falling about fourfold with the cells)
+  const cT = 40, L = 1e-2, D = { AB: 2e-5, AC: 0.8e-5, BC: 3e-5 }, x0 = [0.3, 0.05], xL = [0.02, 0.25];
+  const ref = ternary({ cT, D, x0, xL, L });
+  const err = [10, 20, 40].map((cells) => {
+    const xC = (z) => { const y = ref.at(z); return 1 - y[0] - y[1]; };
+    const { m, s } = solved(gas(['A', 'B', 'C'], { 'A|B': D.AB, 'A|C': D.AC, 'B|C': D.BC }, {
+      c0: { A: (z) => cT * ref.at(z)[0], B: (z) => cT * ref.at(z)[1], C: (z) => cT * xC(z) },
+      ends: { A: [cT * x0[0], cT * xL[0]], B: [cT * x0[1], cT * xL[1]] }, L, grid: { hmin: L / cells, hmax: L / cells },
+    }));
+    return Math.max(Math.abs(supplied(m, s.state, 'left', 'A') / ref.N[0] - 1), Math.abs(supplied(m, s.state, 'left', 'B') / ref.N[1] - 1));
+  });
+  assert.ok(err[2] < 1e-3 && err[0] / err[1] > 3.5 && err[1] / err[2] > 3.5, `second order: ${err}`);
+});
+
+test('the dilute limit: Maxwell–Stefan → Nernst–Planck, their difference first order in the solute\'s fraction, exactly (c_L + c_R)/2c_S on any grid', () => {
+  // (a neutral solute A in a solvent S that stands still and starts uniform at c_S, A held at both
+  // ends: Maxwell–Stefan's flux is −Đ·(c_T/c_S)·∇c with c_T = c_S + c, so N_MS·L = Đ·[Δc + Δ(c²)/2c_S]
+  // and N_MS/N_NP = 1 + (c_L + c_R)/2c_S, exactly; each segment's c_T/c_S is linear in c, its
+  // trapezoid exact, so on any grid. Against Nernst–Planck with D = Đ on the same grid)
+  const D = 1e-9, L = 1e-4, cL = 2, cR = 0.5;
+  for (const cS of [1e2, 1e4, 1e6]) {
+    for (const grid of [{ hmin: L / 8, hmax: L / 8 }, { hmin: L / 300, hmax: L / 30, ratio: 1.2 }]) {
+      const ms = solved(gas(['A', 'S'], { 'A|S': D }, { c0: { A: 1, S: cS }, ends: { A: [cL, cR] }, L, grid }));
+      const np = solved({ T, species: [{ name: 'A', z: 0, cRef: 1 }], materials: { w: { epsr: 0, species: { A: { D, mu0: 0 } } } }, regions: [{ name: 'w', material: 'w', length: L, c0: { A: 1 } }],
+        contacts: { left: { species: { A: { type: 'equilibrium', mu: RT * Math.log(cL) } } }, right: { species: { A: { type: 'equilibrium', mu: RT * Math.log(cR) } } } }, grid });
+      const ratio = supplied(ms.m, ms.s.state, 'left', 'A') / supplied(np.m, np.s.state, 'left', 'A');
+      assert.ok(Math.abs(ratio - 1 - (cL + cR) / (2 * cS)) < 1e-12, `c_S ${cS}: MS/NP ${ratio} vs 1 + ${(cL + cR) / (2 * cS)}`);
+    }
+  }
+});
+
+// --- a concentrated binary electrolyte: Li⁺ X⁻ in a solvent S that stands still (its frame), ε = 0,
+// between two lithium electrodes (Li⁺ held, X⁻ and S blocked); Đ₊S ≠ Đ₋S, so t⁰₊ = Đ₊S/(Đ₊S + Đ₋S) = 0.3
+const Dp = 3e-10, Dm = 7e-10, Dpm = 1e-10, cS = 10000;
+const li = (c) => ({ terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: VT * Math.log(c / 1000) } }, phi: 'bulk' });
+// a bath of c, its electrode reversible to Li⁺ (its V the Li⁺ level: V_Li = V; X⁻'s the salt's, V_X − V_Li = −2V_T ln(c/1000))
+const bath = (c) => ({ terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 }, 'X-': { type: 'equilibrium', offset: -2 * VT * Math.log(c / 1000) } }, phi: 'bulk' });
+function electrolyte({ c0 = 1000, L = 1e-4, left = { V: 0, ...li(c0) }, right = { V: 0, ...li(c0) }, grid = { hmin: L / 40, hmax: L / 40 }, order, frame } = {}) {
+  const species = [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }];
+  return {
+    T, species: order === 'reversed' ? species.reverse() : species,
+    materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { ...(frame ?? { frame: 'solvent', solvent: 'S' }), D: { 'Li+|S': Dp, 'X-|S': Dm, 'Li+|X-': Dpm } } } },
+    regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': c0, 'X-': c0, S: cS } }],
+    contacts: { left, right }, grid,
+  };
+}
+
+test('a concentrated binary electrolyte\'s readouts: t⁰₊ = Đ₊S/(Đ₊S + Đ₋S), Newman\'s κ, the thermodynamic factor 1 under ideal statistics', () => {
+  // (a uniform solution: t⁰₊ relative to the solvent is Đ₊S/(Đ₊S + Đ₋S) whatever c and Đ₊₋ (the
+  // friction matrix solved by hand); 1/κ = (RT/(c_T F²))·[1/Đ₊₋ + c_S·t⁰₋/(c·Đ₋S)], Newman's (from
+  // memory, and the same by hand); ideal statistics' thermodynamic factor is 1)
+  for (const c0 of [10, 1000]) {
+    const { sol } = solved(electrolyte({ c0 }));
+    const e = sol.electrolytes[0], cT = 2 * c0 + cS, t = Dp / (Dp + Dm), kappa = 1 / ((RT / (cT * F * F)) * (1 / Dpm + (cS * (1 - t)) / (c0 * Dm)));
+    assert.equal(e.cation, 'Li+');
+    e.x.forEach((_, g) => {
+      assert.ok(Math.abs(e.t0plus[g] - t) < 1e-12 && Math.abs(e.conductivity[g] / kappa - 1) < 1e-12 && Math.abs(e.thermodynamicFactor[g] - 1) < 1e-12 && Math.abs(e.c[g] / c0 - 1) < 1e-12,
+        `node ${g}: t⁰₊ ${e.t0plus[g]}, κ ${e.conductivity[g]} vs ${kappa}, factor ${e.thermodynamicFactor[g]}`);
+    });
+  }
+  // a dilute Nernst–Planck salt: t₊ = D₊/(D₊ + D₋), κ = F²(D₊ + D₋)c/RT
+  const np = solved({ T, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }], materials: { w: { epsr: 0, species: { 'Na+': { D: 1.33e-9, mu0: 0 }, 'Cl-': { D: 2.03e-9, mu0: 0 } } } },
+    regions: [{ name: 'w', material: 'w', length: 1e-4, c0: { 'Na+': 10, 'Cl-': 10 } }],
+    contacts: { left: { V: 0, terminal: 'Na+', species: { 'Na+': { type: 'equilibrium', offset: VT * Math.log(0.01) }, 'Cl-': { type: 'equilibrium', offset: -VT * Math.log(0.01) } }, phi: 'bulk' }, right: {} } }).sol.electrolytes[0];
+  // under Debye–Hückel (statistics.js: ln γ± = −ℓ_B κ/(2(1 + κa)), κ² = 2F²c/(εRT)): 1 + d ln γ±/d ln c =
+  // 1 − ℓ_B κ/(4(1 + κa)²), from the stores' own K at each node
+  for (const c of [1, 100]) {
+    const dh = solved({ T, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],
+      materials: { w: { epsr: 0, species: { 'Na+': { D: 1.33e-9, mu0: 0 }, 'Cl-': { D: 2.03e-9, mu0: 0 } }, statistics: [{ type: 'debye-huckel', species: ['Na+', 'Cl-'], a: 4e-10, epsr: 78.5 }] } },
+      regions: [{ name: 'w', material: 'w', length: 1e-4, c0: { 'Na+': c, 'Cl-': c } }],
+      contacts: { left: { V: 0, terminal: 'Na+', species: { 'Na+': { type: 'equilibrium', offset: 0 }, 'Cl-': { type: 'equilibrium', offset: -2 * VT * Math.log(c / 1000) } }, phi: 'bulk' }, right: {} } }).sol.electrolytes[0];
+    const eps = 78.5 * EPS0, lB = (ELEMENTARY_CHARGE * ELEMENTARY_CHARGE) / (4 * Math.PI * eps * BOLTZMANN * T), kappa = Math.sqrt((2 * F * F * dh.c[0]) / (eps * RT)), a = 4e-10;
+    const want = 1 - (lB * kappa) / (4 * (1 + kappa * a) * (1 + kappa * a));
+    assert.ok(Math.abs(dh.thermodynamicFactor[0] / want - 1) < 1e-9, `Debye–Hückel at ${c} mol/m³: ${dh.thermodynamicFactor[0]} vs ${want}`);
+  }
+  assert.ok(Math.abs(np.t0plus[0] - 1.33 / 3.36) < 1e-12 && Math.abs(np.conductivity[0] / ((F * F * 3.36e-9 * 10) / RT) - 1) < 1e-12 && Math.abs(np.thermodynamicFactor[0] - 1) < 1e-12, `${np.t0plus[0]}, ${np.conductivity[0]}, ${np.thermodynamicFactor[0]}`);
+});
+
+// the steady polarization's closed form: with X⁻ blocked (N₋ = 0) and S still (N_S = 0), summing the two
+// ions' Maxwell–Stefan equations, dc/dx = −N₊·x_S/(2Đ₊S), x_S = c_S/(c_S + 2c): c + c²/c_S = K − β·x,
+// β = N₊/(2Đ₊S) = (1 − t⁰₊)·N₊/D in Newman's terms, K from the anions' conservation, ∫c dx = c₀L; the
+// limiting current where c reaches 0 at the depleting end
+function polarization(c0, L) {
+  const cAt = (K, beta, y) => (cS / 2) * (-1 + Math.sqrt(1 + (4 * (K - beta * y)) / cS));
+  const mean = (K, beta) => { let s = 0; const n = 20000; for (let k = 0; k < n; k++) s += cAt(K, beta, ((k + 0.5) * L) / n); return s / n; };
+  const K = (beta) => { let lo = beta * L, hi = beta * L + 20 * c0 + (20 * c0 * c0) / cS; for (let k = 0; k < 200; k++) { const mid = (lo + hi) / 2; if (mean(mid, beta) > c0) hi = mid; else lo = mid; } return (lo + hi) / 2; };
+  // c(0)² /2 + 2c(0)³/3c_S = β·L·c₀, c(0) + c(0)²/c_S = β·L at the limit
+  let lo = 0, hi = 1e12;
+  for (let k = 0; k < 300; k++) { const b = (lo + hi) / 2, cz = (cS / 2) * (-1 + Math.sqrt(1 + (4 * b * L) / cS)); if ((cz * cz) / 2 + (2 * cz * cz * cz) / (3 * cS) > b * L * c0) hi = b; else lo = b; }
+  return { cAt, K, ilim: ((lo + hi) / 2) * 2 * Dp * F };
+}
+
+test('a concentrated binary electrolyte\'s steady polarization (t⁰₊ = 0.3): its profile and limiting current against the closed form, second order; past the limit no steady state', () => {
+  // (the cell above at a held current I into its right electrode (Li⁺ running left), steady: the
+  // closed form above, c measured from the depleting (left) end; 1 mol/L in 10 mol/L of solvent, the
+  // limiting current 9% above the dilute 4FĐ₊Sc₀/L. At 0.5 and 0.95 of it on 20 and 80 cells: the
+  // profile's error 4.0e-4 then 2.5e-5 of c₀, and 1.3e-2 then 1.1e-3 near the limit. At 1.05 of it,
+  // on 320 cells, no steady state (on 40 a state survives with its end box at 1.8e-5 c₀: the grid's
+  // own limit, converging to this one)
+  const c0 = 1000, L = 1e-4, { cAt, K, ilim } = polarization(c0, L);
+  assert.ok(Math.abs(ilim / ((4 * F * Dp * c0) / L) - 1.1298) < 1e-3, `i_lim ${ilim}`);
+  for (const [frac, tol] of [[0.5, 4e-5], [0.95, 2e-3]]) {
+    const i = frac * ilim, beta = i / F / (2 * Dp), k = K(beta);
+    const errs = [20, 80].map((cells) => {
+      const e = solved(electrolyte({ c0, L, right: { I: i, ...li(c0) }, grid: { hmin: L / cells, hmax: L / cells } })).sol.electrolytes[0];
+      return Math.max(...e.x.map((x, g) => Math.abs(e.c[g] - cAt(k, beta, L - x)) / c0));
+    });
+    assert.ok(errs[1] < tol && errs[0] / errs[1] > 8, `${frac} of the limit: ${errs}`);
+  }
+  const over = compile(electrolyte({ c0, L, right: { I: 1.05 * ilim, ...li(c0) }, grid: { hmin: L / 320, hmax: L / 320 } }));
+  assert.equal(solve(over, null).ok, false, 'past the limiting current');
+});
+
+test('a concentration cell with transference: its EMF (2RT/F)·∫t⁰₋ d ln a± between lithium electrodes, second order; mixed in, Đ₊₋ changes nothing', () => {
+  // (Li⁺ X⁻ baths at c₁ (left) and c₂ (right), each held by an electrode reversible to Li⁺, the right
+  // at I = 0, the solvent still: zero current, so the drift balancing diffusion is set by t⁰ alone,
+  // V_R − V_L = (2RT/F)∫t⁰₋ d ln a±, ideal (a± = c) and t⁰₋ constant: 2t⁰₋(RT/F)·ln(c₂/c₁). (The
+  // brief's sign is the other way round, left less right.) Discretised it converges at second order)
+  const c1 = 100, c2 = 1000, L = 1e-4, want = 2 * (Dm / (Dp + Dm)) * VT * Math.log(c2 / c1);
+  const emf = (cells, D) => {
+    const def = electrolyte({ c0: Math.sqrt(c1 * c2), L, left: { V: 0, ...bath(c1) }, right: { I: 0, ...bath(c2) }, grid: { hmin: L / cells, hmax: L / cells } });
+    if (D) def.materials.el.maxwellStefan.D['Li+|X-'] = D;
+    return solved(def).sol.terminals.right.V;
+  };
+  const err = [], moved = [];
+  for (const cells of [16, 64, 256]) {
+    const e = emf(cells);
+    err.push(Math.abs(e / want - 1));
+    moved.push(Math.abs(emf(cells, 1e-12) / e - 1));
+  }
+  assert.ok(err[2] < 1e-5 && err[0] / err[1] > 12 && err[1] / err[2] > 12, `second order toward ${want} V: ${err}`);
+  // (the ions' mutual friction Đ₊₋, 100× stronger: in the continuum it carries nothing at zero current
+  // (N₊ = N₋, x₊ = x₋); discretised the two ions' fitted means differ, so it moves the EMF by what the
+  // grid makes of that, 2.3e-2, 1.7e-3, 1.1e-4: vanishing at second order)
+  assert.ok(moved[2] < 2e-4 && moved[0] / moved[1] > 12 && moved[1] / moved[2] > 12, `Đ₊₋'s change, the grid's: ${moved}`);
+});
+
+test('the mass frame, in the law: L symmetric and positive semidefinite, Σ M_i·N_i = 0 for every drive; as a device, refused by name', () => {
+  // (stefan.js's transportMatrix at a composition: L = C·Q·M⁺·Qᵀ·C with a = C·M (molar masses), so
+  // Mᵀ·L = 0 (no drive moves mass), L = Lᵀ, and its eigenvalues ≥ 0; at random compositions spanning
+  // three decades, a ternary and a binary. A device in the mass frame is refused: each box's mass is
+  // then conserved, a per-node combination the steady solve can't yet find)
+  let seed = 7;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (const [m, Mw, D] of [[3, [0.007, 0.145, 0.088], [0, 3e-10, 7e-10, 3e-10, 0, 1e-10, 7e-10, 1e-10, 0]], [2, [0.002, 0.044], [0, 1e-5, 1e-5, 0]]]) {
+    for (let k = 0; k < 20; k++) {
+      const c = Array.from({ length: m }, () => 10 ** (3 * rand()));
+      const Lm = transportMatrix([1, m, 0, 1, -1, ...Mw, ...Array(m).fill(1000), ...D], c);
+      const size = Math.max(...Lm.flatMap((row) => Array.from(row, Math.abs)));
+      for (let i = 0; i < m; i++) {
+        assert.ok(Math.abs(Mw.reduce((q, w, a) => q + w * Lm[a][i], 0)) < 1e-12 * size * Math.max(...Mw), `Mᵀ·L column ${i}`);
+        for (let j = 0; j < m; j++) assert.ok(Math.abs(Lm[i][j] - Lm[j][i]) < 1e-12 * size, `symmetric ${i}, ${j}`);
+      }
+      // positive semidefinite: every 1×1 and 2×2 principal minor ≥ 0, and (ternary) the determinant ≈ 0 (rank m − 1)
+      for (let i = 0; i < m; i++) { assert.ok(Lm[i][i] > 0); for (let j = i + 1; j < m; j++) assert.ok(Lm[i][i] * Lm[j][j] - Lm[i][j] * Lm[j][i] > -1e-12 * size * size); }
+    }
+  }
+  const d = gas(['A', 'B'], { 'A|B': 1e-5 }, { frame: { frame: 'mass', M: { A: 0.03, B: 0.03 } }, c0: { A: 20, B: 20 }, ends: { A: [32, 4] } });
+  assert.throws(() => compile(d), (e) => e instanceof SliceError && /the mass frame is planned/.test(e.message));
+});
+
+test('Maxwell–Stefan through the probes (Onsager symmetry and semidefiniteness per group, at random states and at rest) and every driver; mirrored and reordered, the same; the mesh instrument', () => {
+  const def = electrolyte({ right: { V: 0.01, ...li(1000) } }), m = compile(def);
+  none(P.derivatives(m), 'derivatives');
+  none(P.electricalGauge(m), 'electrical gauge');
+  none(P.chemicalGauge(def, [0.3, -0.3, 0.2]), 'chemical gauge');
+  const kinds = P.byKind(m, { samples: 4 });
+  for (const [kind, v] of Object.entries(kinds)) none(v.violations, kind);
+  assert.ok(kinds.dissipative.channels > 0, 'the groups checked');
+  const { s, sol } = solved(def);
+  const st = stability(m, s.state, { modes: 2 });
+  assert.ok(st.verdict === 'stable' || st.verdict === 'undecided', `${st.verdict}: ${st.reason}`);
+  assert.ok(st.modes[0].lambda.re < 0, 'its leading mode decays');
+  const z = impedance(m, s.state, { terminals: ['right'], omegas: [1e-3, 1, 1e3] });
+  assert.ok(z.ok, z.reason);
+  const a = advance(m, s.state, { V: { right: 0.02 } }, { t1: 10 });
+  assert.ok(a.ok, a.reason);
+  const b = branch(m, s.state, { terminal: 'right', to: 0.05 });
+  assert.ok(b.ok, b.reason);
+  // the harness: the polarization cell and the concentration cell, each held at a voltage
+  for (const d of [def, electrolyte({ c0: 300, left: { V: 0, ...bath(100) }, right: { V: 0.01, ...bath(1000) } })]) {
+    const mm = compile(d), ss = solve(mm, null);
+    assert.ok(ss.ok, ss.reason);
+    const r = checkConsistency(mm, ss.state, { terminal: 'right' });
+    assert.ok(r.ok && r.checks.every((q) => q.pass !== false), r.checks.map((q) => `${q.name}: ${q.pass} ${q.note ?? ''}`).join('\n'));
+  }
+  // mirrored (the drive at the left, the current reversed) and reordered
+  const I = sol.terminals.right.current;
+  const mir = solved(electrolyte({ left: { V: 0.01, ...li(1000) }, right: { V: 0, ...li(1000) } }));
+  assert.ok(Math.abs(mir.sol.terminals.left.current / I - 1) < 1e-9, `mirrored: ${mir.sol.terminals.left.current} vs ${I}`);
+  const rev = solved(electrolyte({ right: { V: 0.01, ...li(1000) }, order: 'reversed' }));
+  assert.ok(Math.abs(rev.sol.terminals.right.current / I - 1) < 1e-12, 'reordered');
+  // the mesh instrument: the current at hmin × 10 and / 10 (uniform cells, L/10 … L/1000): second order
+  const at = (h) => solved(electrolyte({ right: { V: 0.01, ...li(1000) }, grid: { hmin: h, hmax: h } })).sol.terminals.right.current;
+  const Is = [at(1e-5), at(1e-6), at(1e-7)];
+  assert.ok(Math.abs(Is[2] / Is[1] - 1) < 1e-4 && Math.abs((Is[0] - Is[1]) / (Is[1] - Is[2])) > 50, `the mesh: ${Is}`);
+});
+
+test('maxwellStefan: its spelling, and what is refused by name', () => {
+  const refuses = (edit, pattern) => { const d = electrolyte(); edit(d); assert.throws(() => compile(d), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`); };
+  const ms = (d) => d.materials.el.maxwellStefan;
+  refuses((d) => { d.materials.el.species['Li+'].D = 1e-9; }, /takes Maxwell–Stefan's Đ .* in place of each species' D/);
+  refuses((d) => { delete ms(d).D['Li+|X-']; }, /no Đ for 'Li\+\|X-'/);
+  refuses((d) => { ms(d).D['S|Li+'] = 1e-9; }, /the pair is given twice/);
+  refuses((d) => { ms(d).frame = 'lab'; }, /frame must be 'solvent'/);
+  refuses((d) => { ms(d).solvent = 'Li+'; }, /carries charge; the solvent is neutral/);
+  refuses((d) => { ms(d).frame = 'mass'; delete ms(d).solvent; }, /the mass frame is planned/);
+  refuses((d) => { d.materials.el.statistics = [{ type: 'debye-huckel', species: ['Li+', 'X-'], a: 3e-10, epsr: 78.5 }]; }, /under a statistics model is planned/);
+  refuses((d) => { d.regions[0].velocity = 1e-6; }, /under Maxwell–Stefan, is planned/);
+});

@@ -29,7 +29,8 @@
 // only at an end, where a contact connects nothing), a region's flow (velocity, m/s toward +x, planar
 // only) and eddy mixing (mixing, D_mix), under ideal statistics; and light (lightOf, below). A region's
 // c0 per species is a number, a table { x, values } or a function of x (each node's seed its value
-// there).
+// there). A material may take Maxwell–Stefan transport (maxwellStefanOf, below; its species then
+// without D), in the solvent's frame, under ideal statistics.
 //
 // Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
 import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
@@ -789,7 +790,7 @@ export function normalize(def) {
       materials.push({ name, epsr: 0, present, D, mu0, cRef, conductor: { species: i, sigma: positive(mat.conductor.conductivity, `${path}.conductor.conductivity (S/m)`) }, ...(inserted && { inserted, phiFree: true }) });
       continue;
     }
-    fields(mat, path, ['epsr', 'species', 'T', 'mu0T', 'statistics'], ['conductor']);
+    fields(mat, path, ['epsr', 'species', 'T', 'mu0T', 'statistics', 'maxwellStefan'], ['conductor']);
     // (the temperatures its data and its μ° are for: 1.x only warns where they differ from the
     // device's, which the slice doesn't, but a bad value is refused as there)
     if (mat.T !== undefined) positive(mat.T, `${path}.T (the temperature its data are for, K)`);
@@ -804,7 +805,9 @@ export function normalize(def) {
       fields(p, spath, ['D', 'mu0', 'cRef']);
       const i = speciesIndex.get(sname);
       present[i] = 1;
-      D[i] = nonNegative(p.D, `${spath}.D`);
+      // (under Maxwell–Stefan its Đ_ij replace D: maxwellStefanOf)
+      need(mat.maxwellStefan === undefined || p.D === undefined, `${spath}.D: '${name}' takes Maxwell–Stefan's Đ (maxwellStefan.D, per pair) in place of each species' D`);
+      D[i] = mat.maxwellStefan === undefined ? nonNegative(p.D, `${spath}.D`) : NaN;
       mu0[i] = finite(p.mu0, `${spath}.mu0`);
       const c = p.cRef ?? species[i].cRef;
       need(c !== undefined, `${spath}.cRef: no reference concentration (give it here or on the species)`);
@@ -813,7 +816,10 @@ export function normalize(def) {
     materialIndex.set(name, materials.length);
     // (strictly neutral and holding no charged species: no φ to solve for, φ-free, as a host is)
     const phiFree = epsr === 0 && species.every((sp, i) => !present[i] || sp.z === 0);
-    materials.push({ name, epsr, present, D, mu0, cRef, ...(phiFree && { phiFree }), ...statisticsOf(mat.statistics, `${path}.statistics`, { present, cRef, epsr, species, speciesIndex, RT, name }) });
+    const stats = statisticsOf(mat.statistics, `${path}.statistics`, { present, cRef, epsr, species, speciesIndex, RT, name });
+    const ms = mat.maxwellStefan === undefined ? null : maxwellStefanOf(mat.maxwellStefan, `${path}.maxwellStefan`, { present, species, speciesIndex, D });
+    need(!ms || !stats.models.length, `${path}: Maxwell–Stefan under a statistics model is planned (built under ideal statistics)`);
+    materials.push({ name, epsr, present, D, mu0, cRef, ...(phiFree && { phiFree }), ...stats, ...(ms && { ms }) });
   }
 
   // (a port's terminal species may live only in its outside phase: an electrode's carrier)
@@ -883,6 +889,7 @@ export function normalize(def) {
     const velocity = reg.velocity === undefined ? 0 : finite(reg.velocity, `${path}.velocity (m/s, toward +x)`);
     const mixing = reg.mixing === undefined ? 0 : nonNegative(reg.mixing, `${path}.mixing (D_mix, m²/s)`);
     need((velocity === 0 && mixing === 0) || !(mat.models?.length), `${path}: a flow or eddy mixing in '${mat.name}', under a statistics model, is planned (under ideal statistics they are built)`);
+    need((velocity === 0 && mixing === 0 && reg.grade === undefined) || !mat.ms, `${path}: a flow, eddy mixing or a grade in '${mat.name}', under Maxwell–Stefan, is planned`);
     need(velocity === 0 || geometry.type === 'planar', `${path}.velocity: flow is for a planar device (a uniform velocity through a varying cross-section wouldn't conserve the liquid)`);
     return {
       name: reg.name ?? `region ${r}`, material: m, length, fixedCharge, fixedProfile, c0, c0Profile, grade, gradeEpsr, velocity, mixing,
@@ -1219,6 +1226,54 @@ function lightOf(def, species, speciesIndex, materials, materialIndex, grid) {
     }
     return { name, material: m, makes, from, to, toward, kind, flux, alpha, rate, path };
   });
+}
+
+// A material's Maxwell–Stefan transport (src2/stefan.js): { frame: 'solvent' | 'mass', solvent (its
+// frame's species), D: { 'A|B': Đ (m²/s) } for every pair of the material's species (either order),
+// M: { species: kg/mol } (the mass frame's molar masses, every species) }. Every species present takes
+// part. Each one's D (in place of its own, refused beside this) is its Đ with the solvent, or, in the
+// mass frame, with the species it moves against least, for what reads a species' mobility: the
+// solvent in its own frame doesn't move (D 0).
+function maxwellStefanOf(raw, path, { present, species, speciesIndex, D }) {
+  need(isObject(raw), `${path} must be { frame, solvent, D, M }`);
+  fields(raw, path, ['frame', 'solvent', 'D', 'M']);
+  const list = species.map((_, i) => i).filter((i) => present[i]);
+  need(list.length >= 2, `${path}: a mixture of at least two species`);
+  const frame = raw.frame === undefined ? 'solvent' : raw.frame;
+  need(frame === 'solvent' || frame === 'mass', `${path}.frame must be 'solvent' (it stands still) or 'mass' (the mass-averaged velocity is 0)`);
+  let solvent = -1;
+  if (frame === 'solvent') {
+    need(speciesIndex.has(raw.solvent) && present[speciesIndex.get(raw.solvent)], `${path}.solvent: the solvent's frame names one of the mixture's species (${list.map((i) => species[i].name).join(', ')}), got ${shown(raw.solvent)}`);
+    solvent = speciesIndex.get(raw.solvent);
+    need(species[solvent].z === 0, `${path}.solvent: '${raw.solvent}' carries charge; the solvent is neutral`);
+  } else {
+    need(raw.solvent === undefined, `${path}.solvent: the mass frame has none (give frame: 'solvent' to fix one)`);
+    // (each box's mass Σ M_i·n_i is then conserved, every rate keeping it: a combination per node with
+    // non-integer weights, which facts.js's conserved combinations can't find, so a steady state's
+    // Jacobian is singular there, Newton failing at 200 iterations; stefan.js's law has the frame)
+    need(false, `${path}.frame: the mass frame is planned (its law is built: each box's mass is then conserved, a combination the steady solve can't yet find); use frame: 'solvent'`);
+  }
+  need(isObject(raw.D), `${path}.D must map each pair 'A|B' to its Đ (m²/s)`);
+  const m = list.length, at = new Map(list.map((i, k) => [i, k])), Dm = new Float64Array(m * m);
+  for (const [key, v] of Object.entries(raw.D)) {
+    const names = key.split('|');
+    need(names.length === 2 && names.every((nm) => speciesIndex.has(nm) && at.has(speciesIndex.get(nm))) && names[0] !== names[1], `${path}.D.${key}: a pair of the mixture's species, 'A|B'`);
+    const a = at.get(speciesIndex.get(names[0])), b = at.get(speciesIndex.get(names[1]));
+    need(Dm[a * m + b] === 0, `${path}.D.${key}: the pair is given twice`);
+    Dm[a * m + b] = Dm[b * m + a] = positive(v, `${path}.D.${key} (m²/s)`);
+  }
+  for (let a = 0; a < m; a++) for (let b = a + 1; b < m; b++) need(Dm[a * m + b] > 0, `${path}.D: no Đ for '${species[list[a]].name}|${species[list[b]].name}' (every pair of the mixture's species)`);
+  const w = new Float64Array(m);
+  if (frame === 'mass') {
+    need(isObject(raw.M), `${path}.M: the mass frame needs each species' molar mass (kg/mol)`);
+    for (const [k, i] of list.entries()) w[k] = positive(raw.M[species[i].name], `${path}.M.${species[i].name} (kg/mol)`);
+    for (const nm of Object.keys(raw.M)) need(speciesIndex.has(nm) && at.has(speciesIndex.get(nm)), `${path}.M.${nm}: not one of the mixture's species`);
+  } else need(raw.M === undefined, `${path}.M: only the mass frame takes molar masses`);
+  list.forEach((i, k) => {
+    if (i === solvent) { D[i] = 0; return; }
+    D[i] = solvent >= 0 ? Dm[k * m + at.get(solvent)] : Math.max(...list.filter((j) => j !== i).map((j) => Dm[k * m + at.get(j)]));
+  });
+  return { frame, solvent, list, D: Dm, w };
 }
 
 // The device's cross-section A(x), 1.26's spelling: planar (the default, A = 1 m², so currents read
