@@ -68,53 +68,115 @@ export const EVALUATED = ['Fhi', 'Flo', 'Fall', 'Sall', 'scaleAll', 'Q', 'rowJ',
 export const assemblyWork = { evaluations: 0, laws: 0 };
 export const resetAssemblyWork = () => { assemblyWork.evaluations = 0; assemblyWork.laws = 0; };
 
+// The assembly's loops run over flat arrays compiled once per layout (kernelOf): every lawful
+// channel's and store's inputs (their drive and slot terms), each channel's ends, each store's rows,
+// and the J and Jr stencils' scatters. The arithmetic is the records' own, term for term and in the
+// same order (addTerm's, inlined as term below), so an evaluation is the same to the bit; what goes
+// is the walk through objects. An input's constant is read from its record at each evaluation
+// (steady's charge homotopy scales it in place).
+const kernels = new WeakMap();
+function kernelOf(L) {
+  let K = kernels.get(L);
+  if (K) return K;
+  const lawful = L.channels.filter((c) => c.law), records = [...lawful, ...L.stores];
+  const inputs = records.flatMap((r) => r.inputs);
+  const starts = (lists) => { const out = new Int32Array(lists.length + 1); lists.forEach((l, k) => { out[k + 1] = out[k] + l.length; }); return out; };
+  const flat = (lists, f, Type) => Type.from(lists.flat(), f);
+  const drives = inputs.map((x) => x.drive), slots = inputs.map((x) => Array.from(x.form.slots, (s, j) => [s, x.form.weights[j]]));
+  const ends = L.channels.map((c) => c.ends);
+  const scatterOf = (list) => list.map((st) => Array.from(st.scatter.slots, (r, k) => [r, Math.abs(st.scatter.weights[k])]));
+  const J = scatterOf(L.stencils.J), Jr = scatterOf(L.stencils.Jr);
+  K = {
+    records: records.length, law: records.map((r) => r.law), params: records.map((r) => r.params),
+    store: Uint8Array.from(records, (_, k) => Number(k >= lawful.length)), index: Int32Array.from(records, (r) => r.index),
+    offset: Int32Array.from(records, (r) => r.offset), inStart: starts(records.map((r) => r.inputs)), input: inputs,
+    dStart: starts(drives), dT: flat(drives, ([t]) => t, Int32Array), dW: flat(drives, ([, w]) => w, Float64Array),
+    sStart: starts(slots), sS: flat(slots, ([q]) => q, Int32Array), sW: flat(slots, ([, w]) => w, Float64Array),
+    channels: L.channels.length, cSlot: Int32Array.from(L.channels, (c) => c.slot), cIndex: Int32Array.from(L.channels, (c) => c.index),
+    cLaw: Uint8Array.from(L.channels, (c) => Number(!!c.law)), eStart: starts(ends), eRow: flat(ends, (e) => e.row, Int32Array), eW: flat(ends, (e) => -e.nu, Float64Array),
+    stores: L.stores.length, stIndex: Int32Array.from(L.stores, (st) => st.index), stRow: Int32Array.from(L.stores, (st) => st.row),
+    stGauss: Int32Array.from(L.stores, (st) => st.gauss), stCharge: Float64Array.from(L.stores, (st) => st.charge), stTerminal: Int32Array.from(L.stores, (st) => st.terminal),
+    jStart: starts(J), jRow: flat(J, ([r]) => r, Int32Array), jW: flat(J, ([, w]) => w, Float64Array),
+    jrStart: starts(Jr), jrRow: flat(Jr, ([r]) => r, Int32Array), jrW: flat(Jr, ([, w]) => w, Float64Array),
+  };
+  kernels.set(L, K);
+  return K;
+}
+
+// The running two-word sum H + E of an input or a row, and addTerm (kernels/sum.js) on it, the same
+// operations in the same order: E collects the roundings of each product and partial sum.
+let H = 0, E = 0;
+const SPLIT = 134217729;
+function term(nu, x, xLo) {
+  const hi = H, p = nu * x, s = hi + p;
+  H = s;
+  if (s - s !== 0) return;
+  let e = Math.abs(hi) >= Math.abs(p) ? hi - s + p : p - s + hi;
+  if (nu !== 1 && nu !== -1) {
+    const cx = SPLIT * x, xh = cx - (cx - x), xl = x - xh;
+    const cn = SPLIT * nu, nh = cn - (cn - nu), nl = nu - nh;
+    e += nh * xh - p + nh * xl + nl * xh + nl * xl;
+  }
+  E += e + nu * xLo;
+}
+
 // The physical inputs and the constitutive evaluations alone (no scatter): rates and amounts.
 export function evaluateLaws(model, u, uLo, Vhat, ws) {
   assemblyWork.laws++;
-  const { channels, stores } = model.layout, { acc, slopes, slope, rate, amount } = ws;
-  for (const c of channels) {
-    if (!c.law) continue;
-    const m = c.inputs.length, x = ws.xs[m];
-    for (let k = 0; k < m; k++) x[k] = affine(c.inputs[k], u, uLo, Vhat, acc);
-    rate[c.index] = c.law.value(c.params, x, slope);
-    for (let k = 0; k < m; k++) slopes[c.offset + k] = slope[k];
-  }
-  for (const st of stores) {
-    const m = st.inputs.length, x = ws.xs[m];
-    for (let k = 0; k < m; k++) x[k] = affine(st.inputs[k], u, uLo, Vhat, acc);
-    amount[st.index] = st.law.value(st.params, x, slope);
-    for (let k = 0; k < m; k++) slopes[st.offset + k] = slope[k];
+  const K = kernelOf(model.layout), { slopes, slope, rate, amount, xs } = ws;
+  const { law, params, store, index, offset, inStart, input, dStart, dT, dW, sStart, sS, sW } = K;
+  for (let r = 0; r < K.records; r++) {
+    const i0 = inStart[r], m = inStart[r + 1] - i0, x = xs[m];
+    for (let k = 0; k < m; k++) {
+      const i = i0 + k;
+      H = input[i].constant; E = 0;
+      for (let d = dStart[i]; d < dStart[i + 1]; d++) term(dW[d], Vhat[dT[d]], 0);
+      for (let j = sStart[i]; j < sStart[i + 1]; j++) { const q = sS[j]; term(sW[j], u[q], uLo ? uLo[q] : 0); }
+      x[k] = H + E;
+    }
+    const v = law[r].value(params[r], x, slope);
+    if (store[r]) amount[index[r]] = v; else rate[index[r]] = v;
+    const o = offset[r];
+    for (let k = 0; k < m; k++) slopes[o + k] = slope[k];
   }
 }
 
 // Accumulate one physical contribution, including a slot's low word when available.
 function scatter(ws, r, w, v, lo = 0) {
-  const { two, Fhi, Flo, scaleAll } = ws;
-  two[0] = Fhi[r]; two[1] = Flo[r];
-  addTerm(two, w, v, lo);
-  Fhi[r] = two[0]; Flo[r] = two[1];
+  const { Fhi, Flo, scaleAll } = ws;
+  H = Fhi[r]; E = Flo[r];
+  term(w, v, lo);
+  Fhi[r] = H; Flo[r] = E;
   scaleAll[r] += Math.abs(w * v);
 }
 
 export function evaluate(model, u, uLo, Vhat, ws) {
-  const L = model.layout, { channels, stores, holds, ties, chargeBox, chargeReadbacks, stencils } = L;
+  const L = model.layout, { holds, ties, chargeBox, chargeReadbacks, stencils } = L;
   const { Fhi, Flo, Fall, Sall, scaleAll, rate, amount, Q } = ws;
   assemblyWork.evaluations++;
   evaluateLaws(model, u, uLo, Vhat, ws);
   Fhi.fill(0); Flo.fill(0); Sall.fill(0); scaleAll.fill(0); Q.fill(0);
-  for (const c of channels) {
-    const r = c.slot >= 0 ? u[c.slot] : rate[c.index];
-    for (const e of c.ends) scatter(ws, e.row, -e.nu, r, c.slot >= 0 && uLo ? uLo[c.slot] : 0);
-    if (c.slot >= 0 && c.law) {
-      scatter(ws, c.slot, 1, u[c.slot], uLo ? uLo[c.slot] : 0);
-      scatter(ws, c.slot, -1, rate[c.index]);
+  const K = kernelOf(L), { cSlot, cIndex, cLaw, eStart, eRow, eW } = K;
+  for (let c = 0; c < K.channels; c++) {
+    const slot = cSlot[c], r = slot >= 0 ? u[slot] : rate[cIndex[c]], lo = slot >= 0 && uLo ? uLo[slot] : 0;
+    for (let e = eStart[c]; e < eStart[c + 1]; e++) {
+      const row = eRow[e], w = eW[e];
+      H = Fhi[row]; E = Flo[row];
+      term(w, r, lo);
+      Fhi[row] = H; Flo[row] = E;
+      scaleAll[row] += Math.abs(w * r);
+    }
+    if (slot >= 0 && cLaw[c]) {
+      scatter(ws, slot, 1, u[slot], uLo ? uLo[slot] : 0);
+      scatter(ws, slot, -1, rate[cIndex[c]]);
     }
   }
-  for (const st of stores) {
-    const a = amount[st.index];
-    if (st.row >= 0) Sall[st.row] += a;
-    if (st.gauss >= 0 && st.charge !== 0) scatter(ws, st.gauss, -st.charge, a);
-    if (st.terminal >= 0) Q[st.terminal] += st.charge * a;
+  const { stIndex, stRow, stGauss, stCharge, stTerminal } = K;
+  for (let k = 0; k < K.stores; k++) {
+    const a = amount[stIndex[k]], row = stRow[k], gauss = stGauss[k], charge = stCharge[k];
+    if (row >= 0) Sall[row] += a;
+    if (gauss >= 0 && charge !== 0) scatter(ws, gauss, -charge, a);
+    if (stTerminal[k] >= 0) Q[stTerminal[k]] += charge * a;
   }
   for (const t of ties) {
     scatter(ws, t.slot, 1, affine(t.input, u, uLo, Vhat, ws.acc));
@@ -156,21 +218,22 @@ export function evaluate(model, u, uLo, Vhat, ws) {
   }
 
   // the operator's coefficients, and each row's sensitivity
-  const { srcJ, multJ, srcM, J, normJ } = stencils, slopes = ws.slopes, coefJ = ws.coefJ, rowJ = ws.rowJ;
+  const { srcJ, multJ, srcM, normJ } = stencils, slopes = ws.slopes, coefJ = ws.coefJ, rowJ = ws.rowJ;
   rowJ.fill(0);
+  const { jStart, jRow, jW, jrStart, jrRow, jrW } = K;
   for (let j = 0; j < coefJ.length; j++) {
     const c = coefJ[j] = srcJ[j] >= 0 ? multJ[j] * slopes[srcJ[j]] : multJ[j];
-    const sc = J[j].scatter, size = Math.abs(c) * normJ[j];
-    for (let k = 0; k < sc.slots.length; k++) rowJ[sc.slots[k]] += Math.abs(sc.weights[k]) * size;
+    const size = Math.abs(c) * normJ[j];
+    for (let k = jStart[j]; k < jStart[j + 1]; k++) rowJ[jRow[k]] += jW[k] * size;
   }
   const { multM, multMV } = stencils;
   for (let j = 0; j < ws.coefM.length; j++) ws.coefM[j] = srcM[j] >= 0 ? multM[j] * slopes[srcM[j]] : multM[j];
-  const { srcJr, multJr, srcMr, srcMq, multMq, Jr, normJr } = stencils, rowJr = ws.rowJr;
+  const { srcJr, multJr, srcMr, srcMq, multMq, normJr } = stencils, rowJr = ws.rowJr;
   rowJr.fill(0);
   for (let j = 0; j < ws.coefJr.length; j++) {
     const c = ws.coefJr[j] = srcJr[j] >= 0 ? multJr[j] * slopes[srcJr[j]] : multJr[j];
-    const sc = Jr[j].scatter, size = Math.abs(c) * normJr[j];
-    for (let k = 0; k < sc.slots.length; k++) rowJr[sc.slots[k]] += Math.abs(sc.weights[k]) * size;
+    const size = Math.abs(c) * normJr[j];
+    for (let k = jrStart[j]; k < jrStart[j + 1]; k++) rowJr[jrRow[k]] += jrW[k] * size;
   }
   for (let j = 0; j < ws.coefMr.length; j++) ws.coefMr[j] = slopes[srcMr[j]];
   for (let j = 0; j < ws.coefMq.length; j++) ws.coefMq[j] = srcMq[j] >= 0 ? multMq[j] * slopes[srcMq[j]] : multMq[j];
