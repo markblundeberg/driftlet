@@ -672,7 +672,12 @@ one when this list is worth it.
   an ideal solution, ideal statistics being src2's only ones: its fold (−108.12 A/m² on that grid;
   −87.33 A/m² at −1.1322 V in the continuum, by a collocation solve sharing no code or grid, which
   src2 reaches as hmin, hmax and the ratio refine together, while hmin alone stalls near −87.8, the
-  coarse ratio's own limit; src2 and 1.26 alike grid by grid) is this model's, not water's.
+  coarse ratio's own limit; src2 and 1.26 alike grid by grid) is this model's, not water's. The fold
+  is Fe²⁺'s transport across the anode's diffuse layer, which depletes it by e^{−2fφ2}: with the layer
+  an equilibrium isotherm (ε = 0 water, `diffuse`) the cell has no fold to −2.5 V, and with every D
+  ×1000 the resolved cell has none at −1.13 V either (test2/electrode-diffuse.test.js). So an
+  analytic layer can't stand in for the resolved one here: its model error, no transport across
+  the layer, is ~0.04·N·λ_D·e^{zfφ2}/(D·c) of the current.
 - **src2 steady: a slow mode behind a barrier inside one stretch passes.** The slow-process
   identity (`slowGroups`) judges classes per stretch, and a stretch runs through any barrier. Two
   films with a middle layer where B and C sit at μ° + 60 RT, A held at both contacts, A ⇌ B and

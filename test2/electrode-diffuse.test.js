@@ -176,3 +176,39 @@ test('Frumkin\'s correction: Butler–Volmer at the outer plane, against an inde
     near(solution(mr, sr.state).terminals.left.current, I, 2e-3, `${V} V: the resolved cell's current`);
   }
 });
+
+// 1.x's Fe³⁺/Fe²⁺ thin-layer cell (electrode-fixtures.js feSpec) with its water strictly neutral and
+// an analytic layer (ε = 78.3) on each face's plane
+import { feSpec } from './electrode-fixtures.js';
+function feAnalytic(V, grid = { hmin: 1e-8, hmax: 1e-7, ratio: 1.1 }, Dscale = 1) {
+  const d = feSpec({ V });
+  d.materials.water = { ...d.materials.water, epsr: 0, species: Object.fromEntries(Object.entries(d.materials.water.species).map(([n, sp]) => [n, { ...sp, D: sp.D * Dscale }])) };
+  d.interfaces = d.interfaces.map((x) => ({ ...x, diffuse: { epsr: EPSR } }));
+  d.grid = grid;
+  return d;
+}
+const sweep = (m, Vs) => { let state = null; return Vs.map((V) => { const r = solve(m, state, { V: { right: V } }); assert.ok(r.ok, `${V} V: ${r.reason}`); state = r.state; return solution(m, state).terminals.right.current; }); };
+
+test('the Fe³⁺/Fe²⁺ fold two ways: the analytic layer agrees at low current and has no fold; the fold is Fe²⁺\'s transport across the anode\'s layer, which an isotherm leaves out', () => {
+  // The resolved series converges to the continuum's fold, −87.326 A/m² at −1.13216 V (the electrode
+  // review's collocation solve; electrode.test.js's refinement), where I(−0.5 V) = −0.5534909 and
+  // I(−1.0 V) = −66.50655 A/m². The analytic layer is in equilibrium with its edge node, so it carries
+  // no transport across itself: its model error is the Δμ a flux N needs there, for Fe²⁺ at the anode
+  // ~N·λ_D·e^{2fφ2}/(D·c) in RT (Fe²⁺ depleted e^{−2fφ2} at the plane): 0.011 at −0.5 V, 10 at −1.0 V
+  // (x/transport.mjs). Measured, the currents part by ~0.04 of it (0.5% at −0.7 V, 9% at −0.9 V).
+  const grid = (s) => ({ hmin: 1e-8 / s, hmax: 1e-7 / s, ratio: 1 + 0.1 / s });
+  const coarse = sweep(compile(feAnalytic(-0.5, grid(1))), [-0.5, -1.0]), finer = sweep(compile(feAnalytic(-0.5, grid(2))), [-0.5, -1.0]);
+  coarse.forEach((I, k) => near(I, finer[k], 1e-5, `the analytic cell at ${[-0.5, -1.0][k]} V: its cells halved (the bulk resolved, no layer to resolve)`));
+  near(coarse[0], -0.5534909, 1e-3, '−0.5 V: the continuum\'s, within the transport error (~4e-4) and the layer\'s thickness');
+  const over = coarse[1] / -66.50655 - 1;
+  assert.ok(over > 0.2 && over < 0.4, `−1.0 V: the analytic cell overshoots the continuum by ${over}, the layer's transport left out`);
+  // no fold: |I| rises to −2.5 V (the resolved cell turns at −1.132 V and falls to 23.5 A/m² there)
+  const I = sweep(compile(feAnalytic(-0.9)), [-0.9, -1.0, -1.13, -1.3, -1.6, -2.0, -2.5]);
+  for (let k = 1; k < I.length; k++) assert.ok(I[k] < I[k - 1], `no fold: ${I.join(', ')}`);
+  // the layer's transport made fast (every D ×1000): the resolved cell and the isotherm agree at the
+  // old fold's voltage, where at the true D they part by 89%
+  const d = feSpec({ V: -1.13 }); d.grid = { hmin: d.grid.hmin / 32, hmax: d.grid.hmax / 4, ratio: 1.025 };
+  for (const sp of Object.values(d.materials.water.species)) sp.D *= 1000;
+  const [Ia] = sweep(compile(feAnalytic(-1.13, grid(1), 1000)), [-1.13]), [Ir] = sweep(compile(d), [-1.13]);
+  near(Ia, Ir, 2e-3, 'D ×1000, −1.13 V: analytic against resolved');
+});
