@@ -169,6 +169,29 @@ test('the porous electrode through the probes and every driver; stable at rest; 
   for (const [label, d] of [['mirrored', mir], ['reordered', rev]]) Zport(d, om).Z.forEach((z, k) => assert.ok(rel(z, base[k]) < 1e-10, `${label} at ${om[k]}: ${z} vs ${base[k]}`));
 });
 
+test('a blocking port at a held current: at I = 0 it solves (a cold start uncharged, V at its zeroCharge; a charged state keeps its charge, I·t), at I ≠ 0 no steady state, by name', () => {
+  // (the ports review's finding 3: "operator: invalid or duplicate law row". The port's voltage is
+  // global, a border row, and the law conserving its plates' charge takes that row, the current's,
+  // which the held current makes an identity: the operator took a law's row in the interior only)
+  for (const zeroCharge of [0, 0.25]) {
+    const d = pore({ grid: { hmin: 2e-7, hmax: 2e-7 }, zeroCharge }); delete d.ports[0].V; d.ports[0].I = 0;
+    const m = compile(d), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const t = solution(m, s.state).terminals.electrode;
+    assert.ok(Math.abs(t.charge) < 1e-12 && Math.abs(t.V - zeroCharge) < 1e-9, `zeroCharge ${zeroCharge}: uncharged at V ${t.V}, charge ${t.charge}`);
+    // charged by 1 mA/m² for 10 s, then held at I = 0 from there: the charge I·t stays
+    // (fixed steps: adaptive BDF2 on this pore is the advance helper's, the review's finding 4)
+    const a = advance(m, s.state, { I: { electrode: 1e-3 } }, { t1: 10, step: 0.5 });
+    assert.ok(a.ok, a.reason);
+    const warm = solve(m, a.state, { I: { electrode: 0 } });
+    assert.ok(warm.ok, warm.reason);
+    const w = solution(m, warm.state).terminals.electrode;
+    assert.ok(Math.abs(w.charge / 1e-2 - 1) < 1e-9, `kept ${w.charge} C/m² of I·t = 1e-2`);
+    const charging = solve(m, null, { I: { electrode: 1e-3 } });
+    assert.ok(!charging.ok && /no steady state/.test(charging.reason), charging.reason);
+  }
+});
+
 test('ports: their spelling, and what is refused by name', () => {
   const p = (o) => { const d = pore(); d.ports[0] = { ...d.ports[0], ...o }; return d; };
   refuses(p({ region: 'nowhere' }), /ports\[0\]\.region: no region "nowhere"/);
