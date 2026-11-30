@@ -673,11 +673,14 @@ one when this list is worth it.
   −87.33 A/m² at −1.1322 V in the continuum, by a collocation solve sharing no code or grid, which
   src2 reaches as hmin, hmax and the ratio refine together, while hmin alone stalls near −87.8, the
   coarse ratio's own limit; src2 and 1.26 alike grid by grid) is this model's, not water's. The fold
-  is Fe²⁺'s transport across the anode's diffuse layer, which depletes it by e^{−2fφ2}: with the layer
-  an equilibrium isotherm (ε = 0 water, `diffuse`) the cell has no fold to −2.5 V, and with every D
-  ×1000 the resolved cell has none at −1.13 V either (test2/electrode-diffuse.test.js). So an
-  analytic layer can't stand in for the resolved one here: its model error, no transport across
-  the layer, is ~0.04·N·λ_D·e^{zfφ2}/(D·c) of the current.
+  is Fe²⁺'s transport across the anode's diffuse layer, which depletes it by e^{−2fφ2}: with every D
+  ×1000 the resolved cell has none at −1.13 V. With the layer an equilibrium isotherm (ε = 0 water,
+  `diffuse`) and its participants drawn across it (src2/draw.js, 1.x's F7), the analytic cell folds
+  where the continuum does, −87.32598 and −87.32603 A/m² on 66 and 124 nodes (the bulk's grid error),
+  at −1.13216 V to 2e-8 (test2/electrode-diffuse.test.js); without the draw it has no fold to −2.5 V.
+  Its positive control: Frumkin's own fold at low salt near zero charge (2.74985e-5 A/m² at 20.12 mV,
+  the draw's θ 4e-10), where the resolved twin agrees at second order. `solution().electrodes` reads
+  each participant's θ and the draw's feedback on the layer (1e-6 V_T at the Fe fold).
 - **src2 steady: a slow mode behind a barrier inside one stretch passes.** The slow-process
   identity (`slowGroups`) judges classes per stretch, and a stretch runs through any barrier. Two
   films with a middle layer where B and C sit at μ° + 60 RT, A held at both contacts, A ⇌ B and
@@ -762,8 +765,8 @@ one when this list is worth it.
   state below the edge width its layer needs in solve, advance, stability and impedance. Branch's
   points are certified by steady's Newton, not solve, and aren't checked (stability's 'stable' at
   them is: detailed balance now decides only with the storage form convex, src2/storage-inertia.js). Also not yet ported from
-  1.x's layer: its crowded (lattice) form, the draw across it (Frumkin/Levich, F7), and the layer
-  beside a conductor's face.
+  1.x's layer: its crowded (lattice) form (its draw, Frumkin/Levich, and the layer beside a
+  conductor's face are built).
 - **src2 advance: small steps on a strictly neutral device.** A step shorter than about 1 ns on
   the ε = 0 salt cell (2:1 CaCl₂; at stepTol 1e-13 on 1:1 too) is refused, "singular Schur
   complement": as h → 0 the storage terms swamp the fluxes, and φ̂ + λ with η_i + z_iλ moves only
@@ -813,10 +816,10 @@ one when this list is worth it.
   beyond its terminal species, and Marcus–Hush–Chidsey kinetics.
 - **src2 faces: more of the inner plane.** Not built: an adsorbate's charge split over two planes
   (partial charge transfer), several adsorbates on one plane (a shared bare fraction), Frumkin's
-  g ≤ −4 (a two-phase coverage), and an inner plane beside a conductor's face. With that last
-  comes zeroCharge against a reference with specific adsorption: the conversion then needs the
-  face's triple layer solved at zero charge in the named solution, and the pzc's shift with
-  composition is the Esin–Markov integral (built without adsorption: test2/zero-charge.test.js).
+  g ≤ −4 (a two-phase coverage), and an inner plane on a conductor's own side (a metal's
+  surface states). Built: an inner plane on a conductor face's electrolyte side, with zeroCharge
+  against a reference solved at zero charge and the pzc's shift as Esin–Markov's integral
+  (test2/electrode-inner.test.js).
 
 ### The shape: simpler and harder to break
 

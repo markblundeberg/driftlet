@@ -168,8 +168,14 @@ electrons sit at ν_e·μ̄_e = −Σ ν_j μ̄_j, and charge balance cancels φ
 adsorption the layer is flat at zero charge, so the face's V_F − φ_edge there is E + V_F,ref − φ, a
 closed form at compile time (definition.js zeroChargeOf). A shift of references that respects the
 couple moves it as the probe moves a numeric zeroCharge, so the spelling's numbers are
-measurable ones (test2/zero-charge.test.js). With an adsorbate on the face the conversion would
-need the layer solved at zero charge (Esin–Markov): planned with an inner plane beside a conductor.
+measurable ones (test2/zero-charge.test.js). With an adsorbate on the face the layer isn't flat at
+zero charge: the conversion solves the face's triple layer at σ_M = 0 in the named solution (`at`
+then names each of its ions, neutral), q_d(x2) = −q_a, x1 = x2 + q_a/C_i and θ from the isotherm,
+bisected in θ, where its residual rises for an adsorbate of either sign, and the face's number is
+V_F − φ_inner there, the Stern gap's dipole. Its shift with composition is the Esin–Markov integral,
+(∂(V_F − φ_b)/∂s)_σ = −Σ_i (∂Γ_i/∂σ_M)_s·∂μ_i/∂s, Γ_i each ion's whole excess (test2/electrode-inner.test.js:
+−8.36 mV from 10 to 40 mol/m³ of NaCl with Cl⁻ adsorbed, the device, the closed form and the
+excesses' integral within 1e-10 V).
 
 In time, three things are particular to a conductor. A jump moves each conductor that a contact
 holds at a voltage rigidly with that contact, so its ohmic drop and current carry across. Its face's
@@ -253,8 +259,39 @@ and needs one. The metal's surface charge reads that plane's φ̂ and is booked 
 σ_M + q = 0 there and the Stern gap is the plane's drop from the metal. Its Butler–Volmer
 participants read their activities at the plane, c_edge·e^{−z·s}, beside the same affinity. That is
 Frumkin's correction: the outer plane's concentrations, and the drop across the Stern gap alone.
-`solution().electrodes` marks such a face `diffuse: true`, resolution 0. Inner planes (the
-adsorbates below) are refused beside a conductor's face.
+Each participant is drawn across the layer too (`src2/draw.js`, 1.x's F7, Frumkin/Levich): it
+crosses the layer against its resistance K = ∫(c/c(x) − 1)dx (`diffuse.js` layerResistance), in
+series with the reaction. Mass action puts the forward rate on the reactants' plane concentrations
+and the backward one on the products', each drawn by 1 − N·K/(D·c), so the rate is the root of one
+equation in r, which rises strictly where K ≥ 0: the root is unique and has the affinity's sign
+(dissipative). Where the layer gathers a participant, K < 0 (bounded by its width), is a negative
+resistance whose factor can fall through zero. That participant is read undrawn, an error of
+N·|K|/(D·c), the order of the layer's thickness the analytic model leaves out. The draw is exact
+for a trace species. It is what sets Frumkin's dip's current maximum (ferricyanide, 2.3× there
+undrawn) and the Fe³⁺/Fe²⁺ cell's fold.
+`solution().electrodes` marks such a face `diffuse: true`, resolution 0, and lists its `draw`: each
+electrolyte participant's θ = N·K/(D·c) (its plane activity's deficit, 1 − d) and `shift`, the change
+in the layer's drop (V_T) its draw would make if the layer's charge felt it. To first order the flux
+depletes the layer's content by θ·c·J/K, J = ∫(c(x)/c)·K(x)dx (`diffuse.js` layerDraw). For a
+repelled participant J/K goes as e^{−|zs|/2}, so the feedback is small wherever θ is large: 1e-6
+V_T for Fe²⁺ at θ 0.91 at the Fe cell's fold, which agrees with the continuum to 3e-7.
+
+The isotherm is a semi-infinite layer, so `conditions.js` also asks it to have bulk enough. With d
+its region's length (half that when two layers share the region), a layer at a small drop holds
+tanh(d/λ_D) of a semi-infinite one's charge against a midplane and coth(d/λ_D) against a bath, so
+it is off by about 2e^{−2d/λ_D}. The analytic face's capacitance comes out
+(tanh(d/λ_D) − 1)·C_s/(C_s + εκ) off the resolved one's, within 2% of that deviation at λ_D/d from
+0.25 to 0.35 (test2/layer-reach.test.js). `solution().layers` reads that `reach` for every layer, and
+a state past 1e-2 (d < 2.65 λ_D) is refused by name. A held current can thin the bulk as the layers
+take its ions, so this refusal and the mesh condition's both name the edge's ions (the review's
+low-salt cell past its fold: refused at 5124 s, its NaCl down to 0.05 mol/m³ from 1).
+
+A conductor's face takes an inner plane on its electrolyte's side (the adsorbates below, the same
+records, features.js innerSide): its stack is then metal, inner plane, the electrolyte's plane, the
+Stern gap C (its dipole −zeroCharge) between the metal and the inner plane, and C_i onward. The
+metal's surface charge faces the inner plane, its store booked in that plane's Gauss row and read
+across C to it; reactions keep their participants at the outer plane (Frumkin's correction there,
+drawn across the diffuse layer). An inner plane on the metal's side is refused (planned).
 
 ### Inner planes and adsorbates
 

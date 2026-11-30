@@ -24,7 +24,11 @@
 // electrodes, each conductor's face: { face, name, charge (the metal's, C/m²), edgeCell (m), debye
 // (the local Debye length at the electrolyte's edge node, from its stored concentrations, m),
 // resolution: edgeCell/debye; on an analytic layer, an ε = 0 electrolyte's, debye at the layer's ε,
-// resolution 0 and diffuse: true: no cell resolves it }. A charged face's reaction current goes as a Frumkin factor of its
+// resolution 0 and diffuse: true: no cell resolves it, and draw: each reaction's electrolyte
+// participants, { reaction, species, theta (N·K/(D·c), the draw's deficit at the plane), drawn (K > 0),
+// shift (the layer drop's change, V_T, its draw would make: draw.js drawReport) } }. layers, each
+// analytic diffuse layer: { face, name, side, debye (m), span (its bulk d, m), reach (2e^{−2d/λ_D}:
+// conditions.js) }. A charged face's reaction current goes as a Frumkin factor of its
 // diffuse drop, so its grid error is far larger than its charge's (the electrode review: charge to
 // 0.3%, current 12–15% off on one grid), and errorBound is Newton's distance, not the grid's. Its
 // relative error has been at most 0.8·resolution² (second order) in the 26 states checked (the
@@ -45,6 +49,8 @@ import { FARADAY, EPS0 } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
 import { tieReadback, sharedEntries } from './ties.js';
+import { butlerVolmerDrawn, drawReport } from './draw.js';
+import { layerReach } from './conditions.js';
 
 export function solution(model, state) {
   const L = model.layout, { spec } = model, { grid, species } = spec;
@@ -152,7 +158,17 @@ export function solution(model, state) {
       if (!metal) continue;
       let charge = 0;
       for (const st of L.stores) if (st.id === `surface@${f}`) charge = FARADAY * st.charge * ws.amount[st.index];
-      electrodes.push({ face: f, name: fc.name, charge, ...r, ...(layer && { resolution: 0, diffuse: true }) });
+      // (on an analytic layer each reaction's draw: draw.js drawReport, per electrolyte participant)
+      const draw = [];
+      if (layer) {
+        for (const c of L.channels) {
+          if (c.law !== butlerVolmerDrawn || !c.id.endsWith(`@${f}`)) continue;
+          const x = c.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), rx = fc.reactions[+c.id.slice(2, c.id.indexOf('@'))];
+          const free = rx.nu.filter((t) => t.plane === 'edge');
+          for (const e of drawReport(c.params, x, ws.rate[c.index])) draw.push({ reaction: c.id, species: species[free[e.k].i].name, theta: e.theta, drawn: e.drawn, shift: e.shift });
+        }
+      }
+      electrodes.push({ face: f, name: fc.name, charge, ...r, ...(layer && { resolution: 0, diffuse: true, draw }) });
     }
   });
   // each strictly neutral (ε = 0) region beside an analytic diffuse layer: where its bulk's own
@@ -174,6 +190,7 @@ export function solution(model, state) {
   }
   return {
     x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces, electrodes, resolution, neutralBulk,
+    layers: layerReach(model, state.u, state.uLo, Vhat),
     amounts: stateFacts(L, model.facts, ws).amounts.slice(0, model.facts.ns), workspace: ws,
   };
 }
