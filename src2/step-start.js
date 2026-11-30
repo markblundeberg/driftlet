@@ -88,7 +88,7 @@ export function projectStart(model, x, newton, before, changes) {
     x.uLo.set(before.uLo);
     followHeldLevels(L, x, before);
   } else {
-    const cold = coldStart(model, x.V);
+    const cold = coldStart(model, x.V, { seeds: true }); // (each seeded store at its seed: what the projection keeps)
     x.u.set(cold.u);
     x.uLo.set(cold.uLo);
     evaluate(model, x.u, x.uLo, x.V, x.ws);

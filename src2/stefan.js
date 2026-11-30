@@ -1,0 +1,165 @@
+// Maxwell–Stefan transport (Wave 2C, third step): the fluxes of a concentrated mixture from
+//   −(c_i/RT)∇μ̄_i = Σ_j (x_j N_i − x_i N_j)/Đ_ij
+// (Taylor and Krishna, Multicomponent Mass Transfer, ch. 2; Newman, Electrochemical Systems, ch. 12
+// and 14: from memory, not opened), in a declared frame, as one coupled group per segment.
+//
+// CONTRACT
+//
+// The flux. Write u_i = N_i/c_i (each species' velocity) and the friction matrix
+//   M_ij = (1/c_T)·(δ_ij·c_i·Σ_{k≠i} c_k/Đ_ik − (1 − δ_ij)·c_i c_j/Đ_ij),
+// a weighted graph Laplacian over every species of the mixture: symmetric, positive semidefinite,
+// its null vector 1 (a common velocity drives no diffusion). The equations are M u = −C∇η (η = μ̄/RT,
+// C = diag(c)), solvable where Gibbs–Duhem holds, Σ c_i∇η_i = 0. The frame is a weight w, Σ w_i N_i =
+// 0: 'solvent' (w = e_solvent, the solvent stands still: N_solvent = 0) or 'mass' (w_i = M_i, the
+// molar masses: the mass-averaged velocity is 0). With a = C w and Q = I − 1·aᵀ/(aᵀ1),
+//   N = −C·Q·M⁺·Qᵀ·C·∇η = −L∇η,  L = C Q M⁺ Qᵀ C,
+// symmetric and positive semidefinite for any state (the second law per segment, Δηᵀ L Δη ≥ 0, even
+// where a discrete Gibbs–Duhem fails: Qᵀ takes its residual out along a), zero at a level μ̄ (every
+// flux 0 where every Δη is), Σ w_i N_i = 0 exactly, and Σ z_i N_i = 0 wherever the drive carries no
+// current. In the solvent's frame Qᵀ puts −Σ_{i≠solvent} c_i∇η_i in the solvent's place, so its own
+// level never enters: its row and column of L are 0.
+//
+// On a segment (h long): ∇η → Δη/h, and each c_i is that species' own Scharfetter–Gummel mean,
+//   c̃_i = −N_SG,i·h/(D·Δη_i) = c_L·B(d_i)·φ(e_i) = c_R·B(−d_i)·φ(−e_i),  φ(e) = expm1(e)/e,
+// the concentration that makes −(D/h)·c̃·Δη the exponentially fitted flux along the species' own
+// drift d_i (z_iΔφ̂ + Δμ°/RT): the logarithmic mean where d_i = 0, positive, mirror-symmetric. So the
+// dilute limit is SG exactly: with every solute dilute in the solvent, N_i = (c̄_T/c̃_solvent)·N_SG,i,
+// which differs from Nernst–Planck at first order in the solute fraction (test2/stefan.test.js holds
+// it: the ratio is 1 + (c_L + c_R)/2c_S exactly for a neutral solute against a uniform solvent). x_i =
+// c̃_i/c̄_T with c̄_T the two ends' mean total, which makes binary diffusion through a stagnant gas
+// (Stefan's tube, the solvent frame) exact on any grid, where c_T is uniform. Elsewhere the coupled
+// fluxes aren't exponentially fitted: c̃'s fitting is each species' own, and the coupling between
+// species is second order in the grid (a ternary gas through a stagnant third, the concentrated
+// electrolyte's polarization; equimolar counter-diffusion in the mass frame likewise).
+//
+// The law (constitutive.js's form): maxwellStefan, one channel per species of the group (the
+// solvent's left out in its own frame, where its flux is 0), its rate species `own`'s N (mol/(m²·s)).
+// inputs: for every species k of the mixture, in its order, (ζ_L,k, ζ_R,k, e_k = η_R − η_L, d_k), sg's
+// four; p = [1/h, m, own, frame (0 solvent, 1 mass), solvent, w_0…, c_ref_0…, Đ (m×m, row-major,
+// diagonal unused)]. Its affinity is its own e (the channel's `affinity`, input 4·own + 2, sign −1).
+// value() runs the dual evaluation on unit seeds, its slopes the duals' (the probes' difference
+// check is the independent one); allocation is per (m, width), once.
+import * as dual from './dual.js';
+
+const work = new Map();
+function scratch(m, width) {
+  const key = m * 1024 + width;
+  if (!work.has(key)) {
+    const reg = () => new Float64Array(width);
+    work.set(key, {
+      c: Array.from({ length: m }, reg), cL: reg(), cR: reg(), cT: reg(), inv: reg(), t1: reg(), t2: reg(), t3: reg(),
+      M: Array.from({ length: m * m }, reg), f: Array.from({ length: m }, reg), u: Array.from({ length: m }, reg), a: Array.from({ length: m }, reg),
+      seeds: Array.from({ length: 4 * m }, reg), out: reg(),
+    });
+  }
+  return work.get(key);
+}
+
+// the mixture's velocities u (all m) at the inputs X (dual registers), into W.u; returns W
+function velocities(p, X, W) {
+  const m = p[1], frame = p[3], solvent = p[4], w0 = 5, ref0 = 5 + m, D0 = 5 + 2 * m;
+  const { c, cL, cR, cT, inv, t1, t2, t3, M, f, u, a } = W;
+  cT.fill(0);
+  for (let k = 0; k < m; k++) {
+    const zL = X[4 * k], zR = X[4 * k + 1], e = X[4 * k + 2], d = X[4 * k + 3], ref = p[ref0 + k];
+    dual.exp(cL, zL); dual.scale(cL, cL, ref);
+    dual.exp(cR, zR); dual.scale(cR, cR, ref);
+    dual.add(cT, cT, cL); dual.add(cT, cT, cR);
+    // c̃ from the end the flux comes from (sg's choice: each factor one term)
+    if (e[0] <= 0) { dual.bernoulli(t1, d); dual.phi(t2, e); dual.multiply(c[k], cL, t1); dual.multiply(c[k], c[k], t2); }
+    else { dual.scale(t3, d, -1); dual.bernoulli(t1, t3); dual.scale(t3, e, -1); dual.phi(t2, t3); dual.multiply(c[k], cR, t1); dual.multiply(c[k], c[k], t2); }
+  }
+  dual.scale(cT, cT, 0.5);
+  dual.reciprocal(inv, cT); // 1/c̄_T
+  // M (row-major), each entry over c̄_T
+  for (let i = 0; i < m; i++) {
+    const Mii = M[i * m + i];
+    Mii.fill(0);
+    for (let j = 0; j < m; j++) {
+      if (j === i) continue;
+      const Dij = p[D0 + i * m + j];
+      dual.multiply(t1, c[i], c[j]); dual.multiply(t1, t1, inv); dual.scale(t1, t1, 1 / Dij);
+      M[i * m + j].set(t1); dual.scale(M[i * m + j], M[i * m + j], -1);
+      dual.add(Mii, Mii, t1);
+    }
+  }
+  // f = −C·Δη/h, then Qᵀf = f − a·(1ᵀf)/(aᵀ1), a = C w
+  t1.fill(0); t2.fill(0);
+  for (let k = 0; k < m; k++) {
+    dual.multiply(f[k], c[k], X[4 * k + 2]); dual.scale(f[k], f[k], -p[0]);
+    dual.scale(a[k], c[k], frame === 0 ? (k === solvent ? 1 : 0) : p[w0 + k]);
+    dual.add(t1, t1, f[k]); dual.add(t2, t2, a[k]);
+  }
+  dual.reciprocal(t3, t2); dual.multiply(t3, t1, t3); // (1ᵀf)/(aᵀ1)
+  for (let k = 0; k < m; k++) { dual.multiply(t1, a[k], t3); dual.subtract(f[k], f[k], t1); }
+  // M u = Qᵀf, grounded at r (u_r = 0: the solvent in its frame, else the most concentrated): the
+  // Laplacian with r's row and column removed is positive definite. Eliminated as Grassmann, Taksar
+  // and Heyman's (GTH): each pivot the sum of its row's remaining off-diagonal magnitudes, r's column
+  // among them (a Laplacian's Schur complement is one), never a difference; each off-diagonal update
+  // adds two same-signed terms. Componentwise accurate where concentrations span decades: by plain
+  // elimination the probe's chemical gauge found 2.6e-10 of a residual moved by a reference shift.
+  let r = solvent;
+  if (frame !== 0) { r = 0; for (let k = 1; k < m; k++) if (c[k][0] > c[r][0]) r = k; }
+  const idx = [];
+  for (let k = 0; k < m; k++) if (k !== r) idx.push(k);
+  const q = idx.length;
+  for (let s = 0; s < q; s++) {
+    const ps = idx[s], piv = M[ps * m + ps];
+    dual.scale(piv, M[ps * m + r], -1);
+    for (let v = s + 1; v < q; v++) dual.subtract(piv, piv, M[ps * m + idx[v]]);
+    dual.reciprocal(t2, piv);
+    for (let t = s + 1; t < q; t++) {
+      const pt = idx[t];
+      dual.multiply(t1, M[pt * m + ps], t2); // the multiplier (≤ 0)
+      for (let v = s + 1; v < q; v++) { const pv = idx[v]; if (pv === pt) continue; dual.multiply(t3, t1, M[ps * m + pv]); dual.subtract(M[pt * m + pv], M[pt * m + pv], t3); }
+      dual.multiply(t3, t1, M[ps * m + r]); dual.subtract(M[pt * m + r], M[pt * m + r], t3);
+      dual.multiply(t3, t1, f[ps]); dual.subtract(f[pt], f[pt], t3);
+    }
+  }
+  u[r].fill(0);
+  for (let s = q - 1; s >= 0; s--) {
+    const ps = idx[s];
+    u[ps].set(f[ps]);
+    for (let v = s + 1; v < q; v++) { const pv = idx[v]; dual.multiply(t1, M[ps * m + pv], u[pv]); dual.subtract(u[ps], u[ps], t1); }
+    dual.reciprocal(t2, M[ps * m + ps]); dual.multiply(u[ps], u[ps], t2);
+  }
+  // the frame: u − 1·(aᵀu)/(aᵀ1)
+  if (frame !== 0) {
+    t1.fill(0); t2.fill(0);
+    for (let k = 0; k < m; k++) { dual.multiply(t3, a[k], u[k]); dual.add(t1, t1, t3); dual.add(t2, t2, a[k]); }
+    dual.reciprocal(t3, t2); dual.multiply(t3, t1, t3);
+    for (let k = 0; k < m; k++) dual.subtract(u[k], u[k], t3);
+  }
+  return W;
+}
+
+export const maxwellStefan = Object.freeze({
+  name: 'maxwell-stefan', arity: -1, scratch: 0,
+  value(p, x, slope) {
+    const n = x.length, W = scratch(p[1], n + 1);
+    for (let k = 0; k < n; k++) dual.seed(W.seeds[k], x[k], k);
+    velocities(p, W.seeds, W);
+    const own = p[2];
+    dual.multiply(W.out, W.c[own], W.u[own]);
+    for (let k = 0; k < n; k++) slope[k] = W.out[k + 1];
+    return W.out[0];
+  },
+  dual(p, X, out) {
+    const W = scratch(p[1], out.length);
+    velocities(p, X, W);
+    return dual.multiply(out, W.c[p[2]], W.u[p[2]]);
+  },
+});
+
+// The mixture's L (per unit 1/h) at a uniform composition c (mol/m³, in the mixture's order), for
+// readouts: N = −L·Δη/h. p as the law's (its own and inputs aside).
+export function transportMatrix(p, c) {
+  const m = p[1], ref0 = 5 + m, n = 4 * m, W = scratch(m, n + 1), x = new Float64Array(n);
+  for (let k = 0; k < m; k++) { x[4 * k] = Math.log(c[k] / p[ref0 + k]); x[4 * k + 1] = x[4 * k]; }
+  for (let k = 0; k < n; k++) dual.seed(W.seeds[k], x[k], k);
+  velocities(p, W.seeds, W);
+  // at e = 0 every flux is 0 and ∂N_i/∂e_k = c_i ∂u_i/∂e_k = −L_ik/h, h = 1/p[0]
+  const L = Array.from({ length: m }, () => new Float64Array(m));
+  for (let i = 0; i < m; i++) for (let k = 0; k < m; k++) L[i][k] = (-W.c[i][0] * W.u[i][4 * k + 2 + 1]) / p[0];
+  return L;
+}

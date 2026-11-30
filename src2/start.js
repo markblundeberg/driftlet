@@ -21,6 +21,8 @@
 //      electrode), or, missing a seed, a refusal naming the store;
 //   5. states (a gate's fraction): its modulating channel's zero at the levels above, within its
 //      bounds (a gate at α/(α + β) of the starting membrane voltage).
+// With { seeds: true } (a start advance projects onto its seeds), after tier 2 each seeded neutral
+// store's level is the one its seed fixes, by its law's inverse, in place of tier 1's.
 // Flux and displacement slots start at zero; a held level is no slot (its value is the drive's). The policy (the tiers' order, interpolation, the
 // screened-bulk guess) is the start's own; every number it reads is a record's.
 import { affine } from './assemble.js';
@@ -151,7 +153,7 @@ function sites(model, u, uLo, Vhat, known, seeded, X, slope) {
   }
 }
 
-export function coldStart(model, Vhat) {
+export function coldStart(model, Vhat, { seeds = false } = {}) {
   const L = model.layout, D = model.facts, x = model.x;
   const { n, stores, holds, channels, chargeBox } = L;
   const u = new Float64Array(n), uLo = new Float64Array(n), known = new Uint8Array(n);
@@ -219,6 +221,25 @@ export function coldStart(model, Vhat) {
     // starts on Laplace's line instead, whose concentrations stay those of its ends
     u[g] = mobile.length && both ? mean : anchors.length ? interpolate(anchors, at(g)) : 0;
     known[g] = 1;
+  }
+
+  // 2b. (seeds: a start that will be projected onto its seeds, advance's from a null state) each
+  // seeded neutral store's level where its amount is its seed, by its law's inverse: from tier 1's
+  // held level the projection's Newton climbed an exponential's side, about 1 RT an iteration, and a
+  // sphere starting at 1e-12 against a held 1 needed 27 (the transport review's uptake, refused at
+  // 24). (A charged species' levels stay tier 1's: with a diffuse layer beside its edge, its seed's
+  // level stalled the projection, the salt cell cold at 0.5 V at eta@36:1.)
+  if (seeds) {
+    for (const st of stores) {
+      if (!(st.row >= 0 && st.row < n) || !(st.seed > 0) || !st.law.inverse || st.inputs.length !== 1 || st.charge !== 0) continue;
+      const f = st.inputs[0].form, j = Array.from(f.slots).indexOf(st.row);
+      if (j < 0) continue;
+      u[st.row] = 0;
+      const rest = affine(st.inputs[0], u, uLo, Vhat, acc);
+      u[st.row] = (st.law.inverse(st.params, st.seed) - rest) / f.weights[j];
+      uLo[st.row] = 0;
+      known[st.row] = 1;
+    }
   }
 
   // 3. levels a reaction fixes: a channel with one participant left unknown takes it at zero

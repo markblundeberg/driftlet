@@ -1,0 +1,66 @@
+// A region's c0 as a profile (Wave 2C, third step): a concentration per species, a table { x, values }
+// against the device's x, or a function of x; each node's seed is its value there. solve(null) keeps
+// a sealed stretch's seeds' total, and advance from a null state keeps each node's seed (the
+// pulse in test2/flow.test.js); the cold start puts each seeded store at its seed for that projection.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile, SliceError } from '../src2/compile.js';
+import { solve } from '../src2/steady.js';
+import { advance } from '../src2/advance.js';
+import { solution } from '../src2/readout.js';
+import { GAS_CONSTANT } from '../src2/constants.js';
+
+const T = 298.15, RT = GAS_CONSTANT * T;
+// a neutral X sealed in (both contacts connect nothing), its start c0
+const sealed = (c0, { L = 1e-4, grid = { hmin: L / 37, hmax: L / 9, ratio: 1.3 } } = {}) => ({
+  T, species: [{ name: 'X', z: 0, cRef: 1000 }],
+  materials: { w: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } },
+  regions: [{ name: 'w', material: 'w', length: L, c0: { X: c0 } }],
+  contacts: { left: {}, right: {} }, grid,
+});
+const cOf = (sol, g) => 1000 * Math.exp(sol.mu.X[g] / RT);
+
+test('c0 as a table or a function of x: solve(null) settles a sealed stretch at its seeds\' total, Σ vol·c0(x_g), uniform', () => {
+  // (sealed, nothing in or out: the steady state is uniform at the inventory the start puts in, each
+  // node's box times c0 at the node; a linear table's sum is its integral exactly on any grid, the
+  // trapezoid rule's, so the mean is 2 mol/m³ here; a function's is its sampled sum)
+  const L = 1e-4;
+  for (const [c0, want] of [
+    [{ x: [0, L], values: [1, 3] }, () => 2],
+    [(x) => 1 + 2 * Math.sin((Math.PI * x) / L) ** 2, (m) => m.layout.stores.reduce((q, st) => q + st.seed, 0) / L],
+  ]) {
+    for (const grid of [{ hmin: L / 5, hmax: L / 5 }, { hmin: L / 37, hmax: L / 9, ratio: 1.3 }]) {
+      const m = compile(sealed(c0, { grid })), s = solve(m, null);
+      assert.ok(s.ok, s.reason);
+      const sol = solution(m, s.state), c = want(m);
+      for (let g = 0; g < sol.x.length; g++) assert.ok(Math.abs(cOf(sol, g) / c - 1) < 1e-12, `node ${g}: ${cOf(sol, g)} vs ${c}`);
+    }
+  }
+  // a table's seeds are its values at the nodes
+  const m = compile(sealed({ x: [0, L], values: [1, 3] }, { grid: { hmin: L / 4, hmax: L / 4, minCells: 4 } }));
+  assert.deepEqual(m.layout.stores.map((st) => st.seed / st.measure), [1, 1.5, 2, 2.5, 3]);
+});
+
+test('advance from a null state keeps each node\'s c0, and the cold start reaches a seed 12 decades below a held level', () => {
+  // (the projection keeps each node's seed: the first sample after a short step is the table,
+  // relaxed by diffusion over 1 µs, ~√(Dt) = 30 nm against 25 µm cells; a held level of 1 against
+  // a start of 1e-12 was refused, "Newton exceeded 24 iterations", before the seeded cold start)
+  const L = 1e-4, m = compile(sealed({ x: [0, L / 2, L], values: [1, 5, 2] }, { grid: { hmin: L / 4, hmax: L / 4, minCells: 4 } }));
+  const a = advance(m, null, {}, { t1: 1e-6 });
+  assert.ok(a.ok, a.reason);
+  const sol = solution(m, a.state);
+  [1, 3, 5, 3.5, 2].forEach((c, g) => assert.ok(Math.abs(cOf(sol, g) / c - 1) < 1e-3, `node ${g}: ${cOf(sol, g)} vs ${c}`));
+  const held = sealed(1e-12);
+  held.contacts.right = { species: { X: { type: 'equilibrium', mu: RT * Math.log(1 / 1000) } } };
+  const hm = compile(held), h = advance(hm, null, {}, { t1: 1e-3, rtol: 1e-5 });
+  assert.ok(h.ok, h.reason);
+});
+
+test('c0: its spelling, and what is refused by name', () => {
+  const refuses = (c0, pattern) => assert.throws(() => compile(sealed(c0)), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
+  refuses({ x: [0, 1e-4], values: [1, -1] }, /c0\.X\.values\[1\] must be a concentration > 0/);
+  refuses((x) => (x > 5e-5 ? -1 : 1), /c0\.X: -1 at x = .* is no concentration/);
+  refuses(() => NaN, /c0\.X: NaN at x = 0 m is no concentration/);
+  refuses(() => { throw new Error('boom'); }, /c0\.X: the function threw at x = 0 m \(boom\)/);
+  refuses('lots', /c0\.X \(mol\/m³, a profile \{ x, values \} or a function of x\)/);
+});

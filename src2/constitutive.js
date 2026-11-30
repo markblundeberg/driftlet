@@ -41,6 +41,7 @@
 //   sgFlow      sg with a flow: inputs as sg's, p = [g·c_ref, Pe = v·h/D]; driven (by the flow), its
 //               r·A split exactly into the pump's power and the fitted profile's dissipation (below).
 //   mixing      eddy mixing, one species' share of a segment's coupled group (below).
+//   (Maxwell–Stefan's law, a concentrated mixture's coupled group, is stefan.js's.)
 //   ideal       amount = p[0]·e^{ζ}, p = [measure·c_ref]: a dilute species' stored amount;
 //               inverse(p, amount) → ζ, the seed relation the cold start uses.
 //   constant    amount = p[0], no inputs: a fixed charge.

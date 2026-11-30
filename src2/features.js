@@ -53,8 +53,8 @@
 //     scale: the cross-section its per-area rate acts through (1 planar): a segment's effective area,
 //       its length over ∫dx/A, a face's or a contact's A there; its ν is scattered times it, its
 //       affinity is its ν's (layout.js). A store at a face takes A in its parameters instead;
-//     group: channels of one record sharing a group are one coupled process (Stefan–Maxwell
-//       drag, electro-osmosis): their rates and affinities pass the second law together (a
+//     group: channels of one record sharing a group are one coupled process (a segment's
+//       Maxwell–Stefan mixture, stefan.js; its eddy mixing): their rates and affinities pass the second law together (a
 //       positive-semidefinite dissipation), never each alone.
 //   store = { id, of: 'species' | 'charge' | 'state', row?, gauss?, box, measure, law, params, inputs,
 //             seed?, terminal? }
@@ -92,12 +92,13 @@
 import { FARADAY, EPS0 } from './constants.js';
 import { sg, sgFlow, mixing, linear, massAction, srh, auger, ideal, constant, source, butlerVolmer, hhGate, gated } from './constitutive.js';
 import { crossSection } from './grid.js';
+import { maxwellStefan } from './stefan.js';
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 import { coverageStore, adsorptionRate } from './adsorption.js';
 import { hopRate } from './host.js';
 import { butlerVolmerDrawn } from './draw.js';
 import { statStore, sgStat, KIND } from './statistics.js';
-import { gradedAt, profileAt } from './definition.js';
+import { gradedAt, profileAt, c0At } from './definition.js';
 
 export const key = {
   phi: (g) => `phi@${g}`,
@@ -155,14 +156,14 @@ function material(spec, r) {
         const md = mat.models[k], a = mat.slotOf[i], m = md.species.length;
         stores.push({
           id: key.amount(g, i), of: 'species', row: key.eta(g, i), ...(!mat.phiFree && { gauss: key.phi(g) }), box: g, measure: vol, statistic: `stat@${g}:${k}`,
-          law: statStore, params: [vol, a, ...modelAt(md, mat)], seed: vol * reg.c0[i],
+          law: statStore, params: [vol, a, ...modelAt(md, mat)], seed: vol * c0At(reg, i, grid.x[g]),
           inputs: Array.from({ length: m }, (_, q) => zetaAt(spec, g, md.species[(a + q) % m], mat)),
         });
         return;
       }
       stores.push({
         id: key.amount(g, i), of: 'species', row: key.eta(g, i), ...(!mat.phiFree && { gauss: key.phi(g) }),
-        box: g, measure: vol, law: ideal, params: [vol * mat.cRef[i]], seed: vol * reg.c0[i],
+        box: g, measure: vol, law: ideal, params: [vol * mat.cRef[i]], seed: vol * c0At(reg, i, grid.x[g]),
         inputs: [zetaAt(spec, g, i, mat)],
       });
     });
@@ -219,8 +220,26 @@ function segments(spec, r) {
     // (a graded region: D and ε at the segment's midpoint, μ° and c_ref at its ends)
     const mat = gradedAt(base, reg, 0.5 * (grid.x[L] + grid.x[R])), mL = gradedAt(base, reg, grid.x[L]), mR = gradedAt(base, reg, grid.x[R]);
     const epsHat = (mat.epsr * EPS0 * RT) / (FARADAY * FARADAY); // ε·RT/F²: D/F per unit Δφ̂·m
+    // a Maxwell–Stefan mixture (stefan.js): one coupled group over every species, in place of each
+    // one's own flux; the solvent in its own frame has none
+    if (mat.ms) {
+      const { list, frame, solvent, D: Dm, w } = mat.ms, m = list.length;
+      const inputs = list.flatMap((k) => {
+        const e = [[key.eta(R, k), 1], [key.eta(L, k), -1]];
+        return [activity(key.amount(L, k)), activity(key.amount(R, k)), affine(e), { terms: e, activities: [[key.amount(L, k), 1], [key.amount(R, k), -1]], constant: 0 }];
+      });
+      list.forEach((i, own) => {
+        if (i === solvent) return;
+        channels.push({
+          id: `ms@${g}:${i}`, carries: 'species', secondLaw: 'dissipative', group: `ms@${g}`, nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
+          support: [[L, h / 2], [R, h / 2]], scale, law: maxwellStefan, affinity: { input: 4 * own + 2, sign: -1 },
+          params: [1 / h, m, own, frame === 'solvent' ? 0 : 1, frame === 'solvent' ? list.indexOf(solvent) : -1, ...w, ...list.map((k) => mL.cRef[k]), ...Dm],
+          inputs,
+        });
+      });
+    }
     species.forEach((sp, i) => {
-      if (!mat.present[i] || !(mat.D[i] > 0)) return;
+      if (!mat.present[i] || !(mat.D[i] > 0) || mat.ms) return;
       const e = [[key.eta(R, i), 1], [key.eta(L, i), -1]];
       // under a statistics model: Scharfetter–Gummel in μ̄, the excess in its drift (statistics.js)
       // a graded c_ref: its ratio across the segment, ρ = c_ref,R/c_ref,L, in the drift (−ln ρ) and on

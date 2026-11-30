@@ -858,14 +858,22 @@ one when this list is worth it.
   and light as a declared source with the second law's ledger (test2/light.test.js). Not yet: flow
   through a cross-section (1.x refused it too), flow, mixing and light under a statistics model
   (crowded mixing's K̄, 1.x's `_mixCrowded`), a profile for `velocity` or `mixing`, light through
-  several materials as one source (one entry per material, as 1.x's kit), and a c0 profile, so a
-  pulse can't be posed as a start: the flow's rate test is a front (Ogata–Banks) instead. Seen along
-  the way, not this work's: an ε = 0 cell with selective 'bulk' contacts refuses a voltage jump
-  ("singular Schur complement" in the jump's projection; a ramp passes; on origin/next as here);
-  advance took 1e5 steps to carry a diffusion front 10 s at rtol 1e-7 (v = 0 too), and refused a
-  sphere's uptake from c0 = 1e-12 against a held 1 (the cold start's one projection solve). (A
-  biased device, lit or dark, came out 'undecided' from stability; the dissipation certificate now
-  decides them, above.)
+  several materials as one source (one entry per material, as 1.x's kit). A c0 profile is
+  built now (a table or a function of x), with the pulse test beside the front. Seen along the way
+  and since settled: an ε = 0 cell's jump refused as a "singular Schur complement" (a fixed charge
+  counted as freeing its cluster, fixed); a diffusion front's 1e5 steps at rtol 1e-7 (the global
+  control's order, stated in advance.js); a sphere's uptake from c0 = 1e-12 (the cold start now puts
+  a seeded neutral store at its seed); biased devices 'undecided' (the dissipation certificate,
+  above).
+- **src2 Maxwell–Stefan: what's built and what isn't.** Built: a concentrated mixture's coupled
+  transport in the solvent's frame under ideal statistics, and a binary electrolyte's t⁰₊, κ and
+  thermodynamic factor as readouts (test2/stefan.test.js). Not yet: a device in the mass frame (its law
+  is built; each box's mass is then conserved, a per-node combination with non-integer weights that
+  facts.js's integer conserved combinations can't find, so steady's Jacobian is singular: those
+  combinations, or a frame-aware record, would let it in); Maxwell–Stefan under a statistics model
+  (its K in place of C in the friction, the thermodynamic factor in the drive), with a flow, eddy
+  mixing or a grade; pressure (a gas's stagnant profile is imposed by c0, not found). A held current
+  past the limiting current is refused as "the drive ramp stalled … overflows", not by name.
 - **src2 faces: more of the inner plane.** Not built: an adsorbate's charge split over two planes
   (partial charge transfer), several adsorbates on one plane (a shared bare fraction), Frumkin's
   g ≤ −4 (a two-phase coverage), and an inner plane on a conductor's own side (a metal's

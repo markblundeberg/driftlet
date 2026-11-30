@@ -1,6 +1,9 @@
 // Readouts of a state, in 1.x's units and node layout (through a cross-section, definition.js geometry,
 // currents, supplies, charges and amounts are totals: A, mol/s, C, mol; concentrations and a face's
 // rates per volume and per area as ever): solution(model, state) →
+// (… and electrolytes: each region of one cation and one anion, per node { x, c (the salt's), t0plus,
+// conductivity (S/m), thermodynamicFactor }, read from the model's transport and statistics:
+// transportAt, at this file's end)
 // { x, region, phi (V), mu: { species: J/mol per node, NaN where absent }, terminals: { name:
 // { V, current, charge } }, supply, amounts, faces, electrodes, resolution, neutralBulk, ports, workspace }. Each is evaluated from the same channels
 // and stores as the residual (one assembly at the state). A held level is its hold's drive value
@@ -57,6 +60,7 @@ import { stateFacts } from './facts.js';
 import { tieReadback, sharedEntries } from './ties.js';
 import { butlerVolmerDrawn, drawReport } from './draw.js';
 import { layerReach } from './conditions.js';
+import { transportMatrix } from './stefan.js';
 
 export function solution(model, state) {
   const L = model.layout, { spec } = model, { grid, species } = spec;
@@ -187,11 +191,7 @@ export function solution(model, state) {
     if (neutralBulk.some((b) => b.region === r)) continue;
     const mat = spec.materials[spec.regions[r].material];
     let kappa = Infinity;
-    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
-      let k = 0;
-      for (const st of L.stores) if (st.of === 'species' && !st.isotherm && st.box === g && st.measure > 0 && st.charge !== 0) k += st.charge * st.charge * mat.D[st.species] * (ws.amount[st.index] / st.measure);
-      kappa = Math.min(kappa, (FARADAY * FARADAY * k) / model.RT);
-    }
+    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) kappa = Math.min(kappa, transportAt(model, ws, mat, g).kappa);
     neutralBulk.push({ region: r, name: spec.regions[r].name, epsr: layer.epsr, kappa, onset: kappa / (layer.epsr * EPS0) });
   }
   // each port with a capacitance: β = aC/(F²Σz²c/RT), its double layer against its window's ions'
@@ -206,9 +206,83 @@ export function solution(model, state) {
     }
     return { name: p.name, beta };
   });
+  // each region of one cation and one anion (and neutral species beside them): a binary electrolyte's
+  // t⁰₊, κ and thermodynamic factor at each node (transportAt)
+  const electrolytes = [];
+  spec.regions.forEach((reg, r) => {
+    const mat = spec.materials[reg.material];
+    if (mat.conductor) return;
+    const ions = species.map((sp, i) => i).filter((i) => mat.present[i] && species[i].z !== 0);
+    if (ions.length !== 2 || Math.sign(species[ions[0]].z) === Math.sign(species[ions[1]].z)) return;
+    const [cation, anion] = species[ions[0]].z > 0 ? ions : [ions[1], ions[0]];
+    const out = { region: r, name: reg.name, cation: species[cation].name, anion: species[anion].name, x: [], c: [], t0plus: [], conductivity: [], thermodynamicFactor: [] };
+    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
+      const at = transportAt(model, ws, mat, g, cation, anion);
+      out.x.push(grid.x[g]); out.c.push(at.salt); out.t0plus.push(at.t0plus); out.conductivity.push(at.kappa); out.thermodynamicFactor.push(at.thermo);
+    }
+    electrolytes.push(out);
+  });
   return {
-    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces, electrodes, resolution, neutralBulk, ports,
+    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, terminals, supply, faces, electrodes, resolution, neutralBulk, ports, electrolytes,
     layers: layerReach(model, state.u, state.uLo, Vhat),
     amounts: stateFacts(L, model.facts, ws).amounts.slice(0, model.facts.ns), workspace: ws,
   };
+}
+
+// A node's transport, read from the model: the mixture's L (N = −L·∇η, its species' own Nernst–Planck
+// mobilities D·c, or Maxwell–Stefan's matrix, stefan.js transportMatrix) at the node's composition,
+// and from it κ = (F²/RT)·zᵀLz (S/m) and, given a cation and an anion, t⁰₊ (the cation's share of the
+// current a uniform field drives, each flux relative to the solvent's velocity where the frame moves
+// it) and the salt's thermodynamic factor 1 + d ln f±/d ln c = (c/ν)·νᵀK⁻¹ν, K = ∂c/∂ζ over the two
+// ions (their stores' own slopes, every other species' ζ held), c = c₊/ν₊ the salt's concentration.
+function transportAt(model, ws, mat, g, cation = -1, anion = -1) {
+  const { species } = model.spec, L = model.layout, RT = model.RT;
+  const cOf = new Map(), storeOf = new Map();
+  // (the material's own stores at the node, amount@g:i: not a face's beside it, an adsorbate's or an isotherm's)
+  for (const st of L.stores) if (st.of === 'species' && st.box === g && st.measure > 0 && st.id === `amount@${g}:${st.species}`) { cOf.set(st.species, ws.amount[st.index] / st.measure); storeOf.set(st.species, st); }
+  const list = mat.ms ? mat.ms.list : species.map((_, i) => i).filter((i) => mat.present[i] && mat.D[i] > 0 && cOf.has(i));
+  // (a readout never fails a solution: where the node's composition isn't all there, NaN)
+  if (mat.ms && !list.every((i) => cOf.has(i))) return { kappa: NaN, t0plus: NaN, thermo: NaN, salt: NaN };
+  let Lm;
+  if (mat.ms) {
+    const { list: ms, frame, solvent, D, w } = mat.ms;
+    Lm = transportMatrix([1, ms.length, 0, frame === 'solvent' ? 0 : 1, frame === 'solvent' ? ms.indexOf(solvent) : -1, ...w, ...ms.map((k) => mat.cRef[k]), ...D], ms.map((k) => cOf.get(k)));
+  } else Lm = list.map((i, a) => list.map((j, b) => (a === b ? mat.D[i] * cOf.get(i) : 0)));
+  const z = list.map((i) => species[i].z);
+  // a unit field (Δη_k = z_k): the fluxes, then relative to the solvent where the mass frame moves it
+  const N = Lm.map((row) => -row.reduce((q, v, b) => q + v * z[b], 0));
+  if (mat.ms && mat.ms.frame === 'mass') {
+    // (the solvent here: the most concentrated species, whose velocity the others' are read against)
+    let s = 0;
+    list.forEach((i, a) => { if (cOf.get(i) > cOf.get(list[s])) s = a; });
+    const v = N[s] / cOf.get(list[s]);
+    list.forEach((i, a) => { N[a] -= cOf.get(i) * v; });
+  }
+  let kappa = 0;
+  for (let a = 0; a < list.length; a++) for (let b = 0; b < list.length; b++) kappa += z[a] * Lm[a][b] * z[b];
+  kappa *= (FARADAY * FARADAY) / RT;
+  const out = { kappa, t0plus: NaN, thermo: NaN, salt: NaN };
+  if (cation < 0) return out;
+  const current = list.reduce((q, i, a) => q + z[a] * N[a], 0), ic = list.indexOf(cation);
+  out.t0plus = ic >= 0 ? (z[ic] * N[ic]) / current : 0;
+  // the salt: ν₊ cations and ν₋ anions per formula unit
+  const zp = species[cation].z, zm = -species[anion].z, gcd = (a, b) => (b ? gcd(b, a % b) : a), k = gcd(zp, zm), nup = zm / k, num = zp / k;
+  out.salt = cOf.get(cation) / nup;
+  // K = ∂c/∂ζ over the two ions: an ideal store's c itself, a statistics store's from its slopes (its
+  // inputs the model's ζ in rotation from its own, features.js)
+  const ions = [cation, anion], Kmat = [[0, 0], [0, 0]];
+  if (!ions.every((i) => storeOf.has(i))) return out;
+  for (const [a, i] of ions.entries()) {
+    const st = storeOf.get(i);
+    if (st.law.name === 'ideal') { Kmat[a][a] = cOf.get(i); continue; }
+    if (!(mat.modelOf?.[i] >= 0)) return out;
+    const md = mat.models[mat.modelOf[i]], m = md.species.length, own = mat.slotOf[i];
+    for (let q = 0; q < m; q++) { const j = md.species[(own + q) % m], b = ions.indexOf(j); if (b >= 0) Kmat[a][b] = ws.slopes[st.offset + q] / st.measure; }
+  }
+  const det = Kmat[0][0] * Kmat[1][1] - Kmat[0][1] * Kmat[1][0], inv = [[Kmat[1][1] / det, -Kmat[0][1] / det], [-Kmat[1][0] / det, Kmat[0][0] / det]];
+  const nu = [nup, num], total = nup + num;
+  let q = 0;
+  for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) q += nu[a] * inv[a][b] * nu[b];
+  out.thermo = (out.salt / total) * q;
+  return out;
 }
