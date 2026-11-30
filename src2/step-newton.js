@@ -7,6 +7,11 @@
 // rows (adopt) rather than measuring the same point again: the state a re-measure would leave, bit
 // for bit (43% of the CV's assemblies were such repeats). The equation's own work arrays are left as
 // the trial's residual wrote them, which is the residual at x.
+// A point that passes its rows after a full step is confirmed by the chord correction, the last
+// factor's, where that is below stepTol/2 and a quarter of the step before it; the state then
+// differs from a fresh factor's by what the two corrections differ by, far below stepTol (measured
+// on the suite: states within 1.3e-9 RT, currents above their floor within 1e-5 of themselves, a
+// third of the factorizations gone). opts.chordFinish: false factors every point instead.
 import { countFactor } from './ladders.js';
 import { evaluate, workspace, EVALUATED } from './assemble.js';
 import { addToState } from './kernels/state.js';
@@ -84,11 +89,39 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
     addToState(trial.u, trial.uLo, delta, lambda);
   }
 
+  // Converged at x with the correction delta in hand: polish with it (this also resolves multiplier
+  // changes when the potentials themselves were converged), and judge the identities.
+  function finish(eqn, x) {
+    propose(x, 1);
+    const polished = measure(eqn, trial, next, limit);
+    if (polished <= 1) adopt(x, polished);
+    else measure(eqn, x, rhs, atol);
+    return eqn.check(x, delta);
+  }
+
   return function run(eqn, x) {
     trial.V.set(x.V);
     let previous = measure(eqn, x, rhs, atol);
     if (previous === Infinity) return overflowReason(model, x.u, x.uLo, x.V, 'the starting assembly overflows');
+    // (the last iteration's factor, still live (nothing has bound the plan since), and its correction's size)
+    let chord = null, chordFrom = Infinity;
     for (let it = 0; it < opts.maxIterations; it++) {
+      // A point that passes its rows is confirmed by its correction alone. A third of all
+      // factorizations were taken for that, at the point a full step had just reached: the chord
+      // correction, the last factor's, measures it there instead. Taken where it is below half of
+      // stepTol and a quarter of the step before it (the iteration contracting, so the Newton
+      // correction is within a factor of two of it); else the point is factored as before.
+      if (chord && previous <= 1 && opts.chordFinish !== false) {
+        let ok = false;
+        try {
+          ok = chord.solve(rhs, delta, solveOptions).ok;
+        } catch {}
+        const size = ok ? norm(delta) : Infinity;
+        if (size <= opts.stepTol / 2 && size <= chordFrom / 4) {
+          diagnostics.chordFinishes = (diagnostics.chordFinishes ?? 0) + 1;
+          return finish(eqn, x);
+        }
+      }
       let op;
       try {
         op = eqn.bind(x);
@@ -102,15 +135,8 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
         return `the step matrix: ${error.message}`;
       }
       const size = norm(delta);
-      if (previous <= 1 && size <= opts.stepTol) {
-        // Polish with the correction already in hand. This also resolves multiplier changes
-        // when the potentials themselves were converged.
-        propose(x, 1);
-        const polished = measure(eqn, trial, next, limit);
-        if (polished <= 1) adopt(x, polished);
-        else measure(eqn, x, rhs, atol);
-        return eqn.check(x, delta);
-      }
+      if (previous <= 1 && size <= opts.stepTol) return finish(eqn, x);
+      chord = op; chordFrom = size;
       // (at most 10 a step: in the potentials, or in what the equation says its step moves, its
       // laws' inputs for a jump's projection, where every potential may move together far further)
       let lambda = Math.min(1, 10 / (eqn.reach ? eqn.reach(delta) : size)), accepted = false;
