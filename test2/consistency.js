@@ -33,6 +33,9 @@ import { stability } from '../src2/stability.js';
 import { advance } from '../src2/advance.js';
 import { branch } from '../src2/branch.js';
 import { solution } from '../src2/readout.js';
+import { source as sourceLaw } from '../src2/constitutive.js';
+import { FARADAY as FARADAY_ } from '../src2/constants.js';
+import { key } from '../src2/features.js';
 
 const current = (model, state, terminal) => solution(model, state).terminals[terminal].current;
 const voltage = (model, state, terminal) => solution(model, state).terminals[terminal].V;
@@ -308,4 +311,94 @@ export function checkScaledTwin(def, { areas = [1e-12, 1e-6, 1, 1e3], terminal =
     if (base.branch && !base.branch.reason) push('branch', !r.branch.reason && r.branch.n === base.branch.n && Math.abs(r.branch.V - base.branch.V) < 1e-9, r.branch.reason ?? `${r.branch.n} points to ${r.branch.V} V vs ${base.branch.n}, ${base.branch.V}`);
   }
   return { ok: checks.every((c) => c.pass), checks };
+}
+
+// Light's reciprocity (M. B. Lundeberg and F. H. L. Koppens, "Thermodynamic reciprocity in scanning
+// photocurrent maps", arXiv:2011.04311 (2020), Eqs. 8–9, extending Rau–Brendel (1998) and Donolato
+// (1985)). In linear response about equilibrium (B = 0), the current a source deposits at a point
+// reaches a terminal with the weight that terminal's dark bias moves the source's products' levels
+// there: a light making e⁻ + h⁺ at x sends I/(F·g) = (δV_h(x) − δV_e(x))/δV_b out of the terminal
+// (the paper's I, toward its reservoir: minus driftlet's current, positive into the device), and in
+// general Σν_i·δμ̄_i(x)/(F·δV_b) over what it makes. Two routes, one per light channel (one per node
+// of its material: the generation in that node's box):
+//   route 1  the source driven: the light's channel, its law a source whose rate is its own times the
+//            V̂ of a port of its own (a port declared only to be a terminal, its records dropped),
+//            excited by impedance at ω = 0 with every voltage held: the short-circuit current per
+//            unit of the channel's rate;
+//   route 2  the terminal driven, dark: impedance's DC response (its hook) at the node the light
+//            declares and of what it declares it makes, Σ ν·δη̂ per δV̂ (a held level at its
+//            hold's drive weight), read apart from the channel's scatter.
+// One factor serves both. The discrete operator at equilibrium is symmetric in the levels (each
+// channel's rate, linearised where every affinity is 0, is its conductance times its affinity, and
+// the affinity is −Σν·level over the very endpoints it scatters to), so the two agree to rounding
+// on any grid, not only as h → 0: each to 64ε of the largest, the solve refined to 1e-15
+// (impedance's default stopping point, rtol 1e-13 and xtol 1e-12, left graded diodes' routes 2e-13
+// to 8.5e-13 apart, 900 to 3800ε, with and without the grading; refined further, 0.5 to 6ε: the
+// refinement's stopping point, not an asymmetry). And Eq. 8 against the light itself:
+// the lit device's short-circuit current at the definition's light times 1, 1/2, 1/4 (fresh steady
+// solves, Richardson, its spread the tolerance) against Σ r·F·g over every channel, route 2's r.
+// The definition is the device dark at equilibrium (every contact at one voltage) with its light
+// declared; sample caps the channels driven in route 1 (spread evenly, the ends kept).
+// checkReciprocity(def, { terminal, sample, eq8 }) → { ok, checks, r: [{ id, x, r1, r2 }] }.
+export function checkReciprocity(def, { terminal = 'right', sample = 24, eq8 = true, solveOptions = { rtol: 1e-15, xtol: 1e-15, maxSteps: 16 } } = {}) {
+  const EPS = Number.EPSILON, F = FARADAY_;
+  const Vs = new Set(['left', 'right'].map((s) => def.contacts[s]?.V ?? 0));
+  if (Vs.size !== 1 || (def.ports ?? []).length) throw new RangeError('checkReciprocity: the device must be at equilibrium, both contacts at one voltage, and have no ports of its own');
+  const lit = compile(def), lights = lit.records.filter((rec) => rec.id.startsWith('light:')).flatMap((rec) => rec.channels);
+  if (!lights.length) throw new RangeError('checkReciprocity: the definition declares no light (or it falls on no node)');
+  // (route 1 drives the channels with an endpoint the device solves for: one whose every product is
+  // a contact's held level hands them to its reservoirs, a current of exactly 0 that impedance
+  // refuses to read, and route 2's Σν·δη̂ there is its holds' drive weights, Σν·z = 0 likewise)
+  const litOf = new Map(lit.layout.channels.map((c) => [c.id, c]));
+  const inside = lights.map((c, k) => k).filter((k) => litOf.get(lights[k].id).rows.length > 0);
+  const pick = inside.length <= sample ? inside : [...new Set(Array.from({ length: sample }, (_, k) => inside[Math.round((k * (inside.length - 1)) / (sample - 1))]))];
+  const driven = new Map(pick.map((k, j) => [lights[k].id, `pair${j}`]));
+  const material = lit.spec.regions.findIndex((reg) => !lit.spec.materials[reg.material].conductor);
+  const d = { ...def, ports: pick.map((_, j) => ({ name: `pair${j}`, region: material, V: [...Vs][0], area: 1, capacitance: { C: 1, zeroCharge: 0 } })) };
+  const rewrite = (recs) => recs.filter((rec) => !rec.id.startsWith('port:pair')).map((rec) => (!rec.id.startsWith('light:') ? rec : {
+    ...rec, channels: rec.channels.filter((c) => driven.has(c.id)).map((c) => ({ ...c, law: sourceLaw, params: c.params, inputs: [{ terms: [], constant: 0, drive: [[driven.get(c.id), 1]] }] })),
+  }));
+  const m = compile(d, { records: rewrite, checkGauge: false }), s = solve(m, null);
+  const checks = [], r = [];
+  if (!s.ok) return { ok: false, checks: [{ name: 'the dark device', pass: false, note: s.reason }], r };
+  const L = m.layout, names = [terminal, ...pick.map((_, j) => `pair${j}`)];
+  let dx = null;
+  const Y = impedance(m, s.state, { terminals: names, omegas: [0], ...solveOptions, response: ({ terminal: t, x, xLo }) => {
+    if (t === terminal) dx = Float64Array.from({ length: L.n }, (_, k) => x.re[k] + xLo.re[k]);
+  } });
+  if (!Y.ok) return { ok: false, checks: [{ name: 'impedance at ω = 0', pass: false, note: Y.reason ?? Y.points?.[0]?.reason }], r };
+  // route 2 where the light says it makes its products, not where its channel scatters them: at its
+  // node (its box's) and its makes, each level's δη̂ (a held one its hold's drive weight), so a
+  // product scattered to another node shows (a level a shared face tie renamed is read under the
+  // channel's own key for it)
+  const holdOf = new Map(m.records.flatMap((rec) => rec.holds).filter((h) => h.level).map((h) => [h.key, h.level]));
+  const levelOf = (k) => {
+    if (L.slotOf.has(k)) return dx[L.slotOf.get(k)];
+    if (holdOf.has(k)) return holdOf.get(k).drive.reduce((q, [t, w]) => q + (t === terminal ? w : 0), 0);
+    return null;
+  };
+  const route2 = (c) => {
+    const lt = lit.spec.light.find((l) => l.name === c.id.slice('light@'.length, c.id.lastIndexOf(':'))), g = c.support[0][0];
+    return lt.makes.reduce((q, t, j) => q + t.nu * (levelOf(key.eta(g, t.i)) ?? levelOf(c.nu[j][0])), 0);
+  };
+  const darkOf = new Map(m.records.filter((rec) => rec.id.startsWith('light:')).flatMap((rec) => rec.channels).map((c) => [c.id, c]));
+  const k = names.length, a = m.terminals.findIndex((t) => t.name === terminal);
+  pick.forEach((idx, j) => {
+    const c = darkOf.get(lights[idx].id), rate = c.params[0];
+    const r1 = -(Y.currents.re[a * k + 1 + j] * m.VT) / (F * rate);
+    r.push({ id: c.id, x: lit.spec.grid.x[c.support[0][0]], r1, r2: route2(c) });
+  });
+  const rmax = Math.max(...r.map((e) => Math.max(Math.abs(e.r1), Math.abs(e.r2))), 1e-300), tol = 64 * EPS * rmax;
+  for (const e of r) checks.push({ name: `reciprocity at ${e.id}`, value: e.r1, reference: e.r2, error: Math.abs(e.r1 - e.r2), tol, pass: Math.abs(e.r1 - e.r2) <= tol });
+  if (eq8) {
+    // the map over every channel, the contacts' too
+    const want = lights.reduce((q, c) => q + route2(c) * F * c.params[0], 0);
+    const scaled = (f) => ({ ...def, light: def.light.map((lt) => (lt.rate !== undefined ? { ...lt, rate: lt.rate * f } : { ...lt, flux: lt.flux * f })) });
+    const J = (f) => { const mm = compile(scaled(f)), ss = solve(mm, null); return ss.ok ? -solution(mm, ss.state).terminals[terminal].current : NaN; };
+    const [J1, J2, J4] = [J(1), J(0.5), J(0.25)], c1 = 4 * J2 - J1, c2 = 2 * (4 * J4 - J2), spread = Math.abs(c2 - c1);
+    const tol8 = Math.max(10 * spread, 64 * EPS * Math.abs(want));
+    checks.push({ name: 'Eq. 8: the light\'s own short-circuit current, Σ r·F·g', value: c2, reference: want, error: Math.abs(c2 - want), tol: tol8, pass: Math.abs(c2 - want) <= tol8,
+      note: `Richardson spread ${spread.toExponential(2)}; the light at 1, 1/2, 1/4: ${[J1, J2, J4].map((v) => v.toExponential(6)).join(', ')}` });
+  }
+  return { ok: checks.every((c) => c.pass), checks, r };
 }
