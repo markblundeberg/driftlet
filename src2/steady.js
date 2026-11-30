@@ -2,7 +2,8 @@
 // (ties.js): a shared tie is no unknown and no row of its own, a kept one a multiplier; Newton
 // sees an ordinary layout either way. newton(model, start, controls, options)
 // → { ok: true, state, diagnostics } | { ok: false, reason, diagnostics }; it never returns an
-// unconverged state as a solution.
+// unconverged state as a solution. Its start is a state (this model's): it has no cold start, and
+// a null start, or another model's state, is a reason, not a throw.
 //
 // The equations: every physical row F(x) = 0, except that each conserved combination w (the
 // drive's facts) replaces one balance row of its support, through the operator's law mechanism,
@@ -707,6 +708,9 @@ function controlsProblem(model, controls) {
 }
 
 export function newton(model, start, controls = {}, options = {}) {
+  // (it has no cold start: from null it read start.u and threw a TypeError, the Stage 3 draft's §6.11)
+  if (!start || !start.u || !start.uLo) return { ok: false, reason: `newton: it starts from a state (a solve's, an advance's or a branch's), and has no cold start of its own: got ${start === null ? 'null' : typeof start === 'object' ? 'an object with no u and uLo' : String(start)} (solve(model, null) makes the cold start)`, diagnostics: {} };
+  if (start.modelKey !== undefined && start.modelKey !== model.key) return { ok: false, reason: `newton: the state is another model's (${start.modelKey}, not ${model.key})`, diagnostics: {} };
   const bad = controlsProblem(model, controls);
   if (bad) return { ok: false, reason: bad, diagnostics: {} };
   return runNewton(model, start, controls, options);
