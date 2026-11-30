@@ -106,21 +106,30 @@ const FE = ['Fe3+', 'Fe2+', 'Na+', 'Cl-', 'e-'];
 const feSpecies = () => [{ name: 'Fe3+', z: 3, cRef: 1000 }, { name: 'Fe2+', z: 2, cRef: 1000 }, { name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }, { name: 'e-', z: -1 }];
 // one electrode, the rest made negligible: a 0.1 µm layer, fast diffusion (no concentration drop),
 // 1 M of supporting salt and a Stern C of 1e-4 F/m² (the diffuse layer's drop, a Frumkin shift,
-// ~1e-3 of the current at 0.2 V), the counter electrode's k0 a million times the working one's
-function bvCell(V, { k0 = 1e-4, alpha = 0.4, c = 10, salt = 1000, C = 1e-4, counter = 1e6, D = 1e-7, L = 1e-7, T = 298.15 } = {}) {
-  const face = (k) => ({ phi: { type: 'capacitive', C }, zeroCharge: 0, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: k, alpha }] });
-  const sp = { D, mu0: 0 };
-  return { T, species: feSpecies(),
-    materials: { water: { epsr: 78.4, species: { 'Fe3+': sp, 'Fe2+': sp, 'Na+': sp, 'Cl-': sp } }, Pt: metal() },
-    regions: [{ material: 'Pt', length: 1e-6 }, { material: 'water', length: L, c0: { 'Fe3+': c, 'Fe2+': c, 'Na+': salt, 'Cl-': salt + 5 * c } }, { material: 'Pt', length: 1e-6 }],
+// ~1e-3 of the current at 0.2 V), the counter electrode's k0 a million times the working one's.
+// Its oxidant and reductant at unequal concentrations (30 and 3 mol/m³), so that i0 sees the
+// reaction orders (with them equal, swapping the two exponents left every test here passing: the
+// review's plant P5), and zeroCharge at the Nernst potential, so each face is uncharged at rest.
+function bvCell(V, { k0 = 1e-4, alpha = 0.4, ox = 30, red = 3, salt = 1000, C = 1e-4, counter = 1e6, D = 1e-7, L = 1e-7, T = 298.15, n = 1 } = {}) {
+  const reduced = n === 1 ? 'Fe2+' : 'Fe+', E = ((Rg * T) / (n * F)) * Math.log(ox / red);
+  const face = (k) => ({ phi: { type: 'capacitive', C }, zeroCharge: E, reactions: [{ equation: n === 1 ? 'Fe3+ + e- = Fe2+' : 'Fe3+ + 2 e- = Fe+', k0: k, alpha }] });
+  const sp = { D, mu0: 0 }, species = feSpecies();
+  if (n !== 1) species[1] = { name: 'Fe+', z: 1, cRef: 1000 };
+  return { T, species,
+    materials: { water: { epsr: 78.4, species: { 'Fe3+': sp, [reduced]: sp, 'Na+': sp, 'Cl-': sp } }, Pt: metal() },
+    regions: [{ material: 'Pt', length: 1e-6 }, { material: 'water', length: L, c0: { 'Fe3+': ox, [reduced]: red, 'Na+': salt, 'Cl-': salt + 3 * ox + (3 - n) * red } }, { material: 'Pt', length: 1e-6 }],
     interfaces: [face(k0), face(k0 * counter)], contacts: { left: held({ V }), right: held() }, grid: { hmin: 3e-11, hmax: 2e-9, ratio: 1.15 } };
 }
 
-test('Butler–Volmer\'s closed form: I(η) = i0·(e^{(1−α)fη} − e^{−αfη}), i0 = F·k0·(c_ox/c_ref)^{1−α}(c_red/c_ref)^α, and its Tafel slopes', () => {
-  // (α is 1.x's, the forward (reduction) one: the anodic branch's slope is (1−α)f)
-  const T = 298.15, f = F / (Rg * T), k0 = 1e-4, alpha = 0.4, c = 10, i0 = F * k0 * (c / 1000) ** (1 - alpha) * (c / 1000) ** alpha;
-  const I = (eta) => { const m = compile(bvCell(eta)), s = solve(m, null); assert.ok(s.ok, s.reason); return solution(m, s.state).terminals.left.current; };
-  for (const eta of [-0.2, -0.1, -0.02, 0.02, 0.1, 0.2]) near(I(eta), i0 * (Math.exp((1 - alpha) * f * eta) - Math.exp(-alpha * f * eta)), 2e-3, `η ${eta} V`);
+test('Butler–Volmer\'s closed form: I(η) = i0·(e^{(1−α)nfη} − e^{−αnfη}), i0 = nF·k0·(c_ox/c_ref)^{1−α}(c_red/c_ref)^α, its Tafel slopes, and two electrons', () => {
+  // (α is 1.x's, the forward (reduction) one: the anodic branch's slope is (1−α)nf, an n-electron
+  // step concerted; η is V, each face at its Nernst potential at rest)
+  const T = 298.15, f = F / (Rg * T), k0 = 1e-4, alpha = 0.4;
+  const I = (eta, n = 1) => { const m = compile(bvCell(eta, { n })), s = solve(m, null); assert.ok(s.ok, s.reason); return solution(m, s.state).terminals.left.current; };
+  for (const n of [1, 2]) {
+    const i0 = n * F * k0 * (30 / 1000) ** (1 - alpha) * (3 / 1000) ** alpha;
+    for (const eta of n === 1 ? [-0.2, -0.1, -0.02, 0.02, 0.1, 0.2] : [-0.1, -0.03, 0.03, 0.1]) near(I(eta, n), i0 * (Math.exp((1 - alpha) * n * f * eta) - Math.exp(-alpha * n * f * eta)), 2e-3, `n ${n}, η ${eta} V`);
+  }
   near(Math.log(I(0.2) / I(0.18)) / 0.02, (1 - alpha) * f, 5e-3, 'the anodic Tafel slope (1 − α)f');
   near(Math.log(I(-0.2) / I(-0.18)) / -0.02, -alpha * f, 5e-3, 'the cathodic Tafel slope −αf');
 });
