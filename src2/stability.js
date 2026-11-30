@@ -38,6 +38,13 @@
 // has no negative direction (storage-inertia.js, a block LDLᵀ; diagnostics.storage).
 // At that threshold the detailed-balance projection has real nonpositive rates;
 // a verified growing or oscillatory mode outside its error invalidates the check.
+// Or, at any drive, the dissipation certificate (diagnostics.dissipation, dissipation()
+// below): the store convex and the symmetric part of the storing rows' pairing with J,
+// less rate times the storage form, positive definite on the same states and the
+// conserved amounts' constraints, by a margin over its rounding. Every finite mode then
+// has Re λ ≤ −rate, without a complete count; a verified mode past that bound refuses the
+// result. It is computed whenever the verdict isn't already 'stable' on a native device.
+// An undecided verdict's reason names each certificate that failed and what is left.
 // With contour: true a separate argument count on the nominal pencil can
 // also decide the verdict. An unavailable count leaves other decisions in
 // force and a contradiction refuses the result. A decided verdict with this
@@ -58,11 +65,12 @@ import { pairResolution } from './row-floor.js';
 import { addTerm } from './kernels/sum.js';
 import { stabilityError } from './stability-error.js';
 import { assessContour, contourCount } from './stability-contour.js';
-import { storageInertia } from './storage-inertia.js';
+import { dissipationForms, dissipationInertia, storageInertia } from './storage-inertia.js';
 
 const EPS = Number.EPSILON;
 const RITZ_RESOLUTION = 1e-6;
 const BALANCE_ROUNDOFF = 64 * EPS;
+const DISSIPATION_MARGIN = 1e-8;
 const DEFAULTS = {
   modes: 4, tolerance: 1e-6, stateRtol: 1e-11, stateAtolRT: 1e-13,
   islands: true, islandRatio: 1e-8, maxExchanges: 4, contour: false, contourBudget: 1024,
@@ -545,6 +553,57 @@ function detailedBalance(model, ws) {
   return true;
 }
 
+// The dissipation certificate, at any drive. For a finite mode (J + λM)v = 0 the algebraic rows
+// give A v = 0, and pairing each storing row with its own slot gives v*(J v) + λ v*(M v) = 0 over
+// those rows. On A's null space v*(M v) is the storage form Q, real (the store is a free energy's
+// Hessian, and a Gauss row books the same charges its stores do: what storageInertia already rests
+// on) and convex; so Re λ = −Re v*(J v)/Q(v) = −H(v)/Q(v), H the symmetric part of the pairing. With H
+// − τQ positive definite there, Re λ ≤ −τ for every finite mode: no growing or neutral mode can hide
+// from it, however incomplete the search. It's sufficient, not necessary: near detailed balance H is
+// the dissipation and τ the slowest rate; a drive skews J, and a regenerative device (a thyristor
+// near its folds) has a direction where H < 0 while every mode still decays. Native devices only (a
+// record's store or rate law has no pairing known to be symmetric). rate: the largest τ tried that
+// passed (halving from the rightmost verified rate, then three steps between the last two).
+function dissipation(model, ws, cache, storage, front, slowest, laws, balanced) {
+  const fail = (reason, extra = {}) => ({ ok: false, reason, ...extra });
+  if (!model.native) return fail('the dissipation form is defined for native devices: a record\'s store or rate law has no pairing known to be symmetric');
+  if (!storage.ok) return fail(`the store's convexity check didn't conclude: ${storage.reason}`);
+  if (storage.negative) return fail(`the stored amounts' free energy is not convex here (${storage.negative} direction${storage.negative > 1 ? 's' : ''})`);
+  const forms = dissipationForms(model, ws, cache, laws);
+  // (each test less DISSIPATION_MARGIN·I in the form's scaled variables: definite by more than its
+  // rounding. Only on a failure, the same form without it, to say which it was)
+  const at = dissipationInertia(forms, 0, DISSIPATION_MARGIN);
+  if (!at.ok) return fail(`the dissipation form's check didn't conclude: ${at.reason}`, { work: at.work ?? 0 });
+  let work = at.work;
+  if (at.negative || at.zero) {
+    const bare = dissipationInertia(forms, 0);
+    work += bare.work ?? 0;
+    // (at detailed balance the form is the dissipation itself, never negative: a negative sign there is
+    // rounding, though a zero, a direction that dissipates nothing, can be real)
+    if (bare.ok && !bare.zero && (!bare.negative || balanced)) return fail(`the dissipation form is definite only within its rounding: by less than ${DISSIPATION_MARGIN} of its scale, which rounding could fake (a slow rate beside a fast one, or a near-cancellation)`, { work });
+    const neg = bare.ok ? bare.negative : at.negative, nil = bare.ok ? bare.zero : at.zero;
+    const parts = [neg && `${neg} direction${neg > 1 ? 's' : ''} where the drive's skew outweighs the dissipation`,
+      nil && `${nil} where nothing dissipates`].filter(Boolean).join(' and ');
+    return fail(`the dissipation form has ${parts}`, { negative: neg, zero: nil, work });
+  }
+  const pass = (tau) => {
+    const r = dissipationInertia(forms, tau, DISSIPATION_MARGIN);
+    work += r.work ?? 0;
+    return r.ok && r.negative === 0 && r.zero === 0;
+  };
+  let hi = front && front.lambda.re < 0 ? -front.lambda.re : Number.isFinite(slowest) ? slowest : 0, lo = 0, steps = 0;
+  for (let k = 0; k < 24 && hi > 0; k++, steps++) {
+    if (pass(hi)) { lo = hi; break; }
+    hi /= 2;
+  }
+  // (then between lo and 2·lo, geometrically: ×√2, ×2^¼, ×2^⅛)
+  if (lo > 0) for (const factor of [Math.SQRT2, Math.sqrt(Math.SQRT2), Math.sqrt(Math.sqrt(Math.SQRT2))]) {
+    steps++;
+    if (pass(lo * factor)) lo *= factor;
+  }
+  return { ok: true, rate: lo, work, steps: steps + 1 };
+}
+
 // A converged prefix in the distance ordering of a shift. A Ritz value
 // near a different verified rate is evidence for that location even when
 // the back-transformed center lost digits. Stop before the first hole.
@@ -859,11 +918,28 @@ function runStability(model, state, options, cache) {
     : unresolved ? `could not verify a candidate in the leading window: ${unresolved.reason}`
     : onlyDC ? 'the DC search did not resolve the requested leading modes. Omit shifts to use the default multiscale search.'
     : `${window.disks.find((d) => d.reason)?.reason ?? 'the shifted search did not resolve the requested leading modes'}. Try a larger dimension, fewer modes or shifts on additional rate scales.`;
+  // (when neither the count nor detailed balance decided: the dissipation certificate, which also
+  // checks a verified growing mode, the two contradicting each other being a refusal)
+  let dissipative = false;
+  if (verdict !== 'stable' && model.native) {
+    const st = storage ?? storageInertia(model, ws, cache);
+    diagnostics.storage ??= st;
+    const d = diagnostics.dissipation = dissipation(model, ws, cache, st, modes[0], p.slowest, p.laws, balanced);
+    if (d.ok) {
+      const conflict = verified.find(({ lambda, error }) => lambda.re - 10 * error > -d.rate);
+      if (conflict) {
+        d.conflict = conflict.lambda;
+        return { ...refusal(`a verified mode at ${conflict.lambda.re.toExponential(6)} s⁻¹ contradicts the dissipation certificate (every mode decaying at least ${d.rate.toExponential(3)} s⁻¹)`), modes, window, diagnostics };
+      }
+      dissipative = true;
+      verdict = 'stable';
+    }
+  }
   if (opts.contour) {
     diagnostics.contour = nominalCount(model, p, opts);
     verdict = assessContour(verdict, diagnostics.contour, {
       growing: verified.filter(({ lambda, error }) => lambda.re > 10 * error).length,
-      completeDecay: window.complete && damped, passive, balanceConflict,
+      completeDecay: window.complete && damped, passive: passive || dissipative, balanceConflict,
       axisUncertain: verified.some(({ lambda, error }) => Math.abs(lambda.re) <= 10 * error),
     });
     if (verdict === null) return { ...refusal(diagnostics.contour.reason), modes, window, diagnostics };
@@ -873,10 +949,18 @@ function runStability(model, state, options, cache) {
     ? `the stored amounts' free energy is not convex at this state (${storage.negative} direction${storage.negative > 1 ? 's' : ''} where it curves down), so detailed balance doesn't decide and the search found no growing mode`
     : `detailed balance decides only with a convex store, and its check didn't conclude: ${storage.reason}`;
   const decided = verdict !== 'undecided';
-  const reason = resolved && decided && (window.rightmost || opts.contour) ? undefined
-    : opts.contour && decided ? `the verdict is ${verdict}. Mode search: ${window.modeReason}`
+  let reason = resolved && decided && (window.rightmost || opts.contour || dissipative) ? undefined
+    : (opts.contour || dissipative) && decided ? `the verdict is ${verdict}. Mode search: ${window.modeReason}`
     : diagnostics.contour?.reason ?? window.modeReason ?? unconvex ?? (!window.rightmost
       ? 'the bounded search may miss modes farther right. Try a larger dimension or shifts on additional rate scales.'
       : 'the rightmost sign is unresolved within its reported error');
-  return { ok: resolved || opts.contour && decided, modes, verdict, window, diagnostics, ...(reason && { reason }) };
+  // (undecided: each certificate tried and why it failed, and what's left to try)
+  if (!decided) {
+    const d = diagnostics.dissipation, tried = [];
+    if (!window.complete) tried.push(`the mode count is incomplete (${verified.length} of at most ${p.rankBound} finite modes verified)`);
+    if (d && !d.ok) tried.push(`the dissipation certificate failed: ${d.reason}`);
+    if (!opts.contour) tried.push('contour: true would count the growing modes directly');
+    if (tried.length) reason = `${reason.replace(/\.$/, '')}. Not decided: ${tried.join('; ')}.`;
+  }
+  return { ok: resolved || (opts.contour || dissipative) && decided, modes, verdict, window, diagnostics, ...(reason && { reason }) };
 }
