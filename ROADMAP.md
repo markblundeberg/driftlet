@@ -731,7 +731,8 @@ one when this list is worth it.
 
 - **src2: the diffuse isotherm's mesh condition at branch's points.** `conditions.js` refuses a
   state below the edge width its layer needs in solve, advance, stability and impedance. Branch's
-  points are certified by steady's Newton, not solve, and aren't checked. Also not yet ported from
+  points are certified by steady's Newton, not solve, and aren't checked (stability's 'stable' at
+  them is: detailed balance now decides only with the storage form convex, src2/storage-inertia.js). Also not yet ported from
   1.x's layer: its crowded (lattice) form, the draw across it (Frumkin/Levich, F7), and the layer
   beside a conductor's face.
 - **src2 advance: small steps on a strictly neutral device.** A step shorter than about 1 ns on

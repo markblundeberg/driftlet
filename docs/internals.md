@@ -213,10 +213,19 @@ of kind `state`, with a row of its own (a rate row with storage, conserving noth
 charge) and its fraction stored there. A modulating channel relaxes it at α(V)(1 − x) − β(V)x,
 with V the gap's drop −D/C (a0-face-design §7), and a gated link's law is its base law times
 Π x^p. A gate reads the membrane's own drop, not the bath-to-bath voltage: that is the field its
-sensor sits in, and it is gauge-invariant (master's d8add2d). Hodgkin and Huxley fitted α and β to
-the bath-to-bath voltage, so with resolved diffuse layers the space-clamped axon's Hopf is
-8.853 µA/cm², not the textbook's 9.775, and it climbs to 9.775 as the layers' capacitance grows
-(test2/axon.test.js). The cold start puts a gate at α/(α + β) of the starting drop. A jump's projection keeps its
+sensor sits in, and it is gauge-invariant (master's d8add2d). Which voltage the rates are read in
+is a calibration convention, not a correction to Hodgkin and Huxley: their α, β and C_m are fits in
+the bath-to-bath voltage, which folds in the diffuse layers' drop. Read in the membrane's drop
+unchanged, they make a different axon, whose space-clamped Hopf with the layers resolved is
+8.8504 µA/cm² (the analytic layers' value, which the resolved device converges to), not the
+textbook's 9.7754; in that model the 9% is the diffuse layers, and it closes as their capacitance
+grows (test2/axon.test.js). Translated to the membrane's drop instead (each gate's midpoint and
+scale × 0.98709, the drop's share of the bath-to-bath voltage near rest, and C_m 1.01308 µF/cm², so
+that C_m in series with the layers is the fitted 1), the textbook returns: the analytic device's Hopf
+is 9.775075 µA/cm² at L = 125 nm, the water's polarization below 9.7754, and the cold HH review's
+ODE gives 9.775408. As physics the layers' share is good to a factor of two at best: at
+0.45 M, λ_D = 0.44 nm is an ion's diameter, there is no Stern layer, and ε is water's at 25 °C.
+The cold start puts a gate at α/(α + β) of the starting drop. A jump's projection keeps its
 fraction. The ε = 0 version (1.x's countercharge in the edge cells) is refused, for 2B.
 
 ### Diffuse layers on the slice

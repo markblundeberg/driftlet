@@ -7,9 +7,11 @@
 // V_m = σ/C_m (design §7). Its Hopf is at 8.852875 µA/cm², ω 573.57 rad/s. (Gates on the
 // bulk-to-bulk voltage instead, C_eff·dV/dt = I − Σg(V − E) with one V, put it at 9.738394; the
 // textbook ODE, C_m alone, at 9.775438, the audit's 9.7754.) The device sits below that limit by
-// the water's own concentration polarization, ∝ its length L (its μm against √(2D/ω) ≈ 2.6 μm):
-// −2.25e-3, −1.10e-3, −0.47e-3 µA/cm² at L = 1, 0.5, 0.25 μm on the finest grid, 2.0 and 1.26
-// alike (the mesh study's REPORT.md).
+// the water's own concentration polarization, −2.434e-3 µA/cm² at L = 1 μm: by the analytic (ε = 0,
+// grid-free) device, −3.793e-3, −2.434e-3, −1.281e-3, −0.648e-3, −0.325e-3, −0.163e-3 at L = 2, 1,
+// 0.5, 0.25, 0.125, 0.0625 μm (the cold review's Lscan-analytic.ndjson; 1, 0.5 and 0.25 rerun here).
+// That is ∝ L only below about 0.5 μm, already sub-linear at 1 μm (against √(2D/ω) ≈ 2.6 μm). (The
+// mesh study's −2.25e-3 carried its 994-node grid's +1.8e-4.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
@@ -202,8 +204,12 @@ test('the axon mirrored (the inside on the left), and with its species listed th
 // capacitance grows (ε raised: C_d = ε/λ_D ∝ √ε), the 0.77 mV between V_m and V_b at the Hopf
 // shrinks, and the device's Hopf climbs to the textbook's, its deficit halving with each ×4 in ε
 // (the ODE's: 0.9226, 0.4604, 0.2299, 0.1149, 0.0574 at ε × 1, 4, 16, 64, 256): the 9% is the
-// diffuse layers and nothing else. (The device stays ~2e-3 below the ODE at each ε: the water's
-// own polarization, above.)
+// diffuse layers and nothing else, in this model. Which voltage HH's rates are read in is a
+// calibration convention, not a correction to their axon: translated to V_m (each gate's midpoint and
+// scale × 0.9870908, C_m 1.01308 µF/cm² so that it's 1 in series with the layers) the textbook
+// returns, 9.775075 on the analytic device at L = 125 nm (the cold review's rescale.log, rerun
+// here; its ODE, 9.775408). (The device stays ~2e-3 below the ODE at each ε: the water's own
+// polarization, above.)
 const ODE_EPS = { 1: 8.852875070646657, 4: 9.315079303894112, 16: 9.545490897347959, 64: 9.660522701241382, 256: 9.717994936063148 };
 const TEXTBOOK = 9.775437995393126;
 test('as the diffuse layers\' capacitance grows, the Hopf climbs to the textbook\'s 9.775438: the 9% is the diffuse layers', () => {
@@ -224,8 +230,12 @@ test('as the diffuse layers\' capacitance grows, the Hopf climbs to the textbook
 // The same axon with its water strictly neutral (ε = 0) and each side's diffuse layer the face's
 // isotherm of ε = 78.3 (Wave 2B, test2/diffuse.test.js): no grid resolves λ_D ≈ 0.44 nm, so its Hopf
 // should hold on any grid, at the resolved device's own limit. The resolved device: 8.853439,
-// 8.851033, 8.850622 µA/cm² on 292, 588 and 994 nodes (the mesh study; 1.26 alike), converging to
-// about 8.8505.
+// 8.851033, 8.850622 µA/cm² on 292, 588 and 994 nodes (the mesh study; 1.26 alike). Those refine hmin
+// and hmax, not the grading ratio, a second discretisation parameter: at hmin 0.01 nm it is
+// 8.8506221, 8.8505477, 8.8505198 at ratio 1.03, 1.015, 1.0075, and 8.8504864 at (0.005 nm, 1.015)
+// (the cold review's resolved-ratio.ndjson). So the resolved device converges to the analytic one's
+// 8.85044, not to the 8.85054 the hmin sequence alone extrapolated to; on uniform grids the
+// convergence is cleanly second order (the test below).
 const RESOLVED_FINEST = 8.8506221; // (994 nodes: hmin 0.01 nm, hmax 12.5 nm, ratio 1.03)
 test('the ε = 0 axon with an analytic diffuse layer: its Hopf the same on any grid, the resolved device\'s limit', () => {
   const runs = [{ hmin: 2e-7, hmax: 2e-7 }, GRIDS.g20, { hmin: 5e-9, hmax: 5e-8, ratio: 1.1 }].map((grid) => hopfByStability(grid, { analytic: true }));
@@ -233,12 +243,22 @@ test('the ε = 0 axon with an analytic diffuse layer: its Hopf the same on any g
   // 18, 42 and 104 nodes: 8.8504416, 8.8504407, 8.8504404
   assert.ok(Math.max(...I) - Math.min(...I) < 2e-6, `grid-independent: ${I}`);
   near(I[2], RESOLVED_FINEST, 3e-5, 'the resolved device on its finest grid');
-  // (within the resolved sequence's last step, 4.1e-4: extrapolated, its limit is about 8.85054, 1e-4
-  // above this, the size of its own grid error)
-  assert.ok(Math.abs(I[2] - RESOLVED_FINEST) < 8.8510334 - RESOLVED_FINEST, `within the resolved sequence's last step: ${I[2]}`);
+  // (below it, as the resolved device is below each coarser grid: its ratio refined, 8.8504864)
+  assert.ok(I[2] < 8.8504864 && 8.8504864 < RESOLVED_FINEST, `below the resolved device's finest grids: ${I[2]}`);
   near(runs[2].omega, 573.5077, 2e-5, 'its ω');
-  // and the ODE's device limit less the water's polarization, −2.25e-3 at L = 1 μm (above)
-  assert.ok(Math.abs(I[2] - (ODE.hopf.I * 100 - 2.25e-3)) < 2e-4, `vs the ODE: ${I[2]}`);
+  // and the ODE's device limit less the water's polarization, −2.434e-3 at L = 1 μm (above)
+  assert.ok(Math.abs(I[2] - (ODE.hopf.I * 100 - 2.434e-3)) < 1e-6, `vs the ODE: ${I[2]}`);
+});
+
+test('the resolved device converges on the analytic one: uniform grids at L = 20 nm, second order, Richardson to the analytic layers\' Hopf', () => {
+  // (the cold review's uniform-L20nm.ndjson: errors 3.680e-3, 9.24e-4, 2.31e-4, 5.8e-5 at h = 0.08,
+  // 0.04, 0.02, 0.01 nm, Richardson 8.8528231 against the analytic device's 8.8528230; two grids here)
+  const L = { L: 2e-8 }, at = (h) => hopfByStability({ hmin: h, hmax: h }, L, [0.0885, 0.0886]).I * 100;
+  const coarse = at(8e-11), fine = at(4e-11), analytic = hopfByStability({ hmin: 2e-9, hmax: 2e-9 }, { ...L, analytic: true }).I * 100;
+  near(analytic, 8.852823033, 1e-9, 'the analytic device at L = 20 nm');
+  const ratio = (coarse - analytic) / (fine - analytic);
+  assert.ok(ratio > 3.9 && ratio < 4.1, `second order: the error falls ${ratio}-fold (${coarse}, ${fine})`);
+  assert.ok(Math.abs((4 * fine - coarse) / 3 - analytic) < 1e-5, `Richardson ${(4 * fine - coarse) / 3} vs ${analytic}`);
 });
 
 test('every driver on the analytic axon and a leaky salt cell; the analytic axon mirrored and with its species reordered', async () => {
