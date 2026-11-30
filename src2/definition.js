@@ -157,10 +157,10 @@ function faceStack(idef, path, dipole) {
 // gap between them holds C, its displacement toward the electrolyte C·(V_F − zeroCharge −
 // φ_edge), the metal's surface charge (design §1, k = 2: planes metal and edge, three gaps, the
 // middle one C with dipole −zeroCharge, or +zeroCharge with the metal on the right). zeroCharge
-// keeps 1.x's meaning, V_F − φ_edge at zero charge; 2.0's own, an electrode potential against a
-// named reference (design §6), comes later. Refused: two conductors, a 'neutral' face beside one
-// (planned), an alignment (a conductor has no φ to align), the cross-section spelt out.
-function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex) {
+// is 1.x's number, V_F − φ_edge at zero charge, or an electrode potential against a named
+// reference (zeroChargeOf). Refused: two conductors, a 'neutral' face beside one (planned), an
+// alignment (a conductor has no φ to align), the cross-section spelt out.
+function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex, RT) {
   need(!(matL.conductor && matR.conductor), `${path}: a face between two conductors (neutral) is planned, not built`);
   for (const k of ['dipole', 'step']) need(idef[k] === undefined, `${path}.${k}: a conductor has no φ, so its face takes no alignment (zeroCharge sets its capacitor)`);
   need(idef.planes === undefined && idef.gaps === undefined, `${path}: a conductor's face is spelt phi: { type: 'capacitive', C } with zeroCharge`);
@@ -169,8 +169,8 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   need(isObject(phi) && (phi.type === 'capacitive' || phi.type === 'neutral'), `${path}.phi: beside a conductor, 'neutral' or { type: 'capacitive', C } (a pinned φ is a contact's)`);
   need(phi.type === 'capacitive', `${path}.phi: a neutral face beside a conductor is planned, not built; give { type: 'capacitive', C } with zeroCharge`);
   fields(phi, `${path}.phi`, ['type', 'C']);
-  const C = positive(phi.C, `${path}.phi.C (F/m²)`), zeroCharge = finite(idef.zeroCharge, `${path}.zeroCharge (V_F − φ_edge at zero charge, V)`);
   const metal = matL.conductor ? 'left' : 'right';
+  const C = positive(phi.C, `${path}.phi.C (F/m²)`), zeroCharge = zeroChargeOf(idef.zeroCharge, `${path}.zeroCharge`, metal === 'left' ? matR : matL, metal === 'left' ? matL : matR, species, speciesIndex, RT);
   need(idef.species === undefined, `${path}.species: nothing crosses a conductor's face but by a reaction`);
   const planes = metal === 'left' ? [{ name: 'metal', charge: 0 }, { name: 'edge', charge: 0 }] : [{ name: 'edge', charge: 0 }, { name: 'metal', charge: 0 }];
   const gaps = [{ dipole: 0, C: null }, { dipole: metal === 'left' ? -zeroCharge : zeroCharge, C }, { dipole: 0, C: null }];
@@ -202,6 +202,43 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   // (its stack is the one source: features.js reads the metal's side from its planes, C and
   // zeroCharge from its gaps)
   return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'conductor', planes, gaps, dipole: NaN, links, reactions };
+}
+
+// A conductor's face's zeroCharge: a number, 1.x's V_F − φ_edge at zero charge (V); or
+// { E, vs: { equation, at } }, the potential of zero charge E (V) measured against a reference
+// electrode: the couple `equation` (as a face's reaction, the metal's carrier one participant) in
+// equilibrium in the solution beside the face at the composition `at` (mol/m³ of each of the
+// couple's dissolved species), E = V_F − V_F,ref between two like metals. The couple's electrons sit
+// at ν_e·μ̄_e = −Σ_j ν_j μ̄_j, μ̄_j = μ°_j + RT·ln(c_j/c_ref,j) + z_jFφ with the solution's μ° and
+// c_ref; charge balance cancels φ from V_F,ref − φ. With no specific adsorption the layer is flat at
+// zero charge, φ_edge = φ_bulk, so zeroCharge = E − Σ_j ν_j(μ°_j + RT·ln(c_j/c_ref,j))/(ν_e·z_e·F).
+// A shift of references that respects the couple moves it by λ_e·V_T/z_e, as the probe moves a
+// number (probe.js shiftReferences): the spelling is gauge-free. (With an adsorbate on the face,
+// φ_edge ≠ φ_bulk at zero charge, and the conversion needs the face's layer solved there:
+// Esin–Markov, with an inner plane beside a conductor, planned.)
+function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT) {
+  if (!isObject(zc)) return finite(zc, `${path} (V_F − φ_edge at zero charge, V; or { E, vs: { equation, at } })`);
+  fields(zc, path, ['E', 'vs']);
+  const E = finite(zc.E, `${path}.E (V, the potential of zero charge against vs)`), vp = `${path}.vs`;
+  need(isObject(zc.vs), `${vp} must be { equation, at }: the reference couple and the solution it's in`);
+  fields(zc.vs, vp, ['equation', 'nu', 'at']);
+  const terms = stoichiometry(zc.vs, vp), where = zc.vs.equation === undefined ? `${vp}.nu` : `${vp}.equation`;
+  need(isObject(zc.vs.at), `${vp}.at must map each of the couple's dissolved species to its concentration (mol/m³)`);
+  const e = metal.conductor.species;
+  let nuE = 0, sum = 0, charge = 0;
+  for (const t of terms) {
+    need(speciesIndex.has(t.name), `${where}: '${t.name}' is not a species (fixed participants, a solid's, are planned)`);
+    const i = speciesIndex.get(t.name);
+    charge += t.nu * species[i].z;
+    if (i === e) { nuE += t.nu; continue; }
+    need(solution.present[i], `${where}: '${t.name}' is absent from '${solution.name}', the solution beside the face`);
+    const c = positive(zc.vs.at[t.name], `${vp}.at.${t.name} (mol/m³)`);
+    sum += t.nu * (solution.mu0[i] + RT * Math.log(c / solution.cRef[i]));
+  }
+  need(nuE !== 0, `${where}: the metal's carrier '${species[e].name}' takes no part: not a reference couple`);
+  need(charge === 0, `${where}: charge doesn't balance`);
+  for (const name of Object.keys(zc.vs.at)) need(terms.some((t) => t.name === name && speciesIndex.get(name) !== e), `${vp}.at.${name}: not one of the couple's dissolved species`);
+  return E - sum / (nuE * species[e].z * FARADAY);
 }
 
 // A capacitive face between two regions (1.x's { phi: { type: 'capacitive', C } }), each of ε > 0
@@ -506,7 +543,7 @@ export function normalize(def) {
     const neutralSide = (m) => !m.conductor && m.epsr === 0;
     if (matL.conductor || matR.conductor) {
       need(!neutralSide(matL) && !neutralSide(matR), `${path}: a conductor's face beside a strictly neutral (ε = 0) side is planned (2B: its diffuse layer as an isotherm on the face's plane, as a capacitive face between two electrolytes takes one)`);
-      faces.push(conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex));
+      faces.push(conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex, RT));
       continue;
     }
     if (isObject(idef.phi) && idef.phi.type === 'capacitive') {

@@ -161,6 +161,16 @@ behind a conductor folds the metal's solved rows into its own (`terminalRows`, w
 reads the current at the face rather than through the metal's conductance. Impedance's cuts carry
 the displacement of a store whose rows straddle them.
 
+`zeroCharge` may instead be an electrode potential, `{ E, vs: { equation, at } }`: the potential of
+zero charge measured against a reference couple (`'Fe3+ + e- = Fe2+'`, the metal's carrier one
+participant) in equilibrium in the solution beside the face at the composition `at`. The couple's
+electrons sit at ν_e·μ̄_e = −Σ ν_j μ̄_j, and charge balance cancels φ from V_F,ref − φ. Without specific
+adsorption the layer is flat at zero charge, so the face's V_F − φ_edge there is E + V_F,ref − φ, a
+closed form at compile time (definition.js zeroChargeOf). A shift of references that respects the
+couple moves it as the probe moves a numeric zeroCharge, so the spelling's numbers are
+measurable ones (test2/zero-charge.test.js). With an adsorbate on the face the conversion would
+need the layer solved at zero charge (Esin–Markov): planned with an inner plane beside a conductor.
+
 In time, three things are particular to a conductor. A jump moves each conductor that a contact
 holds at a voltage rigidly with that contact, so its ohmic drop and current carry across. Its face's
 charge change is booked as the impulse: the geometric capacitor's, since the ions can't move at the

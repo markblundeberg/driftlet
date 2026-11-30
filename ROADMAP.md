@@ -749,7 +749,10 @@ one when this list is worth it.
   (test2/adsorbates.test.js runs at k = 1e3).
 - **src2 faces: more of the inner plane.** Not built: an adsorbate's charge split over two planes
   (partial charge transfer), several adsorbates on one plane (a shared bare fraction), Frumkin's
-  g ≤ −4 (a two-phase coverage), and an inner plane beside a conductor's face.
+  g ≤ −4 (a two-phase coverage), and an inner plane beside a conductor's face. With that last
+  comes zeroCharge against a reference with specific adsorption: the conversion then needs the
+  face's triple layer solved at zero charge in the named solution, and the pzc's shift with
+  composition is the Esin–Markov integral (built without adsorption: test2/zero-charge.test.js).
 
 ### The shape: simpler and harder to break
 
