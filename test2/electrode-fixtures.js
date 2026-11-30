@@ -24,3 +24,16 @@ export function feSpec(drive = { I: -62.90054296647188 }, { gridScale = 1, mirro
   if (drive.I !== undefined) def.contacts[mirrored ? 'left' : 'right'].V = undefined;
   return def;
 }
+
+// The electrode review's thin cell (~/.cache/driftlet-claude/2.0/cold-starts/frumkin.mjs): Pt |
+// 0.1 µm of water, Fe³⁺/Fe²⁺ in NaCl | Pt, both faces capacitive (C, zeroCharge zc) with
+// Butler–Volmer, the counter face 1e6 times faster; the working metal (left) at V against the
+// right's 0. Its grid is the review's middle one unless given.
+export function thinCell(V, { k0 = 1e-4, alpha = 0.4, c3 = 10, c2 = 10, salt = 100, C = 0.2, zc = 0, grid = { hmin: 5e-11, hmax: 2e-9, ratio: 1.1 } } = {}) {
+  const face = (k) => ({ phi: { type: 'capacitive', C }, zeroCharge: zc, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: k, alpha }] });
+  const sp = { D: 1e-7, mu0: 0 };
+  return { T: 298.15, species: feSpecies(),
+    materials: { water: { epsr: 78.4, species: { 'Fe3+': sp, 'Fe2+': sp, 'Na+': sp, 'Cl-': sp } }, Pt: metal(9.5e6) },
+    regions: [{ material: 'Pt', length: 1e-6 }, { material: 'water', length: 1e-7, c0: { 'Fe3+': c3, 'Fe2+': c2, 'Na+': salt, 'Cl-': salt + 3 * c3 + 2 * c2 } }, { material: 'Pt', length: 1e-6 }],
+    interfaces: [face(k0), face(k0 * 1e6)], contacts: { left: held({ V }), right: held() }, grid };
+}
