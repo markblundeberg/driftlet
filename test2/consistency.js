@@ -126,7 +126,8 @@ function modeChecks(model, state, terminal, checks, twin) {
   const lam = mode.lambda.re;
   // decay (or growth) under advance
   const L = model.layout, base = solution(model, state);
-  const stores = L.stores.filter((s) => s.row >= 0 && s.row < L.n && s.of === 'species'); // (a gate's state stores no species)
+  // (a gate's state stores no species; a port's surface species, past the device's, has no profile)
+  const stores = L.stores.filter((s) => s.row >= 0 && s.row < L.n && s.of === 'species' && s.species < model.spec.species.length);
   // The mode's amplitude in a state: its left vector y on the storage change, a = yᵀ(S − S₀)
   // (yᵀMx = 1, and y annihilates every other mode's Mx: stability.js's left). Without it, the
   // stored amounts projected on the mode's own δn, which lets neighbouring modes in (the forward
@@ -346,7 +347,8 @@ export function checkScaledTwin(def, { areas = [1e-12, 1e-6, 1, 1e3], terminal =
       } else if (driver === 'impedance') {
         push(driver, r.Y.ok && [0, 1, 2].every((k) => Math.hypot(r.Y.Y.re[k] / a - base.Y.Y.re[k], r.Y.Y.im[k] / a - base.Y.Y.im[k]) <= 1e-8 * Math.hypot(base.Y.Y.re[k], base.Y.Y.im[k])), r.Y.ok ? '' : r.Y.reason);
       } else if (driver === 'stability') {
-        push(driver, r.stability.ok && r.stability.verdict === base.stability.verdict && rel(r.stability.modes[0].lambda.re, base.stability.modes[0].lambda.re) < 1e-6, `${r.stability.verdict} ${r.stability.modes?.[0]?.lambda.re} vs ${base.stability.verdict} ${base.stability.modes[0].lambda.re}`);
+        // (a device that stores nothing, a resistive bar, has no mode: its verdict alone)
+        push(driver, r.stability.ok && r.stability.verdict === base.stability.verdict && (!base.stability.modes?.length || rel(r.stability.modes[0].lambda.re, base.stability.modes[0].lambda.re) < 1e-6), `${r.stability.verdict} ${r.stability.modes?.[0]?.lambda.re} vs ${base.stability.verdict} ${base.stability.modes?.[0]?.lambda.re}`);
       } else if (driver.startsWith('advance')) {
         const x = r[driver], b = base[driver];
         push(driver, !x.reason && x.steps === b.steps && rel(x.I, b.I) < 1e-5, x.reason ?? `${x.steps} steps, I/a ${x.I} vs ${b.steps}, ${b.I}`);

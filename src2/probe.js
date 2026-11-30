@@ -275,7 +275,7 @@ export function electricalGauge(model, { samples = 16, seed = 2, span = 20 } = {
 }
 
 // The definition with species i's reference moved by λ_i (in RT): its μ° in every material, every graded region and on every face's adsorbates, its
-// held level at every contact and in every port's outside phase, and a conductor's face's zeroCharge, in its carrier's frame (a
+// held level at every contact and in every port's outside phase (its terminal's, each link's), and a conductor's face's zeroCharge, in its carrier's frame (a
 // conductor itself has no μ°).
 export function shiftReferences(def, lambda) {
   const RT = 8.31446261815324 * (def.T ?? 298.15), VT = RT / 96485.33212331001;
@@ -317,11 +317,24 @@ export function shiftReferences(def, lambda) {
     const i = index.get(name);
     d.interfaces[k] = { ...x, zeroCharge: x.zeroCharge + (lambda[i] * VT) / d.species[i].z };
   }
-  // a port's outside phase: its terminal species at z·(V + offset)
+  // a port's outside phase: its terminal species at z·(V + offset), and each link's level given
+  // outright (an offset, or a neutral one's μ; a bath's follows its species' μ°, and a link with
+  // neither is the terminal's, at the port's offset)
   for (const [k, pt] of (d.ports ?? []).entries()) {
-    if (pt?.terminal === undefined || !index.has(pt.terminal)) continue;
-    const i = index.get(pt.terminal);
-    d.ports[k] = { ...pt, offset: (pt.offset ?? 0) + (lambda[i] * VT) / d.species[i].z };
+    const q = d.ports[k] = { ...pt };
+    if (pt?.terminal !== undefined && index.has(pt.terminal)) {
+      const i = index.get(pt.terminal);
+      q.offset = (pt.offset ?? 0) + (lambda[i] * VT) / d.species[i].z;
+    }
+    if (!pt?.species) continue;
+    q.species = { ...pt.species };
+    for (const [name, raw] of Object.entries(pt.species)) {
+      if (typeof raw !== 'object' || !index.has(name)) continue;
+      const i = index.get(name), link = { ...raw };
+      if (link.offset !== undefined) link.offset += (lambda[i] * VT) / d.species[i].z;
+      if (link.mu !== undefined) link.mu += lambda[i] * RT;
+      q.species[name] = link;
+    }
   }
   for (const side of ['left', 'right']) {
     if (!d.contacts?.[side]?.species) continue;
