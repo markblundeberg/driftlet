@@ -15,6 +15,7 @@ import { bathCell } from './inner-fixtures.js';
 import { saltCell } from './diffuse-fixtures.js';
 import { thyristor } from './recombination-fixtures.js';
 import { slab as hostSlab } from './host-fixtures.js';
+import { cable, laviron } from './port-rest-fixtures.js';
 import { semiconductor } from '../src2/data.js';
 
 // a sealed cell between Stern plates, its region named and no c0: the cold agent's one error
@@ -30,8 +31,8 @@ const lit = { T: 300, species: si.species, materials: si.materials,
   contacts: { left: hold, right: { ...hold, R: 1e-4 } }, grid: { hmin: 2e-8, hmax: 1e-7 } };
 // a gas tube under Maxwell–Stefan, beside a stirred water column
 const tube = { T: 298.15, species: [{ name: 'A', z: 0, cRef: 1 }, { name: 'B', z: 0, cRef: 1 }],
-  materials: { gas: { epsr: 0, species: { A: { mu0: 0 }, B: { mu0: 0 } }, maxwellStefan: { frame: 'solvent', solvent: 'B', D: { 'A|B': 1e-5 } } } },
-  regions: [{ name: 'tube', material: 'gas', length: 1e-2, c0: { A: 0.1, B: 40 } }],
+  materials: { gas: { epsr: 0, species: { A: { mu0: 0 }, B: { mu0: 0 } }, maxwellStefan: { frame: 'solvent', solvent: 'B', closure: { volumes: { A: 0, B: 1 / 40 } }, D: { 'A|B': 1e-5 } } } },
+  regions: [{ name: 'tube', material: 'gas', length: 1e-2, c0: { A: 0.1 } }],
   contacts: { left: { species: { A: { type: 'equilibrium', mu: 0 } } }, right: { species: { A: { type: 'equilibrium', mu: -1000 } } } }, grid: { hmin: 1e-3, hmax: 2e-3 } };
 const stirred = { T: 298.15, species: [{ name: 'X', z: 0, cRef: 1000 }], materials: { w: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } },
   regions: [{ name: 'column', material: 'w', length: 1e-4, c0: { X: 1 }, mixing: 1e-8 }], contacts: { left: {}, right: {} }, grid: { hmin: 1e-5, hmax: 2e-5 } };
@@ -39,7 +40,8 @@ const stirred = { T: 298.15, species: [{ name: 'X', z: 0, cRef: 1000 }], materia
 const devices = () => [
   ...Object.entries(fx.all()), ['fe', feSpec()], ['axon', axon()], ['pore', pore()], ['pore, reacting', pore({ extra: [['Fe3+', 3, 10], ['Fe2+', 2, 10]], terminal: 'e-', reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-6, alpha: 0.4 }] })],
   ['bath', bathCell(0.1, { ads: { species: 'Cl-', mu0: -2000, sites: 1e-5, g: 0, k: 1e-3 } })], ['salt', saltCell()], ['thyristor', thyristor()],
-  ['host', hostSlab({ V: 0 })], ['sealed', sealed], ['lit', lit], ['degenerate', { ...lit, light: undefined, materials: { Si: { ...si.materials.Si, statistics: [{ type: 'fermi-dirac', species: ['e-'] }] } } }], ['tube', tube], ['stirred', stirred],
+  ['host', hostSlab({ V: 0 })], ['cable', cable()], ['laviron', laviron({ k0: 1 })],
+  ['sealed', sealed], ['lit', lit], ['degenerate', { ...lit, light: undefined, materials: { Si: { ...si.materials.Si, statistics: [{ type: 'fermi-dirac', species: ['e-'] }] } } }], ['tube', tube], ['stirred', stirred],
 ].flatMap(([name, def]) => [[name, def, {}], [`${name}, ties as multipliers`, def, { ties: 'multipliers' }]]);
 
 test('every key a record makes is named: unknowns, stores, records, channels and their joins', () => {

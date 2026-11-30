@@ -59,7 +59,9 @@ function context(spec) {
   const isPort = (n) => ports.some((p) => p.name === n);
   const terminal = (n) => (n === 'left' || n === 'right') && !isPort(n) ? `contact '${n}'` : `port '${n}'`;
   const lightNamed = (n) => light.some((l) => l.name === n);
-  return { region, sp, at, span, face, sideOf, gate, terminal, isPort, lightNamed };
+  // (a port's gate or surface species by its name, its index where it has none)
+  const portPart = (n, part, q) => { const x = ports.find((p) => p.name === n)?.[part]?.[q]; return x?.name !== undefined ? `'${x.name}'` : q; };
+  return { region, sp, at, span, face, sideOf, gate, terminal, isPort, lightNamed, portPart };
 }
 
 const N = '(\\d+)', SIDE = '(left|right)', NAME = "([^\\s:@,;()'\"›]+)";
@@ -88,6 +90,11 @@ export const KEY_PATTERNS = [
   [re(`\\bpbv${N}@${NAME}:${N}\\b`), (c, q, n, g) => `reactions[${q}] of port '${n}' at ${c.at(g)}`],
   [re(`\\bpcap@${NAME}:${N}\\b`), (c, n, g) => `the capacitor of port '${n}' at ${c.at(g)}`],
   [re(`\\bport@${NAME}:${N}\\b`), (c, n, i) => `${c.sp(i)} in the outside phase of port '${n}'`],
+  [re(`\\bpgate@${NAME}:${N}:${N}\\b`), (c, n, q, g) => `gate ${c.portPart(n, 'gates', q)} of port '${n}' at ${c.at(g)}`],
+  [re(`\\bpsurf@${NAME}:${N}:${N}\\b`), (c, n, q, g) => `the level of surface species ${c.portPart(n, 'surface', q)} of port '${n}' at ${c.at(g)}`],
+  [re(`\\bpsurf@${NAME}:${N}\\b`), (c, n, g) => `the surface of port '${n}' at ${c.at(g)}`],
+  [re(`\\bpcov@${NAME}:${N}:${N}\\b`), (c, n, q, g) => `the coverage of surface species ${c.portPart(n, 'surface', q)} of port '${n}' at ${c.at(g)}`],
+  [re(`\\bplink@${NAME}:${N}:${N}\\b`), (c, n, i, g) => `the link for ${c.sp(i)} of port '${n}' at ${c.at(g)}`],
   [re(`\\bport:${NAME}`), (c, n) => `port '${n}'`],
   [re(`\\bplate@${NAME}`), (c, n) => `the capacitor of ${c.terminal(n)}`],
   [re(`\\bsource@${NAME}`), (c, n) => `the source of ${c.terminal(n)}`],
@@ -102,6 +109,7 @@ export const KEY_PATTERNS = [
   [re(`\\bregion:${N}\\b`), (c, r) => c.region(Number(r))],
   [re(`\\bstat@${N}:${N}\\b`), (c, g, k) => `statistics[${k}] at ${c.at(g)}`],
   [re(`\\bfixed@${N}\\b`), (c, g) => `the fixed charge at ${c.at(g)}`],
+  [re(`\\bsupply@${N}:${N}\\b`), (c, g, i) => `the closure's supply of ${c.sp(i)} at ${c.at(g)}`],
   [re(`\\bsg@${N}:${N}\\b`), (c, g, i) => `the flux of ${c.sp(i)} ${c.span(g)}`],
   [re(`\\bms@${N}:${N}\\b`), (c, g, i) => `the Maxwell–Stefan flux of ${c.sp(i)} ${c.span(g)}`],
   [re(`\\bms@${N}\\b`), (c, g) => `the Maxwell–Stefan fluxes ${c.span(g)}`],
@@ -117,7 +125,7 @@ export const KEY_PATTERNS = [
 
 // any internal key: a family prefix and '@' or ':' before an index or a name (prose such as
 // "light: { … }" or "regions[0]" is not one)
-export const RAW = /\b(?:face|faceN|faceD|faceC|diffuse|innerC|inner|adsorb|ads|plane|gate|link|surface|bv\d+|pbv\d+|pcap|port|plate|source|series|V|light|rx\d+|stat|fixed|sg|ms|mix|hop|ohm|disp|amount|eta|phi)@[\w+-]|\b(?:region|segments|face|contact|port|reaction):[\w]/;
+export const RAW = /\b(?:face|faceN|faceD|faceC|diffuse|innerC|inner|adsorb|ads|plane|gate|link|surface|bv\d+|pbv\d+|pcap|pgate|psurf|pcov|plink|supply|port|plate|source|series|V|light|rx\d+|stat|fixed|sg|ms|mix|hop|ohm|disp|amount|eta|phi)@[\w+-]|\b(?:region|segments|face|contact|port|reaction):[\w]/;
 
 // a node in words: x = 0.25 µm (node 5, region 'cell')
 export function nodeWords(spec, g) { return context(spec).at(g); }
