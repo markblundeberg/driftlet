@@ -39,7 +39,8 @@ export function conductorLink(L, row) {
 }
 
 // A terminal whose stored charge is identically zero: no plate, and every box it holds in a strictly
-// neutral (ε = 0) region, where a box's charge is zero (held neutral). Its storage is no scale and
+// neutral (ε = 0) region, where a box's charge is zero (held neutral). A hold with no node (a
+// port's outside level) is no such box, and its terminal keeps its storage. Its storage is no scale and
 // no constraint: the projection keeps its physical row, the current's balance (as a wire's), and
 // advance's starting step skips it. (Kept as storage, a held current's jump on the analytic axon
 // was singular, and its first step 1e-24 s, from a box charge of 5e-22 mol/m².)
@@ -47,7 +48,7 @@ export function chargelessTerminal(model, t) {
   const L = model.layout, { grid, regions, materials } = model.spec;
   if (L.stores.some((st) => st.terminal === t)) return false;
   const boxes = L.readbacks.filter((rb) => rb.terminal === t && rb.kind === 'supply');
-  return boxes.length > 0 && boxes.every((rb) => { const m = materials[regions[grid.nodeRegion[rb.node]].material]; return m.epsr === 0 && !m.conductor; });
+  return boxes.length > 0 && boxes.every((rb) => { if (rb.node < 0) return false; const m = materials[regions[grid.nodeRegion[rb.node]].material]; return m.epsr === 0 && !m.conductor; });
 }
 
 export function projectStart(model, x, newton, before, changes) {
