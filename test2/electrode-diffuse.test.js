@@ -53,6 +53,8 @@ test('a conductor\'s face beside an ε = 0 electrolyte takes a diffuse layer on 
   assert.throws(() => compile({ ...d, interfaces: d.interfaces.map(({ diffuse, ...x }) => x) }), (e) => e instanceof SliceError && /its electrolyte is strictly neutral \(ε = 0\), so its countercharge needs a diffuse layer: give diffuse: \{ epsr \}/.test(e.message));
   const r = gcsCell(0.1, { analytic: false });
   assert.throws(() => compile({ ...r, interfaces: r.interfaces.map((x) => ({ ...x, diffuse: { epsr: EPSR } })) }), (e) => e instanceof SliceError && /a diffuse layer is a strictly neutral \(ε = 0\) electrolyte's; 'water' \(ε > 0\) resolves its own/.test(e.message));
+  // (an inner plane, an adsorbate's IHP, is a membrane face's for now: refused beside a conductor)
+  assert.throws(() => compile({ ...d, interfaces: d.interfaces.map((x) => ({ ...x, inner: { right: { C: 0.5, adsorbates: {} } } })) }), (e) => e instanceof SliceError && /\.inner: /.test(e.message));
   const m = compile(d);
   assert.deepEqual(m.spec.faces[0].planes.map((p) => [p.name, !!p.diffuse]), [['metal', false], ['edge', true]]);
   assert.equal(m.layers.length, 2, 'one layer on each face');

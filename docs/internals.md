@@ -161,6 +161,16 @@ behind a conductor folds the metal's solved rows into its own (`terminalRows`, w
 reads the current at the face rather than through the metal's conductance. Impedance's cuts carry
 the displacement of a store whose rows straddle them.
 
+`zeroCharge` may instead be an electrode potential, `{ E, vs: { equation, at } }`: the potential of
+zero charge measured against a reference couple (`'Fe3+ + e- = Fe2+'`, the metal's carrier one
+participant) in equilibrium in the solution beside the face at the composition `at`. The couple's
+electrons sit at ν_e·μ̄_e = −Σ ν_j μ̄_j, and charge balance cancels φ from V_F,ref − φ. Without specific
+adsorption the layer is flat at zero charge, so the face's V_F − φ_edge there is E + V_F,ref − φ, a
+closed form at compile time (definition.js zeroChargeOf). A shift of references that respects the
+couple moves it as the probe moves a numeric zeroCharge, so the spelling's numbers are
+measurable ones (test2/zero-charge.test.js). With an adsorbate on the face the conversion would
+need the layer solved at zero charge (Esin–Markov): planned with an inner plane beside a conductor.
+
 In time, three things are particular to a conductor. A jump moves each conductor that a contact
 holds at a voltage rigidly with that contact, so its ohmic drop and current carry across. Its face's
 charge change is booked as the impulse: the geometric capacitor's, since the ions can't move at the
@@ -226,12 +236,31 @@ and needs one. The metal's surface charge reads that plane's φ̂ and is booked 
 σ_M + q = 0 there and the Stern gap is the plane's drop from the metal. Its Butler–Volmer
 participants read their activities at the plane, c_edge·e^{−z·s}, beside the same affinity. That is
 Frumkin's correction: the outer plane's concentrations, and the drop across the Stern gap alone.
-`solution().electrodes` marks such a face `diffuse: true`, resolution 0.
+`solution().electrodes` marks such a face `diffuse: true`, resolution 0. Inner planes (the
+adsorbates below) are refused beside a conductor's face.
 
-In an ε = 0 bulk a node's Gauss row is its neutrality. Once a jump's (or a cold start's)
-projection fixes the node's amounts, that row says nothing more, and the node's φ̂ is the
-current's to set. The projection gives such a row the node's charge continuity instead,
-Σ z·(transport out of each of its balance rows): the bulk's quasi-static current.
+### Inner planes and adsorbates
+
+A capacitive face's side can take an inner plane, `inner: { left | right: { C, adsorbates: {
+species: { mu0, sites, g, k, theta0 } } } }`: an IHP with a φ̂ of its own between the side's
+outer plane (its edge's φ̂, or its diffuse layer's plane) and the membrane, its gap `C` a store
+channel to the outer plane. The membrane's displacement and its gates now span the innermost
+planes; a link across the face still runs from outer plane to outer plane. The adsorbate is its
+species in another state: a `level` unknown of the face (its μ̄, gauge z), its amount Γ_s·θ(ζ) a
+store on its own row (src2/adsorption.js, Frumkin, ζ = ln(θ/(1 − θ)) + gθ), its charge in the
+inner plane's Gauss row. It exchanges with its species at the outer plane by a dissipative
+channel, k·(c_OHP/c_ref)·(1 − θ)·(1 − e^{−a}), so detailed balance is exact and equilibrium puts the
+adsorbate's μ̄ at the solution's. The charge conjugate to the cell's voltage is the membrane's,
+measured at the inner plane, Q = C·(φ_IHP − φ_OL): Maxwell's (∂Q/∂μ_i)_V = (∂Γ_i/∂V)_μ holds with
+it (test2/adsorbates.test.js). Because the adsorbate's charge sits on its own plane and never in
+an edge cell, the face's capacitance doesn't depend on the cell's width (1.x's box counted it in).
+One adsorbate per plane, charge on that plane (no split over two), g > −4.
+
+A jump's projection on a strictly neutral device: a cluster of Gauss rows that charge channels
+close and no terminal reads (an ε = 0 node, or a face between two such sides) has its total charge
+fixed by kept amounts, so one of its Gauss rows is redundant, and nothing sets the current. That
+row becomes current continuity, Σ z·F over the balance rows whose stores book charge in the
+cluster.
 
 ### Transients on the slice
 

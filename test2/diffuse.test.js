@@ -96,6 +96,7 @@ import { compile, SliceError } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { stability } from '../src2/stability.js';
 import { impedance } from '../src2/impedance.js';
+import { advance } from '../src2/advance.js';
 import { solution } from '../src2/readout.js';
 import * as P from '../src2/probe.js';
 import { saltCell, NACL, CACL2, VT as VT25 } from './diffuse-fixtures.js';
@@ -150,6 +151,22 @@ test('the same cell two ways: the analytic layer on coarse cells against the lay
     // (up to 1e5 rad/s: above it the resolved salt's own ε carries displacement the ε = 0 bulk can't)
     assert.ok(Math.hypot(b[0] - r[0], b[1] - r[1]) <= 3e-3 * Math.hypot(...r), `${w} rad/s: analytic ${b} vs resolved ${r}`);
   });
+});
+
+test('a voltage jump on the strictly neutral cell: no impulse (no geometric capacitor), the current steps to ΔV/R of the bulk', () => {
+  // (before: every jump on an ε = 0 device was refused, "singular Schur complement": the projection
+  // kept every amount and neutrality, which leave the current through the cell unset; and a depleted
+  // ion's negative surface excess made the inventory check's tolerance negative.) At the jump the
+  // layers keep their charge, so the face and both layers keep their drops: ΔV falls across the
+  // salt, 2L·RT/(F²·Σz²Dc), its RC (~2 µs) decaying the current by 5e-7 at 1 ps
+  const d = saltCell({ V: 0.1 }), m = compile(d), s = solve(m, null), dV = 1e-3;
+  assert.ok(s.ok, s.reason);
+  const R = (2e-6 * GAS_CONSTANT * 298.15) / (F * F * 2 * 1e-9 * 10);
+  const a = advance(m, s.state, { V: { right: 0.1 + dV } }, { t1: 1e-12, step: 1e-12 });
+  assert.ok(a.ok, a.reason);
+  near(a.state.impulses[0].terminals.right.charge, 0, 0, 'no impulse');
+  near(a.state.terminals.right.current, dV / R, 1e-6, 'the right terminal\'s current at 1 ps');
+  near(a.state.terminals.left.current, -dV / R, 1e-6, 'and the left\'s');
 });
 
 test('the mesh condition: just below the edge width the state needs, refused by name; just above, it solves and is stable; bypassed, the growing mode returns', () => {
