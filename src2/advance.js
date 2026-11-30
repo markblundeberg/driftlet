@@ -76,17 +76,20 @@
 // - currentError: the linearized error carried step by step (state.carried, through every call that
 //   passes its state on, and through a jump by its projection's own map). The numerical states solve
 //   the step's rows; the trajectory solves them with BDF2's defect, −c₃·h³·F̈ (BE's (h²/2)·Ḟ): one
-//   back-substitution a step with the step's own factor. Measured, not proved: 0.93–1.05 of the true
-//   error on the seven devices where a reference resolves it, and on the axon's membrane voltage.
+//   back-substitution a step with the step's own factor. Measured, not proved: 0.95–1.07 of the true
+//   error on decays (the in-decay checkpoints, a jump inside a call and across two, a ramp, a port,
+//   the axon's membrane voltage on its upstroke); 1.18 on a sphere's error a thousandth of its scale,
+//   1.29 on the axon clamp's gate mode (an error the step's norm doesn't see, not one decaying mode).
 // - currentResolution: how far the reading moves, to first order, under an ulp of every row's gross
 //   in the last step's equation (Σ|μ_r|·ε·scale_r, Jᵀμ = ∇I), with what its Newton left. It is where
 //   the promise stops: the reverse diode's current at 7.8e-10 s, 2.07e-6 A/m², is resolved to 9.5e-8
 //   (4.6%), the MOS's at 7.8e-9 s, 1.2e-6, to 8.4e-10; readings of runs whose steps differ scatter
 //   within it (measured sd 0.5–1.0 of its root-sum-square, every range 2.5–5× inside it).
 // - the rerun: above twice the scale (a margin for the estimate's own error), the call again from its
-//   start with the cap z ≤ f·√(72·rtol)/(E + 8), E the e-folds the current has changed by since the
-//   last jump (the sum of z²/3 over them stays under 3·rtol·f²), f² = (3 − the estimate carried in, in
-//   the scale's units)·(E₀ + 8)/24 at most 1; diagnostics.rerun says why and what the first run cost.
+//   start with the cap z ≤ f·√(72·ρ)/(E + 8), E the e-folds the current has changed by since the last
+//   jump, ρ = rtol + currentAtol/|I| its scale relative to itself (the sum of z²/3 over them stays
+//   under 3·ρ·f²), f² = (3 − the estimate carried in, in the scale's units)·(E₀ + 8)/24 at most 1. An
+//   estimate carried in over 3× refuses at once: no rerun of this call removes it.
 //   Where that leaves it over 3×, a second rerun caps every step too, at 0.9·√(2/ratio) of the capped
 //   run's largest (the end error going as h²): an error the norm can't see that isn't one decaying
 //   mode's (the resolved axon's 1 µV clamp step ran 35 steps at every rtol from 1e-3 to 1e-6, 1.6%
@@ -96,8 +99,11 @@
 // It covers the time stepping since the start state (a solve's, or a cold start's), not the grid, a
 // start's own error, or Newton's floor in earlier steps. The rerun is adaptive steps under 'global'
 // only: fixed steps and 'local' return the estimate and diagnostics.currentPromise (its ratio) alone.
-// Cost: 3 factorizations a call, 1 a jump, one back-substitution a step (+0.1% of the factorizations
-// on the 15 devices); a rerun where a call ends inside a decay (1.1–1.2× in total there).
+// Cost: 4 factorizations a call (the readings at the start and the end, the end's at x − s·E, the
+// last step's matrix for the resolution), and a jump's projection again where an error is carried
+// into it; one back-substitution a step. On the fifteen devices' table (four checkpoints a run),
+// 1.13× today's factorizations in total at rtol 1e-3 and 1.22× at 1e-4, the reruns where a call ends
+// inside a decay, 2.3–3.6× there (2.0/advance-current-build; wall time not measured).
 // errorScale says what a stored amount's error is measured against: 'amount' (the default), rtol
 // of the amount itself; 'change', rtol of its change over each step (rtol itself, not κ·rtol:
 // summed over the steps it is rtol of the amount's change over the run), the norm for a small signal
