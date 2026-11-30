@@ -488,9 +488,13 @@ function cuts(model, u, ws, delta, opts) {
       for (const { channel: c, sign } of chain.edges[k]) {
         const r = rateOf(c, u, ws);
         N[k] += sign * r;
-        sigma[k] += Math.abs(sign) * drift(c, ws, delta) + eps * Math.abs(r);
+        // (each in N's units: sign is the scattered ν, a cross-section's total; the rate and its slopes
+        // are per area. Per area, the cut's conductance was 1/a too wide through a small section and
+        // a too tight through a large one: newton() certified a well 0.1 V off at a ≤ 1e-6 m², the
+        // 2C review's finding 1)
+        sigma[k] += Math.abs(sign) * (drift(c, ws, delta) + eps * Math.abs(r));
         if (c.slot >= 0) g[k] = Infinity;
-        else c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') g[k] += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
+        else c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') g[k] += Math.abs(sign * ws.slopes[c.offset + j] * x.form.weights[q]); });
       }
     }
     // the sources on rows a … b (chain order), summed directly: their sum, magnitude, resolution

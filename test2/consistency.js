@@ -250,3 +250,18 @@ export function checkConsistency(model, state, { terminal = 'right', drivers = {
   }
   return { ok: checks.every((c) => c.pass !== false), checks };
 }
+
+// The scaled twin (the 2C review's instrument): the same device through a uniform cross-section a
+// (m²), its held currents times a and its series resistances over a. Every state and verdict must be
+// the planar one's, and every total a times the planar density: a tolerance or a threshold that
+// reads a per-area number against a total shows here, at a far from 1 m².
+export function scaledTwin(def, a) {
+  const L = def.regions.reduce((s, r) => s + r.length, 0);
+  const d = structuredClone(def);
+  d.geometry = { area: { x: [0, L], values: [a, a] } };
+  for (const c of [d.contacts.left, d.contacts.right, ...(d.ports ?? [])]) {
+    if (c?.I !== undefined) c.I *= a;
+    if (c?.R !== undefined) c.R /= a;
+  }
+  return d;
+}
