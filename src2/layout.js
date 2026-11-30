@@ -42,8 +42,11 @@
 // species channel is passive unless it names what does its work).
 //
 // Static checks at compile, each refusing with the record's name:
-//   - the electrical gauge: every input is invariant under φ̂ + s, η_i + z_i·s, V̂_t + s;
-//   - the chemical gauge: every input's net weight on the species references (its slots' chem
+//   - the electrical gauge: every input is invariant under φ̂ + s, η_i + z_i·s, V̂_t + s, a
+//     driven species channel's affinity included, which is its charge balance (Σν·z = 0 over what
+//     it passes, a terminal's applied level counted: its work moves charge, never makes it; a
+//     current source, a charge channel onto its terminal's row, has the circuit at its other end);
+//   - the chemical gauge (not a driven channel's affinity: its work is outside): every input's net weight on the species references (its slots' chem
 //     weights and its declared refs) lies in the span of the device's reaction stoichiometry, so
 //     a reference shift λ ⊥ every reaction leaves it unchanged (an input that reads η_i without
 //     its μ°_i refuses here);
@@ -262,7 +265,8 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   }
   // (invariant: false for a held level, whose value moves with the gauge and the reference by
   // design: it is a reservoir's level, not a physical input)
-  function input(a, where, invariant = true) {
+  // (electrical: its gauge checked even where it isn't invariant chemically: a driven channel's)
+  function input(a, where, invariant = true, electrical = invariant) {
     const acc = { terms: new Map(), constant: 0, drive: new Map(), refs: new Map() };
     expand(a, 1, acc, where, 0);
     const entries = [...acc.terms].filter(([, w]) => w !== 0);
@@ -272,8 +276,9 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
     let shift = 0, size = 0;
     for (let j = 0; j < f.slots.length; j++) { shift += f.weights[j] * gauge[f.slots[j]]; size += Math.abs(f.weights[j] * gauge[f.slots[j]]); }
     for (const [t, w] of drive) { shift += w * appliedGauge[t]; size += Math.abs(w * appliedGauge[t]); }
-    need(!invariant || !checkGauge || Math.abs(shift) <= 1e-12 * size,
-      `${where}: not invariant under the electrical gauge (it moves by ${shift} per unit shift of φ̂, η_i by z_i and the terminals' V/V_T)`);
+    need(!electrical || !checkGauge || Math.abs(shift) <= 1e-12 * size, invariant
+      ? `${where}: not invariant under the electrical gauge (it moves by ${shift} per unit shift of φ̂, η_i by z_i and the terminals' V/V_T)`
+      : `${where}: it makes net charge, ${-shift > 0 ? '+' : ''}${-shift} e per event (Σν·z over what it passes, a terminal's included): a driven channel's work moves species, and charge only from one place to another (balance it: a counter-ion, or the terminal its charge goes to)`);
     // its net weight on each species' reference: its slots' chem weights and its refs
     const chemWeight = new Map(acc.refs);
     for (let j = 0; j < f.slots.length; j++) if (chem[f.slots[j]] >= 0) chemWeight.set(chem[f.slots[j]], (chemWeight.get(chem[f.slots[j]]) ?? 0) + f.weights[j]);
@@ -285,9 +290,12 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   // (affinityConstant: a shared tie's offset on an endpoint, ties.js: −Σν·offset over the
   // endpoints read through an alias with one, a φ̂ across a face with a dipole)
   // (reservoir: a channel's endpoints on a terminal's applied level, a source's voltage: [[terminal, ν]])
-  // (a driven channel's affinity isn't held to the gauge: its work is the driver's, a source's
-  // depending on where its other end is, and nothing reads it but the record)
-  const affinityOf = (c, where) => input({ terms: c.nu.map(([k, v]) => [k, -v]), constant: c.affinityConstant ?? 0, applied: (c.reservoir ?? []).map(([t, v]) => [t, -v]) }, `${where} (its affinity, −Σν·level)`, !c.work);
+  // (a driven channel's affinity isn't held to the chemical gauge: its work is the driver's, a
+  // source's depending on where its other end is, and nothing reads it but the record. It is held
+  // to the electrical one where it passes species, which is its charge balance: a pump making net
+  // charge compiled, then stalled Newton with no word why, the Stage 3 review's driven-charge.mjs.
+  // A current source is a charge channel onto its terminal's own row, its other end the circuit)
+  const affinityOf = (c, where) => input({ terms: c.nu.map(([k, v]) => [k, -v]), constant: c.affinityConstant ?? 0, applied: (c.reservoir ?? []).map(([t, v]) => [t, -v]) }, `${where} (its affinity, −Σν·level)`, !c.work, !c.work || c.carries === 'species');
 
   // --- channels and stores, with their slope offsets
   let slopeCount = 0;
