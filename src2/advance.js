@@ -23,6 +23,10 @@
 // Gauss is projected at fixed independent particle inventories before integrating. The
 // impulse is returned separately in state.impulses (C/m², positive into the device).
 //
+// Past a fold at a held current, where the step underflows with that terminal's V running away one
+// way without slowing and solve from the last state finds no steady state, the reason says that its
+// V diverges (a relabelling, never a refusal of its own).
+//
 // A returned state includes the last step's terminal currents and their estimated numerical
 // resolution in A/m², and (state.ties, in the face list's order: ties.js sharedEntries) each shared face tie's flux or
 // displacement over that step, read from a side's balance with the step's storage change, as its
@@ -333,6 +337,44 @@ export function advance(model, state, drive = {}, options = {}) {
   let step = Math.min(opts.step ?? opts.initialStep ?? (dtLast && !switched ? dtLast : startingStep(L, old, span)), maxStep);
   if (!fixed) step = Math.max(opts.minStep, step);
   const lastRejection = () => diagnostics.lastRejection ? `: ${diagnostics.lastRejection}` : '';
+  // Past a fold of I(V) a held current has no steady state, and its terminal's V runs away until the
+  // step underflows (on the Fe cell at −110 A/m², about linearly, 400–800 V/s: its double layers
+  // charged by the current the reaction can't carry, to −97 V at 0.2 s). Said so only where it is
+  // so: at a current-held terminal whose V
+  // moved one way over the call's accepted steps (away from zero) without slowing, and from whose last state solve, at
+  // that held current, finds no steady state either. (A relabelling of the underflow, never a
+  // refusal of its own: before, "half step underflows … Newton stalled at eta@2:1" past the Fe
+  // cell's fold.)
+  // (the trail: accepted samples since the call's start, thinned by halves to at most 32, so it spans
+  // the run-away, not the last steps' collapse: at the Fe cell's −110 A/m² its last 8 steps covered
+  // 1e-11 s at −97 V)
+  const heldI = model.terminals.map((_, t) => kinds[t] === 'I' && L.terminalSlot[t] >= 0);
+  let trail = [];
+  function underflow(reason) {
+    if (!heldI.some(Boolean) || trail.length < 8) return reason;
+    const run = trail;
+    for (let t = 0; t < heldI.length; t++) {
+      if (!heldI[t]) continue;
+      const d = run.slice(1).map((p, k) => (p.V[t] - run[k].V[t]) / (p.time - run[k].time));
+      // (one way: no sample moves back; at the collapsing steps two in a row can read the same V)
+      const way = Math.sign(run.at(-1).V[t] - run[0].V[t]);
+      if (way === 0 || !d.every((x) => Number.isFinite(x) && Math.sign(x) !== -way)) continue;
+      // (not settling: a state approaching a steady one slows, its dV/dt decaying; here the mean rate
+      // over the trail's later half in time is at least half its earlier half's)
+      const t0 = run[0].time, tm = (t0 + run.at(-1).time) / 2, k = run.findIndex((p) => p.time >= tm);
+      const early = Math.abs(run[k].V[t] - run[0].V[t]) / (run[k].time - t0), late = Math.abs(run.at(-1).V[t] - run[k].V[t]) / (run.at(-1).time - run[k].time);
+      if (!(k > 0 && k < run.length - 1 && late >= early / 2 && Math.sign(run.at(-1).V[t]) === way)) continue;
+      const here = { modelKey: model.key, u: Float64Array.from(old.u), uLo: Float64Array.from(old.uLo), time, controls: model.controlsOf(old.V), driveSample: Float64Array.from(old.V) };
+      let steady;
+      try { steady = solve(model, here, here.controls); } catch (error) { steady = { ok: false, reason: error.message }; }
+      if (steady.ok) return reason;
+      const name = model.terminals[t].name, V0 = run[0].V[t], V1 = run.at(-1).V[t];
+      return `${name}'s V diverges under its held current: ${V0.toPrecision(6)} V at t=${run[0].time.toPrecision(3)} → ${V1.toPrecision(6)} V at t=${time}, ` +
+        `not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before), and solve from there finds no steady state (${steady.reason}): past a fold of I(V) a held current drives V ` +
+        `without bound (the step then underflowed: ${reason})`;
+    }
+    return reason;
+  }
   for (let attempts = 0; time < t1; attempts++) {
     if (attempts >= opts.maxAttempts) return fail(`step budget exhausted at t=${time}${lastRejection()}`);
     const limitAbs = edges[edge] ?? t1, limit = limitAbs - origin;
@@ -351,7 +393,7 @@ export function advance(model, state, drive = {}, options = {}) {
     const endTau = proposal >= limit - rounding ? limit : proposal;
     const end = endTau === limit ? limitAbs : origin + endTau;
     const h = endTau - tau, hitEdge = endTau === limit && limitAbs === edges[edge];
-    if (!(h > 0)) return fail(`step size underflows at t=${time}${lastRejection()}`);
+    if (!(h > 0)) return fail(underflow(`step size underflows at t=${time}${lastRejection()}`));
     const haveHistory = method === 'bdf2' && !atBreakpoint && dtLast > 0;
     const useOlder = haveHistory && bdf2Ratio(h, dtLast, endTau, tau) ? older : null;
     let why, error = 0;
@@ -364,7 +406,7 @@ export function advance(model, state, drive = {}, options = {}) {
         currentResolution = eqn.currentResolution;
         if (!fixed) {
           const mid = tau + h / 2;
-          if (!(mid > tau && mid < endTau)) return fail(`half step underflows at t=${time}${lastRejection()}`);
+          if (!(mid > tau && mid < endTau)) return fail(underflow(`half step underflows at t=${time}${lastRejection()}`));
           const h1 = mid - tau, h2 = endTau - mid;
           sampleDrive(middle.V, origin + mid, 'right');
           fine.V.set(candidate.V);
@@ -394,6 +436,10 @@ export function advance(model, state, drive = {}, options = {}) {
     diagnostics.lastTime = end;
     const spare = older;
     older = old; old = candidate; candidate = spare;
+    if (heldI.some(Boolean)) {
+      trail.push({ time: end, V: heldI.map((x, t) => (x ? (old.u[L.terminalSlot[t]] + old.uLo[L.terminalSlot[t]]) * model.VT : 0)) });
+      if (trail.length > 32) trail = trail.filter((_, k) => k % 2 === 0);
+    }
     dtLast = h;
     older.time = time;
     lastStep = h;
