@@ -25,6 +25,7 @@
 // Their duals are first order, from the analytic gradient.
 
 import { regularOccupancy } from './statistics.js';
+import { pathChange } from './kernels/path.js';
 
 /** θ and dθ/dζ at ζ, for Frumkin's g (> −4), into out [θ, 1 − θ, dθ/dζ]: Redlich–Kister's regular
  * solution on its own sites (statistics.js regularOccupancy, one solver), A = [Ω], Ω = −g·RT/2, c_ref = c_max. */
@@ -56,8 +57,9 @@ export const coverageStore = Object.freeze({
     const t = amount / p[0];
     return Math.log(t / (1 - t)) + p[1] * t;
   },
-  change(p, dx, before, after) {
-    return after - before;
+  pathChange: true,
+  change(p, dx, before, after, x0) {
+    return pathChange(coverageStore.value, p, x0, dx, before, after);
   },
 });
 

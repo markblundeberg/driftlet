@@ -42,6 +42,7 @@
 //               construction (D the dilute coefficient). Ideal statistics give sg's flux.
 import { fermiHalf, fermiMinusHalf, fermiHalfInverse } from './fermi.js';
 import { bernoulli, bernoulliDerivative } from './kernels/bernoulli.js';
+import { pathChange } from './kernels/path.js';
 
 export const KIND = Object.freeze({ fermiHalf: 1, fermiZero: 2, lattice: 3, redlichKister: 4, debyeHuckel: 5 });
 const MAX = 16; // species per model (a scratch bound)
@@ -249,8 +250,9 @@ export const statStore = Object.freeze({
     }
     return NaN;
   },
-  change(p, dx, before, after) {
-    return after - before;
+  pathChange: true,
+  change(p, dx, before, after, x0) {
+    return pathChange(storeValue, p, x0, dx, before, after);
   },
 });
 
