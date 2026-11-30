@@ -217,7 +217,7 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
 // φ_edge ≠ φ_bulk at zero charge, and the conversion needs the face's layer solved there:
 // Esin–Markov, with an inner plane beside a conductor, planned.)
 function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT) {
-  if (!isObject(zc)) return finite(zc, `${path} (V_F − φ_edge at zero charge, V; or { E, vs: { equation, at } })`);
+  if (!isObject(zc)) return finite(zc, `${path} (V_F − φ_edge at zero charge, V)`);
   fields(zc, path, ['E', 'vs']);
   const E = finite(zc.E, `${path}.E (V, the potential of zero charge against vs)`), vp = `${path}.vs`;
   need(isObject(zc.vs), `${vp} must be { equation, at }: the reference couple and the solution it's in`);
