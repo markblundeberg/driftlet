@@ -879,10 +879,11 @@ one when this list is worth it.
     Gauss row's rounding unweighted (7e-15 mol/m² on the Fe CV's 176 rows): at tight rtol it set the
     steps, the error stopped falling with rtol, and the CV at 1e-5 was refused at its zero crossing. Now
     each row's rounding and residual weighted by the terminal's Ramo weight |λ| (by Gauss's law ~1 in a
-    dielectric, ~0 across a neutral bath), its own terms added: the CV passes in its first run at 1e-3,
-    1e-4 and 1e-5; bench2's semiconductors 1.03–1.06×. Unmasked where the floor had hidden it: the charge
-    check at κ·rtol is stricter than some currents need (M4's over-reading): the CV at 1e-5 takes 162,834
-    factorizations for 0.002× its scale at the crossing, 0.024× at worst; the ε = 0 cells 1.5–2.2× at 1e-4.
+    dielectric, ~0 across a neutral bath), its own terms and its supplies' Newton drift added: the CV
+    passes in its first run at 1e-3, 1e-4 and 1e-5; bench2's semiconductors 1.03–1.06×. Unmasked where the
+    floor had hidden it: the charge check at κ·rtol is stricter than some currents need (M4's
+    over-reading): the CV at 1e-5 takes 158,182 factorizations for 0.0005× its scale at the crossing, 0.024×
+    at worst; the ε = 0 cells 1.5–2.2× at 1e-4.
     At rtol instead the CV's crossing came back 18–24× at every rtol: its promise there, rtol·|I| at 1e-3 of
     the peak, needs the κ. The zero crossing's timing scale, rtol·ΔI over the step the control proposes,
     shrinks as rtol^1.5 where the error shrinks as rtol; an rtol-consistent one would let the check run at
