@@ -91,6 +91,26 @@ test('F1: a bath that leaves out a species moving beside it is refused, naming a
   throwsAs('KitError', () => bath({ 'H+': 100, 'Cl-': 100 }, { reference: 'phi', V: 0, sealed: ['H+'] }), /^bath: sealed is a list of the species the bath holds back/);
 });
 
+test('F3: the kit\'s shift(wave, by) starts a waveform from now, so a second advance\'s pulse fires; the clock stays absolute', () => {
+  // (by the namespace: on src2 before the fix the file still loads, and this test fails alone)
+  const { shift } = kit;
+  const dev = compile(diodeDef()), on = dev.solve({ V: { right: 0.3 } });
+  const p = pulse({ start: 0.2e-6, width: 0.2e-6, amplitude: 0.1, base: 0.3 });
+  const first = dev.advance({ from: on, by: 1e-6, V: { right: p }, record: { every: 0.1e-6 } });
+  assert.equal(first.ok, true, first.reason);
+  // the same pulse again is in the past (D12, right: a frame loop needs it), and shift is the spelling for "from now"
+  const again = dev.advance({ from: first, by: 1e-6, V: { right: p }, record: { every: 0.1e-6 } });
+  assert.ok(again.trace.terminals.right.V.every((v) => Math.abs(v - 0.3) < 1e-12), 'the pulse in the past holds its last value');
+  const next = dev.advance({ from: first, by: 1e-6, V: { right: shift(p, first) }, record: { every: 0.1e-6 } });
+  assert.equal(next.ok, true, next.reason);
+  const round = (a) => a.map((v) => Math.round(v * 1e6) / 1e6);
+  assert.deepEqual(round(next.trace.terminals.right.V), round(first.trace.terminals.right.V));
+  assert.deepEqual(shift(p, 1e-6), { t: p.t.map((t) => t + 1e-6), values: p.values });
+  const r = ramp({ from: 0.3, to: 0.1, duration: 1e-6 });
+  assert.deepEqual(shift(r, on).t, r.t, "a solve's clock is 0");
+  throwsAs('KitError', () => shift(r, 'now'), /^shift\(wave, by\): by is a time \(s\) or a result to start from/);
+});
+
 test('F5: each 1.x rename is its own verb\'s, naming an option that verb takes', () => {
   const dev = compile(diodeDef()), s = dev.solve();
   const callError = (fn) => { try { fn(); } catch (e) { assert.equal(e.name, 'CallError', e.message); return e.message; } assert.fail('no CallError'); };

@@ -25,7 +25,10 @@
 // - waveforms, plain { t, values, repeat? } (piecewise linear; a step two points at one time; repeat:
 //   true repeats it with period t.at(−1) − t[0]), on the state's clock: pulse({ start, width,
 //   amplitude, rise = 0, base = 0 }), square({ high, low, period, duty = 0.5 }), triangle({ from, to,
-//   period }), ramp({ from, to, duration, start = 0 }), as 1.x's.
+//   period }), ramp({ from, to, duration, start = 0 }), as 1.x's. The clock is absolute (D12), so a
+//   second advance handed the same pulse finds it in the past and a second ramp is a step to its end:
+//   shift(wave, by) is the wave moved later by by (s), or started at a result's or state's time
+//   (shift(pulse({ start: 1e-3, … }), r): 1 ms after r), the spelling for "from now".
 // - tabulate(f, { x0, x1, n = 201 }) → { x, values }: f at n evenly spaced x from x0 to x1, the
 //   table a definition takes in place of a function (c0, a grade, a fixed-charge profile: D7).
 // - semiconductor(name, { T = 300, material }) (src2/data.js: Green's silicon, Sze's Ge and GaAs,
@@ -146,6 +149,14 @@ export function ramp(opts) {
   need(num(duration) && duration > 0, `ramp: duration must be > 0 (s), got ${duration}`);
   need(num(start) && start >= 0, `ramp: start must be ≥ 0 (s), got ${start}`);
   return { t: [start, start + duration], values: [from, to] };
+}
+
+export function shift(wave, by) {
+  need(arguments.length === 2 && isObj(wave) && Array.isArray(wave.t) && Array.isArray(wave.values), 'shift(wave, by): wave is a waveform, { t, values, repeat? } (the kit\'s pulse, ramp, square, triangle)');
+  // (a result's clock, or a state's: a solve's state carries none, its advance starting at 0)
+  const t0 = num(by) ? by : isObj(by) && (num(by.time) || (by.time === undefined && (by.u !== undefined || by.kind !== undefined))) ? by.time ?? 0 : NaN;
+  need(num(t0), `shift(wave, by): by is a time (s) or a result to start from (shift(wave, r) starts the wave at r.time), got ${typeof by === 'object' ? 'an object with no time' : by}`);
+  return { ...wave, t: wave.t.map((t) => t + t0), values: [...wave.values] };
 }
 
 export function tabulate(f, opts) {
