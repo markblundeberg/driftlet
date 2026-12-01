@@ -376,7 +376,9 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | interface SRH, `srh: { vn, vp }` at a face; exciton splitting | the same | **2.0.0, not yet** |
 | a face or port reaction's `lambda` (Marcus–Hush–Chidsey) | the same | **2.0.0, not yet** |
 | a reaction's `vmax`, `K` (saturating kinetics) | mass action with its participants held (below) | **dropped** |
-| a reaction's `fixed` participants (`'Ag(s)'`, ATP, H₂O, a photon) | the same | **2.0.0, not yet** |
+| a reaction's `fixed` participants (`'Ag(s)'`, H₂O, H₂, ATP) in `bulkReactions`, at a conductor's face, at a port | the same | — (at a face beside no conductor: with the `(left)`/`(right)` labels, 2.0.0, not yet) |
+| `fixed: { photon: μ }` generating from a photon reservoir | the same (a reversible chemostat at μ, as 1.x's); for light as a constant rate, `light: { name: { material, rate } }` | — |
+| (new) a zero charge against a couple with a solid | `zeroCharge: { E, vs: { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: μ, Ag: 0 }, at: { 'Cl-': c } } }` | — |
 | a bulk reaction's `kf` as a profile | — | **2.x** |
 | a contact's `bath: { c }` with no reference | `bath: { c, reference }`; `reference: 'phi'` where it is exact | `DefinitionError: contacts.left.bath.reference: give the bath's reference…` |
 | a contact's `bath` of another material than its end's (a Donnan step there) | the same | **2.0.0, not yet** |
@@ -407,7 +409,7 @@ their levels, at mass action. For the cell demo's Na⁺/K⁺ pump:
 ```js nocheck
 // 1.x
 { equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP', fixed: { ATP: dG, ADP: 0 }, vmax: 5e-7, K: { 'Na+': 10, 'K+': 1.5 } }
-// 2.0, once fixed participants and face labels land (2.0.0)
+// 2.0, once face labels land (2.0.0)
 { equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP + Pi', fixed: { ATP: dG, ADP: 0, Pi: 0 }, k0 }
 ```
 
@@ -430,11 +432,13 @@ lines today, the first for `vmax`, the second until its features land.)
 | `hodgkinHuxley({ inside, outside, T })` | `hodgkinHuxley({ T })`, and the face names its inside | `KitError: hodgkinHuxley no longer takes the baths: name the face's inside (gating: { ...hh.gating, inside: 'in' }) and compile translates the rates for its layers` |
 | `pulse`, `square`, `ramp`, `triangle` | the same, plain `{ t, values, repeat? }`; and `shift` | — |
 | `SHE`, `AgAgCl`; `semiconductor`, `aqueous`, `metal`; `IONS`, `H2O`, `WATER_EPSR`, `METALS`, `SEMICONDUCTORS`; `units` | the same (silicon's data: change 5) | — |
-| `half`, `level` | the same; `level(r, half)` | **2.0.0, not yet** |
-| `trap` | the same | **2.0.0, not yet** |
-| `ghkCurrent`, `henderson`, `planck` | the same | **2.0.0, not yet** |
-| `vacuumLevel`, `vacuumDipole`, `vacuumZeroCharge` | the same | **2.0.0, not yet** |
-| `describe(def)`, `unitWarnings` | the same | **2.0.0, not yet** |
+| `half(equation, fixed)` | the same | — |
+| `level(sol, half, { standard })` → Float64Array | `level(r, half, { standard })` → a plain array; a kit electrode (`AgAgCl`, `SHE`, `{ ion, offset }`) read as `r.V[ion] − offset`; `standard: true` refuses a neutral participant (its μ° isn't on a result: give it in `fixed`) | a `KitError` naming the participant and `fixed` |
+| `trap(lib, opts)` → `{ library, bulkReactions, c0, c0For }` | `trap(piece, opts)` → `{ library, bulkReactions, c0, trap }`, plain; `t.c0For(doping)` → `trapC0(t, doping)` | reading `t.c0For` throws a `KitError` naming `trapC0` |
+| `ghkCurrent`, `henderson`, `planck` | the same (refusals a `KitError`) | — |
+| `vacuumLevel`, `vacuumDipole`, `vacuumZeroCharge` | the same, reading a 2.0 definition (its library merged) | — |
+| `unitWarnings(def)` → strings `'path: message'` | `unitWarnings(def)` → `[{ code: 'units.D', message: 'path: …', where: 'path' }]`, on 2.0's spelling | — |
+| `describe(def)` | the same | **2.0.0, not yet** |
 | `check(dev, sol)` | `check(r)` | **2.0.0, not yet** |
 | `traces`, `speciesRole`, `typeset` | the same, taking `r` | **2.0.0, not yet** |
 | `particles`, `polarization` | the same, taking `r` (a face by name) | **2.0.0, not yet** |
