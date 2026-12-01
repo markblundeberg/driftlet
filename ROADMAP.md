@@ -790,9 +790,10 @@ one when this list is worth it.
   one Newton solve a step, its terminal check on the charge each terminal passed (advance.js,
   milneEstimate; 2.0/milne). On the fifteen devices it kept the promise at rtol 1e-3, 1e-4 and 1e-6
   at 0.66×, 0.64× and 0.34× step doubling's factorizations in all. Open:
-  - **The default.** The study favours Milne (closer on 11 of 15 devices, the Fe CV's current within
-    rtol where step doubling's is 6–9× its scale at the zero crossing); the MOS (0.14 of its scale
-    against 0.04) and the axon's membrane on its upstroke (1.3× step doubling's error) are where it
+  - **The default.** The study favours Milne (at rtol 1e-3 and 1e-4 its worst ratio as low or lower
+    on 12 of 15 devices, the Fe CV's current within rtol where step doubling's is 6–9× its scale at
+    the zero crossing); the MOS (0.14 of its scale against 0.04), the charged well at 1e-6 (1.9
+    against 1.4) and the axon's membrane on its upstroke (1.3× step doubling's error) are where it
     gives ground. A switch moves every adaptive result and bench2's counters.
   - **The half steps' current check chatters at its floor.** It subtracts the currents' round-off
     floor from their gap, and where that floor is about κ·rtol·|I| (the Fe CV at rtol 1e-4: 0.6–0.8
