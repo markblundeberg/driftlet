@@ -113,14 +113,21 @@ test('the Fe³⁺/Fe²⁺ CV recorded every millivolt under Milne\'s estimate: e
   assert.equal(I.length, ref.I.length);
   assert.ok(d.milne > 0.9 * d.accepted && d.rejected < 0.02 * d.accepted, `Milne's on ${d.milne} of ${d.accepted} steps, ${d.rejected} rejected`);
   assert.equal(d.restCheck, undefined, 'a sweep never rests: no stability() check (advance.unstable-rest\'s)');
-  let far = { ratio: 0 }, zero = { size: Infinity };
+  let far = { ratio: 0 };
+  const ratioAt = (k) => Math.abs(I[k] - ref.I[k]) / (rtol * Math.abs(ref.I[k]) + 1e-10);
   I.forEach((x, k) => {
-    const r = ref.I[k], ratio = Math.abs(x - r) / (rtol * Math.abs(r) + 1e-10);
+    const r = ref.I[k], ratio = ratioAt(k);
     if (Math.abs(r) > 0.01 * peak && ratio > far.ratio) far = { ratio, t: ref.t[k], x, r };
-    if (Math.abs(r) < zero.size) zero = { size: Math.abs(r), ratio, t: ref.t[k], x, r };
   });
   assert.ok(far.ratio <= 1, `${far.ratio.toFixed(2)}× rtol·|I| at t=${far.t}: ${far.x} against ${far.r}`);
-  assert.ok(zero.ratio <= 3, `at the zero crossing, t=${zero.t}: ${zero.ratio.toFixed(2)}× rtol·|I|, ${zero.x} against ${zero.r}`);
+  // (the zero crossing: the landing of the two either side of the reference's one sign change with the
+  // smaller |I|, t = 8.49 s, I = −0.0205 A/m². Taken as the smallest |I| anywhere, it was the sweep's first
+  // landing, t = 0.01 s, 0.0184 A/m², 0.0056× its scale where the crossing was 1.63×: the Milne review)
+  const flips = ref.I.flatMap((r, k) => (k > 0 && Math.sign(r) !== Math.sign(ref.I[k - 1]) ? [k] : []));
+  assert.equal(flips.length, 1, `the reference's current changes sign once: at ${flips.map((k) => ref.t[k])}`);
+  const z = Math.abs(ref.I[flips[0]]) < Math.abs(ref.I[flips[0] - 1]) ? flips[0] : flips[0] - 1;
+  assert.ok(ref.t[z] > 8 && ref.t[z] < 9, `the crossing at t=${ref.t[z]}`);
+  assert.ok(ratioAt(z) <= 3, `at the zero crossing, t=${ref.t[z]}: ${ratioAt(z).toFixed(2)}× rtol·|I|, ${I[z]} against ${ref.I[z]}`);
 });
 
 // Step doubling's own current check (errorEstimate 'halves', now the option; also every call's first
