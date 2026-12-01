@@ -55,9 +55,10 @@
 //   Σ ν μ̄ = 0 solved for μ̄_e from r.mu and fixed; with standard, each species at its reference
 //   concentration (μ° + zFφ, from r.Vstd), a neutral one refused (its μ° isn't on a result). NaN where
 //   a participant is absent. A kit electrode ({ ion, offset }: AgAgCl, SHE) reads r.V[ion] − offset.
-//   r is a 2.0 result (its mu, V, Vstd); a participant's charge is read from it (V = μ̄/(zF)), the
-//   equation refused if it isn't charge-balanced, or if a participant's μ̄ is 0 exactly at every node
-//   (no charge shows). 1.x took a solution.
+//   r is a 2.0 result (its mu, V, Vstd); a participant's charge is its device's (the result knows its
+//   device), or for a copy of a result read from it (V = μ̄/(zF)), refused if its μ̄ is 0 exactly at
+//   every node (no charge shows: an equilibrium cell's ion at a wire at 0 V); the equation refused if
+//   it isn't charge-balanced. 1.x took a solution. (level.js, shared with traces.)
 // - ghkCurrent(z, inside, outside, V, T) → the GHK current at unit permeability (A/m² per m/s),
 //   outward, V = φ_in − φ_out: zF(c_in B(−u) − c_out B(u)), u = zFV/RT, finite at any V (1.x's).
 // - henderson, planck (junction.js): liquid-junction potentials from two compositions (1.x's).
@@ -80,11 +81,18 @@
 //   device regridded twice as fine with the state carried there, its species listed in reverse; a
 //   transient's conserved amounts against the call's start. 1.x's check(dev, sol) is refused.
 // - describe(def) (describe.js) → a readable summary of a definition (compiled first), with warnings.
+// - traces(r, { species, standard, phi, energy, levels, labels, shifts, definition }) (traces.js) → a
+//   level diagram's lines as plain data, each a copy of the result's own V, Vstd, φ or level(r, half)
+//   (with energy: true, the energy-up band diagram of e⁻ and h⁺, E = −V); speciesRole(r | definition,
+//   name) → { role, slot }, a charged species' colour; typeset(name, z) → 'SO₄²⁻'. A result's species
+//   charges and region names come from its device (a copy of a result takes { definition }). The
+//   drawing is src2/plot.js (bandDiagram(r), levelChart(traces)).
 // - build, layer, combine, alloy, recorder, injector, photogeneration, recombination: 1.x's, retired
 //   (D10): each throws its 2.0 form.
 import { FARADAY, AVOGADRO, GAS_CONSTANT } from './constants.js';
 import { bernoulli } from './kernels/bernoulli.js';
-import { stoichiometry } from './definition.js';
+import { equationTerms, levelOf } from './level.js';
+import { ownerOf } from './api.js';
 import { mergeLibrary } from './api-definition.js';
 import { powr } from './pow.js';
 import { semiconductor as semiconductorData } from './data.js';
@@ -94,6 +102,7 @@ export { henderson, planck } from './junction.js';
 export { unitWarnings } from './unit-warnings.js';
 export { check } from './check.js';
 export { describe } from './describe.js';
+export { traces, speciesRole, typeset } from './traces.js';
 
 export { KitError };
 function drive(fn, { V, I, R }) {
@@ -298,17 +307,8 @@ export const injector = retired('injector', "injector() became a port: ports: { 
 export const photogeneration = retired('photogeneration', "photogeneration() became light: light: { sun: { material, flux, alpha } } (a source keyed by name)");
 export const recombination = retired('recombination', "recombination() became bulkReactions: [{ equation: 'e- + h+ = 0', kf | srh | auger }]");
 
-// --- half-reactions and their levels (1.x's src/equation.js half() and level(), taking a result)
-// (the device's own grammar, definition.js: its refusal a KitError here)
-function equationTerms(fn, equation) {
-  need(typeof equation === 'string', `${fn}: give the half-reaction as an equation, e.g. 'Fe3+ + e- = Fe2+'`);
-  try {
-    return stoichiometry({ equation }, `${fn}: ${JSON.stringify(equation)}`);
-  } catch (error) {
-    if (error?.name === 'SliceError') throw new KitError(error.message);
-    throw error;
-  }
-}
+// --- half-reactions and their levels (1.x's src/equation.js half() and level(), taking a result:
+// level.js)
 export function half(equation, fixed) {
   need(arguments.length <= 2, 'half(equation, fixed): fixed maps each participant that is not a species to its μ (J/mol)');
   const terms = equationTerms('half', equation);
@@ -324,76 +324,21 @@ export function half(equation, fixed) {
   return fixed === undefined ? { equation } : { equation, fixed: { ...fixed } };
 }
 
-// A participant's charge, read from the result itself (it carries no species list): V = μ̄/(zF) where
-// both are finite and V ≠ 0; neutral where its μ̄ is finite and V is not (readout.js gives neutral
-// species no V). A species at μ̄ = 0 exactly wherever present shows no charge (in equilibrium a
-// bath's reference ion at V = 0 came out at 1e-49 J/mol, which shows it): refused, since a name
-// can't say ('SO42-' is −2, 'H2PO4-' −1).
-function chargeOf(r, name) {
-  const mu = r.mu[name], V = r.V[name];
-  let finite = false, charged = false;
-  for (let g = 0; g < mu.length; g++) {
-    if (!Number.isFinite(mu[g])) continue;
-    finite = true;
-    if (Number.isFinite(V?.[g])) {
-      charged = true;
-      if (V[g] !== 0) return Math.round(mu[g] / (FARADAY * V[g]));
-    }
-  }
-  need(!finite || !charged, `level: '${name}' is at μ̄ = 0 exactly wherever it is, so this result can't show its charge (V = μ̄/(zF) = 0 for any z), and the half-reaction's charge balance can't be checked`);
-  return 0;
+// A result's charges from its device, where it knows it (api.js ownerOf): a species at μ̄ = 0 exactly
+// (an equilibrium cell's ion at a wire at 0 V) shows no charge on the result itself
+const zCache = new WeakMap();
+function deviceCharges(r) {
+  const owner = ownerOf(r);
+  if (!owner) return undefined;
+  let z = zCache.get(owner.device);
+  if (!z) zCache.set(owner.device, (z = new Map(owner.device.definition.species.map((sp) => [sp.name, sp.z]))));
+  return (name) => z.get(name);
 }
-
 export function level(r, reaction, opts) {
   options('level', opts, ['standard']);
   const { standard = false } = opts ?? {};
   need(typeof standard === 'boolean', `level: standard is true (every species at its reference concentration: the standard level) or false, got ${standard}`);
-  need(isObj(r) && isObj(r.mu) && isObj(r.V) && isObj(r.Vstd) && r.x?.length > 0, 'level(r, half): r is a result of a 2.0 device (a solve, an advance, …), whose mu, V and Vstd it reads');
-  need(isObj(reaction), "level(r, half): give a half-reaction, half('Fe3+ + e- = Fe2+'), or a kit electrode (AgAgCl, SHE)");
-  const n = r.x.length, out = new Array(n).fill(NaN);
-  // a kit electrode, { ion, offset }: its wire offset below its ion's level (exact: balanced as written)
-  if (reaction.ion !== undefined || reaction.offset !== undefined) {
-    need(typeof reaction.ion === 'string' && num(reaction.offset), 'level: a kit electrode is { equation, ion, offset } (AgAgCl, SHE)');
-    need(r.V[reaction.ion] !== undefined, `level: the electrode exchanges '${reaction.ion}', which isn't a species of this device`);
-    const V = (standard ? r.Vstd : r.V)[reaction.ion];
-    for (let g = 0; g < n; g++) out[g] = V[g] - reaction.offset;
-    return out;
-  }
-  const { equation, fixed = {} } = reaction;
-  need(isObj(fixed), 'level: the half-reaction\'s fixed must map participants to their μ (J/mol)');
-  const terms = equationTerms('level', equation);
-  let nuE = 0, fixedSum = 0, charge = 0;
-  const parts = [];
-  for (const t of terms) {
-    if (t.name === 'e-') {
-      nuE += t.nu;
-      charge -= t.nu;
-    } else if (fixed[t.name] !== undefined) {
-      need(num(fixed[t.name]), `level: fixed.${t.name} must be a finite μ (J/mol)`);
-      fixedSum += t.nu * fixed[t.name];
-    } else {
-      need(r.mu[t.name] !== undefined, `level: '${t.name}' is neither a species of this device nor in the half-reaction's fixed`);
-      const z = chargeOf(r, t.name);
-      charge += t.nu * z;
-      let mu = r.mu[t.name];
-      if (standard) {
-        // μ° + zFφ: the standard level, zF·Vstd for an ion; a neutral species' μ° isn't on a result
-        need(z !== 0, `level: standard: true reads each participant's μ° + zFφ, and '${t.name}' is neutral, whose μ° a 2.0 result doesn't carry: give its μ° in the half-reaction's fixed`);
-        mu = r.Vstd[t.name].map((v) => z * FARADAY * v);
-      }
-      parts.push({ nu: t.nu, mu });
-    }
-  }
-  need(nuE !== 0, `level: ${JSON.stringify(equation)} has no electrons`);
-  // (unbalanced, its level wouldn't move with φ as a level must)
-  need(charge === 0, `level: ${JSON.stringify(equation)} isn't charge-balanced (Σ ν z = ${charge} across it)`);
-  for (let g = 0; g < n; g++) {
-    // Σ ν μ̄ = 0 at equilibrium, so μ̄_e = −(Σ_others ν μ̄)/ν_e and V_e = −μ̄_e/F
-    let s = fixedSum;
-    for (const p of parts) s += p.nu * p.mu[g];
-    out[g] = s / (nuE * FARADAY);
-  }
-  return out;
+  return levelOf(r, reaction, standard, isObj(r) ? deviceCharges(r) : undefined);
 }
 
 // --- the Goldman–Hodgkin–Katz current of an ion at unit permeability (1.x's src/channels.js)
