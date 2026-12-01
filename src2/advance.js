@@ -57,6 +57,14 @@
 // cells) kept its promise under 'local' (0.6–2.6 times rtol at the end), and 'global' overkept it
 // (0.03–0.06) at 3–7 times the steps, 2e5 for 10 s at rtol 1e-7. There 'local' is the cheaper
 // honest choice.
+// promise: false (a demo's explicit choice; true by default) is 1.x's policy: per-step control
+// (errorControl 'local'; 'global' named beside it refuses), no carried error, no state reading at the
+// start, a jump or a landing, each current (the trace's and the end's) the step's ledger reading, and
+// no rerun. It says so: diagnostics.promise 'off', currentError and voltageError absent (not NaN), and
+// its state carries no error (state.carried.lost, so a promised call from it refuses by name). Refusals
+// are as ever: Newton's and the model's. On the Fe CV recorded every mV it lands within 1.34e-3 A/m²
+// of the promised trace, inside 1.x's own 1.46e-3 (6.4e-5 of the peak, 1.x at 1 mV steps against its
+// 0.03 mV run), in 1,278 steps against the promised 2,442 (1.x 1,213): 2.0/speed-parity.
 // A terminal current is held to more than the norm sees: each held terminal's current is read from
 // the state and returned with currentError, advance's own estimate of its error at that time; where
 // that estimate exceeds 3·(rtol·max(|I|, |ΔI|) + currentAtol + currentResolution), ΔI the current's
@@ -203,7 +211,7 @@ import { stateCurrent } from './state-current.js';
 import { solution } from './readout.js';
 
 const OPTIONS = {
-  method: 'bdf2', rtol: 1e-3, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10, errorScale: 'amount', errorControl: 'global', errorEstimate: 'milne',
+  method: 'bdf2', rtol: 1e-3, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10, errorScale: 'amount', errorControl: 'global', errorEstimate: 'milne', promise: true,
   maxStep: Infinity, minStep: 0, maxAttempts: 100000, maxIterations: 24,
   rowTol: 2e-13, levelTol: 2e-14, stepTol: 1e-9, balanceTol: 1e-8,
 };
@@ -213,6 +221,8 @@ function optionsProblem(o) {
   if (o.errorScale !== 'amount' && o.errorScale !== 'change') return `errorScale is 'amount' or 'change', got ${JSON.stringify(o.errorScale)}`;
   if (o.errorEstimate !== 'halves' && o.errorEstimate !== 'milne') return `errorEstimate is 'halves' or 'milne', got ${JSON.stringify(o.errorEstimate)}`;
   if (o.errorControl !== 'global' && o.errorControl !== 'local') return `errorControl is 'global' or 'local', got ${JSON.stringify(o.errorControl)}`;
+  if (o.promise !== true && o.promise !== false) return `promise is true (the default: each current's error carried and held to its promise) or false (1.x's policy: per-step control, the currents from the steps' ledger, no error estimate), got ${JSON.stringify(o.promise)}`;
+  if (o.promise === false && o.errorControl !== 'local') return 'promise: false steps under per-step control (errorControl \'local\'); errorControl \'global\' is the promise\'s';
   if (!(Number.isFinite(o.t0) && Number.isFinite(o.t1) && o.t1 >= o.t0 && Number.isFinite(o.t1 - o.t0))) return 't0 and t1 must define a finite forward interval';
   for (const k of ['rtol', 'atol', 'amountAtol', 'currentAtol', 'minStep', 'rowTol', 'levelTol', 'stepTol', 'balanceTol']) {
     if (!(Number.isFinite(o[k]) && o[k] >= 0)) return `${k} must be finite and nonnegative`;
@@ -355,6 +365,9 @@ function attempt(model, state, drive, options, control) {
 function attemptRun(model, state, drive, options, control, leases) {
   const opts = { ...OPTIONS, t0: state?.time ?? 0, ...options };
   const { t0, t1, method } = opts, fixed = opts.step !== undefined;
+  // promise: false (1.x's policy, the head): no carried error, no state reading at the start, a jump or a
+  // landing, the currents from the steps' ledger, and no currentError or voltageError in the result
+  const promised = opts.promise !== false;
   const diagnostics = {
     accepted: 0, rejected: 0, be: 0, bdf2: 0, iterations: 0, factorizations: 0, conservationError: 0,
     lastError: null, lastTime: t0, lastRejection: null, ratioFallbacks: 0, maxFallbackRatio: 0,
@@ -986,7 +999,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   function traceOut() {
     return {
       t: trace.t,
-      terminals: Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: trace.V[k], current: trace.current[k], currentError: trace.currentError[k], currentResolution: trace.currentResolution[k], passed: trace.passed[k] }])),
+      terminals: Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: trace.V[k], current: trace.current[k], ...(promised && { currentError: trace.currentError[k], currentResolution: trace.currentResolution[k] }), passed: trace.passed[k] }])),
       total: Object.fromEntries(model.terminals.map((t, k) => [t.name, trace.passedNow[k]])),
       impulses: impulses.map((p) => ({ time: p.time, terminals: p.terminals })),
     };
@@ -1024,6 +1037,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     let reading;
     while (trace.next < recorded.length && recorded[trace.next] <= time + 64 * Number.EPSILON * Math.abs(time)) {
       trace.t.push(recorded[trace.next++]);
+      if (reading === undefined && !promised) reading = null; // (the step's ledger current)
       if (reading === undefined) {
         reading = finalReading(true);
         if (reading) judgeLanding(reading);
@@ -1035,12 +1049,14 @@ function attemptRun(model, state, drive, options, control, leases) {
         // (one reading, both copies: read is a function of its sample and rate alone)
         if (readable) { const rate = driveRate(older.V, old.V, h); sc.read(old, readLast, rate); fullLast.set(readLast); }
       }
-      voltageAt(time, true);
+      if (promised) voltageAt(time, true);
       for (let k = 0; k < nt; k++) {
         trace.V[k].push((L.terminalSlot[k] >= 0 ? old.u[L.terminalSlot[k]] + old.uLo[L.terminalSlot[k]] : old.V[k]) * model.VT);
         trace.current[k].push(reading ? reading.current[k] : coarseI[k]);
-        trace.currentError[k].push(reading ? reading.error[k] : NaN);
-        trace.currentResolution[k].push(reading ? reading.resolution[k] : NaN);
+        if (promised) {
+          trace.currentError[k].push(reading ? reading.error[k] : NaN);
+          trace.currentResolution[k].push(reading ? reading.resolution[k] : NaN);
+        }
         trace.passed[k].push(trace.passedNow[k]);
       }
     }
@@ -1188,7 +1204,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     return driveRate(a, b, (t + d) - t);
   };
   // (before a jump at t0 only where something is carried in: the reading after the jump refreshes anyway)
-  if ((!switched || (!carryLost && largest(E) > 0)) && refreshReading(old)) {
+  if (promised && (!switched || (!carryLost && largest(E) > 0)) && refreshReading(old)) {
     sc.read(old, readLast, rateAfter(time));
     const into = errorsAt(old, new Float64Array(nT), null);
     for (let t = 0; t < nT; t++) if (Number.isFinite(into[t])) carriedIn = Math.max(carriedIn, Math.abs(into[t]) / scaleOf(readLast[t], t));
@@ -1210,9 +1226,9 @@ function attemptRun(model, state, drive, options, control, leases) {
         // ('the jump …' refusals are the jump's own, its balances; any other is its Newton's)
         if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : JUMP_HINT}`);
         // (the carried error through it, and the reading after it; the cap counts e-folds from here)
-        carryJump(candidate, old);
+        if (promised) carryJump(candidate, old);
         efolds = 0; depth = 0;
-        if (refreshReading(old)) { sc.read(old, readLast, rateAfter(time)); rebase(); }
+        if (promised && refreshReading(old)) { sc.read(old, readLast, rateAfter(time)); rebase(); }
         if (!fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, limit - tau, noScale)));
       } catch (error) {
         return fail(`the voltage jump at t=${time}: ${error.message}${JUMP_HINT}`);
@@ -1247,7 +1263,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         coarseFloor = eqn.currentFloor;
         currentResolution = eqn.currentResolution;
         coarseCut = lastEq !== eqn;
-        carry(useOlder, h);
+        if (promised) carry(useOlder, h);
         if (milne && useOlder && depth >= 3) {
           const h2 = hOldest;
           if (h2 > 0) { error = milneEstimate(h, dtLast, h2); milned = Number.isFinite(error); }
@@ -1500,7 +1516,7 @@ function attemptRun(model, state, drive, options, control, leases) {
 
   const terminals = {};
   const accepted = diagnostics.accepted !== 0;
-  const reading = accepted ? finalReading() : null;
+  const reading = accepted && promised ? finalReading() : null;
   const controls = model.controlsOf(old.V);
   for (let k = 0; k < nextV.length; k++) {
     const name = model.terminals[k].name;
@@ -1510,11 +1526,13 @@ function attemptRun(model, state, drive, options, control, leases) {
       ? { current: reading.current[k], conduction: reading.conduction[k], displacement: reading.displacement[k], currentError: reading.error[k], currentResolution: reading.resolution[k],
         // (a terminal whose voltage is an unknown: its V's carried error, in volts)
         ...(L.terminalSlot[k] >= 0 && { voltageError: carryLost ? NaN : E[L.terminalSlot[k]] * model.VT }), ledger }
-      : { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], currentError: NaN, currentResolution, ledger };
+      // (promise: false: the ledger's, with no error estimate, absent rather than NaN)
+      : { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], ...(promised && { currentError: NaN }), currentResolution, ledger };
   }
   // the promise (the head): each current's estimate against 3·(rtol·|I| + currentAtol + its resolution),
   // at the end and at each landing of a trace (the worst of them, its time said)
-  if (accepted) {
+  if (!promised) diagnostics.promise = 'off';
+  if (accepted && promised) {
     // (a terminal whose estimate or resolution isn't a number, or that couldn't be read at all, is named
     // in unestimated, with why, and doesn't hide another's ratio: advanceRun says it, by name)
     let worst = { ratio: 0 };
@@ -1561,7 +1579,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       }),
       ...(coarseTies.length && (accepted ? { ties: Float64Array.from(coarseTies) } : state?.ties && { ties: Float64Array.from(state.ties) })),
       ...(impulses.length && { impulses }),
-      carried: carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, ...(control.cap && { capped: true }) },
+      carried: !promised ? { lost: 'its call ran with promise: false, which carries no error' } : carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, ...(control.cap && { capped: true }) },
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
         // (errorEstimate 'milne': its predictor's chain, the sample before previous, the charges passed over
         // the last two steps and their floors)
@@ -1574,6 +1592,8 @@ export const ADVANCE_KEYS = new Set([...Object.keys(OPTIONS), 't0', 't1', 'step'
 function advanceRun(model, state, drive = {}, options = {}) {
   const unknown = unknownOption('advance', options, ADVANCE_KEYS);
   if (unknown) return { ok: false, reason: unknown, diagnostics: {}, warnings: [] };
+  // (promise: false is per-step control, errorControl 'local', unless named otherwise, which refuses)
+  if (options.promise === false && options.errorControl === undefined) options = { ...options, errorControl: 'local' };
   const first = currentRun(model, state, drive, options, 1);
   const adaptive = options.step === undefined && (options.errorControl ?? OPTIONS.errorControl) === 'global';
   const v = first.ok && first.diagnostics.currentPromise?.voltage;

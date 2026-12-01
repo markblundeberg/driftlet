@@ -377,7 +377,7 @@ class CompiledDevice {
 
   advance(opts) {
     need(isObj(opts), "advance takes one options object in 2.0: advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)");
-    checkOptions('advance', opts, ['from', 'by', 'to', 'V', 'I', 'R', 'light', 'record', 'until', 'rtol', 'maxStep', 'method', 'step', 'budgetMs', 'numerics'], this.#model.spec);
+    checkOptions('advance', opts, ['from', 'by', 'to', 'V', 'I', 'R', 'light', 'record', 'until', 'rtol', 'maxStep', 'method', 'step', 'budgetMs', 'numerics', 'promise'], this.#model.spec);
     need(opts.until === undefined, "advance: until (stop at an event, a cut-off) is the draft's; src2 can't yet: advance to a time and read the trace");
     need(opts.budgetMs === undefined, "advance: budgetMs (a wall-time budget for a page's frame) is the draft's; src2 can't yet: advance by a frame's span of time instead");
     const from = this.#from(opts, 'advance');
@@ -390,6 +390,12 @@ class CompiledDevice {
     accuracyOf(opts);
     const options = { ...numericsOf('advance', opts.numerics), t1 };
     for (const k of ['rtol', 'maxStep', 'method', 'step']) if (opts[k] !== undefined) options[k] = opts[k];
+    // (promise: false, 1.x's policy for a demo: per-step control, the currents from the steps' ledger, no
+    // error estimate carried or read; the result says diagnostics.promise 'off')
+    if (opts.promise !== undefined) {
+      need(opts.promise === true || opts.promise === false, `advance: promise is true (the default: each current's error carried and held within 3× its scale) or false (per-step control, as 1.x, with no error estimate), got ${JSON.stringify(opts.promise)}`);
+      options.promise = opts.promise;
+    }
     if (opts.record !== undefined) {
       const rec = opts.record;
       need(rec !== 'steps', "advance: record: 'steps' (each accepted step) is the draft's; src2 can't yet: record: { every } or { times }");

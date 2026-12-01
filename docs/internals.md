@@ -771,7 +771,12 @@ estimate judges a step, its Newton starts from the estimate's predictor (the qua
 three states), evaluated once for both. The carried error's perturbation is a power of two that holds
 while the error stays within its octave, so its second perturbed state is the step before's first and
 that evaluation is reused (a probe's evaluation stands for a new one only where its sample is the same to
-the bit). The state's λ at a landing is factored on the step form's second plan (`bindApart`), which
+the bit). (The predictor is kept as a pair, and a step starts from it only where the last step's
+predictor came closer to its solution than the linear extrapolation did: on a steady hold the
+quadratic's weights amplify a floating level's rounding.) `promise: false` (advance's option, and the
+facade's) is 1.x's policy for a demo: per-step control, the currents from each step's ledger, no carried
+error, no reading at a landing and no rerun, said by `diagnostics.promise: 'off'` with currentError and
+voltageError absent. The state's λ at a landing is factored on the step form's second plan (`bindApart`), which
 leaves the step Newton's last factor live, and the landing's resolution reads through that factor (the
 step's own matrix within stepTol) where it is live and of the same equation. Asked for (`chordFinish:
 true`, off by default), a point that passes its rows after a full step is confirmed by the chord
