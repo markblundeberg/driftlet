@@ -748,7 +748,11 @@ its projection, and from call to call in `state.carried`). It is returned as `cu
 `currentResolution`, $`\sum_r |\mu_r|\,\varepsilon\,\mathrm{scale}_r`$ for $`J^\mathsf{T}\mu = \nabla I`$, what an ulp of
 every row of the last step moves the reading by. Where the estimate is over twice the promise's
 scale, the call runs again with steps capped to the current's e-fold time, and refuses by name if
-that doesn't bring it inside three times (advance.js's head). The returned state also carries each
+that doesn't bring it inside three times (advance.js's head). A terminal whose V is an unknown (a
+held current's) is held the same way on its V's carried error (`voltageError`) against
+$`(\mathrm{rtol} + \mathrm{atol})\,V_T`$, at the end and at each landing of a trace: that error is no
+decaying mode's (the axon's upstroke, $`V_m`$ growing on its own, went as rtol), so its rerun steps as at
+a tighter rtol instead of capping steps to an e-fold time. The returned state also carries each
 face tie's flux or displacement
 (`solution().faces`): a multiplier's value, or a shared tie's reading from one side's balance
 with the step's own storage change (`state.ties`), which is what the multiplier would have held.
