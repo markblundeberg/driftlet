@@ -73,7 +73,8 @@
 //   came back at its steady state to 2e-11, ok, where the truth is a cycle from −28% to +45% (the
 //   review's M1). Where the steps followed an oscillation into the state the call ends at, a warning
 //   says so (advance.unstable-rest, from stability() there: restCheck, below); a start at the steady
-//   state itself, or a real growing mode with no oscillation to follow, it doesn't see.
+//   state itself, one so near it that the steps outgrow the period within the first cycle (b = 2.1,
+//   1e-6 off), or a real growing mode with no oscillation to follow, it doesn't see.
 // What a caller can do: a tighter rtol (the phase error goes as rtol); a maxStep under the period
 // (BDF2 damps an oscillation at ω by ~ω⁴h³/4 a second, so a growth σ survives where ω·h < (4σ/ω)^(1/3):
 // h under P/18 for a growth of 1% of ω, P/10 for 6%); errorEstimate 'halves', a little stricter; and
@@ -1584,8 +1585,9 @@ function attemptRun(model, state, drive, options, control, leases) {
   // Hopf (b = 2.1, a mode growing at 0.05 s⁻¹ with period 6.3 s), started 1e-4 off its steady state, came
   // back there to 2e-11 in 179 steps, the longest 165 s, ok, where the truth is a cycle from −28% to +45%
   // (the Milne review's M1). Checked where the steps followed an oscillation (three turns of the
-  // tracker above, its half periods within 2× of each other), the steps since its last turn reached a
-  // quarter radian of it (ω·h > 0.25; past ~0.3 BDF2's damping beats a growth of 1% of ω), and the last
+  // tracker above, its half periods within 2× of each other), the steps since the last such three's
+  // last turn reached a quarter radian of its period (ω·h > 0.25, where BDF2's damping beats a growth of
+  // 0.4% of ω; at ~0.34, 1%), and the last
   // step moved no potential by more than rtol + atol: then solve() from the end state, and stability()
   // at the steady state it finds within 10·(rtol + atol) (its certificates first, its Arnoldi search
   // after), and a warning where the verdict is unstable. Nothing on a run that doesn't end so: its cost is
