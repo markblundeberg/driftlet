@@ -198,7 +198,9 @@ function counted(options) {
   const m = compile(fx.diode({ Va: 0.3 })), s = solve(m, null, { V: { left: 0.3 } });
   assert.ok(s.ok, s.reason);
   resetOperatorWork(); resetAssemblyWork();
-  const r = advance(m, { ...s.state, time: 0 }, { V: { left: 0.32 } }, { t1: 1e-7, ...options });
+  // (a budget never spent: the call at κ = √rtol from the start, no try (advance.js's head), the run these
+  // counts were taken on)
+  const r = advance(m, { ...s.state, time: 0 }, { V: { left: 0.32 } }, { t1: 1e-7, budgetMs: 1e9, ...options });
   assert.ok(r.ok, r.reason);
   return { d: r.diagnostics, factorizations: operatorWork.factorizations, evaluations: assemblyWork.evaluations };
 }

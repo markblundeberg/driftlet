@@ -653,7 +653,8 @@ function conservation(owner, r) {
     const off = Math.abs(b - a - change), rel = off / Math.max(gross, through, 1e-300);
     const what = describeCombination(model, w, D);
     if (!Number.isFinite(off)) worst = { what, rel: Infinity, a, b, change };
-    else if (!worst || rel > worst.rel) worst = { what, rel, a, b, change, prescribed: pre.length > 0 };
+    // (a tie, every amount kept to the bit, names one a current moved: what the summary says it read against)
+    else if (!worst || rel > worst.rel || (rel === worst.rel && pre.length > 0 && !worst.prescribed)) worst = { what, rel, a, b, change, prescribed: pre.length > 0 };
   });
   if (!worst) return { name: 'conservation', ok: null, summary: `${skipped} conserved amount${skipped > 1 ? 's' : ''} driven by a current through a cross-section that isn't planar: not checked` };
   const ok = worst.rel <= 1e-8;

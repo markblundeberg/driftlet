@@ -888,6 +888,33 @@ one when this list is worth it.
     the peak, needs the κ. The zero crossing's timing scale, rtol·ΔI over the step the control proposes,
     shrinks as rtol^1.5 where the error shrinks as rtol; an rtol-consistent one would let the check run at
     rtol and take back the cost.
+  - **The try at κ = 1 (2.0/kappa-carried, landed).** Each call is first stepped at rtol and kept where
+    its carried error reads every current, floating V, potential and amount within 2× (abandoned at a
+    landing over 2×, a state past 6× mid-call, or a rest after untimed turns that stability() finds
+    unstable). The fifteen 0.51× and 0.48× the factorizations at 1e-3 and 1e-4, A1's ramped diode 0.35×,
+    every device within its promise; the free junction 1.06×, the axon 1.04×, a current inside its decay
+    1.1–1.3×, the Fe CV recorded every mV **1.32×**. Open:
+    - **The CV's zero crossing, the lever.** The try misses only there (14.5×: a current at 1e-3 of its
+      peak whose error is the diffusion layer's, carried) and at the first landing after the vertex (an
+      over-read, below). With the timing term's step replaced by an rtol-free τ (the promise δt ≤ rtol·τ),
+      τ = 10 ms or V_T/ν = 0.26 s, the crossing reads 0.12× and 0.04×; with the over-read gone too the try is
+      kept at 6,390 factorizations, 0.62× (true errors 0.90× rtol·|I| away from the crossing). A general τ
+      that leaves decays' rtol·|I| alone isn't settled: gated on the curvature index (κ < 0.5, the cap's own
+      test) it could be the current's largest |I| since its last sign change over its rate there, which
+      makes the scale rtol of the current's recent size: a contract change, the owner's.
+    - **The carried error over-reads after a kink in the drive.** The BE step after the CV's vertex takes
+      (h²/2)·Ḟ for its defect, Ḟ the double layer's relaxation, which BE damps: 233× the true error at the
+      landing after, −244× at the next (the first BDF2 step, its F̈ across the same relaxation), within 3%
+      from the third. A BE step's local error from its own half steps, 2·(coarse − fine), measured: 1.11× at
+      the first landing; the BDF2 step after still over-reads (1.45× its scale, under the try's 2×).
+    - **A (κ per row from the carried error) measured and not taken:** √rtol where a row's carried ratio
+      passes 0.5, else 1: the fifteen 0.86× and 0.91×, the junction 1.00×, the CV and the axon still
+      abandoned (its tightening near the crossing or on the upstroke comes after the error that misses).
+    - **A per-step stop at 2×** made 7 false fallbacks on the fifteen at 1e-4 (a state passes 2× in the
+      first steps after a jump and is forgotten: the MOS 2.78×, the 0.3 V diode 2.34×); 6× separates them
+      from the junction's 15× and the axon's 3,838× with a margin of 2.2 on fifteen devices, no more.
+    - Chains: a kept try carries its error, up to 2× its scale, into the next call (at κ = √rtol, ~0.2×);
+      a chain whose flow accumulates could reach its 3× sooner. Not seen in the suite's chains; unmeasured.
   - **A current check on the readings (the review's M4).** Each held-voltage current checked on its
     reading's error under the filtered state error, in place of the charge it passed: on the ε = 0 NaCl
     cell at 1 MHz 694 factorizations where the charge's check takes 5,862 (error 0.095× its scale against
