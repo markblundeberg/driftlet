@@ -85,13 +85,30 @@ const internal = (r) => {
   const { model } = ownerOf(r);
   return { model: stateModel(model, r.state) ?? model, state: r.state };
 };
-function consistent(r, terminal) {
+// consistency.js's checks in three scenarios, so a known failure of one (the decay's instrument at
+// its rounding) can't hide a new failure of another: 'Y(0)' (Y(0), or Z(0) at a held current,
+// against fresh solves and against branch), 'modes' (the leading mode, its decay against advance,
+// its pole), 'amounts' (the conserved amounts along branch and advance)
+const GROUP = (name) => (/^[YZ]\(0\)/.test(name) ? 'Y(0)' : /^amounts/.test(name) ? 'amounts' : 'modes');
+function consistent(r, terminal, note) {
   const { model, state } = internal(r);
   const c = checkConsistency(model, state, { terminal });
-  const bad = c.checks.filter((x) => x.pass === false);
-  if (bad.length) return bad.map((x) => `${x.name}: ${x.note ?? ''} value ${x.value} vs ${x.reference} (error ${x.error?.toExponential?.(2)}, tol ${x.tol?.toExponential?.(2)})`).join('; ');
-  const skipped = c.checks.filter((x) => x.pass === null);
-  return skipped.length ? new Unsure(skipped.map((x) => `${x.name}: ${x.note}`).join('; ')) : '';
+  for (const g of ['Y(0)', 'modes', 'amounts']) {
+    const checks = c.checks.filter((x) => GROUP(x.name) === g);
+    if (!checks.length) continue; // (nothing of the kind to check: no conserved amount, say)
+    const bad = checks.filter((x) => x.pass === false), skipped = checks.filter((x) => x.pass === null);
+    note(`consistency: ${g}`, bad.length ? bad.map((x) => `${x.name}: ${x.note ?? ''} value ${x.value} vs ${x.reference} (error ${x.error?.toExponential?.(2)}, tol ${x.tol?.toExponential?.(2)})`).join('; ')
+      : skipped.length ? new Unsure(skipped.map((x) => `${x.name}: ${x.note}`).join('; ')) : '');
+  }
+}
+// (a consistency run that threw, or had no state to start from: each of its scenarios says so)
+function consistency(note, r, terminal) {
+  try {
+    if (!r?.ok) for (const g of ['Y(0)', 'modes', 'amounts']) note(`consistency: ${g}`, new Unsure('no steady state'));
+    else consistent(r, terminal, note);
+  } catch (e) {
+    for (const g of ['Y(0)', 'modes', 'amounts']) note(`consistency: ${g}`, `threw: ${e?.name ?? ''} ${first(e)}`);
+  }
 }
 
 function runCase(family, k) {
@@ -121,7 +138,7 @@ function runCase(family, k) {
     attempt('steady', () => judged((steady = dev.solve())));
     // (at the floating bath, held at I = 0: Z(0) against dV/dI over fresh solves and against branch;
     // at the voltage-held one Kirchhoff makes Y zero, and impedance says so)
-    attempt('consistency', () => (steady?.ok ? consistent(steady, plan.floating) : new Unsure('no steady state')));
+    consistency(note, steady, plan.floating);
     attempt('transient', () => {
       const s = dev.advance({ by: plan.t, ...ADVANCE });
       if (!s.ok) return `failed: ${first(s.reason)}`;
@@ -172,7 +189,7 @@ function runCase(family, k) {
       note(scenario, !it ? 'check(r) gave no item' : it.ok === false ? it.summary : it.ok === null ? new Unsure(it.summary) : '');
     }
     out.ms['grid, order'] = Math.round(performance.now() - t);
-    attempt('consistency', () => consistent(cold, side));
+    consistency(note, cold, side);
   }
   // 3. Warm, swept there in steps of 0.1 V at most, and the same answer.
   attempt('warm sweep', () => {
