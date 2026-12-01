@@ -912,6 +912,29 @@ one when this list is worth it.
   the fluxes. It's the index-2 part the jump's projection now handles (its continuity row,
   docs/internals.md); the same row in the step equation, Σ z·(balance) less the stored charge,
   would lift it. Default steps run.
+- **src2: where 2.0 is slower than 1.x** (a list, begun from Stage 4's D2, 1 Dec 2026; times on one
+  busy machine, so the counts are the measure).
+  - **The HBT's cold solve** (test2/hbt.test.js, grading 0, V_BE 1.1 V, V_CE 2 V): 132 ramp stages
+    and 15 on island rows, ~6–11 s, where 1.x's takes ~0.2 s (1.x's page test, 42 solves, 8.4 s;
+    2.0's same 42 cold, 183 s; the test solves each grading cold once and chains V_BE). What the ramp
+    fights: every ramp step of 1/32 of the drive fails, every 1/64 converges in 7 iterations, and the
+    step doubles after each success, so it alternates. A failing step's warm Newton moves the
+    collector's minority hole level by −94 thermal units in its first correction against the
+    contact's 2.4, maxStep damps the whole step to λ ≈ 0.1 for it, and the next corrections grow
+    ~5000× an iteration (−4.4e5, −5.4e6) while the hole balance at the subcollector's last node stays
+    at −4.32e-16 mol/(m²·s), 1e11 of its floor, θ → 1, until it stalls at iteration 17–25. Holding
+    the step after a failure (doubling only after a success that didn't follow one) takes it to 101
+    stages, not taken: every ramp in the suite would move for a third of one device's time. Open: why
+    the first correction of a minority level is 40 times the contact's step (the block solve's
+    accuracy in a level whose density is ~1e-23 mol/m³ beside the majority's is a guess, not
+    checked; 1.x damps its whole update by maxStep over the largest too, src/newton.js 5, so that
+    alone isn't the difference).
+  - **Many port terminals under the promise.** The myelinated axon (test2/saltatory.test.js: 24 port
+    terminals, the nodes', the myelin's and the stimulus) at rtol 1e-4 took 1,109 steps to 0.42 ms
+    under the default promise, its largest 0.53 µs, where `promise: false` takes 210 steps to 30 ms;
+    the test runs promise: false. Which terminal's current sets the steps isn't measured.
+  - The saltatory test itself: 25 s on its 20 µm grid against 1.x's 11 s (D2's report; promise: false
+    both times).
 - **src2 advance: its cut check at a slow adsorbate.** With an adsorbate's exchange at k = 1e-3
   mol/(m²·s) the consistency harness's advance is refused at its cut check, a gap of 1.38e-23
   against a tolerance of 1.2e-23. The tolerance is scaled by flux, and Newton's rows by amount

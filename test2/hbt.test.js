@@ -14,7 +14,8 @@
 // terminal current, where the electrons alone carry it. On 1 Dec 2026 2.0's τ_B was Kroemer's to
 // 1.6e-3 at V_BE 1.1 V, every grading (the page says 0.4%). Each
 // cold solve took ~6 s (the steady policy's ramp, 132 stages here) where 1.x's took ~0.2 s, so each
-// grading is solved cold once and the other V_BE reached from it.
+// grading is solved cold once and the other V_BE reached from it (what the ramp fights: ROADMAP's
+// "where 2.0 is slower than 1.x").
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, units, FARADAY as F, GAS_CONSTANT } from '../src2/index.js';

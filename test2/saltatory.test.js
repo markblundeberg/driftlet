@@ -6,17 +6,12 @@
 // internode 50 passive compartments, backward Euler for V, the gates exponentially), the spike
 // crosses −30 mV at each node's middle when the cable says, and jumps 8 mm in about 0.2 ms.
 //
-// 2.0 differs from 1.x here in four ways, each for a reason found on 1 Dec 2026:
+// 2.0 differs from 1.x here in three ways, each for a reason found on 1 Dec 2026:
 // - 1.x made each node and internode a region of the same axoplasm. 2.0 can't yet join two ε = 0
 //   regions of one material (that face is B1's Donnan face; the todo below is 1.x's spelling), so
 //   here the axon is one region and each node and internode a port on its window. A window takes
 //   each node's share as its box's overlap with it, so the nodes hold a·(1 µm) of membrane on any grid.
 // - The stimulus (1.x's kit injector) is a port, its current a control of each call.
-// - c0 is given as flat tables. With c0 as plain numbers, a cold advance in a device with a terminal
-//   held at a current starts from the device at rest, its steady state (src2/advance.js, "a null
-//   start where a terminal holds a current"), and without pumps this axon's is the axoplasm run
-//   down to the outside's composition (Na⁺ 630, K⁺ 32 mol/m³, V_m −13.7 mV), not the c0 it was given;
-//   a c0 profile keeps the given state (diagnostics.start 'seeds'). The second todo below.
 // - promise: false (1.x's per-step control). With the default promise on the 24 terminals' currents,
 //   the rest's advance took 1109 steps to 0.42 ms (the largest 0.53 µs), where promise: false takes
 //   210 steps to 30 ms.
@@ -67,7 +62,7 @@ const base = {
   contacts: { left: {}, right: {} }, // sealed ends
 };
 const Lx = (nodes - 1) * P + Ln;
-const axon = ({ c0 = Object.fromEntries(Object.entries(IN).map(([k, v]) => [k, { x: [0, Lx], values: [v, v] }])) } = {}) => {
+const axon = ({ c0 = IN } = {}) => {
   const ports = {};
   for (let k = 0; k < nodes; k++) {
     ports[`node${k}`] = { region: 'axon', ...nodePort([k * P, k * P + Ln]) };
@@ -173,11 +168,25 @@ test('1.x\'s spelling: each node and internode a region of one axoplasm', { todo
   compile({ ...base, regions, ports, grid: { hmin: 0.25e-6, hmax: 25e-6, ratio: 1.3 } });
 });
 
-test('a cold advance keeps the c0 it was given, numbers or a table, beside a terminal held at a current', { todo: 'a null start where a terminal holds a current starts from the steady state (src2/advance.js): here the axoplasm run down, Na⁺ 630 mol/m³ at 1 ns, c0 50; a design call for the maintainer' }, () => {
-  const def = axon({ c0: IN });
-  def.ports = { node0: def.ports.node0, stim: { ...def.ports.stim, V: undefined, I: 0 } };
-  delete def.ports.stim.V;
-  const r = compile(def).advance({ by: 1e-9 });
-  assert.ok(r.ok, r.reason);
-  assert.ok(Math.abs(r.c['Na+'][0] / IN['Na+'] - 1) < 1e-6, `Na⁺ ${r.c['Na+'][0]} mol/m³ at 1 ns, c0 ${IN['Na+']}`);
+test('a cold advance keeps the c0 it was given, numbers or a table, beside a terminal held at a current', () => {
+  // (D2's finding 2: a null start at a held current was the device at rest, and without pumps this
+  // axon's is the axoplasm run down to the outside's composition, Na⁺ 630 mol/m³ at 1 ns against
+  // the 50 written, V_m −13.7 mV, said only by diagnostics.start 'rest'. A c0 written, numbers or a
+  // table, is the start's seeds, the stimulus pinned at its V at rest; the definition's I or the
+  // call's alike. With none written the null start is still the device at rest: drives.test.js)
+  const table = Object.fromEntries(Object.entries(IN).map(([k, v]) => [k, { x: [0, Lx], values: [v, v] }]));
+  for (const [c0, how] of [[IN, 'numbers'], [table, 'a table']]) {
+    const def = axon({ c0 });
+    def.ports = { node0: def.ports.node0, stim: { ...def.ports.stim, I: 0 } };
+    delete def.ports.stim.V;
+    const dev = compile(def);
+    for (const [r, by] of [[dev.advance({ by: 1e-9 }), 'the definition\'s I'], [compile(axon({ c0 })).advance({ by: 1e-9, I: { stim: 0 } }), 'the call\'s I']]) {
+      assert.ok(r.ok, r.reason);
+      assert.equal(r.diagnostics.start, 'seeds', `${how}, ${by}`);
+      for (const [s, c] of Object.entries(IN)) assert.ok(Math.abs(r.c[s][0] / c - 1) < 1e-6, `${how}, ${by}: ${s} ${r.c[s][0]} mol/m³ at 1 ns, c0 ${c}`);
+      // (the membrane from the seeds' charge, 0: an uncharged plate, as at a held voltage; its
+      // currents at 0 V move it some 30 µV in 1 ns. At rest it was −13.7 mV)
+      assert.ok(Math.abs(r.ports.node0.Vm[0]) < 1e-4, `${how}, ${by}: V_m ${r.ports.node0.Vm[0]} V`);
+    }
+  }
 });
