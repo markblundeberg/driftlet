@@ -723,6 +723,13 @@ The driver reports steps that fell back to BE because of their ratio in
 `diagnostics.ratioFallbacks` and the largest such ratio in `diagnostics.maxFallbackRatio`.
 Otherwise the driver compares a trial to two half steps, using the state and terminal currents.
 The current comparison includes a round-off floor from differentiating the charge balance.
+Asked for (`errorEstimate: 'milne'`, off by default), a BDF2 step's error comes instead from the
+trial against a quadratic predictor through the last three accepted samples, Milne's device: one
+Newton solve a step where the half steps take three. Its terminal check is on the charge each
+terminal passed, $`\Delta P = (h I + b\,\Delta P_{-1})/a`$, BDF2's own integral of the current, which errs
+as a state does at any step ratio, rather than on the currents, whose differencing bias changes with
+the step ratio (at every landing of a record) and whose round-off goes as $`1/h`$. The predictor's
+chain is carried from call to call in `state.history.milne`.
 The default starting step is bounded by the interval and the continuity Jacobian's rate scale.
 Use `maxStep` to resolve narrow features of smooth drives that could fall between samples.
 
