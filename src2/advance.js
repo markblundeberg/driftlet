@@ -136,8 +136,10 @@
 // less than two steps away reached in two even steps); no breakpoint: the BDF2 history and the step
 // control carry on through it, a cut step's successor the step the control had proposed. V is the
 // drive's at a terminal held at a voltage, else its unknown; current the state's reading there,
-// refreshed at each landing with its carried error (currentError), as the end state's (two
-// factorizations a landing: +2,400 on the Fe CV's 1,200, +16%; +600 on the axon's 300, +10%);
+// refreshed at each landing with its carried error (currentError) and resolution (currentResolution),
+// as the end state's, and held to the promise as the end is: the worst of the end and the landings
+// is currentPromise's (landing: true where it is a landing's), so a landing over it reruns or refuses
+// the call (three factorizations a landing);
 // passed the charge it has passed into the device since the call began (C/m²):
 // each step's charge as its time formula implies it, h·I under BE (the step's current is its mean)
 // and (h·I + b·ΔQ_prev)/a under BDF2 (record, below), and each jump's impulse whole. A time within
@@ -764,7 +766,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // step's own current where the start's isn't known), and each jump's impulse whole.
   const nt = nextV.length;
   const trace = recorded && {
-    next: 0, t: [], V: model.terminals.map(() => []), current: model.terminals.map(() => []), currentError: model.terminals.map(() => []), passed: model.terminals.map(() => []),
+    next: 0, t: [], V: model.terminals.map(() => []), current: model.terminals.map(() => []), currentError: model.terminals.map(() => []), currentResolution: model.terminals.map(() => []), passed: model.terminals.map(() => []),
     passedNow: new Float64Array(nt), prev: new Float64Array(nt), havePrev: false,
   };
   // (a stepped state whose BDF2 history this call continues: its last step's charge, estimated as
@@ -785,7 +787,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   function traceOut() {
     return {
       t: trace.t,
-      terminals: Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: trace.V[k], current: trace.current[k], currentError: trace.currentError[k], passed: trace.passed[k] }])),
+      terminals: Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: trace.V[k], current: trace.current[k], currentError: trace.currentError[k], currentResolution: trace.currentResolution[k], passed: trace.passed[k] }])),
       total: Object.fromEntries(model.terminals.map((t, k) => [t.name, trace.passedNow[k]])),
       impulses: impulses.map((p) => ({ time: p.time, terminals: p.terminals })),
     };
@@ -801,14 +803,18 @@ function attemptRun(model, state, drive, options, control, leases) {
     trace.havePrev = true;
     // (each record time this step ended on: one, or an edge's or t1's that is also a record time)
     // (and one within a few ulps past it, which no step could end on: the same instant)
-    // (the current at a landing is the state's reading, refreshed there with its carried error, as at
-    // the call's end: finalReading without its resolution, two factorizations a landing; where it
-    // can't be read, the step's ledger current and NaN)
+    // (the current at a landing is the state's reading, refreshed there with its carried error and its
+    // resolution, as at the call's end: three factorizations a landing; where it can't be read, the
+    // step's ledger current and NaN. Each landing is held to the promise as the end is: its ratio
+    // enters currentPromise, so a landing over it reruns the call or refuses it. Judged at the end
+    // alone, the reverse diode's step recorded at 9.8e-11 s in a call to 1e-7 s landed 6.4% and 7.5%
+    // off at rtol 1e-3 and 1e-4, 69× and 813× its scale, ok: the review's F2)
     let reading;
     while (trace.next < recorded.length && recorded[trace.next] <= time + 64 * Number.EPSILON * Math.abs(time)) {
       trace.t.push(recorded[trace.next++]);
       if (reading === undefined) {
-        reading = finalReading(false);
+        reading = finalReading(true);
+        if (reading) judgeLanding(reading);
         diagnostics.landingReadings = (diagnostics.landingReadings ?? 0) + 1;
         // (the step loop's last reading, re-read on the λ refreshed here, as after a jump)
         if (readable) sc.read(old, readLast, null);
@@ -817,8 +823,20 @@ function attemptRun(model, state, drive, options, control, leases) {
         trace.V[k].push((L.terminalSlot[k] >= 0 ? old.u[L.terminalSlot[k]] + old.uLo[L.terminalSlot[k]] : old.V[k]) * model.VT);
         trace.current[k].push(reading ? reading.current[k] : coarseI[k]);
         trace.currentError[k].push(reading ? reading.error[k] : NaN);
+        trace.currentResolution[k].push(reading ? reading.resolution[k] : NaN);
         trace.passed[k].push(trace.passedNow[k]);
       }
+    }
+  }
+
+  // each landing's worst ratio to the promise's scale, and the terminals it couldn't estimate
+  let worstLanding = null;
+  const landingUnestimated = new Set();
+  function judgeLanding(r) {
+    for (let k = 0; k < nT; k++) {
+      const scale = scaleOf(r.current[k], k, r.resolution[k]), ratio = Math.abs(r.error[k]) / scale;
+      if (!Number.isFinite(ratio)) { landingUnestimated.add(model.terminals[k].name); continue; }
+      if (!worstLanding || ratio > worstLanding.ratio) worstLanding = { terminal: model.terminals[k].name, ratio, error: r.error[k], current: r.current[k], scale, time, landing: true };
     }
   }
 
@@ -1143,17 +1161,19 @@ function attemptRun(model, state, drive, options, control, leases) {
         ...(L.terminalSlot[k] >= 0 && { voltageError: carryLost ? NaN : E[L.terminalSlot[k]] * model.VT }), ledger }
       : { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], currentError: NaN, currentResolution, ledger };
   }
-  // the promise (the head): each current's estimate against 3·(rtol·|I| + currentAtol + its resolution)
+  // the promise (the head): each current's estimate against 3·(rtol·|I| + currentAtol + its resolution),
+  // at the end and at each landing of a trace (the worst of them, its time said)
   if (accepted) {
     // (a terminal whose estimate or resolution isn't a number, or that couldn't be read at all, is named
     // in unestimated, with why, and doesn't hide another's ratio: advanceRun says it, by name)
     let worst = { ratio: 0 };
-    const unestimated = new Set();
+    const unestimated = new Set(landingUnestimated);
     for (let k = 0; k < nT; k++) {
       const scale = reading ? scaleOf(reading.current[k], k, reading.resolution[k]) : NaN, ratio = reading ? Math.abs(reading.error[k]) / scale : NaN;
       if (!Number.isFinite(ratio)) { unestimated.add(model.terminals[k].name); continue; }
       if (ratio > worst.ratio || !worst.terminal) worst = { terminal: model.terminals[k].name, ratio, error: reading.error[k], current: reading.current[k], scale, time };
     }
+    if (worstLanding && worstLanding.ratio > worst.ratio) worst = { ...worstLanding, end: worst.ratio };
     if (unestimated.size) Object.assign(worst, { unestimated: [...unestimated], why: carryLost ?? diagnostics.currentReading ?? 'its estimate or its resolution is not a number' });
     // (a terminal whose V is an unknown: its carried error against the potentials' tolerance,
     // (rtol + atol)·V_T, reported, not acted on: the cap follows currents' e-folds, and a held

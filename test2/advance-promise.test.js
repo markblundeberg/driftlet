@@ -60,3 +60,16 @@ test('a drive-kind switch keeps the carried error: carried V → I → V, or R n
     assert.match(r.reason, said, what);
   }
 });
+
+// F2. A trace's landed currents weren't held to the promise: the reverse diode's step recorded at
+// 9.8e-11 s (17 e-folds down its decay) in a call to 1e-9 s landed 6.4% off at rtol 1e-3, 69× its scale,
+// ok, the end judged alone. Each landing is now judged as the end is, and reruns the call. The truth: the
+// design study's three routes, −0.0991485 ± 3e-7 A/m².
+test('a trace\'s landing inside a decay is held to the promise: the call reruns on it', () => {
+  const m = compile(diode({ Va: -1 })), s = ran(solve(m, null, { V: { left: -1 } }), 'steady'), rtol = 1e-3, at = 1e-7 / 1024;
+  const r = ran(advance(m, { ...s.state, time: 0 }, { V: { left: -1.1 } }, { t1: 1e-9, rtol, record: { at: [at, 1e-9] } }), 'the recorded call');
+  const k = r.trace.t.indexOf(at), I = r.trace.terminals.left.current[k], res = r.trace.terminals.left.currentResolution[k];
+  const scale = rtol * Math.abs(I) + 1e-10 + res;
+  assert.ok(Math.abs(I + 0.0991485) <= 3 * scale, `the landing ${I}: ${(Math.abs(I + 0.0991485) / scale).toFixed(1)}× its scale`);
+  assert.ok(r.diagnostics.rerun?.first.currentPromise.landing, 'rerun on the landing\'s ratio');
+});
