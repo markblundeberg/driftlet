@@ -90,6 +90,16 @@ import { mixturePlan } from './features.js';
 import { excessOf, KIND } from './statistics.js';
 import { stateModel, FOREIGN } from './carry.js';
 
+// What a face's unknown is read as in solution().faces: 'adsorbate' (a level of its own), 'plane' (a φ of
+// its own), 'gate', 'D' (a tie of φ: the displacement) or 'flux' (a tie of a species' level: its flux).
+// (record.probes plans a face's flux by it: probes.js)
+export function faceEntryKind(e) {
+  if (e.kind === 'level' && e.tie === undefined) return 'adsorbate';
+  if (e.kind === 'phi' && e.tie === undefined) return 'plane';
+  if (e.kind === 'state') return 'gate';
+  return e.kind === 'D' || e.kind === 'phi' ? 'D' : 'flux';
+}
+
 export function solution(model, state) {
   // (a state of one of model's drive variants is read on its own; one of another device is refused:
   // read on model, its unknowns would be another layout's, carry.js)
@@ -156,25 +166,26 @@ export function solution(model, state) {
   let j = 0;
   const faces = [];
   for (const fc of L.faces) for (const e of fc.unknowns) {
-    if (e.kind === 'level' && e.tie === undefined) {
+    const kind = faceEntryKind(e);
+    if (kind === 'adsorbate') {
       // an adsorbate on an inner plane: its coverage θ (its store's amount over its sites) and μ̄ (J/mol)
       const st = L.stores.find((q) => q.row === e.slot);
       faces.push({ face: fc.index, name: fc.name, kind: 'adsorbate', plane: e.planes[0], species: species[e.species].name,
         theta: ws.amount[st.index] / st.params[0], mu: (state.u[e.slot] + state.uLo[e.slot]) * model.RT, by: 'unknown' });
       continue;
     }
-    if (e.kind === 'phi' && e.tie === undefined) {
+    if (kind === 'plane') {
       // a plane beside a diffuse layer: its φ (V)
       faces.push({ face: fc.index, name: fc.name, kind: 'plane', plane: e.planes[0], value: (state.u[e.slot] + state.uLo[e.slot]) * model.VT, by: 'unknown' });
       continue;
     }
-    if (e.kind === 'state') {
+    if (kind === 'gate') {
       // a gate: its fraction, its name the definition's
       const k = fc.unknowns.filter((q) => q.kind === 'state').indexOf(e);
       faces.push({ face: fc.index, name: fc.name, kind: 'gate', gate: spec.faces[fc.index].gates[k].name, value: state.u[e.slot] + state.uLo[e.slot], by: 'state' });
       continue;
     }
-    const D = e.kind === 'D' || e.kind === 'phi';
+    const D = kind === 'D';
     let value, by;
     if (e.tie === 'multiplier') { value = state.u[e.slot] + state.uLo[e.slot]; by = 'multiplier'; }
     else { value = stepped ? state.ties[j] : read[j].value; by = stepped ? 'step' : 'readback'; j++; }

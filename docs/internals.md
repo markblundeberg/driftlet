@@ -601,7 +601,11 @@ Queisser's) appears only if you add radiative recombination yourself. What
 it makes (`makes`, 'e- + h+' by default) balances its charge. probe.js `ledger(model, state)` is the
 second law's book at a steady state: since each solved balance row's rates sum to 0 there, Σ s·r·A
 over the species channels is Σ R_h·η_h over the held boxes, so what the light brings in at the
-levels of what it makes equals the dissipation plus what leaves each terminal, to rounding. That
+levels of what it makes equals the dissipation plus what leaves each terminal, to rounding. A
+reaction's fixed participants (a solid, the solvent, a gas at a set pressure, at its μ) put a
+constant in its affinity, −Σν·μ/RT, that no level of the device carries, so the book counts its
+r·a·RT as input too, `fixed: …` by the reaction's participants and path: what that reservoir brings
+in (test2/fixed-participants.test.js: a sink into a solid, H₂ evolution into a gas, iron driven). That
 book is an identity at a steady state (the balance rows sum to zero), so its content is each
 channel's r·A ≥ 0; and "what the light brings in" is the generation times the quasi-Fermi
 splitting, not the photons' free energy: thermalisation is outside it.
@@ -1079,7 +1083,9 @@ past what an electrode's reaction can be supplied with, its reactant under 1% of
 reaction's node while the terminal's $`|dV/dt|`$ grows (`advance.runaway`: the species, the limiting
 current where steady's ramp stalls, V's rate; the run-away is the model's transient and is returned), a call
 that ends at a steady state stability() finds unstable after steps long against an oscillation it
-followed (`advance.unstable-rest`: the mode's growth rate and period, the step that damped it), a branch event
+followed (`advance.unstable-rest`: the mode's growth rate and period, the step that damped it), a call
+`budgetMs` stopped short of its end (`advance.budget`: the time reached, and where it is, a promise over
+3× there that a frame can't rerun), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
 impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`). And the definition's
 own, on every result (compile finds them: the model's `warnings`): a profile table covering under half
@@ -1208,6 +1214,24 @@ there is the next call's). Options that collide are named apart: the call's accu
 (advance's `rtol`, `maxStep`, `method`, `step`), each verb's solver internals under `numerics`,
 checked against the verb's own option list (each src2 verb exports it).
 
+`budgetMs`, a call's wall-time budget (an animation frame's), reads the clock (`performance.now()`)
+only when finite: without one a call is as it was, fought to the end. advance checks it between steps,
+once one is accepted, so a chain of frames always moves; spent, the call returns `ok: true`,
+`done: false`, the state it reached and its trace to there, and the warning `advance.budget`, "budget
+spent, not refused", with the time reached. No rerun starts after a budget's stop (a rerun is the whole
+call again), so a frame's promise is judged at the state reached and, over 3×, said in that warning
+instead of rerun or refused; the call that reaches `to` is judged as ever. The stopped state carries
+the step its control proposed next and its call's step cap (`history.next`, `history.cap`: a
+waveform's span/32 is the first call's, where a frame's own span shrinks toward `to`), so a chain of
+one-step frames is the straight call's steps to rounding (test2/api-budget.test.js). solve's budget
+lets its first Newton round finish, then stops at any iteration with `ok: false`, `done: false`
+and no state: a ramp's or a homotopy's state is at another drive or of another device. A refinement of
+a converged state (`bounded()`) cut short keeps that state, unbounded and saying why.
+`record.probes` (src2/probes.js) reads a species' c, μ̄ or V, or φ, at a point (interpolated between
+its two nodes, in the region named or the one side where it is), or a face's flux or gate, at each time
+the record lands on, through `solution()` of that landing's state, so a probe at the end is the result's
+own readout; each probe is checked by name before a step.
+
 The translation: `T` required; `library` pieces merged by name; regions named (no `|` or `/`),
 `donors`/`acceptors` as fixed charge; faces keyed `'A|B'`; `capacitance: { C, zeroCharge }` as src2's
 capacitive φ law; `'uncharged'` as src2's `'neutral'`; ports and light keyed by name, a port's
@@ -1226,7 +1250,7 @@ src2's own refusals pass through `respell`, which writes its paths (`ports[0]`, 
 and call hints (`solve(model, null)`, `carry(model, state)`) in the public spelling.
 
 What it can't do yet, each refused by name ("src2 can't yet"): light as a control of the call;
-`budgetMs`, `until`, `record: 'steps'` and `record.probes`; extensions (`compile(def, { extensions })`);
+`until` and `record: 'steps'`; extensions (`compile(def, { extensions })`);
 a bath of its own material or under a statistics model. test2/api-*.test.js hold it: the three worked
 examples through the facade alone (the diode against Shockley's short diode and ε/w, the Fe²⁺ CV
 against Randles–Ševčík and 1.x's template, 22.66 A/m², E½ + 28.76 mV, 58.0 mV, and the axon against
