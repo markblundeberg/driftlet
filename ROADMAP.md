@@ -753,17 +753,23 @@ one when this list is worth it.
     upstroke is 5× rtol·V_T off at rtol 1e-3 and 1e-4 (the speed study's P3 finding), and voltageError
     says so to 0.96–0.99 of it; but the rerun's cap follows currents' e-folds, and a held current's
     has none. A cap from the potentials' own rate, or a rerun at a tighter κ, would.
-  - **The Fe cell at a held current has no Ramo weight.** Its metal's balance row is folded into its
-    terminal's, so at h = 0 two rows fix one face charge and V has no column. Two terminals read it
-    by Kirchhoff, exactly; more would need that terminal's row read as its rate at h = 0, as a closed
-    cluster's continuity row is.
+  - **A conductor's terminal has no Ramo weight.** The Fe cell at a held current: its metal's balance
+    row is folded into its terminal's, so at h = 0 two rows fix one face charge and V has no column.
+    Two terminals read it by Kirchhoff, exactly. A conductor with three (port-rest-fixtures wire(),
+    an empty contact counting) gets no reading, and advance warns by name
+    (advance.current-unestimated; the cold review's F5b). Both need the conductor's row read as its
+    rate at h = 0, as a closed cluster's continuity row is.
   - **An error carried in from earlier calls refuses rather than repairs.** A rerun redoes this call
     only. A chain whose earlier calls ran uncapped can pass the promise in a later call, where only a
     rerun from the jump would help; the refusal says so. A rerun from the time the estimate first
     passed the promise would cost less than one from the call's start.
-  - **The cap is one decaying mode's law.** A current through zero counts its oscillation as e-folds
-    (a reverse diode under a 10 Hz sine: 12 a quarter period), so a capped call there would take
-    steps its current doesn't need (not measured). The estimate, not the cap, carries the promise.
+  - **The cap is one decaying mode's law.** It now counts the net e-folds of each current's scale,
+    |I| + currentAtol/rtol, so a zero crossing and an oscillation no longer stall it (the cold review's
+    F4), but under a swing it is still no derived control: the second rerun's √(2/ratio) on every
+    step is the general move. The estimate, not the cap, carries the promise.
+  - **Near a zero of a moving current the promise is on the timing:** the scale is
+    rtol·max(|I|, |ΔI|) + currentAtol + currentResolution, ΔI the last step's change of the current,
+    so its value there is judged against rtol of a step's change, not of itself.
   - **The resolution is a first-order bound on rounding, measured, not proved:** Σ|μ_r|·ε·scale_r over
     the last step's rows. Readings of runs whose steps differ scatter within it on three devices (sd
     0.5–1.0 of its root-sum-square). It says where the promise stops: the reverse diode's late
