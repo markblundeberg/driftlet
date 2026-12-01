@@ -24,6 +24,8 @@ import { impedance } from '../src2/impedance.js';
 import { solution } from '../src2/readout.js';
 import { regrid, carry } from '../src2/carry.js';
 import { mhcIntegral } from '../src2/kernels/marcus.js';
+import { marcus, butlerVolmer } from '../src2/constitutive.js';
+import { branch } from '../src2/branch.js';
 import { compile as compileFacade } from '../src2/index.js';
 import * as P from '../src2/probe.js';
 import { butlerVolmerDrawn, marcusDrawn, drawnOnSites } from '../src2/draw.js';
@@ -189,6 +191,35 @@ test('a drawn reaction on sites: θ₀^K inside the draw, not on its result, val
       assert.ok(Math.abs(slope[nb + q] - fd) < 1e-7 * Math.abs(fd), `${base.name}: ∂r/∂ζ_${q} ${slope[nb + q]} vs ${fd}`);
     });
   }
+});
+
+// Near equilibrium the drawn rate is the undrawn one less its draw, to its own digits: its root was
+// r̄_f·F_f − r̄_b·F_b, which cancelled to r̄_f's rounding (MHC's two integrals agree only to their own),
+// so at a = 1e-18 it came back half the undrawn rate, or 1e-82 for −7.5e-22, and a tethered MHC couple
+// at equilibrium passed 7e-22 A/m² through its metal that no correction could see: branch refused its
+// start ("Kirchhoff fails"). Written about the undrawn rate, g = r − r̄ − r̄_f(F_f − 1) + r̄_b(F_b − 1).
+test('a drawn rate near equilibrium keeps its digits: at a = ±1e-18 the undrawn rate to its draw, and branch starts from a drawn MHC couple at rest', () => {
+  const { A } = diffuseUnits(78.4 * EPS0, RT, F), lam = eV(0.6) / RT, I0 = mhcIntegral(lam, 0).I;
+  for (const [base, p, undrawn, q] of [
+    [marcusDrawn, [1e-2, lam, 2, I0, -1, 1, 1e-9, 1e-9, 0, -1, 2, A, 1000, 1000, 1, -1], marcus, [1e-2, lam, I0, -1, 1]],
+    [butlerVolmerDrawn, [1e-2, 0.5, 2, 0.5, 0.5, -1, 1, 1e-9, 1e-9, 0, -1, 2, A, 1000, 1000, 1, -1], butlerVolmer, [1e-2, 0.5, 0.5, 0.5]],
+  ]) {
+    for (const a of [1e-18, -1e-18, 1e-12, -1e-12]) for (const zr of [Math.log(0.5), Math.log(3e-2)]) {
+      const x = [zr, Math.log(0.2), a, 2, Math.log(0.1), Math.log(0.1)], slope = new Float64Array(6);
+      const r = base.value(Float64Array.from(p), Float64Array.from(x), slope), u = undrawn.value(Float64Array.from(q), Float64Array.from(x.slice(0, 3)), new Float64Array(3));
+      // (the draw here takes 1e-4 of the rate, as at a = 3: the same fraction at any small a)
+      assert.ok(Math.abs(r / u - 1) < 1e-3 && r / u < 1, `${base.name} at a ${a}: ${r} vs undrawn ${u}`);
+      const r3 = base.value(Float64Array.from(p), Float64Array.from([...x.slice(0, 2), 1e-9, ...x.slice(3)]), new Float64Array(6));
+      assert.ok(Math.abs(r / a / (r3 / 1e-9) - 1) < 1e-7, `${base.name}: linear in a near 0 (${r / a} vs ${r3 / 1e-9})`);
+    }
+  }
+  const m = compile(tethered(-0.2, { lambda: eV(0.85) })), s = solve(m, null, {});
+  assert.ok(s.ok, s.reason);
+  // (at rest its current is Newton's round-off of the affinity, ~1e-20 RT: 1e-19 of its exchange current F·k0·√(θ_Rθ_O·c̃))
+  const rest = solution(m, s.state), { Fc, FcClO4 } = rest.faceReadouts[0].theta, i0 = F * 1e-6 * Math.sqrt(Fc * FcClO4 * plane(rest));
+  assert.ok(Math.abs(rest.terminals.left.current) < 1e-15 * i0, `at rest: ${rest.terminals.left.current} against i0 ${i0}`);
+  const b = branch(m, s.state, { terminal: 'left', to: 0.4 });
+  assert.ok(b.ok, b.reason);
 });
 
 test('a chemical step on the sites beside the electron transfer (Volmer–Tafel): two H made per H₂ at steady, the chemical step passing no current', () => {

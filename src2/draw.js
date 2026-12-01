@@ -51,9 +51,6 @@ import { FARADAY } from './constants.js';
 import { butlerVolmer, marcus } from './constitutive.js';
 import { mhcIntegral } from './kernels/marcus.js';
 
-// d^q for a stoichiometric (integer) q ≥ 1
-function ipow(d, q) { let v = d; for (let k = 1; k < q; k++) v *= d; return v; }
-
 const scratch = new Map();
 function scratchFor(m, n) {
   const key = `${m}:${n}`;
@@ -158,17 +155,22 @@ function drawnValue(kin) {
       if (k0) k0[0] = rbar;
       return rbar;
     }
-    // forward and backward rates apart: r̄ = r̄_f − r̄_b
+    // forward and backward rates apart: r̄ = r̄_f − r̄_b. g is written about the undrawn rate, g(r) =
+    // r − r̄ − r̄_f·(F_f − 1) + r̄_b·(F_b − 1), each F − 1 by expm1 of Σ|ν|·log1p(νκr): near a = 0
+    // r̄_f·F_f − r̄_b·F_b cancelled to r̄_f's rounding (Marcus–Hush–Chidsey's two integrals agree only
+    // to their own), and the drawn rate at a = 1e-18 came back half the undrawn one, or 1e-82 for
+    // −7.5e-22, a current at equilibrium 7e-22 A/m² no correction could see (Stage 4's B5b)
     const rf = S.rf, rb = S.rb;
     const nu = (k) => p[u.nu + k];
     const parts = (r) => {
-      let Ff = 1, Fb = 1, sf = 0, sb = 0;
+      let LF = 0, LB = 0, sf = 0, sb = 0;
       for (let k = 0; k < m; k++) {
         if (S.kap[k] === 0) continue;
-        const v = nu(k), d = 1 + v * S.kap[k] * r, q = Math.abs(v);
-        if (v < 0) { Ff *= ipow(d, q); sf += (q * v * S.kap[k]) / d; } else { Fb *= ipow(d, q); sb += (q * v * S.kap[k]) / d; }
+        const v = nu(k), x = v * S.kap[k] * r, q = Math.abs(v);
+        if (v < 0) { LF += q * Math.log1p(x); sf += (q * v * S.kap[k]) / (1 + x); } else { LB += q * Math.log1p(x); sb += (q * v * S.kap[k]) / (1 + x); }
       }
-      return { Ff, Fb, sf, sb, g: r - rf * Ff + rb * Fb, dg: 1 - rf * Ff * sf + rb * Fb * sb };
+      const Ff = Math.exp(LF), Fb = Math.exp(LB), mF = Math.expm1(LF), mB = Math.expm1(LB);
+      return { Ff, Fb, mF, mB, sf, sb, g: r - rbar - rf * mF + rb * mB, dg: 1 - rf * Ff * sf + rb * Fb * sb };
     };
     // the root lies between 0 and r̄ (g(0) = −r̄, g(r̄) has r̄'s sign), and where every drawn factor
     // 1 + νκr stays positive: at a product's edge of that (its factor 0) g < 0, at a reactant's g > 0,
@@ -189,10 +191,10 @@ function drawnValue(kin) {
       if (Math.abs(next - r) <= 4 * Number.EPSILON * Math.abs(r) || hi - lo <= 4 * Number.EPSILON * Math.abs(r)) { r = next; break; }
       r = next;
     }
-    // slopes by the implicit function: ∂r/∂x = −(∂g/∂x)/(∂g/∂r)
+    // slopes by the implicit function: ∂r/∂x = −(∂g/∂x)/(∂g/∂r), ∂g/∂x = −∂r̄/∂x − (F_f − 1)·∂r̄_f/∂x + (F_b − 1)·∂r̄_b/∂x
     const q = parts(r), inv = 1 / q.dg;
-    for (let k = 0; k <= m; k++) slope[k] = -(-q.Ff * S.dF[k] + q.Fb * S.dB[k]) * inv;
-    if (k0) k0[0] = (rf * q.Ff - rb * q.Fb) * inv;
+    for (let k = 0; k <= m; k++) slope[k] = (S.plain[k] + q.mF * S.dF[k] - q.mB * S.dB[k]) * inv;
+    if (k0) k0[0] = (rbar + rf * q.mF - rb * q.mB) * inv;
     // through κ: ∂g/∂κ_k = −r̄_f F_f·|ν|ν r/d (reactant) or r̄_b F_b·|ν|ν r/d (product)
     for (let k = 0; k < m; k++) {
       if (S.kap[k] === 0) continue;
@@ -207,7 +209,7 @@ function drawnValue(kin) {
 function drawnLaw(name, kin) {
   const value = drawnValue(kin), grads = new Map();
   return Object.freeze({
-    name, version: 1, arity: -1, scratch: 0,
+    name, version: 2, arity: -1, scratch: 0,
     // (its affinity input: a, after the m participants' ζ; layout reads it by index from the end, so
     // given per channel: features.js sets the channel's affinity)
     value,

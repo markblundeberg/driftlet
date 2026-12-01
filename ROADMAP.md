@@ -1050,7 +1050,10 @@ one when this list is worth it.
   Laviron's voltammogram and impedance, the electrosorption isotherm, the round-17 cold start, against
   closed forms and 1.x on the same devices, fixtures/surface-1x.json). Found on the way: the lattice
   store's capacitance cancelled to 0 past a bare fraction of 1e-16 (1e-3 off at 1e-13), fixed
-  (`statistics@2`); and advance after a jump at an ε = 0 capacitive metal face at rtol ≤ 1e-6 stalls at
+  (`statistics@2`); the drawn laws' root cancelled near equilibrium (r̄_f·F_f − r̄_b·F_b: at a = 1e-18
+  MHC's came back half the undrawn rate, and branch refused a drawn MHC couple's start at rest,
+  "Kirchhoff fails" on 7e-22 A/m²), now written about the undrawn rate (`butler-volmer-drawn@2`,
+  `marcus-drawn@2`); and advance after a jump at an ε = 0 capacitive metal face at rtol ≤ 1e-6 stalls at
   steps of ~1e-14 s near t ≈ R_s·C/10, with or without a surface or reaction (the acid cell of
   test2/surface-fixtures.js with its surface removed, 4,000 steps to t = 3.9e-11 s at rtol 1e-6): the
   default rtol passes. Not chased.
