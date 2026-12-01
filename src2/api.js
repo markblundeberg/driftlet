@@ -401,7 +401,7 @@ function retiredPort(p) {
   for (const [k, msg] of Object.entries(PORT_READS)) if (!(k in p)) Object.defineProperty(p, k, { get() { throw new ResultError(msg(p.name)); }, enumerable: false });
   return p;
 }
-function readoutsOf(s, portNames = []) {
+export function readoutsOf(s, portNames = []) {
   const interfaces = {};
   for (const fr of s.faceReadouts ?? []) {
     const g = interfaces[fr.name] = { flux: fr.flux, displacement: fr.displacement, gates: {}, planes: {}, adsorbates: {}, rates: [], made: fr.made, oneWay: fr.oneWay, diffuse: fr.diffuse, links: fr.links, ...(fr.theta && { theta: fr.theta, bare: fr.bare }) };

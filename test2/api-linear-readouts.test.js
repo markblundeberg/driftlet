@@ -7,12 +7,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, units } from '../src2/index.js';
-import { ohmic, semiconductor, hodgkinHuxley, bath } from '../src2/kit.js';
+import { ohmic, semiconductor, hodgkinHuxley, bath, aqueous, metal } from '../src2/kit.js';
 import { compile as compile2 } from '../src2/compile.js';
 import { solve as solve2 } from '../src2/steady.js';
 import { stability as stability2 } from '../src2/stability.js';
 import { modeShapes } from '../src2/mode-shapes.js';
-import { ownerOf } from '../src2/api.js';
+import { ownerOf, readoutsOf } from '../src2/api.js';
 import { stateModel } from '../src2/carry.js';
 import { evaluate, workspace } from '../src2/assemble.js';
 import { compileOperator } from '../src2/operator.js';
@@ -204,12 +204,21 @@ test('stability: every kind of store a readout names pairs to 1 (excess, electro
   assert.ok(Object.values(sm[0].left.interfaces).some((f) => f.diffuse), 'a layer\'s excess');
 });
 
-test('stability: a port\'s gates per node of its window, through the facade', () => {
-  // one HH patch on a port of a short sealed axoplasm (saltatory.test.js's node, one of it)
+// a platinum electrode in Fe³⁺/Fe²⁺ and KCl (api-migration.test.js's): at a held current on the metal, its
+// carrier's balance at the face is folded into the terminal's row (layout.js terminalRows)
+const electrode = () => compile({
+  T: 298.15, library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
+  regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: 50e-6 }],
+  interfaces: { 'Pt|water': { capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.3 }, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 10 }] } },
+  contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: bath({ 'K+': 100, 'Cl-': 105, 'Fe3+': 1, 'Fe2+': 1 }, { reference: 'Cl-', V: 0 }) }, grid: { hmin: 10e-9, hmax: 2e-6 },
+});
+
+// one HH patch on a port of a short axoplasm, sealed at one end, a bath at the other (saltatory.test.js's node, one of it)
+function patch() {
   const T = 291.65, hh = hodgkinHuxley({ T }), VT = (8.314462618 * T) / 96485.33212;
   const IN = { 'Na+': 50, 'K+': 400, 'Cl-': 52.5, 'A-': 397.5 }, z = { 'Na+': 1, 'K+': 1, 'Cl-': -1 }, E = { 'Na+': 0.05, 'K+': -0.077, 'Cl-': -0.054387 };
   const offset = (s) => (VT / z[s]) * Math.log((IN[s] * Math.exp((z[s] * E[s]) / VT)) / 1000), a = 4e5, sp = (D) => ({ D, mu0: 0, cRef: 1000 });
-  const dev = compile({
+  return compile({
     T, species: [['Na+', 1], ['K+', 1], ['Cl-', -1], ['A-', -1]].map(([name, zz]) => ({ name, z: zz })),
     materials: { axoplasm: { epsr: 0, species: { 'Na+': sp(1e-9), 'K+': sp(1e-9), 'Cl-': sp(1e-9), 'A-': sp(1e-11) } } },
     regions: [{ name: 'axon', material: 'axoplasm', length: 4e-6, c0: IN }],
@@ -217,6 +226,10 @@ test('stability: a port\'s gates per node of its window, through the facade', ()
       species: { 'Na+': { type: 'conductance', G: 1200 * a, offset: offset('Na+'), gates: { m: 3, h: 1 } }, 'K+': { type: 'conductance', G: 360 * a, offset: offset('K+'), gates: { n: 4 } }, 'Cl-': { type: 'conductance', G: 3 * a, offset: offset('Cl-') } } } },
     contacts: { left: {}, right: bath(IN, { reference: 'phi', V: 0 }) }, grid: { hmin: 0.5e-6, hmax: 0.5e-6 },
   });
+}
+
+test('stability: a port\'s gates per node of its window, through the facade', () => {
+  const dev = patch();
   const rest = dev.solve({ I: { node: 0 } });
   assert.equal(rest.ok, true, rest.reason);
   const st = dev.stability({ from: rest, modes: 3 });
@@ -246,6 +259,62 @@ test('stability: a terminal held at its current stores its charge on its own row
   const only = { terminals: m.left.terminals };
   assert.ok(Math.hypot(...pair(only, m.profile)) > 1e-6, `the terminal's share ${pair(only, m.profile)}: there to be missed`);
   biorthonormal(st.modes, 'the diode at a current');
+  // (the electrode at a held current: the metal's carrier balance folded into the terminal's row, its
+  // share on the carrier's c at the face, the terminal's own charge none of it)
+  const cell = electrode(), at = cell.solve({ I: { left: 1 } });
+  assert.equal(at.ok, true, at.reason);
+  const sc = cell.stability({ from: at, modes: 3 });
+  assert.ok(stateModel(ownerOf(at).model, at.state).layout.terminalFold[0].length > 0, 'a folded row');
+  biorthonormal(sc.modes, 'the electrode at a current');
+});
+
+// Each profile leaf against the readout it names, differenced along the mode: the state moved by
+// ±ε·x (x the mode's slots, as stability.js normalised it), r.* read at each by readout.js and the
+// facade's readoutsOf, (r(+ε) − r(−ε))/2ε. A leaf's d (the readout's amount over its store's) is the
+// one thing biorthogonality can't see: a d scaled by k scales left by k and profile by 1/k.
+function againstReadouts(model, state, mode, what, eps = 1e-5) {
+  const { profile } = modeShapes(model, mode), x = mode.profile.slots, lo = mode.profile.lo;
+  const read = (sgn) => {
+    const r = readoutsOf(solution(model, { ...state, u: Float64Array.from(state.u, (v, i) => v + sgn * eps * (x.re[i] + lo.re[i])) }), (model.spec.ports ?? []).map((p) => p.name));
+    return { ...r, electrodes: Object.fromEntries((r.electrodes ?? []).map((e) => [e.name, e])) };
+  };
+  const up = read(1), dn = read(-1), base = read(0);
+  let leaves = 0;
+  const walk = (p, a, b, o, path) => {
+    if (typeof p.re === 'number' || ArrayBuffer.isView(p.re)) {
+      const list = (v) => (typeof v === 'number' ? [v] : Array.from(v));
+      const P = list(p.re), A = list(a), B = list(b), O = list(o);
+      const scale = Math.max(...P.filter(Number.isFinite).map(Math.abs)), noise = Math.max(...O.filter(Number.isFinite).map(Math.abs)) * 1e-13 / eps;
+      P.forEach((v, k) => {
+        if (Number.isNaN(v)) return;
+        const fd = (A[k] - B[k]) / (2 * eps);
+        assert.ok(Math.abs(fd - v) <= 1e-6 * scale + noise, `${what}: profile.${path.join('.')}${P.length > 1 ? `[${k}]` : ''} ${v} against its readout's difference ${fd}`);
+      });
+      leaves++;
+      return;
+    }
+    for (const k of Object.keys(p)) walk(p[k], a[k], b[k], o[k], [...path, k]);
+  };
+  walk(profile, up, dn, base, []);
+  return leaves;
+}
+
+test('stability: each profile leaf is its readout\'s derivative along the mode', () => {
+  const internal = (spec) => { const model = compile2(spec), s = solve2(model, null); return [model, s.state]; };
+  const facade = (dev, ctl) => { const s = dev.solve(ctl); assert.ok(s.ok, s.reason); return [stateModel(ownerOf(s).model, s.state), s.state]; };
+  for (const [what, [model, state]] of [
+    ['tethered', internal(tethered(0.1))],
+    ['film', internal(film({ surface: { Clads: { mu0: 0, capacity: 1e-5, theta0: 0.5 } }, reactions: [{ equation: 'Cl- = Clads + e-', k0: 1e-3, alpha: 0.5 }] }))],
+    ['adsorbate', internal(bathCell(0.1, { ads: { species: 'Cl-', mu0: -6000, sites: 1e-6, g: 0, k: 1e-3 } }))],
+    ['salt cell', internal(saltCell())],
+    ['axon', facade(compile(axonDef()), {})],
+    ['patch', facade(patch(), { I: { node: 0 } })],
+    ['electrode', facade(electrode(), { I: { left: 1 } })],
+  ]) {
+    const r = stability2(model, state, { modes: 1 });
+    assert.ok(r.modes.length, `${what}: ${r.reason}`);
+    assert.ok(againstReadouts(model, state, r.modes[0], what) >= 5, what);
+  }
 });
 
 test('stability: a store no readout names leaves left null, said, never a left that pairs short', () => {

@@ -49,18 +49,22 @@ export function modeShapes(model, mode) {
     return o[last];
   };
   const set = (leaf, k, re, im) => { if (k === undefined) { leaf.re = re; leaf.im = im; } else { leaf.re[k] = re; leaf.im[k] = im; } };
-  // a terminal held at its current: its V an unknown, its row the current, which stores its charge (its
-  // plate's, its boxes' Gauss readbacks) and its held boxes' supplies (layout.js): read as charge,
-  // F·(Mx)[row] (C/m²), left y[row]/F per C/m² (stability.js keeps Mx as profile.storage)
+  // a terminal held at its current: its V an unknown, its row the current, which stores its charge Q
+  // (its plate's, its boxes' Gauss readbacks), its held boxes' supplies (each amount by its gauge z)
+  // and any balance rows a record folded into it, each by its weight (layout.js). Q is read as the
+  // terminal's charge, F·δQ (C/m², as r.terminals[name].charge), left y[row]/F; a supply's or a fold's
+  // share of the row goes to its store's own leaf, y[row]·weight·d (a held contact box's c then has
+  // a left of its own). δQ is the row's storage Mx (stability.js profile.storage) less those shares.
+  const held = [];
   model.terminals.forEach((t, k) => {
     const s = L.terminalSlot[k];
-    if (s < 0) return;
-    if (raw.storage) profile.terminals[t.name].charge = { re: FARADAY * raw.storage.re[s], im: FARADAY * raw.storage.im[s] };
-    if (y) left.terminals[t.name] = { charge: { re: (y.re[s] + y.lo.re[s]) / FARADAY, im: (y.im[s] + y.lo.im[s]) / FARADAY } };
+    if (s >= 0) held.push({ k, name: t.name, s, folded: new Map(L.terminalFold?.[k] ?? []), q: [raw.storage.re[s], raw.storage.im[s]] });
   });
+  const weightIn = (h, st) => (st.row >= n ? (L.readbacks[st.row - n].kind === 'supply' && L.readbacks[st.row - n].terminal === h.k ? L.readbacks[st.row - n].gauge : 0) : (h.folded.get(st.row) ?? 0));
   const unmapped = [];
   for (const st of L.stores) {
     if (st.row < 0) continue;
+    for (const h of held) { const w = weightIn(h, st); h.q[0] -= w * amounts.re[st.index]; h.q[1] -= w * amounts.im[st.index]; }
     let m, path, d, k, len;
     if (/^amount@\d+:\d+$/.test(st.id) && st.of === 'species' && st.species < species.length && !st.isotherm && st.measure > 0) {
       path = ['c', species[st.species].name]; d = st.measure; k = st.box; len = nn;
@@ -82,14 +86,20 @@ export function modeShapes(model, mode) {
       const p = portOf(m[1]);
       path = ['ports', p.name, 'theta', p.surface[+m[2]].name]; d = st.measure * p.surface[+m[2]].capacity; k = p.nodes.findIndex(({ g }) => g === +m[3]); len = p.nodes.length;
     } else {
-      if (st.row < n) unmapped.push(st.id);
+      // (a store the pencil pairs, on a row of its own or a terminal's, that no readout names)
+      if (st.row < n || held.some((h) => weightIn(h, st) !== 0)) unmapped.push(st.id);
       continue;
     }
     const a = amounts.re[st.index], ai = amounts.im[st.index];
     if (path[0] !== 'c') set(at(profile, path, k, len), k, a / d, ai / d);
     if (!y) continue;
-    const yr = st.row < n ? y.re[st.row] + y.lo.re[st.row] : 0, yi = st.row < n ? y.im[st.row] + y.lo.im[st.row] : 0;
+    let yr = st.row < n ? y.re[st.row] + y.lo.re[st.row] : 0, yi = st.row < n ? y.im[st.row] + y.lo.im[st.row] : 0;
+    for (const h of held) { const w = weightIn(h, st); yr += w * (y.re[h.s] + y.lo.re[h.s]); yi += w * (y.im[h.s] + y.lo.im[h.s]); }
     set(at(left, path, k, len), k, yr * d, yi * d);
+  }
+  for (const h of held) {
+    profile.terminals[h.name].charge = { re: FARADAY * h.q[0], im: FARADAY * h.q[1] };
+    if (y) left.terminals[h.name] = { charge: { re: (y.re[h.s] + y.lo.re[h.s]) / FARADAY, im: (y.im[h.s] + y.lo.im[h.s]) / FARADAY } };
   }
   return { profile, left: y && !unmapped.length ? left : null, unmapped };
 }
