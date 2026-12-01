@@ -36,9 +36,13 @@ const gas = ({ ends, c0 = { A: 20 }, cells = 20, reactions, ports, closure = { t
 function decayRate(def, name, cRef, length, tau, mean) {
   const m = compile(def);
   const amp = (state) => { const sol = solution(m, state), c = cOf(sol, name, cRef); let a = 0; for (let g = 0; g < c.length; g++) a += (g === 0 || g === c.length - 1 ? 0.5 : 1) * (c[g] - mean) * Math.cos((Math.PI * sol.x[g]) / length); return a; };
-  const a1 = advance(m, null, {}, { t1: 0.2 * tau, rtol: 1e-6 });
+  // (rtol 1e-8, atol 1e-10: the cosine, 1e-4 of the mean, is a small signal on a large background, and the
+  // promise holds each level to (rtol + atol) RT, δc/c, and each amount to rtol of the background; at rtol 1e-6
+  // advance's try at κ = 1 is kept with the rate 0.66% off at x_A 0.1, inside that promise and past the grid's
+  // error this test reads, where κ = √rtol had landed 31× inside it: advance.js's head)
+  const a1 = advance(m, null, {}, { t1: 0.2 * tau, rtol: 1e-8, atol: 1e-10 });
   assert.ok(a1.ok, a1.reason);
-  const a2 = advance(m, a1.state, {}, { t0: 0.2 * tau, t1: 0.7 * tau, rtol: 1e-6 });
+  const a2 = advance(m, a1.state, {}, { t0: 0.2 * tau, t1: 0.7 * tau, rtol: 1e-8, atol: 1e-10 });
   assert.ok(a2.ok, a2.reason);
   const sol = solution(m, a2.state);
   return { rate: Math.log(amp(a1.state) / amp(a2.state)) / (0.5 * tau), mixture: sol.mixtures[0] };
@@ -48,8 +52,10 @@ test('a sealed binary gas relaxes at Đ at every composition, whichever species 
   // (a closed tube, c_T uniform: N_A + N_B = c_T·v = 0, so Maxwell–Stefan is Fick's law at Đ exactly,
   // at any composition. The solvent's frame gave Đ/x_solvent: 2.00 at x_A 0.5, 10.0 at 0.9 with B
   // named the solvent and 1.11 with A, the review's ms2. Here the c0 is given for one species and the
-  // closure gives the other, both ways; x_A from 0.1 to 0.9, on 20 and 40 cells: 0.99816 and 0.99970
-  // of Đ, second order, v at rounding and the compression 0)
+  // closure gives the other, both ways; x_A from 0.1 to 0.9, on 20 and 40 cells: 0.99795 and 0.99949
+  // of Đ at x_A 0.1, second order (4.0), v at rounding and the compression 0. Those are the grid's: the
+  // steps at rtol 1e-8 and under errorScale 'change' at 1e-6 agree to 0.1% of them; at rtol 1e-6, κ = √rtol
+  // from the start read 0.99816 and 0.99970, its time error cancelling part of the grid's, 6.1 between them)
   for (const xA of [0.1, 0.5, 0.9]) {
     for (const lead of ['A', 'B']) {
       const x = lead === 'A' ? xA : 1 - xA, tau = (L * L) / (Math.PI * Math.PI * D);
@@ -60,7 +66,7 @@ test('a sealed binary gas relaxes at Đ at every composition, whichever species 
         assert.ok(Math.abs(mixture.compression) < 1e-14 && mixture.velocity.every((v) => Math.abs(v) < 1e-11 * D / L), `x_A ${xA}, c0 of ${lead}: ε ${mixture.compression}, v ${Math.max(...mixture.velocity.map(Math.abs))}`);
         return Math.abs(rate / ((Math.PI * Math.PI * D) / (L * L)) - 1);
       });
-      assert.ok(err[0] < 2.5e-3 && err[1] < 5e-4 && err[0] / err[1] > 3.5, `x_A ${xA}, c0 of ${lead}: D_eff/Đ − 1 = ${err}`);
+      assert.ok(err[0] < 2.5e-3 && err[1] < 6e-4 && err[0] / err[1] > 3.5, `x_A ${xA}, c0 of ${lead}: D_eff/Đ − 1 = ${err}`);
     }
   }
 });
@@ -72,7 +78,8 @@ test('a sealed liquid salt relaxes at Newman\'s φ_S·D, its salt volume fractio
   // from the two ions' equations); the volume-averaged velocity is 0 in a sealed incompressible cell, so
   // the salt's lab flux is φ_S = c_S·v̄_S times that (Σ v̄N = 0), its relaxation φ_S·D·(π/L)². The solvent's
   // frame gave D: 5.3% fast at a salt volume fraction of 0.05, 43% at 0.3 (the review's ms2b). On 20 and 40
-  // cells: 0.9979 then 0.9995, second order, at every fraction)
+  // cells: 0.9979 then 0.9994 at a fraction of 0.05, second order (3.6), at every fraction; the grid's, its
+  // steps at rtol 1e-8, where κ = √rtol from the start at 1e-6 had read 0.9995)
   const Dp = 3e-10, Dm = 7e-10, Dpm = 1e-10, vS = 1e-4, Le = 1e-4;
   for (const [c0, vp, vm] of [[1000, 2e-5, 3e-5], [3000, 4e-5, 6e-5], [3000, 0, 0], [5000, 6e-5, 8e-5]]) {
     const v = vp + vm, cS = (1 - v * c0) / vS, Dmodel = ((2 * c0 + cS) / cS) * ((2 * Dp * Dm) / (Dp + Dm)), want = cS * vS * Dmodel, tau = (Le * Le) / (Math.PI * Math.PI * want);
@@ -84,7 +91,7 @@ test('a sealed liquid salt relaxes at Newman\'s φ_S·D, its salt volume fractio
         contacts: { left: { V: 0, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: VT * Math.log(c0 / 1000) } }, phi: 'bulk' }, right: {} }, grid: { hmin: Le / cells, hmax: Le / cells } };
       return Math.abs(decayRate(def, 'Li+', 1000, Le, tau, c0).rate / ((Math.PI * Math.PI * want) / (Le * Le)) - 1);
     });
-    assert.ok(err[0] < 2.5e-3 && err[1] < 6e-4 && err[0] / err[1] > 3.5, `salt volume fraction ${v * c0}: rate/(φ_S·D·π²/L²) − 1 = ${err}`);
+    assert.ok(err[0] < 2.5e-3 && err[1] < 7e-4 && err[0] / err[1] > 3.3, `salt volume fraction ${v * c0}: rate/(φ_S·D·π²/L²) − 1 = ${err}`);
   }
 });
 

@@ -41,7 +41,9 @@ test('errorEstimate is \'milne\' (the default) or \'halves\', and anything else 
 // Closed isomers relaxing: the amount's closed form (advance.test.js's adaptive analytic answer). At each
 // rtol Milne's error within 1.5× step doubling's (both measured 0.18–0.21 of rtol: its estimate scaled as
 // the half steps' is; ten times too lax, it was 0.74–0.97, 3.5–4.5× theirs, and still within rtol, so the
-// promise alone doesn't see it), at half step doubling's factorizations or fewer.
+// promise alone doesn't see it), at half step doubling's factorizations or fewer. Under advance's try (its head):
+// at 1e-3 both keep their try at κ = 1, 1.86 and 1.87 of rtol, inside the promise's 3; at 1e-4 and 3e-6 both
+// abandon it, κ = √rtol's 0.21–0.23.
 test('closed isomers relax to their analytic answer under Milne\'s estimate, as close as step doubling at each rtol, at half its factorizations or fewer', () => {
   const m = compile(isomers({ V: 0 })), zero = { V: { left: 0, right: 0 } };
   const start = ran(advance(m, null, zero, { t1: 0 }), 'the start').state;
@@ -49,7 +51,7 @@ test('closed isomers relax to their analytic answer under Milne\'s estimate, as 
   for (const rtol of [1e-3, 1e-4, 3e-6]) {
     const runs = Object.fromEntries(['halves', 'milne'].map((e) => [e, ran(advance(m, start, zero, { t1: 0.1, rtol, errorEstimate: e }), `${e} at ${rtol}`)]));
     const error = (e) => Math.abs(solution(m, runs[e].state).amounts[0] / 1e-6 - exact), d = runs.milne.diagnostics;
-    assert.ok(error('milne') <= rtol * exact && error('milne') <= 1.5 * error('halves'), `rtol ${rtol}: Milne's error ${error('milne')} against step doubling's ${error('halves')}`);
+    assert.ok(error('milne') <= 3 * rtol * exact && error('milne') <= 1.5 * error('halves'), `rtol ${rtol}: Milne's error ${error('milne')} against step doubling's ${error('halves')}`);
     assert.ok(d.milne >= d.accepted - 4 && d.bdf2 > 0, `Milne's estimate on the BDF2 steps: ${d.milne} of ${d.accepted + d.rejected} trials`);
     assert.ok(d.factorizations <= runs.halves.diagnostics.factorizations / 2, `rtol ${rtol}: factorizations ${d.factorizations} against step doubling's ${runs.halves.diagnostics.factorizations}`);
   }
