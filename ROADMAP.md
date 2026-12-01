@@ -893,20 +893,20 @@ one when this list is worth it.
     landing over 2×, a state past 6× mid-call, or a rest after untimed turns that stability() finds
     unstable). The fifteen 0.51× and 0.48× the factorizations at 1e-3 and 1e-4, A1's ramped diode 0.35×,
     every device within its promise; the free junction 1.06×, the axon 1.04×, a current inside its decay
-    1.1–1.3×, the Fe CV recorded every mV **1.32×**. Open:
-    - **The CV's zero crossing, the lever.** The try misses only there (14.5×: a current at 1e-3 of its
-      peak whose error is the diffusion layer's, carried) and at the first landing after the vertex (an
-      over-read, below). With the timing term's step replaced by an rtol-free τ (the promise δt ≤ rtol·τ),
-      τ = 10 ms or V_T/ν = 0.26 s, the crossing reads 0.12× and 0.04×; with the over-read gone too the try is
-      kept at 6,390 factorizations, 0.62× (true errors 0.90× rtol·|I| away from the crossing). A general τ
-      that leaves decays' rtol·|I| alone isn't settled: gated on the curvature index (κ < 0.5, the cap's own
-      test) it could be the current's largest |I| since its last sign change over its rate there, which
-      makes the scale rtol of the current's recent size: a contract change, the owner's.
-    - **The carried error over-reads after a kink in the drive.** The BE step after the CV's vertex takes
-      (h²/2)·Ḟ for its defect, Ḟ the double layer's relaxation, which BE damps: 233× the true error at the
-      landing after, −244× at the next (the first BDF2 step, its F̈ across the same relaxation), within 3%
-      from the third. A BE step's local error from its own half steps, 2·(coarse − fine), measured: 1.11× at
-      the first landing; the BDF2 step after still over-reads (1.45× its scale, under the try's 2×).
+    1.1–1.3×, the Fe CV recorded every mV 0.62× (below). Open:
+    - **A current's scale near its zero (2.0/crossing-scale, landed; the owner's decision).** rtol·max(|I|, Z),
+      Z the passage's size (where the current heads for zero as a line, I·Ï/İ² < 1/2, the largest |I| since;
+      through the zero for Z/|İ_z|), in place of rtol·ΔI over the proposed step, whose timing promise shrank
+      as rtol^1.5 and set κ on the CV's crossing. The CV keeps its try: 6,390 factorizations against κ = √rtol's
+      10,239, its crossing 0.04× of its scale (Z = 7.3 A/m²). A small current's zero after a large one (the Fe
+      cell stepped 10 → 2 mV) is judged against its own passage, 1.8e-5 A/m², not the 3.2e-3 it decayed from.
+      Open: Z rests on three readings' curvature, one step's worth; a current that heads for zero as a line and
+      turns back short of it is judged against the passage's size while it heads there (the promise as
+      written), and against rtol·|I| from the step it turns.
+    - **The carried error over-reads after a kink in the drive, its BDF2 step.** The BE step after the CV's
+      vertex now carries its half steps' Richardson (1.11× the truth where the Taylor defect read 233×). The
+      first BDF2 step after it still takes F̈ across the same relaxation: −244× the truth at 6.02 s, 1.45× its
+      scale, under the try's 2×. Its half steps (depth < 3) could give its in-step F̈ instead; not done.
     - **A (κ per row from the carried error) measured and not taken:** √rtol where a row's carried ratio
       passes 0.5, else 1: the fifteen 0.86× and 0.91×, the junction 1.00×, the CV and the axon still
       abandoned (its tightening near the crossing or on the upstroke comes after the error that misses).

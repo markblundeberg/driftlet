@@ -796,7 +796,12 @@ $`-c_3 h^3 \ddot F`$, so one back-substitution a step with the step's own factor
 linearized error forward (through a cut's or an island's equation, through a jump by differencing
 its projection, and from call to call in `state.carried`). It is returned as `currentError`, with
 `currentResolution`, $`\sum_r |\mu_r|\,\varepsilon\,\mathrm{scale}_r`$ for $`J^\mathsf{T}\mu = \nabla I`$, what an ulp of
-every row of the last step moves the reading by. Where the estimate is over twice the promise's
+every row of the last step moves the reading by. The promise's scale is
+$`\mathrm{rtol}\cdot\max(|I|, Z)`$ + currentAtol + currentResolution, Z the size of the passage through zero the
+current is in: where it heads for zero as a line (its readings moving toward zero with $`I\ddot I/\dot I^2 < 1/2`$,
+the cap's test, 1 for a decay), the largest $`|I|`$ since that began, held through the zero for $`Z/|\dot I_z|`$, so a
+zero's timing is promised within rtol of the passage's own time, no step size in it (each landing's scale is
+in the trace, `currentScale`). Where the estimate is over twice the promise's
 scale, the call runs again with steps capped to the current's e-fold time, and refuses by name if
 that doesn't bring it inside three times (advance.js's head). A terminal whose V is an unknown (a
 held current's) is held the same way on its V's carried error (`voltageError`) against
@@ -811,8 +816,10 @@ state's carried error passes six times (twice the promise) mid-call, or where it
 turns its steps didn't time and `stability()` finds the rest unstable; then the call runs with each
 step at $`\kappa\cdot\mathrm{rtol}`$, $`\kappa = \sqrt{\mathrm{rtol}}`$, and its reruns, as before
 (`diagnostics.trial`). Where errors are forgotten the try is the promise at a third to a half of the
-work; where they accumulate or grow (a 1 nM trace, an axon's upstroke, a current inside its decay, the Fe
-CV's zero crossing) it costs 1.04–1.32× (2.0/kappa-carried). The returned state also carries each
+work, the Fe CV recorded every mV at 0.62×; where they accumulate or grow (a 1 nM trace, an axon's upstroke,
+a current inside its decay) it costs 1.04–1.3× (2.0/kappa-carried, 2.0/crossing-scale). An adaptive BE step
+carries its own error from its half steps, $`2(\text{coarse} - \text{fine})`$, where the Taylor defect
+$`(h^2/2)\dot F`$ counted a relaxation the step damps as truncation (233× the truth after the CV's vertex). The returned state also carries each
 face tie's flux or displacement
 (`solution().faces`): a multiplier's value, or a shared tie's reading from one side's balance
 with the step's own storage change (`state.ties`), which is what the multiplier would have held.
