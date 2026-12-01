@@ -333,12 +333,20 @@ function layerNodes(model) {
       if (t === 'capacitive' || t === 'pinned') kind.set(g, 'plate');
     }
     for (const p of ports) if (p.capacitance) for (const { g } of p.nodes) kind.set(g, 'plate');
+    // (each box's charged species stores, in the stores' order: filtered per node it was quadratic,
+    // 0.9 s of a 4,190-node trap junction's solve)
+    const charged = new Map();
+    for (const st of L.stores) {
+      if (!(st.of === 'species' && !st.isotherm && st.measure > 0 && st.charge !== 0)) continue;
+      if (!charged.has(st.box)) charged.set(st.box, []);
+      charged.get(st.box).push(st);
+    }
     for (let g = 0; g < grid.nNodes; g++) {
       const r = grid.nodeRegion[g], reg = regions[r], base = materials[reg.material];
       if (base.conductor) continue;
       const mat = gradedAt(base, reg, grid.x[g]);
       if (!(mat.epsr > 0)) continue;
-      const stores = L.stores.filter((st) => st.of === 'species' && !st.isotherm && st.box === g && st.measure > 0 && st.charge !== 0);
+      const stores = charged.get(g) ?? [];
       if (!stores.length) continue;
       const lo = g > grid.regionStart[r] ? grid.segLength[g - 1] : 0, hi = g < grid.regionEnd[r] ? grid.segLength[g] : 0;
       const fixed = (reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[g]) : reg.fixedCharge) / FARADAY;

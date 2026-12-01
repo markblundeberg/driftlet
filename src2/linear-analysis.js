@@ -135,7 +135,7 @@ export function steadyLinearization(model, state, opts) {
   for (const a of [ws.F, ws.amount, ws.rate, ws.slopes]) if (!a.every(Number.isFinite)) return refuse('the state overflows a rate or an amount');
   const drive = model.drive();
   const conservedStretch = new Uint8Array(D.ns);
-  for (const w of drive.conserved) for (let s = 0; s < D.ns; s++) if (w[s] !== 0) conservedStretch[s] = 1;
+  for (const w of drive.conserved) for (const [s, x] of w) if (s < D.ns && x !== 0) conservedStretch[s] = 1;
   {
     const limit = floors(L, ws, { rtol: opts.stateRtol, atolRT: opts.stateAtolRT }, new Float64Array(n));
     const stretchLimit = new Float64Array(D.ns);

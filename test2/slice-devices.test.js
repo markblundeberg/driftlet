@@ -74,8 +74,9 @@ test('salt between blocking plates: no current, each inventory held, μ̄ flat, 
   const errors = [];
   for (const grid of [{ hmin: 1e-9, hmax: 5e-9, ratio: 1.05 }, { hmin: 0.5e-9, hmax: 2.5e-9, ratio: 1.05 }]) {
     const { model, sol, result } = steady(fx.salt({ c0, C, V, L, epsr, grid }));
-    // (over the two stretches, then the two terminals' charges, which a held voltage leaves free)
-    assert.deepEqual(model.drive().conserved, [[1, 0, 0, 0], [0, 1, 0, 0]], 'two inventories, kept apart');
+    // (over the two stretches, then the two terminals' charges, which a held voltage leaves free;
+    // each its nonzeros, [index, weight])
+    assert.deepEqual(model.drive().conserved, [[[0, 1]], [[1, 1]]], 'two inventories, kept apart');
     assert.equal(result.diagnostics.laws, 2);
     for (const a of sol.amounts) near(a, c0 * L, 1e-12, 'inventory, to the law tolerance');
     for (const [name, mu] of Object.entries(sol.mu)) assert.ok(spread(mu) <= 1e-12 * RT, `${name}: μ̄ spread ${spread(mu) / RT} RT`);

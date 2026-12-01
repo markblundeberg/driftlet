@@ -89,21 +89,12 @@ test("Henderson's formula is JPCalc's, and Planck's (by shooting) is 2.0's stead
     assert.equal(H, 1000 * kit1.henderson(left, right, ions, { T }), name);
     assert.equal(P, 1000 * kit1.planck(left, right, ions, { T }), name);
     const dev = junction(left, right, T);
-    let steady = dev.solve();
-    if (/CaCl₂/.test(name)) {
-      // 2.0's cold start stalls here where 1.x's converged: Newton's first step is damped to 3e-6
-      // and never recovers, the left bath's 1 nM Li⁺ trace against 200 mM Cl⁻ (at 1 µM it converges
-      // cold). The state is there: staged from a 10 µM trace by edit and carry it converges, 6e-7 mV
-      // from Planck. (If the cold solve now converges, the start got better: drop the staging.)
-      assert.ok(!steady.ok && /Newton stalled/.test(steady.reason), `${name}: the cold start ${steady.ok ? 'now converges: drop the staging' : steady.reason}`);
-      let at = junction(left, right, T, { trace: 1e-2 }), from = at.solve();
-      for (const trace of [1e-4, 1e-6]) {
-        const { contacts } = junction(left, right, T, { trace }).definition;
-        at = at.edit({ 'contacts/left/bath': contacts.left.bath, 'contacts/right/bath': contacts.right.bath });
-        from = at.solve({ from: at.carry(from.state) });
-      }
-      steady = from;
-    }
+    const steady = dev.solve();
+    // (the left bath's 1 nM Li⁺ trace against 200 mM Cl⁻ stalled the first cold start, which spreads
+    // each held level linearly, where 1.x's converged; the retry from concentrations mixed linearly
+    // between the baths converges, 6.3e-7 mV from Planck, as the staged route from a 10 µM trace by
+    // edit and carry did: c0.test.js compares the two)
+    if (/CaCl₂/.test(name)) assert.equal(steady.diagnostics?.mixedStart, true, `${name}: the cold start's route`);
     assert.ok(steady.ok, `${name}: ${steady.reason}`);
     const S = 1000 * dphi(steady);
     // Two independent ways to the same steady state: finite volumes and shooting.

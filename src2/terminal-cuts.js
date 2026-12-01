@@ -136,7 +136,9 @@ export function cutReader(model) {
   for (const c of L.channels) {
     if (c.carries !== 'species') continue;
     const nodes = c.ends.map((e) => nodeOf(e.row));
-    const a = Math.max(lo, Math.min(...nodes)), b = Math.min(hi, Math.max(...nodes));
+    let first = Infinity, last = -Infinity;
+    for (const g of nodes) { first = Math.min(first, g); last = Math.max(last, g); }
+    const a = Math.max(lo, first), b = Math.min(hi, last);
     for (let g = a; g < b; g++) {
       let w = 0;
       c.ends.forEach((e, k) => { if (nodes[k] <= g) w -= e.nu * gaugeOf(e.row); });

@@ -175,6 +175,7 @@ const SPELLINGS = [
   ["kit bath(c, 'Cl-')", () => bath({ 'Na+': 1, 'Cl-': 1 }, 'Cl-')], ['kit combine()', () => combine()], ['kit alloy()', () => alloy()],
   ['kit recorder()', () => recorder()], ['kit injector()', () => injector()], ['kit photogeneration()', () => photogeneration()], ['kit recombination()', () => recombination()],
   ['kit hodgkinHuxley({ inside })', () => hodgkinHuxley({ T: 300, inside: {}, outside: {} })],
+  ['kit check(dev, sol)', (dev) => kit.check(dev, dev.solve())],
   ['no T', () => { const { T, ...noT } = def(); compile(noT); }],
   ['a region with no name', () => compile({ ...def(), regions: [{ material: 'Si', length: 1e-6 }] })],
   ['version: 1', () => compile({ ...def(), version: 1 })],
@@ -261,8 +262,7 @@ const PENDING = [
   ['custom statistics', LATER, () => { const s = salt(); compile({ ...s, library: undefined, species: s.library[0].species, materials: { water: { ...s.library[0].materials.water, statistics: [{ type: 'custom', evaluate: () => 0 }] } } }); }, /extensions/],
   ['impedance `profiles`', LATER, (dev) => dev.impedance({ from: dev.solve(), f: [1], profiles: true }), /profiles/],
   ['stability `profiles`', LATER, (dev) => dev.stability({ from: dev.solve(), profiles: true }), /profiles/],
-  ...[['`describe(def)`', ['describe']],
-    ['`check(dev, sol)`', ['check']], ['`traces`, `speciesRole`, `typeset`', ['traces', 'speciesRole', 'typeset']], ['`particles`, `polarization`', ['particles', 'polarization']],
+  ...[['`traces`, `speciesRole`, `typeset`', ['traces', 'speciesRole', 'typeset']], ['`particles`, `polarization`', ['particles', 'polarization']],
     ['`live(def, { onsolution })`', ['live']], ['`perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis`', ['perovskiteCell', 'PEROVSKITE_SCANS', 'hysteresis']]]
     .map(([row, names]) => [row, NOT_YET, () => { const there = names.filter((n) => kit[n] !== undefined); if (!there.length) throw new Error(`not in src2/kit.js: ${names.join(', ')}`); }, /not in src2\/kit\.js/]),
   ...[['`driftlet/plot`', 'plot.js'], ['`driftlet/worker`', 'worker.js']].map(([row, file]) => [row, NOT_YET, () => { if (!existsSync(join(root, 'src2', file))) throw new Error(`no src2/${file}`); }, /no src2/]),

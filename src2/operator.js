@@ -499,7 +499,7 @@ function makeCore(P) {
     ws.probing = probe;
     const promoted = start ? [...start] : [];
     ws.exchanges.length = 0;
-    ws.exchanges.push(...promoted);
+    for (const e of promoted) ws.exchanges.push(e);
     let previous = Infinity;
     for (;;) {
       const { entry, border: F } = layoutFor(promoted), A = F.A, order = entry.layout.order;
