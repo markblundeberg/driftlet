@@ -651,12 +651,14 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       }
     }
     const chargeFloor = 16 * gaussRoundoff + 2 * (a + b) * gaussDrift + Number.MIN_VALUE;
-    // A terminal's own terms over the step, its supplies and its plate's a·Q − b·Q₋₁, rounded: the largest
-    // over the terminals, in the ledger's units (advance.js adds every Gauss row's rounding and residual
-    // weighted by the terminal's sensitivity to it, for Milne's charge check)
+    // A terminal's own terms over the step, its supplies and its plate's a·Q − b·Q₋₁, rounded, and its
+    // supplies' motion under the last Newton correction (an ε = 0 slab's selective contacts, its current all
+    // supply, collapsed at 3e-15 s after a jump without it): the largest over the terminals, in the ledger's
+    // units (advance.js adds every Gauss row's rounding and residual weighted by the terminal's sensitivity
+    // to it, for Milne's charge check)
     let own = 0;
     for (let t = 0; t < D.nt; t++) own = Math.max(own, 16 * EPS * (Math.abs(a * plate[t]) + Math.abs(b * previousPlate[t]) + supplyGross[t]));
-    chargeNoise = own + Number.MIN_VALUE;
+    chargeNoise = own + 10 * supplyDrift + Number.MIN_VALUE;
     currentFloor = FARADAY * chargeFloor / h;
     currentResolution = currentFloor + FARADAY * (mobileDrift + supplyDrift) / h;
     if (!Number.isFinite(currentResolution)) return 'the terminal-current resolution overflows';
