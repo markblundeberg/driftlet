@@ -74,6 +74,7 @@ test('no list a device\'s size spreads into a call\'s arguments (Math.max/min/hy
     ['features.js', 'blocks.push(t.s, ...M)', 'a site\'s species, squared'],
     ['features.js', 'blocks.push(mat.slotOf[t.i], ...Mm)', 'a statistics model\'s species, squared'],
     ['features.js', 'blocks.push(mat.slotOf[i], ...M)', 'a statistics model\'s species, squared'],
+    ['features.js', 'channels.push(...faceReactions(', 'a face\'s declared reactions'],
     ['probe.js', 'Math.max(Math.abs(value), ...Array.from(slope, Math.abs))', 'a law\'s inputs'],
     ['stability.js', 'all.push(...q.candidates)', 'the modes asked'],
     ['conditions.js', 'Math.hypot(...v)', 'a layer\'s species'],
