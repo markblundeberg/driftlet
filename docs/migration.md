@@ -462,5 +462,5 @@ Pᵢ, against Mullins–Noda's pump–leak potential and its static head.)
 |---|---|---|
 | `driftlet/plot`: `bandDiagram(sol)` (with `energy: true`), `levelChart`, `THEME`, `themeColor`, `labelParts` | `bandDiagram(r)` (its options `traces`' and `levelChart`'s, `definition` among them for a copy of a result); `levelChart`, `THEME`, `themeColor`, `labelParts` the same; refusals are `KitError`s. The same SVG as 1.x's on the same device (src2/plot.js; `driftlet/plot` once src2 is src) | in 2.0 |
 | the kit's `live(def, { worker: true })` | `driftlet/worker`: `compileInWorker(def, { url })`, states posted both ways | **2.0.0, not yet** |
-| TypeScript declarations (`types/`) | from 2.0's JSDoc | **2.0.0, not yet** |
+| TypeScript declarations (`types/`) | from 2.0's JSDoc (src2/types.js and the public face's): `npm run types2` emits them into `types2/` until the cutover makes them `types/`; the definition, the options, each verb's result and its readouts are named types (`Definition`, `SolveResult`, `AdvanceTrace`, …) exported from `driftlet`, the kit's helpers typed, and test2/types.test.js holds them to real results | in 2.0 |
 | a saved state | a state from another driftlet version is refused: it is another model | states don't cross versions |

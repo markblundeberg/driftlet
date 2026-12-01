@@ -528,6 +528,8 @@ export function respell(text, meta) {
 
 // --- edits and regrids, on a definition (D8)
 const GRID_KEYS = ['hmin', 'hmax', 'ratio', 'minCells', 'hLeft', 'hRight'];
+// each level's keys, for test2/types.test.js, which holds the definition's types to them (internal)
+export const DEFINITION_KEYS = { definition: TOP, region: REGION, interface: FACE, contact: CONTACT, port: PORT, bath: BATH, grid: GRID_KEYS };
 const copy = (v) => (ArrayBuffer.isView(v) ? v.slice() : Array.isArray(v) ? v.map(copy) : isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, copy(x)])) : v);
 export { copy as copyPlain };
 

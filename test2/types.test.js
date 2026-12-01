@@ -18,7 +18,8 @@ import { fileURLToPath } from 'node:url';
 import * as driftlet from '../src2/index.js';
 import * as kit from '../src2/kit.js';
 import * as plot from '../src2/plot.js';
-import { usage } from './types/usage.js';
+import { DEFINITION_KEYS } from '../src2/api-definition.js';
+import { usage, definitionKeys } from './types/usage.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -61,4 +62,8 @@ test('the declarations hold on real results: each key a result carries is declar
     const missed = Object.keys(mod).filter((k) => !used[name].has(k));
     assert.deepEqual(missed, [], `test2/types/usage.js doesn't use ${missed.join(', ')} of ${name}: give each a typed use there`);
   }
+});
+
+test('the definition\'s types take the keys compile takes, level by level, and each key they require compile requires', () => {
+  definitionKeys(DEFINITION_KEYS, { driftlet, kit });
 });

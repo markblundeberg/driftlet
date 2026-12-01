@@ -138,12 +138,12 @@
  * layer beside a strictly neutral side; inner, an inner Helmholtz plane and what adsorbs on it;
  * gates with gating (which side is inside, and the voltage their rates were fitted in); species,
  * how each crosses; reactions; surface, species that sit on a metal's face; planes and gaps, the
- * general form the shorthands write.
+ * general form the shorthands write. (sheetCharge, a charged plane, is 2.x: compile refuses it, naming that.)
  * @typedef {{ capacitance?: Capacitance, diffuse?: { epsr: number }, inner?: Record<string, { C: number, adsorbates?: Record<string, { mu0: number, sites?: number, g?: number, k?: number, theta0?: number }> }>,
  *   gates?: Record<string, { alpha: GateRate, beta: GateRate }>, gating?: { inside: string, voltage: 'membrane' | 'bath-to-bath' },
  *   species?: Record<string, FaceLink>, reactions?: FaceReactionDef[], phi?: 'pinned' | { type: 'pinned' | 'capacitive', C?: number },
  *   dipole?: number, step?: { species: string, value: number }, planes?: { name: string, fixedCharge?: number }[], gaps?: { dipole?: number, C?: number }[],
- *   surface?: Record<string, { mu0: number, capacity: number, theta0?: number }>, sheetCharge?: number }} InterfaceDef
+ *   surface?: Record<string, { mu0: number, capacity: number, theta0?: number }> }} InterfaceDef
  */
 
 /**
