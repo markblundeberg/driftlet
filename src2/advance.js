@@ -80,6 +80,12 @@
 //   error on decays (the in-decay checkpoints, a jump inside a call and across two, a ramp, a port,
 //   the axon's membrane voltage on its upstroke); 1.18 on a sphere's error a thousandth of its scale,
 //   1.29 on the axon clamp's gate mode (an error the step's norm doesn't see, not one decaying mode).
+//   A current with no estimate is never passed silently: an estimate lost (a back-substitution that
+//   misses even its own bound, a jump's projection that fails from the perturbed state, or a loss
+//   carried in) refuses by name under the promise; under fixed steps or 'local', or for a current
+//   that can't be read at all, a warning names each terminal and why (advance.estimate-lost,
+//   advance.current-unestimated). The carry's solve asks no row for more than the rounding its rhs
+//   is formed with, and keeps a refinement within 1e-6 of its own bound (currentPromise.carryBound).
 // - currentResolution: how far the reading moves, to first order, under an ulp of every row's gross
 //   in the last step's equation (Σ|μ_r|·ε·scale_r, Jᵀμ = ∇I), with what its Newton left. It is where
 //   the promise stops: the reverse diode's current at 7.8e-10 s, 2.07e-6 A/m², is resolved to 9.5e-8
@@ -519,7 +525,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const E = new Float64Array(L.n), Eprevious = new Float64Array(L.n), Enext = new Float64Array(L.n);
   const probeA = sample(model), probeB = sample(model);
   const readNow = new Float64Array(nT), readFine = new Float64Array(nT), readLast = new Float64Array(nT), zetaOf = new Float64Array(nT), rhoOf = new Float64Array(nT);
-  let lastEq = null, lastRun = null, carryLost = null, readable = false, efolds = 0, zeta = 0, capFactor = 1, coarseCut = false, lastInfo = null;
+  let carryBound = 0, lastEq = null, lastRun = null, carryLost = null, readable = false, efolds = 0, zeta = 0, capFactor = 1, coarseCut = false, lastInfo = null;
   if (state?.carried) {
     const c = state.carried;
     if (c.lost) carryLost = `carried in: ${c.lost}`;
@@ -572,24 +578,35 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!q || !op) { carryLost = `the step ending at t=${origin + tau + h}: no factor to carry it through`; return; }
     const B = buffers(q.size);
     B.rhs.fill(0);
-    const big = Math.max(largest(E), useOlder ? largest(Eprevious) : 0);
+    const big = Math.max(largest(E), useOlder ? largest(Eprevious) : 0), s = big > 0 ? 1e-7 / big : 0;
     if (big > 0) {
-      const s = 1e-7 / big;
       perturbed(probeA, old, E, s);
       if (useOlder) perturbed(probeB, older, Eprevious, s);
       eqn.use(probeA, useOlder ? probeB : null, h, dtLast); q.residual(candidate); B.Fp.set(q.F);
-      eqn.use(old, useOlder, h, dtLast); q.residual(candidate);
-      for (let r = 0; r < q.size; r++) B.rhs[r] = -(B.Fp[r] - q.F[r]) / s;
     }
+    eqn.use(old, useOlder, h, dtLast); q.residual(candidate);
+    if (big > 0) for (let r = 0; r < q.size; r++) B.rhs[r] = -(B.Fp[r] - q.F[r]) / s;
+    // (each row's floor: the rhs is no better known than the rounding of what it is formed from, ε of
+    // the row's gross terms, over s for the history's difference, and for the defect's rates)
+    for (let r = 0; r < q.size; r++) B.floor[r] = 16 * Number.EPSILON * q.scale[r] * (1 + (big > 0 ? 1 / s : 0));
     q.rates(candidate, B.rc); q.rates(old, B.ro);
     if (useOlder) {
       q.rates(older, B.roo);
       const w = h / dtLast, a = 1 + w / (1 + w), b = (w * w) / (1 + w), v = 1 + 1 / w, c3 = (a - b * (v * v * v - 1)) / 6, h3 = h * h * h;
       for (let r = 0; r < q.size; r++) B.rhs[r] += (c3 * h3 * 2 * ((B.rc[r] - B.ro[r]) / h - (B.ro[r] - B.roo[r]) / dtLast)) / (h + dtLast);
     } else for (let r = 0; r < q.size; r++) B.rhs[r] -= 0.5 * h * (B.rc[r] - B.ro[r]);
+    // (Its rows are asked for no more than that floor, and an error estimate needs two digits, not
+    // 1e-13: a refinement that stalls short of it is kept where its own bound, the backward error
+    // times 10^digitsLost, is under 1e-6, and the worst kept is said in currentPromise.carryBound. The
+    // pore at its own grid, 1e-8 m, asked for 1e-13 with no floor: its mouth's rows, carried components
+    // of 1e-4 RT cancelling to an rhs of 1e-14, stalled at backward errors of 6e-12 and 5e-6, residuals
+    // of 6e-27 at the rounding of their terms, and the estimate was dropped at the first step: the
+    // port's current came back 47% low, ok and silent.)
     let report;
-    try { report = op.solve(B.rhs, B.sol, { atol: B.zero, rtol: 1e-13, xtol: Infinity }); } catch (error) { report = { ok: false, reason: error.message }; }
-    if (!report.ok || !B.sol.every(Number.isFinite)) { carryLost = `the step ending at t=${origin + tau + h}: its back-substitution ${report.reason ?? 'is not finite'}`; return; }
+    try { report = op.solve(B.rhs, B.sol, { atol: B.floor, rtol: 1e-13, xtol: Infinity }); } catch (error) { report = { ok: false, reason: error.message }; }
+    const bound = report.ok ? 0 : report.backward * Math.exp(report.digitsLost * Math.LN10);
+    if (!B.sol.every(Number.isFinite) || !(report.ok || bound <= 1e-6)) { carryLost = `the step ending at t=${origin + tau + h}: its back-substitution ${report.reason ?? 'is not finite'}${Number.isFinite(bound) && bound > 0 ? ` (its bound ${bound.toPrecision(2)})` : ''}`; return; }
+    if (bound > carryBound) carryBound = bound;
     for (let k = 0; k < L.n; k++) Enext[k] = B.sol[k];
   }
   // through a jump: the projection's own map, by differencing it (it keeps compartments' inventories
@@ -1121,17 +1138,17 @@ function attemptRun(model, state, drive, options, control, leases) {
       : { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], currentError: NaN, currentResolution, ledger };
   }
   // the promise (the head): each current's estimate against 3·(rtol·|I| + currentAtol + its resolution)
-  if (reading) {
-    // (a terminal whose estimate or resolution isn't a number is named in unestimated, and doesn't
-    // hide another's ratio)
+  if (accepted) {
+    // (a terminal whose estimate or resolution isn't a number, or that couldn't be read at all, is named
+    // in unestimated, with why, and doesn't hide another's ratio: advanceRun says it, by name)
     let worst = { ratio: 0 };
-    const unestimated = [];
+    const unestimated = new Set();
     for (let k = 0; k < nT; k++) {
-      const scale = scaleOf(reading.current[k], k, reading.resolution[k]), ratio = Math.abs(reading.error[k]) / scale;
-      if (!Number.isFinite(ratio)) { unestimated.push(model.terminals[k].name); continue; }
+      const scale = reading ? scaleOf(reading.current[k], k, reading.resolution[k]) : NaN, ratio = reading ? Math.abs(reading.error[k]) / scale : NaN;
+      if (!Number.isFinite(ratio)) { unestimated.add(model.terminals[k].name); continue; }
       if (ratio > worst.ratio || !worst.terminal) worst = { terminal: model.terminals[k].name, ratio, error: reading.error[k], current: reading.current[k], scale, time };
     }
-    if (unestimated.length) worst.unestimated = unestimated;
+    if (unestimated.size) Object.assign(worst, { unestimated: [...unestimated], why: carryLost ?? diagnostics.currentReading ?? 'its estimate or its resolution is not a number' });
     // (a terminal whose V is an unknown: its carried error against the potentials' tolerance,
     // (rtol + atol)·V_T, reported, not acted on: the cap follows currents' e-folds, and a held
     // current's has none. The axon's membrane on its spike's upstroke, 5× at 2.2 ms at rtol 1e-3 and
@@ -1142,7 +1159,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       const ratio = Math.abs(E[ts]) / (opts.rtol + opts.atol);
       if (!voltage || ratio > voltage.ratio) voltage = { terminal: model.terminals[k].name, ratio, error: E[ts] * model.VT };
     });
-    diagnostics.currentPromise = { ...worst, carriedIn, efolds, efoldsIn, ...(voltage && { voltage }), ...(control.cap && { capFactor }), ...(carryLost && { lost: carryLost }) };
+    diagnostics.currentPromise = { ...worst, carriedIn, efolds, efoldsIn, ...(voltage && { voltage }), ...(carryBound > 0 && { carryBound }), ...(control.cap && { capFactor }), ...(carryLost && { lost: carryLost }) };
   }
   const { amounts } = stateFacts(L, model.facts, old.ws), two = old.ws.two;
   const targets = Float64Array.from(model.drive().conserved, (w) => {
@@ -1179,10 +1196,25 @@ function advanceRun(model, state, drive = {}, options = {}) {
   const unknown = unknownOption('advance', options, ADVANCE_KEYS);
   if (unknown) return { ok: false, reason: unknown, diagnostics: {}, warnings: [] };
   const capped = !!(state?.carried?.capped);
+  const adaptive = options.step === undefined && (options.errorControl ?? OPTIONS.errorControl) === 'global';
+  // (a current with no error estimate is never passed silently: a lost estimate refuses under the
+  // promise (adaptive steps, 'global'), and anywhere else, or a current that can't be read at all, is
+  // a warning naming each terminal and why. Before, a NaN estimate was left out of the ratio and the
+  // call was ok: the pore's port current 47% low, or of the wrong sign, its estimate dropped at the
+  // first step: the review's F5)
+  const said = (r) => {
+    const p = r.ok && r.diagnostics.currentPromise;
+    if (!p?.unestimated) return r;
+    const key = (n) => ((model.spec.ports ?? []).some((q) => q.name === n) ? `port:${n}` : `contact:${n}`);
+    const who = `${p.unestimated.map(key).join(', ')}: ${p.unestimated.length > 1 ? 'their currents have' : 'its current has'} no error estimate`;
+    if (p.lost && adaptive) {
+      return { ok: false, diagnostics: r.diagnostics, reason: `${who} (${p.lost}), so the promise on ${p.unestimated.length > 1 ? 'them' : 'it'} can't be kept${/^carried in/.test(p.lost) ? ': the state carries the loss on from an earlier call, so start from a solve\'s state, or from the chain\'s last state whose estimate was kept' : ''}` };
+    }
+    return { ...r, warnings: [...(r.warnings ?? []), { code: p.lost ? 'advance.estimate-lost' : 'advance.current-unestimated', terminals: p.unestimated, message: `${who}: ${p.why}${adaptive ? '' : ' (no promise is checked under fixed steps or errorControl \'local\')'}` }] };
+  };
   const first = attempt(model, state, drive, options, { cap: capped });
   const promise = first.ok && first.diagnostics.currentPromise;
-  const adaptive = options.step === undefined && (options.errorControl ?? OPTIONS.errorControl) === 'global';
-  if (!promise || !adaptive || !(promise.ratio > 2)) return first;
+  if (!promise || !adaptive || !(promise.ratio > 2) || promise.lost) return said(first);
   // (an error carried in from earlier calls over 3× its scale already: no rerun of this call removes it)
   const carriedOnly = (p) => `${p.terminal}'s current: its estimated error ${p.error.toPrecision(3)} A/m² at t=${p.time} is ${p.ratio.toPrecision(3)}× its scale (rtol·|I| + currentAtol + its resolution, ${p.scale.toPrecision(3)} A/m²), over the promised 3×, and ${p.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes: run from the jump in one call, or start the chain with its steps capped`;
   if (promise.carriedIn > 3) return { ok: false, diagnostics: first.diagnostics, reason: carriedOnly(promise) };
@@ -1210,7 +1242,7 @@ function advanceRun(model, state, drive = {}, options = {}) {
   for (const r of runs) { d.factorizations += r.diagnostics.factorizations; d.iterations += r.diagnostics.iterations; }
   if (!second.ok) return second;
   const p = d.currentPromise;
-  if (!(p.ratio > 3)) return second;
+  if (!(p.ratio > 3)) return said(second);
   const carried = p.carriedIn > 0.3 ? `; ${p.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes: run from the jump in one call, or start the chain with its steps capped` : '';
   return {
     ok: false, diagnostics: d,
