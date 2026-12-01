@@ -90,7 +90,7 @@ import { advance as advance2, ADVANCE_KEYS } from './advance.js';
 import { impedance as impedance2, IMPEDANCE_KEYS } from './impedance.js';
 import { stability as stability2, STABILITY_KEYS } from './stability.js';
 import { branch as branch2, BRANCH_KEYS } from './branch.js';
-import { solution as solution2 } from './readout.js';
+import { solutionParts as solutionParts2 } from './readout.js';
 import { carry as carry2, stateModel } from './carry.js';
 import { named } from './names.js';
 import { nearest, RENAMES } from './options.js';
@@ -384,38 +384,47 @@ function retiredPort(p) {
   for (const [k, msg] of Object.entries(PORT_READS)) if (!(k in p)) Object.defineProperty(p, k, { get() { throw new ResultError(msg(p.name)); }, enumerable: false });
   return p;
 }
-function readoutsOf(s, portNames = []) {
-  const interfaces = {};
-  for (const fr of s.faceReadouts ?? []) {
-    const g = interfaces[fr.name] = { flux: fr.flux, displacement: fr.displacement, gates: {}, planes: {}, adsorbates: {}, rates: [], made: fr.made, oneWay: fr.oneWay, diffuse: fr.diffuse, links: fr.links, ...(fr.theta && { theta: fr.theta, bare: fr.bare }) };
-    for (const [k, v, why] of [['V', fr.V, NO_V], ['dipole', fr.dipole, NO_DIPOLE]]) {
-      if (v !== null) g[k] = v;
-      else Object.defineProperty(g, k, { get() { throw new ResultError(why(fr.name)); }, enumerable: false });
+// one readout of a state's solution parts (readout.js solutionParts: each part made when first read)
+function readoutOf(s, k, portNames = []) {
+  if (k === 'interfaces') {
+    const interfaces = {};
+    for (const fr of s.faceReadouts ?? []) {
+      const g = interfaces[fr.name] = { flux: fr.flux, displacement: fr.displacement, gates: {}, planes: {}, adsorbates: {}, rates: [], made: fr.made, oneWay: fr.oneWay, diffuse: fr.diffuse, links: fr.links, ...(fr.theta && { theta: fr.theta, bare: fr.bare }) };
+      for (const [key, v, why] of [['V', fr.V, NO_V], ['dipole', fr.dipole, NO_DIPOLE]]) {
+        if (v !== null) g[key] = v;
+        else Object.defineProperty(g, key, { get() { throw new ResultError(why(fr.name)); }, enumerable: false });
+      }
     }
+    for (const f of s.faces ?? []) {
+      const g = interfaces[f.name];
+      if (f.kind === 'gate') g.gates[f.gate] = f.value;
+      else if (f.kind === 'plane') g.planes[f.plane] = f.value;
+      else if (f.kind === 'adsorbate') (g.adsorbates[f.plane] ??= {})[f.species] = { theta: f.theta, mu: f.mu };
+    }
+    for (const fr of s.faceReactions ?? []) interfaces[fr.name].rates.push(fr);
+    return interfaces;
   }
-  for (const f of s.faces ?? []) {
-    const g = interfaces[f.name];
-    if (f.kind === 'gate') g.gates[f.gate] = f.value;
-    else if (f.kind === 'plane') g.planes[f.plane] = f.value;
-    else if (f.kind === 'adsorbate') (g.adsorbates[f.plane] ??= {})[f.species] = { theta: f.theta, mu: f.mu };
+  if (k === 'ports') {
+    const ports = Object.fromEntries((s.ports ?? []).map((p) => [p.name, retiredPort(p)]));
+    // (1.x's ports were an array in the definition's order: r.ports[k] read undefined, D2's finding 6)
+    portNames.forEach((name, j) => {
+      if (!(String(j) in ports)) Object.defineProperty(ports, j, { get() { throw new ResultError(`r.ports[${j}] became r.ports[name] in 2.0, by the port's name (here r.ports${member(name)})`); }, enumerable: false });
+    });
+    return ports;
   }
-  for (const fr of s.faceReactions ?? []) interfaces[fr.name].rates.push(fr);
-  const ports = Object.fromEntries((s.ports ?? []).map((p) => [p.name, retiredPort(p)]));
-  // (1.x's ports were an array in the definition's order: r.ports[k] read undefined, D2's finding 6)
-  portNames.forEach((name, k) => {
-    if (!(String(k) in ports)) Object.defineProperty(ports, k, { get() { throw new ResultError(`r.ports[${k}] became r.ports[name] in 2.0, by the port's name (here r.ports${member(name)})`); }, enumerable: false });
-  });
-  return {
-    x: s.x, phi: s.phi, mu: s.mu, c: s.c, V: s.V, Vstd: s.Vstd, muStd: s.muStd, flux: s.flux, region: s.region, terminals: s.terminals, interfaces, ports,
-    bulkReactions: s.bulkReactions, amounts: s.amounts, electrodes: s.electrodes, resolution: s.resolution, layers: s.layers,
-    neutralBulk: s.neutralBulk, gridLayers: s.gridLayers, electrolytes: s.electrolytes, mixtures: s.mixtures,
-  };
+  return s[k];
 }
+// each readout made when first read, from the state's solution parts, made when first needed: a page
+// reading φ, V and c makes no flux profiles, face readouts, electrolyte transport or cautions
 function attachReadouts(r, model, state) {
-  let read = null;
-  const get = () => (read ??= readoutsOf(solution2(model, state), (model.spec.ports ?? []).map((p) => p.name)));
+  let parts = null;
+  const portNames = (model.spec.ports ?? []).map((p) => p.name), made = new Map();
+  const get = (k) => {
+    if (!made.has(k)) made.set(k, readoutOf((parts ??= solutionParts2(model, state)), k, portNames));
+    return made.get(k);
+  };
   for (const k of READOUTS) {
-    Object.defineProperty(r, k, r.ok && state ? { get() { return get()[k]; }, enumerable: true, configurable: true } : { get() { return failedRead(r, k); }, enumerable: false });
+    Object.defineProperty(r, k, r.ok && state ? { get() { return get(k); }, enumerable: true, configurable: true } : { get() { return failedRead(r, k); }, enumerable: false });
   }
   Object.defineProperty(r, 'time', r.ok && state ? { value: state.time ?? 0, enumerable: true } : { get() { return failedRead(r, 'time'); }, enumerable: false });
   return r;
