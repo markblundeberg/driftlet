@@ -973,14 +973,21 @@ function attemptRun(model, state, drive, options, control, leases) {
   const chain = milne && dtLast > 0 ? state.history.milne : undefined;
   if (chain !== undefined) {
     const nT0 = nextV.length;
-    if (!(chain && validPair(chain.oldest ?? {}, L.n) && Number.isFinite(chain.oldest.time) && chain.oldest.time < older.time &&
-      Number.isSafeInteger(chain.depth) && chain.depth >= 0 && Array.isArray(chain.passed) && chain.passed.length === 2 &&
+    // (a chain of depth 1, a call of one step, has no sample before its previous: its oldest is none, and
+    // the estimate reads one only from depth 3, each step setting it. Required, the call after a call of
+    // one step refused its own history: the first frame of a budget's chain, a step of initialStep = by)
+    if (!(chain && Number.isSafeInteger(chain.depth) && chain.depth >= 0 &&
+      (chain.depth < 2 || (validPair(chain.oldest ?? {}, L.n) && Number.isFinite(chain.oldest.time) && chain.oldest.time < older.time)) &&
+      Array.isArray(chain.passed) && chain.passed.length === 2 &&
       chain.passed.every((P) => P instanceof Float64Array && P.length === nT0 && P.every(Number.isFinite)) &&
       Array.isArray(chain.floors) && chain.floors.length === 2 && chain.floors.every((f) => Number.isFinite(f) && f >= 0) &&
       [chain.stores, chain.plates].every((pair, i) => Array.isArray(pair) && pair.length === 2 && pair.every((v) => v instanceof Float64Array && v.length === (i ? nT : nS) && v.every(Number.isFinite))) &&
       Array.isArray(chain.committed) && chain.committed.length === 2 && chain.committed.every((c) => Number.isFinite(c) && c >= 0))) return fail('invalid transient history (its Milne chain, state.history.milne)');
-    oldest.u.set(chain.oldest.u); oldest.uLo.set(chain.oldest.uLo); tOldest = chain.oldest.time; depth = chain.depth;
-    hOldest = Number.isFinite(chain.step) && chain.step > 0 ? chain.step : older.time - tOldest;
+    depth = chain.depth;
+    if (depth >= 2) {
+      oldest.u.set(chain.oldest.u); oldest.uLo.set(chain.oldest.uLo); tOldest = chain.oldest.time;
+      hOldest = Number.isFinite(chain.step) && chain.step > 0 ? chain.step : older.time - tOldest;
+    }
     chain.passed.forEach((P, k) => passed[k].set(P)); chain.floors.forEach((f, k) => { passedFloor[k] = f; });
     chain.stores.forEach((v, k) => stored[k].set(v)); chain.plates.forEach((v, k) => plated[k].set(v)); chain.committed.forEach((c, k) => { committed[k] = c; });
   }
