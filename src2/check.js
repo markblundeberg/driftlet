@@ -69,6 +69,26 @@ const sig = (v, p = 3) => (v === 0 || !Number.isFinite(v) ? String(v) : Math.abs
 const STATE_KINDS = ['solve', 'advance', 'branch', 'carry'];
 
 const ONE_X = "check takes a result in 2.0: check(r) (1.x's check(dev, sol) took the device and its solution; a 2.0 result knows its device)";
+/**
+ * One verdict of check(r): ok true, false, or null (look at it: a warning, or a check that couldn't
+ * be made), a one-line summary, and its numbers.
+ * @typedef {{ name: string, ok: boolean | null, summary: string, details?: { lines?: string[], [detail: string]: unknown } }} CheckItem
+ */
+/**
+ * check(r)'s report: ok where no item failed, the items, and a line per item (ok, FAIL or ?).
+ * @typedef {{ ok: boolean, items: CheckItem[], text: string }} CheckReport
+ */
+/**
+ * Is this answer right? Each verdict on a second route: the species ledgers and the second law's
+ * book at a steady state, the device regridded twice as fine with the state carried there, its
+ * species listed in reverse; a transient's conserved amounts against the call's start.
+ * @overload
+ * @param {import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').BranchResult | import('./types.js').CarryResult} r
+ *   a result a device's call returned (not a copy: it must know its device)
+ * @param {{ refine?: boolean, tol?: number, order?: boolean }} [opts] refine true, tol 1e-2, order true by default
+ * @returns {CheckReport}
+ */
+/** @param {any} r @param {any} [opts] */
 export function check(r, opts) {
   need(arguments.length <= 2 && !(isObj(r) && typeof r.solve === 'function' && r.kind === undefined), ONE_X);
   need(isObj(r) && typeof r.kind === 'string', "check takes a result in 2.0: check(r), r = dev.solve(…) (or an advance's, a branch's, a carry's)");

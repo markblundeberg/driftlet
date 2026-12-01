@@ -39,10 +39,13 @@ const MUTED = { light: '#52514e', dark: '#c3c2b7' }; // (φ's, and lines of no s
 /**
  * The colour of a trace's role and slot (a CSS colour), for drawing other charts in the same
  * colours as the level diagrams.
+ * @overload
  * @param {'electron' | 'cation' | 'anion' | 'redox' | 'phi'} role
  * @param {number} slot
  * @param {{ dark?: boolean }} [opts]
+ * @returns {string}
  */
+/** @param {any} role @param {any} slot @param {any} [opts] */
 export function themeColor(role, slot, { dark = false } = {}) {
   options('themeColor', arguments[2], ['dark']);
   need(typeof dark === 'boolean', `themeColor: dark is true or false, got ${dark}`);
@@ -363,7 +366,7 @@ export function levelChart(tr, opts) {
  * A result's level diagram as an SVG string: each charged species' voltage (thick) and
  * standard level (thin), regions as bands; or with `energy: true`, the familiar energy-up band
  * diagram of electrons and holes. Options are those of `traces()` and `levelChart()`.
- * @param {object} r a result of a 2.0 device (a solve, an advance or a carry)
+ * @param {import('./traces.js').ResultLike} r a result of a 2.0 device (a solve, an advance or a carry)
  * @param {Parameters<typeof traces>[1] & Parameters<typeof levelChart>[1]} [opts]
  * @returns {string}
  */

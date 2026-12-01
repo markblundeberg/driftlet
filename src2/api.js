@@ -97,14 +97,33 @@ import { nearest, RENAMES } from './options.js';
 import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain } from './api-definition.js';
 import { probeReader } from './probes.js';
 
+/** @typedef {import('./types.js').Definition} Definition */
+/** @typedef {import('./types.js').GridOptions} GridOptions */
+/** @typedef {import('./types.js').From} From */
+/** @typedef {import('./types.js').SolveOptions} SolveOptions */
+/** @typedef {import('./types.js').AdvanceOptions} AdvanceOptions */
+/** @typedef {import('./types.js').ImpedanceOptions} ImpedanceOptions */
+/** @typedef {import('./types.js').StabilityOptions} StabilityOptions */
+/** @typedef {import('./types.js').BranchOptions} BranchOptions */
+/** @typedef {import('./types.js').SolveResult} SolveResult */
+/** @typedef {import('./types.js').AdvanceResult} AdvanceResult */
+/** @typedef {import('./types.js').ImpedanceResult} ImpedanceResult */
+/** @typedef {import('./types.js').StabilityResult} StabilityResult */
+/** @typedef {import('./types.js').BranchResult} BranchResult */
+/** @typedef {import('./types.js').CarryResult} CarryResult */
+
 export { DefinitionError };
+/** A wrong call: an unknown option, the wrong type, from undefined, a foreign state, a 1.x spelling. Its message names the fix. */
 export class CallError extends Error {
+  /** @param {string} message */
   constructor(message) {
     super(message);
     this.name = 'CallError';
   }
 }
+/** A read of what a failed result lacks (its state, a readout), or of a 1.x readout: its message says why. */
 export class ResultError extends Error {
+  /** @param {string} message */
   constructor(message) {
     super(message);
     this.name = 'ResultError';
@@ -402,8 +421,17 @@ function attachReadouts(r, model, state) {
 }
 
 // --- the device
-class CompiledDevice {
+/**
+ * A compiled device: immutable, holding no state. Each verb takes one options object and returns one
+ * result; a wrong call throws a CallError naming the fix, and a call that runs and can't answer
+ * returns ok: false with its reason. Made by compile(def), never by new.
+ */
+export class CompiledDevice {
   #model; #def; #meta; #ancestors;
+  /**
+   * @param {Definition} def
+   * @param {object[]} [ancestors] (internal: the models a regrid or an edit came from, for carry)
+   */
   constructor(def, ancestors = []) {
     const meta = translate(def);
     try {
@@ -420,9 +448,13 @@ class CompiledDevice {
     internals.set(this, { model: this.#model, meta });
     Object.freeze(this);
   }
+  /** A copy of the definition, its library merged into species and materials. @type {Definition} */
   get definition() { return copyPlain(this.#def); }
+  /** The terminals' names: 'left', 'right' (where a contact passes anything), then each port's. @type {string[]} */
   get terminals() { return this.#model.terminals.map((t) => t.name); }
+  /** Node positions (m), a copy. @type {Float64Array} */
   get x() { return Float64Array.from(this.#model.x); }
+  /** Each gated face's calibration: k (the membrane's share of the bath-to-bath voltage), inside, voltage. @type {Record<string, { k: number, inside: string, voltage: 'membrane' | 'bath-to-bath' }>} */
   get gating() { return copyPlain(this.#meta.gating); }
   get #dead() { return this.#model.terminals.filter((t) => t.passes === false).map((t) => t.name); }
   get #lone() { const p = this.#model.terminals.filter((t) => t.passes !== false); return p.length === 1 ? p[0].name : null; }
@@ -453,6 +485,12 @@ class CompiledDevice {
     return r;
   }
 
+  /**
+   * A steady state: cold (from left out: the definition's own start) or from a state, at the call's
+   * controls (a terminal not named keeps the drive of the state it starts from).
+   * @param {SolveOptions} [opts]
+   * @returns {SolveResult}
+   */
   solve(opts = {}) {
     checkOptions('solve', opts, ['from', 'V', 'I', 'R', 'light', 'newtonOnly', 'budgetMs', 'numerics'], this.#model.spec);
     const budget = budgetOf('solve', opts);
@@ -466,6 +504,12 @@ class CompiledDevice {
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);
   }
 
+  /**
+   * Steps in time, by a duration (by) or to a time on the state's clock (to), under the call's
+   * controls (a V or I may be a waveform); record gives a trace.
+   * @param {AdvanceOptions} opts
+   * @returns {AdvanceResult}
+   */
   advance(opts) {
     need(isObj(opts), "advance takes one options object in 2.0: advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)");
     checkOptions('advance', opts, ['from', 'by', 'to', 'V', 'I', 'R', 'light', 'record', 'until', 'rtol', 'maxStep', 'method', 'step', 'budgetMs', 'numerics', 'promise'], this.#model.spec);
@@ -521,6 +565,11 @@ class CompiledDevice {
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);
   }
 
+  /**
+   * The small-signal impedance at one terminal about a steady state (from: a solve's or a branch's).
+   * @param {ImpedanceOptions} opts
+   * @returns {ImpedanceResult}
+   */
   impedance(opts) {
     checkOptions('impedance', opts, ['from', 'terminal', 'f', 'omega', 'rates', 'numerics'], this.#model.spec);
     need(opts !== undefined, "impedance takes one options object in 2.0: impedance({ from, f: [...] }) about a steady state (from: dev.solve(…); 2.0 doesn't solve one for you)");
@@ -546,6 +595,11 @@ class CompiledDevice {
     return r;
   }
 
+  /**
+   * The linear stability of a steady state: its verdict and the modes it verified.
+   * @param {StabilityOptions} opts
+   * @returns {StabilityResult}
+   */
   stability(opts) {
     checkOptions('stability', opts, ['from', 'modes', 'shifts', 'contour', 'numerics'], this.#model.spec);
     need(opts !== undefined, 'stability takes one options object: stability({ from }) of a steady state (from: dev.solve(…))');
@@ -556,6 +610,12 @@ class CompiledDevice {
     return this.#result('stability', raw, { verdict: raw.verdict ?? 'undecided', modes: (raw.modes ?? []).map((m) => ({ re: m.lambda?.re ?? m.re, im: m.lambda?.im ?? m.im, error: m.error })), window: raw.window ?? null });
   }
 
+  /**
+   * The curve of steady states along one terminal's drive, from a steady state to `to`, through
+   * folds, each point marked stable or not.
+   * @param {BranchOptions} opts
+   * @returns {BranchResult}
+   */
   branch(opts) {
     checkOptions('branch', opts, ['from', 'terminal', 'to', 'budgetMs', 'numerics'], this.#model.spec);
     need(opts !== undefined, 'branch takes one options object: branch({ from, terminal, to }) from a steady state (from: dev.solve(…))');
@@ -575,6 +635,14 @@ class CompiledDevice {
     return this.#result('branch', raw, { terminal, points, events: raw.events ?? [], end: raw.end ?? null, ...(raw.ok && last && { state: last }), ...(raw.ok && { done: !raw.diagnostics?.budget?.stopped }) });
   }
 
+  /**
+   * The same device on another grid: the top-level options replace the definition's grid and every
+   * region's own; regions: { name: options } replaces those regions'. A state moves over by carry().
+   * @overload
+   * @param {GridOptions & { regions?: Record<string, GridOptions> }} grid
+   * @returns {CompiledDevice}
+   */
+  /** @param {any} grid */
   regrid(grid) {
     need(arguments.length === 1, 'regrid takes one grid object: dev.regrid({ hmin, hmax, ratio, minCells, hLeft, hRight, regions: { name: options } })');
     let def;
@@ -582,6 +650,15 @@ class CompiledDevice {
     return new CompiledDevice(def, [this.#model, ...this.#ancestors]);
   }
 
+  /**
+   * The device with a hardware change: '/'-paths by name ('regions/n/length', 'contacts/right',
+   * 'interfaces/A|B/capacitance/C'), each value replacing what is there whole (undefined drops it).
+   * A state moves over by carry().
+   * @overload
+   * @param {Record<string, unknown>} patch
+   * @returns {CompiledDevice}
+   */
+  /** @param {any} patch */
   edit(patch) {
     need(arguments.length === 1, "edit takes one patch: dev.edit({ 'regions/n/length': 2e-6 }) ('/'-paths by name, each value replacing what is there whole)");
     let def;
@@ -589,6 +666,14 @@ class CompiledDevice {
     return new CompiledDevice(def, [this.#model, ...this.#ancestors]);
   }
 
+  /**
+   * A state (or a result's) of the device this one was made from by regrid or edit, mapped onto
+   * this one by its rule (status 'carried': a start, to solve or advance from).
+   * @overload
+   * @param {From} state
+   * @returns {CarryResult}
+   */
+  /** @param {any} state */
   carry(state) {
     need(arguments.length === 1 && state !== undefined && state !== null, 'carry takes one state: dev.carry(r.state) (or a result r), a state of the device this one was made from by regrid or edit');
     let s = state;
@@ -610,10 +695,26 @@ class CompiledDevice {
   }
 
   // 1.x's, retired: each throws its 2.0 form
-  set() { throw new CallError(SET); }
-  step() { throw new CallError('step(dt) became advance({ from, by: dt, step: dt, method: \'be\' }) in 2.0 (a fixed step; method \'bdf2\' by default)'); }
+  /**
+   * @deprecated set() became three verbs in 2.0: a drive is a control of the call (dev.solve({ from, V: { right: 0.4 } })), a new grid is dev.regrid(grid), a hardware change is dev.edit(patch); a state moves to the new device by newDev.carry(state)
+   * @param {...unknown} args
+   * @returns {never}
+   */
+  set(...args) { throw new CallError(SET); }
+  /**
+   * @deprecated step(dt) became advance({ from, by: dt, step: dt, method: 'be' }) in 2.0
+   * @param {...unknown} args
+   * @returns {never}
+   */
+  step(...args) { throw new CallError('step(dt) became advance({ from, by: dt, step: dt, method: \'be\' }) in 2.0 (a fixed step; method \'bdf2\' by default)'); }
+  /**
+   * @deprecated solution() is the result itself in 2.0 (r.phi, r.terminals)
+   * @returns {never}
+   */
   solution() { throw new CallError(RETIRED_READS.solution); }
+  /** @deprecated the device holds no time in 2.0: r.time, a result's clock @type {never} */
   get solver() { throw new CallError('the device holds no time in 2.0: r.time, a result\'s clock (a state is a value each call returns; dev.solver is gone)'); }
+  /** @deprecated dev.grid became dev.x (node positions, m) in 2.0; a new grid is dev.regrid(grid) @type {never} */
   get grid() { throw new CallError('dev.grid became dev.x (node positions, m) in 2.0; a new grid is dev.regrid(grid)'); }
 }
 
@@ -634,6 +735,13 @@ function retiredTrace(trace) {
   for (const t of Object.values(trace.terminals ?? {})) Object.defineProperty(t, 'charge', { get() { throw new ResultError('trace.terminals[name].charge became .passed in 2.0 (the charge passed since the call began, apart from a terminal\'s stored charge)'); }, enumerable: false });
 }
 
+/**
+ * Compiles a definition into an immutable device. A definition it can't build throws a
+ * DefinitionError naming the path and the fix.
+ * @param {Definition} def
+ * @param {never} [options] (refused: extensions are not in 2.0.0)
+ * @returns {CompiledDevice}
+ */
 export function compile(def, options) {
   need(options === undefined, "compile(def) takes the definition alone; extensions (compile(def, { extensions })) are the draft's, and src2 can't yet", DefinitionError);
   return new CompiledDevice(def);
@@ -647,10 +755,13 @@ const retiredClass = (name, message) => {
   Object.defineProperty(C, 'name', { value: name });
   return C;
 };
+/** @deprecated DeviceError became DefinitionError in 2.0 (compile's refusal of a definition); a wrong call throws a CallError, and reading what a failed result lacks a ResultError. Made or asked of an error (instanceof), it throws this. */
 export const DeviceError = retiredClass('DeviceError', 'DeviceError became DefinitionError in 2.0 (compile\'s refusal of a definition); a wrong call throws a CallError, and reading what a failed result lacks a ResultError');
+/** @deprecated SolverError is gone in 2.0: a call that runs and can't answer returns ok: false with its reason (r.reason), and a wrong call throws a CallError. Made or asked of an error (instanceof), it throws this. */
 export const SolverError = retiredClass('SolverError', "SolverError is gone in 2.0: a call that runs and can't answer returns ok: false with its reason (r.reason), and a wrong call throws a CallError");
 
 // 1.x's entry point (D1): a missing export can't carry a message, so it is a stub
+/** @deprecated Device became compile(def) in 2.0: a device is immutable and holds no state; each call takes { from: state }. new Device() throws this. */
 export class Device {
   constructor() {
     throw new CallError('Device became compile(def) in 2.0: a device is immutable and holds no state; each call takes { from: state } (dev.solve({ from: r, V: { right: 0.4 } }))');

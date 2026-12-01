@@ -28,6 +28,11 @@ const isTable = (v) => isObj(v) && Array.isArray(v.values);
 const largest = (v) => (isTable(v) ? v.values.reduce((m, y) => (isNum(y) ? Math.max(m, Math.abs(y)) : m), -Infinity) : isNum(v) ? Math.abs(v) : NaN);
 const key = (k) => (/^[A-Za-z_$][\w$]*$/.test(k) ? `.${k}` : `[${JSON.stringify(k)}]`);
 
+/**
+ * Numbers in a definition that look like unit slips: each { code: 'units.<quantity>', message, where }.
+ * @param {import('./types.js').Definition} def
+ * @returns {{ code: string, message: string, where: string }[]}
+ */
 export function unitWarnings(def) {
   const out = [];
   if (!isObj(def)) return out;
