@@ -12,10 +12,12 @@
 //   with a metal at the terminal's V, the terminal its electrons (or the first carrier), φ 'bulk',
 //   every offset 0 (e⁻ + h⁺ = 0 at the metal makes V_h = V_e exact). 1.x's ohmic(V, species) is
 //   refused, naming the options object.
-// - bath(c, { reference, V | I | R, offset }) → a contact holding the composition c (mol/m³ by
-//   species) at its level, read by reference: a species of c ('Cl-': that ion's own electrode), a kit
-//   electrode (AgAgCl, SHE) or 'phi' (the bath's φ, where it is exact). compile translates it
-//   (api-definition.js). 1.x's bath(c, reference, drive) is refused.
+// - bath(c, { reference, V | I | R, offset, sealed }) → a contact holding the composition c (mol/m³
+//   by species) at its level, read by reference: a species of c ('Cl-': that ion's own electrode), a
+//   kit electrode (AgAgCl, SHE) or 'phi' (the bath's φ, where it is exact). Each species that moves in
+//   the end region is in c (a trace, 1e-6 of the rest or so, for one the bath holds none of: a
+//   reservoir holds it at ~0) or in sealed, held back by the bath (a wall to it). compile translates
+//   it (api-definition.js). 1.x's bath(c, reference, drive) is refused.
 // - AgAgCl: AgCl + e⁻ = Ag + Cl⁻ at unit activities, Cl⁻'s level 1.13788 V above the wire's electrons
 //   (−μ°(AgCl)/F, μ°(AgCl) = −109.789 kJ/mol, Wagman et al. 1982, as 1.x's kit); SHE: H⁺ + e⁻ = ½H₂ at
 //   1 bar, H⁺'s level at the wire's (μ°(H⁺) = μ°(H₂) = 0, the tables' convention). Each { equation,
@@ -23,7 +25,10 @@
 // - waveforms, plain { t, values, repeat? } (piecewise linear; a step two points at one time; repeat:
 //   true repeats it with period t.at(−1) − t[0]), on the state's clock: pulse({ start, width,
 //   amplitude, rise = 0, base = 0 }), square({ high, low, period, duty = 0.5 }), triangle({ from, to,
-//   period }), ramp({ from, to, duration, start = 0 }), as 1.x's.
+//   period }), ramp({ from, to, duration, start = 0 }), as 1.x's. The clock is absolute (D12), so a
+//   second advance handed the same pulse finds it in the past and a second ramp is a step to its end:
+//   shift(wave, by) is the wave moved later by by (s), or started at a result's or state's time
+//   (shift(pulse({ start: 1e-3, … }), r): 1 ms after r), the spelling for "from now".
 // - tabulate(f, { x0, x1, n = 201 }) → { x, values }: f at n evenly spaced x from x0 to x1, the
 //   table a definition takes in place of a function (c0, a grade, a fixed-charge profile: D7).
 // - semiconductor(name, { T = 300, material }) (src2/data.js: Green's silicon, Sze's Ge and GaAs,
@@ -44,7 +49,8 @@
 //   (D10): each throws its 2.0 form.
 import { FARADAY, AVOGADRO } from './constants.js';
 import { powr } from './pow.js';
-export { semiconductor, SEMICONDUCTORS } from './data.js';
+import { semiconductor as semiconductorData } from './data.js';
+export { SEMICONDUCTORS } from './data.js';
 
 export class KitError extends Error {
   constructor(message) {
@@ -69,6 +75,17 @@ function drive(fn, { V, I, R }) {
   return { ...(V !== undefined && { V }), ...(I !== undefined && { I }), ...(R !== undefined && { R }) };
 }
 
+// (src2/data.js's, its refusals a KitError as the rest of the kit's: a RangeError escaped, the facade
+// review's F9)
+export function semiconductor(...args) {
+  try {
+    return semiconductorData(...args);
+  } catch (error) {
+    if (error instanceof RangeError) throw new KitError(error.message);
+    throw error;
+  }
+}
+
 export const units = Object.freeze({
   molar: (x) => x * 1e3, millimolar: (x) => x, perCm3: (x) => (x * 1e6) / AVOGADRO, perM3: (x) => x / AVOGADRO,
   eV: (x) => x * FARADAY, toEV: (x) => x / FARADAY, nm: (x) => x * 1e-9, um: (x) => x * 1e-6, mm: (x) => x * 1e-3,
@@ -87,11 +104,12 @@ export function ohmic(opts = {}) {
 
 export function bath(c, opts) {
   need(arguments.length <= 2 && isObj(c) && (opts === undefined || isObj(opts)), "bath takes an options object in 2.0: bath(c, { reference, V }) (1.x's bath(c, reference, drive) was positional)");
-  options('bath', opts, ['reference', 'V', 'I', 'R', 'offset']);
-  const { reference, offset } = opts ?? {};
+  options('bath', opts, ['reference', 'V', 'I', 'R', 'offset', 'sealed']);
+  const { reference, offset, sealed } = opts ?? {};
   need(reference !== undefined, "bath: give its reference, bath(c, { reference, V }): a species of the bath ('Cl-'), a kit electrode (AgAgCl, SHE), or 'phi' (the bath's φ: exact only between ideal solutions of one material)");
-  for (const [k, v] of Object.entries(c)) need(num(v) && v > 0, `bath: c.${k} must be a concentration > 0 (mol/m³), got ${v}`);
-  return { bath: { c: { ...c }, reference: isObj(reference) ? { ...reference } : reference, ...(offset !== undefined && { offset }) }, ...drive('bath', opts ?? {}) };
+  for (const [k, v] of Object.entries(c)) need(num(v) && v > 0, `bath: c.${k} must be a concentration > 0 (mol/m³), got ${v}: a bath holds each species it lists at its level, so one it holds none of is a trace (1e-6 of the rest or so, with its counter-ions' share: it stands for none)${v === 0 ? `, or, where the bath holds it back, sealed: ['${k}']` : ''}`);
+  need(sealed === undefined || (Array.isArray(sealed) && sealed.every((n) => typeof n === 'string' && c[n] === undefined)), "bath: sealed is a list of the species the bath holds back (a wall to them), none of them in c, e.g. sealed: ['K+']");
+  return { bath: { c: { ...c }, reference: isObj(reference) ? { ...reference } : reference, ...(offset !== undefined && { offset }), ...(sealed !== undefined && { sealed: [...sealed] }) }, ...drive('bath', opts ?? {}) };
 }
 
 export const AgAgCl = Object.freeze({ equation: 'AgCl + e- = Ag + Cl-', ion: 'Cl-', offset: 109.789e3 / FARADAY });
@@ -131,6 +149,14 @@ export function ramp(opts) {
   need(num(duration) && duration > 0, `ramp: duration must be > 0 (s), got ${duration}`);
   need(num(start) && start >= 0, `ramp: start must be ≥ 0 (s), got ${start}`);
   return { t: [start, start + duration], values: [from, to] };
+}
+
+export function shift(wave, by) {
+  need(arguments.length === 2 && isObj(wave) && Array.isArray(wave.t) && Array.isArray(wave.values), 'shift(wave, by): wave is a waveform, { t, values, repeat? } (the kit\'s pulse, ramp, square, triangle)');
+  // (a result's clock, or a state's: a solve's state carries none, its advance starting at 0)
+  const t0 = num(by) ? by : isObj(by) && (num(by.time) || (by.time === undefined && (by.u !== undefined || by.kind !== undefined))) ? by.time ?? 0 : NaN;
+  need(num(t0), `shift(wave, by): by is a time (s) or a result to start from (shift(wave, r) starts the wave at r.time), got ${typeof by === 'object' ? 'an object with no time' : by}`);
+  return { ...wave, t: wave.t.map((t) => t + t0), values: [...wave.values] };
 }
 
 export function tabulate(f, opts) {

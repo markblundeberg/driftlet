@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as driftlet from '../src2/index.js';
+import { OPTION_RENAMES } from '../src2/api.js';
 import { semiconductor, ohmic, aqueous, units } from '../src2/kit.js';
 
 const { compile, Device } = driftlet;
@@ -71,4 +72,42 @@ test('1.x\'s definition keys meet their 2.0 forms (each row in test2/api-definit
   says(() => compile({ ...salt, ports: { p: { region: 'cell', from: 0, to: 1e-7 } } }), /^ports\.p\.from: a port's window is window: \[x0, x1\] in device x in 2\.0/, 'DefinitionError');
   says(() => compile({ ...def(), regions: [{ name: 'n', material: 'Si', length: 1e-6, grade: { 'e-': {} } }] }), /^regions\[0\]\.grade\.e-: grade's species moved under grade\.species in 2\.0/, 'DefinitionError');
   says(() => compile({ ...def(), T: 350 }), /^materials\.Si: its data are for 300 K and the device is at 350 K/, 'DefinitionError');
+});
+
+// Every 1.x rename on every verb, the advice followed: a renamed key names an option its own verb
+// takes, and a key with no rename on a verb meets that verb's nearest option or none. (One table for
+// five verbs sent impedance({ frequencies }) to stability's shifts and solve({ tol }) to advance's
+// rtol: the facade review's F5. The rows above try each rename on its own verb only.)
+test('1.x option renames, every key on every verb: each names an option that verb takes', () => {
+  const dev = compile(def()), s = dev.solve();
+  const verbs = {
+    solve: (o) => dev.solve(o), advance: (o) => dev.advance({ from: s, by: 1e-9, ...o }), impedance: (o) => dev.impedance({ from: s, f: [1], ...o }),
+    stability: (o) => dev.stability({ from: s, ...o }), branch: (o) => dev.branch({ from: s, to: 0.05, ...o }),
+  };
+  const keys = [...new Set(Object.values(OPTION_RENAMES).flatMap((t) => Object.keys(t)))];
+  assert.ok(keys.length >= 12, keys.join(', '));
+  const SAMPLE = { rtol: 1e-4, maxStep: 1e-10, initialStep: 1e-12, maxAttempts: 1000, maxSteps: 100, record: { every: 1e-9 }, terminal: 'right', omega: [1], shifts: [{ re: 0, im: 1 }] };
+  // (an option a verb takes is never refused as not one: its value may still be refused, or clash)
+  const takes = (verb, target) => {
+    if (target === 'from' || target === 'by' || target === 'f') return; // (in every call above already)
+    if (target === 'branch') { assert.equal(typeof dev.branch, 'function'); return; }
+    const [top, inner] = target.split('.'), o = inner ? { numerics: { [inner]: SAMPLE[inner] ?? 1 } } : { [top]: SAMPLE[top] ?? 1 };
+    try { verbs[verb](o); } catch (e) { assert.doesNotMatch(e.message, /is not (an|a numerics) option/, `${verb}: ${target}, followed: ${e.message}`); }
+  };
+  for (const verb of Object.keys(verbs)) {
+    for (const k of keys) {
+      let message = null;
+      try { verbs[verb]({ [k]: 1 }); } catch (e) { assert.equal(e.name, 'CallError', `${verb}({ ${k} }): ${e.message}`); message = e.message; }
+      assert.ok(message, `${verb}({ ${k} }) was taken`);
+      const renamed = OPTION_RENAMES[verb]?.[k];
+      if (renamed) {
+        assert.ok(message.startsWith(`${verb}: ${renamed.say}`), `${verb}({ ${k} }): ${message}`);
+        takes(verb, renamed.to);
+      } else {
+        assert.match(message, new RegExp(`^${verb}: "${k}" is not an option`), `${verb}({ ${k} }): ${message}`);
+        const near = /did you mean ([\w.]+)\?/.exec(message)?.[1];
+        if (near) takes(verb, near);
+      }
+    }
+  }
 });

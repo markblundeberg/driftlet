@@ -80,6 +80,11 @@ export function buildGrid(regions, opts = {}) {
       if (typeof v !== 'number' || !(v > 0) || v === Infinity) throw new RangeError(`${reg.grid?.[k] !== undefined ? `regions[${r}].grid.` : ''}${k} must be a positive number${k === 'minCells' ? ' of cells' : k === 'ratio' ? ' (≥ 1)' : ' of metres'}, got ${typeof v === 'number' ? v : JSON.stringify(v)}`);
     }
   });
+  // (hmin above hmax, swapped, was accepted: 2002 nodes, the facade review's F11)
+  regions.forEach((reg, r) => {
+    const g = { ...given(opts), ...given(reg.grid) };
+    if (g.hmin !== undefined && g.hmax !== undefined && g.hmin > g.hmax) throw new RangeError(`${reg.grid?.hmin !== undefined || reg.grid?.hmax !== undefined ? `regions[${r}].grid: ` : ''}hmin ${g.hmin} m is above hmax ${g.hmax} m: hmin is the finest cell (at a face or a wall) and hmax the coarsest, so hmin ≤ hmax (swapped?)`);
+  });
   const least = regions.map((reg) => {
     const g = { ...DEFAULTS, ...given(opts), ...given(reg.grid) };
     return reg.cells ? reg.cells.length : reg.length / Math.min(g.hmax ?? Infinity, reg.length / g.minCells);

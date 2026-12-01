@@ -15,7 +15,8 @@
 //                                                                  state 'stepped', trace with record
 //   impedance({ from, terminal = 'right', f | omega | rates, numerics? })   f, omega, Z, Y, points
 //   stability({ from, modes?, shifts?, contour?, numerics? })       verdict, modes [{ re, im, error }], window
-//   branch({ from, terminal = 'right', to, numerics? })             points, events, end
+//   branch({ from, terminal = 'right', to, numerics? })             points (each with its state), events, end,
+//                                                                  state (its last point's, so from: br is where it ended)
 //   regrid(grid) → Device (same physics); edit(patch) → Device ('/'-paths by name, D8);
 //   carry(state) → a result whose state is the state on this device (D9), from the device this one
 //   was made from by regrid or edit (or any before it), by src2's carry rules (carry.js).
@@ -37,7 +38,8 @@
 // 'statistics.degenerate', 'solve.unbounded', 'advance.change-floor', 'advance.runaway' (a held current
 // past an electrode's limiting current: its exhausted species, the limit, V's rate), 'advance.unstable-rest'
 // (a call ending at a steady state a growing mode leaves, stepped over: its growth rate and period), 'branch.unlocated',
-// 'branch.mismatch', 'impedance.neutral-bulk', 'carry.restart', 'carry.charge' (a held voltage's stored
+// 'branch.mismatch', 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
+// covering under half its region, on every result of the device: a profile is in device x), 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
 // warnings"); none where nothing is past its threshold.
 // Controls: { V: { terminal: volts }, I: { terminal: A/m² into the device }, R: { terminal: Ω·m² } };
@@ -67,7 +69,7 @@ import { branch as branch2, BRANCH_KEYS } from './branch.js';
 import { solution as solution2 } from './readout.js';
 import { carry as carry2, stateModel } from './carry.js';
 import { named } from './names.js';
-import { nearest } from './options.js';
+import { nearest, RENAMES } from './options.js';
 import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain } from './api-definition.js';
 
 export { DefinitionError };
@@ -86,26 +88,77 @@ export class ResultError extends Error {
 
 // --- 1.x spellings: each meets its 2.0 form
 const SET = 'set() became three verbs in 2.0: a drive is a control of the call (dev.solve({ from, V: { right: 0.4 } })), a new grid is dev.regrid(grid), a hardware change is dev.edit(patch); a state moves to the new device by newDev.carry(state)';
-const OPTION_RENAMES = {
-  tol: 'tol became rtol in 2.0: relative, with global error control (1e-3 by default), not 1.x\'s absolute thermal units',
-  dtMax: 'dtMax became maxStep in 2.0', dt0: 'dt0 became numerics.initialStep in 2.0', maxSteps: 'maxSteps became numerics.maxAttempts in 2.0 (advance) or numerics.maxSteps (branch)',
-  probes: 'probes moved into record in 2.0 (record: { every, probes }), which src2 can\'t yet record: read profiles from the states advance returns',
-  frequencies: 'frequencies (Hz) became shifts, in s⁻¹: a frequency f is the shift { re: 0, im: 2πf }',
-  terminals: 'impedance excites one terminal per call in 2.0: terminal: \'right\'',
-  tEnd: 'advance takes by (a duration) or to (a time on the state\'s clock) in 2.0', t1: 'advance takes by (a duration) or to (a time on the state\'s clock) in 2.0',
-  omegas: 'omegas is omega in 2.0 (rad/s; or f in Hz)', continuation: 'solve ramps and continues by itself in 2.0; a path you want to see is dev.branch({ from, terminal, to })',
-  state: 'a call starts from: from: r or from: r.state in 2.0',
+// (by verb: a rename is its own verb's, so each names an option that verb takes, its target in to,
+// which test2/api-migration.test.js follows on every verb; a key with no rename on a verb meets the
+// nearest of that verb's own options or numerics. One table for five verbs sent impedance's
+// frequencies to stability's shifts and solve's tol to advance's rtol: the facade review's F5)
+const BY_TO = "advance takes by (a duration) or to (a time on the state's clock) in 2.0";
+const STATE = { to: 'from', say: 'a call starts from: from: r or from: r.state in 2.0' };
+export const OPTION_RENAMES = {
+  solve: {
+    tol: { to: 'numerics.rtol', say: "solve has no tol in 2.0: its row tolerance is solver internals, numerics: { rtol } (relative to each row's scale, 1e-11 by default)" },
+    continuation: { to: 'branch', say: 'solve ramps and continues by itself in 2.0; a path you want to see is dev.branch({ from, terminal, to })' },
+    state: STATE,
+  },
+  advance: {
+    tol: { to: 'rtol', say: "tol became rtol in 2.0: relative, with global error control (1e-3 by default), not 1.x's absolute thermal units" },
+    dtMax: { to: 'maxStep', say: 'dtMax became maxStep in 2.0' }, dt0: { to: 'numerics.initialStep', say: 'dt0 became numerics.initialStep in 2.0' },
+    maxSteps: { to: 'numerics.maxAttempts', say: 'maxSteps became numerics.maxAttempts in 2.0' },
+    probes: { to: 'record', say: "probes moved into record in 2.0 (record: { every, probes }), which src2 can't yet record: read profiles from the states advance returns" },
+    tEnd: { to: 'by', say: BY_TO }, t1: { to: 'by', say: BY_TO }, state: STATE,
+  },
+  impedance: {
+    frequencies: { to: 'f', say: "frequencies became f in 2.0 (Hz, a list: impedance({ from, f: [1, 1e3] })), or omega in rad/s" },
+    terminals: { to: 'terminal', say: "impedance excites one terminal per call in 2.0: terminal: 'right'" },
+    omegas: { to: 'omega', say: 'omegas is omega in 2.0 (rad/s; or f in Hz)' }, state: STATE,
+  },
+  stability: {
+    frequencies: { to: 'shifts', say: 'frequencies (Hz) became shifts, in s⁻¹: a frequency f is the shift { re: 0, im: 2πf }' },
+    state: STATE,
+  },
+  branch: {
+    maxSteps: { to: 'numerics.maxSteps', say: 'maxSteps is numerics.maxSteps in 2.0 (the branch\'s steps, solver internals)' },
+    state: STATE,
+  },
 };
 const STATUS_WORDS = { stepped: "an advance's (a stepped state)", carried: "a carry's (a carried state, not yet solved)", initial: 'an initial state' };
 
 function need(ok, message, E = CallError) { if (!ok) throw new E(message); }
+// src2's refusal of what a call asked for (a drive's variant the definition refuses, a control
+// compile's checkControls refuses, a state carry can't map): a CallError in the definition's names
+// and the public spelling (SliceError and RangeError escaped the facade: its review's F9)
+const SRC2_REFUSALS = new Set(['SliceError', 'CompileError', 'CarryError', 'RangeError']);
+function calling(verb, meta, run) {
+  try {
+    return run();
+  } catch (error) {
+    if (!SRC2_REFUSALS.has(error?.name) || error instanceof CallError) throw error;
+    throw new CallError(`${verb}: ${respell(error.message, meta)}`);
+  }
+}
+// advance's accuracy knobs, by value (a wrong one ran: method 'euler' as "unknown time formula", rtol
+// 0 through 1019 rejected steps: the facade review's F9)
+function accuracyOf(opts) {
+  need(opts.method === undefined || ['bdf2', 'be'].includes(opts.method), `advance: method is 'bdf2' (BDF2, the default) or 'be' (backward Euler), got ${JSON.stringify(opts.method)}`);
+  need(opts.rtol === undefined || (typeof opts.rtol === 'number' && opts.rtol > 0 && opts.rtol < 1), `advance: rtol is a relative accuracy between 0 and 1 (1e-3 by default; 1e-4 for a finer trace), got ${JSON.stringify(opts.rtol)}`);
+  need(opts.maxStep === undefined || (typeof opts.maxStep === 'number' && opts.maxStep > 0), `advance: maxStep is the longest step, a time > 0 (s; Infinity for none), got ${JSON.stringify(opts.maxStep)}`);
+  need(opts.step === undefined || (typeof opts.step === 'number' && Number.isFinite(opts.step) && opts.step > 0), `advance: step is a fixed step, a time > 0 (s), got ${JSON.stringify(opts.step)}`);
+}
 
 function checkOptions(verb, opts, known, spec) {
   need(opts === undefined || isObj(opts), `${verb} takes one options object in 2.0, ${verb}({ … })${verb === 'advance' ? ": advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)" : verb === 'impedance' ? ": impedance({ from, f: [...] }) about a steady state (from: dev.solve(…); 2.0 doesn't solve one for you)" : ''}`);
   for (const k of Object.keys(opts ?? {})) {
     if (known.includes(k)) continue;
-    if (OPTION_RENAMES[k]) need(false, `${verb}: ${OPTION_RENAMES[k]}`);
-    const near = nearest(k, new Set(known));
+    const renamed = OPTION_RENAMES[verb]?.[k];
+    if (renamed) need(false, `${verb}: ${renamed.say}`);
+    // (a 1.x name its numerics took, by options.js's renames; else the nearest of the verb's own
+    // options; failing that, of its numerics, solver internals by name. branch({ tol }) was told "to")
+    const old = RENAMES[k]?.split(' ')[0].split(':')[0];
+    let near = old && known.includes('numerics') && numericsAllowed(verb).includes(old) ? `numerics.${old}` : nearest(k, new Set(known));
+    if (!near && known.includes('numerics')) {
+      const inner = nearest(k, new Set(numericsAllowed(verb)));
+      if (inner) near = `numerics.${inner.split(' ')[0]}`;
+    }
     need(false, named(spec, `${verb}: ${JSON.stringify(k)} is not an option${near ? `: did you mean ${near}?` : ''} (${verb} takes ${known.join(', ')})`));
   }
 }
@@ -116,10 +169,11 @@ const RESERVED = {
   impedance: ['terminals', 'omegas', 'rates', 'trace'], stability: ['modes', 'shifts', 'contour', 'traceArnoldi'], branch: ['terminal', 'to', 'trace'],
 };
 const SRC2_KEYS = { solve: SOLVE_KEYS, advance: ADVANCE_KEYS, impedance: IMPEDANCE_KEYS, stability: STABILITY_KEYS, branch: BRANCH_KEYS };
+const numericsAllowed = (verb) => [...SRC2_KEYS[verb]].filter((k) => !RESERVED[verb].includes(k));
 function numericsOf(verb, numerics) {
   if (numerics === undefined) return {};
   need(isObj(numerics), `${verb}: numerics is an object of solver options by name`);
-  const allowed = [...SRC2_KEYS[verb]].filter((k) => !RESERVED[verb].includes(k));
+  const allowed = numericsAllowed(verb);
   for (const k of Object.keys(numerics)) {
     if (allowed.includes(k)) continue;
     if (RESERVED[verb].includes(k) && ['rtol', 'maxStep', 'method', 'step', 'modes', 'shifts', 'contour', 'terminal', 'to'].includes(k)) need(false, `${verb}: numerics.${k}: ${k} is the call's own, at the top level (${verb}({ ${k}, … }))`);
@@ -175,7 +229,11 @@ function knots(w, t0, t1) {
   return out;
 }
 
-function controlsOf(verb, opts, terminals, { waves = false } = {}) {
+// a terminal nothing passes (a contact with no connected charged species and no plate, a port of
+// neutral species): its current is 0 at any drive, so a drive there, or Z read there, answers nothing
+// (the facade review's F2: a diode 'solved' at 0.5 V passing 0)
+const DEAD = 'nothing passes it: its contact connects no charged species and has no capacitive or pinned plate (a port: it exchanges only neutral species)';
+function controlsOf(verb, opts, terminals, { waves = false, dead = [] } = {}) {
   need(opts.light === undefined, `${verb}: light as a control of the call is the draft's (light: { sun: flux }); src2 can't yet (a light's flux is the definition's: dev.edit({ 'light/sun/flux': … }))`);
   const ctl = {}, list = [];
   for (const k of ['V', 'I', 'R']) {
@@ -184,6 +242,7 @@ function controlsOf(verb, opts, terminals, { waves = false } = {}) {
     need(isObj(part), `${verb}: ${k} is { terminal: value } by name, e.g. ${k}: { right: ${k === 'R' ? 50 : 0.4} }`);
     for (const [name, v] of Object.entries(part)) {
       need(terminals.includes(name), `${verb}: ${k}.${name}: no terminal ${JSON.stringify(name)} (this device has ${terminals.join(', ')})`);
+      need(!dead.includes(name), `${verb}: ${k}.${name}: ${DEAD}, so its current is 0 at any drive. A contact that conducts holds its species (the kit's ohmic()); a gate is a plate (capacitance: { C, zeroCharge }, or phi: { type: 'pinned', zeroCharge })`);
       if (isWave(v)) {
         need(waves && k !== 'R', `${verb}: ${k}.${name}: a waveform is a control of advance() (${verb} holds a number)`);
         checkWave(v, `${verb}: ${k}.${name}`);
@@ -214,7 +273,8 @@ function retiredReads(r) {
 function envelope(kind, raw, meta, extra = {}) {
   const r = { kind, ok: !!raw.ok };
   if (!raw.ok) r.reason = respell(raw.reason ?? `${kind}: refused`, meta);
-  r.warnings = (raw.warnings ?? []).map((w) => ({ ...w, message: respell(w.message, meta) }));
+  // (the definition's own, on every result of its device: a profile that misses its region)
+  r.warnings = [...(meta?.warnings ?? []).map((w) => ({ ...w })), ...(raw.warnings ?? []).map((w) => ({ ...w, message: respell(w.message, meta) }))];
   r.diagnostics = raw.diagnostics ?? {};
   Object.assign(r, extra);
   if (!raw.ok) Object.defineProperty(r, 'state', { get() { return failedRead(r, 'state'); }, enumerable: false });
@@ -273,6 +333,7 @@ class CompiledDevice {
   get terminals() { return this.#model.terminals.map((t) => t.name); }
   get x() { return Float64Array.from(this.#model.x); }
   get gating() { return copyPlain(this.#meta.gating); }
+  get #dead() { return this.#model.terminals.filter((t) => t.passes === false).map((t) => t.name); }
 
   #from(opts, verb) {
     if (!Object.hasOwn(opts, 'from')) return null;
@@ -280,11 +341,13 @@ class CompiledDevice {
     need(f !== undefined && f !== null, `${verb}: from is ${f}: pass a state (r.state) or a result (r), or leave from out for a cold start (the definition's own)`);
     let state = f;
     if (isResult(f)) {
-      if (!f.ok) throw new ResultError(`${verb}: from is a failed ${f.kind}, which has no state: ${f.reason}`);
+      if (!f.ok) throw new ResultError(`${verb}: from is a failed ${f.kind}, which has no state: ${f.reason}${f.kind === 'branch' && f.points?.length ? ` (the ${f.points.length} points it traced before it stopped are steady states: from: r.points.at(-1).state)` : ''}`);
       state = f.state;
-      need(state, `${verb}: from is a ${f.kind} result with no state (${f.kind === 'impedance' || f.kind === 'stability' ? 'it reads the state it was given: pass that' : 'pass r.state'})`);
+      need(state, `${verb}: from is a ${f.kind} result with no state (${f.kind === 'impedance' || f.kind === 'stability' ? 'it reads the state it was given: pass that' : f.kind === 'branch' ? "it traced none: a point's is r.points[k].state" : 'pass r.state'})`);
     }
-    need(isObj(state) && state.u instanceof Float64Array && state.modelKey !== undefined, `${verb}: from must be a state (r.state) or a result (r), got ${Array.isArray(state) ? 'an array' : typeof state}`);
+    // (a branch's point: its state, the facade review's F6)
+    const point = isObj(state) && !(state.u instanceof Float64Array) && isObj(state.state) && state.state.u instanceof Float64Array;
+    need(isObj(state) && state.u instanceof Float64Array && state.modelKey !== undefined, `${verb}: from must be a state (r.state) or a result (r), got ${point ? "a branch's point: pass its state, from: point.state (or the branch result, from: br, for its end)" : Array.isArray(state) ? 'an array' : typeof state}`);
     need(stateModel(this.#model, state), `${verb}: from is a state of another device: carry it first, dev.carry(state) (a regrid or an edit maps a state by its own rule, never by its index)`);
     return state;
   }
@@ -298,9 +361,9 @@ class CompiledDevice {
     checkOptions('solve', opts, ['from', 'V', 'I', 'R', 'light', 'newtonOnly', 'budgetMs', 'numerics'], this.#model.spec);
     need(opts.budgetMs === undefined, "solve: budgetMs (a wall-time budget) is the draft's; src2 can't yet");
     need(opts.newtonOnly === undefined || typeof opts.newtonOnly === 'boolean', 'solve: newtonOnly is true or false');
-    const from = this.#from(opts, 'solve'), { ctl } = controlsOf('solve', opts, this.terminals), numerics = numericsOf('solve', opts.numerics);
+    const from = this.#from(opts, 'solve'), { ctl } = controlsOf('solve', opts, this.terminals, { dead: this.#dead }), numerics = numericsOf('solve', opts.numerics);
     need(!opts.newtonOnly || from, 'solve: newtonOnly converges from a state or says why: give from (a cold start is the full policy, solve() without newtonOnly)');
-    const raw = (opts.newtonOnly ? newton2 : solve2)(this.#model, from, ctl, numerics);
+    const raw = calling('solve', this.#meta, () => (opts.newtonOnly ? newton2 : solve2)(this.#model, from, ctl, numerics));
     const r = this.#result('solve', raw, raw.ok ? { state: raw.state, start: from ? 'from' : 'cold' } : { start: from ? 'from' : 'cold' });
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);
   }
@@ -311,12 +374,13 @@ class CompiledDevice {
     need(opts.until === undefined, "advance: until (stop at an event, a cut-off) is the draft's; src2 can't yet: advance to a time and read the trace");
     need(opts.budgetMs === undefined, "advance: budgetMs (a wall-time budget for a page's frame) is the draft's; src2 can't yet: advance by a frame's span of time instead");
     const from = this.#from(opts, 'advance');
-    const { ctl, waves } = controlsOf('advance', opts, this.terminals, { waves: true });
+    const { ctl, waves } = controlsOf('advance', opts, this.terminals, { waves: true, dead: this.#dead });
     const t0 = from?.time ?? 0;
     need((opts.by === undefined) !== (opts.to === undefined), "advance: give by (a duration, s) or to (a time on the state's clock, s), one of them");
     const t1 = opts.to ?? t0 + opts.by;
     if (opts.by !== undefined) need(typeof opts.by === 'number' && Number.isFinite(opts.by) && opts.by >= 0, `advance: by is a duration ≥ 0 (s), got ${opts.by}`);
     else need(typeof opts.to === 'number' && Number.isFinite(opts.to) && opts.to >= t0, `advance: to is a time on the state's clock, no earlier than its ${t0} s, got ${opts.to}${typeof opts.to === 'number' && opts.to < t0 ? ` (for a duration, by: ${opts.to})` : ''}`);
+    accuracyOf(opts);
     const options = { ...numericsOf('advance', opts.numerics), t1 };
     for (const k of ['rtol', 'maxStep', 'method', 'step']) if (opts[k] !== undefined) options[k] = opts[k];
     if (opts.record !== undefined) {
@@ -339,10 +403,10 @@ class CompiledDevice {
       };
       options.breakpoints = [...new Set(waves.flatMap(({ w }) => knots(w, t0, t1)))].sort((a, b) => a - b);
     }
-    const raw = advance2(this.#model, from, drive, options);
+    const raw = calling('advance', this.#meta, () => advance2(this.#model, from, drive, options));
     const extra = { start: from ? 'from' : 'cold', ...(raw.trace && { trace: raw.trace }) };
     if (raw.ok) extra.state = raw.state;
-    const r = this.#result('advance', raw.ok ? raw : { ...raw, reason: respell(raw.reason.replace(/t1\b/g, 'to'), this.#meta) }, extra);
+    const r = this.#result('advance', raw.ok ? raw : { ...raw, reason: respell(raw.reason.replace(/t1\b/g, 'to').replace(/\brecord\.at\b/g, 'record.times'), this.#meta) }, extra);
     if (raw.ok) Object.defineProperty(r, 'done', { value: true, enumerable: true });
     if (raw.ok && raw.state?.impulses) Object.defineProperty(r, 'impulses', { value: raw.state.impulses, enumerable: true });
     if (r.trace) retiredTrace(r.trace);
@@ -359,12 +423,13 @@ class CompiledDevice {
     const list = (k) => { const v = opts[k]; need(Array.isArray(v) || ArrayBuffer.isView(v) || typeof v === 'number', `impedance: ${k} is a list${k === 'f' ? ' of frequencies (Hz)' : ''}, e.g. ${k}: [1, 1e3]`); return typeof v === 'number' ? [v] : Array.from(v); };
     const terminal = opts.terminal ?? 'right';
     need(this.terminals.includes(terminal), `impedance: terminal ${JSON.stringify(terminal)}: no such terminal (this device has ${this.terminals.join(', ')})`);
+    need(!this.#dead.includes(terminal), `impedance: terminal ${terminal}: ${DEAD}, so Y there is 0 at every ω by structure: read Z at a terminal that conducts${this.terminals.filter((t) => !this.#dead.includes(t)).length ? ` (${this.terminals.filter((t) => !this.#dead.includes(t)).join(', ')})` : ''}`);
     const numerics = numericsOf('impedance', opts.numerics);
     let raw;
-    if (opts.rates !== undefined) raw = impedance2(this.#model, from, { ...numerics, terminals: [terminal], rates: list('rates') });
+    if (opts.rates !== undefined) raw = calling('impedance', this.#meta, () => impedance2(this.#model, from, { ...numerics, terminals: [terminal], rates: list('rates') }));
     else {
       const omegas = opts.f !== undefined ? list('f').map((f) => 2 * Math.PI * f) : list('omega');
-      raw = impedance2(this.#model, from, { ...numerics, terminals: [terminal], omegas });
+      raw = calling('impedance', this.#meta, () => impedance2(this.#model, from, { ...numerics, terminals: [terminal], omegas }));
     }
     const r = this.#result('impedance', raw, { terminal });
     // (f as given: 2πf/2π is not f to the last bit)
@@ -378,7 +443,7 @@ class CompiledDevice {
     need(opts !== undefined, 'stability takes one options object: stability({ from }) of a steady state (from: dev.solve(…))');
     const from = this.#from(opts, 'stability');
     this.#steady(from, 'stability');
-    const raw = stability2(this.#model, from, { ...numericsOf('stability', opts.numerics), ...(opts.modes !== undefined && { modes: opts.modes }), ...(opts.contour !== undefined && { contour: opts.contour }), ...(opts.shifts !== undefined && { shifts: opts.shifts }) });
+    const raw = calling('stability', this.#meta, () => stability2(this.#model, from, { ...numericsOf('stability', opts.numerics), ...(opts.modes !== undefined && { modes: opts.modes }), ...(opts.contour !== undefined && { contour: opts.contour }), ...(opts.shifts !== undefined && { shifts: opts.shifts }) }));
     // (a refusal keeps what it has: its verdict, 'undecided', and the modes it verified)
     return this.#result('stability', raw, { verdict: raw.verdict ?? 'undecided', modes: (raw.modes ?? []).map((m) => ({ re: m.lambda?.re ?? m.re, im: m.lambda?.im ?? m.im, error: m.error })), window: raw.window ?? null });
   }
@@ -390,10 +455,13 @@ class CompiledDevice {
     this.#steady(from, 'branch');
     const terminal = opts.terminal ?? 'right';
     need(this.terminals.includes(terminal), `branch: terminal ${JSON.stringify(terminal)}: no such terminal (this device has ${this.terminals.join(', ')})`);
+    need(!this.#dead.includes(terminal), `branch: terminal ${terminal}: ${DEAD}, so a branch along its drive moves nothing: follow a terminal that conducts`);
     need(typeof opts.to === 'number' && Number.isFinite(opts.to), `branch: to is where the branch ends, the terminal's drive (V, or A/m² for a held current), got ${opts.to}`);
-    const raw = branch2(this.#model, from, { ...numericsOf('branch', opts.numerics), terminal, to: opts.to });
-    // (on a refusal, what it traced before it stopped)
-    return this.#result('branch', raw, { terminal, points: raw.points ?? [], events: raw.events ?? [], end: raw.end ?? null });
+    const raw = calling('branch', this.#meta, () => branch2(this.#model, from, { ...numericsOf('branch', opts.numerics), terminal, to: opts.to }));
+    // (on a refusal, what it traced before it stopped; done, its state is its last point's, so
+    // from: br starts where the branch ended: the facade review's F6)
+    const points = raw.points ?? [], last = points.at(-1)?.state;
+    return this.#result('branch', raw, { terminal, points, events: raw.events ?? [], end: raw.end ?? null, ...(raw.ok && last && { state: last }) });
   }
 
   regrid(grid) {
@@ -419,11 +487,11 @@ class CompiledDevice {
     }
     need(isObj(s) && s.u instanceof Float64Array && s.modelKey !== undefined, 'carry: give a state (r.state) or a result (r)');
     let raw;
-    if (stateModel(this.#model, s)) raw = carry2(this.#model, s);
+    if (stateModel(this.#model, s)) raw = calling('carry', this.#meta, () => carry2(this.#model, s));
     else {
       const from = this.#ancestors.find((m) => stateModel(m, s));
       need(from, "carry: the state is of a device this one wasn't made from (carry maps a state onto a regrid or an edit of its own device, keeping its physical quantities): compile this device's definition and solve it cold");
-      raw = carry2(this.#model, s, { from });
+      raw = calling('carry', this.#meta, () => carry2(this.#model, s, { from }));
     }
     const r = this.#result('carry', raw, raw.ok ? { state: raw.state, ...(raw.carried && { carried: raw.carried }) } : {});
     if (raw.ok) Object.defineProperty(r, 'restarted', { value: (raw.warnings ?? []).some((w) => w.code === 'carry.restart'), enumerable: true });

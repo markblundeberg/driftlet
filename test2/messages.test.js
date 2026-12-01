@@ -16,8 +16,11 @@ test('a held current past the limiting current says so, naming what the electrod
   def.contacts.left = { ...def.contacts.left, I: 0 };
   const m = compile(def), past = solve(m, null, { I: { left: 1.5 * limit } });
   assert.ok(!past.ok, 'past the limit');
-  assert.match(past.reason, /Fe2\+, where the reaction of face 'Pt\|water' takes it, is [0-9.e-]+ of its most in the device: the reaction has exhausted it there, so the held current at left is past a limiting current/);
-  assert.doesNotMatch(past.reason, /other leg\)/);
+  assert.match(past.reason, /Fe2\+, where the reaction of face 'Pt\|water' takes it(?: \(at its plane, across the diffuse layer\))?, is [0-9.e-]+ of its most in the device: the reaction has exhausted it there, so the held current at left is past what transport to the electrode carried on this ramp/);
+  // (whether I(V) has another leg isn't checked, so the reason doesn't claim there is none: the facade
+  // review's F4, a cell whose steady I(V) falls past its plateau)
+  assert.doesNotMatch(past.reason, /to the other leg|no other leg/);
+  assert.match(past.reason, /branch in the current to see whether I\(V\) has another leg\)$/);
   assert.ok(solve(m, null, { I: { left: 0.5 * limit } }).ok, 'below it');
 });
 
