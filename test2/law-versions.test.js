@@ -20,6 +20,7 @@ import * as rf from './recombination-fixtures.js';
 import * as df from './draw-fixtures.js';
 import * as hf from './host-fixtures.js';
 import * as inf from './inner-fixtures.js';
+import * as mf from './marcus-fixtures.js';
 import * as constitutive from '../src2/constitutive.js';
 import * as statistics from '../src2/statistics.js';
 import * as adsorption from '../src2/adsorption.js';
@@ -35,7 +36,8 @@ function devices() {
   return {
     fe: ef.feSpec(), diode: fx.diode(), cable: pr.cable(), her: pr.her(), laviron: pr.laviron({ k0: 1 }),
     recombination: rf.slab({ reactions: [rf.rx.srh(), rf.rx.auger(), rf.rx.radiative()] }).def,
-    dip: df.dipCell(0.1), host: hf.slab(), adsorbed: inf.bathCell(0.1, { ads: { species: 'Cl-', mu0: -6000, sites: 1e-6, g: 2, k: 1e-3 } }),
+    dip: df.dipCell(0.1), host: hf.slab(),
+    mhcDrawn: mf.feCell({ lambda: mf.eV(0.5) }, 0.9), mhcResolved: mf.feCell({ lambda: mf.eV(0.5) }, -0.3, { analytic: false }), mhcSites: mf.onBare({ lambda: mf.eV(0.7) }), adsorbed: inf.bathCell(0.1, { ads: { species: 'Cl-', mu0: -6000, sites: 1e-6, g: 2, k: 1e-3 } }),
     flow: { T: 298.15, species: [{ name: 'X', z: 0, cRef: 1000 }], materials: { w: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } },
       regions: [{ name: 'w', material: 'w', length: 1e-4, c0: { X: 0.5 }, velocity: 1e-5, mixing: 1e-10 }],
       contacts: { left: { species: { X: { type: 'equilibrium', mu: RT * Math.log(1e-3) } } }, right: { species: { X: { type: 'equilibrium', mu: RT * Math.log(1e-4) } } } }, grid: { hmin: 1e-6, hmax: 5e-6 } },

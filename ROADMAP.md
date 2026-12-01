@@ -965,8 +965,7 @@ one when this list is worth it.
   port-links.test.js); an electrode's surface, Langmuir with 1.x's site kinetics (port-surface.test.js);
   gated membrane ports, cable theory out of them (cable.test.js); a wire on a conductor, a floating
   electrode (wire.test.js). docs/internals.md "A port's links, gates, surface and wire". Not yet:
-  `area` as a profile; `fixed` participants (a metal's own μ, Fe(s)) and Marcus–Hush–Chidsey on a
-  port's reactions; a bath under non-ideal statistics or a graded region; links into an insertion
+  `area` as a profile; a bath under non-ideal statistics or a graded region; links into an insertion
   host; a point window holding one node's level (1.x's `to === from`; a window of no width is refused
   here, as it is for an electrode); reactions in an ε > 0 region (1.x refused them too); a reaction's
   outside participants beyond its terminal species. Limits found: a surface whose sites no reaction
@@ -1028,10 +1027,21 @@ one when this list is worth it.
   a zero charge's reference couple (`vs: { equation, fixed, at }`, Ag|AgCl): activity 1 in the
   prefactor, its share of the affinity the constant −Σν·μ/RT, booked by the second law's ledger as
   the reservoir's work (test2/fixed-participants.test.js, against closed forms and, where 1.x builds
-  the device, 1.x to 3e-15). Not yet: a non-conductor's face (B3's), MHC (B5a's). Found on the way:
+  the device, 1.x to 3e-15). Not yet: MHC (B5a's); a non-conductor's face since built (B3, above). Found on the way:
   1.x's fuzzer cell of G³⁺/AG⁴⁺/N (test/steady.test.js, 'the equilibria of reactions take the same
   rows') doesn't solve in src2, with its solids or without them (Newton stalls; the cold start
   doesn't project): a steady case to chase, not a fixed participant's.
+- **Reactions at a face beside no conductor in src2 (1 Dec, Stage 4's B3), done:** 1.x's #33 and
+  #34 at a pinned or a capacitive face: each participant on its side, a species on both sides
+  labelled `'Li+(left)'`, by its region's name or its material's (labels at a conductor's face too);
+  fixed participants (ATP); Butler–Volmer read at each side's plane (beside an analytic diffuse
+  layer, at the layer's plane, undrawn, as the face's permeability links are: a pump's or a
+  transfer's draw across the layer is left out); interface SRH `{ vn, vp, n1 }` at a pinned face, p₁
+  = n·p·e^{−a}/n₁ from both sides' μ°, c_ref and the dipole, Fermi–Dirac through srhStat
+  (test2/face-reactions.test.js: 1.x's exciton, ion-transfer, face-SRH and pump tests against their
+  closed forms; 1.x on the same definitions to ~1e-15). Saturating `vmax`/`K` refused as dropped.
+  Not yet: **2.x**, SRH at a capacitive face (its p₁ would follow the drop: a law input, not a
+  constant), and a face reaction drawn across a diffuse layer beside no conductor.
 - **Carry, regrid and edit in src2 (30 Nov), done:** src2/carry.js, set() as three verbs. A drive's
   kind (V, I, V behind R) is a control of the call, compiled once per variant and carried with the
   state, and a terminal the call doesn't name keeps the state's drive in every verb (a V state

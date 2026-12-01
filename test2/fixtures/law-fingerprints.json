@@ -79,6 +79,16 @@
   "params": "c7d5f88a",
   "values": "d5cac830"
  },
+ "marcus-drawn@1": {
+  "device": "mhcDrawn",
+  "params": "17204eed",
+  "values": "b49c39c2"
+ },
+ "marcus@1": {
+  "device": "mhcResolved",
+  "params": "805bfc74",
+  "values": "6cd60589"
+ },
  "massAction@1": {
   "device": "recombination",
   "params": "c3f84dea",
@@ -123,6 +133,16 @@
   "device": "laviron",
   "params": "4360a562",
   "values": "d465fb9c"
+ },
+ "sited-marcus-3-1@1.1": {
+  "device": "mhcSites",
+  "params": "627d5f26",
+  "values": "78121f60"
+ },
+ "sited-marcus-4-1@1.1": {
+  "device": "mhcSites",
+  "params": "653798ed",
+  "values": "43501b22"
  },
  "source@1": {
   "device": "fe",

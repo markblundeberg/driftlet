@@ -82,7 +82,7 @@ import { FARADAY, EPS0 } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
 import { tieReadback, sharedEntries } from './ties.js';
-import { butlerVolmerDrawn, drawReport } from './draw.js';
+import { isDrawn, drawReport } from './draw.js';
 import { layerReach, cautions, layerResolution } from './conditions.js';
 import { transportMatrix } from './stefan.js';
 import { gradedAt } from './definition.js';
@@ -220,10 +220,10 @@ export function solution(model, state) {
       const draw = [];
       if (layer) {
         for (const c of L.channels) {
-          if (c.law !== butlerVolmerDrawn || !c.id.endsWith(`@${f}`)) continue;
+          if (!isDrawn(c.law) || !c.id.endsWith(`@${f}`)) continue;
           const x = c.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), rx = fc.reactions[+c.id.slice(2, c.id.indexOf('@'))];
           const free = rx.nu.filter((t) => t.plane === 'edge');
-          for (const e of drawReport(c.params, x, ws.rate[c.index])) draw.push({ reaction: c.id, species: species[free[e.k].i].name, theta: e.theta, drawn: e.drawn, shift: e.shift });
+          for (const e of drawReport(c.params, x, ws.rate[c.index], c.law)) draw.push({ reaction: c.id, species: species[free[e.k].i].name, theta: e.theta, drawn: e.drawn, shift: e.shift });
         }
       }
       electrodes.push({ face: f, name: fc.name, charge, ...r, ...(layer && { resolution: 0, diffuse: true, draw }) });
@@ -335,6 +335,8 @@ export function solution(model, state) {
   // (a terminal's supply of each species it holds: the sum of its held boxes' supplies of it, into
   // the device, mol/(m²·s), mol/s through a cross-section; F·Σ z·supply is its conduction current)
   for (const t of Object.values(terminals)) t.supply = {};
+  // (a contact's links, by species: 'equilibrium' or the rate link's type, as 1.x's contacts[side].links)
+  for (const side of ['left', 'right']) if (terminals[side] && spec.contacts?.[side]) terminals[side].links = linksOf(spec.contacts[side].links, species);
   L.readbacks.forEach((rb, k) => {
     if (rb.kind !== 'supply' || rb.species < 0) return;
     const into = terminals[model.terminals[rb.terminal].name].supply, name = species[rb.species].name;
@@ -415,12 +417,18 @@ function standardLevels(model, phi) {
 //     C/m², F·Σ z·Γ), excess ({ ion: Γ, mol/m² }), plane ({ ion: mol/m³ at the plane, c·e^{−zψ/V_T}, as
 //     its isotherm holds it; a reaction that draws one across the layer sees less: electrodes' draw,
 //     θ its deficit) } } for each side with an analytic diffuse layer }.
-// (1.x's sheetCharge, links and a face's surface coverage come with their features.)
+//   links: { species: its link's type } for each species it passes ('equilibrium', 'conductance',
+//     'permeability'), as 1.x's; a contact's are its terminal's, terminals[side].links.
+// (1.x's sheetCharge and a face's surface coverage come with their features.)
+const linksOf = (links, species) => Object.fromEntries(links.flatMap((l, i) => {
+  const type = typeof l === 'string' ? l : l?.type;
+  return !type || type === 'blocked' ? [] : [[species[i].name, type]];
+}));
 function faceReadouts(model, ws, state, Vhat, phi, c, faces) {
   const { spec, layout: L, VT } = model, { grid, species, regions } = spec, acc = new Float64Array(2);
   const val = (key) => { const s = L.slotOf.get(key); return s === undefined ? NaN : state.u[s] + state.uLo[s]; };
   const out = spec.faces.map((fc, f) => ({
-    face: f, name: fc.name, flux: {}, displacement: null, made: { left: {}, right: {} }, oneWay: {}, V: null, dipole: fc.structure !== 'conductor' && Number.isFinite(fc.dipole) ? fc.dipole : null, diffuse: {},
+    face: f, name: fc.name, flux: {}, displacement: null, made: { left: {}, right: {} }, oneWay: {}, V: null, links: linksOf(fc.links, species), dipole: fc.structure !== 'conductor' && Number.isFinite(fc.dipole) ? fc.dipole : null, diffuse: {},
     l: grid.regionEnd[f], r: grid.regionStart[f + 1], same: regions[f].material === regions[f + 1].material,
   }));
   // the ties: a flux or a pinned face's displacement, each a total through the face (the faces
