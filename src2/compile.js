@@ -67,8 +67,14 @@ export { SliceError, CompileError };
 
 // (a function counts by its source: dropped, two extensions with one name and parameters but other
 // code, or two c0 functions, made one key, and a state of either was accepted by the other, the Stage
-// 3 review's finding 8. Two closures of one source over different values still share one: say so.)
-const plain = (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : typeof v === 'function' ? `function ${v.toString()}` : v);
+// 3 review's finding 8. Two closures of one source over different values still share one: say so.
+// A law that states its version, as every library law does, counts by its name and version instead:
+// by its source, an edit that changed no number (the speed build's to the diffuse layer's charge law)
+// made every state saved before it foreign. Its values are what the version answers for:
+// test2/law-versions.test.js fingerprints each library law on a fixed probe set and fails where they
+// moved and the version didn't. A law without one, a user's, counts by its source as before.)
+const lawTag = (v) => v !== null && typeof v === 'object' && typeof v.value === 'function' && typeof v.name === 'string' && v.version !== undefined ? `law ${v.name}@${v.version}` : null;
+const plain = (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : typeof v === 'function' ? `function ${v.toString()}` : (lawTag(v) ?? v));
 function hash(text) {
   let h = 0x811c9dc5;
   for (let k = 0; k < text.length; k++) h = Math.imul(h ^ text.charCodeAt(k), 0x01000193) >>> 0;
@@ -137,6 +143,9 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
     // kind's variant compile from them, carry.js)
     definition: def, options: Object.freeze({ records: rewrite, checkGauge, ties }),
     native: !rewrite && checkGauge, ties, sharedTies: shared, keptTies: kept, spec, records: recs, layout: L, facts, terminals, x: grid.x, T: spec.T, RT: spec.RT, VT: spec.VT,
+    // (the definition's own warnings, a state's aside: definition.js mu0Warnings; the facade puts
+    // them on every result)
+    warnings: Object.freeze(spec.warnings ?? []),
     // (each diffuse layer's isotherm, its condition checked at every state: conditions.js)
     layers: recs.flatMap((rec) => rec.layers ?? []),
     // a message's internal keys in this definition's names (names.js; every verb's reason and

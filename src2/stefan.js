@@ -172,7 +172,7 @@ function velocities(p, X, W) {
 }
 
 export const maxwellStefan = Object.freeze({
-  name: 'maxwell-stefan', arity: -1, scratch: 0,
+  name: 'maxwell-stefan', version: 1, arity: -1, scratch: 0,
   value(p, x, slope) {
     const n = x.length, W = scratch(p[1], n + 1);
     for (let k = 0; k < n; k++) dual.seed(W.seeds[k], x[k], k);
@@ -213,7 +213,7 @@ function carried(p, X, out, W) {
 }
 
 export const volumeFlux = Object.freeze({
-  name: 'volume-flux', arity: -1, scratch: 0,
+  name: 'volume-flux', version: 1, arity: -1, scratch: 0,
   value(p, x, slope) {
     const n = x.length, W = scratch(p[1], n + 1);
     for (let k = 0; k < n; k++) dual.seed(W.seeds[k], x[k], k);
