@@ -966,9 +966,18 @@ one when this list is worth it.
   one `warnings` channel, `{ code, message, where }`, on every verb; solution() reads c, V, Vstd,
   each terminal's supply by species and bulk and face reaction rates; advance's `record` lands a
   trace inside one call (the Fe CV every millivolt in 1,708 steps, not 40,598). Still to come for
-  the facade (api-draft §6): light as a control; fixed participants;
+  the facade (api-draft §6): light as a control; fixed participants (since built, below);
   `budgetMs` and `until`; the extension API's handles and compile-time probes, and a mirror probe;
   the bath's 1.x guards; a port's reaction rates as a readout.
+- **Fixed participants in src2 (1 Dec, Stage 4's B2), done:** 1.x's `fixed: { name: μ }` (a solid, the
+  solvent, a gas at a set pressure, ATP) in bulk mass action, at a conductor's face, at a port and in
+  a zero charge's reference couple (`vs: { equation, fixed, at }`, Ag|AgCl): activity 1 in the
+  prefactor, its share of the affinity the constant −Σν·μ/RT, booked by the second law's ledger as
+  the reservoir's work (test2/fixed-participants.test.js, against closed forms and, where 1.x builds
+  the device, 1.x to 3e-15). Not yet: a non-conductor's face (B3's), MHC (B5a's). Found on the way:
+  1.x's fuzzer cell of G³⁺/AG⁴⁺/N (test/steady.test.js, 'the equilibria of reactions take the same
+  rows') doesn't solve in src2, with its solids or without them (Newton stalls; the cold start
+  doesn't project): a steady case to chase, not a fixed participant's.
 - **Carry, regrid and edit in src2 (30 Nov), done:** src2/carry.js, set() as three verbs. A drive's
   kind (V, I, V behind R) is a control of the call, compiled once per variant and carried with the
   state, and a terminal the call doesn't name keeps the state's drive in every verb (a V state
