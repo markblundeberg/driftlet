@@ -914,27 +914,62 @@ one when this list is worth it.
   would lift it. Default steps run.
 - **src2: where 2.0 is slower than 1.x** (a list, begun from Stage 4's D2, 1 Dec 2026; times on one
   busy machine, so the counts are the measure).
-  - **The HBT's cold solve** (test2/hbt.test.js, grading 0, V_BE 1.1 V, V_CE 2 V): 132 ramp stages
-    and 15 on island rows, ~6–11 s, where 1.x's takes ~0.2 s (1.x's page test, 42 solves, 8.4 s;
-    2.0's same 42 cold, 183 s; the test solves each grading cold once and chains V_BE). What the ramp
-    fights: every ramp step of 1/32 of the drive fails, every 1/64 converges in 7 iterations, and the
-    step doubles after each success, so it alternates. A failing step's warm Newton moves the
-    collector's minority hole level by −94 thermal units in its first correction against the
-    contact's 2.4, maxStep damps the whole step to λ ≈ 0.1 for it, and the next corrections grow
-    ~5000× an iteration (−4.4e5, −5.4e6) while the hole balance at the subcollector's last node stays
-    at −4.32e-16 mol/(m²·s), 1e11 of its floor, θ → 1, until it stalls at iteration 17–25. Holding
-    the step after a failure (doubling only after a success that didn't follow one) takes it to 101
-    stages, not taken: every ramp in the suite would move for a third of one device's time. Open: why
-    the first correction of a minority level is 40 times the contact's step (the block solve's
-    accuracy in a level whose density is ~1e-23 mol/m³ beside the majority's is a guess, not
-    checked; 1.x damps its whole update by maxStep over the largest too, src/newton.js 5, so that
-    alone isn't the difference).
+  - **The HBT's cold solve** (test2/hbt.test.js, grading 0, V_BE 1.1 V, V_CE 2 V): was 132 ramp
+    stages, ~6–11 s, against 1.x's ~0.2 s. Found and fixed (loose-ends 3, item 5): each ramp step's
+    Newton started from the last accepted point, the collector contact's held levels jumping by the
+    step while the interior's didn't, and Newton's first correction of that exponential residual is
+    e^Δ − 1, not Δ: the subcollector's electrons −10.219 RT for a true −2.418 at a 1/32 step (e^2.418
+    − 1 = 10.219, to every printed digit; 2.349 at 1/64, 0.830 at 1/128), and the minority holes −92
+    where they move by +2.42 (−3.1 at 1/64, +0.14 at 1/128); maxStep damped the whole step to 0.106 and
+    the holes' corrections grew tenfold an iteration. Now from the line through the last two accepted
+    points (and from the last point where that fails): 10 stages (3 failed), ~0.8 s, every grading;
+    the final states within 5e-15 RT of the old route's. (Not the block solve's accuracy in a level at
+    1e-23 mol/m³, which was the guess.)
   - **Many port terminals under the promise.** The myelinated axon (test2/saltatory.test.js: 24 port
     terminals, the nodes', the myelin's and the stimulus) at rtol 1e-4 took 1,109 steps to 0.42 ms
     under the default promise, its largest 0.53 µs, where `promise: false` takes 210 steps to 30 ms;
     the test runs promise: false. Which terminal's current sets the steps isn't measured.
   - The saltatory test itself: 25 s on its 20 µm grid against 1.x's 11 s (D2's report; promise: false
     both times).
+- **src2 advance: a relaxation's current checked per unit step costs rtol^(−3/4)** (loose-ends 3,
+  items 2 and 3; for the κ-by-carried-error work). The charge check (milneEstimate's gap against
+  h·κ·rtol·|I|) is a check of the current: with the gap c·h³·I/τ² it holds a decay's steps to z = h/τ ≈
+  √(κ·rtol), κ = √rtol under 'global', so z ≈ rtol^(3/4). An ε = 0 capacitive Pt face after a 10 mV jump
+  (test2/surface-fixtures tethered(0.1) with C 1e-3, its surface removed; τ ≈ 2.4e-10 s), to 5τ: 704,
+  3,726, 21,338, 121,528 accepted steps at rtol 1e-3 … 1e-6 (×5.3–5.7 a decade), at error 0.5625, the
+  controller's no-change point; global 1e-5 lands 0.009 of its rtol·|I| off (over-kept ~100×), 'local'
+  at 1e-6 3.0 of it. The 33 e-folds to currentAtol at 1e-6 need ~8e5 steps: the "stall" at ~R_s·C/10
+  with 4000 attempts is that. 1.x's adsorbing port, BV driven cathodic (Stage 4 B5a's vs1x.mjs `cath`):
+  398, 2,211, 12,397, 69,482 steps to 1e-4 s at rtol 1e-3 … 1e-6, so ~4e5 at 1e-7, past maxAttempts;
+  its MHC twin 22 … 3,168, at the same z (1.25e-3 against BV's 1.36e-3 at 1e-4): BV's current falls
+  through 2.9 e-folds in 1e-4 s (τ 3.5e-5 s), MHC's through 0.13 (τ 7.7e-4 s). Nothing ε = 0's, the
+  face's or BV's: any held-voltage relaxation whose current is held to rtol ≤ 1e-6. A decay forgets
+  its errors, so κ on the charge check buys nothing there: the lever is κ per step from the carried
+  error.
+- **src2 steady: a rounding floor at equilibrium and Kirchhoff** (loose-ends 3, item 1). A correction at
+  its rows' rounding floor is now taken on Newton's last iteration, unbounded (steady.js floorStall);
+  never earlier, because Kirchhoff, judged at an equilibrium whose currents are themselves rounding
+  (±1e-18 … 1e-22 A/m²), refuses such a state by chance: its tolerance, kirchhoffTol of the currents
+  plus what the last correction moves the supplies by, misses the face's own noise (the correction is
+  in the surface levels; no supply channel reads them). Two tethered couples at 1e-13 bare, 0 V:
+  refused by Kirchhoff when taken at the floor 180 iterations early, passed at the last. And 1e-14
+  bare at 0.1 V still stalls its ramp (now named by Kirchhoff). The well-conditioned fix is the law's:
+  a lattice's laws written on the bare sites' amount Γθ₀ (read from the levels to full precision, as the
+  readout's bare is) for one couple, not on the couples' amounts alone, whose sum near Γ is where the
+  common mode's digits go (u/b: 0.05 RT at 2e-15).
+- **src2 start: 1.x's fuzzer cell without its slow couple** (loose-ends 3, item 4). The cell solves now
+  (start.js 3a, steady.js neutralStart, the solve's budget ladder), but with its solids and without AG⁴⁺
+  + 3e⁻ = A⁺ Newton still stalls at AG⁴⁺'s level (θ 1, iteration 41), G's inventory (151 mol/m³ of G³⁺
+  seeded, all of it N at equilibrium) conserved and redistributed through two fast couples while φ̂
+  moves by ~20 RT; and advance's null start, its rest now solved, doesn't project c0 (G³⁺ 151, AG⁴⁺ 0.35
+  against ~1e-24 and 1e-20 at rest): "Newton exceeded 24 iterations at AG⁴⁺'s level". Not 1.x's test cell.
+- **src2 advance: a gate's window in the step's continuity form** (loose-ends 3, item 7). The reading
+  now joins a current-held gate's plate rows into one cluster (clusters.js joins), so a floating gate
+  over half a strictly neutral region is read; the step's own continuity form and the jump's
+  projection don't (their clusters still opened by the plate), so the step matrix goes singular below
+  the cluster's charging time: the gate held at 1e-3 A/m² refuses at rtol 1e-7, "step size underflows
+  at t=3.9e-10 … singular Schur complement" (as before the reading's change). Its join in the step's
+  form would lift it, with the step's own rule for when continuity replaces Gauss (h·g < 1e-4·a·C).
 - **src2 advance: its cut check at a slow adsorbate.** With an adsorbate's exchange at k = 1e-3
   mol/(m²·s) the consistency harness's advance is refused at its cut check, a gap of 1.38e-23
   against a tolerance of 1.2e-23. The tolerance is scaled by flux, and Newton's rows by amount
