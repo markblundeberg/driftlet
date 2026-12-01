@@ -1429,11 +1429,14 @@ function attemptRun(model, state, drive, options, control, leases) {
     const name = model.terminals[k].name;
     if (!accepted) continue;
     const ledger = { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], resolution: currentResolution };
+    // (a terminal whose voltage is an unknown: its V's carried error, in volts, which needs no reading of
+    // the current: the lattice host held at a current, three terminals on a conductor, has none, and
+    // returned no voltageError where its V's estimate was there and within 3–6% of the truth, the Milne
+    // review's M5)
+    const voltageError = L.terminalSlot[k] >= 0 && { voltageError: carryLost ? NaN : E[L.terminalSlot[k]] * model.VT };
     terminals[name] = reading
-      ? { current: reading.current[k], conduction: reading.conduction[k], displacement: reading.displacement[k], currentError: reading.error[k], currentResolution: reading.resolution[k],
-        // (a terminal whose voltage is an unknown: its V's carried error, in volts)
-        ...(L.terminalSlot[k] >= 0 && { voltageError: carryLost ? NaN : E[L.terminalSlot[k]] * model.VT }), ledger }
-      : { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], currentError: NaN, currentResolution, ledger };
+      ? { current: reading.current[k], conduction: reading.conduction[k], displacement: reading.displacement[k], currentError: reading.error[k], currentResolution: reading.resolution[k], ...voltageError, ledger }
+      : { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], currentError: NaN, currentResolution, ...voltageError, ledger };
   }
   // the promise (the head): each current's estimate against 3·(rtol·|I| + currentAtol + its resolution),
   // at the end and at each landing of a trace (the worst of them, its time said)
