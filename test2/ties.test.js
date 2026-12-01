@@ -29,9 +29,11 @@ test('shared ties: the diode\'s three ties become shared unknowns, the same stat
   for (let g = 0; g < pa.phi.length; g++) near(pb.phi[g], pa.phi[g], 1e-10, `φ at node ${g}`);
 });
 
-test('the flux and D read back from either side as exactly as the multiplier held them', () => {
-  for (const Va of [0.3, -1]) {
-    const [a, b] = both(fx.diode({ Va }));
+test('the flux and D read back from either side as exactly as the multiplier held them, planar and through a cylinder', () => {
+  // (through a cylinder each channel acts on its own cross-section: the readback is each side's rate
+  // times it, a total, as the multiplier is)
+  for (const [Va, geometry] of [[0.3], [-1], [0.3, { type: 'cylindrical', r0: 1e-6 }], [-1, { type: 'spherical', r0: 2e-6 }]]) {
+    const [a, b] = both({ ...fx.diode({ Va }), ...(geometry && { geometry }) });
     const ws = evaluate(b.m, b.s.u, b.s.uLo, Float64Array.from(b.s.driveSample), workspace(b.m));
     for (const t of tieReadback(b.m, ws)) {
       const k = a.m.layout.slotOf.get(t.kind === 'phi' ? 'face@0:D' : `face@0:N:${t.species}`);

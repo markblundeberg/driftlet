@@ -4,7 +4,7 @@
   "margin": 0.02,
   "results": {
     "resistor: solve cold": {
-      "ms": 1.85,
+      "ms": 2.57,
       "factorizations": 1,
       "solves": 1,
       "refinementSteps": 0,
@@ -13,7 +13,7 @@
       "iterations": 0
     },
     "resistor: solve warm, a step of the drive": {
-      "ms": 2.58,
+      "ms": 7.98,
       "factorizations": 6,
       "solves": 10,
       "refinementSteps": 0,
@@ -22,7 +22,7 @@
       "iterations": 5
     },
     "resistor: advance adaptive": {
-      "ms": 21.03,
+      "ms": 37.19,
       "factorizations": 30,
       "solves": 76,
       "refinementSteps": 3,
@@ -33,7 +33,7 @@
       "rejected": 0
     },
     "resistor: advance fixed, 20 steps": {
-      "ms": 8.84,
+      "ms": 15.36,
       "factorizations": 25,
       "solves": 56,
       "refinementSteps": 4,
@@ -44,7 +44,7 @@
       "rejected": 0
     },
     "resistor: impedance, 1 … 1e9 rad/s": {
-      "ms": 12.36,
+      "ms": 13.22,
       "factorizations": 10,
       "solves": 10,
       "refinementSteps": 9,
@@ -52,7 +52,7 @@
       "work": 4340
     },
     "resistor: stability": {
-      "ms": 33.07,
+      "ms": 46.14,
       "factorizations": 10,
       "solves": 134,
       "refinementSteps": 19,
@@ -64,7 +64,7 @@
       "dissipation": 7235
     },
     "diode 0.3 V: solve cold": {
-      "ms": 40.72,
+      "ms": 53.33,
       "factorizations": 71,
       "solves": 299,
       "refinementSteps": 206,
@@ -74,7 +74,7 @@
       "ramp": 4
     },
     "diode 0.3 V: solve warm, a step of the drive": {
-      "ms": 1.58,
+      "ms": 1.73,
       "factorizations": 6,
       "solves": 10,
       "refinementSteps": 0,
@@ -83,18 +83,18 @@
       "iterations": 5
     },
     "diode 0.3 V: advance adaptive": {
-      "ms": 1330.07,
-      "factorizations": 3311,
-      "solves": 6613,
-      "refinementSteps": 11,
-      "applies": 4559,
-      "work": 9572101,
-      "iterations": 3308,
-      "accepted": 1509,
+      "ms": 1615.88,
+      "factorizations": 3510,
+      "solves": 7011,
+      "refinementSteps": 14,
+      "applies": 4856,
+      "work": 10147410,
+      "iterations": 3507,
+      "accepted": 1607,
       "rejected": 0
     },
     "diode 0.3 V: advance fixed, 20 steps": {
-      "ms": 20.96,
+      "ms": 38.39,
       "factorizations": 53,
       "solves": 98,
       "refinementSteps": 10,
@@ -105,7 +105,7 @@
       "rejected": 0
     },
     "diode 0.3 V: impedance, 1 … 1e9 rad/s": {
-      "ms": 5.78,
+      "ms": 8.7,
       "factorizations": 10,
       "solves": 10,
       "refinementSteps": 10,
@@ -113,7 +113,7 @@
       "work": 28990
     },
     "diode 0.3 V: stability": {
-      "ms": 27.7,
+      "ms": 42.56,
       "factorizations": 7,
       "solves": 110,
       "refinementSteps": 41,
@@ -125,7 +125,7 @@
       "dissipation": 41184
     },
     "diode −1 V: solve cold": {
-      "ms": 9.08,
+      "ms": 11.51,
       "factorizations": 34,
       "solves": 83,
       "refinementSteps": 4,
@@ -134,7 +134,7 @@
       "iterations": 33
     },
     "diode −1 V: solve warm, a step of the drive": {
-      "ms": 26.93,
+      "ms": 30.97,
       "factorizations": 54,
       "solves": 218,
       "refinementSteps": 230,
@@ -143,18 +143,18 @@
       "iterations": 35
     },
     "diode −1 V: advance adaptive": {
-      "ms": 1237.25,
-      "factorizations": 3163,
-      "solves": 6317,
-      "refinementSteps": 61,
-      "applies": 4468,
-      "work": 9144233,
-      "iterations": 3160,
-      "accepted": 1462,
+      "ms": 1501.51,
+      "factorizations": 3350,
+      "solves": 6691,
+      "refinementSteps": 69,
+      "applies": 4761,
+      "work": 9684850,
+      "iterations": 3347,
+      "accepted": 1557,
       "rejected": 0
     },
     "diode −1 V: advance fixed, 20 steps": {
-      "ms": 17.41,
+      "ms": 21.1,
       "factorizations": 45,
       "solves": 85,
       "refinementSteps": 14,
@@ -165,7 +165,7 @@
       "rejected": 0
     },
     "diode −1 V: impedance, 1 … 1e9 rad/s": {
-      "ms": 13.42,
+      "ms": 6.42,
       "factorizations": 10,
       "solves": 10,
       "refinementSteps": 10,
@@ -173,7 +173,7 @@
       "work": 28990
     },
     "diode −1 V: stability": {
-      "ms": 39.78,
+      "ms": 68.51,
       "factorizations": 10,
       "solves": 134,
       "refinementSteps": 55,
@@ -185,7 +185,7 @@
       "dissipation": 20592
     },
     "open base 0.2 V: solve cold": {
-      "ms": 131.32,
+      "ms": 192.28,
       "factorizations": 213,
       "solves": 732,
       "refinementSteps": 169,
@@ -195,7 +195,7 @@
       "ramp": 6
     },
     "open base 0.2 V: solve warm, a step of the drive": {
-      "ms": 165.31,
+      "ms": 242.11,
       "factorizations": 178,
       "solves": 872,
       "refinementSteps": 515,
@@ -205,18 +205,18 @@
       "ramp": 7
     },
     "open base 0.2 V: advance adaptive": {
-      "ms": 1653.16,
-      "factorizations": 2750,
-      "solves": 5496,
-      "refinementSteps": 70,
-      "applies": 4021,
-      "work": 11959750,
-      "iterations": 2747,
-      "accepted": 1309,
+      "ms": 1713.94,
+      "factorizations": 2864,
+      "solves": 5723,
+      "refinementSteps": 73,
+      "applies": 4195,
+      "work": 12455536,
+      "iterations": 2861,
+      "accepted": 1366,
       "rejected": 1
     },
     "open base 0.2 V: advance fixed, 20 steps": {
-      "ms": 23.78,
+      "ms": 39.49,
       "factorizations": 36,
       "solves": 72,
       "refinementSteps": 14,
@@ -227,7 +227,7 @@
       "rejected": 0
     },
     "open base 0.2 V: impedance, 1 … 1e9 rad/s": {
-      "ms": 17.66,
+      "ms": 19.22,
       "factorizations": 10,
       "solves": 10,
       "refinementSteps": 11,
@@ -235,7 +235,7 @@
       "work": 43760
     },
     "open base 0.2 V: stability": {
-      "ms": 26.62,
+      "ms": 43.16,
       "factorizations": 7,
       "solves": 64,
       "refinementSteps": 71,
@@ -247,7 +247,7 @@
       "dissipation": 30960
     },
     "MOS 0.8 V: solve cold": {
-      "ms": 2.55,
+      "ms": 4.31,
       "factorizations": 12,
       "solves": 24,
       "refinementSteps": 1,
@@ -257,7 +257,7 @@
       "refinement": 0
     },
     "MOS 0.8 V: solve warm, a step of the drive": {
-      "ms": 0.86,
+      "ms": 1,
       "factorizations": 5,
       "solves": 7,
       "refinementSteps": 3,
@@ -267,18 +267,18 @@
       "refinement": 0
     },
     "MOS 0.8 V: advance adaptive": {
-      "ms": 727.56,
-      "factorizations": 3517,
-      "solves": 7006,
-      "refinementSteps": 35,
-      "applies": 4920,
-      "work": 5155922,
-      "iterations": 3514,
-      "accepted": 1613,
+      "ms": 742.21,
+      "factorizations": 3540,
+      "solves": 7051,
+      "refinementSteps": 27,
+      "applies": 4945,
+      "work": 5189640,
+      "iterations": 3537,
+      "accepted": 1624,
       "rejected": 8
     },
     "MOS 0.8 V: advance fixed, 20 steps": {
-      "ms": 10.32,
+      "ms": 11.08,
       "factorizations": 41,
       "solves": 77,
       "refinementSteps": 27,
@@ -289,7 +289,7 @@
       "rejected": 0
     },
     "MOS 0.8 V: impedance, 1 … 1e9 rad/s": {
-      "ms": 3.19,
+      "ms": 3.27,
       "factorizations": 10,
       "solves": 10,
       "refinementSteps": 13,
@@ -297,7 +297,7 @@
       "work": 14930
     },
     "MOS 0.8 V: stability": {
-      "ms": 7.99,
+      "ms": 11.15,
       "factorizations": 7,
       "solves": 64,
       "refinementSteps": 90,
@@ -308,7 +308,7 @@
       "inertia": 7040
     },
     "salt cell 0.1 V: solve cold": {
-      "ms": 3.35,
+      "ms": 2.83,
       "factorizations": 5,
       "solves": 8,
       "refinementSteps": 0,
@@ -317,7 +317,7 @@
       "iterations": 4
     },
     "salt cell 0.1 V: solve warm, a step of the drive": {
-      "ms": 2.28,
+      "ms": 3.53,
       "factorizations": 4,
       "solves": 6,
       "refinementSteps": 0,
@@ -326,18 +326,18 @@
       "iterations": 3
     },
     "salt cell 0.1 V: advance adaptive": {
-      "ms": 42.36,
-      "factorizations": 261,
-      "solves": 507,
-      "refinementSteps": 3,
-      "applies": 282,
-      "work": 387585,
-      "iterations": 258,
+      "ms": 57.19,
+      "factorizations": 262,
+      "solves": 509,
+      "refinementSteps": 0,
+      "applies": 279,
+      "work": 389070,
+      "iterations": 259,
       "accepted": 87,
       "rejected": 1
     },
     "salt cell 0.1 V: advance fixed, 20 steps": {
-      "ms": 13.34,
+      "ms": 16.34,
       "factorizations": 67,
       "solves": 114,
       "refinementSteps": 4,
@@ -348,7 +348,7 @@
       "rejected": 0
     },
     "salt cell 0.1 V: impedance, 1 … 1e9 rad/s": {
-      "ms": 3.79,
+      "ms": 4.57,
       "factorizations": 10,
       "solves": 10,
       "refinementSteps": 10,
@@ -356,7 +356,7 @@
       "work": 15490
     },
     "salt cell 0.1 V: stability": {
-      "ms": 13.54,
+      "ms": 22.87,
       "factorizations": 10,
       "solves": 134,
       "refinementSteps": 87,
@@ -367,7 +367,7 @@
       "inertia": 7040
     },
     "isomer film 0.1 V: solve cold": {
-      "ms": 2.04,
+      "ms": 3.47,
       "factorizations": 7,
       "solves": 13,
       "refinementSteps": 0,
@@ -376,7 +376,7 @@
       "iterations": 6
     },
     "isomer film 0.1 V: solve warm, a step of the drive": {
-      "ms": 0.96,
+      "ms": 1.44,
       "factorizations": 2,
       "solves": 2,
       "refinementSteps": 0,
@@ -385,7 +385,7 @@
       "iterations": 1
     },
     "isomer film 0.1 V: advance adaptive": {
-      "ms": 12.42,
+      "ms": 21.44,
       "factorizations": 36,
       "solves": 88,
       "refinementSteps": 0,
@@ -396,7 +396,7 @@
       "rejected": 0
     },
     "isomer film 0.1 V: advance fixed, 20 steps": {
-      "ms": 6.86,
+      "ms": 12.31,
       "factorizations": 25,
       "solves": 50,
       "refinementSteps": 0,
@@ -407,7 +407,7 @@
       "rejected": 0
     },
     "isomer film 0.1 V: impedance, 1 … 1e9 rad/s": {
-      "ms": 3.25,
+      "ms": 3.16,
       "factorizations": 10,
       "solves": 10,
       "refinementSteps": 0,
@@ -415,7 +415,7 @@
       "work": 14740
     },
     "isomer film 0.1 V: stability": {
-      "ms": 15.43,
+      "ms": 14.55,
       "factorizations": 8,
       "solves": 124,
       "refinementSteps": 94,
@@ -426,7 +426,7 @@
       "inertia": 6816
     },
     "charged well B = 12, 0.2 V: solve cold": {
-      "ms": 5.92,
+      "ms": 6.09,
       "factorizations": 11,
       "solves": 22,
       "refinementSteps": 0,
@@ -435,7 +435,7 @@
       "iterations": 10
     },
     "charged well B = 12, 0.2 V: solve warm, a step of the drive": {
-      "ms": 2.32,
+      "ms": 2.55,
       "factorizations": 6,
       "solves": 10,
       "refinementSteps": 0,
@@ -444,18 +444,18 @@
       "iterations": 5
     },
     "charged well B = 12, 0.2 V: advance adaptive": {
-      "ms": 695.94,
-      "factorizations": 1116,
-      "solves": 2223,
+      "ms": 745.21,
+      "factorizations": 1147,
+      "solves": 2285,
       "refinementSteps": 8,
-      "applies": 1643,
-      "work": 2403864,
-      "iterations": 1113,
-      "accepted": 536,
+      "applies": 1691,
+      "work": 2470638,
+      "iterations": 1144,
+      "accepted": 552,
       "rejected": 2
     },
     "charged well B = 12, 0.2 V: advance fixed, 20 steps": {
-      "ms": 35.32,
+      "ms": 43.79,
       "factorizations": 79,
       "solves": 144,
       "refinementSteps": 8,
@@ -466,7 +466,7 @@
       "rejected": 0
     },
     "charged well B = 12, 0.2 V: impedance, 1 … 1e9 rad/s": {
-      "ms": 13.56,
+      "ms": 10.65,
       "factorizations": 10,
       "solves": 10,
       "refinementSteps": 10,
@@ -474,7 +474,7 @@
       "work": 21620
     },
     "charged well B = 12, 0.2 V: stability": {
-      "ms": 39.4,
+      "ms": 46.45,
       "factorizations": 10,
       "solves": 134,
       "refinementSteps": 117,
@@ -486,7 +486,7 @@
       "dissipation": 21837
     },
     "Fe³⁺/Fe²⁺ cell at I = 0: solve cold": {
-      "ms": 29.28,
+      "ms": 38.55,
       "factorizations": 39,
       "solves": 83,
       "refinementSteps": 10,
@@ -496,7 +496,7 @@
       "refinement": 0
     },
     "Fe³⁺/Fe²⁺ cell at I = 0: solve warm, a step of the drive": {
-      "ms": 6.97,
+      "ms": 11.35,
       "factorizations": 10,
       "solves": 18,
       "refinementSteps": 1,
@@ -505,7 +505,7 @@
       "iterations": 9
     },
     "Fe³⁺/Fe²⁺ cell at I = 0: advance adaptive": {
-      "ms": 101.32,
+      "ms": 146.46,
       "factorizations": 79,
       "solves": 152,
       "refinementSteps": 3,
@@ -516,7 +516,7 @@
       "rejected": 0
     },
     "Fe³⁺/Fe²⁺ cell at I = 0: advance fixed, 20 steps": {
-      "ms": 51.14,
+      "ms": 65,
       "factorizations": 62,
       "solves": 104,
       "refinementSteps": 1,
@@ -527,7 +527,7 @@
       "rejected": 0
     },
     "Fe³⁺/Fe²⁺ cell at I = 0: impedance, 1 … 1e9 rad/s": {
-      "ms": 31.99,
+      "ms": 53.14,
       "factorizations": 23,
       "solves": 10,
       "refinementSteps": 16,
@@ -535,7 +535,7 @@
       "work": 324964
     },
     "Fe³⁺/Fe²⁺ cell at I = 0: stability": {
-      "ms": 62.47,
+      "ms": 116.55,
       "factorizations": 10,
       "solves": 134,
       "refinementSteps": 162,
@@ -547,7 +547,7 @@
       "dissipation": 23646
     },
     "diode held at its 0.3 V current: solve cold": {
-      "ms": 6.88,
+      "ms": 10.76,
       "factorizations": 16,
       "solves": 43,
       "refinementSteps": 3,
@@ -556,7 +556,7 @@
       "iterations": 15
     },
     "diode held at its 0.3 V current: solve warm, a step of the drive": {
-      "ms": 3.96,
+      "ms": 6.41,
       "factorizations": 4,
       "solves": 6,
       "refinementSteps": 1,
@@ -565,7 +565,7 @@
       "iterations": 3
     },
     "diode held at its 0.3 V current: advance adaptive": {
-      "ms": 37.89,
+      "ms": 45.01,
       "factorizations": 65,
       "solves": 130,
       "refinementSteps": 8,
@@ -576,7 +576,7 @@
       "rejected": 0
     },
     "diode held at its 0.3 V current: advance fixed, 20 steps": {
-      "ms": 24.3,
+      "ms": 33.61,
       "factorizations": 65,
       "solves": 109,
       "refinementSteps": 8,
@@ -587,7 +587,7 @@
       "rejected": 0
     },
     "diode held at its 0.3 V current: impedance, 1 … 1e9 rad/s": {
-      "ms": 12.36,
+      "ms": 14.61,
       "factorizations": 10,
       "solves": 10,
       "refinementSteps": 27,
@@ -595,7 +595,7 @@
       "work": 29060
     },
     "diode held at its 0.3 V current: stability": {
-      "ms": 22.84,
+      "ms": 28.81,
       "factorizations": 7,
       "solves": 110,
       "refinementSteps": 153,
@@ -607,7 +607,7 @@
       "dissipation": 20649
     },
     "diode held at its −1 V current: solve cold": {
-      "ms": 32.5,
+      "ms": 44.36,
       "factorizations": 68,
       "solves": 242,
       "refinementSteps": 11,
@@ -617,7 +617,7 @@
       "ramp": 4
     },
     "diode held at its −1 V current: solve warm, a step of the drive": {
-      "ms": 4.22,
+      "ms": 5.35,
       "factorizations": 7,
       "solves": 13,
       "refinementSteps": 2,
@@ -626,7 +626,7 @@
       "iterations": 6
     },
     "diode held at its −1 V current: advance adaptive": {
-      "ms": 68.41,
+      "ms": 73.36,
       "factorizations": 88,
       "solves": 217,
       "refinementSteps": 12,
@@ -637,7 +637,7 @@
       "rejected": 0
     },
     "diode held at its −1 V current: advance fixed, 20 steps": {
-      "ms": 30.26,
+      "ms": 31.73,
       "factorizations": 85,
       "solves": 149,
       "refinementSteps": 10,
@@ -648,7 +648,7 @@
       "rejected": 0
     },
     "diode held at its −1 V current: impedance, 1 … 1e9 rad/s": {
-      "ms": 9.51,
+      "ms": 9.36,
       "factorizations": 10,
       "solves": 10,
       "refinementSteps": 52,
@@ -656,7 +656,7 @@
       "work": 29060
     },
     "diode held at its −1 V current: stability": {
-      "ms": 95.66,
+      "ms": 113.55,
       "refused": "a cluster could not be split before a faster mode. Try fewer modes or a shift near the cluster. Not decided: the mode co",
       "factorizations": 241,
       "solves": 134,
@@ -669,7 +669,7 @@
       "dissipation": 20649
     },
     "diode 0.3 V behind 1e-3 Ω·m²: solve cold": {
-      "ms": 34.11,
+      "ms": 43.46,
       "factorizations": 64,
       "solves": 224,
       "refinementSteps": 137,
@@ -679,7 +679,7 @@
       "ramp": 4
     },
     "diode 0.3 V behind 1e-3 Ω·m²: solve warm, a step of the drive": {
-      "ms": 2.05,
+      "ms": 2.21,
       "factorizations": 4,
       "solves": 6,
       "refinementSteps": 1,
@@ -688,18 +688,18 @@
       "iterations": 3
     },
     "diode 0.3 V behind 1e-3 Ω·m²: advance adaptive": {
-      "ms": 81.87,
+      "ms": 97.33,
       "factorizations": 184,
       "solves": 353,
-      "refinementSteps": 13,
-      "applies": 257,
+      "refinementSteps": 14,
+      "applies": 258,
       "work": 533535,
       "iterations": 179,
       "accepted": 75,
       "rejected": 0
     },
     "diode 0.3 V behind 1e-3 Ω·m²: advance fixed, 20 steps": {
-      "ms": 25.96,
+      "ms": 34.26,
       "factorizations": 86,
       "solves": 149,
       "refinementSteps": 19,
@@ -710,7 +710,7 @@
       "rejected": 0
     },
     "diode 0.3 V behind 1e-3 Ω·m²: impedance, 1 … 1e9 rad/s": {
-      "ms": 5.72,
+      "ms": 11.97,
       "factorizations": 10,
       "solves": 10,
       "refinementSteps": 11,
@@ -718,7 +718,7 @@
       "work": 29060
     },
     "diode 0.3 V behind 1e-3 Ω·m²: stability": {
-      "ms": 21.26,
+      "ms": 29.76,
       "factorizations": 7,
       "solves": 110,
       "refinementSteps": 117,
@@ -730,7 +730,7 @@
       "dissipation": 20649
     },
     "branch: diode 0 → 0.5 V": {
-      "ms": 79.29,
+      "ms": 104.48,
       "factorizations": 145,
       "solves": 193,
       "refinementSteps": 25,
@@ -742,7 +742,7 @@
       "certifications": 25
     },
     "branch: salt cell 0 → 0.3 V": {
-      "ms": 34.13,
+      "ms": 39.43,
       "factorizations": 121,
       "solves": 145,
       "refinementSteps": 46,
@@ -754,7 +754,7 @@
       "certifications": 25
     },
     "branch: diode in its current, rest → its −1 V current": {
-      "ms": 221.42,
+      "ms": 317.05,
       "factorizations": 306,
       "solves": 454,
       "refinementSteps": 541,
@@ -766,7 +766,7 @@
       "certifications": 44
     },
     "branch: diode 0 → 0.4 V, marked": {
-      "ms": 578.3,
+      "ms": 766.1,
       "factorizations": 321,
       "solves": 2999,
       "refinementSteps": 1028,
@@ -778,7 +778,7 @@
       "certifications": 25
     },
     "ε = 0 salt cell, analytic layers, 0.1 V: stability": {
-      "ms": 14.28,
+      "ms": 15.6,
       "factorizations": 12,
       "solves": 150,
       "refinementSteps": 48,
@@ -789,7 +789,7 @@
       "inertia": 11936
     },
     "isomer film 0.1 V: stability, contour": {
-      "ms": 33.33,
+      "ms": 66.7,
       "factorizations": 8,
       "solves": 124,
       "refinementSteps": 94,

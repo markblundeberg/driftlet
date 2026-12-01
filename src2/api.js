@@ -15,7 +15,7 @@
 //                                                                  state 'stepped', done, trace with record
 //   impedance({ from, terminal = 'right', f | omega | rates, numerics? })   f, omega, Z, Y, points
 //   stability({ from, modes?, shifts?, contour?, numerics? })       verdict, modes [{ re, im, error }], window
-//   branch({ from, terminal = 'right', to, numerics? })             points (each with its state), events, end,
+//   branch({ from, terminal = 'right', to, budgetMs?, numerics? })  points (each with its state), events, end, done,
 //                                                                  state (its last point's, so from: br is where it ended)
 //   regrid(grid) → Device (same physics); edit(patch) → Device ('/'-paths by name, D8);
 //   carry(state) → a result whose state is the state on this device (D9), from the device this one
@@ -41,6 +41,7 @@
 // past an electrode's limiting current: its exhausted species, the limit, V's rate), 'advance.unstable-rest'
 // (a call ending at a steady state a growing mode leaves, stepped over: its growth rate and period), 'branch.unlocated',
 // 'advance.budget' (a call budgetMs stopped short of to: the time reached, and a promise over 3× there),
+// 'branch.budget' (a branch budgetMs stopped short of to: the V reached, and how to continue),
 // 'branch.mismatch', 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
 // covering under half its region, on every result of the device: a profile is in device x), 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
@@ -56,16 +57,23 @@
 // spent, not refused"); the next frame is advance({ from: r, to, budgetMs }), and a chain of them steps
 // as the straight call does. solve's first Newton round is whole; a budget spent after it returns ok:
 // false, done: false, its reason "budget spent, not refused" and no state (a solve's work before it
-// converges is no state). A result's done is true for every ok result a budget didn't stop.
+// converges is no state). branch stops between steps, at a point a continuation can start from (its
+// stability mark decided, certified at fixed drive): ok: true, done: false, its points so far, the
+// warning 'branch.budget'; its last point's state carries the trace's own (tangent, step, the start's
+// drive), so branch({ from: br, terminal, to, budgetMs }) along the same terminal to the same to
+// continues it, and a chain retraces the straight call's points. A result's done is true for every ok
+// result a budget didn't stop.
 // record: { every | times, probes? }: probes ({ x, species, quantity: 'c' | 'mu' | 'V', region? },
 // { x, quantity: 'phi' }, { interface: 'A|B', flux | gate }: probes.js) read at each time landed on,
 // trace.probes[j][k], through the same readout as the result's, each checked by name before a step.
 // A wrong call (an unknown option, the wrong type, from undefined, a foreign state, a 1.x spelling)
 // throws a CallError naming the fix; a call that runs and can't answer returns ok: false with its
-// reason. A result's readouts are lazy (one solution() on first read): x, phi, mu, c, V, Vstd, time,
-// terminals[name] = { V, current, charge, supply }, interfaces['A|B'] = { flux: { species },
-// displacement, gates, planes, adsorbates, rates }, ports[name], bulkReactions, amounts, and the
-// indicators (electrodes, resolution, layers, neutralBulk, gridLayers). On a failed result each
+// reason. A result's readouts are lazy (one solution() on first read): x, phi, mu, c, V, Vstd, muStd,
+// flux (each species' along x, per segment), time, terminals[name] = { V, current, charge, supply },
+// interfaces['A|B'] = { flux: { species }, displacement, gates, planes, adsorbates, rates, made,
+// oneWay, diffuse, V, dipole } (V and dipole throw why where the face has none: readout.js
+// faceReadouts), ports[name], bulkReactions, amounts, electrolytes, mixtures, and the indicators
+// (electrodes, resolution, layers, neutralBulk, gridLayers). On a failed result each
 // readout it lacks, and its state, throws a ResultError naming the reason when read (D4); those
 // getters are not enumerable, so a failed result logs, spreads and posts. A partial result keeps
 // what it has (advance its trace to where it stopped, stability its verdict 'undecided' and verified
@@ -191,7 +199,7 @@ function checkOptions(verb, opts, known, spec) {
 // numerics: a verb's solver internals, by name (src2's options less what the call sets itself)
 const RESERVED = {
   solve: ['identities', 'traceCuts', 'trace', 'budgetMs'], advance: ['t0', 't1', 'breakpoints', 'record', 'rtol', 'maxStep', 'method', 'step', 'budgetMs'],
-  impedance: ['terminals', 'omegas', 'rates', 'trace'], stability: ['modes', 'shifts', 'contour', 'traceArnoldi'], branch: ['terminal', 'to', 'trace'],
+  impedance: ['terminals', 'omegas', 'rates', 'trace'], stability: ['modes', 'shifts', 'contour', 'traceArnoldi'], branch: ['terminal', 'to', 'trace', 'budgetMs'],
 };
 const SRC2_KEYS = { solve: SOLVE_KEYS, advance: ADVANCE_KEYS, impedance: IMPEDANCE_KEYS, stability: STABILITY_KEYS, branch: BRANCH_KEYS };
 const numericsAllowed = (verb) => [...SRC2_KEYS[verb]].filter((k) => !RESERVED[verb].includes(k));
@@ -295,8 +303,8 @@ const RETIRED_READS = {
   contacts: 'contacts became terminals, into the device: r.terminals.left and r.terminals.right (at the right contact the sign flips from 1.x\'s toward +x)',
   solution: 'solution() is the result itself in 2.0 (r.phi, r.terminals)',
   // (1.x's solution fields 2.0 has under another name or not at all: each read undefined, silently,
-  // until it threw its form, docs/migration.md's readouts table. flux, D and muStd are features still
-  // to come: a readout that lands replaces its getter here, which is configurable for that)
+  // until it threw its form, docs/migration.md's readouts table. D is a feature still to come (2.x):
+  // a readout that lands replaces its getter here, which is configurable for that)
   steady: "r.steady became r.state.status === 'steady' in 2.0 (r.kind names the verb that made the result)",
   iterations: 'r.iterations became r.diagnostics.iterations in 2.0',
   steps: "r.steps became r.diagnostics in 2.0 (advance's accepted and rejected steps: r.diagnostics.accepted, .rejected)",
@@ -310,11 +318,9 @@ const RETIRED_READS = {
   plates: "r.plates became r.terminals[name].charge in 2.0 (the charge a terminal's plate stores, C/m²)",
   charge: "r.charge (1.x: the device's net charge) became r.amounts in 2.0 (each closed stretch's total), the device being neutral as a whole with its plates' charge in r.terminals[name].charge",
   conservation: "r.conservation became r.amounts in 2.0 (each closed stretch's total; 1.x's drift ledger is not kept: compare r.amounts between two results)",
-  flux: "r.flux[name] (1.x: each species' flux along x) is not yet in 2.0 (planned for 2.0.0); a face's is r.interfaces['A|B'].flux[name], a terminal's supply r.terminals[name].supply",
   D: "r.D[name] (1.x: each node's diffusivity) is not in 2.0.0 (2.x); the definition's is dev.definition.materials[material].species[name].D",
-  muStd: "r.muStd[name] is not in 2.0.0 (2.x); r.Vstd[name] is the same level in volts for a charged species, μ° + zFφ over zF",
 };
-const READOUTS = ['x', 'phi', 'mu', 'c', 'V', 'Vstd', 'region', 'terminals', 'interfaces', 'ports', 'bulkReactions', 'amounts', 'electrodes', 'resolution', 'layers', 'neutralBulk', 'gridLayers'];
+const READOUTS = ['x', 'phi', 'mu', 'c', 'V', 'Vstd', 'muStd', 'flux', 'region', 'terminals', 'interfaces', 'ports', 'bulkReactions', 'amounts', 'electrodes', 'resolution', 'layers', 'neutralBulk', 'gridLayers', 'electrolytes', 'mixtures'];
 function failedRead(r, what) { throw new ResultError(`${r.kind} failed, so it has no ${what}: ${r.reason}`); }
 function retiredReads(r) {
   for (const [k, msg] of Object.entries(RETIRED_READS)) if (!(k in r)) Object.defineProperty(r, k, { get() { throw new ResultError(msg); }, enumerable: false, configurable: true });
@@ -332,24 +338,31 @@ function envelope(kind, raw, meta, extra = {}) {
   return r;
 }
 
-// a state's readouts, grouped by name (faces by 'A|B', ports by name)
+// a state's readouts, grouped by name (faces by 'A|B', ports by name). A face's V and dipole, where it
+// has none (null in solution().faceReadouts), throw why on read rather than read null
+const NO_V = (name) => `interfaces['${name}'].V: between two materials, with no gates, the φ step across a face is a Galvani difference (bookkeeping, set by how each material's μ° is anchored), so 2.0 reads no V there; a membrane's (gates, or one material on both sides) is its V. The levels across it are r.mu (or r.V) at its two edge nodes`;
+const NO_DIPOLE = (name) => `interfaces['${name}'].dipole: a metal's face is aligned by its capacitance's zeroCharge (dev.definition.interfaces['${name}'].capacitance.zeroCharge), not a dipole`;
 function readoutsOf(s) {
   const interfaces = {};
-  const face = (name) => (interfaces[name] ??= { flux: {}, displacement: null, gates: {}, planes: {}, adsorbates: {}, rates: [] });
+  for (const fr of s.faceReadouts ?? []) {
+    const g = interfaces[fr.name] = { flux: fr.flux, displacement: fr.displacement, gates: {}, planes: {}, adsorbates: {}, rates: [], made: fr.made, oneWay: fr.oneWay, diffuse: fr.diffuse };
+    for (const [k, v, why] of [['V', fr.V, NO_V], ['dipole', fr.dipole, NO_DIPOLE]]) {
+      if (v !== null) g[k] = v;
+      else Object.defineProperty(g, k, { get() { throw new ResultError(why(fr.name)); }, enumerable: false });
+    }
+  }
   for (const f of s.faces ?? []) {
-    const g = face(f.name);
-    if (f.kind === 'flux') g.flux[f.species] = f.value;
-    else if (f.kind === 'D') g.displacement = f.value;
-    else if (f.kind === 'gate') g.gates[f.gate] = f.value;
+    const g = interfaces[f.name];
+    if (f.kind === 'gate') g.gates[f.gate] = f.value;
     else if (f.kind === 'plane') g.planes[f.plane] = f.value;
     else if (f.kind === 'adsorbate') (g.adsorbates[f.plane] ??= {})[f.species] = { theta: f.theta, mu: f.mu };
   }
-  for (const fr of s.faceReactions ?? []) face(fr.face ?? fr.name).rates.push(fr);
+  for (const fr of s.faceReactions ?? []) interfaces[fr.name].rates.push(fr);
   const ports = Object.fromEntries((s.ports ?? []).map((p) => [p.name, p]));
   return {
-    x: s.x, phi: s.phi, mu: s.mu, c: s.c, V: s.V, Vstd: s.Vstd, region: s.region, terminals: s.terminals, interfaces, ports,
+    x: s.x, phi: s.phi, mu: s.mu, c: s.c, V: s.V, Vstd: s.Vstd, muStd: s.muStd, flux: s.flux, region: s.region, terminals: s.terminals, interfaces, ports,
     bulkReactions: s.bulkReactions, amounts: s.amounts, electrodes: s.electrodes, resolution: s.resolution, layers: s.layers,
-    neutralBulk: s.neutralBulk, gridLayers: s.gridLayers,
+    neutralBulk: s.neutralBulk, gridLayers: s.gridLayers, electrolytes: s.electrolytes, mixtures: s.mixtures,
   };
 }
 function attachReadouts(r, model, state) {
@@ -513,8 +526,9 @@ class CompiledDevice {
   }
 
   branch(opts) {
-    checkOptions('branch', opts, ['from', 'terminal', 'to', 'numerics'], this.#model.spec);
+    checkOptions('branch', opts, ['from', 'terminal', 'to', 'budgetMs', 'numerics'], this.#model.spec);
     need(opts !== undefined, 'branch takes one options object: branch({ from, terminal, to }) from a steady state (from: dev.solve(…))');
+    const budget = budgetOf('branch', opts);
     const from = this.#from(opts, 'branch');
     this.#steady(from, 'branch');
     const terminal = opts.terminal ?? 'right';
@@ -522,11 +536,12 @@ class CompiledDevice {
     need(!this.#dead.includes(terminal), `branch: terminal ${terminal}: ${DEAD}, so a branch along its drive moves nothing: follow a terminal that conducts`);
     need(terminal !== this.#lone, `branch: terminal ${terminal}: ${LONE}; a branch along its drive moves nothing`);
     need(typeof opts.to === 'number' && Number.isFinite(opts.to), `branch: to is where the branch ends, the terminal's drive (V, or A/m² for a held current), got ${opts.to}`);
-    const raw = calling('branch', this.#meta, () => branch2(this.#model, from, { ...numericsOf('branch', opts.numerics), terminal, to: opts.to }));
+    const raw = calling('branch', this.#meta, () => branch2(this.#model, from, { ...numericsOf('branch', opts.numerics), terminal, to: opts.to, ...budget }));
     // (on a refusal, what it traced before it stopped; done, its state is its last point's, so
     // from: br starts where the branch ended: the facade review's F6)
     const points = raw.points ?? [], last = points.at(-1)?.state;
-    return this.#result('branch', raw, { terminal, points, events: raw.events ?? [], end: raw.end ?? null, ...(raw.ok && last && { state: last }) });
+    // (done: false where its budget stopped it short of to: its points so far, warning branch.budget)
+    return this.#result('branch', raw, { terminal, points, events: raw.events ?? [], end: raw.end ?? null, ...(raw.ok && last && { state: last }), ...(raw.ok && { done: !raw.diagnostics?.budget?.stopped }) });
   }
 
   regrid(grid) {

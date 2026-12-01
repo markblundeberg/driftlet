@@ -1091,7 +1091,7 @@ current where steady's ramp stalls, V's rate; the run-away is the model's transi
 that ends at a steady state stability() finds unstable after steps long against an oscillation it
 followed (`advance.unstable-rest`: the mode's growth rate and period, the step that damped it), a call
 `budgetMs` stopped short of its end (`advance.budget`: the time reached, and where it is, a promise over
-3× there that a frame can't rerun), a branch event
+3× there that a frame can't rerun; `branch.budget`: the V reached, and how to continue), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
 impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`). And the definition's
 own, on every result (compile finds them: the model's `warnings`): a profile table covering under half
@@ -1232,7 +1232,15 @@ waveform's span/32 is the first call's, where a frame's own span shrinks toward 
 one-step frames is the straight call's steps to rounding (test2/api-budget.test.js). solve's budget
 lets its first Newton round finish, then stops at any iteration with `ok: false`, `done: false`
 and no state: a ramp's or a homotopy's state is at another drive or of another device. A refinement of
-a converged state (`bounded()`) cut short keeps that state, unbounded and saying why.
+a converged state (`bounded()`) cut short keeps that state, unbounded and saying why. branch's
+budget stops between steps at a point a continuation can start from (its stability mark decided,
+certified at fixed drive): `ok: true`, `done: false`, its points so far, `branch.budget`. That point's
+state carries the trace's own (`state.branch`: its tangent, step, starting drive, scales and mark), so
+`branch({ from: br, terminal, to })` along the same terminal to the same `to` continues the trace (past
+a fold a fresh trace from the last point would set off toward `to`, back along its leg) and keeps the
+stopped state as it was; another `to` is a new trace. A chain of one-step calls retraces the straight
+trace's points and events: bit for bit through the Brusselator's Hopf point, to 2.5e-13 V beside the
+switch's folds, where a rounding of each call's afresh-built operator plans grows (test2/branch-budget.test.js).
 `record.probes` (src2/probes.js) reads a species' c, μ̄ or V, or φ, at a point (interpolated between
 its two nodes, in the region named or the one side where it is), or a face's flux or gate, at each time
 the record lands on, through `solution()` of that landing's state, so a probe at the end is the result's
