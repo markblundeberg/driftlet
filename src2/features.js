@@ -710,8 +710,8 @@ function conductorFace(spec, f) {
     const nodeOf = (t) => (t.plane === 'metal' ? M : E);
     const free = rx.nu.filter((t) => t.plane === 'edge');
     const exps = free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
-    const affinity = affine(rx.nu.map((t) => [key.eta(nodeOf(t), t.i), -t.nu]));
-    const base = { id: `bv${k}@${f}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [key.eta(nodeOf(t), t.i), t.nu]), support: [], scale: Af };
+    const affinity = affine(rx.nu.map((t) => [key.eta(nodeOf(t), t.i), -t.nu]), rx.fixedA);
+    const base = { id: `bv${k}@${f}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [key.eta(nodeOf(t), t.i), t.nu]), support: [], scale: Af, ...fixedShare(rx, `interfaces['${face.name}'].reactions[${k}]`) };
     // (at the edge node: each participant's concentration, as a bulk reaction's)
     if (!d) { channels.push({ ...base, ...kinetics(spec, E, gradedAt(elec, regions[metal === 'left' ? f + 1 : f], grid.x[E]), free.map((t) => t.i), butlerVolmer, [rx.k0, rx.alpha, ...exps], [affinity]) }); return; }
     // (its prefactor at the participants' concentrations at the plane: a modelled one, neutral there,
@@ -790,6 +790,16 @@ function contact(spec, side) {
 // model's order), and then the law wrapped to read ln(c/c_ref) = ζ − ex (statistics.js
 // inConcentrations). With every participant ideal, the base law as it is. rest: the inputs after the
 // participants' (the affinity last); excess: the base reads each participant's ex too (srhStat).
+// A reaction's fixed participants (definition.js fixedOf: a solid, the solvent, a gas at a set
+// pressure, at its μ): their share of its affinity, the constant fixedA = −Σν·μ/RT, which its
+// affinity input carries and the channel declares (affinityConstant: layout.js checks the input
+// against −Σν·level + it), and what the second law's ledger books as the reservoir's work
+// (fixed: { a, name }, probe.js ledger). Nothing where none is fixed.
+function fixedShare(rx, where) {
+  if (!rx.fixed?.length) return {};
+  return { affinityConstant: rx.fixedA, fixed: { a: rx.fixedA, name: `${rx.fixed.join(', ')} in ${where}` } };
+}
+
 function kinetics(spec, g, mat, participants, base, params, rest, excess = false) {
   const inputs = [], shape = [], blocks = [];
   for (const i of participants) {
@@ -833,7 +843,7 @@ function reaction(spec, k, r) {
   for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
     const vol = grid.vol[g], mat = gradedAt(base, regions[r], grid.x[g]);
     if (!(vol > 0)) continue;
-    const a = affine(rx.nu.map(({ i, nu }) => [key.eta(g, i), -nu]));
+    const a = affine(rx.nu.map(({ i, nu }) => [key.eta(g, i), -nu]), rx.fixedA);
     const nu = rx.nu.map(({ i, nu }) => [key.eta(g, i), nu]);
     let built;
     if (rx.law === 'massAction') {
@@ -846,7 +856,7 @@ function reaction(spec, k, r) {
       else if (!modelled(mat, n, p)) built = kinetics(spec, g, mat, [n, p], srh, [vol, mat.cRef[n], mat.cRef[p], P.tauP, P.tauN, P.tauP * P.n1 + P.tauN * P.p1], [a]);
       else built = kinetics(spec, g, mat, [n, p], srhStat, [vol, mat.cRef[n], mat.cRef[p], P.tauP, P.tauN, P.tauP * P.n1, P.tauN * P.p1], [a], true);
     }
-    channels.push({ id: `rx${k}@${g}`, carries: 'species', secondLaw: 'dissipative', nu, support: [[g, vol]], ...built });
+    channels.push({ id: `rx${k}@${g}`, carries: 'species', secondLaw: 'dissipative', nu, support: [[g, vol]], ...fixedShare(rx, rx.path), ...built });
   }
   return { id: `reaction:${k}@${r}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
 }
@@ -954,7 +964,7 @@ function port(spec, k) {
         const md = mat.models[k], Mm = modelAt(md, mat);
         inputs.push(...md.species.map((j) => zetaAt(spec, g, j, mat))); shape.push(Mm.length); blocks.push(mat.slotOf[t.i], ...Mm);
       }
-      inputs.push(affine(rx.nu.map((t) => [keyOf(t), -t.nu])));
+      inputs.push(affine(rx.nu.map((t) => [keyOf(t), -t.nu]), rx.fixedA));
       let law = butlerVolmer, params = [rx.k0 * A, rx.alpha, ...exps];
       if (blocks.length) { law = inConcentrations(butlerVolmer, params.length, free.length + 1, shape); params = [...params, ...blocks]; }
       // and on a surface, its transition state's bare sites: with the prefactor at the coverages,
@@ -962,7 +972,7 @@ function port(spec, k) {
       if (m && (rx.bare !== 0 || rx.delta !== 0 || free.some((t) => t.at === 'surface'))) {
         law = sited(law, inputs.length, m); params = [...params, rx.bare - rx.alpha * rx.delta]; inputs.push(...p.surface.map((_, s) => zs(s)));
       }
-      channels.push({ id: `pbv${q}@${name}:${g}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [keyOf(t), t.nu]), support: [[g, w]], law, params, inputs });
+      channels.push({ id: `pbv${q}@${name}:${g}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [keyOf(t), t.nu]), support: [[g, w]], ...fixedShare(rx, `ports['${name}'].reactions[${q}]`), law, params, inputs });
     });
   }
   if (p.drive !== 'V') {
