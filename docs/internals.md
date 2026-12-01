@@ -766,7 +766,14 @@ before, and the refined one decides and polishes the point; a line search that f
 the factor's answer searches again along the refined correction before Newton says it stalled. A
 refined solve whose rows pass at its first measure returns the factor's answer itself, so where no
 correction needed refinement (every case of the speed builds' suite, both demo targets) the results
-are the same to the bit; elsewhere Newton's path moves within its own tolerance. Asked for (`chordFinish:
+are the same to the bit; elsewhere Newton's path moves within its own tolerance. Where Milne's
+estimate judges a step, its Newton starts from the estimate's predictor (the quadratic through the last
+three states), evaluated once for both. The carried error's perturbation is a power of two that holds
+while the error stays within its octave, so its second perturbed state is the step before's first and
+that evaluation is reused (a probe's evaluation stands for a new one only where its sample is the same to
+the bit). The state's λ at a landing is factored on the step form's second plan (`bindApart`), which
+leaves the step Newton's last factor live, and the landing's resolution reads through that factor (the
+step's own matrix within stepTol) where it is live and of the same equation. Asked for (`chordFinish:
 true`, off by default), a point that passes its rows after a full step is confirmed by the chord
 correction, the last factor's, where that is below 1e-3 of `stepTol` and a quarter of the step before
 it, instead of a new factorization: a third of advance's factorizations, states within ~1e-9 RT of
