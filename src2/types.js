@@ -390,7 +390,8 @@
 
 /**
  * A region of one cation and one anion: per node, the salt's c, t⁰₊, conductivity (S/m) and
- * thermodynamic factor.
+ * thermodynamic factor, on the molar scale, 1 + d ln f±/d ln c (under a Maxwell–Stefan volume closure with the
+ * closure's pressure's share; Newman's tabulated molal factor, 1 + d ln γ±/d ln m, is φ_S times it).
  * @typedef {{ region: number, name: string, cation: string, anion: string, x: number[], c: number[], t0plus: number[],
  *   conductivity: number[], thermodynamicFactor: number[] }} ElectrolyteReadout
  */

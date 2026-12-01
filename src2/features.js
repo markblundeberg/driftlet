@@ -50,8 +50,9 @@
 //       channel's own endpoints, held levels included: the reservoir's level is declared once,
 //       by its hold, and a flux that reads another can't compile;
 //     work: what does a non-passive species channel's work ({ by: 'drive' | 'light' | 'pump' |
-//       'flow', name }); without it a species channel is passive, its rate vanishing with its affinity.
-//       A light's channel (a constant rate, the light's) and a flow's (advection, sgFlow) are driven.
+//       'flow' | 'pressure', name }); without it a species channel is passive, its rate vanishing with
+//       its affinity. A light's channel (a constant rate, the light's), a flow's (advection, sgFlow) and
+//       what a Maxwell–Stefan mixture's volume flow carries (its work the closure's pressure's) are driven.
 //       A bare passive: false is refused;
 //     affinityConstant: a constant in its affinity, −Σν·level + it (a reaction's fixed participants'
 //       share, −Σν·μ/RT: a solid, the solvent, a gas at its μ; ties.js adds a shared tie's offset);
@@ -129,6 +130,8 @@ export const key = {
   faceSurface: (f, s) => `fsurf@${f}:${s}`,
   velocity: (s) => `vel@${s}`,
   compression: (r) => `compress@${r}`,
+  lambda: (g) => `lam@${g}`,
+  pressure: (r) => `pres@${r}`,
   outside: (side, i) => `out@${side}:${i}`,
 };
 
@@ -167,9 +170,11 @@ function material(spec, r) {
     species.forEach((sp, i) => {
       if (!mat.present[i]) return;
       // (the free species at the box whose closure is the region's compression's row, a border row: its
-      // level beside it in the border. At an equilibrium a matrix's level enters nothing but its
-      // closure, its balance rows' slopes on it rounding, and the interior pivoted on that: the
-      // electrolyte's impedance at ω = 0 came back 'singular Schur complement')
+      // level beside it in the border. In the matrix's frame, at an equilibrium, that level entered
+      // nothing but its closure, its balance rows' slopes on it rounding, and the interior pivoted on
+      // that: the electrolyte's impedance at ω = 0 came back 'singular Schur complement'. A solvent
+      // that alone takes room is still so in the volume frame, its own flux 0; and a liquid's λ̃ there
+      // goes beside them, below)
       const beside = !!mat.ms && plan0?.compression && g === grid.regionEnd[r] && i === plan0.free(g);
       unknowns.push({ key: key.eta(g, i), block, kind: 'level', species: i, node: g, gauge: sp.z, chem: i, ...(beside && { global: true }) });
       // a species under a statistics model (statistics.js): its amount vol·c_a(ζ of the model's
@@ -204,6 +209,27 @@ function material(spec, r) {
         ...(plan.compression && { terms: [[plan.compression, -vol / vn]] }), free: key.amount(g, plan.free(g)),
       });
     }
+    // a liquid's closure's pressure λ̃ at the node (lambdaTerm), its row a relation (a closure with no
+    // free species: the start sets λ̃, not an amount): uniform mechanical pressure, λ̂ = p̂ − c_T, written
+    // with the box's closure (Σ v̄_k n_k = vol·(1 + ε)) taken out, Σ_k (v̄_max − v̄_k)·n_k + vol·(1 + ε) +
+    // vol·λ̃ = vol·p̃ (p̃ = v̄_max·p̂: the region's, a border unknown, where an end is open; 0, the levels'
+    // reference pressure, where none is, ε keeping the volume as before). (As v̄_max·Σn + vol·λ̃ = vol·p̃
+    // its λ̃ coefficient at fixed levels was vol − Σ v̄_k n_k = −ε·vol, nothing: moving λ̃ moves the
+    // stores by what its own term gains, and the dilute limit's steady solves stalled, 'the linear
+    // solve did not converge'; this one's is vol·Σ φ_k v̄_k/v̄_max, the solvent of v̄_max dropping out.)
+    // At a reservoir's box, whose levels are all held, its closure Σ v̄_k n_k = vol instead, and at the
+    // first reservoir that relation is p̃'s row (mixturePlan)
+    if (plan?.liquid) {
+      const { list, closure: { volumes, scale: vn } } = mat.ms, lam = key.lambda(g);
+      const rest = list.flatMap((k, q) => (volumes[q] !== vn ? [[key.amount(g, k), vn - volumes[q]]] : []));
+      unknowns.push({ key: lam, block, kind: 'pressure', node: g, gauge: 0 });
+      const relation = (slot) => ({ slot, stores: rest.length ? rest : [[key.amount(g, list[0]), 0]], constant: vol,
+        terms: [[lam, vol], ...(plan.pressure ? [[plan.pressure, -vol]] : []), ...(plan.compression ? [[plan.compression, vol]] : [])], free: null });
+      if (plan.reservoir(g)) {
+        closures.push({ slot: lam, stores: list.flatMap((k, q) => (volumes[q] !== 0 ? [[key.amount(g, k), volumes[q] / vn]] : [])), constant: -vol / vn, free: null });
+        if (plan.anchor === g) closures.push(relation(plan.pressure));
+      } else closures.push(relation(lam));
+    }
     const fixed = reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[g]) : reg.fixedCharge;
     if (fixed !== 0) {
       stores.push({ id: `fixed@${g}`, of: 'charge', gauss: key.phi(g), box: g, measure: vol, law: constant, params: [vol * fixed / FARADAY], inputs: [] });
@@ -211,6 +237,7 @@ function material(spec, r) {
   }
   const plan = base.ms && mixturePlan(spec, r);
   if (plan?.compression) unknowns.push({ key: plan.compression, block: null, kind: 'compression', gauge: 0, global: true });
+  if (plan?.pressure) unknowns.push({ key: plan.pressure, block: null, kind: 'pressure', gauge: 0, global: true });
   return { id: `region:${r}`, unknowns, channels, stores, holds: [], ties: [], ...(closures.length && { closures }) };
 }
 
@@ -228,6 +255,14 @@ function material(spec, r) {
 //     region's compression's, ε in Σ v̄c = 1 + ε at every box of the region (one global unknown):
 //     every species stays conserved, and ε stays 0 wherever the ends' volume fluxes agree; for a gas
 //     1 + ε is the pressure ratio p/p₀.
+// A liquid's closure's pressure (liquid: closure volumes; lambda: λ̃ at each node, features' material):
+// each node's λ̃ by its relation v̄_max·Σn + vol·λ̃ = vol·p̃ (uniform mechanical pressure), but a
+// reservoir's (reservoir(g): an open end's node) by its box's closure. pressure: the region's p̃, a
+// border unknown where an end is open, its row the first reservoir's relation (anchor); with no open
+// end p̃ = 0, the levels' reference pressure (the cell filled at it), and ε keeps the volume as for a
+// gas (warned past 1e-6: a liquid doesn't compress). With two open ends the second reservoir's
+// relation is left out: definition.js mixtureEnds refuses two reservoirs whose levels give two
+// pressures.
 // free(g): the species a start's closure sets at box g (start.js tier 6, step-start's projection):
 // the matrix, unheld there, or the unheld neutral species taking the most room by its c0, v̄·c0
 // (a charged one only where no neutral one is free).
@@ -241,8 +276,10 @@ function buildPlan(spec, r) {
   const { grid, regions, materials, contacts, ports } = spec, reg = regions[r], ms = materials[reg.material].ms;
   const g0 = grid.regionStart[r], g1 = grid.regionEnd[r], openL = reg.mixtureEnds?.left === 'open', openR = reg.mixtureEnds?.right === 'open';
   const closes = (g) => g >= (openL ? g0 + 1 : g0) && g <= (openR ? g1 - 1 : g1);
-  const compression = !openL && !openR ? key.compression(r) : null;
+  const liquid = carriesPressure(ms);
+  const compression = !openL && !openR ? key.compression(r) : null, pressure = liquid && (openL || openR) ? key.pressure(r) : null;
   const slot = (g) => (openL && !openR ? key.velocity(g - 1) : g < g1 ? key.velocity(g) : compression);
+  const reservoir = (g) => (openL && g === g0) || (openR && g === g1), anchor = openL ? g0 : openR ? g1 : -1;
   // (the segment s's velocity, or null where it carries none)
   const velocity = (s) => (openL && openR && s === g0 ? null : key.velocity(s));
   const held = (g, i) => (g === 0 && contacts.left.links[i].type !== 'blocked') || (g === grid.nNodes - 1 && contacts.right.links[i].type !== 'blocked') || ports.some((p) => p.region === r && p.links[i]?.held?.includes(g));
@@ -257,7 +294,7 @@ function buildPlan(spec, r) {
     });
     return best;
   };
-  return { closes, slot, velocity, compression, free };
+  return { closes, slot, velocity, compression, liquid, pressure, reservoir, anchor, free };
 }
 
 // a statistics model's block at a node of a graded region: a Fermi–Dirac species' c_ref there
@@ -268,9 +305,33 @@ function modelAt(md, mat) {
   return M;
 }
 
-// species i's ζ = η − zφ̂ − μ°/RT at node g, in material mat
+// species i's ζ = η − zφ̂ − μ°/RT at node g, in material mat; in a Maxwell–Stefan liquid less its
+// share of the closure's pressure, (v̄_i/v̄_max)·λ̃ (lambdaTerm)
 function zetaAt(spec, g, i, mat) {
-  return affine([[key.eta(g, i), 1], ...(mat.phiFree ? [] : [[key.phi(g), -spec.species[i].z]])], -mat.mu0[i] / spec.RT, [], [[i, -1]]);
+  return affine([[key.eta(g, i), 1], ...(mat.phiFree ? [] : [[key.phi(g), -spec.species[i].z]]), ...lambdaTerm(g, i, mat)], -mat.mu0[i] / spec.RT, [], [[i, -1]]);
+}
+
+// A Maxwell–Stefan liquid's level is the species' full potential: its store reads ζ = η − zφ̂ − μ°/RT −
+// v̄_i·λ̂, λ̂ = p̂ − c_T the closure's pressure (RT units, mol/m³; p̂ the mechanical pressure over RT, c_T
+// the node's total), so that μ_i = μ° + RT ln(c_i/c_ref) + z_iFφ − RT v̄_i c_T + v̄_i p, Flory–Huggins's
+// at fixed T and p (stefan.js). Its unknown is λ̃ = v̄_max·λ̂ at each node (dimensionless), its row
+// mixturePlan's. [[lam@g, −v̄_i/v̄_max]] for species i of such a node, else none (a gas's levels are
+// its full potentials already: λ̂ = 0 at p = RT c_T)
+function lambdaTerm(g, i, mat) {
+  const ms = mat.ms;
+  if (!carriesPressure(ms)) return [];
+  const q = ms.list.indexOf(i);
+  return q >= 0 && ms.w[q] !== 0 ? [[key.lambda(g), -ms.w[q] / ms.closure.scale]] : [];
+}
+// A liquid where two species or more take room. Where one alone does (a solvent, every solute of v̄ 0),
+// λ̂ moves that one's level alone, every other's already its full potential (their v̄ 0), and its
+// amount is the closure's: its balance then reads the volume-averaged velocity alone, a row whose
+// terms vanish at the solution, which the λ̃ rows' rounding (δv 2e-31 at a state whose v is exactly 0)
+// kept from passing its floor: the dilute limit's steady solves failed. So there the solvent's level
+// stays its store's (its osmotic share −RT v̄_S c_T not carried: a solvent held at a boundary alone
+// reads no van 't Hoff, ROADMAP)
+function carriesPressure(ms) {
+  return !!ms && ms.closure.total === null && ms.w.filter((x) => x !== 0).length >= 2;
 }
 
 // A segment's link for species i cut by a held window's edge (segments, above): Scharfetter–Gummel
@@ -368,27 +429,36 @@ function segments(spec, r) {
     const mat = gradedAt(base, reg, 0.5 * (grid.x[L] + grid.x[R])), mL = gradedAt(base, reg, grid.x[L]), mR = gradedAt(base, reg, grid.x[R]);
     const epsHat = (mat.epsr * EPS0 * RT) / (FARADAY * FARADAY); // ε·RT/F²: D/F per unit Δφ̂·m
     // a Maxwell–Stefan mixture (stefan.js): one coupled group over every species, in place of each
-    // one's own flux; the solvent in its own frame has none
+    // one's own flux
     if (mat.ms) {
-      // (its diffusion relative to the matrix, a liquid's solvent, where the mixture has one: the
-      // Gibbs–Duhem residual of its ideal levels into the matrix's equation, Newman's; else in the
-      // volume frame, Σ v̄_i J_i = 0)
-      const { list, D: Dm, w, matrix } = mat.ms, m = list.length, vel = mixturePlan(spec, r).velocity(g);
-      const params = (own) => [1 / h, m, own, matrix >= 0 ? 0 : 1, matrix >= 0 ? list.indexOf(matrix) : -1, ...w, ...list.map((k) => mL.cRef[k]), ...Dm];
+      // (its diffusion in the volume frame, Σ v̄_i J_i = 0, a liquid's as a gas's: the frame whose
+      // projection drives each species by c_i∇(η_i + v̄_i·λ), λ the closure's pressure, which is what
+      // the ideal stores mean under a closure (Flory–Huggins athermal mixing; stefan.js). The matrix's
+      // frame, the solvent's potential from Gibbs–Duhem (Newman's), was a different thermodynamics
+      // from the solvent's own store: its book needed the gap as 'flow' work at v = 0, 1369 W/m² of a
+      // 1862 W/m² dissipation in a sucrose cell, and it took sucrose, the larger v̄, for the solvent.
+      // A species that alone takes room has J ≡ 0 here (Σ v̄ J = v̄_i J_i = 0): no channel, rather
+      // than one of rounding)
+      const { list, D: Dm, w } = mat.ms, m = list.length, vel = mixturePlan(spec, r).velocity(g);
+      const roomy = list.filter((_, q) => w[q] !== 0), still = roomy.length === 1 ? roomy[0] : -1;
+      const params = (own) => [1 / h, m, own, 1, -1, ...w, ...list.map((k) => mL.cRef[k]), ...Dm];
       const inputs = list.flatMap((k) => {
         const e = [[key.eta(R, k), 1], [key.eta(L, k), -1]];
         return [activity(key.amount(L, k)), activity(key.amount(R, k)), affine(e), { terms: e, activities: [[key.amount(L, k), 1], [key.amount(R, k), -1]], constant: 0 }];
       });
       list.forEach((i, own) => {
-        // its diffusion (the matrix's own is 0 in its frame)
-        if (i !== matrix) channels.push({
+        // its diffusion
+        if (i !== still) channels.push({
           id: `ms@${g}:${i}`, carries: 'species', secondLaw: 'dissipative', group: `ms@${g}`, nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
           support: [[L, h / 2], [R, h / 2]], scale, law: maxwellStefan, affinity: { input: 4 * own + 2, sign: -1 }, params: params(own), inputs,
         });
         // what the lab's motion carries of it at the volume-averaged velocity (0 on a segment that
-        // carries none): driven, the flow's work, the discrete v·∇p
+        // carries none): driven, its work summed over the species −u_ref·Σc̃Δη, with the levels the full
+        // potentials (lambdaTerm) the discrete Gibbs–Duhem residual alone (before they were, v·Δλ, the
+        // share v̄_i·λ of each potential that the levels didn't show: 0
+        // where v = 0, and for an ideal gas at uniform c_T)
         channels.push({
-          id: `adv@${g}:${i}`, carries: 'species', secondLaw: 'driven', work: { by: 'flow', name: `the volume flow in '${reg.name}'` }, nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
+          id: `adv@${g}:${i}`, carries: 'species', secondLaw: 'driven', work: { by: 'pressure', name: `the closure's, on the volume moving through '${reg.name}'` }, nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
           support: [[L, h / 2], [R, h / 2]], scale, law: volumeFlux, affinity: { input: 4 * own + 2, sign: -1 }, params: params(own),
           inputs: [...inputs, affine(vel ? [[vel, 1]] : [])],
         });
@@ -697,7 +767,7 @@ function membraneFace(spec, f) {
     // diffuse side c·e^{−zs}: ζ at the plane, η − zφ̂_plane − μ°/RT), its drift their ζ difference
     // plus e (the levels cancel)
     const e = [[key.eta(R, i), 1], [key.eta(L, i), -1]];
-    const zetaAt = (E, P, m, j = i) => ({ terms: [[key.eta(E, j), 1], [P, -species[j].z]], constant: -materials[regions[m].material].mu0[j] / RT, drive: [], refs: [[j, -1]] });
+    const zetaAt = (E, P, m, j = i) => ({ terms: [[key.eta(E, j), 1], [P, -species[j].z], ...lambdaTerm(E, j, materials[regions[m].material])], constant: -materials[regions[m].material].mu0[j] / RT, drive: [], refs: [[j, -1]] });
     const zL = zetaAt(L, planeOf[0], f), zR = zetaAt(R, planeOf[1], f + 1);
     const d = { terms: [...e, ...zL.terms, ...zR.terms.map(([k, w]) => [k, -w])], constant: zL.constant - zR.constant, drive: [], refs: [[i, -1], [i, 1]] };
     // under a model on either side, at the planes' concentrations (device.md), each side's model's
@@ -804,13 +874,13 @@ function conductorFace(spec, f) {
   // store's; on a diffuse layer's plane it is c_edge·e^{−z·s}, ζ = η − zφ̂_plane − μ°/RT. That is
   // Frumkin's correction (the outer plane's concentrations, and the affinity less their logarithms
   // the drop across the Stern gap alone)
-  const zetaAtPlane = (t) => ({ terms: [[key.eta(E, t.i), 1], [P, -spec.species[t.i].z]], constant: -elec.mu0[t.i] / spec.RT, drive: [], refs: [[t.i, -1]] });
+  const zetaAtPlane = (t) => ({ terms: [[key.eta(E, t.i), 1], [P, -spec.species[t.i].z], ...lambdaTerm(E, t.i, elec)], constant: -elec.mu0[t.i] / spec.RT, drive: [], refs: [[t.i, -1]] });
   // On a diffuse layer's plane each participant is drawn across the layer too (draw.js: the rate with
   // the layer's resistance in series, Frumkin/Levich): its law reads the layer's drop and the edge's
   // ions besides, for each participant's K (and its D: under Maxwell–Stefan its Đ with the solvent,
   // the dilute limit, draw.js)
   const layer = layers[0], layerIons = layer?.ions ?? [], { A } = d ? diffuseUnits(d.epsr * EPS0, spec.RT, FARADAY) : { A: 0 };
-  const zetaAtEdge = (j) => affine([[key.eta(E, j), 1], [key.phi(E), -spec.species[j].z]], -elec.mu0[j] / spec.RT, [], [[j, -1]]);
+  const zetaAtEdge = (j) => affine([[key.eta(E, j), 1], [key.phi(E), -spec.species[j].z], ...lambdaTerm(E, j, elec)], -elec.mu0[j] / spec.RT, [], [[j, -1]]);
   const elecMat = gradedAt(elec, regions[metal === 'left' ? f + 1 : f], grid.x[E]);
   face.reactions.forEach((rx, k) => {
     const nodeOf = (t) => (t.plane === 'metal' ? M : E), keyOf = (t) => (t.plane === 'surface' ? surfKey(t.s) : key.eta(nodeOf(t), t.i));

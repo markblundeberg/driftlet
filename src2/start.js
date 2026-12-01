@@ -192,6 +192,34 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     return st.law.value(st.params, X.subarray(0, st.inputs.length), slope);
   };
 
+  // 0. a liquid's closure's pressure where its levels are all held (a reservoir: its λ̃ by its closure,
+  // tier 7's bisection), spread along its region by linear interpolation in x (constant beyond), so that
+  // every tier below reads a level as the full potential it is (at λ̃ = 0 a reservoir's held levels,
+  // μ − RT v̄ c_T, read as stored ones put its interior's sucrose at e^{−10.5} of its c)
+  const relations = (L.closures ?? []).filter((cl) => cl.free < 0);
+  const reservoirLambda = (cl) => {
+    const f = (lam) => { u[cl.slot] = lam; uLo[cl.slot] = 0; let a = cl.constant; for (const { store, w } of cl.stores) a += w * storeAmount(store); return a; };
+    let lo = -1, hi = 1;
+    for (let k = 0; k < 80 && f(lo) < 0; k++) lo *= 2;
+    for (let k = 0; k < 80 && f(hi) > 0; k++) hi *= 2;
+    for (let k = 0; k < 200; k++) { const mid = 0.5 * (lo + hi); if (f(mid) > 0) lo = mid; else hi = mid; }
+    f(0.5 * (lo + hi));
+  };
+  {
+    const atReservoir = relations.filter((cl) => !cl.terms.length);
+    for (const cl of atReservoir) reservoirLambda(cl);
+    const { grid } = model.spec, byRegion = new Map();
+    for (const cl of atReservoir) { const g = L.node[cl.slot], r = grid.nodeRegion[g]; if (!byRegion.has(r)) byRegion.set(r, []); byRegion.get(r).push([grid.x[g], u[cl.slot]]); }
+    for (let s = 0; s < n; s++) {
+      if (L.kind[s] !== 'pressure' || L.block[s] < 0) continue;
+      const pts = byRegion.get(grid.nodeRegion[L.node[s]]);
+      if (!pts || atReservoir.some((cl) => cl.slot === s)) continue;
+      const x = grid.x[L.node[s]];
+      if (pts.length === 1) u[s] = pts[0][1];
+      else { const [[x0, l0], [x1, l1]] = pts[0][0] <= pts[1][0] ? pts : [pts[1], pts[0]]; const t = Math.min(1, Math.max(0, (x - x0) / (x1 - x0))); u[s] = l0 + t * (l1 - l0); }
+    }
+  }
+
   // 1. held levels, along the stretches their boxes feed
   const points = new Map();
   for (const { hold, stretches, nodes } of D.fed) {
@@ -455,6 +483,7 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
   }
   // 6. a mixture's closures: the free species' amount its closure leaves, Σ w·n + Σ w·u + constant = 0
   for (const cl of closures) {
+    if (cl.free < 0) continue; // (a relation: tier 7)
     const own = cl.stores.find(({ store }) => store.row === cl.free);
     let rest = cl.constant;
     for (const { store, w } of cl.stores) if (store !== own.store) rest += w * storeAmount(store);
@@ -465,6 +494,34 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     const others = affine(st.inputs[0], u, uLo, Vhat, acc);
     u[st.row] = (st.law.inverse(st.params, amount) - others) / f.weights[j];
     uLo[st.row] = 0;
+  }
+  // 7. a liquid's closure's pressure (layout's relations, features.js mixturePlan): each reservoir's λ̃
+  // by its closure (its levels held, Σ w·n(λ̃) + constant = 0, decreasing in λ̃: bisection), then the
+  // region's p̃ by its first reservoir's relation (0 with no reservoir: the projection pins it there,
+  // step-start.js, and Newton finds it), then each other node's λ̃ by its relation, v̄_max·Σn + vol·λ̃ =
+  // vol·p̃, every unheld level of that node moved by its share (v̄/v̄_max)·λ̃ so its store keeps its amount
+  {
+    const atReservoir = relations.filter((cl) => !cl.terms.length);
+    const own = (cl) => cl.terms.find(([t]) => t === cl.slot)?.[1];
+    const total = (cl) => { let a = cl.constant; for (const { store, w } of cl.stores) a += w * storeAmount(store); for (const [t, w] of cl.terms) if (t !== cl.slot) a += w * (u[t] + uLo[t]); return a; };
+    for (const cl of atReservoir) reservoirLambda(cl);
+    const isGlobal = (cl) => L.block[cl.slot] < 0;
+    for (const cl of relations) if (cl.terms.length && isGlobal(cl)) { u[cl.slot] = 0; uLo[cl.slot] = 0; u[cl.slot] = -total(cl) / own(cl); }
+    for (const cl of relations) {
+      if (!cl.terms.length || isGlobal(cl)) continue;
+      // (its node's every unheld level moved with it, so each store keeps the amount the tiers above gave it)
+      const before = u[cl.slot] + uLo[cl.slot];
+      const lam = -total(cl) / own(cl), shift = lam - before; // (the amounts as they are; its own term apart)
+      uLo[cl.slot] = 0;
+      u[cl.slot] = lam;
+      const node = L.node[cl.slot];
+      for (const store of stores) {
+        if (store.box !== node || !store.inputs[0]) continue;
+        const fm = store.inputs[0].form, j = Array.from(fm.slots).indexOf(cl.slot), e = Array.from(fm.slots).indexOf(store.row);
+        if (j < 0 || e < 0 || !(store.row < n)) continue;
+        u[store.row] -= (fm.weights[j] * shift) / fm.weights[e];
+      }
+    }
   }
   // a start beyond a double's range is a device the slice can't represent: say which store
   for (const st of stores) {

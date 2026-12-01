@@ -67,8 +67,10 @@
 //   - a closure (closures: { slot, stores: [[id, w]], constant, terms, free }) writes its slot's row
 //     as Σ w·amount + Σ w·u + constant over one box's species stores (a Maxwell–Stefan mixture's
 //     volume, features.js: Σ v̄_k n_k = vol·(1 + ε) over v̄_max), terms on its region's compression
-//     alone; its slot is a velocity (a segment's, which the flow's channels read) or the region's
-//     compression; free, the row of the species a start's closure sets;
+//     or a liquid's pressures; its slot is a velocity (a segment's, which the flow's channels read),
+//     the region's compression or a liquid's pressure (its node's λ̃ or its region's p̃); free, the row
+//     of the species a start's closure sets, or −1 for a relation (free: null), a row that sets a
+//     pressure (v̄_max·Σn + vol·λ̃ = vol·p̃, or a reservoir's Σ v̄n = vol), which Newton solves;
 //   - one writer per row, one hold per level, keys declared once and resolved, finite constants,
 //     integer arity, a bare passive: false, a coupled group spread over records.
 //
@@ -98,7 +100,7 @@ export class CompileError extends Error {
 const need = (ok, message) => {
   if (!ok) throw new CompileError(message);
 };
-const WORK = new Set(['drive', 'light', 'pump', 'flow']);
+const WORK = new Set(['drive', 'light', 'pump', 'flow', 'pressure']);
 // the second law's five kinds (2.0/stage2/a0-face-design.md §4), and a face's unknowns' kinds today
 export const SECOND_LAW = new Set(['dissipative', 'store', 'tie', 'driven', 'modulating']);
 const FACE_KINDS = new Set(['D', 'flux', 'phi', 'level', 'state']);
@@ -351,7 +353,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       need(c.passive !== false || c.work, `${where}: passive: false needs what does its work (work: { by: 'drive' | 'light' | 'pump', name }); a bare passive: false is refused`);
       if (c.work !== undefined) {
         need(c.carries === 'species' || onTerminal, `${where}: only a species channel does work, or a source into a terminal (a charge channel between Gauss rows stores it)`);
-        need(WORK.has(c.work?.by) && typeof c.work.name === 'string' && c.work.name.length > 0, `${where}: work must be { by: 'drive' | 'light' | 'pump' | 'flow', name }`);
+        need(WORK.has(c.work?.by) && typeof c.work.name === 'string' && c.work.name.length > 0, `${where}: work must be { by: 'drive' | 'light' | 'pump' | 'flow' | 'pressure', name }`);
       }
       if (c.group !== undefined) {
         need(typeof c.group === 'string' && c.carries === 'species' && c.law, `${where}: a coupled group is of species channels with laws`);
@@ -487,7 +489,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       const where = `${rec.id} › closure on ${cl.slot}`;
       need(declared.has(cl.slot) && slotOf.has(cl.slot), `${where}: a closure's slot must be one of ${rec.id}'s own unknowns`);
       const s = slotOf.get(cl.slot);
-      need(kind[s] === 'velocity' || kind[s] === 'compression', `${where}: its slot is a velocity or a compression (the unknown its row finds), not a ${kind[s]}`);
+      need(kind[s] === 'velocity' || kind[s] === 'compression' || kind[s] === 'pressure', `${where}: its slot is a velocity, a compression or a pressure (the unknown its row finds), not a ${kind[s]}`);
       need(Array.isArray(cl.stores) && cl.stores.length > 0, `${where}: a closure sums a box's stores`);
       const list = cl.stores.map(([id, w]) => {
         const st = stores.find((x) => x.id === id);
@@ -498,13 +500,15 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       need(new Set(list.map((x) => x.store.box)).size === 1, `${where}: its stores are one box's`);
       need(Number.isFinite(cl.constant), `${where}: a nonfinite constant`);
       const terms = (cl.terms ?? []).map(([k, w]) => {
-        need(slotOf.has(k) && kind[slotOf.get(k)] === 'compression' && Number.isFinite(w), `${where}: a term is a compression with a finite weight, got ${k} (${w})`);
+        need(slotOf.has(k) && (kind[slotOf.get(k)] === 'compression' || kind[slotOf.get(k)] === 'pressure') && Number.isFinite(w), `${where}: a term is a compression or a pressure with a finite weight, got ${k} (${w})`);
         return [slotOf.get(k), w];
       });
-      const free = list.find(({ store }) => store.id === cl.free);
-      need(free && free.w !== 0 && free.store.row >= 0 && free.store.row < n, `${where}: free (${cl.free}) names one of its stores, of a solved level, that takes room`);
+      // (free: null, a relation: a row that sets its slot, a liquid's closure's pressure, not a species'
+      // amount; the start and the projection leave it to Newton)
+      const free = cl.free === null ? null : list.find(({ store }) => store.id === cl.free);
+      need(cl.free === null ? kind[s] === 'pressure' : free && free.w !== 0 && free.store.row >= 0 && free.store.row < n, cl.free === null ? `${where}: a relation (free: null) sets a pressure` : `${where}: free (${cl.free}) names one of its stores, of a solved level, that takes room`);
       claim(s, where);
-      closures.push({ slot: s, record: rec.id, stores: list, constant: cl.constant, terms, free: free.store.row });
+      closures.push({ slot: s, record: rec.id, stores: list, constant: cl.constant, terms, free: free ? free.store.row : -1 });
     }
   }
   for (const h of holdList) {

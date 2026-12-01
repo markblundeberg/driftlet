@@ -650,7 +650,8 @@ function reactionRates(model, ws) {
 // and from it κ = (F²/RT)·zᵀLz (S/m) and, given a cation and an anion, t⁰₊ (the cation's share of the
 // current a uniform field drives, each flux relative to the solvent's velocity where the frame moves
 // it) and the salt's thermodynamic factor 1 + d ln f±/d ln c = (c/ν)·νᵀK⁻¹ν, K = ∂c/∂ζ over the two
-// ions (their stores' own slopes, every other species' ζ held), c = c₊/ν₊ the salt's concentration.
+// ions (their stores' own slopes, every other species' ζ held), c = c₊/ν₊ the salt's concentration,
+// and under a Maxwell–Stefan volume closure the closure's pressure term besides (below).
 function transportAt(model, ws, mat, g, cation = -1, anion = -1) {
   const { species } = model.spec, L = model.layout, RT = model.RT;
   const cOf = new Map(), storeOf = new Map();
@@ -659,17 +660,21 @@ function transportAt(model, ws, mat, g, cation = -1, anion = -1) {
   const list = mat.ms ? mat.ms.list : species.map((_, i) => i).filter((i) => mat.present[i] && mat.D[i] > 0 && cOf.has(i));
   // (a readout never fails a solution: where the node's composition isn't all there, NaN)
   if (mat.ms && !list.every((i) => cOf.has(i))) return { kappa: NaN, t0plus: NaN, thermo: NaN, salt: NaN };
-  let Lm;
+  let Lm, solvent = -1;
   if (mat.ms) {
-    // (relative to the matrix, a liquid's solvent, where the mixture has one: Newman's t⁰₊; else in
-    // the volume frame, read against its most concentrated species below)
-    const { list: ms, matrix, D, w } = mat.ms;
-    Lm = transportMatrix([1, ms.length, 0, matrix >= 0 ? 0 : 1, matrix >= 0 ? ms.indexOf(matrix) : -1, ...w, ...ms.map((k) => mat.cRef[k]), ...D], ms.map((k) => cOf.get(k)));
+    // (relative to the solvent, Newman's t⁰₊: the mixture's neutral species filling the most of this
+    // node's volume, v̄·c, where one takes room. definition.js's matrix, the neutral species of the
+    // largest v̄, took sucrose for the solvent of salt + sucrose + water, the review's 0.98607 for 0.99750;
+    // else in the volume frame, read against its most concentrated species below)
+    const { list: ms, D, w } = mat.ms;
+    let room = 0;
+    ms.forEach((k, q) => { if (species[k].z === 0 && w[q] > 0 && w[q] * cOf.get(k) > room) { room = w[q] * cOf.get(k); solvent = k; } });
+    Lm = transportMatrix([1, ms.length, 0, solvent >= 0 ? 0 : 1, solvent >= 0 ? ms.indexOf(solvent) : -1, ...w, ...ms.map((k) => mat.cRef[k]), ...D], ms.map((k) => cOf.get(k)));
   } else Lm = list.map((i, a) => list.map((j, b) => (a === b ? mat.D[i] * cOf.get(i) : 0)));
   const z = list.map((i) => species[i].z);
   // a unit field (Δη_k = z_k): the fluxes, then relative to the solvent where the frame moves it
   const N = Lm.map((row) => -row.reduce((q, v, b) => q + v * z[b], 0));
-  if (mat.ms && mat.ms.matrix < 0) {
+  if (mat.ms && solvent < 0) {
     // (the solvent here: the most concentrated species, whose velocity the others' are read against)
     let s = 0;
     list.forEach((i, a) => { if (cOf.get(i) > cOf.get(list[s])) s = a; });
@@ -702,5 +707,15 @@ function transportAt(model, ws, mat, g, cation = -1, anion = -1) {
   let q = 0;
   for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) q += nu[a] * inv[a][b] * nu[b];
   out.thermo = (out.salt / total) * q;
+  // (under a Maxwell–Stefan volume closure the salt's potential carries the closure's pressure too,
+  // v̄_e·λ with λ = −RT·c_T at a uniform mechanical pressure (stefan.js: the ideal stores under a closure
+  // are Flory–Huggins's), the solvent, the matrix, taking up the salt's volume: the factor gains
+  // −(c·v̄_e/ν)·dc_T/dc, dc_T/dc = ν − v̄_e/v̄_S, the solvent the one t⁰₊ is read against (above). It is
+  // the factor the volume frame's fluxes follow, on the molar scale: 1 + d ln f±/d ln c, where Newman's
+  // tabulated one is molal, 1 + d ln γ±/d ln m = φ_S times it)
+  if (mat.ms && solvent >= 0) {
+    const vOf = (i) => mat.ms.w[mat.ms.list.indexOf(i)], ve = nup * vOf(cation) + num * vOf(anion), vs = vOf(solvent);
+    out.thermo -= ((out.salt * ve) / total) * (total - ve / vs);
+  }
   return out;
 }

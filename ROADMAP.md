@@ -1092,12 +1092,31 @@ one when this list is worth it.
   transport under ideal statistics with every species moving, the volume-averaged velocity solved per
   segment from the closure (a gas's fixed total or a liquid's partial molar volumes) and the region's
   ends, a sealed region's compression (a gas's pressure), and a binary electrolyte's t⁰₊, κ and
-  thermodynamic factor as readouts (test2/stefan.test.js, stefan-frame.test.js). Not yet: a device in
+  thermodynamic factor as readouts (test2/stefan.test.js, stefan-frame.test.js). The diffusion is in
+  the volume frame for a liquid too: the ideal stores under a closure are Flory–Huggins athermal
+  mixing, each potential its level plus v̄_i·λ̂, λ̂ = p̂ − c_T the closure's pressure; the matrix's frame
+  (Newman's, the solvent's potential from Gibbs–Duhem) was a different thermodynamics from the
+  solvent's own store and booked the gap as flow work at v = 0 (the Neon review, 1 Dec). A liquid of
+  two species or more taking room carries λ̂ in its levels (λ̃ at each node, its row uniform mechanical
+  pressure; the region's p̃ a border unknown where an end is open): what a bath, an electrode, a port
+  or a face holds is the full potential, Li | salt | Li's R0 friction's alone (its review, 1 Dec;
+  before, 1.2% high at 1 M, 25% low at 4 M with a large cation), and two reservoirs at two pressures
+  are refused by name. **2.0 blockers, not yet:** where one species alone takes room (a solvent, every
+  solute of v̄ 0) its level stays its store's (with λ̃ there its balance reads v alone and the λ̃ rows'
+  rounding kept it from its floor), so that species held, passed or reacted short of an open end is
+  refused by name (water at a port beside a 100 | 1000 mol/m³ salt gradient moved 0 where van 't Hoff
+  gives 3.08e-9 mol/(m²·s), on every tree since the matrix's frame; with a second species at any v̄,
+  1e-12 will do, the levels carry λ̂ and the flux is van 't Hoff's);
+  a liquid of two species or more taking room with ε > 0 (refused: the Maxwell stress in a charged
+  layer's pressure); a liquid open at both ends with ions there (refused: their pressures can't be
+  compared before the solve). Not yet: Newman's ideal-dilute electrolyte (thermodynamic factor 1 with
+  the ions taking room: the solvent's store from Gibbs–Duhem, one salt only); a pressure readout (p̃ is
+  an unknown, not read out). Not yet: a device in
   the mass frame (its law is built; each box's mass is then conserved, a per-node combination with
   non-integer weights that facts.js's integer conserved combinations can't find); viscous drag (v
   between two open ends is 0, a volume source there refused); a moving boundary (a liquid region with
   no open end whose volume would change: warned, and a port or reaction making volume there refused);
-  a pressure in the levels (μ_i + v̄_i·p: a liquid's osmotic pressure, Đ ∝ 1/p for a gas); a face
+  a pressure difference driving flow (two reservoirs at two pressures, Darcy; Đ ∝ 1/p for a gas); a face
   passing every species of a mixture (two closures on one composition); Maxwell–Stefan under a
   statistics model (its K in place of C in the friction, the thermodynamic factor in the drive), with
   a flow, eddy mixing or a grade. A held current past the limiting current is refused as "the drive

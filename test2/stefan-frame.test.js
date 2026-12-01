@@ -4,9 +4,16 @@
 // similarity solution, a shooting integration), with the range it holds over beside it. The solvent's
 // frame these replace held a named species still: a closed cell relaxed at the true rate over that
 // species' volume fraction, and Stefan's tube filled 1% to 15% slow (the physics review of 30 Nov,
-// findings 1–3 and 8; its scripts' numbers quoted where a case is theirs).
+// findings 1–3 and 8; its scripts' numbers quoted where a case is theirs). A liquid's diffusion is in
+// the volume frame, the ideal stores' own thermodynamics under the closure (Flory–Huggins: each
+// potential its level plus v̄_i·λ, λ the closure's pressure, ∇λ = −RT∇c_T at a uniform mechanical
+// pressure); the matrix's frame it replaced (Newman's, the solvent's potential from Gibbs–Duhem) booked
+// the gap between the two as flow work at v = 0 (the Neon review of 1 Dec, §5.1). Each liquid case's
+// reference carries the closure's pressure: a salt's thermodynamic factor 1 − φ_e + φ_e·v̄_e/(2v̄_S).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { compile as compileDevice } from '../src2/api.js';
+import { check } from '../src2/kit.js';
 import { compile, SliceError } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { advance } from '../src2/advance.js';
@@ -71,18 +78,21 @@ test('a sealed binary gas relaxes at Đ at every composition, whichever species 
   }
 });
 
-test('a sealed liquid salt relaxes at Newman\'s φ_S·D, its salt volume fraction from 0 to 0.7', () => {
+test('a sealed liquid salt relaxes at φ_S·D times its Flory–Huggins thermodynamic factor, its salt volume fraction from 0 to 0.7', () => {
   // (Li⁺X⁻ in S under a volume closure, sealed (a lithium electrode at the left, alone: no current flows),
   // a cosine of 1e-4 in the salt. Relative to the solvent the salt diffuses at D = (c_T/c_S)·2Đ₊Đ₋/(Đ₊ +
-  // Đ₋) (Newman's binary electrolyte, its solvent's potential from Gibbs–Duhem; from memory, and rederived
-  // from the two ions' equations); the volume-averaged velocity is 0 in a sealed incompressible cell, so
-  // the salt's lab flux is φ_S = c_S·v̄_S times that (Σ v̄N = 0), its relaxation φ_S·D·(π/L)². The solvent's
-  // frame gave D: 5.3% fast at a salt volume fraction of 0.05, 43% at 0.3 (the review's ms2b). On 20 and 40
-  // cells: 0.9979 then 0.9994 at a fraction of 0.05, second order (3.6), at every fraction; the grid's, its
-  // steps at rtol 1e-8, where κ = √rtol from the start at 1e-6 had read 0.9995)
+  // Đ₋)·(1 + d ln f±/d ln c) (Newman's binary electrolyte; from memory, and rederived from the two ions'
+  // equations), the factor here the closure's pressure's, 1 − φ_e + φ_e·v̄_e/(2v̄_S) (φ_e = v̄_e·c: the
+  // ions' forces c_i∇(η_i + v̄_iλ), ∇λ = −∇c_T, summed; by hand); the volume-averaged velocity is 0 in a
+  // sealed incompressible cell, so the salt's lab flux is φ_S = c_S·v̄_S times that (Σ v̄N = 0), its
+  // relaxation φ_S·D·(π/L)². The solvent's frame gave D with the factor 1: 5.3% fast at a salt volume
+  // fraction of 0.05, 43% at 0.3 (the review's ms2b); the matrix's frame φ_S·D with the factor 1, 3.9%
+  // fast at 0.05 (factor 0.9625), 18% at 0.3 (0.85), 27% at 0.7 (0.79). On 20 and 40 cells: second order
+  // at every fraction; the grid's, its steps at rtol 1e-8, where κ = √rtol from the start at 1e-6 had
+  // read 0.9995 of Newman's at 0.05)
   const Dp = 3e-10, Dm = 7e-10, Dpm = 1e-10, vS = 1e-4, Le = 1e-4;
   for (const [c0, vp, vm] of [[1000, 2e-5, 3e-5], [3000, 4e-5, 6e-5], [3000, 0, 0], [5000, 6e-5, 8e-5]]) {
-    const v = vp + vm, cS = (1 - v * c0) / vS, Dmodel = ((2 * c0 + cS) / cS) * ((2 * Dp * Dm) / (Dp + Dm)), want = cS * vS * Dmodel, tau = (Le * Le) / (Math.PI * Math.PI * want);
+    const v = vp + vm, cS = (1 - v * c0) / vS, factor = 1 - v * c0 + (v * c0 * v) / (2 * vS), Dmodel = ((2 * c0 + cS) / cS) * ((2 * Dp * Dm) / (Dp + Dm)) * factor, want = cS * vS * Dmodel, tau = (Le * Le) / (Math.PI * Math.PI * want);
     const err = [20, 40].map((cells) => {
       const cos = (x) => c0 * (1 + 1e-4 * Math.cos((Math.PI * x) / Le));
       const def = { T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
@@ -146,16 +156,24 @@ const salt = ({ c0 = 1000, vp = 2e-5, vm = 3e-5, cells = 40, left = { V: 0, ...l
   contacts: { left, right }, grid: { hmin: Le / cells, hmax: Le / cells }, ...(ports && { ports }),
 });
 
-test('impedance of a concentrated electrolyte: its Warburg time Newman\'s φ_S·D, Z(0) and Z(∞) as before', () => {
+test('impedance of a concentrated electrolyte: its Warburg time φ_S·D times the Flory–Huggins factor, Z(0) set by friction alone, Z(∞) as before', () => {
   // (Li | Li⁺X⁻ in S | Li at rest, 40 cells. Z(ω) = R∞ + (R0 − R∞)·tanh(u)/u, u = √(jωL²/4D), the finite
   // Warburg form of the salt's diffusion between two blocking-for-the-anion electrodes, with D the salt's
-  // lab diffusivity φ_S·D_model (the volume-averaged velocity v̄₊·I/F uniform, carrying nothing a uniform
-  // salt notices); the solvent's frame read D_model, 2.0% of R0 − R∞ off at a salt volume fraction of 0.05
-  // and 13% at 0.3 (the review's ms4). R0, the steady polarization's slope, and R∞, the ohmic part, were
-  // right before and are kept: 9.648001e-5 and 4.515264e-5 Ω·m² at 1 mol/L, 3.641502e-5 and 2.526292e-5 at
-  // 3 mol/L (ms4.out, 7 digits). At ω = 0.3, 1, 3 and 10 × 4D/L²: within 1e-3 of R0 − R∞, the grid's)
-  for (const [c0, vp, vm, R0, Rinf] of [[1000, 2e-5, 3e-5, 9.648001e-5, 4.515264e-5], [3000, 4e-5, 6e-5, 3.641502e-5, 2.526292e-5]]) {
-    const cS = (1 - (vp + vm) * c0) / vS, Dsalt = cS * vS * ((2 * c0 + cS) / cS) * ((2 * Dp * Dm) / (Dp + Dm)), w0 = (4 * Dsalt) / (Le * Le);
+  // lab diffusivity φ_S·D_model·(1 − φ_e + φ_e·v̄_e/(2v̄_S)) (the volume-averaged velocity v̄₊·I/F uniform,
+  // carrying nothing a uniform salt notices); the solvent's frame read D_model, 2.0% of R0 − R∞ off at a
+  // salt volume fraction of 0.05 and 13% at 0.3 (the review's ms4). R∞, the ohmic part, 4.515264e-5 and
+  // 2.526292e-5 Ω·m² at 1 and 3 mol/L (ms4.out, 7 digits), the frame's business not. R0, the steady
+  // polarization's slope, is set by friction alone in any consistent thermodynamics (I·V = the
+  // dissipation, at levels that are full potentials): (RT/F²)·L·[c_S/(Đ₊S·c·c_T) + 1/(Đ₊₋·c_T)],
+  // 9.648001e-5 at 1 mol/L and 3.641502e-5 at 3, whatever the factor (by hand: the summed ions give
+  // factor·(c_T/c_S)·dc/dx = −N/(2Đ₊S), and 2Δln c − v̄_e·Δc_T = (2/c)·factor·Δc, the factor cancelling).
+  // With the electrodes holding Li⁺'s level short of its v̄₊λ share (46211a1) it read 9.762273e-5, 1.2%
+  // high, the gap booked to the closure's pressure (the review of 46211a1). At ω = 0.3, 1, 3 and 10 ×
+  // 4D/L²: within 1e-3 of R0 − R∞, the grid's)
+  for (const [c0, vp, vm, Rinf] of [[1000, 2e-5, 3e-5, 4.515264e-5], [3000, 4e-5, 6e-5, 2.526292e-5]]) {
+    const v = vp + vm, cS = (1 - v * c0) / vS, cT = 2 * c0 + cS, factor = 1 - v * c0 + (v * c0 * v) / (2 * vS);
+    const R0 = ((RT / (F * F)) * Le) * (cS / (Dp * c0 * cT) + 1 / (Dpm * cT));
+    const Dsalt = cS * vS * (cT / cS) * ((2 * Dp * Dm) / (Dp + Dm)) * factor, w0 = (4 * Dsalt) / (Le * Le);
     const { m, s } = solved(salt({ c0, vp, vm }));
     const omegas = [0, 0.3 * w0, w0, 3 * w0, 10 * w0, 1e12], z = impedance(m, s.state, { terminals: ['right'], omegas });
     assert.ok(z.ok, z.reason ?? z.points.map((p) => p.reason).join('; '));
@@ -185,6 +203,112 @@ test('two reservoirs at x_A 0.9 and 0.01: equimolar counter-diffusion, N_A = c_T
     return Math.abs(sol.terminals.left.supply.A / N - 1);
   });
   assert.ok(err[2] < 4e-4 && err[0] / err[1] > 3.5 && err[1] / err[2] > 3.5, `N_A/N − 1: ${err}`);
+});
+
+test('sucrose in water between two reservoirs, v = 0: the flux Flory–Huggins\'s, and the book the reservoirs\' power dissipated, no work by the closure\'s pressure (Neon §5.1)', () => {
+  // (sucrose A, v̄_A 2.1e-4, in water S, 1.8e-5 m³/mol (r = v̄_A/v̄_S = 11.67), Đ 5e-10, 0.5 | 1.5 mol/L over
+  // 100 µm, every species held at both ends: open, equal pressures, v = 0. The volume frame's forces are
+  // c_i∇(η_i + v̄_iλ), ∇λ = −∇c_T; with v̄_A N_A + v̄_S N_S = 0 the binary friction gives
+  // N_A = −Đ·c_T v̄_S·(φ_S + r·φ_A)·∇c_A, c_T v̄_S = 1 + (v̄_S − v̄_A)c_A, φ_S + rφ_A = 1 + (v̄_A²/v̄_S − v̄_A)c_A,
+  // integrated across: N_A·L = −Đ·[c + (α + β)c²/2 + αβc³/3] between the ends (α = v̄_S − v̄_A, β =
+  // v̄_A²/v̄_S − v̄_A), by hand. The levels are full potentials, so the two reservoirs are given at one
+  // pressure, μ_i = RT·(ln(c_i/c_ref) − v̄_i·c_T) (p = 0; at RT ln(c/c_ref) they would be 26 MPa apart, which
+  // compile refuses by name, below); the power in at those levels, −N_A·Δμ_A − N_S·Δμ_S, is what is
+  // dissipated. On 20 and 40 cells N_A is 3.0e-4 then 7.5e-5 off, second order (the means fitted along
+  // each species' drift, its pressure's v̄_iΔλ̂ in it; 5.2e-5 and 1.3e-5 when the levels didn't carry λ̂);
+  // the pressure's work is rounding.
+  // The matrix's frame took sucrose (the larger v̄) for the solvent: N_A −0.047136, r times Newman's
+  // with water the solvent, and booked +1369 W/m² as 'flow: the volume flow in 'el'' in a dissipation
+  // of 1862, its check ok (Neon's exp2_physics.mjs, rerun on a657799))
+  const vA = 2.1e-4, vS = 1.8e-5, Dd = 5e-10, Le = 1e-4, cL = 500, cR = 1500, cS = (c) => (1 - vA * c) / vS;
+  const al = vS - vA, be = (vA * vA) / vS - vA, I = (c) => c + ((al + be) * c * c) / 2 + (al * be * c * c * c) / 3;
+  const NA = (-Dd * (I(cR) - I(cL))) / Le, NS = (-vA / vS) * NA;
+  const cT = (c) => c + cS(c), mu = (k, c) => RT * (Math.log((k === 'A' ? c : cS(c)) / 1000) - (k === 'A' ? vA : vS) * cT(c));
+  const bath = -(NA * (mu('A', cR) - mu('A', cL)) + NS * (mu('S', cR) - mu('S', cL)));
+  const held = (c) => ({ species: { A: { type: 'equilibrium', mu: mu('A', c) }, S: { type: 'equilibrium', mu: mu('S', c) } } });
+  const err = [20, 40].map((cells) => {
+    const r = compileDevice({
+      T, species: [{ name: 'A', z: 0, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
+      materials: { el: { epsr: 0, species: { A: { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { A: vA, S: vS } }, D: { 'A|S': Dd } } } },
+      regions: [{ name: 'el', material: 'el', length: Le }], contacts: { left: held(cL), right: held(cR) }, grid: { hmin: Le / cells, hmax: Le / cells },
+    }).solve();
+    assert.ok(r.ok, r.reason);
+    assert.ok(r.mixtures[0].velocity.every((v) => Math.abs(v) < 1e-15), `v: ${r.mixtures[0].velocity}`);
+    const power = check(r, { refine: false, order: false }).items.find((it) => it.name === 'power'), b = power.details;
+    const pressure = b.input.reduce((a, x) => a + Math.abs(x.power), 0);
+    assert.ok(power.ok && pressure < 1e-9 * b.dissipation, `${power.summary}: ${JSON.stringify(b.input)}`);
+    assert.ok(Math.abs(b.dissipation / bath - 1) < 5e-4, `dissipated ${b.dissipation} W/m² vs the reservoirs' power at the closed form's fluxes ${bath}`);
+    return Math.abs(r.flux.A[3] / NA - 1);
+  });
+  assert.ok(err[1] < 1e-4 && err[0] / err[1] > 3.5, `N_A/N_A,FH − 1: ${err} (N_A,FH ${NA})`);
+  // (two reservoirs at their molar levels: two pressures, RT·Δc_T apart, refused naming both)
+  const unequal = (c) => ({ species: { A: { type: 'equilibrium', mu: RT * Math.log(c / 1000) }, S: { type: 'equilibrium', mu: RT * Math.log(cS(c) / 1000) } } });
+  assert.throws(() => compileDevice({ T, species: [{ name: 'A', z: 0, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
+    materials: { el: { epsr: 0, species: { A: { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { A: vA, S: vS } }, D: { 'A|S': Dd } } } },
+    regions: [{ name: 'el', material: 'el', length: Le }], contacts: { left: unequal(cL), right: unequal(cR) } }),
+  (e) => /open at both ends, its two reservoirs at different pressures: .*contacts\.left's reservoir A 500\.000, S 49722\.2 and contacts\.right's A 1500\.00, S 38055\.6 mol\/m³, contacts\.right's pressure -2\.64\d+e\+7 Pa above contacts\.left's/.test(e.message), 'the refusal names both reservoirs and the pressure between them');
+});
+
+test('where one species alone takes room its level is its store\'s: holding, passing or reacting it short of an open end is refused by name; given a second species any volume, the port\'s osmotic flux is van \'t Hoff\'s', () => {
+  // (Li⁺X⁻ in water, the ions of v̄ 0: water alone takes room. A salt gradient, the left contact holding
+  // the ions at 100 mol/m³ and a bath of all three at 1000 on the right, and a port over the left 10 µm
+  // exchanging water with an outside phase at the bath's water level. With the levels full potentials
+  // the water there is 2v̄_S(c₂ − c) RT above the bath's (λ̂ = c_T(bath) − c_T at a uniform pressure), and
+  // flows out at k·∫w·2v̄_S(c₂ − c) (by hand), −3.07557e-9 mol/(m²·s); its level the store's, it moved 0
+  // (−2e-23, the same on 0afe046, 3d2bc0d and 3a52558: an old gap). So refused by name, and with the
+  // ions at v̄ 1e-12 the levels carry λ̂ and the flux is the closed form's at the device's own profile)
+  const vS = 1.8e-5, c1 = 100, c2 = 1000, L = 1e-4, w = 1e-5, k = 1e-2, lev = (c) => VT * Math.log(c / 1000);
+  const cell = (vion, { leftS = false, reaction = false } = {}) => ({ T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }, ...(reaction ? [{ name: 'A', z: 0, cRef: 1000 }] : [])],
+    materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 }, ...(reaction && { A: { mu0: 0 } }) }, maxwellStefan: { closure: { volumes: { 'Li+': vion, 'X-': vion, S: vS, ...(reaction && { A: 0 }) } }, D: { 'Li+|S': 1e-9, 'X-|S': 2e-9, 'Li+|X-': 3e-10, ...(reaction && { 'A|S': 1e-9, 'Li+|A': 1e-9, 'X-|A': 1e-9 }) } } } },
+    regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': c2, 'X-': c2, ...(reaction && { A: 1 }) } }],
+    contacts: {
+      // (holding S beside Li⁺ alone, X⁻ blocked: a closed end; with all three held it would be open, allowed)
+      left: { V: 0, terminal: 'Li+', species: leftS ? { 'Li+': { type: 'equilibrium', offset: lev(c1) }, S: { type: 'equilibrium', mu: RT * Math.log(1 / vS / 1000) } } : { 'Li+': { type: 'equilibrium', offset: lev(c1) }, 'X-': { type: 'equilibrium', offset: -lev(c1) } }, phi: 'bulk' },
+      right: { V: 0, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: lev(c2) }, 'X-': { type: 'equilibrium', offset: -lev(c2) }, S: { type: 'equilibrium', mu: RT * Math.log((1 - 2 * vion * c2) / vS / 1000) }, ...(reaction && { A: { type: 'equilibrium', mu: 0 } }) }, phi: 'bulk' },
+    },
+    ...(!leftS && !reaction && { ports: [{ name: 'mem', region: 'el', from: 0, to: w, species: { S: { type: 'exchange', k, mu: RT * Math.log((1 - 2 * vion * c2) / vS / 1000) } } }] }),
+    ...(reaction && { bulkReactions: [{ equation: 'A = S', kf: { el: 1 } }] }),
+    grid: { hmin: L / 40, hmax: L / 40 } });
+  const blocker = /'S' alone takes room in 'el' .* its level is its store's, not its full potential: the closure's pressure share −RT·v̄·c_T isn't carried.*van 't Hoff's\)\. Planned \(a 2\.0 blocker, ROADMAP\): give a second species of 'el' a partial molar volume/;
+  const refused = (def, where) => assert.throws(() => compile(def), (e) => e instanceof SliceError && e.message.startsWith(where) && blocker.test(e.message), where);
+  refused(cell(0), 'ports[0]: it passes');
+  refused(cell(0, { leftS: true }), 'contacts.left: it holds');
+  refused(cell(0, { reaction: true }), 'bulkReactions[0]: it takes part');
+  const { sol } = solved(cell(1e-12));
+  let want = 0;
+  for (let g = 0; g < sol.x.length - 1 && sol.x[g] < w; g++) want -= k * (Math.min(sol.x[g + 1], w) - sol.x[g]) * 2 * vS * (c2 - 0.5 * (sol.c['Li+'][g] + sol.c['Li+'][g + 1]));
+  const got = sol.terminals.mem.supply.S;
+  assert.ok(Math.abs(got / want - 1) < 1e-4 && Math.abs(got / -3.07557e-9 - 1) < 1e-4, `the port's water flux ${got} vs van 't Hoff's ${want}`);
+});
+
+test('a face between a Maxwell–Stefan liquid and an ideal molar region: no partition at equilibrium; driven, the face links full potentials, c_A partitioned by e^{−v̄_A·λ̂} there, and no work by the closure\'s pressure (Neon\'s follow-up to §5.1)', () => {
+  // (sucrose A in water S, a reservoir at the left, joined at a face passing A (S blocked) to an ideal
+  // region of A, same μ° and c_ref, A held at the right. The reservoir's molar levels keep its closure,
+  // so its λ̂ is 0 and the liquid's pressure p̂ = c_T there. At equal held levels the composition is
+  // uniform, λ̂ = 0 at the face, and c_A is equal across it: no ln(c_T/c_ref) partition (a store on mole
+  // fractions would put c_T/c_ref ≈ 50 there). Driven (500 | 400 mol/m³), A carries its volume across the
+  // face and water flows in from the reservoir, v = v̄_A·N_A; the face links A's full potential, so
+  // across it c_A,liq/c_A,gel = e^{−v̄_A·λ̂_face}, λ̂_face = c_T(reservoir) − c_T(face) at a uniform pressure
+  // (by hand), and the reservoirs' and the gel's powers at their levels are the dissipation, the
+  // closure's pressure's share rounding (46211a1, its levels short of v̄_iλ̂, booked 0.2775 of 0.842 W/m²
+  // to it))
+  const vA = 2.1e-4, vS = 1.8e-5, cS = (c) => (1 - vA * c) / vS;
+  const run = (cL, cR) => compileDevice({
+    T, species: [{ name: 'A', z: 0, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
+    materials: { liq: { epsr: 0, species: { A: { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { A: vA, S: vS } }, D: { 'A|S': 5e-10 } } }, gel: { epsr: 0, species: { A: { D: 1e-9, mu0: 0 } } } },
+    regions: [{ name: 'liq', material: 'liq', length: 5e-5, c0: { A: cL, S: cS(cL) } }, { name: 'gel', material: 'gel', length: 5e-5, c0: { A: cR } }],
+    interfaces: [{ species: { S: 'blocked' } }],
+    contacts: { left: { species: { A: { type: 'equilibrium', mu: RT * Math.log(cL / 1000) }, S: { type: 'equilibrium', mu: RT * Math.log(cS(cL) / 1000) } } }, right: { species: { A: { type: 'equilibrium', mu: RT * Math.log(cR / 1000) } } } },
+    grid: { hmin: 2.5e-6, hmax: 2.5e-6 },
+  }).solve();
+  const rest = run(500, 500), g = rest.x.findIndex((x) => x >= 5e-5);
+  assert.ok(rest.ok && rest.x[g + 1] === rest.x[g], rest.reason ?? 'the face\'s two nodes');
+  const p0 = check(rest, { refine: false, order: false }).items.find((it) => it.name === 'power');
+  assert.ok(Math.abs(rest.c.A[g] / 500 - 1) < 1e-12 && Math.abs(rest.c.A[g + 1] / 500 - 1) < 1e-12 && p0.ok && /equilibrium/.test(p0.summary), `at rest: c_A ${rest.c.A[g]} | ${rest.c.A[g + 1]}, ${p0.summary}`);
+  const r = run(500, 400), v = r.mixtures[0].velocity, b = check(r, { refine: false, order: false }).items.find((it) => it.name === 'power');
+  const cT = (k) => r.c.A[k] + r.c.S[k], partition = Math.exp(-vA * (cT(0) - cT(g))), work = b.details.input.find((x) => /^pressure: the closure's/.test(x.work));
+  assert.ok(r.ok && b.ok && Math.abs(v[0] / (vA * r.flux.A[0]) - 1) < 1e-12 && Math.abs(r.c.A[g] / r.c.A[g + 1] / partition - 1) < 1e-10 && Math.abs(partition - 1) > 0.05
+    && (!work || Math.abs(work.power) < 1e-6 * b.details.dissipation), `driven: v ${v[0]}, c_A ${r.c.A[g]} | ${r.c.A[g + 1]} against e^{−v̄_Aλ̂} ${partition}, ${b.summary}`);
 });
 
 test('a reaction that makes the former solvent: A = B between two reservoirs is reaction–diffusion at Đ; A = 2 B against a closed end, the gas it makes flowing out the open one', () => {
@@ -291,16 +415,22 @@ test('the compression of a region with no open end: a sealed gas\'s pressure whe
 });
 
 // the review's closed form for a held Li⁺ window over [L/2, L] at 0.02 V against a lithium electrode at
-// 0 (c2ref.py, ported): on [0, L/2] N₋ = N_S = 0 and N₊ = N, the two ions' equations summed give G(c) =
-// G(c_a) − (N/2Đ₊S)·y, G(c) = c + 2v̄_S(−c/v − ln(1 − v·c)/v²), and the anion's own, dragged by the passing
-// lithium, 2 ln(c_w/c_a) − V/V_T = (N/Đ₊₋)∫dy/c_T; the window uniform at c_w; the salt conserved
+// 0 (c2ref.py, ported), with the closure's pressure: on [0, L/2] N₋ = N_S = 0 and N₊ = N, the two ions'
+// equations summed give G(c) = G(c_a) − (N/2Đ₊S)·y, dG = factor·c_T/c_S·dc, factor = 1 − v·c +
+// v²c/(2v̄_S), so G(c) = (2v̄_S − v)²c²/(4v̄_S) − ln(1 − v·c)/v (by hand, and against Simpson's rule of dG),
+// and the anion's own, dragged by the passing lithium, Δη₋ = (N/Đ₊₋)∫dy/c_T, each level a full potential
+// (η_i = ln c_i + z_iφ̂ + v̄_iλ̂, λ̂ = p̂ − c_T at a uniform pressure): the electrode and the window hold Li⁺'s,
+// so 2 ln(c_w/c_a) − v̄_e·Δc_T − V/V_T = (N/Đ₊₋)∫dy/c_T (by hand); the window uniform at c_w; the salt
+// conserved. 384.0365 A/m², c_w 1071.4172. Newman's thermodynamics (factor 1) gives 385.1713; Flory–Huggins
+// with the electrodes short of v̄₊λ̂ (46211a1), 380.1614
 function heldWindow() {
   const v = 5e-5, V = 0.02, c0 = 1000;
-  const G = (c) => c + 2 * vS * (-c / v - Math.log1p(-v * c) / (v * v)), dG = (c) => 1 + (2 * c * vS) / (1 - v * c), cTot = (c) => (1 - v * c) / vS + 2 * c;
+  const cTot = (c) => (1 - v * c) / vS + 2 * c, G = (c) => ((2 * vS - v) * (2 * vS - v) * c * c) / (4 * vS) - Math.log1p(-v * c) / v;
+  const dG = (c) => ((1 - v * c + (v * v * c) / (2 * vS)) * cTot(c) * vS) / (1 - v * c);
   const quad = (f, a, b) => { const n = 4000, h = (b - a) / n; let s = f(a) + f(b); for (let k = 1; k < n; k++) s += (k % 2 ? 4 : 2) * f(a + k * h); return (s * h) / 3; };
   const eqs = ([ca, cw]) => {
     const N = (-(G(cw) - G(ca)) * 2 * Dp) / (Le / 2), dy = -(2 * Dp) / N;
-    return [2 * Math.log(cw / ca) - V / VT - (N / Dpm) * dy * quad((c) => dG(c) / cTot(c), ca, cw), dy * quad((c) => c * dG(c), ca, cw) + (cw * Le) / 2 - c0 * Le];
+    return [2 * Math.log(cw / ca) - v * (cTot(cw) - cTot(ca)) - V / VT - (N / Dpm) * dy * quad((c) => dG(c) / cTot(c), ca, cw), dy * quad((c) => c * dG(c), ca, cw) + (cw * Le) / 2 - c0 * Le];
   };
   let x = [800, 1050];
   for (let it = 0; it < 40; it++) {
@@ -314,12 +444,14 @@ function heldWindow() {
 
 test('a held window in a mixture (finding 8): byKind clean, the current against the closed form; the ledger refuses a stepped state by name', () => {
   // (Li | Li⁺X⁻ in S | wall, Li⁺ held over [L/2, L] at 0.02 V: a steady current from the electrode into the
-  // window, X⁻ and S stagnant, v = v̄₊·N₊ before the window and falling to 0 across it. The review's closed
-  // form: 385.1713 A/m², c_w 1068.9955 (its c2ref.py), the device 4e-5 from it on 40 cells. byKind read
+  // window, X⁻ and S stagnant, v = v̄₊·N₊ before the window and falling to 0 across it. The closed form:
+  // 384.0365 A/m², c_w 1071.4172 (the review's c2ref.py with the closure's pressure, the holds full
+  // potentials), the device 4.0e-5 from it on 40 cells; the matrix's frame read Newman's 385.1713 to 4e-5,
+  // and the volume frame with the holds short of v̄₊λ̂ (46211a1) 380.18. byKind read
   // 20 violations, "coupled: no level to move each affinity by", on the window's segments, where Li⁺ is
   // held at both ends: now the dissipation's sign there, the equilibrium checks over the free members)
   const ref = heldWindow();
-  assert.ok(Math.abs(ref.I / 385.1713 - 1) < 1e-6 && Math.abs(ref.cw / 1068.9955 - 1) < 1e-6, `the closed form: ${ref.I}, ${ref.cw}`);
+  assert.ok(Math.abs(ref.I / 384.03646 - 1) < 1e-6 && Math.abs(ref.cw / 1071.41717 - 1) < 1e-6, `the closed form: ${ref.I}, ${ref.cw}`);
   const def = salt({ right: {}, ports: [{ name: 'p', region: 'el', from: Le / 2, terminal: 'Li+', V: 0.02, species: { 'Li+': { type: 'equilibrium', offset: 0 } } }] });
   const { m, s, sol } = solved(def);
   assert.ok(Math.abs(Math.abs(sol.terminals.p.current) / ref.I - 1) < 1e-4, `I ${sol.terminals.p.current} vs ${ref.I}`);
@@ -334,32 +466,35 @@ test('a held window in a mixture (finding 8): byKind clean, the current against 
   assert.ok(!stepped.ok && /ledger: the state must be a steady state .* "stepped"/.test(stepped.reason), JSON.stringify(stepped));
 });
 
-test('the second law with the frame: the groups dissipate at every state, the flow\'s work is booked: 0 for a gas or a still matrix, the Gibbs–Duhem residual\'s where a liquid\'s solvent moves', () => {
-  // (byKind's coupled check on the diffusion groups at random states, the flow's channels driven, naming
-  // their work; at a steady state the ledger balances with the flow among its inputs. Its work per
-  // segment is −u_ref·Σ c̃_i Δη_i, u_ref the matrix's velocity (or v/Σv̄c̃ with no matrix). For an ideal gas
-  // at uniform c_T, c̃_i Δη_i = Δc_i with logarithmic means, so 0 to rounding (Stefan's tube, the gas moving
-  // at N_A/c_T); in the polarized cell the solvent is still at its steady state, so 0 again (1e-18 of
-  // the dissipation, measured). Where the solvent flows, through a liquid whose ideal levels on the molar
-  // scale keep no Gibbs–Duhem under a volume closure (Σ c_i∇η_i = ∇c_T, c_T varying with the salt), it
-  // isn't: a film drying through a port, its right end a bath of all three)
-  const zeroFlow = (m, s, what) => {
+test('the second law with the frame: the groups dissipate at every state; the closure\'s pressure is in the levels, so what the volume flow carries does no work: the terminals\' powers at their levels are the dissipation', () => {
+  // (byKind's coupled check on the diffusion groups at random states, the carried channels driven, naming
+  // their work; at a steady state the ledger balances. The carried channels' work per segment is
+  // −u_ref·Σ c̃_i Δη_i, u_ref = v/Σv̄c̃: with each level a full potential (η_i = ln c_i + z_iφ̂ + v̄_iλ̂, λ̂ =
+  // p̂ − c_T, features.js lambdaTerm) Σ c_i∇η_i = 0 at a uniform pressure, Gibbs–Duhem, and on a segment
+  // the residual is the discretisation's alone. For an ideal gas at uniform c_T, c̃_i Δη_i = Δc_i with
+  // logarithmic means: 0 to rounding (Stefan's tube). Where a liquid's volume moves: the polarized cell,
+  // the lithium carrying its volume v̄₊·N₊ from one electrode to the other, 5e-8 of the dissipation
+  // (46211a1, its levels short of v̄_iλ̂, booked −0.01195 W/m² of 1.0106 there, v·RT·Δc_T); a film drying
+  // through a port, its right end a bath of all three)
+  const pressure = (m, s, what) => {
     for (const [kind, k] of Object.entries(P.byKind(m, { samples: 4 }))) none(k.violations, `${what}: ${kind}`);
-    const book = P.ledger(m, s.state), flow = book.input.find((x) => /volume flow/.test(x.work));
-    assert.ok(book.ok && Math.abs(book.residual) < 1e-12 * book.scale && flow, `${what}: ${JSON.stringify(book)}`);
-    return flow.power / book.dissipation;
+    const book = P.ledger(m, s.state), work = book.input.find((x) => /^pressure: the closure's/.test(x.work));
+    assert.ok(book.ok && Math.abs(book.residual) < 1e-12 * book.scale && work, `${what}: ${JSON.stringify(book)}`);
+    return { work: work.power, dissipation: book.dissipation };
   };
   {
     const { m, s } = solved(gas({ ends: { A: [24, 0.4], B: [null, 39.6] } }));
-    assert.ok(Math.abs(zeroFlow(m, s, 'Stefan\'s tube')) < 1e-12, 'the gas: no flow work');
+    const b = pressure(m, s, 'Stefan\'s tube');
+    assert.ok(Math.abs(b.work / b.dissipation) < 1e-12, `the gas: no work by the closure's pressure (${b.work} of ${b.dissipation})`);
   }
   {
-    const { m, s } = solved(salt({ right: { V: 0.01, ...li(1000) } }));
-    assert.ok(Math.abs(zeroFlow(m, s, 'the polarized cell')) < 1e-12, 'a still matrix: no flow work');
+    const { m, s, sol } = solved(salt({ right: { V: 0.01, ...li(1000) } }));
+    const b = pressure(m, s, 'the polarized cell'), v = sol.mixtures[0].velocity;
+    assert.ok(v.every((u) => Math.abs(u / v[0] - 1) < 1e-9) && Math.abs(v[0]) > 1e-9 && Math.abs(b.work / b.dissipation) < 1e-6, `v ${v[0]}: the closure's pressure's work ${b.work} of ${b.dissipation} dissipated`);
   }
   const bath = { V: 0, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 }, 'X-': { type: 'equilibrium', offset: 0 }, S: { type: 'equilibrium', mu: RT * Math.log(9.5) } }, phi: 'bulk' };
   const { m, s, sol } = solved(salt({ right: bath, ports: [{ name: 'p', region: 'el', from: Le / 2, species: { S: { type: 'exchange', k: 10, mu: RT * Math.log(5) } } }] }));
   assert.ok(sol.mixtures[0].velocity.at(-1) < 0 && sol.terminals.right.supply.S > 0, `the solvent flows in from the bath (toward −x): v ${sol.mixtures[0].velocity.at(-1)}, S ${sol.terminals.right.supply.S}`);
-  const share = zeroFlow(m, s, 'the drying film');
-  assert.ok(Math.abs(share) > 1e-6, `where the solvent flows, its work booked: ${share} of the dissipation`);
+  const b = pressure(m, s, 'the drying film');
+  assert.ok(Math.abs(b.work / b.dissipation) < 1e-6, `the drying film: the closure's pressure's work ${b.work} of ${b.dissipation}`);
 });
