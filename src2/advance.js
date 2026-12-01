@@ -85,9 +85,10 @@
 // start, a jump or a landing, each current (the trace's and the end's) the step's ledger reading, and
 // no rerun. It says so: diagnostics.promise 'off', currentError and voltageError absent (not NaN), and
 // its state carries no error (state.carried.lost, so a promised call from it refuses by name). Refusals
-// are as ever: Newton's and the model's. On the Fe CV recorded every mV it lands within 1.34e-3 A/m²
-// of the promised trace, inside 1.x's own 1.46e-3 (6.4e-5 of the peak, 1.x at 1 mV steps against its
-// 0.03 mV run), in 1,278 steps against the promised 2,442 (1.x 1,213): 2.0/speed-parity.
+// are as ever: Newton's and the model's. On the Fe CV recorded every mV it lands within 1.42e-3 A/m²
+// of the promised trace and 1.52e-3 of 2.0's own converged one (rtol 1e-7), about 1.x's own accuracy
+// there, 1.46e-3 (6.4e-5 of the peak: 1.x at 1 mV steps against its 0.03 mV run), in 1,292 steps
+// against the promised 2,850 (1.x 1,213): 2.0/speed-parity.
 // A terminal current is held to more than the norm sees: each held terminal's current is read from
 // the state and returned with currentError, advance's own estimate of its error at that time; where
 // that estimate exceeds 3·(rtol·max(|I|, |ΔI|) + currentAtol + currentResolution), ΔI the current's
