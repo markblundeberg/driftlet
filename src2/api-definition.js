@@ -1,0 +1,493 @@
+// The public definition (the Stage 3 API draft §1) and its translation onto src2's compile.
+//
+// CONTRACT
+//
+// translate(def) → { def1, gating }: def is driftlet 2.0's definition, plain data (JSON-able,
+// structured-cloneable), in SI; def1 is the same device in the spelling src2's compile reads
+// (definition.js: 1.x's subset), and gating the calibration of each gated face, { 'A|B': { k,
+// inside, voltage } }. A definition that can't be translated throws a DefinitionError whose message
+// starts with the path of the offending field in def's own spelling and names the fix. What it
+// translates:
+// - plain data only: a function anywhere is refused (it can't go to a Worker or into a file, and a
+//   model's key can't tell two apart), naming kit tabulate() for a profile (D7); a waveform on a
+//   terminal is refused as a control of advance();
+// - version: 2 or absent; 1 (or anything else) refused, naming the migration table;
+// - T required (K), no default; library: [pieces], each { species, materials }, merged by name (a
+//   species given twice differently, or a material twice, refused);
+// - regions: name required (a string with no '|' or '/', the separators of faces and edit paths),
+//   donors/acceptors (mol/m³) → fixedCharge = F·(N_D − N_A) (C/m³), one or the other; grade: {
+//   species: { name: { mu0, cRef, D } }, epsr } → src2's grade (its species at its top level);
+// - interfaces: keyed 'A|B' (or an array, the positional spelling); capacitance: { C, zeroCharge }
+//   → phi: { type: 'capacitive', C } and zeroCharge (D5); gates need gating: { inside, voltage }
+//   (D11): inside, the region whose φ less the other's the rates read; voltage 'membrane' (the
+//   membrane's own drop) or 'bath-to-bath' (the voltage between the two baths, Hodgkin and
+//   Huxley's): the rates' midpoints and scales × k and C ÷ k, k = 1 − C·Σ_sides λ_D/ε, λ_D from each
+//   side's composition (its contact's bath, or its region's c0), so the membrane in series with its
+//   two diffuse layers is the fit's. An inside on the left flips each midpoint and scale (src2's gates
+//   read φ_right − φ_left);
+// - contacts: capacitance → src2's capacitive φ law with zeroCharge; phi: { type: 'pinned',
+//   zeroCharge } → src2's pinned law and zeroCharge; 'uncharged' → src2's 'neutral' (1.x's 'neutral'
+//   refused, naming the rename); a bath: { c, reference, offset?, material? } → each species of c held
+//   at its level μ° + RT·ln(c/c_ref), relative to the reference's: a species ('Cl-'), a kit electrode
+//   ({ ion, offset }: AgAgCl puts Cl⁻ 1.13788 V above the wire), or 'phi' (the bath's φ), allowed
+//   only where it is exact (every bath of the device read so, in one material with no statistics
+//   model: D6); 1.x's guards ported: its composition neutral (to 1e-9 of its ionic sum, with the end
+//   region's fixed charge), each species present in the end material and above 0, ideal statistics,
+//   no φ law or capacitor beside it, no species links or terminal beside it;
+// - ports: an object keyed by name (1.x's array refused), window: [x0, x1] in device x → src2's
+//   from/to in metres into the region (1.x's from/to refused: read in device x a copied window sits
+//   silently elsewhere); light: an object keyed by name (an array refused);
+// - every other key at the top, a region, a face, a contact or a port refused by name, with the
+//   nearest spelling (1.x's renames first).
+// Everything else passes through to src2's compile, which validates it in the same paths.
+//
+// respell(text, meta) → text with src2's spelling of the definition (ports[k], light[k], a
+// contact's or face's phi.C and zeroCharge, φ law 'neutral') and its function-call hints
+// (solve(model, null), carry(model, state), …) in the public API's, where src2's message names
+// them. meta is translate's.
+//
+// editDefinition(def, patch) and regridDefinition(def, grid) → a new definition: the edit's
+// '/'-paths by name (a region by its name, a port, light source or contact by its key, a face by
+// 'A|B', a species by its name, a bulk reaction by its index), each value replacing what is there
+// whole (D8); the grid, a terminal's drive (V, I, R) and a region's c0 refused as other verbs' jobs.
+// A regrid's top-level options replace the definition's grid and every region's own; regions: {
+// name: options } replaces those regions' own.
+import { FARADAY, GAS_CONSTANT, EPS0 } from './constants.js';
+import { nearest } from './options.js';
+
+export class DefinitionError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'DefinitionError';
+  }
+}
+const need = (ok, message) => { if (!ok) throw new DefinitionError(message); };
+export const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !ArrayBuffer.isView(v);
+const shown = (v) => (typeof v === 'string' ? JSON.stringify(v) : typeof v === 'function' ? 'a function' : JSON.stringify(v) ?? String(v));
+export const isWave = (v) => isObj(v) && Array.isArray(v.t) && Array.isArray(v.values);
+
+// --- keys: each level's, and 1.x's renames (a rename's message, or the 2.0 key it became)
+const TOP = ['version', 'T', 'library', 'species', 'materials', 'regions', 'interfaces', 'contacts', 'ports', 'bulkReactions', 'light', 'grid', 'geometry'];
+const TOP_RENAMES = { faces: 'interfaces', reactions: 'bulkReactions', temperature: 'T', layers: 'regions', terminals: 'contacts', mesh: 'grid' };
+const REGION = ['name', 'material', 'length', 'c0', 'fixedCharge', 'donors', 'acceptors', 'grade', 'velocity', 'mixing', 'grid'];
+const REGION_RENAMES = { thickness: 'length', width: 'length', doping: 'donors or acceptors (mol/m³)', Nd: 'donors', Na: 'acceptors', ND: 'donors', NA: 'acceptors' };
+const FACE = ['capacitance', 'diffuse', 'inner', 'reactions', 'gates', 'gating', 'species', 'phi', 'dipole', 'step', 'planes', 'gaps', 'sheetCharge', 'surface'];
+const CONTACT = ['V', 'I', 'R', 'terminal', 'species', 'phi', 'capacitance', 'bath'];
+const PORT = ['region', 'window', 'V', 'I', 'R', 'terminal', 'offset', 'area', 'capacitance', 'reactions', 'species', 'surface', 'gates', 'bath'];
+const BATH = ['c', 'reference', 'offset', 'material'];
+
+function keysOf(obj, path, known, renames = {}, said = {}) {
+  for (const k of Object.keys(obj)) {
+    if (known.includes(k) || obj[k] === undefined) continue;
+    if (said[k]) need(false, `${path}.${k}: ${said[k]}`);
+    const near = renames[k] ?? nearest(k, new Set(known));
+    need(false, `${path}.${k}: not a key here${near ? `: did you mean ${near}?` : ''} (${path === 'the definition' ? 'a definition' : path} takes ${known.join(', ')})`);
+  }
+}
+
+// --- plain data: no function anywhere, and no waveform on a terminal
+function plainData(v, path, seen = new Set()) {
+  if (typeof v === 'function') {
+    if (/statistics/.test(path)) need(false, `${path}: a function isn't data (it can't go to a Worker or into a file, and a model's key can't tell two apart): custom statistics will come through compile(def, { extensions }) named here by a string, which src2 can't yet do`);
+    need(false, `${path}: a function isn't data (it can't go to a Worker or into a file, and a model's key can't tell two apart): give a table, { x, values } in device x (the kit's tabulate(f, { x0, x1, n }) makes one)`);
+  }
+  if (v === null || typeof v !== 'object' || ArrayBuffer.isView(v)) {
+    need(typeof v !== 'symbol' && typeof v !== 'bigint', `${path}: ${typeof v} isn't plain data`);
+    return;
+  }
+  need(!seen.has(v), `${path}: the definition refers to itself (it must be plain data, a tree)`);
+  seen.add(v);
+  if (Array.isArray(v)) v.forEach((x, k) => plainData(x, `${path}[${k}]`, seen));
+  else {
+    const proto = Object.getPrototypeOf(v);
+    need(proto === Object.prototype || proto === null, `${path}: ${proto?.constructor?.name ?? 'an object'} isn't plain data (give a plain object)`);
+    for (const [k, x] of Object.entries(v)) plainData(x, path ? `${path}.${k}` : k, seen);
+  }
+  seen.delete(v);
+}
+
+// the library's pieces merged into species and materials, by name
+export function mergeLibrary(def) {
+  if (def.library === undefined) return def;
+  need(Array.isArray(def.library), "library must be an array of pieces ({ species, materials }), e.g. [semiconductor('Si')]");
+  const species = [...(def.species ?? [])], materials = { ...(def.materials ?? {}) };
+  def.library.forEach((piece, k) => {
+    need(isObj(piece), `library[${k}] must be a piece, { species, materials } (as the kit's semiconductor('Si') or aqueous([...]) return)`);
+    keysOf(piece, `library[${k}]`, ['species', 'materials']);
+    for (const sp of piece.species ?? []) {
+      const had = species.find((s) => s.name === sp.name);
+      if (had) need(had.z === sp.z && (had.cRef ?? null) === (sp.cRef ?? null), `library[${k}]: species '${sp.name}' is given twice, differently (z ${had.z}, cRef ${had.cRef} and z ${sp.z}, cRef ${sp.cRef}): give it once`);
+      else species.push(sp);
+    }
+    for (const [name, m] of Object.entries(piece.materials ?? {})) {
+      need(!materials[name], `library[${k}]: material '${name}' is given twice: rename one (semiconductor('Si', { material: 'Si2' }))`);
+      materials[name] = m;
+    }
+  });
+  const { library, ...rest } = def;
+  return { ...rest, species, materials };
+}
+
+// --- a capacitor: capacitance: { C, zeroCharge } (D5), 1.x's phi: { type: 'capacitive', C } refused
+const capacitive1x = (obj, path) => need(!(obj.phi?.type === 'capacitive' || obj.phi === 'capacitive'), `${path}.phi: { type: 'capacitive', C } became capacitance: { C, zeroCharge } in 2.0 (zeroCharge inside it, as at a port)`);
+function capacitor(obj, path, { zeroChargeNeeded }) {
+  capacitive1x(obj, path);
+  need(obj.zeroCharge === undefined, `${path}.zeroCharge: in 2.0 a zero charge sits inside what it belongs to: capacitance: { C, zeroCharge }, or a pinned φ law, phi: { type: 'pinned', zeroCharge }`);
+  const out = { ...obj };
+  if (out.phi?.type === 'pinned') {
+    const { zeroCharge, ...phi } = out.phi;
+    need(zeroCharge !== undefined, `${path}.phi.zeroCharge: a pinned φ law says where it holds zero charge, phi: { type: 'pinned', zeroCharge } (V − φ at the edge, V)`);
+    out.phi = phi;
+    out.zeroCharge = zeroCharge;
+  }
+  if (obj.capacitance === undefined) return out;
+  const c = obj.capacitance;
+  need(isObj(c), `${path}.capacitance must be { C (F/m²), zeroCharge }`);
+  keysOf(c, `${path}.capacitance`, ['C', 'zeroCharge']);
+  need(typeof c.C === 'number' && c.C > 0 && Number.isFinite(c.C), `${path}.capacitance.C must be a capacitance per area > 0 (F/m²), got ${shown(c.C)}`);
+  need(out.phi === undefined, `${path}: a capacitor is its φ law: give capacitance or phi, not both`);
+  need(!zeroChargeNeeded || c.zeroCharge !== undefined, `${path}.capacitance.zeroCharge: where the capacitor holds zero charge is physics, never defaulted: ${zeroChargeNeeded}`);
+  delete out.capacitance;
+  out.phi = { type: 'capacitive', C: c.C };
+  if (c.zeroCharge !== undefined) out.zeroCharge = c.zeroCharge;
+  return out;
+}
+
+// --- gates: which side is inside, and the voltage their rates were fitted in (D11)
+function gating(face, path, def, f, left, right) {
+  const g = face.gating;
+  if (face.gates === undefined) {
+    need(g === undefined, `${path}.gating: there are no gates to calibrate`);
+    return { face, info: null };
+  }
+  need(isObj(g) && [left.name, right.name].includes(g.inside), `${path}.gating: gates read the membrane's voltage, inside less outside: give gating: { inside: '${right.name}' or '${left.name}', voltage: 'bath-to-bath' (the rates' fit, Hodgkin and Huxley's) or 'membrane' }`);
+  keysOf(g, `${path}.gating`, ['inside', 'voltage']);
+  need(['bath-to-bath', 'membrane'].includes(g.voltage), `${path}.gating.voltage: the voltage the rates were fitted in, 'bath-to-bath' (between two electrodes in the baths; Hodgkin and Huxley's) or 'membrane' (the membrane's own drop), got ${shown(g.voltage)}`);
+  const C = face.capacitance?.C;
+  need(typeof C === 'number' && C > 0, `${path}: gates sit on a membrane: give capacitance: { C }`);
+  const sign = g.inside === right.name ? 1 : -1;
+  let k = 1;
+  if (g.voltage === 'bath-to-bath') {
+    const RT = GAS_CONSTANT * def.T;
+    const lambdaOverEps = (reg, r, side) => {
+      const mat = def.materials?.[reg.material];
+      const end = r === 0 ? 'left' : r === def.regions.length - 1 ? 'right' : null;
+      const c = (end && def.contacts?.[end]?.bath?.c) ?? (isObj(reg.c0) ? reg.c0 : undefined);
+      need(isObj(c) && Object.values(c).every((v) => typeof v === 'number'), `${path}.gating: translating the rates from the bath-to-bath voltage to the membrane's needs the ${side} side's composition (its contact's bath, or regions '${reg.name}' c0 as numbers)`);
+      const eps = (face.diffuse?.epsr ?? mat?.epsr) * EPS0;
+      need(eps > 0, `${path}.gating: the ${side} side is strictly neutral: give the face diffuse: { epsr }`);
+      const zz = (def.species ?? []).reduce((q, sp) => q + sp.z * sp.z * (c[sp.name] ?? 0), 0);
+      need(zz > 0, `${path}.gating: the ${side} side's composition holds no ions to screen with`);
+      return Math.sqrt((eps * RT) / (FARADAY * FARADAY * zz)) / eps;
+    };
+    k = 1 - C * (lambdaOverEps(left, f, 'left') + lambdaOverEps(right, f + 1, 'right'));
+    need(k > 0.5, `${path}.gating: the diffuse layers would take ${((1 - k) * 100).toFixed(0)}% of the bath-to-bath voltage, past where the translation (one series capacitance) holds: read the rates in the membrane's voltage, or resolve more salt`);
+  }
+  const tr = (r) => (isObj(r) ? { ...r, ...(r.midpoint !== undefined && { midpoint: sign * r.midpoint * k }), ...(r.scale !== undefined && { scale: sign * r.scale * k }) } : r);
+  need(isObj(face.gates), `${path}.gates must map each gate's name to { alpha, beta }`);
+  const gates = Object.fromEntries(Object.entries(face.gates).map(([n, x]) => [n, isObj(x) ? { ...x, alpha: tr(x.alpha), beta: tr(x.beta) } : x]));
+  const { gating: _, ...rest } = face;
+  return { face: { ...rest, gates, capacitance: { ...face.capacitance, C: C / k } }, info: { k, inside: g.inside, voltage: g.voltage } };
+}
+
+// --- a bath at a contact: each species of its composition at its level, read by its reference
+function bathContact(c, path, def, side) {
+  const bath = c.bath;
+  need(isObj(bath) && isObj(bath.c), `${path}.bath must be { c: { species: mol/m³ }, reference } (the kit's bath(c, { reference, V }))`);
+  keysOf(bath, `${path}.bath`, BATH);
+  need(bath.reference !== undefined, `${path}.bath.reference: give the bath's reference, a species ('Cl-') or a half-reaction (AgAgCl), or 'phi' where it is exact: 2.0 no longer reads a reference-less bath's V as its φ (exact only between ideal solutions of one material)`);
+  need(c.species === undefined && c.terminal === undefined, `${path}: a bath sets its species links and its terminal; give one or the other`);
+  need(c.phi === undefined || c.phi === 'bulk', `${path}: a bath is a neutral end ('bulk'), each species it lists at its level; a φ law or a capacitor beside it is a face's (put a region between)`);
+  need(c.capacitance === undefined, `${path}.capacitance: a bath is a neutral end ('bulk'); a capacitor beside it is a face's (put a region between)`);
+  need(bath.material === undefined, `${path}.bath.material: a bath of another material than its end's (a Donnan step at the contact) is 1.x's; src2 can't yet`);
+  const reg = def.regions[side === 'left' ? 0 : def.regions.length - 1];
+  const mat = def.materials?.[reg.material];
+  need(isObj(mat) && isObj(mat.species), `${path}.bath: the end material '${reg.material}' holds no species for a bath to set (a conductor's contact holds its carrier: the kit's ohmic())`);
+  need(!mat.statistics?.length, `${path}.bath: '${reg.material}' has a statistics model, and a bath's levels through it are planned; src2 can't yet (give species links with offsets)`);
+  const RT = GAS_CONSTANT * def.T, byName = new Map((def.species ?? []).map((s) => [s.name, s]));
+  // (neutral with the end region's fixed charge, as 1.x's bath: an unbalanced one shifted φ quietly)
+  let fixed = 0;
+  if (typeof reg.fixedCharge === 'number') fixed = reg.fixedCharge / FARADAY;
+  else if (reg.donors !== undefined || reg.acceptors !== undefined) fixed = (reg.donors ?? 0) - (reg.acceptors ?? 0);
+  let charge = fixed, scale = Math.abs(fixed);
+  const level = {};
+  for (const [name, v] of Object.entries(bath.c)) {
+    const sp = byName.get(name), m = mat.species[name];
+    need(sp, `${path}.bath.c.${name}: no species '${name}' (the device has ${[...byName.keys()].join(', ')})`);
+    need(m, `${path}.bath.c.${name}: '${name}' is absent from the end material '${reg.material}'`);
+    need(typeof v === 'number' && v > 0 && Number.isFinite(v), `${path}.bath.c.${name}: a bath holds each species it lists at its level, so give a concentration > 0 (mol/m³; a species the bath barely holds is a trace, 1e-6 of the rest or so), got ${shown(v)}`);
+    charge += sp.z * v;
+    scale += Math.abs(sp.z) * v;
+    const cRef = m.cRef ?? sp.cRef;
+    need(typeof cRef === 'number' && cRef > 0, `${path}.bath.c.${name}: '${name}' has no cRef in '${reg.material}' (give it on the species or the material)`);
+    const mu = (m.mu0 ?? 0) + RT * Math.log(v / cRef);
+    level[name] = sp.z === 0 ? { mu } : { V: mu / (sp.z * FARADAY), z: sp.z };
+  }
+  need(Math.abs(charge) <= 1e-9 * scale, `${path}.bath: its composition is not neutral${fixed ? ` with region '${reg.name}''s fixed charge (${fixed} mol/m³ of charge)` : ''} (net ${charge} mol/m³ of charge): add the counter-ions' share`);
+  const charged = Object.keys(level).filter((n) => level[n].V !== undefined);
+  need(charged.length > 0, `${path}.bath: a bath needs a charged species`);
+  let ref = bath.reference, electrode = 0, terminal, base;
+  if (ref === 'phi') {
+    need(bath.offset === undefined, `${path}.bath.offset: an offset places a reference species, and a bath read as φ has none`);
+    // (V is the bath's φ: each species at V + (μ° + RT ln(c/c_ref))/(zF); the terminal is a charged
+    // species it holds, a placeholder the cold start reads by φ)
+    terminal = charged[0];
+    base = 0;
+  } else {
+    if (isObj(ref)) {
+      need(typeof ref.ion === 'string' && typeof ref.offset === 'number', `${path}.bath.reference: a reference electrode from the kit (AgAgCl, SHE), { ion, offset }, a species of the bath ('Cl-') or 'phi'`);
+      electrode = ref.offset;
+      ref = ref.ion;
+    }
+    need(typeof ref === 'string' && level[ref]?.V !== undefined, `${path}.bath.reference: ${shown(ref)} must be a charged species of the bath (${charged.join(', ')}), a kit electrode (AgAgCl, SHE) or 'phi'`);
+    const offset = bath.offset === undefined ? 0 : bath.offset;
+    need(typeof offset === 'number' && Number.isFinite(offset), `${path}.bath.offset must be a voltage (V), got ${shown(offset)}`);
+    terminal = ref;
+    base = level[ref].V - electrode - offset;
+  }
+  const species = {};
+  for (const [name, l] of Object.entries(level)) species[name] = l.V === undefined ? { type: 'equilibrium', mu: l.mu } : { type: 'equilibrium', offset: l.V - base };
+  const { bath: _, ...rest } = c;
+  return { ...rest, terminal, phi: 'bulk', species };
+}
+
+// the contacts' baths read as φ: exact only between ideal solutions of one material (D6)
+function phiReadBaths(def) {
+  const sides = ['left', 'right'], baths = sides.filter((s) => isObj(def.contacts?.[s]?.bath));
+  const phi = baths.filter((s) => def.contacts[s].bath.reference === 'phi');
+  if (!phi.length) return;
+  const matOf = (s) => def.regions[s === 'left' ? 0 : def.regions.length - 1].material;
+  const mats = new Set(phi.map(matOf));
+  need(phi.length === baths.length && mats.size === 1, `contacts.${phi[0]}.bath.reference: a bath read as its φ ('phi') is a voltage only against another bath read as φ in the same material${mats.size > 1 ? ` (here ${[...mats].map((m) => `'${m}'`).join(' and ')})` : ' (the other bath has a reference electrode)'}: give both ends reference: 'phi' in one material, or each a reference electrode (a species, AgAgCl)`);
+  const [mat] = mats;
+  need(!def.materials?.[mat]?.statistics?.length, `contacts.${phi[0]}.bath.reference: 'phi' is exact only between ideal solutions, and '${mat}' has a statistics model: give each bath a reference electrode (a species, AgAgCl)`);
+}
+
+function contactOf(c, path, def, side) {
+  need(isObj(c), `${path} must be an object (the kit's ohmic(), bath(), or { terminal, species, phi, V })`);
+  capacitive1x(c, path);
+  keysOf(c, path, CONTACT, {}, { zeroCharge: "in 2.0 a zero charge sits inside what it belongs to: capacitance: { C, zeroCharge }, or phi: { type: 'pinned', zeroCharge }", bulk: "a bath is bath: { c, reference } (the kit's bath(c, { reference, V }))" });
+  for (const k of ['V', 'I', 'R']) {
+    if (isWave(c[k])) need(false, `${path}.${k}: a waveform is a control in 2.0, not part of the device: pass it to advance(), e.g. dev.advance({ from, by: t, ${k}: { ${side}: triangle(…) } })`);
+  }
+  const phiType = typeof c.phi === 'string' ? c.phi : c.phi?.type;
+  need(phiType !== 'neutral', `${path}.phi: 'neutral' became 'uncharged' in 2.0 (no displacement passes the contact; 'bulk' is the charge-neutral end)`);
+  if (c.bath !== undefined) return bathContact(c, path, def, side);
+  const out = capacitor(c, path, { zeroChargeNeeded: 'give capacitance: { C, zeroCharge } (V − φ at the edge where the plate holds no charge, V)' });
+  if (out.phi === 'uncharged') out.phi = 'neutral';
+  else if (out.phi?.type === 'uncharged') out.phi = { ...out.phi, type: 'neutral' };
+  return out;
+}
+
+function faceOf(face, path, def, f, left, right) {
+  need(isObj(face), `${path} must be an object (a face: {} for one material, or its capacitance, alignment, links, reactions, gates)`);
+  capacitive1x(face, path);
+  keysOf(face, path, FACE, {}, { zeroCharge: 'in 2.0 a zero charge sits inside what it belongs to: capacitance: { C, zeroCharge }' });
+  const { face: g, info } = left && right ? gating(face, path, def, f, left, right) : { face, info: null };
+  const metal = [left, right].some((r) => r && def.materials?.[r.material]?.conductor !== undefined);
+  return { face: capacitor(g, path, { zeroChargeNeeded: metal && 'beside a metal give capacitance: { C, zeroCharge }, its zero charge an electrode potential against a named couple, { E, vs: { equation, at } }, or a number (V − φ at the edge, the model\'s own gauge)' }), info };
+}
+
+export function translate(input) {
+  need(isObj(input), 'a device definition is a plain object ({ T, species, materials, regions, contacts, … })');
+  plainData(input, '');
+  keysOf(input, 'the definition', TOP, TOP_RENAMES);
+  if (input.version !== undefined) {
+    need(input.version !== 1, 'version: 1 is driftlet 1.x\'s; this is driftlet 2, and a 1.x definition is migrated by the table in docs/migration.md (each retired spelling also names its 2.0 form when compile meets it)');
+    need(input.version === 2, `version: 2 (this is driftlet 2) or none, got ${shown(input.version)}`);
+  }
+  need(typeof input.T === 'number' && input.T > 0 && Number.isFinite(input.T), 'T: give the device\'s temperature in K (2.0 has no default: 298.15 K beside 300 K semiconductor data was a silent 0.6% in kT)');
+  const def = mergeLibrary(input);
+  const { version, ...out } = def;
+  need(Array.isArray(def.regions) && def.regions.length > 0, 'regions must be a non-empty array, left to right: [{ name, material, length }, …]');
+  const names = new Set();
+  out.regions = def.regions.map((r, k) => {
+    const path = `regions[${k}]`;
+    need(isObj(r), `${path} must be an object, { name, material, length, … }`);
+    need(typeof r.name === 'string' && r.name.trim().length > 0, `${path}.name: give each region a name (faces, ports, edits and readouts are keyed by it)`);
+    need(!/[|/]/.test(r.name), `${path}.name ${shown(r.name)} holds '${/[|]/.test(r.name) ? '|' : '/'}', which separates ${/[|]/.test(r.name) ? "a face's two regions ('A|B')" : "an edit path's names ('regions/n/length')"}: rename it`);
+    need(!names.has(r.name), `${path}.name: '${r.name}' names two regions (each region's name is its own)`);
+    names.add(r.name);
+    keysOf(r, path, REGION, REGION_RENAMES);
+    const { donors, acceptors, grade, ...rest } = r;
+    if (donors !== undefined || acceptors !== undefined) {
+      need(r.fixedCharge === undefined, `${path}: give donors/acceptors (mol/m³) or fixedCharge (C/m³), not both`);
+      for (const [key, v] of [['donors', donors], ['acceptors', acceptors]]) need(v === undefined || (typeof v === 'number' && v >= 0 && Number.isFinite(v)), `${path}.${key} must be a concentration ≥ 0 (mol/m³; units.perCm3(1e17) for 1e17 cm⁻³), got ${shown(v)}`);
+      rest.fixedCharge = FARADAY * ((donors ?? 0) - (acceptors ?? 0));
+    }
+    if (grade !== undefined) {
+      need(isObj(grade), `${path}.grade must be { species: { name: { mu0, cRef, D } }, epsr } (each a profile { x, values } in device x)`);
+      const stray = Object.keys(grade).filter((x) => x !== 'species' && x !== 'epsr');
+      need(!stray.length, `${path}.grade.${stray[0]}: grade's species moved under grade.species in 2.0 (grade: { species: { '${stray[0]}': { mu0, cRef, D } }, epsr })`);
+      need(grade.species === undefined || isObj(grade.species), `${path}.grade.species must map species names to { mu0, cRef, D }`);
+      rest.grade = { ...(grade.species ?? {}), ...(grade.epsr !== undefined && { epsr: grade.epsr }) };
+    }
+    return rest;
+  });
+  const gatingOut = {};
+  if (def.interfaces !== undefined) {
+    const faces = def.interfaces;
+    if (Array.isArray(faces)) {
+      out.interfaces = faces.map((fdef, f) => {
+        const { face, info } = faceOf(fdef, `interfaces[${f}]`, def, f, def.regions[f], def.regions[f + 1]);
+        if (info) gatingOut[`${def.regions[f].name}|${def.regions[f + 1].name}`] = info;
+        return face;
+      });
+    } else {
+      need(isObj(faces), "interfaces must be an object keyed 'A|B' by the regions on each face's two sides (or an array, one per face in order)");
+      out.interfaces = {};
+      for (const [key, fdef] of Object.entries(faces)) {
+        const [a, b] = key.split('|').map((x) => x.trim());
+        const f = def.regions.findIndex((r, k) => r.name === a && def.regions[k + 1]?.name === b);
+        // (a key naming no face: src2 says which, and in which order)
+        const { face, info } = faceOf(fdef, `interfaces[${shown(key)}]`, def, f, f >= 0 ? def.regions[f] : null, f >= 0 ? def.regions[f + 1] : null);
+        if (info) gatingOut[`${a}|${b}`] = info;
+        out.interfaces[key] = face;
+      }
+    }
+  }
+  need(def.contacts === undefined || isObj(def.contacts), "contacts must be { left, right } (the kit's ohmic(), bath(), …)");
+  if (def.contacts) {
+    keysOf(def.contacts, 'contacts', ['left', 'right']);
+    phiReadBaths(def);
+    out.contacts = {};
+    for (const side of ['left', 'right']) if (def.contacts[side] !== undefined) out.contacts[side] = contactOf(def.contacts[side], `contacts.${side}`, def, side);
+  }
+  if (def.ports !== undefined) {
+    need(!Array.isArray(def.ports), "ports: in 2.0 ports are an object keyed by name, like contacts ({ base: { region, window, … } }); 1.x's array of { name, … } became that");
+    need(isObj(def.ports), 'ports must be an object keyed by name');
+    out.ports = Object.entries(def.ports).map(([name, p]) => {
+      const path = `ports.${name}`;
+      need(isObj(p), `${path} must be an object, { region, window: [x0, x1], terminal, … }`);
+      need(p.from === undefined && p.to === undefined, `${path}.${p.from !== undefined ? 'from' : 'to'}: a port's window is window: [x0, x1] in device x in 2.0 (1.x's from/to were metres from its region's left end)`);
+      need(p.name === undefined, `${path}.name: a port's name is its key in ports`);
+      keysOf(p, path, PORT);
+      for (const k of ['V', 'I', 'R']) if (isWave(p[k])) need(false, `${path}.${k}: a waveform is a control in 2.0, not part of the device: pass it to advance(), e.g. dev.advance({ from, by: t, ${k}: { ${name}: pulse(…) } })`);
+      const { window, ...rest } = p;
+      const r = def.regions.findIndex((g) => g.name === p.region);
+      need(r >= 0, `${path}.region: no region ${shown(p.region)} (the regions are ${def.regions.map((g) => `'${g.name}'`).join(', ')})`);
+      if (window === undefined) return { name, ...rest };
+      need(Array.isArray(window) && window.length === 2 && window.every((x) => typeof x === 'number' && Number.isFinite(x)), `${path}.window must be [x0, x1], metres in device x`);
+      const x0 = def.regions.slice(0, r).reduce((s, g) => s + g.length, 0);
+      return { name, ...rest, from: window[0] - x0, to: window[1] - x0 };
+    });
+  }
+  if (def.light !== undefined) {
+    need(!Array.isArray(def.light), 'light: in 2.0 light sources are an object keyed by name, like ports ({ sun: { material, flux, alpha } })');
+    need(isObj(def.light), 'light must be an object keyed by name');
+    out.light = Object.entries(def.light).map(([name, l]) => {
+      need(isObj(l), `light.${name} must be an object, { material, … }`);
+      need(l.name === undefined, `light.${name}.name: a source's name is its key in light`);
+      return { name, ...l };
+    });
+  }
+  return { def1: out, merged: def, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def) };
+}
+
+// the paths whose capacitance src2 reads as phi.C and zeroCharge (for respell)
+function capacitorPaths(def) {
+  const out = [];
+  for (const side of ['left', 'right']) if (def.contacts?.[side]?.capacitance) out.push(`contacts.${side}`);
+  if (isObj(def.interfaces)) for (const [k, f] of Object.entries(def.interfaces)) if (f?.capacitance) out.push(`interfaces[${shown(k)}]`, `interfaces[${shown(k.split('|').map((x) => x.trim()).join('|'))}]`);
+  if (Array.isArray(def.interfaces)) def.interfaces.forEach((f, k) => { if (f?.capacitance) out.push(`interfaces[${k}]`); });
+  return out;
+}
+
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// src2's spelling and call hints in a message, in the public API's
+export function respell(text, meta) {
+  if (typeof text !== 'string') return text;
+  let out = text;
+  if (meta) {
+    meta.ports.forEach((name, k) => { out = out.replace(new RegExp(`\\bports\\[${k}\\]`, 'g'), `ports.${name}`); });
+    meta.light.forEach((name, k) => { out = out.replace(new RegExp(`\\blight\\[${k}\\]`, 'g'), `light.${name}`); });
+    for (const p of meta.capacitors) {
+      out = out.replace(new RegExp(`${escape(p)}\\.phi\\.C\\b`, 'g'), `${p}.capacitance.C`).replace(new RegExp(`${escape(p)}\\.zeroCharge\\b`, 'g'), `${p}.capacitance.zeroCharge`);
+    }
+  }
+  return out
+    .replace(/\{ phi: \{ type: 'capacitive', C \}, diffuse: \{ epsr \} \}/g, '{ capacitance: { C, zeroCharge }, diffuse: { epsr } }')
+    .replace(/(give (?:it|the face) )?\{ type: 'capacitive', C \} with zeroCharge/g, '$1capacitance: { C, zeroCharge }')
+    .replace(/phi: \{ type: 'capacitive', C \}/g, 'capacitance: { C }')
+    .replace(/'neutral'(?= or none| \(| φ law|, capacitive)/g, "'uncharged'")
+    .replace(/\bsolve\(model, null\) at the drive and advance from its state/g, 'dev.solve({ V: … }) at the drive and advance from its result')
+    .replace(/\bsolve\(model, null\)/g, 'dev.solve()')
+    .replace(/\bsolve\(model, state, \{ ([^}]*) \}\)/g, 'dev.solve({ from, $1 })')
+    .replace(/\bcarry\(model, state, \{ from: itsModel \}\)/g, 'dev.carry(state) on a device made from its own by regrid or edit')
+    .replace(/\bcarry\(model, state\)/g, 'dev.carry(state)')
+    .replace(/\bregrid\(model, grid\)/g, 'dev.regrid(grid)')
+    .replace(/compile the edited definition and solve it from null/g, 'compile the edited definition and solve it cold (compile(def).solve())')
+    .replace(/compile the new device and solve it cold/g, 'compile(def) and solve it cold (dev.solve())')
+    .replace(/\bsolve\(\) at the drive/g, 'dev.solve() at the drive');
+}
+
+// --- edits and regrids, on a definition (D8)
+const GRID_KEYS = ['hmin', 'hmax', 'ratio', 'minCells', 'hLeft', 'hRight'];
+const copy = (v) => (ArrayBuffer.isView(v) ? v.slice() : Array.isArray(v) ? v.map(copy) : isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, copy(x)])) : v);
+export { copy as copyPlain };
+
+export function regridDefinition(def, grid) {
+  const at = 'regrid';
+  if (!isObj(grid)) throw new DefinitionError(`${at}: the grid is an object of grid options ({ hmin, hmax, ratio, minCells, hLeft, hRight }, and regions: { name: options })`);
+  const out = copy(def), { regions, ...top } = grid;
+  for (const k of Object.keys(top)) need(GRID_KEYS.includes(k), `${at}: ${JSON.stringify(k)} is no grid option (${GRID_KEYS.join(', ')}, and regions by name)${['V', 'I', 'R', 'light'].includes(k) ? ': a drive is a control of the call (dev.solve({ from, V: { right: 0.4 } }))' : ['length', 'epsr', 'c0'].includes(k) ? ': that is a hardware edit, dev.edit(patch)' : ''}`);
+  if (Object.keys(top).length) {
+    out.grid = top;
+    for (const reg of out.regions) if (isObj(reg)) delete reg.grid;
+  }
+  if (regions !== undefined) {
+    need(isObj(regions), `${at}: regions is an object, { name: grid options }`);
+    for (const [name, g] of Object.entries(regions)) {
+      const reg = out.regions.find((x) => x?.name === name);
+      need(reg, `${at}: regions.${name}: no region named ${JSON.stringify(name)} (the regions are ${out.regions.map((x) => JSON.stringify(x?.name)).join(', ')})`);
+      need(isObj(g), `${at}: regions.${name} is an object of grid options`);
+      for (const k of Object.keys(g)) need(GRID_KEYS.includes(k), `${at}: regions.${name}.${k} is no grid option (${GRID_KEYS.join(', ')})`);
+      reg.grid = g;
+    }
+  }
+  return out;
+}
+
+const deepSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+export function editDefinition(def, patch) {
+  need(isObj(patch), "edit: the patch is an object of '/'-paths by name, each value replacing what is there whole ({ 'regions/n/length': 2e-6, 'contacts/left': bath(…) })");
+  const out = copy(def);
+  for (const [path, value] of Object.entries(patch)) {
+    const at = `edit: '${path}'`, segs = path.split('/');
+    need(segs.every((s) => s.length > 0), `${at}: a path is names separated by '/', none empty (a dot is part of a name: 'materials/Al0.3Ga0.7As/epsr')`);
+    plainData(value, path);
+    need(segs[0] !== 'grid' && !(segs[0] === 'regions' && segs[2] === 'grid'), `${at}: that is a regrid, which keeps every physical quantity: dev.regrid(grid)`);
+    need(!((segs[0] === 'contacts' || segs[0] === 'ports') && segs.length === 3 && ['V', 'I', 'R'].includes(segs[2])), `${at}: a terminal's drive is a control of the call (dev.solve({ from, ${segs[2]}: { ${segs[1]}: … } })), not hardware`);
+    need(!(segs[0] === 'regions' && segs[2] === 'c0'), `${at}: a new c0 is a cold start's (a carried state keeps its own composition): compile the edited definition and solve it cold (compile(def).solve())`);
+    need(segs[0] !== 'library', `${at}: the library is merged into species and materials: edit those ('materials/Si/epsr')`);
+    if (segs[0] === 'interfaces' && segs.length > 1 && out.interfaces === undefined) out.interfaces = {};
+    let container = out;
+    for (let k = 0; k < segs.length; k++) {
+      const seg = segs[k], last = k === segs.length - 1, where = segs.slice(0, k).join('/');
+      let key;
+      if (k === 1 && segs[0] === 'interfaces') {
+        // (a face by 'A|B', in an object or the positional array; one its definition left out is {})
+        const faces = out.regions.slice(1).map((r, j) => `${out.regions[j].name}|${r.name}`), f = faces.indexOf(seg);
+        need(f >= 0, `${at}: no face '${seg}' (the faces are ${faces.map((x) => `'${x}'`).join(', ') || 'none'})`);
+        key = Array.isArray(container) ? f : Object.keys(container).find((x) => x.split('|').map((y) => y.trim()).join('|') === seg) ?? seg;
+        if (!last && container[key] === undefined) container[key] = {};
+      } else if (Array.isArray(container)) {
+        let i = container.findIndex((x) => x?.name === seg);
+        if (i < 0 && /^\d+$/.test(seg) && +seg < container.length && container[+seg]?.name === undefined) i = +seg;
+        need(i >= 0, `${at}: no ${where || 'element'} named ${JSON.stringify(seg)} (${container.map((x, j) => JSON.stringify(x?.name ?? j)).join(', ') || 'none'})`);
+        key = i;
+      } else {
+        key = seg;
+        need(container[key] !== undefined || (last && value !== undefined), `${at}: ${segs.slice(0, k + 1).join('/')} is not there${last ? '' : ' (an element is added by replacing what holds it whole)'}`);
+      }
+      if (last) {
+        if (segs[0] === 'regions' && segs.length === 2 && isObj(value)) need(deepSame(value.c0, container[key]?.c0), `${at}: the region's c0 changes, which is a cold start's (a carried state keeps its own composition): compile the edited definition and solve it cold`);
+        if (value === undefined) { if (Array.isArray(container)) container.splice(key, 1); else delete container[key]; } else container[key] = copy(value);
+      } else {
+        container = container[key];
+        need(container !== null && typeof container === 'object', `${at}: ${segs.slice(0, k + 1).join('/')} is not an object (${JSON.stringify(container)})`);
+      }
+    }
+  }
+  return out;
+}

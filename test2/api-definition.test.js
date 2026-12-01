@@ -1,0 +1,180 @@
+// The public definition (src2/api-definition.js): each 2.0 spelling against src2's own, compiled to
+// the same model where the translation is exact, and each refusal naming its path and its fix.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile, DefinitionError } from '../src2/index.js';
+import { translate } from '../src2/api-definition.js';
+import { compile as compile2 } from '../src2/compile.js';
+import { semiconductor, ohmic, bath, aqueous, metal, AgAgCl, SHE, tabulate, triangle, units } from '../src2/kit.js';
+import { FARADAY, GAS_CONSTANT, EPS0 } from '../src2/constants.js';
+import { cvCell } from './cv-fixtures.js';
+import { pore } from './port-fixtures.js';
+import { axonDef } from './api-fixtures.js';
+
+const refused = (fn, re) => assert.throws(fn, (e) => { assert.equal(e.name, 'DefinitionError', e.message); assert.match(e.message, re); return true; });
+const pn = (over = {}) => ({
+  T: 300, library: [semiconductor('Si')],
+  regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, grid: { hmin: 5e-9, hmax: 50e-9 }, ...over,
+});
+const salt = (contacts, over = {}) => ({
+  T: 298.15, library: [aqueous(['Na+', 'Cl-'])],
+  regions: [{ name: 'cell', material: 'water', length: 1e-6, c0: { 'Na+': 1, 'Cl-': 1 } }], contacts, grid: { hmin: 2e-9, hmax: 2e-8 }, ...over,
+});
+
+test('the definition\'s top level: T required, version 2 or none, a key it doesn\'t take named with its 1.x rename or nearest spelling', () => {
+  const { T, ...noT } = pn();
+  refused(() => compile(noT), /^T: give the device's temperature in K \(2\.0 has no default/);
+  refused(() => compile(pn({ version: 1 })), /^version: 1 is driftlet 1\.x's; this is driftlet 2, and a 1\.x definition is migrated by the table in docs\/migration\.md/);
+  refused(() => compile(pn({ version: 3 })), /^version: 2 \(this is driftlet 2\) or none, got 3/);
+  assert.equal(compile(pn({ version: 2 })).terminals.join(), 'left,right');
+  refused(() => compile(pn({ faces: {} })), /^the definition\.faces: not a key here: did you mean interfaces\?/);
+  refused(() => compile(pn({ contact: {} })), /^the definition\.contact: not a key here: did you mean contacts\?/);
+  refused(() => compile(pn({ regions: [{ name: 'n', material: 'Si', lenght: 1e-6 }] })), /^regions\[0\]\.lenght: not a key here: did you mean length\?/);
+  refused(() => compile(pn({ regions: [{ name: 'n', material: 'Si', length: 1e-6, doping: 1 }] })), /^regions\[0\]\.doping: not a key here: did you mean donors or acceptors \(mol\/m³\)\?/);
+});
+
+test('regions: a name each, no | or /, donors and acceptors as src2\'s fixed charge, F·(N_D − N_A)', () => {
+  refused(() => compile(pn({ regions: [{ material: 'Si', length: 1e-6 }] })), /^regions\[0\]\.name: give each region a name \(faces, ports, edits and readouts are keyed by it\)/);
+  refused(() => compile(pn({ regions: [{ name: 'a|b', material: 'Si', length: 1e-6 }] })), /^regions\[0\]\.name "a\|b" holds '\|', which separates a face's two regions/);
+  refused(() => compile(pn({ regions: [{ name: 'a/b', material: 'Si', length: 1e-6 }] })), /^regions\[0\]\.name "a\/b" holds '\/', which separates an edit path's names/);
+  refused(() => compile(pn({ regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: 1, fixedCharge: 1 }] })), /^regions\[0\]: give donors\/acceptors \(mol\/m³\) or fixedCharge \(C\/m³\), not both/);
+  const t = translate(pn()).def1;
+  assert.equal(t.regions[0].fixedCharge, FARADAY * units.perCm3(1e17));
+  assert.equal(t.regions[1].fixedCharge, -FARADAY * units.perCm3(1e16));
+  const a = compile(pn()).solve(), b = compile(pn({ regions: t.regions })).solve();
+  assert.deepEqual(Array.from(a.phi), Array.from(b.phi));
+});
+
+test('plain data: a function is refused, naming the kit\'s tabulate(), and tabulate\'s table is the profile src2 seeds from', () => {
+  const f = (x) => 1 + 1e6 * x;
+  const plate = { capacitance: { C: 0.2, zeroCharge: 0 }, V: 0 }, def = salt({ left: plate, right: plate });
+  refused(() => compile({ ...def, regions: [{ ...def.regions[0], c0: { 'Na+': f, 'Cl-': 1 } }] }), /^regions\[0\]\.c0\.Na\+: a function isn't data .*tabulate\(f, \{ x0, x1, n \}\)/);
+  const table = tabulate(f, { x0: 0, x1: 1e-6, n: 11 });
+  assert.equal(JSON.stringify(table), JSON.stringify({ x: table.x, values: table.values }));
+  assert.equal(table.values.at(-1), f(1e-6));
+  const cell = compile({ ...def, regions: [{ ...def.regions[0], c0: { 'Na+': table, 'Cl-': table } }] });
+  assert.equal(cell.definition.regions[0].c0['Na+'].values.length, 11);
+  refused(() => compile({ ...def, materials: { water: { ...def.library[0].materials.water, statistics: [{ type: 'custom', evaluate: () => 0 }] } }, library: undefined, species: def.library[0].species }), /statistics\[0\]\.evaluate: a function isn't data .*compile\(def, \{ extensions \}\)/);
+});
+
+test('library: pieces merged by name; a species twice differently, or a material twice, refused', () => {
+  refused(() => compile(pn({ library: [semiconductor('Si'), semiconductor('Si')] })), /^library\[1\]: material 'Si' is given twice: rename one/);
+  refused(() => compile(pn({ library: [semiconductor('Si'), { species: [{ name: 'e-', z: 1 }] }] })), /^library\[1\]: species 'e-' is given twice, differently/);
+  const dev = compile(pn());
+  assert.equal(dev.definition.library, undefined);
+  assert.equal(dev.definition.materials.Si.T, 300);
+});
+
+test('a capacitor is capacitance: { C, zeroCharge } (D5): src2\'s capacitive law exactly; 1.x\'s phi: { type: \'capacitive\' } and a bare zeroCharge refused by name', () => {
+  const plate = { capacitance: { C: 0.2, zeroCharge: 0 }, V: 0 };
+  const two = translate(salt({ left: plate, right: plate })).def1;
+  assert.deepEqual(two.contacts.left, { V: 0, phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0 });
+  // (the same model as src2's own spelling)
+  assert.equal(compile2(two).key, compile2({ ...two, contacts: { left: { V: 0, phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0 }, right: { V: 0, phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0 } } }).key);
+  refused(() => compile(salt({ left: { phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0 }, right: plate })), /^contacts\.left\.phi: \{ type: 'capacitive', C \} became capacitance: \{ C, zeroCharge \} in 2\.0/);
+  refused(() => compile(salt({ left: { capacitance: { C: 0.2 } }, right: plate })), /^contacts\.left\.capacitance\.zeroCharge: where the capacitor holds zero charge is physics, never defaulted/);
+  refused(() => compile(salt({ left: { capacitance: { C: 0.2, zeroCharge: 0, Cs: 1 } }, right: plate })), /^contacts\.left\.capacitance\.Cs: not a key here/);
+  refused(() => compile(salt({ left: { zeroCharge: 0, phi: 'pinned' }, right: plate })), /^contacts\.left\.zeroCharge: in 2\.0 a zero charge sits inside what it belongs to/);
+  // a pinned law keeps its zero charge in it
+  assert.deepEqual(translate(salt({ left: { phi: { type: 'pinned', zeroCharge: 0.1 } }, right: plate })).def1.contacts.left, { phi: { type: 'pinned' }, zeroCharge: 0.1 });
+  // a face beside a metal: its zero charge is required, and src2's message reads in 2.0's spelling
+  const fe = cvCell(), face = fe.interfaces['Pt|water'];
+  refused(() => compile({ ...fe, interfaces: { 'Pt|water': { capacitance: { C: 0.2 }, diffuse: face.diffuse, reactions: face.reactions } } }), /^interfaces\["Pt\|water"\]\.capacitance\.zeroCharge: where the capacitor holds zero charge is physics/);
+});
+
+test('φ law \'uncharged\' is src2\'s \'neutral\'; 1.x\'s \'neutral\' is refused, naming the rename', () => {
+  const plate = { capacitance: { C: 0.2, zeroCharge: 0 }, V: 0 };
+  assert.equal(translate(salt({ left: { phi: 'uncharged' }, right: plate })).def1.contacts.left.phi, 'neutral');
+  refused(() => compile(salt({ left: { phi: 'neutral' }, right: plate })), /^contacts\.left\.phi: 'neutral' became 'uncharged' in 2\.0 \(no displacement passes the contact; 'bulk' is the charge-neutral end\)/);
+});
+
+test('a bath: each species at its level against its reference (AgAgCl the Fe cell\'s hand offsets, a species, SHE), with 1.x\'s guards', () => {
+  const c = 10, comp = { 'K+': 1000, 'Cl-': 1000 + 2 * c + 3e-3, 'Fe3+': 1e-3, 'Fe2+': c };
+  const fe = cvCell();
+  const def = { ...fe, interfaces: { 'Pt|water': { ...fe.interfaces['Pt|water'], phi: undefined, zeroCharge: undefined, capacitance: { C: 0.2, zeroCharge: fe.interfaces['Pt|water'].zeroCharge } } }, contacts: { left: ohmic({ carriers: ['e-'] }), right: bath(comp, { reference: AgAgCl, V: 0 }) } };
+  const right = translate(def).def1.contacts.right, hand = fe.contacts.right;
+  assert.equal(right.terminal, 'Cl-');
+  for (const [s, l] of Object.entries(hand.species)) assert.ok(Math.abs(right.species[s].offset - l.offset) < 1e-12, `${s}: ${right.species[s].offset} against the fixture's ${l.offset}`);
+  // a species as its own reference: Cl⁻ at the terminal's level, the rest by their offsets
+  const byCl = translate({ ...def, contacts: { ...def.contacts, right: bath(comp, { reference: 'Cl-', V: 0 }) } }).def1.contacts.right;
+  assert.equal(byCl.species['Cl-'].offset, 0);
+  assert.ok(Math.abs(byCl.species['K+'].offset - (hand.species['K+'].offset - AgAgCl.offset)) < 1e-12);
+  // SHE: H⁺ at the wire's level (offset 0, μ°(H⁺) = 0 at 1 M)
+  const acid = translate(salt({ left: bath({ 'H+': 1000, 'Cl-': 1000 }, { reference: SHE, V: 0 }), right: bath({ 'H+': 1000, 'Cl-': 1000 }, { reference: SHE, V: 0 }) }, { library: [aqueous(['H+', 'Cl-'])], regions: [{ name: 'cell', material: 'water', length: 1e-6 }] })).def1.contacts.left;
+  assert.equal(acid.species['H+'].offset, 0);
+  // the guards
+  const lone = (b, extra = {}) => salt({ left: { ...b, ...extra }, right: bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Cl-', V: 0 }) });
+  refused(() => compile(lone({ bath: { c: { 'Na+': 1, 'Cl-': 1 } } })), /^contacts\.left\.bath\.reference: give the bath's reference, a species \('Cl-'\) or a half-reaction \(AgAgCl\), or 'phi' where it is exact/);
+  refused(() => compile(lone(bath({ 'Na+': 1, 'Cl-': 2 }, { reference: 'Cl-' }))), /^contacts\.left\.bath: its composition is not neutral \(net -1 mol\/m³ of charge\): add the counter-ions' share/);
+  refused(() => compile(lone(bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Cl-' }), { phi: 'pinned' })), /^contacts\.left: a bath is a neutral end \('bulk'\)/);
+  refused(() => compile(lone(bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Na+' }), { capacitance: { C: 1, zeroCharge: 0 } })), /^contacts\.left\.capacitance: a bath is a neutral end/);
+  refused(() => compile(lone(bath({ 'Na+': 1, 'Cl-': 1, 'K+': 0.5 }, { reference: 'Cl-' }))), /^contacts\.left\.bath\.c\.K\+: no species 'K\+'/);
+  refused(() => compile(lone(bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'K+' }))), /^contacts\.left\.bath\.reference: "K\+" must be a charged species of the bath \(Na\+, Cl-\), a kit electrode \(AgAgCl, SHE\) or 'phi'/);
+});
+
+test('a bath read as φ (D6): allowed where exact (every bath so, one ideal material), refused elsewhere by name', () => {
+  const b = (ref) => bath({ 'Na+': 1, 'Cl-': 1 }, { reference: ref, V: 0 });
+  assert.equal(compile(salt({ left: b('phi'), right: b('phi') })).terminals.length, 2);
+  refused(() => compile(salt({ left: b('phi'), right: b('Cl-') })), /^contacts\.left\.bath\.reference: a bath read as its φ \('phi'\) is a voltage only against another bath read as φ in the same material \(the other bath has a reference electrode\)/);
+  const two = salt({ left: b('phi'), right: b('phi') }, { library: [aqueous(['Na+', 'Cl-']), aqueous(['Na+', 'Cl-'], { material: 'gel' })], regions: [{ name: 'a', material: 'water', length: 1e-6 }, { name: 'b', material: 'gel', length: 1e-6 }] });
+  refused(() => compile(two), /a bath read as its φ \('phi'\) is a voltage only against another bath read as φ in the same material \(here 'water' and 'gel'\)/);
+  const water = aqueous(['Na+', 'Cl-']);
+  const dh = salt({ left: b('phi'), right: b('phi') }, { library: undefined, species: water.species, materials: { water: { ...water.materials.water, statistics: [{ type: 'debye-huckel', species: ['Na+', 'Cl-'] }] } } });
+  refused(() => compile(dh), /'phi' is exact only between ideal solutions, and 'water' has a statistics model/);
+});
+
+test('ports keyed by name, the window in device x; 1.x\'s array and from/to refused; src2\'s messages in the port\'s name', () => {
+  const p = pore({ from: 1.3e-6, to: 8.7e-6 });
+  const { ports, ...rest } = p, { name, from, to, ...port } = ports[0];
+  // (the pore is the only region, from x = 0; put a 1 µm region before it and the window moves with it)
+  const pre = { ...rest, regions: [{ name: 'skin', material: 'water', length: 1e-6, c0: rest.regions[0].c0 }, ...rest.regions] };
+  const t = translate({ ...pre, ports: { electrode: { ...port, window: [1e-6 + from, 1e-6 + to] } } }).def1.ports[0];
+  assert.equal(t.name, 'electrode');
+  assert.ok(Math.abs(t.from - from) < 1e-18 && Math.abs(t.to - to) < 1e-18, `${t.from}, ${t.to}`);
+  refused(() => compile(p), /^ports: in 2\.0 ports are an object keyed by name, like contacts/);
+  refused(() => compile({ ...rest, ports: { electrode: { ...port, from, to } } }), /^ports\.electrode\.from: a port's window is window: \[x0, x1\] in device x in 2\.0 \(1\.x's from\/to were metres from its region's left end\)/);
+  refused(() => compile({ ...rest, ports: { electrode: { ...port, region: 'cell' } } }), /^ports\.electrode\.region: no region "cell" \(the regions are 'pore'\)/);
+  // (a refusal of src2's own, its path respelt)
+  refused(() => compile({ ...rest, ports: { electrode: { ...port, area: -1 } } }), /^ports\.electrode\.area/);
+});
+
+test('light keyed by name; a waveform on a terminal refused as a control of advance(); grade\'s species under grade.species', () => {
+  refused(() => compile(pn({ light: [{ material: 'Si', flux: 1e21, alpha: 1e5 }] })), /^light: in 2\.0 light sources are an object keyed by name, like ports/);
+  const lit = translate(pn({ light: { sun: { material: 'Si', flux: 1e21, alpha: 1e5 } } })).def1;
+  assert.deepEqual(lit.light, [{ name: 'sun', material: 'Si', flux: 1e21, alpha: 1e5 }]);
+  refused(() => compile(pn({ contacts: { left: ohmic({ V: 0 }), right: { ...ohmic(), V: triangle({ from: 0, to: 1, period: 1 }) } } })), /^contacts\.right\.V: a waveform is a control in 2\.0, not part of the device: pass it to advance\(\), e\.g\. dev\.advance\(\{ from, by: t, V: \{ right: triangle\(…\) \} \}\)/);
+  const prof = { x: [0, 2e-6], values: [0, 1e3] };
+  refused(() => compile(pn({ regions: [{ name: 'n', material: 'Si', length: 2e-6, grade: { 'e-': { mu0: prof } } }] })), /^regions\[0\]\.grade\.e-: grade's species moved under grade\.species in 2\.0/);
+  const g = translate(pn({ regions: [{ name: 'n', material: 'Si', length: 2e-6, grade: { species: { 'e-': { mu0: prof } }, epsr: { x: [0, 2e-6], values: [11, 12] } } }] })).def1;
+  assert.deepEqual(g.regions[0].grade, { 'e-': { mu0: prof }, epsr: { x: [0, 2e-6], values: [11, 12] } });
+});
+
+test('data carry their temperature: silicon at 350 K from 300 K data is refused, naming the call that makes it at T', () => {
+  refused(() => compile(pn({ T: 350 })), /materials\.Si: its data are for 300 K and the device is at 350 K: make the material at 350 K \(semiconductor\('Si', \{ T: 350/);
+  assert.equal(compile(pn({ T: 350, library: [semiconductor('Si', { T: 350 })] })).terminals.length, 2);
+});
+
+test('gates (D11): gating required; bath-to-bath scales each midpoint and scale by k = 1 − C·Σλ_D/ε and C by 1/k; an inside on the left flips them; read in the membrane\'s voltage, another axon', () => {
+  const def = axonDef(), face = def.interfaces['out|in'];
+  const { gating, ...ungated } = face;
+  refused(() => compile({ ...def, interfaces: { 'out|in': ungated } }), /^interfaces\["out\|in"\]\.gating: gates read the membrane's voltage, inside less outside: give gating: \{ inside: 'in' or 'out', voltage: 'bath-to-bath'/);
+  refused(() => compile({ ...def, interfaces: { 'out|in': { ...face, gating: { inside: 'in', voltage: 'bath' } } } }), /gating\.voltage: the voltage the rates were fitted in, 'bath-to-bath'/);
+  // k from the two baths' Debye lengths in the face's ε (an independent sum here)
+  const RT = GAS_CONSTANT * def.T, eps = 78.3 * EPS0;
+  const lam = (c) => Math.sqrt((eps * RT) / (FARADAY * FARADAY * Object.values(c).reduce((q, x) => q + x, 0)));
+  const k = 1 - 0.01 * (lam(def.contacts.left.bath.c) + lam(def.contacts.right.bath.c)) / eps;
+  const { def1, gating: g } = translate(def);
+  assert.ok(Math.abs(g['out|in'].k - k) < 1e-14, `${g['out|in'].k} against ${k}`);
+  const m = def1.interfaces['out|in'];
+  assert.ok(Math.abs(m.phi.C - 0.01 / k) < 1e-15);
+  assert.ok(Math.abs(m.gates.m.alpha.midpoint - k * face.gates.m.alpha.midpoint) < 1e-15);
+  assert.equal(m.gates.m.alpha.rate, face.gates.m.alpha.rate);
+  const flipped = translate(axonDef({ mirrored: true })).def1.interfaces['in|out'];
+  assert.ok(Math.abs(flipped.gates.h.beta.scale + k * face.gates.h.beta.scale) < 1e-15);
+  // read unchanged it rests elsewhere: the draft's −65.338 mV, against −64.996 translated
+  const Vm = (r) => (r.terminals.right.V - r.terminals.left.V) * 1e3;
+  const asFit = compile(def).solve(), asMembrane = compile(axonDef({ voltage: 'membrane' })).solve();
+  assert.ok(Math.abs(Vm(asFit) + 64.996) < 0.001, `${Vm(asFit)}`);
+  assert.ok(Math.abs(Vm(asMembrane) + 65.338) < 0.001, `${Vm(asMembrane)}`);
+});

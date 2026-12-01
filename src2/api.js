@@ -1,0 +1,447 @@
+// driftlet 2.0's public API: compile(def) → an immutable device with six verbs (the Stage 3 API
+// draft, ~/.cache/driftlet-claude/2.0/stage3/api-draft.md §2; D1–D12 as decided on 30 Nov 2026).
+//
+// CONTRACT
+//
+// compile(def) → Device: def a 2.0 definition (api-definition.js translates it onto src2's compile;
+// a definition it can't compile throws a DefinitionError naming the path and the fix). The device
+// holds no state and never changes (frozen). It reads:
+//   dev.definition (a copy of the definition, its library merged), dev.terminals (names),
+//   dev.x (node positions, m), dev.gating ({ 'A|B': { k, inside, voltage } } per gated face).
+// Its verbs each take one options object and return one envelope (a result):
+//   { kind, ok, reason?, warnings: [{ code, message, where? }], diagnostics, state?, start?, …readouts }
+//   solve({ from?, V?, I?, R?, newtonOnly?, numerics? })           state 'steady'
+//   advance({ from?, by | to, V?, I?, R?, record?, rtol?, maxStep?, method?, step?, numerics? })
+//                                                                  state 'stepped', trace with record
+//   impedance({ from, terminal = 'right', f | omega | rates, numerics? })   f, omega, Z, Y, points
+//   stability({ from, modes?, shifts?, contour?, numerics? })       verdict, modes [{ re, im, error }], window
+//   branch({ from, terminal = 'right', to, numerics? })             points, events, end
+//   regrid(grid) → Device (same physics); edit(patch) → Device ('/'-paths by name, D8);
+//   carry(state) → a result whose state is the state on this device (D9), from the device this one
+//   was made from by regrid or edit (or any before it), by src2's carry rules (carry.js).
+// Where a call starts: from left out is cold (the definition's own start; start: 'cold'); from: r or
+// from: r.state is exactly that state and its drive (start: 'from'); from present but undefined or
+// null throws a CallError (a ramp loop's s.state after a failure would otherwise restart cold); a
+// failed result passed as from throws a ResultError with its reason; a state of another device
+// throws a CallError naming carry. A terminal the call doesn't name keeps the drive of the state it
+// starts from (cold, the definition's); naming I on a terminal held at V (or R, or V on one held at
+// I) switches its kind for the call, the state carried exactly (D3). impedance, stability and branch
+// need from: a steady state (a solve's or a branch's), and never solve for you.
+// Controls: { V: { terminal: volts }, I: { terminal: A/m² into the device }, R: { terminal: Ω·m² } };
+// in advance a V or I may be a waveform, { t, values, repeat? } (the kit's pulse, square, triangle,
+// ramp), on the state's clock, its knots the step control's breakpoints. Options that collide are
+// named apart: the call's accuracy knobs at the top (advance's rtol, maxStep, method, step), solver
+// internals under numerics, checked by name.
+// A wrong call (an unknown option, the wrong type, from undefined, a foreign state, a 1.x spelling)
+// throws a CallError naming the fix; a call that runs and can't answer returns ok: false with its
+// reason. A result's readouts are lazy (one solution() on first read): x, phi, mu, c, V, Vstd, time,
+// terminals[name] = { V, current, charge, supply }, interfaces['A|B'] = { flux: { species },
+// displacement, gates, planes, adsorbates, rates }, ports[name], bulkReactions, amounts, and the
+// indicators (electrodes, resolution, layers, neutralBulk, gridLayers). On a failed result each
+// readout it lacks, and its state, throws a ResultError naming the reason when read (D4); those
+// getters are not enumerable, so a failed result logs, spreads and posts. A partial result keeps
+// what it has (advance its trace to where it stopped, stability its verdict 'undecided' and verified
+// modes, branch its points). 1.x's readouts (r.current, r.converged, r.terminalVoltage, r.contacts)
+// throw their rename. Every message is in the definition's names (names.js) and the public API's
+// spelling (api-definition.js respell).
+// Device (1.x's entry point) is a stub that throws its rename (D1).
+import { compile as compile2 } from './compile.js';
+import { solve as solve2, newton as newton2, SOLVE_KEYS } from './steady.js';
+import { advance as advance2, ADVANCE_KEYS } from './advance.js';
+import { impedance as impedance2, IMPEDANCE_KEYS } from './impedance.js';
+import { stability as stability2, STABILITY_KEYS } from './stability.js';
+import { branch as branch2, BRANCH_KEYS } from './branch.js';
+import { solution as solution2 } from './readout.js';
+import { carry as carry2, stateModel } from './carry.js';
+import { named } from './names.js';
+import { nearest } from './options.js';
+import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain } from './api-definition.js';
+
+export { DefinitionError };
+export class CallError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'CallError';
+  }
+}
+export class ResultError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'ResultError';
+  }
+}
+
+// --- 1.x spellings: each meets its 2.0 form
+const SET = 'set() became three verbs in 2.0: a drive is a control of the call (dev.solve({ from, V: { right: 0.4 } })), a new grid is dev.regrid(grid), a hardware change is dev.edit(patch); a state moves to the new device by newDev.carry(state)';
+const OPTION_RENAMES = {
+  tol: 'tol became rtol in 2.0: relative, with global error control (1e-3 by default), not 1.x\'s absolute thermal units',
+  dtMax: 'dtMax became maxStep in 2.0', dt0: 'dt0 became numerics.initialStep in 2.0', maxSteps: 'maxSteps became numerics.maxAttempts in 2.0 (advance) or numerics.maxSteps (branch)',
+  probes: 'probes moved into record in 2.0 (record: { every, probes }), which src2 can\'t yet record: read profiles from the states advance returns',
+  frequencies: 'frequencies (Hz) became shifts, in s⁻¹: a frequency f is the shift { re: 0, im: 2πf }',
+  terminals: 'impedance excites one terminal per call in 2.0: terminal: \'right\'',
+  tEnd: 'advance takes by (a duration) or to (a time on the state\'s clock) in 2.0', t1: 'advance takes by (a duration) or to (a time on the state\'s clock) in 2.0',
+  omegas: 'omegas is omega in 2.0 (rad/s; or f in Hz)', continuation: 'solve ramps and continues by itself in 2.0; a path you want to see is dev.branch({ from, terminal, to })',
+  state: 'a call starts from: from: r or from: r.state in 2.0',
+};
+const STATUS_WORDS = { stepped: "an advance's (a stepped state)", carried: "a carry's (a carried state, not yet solved)", initial: 'an initial state' };
+
+function need(ok, message, E = CallError) { if (!ok) throw new E(message); }
+
+function checkOptions(verb, opts, known, spec) {
+  need(opts === undefined || isObj(opts), `${verb} takes one options object in 2.0, ${verb}({ … })${verb === 'advance' ? ": advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)" : verb === 'impedance' ? ": impedance({ from, f: [...] }) about a steady state (from: dev.solve(…); 2.0 doesn't solve one for you)" : ''}`);
+  for (const k of Object.keys(opts ?? {})) {
+    if (known.includes(k)) continue;
+    if (OPTION_RENAMES[k]) need(false, `${verb}: ${OPTION_RENAMES[k]}`);
+    const near = nearest(k, new Set(known));
+    need(false, named(spec, `${verb}: ${JSON.stringify(k)} is not an option${near ? `: did you mean ${near}?` : ''} (${verb} takes ${known.join(', ')})`));
+  }
+}
+
+// numerics: a verb's solver internals, by name (src2's options less what the call sets itself)
+const RESERVED = {
+  solve: ['identities', 'traceCuts', 'trace'], advance: ['t0', 't1', 'breakpoints', 'record', 'rtol', 'maxStep', 'method', 'step'],
+  impedance: ['terminals', 'omegas', 'rates', 'trace'], stability: ['modes', 'shifts', 'contour', 'traceArnoldi'], branch: ['terminal', 'to', 'trace'],
+};
+const SRC2_KEYS = { solve: SOLVE_KEYS, advance: ADVANCE_KEYS, impedance: IMPEDANCE_KEYS, stability: STABILITY_KEYS, branch: BRANCH_KEYS };
+function numericsOf(verb, numerics) {
+  if (numerics === undefined) return {};
+  need(isObj(numerics), `${verb}: numerics is an object of solver options by name`);
+  const allowed = [...SRC2_KEYS[verb]].filter((k) => !RESERVED[verb].includes(k));
+  for (const k of Object.keys(numerics)) {
+    if (allowed.includes(k)) continue;
+    if (RESERVED[verb].includes(k) && ['rtol', 'maxStep', 'method', 'step', 'modes', 'shifts', 'contour', 'terminal', 'to'].includes(k)) need(false, `${verb}: numerics.${k}: ${k} is the call's own, at the top level (${verb}({ ${k}, … }))`);
+    const near = nearest(k, new Set(allowed));
+    need(false, `${verb}: numerics.${JSON.stringify(k).slice(1, -1)} is not a numerics option${near ? `: did you mean ${near}?` : ''} (${verb}'s numerics: ${allowed.join(', ')})`);
+  }
+  return { ...numerics };
+}
+
+// --- controls and waveforms
+function checkWave(w, path) {
+  need(w.t.length > 0 && w.t.length === w.values.length, `${path}: a waveform is { t: [...], values: [...] } of one length`);
+  w.t.forEach((t, k) => need(typeof t === 'number' && Number.isFinite(t) && (k === 0 || t >= w.t[k - 1]) && (k < 2 || !(t === w.t[k - 1] && t === w.t[k - 2])), `${path}.t must be finite and nondecreasing, at most two points at one time (a step), but t[${k}] is ${t}`));
+  w.values.forEach((v, k) => need(typeof v === 'number' && Number.isFinite(v), `${path}.values[${k}] must be a finite number, got ${v}`));
+  need(w.repeat === undefined || typeof w.repeat === 'boolean', `${path}.repeat is true or false`);
+  need(!w.repeat || w.t.at(-1) > w.t[0], `${path}: a repeating waveform spans a period > 0`);
+  for (const k of Object.keys(w)) need(['t', 'values', 'repeat'].includes(k), `${path}.${k}: a waveform is { t, values, repeat }`);
+}
+// a waveform at t: 'left' the value arriving at t (a step's first point), 'right' leaving it. A knot
+// of a repeating wave in period q is at x + q·P, written as knots() writes it, so a breakpoint the
+// step control lands on is matched exactly and keeps a step's two sides (a time rounded near a knot
+// is read by interpolation, on its own side of it)
+function waveAt(w, t, side) {
+  const ts = w.t, vs = w.values, n = ts.length, P = w.repeat ? ts[n - 1] - ts[0] : 0;
+  const q = P > 0 && t > ts[0] ? Math.floor((t - ts[0]) / P) : 0;
+  const hits = [];
+  for (const qq of P > 0 ? [q - 1, q, q + 1] : [0]) {
+    if (qq < 0) continue;
+    for (let k = 0; k < n; k++) if (ts[k] + qq * P === t) hits.push([qq, k]);
+  }
+  if (hits.length) {
+    const [qq, k] = side === 'left' ? hits[0] : hits.at(-1);
+    // (a period's end is the next one's start: leaving it, the next's first value; arriving at a
+    // period's start, the last one's last)
+    if (P > 0 && side === 'right' && k === n - 1) return vs[0];
+    if (P > 0 && side === 'left' && k === 0 && qq > 0) return vs[n - 1];
+    return vs[k];
+  }
+  const s = t - q * P;
+  if (s <= ts[0]) return vs[0];
+  if (s >= ts[n - 1]) return vs[n - 1];
+  const k = ts.findLastIndex((x) => x <= s);
+  return vs[k] + ((vs[k + 1] - vs[k]) * (s - ts[k])) / (ts[k + 1] - ts[k]);
+}
+function knots(w, t0, t1) {
+  const out = [], P = w.repeat ? w.t.at(-1) - w.t[0] : 0;
+  const first = P > 0 ? Math.max(0, Math.floor((t0 - w.t[0]) / P)) : 0;
+  for (let q = first; ; q++) {
+    const shift = q * P;
+    for (const x of w.t) { const t = x + shift; if (t > t0 && t < t1) out.push(t); }
+    if (!(P > 0) || w.t[0] + shift > t1) break;
+  }
+  return out;
+}
+
+function controlsOf(verb, opts, terminals, { waves = false } = {}) {
+  need(opts.light === undefined, `${verb}: light as a control of the call is the draft's (light: { sun: flux }); src2 can't yet (a light's flux is the definition's: dev.edit({ 'light/sun/flux': … }))`);
+  const ctl = {}, list = [];
+  for (const k of ['V', 'I', 'R']) {
+    const part = opts[k];
+    if (part === undefined) continue;
+    need(isObj(part), `${verb}: ${k} is { terminal: value } by name, e.g. ${k}: { right: ${k === 'R' ? 50 : 0.4} }`);
+    for (const [name, v] of Object.entries(part)) {
+      need(terminals.includes(name), `${verb}: ${k}.${name}: no terminal ${JSON.stringify(name)} (this device has ${terminals.join(', ')})`);
+      if (isWave(v)) {
+        need(waves && k !== 'R', `${verb}: ${k}.${name}: a waveform is a control of advance() (${verb} holds a number)`);
+        checkWave(v, `${verb}: ${k}.${name}`);
+        list.push({ k, name, w: v });
+      } else need(typeof v === 'number' && Number.isFinite(v) && (k !== 'R' || v >= 0), `${verb}: ${k}.${name} must be ${k === 'R' ? 'a series resistance ≥ 0 (Ω·m²; 0 is a held voltage)' : 'a finite number'}${waves ? ' or a waveform (the kit\'s pulse, triangle, …)' : ''}, got ${JSON.stringify(v)}`);
+      (ctl[k] ??= {})[name] = v;
+    }
+  }
+  for (const name of terminals) need(!(ctl.V?.[name] !== undefined && ctl.I?.[name] !== undefined), `${verb}: terminal ${name} is named in V and in I: a terminal holds one drive (a voltage, a current, or a voltage behind R)`);
+  return { ctl, waves: list };
+}
+
+// --- results
+const results = new WeakSet();
+const isResult = (r) => results.has(r);
+const RETIRED_READS = {
+  current: "r.current (1.x: the right contact's current toward +x) became r.terminals.right.current, into the device: its negative",
+  terminalVoltage: 'r.terminalVoltage became r.terminals.right.V − r.terminals.left.V',
+  converged: 'r.converged became r.ok (and r.reason when it is false)',
+  contacts: 'contacts became terminals, into the device: r.terminals.left and r.terminals.right (at the right contact the sign flips from 1.x\'s toward +x)',
+  solution: 'solution() is the result itself in 2.0 (r.phi, r.terminals)',
+};
+const READOUTS = ['x', 'phi', 'mu', 'c', 'V', 'Vstd', 'region', 'terminals', 'interfaces', 'ports', 'bulkReactions', 'amounts', 'electrodes', 'resolution', 'layers', 'neutralBulk', 'gridLayers'];
+function failedRead(r, what) { throw new ResultError(`${r.kind} failed, so it has no ${what}: ${r.reason}`); }
+function retiredReads(r) {
+  for (const [k, msg] of Object.entries(RETIRED_READS)) Object.defineProperty(r, k, { get() { throw new ResultError(msg); }, enumerable: false });
+}
+function envelope(kind, raw, meta, extra = {}) {
+  const r = { kind, ok: !!raw.ok };
+  if (!raw.ok) r.reason = respell(raw.reason ?? `${kind}: refused`, meta);
+  r.warnings = (raw.warnings ?? []).map((w) => ({ ...w, message: respell(w.message, meta) }));
+  r.diagnostics = raw.diagnostics ?? {};
+  Object.assign(r, extra);
+  if (!raw.ok) Object.defineProperty(r, 'state', { get() { return failedRead(r, 'state'); }, enumerable: false });
+  retiredReads(r);
+  results.add(r);
+  return r;
+}
+
+// a state's readouts, grouped by name (faces by 'A|B', ports by name)
+function readoutsOf(s) {
+  const interfaces = {};
+  const face = (name) => (interfaces[name] ??= { flux: {}, displacement: null, gates: {}, planes: {}, adsorbates: {}, rates: [] });
+  for (const f of s.faces ?? []) {
+    const g = face(f.name);
+    if (f.kind === 'flux') g.flux[f.species] = f.value;
+    else if (f.kind === 'D') g.displacement = f.value;
+    else if (f.kind === 'gate') g.gates[f.gate] = f.value;
+    else if (f.kind === 'plane') g.planes[f.plane] = f.value;
+    else if (f.kind === 'adsorbate') (g.adsorbates[f.plane] ??= {})[f.species] = { theta: f.theta, mu: f.mu };
+  }
+  for (const fr of s.faceReactions ?? []) face(fr.face ?? fr.name).rates.push(fr);
+  const ports = Object.fromEntries((s.ports ?? []).map((p) => [p.name, p]));
+  return {
+    x: s.x, phi: s.phi, mu: s.mu, c: s.c, V: s.V, Vstd: s.Vstd, region: s.region, terminals: s.terminals, interfaces, ports,
+    bulkReactions: s.bulkReactions, amounts: s.amounts, electrodes: s.electrodes, resolution: s.resolution, layers: s.layers,
+    neutralBulk: s.neutralBulk, gridLayers: s.gridLayers,
+  };
+}
+function attachReadouts(r, model, state) {
+  let read = null;
+  const get = () => (read ??= readoutsOf(solution2(model, state)));
+  for (const k of READOUTS) {
+    Object.defineProperty(r, k, r.ok && state ? { get() { return get()[k]; }, enumerable: true, configurable: true } : { get() { return failedRead(r, k); }, enumerable: false });
+  }
+  Object.defineProperty(r, 'time', r.ok && state ? { value: state.time ?? 0, enumerable: true } : { get() { return failedRead(r, 'time'); }, enumerable: false });
+  return r;
+}
+
+// --- the device
+class CompiledDevice {
+  #model; #def; #meta; #ancestors;
+  constructor(def, ancestors = []) {
+    const meta = translate(def);
+    try {
+      this.#model = compile2(meta.def1);
+    } catch (error) {
+      if (error?.name === 'SliceError' || error?.name === 'CompileError') throw new DefinitionError(respell(error.message, meta));
+      throw error;
+    }
+    this.#def = meta.merged;
+    this.#meta = meta;
+    this.#ancestors = ancestors;
+    Object.freeze(this);
+  }
+  get definition() { return copyPlain(this.#def); }
+  get terminals() { return this.#model.terminals.map((t) => t.name); }
+  get x() { return Float64Array.from(this.#model.x); }
+  get gating() { return copyPlain(this.#meta.gating); }
+
+  #from(opts, verb) {
+    if (!Object.hasOwn(opts, 'from')) return null;
+    const f = opts.from;
+    need(f !== undefined && f !== null, `${verb}: from is ${f}: pass a state (r.state) or a result (r), or leave from out for a cold start (the definition's own)`);
+    let state = f;
+    if (isResult(f)) {
+      if (!f.ok) throw new ResultError(`${verb}: from is a failed ${f.kind}, which has no state: ${f.reason}`);
+      state = f.state;
+      need(state, `${verb}: from is a ${f.kind} result with no state (${f.kind === 'impedance' || f.kind === 'stability' ? 'it reads the state it was given: pass that' : 'pass r.state'})`);
+    }
+    need(isObj(state) && state.u instanceof Float64Array && state.modelKey !== undefined, `${verb}: from must be a state (r.state) or a result (r), got ${Array.isArray(state) ? 'an array' : typeof state}`);
+    need(stateModel(this.#model, state), `${verb}: from is a state of another device: carry it first, dev.carry(state) (a regrid or an edit maps a state by its own rule, never by its index)`);
+    return state;
+  }
+  #steady(state, verb) {
+    need(state, `${verb}: ${verb === 'impedance' ? "about a steady state: from: dev.solve(…) (2.0 doesn't solve one for you, so the state you read Z about is the one you have)" : verb === 'branch' ? 'from a steady state: from: dev.solve(…)' : 'of a steady state: from: dev.solve(…)'}`);
+    need(state.status === 'steady', `${verb}: ${verb === 'impedance' ? 'about' : verb === 'branch' ? 'from' : 'of'} a steady state, and this one is ${STATUS_WORDS[state.status] ?? `'${state.status}'`}: solve from it first, dev.solve({ from })`);
+  }
+  #result(kind, raw, extra = {}) { return envelope(kind, raw, this.#meta, extra); }
+
+  solve(opts = {}) {
+    checkOptions('solve', opts, ['from', 'V', 'I', 'R', 'light', 'newtonOnly', 'budgetMs', 'numerics'], this.#model.spec);
+    need(opts.budgetMs === undefined, "solve: budgetMs (a wall-time budget) is the draft's; src2 can't yet");
+    need(opts.newtonOnly === undefined || typeof opts.newtonOnly === 'boolean', 'solve: newtonOnly is true or false');
+    const from = this.#from(opts, 'solve'), { ctl } = controlsOf('solve', opts, this.terminals), numerics = numericsOf('solve', opts.numerics);
+    need(!opts.newtonOnly || from, 'solve: newtonOnly converges from a state or says why: give from (a cold start is the full policy, solve() without newtonOnly)');
+    const raw = (opts.newtonOnly ? newton2 : solve2)(this.#model, from, ctl, numerics);
+    const r = this.#result('solve', raw, raw.ok ? { state: raw.state, start: from ? 'from' : 'cold' } : { start: from ? 'from' : 'cold' });
+    return attachReadouts(r, this.#model, raw.ok ? raw.state : null);
+  }
+
+  advance(opts) {
+    need(isObj(opts), "advance takes one options object in 2.0: advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)");
+    checkOptions('advance', opts, ['from', 'by', 'to', 'V', 'I', 'R', 'light', 'record', 'until', 'rtol', 'maxStep', 'method', 'step', 'budgetMs', 'numerics'], this.#model.spec);
+    need(opts.until === undefined, "advance: until (stop at an event, a cut-off) is the draft's; src2 can't yet: advance to a time and read the trace");
+    need(opts.budgetMs === undefined, "advance: budgetMs (a wall-time budget for a page's frame) is the draft's; src2 can't yet: advance by a frame's span of time instead");
+    const from = this.#from(opts, 'advance');
+    const { ctl, waves } = controlsOf('advance', opts, this.terminals, { waves: true });
+    const t0 = from?.time ?? 0;
+    need((opts.by === undefined) !== (opts.to === undefined), "advance: give by (a duration, s) or to (a time on the state's clock, s), one of them");
+    const t1 = opts.to ?? t0 + opts.by;
+    if (opts.by !== undefined) need(typeof opts.by === 'number' && Number.isFinite(opts.by) && opts.by >= 0, `advance: by is a duration ≥ 0 (s), got ${opts.by}`);
+    else need(typeof opts.to === 'number' && Number.isFinite(opts.to) && opts.to >= t0, `advance: to is a time on the state's clock, no earlier than its ${t0} s, got ${opts.to}${typeof opts.to === 'number' && opts.to < t0 ? ` (for a duration, by: ${opts.to})` : ''}`);
+    const options = { ...numericsOf('advance', opts.numerics), t1 };
+    for (const k of ['rtol', 'maxStep', 'method', 'step']) if (opts[k] !== undefined) options[k] = opts[k];
+    if (opts.record !== undefined) {
+      const rec = opts.record;
+      need(rec !== 'steps', "advance: record: 'steps' (each accepted step) is the draft's; src2 can't yet: record: { every } or { times }");
+      need(isObj(rec), 'advance: record is { every: Δt } or { times: [t, …] } (times on the state\'s clock, s)');
+      need(rec.probes === undefined, "advance: record.probes is the draft's; src2 can't yet: read profiles from the states advance returns");
+      need(rec.at === undefined, 'advance: record.at is record.times in 2.0');
+      const keys = Object.keys(rec);
+      need(keys.length === 1 && ['every', 'times'].includes(keys[0]), `advance: record takes one of every (a spacing, s) or times (a list, s), got ${keys.join(', ') || 'nothing'}`);
+      options.record = rec.every !== undefined ? { every: rec.every } : { at: rec.times };
+    }
+    let drive = ctl;
+    if (waves.length) {
+      drive = (t, side) => {
+        const out = { ...(ctl.V && { V: { ...ctl.V } }), ...(ctl.I && { I: { ...ctl.I } }), ...(ctl.R && { R: { ...ctl.R } }) };
+        // (a jump at the call's end is the next call's: this one ends on its left side)
+        for (const { k, name, w } of waves) out[k][name] = waveAt(w, t, t === t1 ? 'left' : side);
+        return out;
+      };
+      options.breakpoints = [...new Set(waves.flatMap(({ w }) => knots(w, t0, t1)))].sort((a, b) => a - b);
+    }
+    const raw = advance2(this.#model, from, drive, options);
+    const extra = { start: from ? 'from' : 'cold', ...(raw.trace && { trace: raw.trace }) };
+    if (raw.ok) extra.state = raw.state;
+    const r = this.#result('advance', raw.ok ? raw : { ...raw, reason: respell(raw.reason.replace(/t1\b/g, 'to'), this.#meta) }, extra);
+    if (raw.ok) Object.defineProperty(r, 'done', { value: true, enumerable: true });
+    if (raw.ok && raw.state?.impulses) Object.defineProperty(r, 'impulses', { value: raw.state.impulses, enumerable: true });
+    if (r.trace) retiredTrace(r.trace);
+    return attachReadouts(r, this.#model, raw.ok ? raw.state : null);
+  }
+
+  impedance(opts) {
+    checkOptions('impedance', opts, ['from', 'terminal', 'f', 'omega', 'rates', 'numerics'], this.#model.spec);
+    need(opts !== undefined, "impedance takes one options object in 2.0: impedance({ from, f: [...] }) about a steady state (from: dev.solve(…); 2.0 doesn't solve one for you)");
+    const from = this.#from(opts, 'impedance');
+    this.#steady(from, 'impedance');
+    const given = ['f', 'omega', 'rates'].filter((k) => opts[k] !== undefined);
+    need(given.length === 1, `impedance: give one of f (Hz), omega (rad/s) or rates (Laplace s, s⁻¹)${given.length ? `, not ${given.join(' and ')}` : ''}`);
+    const list = (k) => { const v = opts[k]; need(Array.isArray(v) || ArrayBuffer.isView(v) || typeof v === 'number', `impedance: ${k} is a list${k === 'f' ? ' of frequencies (Hz)' : ''}, e.g. ${k}: [1, 1e3]`); return typeof v === 'number' ? [v] : Array.from(v); };
+    const terminal = opts.terminal ?? 'right';
+    need(this.terminals.includes(terminal), `impedance: terminal ${JSON.stringify(terminal)}: no such terminal (this device has ${this.terminals.join(', ')})`);
+    const numerics = numericsOf('impedance', opts.numerics);
+    let raw;
+    if (opts.rates !== undefined) raw = impedance2(this.#model, from, { ...numerics, terminals: [terminal], rates: list('rates') });
+    else {
+      const omegas = opts.f !== undefined ? list('f').map((f) => 2 * Math.PI * f) : list('omega');
+      raw = impedance2(this.#model, from, { ...numerics, terminals: [terminal], omegas });
+    }
+    const r = this.#result('impedance', raw, { terminal });
+    // (f as given: 2πf/2π is not f to the last bit)
+    if (raw.ok) Object.assign(r, { ...(raw.omega && { f: opts.f !== undefined ? list('f') : Array.from(raw.omega, (w) => w / (2 * Math.PI)), omega: raw.omega }), ...(raw.s && { rates: raw.s }), Z: raw.Z, Y: raw.Y, points: raw.points });
+    else for (const k of ['f', 'omega', 'Z', 'Y', 'points']) Object.defineProperty(r, k, { get() { return failedRead(r, k); }, enumerable: false });
+    return r;
+  }
+
+  stability(opts) {
+    checkOptions('stability', opts, ['from', 'modes', 'shifts', 'contour', 'numerics'], this.#model.spec);
+    need(opts !== undefined, 'stability takes one options object: stability({ from }) of a steady state (from: dev.solve(…))');
+    const from = this.#from(opts, 'stability');
+    this.#steady(from, 'stability');
+    const raw = stability2(this.#model, from, { ...numericsOf('stability', opts.numerics), ...(opts.modes !== undefined && { modes: opts.modes }), ...(opts.contour !== undefined && { contour: opts.contour }), ...(opts.shifts !== undefined && { shifts: opts.shifts }) });
+    // (a refusal keeps what it has: its verdict, 'undecided', and the modes it verified)
+    return this.#result('stability', raw, { verdict: raw.verdict ?? 'undecided', modes: (raw.modes ?? []).map((m) => ({ re: m.lambda?.re ?? m.re, im: m.lambda?.im ?? m.im, error: m.error })), window: raw.window ?? null });
+  }
+
+  branch(opts) {
+    checkOptions('branch', opts, ['from', 'terminal', 'to', 'numerics'], this.#model.spec);
+    need(opts !== undefined, 'branch takes one options object: branch({ from, terminal, to }) from a steady state (from: dev.solve(…))');
+    const from = this.#from(opts, 'branch');
+    this.#steady(from, 'branch');
+    const terminal = opts.terminal ?? 'right';
+    need(this.terminals.includes(terminal), `branch: terminal ${JSON.stringify(terminal)}: no such terminal (this device has ${this.terminals.join(', ')})`);
+    need(typeof opts.to === 'number' && Number.isFinite(opts.to), `branch: to is where the branch ends, the terminal's drive (V, or A/m² for a held current), got ${opts.to}`);
+    const raw = branch2(this.#model, from, { ...numericsOf('branch', opts.numerics), terminal, to: opts.to });
+    // (on a refusal, what it traced before it stopped)
+    return this.#result('branch', raw, { terminal, points: raw.points ?? [], events: raw.events ?? [], end: raw.end ?? null });
+  }
+
+  regrid(grid) {
+    need(arguments.length === 1, 'regrid takes one grid object: dev.regrid({ hmin, hmax, ratio, minCells, hLeft, hRight, regions: { name: options } })');
+    let def;
+    try { def = regridDefinition(this.#def, grid); } catch (error) { throw new CallError(error.message); }
+    return new CompiledDevice(def, [this.#model, ...this.#ancestors]);
+  }
+
+  edit(patch) {
+    need(arguments.length === 1, "edit takes one patch: dev.edit({ 'regions/n/length': 2e-6 }) ('/'-paths by name, each value replacing what is there whole)");
+    let def;
+    try { def = editDefinition(this.#def, patch); } catch (error) { throw new CallError(error.message); }
+    return new CompiledDevice(def, [this.#model, ...this.#ancestors]);
+  }
+
+  carry(state) {
+    need(arguments.length === 1 && state !== undefined && state !== null, 'carry takes one state: dev.carry(r.state) (or a result r), a state of the device this one was made from by regrid or edit');
+    let s = state;
+    if (isResult(state)) {
+      if (!state.ok) throw new ResultError(`carry: the result is a failed ${state.kind}, which has no state: ${state.reason}`);
+      s = state.state;
+    }
+    need(isObj(s) && s.u instanceof Float64Array && s.modelKey !== undefined, 'carry: give a state (r.state) or a result (r)');
+    let raw;
+    if (stateModel(this.#model, s)) raw = carry2(this.#model, s);
+    else {
+      const from = this.#ancestors.find((m) => stateModel(m, s));
+      need(from, "carry: the state is of a device this one wasn't made from (carry maps a state onto a regrid or an edit of its own device, keeping its physical quantities): compile this device's definition and solve it cold");
+      raw = carry2(this.#model, s, { from });
+    }
+    const r = this.#result('carry', raw, raw.ok ? { state: raw.state, ...(raw.carried && { carried: raw.carried }) } : {});
+    if (raw.ok) Object.defineProperty(r, 'restarted', { value: (raw.warnings ?? []).some((w) => w.code === 'carry.restart'), enumerable: true });
+    return attachReadouts(r, this.#model, raw.ok ? raw.state : null);
+  }
+
+  // 1.x's, retired: each throws its 2.0 form
+  set() { throw new CallError(SET); }
+  step() { throw new CallError('step(dt) became advance({ from, by: dt, step: dt, method: \'be\' }) in 2.0 (a fixed step; method \'bdf2\' by default)'); }
+  solution() { throw new CallError(RETIRED_READS.solution); }
+  get solver() { throw new CallError('the device holds no time in 2.0: r.time, a result\'s clock (a state is a value each call returns; dev.solver is gone)'); }
+  get grid() { throw new CallError('dev.grid became dev.x (node positions, m) in 2.0; a new grid is dev.regrid(grid)'); }
+}
+
+// 1.x's trace readouts (the right contact's, toward +x)
+function retiredTrace(trace) {
+  const say = (k, now) => Object.defineProperty(trace, k, { get() { throw new ResultError(`trace.${k} (1.x: the right contact's, toward +x) became ${now}`); }, enumerable: false });
+  say('current', 'trace.terminals.right.current, into the device: its negative');
+  say('voltage', 'trace.terminals.right.V (against the left: minus trace.terminals.left.V)');
+  say('charge', 'trace.terminals.right.passed, into the device: its negative');
+  for (const t of Object.values(trace.terminals ?? {})) Object.defineProperty(t, 'charge', { get() { throw new ResultError('trace.terminals[name].charge became .passed in 2.0 (the charge passed since the call began, apart from a terminal\'s stored charge)'); }, enumerable: false });
+}
+
+export function compile(def, options) {
+  need(options === undefined, "compile(def) takes the definition alone; extensions (compile(def, { extensions })) are the draft's, and src2 can't yet", DefinitionError);
+  return new CompiledDevice(def);
+}
+
+// 1.x's entry point (D1): a missing export can't carry a message, so it is a stub
+export class Device {
+  constructor() {
+    throw new CallError('Device became compile(def) in 2.0: a device is immutable and holds no state; each call takes { from: state } (dev.solve({ from: r, V: { right: 0.4 } }))');
+  }
+}
