@@ -358,6 +358,11 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `ports[k]`, an array | `ports[name]` | `ResultError: r.ports[0] became r.ports[name] in 2.0, by the port's name…` |
 | `ports[k].{ V, charge }` | `terminals[name].{ V, charge }`: a port is a terminal | `ResultError: r.ports.gate.charge became r.terminals.gate.charge in 2.0 (the charge its plate stores, C/m² of the device's cross-section)` (and `ResultError: r.ports.gate.V became r.terminals.gate.V in 2.0…`) |
 | `ports[k].sigma`, per node | σ = C·(V − zeroCharge − φ) at each node of `ports[name].x`; its ∫aσ dx is `terminals[name].charge` | `ResultError: r.ports.gate.sigma (1.x: its plate's charge per area of electrode at each node, C/m²) is not read out in 2.0…` |
+| `ports[k].current`, the total | `terminals[name].current`; per node of `ports[name].x`, `ports[name].nodeCurrent` (every port has a readout, an electrode of reactions alone too) | `ResultError: r.ports.gate.current (1.x: the total it brings into the device, A/m²) became r.terminals.gate.current in 2.0…` |
+| `ports[k].flux[name]` | `terminals[name].supply`, what it supplies through its outside phase (an electrode's carrier's) | `ResultError: r.ports.gate.flux (1.x: each species it brings into the device, mol/(m²·s)) is not read out in 2.0…` |
+| `ports[k].area`, per node | `dev.definition.ports[name].area`, one number | `ResultError: r.ports.gate.area (1.x: the electrode's area per volume at each node, m²/m³) became dev.definition.ports.gate.area in 2.0 (one number over its window)` |
+| `ports[k].rates[q][j]` | not read out: `ports[name].nodeCurrent` per node, and kit `polarization(r, { port, x }, V)` each reaction's rate at a spot | `ResultError: r.ports.gate.rates (1.x: each reaction's net rate per node, mol/(m²·s) of electrode) is not read out in 2.0…` |
+| `ports[k].coverage[name][j]`, `bare[j]` | `ports[name].theta[name][j]`, `bare[j]` | `ResultError: r.ports.gate.coverage became r.ports.gate.theta in 2.0 (with a surface: each species' coverage per node by its name, and bare, θ₀)` |
 | `bulkReactions[k]` | the same | — |
 | `warnings`, strings | `[{ code, message, where }]`, on every verb | — |
 | `trace.t`, `.current`, `.voltage`, `.charge` | `trace.t`, `trace.terminals[name].{ current, V, passed }` | change 4 |

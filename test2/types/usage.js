@@ -157,9 +157,10 @@ function readouts(r, at) {
   }
   for (const [name, p] of Object.entries(r.ports)) {
     const pp = `${at}.ports.${name}`;
-    keys(p, { name: 1, x: 1, current: 1, shunt: 1, beta: 0, Vm: 0, gates: 0, theta: 0, bare: 0 }, pp);
+    keys(p, { name: 1, x: 1, nodeCurrent: 1, shunt: 1, beta: 0, Vm: 0, gates: 0, theta: 0, bare: 0 }, pp);
     arr(p.x, `${pp}.x`);
-    arr(p.current, `${pp}.current`);
+    arr(p.nodeCurrent, `${pp}.nodeCurrent`);
+    throws(() => /** @type {any} */ (p).current, 'ResultError', `${pp}.current`);
     num(p.shunt, `${pp}.shunt`);
     if (p.beta !== undefined) num(p.beta, `${pp}.beta`);
   }
@@ -294,7 +295,7 @@ export function usage({ driftlet, kit, plot }) {
   keys(run.trace, { t: 1, terminals: 1, total: 1, impulses: 1, probes: 0 }, 'advance.trace');
   arr(run.trace.t, 'advance.trace.t');
   for (const [name, t] of Object.entries(run.trace.terminals)) {
-    keys(t, { V: 1, current: 1, passed: 1, currentError: 0, currentResolution: 0 }, `advance.trace.terminals.${name}`);
+    keys(t, { V: 1, current: 1, passed: 1, currentError: 0, currentResolution: 0, currentScale: 0 }, `advance.trace.terminals.${name}`);
     arr(t.current, `advance.trace.terminals.${name}.current`);
     arr(t.passed, `advance.trace.terminals.${name}.passed`);
   }
@@ -430,7 +431,7 @@ export function usage({ driftlet, kit, plot }) {
   }).solve();
   solved(tft, 'a TFT');
   num(tft.terminals.gate.charge, 'the gate terminal\'s charge');
-  arr(tft.ports.gate.current, 'the gate port\'s current');
+  arr(tft.ports.gate.nodeCurrent, 'the gate port\'s current per node');
   const mixed = compile({
     T: 298.15, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
     materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { 'Li+': 0, 'X-': 0, S: 1 / 30000 } }, D: { 'Li+|S': 1e-9, 'X-|S': 2e-9, 'Li+|X-': 3e-10 } } } },

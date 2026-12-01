@@ -800,7 +800,9 @@ matrix at $`h = 0`$ and $`T`$ the terminal's stored charge, $`I/F = \sum g\,R - 
 rate through the held voltages), the discrete Shockley–Ramo theorem. Where $`K`$ itself is singular, each
 row the trajectory solves as a rate is read as one (a conductor's node that stores nothing, a terminal's
 row with a conductor's folded in, a closed charge cluster's continuity: `src2/step-equation.js`'s reading
-form); a terminal that stores nothing has $`\lambda = 0`$, and where the device's only other terminal is a
+form; a gate whose V is an unknown joins the window it charges into one cluster, its row among the
+cluster's sources, which a floating gate over part of a strictly neutral region needs); a terminal that
+stores nothing has $`\lambda = 0`$, and where the device's only other terminal is a
 source its current is Kirchhoff's, exactly. The last step's own reading, which
 closes its charge ledger exactly, stays as `ledger`. Beside each current advance carries its error:
 the numerical states solve the step's rows, the trajectory solves them with BDF2's defect
@@ -808,7 +810,12 @@ $`-c_3 h^3 \ddot F`$, so one back-substitution a step with the step's own factor
 linearized error forward (through a cut's or an island's equation, through a jump by differencing
 its projection, and from call to call in `state.carried`). It is returned as `currentError`, with
 `currentResolution`, $`\sum_r |\mu_r|\,\varepsilon\,\mathrm{scale}_r`$ for $`J^\mathsf{T}\mu = \nabla I`$, what an ulp of
-every row of the last step moves the reading by. Where the estimate is over twice the promise's
+every row of the last step moves the reading by. The promise's scale is
+$`\mathrm{rtol}\cdot\max(|I|, Z)`$ + currentAtol + currentResolution, Z the size of the passage through zero the
+current is in: where it heads for zero as a line (its readings moving toward zero with $`I\ddot I/\dot I^2 < 1/2`$,
+the cap's test, 1 for a decay), the largest $`|I|`$ since that began, held through the zero for $`Z/|\dot I_z|`$, so a
+zero's timing is promised within rtol of the passage's own time, no step size in it (each landing's scale is
+in the trace, `currentScale`). Where the estimate is over twice the promise's
 scale, the call runs again with steps capped to the current's e-fold time, and refuses by name if
 that doesn't bring it inside three times (advance.js's head). A terminal whose V is an unknown (a
 held current's) is held the same way on its V's carried error (`voltageError`) against
@@ -823,8 +830,10 @@ state's carried error passes six times (twice the promise) mid-call, or where it
 turns its steps didn't time and `stability()` finds the rest unstable; then the call runs with each
 step at $`\kappa\cdot\mathrm{rtol}`$, $`\kappa = \sqrt{\mathrm{rtol}}`$, and its reruns, as before
 (`diagnostics.trial`). Where errors are forgotten the try is the promise at a third to a half of the
-work; where they accumulate or grow (a 1 nM trace, an axon's upstroke, a current inside its decay, the Fe
-CV's zero crossing) it costs 1.04–1.32× (2.0/kappa-carried). The returned state also carries each
+work, the Fe CV recorded every mV at 0.62×; where they accumulate or grow (a 1 nM trace, an axon's upstroke,
+a current inside its decay) it costs 1.04–1.3× (2.0/kappa-carried, 2.0/crossing-scale). An adaptive BE step
+carries its own error from its half steps, $`2(\text{coarse} - \text{fine})`$, where the Taylor defect
+$`(h^2/2)\dot F`$ counted a relaxation the step damps as truncation (233× the truth after the CV's vertex). The returned state also carries each
 face tie's flux or displacement
 (`solution().faces`): a multiplier's value, or a shared tie's reading from one side's balance
 with the step's own storage change (`state.ties`), which is what the multiplier would have held.
@@ -898,7 +907,18 @@ stretch is held at two places at different levels with no reaction on it and no 
 boxes (a junction's ions between two baths: tier 1's linear levels mix their concentrations
 geometrically, and a 1 nM trace's level there asked Newton for a 9e5 RT correction; start.js tier 2c);
 where that fails too, the refusal names the species, their span in decades and the staged route
-(edit + carry from a larger trace). If the ramp stalls before reaching the global identities on weakly coupled balance rows,
+(edit + carry from a larger trace). Where the start set a charged level at a reaction's zero
+affinity in a box whose φ̂ tier 2 chose without it, it is retried with φ̂ by that box's bulk
+neutrality (start.js tier 3a: 1.x's fuzzer cell put A⁺ at 2e11 mol/m³ against F⁻'s 469 in strictly
+neutral water), and where that converges and an identity refuses, once more from the voltages Newton
+found at the terminals whose V is an unknown, so a slow couple chained from a floating electrode
+starts at rest (`diagnostics.neutralStart`). Each ramp step's Newton starts from the line through
+the last two accepted points, and from the last point where that fails: from the last point alone a
+contact's held levels jump by the step while the interior's don't, and Newton's first correction of
+that exponential residual is e^Δ − 1, not Δ (the HBT's ramp took 132 stages, now 10). Inside a
+Newton run, a linear solve that fails on a factor that did factor is refactored at the other
+exchange budgets (1, 8, 16) before Newton refuses, where no island row takes it.
+If the ramp stalls before reaching the global identities on weakly coupled balance rows,
 it retries from the last certified point with the island row transformation used by
 impedance. The summed right-hand
 side uses only channels with a net transfer across the island boundary. This resolves
@@ -910,10 +930,16 @@ within it of the steady state. It is given when the last correction was solved o
 see every island's level (island rows, or no island at the state) and the finish was
 quadratic: the last full step contracted by 1e-2 or less, or the correction is under 1e-3 of
 `stepTol`, or it is a single correction on a factor that passed its probe. Otherwise
-`diagnostics.unbounded` names the reason and the state carries no bound. `solve` then runs
+`diagnostics.unbounded` names the reason and the state carries no bound. A run whose corrections met
+its rows' rounding floor (six full steps with every row passing, the corrections not shrinking and
+undoing each other, within what 4 ulps of every row's terms ask for, on plain rows with no island:
+`diagnostics.floor`) is unbounded however its last correction came out, and on the last iteration
+Newton has it takes the state as it stands, every check applying (two tethered couples at a bare
+fraction of 2e-15: their common mode is known to u/b, 0.05 RT). `solve` then runs
 Newton again from the certified point on island rows where it has islands, to a correction
 of 1e-3 of `stepTol`, with every check, and returns that state if it certifies
-(`diagnostics.refinement`), else the first with the reason. `newton()` judges its finish
+(`diagnostics.refinement`), else the first with the reason (a state at its floor isn't refined, and a
+refinement that meets one stops there). `newton()` judges its finish
 and doesn't refine. The bound is an a posteriori estimate of a contracting iteration, not a
 proof, and it can't see a level that a factor which failed its probe misses where no island
 is found. `stabilityError` reads `errorBound` and nothing else; a state without one gets an

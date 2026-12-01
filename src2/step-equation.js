@@ -181,8 +181,18 @@ function symbolicPart(model) {
       asRate[ts] = 1; unfolded.add(ts);
       rows.push({ row: ts, sources: [[ts, 1], ...fold.map(([r, w]) => [r, -w])] });
     }
+    // (a plate of a terminal whose V is an unknown, a port held at a current or behind R, with no
+    // conductor folded into its row: its charge comes from that terminal's source alone, so it joins
+    // the Gauss rows it books on into one cluster, the terminal's row among its sources. A floating
+    // gate over part of a strictly neutral region: its window's nodes and the gate float together at
+    // h = 0, their Gauss rows the sum of their storage rows, and K was singular there, every terminal's
+    // current unestimated; loose-ends 3, item 7)
+    const plateOf = (st) => {
+      const ts = st.terminal >= 0 ? L.terminalSlot[st.terminal] : -1;
+      return ts >= 0 && L.rowKind[ts] === 'terminal' && !L.terminalFold[st.terminal].length ? ts : null;
+    };
     let floating = closedClusters(L, {
-      eligible: () => true, bulk: true,
+      eligible: () => true, bulk: true, joins: plateOf,
       frees: (st) => st.terminal >= 0 || ((st.row < 0 || st.row >= n) && st.inputs.length > 0),
       counts: (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < n,
     }).filter(({ charge, sources }) => {
@@ -204,8 +214,14 @@ function symbolicPart(model) {
         return w === 0 || term.form.slots.every((q) => L.block[q] < 0 || Math.abs(L.block[q] - bg) <= 1);
       });
     };
-    const singular = floating.filter((c) => !reaches(c.row, c.sources)).map((c) => c.gauss);
-    floating = floating.filter((c) => reaches(c.row, c.sources));
+    // (its continuity on the first of its Gauss rows, its last first, whose copies stay in the frame:
+    // a gate's window ends where the ungated electrolyte's flux enters, at its first node)
+    const singular = [];
+    floating = floating.flatMap((c) => {
+      const row = [c.row, ...c.gauss.filter((g) => g !== c.row)].find((g) => reaches(g, c.sources));
+      if (row === undefined) { singular.push(c.gauss); return []; }
+      return [{ ...c, row }];
+    });
     for (const c of floating) rows.push({ row: c.row, sources: c.sources });
     const replaced = new Set(floating.map((c) => c.row)), into = new Map(), foldJ = new Set(S.foldJ ?? []);
     for (const c of floating) for (const [r, z] of c.sources) { if (!into.has(r)) into.set(r, []); into.get(r).push([c.row, z]); }

@@ -141,3 +141,35 @@ test('closedClusters with bulk: the Fe cell\'s electrolyte between its metals is
   const e = c.sources.filter(([r]) => /:4$/.test(L.keys[r]));
   assert.ok(e.length === 2 && e.every(([, z]) => z === -1), `both faces' e⁻ rows, z = −1: ${JSON.stringify(e.map(([r, z]) => [L.keys[r], z]))}`);
 });
+
+// A floating gate over part of a strictly neutral region (Stage 4 B1's finding): the gated nodes and the
+// gate's plate float together at h = 0, their Gauss rows the sum of their storage rows, so the reading's
+// K was singular (15.9 digits lost) and every terminal's current went unestimated. Their cluster, the
+// gate's row among its sources (clusters.js joins), is read as its charge continuity. Held at a current,
+// the gate's charge comes through the bath alone, ε = 0 everywhere: the left contact passes −I at every
+// time, read, with an estimate. (The gate over all of the region was read before: the bath's node is
+// under it. The step's own continuity form doesn't join them yet: at rtol 1e-7 its matrix goes singular
+// at 3.9e-10 s, as before; ROADMAP.)
+test('a gate held at a current over half a strictly neutral region: its window and plate one cluster, every current read, the bath\'s −I', async () => {
+  const { compile: build } = await import('../src2/index.js');
+  const { bath } = await import('../src2/kit.js');
+  const salt = { 'Na+': 20, 'Cl-': 20 }, I = 1e-3;
+  const dev = build({
+    T: 298.15, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }], grid: { hmax: 1.25e-7, minCells: 4 },
+    materials: { a: { epsr: 0, species: { 'Na+': { D: 1.33e-9, mu0: 0 }, 'Cl-': { D: 2.03e-9, mu0: 0 } } } },
+    regions: [{ name: 'R', material: 'a', length: 1e-6, c0: salt }],
+    contacts: { left: bath(salt, { reference: 'Cl-', V: 0 }), right: { phi: 'uncharged', species: { 'Na+': 'blocked', 'Cl-': 'blocked' } } },
+    ports: { gate: { region: 'R', window: [5e-7, 1e-6], area: 1e6, I: 0, capacitance: { C: 1, zeroCharge: 0 } } },
+  });
+  for (const held of [0, I]) {
+    const r = dev.advance({ by: 1e-7, I: { gate: held }, record: { every: 2.5e-8 } });
+    assert.ok(r.ok, r.reason);
+    assert.ok(!r.warnings.some((w) => w.code === 'advance.current-unestimated' || w.code === 'advance.estimate-lost') && r.diagnostics.currentReading === undefined, `I ${held}: ${JSON.stringify(r.warnings.map((w) => w.message))}`);
+    for (const [k, t] of Object.entries(r.terminals)) assert.ok(Number.isFinite(t.currentError) && Number.isFinite(t.currentResolution), `I ${held}, ${k}: estimate ${t.currentError}`);
+    // (each landing's reading −I to its resolution: 3.2e-8 off at most against resolutions 4.8e-8 to
+    // 2.1e-7 A/m², at rtol 1e-3 and 1e-5 alike, the identical steps; the readings were these before,
+    // unestimated)
+    const T = r.trace.terminals.left;
+    assert.ok(T.current.every((c, k) => Math.abs(c + held) <= T.currentResolution[k]), `I ${held}: the bath passes ${JSON.stringify(T.current)}, resolved to ${JSON.stringify(T.currentResolution)}`);
+  }
+});
