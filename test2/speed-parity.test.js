@@ -182,10 +182,13 @@ test('Newton measures only the corrections it stops on: fewer measured solves th
     resetOperatorWork();
     const r = advance(m, { ...s.state, time: 0 }, step, { t1: span });
     assert.ok(r.ok, `${name}: ${r.reason}`);
-    // (every measure is an apply: a refined solve's first and each refinement step's, and the carried
-    // error's back-substitution, one a step; before, every correction was measured, applies ≥ iterations)
-    const measured = operatorWork.applies - operatorWork.refinementSteps;
-    assert.ok(measured < r.diagnostics.iterations, `${name}: ${measured} measured solves for ${r.diagnostics.iterations} iterations`);
+    // (every measure is an apply: a refined solve's first and each refinement step's, the carried
+    // error's back-substitution, one an accepted step, and Milne's gap through the step's factor, one
+    // a step tried. Before, every correction was measured: Newton's own measures were ≥ its iterations;
+    // now they are its finishing ones, under half: diode 1,526 for 4,536, salt cell 107 for 284)
+    const measured = operatorWork.applies - operatorWork.refinementSteps, d = r.diagnostics;
+    const newton = measured - d.accepted - (d.accepted + d.rejected);
+    assert.ok(newton < d.iterations / 2, `${name}: ${newton} of Newton's measured solves for ${d.iterations} iterations`);
     assert.ok(measured >= r.diagnostics.accepted, `${name}: ${measured} measured solves for ${r.diagnostics.accepted} steps (each step's Newton refines its last)`);
   }
 });
