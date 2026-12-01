@@ -610,11 +610,11 @@ function conservation(owner, r) {
     const pre = drive.prescribed[k] ?? [];
     if (pre.length && !planar) { skipped++; return; }
     let a = 0, b = 0, gross = 0;
-    // (w: its nonzeros, [index, weight] pairs over the stretches then the terminals' charges: facts.js)
-    for (const [s, x] of w) {
-      a += x * A0[s];
-      b += x * A1[s];
-      gross = Math.max(gross, Math.abs(x * A0[s]), Math.abs(x * A1[s]));
+    for (let s = 0; s < w.length; s++) {
+      if (!w[s]) continue;
+      a += w[s] * A0[s];
+      b += w[s] * A1[s];
+      gross = Math.max(gross, Math.abs(w[s] * A0[s]), Math.abs(w[s] * A1[s]));
     }
     const change = pre.reduce((q, [t, wt]) => q + (wt * passed(t)) / FARADAY, 0), through = pre.reduce((q, [t, wt]) => q + Math.abs(wt * passed(t, true)) / FARADAY, 0);
     const off = Math.abs(b - a - change), rel = off / Math.max(gross, through, 1e-300);
@@ -635,15 +635,13 @@ function conservation(owner, r) {
 // a conserved combination in words: its stretches' species and regions, and any terminal's charge
 function describeCombination(model, w, D) {
   const { spec } = model, L = model.layout, parts = [];
-  const weight = new Map(w);
   for (let s = 0; s < D.ns; s++) {
-    if (!weight.get(s)) continue;
+    if (!w[s]) continue;
     const row = D.stretches.lists?.[s]?.[0];
     const i = row !== undefined ? L.species[row] : -1, g = row !== undefined ? L.node[row] : -1;
     const name = spec.species[i]?.name ?? `stretch ${s}`, where = g >= 0 ? spec.regions[spec.grid.nodeRegion[g]]?.name : null;
-    const x = weight.get(s);
-    parts.push(`${x === 1 ? '' : `${x}·`}${name}${where ? ` in ${where}` : ''}`);
+    parts.push(`${w[s] === 1 ? '' : `${w[s]}·`}${name}${where ? ` in ${where}` : ''}`);
   }
-  for (let t = 0; t < D.nt; t++) { const x = weight.get(D.ns + t); if (x) parts.push(`${x === 1 ? '' : `${x}·`}the ${model.terminals[t].name} terminal's charge`); }
+  for (let t = 0; t < D.nt; t++) if (w[D.ns + t]) parts.push(`${w[D.ns + t] === 1 ? '' : `${w[D.ns + t]}·`}the ${model.terminals[t].name} terminal's charge`);
   return parts.slice(0, 4).join(' + ') + (parts.length > 4 ? ' + …' : '');
 }
