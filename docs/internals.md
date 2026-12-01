@@ -730,7 +730,9 @@ at any step ratio, rather than on the currents, whose differencing bias changes 
 from call to call in `state.history.milne`. The first three steps after a call's start (or its
 carried chain's), a breakpoint or a jump, a BE step, and every step under `errorEstimate: 'halves'`,
 compare the trial to two half steps instead, using the state and terminal currents; that current
-comparison includes a round-off floor from differentiating the charge balance.
+comparison counts the two solves' round-off floors from differentiating the charge balance in its
+scale (subtracted from the gap, the ratio jumped from 0 to several times the scale over a factor of
+2 in $`h`$ where the floor is about the scale, and the step control chattered on it).
 The default starting step is bounded by the interval and the continuity Jacobian's rate scale.
 Use `maxStep` to resolve narrow features of smooth drives that could fall between samples.
 

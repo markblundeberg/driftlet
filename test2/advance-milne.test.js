@@ -120,3 +120,25 @@ test('the Fe³⁺/Fe²⁺ CV recorded every millivolt under Milne\'s estimate: e
   assert.ok(far.ratio <= 1, `${far.ratio.toFixed(2)}× rtol·|I| at t=${far.t}: ${far.x} against ${far.r}`);
   assert.ok(zero.ratio <= 3, `at the zero crossing, t=${zero.t}: ${zero.ratio.toFixed(2)}× rtol·|I|, ${zero.x} against ${zero.r}`);
 });
+
+// Step doubling's own current check (errorEstimate 'halves', now the option; also every call's first
+// three steps and each breakpoint's): the two solves' round-off floors in its scale, not subtracted from
+// the gap. Subtracted, where the floor is about κ·rtol·|I| the ratio jumped from 0 to several times
+// the scale over a factor of 2 in h and the controller chattered on it, locked to the record's
+// landings: the CV's first quarter at rtol 1e-4, 158 rejections of 1,612 trials (the whole sweep 342
+// of 4,343); in the scale, 17 (37), at 3% fewer factorizations, and its currents within rtol.
+test('step doubling\'s current check on the Fe³⁺/Fe²⁺ CV recorded every millivolt at rtol 1e-4: its round-off floor in the scale, so it doesn\'t chatter at the landings', () => {
+  const ref = JSON.parse(readFileSync(new URL('./fixtures/cv-ref.json', import.meta.url), 'utf8'));
+  const nu = 0.1, rtol = 1e-4, m = compile(cvCell()), sw = sweep(nu), start = ran(solve(m, null, { V: { left: sw.from } }), 'the start');
+  const cv = ran(advance(m, start.state, sw.drive, { t1: sw.period / 4, record: { every: 1e-3 / nu }, rtol, errorEstimate: 'halves' }), 'the first quarter');
+  const d = cv.diagnostics, I = cv.trace.terminals.left.current, peak = Math.max(...ref.I.map(Math.abs));
+  assert.equal(d.milne, undefined);
+  assert.ok(d.rejected <= 0.03 * d.accepted, `${d.rejected} rejected of ${d.accepted + d.rejected} trials`);
+  let far = { ratio: 0 };
+  I.forEach((x, k) => {
+    near(cv.trace.t[k], ref.t[k], 1e-12, `landing ${k}`);
+    const r = ref.I[k], ratio = Math.abs(x - r) / (rtol * Math.abs(r) + 1e-10);
+    if (Math.abs(r) > 0.01 * peak && ratio > far.ratio) far = { ratio, t: ref.t[k], x, r };
+  });
+  assert.ok(far.ratio <= 1, `${far.ratio.toFixed(2)}× rtol·|I| at t=${far.t}: ${far.x} against ${far.r}`);
+});

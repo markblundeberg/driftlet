@@ -732,10 +732,14 @@ function attemptRun(model, state, drive, options, control, leases) {
     let error = statesError(candidate, fine, fine);
     for (let k = 0; k < coarseI.length; k++) {
       const size = Math.max(Math.abs(eqn.current[k]), Math.abs(coarseI[k]));
-      // Differentiating charge amplifies the Gauss solve's round-off by 1/h.
-      // Refining in time cannot resolve the part of this gap below that floor.
-      const gap = Math.max(0, Math.abs(eqn.current[k] - coarseI[k]) - coarseFloor - eqn.currentFloor);
-      const ratio = gap / (currentAtol[k] + rtolL * size || Number.MIN_VALUE);
+      // Differentiating charge amplifies the Gauss solve's round-off by 1/h, which refining in time
+      // can't resolve: the two solves' floors are in the scale, as the promise counts a current's
+      // resolution. (Subtracted from the gap, max(0, gap − floor), where the floor is about κ·rtol·|I|
+      // the ratio went from 0 to several times the scale over a factor of 2 in h, and the controller
+      // chattered on it: the Fe CV recorded every mV at rtol 1e-4, 342 rejections of 4,343 trials, every
+      // one the current check's, locked to the landings; in the scale, 2.0/milne-default.)
+      const gap = Math.abs(eqn.current[k] - coarseI[k]);
+      const ratio = gap / (currentAtol[k] + rtolL * size + coarseFloor + eqn.currentFloor || Number.MIN_VALUE);
       if (ratio > error) {
         error = ratio;
         currentLimited = true;
