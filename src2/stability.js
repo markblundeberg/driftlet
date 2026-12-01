@@ -527,7 +527,8 @@ function leftProfiles(model, p, cache) {
   const laws = p.laws.map(({ row, local, w }) => ({
     row, equation: local ? row : border++,
     // (a terminal's charge in the combination, behind a held current: its row is the terminal's)
-    support: Array.from(w, (weight, s) => weight ? [weight, s < model.facts.ns ? model.facts.stretches.lists[s] : [model.layout.terminalSlot[s - model.facts.ns]].filter((x) => x >= 0)] : null).filter(Boolean),
+    // (w its nonzeros, [index, weight] pairs in index order: facts.js)
+    support: w.filter(([, weight]) => weight).map(([s, weight]) => [weight, s < model.facts.ns ? model.facts.stretches.lists[s] : [model.layout.terminalSlot[s - model.facts.ns]].filter((x) => x >= 0)]),
   }));
 
   function lift(r, constrained) {
@@ -828,7 +829,7 @@ function runStability(model, state, options, cache) {
   const balanced = detailedBalance(model, ws);
   const storage = balanced ? storageInertia(model, ws, cache) : undefined;
   const passive = balanced && storage.ok && storage.negative === 0;
-  const diagnostics = { steps: 0, detailedBalance: balanced, ...(storage && { storage }), rankBound: p.rankBound, deflation: p.laws.map((l) => Array.from(l.w)),
+  const diagnostics = { steps: 0, detailedBalance: balanced, ...(storage && { storage }), rankBound: p.rankBound, deflation: p.laws.map((l) => l.w.map(([s, x]) => [s, x])),
     islands: p.islands.map(({ pin, rows }) => ({ pin: model.layout.keys[pin], rows: rows.length })), rejected: [] };
   const window = { disks: [], complete: false, rightmost: false };
   if (!p.rankBound) {

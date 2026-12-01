@@ -27,7 +27,7 @@ const amountsOf = (m, s) => stateFacts(m.layout, m.facts, evaluate(m, s.u, s.uLo
 const sumRounding = (m, k) => Math.max(32, m.facts.stretches.lists[k].length) * EPS;
 const conservedStretches = (m) => {
   const out = new Set();
-  for (const w of m.drive().conserved) for (let s = 0; s < m.facts.ns; s++) if (w[s] !== 0) out.add(s);
+  for (const w of m.drive().conserved) for (const [s, x] of w) if (s < m.facts.ns && x !== 0) out.add(s);
   return [...out];
 };
 // the largest difference of a potential (φ̂, a level, a terminal's V̂), thermal units, between two

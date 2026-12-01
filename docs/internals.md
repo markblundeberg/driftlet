@@ -838,7 +838,13 @@ displacement readouts have first-order accuracy there.
 ### Steady solve on the slice
 
 `solve` tries the supplied state, then a cold start, then a voltage ramp from equilibrium.
-If the ramp stalls before reaching the global identities on weakly coupled balance rows,
+A cold start whose Newton fails is retried once from the definition's seeds where it set levels at a
+reaction's zero affinity, and once from concentrations mixed linearly between the holds where a
+stretch is held at two places at different levels with no reaction on it and no fixed charge in its
+boxes (a junction's ions between two baths: tier 1's linear levels mix their concentrations
+geometrically, and a 1 nM trace's level there asked Newton for a 9e5 RT correction; start.js tier 2c);
+where that fails too, the refusal names the species, their span in decades and the staged route
+(edit + carry from a larger trace). If the ramp stalls before reaching the global identities on weakly coupled balance rows,
 it retries from the last certified point with the island row transformation used by
 impedance. The summed right-hand
 side uses only channels with a net transfer across the island boundary. This resolves

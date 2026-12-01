@@ -99,7 +99,7 @@ test('the conserved amounts are fixed along the branch (the switch\'s A + B, the
       const have = solution(model, p.state).amounts;
       for (const w of laws) {
         let a = 0, b = 0, size = 0;
-        w.forEach((c, s) => { if (c === 0) return; a += c * want[s]; b += c * have[s]; size += Math.abs(c * want[s]); });
+        for (const [s, c] of w) { a += c * want[s]; b += c * have[s]; size += Math.abs(c * want[s]); }
         near(b, a, 1e-12 * size, `${name}'s conserved amount at ${p.V} V`);
       }
     }

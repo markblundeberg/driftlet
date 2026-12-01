@@ -11,6 +11,10 @@
 //      anchors (a screened bulk), and elsewhere linear interpolation between the anchors
 //      (Laplace's line, whose concentrations stay those of its ends): held φ̂ and each terminal
 //      plate's point of zero charge;
+//   2c. with { mixed: true } (steady's retry where Newton from this start stalls), a stretch held at
+//      two or more places at different levels, which no reaction touches and whose boxes hold no
+//      fixed charge (a junction's ions between two baths), at concentrations mixed linearly in x
+//      between its holds' (Henderson's profile), at tier 2's φ̂; then φ̂ again where it moved;
 //   3. levels a reaction fixes: a species channel with one participant left unknown takes it at
 //      zero affinity (its compiled affinity, a held participant at its hold's level), or, with
 //      reactionSeeds (steady's retry), a neutral store the definition seeds (c0) at its seed's level;
@@ -160,7 +164,7 @@ function sites(model, u, uLo, Vhat, known, seeded, X, slope) {
   }
 }
 
-export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false } = {}) {
+export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, mixed = false } = {}) {
   const L = model.layout, D = model.facts, x = model.x;
   const { n, stores, holds, channels, chargeBox } = L;
   const u = new Float64Array(n), uLo = new Float64Array(n), known = new Uint8Array(n);
@@ -204,8 +208,7 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false } 
   anchors.sort((a, b) => a[0] - b[0]);
   const mean = anchors.length ? anchors.reduce((t, [, v]) => t + v, 0) / anchors.length : 0;
   const neutralBox = new Map(holds.filter((h) => h.neutral).map((h) => [h.slot, h.box]));
-  for (let g = 0; g < n; g++) {
-    if (L.kind[g] !== 'phi' || known[g]) continue;
+  const phiAt = (g) => {
     const box = chargeBox.get(neutralBox.get(g) ?? g) ?? [];
     const mobile = box.filter((st) => st.row >= 0);
     const levelled = mobile.filter((st) => isKnown(st.row));
@@ -221,14 +224,62 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false } 
       };
       const guess = anchors.length ? interpolate(anchors, at(g)) : 0;
       const phi = bisect(f, guess);
-      if (Number.isFinite(phi)) { u[g] = phi; known[g] = 1; continue; }
+      if (Number.isFinite(phi)) { u[g] = phi; known[g] = 1; return; }
     }
     // a screened bulk where the box can be neutral at all (charge of both signs in it, mobile or
     // fixed); a layer holding one sign only (holes alone between two plates) can't screen, and
     // starts on Laplace's line instead, whose concentrations stay those of its ends
     u[g] = mobile.length && both ? mean : anchors.length ? interpolate(anchors, at(g)) : 0;
     known[g] = 1;
+  };
+  for (let g = 0; g < n; g++) if (L.kind[g] === 'phi' && !known[g]) phiAt(g);
+
+  // 2c. stretches between holds: a stretch fed by holds at two or more places at different levels,
+  // which no reaction touches and whose boxes hold no fixed charge (a junction between baths: each
+  // ion's), with mixed (steady's retry where Newton from this start stalls) takes concentrations
+  // mixed linearly in x between its holds', Henderson's profile, each node's level its store's
+  // inverse at tier 2's φ̂; then φ̂ again by neutrality in the boxes it moved. (Tier 1's levels, linear,
+  // mix the holds' concentrations geometrically: C1's CaCl₂ + MgCl₂ | LiCl junction put its 1 nM Li⁺
+  // trace's left half up to 2e6× under the steady state's, whose profile is about linear in c, and
+  // Newton's linearized flux there, D·c·∇δη, asked 9e5 RT of the level to carry the right bath's
+  // Li⁺ through it: damped to 3e-6 and stalled. Not first: tier 1 is the start every converging cold
+  // solve was written against, and for carriers whose levels differ by a bias, not a composition, it
+  // is the better guess.) Returned: mixable, [{ species, decades }] (the holds' concentrations' span
+  // in decades at this start), which a stalled cold solve retries with, and names if that stalls too.
+  const reacting = new Set(), mixable = [], moved = new Set();
+  for (const { col, terminals } of D.columns) if (!terminals.length) for (const s of col.keys()) if (s < D.ns) reacting.add(s);
+  const ownStore = new Map();
+  for (const st of stores) if (st.row >= 0 && st.row < n && !st.isotherm) ownStore.set(st.row, ownStore.has(st.row) ? null : st);
+  const fixedBox = (st) => st.gauss >= 0 && (chargeBox.get(st.gauss) ?? []).some((o) => o.row < 0 && o.params[0] !== 0);
+  for (const [s, list] of points) {
+    if (list.length < 2 || list.every(([, v]) => v === list[0][1]) || reacting.has(s)) continue;
+    const members = D.stretches.lists[s], own = members.map((r) => ownStore.get(r));
+    if (own.some((st) => !st || !st.law.inverse || st.inputs.length !== 1 || !(st.measure > 0) || fixedBox(st))) continue;
+    // (each hold's concentration: the member nearest its node at the hold's level and tier 2's φ̂
+    // there; a held box is no member, its store reading the bath's own φ)
+    const conc = list.map(([xk, value]) => {
+      let k = 0;
+      members.forEach((r, q) => { if (Math.abs(at(r) - xk) < Math.abs(at(members[k]) - xk)) k = q; });
+      const r = members[k], keep = u[r];
+      u[r] = value;
+      const c = storeAmount(own[k]) / own[k].measure;
+      u[r] = keep;
+      return c;
+    });
+    if (!conc.every((c) => c > 0 && Number.isFinite(c))) continue;
+    mixable.push({ species: L.species[members[0]], decades: Math.log10(conc.reduce((a, c) => Math.max(a, c), 0) / conc.reduce((a, c) => Math.min(a, c), Infinity)) });
+    if (!mixed) continue;
+    const mix = list.map(([xk], k) => [xk, conc[k]]);
+    members.forEach((r, k) => {
+      const st = own[k], f = st.inputs[0].form, j = Array.from(f.slots).indexOf(r);
+      if (j < 0) return;
+      u[r] = 0; uLo[r] = 0;
+      const rest = affine(st.inputs[0], u, uLo, Vhat, acc);
+      u[r] = (st.law.inverse(st.params, interpolate(mix, at(r)) * st.measure) - rest) / f.weights[j];
+      if (st.gauss >= 0) moved.add(st.gauss);
+    });
   }
+  if (moved.size) for (let g = 0; g < n; g++) if (L.kind[g] === 'phi' && moved.has(neutralBox.get(g) ?? g)) phiAt(g);
 
   // 2b. (seeds: a start that will be projected onto its seeds, advance's from a null state) each
   // seeded neutral store's level where its amount is its seed, by its law's inverse: from tier 1's
@@ -382,5 +433,5 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false } 
       throw new StartError(`${st.record}: ${st.id} starts at c_ref·e^${level.toFixed(0)}, beyond any density (a double holds e^709): a held level that far from its band at the start`);
     }
   }
-  return { u, uLo, seeded, guessed: [...guessed], seedable: [...seedable] };
+  return { u, uLo, seeded, guessed: [...guessed], seedable: [...seedable], mixable };
 }

@@ -1836,7 +1836,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const { amounts } = stateFacts(L, model.facts, old.ws), two = old.ws.two;
   const targets = Float64Array.from(model.drive().conserved, (w) => {
     two.fill(0);
-    for (let s = 0; s < w.length; s++) if (w[s]) addTerm(two, w[s], amounts[s], 0);
+    for (const [s, x] of w) if (x) addTerm(two, x, amounts[s], 0);
     return two[0] + two[1];
   });
   // (its final state's: conditions.js; steps whose accuracy was the step Newton's floor, not rtol's;
