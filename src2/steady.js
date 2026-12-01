@@ -53,7 +53,13 @@
 // q of that after it), or the correction is RESOLVED (1e-3 of stepTol, whatever the ratio), or it
 // is a single correction with no full step before it on a factor that passed its probe (the
 // first-order estimate |x − x*| ≈ |δ|). Otherwise diagnostics.unbounded says why, and the state
-// carries no errorBound. (diagnostics.finish: the last full step's ratio, null where none, and
+// carries no errorBound. A correction at its rows' rounding floor bounds nothing either (FLOOR_RUN
+// full steps with every row passing whose corrections stop shrinking, undo each other and sit within
+// what a few ulps of every row's terms ask for, on plain rows with no island: diagnostics.floor
+// { from, correction, rounding }): a run that met it is unbounded however its last correction came
+// out, and on the last iteration Newton has it takes the state as it stands, every check applying,
+// rather than refuse it (resolved to the floor: two tethered couples at a bare fraction of 2e-15,
+// test2/rounding-floor.test.js). (diagnostics.finish: the last full step's ratio, null where none, and
 // the rows it was solved on.) It is an a posteriori estimate of a contracting iteration, not a
 // proof: it reads the ratio it saw as the iteration's. What it can't see: a level a factor that
 // failed its probe misses where no island is found, under a quadratic finish (the identities below
@@ -296,6 +302,55 @@ function finishUnbounded(L, ws, replaced, size, finish, regular, stepTol) {
   }
   return regular ? null : `a single correction of ${size.toExponential(2)} RT with no full step before it, on a factor that failed its probe: nothing measures the tail`;
 }
+
+// A correction at its rows' rounding floor. Newton's correction measures the distance to the root
+// only above what the residual's own rounding asks for; below it, it is that rounding through K⁻¹,
+// and no step shrinks it. Two tethered couples filling a face to a bare fraction of 2e-15 put their
+// four levels' common mode in Σθ = 1 − 2e-15, which an amount's sum holds to an ulp of 1, 5% of the
+// bare fraction: the corrections stayed at 0.02–0.09 RT for 183 iterations with every row passing,
+// refused at 200 ("did not converge", the worst row 2e-3 of its tolerance), and at 1e-10 bare one
+// dipped under stepTol by chance after 33 between 4e-7 and 2.5e-6 RT and was promised 2e-8 RT
+// (loose-ends 3, item 1).
+// floorStall: FLOOR_RUN full steps in a row with every row passing, the correction not shrinking
+// (the least of the last two at least half the least of the two before: a quadratic or linear finish
+// shrinks, noise doesn't), and not coherent (below). roundingFloor: the correction a residual of FLOOR_ULPS ulps of every row's
+// terms (its gross, ws.scale; a law's amount's) asks for, all of one sign, through the factor in hand:
+// an estimate of the noise's size, not a bound (one sign misses cancellations, so it reads low where
+// it errs; on the couples it read 10× the corrections seen). Only on plain rows with no island: an
+// island's level is held by leaks far under its rows' gross, so plain rows' rounding floor there is
+// one island rows would resolve below (the floating base's), and the refinement takes those.
+// What it changes (leasedNewton): nothing while Newton converges, but a run that met the floor (above)
+// says so in place of its bound, a correction under stopTol after it being that rounding's; and on the
+// last iteration Newton has, rows passing, it takes the state as it stands (every check applying)
+// rather than refuse it. Never earlier: a floor estimate is a guess, and 1e-10 bare, accepted at the
+// floor 26 iterations early, was refused there by Kirchhoff, which the state Newton went on to find
+// passed. bounded() doesn't refine it: the same plain rows round the same.
+// coherent: whether the last FLOOR_RUN corrections add up, their sum over twice the largest. At a
+// rounding floor each correction aims at the root as this evaluation's rounding places it, so the
+// next undoes the last one's noise and their sum telescopes to two noises (at most twice the
+// largest); a mode creeping toward its root, however slowly, moves one way and they add.
+const FLOOR_RUN = 6, FLOOR_ULPS = 4;
+function floorStall(sizes) {
+  const n = sizes.length;
+  return n >= FLOOR_RUN && Math.min(sizes[n - 1], sizes[n - 2]) >= 0.5 * Math.min(sizes[n - 3], sizes[n - 4]);
+}
+function coherent(recent, sum, norm) {
+  if (recent.length < FLOOR_RUN) return true;
+  sum.fill(0);
+  let largest = 0;
+  for (const d of recent) { for (let k = 0; k < sum.length; k++) sum[k] += d[k]; largest = Math.max(largest, norm(d)); }
+  return norm(sum) > 2 * largest;
+}
+function roundingFloor(model, op, plan, ws, laws, targets, negF, atol, opts, norm) {
+  const L = model.layout, rhs = new Float64Array(plan.size), out = new Float64Array(plan.size), lawPart = new Float64Array(laws.length), two = new Float64Array(2);
+  for (let r = 0; r < L.n; r++) negF[r] = FLOOR_ULPS * Number.EPSILON * ws.scale[r];
+  laws.forEach((law, j) => { lawPart[j] = FLOOR_ULPS * Number.EPSILON * Math.max(lawAmount(law, ws, two)[1], Math.abs(targets[j])); });
+  plan.packRhs(negF, lawPart, rhs);
+  const solved = direction(op, rhs, out, atol, opts);
+  return typeof solved === 'string' ? null : norm(out);
+}
+const floorWords = ({ from, correction, rounding }, dipped, stopTol) => `the correction stalled from iteration ${from} at up to ${correction.toExponential(2)} RT with every row passing, its steps undoing each other, within what the rows' rounding alone asks for (${rounding.toExponential(2)} RT, from ${FLOOR_ULPS} ulps of each row's terms): ` +
+  (dipped ? `its last correction, under ${stopTol.toExponential(0)}, is that rounding's too and bounds nothing; ` : '') + `the state is resolved to that, not to ${stopTol.toExponential(0)}`;
 
 // (a terminal's row read at a cut: terminal-cuts.js)
 // Newton's rows, transformed: island rows (islandBorder) and each terminal's row at its cut
@@ -862,7 +917,8 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     for (let k = 0; k < L.n; k++) if (potential[k]) big = Math.max(big, Math.abs(v[k]));
     return big;
   };
-  let stalled = 0, previousSize;
+  let stalled = 0, previousSize, atFloor = null;
+  const passing = [], driftSum = new Float64Array(L.n), recent = []; // (the corrections of the full steps in a row whose rows all passed: floorStall)
   if (!finite(ws)) return { ok: false, reason: overflowReason(model, u, uLo, Vhat, 'the starting state overflows a rate or an amount'), diagnostics };
   let m = measure(model, ws, laws, targets, replaced, opts);
 
@@ -921,7 +977,21 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     // stepTol thermal units. The second sees a slow mode the first can't: a floating base held by
     // leaks 1e-24 of its own conductance passes every row's test at the emitter's level, 0.24 V
     // from where its leaks balance, and only the correction says so.
-    if (m.ok && size <= stopTol) {
+    // At the rows' rounding floor: every row passing, the correction no longer shrinking (floorStall),
+    // and no larger than what the rows' rounding alone would ask (roundingFloor): it is noise, and the
+    // state is resolved to it, not to stopTol (the module head; unbounded below, with its reason).
+    if (m.ok && size > stopTol) {
+      passing.push(size);
+      recent.push(Float64Array.from(delta.subarray(0, L.n)));
+      if (recent.length > FLOOR_RUN) recent.shift();
+    } else { passing.length = 0; recent.length = 0; }
+    if (!atFloor && m.ok && size > stopTol && !border && floorStall(passing) && !coherent(recent, driftSum, norm)) {
+      const floor = roundingFloor(model, op, plan, ws, laws, targets, negF, atol, opts, norm);
+      if (floor !== null && size <= floor && !islandsOf(L, ws, replaced, ISLAND_RATIO).length) atFloor = { from: it, correction: Math.max(...passing.slice(-FLOOR_RUN)), rounding: floor };
+    }
+    // (at the floor, the last iteration Newton has takes the state as it stands, every check applying;
+    // a correction under stopTol after it is that rounding's too, and bounds nothing)
+    if (m.ok && (size <= stopTol || (atFloor && it === opts.maxIterations - 1))) {
       // Polish: take the correction already in hand (it costs one evaluation, no solve), and keep
       // it if every row still passes. The rows passed before it at their floors, which atolRT
       // sets at 1e-13 RT of a row's conductance (6e-10 mol/(m²·s) for a majority carrier, 3e-4 of
@@ -949,9 +1019,9 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       const k = identities.kirchhoff ?? identities.stretches ?? identities.cuts;
       if (k && opts.identities !== false) return { ok: false, reason: k, diagnostics };
       const finish = { ratio: Number.isFinite(ratio) ? ratio : null, rows: border?.islands ? 'islands' : 'plain' };
-      const unbounded = finishUnbounded(L, ws, replaced, size, finish, diagnostics.matrix === 'regular', opts.stepTol);
+      const unbounded = atFloor ? floorWords(atFloor, size <= stopTol, stopTol) : finishUnbounded(L, ws, replaced, size, finish, diagnostics.matrix === 'regular', opts.stepTol);
       const state = { modelKey: model.key, u, uLo, targets, status: 'steady', ...(!unbounded && { errorBound: BOUND * opts.stepTol }), driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), controls: model.controlsOf(Vhat) };
-      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size, finish, ...(border?.cuts.length && { cuts: border.cuts }),
+      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size, finish, ...(border?.cuts.length && { cuts: border.cuts }), ...(atFloor && { floor: atFloor }),
         ...(unbounded && { unbounded }), ...(k && { unchecked: k }) } };
     }
     let lambda = Math.min(1, opts.maxStep / size);
@@ -1084,7 +1154,8 @@ export function steadyWarnings(model, out, { cold = false, controls = {} } = {})
 // For solve, and for a caller of newton with nothing else to bound its state (branch's landing).
 export function bounded(model, result, controls, options = {}) {
   const first = result.diagnostics.unbounded;
-  if (!result.ok || !first) return result;
+  // (a state at its rows' rounding floor, with no island: Newton again on the same rows rounds the same)
+  if (!result.ok || !first || result.diagnostics.floor) return result;
   const stepTol = options.stepTol ?? OPTIONS.stepTol;
   let refined;
   try {
