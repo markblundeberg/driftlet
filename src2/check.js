@@ -123,6 +123,19 @@ export function check(r, opts) {
 }
 
 const variantOf = (model, state) => stateModel(model, state) ?? model;
+// the largest of f over a list, as a loop (a spread of a list the grid sets into Math.max overflows the
+// stack past ~1e5: test2/guards.test.js); f(x, k), NaN passed over, from where nothing is larger
+function maxOf(xs, f = (x) => x, from = -Infinity) {
+  let m = from, k = 0;
+  for (const x of xs) { const v = f(x, k++); if (v > m) m = v; }
+  return m;
+}
+// the span of a result's terminal voltages, V: the scale a voltage is read against, whatever is 0 V
+function spanOf(s) {
+  let hi = -Infinity, lo = Infinity;
+  for (const t of Object.values(s.terminals ?? {})) if (Number.isFinite(t.V)) { hi = Math.max(hi, t.V); lo = Math.min(lo, t.V); }
+  return hi >= lo ? hi - lo : 0;
+}
 
 // --- warnings: the result's and the definition's unit slips, each once
 function warningsItem(r, owner) {
@@ -216,7 +229,7 @@ function balanceRows(L) {
 // channels' one-way rates. In equilibrium the net flows are round-off of these.
 function naturalScales(model, sol, gross, conductors = true) {
   const { spec } = model, { grid, species } = spec;
-  const area = spec.regions.map((_, r) => Math.max(...grid.area.subarray(grid.regionStart[r], grid.regionEnd[r] + 1)));
+  const area = spec.regions.map((_, r) => maxOf(grid.area.subarray(grid.regionStart[r], grid.regionEnd[r] + 1)));
   const S = species.map(() => 0);
   spec.regions.forEach((reg, r) => {
     const mat = spec.materials[reg.material];
@@ -231,7 +244,7 @@ function naturalScales(model, sol, gross, conductors = true) {
       if (!c) return;
       let cmax = 0;
       for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) if (Number.isFinite(c[g])) cmax = Math.max(cmax, c[g]);
-      const Dg = reg.grade?.[i]?.D?.values, Dmax = Dg ? Math.max(...Dg) : mat.D[i];
+      const Dg = reg.grade?.[i]?.D?.values, Dmax = Dg ? maxOf(Dg) : mat.D[i];
       S[i] = Math.max(S[i], (area[r] * Dmax * cmax) / reg.length);
     });
   });
@@ -302,7 +315,7 @@ function balance(model, state, sol) {
     l.termList = [...l.terms].map(([what, v]) => ({ what, rate: v }));
     for (const t of l.termList) if (!Number.isFinite(t.rate)) l.broken.push(t);
   }
-  const size = (l) => Math.max(0, ...l.termList.map((t) => (Number.isFinite(t.rate) ? Math.abs(t.rate) : 0)));
+  const size = (l) => maxOf(l.termList, (t) => (Number.isFinite(t.rate) ? Math.abs(t.rate) : 0), 0);
   const sum = (l) => l.termList.reduce((a, t) => a + t.rate, 0);
   // moving: above 1e-10 of what its channels carry one way; or smaller and balanced to 1e-9 (a diode
   // at 1 µV); a ledger whose terms another moving ledger carries as its own at a like rate (a
@@ -337,7 +350,7 @@ function balance(model, state, sol) {
     : moving.length === 0
       ? unsure ? `nothing flows that it can tell from round-off: the largest, ${who}, ${caveat}` : 'nothing flows or reacts (equilibrium)'
       : `${moving.length === 1 ? 'one ledger sums' : `${moving.length} ledgers sum`} to zero ${worst < 1e-6 ? `(to ${sig(worst, 1)})` : `only to ${sig(worst, 2)}: not a steady state`}: each species' sources and sinks, ${u.rate}, + in or made${unsure ? `; besides them, ${who} ${caveat}` : ''}`;
-  const grossI = Math.max(0, ...moving.filter((l) => l.z !== 0).map((l) => FARADAY * Math.abs(l.z) * size(l)));
+  const grossI = maxOf(moving, (l) => (l.z !== 0 ? FARADAY * Math.abs(l.z) * size(l) : 0), 0);
   const shown = list.map((l) => ({ species: l.species, z: l.z, compartment: l.compartment, title: l.title, terms: l.termList, moving: moving.includes(l), residual: moving.includes(l) ? l.residual : null, gross: l.gross }));
   const natural = naturalScales(model, sol, gross), inSolution = naturalScales(model, sol, gross, false);
   return { item: { name: 'balance', ok, summary, details: { ledgers: shown, worst, lines } }, ledgers: shown, grossI, natural, inSolution, ws };
@@ -442,7 +455,7 @@ function gridCheck(owner, r, sol, book, tol) {
   // floors: 1e-16 of what the charged species carry outside metals (with them, where nothing else
   // carries a current), 1e-6 of the largest current any species carries
   const { natural, inSolution, grossI } = book, sp = model.spec.species;
-  const charged = (S) => Math.max(0, ...sp.map((s, i) => Math.abs(s.z) * S[i]).filter(Number.isFinite));
+  const charged = (S) => maxOf(sp, (s, i) => (Number.isFinite(S[i]) ? Math.abs(s.z) * S[i] : 0), 0);
   const scales = charged(inSolution) > 0 ? inSolution : natural, floorI = 1e-16 * FARADAY * charged(scales), floorN = floorI / FARADAY;
   for (const t of model.terminals) {
     const a = sol.terminals[t.name]?.current, b = fineSol.terminals[t.name]?.current;
@@ -466,7 +479,7 @@ function gridCheck(owner, r, sol, book, tol) {
     }
   }
   // floating terminals' voltages, against the span of the terminals' and V_T
-  const span = (s) => { const V = Object.values(s.terminals ?? {}).map((t) => t.V).filter(Number.isFinite); return V.length ? Math.max(...V) - Math.min(...V) : 0; };
+  const span = spanOf;
   const spanV = Math.max(model.VT, span(sol), span(fineSol)), kinds = model.drive(state.controls ?? {}).terminalKinds ?? [];
   model.terminals.forEach((t, k) => {
     if (kinds[k] === 'V') return;
@@ -475,7 +488,7 @@ function gridCheck(owner, r, sol, book, tol) {
   });
   // the charge each record holds, against itself, a floor at a thousandth of the largest and 1e-9 of the gross
   const qa = charges(model, book.ws), qb = charges(fineModel, fineBook.ws);
-  const scaleQ = Math.max(0, ...[...qa.by.values(), ...qb.by.values()].map(Math.abs));
+  const scaleQ = Math.max(maxOf(qa.by.values(), Math.abs, 0), maxOf(qb.by.values(), Math.abs, 0));
   const floorQ = Math.max(1e-3 * scaleQ, 1e-9 * qa.content);
   if (scaleQ > floorQ) for (const [what, a] of qa.by) {
     const b = qb.by.get(what) ?? 0;
@@ -533,9 +546,9 @@ function orderCheck(owner, r, sol, book) {
   const otherModel = variantOf(ownerOf(b).model, b.state), other = solution(otherModel, b.state);
   const compare = (x, y) => {
     const diffs = [], VT = model.VT;
-    const span = (s) => { const V = Object.values(s.terminals ?? {}).map((t) => t.V).filter(Number.isFinite); return V.length ? Math.max(...V) - Math.min(...V) : 0; };
+    const span = spanOf;
     const spanV = Math.max(VT, span(x), span(y));
-    const sp = model.spec.species, charged = (S) => Math.max(0, ...sp.map((s, i) => Math.abs(s.z) * S[i]).filter(Number.isFinite));
+    const sp = model.spec.species, charged = (S) => maxOf(sp, (s, i) => (Number.isFinite(S[i]) ? Math.abs(s.z) * S[i] : 0), 0);
     const floorI = 1e-16 * FARADAY * charged(charged(book.inSolution) > 0 ? book.inSolution : book.natural);
     for (const t of model.terminals) {
       const p = x.terminals[t.name], q = y.terminals[t.name];
@@ -543,7 +556,7 @@ function orderCheck(owner, r, sol, book) {
       if (book.grossI > 0 && Math.max(Math.abs(p.current), Math.abs(q.current), book.grossI) > floorI) diffs.push({ what: `${t.name} current`, a: p.current, b: q.current, rel: Math.abs(q.current - p.current) / Math.max(1e-6 * Math.max(Math.abs(p.current), Math.abs(q.current)), 1e-8 * book.grossI, floorI), unit: u.current });
     }
     const ax = amountsOf(model, x), ay = amountsOf(otherModel, y);
-    const most = Math.max(0, ...[...ax.values(), ...ay.values()].map(Math.abs));
+    const most = Math.max(maxOf(ax.values(), Math.abs, 0), maxOf(ay.values(), Math.abs, 0));
     for (const [name, p] of ax) {
       const q = ay.get(name) ?? 0;
       diffs.push({ what: `${name} amount`, a: p, b: q, rel: Math.abs(q - p) / (1e-6 * Math.max(Math.abs(p), Math.abs(q)) + 1e-12 * most), unit: u.amount });
@@ -610,11 +623,10 @@ function conservation(owner, r) {
     const pre = drive.prescribed[k] ?? [];
     if (pre.length && !planar) { skipped++; return; }
     let a = 0, b = 0, gross = 0;
-    for (let s = 0; s < w.length; s++) {
-      if (!w[s]) continue;
-      a += w[s] * A0[s];
-      b += w[s] * A1[s];
-      gross = Math.max(gross, Math.abs(w[s] * A0[s]), Math.abs(w[s] * A1[s]));
+    for (const [s, x] of pairsOf(w)) {
+      a += x * A0[s];
+      b += x * A1[s];
+      gross = Math.max(gross, Math.abs(x * A0[s]), Math.abs(x * A1[s]));
     }
     const change = pre.reduce((q, [t, wt]) => q + (wt * passed(t)) / FARADAY, 0), through = pre.reduce((q, [t, wt]) => q + Math.abs(wt * passed(t, true)) / FARADAY, 0);
     const off = Math.abs(b - a - change), rel = off / Math.max(gross, through, 1e-300);
@@ -632,16 +644,20 @@ function conservation(owner, r) {
   };
 }
 
+// a conserved combination's [index, weight] pairs (facts.js: stretches, then the terminals' charges)
+// in index order; a dense vector (src2 before perf-traces' 72a5612) read the same
+const pairsOf = (w) => (w.length === 0 || Array.isArray(w[0]) ? [...w].sort((p, q) => p[0] - q[0]) : Array.from(w, (x, s) => [s, x]).filter(([, x]) => x));
+
 // a conserved combination in words: its stretches' species and regions, and any terminal's charge
 function describeCombination(model, w, D) {
-  const { spec } = model, L = model.layout, parts = [];
-  for (let s = 0; s < D.ns; s++) {
-    if (!w[s]) continue;
+  const { spec } = model, L = model.layout, parts = [], coef = (x) => (x === 1 ? '' : `${x}·`);
+  for (const [s, x] of pairsOf(w)) {
+    if (!x) continue;
+    if (s >= D.ns) { parts.push(`${coef(x)}the ${model.terminals[s - D.ns].name} terminal's charge`); continue; }
     const row = D.stretches.lists?.[s]?.[0];
     const i = row !== undefined ? L.species[row] : -1, g = row !== undefined ? L.node[row] : -1;
     const name = spec.species[i]?.name ?? `stretch ${s}`, where = g >= 0 ? spec.regions[spec.grid.nodeRegion[g]]?.name : null;
-    parts.push(`${w[s] === 1 ? '' : `${w[s]}·`}${name}${where ? ` in ${where}` : ''}`);
+    parts.push(`${coef(x)}${name}${where ? ` in ${where}` : ''}`);
   }
-  for (let t = 0; t < D.nt; t++) if (w[D.ns + t]) parts.push(`${w[D.ns + t] === 1 ? '' : `${w[D.ns + t]}·`}the ${model.terminals[t].name} terminal's charge`);
   return parts.slice(0, 4).join(' + ') + (parts.length > 4 ? ' + …' : '');
 }

@@ -34,6 +34,13 @@ function si(v, unit) {
 const num = (v) => (Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-2 && v !== 0) ? v.toExponential(2) : String(+v.toPrecision(3)));
 const perCm3 = (c) => `${(c * AVOGADRO * 1e-6).toExponential(2)} cm⁻³`;
 const linkType = (l) => (typeof l === 'string' ? l : l?.type);
+// the largest of f over a list, as a loop (a spread of a list the grid sets into Math.max overflows the
+// stack past ~1e5: test2/guards.test.js)
+function maxOf(xs, f = (x) => x, from = -Infinity) {
+  let m = from, k = 0;
+  for (const x of xs) { const v = f(x, k++); if (v > m) m = v; }
+  return m;
+}
 
 function drive(c, planar) {
   const v = (x) => (isObj(x) ? 'a waveform' : num(x));
@@ -51,7 +58,7 @@ export function describe(def) {
   lines.push(`${regions.length} region${regions.length > 1 ? 's' : ''}, ${si(total, 'm')}, ${grid.x.length} nodes, T = ${model.T} K`);
   if (!planar) {
     const geo = spec.geometry;
-    lines.push(`geometry: ${geo.type === 'profile' ? `a cross-section from ${num(Math.min(...grid.area))} to ${num(Math.max(...grid.area))} m²` : `${geo.type} shells, r = ${si(geo.r0, 'm')} + x${geo.type === 'cylindrical' ? ' (per metre of length)' : ''}`}; currents and fluxes are totals through it (A, mol/s)`);
+    lines.push(`geometry: ${geo.type === 'profile' ? `a cross-section from ${num(-maxOf(grid.area, (a) => -a))} to ${num(maxOf(grid.area))} m²` : `${geo.type} shells, r = ${si(geo.r0, 'm')} + x${geo.type === 'cylindrical' ? ' (per metre of length)' : ''}`}; currents and fluxes are totals through it (A, mol/s)`);
   }
   lines.push(`species: ${species.map((sp) => `${sp.name} (z = ${sp.z > 0 ? '+' : ''}${sp.z})`).join(', ')}`);
 
@@ -84,7 +91,7 @@ export function describe(def) {
     let zzc = 0, q = (reg.fixedProfile ? Math.max(Math.abs(fixedAt(a)), Math.abs(fixedAt(b))) * Math.sign(fixedAt(a) || fixedAt(b)) : reg.fixedCharge) / FARADAY;
     species.forEach((sp, i) => {
       if (!mat.present[i]) return;
-      const c = Number.isFinite(reg.c0?.[i]) ? reg.c0[i] : reg.c0Profile?.[i] ? Math.max(...reg.c0Profile[i].values) : 0;
+      const c = Number.isFinite(reg.c0?.[i]) ? reg.c0[i] : reg.c0Profile?.[i] ? maxOf(reg.c0Profile[i].values) : 0;
       zzc += sp.z * sp.z * c;
       q += sp.z * c;
     });
@@ -105,8 +112,8 @@ export function describe(def) {
       }
     }
     const Ds = (i) => (reg.grade?.[i]?.D ? Array.from(reg.grade[i].D.values) : [mat.D[i]]);
-    const Dmax = Math.max(0, ...species.flatMap((sp, i) => (mat.present[i] && sp.z !== 0 ? Ds(i) : [0])));
-    const Dmin = Math.min(...species.flatMap((sp, i) => (mat.present[i] ? Ds(i).filter((d) => d > 0) : [])));
+    const Dmax = maxOf(species, (sp, i) => (mat.present[i] && sp.z !== 0 ? maxOf(Ds(i)) : 0), 0);
+    const Dmin = -maxOf(species, (sp, i) => (mat.present[i] ? maxOf(Ds(i), (d) => (d > 0 ? -d : -Infinity)) : -Infinity));
     if (mat.epsr > 0 && zzc > 0) {
       const lambda = Math.sqrt((mat.epsr * EPS0 * RT) / (FARADAY * FARADAY * zzc));
       const hEnd = Math.max(doubleAt(r, 'left') ? grid.segLength[a] : 0, doubleAt(r, 'right') ? grid.segLength[b - 1] : 0);
@@ -200,8 +207,8 @@ export function describe(def) {
     lines.push('light:');
     for (const [name, lt] of Object.entries(full.light)) lines.push(`  ${name}: in ${lt.material}, ${lt.rate !== undefined ? `a uniform ${num(lt.rate)} mol/(m³·s)` : `${num(lt.flux)} mol/(m²·s) of photons, α ${num(lt.alpha)} /m (Beer–Lambert)`}`);
   }
-  if (times.length) lines.push('time scales:', ...times);
-  if (warnings.length) lines.push('warnings:', ...warnings.map((w) => `  ${w}`));
+  if (times.length) { lines.push('time scales:'); for (const t of times) lines.push(t); }
+  if (warnings.length) { lines.push('warnings:'); for (const w of warnings) lines.push(`  ${w}`); }
   return lines.join('\n');
 }
 

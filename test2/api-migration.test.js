@@ -167,6 +167,8 @@ const salt = (over = {}) => ({
   contacts: { left: bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Cl-', V: 0 }), right: bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Cl-', V: 0 }) }, grid: { hmin: 2e-9, hmax: 2e-8 }, ...over,
 });
 const stepped = (dev) => dev.advance({ from: dev.solve(), by: 1e-12 });
+// (a port with a plate: 1.x read its V, charge and σ as ports[k]'s)
+const gated = () => compile(salt({ ports: { gate: { region: 'cell', window: [2e-7, 8e-7], area: 1e6, capacitance: { C: 0.2, zeroCharge: 0 }, V: 0.1 } } })).solve();
 const failed = (dev) => dev.solve({ from: dev.solve(), V: { right: 0.7 }, newtonOnly: true, numerics: { maxIterations: 1 } });
 const SPELLINGS = [
   ['kit build()', () => build()], ['kit ohmic(0.5)', () => ohmic(0.5)], ["kit ohmic({ V: 0 }, ['e-'])", () => ohmic({ V: 0 }, ['e-'])],
@@ -174,6 +176,7 @@ const SPELLINGS = [
   ['kit recorder()', () => recorder()], ['kit injector()', () => injector()], ['kit photogeneration()', () => photogeneration()], ['kit recombination()', () => recombination()],
   ['kit hodgkinHuxley({ inside })', () => hodgkinHuxley({ T: 300, inside: {}, outside: {} })],
   ['kit check(dev, sol)', (dev) => kit.check(dev, dev.solve())],
+  ['kit polarization(dev, sol, { face }, V)', (dev) => kit.polarization(dev, dev.solve(), { face: 0 }, 0)],
   // (1.x's traces drew any solution object, a posted one too: 2.0's result knows its device, and a copy needs its definition)
   ['kit traces(a posted result)', (dev) => kit.traces(structuredClone(dev.solve()))],
   ['no T', () => { const { T, ...noT } = def(); compile(noT); }],
@@ -210,6 +213,7 @@ const SPELLINGS = [
   ['trace.current', (dev) => dev.advance({ from: dev.solve(), by: 1e-12, record: { every: 1e-12 } }).trace.current],
   ['trace.terminals.right.charge', (dev) => dev.advance({ from: dev.solve(), by: 1e-12, record: { every: 1e-12 } }).trace.terminals.right.charge],
   ...['plates', 'steady', 'iterations', 'steps', 'history', 'T', 'conservation', 'D'].map((k) => [`sol.${k}`, (dev) => dev.solve()[k]]),
+  ['sol.ports[0]', () => gated().ports[0]], ...['V', 'charge', 'sigma'].map((k) => [`sol.ports[k].${k}`, () => gated().ports.gate[k]]),
 ];
 
 test('docs/migration.md: each message it quotes is one 2.0 throws at a 1.x spelling, and each 1.x spelling here is quoted there', () => {
@@ -260,7 +264,7 @@ const PENDING = [
   ['custom statistics', LATER, () => { const s = salt(); compile({ ...s, library: undefined, species: s.library[0].species, materials: { water: { ...s.library[0].materials.water, statistics: [{ type: 'custom', evaluate: () => 0 }] } } }); }, /extensions/],
   ['impedance `profiles`', LATER, (dev) => dev.impedance({ from: dev.solve(), f: [1], profiles: true }), /profiles/],
   ['stability `profiles`', LATER, (dev) => dev.stability({ from: dev.solve(), profiles: true }), /profiles/],
-  ...[['`particles`, `polarization`', ['particles', 'polarization']],
+  ...[
     ['`live(def, { onsolution })`', ['live']], ['`perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis`', ['perovskiteCell', 'PEROVSKITE_SCANS', 'hysteresis']]]
     .map(([row, names]) => [row, NOT_YET, () => { const there = names.filter((n) => kit[n] !== undefined); if (!there.length) throw new Error(`not in src2/kit.js: ${names.join(', ')}`); }, /not in src2\/kit\.js/]),
   ...[['`driftlet/worker`', 'worker.js']].map(([row, file]) => [row, NOT_YET, () => { if (!existsSync(join(root, 'src2', file))) throw new Error(`no src2/${file}`); }, /no src2/]),

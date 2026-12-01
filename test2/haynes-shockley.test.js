@@ -10,7 +10,7 @@
 // 2.5 V headroom), the pulse is a control of advance on the port's name, advance runs from a state
 // to a time, and probes are asked for in record (read at each time landed on, not at accepted
 // steps, so 1.x's dtMax for the probe's sake is a record interval). 1.x's second test laid the
-// packet down as the starting profile (c0) and advanced from the cold start: see the todo below.
+// packet down as the starting profile (c0) and advanced from the cold start, as the second here does.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, units, FARADAY as F, GAS_CONSTANT } from '../src2/index.js';
@@ -84,19 +84,44 @@ test('Haynes–Shockley: an injected hole pulse drifts, spreads and recombines a
   assert.ok(Math.abs(probe.at(-1) / s2.c['h+'][node] - 1) < 1e-12);
 });
 
-test('Haynes–Shockley from a profile: a Gaussian hole packet laid down as c0 drifts, spreads and decays at the ambipolar rates', { todo: 'from any non-uniform c0 on this bar the cold advance stalls near 1 ps (Newton exceeding 24 iterations at φ far from the packet, steps ~1e-15 s); a uniform c0 runs in 0.3 s and 1.x runs this test in 0.4 s' }, () => {
+test('Haynes–Shockley from a profile: a Gaussian hole packet laid down as c0 drifts, spreads and decays at the ambipolar rates', () => {
   // 1.x's test/profile.test.js: rest + 0.1% of n₀ in a Gaussian of σ₀ = 30 µm. Nothing else is set,
-  // so the device starts from its cold start and the field sets up within picoseconds. Then exactly:
-  // the centre moves μ*E t, the variance is σ₀² + 2D*t, and the amount decays at k_f(n₀ + p₀).
+  // so the device starts from its cold start, the electrons neutral around the holes node by node,
+  // and the field sets up within picoseconds. Then exactly: the centre moves μ*E t, the variance is
+  // σ₀² + 2D*t, and the amount decays at k_f(n₀ + p₀). (D2's finding 1: here the cold advance
+  // stalled near 1 ps, steps 1e-15 s and below, Newton's correction at φ far from the packet stuck at
+  // its round-off floor over stepTol, from a start whose electrons ignored the holes, a charged packet)
   const s0 = 30e-6, t = 5e-6, rest = compile(bar()).solve();
   assert.ok(rest.ok, rest.reason);
   const { n0, p0, muStar, DStar } = ambipolar(rest), dp = 0.001 * ND;
   const dev = compile(bar({ region: { c0: { 'h+': tabulate((x) => p0 + dp * Math.exp(-((x - xe) * (x - xe)) / (2 * s0 * s0)), { x0: 0, x1: L, n: 601 }) } } }));
-  // (a budget: the todo is a stall, and the suite shouldn't wait on it)
-  const s = dev.advance({ to: t, budgetMs: 3000 });
+  // the start: the electrons follow the holes, neutral node by node (1.x's own check, to 1e-9 of N_D)
+  // (each call with a budget, a guard: stalled, the steps went on for minutes)
+  const s00 = dev.advance({ to: 1e-18, budgetMs: 60000 }), peak = s00.x.findIndex((x) => Math.abs(x - xe) < 1e-12);
+  assert.ok(s00.ok, s00.reason);
+  assert.ok(Math.abs((s00.c['e-'][peak] - s00.c['h+'][peak]) / ND - 1) < 1e-9, `n − p at the peak ${(s00.c['e-'][peak] - s00.c['h+'][peak]) / ND} of N_D`);
+  const s = dev.advance({ to: t, budgetMs: 60000 });
   assert.ok(s.ok && s.done, s.reason ?? `stopped at ${s.time} s of ${t}: ${s.diagnostics.accepted} steps, ${s.diagnostics.lastRejection}`);
+  // (242 steps on 1 Dec 2026, 28 of them at Newton's floor, the largest 3.7e-8 thermal units)
+  assert.ok(s.diagnostics.accepted < 600, `${s.diagnostics.accepted} steps`);
   const a = { amount: dp * s0 * Math.sqrt(2 * Math.PI), mean: xe, variance: s0 * s0 }, b = moments(s, rest);
   assert.ok(Math.abs((b.mean - a.mean) / (muStar * E * t) - 1) < 3e-4, 'drift');
   assert.ok(Math.abs((b.variance - a.variance) / (2 * DStar * t) - 1) < 1e-2, 'spread');
   assert.ok(Math.abs(Math.log(a.amount / b.amount) / (kf * (n0 + p0) * t) - 1) < 1e-3, 'decay');
+});
+
+test('a neutral packet, both carriers\' c0 written, steps through its first picoseconds, where a step\'s Newton meets its round-off floor', () => {
+  // (both carriers given, the start is neutral as written, and nothing of the cold start's choosing
+  // is left. Its first steps, under the dielectric time ε/σ ≈ 2 ps on cells 33 Debye lengths wide,
+  // leave Newton a correction at φ that its rows can't see and no iteration removes: 1.74e-9 thermal
+  // units against stepTol 1e-9, and the steps shrank to 4e-21 s. Accepted at that floor, as 1.x
+  // accepted at round-off, the call goes on: D2's finding 1)
+  const s0 = 30e-6, rest = compile(bar()).solve(), { n0, p0 } = ambipolar(rest), dp = 0.001 * ND;
+  const packet = (base) => tabulate((x) => base + dp * Math.exp(-((x - xe) * (x - xe)) / (2 * s0 * s0)), { x0: 0, x1: L, n: 601 });
+  const s = compile(bar({ region: { c0: { 'h+': packet(p0), 'e-': packet(n0) } } })).advance({ to: 0.1e-6, budgetMs: 60000 });
+  assert.ok(s.ok && s.done, s.reason ?? `stopped at ${s.time} s: ${s.diagnostics.accepted} steps, ${s.diagnostics.lastRejection}`);
+  assert.ok(s.diagnostics.newtonFloor > 0 && s.diagnostics.newtonFloorLargest < 1e-6, `at the floor: ${s.diagnostics.newtonFloor} steps, the largest ${s.diagnostics.newtonFloorLargest}`);
+  // the packet moved off its start by μ*E·t, still all there but for k_f(n₀ + p₀)t
+  const m = moments(s, rest), { muStar } = ambipolar(rest);
+  assert.ok(Math.abs((m.mean - xe) / (muStar * E * 0.1e-6) - 1) < 2e-2, `drift ${(m.mean - xe) / (muStar * E * 0.1e-6)} of μ*E t`);
 });

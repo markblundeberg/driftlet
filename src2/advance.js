@@ -2,17 +2,19 @@
 // warnings} (warnings, { code, message, where? }: what the model can't describe at its final state,
 // conditions.js cautions; steps on errorScale 'change''s floor; a cold start's conserved amounts; a
 // held current past an electrode's limiting current, advance.runaway) or {ok: false, reason, diagnostics}. A null state is projected at t0, except where a terminal holds
-// a current: there a null state is the device at rest, the steady state (solve's) with every such
+// a current or (with a c0) drives through a resistance. Where the definition writes a region's c0
+// (a number or a profile, definition.js c0Given), the null state is its seeds, projected as at a held
+// voltage, each terminal whose V is an unknown (a held current's, a source's behind R) pinned at its
+// V at rest (diagnostics.start: 'seeds'). At rest the composition written was gone: a profile (the
+// MS review's finding 2), and a pump-less axon's numbers, run down to Na⁺ 630 mol/m³ against the 50
+// written and V_m −13.7 mV (D2's finding 2); and from the cold guess's V a plate's charge relaxed at
+// the Debye time (a salt cell at ε 78 neither projected nor stepped). Where no c0 is written, a
+// held current's null state is the device at rest, the steady state (solve's) with every such
 // terminal open (I = 0) and the others at their drive at t0, and the current at t0 steps on as a
-// jump from it (diagnostics.start: 'rest'; a refused rest is advance's refusal). A cold start's
-// composition can't drain through a held current: a diode held at 1 µA/m² started forward-biased
-// by its built-in 0.735 V and took ~10 s to forget it (the drives' cold review, finding 2). But where
-// a region's c0 is a profile (a table or a function of x), a prepared composition, the null state is
-// its seeds, projected as at a held voltage, each terminal whose V is an unknown (a held current's,
-// a source's behind R) pinned at its V at rest (diagnostics.start: 'seeds'): at rest the profile
-// was gone, ok (the MS review's finding 2), and from the cold guess's V a plate's charge relaxed
-// at the Debye time (a salt cell at ε 78 neither projected nor stepped). A
-// supplied state keeps
+// jump from it (diagnostics.start: 'rest'; a refused rest is advance's refusal): the cold start's
+// composition, a guess, can't drain through a held current (a diode held at 1 µA/m² started
+// forward-biased by its built-in 0.735 V and took ~10 s to forget it, the drives' cold review,
+// finding 2). A supplied state keeps
 // its physical charge and controls at t0. A drive sample is {V: {name: volts}, I: {name: A/m²}}
 // as each terminal's definition takes it (model.driveSample); drive(time, side) samples it
 // ('left' on arrival at a breakpoint, 'right' otherwise). A terminal driven by a current, or
@@ -266,6 +268,7 @@ import { solve, chargedAtRest, coldCharge, exhaustedReactant } from './steady.js
 import { stability } from './stability.js';
 import { stateCurrent } from './state-current.js';
 import { solution } from './readout.js';
+import { c0Given } from './definition.js';
 
 // the wall clock, for budgetMs alone (never read without one)
 const wallClock = () => globalThis.performance.now();
@@ -471,11 +474,12 @@ function attemptRun(model, state, drive, options, control, leases) {
   // turn at 12/2 s differ in the last bit, and the sliver step between them underflowed)
   if (recorded) for (let k = 0; k < recorded.length; k++) for (const e of edges) if (Math.abs(recorded[k] - e) <= 64 * Number.EPSILON * Math.abs(e)) recorded[k] = e;
   // a null start where a terminal holds a current: the device at rest, those terminals open; but
-  // where a region's c0 is a profile (a table or a function of x: a prepared composition), the null
-  // state is its seeds, projected as at a held voltage, with each terminal whose V is an unknown (a
-  // held current's, a source's behind R) pinned at its V at rest (diagnostics.start: 'seeds')
+  // where the definition writes a region's c0 (a number or a profile: the composition the user
+  // means), the null state is its seeds, projected as at a held voltage, with each terminal whose V
+  // is an unknown (a held current's, a source's behind R) pinned at its V at rest (diagnostics.start:
+  // 'seeds')
   const kinds = model.drive().terminalKinds ?? [];
-  const prepared = model.spec.regions.some((reg) => (reg.c0Profile ?? []).some(Boolean));
+  const prepared = model.spec.regions.some(c0Given);
   let pins = null;
   if (!state && (kinds.includes('I') || (prepared && kinds.includes('R')))) {
     let c0;
@@ -486,7 +490,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     const open = { ...c0, I: { ...(c0?.I ?? {}), ...Object.fromEntries(model.terminals.filter((_, k) => kinds[k] === 'I').map((t) => [t.name, 0])) } };
     const rest = solve(model, null, open);
-    if (!rest.ok) return fail(`a null start ${prepared ? 'from a c0 profile pins each terminal driven by a current or through a resistance at its V at rest' : 'at a held current is the device at rest'} (a held current's terminal open, I = 0), and its steady solve refused: ${rest.reason}`);
+    if (!rest.ok) return fail(`a null start ${prepared ? 'from the c0 written pins each terminal driven by a current or through a resistance at its V at rest' : 'at a held current, with no c0 written, is the device at rest'} (a held current's terminal open, I = 0), and its steady solve refused: ${rest.reason}`);
     if (prepared) {
       // (the cold guess's own charge on its plate instead relaxed at the Debye time: on a salt cell at
       // ε 78 neither the projection nor the first steps converged, at a held current or behind R; at
@@ -903,7 +907,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     eqn.use(start, previous, h, last);
     // (a current- or resistance-driven terminal's row read at a cut: terminal-cuts.js)
     const cut = eqn.cutEquation(start.ws);
-    const why = cut ? (cutNewton ??= stepNewton(model, opts, diagnostics, cut.size))(cut, out) : project(eqn, out);
+    const why = cut ? (cutNewton ??= stepNewton(model, opts, diagnostics, cut.size))(cut, out, newtonFloor) : project(eqn, out, newtonFloor);
     lastEq = cut ?? eqn; lastRun = cut ? cutNewton : project;
     if (!fixed || !/^Newton (stalled|exceeded)\b/.test(why ?? '')) return why;
     out.u.set(start.u); out.uLo.set(start.uLo);
@@ -914,7 +918,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     ladders.advanceIsland++;
     const islandRun = stepNewton(model, opts, diagnostics, island.size);
     lastEq = island; lastRun = islandRun;
-    return islandRun(island, out) ? why : null;
+    return islandRun(island, out, newtonFloor) ? why : null;
   }
 
   let currentLimited = false, floorLimited = false, coarseFactor = null, predictFor = null, predictorCloser = false;
@@ -924,6 +928,10 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (A rerun for a floating V, advanceRun, steps as at rtol·control.tolerance, its promise still rtol's.)
   const stepRtol = opts.rtol * (control.tolerance ?? 1);
   const kappa = opts.errorControl === 'global' && !control.trying ? Math.sqrt(stepRtol) : 1, rtolL = kappa * stepRtol;
+  // Newton's floor in a step (step-newton.js): where Newton would exceed maxIterations, a correction
+  // that stalled with its rows passing is accepted within a hundredth of the step's own tolerance on
+  // a potential, κ(atol + rtol) thermal units, and never over 1.x's 1e-6 (a projection's has none)
+  const newtonFloor = Math.min(1e-6, 1e-2 * kappa * (opts.atol + stepRtol));
   // the norm's state part between two samples, b against a (potentials in thermal units, each stored
   // amount against its own scale; byChange's change is c's since the step's start)
   function statesError(a, b, c) {
