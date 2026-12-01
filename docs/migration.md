@@ -306,13 +306,14 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | solve `tol` | `numerics: { rtol }`, a row tolerance (1e-11) | `CallError: solve: solve has no tol in 2.0: its row tolerance is solver internals, numerics: { rtol }…` |
 | solve `continuation` | `dev.branch({ from, terminal, to })` for a path you want to see; solve ramps by itself | `CallError: solve: solve ramps and continues by itself in 2.0; a path you want to see is dev.branch({ from, terminal, to })` |
 | solve `maxSteps` (continuation steps) | none: solve ramps until it converges or says why; Newton's are `numerics: { maxIterations }` | `CallError: solve: solve has no maxSteps in 2.0: it ramps and continues by itself until it converges or says why; its Newton iterations are numerics: { maxIterations } (200 by default)` |
-| solve `budgetMs` | the same | **2.0.0, not yet** |
+| solve `budgetMs` | the same: spent → `ok: false, done: false`, reason "budget spent, not refused", no state | — |
 | advance `tol` | `rtol`, relative, global | change 4 |
 | advance `dtMax` | `maxStep` | `CallError: advance: dtMax became maxStep in 2.0` |
 | advance `dt0` | `numerics: { initialStep }` | `CallError: advance: dt0 became numerics.initialStep in 2.0` |
 | advance `maxSteps` | `numerics: { maxAttempts }` | `CallError: advance: maxSteps became numerics.maxAttempts in 2.0` |
-| advance `budgetMs` (a page's frame) | the same, `done: false` and the state reached | **2.0.0, not yet** |
-| advance `probes` | `record: { every, probes }` | **2.0.0, not yet**: `CallError: advance: probes moved into record in 2.0 (record: { every, probes })…`; meanwhile read profiles from the states advance returns |
+| advance `budgetMs` (a page's frame) | the same: spent → `ok: true, done: false`, the state reached, warning `advance.budget`; the next frame is `advance({ from: r, to, budgetMs })`. In a chain, `record.every` counts from each frame's start; `record.times` gives one grid across frames | — |
+| advance `probes` | `record: { every \| times, probes }`, read at each time landed on, `r.trace.probes[j]` | `CallError: advance: probes moved into record in 2.0: record: { every: Δt, probes: [{ x, species }, { interface: 'A|B', gate }] }…` |
+| probe `{ interface: 0, species }` / `{ interface: 0, gate }`; `region: 1` | `{ interface: 'A|B', flux }` / `{ interface: 'A|B', gate }`; `region: 'name'` | a `CallError` naming the 2.0 form |
 | advance's automatic trace, `done`, `rejected`, `steps` | `record`; `done`; `r.diagnostics.accepted`, `.rejected` | change 4; readouts below |
 | 1.x's per-step accuracy | `promise: false` | — |
 | impedance `frequencies` | `f` (Hz), or `omega` (rad/s), or `rates` (s⁻¹) | `CallError: impedance: frequencies became f in 2.0 (Hz, a list: impedance({ from, f: [1, 1e3] })), or omega in rad/s` |
@@ -352,7 +353,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `bulkReactions[k]` | the same | — |
 | `warnings`, strings | `[{ code, message, where }]`, on every verb | — |
 | `trace.t`, `.current`, `.voltage`, `.charge` | `trace.t`, `trace.terminals[name].{ current, V, passed }` | change 4 |
-| `trace.probes` | `record.probes` | **2.0.0, not yet** |
+| `trace.probes` | `record.probes`, read as `r.trace.probes` | — |
 
 ### The definition
 

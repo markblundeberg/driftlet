@@ -247,6 +247,9 @@ import { stability } from './stability.js';
 import { stateCurrent } from './state-current.js';
 import { solution } from './readout.js';
 
+// the wall clock, for budgetMs alone (never read without one)
+const wallClock = () => globalThis.performance.now();
+
 const OPTIONS = {
   method: 'bdf2', rtol: 1e-3, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10, errorScale: 'amount', errorControl: 'global', errorEstimate: 'milne', promise: true,
   maxStep: Infinity, minStep: 0, maxAttempts: 100000, maxIterations: 24,
@@ -271,6 +274,7 @@ function optionsProblem(o) {
   for (const k of ['maxAttempts', 'maxIterations']) {
     if (!(Number.isSafeInteger(o[k]) && o[k] > 0)) return `${k} must be a positive integer`;
   }
+  if (o.budgetMs !== undefined && !(typeof o.budgetMs === 'number' && o.budgetMs >= 0)) return `budgetMs is a wall-time budget in ms, a number ≥ 0 (Infinity for none), got ${o.budgetMs}`;
   return null;
 }
 
@@ -326,7 +330,9 @@ function bdf2Ratio(h, last, end, time) {
 function recordTimes(record, t0, t1) {
   if (record === undefined) return null;
   if (record === null || typeof record !== 'object' || Array.isArray(record)) return 'record must be { every: Δt } or { at: [t, …] } (times on the state\'s clock, s)';
-  const keys = Object.keys(record);
+  // (and probe, a function of a landing's state returning a list of numbers: the facade's record.probes)
+  if (record.probe !== undefined && typeof record.probe !== 'function') return 'record.probe is a function of a state, returning the probes\' readings';
+  const keys = Object.keys(record).filter((k) => k !== 'probe');
   if (keys.length !== 1 || !['every', 'at'].includes(keys[0])) return `record takes one of every (a spacing, s) or at (a list of times, s), got ${keys.map((k) => JSON.stringify(k)).join(', ') || 'nothing'}`;
   let times;
   if (record.every !== undefined) {
@@ -985,14 +991,21 @@ function attemptRun(model, state, drive, options, control, leases) {
   const chain = milne && dtLast > 0 ? state.history.milne : undefined;
   if (chain !== undefined) {
     const nT0 = nextV.length;
-    if (!(chain && validPair(chain.oldest ?? {}, L.n) && Number.isFinite(chain.oldest.time) && chain.oldest.time < older.time &&
-      Number.isSafeInteger(chain.depth) && chain.depth >= 0 && Array.isArray(chain.passed) && chain.passed.length === 2 &&
+    // (a chain of depth 1, a call of one step, has no sample before its previous: its oldest is none, and
+    // the estimate reads one only from depth 3, each step setting it. Required, the call after a call of
+    // one step refused its own history: the first frame of a budget's chain, a step of initialStep = by)
+    if (!(chain && Number.isSafeInteger(chain.depth) && chain.depth >= 0 &&
+      (chain.depth < 2 || (validPair(chain.oldest ?? {}, L.n) && Number.isFinite(chain.oldest.time) && chain.oldest.time < older.time)) &&
+      Array.isArray(chain.passed) && chain.passed.length === 2 &&
       chain.passed.every((P) => P instanceof Float64Array && P.length === nT0 && P.every(Number.isFinite)) &&
       Array.isArray(chain.floors) && chain.floors.length === 2 && chain.floors.every((f) => Number.isFinite(f) && f >= 0) &&
       [chain.stores, chain.plates].every((pair, i) => Array.isArray(pair) && pair.length === 2 && pair.every((v) => v instanceof Float64Array && v.length === (i ? nT : nS) && v.every(Number.isFinite))) &&
       Array.isArray(chain.committed) && chain.committed.length === 2 && chain.committed.every((c) => Number.isFinite(c) && c >= 0))) return fail('invalid transient history (its Milne chain, state.history.milne)');
-    oldest.u.set(chain.oldest.u); oldest.uLo.set(chain.oldest.uLo); tOldest = chain.oldest.time; depth = chain.depth;
-    hOldest = Number.isFinite(chain.step) && chain.step > 0 ? chain.step : older.time - tOldest;
+    depth = chain.depth;
+    if (depth >= 2) {
+      oldest.u.set(chain.oldest.u); oldest.uLo.set(chain.oldest.uLo); tOldest = chain.oldest.time;
+      hOldest = Number.isFinite(chain.step) && chain.step > 0 ? chain.step : older.time - tOldest;
+    }
     chain.passed.forEach((P, k) => passed[k].set(P)); chain.floors.forEach((f, k) => { passedFloor[k] = f; });
     chain.stores.forEach((v, k) => stored[k].set(v)); chain.plates.forEach((v, k) => plated[k].set(v)); chain.committed.forEach((c, k) => { committed[k] = c; });
   }
@@ -1077,6 +1090,9 @@ function attemptRun(model, state, drive, options, control, leases) {
   const trace = recorded && {
     next: 0, t: [], V: model.terminals.map(() => []), current: model.terminals.map(() => []), currentError: model.terminals.map(() => []), currentResolution: model.terminals.map(() => []), passed: model.terminals.map(() => []),
     passedNow: new Float64Array(nt), prev: new Float64Array(nt), havePrev: false,
+    // (record.probe: its readings at each time, of the state there, as solution() reads a stepped state:
+    // its unknowns, its drive and the step's face ties)
+    probe: opts.record.probe, samples: [],
   };
   // (a stepped state whose BDF2 history this call continues: its last step's charge, as that call booked
   // it (state.history.charge), for the first step's formula. Estimated as that step's h·I, which under
@@ -1111,6 +1127,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   function traceOut() {
     return {
       t: trace.t,
+      ...(trace.probe && { samples: trace.samples }),
       terminals: Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: trace.V[k], current: trace.current[k], ...(promised && { currentError: trace.currentError[k], currentResolution: trace.currentResolution[k] }), passed: trace.passed[k] }])),
       total: Object.fromEntries(model.terminals.map((t, k) => [t.name, trace.passedNow[k]])),
       impulses: impulses.map((p) => ({ time: p.time, terminals: p.terminals })),
@@ -1171,6 +1188,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         }
         trace.passed[k].push(trace.passedNow[k]);
       }
+      if (trace.probe) trace.samples.push(trace.probe({ modelKey: model.key, u: old.u, uLo: old.uLo, driveSample: old.V, time, status: 'stepped', ...(coarseTies.length && { ties: coarseTies }) }));
     }
   }
 
@@ -1193,8 +1211,17 @@ function attemptRun(model, state, drive, options, control, leases) {
   // formed only to sample the drive and to report, and an edge or t1 is reported exactly.
   let stepIndex = 1, segmentStart = 0, origin = t0, tau = 0;
   const span = t1 - t0;
-  const maxStep = !fixed && typeof drive === 'function' ? Math.min(opts.maxStep, Math.max(opts.minStep, span / 32)) : opts.maxStep;
-  let step = Math.min(opts.step ?? opts.initialStep ?? (dtLast && !switched ? dtLast : startingStep(L, old, span, noScale)), maxStep);
+  // (a state a budget stopped carries its call's cap, history.cap: a frame's span shrinks as the chain
+  // nears to, and its own span/32 took steps that shrank with it, 1,354 frames of the axon's 15 ms pulse
+  // to the clock's resolution short of to, refused there as a history whose times don't match)
+  // (also across a breakpoint the frame stopped on, as the straight run's control carries on through it)
+  const capIn = !fixed && typeof drive === 'function' && state?.history?.cap > 0 && Number.isFinite(state.history.cap) ? state.history.cap : 0;
+  const maxStep = !fixed && typeof drive === 'function' ? Math.min(opts.maxStep, Math.max(opts.minStep, span / 32, capIn)) : opts.maxStep;
+  // (a state a budget stopped carries the step its control proposed next, history.next: the straight
+  // run's next step, after a breakpoint it stopped on too, where the straight run's control carries on,
+  // a jump's projection then taking the shorter of it and a starting step as there)
+  const nextIn = state?.history?.next > 0 && Number.isFinite(state.history.next) ? state.history.next : null;
+  let step = Math.min(opts.step ?? opts.initialStep ?? nextIn ?? (dtLast && !switched ? dtLast : startingStep(L, old, span, noScale)), maxStep);
   if (!fixed) step = Math.max(opts.minStep, step);
   const lastRejection = () => diagnostics.lastRejection ? `: ${diagnostics.lastRejection}` : '';
   // Past a fold of I(V) a held current has no steady state, and its terminal's V runs away until the
@@ -1369,7 +1396,14 @@ function attemptRun(model, state, drive, options, control, leases) {
   // scale's units), give z ≤ f·√(72·rtol)/(E + 8), f² = (3 − carriedIn)·(E₀ + 8)/24 at most 1
   if (control.cap) capFactor = (control.tighten ?? 1) * Math.sqrt(Math.min(1, (Math.max(0.3, 3 - carriedIn) * (efolds + 8)) / 24));
   const efoldsIn = efolds;
+  // (budgetMs, control.budget: the wall clock, read only where a budget is given, stops the call
+  // between steps once one is accepted, so a chain of frames always moves)
+  let budgetStop = null;
   for (let attempts = 0; time < t1; attempts++) {
+    if (control.budget && diagnostics.accepted > 0) {
+      const elapsed = wallClock() - control.budget.start;
+      if (elapsed > control.budget.ms) { budgetStop = { elapsed, time }; break; }
+    }
     if (attempts >= opts.maxAttempts) return stepFail(`step budget exhausted at t=${time}${lastRejection()}`);
     // (a record time before the next edge or t1 is a landing: the step ends on it, as on an edge,
     // but it is no breakpoint: the history and the step control carry on through it)
@@ -1779,10 +1813,13 @@ function attemptRun(model, state, drive, options, control, leases) {
   if (diagnostics.changeFloor) warnings.push({ code: 'advance.change-floor', steps: diagnostics.changeFloor, message: `${diagnostics.changeFloor} of its ${diagnostics.accepted} steps had their amounts' error set by the step Newton's resolution (64·levelTol of each amount), not by rtol of their change (errorScale 'change'): the accuracy there is that floor's` });
   const held = cold ? chargedAtRest(model) : [];
   if (held.length) warnings.push(coldCharge(held));
-  const runaway = accepted && runawayWarning();
+  // (not at a budget's stop: each may take a solve, 4–6 s on the Fe cell for the runaway's, a frame's
+  // work many times over; the call that reaches to judges its own end)
+  const runaway = accepted && !budgetStop && runawayWarning();
   if (runaway) warnings.push(runaway);
-  const unstable = accepted && restCheck();
+  const unstable = accepted && !budgetStop && restCheck();
   if (unstable) warnings.push(unstable);
+  if (budgetStop) diagnostics.budget = { budgetMs: control.budget.ms, elapsed: budgetStop.elapsed, time, to: t1, stopped: true };
   return {
     ok: true, diagnostics, warnings,
     ...(trace && { trace: traceOut() }),
@@ -1797,6 +1834,9 @@ function attemptRun(model, state, drive, options, control, leases) {
       ...(impulses.length && { impulses }),
       carried: !promised ? { unpromised: true } : carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, ...(control.cap && { capped: true }) },
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
+        // (at a budget's stop, the step the control proposed next: the next frame takes it, so a chain
+        // of frames steps as the straight run does)
+        ...(budgetStop && !fixed && { next: step, ...(typeof drive === 'function' && { cap: maxStep }) }),
         wobble: { turns: [...turns], sign: turnSign, since: sinceTurn, flip: lastFlip, period },
         // (errorEstimate 'milne': its predictor's chain, the sample before previous, the charges passed over
         // the last two steps and their floors)
@@ -1806,16 +1846,43 @@ function attemptRun(model, state, drive, options, control, leases) {
   };
 }
 
-export const ADVANCE_KEYS = new Set([...Object.keys(OPTIONS), 't0', 't1', 'step', 'initialStep', 'breakpoints', 'record', 'chordFinish']);
+export const ADVANCE_KEYS = new Set([...Object.keys(OPTIONS), 't0', 't1', 'step', 'initialStep', 'breakpoints', 'record', 'chordFinish', 'budgetMs']);
+// budgetMs (the call's wall-time budget, an animation frame's): one clock for the call and its reruns,
+// read only where a finite budget is given (none, or Infinity: never read, the call as without it).
+// Once the budget is spent after an accepted step, the attempt stops there and returns the state it
+// reached (ok, diagnostics.budget.stopped), its trace to there, and no run starts after it: a rerun is
+// the whole call again, past the budget. Its promise is judged at the state reached as at a call's end
+// (diagnostics.currentPromise), and where it is over 3× the warning says so instead of a rerun or a
+// refusal: the frame is the chain's, whose end, the call that reaches to, is judged as ever. (The axon's
+// 15 ms pulse at rtol 1e-4, frames of 10 ms: 35 of 126 frames over, its V on the upstroke at up to 9×
+// its scale, the error the straight run's voltage rerun brings from 5× to 1.8×; the chain's end at
+// 15 ms within 0.0003 mV of the straight run's, judged and passed.) A stopped state carries the step
+// its control proposed next (history.next) and its call's step cap (history.cap: a waveform's span/32,
+// the first call's, where a frame's own span shrinks as the chain nears to), so the next frame steps as
+// the straight run does: a chain of one-step frames is the straight run's steps, to rounding.
+const stopped = (r) => !!(r.ok && r.diagnostics.budget?.stopped);
 function advanceRun(model, state, drive = {}, options = {}) {
   const unknown = unknownOption('advance', options, ADVANCE_KEYS);
   if (unknown) return { ok: false, reason: unknown, diagnostics: {}, warnings: [] };
+  const budget = typeof options.budgetMs === 'number' && Number.isFinite(options.budgetMs) && options.budgetMs >= 0 ? { ms: options.budgetMs, start: wallClock() } : null;
+  const r = advanceRuns(model, state, drive, options, budget);
+  if (!stopped(r)) return r;
+  const b = r.diagnostics.budget, p = r.diagnostics.currentPromise, v = p?.voltage;
+  const over = [
+    ...(p?.ratio > 3 ? [`${p.terminal}'s current's estimated error ${p.error.toPrecision(3)} A/m² is ${p.ratio.toPrecision(3)}× its scale (${p.scale.toPrecision(3)} A/m²)`] : []),
+    ...(v?.ratio > 3 ? [`${v.terminal}'s V's estimated error ${(v.error * 1e3).toPrecision(3)} mV is ${v.ratio.toPrecision(3)}× its scale (${(v.scale * 1e3).toPrecision(3)} mV)`] : []),
+  ];
+  const message = `budget spent, not refused: the call stopped at t=${b.time} s of to=${b.to} s after ${Number(b.elapsed.toPrecision(3))} ms (budgetMs ${b.budgetMs}); the state reached is returned (done: false): continue with advance({ from: r, to, budgetMs })` +
+    (over.length ? `. At t=${b.time}, ${over.join(', and ')}, over the promised 3×: a frame can't rerun (a rerun is the whole call again, past the budget), so the frames after it carry the error on, and the call that reaches to is judged as ever. Within the promise: a tighter rtol, or a budget the whole call fits in; promise: false checks none (a page's animation)` : '');
+  return { ...r, warnings: [...(r.warnings ?? []), { code: 'advance.budget', time: b.time, to: b.to, budgetMs: b.budgetMs, elapsed: b.elapsed, ...(over.length && { promise: over }), message }] };
+}
+function advanceRuns(model, state, drive, options, budget) {
   // (promise: false is per-step control, errorControl 'local', unless named otherwise, which refuses)
   if (options.promise === false && options.errorControl === undefined) options = { ...options, errorControl: 'local' };
-  const first = currentRun(model, state, drive, options, 1);
+  const first = currentRun(model, state, drive, options, 1, budget);
   const adaptive = options.step === undefined && (options.errorControl ?? OPTIONS.errorControl) === 'global';
   const v = first.ok && first.diagnostics.currentPromise?.voltage;
-  if (!v || !adaptive || !(v.ratio > 2)) return first;
+  if (stopped(first) || !v || !adaptive || !(v.ratio > 2)) return first;
   // A terminal whose V is an unknown, held to (rtol + atol)·V_T within 3× as a current is held to its
   // scale. Its error is no decaying mode's that the e-fold cap could follow: on the axon's upstroke
   // (a held current, V_m growing on its own) it went as rtol, 5.0, 5.0 and 4.6× rtol·V_T at 2.2 ms at
@@ -1832,8 +1899,8 @@ function advanceRun(model, state, drive = {}, options = {}) {
     const w = last.diagnostics.currentPromise?.voltage;
     if (!w || !(w.ratio > (runs.length === 1 ? 2 : 3))) break;
     g = Math.max(1e-3, g * Math.min(1, (0.9 * 2) / w.ratio));
-    last = currentRun(model, state, drive, options, g);
-    if (!last.ok) break;
+    last = currentRun(model, state, drive, options, g, budget);
+    if (!last.ok || stopped(last)) break;
     runs.push(last);
   }
   const d = last.diagnostics;
@@ -1842,7 +1909,7 @@ function advanceRun(model, state, drive = {}, options = {}) {
     runs: runs.map((r) => ({ accepted: r.diagnostics.accepted, rejected: r.diagnostics.rejected, factorizations: r.diagnostics.factorizations, voltage: r.diagnostics.currentPromise?.voltage })),
   };
   for (const r of runs) if (r !== last) { d.factorizations += r.diagnostics.factorizations; d.iterations += r.diagnostics.iterations; }
-  if (!last.ok) return last;
+  if (!last.ok || stopped(last)) return last;
   const p = d.currentPromise.voltage;
   if (!(p.ratio > 3)) return last;
   return { ok: false, diagnostics: d, reason: `${vSays(p)}, after ${runs.length - 1 === 1 ? 'a rerun' : `${runs.length - 1} reruns`} stepping as at ${g.toPrecision(2)}× rtol (${v.ratio.toPrecision(3)}× before)` };
@@ -1850,7 +1917,7 @@ function advanceRun(model, state, drive = {}, options = {}) {
 // The call with its currents held to the promise (the head): a rerun with steps capped to a current's
 // e-fold time, then every step capped, then the refusal. tolerance: the step control's rtol as a
 // fraction of the promise's (a floating V's rerun, advanceRun).
-function currentRun(model, state, drive, options, tolerance) {
+function currentRun(model, state, drive, options, tolerance, budget = null) {
   const capped = !!(state?.carried?.capped);
   const adaptive = options.step === undefined && (options.errorControl ?? OPTIONS.errorControl) === 'global';
   // (a current with no error estimate is never passed silently: a lost estimate refuses under the
@@ -1868,16 +1935,16 @@ function currentRun(model, state, drive, options, tolerance) {
     }
     return { ...r, warnings: [...(r.warnings ?? []), { code: p.lost ? 'advance.estimate-lost' : 'advance.current-unestimated', terminals: p.unestimated, message: `${who}: ${p.why}${adaptive ? '' : ' (no promise is checked under fixed steps or errorControl \'local\')'}` }] };
   };
-  const first = attempt(model, state, drive, options, { cap: capped, tolerance });
+  const first = attempt(model, state, drive, options, { cap: capped, tolerance, budget });
   const promise = first.ok && first.diagnostics.currentPromise;
-  if (!promise || !adaptive || !(promise.ratio > 2) || promise.lost) return said(first);
+  if (stopped(first) || !promise || !adaptive || !(promise.ratio > 2) || promise.lost) return said(first);
   // (an error carried in from earlier calls over 3× its scale already: no rerun of this call removes it)
   const carriedOnly = (p) => `${p.terminal}'s current: its estimated error ${p.error.toPrecision(3)} A/m² at t=${p.time} is ${p.ratio.toPrecision(3)}× its scale (rtol·|I| + currentAtol + its resolution, ${p.scale.toPrecision(3)} A/m²), over the promised 3×, and ${p.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes: run from the jump in one call, or the earlier calls with a maxStep that resolves the decay`;
   if (promise.carriedIn > 3) return { ok: false, diagnostics: first.diagnostics, reason: carriedOnly(promise) };
   // the rerun: the whole call again, its steps capped to the current's e-fold time (tightened by the
   // ratio where the first run was capped already)
   const tighten = capped ? 0.9 * Math.sqrt(2 / promise.ratio) : 1;
-  let second = attempt(model, state, drive, options, { cap: true, tighten, tolerance }), runs = [first];
+  let second = attempt(model, state, drive, options, { cap: true, tighten, tolerance, budget }), runs = [first];
   // (where the cap didn't bring it in, the error isn't one decaying mode's: a second rerun caps every
   // step too, at √(1/ratio) of the capped run's largest, BDF2's end error going as h². The resolved
   // axon's 1 µV clamp step ran 35 steps at every rtol from 1e-3 to 1e-6, 1.6% off each time, the
@@ -1887,11 +1954,11 @@ function currentRun(model, state, drive, options, tolerance) {
   // isn't one mode's, and a c0 profile's cell from rest stayed at 6.7× after one)
   for (let k = 0; k < 2; k++) {
     const again = second.ok && second.diagnostics.currentPromise;
-    if (!(again && again.ratio > 3 && second.diagnostics.largestStep > 0)) break;
+    if (!(again && again.ratio > 3 && second.diagnostics.largestStep > 0) || stopped(second)) break;
     runs.push(second);
     // (aimed at 1× its scale, not 2×: a c0 cell landed at 2.85× and 3.06× of a promised 3 aimed at 2)
     const maxStep = Math.min(options.maxStep ?? Infinity, 0.9 * Math.sqrt(1 / again.ratio) * second.diagnostics.largestStep);
-    second = attempt(model, state, drive, { ...options, maxStep, minStep: Math.min(options.minStep ?? 0, maxStep) }, { cap: true, tighten, tolerance });
+    second = attempt(model, state, drive, { ...options, maxStep, minStep: Math.min(options.minStep ?? 0, maxStep) }, { cap: true, tighten, tolerance, budget });
   }
   const d = second.diagnostics;
   d.rerun = {
@@ -1901,6 +1968,7 @@ function currentRun(model, state, drive, options, tolerance) {
   };
   for (const r of runs) { d.factorizations += r.diagnostics.factorizations; d.iterations += r.diagnostics.iterations; }
   if (!second.ok) return second;
+  if (stopped(second)) return said(second);
   const p = d.currentPromise;
   if (!(p.ratio > 3)) return said(second);
   const carried = p.carriedIn > 0.3 ? `; ${p.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes: run from the jump in one call, or the earlier calls with a maxStep that resolves the decay` : '';
