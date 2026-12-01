@@ -95,7 +95,8 @@ import { optionsProblem } from './options.js';
 import { atCall } from './carry.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
 import { compileOperator } from './operator.js';
-import { evaluate, workspace, EVALUATED } from './assemble.js';
+import { evaluate, workspace, EVALUATED, affine } from './assemble.js';
+import { butlerVolmerDrawn, drawReport } from './draw.js';
 import { addToState } from './kernels/state.js';
 import { addTerm } from './kernels/sum.js';
 import { lawRows, stateFacts } from './facts.js';
@@ -1108,17 +1109,23 @@ function noSteadyState(model, drive, Vhat) {
 // 4.0568e8) stalled at 99.99% with no word of it; its slope there was 11.7 times the first's. A hint
 // in the reason, not a diagnosis: '' where the voltage wasn't turning.
 // (Not where an electrode's reaction has exhausted a participant at the electrode: there the voltage
-// runs away toward a limiting current, mass transport carrying no more, and there is no other leg
-// to branch to: the Fe cell at 3.5 A/m² against F·D·c/L = 2.775 was sent to branch, the groundwork
-// review's finding 9. A participant at under 1% of its most anywhere in the device, at the reaction's
-// node, at the last state the ramp reached, is that.)
+// runs away toward a limiting current, mass transport carrying no more: the Fe cell at 3.5 A/m² against
+// F·D·c/L = 2.775 was sent to branch, the groundwork review's finding 9. A participant at under 1% of
+// its most anywhere in the device, where the reaction reads it, at the last state the ramp reached, is
+// that. Whether I(V) has another leg wasn't checked, so the hint doesn't say: that cell's steady I(V)
+// falls past its plateau, 2.754 A/m² at E° + 0.4 V and 1.525 at E° + 30 V, the diffuse layer throttling
+// the repelled Fe²⁺ (the facade review's F4), where 'no other leg to branch to' was false.)
 function limitingHint(model, state, name) {
   const s = exhaustedReactant(model, state);
-  return s && `. At the ramp's last state ${s.species}, where the reaction of ${s.where} takes it, is ${s.ratio.toExponential(2)} of its most in the device: the reaction has exhausted it there, so the held current at ${name} is past a limiting current, where transport to the electrode can carry no more; there is no steady state past it, and no other leg to branch to (a held current below it, or advance to see the voltage run away)`;
+  return s && `. At the ramp's last state ${s.species}, where the reaction of ${s.where} takes it${s.plane ? ' (at its plane, across the diffuse layer)' : ''}, is ${s.ratio.toExponential(2)} of its most in the device: the reaction has exhausted it there, so the held current at ${name} is past what transport to the electrode carried on this ramp, and the ramp found no steady state beyond it (a held current below it; advance to see the voltage run away; or branch in the current to see whether I(V) has another leg)`;
 }
-// the first electrode reaction's participant at under 1% of its most anywhere in the device, at the
-// reaction's node: { species, i, where, face (its index, or -1 for a port), ratio } or null (also
-// advance's run-away warning, advance.js)
+// the first electrode reaction's participant at under 1% of its most anywhere in the device, where
+// the reaction reads it: at its node, or, across an analytic diffuse layer, at the layer's plane (the
+// node's concentration times 1 − θ, θ its draw: draw.js drawReport). { species, i, where, face (its
+// index, or -1 for a port), ratio, plane (true where the plane, not the node, ran out) } or null (also
+// advance's run-away warning, advance.js). (The plane: a reactant the electrode repels runs out there
+// while the node refills by diffusion, the facade review's F4: the Fe cell oxidising Fe²⁺ at 20× its
+// limit, its node back at 36% of the bath's at 2 Sand's times, its plane at θ = 1.000, unwarned)
 export function exhaustedReactant(model, state) {
   if (!state) return null;
   const { spec, layout: L } = model, { grid, faces, ports = [], species } = spec;
@@ -1130,13 +1137,29 @@ export function exhaustedReactant(model, state) {
   });
   for (const p of ports) for (const rx of p.reactions ?? []) for (const t of rx.nu ?? []) if (t.at === 'node') for (const { g } of p.nodes) sites.push({ g, i: t.i, where: `port '${p.name}'`, face: -1 });
   if (!sites.length) return null;
-  const ws = evaluate(model, state.u, state.uLo, state.driveSample, workspace(model)), c = new Map();
+  const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
+  const ws = evaluate(model, state.u, state.uLo, Vhat, workspace(model)), c = new Map();
   for (const st of L.stores) if (st.of === 'species' && !st.isotherm && st.measure > 0 && /^amount@\d+:\d+$/.test(st.id)) c.set(`${st.box}:${st.species}`, ws.amount[st.index] / st.measure);
+  // (each drawn participant's largest θ over its face's reactions, by face and species)
+  const theta = new Map(), acc = new Float64Array(2);
+  for (const ch of L.channels) {
+    if (ch.law !== butlerVolmerDrawn) continue;
+    const f = +ch.id.slice(ch.id.indexOf('@') + 1), rx = faces[f]?.reactions?.[+ch.id.slice(2, ch.id.indexOf('@'))];
+    if (!rx) continue;
+    const free = rx.nu.filter((t) => t.plane === 'edge'), x = ch.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc));
+    for (const e of drawReport(ch.params, x, ws.rate[ch.index])) {
+      if (!e.drawn) continue;
+      const key = `${f}:${free[e.k].i}`;
+      theta.set(key, Math.max(theta.get(key) ?? -Infinity, e.theta));
+    }
+  }
   for (const s of sites) {
     let most = 0;
     for (const [k, v] of c) if (k.endsWith(`:${s.i}`)) most = Math.max(most, v);
     const here = c.get(`${s.g}:${s.i}`);
-    if (here !== undefined && most > 0 && here < 1e-2 * most) return { species: species[s.i].name, i: s.i, where: s.where, face: s.face, ratio: here / most };
+    if (here === undefined || !(most > 0)) continue;
+    const th = s.face >= 0 ? theta.get(`${s.face}:${s.i}`) : undefined, plane = th === undefined ? here : here * Math.max(0, 1 - th);
+    if (plane < 1e-2 * most) return { species: species[s.i].name, i: s.i, where: s.where, face: s.face, ratio: plane / most, plane: here >= 1e-2 * most };
   }
   return null;
 }

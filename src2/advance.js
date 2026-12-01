@@ -1084,7 +1084,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     return reason;
   }
   // A held current past what an electrode's reaction can be supplied with (advance.runaway): a reactant
-  // at its reaction's node under 1% of its most in the device (steady's exhaustedReactant) while the
+  // where its reaction reads it, its node or an analytic layer's plane, under 1% of its most in the
+  // device at the call's end (steady's exhaustedReactant; a repelled one's plane runs out while its
+  // node refills, so the node alone missed it once the call ran on: the facade review's F4) while the
   // current-held terminal's |dV/dt| grows over the call's trail (its later half's mean rate above its
   // earlier half's). The run-away is the model's real transient (the reaction carries what transport
   // brings, the rest of the held current charges the double layers), so it is returned, but named:
@@ -1115,7 +1117,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       return {
         code: 'advance.runaway', terminal: name, species: site.species, where: site.where, held: I, limit, rate: (trail.at(-1).V[t] - trail[k].V[t]) / (t1 - trail[k].time),
         message: `${name}'s held current, ${I?.toPrecision(4)} A/m², is past what the electrode can be supplied with` + (limit !== null ? `, its limiting current about ${limit.toPrecision(4)} A/m² (where steady's ramp in the held current stalls)` : '') +
-          `: ${site.species} at ${site.where} is ${site.ratio.toExponential(2)} of its most in the device, exhausted by the reaction there, the rest of the current charging the double layers, and ${name}'s V runs away: ` +
+          `: ${site.species} at ${site.plane ? `the reaction plane of ${site.where} (its node refilled, the diffuse layer repelling it)` : site.where} is ${site.ratio.toExponential(2)} of its most in the device, exhausted by the reaction there, the rest of the current charging the double layers, and ${name}'s V runs away: ` +
           `${V0.toPrecision(5)} V at t=${t0.toPrecision(3)} → ${V1.toPrecision(5)} V at t=${t1.toPrecision(4)}, its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before (the model's own transient: a held current below the limit settles)`,
       };
     }

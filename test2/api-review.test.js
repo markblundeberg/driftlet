@@ -64,3 +64,27 @@ test('F2: a V on a contact that passes nothing is refused, and so is a drive, Z 
   assert.equal(p.terminals.right.current, 0, 'a pinned φ with no carrier passes no steady current');
 });
 
+test('F4: advance.runaway reads a repelled reactant at its reaction plane, so a held current past the limit is named however long the call runs; one below it settles unwarned', () => {
+  // The example's Fe cell (an analytic diffuse layer at Pt), 50 µm, oxidising Fe²⁺: at a positive plate
+  // Fe²⁺ is repelled, runs out at the layer's plane and refills at the node. At 2 Sand's times the
+  // review's 250 µm cell was at 30.85 V, silent (its node back at 36% of the bath's)
+  const c = 10, T = 298.15, L = 50e-6;
+  const cell = compile({ version: 2, T, library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: L }],
+    interfaces: { 'Pt|water': { capacitance: { C: 0.2, zeroCharge: { E: 0, vs: { equation: 'Fe3+ + e- = Fe2+', at: { 'Fe3+': 1000, 'Fe2+': 1000 } } } }, diffuse: { epsr: 78.3 }, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 10 }] } },
+    contacts: { left: ohmic({ carriers: ['e-'] }), right: bath({ 'K+': 1000, 'Cl-': 1000 + 2 * c + 3e-3, 'Fe3+': 1e-3, 'Fe2+': c }, { reference: AgAgCl, V: 0 }) },
+    grid: { hmin: 10e-9, hmax: 1e-6 } });
+  const VT = (GAS_CONSTANT * T) / FARADAY, E0 = 0.769 - (0.2222 - VT * Math.log(1.02)), s0 = cell.solve({ V: { left: E0 - 0.3 } });
+  assert.equal(s0.ok, true, s0.reason);
+  const D = IONS['Fe2+'].D, limit = (FARADAY * D * c) / L, i = 20 * limit, sand = Math.PI * D * ((FARADAY * c) / (2 * i)) ** 2;
+  const past = cell.advance({ from: s0, I: { left: i }, by: 2 * sand });
+  assert.equal(past.ok, true, past.reason);
+  const w = past.warnings.filter((x) => x.code === 'advance.runaway');
+  assert.equal(w.length, 1, `V ${past.terminals.left.V}: ${JSON.stringify(past.warnings.map((x) => x.code))}`);
+  assert.equal(w[0].species, 'Fe2+');
+  assert.match(w[0].message, /Fe2\+ at the reaction plane of face 'Pt\|water' \(its node refilled, the diffuse layer repelling it\) is [0-9.e-]+ of its most in the device/);
+  // below the limit the voltage settles, the plane never empty: nothing said
+  const under = cell.advance({ from: s0, I: { left: 0.9 * limit }, by: 10 * L * L / D });
+  assert.equal(under.ok, true, under.reason);
+  assert.deepEqual(under.warnings.filter((x) => x.code === 'advance.runaway'), []);
+});
