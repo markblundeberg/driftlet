@@ -194,3 +194,17 @@ test('a floating gate over a strictly neutral Donnan face keeps its charge throu
   assert.deepEqual(a.warnings.map((w) => w.message), []);
   assert.ok(Math.abs(a.terminals.fgate.charge) < 1e-15, `after 1 ms, the gate's charge ${a.terminals.fgate.charge}`);
 });
+
+// A Donnan face ties no φ across it: an insulator between two of them holds no charged species to set
+// its φ, which then floats, and compile says so, naming the faces (a solve was singular otherwise).
+test('an insulator between two Donnan faces: its φ floats, refused naming the faces', () => {
+  const def = (right) => ({
+    T, species: salt, materials: { w: water(78.5), ox: { epsr: 4, species: {} } },
+    regions: [{ name: 'a', material: 'w', length: 1e-6 }, { name: 'ox', material: 'ox', length: 1e-8 }, { name: 'b', material: 'w', length: 1e-6 }],
+    interfaces: { 'a|ox': { phi: 'uncharged' }, 'ox|b': right },
+    contacts: { left: nacl(10), right: nacl(10) }, grid: { hmin: 1e-9, hmax: 20e-9 },
+  });
+  assert.throws(() => compile(def({ phi: 'uncharged' })), (e) => e instanceof DefinitionError && /the electrostatic potential floats over φ at x = 1 µm .*a Donnan face \('a\|ox', 'ox\|b'\) ties no φ across it/.test(e.message));
+  const r = compile(def({ dipole: 0 })).solve();
+  assert.equal(r.ok, true, r.reason);
+});

@@ -126,7 +126,11 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
   const facts = definitionFacts(L);
   for (const c of facts.clusters) {
     if (!c.anchored) {
-      throw new CompileError(`the electrostatic potential floats over ${L.keys[c.members[0]]} … ${L.keys[c.members.at(-1)]}: nothing there is held against a terminal (hold a charged species' level, or give a contact a bulk, pinned or capacitive φ law)`);
+      // (a Donnan face beside it ties no φ across: say so, the likely cause)
+      const nodes = new Set(c.members.map((s) => /^phi@(\d+)$/.exec(L.keys[s])?.[1]).filter(Boolean).map(Number));
+      const free = spec.faces.filter((fc, f) => fc.structure === 'donnan' && (nodes.has(grid.regionEnd[f]) || nodes.has(grid.regionStart[f + 1]))).map((fc) => `'${fc.name}'`);
+      const why = free.length ? `; a Donnan face (${free.join(', ')}) ties no φ across it, so a side holding no charged species is set by nothing there: give the face an alignment (a pinned face, its dipole)` : '';
+      throw new CompileError(`the electrostatic potential floats over ${L.keys[c.members[0]]} … ${L.keys[c.members.at(-1)]}: nothing there is held against a terminal (hold a charged species' level, or give a contact a bulk, pinned or capacitive φ law)${why}`);
     }
   }
   const drives = new Map();
