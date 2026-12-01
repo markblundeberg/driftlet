@@ -922,6 +922,20 @@ state where it is stagnant, the supply standing in for v₀ in a transient). A h
   "Carry, regrid and edit"). Not yet: light as a control; a port or a region added with a stated
   start (carry refuses both); carry by an explicit map for a renamed region.
 
+- **The facade (30 Nov), done on src2:** `compile(def)` → an immutable device, six verbs and regrid,
+  edit, carry, one envelope (src2/api.js, src2/api-definition.js, src2/kit.js, src2/index.js;
+  docs/internals.md, "The public API on the slice"): `from` as a value (undefined refused), failed
+  readouts throwing their reason, unknown keys and options refused by name with 1.x's renames, the
+  2.0 definition (T required, named regions, keyed faces, ports and light, `capacitance`,
+  `'uncharged'`, a bath by its reference with 1.x's guards, `gating` on the face), the kit's pieces,
+  1.x's entry points as stubs naming their 2.0 form, and the three worked examples as tests. Not
+  yet: light as a control; `budgetMs`, `until`, `record: 'steps'` and probes; extensions; a bath of
+  its own material or under statistics; `driftlet/worker` and the kit's live(), check(), describe(),
+  traces(); user docs (device.md, llms.txt and the README still describe 1.x); a migration page.
+  Found on the way, in src2's advance: a BDF2 call whose state carries the last call's step history
+  books its first step's `passed` without that step's ΔQ_prev (9e-5 of a blocking plate's change of
+  charge; test2/api-facade.test.js holds it as a todo).
+
 ### The shape: simpler and harder to break
 
 The API list below is the easy half. The other half is internal: 2.0 is the time to reshape the code
