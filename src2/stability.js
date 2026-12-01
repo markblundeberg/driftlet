@@ -740,7 +740,7 @@ export function stability(model, state, options) {
   }
 }
 
-const STABILITY_KEYS = new Set([...Object.keys(DEFAULTS), 'shifts', 'block', 'dimension', 'purify', 'traceArnoldi']);
+export const STABILITY_KEYS = new Set([...Object.keys(DEFAULTS), 'shifts', 'block', 'dimension', 'purify', 'traceArnoldi']);
 function stabilityRun(model, state, options = {}) {
   const unknown = optionsProblem('stability', options, STABILITY_KEYS);
   if (unknown) return { ok: false, verdict: 'undecided', modes: [], reason: unknown };

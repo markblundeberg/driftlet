@@ -7,7 +7,8 @@
 // object whose every own key is in known is none; otherwise the first key not in known, named with
 // the nearest spelling known (1.x's renames first: tol → rtol, dtMax → maxStep, …; then the known key
 // within an edit distance of 2, or one the key is a prefix or a stem of), and the list it takes.
-// Controls (V, I, kind) are checked apart, by compile's checkControls.
+// Controls (V, I, kind) are checked apart, by compile's checkControls. nearest(key, known) is that
+// spelling alone (null where none is near), for the facade's own keys (api.js, api-definition.js).
 
 const RENAMES = {
   tol: 'rtol', relTol: 'rtol', tolerance: 'rtol', dtMax: 'maxStep', dt0: 'initialStep', dt: 'step', tEnd: 't1', tend: 't1', end: 't1',
@@ -27,7 +28,7 @@ function distance(a, b) {
   return d[a.length][b.length];
 }
 
-function nearest(key, known) {
+export function nearest(key, known) {
   const r = RENAMES[key];
   if (r !== undefined && known.has(r.split(' ')[0].split(':')[0])) return r;
   let best = null, bestD = Infinity;
