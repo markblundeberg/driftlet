@@ -55,6 +55,7 @@
 //   A drive through a cross-section that isn't planar, prescribed: null.
 // ok is every item's ok !== false; text a line per item, marked ok, FAIL or ?.
 import { ownerOf, waveAt, knots } from './api.js';
+import { stateModel } from './carry.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { solution } from './readout.js';
 import { ledger as powerLedger } from './probe.js';
@@ -93,7 +94,9 @@ export function check(r, opts) {
     items.push(warningsItem(r, owner));
     return out();
   }
-  const state = r.state, { model } = owner;
+  // (a state is read on its own drive's variant of the device: a held current's terminal V is an unknown
+  // of its own layout; read on the voltage-held one, a solve at I read every ledger "not steady")
+  const state = r.state, model = variantOf(owner.model, state);
   const status = state?.status;
   if (status === 'carried' || status === 'initial') {
     items.push({ name: 'result', ok: false, summary: `${status === 'carried' ? "a carried state is a start, not a solution" : 'an initial state is a start, not a solution'}: solve or advance from it (dev.solve({ from: r })), then check that` });
@@ -118,6 +121,8 @@ export function check(r, opts) {
   }
   return out();
 }
+
+const variantOf = (model, state) => stateModel(model, state) ?? model;
 
 // --- warnings: the result's and the definition's unit slips, each once
 function warningsItem(r, owner) {
@@ -360,7 +365,8 @@ function power(model, state) {
   if (size <= floor && Math.abs(b.residual) <= floor) return { name: 'power', ok: true, summary: 'nothing is dissipated (equilibrium)', details: b };
   const rel = Math.abs(b.residual) / Math.max(size, floor);
   const ok = rel <= 1e-6 && b.dissipation >= -floor;
-  const parts = [...b.input.map((x) => `${x.work} ${sig(x.power)}`), ...b.out.map((x) => `the ${x.terminal} terminal ${sig(-x.power)}`)].join(', ');
+  const named = (work) => work.replace(/^light: (light '.*')$/, '$1');
+  const parts = [...b.input.map((x) => [named(x.work), x.power]), ...b.out.map((x) => [`the ${x.terminal} terminal`, -x.power])].filter(([, p]) => Math.abs(p) > 1e-9 * size).map(([w, p]) => `${w} ${sig(p)}`).join(', ');
   return {
     name: 'power', ok,
     summary: b.dissipation < -floor
@@ -414,7 +420,7 @@ function charges(model, ws) {
 }
 
 function gridCheck(owner, r, sol, book, tol) {
-  const { device, model } = owner, def = device.definition, state = r.state, u = units(model);
+  const { device } = owner, def = device.definition, state = r.state, model = variantOf(owner.model, state), u = units(model);
   const regions = fineGrid(def, model.spec);
   const history = (state.targets?.length ?? 0) > 0;
   let fine, other;
@@ -430,7 +436,7 @@ function gridCheck(owner, r, sol, book, tol) {
     return { name: 'grid', ok: null, summary: `couldn't solve the device on a grid twice as fine (${error.message})` };
   }
   if (!other.ok) return { name: 'grid', ok: null, summary: `the device on a grid twice as fine didn't solve (${other.reason}): check resolution by hand` };
-  const fineOwner = ownerOf(other), fineModel = fineOwner.model, fineSol = solution(fineModel, other.state);
+  const fineModel = variantOf(ownerOf(other).model, other.state), fineSol = solution(fineModel, other.state);
   const fineBook = balance(fineModel, other.state, fineSol);
   const diffs = [];
   // floors: 1e-16 of what the charged species carry outside metals (with them, where nothing else
@@ -502,7 +508,7 @@ function amountsOf(model, sol) {
 }
 
 function orderCheck(owner, r, sol, book) {
-  const { device, model } = owner, def = device.definition, state = r.state, ctl = controlsOfState(state), u = units(model);
+  const { device } = owner, def = device.definition, state = r.state, model = variantOf(owner.model, state), ctl = controlsOfState(state), u = units(model);
   let reversed, b, a = null, via;
   try {
     reversed = device.edit({ species: [...def.species].reverse() });
@@ -524,7 +530,7 @@ function orderCheck(owner, r, sol, book) {
     return { name: 'order', ok: null, summary: `couldn't solve the device with its species listed in reverse (${error.message})` };
   }
   if (!b.ok) return { name: 'order', ok: null, summary: `the device with its species listed in reverse (${via}) didn't solve (${b.reason}): compare with a long advance() by hand` };
-  const other = solution(ownerOf(b).model, b.state);
+  const otherModel = variantOf(ownerOf(b).model, b.state), other = solution(otherModel, b.state);
   const compare = (x, y) => {
     const diffs = [], VT = model.VT;
     const span = (s) => { const V = Object.values(s.terminals ?? {}).map((t) => t.V).filter(Number.isFinite); return V.length ? Math.max(...V) - Math.min(...V) : 0; };
@@ -536,7 +542,7 @@ function orderCheck(owner, r, sol, book) {
       diffs.push({ what: `${t.name} voltage`, a: p.V, b: q.V, rel: Math.abs(q.V - p.V) / (1e-6 * spanV), unit: 'V' });
       if (book.grossI > 0 && Math.max(Math.abs(p.current), Math.abs(q.current), book.grossI) > floorI) diffs.push({ what: `${t.name} current`, a: p.current, b: q.current, rel: Math.abs(q.current - p.current) / Math.max(1e-6 * Math.max(Math.abs(p.current), Math.abs(q.current)), 1e-8 * book.grossI, floorI), unit: u.current });
     }
-    const ax = amountsOf(model, x), ay = amountsOf(ownerOf(b).model, y);
+    const ax = amountsOf(model, x), ay = amountsOf(otherModel, y);
     const most = Math.max(0, ...[...ax.values(), ...ay.values()].map(Math.abs));
     for (const [name, p] of ax) {
       const q = ay.get(name) ?? 0;
@@ -551,7 +557,7 @@ function orderCheck(owner, r, sol, book) {
   if (via === 'solved cold') {
     try { a ??= device.solve(ctl); } catch { a = null; }
     if (a?.ok) {
-      const asListed = compare(solution(model, a.state), other);
+      const asListed = compare(solution(variantOf(model, a.state), a.state), other);
       if (!(asListed.rel > 1e3)) return { name: 'order', ok: null, summary: `this state is not the steady state a cold solve finds in either listing (${said(worst)}): the device has more than one steady state (one perhaps unstable), or this state isn't steady (see balance and power)`, details: { worst } };
     }
   }
@@ -564,7 +570,7 @@ function orderCheck(owner, r, sol, book) {
 
 // --- a transient's conserved amounts
 function conservation(owner, r) {
-  const { device, model, from, controls = {}, waves = [], t0 = 0, t1 } = owner;
+  const { device, from, controls = {}, waves = [], t0 = 0, t1 } = owner, model = variantOf(owner.model, r.state);
   if (r.kind !== 'advance') return { name: 'conservation', ok: null, summary: `a ${r.kind}'s stepped state: what it conserves is checked on the advance that made it` };
   const L = model.layout, D = model.facts, drive = model.drive(r.state.controls ?? {});
   if (!drive.conserved?.length) return { name: 'conservation', ok: true, summary: 'nothing to conserve (every amount is open to a terminal held at a voltage, or reacts)' };
@@ -579,11 +585,13 @@ function conservation(owner, r) {
     if (!s0.ok) return { name: 'conservation', ok: null, summary: `couldn't make the cold start to compare with: ${s0.reason}` };
     start = s0.state;
   }
+  // (each state on its own drive's variant: a start held at V before a call at I is the V variant's)
   const amounts = (s) => {
-    const { ws } = evaluated(model, s);
-    return stateFacts(L, D, ws).amounts;
+    const m = variantOf(model, s), { ws } = evaluated(m, s);
+    return m.facts.ns === D.ns && m.facts.nt === D.nt ? stateFacts(m.layout, m.facts, ws).amounts : null;
   };
   const A0 = amounts(start), A1 = amounts(r.state);
+  if (!A0 || !A1) return { name: 'conservation', ok: null, summary: "the call's start and its end are laid out apart (another drive's stretches): not checked" };
   const planar = !(model.spec.geometry?.type && model.spec.geometry.type !== 'planar');
   // ∫ I dt over the call, a terminal's: its constant, or its waveform's trapezoids between knots
   const passed = (t) => {

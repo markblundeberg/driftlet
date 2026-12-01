@@ -337,3 +337,18 @@ test('check(): a NaN in the state fails balance and power, naming it', () => {
   assert.equal(item(report, 'power').ok, false);
   assert.equal(report.ok, false);
 });
+
+// The sweep of check over the suite's own results found it: a terminal held at a current, or behind R,
+// is its own drive's variant of the device (its V an unknown of its own layout); its state read on the
+// voltage-held layout read every ledger "not a steady state".
+test('check(): a state held at a current or behind a resistance is read on its own drive', () => {
+  const dev = compile({ T: 300, library: [Si], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], grid: { hmin: 2e-9, hmax: 40e-9 } });
+  const on = dev.solve({ V: { right: 0.4 } }), I = on.terminals.right.current;
+  for (const r of [dev.solve({ from: on, I: { right: I } }), dev.solve({ from: on, V: { right: 0.4 + 1e-5 * I }, R: { right: 1e-5 } })]) {
+    assert.ok(r.ok, r.reason);
+    const report = check(r);
+    assert.ok(report.ok, report.text);
+    // V·I at the terminal is what is dissipated
+    assert.ok(Math.abs(item(report, 'power').details.dissipation / (0.4 * I) - 1) < 1e-6, item(report, 'power').summary);
+  }
+});
