@@ -111,7 +111,7 @@ import { crossSection } from './grid.js';
 import { maxwellStefan, volumeFlux } from './stefan.js';
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 import { coverageStore, adsorptionRate, sited } from './adsorption.js';
-import { hopRate } from './host.js';
+import { hopRate, vacant } from './host.js';
 import { butlerVolmerDrawn, marcusDrawn, drawnOnSites } from './draw.js';
 import { statStore, sgStat, sgExcess, inConcentrations, KIND } from './statistics.js';
 import { gradedAt, profileAt, c0At } from './definition.js';
@@ -1026,7 +1026,8 @@ function reaction(spec, k, r) {
 //   (kinetics()'s: an ideal participant's borrowed ζ, a modelled one's ln(c/c_ref) through its
 //   model's excess, a surface species' coverage θ through its lattice's), times θ₀^(m − αΔ)
 //   (adsorption.js sited) where it meets the surface, its outside one (the terminal species) at
-//   activity 1 and at the port's outside level of it.
+//   activity 1 and at the port's outside level of it. A host's inserted species is read at its
+//   lattice's activity e^ζ, its transition state taking a site: times (1 − θ)^|ν| (host.js vacant).
 // Driven by a current or through a resistance, its voltage is an unknown (layout makes it global:
 // it is read across the window), its row the port's current.
 function port(spec, k) {
@@ -1121,6 +1122,14 @@ function port(spec, k) {
       // Marcus–Hush–Chidsey's, 1.x's ln P + m·ln θ₀ and ln Q + (m − Δ)·ln θ₀ with each surface species at
       // its θ: read at ln(θ/θ₀), its a° the standard one, and θ₀^(m + R) on the whole (R its surface
       // reactants' Σ|ν|), the same rate
+      // in a host, each inserted participant's transition state takes one of its lattice's sites:
+      // times (1 − θ)^|ν| (host.js vacant), its exchange current vanishing as the lattice fills
+      const lattice = free.filter((t) => t.at === 'node' && host.inserted?.has(t.i));
+      if (lattice.length) {
+        law = vacant(law, inputs.length, lattice.length, params.length);
+        params = [...params, ...lattice.flatMap((t) => [host.inserted.get(t.i).g, Math.abs(t.nu)])];
+        inputs.push(...lattice.map((t) => activity(key.amount(g, t.i))));
+      }
       const R = rx.nu.reduce((t, x) => t + (x.at === 'surface' && x.nu < 0 ? -x.nu : 0), 0), K = rx.mhc ? rx.bare + R : rx.bare - rx.alpha * rx.delta;
       if (m && (rx.mhc ? K !== 0 : rx.bare !== 0 || rx.delta !== 0 || free.some((t) => t.at === 'surface'))) {
         law = sited(law, inputs.length, m); params = [...params, K]; inputs.push(...p.surface.map((_, s) => zs(s)));
