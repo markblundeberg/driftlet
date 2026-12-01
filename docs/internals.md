@@ -1,3 +1,4 @@
+<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 # Internals
 
 A map of the source for anyone reading or reviewing it: what each module is for, the layout of
