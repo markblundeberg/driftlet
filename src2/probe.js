@@ -16,7 +16,14 @@
 //                           electro-osmosis): its dissipation Σ r_k·A_k ≥ 0 at random states;
 //                           every r_k = 0 where every A_k = 0; and there ∂r/∂A (central
 //                           differences in the affinities) symmetric (Onsager's reciprocity) and
-//                           positive semidefinite.
+//                           positive semidefinite. A member whose affinity has no level of its own
+//                           to move (both its ends held, inside a port's held window) keeps its
+//                           affinity, the drive's: where it is 0 the equilibrium checks run over
+//                           the others (a principal submatrix of a PSD L is PSD); where it isn't
+//                           they don't (no equilibrium is reachable), and the group is in
+//                           `.partlyHeld`, the dissipation's sign still checked. (Counted as a
+//                           violation, "no level to move each affinity by", a held Li⁺ window in a
+//                           Maxwell–Stefan electrolyte read 20: the review's finding 8.)
 //                           Per-channel positivity is wrong for these: a dragged flux can run
 //                           uphill in its own affinity, paid for by its partner's.
 //   electricalGauge(model)  φ̂ + s, η_i + z_i·s, every terminal's V̂ + s (a driven current kept)
@@ -67,7 +74,8 @@
 //                           constitutive.js sgFlow); byKind's driven check runs it.
 //   ledger(model, state)    at a steady state, the second law's ledger in W (per m² planar): what the
 //                           driven channels bring in (a light, a flow), what is dissipated, and what
-//                           leaves at each terminal, input = dissipation + ties + out to rounding.
+//                           leaves at each terminal, input = dissipation + ties + out to rounding;
+//                           any other state refused by name ({ ok: false, reason }).
 //
 // Static checks moved into compile (layout.js), where a record can't get past them at all: the
 // conjugacy of a tie with its multiplier's affinity, a law's affinity input against its own
@@ -170,21 +178,24 @@ function dense(A, b) {
 
 export function coupled(model, { samples = 32, seed = 6, span = 6, h = 1e-6 } = {}) {
   const L = model.layout, rand = random(seed), ws = workspace(model), acc = new Float64Array(2), out = [];
-  const groups = new Map();
+  const groups = new Map(), partlyHeld = new Set();
   for (const c of L.channels) if (c.group) { if (!groups.has(c.group)) groups.set(c.group, []); groups.get(c.group).push(c); }
-  for (const [name, members] of groups) {
-    const m = members.length;
-    // one distinct level per affinity to move it with, and the weights it moves each affinity by
-    const slots = [];
-    for (const c of members) {
+  for (const [name, all] of groups) {
+    // one distinct level per affinity to move it with, and the weights it moves each affinity by; a
+    // member with none (its levels held, or taken) keeps its affinity
+    const slots = [], members = [], held = [];
+    for (const c of all) {
       const s = Array.from(c.A.form.slots).find((q) => !slots.includes(q));
-      if (s === undefined) { out.push({ check: 'coupled: no level to move each affinity by', group: name }); break; }
+      if (s === undefined) { held.push(c); continue; }
       slots.push(s);
+      members.push(c);
     }
-    if (slots.length < m) continue;
+    const m = members.length;
     const W = members.map((c) => slots.map((s) => { const k = Array.from(c.A.form.slots).indexOf(s); return k < 0 ? 0 : c.A.form.weights[k]; }));
     const affinities = (u, uLo, Vhat) => members.map((c) => affine(c.A, u, uLo, Vhat, acc));
     const rates = (u, uLo, Vhat) => { evaluateLaws(model, u, uLo, Vhat, ws); return members.map((c) => ws.rate[c.index]); };
+    // (the held members' share of the dissipation; their affinities at a state, 0 where held alike)
+    const heldTerms = (u, uLo, Vhat) => held.map((c) => [ws.rate[c.index], affine(c.A, u, uLo, Vhat, acc)]);
     // move the chosen levels so the affinities become `target`
     const setAffinities = (u, uLo, Vhat, target) => {
       const now = affinities(u, uLo, Vhat), b = target.map((t, k) => t - now[k]), A = W.map((row) => row.slice());
@@ -194,11 +205,14 @@ export function coupled(model, { samples = 32, seed = 6, span = 6, h = 1e-6 } = 
     };
     for (let k = 0; k < samples; k++) {
       const { u, uLo, Vhat } = randomState(model, rand, span);
-      const A = affinities(u, uLo, Vhat), r = rates(u, uLo, Vhat);
+      const A = affinities(u, uLo, Vhat), r = rates(u, uLo, Vhat), fixed = heldTerms(u, uLo, Vhat);
       let diss = 0, size = 0;
       for (let q = 0; q < m; q++) { diss += r[q] * A[q]; size += Math.abs(r[q] * A[q]); }
+      for (const [rh, Ah] of fixed) { diss += rh * Ah; size += Math.abs(rh * Ah); }
       if (!(diss >= -1e-12 * size)) out.push({ check: 'coupled: Σ r·A ≥ 0', group: name, dissipation: diss, rates: r, affinities: A });
-      // at equilibrium (every affinity of the group at 0): no rate, and a PSD linear response
+      // at equilibrium (every affinity of the group at 0): no rate, and a PSD linear response; a held
+      // member's affinity is the drive's, so only where every one of them is 0
+      if (!m || fixed.some(([, Ah]) => Ah !== 0)) { partlyHeld.add(name); continue; }
       if (!setAffinities(u, uLo, Vhat, new Array(m).fill(0))) { out.push({ check: 'coupled: affinities not independent', group: name }); continue; }
       const r0 = rates(u, uLo, Vhat), scale = Math.max(...r.map(Math.abs), 1e-300);
       if (!r0.every((v) => Math.abs(v) <= 1e-9 * scale)) out.push({ check: 'coupled: r = 0 at A = 0', group: name, rates: r0 });
@@ -228,6 +242,7 @@ export function coupled(model, { samples = 32, seed = 6, span = 6, h = 1e-6 } = 
       }
     }
   }
+  out.partlyHeld = [...partlyHeld];
   return out;
 }
 
@@ -658,6 +673,10 @@ export function flowSplit(model, { samples = 64, seed = 1, span = 20 } = {}) {
 // between pump and dissipation (flowSplit checks the dissipation's sign, test2/flow.test.js its value
 // against the closed form), for a light's rate and for which kind a channel is booked under.
 export function ledger(model, state) {
+  // (a transient's book needs each store's rate of change too, which a stepped state doesn't carry
+  // whole: its formula's history is the step's. Booked without it, a Stefan tube mid-filling read a
+  // residual of 459 in a scale of 5308 and no word: the review's finding 8)
+  if (state?.status !== 'steady') return { ok: false, reason: `ledger: the state must be a steady state Newton certified (status 'steady'; this one is ${JSON.stringify(state?.status)}): in a transient each store's rate of change belongs in the book, which a stepped state doesn't carry` };
   const L = model.layout, RT = model.RT, Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
   const { u, uLo } = state, ws = evaluate(model, u, uLo, Vhat, workspace(model)), acc = new Float64Array(2);
   const input = new Map(), outs = new Map();
@@ -690,7 +709,7 @@ export function ledger(model, state) {
   }
   const inTotal = [...input.values()].reduce((a, b) => a + b, 0), outTotal = [...outs.values()].reduce((a, b) => a + b, 0);
   return {
-    input: [...input].map(([work, power]) => ({ work, power })), dissipation, ties,
+    ok: true, input: [...input].map(([work, power]) => ({ work, power })), dissipation, ties,
     out: [...outs].map(([terminal, power]) => ({ terminal, power })),
     residual: inTotal - dissipation - ties - outTotal, scale,
   };
