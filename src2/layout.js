@@ -64,11 +64,11 @@
 //   - conjugacy: a tie on a multiplier channel's slot is that channel's −Σν·level up to a
 //     factor, with a constant only for a charge channel (a dipole): an ideal link can't hold a
 //     step in a level (a current from nothing);
-//   - a closure (closures: { slot, stores: [[id, w]], constant }) writes its slot's row as
-//     Σ w·amount + constant over one box's species stores (a Maxwell–Stefan mixture's stationary
-//     solvent, features.js: Σ v̄_k n_k = V over v̄_S, in the solvent's amount); its slot is a driven
-//     channel's rate with no law (the solvent's supply), so join 'rate', and nothing else of the
-//     channel is a tie's;
+//   - a closure (closures: { slot, stores: [[id, w]], constant, terms, free }) writes its slot's row
+//     as Σ w·amount + Σ w·u + constant over one box's species stores (a Maxwell–Stefan mixture's
+//     volume, features.js: Σ v̄_k n_k = vol·(1 + ε) over v̄_max), terms on its region's compression
+//     alone; its slot is a velocity (a segment's, which the flow's channels read) or the region's
+//     compression; free, the row of the species a start's closure sets;
 //   - one writer per row, one hold per level, keys declared once and resolved, finite constants,
 //     integer arity, a bare passive: false, a coupled group spread over records.
 //
@@ -180,7 +180,8 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
     if (held.has(u.key)) continue;
     // (a terminal's voltage read beyond its own block's neighbours: a global unknown, after the
     // blocks, the operator's first border unknown; see the end of this function)
-    if (global.has(u.key)) { globals.push(u); continue; }
+    // (a region's compression, read by every closure of the region: global as declared)
+    if (global.has(u.key) || u.global) { globals.push(u); continue; }
     need(blockIndex.has(u.block), `${owner.get(u.key)}: unknown ${u.key} names block ${u.block}, which the device doesn't have`);
     byBlock[blockIndex.get(u.block)].push(u);
   }
@@ -378,7 +379,6 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
           aff = { input: k, sign };
         }
       }
-      // (a slot with no law that names its work is a rate a closure's row sets: the solvent's supply)
       const join = rateSlot >= 0 && !c.law && !c.work ? 'equilibrium' : 'rate';
       need(c.join === undefined || c.join === join, `${where}: join '${c.join}' contradicts its rate (${join === 'equilibrium' ? 'a multiplier slot with no law is an ideal link' : 'a constitutive law is a rate'})`);
       // its second-law kind, declared (a0-face-design.md §4) and checked against what it is
@@ -487,6 +487,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       const where = `${rec.id} › closure on ${cl.slot}`;
       need(declared.has(cl.slot) && slotOf.has(cl.slot), `${where}: a closure's slot must be one of ${rec.id}'s own unknowns`);
       const s = slotOf.get(cl.slot);
+      need(kind[s] === 'velocity' || kind[s] === 'compression', `${where}: its slot is a velocity or a compression (the unknown its row finds), not a ${kind[s]}`);
       need(Array.isArray(cl.stores) && cl.stores.length > 0, `${where}: a closure sums a box's stores`);
       const list = cl.stores.map(([id, w]) => {
         const st = stores.find((x) => x.id === id);
@@ -496,10 +497,14 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       });
       need(new Set(list.map((x) => x.store.box)).size === 1, `${where}: its stores are one box's`);
       need(Number.isFinite(cl.constant), `${where}: a nonfinite constant`);
-      const c = channels.find((ch) => ch.slot === s);
-      need(c && !c.law && c.work, `${where}: its slot is a driven channel's rate with no law (what the closure supplies)`);
+      const terms = (cl.terms ?? []).map(([k, w]) => {
+        need(slotOf.has(k) && kind[slotOf.get(k)] === 'compression' && Number.isFinite(w), `${where}: a term is a compression with a finite weight, got ${k} (${w})`);
+        return [slotOf.get(k), w];
+      });
+      const free = list.find(({ store }) => store.id === cl.free);
+      need(free && free.w !== 0 && free.store.row >= 0 && free.store.row < n, `${where}: free (${cl.free}) names one of its stores, of a solved level, that takes room`);
       claim(s, where);
-      closures.push({ slot: s, record: rec.id, stores: list, constant: cl.constant, solvent: c.ends[0].row });
+      closures.push({ slot: s, record: rec.id, stores: list, constant: cl.constant, terms, free: free.store.row });
     }
   }
   for (const h of holdList) {
@@ -637,7 +642,10 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
     if (st.terminal >= 0) st.inputs.forEach((x, k) => put(fMq, fMqV, unit(st.terminal), x, st.offset + k, st.charge));
   }
   for (const t of ties) put(fJ, fJV, unit(t.slot), t.input, -1, 1);
-  for (const cl of closures) for (const { store: st, w } of cl.stores) st.inputs.forEach((x, k) => put(fJ, fJV, form([cl.slot], [w]), x, st.offset + k, 1));
+  for (const cl of closures) {
+    for (const { store: st, w } of cl.stores) st.inputs.forEach((x, k) => put(fJ, fJV, form([cl.slot], [w]), x, st.offset + k, 1));
+    for (const [t, w] of cl.terms) put(fJ, fJV, unit(cl.slot), { form: form([t], [w]), drive: [] }, -1, 1);
+  }
   for (const h of holds) {
     if (!h.neutral) continue;
     for (const st of chargeBox.get(h.box) ?? []) {

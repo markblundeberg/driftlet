@@ -1,57 +1,76 @@
 // Maxwell–Stefan transport (Wave 2C, third step): the fluxes of a concentrated mixture from
 //   −(c_i/RT)∇μ̄_i = Σ_j (x_j N_i − x_i N_j)/Đ_ij
 // (Taylor and Krishna, Multicomponent Mass Transfer, ch. 2; Newman, Electrochemical Systems, ch. 12
-// and 14: from memory, not opened), in a declared frame, as one coupled group per segment.
+// and 14: from memory, not opened), each species' flux its velocity in the lab: its diffusion in the
+// volume-averaged frame and what the volume-averaged velocity v carries, as two channels per species
+// and segment (a coupled dissipative group, and a driven one per species, the flow's).
 //
 // CONTRACT
 //
-// The flux. Write u_i = N_i/c_i (each species' velocity) and the friction matrix
+// The diffusion. Write u_i = N_i/c_i (each species' velocity) and the friction matrix
 //   M_ij = (1/c_T)·(δ_ij·c_i·Σ_{k≠i} c_k/Đ_ik − (1 − δ_ij)·c_i c_j/Đ_ij),
 // a weighted graph Laplacian over every species of the mixture: symmetric, positive semidefinite,
 // its null vector 1 (a common velocity drives no diffusion). The equations are M u = −C∇η (η = μ̄/RT,
-// C = diag(c)), solvable where Gibbs–Duhem holds, Σ c_i∇η_i = 0. The frame is a weight w, Σ w_i N_i =
-// 0: 'solvent' (w = e_solvent, the solvent stands still: N_solvent = 0) or 'mass' (w_i = M_i, the
-// molar masses: the mass-averaged velocity is 0). With a = C w and Q = I − 1·aᵀ/(aᵀ1),
-//   N = −C·Q·M⁺·Qᵀ·C·∇η = −L∇η,  L = C Q M⁺ Qᵀ C,
+// C = diag(c)), solvable where Gibbs–Duhem holds, Σ c_i∇η_i = 0. The frame is a weight w, Σ w_i J_i =
+// 0: the matrix's (w = e_matrix, the frame of a liquid's solvent, J_matrix = 0) where the mixture has
+// one, else the volume frame (w = v̄, the partial molar volumes: Σ v̄_i J_i = 0); 'mass' (w_i = M_i),
+// the law's alone. With a = C w and Q = I − 1·aᵀ/(aᵀ1),
+//   J = −C·Q·M⁺·Qᵀ·C·∇η = −L∇η,  L = C Q M⁺ Qᵀ C,
 // symmetric and positive semidefinite for any state (the second law per segment, Δηᵀ L Δη ≥ 0, even
 // where a discrete Gibbs–Duhem fails: Qᵀ takes its residual out along a), zero at a level μ̄ (every
-// flux 0 where every Δη is), Σ w_i N_i = 0 exactly, and Σ z_i N_i = 0 wherever the drive carries no
-// current. In the solvent's frame Qᵀ puts −Σ_{i≠solvent} c_i∇η_i in the solvent's place, so its own
-// level never enters: its row and column of L are 0.
+// flux 0 where every Δη is), Σ w_i J_i = 0 exactly, and Σ z_i J_i = 0 wherever the drive carries no
+// current. Where Gibbs–Duhem holds, the frame is bookkeeping (it moves every velocity alike, and the
+// carried part below takes it back); where it fails it decides where the residual goes. A liquid's
+// ideal levels on the molar scale under a volume closure fail it in the continuum (Σ c_i∇η_i = ∇c_T
+// at uniform p, c_T varying where the v̄ differ): in the matrix's frame the residual is the
+// matrix's, its own level never entering (its row and column of L are 0), which is Newman's binary
+// electrolyte (the solvent's potential from Gibbs–Duhem; from memory, not opened). Spread along C·v̄
+// (the volume frame's Qᵀ, a pressure gradient pushing each species by its volume) it is not: a
+// sealed salt relaxed 4% (salt volume fraction 0.05) to 15% (0.3) off Newman's φ_S·D, measured. An
+// ideal gas at uniform c_T keeps Gibbs–Duhem exactly (also per segment, with logarithmic means).
+//
+// The carried part (volumeFlux, a driven channel per species: work by flow). On a segment carrying
+// the volume-averaged velocity v,
+//   N_i = J_i + c̃_i·u_ref,  u_ref = (v − Σ_k v̄_k J_k)/(Σ_k v̄_k c̃_k),
+// u_ref the frame's own velocity (the matrix's, or v/Σv̄c̃ in the volume frame), the same means c̃ as
+// the diffusion's, so Σ v̄_i N_i = v on every segment exactly. Each box's closure Σ v̄_k n_k = vol
+// (features.js) then makes v step across a box by the volume that box's sources make, and nothing
+// else: uniform in a region where nothing makes or takes volume, and every species, the solvent
+// too, has a real, conserved flux. Its work, summed over a segment's species, is −u_ref·Σ c̃_i Δη_i:
+// the Gibbs–Duhem residual times the frame's velocity, zero for an ideal gas at uniform c_T (c̃_i Δη_i
+// = Δc_i exactly with logarithmic means), the liquid's continuum residual above where it isn't:
+// booked as the flow's, not dissipation's.
 //
 // On a segment (h long): ∇η → Δη/h, and each c_i is that species' own Scharfetter–Gummel mean,
 //   c̃_i = −N_SG,i·h/(D·Δη_i) = c_L·B(d_i)·φ(e_i) = c_R·B(−d_i)·φ(−e_i),  φ(e) = expm1(e)/e,
 // the concentration that makes −(D/h)·c̃·Δη the exponentially fitted flux along the species' own
 // drift d_i (z_iΔφ̂ + Δμ°/RT): the logarithmic mean where d_i = 0, positive, mirror-symmetric. So the
-// dilute limit is SG exactly: with every solute dilute in the solvent, N_i = (c̄_T/c̃_solvent)·N_SG,i,
-// which differs from Nernst–Planck at first order in the solute fraction (test2/stefan.test.js holds
-// it: the ratio is 1 + (c_L + c_R)/2c_S exactly for a neutral solute against a uniform solvent). x_i =
-// c̃_i/c̄_T with c̄_T the two ends' mean total, which makes binary diffusion through a stagnant gas
-// (Stefan's tube, the solvent frame) exact on any grid, where c_T is uniform (a gas's closure makes
-// it so, whatever the start: test2/stefan.test.js's tube starts uniform). Elsewhere the coupled
-// fluxes aren't exponentially fitted: c̃'s fitting is each species' own, and the coupling between
-// species is second order in the grid (a ternary gas through a stagnant third, the concentrated
-// electrolyte's polarization; equimolar counter-diffusion in the mass frame likewise).
+// dilute limit is SG exactly: with every solute dilute in a solvent that alone takes room (every
+// other v̄ 0), N_i = (c̄_T/c̃_solvent)·N_SG,i, which differs from Nernst–Planck at first order in the
+// solute fraction (test2/stefan.test.js holds it: the ratio is 1 + (c_L + c_R)/2c_S exactly for a
+// neutral solute against a uniform solvent). x_i = c̃_i/c̄_T with c̄_T the two ends' mean total, which
+// makes binary diffusion through a stagnant gas (Stefan's tube at its steady state, where the
+// stagnant gas's flux is 0 and v = v̄_A·N_A) exact on any grid where c_T is uniform: there u_B = 0
+// and the volume frame's flux is the solvent frame's. Elsewhere the coupled fluxes aren't
+// exponentially fitted: c̃'s fitting is each species' own, and the coupling between species is
+// second order in the grid (a ternary gas through a stagnant third, the concentrated electrolyte's
+// polarization, equimolar counter-diffusion between two reservoirs, a sealed tube's relaxation).
 //
-// The solvent's closure (definition.js maxwellStefanOf, features.js). In the solvent's frame the
-// solvent stands still on the grid: its flux is 0 everywhere, so no balance finds its concentration.
-// A closure gives it instead, at every node and every time: a fixed volume Σ v̄_k c_k = 1 (partial
-// molar volumes; a fixed total c_T, an ideal gas at uniform T and p, is every v̄ = 1/c_T). The solvent
-// a node then needs or sheds is supplied from outside the box (a driven channel: the flow the
-// stationary frame leaves out), so it is not conserved. At a steady state where nothing else makes
-// or takes it the supply is 0 and the solvent is stagnant, as it is in Stefan's tube or a sealed
-// cell: there the closure is exact. In a transient the real solvent moves (v₀ ≠ 0 where the volume
-// shifts: Newman's binary equation in the solvent's frame, from memory); here it doesn't, and the
-// supply is what that costs, readable per node. With every solute's v̄ 0 the solvent stays at 1/v̄_S,
-// the dilute picture's fixed solvent (the solutes take no room).
+// The closure (definition.js maxwellStefanOf, features.js): Σ v̄_k c_k = 1 at every node, a liquid's
+// partial molar volumes, or a gas's fixed total c_T (every v̄ = 1/c_T, an ideal gas at uniform T and
+// p). It is a row per box, the volume-averaged velocity's (each segment's v an unknown, its box's),
+// and where no end of a region holds every species, one more: the region's compression ε (Σ v̄c =
+// 1 + ε, its last box's row; for a gas 1 + ε = p/p₀). Its derivation and what each case means is
+// features.js's, at the closure.
 //
-// The law (constitutive.js's form): maxwellStefan, one channel per species of the group (the
-// solvent's left out in its own frame, where its flux is 0), its rate species `own`'s N (mol/(m²·s)).
-// inputs: for every species k of the mixture, in its order, (ζ_L,k, ζ_R,k, e_k = η_R − η_L, d_k), sg's
-// four; p = [1/h, m, own, frame (0 solvent, 1 mass), solvent, w_0…, c_ref_0…, Đ (m×m, row-major,
-// diagonal unused)]. Its affinity is its own e (the channel's `affinity`, input 4·own + 2, sign −1).
-// value() runs the dual evaluation on unit seeds, its slopes the duals' (the probes' difference
-// check is the independent one); allocation is per (m, width), once.
+// The laws (constitutive.js's form). maxwellStefan: one channel per species of the group, its rate
+// species `own`'s diffusive J (mol/(m²·s)). inputs: for every species k of the mixture, in its order,
+// (ζ_L,k, ζ_R,k, e_k = η_R − η_L, d_k), sg's four; p = [1/h, m, own, frame (0 solvent, 1 weighted:
+// the volume's or the mass's), solvent, w_0…, c_ref_0…, Đ (m×m, row-major, diagonal unused)]. Its
+// affinity is its own e (the channel's `affinity`, input 4·own + 2, sign −1). volumeFlux: inputs the
+// group's 4m and then v (m/s); p the group's (w the v̄); its rate own's carried flux, its affinity the
+// same input. value() runs the dual evaluation on unit seeds, its slopes the duals' (the probes'
+// difference check is the independent one); allocation is per (m, width), once.
 import * as dual from './dual.js';
 
 const work = new Map();
@@ -62,26 +81,32 @@ function scratch(m, width) {
     work.set(key, {
       c: Array.from({ length: m }, reg), cL: reg(), cR: reg(), cT: reg(), inv: reg(), t1: reg(), t2: reg(), t3: reg(),
       M: Array.from({ length: m * m }, reg), f: Array.from({ length: m }, reg), u: Array.from({ length: m }, reg), a: Array.from({ length: m }, reg),
-      seeds: Array.from({ length: 4 * m }, reg), out: reg(),
+      seeds: Array.from({ length: 4 * m + 1 }, reg), out: reg(),
     });
   }
   return work.get(key);
 }
 
-// the mixture's velocities u (all m) at the inputs X (dual registers), into W.u; returns W
-function velocities(p, X, W) {
-  const m = p[1], frame = p[3], solvent = p[4], w0 = 5, ref0 = 5 + m, D0 = 5 + 2 * m;
-  const { c, cL, cR, cT, inv, t1, t2, t3, M, f, u, a } = W;
+// each species' segment mean c̃_k (sg's: from the end the flux comes from, each factor one term) at
+// the inputs X, into W.c, and the two ends' total Σ(c_L + c_R) into W.cT; ref0: where p's c_ref start
+function means(p, m, ref0, X, W) {
+  const { c, cL, cR, cT, t1, t2, t3 } = W;
   cT.fill(0);
   for (let k = 0; k < m; k++) {
     const zL = X[4 * k], zR = X[4 * k + 1], e = X[4 * k + 2], d = X[4 * k + 3], ref = p[ref0 + k];
     dual.exp(cL, zL); dual.scale(cL, cL, ref);
     dual.exp(cR, zR); dual.scale(cR, cR, ref);
     dual.add(cT, cT, cL); dual.add(cT, cT, cR);
-    // c̃ from the end the flux comes from (sg's choice: each factor one term)
     if (e[0] <= 0) { dual.bernoulli(t1, d); dual.phi(t2, e); dual.multiply(c[k], cL, t1); dual.multiply(c[k], c[k], t2); }
     else { dual.scale(t3, d, -1); dual.bernoulli(t1, t3); dual.scale(t3, e, -1); dual.phi(t2, t3); dual.multiply(c[k], cR, t1); dual.multiply(c[k], c[k], t2); }
   }
+}
+
+// the mixture's velocities u (all m) at the inputs X (dual registers), into W.u; returns W
+function velocities(p, X, W) {
+  const m = p[1], frame = p[3], solvent = p[4], w0 = 5, ref0 = 5 + m, D0 = 5 + 2 * m;
+  const { c, cT, inv, t1, t2, t3, M, f, u, a } = W;
+  means(p, m, ref0, X, W);
   dual.scale(cT, cT, 0.5);
   dual.reciprocal(inv, cT); // 1/c̄_T
   // M (row-major), each entry over c̄_T
@@ -161,6 +186,43 @@ export const maxwellStefan = Object.freeze({
     const W = scratch(p[1], out.length);
     velocities(p, X, W);
     return dual.multiply(out, W.c[p[2]], W.u[p[2]]);
+  },
+});
+
+// What the lab's motion carries of species own on a segment, given the volume-averaged velocity v: the
+// reference velocity of the group's frame, u_ref = (v − Σ_k v̄_k J_k)/(Σ_k v̄_k c̃_k), times c̃_own, so
+// that Σ v̄_i (J_i + c̃_i·u_ref) = v exactly (J from the same evaluation as the group's channels: the
+// matrix's frame, where its own flux is 0, or the volume frame, where Σ v̄ J = 0). inputs: the group's
+// 4m, then v; p: the group's (its own the carried species; the w the partial molar volumes v̄).
+function carried(p, X, out, W) {
+  const m = p[1], own = p[2], w0 = 5, { c, u, t1, t2, t3 } = W;
+  // (in the volume frame Σ v̄ J is 0 by construction: summed, it would be its terms' rounding, which
+  // a reference shift moves; only the matrix's frame needs the solve)
+  if (p[3] === 0) velocities(p, X, W); else means(p, m, 5 + m, X, W);
+  t1.fill(0); t2.fill(0);
+  for (let k = 0; k < m; k++) {
+    const vk = p[w0 + k];
+    if (vk === 0) continue;
+    dual.scale(t3, c[k], vk); dual.add(t2, t2, t3); // Σ v̄ c̃
+    if (p[3] === 0) { dual.multiply(t3, t3, u[k]); dual.add(t1, t1, t3); } // Σ v̄ J
+  }
+  dual.subtract(t1, X[4 * m], t1);
+  dual.reciprocal(t2, t2);
+  dual.multiply(t1, t1, t2); // u_ref
+  return dual.multiply(out, c[own], t1);
+}
+
+export const volumeFlux = Object.freeze({
+  name: 'volume-flux', arity: -1, scratch: 0,
+  value(p, x, slope) {
+    const n = x.length, W = scratch(p[1], n + 1);
+    for (let k = 0; k < n; k++) dual.seed(W.seeds[k], x[k], k);
+    carried(p, W.seeds, W.out, W);
+    for (let k = 0; k < n; k++) slope[k] = W.out[k + 1];
+    return W.out[0];
+  },
+  dual(p, X, out) {
+    return carried(p, X, out, scratch(p[1], out.length));
   },
 });
 
