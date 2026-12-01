@@ -35,7 +35,8 @@
 // into the right terminal positive). Warnings carry a code to filter on: 'grid.debye' (a layer the grid
 // doesn't resolve past its kind's measured 1% error), 'cold.sealed', 'statistics.debye-huckel',
 // 'statistics.degenerate', 'solve.unbounded', 'advance.change-floor', 'branch.unlocated',
-// 'branch.mismatch', 'impedance.neutral-bulk', 'carry.restart' (docs/internals.md, "Messages,
+// 'branch.mismatch', 'impedance.neutral-bulk', 'carry.restart', 'carry.charge' (a held voltage's stored
+// charge moved by a carry, its before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
 // warnings"); none where nothing is past its threshold.
 // Controls: { V: { terminal: volts }, I: { terminal: A/m² into the device }, R: { terminal: Ω·m² } };
 // in advance a V or I may be a waveform, { t, values, repeat? } (the kit's pulse, square, triangle,
