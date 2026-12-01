@@ -963,7 +963,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     sampleDrive(a, t, 'right'); sampleDrive(b, t + d, 'right');
     return driveRate(a, b, (t + d) - t);
   };
-  if (refreshReading(old)) {
+  // (before a jump at t0 only where something is carried in: the reading after the jump refreshes anyway)
+  if ((!switched || (!carryLost && largest(E) > 0)) && refreshReading(old)) {
     sc.read(old, readLast, rateAfter(time));
     const into = errorsAt(old, new Float64Array(nT), null);
     for (let t = 0; t < nT; t++) if (Number.isFinite(into[t])) carriedIn = Math.max(carriedIn, Math.abs(into[t]) / scaleOf(readLast[t], t));
