@@ -897,7 +897,11 @@ happens. Each shift-invert solve is refined componentwise to 1e-11; one that sta
 once more against a per-row floor at its solution's scale, rtol·(|J| + |s|·|M|)·|x|∞ (a local law's
 row its own coefficients), since a row whose exact solution is 0 (a contact box's neutrality beside a
 blocked immobile species) can't pass on the dust elimination leaves in it: the cable fixture on 21
-nodes returned no modes at all for it (test2/cable.test.js). `window.leadingCovered` requires the prefixes to span the real interval from DC
+nodes returned no modes at all for it (test2/cable.test.js). Inverse iteration's solves, which verify
+each candidate, take the same fallback (the left solve by columns): without it the 4 cm cable on 51
+nodes dropped its slowest mode, −7.0265e-6 s⁻¹ located to 1e-19, on A⁻'s rows, and refused its list as
+an unsplit cluster, and the thyristor at a held current with a = 0.9999999 lost its leading mode on a
+solve that ended at backward 1.03e-11 against 1e-11. `window.leadingCovered` requires the prefixes to span the real interval from DC
 through the returned rates with no detected gap. A bounded search can still miss modes,
 even inside the disks. For a DC-only search across separated rate scales, omit `shifts`
 to recover the default multiscale search.

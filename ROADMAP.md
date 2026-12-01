@@ -743,7 +743,9 @@ one when this list is worth it.
   next to the island (largestW: eta@135:0, eta@131:0, …), which raises the measure to 30–67 digits at
   h = 6–18 and helps nothing. At 1e-3 the probe ends its budget at 3e-6; at 1e-2 it converges
   (6e-10), and at a = 0.9999999 that trial's inverse-iteration solve ended at 1.03e-11 against the
-  1e-11 it needs, so the mode was dropped as an unsplit cluster. Probing in report mode instead
+  1e-11 it needs, so the mode was dropped as an unsplit cluster (found again since inverse
+  iteration's solves take the search's floor at the solution's scale, loose-ends-2's item 5; at
+  a = 0.3 it is still dropped, every trial's factor refused). Probing in report mode instead
   doesn't rescue it: inverse iteration's own test (`enough`) refuses a stalled solve too. So the
   remedy is in stability's acceptance, not the factor: accept a near-pole solve whose rows pass and
   whose forward estimate fails only along the candidate's own direction (the residual after

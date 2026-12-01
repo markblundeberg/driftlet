@@ -95,6 +95,27 @@ test('the scaled twin through every driver (consistency.js checkScaledTwin): the
   }
 });
 
+// The thyristor held at 1 A/m² with a uniform cross-section a = 0.9999999 lost its leading mode
+// (−23722.82 s⁻¹): the one trial that factored ended its inverse-iteration solve at backward 1.03e-11
+// against 1e-11, and the list was refused as an unsplit cluster; the verification's solves now take a
+// floor at the solution's scale. Its list against planar's (a = 0.3 still refuses: ROADMAP, the near-pole
+// factor's acceptance)
+test('the thyristor at a held current with a = 0.9999999 keeps its leading modes', async () => {
+  const { thyristor } = await import('./recombination-fixtures.js');
+  const { stability } = await import('../src2/stability.js');
+  const list = (a) => {
+    const d = thyristor({ drive: { I: a } }), L = d.regions.reduce((t, r) => t + r.length, 0);
+    d.geometry = { area: { x: [0, L], values: [a, a] } };
+    const m = compile(d), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const st = stability(m, s.state, { modes: 3 });
+    assert.ok(st.ok, `a ${a}: ${st.reason}`);
+    return st.modes.map((q) => q.lambda.re);
+  };
+  const planar = list(1), scaled = list(0.9999999);
+  planar.forEach((r, k) => assert.ok(Math.abs(scaled[k] / r - 1) < 1e-9, `mode ${k}: ${scaled[k]} against planar ${r}`));
+});
+
 test('islandsOf reads a channel\'s conductance in its rows\' units, times its scale: a sealed stretch through a 1e-10 constriction is two islands', () => {
   // (a uniform scale can't show it: every channel moves together. A neutral X sealed in a profile whose
   // cross-section drops to 1e-10 m² over its middle tenth, uniform otherwise: per area every segment's
