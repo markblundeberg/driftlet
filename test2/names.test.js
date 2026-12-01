@@ -31,7 +31,7 @@ const lit = { T: 300, species: si.species, materials: si.materials,
   contacts: { left: hold, right: { ...hold, R: 1e-4 } }, grid: { hmin: 2e-8, hmax: 1e-7 } };
 // a gas tube under Maxwell–Stefan, beside a stirred water column
 const tube = { T: 298.15, species: [{ name: 'A', z: 0, cRef: 1 }, { name: 'B', z: 0, cRef: 1 }],
-  materials: { gas: { epsr: 0, species: { A: { mu0: 0 }, B: { mu0: 0 } }, maxwellStefan: { frame: 'solvent', solvent: 'B', closure: { volumes: { A: 0, B: 1 / 40 } }, D: { 'A|B': 1e-5 } } } },
+  materials: { gas: { epsr: 0, species: { A: { mu0: 0 }, B: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { A: 0, B: 1 / 40 } }, D: { 'A|B': 1e-5 } } } },
   regions: [{ name: 'tube', material: 'gas', length: 1e-2, c0: { A: 0.1 } }],
   contacts: { left: { species: { A: { type: 'equilibrium', mu: 0 } } }, right: { species: { A: { type: 'equilibrium', mu: -1000 } } } }, grid: { hmin: 1e-3, hmax: 2e-3 } };
 const stirred = { T: 298.15, species: [{ name: 'X', z: 0, cRef: 1000 }], materials: { w: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } },

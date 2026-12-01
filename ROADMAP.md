@@ -898,17 +898,19 @@ one when this list is worth it.
   a seeded neutral store at its seed); biased devices 'undecided' (the dissipation certificate,
   above).
 - **src2 Maxwell–Stefan: what's built and what isn't.** Built: a concentrated mixture's coupled
-  transport in the solvent's frame under ideal statistics, and a binary electrolyte's t⁰₊, κ and
-  thermodynamic factor as readouts (test2/stefan.test.js). Not yet: a device in the mass frame (its law
-  is built; each box's mass is then conserved, a per-node combination with non-integer weights that
-  facts.js's integer conserved combinations can't find, so steady's Jacobian is singular: those
-  combinations, or a frame-aware record, would let it in); Maxwell–Stefan under a statistics model
-  (its K in place of C in the friction, the thermodynamic factor in the drive), with a flow, eddy
-  mixing or a grade; a moving solvent (its own balance and velocity v₀, where a transient shifts the
-volume: today the solvent stands still and a closure, a fixed total or partial molar volumes,
-sets its concentration at every node, supplied from outside the box as it needs: exact at a steady
-state where it is stagnant, the supply standing in for v₀ in a transient). A held current
-  past the limiting current is refused as "the drive ramp stalled … overflows", not by name.
+  transport under ideal statistics with every species moving, the volume-averaged velocity solved per
+  segment from the closure (a gas's fixed total or a liquid's partial molar volumes) and the region's
+  ends, a sealed region's compression (a gas's pressure), and a binary electrolyte's t⁰₊, κ and
+  thermodynamic factor as readouts (test2/stefan.test.js, stefan-frame.test.js). Not yet: a device in
+  the mass frame (its law is built; each box's mass is then conserved, a per-node combination with
+  non-integer weights that facts.js's integer conserved combinations can't find); viscous drag (v
+  between two open ends is 0, a volume source there refused); a moving boundary (a liquid region with
+  no open end whose volume would change: warned, and a port or reaction making volume there refused);
+  a pressure in the levels (μ_i + v̄_i·p: a liquid's osmotic pressure, Đ ∝ 1/p for a gas); a face
+  passing every species of a mixture (two closures on one composition); Maxwell–Stefan under a
+  statistics model (its K in place of C in the friction, the thermodynamic factor in the drive), with
+  a flow, eddy mixing or a grade. A held current past the limiting current is refused as "the drive
+  ramp stalled … overflows", not by name.
 - **src2 faces: more of the inner plane.** Not built: an adsorbate's charge split over two planes
   (partial charge transfer), several adsorbates on one plane (a shared bare fraction), Frumkin's
   g ≤ −4 (a two-phase coverage), and an inner plane on a conductor's own side (a metal's

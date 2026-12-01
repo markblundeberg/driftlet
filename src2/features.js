@@ -12,7 +12,8 @@
 //       terminal's voltage, V̂, where it's driven by a current or through a resistance: its row the
 //       terminal's current, its record naming the terminal), 'state' (a gate's fraction: its row
 //       its own, a rate row with storage, conserving nothing and holding no charge), or an
-//       algebraic slot ('D', 'flux', 'rate': its row written by its one owner);
+//       algebraic slot ('D', 'flux', 'rate', 'velocity', 'compression': its row written by its one
+//       owner); global: true puts it in no block (the operator's border: a region's compression);
 //     gauge: its shift per unit of the electrical gauge (φ̂ + s, η_i + z_i·s): 1, z_i or 0. This
 //       is the one place z is declared: a store's charge and a terminal's are derived from it;
 //     chem: the species whose reference shift moves it by one unit (η_i), if any.
@@ -79,10 +80,12 @@
 //     levels across a face, a φ̂ jump by a dipole); the slot is a multiplier channel's, and the
 //     tie must be that channel's affinity (checked at compile).
 //
-//   closure = { slot, stores: [[storeId, w]], constant }: the slot's row is Σ w·amount + constant
-//     over one box's species stores (a Maxwell–Stefan mixture's stationary solvent: Σ v̄_k n_k = vol,
-//     over v̄_S); the slot is a driven species channel's rate with no law, the solvent's supply into
-//     the box (layout.js; its join 'rate', not a tie's).
+//   closure = { slot, stores: [[storeId, w]], constant, terms?: [[key, w]], free }: the slot's row is
+//     Σ w·amount + Σ w·u + constant over one box's species stores (a Maxwell–Stefan mixture's volume:
+//     Σ v̄_k n_k = vol·(1 + ε), over v̄_max; terms the region's compression ε where it has one); the
+//     slot is a velocity unknown of the record ('velocity': a segment's volume-averaged velocity,
+//     which the flow's channels read) or its compression ('compression', global: in no block);
+//     free, the store whose amount a start's closure sets (start.js, step-start.js).
 //
 //   face = { index, name, structure, planes, gaps, block, unknowns: [entry] }: a face's record
 //     says what the face is (its normalised cross-section, definition.js) and lists the face's
@@ -99,7 +102,7 @@
 import { FARADAY, EPS0 } from './constants.js';
 import { sg, sgFlow, mixing, linear, massAction, srh, srhStat, auger, ideal, constant, source, butlerVolmer, hhGate, gated } from './constitutive.js';
 import { crossSection } from './grid.js';
-import { maxwellStefan } from './stefan.js';
+import { maxwellStefan, volumeFlux } from './stefan.js';
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 import { coverageStore, adsorptionRate, sited } from './adsorption.js';
 import { hopRate } from './host.js';
@@ -118,7 +121,8 @@ export const key = {
   plane: (f, side) => `plane@${f}:${side}`,
   inner: (f, side) => `inner@${f}:${side}`,
   adsorbate: (f, side) => `ads@${f}:${side}`,
-  supply: (g, i) => `supply@${g}:${i}`,
+  velocity: (s) => `vel@${s}`,
+  compression: (r) => `compress@${r}`,
 };
 
 const affine = (terms, constant = 0, drive = [], refs = []) => ({ terms, constant, drive, refs });
@@ -148,14 +152,19 @@ function material(spec, r) {
     }
     return { id: `region:${r}`, unknowns, channels: [], stores, holds: [], ties: [] };
   }
-  const base = mat, channels = [], closures = [];
+  const base = mat, channels = [], closures = [], plan0 = base.ms && mixturePlan(spec, r);
   for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
     const block = `n${g}`, vol = grid.vol[g], mat = gradedAt(base, reg, grid.x[g]); // (a graded region's μ° and c_ref at the node)
     // (a φ-free material, strictly neutral with only neutral species, has no φ̂: its stores book no charge)
     if (!mat.phiFree) unknowns.push({ key: key.phi(g), block, kind: 'phi', node: g, gauge: 1 });
     species.forEach((sp, i) => {
       if (!mat.present[i]) return;
-      unknowns.push({ key: key.eta(g, i), block, kind: 'level', species: i, node: g, gauge: sp.z, chem: i });
+      // (the free species at the box whose closure is the region's compression's row, a border row: its
+      // level beside it in the border. At an equilibrium a matrix's level enters nothing but its
+      // closure, its balance rows' slopes on it rounding, and the interior pivoted on that: the
+      // electrolyte's impedance at ω = 0 came back 'singular Schur complement')
+      const beside = !!mat.ms && plan0?.compression && g === grid.regionEnd[r] && i === plan0.free(g);
+      unknowns.push({ key: key.eta(g, i), block, kind: 'level', species: i, node: g, gauge: sp.z, chem: i, ...(beside && { global: true }) });
       // a species under a statistics model (statistics.js): its amount vol·c_a(ζ of the model's
       // species), its inputs the model's ζ rotated to start at its own (layout's Maxwell check reads
       // the first), the model's stores one group for the probe
@@ -171,35 +180,77 @@ function material(spec, r) {
       }
       stores.push({
         id: key.amount(g, i), of: 'species', row: key.eta(g, i), ...(!mat.phiFree && { gauss: key.phi(g) }),
-        box: g, measure: vol, law: ideal, params: [vol * mat.cRef[i]], seed: vol * (i === mat.ms?.solvent && mat.ms.closure ? closed(mat.ms, reg, grid.x[g]) : c0At(reg, i, grid.x[g])),
+        box: g, measure: vol, law: ideal, params: [vol * mat.cRef[i]], seed: vol * c0At(reg, i, grid.x[g]),
         inputs: [zetaAt(spec, g, i, mat)],
       });
     });
-    // a Maxwell–Stefan mixture's stationary solvent (definition.js maxwellStefanOf): its amount is
-    // its closure's, Σ v̄_k n_k = vol, written in the solvent's amount (over v̄_S) as the row of
-    // its supply, a driven channel from outside the box: what the stationary frame leaves out (the
-    // flow that keeps the total at uniform p, or the volume), never conserved, 0 at a steady state
-    // where nothing else makes or takes the solvent
-    if (mat.ms?.closure) {
-      const { list, solvent: S, closure: { volumes } } = mat.ms, vS = volumes[list.indexOf(S)], slot = key.supply(g, S);
-      unknowns.push({ key: slot, block, kind: 'flux', species: S, node: g, gauge: 0 });
-      channels.push({ id: `supply@${g}:${S}`, carries: 'species', secondLaw: 'driven', work: { by: 'flow', name: `the closure of '${mat.name}': its solvent '${species[S].name}' kept at Σ v̄c = 1` }, nu: [[key.eta(g, S), 1]], support: [], slot });
-      closures.push({ slot, stores: list.flatMap((k, q) => (volumes[q] !== 0 ? [[key.amount(g, k), volumes[q] / vS]] : [])), constant: -vol / vS });
+    // a Maxwell–Stefan mixture's closure (definition.js maxwellStefanOf), Σ v̄_k n_k = vol·(1 + ε), a row
+    // per box but a reservoir's (mixturePlan, below), in the amount of the species taking the most
+    // room (over v̄_max); the row of the volume-averaged velocity on one of the box's segments, or of
+    // the region's compression ε
+    const plan = mat.ms && mixturePlan(spec, r);
+    if (plan?.closes(g)) {
+      const { list, closure: { volumes, scale: vn } } = mat.ms, slot = plan.slot(g);
+      if (slot.startsWith('vel@')) unknowns.push({ key: slot, block, kind: 'velocity', node: g, gauge: 0 });
+      closures.push({
+        slot, stores: list.flatMap((k, q) => (volumes[q] !== 0 ? [[key.amount(g, k), volumes[q] / vn]] : [])), constant: -vol / vn,
+        ...(plan.compression && { terms: [[plan.compression, -vol / vn]] }), free: key.amount(g, plan.free(g)),
+      });
     }
     const fixed = reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[g]) : reg.fixedCharge;
     if (fixed !== 0) {
       stores.push({ id: `fixed@${g}`, of: 'charge', gauss: key.phi(g), box: g, measure: vol, law: constant, params: [vol * fixed / FARADAY], inputs: [] });
     }
   }
+  const plan = base.ms && mixturePlan(spec, r);
+  if (plan?.compression) unknowns.push({ key: plan.compression, block: null, kind: 'compression', gauge: 0, global: true });
   return { id: `region:${r}`, unknowns, channels, stores, holds: [], ties: [], ...(closures.length && { closures }) };
 }
 
-// a closed solvent's concentration at x from the other species' c0 (NaN where one has none)
-function closed(ms, reg, x) {
-  const { list, solvent, closure: { volumes } } = ms;
-  let rest = 1;
-  list.forEach((k, q) => { if (k !== solvent) rest -= volumes[q] * c0At(reg, k, x); });
-  return rest / volumes[list.indexOf(solvent)];
+// A Maxwell–Stefan region's closures and velocities (stefan.js). Each segment s (nodes s, s + 1) carries
+// the volume-averaged velocity vel@s, and each box but a reservoir's (an end whose contact holds every
+// species, definition.js mixtureEnds: 'open') keeps its closure: summed with v̄ over its balances,
+// the closure makes v step across the box by the volume its sources make, one first-order equation
+// per box, the closure the velocity's row. Counting, a region has one row too many, square, or one
+// too few as no, one or two of its ends are open:
+//   - one open end (Stefan's tube, its top a reservoir): each closure takes the segment on the open
+//     side's other way (toward the closed end), so v is set at the closed end;
+//   - two open ends: the first segment carries none (v = 0 there: equal pressures at the two
+//     reservoirs, no viscous drag modelled), so v = 0 throughout (a volume source there is refused);
+//   - none (a sealed cell, a plating cell, a membrane-bounded tube): the last box's closure is the
+//     region's compression's, ε in Σ v̄c = 1 + ε at every box of the region (one global unknown):
+//     every species stays conserved, and ε stays 0 wherever the ends' volume fluxes agree; for a gas
+//     1 + ε is the pressure ratio p/p₀.
+// free(g): the species a start's closure sets at box g (start.js tier 6, step-start's projection):
+// the matrix, unheld there, or the unheld neutral species taking the most room by its c0, v̄·c0
+// (a charged one only where no neutral one is free).
+const plans = new WeakMap();
+export function mixturePlan(spec, r) {
+  const reg = spec.regions[r];
+  if (!plans.has(reg)) plans.set(reg, buildPlan(spec, r));
+  return plans.get(reg);
+}
+function buildPlan(spec, r) {
+  const { grid, regions, materials, contacts, ports } = spec, reg = regions[r], ms = materials[reg.material].ms;
+  const g0 = grid.regionStart[r], g1 = grid.regionEnd[r], openL = reg.mixtureEnds?.left === 'open', openR = reg.mixtureEnds?.right === 'open';
+  const closes = (g) => g >= (openL ? g0 + 1 : g0) && g <= (openR ? g1 - 1 : g1);
+  const compression = !openL && !openR ? key.compression(r) : null;
+  const slot = (g) => (openL && !openR ? key.velocity(g - 1) : g < g1 ? key.velocity(g) : compression);
+  // (the segment s's velocity, or null where it carries none)
+  const velocity = (s) => (openL && openR && s === g0 ? null : key.velocity(s));
+  const held = (g, i) => (g === 0 && contacts.left.links[i].type !== 'blocked') || (g === grid.nNodes - 1 && contacts.right.links[i].type !== 'blocked') || ports.some((p) => p.region === r && p.links[i]?.held?.includes(g));
+  // (neutral first, the matrix before any: a charged one's amount is its box's neutrality's too)
+  const free = (g) => {
+    if (ms.matrix >= 0 && !held(g, ms.matrix)) return ms.matrix;
+    let best = -1, size = -Infinity;
+    ms.list.forEach((k, q) => {
+      if (!(ms.w[q] > 0) || held(g, k)) return;
+      const c = c0At(reg, k, grid.x[g]), v = (spec.species[k].z === 0 ? 1e300 : 0) + ms.w[q] * (Number.isFinite(c) ? c : 0);
+      if (v > size) { best = k; size = v; }
+    });
+    return best;
+  };
+  return { closes, slot, velocity, compression, free };
 }
 
 // a statistics model's block at a node of a graded region: a Fermi–Dirac species' c_ref there
@@ -312,18 +363,27 @@ function segments(spec, r) {
     // a Maxwell–Stefan mixture (stefan.js): one coupled group over every species, in place of each
     // one's own flux; the solvent in its own frame has none
     if (mat.ms) {
-      const { list, frame, solvent, D: Dm, w } = mat.ms, m = list.length;
+      // (its diffusion relative to the matrix, a liquid's solvent, where the mixture has one: the
+      // Gibbs–Duhem residual of its ideal levels into the matrix's equation, Newman's; else in the
+      // volume frame, Σ v̄_i J_i = 0)
+      const { list, D: Dm, w, matrix } = mat.ms, m = list.length, vel = mixturePlan(spec, r).velocity(g);
+      const params = (own) => [1 / h, m, own, matrix >= 0 ? 0 : 1, matrix >= 0 ? list.indexOf(matrix) : -1, ...w, ...list.map((k) => mL.cRef[k]), ...Dm];
       const inputs = list.flatMap((k) => {
         const e = [[key.eta(R, k), 1], [key.eta(L, k), -1]];
         return [activity(key.amount(L, k)), activity(key.amount(R, k)), affine(e), { terms: e, activities: [[key.amount(L, k), 1], [key.amount(R, k), -1]], constant: 0 }];
       });
       list.forEach((i, own) => {
-        if (i === solvent) return;
-        channels.push({
+        // its diffusion (the matrix's own is 0 in its frame)
+        if (i !== matrix) channels.push({
           id: `ms@${g}:${i}`, carries: 'species', secondLaw: 'dissipative', group: `ms@${g}`, nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
-          support: [[L, h / 2], [R, h / 2]], scale, law: maxwellStefan, affinity: { input: 4 * own + 2, sign: -1 },
-          params: [1 / h, m, own, frame === 'solvent' ? 0 : 1, frame === 'solvent' ? list.indexOf(solvent) : -1, ...w, ...list.map((k) => mL.cRef[k]), ...Dm],
-          inputs,
+          support: [[L, h / 2], [R, h / 2]], scale, law: maxwellStefan, affinity: { input: 4 * own + 2, sign: -1 }, params: params(own), inputs,
+        });
+        // what the lab's motion carries of it at the volume-averaged velocity (0 on a segment that
+        // carries none): driven, the flow's work, the discrete v·∇p
+        channels.push({
+          id: `adv@${g}:${i}`, carries: 'species', secondLaw: 'driven', work: { by: 'flow', name: `the volume flow in '${reg.name}'` }, nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
+          support: [[L, h / 2], [R, h / 2]], scale, law: volumeFlux, affinity: { input: 4 * own + 2, sign: -1 }, params: params(own),
+          inputs: [...inputs, affine(vel ? [[vel, 1]] : [])],
         });
       });
     }

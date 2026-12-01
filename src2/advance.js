@@ -1282,7 +1282,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   };
 }
 
-const ADVANCE_KEYS = new Set([...Object.keys(OPTIONS), 't0', 't1', 'step', 'initialStep', 'breakpoints', 'record']);
+const ADVANCE_KEYS = new Set([...Object.keys(OPTIONS), 't0', 't1', 'step', 'initialStep', 'breakpoints', 'record', 'chordFinish']);
 function advanceRun(model, state, drive = {}, options = {}) {
   const unknown = unknownOption('advance', options, ADVANCE_KEYS);
   if (unknown) return { ok: false, reason: unknown, diagnostics: {}, warnings: [] };

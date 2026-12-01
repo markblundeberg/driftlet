@@ -31,7 +31,7 @@
 // only) and eddy mixing (mixing, D_mix), under ideal statistics; and light (lightOf, below). A region's
 // c0 per species is a number, a table { x, values } or a function of x (each node's seed its value
 // there). A material may take Maxwell–Stefan transport (maxwellStefanOf, below; its species then
-// without D), in the solvent's frame, under ideal statistics.
+// without D), in the volume-averaged frame, under ideal statistics.
 //
 // Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
 import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
@@ -425,7 +425,7 @@ function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex)
   }
   const gates = gatesOf(idef.gates, `${path}.gates`);
   const moves = (mat, i) => mat.D[i] > 0;
-  const links = species.map((_, i) => (matL.present[i] && matR.present[i] && (moves(matL, i) || moves(matR, i)) && !closedSolvent(matL, i) && !closedSolvent(matR, i) ? 'equilibrium' : 'blocked'));
+  const links = species.map((_, i) => (matL.present[i] && matR.present[i] && (moves(matL, i) || moves(matR, i)) ? 'equilibrium' : 'blocked'));
   if (idef.species !== undefined) {
     need(isObject(idef.species), `${path}.species must map species names to links`);
     for (const [sname, raw] of Object.entries(idef.species)) {
@@ -435,7 +435,6 @@ function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex)
       need(['equilibrium', 'blocked', 'conductance', 'permeability'].includes(type), `${lpath}: a link is 'equilibrium', 'blocked', { type: 'conductance', G } or { type: 'permeability', P }`);
       if (type === 'blocked') { links[i] = 'blocked'; continue; }
       need(matL.present[i] && matR.present[i], `${lpath}: '${sname}' must be present on both sides`);
-      need(!closedSolvent(matL, i) && !closedSolvent(matR, i), `${lpath}: '${sname}' is a stationary solvent here, its concentration its closure's (maxwellStefan.closure): it crosses no face (block it)`);
       if (type === 'equilibrium') {
         need(typeof raw === 'string' || Object.keys(raw).length === 1, `${lpath}: an equilibrium link takes no parameters`);
         links[i] = 'equilibrium';
@@ -477,6 +476,7 @@ function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex)
     { name: 'right', charge: 0, ...(neutral[1] && { diffuse }) },
   ];
   const gaps = [{ dipole: 0, C: null }, ...(inner[0] ? [{ dipole: 0, C: inner[0].C }] : []), { dipole, C }, ...(inner[1] ? [{ dipole: 0, C: inner[1].C }] : []), { dipole: 0, C: null }];
+  mixtureLinks(path, [matL, matR], links, species);
   return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'capacitive', C, planes, gaps, dipole, links, gates, inner, diffuse: neutral.map((x) => (x ? diffuse : null)) };
 }
 
@@ -1191,21 +1191,24 @@ export function normalize(def) {
       need(typeof v === 'number' && Number.isFinite(v) && v > 0, `regions[${r}].c0.${species[i].name}: ${shown(v)} at x = ${grid.x[g]} m is no concentration (> 0, mol/m³)`);
     }
   }));
-  // a stationary solvent's c0 is its closure's: positive at every node where every solute's is given,
-  // and, given too, the closure's to 1e-9 (a frozen c_S is never silent)
+  // a Maxwell–Stefan mixture's c0 keeps its closure, Σ v̄_i c_i = 1, at every node: one species may be
+  // left out (the closure gives it, where it takes room), and with every one given the closure must
+  // hold to 1e-9 (a start off its volume is never silent)
   regions.forEach((reg, r) => {
     const ms = materials[reg.material].ms;
-    if (!ms?.closure) return;
-    const { list, solvent, closure: { volumes } } = ms, sname = species[solvent].name, vS = volumes[list.indexOf(solvent)];
+    if (!ms) return;
+    const { list, closure: { volumes } } = ms;
+    const missing = list.filter((k) => !reg.c0Profile[k] && !Number.isFinite(reg.c0[k]));
+    if (missing.length > 1) return; // (left to the holds and seeds: a sealed one's start refuses by name)
+    const k0 = missing[0], q0 = list.indexOf(k0);
+    if (k0 !== undefined && !(volumes[q0] > 0)) return; // (it takes no room: the closure can't give it)
+    const rest = (x) => { let v = 1, size = 1; list.forEach((k, q) => { if (k === k0) return; const c = c0At(reg, k, x); v -= volumes[q] * c; size += Math.abs(volumes[q] * c); }); return [v, size]; };
     for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
-      let rest = 1, size = 0, all = true;
-      list.forEach((k, q) => { if (k === solvent) return; const c = c0At(reg, k, grid.x[g]); all &&= Number.isFinite(c); rest -= volumes[q] * c; size += Math.abs(volumes[q] * c); });
-      const own = c0At(reg, solvent, grid.x[g]);
-      need(all || !Number.isFinite(own), `regions[${r}].c0.${sname}: '${sname}' is a stationary solvent, its concentration its closure's; give every solute's c0 (or none of the solvent's)`);
-      if (!all) continue;
-      need(rest > 0, `regions[${r}].c0: at x = ${grid.x[g]} m the solutes fill the closure's volume (Σ v̄_i c_i = ${(1 - rest).toPrecision(4)} ≥ 1 without the solvent '${sname}')`);
-      need(!Number.isFinite(own) || Math.abs(own * vS - rest) <= 1e-9 * (size + own * vS), `regions[${r}].c0.${sname}: ${own} at x = ${grid.x[g]} m, where its closure gives ${rest / vS} (maxwellStefan.closure: a stationary solvent's concentration is the closure's; leave its c0 out)`);
+      const [v, size] = rest(grid.x[g]);
+      if (k0 === undefined) need(Math.abs(v) <= 1e-9 * size, `regions[${r}].c0: Σ v̄_i c_i = ${(1 - v).toPrecision(10)} at x = ${grid.x[g]} m, where '${materials[reg.material].name}''s closure holds it at 1 (maxwellStefan.closure): leave one species' c0 out to have the closure give it`);
+      else need(v > 0, `regions[${r}].c0: at x = ${grid.x[g]} m the other species fill the closure's volume (Σ v̄_i c_i = ${(1 - v).toPrecision(4)} ≥ 1 without '${species[k0].name}', whose c0 the closure gives)`);
     }
+    if (k0 !== undefined) reg.c0Profile[k0] = { at: (x) => rest(x)[0] / volumes[q0], closure: true };
   });
   // (zero only at an end, as at a sphere's centre: nothing passes there)
   const inside = (x) => x > 0 && x < grid.length;
@@ -1261,7 +1264,7 @@ export function normalize(def) {
     }
     const { planes, gaps } = faceStack(idef, path, dipole);
     const moves = (mat, i) => mat.D[i] > 0;
-    const links = species.map((_, i) => (matL.present[i] && matR.present[i] && (moves(matL, i) || moves(matR, i)) && !closedSolvent(matL, i) && !closedSolvent(matR, i) ? 'equilibrium' : 'blocked'));
+    const links = species.map((_, i) => (matL.present[i] && matR.present[i] && (moves(matL, i) || moves(matR, i)) ? 'equilibrium' : 'blocked'));
     if (idef.species !== undefined) {
       need(isObject(idef.species), `${path}.species must map species names to links`);
       for (const [sname, raw] of Object.entries(idef.species)) {
@@ -1271,10 +1274,10 @@ export function normalize(def) {
         need(type === 'equilibrium' || type === 'blocked', `${lpath}: only 'equilibrium' and 'blocked' are in the 2.0 slice`);
         const i = speciesIndex.get(sname);
         if (type === 'equilibrium') need(matL.present[i] && matR.present[i], `${lpath}: '${sname}' must be present on both sides`);
-        need(type === 'blocked' || (!closedSolvent(matL, i) && !closedSolvent(matR, i)), `${lpath}: '${sname}' is a stationary solvent here, its concentration its closure's (maxwellStefan.closure): it crosses no face (block it)`);
         links[i] = type;
       }
     }
+    mixtureLinks(path, [matL, matR], links, species);
     // structure: what the face is built as (features.js), the one case the slice computes
     faces.push({ name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'pinned', planes, gaps, dipole: gaps.reduce((a, g) => a + g.dipole, 0), links });
   }
@@ -1317,7 +1320,6 @@ export function normalize(def) {
         fields(link, lpath, link.type === 'equilibrium' ? ['type', 'offset', 'mu'] : ['type']);
         if (link.type === 'blocked') continue;
         need(mat.present[i], `${lpath}: '${sname}' is absent from the end material '${mat.name}', so it can only be blocked`);
-        need(!closedSolvent(mat, i), `${lpath}: '${sname}' is '${mat.name}''s stationary solvent, its concentration its closure's (maxwellStefan.closure): a contact holds the solutes (at a fixed total, x_S = 1 − Σx_i follows), so block it`);
         if (species[i].z === 0) {
           need(link.offset === undefined, `${lpath}.offset: a neutral species is held at its μ, not by an offset`);
           links[i] = { type: 'equilibrium', mu: finite(link.mu, `${lpath}.mu (a neutral species is held at its μ̄, J/mol)`) };
@@ -1468,6 +1470,7 @@ export function normalize(def) {
   });
 
   const light = lightOf(def, species, speciesIndex, materials, materialIndex, grid, geometry);
+  mixtureEnds({ species, materials, regions, faces, contacts, ports, reactions, grid, RT });
   return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid, geometry, light };
 }
 
@@ -1545,41 +1548,92 @@ function lightOf(def, species, speciesIndex, materials, materialIndex, grid, geo
   });
 }
 
-// A material's Maxwell–Stefan transport (src2/stefan.js): { frame: 'solvent' | 'mass', solvent (its
-// frame's species), D: { 'A|B': Đ (m²/s) } for every pair of the material's species (either order),
-// M: { species: kg/mol } (the mass frame's molar masses, every species) }. Every species present takes
-// part. Each one's D (in place of its own, refused beside this) is its Đ with the solvent, or, in the
-// mass frame, with the species it moves against least, for what reads a species' mobility: the
-// solvent in its own frame doesn't move (D 0).
-//
-// closure (required in the solvent's frame): what the solvent's concentration is, since a stationary
-// solvent has no balance to find it by. Either { total: c_T } (mol/m³), a fixed total concentration,
-// c_S = c_T − Σ c_i (an ideal gas at uniform T and p: Stefan's tube), or { volumes: { species: v̄ } }
-// (m³/mol, every species of the mixture, the solvent's > 0), a fixed volume, Σ v̄_i c_i = 1 (a liquid;
-// a solute of v̄ 0 takes no room, so with every solute at 0 the solvent stays at 1/v̄_S). Each node's
-// solvent is then supplied from outside as the closure needs (features.js: a driven channel, the
-// flow the stationary frame leaves out), never conserved; a level held for the solvent is refused.
-const closedSolvent = (mat, i) => !!mat.ms?.closure && mat.ms.solvent === i;
+// A material's Maxwell–Stefan transport (src2/stefan.js): { closure, D: { 'A|B': Đ (m²/s) } for every
+// pair of the material's species (either order), frame: 'volume' (the default and the only one) }.
+// Every species present takes part, and every one moves: its flux is its velocity in the lab, its
+// diffusion in the volume-averaged frame plus what the volume-averaged velocity carries, that
+// velocity solved from the closure and the region's ends (features.js). closure: { total: c_T }
+// (mol/m³), a fixed total concentration (an ideal gas at uniform T and p: every v̄ = 1/c_T), or
+// { volumes: { species: v̄ } } (m³/mol, every species of the mixture, one at least > 0), a fixed
+// volume Σ v̄_i c_i = 1 (a liquid; a species of v̄ 0 takes no room). Each species' D (in place of its
+// own, refused beside this) is its Đ with the mixture's matrix (its one neutral species that takes
+// the most room, where there is one: a liquid's solvent), else with the species it moves against
+// least, for what reads a mobility (a drawn face's dilute limit, draw.js). The solvent's frame
+// (frame: 'solvent', solvent: name), in which a named species stood still, is refused by name: in a
+// transient it relaxed a closed cell at the true rate over the solvent's volume fraction.
+// A face between two materials passes some species of a Maxwell–Stefan mixture on either side, never
+// all: with every one linked by an ideal link the two sides' closures would both set one composition
+// (a two-phase equilibrium, with the pressure jump between the phases, not modelled).
+function mixtureLinks(path, mats, links, species) {
+  for (const mat of mats) {
+    if (!mat.ms) continue;
+    const linked = mat.ms.list.filter((i) => links[i] !== 'blocked');
+    need(linked.length < mat.ms.list.length, `${path}: it passes every species of '${mat.name}' (${mat.ms.list.map((i) => species[i].name).join(', ')}), a Maxwell–Stefan mixture under a closure: both sides would set one composition (a two-phase equilibrium, its pressure jump not modelled). Block one of them there (species: { ${species[mat.ms.list.at(-1)].name}: 'blocked' })`);
+  }
+}
+
+// Each Maxwell–Stefan region's ends (features.js reads them): 'open' where its contact holds every
+// species of the mixture (a reservoir, whose levels must keep the closure: checked here where they
+// are all neutral, so set at compile), else 'closed'. A port holding every species at a node is
+// refused (it would split the region in two), and so is a source that makes or takes volume
+// (Σ ν·v̄ ≠ 0: a reaction, a port's link) in a region open at both ends, where how its volume divides
+// between the ends is set by viscous drag, which isn't modelled.
+function mixtureEnds({ species, materials, regions, faces, contacts, ports, reactions, grid, RT }) {
+  regions.forEach((reg, r) => {
+    const mat = materials[reg.material], ms = mat.ms;
+    if (!ms) return;
+    const ends = {};
+    for (const [side, edge] of [['left', 0], ['right', regions.length - 1]]) {
+      const c = contacts[side];
+      const open = r === edge && ms.list.every((i) => c.links[i].type === 'equilibrium');
+      ends[side] = open ? 'open' : 'closed';
+      if (!open || !ms.list.every((i) => species[i].z === 0)) continue;
+      let v = 0, size = 0;
+      const cs = ms.list.map((i, q) => { const ci = mat.cRef[i] * Math.exp((c.links[i].mu - mat.mu0[i]) / RT); v += ms.w[q] * ci; size += Math.abs(ms.w[q] * ci); return `${species[i].name} ${ci.toPrecision(6)}`; });
+      need(Math.abs(v - 1) <= 1e-9 * size, `contacts.${side}: it holds every species of '${mat.name}' (an open end, a reservoir), so its levels must keep the closure, Σ v̄_i c_i = 1 (maxwellStefan.closure), but give ${v.toPrecision(10)} (${cs.join(', ')} mol/m³)`);
+    }
+    reg.mixtureEnds = ends;
+    // (faces: an end at a face is closed, mixtureLinks having kept one species blocked)
+    for (const [k, p] of ports.entries()) {
+      if (p.region !== r) continue;
+      const held = ms.list.map((i) => new Set(p.links[i]?.held ?? []));
+      for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) need(!held.every((h) => h.has(g)), `ports[${k}]: it holds every species of '${mat.name}' at x = ${grid.x[g]} m, a Maxwell–Stefan mixture under a closure: planned (the node would be a reservoir inside the region, splitting its volume-averaged velocity in two); leave one species unheld`);
+    }
+    const volume = (pairs) => { let a = 0, size = 0; for (const [i, nu] of pairs) { const q = ms.list.indexOf(i); if (q < 0) continue; a += nu * ms.w[q]; size += Math.abs(nu * ms.w[q]); } return Math.abs(a) > 1e-12 * size ? a : 0; };
+    // a liquid with no open end can't change its volume (a gas's pressure can: its compression)
+    if (ends.left === 'closed' && ends.right === 'closed' && ms.closure.total === null) {
+      const why = `a liquid's volume (its closure, Σ v̄_i c_i = 1) in a region with no open end, where it can't change (its boundary would move, or an osmotic pressure rise, neither modelled): give '${reg.name}' an open end (a contact holding every species of '${mat.name}')`;
+      reactions.forEach((rx) => need(!rx.runs[reg.material] || volume(rx.nu.map((t) => [t.i, t.nu])) === 0, `${rx.path}: it makes or takes volume in '${reg.name}' (Σ ν·v̄ = ${volume(rx.nu.map((t) => [t.i, t.nu])).toPrecision(4)} m³/mol), ${why}`));
+      for (const [k, p] of ports.entries()) {
+        if (p.region !== r) continue;
+        const passes = ms.list.filter((i, q) => p.links[i] && species[i].z === 0 && ms.w[q] !== 0);
+        need(!passes.length, `ports[${k}]: it passes ${passes.map((i) => `'${species[i].name}'`).join(', ')}, neutral and taking room: ${why}`);
+      }
+    }
+    if (ends.left !== 'open' || ends.right !== 'open') return;
+    reactions.forEach((rx) => need(!rx.runs[reg.material] || volume(rx.nu.map((t) => [t.i, t.nu])) === 0, `${rx.path}: it makes or takes volume in '${reg.name}' (Σ ν·v̄ = ${volume(rx.nu.map((t) => [t.i, t.nu])).toPrecision(4)} m³/mol), which is open at both ends (each contact holds every species of '${mat.name}'): how that volume divides between the two ends is set by viscous drag, which isn't modelled. Close one end (block a species there)`));
+    for (const [k, p] of ports.entries()) {
+      if (p.region !== r) continue;
+      const passes = ms.list.filter((i, q) => p.links[i] && ms.w[q] !== 0);
+      need(!passes.length, `ports[${k}]: it passes ${passes.map((i) => `'${species[i].name}'`).join(', ')}, which take room in '${reg.name}', open at both ends (each contact holds every species of '${mat.name}'): how the volume it makes divides between the two ends is set by viscous drag, which isn't modelled. Close one end (block a species there)`);
+    }
+  });
+}
+
+const SOLVENT_GONE = 'the solvent\'s frame is gone: every species of the mixture moves, its flux its velocity in the lab, the volume-averaged velocity solved from the closure and the region\'s ends (src2/stefan.js), so no species is named to stand still. Drop solvent (and frame: \'solvent\'); hold or block what was the solvent at a contact like any other species';
 
 function maxwellStefanOf(raw, path, { present, species, speciesIndex, D }) {
-  need(isObject(raw), `${path} must be { frame, solvent, closure, D, M }`);
+  need(isObject(raw), `${path} must be { closure, D }`);
   fields(raw, path, ['frame', 'solvent', 'closure', 'D', 'M']);
   const list = species.map((_, i) => i).filter((i) => present[i]);
   need(list.length >= 2, `${path}: a mixture of at least two species`);
-  const frame = raw.frame === undefined ? 'solvent' : raw.frame;
-  need(frame === 'solvent' || frame === 'mass', `${path}.frame must be 'solvent' (it stands still) or 'mass' (the mass-averaged velocity is 0)`);
-  let solvent = -1;
-  if (frame === 'solvent') {
-    need(speciesIndex.has(raw.solvent) && present[speciesIndex.get(raw.solvent)], `${path}.solvent: the solvent's frame names one of the mixture's species (${list.map((i) => species[i].name).join(', ')}), got ${shown(raw.solvent)}`);
-    solvent = speciesIndex.get(raw.solvent);
-    need(species[solvent].z === 0, `${path}.solvent: '${raw.solvent}' carries charge; the solvent is neutral`);
-  } else {
-    need(raw.solvent === undefined, `${path}.solvent: the mass frame has none (give frame: 'solvent' to fix one)`);
-    // (each box's mass Σ M_i·n_i is then conserved, every rate keeping it: a combination per node with
-    // non-integer weights, which facts.js's conserved combinations can't find, so a steady state's
-    // Jacobian is singular there, Newton failing at 200 iterations; stefan.js's law has the frame)
-    need(false, `${path}.frame: the mass frame is planned (its law is built: each box's mass is then conserved, a combination the steady solve can't yet find); use frame: 'solvent'`);
-  }
+  need(raw.solvent === undefined, `${path}.solvent: ${SOLVENT_GONE}`);
+  need(raw.frame !== 'solvent', `${path}.frame: ${SOLVENT_GONE}`);
+  // (each box's mass Σ M_i·n_i would be conserved, every rate keeping it: a combination per node with
+  // non-integer weights, which facts.js's conserved combinations can't find; stefan.js's law has the frame)
+  need(raw.frame !== 'mass', `${path}.frame: the mass frame is planned (its law is built: each box's mass is then conserved, a combination the steady solve can't yet find); the volume frame is the default`);
+  need(raw.frame === undefined || raw.frame === 'volume', `${path}.frame must be 'volume' (the volume-averaged velocity, solved), the default`);
+  need(raw.M === undefined, `${path}.M: only the mass frame takes molar masses, and it is planned`);
   need(isObject(raw.D), `${path}.D must map each pair 'A|B' to its Đ (m²/s)`);
   const m = list.length, at = new Map(list.map((i, k) => [i, k])), Dm = new Float64Array(m * m);
   for (const [key, v] of Object.entries(raw.D)) {
@@ -1590,37 +1644,30 @@ function maxwellStefanOf(raw, path, { present, species, speciesIndex, D }) {
     Dm[a * m + b] = Dm[b * m + a] = positive(v, `${path}.D.${key} (m²/s)`);
   }
   for (let a = 0; a < m; a++) for (let b = a + 1; b < m; b++) need(Dm[a * m + b] > 0, `${path}.D: no Đ for '${species[list[a]].name}|${species[list[b]].name}' (every pair of the mixture's species)`);
-  const w = new Float64Array(m);
-  if (frame === 'mass') {
-    need(isObject(raw.M), `${path}.M: the mass frame needs each species' molar mass (kg/mol)`);
-    for (const [k, i] of list.entries()) w[k] = positive(raw.M[species[i].name], `${path}.M.${species[i].name} (kg/mol)`);
-    for (const nm of Object.keys(raw.M)) need(speciesIndex.has(nm) && at.has(speciesIndex.get(nm)), `${path}.M.${nm}: not one of the mixture's species`);
-  } else need(raw.M === undefined, `${path}.M: only the mass frame takes molar masses`);
-  // the solvent's closure: a volume per species (a fixed total is every v̄ = 1/c_T)
-  let closure = null;
-  if (frame === 'solvent') {
-    const forms = `closure: { total: c_T } (mol/m³: an ideal gas at uniform T and p, c_S = c_T − Σ c_i) or { volumes: { ${list.map((i) => species[i].name).join(', ')} } } (m³/mol, partial molar volumes: a liquid, Σ v̄_i c_i = 1)`;
-    need(isObject(raw.closure), `${path}.closure: the stationary solvent's concentration follows a closure, which must be given: ${forms}`);
-    need(Object.keys(raw.closure).length === 1 && (raw.closure.total !== undefined || raw.closure.volumes !== undefined), `${path}.closure: one of ${forms}`);
-    const v = new Float64Array(m);
-    if (raw.closure.total !== undefined) v.fill(1 / positive(raw.closure.total, `${path}.closure.total (c_T, mol/m³)`));
-    else {
-      const vols = raw.closure.volumes;
-      need(isObject(vols), `${path}.closure.volumes must map each of the mixture's species to its partial molar volume (m³/mol)`);
-      for (const nm of Object.keys(vols)) need(speciesIndex.has(nm) && at.has(speciesIndex.get(nm)), `${path}.closure.volumes.${nm}: not one of the mixture's species (${list.map((i) => species[i].name).join(', ')})`);
-      for (const [k, i] of list.entries()) {
-        const vp = `${path}.closure.volumes.${species[i].name}`;
-        need(vols[species[i].name] !== undefined, `${vp}: every species of the mixture takes a partial molar volume (m³/mol; 0 for a solute that takes no room)`);
-        v[k] = i === solvent ? positive(vols[species[i].name], `${vp} (the solvent's, m³/mol)`) : finite(vols[species[i].name], `${vp} (m³/mol)`);
-      }
+  // the closure: a volume per species (a fixed total is every v̄ = 1/c_T)
+  const forms = `closure: { total: c_T } (mol/m³: an ideal gas at uniform T and p, Σ c_i = c_T) or { volumes: { ${list.map((i) => species[i].name).join(', ')} } } (m³/mol, partial molar volumes: a liquid, Σ v̄_i c_i = 1)`;
+  need(isObject(raw.closure), `${path}.closure: the mixture's volume follows a closure, which must be given: ${forms}`);
+  need(Object.keys(raw.closure).length === 1 && (raw.closure.total !== undefined || raw.closure.volumes !== undefined), `${path}.closure: one of ${forms}`);
+  const v = new Float64Array(m);
+  if (raw.closure.total !== undefined) v.fill(1 / positive(raw.closure.total, `${path}.closure.total (c_T, mol/m³)`));
+  else {
+    const vols = raw.closure.volumes;
+    need(isObject(vols), `${path}.closure.volumes must map each of the mixture's species to its partial molar volume (m³/mol)`);
+    for (const nm of Object.keys(vols)) need(speciesIndex.has(nm) && at.has(speciesIndex.get(nm)), `${path}.closure.volumes.${nm}: not one of the mixture's species (${list.map((i) => species[i].name).join(', ')})`);
+    for (const [k, i] of list.entries()) {
+      const vp = `${path}.closure.volumes.${species[i].name}`;
+      need(vols[species[i].name] !== undefined, `${vp}: every species of the mixture takes a partial molar volume (m³/mol; 0 for one that takes no room)`);
+      v[k] = finite(vols[species[i].name], `${vp} (m³/mol)`);
     }
-    closure = { volumes: v, total: raw.closure.total ?? null };
-  } else need(raw.closure === undefined, `${path}.closure: the mass frame has no stationary solvent to close`);
-  list.forEach((i, k) => {
-    if (i === solvent) { D[i] = 0; return; }
-    D[i] = solvent >= 0 ? Dm[k * m + at.get(solvent)] : Math.max(...list.filter((j) => j !== i).map((j) => Dm[k * m + at.get(j)]));
-  });
-  return { frame, solvent, list, D: Dm, w, closure };
+    need(v.some((x) => x > 0), `${path}.closure.volumes: no species takes room (every v̄ ≤ 0): the volume has nothing to fill it`);
+  }
+  // the matrix: the one neutral species taking the most room (a liquid's solvent), where unique
+  let matrix = -1, most = 0, tie = false;
+  list.forEach((i, k) => { if (species[i].z !== 0) return; if (v[k] > most) { matrix = i; most = v[k]; tie = false; } else if (v[k] === most && most > 0) tie = true; });
+  if (tie) matrix = -1;
+  list.forEach((i, k) => { D[i] = matrix >= 0 && i !== matrix ? Dm[k * m + at.get(matrix)] : Math.max(...list.filter((j) => j !== i).map((j) => Dm[k * m + at.get(j)])); });
+  // (the closure's row is written over the largest v̄, in that species' amount: features.js)
+  return { frame: 'volume', list, D: Dm, w: v, closure: { volumes: v, total: raw.closure.total ?? null, scale: Math.max(...v) }, matrix };
 }
 
 // The device's cross-section A(x), 1.26's spelling: planar (the default, A = 1 m², so currents read
