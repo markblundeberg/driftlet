@@ -418,6 +418,7 @@ export function respell(text, meta) {
     .replace(/\{ phi: \{ type: 'capacitive', C \}, diffuse: \{ epsr \} \}/g, '{ capacitance: { C, zeroCharge }, diffuse: { epsr } }')
     .replace(/(give (?:it|the face) )?\{ type: 'capacitive', C \} with zeroCharge/g, '$1capacitance: { C, zeroCharge }')
     .replace(/phi: \{ type: 'capacitive', C \}/g, 'capacitance: { C }')
+    .replace(/phi: \{ type: 'pinned' \} with zeroCharge/g, "phi: { type: 'pinned', zeroCharge }")
     .replace(/'neutral'(?= or none| \(| φ law|, capacitive)/g, "'uncharged'")
     .replace(/\bsolve\(model, null\) at the drive and advance from its state/g, 'dev.solve({ V: … }) at the drive and advance from its result')
     .replace(/\bsolve\(model, null\)/g, 'dev.solve()')

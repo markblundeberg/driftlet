@@ -174,7 +174,11 @@ function knots(w, t0, t1) {
   return out;
 }
 
-function controlsOf(verb, opts, terminals, { waves = false } = {}) {
+// a terminal nothing passes (a contact with no connected charged species and no plate, a port of
+// neutral species): its current is 0 at any drive, so a drive there, or Z read there, answers nothing
+// (the facade review's F2: a diode 'solved' at 0.5 V passing 0)
+const DEAD = 'nothing passes it: its contact connects no charged species and has no capacitive or pinned plate (a port: it exchanges only neutral species)';
+function controlsOf(verb, opts, terminals, { waves = false, dead = [] } = {}) {
   need(opts.light === undefined, `${verb}: light as a control of the call is the draft's (light: { sun: flux }); src2 can't yet (a light's flux is the definition's: dev.edit({ 'light/sun/flux': … }))`);
   const ctl = {}, list = [];
   for (const k of ['V', 'I', 'R']) {
@@ -183,6 +187,7 @@ function controlsOf(verb, opts, terminals, { waves = false } = {}) {
     need(isObj(part), `${verb}: ${k} is { terminal: value } by name, e.g. ${k}: { right: ${k === 'R' ? 50 : 0.4} }`);
     for (const [name, v] of Object.entries(part)) {
       need(terminals.includes(name), `${verb}: ${k}.${name}: no terminal ${JSON.stringify(name)} (this device has ${terminals.join(', ')})`);
+      need(!dead.includes(name), `${verb}: ${k}.${name}: ${DEAD}, so its current is 0 at any drive. A contact that conducts holds its species (the kit's ohmic()); a gate is a plate (capacitance: { C, zeroCharge }, or phi: { type: 'pinned', zeroCharge })`);
       if (isWave(v)) {
         need(waves && k !== 'R', `${verb}: ${k}.${name}: a waveform is a control of advance() (${verb} holds a number)`);
         checkWave(v, `${verb}: ${k}.${name}`);
@@ -272,6 +277,7 @@ class CompiledDevice {
   get terminals() { return this.#model.terminals.map((t) => t.name); }
   get x() { return Float64Array.from(this.#model.x); }
   get gating() { return copyPlain(this.#meta.gating); }
+  get #dead() { return this.#model.terminals.filter((t) => t.passes === false).map((t) => t.name); }
 
   #from(opts, verb) {
     if (!Object.hasOwn(opts, 'from')) return null;
@@ -297,7 +303,7 @@ class CompiledDevice {
     checkOptions('solve', opts, ['from', 'V', 'I', 'R', 'light', 'newtonOnly', 'budgetMs', 'numerics'], this.#model.spec);
     need(opts.budgetMs === undefined, "solve: budgetMs (a wall-time budget) is the draft's; src2 can't yet");
     need(opts.newtonOnly === undefined || typeof opts.newtonOnly === 'boolean', 'solve: newtonOnly is true or false');
-    const from = this.#from(opts, 'solve'), { ctl } = controlsOf('solve', opts, this.terminals), numerics = numericsOf('solve', opts.numerics);
+    const from = this.#from(opts, 'solve'), { ctl } = controlsOf('solve', opts, this.terminals, { dead: this.#dead }), numerics = numericsOf('solve', opts.numerics);
     need(!opts.newtonOnly || from, 'solve: newtonOnly converges from a state or says why: give from (a cold start is the full policy, solve() without newtonOnly)');
     const raw = (opts.newtonOnly ? newton2 : solve2)(this.#model, from, ctl, numerics);
     const r = this.#result('solve', raw, raw.ok ? { state: raw.state, start: from ? 'from' : 'cold' } : { start: from ? 'from' : 'cold' });
@@ -310,7 +316,7 @@ class CompiledDevice {
     need(opts.until === undefined, "advance: until (stop at an event, a cut-off) is the draft's; src2 can't yet: advance to a time and read the trace");
     need(opts.budgetMs === undefined, "advance: budgetMs (a wall-time budget for a page's frame) is the draft's; src2 can't yet: advance by a frame's span of time instead");
     const from = this.#from(opts, 'advance');
-    const { ctl, waves } = controlsOf('advance', opts, this.terminals, { waves: true });
+    const { ctl, waves } = controlsOf('advance', opts, this.terminals, { waves: true, dead: this.#dead });
     const t0 = from?.time ?? 0;
     need((opts.by === undefined) !== (opts.to === undefined), "advance: give by (a duration, s) or to (a time on the state's clock, s), one of them");
     const t1 = opts.to ?? t0 + opts.by;
@@ -358,6 +364,7 @@ class CompiledDevice {
     const list = (k) => { const v = opts[k]; need(Array.isArray(v) || ArrayBuffer.isView(v) || typeof v === 'number', `impedance: ${k} is a list${k === 'f' ? ' of frequencies (Hz)' : ''}, e.g. ${k}: [1, 1e3]`); return typeof v === 'number' ? [v] : Array.from(v); };
     const terminal = opts.terminal ?? 'right';
     need(this.terminals.includes(terminal), `impedance: terminal ${JSON.stringify(terminal)}: no such terminal (this device has ${this.terminals.join(', ')})`);
+    need(!this.#dead.includes(terminal), `impedance: terminal ${terminal}: ${DEAD}, so Y there is 0 at every ω by structure: read Z at a terminal that conducts${this.terminals.filter((t) => !this.#dead.includes(t)).length ? ` (${this.terminals.filter((t) => !this.#dead.includes(t)).join(', ')})` : ''}`);
     const numerics = numericsOf('impedance', opts.numerics);
     let raw;
     if (opts.rates !== undefined) raw = impedance2(this.#model, from, { ...numerics, terminals: [terminal], rates: list('rates') });
@@ -389,6 +396,7 @@ class CompiledDevice {
     this.#steady(from, 'branch');
     const terminal = opts.terminal ?? 'right';
     need(this.terminals.includes(terminal), `branch: terminal ${JSON.stringify(terminal)}: no such terminal (this device has ${this.terminals.join(', ')})`);
+    need(!this.#dead.includes(terminal), `branch: terminal ${terminal}: ${DEAD}, so a branch along its drive moves nothing: follow a terminal that conducts`);
     need(typeof opts.to === 'number' && Number.isFinite(opts.to), `branch: to is where the branch ends, the terminal's drive (V, or A/m² for a held current), got ${opts.to}`);
     const raw = branch2(this.#model, from, { ...numericsOf('branch', opts.numerics), terminal, to: opts.to });
     // (on a refusal, what it traced before it stopped)

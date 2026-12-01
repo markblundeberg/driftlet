@@ -24,7 +24,8 @@
 // The model is frozen. It holds the normalised definition (spec), its own copy of the definition as
 // given (definition) and the compile options (options), from which regrid, edit and a drive's variant
 // compile (carry.js), the records, the layout, the facts, whether the built-in records were used
-// intact, the terminals (the two contacts, with their V from the definition) and a key that names
+// intact, the terminals (the two contacts, with their V from the definition, and whether each passes a
+// current: passes false where nothing can, a sealed end or a port of neutral species) and a key that names
 // the definition, its records and its layout for state checks (a function counted by its source:
 // two closures of one source over different values share a key). Nothing in it changes after
 // compile. A state's controls (controlsOf) name each terminal's kind: V, I by name, and R by name
@@ -116,8 +117,8 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
   let shared = [], kept = [];
   if (ties === 'shared') ({ records: recs, ties: shared, kept } = shareTies(recs, spec));
   if (ties !== 'multipliers') ({ records: recs, blockOrder } = interfaceBlocks(spec, recs, blockOrder));
-  const terminals = [...['left', 'right'].map((name) => spec.contacts[name]).map((c) => ({ name: c.side, drive: c.drive, V: c.V, I: c.I, R: c.R })),
-    ...spec.ports.map((p) => ({ name: p.name, drive: p.drive, V: p.V, I: p.I, R: p.R, port: true }))];
+  const terminals = [...['left', 'right'].map((name) => spec.contacts[name]).map((c) => ({ name: c.side, drive: c.drive, V: c.V, I: c.I, R: c.R, passes: c.passes })),
+    ...spec.ports.map((p) => ({ name: p.name, drive: p.drive, V: p.V, I: p.I, R: p.R, port: true, passes: p.passes }))];
   const L = layout(recs, blockOrder, terminals, { checkGauge, straddling });
   // (a conductor alone between two voltage-held contacts: both its nodes held, nothing to solve;
   // before, every driver threw a bare 'operator: invalid layout')
