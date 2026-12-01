@@ -1006,6 +1006,9 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     if (!atFloor && m.ok && size > stopTol && !border && floorStall(passing) && !coherent(recent, driftSum, norm)) {
       const floor = roundingFloor(model, op, plan, ws, laws, targets, negF, atol, opts, norm);
       if (floor !== null && size <= floor && !islandsOf(L, ws, replaced, ISLAND_RATIO).length) atFloor = { from: it, correction: Math.max(...passing.slice(-FLOOR_RUN)), rounding: floor };
+      // (a refinement, bounded()'s, can bound nothing past the floor: it stops there, and bounded()
+      // keeps the state it refines; it ran to maxIterations before, the same state kept)
+      if (atFloor && correctionTol !== undefined) return { ok: false, reason: `its correction met its rows' rounding floor: ${floorWords(atFloor, false, stopTol)}`, diagnostics: { ...diagnostics, floor: atFloor } };
     }
     // (at the floor, the last iteration Newton has takes the state as it stands, every check applying;
     // a correction under stopTol after it is that rounding's too, and bounds nothing)
