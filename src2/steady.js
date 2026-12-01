@@ -334,6 +334,12 @@ function finishUnbounded(L, ws, replaced, size, finish, regular, stepTol) {
 // next undoes the last one's noise and their sum telescopes to two noises (at most twice the
 // largest); a mode creeping toward its root, however slowly, moves one way and they add.
 const FLOOR_RUN = 6, FLOOR_ULPS = 4;
+// the largest of a list's last n (a loop: a spread into Math.max overflows past ~1e5, guards.test.js)
+function largestOf(list, n) {
+  let big = 0;
+  for (let k = Math.max(0, list.length - n); k < list.length; k++) big = Math.max(big, list[k]);
+  return big;
+}
 function floorStall(sizes) {
   const n = sizes.length;
   return n >= FLOOR_RUN && Math.min(sizes[n - 1], sizes[n - 2]) >= 0.5 * Math.min(sizes[n - 3], sizes[n - 4]);
@@ -1005,7 +1011,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     } else { passing.length = 0; recent.length = 0; }
     if (!atFloor && m.ok && size > stopTol && !border && floorStall(passing) && !coherent(recent, driftSum, norm)) {
       const floor = roundingFloor(model, op, plan, ws, laws, targets, negF, atol, opts, norm);
-      if (floor !== null && size <= floor && !islandsOf(L, ws, replaced, ISLAND_RATIO).length) atFloor = { from: it, correction: Math.max(...passing.slice(-FLOOR_RUN)), rounding: floor };
+      if (floor !== null && size <= floor && !islandsOf(L, ws, replaced, ISLAND_RATIO).length) atFloor = { from: it, correction: largestOf(passing, FLOOR_RUN), rounding: floor };
       // (a refinement, bounded()'s, can bound nothing past the floor: it stops there, and bounded()
       // keeps the state it refines; it ran to maxIterations before, the same state kept)
       if (atFloor && correctionTol !== undefined) return { ok: false, reason: `its correction met its rows' rounding floor: ${floorWords(atFloor, false, stopTol)}`, diagnostics: { ...diagnostics, floor: atFloor } };
