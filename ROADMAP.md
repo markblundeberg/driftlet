@@ -970,9 +970,13 @@ one when this list is worth it.
   398, 2,211, 12,397, 69,482 steps to 1e-4 s at rtol 1e-3 … 1e-6, so ~4e5 at 1e-7, past maxAttempts;
   its MHC twin 22 … 3,168, at the same z (1.25e-3 against BV's 1.36e-3 at 1e-4): BV's current falls
   through 2.9 e-folds in 1e-4 s (τ 3.5e-5 s), MHC's through 0.13 (τ 7.7e-4 s). Nothing ε = 0's, the
-  face's or BV's: any held-voltage relaxation whose current is held to rtol ≤ 1e-6. A decay forgets
-  its errors, so κ on the charge check buys nothing there: the lever is κ per step from the carried
-  error.
+  face's or BV's: any held-voltage relaxation whose current is held to rtol ≤ 1e-6. With the try at
+  κ = 1 (d50f2ba) the BV port is kept at κ = 1 (225 and 704 steps at rtol 1e-4 and 1e-5; 6,975 at 1e-7
+  and 69,483 at 1e-9, ok, its rate 3.203142845e-3 and 3.203143083e-3): fixed there. The RC face isn't:
+  its try reads the current at 5τ 2.79× (rtol 1e-4) and 2.80× (1e-5) its scale, over the try's 2, and
+  the call steps at κ = √rtol as before (its relative error does accumulate over the e-folds, z³/3 a
+  step), where it over-keeps ~100× (0.009 of rtol·|I| at 1e-5): a κ between, sized by the e-folds the
+  current travels, is the open lever.
 - **src2 steady: a rounding floor at equilibrium and Kirchhoff** (loose-ends 3, item 1). A correction at
   its rows' rounding floor is now taken on Newton's last iteration, unbounded (steady.js floorStall);
   never earlier, because Kirchhoff, judged at an equilibrium whose currents are themselves rounding

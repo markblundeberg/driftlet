@@ -68,9 +68,12 @@
 // points the corrector's own bound: branch.js).
 //
 // solve(model, state, controls, options) adds the policy: from the state where one is given,
-// then cold (keeping the state's held amounts), and where that fails at a drive away from
+// then cold (keeping the state's held amounts; where Newton from the cold start fails, the start's
+// retries: seeds, Henderson's mix, and φ̂ by neutrality where a reaction set a charged level, then
+// the V Newton found at a floating electrode: neutralStart), and where that fails at a drive away from
 // equilibrium, a ramp from every terminal at the first's voltage, halving its steps where one
-// fails. When Newton stalls before reaching the global identities on weakly coupled balances,
+// fails, each step's Newton from the line through the last two accepted points (and from the last
+// where that fails). When Newton stalls before reaching the global identities on weakly coupled balances,
 // retry from the ramp's last certified state using the shared island row transformation and a
 // residual summed over the external channels.
 // If the ordinary policy refuses a physical identity after a failed probe,
