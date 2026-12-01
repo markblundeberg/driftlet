@@ -77,8 +77,9 @@ test('branch at a held current judges a fold by the drive\'s weighted component:
 test('the scaled twin through every driver (consistency.js checkScaledTwin): the charged well, the Fe cell at a voltage and at a current, a salt cell with analytic layers and a dead end, none skipped', () => {
   // (solve, newton, impedance, stability, an advance across a jump and branch, at a ∈ {1e-12, 1e-6,
   // 1, 1e3} m², against planar: the class of the 2C review's findings 1, 2 and 5. The thyristor at a
-  // held current isn't among them: stability's search on it moves with the last bit (a = 0.9999999
-  // loses its leading modes, every power of two down to 2⁻⁴⁰ keeps them), the stability helper's)
+  // held current isn't among them: stability's search on it moves with the last bit (a = 0.3 loses its
+  // leading modes, every power of two down to 2⁻⁴⁰ keeps them; a = 0.9999999 did too, below), the
+  // stability helper's)
   for (const [name, def, opts] of [
     ['charged well', chargedWell(12), { jump: { V: { right: 0.21 } }, branchTo: 0.3 }],
     ['Fe cell at V', feSpec({ V: -0.5 }), { jump: { V: { right: -0.52 } }, branchTo: -0.6 }],
