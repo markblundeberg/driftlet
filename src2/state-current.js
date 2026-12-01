@@ -23,12 +23,14 @@
 // (Σ w·∂F_r/∂V̂, a held current's or a source's behind R as well as a held voltage's). A terminal that
 // stores nothing (c = 0: a metal's contact, a port on a conductor) has λ = 0 whatever K is.
 //
-// stateCurrent(model, eqn) → { refresh(x) → {ok, usable, why, factored}, read(x, into, vdot?, parts?)
+// stateCurrent(model, eqn) → { refresh(x) → {ok, usable, lost, why, factored}, read(x, into, vdot?, parts?)
 //   (A/m², each terminal; parts {conduction, displacement} filled if given), gradient(x, t, into)
 //   (∂I_t/∂x, A/m² per unit of each unknown, the drive's rate apart), held, lambda, rounding(x, t) }
 // refresh binds and factors K at x (eqn.useReading(x): it leaves eqn there), with the probe, which
 // refuses a singular one, and solves for λ: one factorization, none where no held terminal stores
-// anything (factored false); usable where λ was found, or where Kirchhoff gives the current (below).
+// anything (factored false); usable where λ was found at x, or where Kirchhoff gives the current
+// (below), each refresh's own, never an earlier one's; lost where a left solve failed (stalled, or not
+// finite), a fault of the solve where a singular K is the device's own; why names the terminal.
 // Its plan is the reading form's own, never a step's, so the step Newton's last factor stays live (for
 // a landing's resolution, advance.js); its factor stays live as state.op until that plan is bound
 // again. Every vector is taken from the layout's stencils (J, Jr, Mr, Mq and the drive families,
@@ -57,12 +59,19 @@ export function stateCurrent(model, eqn) {
   const cBox = Array.from({ length: nt }, () => new Float64Array(n)), cQ = Array.from({ length: nt }, () => new Float64Array(n));
   const lambdaBox = Array.from({ length: nt }, () => new Float64Array(n)), lambdaQ = Array.from({ length: nt }, () => new Float64Array(n));
   const lambda = Array.from({ length: nt }, () => new Float64Array(n));
-  const state = { ok: false, usable: false, why: null, factored: false };
+  const state = { ok: false, usable: false, lost: false, why: null, factored: false };
   // (with its forward error checked, xtol: a componentwise backward error passed the factor's first answer
   // where λ was 1.7e-9 off along the face's charge, its rates 80 A/m² a species there: the 3-terminal
   // wire at ε 78, 1e-9 s after a step, read its terminals 2.3e-7 A/m² apart, 2.7e-6 of its current,
   // where Kirchhoff holds them to 7e-14 once one correction is made)
-  const solveOptions = { rtol: 1e-13, atol: 0, xtol: 1e-12 };
+  // (and no row asked for less than rtol of c's largest entry, atol: a row of Kᵀ whose exact terms all
+  // vanish has a backward error of 1 short of an exact 0, its residual its whole scale. A held current's
+  // V behind a conductance is one: the myelinated axon's stimulus port at I 0, its row K_VV·λ_V = 0. At
+  // 6.9e-5 s the factor (8.2 digits lost) put 3e-14 into λ_V, each correction took 9 digits off it, the
+  // row never passed, and the solve stalled, its forward estimate 6e-27 after two corrections, keeping
+  // the first answer, 1e-9 off. Sound because a residual ρ of Kᵀλ = c moves the reading by F·ρ·ẋ
+  // exactly: within rtol·max|c| a row, that is under rtol·max|c|·Σ|ẋ|, and xtol still holds λ itself)
+  const solveRtol = 1e-13, solveOptions = { rtol: solveRtol, atol: 0, xtol: 1e-12 };
 
   // add Σ_j scatter(j)·coef(j)·form(j) into a gradient over the scatter rows picked by pick(slot) → weight
   function stencilGradient(list, coef, pick, into) {
@@ -83,9 +92,14 @@ export function stateCurrent(model, eqn) {
   // port's on a conductor, has the weight λ = 0 whatever K is: its current is its supplies' rates alone,
   // and no factorization is needed where every held terminal is such)
   const nonzero = (v) => { for (let k = 0; k < v.length; k++) if (v[k] !== 0) return true; return false; };
+  const largest = (v) => { let m = 0; for (let k = 0; k < v.length; k++) m = Math.max(m, Math.abs(v[k])); return m; };
   const weighs = new Uint8Array(nt);
+  // (every exit sets this refresh's usable: an earlier refresh's true, left standing where a left solve
+  // failed, had advance read every terminal after it on a zeroed λ, its current and its estimate 0, ok and
+  // silent: the myelinated axon's internodes, 7.74 A/m² by their ledger, the Neon review's finding 1)
+  const failed = (why, lost) => { state.why = why; state.lost = lost; state.usable = mirror !== null; return state; };
   function refresh(x) {
-    state.ok = false; state.why = null; state.factored = false; state.op = null;
+    state.ok = false; state.usable = false; state.lost = false; state.why = null; state.factored = false; state.op = null;
     try {
       const ws = x.ws;
       let weighed = false;
@@ -101,7 +115,7 @@ export function stateCurrent(model, eqn) {
       if (!weighed) { rateNow = rate; rateRows = []; state.ok = true; state.usable = true; return state; }
       const part = eqn.useReading(x);
       rateNow = rate.map((v, r) => (part.asRate[r] ? 0 : v)); rateRows = part.rows;
-      if (part.singular.length) { const g = part.singular[0]; state.why = `the step's matrix at h = 0 (for the Ramo weight) is singular: the closed charge cluster from ${L.keys[g[0]]} to ${L.keys[g[g.length - 1]]} (a field between conductors' faces) floats, its continuity coupling the device's two ends`; state.usable = mirror !== null; return state; }
+      if (part.singular.length) { const g = part.singular[0]; return failed(`the step's matrix at h = 0 (for the Ramo weight) is singular: the closed charge cluster from ${L.keys[g[0]]} to ${L.keys[g[g.length - 1]]} (a field between conductors' faces) floats, its continuity coupling the device's two ends`, false); }
       // (the reading form's own plan: the step Newton's last factor stays live)
       const op = eqn.bind(x);
       // (with the probe, which refuses a singular operator: the Fe cell's h = 0 matrix at a held
@@ -113,9 +127,10 @@ export function stateCurrent(model, eqn) {
         if (!held[t]) continue;
         for (const [c, into] of [[cBox[t], lambdaBox[t]], [cQ[t], lambdaQ[t]]]) {
           if (!nonzero(c)) continue;
+          solveOptions.atol = solveRtol * largest(c);
           const report = op.solveT(c, into, solveOptions);
-          if (!report.ok) { state.why = `the left solve for ${model.terminals[t].name}'s Ramo weight: ${report.reason}`; return state; }
-          if (!into.every(Number.isFinite)) { state.why = `the left solve for ${model.terminals[t].name}'s Ramo weight is not finite`; return state; }
+          if (!report.ok) return failed(`the left solve for ${model.terminals[t].name}'s Ramo weight: ${report.reason}`, true);
+          if (!into.every(Number.isFinite)) return failed(`the left solve for ${model.terminals[t].name}'s Ramo weight is not finite`, true);
         }
         for (let k = 0; k < n; k++) lambda[t][k] = lambdaBox[t][k] + lambdaQ[t][k];
       }

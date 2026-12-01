@@ -135,8 +135,9 @@
 //   the axon's membrane voltage on its upstroke); 1.18 on a sphere's error a thousandth of its scale,
 //   1.29 on the axon clamp's gate mode (an error the step's norm doesn't see, not one decaying mode).
 //   A current with no estimate is never passed silently: an estimate lost (a back-substitution that
-//   misses even its own bound, a jump's projection that fails from the perturbed state, or a loss
-//   carried in) refuses by name under the promise; under fixed steps or 'local', or for a current
+//   misses even its own bound, a jump's projection that fails from the perturbed state, a left solve
+//   for a Ramo weight that fails at a landing or the end, or a loss carried in) refuses by name under
+//   the promise; under fixed steps or 'local', or for a current
 //   that can't be read at all, a warning names each terminal and why (advance.estimate-lost,
 //   advance.current-unestimated). The carry's solve asks no row for more than the rounding its rhs
 //   is formed with, and keeps a refinement within 1e-6 of its own bound (currentPromise.carryBound).
@@ -663,6 +664,15 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!sc.state.ok) diagnostics.currentReading = sc.state.why;
     return readable;
   }
+  // (a reading whose left solve failed where its λ was wanted, at a landing or the end: its estimate
+  // lost, named in currentPromise.unestimated and refused under the promise. Not the carried error's
+  // loss, which state.carried passes on: E is whole, and the next call reads afresh.)
+  let readingLost = null;
+  const readingAt = (point) => {
+    const usable = refreshReading(point);
+    if (!usable && sc.state.lost) readingLost ??= sc.state.why;
+    return usable;
+  };
   // the drive's rate per second between two samples, in each terminal's drive units (V̂ at a held
   // voltage and behind R, I/F at a held current; null: none moves). A terminal whose V is an unknown
   // moves the reading only through the rows read as rates at h = 0 (state-current.js)
@@ -1209,7 +1219,8 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (reading === undefined && !promised) reading = null; // (the step's ledger current)
       if (reading === undefined) {
         reading = finalReading(true);
-        if (reading) judgeLanding(reading);
+        // (no reading: each current there the ledger's, with no estimate, and named)
+        if (reading) judgeLanding(reading); else for (const t of model.terminals) landingUnestimated.add(t.name);
         diagnostics.landingReadings = (diagnostics.landingReadings ?? 0) + 1;
         // (the step loop's last reading, re-read on the λ refreshed here, as after a jump)
         // (with the step's own drive rate, as the step's reading had it: re-read without it, under a
@@ -1705,8 +1716,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     const out = { current: new Float64Array(nT), conduction: new Float64Array(nT), displacement: new Float64Array(nT), error: new Float64Array(nT), resolution: new Float64Array(nT).fill(NaN) };
     const big = largest(E), s = big < 1e-6 ? 1e-6 / big : 1;
     let below = null;
-    if (!carryLost && big > 0 && refreshReading(perturbed(probeB, old, E, -s))) below = Float64Array.from(sc.read(probeB, readFine, rate));
-    if (!refreshReading(old)) return null;
+    if (!carryLost && big > 0 && readingAt(perturbed(probeB, old, E, -s))) below = Float64Array.from(sc.read(probeB, readFine, rate));
+    if (!readingAt(old)) return null;
     sc.read(old, out.current, rate, out);
     for (let t = 0; t < nT; t++) out.error[t] = carryLost ? NaN : !(big > 0) ? 0 : below ? (out.current[t] - below[t]) / s : NaN;
     if (!lastInfo || !withResolution) return out;
@@ -1738,8 +1749,11 @@ function attemptRun(model, state, drive, options, control, leases) {
         // (a bound wants μ to a few digits: where the refinement says it stalled, its answer is
         // checked by the transposed action itself, |Jᵀμ − ∇I| within 1e-9 of ∇I's largest entry. Behind
         // R the cut's pinned V row reads a backward error of 1 on its own tiny terms where Jᵀμ met ∇I
-        // to 6e-13 of 26)
-        const report = op.solveT(B.rhs, B.sol, { rtol: 1e-13, atol: 0, xtol: Infinity });
+        // to 6e-13 of 26. And no row is asked for less than 1e-13 of ∇I's largest entry: where nothing
+        // has reached, μ is 1e-314 and its rows' residuals the subnormal grain, 1e-8 of their scale, and
+        // the action's own rounding where μ is 2e13 missed by 2e-9 of ∇I: the myelinated axon at 1e-8 s
+        // under the promise had 23 of its 24 currents unestimated)
+        const report = op.solveT(B.rhs, B.sol, { rtol: 1e-13, atol: 1e-13 * largest(grad), xtol: Infinity });
         let good = report.ok && B.sol.every(Number.isFinite);
         if (!good && B.sol.every(Number.isFinite)) {
           op.applyT(B.sol, B.Fp);
@@ -1831,7 +1845,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (ratio > worst.ratio || !worst.terminal) worst = { terminal: model.terminals[k].name, ratio, error: reading.error[k], current: reading.current[k], scale, time };
     }
     if (worstLanding && worstLanding.ratio > worst.ratio) worst = { ...worstLanding, end: worst.ratio };
-    if (unestimated.size) Object.assign(worst, { unestimated: [...unestimated], why: carryLost ?? diagnostics.currentReading ?? 'its estimate or its resolution is not a number' });
+    if (unestimated.size) Object.assign(worst, { unestimated: [...unestimated], why: carryLost ?? readingLost ?? diagnostics.currentReading ?? 'its estimate or its resolution is not a number' });
     // (a terminal whose V is an unknown: its carried error against the potentials' tolerance,
     // (rtol + atol)·V_T, the worst of the end's and the landings', with what was carried in. The
     // e-fold cap doesn't act on it, a held current having no e-folds; advanceRun's rerun tightens the
@@ -1839,7 +1853,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     // 1e-4, the estimate 0.96–0.99 of it: 2.0/advance-current-build.)
     voltageAt(time, false);
     const voltage = worstVoltage && { ...worstVoltage, carriedIn: carriedInV };
-    diagnostics.currentPromise = { ...worst, carriedIn, efolds, efoldsIn, ...(voltage && { voltage }), ...(carryBound > 0 && { carryBound }), ...(control.cap && { capFactor }), ...(carryLost && { lost: carryLost }) };
+    diagnostics.currentPromise = { ...worst, carriedIn, efolds, efoldsIn, ...(voltage && { voltage }), ...(carryBound > 0 && { carryBound }), ...(control.cap && { capFactor }), ...((carryLost ?? readingLost) && { lost: carryLost ?? readingLost }) };
   }
   const { amounts } = stateFacts(L, model.facts, old.ws), two = old.ws.two;
   const targets = Float64Array.from(model.drive().conserved, (w) => {
