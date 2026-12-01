@@ -491,7 +491,11 @@ mobility θ(1 − θ) (an excluded-site transition state: another gives another 
 takes a grid and c0 for its inserted species. It meets the electrolyte through a port's reaction
 `'Li+ + e- = Li'`: Li⁺ from the port's outside phase (the electrolyte, terminal Li⁺), e⁻ the host's
 carrier at the node, Li⁰ at the node. So the port is the electrolyte with its Li reference, and
-its window the host's surface layer. test2/host.test.js holds the finite Warburg forms (coth with
+its window the host's surface layer. Its Butler–Volmer reads Li⁰ at its lattice activity e^ζ and
+its transition state takes a site, times (1 − θ) per inserted Li (src2/host.js vacant, Bazant's
+excluded-site kinetics): the exchange current F·k0·θ^α(1 − θ)^{1−α}·e^{αgθ} vanishes at both ends of
+the lattice, √(θ(1 − θ)) at α = ½ and g = 0, where the activity alone, (θ/(1 − θ))^α, grew 870-fold
+at θ = 0.999. test2/host.test.js holds the finite Warburg forms (coth with
 the collector blocking Li, tanh with it holding Li), the chemical capacitance F²·∂c/∂μ, and a
 galvanostatic charge whose inventory is I·t/F and whose rest voltage reads μ(θ). How to read that
 voltage: the port's V less the collector's is V_Li⁺ − V_e = +μ_Li/F, rising as the host fills. An
