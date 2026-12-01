@@ -21,8 +21,9 @@
 //   terminal; parts {conduction, displacement} filled if given), gradient(x, t, into) (∂I_t/∂x,
 //   A/m² per unit of each unknown, the drive's rate apart), held, lambda, rounding(x, t) }
 // refresh binds and factors K at x (eqn.use(x, null, 0, 0): it leaves eqn there) and solves for λ:
-// one factorization; usable where λ was found, or where Kirchhoff gives the current (below). The
-// factor stays live as state.op until the plan is bound again. Every vector is taken from the layout's stencils (J, Jr, Mr, Mq and the drive
+// one factorization; usable where λ was found, or where Kirchhoff gives the current (below). It binds
+// the equation's second plan (bindApart, where it has one), so the step Newton's last factor stays live;
+// its own factor stays live as state.op until that plan is bound again. Every vector is taken from the layout's stencils (J, Jr, Mr, Mq and the drive
 // families, assemble.js), never by differences over the state.
 import { driveDerivative } from './assemble.js';
 import { FARADAY } from './constants.js';
@@ -74,7 +75,8 @@ export function stateCurrent(model, eqn) {
         stencilGradient(S.Mq, ws.coefMq, (s) => (s === t ? 1 : 0), cQ[t]);
       }
       eqn.use(x, null, 0, 0);
-      const op = eqn.bind(x);
+      // (on the form's second plan, where the equation has one: the step's last factor stays live)
+      const op = eqn.bindApart ? eqn.bindApart(x) : eqn.bind(x);
       state.op = null;
       op.factor({ probe: false });
       state.op = op;

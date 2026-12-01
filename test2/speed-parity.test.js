@@ -13,7 +13,7 @@ import { Layout, Border, inversePower } from '../src2/border.js';
 import { BlockTridiagonal } from '../src2/kernels/blockTridiagonal.js';
 import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
-import { evaluate, workspace, driveDerivative } from '../src2/assemble.js';
+import { evaluate, workspace, driveDerivative, assemblyWork, resetAssemblyWork } from '../src2/assemble.js';
 import { compileOperator, operatorWork, resetOperatorWork } from '../src2/operator.js';
 import { form } from '../src2/forms.js';
 import { advance } from '../src2/advance.js';
@@ -191,4 +191,37 @@ test('Newton measures only the corrections it stops on: fewer measured solves th
     assert.ok(newton < d.iterations / 2, `${name}: ${newton} of Newton's measured solves for ${d.iterations} iterations`);
     assert.ok(measured >= r.diagnostics.accepted, `${name}: ${measured} measured solves for ${r.diagnostics.accepted} steps (each step's Newton refines its last)`);
   }
+});
+
+// the forward diode's step response, counted (operator and assembly work, and advance's diagnostics)
+function counted(options) {
+  const m = compile(fx.diode({ Va: 0.3 })), s = solve(m, null, { V: { left: 0.3 } });
+  assert.ok(s.ok, s.reason);
+  resetOperatorWork(); resetAssemblyWork();
+  const r = advance(m, { ...s.state, time: 0 }, { V: { left: 0.32 } }, { t1: 1e-7, ...options });
+  assert.ok(r.ok, r.reason);
+  return { d: r.diagnostics, factorizations: operatorWork.factorizations, evaluations: assemblyWork.evaluations };
+}
+
+test('the carried error\'s second perturbed state is the step before\'s first: an evaluation a step fewer', () => {
+  // (under step doubling, where no predictor enters: 13.96 evaluations a step on this run before, 13.02
+  // with the perturbation a power of two that repeats, so the state older + s·E_prev is last step's probe)
+  const { d, evaluations } = counted({ errorEstimate: 'halves' });
+  assert.ok(evaluations < 13.5 * d.accepted, `${evaluations} evaluations for ${d.accepted} steps`);
+});
+
+test('a landing reads its resolution from the step\'s own last factor: two factorizations a landing beyond the steps\'', () => {
+  // (the state's λ at the landing and at its perturbed point; the resolution's matrix was a third: 64
+  // factorizations beyond the iterations over 20 landings before, 43 now)
+  const { d, factorizations } = counted({ record: { every: 1e-7 / 20 } });
+  assert.equal(d.landingReadings, 20);
+  assert.ok(factorizations - d.iterations <= 2 * d.landingReadings + 4, `${factorizations - d.iterations} factorizations beyond ${d.iterations} iterations, ${d.landingReadings} landings`);
+});
+test('Newton starts from Milne\'s predictor where it came closer than the linear start: fewer iterations and evaluations a step', () => {
+  // (from the linear extrapolation: 3.01 iterations and 7.01 evaluations a step on this run, under the
+  // estimate as merged from cb4ff98; from the predictor where it came closer the step before, 2.19 and 5.22)
+  const { d, evaluations } = counted({});
+  assert.ok(d.milne > 0.9 * d.accepted, `${d.milne} of ${d.accepted} steps judged by Milne`);
+  assert.ok(d.iterations < 2.6 * d.accepted, `${d.iterations} iterations for ${d.accepted} steps`);
+  assert.ok(evaluations < 6 * d.accepted, `${evaluations} evaluations for ${d.accepted} steps`);
 });
