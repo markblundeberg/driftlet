@@ -354,7 +354,9 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `interfaces[f].{ V, dipole }` | the same where each means something: `V` at a membrane (gates, or one material on both sides), between its outer planes; `dipole` where the face is aligned by one. Elsewhere reading one throws why (a Galvani difference; a metal's `zeroCharge`) | — |
 | `interfaces[f].sheetCharge` | — | **2.x** |
 | `interfaces[f].links`, `contacts[side].links` | `interfaces['A\|B'].links`, `terminals[side].links`: each species passed, by its link's type | — |
-| `ports[k]`, an array | `ports[name]` | — |
+| `ports[k]`, an array | `ports[name]` | `ResultError: r.ports[0] became r.ports[name] in 2.0, by the port's name…` |
+| `ports[k].{ V, charge }` | `terminals[name].{ V, charge }`: a port is a terminal | `ResultError: r.ports.gate.charge became r.terminals.gate.charge in 2.0 (the charge its plate stores, C/m² of the device's cross-section)` (and `ResultError: r.ports.gate.V became r.terminals.gate.V in 2.0…`) |
+| `ports[k].sigma`, per node | σ = C·(V − zeroCharge − φ) at each node of `ports[name].x`; its ∫aσ dx is `terminals[name].charge` | `ResultError: r.ports.gate.sigma (1.x: its plate's charge per area of electrode at each node, C/m²) is not read out in 2.0…` |
 | `bulkReactions[k]` | the same | — |
 | `warnings`, strings | `[{ code, message, where }]`, on every verb | — |
 | `trace.t`, `.current`, `.voltage`, `.charge` | `trace.t`, `trace.terminals[name].{ current, V, passed }` | change 4 |

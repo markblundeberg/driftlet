@@ -342,7 +342,20 @@ function envelope(kind, raw, meta, extra = {}) {
 // has none (null in solution().faceReadouts), throw why on read rather than read null
 const NO_V = (name) => `interfaces['${name}'].V: between two materials, with no gates, the φ step across a face is a Galvani difference (bookkeeping, set by how each material's μ° is anchored), so 2.0 reads no V there; a membrane's (gates, or one material on both sides) is its V. The levels across it are r.mu (or r.V) at its two edge nodes`;
 const NO_DIPOLE = (name) => `interfaces['${name}'].dipole: a metal's face is aligned by its capacitance's zeroCharge (dev.definition.interfaces['${name}'].capacitance.zeroCharge), not a dipole`;
-function readoutsOf(s) {
+// 1.x's port readouts 2.0 reads elsewhere (each read undefined, silently, D2's finding 6): a port is a
+// terminal, its V and stored charge there; σ, the plate's charge per area at each node, is not read
+// out (C·(V − zeroCharge − φ) at r.ports[name].x)
+const member = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`);
+const PORT_READS = {
+  V: (n) => `r.ports${member(n)}.V became r.terminals${member(n)}.V in 2.0 (a port is a terminal: its voltage, current and stored charge are there)`,
+  charge: (n) => `r.ports${member(n)}.charge became r.terminals${member(n)}.charge in 2.0 (the charge its plate stores, C/m² of the device's cross-section)`,
+  sigma: (n) => `r.ports${member(n)}.sigma (1.x: its plate's charge per area of electrode at each node, C/m²) is not read out in 2.0: σ = C·(V − zeroCharge − φ) at each node of r.ports${member(n)}.x, from r.terminals${member(n)}.V, r.phi and dev.definition.ports${member(n)}.capacitance (and ∫aσ dx is r.terminals${member(n)}.charge)`,
+};
+function retiredPort(p) {
+  for (const [k, msg] of Object.entries(PORT_READS)) if (!(k in p)) Object.defineProperty(p, k, { get() { throw new ResultError(msg(p.name)); }, enumerable: false });
+  return p;
+}
+function readoutsOf(s, portNames = []) {
   const interfaces = {};
   for (const fr of s.faceReadouts ?? []) {
     const g = interfaces[fr.name] = { flux: fr.flux, displacement: fr.displacement, gates: {}, planes: {}, adsorbates: {}, rates: [], made: fr.made, oneWay: fr.oneWay, diffuse: fr.diffuse, links: fr.links };
@@ -358,7 +371,11 @@ function readoutsOf(s) {
     else if (f.kind === 'adsorbate') (g.adsorbates[f.plane] ??= {})[f.species] = { theta: f.theta, mu: f.mu };
   }
   for (const fr of s.faceReactions ?? []) interfaces[fr.name].rates.push(fr);
-  const ports = Object.fromEntries((s.ports ?? []).map((p) => [p.name, p]));
+  const ports = Object.fromEntries((s.ports ?? []).map((p) => [p.name, retiredPort(p)]));
+  // (1.x's ports were an array in the definition's order: r.ports[k] read undefined, D2's finding 6)
+  portNames.forEach((name, k) => {
+    if (!(String(k) in ports)) Object.defineProperty(ports, k, { get() { throw new ResultError(`r.ports[${k}] became r.ports[name] in 2.0, by the port's name (here r.ports${member(name)})`); }, enumerable: false });
+  });
   return {
     x: s.x, phi: s.phi, mu: s.mu, c: s.c, V: s.V, Vstd: s.Vstd, muStd: s.muStd, flux: s.flux, region: s.region, terminals: s.terminals, interfaces, ports,
     bulkReactions: s.bulkReactions, amounts: s.amounts, electrodes: s.electrodes, resolution: s.resolution, layers: s.layers,
@@ -367,7 +384,7 @@ function readoutsOf(s) {
 }
 function attachReadouts(r, model, state) {
   let read = null;
-  const get = () => (read ??= readoutsOf(solution2(model, state)));
+  const get = () => (read ??= readoutsOf(solution2(model, state), (model.spec.ports ?? []).map((p) => p.name)));
   for (const k of READOUTS) {
     Object.defineProperty(r, k, r.ok && state ? { get() { return get()[k]; }, enumerable: true, configurable: true } : { get() { return failedRead(r, k); }, enumerable: false });
   }
