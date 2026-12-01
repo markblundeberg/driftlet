@@ -158,7 +158,7 @@ test('step doubling\'s current check on the Fe³⁺/Fe²⁺ CV recorded every mi
 // cycle (instability-fixtures brusselator(3), started 30% off its focus) the phase ran fast by 2.29e-4
 // of t at rtol 1e-3, 3.2× step doubling's 7.1e-5, X 32× rtol off by 100 s, ok. The upward crossing of
 // x* nearest 100 s: 100.49404 s (fixed-step BDF2 at h = 0.004 and 0.002 s, Richardson; review-milne
-// a4-phase). Now the gap in the amounts, 1.5× the local error: 8.2e-5 of t, 6.6e-3 s there.
+// a4-phase). Now the gap in the amounts, 1.5× the local error: 8.1e-5 of t, 6.6e-3 s there.
 test('the Brusselator\'s limit cycle under Milne\'s estimate: its phase within 1e-4 of t at 100 s at rtol 1e-3, as step doubling\'s', () => {
   const { m, s } = brusselator(3);
   const L = m.layout, names = m.spec.species.map((q) => q.name);

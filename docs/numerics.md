@@ -728,7 +728,7 @@ which cost four assemblies per product.
   is measured on fifteen such devices. Where the flow doesn't contract, the errors add up or grow, and
   no step's check sees it:
   - On a limit cycle, an oscillation that sustains itself with no drive to lock its phase, the phase
-    error grows linearly with time. The Brusselator's cycle at $`b = 3`$ runs fast by 8.2e-5 of $`t`$ at
+    error grows linearly with time. The Brusselator's cycle at $`b = 3`$ runs fast by 8.1e-5 of $`t`$ at
     rtol 1e-3 and 7.3e-6 at 1e-4, in proportion to rtol (step doubling 7.1e-5); its period is right to
     rtol, its state at a given time drifts past the promise within some tens of periods (32× rtol off
     at 100 s, fourteen periods, under the estimate before the Milne review's fixes, whose drift was

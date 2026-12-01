@@ -63,7 +63,7 @@
 // rest, a response that follows its drive (the fifteen devices above, and every check below). Where
 // the flow doesn't contract, the errors add up or grow, and no step's check sees it:
 // - On a limit cycle, an oscillation that sustains itself with no drive to lock its phase, the phase
-//   error grows linearly with time: the Brusselator's cycle at b = 3 runs fast by 8.2e-5 of t at the
+//   error grows linearly with time: the Brusselator's cycle at b = 3 runs fast by 8.1e-5 of t at the
 //   default and 7.3e-6 at rtol 1e-4, in proportion to rtol (step doubling 7.1e-5; 2.29e-4 before the
 //   Milne review's M3), so its state at a time drifts past the promise within some tens of periods
 //   (X was 32× rtol off at 100 s under the old estimate) while its period stays within rtol.
@@ -900,7 +900,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // The gap in the stored amounts and the 1.5 (2.0/milne-fixes) cost 1.17× and 1.14× those
   // factorizations at rtol 1e-3 and 1e-4 on the fifteen (steps 1.18×, 1.16×; every device within its
   // promise, the worst of four 0.65 and 0.71 where it was 0.74 and 0.75), +11% on the CV (its zero crossing 1.1× its scale, 0.067×
-  // where |I| is over 1% of its peak) and +2.6% on the axon; the cycle's drift came to 8.2e-5 of t at
+  // where |I| is over 1% of its peak) and +2.6% on the axon; the cycle's drift came to 8.1e-5 of t at
   // rtol 1e-3 and 7.3e-6 at 1e-4, as rtol (step doubling 7.1e-5 at 1e-3).
   const milne = !fixed && method === 'bdf2' && opts.errorEstimate === 'milne';
   const oldest = milne ? sample(model) : null, pred = milne ? sample(model) : null, filtered = milne ? sample(model) : null;
