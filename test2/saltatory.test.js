@@ -20,7 +20,7 @@
 // - promise: false (1.x's per-step control). With the default promise on the 24 terminals' currents,
 //   the rest's advance took 1109 steps to 0.42 ms (the largest 0.53 µs), where promise: false takes
 //   210 steps to 30 ms.
-// On 1 Dec 2026 the arrivals were the compartmental cable's to 0.04 µs (1.x's bound 1 µs) and rest
+// On 1 Dec 2026 the arrivals were the compartmental cable's to 0.04 µs (held to 0.2 µs) and rest
 // Newton's to 1.4e-3 mV.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -153,8 +153,8 @@ test('saltatory conduction: a myelinated axon\'s spike jumps node to node, as a 
     return NaN;
   };
   const got = run.trace.probes.map(at);
-  // (on 1 Dec 2026, 0.04 µs at most)
-  sites.forEach((n, j) => assert.ok(Math.abs(got[j] - arrive[n]) < 1e-6, `node ${n}: ${got[j]} s vs ${arrive[n]}`));
+  // (on 1 Dec 2026, 0.04 µs at most; 1.x's bound was 1 µs, which 2% faster gate rates passed)
+  sites.forEach((n, j) => assert.ok(Math.abs(got[j] - arrive[n]) < 0.2e-6, `node ${n}: ${got[j]} s vs ${arrive[n]}`));
   // 8 mm in about 0.2 ms: some 40 m/s, against 2.7 m/s for the same axon bare (18.73 √(5/238)).
   const v = (8 * P) / (got[4] - got[0]);
   assert.ok(v > 10 * 18.73 * Math.sqrt(a5 / 238e-6), `${v} m/s`);
