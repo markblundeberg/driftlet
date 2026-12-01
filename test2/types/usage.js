@@ -245,7 +245,8 @@ export function usage({ driftlet, kit, plot }) {
 
   const z = diode.impedance({ from: on, f: [1, 1e3] });
   need(z.ok, z.reason ?? '');
-  keys(z, { ...ENVELOPE, terminal: 1, f: 1, omega: 1, rates: 0, Z: 1, Y: 1, points: 1 }, 'impedance');
+  keys(z, { ...ENVELOPE, terminal: 1, f: 1, omega: 1, rates: 0, Z: 1, Y: 1, currents: 1, points: 1 }, 'impedance');
+  for (const t of diode.terminals) { f64(z.currents[t].re, 'impedance.currents[].re'); f64(z.currents[t].im, 'impedance.currents[].im'); }
   arr(z.f, 'impedance.f');
   f64(z.omega, 'impedance.omega');
   f64(z.Z.re, 'impedance.Z.re');
@@ -253,7 +254,7 @@ export function usage({ driftlet, kit, plot }) {
   for (const p of z.points) { bool(p.ok, 'impedance.points[].ok'); if (p.omega !== undefined) num(p.omega, 'impedance.points[].omega'); }
   const zs = diode.impedance({ from: on, rates: [-10, 100] });
   need(zs.ok, zs.reason ?? '');
-  keys(zs, { ...ENVELOPE, terminal: 1, f: 1, omega: 1, rates: 0, Z: 1, Y: 1, points: 1 }, 'impedance (rates)');
+  keys(zs, { ...ENVELOPE, terminal: 1, f: 1, omega: 1, rates: 0, Z: 1, Y: 1, currents: 1, points: 1 }, 'impedance (rates)');
   need(zs.rates !== undefined, 'impedance with rates returns them');
   f64(zs.rates.re, 'impedance.rates.re');
   f64(zs.rates.im, 'impedance.rates.im');
@@ -261,9 +262,22 @@ export function usage({ driftlet, kit, plot }) {
   const st = diode.stability({ from: on });
   keys(st, { ...ENVELOPE, verdict: 1, modes: 1, window: 1 }, 'stability');
   oneOf(st.verdict, ['stable', 'unstable', 'undecided'], 'stability.verdict');
-  for (const m of st.modes) keys(m, { re: 1, im: 1, error: 1 }, 'stability.modes[]');
+  for (const m of st.modes) {
+    keys(m, { re: 1, im: 1, error: 1, profile: 1, left: 1 }, 'stability.modes[]');
+    keys(m.profile, { phi: 1, mu: 1, c: 1, terminals: 1, interfaces: 1, electrodes: 1, ports: 1 }, 'stability.modes[].profile');
+    f64(m.profile.phi.re, 'stability.modes[].profile.phi.re');
+    f64(m.profile.c['e-'].im, "stability.modes[].profile.c['e-'].im");
+    num(m.profile.terminals.right.V.re, 'stability.modes[].profile.terminals.right.V.re');
+    if (m.left) {
+      keys(m.left, { c: 1, terminals: 1, interfaces: 1, electrodes: 1, ports: 1, constrained: 1 }, 'stability.modes[].left');
+      f64(m.left.c['h+'].re, "stability.modes[].left.c['h+'].re");
+      bool(m.left.constrained, 'stability.modes[].left.constrained');
+    }
+  }
   if (st.window) bool(st.window.complete, 'stability.window.complete');
 
+  const plain = diode.branch({ from: on, terminal: 'right', to: 0.5, stability: false });
+  need(plain.ok && plain.points.every((p) => p.stability === null), 'branch with stability: false marks nothing');
   const br = diode.branch({ from: on, terminal: 'right', to: 0.5 });
   need(br.ok, br.reason ?? '');
   keys(br, { ...ENVELOPE, terminal: 1, points: 1, events: 1, end: 1, state: 1, done: 0 }, 'branch');

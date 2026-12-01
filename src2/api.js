@@ -13,9 +13,11 @@
 //   solve({ from?, V?, I?, R?, newtonOnly?, budgetMs?, numerics? })  state 'steady', done
 //   advance({ from?, by | to, V?, I?, R?, record?, rtol?, maxStep?, method?, step?, budgetMs?, promise?, numerics? })
 //                                                                  state 'stepped', done, trace with record
-//   impedance({ from, terminal = 'right', f | omega | rates, numerics? })   f, omega, Z, Y, points
-//   stability({ from, modes?, shifts?, contour?, numerics? })       verdict, modes [{ re, im, error }], window
-//   branch({ from, terminal = 'right', to, budgetMs?, numerics? })  points (each with its state), events, end, done,
+//   impedance({ from, terminal = 'right', f | omega | rates, numerics? })   f, omega, Z, Y, currents, points
+//                                                                  (currents: every terminal's, by name, per volt of the excited one's)
+//   stability({ from, modes?, shifts?, contour?, numerics? })       verdict, modes [{ re, im, error, profile, left }], window
+//                                                                  (each mode's shapes in the result's readouts: src2/mode-shapes.js)
+//   branch({ from, terminal = 'right', to, stability = true, budgetMs?, numerics? })  points (each with its state), events, end, done,
 //                                                                  state (its last point's, so from: br is where it ended)
 //   regrid(grid) → Device (same physics); edit(patch) → Device ('/'-paths by name, D8);
 //   carry(state) → a result whose state is the state on this device (D9), from the device this one
@@ -42,7 +44,7 @@
 // (a call ending at a steady state a growing mode leaves, stepped over: its growth rate and period), 'branch.unlocated',
 // 'advance.budget' (a call budgetMs stopped short of to: the time reached, and a promise over 3× there),
 // 'branch.budget' (a branch budgetMs stopped short of to: the V reached, and how to continue),
-// 'branch.mismatch', 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
+// 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
 // covering under half its region, on every result of the device: a profile is in device x), 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
 // warnings"); none where nothing is past its threshold.
@@ -162,6 +164,7 @@ export const OPTION_RENAMES = {
   },
   stability: {
     frequencies: { to: 'shifts', say: 'frequencies (Hz) became shifts, in s⁻¹: a frequency f is the shift { re: 0, im: 2πf }' },
+    profiles: { to: 'modes', say: "profiles: every mode carries its shapes in 2.0, r.modes[k].profile (each readout's change per unit of the mode) and r.modes[k].left (the mode's amplitude per unit of each stored readout)" },
     state: STATE,
   },
   branch: {
@@ -675,7 +678,10 @@ export class CompiledDevice {
     const unmapped = new Set(), modes = (raw.modes ?? []).map((m) => {
       const { profile, left, unmapped: u } = modeShapes(own, m);
       for (const id of u) unmapped.add(id);
-      return { re: m.lambda?.re ?? m.re, im: m.lambda?.im ?? m.im, error: m.error, profile, left };
+      const mode = { re: m.lambda?.re ?? m.re, im: m.lambda?.im ?? m.im, error: m.error, profile, left };
+      // (1.x's mode.profiles read undefined)
+      Object.defineProperty(mode, 'profiles', { get() { throw new ResultError('r.modes[k].profiles became r.modes[k].profile in 2.0 (phi, mu, c; termV is profile.terminals[name].V), with left, its dual'); }, enumerable: false });
+      return mode;
     });
     const out = { ...raw, warnings: [...(raw.warnings ?? [])] }, nulls = (raw.modes ?? []).filter((m) => !m.left).length;
     if (unmapped.size) out.warnings.push({ code: 'stability.left', message: `every mode's left is null: the device stores on rows no readout names (${[...unmapped].join(', ')}), so a left in the readouts would pair with its profile short of 1` });
