@@ -112,6 +112,7 @@ export { describe } from './describe.js';
 export { traces, speciesRole, typeset } from './traces.js';
 export { particles } from './particles.js';
 export { polarization } from './polarization.js';
+export { live } from './live.js';
 
 export { KitError };
 
