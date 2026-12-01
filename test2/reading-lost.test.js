@@ -63,6 +63,8 @@ test('a left solve that fails is named, never read as a zero: refused under the 
       return a;
     };
     // at the end (refreshes 2 and 3): each current its ledger's, its estimate NaN, never 0 read as one
+    // (under the promise every refresh after the try's first fails: the try at κ = 1, lost, isn't kept,
+    // and the call at κ = √rtol is refused)
     p.at((k) => k >= 2);
     refused(advance(m, s0, c, { t1: 1e-6 }), 'at the end, the promise');
     p.at((k) => k >= 2);
@@ -72,10 +74,12 @@ test('a left solve that fails is named, never read as a zero: refused under the 
       assert.ok(Number.isNaN(y.currentError) && y.current === y.ledger.current, `${n}: ${y.current} (ledger ${y.ledger.current}), its estimate ${y.currentError}`);
     }
     assert.ok(Math.abs(end.state.terminals.electrode.current) > 1e3, 'the electrode\'s current, the ledger\'s');
-    // at a landing alone (its refreshes 2 and 3; the second landing and the end read)
+    // at a landing alone (its refreshes 2 and 3; the second landing and the end read). Under the promise
+    // with a budget the whole call fits in: no try at κ = 1 (a try that lost a landing isn't kept, and
+    // the call at κ = √rtol would read it afresh), so the one call is the one judged
     const record = { at: [5e-7, 1e-6] }, landing = (k) => k === 2 || k === 3;
     p.at(landing);
-    refused(advance(m, s0, c, { t1: 1e-6, record }), 'at a landing, the promise');
+    refused(advance(m, s0, c, { t1: 1e-6, record, budgetMs: 1e9 }), 'at a landing, the promise');
     p.at(landing);
     const landed = warned(advance(m, s0, c, { t1: 1e-6, errorControl: 'local', record }), 'at a landing, \'local\'');
     for (const n of names) {
