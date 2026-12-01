@@ -47,11 +47,14 @@
 //   ideal       amount = p[0]·e^{ζ}, p = [measure·c_ref]: a dilute species' stored amount;
 //               inverse(p, amount) → ζ, the seed relation the cold start uses.
 //   constant    amount = p[0], no inputs: a fixed charge.
+//   marcus      Marcus–Hush–Chidsey, one electron between a metal and a couple: r = k0·P·F(a°)·
+//               (1 − e^{−a}), inputs butlerVolmer's, p = [k0, λ/RT, I(λ, 0), ν…] (below).
 //   hhGate      a gate's relaxation α(V)(1 − x) − β(V)x, inputs (x, v), v the face's gap drop in
 //               thermal units (below): a modulating channel, no affinity.
 //   gated(base, nParams, m)  a base law's rate times Π x_k^{p_k} over m gates (below).
 import * as dual from './dual.js';
 import { bernoulli, bernoulliDerivative } from './kernels/bernoulli.js';
+import { mhcIntegral, mhcLog } from './kernels/marcus.js';
 
 // SG with its N(δη − zδφ̂) term on the end the flux comes from. The flux is the same either way,
 // N = −g·c_L·B(d)·expm1(e) = g·c_R·B(−d)·expm1(−e), but the slopes are not: anchored on the
@@ -496,6 +499,62 @@ export const butlerVolmer = Object.freeze({
     dual.expm1(t[2], X[m]);
     dual.multiply(t[1], t[1], t[2]);
     return dual.multiply(out, t[0], t[1]);
+  },
+});
+
+// Marcus–Hush–Chidsey (1.x's src/boundaries.js mhcRate; Chidsey, Science 251, 919 (1991)): one
+// electron between a metal's Fermi sea and a couple, r = k0·P·F(a°)·(1 − e^{−a}), F = I(λ, a°)/I(λ, 0)
+// (kernels/marcus.js), P = Π_{ν<0} e^{|ν|ζ} and Q = Π_{ν>0} e^{νζ} Butler–Volmer's prefactors at α = 0
+// and 1, a° = a − ln P + ln Q = a + Σν·ζ the affinity with each participant at its reference (the
+// metal's Fermi level and any fixed participant's μ in it, as in a). Inputs (ζ_0 … ζ_{m−1}, a) as
+// butlerVolmer's; p = [k0, λ/RT, I(λ, 0), ν_0 … ν_{m−1}]. Written for a ≥ 0 as above, and for a < 0
+// as its backward form k0·Q·F(−a°)·expm1(a), the same by detailed balance (Q·F(−a°) = P·F(a°)·e^{−a}):
+// neither cancels near equilibrium, r·a ≥ 0 with equality only at a = 0 (a dissipative channel),
+// and near a° = 0 it is Butler–Volmer's α = ½. Where that product isn't finite, or is 0 off a = 0, it
+// is summed in logarithms (mhcLog), as butlerVolmer's: the true rate wherever it is a double, ±∞
+// where it isn't, never NaN.
+const mhcSlopes = (p, x, slope, m, rp, rq, ra) => {
+  for (let k = 0; k < m; k++) { const v = p[3 + k]; slope[k] = v < 0 ? (rp === 0 ? 0 : -v * rp) : (rq === 0 ? 0 : v * rq); }
+  slope[m] = ra;
+};
+export const marcus = Object.freeze({
+  name: 'marcus', version: 1, arity: -1, scratch: 4, affinity: Object.freeze({ input: -1, sign: 1 }),
+  value(p, x, slope) {
+    const m = x.length - 1, a = x[m], lam = p[1], I0 = p[2];
+    let lnP = 0, lnQ = 0;
+    for (let k = 0; k < m; k++) { const v = p[3 + k]; if (v < 0) lnP -= v * x[k]; else lnQ += v * x[k]; }
+    const a0 = a - lnP + lnQ, fwd = a >= 0, s = fwd ? 1 : -1;
+    // the side it runs: forward from P at I(λ, a°), backward from Q at I(λ, −a°); h its (1 − e^{−a}) or expm1(a)
+    const lnX = fwd ? lnP : lnQ, h = fwd ? -Math.expm1(-a) : Math.expm1(a), back = Math.exp(fwd ? -a : a);
+    const { I, dI } = mhcIntegral(lam, s * a0), X = (p[0] * Math.exp(lnX)) / I0;
+    let rate = X * I * h, rd = s * X * dI * h; // rd = ∂rate/∂a°
+    let ra = rd + X * I * back, rp = fwd ? rate - rd : -rd, rq = fwd ? rd : rate + rd;
+    if ((!(Number.isFinite(rate) && Number.isFinite(ra) && Number.isFinite(rp) && Number.isFinite(rq)) || (rate === 0 && a !== 0)) && !Number.isNaN(lnP + lnQ + a)) {
+      // the one-way rate e^{lead}, and each slope as a multiple of it (a zero multiple a zero slope)
+      const { L, dL } = mhcLog(lam, s * a0), lead = Math.log(p[0]) + lnX - Math.log(I0) + L;
+      const mul = (c, q) => (c === 0 ? 0 : c * q);
+      rate = a === 0 ? 0 : s * Math.exp(lead + Math.log(Math.abs(h)));
+      rd = mul(s * dL, rate);
+      ra = rd + Math.exp(lead + (fwd ? -a : a));
+      rp = fwd ? mul(1 - dL, rate) : -rd;
+      rq = fwd ? rd : mul(1 - dL, rate);
+    }
+    mhcSlopes(p, x, slope, m, rp, rq, ra);
+    return rate;
+  },
+  dual(p, X, out, t) {
+    const m = X.length - 1, fwd = X[m][0] >= 0;
+    t[0].fill(0); t[1].fill(0); // ln P, ln Q
+    for (let k = 0; k < m; k++) { const v = p[3 + k]; dual.scale(t[2], X[k], Math.abs(v)); dual.add(t[v < 0 ? 0 : 1], t[v < 0 ? 0 : 1], t[2]); }
+    dual.subtract(t[2], X[m], t[0]);
+    dual.add(t[2], t[2], t[1]); // a°
+    if (!fwd) dual.scale(t[2], t[2], -1);
+    dual.mhc(t[2], t[2], p[1]); // I(λ, ±a°)
+    dual.exp(t[3], fwd ? t[0] : t[1]); // P or Q
+    dual.multiply(t[2], t[2], t[3]);
+    if (fwd) { dual.scale(t[3], X[m], -1); dual.expm1(t[3], t[3]); dual.scale(t[3], t[3], -1); } else dual.expm1(t[3], X[m]);
+    dual.multiply(out, t[2], t[3]);
+    return dual.scale(out, out, p[0] / p[2]);
   },
 });
 

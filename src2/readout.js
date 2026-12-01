@@ -82,7 +82,7 @@ import { FARADAY, EPS0 } from './constants.js';
 import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
 import { tieReadback, sharedEntries } from './ties.js';
-import { butlerVolmerDrawn, drawReport } from './draw.js';
+import { isDrawn, drawReport } from './draw.js';
 import { layerReach, cautions, layerResolution } from './conditions.js';
 import { transportMatrix } from './stefan.js';
 import { gradedAt } from './definition.js';
@@ -220,10 +220,10 @@ export function solution(model, state) {
       const draw = [];
       if (layer) {
         for (const c of L.channels) {
-          if (c.law !== butlerVolmerDrawn || !c.id.endsWith(`@${f}`)) continue;
+          if (!isDrawn(c.law) || !c.id.endsWith(`@${f}`)) continue;
           const x = c.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), rx = fc.reactions[+c.id.slice(2, c.id.indexOf('@'))];
           const free = rx.nu.filter((t) => t.plane === 'edge');
-          for (const e of drawReport(c.params, x, ws.rate[c.index])) draw.push({ reaction: c.id, species: species[free[e.k].i].name, theta: e.theta, drawn: e.drawn, shift: e.shift });
+          for (const e of drawReport(c.params, x, ws.rate[c.index], c.law)) draw.push({ reaction: c.id, species: species[free[e.k].i].name, theta: e.theta, drawn: e.drawn, shift: e.shift });
         }
       }
       electrodes.push({ face: f, name: fc.name, charge, ...r, ...(layer && { resolution: 0, diffuse: true, draw }) });

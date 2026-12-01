@@ -105,13 +105,13 @@
 // a cross-section (definition.js geometry) totals: mol/s, mol, a channel's rate per area times its scale.
 // Nothing outside this file reads a feature's kind: every pass reads these roles.
 import { FARADAY, EPS0 } from './constants.js';
-import { sg, sgFlow, mixing, linear, massAction, srh, srhStat, auger, ideal, constant, source, butlerVolmer, hhGate, gated } from './constitutive.js';
+import { sg, sgFlow, mixing, linear, massAction, srh, srhStat, auger, ideal, constant, source, butlerVolmer, marcus, hhGate, gated } from './constitutive.js';
 import { crossSection } from './grid.js';
 import { maxwellStefan, volumeFlux } from './stefan.js';
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 import { coverageStore, adsorptionRate, sited } from './adsorption.js';
 import { hopRate } from './host.js';
-import { butlerVolmerDrawn } from './draw.js';
+import { butlerVolmerDrawn, marcusDrawn } from './draw.js';
 import { statStore, sgStat, sgExcess, inConcentrations, KIND } from './statistics.js';
 import { gradedAt, profileAt, c0At } from './definition.js';
 
@@ -763,17 +763,19 @@ function conductorFace(spec, f) {
   face.reactions.forEach((rx, k) => {
     const nodeOf = (t) => (t.plane === 'metal' ? M : E);
     const free = rx.nu.filter((t) => t.plane === 'edge');
-    const exps = free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
+    // (Butler–Volmer's params, or Marcus–Hush–Chidsey's: constitutive.js marcus, its inputs the same)
+    const exps = rx.mhc ? null : free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
+    const [law, params] = rx.mhc ? [marcus, [rx.k0, rx.mhc.lam, rx.mhc.I0, ...free.map((t) => t.nu)]] : [butlerVolmer, [rx.k0, rx.alpha, ...exps]];
     const affinity = affine(rx.nu.map((t) => [key.eta(nodeOf(t), t.i), -t.nu]), rx.fixedA);
     const base = { id: `bv${k}@${f}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [key.eta(nodeOf(t), t.i), t.nu]), support: [], scale: Af, ...fixedShare(rx, `interfaces['${face.name}'].reactions[${k}]`) };
     // (at the edge node: each participant's concentration, as a bulk reaction's)
-    if (!d) { channels.push({ ...base, ...kinetics(spec, E, gradedAt(elec, regions[metal === 'left' ? f + 1 : f], grid.x[E]), free.map((t) => t.i), butlerVolmer, [rx.k0, rx.alpha, ...exps], [affinity]) }); return; }
+    if (!d) { channels.push({ ...base, ...kinetics(spec, E, gradedAt(elec, regions[metal === 'left' ? f + 1 : f], grid.x[E]), free.map((t) => t.i), law, params, [affinity]) }); return; }
     // (its prefactor at the participants' concentrations at the plane: a modelled one, neutral there,
     // through its model's ζ, planeKinetics; read as e^ζ it was the activity, up to 5× under a lattice
     // or Redlich–Kister sites: the review's finding 7)
     const rest = [affinity, affine([[P, 1], [key.phi(E), -1]]), ...layerIons.map(zetaAtEdge)];
-    const kin = planeKinetics(elec, free.map((t) => t.i), (j) => zetaAtPlane({ i: j }), butlerVolmerDrawn,
-      [rx.k0, rx.alpha, free.length, ...exps, ...free.map((t) => t.nu), ...free.map((t) => elec.D[t.i]), ...free.map((t) => layerIons.indexOf(t.i)),
+    const kin = planeKinetics(elec, free.map((t) => t.i), (j) => zetaAtPlane({ i: j }), rx.mhc ? marcusDrawn : butlerVolmerDrawn,
+      [rx.k0, rx.mhc ? rx.mhc.lam : rx.alpha, free.length, ...(rx.mhc ? [rx.mhc.I0] : exps), ...free.map((t) => t.nu), ...free.map((t) => elec.D[t.i]), ...free.map((t) => layerIons.indexOf(t.i)),
         layerIons.length, A, ...layerIons.map((j) => elec.cRef[j]), ...layerIons.map((j) => spec.species[j].z)], rest);
     channels.push({ ...base, ...kin, affinity: { input: kin.inputs.length - rest.length, sign: 1 } });
   });
@@ -1013,7 +1015,7 @@ function port(spec, k) {
       const keyOf = (t) => (t.at === 'outside' ? outside(t.i) : t.at === 'surface' ? surfKey(t.s, g) : key.eta(g, t.i));
       // (the node's participants that store: a conductor's carrier, a host's, has activity 1)
       const free = rx.nu.filter((t) => t.at === 'surface' || (t.at === 'node' && host.conductor?.species !== t.i));
-      const exps = free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
+      const exps = rx.mhc ? null : free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
       // its prefactor in concentrations, as kinetics() writes a face's or a bulk reaction's: each node
       // participant an ideal store's borrowed ζ, or under a statistics model the model's ζ there; each
       // surface species its lattice's ζ (ln(θ/θ₀)), read as ln(c/c_ref) = ln θ through the lattice's
@@ -1021,6 +1023,8 @@ function port(spec, k) {
       const reg = spec.regions[p.region], mat = gradedAt(host, reg, spec.grid.x[g]), zs = (s) => affine([[surfKey(s, g), 1]], -p.surface[s].mu0 / RT);
       const inputs = [], shape = [], blocks = [];
       for (const t of free) {
+        // (Marcus–Hush–Chidsey's reads a surface species at its Langmuir activity, ζ = ln(θ/θ₀), below)
+        if (t.at === 'surface' && rx.mhc) { inputs.push(zs(t.s)); shape.push(0); continue; }
         if (t.at === 'surface') { inputs.push(...p.surface.map((_, s) => zs(s))); shape.push(M.length); blocks.push(t.s, ...M); continue; }
         const k = mat.modelOf?.[t.i] ?? -1;
         if (k < 0) { inputs.push(activity(key.amount(g, t.i))); shape.push(0); continue; }
@@ -1028,12 +1032,17 @@ function port(spec, k) {
         inputs.push(...md.species.map((j) => zetaAt(spec, g, j, mat))); shape.push(Mm.length); blocks.push(mat.slotOf[t.i], ...Mm);
       }
       inputs.push(affine(rx.nu.map((t) => [keyOf(t), -t.nu]), rx.fixedA));
-      let law = butlerVolmer, params = [rx.k0 * A, rx.alpha, ...exps];
-      if (blocks.length) { law = inConcentrations(butlerVolmer, params.length, free.length + 1, shape); params = [...params, ...blocks]; }
+      const kind = rx.mhc ? marcus : butlerVolmer;
+      let law = kind, params = rx.mhc ? [rx.k0 * A, rx.mhc.lam, rx.mhc.I0, ...free.map((t) => t.nu)] : [rx.k0 * A, rx.alpha, ...exps];
+      if (blocks.length) { law = inConcentrations(kind, params.length, free.length + 1, shape); params = [...params, ...blocks]; }
       // and on a surface, its transition state's bare sites: with the prefactor at the coverages,
-      // θ₀^(m − αΔ) makes 1.x's Langmuir kinetics, forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ) (adsorption.js sited)
-      if (m && (rx.bare !== 0 || rx.delta !== 0 || free.some((t) => t.at === 'surface'))) {
-        law = sited(law, inputs.length, m); params = [...params, rx.bare - rx.alpha * rx.delta]; inputs.push(...p.surface.map((_, s) => zs(s)));
+      // θ₀^(m − αΔ) makes 1.x's Langmuir kinetics, forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ) (adsorption.js sited).
+      // Marcus–Hush–Chidsey's, 1.x's ln P + m·ln θ₀ and ln Q + (m − Δ)·ln θ₀ with each surface species at
+      // its θ: read at ln(θ/θ₀), its a° the standard one, and θ₀^(m + R) on the whole (R its surface
+      // reactants' Σ|ν|), the same rate
+      const R = rx.nu.reduce((t, x) => t + (x.at === 'surface' && x.nu < 0 ? -x.nu : 0), 0), K = rx.mhc ? rx.bare + R : rx.bare - rx.alpha * rx.delta;
+      if (m && (rx.mhc ? K !== 0 : rx.bare !== 0 || rx.delta !== 0 || free.some((t) => t.at === 'surface'))) {
+        law = sited(law, inputs.length, m); params = [...params, K]; inputs.push(...p.surface.map((_, s) => zs(s)));
       }
       channels.push({ id: `pbv${q}@${name}:${g}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [keyOf(t), t.nu]), support: [[g, w]], ...fixedShare(rx, `ports['${name}'].reactions[${q}]`), law, params, inputs });
     });

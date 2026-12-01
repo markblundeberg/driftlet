@@ -161,7 +161,11 @@ level and no φ of its own, and the electrolyte's edge, with the gap between the
 zeroCharge), with no copy beside it. Its record is one store, the metal's surface charge as the
 carrier's excess at the metal's edge node, booked as charge in the electrolyte edge's Gauss row. It
 seeds 0, so a floating conductor (between two electrolytes) starts uncharged. A conductor's face may
-carry Butler–Volmer reactions. Each participant sits on its plane (the carrier on the metal's, the
+carry Butler–Volmer reactions, or Marcus–Hush–Chidsey ones (`lambda` in place of `alpha`: the
+`marcus` law, $`r = k_0 P\,F(a^\circ)\,(1 - e^{-a})`$ with $`F`$ the Fermi-weighted integral of src2/kernels/marcus.js,
+read from the same inputs, and beside an analytic layer `marcusDrawn`, drawn as Butler–Volmer is,
+since its forward rate goes as its reactants' concentrations and its backward as its products' at a
+held Fermi level). Each participant sits on its plane (the carrier on the metal's, the
 ions on the edge's), and the channel is dissipative. A current- or resistance-driven terminal
 behind a conductor folds the metal's solved rows into its own (`terminalRows`, weight z), so its row
 reads the current at the face rather than through the metal's conductance. Impedance's cuts carry
@@ -358,8 +362,11 @@ window, so the window holds a·(to − from) of electrode on any grid. 1.x gave 
 node's whole box, a·C·h/2, a capacitance set by the mesh. A window of no width is refused here:
 at a point the host is a face (a capacitive face or contact). The record places, at each node of
 the window, a plate store, C·(V − zeroCharge − φ) per area, in the node's Gauss row (at ε = 0, its
-neutrality ρ + aσ = 0), which is the terminal's charge; and each reaction, Butler–Volmer, its node
-participants at their stores' activities. The outside phase is one held level per outside species,
+neutrality ρ + aσ = 0), which is the terminal's charge; and each reaction, Butler–Volmer (or
+Marcus–Hush–Chidsey), its node participants at their stores' activities. On a surface,
+Marcus–Hush–Chidsey reads each surface species at its Langmuir activity $`\theta/\theta_0`$ and takes
+$`\theta_0^{m+R}`$ on the whole ($`R`$ its surface reactants' $`\sum|\nu|`$): 1.x's $`\ln P + m\ln\theta_0`$ and
+$`\ln Q + (m-\Delta)\ln\theta_0`$ with each at its coverage, the same rate. The outside phase is one held level per outside species,
 outside every block, at z·(V̂ + offset/V_T). Its readback is the port's current, and the probe's
 reference shift moves `offset`. A window's end box is kept even where a contact sets φ there: its
 plate's countercharge is in the contact's readback (1.x dropped that box, half a cell short).

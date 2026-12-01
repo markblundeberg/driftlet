@@ -381,7 +381,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | a face reaction at a non-conductor face, `(left)`/`(right)` labels (ion transfer, a pump) | the same; a label may also be the side's region's name, `'Li+(cathode)'` | — (a species on both sides needs its link given, as in 1.x) |
 | a face reaction by sides, `{ left: { 'Li+': -1 }, right: { 'Li+': 1 }, k0 }` | an equation (or `nu`) with labels, `'Li+(left) = Li+(right)'` | `DefinitionError: interfaces["n\|p"].reactions[0].left: 1.x's { left, right } spelling is an equation (or nu) in 2.0, …` |
 | interface SRH, `srh: { vn, vp, n1 }` at a face; exciton splitting | the same, at a pinned face (its $`p_1 = n p\,e^{-a}/n_1`$ as 1.x's, the face's dipole in it) | — (at a capacitive face, whose drop would move p₁: **2.x**) |
-| a face or port reaction's `lambda` (Marcus–Hush–Chidsey) | the same | **2.0.0, not yet** |
+| a face or port reaction's `lambda` (Marcus–Hush–Chidsey) | the same | — |
 | a reaction's `vmax`, `K` (saturating kinetics) | mass action with its participants held (below) | **dropped** |
 | a reaction's `fixed` participants (`'Ag(s)'`, H₂O, H₂, ATP) in `bulkReactions`, at a face, at a port | the same | — |
 | `fixed: { photon: μ }` generating from a photon reservoir | the same (a reversible chemostat at μ, as 1.x's); for light as a constant rate, `light: { name: { material, rate } }` | — |
