@@ -22,7 +22,10 @@
 // method: 'bdf2' (default) or 'be'. BDF2 starts with BE and uses ratios up to 2. With step
 // supplied the driver takes fixed, clipped steps. A stalled fixed solve retries from its
 // accepted sample if a weak island can be resolved by summing its balance rows. Adaptive
-// stepping estimates endpoint error against two half steps in the same time formula. The norm
+// stepping estimates endpoint error against two half steps in the same time formula
+// (errorEstimate 'halves', the default); errorEstimate 'milne' estimates a BDF2 step's against a
+// predictor through the last three accepted samples instead, one Newton solve a step where the half
+// steps take three (its estimate, below, says what it keeps and costs). The norm
 // includes storage, potentials and regular terminal currents, with scales rtol, atol (thermal
 // units), amountAtol (mol/m²), currentAtol (A/m²). Rejected trials keep the accepted history.
 // Through a cross-section (a geometry) both floors stay per area: currentAtol times each terminal's
@@ -750,26 +753,53 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (or its carried chain's), a breakpoint or a jump; before, the two half steps. Its local error, for
   // variable-step BDF2 (a = 1 + q/(1+q), b = q²/(1+q), q = h/h₁): LTE = −[a·h³ − b·((h+h₁)³ − h³)]·x‴/(6a),
   // x‴ ≈ 6·(x_c − x_p)/(h·(h+h₁)·(h+h₁+h₂)) from the predictor's Newton form (2/9 of the gap at equal
-  // steps; the predictor's own error alone, so 11/9 of the corrector's at equal steps: conservative).
-  // A terminal current's predictor extrapolates the three steps' own currents, each F·ΔQ/h of its
-  // step, whose round-off goes as 1/h: the gap is taken less those floors, Σ|l_k|·floor_k with the
-  // extrapolation's weights l_k, as well as the corrector's. (Less the corrector's alone, the Fe CV at
-  // rtol 1e-5 collapsed to 1e-16 s steps at 9.0 s, a shorter step reading worse once short steps
-  // filled the history: 2.0/speed-build.)
+  // steps; the predictor's error alone, so 11/9 of the corrector's at equal steps: conservative).
+  // A terminal's current is checked on the charge it passed, P: over a step ΔP = (h·I + b·ΔP₋₁)/a (record's
+  // charge, BE's h·I), so a·ΔP − b·ΔP₋₁ = h·I, BDF2's own integral of the current, which errs as a state
+  // does at any step ratio. The gap is ΔP against its predictor through the last three P's, judged against
+  // h·(currentAtol + κ·rtol·|I|) plus the charges' round-off, each step's F·chargeFloor (step-equation.js:
+  // the Gauss rows' rounding, in charge units, no 1/h). (Not the currents themselves, the speed study's
+  // form: each is F·ΔQ/h through BDF2's formula, whose bias −c(q)·h²·Q‴ depends on the step ratio, so
+  // after a change of ratio, at each landing of a record, the gap was the biases' difference, which a
+  // shorter step doesn't shrink: on the Fe CV recorded every mV at rtol 1e-4, 153 rejections, mostly in
+  // pairs, and its current up to 2× rtol off away from its zero crossing, 34× at it; on the charge,
+  // 46 rejections over 2.4× the steps, 0.08× and 1.3× (2.0/milne). And the currents' round-off goes as
+  // 1/h: less only the corrector's floor, the CV collapsed at rtol 1e-5 to 1e-16 s steps at 9.0 s, a
+  // shorter step reading worse once short steps filled the history, 2.0/speed-build; less them all, the
+  // floor about the scale's size, max(0, gap − floor) went from 0 to several times the scale over a
+  // factor of 2 in h, and the controller chattered on it.)
+  // Measured, not proved (2.0/milne: the held-current build's fifteen devices, each checkpoint its own
+  // advance, against the accuracy work's references): within the promise on every device at rtol 1e-3,
+  // 1e-4 and 1e-6, the worst ratio over four checkpoints 0.74, 0.75 and 1.9 (step doubling's 1.8, 1.4 and
+  // 1.4), at 0.66×, 0.64× and 0.34× step doubling's factorizations in all; at the in-decay checkpoints
+  // within 1.3×, its first runs 2.3–3.6× closer than step doubling's, so its reruns cost less. It gives
+  // ground on the MOS (0.14 of its scale against 0.04 at 1e-4), the charged well at 1e-6 (1.9 against
+  // 1.4) and the axon's membrane on its upstroke (1.3× step doubling's error). The Fe CV recorded every
+  // mV: its current within 0.1 of rtol where it is over 1% of its peak (step doubling 0.36–0.5), 1.3–1.6×
+  // its scale at its zero crossing (step doubling 6–9×), at 0.54–0.57× the factorizations; the axon at
+  // 300 landings at 0.33–0.39×. Near the charges' floor (the CV at rtol 1e-5, the floor ~100× the scale)
+  // it rejects single steps, 2.8% of them, and doesn't collapse: a halved step reads lower.
   const milne = !fixed && method === 'bdf2' && opts.errorEstimate === 'milne';
   const oldest = milne ? sample(model) : null, pred = milne ? sample(model) : null;
-  const Ihist = milne ? [0, 1, 2].map(() => new Float64Array(nextV.length)) : null, Fhist = [0, 0, 0], Ipred = milne ? new Float64Array(nextV.length) : null;
+  // (ΔP of the last two accepted steps, and their charge floors)
+  const passed = milne ? [new Float64Array(nextV.length), new Float64Array(nextV.length)] : null, passedFloor = [0, 0];
   let tOldest = NaN, depth = 0;
+  if (milne) {
+    diagnostics.milne = 0;
+    // (a call that continues a history without the chain: the last step's charge as h·I, its ledger's;
+    // the error that leaves falls by b/a, a third at equal steps, each step before the estimate reads it)
+    if (dtLast > 0) model.terminals.forEach((t, k) => { const T = state.terminals?.[t.name]; passed[0][k] = (state.lastStep ?? 0) * (T?.ledger?.current ?? 0) || 0; });
+  }
   // (the chain carried in by a state whose BDF2 history this call continues: state.history.milne)
   const chain = milne && dtLast > 0 ? state.history.milne : undefined;
   if (chain !== undefined) {
     const nT0 = nextV.length;
     if (!(chain && validPair(chain.oldest ?? {}, L.n) && Number.isFinite(chain.oldest.time) && chain.oldest.time < older.time &&
-      Number.isSafeInteger(chain.depth) && chain.depth >= 0 && Array.isArray(chain.currents) && chain.currents.length === 3 &&
-      chain.currents.every((I) => I instanceof Float64Array && I.length === nT0 && I.every(Number.isFinite)) &&
-      Array.isArray(chain.floors) && chain.floors.length === 3 && chain.floors.every((f) => Number.isFinite(f) && f >= 0))) return fail('invalid transient history (its Milne chain, state.history.milne)');
+      Number.isSafeInteger(chain.depth) && chain.depth >= 0 && Array.isArray(chain.passed) && chain.passed.length === 2 &&
+      chain.passed.every((P) => P instanceof Float64Array && P.length === nT0 && P.every(Number.isFinite)) &&
+      Array.isArray(chain.floors) && chain.floors.length === 2 && chain.floors.every((f) => Number.isFinite(f) && f >= 0))) return fail('invalid transient history (its Milne chain, state.history.milne)');
     oldest.u.set(chain.oldest.u); oldest.uLo.set(chain.oldest.uLo); tOldest = chain.oldest.time; depth = chain.depth;
-    chain.currents.forEach((I, k) => Ihist[k].set(I)); chain.floors.forEach((f, k) => { Fhist[k] = f; });
+    chain.passed.forEach((P, k) => passed[k].set(P)); chain.floors.forEach((f, k) => { passedFloor[k] = f; });
   }
   function milneEstimate(h, h1, h2) {
     const H = h + h1, HH = H + h2;
@@ -778,21 +808,20 @@ function attemptRun(model, state, drive, options, control, leases) {
       pred.u[k] = l0 * (oldest.u[k] + oldest.uLo[k]) + l1 * (older.u[k] + older.uLo[k]) + l2 * (old.u[k] + old.uLo[k]);
       pred.uLo[k] = 0;
     }
-    for (let k = 0; k < Ipred.length; k++) Ipred[k] = l0 * Ihist[2][k] + l1 * Ihist[1][k] + l2 * Ihist[0][k];
     pred.V.set(candidate.V);
     evaluate(model, pred.u, pred.uLo, pred.V, pred.ws);
     const q = h / h1, a = 1 + q / (1 + q), b = q * (q / (1 + q));
     const C = Math.abs(a * h * h * h - b * (H * H * H - h * h * h)) / (a * h * H * HH);
     currentLimited = false;
     let error = statesError(pred, candidate, candidate);
-    const floorP = Math.abs(l0) * Fhist[2] + Math.abs(l1) * Fhist[1] + Math.abs(l2) * Fhist[0];
+    // (P_c − P_p = ΔP + l₁·ΔP₁ + l₀·(ΔP₁ + ΔP₂), the weights summing to 1)
+    const floor = (coarseFloor * h) / a + (Math.abs(l1) + Math.abs(l0)) * passedFloor[0] + Math.abs(l0) * passedFloor[1];
     for (let k = 0; k < coarseI.length; k++) {
-      const size = Math.max(Math.abs(coarseI[k]), Math.abs(Ipred[k]));
-      const gap = Math.max(0, Math.abs(coarseI[k] - Ipred[k]) - coarseFloor - floorP);
-      const ratio = gap / (currentAtol[k] + rtolL * size || Number.MIN_VALUE);
+      const dP = (h * coarseI[k] + b * passed[0][k]) / a, gap = Math.abs(dP + l1 * passed[0][k] + l0 * (passed[0][k] + passed[1][k]));
+      const ratio = gap / (h * (currentAtol[k] + rtolL * Math.abs(coarseI[k])) + floor || Number.MIN_VALUE);
       if (ratio > error) { error = ratio; currentLimited = true; floorLimited = false; }
     }
-    diagnostics.milne = (diagnostics.milne ?? 0) + 1;
+    diagnostics.milne++;
     return C * error;
   }
 
@@ -1053,8 +1082,11 @@ function attemptRun(model, state, drive, options, control, leases) {
     diagnostics.largestStep = Math.max(diagnostics.largestStep ?? 0, h);
     if (milne) {
       oldest.u.set(older.u); oldest.uLo.set(older.uLo); tOldest = older.time;
-      const last = Ihist[2]; Ihist[2] = Ihist[1]; Ihist[1] = Ihist[0]; Ihist[0] = last; last.set(coarseI);
-      Fhist[2] = Fhist[1]; Fhist[1] = Fhist[0]; Fhist[0] = coarseFloor;
+      // (this step's ΔP, by its own formula: BDF2's, or BE's h·I)
+      const q = useOlder ? h / dtLast : 0, a = (1 + 2 * q) / (1 + q), b = (q * q) / (1 + q), last = passed[1];
+      passed[1] = passed[0]; passed[0] = last;
+      for (let k = 0; k < nextV.length; k++) last[k] = (h * coarseI[k] + b * passed[1][k]) / a;
+      passedFloor[1] = passedFloor[0]; passedFloor[0] = (coarseFloor * h) / a;
       depth = hitEdge ? 0 : depth + 1;
     }
     const spare = older;
@@ -1243,8 +1275,9 @@ function attemptRun(model, state, drive, options, control, leases) {
       ...(impulses.length && { impulses }),
       carried: carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, capped: !!control.cap },
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time },
-        // (errorEstimate 'milne': its predictor's chain, the sample before previous and the last three steps' currents)
-        ...(milne && depth > 0 && { milne: { depth, oldest: { u: Float64Array.from(oldest.u), uLo: Float64Array.from(oldest.uLo), time: tOldest }, currents: Ihist.map((I) => Float64Array.from(I)), floors: [...Fhist] } }) } }),
+        // (errorEstimate 'milne': its predictor's chain, the sample before previous, the charges passed over
+        // the last two steps and their floors)
+        ...(milne && depth > 0 && { milne: { depth, oldest: { u: Float64Array.from(oldest.u), uLo: Float64Array.from(oldest.uLo), time: tOldest }, passed: passed.map((P) => Float64Array.from(P)), floors: [...passedFloor] } }) } }),
     },
   };
 }

@@ -5,12 +5,14 @@
 // The decays' references are the design study's, as in advance-current.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { advance } from '../src2/advance.js';
 import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { solution } from '../src2/readout.js';
 import { diode, isomers } from './slice-fixtures.js';
 import { mos, openBase } from './stability-fixtures.js';
+import { cvCell, sweep } from './cv-fixtures.js';
 
 const ran = (r, what) => { assert.ok(r.ok, `${what}: ${r.reason}`); return r; };
 const near = (a, b, tolerance, name) => assert.ok(Math.abs(a - b) <= tolerance, `${name}: ${a} vs ${b}, tolerance ${tolerance}`);
@@ -28,17 +30,21 @@ test('errorEstimate is \'halves\' (the default) or \'milne\', and anything else 
   ran(advance(m, start, { V: { left: 0, right: 0 } }, { t1: 1e-3, errorEstimate: 'halves' }), 'halves by name');
 });
 
-// Closed isomers relaxing: the amount's closed form (advance.test.js's adaptive analytic answer), at a
-// half the factorizations or fewer, Milne's estimate taking every BDF2 step past its first three.
-test('closed isomers relax to their analytic answer under Milne\'s estimate, at half step doubling\'s factorizations or fewer', () => {
+// Closed isomers relaxing: the amount's closed form (advance.test.js's adaptive analytic answer). At each
+// rtol Milne's error within 1.5× step doubling's (both measured 0.18–0.21 of rtol: its estimate scaled as
+// the half steps' is; ten times too lax, it was 0.74–0.97, 3.5–4.5× theirs, and still within rtol, so the
+// promise alone doesn't see it), at half step doubling's factorizations or fewer.
+test('closed isomers relax to their analytic answer under Milne\'s estimate, as close as step doubling at each rtol, at half its factorizations or fewer', () => {
   const m = compile(isomers({ V: 0 })), zero = { V: { left: 0, right: 0 } };
   const start = ran(advance(m, null, zero, { t1: 0 }), 'the start').state;
   const K = Math.exp(2000 / m.RT), a = 1.5 / (1 + K), exact = a + (1 - a) * Math.exp(-1 - 1 / K);
-  const runs = Object.fromEntries(['halves', 'milne'].map((e) => [e, ran(advance(m, start, zero, { t1: 0.1, rtol: 3e-6, errorEstimate: e }), e)]));
-  const d = runs.milne.diagnostics;
-  for (const [e, r] of Object.entries(runs)) near(solution(m, r.state).amounts[0] / 1e-6, exact, 3e-5, `${e}: the amount`);
-  assert.ok(d.milne >= d.accepted - 4 && d.bdf2 > 0, `Milne's estimate on the BDF2 steps: ${d.milne} of ${d.accepted + d.rejected} trials`);
-  assert.ok(d.factorizations <= runs.halves.diagnostics.factorizations / 2, `factorizations ${d.factorizations} against step doubling's ${runs.halves.diagnostics.factorizations}`);
+  for (const rtol of [1e-3, 1e-4, 3e-6]) {
+    const runs = Object.fromEntries(['halves', 'milne'].map((e) => [e, ran(advance(m, start, zero, { t1: 0.1, rtol, errorEstimate: e }), `${e} at ${rtol}`)]));
+    const error = (e) => Math.abs(solution(m, runs[e].state).amounts[0] / 1e-6 - exact), d = runs.milne.diagnostics;
+    assert.ok(error('milne') <= rtol * exact && error('milne') <= 1.5 * error('halves'), `rtol ${rtol}: Milne's error ${error('milne')} against step doubling's ${error('halves')}`);
+    assert.ok(d.milne >= d.accepted - 4 && d.bdf2 > 0, `Milne's estimate on the BDF2 steps: ${d.milne} of ${d.accepted + d.rejected} trials`);
+    assert.ok(d.factorizations <= runs.halves.diagnostics.factorizations / 2, `rtol ${rtol}: factorizations ${d.factorizations} against step doubling's ${runs.halves.diagnostics.factorizations}`);
+  }
 });
 
 // The held-current promise under Milne: each decay ~16–17 e-folds after its step, where the norm can't
@@ -65,14 +71,14 @@ for (const d of DECAYS) {
 }
 
 // Across calls: the state carries Milne's chain (state.history.milne: the sample before its previous one
-// and the last three steps' currents), so the next call takes Milne's estimate from its first step;
+// and the charges passed over the last two steps), so the next call takes Milne's estimate from its first step;
 // without it the call starts on the two half steps, three of them, and ends where the chain does to
 // within rtol.
 test('Milne\'s chain is carried across calls in state.history.milne: the next call takes no half steps', () => {
   const { m, s0, c } = stepped(diode({ Va: 0.3 }), 'left', 0.3, 0.32), rtol = 1e-3;
   const a = ran(advance(m, s0, c, { t1: 1e-9, rtol, ...MILNE }), 'to 1e-9 s');
   const chain = a.state.history.milne;
-  assert.ok(chain && chain.depth >= 3 && chain.currents.length === 3, 'the chain in the state');
+  assert.ok(chain && chain.depth >= 3 && chain.passed.length === 2, 'the chain in the state');
   const b = ran(advance(m, a.state, c, { t1: 3e-9, rtol, ...MILNE }), 'on, with the chain');
   assert.equal(b.diagnostics.milne, b.diagnostics.accepted + b.diagnostics.rejected, 'every trial Milne\'s');
   const { milne: _, ...history } = a.state.history;
@@ -81,7 +87,29 @@ test('Milne\'s chain is carried across calls in state.history.milne: the next ca
   const yb = b.state.terminals.left, yc = cold.state.terminals.left;
   assert.ok(Math.abs(yb.current - yc.current) <= rtol * Math.abs(yb.current), `the two ends: ${yb.current} and ${yc.current}`);
   // (a chain that doesn't fit the model is refused, as any invalid history)
-  const bad = advance(m, { ...a.state, history: { ...a.state.history, milne: { ...chain, currents: chain.currents.slice(1) } } }, c, { t1: 3e-9, rtol, ...MILNE });
+  const bad = advance(m, { ...a.state, history: { ...a.state.history, milne: { ...chain, passed: chain.passed.slice(1) } } }, c, { t1: 3e-9, rtol, ...MILNE });
   assert.equal(bad.ok, false);
   assert.match(bad.reason, /invalid transient history \(its Milne chain/);
+});
+
+// The Fe CV recorded every millivolt (record.test.js's) under Milne's estimate at rtol 1e-3, each landed
+// current against step doubling's at rtol 1e-6 (fixtures/cv-ref.mjs). Its record cuts a step at every
+// landing, so the step ratio changes every 10 ms: a check on the currents themselves, each F·ΔQ/h with a
+// bias that depends on its step's ratio, read the biases' difference there (rejections in pairs, and up
+// to 2× rtol off away from the zero crossing, 26× its scale at it); on the charge passed, within rtol.
+test('the Fe³⁺/Fe²⁺ CV recorded every millivolt under Milne\'s estimate: each current within rtol where it is over 1% of its peak, within 3× its scale at its zero crossing', () => {
+  const ref = JSON.parse(readFileSync(new URL('./fixtures/cv-ref.json', import.meta.url), 'utf8'));
+  const nu = 0.1, rtol = 1e-3, m = compile(cvCell()), sw = sweep(nu), start = ran(solve(m, null, { V: { left: sw.from } }), 'the start');
+  const cv = ran(advance(m, start.state, sw.drive, { t1: sw.period, breakpoints: sw.breakpoints, record: { every: 1e-3 / nu }, rtol, ...MILNE }), 'the sweep');
+  const d = cv.diagnostics, I = cv.trace.terminals.left.current, peak = Math.max(...ref.I.map(Math.abs));
+  assert.equal(I.length, ref.I.length);
+  assert.ok(d.milne > 0.9 * d.accepted && d.rejected < 0.02 * d.accepted, `Milne's on ${d.milne} of ${d.accepted} steps, ${d.rejected} rejected`);
+  let far = { ratio: 0 }, zero = { size: Infinity };
+  I.forEach((x, k) => {
+    const r = ref.I[k], ratio = Math.abs(x - r) / (rtol * Math.abs(r) + 1e-10);
+    if (Math.abs(r) > 0.01 * peak && ratio > far.ratio) far = { ratio, t: ref.t[k], x, r };
+    if (Math.abs(r) < zero.size) zero = { size: Math.abs(r), ratio, t: ref.t[k], x, r };
+  });
+  assert.ok(far.ratio <= 1, `${far.ratio.toFixed(2)}× rtol·|I| at t=${far.t}: ${far.x} against ${far.r}`);
+  assert.ok(zero.ratio <= 3, `at the zero crossing, t=${zero.t}: ${zero.ratio.toFixed(2)}× rtol·|I|, ${zero.x} against ${zero.r}`);
 });
