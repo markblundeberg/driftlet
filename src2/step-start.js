@@ -86,7 +86,10 @@ export function chargelessTerminal(model, t) {
   return boxes.length > 0 && boxes.every((rb) => { if (rb.node < 0) return false; const m = materials[regions[grid.nodeRegion[rb.node]].material]; return m.epsr === 0 && !m.conductor; });
 }
 
-export function projectStart(model, x, newton, before, changes, pins = null) {
+// levels (a carry's, carry.js: Uint8Array over the solved rows, or null): from a sample before, each
+// compartment one of whose rows it marks keeps that row's level instead of its amount (a stretch open
+// to a reservoir, whose amount nothing conserves), its φ̂ found by Gauss at those levels.
+export function projectStart(model, x, newton, before, changes, pins = null, levels = null) {
   const L = model.layout, D = model.facts, acc = new Float64Array(2);
   if (before) {
     x.u.set(before.u);
@@ -118,6 +121,12 @@ export function projectStart(model, x, newton, before, changes, pins = null) {
     if (rows.some((row) => closedRows.has(row))) continue; // (a closure's free species: its closure's)
     const row = rows[0];
     const one = form([row], [1]);
+    if (before && levels && rows.some((r) => levels[r])) {
+      const r = rows.find((q) => levels[q]);
+      Prows.push({ row: r, level: before.u[r] + before.uLo[r] });
+      terms.push({ stencil: { scatter: form([r], [1]), form: form([r], [1]) }, unit: true });
+      continue;
+    }
     // a conductor's carrier, which stores nothing in its bulk: its compartment's only stores are its
     // faces' surface charges, each booked in the electrolyte edge's Gauss row (straddling two
     // nodes). Its level is set, not its amount. Behind it the electrolyte would float, its φ̂ fixed

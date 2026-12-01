@@ -46,10 +46,8 @@ test('controls name only what the device has: an unknown terminal, a terminal na
   for (const [m, st, c, pattern] of [
     [vm, sv, { I: { lfet: 7 } }, /controls\.I\.lfet: no terminal "lfet" \(this device has left, right\)/],
     [vm, sv, { V: { lfet: 7 } }, /controls\.V\.lfet: no terminal "lfet"/],
-    [vm, sv, { Vx: { left: 1 } }, /controls\.Vx: controls take V \(volts\), I \(A\/m²\) and kind/],
+    [vm, sv, { Vx: { left: 1 } }, /controls\.Vx: controls take V \(volts\), I \(A\/m²\), R/],
     [im, si, { V: { left: 1 }, I: { left: 2 } }, /controls: terminal left is named twice, in V and in I/],
-    [im, si, { V: { left: 1 } }, /controls\.V\.left: left is driven by a current \(give controls\.I\.left/],
-    [vm, sv, { I: { left: 1 } }, /controls\.I\.left: left is driven by a voltage \(give controls\.V\.left\)/],
   ]) {
     const what = JSON.stringify(c);
     for (const [driver, r] of [['solve', solve(m, null, c)], ['newton', newton(m, st, c)], ['advance', advance(m, st, c, { t1: 1e-12 })]]) {
@@ -58,6 +56,10 @@ test('controls name only what the device has: an unknown terminal, a terminal na
     }
     assert.throws(() => m.driveSample(c), pattern, `driveSample, ${what}`);
   }
+  // (a kind other than the model's is refused by the model's own drive sample; the verbs switch to
+  // the variant that holds it, carry.js, test2/carry.test.js)
+  assert.throws(() => im.driveSample({ V: { left: 1 } }), /controls\.V\.left: left is driven by a current \(give controls\.I\.left/);
+  assert.throws(() => vm.driveSample({ I: { left: 1 } }), /controls\.I\.left: left is driven by a voltage \(give controls\.V\.left\)/);
   // (impedance and branch take terminal names, refused by name already)
   assert.match(impedance(vm, sv, { terminals: ['lfet'], omegas: [1] }).reason, /no terminal "lfet"/);
   assert.match(branch(vm, sv, { terminal: 'lfet', to: 1 }).reason, /no terminal "lfet"/);
@@ -177,7 +179,8 @@ test('advance at held current: a resistor from rest reaches the steady solve, an
   const m = compile(drive(def, 'left', { I: 1e5 }));
   const rest = at(m, null, {}, { t1: 0 });
   assert.ok(Math.abs(solution(m, rest).terminals.left.V) < 1e-12, 'it starts at rest, equilibrium\'s voltage');
-  const s1 = at(m, rest, {}, { t1: 1e-9 }), steadyV = solution(m, solve(m, null).state).terminals.left.V;
+  // (the rest state's own drive is I = 0, which a call naming no current keeps: the current is named)
+  const s1 = at(m, rest, { I: { left: 1e5 } }, { t1: 1e-9 }), steadyV = solution(m, solve(m, null).state).terminals.left.V;
   near(solution(m, s1).terminals.left.V, steadyV, 1e-9, 'at 1 ns, the steady V');
   near(s1.terminals.left.current, 1e5, 1e-12, 'the current held through every step');
   // a step to 3e5: the voltage moves by ΔI·L/σ at once (the device a resistor), no charge passes in an impulse
@@ -199,7 +202,7 @@ test('a null start at a held current is the device at rest, the current stepping
   assert.ok(r0.ok, r0.reason);
   assert.ok(Math.abs(solution(m, r0.state).terminals.left.V) < 1e-12, `at rest: ${solution(m, r0.state).terminals.left.V} V`);
   assert.equal(r0.diagnostics.start, 'rest');
-  const s1 = at(m, r0.state, {}, { t1: 1e-3 });
+  const s1 = at(m, r0.state, { I: { left: I } }, { t1: 1e-3 }); // (rest's own drive is I = 0: named)
   near(solution(m, s1).terminals.left.V, (I / G) * (1 - Math.exp(-1e-3 * G / C)), 1e-4, '1 ms: the RC of the diode at rest');
   const s2 = at(m, s1, {}, { t1: 100 });
   near(solution(m, s2).terminals.left.V, solution(m, solve(m, null).state).terminals.left.V, 1e-4, '100 s: the steady V');
@@ -216,7 +219,7 @@ test('galvanostatic charging: the salt cell between its Stern plates at a small 
     const m = compile(drive(def, side, { I })), out = [];
     let s = at(m, null, {}, { t1: 0 });
     for (const t1 of [2e-6, 4e-6]) {
-      s = at(m, s, {}, { t1 });
+      s = at(m, s, { I: { [side]: I } }, { t1 }); // (the rest state's own drive is I = 0: named)
       const sol = solution(m, s), other = side === 'right' ? 'left' : 'right';
       near(sol.terminals[side].charge, I * t1, 1e-12, `${side}, ${t1} s: Q = I·t`);
       out.push(sol.terminals[side].V - sol.terminals[other].V);
@@ -430,7 +433,9 @@ test('advance at a tiny held current reads the row at a cut too: a 1% step deep 
       const r = advance(vm, ts, (time) => ({ V: { [side]: Vs[k - 1] + ((Vs[k] - Vs[k - 1]) * (time - (k - 1) * dt)) / dt } }), { t1: k * dt, step: dt });
       assert.ok(r.ok, `${name}, the twin, step ${k}: ${r.reason}`);
       ts = r.state;
-      near(ts.terminals[side].current, I2, 1e-6, `${name}, step ${k}: the twin's current`);
+      // (the same discrete equations: the step's ledger, its storage changes over h, carries I2; the
+      // state's reading is the instant's current at the step's end, the ramp's slope there)
+      near(ts.terminals[side].ledger.current, I2, 1e-6, `${name}, step ${k}: the twin's current`);
     }
   }
 });

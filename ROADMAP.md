@@ -739,36 +739,31 @@ one when this list is worth it.
   reports (diagnostics.changeFloor); the default stays the amount, as the cheaper norm. Still open:
   the high-injection Auger slab's 7076 steps, 1627 rejected, for its first picosecond (its dielectric
   relaxation ~1e-15 s).
-- **src2 advance: a transient current set by a drop below the potentials' tolerance.** rtol bounds
-  the error at the end of a call (errorControl 'global', advance.js's head). But a reverse diode 1e-10 s
-  after a −1 → −1.1 V step reads its current 7% off at rtol 1e-4 (0.45% at rtol 1e-6, 0.3% with
-  maxStep 1e-13). The current is the depletion layer's recharge through the neutral p side, whose
-  majority level drops 1.5e-7 RT there (I/G). The state's error in that drop, 1e-8 RT, is well within
-  the potentials' promise but 6.5% of the drop. It is not where the current is read: reading it at the
-  cut of least conductance, with the storage between contact and cut counted by the step's time
-  formula, agrees with the contact's reading to 1e-12 at every converged step (this diode, the open
-  base, the MOS, the forward diode), by conservation (2.0/advance-current-cut, its code kept there). It
-  is that the step's current check can't see it. The check subtracts the contact's Gauss-ledger floor,
-  F·(the device's Gauss rounding and residuals)/h, 0.45% of this current, so the current never limits a
-  step here. With the cut reading's own floor it limits every step (steps of 2e-14 s, the budget spent
-  by 9e-12 s at rtol 1e-4). And past 1.2e-10 s a ±5.7e-27 mol/m² offset between the coarse and the
-  half-step readings, of opposite signs and in neither floor, collapses the step: its source is the
-  next thing to find. Even then, holding the current to rtol locally doesn't bound it at the end:
-  with the honest floor at rtol 1e-3, the current at 1e-10 s was still 6% off. What would: the
-  potentials judged against the drops that set the currents (the cut's conduction relative to its own
-  size, not RT), or the current's error carried from step to step, not estimated afresh each step.
-  (Advance-refusals, 30 Nov.)
-  - The check is blind almost everywhere, not only here: at rtol 1e-4 the floor exceeds the
-    tolerance on 13 of the 15 devices (600 of 1338 checks on the charged well, every one on the Fe
-    cell and the slab), whose currents are nonetheless within the promise. So a "blind" flag would
-    fire on nearly everything.
-  - A per-terminal floor (the Gauss rows at the terminal's own boxes and its supplies' drift, not
-    the whole device's ledger) runs the charged well, forward diode and salt cell at ≤1.2× the work.
-    But the reverse diode and the MOS collapse near 1e-10 s: the coarse and half-step currents differ
-    by ~6e-24 mol/m²/h, growing as h shrinks. That is about levelTol of the contact boxes' amounts,
-    Newton's resolution in two solves, which no floor here counts.
-  - The next step is that floor (rowStorageDrift-like, for the supplies' rows); then the current
-    check's cost on the table; then a promise, or a flag, resting on it.
+- **src2 advance: what the held-current promise leaves open.** Each held current is now read from
+  the state (the Shockley–Ramo reading, state-current.js), returned with its carried error, and a
+  call whose estimate is over the promise reruns with steps that follow the current's e-fold time,
+  or refuses by name (advance.js's head; 2.0/advance-current-design and -build). The reverse diode
+  1e-10 s after its step, 7.4% off at rtol 1e-4 and silent before, is 0.017% off, the estimate 0.995
+  of its error. What's left:
+  - **A floating V's error is reported, not acted on.** The axon's membrane voltage on its spike's
+    upstroke is 5× rtol·V_T off at rtol 1e-3 and 1e-4 (the speed study's P3 finding), and voltageError
+    says so to 0.96–0.99 of it; but the rerun's cap follows currents' e-folds, and a held current's
+    has none. A cap from the potentials' own rate, or a rerun at a tighter κ, would.
+  - **The Fe cell at a held current has no Ramo weight.** Its metal's balance row is folded into its
+    terminal's, so at h = 0 two rows fix one face charge and V has no column. Two terminals read it
+    by Kirchhoff, exactly; more would need that terminal's row read as its rate at h = 0, as a closed
+    cluster's continuity row is.
+  - **An error carried in from earlier calls refuses rather than repairs.** A rerun redoes this call
+    only. A chain whose earlier calls ran uncapped can pass the promise in a later call, where only a
+    rerun from the jump would help; the refusal says so. A rerun from the time the estimate first
+    passed the promise would cost less than one from the call's start.
+  - **The cap is one decaying mode's law.** A current through zero counts its oscillation as e-folds
+    (a reverse diode under a 10 Hz sine: 12 a quarter period), so a capped call there would take
+    steps its current doesn't need (not measured). The estimate, not the cap, carries the promise.
+  - **The resolution is a first-order bound on rounding, measured, not proved:** Σ|μ_r|·ε·scale_r over
+    the last step's rows. Readings of runs whose steps differ scatter within it on three devices (sd
+    0.5–1.0 of its root-sum-square). It says where the promise stops: the reverse diode's late
+    current, 2.07e-6 A/m², is resolved to 9.5e-8.
 
 - **src2 branch and stability: the HH axon's Hopf on resolved grids.** Once the diffuse layers are
   resolved (0.05 nm cells and finer), stability's bar on the leading pair is 0.3–4.6 s⁻¹. That bar
@@ -911,9 +906,19 @@ one when this list is worth it.
   one `warnings` channel, `{ code, message, where }`, on every verb; solution() reads c, V, Vstd,
   each terminal's supply by species and bulk and face reaction rates; advance's `record` lands a
   trace inside one call (the Fe CV every millivolt in 1,708 steps, not 40,598). Still to come for
-  the facade (api-draft §6): carry, regrid and edit; R and light as controls; fixed participants;
+  the facade (api-draft §6): light as a control; fixed participants;
   `budgetMs` and `until`; the extension API's handles and compile-time probes, and a mirror probe;
   the bath's 1.x guards; a port's reaction rates as a readout.
+- **Carry, regrid and edit in src2 (30 Nov), done:** src2/carry.js, set() as three verbs. A drive's
+  kind (V, I, V behind R) is a control of the call, compiled once per variant and carried with the
+  state, and a terminal the call doesn't name keeps the state's drive in every verb (a V state
+  switched to I at its own current solves back to itself); regrid(grid) and edit('/'-path patch)
+  give new devices, and carry(state) maps a state by meaning, each closed amount kept to rounding,
+  an open stretch's levels kept, then the step's projection; what it would have to invent or destroy
+  (a species, region or port added or removed) is refused by name; a state of another device is
+  refused by every verb and solution(), and the key counts functions by their source (docs/internals.md,
+  "Carry, regrid and edit"). Not yet: light as a control; a port or a region added with a stated
+  start (carry refuses both); carry by an explicit map for a renamed region.
 
 ### The shape: simpler and harder to break
 
