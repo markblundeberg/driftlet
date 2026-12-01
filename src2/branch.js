@@ -136,7 +136,19 @@
 // default min(span/16, 1)/8), minStep (1e-9 of max(1, span)), cosTurn (0.9), cosChord (0.85),
 // maxCorrector (12), maxRefine (6), kBar (10), stability (true), states (true), islands (true),
 // islandRatio (1e-8), rtol, atolRT, lawTol, stepTol (Newton's: 1e-11, 1e-13, 1e-12, 1e-8),
-// locateTol (1e-10), maxLocate (60); trace (a hook on each refused trial).
+// locateTol (1e-10), maxLocate (60); trace (a hook on each refused trial); budgetMs (a wall-time budget,
+// ms; none or Infinity: the clock never read).
+//
+// budgetMs: checked between steps, once the call has taken one, at a point a continuation can start
+// from (its mark decided, so the accounting never retakes a stretch behind it, and certified at fixed
+// drive, as a start is). Spent there, the trace ends ok, diagnostics.budget, the warning branch.budget
+// ("budget spent, not refused", naming how to go on), and the last point's state carries the trace's
+// own, state.branch { terminal, to, p0 (the trace's starting drive), ds, tauScale, sinceFold, tau, tauP,
+// foldAhead, mark, count }. A call from that state along the same terminal to the same to continues the
+// trace: its start that state as it was (certified again, not replaced by Newton's polish), its tangent,
+// mark and step the carried ones, its span and landings the first call's, maxSteps counting the points
+// before it. Any other call from it is a new trace. A chain of one-step calls retraces the straight
+// trace's points and events, to rounding (test2/branch-budget.test.js).
 //
 // Cost per point: a few corrector iterations (one real factor and solve each), a fixed-drive
 // Newton (usually one iteration), one tangent factor and solve, and one stability() call (about
@@ -216,11 +228,15 @@ export function branch(model, state, options) {
   }
 }
 
-export const BRANCH_KEYS = new Set([...Object.keys(OPTIONS), 'to']);
+export const BRANCH_KEYS = new Set([...Object.keys(OPTIONS), 'to', 'budgetMs']);
+// the wall clock, for budgetMs alone (never read without one)
+const wallClock = () => globalThis.performance.now();
 function branchRun(model, state, options = {}) {
   const unknown = optionsProblem('branch', options, BRANCH_KEYS);
   if (unknown) return refuse(unknown.slice('branch: '.length));
   const opts = { ...OPTIONS, ...options };
+  if (opts.budgetMs !== undefined && !(typeof opts.budgetMs === 'number' && opts.budgetMs >= 0)) return refuse(`budgetMs is a wall-time budget in ms, a number ≥ 0 (Infinity for none), got ${opts.budgetMs}`);
+  const budget = Number.isFinite(opts.budgetMs ?? Infinity) ? { ms: opts.budgetMs, start: wallClock() } : null;
   const L = model.layout, D = model.facts, { n } = L, nt = model.terminals.length, VT = model.VT;
   // --- the request
   const t = model.terminals.findIndex((term) => term.name === opts.terminal);
@@ -238,7 +254,12 @@ function branchRun(model, state, options = {}) {
   const lin = steadyLinearization(model, state, { stateRtol: opts.rtol, stateAtolRT: opts.atolRT });
   if (lin.reason) return refuse(lin.reason);
   const drive = lin.drive;
-  const p0 = state.driveSample[t], pTo = opts.to / unit;
+  // (a state a budget stopped a branch at carries the trace's own state, state.branch: a call from it
+  // along the same terminal to the same to continues that trace, from its start's drive, its tangent
+  // and its step; any other call from it is a new trace)
+  const cont = state.branch && state.branch.terminal === opts.terminal && state.branch.to === opts.to && state.branch.tau instanceof Float64Array && state.branch.tau.length === n ? state.branch : null;
+  // (p0 the trace's starting drive, a continuation's its first call's; its own start is at its state's drive)
+  const p0 = cont ? cont.p0 : state.driveSample[t], pTo = opts.to / unit;
   if (pTo === p0) return refuse('to is the starting voltage');
   const span = pTo - p0, direction = Math.sign(span);
 
@@ -684,8 +705,11 @@ function branchRun(model, state, options = {}) {
   });
 
   // --- the start
-  const cert0 = certify(Float64Array.from(state.u), Float64Array.from(state.uLo), p0, state.errorBound);
+  const cert0 = certify(Float64Array.from(state.u), Float64Array.from(state.uLo), state.driveSample[t], state.errorBound);
   if (cert0.reason) return refuse(`the start isn't certified steady at its drive: ${cert0.reason}`);
+  // (a continuation's start, certified at fixed drive by the call that took it and again here, is kept
+  // as it was: Newton's polish of it moved the rest of a chain by ~stepTol, 1.6e-11 V on the switch)
+  if (cont) cert0.state = state;
   const eP = new Float64Array(n);
   let A = makePoint(cert0, eP, direction);
   if (A.reason) return refuse(`the start's tangent: ${A.reason}`);
@@ -693,10 +717,17 @@ function branchRun(model, state, options = {}) {
   // cross-section, it was under 1e-12 everywhere, and a sphere at 1e-12 A was refused as at a fold,
   // the 2C review's finding 5)
   if (!(Math.abs(A.tauP) * Math.sqrt(WP) > 1e-12)) return refuse('the start is at a fold (its tangent has no drive component)');
-  if (Math.sign(A.tauP) !== direction) { for (let k = 0; k < n; k++) A.tau[k] = -A.tau[k]; A.tauP = -A.tauP; A.dVds = -A.dVds; for (const k in A.dIds) A.dIds[k] = -A.dIds[k]; }
-  A.mark = mark(A.state);
+  if (cont) {
+    // (the tangent the stopped trace carried, exactly: the next predictor is the one it would have taken)
+    A.tau = Float64Array.from(cont.tau); A.tauP = cont.tauP;
+    if (cont.foldAhead !== undefined) A.foldAhead = cont.foldAhead;
+  } else if (Math.sign(A.tauP) !== direction) { for (let k = 0; k < n; k++) A.tau[k] = -A.tau[k]; A.tauP = -A.tauP; A.dVds = -A.dVds; for (const k in A.dIds) A.dIds[k] = -A.dIds[k]; }
+  // (and its mark, as the call that took it read it: the step controllers read its modes, and a mark
+  // read again in another call differed in its last bits, 2.5e-13 V on the switch past its fold)
+  A.mark = cont?.mark !== undefined ? cont.mark : mark(A.state);
   A.corrector = 0;
-  tauScale = Math.abs(A.tauP);
+  tauScale = cont ? cont.tauScale : Math.abs(A.tauP);
+  if (cont) sinceFold = cont.sinceFold;
   const points = [A], events = [];
   const result = { ok: true, terminal: opts.terminal, points: null, events, end: null, diagnostics };
 
@@ -841,7 +872,9 @@ function branchRun(model, state, options = {}) {
   const sHat = Math.abs(span) * Math.sqrt(WP); // (the span in the metric's units: a current's, ten)
   // (the first step an eighth of the usual: the marks' step control needs two points for a trend,
   // and a feature within the first step has none)
-  let ds = opts.initialStep ?? Math.min(sHat / 16, 1) / 8;
+  let ds = cont ? cont.ds : opts.initialStep ?? Math.min(sHat / 16, 1) / 8;
+  // (the points a continued trace's earlier calls took, its start the last of them: maxSteps counts them)
+  const before = cont ? cont.count - 1 : 0;
   const dsMin = opts.minStep * Math.max(1, sHat);
   let lastDecided = A.mark && A.mark.growing !== null ? 0 : -1, refinements = 0, lastReason = '';
   // the ceiling on |ΔV| a step: given, or a twentieth of the span (AUTO's DSMAX): the unit in
@@ -854,8 +887,17 @@ function branchRun(model, state, options = {}) {
   let ended = null;
   let trial = null; // (for the trace hook: the trial in hand)
   const retry = (why, key) => { reject(key); lastReason = why; if (opts.trace) opts.trace({ kind: 'reject', key, why, V: A.V, ds, ...trial }); ds /= 2; };
+  // budgetMs: checked between steps, once this call took one, at a point a continuation can start
+  // from: its mark decided (nothing for the accounting to retake behind it) and certified at fixed
+  // drive (a continuation certifies its start so); spent there, the trace ends ok, its state carrying
+  // the trace's own (branch: below), and a call from it along the same terminal to the same to goes on
+  let budgetStop = null;
   while (!ended) {
-    if (points.length >= maxSteps) { ended = `maxSteps (${maxSteps}) reached at ${A.V} V`; result.ok = false; break; }
+    if (budget && points.length > 1 && lastDecided === points.length - 1 && (A.state.certified ?? 'fixed drive') === 'fixed drive') {
+      const elapsed = wallClock() - budget.start;
+      if (elapsed > budget.ms) { budgetStop = { elapsed }; ended = `budget spent at ${A.V} V after ${Number(elapsed.toPrecision(3))} ms (budgetMs ${budget.ms})`; break; }
+    }
+    if (before + points.length >= maxSteps) { ended = `maxSteps (${maxSteps}) reached at ${A.V} V`; result.ok = false; break; }
     if (ds < dsMin) { ended = `the step fell below its minimum at ${A.V} V: ${lastReason}`; result.ok = false; break; }
     // (the ceiling on |ΔV| taken before the step, not by refusing it: a step doubled past it and
     // halved back would leave the marks' step control a quarter of a step that is still the
@@ -1030,6 +1072,11 @@ function branchRun(model, state, options = {}) {
   }
   result.end = ended;
   if (!result.ok && !result.reason) result.reason = `branch: ${ended}`;
+  if (budgetStop) {
+    // the trace's own state, for the call that continues it (its last point's state, which from: br is)
+    A.state.branch = { terminal: opts.terminal, to: opts.to, p0, ds, tauScale, sinceFold, tau: Float64Array.from(A.tau), tauP: A.tauP, ...(A.foldAhead !== undefined && { foldAhead: A.foldAhead }), mark: A.mark, count: before + points.length };
+    diagnostics.budget = { budgetMs: budget.ms, elapsed: budgetStop.elapsed, V: A.V, stopped: true };
+  }
   for (const e of events) {
     if (e._P) e.point = publish(e._P);
     delete e._P;
@@ -1044,6 +1091,8 @@ function branchRun(model, state, options = {}) {
     if (e.kind === 'mismatch') warnings.push({ code: 'branch.mismatch', V: e.V, message: `the stability marks disagree near V = ${e.V.toPrecision(6)} V (between points ${e.between[0]} and ${e.between[1]}): ${e.note}` });
     else if ((e.kind === 'fold' || e.kind === 'hopf') && e.located === false) warnings.push({ code: 'branch.unlocated', V: e.V, message: `a ${e.kind === 'fold' ? 'fold' : 'Hopf point'} between points ${e.between?.[0] ?? '?'} and ${e.between?.[1] ?? '?'}${Number.isFinite(e.V) ? ` near V = ${e.V.toPrecision(6)} V` : ''} was found and not located: ${e.note ?? 'no reason given'}` });
   }
+  if (budgetStop) warnings.push({ code: 'branch.budget', V: A.V, budgetMs: budget.ms, elapsed: budgetStop.elapsed,
+    message: `budget spent, not refused: the trace stopped at V = ${A.V} V (${kind === 'I' ? `I = ${A.I} A/m², ` : ''}point ${before + points.length - 1} of the trace) after ${Number(budgetStop.elapsed.toPrecision(3))} ms (budgetMs ${budget.ms}), short of to (${opts.to} ${unitName}); its points so far are returned (done: false): continue from the last point along the same parameter with branch({ from: br, terminal: '${opts.terminal}', to: ${opts.to}, budgetMs }), which picks up the trace's tangent and step` });
   result.warnings = warnings;
   // what an ok result covers, and how its points were certified, where a caller reading only ok
   // sees it

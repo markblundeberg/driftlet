@@ -15,7 +15,7 @@
 //                                                                  state 'stepped', done, trace with record
 //   impedance({ from, terminal = 'right', f | omega | rates, numerics? })   f, omega, Z, Y, points
 //   stability({ from, modes?, shifts?, contour?, numerics? })       verdict, modes [{ re, im, error }], window
-//   branch({ from, terminal = 'right', to, numerics? })             points (each with its state), events, end,
+//   branch({ from, terminal = 'right', to, budgetMs?, numerics? })  points (each with its state), events, end, done,
 //                                                                  state (its last point's, so from: br is where it ended)
 //   regrid(grid) → Device (same physics); edit(patch) → Device ('/'-paths by name, D8);
 //   carry(state) → a result whose state is the state on this device (D9), from the device this one
@@ -41,6 +41,7 @@
 // past an electrode's limiting current: its exhausted species, the limit, V's rate), 'advance.unstable-rest'
 // (a call ending at a steady state a growing mode leaves, stepped over: its growth rate and period), 'branch.unlocated',
 // 'advance.budget' (a call budgetMs stopped short of to: the time reached, and a promise over 3× there),
+// 'branch.budget' (a branch budgetMs stopped short of to: the V reached, and how to continue),
 // 'branch.mismatch', 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
 // covering under half its region, on every result of the device: a profile is in device x), 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
@@ -56,7 +57,12 @@
 // spent, not refused"); the next frame is advance({ from: r, to, budgetMs }), and a chain of them steps
 // as the straight call does. solve's first Newton round is whole; a budget spent after it returns ok:
 // false, done: false, its reason "budget spent, not refused" and no state (a solve's work before it
-// converges is no state). A result's done is true for every ok result a budget didn't stop.
+// converges is no state). branch stops between steps, at a point a continuation can start from (its
+// stability mark decided, certified at fixed drive): ok: true, done: false, its points so far, the
+// warning 'branch.budget'; its last point's state carries the trace's own (tangent, step, the start's
+// drive), so branch({ from: br, terminal, to, budgetMs }) along the same terminal to the same to
+// continues it, and a chain retraces the straight call's points. A result's done is true for every ok
+// result a budget didn't stop.
 // record: { every | times, probes? }: probes ({ x, species, quantity: 'c' | 'mu' | 'V', region? },
 // { x, quantity: 'phi' }, { interface: 'A|B', flux | gate }: probes.js) read at each time landed on,
 // trace.probes[j][k], through the same readout as the result's, each checked by name before a step.
@@ -193,7 +199,7 @@ function checkOptions(verb, opts, known, spec) {
 // numerics: a verb's solver internals, by name (src2's options less what the call sets itself)
 const RESERVED = {
   solve: ['identities', 'traceCuts', 'trace', 'budgetMs'], advance: ['t0', 't1', 'breakpoints', 'record', 'rtol', 'maxStep', 'method', 'step', 'budgetMs'],
-  impedance: ['terminals', 'omegas', 'rates', 'trace'], stability: ['modes', 'shifts', 'contour', 'traceArnoldi'], branch: ['terminal', 'to', 'trace'],
+  impedance: ['terminals', 'omegas', 'rates', 'trace'], stability: ['modes', 'shifts', 'contour', 'traceArnoldi'], branch: ['terminal', 'to', 'trace', 'budgetMs'],
 };
 const SRC2_KEYS = { solve: SOLVE_KEYS, advance: ADVANCE_KEYS, impedance: IMPEDANCE_KEYS, stability: STABILITY_KEYS, branch: BRANCH_KEYS };
 const numericsAllowed = (verb) => [...SRC2_KEYS[verb]].filter((k) => !RESERVED[verb].includes(k));
@@ -520,8 +526,9 @@ class CompiledDevice {
   }
 
   branch(opts) {
-    checkOptions('branch', opts, ['from', 'terminal', 'to', 'numerics'], this.#model.spec);
+    checkOptions('branch', opts, ['from', 'terminal', 'to', 'budgetMs', 'numerics'], this.#model.spec);
     need(opts !== undefined, 'branch takes one options object: branch({ from, terminal, to }) from a steady state (from: dev.solve(…))');
+    const budget = budgetOf('branch', opts);
     const from = this.#from(opts, 'branch');
     this.#steady(from, 'branch');
     const terminal = opts.terminal ?? 'right';
@@ -529,11 +536,12 @@ class CompiledDevice {
     need(!this.#dead.includes(terminal), `branch: terminal ${terminal}: ${DEAD}, so a branch along its drive moves nothing: follow a terminal that conducts`);
     need(terminal !== this.#lone, `branch: terminal ${terminal}: ${LONE}; a branch along its drive moves nothing`);
     need(typeof opts.to === 'number' && Number.isFinite(opts.to), `branch: to is where the branch ends, the terminal's drive (V, or A/m² for a held current), got ${opts.to}`);
-    const raw = calling('branch', this.#meta, () => branch2(this.#model, from, { ...numericsOf('branch', opts.numerics), terminal, to: opts.to }));
+    const raw = calling('branch', this.#meta, () => branch2(this.#model, from, { ...numericsOf('branch', opts.numerics), terminal, to: opts.to, ...budget }));
     // (on a refusal, what it traced before it stopped; done, its state is its last point's, so
     // from: br starts where the branch ended: the facade review's F6)
     const points = raw.points ?? [], last = points.at(-1)?.state;
-    return this.#result('branch', raw, { terminal, points, events: raw.events ?? [], end: raw.end ?? null, ...(raw.ok && last && { state: last }) });
+    // (done: false where its budget stopped it short of to: its points so far, warning branch.budget)
+    return this.#result('branch', raw, { terminal, points, events: raw.events ?? [], end: raw.end ?? null, ...(raw.ok && last && { state: last }), ...(raw.ok && { done: !raw.diagnostics?.budget?.stopped }) });
   }
 
   regrid(grid) {
