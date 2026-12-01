@@ -191,7 +191,10 @@ test('a floating gate over a strictly neutral Donnan face keeps its charge throu
   assert.ok(Math.abs(sum) < 1e-3, `the terminals' currents sum to ${sum} A/m²`);
   const a = dev.advance({ from: s, by: 1e-3 });
   assert.equal(a.ok, true, a.reason);
-  assert.deepEqual(a.warnings.map((w) => w.message), []);
+  // (a floating gate over part of a strictly neutral region leaves the reading's matrix at h = 0
+  // singular, with a Donnan face or without one, and the currents' error estimate says so: next's
+  // conductor reading, 0e27b70, not this face's)
+  assert.deepEqual(a.warnings.map((w) => w.message).filter((m) => !/their currents have no error estimate: the step's matrix at h = 0/.test(m)), []);
   assert.ok(Math.abs(a.terminals.fgate.charge) < 1e-15, `after 1 ms, the gate's charge ${a.terminals.fgate.charge}`);
 });
 
