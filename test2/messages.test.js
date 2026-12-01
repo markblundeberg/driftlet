@@ -31,8 +31,17 @@ test('a drive that jumps at its breakpoint without reading its side is refused b
   assert.match(late.reason, /^the drive jumps just after its breakpoint at t=0\.00002/);
   assert.ok(advance(m, rest.state, (tt, side) => ({ V: { right: tt < P || (tt === P && side === 'left') ? 0.1 : 0.03 } }), { t1: 2 * P, breakpoints: [P] }).ok, 'by side');
   assert.ok(advance(m, rest.state, (tt) => ({ V: { right: 0.1 * Math.min(1, tt / P) } }), { t1: 2 * P, breakpoints: [P] }).ok, 'a kink, no jump');
-  const u = advance(m, rest.state, (tt) => ({ V: { right: tt < 5e-7 ? 0.1 : 0.03 } }), { t1: 1e-6 });
+  // (an undeclared jump inside a call: step doubling's half steps underflow at it, and the refusal says to
+  // declare it. The default's estimate, its gap in the stored amounts through the step's factor, sees the
+  // layer's response to the jump as the fast mode it is and steps across, 51 rejections, its end the
+  // declared run's: before the Milne review's fixes it underflowed too)
+  const undeclared = (tt) => ({ V: { right: tt < 5e-7 ? 0.1 : 0.03 } });
+  const u = advance(m, rest.state, undeclared, { t1: 1e-6, errorEstimate: 'halves' });
   assert.ok(!u.ok && /underflows at t=[0-9.e-]+.* \(the drive jumps at t=[0-9.e-]+: a jump is declared in breakpoints/.test(u.reason), u.reason);
+  const across = advance(m, rest.state, undeclared, { t1: 1e-6 }), declared = advance(m, rest.state, (tt, side) => ({ V: { right: tt < 5e-7 || (tt === 5e-7 && side === 'left') ? 0.1 : 0.03 } }), { t1: 1e-6, breakpoints: [5e-7] });
+  assert.ok(across.ok && declared.ok, `${across.reason} ${declared.reason}`);
+  const I = across.state.terminals.right.current, J = declared.state.terminals.right.current;
+  assert.ok(Math.abs(I - J) <= 3 * (1e-3 * Math.abs(J) + 1e-10), `across the undeclared jump ${I} A/m², declared ${J}`);
 });
 
 test('a singular Schur complement names the border\'s unknowns: the blocking cell at 60 V, its sealed ions', () => {

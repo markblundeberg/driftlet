@@ -45,7 +45,10 @@ for (const d of DECAYS) {
     const first = a.diagnostics.rerun?.first.currentPromise;
     assert.ok(first, 'rerun with the e-fold cap');
     const firstError = first.current - (first.terminal === 'left' ? d.truth : -d.truth), firstEstimate = first.terminal === 'left' ? first.error : -first.error;
-    assert.ok(Math.abs(firstError) > 10 * scale, `the first run missed: ${(Math.abs(firstError) / scale).toFixed(1)}× its scale`);
+    // (over 10× under the estimate before the Milne review's fixes; 9.8× on the MOS after them, its first
+    // run closer: what matters is that it missed past 3×, so the rerun was needed, and that its estimate
+    // is judged on an error far above the reference's bar)
+    assert.ok(Math.abs(firstError) > 5 * scale, `the first run missed: ${(Math.abs(firstError) / scale).toFixed(1)}× its scale`);
     for (const [estimate, truth, what] of [[firstEstimate, firstError * (first.terminal === 'left' ? 1 : -1), 'the first run'], [y.currentError, error, 'the rerun']]) {
       const ratio = estimate / truth, within = Math.abs(truth) > 10 * d.bar ? 0.15 : 0.15 + (2 * d.bar) / Math.abs(truth);
       assert.ok(Math.abs(ratio - 1) <= within, `${what}: currentError ${estimate} against the true error ${truth} (${ratio.toFixed(3)})`);
