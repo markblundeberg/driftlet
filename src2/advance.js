@@ -622,6 +622,17 @@ function attemptRun(model, state, drive, options, control, leases) {
     let report;
     try { report = op.solve(B.rhs, B.sol, { atol: B.floor, rtol: 1e-13, xtol: Infinity }); } catch (error) { report = { ok: false, reason: error.message }; }
     const bound = report.ok ? 0 : report.backward * Math.exp(report.digitsLost * Math.LN10);
+    // (and where the refiner's own measure fails, as on rows whose rhs and answer are subnormal, ~1e-300
+    // deep in a host slab where nothing has reached, its backward error 1 after no step, the answer is
+    // checked by the step's action: each row's residual within its floor, or 1e-10 of the largest rhs)
+    if (!report.ok && !(bound <= 1e-6) && B.sol.every(Number.isFinite)) {
+      op.apply(B.sol, B.Fp);
+      let big = 0;
+      for (let r = 0; r < q.size; r++) big = Math.max(big, Math.abs(B.rhs[r]));
+      let fits = true;
+      for (let r = 0; r < q.size && fits; r++) fits = Math.abs(B.Fp[r] - B.rhs[r]) <= Math.max(B.floor[r], 1e-10 * big);
+      if (fits) report = { ...report, ok: true };
+    }
     if (!B.sol.every(Number.isFinite) || !(report.ok || bound <= 1e-6)) { carryLost = `the step ending at t=${origin + tau + h}: its back-substitution ${report.reason ?? 'is not finite'}${Number.isFinite(bound) && bound > 0 ? ` (its bound ${bound.toPrecision(2)})` : ''}`; return; }
     if (bound > carryBound) carryBound = bound;
     for (let k = 0; k < L.n; k++) Enext[k] = B.sol[k];
