@@ -66,7 +66,7 @@ import { branch as branch2, BRANCH_KEYS } from './branch.js';
 import { solution as solution2 } from './readout.js';
 import { carry as carry2, stateModel } from './carry.js';
 import { named } from './names.js';
-import { nearest } from './options.js';
+import { nearest, RENAMES } from './options.js';
 import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain } from './api-definition.js';
 
 export { DefinitionError };
@@ -85,15 +85,38 @@ export class ResultError extends Error {
 
 // --- 1.x spellings: each meets its 2.0 form
 const SET = 'set() became three verbs in 2.0: a drive is a control of the call (dev.solve({ from, V: { right: 0.4 } })), a new grid is dev.regrid(grid), a hardware change is dev.edit(patch); a state moves to the new device by newDev.carry(state)';
-const OPTION_RENAMES = {
-  tol: 'tol became rtol in 2.0: relative, with global error control (1e-3 by default), not 1.x\'s absolute thermal units',
-  dtMax: 'dtMax became maxStep in 2.0', dt0: 'dt0 became numerics.initialStep in 2.0', maxSteps: 'maxSteps became numerics.maxAttempts in 2.0 (advance) or numerics.maxSteps (branch)',
-  probes: 'probes moved into record in 2.0 (record: { every, probes }), which src2 can\'t yet record: read profiles from the states advance returns',
-  frequencies: 'frequencies (Hz) became shifts, in s⁻¹: a frequency f is the shift { re: 0, im: 2πf }',
-  terminals: 'impedance excites one terminal per call in 2.0: terminal: \'right\'',
-  tEnd: 'advance takes by (a duration) or to (a time on the state\'s clock) in 2.0', t1: 'advance takes by (a duration) or to (a time on the state\'s clock) in 2.0',
-  omegas: 'omegas is omega in 2.0 (rad/s; or f in Hz)', continuation: 'solve ramps and continues by itself in 2.0; a path you want to see is dev.branch({ from, terminal, to })',
-  state: 'a call starts from: from: r or from: r.state in 2.0',
+// (by verb: a rename is its own verb's, so each names an option that verb takes, its target in to,
+// which test2/api-migration.test.js follows on every verb; a key with no rename on a verb meets the
+// nearest of that verb's own options or numerics. One table for five verbs sent impedance's
+// frequencies to stability's shifts and solve's tol to advance's rtol: the facade review's F5)
+const BY_TO = "advance takes by (a duration) or to (a time on the state's clock) in 2.0";
+const STATE = { to: 'from', say: 'a call starts from: from: r or from: r.state in 2.0' };
+export const OPTION_RENAMES = {
+  solve: {
+    tol: { to: 'numerics.rtol', say: "solve has no tol in 2.0: its row tolerance is solver internals, numerics: { rtol } (relative to each row's scale, 1e-11 by default)" },
+    continuation: { to: 'branch', say: 'solve ramps and continues by itself in 2.0; a path you want to see is dev.branch({ from, terminal, to })' },
+    state: STATE,
+  },
+  advance: {
+    tol: { to: 'rtol', say: "tol became rtol in 2.0: relative, with global error control (1e-3 by default), not 1.x's absolute thermal units" },
+    dtMax: { to: 'maxStep', say: 'dtMax became maxStep in 2.0' }, dt0: { to: 'numerics.initialStep', say: 'dt0 became numerics.initialStep in 2.0' },
+    maxSteps: { to: 'numerics.maxAttempts', say: 'maxSteps became numerics.maxAttempts in 2.0' },
+    probes: { to: 'record', say: "probes moved into record in 2.0 (record: { every, probes }), which src2 can't yet record: read profiles from the states advance returns" },
+    tEnd: { to: 'by', say: BY_TO }, t1: { to: 'by', say: BY_TO }, state: STATE,
+  },
+  impedance: {
+    frequencies: { to: 'f', say: "frequencies became f in 2.0 (Hz, a list: impedance({ from, f: [1, 1e3] })), or omega in rad/s" },
+    terminals: { to: 'terminal', say: "impedance excites one terminal per call in 2.0: terminal: 'right'" },
+    omegas: { to: 'omega', say: 'omegas is omega in 2.0 (rad/s; or f in Hz)' }, state: STATE,
+  },
+  stability: {
+    frequencies: { to: 'shifts', say: 'frequencies (Hz) became shifts, in s⁻¹: a frequency f is the shift { re: 0, im: 2πf }' },
+    state: STATE,
+  },
+  branch: {
+    maxSteps: { to: 'numerics.maxSteps', say: 'maxSteps is numerics.maxSteps in 2.0 (the branch\'s steps, solver internals)' },
+    state: STATE,
+  },
 };
 const STATUS_WORDS = { stepped: "an advance's (a stepped state)", carried: "a carry's (a carried state, not yet solved)", initial: 'an initial state' };
 
@@ -103,8 +126,16 @@ function checkOptions(verb, opts, known, spec) {
   need(opts === undefined || isObj(opts), `${verb} takes one options object in 2.0, ${verb}({ … })${verb === 'advance' ? ": advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)" : verb === 'impedance' ? ": impedance({ from, f: [...] }) about a steady state (from: dev.solve(…); 2.0 doesn't solve one for you)" : ''}`);
   for (const k of Object.keys(opts ?? {})) {
     if (known.includes(k)) continue;
-    if (OPTION_RENAMES[k]) need(false, `${verb}: ${OPTION_RENAMES[k]}`);
-    const near = nearest(k, new Set(known));
+    const renamed = OPTION_RENAMES[verb]?.[k];
+    if (renamed) need(false, `${verb}: ${renamed.say}`);
+    // (a 1.x name its numerics took, by options.js's renames; else the nearest of the verb's own
+    // options; failing that, of its numerics, solver internals by name. branch({ tol }) was told "to")
+    const old = RENAMES[k]?.split(' ')[0].split(':')[0];
+    let near = old && known.includes('numerics') && numericsAllowed(verb).includes(old) ? `numerics.${old}` : nearest(k, new Set(known));
+    if (!near && known.includes('numerics')) {
+      const inner = nearest(k, new Set(numericsAllowed(verb)));
+      if (inner) near = `numerics.${inner.split(' ')[0]}`;
+    }
     need(false, named(spec, `${verb}: ${JSON.stringify(k)} is not an option${near ? `: did you mean ${near}?` : ''} (${verb} takes ${known.join(', ')})`));
   }
 }
@@ -115,10 +146,11 @@ const RESERVED = {
   impedance: ['terminals', 'omegas', 'rates', 'trace'], stability: ['modes', 'shifts', 'contour', 'traceArnoldi'], branch: ['terminal', 'to', 'trace'],
 };
 const SRC2_KEYS = { solve: SOLVE_KEYS, advance: ADVANCE_KEYS, impedance: IMPEDANCE_KEYS, stability: STABILITY_KEYS, branch: BRANCH_KEYS };
+const numericsAllowed = (verb) => [...SRC2_KEYS[verb]].filter((k) => !RESERVED[verb].includes(k));
 function numericsOf(verb, numerics) {
   if (numerics === undefined) return {};
   need(isObj(numerics), `${verb}: numerics is an object of solver options by name`);
-  const allowed = [...SRC2_KEYS[verb]].filter((k) => !RESERVED[verb].includes(k));
+  const allowed = numericsAllowed(verb);
   for (const k of Object.keys(numerics)) {
     if (allowed.includes(k)) continue;
     if (RESERVED[verb].includes(k) && ['rtol', 'maxStep', 'method', 'step', 'modes', 'shifts', 'contour', 'terminal', 'to'].includes(k)) need(false, `${verb}: numerics.${k}: ${k} is the call's own, at the top level (${verb}({ ${k}, … }))`);

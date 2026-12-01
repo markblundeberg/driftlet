@@ -8,9 +8,10 @@
 // the nearest spelling known (1.x's renames first: tol → rtol, dtMax → maxStep, …; then the known key
 // within an edit distance of 2, or one the key is a prefix or a stem of), and the list it takes.
 // Controls (V, I, kind) are checked apart, by compile's checkControls. nearest(key, known) is that
-// spelling alone (null where none is near), for the facade's own keys (api.js, api-definition.js).
+// spelling alone (null where none is near), for the facade's own keys (api.js, api-definition.js);
+// RENAMES, 1.x's renames, for the facade's numerics (a 1.x name before a near spelling).
 
-const RENAMES = {
+export const RENAMES = {
   tol: 'rtol', relTol: 'rtol', tolerance: 'rtol', dtMax: 'maxStep', dt0: 'initialStep', dt: 'step', tEnd: 't1', tend: 't1', end: 't1',
   omega: 'omegas', frequencies: 'omegas (angular, rad/s: 2πf)', f: 'omegas (angular, rad/s: 2πf)', freqs: 'omegas (angular, rad/s: 2πf)', terminal: 'terminals',
   times: 'record: { at: [t, …] }', probes: 'record', maxSteps: 'maxAttempts',

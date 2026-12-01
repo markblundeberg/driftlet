@@ -91,6 +91,17 @@ test('F1: a bath that leaves out a species moving beside it is refused, naming a
   throwsAs('KitError', () => bath({ 'H+': 100, 'Cl-': 100 }, { reference: 'phi', V: 0, sealed: ['H+'] }), /^bath: sealed is a list of the species the bath holds back/);
 });
 
+test('F5: each 1.x rename is its own verb\'s, naming an option that verb takes', () => {
+  const dev = compile(diodeDef()), s = dev.solve();
+  const callError = (fn) => { try { fn(); } catch (e) { assert.equal(e.name, 'CallError', e.message); return e.message; } assert.fail('no CallError'); };
+  assert.match(callError(() => dev.impedance({ from: s, frequencies: [1e3] })), /^impedance: frequencies became f in 2\.0 \(Hz/);
+  assert.match(callError(() => dev.stability({ from: s, frequencies: [1] })), /^stability: frequencies \(Hz\) became shifts/);
+  assert.match(callError(() => dev.solve({ tol: 1e-9 })), /^solve: solve has no tol in 2\.0: its row tolerance is solver internals, numerics: \{ rtol \}/);
+  assert.doesNotMatch(callError(() => dev.solve({ maxSteps: 10 })), /maxAttempts/);
+  assert.doesNotMatch(callError(() => dev.stability({ from: s, terminals: ['right'] })), /impedance excites/);
+  assert.equal(dev.solve({ numerics: { rtol: 1e-11 } }).ok, true, 'solve takes numerics.rtol');
+});
+
 test('F8: an edit that replaces a container whole and drops names it had is refused, naming them and both spellings', () => {
   const dev = compile(diodeDef());
   throwsAs('CallError', () => dev.edit({ contacts: { left: ohmic({ V: 0 }) } }), /^edit: 'contacts': replaces contacts whole .* drops 'right', which it had: to change 'left' alone, write 'contacts\/left' as the path; to drop it too, say so: 'contacts\/right': undefined/);
