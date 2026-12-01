@@ -835,17 +835,17 @@ one when this list is worth it.
     memoryless: 0.79 of what a step commits after a halving, 0.78 while steps shrink ×0.8 a step. A
     controller that sizes the next step from c(h) = L(q)h³ + (b/a)c₋₁ would read 1.0 everywhere.
   - **The charge check's floor and its strictness (2.0/milne-cv5).** Its floor was the ledger's, every
-    Gauss row's rounding (7e-15 mol/m² on the Fe CV's 176 rows, against residuals of 1.5e-16 and the
-    terminal's own terms' 1e-23): at tight rtol it set the steps, the error stopped falling with rtol,
-    and the CV at 1e-5 was refused at its zero crossing. Now the terminal's own terms and the Gauss
-    residuals: the CV passes in its first run at 1e-3, 1e-4 and 1e-5. Its price: the old floor had been
-    relaxing semiconductor decays where |I| falls toward zero (a third of the MOS's checks at 1e-3), so
-    bench2's diodes, open base and MOS take 1.36–1.50× the factorizations, the fifteen 1.26× at 1e-3 and
-    1.98× at 1e-4, for no gain in their worst ratios: the check at κ·rtol of the charge is stricter than a
-    contracting flow needs. At rtol instead, on the honest floor, the CV's crossing came back 18–24× its
-    scale at 1e-3, 1e-4 and 1e-5 alike: there its promise, rtol·|I| at 1e-3 of the peak, needs the κ. The
-    zero crossing's timing scale, rtol·ΔI over the step the control proposes, shrinks as rtol^1.5 where the
-    error shrinks as rtol; an rtol-consistent one would let the check run at rtol and recover the cost.
+    Gauss row's rounding unweighted (7e-15 mol/m² on the Fe CV's 176 rows): at tight rtol it set the
+    steps, the error stopped falling with rtol, and the CV at 1e-5 was refused at its zero crossing. Now
+    each row's rounding and residual weighted by the terminal's Ramo weight |λ| (by Gauss's law ~1 in a
+    dielectric, ~0 across a neutral bath), its own terms added: the CV passes in its first run at 1e-3,
+    1e-4 and 1e-5; bench2's semiconductors 1.03–1.06×. Unmasked where the floor had hidden it: the charge
+    check at κ·rtol is stricter than some currents need (M4's over-reading): the CV at 1e-5 takes 162,834
+    factorizations for 0.002× its scale at the crossing, 0.024× at worst; the ε = 0 cells 1.5–2.2× at 1e-4.
+    At rtol instead the CV's crossing came back 18–24× at every rtol: its promise there, rtol·|I| at 1e-3 of
+    the peak, needs the κ. The zero crossing's timing scale, rtol·ΔI over the step the control proposes,
+    shrinks as rtol^1.5 where the error shrinks as rtol; an rtol-consistent one would let the check run at
+    rtol and take back the cost.
   - **A current check on the readings (the review's M4).** Each held-voltage current checked on its
     reading's error under the filtered state error, in place of the charge it passed: on the ε = 0 NaCl
     cell at 1 MHz 694 factorizations where the charge's check takes 5,862 (error 0.095× its scale against

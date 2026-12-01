@@ -986,6 +986,31 @@ function attemptRun(model, state, drive, options, control, leases) {
     chain.passed.forEach((P, k) => passed[k].set(P)); chain.floors.forEach((f, k) => { passedFloor[k] = f; });
     chain.stores.forEach((v, k) => stored[k].set(v)); chain.plates.forEach((v, k) => plated[k].set(v)); chain.committed.forEach((c, k) => { committed[k] = c; });
   }
+  // Each terminal's charge over the step, what Milne's charge check can resolve (mol/m², the ledger's units):
+  // its own terms' rounding (step-equation.js chargeNoise), and every Gauss row's rounding and Newton
+  // residual weighted by the terminal's sensitivity to it, its Ramo weight |λ_r| (the reading's, refreshed
+  // at the start, a jump and each landing): in a dielectric every row's charge reaches a terminal by Gauss's
+  // law, λ ~ 1, and its rounding with it; in a neutral bath, none but its plate's. Where no λ was found,
+  // every row unweighted, the ledger's floor. (The ledger's floor everywhere, 7e-15 on the Fe CV's 176
+  // rows where the weighted is ~1e-16: at rtol 1e-5 it set every step and the error stopped falling with
+  // rtol, its zero crossing 8.8× its scale; the terminal's own terms alone, 1e-23, and the steps collapsed
+  // on a reverse diode's first femtoseconds and a step's picoseconds: 2.0/milne-cv5)
+  function chargeNoise(h, useOlder) {
+    const q = useOlder ? h / dtLast : 0, a = 1 + q / (1 + q), b = q * (q / (1 + q));
+    const cs = candidate.ws.scale, os = old.ws.scale, F = candidate.ws.F;
+    let worst = 0;
+    for (let t = 0; t < nT; t++) {
+      const lam = sc.state.ok && sc.held[t] ? sc.lambda[t] : null;
+      let v = 0;
+      for (let r = 0; r < L.n; r++) {
+        if (L.rowKind[r] !== 'gauss' && L.rowKind[r] !== 'neutrality') continue;
+        const w = lam ? Math.abs(lam[r]) : 1;
+        if (w) v += w * (16 * Number.EPSILON * (a * (cs[r] + os[r]) + 2 * b * os[r]) + 2 * (a + b) * Math.abs(F[r]));
+      }
+      worst = Math.max(worst, v);
+    }
+    return eqn.chargeNoise + worst;
+  }
   // BDF2's committed coefficient for a step of h after h1: Δ = c·S‴, c = L(q)·h³ + (b/a)·c₋₁ (below)
   function committedNext(h, h1) {
     const q = h / h1, a = 1 + q / (1 + q), b = q * (q / (1 + q));
@@ -1415,7 +1440,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       coarseFactor = why ? null : { op: lastRun.op, eq: lastEq };
       if (!why) {
         coarseI.set(eqn.current); coarseD.set(eqn.displacement); coarseSupply.set(eqn.supply); coarseTies.set(eqn.ties);
-        coarseFloor = eqn.currentFloor; coarseNoise = eqn.chargeNoise;
+        coarseFloor = eqn.currentFloor; coarseNoise = chargeNoise(h, useOlder);
         currentResolution = eqn.currentResolution;
         coarseCut = lastEq !== eqn;
         if (promised) carry(useOlder, h);
