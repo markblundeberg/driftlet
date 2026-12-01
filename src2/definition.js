@@ -508,7 +508,7 @@ function gatesOf(def, path) {
 }
 
 // 'A = B' or { A: -1, B: 1 }: signed stoichiometry, ν < 0 consumed by the forward reaction.
-function stoichiometry(rdef, path) {
+export function stoichiometry(rdef, path) {
   need((rdef.nu === undefined) !== (rdef.equation === undefined), `${path}: give the reaction as nu or as an equation, one of them`);
   if (rdef.nu !== undefined) {
     need(isObject(rdef.nu), `${path}.nu must map species names to signed coefficients`);

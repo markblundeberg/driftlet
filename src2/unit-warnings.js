@@ -1,0 +1,129 @@
+// Warnings for numbers in a 2.0 definition that look like unit slips (1.x's src/describe.js
+// unitWarnings, on 2.0's spelling), for the kit.
+//
+// CONTRACT
+//
+// unitWarnings(def) → [{ code, message, where }]: each a number that looks like a unit slip, where
+// its path in the definition as written (library[k].materials.Si.species.e-.D, regions[0].donors,
+// interfaces["Pt|water"].capacitance.C, contacts.left.bath.c.Na+, ports.WE.area), message that path,
+// ': ', what it is and the unit meant (the kit's units helper that converts), code 'units.' and the
+// quantity (T, concentration, D, mu0, epsr, conductivity, length, charge, capacitance, k0, lambda,
+// area, V, flux). Heuristics only: a warning is a prompt to check, never an error, and nothing is
+// refused (a malformed definition is compile's to refuse; what isn't where it's looked for is passed
+// over). SI is K, m, mol/m³, J/mol, m²/s, F/m², C/m³, mol/(m²·s). The thresholds are 1.x's: T < 60 K
+// or > 5000 K; a concentration (cRef, c0, a bath's, donors, acceptors, SRH's n₁) over 1e6 mol/m³
+// (1000 M: a per-cm³ number typed in); D > 1 m²/s, an ion's (charged, not e⁻ or h⁺) > 1e-7; μ° ≠ 0
+// under 2000 J/mol (eV or kJ/mol typed in) or over 1e7; ε_r in (0, 1); a conductivity over 1e9 S/m;
+// a length over 1 m or under 1e-10 m; a fixed charge over 1e10 C/m³; a capacitance over 10 F/m²; an
+// electrode reaction's k0 over 10 mol/(m²·s) (only where e⁻ takes part, at a face with a conductor
+// on a side or sides unknown: a splitting exciton's k0 is a velocity times cRef); λ in (0, 1000)
+// J/mol (eV typed in); a port's area in (0, 100) m²/m³ (cm²/cm³ typed in); a terminal's V over 50 V.
+// New in 2.0: a light source's flux over 10 mol/(m²·s) (some 1500 suns: photons per cm²·s typed in).
+import { FARADAY, AVOGADRO } from './constants.js';
+import { isObj } from './kit-error.js';
+
+const fmt = (v) => (Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-2 && v !== 0) ? v.toExponential(2) : String(+v.toPrecision(3)));
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const isTable = (v) => isObj(v) && Array.isArray(v.values);
+const largest = (v) => (isTable(v) ? v.values.reduce((m, y) => (isNum(y) ? Math.max(m, Math.abs(y)) : m), -Infinity) : isNum(v) ? Math.abs(v) : NaN);
+const key = (k) => (/^[A-Za-z_$][\w$]*$/.test(k) ? `.${k}` : `[${JSON.stringify(k)}]`);
+
+export function unitWarnings(def) {
+  const out = [];
+  if (!isObj(def)) return out;
+  const warn = (code, where, msg) => out.push({ code: `units.${code}`, message: `${where}: ${msg}`, where });
+  if (isNum(def.T) && def.T < 60) warn('T', 'T', `${def.T} K is very cold; T is in kelvin (if that's °C, add 273.15)`);
+  if (isNum(def.T) && def.T > 5000) warn('T', 'T', `${def.T} K is hotter than any device; T is in kelvin`);
+  const conc = (where, c) => {
+    if (c > 1e6) warn('concentration', where, `${fmt(c)} mol/m³ is over 1000 M; concentrations are mol/m³ (units.molar, and units.perCm3 for carriers)`);
+  };
+  // species and materials, at the top and in each library piece
+  const pieces = [{ at: '', piece: def }, ...(Array.isArray(def.library) ? def.library.map((piece, k) => ({ at: `library[${k}]`, piece })) : [])].filter((p) => isObj(p.piece));
+  const charges = new Map(), materials = {};
+  for (const { piece } of pieces) for (const sp of Array.isArray(piece.species) ? piece.species : []) if (isObj(sp) && typeof sp.name === 'string') charges.set(sp.name, sp.z);
+  for (const { at, piece } of pieces) {
+    const pre = at ? `${at}.` : '';
+    if (Array.isArray(piece.species)) piece.species.forEach((sp, i) => isObj(sp) && sp.cRef !== undefined && conc(`${pre}species[${i}].cRef`, sp.cRef));
+    for (const [mname, mat] of Object.entries(isObj(piece.materials) ? piece.materials : {})) {
+      if (!isObj(mat)) continue;
+      materials[mname] = mat;
+      const path = `${pre}materials${key(mname)}`;
+      if (isNum(mat.epsr) && mat.epsr > 0 && mat.epsr < 1) warn('epsr', `${path}.epsr`, `${mat.epsr} is below 1; epsr is relative to vacuum`);
+      if (mat.conductor?.conductivity > 1e9) warn('conductivity', `${path}.conductor.conductivity`, `${fmt(mat.conductor.conductivity)} S/m is beyond any metal (silver is 6.3e7 S/m)`);
+      for (const [sname, sp] of Object.entries(isObj(mat.species) ? mat.species : {})) {
+        if (!isObj(sp)) continue;
+        const sp_ = `${path}.species${key(sname)}`, z = charges.get(sname);
+        const ion = z !== undefined && z !== 0 && sname !== 'e-' && sname !== 'h+';
+        if (sp.D > 1) warn('D', `${sp_}.D`, `${fmt(sp.D)} m²/s is beyond any real diffusivity; D is m²/s (units.cm2PerS)`);
+        else if (ion && sp.D > 1e-7) warn('D', `${sp_}.D`, `${fmt(sp.D)} m²/s is fast for an ion (H⁺ in water is 9.3e-9 m²/s); D is m²/s, so cm²/s needs units.cm2PerS`);
+        if (isNum(sp.mu0) && sp.mu0 !== 0 && Math.abs(sp.mu0) < 2000) warn('mu0', `${sp_}.mu0`, `${sp.mu0} J/mol is small for a standard potential; mu0 is J/mol (kJ/mol × 1000, units.eV for per-particle energies, × F for volts)`);
+        if (Math.abs(sp.mu0) > 1e7) warn('mu0', `${sp_}.mu0`, `${fmt(sp.mu0)} J/mol is over 100 eV per particle; mu0 is J/mol`);
+        if (sp.cRef !== undefined) conc(`${sp_}.cRef`, sp.cRef);
+      }
+    }
+  }
+  // SRH's n₁ is a concentration too (a value per cm³ typed in is 6e5 times too large)
+  (Array.isArray(def.bulkReactions) ? def.bulkReactions : []).forEach((rx, k) => {
+    for (const [m, law] of Object.entries(isObj(rx?.srh) ? rx.srh : {})) if (isObj(law) && law.n1 !== undefined) conc(`bulkReactions[${k}].srh${key(m)}.n1`, law.n1);
+  });
+  const regions = Array.isArray(def.regions) ? def.regions : [];
+  const starts = [0];
+  for (const reg of regions) starts.push(starts.at(-1) + (isObj(reg) && reg.length > 0 ? reg.length : 0));
+  regions.forEach((reg, r) => {
+    if (!isObj(reg)) return;
+    const path = `regions[${r}]`;
+    if (reg.length > 1) warn('length', `${path}.length`, `${fmt(reg.length)} m is over a metre; lengths are m (units.um, units.nm)`);
+    if (reg.length > 0 && reg.length < 1e-10) warn('length', `${path}.length`, `${fmt(reg.length)} m is less than an atom; lengths are m`);
+    const q = largest(reg.fixedCharge);
+    if (q > 1e10) warn('charge', `${path}.fixedCharge`, `${fmt(q)} C/m³ is over 6e22 cm⁻³ of charge; fixedCharge is C/m³ (units.perCm3(N) * FARADAY)`);
+    // (donors and acceptors are mol/m³ in 2.0: 1e17 typed for 1e17 cm⁻³ is 6e5 times too large)
+    for (const k of ['donors', 'acceptors']) if (reg[k] !== undefined) conc(`${path}.${k}`, largest(reg[k]));
+    for (const [sname, c] of Object.entries(isObj(reg.c0) ? reg.c0 : {})) conc(`${path}.c0${key(sname)}${isTable(c) ? '.values' : ''}`, largest(c));
+  });
+  const capacitance = (where, C) => {
+    if (C > 10) warn('capacitance', where, `${fmt(C)} F/m² is over 1000 µF/cm²; C is F/m² (units.uFperCm2)`);
+  };
+  const kinetics = (path, reactions) => {
+    (Array.isArray(reactions) ? reactions : []).forEach((rx, k) => {
+      if (!isObj(rx)) return;
+      // (an exchange current only where electrons take part: an ion transfer's k0 can be large)
+      const said = typeof rx.equation === 'string' ? rx.equation : isObj(rx.nu) ? Object.keys(rx.nu).join(' + ') : null;
+      const electrons = said === null || /(^|[^\w])e-($|[^\w])/.test(said);
+      if (rx.k0 > 10 && electrons) warn('k0', `${path}.reactions[${k}].k0`, `${fmt(rx.k0)} mol/(m²·s) is an exchange current of ${fmt(rx.k0 * FARADAY)} A/m² per electron; k0 is mol/(m²·s)`);
+      if (isNum(rx.lambda) && rx.lambda > 0 && rx.lambda < 1000) warn('lambda', `${path}.reactions[${k}].lambda`, `${fmt(rx.lambda)} J/mol is ${fmt(rx.lambda / FARADAY)} eV; lambda is J/mol (units.eV(0.5) for 0.5 eV)`);
+    });
+  };
+  // faces: keyed 'A|B' (regions by name), or the positional array
+  const regionMaterial = (name) => materials[regions.find((g) => isObj(g) && g.name === name)?.material];
+  const faces = Array.isArray(def.interfaces)
+    ? def.interfaces.map((f, k) => ({ f, path: `interfaces[${k}]`, sides: [regions[k], regions[k + 1]].map((g) => (isObj(g) ? materials[g.material] : undefined)) }))
+    : Object.entries(isObj(def.interfaces) ? def.interfaces : {}).map(([name, f]) => ({ f, path: `interfaces[${JSON.stringify(name)}]`, sides: name.split('|').map(regionMaterial) }));
+  for (const { f, path, sides } of faces) {
+    if (!isObj(f)) continue;
+    capacitance(`${path}.capacitance.C`, f.capacitance?.C);
+    // (an exchange current is an electrode's: a metal on one side, or sides not known)
+    if (sides.length !== 2 || sides.some((m) => m === undefined || isObj(m?.conductor))) kinetics(path, f.reactions);
+  }
+  for (const side of ['left', 'right']) {
+    const c = def.contacts?.[side];
+    if (!isObj(c)) continue;
+    const path = `contacts.${side}`;
+    capacitance(`${path}.capacitance.C`, c.capacitance?.C);
+    for (const [sname, v] of Object.entries(isObj(c.bath?.c) ? c.bath.c : {})) conc(`${path}.bath.c${key(sname)}`, v);
+    if (isNum(c.V) && Math.abs(c.V) > 50) warn('V', `${path}.V`, `${c.V} V is a very large bias; voltages are V`);
+  }
+  for (const [name, p] of Object.entries(isObj(def.ports) ? def.ports : {})) {
+    if (!isObj(p)) continue;
+    const path = `ports${key(name)}`;
+    capacitance(`${path}.capacitance.C`, p.capacitance?.C);
+    kinetics(path, p.reactions);
+    // (an area per volume typed in cm²/cm³ is 100 times too small: a mesh at 10 cm²/cm³ went by)
+    if (isNum(p.area) && p.area > 0 && p.area < 100) warn('area', `${path}.area`, `${fmt(p.area)} m²/m³ is under 1 cm² of electrode per cm³; area is m²/m³ (1 cm²/cm³ = 100 m²/m³)`);
+    for (const [sname, v] of Object.entries(isObj(p.bath?.c) ? p.bath.c : {})) conc(`${path}.bath.c${key(sname)}`, v);
+    if (isNum(p.V) && Math.abs(p.V) > 50) warn('V', `${path}.V`, `${p.V} V is a very large bias; voltages are V`);
+  }
+  for (const [name, l] of Object.entries(isObj(def.light) ? def.light : {})) {
+    if (isObj(l) && l.flux > 10) warn('flux', `light${key(name)}.flux`, `${fmt(l.flux)} mol/(m²·s) of photons is some ${fmt(l.flux / 6.6e-3)} suns; flux is mol/(m²·s) (photons per cm²·s × 1e4 / ${AVOGADRO.toPrecision(4)})`);
+  }
+  return out;
+}
