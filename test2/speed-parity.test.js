@@ -206,3 +206,11 @@ test('the carried error\'s second perturbed state is the step before\'s first: a
   const { d, evaluations } = counted({ errorEstimate: 'halves' });
   assert.ok(evaluations < 13.5 * d.accepted, `${evaluations} evaluations for ${d.accepted} steps`);
 });
+
+test('a landing reads its resolution from the step\'s own last factor: two factorizations a landing beyond the steps\'', () => {
+  // (the state's λ at the landing and at its perturbed point; the resolution's matrix was a third: 64
+  // factorizations beyond the iterations over 20 landings before, 43 now)
+  const { d, factorizations } = counted({ record: { every: 1e-7 / 20 } });
+  assert.equal(d.landingReadings, 20);
+  assert.ok(factorizations - d.iterations <= 2 * d.landingReadings + 4, `${factorizations - d.iterations} factorizations beyond ${d.iterations} iterations, ${d.landingReadings} landings`);
+});

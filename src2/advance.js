@@ -162,7 +162,7 @@
 // refreshed at each landing with its carried error (currentError) and resolution (currentResolution),
 // as the end state's, and held to the promise as the end is: the worst of the end and the landings
 // is currentPromise's (landing: true where it is a landing's), so a landing over it reruns or refuses
-// the call (three factorizations a landing);
+// the call (two factorizations a landing, and the step's own last factor for the resolution);
 // passed the charge it has passed into the device since the call began (C/m²):
 // each step's charge as its time formula implies it, h·I under BE (the step's current is its mean)
 // and (h·I + b·ΔQ_prev)/a under BDF2 (record, below), and each jump's impulse whole; a call that
@@ -783,7 +783,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     return islandRun(island, out) ? why : null;
   }
 
-  let currentLimited = false, floorLimited = false;
+  let currentLimited = false, floorLimited = false, coarseFactor = null;
   const byChange = opts.errorScale === 'change';
   // each step's local tolerance, κ·rtol: κ = √rtol makes the error at the end proportional to rtol (the head).
   // (A rerun for a floating V, advanceRun, steps as at rtol·control.tolerance, its promise still rtol's.)
@@ -996,7 +996,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     // (each record time this step ended on: one, or an edge's or t1's that is also a record time)
     // (and one within a few ulps past it, which no step could end on: the same instant)
     // (the current at a landing is the state's reading, refreshed there with its carried error and its
-    // resolution, as at the call's end: three factorizations a landing; where it can't be read, the
+    // resolution, as at the call's end: two factorizations a landing (the resolution reads the step's own
+    // last factor, where it is live); where it can't be read, the
     // step's ledger current and NaN. Each landing is held to the promise as the end is: its ratio
     // enters currentPromise, so a landing over it reruns the call or refuses it. Judged at the end
     // alone, the reverse diode's step recorded at 9.8e-11 s in a call to 1e-7 s landed 6.4% and 7.5%
@@ -1215,6 +1216,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     try {
       sampleDrive(candidate.V, end, hitEdge ? 'left' : 'right');
       why = solveStep(candidate, old, useOlder, h, dtLast);
+      // (the factor of the solve whose state the step keeps, and its equation: a landing's resolution
+      // reads it while it stays live, finalReading)
+      coarseFactor = why ? null : { op: lastRun.op, eq: lastEq };
       if (!why) {
         coarseI.set(eqn.current); coarseD.set(eqn.displacement); coarseSupply.set(eqn.supply); coarseTies.set(eqn.ties);
         coarseFloor = eqn.currentFloor;
@@ -1270,7 +1274,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     // rtol·|I| was above currentAtol, an RC's current decaying past it went uncapped, its z far past 1:
     // the analytic electrode at 1 ms, 4.8× its scale after the rerun.)
     Eprevious.set(E); E.set(Enext);
-    lastInfo = { h, last: dtLast, older: !!useOlder, cut: coarseCut, milne: milned };
+    lastInfo = { h, last: dtLast, older: !!useOlder, cut: coarseCut, milne: milned, factor: coarseFactor };
     zeta = 0; zetaOf.fill(0);
     if (readable) {
       const rate = driveRate(old.V, candidate.V, h);
@@ -1412,9 +1416,20 @@ function attemptRun(model, state, drive, options, control, leases) {
     try {
       eqn.use(older, lastInfo.older ? candidate : null, lastInfo.h, lastInfo.last);
       const q = (lastInfo.cut && eqn.cutEquation(older.ws)) || eqn;
-      const op = q.bind(old);
-      op.factor({ probe: false });
-      diagnostics.factorizations++;
+      // The step's own matrix: its Newton's last factor, at the point its last correction polished, where
+      // that is still live (nothing has bound its plan since: the state's λ is read on the form's second
+      // plan) and of this equation; it differs from the matrix at old by the correction, within stepTol, and
+      // the resolution wants two digits. Else (half steps since, an island, a cut made anew) old's own.
+      let op = null;
+      const kept = lastInfo.factor;
+      if (kept?.op && kept.eq === q) {
+        try { kept.op.diagnostics; op = kept.op; } catch { op = null; } // (an expired operator throws)
+      }
+      if (!op) {
+        op = q.bind(old);
+        op.factor({ probe: false });
+        diagnostics.factorizations++;
+      }
       q.residual(old);
       const B = buffers(q.size), grad = new Float64Array(L.n);
       // (each row's rounding: an ulp of its gross, ε·scale_r)
