@@ -116,7 +116,22 @@ const OPTIONS = {
   maxIterations: 200, maxStep: 10, rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, stepTol: 1e-8, kirchhoffTol: 1e-6, minDamping: 1 / 1024, maxStalls: 8,
   solveTolerances: [1e-12, 1e-8], trace: null, // trace({ it, lambda, theta, worst }) on each trial step
 };
-export const SOLVE_KEYS = new Set([...Object.keys(OPTIONS), 'identities', 'traceCuts']);
+export const SOLVE_KEYS = new Set([...Object.keys(OPTIONS), 'identities', 'traceCuts', 'budgetMs']);
+
+// budgetMs (solve's wall-time budget, ms; Infinity or none: the clock never read): one clock for the
+// whole policy. Its first Newton round is whole; after it, any round's iteration can stop the solve,
+// which unwinds every stage (an exception, never a failed trial for a stage to retry) and returns
+// ok: false, its reason "budget spent, not refused" and diagnostics.budget: a solve's work before it
+// converges is no state (a ramp's is at another drive, a homotopy's of another device), so there is
+// none to return. The refinement of a converged state (bounded()) cut short keeps that state, unbounded.
+const BUDGET_SPENT = Symbol('solve budget spent');
+const wallClock = () => globalThis.performance.now();
+function solveBudget(ms) {
+  const start = wallClock();
+  const budget = { ms, rounds: 0, elapsed: 0,
+    check() { if (budget.rounds > 0 && (budget.elapsed = wallClock() - start) > ms) throw BUDGET_SPENT; } };
+  return budget;
+}
 const FAILED_PROBE = 'singular to working precision for a generic forcing (its first factor\'s probe): a converged state rests on the identity checks';
 
 // One linear solve: Newton's correction, each row to its own floor (atol, Newton's own convergence
@@ -786,6 +801,7 @@ function runNewton(model, start, controls, options, flags) {
     return leasedNewton(model, start, controls, options, flags, held);
   } finally {
     for (const entry of held) entry.busy = false;
+    if (options?.budget) options.budget.rounds++;
   }
 }
 function leasedNewton(model, start, controls, options, { useIslands = false, probeIslands = false, correctionTol } = {}, held) {
@@ -851,6 +867,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
   let m = measure(model, ws, laws, targets, replaced, opts);
 
   for (let it = 0; ; it++) {
+    opts.budget?.check();
     if (it >= opts.maxIterations) {
       return { ok: false, reason: `Newton did not converge in ${opts.maxIterations} iterations: worst row ${m.worst.row}, residual ${m.worst.F} at ${m.worst.ratio.toExponential(2)} times its tolerance`, diagnostics };
     }
@@ -1003,6 +1020,20 @@ function solveRun(model, state, controls = {}, options = {}) {
   if (unknown) return { ok: false, reason: unknown, diagnostics: {} };
   const bad = controlsProblem(model, controls);
   if (bad) return { ok: false, reason: bad, diagnostics: {} };
+  const ms = options.budgetMs;
+  if (ms !== undefined && !(typeof ms === 'number' && ms >= 0)) return { ok: false, reason: `budgetMs is a wall-time budget in ms, a number ≥ 0 (Infinity for none), got ${ms}`, diagnostics: {} };
+  if (!Number.isFinite(ms ?? Infinity)) return policy(model, state, controls, options);
+  const budget = solveBudget(ms);
+  try {
+    return policy(model, state, controls, { ...options, budget });
+  } catch (error) {
+    if (error !== BUDGET_SPENT) throw error;
+    const elapsed = Number(budget.elapsed.toPrecision(3));
+    return { ok: false, reason: `budget spent, not refused: ${elapsed} ms (budgetMs ${ms}) before the solve converged (after ${budget.rounds} Newton round${budget.rounds === 1 ? '' : 's'}); it may converge given more time: a larger budgetMs, or none`,
+      diagnostics: { budget: { budgetMs: ms, elapsed: budget.elapsed, rounds: budget.rounds, spent: true } } };
+  }
+}
+function policy(model, state, controls, options) {
   let result = solveSteady(model, state, controls, options);
   if (!result.ok && result.diagnostics.identities && result.diagnostics.matrix === FAILED_PROBE && options.identities !== false) {
     const retry = solveSteady(model, state, controls, options, true);
@@ -1055,7 +1086,14 @@ export function bounded(model, result, controls, options = {}) {
   const first = result.diagnostics.unbounded;
   if (!result.ok || !first) return result;
   const stepTol = options.stepTol ?? OPTIONS.stepTol;
-  const refined = runNewton(model, result.state, controls, options, { useIslands: true, correctionTol: RESOLVED * stepTol });
+  let refined;
+  try {
+    refined = runNewton(model, result.state, controls, options, { useIslands: true, correctionTol: RESOLVED * stepTol });
+  } catch (error) {
+    // (a budget spent in the refinement keeps the converged state it refines, unbounded, saying so)
+    if (error !== BUDGET_SPENT) throw error;
+    return { ...result, diagnostics: { ...result.diagnostics, unbounded: `${first}; its refinement was cut short by the budget (budgetMs ${options.budget.ms})`, refinement: { from: first, budgetSpent: true } } };
+  }
   if (!refined.ok) {
     return { ...result, diagnostics: { ...result.diagnostics, unbounded: `${first}; and Newton from it on island rows refused: ${refined.reason}`, refinement: { from: first, refused: refined.reason } } };
   }

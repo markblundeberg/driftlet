@@ -667,7 +667,8 @@ export function flowSplit(model, { samples = 64, seed = 1, span = 20 } = {}) {
 // telescopes onto the held boxes: Σ_c s·r·A = Σ_h R_h·η_h over every species channel (A = −Σν·η its
 // affinity, s its scale, R_h what a held box supplies). Read as what comes in, what is lost and what
 // leaves: input, each driven channel's −r·A·RT by what does its work (a light's at the levels of what
-// it makes; a flow's, the pump's power v·I·RT, constitutive.js sgFlow carriedPower); dissipation, every
+// it makes; a flow's, the pump's power v·I·RT, constitutive.js sgFlow carriedPower), and each reaction's
+// fixed participants' r·fixedA·RT ('fixed: …', a chemostat's, the constant in its A); dissipation, every
 // dissipative channel's r·A·RT and each flow's (r·A + v·I)·RT, its fitted profile's; ties, the ideal
 // links' (0 to rounding: their levels equal); out, each terminal's Σ −R_h·μ̄_h (what leaves it, at its
 // level). The identity: input = dissipation + ties + out, to rounding (residual, against scale,
@@ -701,7 +702,16 @@ export function ledger(model, state) {
       const key = `${c.work.by}: ${c.work.name}`;
       input.set(key, (input.get(key) ?? 0) + power);
     } else if (c.secondLaw === 'tie') ties += p;
-    else dissipation += p;
+    else {
+      dissipation += p;
+      // (a reaction's fixed participants, a chemostat: their share of its affinity, r·fixedA·RT, comes
+      // in from outside the device, at no level of its own, so the telescoping sum doesn't see it)
+      if (c.fixed) {
+        const key = `fixed: ${c.fixed.name}`, q = r * c.fixed.a * RT;
+        input.set(key, (input.get(key) ?? 0) + q);
+        scale += Math.abs(q);
+      }
+    }
   }
   for (const h of L.holds) {
     if (h.neutral) continue;
