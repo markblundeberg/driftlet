@@ -750,7 +750,11 @@ Use `maxStep` to resolve narrow features of smooth drives that could fall betwee
 Each terminal's current at the returned time is read from the state, not from the last step's
 storage difference (`src2/state-current.js`): with $`K^\mathsf{T}\lambda = \partial T/\partial x`$, $`K`$ the step's
 matrix at $`h = 0`$ and $`T`$ the terminal's stored charge, $`I/F = \sum g\,R - \lambda\cdot F`$ (plus the drive's
-rate through the held voltages), the discrete Shockley–Ramo theorem. The last step's own reading, which
+rate through the held voltages), the discrete Shockley–Ramo theorem. Where $`K`$ itself is singular, each
+row the trajectory solves as a rate is read as one (a conductor's node that stores nothing, a terminal's
+row with a conductor's folded in, a closed charge cluster's continuity: `src2/step-equation.js`'s reading
+form); a terminal that stores nothing has $`\lambda = 0`$, and where the device's only other terminal is a
+source its current is Kirchhoff's, exactly. The last step's own reading, which
 closes its charge ledger exactly, stays as `ledger`. Beside each current advance carries its error:
 the numerical states solve the step's rows, the trajectory solves them with BDF2's defect
 $`-c_3 h^3 \ddot F`$, so one back-substitution a step with the step's own factor carries the
