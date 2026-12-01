@@ -150,7 +150,7 @@ import { solution } from './readout.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
 import { lawsOf } from './steady.js';
-import { stateFacts } from './facts.js';
+import { stateFacts, weightOf } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { pairResolution } from './row-floor.js';
@@ -497,7 +497,7 @@ function impedanceRun(model, state, options = {}) {
   // when terminal t is the one driven (its pin δ(I/F) = 1): the w-sum of the rows it stands for,
   // exactly. Zero for a held voltage's column (none in B), so a voltage-held pencil is unchanged.
   // At DC there is no answer: the current charges the amount.
-  const lawDrive = laws.map((law) => Float64Array.from(model.terminals, (_, t) => (kinds[t] === 'I' ? law.w[D.ns + t] : 0)));
+  const lawDrive = laws.map((law) => Float64Array.from(model.terminals, (_, t) => (kinds[t] === 'I' ? weightOf(law.w, D.ns + t) : 0)));
   const lawRe = new Float64Array(laws.length), lawIm = new Float64Array(laws.length);
   const Zdirect = new Float64Array(2);
   const points = new Array(m);

@@ -99,7 +99,7 @@ import { evaluate, workspace, EVALUATED, affine } from './assemble.js';
 import { butlerVolmerDrawn, drawReport } from './draw.js';
 import { addToState } from './kernels/state.js';
 import { addTerm } from './kernels/sum.js';
-import { lawRows, stateFacts } from './facts.js';
+import { lawRows, stateFacts, weightOf } from './facts.js';
 import { coldStart } from './start.js';
 import { floors, rowFloor } from './row-floor.js';
 import { islandBorder, islandsOf } from './linear-analysis.js';
@@ -162,24 +162,29 @@ export function direction(op, rhs, out, atol, opts, probe = false) {
 export function lawsOf(model, drive, amounts, storeAmounts) {
   const L = model.layout, D = model.facts;
   const rows = lawRows(L, D, drive.conserved, amounts, storeAmounts);
+  // (each stretch's stores with their place in the stores' order: a law's terms are its stretches'
+  // stores in that order, as when every law read every store, quadratic in a trap's per-node laws)
+  const storesOf = new Map();
+  L.stores.forEach((st, k) => {
+    if (st.row < 0 || st.row >= L.n) return; // (a held box's store is its terminal's)
+    // (a state's row, a gate's fraction, is in no stretch: it conserves nothing. Read as w[−1],
+    // undefined, its weight made every law beside a port's gates NaN, "operator: nonfinite
+    // coefficient": the axon's A⁻, blocked, beside its membrane's gates)
+    const s = D.stretches.id[st.row];
+    if (s < 0) return;
+    if (!storesOf.has(s)) storesOf.set(s, []);
+    storesOf.get(s).push([k, st]);
+  });
   return drive.conserved.map((w, j) => {
-    const terms = [];
-    for (const st of L.stores) {
-      if (st.row < 0 || st.row >= L.n) continue; // (a held box's store is its terminal's)
-      // (a state's row, a gate's fraction, is in no stretch: it conserves nothing. Read as w[−1],
-      // undefined, its weight made every law beside a port's gates NaN, "operator: nonfinite
-      // coefficient": the axon's A⁻, blocked, beside its membrane's gates)
-      const s = D.stretches.id[st.row];
-      if (s < 0) continue;
-      const weight = w[s];
-      if (weight !== 0) terms.push({ store: st, weight });
-    }
+    const placed = [];
+    for (const [s, weight] of w) if (s < D.ns) for (const [k, st] of storesOf.get(s) ?? []) placed.push([k, { store: st, weight }]);
+    const terms = placed.sort((a, b) => a[0] - b[0]).map(([, term]) => term);
     // a terminal's charge, where a held current leaves it in a conserved amount: its plates, and its
     // pinned boxes' Gauss readbacks (the box's completed Gauss balance: the displacement channels
     // into it, read by their rates, a term with rate: true, and the charge of the stores booked
     // there; assemble.js books Q the same way)
     for (let t = 0; t < D.nt; t++) {
-      const weight = w[D.ns + t];
+      const weight = weightOf(w, D.ns + t);
       if (weight === 0) continue;
       for (const st of L.stores) if (st.terminal === t) terms.push({ store: st, weight: weight * st.charge });
       for (const rb of L.chargeReadbacks) {
@@ -392,14 +397,14 @@ function telescopes(model, ws, laws, opts) {
   const L = model.layout, D = model.facts;
   for (const law of laws) {
     let size = 0;
-    for (let r = 0; r < L.n; r++) {
-      if (L.rowKind[r] !== 'balance') continue;
-      const w = law.w[D.stretches.id[r]];
-      if (w) size += Math.abs(w) * (opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r]);
-    }
+    // (the balance rows of the law's stretches, in row order)
+    const rows = [];
+    for (const [s, w] of law.w) if (s < D.ns) for (const r of D.stretches.lists[s]) if (L.rowKind[r] === 'balance') rows.push([r, w]);
+    rows.sort((a, b) => a[0] - b[0]);
+    for (const [r, w] of rows) size += Math.abs(w) * (opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r]);
     // (a terminal's charge in the law, its row the terminal's: that row's own floor)
     if (law.stretch < 0) size += opts.rtol * ws.scale[law.row] + opts.atolRT * ws.rowJ[law.row];
-    if (!(Math.abs(ws.F[law.row]) <= size * Math.max(1, Math.abs(law.w[law.stretch] ?? 1)) + Number.MIN_VALUE)) {
+    if (!(Math.abs(ws.F[law.row]) <= size * Math.max(1, Math.abs(law.stretch >= 0 ? weightOf(law.w, law.stretch) : 1)) + Number.MIN_VALUE)) {
       return { row: L.keys[law.row], F: ws.F[law.row], limit: size };
     }
   }
@@ -822,10 +827,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
   const targets = start.targets && start.targets.length === laws.length ? Float64Array.from(start.targets)
     : Float64Array.from(laws, (law) => {
       const two = new Float64Array(2);
-      for (const [s, a] of amounts.entries()) {
-        const w = law.w[s];
-        if (w) addTerm(two, w, cold ? seedTotal[s] : Number.isFinite(start.seeded?.[s]) ? start.seeded[s] : a, 0);
-      }
+      for (const [s, w] of law.w) if (w) addTerm(two, w, cold ? seedTotal[s] : Number.isFinite(start.seeded?.[s]) ? start.seeded[s] : amounts[s], 0);
       return two[0] + two[1];
     });
   const replaced = new Set(laws.map((law) => law.row));
@@ -1031,7 +1033,7 @@ function solveRun(model, state, controls = {}, options = {}) {
 // reader to skip it: the groundwork review's finding 11)
 export function chargedAtRest(model, controls = {}) {
   const ns = model.facts.ns;
-  return model.terminals.filter((_, t) => model.drive(controls).conserved.some((w) => w[ns + t] !== 0)).map((t) => t.name);
+  return model.terminals.filter((_, t) => model.drive(controls).conserved.some((w) => weightOf(w, ns + t) !== 0)).map((t) => t.name);
 }
 export const coldCharge = (held) => ({ code: 'cold.sealed', terminals: held, message: `a cold start: the charge of ${held.map((n) => `'${n}'`).join(' and ')}, conserved under ${held.length > 1 ? 'their' : 'its'} held current, starts at 0 (uncharged), which the definition doesn't say: start from a state to keep its own` });
 

@@ -281,12 +281,12 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const current = new Float64Array(D.nt), supply = new Float64Array(D.nt), displacement = new Float64Array(D.nt);
   // Terminal-current round-off from the Gauss ledger, in A/m².
   let currentFloor = 0, currentResolution = 0;
-  const conserved = drive.conserved.map(sparse), kinds = drive.terminalKinds ?? drive.kinds;
+  const conserved = drive.conserved, kinds = drive.terminalKinds ?? drive.kinds;
   const processes = [];
   for (const g of drive.groups) {
     for (let k = 0; k < g.combinations.length; k++) {
       processes.push({
-        name: g.key, weights: sparse(g.weights[k]),
+        name: g.key, weights: g.weights[k], // (its nonzeros, [stretch, weight] pairs: facts.js)
         // (its coefficients the declared stoichiometry's: its rate acts through its scale, a cross-section)
         channels: g.members.flatMap(({ channel }, j) => g.combinations[k][j] ? [[channel, g.combinations[k][j] * channel.scale]] : []),
       });
@@ -296,10 +296,6 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const incrementAcc = new Float64Array(2), incrementAcc2 = new Float64Array(2), storeChange = new Float64Array(L.stores.length);
   const changeInputs = Array.from({ length: L.arity + 1 }, (_, k) => new Float64Array(k));
   let old, h, a, b;
-
-  function sparse(w) {
-    return w.flatMap((v, s) => v ? [[s, v]] : []);
-  }
 
   // A channel's change under the final Newton correction; scale the correction's rounding
   // against that channel's inputs rather than the fastest process in the block.

@@ -443,7 +443,7 @@ function carryRun(model, old, state) {
   const { amounts } = stateFacts(L, model.facts, ws);
   const targets = Float64Array.from(model.drive().conserved, (w) => {
     two.fill(0);
-    for (let s = 0; s < w.length; s++) if (w[s]) addTerm(two, w[s], amounts[s], 0);
+    for (const [s, x] of w) if (x) addTerm(two, x, amounts[s], 0);
     return two[0] + two[1];
   });
   if (state.history) warnings.push({ code: 'carry.restart', message: `the state's transient history (its last step, ${state.history.step} s) is not carried${switchOnly ? ' across a switch of a drive\'s kind' : ' onto a new device'}: the next advance starts with a backward-Euler step` });
@@ -554,7 +554,7 @@ function restoreAmounts(model, old, state, oldDrive, u, uLo, drive, from, to) {
     addTerm(byGroup.get(g), 1, ows.amount[st.index], 0);
   }
   const conserved = new Uint8Array(D.ns);
-  for (const w of model.drive().conserved) for (let s = 0; s < D.ns; s++) if (w[s] !== 0) conserved[s] = 1;
+  for (const w of model.drive().conserved) for (const [s, x] of w) if (s < D.ns && x !== 0) conserved[s] = 1;
   const closed = [];
   for (let s = 0; s < D.ns; s++) {
     if (!conserved[s]) continue;
@@ -666,7 +666,7 @@ function solveDense(M, b) {
 function openRows(model) {
   const L = model.layout, D = model.facts, open = new Uint8Array(L.n);
   const conserved = new Uint8Array(D.ns);
-  for (const w of model.drive().conserved) for (let s = 0; s < D.ns; s++) if (w[s] !== 0) conserved[s] = 1;
+  for (const w of model.drive().conserved) for (const [s, x] of w) if (s < D.ns && x !== 0) conserved[s] = 1;
   for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'balance' && L.kind[r] === 'level' && D.stretches.id[r] >= 0 && !conserved[D.stretches.id[r]]) open[r] = 1;
   return open;
 }

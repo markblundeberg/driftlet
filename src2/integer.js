@@ -13,7 +13,9 @@
 // B is an array of rows of integers (Numbers, |entries| < 2^53), or its sparse form { rows, columns }:
 // the row count and each column's entries as [row, value] pairs (an array or a Map), which facts.js
 // passes (a trap's incidence at 1,302 nodes is 2,608 stretches by 2,606 processes: 6.8M entries
-// dense, ~8,000 nonzero). Results are arrays of Numbers, each vector dense over the rows.
+// dense, ~8,000 nonzero). Results are arrays of Numbers, each vector dense over the rows, or with
+// { pairs: true } its nonzeros as [row, value] pairs in row order (facts.js's conserved combinations:
+// dense, the trap's 1,302 per-node totals were 3.4M numbers, each read over every stretch).
 // Cost: sparse throughout, each vector a sorted list of its nonzeros. The null space is Gauss–Jordan
 // in the pivot-column order the dense form took, so its reduced rows, and the basis read from them,
 // are the dense form's to the bit (a row space's reduced row echelon form is unique, each row here
@@ -66,6 +68,7 @@ function dense(x, n) {
   for (let k = 0; k < x.i.length; k++) w[x.i[k]] = Number(x.v[k]);
   return w;
 }
+const output = (pairs, n) => (pairs ? (x) => x.i.map((k, q) => [k, Number(x.v[q])]) : (x) => dense(x, n));
 function sparseOf(row) {
   const i = [], v = [];
   for (let k = 0; k < row.length; k++) if (row[k] !== 0) { i.push(k); v.push(BigInt(row[k])); }
@@ -147,9 +150,9 @@ function nullSpace({ rows, cols }) {
   return basis;
 }
 
-export function leftNullSpace(B) {
+export function leftNullSpace(B, { pairs = false } = {}) {
   const C = columnsOf(B);
-  return nullSpace(C).map((w) => dense(w, C.rows));
+  return nullSpace(C).map(output(pairs, C.rows));
 }
 
 export function rank(vectors) {
@@ -274,7 +277,7 @@ function echelonBasis() {
   };
 }
 
-export function conservedBasis(B) {
+export function conservedBasis(B, { pairs = false } = {}) {
   const C = columnsOf(B), null_ = nullSpace(C), dim = null_.length;
   const chosen = [], basis = echelonBasis(), all = rays(C);
   // (by support size, stably: within a size, the moieties' order)
@@ -288,5 +291,6 @@ export function conservedBasis(B) {
     if (chosen.length === dim) break;
     if (basis.add(v)) chosen.push(v);
   }
-  return { basis: chosen.map((w) => dense(w, C.rows)), dimension: dim, nonnegative, moieties: all.map((w) => dense(w, C.rows)) };
+  const out = output(pairs, C.rows);
+  return { basis: chosen.map(out), dimension: dim, nonnegative, moieties: all.map(out) };
 }

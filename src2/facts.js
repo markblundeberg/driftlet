@@ -242,7 +242,20 @@ export function definitionFacts(L) {
 // The drive's facts. A terminal held at a voltage leaves its current free; one driven by a current
 // prescribes it. Each conserved combination w (over the stretches, then the terminals' charges)
 // is kept by every free column, and changes at Σ_t w[Q_t]·I_t/F where currents are prescribed:
-// prescribed lists those [terminal, weight] pairs (empty for a constant total).
+// prescribed lists those [terminal, weight] pairs (empty for a constant total). Each w (conserved,
+// moieties, a group's weights) is its nonzeros, [index, weight] pairs in index order: dense, a trap's
+// 1,302 per-node totals were 3.4M numbers, and each reader looped every one over every stretch.
+// weightOf(w, s) reads one.
+export function weightOf(w, s) {
+  let lo = 0, hi = w.length - 1;
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1, k = w[m][0];
+    if (k === s) return w[m][1];
+    if (k < s) lo = m + 1; else hi = m - 1;
+  }
+  return 0;
+}
+
 export function driveFacts(L, D, drive) {
   const { ns, nt } = D;
   const kinds = L.terminals.map((t) => drive.kind?.[t.name] ?? 'V');
@@ -252,8 +265,8 @@ export function driveFacts(L, D, drive) {
   const free = kinds.map((k, t) => (k === 'V' ? t : -1)).filter((t) => t >= 0);
   // (B by its columns, the sparse form integer.js takes: dense, a trap's at 1,302 nodes was 6.8M entries)
   const B = { rows: ns + nt, columns: [...D.columns.map(({ col }) => col), ...free.map((t) => [[ns + t, 1]])] };
-  const { basis, dimension, nonnegative, moieties: extreme } = conservedBasis(B);
-  const prescribed = basis.map((w) => kinds.map((k, t) => (k === 'I' && w[ns + t] !== 0 ? [t, w[ns + t]] : null)).filter(Boolean));
+  const { basis, dimension, nonnegative, moieties: extreme } = conservedBasis(B, { pairs: true });
+  const prescribed = basis.map((w) => w.filter(([s]) => s >= ns && kinds[s - ns] === 'I').map(([s, x]) => [s - ns, x]));
 
   // reached: stretches an exchange with a terminal feeds, and onward along reaction columns
   const reached = new Uint8Array(ns);
@@ -300,9 +313,15 @@ function columnGroups(D, free, L) {
   for (const group of groups) {
     const out = new Set(group.members.map((m) => m.j));
     const columns = [...D.columns.filter((_, j) => !out.has(j)).map((c) => c.col), ...freeCols];
-    for (const w of leftNullSpace({ rows, columns })) {
-      const coefficients = group.members.map(({ col }) => { let v = 0; for (const [s, x] of col) v += w[s] * x; return v; });
-      if (coefficients.some((v) => v !== 0)) {
+    // (each member's coefficient w·col through the members on each of w's stretches: every member
+    // against every w was quadratic, a trap's reaction group 1,302 by 1,302; integers, so exact in
+    // any order)
+    const on = new Map();
+    group.members.forEach(({ col }, j) => { for (const [s, x] of col) { if (!on.has(s)) on.set(s, []); on.get(s).push([j, x]); } });
+    for (const w of leftNullSpace({ rows, columns }, { pairs: true })) {
+      let coefficients = null;
+      for (const [s, ws] of w) for (const [j, x] of on.get(s) ?? []) { coefficients ??= new Array(group.members.length).fill(0); coefficients[j] += ws * x; }
+      if (coefficients?.some((v) => v !== 0)) {
         group.combinations.push(coefficients);
         group.weights.push(w);
       }
@@ -318,9 +337,10 @@ function columnGroups(D, free, L) {
 // behind its contact, layout.js terminalRows) with the combination's own weights: that row is then
 // the combination's identity, and the law takes it. (Taking the metal's face row instead, a blocking
 // cell held at I = 0 lost the one row tying the terminal's V to its metal: singular at every budget.)
+// (w here a Map of its nonzeros, index → weight)
 function foldedIdentity(L, D, w) {
   for (let t = 0; t < D.nt; t++) {
-    const wt = w[D.ns + t], fold = L.terminalFold[t];
+    const wt = w.get(D.ns + t) ?? 0, fold = L.terminalFold[t];
     if (wt === 0 || L.terminalSlot[t] < 0 || !fold.length) continue;
     const folded = new Map();
     for (const [r, z] of fold) {
@@ -330,9 +350,11 @@ function foldedIdentity(L, D, w) {
     }
     // (each folded stretch whole, at the combination's weight relative to the terminal's)
     const whole = [...folded.keys()].every((s) => D.stretches.lists[s].every((r) => fold.some(([q]) => q === r)));
+    // (every stretch w weighs folded, at its weight; every folded stretch in w)
     let same = whole;
-    for (let s = 0; s < D.ns && same; s++) same = w[s] === 0 ? !folded.has(s) : folded.get(s) * wt === w[s];
-    for (let k = 0; k < D.nt && same; k++) same = k === t || w[D.ns + k] === 0;
+    for (const [s, x] of w) if (same && s < D.ns) same = folded.get(s) * wt === x;
+    for (const s of folded.keys()) if (same) same = w.has(s);
+    for (let k = 0; k < D.nt && same; k++) same = k === t || (w.get(D.ns + k) ?? 0) === 0;
     if (same) return t;
   }
   return -1;
@@ -340,7 +362,19 @@ function foldedIdentity(L, D, w) {
 
 export function lawRows(L, D, conserved, amounts, storeAmounts) {
   const rows = [], used = new Set();
-  const reduced = conserved.map((w) => w.slice());
+  // (each combination's nonzeros as a Map, eliminated in place; holding: for each index, the later
+  // combinations nonzero there. The arithmetic is the dense form's, entry by entry: an entry that
+  // cancels to 0 leaves the Map, as it read 0 there)
+  const reduced = conserved.map((w) => new Map(w)), holding = new Map();
+  reduced.forEach((w, k) => { for (const s of w.keys()) { if (!holding.has(s)) holding.set(s, new Set()); holding.get(s).add(k); } });
+  // (each stretch's stores, in the stores' order)
+  const storesOf = new Map();
+  for (const st of L.stores) {
+    if (!(st.row >= 0 && st.row < L.n)) continue;
+    const s = D.stretches.id[st.row];
+    if (!storesOf.has(s)) storesOf.set(s, []);
+    storesOf.get(s).push(st);
+  }
   for (let j = 0; j < reduced.length; j++) {
     const w = reduced[j];
     const ft = foldedIdentity(L, D, w);
@@ -350,30 +384,33 @@ export function lawRows(L, D, conserved, amounts, storeAmounts) {
       continue;
     }
     let best = -1, bestSize = -1;
-    for (let s = 0; s < D.ns; s++) {
-      if (w[s] === 0 || used.has(s)) continue;
-      const size = Math.abs(w[s]) * Math.abs(amounts[s]);
+    for (const s of [...w.keys()].filter((s) => s < D.ns).sort((a, b) => a - b)) {
+      if (used.has(s)) continue;
+      const size = Math.abs(w.get(s)) * Math.abs(amounts[s]);
       if (size > bestSize) { best = s; bestSize = size; }
     }
     if (best < 0) {
       // a terminal's charge alone (a plate behind a held current): the terminal's own row, its
       // current's balance, which the held current makes an identity there
-      const t = L.terminals.findIndex((_, k) => w[D.ns + k] !== 0 && L.terminalSlot[k] >= 0 && !used.has(`t${k}`));
+      const t = L.terminals.findIndex((_, k) => (w.get(D.ns + k) ?? 0) !== 0 && L.terminalSlot[k] >= 0 && !used.has(`t${k}`));
       if (t < 0) throw new CompileError('laws: a conserved combination has no stretch, nor a current-driven terminal, left to take a row');
       used.add(`t${t}`);
       rows.push({ stretch: -1, terminal: t, row: L.terminalSlot[t] });
       continue;
     }
     used.add(best);
-    for (let k = j + 1; k < reduced.length; k++) {
-      const f = reduced[k][best] / w[best];
-      if (f !== 0) reduced[k] = reduced[k].map((v, s) => v - f * w[s]);
+    for (const k of [...(holding.get(best) ?? [])].sort((a, b) => a - b)) {
+      if (k <= j) continue;
+      const v = reduced[k], f = v.get(best) / w.get(best);
+      if (f === 0) continue;
+      for (const [s, x] of w) {
+        const y = (v.get(s) ?? 0) - f * x;
+        if (y !== 0) { v.set(s, y); if (!holding.has(s)) holding.set(s, new Set()); holding.get(s).add(k); } else { v.delete(s); holding.get(s)?.delete(k); }
+      }
     }
     // within the stretch, its largest store's row
     let row = -1, big = -1;
-    for (const st of L.stores) {
-      if (st.row >= 0 && st.row < L.n && D.stretches.id[st.row] === best && storeAmounts[st.index] >= big) { big = storeAmounts[st.index]; row = st.row; }
-    }
+    for (const st of storesOf.get(best) ?? []) if (storeAmounts[st.index] >= big) { big = storeAmounts[st.index]; row = st.row; }
     rows.push({ stretch: best, row });
   }
   return rows;
