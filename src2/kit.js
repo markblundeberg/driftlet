@@ -3,8 +3,8 @@
 // CONTRACT
 //
 // Every function here returns plain data (JSON-able: no functions, no classes), for a definition or
-// for a call's controls, and refuses a bad argument by throwing a KitError naming the fix. Nothing
-// here solves or compiles.
+// for a call's controls, or a number or array read from data or a result, and refuses a bad
+// argument by throwing a KitError naming the fix. Nothing here solves or compiles.
 // - units: SI from the units people type (perCm3, um, nm, eV → J/mol, mV, uAperCm2, uFperCm2,
 //   mSperCm2, molar, millimolar, cm2PerS, cm3PerS, cm6PerS) and back (toPerCm3, toUm, toNm, toEV,
 //   toMolar, toCm2PerS); 1.x's members, with the draft's.
@@ -45,27 +45,49 @@
 //   in the voltage between two baths (compile translates them for the face's layers once the face
 //   names its inside: gating: { ...hh.gating, inside }). 1.x's inside/outside are refused, naming
 //   gating.inside.
+// - half(equation, fixed?) → { equation } or { equation, fixed } (1.x's): electrons on exactly one
+//   side, read by the device's own grammar (definition.js stoichiometry), fixed the μ (J/mol) of
+//   participants that aren't species (a solid, the solvent; e⁻ refused: its level is the device's).
+//   Spread into a face reaction with its kinetics, { ...half('Fe3+ + e- = Fe2+'), k0 }.
+// - level(r, half | electrode, { standard = false }) → an array, per node of r, of the electron
+//   voltage −μ̄_e/F at which the couple is in equilibrium with the local composition (its redox level):
+//   Σ ν μ̄ = 0 solved for μ̄_e from r.mu and fixed; with standard, each species at its reference
+//   concentration (μ° + zFφ, from r.Vstd), a neutral one refused (its μ° isn't on a result). NaN where
+//   a participant is absent. A kit electrode ({ ion, offset }: AgAgCl, SHE) reads r.V[ion] − offset.
+//   r is a 2.0 result (its mu, V, Vstd); a participant's charge is read from it (V = μ̄/(zF)), the
+//   equation refused if it isn't charge-balanced, or if a participant's μ̄ is 0 exactly at every node
+//   (no charge shows). 1.x took a solution.
+// - ghkCurrent(z, inside, outside, V, T) → the GHK current at unit permeability (A/m² per m/s),
+//   outward, V = φ_in − φ_out: zF(c_in B(−u) − c_out B(u)), u = zFV/RT, finite at any V (1.x's).
+// - henderson, planck (junction.js): liquid-junction potentials from two compositions (1.x's).
+// - vacuumLevel(def, { material, anchor, offset }) → V_vac − φ of a material (V): anchor a charged
+//   species (its standard level μ°/(zF), less the offset: an electron affinity, an ionisation energy)
+//   or 'phi' (−offset); vacuumDipole(def, left, right) → a face's dipole φ_R − φ_L that puts the two
+//   vacuum levels together (Anderson's rule); vacuumZeroCharge(def, W, inside) → a zeroCharge (V −
+//   φ_edge at zero charge) for a conductor of work function W against inside (Schottky–Mott). def is
+//   a 2.0 definition, its library merged (api-definition.js mergeLibrary). 1.x's.
+// - trap(piece, { density, tauN, tauP, n1 = n_i, charge = 'acceptor' | 'donor', name = 'X', material,
+//   T = the material's }) → { library (the piece with the trap's two immobile states, D = 0, the
+//   filled one's μ° an electron's μ at n₁ above the empty one's), bulkReactions (the two captures,
+//   kf 1/(τN_t)), c0 (half full), trap: { name, material, empty, full, density, n1, ni } } (1.x's,
+//   less c0For: a function, so t.c0For throws, naming trapC0); trapC0(t, { donors, acceptors }) →
+//   c0 for a layer of that doping, the trap at its equilibrium filling there (n from neutrality with
+//   np = n_i², its own charge left out): 1.x's c0For.
+// - unitWarnings(def) (unit-warnings.js): 2.0 warnings for numbers that look like unit slips.
 // - build, layer, combine, alloy, recorder, injector, photogeneration, recombination: 1.x's, retired
 //   (D10): each throws its 2.0 form.
-import { FARADAY, AVOGADRO } from './constants.js';
+import { FARADAY, AVOGADRO, GAS_CONSTANT } from './constants.js';
+import { bernoulli } from './kernels/bernoulli.js';
+import { stoichiometry } from './definition.js';
+import { mergeLibrary } from './api-definition.js';
 import { powr } from './pow.js';
 import { semiconductor as semiconductorData } from './data.js';
+import { KitError, need, isObj, num, options } from './kit-error.js';
 export { SEMICONDUCTORS } from './data.js';
+export { henderson, planck } from './junction.js';
+export { unitWarnings } from './unit-warnings.js';
 
-export class KitError extends Error {
-  constructor(message) {
-    super(message);
-    this.name = 'KitError';
-  }
-}
-const need = (ok, message) => { if (!ok) throw new KitError(message); };
-const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const num = (v) => typeof v === 'number' && Number.isFinite(v);
-function options(fn, opts, known) {
-  if (opts === undefined) return;
-  need(isObj(opts), `${fn}: takes an options object (${known.join(', ')})`);
-  for (const k of Object.keys(opts)) need(known.includes(k), `${fn}: ${JSON.stringify(k)} is not an option (${known.join(', ')})`);
-}
+export { KitError };
 function drive(fn, { V, I, R }) {
   need(V === undefined || num(V), `${fn}: V must be a voltage (V); a waveform is a control of advance(), not part of the device`);
   need(I === undefined || num(I), `${fn}: I must be a current (A/m², into the device); a waveform is a control of advance(), not part of the device`);
@@ -267,3 +289,220 @@ export const recorder = retired('recorder', "recorder became advance's record op
 export const injector = retired('injector', "injector() became a port: ports: { name: { region, window: [x0, x1], terminal, species: { name: { type: 'conductance', G } }, I } }");
 export const photogeneration = retired('photogeneration', "photogeneration() became light: light: { sun: { material, flux, alpha } } (a source keyed by name)");
 export const recombination = retired('recombination', "recombination() became bulkReactions: [{ equation: 'e- + h+ = 0', kf | srh | auger }]");
+
+// --- half-reactions and their levels (1.x's src/equation.js half() and level(), taking a result)
+// (the device's own grammar, definition.js: its refusal a KitError here)
+function equationTerms(fn, equation) {
+  need(typeof equation === 'string', `${fn}: give the half-reaction as an equation, e.g. 'Fe3+ + e- = Fe2+'`);
+  try {
+    return stoichiometry({ equation }, `${fn}: ${JSON.stringify(equation)}`);
+  } catch (error) {
+    if (error?.name === 'SliceError') throw new KitError(error.message);
+    throw error;
+  }
+}
+export function half(equation, fixed) {
+  need(arguments.length <= 2, 'half(equation, fixed): fixed maps each participant that is not a species to its μ (J/mol)');
+  const terms = equationTerms('half', equation);
+  need(terms.filter((t) => t.name === 'e-').length === 1, `half: ${JSON.stringify(equation)} needs electrons, 'e-', on exactly one side`);
+  const twice = terms.find((t, k) => terms.findIndex((u) => u.name === t.name) !== k);
+  need(!twice, `half: '${twice?.name}' is on both sides of ${JSON.stringify(equation)}: give the net reaction`);
+  need(fixed === undefined || isObj(fixed), 'half: fixed must map participants to their μ (J/mol), e.g. { \'Ag(s)\': 0 }');
+  for (const [name, mu] of Object.entries(fixed ?? {})) {
+    need(name !== 'e-', "half: fixed.e-: 'e-' is a species of the device, whose level is its own, so a μ for it here would be ignored; fixed is for participants that aren't species (a solid, the solvent, a gas at a set pressure)");
+    need(terms.some((t) => t.name === name), `half: fixed.${name} isn't in ${JSON.stringify(equation)}`);
+    need(num(mu), `half: fixed.${name} must be a finite μ (J/mol), got ${mu}`);
+  }
+  return fixed === undefined ? { equation } : { equation, fixed: { ...fixed } };
+}
+
+// A participant's charge, read from the result itself (it carries no species list): V = μ̄/(zF) where
+// both are finite and V ≠ 0; neutral where its μ̄ is finite and V is not (readout.js gives neutral
+// species no V). A species at μ̄ = 0 exactly wherever present shows no charge (in equilibrium a
+// bath's reference ion at V = 0 came out at 1e-49 J/mol, which shows it): refused, since a name
+// can't say ('SO42-' is −2, 'H2PO4-' −1).
+function chargeOf(r, name) {
+  const mu = r.mu[name], V = r.V[name];
+  let finite = false, charged = false;
+  for (let g = 0; g < mu.length; g++) {
+    if (!Number.isFinite(mu[g])) continue;
+    finite = true;
+    if (Number.isFinite(V?.[g])) {
+      charged = true;
+      if (V[g] !== 0) return Math.round(mu[g] / (FARADAY * V[g]));
+    }
+  }
+  need(!finite || !charged, `level: '${name}' is at μ̄ = 0 exactly wherever it is, so this result can't show its charge (V = μ̄/(zF) = 0 for any z), and the half-reaction's charge balance can't be checked`);
+  return 0;
+}
+
+export function level(r, reaction, opts) {
+  options('level', opts, ['standard']);
+  const { standard = false } = opts ?? {};
+  need(typeof standard === 'boolean', `level: standard is true (every species at its reference concentration: the standard level) or false, got ${standard}`);
+  need(isObj(r) && isObj(r.mu) && isObj(r.V) && isObj(r.Vstd) && r.x?.length > 0, 'level(r, half): r is a result of a 2.0 device (a solve, an advance, …), whose mu, V and Vstd it reads');
+  need(isObj(reaction), "level(r, half): give a half-reaction, half('Fe3+ + e- = Fe2+'), or a kit electrode (AgAgCl, SHE)");
+  const n = r.x.length, out = new Array(n).fill(NaN);
+  // a kit electrode, { ion, offset }: its wire offset below its ion's level (exact: balanced as written)
+  if (reaction.ion !== undefined || reaction.offset !== undefined) {
+    need(typeof reaction.ion === 'string' && num(reaction.offset), 'level: a kit electrode is { equation, ion, offset } (AgAgCl, SHE)');
+    need(r.V[reaction.ion] !== undefined, `level: the electrode exchanges '${reaction.ion}', which isn't a species of this device`);
+    const V = (standard ? r.Vstd : r.V)[reaction.ion];
+    for (let g = 0; g < n; g++) out[g] = V[g] - reaction.offset;
+    return out;
+  }
+  const { equation, fixed = {} } = reaction;
+  need(isObj(fixed), 'level: the half-reaction\'s fixed must map participants to their μ (J/mol)');
+  const terms = equationTerms('level', equation);
+  let nuE = 0, fixedSum = 0, charge = 0;
+  const parts = [];
+  for (const t of terms) {
+    if (t.name === 'e-') {
+      nuE += t.nu;
+      charge -= t.nu;
+    } else if (fixed[t.name] !== undefined) {
+      need(num(fixed[t.name]), `level: fixed.${t.name} must be a finite μ (J/mol)`);
+      fixedSum += t.nu * fixed[t.name];
+    } else {
+      need(r.mu[t.name] !== undefined, `level: '${t.name}' is neither a species of this device nor in the half-reaction's fixed`);
+      const z = chargeOf(r, t.name);
+      charge += t.nu * z;
+      let mu = r.mu[t.name];
+      if (standard) {
+        // μ° + zFφ: the standard level, zF·Vstd for an ion; a neutral species' μ° isn't on a result
+        need(z !== 0, `level: standard: true reads each participant's μ° + zFφ, and '${t.name}' is neutral, whose μ° a 2.0 result doesn't carry: give its μ° in the half-reaction's fixed`);
+        mu = r.Vstd[t.name].map((v) => z * FARADAY * v);
+      }
+      parts.push({ nu: t.nu, mu });
+    }
+  }
+  need(nuE !== 0, `level: ${JSON.stringify(equation)} has no electrons`);
+  // (unbalanced, its level wouldn't move with φ as a level must)
+  need(charge === 0, `level: ${JSON.stringify(equation)} isn't charge-balanced (Σ ν z = ${charge} across it)`);
+  for (let g = 0; g < n; g++) {
+    // Σ ν μ̄ = 0 at equilibrium, so μ̄_e = −(Σ_others ν μ̄)/ν_e and V_e = −μ̄_e/F
+    let s = fixedSum;
+    for (const p of parts) s += p.nu * p.mu[g];
+    out[g] = s / (nuE * FARADAY);
+  }
+  return out;
+}
+
+// --- the Goldman–Hodgkin–Katz current of an ion at unit permeability (1.x's src/channels.js)
+export function ghkCurrent(z, inside, outside, V, T) {
+  need(arguments.length === 5, 'ghkCurrent(z, inside, outside, V, T): the ion\'s charge, its concentrations inside and outside (mol/m³), V = φ_in − φ_out (V) and T (K)');
+  need(Number.isInteger(z), `ghkCurrent: z is the ion's charge, an integer, got ${z}`);
+  need(num(inside) && inside >= 0 && num(outside) && outside >= 0, `ghkCurrent: inside and outside are concentrations ≥ 0 (mol/m³), got ${inside} and ${outside}`);
+  need(num(V), `ghkCurrent: V is φ_in − φ_out (V), got ${V}`);
+  need(num(T) && T > 0, `ghkCurrent: T is the temperature (K), got ${T}`);
+  // zF u (c_in − c_out e^−u)/(1 − e^−u) = zF (c_in B(−u) − c_out B(u)), B(x) = x/(eˣ − 1): finite
+  // at any u (the plain form was ∞/∞ past u = −710)
+  const u = (z * V * FARADAY) / (GAS_CONSTANT * T);
+  return z * FARADAY * (inside * bernoulli(-u) - outside * bernoulli(u));
+}
+
+// --- vacuum-level estimates of an alignment (1.x's src/kit.js), on a 2.0 definition's merged library
+function libraryOf(def, fn) {
+  need(isObj(def), `${fn}: give the definition first (its library, species and materials are read)`);
+  try {
+    return mergeLibrary(def);
+  } catch (error) {
+    if (error?.name === 'DefinitionError') throw new KitError(`${fn}: ${error.message}`);
+    throw error;
+  }
+}
+function vacuumOf(def, side, path) {
+  need(isObj(side), `${path} must be { material, anchor, offset }`);
+  options(path, side, ['material', 'anchor', 'offset']);
+  const mat = def.materials?.[side.material];
+  need(isObj(mat), `${path}.material: unknown material ${JSON.stringify(side.material)}${def.materials ? ` (the definition has ${Object.keys(def.materials).map((m) => `'${m}'`).join(', ')})` : ''}`);
+  need(mat.conductor === undefined, `${path}.material: '${side.material}' is a conductor, with no φ; use vacuumZeroCharge with its work function`);
+  need(num(side.offset), `${path}.offset must be a finite number (V), got ${side.offset}`);
+  if (side.anchor === 'phi') return -side.offset;
+  const sp = (def.species ?? []).find((s) => s.name === side.anchor);
+  need(sp, `${path}.anchor must be 'phi' or a charged species of the device, got ${JSON.stringify(side.anchor)}${typeof side.anchor === 'string' ? ` (to anchor on it, list it in the library: aqueous([..., '${side.anchor}']), say)` : ''}`);
+  need(sp.z !== 0, `${path}.anchor: '${side.anchor}' is neutral, so it has no level in volts`);
+  const entry = mat.species?.[side.anchor];
+  need(isObj(entry), `${path}.anchor: '${side.anchor}' is absent from '${side.material}' (to anchor on it, give the material that species)`);
+  need(num(entry.mu0), `${path}.anchor: '${side.anchor}' in '${side.material}' has no mu0`);
+  return entry.mu0 / (sp.z * FARADAY) - side.offset;
+}
+export function vacuumLevel(def, side) {
+  return vacuumOf(libraryOf(def, 'vacuumLevel'), side, 'vacuumLevel: side');
+}
+export function vacuumDipole(def, left, right) {
+  const lib = libraryOf(def, 'vacuumDipole');
+  return vacuumOf(lib, left, 'vacuumDipole: left') - vacuumOf(lib, right, 'vacuumDipole: right');
+}
+export function vacuumZeroCharge(def, workFunction, inside) {
+  need(num(workFunction), `vacuumZeroCharge: workFunction must be a finite number (V), got ${workFunction}`);
+  return workFunction + vacuumOf(libraryOf(def, 'vacuumZeroCharge'), inside, 'vacuumZeroCharge: inside');
+}
+
+// --- a trap level holding charge (1.x's src/data.js trap()), its c0For a function of the kit's
+const shownV = (v) => (typeof v === 'string' ? JSON.stringify(v) : String(v));
+export function trap(lib, opts) {
+  need(isObj(lib) && isObj(lib.materials) && Array.isArray(lib.species), "trap: give the library piece first, semiconductor('Si') say, then { density, tauN, tauP }");
+  options('trap', opts, ['density', 'tauN', 'tauP', 'n1', 'charge', 'name', 'material', 'T']);
+  const { density, tauN, tauP, n1, charge = 'acceptor', name = 'X', material } = opts ?? {};
+  let { T } = opts ?? {};
+  const names = Object.keys(lib.materials);
+  need(material !== undefined || names.length === 1, `trap: the piece has materials ${names.join(', ')}: say which, with material`);
+  const m = material ?? names[0], mat = lib.materials[m];
+  need(isObj(mat), `trap: no material '${m}' in the piece (it has ${names.join(', ')})`);
+  const el = mat.species?.['e-'], ho = mat.species?.['h+'];
+  need(isObj(el) && isObj(ho), `trap: material '${m}' needs e- and h+ (a semiconductor)`);
+  const pos = (v, what) => { need(num(v) && v > 0, `trap: ${what}, got ${shownV(v)}`); return v; };
+  pos(density, 'density must be the trap density N_t > 0 (mol/m³; units.perCm3(1e15), say)');
+  pos(tauN, 'tauN must be the electron lifetime τ_n = 1/(c_n N_t) > 0 (s)');
+  pos(tauP, 'tauP must be the hole lifetime τ_p = 1/(c_p N_t) > 0 (s)');
+  // (the material's own temperature, where it gives one: semiconductor()'s does)
+  if (T === undefined) T = mat.T ?? 300;
+  pos(T, 'T must be the temperature in K');
+  need(mat.T === undefined || Math.abs(T - mat.T) <= 0.01, `trap: T is ${T} K, but material '${m}' is for ${mat.T} K; leave T out (the trap takes the material's), or remake the material for ${T} K`);
+  need(charge === 'acceptor' || charge === 'donor', `trap: charge must be 'acceptor' (0/−) or 'donor' (+/0), got ${shownV(charge)}`);
+  need(typeof name === 'string' && /^[A-Za-z][\w()]*$/.test(name), `trap: name must be a plain name for the trap (its states are name0 and name- or name+), got ${shownV(name)}`);
+  const RT = GAS_CONSTANT * T;
+  const cRefE = el.cRef ?? lib.species.find((sp) => sp.name === 'e-')?.cRef, cRefH = ho.cRef ?? lib.species.find((sp) => sp.name === 'h+')?.cRef;
+  need(cRefE > 0 && cRefH > 0, "trap: the piece's e- and h+ need a cRef (on the material's species or the species list), for the intrinsic level the trap's n1 is read against");
+  // n_i² = N_c N_v e^{−(μ°_e + μ°_h)/RT}: a sum a shift of the φ reference leaves alone
+  const ni = Math.sqrt(cRefE * cRefH * Math.exp(-(ho.mu0 + el.mu0) / RT));
+  const level1 = n1 === undefined ? ni : pos(n1, "n1 must be > 0 (mol/m³): the trap's level, as the electron density that half-fills it under Boltzmann statistics");
+  const [empty, full] = charge === 'acceptor' ? [`${name}0`, `${name}-`] : [`${name}+`, `${name}0`];
+  const zEmpty = charge === 'acceptor' ? 0 : 1;
+  // (a second trap of one name in a material: its states the first's, one pool holding the second's
+  // density alone; 1.x's Astra fifth pass)
+  for (const s of [empty, full]) need(mat.species[s] === undefined, `trap: material '${m}' already has '${s}', a trap named '${name}': give the second trap a name (name: 'Y', say), so that its states are its own`);
+  const zOf = { [empty]: zEmpty, [full]: zEmpty - 1 };
+  for (const sp of lib.species) need(zOf[sp.name] === undefined || sp.z === zOf[sp.name], `trap: the piece already has a species '${sp.name}' of charge ${sp.z}: give the trap another name`);
+  const added = [empty, full].filter((s) => !lib.species.some((sp) => sp.name === s)).map((s) => ({ name: s, z: zOf[s] }));
+  // the filled state's μ° an electron's μ at n₁ above the empty one's: half full at n = n₁
+  const states = { [empty]: { D: 0, mu0: 0, cRef: density }, [full]: { D: 0, mu0: el.mu0 + RT * Math.log(level1 / cRefE), cRef: density } };
+  const out = {
+    library: { species: [...lib.species, ...added], materials: { ...lib.materials, [m]: { ...mat, species: { ...mat.species, ...states } } } },
+    bulkReactions: [
+      { equation: `e- + ${empty} = ${full}`, kf: { [m]: 1 / (tauN * density) } },
+      { equation: `${full} + h+ = ${empty}`, kf: { [m]: 1 / (tauP * density) } },
+    ],
+    // (each node keeps its total; the split is the solve's to find)
+    c0: { [empty]: density / 2, [full]: density / 2 },
+    trap: { name, material: m, empty, full, density, n1: level1, ni },
+  };
+  // (1.x's c0For(doping), a function: 2.0's kit returns plain data, so it is trapC0(t, doping))
+  Object.defineProperty(out, 'c0For', { get() { throw new KitError('trap(…).c0For(doping) became the kit\'s trapC0(t, { donors, acceptors }): trap() returns plain data in 2.0'); }, enumerable: false });
+  return out;
+}
+// The split of a trap's total that a layer of this doping holds at equilibrium (n from neutrality
+// with np = n_i², the trap's own charge left out): a start the solve can reach, where half full fails
+// cold (1.x's c0For, Fable round 3's semiconductor review).
+export function trapC0(t, doping) {
+  need(isObj(t) && isObj(t.trap) && typeof t.trap.empty === 'string', 'trapC0(t, { donors, acceptors }): t is what trap() returned');
+  options('trapC0', doping, ['donors', 'acceptors']);
+  const { donors = 0, acceptors = 0 } = doping ?? {};
+  need(num(donors) && donors >= 0 && num(acceptors) && acceptors >= 0, `trapC0: the layer's doping, donors and acceptors (mol/m³, ≥ 0), got ${shownV(donors)} and ${shownV(acceptors)}`);
+  const { empty, full, density, n1, ni } = t.trap;
+  // (each by its own root and fraction, never a difference of near-equals: 1.x's Astra fifth pass)
+  const net = donors - acceptors, root = Math.sqrt((net * net) / 4 + ni * ni);
+  const n = net >= 0 ? net / 2 + root : (ni * ni) / (root - net / 2);
+  return { [empty]: (density * n1) / (n + n1), [full]: (density * n) / (n + n1) };
+}
