@@ -182,10 +182,13 @@ export function definitionFacts(L) {
   // consecutive rows (and each one's sign, + where its flux runs down the chain); null where they
   // aren't a path. Between sources a 1D stretch carries one flux, so each transfer is a cut that
   // measures it, each at its own resolution: the steady solve compares them (steady.js, cuts).
-  const chains = stretches.lists.map((members) => {
-    const inStretch = new Set(members), nbr = new Map(members.map((r) => [r, new Map()]));
-    for (const c of channels) {
-      if (!isTransfer(L, c) || !inStretch.has(c.rows[0])) continue;
+  // (each stretch's transfers, in the channels' order: a loop over every channel per stretch was
+  // quadratic, a trap's 2,600 immobile stretches by its 10⁴ channels)
+  const transfersOf = stretches.lists.map(() => []);
+  for (const c of channels) if (isTransfer(L, c)) transfersOf[stretches.id[c.rows[0]]].push(c);
+  const chains = stretches.lists.map((members, sid) => {
+    const nbr = new Map(members.map((r) => [r, new Map()]));
+    for (const c of transfersOf[sid]) {
       const [a, b] = c.rows, flow = c.nu[1]; // flux a → b is ν_b·rate
       for (const [x, y, sign] of [[a, b, flow], [b, a, -flow]]) {
         if (!nbr.get(x).has(y)) nbr.get(x).set(y, []);
@@ -247,9 +250,8 @@ export function driveFacts(L, D, drive) {
     if (k !== 'V' && k !== 'I') throw new CompileError(`contacts.${L.terminals[t].name}: a ${k} drive is not in the 2.0 slice`);
   }
   const free = kinds.map((k, t) => (k === 'V' ? t : -1)).filter((t) => t >= 0);
-  const B = Array.from({ length: ns + nt }, () => new Array(D.columns.length + free.length).fill(0));
-  D.columns.forEach(({ col }, j) => { for (const [s, v] of col) B[s][j] = v; });
-  free.forEach((t, k) => { B[ns + t][D.columns.length + k] = 1; });
+  // (B by its columns, the sparse form integer.js takes: dense, a trap's at 1,302 nodes was 6.8M entries)
+  const B = { rows: ns + nt, columns: [...D.columns.map(({ col }) => col), ...free.map((t) => [[ns + t, 1]])] };
   const { basis, dimension, nonnegative, moieties: extreme } = conservedBasis(B);
   const prescribed = basis.map((w) => kinds.map((k, t) => (k === 'I' && w[ns + t] !== 0 ? [t, w[ns + t]] : null)).filter(Boolean));
 
@@ -260,18 +262,18 @@ export function driveFacts(L, D, drive) {
     if (!terminals.length) continue;
     for (const s of col.keys()) if (s < ns && !reached[s]) { reached[s] = 1; queue.push(s); }
   }
+  // (each stretch's reaction columns, indexed once: a loop over every column per stretch reached was quadratic)
+  const reactionsOf = Array.from({ length: ns }, () => []);
+  for (const { col, terminals } of D.columns) if (!terminals.length) for (const s of col.keys()) if (s < ns) reactionsOf[s].push(col);
   while (queue.length) {
     const s = queue.pop();
-    for (const { col, terminals } of D.columns) {
-      if (terminals.length || !col.has(s)) continue;
-      for (const t of col.keys()) if (t < ns && !reached[t]) { reached[t] = 1; queue.push(t); }
-    }
+    for (const col of reactionsOf[s]) for (const t of col.keys()) if (t < ns && !reached[t]) { reached[t] = 1; queue.push(t); }
   }
   // (the process groups take a held current's column as one of its own, as a free one: the
   // terminal's row holds it at its value, so no process is the only one moving a combination
   // through it; the identity that would balance a process against the known current is not built)
   const columnsOfTerminals = kinds.map((k, t) => t);
-  return { kinds, B, conserved: basis, dimension, nonnegative, moieties: extreme, prescribed, reached, groups: columnGroups(D, columnsOfTerminals, L) };
+  return { kinds, conserved: basis, dimension, nonnegative, moieties: extreme, prescribed, reached, groups: columnGroups(D, columnsOfTerminals, L) };
 }
 
 // The columns grouped by process: a reaction's channels are one group wherever they run (one net
@@ -297,9 +299,8 @@ function columnGroups(D, free, L) {
   const freeCols = free.map((t) => new Map([[D.ns + t, 1]]));
   for (const group of groups) {
     const out = new Set(group.members.map((m) => m.j));
-    const cols = [...D.columns.filter((_, j) => !out.has(j)).map((c) => c.col), ...freeCols];
-    const B = Array.from({ length: rows }, (_, s) => cols.length ? cols.map((col) => col.get(s) ?? 0) : [0]);
-    for (const w of leftNullSpace(B)) {
+    const columns = [...D.columns.filter((_, j) => !out.has(j)).map((c) => c.col), ...freeCols];
+    for (const w of leftNullSpace({ rows, columns })) {
       const coefficients = group.members.map(({ col }) => { let v = 0; for (const [s, x] of col) v += w[s] * x; return v; });
       if (coefficients.some((v) => v !== 0)) {
         group.combinations.push(coefficients);
