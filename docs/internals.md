@@ -1321,9 +1321,11 @@ once one is accepted, so a chain of frames always moves; spent, the call returns
 spent, not refused", with the time reached. No rerun starts after a budget's stop (a rerun is the whole
 call again), so a frame's promise is judged at the state reached and, over 3×, said in that warning
 instead of rerun or refused; the call that reaches `to` is judged as ever. The stopped state carries
-the step its control proposed next and its call's step cap (`history.next`, `history.cap`: a
-waveform's span/32 is the first call's, where a frame's own span shrinks toward `to`), so a chain of
-one-step frames is the straight call's steps to rounding (test2/api-budget.test.js). solve's budget
+the step its control proposed next and its call's step cap (`history.next`, `history.cap`: a drive
+function's span/32 is the first call's, where a frame's own span shrinks toward `to`), so a chain of
+one-step frames is the straight call's steps to rounding (test2/api-budget.test.js). The facade's
+waveforms take no such cap (advance's `linearDrive`): linear between their knots, each a breakpoint,
+no step can miss a feature, so a short frame steps as the straight call would, not 32 times. solve's budget
 lets its first Newton round finish, then stops at any iteration with `ok: false`, `done: false`
 and no state: a ramp's or a homotopy's state is at another drive or of another device. A refinement of
 a converged state (`bounded()`) cut short keeps that state, unbounded and saying why. branch's

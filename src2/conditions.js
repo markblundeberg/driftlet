@@ -71,7 +71,7 @@
 // The drivers return them as warnings (solve and newton at their state, advance at its end, branch
 // the worst over its points, impedance and stability at the state they read) and solution() as
 // warnings: never a refusal.
-import { affine, evaluate, workspace } from './assemble.js';
+import { affine, evaluateState, workspace } from './assemble.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { FARADAY, EPS0 } from './constants.js';
 import { crossSection } from './grid.js';
@@ -362,7 +362,7 @@ export function layerResolution(model, u, uLo, Vhat) {
   const at = layerNodes(model);
   if (!at) return [];
   at.ws ??= workspace(model);
-  evaluate(model, u, uLo, Vhat, at.ws);
+  evaluateState(model, u, uLo, Vhat, at.ws);
   const out = [];
   let run = null, last = -2;
   for (const n of at.nodes) {

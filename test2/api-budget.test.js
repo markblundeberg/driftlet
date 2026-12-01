@@ -11,7 +11,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/index.js';
-import { semiconductor, ohmic, units, pulse } from '../src2/kit.js';
+import { semiconductor, ohmic, units, pulse, triangle } from '../src2/kit.js';
+import { advance } from '../src2/advance.js';
+import { waveAt, knots, internalsOf } from '../src2/api.js';
 import { saltDef, saltTau as tau } from './api-fixtures.js';
 
 const diodeDef = () => ({
@@ -72,23 +74,62 @@ test('advance budgetMs: a spent budget returns the state reached, done false, an
   assert.equal(r.warnings.some((w) => w.code === 'advance.budget'), false, 'the last frame, done, says nothing of a budget');
 });
 
-test('advance budgetMs under a waveform: a chain of one-step frames keeps its first call\'s step cap, and is the straight run\'s steps', (t) => {
-  // (a waveform's call caps its step at its span/32; a frame's own span shrinks as the chain nears to,
-  // and its cap with it: the axon's 15 ms pulse took 1,354 frames of shrinking steps to the clock's
-  // resolution short of to, refused there. The stopped state carries the cap, history.cap)
+test('advance budgetMs under a drive function: a chain of one-step frames keeps its first call\'s step cap, and is the straight run\'s steps', (t) => {
+  // (a drive function's call caps its step at its span/32, so a feature between samples can't alias; a
+  // frame's own span shrinks as the chain nears to, and its cap with it: the axon's 15 ms pulse took
+  // 1,354 frames of shrinking steps to the clock's resolution short of to, refused there. The stopped
+  // state carries the cap, history.cap. The facade's waveforms are linear between their knots and take
+  // no cap: below)
   ticking(t);
-  const diode = compile(diodeDef()), rest = diode.solve(), to = 5e-8;
-  const opts = { V: { right: pulse({ start: 1e-9, width: 1e-8, amplitude: 0.3, rise: 1e-9 }) }, promise: false };
-  const straight = diode.advance({ from: rest, to, ...opts });
+  const dev = compile(diodeDef()), model = internalsOf(dev).model, rest = dev.solve().state, to = 5e-8;
+  const w = pulse({ start: 1e-9, width: 1e-8, amplitude: 0.3, rise: 1e-9 });
+  const drive = (time, side) => ({ V: { right: waveAt(w, time, time === to ? 'left' : side) } });
+  const opts = { t1: to, breakpoints: knots(w, 0, to), promise: false };
+  const straight = advance(model, rest, drive, opts);
   assert.equal(straight.ok, true, straight.reason);
-  let r = diode.advance({ from: rest, to, ...opts, budgetMs: 0 }), frames = 1;
-  while (r.ok && !r.done && frames < 10000) { r = diode.advance({ from: r, to, ...opts, budgetMs: 0 }); frames++; }
-  assert.equal(r.ok && r.done, true, r.reason);
+  // (the cap sets steps here: the straight run's longest is span/32)
+  assert.ok(Math.abs(straight.diagnostics.largestStep - to / 32) <= 1e-12 * to, `largest step ${straight.diagnostics.largestStep} against span/32 ${to / 32}`);
+  let r = advance(model, rest, drive, { ...opts, budgetMs: 0 }), frames = 1;
+  while (r.ok && r.diagnostics.budget?.stopped && frames < 10000) { r = advance(model, r.state, drive, { ...opts, budgetMs: 0 }); frames++; }
+  assert.equal(r.ok && !r.diagnostics.budget?.stopped, true, r.reason);
   assert.equal(frames, straight.diagnostics.accepted, `${frames} frames against ${straight.diagnostics.accepted} steps`);
   // (the state to rounding; its current, back at rest, ~1e-10 A/m², is the step ledger's, at its floor)
   const x = (s) => Array.from(s.u, (v, k) => v + s.uLo[k]), a = x(r.state), b = x(straight.state);
   a.forEach((v, k) => assert.ok(Math.abs(v - b[k]) <= 1e-10 * Math.max(1, Math.abs(b[k])), `unknown ${k}: ${v} against ${b[k]}`));
-  assert.ok(Math.abs(r.terminals.right.current - straight.terminals.right.current) < 1e-9, `${r.terminals.right.current} against ${straight.terminals.right.current} A/m²`);
+  assert.ok(Math.abs(r.state.terminals.right.current - straight.state.terminals.right.current) < 1e-9, `${r.state.terminals.right.current} against ${straight.state.terminals.right.current} A/m²`);
+});
+
+test('a waveform is linear between its knots, so its call takes no step cap: short frames step as the straight call does, not 32 a frame', () => {
+  // (capped at its own span/32, each short call took ≥ 32 steps however smooth its drive: the Fe CV paced
+  // at 2 mV a frame took 33 steps a frame where the same span inside one call took ~8, 2.0/stage4/c4-live.
+  // A waveform's knots are breakpoints and it is linear between them: a step can miss nothing, as with a
+  // drive of numbers)
+  // (to a quarter period, mid-ramp: no knot at a frame's start)
+  const diode = compile(diodeDef()), rest = diode.solve(), period = 4e-7, to = period / 4;
+  const opts = { V: { right: triangle({ from: 0, to: 0.4, period }) }, promise: false };
+  const straight = diode.advance({ from: rest, to, ...opts });
+  assert.equal(straight.ok, true, straight.reason);
+  // frames a twentieth of the straight call's mean step: each takes one step
+  const mean = to / straight.diagnostics.accepted, frame = mean / 20;
+  let r = straight, steps = 0, frames = 0;
+  for (let k = 0; k < 40; k++) {
+    r = diode.advance({ from: r, by: frame, ...opts });
+    assert.equal(r.ok, true, r.reason);
+    steps += r.diagnostics.accepted; frames++;
+  }
+  assert.equal(steps, frames, `${steps} steps in ${frames} frames`);
+  // and a chain of frames each longer than its steps: the straight call's steps over the span, about,
+  // and nowhere near 32 a frame
+  let chain = rest, chained = 0;
+  for (let k = 1; k <= 10; k++) {
+    chain = diode.advance({ from: chain, to: (k * to) / 10, ...opts });
+    assert.equal(chain.ok, true, chain.reason);
+    chained += chain.diagnostics.accepted;
+  }
+  assert.ok(chained <= straight.diagnostics.accepted + 2 * 10, `${chained} steps in 10 frames against the straight call's ${straight.diagnostics.accepted}`);
+  // (each unknown is the pair u + uLo; the chain's end within its tolerance's reach of the straight run's)
+  const x = (s) => Array.from(s.u, (v, k) => v + s.uLo[k]), a = x(chain.state), b = x(straight.state);
+  a.forEach((v, k) => assert.ok(Math.abs(v - b[k]) <= 1e-3 * Math.max(1, Math.abs(b[k])), `unknown ${k}: ${v} against ${b[k]}`));
 });
 
 test('advance budgetMs under the promise: a chain of frames ends within the promise of the straight run; a budget never reruns past itself', (t) => {
