@@ -1231,9 +1231,18 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       if (error.name !== 'StartError') throw error;
       return { ok: false, reason: `the cold start: ${error.message}`, diagnostics: {} };
     }
-    const r = runNewton(model, start, c, o, { probeIslands });
-    // (a stall from levels the start guessed at a reaction's zero affinity: a network driven away
-    // from equilibrium sits far from there, e^12 per step in the Brusselator, instability-fixtures)
+    let r = runNewton(model, start, c, o, { probeIslands });
+    // (a stall from levels the start set at a reaction's zero affinity: a network driven away from
+    // equilibrium sits far from there, e^12 per step in the Brusselator, instability-fixtures. Where
+    // the definition seeds them (c0), once more from the seeds; else name them)
+    if (!r.ok && start.seedable?.length && !r.diagnostics?.identities) {
+      let again;
+      try { again = { ...coldStart(model, V, { reactionSeeds: true }), ...(state && { targets: state.targets, time: state.time }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
+      if (again) {
+        const r2 = runNewton(model, again, c, o, { probeIslands });
+        if (r2.ok) return { ...r2, diagnostics: { ...r2.diagnostics, reactionSeeds: true } };
+      }
+    }
     if (!r.ok && start.guessed?.length && !r.diagnostics?.identities) {
       const names = start.guessed.map((i) => `'${model.spec.species[i].name}'`).join(', ');
       return { ...r, reason: `${r.reason}. The cold start put ${names} at a reaction's zero affinity with the held levels (no c0 for ${start.guessed.length > 1 ? 'them' : 'it'}), which a network driven away from equilibrium can be far from: give ${start.guessed.length > 1 ? 'them' : 'it'} c0, a guess at the steady state, which the cold start then takes` };

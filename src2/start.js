@@ -12,9 +12,8 @@
 //      (Laplace's line, whose concentrations stay those of its ends): held φ̂ and each terminal
 //      plate's point of zero charge;
 //   3. levels a reaction fixes: a species channel with one participant left unknown takes it at
-//      zero affinity (its compiled affinity, a held participant at its hold's level), or, a neutral
-//      store the definition seeds (c0), its seed's level (returned: guessed, the species set the
-//      first way, which a stalled cold solve names);
+//      zero affinity (its compiled affinity, a held participant at its hold's level), or, with
+//      reactionSeeds (steady's retry), a neutral store the definition seeds (c0) at its seed's level;
 //   3b. a lattice's sites (a port's surface): its species' levels from their seeds together, where
 //      no level knows them yet;
 //   4. closed stretches: first a site's two states (two closed one-store stretches that every
@@ -161,7 +160,7 @@ function sites(model, u, uLo, Vhat, known, seeded, X, slope) {
   }
 }
 
-export function coldStart(model, Vhat, { seeds = false } = {}) {
+export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false } = {}) {
   const L = model.layout, D = model.facts, x = model.x;
   const { n, stores, holds, channels, chargeBox } = L;
   const u = new Float64Array(n), uLo = new Float64Array(n), known = new Uint8Array(n);
@@ -251,13 +250,16 @@ export function coldStart(model, Vhat, { seeds = false } = {}) {
   }
 
   // 3. levels a reaction fixes: a channel with one participant left unknown takes it at zero
-  // affinity (its compiled affinity, held levels their holds'), but a neutral store the definition
-  // seeds (c0) takes its seed's level, each node its own (docs: a steady solve starts from c0 as
-  // given): a network driven far from every step's equilibrium chains zero affinities from its
-  // reservoirs, e^12 per step in the Brusselator (instability-fixtures: X at 1.6e5 and Y at 4e10 for a
-  // steady state at 1 and 1.5, Newton stalled at iteration 36), and its c0 is the user's own guess
+  // affinity (its compiled affinity, held levels their holds'); with reactionSeeds (steady's retry
+  // where Newton from this start fails) a neutral store the definition seeds (c0) takes its seed's
+  // level instead, each node its own: a network driven far from every step's equilibrium chains zero
+  // affinities from its reservoirs, e^12 per step in the Brusselator (instability-fixtures: X at 1.6e5
+  // and Y at 4e10 for a steady state at 1 and 1.5, Newton stalled at iteration 36), and its c0 is the
+  // user's own guess. (Not first: as the first start it moved an HER port's surface and two barrier
+  // cells off the starts their tests were written against.) Returned: seedable, the species set at
+  // zero affinity that had seeds; guessed, those that hadn't, which a stalled cold solve names
   // (the species whose levels a zero affinity set, unseeded: a stalled cold solve names them, steady.js)
-  const guessed = new Set(), seedOf = new Map();
+  const guessed = new Set(), seedable = new Set(), seedOf = new Map();
   for (const st of stores) if (st.row >= 0 && st.row < n && st.seed > 0 && st.law.inverse && st.inputs.length === 1 && st.charge === 0) seedOf.set(st.row, st);
   const seedLevel = (r) => {
     const st = seedOf.get(r), f = st.inputs[0].form, j = Array.from(f.slots).indexOf(r);
@@ -274,14 +276,14 @@ export function coldStart(model, Vhat, { seeds = false } = {}) {
       const open = Array.from(c.rows).filter((r) => !known[r]);
       if (open.length !== 1) continue;
       const r = open[0], j = c.rows.indexOf(r), members = D.stretches.lists[D.stretches.id[r]];
-      if (members.every((m) => seedOf.has(m))) {
+      if (reactionSeeds && members.every((m) => seedOf.has(m))) {
         const ok = members.map(seedLevel).every(Boolean);
         if (ok) { for (const m of members) known[m] = 1; changed = true; continue; }
       }
       u[r] = 0;
       const rest = affine(c.A, u, uLo, Vhat, acc);
       for (const m of members) { u[m] = rest / c.stoich[j]; known[m] = 1; } // (its affinity's ν, the declared one, not the scattered)
-      if (L.species?.[r] >= 0) guessed.add(L.species[r]);
+      if (L.species?.[r] >= 0) (members.every((m) => seedOf.has(m)) ? seedable : guessed).add(L.species[r]);
       changed = true;
     }
   }
@@ -380,5 +382,5 @@ export function coldStart(model, Vhat, { seeds = false } = {}) {
       throw new StartError(`${st.record}: ${st.id} starts at c_ref·e^${level.toFixed(0)}, beyond any density (a double holds e^709): a held level that far from its band at the start`);
     }
   }
-  return { u, uLo, seeded, guessed: [...guessed] };
+  return { u, uLo, seeded, guessed: [...guessed], seedable: [...seedable] };
 }
