@@ -19,12 +19,13 @@ test('the Fe³⁺/Fe²⁺ CV recorded every millivolt in one call: about the unr
   const plain = advance(m, start.state, sw.drive, { t1: sw.period, breakpoints: sw.breakpoints });
   const cv = advance(m, start.state, sw.drive, { t1: sw.period, breakpoints: sw.breakpoints, record: { every } });
   assert.ok(plain.ok && cv.ok, `${plain.reason} ${cv.reason}`);
-  // the steps: 2,303 unrecorded under Milne's estimate (1,930 before the Milne review's fixes, whose
-  // estimate reads 1.5× the local error, what a step commits; step doubling took 1,167, one solve a step
-  // against three); recorded, at least one a landing (1,200) and under twice that (2,850; step doubling
-  // 1,721; one call a landing took 40,598)
+  // the steps: 2,869 unrecorded under Milne's estimate (1,930 before the Milne review's fixes, whose
+  // estimate reads 1.5× the local error, what a step commits; 2,303 before its charge check's floor was the
+  // terminal's own, 2.0/milne-cv5, which holds its zero crossing at tight rtol; step doubling took 1,167,
+  // one solve a step against three); recorded, at least one a landing (1,200) and under twice that (3,432;
+  // step doubling 1,721; one call a landing took 40,598)
   const [n0, n1] = [plain.diagnostics.accepted, cv.diagnostics.accepted];
-  assert.ok(n0 > 2000 && n0 < 2600, `unrecorded: ${n0} steps`);
+  assert.ok(n0 > 2400 && n0 < 3300, `unrecorded: ${n0} steps`);
   assert.ok(n1 >= 1200 && n1 < 2 * n0, `recorded: ${n1} steps against ${n0} unrecorded`);
   assert.ok(cv.diagnostics.rejected < 3 * plain.diagnostics.rejected + 10, `rejected: ${cv.diagnostics.rejected} against ${plain.diagnostics.rejected}`);
   // each time landed on: k·Δt exactly, but the turn and the end, which fall a bit from their
