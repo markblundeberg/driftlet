@@ -1047,6 +1047,11 @@ function attemptRun(model, state, drive, options, control, leases) {
       const problem = why ?? `local error ratio ${error.toPrecision(3)}`;
       diagnostics.lastRejection = problem;
       if (fixed || h / 2 < opts.minStep) return stepFail(`the step ending at t=${end}: ${problem}`);
+      // (a step at the clock's resolution: half of it rounds to itself, and a Milne-estimated step, which
+      // takes no half step to see that, was retried until the step budget ran out: 98,674 rejections of
+      // one ulp of t on the host drained past its capacity, test2/host.test.js)
+      const mid = tau + h / 2;
+      if (!(mid > tau && mid < endTau)) return underflowFail(underflow(`step size underflows at t=${time}${lastRejection()}`));
       step = h / 2;
       continue;
     }
