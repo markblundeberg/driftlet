@@ -68,7 +68,9 @@
 import { FARADAY, GAS_CONSTANT, EPS0 } from './constants.js';
 import { nearest } from './options.js';
 
+/** compile()'s refusal of a definition: its message starts with the path of the offending field and names the fix. */
 export class DefinitionError extends Error {
+  /** @param {string} message */
   constructor(message) {
     super(message);
     this.name = 'DefinitionError';

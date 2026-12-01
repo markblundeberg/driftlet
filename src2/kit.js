@@ -105,6 +105,42 @@ export { describe } from './describe.js';
 export { traces, speciesRole, typeset } from './traces.js';
 
 export { KitError };
+
+// The kit's types (src2/types.js; `npm run types2` emits them as declarations)
+/** @typedef {import('./types.js').Definition} Definition */
+/** @typedef {import('./types.js').LibraryPiece} LibraryPiece */
+/** @typedef {import('./types.js').SpeciesDef} SpeciesDef */
+/** @typedef {import('./types.js').MaterialDef} MaterialDef */
+/** @typedef {import('./types.js').BathDef} BathDef */
+/** @typedef {import('./types.js').BulkReactionDef} BulkReactionDef */
+/** @typedef {import('./types.js').GateRate} GateRate */
+/** @typedef {import('./types.js').Waveform} Waveform */
+/** @typedef {import('./types.js').Profile} Profile */
+/** @typedef {import('./types.js').Warning} Warning */
+/** @typedef {import('./types.js').State} State */
+/** @typedef {import('./types.js').Result} Result */
+/** @typedef {import('./types.js').Readouts} Readouts */
+/** @typedef {import('./traces.js').Trace} LevelTrace */
+/** @typedef {import('./check.js').CheckReport} CheckReport */
+/**
+ * A kit electrode: its equation, the ion it exchanges, and the ion's level above the wire's electrons
+ * (V): AgAgCl, SHE.
+ * @typedef {{ readonly equation: string, readonly ion: string, readonly offset: number }} Electrode
+ */
+/**
+ * A half-reaction as half() writes it: electrons on one side, fixed participants at their μ (J/mol).
+ * @typedef {{ equation: string, fixed?: Record<string, number> }} Half
+ */
+/**
+ * What a material's vacuum level is anchored on: a charged species' standard level less offset (an
+ * electron affinity, V), or 'phi' (−offset).
+ * @typedef {{ material: string, anchor: string, offset: number }} VacuumSide
+ */
+/**
+ * A drive written into a contact: V (held, or behind R) or I.
+ * @typedef {{ V?: number, I?: number, R?: number }} Drive
+ */
+
 function drive(fn, { V, I, R }) {
   need(V === undefined || num(V), `${fn}: V must be a voltage (V); a waveform is a control of advance(), not part of the device`);
   need(I === undefined || num(I), `${fn}: I must be a current (A/m², into the device); a waveform is a control of advance(), not part of the device`);
@@ -116,6 +152,16 @@ function drive(fn, { V, I, R }) {
 
 // (src2/data.js's, its refusals a KitError as the rest of the kit's: a RangeError escaped, the facade
 // review's F9)
+/**
+ * A semiconductor's library piece (Green's silicon, Sze's Ge and GaAs) at T (K, 150 to 500; 300 by
+ * default), stamped with the T its data are for: e⁻ and h⁺ and the material (named name, or material).
+ * @overload
+ * @param {'Si' | 'Ge' | 'GaAs'} name
+ * @param {{ T?: number, material?: string }} [opts]
+ * @returns {{ species: SpeciesDef[], materials: Record<string, { epsr: number, T: number, data: { semiconductor: string },
+ *   species: Record<string, { D: number, mu0: number, cRef: number, band: string }> }> }}
+ */
+/** @param {...any} args */
 export function semiconductor(...args) {
   try {
     return semiconductorData(...args);
@@ -125,14 +171,23 @@ export function semiconductor(...args) {
   }
 }
 
-export const units = Object.freeze({
+/** SI from the units people type, and back: units.perCm3(1e17) is mol/m³, units.toPerCm3(c) cm⁻³. */
+export const units = Object.freeze(/** @satisfies {Record<string, (x: number) => number>} */ ({
   molar: (x) => x * 1e3, millimolar: (x) => x, perCm3: (x) => (x * 1e6) / AVOGADRO, perM3: (x) => x / AVOGADRO,
   eV: (x) => x * FARADAY, toEV: (x) => x / FARADAY, nm: (x) => x * 1e-9, um: (x) => x * 1e-6, mm: (x) => x * 1e-3,
   mV: (x) => x * 1e-3, uAperCm2: (x) => x * 1e-2, mAperCm2: (x) => x * 10, uFperCm2: (x) => x * 1e-2, mSperCm2: (x) => x * 10,
   cm2PerS: (x) => x * 1e-4, cm3PerS: (x) => x * 1e-6 * AVOGADRO, cm6PerS: (x) => x * 1e-12 * AVOGADRO * AVOGADRO,
   toMolar: (x) => x * 1e-3, toPerCm3: (x) => (x * AVOGADRO) / 1e6, toNm: (x) => x * 1e9, toUm: (x) => x * 1e6, toCm2PerS: (x) => x * 1e4,
-});
+}));
 
+/**
+ * A contact holding each carrier in equilibrium with a metal at the terminal's V (every offset 0),
+ * φ 'bulk', its terminal the electrons (or the first carrier).
+ * @overload
+ * @param {{ carriers?: string[] } & Drive} [opts] carriers ['e-', 'h+'] by default
+ * @returns {Drive & { terminal: string, phi: 'bulk', species: Record<string, { type: 'equilibrium', offset: number }> }}
+ */
+/** @param {any} [opts] */
 export function ohmic(opts = {}) {
   need(arguments.length <= 1 && isObj(opts), "ohmic takes an options object in 2.0: ohmic({ carriers: ['e-'], V }) (1.x's ohmic(V, species) was positional)");
   options('ohmic', opts, ['carriers', 'V', 'I', 'R']);
@@ -141,6 +196,16 @@ export function ohmic(opts = {}) {
   return { ...drive('ohmic', opts), terminal: carriers.includes('e-') ? 'e-' : carriers[0], phi: 'bulk', species: Object.fromEntries(carriers.map((s) => [s, { type: 'equilibrium', offset: 0 }])) };
 }
 
+/**
+ * A contact holding the composition c (mol/m³ by species) at its level, read by reference: a
+ * species of c ('Cl-'), a kit electrode (AgAgCl, SHE), or 'phi' (the bath's φ, where it is exact).
+ * Each species that moves in the end region is in c or in sealed.
+ * @overload
+ * @param {Record<string, number>} c
+ * @param {{ reference: string | Electrode, offset?: number, sealed?: string[] } & Drive} opts
+ * @returns {Drive & { bath: BathDef }}
+ */
+/** @param {any} c @param {any} [opts] */
 export function bath(c, opts) {
   need(arguments.length <= 2 && isObj(c) && (opts === undefined || isObj(opts)), "bath takes an options object in 2.0: bath(c, { reference, V }) (1.x's bath(c, reference, drive) was positional)");
   options('bath', opts, ['reference', 'V', 'I', 'R', 'offset', 'sealed']);
@@ -151,9 +216,16 @@ export function bath(c, opts) {
   return { bath: { c: { ...c }, reference: isObj(reference) ? { ...reference } : reference, ...(offset !== undefined && { offset }), ...(sealed !== undefined && { sealed: [...sealed] }) }, ...drive('bath', opts ?? {}) };
 }
 
+/** AgCl + e⁻ = Ag + Cl⁻: Cl⁻'s level 1.13788 V above the wire's electrons. @type {Electrode} */
 export const AgAgCl = Object.freeze({ equation: 'AgCl + e- = Ag + Cl-', ion: 'Cl-', offset: 109.789e3 / FARADAY });
+/** H⁺ + e⁻ = ½H₂ at 1 bar: H⁺'s level at the wire's. @type {Electrode} */
 export const SHE = Object.freeze({ equation: 'H+ + e- = 0.5 H2', ion: 'H+', offset: 0 });
 
+/**
+ * A pulse on the state's clock: base, rising over rise to base + amplitude at start, held for width.
+ * @param {{ start?: number, width: number, amplitude: number, rise?: number, base?: number }} opts
+ * @returns {{ t: number[], values: number[] }}
+ */
 export function pulse(opts) {
   options('pulse', opts, ['start', 'width', 'amplitude', 'rise', 'base']);
   const { start = 0, width, amplitude, rise = 0, base = 0 } = opts ?? {};
@@ -165,6 +237,11 @@ export function pulse(opts) {
   const top = base + amplitude;
   return { t: [start, start + rise, start + width, start + width + rise], values: [base, top, top, base] };
 }
+/**
+ * A square wave from t = 0: high for duty·period, then low, repeating.
+ * @param {{ high: number, low: number, period: number, duty?: number }} opts
+ * @returns {{ t: number[], values: number[], repeat: true }}
+ */
 export function square(opts) {
   options('square', opts, ['high', 'low', 'period', 'duty']);
   const { high, low, period, duty = 0.5 } = opts ?? {};
@@ -174,6 +251,11 @@ export function square(opts) {
   const on = duty * period;
   return { t: [0, on, on, period], values: [high, high, low, low], repeat: true };
 }
+/**
+ * A triangle wave from t = 0: from → to over half a period and back, repeating (a CV's sweep).
+ * @param {{ from: number, to: number, period: number }} opts
+ * @returns {{ t: number[], values: number[], repeat: true }}
+ */
 export function triangle(opts) {
   options('triangle', opts, ['from', 'to', 'period']);
   const { from, to, period } = opts ?? {};
@@ -181,6 +263,11 @@ export function triangle(opts) {
   need(num(period) && period > 0, `triangle: period must be > 0 (s), got ${period}`);
   return { t: [0, period / 2, period], values: [from, to, from], repeat: true };
 }
+/**
+ * A ramp from → to over duration, starting at start, then held.
+ * @param {{ from: number, to: number, duration: number, start?: number }} opts
+ * @returns {{ t: number[], values: number[] }}
+ */
 export function ramp(opts) {
   options('ramp', opts, ['from', 'to', 'duration', 'start']);
   const { from, to, duration, start = 0 } = opts ?? {};
@@ -190,6 +277,15 @@ export function ramp(opts) {
   return { t: [start, start + duration], values: [from, to] };
 }
 
+/**
+ * The waveform moved later by by (s), or started at a result's or a state's time ("from now").
+ * @template {Waveform} W
+ * @overload
+ * @param {W} wave
+ * @param {number | State | Result} by
+ * @returns {W}
+ */
+/** @param {any} wave @param {any} by */
 export function shift(wave, by) {
   need(arguments.length === 2 && isObj(wave) && Array.isArray(wave.t) && Array.isArray(wave.values), 'shift(wave, by): wave is a waveform, { t, values, repeat? } (the kit\'s pulse, ramp, square, triangle)');
   // (a result's clock, or a state's: a solve's state carries none, its advance starting at 0)
@@ -198,6 +294,13 @@ export function shift(wave, by) {
   return { ...wave, t: wave.t.map((t) => t + t0), values: [...wave.values] };
 }
 
+/**
+ * f at n evenly spaced x from x0 to x1 (m, device x): the table a definition takes in place of a
+ * function.
+ * @param {(x: number) => number} f
+ * @param {{ x0: number, x1: number, n?: number }} opts n 201 by default
+ * @returns {Profile}
+ */
 export function tabulate(f, opts) {
   need(typeof f === 'function', 'tabulate(f, { x0, x1, n }): f is a function of x (m, device x)');
   options('tabulate', opts, ['x0', 'x1', 'n']);
@@ -216,6 +319,7 @@ export function tabulate(f, opts) {
 
 // --- data: aqueous ions and metals, 1.x's table (src/data.js, every entry's source there and in docs/data.md)
 const freeze = (table) => Object.freeze(Object.fromEntries(Object.entries(table).map(([k, v]) => [k, Object.freeze(v)])));
+/** Aqueous ions at 25 °C: z, D (m²/s, infinite dilution, CRC), μ° (J/mol, Wagman et al.). @type {Readonly<Record<string, Readonly<{ z: number, D: number, mu0: number }>>>} */
 export const IONS = freeze({
   'H+': { z: 1, D: 9.311e-9, mu0: 0 }, 'Li+': { z: 1, D: 1.029e-9, mu0: -293.31e3 }, 'Na+': { z: 1, D: 1.334e-9, mu0: -261.905e3 },
   'K+': { z: 1, D: 1.957e-9, mu0: -283.27e3 }, 'Ag+': { z: 1, D: 1.648e-9, mu0: 77.107e3 }, 'Cu2+': { z: 2, D: 0.714e-9, mu0: 65.49e3 },
@@ -223,14 +327,23 @@ export const IONS = freeze({
   'OH-': { z: -1, D: 5.273e-9, mu0: -157.244e3 }, 'Cl-': { z: -1, D: 2.032e-9, mu0: -131.228e3 }, 'NO3-': { z: -1, D: 1.902e-9, mu0: -111.25e3 },
   'SO42-': { z: -2, D: 1.065e-9, mu0: -744.53e3 }, 'ClO4-': { z: -1, D: 1.792e-9, mu0: -8.52e3 },
 });
+/** Water's μ° (J/mol), for a fixed participant. */
 export const H2O = -237.129e3;
 export const WATER_EPSR = 78.3;
+/** Metals' resistivities (µΩ·cm, 293 K) and conductivities (S/m). @type {Readonly<Record<string, Readonly<{ rho: number, conductivity: number }>>>} */
 export const METALS = freeze(Object.fromEntries(Object.entries({ Ag: 1.587, Cu: 1.678, Au: 2.214, Al: 2.65, Zn: 5.9, Li: 9.28, Pt: 10.5 }).map(([name, rho]) => [name, { rho, conductivity: 1e8 / rho }])));
 const T25 = 298.15, AQ_T = [273.15, 323.15], HOPPING = ['H+', 'OH-'];
 // (water's viscosity, Korson, Drost-Hansen and Millero 1969 eq. 5; its ε, Malmberg and Maryott 1956: 1.x's)
 const waterViscosity = (T) => { const t = T - 273.15; return 1.002e-3 * Math.exp(Math.LN10 * ((1.1709 * (20 - t) - 0.001827 * (t - 20) * (t - 20)) / (t + 89.93))); };
 const waterEpsr = (T) => { const t = T - 273.15; return 87.74 - 0.40008 * t + 9.398e-4 * t * t - 1.41e-6 * t * t * t; };
 
+/**
+ * Aqueous ions' library piece at T (K, 273.15 to 323.15; 298.15 by default): species (cRef 1 M) and
+ * the water material (epsr 78.3 at 25 °C; 0 for a strictly neutral electrolyte).
+ * @param {string[]} names
+ * @param {{ epsr?: number, material?: string, T?: number, D?: Record<string, number> }} [opts]
+ * @returns {{ species: SpeciesDef[], materials: Record<string, { epsr: number, species: Record<string, { D: number, mu0: number }>, T: number, mu0T: number }> }}
+ */
 export function aqueous(names, opts) {
   options('aqueous', opts, ['epsr', 'material', 'T', 'D']);
   const { epsr, material = 'water', T = T25, D = {} } = opts ?? {};
@@ -255,6 +368,12 @@ export function aqueous(names, opts) {
   return { species, materials: { [material]: { epsr: eps, species: entries, T, mu0T: T25 } } };
 }
 
+/**
+ * A metal's library piece: a conductor carrying e⁻ at its conductivity.
+ * @param {string} name one of METALS
+ * @param {{ material?: string }} [opts]
+ * @returns {{ species: SpeciesDef[], materials: Record<string, { conductor: { species: string, conductivity: number } }> }}
+ */
 export function metal(name, opts) {
   options('metal', opts, ['material']);
   const { material = name } = opts ?? {};
@@ -270,6 +389,14 @@ const HH_GATES = {
   h: { alpha: { type: 'exp', rate: 70, midpoint: -65 * mV, scale: -20 * mV }, beta: { type: 'sigmoid', rate: 1000, midpoint: -35 * mV, scale: 10 * mV } },
   n: { alpha: { type: 'expLinear', rate: 100, midpoint: -55 * mV, scale: 10 * mV }, beta: { type: 'exp', rate: 125, midpoint: -65 * mV, scale: -80 * mV } },
 };
+/**
+ * Hodgkin and Huxley's squid axon membrane at T (K): its m, h, n gates, its conductances, and the
+ * voltage their rates were fitted in; spread into a face with its inside named
+ * (gating: { ...hh.gating, inside }).
+ * @param {{ T: number, g?: { Na?: number, K?: number, leak?: number }, leak?: string, names?: { Na?: string, K?: string } }} opts
+ * @returns {{ gates: Record<string, { alpha: GateRate, beta: GateRate }>, gating: { voltage: 'bath-to-bath' },
+ *   species: Record<string, { type: 'conductance', G: number, gates?: Record<string, number> }> }}
+ */
 export function hodgkinHuxley(opts) {
   need(isObj(opts), 'hodgkinHuxley({ T }): T is the device\'s temperature in K (their rates are for 279.45 K, 6.3 °C, and move by Q₁₀ = 3)');
   need(opts.inside === undefined && opts.outside === undefined, "hodgkinHuxley no longer takes the baths: name the face's inside (gating: { ...hh.gating, inside: 'in' }) and compile translates the rates for its layers");
@@ -297,18 +424,36 @@ export function hodgkinHuxley(opts) {
 
 // --- 1.x's, retired (D10, §4): a missing export can't carry a message, so each is a stub that throws
 const PLAIN = "a plain definition in 2.0: library: [semiconductor('Si'), …], regions: [{ name, material, length }], interfaces: { 'A|B': … }, contacts: { left: ohmic({ V: 0 }), right: … }";
+/** @param {string} name @param {string} message @returns {(...args: unknown[]) => never} */
 const retired = (name, message) => { const f = () => { throw new KitError(message); }; Object.defineProperty(f, 'name', { value: name }); return f; };
+/** @deprecated build() became a plain definition in 2.0; it throws its 2.0 form */
 export const build = retired('build', `build() became ${PLAIN}`);
+/** @deprecated layer() became a region of a plain definition; it throws its 2.0 form */
 export const layer = retired('layer', `layer() became a region of ${PLAIN}`);
+/** @deprecated combine() became the definition's library: [pieces], merged by name; it throws its 2.0 form */
 export const combine = retired('combine', `combine() became the definition's library: [pieces], merged by name (${PLAIN})`);
+/** @deprecated alloy() became a graded region (grade: { species, epsr }, each a profile: tabulate()); it throws its 2.0 form */
 export const alloy = retired('alloy', "alloy() became a graded region: regions: [{ name, material, length, grade: { species: { 'e-': { mu0, cRef, D } }, epsr } }] (each a profile { x, values }: kit tabulate())");
+/** @deprecated recorder became advance's record option: dev.advance({ from, by, record: { every: dt } }) → result.trace; it throws its 2.0 form */
 export const recorder = retired('recorder', "recorder became advance's record option: dev.advance({ from, by, record: { every: dt } }) → result.trace");
+/** @deprecated injector() became a port: ports: { name: { region, window, terminal, species, I } }; it throws its 2.0 form */
 export const injector = retired('injector', "injector() became a port: ports: { name: { region, window: [x0, x1], terminal, species: { name: { type: 'conductance', G } }, I } }");
+/** @deprecated photogeneration() became light: light: { sun: { material, flux, alpha } }; it throws its 2.0 form */
 export const photogeneration = retired('photogeneration', "photogeneration() became light: light: { sun: { material, flux, alpha } } (a source keyed by name)");
+/** @deprecated recombination() became bulkReactions: [{ equation: 'e- + h+ = 0', kf | srh | auger }]; it throws its 2.0 form */
 export const recombination = retired('recombination', "recombination() became bulkReactions: [{ equation: 'e- + h+ = 0', kf | srh | auger }]");
 
 // --- half-reactions and their levels (1.x's src/equation.js half() and level(), taking a result:
 // level.js)
+/**
+ * A half-reaction, electrons on exactly one side: spread into a face reaction with its kinetics,
+ * or read as a level by level(r, half).
+ * @overload
+ * @param {string} equation
+ * @param {Record<string, number>} [fixed] the μ (J/mol) of participants that aren't species
+ * @returns {Half}
+ */
+/** @param {any} equation @param {any} [fixed] */
 export function half(equation, fixed) {
   need(arguments.length <= 2, 'half(equation, fixed): fixed maps each participant that is not a species to its μ (J/mol)');
   const terms = equationTerms('half', equation);
@@ -334,6 +479,15 @@ function deviceCharges(r) {
   if (!z) zCache.set(owner.device, (z = new Map(owner.device.definition.species.map((sp) => [sp.name, sp.z]))));
   return (name) => z.get(name);
 }
+/**
+ * The electron voltage −μ̄_e/F per node at which a couple is in equilibrium with the local
+ * composition (its redox level); with standard, each species at its reference concentration. NaN
+ * where a participant is absent.
+ * @param {Pick<Readouts, 'x' | 'mu' | 'V' | 'Vstd'>} r a result (or a copy of one)
+ * @param {Half | Electrode} reaction
+ * @param {{ standard?: boolean }} [opts]
+ * @returns {number[]}
+ */
 export function level(r, reaction, opts) {
   options('level', opts, ['standard']);
   const { standard = false } = opts ?? {};
@@ -342,6 +496,17 @@ export function level(r, reaction, opts) {
 }
 
 // --- the Goldman–Hodgkin–Katz current of an ion at unit permeability (1.x's src/channels.js)
+/**
+ * The Goldman–Hodgkin–Katz current at unit permeability (A/m² per m/s), outward, V = φ_in − φ_out.
+ * @overload
+ * @param {number} z
+ * @param {number} inside mol/m³
+ * @param {number} outside mol/m³
+ * @param {number} V
+ * @param {number} T K
+ * @returns {number}
+ */
+/** @param {any} z @param {any} inside @param {any} outside @param {any} V @param {any} T */
 export function ghkCurrent(z, inside, outside, V, T) {
   need(arguments.length === 5, 'ghkCurrent(z, inside, outside, V, T): the ion\'s charge, its concentrations inside and outside (mol/m³), V = φ_in − φ_out (V) and T (K)');
   need(Number.isInteger(z), `ghkCurrent: z is the ion's charge, an integer, got ${z}`);
@@ -380,13 +545,34 @@ function vacuumOf(def, side, path) {
   need(num(entry.mu0), `${path}.anchor: '${side.anchor}' in '${side.material}' has no mu0`);
   return entry.mu0 / (sp.z * FARADAY) - side.offset;
 }
+/**
+ * A material's vacuum level less φ (V), from an anchor.
+ * @param {Pick<Definition, 'library' | 'species' | 'materials'>} def
+ * @param {VacuumSide} side
+ * @returns {number}
+ */
 export function vacuumLevel(def, side) {
   return vacuumOf(libraryOf(def, 'vacuumLevel'), side, 'vacuumLevel: side');
 }
+/**
+ * A face's dipole φ_R − φ_L (V) that puts the two vacuum levels together (Anderson's rule).
+ * @param {Pick<Definition, 'library' | 'species' | 'materials'>} def
+ * @param {VacuumSide} left
+ * @param {VacuumSide} right
+ * @returns {number}
+ */
 export function vacuumDipole(def, left, right) {
   const lib = libraryOf(def, 'vacuumDipole');
   return vacuumOf(lib, left, 'vacuumDipole: left') - vacuumOf(lib, right, 'vacuumDipole: right');
 }
+/**
+ * A zeroCharge (V − φ_edge at zero charge, V) for a conductor of work function W (V) against inside
+ * (Schottky–Mott).
+ * @param {Pick<Definition, 'library' | 'species' | 'materials'>} def
+ * @param {number} workFunction
+ * @param {VacuumSide} inside
+ * @returns {number}
+ */
 export function vacuumZeroCharge(def, workFunction, inside) {
   need(num(workFunction), `vacuumZeroCharge: workFunction must be a finite number (V), got ${workFunction}`);
   return workFunction + vacuumOf(libraryOf(def, 'vacuumZeroCharge'), inside, 'vacuumZeroCharge: inside');
@@ -394,6 +580,14 @@ export function vacuumZeroCharge(def, workFunction, inside) {
 
 // --- a trap level holding charge (1.x's src/data.js trap()), its c0For a function of the kit's
 const shownV = (v) => (typeof v === 'string' ? JSON.stringify(v) : String(v));
+/**
+ * A trap level in a semiconductor's piece: the piece with the trap's two immobile states, the two
+ * capture reactions, a half-full c0, and the trap's numbers (trapC0 reads them).
+ * @param {{ species: SpeciesDef[], materials: Record<string, MaterialDef> }} lib
+ * @param {{ density: number, tauN: number, tauP: number, n1?: number, charge?: 'acceptor' | 'donor', name?: string, material?: string, T?: number }} opts
+ * @returns {{ library: { species: SpeciesDef[], materials: Record<string, MaterialDef> }, bulkReactions: BulkReactionDef[], c0: Record<string, number>,
+ *   trap: { name: string, material: string, empty: string, full: string, density: number, n1: number, ni: number } }}
+ */
 export function trap(lib, opts) {
   need(isObj(lib) && isObj(lib.materials) && Array.isArray(lib.species), "trap: give the library piece first, semiconductor('Si') say, then { density, tauN, tauP }");
   options('trap', opts, ['density', 'tauN', 'tauP', 'n1', 'charge', 'name', 'material', 'T']);
@@ -448,6 +642,12 @@ export function trap(lib, opts) {
 // The split of a trap's total that a layer of this doping holds at equilibrium (n from neutrality
 // with np = n_i², the trap's own charge left out): a start the solve can reach, where half full fails
 // cold (1.x's c0For, Fable round 3's semiconductor review).
+/**
+ * c0 for a layer of this doping (mol/m³), the trap at its equilibrium filling there.
+ * @param {{ trap: { empty: string, full: string, density: number, n1: number, ni: number } }} t what trap() returned
+ * @param {{ donors?: number, acceptors?: number }} [doping]
+ * @returns {Record<string, number>}
+ */
 export function trapC0(t, doping) {
   need(isObj(t) && isObj(t.trap) && typeof t.trap.empty === 'string', 'trapC0(t, { donors, acceptors }): t is what trap() returned');
   options('trapC0', doping, ['donors', 'acceptors']);
