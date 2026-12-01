@@ -15,7 +15,8 @@
 //                                                                  state 'stepped', trace with record
 //   impedance({ from, terminal = 'right', f | omega | rates, numerics? })   f, omega, Z, Y, points
 //   stability({ from, modes?, shifts?, contour?, numerics? })       verdict, modes [{ re, im, error }], window
-//   branch({ from, terminal = 'right', to, numerics? })             points, events, end
+//   branch({ from, terminal = 'right', to, numerics? })             points (each with its state), events, end,
+//                                                                  state (its last point's, so from: br is where it ended)
 //   regrid(grid) → Device (same physics); edit(patch) → Device ('/'-paths by name, D8);
 //   carry(state) → a result whose state is the state on this device (D9), from the device this one
 //   was made from by regrid or edit (or any before it), by src2's carry rules (carry.js).
@@ -337,11 +338,13 @@ class CompiledDevice {
     need(f !== undefined && f !== null, `${verb}: from is ${f}: pass a state (r.state) or a result (r), or leave from out for a cold start (the definition's own)`);
     let state = f;
     if (isResult(f)) {
-      if (!f.ok) throw new ResultError(`${verb}: from is a failed ${f.kind}, which has no state: ${f.reason}`);
+      if (!f.ok) throw new ResultError(`${verb}: from is a failed ${f.kind}, which has no state: ${f.reason}${f.kind === 'branch' && f.points?.length ? ` (the ${f.points.length} points it traced before it stopped are steady states: from: r.points.at(-1).state)` : ''}`);
       state = f.state;
-      need(state, `${verb}: from is a ${f.kind} result with no state (${f.kind === 'impedance' || f.kind === 'stability' ? 'it reads the state it was given: pass that' : 'pass r.state'})`);
+      need(state, `${verb}: from is a ${f.kind} result with no state (${f.kind === 'impedance' || f.kind === 'stability' ? 'it reads the state it was given: pass that' : f.kind === 'branch' ? "it traced none: a point's is r.points[k].state" : 'pass r.state'})`);
     }
-    need(isObj(state) && state.u instanceof Float64Array && state.modelKey !== undefined, `${verb}: from must be a state (r.state) or a result (r), got ${Array.isArray(state) ? 'an array' : typeof state}`);
+    // (a branch's point: its state, the facade review's F6)
+    const point = isObj(state) && !(state.u instanceof Float64Array) && isObj(state.state) && state.state.u instanceof Float64Array;
+    need(isObj(state) && state.u instanceof Float64Array && state.modelKey !== undefined, `${verb}: from must be a state (r.state) or a result (r), got ${point ? "a branch's point: pass its state, from: point.state (or the branch result, from: br, for its end)" : Array.isArray(state) ? 'an array' : typeof state}`);
     need(stateModel(this.#model, state), `${verb}: from is a state of another device: carry it first, dev.carry(state) (a regrid or an edit maps a state by its own rule, never by its index)`);
     return state;
   }
@@ -452,8 +455,10 @@ class CompiledDevice {
     need(!this.#dead.includes(terminal), `branch: terminal ${terminal}: ${DEAD}, so a branch along its drive moves nothing: follow a terminal that conducts`);
     need(typeof opts.to === 'number' && Number.isFinite(opts.to), `branch: to is where the branch ends, the terminal's drive (V, or A/m² for a held current), got ${opts.to}`);
     const raw = calling('branch', this.#meta, () => branch2(this.#model, from, { ...numericsOf('branch', opts.numerics), terminal, to: opts.to }));
-    // (on a refusal, what it traced before it stopped)
-    return this.#result('branch', raw, { terminal, points: raw.points ?? [], events: raw.events ?? [], end: raw.end ?? null });
+    // (on a refusal, what it traced before it stopped; done, its state is its last point's, so
+    // from: br starts where the branch ended: the facade review's F6)
+    const points = raw.points ?? [], last = points.at(-1)?.state;
+    return this.#result('branch', raw, { terminal, points, events: raw.events ?? [], end: raw.end ?? null, ...(raw.ok && last && { state: last }) });
   }
 
   regrid(grid) {

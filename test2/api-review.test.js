@@ -102,6 +102,18 @@ test('F5: each 1.x rename is its own verb\'s, naming an option that verb takes',
   assert.equal(dev.solve({ numerics: { rtol: 1e-11 } }).ok, true, 'solve takes numerics.rtol');
 });
 
+test('F6: a branch\'s state is its last point\'s, so from: br is where it ended; a point passed as from names point.state', () => {
+  const dev = compile(diodeDef()), s = dev.solve({ V: { right: 0.1 } }), br = dev.branch({ from: s, to: 0.3 });
+  assert.equal(br.ok, true, br.reason);
+  assert.equal(br.state, br.points.at(-1).state);
+  assert.equal(br.state.status, 'steady');
+  const there = dev.solve({ from: br }), cold = dev.solve({ V: { right: 0.3 } });
+  assert.equal(there.ok, true, there.reason);
+  assert.ok(Math.abs(there.terminals.right.current - cold.terminals.right.current) < 1e-9 * cold.terminals.right.current);
+  assert.equal(dev.impedance({ from: br, f: [1] }).ok, true);
+  throwsAs('CallError', () => dev.solve({ from: br.points.at(-1) }), /^solve: from must be a state \(r\.state\) or a result \(r\), got a branch's point: pass its state, from: point\.state/);
+});
+
 test('F8: an edit that replaces a container whole and drops names it had is refused, naming them and both spellings', () => {
   const dev = compile(diodeDef());
   throwsAs('CallError', () => dev.edit({ contacts: { left: ohmic({ V: 0 }) } }), /^edit: 'contacts': replaces contacts whole .* drops 'right', which it had: to change 'left' alone, write 'contacts\/left' as the path; to drop it too, say so: 'contacts\/right': undefined/);
