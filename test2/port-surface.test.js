@@ -13,7 +13,7 @@ import { branch } from '../src2/branch.js';
 import { statStore, excessOf, KIND } from '../src2/statistics.js';
 import * as P from '../src2/probe.js';
 import { checkConsistency, checkScaledTwin } from './consistency.js';
-import { film, her, herBare, laviron, LAV, drivers, RT, VT } from './port-rest-fixtures.js';
+import { film, her, herBare, volmerTafel, tafelTheta, laviron, LAV, drivers, RT, VT } from './port-rest-fixtures.js';
 import { FARADAY as F } from '../src2/constants.js';
 
 const refuses = (def, pattern) => assert.throws(() => compile(def), (e) => e instanceof SliceError && pattern.test(e.message), `expected ${pattern}`);
@@ -66,6 +66,29 @@ test('HER through an adsorbed intermediate: each node\'s coverage the Volmer–H
     const I = solved(her(c.args)).sol.terminals.electrode.current;
     assert.ok(Math.abs(I / c.I - 1) < 1e-9, `${c.label}: ${I} vs 1.26's ${c.I}`);
   }
+});
+
+test('a chemical step on the surface, Tafel\'s 2 H_ads = H₂ beside Volmer: each node\'s coverage the Volmer–Tafel steady state, by solve and by advance', () => {
+  // (Refused before, "nothing crosses from the port's outside phase …: a bulk reaction's", and a bulk
+  // reaction can't name a surface species, so Volmer–Tafel couldn't be written: the ports review.)
+  for (const k3 of [1e-5, 1e-8]) for (const V of [0.1, 0, -0.2, -0.4]) {
+    const { sol } = solved(volmerTafel({ V, k3 }));
+    const p = sol.ports[0];
+    p.x.forEach((x, j) => {
+      const th = tafelTheta(Math.exp(sol.mu['H+'][j] / RT - sol.phi[j] / VT), Math.exp(sol.mu.H2[j] / RT), sol.phi[j] / VT, V / VT, k3);
+      assert.ok(Math.abs(p.theta.Hads[j] / th - 1) < 1e-10 && Math.abs(p.bare[j] / (1 - th) - 1) < 1e-10, `k₃ ${k3}, V ${V}, node ${j}: θ ${p.theta.Hads[j]} vs ${th}`);
+    });
+  }
+  // advance from the cold start reaches the same coverage (the step holds no charge of its own)
+  const m = compile(volmerTafel({ V: -0.2 })), a = advance(m, null, {}, { t1: 10 });
+  assert.ok(a.ok, a.reason);
+  const sol = solution(m, a.state), j = 4, th = tafelTheta(Math.exp(sol.mu['H+'][j] / RT - sol.phi[j] / VT), Math.exp(sol.mu.H2[j] / RT), sol.phi[j] / VT, -0.2 / VT);
+  assert.ok(Math.abs(sol.ports[0].theta.Hads[j] / th - 1) < 1e-4, `advance: θ ${sol.ports[0].theta.Hads[j]} vs ${th}`);
+  // spelled as a chemical step: no transfer coefficient; a port of chemical steps alone passes no current
+  const alpha = volmerTafel(); alpha.ports[0].reactions[1].alpha = 0.5;
+  refuses(alpha, /reactions\[1\]\.alpha: a chemical step .* has no transfer coefficient/);
+  const alone = volmerTafel(); alone.ports[0].reactions = [{ equation: 'H2 = 2 Hads', k0: 1e-5 }];
+  refuses(alone, /each is a chemical step .* passes no current: give it an electrochemical step .* or a capacitance/);
 });
 
 test('under a statistics model a port\'s reactions read their prefactor in concentrations, as a face\'s do: HER in Debye–Hückel HCl, each node against the Volmer–Heyrovsky steady state with c^{1−α}a^α; the surface lattice\'s excess is excessOf\'s', () => {

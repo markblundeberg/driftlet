@@ -39,13 +39,35 @@ test('a well held through a window: the salt\'s line into it and its current aga
     // its current all crosses at the window's edge: the left contact passes it back
     assert.ok(Math.abs(sol.terminals.left.current + I) < 1e-10 * Math.abs(I));
   }
-  // a window whose edge falls between nodes holds from the first node past it: the closed form there
-  const { sol } = solved(well({ a: 6.1e-5, h: 2e-6 }));
-  assert.ok(Math.abs(sol.terminals.well.current / wellClosed({ a: 6.2e-5 }).I - 1) < 2e-4, `edge at 61 µm, held from 62: ${sol.terminals.well.current}`);
   // and the readout: per node of the held window, what it supplies (all at its first node)
   const p = solution(...(() => { const r = solved(well()); return [r.m, r.s.state]; })()).ports[0];
   assert.ok(Math.abs(p.x[0] - 6e-5) < 1e-15, `${p.x[0]}`);
   assert.ok(Math.abs(p.current[0] / wellClosed().I - 1) < 2e-4 && p.current.slice(1).every((v) => Math.abs(v) < 1e-9 * Math.abs(p.current[0])), JSON.stringify(p.current.slice(0, 3)));
+});
+
+test('a held window\'s edge between nodes: the held species\' link runs to the edge, its level there, so the current is second order wherever the edge falls; ideal, under a model, graded, with a flow', () => {
+  // (Snapped to the next node, the window started there: −1.6% at 61 µm on 2 µm cells, −2.9% at
+  // 60.2, −1.3% at 60.2 on 1 µm, first order in h: the review's finding 6.) The closed form at the
+  // stated edge, within the on-node grid error's envelope (1.5e-4 at 2 µm, 3.7e-5 at 1 µm)
+  for (const a of [6.1e-5, 6.02e-5, 5.9e-5, 6.19e-5]) for (const h of [2e-6, 1e-6]) {
+    const I = solved(well({ a, h })).sol.terminals.well.current, e = I / wellClosed({ a }).I - 1;
+    assert.ok(Math.abs(e) < 50e-6 * (h / 1e-6) ** 2, `a ${a}, h ${h}: ${e}`);
+  }
+  // the window's other edge (to), mirrored: the same line
+  const mir = well({ a: 6.1e-5 }); mir.contacts = { left: {}, right: mir.contacts.left }; mir.ports[0].from = 0; mir.ports[0].to = 3.9e-5;
+  assert.ok(Math.abs(solved(mir).sol.terminals.well.current / wellClosed({ a: 6.1e-5 }).I - 1) < 2e-4, 'mirrored');
+  // off the ideal path, against a fine grid with a node at the edge (each 1.5e-2 … 1.7e-2 off before)
+  const variants = {
+    lattice: (d) => { d.materials.water.statistics = [{ type: 'lattice', species: ['Na+', 'Cl-'], cMax: 3000 }]; },
+    'Debye–Hückel': (d) => { d.materials.water.statistics = [{ type: 'debye-huckel', species: ['Na+', 'Cl-'], epsr: 78.3, a: 4e-10 }]; },
+    flow: (d) => { d.regions[0].velocity = -2e-5; },
+    'graded D': (d) => { d.regions[0].grade = { 'Na+': { D: { x: [0, 1e-4], values: [1.334e-9, 0.6e-9] } } }; },
+  };
+  for (const [name, edit] of Object.entries(variants)) {
+    const I = (h) => { const d = well({ a: 6.1e-5, h }); edit(d); return solved(d).sol.terminals.well.current; };
+    const e = I(2e-6) / I(2.5e-7) - 1;
+    assert.ok(Math.abs(e) < 2e-4, `${name}: the cut at 2 µm against 0.25 µm: ${e}`);
+  }
 });
 
 test('a held level at a region\'s last node, an equilibrium link onward: held at both of the link\'s nodes, the link idle (1.x held the next region\'s first node instead); every driver steps it', () => {
@@ -72,6 +94,7 @@ test('a held level at a region\'s last node, an equilibrium link onward: held at
   const atContact = twoRegions({ from: 0, to: 1e-5 });
   delete atContact.contacts.left.species['Na+'];
   atContact.contacts.left.phi = 'bulk';
+  delete atContact.ports[0].species['Cl-']; // (the contact's: held by both, it is refused, below)
   assert.ok(solved(atContact).s.ok, 'at the device end: the contact connects no Na⁺, so the port holds it there');
   const overlap = well(); overlap.ports.push({ name: 'p2', region: 'w', from: 8e-5, V: 0.02, species: { 'Cl-': { type: 'equilibrium', offset: off(-1, 30) } } });
   refuses(overlap, /ports\[1\]\.species\.Cl-: ports\[0\] holds 'Cl-'s level at the same node/);
@@ -175,6 +198,18 @@ test('the same links through 1.26 (fixtures/ports-rest-126.mjs): the well\'s cur
   }
 });
 
+test('a held window that reaches a contact holding the same species is refused by name: the two levels one cell apart, its current the grid\'s', () => {
+  // (the review's well with from: 0, the default: I = 5342, 10 684, 21 368, 42 735 A/m² at h = 4, 2,
+  // 1, 0.5 µm, I·h constant, ok, no warning)
+  const p = (o, mirror) => { const d = well(); d.ports[0] = { ...d.ports[0], ...o }; if (mirror) d.contacts = { left: {}, right: d.contacts.left }; return d; };
+  for (const o of [{ from: 0 }, { from: undefined }, { from: 0, to: 1e-6 }]) refuses(p(o), /ports\[0\]\.species\.Na\+: the window \[0, [^\]]+\] reaches the left contact, which holds 'Na\+' at its own level: .* growing as 1\/h; end the window short of the contact \(from > 0/);
+  refuses(p({ from: 6e-5, to: 1e-4 }, true), /reaches the right contact, which holds 'Na\+' at its own level: .*\(to < 0\.0001,/);
+  // short of the contact, the current has its limit: the closed form over that distance, second
+  // order (4 µm: 3.0%, 0.80%, 0.20% on 2, 1, 0.5 µm cells)
+  const e = [2e-6, 1e-6, 5e-7].map((h) => solved(well({ a: 4e-6, h })).sol.terminals.well.current / wellClosed({ a: 4e-6 }).I - 1);
+  assert.ok(e[2] > 0 && e[2] < 2.5e-3 && e[0] / e[1] > 3.5 && e[1] / e[2] > 3.8, `${e}`);
+});
+
 test('links: their spelling, and what is refused by name', () => {
   const p = (o) => { const d = well(); d.ports[0] = { ...d.ports[0], ...o }; return d; };
   refuses(p({ species: { 'Na+': { type: 'equilibrium' } } }), /ports\[0\]\.species\.Na\+\.offset: give V_i − V \(V\); only the terminal species defaults/);
@@ -182,7 +217,6 @@ test('links: their spelling, and what is refused by name', () => {
   refuses(p({ species: { 'Na+': { type: 'conductance', G: 1, offset: 0, gates: { m: 1 } } } }), /the port has no gate 'm'/);
   refuses(p({ species: { Mg: 'equilibrium' } }), /ports\[0\]\.species\.Mg: unknown species 'Mg'/);
   refuses(p({ from: 9.95e-5, to: 9.99e-5 }), /holds no grid node for its level; widen it or refine the grid/);
-  refuses(p({ from: 0, to: 1e-6 }), /holds no grid node for its level but a device end node, which its contact holds/);
   refuses(p({ area: 1e5 }), /ports\[0\]\.area: only an electrode/);
   refuses(p({ species: undefined }), /ports\[0\]: it does nothing \(give a capacitance, reactions or species links\)/);
   const b = exchange(); b.ports[0].bath = { c: { X: 5 } }; delete b.ports[0].species.X.mu;

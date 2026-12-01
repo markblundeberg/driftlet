@@ -678,7 +678,8 @@ function driveOf(cdef, path) {
 // window of no width is refused, a capacitance or an exchange at a point being a face's). In it, any
 // of:
 // - species links (1.x's P1, P2): 'equilibrium' holds the species' level at each node inside the
-//   window (its x in [from, to]) at the outside's, its supply the held boxes' completed balances; a
+//   window (its x in [from, to]) at the outside's, its supply the held boxes' completed balances
+//   (an edge between two nodes cuts that segment's link to the edge: features.js cutLink); a
 //   conductance { G } (S/m³; charged) or an exchange { k } (mol/(m³·s); neutral) passes
 //   G·RT/(z²F²)·(η_out − η) or k·(η_out − η) per volume, dissipative. The outside's level: z·(V +
 //   offset) for a charged species (offset 0 by default for the terminal species alone, the port's
@@ -686,8 +687,8 @@ function driveOf(cdef, path) {
 //   at a region's last node is held there, the face's tie carrying it on (1.x held it at the next
 //   region's first node instead, a workaround for its block solver: ties.js keeps such a tie a
 //   multiplier); two holds on one level (two ports, or a port and a contact, on nodes one
-//   equilibrium link ties) are refused, and a device end node whose contact holds the species is
-//   left to the contact;
+//   equilibrium link ties) are refused, and so is a window that reaches a device end node whose
+//   contact holds the species (the two levels one cell apart: a current set by the grid);
 // - a capacitance { C (F/m²), zeroCharge (V − φ at zero charge, V) } per area of electrode (area,
 //   m²/m³), its plate on the port's side and the window's charge balance the opposite;
 // - gates (1.x's P6; with a capacitance): at each node, each gate a fraction with Hodgkin–Huxley
@@ -703,6 +704,8 @@ function driveOf(cdef, path) {
 //   node storing Γ·θ per area of electrode. In a reaction's prefactor a surface species counts at
 //   its coverage, and the reaction holds m = max(Δ, 0) bare sites in its transition state (Δ the
 //   sites it fills going forward; m ≥ 1 with bare: true): forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ).
+//   A chemical step (no outside participant, a surface species taking part: Tafel's 2 Hads = H2)
+//   is Butler–Volmer with α = 0 (none given), k0·Π (reactants' c/c_ref or θ)^|ν|·θ₀^m·(1 − e^{−A}).
 // On a conductor (1.x's P7) a port is a wire: no window, its carrier's link alone, G per area (S/m²)
 // spread over the region's length. Each port is a terminal with its own drive, named by its name.
 function portsOf(def, regions, materials, species, speciesIndex, grid, contacts, geometry, faces, RT) {
@@ -729,14 +732,26 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     // each node's share of the window: its box's overlap with it (m per m² of cross-section; with a
     // geometry its volume, ∫A dx over the overlap: by length, 1.x's sphere window held 1.5% too much);
     // and the nodes inside it, x in [from, to], which a held level holds
-    const x0 = grid.x[grid.regionStart[r]], nodes = [], inside = [], tol = 1e-12 * reg.length;
+    const x0 = grid.x[grid.regionStart[r]], nodes = [], inside = [];
     for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
       const lo = g === grid.regionStart[r] ? grid.x[g] : (grid.x[g - 1] + grid.x[g]) / 2;
       const hi = g === grid.regionEnd[r] ? grid.x[g] : (grid.x[g] + grid.x[g + 1]) / 2;
       const a = Math.max(lo, x0 + from), b = Math.min(hi, x0 + to), w = b - a;
       if (w > 0) nodes.push({ g, w: Acs ? Acs.integral(a, b) : w });
-      if (grid.x[g] >= x0 + from - tol && grid.x[g] <= x0 + to + tol) inside.push(g);
     }
+    // A held level's window: its edges, each on a node (within a hundredth of its cell) or between
+    // two, where the held side's link for the species runs to the edge, not to the node past it
+    // (features.js segments: a cut). The nodes held are those inside the edges.
+    const edge = (e, side) => {
+      for (let g = grid.regionStart[r]; g < grid.regionEnd[r]; g++) {
+        const xl = grid.x[g], xr = grid.x[g + 1], near = 1e-2 * (xr - xl);
+        if (e > xr && g < grid.regionEnd[r] - 1) continue;
+        return e - xl <= near ? { x: xl } : xr - e <= near ? { x: xr } : { x: e, cut: { seg: g, side: side === 'from' ? 'R' : 'L', at: e } };
+      }
+      return { x: e };
+    };
+    const lower = edge(x0 + from, 'from'), upper = edge(x0 + to, 'to'), tol = 1e-12 * reg.length;
+    for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) if (grid.x[g] >= lower.x - tol && grid.x[g] <= upper.x + tol) inside.push(g);
     const { drive, V, I, R } = driveOf(pdef, path);
     let terminal = null;
     if (pdef.terminal !== undefined) {
@@ -820,9 +835,18 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
         });
       }
       if (link.type === 'equilibrium') {
-        // the nodes it holds: inside the window, but a device end node whose contact holds the species
-        out.held = inside.filter((g) => !((g === 0 && contacts.left.links[i].type !== 'blocked') || (g === grid.nNodes - 1 && contacts.right.links[i].type !== 'blocked')));
-        need(out.held.length > 0, `${lpath}: the window [${from}, ${to}] holds no grid node for its level${inside.length ? ' but a device end node, which its contact holds' : ''}; widen it or refine the grid`);
+        // the nodes it holds: inside the window. One that reaches a device end node whose contact
+        // holds the species is refused: the contact's level and the port's would meet one cell
+        // apart, the whole drop on that cell, so the current between them would be the mesh's (∝ 1/h,
+        // with no limit as h → 0: the review's well, I·h constant over h 4 … 0.5 µm)
+        const end = inside.find((g) => (g === 0 && contacts.left.links[i].type !== 'blocked') || (g === grid.nNodes - 1 && contacts.right.links[i].type !== 'blocked'));
+        if (end !== undefined) {
+          const side = end === 0 ? 'left' : 'right';
+          need(false, `${lpath}: the window [${from}, ${to}] reaches the ${side} contact, which holds '${sname}' at its own level: the two levels would meet one cell apart, so the current between them would be the grid's, growing as 1/h; end the window short of the contact (${side === 'left' ? 'from > 0' : `to < ${reg.length}`}, the distance its drop then sits across), or block '${sname}' at the contact`);
+        }
+        out.held = inside;
+        need(out.held.length > 0, `${lpath}: the window [${from}, ${to}] holds no grid node for its level; widen it or refine the grid`);
+        out.cuts = [lower.cut, upper.cut].filter(Boolean);
       }
       links[i] = out;
     }
@@ -860,8 +884,12 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
         return { i, nu: t.nu, at };
       });
       need(nu.reduce((c, t) => c + (t.at === 'surface' ? 0 : t.nu * species[t.i].z), 0) === 0, `${where}: charge doesn't balance (surface species carry none)`);
-      need(nu.some((t) => t.at === 'outside'), `${where}: nothing crosses from the port's outside phase (its terminal species takes no part): a bulk reaction's, not a port's`);
-      const k0 = positive(rdef.k0, `${rp}.k0 (mol/(m²·s) of electrode)`), alpha = rdef.alpha === undefined ? 0.5 : finite(rdef.alpha, `${rp}.alpha`);
+      // a chemical step (nothing crosses from the outside phase: Tafel's 2 Hads = H2) on the
+      // electrode's sites: Butler–Volmer with α = 0, k0·Π (its reactants' c/c_ref or θ)^|ν|·θ₀^m·(1 − e^{−A})
+      const chemical = !nu.some((t) => t.at === 'outside');
+      need(!chemical || nu.some((t) => t.at === 'surface'), `${where}: nothing crosses from the port's outside phase (its terminal species takes no part) and no surface species of the port takes part: a bulk reaction's (bulkReactions), not a port's`);
+      need(!chemical || rdef.alpha === undefined, `${rp}.alpha: a chemical step (nothing crosses from the port's outside phase) has no transfer coefficient: its rate is k0·Π (its reactants' c/c_ref or θ)^|ν|·θ₀^m·(1 − e^{−A})`);
+      const k0 = positive(rdef.k0, `${rp}.k0 (mol/(m²·s) of electrode)`), alpha = chemical ? 0 : rdef.alpha === undefined ? 0.5 : finite(rdef.alpha, `${rp}.alpha`);
       need(alpha >= 0 && alpha <= 1, `${rp}.alpha must be in [0, 1], got ${alpha}`);
       need(rdef.bare === undefined || typeof rdef.bare === 'boolean', `${rp}.bare must be true or false`);
       need(!rdef.bare || surface.length, `${rp}.bare: a reaction needs bare sites only on an electrode with a surface (give the port its surface species)`);
@@ -869,13 +897,14 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       const delta = nu.reduce((t, x) => t + (x.at === 'surface' ? x.nu : 0), 0);
       // (m: the bare sites its transition state holds; features.js writes them as θ₀^(m − αΔ) on a
       // prefactor at the coverages)
-      return { k0, alpha, nu, bare: surface.length ? Math.max(delta, rdef.bare ? 1 : 0) : 0, delta };
+      return { k0, alpha, nu, bare: surface.length ? Math.max(delta, rdef.bare ? 1 : 0) : 0, delta, chemical };
     });
     surface.forEach((s, q) => need(reactions.some((rx) => rx.nu.some((t) => t.at === 'surface' && t.s === q)), `${path}.surface.${s.name}: no reaction of the port makes or uses it`));
     need(surface.length === 0 || reactions.length, `${path}.surface: only an electrode (a port with reactions) has a surface`);
     if (reactions.length) {
       need(!wire, `${path}.reactions: '${reg.name}' is a conductor, and a port on it is a wire: reactions belong on a face, or on a port in the solution`);
-      need(terminal !== null, `${path}: its reactions cross from its outside phase, so give its terminal (the species whose level its V is)`);
+      need(reactions.some((rx) => !rx.chemical) || capacitance, `${path}.reactions: each is a chemical step (nothing crosses from the outside phase), so the port passes no current: give it an electrochemical step (one its terminal species takes part in) or a capacitance`);
+      need(terminal !== null || reactions.every((rx) => rx.chemical), `${path}: its reactions cross from its outside phase, so give its terminal (the species whose level its V is)`);
       need(!mat.present[terminal], `${path}.terminal: '${species[terminal].name}' is in '${reg.name}' too, so a reaction's '${species[terminal].name}' would be two species; the port's terminal is its outside phase's (an electrode's carrier)`);
       need(mat.epsr === 0 || mat.phiFree, `${path}.reactions: '${reg.name}' has ε > 0: an electrode spread through a window takes its double layers below the grid, in a strictly neutral (ε = 0) region (or a φ-free host)`);
     }

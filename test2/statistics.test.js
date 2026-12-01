@@ -24,7 +24,7 @@ import { solve } from '../src2/steady.js';
 import { stability } from '../src2/stability.js';
 import { solution } from '../src2/readout.js';
 import { fermiHalf, fermiMinusHalf, fermiHalfInverse } from '../src2/fermi.js';
-import { evaluate, rkConvex, statStore, sgStat } from '../src2/statistics.js';
+import { evaluate, rkConvex, statStore, sgStat, dhMargin, KIND } from '../src2/statistics.js';
 import { sg } from '../src2/constitutive.js';
 import * as dual from '../src2/dual.js';
 import * as P from '../src2/probe.js';
@@ -206,6 +206,20 @@ test('Debye–Hückel: γ± against its closed form; the fold of the limiting la
   assert.ok(so.ok, so.reason);
   assert.equal(stability(outside, so.state, { modes: 2 }).verdict, 'stable');
   assert.throws(() => { const r = solve(compile(salt(fold + 2e-3)), null); if (!r.ok) throw new Error(r.reason); }, /no composition at ζ = .* on Debye–Hückel's dilute branch: past its fold/);
+  // the fold's margin is the one conditions.js states (DH_MARGIN 1e-6), not the fixed point's reach:
+  // Δ/2κ = 1 − ℓ_Bκ/4 for a 1:1 salt at a = 0, from 0.5 down to 1e-6 (κ = r·κ_fold, κ_fold = 4/ℓ_B);
+  // a state 1e-6 in ζ short of the fold (margin 1e-3) solves, and one past it has no κ. (The fixed
+  // point stopped at 400 rounds: NaN from a margin of 0.01, 2825 of 2883 mol/m³, refused as past the
+  // fold: the ports review's finding 8.)
+  const Mdh = Float64Array.from([KIND.debyeHuckel, 2, Q, lB, 0, 1000, 1000, 1, -1]);
+  for (const r of [0.5, 0.99, 0.999, 0.9999, 0.99999, 0.999999]) {
+    const kap = (r * 4) / lB, cv = (kap * kap) / (2 * Q), z = Math.log(cv / 1000) - (lB * kap) / 2, want = 1 - (lB * kap) / 4;
+    const got = dhMargin(Mdh, [z, z]);
+    assert.ok(Math.abs(got / want - 1) < 1e-3, `κ/κ_fold ${r}: margin ${got}, closed form ${want}`);
+  }
+  for (const d of [1e-12, 1e-6, 0.05]) assert.ok(Number.isNaN(dhMargin(Mdh, [fold + d, fold + d])), `past the fold by ${d}`);
+  const near = solve(compile(salt(fold - 1e-6)), null);
+  assert.ok(near.ok, `1e-6 short of the fold: ${near.reason}`);
   // its salt's rate: D_amb·(1 + ∂ln γ±/∂ln c) at the bath's c, the slowest mode π²D/(4L²) (a = 4 Å)
   const a = 4e-10, zeta = -2.5, m = compile(salt(zeta, { a, n: 100 })), s = solve(m, null);
   const st = m.layout.stores.find((x) => x.id === 'amount@50:0'), c = solution(m, s.state).workspace.amount[st.index] / st.measure;

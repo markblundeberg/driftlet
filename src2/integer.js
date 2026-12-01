@@ -6,13 +6,14 @@
 //   moieties(B)        every minimal-support w ≥ 0 with wᵀB = 0 (the extreme rays of that cone,
 //                      by double description), each scaled to coprime integers;
 //   conservedBasis(B)  a basis of the left null space made of moieties where they span it,
-//                      completed by signed null-space vectors where they don't; with its rank.
+//                      completed by signed null-space vectors where they don't; with its rank
+//                      and every moiety (moieties(B), in its order).
 //   rank(vectors)      the exact rank of a list of integer vectors.
 //
 // B is an array of rows of integers (Numbers, |entries| < 2^53). Results are arrays of Numbers.
 // Cost: the null space is O(r·c·min(r, c)) big-integer operations; double description can grow
 // combinatorially, which the slice's small, sparse incidences don't approach (each column of a
-// node-local reaction touches its own node's amounts only).
+// node-local reaction touches its own node's amounts only), and reads each column's few rows alone.
 
 const abs = (x) => (x < 0n ? -x : x);
 function gcd(a, b) {
@@ -83,30 +84,42 @@ export function rank(vectors) {
 const support = (v) => v.reduce((s, x, k) => (x !== 0n ? [...s, k] : s), []);
 const subset = (a, b) => a.every((k) => b.includes(k));
 
+// Double description, column by column: the rays w ≥ 0 with wᵀ(columns so far) = 0, each kept with its
+// support. A column touches few rows (a process its few stretches), so each ray's dot with it reads
+// those rows alone, and the minimal-support filter compares only pairs with a new ray in them: two
+// rays that survived the last column are still both minimal (their supports haven't changed). The
+// result, rays and order, is the dense filter's: an old ray falls only to a new one of strictly
+// smaller support (new rays come after it), a new one to any ray, old or new, whose support is in
+// its own (an earlier one's of equal support too). (Dense, its dots and its filter cost rows³ on the
+// cable fixture, whose immobile anion is one stretch per node that no process touches: solve at 400
+// nodes spent 9 s here, at 0 Newton iterations; the ports review's cable helper, finding 5.)
 export function moieties(B) {
   const rows = B.length, cols = rows ? B[0].length : 0;
-  let rays = Array.from({ length: rows }, (_, i) => Array.from({ length: rows }, (_, k) => (k === i ? 1n : 0n)));
+  let rays = Array.from({ length: rows }, (_, i) => ({ w: Array.from({ length: rows }, (_, k) => (k === i ? 1n : 0n)), s: [i] }));
   for (let j = 0; j < cols; j++) {
-    const b = B.map((row) => BigInt(row[j]));
-    const dot = (w) => w.reduce((s, x, k) => s + x * b[k], 0n);
+    const nz = [];
+    for (let k = 0; k < rows; k++) if (B[k][j] !== 0) nz.push([k, BigInt(B[k][j])]);
+    if (!nz.length) continue;
     const zero = [], plus = [], minus = [];
-    for (const w of rays) {
-      const d = dot(w);
-      (d === 0n ? zero : d > 0n ? plus : minus).push([w, d]);
+    for (const r of rays) {
+      let d = 0n;
+      for (const [k, b] of nz) if (r.w[k] !== 0n) d += r.w[k] * b;
+      (d === 0n ? zero : d > 0n ? plus : minus).push([r, d]);
     }
-    const next = zero.map(([w]) => w);
+    if (!plus.length || !minus.length) { rays = zero.map(([r]) => r); continue; }
+    const old = zero.map(([r]) => r), fresh = [];
     for (const [p, dp] of plus) {
       for (const [q, dq] of minus) {
-        const w = primitive(p.map((x, k) => dp * q[k] - dq * x));
-        next.push(w);
+        const w = primitive(p.w.map((x, k) => dp * q.w[k] - dq * x));
+        fresh.push({ w, s: support(w) });
       }
     }
-    // keep the minimal supports (the extreme rays), one per support
-    const supports = next.map(support);
-    rays = next.filter((w, a) => !supports.some((s, c) => c !== a && subset(s, supports[a]) &&
-      (s.length < supports[a].length || c < a)));
+    const keepOld = old.filter((r) => !fresh.some((n) => n.s.length < r.s.length && subset(n.s, r.s)));
+    const keepNew = fresh.filter((r, a) => !old.some((o) => subset(o.s, r.s)) &&
+      !fresh.some((n, c) => c !== a && subset(n.s, r.s) && (n.s.length < r.s.length || c < a)));
+    rays = [...keepOld, ...keepNew];
   }
-  return rays.map((w) => w.map(Number));
+  return rays.map((r) => r.w.map(Number));
 }
 
 // An echelon basis grown one vector at a time: add(v) reduces v against the rows kept so far
@@ -134,8 +147,8 @@ function echelonBasis() {
 
 export function conservedBasis(B) {
   const null_ = leftNullSpace(B), dim = null_.length;
-  const chosen = [], basis = echelonBasis();
-  const ms = moieties(B).sort((a, b) => a.filter(Boolean).length - b.filter(Boolean).length);
+  const chosen = [], basis = echelonBasis(), all = moieties(B);
+  const ms = [...all].sort((a, b) => a.filter(Boolean).length - b.filter(Boolean).length);
   for (const m of ms) {
     if (chosen.length === dim) break;
     if (basis.add(m)) chosen.push(m);
@@ -145,5 +158,5 @@ export function conservedBasis(B) {
     if (chosen.length === dim) break;
     if (basis.add(v)) chosen.push(v);
   }
-  return { basis: chosen, dimension: dim, nonnegative };
+  return { basis: chosen, dimension: dim, nonnegative, moieties: all };
 }

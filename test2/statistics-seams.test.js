@@ -247,7 +247,9 @@ test('Debye–Hückel\'s range and fold: a state past |ln γ| ≤ 1 or κa ≤ 1
   u[f.layout.slotOf.get(`eta@${g}:1`)] = fold + 0.05 - phiHat;
   assert.match(K.admissible(f, u, rest.state.uLo, rest.state.driveSample) ?? '', /amount@30:0 .* is past Debye–Hückel's fold/);
   assert.equal(K.admissible(f, rest.state.u, rest.state.uLo, rest.state.driveSample), null, 'the rest state, inside the fold');
-  const fold1 = /past Debye–Hückel's fold/;
+  // (a driver reaching within DH_MARGIN of the fold names it there, "at Debye–Hückel's fold": since κ
+  // reaches that margin, advance stops at 9e-7 where it used to read 1e-2 as past it)
+  const fold1 = /(past|at) Debye–Hückel's fold/;
   const sv = solve(f, rest.state, { V: { right: -0.2 } }), bv = branch(f, rest.state, { terminal: 'right', to: -0.2 }), av = advance(f, rest.state, { V: { right: -0.2 } }, { t1: 1 });
   assert.ok(!sv.ok && fold1.test(sv.reason), `solve: ${sv.reason}`);
   assert.ok(fold1.test(bv.events.at(-1).why), `branch: ${bv.events.at(-1).why}`);

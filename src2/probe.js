@@ -531,6 +531,9 @@ export function patch(model, { samples = 12, seed = 7, span = 8 } = {}) {
   for (const c of L.channels) {
     if (c.carries !== 'species' || !c.law?.patch || c.ends.length !== 2 || c.ends[0].nu !== -c.ends[1].nu) continue;
     if (speciesOf(c.ends[0].row) !== speciesOf(c.ends[1].row)) continue; // (a reaction, not transport)
+    // (a link cut at a held window's edge, features.js cutLink, reads its held end at the edge, its
+    // φ̂ interpolated, not at that node's store: the patch's premise, the two nodes' c, isn't its)
+    if (c.cut) { out.skipped.push(c.id); continue; }
     const [a, b] = c.ends[0].nu < 0 ? c.ends : [c.ends[1], c.ends[0]]; // flux a → b is ν_b·rate
     const sa = storeAt.get(a.row), sb = storeAt.get(b.row);
     if (!sa || !sb) { out.skipped.push(c.id); continue; }

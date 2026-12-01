@@ -132,8 +132,13 @@ contact's held φ ('bulk' or 'neutral') the same law (the device's charge with i
 refused by name: its Newton system came back singular (ROADMAP 2.0).
 
 Every driver takes the drives. advance keeps the terminal's storage across a jump, so a step in a
-held current passes no impulse. A null start at a held current is the device at rest: solve's
-state with that terminal open, from which the current steps on. Impedance at a held current excites δ(I/F) and reads Z = δV/δI
+held current passes no impulse. That storage includes another terminal's plate in its boxes, a
+port's window reaching the contact's end box: its ions carry the plate's countercharge (once let
+move, the cable's injecting contact passed a·C·(h/2)·ΔI·h/κ at a jump, and the spike came 1.8 µs
+early at h = 0.4 mm; test2/cable.test.js). A null start at a held current is the device at rest: solve's
+state with that terminal open, from which the current steps on; where nothing pumps it is the
+run-down device (an axon's, V_m −50 … −11 mV), which device.md's gated port says, with how to start
+from c0's seeds instead (c0 as a profile). Impedance at a held current excites δ(I/F) and reads Z = δV/δI
 from the terminal's own unknown; behind R its Y is per volt of the source. Stability freezes the
 drive: at a held current a terminal-coupled mode is a pole of Z, which is a zero of the
 voltage-held Y(s). The consistency harness checks that, given the voltage-held twin. Branch traces
@@ -206,7 +211,14 @@ participants' inputs are the model's ζ at the node, read as ln(c/c_ref) = ζ �
 (statistics.js `inConcentrations`, the excess from the model in the log domain), while the
 affinity stays −Σν·η; SRH then scales each emission term by its carrier's γ = e^{−ex} (constitutive.js
 `srhStat`, 1.x's n₁ = γ_n n₁₀), and Butler–Volmer at a resolved face or a port reads its
-participants the same way. A model of several species (a shared lattice, Debye–Hückel) is no
+participants the same way, as do Butler–Volmer drawn across an analytic layer (a modelled
+participant there is neutral), an adsorbate's exchange at its outer plane, and a membrane's
+permeability, GHK at the planes' concentrations with each side's excess in its drift
+(statistics.js sgExcess; features.js planeKinetics). Those three read activities until the ports
+review's seams fixes (14.8×, 5× and up to 1.7e4× their concentration forms under a lattice).
+test2/wiring.test.js holds every rate law's prefactor in nine devices against its documented form at
+the stores' concentrations, and refuses a species channel there that no judge covers. The one exception is
+documented: a host's insertion is Butler–Volmer in activities (ROADMAP). A model of several species (a shared lattice, Debye–Hückel) is no
 longer refused there. The choice and its alternative (generalised Planck, activities in the
 prefactor) are in [device](device.md#bulk-reactions); test2/statistics-seams.test.js holds the rates
 at 5 and 20 N_c against mpmath's 𝓕_{1/2}. A graded region's reactions read the node's c_ref. At a negative affinity each law is written from its backward rate,
@@ -386,7 +398,17 @@ closed form stated beside its device (test2/port-rest-fixtures.js), and to 1.26 
 
 - **A held level** (`'equilibrium'`) holds η at each node inside the window, x in [from, to], at the
   outside's level; it is not an unknown, and its supply, the held box's completed balance, is the
-  port's. A device end node whose contact holds the species is left to the contact. Where a held
+  port's. An edge between two nodes cuts that segment's link for the species (features.js cutLink,
+  Scharfetter–Gummel ideal, under a model or with a flow): it runs from the free node to the edge,
+  over that distance d, at the held level there with φ̂ the segment's linear interpolate (and μ°,
+  c_ref read there), so a steady current into the window is second order on any grid (snapped to
+  the next node it was first order, −1.6% … −2.9% on 2 µm cells; test2/port-links.test.js against
+  the well's closed form, and four variants against a fine grid). A node within 1e-2 of a cell of the
+  edge is on it (d ≥ h/100). The boxes beside the edge are the nodes', so storage there, a source in
+  that cell, and a coupled group's link (Maxwell–Stefan, eddy mixing) keep the node: first order. A window that reaches a device end node whose contact holds the species is refused by
+  name: the contact's level and the port's would meet one cell apart, so the current would be the
+  grid's (the review's well: I·h constant from h = 4 to 0.5 µm, ok, no warning); a window short of
+  the contact has its limit, the drop across the gap (test2/port-links.test.js). Where a held
   node is tied onward by an equilibrium link (a pinned or capacitive face), the port holds every
   node the link ties, the same level by the link, and the link between them is idle: what crosses
   it stays in the port's held boxes, whose balances sum to the port's supply either way. (1.x held a
@@ -414,7 +436,9 @@ closed form stated beside its device (test2/port-rest-fixtures.js), and to 1.26 
   node participant at ln(c/c_ref) = ζ − ex, a surface species at ln θ through its lattice's excess,
   ex = ln(1 + Σw) = −ln θ₀ (excessOf). Where it meets the surface it is then times θ₀^(m − αΔ)
   (adsorption.js sited), which makes 1.x's kinetics: forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ),
-  m = max(Δ, 0) (≥ 1 with `bare`), Δ the sites it fills going forward. The cold start sets a
+  m = max(Δ, 0) (≥ 1 with `bare`), Δ the sites it fills going forward. A chemical step (no outside
+  participant, a surface species taking part: Tafel's 2 H_ads = H₂) is the same with α = 0,
+  k0·Π x^|ν|·θ₀^m·(1 − e^{−A}) (test2/port-surface.test.js: Volmer–Tafel's steady state per node). The cold start sets a
   lattice's levels from their seeds together (start.js tier 3b), and a step's change of a lattice
   store is its closed form, θ_a′ − θ_a = θ_a·[θ₀′·expm1(dx_a) + Σ_{b≠a} θ_b′·expm1(dx_a − dx_b)]
   (statistics.js latticeChange): after − before loses ε·|amount|, and near saturation an amount
@@ -468,7 +492,9 @@ underflows. A non-convex Redlich–Kister is refused at construction. With μ̄ 
 isotherm has three compositions at one level inside the loop, so no state can sit on the
 unstable branch, and the condition is a property of the parameters. Debye–Hückel's dilute branch
 folds at high ionic strength. A level past the fold has no composition, and the cold start names
-it; conditions.js refuses a state within 1e-6 of the fold (Δ/2κ, statistics.js dhMargin), and a
+it; conditions.js refuses a state within 1e-6 of the fold (Δ/2κ, statistics.js dhMargin, whose κ
+reaches that margin by Newton from below where the fixed point crawls: it gave up at about 0.01, 2%
+short in ionic strength, until the ports review's seams fixes; test2/statistics.test.js), and a
 driver whose step crossed it names it where it said "overflows". Short of the fold the law can be
 past where it means anything: it is first order (linearised Poisson–Boltzmann, the cloud outside a),
 so a state with some ion's |ln γ| > 1 or κa > 1 comes back with a warning (`statistics.debye-huckel`
@@ -782,7 +808,11 @@ one of the two. `window.disks` gives each shift's
 `cutoffRadius` from the inverse map and `convergedRadius` from its converged Ritz prefix.
 A failed DC solve retries on a small positive shift to recover the window, including a
 possible pole at zero. The disk records `requestedShift` and `initialFailure` when this
-happens. `window.leadingCovered` requires the prefixes to span the real interval from DC
+happens. Each shift-invert solve is refined componentwise to 1e-11; one that stalls is refined
+once more against a per-row floor at its solution's scale, rtol·(|J| + |s|·|M|)·|x|∞ (a local law's
+row its own coefficients), since a row whose exact solution is 0 (a contact box's neutrality beside a
+blocked immobile species) can't pass on the dust elimination leaves in it: the cable fixture on 21
+nodes returned no modes at all for it (test2/cable.test.js). `window.leadingCovered` requires the prefixes to span the real interval from DC
 through the returned rates with no detected gap. A bounded search can still miss modes,
 even inside the disks. For a DC-only search across separated rate scales, omit `shifts`
 to recover the default multiscale search.

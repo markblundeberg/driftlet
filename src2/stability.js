@@ -139,6 +139,12 @@ function pencil(model, ws, drive, options, cache) {
     }
   }
   const rateRows = new Float64Array(plan.size);
+  // (a local law's row, which sizes skips: its own coefficients' size, for search's floor)
+  const rowLaw = new Float64Array(plan.size);
+  for (const law of laws) if (law.local) for (const { store, weight } of law.terms) store.inputs.forEach((x, k) => {
+    const c = Math.abs(weight * ws.slopes[store.offset + k]);
+    for (let q = 0; q < x.form.slots.length; q++) rowLaw[law.row] += c * Math.abs(x.form.weights[q]);
+  });
   sizes(J, ws.coefJ, rowJ, colJ, rateRows);
   sizes(M, ws.coefM, rowM, colM);
   sizes(pins, new Float64Array(pins.length).fill(1), rowJ, colJ);
@@ -159,7 +165,7 @@ function pencil(model, ws, drive, options, cache) {
   if (model.native && ws.coefM.every(coefficient => coefficient > 0)) {
     for (const c of L.channels) if (c.carries === 'species' && c.join === 'equilibrium') rankBound--;
   }
-  return { plan, storage, values, laws, lawRows, islands, J, M, pins, rowJ, rowM, colJ, colM, fastest, slowest, rankBound };
+  return { plan, storage, values, laws, lawRows, islands, J, M, pins, rowJ, rowM, colJ, colM, rowLaw, fastest, slowest, rankBound };
 }
 
 function seeded(out, salt = 0) {
@@ -197,7 +203,7 @@ function search(p, shift, options, diagnostics, backedOffDC = false) {
   const op = factor(p, shift.re, shift.im, options);
   const rhs = vector(n, complex), x = vector(n, complex), low = vector(n, complex);
   const work = vector(n, complex), opts = { rtol: 1e-11, xtol: 1e-11, lo: low, report: {}, allowRefactor: false };
-  const { rowM } = p;
+  const { rowM } = p, floor = new Float64Array(n), magnitude = Math.hypot(shift.re, shift.im);
   // u = D·M v (D divides by each mass row's coefficient scale), so a carrier
   // with a small population can have equal weight in the search.
   function apply(v, out) {
@@ -205,7 +211,20 @@ function search(p, shift, options, diagnostics, backedOffDC = false) {
       rhs.re[i] = rowM[i] * v.re[i];
       if (complex) rhs.im[i] = rowM[i] * v.im[i];
     }
-    const report = op.solve(rhs, x, opts);
+    let report = op.solve(rhs, x, opts);
+    // A row whose exact solution sets all its terms to 0 (a contact box's neutrality, its φ̂ and a
+    // blocked immobile species' level there decoupled from the forcing) can't pass on the dust
+    // elimination leaves in it: its residual is its own scale, backward 1, and the search found
+    // nothing (the cable fixture on 21 nodes, 1e-75 in phi@0; on 9 or 33, an exact 0: the ports
+    // review's cable helper, finding 4). Once, then, a per-row floor at the solution's scale, the
+    // refiner's own, rtol·(|J| + |s|·|M|)·|x|∞ (a local law's row, its law's coefficients): normwise
+    // backward at 1e-11.
+    if (!report.ok) {
+      let big = 0;
+      for (let i = 0; i < n; i++) big = Math.max(big, complex ? Math.hypot(x.re[i], x.im[i]) : Math.abs(x.re[i]));
+      for (let i = 0; i < n; i++) floor[i] = opts.rtol * (p.rowJ[i] + magnitude * rowM[i] + p.rowLaw[i]) * big;
+      report = op.solve(rhs, x, { ...opts, atol: floor });
+    }
     if (!report.ok) throw new Error(`shift-invert solve ${report.reason} (backward ${report.backward.toExponential(2)})`);
     p.storage.apply(x, out, low);
     for (let i = 0; i < n; i++) {

@@ -11,6 +11,7 @@ import { solve } from '../src2/steady.js';
 import { solution } from '../src2/readout.js';
 import { impedance } from '../src2/impedance.js';
 import { advance } from '../src2/advance.js';
+import { stability } from '../src2/stability.js';
 import * as P from '../src2/probe.js';
 import { checkConsistency, checkScaledTwin } from './consistency.js';
 import { cable, cableZ, xInf, AXON, rel, drivers } from './port-rest-fixtures.js';
@@ -106,6 +107,36 @@ test('the gated membrane port through the probes and every driver (held at a cur
     const mm = compile(cable(c.args)), ss = solve(mm, null), z = impedance(mm, ss.state, { terminals: ['left'], omegas: c.freqs.map((f) => 2 * Math.PI * f) });
     c.freqs.forEach((f, k) => assert.ok(rel(Zof(z, k), c.Z[k]) < 1e-9, `${c.label} at ${f} Hz: ${Zof(z, k)} vs 1.26's ${c.Z[k]}`));
   }
+});
+
+test('a jump in the injected current passes no impulse: the port\'s plate in the contact\'s end box keeps its charge, V(0) continuous, the same as a fast ramp', () => {
+  // (The contact was called chargeless, its box strictly neutral, and the jump let the plate there
+  // follow the contact's V by the first cell's ohmic drop: a·C·(h/2)·ΔI·h/κ = 2.9e-4 C/m² at h = 0.8
+  // mm through 'left', V(0) 1.29 mV high at 50 µs, the spike early: the review's cable helper.)
+  const I0 = 40, t1 = 5e-5, m = compile(cable({ L: 0.008, h: 8e-4, drive: { I: 0 } })), s = solve(m, null);
+  assert.ok(s.ok, s.reason);
+  const go = (drive, breakpoints) => { const r = advance(m, s.state, drive, { t0: 0, t1, breakpoints, rtol: 1e-6, record: { at: [t1] } }); assert.ok(r.ok, r.reason); return r; };
+  const jump = go({ I: { left: I0 } }, []), ramp = go((t) => ({ I: { left: I0 * Math.min(1, t / 1e-7) } }), [1e-7]);
+  const q = jump.state.impulses?.[0]?.terminals.left.charge ?? 0;
+  assert.ok(Math.abs(q) < 1e-12, `the jump's impulse through left: ${q} C/m²`);
+  const passed = jump.trace.terminals.left.passed.at(-1);
+  assert.ok(Math.abs(passed / (I0 * t1) - 1) < 1e-9, `passed ${passed} vs I·t ${I0 * t1}`);
+  // (the ramp passes I0·0.05 µs = 2e-6 C/m² less, which is 8.9 µV at 50 µs on any grid)
+  const dV = solution(m, jump.state).terminals.left.V - solution(m, ramp.state).terminals.left.V;
+  assert.ok(dV > 0 && dV < 1.2e-5, `V(0) after the jump less the ramp's: ${dV * 1e6} µV`);
+});
+
+test('stability on the fixture\'s rest finds its slowest modes whatever the grid: the contact box\'s rows, whose exact solution is 0, pass at the solution\'s scale', () => {
+  // (On 21 nodes every shift-invert solve stalled at backward 1, the contact node's neutrality row
+  // holding 1e-75 of dust against terms of its own size, and stability returned no modes at all; on
+  // 9, 17 and 33 nodes elimination left an exact 0 there: the ports review's cable helper, finding 4.)
+  const lead = (h) => {
+    const m = compile(cable({ L: 0.008, h })), s = solve(m, null), st = stability(m, s.state, { modes: 2 });
+    assert.ok(st.ok && st.modes.length === 2, `h ${h}: ${st.reason}`);
+    return st.modes[0].lambda.re;
+  };
+  const a = lead(4e-4), b = lead(2.5e-4);
+  assert.ok(a < 0 && Math.abs(a / b - 1) < 1e-3, `the salt's slowest mode along the axon, 21 against 33 nodes: ${a} vs ${b}`);
 });
 
 test('gates: their spelling, and what is refused by name', () => {

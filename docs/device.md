@@ -937,14 +937,20 @@ ports: [{
 
 The window holds exactly `to − from` of exchange, electrode and capacitance however the grid
 falls: each node whose box reaches into it takes the part of its box inside. A held level
-(`'equilibrium'`) holds the nodes inside the window, so it needs one there. A window of no width
+(`'equilibrium'`) holds the nodes inside the window, so it needs one there. Where an edge falls
+between two nodes, the held species' link from the node outside runs to the edge itself, at the
+held level there, so the current into the window is the same however the nodes fall (second order
+in the grid; a node within a hundredth of a cell of the edge is on it). The storage beside the edge
+is still the nodes' boxes', so a transient there, a source in that cell, and a Maxwell–Stefan
+mixture's or eddy mixing's link (whose other species aren't held) see the edge at the next node: first
+order. A window of no width
 is the node at that point, its whole box (`to` equal to `from`: one merely narrow holds what its width does). Where the window reaches its region's end at a face that
 carries the species in equilibrium, the level is held there through the face: at the next
 region's first node, the same level by the link (the port's flux counts it all). So a node's
 level is held by one port: two windows that both hold it there, overlapping or on either side of
 such a face, are refused. A port that acts on no node at all (an electrode whose `area` is 0
-throughout its window, a capacitance only in the box of an end node whose contact sets φ, a level
-held only at a device end its contact links) is refused too.
+throughout its window, a capacitance only in the box of an end node whose contact sets φ) is
+refused too.
 
 On a [conductor region](#materials), a port is a wire to the whole conductor: it takes no window,
 only the conductor's carrier, and a conductance link's `G` is per area (S/m², a resistance
@@ -963,7 +969,11 @@ species: {
 
 Links and offsets are those of contacts, per volume instead of per area: 0 by default only for
 the terminal species, and an absolute `mu` for neutral species. A held (`'equilibrium'`) level
-leaves the device's two end nodes to their contacts. A port that exchanges only neutral species
+whose window reaches a device end where the contact holds the same species is refused: the two
+levels would meet one cell apart, and the current between them would be the grid's, doubling as
+the cells halve. `from` and `to` default to the region's ends, so give the window a gap from that
+contact (its drop then sits across the gap, and the current has its limit), or block the species
+there. A port that exchanges only neutral species
 carries no current, so its voltage means nothing: give it no drive (`V`, `R` or `I`) and no `terminal`.
 
 A port driven by a current floats to whatever voltage delivers it: with a conductance `G` per
@@ -1053,8 +1063,12 @@ that fills $`\Delta`$ sites going forward holds $`m = \max(\Delta, 0)`$ bare one
 state, so its forward rate goes as $`\theta_0^{\,m}`$ and its backward as $`\theta_0^{\,m-\Delta}`$.
 Adsorption goes on at a rate ∝ $`\theta_0`$ and off ∝ $`\theta`$, an adsorbed couple converts at a
 rate ∝ its coverage, and $`2\mathrm{H_{ads}} \to \mathrm{H_2}`$ goes as $`\theta_H^2`$ and back as
-$`\theta_0^2`$ (at a face: a port's reactions each pass an electron to or from the electrode, so a
-chemical step like that one goes at a face). A reaction with `bare: true` runs only on bare metal,
+$`\theta_0^2`$. A chemical step like that one, Tafel's `'2 Hads = H2'` beside Volmer's
+`'H+ + e- = Hads'`, passes no electron: give it `k0` and no `alpha`, and it runs as
+$`k_0 \prod x^{|\nu|}\,\theta_0^{\,m}\,(1 - e^{-A/RT})`$ over its reactants (each at $`\theta`$ or
+$`c/c_{\mathrm{ref}}`$), Butler–Volmer with $`\alpha = 0`$. It needs a surface species taking part (else
+it's a bulk reaction), and a port whose reactions are all chemical steps passes no current, so it
+needs an electrochemical one or a capacitance beside them. A reaction with `bare: true` runs only on bare metal,
 needing a bare site even where it fills none ($`m \ge 1`$): a metal dissolving, blocked by a film. (So
 `bare` isn't symmetric under writing a reaction backwards: $`m \ge 1`$ either way, so with it
 `'Hads = H+ + e-'` adsorbs, its backward rate, as $`\theta_0^2`$, where `'H+ + e- = Hads'` adsorbs as
@@ -1197,7 +1211,19 @@ of Ranvier and each internode its own, with a port each: the nodes' gated, the i
 capacitance (myelin) and nothing else. The grid refines at every node's faces, and the spike jumps
 node to node, arriving at each within 1 µs of a compartmental cable's prediction (the same test).
 Each solution's `ports[k]` reports the gates at each node of the window, `gates[name][j]`,
-and the voltage they follow, `Vm[j]`. A gated window can't overlap another port's gated or
+and the voltage they follow, `Vm[j]`.
+
+What a transient starts from. A cold start (`advance(model, null, …)` at a held voltage)
+projects each region's `c0` with every plate uncharged, so the membrane starts at
+$`V_m = 0`$ (but beside a contact that holds its φ), the gates at their $`x_\infty(0)`$, and it
+repolarises through a whole transient: on a 2 cm squid cable, 30 ms leaves it 7 µV from rest, and
+a spike started there arrives some 10 µs late; from 60 ms it moves less than 0.1 µV. Let it settle
+100 ms before you measure. With the injecting end held at a current, a null start is the device
+at rest instead, `solve()`'s steady state with that terminal open (`diagnostics.start: 'rest'`),
+and without pumps that is the run-down axon, not the one `c0` describes: $`V_m`$ −50 mV at the
+contact to −11 mV at the sealed end, Na⁺ in and K⁺ out through every link. Give `c0` as functions
+of x to start from it: the null start is then its seeds, the terminal pinned at its voltage at rest
+(`start: 'seeds'`), which settles to −64.9964 mV on the same cable. A gated window can't overlap another port's gated or
 surfaced one.
 
 ### What a solution reports

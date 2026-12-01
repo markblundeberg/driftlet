@@ -14,6 +14,40 @@ import { antiport } from './slice-fixtures.js';
 
 const times = (w, B) => B[0].map((_, j) => w.reduce((s, x, i) => s + x * B[i][j], 0));
 
+test('moieties by sparse double description: the dense algorithm\'s rays in its order, and a stretch per node that nothing touches costs it no cube', () => {
+  // the dense double description, as integer.js had it (every dot over every row; every support and
+  // pair filtered per column)
+  const prim = (v) => { let g = 0n; for (const x of v) { let [a, b] = [x < 0n ? -x : x, g]; while (b) [a, b] = [b, a % b]; g = a; } return g > 1n ? v.map((x) => x / g) : v; };
+  const dense = (B) => {
+    const rows = B.length, cols = B[0].length, sup = (v) => v.flatMap((x, k) => (x !== 0n ? [k] : [])), sub = (a, b) => a.every((k) => b.includes(k));
+    let rays = Array.from({ length: rows }, (_, i) => Array.from({ length: rows }, (_, k) => (k === i ? 1n : 0n)));
+    for (let j = 0; j < cols; j++) {
+      const b = B.map((row) => BigInt(row[j])), dot = (w) => w.reduce((t, x, k) => t + x * b[k], 0n), zero = [], plus = [], minus = [];
+      for (const w of rays) { const d = dot(w); (d === 0n ? zero : d > 0n ? plus : minus).push([w, d]); }
+      const next = zero.map(([w]) => w);
+      for (const [p, dp] of plus) for (const [q, dq] of minus) next.push(prim(p.map((x, k) => dp * q[k] - dq * x)));
+      const S = next.map(sup);
+      rays = next.filter((w, a) => !S.some((t, c) => c !== a && sub(t, S[a]) && (t.length < S[a].length || c < a)));
+    }
+    return rays.map((w) => w.map(Number));
+  };
+  let seed = 31;
+  const r = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let k = 0; k < 300; k++) {
+    const rows = 2 + Math.floor(r() * 9), cols = 1 + Math.floor(r() * 8), B = Array.from({ length: rows }, () => new Array(cols).fill(0));
+    for (let j = 0; j < cols; j++) for (let q = 1 + Math.floor(r() * 3); q > 0; q--) B[Math.floor(r() * rows)][j] = Math.floor(r() * 5) - 2;
+    assert.deepEqual(moieties(B), dense(B), `incidence ${JSON.stringify(B)}`);
+  }
+  // 600 stretches no process touches (an immobile species, one per node) beside 20 that 600 exchanges
+  // join: 4.1 s dense (rows²·columns), 0.1 s now. (The cable fixture's solve at 400 nodes spent 9 s
+  // here at 0 Newton iterations, its A⁻ at D = 0: the ports review's cable helper, finding 5.)
+  const iso = 600, B = Array.from({ length: iso + 20 }, () => new Array(600).fill(0));
+  for (let j = 0; j < 600; j++) { B[iso + (j % 20)][j] = 1; B[iso + ((j * 7 + 3) % 20)][j] = -1; }
+  const t = performance.now(), ms = moieties(B), took = performance.now() - t;
+  assert.equal(ms.length, iso + 6);
+  assert.ok(took < 1500, `${took.toFixed(0)} ms`);
+});
+
 test('integer null space: exact, complete, and minimal nonnegative moieties where they exist', () => {
   // an exchange XL + YR → XR + YL over four stretches: three conserved, four extreme moieties
   const B = [[-1], [1], [1], [-1]]; // rows XL, XR, YL, YR

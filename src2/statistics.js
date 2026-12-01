@@ -150,7 +150,7 @@ function dhKappa(M, zeta, m) {
     if (!(next < 1e30)) return NaN;
     if (Math.abs(next - k) <= 1e-6 * next) { k = next; break; }
     k = next;
-    if (it === 399) return NaN;
+    if (it === 399) return dhNearFold(k, Q, f, fp, m, M);
   }
   // (no ions at all, every c_ref·e^ζ underflowed: κ = 0 is the root, where Newton's slope is 0)
   if (k === 0) return 0;
@@ -165,6 +165,50 @@ function dhKappa(M, zeta, m) {
     if (Math.abs(step) <= 2 * Number.EPSILON * k) break;
   }
   return k;
+}
+
+// Near the fold the fixed point crawls, like (1 − 2·margin)^n, and its 400 rounds left every state
+// with a margin below about 0.01 unconverged, refused as past the fold though it has a composition
+// (a 1:1 salt at a = 0: from 2825 mol/m³, the fold at 2883; the ports review's finding 8). From where
+// it stopped (below the least root, h < 0), Newton on h(κ) = κ² − rhs(κ) from below: a step is taken
+// where it lands still below the root on h's rising side (h ≤ 0, h′ > 0; h is concave near the fold,
+// where the root is double, so Newton lands short of it and climbs), else the fixed point's; a step
+// past the root (h > 0) brackets it, and safeguarded Newton finishes in the bracket. No root (past
+// the fold): neither converges, NaN.
+const hdOut = new Float64Array(2);
+function dhNearFold(k, Q, f, fp, m, M) {
+  const hd = (x) => {
+    let s = 0, s4 = 0;
+    for (let i = 0; i < m; i++) { const z = M[5 + m + i], z2 = z * z, ci = dh.e[i] * Math.exp(z2 * f(x)); s += z2 * ci; s4 += z2 * z2 * ci; }
+    hdOut[0] = x * x - Q * s; hdOut[1] = 2 * x - Q * fp(x) * s4;
+    return hdOut;
+  };
+  let lo = k, hi = NaN;
+  for (let it = 0; it < 400; it++) {
+    const [h, d] = hd(k);
+    if (!(h < 0)) return h === 0 ? k : NaN;
+    const climb = Math.sqrt(k * k - h); // the fixed point's step, √rhs(κ): below the root
+    let next = climb;
+    if (d > 0) {
+      const kn = k - h / d, [hn, dn] = hd(kn);
+      if (hn > 0) { hi = kn; lo = k; break; }
+      if (hn <= 0 && dn > 0 && kn > next) next = kn;
+    }
+    if (!(next < 1e30)) return NaN;
+    if (next - k <= 2 * Number.EPSILON * next) return next;
+    k = next;
+    if (it === 399) return NaN;
+  }
+  // the root in [lo, hi], h(lo) < 0 < h(hi): Newton kept inside, else bisection
+  let x = 0.5 * (lo + hi);
+  for (let it = 0; it < 200 && hi - lo > 4 * Number.EPSILON * hi; it++) {
+    const [h, d] = hd(x);
+    if (h === 0) return x;
+    if (h < 0) lo = x; else hi = x;
+    const xn = d > 0 ? x - h / d : NaN;
+    x = xn > lo && xn < hi ? xn : 0.5 * (lo + hi);
+  }
+  return x;
 }
 
 const tmp = new Float64Array(3), lw = new Float64Array(MAX);
@@ -411,9 +455,33 @@ export const sgStat = Object.freeze({
   },
 });
 
+// Scharfetter–Gummel between two ends each of which may be under a model (a membrane's permeability,
+// features.js membraneFace): inConcentrations's base in its excess mode, inputs (x_L, x_R, d, e, ex_L,
+// ex_R), x = ln(c/c_ref) at each end, d = z·Δφ̂ + Δ(μ°/RT) the ideal drift, e = η_R − η_L = −A;
+// p = [g·c_ref]. The drift takes the ends' excesses, dd = d + ex_R − ex_L, so the two ends' forms
+// agree (c_R = c_L·e^{e − dd}) and the flux g·(c_L·B(dd) − c_R·B(−dd)) vanishes with e: GHK at the
+// ends' concentrations, as sgStat is within one model.
+export const sgExcess = Object.freeze({
+  name: 'sg-excess', arity: 6, scratch: 0, affinity: Object.freeze({ input: 3, sign: -1 }),
+  value(p, x, slope) {
+    const e = x[3], dd = x[2] + x[5] - x[4];
+    let N, dNdd;
+    if (e <= 0) {
+      const c = p[0] * Math.exp(x[0]), b = bernoulli(dd), E = Math.expm1(e);
+      N = -c * b * E; slope[0] = N; slope[1] = 0; slope[3] = -c * b * Math.exp(e); dNdd = -c * bernoulliDerivative(dd) * E;
+    } else {
+      const c = p[0] * Math.exp(x[1]), b = bernoulli(-dd), E = Math.expm1(-e);
+      N = c * b * E; slope[0] = 0; slope[1] = N; slope[3] = -c * b * Math.exp(-e); dNdd = -c * bernoulliDerivative(-dd) * E;
+    }
+    slope[2] = dNdd; slope[4] = -dNdd; slope[5] = dNdd;
+    return N;
+  },
+});
+
 // Kinetics in concentrations (inConcentrations): a rate law whose first G inputs are its
-// participants' ζ in its kinetic prefactor (massAction, srh, auger, butlerVolmer: each forms
-// c_ref·e^{x}), and whose affinity input is its last. Under a model, x = ln(c/c_ref) = ζ − ex: the
+// participants' ζ in its kinetic prefactor (massAction, srh, auger, butlerVolmer, adsorptionRate,
+// butlerVolmerDrawn, sgExcess: each forms c_ref·e^{x}), and whose affinity input is its last (or,
+// butlerVolmerDrawn's, named by its channel). Under a model, x = ln(c/c_ref) = ζ − ex: the
 // prefactor is a rate of encounters, so it reads concentrations; the affinity stays −Σν·η, so the
 // (1 − e^{−a}) factor, detailed balance and the second-law kind are the base law's. (1.x's choice,
 // src/regions.js, and the textbooks'; the alternative, generalised Planck's e^{Δμ/kT} at fixed
@@ -431,7 +499,8 @@ export function inConcentrations(base, nb, nIn, shape, excess = false) {
   const xb = new Float64Array(nb2), sb = new Float64Array(nb2), ex = new Float64Array(G), z = new Float64Array(MAX);
   const dex = shape.map(() => new Float64Array(MAX)), own = new Int32Array(G), width = new Int32Array(G), grad = new Float64Array(G * MAX + nIn);
   const law = Object.freeze({
-    name: `concentrations-${base.name}`, arity: -1, scratch: 0, affinity: Object.freeze({ input: -1, sign: base.affinity.sign }),
+    // (a base that names no affinity of its own, butler-volmer-drawn's, has its channel name it)
+    name: `concentrations-${base.name}`, arity: -1, scratch: 0, ...(base.affinity && { affinity: Object.freeze({ input: -1, sign: base.affinity.sign }) }),
     value(p, x, slope) {
       let xi = 0, po = nb;
       for (let k = 0; k < G; k++) {
