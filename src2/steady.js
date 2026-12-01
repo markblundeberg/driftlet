@@ -1231,7 +1231,14 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       if (error.name !== 'StartError') throw error;
       return { ok: false, reason: `the cold start: ${error.message}`, diagnostics: {} };
     }
-    return runNewton(model, start, c, o, { probeIslands });
+    const r = runNewton(model, start, c, o, { probeIslands });
+    // (a stall from levels the start guessed at a reaction's zero affinity: a network driven away
+    // from equilibrium sits far from there, e^12 per step in the Brusselator, instability-fixtures)
+    if (!r.ok && start.guessed?.length && !r.diagnostics?.identities) {
+      const names = start.guessed.map((i) => `'${model.spec.species[i].name}'`).join(', ');
+      return { ...r, reason: `${r.reason}. The cold start put ${names} at a reaction's zero affinity with the held levels (no c0 for ${start.guessed.length > 1 ? 'them' : 'it'}), which a network driven away from equilibrium can be far from: give ${start.guessed.length > 1 ? 'them' : 'it'} c0, a guess at the steady state, which the cold start then takes` };
+    }
+    return r;
   };
   let result = attempt(Vhat, controls, options);
   if (result.ok) return result;
