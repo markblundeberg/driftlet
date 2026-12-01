@@ -707,8 +707,11 @@ function driveOf(cdef, path) {
 // - gates (1.x's P6; with a capacitance): at each node, each gate a fraction with Hodgkin–Huxley
 //   kinetics in the voltage across the capacitance there, V_m = φ − (V − zeroCharge); a
 //   conductance link names the gates that scale it (G·Π x^p);
-// - a bath { c }: the outside's composition, each linked species' level there μ° + RT·ln(c/c_ref)
-//   (ideal statistics; its region ungraded for it), against the port's V as the outside's φ;
+// - a bath { c, reference?, offset? }: the outside's composition, each linked species' level there
+//   μ° + RT·ln(c/c_ref) (ideal statistics; its region ungraded for it), against the outside's φ: the
+//   port's V with no reference or 'phi', else the port's V is the reading of the reference's electrode
+//   in the bath (a charged species of it, or a kit electrode { ion, offset }) less offset (D6; the
+//   public definition requires the reference, api-definition.js);
 // - reactions (Butler–Volmer, as at a conductor's face), their participants the region's species
 //   at the node, the port's outside phase (its terminal species at activity 1 and level
 //   z·(V + offset)), and the electrode's surface species;
@@ -791,8 +794,8 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     let bath = null;
     if (pdef.bath !== undefined) {
       const bp = `${path}.bath`;
-      need(isObject(pdef.bath) && isObject(pdef.bath.c), `${bp} must be { c: { species: concentration (mol/m³) } }`);
-      fields(pdef.bath, bp, ['c']);
+      need(isObject(pdef.bath) && isObject(pdef.bath.c), `${bp} must be { c: { species: concentration (mol/m³) }, reference? }`);
+      fields(pdef.bath, bp, ['c', 'reference', 'offset']);
       need(!mat.conductor, `${bp}: '${reg.name}' is a conductor, which has no μ° or c_ref for a composition outside to set its carrier's level by; link its carrier (an offset from the port's V)`);
       bath = new Map();
       for (const [sname, c] of Object.entries(pdef.bath.c)) {
@@ -809,6 +812,20 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       need(!reg.grade?.[i]?.mu0 && !reg.grade?.[i]?.cRef, `${lpath}: '${reg.name}' grades '${species[i].name}'s mu0 or cRef, so a composition outside gives no one level across the window; give the link its level (an offset, or mu)`);
       return mat.mu0[i] + RT * Math.log(c / mat.cRef[i]); // μ̄ − zFφ outside, J/mol
     };
+    // the bath's reference (D6): none or 'phi', the port's V is the outside's φ (a salt bridge's
+    // idealisation); a charged species of the bath, its own electrode, or a kit electrode { ion,
+    // offset } (AgAgCl: Cl⁻ 1.13788 V above the wire), the port's V that electrode's reading less the
+    // bath's offset. shift = φ_outside − V, so each linked charged species sits at its level there.
+    let shift = 0;
+    if (bath && pdef.bath.reference !== undefined && pdef.bath.reference !== 'phi') {
+      const rp = `${path}.bath.reference`, raw = pdef.bath.reference;
+      need(typeof raw === 'string' || (isObject(raw) && typeof raw.ion === 'string' && typeof raw.offset === 'number'), `${rp}: a species of the bath ('Cl-'), a kit electrode { ion, offset } (AgAgCl, SHE) or 'phi', got ${shown(raw)}`);
+      const ion = typeof raw === 'string' ? raw : raw.ion, electrode = typeof raw === 'string' ? 0 : finite(raw.offset, `${rp}.offset`);
+      const r = speciesIndex.get(ion);
+      need(r !== undefined && bath.has(r) && species[r].z !== 0, `${rp}: '${ion}' must be a charged species of the bath (${[...bath.keys()].filter((i) => species[i].z !== 0).map((i) => species[i].name).join(', ')})`);
+      const offset = pdef.bath.offset === undefined ? 0 : finite(pdef.bath.offset, `${path}.bath.offset (V)`);
+      shift = electrode + offset - bathLevel(r, rp) / (species[r].z * FARADAY);
+    } else if (bath) need(pdef.bath.offset === undefined, `${path}.bath.offset: an offset places a reference species, and a bath read as φ has none`);
     // species links
     need(pdef.species === undefined || isObject(pdef.species), `${path}.species must map species names to links ('equilibrium', { type: 'conductance', G }, { type: 'exchange', k })`);
     need(pdef.species === undefined || !mat.inserted, `${path}.species: a link into an insertion host is planned (its species meet a port through a reaction)`);
@@ -832,7 +849,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       } else {
         need(link.type !== 'exchange', `${lpath}: a charged species passes by { type: 'conductance', G } (an exchange is a neutral species')`);
         need(link.mu === undefined, `${lpath}.mu: a charged species' level outside is an offset from the port's voltage, not a μ`);
-        const o = link.offset ?? (fromBath !== undefined ? fromBath / (z * FARADAY) : !bath && i === terminal ? offset : undefined);
+        const o = link.offset ?? (fromBath !== undefined ? fromBath / (z * FARADAY) + shift : !bath && i === terminal ? offset : undefined);
         need(o !== undefined, bath ? `${lpath}: give '${sname}' in the bath (or an offset, V_i − V)` : `${lpath}.offset: give V_i − V (V); only the terminal species defaults (to the port's offset)`);
         out.offset = finite(o, `${lpath}.offset (V_i − V, V)`);
       }

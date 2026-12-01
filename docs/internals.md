@@ -423,7 +423,10 @@ closed form stated beside its device (test2/port-rest-fixtures.js), and to 1.26 
   window's nodes together: a large G, or a held level, shorts the window, and `solution().ports[k]`
   reports it, `shunt` = (Σ|I_g| − |Σ I_g|)/2, what passes node to node through the outside phase.
 - **A bath** gives each linked species' level outside from its composition, μ° + RT·ln(c/c_ref)
-  (ideal statistics; its region ungraded for it), against the port's V as the outside's φ.
+  (ideal statistics; its region ungraded for it), against the outside's φ: the port's V with no
+  `reference` or `'phi'`; with a charged species of the bath or a kit electrode `{ ion, offset }` the
+  port's V is that electrode's reading in the bath, less the bath's `offset` (D6; the public
+  definition requires the reference).
 - **Gates** are states of each node's block, each a fraction relaxed by a modulating channel in the
   membrane's voltage there, V_m = φ_g − (V − zeroCharge), and a gated conductance link is its law
   times Π x^p (constitutive.js gated). An axon is then a strictly neutral axoplasm with its membrane
@@ -1180,9 +1183,10 @@ The translation: `T` required; `library` pieces merged by name; regions named (n
 capacitive φ law; `'uncharged'` as src2's `'neutral'`; ports and light keyed by name, a port's
 `window` in device x; a contact's `bath: { c, reference }` as src2's links, each species' offset from
 its level μ° + RT ln(c/c_ref) against the reference's (a species, a kit electrode `{ ion, offset }`
-such as AgAgCl's 1.13788 V, or `'phi'`, allowed only where every bath is read so in one ideal
-material), with 1.x's guards (neutral with the end's fixed charge to 1e-9, present, above 0, ideal,
-nothing beside it). Gates need `gating: { inside, voltage }`: an inside on the left flips each rate's
+such as AgAgCl's 1.13788 V, or `'phi'`, allowed only where every bath, the contacts' and the
+ports', is read so in one ideal material), with 1.x's guards (neutral with the end's fixed charge to 1e-9, present, above 0, ideal,
+nothing beside it). A port's `bath: { c, reference, offset? }` likewise needs its reference (D6),
+passed to src2's port bath, which reads the port's V as that electrode in the outside. Gates need `gating: { inside, voltage }`: an inside on the left flips each rate's
 midpoint and scale (src2's gates read φ_right − φ_left), and `voltage: 'bath-to-bath'` scales them by
 k = 1 − C·(λ_L/ε + λ_R/ε) and C by 1/k, λ from each side's bath or c0 in the face's ε, so Hodgkin and
 Huxley's numbers go in verbatim (`dev.gating` reads k). A function anywhere, 1.x's spellings (a
