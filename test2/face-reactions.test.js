@@ -19,6 +19,7 @@ import { solution } from '../src2/readout.js';
 import * as P from '../src2/probe.js';
 import { FARADAY as F, GAS_CONSTANT } from '../src2/constants.js';
 import { compile as compile2 } from '../src2/index.js';
+import { checkConsistency } from './consistency.js';
 import { EXCITON, exciton, IONIC, ionic, SRH, Si, srhFace, CELL, cell, pump } from './face-reactions-fixtures.js';
 
 const near = (a, b, rel, what) => assert.ok(Math.abs(a - b) <= rel * Math.abs(b) + 1e-300, `${what}: ${a} vs ${b}`);
@@ -259,3 +260,21 @@ test('a face reaction reading μ° of another temperature is warned of, and one 
   c.materials.water.mu0T = 298.15;
   assert.deepEqual(compile(c).spec.warnings, []);
 });
+
+// The drivers against each other on these devices (test2/consistency.js: "every driver must agree
+// with every other before the feature is in"): impedance's Y(0) against fresh solves and branch's
+// slope, stability's leading mode against advance, the amounts along branch and advance.
+for (const [name, def, controls] of [
+  ['Li⁺ transfer at 0.05 V', ionic({ species: { 'Li+': 'blocked' }, reactions: [{ equation: 'Li+(left) = Li+(right)', k0: 1e-3, alpha: 0.3 }] }), { V: { right: 0.05 } }],
+  ['face SRH under light at 0.4 V', srhFace({ V: 0.4 })],
+  ['the exciton cell at short circuit', exciton({ d: 20e-9, LX: 10e-9 })],
+]) {
+  test(`drivers agree with a face reaction beside no conductor: ${name}`, () => {
+    const m = compile(def), s = solve(m, null, controls);
+    assert.ok(s.ok, s.reason);
+    const r = checkConsistency(m, s.state);
+    const show = r.checks.map((c) => `${c.name}: ${c.pass} ${c.error ?? ''} ${c.note ?? ''}`).join('\n');
+    assert.ok(r.ok, show);
+    for (const c of ['Y(0) vs fresh solves', 'Y(0) vs branch']) assert.equal(r.checks.find((x) => x.name === c)?.pass, true, `${c} must run and pass:\n${show}`);
+  });
+}
