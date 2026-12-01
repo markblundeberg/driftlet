@@ -598,7 +598,11 @@ Queisser's) appears only if you add radiative recombination yourself. What
 it makes (`makes`, 'e- + h+' by default) balances its charge. probe.js `ledger(model, state)` is the
 second law's book at a steady state: since each solved balance row's rates sum to 0 there, Σ s·r·A
 over the species channels is Σ R_h·η_h over the held boxes, so what the light brings in at the
-levels of what it makes equals the dissipation plus what leaves each terminal, to rounding. That
+levels of what it makes equals the dissipation plus what leaves each terminal, to rounding. A
+reaction's fixed participants (a solid, the solvent, a gas at a set pressure, at its μ) put a
+constant in its affinity, −Σν·μ/RT, that no level of the device carries, so the book counts its
+r·a·RT as input too, `fixed: …` by the reaction's participants and path: what that reservoir brings
+in (test2/fixed-participants.test.js: a sink into a solid, H₂ evolution into a gas, iron driven). That
 book is an identity at a steady state (the balance rows sum to zero), so its content is each
 channel's r·A ≥ 0; and "what the light brings in" is the generation times the quasi-Fermi
 splitting, not the photons' free energy: thermalisation is outside it.

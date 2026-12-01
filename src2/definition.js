@@ -549,7 +549,7 @@ function stoichiometry(rdef, path) {
 // (whose level is the device's, so the entry would be ignored) is refused (1.x's checkFixed), and so
 // is a reaction every participant of which is fixed (it changes nothing in the device). Returns the
 // device's own participants (terms), the constant (fixedA) and the fixed participants' names.
-function fixedOf(rdef, terms, rp, where, RT, own, whose = () => 'a species of the device') {
+function fixedOf(rdef, terms, rp, where, RT, own, whose = () => 'a species of the device', isNot = 'is not a species') {
   const fp = `${rp}.fixed`, fixed = rdef.fixed;
   need(fixed === undefined || isObject(fixed), `${fp} must map the participants that aren't species to their μ (J/mol): a solid, the solvent, a gas at a set pressure`);
   const rest = [], names = [];
@@ -557,7 +557,7 @@ function fixedOf(rdef, terms, rp, where, RT, own, whose = () => 'a species of th
   for (const t of terms) {
     if (own(t.name)) { rest.push(t); continue; }
     need(fixed !== undefined && Object.hasOwn(fixed, t.name) && fixed[t.name] !== undefined,
-      `${where}: '${t.name}' is not a species, so give its μ in ${fp} (J/mol: a fixed-activity neutral, such as a solid, the solvent or a gas at a set pressure)` +
+      `${where}: '${t.name}' ${isNot}, so give its μ in ${fp} (J/mol: a fixed-activity neutral, such as a solid, the solvent or a gas at a set pressure)` +
       (/^\d+\D/.test(t.name) ? `; if ${t.name.match(/^\d+/)[0]} is a coefficient, put a space after it` : ''));
     fixedA -= (t.nu * finite(fixed[t.name], `${fp}.${t.name} (its μ, J/mol)`)) / RT;
     names.push(t.name);
@@ -929,7 +929,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       // (a participant neither a species nor the port's surface species is fixed: a solid's, a gas's, at its μ)
       const onSurface = (name) => surface.some((x) => x.name === name);
       const { terms, fixedA, fixed } = fixedOf(rdef, all, rp, where, RT, (name) => speciesIndex.has(name) || onSurface(name),
-        (name) => (onSurface(name) ? "the port's surface species" : 'a species of the device'));
+        (name) => (onSurface(name) ? "the port's surface species" : 'a species of the device'), "is neither a species nor the port's surface species");
       const nu = terms.map((t) => {
         const s = surface.findIndex((x) => x.name === t.name);
         if (s >= 0) return { s, nu: t.nu, at: 'surface' };

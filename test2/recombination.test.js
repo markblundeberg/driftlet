@@ -130,7 +130,7 @@ test('bulk reactions: kf, srh or auger, one of them; SRH and Auger on a negative
   refuses({ ...three, bulkReactions: [{ nu: { 'e-': -1, 'h+': -1 }, srh: { Si: { tauN: 1, tauP: 1 } } }, { nu: { 'e-': -1, 'X-': 1 }, srh: { Si: { tauN: 1, tauP: 1 } } }] },
     /bulkReactions\[1\]: SRH kinetics needs a reaction consuming one negative and one positive species and making none/);
   refuses(base({ equation: '2 e- + 2 h+ = 0', auger: { Si: { Cn: 1 } } }), /Auger kinetics needs a reaction consuming one negative and one positive species/);
-  refuses(base({ equation: 'e- + h+ = 0', fixed: { photon: 1 }, kf: { Si: 1 } }), /bulkReactions\[0\]\.fixed: not in the 2.0 slice/);
+  refuses(base({ equation: 'e- + h+ = 0', fixed: { photon: 1 }, kf: { Si: 1 } }), /bulkReactions\[0\]\.fixed\.photon: not a participant of the reaction/);
   refuses(base({ equation: '0 = e- + h+', kf: { Si: 1 } }), /nothing is consumed \(generation from a reservoir needs a fixed participant/);
   // mass action of any order now: two reactants, radiative recombination among them
   assert.ok(compile(base(rx.radiative())).layout.channels.some((c) => c.law?.name === 'massAction'));

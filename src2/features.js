@@ -53,6 +53,11 @@
 //       'flow', name }); without it a species channel is passive, its rate vanishing with its affinity.
 //       A light's channel (a constant rate, the light's) and a flow's (advection, sgFlow) are driven.
 //       A bare passive: false is refused;
+//     affinityConstant: a constant in its affinity, −Σν·level + it (a reaction's fixed participants'
+//       share, −Σν·μ/RT: a solid, the solvent, a gas at its μ; ties.js adds a shared tie's offset);
+//       its law's affinity input carries the same constant (layout.js checks it);
+//     fixed: { a, name }, a reaction's fixed participants (a = that constant), which the second
+//       law's ledger books as the reservoir's work, r·a·RT (probe.js ledger);
 //     scale: the cross-section its per-area rate acts through (1 planar): a segment's effective area,
 //       its length over ∫dx/A, a face's or a contact's A there; its ν is scattered times it, its
 //       affinity is its ν's (layout.js). A store at a face takes A in its parameters instead;

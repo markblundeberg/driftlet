@@ -199,7 +199,7 @@ test('second law on the electrode: Butler–Volmer dissipative (r·A > 0 off A =
   refuses(face({ equation: 'Fe3+ + 2 e- = Fe2+', k0: 1 }), /charge doesn't balance/);
   refuses(face({ equation: 'Fe3+ = Fe2+ + Na+', k0: 1 }), /no electron crosses/);
   refuses(face({ equation: 'Fe3+ + e- = Fe2+', k0: 1, alpha: 1.5 }), /alpha must be in \[0, 1\]/);
-  refuses(face({ equation: 'Fe3+ + e- = Fe2+', k0: 1, fixed: {} }), /fixed: planned \(A2\)/);
+  refuses(face({ equation: 'Fe3+ + e- = Fe2+', k0: 1, fixed: { 'Fe(s)': 0 } }), /reactions\[0\]\.fixed\.Fe\(s\): not a participant of the reaction/); // (fixed participants: test2/fixed-participants.test.js)
 });
 
 test('the electrode\'s chemical gauge: a reference shift on the reaction\'s null space changes nothing, zeroCharge moving with the electron\'s; off it, or with zeroCharge left behind, it does', () => {

@@ -221,7 +221,7 @@ test('surfaces: their spelling, and what is refused by name', () => {
   refuses(p({ surface: { Clads: { mu0: 0, capacity: 1e-5 }, B: { mu0: 0, capacity: 1e-5 } } }), /surface\.B: no reaction of the port makes or uses it/);
   refuses(p({ reactions: [{ equation: 'Cl- = Clads + e-', k0: 1, bare: 1 }] }), /bare must be true or false/);
   const noSurface = chloride(); delete noSurface.ports[0].surface;
-  refuses(noSurface, /'Clads' is neither a species nor the port's surface species/);
+  refuses(noSurface, /'Clads' is neither a species nor the port's surface species, so give its μ in ports\[0\]\.reactions\[0\]\.fixed/); // (or it's a fixed participant's)
   const bare = film({ reactions: [{ equation: 'Cl- = e-', k0: 1, bare: true }] });
   refuses(bare, /a reaction needs bare sites only on an electrode with a surface/);
 });
