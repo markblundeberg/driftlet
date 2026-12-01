@@ -93,7 +93,13 @@
 //   the metal's level moved, r's own rate to the bit at its level; the surface held or in equilibrium.
 // - particles(r, { species, dots, weight, cap, cells, random }) (particles.js) → a swarm of dots that
 //   samples r's concentrations, fluxes and reactions' one-way rates; .step(dt), .update(r).
-//   Both read the result's compiled device (they solve nothing), so a copy of a result is refused.
+//   Both read the result's compiled device (they solve nothing), so a copy of a result is refused (a
+//   result of driftlet/worker's device is a result, not a copy: its device compiled here, once).
+// - live(def, { worker, onresult, budgetMs, promise }) (live.js) → a device for sliders: set(controls),
+//   a warm solve from the last good state with no recompile (cold where that fails); edit(patch), the
+//   last state carried; define(def); advance(opts), one frame from the last result. Each a promise of
+//   { result, info }, the result the last good one; changes made while one runs are solved together.
+//   With worker, the device runs in a Web Worker (src2/worker.js, driftlet/worker).
 // - build, layer, combine, alloy, recorder, injector, photogeneration, recombination: 1.x's, retired
 //   (D10): each throws its 2.0 form.
 import { FARADAY, AVOGADRO, GAS_CONSTANT } from './constants.js';

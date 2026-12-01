@@ -1099,8 +1099,8 @@ one when this list is worth it.
   `'uncharged'`, a bath by its reference with 1.x's guards, `gating` on the face), the kit's pieces,
   1.x's entry points as stubs naming their 2.0 form, and the three worked examples as tests. Not
   yet: light as a control; `until` and `record: 'steps'`; extensions; a bath of
-  its own material or under statistics; `driftlet/worker` and the kit's live() (check(r) and
-  describe(def) landed in Stage 4's C3, traces() and src2/plot.js in C2); user docs (device.md, llms.txt and the README still describe 1.x); a migration page.
+  its own material or under statistics (check(r) and describe(def) landed in Stage 4's C3, traces()
+  and src2/plot.js in C2, `driftlet/worker` and the kit's live() in C4); user docs (device.md, llms.txt and the README still describe 1.x); a migration page.
   Found on the way, in src2's advance: a BDF2 call whose state carries the last call's step history
   books its first step's `passed` without that step's ΔQ_prev (9e-5 of a blocking plate's change of
   charge; test2/api-facade.test.js holds it as a todo).
