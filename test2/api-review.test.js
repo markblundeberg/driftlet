@@ -64,6 +64,33 @@ test('F2: a V on a contact that passes nothing is refused, and so is a drive, Z 
   assert.equal(p.terminals.right.current, 0, 'a pinned φ with no carrier passes no steady current');
 });
 
+test('F1: a bath that leaves out a species moving beside it is refused, naming a trace and sealed; traces give the junction, sealed says the wall out loud', () => {
+  const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY, D = (n) => IONS[n].D;
+  const ls = VT * Math.log((D('H+') + D('Cl-')) / (D('K+') + D('Cl-'))); // Lewis–Sargent, 26.85 mV
+  const cell = (left, right, lo = {}, ro = {}) => ({
+    version: 2, T, library: [aqueous(['H+', 'K+', 'Cl-'])], regions: [{ name: 'junction', material: 'water', length: 100e-6 }],
+    contacts: { left: bath(left, { reference: 'phi', V: 0, ...lo }), right: bath(right, { reference: 'phi', I: 0, ...ro }) }, grid: { hmin: 1e-9, hmax: 2e-6 },
+  });
+  // the review's case: each bath written without the other's cation solved E = 0 exactly, silent
+  throwsAs('DefinitionError', () => compile(cell({ 'H+': 100, 'Cl-': 100 }, { 'K+': 100, 'Cl-': 100 })),
+    /^contacts\.left\.bath\.c leaves out 'K\+', which moves in 'water' beside it: a bath is a reservoir, .*'K\+': 1e-6 .*sealed: \['K\+'\]/);
+  // a trace for none: the junction (the review's 26.8502923 mV against Lewis–Sargent's 26.8502929)
+  const tr = 1e-6, r = compile(cell({ 'H+': 100, 'K+': tr, 'Cl-': 100 + tr }, { 'K+': 100, 'H+': tr, 'Cl-': 100 + tr })).solve();
+  assert.equal(r.ok, true, r.reason);
+  const E = r.terminals.right.V - r.terminals.left.V;
+  assert.ok(Math.abs(E - ls) < 2e-9, `E ${E} against Lewis–Sargent ${ls}`);
+  // the wall said out loud: each cation held back by the other's bath, the old reading, E = 0 exactly
+  const sealedCell = compile(cell({ 'H+': 100, 'Cl-': 100 }, { 'K+': 100, 'Cl-': 100 }, { sealed: ['K+'] }, { sealed: ['H+'] })).solve();
+  assert.equal(sealedCell.ok, true, sealedCell.reason);
+  assert.ok(Math.abs(sealedCell.terminals.right.V - sealedCell.terminals.left.V) < 1e-12);
+  // (the sealed cell's own steady state: H⁺ = K⁺ = 100/√2, Cl⁻ = 100√2, by hand)
+  assert.ok(Math.abs(sealedCell.c['K+'][0] - 100 / Math.SQRT2) < 1e-6 * 100);
+  throwsAs('DefinitionError', () => compile(cell({ 'H+': 100, 'Cl-': 100 }, { 'K+': 100, 'Cl-': 100 }, { sealed: ['Na+'] }, { sealed: ['H+'] })), /^contacts\.left\.bath\.sealed: 'Na\+' is no species of the end material 'water'/);
+  // the kit's refusal of 0 carries the trace too
+  throwsAs('KitError', () => bath({ 'H+': 100, 'K+': 0, 'Cl-': 100 }, { reference: 'phi', V: 0 }), /^bath: c\.K\+ must be a concentration > 0 \(mol\/m³\), got 0: .*a trace \(1e-6 of the rest or so.*sealed: \['K\+'\]/);
+  throwsAs('KitError', () => bath({ 'H+': 100, 'Cl-': 100 }, { reference: 'phi', V: 0, sealed: ['H+'] }), /^bath: sealed is a list of the species the bath holds back/);
+});
+
 test('F4: advance.runaway reads a repelled reactant at its reaction plane, so a held current past the limit is named however long the call runs; one below it settles unwarned', () => {
   // The example's Fe cell (an analytic diffuse layer at Pt), 50 µm, oxidising Fe²⁺: at a positive plate
   // Fe²⁺ is repelled, runs out at the layer's plane and refills at the node. At 2 Sand's times the

@@ -32,13 +32,15 @@
 //   read φ_right − φ_left);
 // - contacts: capacitance → src2's capacitive φ law with zeroCharge; phi: { type: 'pinned',
 //   zeroCharge } → src2's pinned law and zeroCharge; 'uncharged' → src2's 'neutral' (1.x's 'neutral'
-//   refused, naming the rename); a bath: { c, reference, offset?, material? } → each species of c held
+//   refused, naming the rename); a bath: { c, reference, offset?, material?, sealed? } → each species of c held
 //   at its level μ° + RT·ln(c/c_ref), relative to the reference's: a species ('Cl-'), a kit electrode
 //   ({ ion, offset }: AgAgCl puts Cl⁻ 1.13788 V above the wire), or 'phi' (the bath's φ), allowed
 //   only where it is exact (every bath of the device read so, in one material with no statistics
 //   model: D6); 1.x's guards ported: its composition neutral (to 1e-9 of its ionic sum, with the end
 //   region's fixed charge), each species present in the end material and above 0, ideal statistics,
-//   no φ law or capacitor beside it, no species links or terminal beside it;
+//   no φ law or capacitor beside it, no species links or terminal beside it; and each species that
+//   moves in the end material listed in c (a trace for one it holds none of) or named in sealed, held
+//   back there (blocked): a bath that left one out sealed it in silently;
 // - ports: an object keyed by name (1.x's array refused), window: [x0, x1] in device x → src2's
 //   from/to in metres into the region (1.x's from/to refused: read in device x a copied window sits
 //   silently elsewhere); light: an object keyed by name (an array refused);
@@ -79,7 +81,7 @@ const REGION_RENAMES = { thickness: 'length', width: 'length', doping: 'donors o
 const FACE = ['capacitance', 'diffuse', 'inner', 'reactions', 'gates', 'gating', 'species', 'phi', 'dipole', 'step', 'planes', 'gaps', 'sheetCharge', 'surface'];
 const CONTACT = ['V', 'I', 'R', 'terminal', 'species', 'phi', 'capacitance', 'bath'];
 const PORT = ['region', 'window', 'V', 'I', 'R', 'terminal', 'offset', 'area', 'capacitance', 'reactions', 'species', 'surface', 'gates', 'bath'];
-const BATH = ['c', 'reference', 'offset', 'material'];
+const BATH = ['c', 'reference', 'offset', 'material', 'sealed'];
 
 function keysOf(obj, path, known, renames = {}, said = {}) {
   for (const k of Object.keys(obj)) {
@@ -210,6 +212,20 @@ function bathContact(c, path, def, side) {
   need(isObj(mat) && isObj(mat.species), `${path}.bath: the end material '${reg.material}' holds no species for a bath to set (a conductor's contact holds its carrier: the kit's ohmic())`);
   need(!mat.statistics?.length, `${path}.bath: '${reg.material}' has a statistics model, and a bath's levels through it are planned; src2 can't yet (give species links with offsets)`);
   const RT = GAS_CONSTANT * def.T, byName = new Map((def.species ?? []).map((s) => [s.name, s]));
+  // A bath is a reservoir: a species it holds none of is held there at ~0, a trace, not walled in. One
+  // it leaves out was blocked (sealed in): HCl | KCl, each bath written without the other's cation,
+  // gave E = 0 exactly where the junction is 26.85 mV (the facade review's F1; 1.x's reading too). So
+  // each species that moves in the end material is listed (a trace for none) or sealed by name
+  const sealed = bath.sealed ?? [];
+  need(Array.isArray(sealed) && sealed.every((n) => typeof n === 'string'), `${path}.bath.sealed is a list of species names the bath holds back (a wall to them), e.g. sealed: ['K+']`);
+  for (const n of sealed) {
+    need(mat.species[n], `${path}.bath.sealed: '${n}' is no species of the end material '${reg.material}' (it has ${Object.keys(mat.species).join(', ')})`);
+    need(bath.c[n] === undefined, `${path}.bath.sealed: '${n}' is in c too: a bath holds a species at its level or holds it back, not both`);
+  }
+  const moves = (n) => mat.maxwellStefan !== undefined || !(mat.species[n].D === 0);
+  const left = Object.keys(mat.species).filter((n) => bath.c[n] === undefined && !sealed.includes(n) && moves(n));
+  need(!left.length, `${path}.bath.c leaves out ${left.map((n) => `'${n}'`).join(', ')}, which ${left.length > 1 ? 'move' : 'moves'} in '${reg.material}' beside it: a bath is a reservoir, so a species it holds none of is held at ~0 there, not walled in. ` +
+    `Give ${left.length > 1 ? 'each' : 'it'} a trace (${left.map((n) => `'${n}': 1e-6`).join(', ')} or so, with its counter-ions' share to keep the bath neutral: it stands for none), or, where the bath truly holds ${left.length > 1 ? 'them' : 'it'} back, say so: bath(c, { sealed: [${left.map((n) => `'${n}'`).join(', ')}], … })`);
   // (neutral with the end region's fixed charge, as 1.x's bath: an unbalanced one shifted φ quietly)
   let fixed = 0;
   if (typeof reg.fixedCharge === 'number') fixed = reg.fixedCharge / FARADAY;

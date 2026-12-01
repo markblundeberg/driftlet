@@ -85,7 +85,10 @@ console.log(`I = ${sol.current.toFixed(1)} A/m²`);
   which is all one between two alike and not against a metal. (`offset` places the reference
   species relative to the terminal voltage, its level at V + `offset`, e.g. to read a
   solution's potentials against SHE; it adds to a reference electrode's own.) Every species a bath lists is held at its level there, so
-  one absent from the bulk (a product) is given as a trace, not 0. `bath(c, drive)`, without a reference, is a bath whose terminal voltage is its
+  one absent from the bulk (a product) is given as a trace, not 0. One the bath leaves out is not
+  held at zero but blocked there, sealed in: HCl | KCl written without each other's cation gives
+  E = 0, not its 26.85 mV junction, because each cation is walled in by the other's bath. (2.0's
+  `bath()` refuses the omission, naming a trace or `sealed: [...]`, a wall said out loud.) `bath(c, drive)`, without a reference, is a bath whose terminal voltage is its
   φ: an ideal salt bridge, the convention of membrane potentials, so that between two such baths
   V_right − V_left is the φ difference a voltage clamp sets. A drive is a voltage, a waveform, or
   `{ V }`, `{ I }`, `{ V, R }`. A bath against a charged layer (an ion exchanger) gives its own
