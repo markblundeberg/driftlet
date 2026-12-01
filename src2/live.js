@@ -71,7 +71,7 @@ function merged(drive, c) {
 const callControls = (drive) => Object.fromEntries(KINDS.filter((k) => Object.keys(drive[k]).length).map((k) => [k, drive[k]]));
 
 /**
- * A live device.
+ * What a live device's step says beside its result.
  * @typedef {object} LiveInfo
  * @property {number} ms the step's wall time
  * @property {boolean} failed true where the change wasn't answered: the result is the last good one
@@ -81,15 +81,18 @@ const callControls = (drive) => Object.fromEntries(KINDS.filter((k) => Object.ke
  * @property {import('./types.js').Warning[]} [warnings] the answer's warnings
  * @property {boolean} [done] an advance frame's: false where its budget stopped it short of to
  */
+/** @typedef {import('./types.js').SolveResult | import('./types.js').AdvanceResult} LiveResult */
+/** @typedef {{ result: LiveResult | null, info: LiveInfo }} LiveAnswer */
 /**
+ * A live device (the kit's live()).
  * @typedef {object} Live
- * @property {(controls: import('./types.js').Controls) => Promise<{ result: any, info: LiveInfo }>} set a drive: a warm solve from the last good state, no recompile
- * @property {(patch: Record<string, unknown>) => Promise<{ result: any, info: LiveInfo }>} edit a hardware change (dev.edit's patch), the last state carried
- * @property {(def: import('./types.js').Definition) => Promise<{ result: any, info: LiveInfo }>} define a new definition, solved cold
- * @property {(opts: import('./types.js').AdvanceOptions) => Promise<{ result: any, info: LiveInfo }>} advance one frame of a transient from the last result
- * @property {Promise<{ result: any, info: LiveInfo }>} ready the first solve
- * @property {any} result the last good result (null before any)
- * @property {any} device the device (a CompiledDevice, or a WorkerDevice)
+ * @property {(controls: import('./types.js').Controls) => Promise<LiveAnswer>} set a drive: a warm solve from the last good state, no recompile
+ * @property {(patch: Record<string, unknown>) => Promise<LiveAnswer>} edit a hardware change (dev.edit's patch), the last state carried
+ * @property {(def: import('./types.js').Definition) => Promise<LiveAnswer>} define a new definition, solved cold
+ * @property {(opts: Omit<import('./types.js').AdvanceOptions, 'from'>) => Promise<LiveAnswer>} advance one frame of a transient from the last result
+ * @property {Promise<LiveAnswer>} ready the first solve
+ * @property {LiveResult | null} result the last good result (null before any)
+ * @property {import('./api.js').CompiledDevice | import('./worker.js').WorkerDevice | null} device the device (null until compiled)
  * @property {() => void} close stop the worker, if any; what's owed resolves failed
  */
 
@@ -99,7 +102,7 @@ const callControls = (drive) => Object.fromEntries(KINDS.filter((k) => Object.ke
  * together. With worker (true, a Worker-like object or a function returning one) the device runs in a
  * Web Worker (driftlet/worker).
  * @param {import('./types.js').Definition} def
- * @param {{ worker?: any, onresult?: (result: any, info: LiveInfo) => void, budgetMs?: number, promise?: boolean }} [opts]
+ * @param {{ worker?: any, onresult?: (result: LiveResult, info: LiveInfo) => void, budgetMs?: number, promise?: boolean }} [opts]
  * @returns {Live}
  */
 export function live(def, opts) {
