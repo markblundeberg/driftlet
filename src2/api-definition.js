@@ -2,11 +2,13 @@
 //
 // CONTRACT
 //
-// translate(def) → { def1, gating }: def is driftlet 2.0's definition, plain data (JSON-able,
+// translate(def) → { def1, gating, warnings }: def is driftlet 2.0's definition, plain data (JSON-able,
 // structured-cloneable), in SI; def1 is the same device in the spelling src2's compile reads
 // (definition.js: 1.x's subset), and gating the calibration of each gated face, { 'A|B': { k,
 // inside, voltage } }. A definition that can't be translated throws a DefinitionError whose message
-// starts with the path of the offending field in def's own spelling and names the fix. What it
+// starts with the path of the offending field in def's own spelling and names the fix; warnings are
+// what the definition says that is likely not what it means and still compiles ('definition.profile':
+// a region's table covering under half its region, not handed to a region it covers). What it
 // translates:
 // - plain data only: a function anywhere is refused (it can't go to a Worker or into a file, and a
 //   model's key can't tell two apart), naming kit tabulate() for a profile (D7); a waveform on a
@@ -15,7 +17,8 @@
 // - T required (K), no default; library: [pieces], each { species, materials }, merged by name (a
 //   species given twice differently, or a material twice, refused);
 // - regions: name required (a string with no '|' or '/', the separators of faces and edit paths),
-//   donors/acceptors (mol/m³) → fixedCharge = F·(N_D − N_A) (C/m³), one or the other; grade: {
+//   donors/acceptors (mol/m³, each a number or a profile { x, values } in device x) → fixedCharge =
+//   F·(N_D − N_A) (C/m³; tables on the union of their knots), one or the other; grade: {
 //   species: { name: { mu0, cRef, D } }, epsr } → src2's grade (its species at its top level);
 // - interfaces: keyed 'A|B' (or an array, the positional spelling); capacitance: { C, zeroCharge }
 //   → phi: { type: 'capacitive', C } and zeroCharge (D5): at a metal's face zeroCharge is best an
@@ -93,6 +96,56 @@ function keysOf(obj, path, known, renames = {}, said = {}) {
     const near = renames[k] ?? nearest(k, new Set(known));
     need(false, `${path}.${k}: not a key here${near ? `: did you mean ${near}?` : ''} (${path === 'the definition' ? 'a definition' : path} takes ${known.join(', ')})`);
   }
+}
+
+// --- a profile, { x, values } in device x (D7): read linearly, constant beyond its ends (definition.js)
+const isTable = (v) => isObj(v) && (v.x !== undefined || v.values !== undefined);
+function checkTable(v, path, what, ok) {
+  keysOf(v, path, ['x', 'values']);
+  need(Array.isArray(v.x) && Array.isArray(v.values) && v.x.length > 0 && v.x.length === v.values.length, `${path} must be a profile { x, values }: two arrays of one length, positions (m, device x) and ${what}`);
+  v.x.forEach((x, k) => need(typeof x === 'number' && Number.isFinite(x) && (k === 0 || x > v.x[k - 1]), `${path}.x must be finite and strictly increasing, but x[${k}] is ${shown(x)}`));
+  v.values.forEach((y, k) => need(typeof y === 'number' && Number.isFinite(y) && ok(y), `${path}.values[${k}] must be one of ${what}, got ${shown(y)}`));
+}
+function valueAt(v, at) {
+  if (v === undefined) return 0;
+  if (!isTable(v)) return v;
+  const { x, values } = v, n = x.length;
+  if (at <= x[0]) return values[0];
+  if (at >= x[n - 1]) return values[n - 1];
+  const k = x.findLastIndex((t) => t <= at);
+  return values[k] + ((values[k + 1] - values[k]) * (at - x[k])) / (x[k + 1] - x[k]);
+}
+// A profile is in device x, held at its end values beyond them, so one written in its region's own x
+// on a region that doesn't start at 0 gives most of the region its last value, silently (the facade
+// review's F7: p = 9.999e15 cm⁻³ throughout where the table ran 6.2e13 → 1.0e16). Warned only where
+// the table covers under half its region and the same table isn't given to a region it does cover (one
+// implant table handed to every region, its tail the right value beyond, is a use that is right)
+function profileWarnings(def) {
+  const out = [], starts = [];
+  def.regions.reduce((x, g) => { starts.push(x); return x + (typeof g?.length === 'number' ? g.length : 0); }, 0);
+  const tables = [];
+  def.regions.forEach((g, r) => {
+    if (!isObj(g)) return;
+    const visit = (v, path) => {
+      if (isTable(v)) { if (Array.isArray(v.x) && v.x.length) tables.push({ r, path, v }); return; }
+      if (isObj(v)) for (const [k, x] of Object.entries(v)) visit(x, `${path}.${k}`);
+    };
+    for (const k of ['fixedCharge', 'donors', 'acceptors', 'c0', 'grade']) if (g[k] !== undefined) visit(g[k], `regions[${r}].${k}`);
+  });
+  const covers = ({ r, v }) => {
+    const a = starts[r], b = a + def.regions[r].length, lo = Math.max(a, v.x[0]), hi = Math.min(b, v.x.at(-1));
+    return Math.max(0, hi - lo) / (b - a);
+  };
+  for (const t of tables) {
+    const share = covers(t);
+    if (!(share < 0.5) || tables.some((u) => u !== t && covers(u) >= 0.5 && deepSame(u.v.x, t.v.x) && deepSame(u.v.values, t.v.values))) continue;
+    const a = starts[t.r], b = a + def.regions[t.r].length, reg = def.regions[t.r];
+    out.push({
+      code: 'definition.profile', where: t.path, region: reg.name, share,
+      message: `${t.path}: its table runs over x = ${t.v.x[0]} to ${t.v.x.at(-1)} m, ${(100 * share).toPrecision(2)}% of region '${reg.name}' (x = ${a} to ${b} m): a profile is in device x, held at its end values beyond them, so the rest of the region takes ${t.v.x[0] >= b ? 'its first value' : 'its last value'}. If it was written in the region's own x, shift it by the region's start: x: table.x.map((x) => x + ${a})`,
+    });
+  }
+  return out;
 }
 
 // --- plain data: no function anywhere, and no waveform on a terminal
@@ -230,9 +283,12 @@ function bathContact(c, path, def, side) {
   need(!left.length, `${path}.bath.c leaves out ${left.map((n) => `'${n}'`).join(', ')}, which ${left.length > 1 ? 'move' : 'moves'} in '${reg.material}' beside it: a bath is a reservoir, so a species it holds none of is held at ~0 there, not walled in. ` +
     `Give ${left.length > 1 ? 'each' : 'it'} a trace (${left.map((n) => `'${n}': 1e-6`).join(', ')} or so, with its counter-ions' share to keep the bath neutral: it stands for none), or, where the bath truly holds ${left.length > 1 ? 'them' : 'it'} back, say so: bath(c, { sealed: [${left.map((n) => `'${n}'`).join(', ')}], … })`);
   // (neutral with the end region's fixed charge, as 1.x's bath: an unbalanced one shifted φ quietly)
+  // (a profile's value at the bath's end)
+  const end = side === 'left' ? 0 : def.regions.reduce((x, g) => x + g.length, 0);
   let fixed = 0;
-  if (typeof reg.fixedCharge === 'number') fixed = reg.fixedCharge / FARADAY;
-  else if (reg.donors !== undefined || reg.acceptors !== undefined) fixed = (reg.donors ?? 0) - (reg.acceptors ?? 0);
+  if (typeof reg.fixedCharge === 'number' || isTable(reg.fixedCharge)) fixed = valueAt(reg.fixedCharge, end) / FARADAY;
+  else if (reg.donors !== undefined || reg.acceptors !== undefined) fixed = valueAt(reg.donors, end) - valueAt(reg.acceptors, end);
+  if (!Number.isFinite(fixed)) fixed = 0; // (a malformed one is src2's to refuse, by its path)
   let charge = fixed, scale = Math.abs(fixed);
   const level = {};
   for (const [name, v] of Object.entries(bath.c)) {
@@ -336,8 +392,17 @@ export function translate(input) {
     const { donors, acceptors, grade, ...rest } = r;
     if (donors !== undefined || acceptors !== undefined) {
       need(r.fixedCharge === undefined, `${path}: give donors/acceptors (mol/m³) or fixedCharge (C/m³), not both`);
-      for (const [key, v] of [['donors', donors], ['acceptors', acceptors]]) need(v === undefined || (typeof v === 'number' && v >= 0 && Number.isFinite(v)), `${path}.${key} must be a concentration ≥ 0 (mol/m³; units.perCm3(1e17) for 1e17 cm⁻³), got ${shown(v)}`);
-      rest.fixedCharge = FARADAY * ((donors ?? 0) - (acceptors ?? 0));
+      // (each a number or a profile { x, values } in device x, as the kit's tabulate() makes: an implant's.
+      // The table was refused though the function's refusal named it, the facade review's F7. Two
+      // tables meet on the union of their knots, where each is linear, so N_D − N_A is exact there)
+      for (const [key, v] of [['donors', donors], ['acceptors', acceptors]]) {
+        if (isTable(v)) checkTable(v, `${path}.${key}`, 'concentrations ≥ 0 (mol/m³)', (y) => y >= 0);
+        else need(v === undefined || (typeof v === 'number' && v >= 0 && Number.isFinite(v)), `${path}.${key} must be a concentration ≥ 0 (mol/m³; units.perCm3(1e17) for 1e17 cm⁻³) or a profile { x, values } in device x (the kit's tabulate(f, { x0, x1, n })), got ${shown(v)}`);
+      }
+      if (isTable(donors) || isTable(acceptors)) {
+        const xs = [...new Set([...(isTable(donors) ? donors.x : []), ...(isTable(acceptors) ? acceptors.x : [])])].sort((a, b) => a - b);
+        rest.fixedCharge = { x: xs, values: xs.map((x) => FARADAY * (valueAt(donors, x) - valueAt(acceptors, x))) };
+      } else rest.fixedCharge = FARADAY * ((donors ?? 0) - (acceptors ?? 0));
     }
     if (grade !== undefined) {
       need(isObj(grade), `${path}.grade must be { species: { name: { mu0, cRef, D } }, epsr } (each a profile { x, values } in device x)`);
@@ -409,7 +474,7 @@ export function translate(input) {
       return { name, ...l };
     });
   }
-  return { def1: out, merged: def, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def) };
+  return { def1: out, merged: def, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def), warnings: profileWarnings(def) };
 }
 
 // the paths whose capacitance src2 reads as phi.C and zeroCharge (for respell)

@@ -114,6 +114,37 @@ test('F6: a branch\'s state is its last point\'s, so from: br is where it ended;
   throwsAs('CallError', () => dev.solve({ from: br.points.at(-1) }), /^solve: from must be a state \(r\.state\) or a result \(r\), got a branch's point: pass its state, from: point\.state/);
 });
 
+test('F7: donors and acceptors take a table in device x; a table that misses most of its region warns unless it is handed to a region it covers', () => {
+  const F = FARADAY, NA = units.perCm3(1e16), ND = units.perCm3(1e17);
+  const implant = tabulate((x) => NA * Math.exp(-((x - 1.5e-6) ** 2) / (2 * (0.2e-6) ** 2)) + 1, { x0: 1e-6, x1: 2e-6, n: 21 });
+  const def = diodeDef();
+  def.regions[1].acceptors = implant;
+  const t = translate(def).def1.regions[1].fixedCharge;
+  assert.deepEqual(t.x, implant.x);
+  t.values.forEach((v, k) => assert.ok(Math.abs(v + F * implant.values[k]) <= 1e-12 * F * implant.values[k]));
+  // two tables meet on the union of their knots
+  const two = diodeDef();
+  two.regions[0].donors = { x: [0, 1e-6], values: [ND, 2 * ND] };
+  two.regions[0].acceptors = { x: [0.5e-6], values: [NA] };
+  assert.deepEqual(translate(two).def1.regions[0].fixedCharge, { x: [0, 0.5e-6, 1e-6], values: [F * (ND - NA), F * (1.5 * ND - NA), F * (2 * ND - NA)] });
+  const r = compile(def).solve({ V: { right: 0.3 } });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(r.warnings.filter((w) => w.code === 'definition.profile'), []);
+  // the review's slip: the second region's table in its own x (0…1 µm)
+  const slip = diodeDef();
+  slip.regions[1].acceptors = { x: implant.x.map((x) => x - 1e-6), values: implant.values };
+  const w = compile(slip).solve().warnings.filter((x) => x.code === 'definition.profile');
+  assert.equal(w.length, 1, JSON.stringify(w));
+  assert.match(w[0].message, /^regions\[1\]\.acceptors: its table runs over x = 0 to 0\.000001 m, 0\.0% of region 'p' \(x = 0\.000001 to 0\.000002 m\): a profile is in device x, .* shift it by the region's start: x: table\.x\.map\(\(x\) => x \+ 0\.000001\)/);
+  // a use that is right: one table handed to every region, the second taking its tail
+  const every = diodeDef(), whole = { x: [0, 1e-6], values: [F * ND, F * ND / 2] };
+  every.regions[0].fixedCharge = whole; delete every.regions[0].donors;
+  every.regions[1].fixedCharge = whole; delete every.regions[1].acceptors;
+  every.contacts.right = ohmic({ V: 0 });
+  assert.deepEqual(translate(every).warnings, []);
+  throwsAs('DefinitionError', () => compile({ ...diodeDef(), regions: [{ ...diodeDef().regions[0], donors: { x: [0, 1e-6], values: [-1, 1] } }, diodeDef().regions[1]] }), /^regions\[0\]\.donors\.values\[0\] must be one of concentrations ≥ 0/);
+});
+
 test('F8: an edit that replaces a container whole and drops names it had is refused, naming them and both spellings', () => {
   const dev = compile(diodeDef());
   throwsAs('CallError', () => dev.edit({ contacts: { left: ohmic({ V: 0 }) } }), /^edit: 'contacts': replaces contacts whole .* drops 'right', which it had: to change 'left' alone, write 'contacts\/left' as the path; to drop it too, say so: 'contacts\/right': undefined/);

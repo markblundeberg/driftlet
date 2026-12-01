@@ -37,7 +37,8 @@
 // doesn't resolve past its kind's measured 1% error), 'cold.sealed', 'statistics.debye-huckel',
 // 'statistics.degenerate', 'solve.unbounded', 'advance.change-floor', 'advance.runaway' (a held current
 // past an electrode's limiting current: its exhausted species, the limit, V's rate), 'branch.unlocated',
-// 'branch.mismatch', 'impedance.neutral-bulk', 'carry.restart', 'carry.charge' (a held voltage's stored
+// 'branch.mismatch', 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
+// covering under half its region, on every result of the device: a profile is in device x), 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
 // warnings"); none where nothing is past its threshold.
 // Controls: { V: { terminal: volts }, I: { terminal: A/m² into the device }, R: { terminal: Ω·m² } };
@@ -271,7 +272,8 @@ function retiredReads(r) {
 function envelope(kind, raw, meta, extra = {}) {
   const r = { kind, ok: !!raw.ok };
   if (!raw.ok) r.reason = respell(raw.reason ?? `${kind}: refused`, meta);
-  r.warnings = (raw.warnings ?? []).map((w) => ({ ...w, message: respell(w.message, meta) }));
+  // (the definition's own, on every result of its device: a profile that misses its region)
+  r.warnings = [...(meta?.warnings ?? []).map((w) => ({ ...w })), ...(raw.warnings ?? []).map((w) => ({ ...w, message: respell(w.message, meta) }))];
   r.diagnostics = raw.diagnostics ?? {};
   Object.assign(r, extra);
   if (!raw.ok) Object.defineProperty(r, 'state', { get() { return failedRead(r, 'state'); }, enumerable: false });
