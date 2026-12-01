@@ -75,9 +75,12 @@ gaps between the neighbours of the left edge, the planes and the right edge. Eac
 dipole and, optionally, a capacitance; a gap without one is thin, and φ steps by its dipole alone.
 The slice builds one structure, `'pinned'`: one plane with no charge and thin gaps, so φ is
 continuous except for the gaps' summed dipole. A face-level `dipole` or `step` is that structure's
-spelling. Other structures (no plane, several, a charged plane, a capacitive gap, a plane's
-adsorbates or diffuse layer) are refused by name as planned. Adding one means a case in
-`definition.js` (`faceStack`) and in `features.js` (`face`), not a reshape.
+spelling. Other structures (no plane, several, a capacitive gap, a plane's adsorbates or diffuse
+layer) are refused by name as planned. Adding one means a case in `definition.js` (`faceStack`) and
+in `features.js` (`face`), not a reshape. A charged plane is built: its fixed charge (1.x's
+`sheetCharge`, or the plane's `fixedCharge`) is a constant store of σ·A/F in the plane's Gauss row,
+booked in its right edge's box (`features.js` `sheet`); a membrane's sits on its right plate, at that
+side's outer plane, and a metal's face refuses one (its charge is its capacitance's).
 
 The face's record lists its unknowns, typed. Each entry gives its kind, the planes it sits on, its
 second-law kind and whether its tie is a multiplier or shared. In the slice the kinds are the
@@ -168,7 +171,9 @@ carry Butler–Volmer reactions, or Marcus–Hush–Chidsey ones (`lambda` in pl
 `marcus` law, $`r = k_0 P\,F(a^\circ)\,(1 - e^{-a})`$ with $`F`$ the Fermi-weighted integral of src2/kernels/marcus.js,
 read from the same inputs, and beside an analytic layer `marcusDrawn`, drawn as Butler–Volmer is,
 since its forward rate goes as its reactants' concentrations and its backward as its products' at a
-held Fermi level). Each participant sits on its plane (the carrier on the metal's, the
+held Fermi level), or a reversible two-state law (`saturating`, constitutive.js, at the edge node:
+its denominator isn't mass action's, so the draw across an analytic layer, which assumes it, is
+refused for it, as are a face's sites). Each participant sits on its plane (the carrier on the metal's, the
 ions on the edge's), and the channel is dissipative. A conductor's face may also hold a surface
 (`surface`, 1.x's #37: a port's on a face): species on the metal's Langmuir sites, each a level of
 the face's own in its block, listed on the metal's plane, its amount $`A\Gamma\theta`$ a lattice store
@@ -493,7 +498,12 @@ takes a grid and c0 for its inserted species. It meets the electrolyte through a
 carrier at the node, Li⁰ at the node. So the port is the electrolyte with its Li reference, and
 its window the host's surface layer. test2/host.test.js holds the finite Warburg forms (coth with
 the collector blocking Li, tanh with it holding Li), the chemical capacitance F²·∂c/∂μ, and a
-galvanostatic charge whose inventory is I·t/F and whose rest voltage reads μ(θ). How to read that
+galvanostatic charge whose inventory is I·t/F and whose rest voltage reads μ(θ). In place of g a
+host's species may take its measured OCV, `ocv: { x, E, muRef, z }` (src2/ocv.js): μ = muRef − zF·E(θ),
+read as ζ = ln(θ/(1 − θ)) + r(θ) with r 1.x's shape-preserving cubic, its store `tableStore` and its
+hop `hopTable` (host.js) carrying the table in their params; μ° then shapes nothing but the activity
+a port's rate reads (test2/ocv.test.js: a Frumkin table is the Frumkin host, 1.x's compositions on
+one table to 1e-13). How to read that
 voltage: the port's V less the collector's is V_Li⁺ − V_e = +μ_Li/F, rising as the host fills. An
 OCV against Li/Li⁺ is −(μ_Li − μ°_Li,metal)/F, falling with lithiation: E vs Li = −(V_port −
 V_collector) + μ°_Li,metal/F, with μ°_Li,metal the lithium metal's μ in the same gauge (0 where the

@@ -125,7 +125,9 @@ export function ocvTable(table, mu0, RT, path, fail) {
   // r's range over [0, 1], for the inversion's bracket: the knots', the linear ends' at 0 and 1, and
   // a fine sampling (PCHIP keeps within its knots' hull where monotone; the sampling the rest)
   const out = new Float64Array(2);
-  let rmin = Math.min(...rs), rmax = Math.max(...rs);
+  // (by a loop: a table's length spread into a call's arguments overflows the stack past ~1e5)
+  let rmin = Infinity, rmax = -Infinity;
+  for (const v of rs) { rmin = Math.min(rmin, v); rmax = Math.max(rmax, v); }
   for (let k = 0; k <= 4000; k++) { residual(p, 0, k / 4000, out); rmin = Math.min(rmin, out[0]); rmax = Math.max(rmax, out[0]); }
   p[1 + 3 * N] = rmin - 1; p[2 + 3 * N] = rmax + 1;
   // dζ/dy = 1 + θ(1 − θ)·r′(θ) > 0 everywhere, at its least, exactly (1.x's check, Neon's third review

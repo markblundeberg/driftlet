@@ -722,7 +722,7 @@ function membraneFace(spec, f) {
   // its reactions (a pump, ion transfer), each participant at its side's outer plane (faceReactions)
   channels.push(...faceReactions(spec, f, planeOf.map((P, k) => (P === key.phi(k ? R : L) ? null : P))));
   // a sheetCharge on its right plate, the right side's outer plane (definition.js membraneFace)
-  stores.push(...sheet(spec, f, face.planes.find((q) => q.name === 'right').charge, planeOf[1], R));
+  for (const st of sheet(spec, f, face.planes.find((q) => q.name === 'right').charge, planeOf[1], R)) stores.push(st);
   const { name, structure, planes, gaps } = face;
   return { id: `face:${f}`, unknowns, channels, stores, holds: [], ties, layers, adsorbates, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
 }

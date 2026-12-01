@@ -331,14 +331,15 @@
  * displacement (C/m², null where none passes); gates (each one's fraction); planes (each plane's φ,
  * V); adsorbates (by plane, by species: θ and μ); rates; made (what its reactions make on each side,
  * mol/(m²·s)); oneWay (a permeability's one-way fluxes, [toward +x, toward −x]); diffuse (each side's
- * analytic layer); links; on a conductor face with a surface, theta (by species) and bare. V (the
+ * analytic layer); links; sheetCharge (C/m², its planes' fixed charge; not at a metal's face); on a
+ * conductor face with a surface, theta (by species) and bare. V (the
  * voltage across a membrane, V) and dipole (V) throw a ResultError saying why where the face has
  * none (between two materials V is a Galvani difference; a metal's face has no dipole).
  * @typedef {{ flux: Record<string, number>, displacement: number | null, gates: Record<string, number>, planes: Record<string, number>,
  *   adsorbates: Record<string, Record<string, { theta: number, mu: number }>>, rates: FaceRateReadout[],
  *   made: { left: Record<string, number>, right: Record<string, number>, surface?: Record<string, number> },
  *   oneWay: Record<string, [number, number]>, diffuse: { left?: DiffuseLayerReadout, right?: DiffuseLayerReadout },
- *   links: Record<string, string>, theta?: Record<string, number>, bare?: number, V: number, dipole: number }} InterfaceReadout
+ *   links: Record<string, string>, sheetCharge?: number, theta?: Record<string, number>, bare?: number, V: number, dipole: number }} InterfaceReadout
  */
 
 /**
