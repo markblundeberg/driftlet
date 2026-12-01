@@ -23,9 +23,10 @@
 //      electrode), or, missing a seed, a refusal naming the store;
 //   5. states (a gate's fraction): its modulating channel's zero at the levels above, within its
 //      bounds (a gate at α/(α + β) of the starting membrane voltage);
-//   6. a closed solvent (layout's closures, a Maxwell–Stefan mixture's): its amount the one its
-//      closure's row leaves at the other stores' amounts above, its level by its law's inverse
-//      (passed over by tiers 3 and 4: what it holds is its closure's, never a seed's).
+//   6. a Maxwell–Stefan mixture's closures (layout's closures): at each closed box, its free species'
+//      amount (the unheld one taking the most room, features.js) the one its closure's row leaves at
+//      the other stores' amounts above, its level by its law's inverse (a sealed stretch's flat
+//      levels from seeds that keep the closure keep it already, to rounding).
 // With { seeds: true } (a start advance projects onto its seeds), after tier 2 each seeded neutral
 // store's level is the one its seed fixes, by its law's inverse, in place of tier 1's.
 // Flux and displacement slots start at zero; a held level is no slot (its value is the drive's). The policy (the tiers' order, interpolation, the
@@ -263,9 +264,7 @@ export function coldStart(model, Vhat, { seeds = false } = {}) {
     }
   }
 
-  // (6. below: a closed solvent's level is its closure's, so no seed sets it)
   const closures = L.closures ?? [];
-  for (const cl of closures) known[cl.solvent] = 1;
   // 3b. a lattice's sites shared by species no level knows yet (a port's surface, features.js): each
   // species' level from the seeds together, ζ_a = ln(c_a/(c_max − Σc)) + ln(c_max/c_ref,a), each store's
   // amount its seed (one store alone can't say its level: its amount reads its partners' too)
@@ -334,13 +333,14 @@ export function coldStart(model, Vhat, { seeds = false } = {}) {
     u[s] = rLo - rHi > 0 ? Math.min(hi, Math.max(lo, lo + ((hi - lo) * rLo) / (rLo - rHi))) : 0.5 * (lo + hi);
     known[s] = 1;
   }
-  // 6. a closed solvent: the amount its closure leaves, Σ w·n + constant = 0 over its box
+  // 6. a mixture's closures: the free species' amount its closure leaves, Σ w·n + Σ w·u + constant = 0
   for (const cl of closures) {
-    const own = cl.stores.find(({ store }) => store.row === cl.solvent);
+    const own = cl.stores.find(({ store }) => store.row === cl.free);
     let rest = cl.constant;
     for (const { store, w } of cl.stores) if (store !== own.store) rest += w * storeAmount(store);
+    for (const [t, w] of cl.terms) rest += w * (u[t] + uLo[t]);
     const amount = -rest / own.w, st = own.store, f = st.inputs[0].form, j = Array.from(f.slots).indexOf(st.row);
-    if (!(amount > 0)) throw new StartError(`${st.record}: the solutes at node ${L.node[st.row]} fill its closure's volume (the solvent's amount there would be ${amount.toPrecision(3)}): a starting composition the closure can't hold`);
+    if (!(amount > 0)) throw new StartError(`${st.record}: the other species at node ${L.node[st.row]} fill its closure's volume (${st.id}'s amount there would be ${amount.toPrecision(3)}): a starting composition the closure can't hold`);
     u[st.row] = 0;
     const others = affine(st.inputs[0], u, uLo, Vhat, acc);
     u[st.row] = (st.law.inverse(st.params, amount) - others) / f.weights[j];
