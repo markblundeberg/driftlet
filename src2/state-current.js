@@ -16,20 +16,31 @@
 // and its charge Q, λ = λ_box + λ_Q.
 // A terminal whose voltage is an unknown (a held current, a source behind R) reads its source's rate,
 // as readout.js does: the drive's I, or (V_app − V)/R.
+// K is the reading's equation (step-equation.js useReading): where the step's matrix at h = 0 is
+// singular, each row the trajectory solves as a rate is read as one, H_x·ẋ = −H_t (a conductor's node
+// that stores nothing, a terminal's row with a conductor's folded in, a closed charge cluster's
+// continuity), so λ's sum over the rates leaves those rows out, and their drive part is their sources'
+// (Σ w·∂F_r/∂V̂, a held current's or a source's behind R as well as a held voltage's). A terminal that
+// stores nothing (c = 0: a metal's contact, a port on a conductor) has λ = 0 whatever K is.
 //
-// stateCurrent(model, eqn) → { refresh(x) → {ok, usable, why}, read(x, into, vdot?, parts?) (A/m², each
-//   terminal; parts {conduction, displacement} filled if given), gradient(x, t, into) (∂I_t/∂x,
-//   A/m² per unit of each unknown, the drive's rate apart), held, lambda, rounding(x, t) }
-// refresh binds and factors K at x (eqn.use(x, null, 0, 0): it leaves eqn there) and solves for λ:
-// one factorization; usable where λ was found, or where Kirchhoff gives the current (below). The
-// factor stays live as state.op until the plan is bound again. Every vector is taken from the layout's stencils (J, Jr, Mr, Mq and the drive
-// families, assemble.js), never by differences over the state.
+// stateCurrent(model, eqn) → { refresh(x) → {ok, usable, why, factored}, read(x, into, vdot?, parts?)
+//   (A/m², each terminal; parts {conduction, displacement} filled if given), gradient(x, t, into)
+//   (∂I_t/∂x, A/m² per unit of each unknown, the drive's rate apart), held, lambda, rounding(x, t) }
+// refresh binds and factors K at x (eqn.useReading(x): it leaves eqn there), with the probe, which
+// refuses a singular one, and solves for λ: one factorization, none where no held terminal stores
+// anything (factored false); usable where λ was found, or where Kirchhoff gives the current (below).
+// The factor stays live as state.op until the plan is bound again. Every vector is taken from the
+// layout's stencils (J, Jr, Mr, Mq and the drive families, assemble.js), never by differences over
+// the state.
 import { driveDerivative } from './assemble.js';
 import { FARADAY } from './constants.js';
 
 export function stateCurrent(model, eqn) {
   const L = model.layout, n = L.n, nt = model.terminals.length, S = L.stencils;
   const rate = Uint8Array.from(L.rowKind, (k) => Number(k === 'balance' || k === 'terminal' || k === 'state'));
+  // (the rows λ's rates are summed over: the rate rows less those the reading's equation reads as rates,
+  // which the trajectory solves exactly; and the rows whose drive part is a sum of their sources')
+  let rateNow = rate, rateRows = [];
   const held = model.terminals.map((_, t) => L.terminalSlot[t] < 0);
   // a terminal whose voltage is an unknown: its source's channel (readout.js)
   const sourced = model.terminals.map((_, t) => {
@@ -45,8 +56,12 @@ export function stateCurrent(model, eqn) {
   const cBox = Array.from({ length: nt }, () => new Float64Array(n)), cQ = Array.from({ length: nt }, () => new Float64Array(n));
   const lambdaBox = Array.from({ length: nt }, () => new Float64Array(n)), lambdaQ = Array.from({ length: nt }, () => new Float64Array(n));
   const lambda = Array.from({ length: nt }, () => new Float64Array(n));
-  const state = { ok: false, usable: false, why: null };
-  const solveOptions = { rtol: 1e-13, atol: 0, xtol: Infinity };
+  const state = { ok: false, usable: false, why: null, factored: false };
+  // (with its forward error checked, xtol: a componentwise backward error passed the factor's first answer
+  // where λ was 1.7e-9 off along the face's charge, its rates 80 A/m² a species there: the 3-terminal
+  // wire at ε 78, 1e-9 s after a step, read its terminals 2.3e-7 A/m² apart, 2.7e-6 of its current,
+  // where Kirchhoff holds them to 7e-14 once one correction is made)
+  const solveOptions = { rtol: 1e-13, atol: 0, xtol: 1e-12 };
 
   // add Σ_j scatter(j)·coef(j)·form(j) into a gradient over the scatter rows picked by pick(slot) → weight
   function stencilGradient(list, coef, pick, into) {
@@ -63,24 +78,39 @@ export function stateCurrent(model, eqn) {
     return into;
   }
 
+  // (a terminal that stores nothing, its supplies' storage and its charge zero, a metal contact's, a
+  // port's on a conductor, has the weight λ = 0 whatever K is: its current is its supplies' rates alone,
+  // and no factorization is needed where every held terminal is such)
+  const nonzero = (v) => { for (let k = 0; k < v.length; k++) if (v[k] !== 0) return true; return false; };
+  const weighs = new Uint8Array(nt);
   function refresh(x) {
-    state.ok = false; state.why = null;
+    state.ok = false; state.why = null; state.factored = false; state.op = null;
     try {
       const ws = x.ws;
+      let weighed = false;
       for (let t = 0; t < nt; t++) {
         if (!held[t]) continue;
         cBox[t].fill(0); cQ[t].fill(0);
         stencilGradient(S.Mr, ws.coefMr, (h) => (terminalOf[h] === t ? gaugeOf[h] : 0), cBox[t]);
         stencilGradient(S.Mq, ws.coefMq, (s) => (s === t ? 1 : 0), cQ[t]);
+        weighs[t] = Number(nonzero(cBox[t]) || nonzero(cQ[t]));
+        if (weighs[t]) weighed = true;
+        lambdaBox[t].fill(0); lambdaQ[t].fill(0); lambda[t].fill(0);
       }
-      eqn.use(x, null, 0, 0);
+      if (!weighed) { rateNow = rate; rateRows = []; state.ok = true; state.usable = true; return state; }
+      const part = eqn.useReading(x);
+      rateNow = rate.map((v, r) => (part.asRate[r] ? 0 : v)); rateRows = part.rows;
+      if (part.singular.length) { const g = part.singular[0]; state.why = `the step's matrix at h = 0 (for the Ramo weight) is singular: the closed charge cluster from ${L.keys[g[0]]} to ${L.keys[g[g.length - 1]]} (a field between conductors' faces) floats, its continuity coupling the device's two ends`; state.usable = mirror !== null; return state; }
       const op = eqn.bind(x);
-      state.op = null;
-      op.factor({ probe: false });
+      // (with the probe, which refuses a singular operator: the Fe cell's h = 0 matrix at a held
+      // voltage, its electrolyte floating between its metals, had factored on a pivot at rounding)
+      op.factor({ probe: true });
+      state.factored = true;
       state.op = op;
       for (let t = 0; t < nt; t++) {
         if (!held[t]) continue;
         for (const [c, into] of [[cBox[t], lambdaBox[t]], [cQ[t], lambdaQ[t]]]) {
+          if (!nonzero(c)) continue;
           const report = op.solveT(c, into, solveOptions);
           if (!report.ok) { state.why = `the left solve for ${model.terminals[t].name}'s Ramo weight: ${report.reason}`; return state; }
           if (!into.every(Number.isFinite)) { state.why = `the left solve for ${model.terminals[t].name}'s Ramo weight is not finite`; return state; }
@@ -94,36 +124,46 @@ export function stateCurrent(model, eqn) {
     state.usable = state.ok || mirror !== null;
     return state;
   }
-  // Where K is singular and the device has two terminals, one of them sourced, the other's current is
-  // minus the source's: the device's total charge is zero at every instant (Gauss), so its terminal
-  // currents sum to zero (the Fe cell at a held current, whose metal's balance row is folded into its
-  // terminal's: at h = 0 both rows fix the face charge, and V enters only through the metal's
-  // conduction, a rate). It needs that terminal's row read as its rate at h = 0, as a closed
-  // cluster's continuity row is (step-equation.js); with two terminals Kirchhoff gives it exactly.
+  // Where the device has two terminals, one of them sourced, the other's current is minus the source's:
+  // the device's total charge is zero at every instant (Gauss), so its terminal currents sum to zero.
+  // Where that terminal stores nothing (its weight zero, its current its supplies' rates: the Fe cell
+  // at a held current, its other a metal's contact) the reading takes Kirchhoff's, with no state in it,
+  // exactly (its error and resolution none, where its supplies' rates agree with it to 2e-16 of 10 A/m²
+  // but the resolution's first-order bound said 7e-3 A/m² at rtol 1e-6, 1e-9 s in); and where λ can't be
+  // found at all.
   const mirror = nt === 2 && held.filter(Boolean).length === 1 && sourced.some(Boolean) ? { held: held[0] ? 0 : 1, source: held[0] ? 1 : 0 } : null;
-  const mirrored = (t) => !state.ok && mirror && mirror.held === t;
+  const mirrored = (t) => mirror && mirror.held === t && (!state.ok || !weighs[t]);
 
-  // each moving held terminal s's ∂/∂V̂_s of S, F, SR and Q at ws, taken once a reading (driveRate asks
-  // for them per terminal and part: they are functions of ws and s alone)
+  // each moving terminal s's ∂/∂V̂_s of S, F, SR and Q at ws, taken once a reading (driveRate asks for
+  // them per terminal and part: they are functions of ws and s alone); H, F with each row the reading's
+  // equation reads as a rate H summed over its sources (its drive part, Σ w·∂F_r/∂V̂). A terminal whose
+  // V is an unknown (a held current's, a source's behind R) moves only those rows: its drive is in the
+  // others' rates, not in any storage.
   const dOf = Array.from({ length: nt }, () => null);
   function driveDerivatives(ws, vdot) {
     for (let s = 0; s < nt; s++) {
-      if (!vdot[s] || !held[s]) continue;
-      const d = (dOf[s] ??= { S: new Float64Array(n), F: new Float64Array(n), SR: new Float64Array(L.readbacks.length), Q: new Float64Array(nt) });
-      driveDerivative(model, ws, 'S', s, d.S); driveDerivative(model, ws, 'F', s, d.F);
+      if (!vdot[s] || (!held[s] && !rateRows.length)) continue;
+      const d = (dOf[s] ??= { S: new Float64Array(n), F: new Float64Array(n), H: new Float64Array(n), SR: new Float64Array(L.readbacks.length), Q: new Float64Array(nt) });
+      driveDerivative(model, ws, 'F', s, d.F);
+      d.H.set(d.F);
+      for (const { row, sources } of rateRows) { let v = 0; for (const [r, w] of sources) v += w * d.F[r]; d.H[row] = v; }
+      if (!held[s]) continue;
+      driveDerivative(model, ws, 'S', s, d.S);
       driveDerivative(model, ws, 'SR', s, d.SR); driveDerivative(model, ws, 'Q', s, d.Q);
     }
   }
-  // −λ·[S_V·V̇; G_V·V̇] + T_V·V̇ for terminal t, the drive's rate in V̂ per second (vdot, per terminal;
-  // driveDerivatives taken at ws first)
+  // −λ·[S_V·V̇; G_V·V̇; H_V·V̇] + T_V·V̇ for terminal t, the drive's rate in V̂ per second (vdot, per
+  // terminal; driveDerivatives taken at ws first)
   function driveRate(ws, t, vdot, lam, box) {
     let v = 0;
     for (let s = 0; s < nt; s++) {
-      if (!vdot[s] || !held[s]) continue;
-      const { S: dS, F: dF, SR: dSR, Q: dQ } = dOf[s];
+      if (!vdot[s] || (!held[s] && !rateRows.length)) continue;
+      const { S: dS, H: dH, SR: dSR, Q: dQ } = dOf[s];
       let w = 0;
-      for (let r = 0; r < n; r++) w -= lam[r] * (rate[r] ? dS[r] : dF[r]);
-      if (box) { for (const [h, g] of supplies[t]) w += g * dSR[h]; } else w += dQ[t];
+      if (held[s]) {
+        for (let r = 0; r < n; r++) w -= lam[r] * (rateNow[r] ? dS[r] : dH[r]);
+        if (box) { for (const [h, g] of supplies[t]) w += g * dSR[h]; } else w += dQ[t];
+      } else for (const { row } of rateRows) w -= lam[row] * dH[row];
       v += w * vdot[s];
     }
     return v;
@@ -144,7 +184,7 @@ export function stateCurrent(model, eqn) {
       let box = 0, q = 0;
       for (const [h, g] of supplies[t]) box += g * ws.R[h];
       const lb = lambdaBox[t], lq = lambdaQ[t], F = ws.F;
-      for (let r = 0; r < n; r++) if (rate[r]) { box -= lb[r] * F[r]; q -= lq[r] * F[r]; }
+      for (let r = 0; r < n; r++) if (rateNow[r]) { box -= lb[r] * F[r]; q -= lq[r] * F[r]; }
       if (vdot) { box += driveRate(ws, t, vdot, lb, true); q += driveRate(ws, t, vdot, lq, false); }
       into[t] = FARADAY * (box + q);
       if (parts) { parts.conduction[t] = FARADAY * box; parts.displacement[t] = FARADAY * q; }
@@ -170,7 +210,7 @@ export function stateCurrent(model, eqn) {
     }
     stencilGradient(S.Jr, ws.coefJr, (h) => (terminalOf[h] === t ? gaugeOf[h] : 0), into);
     const lam = lambda[t];
-    stencilGradient(S.J, ws.coefJ, (r) => (rate[r] ? -lam[r] : 0), into);
+    stencilGradient(S.J, ws.coefJ, (r) => (rateNow[r] ? -lam[r] : 0), into);
     for (let k = 0; k < n; k++) into[k] *= FARADAY;
     return into;
   }
@@ -181,7 +221,7 @@ export function stateCurrent(model, eqn) {
     const ws = x.ws, lam = lambda[t];
     let v = 0;
     for (const [h, g] of supplies[t]) v += Math.abs(g) * ws.scaleR[h];
-    for (let r = 0; r < n; r++) if (rate[r]) v += Math.abs(lam[r]) * ws.scale[r];
+    for (let r = 0; r < n; r++) if (rateNow[r]) v += Math.abs(lam[r]) * ws.scale[r];
     return 8 * Number.EPSILON * FARADAY * v;
   }
 

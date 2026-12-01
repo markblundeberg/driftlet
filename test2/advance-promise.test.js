@@ -127,14 +127,24 @@ test('record landings under a ramp leave the e-fold cap\'s count alone: the capp
 });
 
 // F5b. A conductor with three terminals (port-rest-fixtures wire(): a port on the metal, an empty
-// contact counting as a terminal) has no Ramo weight (the step's matrix at h = 0 is singular: its
-// metal's potential is fixed by rates alone) and no two-terminal Kirchhoff: no reading, every
-// currentError NaN, no currentPromise, said only in diagnostics.currentReading. It needs the
-// conductor's row read as its rate at h = 0 (ROADMAP); until then the call says so by name.
-test('a conductor with three terminals: its currents unestimated, said by name in a warning', () => {
-  const m = compile(wire()), s = ran(solve(m, null, {}), 'at rest');
-  const a = ran(advance(m, { ...s.state, time: 0 }, { V: { wire: 0.01 } }, { t1: 1e-5 }), 'a 10 mV step');
-  const w = a.warnings.find((x) => x.code === 'advance.current-unestimated');
-  assert.ok(w && w.terminals.includes('wire') && /singular/.test(w.message), JSON.stringify(a.warnings));
-  assert.ok(a.diagnostics.currentPromise?.unestimated?.includes('wire'), 'named in currentPromise');
+// contact counting as a terminal). The step's matrix at h = 0 is singular there (the metal's far node
+// stores nothing: its potential is fixed by rates alone), and with no two-terminal Kirchhoff the call
+// read nothing and warned (advance.current-unestimated). Now that node's row is read as its rate at
+// h = 0 (step-equation.js's reading form): each current is read from the state, its estimate kept,
+// the three sum to zero, and they integrate to the charge passed (measured 2.8e-14 A/m² of 0.094 over
+// 0.1 µs at 10 µs, and a sum of 2.8e-17).
+test('a conductor with three terminals: each current read from the state, Kirchhoff, the charge passed', () => {
+  const m = compile(wire()), s = ran(solve(m, null, {}), 'at rest'), drive = { V: { wire: 0.01 } };
+  const a = ran(advance(m, { ...s.state, time: 0 }, drive, { t1: 1e-5 }), 'a 10 mV step');
+  assert.ok(!a.warnings.some((x) => x.code === 'advance.current-unestimated'), JSON.stringify(a.warnings));
+  assert.ok(!a.diagnostics.currentReading && !a.diagnostics.currentPromise.unestimated, `${a.diagnostics.currentReading}`);
+  const T = a.state.terminals, all = Object.values(T);
+  for (const [k, t] of Object.entries(T)) assert.ok(Number.isFinite(t.currentError) && Number.isFinite(t.currentResolution), `${k}: ${t.currentError}, ${t.currentResolution}`);
+  const sum = all.reduce((p, t) => p + t.current, 0);
+  assert.ok(Math.abs(sum) <= all.reduce((p, t) => p + t.currentResolution, 0) + 1e-12 * Math.abs(T.wire.current), `the currents sum to ${sum}`);
+  const D = 1e-7, p = ran(advance(m, { ...a.state, carried: undefined }, drive, { t1: 1e-5 + D, maxStep: D / 64, record: { at: [1e-5 + D / 2, 1e-5 + D] } }), 'the span');
+  for (const k of ['left', 'wire']) {
+    const c = p.trace.terminals[k].current, S = (T[k].current + 4 * c[0] + c[1]) / 6, P = p.trace.terminals[k].passed[1] / D;
+    assert.ok(Math.abs(S - P) <= 1e-10 * Math.abs(S), `${k}: the readings integrate to ${S}, the charge passed ${P}`);
+  }
 });
