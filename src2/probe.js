@@ -291,7 +291,7 @@ export function electricalGauge(model, { samples = 16, seed = 2, span = 20 } = {
 }
 
 // The definition with species i's reference moved by λ_i (in RT): its μ° in every material, every graded region and on every face's adsorbates, its
-// held level at every contact and in every port's outside phase (its terminal's, each link's), and a conductor's face's zeroCharge, in its carrier's frame (a
+// held level at every contact (an equilibrium link's, or a rate link's outside phase) and in every port's outside phase (its terminal's, each link's), and a conductor's face's zeroCharge, in its carrier's frame (a
 // conductor itself has no μ°).
 export function shiftReferences(def, lambda) {
   const RT = 8.31446261815324 * (def.T ?? 298.15), VT = RT / 96485.33212331001;
@@ -357,7 +357,8 @@ export function shiftReferences(def, lambda) {
     const c = d.contacts[side] = { ...d.contacts[side], species: { ...d.contacts[side].species } };
     for (const [name, raw] of Object.entries(c.species)) {
       const i = index.get(name), z = d.species[i].z, link = typeof raw === 'string' ? { type: raw } : { ...raw };
-      if (link.type !== 'equilibrium') continue;
+      // (a rate link's outside level as an equilibrium link's: the outside phase's level of i)
+      if (link.type === 'blocked') continue;
       if (z === 0) link.mu += lambda[i] * RT;
       else link.offset = (link.offset ?? (c.terminal === name ? 0 : NaN)) + (lambda[i] * VT) / z;
       c.species[name] = link;

@@ -353,7 +353,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `interfaces[f].{ made, oneWay, diffuse }` | the same, by the face's name; a diffuse layer's `plane` is the layer's concentration undrawn, and 1.x's `draw` is `electrodes[k].draw` (each reaction's θ, its plane's deficit) | — |
 | `interfaces[f].{ V, dipole }` | the same where each means something: `V` at a membrane (gates, or one material on both sides), between its outer planes; `dipole` where the face is aligned by one. Elsewhere reading one throws why (a Galvani difference; a metal's `zeroCharge`) | — |
 | `interfaces[f].sheetCharge` | — | **2.x** |
-| `interfaces[f].links` | — | **2.0.0, not yet**, with contact and face links |
+| `interfaces[f].links`, `contacts[side].links` | `interfaces['A\|B'].links`, `terminals[side].links`: each species passed, by its link's type | — |
 | `ports[k]`, an array | `ports[name]` | — |
 | `bulkReactions[k]` | the same | — |
 | `warnings`, strings | `[{ code, message, where }]`, on every verb | — |
@@ -377,7 +377,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | a face's `sheetCharge` | — | **2.x** |
 | a face's `surface` (a tethered couple, Langmuir adsorbates, `bare`) | the same; on a port's window it is built | **2.0.0, not yet** |
 | face gates (rates read in φ_R − φ_L) | `gates` with `gating: { inside, voltage }` | `DefinitionError: interfaces["out\|in"].gating: gates read the membrane's voltage, inside less outside: give gating: { inside: 'in' or 'out', voltage: 'bath-to-bath' (the rates' fit, Hodgkin and Huxley's) or 'membrane' }` |
-| `conductance`, `exchange` links at a pinned face | the same | **2.0.0, not yet** |
+| `conductance`, `permeability` links at a pinned face | the same, ungated (a pinned face's drop is its dipole, fixed: gates are a membrane's, a capacitive face's) | `DefinitionError: interfaces["n\|p"].species.e-.gates: a pinned face's drop is its dipole, fixed, so a gate there never moves…` |
 | a face reaction at a non-conductor face, `(left)`/`(right)` labels (ion transfer, a pump) | the same; a label may also be the side's region's name, `'Li+(cathode)'` | — (a species on both sides needs its link given, as in 1.x) |
 | a face reaction by sides, `{ left: { 'Li+': -1 }, right: { 'Li+': 1 }, k0 }` | an equation (or `nu`) with labels, `'Li+(left) = Li+(right)'` | `DefinitionError: interfaces["n\|p"].reactions[0].left: 1.x's { left, right } spelling is an equation (or nu) in 2.0, …` |
 | interface SRH, `srh: { vn, vp, n1 }` at a face; exciton splitting | the same, at a pinned face (its $`p_1 = n p\,e^{-a}/n_1`$ as 1.x's, the face's dipole in it) | — (at a capacitive face, whose drop would move p₁: **2.x**) |
@@ -389,7 +389,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | a bulk reaction's `kf` as a profile | — | **2.x** |
 | a contact's `bath: { c }` with no reference | `bath: { c, reference }`; `reference: 'phi'` where it is exact | `DefinitionError: contacts.left.bath.reference: give the bath's reference…` |
 | a contact's `bath` of another material than its end's (a Donnan step there) | the same | **2.0.0, not yet** |
-| contact links `conductance`, `exchange`, `velocity` (surface recombination, thermionic emission) | the same | **2.0.0, not yet** |
+| contact links `conductance`, `exchange`, `velocity` (surface recombination, thermionic emission) | the same; at a metal's contact a conductance is the drive's series resistance, `R = 1/G` | `DefinitionError: contacts.right.species.e-: 'Cu' is a conductor, whose carrier passes its contact in equilibrium: a contact resistance is a series resistance behind the terminal's V, R = 1/G (Ω·m²), the drive's R` |
 | a terminal's `V: { t, values }` (or `pulse(…)`) | a control of `advance` | change 4 |
 | `ports: [{ name, … }]` | `ports: { name: { … } }` | `DefinitionError: ports: in 2.0 ports are an object keyed by name, like contacts…` |
 | a port's `from`, `to` (m from its region's left end) | `window: [x0, x1]`, in device x | `DefinitionError: ports.p.from: a port's window is window: [x0, x1] in device x in 2.0 (1.x's from/to were metres from its region's left end)` |
