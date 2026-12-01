@@ -29,6 +29,10 @@ const si = semiconductor('Si'), hold = { terminal: 'e-', species: { 'e-': 'equil
 const lit = { T: 300, species: si.species, materials: si.materials,
   regions: [{ name: 'absorber', material: 'Si', length: 1e-6, fixedCharge: -1e-3 * 96485 }], light: [{ name: 'sun', material: 'Si', rate: 1e3 }],
   contacts: { left: hold, right: { ...hold, R: 1e-4 } }, grid: { hmin: 2e-8, hmax: 1e-7 } };
+// the same silicon in two slabs, a conductance across their face and its contacts' links at a rate
+const linked = { ...lit, light: undefined, regions: [{ name: 'a', material: 'Si', length: 5e-7, fixedCharge: -1e-3 * 96485 }, { name: 'b', material: 'Si', length: 5e-7, fixedCharge: -1e-3 * 96485 }],
+  interfaces: { 'a|b': { species: { 'e-': { type: 'conductance', G: 1e5 } } } },
+  contacts: { left: hold, right: { ...hold, species: { 'e-': { type: 'velocity', v: 1e3 }, 'h+': { type: 'conductance', G: 1e2, offset: 0 } } } } };
 // a gas tube under Maxwell–Stefan, beside a stirred water column
 const tube = { T: 298.15, species: [{ name: 'A', z: 0, cRef: 1 }, { name: 'B', z: 0, cRef: 1 }],
   materials: { gas: { epsr: 0, species: { A: { mu0: 0 }, B: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { A: 0, B: 1 / 40 } }, D: { 'A|B': 1e-5 } } } },
@@ -41,7 +45,7 @@ const devices = () => [
   ...Object.entries(fx.all()), ['fe', feSpec()], ['axon', axon()], ['pore', pore()], ['pore, reacting', pore({ extra: [['Fe3+', 3, 10], ['Fe2+', 2, 10]], terminal: 'e-', reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-6, alpha: 0.4 }] })],
   ['bath', bathCell(0.1, { ads: { species: 'Cl-', mu0: -2000, sites: 1e-5, g: 0, k: 1e-3 } })], ['salt', saltCell()], ['thyristor', thyristor()],
   ['host', hostSlab({ V: 0 })], ['cable', cable()], ['laviron', laviron({ k0: 1 })],
-  ['sealed', sealed], ['lit', lit], ['degenerate', { ...lit, light: undefined, materials: { Si: { ...si.materials.Si, statistics: [{ type: 'fermi-dirac', species: ['e-'] }] } } }], ['tube', tube], ['stirred', stirred],
+  ['sealed', sealed], ['lit', lit], ['degenerate', { ...lit, light: undefined, materials: { Si: { ...si.materials.Si, statistics: [{ type: 'fermi-dirac', species: ['e-'] }] } } }], ['tube', tube], ['stirred', stirred], ['linked', linked],
 ].flatMap(([name, def]) => [[name, def, {}], [`${name}, ties as multipliers`, def, { ties: 'multipliers' }]]);
 
 test('every key a record makes is named: unknowns, stores, records, channels and their joins', () => {

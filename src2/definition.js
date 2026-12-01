@@ -14,15 +14,16 @@
 // c0 (mol/m³) and grid options; faces between regions (interfaces: an array by position, or an
 // object keyed 'A|B' by the two regions' names, read left to right; each face's normalised name
 // is that key) with the default links ('equilibrium' or
-// 'blocked' per species, φ 'pinned' with a dipole or step), or capacitive between two regions of
+// 'blocked' per species, or a conductance { G } or an ungated permeability { P }, as a membrane's;
+// φ 'pinned' with a dipole or step), or capacitive between two regions of
 // ε > 0, or with a diffuse layer ({ diffuse: { epsr } }) on each strictly neutral side (a membrane:
 // { phi: { type: 'capacitive', C } }, its links 'equilibrium', 'blocked',
 // conductances { G } or GHK permeabilities { P }, each optionally gated by the face's gates,
 // 1.x's NeuroML rates reading the gap's drop); a pinned or capacitive face's reactions (ion
 // transfer, a pump, exciton splitting: Butler–Volmer, or interface SRH at a pinned face), each
 // participant on its side, labelled 'Li+(left)' where it's on both (nonConductorReactions);
-// contacts, each species 'equilibrium'
-// or 'blocked', φ 'bulk', 'neutral', 'pinned' or capacitive (with zeroCharge), each driven at a
+// contacts, each species 'equilibrium', 'blocked'
+// or passed at a rate (conductance, exchange, velocity: rateLink), φ 'bulk', 'neutral', 'pinned' or capacitive (with zeroCharge), each driven at a
 // constant voltage V, by a constant current I (A/m², into the device) or by a source V behind a
 // series resistance R (Ω·m²), at most one by a current; bulk reactions among the species:
 // reversible mass action of any stoichiometry (kf per material; radiative recombination is
@@ -1073,7 +1074,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
         // holds the species is refused: the contact's level and the port's would meet one cell
         // apart, the whole drop on that cell, so the current between them would be the mesh's (∝ 1/h,
         // with no limit as h → 0: the review's well, I·h constant over h 4 … 0.5 µm)
-        const end = inside.find((g) => (g === 0 && contacts.left.links[i].type !== 'blocked') || (g === grid.nNodes - 1 && contacts.right.links[i].type !== 'blocked'));
+        const end = inside.find((g) => (g === 0 && contacts.left.links[i].type === 'equilibrium') || (g === grid.nNodes - 1 && contacts.right.links[i].type === 'equilibrium'));
         if (end !== undefined) {
           const side = end === 0 ? 'left' : 'right';
           need(false, `${lpath}: the window [${from}, ${to}] reaches the ${side} contact, which holds '${sname}' at its own level: the two levels would meet one cell apart, so the current between them would be the grid's, growing as 1/h; end the window short of the contact (${side === 'left' ? 'from > 0' : `to < ${reg.length}`}, the distance its drop then sits across), or block '${sname}' at the contact`);
@@ -1163,7 +1164,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     const root = (g) => { while (up[g] !== g) g = up[g]; return g; };
     faces.forEach((fc, f) => { if (fc.links?.[i] === 'equilibrium') up[root(grid.regionStart[f + 1])] = root(grid.regionEnd[f]); });
     const holder = new Map();
-    for (const [side, g] of [['left', 0], ['right', grid.nNodes - 1]]) if (contacts[side].links[i].type !== 'blocked') holder.set(root(g), { what: `the ${side} contact`, g });
+    for (const [side, g] of [['left', 0], ['right', grid.nNodes - 1]]) if (contacts[side].links[i].type === 'equilibrium') holder.set(root(g), { what: `the ${side} contact`, g });
     ports.forEach((p, k) => {
       const l = p.links[i];
       if (!l?.held) return;
@@ -1201,6 +1202,42 @@ function dataTemperature(mat, name, path, T, defaulted) {
   need(false, `${path}: its data are for ${mat.T} K and the device is at ${T} K${defaulted ? ' (the default, as the definition gives no T)' : ''}: ` +
     (call ? `make the material at ${T} K (${call} applies its temperature laws to n_i, the gap and the mobilities)` : `give the material its data for ${T} K and T: ${T}`) +
     `, or give the device T: ${mat.T}`);
+}
+
+// A contact's species links (1.x's, src/device.js normalizeContact): 'equilibrium' holds the
+// species' level at the end node at the outside phase's; the rate links pass it from that level at
+// a rate, the end node's level an unknown (features.js contact): { type: 'conductance', G, offset }
+// (S/m², charged: the current G·(V_out − V_i)), { type: 'exchange', k, mu } (mol/(m²·s), neutral:
+// k·(μ_out − μ)/RT) and { type: 'velocity', v, offset | mu } (m/s, either: v·(c_eq − c), c_eq the
+// edge's concentration in equilibrium with the outside level, v·c·(e^{(μ̄_out − μ̄)/RT} − 1) under
+// any statistics: a surface recombination velocity, thermionic emission). The outside level as an
+// equilibrium link's: a charged species' an offset from the terminal's V (0 by default for the
+// terminal species alone), a neutral one's its μ.
+const CONTACT_LINKS = ['equilibrium', 'blocked', 'conductance', 'exchange', 'velocity'];
+const CONTACT_LINK_FIELDS = { equilibrium: ['type', 'offset', 'mu'], blocked: ['type'], conductance: ['type', 'G', 'offset'], exchange: ['type', 'k', 'mu'], velocity: ['type', 'v', 'offset', 'mu'] };
+function rateLink(link, lpath, sname, z, isTerminal, mat, i) {
+  // (a conductor's carrier has no density to pass at a rate, its excess zero in the bulk: v·c·(…)
+  // passed nothing at any v in 1.x until it was refused; and a conductance at its contact is a
+  // series resistance R = 1/G behind the terminal's V, exactly, a metal carrying one carrier)
+  need(mat.conductor?.species !== i, `${lpath}: '${mat.name}' is a conductor, whose carrier passes its contact in equilibrium: a contact resistance is a series resistance behind the terminal's V, R = 1/G (Ω·m²), the drive's R`);
+  need(!mat.conductor, `${lpath}: a rate link for '${sname}' at an insertion host's end is planned; hold it in equilibrium or block it`);
+  need(!mat.ms, `${lpath}: a rate link at a contact of '${mat.name}', under Maxwell–Stefan, is planned (its contact holds every species in equilibrium, or blocks it)`);
+  if (link.type === 'conductance') need(z !== 0, `${lpath}: a conductance carries charge; '${sname}' is neutral (give it { type: 'exchange', k, mu } or a velocity)`);
+  if (link.type === 'exchange') need(z === 0, `${lpath}: an exchange is a neutral species'; '${sname}' is charged (give it { type: 'conductance', G } or a velocity)`);
+  const out = { type: link.type };
+  if (link.type === 'conductance') out.G = positive(link.G, `${lpath}.G (S/m²)`);
+  if (link.type === 'exchange') out.k = positive(link.k, `${lpath}.k (mol/(m²·s))`);
+  if (link.type === 'velocity') out.v = positive(link.v, `${lpath}.v (m/s)`);
+  if (z === 0) {
+    need(link.offset === undefined, `${lpath}.offset: a neutral species' outside level is its mu (J/mol), not an offset`);
+    out.mu = finite(link.mu, `${lpath}.mu (the outside μ, J/mol)`);
+  } else {
+    need(link.mu === undefined, `${lpath}: a charged species' outside level is an offset from the terminal voltage, not a mu`);
+    const offset = link.offset ?? (isTerminal ? 0 : undefined);
+    need(offset !== undefined, `${lpath}.offset: give V_i − V_terminal (V) of the outside phase; only the terminal species defaults to 0`);
+    out.offset = finite(offset, `${lpath}.offset`);
+  }
+  return out;
 }
 
 /**
@@ -1487,11 +1524,27 @@ export function normalize(def) {
       for (const [sname, raw] of Object.entries(idef.species)) {
         const lpath = `${path}.species.${sname}`;
         need(speciesIndex.has(sname), `${lpath}: unknown species '${sname}'`);
-        const type = typeof raw === 'string' ? raw : isObject(raw) && Object.keys(raw).length === 1 ? raw.type : undefined;
-        need(type === 'equilibrium' || type === 'blocked', `${lpath}: only 'equilibrium' and 'blocked' are in the 2.0 slice`);
+        const type = typeof raw === 'string' ? raw : isObject(raw) ? raw.type : undefined;
+        need(['equilibrium', 'blocked', 'conductance', 'permeability'].includes(type), `${lpath}: a link is 'equilibrium', 'blocked', { type: 'conductance', G } or { type: 'permeability', P }`);
         const i = speciesIndex.get(sname);
-        if (type === 'equilibrium') need(matL.present[i] && matR.present[i], `${lpath}: '${sname}' must be present on both sides`);
-        links[i] = type;
+        if (type === 'blocked' || type === 'equilibrium') {
+          need(typeof raw === 'string' || Object.keys(raw).length === 1, `${lpath}: ${type === 'blocked' ? 'a blocked' : 'an equilibrium'} link takes no parameters`);
+          if (type === 'equilibrium') need(matL.present[i] && matR.present[i], `${lpath}: '${sname}' must be present on both sides`);
+          links[i] = type;
+          continue;
+        }
+        // a rate across the face, as a membrane's (membraneFace): a conductance's current
+        // G·(V_i,L − V_i,R), or GHK's flux through the face's step, Scharfetter–Gummel with D/h → P
+        need(matL.present[i] && matR.present[i], `${lpath}: '${sname}' must be present on both sides`);
+        need(species[i].z !== 0 || type === 'permeability', `${lpath}: a conductance carries charge; '${sname}' is neutral (give it a permeability)`);
+        need(raw.gates === undefined, `${lpath}.gates: a pinned face's drop is its dipole, fixed, so a gate there never moves; gates are a membrane's (a capacitive face's, capacitance: { C, zeroCharge })`);
+        fields(raw, lpath, type === 'conductance' ? ['type', 'G'] : ['type', 'P']);
+        need(!matL.ms && !matR.ms, `${lpath}: a ${type} beside a Maxwell–Stefan mixture is planned`);
+        if (type === 'permeability') {
+          need(matL.cRef[i] === matR.cRef[i], `${lpath}: a permeability between two cRef of '${sname}' is planned; the slice's two sides share one`);
+          need(!((matL.modelOf?.[i] ?? -1) >= 0 || (matR.modelOf?.[i] ?? -1) >= 0), `${lpath}: a permeability at a pinned face under a statistics model is planned (as 1.x, ideal on both sides; a membrane's takes one)`);
+        }
+        links[i] = type === 'conductance' ? { type, G: positive(raw.G, `${lpath}.G (S/m²)`), gates: [] } : { type, P: positive(raw.P, `${lpath}.P (m/s)`), gates: [] };
       }
     }
     mixtureLinks(path, [matL, matR], links, species);
@@ -1536,10 +1589,14 @@ export function normalize(def) {
         const i = speciesIndex.get(sname);
         const link = typeof raw === 'string' ? { type: raw } : raw;
         need(isObject(link), `${lpath} must be a link type string or an object with a type`);
-        need(link.type === 'equilibrium' || link.type === 'blocked', `${lpath}.type: only 'equilibrium' and 'blocked' are in the 2.0 slice`);
-        fields(link, lpath, link.type === 'equilibrium' ? ['type', 'offset', 'mu'] : ['type']);
+        need(CONTACT_LINKS.includes(link.type), `${lpath}.type: a contact's link is 'equilibrium', 'blocked', { type: 'conductance', G, offset }, { type: 'exchange', k, mu } or { type: 'velocity', v, offset | mu }`);
+        fields(link, lpath, CONTACT_LINK_FIELDS[link.type]);
         if (link.type === 'blocked') continue;
         need(mat.present[i], `${lpath}: '${sname}' is absent from the end material '${mat.name}', so it can only be blocked`);
+        if (link.type !== 'equilibrium') {
+          links[i] = rateLink(link, lpath, sname, species[i].z, terminal === i, mat, i);
+          continue;
+        }
         if (species[i].z === 0) {
           need(link.offset === undefined, `${lpath}.offset: a neutral species is held at its μ, not by an offset`);
           links[i] = { type: 'equilibrium', mu: finite(link.mu, `${lpath}.mu (a neutral species is held at its μ̄, J/mol)`) };
@@ -1617,7 +1674,7 @@ export function normalize(def) {
   for (const side of ['left', 'right']) {
     if (grid.area[side === 'left' ? 0 : grid.nNodes - 1] > 0) continue;
     const c = contacts[side], held = c.links.findIndex((l) => l.type !== 'blocked');
-    const what = held >= 0 ? `holds '${species[held].name}'s level` : !['neutral', 'none'].includes(c.phi.type) ? `holds φ there ('${c.phi.type}')` : c.drive !== 'V' ? 'is driven by a current or a resistance' : '';
+    const what = held >= 0 ? (c.links[held].type === 'equilibrium' ? `holds '${species[held].name}'s level` : `passes '${species[held].name}' by a ${c.links[held].type} link`) : !['neutral', 'none'].includes(c.phi.type) ? `holds φ there ('${c.phi.type}')` : c.drive !== 'V' ? 'is driven by a current or a resistance' : '';
     need(!what, `contacts.${side}: the cross-section is zero at this end (a sphere's centre or a cylinder's axis), a point that nothing passes, yet the contact ${what}, ` +
       "which passes only what the mesh makes of it. Leave it connecting nothing (the centre is then closed), or put the electrode at a radius: geometry's r0 > 0");
   }

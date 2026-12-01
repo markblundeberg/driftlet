@@ -129,6 +129,7 @@ export const key = {
   faceSurface: (f, s) => `fsurf@${f}:${s}`,
   velocity: (s) => `vel@${s}`,
   compression: (r) => `compress@${r}`,
+  outside: (side, i) => `out@${side}:${i}`,
 };
 
 const affine = (terms, constant = 0, drive = [], refs = []) => ({ terms, constant, drive, refs });
@@ -471,8 +472,11 @@ function face(spec, f) {
   const list = phiFree ? [] : [{ key: key.faceD(f), kind: 'D', planes: plane, secondLaw: 'tie', tie: 'multiplier' }];
   const channels = phiFree ? [] : [{ id: `faceD@${f}`, carries: 'charge', secondLaw: 'tie', nu: [[key.phi(L), -1], [key.phi(R), 1]], support: [], slot: key.faceD(f) }];
   const ties = phiFree ? [] : [{ slot: key.faceD(f), inputs: [affine([[key.phi(R), 1], [key.phi(L), -1]], -faces[f].dipole / VT)] }];
+  const Af = grid.area[L];
   species.forEach((sp, i) => {
-    if (faces[f].links[i] !== 'equilibrium') return;
+    const link = faces[f].links[i];
+    if (link?.type === 'conductance' || link?.type === 'permeability') { channels.push(pinnedLink(spec, f, i, link, L, R, Af)); return; }
+    if (link !== 'equilibrium') return;
     const slot = key.faceN(f, i);
     unknowns.push({ key: slot, block, kind: 'flux', species: i, gauge: 0 });
     list.push({ key: slot, kind: 'flux', species: i, planes: plane, secondLaw: 'tie', tie: 'multiplier' });
@@ -528,6 +532,21 @@ function faceReactions(spec, f, planes) {
     else out.push({ ...base, ...kineticsOf(parts, srhStat, [1, mn.cRef[n.i], mp.cRef[p.i], 1 / vp, 1 / vn, n1 / vp, p1 / vn], [affinity], true) });
   });
   return out;
+}
+// A pinned face's link passed at a rate (1.x's, at any face), as a membrane's ungated: a
+// conductance's flux G·RT/(z²F²)·(η_L − η_R) toward +x, or a permeability's Scharfetter–Gummel flux
+// between the edge nodes (GHK, D/h → P), its drift d = z(φ̂_R − φ̂_L) + Δ(μ°/RT), the face's step
+// (ideal on both sides of one c_ref: definition.js). Between two φ-free sides (neutral species, no
+// φ̂) the drift is μ°'s alone.
+function pinnedLink(spec, f, i, link, L, R, Af) {
+  const { species, materials, regions, RT } = spec, z = species[i].z;
+  const nu = [[key.eta(L, i), -1], [key.eta(R, i), 1]], base = { id: `link@${f}:${i}`, carries: 'species', secondLaw: 'dissipative', nu, support: [], scale: Af };
+  if (link.type === 'conductance') return { ...base, law: linear, params: [(link.G * RT) / (z * z * FARADAY * FARADAY)], inputs: [affine([[key.eta(L, i), 1], [key.eta(R, i), -1]])] };
+  const mL = gradedAt(materials[regions[f].material], regions[f], spec.grid.x[L]), mR = gradedAt(materials[regions[f + 1].material], regions[f + 1], spec.grid.x[R]);
+  const zL = zetaAt(spec, L, i, mL), zR = zetaAt(spec, R, i, mR);
+  const e = [[key.eta(R, i), 1], [key.eta(L, i), -1]];
+  const d = { terms: [...e, ...zL.terms, ...zR.terms.map(([k, w]) => [k, -w])], constant: zL.constant - zR.constant, drive: [], refs: [[i, -1], [i, 1]] };
+  return { ...base, law: sg, params: [link.P * mL.cRef[i]], inputs: [zL, zR, affine(e), merged(d)] };
 }
 
 // A face's diffuse layer on its plane beside a strictly neutral (ε = 0) side's edge node E (material
@@ -822,21 +841,37 @@ function conductorFace(spec, f) {
 
 // A contact: its outside phase's levels, a rigid ladder slid by the terminal voltage. Each
 // species in equilibrium is held at the end node (η = z(V̂ + offset/V_T), or μ/RT for a neutral
-// species): not an unknown, its supply the end box's completed balance. φ: pinned (φ̂ held at
+// species): not an unknown, its supply the end box's completed balance. Each one passed at a rate
+// (definition.js rateLink) runs a dissipative channel from its outside level (an unknown in no
+// block, held there: an endpoint on a held key, whose share is the terminal's supply, as a port's)
+// to the end node, through the cross-section there: a conductance's or an exchange's k·(η_out − η),
+// k = G·RT/(z²F²) or k; a velocity's v·c·(e^{η_out − η} − 1), which is Butler–Volmer at α = 1 with
+// the end node's species its one participant (made, exponent 1) and k0 = v·c_ref, its prefactor in
+// concentrations as any rate law's (kinetics: under a statistics model, the model's c). φ: pinned (φ̂ held at
 // V̂ − zeroCharge/V_T, the plate's charge the end box's Gauss balance), bulk (the end box held
 // neutral in place of Gauss, the plate's charge again its Gauss balance) or capacitive (a plate
 // store, C·(V − zeroCharge − φ_edge), in the end box's Gauss row).
 function contact(spec, side) {
   const { grid, species, contacts, RT, VT } = spec;
   const c = contacts[side], g = side === 'left' ? 0 : grid.nNodes - 1;
-  const holds = [], stores = [];
+  const holds = [], stores = [], unknowns = [], channels = [];
+  const levelOf = (sp, i, link) => (sp.z === 0 ? affine([], link.mu / RT, [], [[i, 1]]) : affine([], (sp.z * link.offset) / VT, [[side, sp.z]], [[i, 1]]));
+  const r = side === 'left' ? 0 : spec.regions.length - 1, A = grid.area[g];
   species.forEach((sp, i) => {
     const link = c.links[i];
-    if (link.type !== 'equilibrium') return;
-    holds.push({
-      key: key.eta(g, i), terminal: side,
-      level: sp.z === 0 ? affine([], link.mu / RT, [], [[i, 1]]) : affine([], (sp.z * link.offset) / VT, [[side, sp.z]], [[i, 1]]),
-    });
+    if (link.type === 'blocked') return;
+    if (link.type === 'equilibrium') { holds.push({ key: key.eta(g, i), terminal: side, level: levelOf(sp, i, link) }); return; }
+    const out = key.outside(side, i), eta = key.eta(g, i), affinity = affine([[out, 1], [eta, -1]]);
+    unknowns.push({ key: out, block: null, kind: 'level', species: i, gauge: sp.z, chem: i });
+    holds.push({ key: out, terminal: side, level: levelOf(sp, i, link) });
+    const base = { id: `clink@${side}:${i}`, carries: 'species', secondLaw: 'dissipative', nu: [[out, -1], [eta, 1]], support: [], scale: A };
+    if (link.type !== 'velocity') {
+      const k = link.type === 'conductance' ? (link.G * RT) / (sp.z * sp.z * FARADAY * FARADAY) : link.k;
+      channels.push({ ...base, law: linear, params: [k], inputs: [affinity] });
+      return;
+    }
+    const mat = gradedAt(spec.materials[spec.regions[r].material], spec.regions[r], grid.x[g]);
+    channels.push({ ...base, ...kinetics(spec, g, mat, [i], butlerVolmer, [link.v * mat.cRef[i], 1, 1], [affinity]) });
   });
   const phi = c.phi; // ('none' at a conductor: it has no φ to hold)
   if (phi.type === 'pinned') holds.push({ key: key.phi(g), terminal: side, level: affine([], -phi.zeroCharge / VT, [[side, 1]]) });
@@ -853,7 +888,6 @@ function contact(spec, side) {
   // the end node's block (every hold and plate above reads it, layout.js), its row the terminal's
   // (its supplies less its source's share), fed by a current source (driven: the circuit's work)
   // or by a resistance from the source's voltage (dissipative: r = (V_app − V)/R, per F)
-  const unknowns = [], channels = [];
   let terminalRows;
   if (c.drive !== 'V') {
     const v = key.terminalV(side);
@@ -867,7 +901,7 @@ function contact(spec, side) {
     }
     // behind a conductor, its carrier's rows fold into the terminal's (layout.js terminalRows): the
     // row reads the current at the conductor's face, not through its conductance
-    const r = side === 'left' ? 0 : spec.regions.length - 1, mat = spec.materials[spec.regions[r].material];
+    const mat = spec.materials[spec.regions[r].material];
     if (mat.conductor) {
       const i = mat.conductor.species, rows = [];
       // (its solved nodes: not the device's end nodes, which a contact holds)

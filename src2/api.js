@@ -346,7 +346,7 @@ const NO_DIPOLE = (name) => `interfaces['${name}'].dipole: a metal's face is ali
 function readoutsOf(s) {
   const interfaces = {};
   for (const fr of s.faceReadouts ?? []) {
-    const g = interfaces[fr.name] = { flux: fr.flux, displacement: fr.displacement, gates: {}, planes: {}, adsorbates: {}, rates: [], made: fr.made, oneWay: fr.oneWay, diffuse: fr.diffuse, ...(fr.theta && { theta: fr.theta, bare: fr.bare }) };
+    const g = interfaces[fr.name] = { flux: fr.flux, displacement: fr.displacement, gates: {}, planes: {}, adsorbates: {}, rates: [], made: fr.made, oneWay: fr.oneWay, diffuse: fr.diffuse, links: fr.links, ...(fr.theta && { theta: fr.theta, bare: fr.bare }) };
     for (const [k, v, why] of [['V', fr.V, NO_V], ['dipole', fr.dipole, NO_DIPOLE]]) {
       if (v !== null) g[k] = v;
       else Object.defineProperty(g, k, { get() { throw new ResultError(why(fr.name)); }, enumerable: false });
