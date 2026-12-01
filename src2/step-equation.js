@@ -112,6 +112,9 @@ function symbolicPart(model) {
       list, dynamic, src: source ? (j) => source[j] : (j) => j, isCopy: copy ? (j) => copy[j] === 1 : () => false,
       srcIndex: Int32Array.from(list, (_, j) => (source ? source[j] : j)),
       plan: compileOperator({ sizes: L.sizes, border: L.border, J: list, M: S.M }), bounds: { J: new Float64Array(list.length), M: null, b: 1 },
+      // (a second plan of the same form, made on first use: bindApart's, so that a factor bound there
+      // and the step Newton's last factor are live together)
+      apart: null, compile: () => compileOperator({ sizes: L.sizes, border: L.border, J: list, M: S.M }),
     };
   }
   const gaussForm = stencilForm(S.J, null, null);
@@ -679,5 +682,8 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       }) ? continuityForm : gaussForm;
     },
     bind: x => active.plan.bind(coefficients(x.ws)),
+    // the same operator on the form's second plan: it leaves the step Newton's factor live (the current's
+    // λ at a landing, state-current.js, while the landing's resolution reads the step's own factor)
+    bindApart: x => (active.apart ??= active.compile()).bind(coefficients(x.ws)),
   };
 }
