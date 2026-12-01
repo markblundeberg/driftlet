@@ -730,7 +730,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     // (the try: E at this step's start, through the probe the carry made of it, against TRY_STOP)
     if (control.trying && largest(E) > 0) {
       const w = statesCarried(old, probeA, s);
-      if (w.ratio > TRY_STOP) tryStop = `${w.row ?? w.store}'s carried error ${w.ratio.toPrecision(3)}× its scale at t=${origin + tau}`;
+      if (w.ratio > TRY_STOP) { tryStop = `${w.row ?? w.store}'s carried error ${w.ratio.toPrecision(3)}× its scale at t=${origin + tau}`; diagnostics.tryOver = { ...w, time: origin + tau, step: true }; }
     }
     eqn.use(old, useOlder, h, dtLast); q.residual(candidate);
     if (big > 0) for (let r = 0; r < q.size; r++) B.rhs[r] = -(B.Fp[r] - q.F[r]) / s;
@@ -1362,7 +1362,9 @@ function attemptRun(model, state, drive, options, control, leases) {
   const wobbleW = new Float64Array(L.n);
   let wobbleSum = 0;
   for (let r = 0; r < L.n; r++) if (L.kind[r] === 'phi' || L.kind[r] === 'level' || L.kind[r] === 'V') { wobbleW[r] = Math.sin(1 + 2.399963 * r); wobbleSum += Math.abs(wobbleW[r]); }
-  let turns = [], turnSign = 0, sinceTurn = 0, lastMove = Infinity, lastFlip = -Infinity, period = 0;
+  // (flips: this call's sign changes since its start or last edge, aliased ones too: the try's test for an
+  // oscillation its steps didn't time, below)
+  let turns = [], turnSign = 0, sinceTurn = 0, lastMove = Infinity, lastFlip = -Infinity, period = 0, flips = 0;
   const wobbleIn = dtLast > 0 ? state.history.wobble : undefined;
   if (wobbleIn !== undefined) {
     if (!(wobbleIn && Array.isArray(wobbleIn.turns) && wobbleIn.turns.length <= 3 && wobbleIn.turns.every((t) => Number.isFinite(t) && t <= t0) &&
@@ -1392,7 +1394,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         const p1 = turns[1] - turns[0], p2 = turns[2] - turns[1];
         if (turns.length === 3 && p2 > 0.5 * p1 && p2 < 2 * p1) { period = p1 + p2; sinceTurn = 0; }
       }
-      lastFlip = at;
+      lastFlip = at; flips++;
     }
     if (sign) turnSign = sign;
     sinceTurn = Math.max(sinceTurn, h);
@@ -1519,7 +1521,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : JUMP_HINT}`);
         // (the carried error through it, and the reading after it; the cap counts e-folds from here)
         if (promised) carryJump(candidate, old);
-        efolds = 0; depth = 0; turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0;
+        efolds = 0; depth = 0; turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0; flips = 0;
         if (promised && refreshReading(old)) { sc.read(old, readLast, rateAfter(time)); rebase(); }
         if (!fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, limit - tau, noScale)));
       } catch (error) {
@@ -1707,12 +1709,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (recorded) record(h, qStep);
     if (recorded && control.trying) {
       const over = [worstLanding, worstVoltage, worstState].find((x) => x && x.ratio > TRY_KEEP);
-      if (over) return fail(`the try at κ = 1 abandoned: ${over.terminal ?? over.row ?? over.store} at the landing t=${time} read ${over.ratio.toPrecision(3)}× its scale`);
+      if (over) { diagnostics.tryOver = { ...over, time }; return fail(`the try at κ = 1 abandoned: ${over.terminal ?? over.row ?? over.store} at the landing t=${time} read ${over.ratio.toPrecision(3)}× its scale`); }
     }
     bookCharge(h, qStep);
     if (hitEdge) {
       edge++;
-      turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0;
+      turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0; flips = 0;
       stepIndex = 1;
       segmentStart = 0;
       origin = time;
@@ -1842,9 +1844,17 @@ function attemptRun(model, state, drive, options, control, leases) {
   // a projection a step. It doesn't see a start at the steady state itself (no motion, no turns) nor a
   // real growing mode (no oscillation to follow), and a chain of calls carries its tracker
   // (state.history.wobble), not a check per call. diagnostics.restCheck says what the check found.
+  // (the try's (control.trying): come to rest after its motion turned three times or more with no period
+  // timed, the steps too long to follow what turned it: κ = 1's longer steps alias an oscillation the call at
+  // κ = √rtol follows and times (the Brusselator past its Hopf, 1e-4 off: under the try 51 steps, 9 turns
+  // each about a step apart, the last at 427 s of 500; at κ = √rtol three regular turns at 60–75 s, and the
+  // warning). There the check asks stability() without a period, and an unstable verdict abandons the try,
+  // so the call at κ = √rtol says it as ever; the diode's ringing after its ramp's end, three turns in 1e-8 s,
+  // asks and is stable.)
   function restCheck() {
-    if (fixed || !(period > 0) || !((2 * Math.PI * sinceTurn) / period > 0.25 && lastMove <= opts.rtol + opts.atol)) return null;
-    const controls = model.controlsOf(old.V), check = diagnostics.restCheck = { period, step: sinceTurn };
+    const aliased = control.trying && !(period > 0) && flips >= 3;
+    if (fixed || (!aliased && !(period > 0)) || !((aliased || (2 * Math.PI * sinceTurn) / period > 0.25) && lastMove <= opts.rtol + opts.atol)) return null;
+    const controls = model.controlsOf(old.V), check = diagnostics.restCheck = aliased ? { turns: flips, lastTurn: lastFlip } : { period, step: sinceTurn };
     const here = { modelKey: model.key, u: Float64Array.from(old.u), uLo: Float64Array.from(old.uLo), time, controls, driveSample: Float64Array.from(old.V) };
     let rest, st;
     try { rest = solve(model, here, controls); } catch (error) { rest = { ok: false, reason: error.message }; }
@@ -1927,6 +1937,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const runaway = accepted && !budgetStop && runawayWarning();
   if (runaway) warnings.push(runaway);
   const unstable = accepted && !budgetStop && restCheck();
+  if (unstable && control.trying && !(period > 0)) return fail(`the try at κ = 1 abandoned: it came to rest after its motion turned ${flips} times without its steps timing an oscillation, at a steady state stability() finds unstable (growing at ${unstable.growth.toPrecision(3)} s⁻¹)`);
   if (unstable) warnings.push(unstable);
   if (budgetStop) diagnostics.budget = { budgetMs: control.budget.ms, elapsed: budgetStop.elapsed, time, to: t1, stopped: true };
   return {
@@ -2003,9 +2014,12 @@ function advanceRuns(model, state, drive, options, budget) {
     return t;
   }
   const r = promisedRuns(model, state, drive, options, budget), d = t.diagnostics;
-  const why = !t.ok ? t.reason : p.unestimated ? `${p.unestimated.join(', ')}: no error estimate` : [p, p.voltage, p.state].filter((x) => !within(x)).map((x) => `${x.terminal ?? x.row ?? x.store} read ${x.ratio.toPrecision(3)}× its scale at t=${x.time}${x.landing ? ' (a landing)' : ''}`).join('; ');
+  const misses = p && !p.unestimated ? [p, p.voltage, p.state].filter((x) => !within(x)) : [];
+  const why = !t.ok ? t.reason : p.unestimated ? `${p.unestimated.join(', ')}: no error estimate` : misses.map((x) => `${x.terminal ?? x.row ?? x.store} read ${x.ratio.toPrecision(3)}× its scale at t=${x.time}${x.landing ? ' (a landing)' : ''}`).join('; ');
+  // (over: what the try read over its threshold, { ratio, time, terminal | row | store, landing | step })
+  const over = d.tryOver ?? misses.reduce((a, x) => (!a || x.ratio > a.ratio ? x : a), null);
   if (r.diagnostics) {
-    r.diagnostics.trial = { kept: false, why, accepted: d.accepted, rejected: d.rejected, factorizations: d.factorizations, lastTime: d.lastTime };
+    r.diagnostics.trial = { kept: false, why, ...(over && { over: { ratio: over.ratio, time: over.time, ...(over.terminal && { terminal: over.terminal }), ...(over.row && { row: over.row }), ...(over.store && { store: over.store }), ...(over.landing && { landing: true }), ...(over.step && { step: true }) } }), accepted: d.accepted, rejected: d.rejected, factorizations: d.factorizations, lastTime: d.lastTime };
     for (const k of ['factorizations', 'iterations']) if (Number.isFinite(r.diagnostics[k]) && Number.isFinite(d[k])) r.diagnostics[k] += d[k];
   }
   return r;
