@@ -108,7 +108,7 @@ test('under a statistics model a port\'s reactions read their prefactor in conce
       // (the coverage is insensitive here, both steps' prefactors scaling alike; the current isn't:
       // read at the activity it is γ^{−1/2} off)
       const I = -F * def.ports[0].area * m.spec.ports[0].nodes[j].w * ref.rate;
-      assert.ok(Math.abs(p.current[j] / I - 1) < 1e-9, `V ${V}, node ${j}: I ${p.current[j]} vs ${I}`);
+      assert.ok(Math.abs(p.nodeCurrent[j] / I - 1) < 1e-9, `V ${V}, node ${j}: I ${p.nodeCurrent[j]} vs ${I}`);
     });
     assert.ok(gamma > 0.1, `|ln γ| ${gamma}: the model in force`);
   }

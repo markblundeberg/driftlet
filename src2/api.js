@@ -370,11 +370,17 @@ function envelope(kind, raw, meta, extra = {}) {
 // has none (null in solution().faceReadouts), throw why on read rather than read null
 const NO_V = (name) => `interfaces['${name}'].V: between two materials, with no gates, the φ step across a face is a Galvani difference (bookkeeping, set by how each material's μ° is anchored), so 2.0 reads no V there; a membrane's (gates, or one material on both sides) is its V. The levels across it are r.mu (or r.V) at its two edge nodes`;
 const NO_DIPOLE = (name) => `interfaces['${name}'].dipole: a metal's face is aligned by its capacitance's zeroCharge (dev.definition.interfaces['${name}'].capacitance.zeroCharge), not a dipole`;
-// 1.x's port readouts 2.0 reads elsewhere (each read undefined, silently, D2's finding 6): a port is a
-// terminal, its V and stored charge there; σ, the plate's charge per area at each node, is not read
-// out (C·(V − zeroCharge − φ) at r.ports[name].x)
+// 1.x's port readouts 2.0 reads elsewhere (each read undefined, silently, D2's findings 4 and 6): a port
+// is a terminal, its V, current (1.x's total) and stored charge there, and what it supplies; σ, the
+// plate's charge per area at each node, and each reaction's rate per node are not read out. 1.x's
+// current was the total: 2.0's per node is nodeCurrent, so .current throws rather than read an array.
 const member = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`);
 const PORT_READS = {
+  current: (n) => `r.ports${member(n)}.current (1.x: the total it brings into the device, A/m²) became r.terminals${member(n)}.current in 2.0 (a port is a terminal); per node of r.ports${member(n)}.x it is r.ports${member(n)}.nodeCurrent (A/m², a plate's charging not included)`,
+  flux: (n) => `r.ports${member(n)}.flux (1.x: each species it brings into the device, mol/(m²·s)) is not read out in 2.0: r.terminals${member(n)}.supply is what it supplies of each species through its outside phase (an electrode's carrier's, mol/(m²·s)), and r.terminals${member(n)}.current its current`,
+  area: (n) => `r.ports${member(n)}.area (1.x: the electrode's area per volume at each node, m²/m³) became dev.definition.ports${member(n)}.area in 2.0 (one number over its window)`,
+  rates: (n) => `r.ports${member(n)}.rates (1.x: each reaction's net rate per node, mol/(m²·s) of electrode) is not read out in 2.0: r.ports${member(n)}.nodeCurrent is what its reactions (and links) pass into the device at each node of r.ports${member(n)}.x (A/m²), and kit polarization(r, { port: '${n}', x }, V) gives each reaction's rate at a spot of it`,
+  coverage: (n) => `r.ports${member(n)}.coverage became r.ports${member(n)}.theta in 2.0 (with a surface: each species' coverage per node by its name, and bare, θ₀)`,
   V: (n) => `r.ports${member(n)}.V became r.terminals${member(n)}.V in 2.0 (a port is a terminal: its voltage, current and stored charge are there)`,
   charge: (n) => `r.ports${member(n)}.charge became r.terminals${member(n)}.charge in 2.0 (the charge its plate stores, C/m² of the device's cross-section)`,
   sigma: (n) => `r.ports${member(n)}.sigma (1.x: its plate's charge per area of electrode at each node, C/m²) is not read out in 2.0: σ = C·(V − zeroCharge − φ) at each node of r.ports${member(n)}.x, from r.terminals${member(n)}.V, r.phi and dev.definition.ports${member(n)}.capacitance (and ∫aσ dx is r.terminals${member(n)}.charge)`,

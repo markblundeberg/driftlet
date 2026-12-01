@@ -213,7 +213,7 @@ const SPELLINGS = [
   ['trace.current', (dev) => dev.advance({ from: dev.solve(), by: 1e-12, record: { every: 1e-12 } }).trace.current],
   ['trace.terminals.right.charge', (dev) => dev.advance({ from: dev.solve(), by: 1e-12, record: { every: 1e-12 } }).trace.terminals.right.charge],
   ...['plates', 'steady', 'iterations', 'steps', 'history', 'T', 'conservation', 'D'].map((k) => [`sol.${k}`, (dev) => dev.solve()[k]]),
-  ['sol.ports[0]', () => gated().ports[0]], ...['V', 'charge', 'sigma'].map((k) => [`sol.ports[k].${k}`, () => gated().ports.gate[k]]),
+  ['sol.ports[0]', () => gated().ports[0]], ...['V', 'charge', 'sigma', 'current', 'flux', 'area', 'rates', 'coverage'].map((k) => [`sol.ports[k].${k}`, () => gated().ports.gate[k]]),
 ];
 
 test('docs/migration.md: each message it quotes is one 2.0 throws at a 1.x spelling, and each 1.x spelling here is quoted there', () => {
