@@ -97,6 +97,8 @@ export const KEY_PATTERNS = [
   [re(`\\bplink@${NAME}:${N}:${N}\\b`), (c, n, i, g) => `the link for ${c.sp(i)} of port '${n}' at ${c.at(g)}`],
   [re(`\\bport:${NAME}`), (c, n) => `port '${n}'`],
   [re(`\\bplate@${NAME}`), (c, n) => `the capacitor of ${c.terminal(n)}`],
+  [re(`\\bclink@${SIDE}:${N}\\b`), (c, s, i) => `the link for ${c.sp(i)} at contact '${s}'`],
+  [re(`\\bout@${SIDE}:${N}\\b`), (c, s, i) => `${c.sp(i)} in the outside phase of contact '${s}'`],
   [re(`\\bsource@${NAME}`), (c, n) => `the source of ${c.terminal(n)}`],
   [re(`\\bseries@${NAME}`), (c, n) => `the series resistance of ${c.terminal(n)}`],
   [re(`\\bV@${NAME}`), (c, n) => `the voltage of ${c.terminal(n)}`],
@@ -127,7 +129,7 @@ export const KEY_PATTERNS = [
 
 // any internal key: a family prefix and '@' or ':' before an index or a name (prose such as
 // "light: { … }" or "regions[0]" is not one)
-export const RAW = /\b(?:face|faceN|faceD|faceC|diffuse|innerC|inner|adsorb|ads|plane|gate|link|surface|bv\d+|pbv\d+|pcap|pgate|psurf|pcov|plink|port|plate|source|series|V|light|rx\d+|stat|fixed|sg|ms|adv|vel|compress|mix|hop|ohm|disp|amount|eta|phi)@[\w+-]|\b(?:region|segments|face|contact|port|reaction):[\w]/;
+export const RAW = /\b(?:face|faceN|faceD|faceC|diffuse|innerC|inner|adsorb|ads|plane|gate|link|surface|bv\d+|pbv\d+|pcap|pgate|psurf|pcov|plink|clink|out|port|plate|source|series|V|light|rx\d+|stat|fixed|sg|ms|adv|vel|compress|mix|hop|ohm|disp|amount|eta|phi)@[\w+-]|\b(?:region|segments|face|contact|port|reaction):[\w]/;
 
 // a node in words: x = 0.25 µm (node 5, region 'cell')
 export function nodeWords(spec, g) { return context(spec).at(g); }
