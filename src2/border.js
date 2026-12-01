@@ -165,6 +165,7 @@ export class Border {
    * modulus for a complex one), for the factorization only; scale[physical row] gets the factor.
    */
   equilibrate(scale) {
+    if (!this.im) return this.equilibrateReal(scale);
     const L = this.layout, b = L.blocks, nodes = L.widths.length, { n, h, re, im, order } = this;
     const big = (this.rowBig ??= new Float64Array(L.size));
     // (two passes over the store, row by row, in straight loops: no closures, no calls per row)
@@ -221,6 +222,60 @@ export class Border {
         }
       }
       if (pass === 0) for (let f = 0; f < L.size; f++) big[f] = big[f] > 0 && big[f] < Infinity ? inversePower(big[f]) : 1;
+    }
+    for (let f = 0; f < L.size; f++) scale[order[f]] = big[f];
+  }
+
+  // The same for a real store, each row's three blocks in one straight run: its largest |entry| (a
+  // maximum, whatever order the entries are read in; the store is finite, fold saw to that), then each
+  // entry times the row's power of two (exact). (The general form's per-entry branches made it 4% of
+  // the CV's time.)
+  equilibrateReal(scale) {
+    const L = this.layout, b = L.blocks, nodes = L.widths.length, { n, h, re, order } = this;
+    const big = (this.rowBig ??= new Float64Array(L.size));
+    const { sizes, offA, offB, offC, offX } = b, kA = L.kA, kB = L.kB, kC = L.kC, bB = L.bB, bC = L.bC, bD = L.bD;
+    for (let i = 0; i < nodes; i++) {
+      const m = sizes[i];
+      if (m === 0) continue;
+      const wa = (offA[i + 1] - offA[i]) / m, wc = (offC[i + 1] - offC[i]) / m;
+      const a0 = kA + offA[i], b0 = kB + offB[i], c0 = kC + offC[i], x0 = offX[i];
+      for (let r = 0; r < m; r++) {
+        let v = 0;
+        for (let k = a0 + r * wa, end = k + wa; k < end; k++) { const e = Math.abs(re[k]); if (e > v) v = e; }
+        for (let k = b0 + r * m, end = k + m; k < end; k++) { const e = Math.abs(re[k]); if (e > v) v = e; }
+        for (let k = c0 + r * wc, end = k + wc; k < end; k++) { const e = Math.abs(re[k]); if (e > v) v = e; }
+        big[x0 + r] = v;
+      }
+    }
+    for (let j = 0; j < h; j++) {
+      for (let k = 0, col = bB + j * n; k < n; k++) { const e = Math.abs(re[col + k]); if (e > big[k]) big[k] = e; }
+    }
+    for (let j = 0; j < h; j++) {
+      let v = 0;
+      for (let k = bC + j * n, end = k + n; k < end; k++) { const e = Math.abs(re[k]); if (e > v) v = e; }
+      for (let k = bD + j * h, end = k + h; k < end; k++) { const e = Math.abs(re[k]); if (e > v) v = e; }
+      big[n + j] = v;
+    }
+    for (let f = 0; f < L.size; f++) { const v = big[f]; big[f] = v > 0 && v < Infinity ? inversePower(v) : 1; }
+    for (let i = 0; i < nodes; i++) {
+      const m = sizes[i];
+      if (m === 0) continue;
+      const wa = (offA[i + 1] - offA[i]) / m, wc = (offC[i + 1] - offC[i]) / m;
+      const a0 = kA + offA[i], b0 = kB + offB[i], c0 = kC + offC[i], x0 = offX[i];
+      for (let r = 0; r < m; r++) {
+        const v = big[x0 + r];
+        for (let k = a0 + r * wa, end = k + wa; k < end; k++) re[k] *= v;
+        for (let k = b0 + r * m, end = k + m; k < end; k++) re[k] *= v;
+        for (let k = c0 + r * wc, end = k + wc; k < end; k++) re[k] *= v;
+      }
+    }
+    for (let j = 0; j < h; j++) {
+      for (let k = 0, col = bB + j * n; k < n; k++) re[col + k] *= big[k];
+    }
+    for (let j = 0; j < h; j++) {
+      const v = big[n + j];
+      for (let k = bC + j * n, end = k + n; k < end; k++) re[k] *= v;
+      for (let k = bD + j * h, end = k + h; k < end; k++) re[k] *= v;
     }
     for (let f = 0; f < L.size; f++) scale[order[f]] = big[f];
   }

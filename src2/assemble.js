@@ -273,19 +273,39 @@ const FAMILIES = {
   F: ['J', 'coefJ', 'JV', 'coefJV'], R: ['Jr', 'coefJr', 'JrV', 'coefJrV'], S: ['M', 'coefM', 'MV', 'coefMV'],
   SR: ['Mr', 'coefMr', 'MrV', 'coefMrV'], Q: ['Mq', 'coefMq', 'MqV', 'coefMqV'],
 };
-export function driveDerivative(model, ws, which, t, out) {
-  const S = model.layout.stencils, [a, ca, b, cb] = FAMILIES[which];
-  out.fill(0);
-  for (const [list, coef] of [[S[a], ws[ca]], [S[b], ws[cb]]]) {
-    for (let j = 0; j < list.length; j++) {
-      const d = list[j].drive;
+// Each family's stencils that read V̂_t, per layout, made once: [list (0: the family's own, 1: its
+// drive-only twin), j, w (the stencil's drive weight on t, summed over its slots as below), the
+// scatter's slots and weights], in the order the loop below visits them. (A landing's reading took
+// eight of these a terminal, each a walk over every stencil: 3.5% of the CV's time.)
+const driveLists = new WeakMap();
+function driveList(S, which, t) {
+  let byKey = driveLists.get(S);
+  if (!byKey) driveLists.set(S, byKey = new Map());
+  const key = `${which} ${t}`;
+  let list = byKey.get(key);
+  if (list) return list;
+  const [a, , b] = FAMILIES[which];
+  list = [];
+  [S[a], S[b]].forEach((stencils, family) => {
+    for (let j = 0; j < stencils.length; j++) {
+      const d = stencils[j].drive;
       if (!d) continue;
       let w = 0;
       for (let k = 0; k < d.slots.length; k++) if (d.slots[k] === t) w += d.weights[k];
       if (w === 0) continue;
-      const sc = list[j].scatter, c = coef[j] * w;
-      for (let k = 0; k < sc.slots.length; k++) out[sc.slots[k]] += sc.weights[k] * c;
+      list.push({ family, j, w, slots: stencils[j].scatter.slots, weights: stencils[j].scatter.weights });
     }
+  });
+  byKey.set(key, list);
+  return list;
+}
+export function driveDerivative(model, ws, which, t, out) {
+  const [, ca, , cb] = FAMILIES[which], list = driveList(model.layout.stencils, which, t);
+  const coefA = ws[ca], coefB = ws[cb];
+  out.fill(0);
+  for (let i = 0; i < list.length; i++) {
+    const { family, j, w, slots, weights } = list[i], c = (family === 0 ? coefA : coefB)[j] * w;
+    for (let k = 0; k < slots.length; k++) out[slots[k]] += weights[k] * c;
   }
   return out;
 }

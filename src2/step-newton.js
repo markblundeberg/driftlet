@@ -7,6 +7,13 @@
 // rows (adopt) rather than measuring the same point again: the state a re-measure would leave, bit
 // for bit (43% of the CV's assemblies were such repeats). The equation's own work arrays are left as
 // the trial's residual wrote them, which is the residual at x.
+// Only the correction Newton would stop on is refined: each correction is the factor's answer from
+// one substitution, unmeasured (Newton corrects its own linear error), and where the rows pass and
+// that answer is within stepTol, the correction is solved again refined (to rtol 1e-13 of each row's
+// terms past the rows' floors, as every correction was before), and the refined one decides and
+// polishes the point. A refined solve whose rows pass at its first measure returns the factor's answer
+// itself, so this moves no result where no correction needed refinement; a line search that finds no
+// step along the factor's answer searches again along the refined correction before saying it stalled.
 // opts.chordFinish: true (off by default) confirms a point that passes its rows after a full step by
 // the chord correction, the last factor's, where that is below 1e-3 of stepTol and a quarter of the
 // step before it, instead of a new factorization (a third of advance's factorizations). It isn't
@@ -44,7 +51,8 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
   const potential = Uint8Array.from(L.kind, (k) => Number(k === 'phi' || k === 'level'));
   const rhs = new Float64Array(equationSize), atol = new Float64Array(equationSize), delta = new Float64Array(equationSize);
   const other = new Float64Array(equationSize), next = new Float64Array(equationSize), limit = new Float64Array(equationSize);
-  const solveOptions = { atol, rtol: 1e-13, xtol: Infinity };
+  const solveOptions = { atol, rtol: 1e-13, xtol: Infinity }, quickOptions = { refine: false };
+  const finishOptions = { atol, rtol: 1e-13, xtol: Infinity, answered: true };
   const factorOptions = { probe: false };
 
   function norm(v) {
@@ -145,34 +153,64 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
         run.op = op;
         countFactor(op);
         diagnostics.factorizations++;
-        const report = op.solve(rhs, delta, solveOptions);
+        op.solve(rhs, delta, quickOptions);
         diagnostics.iterations++;
-        if (!report.ok) return `linear correction ${report.reason} at ${rowName(eqn)} (backward error ${report.backward})`;
       } catch (error) {
         return `the step matrix: ${error.message}`;
       }
-      const size = norm(delta);
-      if (previous <= 1 && size <= opts.stepTol) return finish(eqn, x);
-      chord = op; chordFrom = size;
-      // (at most 10 a step: in the potentials, or in what the equation says its step moves, its
-      // laws' inputs for a jump's projection, where every potential may move together far further)
-      let lambda = Math.min(1, 10 / (eqn.reach ? eqn.reach(delta) : size)), accepted = false;
-      for (let j = 0; j < 12; j++, lambda /= 2) {
-        propose(x, lambda);
-        const ratio = measure(eqn, trial, next, limit);
-        if (ratio === Infinity) continue;
-        const bar = 1 - lambda / 4;
-        if (ratio > 1 || lambda < 1) {
-          try {
-            const report = op.solve(next, other, solveOptions);
-            if (!report.ok || !(bar < 1 && norm(other) <= bar * size)) continue;
-          } catch {
-            continue;
-          }
+      let size = norm(delta), refined = false;
+      // the correction refined, as every correction was before (its own measure, to rtol 1e-13 of
+      // each row's terms past the rows' floors): null, or why it couldn't be
+      const refine = () => {
+        refined = true;
+        try {
+          // (delta still holds the factor's answer to rhs: refined from there)
+          const report = op.solve(rhs, delta, finishOptions);
+          if (!report.ok) return `linear correction ${report.reason} at ${rowName(eqn)} (backward error ${report.backward})`;
+        } catch (error) {
+          return `the step matrix: ${error.message}`;
         }
-        accepted = true;
-        previous = adopt(x, ratio);
-        break;
+        size = norm(delta);
+        return null;
+      };
+      // Only the correction Newton would stop on is refined: where the rows pass and the factor's
+      // own answer is within stepTol, the refined correction decides, as before, and polishes the
+      // point (finish). The others are the factor's answers unmeasured: Newton corrects its own
+      // linear error, and a refined solve on every correction was a quarter of the CV's time.
+      if (previous <= 1 && size <= opts.stepTol) {
+        const why = refine();
+        if (why) return why;
+        if (size <= opts.stepTol) return finish(eqn, x);
+      }
+      chord = op; chordFrom = size;
+      let accepted = false;
+      for (;;) {
+        // (at most 10 a step: in the potentials, or in what the equation says its step moves, its
+        // laws' inputs for a jump's projection, where every potential may move together far further)
+        let lambda = Math.min(1, 10 / (eqn.reach ? eqn.reach(delta) : size));
+        for (let j = 0; j < 12; j++, lambda /= 2) {
+          propose(x, lambda);
+          const ratio = measure(eqn, trial, next, limit);
+          if (ratio === Infinity) continue;
+          const bar = 1 - lambda / 4;
+          if (ratio > 1 || lambda < 1) {
+            try {
+              const report = op.solve(next, other, refined ? solveOptions : quickOptions);
+              if (!report.ok || !(bar < 1 && norm(other) <= bar * size)) continue;
+            } catch {
+              continue;
+            }
+          }
+          accepted = true;
+          previous = adopt(x, ratio);
+          break;
+        }
+        if (accepted || refined) break;
+        // (no step along the factor's own answer: the line search again along the refined correction,
+        // which is what it searched along before, before Newton says it stalled)
+        const why = refine();
+        if (why) return why;
+        if (previous <= 1 && size <= opts.stepTol) return finish(eqn, x);
       }
       if (!accepted) return `Newton stalled at ${rowName(eqn)}`;
     }

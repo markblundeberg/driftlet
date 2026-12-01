@@ -110,6 +110,7 @@ function symbolicPart(model) {
     });
     return {
       list, dynamic, src: source ? (j) => source[j] : (j) => j, isCopy: copy ? (j) => copy[j] === 1 : () => false,
+      srcIndex: Int32Array.from(list, (_, j) => (source ? source[j] : j)),
       plan: compileOperator({ sizes: L.sizes, border: L.border, J: list, M: S.M }), bounds: { J: new Float64Array(list.length), M: null, b: 1 },
     };
   }
@@ -313,8 +314,8 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   }
 
   function coefficients(ws) {
-    const { list, dynamic, src, bounds } = active;
-    for (let j = 0; j < list.length; j++) bounds.J[j] = ws.coefJ[src(j)] * (dynamic[j] ? h : 1);
+    const { list, dynamic, srcIndex, bounds } = active, coefJ = ws.coefJ, J = bounds.J;
+    for (let j = 0; j < list.length; j++) J[j] = coefJ[srcIndex[j]] * (dynamic[j] ? h : 1);
     bounds.M = ws.coefM;
     bounds.b = a;
     return bounds;
