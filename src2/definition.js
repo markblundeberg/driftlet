@@ -1099,7 +1099,7 @@ export function normalize(def) {
     const stats = statisticsOf(mat.statistics, `${path}.statistics`, { present, cRef, epsr, species, speciesIndex, RT, name });
     const ms = mat.maxwellStefan === undefined ? null : maxwellStefanOf(mat.maxwellStefan, `${path}.maxwellStefan`, { present, species, speciesIndex, D });
     need(!ms || !stats.models.length, `${path}: Maxwell–Stefan under a statistics model is planned (built under ideal statistics)`);
-    materials.push({ name, epsr, present, D, mu0, cRef, band, ...(phiFree && { phiFree }), ...stats, ...(ms && { ms }) });
+    materials.push({ name, epsr, present, D, mu0, cRef, band, ...(phiFree && { phiFree }), ...stats, ...(ms && { ms }), ...(mat.mu0T !== undefined && { mu0T: mat.mu0T }) });
   }
 
   // (a port's terminal species may live only in its outside phase: an electrode's carrier)
@@ -1494,7 +1494,51 @@ export function normalize(def) {
 
   const light = lightOf(def, species, speciesIndex, materials, materialIndex, grid, geometry);
   mixtureEnds({ species, materials, regions, faces, contacts, ports, reactions, grid, RT });
-  return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid, geometry, light };
+  const warnings = mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths: named.map((x) => x.path) });
+  return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid, geometry, light, warnings };
+}
+
+// A material whose D and ε are for the device's T but whose μ° aren't (mu0T, as aqueous(names, { T })
+// writes 298.15): its μ° matter only where a reaction's net μ° in it isn't zero, or a face passes a
+// species into another material whose μ° for it differs; there, a warning ('definition.mu0T') names
+// each such place (1.x's, src/device.js; docs/data.md). Where they cancel, nothing: a pump or a channel
+// moving the same ions between compartments of one water, a bath of the end's own material, SRH and
+// Auger in a semiconductor (which gives no mu0T). A graded region's μ° are the grade's, not compared.
+function mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths }) {
+  const out = [];
+  materials.forEach((m, k) => {
+    if (m.mu0T === undefined || Math.abs(m.mu0T - T) <= 0.01 || !regions.some((reg) => reg.material === k)) return;
+    const reads = [];
+    // (Σν·μ° over its participants in this material, against rounding of its terms)
+    const net = (terms) => {
+      let sum = 0, scale = 0;
+      for (const [i, nu] of terms) (sum += nu * m.mu0[i]), (scale += Math.abs(nu * m.mu0[i]));
+      return Math.abs(sum) > 1e-9 * scale + 1e-6;
+    };
+    faces.forEach((face, f) => {
+      const mats = [regions[f].material, regions[f + 1].material];
+      if (!mats.includes(k)) return;
+      // (a conductor's face: its reactions' participants on the electrolyte's edge)
+      (face.reactions ?? []).forEach((rx, j) => net(rx.nu.filter((t) => t.plane === 'edge').map((t) => [t.i, t.nu])) && reads.push(`${facePaths[f]}.reactions[${j}]`));
+      const [mA, mB] = mats.map((q) => materials[q]);
+      if (mats[0] !== mats[1] && !mA.conductor && !mB.conductor && (face.links ?? []).some((l, i) => l !== 'blocked' && mA.present[i] && mB.present[i] && mA.mu0[i] !== mB.mu0[i])) reads.push(`${facePaths[f]} (a species passing between two materials)`);
+    });
+    ports.forEach((port, q) => {
+      if (regions[port.region].material !== k) return;
+      (port.reactions ?? []).forEach((rx, j) => net(rx.nu.filter((t) => t.at === 'node').map((t) => [t.i, t.nu])) && reads.push(`ports[${q}].reactions[${j}]`));
+    });
+    reactions.forEach((rx, j) => rx.runs[k] && net(rx.nu.map((t) => [t.i, t.nu])) && reads.push(rx.path ?? `bulkReactions[${j}]`));
+    if (!reads.length) return;
+    out.push({
+      code: 'definition.mu0T', where: `materials.${m.name}`, material: m.name, mu0T: m.mu0T, T, reads,
+      message: `materials.${m.name}: its μ° are for ${m.mu0T} K, but the device is at ${T} K, and ${reads.slice(0, 3).join(', ')}${reads.length > 3 ? ` and ${reads.length - 3} more` : ''} ${reads.length > 1 ? 'read' : 'reads'} them: ` +
+        // (not "the constants are 298.15 K's": K = e^(−ΔG°/RT) is that ΔG° read at the device's T,
+        // Kw at 37 °C 3.5e-14, neither 25 °C's 1.01e-14 nor 37 °C's own; 1.x's wording)
+        `an equilibrium constant there is e^(−ΔG°/RT) with ${m.mu0T} K's ΔG° at ${T} K (as if ΔS° were 0), neither ${m.mu0T} K's constant nor ${T} K's (Kw's own moves ~5× between 6 and 25 °C), and an electrode potential is off by its temperature coefficient, often tenths of a mV per kelvin. ` +
+        `Give the material μ° for ${T} K and mu0T: ${T}, or leave them where that doesn't matter`,
+    });
+  });
+  return out;
 }
 
 // Light: a declared external source (Wave 2C), generating its species where it's absorbed in one

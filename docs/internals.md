@@ -1056,7 +1056,12 @@ current where steady's ramp stalls, V's rate; the run-away is the model's transi
 that ends at a steady state stability() finds unstable after steps long against an oscillation it
 followed (`advance.unstable-rest`: the mode's growth rate and period, the step that damped it), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
-impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`). Never a refusal.
+impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`). And the definition's
+own, on every result (compile finds them: the model's `warnings`): a profile table covering under half
+its region (`definition.profile`), and a material whose μ° are for another temperature than the
+device's (`mu0T`) where something reads them, a reaction whose net μ° in it isn't zero or a face passing a
+species into another material whose μ° for it differ (`definition.mu0T`: `material`, `mu0T`, `T`, `reads`,
+the paths; definition.js mu0Warnings, 1.x's warning). Never a refusal.
 
 `solution()` reads, beside φ and μ̄: c, V = μ̄/(zF) and Vstd = μ°/(zF) + φ per species and node (c
 its store's amount over its volume, under any statistics model; NaN where absent, V and Vstd for a

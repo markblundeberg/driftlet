@@ -137,6 +137,9 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
     // kind's variant compile from them, carry.js)
     definition: def, options: Object.freeze({ records: rewrite, checkGauge, ties }),
     native: !rewrite && checkGauge, ties, sharedTies: shared, keptTies: kept, spec, records: recs, layout: L, facts, terminals, x: grid.x, T: spec.T, RT: spec.RT, VT: spec.VT,
+    // (the definition's own warnings, a state's aside: definition.js mu0Warnings; the facade puts
+    // them on every result)
+    warnings: Object.freeze(spec.warnings ?? []),
     // (each diffuse layer's isotherm, its condition checked at every state: conditions.js)
     layers: recs.flatMap((rec) => rec.layers ?? []),
     // a message's internal keys in this definition's names (names.js; every verb's reason and
