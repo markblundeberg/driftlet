@@ -557,7 +557,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   // ---- each held current read from the state, and its error carried (the head: currentError) ----
   const sc = stateCurrent(model, eqn), nT = nextV.length;
   const E = new Float64Array(L.n), Eprevious = new Float64Array(L.n), Enext = new Float64Array(L.n);
-  const probeA = sample(model), probeB = sample(model);
+  // (let: the carried error swaps them, below)
+  let probeA = sample(model), probeB = sample(model);
   const readNow = new Float64Array(nT), readFine = new Float64Array(nT), readLast = new Float64Array(nT), zetaOf = new Float64Array(nT), rhoOf = new Float64Array(nT);
   let carryBound = 0, cappedLast = false, lastEq = null, lastRun = null, carryLost = null, readable = false, efolds = 0, zeta = 0, capFactor = 1, coarseCut = false, lastInfo = null;
   if (state?.carried) {
@@ -575,8 +576,22 @@ function attemptRun(model, state, drive, options, control, leases) {
     into.u.set(from.u); into.uLo.set(from.uLo); into.V.set(from.V);
     addToState(into.u, into.uLo, v, s);
     evaluate(model, into.u, into.uLo, into.V, into.ws);
+    evaluatedProbes.add(into);
     return into;
   };
+  // Each probe perturbed made and nothing has written since holds its own sample's evaluation (evaluate
+  // is a function of the sample alone): holds(p, from, v, s) says whether p's sample is from + s·v to the
+  // bit, so that evaluation stands for perturbed's. (The carried error's second state, older + s·E_prev, is
+  // the step before's first, old + s·E, whenever s repeats: an evaluation a step.)
+  const evaluatedProbes = new Set(), targetU = new Float64Array(L.n), targetLo = new Float64Array(L.n);
+  function holds(p, from, v, s) {
+    if (!evaluatedProbes.has(p)) return false;
+    targetU.set(from.u); targetLo.set(from.uLo);
+    addToState(targetU, targetLo, v, s);
+    for (let k = 0; k < L.n; k++) if (!Object.is(p.u[k], targetU[k]) || !Object.is(p.uLo[k], targetLo[k])) return false;
+    for (let t = 0; t < p.V.length; t++) if (!Object.is(p.V[t], from.V[t])) return false;
+    return true;
+  }
   const largest = (v) => { let m = 0; for (let k = 0; k < v.length; k++) m = Math.max(m, Math.abs(v[k])); return m; };
   function refreshReading(point) {
     readable = sc.refresh(point).usable;
@@ -614,8 +629,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     B.rhs.fill(0);
     const big = Math.max(largest(E), useOlder ? largest(Eprevious) : 0), s = big > 0 ? 1e-7 / big : 0;
     if (big > 0) {
-      perturbed(probeA, old, E, s);
-      if (useOlder) perturbed(probeB, older, Eprevious, s);
+      if (useOlder && !holds(probeB, older, Eprevious, s) && holds(probeA, older, Eprevious, s)) { const p = probeA; probeA = probeB; probeB = p; }
+      if (!holds(probeA, old, E, s)) perturbed(probeA, old, E, s);
+      if (useOlder && !holds(probeB, older, Eprevious, s)) perturbed(probeB, older, Eprevious, s);
       eqn.use(probeA, useOlder ? probeB : null, h, dtLast); q.residual(candidate); B.Fp.set(q.F);
     }
     eqn.use(old, useOlder, h, dtLast); q.residual(candidate);
@@ -662,6 +678,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (carryLost || !(big > 0)) return;
     const s = 1e-5 / big;
     perturbed(probeA, before, E, s);
+    // (the projection writes probeB and reads probeA: neither stands for an evaluation after it)
+    evaluatedProbes.delete(probeA); evaluatedProbes.delete(probeB);
     probeB.V.set(after.V);
     const why = projectStart(model, probeB, project, probeA, changes);
     if (why) { carryLost = `the voltage jump at t=${time}: its projection from the carried error's perturbed state: ${why}`; return; }
