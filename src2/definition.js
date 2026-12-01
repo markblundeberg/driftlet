@@ -114,7 +114,14 @@ function fields(obj, path, slice, later = []) {
 function interfacesByFace(def, regions, nf) {
   const out = Array.from({ length: nf }, (_, f) => ({ path: `interfaces[${f}]`, def: undefined }));
   const given = def.interfaces;
-  if (given === undefined) return out;
+  if (given === undefined) {
+    // (none written: each face's messages name it by the key that would write it, 'A|B', where the
+    // regions' names key it alone; 'interfaces[0]' named a list the user never wrote, D2's finding 3)
+    const named = def.regions.every((reg) => typeof reg?.name === 'string' && reg.name.trim().length > 0 && !reg.name.includes('|'));
+    const keys = named ? Array.from({ length: nf }, (_, f) => `${regions[f].name.trim()}|${regions[f + 1].name.trim()}`) : [];
+    keys.forEach((k, f) => { if (keys.indexOf(k) === keys.lastIndexOf(k)) out[f].path = `interfaces[${shown(k)}]`; });
+    return out;
+  }
   if (Array.isArray(given)) {
     need(given.length <= nf, `interfaces must be an array of at most ${nf} entries, one per face between regions, or an object keyed 'A|B' by their regions' names`);
     given.forEach((d, f) => { out[f].def = d; });
