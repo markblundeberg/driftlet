@@ -5,7 +5,8 @@
 // Every function here returns plain data (JSON-able: no functions, no classes), for a definition or
 // for a call's controls, or a number or array read from data or a result, and refuses a bad
 // argument by throwing a KitError naming the fix. Nothing here solves or compiles, but check(r),
-// which solves the result's device again, and describe(def), which compiles def (below).
+// which solves the result's device again, and describe(def), which compiles def (below). particles(r)
+// returns a swarm (an object with methods, the one exception to plain data).
 // - units: SI from the units people type (perCm3, um, nm, eV → J/mol, mV, uAperCm2, uFperCm2,
 //   mSperCm2, molar, millimolar, cm2PerS, cm3PerS, cm6PerS) and back (toPerCm3, toUm, toNm, toEV,
 //   toMolar, toCm2PerS); 1.x's members, with the draft's.
@@ -87,6 +88,12 @@
 //   name) → { role, slot }, a charged species' colour; typeset(name, z) → 'SO₄²⁻'. A result's species
 //   charges and region names come from its device (a copy of a result takes { definition }). The
 //   drawing is src2/plot.js (bandDiagram(r), levelChart(traces)).
+// - polarization(r, { interface: 'A|B' } | { port, x }, V, { surface }) (polarization.js) → an
+//   electrode's curves at levels V with the solution beside it held: each reaction's compiled law with
+//   the metal's level moved, r's own rate to the bit at its level; the surface held or in equilibrium.
+// - particles(r, { species, dots, weight, cap, cells, random }) (particles.js) → a swarm of dots that
+//   samples r's concentrations, fluxes and reactions' one-way rates; .step(dt), .update(r).
+//   Both read the result's compiled device (they solve nothing), so a copy of a result is refused.
 // - build, layer, combine, alloy, recorder, injector, photogeneration, recombination: 1.x's, retired
 //   (D10): each throws its 2.0 form.
 import { FARADAY, AVOGADRO, GAS_CONSTANT } from './constants.js';
@@ -103,6 +110,8 @@ export { unitWarnings } from './unit-warnings.js';
 export { check } from './check.js';
 export { describe } from './describe.js';
 export { traces, speciesRole, typeset } from './traces.js';
+export { particles } from './particles.js';
+export { polarization } from './polarization.js';
 
 export { KitError };
 function drive(fn, { V, I, R }) {
