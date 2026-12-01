@@ -788,7 +788,10 @@ function attemptRun(model, state, drive, options, control, leases) {
   const oldest = milne ? sample(model) : null, pred = milne ? sample(model) : null;
   // (ΔP of the last two accepted steps, and their charge floors)
   const passed = milne ? [new Float64Array(nextV.length), new Float64Array(nextV.length)] : null, passedFloor = [0, 0];
-  let tOldest = NaN, depth = 0;
+  // (hOldest: the step from the oldest sample to older, kept as a step, not a difference of clock times:
+  // late on the clock the difference loses the step's low bits, and a run at t0 = 600 s was no longer
+  // the one at 0 to the bit)
+  let tOldest = NaN, hOldest = NaN, depth = 0;
   if (milne) {
     diagnostics.milne = 0;
     // (a call that continues a history without the chain: the last step's charge as h·I, its ledger's;
@@ -804,6 +807,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       chain.passed.every((P) => P instanceof Float64Array && P.length === nT0 && P.every(Number.isFinite)) &&
       Array.isArray(chain.floors) && chain.floors.length === 2 && chain.floors.every((f) => Number.isFinite(f) && f >= 0))) return fail('invalid transient history (its Milne chain, state.history.milne)');
     oldest.u.set(chain.oldest.u); oldest.uLo.set(chain.oldest.uLo); tOldest = chain.oldest.time; depth = chain.depth;
+    hOldest = Number.isFinite(chain.step) && chain.step > 0 ? chain.step : older.time - tOldest;
     chain.passed.forEach((P, k) => passed[k].set(P)); chain.floors.forEach((f, k) => { passedFloor[k] = f; });
   }
   function milneEstimate(h, h1, h2) {
@@ -1019,7 +1023,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         coarseCut = lastEq !== eqn;
         carry(useOlder, h);
         if (milne && useOlder && depth >= 3) {
-          const h2 = older.time - tOldest;
+          const h2 = hOldest;
           if (h2 > 0) { error = milneEstimate(h, dtLast, h2); milned = Number.isFinite(error); }
           if (!milned) diagnostics.milneFallbacks = (diagnostics.milneFallbacks ?? 0) + 1;
         }
@@ -1086,7 +1090,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     diagnostics.lastTime = end;
     diagnostics.largestStep = Math.max(diagnostics.largestStep ?? 0, h);
     if (milne) {
-      oldest.u.set(older.u); oldest.uLo.set(older.uLo); tOldest = older.time;
+      oldest.u.set(older.u); oldest.uLo.set(older.uLo); tOldest = older.time; hOldest = dtLast;
       // (this step's ΔP, by its own formula: BDF2's, or BE's h·I)
       const q = useOlder ? h / dtLast : 0, a = (1 + 2 * q) / (1 + q), b = (q * q) / (1 + q), last = passed[1];
       passed[1] = passed[0]; passed[0] = last;
@@ -1282,7 +1286,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time },
         // (errorEstimate 'milne': its predictor's chain, the sample before previous, the charges passed over
         // the last two steps and their floors)
-        ...(milne && depth > 0 && { milne: { depth, oldest: { u: Float64Array.from(oldest.u), uLo: Float64Array.from(oldest.uLo), time: tOldest }, passed: passed.map((P) => Float64Array.from(P)), floors: [...passedFloor] } }) } }),
+        ...(milne && depth > 0 && { milne: { depth, step: hOldest, oldest: { u: Float64Array.from(oldest.u), uLo: Float64Array.from(oldest.uLo), time: tOldest }, passed: passed.map((P) => Float64Array.from(P)), floors: [...passedFloor] } }) } }),
     },
   };
 }
