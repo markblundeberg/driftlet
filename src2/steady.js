@@ -1243,6 +1243,24 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
         if (r2.ok) return { ...r2, diagnostics: { ...r2.diagnostics, reactionSeeds: true } };
       }
     }
+    // (a stall from levels spread linearly between two holds: a junction's trace, its concentration
+    // mixed geometrically between its baths', far under the steady state's beside its own bath (C1's
+    // CaCl₂ + MgCl₂ | LiCl junction, its 1 nM Li⁺, start.js tier 2c). Once more from those stretches'
+    // concentrations mixed linearly between their holds; stalled again, name them and the staged start)
+    if (!r.ok && start.mixable?.length && !r.diagnostics?.identities) {
+      let again;
+      try { again = { ...coldStart(model, V, { mixed: true }), ...(state && { targets: state.targets, time: state.time }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
+      let r2;
+      if (again) {
+        r2 = runNewton(model, again, c, o, { probeIslands });
+        if (r2.ok) return { ...r2, diagnostics: { ...r2.diagnostics, mixedStart: true } };
+      }
+      const wide = start.mixable.filter((m) => m.decades >= 3).sort((a, b) => b.decades - a.decades);
+      if (wide.length) {
+        const names = wide.map((m) => `'${model.spec.species[m.species].name}' (${m.decades.toFixed(1)} decades)`).join(', ');
+        return { ...r, reason: `${r.reason}. ${names} span${wide.length > 1 ? '' : 's'} that much between the holds that feed ${wide.length > 1 ? 'them' : 'it'}, and the cold start failed from levels spread linearly between the holds and again from concentrations mixed linearly, Henderson's profile (${r2 ? r2.reason : 'no such start'}). Stage it: solve the device with the small concentration raised (its bath's trace two or three decades up), then edit that device back toward this one's baths a few decades at a time, each solve from the last state carried over (staged.edit(patch) → next; next.solve({ from: next.carry(last.state) }))` };
+      }
+    }
     if (!r.ok && start.guessed?.length && !r.diagnostics?.identities) {
       const names = start.guessed.map((i) => `'${model.spec.species[i].name}'`).join(', ');
       return { ...r, reason: `${r.reason}. The cold start put ${names} at a reaction's zero affinity with the held levels (no c0 for ${start.guessed.length > 1 ? 'them' : 'it'}), which a network driven away from equilibrium can be far from: give ${start.guessed.length > 1 ? 'them' : 'it'} c0, a guess at the steady state, which the cold start then takes` };
