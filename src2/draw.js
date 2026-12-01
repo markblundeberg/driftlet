@@ -51,9 +51,6 @@ import { FARADAY } from './constants.js';
 import { butlerVolmer, marcus } from './constitutive.js';
 import { mhcIntegral } from './kernels/marcus.js';
 
-// d^q for a stoichiometric (integer) q ≥ 1
-function ipow(d, q) { let v = d; for (let k = 1; k < q; k++) v *= d; return v; }
-
 const scratch = new Map();
 function scratchFor(m, n) {
   const key = `${m}:${n}`;
@@ -128,8 +125,10 @@ const MHC = {
   },
 };
 
+// (k0: with a fourth argument, out[0] = ∂r/∂ln k0, which drawnOnSites reads: k0 scales the undrawn
+// forward and backward rates alike, so ∂g/∂ln k0 = −(r̄_f·F_f − r̄_b·F_b), and undrawn it is r̄ itself)
 function drawnValue(kin) {
-  return function value(p, x, slope) {
+  return function value(p, x, slope, k0 = null) {
     const u = unpack(p, kin.head), { m, n } = u, S = scratchFor(m, n), s = x[m + 1];
     // the undrawn law, its value and slopes (its own, saturation included)
     for (let k = 0; k <= m; k++) S.x[k] = x[k];
@@ -153,19 +152,25 @@ function drawnValue(kin) {
     slope.fill(0);
     if (!any || rbar === 0 || !Number.isFinite(rbar) || !kin.split(p, u, x, S)) {
       for (let k = 0; k <= m; k++) slope[k] = S.plain[k];
+      if (k0) k0[0] = rbar;
       return rbar;
     }
-    // forward and backward rates apart: r̄ = r̄_f − r̄_b
+    // forward and backward rates apart: r̄ = r̄_f − r̄_b. g is written about the undrawn rate, g(r) =
+    // r − r̄ − r̄_f·(F_f − 1) + r̄_b·(F_b − 1), each F − 1 by expm1 of Σ|ν|·log1p(νκr): near a = 0
+    // r̄_f·F_f − r̄_b·F_b cancelled to r̄_f's rounding (Marcus–Hush–Chidsey's two integrals agree only
+    // to their own), and the drawn rate at a = 1e-18 came back half the undrawn one, or 1e-82 for
+    // −7.5e-22, a current at equilibrium 7e-22 A/m² no correction could see (Stage 4's B5b)
     const rf = S.rf, rb = S.rb;
     const nu = (k) => p[u.nu + k];
     const parts = (r) => {
-      let Ff = 1, Fb = 1, sf = 0, sb = 0;
+      let LF = 0, LB = 0, sf = 0, sb = 0;
       for (let k = 0; k < m; k++) {
         if (S.kap[k] === 0) continue;
-        const v = nu(k), d = 1 + v * S.kap[k] * r, q = Math.abs(v);
-        if (v < 0) { Ff *= ipow(d, q); sf += (q * v * S.kap[k]) / d; } else { Fb *= ipow(d, q); sb += (q * v * S.kap[k]) / d; }
+        const v = nu(k), x = v * S.kap[k] * r, q = Math.abs(v);
+        if (v < 0) { LF += q * Math.log1p(x); sf += (q * v * S.kap[k]) / (1 + x); } else { LB += q * Math.log1p(x); sb += (q * v * S.kap[k]) / (1 + x); }
       }
-      return { Ff, Fb, sf, sb, g: r - rf * Ff + rb * Fb, dg: 1 - rf * Ff * sf + rb * Fb * sb };
+      const Ff = Math.exp(LF), Fb = Math.exp(LB), mF = Math.expm1(LF), mB = Math.expm1(LB);
+      return { Ff, Fb, mF, mB, sf, sb, g: r - rbar - rf * mF + rb * mB, dg: 1 - rf * Ff * sf + rb * Fb * sb };
     };
     // the root lies between 0 and r̄ (g(0) = −r̄, g(r̄) has r̄'s sign), and where every drawn factor
     // 1 + νκr stays positive: at a product's edge of that (its factor 0) g < 0, at a reactant's g > 0,
@@ -186,9 +191,10 @@ function drawnValue(kin) {
       if (Math.abs(next - r) <= 4 * Number.EPSILON * Math.abs(r) || hi - lo <= 4 * Number.EPSILON * Math.abs(r)) { r = next; break; }
       r = next;
     }
-    // slopes by the implicit function: ∂r/∂x = −(∂g/∂x)/(∂g/∂r)
+    // slopes by the implicit function: ∂r/∂x = −(∂g/∂x)/(∂g/∂r), ∂g/∂x = −∂r̄/∂x − (F_f − 1)·∂r̄_f/∂x + (F_b − 1)·∂r̄_b/∂x
     const q = parts(r), inv = 1 / q.dg;
-    for (let k = 0; k <= m; k++) slope[k] = -(-q.Ff * S.dF[k] + q.Fb * S.dB[k]) * inv;
+    for (let k = 0; k <= m; k++) slope[k] = (S.plain[k] + q.mF * S.dF[k] - q.mB * S.dB[k]) * inv;
+    if (k0) k0[0] = (rbar + rf * q.mF - rb * q.mB) * inv;
     // through κ: ∂g/∂κ_k = −r̄_f F_f·|ν|ν r/d (reactant) or r̄_b F_b·|ν|ν r/d (product)
     for (let k = 0; k < m; k++) {
       if (S.kap[k] === 0) continue;
@@ -203,7 +209,7 @@ function drawnValue(kin) {
 function drawnLaw(name, kin) {
   const value = drawnValue(kin), grads = new Map();
   return Object.freeze({
-    name, version: 1, arity: -1, scratch: 0,
+    name, version: 2, arity: -1, scratch: 0,
     // (its affinity input: a, after the m participants' ζ; layout reads it by index from the end, so
     // given per channel: features.js sets the channel's affinity)
     value,
@@ -223,11 +229,67 @@ function drawnLaw(name, kin) {
 export const butlerVolmerDrawn = drawnLaw('butler-volmer-drawn', BV);
 export const marcusDrawn = drawnLaw('marcus-drawn', MHC);
 const KINETICS = new Map([[butlerVolmerDrawn, BV], [marcusDrawn, MHC]]);
-/** Whether a channel's law is a drawn one (drawReport reads its params). */
-export const isDrawn = (law) => KINETICS.has(law);
+
+// A drawn reaction on an electrode's sites (a conductor face's surface, definition.js conductorFace):
+// the drawn law with its k0 times θ₀^K, θ₀ = 1/(1 + Σ e^{ζ_s}) the bare fraction of a Langmuir lattice
+// whose species' ζ_s = ln(θ_s/θ₀) are its last m inputs, K its last param (adsorption.js sited's
+// factor). Inside the draw, not on its result: θ₀^K scales the undrawn forward and backward rates
+// alike, and the drawn rate, the root of g(r) above, isn't linear in them (sited's r·θ₀^K would be
+// the root at the undrawn k0, scaled). Its surface species are undrawn participants of the base
+// (ion −1, κ = 0), read at ζ_s, so with K = m + R (R its surface reactants' Σ|ν|) it is the port's
+// Langmuir kinetics, forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ) (features.js). ∂r/∂ζ_s = −K·θ_s·∂r/∂ln k0,
+// θ_s = e^{ζ_s}·θ₀, ∂r/∂ln k0 the base's own (drawnValue's k0 out). A positive factor on k0: the
+// base's second law is its own. drawnOnSites(base, nb, m): inputs (the base's nb, then the m ζ_s),
+// p = [the base's …, K]. Memoised by (base, nb, m).
+const onSites = new Map();
+export function drawnOnSites(base, nb, m) {
+  if (!KINETICS.has(base)) throw new RangeError(`drawnOnSites: ${base.name} is not a drawn law`);
+  const id = `${base.name}/${nb}/${m}`;
+  if (onSites.has(id)) return onSites.get(id);
+  const value = base.value, xs = new Float64Array(nb), bs = new Float64Array(nb), dk = new Float64Array(1);
+  let pp = new Float64Array(0);
+  function sitedValue(p, x, slope) {
+    const np = p.length - 1, K = p[np];
+    if (pp.length !== np) pp = new Float64Array(np);
+    for (let k = 0; k < np; k++) pp[k] = p[k];
+    // L = ln(1 + Σ e^ζ) = −ln θ₀, without overflow
+    let top = 0;
+    for (let s = 0; s < m; s++) top = Math.max(top, x[nb + s]);
+    let S = Math.exp(-top);
+    for (let s = 0; s < m; s++) S += Math.exp(x[nb + s] - top);
+    const L = top + Math.log(S);
+    pp[0] = p[0] * Math.exp(-K * L);
+    for (let k = 0; k < nb; k++) xs[k] = x[k];
+    const r = value(pp, xs, bs, dk);
+    for (let k = 0; k < nb; k++) slope[k] = bs[k];
+    for (let s = 0; s < m; s++) slope[nb + s] = -K * Math.exp(x[nb + s] - L) * dk[0];
+    return r;
+  }
+  const grad = new Float64Array(nb + m), xv = new Float64Array(nb + m);
+  const law = Object.freeze({
+    name: `sited-${base.name}-${nb}-${m}`, version: `1.${base.version}`, arity: nb + m, scratch: 0,
+    value: sitedValue,
+    dual(p, X, out) {
+      for (let q = 0; q < nb + m; q++) xv[q] = X[q][0];
+      const v = sitedValue(p, xv, grad);
+      out.fill(0);
+      out[0] = v;
+      for (let q = 0; q < nb + m; q++) for (let l = 1; l < out.length; l++) out[l] += grad[q] * X[q][l];
+      return out;
+    },
+  });
+  onSites.set(id, law);
+  SITED.set(law, base);
+  return law;
+}
+const SITED = new Map();
+/** Whether a channel's law is a drawn one, on sites or not (drawReport reads its params). */
+export const isDrawn = (law) => KINETICS.has(law) || SITED.has(law);
 
 /** The draw at a state, per electrolyte participant k: { k, theta, drawn, shift } (above); law the channel's. */
 export function drawReport(p, x, r, law = butlerVolmerDrawn) {
+  // (on sites: its base's params, without K; its inputs the base's first, its rate the drawn one)
+  if (SITED.has(law)) { p = p.subarray ? p.subarray(0, p.length - 1) : p.slice(0, -1); law = SITED.get(law); }
   const u = unpack(p, KINETICS.get(law).head), { m, n } = u, c = new Float64Array(n), z = new Float64Array(n), s = x[m + 1];
   for (let j = 0; j < n; j++) { c[j] = p[u.cref + j] * Math.exp(x[m + 2 + j]); z[j] = p[u.zi + j]; }
   const out = diffuseScratch(n), B = 2 * FARADAY * u.A;

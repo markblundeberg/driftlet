@@ -30,6 +30,15 @@ function metres(x) {
   return `${Number((x * s).toPrecision(4))} ${u}`;
 }
 
+// A species' name by its index: a device species', or past them an electrode's surface species (a
+// port's or a conductor face's, definition.js: each its own index), with its owner.
+export function speciesLabel(spec, i) {
+  if (spec.species[i]) return spec.species[i].name;
+  for (const p of spec.ports ?? []) for (const sf of p.surface ?? []) if (sf.index === i) return `${sf.name} (a surface species of port '${p.name}')`;
+  for (const fc of spec.faces ?? []) for (const sf of fc.surface ?? []) if (sf.index === i) return `${sf.name} (a surface species of face '${fc.name}')`;
+  return `species ${i}`;
+}
+
 function context(spec) {
   const { regions, faces = [], species, grid, ports = [], light = [] } = spec;
   const regionOf = (g) => {
@@ -38,7 +47,7 @@ function context(spec) {
   };
   // (a region the definition left unnamed is its path; normalize calls it 'region r')
   const region = (r) => (!regions[r] ? `region ${r}` : regions[r].name === `region ${r}` ? `regions[${r}]` : `region '${regions[r].name}'`);
-  const sp = (i) => species[i]?.name ?? `species ${i}`;
+  const sp = (i) => (species[i] ? species[i].name : speciesLabel(spec, Number(i)));
   const at = (g) => {
     g = Number(g);
     if (!(g >= 0 && g < grid.x.length)) return `node ${g}`;
@@ -61,7 +70,9 @@ function context(spec) {
   const lightNamed = (n) => light.some((l) => l.name === n);
   // (a port's gate or surface species by its name, its index where it has none)
   const portPart = (n, part, q) => { const x = ports.find((p) => p.name === n)?.[part]?.[q]; return x?.name !== undefined ? `'${x.name}'` : q; };
-  return { region, sp, at, span, face, sideOf, gate, terminal, isPort, lightNamed, portPart };
+  // (a conductor face's surface species by its name)
+  const facePart = (f, q) => { const x = faces[f]?.surface?.[q]; return x?.name !== undefined ? `'${x.name}'` : q; };
+  return { region, sp, at, span, face, sideOf, gate, terminal, isPort, lightNamed, portPart, facePart };
 }
 
 const N = '(\\d+)', SIDE = '(left|right)', NAME = "([^\\s:@,;()'\"›]+)";
@@ -85,6 +96,9 @@ export const KEY_PATTERNS = [
   [re(`\\bgate@${N}:${N}\\b`), (c, f, k) => c.gate(f, k)],
   [re(`\\blink@${N}:${N}\\b`), (c, f, i) => `the link for ${c.sp(i)} across ${c.face(f)}`],
   [re(`\\bsurface@${N}\\b`), (c, f) => `the surface charge of ${c.face(f)}`],
+  [re(`\\bfsurf@${N}:${N}\\b`), (c, f, q) => `the level of surface species ${c.facePart(f, q)} of ${c.face(f)}`],
+  [re(`\\bfsurf@${N}\\b`), (c, f) => `the surface of ${c.face(f)}`],
+  [re(`\\bfcov@${N}:${N}\\b`), (c, f, q) => `the coverage of surface species ${c.facePart(f, q)} of ${c.face(f)}`],
   [re(`\\bbv${N}@${N}\\b`), (c, k, f) => `reactions[${k}] of ${c.face(f)}`],
   [re(`\\bface:${N}\\b`), (c, f) => c.face(f)],
   [re(`\\bpbv${N}@${NAME}:${N}\\b`), (c, q, n, g) => `reactions[${q}] of port '${n}' at ${c.at(g)}`],
@@ -129,7 +143,7 @@ export const KEY_PATTERNS = [
 
 // any internal key: a family prefix and '@' or ':' before an index or a name (prose such as
 // "light: { … }" or "regions[0]" is not one)
-export const RAW = /\b(?:face|faceN|faceD|faceC|diffuse|innerC|inner|adsorb|ads|plane|gate|link|surface|bv\d+|pbv\d+|pcap|pgate|psurf|pcov|plink|clink|out|port|plate|source|series|V|light|rx\d+|stat|fixed|sg|ms|adv|vel|compress|mix|hop|ohm|disp|amount|eta|phi)@[\w+-]|\b(?:region|segments|face|contact|port|reaction):[\w]/;
+export const RAW = /\b(?:face|faceN|faceD|faceC|diffuse|innerC|inner|adsorb|ads|plane|gate|link|surface|bv\d+|pbv\d+|pcap|pgate|psurf|pcov|fsurf|fcov|plink|clink|out|port|plate|source|series|V|light|rx\d+|stat|fixed|sg|ms|adv|vel|compress|mix|hop|ohm|disp|amount|eta|phi)@[\w+-]|\b(?:region|segments|face|contact|port|reaction):[\w]/;
 
 // a node in words: x = 0.25 µm (node 5, region 'cell')
 export function nodeWords(spec, g) { return context(spec).at(g); }
