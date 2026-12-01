@@ -1,0 +1,283 @@
+// particles(r) (src2/particles.js): the dots are a stochastic sample of a result. In a long run each
+// cell holds, on average, the dots its concentration gives, the dots crossing each boundary, net, are
+// its flux, and each reaction makes and unmakes them at its one-way rates. 1.x's test/particles.test.js
+// on 2.0 devices, and two cases 2.0 adds (a face's and a port's reactions, each at its exchange rate
+// in equilibrium). Seeded, so each run is the same; the tolerances are four standard deviations of the
+// sampling (or what a time-correlated count allows, said where).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { aqueous, metal, ohmic, bath, half, particles, KitError } from '../src2/kit.js';
+
+const T = 298.15, RT = GAS_CONSTANT * T;
+const seeded = (seed) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+const solved = (def) => { const r = compile(def).solve(); assert.ok(r.ok, r.reason); return r; };
+const within = (count, want, what, sigma = Math.sqrt(want)) => assert.ok(Math.abs(count - want) < 4 * sigma, `${what}: ${count}, expected ${want} ± ${sigma.toPrecision(3)}`);
+
+// A neutral species diffusing through a gel slab between two baths: c falls linearly from 1 to 0.1
+// mol/m³, J = D Δc/L. With decay, it also decays in the slab, X → nothing (its equilibrium
+// concentration ~e⁻²⁰), and the far side is closed.
+const gel = (length = 1e-4, { decay = 0, right = 'bath' } = {}) => {
+  const mu0 = decay ? 20 * RT : 0;
+  return {
+    version: 2, T, species: [{ name: 'X', z: 0, cRef: 1 }],
+    materials: { gel: { epsr: 0, species: { X: { D: 1e-9, mu0 } } } },
+    regions: [{ name: 'gel', material: 'gel', length }],
+    bulkReactions: decay ? [{ equation: 'X = 0', kf: { gel: decay } }] : [],
+    contacts: {
+      left: { phi: 'uncharged', species: { X: { type: 'equilibrium', mu: mu0 } } },
+      right: right === 'bath' ? { phi: 'uncharged', species: { X: { type: 'equilibrium', mu: mu0 + RT * Math.log(0.1) } } } : { phi: 'uncharged' },
+    },
+    grid: { hmax: 1e-6 },
+  };
+};
+const slab = (opts) => solved(gel(1e-4, opts));
+
+// Run a swarm, sampling the dots in each cell every step after a warm-up.
+const run = (sw, nm, dt, steps) => {
+  for (let i = 0; i < steps / 10; i++) sw.step(dt);
+  sw.crossed[nm].up.fill(0);
+  sw.crossed[nm].down.fill(0);
+  const hist = new Float64Array(sw.cells.length);
+  for (let i = 0; i < steps; i++) {
+    sw.step(dt);
+    for (const d of sw.dots) if (d.species === nm) hist[d.cell]++;
+  }
+  return { mean: hist.map((v) => v / steps), T: dt * steps };
+};
+
+test('through a slab, the dots fill each cell as its concentration does, and cross it net at the flux', () => {
+  const r = slab(), J = (1e-9 * 0.9) / 1e-4;
+  assert.ok(Math.abs(r.flux.X[10] / J - 1) < 1e-9);
+  const sw = particles(r, { dots: 500, cells: 20, random: seeded(1) });
+  const h = sw.cells[0].x1 - sw.cells[0].x0;
+  const { mean, T: span } = run(sw, 'X', (0.2 * h * h) / 1e-9, 20000);
+  // (the counts are correlated in time, a dot staying ~h²/2D, so 3% where Poisson would say 1%)
+  const ex = sw.expected('X');
+  mean.forEach((m, K) => assert.ok(Math.abs(m / ex[K] - 1) < 0.03, `cell ${K}: ${m} dots on average, expected ${ex[K]}`));
+  // net crossings at the middle boundary: J T / w, give or take √(gross)
+  const k = sw.cells.length >> 1, { up, down } = sw.crossed.X;
+  within(up[k] - down[k], (J * span) / sw.weight.X, 'net crossings', Math.sqrt(up[k] + down[k]));
+});
+
+test('where a species decays, the dots are unmade at its rate, and they fill the profile it leaves', () => {
+  const k = 1e-9 / (20e-6 * 20e-6); // a decay length of 20 µm in the 100 µm slab
+  const r = slab({ decay: k, right: 'closed' });
+  const sw = particles(r, { dots: 400, cells: 25, random: seeded(3) });
+  const h = sw.cells[0].x1 - sw.cells[0].x0;
+  const { mean, T: span } = run(sw, 'X', (0.2 * h * h) / 1e-9, 20000);
+  const ex = sw.expected('X');
+  mean.forEach((m, K) => { if (ex[K] > 5) assert.ok(Math.abs(m / ex[K] - 1) < 0.05, `cell ${K}: ${m} dots on average, expected ${ex[K]}`); });
+  // all that enters is unmade: net entry from the bath is the decay, D c₀ tanh(L/λ)/λ
+  const lam = 20e-6, J = (1e-9 * Math.tanh(1e-4 / lam)) / lam;
+  assert.ok(Math.abs(r.terminals.left.supply.X / J - 1) < 0.01);
+  const { up, down } = sw.crossed.X;
+  within(up[0] - down[0], (J * span) / sw.weight.X, 'net dots in from the bath', Math.sqrt(up[0] + down[0]));
+});
+
+test('across a membrane, the dots crossing each way are its one-way fluxes, in Ussing\'s ratio', () => {
+  const OUT = { 'K+': 5, 'Cl-': 5 }, IN = { 'K+': 140, 'Cl-': 140 }, VT = RT / FARADAY;
+  for (const V of [-0.05, 0.03]) {
+    const r = solved({
+      version: 2, T, library: [aqueous(['K+', 'Cl-'], { epsr: 0 })],
+      regions: [{ name: 'out', material: 'water', length: 2e-6, c0: OUT }, { name: 'in', material: 'water', length: 2e-6, c0: IN }],
+      interfaces: { 'out|in': { capacitance: { C: 0.01 }, diffuse: { epsr: 78.3 }, species: { 'K+': { type: 'permeability', P: 1e-5 }, 'Cl-': 'blocked' } } },
+      contacts: { left: bath(OUT, { reference: 'phi', V: 0 }), right: bath(IN, { reference: 'phi', V }) },
+      grid: { hmin: 20e-9, hmax: 100e-9 },
+    });
+    // the face's one-way fluxes, in Ussing's ratio J_in/J_out = c_out/(c_in e^{FV_m/RT}) at its planes
+    const f = r.interfaces['out|in'], [inward, outward] = f.oneWay['K+'];
+    const cOut = f.diffuse.left.plane['K+'], cIn = f.diffuse.right.plane['K+'];
+    assert.ok(Math.abs(inward / outward / (cOut / (cIn * Math.exp(f.V / VT))) - 1) < 1e-9, `V ${V}: Ussing's ratio`);
+    assert.ok(Math.abs((inward - outward) / f.flux['K+'] - 1) < 1e-9);
+    // the dots crossing each way: the one-way flux × T / w, give or take its square root
+    const sw = particles(r, { species: ['K+'], dots: 300, cells: 10, random: seeded(7) });
+    const h = sw.cells[0].x1 - sw.cells[0].x0;
+    const { T: span } = run(sw, 'K+', (0.3 * h * h) / 1.96e-9, 100000);
+    const k = sw.cells.findIndex((cl) => cl.region === 1), w = sw.weight['K+'];
+    within(sw.crossed['K+'].up[k], (inward * span) / w, `V ${V}: dots across inward`);
+    within(sw.crossed['K+'].down[k], (outward * span) / w, `V ${V}: dots across outward`);
+  }
+});
+
+test('in equilibrium, a bulk reaction still makes and unmakes dots, each at its one-way rate', () => {
+  // X = nothing in a closed gel, at equilibrium (c = c_ref = 1 mol/m³): forward and backward rates
+  // both k·c, which the dots show as made and unmade
+  const k = 50, r = solved({
+    version: 2, T, species: [{ name: 'X', z: 0, cRef: 1 }],
+    materials: { gel: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } },
+    regions: [{ name: 'gel', material: 'gel', length: 1e-4, c0: { X: 1 } }],
+    bulkReactions: [{ equation: 'X = 0', kf: { gel: k } }],
+    contacts: { left: { phi: 'uncharged' }, right: { phi: 'uncharged' } },
+  });
+  assert.ok(r.bulkReactions[0].rate.every((v) => Math.abs(v) < 1e-9), 'at rest');
+  const sw = particles(r, { dots: 300, cells: 10, random: seeded(11) });
+  const dt = 1e-3, steps = 4000;
+  let made = 0, unmade = 0;
+  for (let i = 0; i < steps; i++) {
+    sw.step(dt);
+    for (const ev of sw.events) { if (ev.kind === 'made') made++; if (ev.kind === 'unmade') unmade++; }
+  }
+  const want = k * (1e-4 / sw.weight.X) * dt * steps; // each about k × (dots) × T
+  within(made, want, 'made');
+  within(unmade, want, 'unmade');
+});
+
+test('in equilibrium, an electrode\'s reaction makes and unmakes its dots beside the face at its exchange rate, and a port\'s through its window', () => {
+  // a silver face at rest (both metals at 0 V): Ag⁺ + e⁻ = Ag both ways at i₀ = k0·(c_plane/c_ref)^{1−α},
+  // the plane's Ag⁺ beyond the diffuse layer (its draw across the layer ~1e-5 of it at this k0)
+  const alpha = 0.3, k0 = 1e-2, face = { capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.3 }, reactions: [{ ...half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 }), k0, alpha }] };
+  const r = solved({
+    version: 2, T, library: [aqueous(['Ag+', 'NO3-'], { epsr: 0 }), metal('Ag')],
+    regions: [{ name: 'a', material: 'Ag', length: 1e-6 }, { name: 'w', material: 'water', length: 20e-6, c0: { 'Ag+': 10, 'NO3-': 10 } }, { name: 'b', material: 'Ag', length: 1e-6 }],
+    interfaces: { 'a|w': face, 'w|b': face }, contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 0 }) }, grid: { hmin: 0.2e-6, hmax: 1e-6 },
+  });
+  const i0 = k0 * Math.pow(r.interfaces['a|w'].diffuse.right.plane['Ag+'] / 1000, 1 - alpha);
+  const sw = particles(r, { species: ['Ag+'], dots: 400, cells: 20, random: seeded(13) });
+  const first = sw.cells.find((cl) => cl.region === 1), dt = 2e-4, steps = 5000;
+  let made = 0, unmade = 0;
+  for (let i = 0; i < steps; i++) {
+    sw.step(dt);
+    for (const ev of sw.events) {
+      if (!(ev.x >= first.x0 && ev.x <= first.x1)) continue;
+      if (ev.kind === 'made') made++;
+      if (ev.kind === 'unmade') unmade++;
+    }
+  }
+  const want = (i0 * dt * steps) / sw.weight['Ag+'];
+  within(made, want, 'Ag⁺ made beside the left face');
+  within(unmade, want, 'Ag⁺ unmade beside the left face');
+  // an iron electrode spread through 10 µm of FeCl₂ (a port), floating: Fe²⁺ + 2e⁻ = Fe both ways at
+  // i₀ = k0·(c/c_ref)^{1−α} per m² of electrode, area·L of it per m² of cross-section
+  const port = solved({
+    version: 2, T, library: [aqueous(['Fe2+', 'Cl-'], { epsr: 0 }), { species: [{ name: 'e-', z: -1 }] }],
+    regions: [{ name: 'film', material: 'water', length: 10e-6, c0: { 'Fe2+': 10, 'Cl-': 20 } }],
+    ports: { iron: { region: 'film', window: [0, 10e-6], I: 0, terminal: 'e-', area: 1e3, reactions: [{ equation: 'Fe2+ + 2 e- = Fe(s)', fixed: { 'Fe(s)': 0 }, k0: 1, alpha: 0.5 }] } },
+    contacts: { right: bath({ 'Fe2+': 10, 'Cl-': 20 }, { reference: 'Cl-', V: 0 }) },
+    grid: { hmin: 1e-6, hmax: 1e-6 },
+  });
+  const sp = particles(port, { species: ['Fe2+'], dots: 300, cells: 10, random: seeded(17) });
+  let pm = 0, pu = 0;
+  const pdt = 1e-3, psteps = 2000;
+  for (let i = 0; i < psteps; i++) {
+    sp.step(pdt);
+    for (const ev of sp.events) { if (ev.kind === 'made') pm++; if (ev.kind === 'unmade') pu++; }
+  }
+  const pWant = (1 * Math.sqrt(10 / 1000) * 1e3 * 10e-6 * pdt * psteps) / sp.weight['Fe2+'];
+  within(pm, pWant, 'Fe²⁺ made in the port\'s window');
+  within(pu, pWant, 'Fe²⁺ unmade in the port\'s window');
+});
+
+test('a step far longer than the hop time is still a sample, density and net crossings, and costs little', () => {
+  const r = slab(), J = (1e-9 * 0.9) / 1e-4;
+  const sw = particles(r, { dots: 500, cells: 20, random: seeded(5) });
+  const h = sw.cells[0].x1 - sw.cells[0].x0;
+  const t0 = performance.now();
+  const { mean, T: span } = run(sw, 'X', (500 * h * h) / 1e-9, 2000); // ~1000 hops a step
+  assert.ok((performance.now() - t0) / 2200 < 2, 'a step costs under 2 ms');
+  const ex = sw.expected('X');
+  mean.forEach((m, K) => assert.ok(Math.abs(m / ex[K] - 1) < 0.05, `cell ${K}: ${m} dots on average, expected ${ex[K]}`));
+  const k = sw.cells.length >> 1, { up, down } = sw.crossed.X;
+  within(up[k] - down[k], (J * span) / sw.weight.X, 'net crossings', Math.sqrt(up[k] + down[k]));
+});
+
+test('a result on another grid redraws the lattice; nonsense, 1.x\'s solution and a copy are refused, naming the fix', () => {
+  const a = slab(), sw = particles(a, { dots: 300, random: seeded(9) });
+  const b = solved(gel(2e-4, { right: 'closed' }));
+  sw.update(b);
+  assert.ok(Math.abs(sw.cells.at(-1).x1 - 2e-4) < 1e-12, 'the lattice spans the new device');
+  const want = sw.expected('X').reduce((s, v) => s + v, 0);
+  within(sw.dots.length, want, 'dots after the redraw');
+  const [t, n] = [sw.time, sw.dots.length];
+  sw.step(NaN).step(-1); // (a first frame; a clock stepped back) nothing moves
+  assert.ok(sw.time === t && sw.dots.length === n);
+  const kitError = (f, re) => assert.throws(f, (e) => e instanceof KitError && re.test(e.message), `expected ${re}`);
+  kitError(() => sw.step(Infinity), /step\(dt\) takes a finite time/);
+  kitError(() => sw.update(null), /update takes a result/);
+  kitError(() => sw.update(b, { resampled: true }), /"resampled" is not an option/);
+  kitError(() => particles(a, { dots: 0 }), /dots must be/);
+  kitError(() => particles(a, { weight: -1 }), /weight of X/);
+  kitError(() => particles(a, { weight: 1e-15 }), /would draw/);
+  kitError(() => particles(a, { species: ['Y'] }), /no species "Y" in the result \(the device's: X\)/);
+  kitError(() => particles(a, { dot: 5 }), /"dot" is not an option/);
+  kitError(() => sw.expected('Y'), /no species "Y"/);
+  kitError(() => particles({ ...a }), /a copy .* no longer knows its device/);
+  kitError(() => particles(compile(gel()), {}), /particles takes a result in 2\.0/);
+});
+
+test('about as many cells as asked, and seas by density, so a wider cell among the rest is no sea', () => {
+  // nodes 1 µm apart: cells 1.25 µm wide are drawn one node each, not two (the nearer width)
+  const a = slab();
+  for (const cells of [80, 120]) {
+    const n = particles(a, { cells, dots: 300 }).cells.length;
+    assert.ok(n > cells / 1.3 && n < cells * 1.3, `${n} cells for ${cells} asked`);
+  }
+  // a uniform concentration is one density everywhere: no seas at a cap just above it, though each
+  // cell (one node, 1 µm, where 0.75 µm was asked) holds more than cap dots
+  const flat = solved({ ...gel(1e-4, { right: 'closed' }), regions: [{ name: 'gel', material: 'gel', length: 1e-4, c0: { X: 1 } }] });
+  const weight = 1e-8, perTarget = (1 * (1e-4 / 133)) / weight; // dots in a cell of the asked width
+  const sw = particles(flat, { cells: 133, weight, cap: 1.2 * perTarget });
+  assert.ok(sw.cells.length < 110, 'cells a node wide, wider than asked');
+  assert.equal(Array.from(sw.sea.X).reduce((s, v) => s + v), 0, 'no seas');
+  assert.ok(Math.abs(sw.dots.length / (1e-4 / weight) - 1) < 0.05, 'all of it in dots');
+});
+
+test('a result off a plane is refused (its fluxes are totals through a cross-section, the amounts per area)', () => {
+  const sphere = solved({ ...gel(1e-4, { right: 'closed' }), regions: [{ name: 'gel', material: 'gel', length: 1e-4, c0: { X: 1 } }], geometry: { type: 'spherical', r0: 1e-6 } });
+  assert.throws(() => particles(sphere), (e) => e instanceof KitError && /a planar device's result, not a spherical one/.test(e.message));
+});
+
+test('a metal between two solutions: no dot crosses it inside the lattice, and the cell past it fills', () => {
+  // (1.x left the metal out of the lattice once, and the cells either side became neighbours: the
+  // right side's dots drained into the left, its first cell 0.1 dots against 33.5 expected; Fable's
+  // review. 1.x's device was a metal between two semiconductors sharing its carrier; in 2.0 nothing
+  // crosses a metal's face but by a reaction, so here it is a bipolar silver electrode.)
+  const face = { capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.3 }, reactions: [{ ...half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 }), k0: 1e-4 }] };
+  const salt = { 'Ag+': 10, 'NO3-': 10 };
+  const r = solved({
+    version: 2, T, library: [aqueous(['Ag+', 'NO3-'], { epsr: 0 }), metal('Ag')],
+    regions: [{ name: 'a', material: 'Ag', length: 1e-6 }, { name: 'w1', material: 'water', length: 10e-6, c0: salt }, { name: 'm', material: 'Ag', length: 2e-6 }, { name: 'w2', material: 'water', length: 10e-6, c0: salt }, { name: 'b', material: 'Ag', length: 1e-6 }],
+    interfaces: { 'a|w1': face, 'w1|m': face, 'm|w2': face, 'w2|b': face },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 0.1 }) }, grid: { hmin: 0.1e-6, hmax: 0.5e-6 },
+  });
+  const sw = particles(r, { species: ['Ag+'], dots: 400, cells: 30, random: seeded(7) });
+  const metalCell = sw.cells.findIndex((c) => c.region === 2), first = metalCell + 1;
+  assert.ok(metalCell > 0 && sw.cells[first].region === 3);
+  const h = sw.cells[first].x1 - sw.cells[first].x0, dt = (0.05 * h * h) / 1.648e-9, steps = 4000;
+  let through = 0, mean = 0;
+  for (let k = 0; k < steps; k++) {
+    const before = new Map(sw.dots.map((d) => [d, d.cell]));
+    sw.step(dt);
+    for (const d of sw.dots) {
+      const b = before.get(d);
+      if (b !== undefined && (b < metalCell) !== (d.cell < metalCell)) through++;
+      if (d.cell === first) mean += 1 / steps;
+    }
+  }
+  assert.equal(through, 0);
+  const want = sw.expected('Ag+')[first];
+  assert.ok(Math.abs(mean / want - 1) < 0.1, `the first cell past the metal: ${mean} dots against ${want}`);
+});
+
+test('a dot in a flat potential diffuses at its material\'s D: the mean-square hop distance 2Dt, a graded D read at its node', () => {
+  // X at 1 mol/m³ in two closed slabs of gel, D 1e-9 and 4e-9, the second graded to 4e-9 from the
+  // material's 1e-9: each dot hops between cells of width h at D/h² each way, so over t its cell moves
+  // a mean-square (ΔK·h)² = 2Dt (a continuous-time walk; t short of the slab's ends)
+  for (const [graded, D] of [[false, 1e-9], [true, 4e-9]]) {
+    const r = solved({
+      version: 2, T, species: [{ name: 'X', z: 0, cRef: 1 }],
+      materials: { gel: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } },
+      regions: [{ name: 'gel', material: 'gel', length: 1e-4, c0: { X: 1 }, ...(graded && { grade: { species: { X: { D: { x: [0, 1e-4], values: [D, D] } } } } }) }],
+      contacts: { left: { phi: 'uncharged' }, right: { phi: 'uncharged' } }, grid: { hmax: 1e-6 },
+    });
+    const sw = particles(r, { dots: 4000, cells: 50, random: seeded(graded ? 19 : 23) }), h = 1e-4 / sw.cells.length;
+    const t = (40 * h * h) / D, start = new Map(sw.dots.filter((d) => d.cell >= 15 && d.cell < 35).map((d) => [d, d.cell]));
+    for (let i = 0; i < 40; i++) sw.step(t / 40);
+    let msd = 0, n = 0;
+    for (const d of sw.dots) if (start.has(d)) { msd += ((d.cell - start.get(d)) * h) ** 2; n++; }
+    msd /= n;
+    // (its sampling error: (ΔK)² has variance 2(2Dt/h²)² + 2Dt/h² for a walk this long, over n dots)
+    const want = 2 * D * t, sd = (h * h * Math.sqrt(2 * (want / (h * h)) ** 2 + want / (h * h))) / Math.sqrt(n);
+    within(msd, want, `${graded ? 'graded' : "the material's"} D ${D}: mean-square displacement`, sd);
+  }
+});

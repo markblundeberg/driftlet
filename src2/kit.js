@@ -94,6 +94,8 @@ export { henderson, planck } from './junction.js';
 export { unitWarnings } from './unit-warnings.js';
 export { check } from './check.js';
 export { describe } from './describe.js';
+export { particles } from './particles.js';
+export { polarization } from './polarization.js';
 
 export { KitError };
 function drive(fn, { V, I, R }) {
