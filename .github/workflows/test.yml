@@ -49,6 +49,19 @@ jobs:
           node-version: 24
       - run: npm run stress -- --check
 
+  stress2:
+    # 2.0's random devices (src2, bench2/families.js) against bench2/stress.json, each result judged
+    # by check(r) and test2/consistency.js, the cases in four processes; a branch without it
+    # (master, until 2.0) skips it
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - if: hashFiles('bench2/stress.js') != ''
+        run: npm run stress2 -- --check --jobs 4
+
   combos:
     # Features meeting features (bench/combos): a few cases of every family through every
     # two-route property; all pass, so any failure is new.
