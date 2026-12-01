@@ -176,6 +176,7 @@ const SPELLINGS = [
   ['kit recorder()', () => recorder()], ['kit injector()', () => injector()], ['kit photogeneration()', () => photogeneration()], ['kit recombination()', () => recombination()],
   ['kit hodgkinHuxley({ inside })', () => hodgkinHuxley({ T: 300, inside: {}, outside: {} })],
   ['kit check(dev, sol)', (dev) => kit.check(dev, dev.solve())],
+  ['kit polarization(dev, sol, { face }, V)', (dev) => kit.polarization(dev, dev.solve(), { face: 0 }, 0)],
   // (1.x's traces drew any solution object, a posted one too: 2.0's result knows its device, and a copy needs its definition)
   ['kit traces(a posted result)', (dev) => kit.traces(structuredClone(dev.solve()))],
   ['no T', () => { const { T, ...noT } = def(); compile(noT); }],
@@ -263,7 +264,7 @@ const PENDING = [
   ['custom statistics', LATER, () => { const s = salt(); compile({ ...s, library: undefined, species: s.library[0].species, materials: { water: { ...s.library[0].materials.water, statistics: [{ type: 'custom', evaluate: () => 0 }] } } }); }, /extensions/],
   ['impedance `profiles`', LATER, (dev) => dev.impedance({ from: dev.solve(), f: [1], profiles: true }), /profiles/],
   ['stability `profiles`', LATER, (dev) => dev.stability({ from: dev.solve(), profiles: true }), /profiles/],
-  ...[['`particles`, `polarization`', ['particles', 'polarization']],
+  ...[
     ['`live(def, { onsolution })`', ['live']], ['`perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis`', ['perovskiteCell', 'PEROVSKITE_SCANS', 'hysteresis']]]
     .map(([row, names]) => [row, NOT_YET, () => { const there = names.filter((n) => kit[n] !== undefined); if (!there.length) throw new Error(`not in src2/kit.js: ${names.join(', ')}`); }, /not in src2\/kit\.js/]),
   ...[['`driftlet/worker`', 'worker.js']].map(([row, file]) => [row, NOT_YET, () => { if (!existsSync(join(root, 'src2', file))) throw new Error(`no src2/${file}`); }, /no src2/]),
