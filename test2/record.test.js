@@ -19,10 +19,11 @@ test('the Fe³⁺/Fe²⁺ CV recorded every millivolt in one call: about the unr
   const plain = advance(m, start.state, sw.drive, { t1: sw.period, breakpoints: sw.breakpoints });
   const cv = advance(m, start.state, sw.drive, { t1: sw.period, breakpoints: sw.breakpoints, record: { every } });
   assert.ok(plain.ok && cv.ok, `${plain.reason} ${cv.reason}`);
-  // the steps: 1,145 unrecorded; recorded, at least one a landing (1,200) and under twice that
-  // (1,708 on 1e8a70b + this change; one call a landing took 40,598)
+  // the steps: 1,930 unrecorded under Milne's estimate (5,904 factorizations; step doubling took
+  // 1,167 for 10,577, one solve a step against three); recorded, at least one a landing (1,200) and
+  // under twice that (2,441; step doubling 1,721; one call a landing took 40,598)
   const [n0, n1] = [plain.diagnostics.accepted, cv.diagnostics.accepted];
-  assert.ok(n0 > 1000 && n0 < 1300, `unrecorded: ${n0} steps`);
+  assert.ok(n0 > 1700 && n0 < 2200, `unrecorded: ${n0} steps`);
   assert.ok(n1 >= 1200 && n1 < 2 * n0, `recorded: ${n1} steps against ${n0} unrecorded`);
   assert.ok(cv.diagnostics.rejected < 3 * plain.diagnostics.rejected + 10, `rejected: ${cv.diagnostics.rejected} against ${plain.diagnostics.rejected}`);
   // each time landed on: k·Δt exactly, but the turn and the end, which fall a bit from their
@@ -161,7 +162,8 @@ test('the trace\'s end: a point at t1 whatever the spacing, the call\'s total pa
   assert.equal(r.trace.total.right, r.trace.terminals.right.passed.at(-1));
   assert.ok(Math.abs(r.trace.total.right / dq - 1) < 1e-10, `total ${r.trace.total.right} against the plate's ${dq}`);
   // a call refused partway returns what it recorded before
-  const cut = advance(m, rest.state, drive, { t1: 3.4 * P, breakpoints: [P], record: { every: P / 40 }, maxAttempts: 40 });
+  // (150 attempts: Milne's estimate reaches the fourth landing in them, step doubling the 49th)
+  const cut = advance(m, rest.state, drive, { t1: 3.4 * P, breakpoints: [P], record: { every: P / 40 }, maxAttempts: 150 });
   assert.ok(!cut.ok && /step budget exhausted/.test(cut.reason), cut.reason);
   assert.ok(cut.trace && cut.trace.t.length > 0 && cut.trace.t.at(-1) < 3.4 * P, JSON.stringify(cut.trace?.t));
   assert.equal(cut.trace.terminals.right.passed.length, cut.trace.t.length);
