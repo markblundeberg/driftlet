@@ -50,6 +50,15 @@ const need = (ok, message) => {
   if (!ok) throw new SliceError(message);
 };
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+// A port's or a light source's name is carried in the solver's keys (pcap@NAME:g, light@NAME:g:
+// features.js), which names.js reads back into words; a name holding the keys' own punctuation or a
+// space read as another port and another node ('WE:1' at node 3 as 'WE' at node 1: the groundwork
+// review's finding 7), so such a name is refused, naming the character.
+const KEY_UNSAFE = /[\s:@,;()'"›|/]/;
+const keyName = (name, path, what) => {
+  const bad = KEY_UNSAFE.exec(name)?.[0];
+  need(bad === undefined, `${path}: ${what} ${JSON.stringify(name)} holds ${/\s/.test(bad ?? '') ? 'a space' : JSON.stringify(bad)}, which the solver's keys can't carry: use letters, digits and - _ . + (as ${JSON.stringify(name.replace(/[\s:@,;()'"›|/]+/g, '_'))})`);
+};
 const shown = (v) => (typeof v === 'string' ? JSON.stringify(v) : typeof v === 'number' ? String(v) : JSON.stringify(v) ?? String(v));
 const finite = (v, path) => {
   need(typeof v === 'number' && Number.isFinite(v), `${path} must be a finite number, got ${shown(v)}`);
@@ -717,6 +726,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     need(isObject(pdef), `${path} must be an object`);
     fields(pdef, path, ['name', 'region', 'from', 'to', 'V', 'I', 'R', 'terminal', 'offset', 'area', 'capacitance', 'reactions', 'species', 'surface', 'gates', 'bath'], []);
     need(typeof pdef.name === 'string' && pdef.name.length > 0, `${path}.name must be a string (the port's terminal is named by it)`);
+    keyName(pdef.name, `${path}.name`, 'the port\'s name');
     need(!names.has(pdef.name), `${path}.name ${shown(pdef.name)} is already a terminal's (left and right are the contacts')`);
     names.add(pdef.name);
     const r = typeof pdef.region === 'number' ? pdef.region : regions.findIndex((reg) => reg.name === pdef.region);
@@ -967,9 +977,13 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
 // numbers, not where they came from. (A tolerance of 0.01 K, 1.x's.)
 function dataTemperature(mat, name, path, T, defaulted) {
   if (mat.T === undefined || Math.abs(mat.T - T) <= 0.01) return;
-  const own = Object.keys(mat.species ?? {}), semi = own.includes('e-') && own.includes('h+');
+  // (the data's own name, where the piece that made them stamps it (data: semiconductor()'s 'Si'), not
+  // the definition's key: materials.silicon from semiconductor('Si') suggested semiconductor('silicon',
+  // …), which throws, the groundwork review's finding 8)
+  const call = mat.data?.semiconductor === undefined ? null
+    : `semiconductor('${mat.data.semiconductor}', { T: ${T}${name === mat.data.semiconductor ? '' : `, material: '${name}'`} })`;
   need(false, `${path}: its data are for ${mat.T} K and the device is at ${T} K${defaulted ? ' (the default, as the definition gives no T)' : ''}: ` +
-    (semi ? `make the material at ${T} K (semiconductor('${name}', { T: ${T} }) applies its temperature laws to n_i, the gap and the mobilities)` : `give the material its data for ${T} K and T: ${T}`) +
+    (call ? `make the material at ${T} K (${call} applies its temperature laws to n_i, the gap and the mobilities)` : `give the material its data for ${T} K and T: ${T}`) +
     `, or give the device T: ${mat.T}`);
 }
 
@@ -1041,7 +1055,9 @@ export function normalize(def) {
       materials.push({ name, epsr: 0, present, D, mu0, cRef, conductor: { species: i, sigma: positive(mat.conductor.conductivity, `${path}.conductor.conductivity (S/m)`) }, ...(inserted && { inserted, phiFree: true }) });
       continue;
     }
-    fields(mat, path, ['epsr', 'species', 'T', 'mu0T', 'statistics', 'maxwellStefan'], ['conductor']);
+    fields(mat, path, ['epsr', 'species', 'T', 'mu0T', 'data', 'statistics', 'maxwellStefan'], ['conductor']);
+    // (where its data came from, as the piece that made them says: { semiconductor: 'Si' })
+    need(mat.data === undefined || (isObject(mat.data) && Object.values(mat.data).every((v) => typeof v === 'string')), `${path}.data: where the material's data came from, { semiconductor: 'Si' } as semiconductor() writes it`);
     // (the temperatures its data and its μ° are for: a material's T is refused at another device
     // T, dataTemperature below; mu0T is validated and not compared, as μ° at another T is a
     // model's choice that 1.x only warned about where a reaction read it)
@@ -1050,14 +1066,21 @@ export function normalize(def) {
     if (mat.mu0T !== undefined) positive(mat.mu0T, `${path}.mu0T (the temperature its μ° are for, K)`);
     const epsr = nonNegative(mat.epsr, `${path}.epsr`);
     need(isObject(mat.species), `${path}.species must be an object mapping species names to parameters`);
-    const present = new Uint8Array(n), D = new Float64Array(n), mu0 = new Float64Array(n), cRef = new Float64Array(n);
+    const present = new Uint8Array(n), D = new Float64Array(n), mu0 = new Float64Array(n), cRef = new Float64Array(n), band = new Array(n).fill(null);
     for (const [sname, p] of Object.entries(mat.species)) {
       const spath = `${path}.species.${sname}`;
       need(speciesIndex.has(sname), `${spath}: unknown species '${sname}'`);
       need(isObject(p), `${spath} must be an object`);
-      fields(p, spath, ['D', 'mu0', 'cRef']);
+      fields(p, spath, ['D', 'mu0', 'cRef', 'band']);
       const i = speciesIndex.get(sname);
       present[i] = 1;
+      // (a band carrier, its cRef the band's effective density of states: semiconductor() says so;
+      // what the degeneracy caution reads, conditions.js, not the species' name)
+      if (p.band !== undefined) {
+        need(p.band === 'conduction' || p.band === 'valence', `${spath}.band: 'conduction' or 'valence' (a band carrier, its cRef the band's effective density of states), got ${shown(p.band)}`);
+        need(species[i].z === (p.band === 'conduction' ? -1 : 1), `${spath}.band: a ${p.band} band's carrier has z = ${p.band === 'conduction' ? -1 : 1}, and '${sname}' has ${species[i].z}`);
+        band[i] = p.band;
+      }
       // (under Maxwell–Stefan its Đ_ij replace D: maxwellStefanOf)
       need(mat.maxwellStefan === undefined || p.D === undefined, `${spath}.D: '${name}' takes Maxwell–Stefan's Đ (maxwellStefan.D, per pair) in place of each species' D`);
       D[i] = mat.maxwellStefan === undefined ? nonNegative(p.D, `${spath}.D`) : NaN;
@@ -1072,7 +1095,7 @@ export function normalize(def) {
     const stats = statisticsOf(mat.statistics, `${path}.statistics`, { present, cRef, epsr, species, speciesIndex, RT, name });
     const ms = mat.maxwellStefan === undefined ? null : maxwellStefanOf(mat.maxwellStefan, `${path}.maxwellStefan`, { present, species, speciesIndex, D });
     need(!ms || !stats.models.length, `${path}: Maxwell–Stefan under a statistics model is planned (built under ideal statistics)`);
-    materials.push({ name, epsr, present, D, mu0, cRef, ...(phiFree && { phiFree }), ...stats, ...(ms && { ms }) });
+    materials.push({ name, epsr, present, D, mu0, cRef, band, ...(phiFree && { phiFree }), ...stats, ...(ms && { ms }) });
   }
 
   // (a port's terminal species may live only in its outside phase: an electrode's carrier)
@@ -1467,8 +1490,10 @@ function lightOf(def, species, speciesIndex, materials, materialIndex, grid, geo
     const path = `light[${k}]`;
     need(isObject(ldef), `${path} must be an object`);
     fields(ldef, path, ['name', 'material', 'makes', 'from', 'to', 'toward', 'flux', 'alpha', 'rate']);
-    const name = ldef.name === undefined ? `light ${k}` : ldef.name;
+    // (an unnamed source is light-k: its name is carried in the keys, which a space breaks)
+    const name = ldef.name === undefined ? `light-${k}` : ldef.name;
     need(typeof name === 'string' && name.length > 0 && !names.has(name), `${path}.name must be a string, each source's own`);
+    keyName(name, `${path}.name`, 'the source\'s name');
     names.add(name);
     need(materialIndex.has(ldef.material), `${path}.material: unknown material ${shown(ldef.material)} (the light generates in one material: one source per material it reaches)`);
     const m = materialIndex.get(ldef.material), mat = materials[m];

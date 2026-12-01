@@ -16,6 +16,7 @@ import { solution } from '../src2/readout.js';
 import { RAW } from '../src2/names.js';
 import { saltCell } from './diffuse-fixtures.js';
 import * as fx from './slice-fixtures.js';
+import * as sf from './stability-fixtures.js';
 import { slab, rx } from './recombination-fixtures.js';
 
 const shaped = (r, what) => {
@@ -51,31 +52,41 @@ test('every verb returns warnings, an array of { code, message, where? } in the 
   shaped(solution(m, s.state), 'solution()');
 });
 
-test('a cold start whose amounts are conserved says they are the definition\'s c0; from a state, nothing', () => {
+test('a cold start says when it chose for the user: a terminal\'s charge conserved under a held current starts at 0; a sealed cell\'s c0 is no news', () => {
+  // (it spoke on every first solve of every sealed cell, teaching its reader to skip it: the groundwork review's finding 11)
   const m = compile(sealed), cold = solve(m, null);
   assert.ok(cold.ok, cold.reason);
-  const w = shaped(cold, 'cold solve').find((x) => x.code === 'cold.sealed');
-  assert.ok(w && w.count === m.drive().conserved.length && w.count > 0, JSON.stringify(cold.warnings));
-  assert.match(w.message, /^a cold start: .* the definition's \(each region's c0; a terminal uncharged\), not any state's: start from a state to keep its own$/);
-  assert.ok(!codes(solve(m, cold.state, { V: { right: 0.05 } })).includes('cold.sealed'), 'from a state');
-  assert.ok(codes(advance(m, null, {}, { t1: 1e-9 })).includes('cold.sealed'), 'a cold advance');
-  assert.ok(!codes(advance(m, cold.state, {}, { t1: 1e-9 })).includes('cold.sealed'), 'an advance from a state');
-  // a device every contact feeds conserves nothing: no warning
-  assert.ok(!codes(solve(compile(fx.diode({ Va: 0.3 })), null)).includes('cold.sealed'));
+  assert.ok(!codes(shaped(cold, 'cold solve') && cold).includes('cold.sealed'), 'the sealed cell: its amounts are the c0 it gave');
+  const gate = sf.mos(0.8), held = { ...gate, contacts: { ...gate.contacts, right: { ...gate.contacts.right, V: undefined, I: 0 } } };
+  const g = compile(held), r = solve(g, null);
+  assert.ok(r.ok, r.reason);
+  const w = shaped(r, 'cold solve at a held current').find((x) => x.code === 'cold.sealed');
+  assert.ok(w && w.terminals.includes('right'), JSON.stringify(r.warnings));
+  assert.match(w.message, /^a cold start: the charge of 'right', conserved under its held current, starts at 0 \(uncharged\), which the definition doesn't say: start from a state to keep its own$/);
+  assert.ok(!codes(solve(g, r.state)).includes('cold.sealed'), 'from a state');
+  assert.ok(codes(advance(g, null, {}, { t1: 1e-12 })).includes('cold.sealed'), 'a cold advance');
+  assert.ok(!codes(advance(g, r.state, {}, { t1: 1e-12 })).includes('cold.sealed'), 'an advance from a state');
 });
 
-test('a layer the grid doesn\'t resolve: each face side whose edge cell is longer than the local Debye length, as solution().resolution reads it', () => {
-  // the blocking salt cell resolved on the grid (ε = 78.3): its default 5 nm edge cells against λ_D ≈ 3 nm, then 0.1 nm ones
+test('a warning\'s fields are in the definition\'s names: its record named as its message is', () => {
+  const si = { ...fx.diode({ Va: 0 }), materials: { Si: { ...fx.silicon(), species: { 'e-': { ...fx.silicon().species['e-'], band: 'conduction' }, 'h+': { ...fx.silicon().species['h+'], band: 'valence' } } } } };
+  si.regions = si.regions.map((r) => ({ ...r, fixedCharge: r.fixedCharge * 2e4 }));
+  const r = solve(compile(si), null), w = r.warnings.filter((x) => x.record !== undefined);
+  assert.ok(r.ok && w.length > 0, `${r.reason} ${JSON.stringify(r.warnings)}`);
+  for (const x of w) assert.ok(!RAW.test(x.record) && /^region '/.test(x.record), x.record);
+});
+
+test('a layer the grid doesn\'t resolve: grid.debye is each layer solution().gridLayers reads past its 1% law, from every verb', () => {
+  // the blocking salt cell resolved on the grid (ε = 78.3), its capacitive face's sides: 5 nm edge cells against λ_D ≈ 3 nm, then 0.1 nm ones
   for (const [grid, warns] of [[{ hmin: 5e-9, hmax: 1e-7 }, true], [{ hmin: 1e-10, hmax: 1e-7, ratio: 1.15 }, false]]) {
     const m = compile(saltCell({ V: 0.1, analytic: false, grid })), s = solve(m, null);
     assert.ok(s.ok, s.reason);
-    const w = shaped(s, 'solve').filter((x) => x.code === 'grid.debye'), sides = solution(m, s.state).resolution.filter((r) => r.resolution > 1);
-    assert.equal(w.length, sides.length, `${JSON.stringify(w)} against ${JSON.stringify(sides)}`);
-    assert.equal(w.length > 0, warns, JSON.stringify(sides));
-    for (const x of w) {
-      const r = sides.find((q) => q.side === x.side);
-      assert.ok(Math.abs(x.resolution / r.resolution - 1) < 1e-12 && Math.abs(x.debye / r.debye - 1) < 1e-12, `${x.resolution} vs ${r.resolution}`);
-      assert.match(x.message, new RegExp(`^face 'a\\|b': on its ${x.side} side the edge cell, [0-9.]+e-9 m, is [0-9.]+ times the local Debye length`));
+    const w = shaped(s, 'solve').filter((x) => x.code === 'grid.debye'), layers = solution(m, s.state).gridLayers.filter((l) => l.error > 0.01);
+    assert.equal(w.length, layers.length, `${JSON.stringify(w)} against ${JSON.stringify(layers)}`);
+    assert.equal(w.length > 0, warns, JSON.stringify(layers));
+    for (const [k, x] of w.entries()) {
+      assert.ok(x.kind === 'plate' && x.resolution === layers[k].resolution && x.error === layers[k].error, `${JSON.stringify(x)} vs ${JSON.stringify(layers[k])}`);
+      assert.match(x.message, /^a layer the grid doesn't resolve \(nodes \d+–\d+, x = [0-9.e-]+ to [0-9.e-]+ m\): at its wall the cell, [0-9.]+e-9 m, is [0-9.]+ times the local Debye length/);
     }
     // (the same from advance at its end, impedance and stability at the state they read, and solution())
     for (const [r, what] of [[advance(m, s.state, {}, { t1: 1e-12 }), 'advance'], [impedance(m, s.state, { terminals: 'right', omegas: [1] }), 'impedance'], [stability(m, s.state), 'stability'], [solution(m, s.state), 'solution()']]) {

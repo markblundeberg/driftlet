@@ -8,7 +8,8 @@
 // and node: speciesProfiles, below), terminals: { name: { V, current, charge, supply: { species:
 // mol/(m²·s) into the device, its held boxes' supplies of it } } }, supply, amounts, faces,
 // electrodes, resolution, neutralBulk, ports, bulkReactions, faceReactions (each reaction's rates:
-// reactionRates, below), warnings, workspace }. Each is evaluated from the same channels
+// reactionRates, below), gridLayers (each layer on the grid, its kind, nodes, resolution and
+// estimated error: conditions.js layerResolution), warnings, workspace }. Each is evaluated from the same channels
 // and stores as the residual (one assembly at the state). A held level is its hold's drive value
 // (at a terminal driven by a current or through a resistance, its level reads the terminal's V,
 // an unknown: a terminal's V is the drive's where held at a voltage, else that unknown's);
@@ -75,7 +76,7 @@ import { evaluate, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
 import { tieReadback, sharedEntries } from './ties.js';
 import { butlerVolmerDrawn, drawReport } from './draw.js';
-import { layerReach, cautions } from './conditions.js';
+import { layerReach, cautions, layerResolution } from './conditions.js';
 import { transportMatrix } from './stefan.js';
 import { gradedAt } from './definition.js';
 import { excessOf, KIND } from './statistics.js';
@@ -307,7 +308,7 @@ export function solution(model, state) {
   const { bulkReactions, faceReactions } = reactionRates(model, ws);
   return {
     x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, c, V, Vstd, terminals, supply, faces, electrodes, resolution, neutralBulk, ports, electrolytes, bulkReactions, faceReactions,
-    layers: layerReach(model, state.u, state.uLo, Vhat), warnings: cautions(model, state.u, state.uLo, Vhat),
+    layers: layerReach(model, state.u, state.uLo, Vhat), gridLayers: layerResolution(model, state.u, state.uLo, Vhat), warnings: cautions(model, state.u, state.uLo, Vhat),
     amounts: stateFacts(L, model.facts, ws).amounts.slice(0, model.facts.ns), workspace: ws,
   };
 }

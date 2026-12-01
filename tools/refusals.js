@@ -1,6 +1,7 @@
 // Runs the 2.0 suite (test2/) with every refusal, warning and thrown message recorded
 // (tools/refusal-sink.js), then scans them for an internal key (src2/names.js RAW): each one a
-// message that reached a user in the solver's vocabulary, not the definition's. Exits 1 if any did.
+// message that reached a user in the solver's vocabulary, not the definition's, and for a key
+// names.js read short of (a mis-parse, which RAW alone can't see). Exits 1 if any did.
 // Usage: node tools/refusals.js [test files…] (default test2/*.test.js); the log is kept at
 // DRIFTLET_REFUSAL_LOG, or a temporary file it names.
 import { spawnSync } from 'node:child_process';
@@ -16,7 +17,9 @@ const files = process.argv.slice(2).length ? process.argv.slice(2) : ['test2/*.t
 const run = spawnSync(process.execPath, ['--expose-gc', '--import', './tools/refusal-sink.js', '--test', `--test-concurrency=${process.env.CONCURRENCY ?? 2}`, '--test-reporter=dot', ...files],
   { cwd: root, env: { ...process.env, DRIFTLET_REFUSAL_LOG: log }, stdio: ['ignore', 'inherit', 'inherit'] });
 const entries = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
-const raw = entries.filter((e) => RAW.test(e.text));
+// (a key names.js stopped reading short of, its name or family outside the grammar: names.js tells
+// the observer, and leaves the key raw)
+const raw = entries.filter((e) => e.kind === 'misparse' || RAW.test(e.text));
 const seen = new Set();
 for (const e of raw) {
   const key = e.text.replace(/\d+(\.\d+)?(e[+-]?\d+)?/g, '#');
@@ -25,5 +28,5 @@ for (const e of raw) {
   console.log(`RAW KEY (${e.kind}, ${e.test?.replace(`${root}/`, '')}): ${e.text.slice(0, 400)}`);
 }
 const by = (k) => entries.filter((e) => e.kind === k).length;
-console.log(`${entries.length} messages read (${by('reason')} reasons, ${by('warning')} warnings, ${by('thrown')} thrown) from ${files.join(' ')}; ${raw.length} with an internal key (${seen.size} distinct); the suite ${run.status === 0 ? 'passed' : `exited ${run.status}`}; log ${log}`);
+console.log(`${entries.length} messages read (${by('reason')} reasons, ${by('warning')} warnings, ${by('thrown')} thrown, ${by('misparse')} keys read short) from ${files.join(' ')}; ${raw.length} with an internal key (${seen.size} distinct); the suite ${run.status === 0 ? 'passed' : `exited ${run.status}`}; log ${log}`);
 process.exit(raw.length || entries.length === 0 ? 1 : 0);

@@ -141,6 +141,7 @@
 // three quarters of the time on the reverse diode: 1270 of 1640 ms); a located event adds a point
 // per sample (about five).
 import { told, namedError } from './names.js';
+import { optionsProblem } from './options.js';
 import { atCall } from './carry.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
@@ -213,7 +214,10 @@ export function branch(model, state, options) {
   }
 }
 
+const BRANCH_KEYS = new Set([...Object.keys(OPTIONS), 'to']);
 function branchRun(model, state, options = {}) {
+  const unknown = optionsProblem('branch', options, BRANCH_KEYS);
+  if (unknown) return refuse(unknown.slice('branch: '.length));
   const opts = { ...OPTIONS, ...options };
   const L = model.layout, D = model.facts, { n } = L, nt = model.terminals.length, VT = model.VT;
   // --- the request

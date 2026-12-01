@@ -141,6 +141,7 @@
 // work arrays are made at the call's start and reused for every frequency; the operator's factor
 // storage is the plan's, reused by every bind.
 import { told, namedError } from './names.js';
+import { optionsProblem } from './options.js';
 import { atCall } from './carry.js';
 import { admissible, cautions } from './conditions.js';
 import { solution } from './readout.js';
@@ -212,7 +213,10 @@ export function impedance(model, state, options) {
   }
 }
 
+const IMPEDANCE_KEYS = new Set([...Object.keys(OPTIONS), 'omegas', 'rates', 'response', 'trace']);
 function impedanceRun(model, state, options = {}) {
+  const unknown = optionsProblem('impedance', options, IMPEDANCE_KEYS);
+  if (unknown) return refuse(unknown);
   const opts = { ...OPTIONS, ...options };
   const L = model.layout, D = model.facts, { n } = L, nt = model.terminals.length;
   // (a diffuse layer below its mesh condition is no passive store: conditions.js)

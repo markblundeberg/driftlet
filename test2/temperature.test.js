@@ -23,7 +23,8 @@ test('data at another temperature: 300 K silicon in a 350 K device is refused, n
   // a device that gives no T is at the default, and says so
   assert.throws(() => compile(slab(lib)), /the device is at 298\.15 K \(the default, as the definition gives no T\)/);
   // a material of the user's own, stamped, gets the general fix
-  const own = { ...lib, materials: { Si: { ...lib.materials.Si, species: { 'e-': lib.materials.Si.species['e-'] } } } };
+  const { data: _d, ...unstamped } = lib.materials.Si;
+  const own = { ...lib, materials: { Si: { ...unstamped, species: { 'e-': lib.materials.Si.species['e-'] } } } };
   assert.throws(() => compile({ ...slab(own, 310), species: [lib.species[0]], contacts: { left: { ...hold, species: { 'e-': 'equilibrium' } }, right: { ...hold, species: { 'e-': 'equilibrium' } } } }),
     /materials\.Si: its data are for 300 K and the device is at 310 K: give the material its data for 310 K and T: 310, or give the device T: 300/);
 });
@@ -32,4 +33,14 @@ test('data at the device\'s temperature compile, as does a material that says no
   for (const T of [250, 300, 350]) assert.equal(compile(slab(semiconductor('Si', { T }), T)).T, T);
   const { T: _, ...bare } = semiconductor('Si').materials.Si;
   assert.equal(compile(slab({ ...semiconductor('Si'), materials: { Si: bare } }, 350)).T, 350, 'no T on the material: nothing to compare');
+});
+
+test('the fix names the data\'s own name, not the definition\'s key: materials.silicon from semiconductor(\'Si\')', () => {
+  // (it suggested semiconductor('silicon', { T: 350 }), which throws: the groundwork review's finding 8)
+  const lib = semiconductor('Si'), def = { ...slab(lib, 350), materials: { silicon: lib.materials.Si } };
+  def.regions = [{ ...def.regions[0], material: 'silicon' }];
+  assert.throws(() => compile(def), /materials\.silicon: its data are for 300 K and the device is at 350 K: make the material at 350 K \(semiconductor\('Si', \{ T: 350, material: 'silicon' \}\) applies its temperature laws/);
+  // and the call it names makes data that compile at 350 K
+  assert.equal(compile({ ...def, materials: semiconductor('Si', { T: 350, material: 'silicon' }).materials }).T, 350);
+  assert.throws(() => semiconductor('silicon'), /no data for 'silicon'/, 'the old suggestion threw');
 });

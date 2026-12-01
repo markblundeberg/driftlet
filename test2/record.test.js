@@ -38,6 +38,11 @@ test('the Fe³⁺/Fe²⁺ CV recorded every millivolt in one call: about the unr
   assert.ok(Math.abs(I[ka] / 22.660 - 1) < 5e-4, `peak ${I[ka]} A/m² against the chunked run's 22.660`);
   assert.ok(Math.abs(I[ka] / rs - 1) < 6e-3, `peak ${I[ka]} against Randles–Ševčík ${rs}`);
   assert.ok(Math.abs((E[ka] - Ehalf) * 1e3 - 28.76) < 0.5 && Math.abs((E[ka] - E[kc]) * 1e3 - 58.0) < 1, `at E½ + ${(E[ka] - Ehalf) * 1e3} mV, ${(E[ka] - E[kc]) * 1e3} mV apart`);
+  // each landed current is the state's reading, refreshed there with its carried error (two
+  // factorizations a landing), the last the end state's own
+  assert.equal(cv.diagnostics.landingReadings, 1200);
+  assert.ok(tr.terminals.left.currentError.length === 1200 && tr.terminals.left.currentError.every(Number.isFinite), 'currentError at each landing');
+  assert.ok(Math.abs(I.at(-1) - cv.state.terminals.left.current) <= 1e-12 * Math.abs(cv.state.terminals.left.current), `${I.at(-1)} against the state's ${cv.state.terminals.left.current}`);
   // and the call's end is the unrecorded call's, to its rtol
   const end = (r) => solution(m, r.state).terminals.left.current;
   assert.ok(Math.abs(end(cv) - end(plain)) < 1e-3 * Math.max(...I), `at the end: ${end(cv)} against ${end(plain)} A/m²`);
@@ -57,7 +62,7 @@ test('passed: the charge each terminal has passed since the call began, a jump\'
     const q = solution(m, r.state).terminals, tr = r.trace;
     for (const side of ['left', 'right']) {
       const passed = tr.terminals[side].passed.at(-1), dq = q[side].charge - q0[side].charge;
-      assert.ok(Math.abs(passed - dq) < 2e-3 * Math.abs(dq), `${what}, ${side}: passed ${passed} against the plate's ${dq} C/m²`);
+      assert.ok(Math.abs(passed - dq) < 1e-10 * Math.abs(dq), `${what}, ${side}: passed ${passed} against the plate's ${dq} C/m²`);
     }
     // a step at the start is a jump: its impulse is in the trace and in passed from the first point
     if (!breakpoints) {
@@ -103,4 +108,64 @@ test('record: at a list of times, with fixed steps (each landing off the grid on
   }
   // no record, no trace
   assert.equal(g.trace, undefined);
+});
+
+test('fixed steps recorded on their own grid from clocks that aren\'t 0, and past a breakpoint: each the unrecorded call\'s steps, every point landed', () => {
+  // (a record time t0 + k·h is the grid point to rounding, not to the bit: read as off the grid it
+  // held the step index, and 56 of the groundwork review's 65 clocks refused "step size underflows")
+  const m = compile(fx.salt({ V: 0 })), rest = solve(m, null), drive = { V: { right: 0.01 } };
+  let n = 0;
+  for (const t0 of [0.1, 0.3, 0.7, 1, 1.7, 12.5, 600, 1e-3, 2.5e-6]) for (const step of [0.1, 1e-3, 1e-6, 3e-7]) {
+    const s = { ...rest.state, time: t0 }, t1 = t0 + 10 * step;
+    const plain = advance(m, s, drive, { t1, step }), r = advance(m, s, drive, { t1, step, record: { every: step } });
+    assert.ok(plain.ok && r.ok, `t0 ${t0}, step ${step}: ${plain.reason ?? ''} ${r.reason ?? ''}`);
+    assert.deepEqual([r.diagnostics.accepted, r.diagnostics.be, r.trace.t.length], [10, plain.diagnostics.be, 10], `t0 ${t0}, step ${step}`);
+    const a = r.state.terminals.right.current, b = plain.state.terminals.right.current;
+    assert.ok(Math.abs(a - b) <= 1e-9 * Math.max(...r.trace.terminals.right.current.map(Math.abs)), `t0 ${t0}, step ${step}: ${a} against ${b}`); // (at the end of a long step the current is noise, 1e-16)
+    n++;
+  }
+  assert.equal(n, 36);
+  // past a breakpoint the grid starts again at it (a triangle's kink, record every step from 0)
+  const tri = (t) => 0.1 * (t <= 1e-3 ? t / 1e-3 : 2 - t / 1e-3);
+  const k = advance(m, rest.state, (t) => ({ V: { right: tri(t) } }), { t1: 1.5e-3, breakpoints: [1e-3], step: 1e-4, record: { every: 1e-4 } });
+  assert.ok(k.ok, k.reason);
+  assert.deepEqual([k.diagnostics.accepted, k.trace.t.length], [15, 15]);
+});
+
+test('passed under BE and at a BDF2 run\'s first step is the charge the step\'s formula implies: the blocking cell\'s plates to 1e-12, fixed steps on a ramp from rest and a held step', () => {
+  // (the trapezoid of step-end currents before: −10.3% (BE) and −9.7% (BDF2) on a ramp in 5 steps,
+  // +10.2% on a held step under BE at 1 µs: the groundwork review's finding 4)
+  const m = compile(fx.salt({ V: 0, grid: { hmin: 5e-10, hmax: 2e-8, ratio: 1.1 } })), rest = solve(m, null), q0 = solution(m, rest.state).terminals.right.charge;
+  for (const method of ['be', 'bdf2']) {
+    for (const [what, drive, opts] of [
+      ['a ramp to 0.1 V over 1 ms, 5 steps', (t) => ({ V: { right: 0.1 * Math.min(1, t / 1e-3) } }), { t1: 5e-4, step: 1e-4, breakpoints: [1e-3] }],
+      ['a held 0.1 V step, steps of 1 µs', { V: { right: 0.1 } }, { t1: 1e-5, step: 1e-6 }],
+    ]) {
+      const r = advance(m, rest.state, drive, { ...opts, method, record: { every: opts.step } });
+      assert.ok(r.ok, `${method}, ${what}: ${r.reason}`);
+      const dq = solution(m, r.state).terminals.right.charge - q0, passed = r.trace.terminals.right.passed.at(-1);
+      assert.ok(Math.abs(passed / dq - 1) < 1e-12, `${method}, ${what}: passed ${passed} against the plate's ${dq}`);
+    }
+  }
+});
+
+test('the trace\'s end: a point at t1 whatever the spacing, the call\'s total passed, and a refused call\'s trace to where it stopped', () => {
+  // (the review's every P/4 to 3.4 P: the last point at 3.25 P was read as the call's total, 13% off)
+  const m = compile(fx.salt({ V: 0, grid: { hmin: 5e-10, hmax: 2e-8, ratio: 1.1 } })), rest = solve(m, null), q0 = solution(m, rest.state).terminals.right.charge;
+  const P = 2e-5, drive = (t) => ({ V: { right: 0.1 * Math.min(1, t / P) } });
+  const r = advance(m, rest.state, drive, { t1: 3.4 * P, breakpoints: [P], record: { every: P / 4 } });
+  assert.ok(r.ok, r.reason);
+  assert.equal(r.trace.t.at(-1), 3.4 * P);
+  assert.equal(r.trace.t.at(-2), 3.25 * P);
+  const dq = solution(m, r.state).terminals.right.charge - q0;
+  assert.equal(r.trace.total.right, r.trace.terminals.right.passed.at(-1));
+  assert.ok(Math.abs(r.trace.total.right / dq - 1) < 1e-10, `total ${r.trace.total.right} against the plate's ${dq}`);
+  // a call refused partway returns what it recorded before
+  const cut = advance(m, rest.state, drive, { t1: 3.4 * P, breakpoints: [P], record: { every: P / 40 }, maxAttempts: 40 });
+  assert.ok(!cut.ok && /step budget exhausted/.test(cut.reason), cut.reason);
+  assert.ok(cut.trace && cut.trace.t.length > 0 && cut.trace.t.at(-1) < 3.4 * P, JSON.stringify(cut.trace?.t));
+  assert.equal(cut.trace.terminals.right.passed.length, cut.trace.t.length);
+  assert.ok(Number.isFinite(cut.trace.total.right) && cut.trace.total.right >= cut.trace.terminals.right.passed.at(-1));
+  // record.at gets t1 too
+  assert.deepEqual(advance(m, rest.state, drive, { t1: 2 * P, breakpoints: [P], record: { at: [P / 2] } }).trace.t, [P / 2, 2 * P]);
 });
