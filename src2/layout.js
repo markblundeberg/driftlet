@@ -742,7 +742,7 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   return {
     n, nRows, sizes, keys, slotOf, kind, rowKind, gauge, chem, species, node, block, blockOrder: kept.map((k) => blockOrder[k]), terminals, border: n - sizes.reduce((a, b) => a + b, 0),
     channels, stores, holds, ties, closures, faces, readbacks, chargeReadbacks, terminalSlot, terminalFold: foldOf, held: new Set(held.keys()), chargeBox, slopeCount,
-    arity: Math.max(1, ...channels.map((c) => c.inputs?.length ?? 0), ...stores.map((st) => st.inputs.length)),
+    arity: Math.max(channels.reduce((m, c) => Math.max(m, c.inputs?.length ?? 0), 1), stores.reduce((m, st) => Math.max(m, st.inputs.length), 1)),
     stencils: {
       J, srcJ: Int32Array.from(srcJ), multJ: Float64Array.from(multJ), normJ: potentialWeight(J), foldJ: Int32Array.from(foldJ), M, srcM: Int32Array.from(srcM), multM: Float64Array.from(multM),
       Jr, srcJr: Int32Array.from(srcJr), multJr: Float64Array.from(multJr), normJr: potentialWeight(Jr), Mr, srcMr: Int32Array.from(srcMr),

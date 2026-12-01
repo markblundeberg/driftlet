@@ -368,7 +368,9 @@ function impedanceRun(model, state, options = {}) {
   const terminalNodes = model.terminals.map(() => []);
   for (const rb of L.readbacks) terminalNodes[rb.terminal].push(rb.node);
   for (const st of L.stores) if (st.terminal >= 0) terminalNodes[st.terminal].push(st.box);
-  const span = terminalNodes.map((list) => [Math.min(...list), Math.max(...list)]);
+  // (by a loop: a port's window is a node list, which spread into Math.min overflows the stack past
+  // ~1e5 arguments, as layout.js's chemical gauge did at a 9-ion junction's 2,000 cells)
+  const span = terminalNodes.map((list) => { let lo = Infinity, hi = -Infinity; for (const g of list) { lo = Math.min(lo, g); hi = Math.max(hi, g); } return [lo, hi]; });
   const ends = nt === 2 && span[0][1] < span[1][0] ? [0, 1] : nt === 2 && span[1][1] < span[0][0] ? [1, 0] : null;
   const unitConst = Float64Array.of(1);
   if (ends) {
@@ -378,7 +380,8 @@ function impedanceRun(model, state, options = {}) {
     const last = model.spec.grid.nNodes - 1, byCut = new Map();
     for (const c of L.channels) {
       const nodes = c.ends.map(({ row }) => nodeOf(row));
-      const lo = Math.min(...nodes), hi = Math.max(...nodes);
+      let lo = Infinity, hi = -Infinity;
+      for (const g of nodes) { lo = Math.min(lo, g); hi = Math.max(hi, g); }
       for (let g = Math.max(lo, span[ends[0]][1]); g < Math.min(hi, span[ends[1]][0]); g++) {
         // the charge it carries to the right of the cut, per unit rate
         let w = 0;
