@@ -46,6 +46,8 @@ test('a trace\'s landing on the upstroke is held to the promise on V as the call
   const k = a.trace.t.findIndex((t) => Math.abs(t - 2.2e-3) < 1e-12), V = a.trace.terminals.right.V[k] - a.trace.terminals.left.V[k];
   assert.ok(Math.abs(V - TRUTH) <= 3 * 1e-3 * m.VT, `V_m at 2.2 ms on the trace: ${V} against ${TRUTH}, ${(Math.abs(V - TRUTH) / (1e-3 * m.VT)).toFixed(2)}× rtol·V_T`);
   assert.ok(a.diagnostics.currentPromise.voltage.ratio <= 3);
+  // (its steps, held under the landings' 0.05 ms, short against its oscillation: no stability() check)
+  assert.equal(a.diagnostics.restCheck, undefined, JSON.stringify(a.diagnostics.restCheck));
 });
 
 // A V error carried in over 3× (a state from errorControl 'local', which holds no promise at the end and

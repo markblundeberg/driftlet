@@ -198,6 +198,7 @@ import { stateFacts } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { solve, chargedAtRest, coldCharge, exhaustedReactant } from './steady.js';
+import { stability } from './stability.js';
 import { stateCurrent } from './state-current.js';
 import { solution } from './readout.js';
 
@@ -1128,6 +1129,49 @@ function attemptRun(model, state, drive, options, control, leases) {
     return best;
   }
   let trail = [];
+  // An oscillation the steps followed, for the check of the rest state a call ends at (restCheck, below):
+  // a fixed generic projection of each accepted step's change in the potentials and levels, its sign
+  // changes an oscillation's half periods (the last three kept, with the largest step since the last),
+  // counted where the change is above Newton's floor; carried from call to call in state.history.wobble,
+  // and reset at a jump or a breakpoint, whose kink turns the motion on its own.
+  const wobbleW = new Float64Array(L.n);
+  let wobbleSum = 0;
+  for (let r = 0; r < L.n; r++) if (L.kind[r] === 'phi' || L.kind[r] === 'level' || L.kind[r] === 'V') { wobbleW[r] = Math.sin(1 + 2.399963 * r); wobbleSum += Math.abs(wobbleW[r]); }
+  let turns = [], turnSign = 0, sinceTurn = 0, lastMove = Infinity, lastFlip = -Infinity, period = 0;
+  const wobbleIn = dtLast > 0 ? state.history.wobble : undefined;
+  if (wobbleIn !== undefined) {
+    if (!(wobbleIn && Array.isArray(wobbleIn.turns) && wobbleIn.turns.length <= 3 && wobbleIn.turns.every((t) => Number.isFinite(t) && t <= t0) &&
+      [-1, 0, 1].includes(wobbleIn.sign) && Number.isFinite(wobbleIn.since) && wobbleIn.since >= 0 && typeof wobbleIn.flip === 'number' && !(wobbleIn.flip > t0) &&
+      Number.isFinite(wobbleIn.period) && wobbleIn.period >= 0)) return fail('invalid transient history (its oscillation record, state.history.wobble)');
+    turns = [...wobbleIn.turns]; turnSign = wobbleIn.sign; sinceTurn = wobbleIn.since; lastFlip = wobbleIn.flip; period = wobbleIn.period;
+  }
+  function wobble(h, end) {
+    let m = 0, big = 0;
+    for (let r = 0; r < L.n; r++) {
+      if (!wobbleW[r]) continue;
+      const d = (candidate.u[r] - old.u[r]) + (candidate.uLo[r] - old.uLo[r]);
+      m += wobbleW[r] * d; big = Math.max(big, Math.abs(d));
+    }
+    lastMove = big;
+    const sign = Math.abs(m) > 1e-12 * wobbleSum ? Math.sign(m) : 0;
+    // (a half period the steps resolve: a sign change more than two steps from the last. At steps long
+    // against the oscillation each step's motion alternates in sign, its remnant aliased: on the
+    // Brusselator at b = 2.02 the last three "turns" fell 88 and 176 s apart, steps of 117 and 235 s;
+    // four steps threw away its half periods of 3.5 s at steps near 1 s)
+    if (sign && turnSign && sign !== turnSign) {
+      const at = end - h / 2;
+      // (and the period from the last three that are regular, half periods within 2× of each other, the
+      // steps since counted from there: the aliased turns' spacing grows with the steps, irregular)
+      if (at - lastFlip > 2 * h) {
+        turns.push(at); if (turns.length > 3) turns.shift();
+        const p1 = turns[1] - turns[0], p2 = turns[2] - turns[1];
+        if (turns.length === 3 && p2 > 0.5 * p1 && p2 < 2 * p1) { period = p1 + p2; sinceTurn = 0; }
+      }
+      lastFlip = at;
+    }
+    if (sign) turnSign = sign;
+    sinceTurn = Math.max(sinceTurn, h);
+  }
   function underflow(reason) {
     if (!heldI.some(Boolean) || trail.length < 8) return reason;
     const run = trail;
@@ -1241,7 +1285,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : JUMP_HINT}`);
         // (the carried error through it, and the reading after it; the cap counts e-folds from here)
         carryJump(candidate, old);
-        efolds = 0; depth = 0;
+        efolds = 0; depth = 0; turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0;
         if (refreshReading(old)) { sc.read(old, readLast, rateAfter(time)); rebase(); }
         if (!fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, limit - tau, noScale)));
       } catch (error) {
@@ -1368,6 +1412,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     diagnostics.lastTime = end;
     diagnostics.largestStep = Math.max(diagnostics.largestStep ?? 0, h);
+    if (!fixed) wobble(h, end);
     if (milne) {
       oldest.u.set(older.u); oldest.uLo.set(older.uLo); tOldest = older.time; hOldest = dtLast;
       // (this step's ΔP, by its own formula: BDF2's, or BE's h·I)
@@ -1406,6 +1451,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     bookCharge(h, qStep);
     if (hitEdge) {
       edge++;
+      turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0;
       stepIndex = 1;
       segmentStart = 0;
       origin = time;
@@ -1507,6 +1553,46 @@ function attemptRun(model, state, drive, options, control, leases) {
     return out;
   }
 
+  // A steady state the call ends at that a growing mode leaves (advance.unstable-rest). Local error
+  // control can't see one: near the state the departure's error falls under the tolerance, the steps
+  // grow, and BDF2 at a step long against a mode's period damps it as it damps a decaying one (by
+  // ~ω⁴h³/4 a second), so the trajectory is held at the state it would leave. The Brusselator past its
+  // Hopf (b = 2.1, a mode growing at 0.05 s⁻¹ with period 6.3 s), started 1e-4 off its steady state, came
+  // back there to 2e-11 in 179 steps, the longest 165 s, ok, where the truth is a cycle from −28% to +45%
+  // (the Milne review's M1). Checked where the steps followed an oscillation (three turns of the
+  // tracker above, its half periods within 2× of each other), the steps since its last turn reached a
+  // quarter radian of it (ω·h > 0.25; past ~0.3 BDF2's damping beats a growth of 1% of ω), and the last
+  // step moved no potential by more than rtol + atol: then solve() from the end state, and stability()
+  // at the steady state it finds within 10·(rtol + atol) (its certificates first, its Arnoldi search
+  // after), and a warning where the verdict is unstable. Nothing on a run that doesn't end so: its cost is
+  // a projection a step. It doesn't see a start at the steady state itself (no motion, no turns) nor a
+  // real growing mode (no oscillation to follow), and a chain of calls carries its tracker
+  // (state.history.wobble), not a check per call. diagnostics.restCheck says what the check found.
+  function restCheck() {
+    if (fixed || !(period > 0) || !((2 * Math.PI * sinceTurn) / period > 0.25 && lastMove <= opts.rtol + opts.atol)) return null;
+    const controls = model.controlsOf(old.V), check = diagnostics.restCheck = { period, step: sinceTurn };
+    const here = { modelKey: model.key, u: Float64Array.from(old.u), uLo: Float64Array.from(old.uLo), time, controls, driveSample: Float64Array.from(old.V) };
+    let rest, st;
+    try { rest = solve(model, here, controls); } catch (error) { rest = { ok: false, reason: error.message }; }
+    if (!rest.ok) { check.why = `solve: ${rest.reason}`; return null; }
+    let off = 0;
+    for (let r = 0; r < L.n; r++) if (wobbleW[r]) off = Math.max(off, Math.abs((rest.state.u[r] - old.u[r]) + (rest.state.uLo[r] - old.uLo[r])));
+    check.off = off;
+    if (!(off <= 10 * (opts.rtol + opts.atol))) { check.why = 'not at the steady state solve finds'; return null; }
+    try { st = stability(model, rest.state, { modes: 2 }); } catch (error) { st = { ok: false, verdict: 'undecided', modes: [], reason: error.message }; }
+    check.verdict = st.verdict;
+    const mode = st.modes.reduce((best, m) => (!best || m.lambda.re > best.lambda.re ? m : best), null);
+    if (st.verdict !== 'unstable' || !mode || !(mode.lambda.re > 0)) { if (st.reason) check.why = st.reason; return null; }
+    const growth = mode.lambda.re, im = Math.abs(mode.lambda.im), T = im > 0 ? (2 * Math.PI) / im : null;
+    Object.assign(check, { growth, modePeriod: T });
+    return {
+      code: 'advance.unstable-rest', growth, period: T, step: sinceTurn, time,
+      message: `the state at t=${time} sits at a steady state (within ${off.toPrecision(2)} RT of the one solve finds there) that stability() finds unstable: a mode growing at ${growth.toPrecision(3)} s⁻¹${T ? ` with period ${T.toPrecision(3)} s` : ''}. ` +
+        `The steps since the oscillation it followed last turned reached ${sinceTurn.toPrecision(3)} s, long against its period (${period.toPrecision(3)} s), and BDF2 at such steps damps a growing mode as it damps a decaying one, so the trajectory, which leaves the state, was held at it. ` +
+        `To follow it: a maxStep under the period (BDF2 damps an oscillation at ω by ~ω⁴h³/4 a second, so this growth survives at ω·h < (4σ/ω)^(1/3)${T ? `, h < ${((T / (2 * Math.PI)) * Math.cbrt((4 * growth * T) / (2 * Math.PI))).toPrecision(2)} s` : ''}), or a tighter rtol, from a state off the steady state`,
+    };
+  }
+
   const terminals = {};
   const accepted = diagnostics.accepted !== 0;
   const reading = accepted ? finalReading() : null;
@@ -1561,6 +1647,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   if (held.length) warnings.push(coldCharge(held));
   const runaway = accepted && runawayWarning();
   if (runaway) warnings.push(runaway);
+  const unstable = accepted && restCheck();
+  if (unstable) warnings.push(unstable);
   return {
     ok: true, diagnostics, warnings,
     ...(trace && { trace: traceOut() }),
@@ -1575,6 +1663,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       ...(impulses.length && { impulses }),
       carried: carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, ...(control.cap && { capped: true }) },
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
+        wobble: { turns: [...turns], sign: turnSign, since: sinceTurn, flip: lastFlip, period },
         // (errorEstimate 'milne': its predictor's chain, the sample before previous, the charges passed over
         // the last two steps and their floors)
         ...(milne && depth > 0 && { milne: { depth, step: hOldest, oldest: { u: Float64Array.from(oldest.u), uLo: Float64Array.from(oldest.uLo), time: tOldest }, passed: passed.map((P) => Float64Array.from(P)), floors: [...passedFloor],

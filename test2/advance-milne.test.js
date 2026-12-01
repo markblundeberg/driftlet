@@ -112,6 +112,7 @@ test('the Fe³⁺/Fe²⁺ CV recorded every millivolt under Milne\'s estimate: e
   const d = cv.diagnostics, I = cv.trace.terminals.left.current, peak = Math.max(...ref.I.map(Math.abs));
   assert.equal(I.length, ref.I.length);
   assert.ok(d.milne > 0.9 * d.accepted && d.rejected < 0.02 * d.accepted, `Milne's on ${d.milne} of ${d.accepted} steps, ${d.rejected} rejected`);
+  assert.equal(d.restCheck, undefined, 'a sweep never rests: no stability() check (advance.unstable-rest\'s)');
   let far = { ratio: 0 }, zero = { size: Infinity };
   I.forEach((x, k) => {
     const r = ref.I[k], ratio = Math.abs(x - r) / (rtol * Math.abs(r) + 1e-10);
