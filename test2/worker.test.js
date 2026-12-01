@@ -108,6 +108,9 @@ test('a wrong call is refused with the error the device here throws, and a funct
     const here = compile(diode()), r = here.solve();
     await rejects(there.solve({ tol: 1e-9 }), () => here.solve({ tol: 1e-9 }), 'a 1.x option');
     await rejects(there.solve({ from: undefined }), () => here.solve({ from: undefined }), 'from undefined');
+    // (a copy of a result, as a page's own Worker posts it: not a result, and said so)
+    assert.throws(() => here.solve({ from: structuredClone(r) }), (e) => e instanceof CallError && /got a copy of a solve result \(spread, cloned or posted\), which is no longer a result: pass its state, from: r\.state/.test(e.message));
+    await rejects(there.solve({ from: structuredClone(r) }), () => here.solve({ from: structuredClone(r) }), 'from a copy of a result');
     await rejects(there.impedance({ from: r }), () => here.impedance({ from: r }), 'impedance with no frequencies');
     await rejects(there.advance({ from: r, by: 1e-9, method: 'euler' }), () => here.advance({ from: r, by: 1e-9, method: 'euler' }), 'an unknown method');
     await rejects(there.edit({ grid: {} }), () => here.edit({ grid: {} }), 'an edit that is a regrid');

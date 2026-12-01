@@ -512,7 +512,9 @@ export class CompiledDevice {
     }
     // (a branch's point: its state, the facade review's F6)
     const point = isObj(state) && !(state.u instanceof Float64Array) && isObj(state.state) && state.state.u instanceof Float64Array;
-    need(isObj(state) && state.u instanceof Float64Array && state.modelKey !== undefined, `${verb}: from must be a state (r.state) or a result (r), got ${point ? "a branch's point: pass its state, from: point.state (or the branch result, from: br, for its end)" : Array.isArray(state) ? 'an array' : typeof state}`);
+    // (a copy of a result, spread or posted from a Worker, holds its state too: it was called a branch's point)
+    const copied = point && typeof state.kind === 'string';
+    need(isObj(state) && state.u instanceof Float64Array && state.modelKey !== undefined, `${verb}: from must be a state (r.state) or a result (r), got ${copied ? `a copy of a ${state.kind} result (spread, cloned or posted), which is no longer a result: pass its state, from: r.state` : point ? "a branch's point: pass its state, from: point.state (or the branch result, from: br, for its end)" : Array.isArray(state) ? 'an array' : typeof state}`);
     need(stateModel(this.#model, state), `${verb}: from is a state of another device: carry it first, dev.carry(state) (a regrid or an edit maps a state by its own rule, never by its index)`);
     return state;
   }
