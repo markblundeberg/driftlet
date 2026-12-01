@@ -46,6 +46,18 @@ const fail = (message) => { throw new KitError(message); };
 const QUASI = 0.1;
 const ONE_X = "polarization takes a result in 2.0: polarization(r, { interface: 'A|B' } or { port: name, x }, V) (1.x's polarization(dev, sol, { face }, V) took the device and its solution; a 2.0 result knows its device)";
 
+/**
+ * An electrode's polarization curves at the metal's level(s) V, the solution beside it held as r has it.
+ * @typedef {{ V: number[], current: number[], reactions: { equation: string, level: number, rate: number[], current: number[], equilibrated?: true }[],
+ *   bare?: number[], coverage?: Record<string, number[]> }} Polarization
+ */
+/**
+ * @param {import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').BranchResult | import('./types.js').CarryResult} r a result a device's call returned (it must know its device)
+ * @param {{ interface: string } | { port: string, x?: number }} where a face with a metal on one side, or an electrode port (at the node nearest x)
+ * @param {number | number[]} V the metal's level(s), V
+ * @param {{ surface?: 'held' | 'equilibrium' }} [opts]
+ * @returns {Polarization}
+ */
 export function polarization(r, where, V, opts) {
   need(!(isObj(r) && typeof r.solve === 'function' && r.kind === undefined), ONE_X);
   need(isObj(r) && typeof r.kind === 'string', `polarization takes a result: polarization(r, where, V), r = dev.solve(…) (or an advance's, a branch's)`);

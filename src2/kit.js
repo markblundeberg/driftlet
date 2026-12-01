@@ -131,6 +131,8 @@ export { KitError };
 /** @typedef {import('./types.js').Readouts} Readouts */
 /** @typedef {import('./traces.js').Trace} LevelTrace */
 /** @typedef {import('./check.js').CheckReport} CheckReport */
+/** @typedef {import('./particles.js').Swarm} Swarm */
+/** @typedef {import('./polarization.js').Polarization} Polarization */
 /**
  * A kit electrode: its equation, the ion it exchanges, and the ion's level above the wire's electrons
  * (V): AgAgCl, SHE.

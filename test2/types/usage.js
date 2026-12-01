@@ -374,6 +374,14 @@ export function usage({ driftlet, kit, plot }) {
   arr(kit.level(rest, couple), 'level(r, half)');
   arr(kit.level(rest, AgAgCl, { standard: false }), 'level(r, AgAgCl)');
   num(SHE.offset, 'SHE.offset');
+  const pol = kit.polarization(rest, { interface: 'Pt|water' }, [0.3, 0.35], { surface: 'held' });
+  keys(pol, { V: 1, current: 1, reactions: 1, bare: 0, coverage: 0 }, 'polarization');
+  arr(pol.current, 'polarization.current');
+  for (const rx of pol.reactions) {
+    keys(rx, { equation: 1, level: 1, rate: 1, current: 1, equilibrated: 0 }, 'polarization.reactions[]');
+    arr(rx.rate, 'polarization.reactions[].rate');
+    num(rx.level, 'polarization.reactions[].level');
+  }
 
   // --- a gated membrane (Hodgkin and Huxley's axon) and a permeable one: gates, V, dipole, oneWay
   const hh = hodgkinHuxley({ T: 279.45 });
@@ -469,6 +477,24 @@ export function usage({ driftlet, kit, plot }) {
   keys(role, { role: 1, slot: 1 }, 'speciesRole');
   oneOf(role.role, ['electron', 'cation', 'anion'], 'speciesRole.role');
   str(kit.typeset('SO42-', -2), 'typeset');
+
+  const swarm = kit.particles(on, { dots: 20, cells: 40, random: () => 0.5 });
+  /** @param {import('driftlet/kit').Swarm} sw @param {string} at */
+  const swarmed = (sw, at) => {
+    keys(sw, { cells: 1, species: 1, weight: 1, sea: 1, dots: 1, events: 1, crossed: 1, time: 1, step: 1, update: 1, expected: 1 }, at);
+    for (const c of sw.cells) keys(c, { x0: 1, x1: 1, region: 1 }, `${at}.cells[]`);
+    nums(sw.weight, `${at}.weight`);
+    for (const d of sw.dots) keys(d, { species: 1, cell: 1, x: 1 }, `${at}.dots[]`);
+    for (const e of sw.events) { keys(e, { species: 1, kind: 1, x: 1, dir: 0 }, `${at}.events[]`); oneOf(e.kind, ['in', 'out', 'made', 'unmade', 'cross'], `${at}.events[].kind`); }
+    for (const [nm, c] of Object.entries(sw.crossed)) { keys(c, { up: 1, down: 1 }, `${at}.crossed.${nm}`); f64(c.up, `${at}.crossed.${nm}.up`); }
+    for (const [nm, sea] of Object.entries(sw.sea)) need(sea instanceof Uint8Array, `${at}.sea.${nm}: declared a Uint8Array`);
+    num(sw.time, `${at}.time`);
+    f64(sw.expected(sw.species[0]), `${at}.expected()`);
+  };
+  swarmed(swarm, 'particles');
+  swarmed(swarm.step(1e-12), 'particles.step()');
+  need(swarm.events.length > 0, 'a step of a biased diode moves dots in and out');
+  swarmed(swarm.update(on, { resample: true }), 'particles.update()');
 
   // --- plot
   str(plot.bandDiagram(on, { energy: true, width: 400 }), 'bandDiagram');
