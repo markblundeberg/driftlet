@@ -667,15 +667,21 @@ every one moves, its flux its velocity in the lab. Per segment that is two chann
 diffusion, one coupled group N = −C·Q·M⁺·Qᵀ·C·Δη/h with M the friction Laplacian and Q the frame's
 projection (L symmetric and positive semidefinite at any state, byKind's coupled check, zero at a
 level μ̄), and what the lab's motion carries of it, c̃_i·u_ref with u_ref = (v − Σ v̄_k J_k)/(Σ v̄_k c̃_k),
-so that Σ v̄_i N_i = v on every segment exactly (a driven channel, work by flow: its total r·A per
-segment is −u_ref·Σ c̃_i Δη_i, the Gibbs–Duhem residual times the frame's velocity, zero for an ideal gas
-at uniform c_T). The diffusion's frame is the matrix's (a liquid's solvent: the mixture's one neutral
-species taking the most room, its own flux 0 in that frame and its level never entering it) where
-there is one, else the volume frame: under a liquid's volume closure the ideal levels on the molar
-scale break Gibbs–Duhem in the continuum (Σ c_i∇η_i = ∇c_T at uniform p), and putting that residual in
-the matrix's equation is Newman's binary electrolyte (the solvent's potential from Gibbs–Duhem); spread
-along C·v̄ it relaxed a sealed salt 4% to 15% off Newman's φ_S·D. Each concentration in C is that
-species' own Scharfetter–Gummel mean, so the dilute limit is SG exactly, times c̄_T/c̃_matrix (first
+so that Σ v̄_i N_i = v on every segment exactly (a driven channel, work by the closure's pressure: its
+total r·A per segment is −u_ref·Σ c̃_i Δη_i = v·Δλ). The diffusion is in the volume frame, Σ v̄_i J_i = 0,
+for a liquid as for a gas. The ideal stores are ideal on the molar scale per box at a fixed volume, and
+under the closure that free energy is Flory–Huggins athermal mixing: each species' potential is its
+level plus v̄_i·λ, λ the closure's pressure, which Gibbs–Duhem at a uniform mechanical pressure sets at
+∇λ = −Σ c_i∇η_i (= −RT∇c_T). The volume frame's projection Qᵀ along C·v̄ drives each species by exactly
+c_i∇(η_i + v̄_i·λ), so its fluxes are that model's (a salt's thermodynamic factor 1 − φ_e + φ_e·v̄_e/(ν·v̄_S),
+the readouts' too), and the λ share does work only where the volume moves (v·Δλ, booked as the
+closure's pressure: 0 at v = 0 and for a gas at uniform c_T). The matrix's frame (Newman's: the solvent's
+potential from Gibbs–Duhem, its own level never entering) was used before 2.0.0: a different
+thermodynamics from the solvent's own store, it booked the gap as flow work at v = 0 (a sucrose cell
+read 1369 W/m² of flow in a dissipation of 1862, its check ok), and with the solvent picked as the
+neutral species of largest v̄ it took sucrose for water's solvent. The two frames agree where only the
+solvent takes room (every other v̄ 0). Each concentration in C is that
+species' own Scharfetter–Gummel mean, so the dilute limit is SG exactly, times c̄_T/c̃_solvent (first
 order in the solutes' fraction), and binary diffusion through a stagnant gas is exact on any grid
 where c_T is uniform; the coupling between species is second order.
 
@@ -715,7 +721,9 @@ per node, which facts.js can't yet find. `solution().electrolytes` reads a binar
 (relative to the matrix), κ and thermodynamic factor at each node from the model. test2/stefan.test.js
 and stefan-frame.test.js hold Stefan's tube (binary, exact from a uniform start, by solve and by
 advance; its filling against Arnold's solution; ternary against the constant-flux solution, second
-order), two gases joined at a face, sealed gases and liquids relaxing at the true rate, two
+order), two gases joined at a face, sealed gases and liquids relaxing at the true rate (a salt's at φ_S·D times its Flory–Huggins
+thermodynamic factor), a sucrose cell between two reservoirs (its flux Flory–Huggins's, no work by the
+closure's pressure at v = 0), two
 reservoirs, reactions and exchanges that make volume, the compression, a liquid's volume closure
 against its polarization's closed form, impedance's Warburg time, the readouts for 2:1, 1:2, 3:1 and
 2:2 salts, a drawn Butler–Volmer face (its draw reading each participant's Đ with the matrix, the

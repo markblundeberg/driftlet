@@ -50,8 +50,9 @@
 //       channel's own endpoints, held levels included: the reservoir's level is declared once,
 //       by its hold, and a flux that reads another can't compile;
 //     work: what does a non-passive species channel's work ({ by: 'drive' | 'light' | 'pump' |
-//       'flow', name }); without it a species channel is passive, its rate vanishing with its affinity.
-//       A light's channel (a constant rate, the light's) and a flow's (advection, sgFlow) are driven.
+//       'flow' | 'pressure', name }); without it a species channel is passive, its rate vanishing with
+//       its affinity. A light's channel (a constant rate, the light's), a flow's (advection, sgFlow) and
+//       what a Maxwell–Stefan mixture's volume flow carries (its work the closure's pressure's) are driven.
 //       A bare passive: false is refused;
 //     affinityConstant: a constant in its affinity, −Σν·level + it (a reaction's fixed participants'
 //       share, −Σν·μ/RT: a solid, the solvent, a gas at its μ; ties.js adds a shared tie's offset);
@@ -167,9 +168,10 @@ function material(spec, r) {
     species.forEach((sp, i) => {
       if (!mat.present[i]) return;
       // (the free species at the box whose closure is the region's compression's row, a border row: its
-      // level beside it in the border. At an equilibrium a matrix's level enters nothing but its
-      // closure, its balance rows' slopes on it rounding, and the interior pivoted on that: the
-      // electrolyte's impedance at ω = 0 came back 'singular Schur complement')
+      // level beside it in the border. In the matrix's frame, at an equilibrium, that level entered
+      // nothing but its closure, its balance rows' slopes on it rounding, and the interior pivoted on
+      // that: the electrolyte's impedance at ω = 0 came back 'singular Schur complement'. A solvent
+      // that alone takes room is still so in the volume frame, its own flux 0)
       const beside = !!mat.ms && plan0?.compression && g === grid.regionEnd[r] && i === plan0.free(g);
       unknowns.push({ key: key.eta(g, i), block, kind: 'level', species: i, node: g, gauge: sp.z, chem: i, ...(beside && { global: true }) });
       // a species under a statistics model (statistics.js): its amount vol·c_a(ζ of the model's
@@ -368,27 +370,35 @@ function segments(spec, r) {
     const mat = gradedAt(base, reg, 0.5 * (grid.x[L] + grid.x[R])), mL = gradedAt(base, reg, grid.x[L]), mR = gradedAt(base, reg, grid.x[R]);
     const epsHat = (mat.epsr * EPS0 * RT) / (FARADAY * FARADAY); // ε·RT/F²: D/F per unit Δφ̂·m
     // a Maxwell–Stefan mixture (stefan.js): one coupled group over every species, in place of each
-    // one's own flux; the solvent in its own frame has none
+    // one's own flux
     if (mat.ms) {
-      // (its diffusion relative to the matrix, a liquid's solvent, where the mixture has one: the
-      // Gibbs–Duhem residual of its ideal levels into the matrix's equation, Newman's; else in the
-      // volume frame, Σ v̄_i J_i = 0)
-      const { list, D: Dm, w, matrix } = mat.ms, m = list.length, vel = mixturePlan(spec, r).velocity(g);
-      const params = (own) => [1 / h, m, own, matrix >= 0 ? 0 : 1, matrix >= 0 ? list.indexOf(matrix) : -1, ...w, ...list.map((k) => mL.cRef[k]), ...Dm];
+      // (its diffusion in the volume frame, Σ v̄_i J_i = 0, a liquid's as a gas's: the frame whose
+      // projection drives each species by c_i∇(η_i + v̄_i·λ), λ the closure's pressure, which is what
+      // the ideal stores mean under a closure (Flory–Huggins athermal mixing; stefan.js). The matrix's
+      // frame, the solvent's potential from Gibbs–Duhem (Newman's), was a different thermodynamics
+      // from the solvent's own store: its book needed the gap as 'flow' work at v = 0, 1369 W/m² of a
+      // 1862 W/m² dissipation in a sucrose cell, and it took sucrose, the larger v̄, for the solvent.
+      // A species that alone takes room has J ≡ 0 here (Σ v̄ J = v̄_i J_i = 0): no channel, rather
+      // than one of rounding)
+      const { list, D: Dm, w } = mat.ms, m = list.length, vel = mixturePlan(spec, r).velocity(g);
+      const roomy = list.filter((_, q) => w[q] !== 0), still = roomy.length === 1 ? roomy[0] : -1;
+      const params = (own) => [1 / h, m, own, 1, -1, ...w, ...list.map((k) => mL.cRef[k]), ...Dm];
       const inputs = list.flatMap((k) => {
         const e = [[key.eta(R, k), 1], [key.eta(L, k), -1]];
         return [activity(key.amount(L, k)), activity(key.amount(R, k)), affine(e), { terms: e, activities: [[key.amount(L, k), 1], [key.amount(R, k), -1]], constant: 0 }];
       });
       list.forEach((i, own) => {
-        // its diffusion (the matrix's own is 0 in its frame)
-        if (i !== matrix) channels.push({
+        // its diffusion
+        if (i !== still) channels.push({
           id: `ms@${g}:${i}`, carries: 'species', secondLaw: 'dissipative', group: `ms@${g}`, nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
           support: [[L, h / 2], [R, h / 2]], scale, law: maxwellStefan, affinity: { input: 4 * own + 2, sign: -1 }, params: params(own), inputs,
         });
         // what the lab's motion carries of it at the volume-averaged velocity (0 on a segment that
-        // carries none): driven, the flow's work, the discrete v·∇p
+        // carries none): driven, its work summed over the species v·Δλ, the closure's pressure on the
+        // volume moving through (the share v̄_i·λ of each potential that the levels don't show: 0
+        // where v = 0, and for an ideal gas at uniform c_T)
         channels.push({
-          id: `adv@${g}:${i}`, carries: 'species', secondLaw: 'driven', work: { by: 'flow', name: `the volume flow in '${reg.name}'` }, nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
+          id: `adv@${g}:${i}`, carries: 'species', secondLaw: 'driven', work: { by: 'pressure', name: `the closure's, on the volume moving through '${reg.name}'` }, nu: [[key.eta(L, i), -1], [key.eta(R, i), 1]],
           support: [[L, h / 2], [R, h / 2]], scale, law: volumeFlux, affinity: { input: 4 * own + 2, sign: -1 }, params: params(own),
           inputs: [...inputs, affine(vel ? [[vel, 1]] : [])],
         });

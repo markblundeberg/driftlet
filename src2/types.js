@@ -383,7 +383,7 @@
 
 /**
  * A region of one cation and one anion: per node, the salt's c, t⁰₊, conductivity (S/m) and
- * thermodynamic factor.
+ * thermodynamic factor (under a Maxwell–Stefan volume closure, with the closure's pressure's share).
  * @typedef {{ region: number, name: string, cation: string, anion: string, x: number[], c: number[], t0plus: number[],
  *   conductivity: number[], thermodynamicFactor: number[] }} ElectrolyteReadout
  */

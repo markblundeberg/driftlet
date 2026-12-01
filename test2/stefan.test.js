@@ -88,12 +88,15 @@ test('two gases joined at a face (ε = 0, neutral species alone: a face of links
 test('a liquid\'s volume closure, Σ v̄_i c_i = 1: a concentrated electrolyte\'s polarization against its closed form, second order; the solvent\'s level and the volume at every node', () => {
   // (Li⁺ X⁻ in S, the salt's partial molar volume v = v̄₊ + v̄₋ = 5e-5 m³/mol and the solvent's 1e-4
   // (c_S = (1 − v·c)/v̄_S: 9500 at 1 mol/L, 10 000 with no salt). X⁻ blocked, S still, I held: the two
-  // ions' equations summed, (c_S + 2c)/c_S·dc = −β·dy (β = N₊/2Đ₊S, y from the enriched end), so
-  // G(c) = c + 2v̄_S·(−c/v − ln(1 − v·c)/v²) = K − β·y, K from ∫c = c₀L (X⁻ and S sealed; the liquid moves at
-  // v = v̄₊·N₊, X⁻ and S stagnant).
-  // As v → 0 G is c + c²/c_S, the frozen solvent's form. At 0.6 of the limit on 20 and 80 cells)
+  // ions' equations summed, each ion driven by ∇(η_i + v̄_iλ) with λ = −c_T, the closure's pressure,
+  // factor·(c_S + 2c)/c_S·dc = −β·dy (β = N₊/2Đ₊S, y from the enriched end, the salt's thermodynamic factor
+  // 1 − v·c + v²c/(2v̄_S)), so G(c) = (2v̄_S − v)²c²/(4v̄_S) − ln(1 − v·c)/v = K − β·y (by hand), K from
+  // ∫c = c₀L (X⁻ and S sealed; the liquid moves at v = v̄₊·N₊, X⁻ and S stagnant). As v → 0 G is
+  // c + c²/c_S, the frozen solvent's form. Newman's, the factor 1 (the matrix's frame), is
+  // c + 2v̄_S·(−c/v − ln(1 − v·c)/v²), which this device misses by 2.4e-2 of c₀. At 0.6 of the limit on 20
+  // and 80 cells)
   const c0 = 1000, L = 1e-4, vS = 1e-4, v = 5e-5;
-  const G = (c) => c + 2 * vS * (-c / v - Math.log1p(-v * c) / (v * v));
+  const G = (c) => ((2 * vS - v) * (2 * vS - v) * c * c) / (4 * vS) - Math.log1p(-v * c) / v;
   const cAt = (K, beta, y) => { let lo = 0, hi = (1 - 1e-12) / v; for (let k = 0; k < 200; k++) { const mid = (lo + hi) / 2; if (G(mid) > K - beta * y) hi = mid; else lo = mid; } return (lo + hi) / 2; };
   const mean = (K, beta) => { let t = 0; const n = 4000; for (let k = 0; k < n; k++) t += cAt(K, beta, ((k + 0.5) * L) / n); return t / n; };
   const Kof = (beta) => { let lo = beta * L, hi = G(0.999 / v); for (let k = 0; k < 100; k++) { const mid = (lo + hi) / 2; if (mean(mid, beta) > c0) hi = mid; else lo = mid; } return (lo + hi) / 2; };
@@ -251,6 +254,30 @@ test('a binary electrolyte\'s readouts for 2:1, 1:2, 3:1 and 2:2 salts, a trace 
     const e = sol.electrolytes[0], t = (zp * Dp0) / (zp * Dp0 - zm * Dm0), kappa = 1 / ((-RT / (cT * zp * zm * F * F)) * (1 / Dpm0 + (cS * (1 - t)) / (cp * Dm0)));
     e.x.forEach((_, g) => assert.ok(Math.abs(e.t0plus[g] / t - 1) < tol && Math.abs(e.conductivity[g] / kappa - 1) < tol && Math.abs(e.c[g] / c - 1) < 1e-12,
       `${zp}:${-zm} at node ${g}: t⁰₊ ${e.t0plus[g]} vs ${t}, κ ${e.conductivity[g]} vs ${kappa}, c ${e.c[g]}`));
+  }
+});
+
+test('under a volume closure the readouts\' thermodynamic factor carries the closure\'s pressure, 1 − φ_e + φ_e·v̄_e/(ν·v̄_S): the factor the fluxes follow', () => {
+  // (the salt's potential per formula unit is Σν_i(η_i + v̄_iλ), λ = −RT·c_T at a uniform mechanical
+  // pressure (stefan.js: the ideal stores under a closure are Flory–Huggins's); along the salt, the
+  // solvent taking up its volume, dc_T/dc = ν − v̄_e/v̄_S, so 1 + d ln f±/d ln c = 1 − (c·v̄_e/ν)·(ν −
+  // v̄_e/v̄_S), by hand, φ_e = v̄_e·c, v̄_e = ν₊v̄₊ + ν₋v̄₋. The sealed salt's relaxation (stefan-frame.test.js)
+  // follows the same factor through the fluxes. A 1:1 salt (0.9625), a 2:1 (0.98133) and one whose cation
+  // takes negative room, as Na⁺ in water. The ideal stores alone read 1)
+  for (const { zp, zm, c, vp, vm, vS, want } of [
+    { zp: 1, zm: -1, c: 1000, vp: 2e-5, vm: 3e-5, vS: 1e-4, want: 0.9625 },
+    { zp: 2, zm: -1, c: 500, vp: 1e-5, vm: 3e-5, vS: 5e-5, want: 1 - 0.035 + (0.035 * 1.4) / 3 },
+    { zp: 1, zm: -1, c: 2000, vp: -1e-6, vm: 1.8e-5, vS: 1.8e-5, want: 1 - 0.034 + (0.034 * 1.7e-5) / (2 * 1.8e-5) },
+  ]) {
+    const nup = -zm, num = zp, nu = nup + num, ve = nup * vp + num * vm, cp = nup * c, cm = num * c;
+    assert.ok(Math.abs(want - (1 - ve * c + (ve * c * ve) / (nu * vS))) < 1e-14, 'the cases\' factors as written');
+    const held = { M: { type: 'equilibrium', offset: (VT / zp) * Math.log(cp / 1000) } };
+    const { sol } = solved({ T, species: [{ name: 'M', z: zp, cRef: 1000 }, { name: 'X', z: zm, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
+      materials: { el: { epsr: 0, species: { M: { mu0: 0 }, X: { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { M: vp, X: vm, S: vS } }, D: { 'M|S': 3e-10, 'X|S': 7e-10, 'M|X': 1e-10 } } } },
+      regions: [{ name: 'el', material: 'el', length: 1e-4, c0: { M: cp, X: cm } }],
+      contacts: { left: { V: 0, terminal: 'M', species: held, phi: 'bulk' }, right: { V: 0, terminal: 'M', species: held, phi: 'bulk' } }, grid: { hmin: 1e-5, hmax: 1e-5 } });
+    const e = sol.electrolytes[0];
+    e.x.forEach((_, g) => assert.ok(Math.abs(e.thermodynamicFactor[g] - want) < 1e-12 && Math.abs(e.c[g] / c - 1) < 1e-12, `${zp}:${-zm} at node ${g}: factor ${e.thermodynamicFactor[g]} vs ${want}, c ${e.c[g]}`));
   }
 });
 

@@ -600,7 +600,8 @@ function reactionRates(model, ws) {
 // and from it κ = (F²/RT)·zᵀLz (S/m) and, given a cation and an anion, t⁰₊ (the cation's share of the
 // current a uniform field drives, each flux relative to the solvent's velocity where the frame moves
 // it) and the salt's thermodynamic factor 1 + d ln f±/d ln c = (c/ν)·νᵀK⁻¹ν, K = ∂c/∂ζ over the two
-// ions (their stores' own slopes, every other species' ζ held), c = c₊/ν₊ the salt's concentration.
+// ions (their stores' own slopes, every other species' ζ held), c = c₊/ν₊ the salt's concentration,
+// and under a Maxwell–Stefan volume closure the closure's pressure term besides (below).
 function transportAt(model, ws, mat, g, cation = -1, anion = -1) {
   const { species } = model.spec, L = model.layout, RT = model.RT;
   const cOf = new Map(), storeOf = new Map();
@@ -652,5 +653,13 @@ function transportAt(model, ws, mat, g, cation = -1, anion = -1) {
   let q = 0;
   for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) q += nu[a] * inv[a][b] * nu[b];
   out.thermo = (out.salt / total) * q;
+  // (under a Maxwell–Stefan volume closure the salt's potential carries the closure's pressure too,
+  // v̄_e·λ with λ = −RT·c_T at a uniform mechanical pressure (stefan.js: the ideal stores under a closure
+  // are Flory–Huggins's), the solvent, the matrix, taking up the salt's volume: the factor gains
+  // −(c·v̄_e/ν)·dc_T/dc, dc_T/dc = ν − v̄_e/v̄_S. It is the factor the volume frame's fluxes follow)
+  if (mat.ms && mat.ms.matrix >= 0) {
+    const vOf = (i) => mat.ms.w[mat.ms.list.indexOf(i)], ve = nup * vOf(cation) + num * vOf(anion), vs = vOf(mat.ms.matrix);
+    if (vs > 0) out.thermo -= ((out.salt * ve) / total) * (total - ve / vs);
+  }
   return out;
 }

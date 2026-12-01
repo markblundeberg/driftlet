@@ -1044,12 +1044,20 @@ one when this list is worth it.
   transport under ideal statistics with every species moving, the volume-averaged velocity solved per
   segment from the closure (a gas's fixed total or a liquid's partial molar volumes) and the region's
   ends, a sealed region's compression (a gas's pressure), and a binary electrolyte's t⁰₊, κ and
-  thermodynamic factor as readouts (test2/stefan.test.js, stefan-frame.test.js). Not yet: a device in
+  thermodynamic factor as readouts (test2/stefan.test.js, stefan-frame.test.js). The diffusion is in
+  the volume frame for a liquid too: the ideal stores under a closure are Flory–Huggins athermal
+  mixing, each potential its level plus v̄_i·λ, λ the closure's pressure; the matrix's frame
+  (Newman's, the solvent's potential from Gibbs–Duhem) was a different thermodynamics from the
+  solvent's own store and booked the gap as flow work at v = 0 (the Neon review, 1 Dec). Not yet: a
+  level that shows the closure's pressure (each η_i + v̄_i·λ as a store's own level, so a bath or an
+  electrode holds the full potential; now the book carries the pressure's share where the volume
+  moves); Newman's ideal-dilute electrolyte (thermodynamic factor 1 with the ions taking room: the
+  solvent's store from Gibbs–Duhem, one salt only). Not yet: a device in
   the mass frame (its law is built; each box's mass is then conserved, a per-node combination with
   non-integer weights that facts.js's integer conserved combinations can't find); viscous drag (v
   between two open ends is 0, a volume source there refused); a moving boundary (a liquid region with
   no open end whose volume would change: warned, and a port or reaction making volume there refused);
-  a pressure in the levels (μ_i + v̄_i·p: a liquid's osmotic pressure, Đ ∝ 1/p for a gas); a face
+  a mechanical pressure in the levels (μ_i + v̄_i·p: a liquid's osmotic pressure, Đ ∝ 1/p for a gas); a face
   passing every species of a mixture (two closures on one composition); Maxwell–Stefan under a
   statistics model (its K in place of C in the friction, the thermodynamic factor in the drive), with
   a flow, eddy mixing or a grade. A held current past the limiting current is refused as "the drive
