@@ -8,6 +8,7 @@ import { solve } from '../src2/steady.js';
 import { pore } from './port-fixtures.js';
 import { diode } from './slice-fixtures.js';
 import { carry, variant } from '../src2/carry.js';
+import { wire } from './port-rest-fixtures.js';
 
 const ran = (r, what) => { assert.ok(r.ok, `${what}: ${r.reason}`); return r; };
 
@@ -109,4 +110,17 @@ test('record landings under a ramp leave the e-fold cap\'s count alone: the capp
   assert.ok(Math.abs(b / a - 1) < 0.01, `e-folds ${b} with 100 landings, ${a} without`);
   // (the landings' own cut steps apart: 100 landings, 1/7 of the steps)
   assert.ok(many.diagnostics.accepted <= 1.1 * none.diagnostics.accepted, `${many.diagnostics.accepted} steps with 100 landings, ${none.diagnostics.accepted} without`);
+});
+
+// F5b. A conductor with three terminals (port-rest-fixtures wire(): a port on the metal, an empty
+// contact counting as a terminal) has no Ramo weight (the step's matrix at h = 0 is singular: its
+// metal's potential is fixed by rates alone) and no two-terminal Kirchhoff: no reading, every
+// currentError NaN, no currentPromise, said only in diagnostics.currentReading. It needs the
+// conductor's row read as its rate at h = 0 (ROADMAP); until then the call says so by name.
+test('a conductor with three terminals: its currents unestimated, said by name in a warning', () => {
+  const m = compile(wire()), s = ran(solve(m, null, {}), 'at rest');
+  const a = ran(advance(m, { ...s.state, time: 0 }, { V: { wire: 0.01 } }, { t1: 1e-5 }), 'a 10 mV step');
+  const w = a.warnings.find((x) => x.code === 'advance.current-unestimated');
+  assert.ok(w && w.terminals.includes('wire') && /singular/.test(w.message), JSON.stringify(a.warnings));
+  assert.ok(a.diagnostics.currentPromise?.unestimated?.includes('wire'), 'named in currentPromise');
 });
