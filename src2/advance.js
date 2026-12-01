@@ -59,7 +59,7 @@
 // A terminal current is held to more than the norm sees: each held terminal's current is read from
 // the state and returned with currentError, advance's own estimate of its error at that time; where
 // that estimate exceeds 3·(rtol·max(|I|, |ΔI|) + currentAtol + currentResolution), ΔI the current's
-// change over the last step, advance reruns the call with steps that follow the current's e-fold time,
+// change over a step at its rate over the last one (the step the control proposed, not one cut short), advance reruns the call with steps that follow the current's e-fold time,
 // and refuses, naming the current and the estimate, if that does not bring it in. (|ΔI| counts only
 // near a zero of a current that keeps moving, where rtol·|I| would ask for a timing error of none:
 // there the promise is on the timing, rtol of a step's change; in a decay ΔI = ζ·I, ζ < 1.) Why: a current read while it decays through many e-folds is set by a
@@ -671,7 +671,10 @@ function attemptRun(model, state, drive, options, control, leases) {
   // promise is on the timing, rtol of a step's change. In a decay the change is ζ·|I|, ζ < 1: |I|.)
   const deltaI = new Float64Array(nT), readFull = new Float64Array(nT), fullLast = new Float64Array(nT);
   let deltaValid = false;
-  const scaleOf = (I, t, res = 0) => opts.rtol * Math.max(Math.abs(I), deltaI[t]) + currentAtol[t] + res;
+  // (ΔI as the current's rate over the last step times the step the control proposed, not the step
+  // taken: a step cut short to land on a record time took a small ΔI exactly at a CV's zero of current,
+  // and the landing reran the sweep, 3,667 steps against 1,145)
+  const scaleOf = (I, t, res = 0) => opts.rtol * Math.max(Math.abs(I), deltaI[t] * Math.max(1, step / (lastStep || Infinity))) + currentAtol[t] + res;
   // ---- end of the reading's setup ----
 
   function projectJump() {
