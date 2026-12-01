@@ -56,7 +56,10 @@
 // editDefinition(def, patch) and regridDefinition(def, grid) → a new definition: the edit's
 // '/'-paths by name (a region by its name, a port, light source or contact by its key, a face by
 // 'A|B', a species by its name, a bulk reaction by its index), each value replacing what is there
-// whole (D8); the grid, a terminal's drive (V, I, R) and a region's c0 refused as other verbs' jobs.
+// whole (D8); the grid, a terminal's drive (V, I, R) and a region's c0 refused as other verbs' jobs; a
+// container keyed by names (contacts, interfaces, ports, materials, light, regions, species) replaced
+// whole by a value that drops names it had is refused, naming them, unless the patch drops each by
+// its path ('contacts/right': undefined).
 // A regrid's top-level options replace the definition's grid and every region's own; regions: {
 // name: options } replaces those regions' own.
 import { FARADAY, GAS_CONSTANT, EPS0 } from './constants.js';
@@ -475,8 +478,27 @@ export function regridDefinition(def, grid) {
 }
 
 const deepSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// A container keyed by names (contacts by side, faces by 'A|B', ports, materials and light by name,
+// regions and species by name), replaced whole by its one-segment path: the names it had that the new
+// value drops, unless the patch drops each by name ('contacts/right': undefined). D8 replaces whole;
+// a nested patch, { contacts: { left: ohmic(…) } }, read as a merge dropped the right contact and
+// solved a dead terminal at 0 A/m² (the facade review's F8)
+const CONTAINERS = ['contacts', 'interfaces', 'ports', 'materials', 'light', 'regions', 'species'];
+const namesIn = (v) => (Array.isArray(v) ? v.map((x) => x?.name).filter((n) => typeof n === 'string') : isObj(v) ? Object.keys(v).filter((k) => v[k] !== undefined) : []);
+function droppedNames(def, patch) {
+  for (const [path, value] of Object.entries(patch)) {
+    if (!CONTAINERS.includes(path) || value === undefined) continue;
+    const norm = (n) => (path === 'interfaces' ? n.split('|').map((y) => y.trim()).join('|') : n);
+    const now = new Set(namesIn(value).map(norm)), said = new Set(Object.keys(patch).filter((p) => p.startsWith(`${path}/`) && p.split('/').length === 2 && patch[p] === undefined).map((p) => norm(p.split('/')[1])));
+    const lost = namesIn(def[path]).map(norm).filter((n) => !now.has(n) && !said.has(n));
+    if (!lost.length) continue;
+    const kept = namesIn(value).map(norm).filter((n) => namesIn(def[path]).map(norm).includes(n));
+    need(false, `edit: '${path}': replaces ${path} whole (each value replaces what is there, D8), and drops ${lost.map((n) => `'${n}'`).join(', ')}, which it had: to change ${kept.length ? kept.map((n) => `'${n}'`).join(', ') : 'part of it'} alone, write ${kept.length ? kept.map((n) => `'${path}/${n}'`).join(', ') : `'${path}/<name>'`} as the path; to drop ${lost.length > 1 ? 'them' : 'it'} too, say so: ${lost.map((n) => `'${path}/${n}': undefined`).join(', ')}`);
+  }
+}
 export function editDefinition(def, patch) {
   need(isObj(patch), "edit: the patch is an object of '/'-paths by name, each value replacing what is there whole ({ 'regions/n/length': 2e-6, 'contacts/left': bath(…) })");
+  droppedNames(def, patch);
   const out = copy(def);
   for (const [path, value] of Object.entries(patch)) {
     const at = `edit: '${path}'`, segs = path.split('/');
@@ -504,7 +526,9 @@ export function editDefinition(def, patch) {
         key = i;
       } else {
         key = seg;
-        need(container[key] !== undefined || (last && value !== undefined), `${at}: ${segs.slice(0, k + 1).join('/')} is not there${last ? '' : ' (an element is added by replacing what holds it whole)'}`);
+        // (a drop of what isn't there is a no-op: { contacts: { left }, 'contacts/right': undefined }, the
+        // drop said out loud beside the container that already lacks it)
+        need(container[key] !== undefined || last, `${at}: ${segs.slice(0, k + 1).join('/')} is not there (an element is added by replacing what holds it whole)`);
       }
       if (last) {
         if (segs[0] === 'regions' && segs.length === 2 && isObj(value)) need(deepSame(value.c0, container[key]?.c0), `${at}: the region's c0 changes, which is a cold start's (a carried state keeps its own composition): compile the edited definition and solve it cold`);

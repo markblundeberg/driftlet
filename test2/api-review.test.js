@@ -91,6 +91,18 @@ test('F1: a bath that leaves out a species moving beside it is refused, naming a
   throwsAs('KitError', () => bath({ 'H+': 100, 'Cl-': 100 }, { reference: 'phi', V: 0, sealed: ['H+'] }), /^bath: sealed is a list of the species the bath holds back/);
 });
 
+test('F8: an edit that replaces a container whole and drops names it had is refused, naming them and both spellings', () => {
+  const dev = compile(diodeDef());
+  throwsAs('CallError', () => dev.edit({ contacts: { left: ohmic({ V: 0 }) } }), /^edit: 'contacts': replaces contacts whole .* drops 'right', which it had: to change 'left' alone, write 'contacts\/left' as the path; to drop it too, say so: 'contacts\/right': undefined/);
+  throwsAs('CallError', () => dev.edit({ regions: [diodeDef().regions[0]] }), /drops 'p'/);
+  // the uses that are right: a path; the whole container with every name; a drop said out loud
+  assert.equal(dev.edit({ 'contacts/left': ohmic({ carriers: ['e-'] }) }).solve().ok, true);
+  const both = dev.edit({ contacts: { left: ohmic({ V: 0 }), right: ohmic({ carriers: ['h+'] }) } });
+  assert.deepEqual(Object.keys(both.definition.contacts), ['left', 'right']);
+  const dropped = dev.edit({ contacts: { left: ohmic({ V: 0 }) }, 'contacts/right': undefined });
+  assert.deepEqual(Object.keys(dropped.definition.contacts), ['left']);
+});
+
 test('F4: advance.runaway reads a repelled reactant at its reaction plane, so a held current past the limit is named however long the call runs; one below it settles unwarned', () => {
   // The example's Fe cell (an analytic diffuse layer at Pt), 50 µm, oxidising Fe²⁺: at a positive plate
   // Fe²⁺ is repelled, runs out at the layer's plane and refills at the node. At 2 Sand's times the
