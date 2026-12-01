@@ -149,7 +149,9 @@
 // the call (three factorizations a landing);
 // passed the charge it has passed into the device since the call began (C/m²):
 // each step's charge as its time formula implies it, h·I under BE (the step's current is its mean)
-// and (h·I + b·ΔQ_prev)/a under BDF2 (record, below), and each jump's impulse whole. A time within
+// and (h·I + b·ΔQ_prev)/a under BDF2 (record, below), and each jump's impulse whole; a call that
+// continues another's BDF2 history takes that call's last ΔQ from state.history.charge, so passed
+// closes over a chain of calls as over one (to 1e-15 of the plates' charge). A time within
 // a few ulps of a breakpoint is that breakpoint, reported at it; one at a jump is its left side.
 // (Recording by chunks restarted the step at every call: the Stage 3 draft's Fe CV took 40,598
 // steps for a point a millivolt, recorded here in 1,708, against 1,145 unrecorded.)
@@ -688,6 +690,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       for (let k = 0; k < nextV.length; k++) trace.passedNow[k] += terminals[model.terminals[k].name].charge;
       trace.havePrev = false; // (the jump's charge is no step's: the next is BE)
     }
+    stepChargeValid = false;
     const spare = old;
     old = candidate; candidate = spare;
     dtLast = 0;
@@ -783,12 +786,27 @@ function attemptRun(model, state, drive, options, control, leases) {
     next: 0, t: [], V: model.terminals.map(() => []), current: model.terminals.map(() => []), currentError: model.terminals.map(() => []), currentResolution: model.terminals.map(() => []), passed: model.terminals.map(() => []),
     passedNow: new Float64Array(nt), prev: new Float64Array(nt), havePrev: false,
   };
-  // (a stepped state whose BDF2 history this call continues: its last step's charge, estimated as
-  // that step's h·I, for the first step's formula)
-  if (trace && state?.terminals && state.history && state.lastStep > 0 && !switched) {
-    // (the step's own ledger current, which the formula took its charge from; current is the state's reading)
-    model.terminals.forEach((t, k) => { const T = state.terminals[t.name]; trace.prev[k] = state.lastStep * (T?.ledger?.current ?? T?.current ?? NaN); });
-    trace.havePrev = trace.prev.every(Number.isFinite);
+  // (a stepped state whose BDF2 history this call continues: its last step's charge, as that call booked
+  // it (state.history.charge), for the first step's formula. Estimated as that step's h·I, which under
+  // BDF2 is a·ΔQ − b·ΔQ_prev, not ΔQ, Σ passed over chained calls drifted from the plates' charge by up
+  // to 8e-4, where one call closes to 1e-15: the review's F9, the facade's todo. Its h·I where a state
+  // carries none.)
+  const stepCharge = new Float64Array(nt);
+  let stepChargeValid = false;
+  if (state?.history && dtLast > 0 && !switched) {
+    const c = state.history.charge;
+    if (c instanceof Float64Array && c.length === nt && c.every(Number.isFinite)) { stepCharge.set(c); stepChargeValid = true; }
+    else if (state.terminals && state.lastStep > 0) {
+      model.terminals.forEach((t, k) => { const T = state.terminals[t.name]; stepCharge[k] = state.lastStep * (T?.ledger?.current ?? T?.current ?? NaN); });
+      stepChargeValid = stepCharge.every(Number.isFinite);
+    }
+  }
+  if (trace && stepChargeValid) { trace.prev.set(stepCharge); trace.havePrev = true; }
+  // each accepted step's charge by its time formula (below), every step: the next call's ΔQ_prev
+  function bookCharge(h, q) {
+    const a = (1 + 2 * q) / (1 + q), b = (q * q) / (1 + q);
+    for (let k = 0; k < nt; k++) stepCharge[k] = (h * coarseI[k] + (q > 0 ? b * (stepChargeValid ? stepCharge[k] : h * coarseI[k] / q) : 0)) / a;
+    stepChargeValid = true;
   }
   // Each step's charge as its time formula implies it (step-equation.js: h·I = a·ΔQ − b·ΔQ_prev, a =
   // (1 + 2q)/(1 + q), b = q²/(1 + q), q = h/h_prev, BE's q = 0): ΔQ = (h·I + b·ΔQ_prev)/a. Under BE it
@@ -1086,6 +1104,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     // next step ended where this one did: 56 of 65 clocks refused, the groundwork review's finding 2)
     if (!(fixed && landed && Math.abs(endTau - proposal) > rounding)) stepIndex++;
     if (recorded) record(h, qStep);
+    bookCharge(h, qStep);
     if (hitEdge) {
       edge++;
       stepIndex = 1;
@@ -1254,7 +1273,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       ...(coarseTies.length && (accepted ? { ties: Float64Array.from(coarseTies) } : state?.ties && { ties: Float64Array.from(state.ties) })),
       ...(impulses.length && { impulses }),
       carried: carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, ...(control.cap && !(diagnostics.currentPromise?.ratio < 1) && { capped: true }) },
-      ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time } } }),
+      ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }) } }),
     },
   };
 }

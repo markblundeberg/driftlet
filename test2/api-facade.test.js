@@ -197,11 +197,11 @@ test('regrid, edit and carry (D8, D9): a new device each, its paths by name, oth
   assert.equal(dev.edit({ 'materials/Si/epsr': 12 }).definition.materials.Si.epsr, 12);
 });
 
-// (src2's advance, not the facade: a BDF2 call whose state carries the last call's step history books
-// its first step's passed charge without that step's ΔQ_prev, 9e-5 of the plate's change here; BE, and
-// a call from a steady state, agree to 1e-15. Found writing the test above; reported, not fixed here,
-// since advance.js is another helper's while this branch is open.)
-test('passed across calls: a BDF2 call from a stepped state books the plate\'s change of charge', { todo: 'src2 advance: passed at the first step of a call with carried BDF2 history' }, () => {
+// (src2's advance, not the facade: a BDF2 call whose state carries the last call's step history booked
+// its first step's passed charge from an estimate of that step's ΔQ_prev, its h·I, 9e-5 of the plate's
+// change here, where BE, and a call from a steady state, agreed to 1e-15. The state now carries the
+// last step's charge, state.history.charge: the cold review's F9.)
+test('passed across calls: a BDF2 call from a stepped state books the plate\'s change of charge', () => {
   const dev = blocking(), rest = dev.solve();
   const a = dev.advance({ from: rest, by: 2e-6, V: { left: square({ high: 0.01, low: 0, period: 1e-6 }) } });
   const c = dev.advance({ from: a, to: 3e-6, record: { every: 1e-6 } });
