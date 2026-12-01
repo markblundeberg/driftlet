@@ -190,7 +190,7 @@ import { ladders } from './ladders.js';
 import { addToState } from './kernels/state.js';
 import { inversePower } from './border.js';
 import { sharedEntries } from './ties.js';
-import { evaluate } from './assemble.js';
+import { evaluate, EVALUATED } from './assemble.js';
 import { sample, stepNewton } from './step-newton.js';
 import { projectStart, conductorLink, chargelessTerminal } from './step-start.js';
 import { storagePlan } from './storage.js';
@@ -762,14 +762,22 @@ function attemptRun(model, state, drive, options, control, leases) {
   function solveStep(out, start, previous, h, last) {
     out.u.set(start.u);
     out.uLo.set(start.uLo);
-    if (!fixed && previous && last > 0) {
+    let evaluated = false;
+    if (predictFor === out) {
+      // (where Milne's estimate will judge this step: Newton starts from its predictor, the quadratic
+      // through the last three states, evaluated once for both: the estimate reads it after, predReady)
+      predictor(h, last, hOldest);
+      out.u.set(pred.u); out.uLo.set(pred.uLo);
+      for (const k of EVALUATED) out.ws[k].set(pred.ws[k]);
+      evaluated = true;
+    } else if (!fixed && previous && last > 0) {
       for (let k = 0; k < L.n; k++) lean[k] = (start.u[k] - previous.u[k]) + (start.uLo[k] - previous.uLo[k]);
       addToState(out.u, out.uLo, lean, h / last);
     }
     eqn.use(start, previous, h, last);
     // (a current- or resistance-driven terminal's row read at a cut: terminal-cuts.js)
     const cut = eqn.cutEquation(start.ws);
-    const why = cut ? (cutNewton ??= stepNewton(model, opts, diagnostics, cut.size))(cut, out) : project(eqn, out);
+    const why = cut ? (cutNewton ??= stepNewton(model, opts, diagnostics, cut.size))(cut, out, evaluated) : project(eqn, out, evaluated);
     lastEq = cut ?? eqn; lastRun = cut ? cutNewton : project;
     if (!fixed || !/^Newton (stalled|exceeded)\b/.test(why ?? '')) return why;
     out.u.set(start.u); out.uLo.set(start.uLo);
@@ -783,7 +791,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     return islandRun(island, out) ? why : null;
   }
 
-  let currentLimited = false, floorLimited = false, coarseFactor = null;
+  let currentLimited = false, floorLimited = false, coarseFactor = null, predictFor = null;
   const byChange = opts.errorScale === 'change';
   // each step's local tolerance, κ·rtol: κ = √rtol makes the error at the end proportional to rtol (the head).
   // (A rerun for a floating V, advanceRun, steps as at rtol·control.tolerance, its promise still rtol's.)
@@ -900,7 +908,10 @@ function attemptRun(model, state, drive, options, control, leases) {
     hOldest = Number.isFinite(chain.step) && chain.step > 0 ? chain.step : older.time - tOldest;
     chain.passed.forEach((P, k) => passed[k].set(P)); chain.floors.forEach((f, k) => { passedFloor[k] = f; });
   }
-  function milneEstimate(h, h1, h2) {
+  // The predictor through the last three accepted states at the step's end, evaluated (its V the
+  // candidate's drive). predReady: made for this attempt's h already (the step's Newton started there).
+  let predReady = false;
+  function predictor(h, h1, h2) {
     const H = h + h1, HH = H + h2;
     const l2 = (H * HH) / (h1 * (h1 + h2)), l1 = -(h * HH) / (h1 * h2), l0 = (h * H) / ((h1 + h2) * h2);
     for (let k = 0; k < L.n; k++) {
@@ -909,6 +920,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     pred.V.set(candidate.V);
     evaluate(model, pred.u, pred.uLo, pred.V, pred.ws);
+    predReady = true;
+  }
+  function milneEstimate(h, h1, h2) {
+    const H = h + h1, HH = H + h2;
+    const l2 = (H * HH) / (h1 * (h1 + h2)), l1 = -(h * HH) / (h1 * h2), l0 = (h * H) / ((h1 + h2) * h2);
+    if (!predReady) predictor(h, h1, h2);
     const q = h / h1, a = 1 + q / (1 + q), b = q * (q / (1 + q));
     const C = Math.abs(a * h * h * h - b * (H * H * H - h * h * h)) / (a * h * H * HH);
     currentLimited = false;
@@ -1215,7 +1232,11 @@ function attemptRun(model, state, drive, options, control, leases) {
     let why, error = 0, milned = false;
     try {
       sampleDrive(candidate.V, end, hitEdge ? 'left' : 'right');
+      // (Milne's estimate will judge this step: its predictor is Newton's start, solveStep)
+      predReady = false;
+      predictFor = milne && useOlder && depth >= 3 && hOldest > 0 ? candidate : null;
       why = solveStep(candidate, old, useOlder, h, dtLast);
+      predictFor = null;
       // (the factor of the solve whose state the step keeps, and its equation: a landing's resolution
       // reads it while it stays live, finalReading)
       coarseFactor = why ? null : { op: lastRun.op, eq: lastEq };
