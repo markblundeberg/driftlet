@@ -114,6 +114,29 @@ test('F8: an edit that replaces a container whole and drops names it had is refu
   assert.deepEqual(Object.keys(dropped.definition.contacts), ['left']);
 });
 
+test('F9–F11: src2\'s errors as CallErrors and KitErrors, values checked with their choices, record.times, grid.debye past its law, hmin above hmax', () => {
+  const dev = compile(diodeDef()), s = dev.solve();
+  throwsAs('CallError', () => dev.solve({ I: { left: 1, right: -1 } }), /^solve: contacts: both terminals are driven by a current/);
+  throwsAs('KitError', () => semiconductor('Xx'), /^semiconductor: no data for 'Xx'/);
+  throwsAs('CallError', () => dev.advance({ from: s, by: 1e-9, method: 'euler' }), /^advance: method is 'bdf2' \(BDF2, the default\) or 'be' \(backward Euler\), got "euler"/);
+  throwsAs('CallError', () => dev.advance({ from: s, by: 1e-9, rtol: 0 }), /^advance: rtol is a relative accuracy between 0 and 1/);
+  throwsAs('CallError', () => dev.advance({ from: s, by: 1e-9, step: 'x' }), /^advance: step is a fixed step, a time > 0/);
+  const late = dev.advance({ from: s, by: 1e-9, record: { times: [2e-9] } });
+  assert.equal(late.ok, false);
+  assert.match(late.reason, /record\.times/);
+  assert.doesNotMatch(late.reason, /record\.at/);
+  throwsAs('DefinitionError', () => compile(diodeDef({ grid: { hmin: 1e-7, hmax: 1e-9 } })), /^grid: hmin 1e-7 m is above hmax 1e-9 m: hmin is the finest cell .* \(swapped\?\)/);
+  // a metre typed for a micron: the layer far past the law's range is said unresolved, not "2.9e+8%"
+  const long = diodeDef({ grid: undefined });
+  long.regions[0].length = 1; long.regions[1].length = 1;
+  const g = compile(long).solve().warnings.filter((w) => w.code === 'grid.debye');
+  assert.ok(g.length > 0);
+  for (const w of g) {
+    assert.doesNotMatch(w.message, /e\+\d+%/, w.message);
+    assert.match(w.message, /is unresolved there: .* past 10%, beyond where it was measured/);
+  }
+});
+
 test('F4: advance.runaway reads a repelled reactant at its reaction plane, so a held current past the limit is named however long the call runs; one below it settles unwarned', () => {
   // The example's Fe cell (an analytic diffuse layer at Pt), 50 µm, oxidising Fe²⁺: at a positive plate
   // Fe²⁺ is repelled, runs out at the layer's plane and refills at the node. At 2 Sand's times the

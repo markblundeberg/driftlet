@@ -46,7 +46,8 @@
 //   (D10): each throws its 2.0 form.
 import { FARADAY, AVOGADRO } from './constants.js';
 import { powr } from './pow.js';
-export { semiconductor, SEMICONDUCTORS } from './data.js';
+import { semiconductor as semiconductorData } from './data.js';
+export { SEMICONDUCTORS } from './data.js';
 
 export class KitError extends Error {
   constructor(message) {
@@ -69,6 +70,17 @@ function drive(fn, { V, I, R }) {
   need(V === undefined || I === undefined, `${fn}: give V (held, or behind R) or I (a held current), not both`);
   need(R === undefined || I === undefined, `${fn}: R is behind a voltage source (V and R); with a held current it changes nothing`);
   return { ...(V !== undefined && { V }), ...(I !== undefined && { I }), ...(R !== undefined && { R }) };
+}
+
+// (src2/data.js's, its refusals a KitError as the rest of the kit's: a RangeError escaped, the facade
+// review's F9)
+export function semiconductor(...args) {
+  try {
+    return semiconductorData(...args);
+  } catch (error) {
+    if (error instanceof RangeError) throw new KitError(error.message);
+    throw error;
+  }
 }
 
 export const units = Object.freeze({

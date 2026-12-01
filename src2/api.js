@@ -121,6 +121,26 @@ export const OPTION_RENAMES = {
 const STATUS_WORDS = { stepped: "an advance's (a stepped state)", carried: "a carry's (a carried state, not yet solved)", initial: 'an initial state' };
 
 function need(ok, message, E = CallError) { if (!ok) throw new E(message); }
+// src2's refusal of what a call asked for (a drive's variant the definition refuses, a control
+// compile's checkControls refuses, a state carry can't map): a CallError in the definition's names
+// and the public spelling (SliceError and RangeError escaped the facade: its review's F9)
+const SRC2_REFUSALS = new Set(['SliceError', 'CompileError', 'CarryError', 'RangeError']);
+function calling(verb, meta, run) {
+  try {
+    return run();
+  } catch (error) {
+    if (!SRC2_REFUSALS.has(error?.name) || error instanceof CallError) throw error;
+    throw new CallError(`${verb}: ${respell(error.message, meta)}`);
+  }
+}
+// advance's accuracy knobs, by value (a wrong one ran: method 'euler' as "unknown time formula", rtol
+// 0 through 1019 rejected steps: the facade review's F9)
+function accuracyOf(opts) {
+  need(opts.method === undefined || ['bdf2', 'be'].includes(opts.method), `advance: method is 'bdf2' (BDF2, the default) or 'be' (backward Euler), got ${JSON.stringify(opts.method)}`);
+  need(opts.rtol === undefined || (typeof opts.rtol === 'number' && opts.rtol > 0 && opts.rtol < 1), `advance: rtol is a relative accuracy between 0 and 1 (1e-3 by default; 1e-4 for a finer trace), got ${JSON.stringify(opts.rtol)}`);
+  need(opts.maxStep === undefined || (typeof opts.maxStep === 'number' && opts.maxStep > 0), `advance: maxStep is the longest step, a time > 0 (s; Infinity for none), got ${JSON.stringify(opts.maxStep)}`);
+  need(opts.step === undefined || (typeof opts.step === 'number' && Number.isFinite(opts.step) && opts.step > 0), `advance: step is a fixed step, a time > 0 (s), got ${JSON.stringify(opts.step)}`);
+}
 
 function checkOptions(verb, opts, known, spec) {
   need(opts === undefined || isObj(opts), `${verb} takes one options object in 2.0, ${verb}({ … })${verb === 'advance' ? ": advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)" : verb === 'impedance' ? ": impedance({ from, f: [...] }) about a steady state (from: dev.solve(…); 2.0 doesn't solve one for you)" : ''}`);
@@ -337,7 +357,7 @@ class CompiledDevice {
     need(opts.newtonOnly === undefined || typeof opts.newtonOnly === 'boolean', 'solve: newtonOnly is true or false');
     const from = this.#from(opts, 'solve'), { ctl } = controlsOf('solve', opts, this.terminals, { dead: this.#dead }), numerics = numericsOf('solve', opts.numerics);
     need(!opts.newtonOnly || from, 'solve: newtonOnly converges from a state or says why: give from (a cold start is the full policy, solve() without newtonOnly)');
-    const raw = (opts.newtonOnly ? newton2 : solve2)(this.#model, from, ctl, numerics);
+    const raw = calling('solve', this.#meta, () => (opts.newtonOnly ? newton2 : solve2)(this.#model, from, ctl, numerics));
     const r = this.#result('solve', raw, raw.ok ? { state: raw.state, start: from ? 'from' : 'cold' } : { start: from ? 'from' : 'cold' });
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);
   }
@@ -354,6 +374,7 @@ class CompiledDevice {
     const t1 = opts.to ?? t0 + opts.by;
     if (opts.by !== undefined) need(typeof opts.by === 'number' && Number.isFinite(opts.by) && opts.by >= 0, `advance: by is a duration ≥ 0 (s), got ${opts.by}`);
     else need(typeof opts.to === 'number' && Number.isFinite(opts.to) && opts.to >= t0, `advance: to is a time on the state's clock, no earlier than its ${t0} s, got ${opts.to}${typeof opts.to === 'number' && opts.to < t0 ? ` (for a duration, by: ${opts.to})` : ''}`);
+    accuracyOf(opts);
     const options = { ...numericsOf('advance', opts.numerics), t1 };
     for (const k of ['rtol', 'maxStep', 'method', 'step']) if (opts[k] !== undefined) options[k] = opts[k];
     if (opts.record !== undefined) {
@@ -376,10 +397,10 @@ class CompiledDevice {
       };
       options.breakpoints = [...new Set(waves.flatMap(({ w }) => knots(w, t0, t1)))].sort((a, b) => a - b);
     }
-    const raw = advance2(this.#model, from, drive, options);
+    const raw = calling('advance', this.#meta, () => advance2(this.#model, from, drive, options));
     const extra = { start: from ? 'from' : 'cold', ...(raw.trace && { trace: raw.trace }) };
     if (raw.ok) extra.state = raw.state;
-    const r = this.#result('advance', raw.ok ? raw : { ...raw, reason: respell(raw.reason.replace(/t1\b/g, 'to'), this.#meta) }, extra);
+    const r = this.#result('advance', raw.ok ? raw : { ...raw, reason: respell(raw.reason.replace(/t1\b/g, 'to').replace(/\brecord\.at\b/g, 'record.times'), this.#meta) }, extra);
     if (raw.ok) Object.defineProperty(r, 'done', { value: true, enumerable: true });
     if (raw.ok && raw.state?.impulses) Object.defineProperty(r, 'impulses', { value: raw.state.impulses, enumerable: true });
     if (r.trace) retiredTrace(r.trace);
@@ -399,10 +420,10 @@ class CompiledDevice {
     need(!this.#dead.includes(terminal), `impedance: terminal ${terminal}: ${DEAD}, so Y there is 0 at every ω by structure: read Z at a terminal that conducts${this.terminals.filter((t) => !this.#dead.includes(t)).length ? ` (${this.terminals.filter((t) => !this.#dead.includes(t)).join(', ')})` : ''}`);
     const numerics = numericsOf('impedance', opts.numerics);
     let raw;
-    if (opts.rates !== undefined) raw = impedance2(this.#model, from, { ...numerics, terminals: [terminal], rates: list('rates') });
+    if (opts.rates !== undefined) raw = calling('impedance', this.#meta, () => impedance2(this.#model, from, { ...numerics, terminals: [terminal], rates: list('rates') }));
     else {
       const omegas = opts.f !== undefined ? list('f').map((f) => 2 * Math.PI * f) : list('omega');
-      raw = impedance2(this.#model, from, { ...numerics, terminals: [terminal], omegas });
+      raw = calling('impedance', this.#meta, () => impedance2(this.#model, from, { ...numerics, terminals: [terminal], omegas }));
     }
     const r = this.#result('impedance', raw, { terminal });
     // (f as given: 2πf/2π is not f to the last bit)
@@ -416,7 +437,7 @@ class CompiledDevice {
     need(opts !== undefined, 'stability takes one options object: stability({ from }) of a steady state (from: dev.solve(…))');
     const from = this.#from(opts, 'stability');
     this.#steady(from, 'stability');
-    const raw = stability2(this.#model, from, { ...numericsOf('stability', opts.numerics), ...(opts.modes !== undefined && { modes: opts.modes }), ...(opts.contour !== undefined && { contour: opts.contour }), ...(opts.shifts !== undefined && { shifts: opts.shifts }) });
+    const raw = calling('stability', this.#meta, () => stability2(this.#model, from, { ...numericsOf('stability', opts.numerics), ...(opts.modes !== undefined && { modes: opts.modes }), ...(opts.contour !== undefined && { contour: opts.contour }), ...(opts.shifts !== undefined && { shifts: opts.shifts }) }));
     // (a refusal keeps what it has: its verdict, 'undecided', and the modes it verified)
     return this.#result('stability', raw, { verdict: raw.verdict ?? 'undecided', modes: (raw.modes ?? []).map((m) => ({ re: m.lambda?.re ?? m.re, im: m.lambda?.im ?? m.im, error: m.error })), window: raw.window ?? null });
   }
@@ -430,7 +451,7 @@ class CompiledDevice {
     need(this.terminals.includes(terminal), `branch: terminal ${JSON.stringify(terminal)}: no such terminal (this device has ${this.terminals.join(', ')})`);
     need(!this.#dead.includes(terminal), `branch: terminal ${terminal}: ${DEAD}, so a branch along its drive moves nothing: follow a terminal that conducts`);
     need(typeof opts.to === 'number' && Number.isFinite(opts.to), `branch: to is where the branch ends, the terminal's drive (V, or A/m² for a held current), got ${opts.to}`);
-    const raw = branch2(this.#model, from, { ...numericsOf('branch', opts.numerics), terminal, to: opts.to });
+    const raw = calling('branch', this.#meta, () => branch2(this.#model, from, { ...numericsOf('branch', opts.numerics), terminal, to: opts.to }));
     // (on a refusal, what it traced before it stopped)
     return this.#result('branch', raw, { terminal, points: raw.points ?? [], events: raw.events ?? [], end: raw.end ?? null });
   }
@@ -458,11 +479,11 @@ class CompiledDevice {
     }
     need(isObj(s) && s.u instanceof Float64Array && s.modelKey !== undefined, 'carry: give a state (r.state) or a result (r)');
     let raw;
-    if (stateModel(this.#model, s)) raw = carry2(this.#model, s);
+    if (stateModel(this.#model, s)) raw = calling('carry', this.#meta, () => carry2(this.#model, s));
     else {
       const from = this.#ancestors.find((m) => stateModel(m, s));
       need(from, "carry: the state is of a device this one wasn't made from (carry maps a state onto a regrid or an edit of its own device, keeping its physical quantities): compile this device's definition and solve it cold");
-      raw = carry2(this.#model, s, { from });
+      raw = calling('carry', this.#meta, () => carry2(this.#model, s, { from }));
     }
     const r = this.#result('carry', raw, raw.ok ? { state: raw.state, ...(raw.carried && { carried: raw.carried }) } : {});
     if (raw.ok) Object.defineProperty(r, 'restarted', { value: (raw.warnings ?? []).some((w) => w.code === 'carry.restart'), enumerable: true });
