@@ -279,8 +279,9 @@
  */
 
 /**
- * branch() from a steady state along one terminal's drive to `to` (V, or A/m² for a held current).
- * @typedef {{ from: From, terminal?: string, to: number, budgetMs?: number, numerics?: Numerics }} BranchOptions
+ * branch() from a steady state along one terminal's drive to `to` (V, or A/m² for a held current);
+ * stability false: no marks and no Hopf points (a curve at a fraction of the cost), true by default.
+ * @typedef {{ from: From, terminal?: string, to: number, stability?: boolean, budgetMs?: number, numerics?: Numerics }} BranchOptions
  */
 
 // --- results
@@ -441,16 +442,54 @@
 
 /**
  * impedance(): at the excited terminal, Z (Ω·m²) and Y = 1/Z, each { re, im } over the
- * frequencies (Z.re[k]); f (Hz) and omega (rad/s); with rates given, rates, the Laplace rates s
- * (1/s) split into re and im, and omega their imaginary part.
+ * frequencies (Z.re[k]); currents, every terminal's current (into the device) per volt of the
+ * excited one's, by name (S/m²: the transadmittance; currents[terminal] is Y); f (Hz) and omega
+ * (rad/s); with rates given, rates, the Laplace rates s (1/s) split into re and im, and omega their
+ * imaginary part.
  * @typedef {Envelope<'impedance'> & { terminal: string, f: number[], omega: Float64Array, rates?: { re: Float64Array, im: Float64Array },
- *   Z: { re: Float64Array, im: Float64Array }, Y: { re: Float64Array, im: Float64Array }, points: ImpedancePoint[] }} ImpedanceResult
+ *   Z: { re: Float64Array, im: Float64Array }, Y: { re: Float64Array, im: Float64Array },
+ *   currents: Record<string, { re: Float64Array, im: Float64Array }>, points: ImpedancePoint[] }} ImpedanceResult
+ */
+
+/** @typedef {{ re: number, im: number }} Complex */
+/** @typedef {{ re: Float64Array, im: Float64Array }} ComplexArray */
+
+/**
+ * What a stability mode stores, by the readout that reads it: a face's gates (fraction), its
+ * surface's θ, its adsorbates' θ (by plane), its analytic layers' excess (mol/m²); an electrode's
+ * charge (C/m²); a port's gates and θ per node of its window; a terminal held at its current, its
+ * charge (C/m²). Only what the device has.
+ * @typedef {{ interfaces: Record<string, { gates?: Record<string, Complex>, theta?: Record<string, Complex>,
+ *   adsorbates?: Record<string, Record<string, { theta: Complex }>>, diffuse?: Record<string, { excess: Record<string, Complex> }> }>,
+ *   electrodes: Record<string, { charge: Complex }>, ports: Record<string, { gates?: Record<string, ComplexArray>, theta?: Record<string, ComplexArray> }> }} ModeStores
  */
 
 /**
- * stability(): its verdict, the modes it verified (each eigenvalue re + i·im, 1/s, and its error),
- * and the window it searched (null where none).
- * @typedef {Envelope<'stability'> & { verdict: 'stable' | 'unstable' | 'undecided', modes: { re: number, im: number, error: number }[],
+ * A stability mode's right vector in the result's readouts, each one's change per unit of the
+ * mode's amplitude (normalised to its largest φ or level, 1 in V_T or RT): phi (V), mu (J/mol) and
+ * c (mol/m³) per node, each terminal's V (0 where held at a voltage), and what it stores.
+ * @typedef {ModeStores & { phi: ComplexArray, mu: Record<string, ComplexArray>, c: Record<string, ComplexArray>,
+ *   terminals: Record<string, { V: Complex, charge?: Complex }> }} ModeProfile
+ */
+
+/**
+ * A stability mode's left vector: its amplitude per unit of each stored readout added (c per
+ * mol/m³ at a node, the rest per its own unit), so a perturbation's amplitude is Σ left·δ over the
+ * stored readouts, and Σ left·profile is 1 for its own mode and 0 for another. constrained: a dual
+ * only on perturbations that hold the conserved amounts. A held box reads 0: nothing added there
+ * reaches the mode.
+ * @typedef {ModeStores & { c: Record<string, ComplexArray>, terminals: Record<string, { charge: Complex }>, constrained: boolean }} ModeLeft
+ */
+
+/**
+ * A stability mode: its eigenvalue re + i·im (1/s), its error, its profile and its left (null where
+ * not representable, warning 'stability.left').
+ * @typedef {{ re: number, im: number, error: number, profile: ModeProfile, left: ModeLeft | null }} StabilityMode
+ */
+
+/**
+ * stability(): its verdict, the modes it verified, and the window it searched (null where none).
+ * @typedef {Envelope<'stability'> & { verdict: 'stable' | 'unstable' | 'undecided', modes: StabilityMode[],
  *   window: { complete: boolean, [detail: string]: unknown } | null }} StabilityResult
  */
 

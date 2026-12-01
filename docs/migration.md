@@ -320,12 +320,14 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | impedance `frequencies` | `f` (Hz), or `omega` (rad/s), or `rates` (s⁻¹) | `CallError: impedance: frequencies became f in 2.0 (Hz, a list: impedance({ from, f: [1, 1e3] })), or omega in rad/s` |
 | impedance `profiles` (δφ, δc per frequency) | — | **2.x** |
 | impedance `relError` | each frequency's `points[k].ok` and `.roundoff` | — |
+| impedance: Z at the excited terminal alone | `Z` and `Y` there, and `currents[name]`, every terminal's current (into the device) per volt of the excited one's, S/m²: a transistor's $`g_m`$ is `currents.right` with its base excited, reciprocal ($`Y_{ab} = Y_{ba}`$) at equilibrium | — |
 | stability `frequencies` (Hz) | `shifts`, in s⁻¹ | `CallError: stability: frequencies (Hz) became shifts, in s⁻¹: a frequency f is the shift { re: 0, im: 2πf }` |
-| stability `profiles` (mode shapes) | — | **2.x** |
+| stability `profiles` (mode shapes), a mode's `profiles` | every mode's `profile`, each readout's change per unit of the mode (`phi`, `mu`, `c`, `terminals[name].V`, and what the device stores by the readout's name: `interfaces['A\|B'].gates`, `.theta`, `.diffuse[side].excess`, `electrodes['A\|B'].charge`, `ports[name].gates`, a current-held terminal's `charge`), and `left`, the mode's amplitude per unit of each stored readout added: summed over the stored readouts, left·profile is 1 for its own mode and 0 for another (1.x's `termV` is `profile.terminals[name].V`) | `CallError: stability: profiles: every mode carries its shapes in 2.0, r.modes[k].profile (each readout's change per unit of the mode) and r.modes[k].left (the mode's amplitude per unit of each stored readout)`; `ResultError: r.modes[k].profiles became r.modes[k].profile in 2.0 (phi, mu, c; termV is profile.terminals[name].V), with left, its dual` |
 | stability `kBar`, `debug`; results `drift`, `deflated`, `rejectedSpurious`, `residual` | `modes: [{ re, im, error }]`, `window`, `diagnostics` | dropped (internals) |
 | branch `maxSteps` | `numerics: { maxSteps }` | `CallError: branch: maxSteps is numerics.maxSteps in 2.0 (the branch's steps, solver internals)` |
 | branch `budgetMs` | the same: spent → `ok: true, done: false`, its points so far (each with its state), warning `branch.budget`; continue from the last point along the same parameter, `branch({ from: br, terminal, to, budgetMs })`, which picks up the trace's tangent and step (a chain retraces the uninterrupted trace's points) | — |
-| branch `voltageBound`, `stability` | — | **2.x**; each meets `"… is not an option"` meanwhile |
+| branch `voltageBound` | — | **2.x**; meets `"… is not an option"` meanwhile |
+| branch `stability` | the same: `stability: false` traces the curve with no marks and no Hopf points (a three-terminal BJT's base from 0.6 to 0.7 V, 24 points either way: 136–212 ms against 1.24–1.89 s marked, about 9×); `true`, each point marked, by default | — |
 | branch `solutions` | each point carries its state: `br.points[k].state` | dropped; meets `"… is not an option"` |
 | branch events `'fold'`, `'hopf'` | the same | — |
 | branch event `'stability mismatch'` | a warning, code `'branch.mismatch'` | — |
