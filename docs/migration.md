@@ -1,0 +1,451 @@
+# Moving from driftlet 1.x to 2.0
+
+For an agent (or a person) moving a 1.x definition or script to 2.0. The five changes that bite
+most often come first, each as a 1.x snippet and its 2.0 form; the tables after them hold every
+other 1.x spelling, its 2.0 form, and what a copied 1.x line meets.
+
+What changed, in one paragraph: in 1.x a `Device` was a mutable cursor that held a state, and
+`set()` moved it. In 2.0 `compile(def)` makes an immutable device, a state is a plain value each
+call returns, and each call starts from the state you pass it (`from`). Every call takes one
+options object and returns one result, `{ kind, ok, reason?, warnings, … }`. A copied 1.x line
+fails on first use, with a message naming its 2.0 form. A few answers change with no error at all:
+those are change 5, so read it even if your script runs.
+
+**How to read the snippets.** A block marked `1.x` ran on driftlet 1.26.0, and a block marked `2.0`
+runs on 2.0; a number after `// =>` is what that line prints. Each block starts with the setup
+block of its version above it (the device and the imports). A message quoted as
+`CallError: …` is the one 2.0 throws at the 1.x spelling, verbatim up to the `…`. All of it runs in
+test2/api-migration.test.js: the 2.0 blocks against 2.0, the 1.x blocks against 1.26 while it is in
+the tree, and each quoted message against what 2.0 throws.
+
+**Status words**, in the tables: **2.0.0, not yet** means a 1.x feature planned for the 2.0.0
+release and not built yet (2.0 refuses it by name meanwhile, and its row changes when it lands);
+**2.x** means planned after 2.0.0 (an entry in ROADMAP.md); **dropped** means 2.0 won't carry it,
+with the reason and what to write instead.
+
+---
+
+## The five that bite most often
+
+### 1. A definition is plain data: named regions, no `build()`
+
+1.x's kit `build({ stack })` read a list left to right, its ends the contacts. 2.0's definition
+says the same thing directly: `regions` each with a `name`, `contacts: { left, right }`, and the
+faces between regions in `interfaces`, keyed `'A|B'` by the names of the regions they join (here
+two regions of one material need no face). `library` merges the data pieces by name, as `build()`
+did. `T` has no default: 1.x's 298.15 K beside silicon data made for 300 K was a silent 0.6% in
+kT. The kit's contacts take an options object.
+
+```js 1.x setup
+import { Device, units } from 'driftlet';
+import { build, layer, ohmic, semiconductor } from 'driftlet/kit';
+
+const def = build({
+  T: 300,
+  library: [semiconductor('Si')],
+  stack: [
+    ohmic(0),
+    layer('Si', units.um(1), { name: 'n', donors: units.perCm3(1e17) }),
+    layer('Si', units.um(1), { name: 'p', acceptors: units.perCm3(1e16) }),
+    ohmic(0),
+  ],
+  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  grid: { hmin: units.nm(1), hmax: units.nm(20) },
+});
+```
+
+```js 2.0 setup
+import { compile, units } from 'driftlet';
+import { ohmic, semiconductor } from 'driftlet/kit';
+
+const def = {
+  T: 300,
+  library: [semiconductor('Si')],
+  regions: [
+    { name: 'n', material: 'Si', length: units.um(1), donors: units.perCm3(1e17) },
+    { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) },
+  ],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
+  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  grid: { hmin: units.nm(1), hmax: units.nm(20) },
+};
+```
+
+What the 1.x spellings meet:
+- `build(…)`: `KitError: build() became a plain definition in 2.0: library: [semiconductor('Si'), …], regions: [{ name, material, length }], interfaces: { 'A|B': … }, contacts: { left: ohmic({ V: 0 }), right: … }`
+- `ohmic(0.5)`, and `ohmic({ V: 0 }, ['e-'])`: `KitError: ohmic takes an options object in 2.0: ohmic({ carriers: ['e-'], V })…`
+- `bath(c, 'Cl-')`: `KitError: bath takes an options object in 2.0: bath(c, { reference, V })…`
+- a definition without `T`: `DefinitionError: T: give the device's temperature in K…`
+- a region without a name: `DefinitionError: regions[0].name: give each region a name (faces, ports, edits and readouts are keyed by it)`
+
+A hand-written 1.x definition (`new Device({ species, materials, regions, interfaces: [...] })`)
+moves the same way: name the regions, and key the faces. `interfaces` given as an array, one per
+face in order, is still read.
+
+### 2. `compile(def)`, and a state you pass: `from`
+
+A device holds no state, so there is nothing for `set()` to move. A drive is a control of the call
+(`V`, `I`, `R`, by terminal name), and each call starts from the state you pass as `from`: a result
+or its `r.state`. Left out, `from` means a cold start, the definition's own (the result says
+`start: 'cold'`). A terminal the call doesn't name keeps the drive of the state it starts from, as
+`set()` held a drive for every later call.
+
+```js 1.x
+const dev = new Device(def);
+dev.solve();
+const I = [];
+for (const V of [0.2, 0.4, 0.6]) {
+  dev.set({ contacts: { right: { V } } }); // the drive, then a solve warm from the device's state
+  I.push(dev.solve().terminals.right.current);
+}
+console.log(I.map((i) => i.toPrecision(3)).join(', ')); // => 0.00871, 18.7, 3.90e+4
+```
+
+```js 2.0
+const dev = compile(def);
+let s = dev.solve(); // cold: start === 'cold'
+const I = [];
+for (const V of [0.2, 0.4, 0.6]) {
+  s = dev.solve({ from: s, V: { right: V } }); // warm from the last state, at this drive
+  I.push(s.terminals.right.current);
+}
+console.log(I.map((i) => i.toPrecision(3)).join(', ')); // => 0.0224, 47.9, 9.89e+4
+```
+
+(The currents are 2.56× 1.x's: silicon's band data changed, change 5.)
+
+`set()`'s other two jobs are verbs of their own, each returning a new device; a state moves to it
+by `carry`, explicitly:
+
+```js 1.x
+const dev = new Device(def);
+dev.set({ contacts: { right: { V: 0.5 } } });
+dev.solve();
+dev.set({ grid: { hmin: units.nm(0.5), hmax: units.nm(10) } }); // a regrid, the state carried
+const fine = dev.solve().terminals.right.current;
+dev.set({ regions: [{ ...def.regions[0], length: units.um(2) }, def.regions[1]] }); // new hardware
+const long = dev.solve().terminals.right.current;
+console.log(fine.toFixed(1), long.toFixed(1)); // => 858.2, 847.6
+```
+
+```js 2.0
+const dev = compile(def);
+const on = dev.solve({ V: { right: 0.5 } });
+const fine = dev.regrid({ hmin: units.nm(0.5), hmax: units.nm(10) }); // same physics, a new grid
+const longer = dev.edit({ 'regions/n/length': units.um(2) }); // new hardware: '/'-paths by name
+const a = fine.solve({ from: fine.carry(on) }), b = longer.solve({ from: longer.carry(on) });
+console.log(a.terminals.right.current.toFixed(1), b.terminals.right.current.toFixed(1)); // => 2197.1, 2170.9
+```
+
+What the 1.x spellings meet:
+- `new Device(def)`: `CallError: Device became compile(def) in 2.0: a device is immutable and holds no state; each call takes { from: state } (dev.solve({ from: r, V: { right: 0.4 } }))`
+- `dev.set(…)`, any patch: `CallError: set() became three verbs in 2.0: a drive is a control of the call (dev.solve({ from, V: { right: 0.4 } })), a new grid is dev.regrid(grid), a hardware change is dev.edit(patch); a state moves to the new device by newDev.carry(state)`
+- a state of the old device passed to the new one: `CallError: solve: from is a state of another device: carry it first, dev.carry(state)…`
+- `dev.solution()`: `CallError: solution() is the result itself in 2.0 (r.phi, r.terminals)`
+
+**Where 1.x's `dev.solve()` and 2.0's differ without an error:** after a transient, 1.x's solve
+started from the device's state; 2.0's `dev.solve()` without `from` starts cold, from the
+definition's `c0`. For a device whose contacts feed every species the steady state is the same
+either way; for one with a sealed amount (a closed cell, a battery's host, a floating gate's
+charge) it is the steady state of *the definition's* amounts, and the result warns
+(`'cold.sealed'`). Pass `from` to keep the state's.
+
+### 3. A current is into the device; `ok` is the test; a failed result throws when read
+
+1.x's `sol.current` was the right contact's current toward +x, so a forward diode with its p side
+on the right read negative. 2.0 has one sign rule: what belongs to a terminal is into the device
+(`r.terminals[name].current`, A/m²; 1.x's `sol.terminals` already read this way), what belongs to a
+place in x is toward +x. `sol.converged` is `r.ok`, and `r.reason` says why when it is false. A
+failed result keeps no state: reading its `state` or a readout throws its reason, so a script that
+never tests `ok` stops at its first read instead of carrying NaN.
+
+```js 1.x
+const dev = new Device(def);
+dev.set({ contacts: { right: { V: 0.5 } } });
+const sol = dev.solve();
+console.log(sol.converged, sol.current.toFixed(1), sol.terminals.right.current.toFixed(1)); // => true, -858.7, 858.7
+```
+
+```js 2.0
+const dev = compile(def);
+const on = dev.solve({ V: { right: 0.5 } });
+console.log(on.ok, on.terminals.right.current.toFixed(1), on.terminals.left.current.toFixed(1)); // => true, 2198.3, -2198.3
+const cut = dev.solve({ from: on, V: { right: 0.7 }, newtonOnly: true, numerics: { maxIterations: 1 } });
+console.log(cut.ok); // => false
+try { cut.terminals; } catch (e) { console.log(e.name); } // => ResultError
+```
+
+What the 1.x spellings meet:
+- `sol.current`: `ResultError: r.current (1.x: the right contact's current toward +x) became r.terminals.right.current, into the device: its negative`
+- `sol.terminalVoltage`: `ResultError: r.terminalVoltage became r.terminals.right.V − r.terminals.left.V`
+- `sol.converged`: `ResultError: r.converged became r.ok (and r.reason when it is false)`
+- `sol.contacts`: `ResultError: contacts became terminals, into the device: r.terminals.left and r.terminals.right (at the right contact the sign flips from 1.x's toward +x)`
+- a readout of a failed result: `ResultError: solve failed, so it has no terminals: …` (its reason)
+
+Every other field of a 1.x solution is in the readouts table below; each one 2.0 names otherwise
+or lacks throws its form when read.
+
+### 4. `advance` takes one options object; a waveform is a control; a trace is asked for
+
+1.x's `advance(tEnd, opts)` took an absolute end time and traced every accepted step. 2.0's takes
+`{ from, by }` (a duration) or `{ from, to }` (a time on the state's clock), a waveform as a control
+of the call (`V: { right: ramp(…) }`: never in the definition), and records only what you ask for,
+`record: { every }` or `{ times }`, each time landed on exactly. The trace's terminals are by name
+and into the device; the charge each passed since the call began is `passed`.
+
+```js 1.x
+import { ramp } from 'driftlet/kit';
+const dev = new Device(def);
+dev.solve();
+dev.set({ contacts: { right: { V: ramp({ from: 0, to: 0.5, duration: 0.5e-6 }) } } });
+const run = dev.advance(1e-6); // to t = 1 µs
+console.log(run.trace.current.at(-1).toFixed(1)); // => -858.7
+```
+
+```js 2.0
+import { ramp } from 'driftlet/kit';
+const dev = compile(def);
+const run = dev.advance({ from: dev.solve(), by: 1e-6, V: { right: ramp({ from: 0, to: 0.5, duration: 0.5e-6 }) }, record: { every: 0.25e-6 } });
+console.log(run.trace.t.length, run.trace.terminals.right.current.at(-1).toFixed(1)); // => 4, 2198.3
+```
+
+The accuracy knob changed too. 1.x's `tol` was each step's error in thermal units; 2.0's `rtol`
+(1e-3) is relative, with global error control, and by default each terminal current's error is
+carried and held within its promise (docs/internals.md). That costs steps: this run takes 905
+where 1.x took 55, measured at f295f98 (on 1.x's silicon the two end currents agree to 12 digits).
+`promise: false` is 1.x's per-step policy, with no error estimate (237 steps here), for a page's
+animation.
+
+What the 1.x spellings meet:
+- `dev.advance(tEnd)`: `CallError: advance takes one options object in 2.0: advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)`
+- `dev.step(dt)`: `CallError: step(dt) became advance({ from, by: dt, step: dt, method: 'be' }) in 2.0 (a fixed step; method 'bdf2' by default)`
+- a waveform on a contact in the definition: `DefinitionError: contacts.right.V: a waveform is a control in 2.0, not part of the device: pass it to advance(), e.g. dev.advance({ from, by: t, V: { right: triangle(…) } })`
+- `tol`: `CallError: advance: tol became rtol in 2.0: relative, with global error control (1e-3 by default), not 1.x's absolute thermal units`
+- `run.trace` when nothing was recorded: `ResultError: advance records nothing unless asked in 2.0: record: { every: Δt } or { times: [t, …] } gives r.trace…`
+- `run.trace.current`: `ResultError: trace.current (1.x: the right contact's, toward +x) became trace.terminals.right.current, into the device: its negative`
+- `run.trace.terminals.right.charge`: `ResultError: trace.terminals[name].charge became .passed in 2.0 (the charge passed since the call began, apart from a terminal's stored charge)`
+
+The clock is the state's, as in 1.x: a waveform's `t`, `record.times` and `to` are absolute. A
+second `advance` handed the same `pulse` finds it in the past; the kit's `shift(wave, r)` starts a
+waveform at a result's time.
+
+### 5. Answers that move without an error
+
+**Silicon's band data.** 2.0's `semiconductor('Si')` takes N_c, N_v and E_g as one set from Green
+(J. Appl. Phys. 67, 2944, 1990): n_i = 1.07e10 cm⁻³ at 300 K, where 1.x's numbers (N_c 2.8e19 and
+N_v 1.04e19 cm⁻³, a 1.12 eV gap) gave 6.7e9. A silicon diode's current is 2.56× 1.x's at the same
+bias (n_i² is 2.59×), and its built-in voltage 24 mV lower (this one's, 0.795 → 0.770 V). To compare
+with a number 1.x gave, put 1.x's three values back:
+
+```js 2.0
+const si = semiconductor('Si'), band = si.materials.Si.species;
+band['e-'].cRef = units.perCm3(2.8e19); // 1.x's N_c
+band['h+'].cRef = units.perCm3(1.04e19); // 1.x's N_v
+band['h+'].mu0 = units.eV(1.12); // 1.x's gap
+const dev = compile({ ...def, library: [si] });
+console.log(dev.solve({ V: { right: 0.5 } }).terminals.right.current.toFixed(1)); // => 858.7 (1.x's own)
+```
+
+Ge and GaAs keep 1.x's numbers.
+
+**Stability verdicts.** 1.x's `'no growing mode found'` is 2.0's `'stable'`, and its `'neutral
+within resolution'` is `'undecided'`; `'unstable'` and `'undecided'` are as they were. A comparison
+with the old strings is false, silently:
+
+```js 1.x
+const dev = new Device(def);
+dev.solve();
+console.log(dev.stability().verdict); // => no growing mode found
+```
+
+```js 2.0
+const dev = compile(def);
+console.log(dev.stability({ from: dev.solve() }).verdict); // => stable
+```
+
+**A cold `solve()`** (change 2): without `from`, the definition's amounts, not the last state's.
+
+**A stored charge.** `r.terminals[name].charge` is new in 2.0: the charge a terminal's plate
+stores. The charge a terminal *passed* during a run, 1.x's `trace.charge`, is
+`trace.terminals[name].passed`.
+
+**An insertion host's port voltage.** 2.0 writes a host as a conductor's `inserted` neutral Li⁰
+on a Frumkin lattice, and its port's voltage against the collector is +μ_Li/F, opposite in sign to
+an OCV against Li/Li⁺; 1.x's template read `terminals.wire.V > 3.9` as an OCV (ROADMAP.md, "src2
+hosts", and docs/internals.md, "Insertion hosts on the slice").
+
+---
+
+## Every 1.x spelling
+
+### The calls
+
+| 1.x | 2.0 | what a 1.x call meets |
+|---|---|---|
+| `new Device(def)` | `compile(def)` | change 2 |
+| `dev.solve(opts)` | `dev.solve({ from?, V?, I?, R?, newtonOnly?, numerics? })` | the name stays; without `from` it is cold |
+| `dev.set(patch)` | a control; `dev.regrid(grid)`; `dev.edit(patch)`; `newDev.carry(state)` | change 2 |
+| `set({ contacts: { right: { I: 0 } } })` (switch a held V to a current) | `dev.solve({ from, I: { right: 0 } })`: the kind is a control too | change 2's set() message |
+| `dev.step(dt, { method })` | `dev.advance({ from, by: dt, step: dt, method: 'be' })` | change 4 |
+| `dev.advance(tEnd, opts)` | `dev.advance({ from, to: tEnd })` or `{ from, by: dt }` | change 4 |
+| `dev.impedance(freqs, { terminal })` | `dev.impedance({ from, terminal, f })`, about the steady state you pass | `CallError: impedance takes one options object in 2.0, impedance({ … }): impedance({ from, f: [...] }) about a steady state…` |
+| `dev.impedance({ f })` after a solve | the same, with `from`: 2.0 never solves for you | `CallError: impedance: about a steady state: from: dev.solve(…) (2.0 doesn't solve one for you, so the state you read Z about is the one you have)` |
+| `dev.stability(opts)` after a solve | `dev.stability({ from })` | verdicts: change 5 |
+| `dev.branch({ terminal, to })` after a solve | `dev.branch({ from, terminal, to })` | `CallError: branch: from a steady state: from: dev.solve(…)` |
+| `dev.solution()` | the result is the solution | change 2 |
+| `dev.solution()` before any solve (the cold start's layout) | none: solve cold | not in 2.0 (no plan) |
+| `dev.solver.time` | `r.time`, a result's clock | `CallError: the device holds no time in 2.0: r.time, a result's clock (a state is a value each call returns; dev.solver is gone)` |
+| `dev.grid` | `dev.x`, node positions (m) | `CallError: dev.grid became dev.x (node positions, m) in 2.0; a new grid is dev.regrid(grid)` |
+| `DeviceError` | `DefinitionError` (compile), `CallError` (a wrong call), `ResultError` (reading what a failed result lacks), `KitError` | `CallError: DeviceError became DefinitionError in 2.0 (compile's refusal of a definition); a wrong call throws a CallError, and reading what a failed result lacks a ResultError`, made or in `e instanceof DeviceError` |
+| `SolverError` | `r.ok === false`, `r.reason` | `CallError: SolverError is gone in 2.0: a call that runs and can't answer returns ok: false with its reason (r.reason), and a wrong call throws a CallError` |
+
+### Options
+
+| 1.x | 2.0 | what a 1.x option meets |
+|---|---|---|
+| solve `tol` | `numerics: { rtol }`, a row tolerance (1e-11) | `CallError: solve: solve has no tol in 2.0: its row tolerance is solver internals, numerics: { rtol }…` |
+| solve `continuation` | `dev.branch({ from, terminal, to })` for a path you want to see; solve ramps by itself | `CallError: solve: solve ramps and continues by itself in 2.0; a path you want to see is dev.branch({ from, terminal, to })` |
+| solve `maxSteps` (continuation steps) | none: solve ramps until it converges or says why; Newton's are `numerics: { maxIterations }` | `CallError: solve: solve has no maxSteps in 2.0: it ramps and continues by itself until it converges or says why; its Newton iterations are numerics: { maxIterations } (200 by default)` |
+| solve `budgetMs` | the same | **2.0.0, not yet** |
+| advance `tol` | `rtol`, relative, global | change 4 |
+| advance `dtMax` | `maxStep` | `CallError: advance: dtMax became maxStep in 2.0` |
+| advance `dt0` | `numerics: { initialStep }` | `CallError: advance: dt0 became numerics.initialStep in 2.0` |
+| advance `maxSteps` | `numerics: { maxAttempts }` | `CallError: advance: maxSteps became numerics.maxAttempts in 2.0` |
+| advance `budgetMs` (a page's frame) | the same, `done: false` and the state reached | **2.0.0, not yet** |
+| advance `probes` | `record: { every, probes }` | **2.0.0, not yet**: `CallError: advance: probes moved into record in 2.0 (record: { every, probes })…`; meanwhile read profiles from the states advance returns |
+| advance's automatic trace, `done`, `rejected`, `steps` | `record`; `done`; `r.diagnostics.accepted`, `.rejected` | change 4; readouts below |
+| 1.x's per-step accuracy | `promise: false` | — |
+| impedance `frequencies` | `f` (Hz), or `omega` (rad/s), or `rates` (s⁻¹) | `CallError: impedance: frequencies became f in 2.0 (Hz, a list: impedance({ from, f: [1, 1e3] })), or omega in rad/s` |
+| impedance `profiles` (δφ, δc per frequency) | — | **2.x** |
+| impedance `relError` | each frequency's `points[k].ok` and `.roundoff` | — |
+| stability `frequencies` (Hz) | `shifts`, in s⁻¹ | `CallError: stability: frequencies (Hz) became shifts, in s⁻¹: a frequency f is the shift { re: 0, im: 2πf }` |
+| stability `profiles` (mode shapes) | — | **2.x** |
+| stability `kBar`, `debug`; results `drift`, `deflated`, `rejectedSpurious`, `residual` | `modes: [{ re, im, error }]`, `window`, `diagnostics` | not in 2.0 (no plan) |
+| branch `maxSteps` | `numerics: { maxSteps }` | `CallError: branch: maxSteps is numerics.maxSteps in 2.0 (the branch's steps, solver internals)` |
+| branch `voltageBound`, `budgetMs`, `stability`, `solutions` | — | not in 2.0 (no plan); each meets `"… is not an option"` |
+| branch events `'fold'`, `'hopf'` | the same | — |
+| branch event `'stability mismatch'` | a warning, code `'branch.mismatch'` | — |
+
+### Readouts
+
+| 1.x | 2.0 | what a 1.x read meets |
+|---|---|---|
+| `x`, `region`, `phi`, `c`, `mu`, `V`, `Vstd`, `time` | the same | — |
+| `current`, `terminalVoltage`, `converged`, `contacts` | `terminals[name]`, `ok` | change 3 |
+| `terminals[name].{ V, current }` | the same, with `charge` (stored) and `supply` (each species, mol/(m²·s)) | — |
+| `plates` | `terminals[name].charge` | `ResultError: r.plates became r.terminals[name].charge in 2.0 (the charge a terminal's plate stores, C/m²)` |
+| `steady` | `r.state.status === 'steady'` | `ResultError: r.steady became r.state.status === 'steady' in 2.0 (r.kind names the verb that made the result)` |
+| `iterations` | `diagnostics.iterations` | `ResultError: r.iterations became r.diagnostics.iterations in 2.0` |
+| `steps`, `rejected`, `substeps` | `diagnostics.accepted`, `.rejected` | `ResultError: r.steps became r.diagnostics in 2.0 (advance's accepted and rejected steps: r.diagnostics.accepted, .rejected)` |
+| `history` | `diagnostics.history`; a transient's own is in `r.state` | `ResultError: r.history (the solver's bookkeeping) became r.diagnostics.history in 2.0…` |
+| `T`, `geometry`, `species`, `regions` | `dev.definition.T`, `.geometry`, `.species`, `.regions` | `ResultError: r.T became dev.definition.T in 2.0 (the device's temperature, which the definition must give)` (and so on for each) |
+| `charge`, `conservation` | `amounts`, each closed stretch's total | `ResultError: r.conservation became r.amounts in 2.0 (each closed stretch's total; 1.x's drift ledger is not kept: compare r.amounts between two results)` |
+| `flux[name]`, along x | — | **2.0.0, not yet**: `ResultError: r.flux[name] (1.x: each species' flux along x) is not yet in 2.0 (planned for 2.0.0)…` |
+| `D[name]`, per node | the definition's `D` | **2.x**: `ResultError: r.D[name] (1.x: each node's diffusivity) is not in 2.0.0 (2.x)…` |
+| `muStd[name]` | `Vstd[name]` (a charged species' level in volts) | **2.x**: `ResultError: r.muStd[name] is not in 2.0.0 (2.x)…` |
+| `interfaces[f]`, by index | `interfaces['A\|B']`, by the regions' names | — |
+| `interfaces[f].{ D, N }` | `interfaces['A\|B'].{ displacement, flux }` | — |
+| `interfaces[f].rates`, `.gates` | the same | — |
+| `interfaces[f].coverage` | a face's surface species | **2.0.0, not yet** |
+| `interfaces[f].{ made, oneWay, V, dipole, sheetCharge, links, diffuse }` | none of these; a face's 2.0 readouts are `displacement`, `flux`, `rates`, `gates`, `planes`, `adsorbates` | not in 2.0 (no plan) |
+| `ports[k]`, an array | `ports[name]` | — |
+| `bulkReactions[k]` | the same | — |
+| `warnings`, strings | `[{ code, message, where }]`, on every verb | — |
+| `trace.t`, `.current`, `.voltage`, `.charge` | `trace.t`, `trace.terminals[name].{ current, V, passed }` | change 4 |
+| `trace.probes` | `record.probes` | **2.0.0, not yet** |
+
+### The definition
+
+| 1.x | 2.0 | what it meets |
+|---|---|---|
+| `T` left out (298.15 K) | `T` required | change 1 |
+| `version: 1` | `version: 2`, or none | `DefinitionError: version: 1 is driftlet 1.x's; this is driftlet 2, and a 1.x definition is migrated by the table in docs/migration.md…` |
+| a material's data for another T (warned) | refused | `DefinitionError: materials.Si: its data are for 300 K and the device is at 350 K: make the material at 350 K…` |
+| a region with no `name` | `name` required | change 1 |
+| `c0` as a function | a table `{ x, values }` in device x; kit `tabulate(f, { x0, x1 })` | refused, naming `tabulate()` |
+| `grade: { 'e-': …, epsr }` | `grade: { species: { 'e-': … }, epsr }` | `DefinitionError: regions[0].grade.e-: grade's species moved under grade.species in 2.0…` |
+| `interfaces: [f0, f1, …]` | `interfaces: { 'A\|B': … }` (the array still read) | — |
+| a face's or contact's `phi: { type: 'capacitive', C }`, `zeroCharge` | `capacitance: { C, zeroCharge }` | `DefinitionError: contacts.left.phi: { type: 'capacitive', C } became capacitance: { C, zeroCharge } in 2.0 (zeroCharge inside it, as at a port)` |
+| a contact's `phi: 'neutral'` | `phi: 'uncharged'` | `DefinitionError: contacts.left.phi: 'neutral' became 'uncharged' in 2.0 (no displacement passes the contact; 'bulk' is the charge-neutral end)` |
+| a face's `phi: 'neutral'` (a Donnan face) | the same | **2.0.0, not yet** |
+| a face's `sheetCharge` | — | **2.x** |
+| a face's `surface` (a tethered couple, Langmuir adsorbates, `bare`) | the same; on a port's window it is built | **2.0.0, not yet** |
+| face gates (rates read in φ_R − φ_L) | `gates` with `gating: { inside, voltage }` | `DefinitionError: interfaces["out\|in"].gating: gates read the membrane's voltage, inside less outside: give gating: { inside: 'in' or 'out', voltage: 'bath-to-bath' (the rates' fit, Hodgkin and Huxley's) or 'membrane' }` |
+| `conductance`, `exchange` links at a pinned face | the same | **2.0.0, not yet** |
+| a face reaction at a non-conductor face, `(left)`/`(right)` labels (ion transfer, a pump) | the same | **2.0.0, not yet** |
+| interface SRH, `srh: { vn, vp }` at a face; exciton splitting | the same | **2.0.0, not yet** |
+| a face or port reaction's `lambda` (Marcus–Hush–Chidsey) | the same | **2.0.0, not yet** |
+| a reaction's `vmax`, `K` (saturating kinetics) | mass action with its participants held (below) | **dropped** |
+| a reaction's `fixed` participants (`'Ag(s)'`, ATP, H₂O, a photon) | the same | **2.0.0, not yet** |
+| a bulk reaction's `kf` as a profile | — | **2.x** |
+| a contact's `bath: { c }` with no reference | `bath: { c, reference }`; `reference: 'phi'` where it is exact | `DefinitionError: contacts.left.bath.reference: give the bath's reference…` |
+| a contact's `bath` of another material than its end's (a Donnan step there) | the same | **2.0.0, not yet** |
+| contact links `conductance`, `exchange`, `velocity` (surface recombination, thermionic emission) | the same | **2.0.0, not yet** |
+| a terminal's `V: { t, values }` (or `pulse(…)`) | a control of `advance` | change 4 |
+| `ports: [{ name, … }]` | `ports: { name: { … } }` | `DefinitionError: ports: in 2.0 ports are an object keyed by name, like contacts…` |
+| a port's `from`, `to` (m from its region's left end) | `window: [x0, x1]`, in device x | `DefinitionError: ports.p.from: a port's window is window: [x0, x1] in device x in 2.0 (1.x's from/to were metres from its region's left end)` |
+| a port's window of no width (`to === from`) | — | **2.x** |
+| a port's `area` as a profile | — | **2.x** |
+| `photogeneration(…)` in `bulkReactions` | `light: { name: { material, flux, alpha } }` | kit row below |
+| one light through several materials | one source per material | **2.x** |
+| statistics `ocv: { x, E, muRef }` (an insertion host) | a conductor's `inserted` species on a Frumkin lattice | OCV tables **2.x** |
+| custom statistics (`evaluate`, a function) | named by a string through `compile(def, { extensions })` | **2.x** |
+| statistics (a lattice, Debye–Hückel) in a face's analytic diffuse layer | resolve the layer on the grid, or ideal ions there | **dropped**: Gouy–Chapman's isotherm is of ideal ions, and the excesses under statistics have no closed form |
+| a material given twice, identically, in a library | once | refused |
+| everything else (`species`, `materials`, `fixedCharge`, `donors`, `acceptors`, `velocity`, `mixing`, `dipole`, `step`, `diffuse`, `capacitance` at a port, `geometry`, `grid`, the other statistics) | the same | — |
+
+**A grid 2.0 refuses.** A face's analytic diffuse layer now states the mesh it needs: the cell at
+its edge must be wider than the layer's exclusion, about λ_D(1 − sech(zs/2)) at a drop s in thermal
+units. 1.x took any grid; at 10 mM salt and a 135 mV drop a 5 nm edge cell is refused where 1.x
+answered. The refusal says so; give the region a larger `hmin` there.
+
+**Saturating kinetics, rewritten.** A pump with `vmax` and `K` turns over at most `vmax` however
+far it is driven, which no thermodynamically consistent rate law does at its limits. 2.0 writes it
+as what it is: a passive channel of the total affinity, its participants (ATP, ADP, Pᵢ) held at
+their levels, at mass action. For the cell demo's Na⁺/K⁺ pump:
+
+```js nocheck
+// 1.x
+{ equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP', fixed: { ATP: dG, ADP: 0 }, vmax: 5e-7, K: { 'Na+': 10, 'K+': 1.5 } }
+// 2.0, once fixed participants and face labels land (2.0.0)
+{ equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP + Pi', fixed: { ATP: dG, ADP: 0, Pi: 0 }, k0 }
+```
+
+Its `k0` is set so the pump turns over at rest as the old one did; away from rest it keeps rising
+with its affinity, where the old one saturated at `vmax`. (The block isn't run: 2.0 refuses both
+lines today, the first for `vmax`, the second until its features land.)
+
+### The kit
+
+| 1.x | 2.0 | what it meets |
+|---|---|---|
+| `build`, `layer`, `combine` | a plain definition; `library: [pieces]` merges by name | change 1, and `KitError: combine() became the definition's library: [pieces], merged by name…` |
+| `alloy(from, to, L, opts)` | a graded region, `grade: { species, epsr }`, profiles from `tabulate()` | `KitError: alloy() became a graded region: regions: [{ name, material, length, grade: { species: { 'e-': { mu0, cRef, D } }, epsr } }] (each a profile { x, values }: kit tabulate())` |
+| `ohmic(V, species)` | `ohmic({ carriers, V \| I \| R })` | change 1 |
+| `bath(c, reference, drive, opts)` | `bath(c, { reference, V \| I \| R, offset, sealed })` | change 1 |
+| `recorder(dev, { every, times })`, `frame(t)` | `advance({ from, by, record })`; frames from the states it returns | `KitError: recorder became advance's record option: dev.advance({ from, by, record: { every: dt } }) → result.trace` |
+| `injector(…)` | a port | `KitError: injector() became a port: ports: { name: { region, window: [x0, x1], terminal, species: { name: { type: 'conductance', G } }, I } }` |
+| `photogeneration(…)` | `light` | `KitError: photogeneration() became light: light: { sun: { material, flux, alpha } } (a source keyed by name)` |
+| `recombination(…)` | `bulkReactions` | `KitError: recombination() became bulkReactions: [{ equation: 'e- + h+ = 0', kf \| srh \| auger }]` |
+| `hodgkinHuxley({ inside, outside, T })` | `hodgkinHuxley({ T })`, and the face names its inside | `KitError: hodgkinHuxley no longer takes the baths: name the face's inside (gating: { ...hh.gating, inside: 'in' }) and compile translates the rates for its layers` |
+| `pulse`, `square`, `ramp`, `triangle` | the same, plain `{ t, values, repeat? }`; and `shift` | — |
+| `SHE`, `AgAgCl`; `semiconductor`, `aqueous`, `metal`; `IONS`, `H2O`, `WATER_EPSR`, `METALS`, `SEMICONDUCTORS`; `units` | the same (silicon's data: change 5) | — |
+| `half`, `level` | the same; `level(r, half)` | **2.0.0, not yet** |
+| `trap` | the same | **2.0.0, not yet** |
+| `ghkCurrent`, `henderson`, `planck` | the same | **2.0.0, not yet** |
+| `vacuumLevel`, `vacuumDipole`, `vacuumZeroCharge` | the same | **2.0.0, not yet** |
+| `describe(def)`, `unitWarnings` | the same | **2.0.0, not yet** |
+| `check(dev, sol)` | `check(r)` | **2.0.0, not yet** |
+| `traces`, `speciesRole`, `typeset` | the same, taking `r` | **2.0.0, not yet** |
+| `particles`, `polarization` | the same, taking `r` (a face by name) | **2.0.0, not yet** |
+| `live(def, { onsolution })`, `.set(patch)` | `live(def, …)`, `.set(controls)` | **2.0.0, not yet** |
+| `perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis` | the same | **2.0.0, not yet** |
+
+### Plot, Worker, types
+
+| 1.x | 2.0 | status |
+|---|---|---|
+| `driftlet/plot`: `bandDiagram(sol)` (with `energy: true`), `levelChart`, `THEME`, `themeColor`, `labelParts` | `bandDiagram(r)` | **2.0.0, not yet** |
+| the kit's `live(def, { worker: true })` | `driftlet/worker`: `compileInWorker(def, { url })`, states posted both ways | **2.0.0, not yet** |
+| TypeScript declarations (`types/`) | from 2.0's JSDoc | **2.0.0, not yet** |
+| a saved state | a state from another driftlet version is refused: it is another model | states don't cross versions |
