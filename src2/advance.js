@@ -222,7 +222,13 @@
 // mol/m²: below a minority population's own (3.5e-22 a box in an n slab) it caps the relative
 // accuracy (1e-30 is 3e-9 of that), so set it below the amounts that matter.
 // Declare drive kinks and interior jumps in breakpoints. For narrower smooth signals supply a
-// maxStep resolving the drive. One BE step starts the history after an edge. At a voltage jump
+// maxStep resolving the drive. A drive function is sampled at least 32 times a call (each step at
+// most the call's span/32), so a feature between two samples can't alias; options.linearDrive says it
+// is linear between its breakpoints (the facade's waveforms, their knots the breakpoints), where no
+// sample can miss anything, and lifts that cap, as for a drive of numbers. (Capped by its span, a
+// short call took 32 steps however smooth its drive: the Fe CV paced at 2 mV a frame, 33 steps a
+// frame where the same span inside one call took ~8, 2.0/stage4/c4-live.) One BE step starts the
+// history after an edge. At a voltage jump
 // Gauss is projected at fixed independent particle inventories before integrating. The
 // impulse is returned separately in state.impulses (C/m², positive into the device).
 //
@@ -265,7 +271,7 @@ import { ladders } from './ladders.js';
 import { addToState } from './kernels/state.js';
 import { inversePower } from './border.js';
 import { sharedEntries } from './ties.js';
-import { evaluate } from './assemble.js';
+import { evaluate, evaluateState, rememberEvaluation } from './assemble.js';
 import { sample, stepNewton } from './step-newton.js';
 import { projectStart, conductorLink, chargelessTerminal } from './step-start.js';
 import { storagePlan } from './storage.js';
@@ -315,6 +321,7 @@ function optionsProblem(o) {
     if (!(Number.isSafeInteger(o[k]) && o[k] > 0)) return `${k} must be a positive integer`;
   }
   if (o.budgetMs !== undefined && !(typeof o.budgetMs === 'number' && o.budgetMs >= 0)) return `budgetMs is a wall-time budget in ms, a number ≥ 0 (Infinity for none), got ${o.budgetMs}`;
+  if (o.linearDrive !== undefined && typeof o.linearDrive !== 'boolean') return `linearDrive is true (a drive function linear between its breakpoints: no step cap to sample it by) or false, got ${JSON.stringify(o.linearDrive)}`;
   return null;
 }
 
@@ -555,7 +562,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false;
   let coarseFloor = 0, coarseNoise = 0, currentResolution = 0;
   function qualify(point) {
-    evaluate(model, point.u, point.uLo, point.V, point.ws);
+    // (a state a call just returned is remembered evaluated: rememberEvaluation, at the end below)
+    evaluateState(model, point.u, point.uLo, point.V, point.ws);
     const { ws } = point;
     if (!ws.F.every(Number.isFinite) || !ws.amount.every(Number.isFinite) ||
       !ws.rate.every(Number.isFinite)) return overflowReason(model, point.u, point.uLo, point.V, 'overflows a rate or an amount');
@@ -1363,7 +1371,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   // to the clock's resolution short of to, refused there as a history whose times don't match)
   // (also across a breakpoint the frame stopped on, as the straight run's control carries on through it)
   const capIn = !fixed && typeof drive === 'function' && state?.history?.cap > 0 && Number.isFinite(state.history.cap) ? state.history.cap : 0;
-  const maxStep = !fixed && typeof drive === 'function' ? Math.min(opts.maxStep, Math.max(opts.minStep, span / 32, capIn)) : opts.maxStep;
+  // (none for a drive linear between its breakpoints, options.linearDrive: no sample can miss a feature)
+  const maxStep = !fixed && typeof drive === 'function' && opts.linearDrive !== true ? Math.min(opts.maxStep, Math.max(opts.minStep, span / 32, capIn)) : opts.maxStep;
   // (a state a budget stopped carries the step its control proposed next, history.next: the straight
   // run's next step, after a breakpoint it stopped on too, where the straight run's control carries on,
   // a jump's projection then taking the shorter of it and a starting step as there)
@@ -2012,6 +2021,9 @@ function attemptRun(model, state, drive, options, control, leases) {
   if (unstable && control.trying && !(period > 0)) return fail(`the try at κ = 1 abandoned: it came to rest after its motion turned ${flips} times without its steps timing an oscillation, at a steady state stability() finds unstable (growing at ${unstable.growth.toPrecision(3)} s⁻¹)`);
   if (unstable) warnings.push(unstable);
   if (budgetStop) diagnostics.budget = { budgetMs: control.budget.ms, elapsed: budgetStop.elapsed, time, to: t1, stopped: true };
+  // (each sample's ws is its evaluation: the next call from this state qualifies it, and its readouts
+  // read it, by copy)
+  if (accepted) { rememberEvaluation(model, old.u, old.uLo, old.V, old.ws); if (dtLast > 0) rememberEvaluation(model, older.u, older.uLo, older.V, older.ws); }
   return {
     ok: true, diagnostics, warnings,
     ...(trace && { trace: traceOut() }),
@@ -2028,7 +2040,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
         // (at a budget's stop, the step the control proposed next: the next frame takes it, so a chain
         // of frames steps as the straight run does)
-        ...(budgetStop && !fixed && { next: step, ...(typeof drive === 'function' && { cap: maxStep }) }),
+        ...(budgetStop && !fixed && { next: step, ...(typeof drive === 'function' && opts.linearDrive !== true && { cap: maxStep }) }),
         wobble: { turns: [...turns], sign: turnSign, since: sinceTurn, flip: lastFlip, period },
         ...((passL.some((x) => x > 0) || postUntil.some((x) => x >= time)) && { passage: { L: Array.from(passL), post: Array.from(postL), until: Array.from(postUntil) } }),
         // (errorEstimate 'milne': its predictor's chain, the sample before previous, the charges passed over
@@ -2039,7 +2051,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   };
 }
 
-export const ADVANCE_KEYS = new Set([...Object.keys(OPTIONS), 't0', 't1', 'step', 'initialStep', 'breakpoints', 'record', 'chordFinish', 'budgetMs']);
+export const ADVANCE_KEYS = new Set([...Object.keys(OPTIONS), 't0', 't1', 'step', 'initialStep', 'breakpoints', 'record', 'chordFinish', 'budgetMs', 'linearDrive']);
 // budgetMs (the call's wall-time budget, an animation frame's): one clock for the call and its reruns,
 // read only where a finite budget is given (none, or Infinity: never read, the call as without it).
 // Once the budget is spent after an accepted step, the attempt stops there and returns the state it
@@ -2050,8 +2062,8 @@ export const ADVANCE_KEYS = new Set([...Object.keys(OPTIONS), 't0', 't1', 'step'
 // 15 ms pulse at rtol 1e-4, frames of 10 ms: 35 of 126 frames over, its V on the upstroke at up to 9×
 // its scale, the error the straight run's voltage rerun brings from 5× to 1.8×; the chain's end at
 // 15 ms within 0.0003 mV of the straight run's, judged and passed.) A stopped state carries the step
-// its control proposed next (history.next) and its call's step cap (history.cap: a waveform's span/32,
-// the first call's, where a frame's own span shrinks as the chain nears to), so the next frame steps as
+// its control proposed next (history.next) and its call's step cap (history.cap: a drive function's
+// span/32, the first call's, where a frame's own span shrinks as the chain nears to), so the next frame steps as
 // the straight run does: a chain of one-step frames is the straight run's steps, to rounding.
 const stopped = (r) => !!(r.ok && r.diagnostics.budget?.stopped);
 function advanceRun(model, state, drive = {}, options = {}) {

@@ -18,7 +18,7 @@
 // where both have it, region (a name) says which. A species absent from the region read, a quantity of a
 // neutral species' V, a point outside the device and an unknown key are refused by name; so is 1.x's
 // numbered face (2.0 names a face 'A|B').
-import { solution, faceEntryKind } from './readout.js';
+import { solutionParts, faceEntryKind } from './readout.js';
 import { nearest } from './options.js';
 
 const POINT = ['x', 'species', 'quantity', 'region'], FACE = ['interface', 'flux', 'gate'];
@@ -99,8 +99,9 @@ export function probeReader(model, probes, fail) {
     // (a node itself reads its value exactly: 0·NaN beside it would be NaN)
     return { read: (s) => { const v = of(s); return w === 0 ? v[g] : w === 1 ? v[g + 1] : (1 - w) * v[g] + w * v[g + 1]; } };
   }
+  // (the parts a probe reads, each made when first read: readout.js solutionParts)
   return (state) => {
-    const s = solution(model, state);
+    const s = solutionParts(model, state);
     return plan.map((q) => q.read(s));
   };
 }

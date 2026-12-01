@@ -296,3 +296,23 @@ test('a small storage slope survives cancellation between steady and fixed contr
   near(op.apply(floats([1]), zeros(1)), [6], 0);
   near(op.applyH(floats([1]), zeros(1)), [6], 0);
 });
+
+// A first answer whose error is past its own size: |d|/|x| stays near 1 as the error falls, so the
+// forward estimate can't halve while the correction itself does. A depleted carrier's rows (a column
+// of K scaled by its density) gave a MOS's transposed solve a first answer 2^34 off a λ of 1, its
+// corrections 1.7e10, 31, 2.4e-4, 0, and the solve said "stalled" after the first, publishing the
+// garbage (stress2's MOS transients, 2.0/ramo-mos). Planted here (answered: refinement starts from out).
+test('a first answer far past its solution refines to it: the correction halving is progress', () => {
+  const J = [], slopes = [];
+  for (let i = 0; i < 3; i++) {
+    J.push(entry(i, i)); slopes.push(2 + i);
+    if (i) { const drop = form([i, i - 1], [1, -1]); J.push(term(drop, drop)); slopes.push(0.5); }
+  }
+  const op = compileOperator({ sizes: [1, 1, 1], J }).bind({ J: slopes }).factor();
+  const truth = floats([1, -2, 3]), rhs = op.applyT(truth, zeros(3));
+  for (const G of [1e20, 1e30]) {
+    const out = floats([truth[0] + G, truth[1] - G, truth[2] + 0.5 * G]), r = op.solveT(rhs, out, { answered: true });
+    assert.ok(r.ok && r.reason === 'converged' && r.forward <= 1e-12, `${G}: ${r.reason}, forward ${r.forward}`);
+    near(out, truth, 1e-15);
+  }
+});

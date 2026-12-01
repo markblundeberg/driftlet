@@ -104,7 +104,7 @@ import { optionsProblem } from './options.js';
 import { atCall } from './carry.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
 import { compileOperator } from './operator.js';
-import { evaluate, workspace, EVALUATED, affine } from './assemble.js';
+import { evaluate, workspace, EVALUATED, affine, forgetEvaluations, rememberEvaluation } from './assemble.js';
 import { isDrawn, drawReport } from './draw.js';
 import { addToState } from './kernels/state.js';
 import { addTerm } from './kernels/sum.js';
@@ -533,16 +533,48 @@ function kirchhoff(model, u, ws, delta, opts) {
 // slopes along δ, plus that product's own rounding. δ is a double vector, so where it carries a
 // large common part (a law's round-off moving a closed region's level as one) its differences
 // are known only to ulp(δ), and a slope times a difference of δ is known no better.
+// (its terms flat, termsOf: each input's slope index, weight and slot in the inputs' and forms' order,
+// the same products summed in the same order; memoized within one identitiesAt, whose ws and delta
+// are fixed: memo.call)
 function drift(c, ws, delta) {
   if (c.slot >= 0) return Math.abs(delta[c.slot]) * (1 + 4 * Number.EPSILON);
+  const e = termsOf(c);
+  if (e.call === memo.call) return e.drift;
+  const { slope, weight, slot } = e, slopes = ws.slopes;
   let d = 0, size = 0;
+  for (let q = 0; q < slope.length; q++) {
+    const t = slopes[slope[q]] * weight[q] * delta[slot[q]];
+    d += t; size += Math.abs(t);
+  }
+  const v = Math.abs(d) + 4 * Number.EPSILON * size;
+  if (memo.call) { e.call = memo.call; e.drift = v; }
+  return v;
+}
+// Each channel's input terms, flat (drift's), and those on a level or φ̂ slot (its conductance: levelReach,
+// cuts and slowGroups), once per channel. (The walk through inputs and forms, Maps by row and the cuts'
+// spans looked up row by row were 3.5 ms of the 258-node diode's 10.7 ms warm solve: 2.0/frame-speed.)
+const channelTerms = new WeakMap(), memo = { call: 0 };
+let calls = 0;
+function termsOf(c) {
+  let e = channelTerms.get(c);
+  if (e) return e;
+  const slope = [], weight = [], slot = [], levelSlope = [], levelWeight = [];
   c.inputs.forEach((x, k) => {
-    for (let j = 0; j < x.form.slots.length; j++) {
-      const t = ws.slopes[c.offset + k] * x.form.weights[j] * delta[x.form.slots[j]];
-      d += t; size += Math.abs(t);
-    }
+    for (let j = 0; j < x.form.slots.length; j++) { slope.push(c.offset + k); weight.push(x.form.weights[j]); slot.push(x.form.slots[j]); }
   });
-  return Math.abs(d) + 4 * Number.EPSILON * size;
+  e = { slope: Int32Array.from(slope), weight: Float64Array.from(weight), slot: Int32Array.from(slot), levelSlope, levelWeight, levels: null, call: 0, drift: 0 };
+  channelTerms.set(c, e);
+  return e;
+}
+// a channel's terms on a level or φ̂ slot, in the inputs' and forms' order (the layout's kinds)
+function levelTermsOf(L, c) {
+  const e = termsOf(c);
+  if (!e.levels) {
+    const s = [], w = [];
+    c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') { s.push(c.offset + j); w.push(x.form.weights[q]); } });
+    e.levels = { slope: Int32Array.from(s), weight: Float64Array.from(w) };
+  }
+  return e.levels;
 }
 const rateOf = (c, u, ws) => (c.slot >= 0 ? u[c.slot] : ws.rate[c.index]);
 // the units a refusal names: densities planar, totals through a cross-section (definition.js geometry)
@@ -557,8 +589,9 @@ const U = (model) => (model.spec.geometry && model.spec.geometry.type !== 'plana
 // mol/(m²·s) of same-signed rounding in its reaction, an affinity of 1e-27 RT.)
 function levelReach(L, c, ws, opts) {
   if (c.slot >= 0 || !c.law) return 0;
+  const { slope, weight } = levelTermsOf(L, c), slopes = ws.slopes;
   let g = 0;
-  c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') g += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
+  for (let q = 0; q < slope.length; q++) g += Math.abs(slopes[slope[q]] * weight[q]);
   return opts.atolRT * g;
 }
 
@@ -599,14 +632,17 @@ function stretchBalance(model, u, ws, delta, opts) {
 // the settle review's N8, a well 0.1 V off after a voltage step).
 function cuts(model, u, ws, delta, opts) {
   const L = model.layout, D = model.facts, eps = 4 * Number.EPSILON;
-  const source = new Map(), magnitude = new Map(), sourceDrift = new Map();
+  // (each row's sources, their magnitude and their drift, by row: Float64Arrays where Maps were, the
+  // same sums in the same order; rows a chain names that no column feeds read 0, as a Map's miss did)
+  const { source, magnitude, sourceDrift } = rowSums(L, D);
   for (const { channel: c } of D.columns) {
-    const r = rateOf(c, u, ws), d = drift(c, ws, delta);
-    c.rows.forEach((row, j) => {
-      source.set(row, (source.get(row) ?? 0) + c.nu[j] * r);
-      magnitude.set(row, (magnitude.get(row) ?? 0) + Math.abs(c.nu[j] * r));
-      sourceDrift.set(row, (sourceDrift.get(row) ?? 0) + Math.abs(c.nu[j]) * (d + eps * Math.abs(r)));
-    });
+    const r = rateOf(c, u, ws), d = drift(c, ws, delta), rows = c.rows, nu = c.nu;
+    for (let j = 0; j < rows.length; j++) {
+      const row = rows[j];
+      source[row] += nu[j] * r;
+      magnitude[row] += Math.abs(nu[j] * r);
+      sourceDrift[row] += Math.abs(nu[j]) * (d + eps * Math.abs(r));
+    }
   }
   for (const chain of D.chains) {
     if (!chain || chain.edges.length < 1) continue;
@@ -622,13 +658,18 @@ function cuts(model, u, ws, delta, opts) {
         // 2C review's finding 1)
         sigma[k] += Math.abs(sign) * (drift(c, ws, delta) + eps * Math.abs(r));
         if (c.slot >= 0) g[k] = Infinity;
-        else c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') g[k] += Math.abs(sign * ws.slopes[c.offset + j] * x.form.weights[q]); });
+        else {
+          const { slope, weight } = levelTermsOf(L, c);
+          for (let q = 0; q < slope.length; q++) g[k] += Math.abs(sign * ws.slopes[slope[q]] * weight[q]);
+        }
       }
     }
-    // the sources on rows a … b (chain order), summed directly: their sum, magnitude, resolution
+    // the sources on each of the chain's rows (chain order), gathered: span(a, b) sums rows a … b directly
+    const rows = chain.rows, P = new Float64Array(m + 1), Mg = new Float64Array(m + 1), Dr = new Float64Array(m + 1);
+    for (let j = 0; j <= m; j++) { const row = rows[j]; if (row !== undefined) { P[j] = source[row]; Mg[j] = magnitude[row]; Dr[j] = sourceDrift[row]; } }
     const span = (a, b) => {
       let p = 0, mag = 0, dr = 0;
-      for (let j = a; j <= b; j++) { const row = chain.rows[j]; p += source.get(row) ?? 0; mag += magnitude.get(row) ?? 0; dr += sourceDrift.get(row) ?? 0; }
+      for (let j = a; j <= b; j++) { p += P[j]; mag += Mg[j]; dr += Dr[j]; }
       return [p, mag, dr];
     };
     // A cut resolves the flux to its σ, and a disagreement that a level change of stepTol across
@@ -636,24 +677,50 @@ function cuts(model, u, ws, delta, opts) {
     // reference is the cut with the least of σ + stepTol·g, and every other must agree with it to
     // ten times both (where a cut is a barrier, e^−88 of a segment's conductance, nothing absorbs a
     // gap; in a closed region at rest, 1e-32 between two ordinary cuts is nothing).
-    const res = (k) => sigma[k] + opts.stepTol * g[k];
+    const res = new Float64Array(m);
+    for (let k = 0; k < m; k++) res[k] = sigma[k] + opts.stepTol * g[k];
     let best = 0;
-    for (let k = 1; k < m; k++) if (res(k) < res(best)) best = k;
-    if (!Number.isFinite(res(best))) continue;
+    for (let k = 1; k < m; k++) if (res[k] < res[best]) best = k;
+    if (!Number.isFinite(res[best])) continue;
     const fail = (what) => `the flux of ${L.keys[chain.rows[0]]}'s stretch isn't one flux at the converged rows: ${N[best].toExponential(3)} ${U(model).flux} at its best-resolved cut, ${what}. ` +
       'A part of the device only leaks reach (an island, a dead end behind a barrier) sits wherever the start left it; solving it is not in the slice';
+    // (k < best: the sources on rows k+1 … best, each k's sum from its own first row; k > best: rows
+    // best+1 … k, one sum grown a row at a time, the same additions in the same order as each summed
+    // anew, which made the check quadratic in the chain's length)
+    let p = 0, mag = 0, dr = 0;
     for (let k = 0; k < m; k++) {
       if (k === best) continue;
-      const lo = Math.min(k, best), hi = Math.max(k, best), [p, mag, dr] = span(lo + 1, hi); // N_hi − N_lo: the sources on rows lo+1 … hi
-      const gap = Math.abs((N[hi] - N[lo]) - p), tol = 10 * (res(k) + res(best) + dr) + eps * mag;
+      if (k < best) {
+        p = 0; mag = 0; dr = 0;
+        for (let j = k + 1; j <= best; j++) { p += P[j]; mag += Mg[j]; dr += Dr[j]; }
+      } else {
+        if (k === best + 1) { p = 0; mag = 0; dr = 0; }
+        p += P[k]; mag += Mg[k]; dr += Dr[k];
+      }
+      const lo = Math.min(k, best), hi = Math.max(k, best); // N_hi − N_lo: the sources on rows lo+1 … hi
+      const gap = Math.abs((N[hi] - N[lo]) - p), tol = 10 * (res[k] + res[best] + dr) + eps * mag;
       if (opts.traceCuts) opts.traceCuts({ k, best, N: N[k], Nbest: N[best], sigma: sigma[k], sigmaBest: sigma[best], gap, tol });
       if (!(gap <= tol)) return fail(`${N[k].toExponential(3)} at another, the sources between them ${(k > best ? p : -p).toExponential(3)}`);
     }
     const [pa, maga, dra] = span(0, best), [pb, magb, drb] = span(best + 1, m);
-    if (!(Math.abs(N[best] - pa) <= 10 * (res(best) + dra) + eps * maga)) return fail(`the sources upstream of it ${pa.toExponential(3)}`);
-    if (!(Math.abs(N[best] + pb) <= 10 * (res(best) + drb) + eps * magb)) return fail(`the sources downstream of it, to the stretch's end, ${(-pb).toExponential(3)}`);
+    if (!(Math.abs(N[best] - pa) <= 10 * (res[best] + dra) + eps * maga)) return fail(`the sources upstream of it ${pa.toExponential(3)}`);
+    if (!(Math.abs(N[best] + pb) <= 10 * (res[best] + drb) + eps * magb)) return fail(`the sources downstream of it, to the stretch's end, ${(-pb).toExponential(3)}`);
   }
   return null;
+}
+// cuts' sums by row, zeroed for each call (a scratch per layout: the identities aren't re-entered)
+const rowScratch = new WeakMap();
+function rowSums(L, D) {
+  let s = rowScratch.get(L);
+  if (!s) {
+    let size = 0;
+    for (const { channel: c } of D.columns) for (const row of c.rows) size = Math.max(size, row + 1);
+    for (const chain of D.chains) if (chain) for (const row of chain.rows) size = Math.max(size, row + 1);
+    s = { source: new Float64Array(size), magnitude: new Float64Array(size), sourceDrift: new Float64Array(size) };
+    rowScratch.set(L, s);
+  }
+  s.source.fill(0); s.magnitude.fill(0); s.sourceDrift.fill(0);
+  return s;
 }
 
 // Per process (a reaction's channels wherever they run, a terminal's exchanges of one species:
@@ -711,9 +778,12 @@ function groupBalance(model, u, ws, delta, opts, drive) {
 // base; ROADMAP 2.0). Splitting stretches at slow transfers is the fix, not yet made.
 // Cost: linear in the classes and stretches per split (union-find); splits about one per 100× of
 // the conductances' range.
-const MAX_POOL = 256, basisCache = new WeakMap();
-function slowGroups(model, u, ws, delta, opts, drive) {
-  const L = model.layout, D = model.facts, rows = D.ns + D.nt, groups = drive.groups;
+const MAX_POOL = 256, basisCache = new WeakMap(), classCache = new WeakMap();
+// The drive's channels by class, each class's column, members and first process's key, in first-seen
+// order (a function of the drive's groups alone)
+function classesOf(groups) {
+  let list = classCache.get(groups);
+  if (list) return list;
   const classes = new Map();
   for (const G of groups) {
     for (const { channel: c, col } of G.members) {
@@ -723,13 +793,26 @@ function slowGroups(model, u, ws, delta, opts, drive) {
       if (!col.size) continue;
       const key = [...col].sort((a, b) => a[0] - b[0]).map(([r, v]) => r + ':' + v).join(' ');
       let cls = classes.get(key);
-      if (!cls) classes.set(key, (cls = { col: [...col], g: 0, members: [], key: G.key }));
+      if (!cls) classes.set(key, (cls = { col: [...col], members: [], key: G.key }));
       cls.members.push(c);
-      if (c.slot >= 0 || !c.law) cls.g = Infinity;
-      else c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') cls.g += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]) * c.scale; });
     }
   }
-  const list = [...classes.values()];
+  list = [...classes.values()];
+  classCache.set(groups, list);
+  return list;
+}
+function slowGroups(model, u, ws, delta, opts, drive) {
+  const L = model.layout, D = model.facts, rows = D.ns + D.nt, groups = drive.groups;
+  // (the classes are the drive's, kept per drive: built once, each member's conductance summed here
+  // in the members' order, as it was while they were built)
+  const list = classesOf(groups).map(({ col, members, key }) => {
+    let g = 0;
+    for (const c of members) {
+      if (c.slot >= 0 || !c.law) g = Infinity;
+      else { const { slope, weight } = levelTermsOf(L, c); for (let q = 0; q < slope.length; q++) g += Math.abs(ws.slopes[slope[q]] * weight[q]) * c.scale; }
+    }
+    return { col, g, members, key };
+  });
   if (list.length < 3) return null; // (one or two classes: the stretch and process identities have them)
   for (const cls of list) {
     cls.rate = 0; cls.size = 0; cls.floor = 0;
@@ -817,11 +900,17 @@ function slowGroups(model, u, ws, delta, opts, drive) {
 // Newton (branch's bordered corrector) converged where this one's Jacobian is singular.
 export function identitiesAt(model, u, ws, delta, options, drive) {
   const opts = { ...OPTIONS, ...options };
-  return {
-    kirchhoff: kirchhoff(model, u, ws, delta, opts),
-    stretches: stretchBalance(model, u, ws, delta, opts) ?? groupBalance(model, u, ws, delta, opts, drive) ?? slowGroups(model, u, ws, delta, opts, drive),
-    cuts: cuts(model, u, ws, delta, opts),
-  };
+  // (each channel's drift once: ws and delta are fixed here)
+  memo.call = ++calls;
+  try {
+    return {
+      kirchhoff: kirchhoff(model, u, ws, delta, opts),
+      stretches: stretchBalance(model, u, ws, delta, opts) ?? groupBalance(model, u, ws, delta, opts, drive) ?? slowGroups(model, u, ws, delta, opts, drive),
+      cuts: cuts(model, u, ws, delta, opts),
+    };
+  } finally {
+    memo.call = 0;
+  }
 }
 
 // (controls the device doesn't have, or of the wrong kind, are a reason: model.driveSample's)
@@ -1048,6 +1137,8 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       const finish = { ratio: Number.isFinite(ratio) ? ratio : null, rows: border?.islands ? 'islands' : 'plain' };
       const unbounded = atFloor ? floorWords(atFloor, size <= stopTol, stopTol) : finishUnbounded(L, ws, replaced, size, finish, diagnostics.matrix === 'regular', opts.stepTol);
       const state = { modelKey: model.key, u, uLo, targets, status: 'steady', ...(!unbounded && { errorBound: BOUND * opts.stepTol }), driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), controls: model.controlsOf(Vhat) };
+      // (ws is the evaluation at (u, uLo, V̂): its warnings and readouts read it again)
+      rememberEvaluation(model, u, uLo, Vhat, ws);
       return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size, finish, ...(border?.cuts.length && { cuts: border.cuts }), ...(atFloor && { floor: atFloor }),
         ...(unbounded && { unbounded }), ...(k && { unchecked: k }) } };
     }
@@ -1328,7 +1419,8 @@ function chargeHomotopy(model, state, controls, options) {
     for (const x of st.inputs) if (x.constant !== 0) offsets.push([x, x.constant]);
   }
   if (!offsets.length) return null;
-  const set = (lambda) => { for (const [x, c] of offsets) x.constant = lambda === 1 ? c : lambda * c; };
+  // (an evaluation remembered at one λ is no other's: assemble.js rememberEvaluation)
+  const set = (lambda) => { forgetEvaluations(model); for (const [x, c] of offsets) x.constant = lambda === 1 ? c : lambda * c; };
   let stages = 0;
   try {
     set(0);

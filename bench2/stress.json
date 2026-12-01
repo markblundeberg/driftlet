@@ -27,9 +27,9 @@
       "unsure": 0
     },
     "semi: consistency: modes": {
-      "ok": 32,
+      "ok": 31,
       "of": 39,
-      "unsure": 21
+      "unsure": 22
     },
     "semi: warm sweep": {
       "ok": 39,
@@ -92,7 +92,7 @@
       "unsure": 0
     },
     "mos: transient": {
-      "ok": 30,
+      "ok": 32,
       "of": 40,
       "unsure": 0
     },
@@ -182,7 +182,7 @@
       "unsure": 0
     },
     "echem: consistency: modes": {
-      "ok": 27,
+      "ok": 26,
       "of": 28,
       "unsure": 2
     },
@@ -258,17 +258,16 @@
     "semi 15 · cold at bias: not ok: Newton stalled at iteration 27: no step down to 2.0e-23 of the full one shrinks the correction (θ 1.00); worst row φ at x = 173.8 nm (node 62, region 'L1'), residual 0.000005582842681131732; and from ",
     "semi 15 · warm sweep: not ok at the start: Newton stalled at iteration 29: no step down to 1.6e-19 of the full one shrinks the correction (θ 1.00); worst row φ at x = 173.8 nm (node 62, region 'L1'), residual 0.00000554431718596673; and a homo",
     "semi 15 · transient: not ok at rest: Newton stalled at iteration 29: no step down to 1.6e-19 of the full one shrinks the correction (θ 1.00); worst row φ at x = 173.8 nm (node 62, region 'L1'), residual 0.00000554431718596673; and a homo",
+    "semi 18 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 3.38e+1, stability's bar 3.28e+1 value -22389262.634008892 vs -22389138.788807604 (error 1.24e+2, tol 1.01e+2)",
     "semi 23 · grid: on a grid twice as fine (138 → 273 nodes), the largest change is the left contact's charge, -0.029409 → -0.02787 C/m² (0.052, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "semi 30 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 2.86e+8, stability's bar 2.82e+7 value -35755694666585.73 vs -35757526307276.98 (error 1.83e+9, tol 8.59e+8)",
     "semi 34 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 2.08e+8, stability's bar 1.52e+5 value -498770076392.22174 vs -497543776433.5783 (error 1.23e+9, tol 6.23e+8)",
     "semi 39 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 3.73e+11, stability's bar 5.76e+10 value -123849667641163.88 vs -125042734095801 (error 1.19e+12, tol 1.12e+12)",
     "mos 0 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
     "mos 4 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
-    "mos 5 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
     "mos 8 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
+    "mos 9 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
     "mos 11 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
-    "mos 20 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
-    "mos 24 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
     "mos 27 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
     "mos 28 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
     "mos 30 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
@@ -331,6 +330,7 @@
     "echem 33 · current-driven: threw: ResultError solve: from is a failed solve, which has no state: face metal|cell's diffuse layer on its right side is not a stable store at this state: its edge half-cell is 2.045e-9 m, and at a diffuse drop of 146",
     "echem 33 · transient: not ok at rest: face metal|cell's diffuse layer on its right side is not a stable store at this state: its edge half-cell is 2.045e-9 m, and at a diffuse drop of 146.54 mV (λ_D 1.644e-8 m) it needs more than 2.230e-8",
     "echem 33 · impedance: no equilibrium to linearise about",
+    "echem 34 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 5.13e-8, stability's bar 6.81e-9 value -0.005924811423254927 vs -0.005925064340086249 (error 2.53e-7, tol 1.54e-7)",
     "echem 38 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 2.41e-6, stability's bar 9.48e-8 value -0.0908801333621798 vs -0.09090146123308035 (error 2.13e-5, tol 7.24e-6)",
     "echem 39 · open circuit: not ok: Newton stalled at iteration 17: no step down to 1.1e-36 of the full one shrinks the correction (θ 1.77); worst row the level of e- at x = 1 µm (node 1, the right end of region 'metal'), residual -1.59",
     "react 0 · build: threw: DefinitionError interfaces[\"r0|r1\"]: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned fac",

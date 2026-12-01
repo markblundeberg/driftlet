@@ -980,6 +980,25 @@ or when the full lift cannot be represented, `left.constrained` marks a covector
 perturbations preserving those amounts. `left` is null if its normalisation
 cannot be represented.
 
+The profile's `phi`, `mu` and `c` are read as a solve's `phi`, `mu` and `c` are (readout.js): a
+face's own plane (beside a diffuse layer, an inner one) is no node's, a shared tie's removed side
+reads its kept one's, a held box its hold's level, and `c` is the node's own store (`amount@g:i`).
+Read otherwise, a node beside an analytic layer had the plane's φ (77× its own δφ in the salt cell)
+and the layer's excess as its concentration. `amounts` holds each store's change, and `storage` the
+whole $`Mx`$ on the physical rows, the other half of the pairing.
+
+Through the facade (`src2/mode-shapes.js`) a mode's shapes are in the result's own readouts. Each
+store is read out as one readout $`q = n/d`$ ($`c`$ by the box's measure, θ by its sites, a gate's
+fraction as itself, an electrode's charge by $`1/(zF)`$), so the profile's leaf is $`\delta n/d`$
+and the left's $`y_r d`$: summed over every stored leaf, left·profile is $`y^\mathsf{T}Mx`$, 1 for
+its own mode, exactly. A terminal held at its current stores on its own row its charge $`Q`$ (its
+plate, its boxes' Gauss readbacks), its held boxes' supplies by their gauge and any balance rows a
+record folded into it: $`Q`$ is read as the terminal's charge, and each supply's or fold's share goes
+to its store's own leaf. A storing row no readout names makes every `left` null (warning
+`stability.left`), never a left whose pairing sums short. A leaf's $`d`$ is the one thing the pairing
+can't check (scaled by $`k`$, left scales by $`k`$ and profile by $`1/k`$), so the tests hold each
+profile leaf to its readout's derivative along the mode (`test2/api-linear-readouts.test.js`).
+
 The physical pencil is $`-Jv = \lambda Mv`$. Each conserved direction from
 the drive's incidence matrix supplies an amount row $`w^\mathsf{T} M v=0`$.
 The weak-island row sum is shared with impedance and applies to both parts of the
@@ -1314,9 +1333,11 @@ once one is accepted, so a chain of frames always moves; spent, the call returns
 spent, not refused", with the time reached. No rerun starts after a budget's stop (a rerun is the whole
 call again), so a frame's promise is judged at the state reached and, over 3×, said in that warning
 instead of rerun or refused; the call that reaches `to` is judged as ever. The stopped state carries
-the step its control proposed next and its call's step cap (`history.next`, `history.cap`: a
-waveform's span/32 is the first call's, where a frame's own span shrinks toward `to`), so a chain of
-one-step frames is the straight call's steps to rounding (test2/api-budget.test.js). solve's budget
+the step its control proposed next and its call's step cap (`history.next`, `history.cap`: a drive
+function's span/32 is the first call's, where a frame's own span shrinks toward `to`), so a chain of
+one-step frames is the straight call's steps to rounding (test2/api-budget.test.js). The facade's
+waveforms take no such cap (advance's `linearDrive`): linear between their knots, each a breakpoint,
+no step can miss a feature, so a short frame steps as the straight call would, not 32 times. solve's budget
 lets its first Newton round finish, then stops at any iteration with `ok: false`, `done: false`
 and no state: a ramp's or a homotopy's state is at another drive or of another device. A refinement of
 a converged state (`bounded()`) cut short keeps that state, unbounded and saying why. branch's
