@@ -4,7 +4,8 @@
 // CONTRACT
 //
 // check(r, { refine = true, tol = 1e-2, order = true }) → { ok, items, text }. r is a result a
-// device's call returned (the result knows its device: api.js ownerOf), with a state: a solve's, an
+// device's call returned (the result knows its device: api.js ownerOf; a Worker's, driftlet/worker,
+// solved again on the device compiled on this thread, owner.local), with a state: a solve's, an
 // advance's, a branch's (its end) or a carry's. Anything else is refused by a KitError naming the fix:
 // 1.x's check(dev, sol) (two arguments, or a Device), a copy of a result (spread or posted: it no
 // longer knows its device), an impedance or stability result (they read the state they were given:
@@ -453,7 +454,7 @@ function charges(model, ws) {
 }
 
 function gridCheck(owner, r, sol, book, tol) {
-  const { device } = owner, def = device.definition, state = r.state, model = variantOf(owner.model, state), u = units(model);
+  const device = owner.local ?? owner.device, def = device.definition, state = r.state, model = variantOf(owner.model, state), u = units(model);
   const regions = fineGrid(def, model.spec);
   const history = (state.targets?.length ?? 0) > 0;
   let fine, other;
@@ -541,7 +542,7 @@ function amountsOf(model, sol) {
 }
 
 function orderCheck(owner, r, sol, book) {
-  const { device } = owner, def = device.definition, state = r.state, model = variantOf(owner.model, state), ctl = controlsOfState(state), u = units(model);
+  const device = owner.local ?? owner.device, def = device.definition, state = r.state, model = variantOf(owner.model, state), ctl = controlsOfState(state), u = units(model);
   let reversed, b, a = null, via;
   try {
     reversed = device.edit({ species: [...def.species].reverse() });
@@ -603,7 +604,7 @@ function orderCheck(owner, r, sol, book) {
 
 // --- a transient's conserved amounts
 function conservation(owner, r) {
-  const { device, from, controls = {}, waves = [], t0 = 0, t1 } = owner, model = variantOf(owner.model, r.state);
+  const { from, controls = {}, waves = [], t0 = 0, t1 } = owner, device = owner.local ?? owner.device, model = variantOf(owner.model, r.state);
   if (r.kind !== 'advance') return { name: 'conservation', ok: null, summary: `a ${r.kind}'s stepped state: what it conserves is checked on the advance that made it` };
   const D = model.facts, drive = model.drive(r.state.controls ?? {});
   if (!drive.conserved?.length) return { name: 'conservation', ok: true, summary: 'nothing to conserve (every amount is open to a terminal held at a voltage, or reacts)' };

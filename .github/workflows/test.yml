@@ -27,7 +27,7 @@ jobs:
       - if: hashFiles('src2/types.js') != ''
         run: npm run types2
       - if: hashFiles('src2/types.js') != ''
-        run: npx -y -p typescript@5 tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext types2/index.d.ts types2/kit.d.ts types2/plot.d.ts
+        run: npx -y -p typescript@5 tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext types2/index.d.ts types2/kit.d.ts types2/plot.d.ts types2/worker.d.ts
 
   demos:
     runs-on: ubuntu-latest # has Chrome

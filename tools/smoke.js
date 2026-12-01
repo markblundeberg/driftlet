@@ -151,7 +151,7 @@ try {
   }
   if (worker) {
     const { problems, ms, current } = await workerCheck(cdp, base);
-    if (problems.length === 0) console.log(`ok   2.0 in a module Web Worker (${WORKER_PAGE}: the whole result back to the last bit, I = ${current} A/m², ${ms} ms)`);
+    if (problems.length === 0) console.log(`ok   2.0 in a module Web Worker (${WORKER_PAGE}: the whole result back to the last bit, by hand, by compileInWorker and by live, I = ${current} A/m², ${ms} ms)`);
     else {
       failed++;
       console.log(`FAIL 2.0 in a module Web Worker (${WORKER_PAGE})`);

@@ -213,6 +213,7 @@ const SPELLINGS = [
   ['trace.current', (dev) => dev.advance({ from: dev.solve(), by: 1e-12, record: { every: 1e-12 } }).trace.current],
   ['trace.terminals.right.charge', (dev) => dev.advance({ from: dev.solve(), by: 1e-12, record: { every: 1e-12 } }).trace.terminals.right.charge],
   ...['plates', 'steady', 'iterations', 'steps', 'history', 'T', 'conservation', 'D'].map((k) => [`sol.${k}`, (dev) => dev.solve()[k]]),
+  ['live onsolution', () => kit.live(def(), { onsolution() {} })], ['live maxRamp', () => kit.live(def(), { maxRamp: 8 })],
   ['sol.ports[0]', () => gated().ports[0]], ...['V', 'charge', 'sigma'].map((k) => [`sol.ports[k].${k}`, () => gated().ports.gate[k]]),
 ];
 
@@ -265,9 +266,8 @@ const PENDING = [
   ['impedance `profiles`', LATER, (dev) => dev.impedance({ from: dev.solve(), f: [1], profiles: true }), /profiles/],
   ['stability `profiles`', LATER, (dev) => dev.stability({ from: dev.solve(), profiles: true }), /profiles/],
   ...[
-    ['`live(def, { onsolution })`', ['live']], ['`perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis`', ['perovskiteCell', 'PEROVSKITE_SCANS', 'hysteresis']]]
+    ['`perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis`', ['perovskiteCell', 'PEROVSKITE_SCANS', 'hysteresis']]]
     .map(([row, names]) => [row, NOT_YET, () => { const there = names.filter((n) => kit[n] !== undefined); if (!there.length) throw new Error(`not in src2/kit.js: ${names.join(', ')}`); }, /not in src2\/kit\.js/]),
-  ...[['`driftlet/worker`', 'worker.js']].map(([row, file]) => [row, NOT_YET, () => { if (!existsSync(join(root, 'src2', file))) throw new Error(`no src2/${file}`); }, /no src2/]),
 ];
 const rows = page.split('\n').filter((l) => l.startsWith('| '));
 for (const [row, status, call, names] of PENDING) {

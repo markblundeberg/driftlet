@@ -1,0 +1,266 @@
+// The kit's live() (src2/live.js): changes made while a step runs taken together and solved once, warm
+// from the last good state with no recompile, a cold solve where the warm one fails, the last good
+// result held through every failure, advance frames under a budget, and the same results from a
+// worker. 1.x's test/live.test.js and test/round5-live.test.js, ported; the check is the device
+// itself: each answer equals a direct solve of the same definition at the same drive.
+//
+// 2.0 differs from 1.x on purpose: set() takes controls (a drive is a call's control, not a definition
+// patch), a hardware change is edit(patch), a whole definition define(def); there is no ramp (a 2.0
+// solve ramps and continues by itself, so a change the warm solve can't reach is solved cold:
+// maxRamp is refused), and onsolution is onresult. 1.x's tests of the ramp's in-between definitions
+// and of a kit contact's whole-mark across merges have no 2.0 subject: an edit replaces a path whole.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile } from '../src2/index.js';
+import { CompiledDevice } from '../src2/api.js';
+import { live, aqueous, bath, AgAgCl, units, KitError } from '../src2/kit.js';
+import { nodeWorker, diode } from './worker-fixtures.js';
+import { saltDef, saltTau } from './api-fixtures.js';
+
+// (a promise that never settles fails the test, its timer cleared when it does settle)
+const within = (p, ms = 60000) => {
+  let timer;
+  return Promise.race([p, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('hung')), ms); })]).finally(() => clearTimeout(timer));
+};
+const near = (a, b, tol, what) => assert.ok(Math.abs(a / b - 1) < tol, `${what}: ${a} against ${b}`);
+// the next n solves (here, on this thread) made to fail, as a harder change would
+const failing = (t, n, when = () => true) => {
+  const real = CompiledDevice.prototype.solve;
+  let left = n;
+  t.mock.method(CompiledDevice.prototype, 'solve', function (...a) {
+    const r = real.apply(this, a);
+    if (left > 0 && when(a[0] ?? {})) { left--; return { ...r, ok: false, reason: 'made to fail' }; }
+    return r;
+  });
+};
+
+test('changes made during a solve are taken together and solved once, warm, with no recompile, and match a direct solve', async () => {
+  for (const worker of [false, nodeWorker]) {
+    const seen = [];
+    const dev = live(diode(), { worker, onresult: (r, info) => seen.push([r.terminals.right.V, info.start]) });
+    try {
+      const promises = [];
+      for (let k = 1; k <= 10; k++) promises.push(dev.set({ V: { right: 0.04 * k } }));
+      const results = await within(Promise.all(promises));
+      // the first solve (the definition's own, cold) was under way; the ten changes made one more, warm
+      assert.deepEqual(seen, [[0, 'cold'], [0.4, 'from']], `worker ${!!worker}`);
+      for (const r of results) assert.equal(r.result, results[9].result);
+      const direct = compile(diode(0.4)).solve();
+      near(results[9].result.terminals.right.current, direct.terminals.right.current, 1e-9, 'the current');
+      assert.equal(dev.result, results[9].result);
+      // a control change keeps the device: no recompile
+      const device = dev.device, next = await within(dev.set({ V: { right: 0.35 } }));
+      assert.equal(dev.device, device, 'the same device');
+      assert.equal(next.info.start, 'from');
+      assert.equal(next.result.start, 'from');
+      assert.ok(next.result.diagnostics.iterations <= 10, `${next.result.diagnostics.iterations} Newton iterations from the last state`);
+    } finally {
+      dev.close();
+    }
+  }
+});
+
+test('a change the warm solve fails is solved cold; an invalid one keeps the last good result', async (t) => {
+  const dev = live(diode());
+  await within(dev.ready);
+  failing(t, 1, (o) => o.from !== undefined);
+  const jumped = await within(dev.set({ V: { right: 0.6 } }));
+  assert.ok(!jumped.info.failed && jumped.info.start === 'cold', JSON.stringify(jumped.info));
+  near(jumped.result.terminals.right.current, compile(diode(0.6)).solve().terminals.right.current, 1e-9, 'cold at the new drive');
+  const bad = await within(dev.set({ V: { right: 'high' } }));
+  assert.ok(bad.info.failed && /V\.right is a number/.test(bad.info.error), JSON.stringify(bad.info));
+  assert.equal(bad.result, jumped.result);
+  const next = await within(dev.set({ V: { right: 0.5 } }));
+  assert.ok(!next.info.failed && next.info.start === 'from' && next.result.ok);
+  // both failing: the last good result, failed, with both reasons
+  failing(t, 2);
+  const lost = await within(dev.set({ V: { right: 0.55 } }));
+  assert.ok(lost.info.failed && /made to fail; and from cold: made to fail/.test(lost.info.reason), JSON.stringify(lost.info));
+  assert.equal(lost.result, next.result);
+  dev.close();
+});
+
+test('an invalid definition reports its error instead of a result', async () => {
+  for (const worker of [false, nodeWorker]) {
+    const dev = live({ ...diode(), T: undefined }, { worker });
+    const r = await within(dev.ready);
+    assert.equal(r.result, null);
+    assert.ok(r.info.failed && /DefinitionError: .*\bT\b/.test(r.info.error), JSON.stringify(r.info));
+    const after = await within(dev.set({ V: { right: 0.1 } }));
+    assert.ok(after.info.failed && /DefinitionError/.test(after.info.error));
+    dev.close();
+  }
+});
+
+test('in a worker, the same results to the last bit', async () => {
+  const there = live(diode(), { worker: nodeWorker }), here = live(diode());
+  try {
+    for (const V of [0.2, 0.5]) {
+      const [a, b] = await within(Promise.all([there.set({ V: { right: V } }), here.set({ V: { right: V } })]));
+      assert.deepStrictEqual(structuredClone(a.result), structuredClone(b.result));
+    }
+    const [a, b] = await within(Promise.all([there.edit({ 'regions/p/acceptors': units.perCm3(3e16) }), here.edit({ 'regions/p/acceptors': units.perCm3(3e16) })]));
+    assert.equal(a.info.start, 'carried');
+    assert.deepStrictEqual(structuredClone(a.result), structuredClone(b.result));
+  } finally {
+    there.close();
+  }
+});
+
+// (1.x's: a contact the kit wrote replaced the old one whole; posted to a worker, a bath swapped from
+// Ag/AgCl to bare Cl⁻ kept its 1.14 V offset there. In 2.0 an edit replaces its path whole by design.)
+test('an edit replaces a contact whole, in a worker as here: a Cl⁻ concentration cell reads its Nernst voltage', async () => {
+  const def = {
+    version: 2, T: 298.15, library: [aqueous(['K+', 'Cl-'], { epsr: 0 })],
+    regions: [{ name: 'water', material: 'water', length: 100e-6 }],
+    contacts: { left: bath({ 'K+': 100, 'Cl-': 100 }, { reference: AgAgCl, V: 0 }), right: bath({ 'K+': 10, 'Cl-': 10 }, { reference: 'Cl-', I: 0 }) },
+    grid: { hmin: 1e-6, hmax: 5e-6 },
+  };
+  const there = live(def, { worker: nodeWorker }), here = live(def);
+  const swap = { 'contacts/left': bath({ 'K+': 100, 'Cl-': 100 }, { reference: 'Cl-', V: 0 }) };
+  try {
+    const [a, b] = await within(Promise.all([there.edit(swap), here.edit(swap)]));
+    assert.ok(!a.info.failed && !b.info.failed, JSON.stringify([a.info, b.info]));
+    // two Cl⁻ electrodes in 100 and 10 mM KCl, with the junction between them: the Cl⁻ levels' step,
+    // V_T ln 10 less the diffusion potential's share, (2t₊)·V_T ln 10 with t₊ = D₊/(D₊ + D₋)
+    const VT = (8.314462618 * 298.15) / 96485.33212, Dp = 1.957e-9, Dm = 2.032e-9;
+    assert.ok(Math.abs(b.result.terminals.right.V - ((2 * Dp) / (Dp + Dm)) * VT * Math.log(10)) < 2e-4, `here ${b.result.terminals.right.V}`);
+    assert.equal(a.result.terminals.right.V, b.result.terminals.right.V);
+  } finally {
+    there.close();
+  }
+});
+
+test('a change the device refuses is refused alone, and the device carries on', async () => {
+  const dev = live(diode());
+  await within(dev.ready);
+  // an edit compile refuses (a region with no length), a drive on no terminal, a 1.x definition patch
+  const [bad, nowhere, patch, good] = await within(Promise.all([
+    dev.edit({ 'regions/n/length': -1 }), dev.set({ V: { top: 0.1 } }), dev.set({ contacts: { right: { V: 0.2 } } }), dev.set({ V: { right: 0.3 } }),
+  ]));
+  assert.ok(bad.info.failed && /length/.test(bad.info.error), JSON.stringify(bad.info));
+  assert.ok(nowhere.info.failed && /no terminal "top"/.test(nowhere.info.error), JSON.stringify(nowhere.info));
+  assert.ok(patch.info.failed && /live\.set takes controls in 2\.0 .*live\.edit\(patch\)/.test(patch.info.error), JSON.stringify(patch.info));
+  assert.ok(!good.info.failed && good.result.terminals.right.V === 0.3, JSON.stringify(good.info));
+  for (const r of [bad, nowhere, patch]) assert.equal(r.result, good.result);
+  near(good.result.terminals.right.current, compile(diode(0.3)).solve().terminals.right.current, 1e-9, 'the valid change, solved as if alone');
+  dev.close();
+});
+
+test('a failed change of drive is rolled back exactly: no leftover I', async () => {
+  const dev = live(diode());
+  await within(dev.ready);
+  const huge = await within(dev.set({ I: { right: -1e12 } })); // (reverse, far past what passes)
+  assert.ok(huge.info.failed, JSON.stringify(huge.info));
+  // (a change of another terminal solves without the failed I: the drive is only what was answered)
+  const other = await within(dev.set({ V: { left: 0 } }));
+  assert.ok(!other.info.failed && other.result.terminals.right.V === 0, JSON.stringify(other.info));
+  const back = await within(dev.set({ V: { right: 0.2 } }));
+  assert.ok(!back.info.failed);
+  near(back.result.terminals.right.current, compile(diode(0.2)).solve().terminals.right.current, 1e-9, 'held at V again');
+  // a held current that passes, then V again: the I is dropped where V is named
+  const I = back.result.terminals.right.current;
+  const held = await within(dev.set({ I: { right: 2 * I } }));
+  assert.ok(!held.info.failed && held.result.terminals.right.V > 0.2, JSON.stringify(held.info));
+  const again = await within(dev.set({ V: { right: 0.1 } }));
+  assert.ok(!again.info.failed && again.result.terminals.right.V === 0.1);
+  dev.close();
+});
+
+test("an onresult that throws is reported and doesn't stop the device; set() copies its controls when given", async (t) => {
+  let calls = 0;
+  const uncaught = [];
+  const saved = globalThis.reportError;
+  globalThis.reportError = (e) => uncaught.push(e.message);
+  t.after(() => { globalThis.reportError = saved; });
+  const dev = live(diode(), { onresult() { if (++calls === 1) throw new Error('drawing failed'); } });
+  await within(dev.ready);
+  const controls = { V: { right: 0.1 } }, p = dev.set(controls);
+  controls.V.right = 0.2; // (edited while it waited)
+  assert.equal((await within(p)).result.terminals.right.V, 0.1);
+  assert.deepEqual(uncaught, ['drawing failed']);
+  assert.equal(calls, 2);
+  dev.close();
+});
+
+test('when nothing has converged, ready and onresult get no result, not the failed try', async (t) => {
+  failing(t, Infinity);
+  const seen = [];
+  const dev = live(diode(), { onresult: (r) => seen.push(r) });
+  const r = await within(dev.ready);
+  assert.equal(r.result, null);
+  assert.ok(r.info.failed && r.info.reason === 'made to fail', JSON.stringify(r.info));
+  assert.equal(dev.result, null);
+  assert.deepEqual(seen, []);
+  // and a set() after it is solved cold (there is no last state to start from)
+  t.mock.restoreAll();
+  const s = await within(dev.set({ V: { right: 0.1 } }));
+  assert.ok(!s.info.failed && s.info.start === 'cold', JSON.stringify(s.info));
+  dev.close();
+});
+
+test("in a worker, a change that can't be posted is refused alone, and the others made with it are solved", async () => {
+  const dev = live(diode(), { worker: nodeWorker });
+  try {
+    await within(dev.ready);
+    const busy = dev.set({ V: { right: 0.004 } }); // (under way; the next two wait and go together)
+    const valid = dev.set({ V: { right: 0.01 } });
+    const fn = dev.edit({ 'regions/n/donors': () => 1 });
+    await busy;
+    const [a, b] = await within(Promise.all([valid, fn]));
+    assert.ok(!a.info.failed, JSON.stringify(a.info));
+    assert.equal(a.result.terminals.right.V, 0.01);
+    assert.ok(b.info.failed && /can't be sent to a worker/.test(b.info.error), JSON.stringify(b.info));
+    assert.equal(b.result, a.result);
+    assert.equal((await dev.set({})).result.terminals.right.V, 0.01);
+  } finally {
+    dev.close();
+  }
+});
+
+test('close() settles every promise owed, and a set() after it', async () => {
+  let terminated = 0, posted = 0;
+  const stub = () => ({ postMessage() { posted++; }, terminate() { terminated++; }, onmessage: null, onerror: null }); // (never replies)
+  const dev = live(diode(), { worker: stub });
+  const later = dev.set({ V: { right: 0.1 } });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(posted, 1, 'the compile was posted');
+  dev.close();
+  assert.equal(terminated, 1);
+  const [r0, r1] = await within(Promise.all([dev.ready, later]), 2000);
+  for (const r of [r0, r1]) assert.ok(r.info.failed && r.result === null, JSON.stringify(r.info));
+  const after = await within(dev.set({ V: { right: 0.2 } }), 2000);
+  assert.ok(after.info.failed && /closed/.test(after.info.error), JSON.stringify(after.info));
+});
+
+test('advance frames under a budget continue from the last, promise: false as asked, and reach the straight run', async () => {
+  for (const worker of [false, nodeWorker]) {
+    const T = saltTau / 4, frames = [];
+    const dev = live(saltDef(), { worker, budgetMs: 0, promise: false, onresult: (r, info) => frames.push(info) });
+    try {
+      await within(dev.ready);
+      const rest = dev.result;
+      const straight = compile(saltDef()).advance({ from: rest.state, to: T, rtol: 1e-4, promise: false });
+      let r;
+      do r = await within(dev.advance({ to: T, rtol: 1e-4 }));
+      while (!r.info.failed && !r.info.done && frames.length < 10000);
+      assert.equal(r.info.done, true, JSON.stringify(r.info));
+      assert.equal(frames.length - 1, straight.diagnostics.accepted, 'one accepted step a frame (budgetMs 0)');
+      assert.ok(frames.slice(1, -1).every((i) => i.start === 'stepped' && i.done === false));
+      assert.equal(r.result.time, T);
+      r.result.state.u.forEach((v, k) => assert.ok(Math.abs(v + r.result.state.uLo[k] - straight.state.u[k] - straight.state.uLo[k]) <= 1e-12 * Math.max(1e-6, Math.abs(straight.state.u[k])), `unknown ${k}`));
+      assert.ok(r.result.warnings.every((w) => w.code !== 'advance.promise'), 'promise: false');
+      const ownFrom = await within(dev.advance({ from: rest, by: 1 }));
+      assert.ok(ownFrom.info.failed && /leave from out/.test(ownFrom.info.error));
+    } finally {
+      dev.close();
+    }
+  }
+});
+
+test("1.x's spellings meet their 2.0 forms: onsolution, maxRamp, and options checked", () => {
+  assert.throws(() => live(diode(), { onsolution() {} }), (e) => e instanceof KitError && /onsolution became onresult/.test(e.message));
+  assert.throws(() => live(diode(), { maxRamp: 8 }), (e) => e instanceof KitError && /maxRamp is gone in 2\.0/.test(e.message));
+  assert.throws(() => live(diode(), { budget: 12 }), (e) => e instanceof KitError && /"budget" is not an option/.test(e.message));
+  assert.throws(() => live(diode(), { budgetMs: -1 }), KitError);
+});
