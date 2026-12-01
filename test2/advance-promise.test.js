@@ -93,3 +93,20 @@ test('a sine read at its zero crossing, and a sine after a chain that once reran
   assert.ok(!b.state.carried.capped, 'call 2 ended back under its scale: no cap handed on');
   ran(advance(m, b.state, sine(-1.1, 1e-7), { t1: 1e-7 + 1.3 / f }), 'call 3, a sine');
 });
+
+// F3. Under a moving drive each record landing re-read the current without the drive's rate, so the
+// next step counted the C·V̇ term's difference as e-folds: ~0.2 a landing, 32% more steps at 100
+// landings in a capped run (the reverse diode ramped −1 → −1.1 V over 5e-11 s, read at 1.2e-10 s, which
+// reruns). The re-reads now carry the step's own rate (and the drive's just after the start or a jump).
+test('record landings under a ramp leave the e-fold cap\'s count alone: the capped run takes the steps it takes without them', () => {
+  const m = compile(diode({ Va: -1 })), s = ran(solve(m, null, { V: { left: -1 } }), 'steady'), T = 5e-11, t1 = 1.2e-10;
+  const drive = (t) => ({ V: { left: -1 - 0.1 * Math.min(1, Math.max(0, t / T)) } });
+  const run = (record) => ran(advance(m, { ...s.state, time: 0 }, drive, { t1, breakpoints: [T], ...(record && { record }) }), 'the ramp');
+  const [none, many] = [run(null), run({ every: t1 / 100 })];
+  assert.ok(none.diagnostics.rerun && many.diagnostics.rerun, 'both reran with the cap');
+  // (to 1%: each landing refreshes λ, which moves the readings in their last digits; summed before, 38.1 and 46.9)
+  const [a, b] = [none, many].map((r) => r.diagnostics.currentPromise.efolds);
+  assert.ok(Math.abs(b / a - 1) < 0.01, `e-folds ${b} with 100 landings, ${a} without`);
+  // (the landings' own cut steps apart: 100 landings, 1/7 of the steps)
+  assert.ok(many.diagnostics.accepted <= 1.1 * none.diagnostics.accepted, `${many.diagnostics.accepted} steps with 100 landings, ${none.diagnostics.accepted} without`);
+});

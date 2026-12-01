@@ -100,8 +100,9 @@
 //   (the sum of z²/(3·rtol) of the scale over a decay's e-folds stays under 3·f²; the scale's own
 //   e-folds are the current's while |I| ≫ σ, none below its floor, and a sign change passes through
 //   |I| + σ > 0, where the current's own are infinite on the way to a zero), f² = (3 − the estimate
-//   carried in, in the scale's units)·(E₀ + 8)/24 at most 1. An estimate carried in over 3× refuses at
-//   once: no rerun of this call removes it.
+//   carried in, in the scale's units)·(E₀ + 8)/24 at most 1; each reading it counts from has the
+//   drive's rate in it, a landing's and a jump's re-read too. An estimate carried in over 3× refuses
+//   at once: no rerun of this call removes it.
 //   Where that leaves it over 3×, a second rerun caps every step too, at 0.9·√(2/ratio) of the capped
 //   run's largest (the end error going as h²): an error the norm can't see that isn't one decaying
 //   mode's (the resolved axon's 1 µV clamp step ran 35 steps at every rtol from 1e-3 to 1e-6, 1.6%
@@ -830,7 +831,10 @@ function attemptRun(model, state, drive, options, control, leases) {
         if (reading) judgeLanding(reading);
         diagnostics.landingReadings = (diagnostics.landingReadings ?? 0) + 1;
         // (the step loop's last reading, re-read on the λ refreshed here, as after a jump)
-        if (readable) { sc.read(old, readLast, null); sc.read(old, fullLast, driveRate(older.V, old.V, h)); }
+        // (with the step's own drive rate, as the step's reading had it: re-read without it, under a
+        // moving drive the next step counted the C·V̇ term's difference as e-folds, ζ/h 24% high on the
+        // step after each landing inside a ramp, ~0.2 e-folds a landing summed: the review's F3)
+        if (readable) { const rate = driveRate(older.V, old.V, h); sc.read(old, readLast, rate); sc.read(old, fullLast, rate); }
       }
       for (let k = 0; k < nt; k++) {
         trace.V[k].push((L.terminalSlot[k] >= 0 ? old.u[L.terminalSlot[k]] + old.uLo[L.terminalSlot[k]] : old.V[k]) * model.VT);
@@ -933,8 +937,16 @@ function attemptRun(model, state, drive, options, control, leases) {
   const sigmaOf = (t) => currentAtol[t] / opts.rtol, base = new Float64Array(nT);
   let efoldsBase = efolds;
   const rebase = () => { for (let t = 0; t < nT; t++) base[t] = Math.abs(readLast[t]) + sigmaOf(t); deltaValid = false; };
+  // (the drive's rate just after a time, by a forward difference over 1e-6 of the span, for the reading
+  // the first step's e-folds are counted from: F3, as at a landing)
+  const rateAfter = (t) => {
+    if (typeof drive !== 'function') return null;
+    const a = new Float64Array(nT), b = new Float64Array(nT), d = Math.max(1e-6 * (t1 - t0), 64 * Number.EPSILON * Math.abs(t));
+    sampleDrive(a, t, 'right'); sampleDrive(b, t + d, 'right');
+    return driveRate(a, b, (t + d) - t);
+  };
   if (refreshReading(old)) {
-    sc.read(old, readLast, null);
+    sc.read(old, readLast, rateAfter(time));
     const into = errorsAt(old, new Float64Array(nT), null);
     for (let t = 0; t < nT; t++) if (Number.isFinite(into[t])) carriedIn = Math.max(carriedIn, Math.abs(into[t]) / scaleOf(readLast[t], t));
     rebase();
@@ -957,7 +969,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         // (the carried error through it, and the reading after it; the cap counts e-folds from here)
         carryJump(candidate, old);
         efolds = 0; efoldsBase = 0;
-        if (refreshReading(old)) { sc.read(old, readLast, null); rebase(); }
+        if (refreshReading(old)) { sc.read(old, readLast, rateAfter(time)); rebase(); }
         if (!fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, limit - tau, noScale)));
       } catch (error) {
         return fail(`the voltage jump at t=${time}: ${error.message}${JUMP_HINT}`);
