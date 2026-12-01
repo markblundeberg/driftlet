@@ -1170,6 +1170,20 @@ one when this list is worth it.
   Found on the way, in src2's advance: a BDF2 call whose state carries the last call's step history
   books its first step's `passed` without that step's ΔQ_prev (9e-5 of a blocking plate's change of
   charge; test2/api-facade.test.js holds it as a todo).
+- **src2: speed per frame (1 Dec, 2.0/frame-speed), done:** a waveform's call takes no span/32 step cap
+  (it is linear between its knots, each a breakpoint: `linearDrive`), so a paced frame steps as the
+  straight call would (the Fe CV at 2 mV a frame, 33 steps a frame → 2–4, its two record times a
+  frame the floor); a state's evaluation is remembered by its inputs, so a frame's start, a solve's
+  warnings and readouts copy it; the steady identities in flat arrays (the pn diode's 4.1 → 0.43 ms);
+  solution() made of parts read lazily (the diode's read 3.7 → 0.6 ms). All but the cap bit-identical.
+  Not yet: (1) promise: false's tier. Its trace lands on each record time, which caps the steps at the
+  record spacing; dense output (each record time read from the step's interpolant, built and measured,
+  not merged) takes the Fe CV's cycle in 496 steps against 1,292 but 1.0e-3 of the peak off, against
+  the tier's 6.4e-5 (1.x at 1 mV steps), where 1.x's own pages ran at 4.3e-3 (193 steps traced). Which
+  tier a demo means is the contract's call. (2) The per-iteration cost (evaluate ~0.35 ms and factor
+  plus solve ~0.48 on the 258-node diode against 1.x's ~0.5 for its whole iteration): speed-parity's
+  ground. (3) A drag's warm solve starts from the last state; one extrapolated along the drag would
+  take fewer of its five iterations (not bit-identical; live's to try).
 
 ### The shape: simpler and harder to break
 
