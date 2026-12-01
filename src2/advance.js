@@ -188,6 +188,7 @@ import { atCall, fillControls } from './carry.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
 import { ladders } from './ladders.js';
 import { addToState } from './kernels/state.js';
+import { inversePower } from './border.js';
 import { sharedEntries } from './ties.js';
 import { evaluate } from './assemble.js';
 import { sample, stepNewton } from './step-newton.js';
@@ -627,7 +628,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!q || !op) { carryLost = `the step ending at t=${origin + tau + h}: no factor to carry it through`; return; }
     const B = buffers(q.size);
     B.rhs.fill(0);
-    const big = Math.max(largest(E), useOlder ? largest(Eprevious) : 0), s = big > 0 ? 1e-7 / big : 0;
+    // (s a power of two, s·big in [0.5, 1)·1e-7: the perturbation exact, and the same s for as long as big
+    // stays within its octave, so that the step before's first state serves as this one's second)
+    const big = Math.max(largest(E), useOlder ? largest(Eprevious) : 0), s = big > 0 ? 0.5 * inversePower(1e7 * big) : 0;
     if (big > 0) {
       if (useOlder && !holds(probeB, older, Eprevious, s) && holds(probeA, older, Eprevious, s)) { const p = probeA; probeA = probeB; probeB = p; }
       if (!holds(probeA, old, E, s)) perturbed(probeA, old, E, s);

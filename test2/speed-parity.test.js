@@ -13,7 +13,7 @@ import { Layout, Border, inversePower } from '../src2/border.js';
 import { BlockTridiagonal } from '../src2/kernels/blockTridiagonal.js';
 import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
-import { evaluate, workspace, driveDerivative } from '../src2/assemble.js';
+import { evaluate, workspace, driveDerivative, assemblyWork, resetAssemblyWork } from '../src2/assemble.js';
 import { compileOperator, operatorWork, resetOperatorWork } from '../src2/operator.js';
 import { form } from '../src2/forms.js';
 import { advance } from '../src2/advance.js';
@@ -188,4 +188,21 @@ test('Newton measures only the corrections it stops on: fewer measured solves th
     assert.ok(measured < r.diagnostics.iterations, `${name}: ${measured} measured solves for ${r.diagnostics.iterations} iterations`);
     assert.ok(measured >= r.diagnostics.accepted, `${name}: ${measured} measured solves for ${r.diagnostics.accepted} steps (each step's Newton refines its last)`);
   }
+});
+
+// the forward diode's step response, counted (operator and assembly work, and advance's diagnostics)
+function counted(options) {
+  const m = compile(fx.diode({ Va: 0.3 })), s = solve(m, null, { V: { left: 0.3 } });
+  assert.ok(s.ok, s.reason);
+  resetOperatorWork(); resetAssemblyWork();
+  const r = advance(m, { ...s.state, time: 0 }, { V: { left: 0.32 } }, { t1: 1e-7, ...options });
+  assert.ok(r.ok, r.reason);
+  return { d: r.diagnostics, factorizations: operatorWork.factorizations, evaluations: assemblyWork.evaluations };
+}
+
+test('the carried error\'s second perturbed state is the step before\'s first: an evaluation a step fewer', () => {
+  // (under step doubling, where no predictor enters: 13.96 evaluations a step on this run before, 13.02
+  // with the perturbation a power of two that repeats, so the state older + s·E_prev is last step's probe)
+  const { d, evaluations } = counted({ errorEstimate: 'halves' });
+  assert.ok(evaluations < 13.5 * d.accepted, `${evaluations} evaluations for ${d.accepted} steps`);
 });
