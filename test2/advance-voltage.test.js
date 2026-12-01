@@ -61,19 +61,20 @@ test('a held current\'s V error carried in over 3× its scale is refused by name
   assert.match(on.reason, /^right's V: its estimated error .* mV at t=.* is .*× its scale \(\(rtol \+ atol\)·V_T, .* mV\), over the promised 3×, and .*× its scale was carried in from before this call \(state\.carried\), which no rerun of this call removes/);
 });
 
-// The Milne review's M5: a held current's V where its current has no reading. The lattice host
-// (host-fixtures slab(), θ = 0.3, a port holding 1 A/m²: three terminals on a conductor, so the step's
-// matrix at h = 0 is singular and no Ramo weight reads the current) has its V's carried error all the
-// same, which needs no reading; it came back with no voltageError. V at 2000 s: −2.60290378e-3 V
-// (rtol 1e-6 and 1e-7 extrapolated as rtol; 1e-5 and 1e-6 give −2.60290368e-3).
+// The Milne review's M5: a held current's V on the lattice host (host-fixtures slab(), θ = 0.3, a port
+// holding 1 A/m²: three terminals on a conductor, the step's matrix at h = 0 singular). Its V's carried
+// error needs no reading of the current; it came back with no voltageError where the current was unread.
+// The current is now read too (its terminals store nothing: their weights are zero, 2.0/conductor-
+// reading), and the V's promise is as it was. V at 2000 s: −2.60290378e-3 V (rtol 1e-6 and 1e-7
+// extrapolated as rtol; 1e-5 and 1e-6 give −2.60290368e-3).
 const HOST_V = -0.0026029037799;
-test('a held current\'s V on a conductor with three terminals, its current unread: voltageError returned, its V\'s error, and its promise kept', async () => {
+test('a held current\'s V on a conductor with three terminals: its current read, voltageError returned, its V\'s error, and its promise kept', async () => {
   const { slab } = await import('./host-fixtures.js');
   const m = compile(slab({ theta: 0.3, I: 0, grid: { hmin: 2e-9, hmax: 4e-7, ratio: 1.1 } })), s0 = { ...ran(solve(m, null), 'rest').state, time: 0 };
   const slot = m.layout.terminalSlot[m.terminals.findIndex((t) => t.name === 'electrolyte')], drive = { I: { electrolyte: 1 } };
   for (const options of [{}, { errorControl: 'local' }]) {
     const a = ran(advance(m, s0, drive, { t1: 2000, ...options }), JSON.stringify(options));
-    assert.ok(a.warnings.some((w) => w.code === 'advance.current-unestimated'), 'the missing reading said');
+    assert.ok(!a.warnings.some((w) => w.code === 'advance.current-unestimated') && Number.isFinite(a.state.terminals.right.currentError), 'the current read');
     const T = a.state.terminals.electrolyte, error = (a.state.u[slot] + a.state.uLo[slot]) * m.VT - HOST_V, scale = (1e-3 + 1e-7) * m.VT;
     assert.ok(Number.isFinite(T.voltageError), `${JSON.stringify(options)}: voltageError ${T.voltageError}`);
     assert.ok(Math.abs(T.voltageError / error - 1) <= 0.15, `${JSON.stringify(options)}: voltageError ${T.voltageError} V against the true error ${error} V`);

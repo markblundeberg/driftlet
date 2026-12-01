@@ -194,10 +194,15 @@ function symbolicPart(model) {
     // one metal less that through the other, couples the device's two ends, outside the
     // block-tridiagonal frame; its K at h = 0 stays singular there, and the reading says so where a
     // weight needs it)
+    // (each J stencil's copy onto its row, as below: an internal flux's cancels, z·w − z·w, and is none)
     const reaches = (g, sources) => {
-      const bg = L.block[g], src = new Set(sources.map(([r]) => r));
+      const bg = L.block[g], z = new Map(sources);
       if (bg < 0) return true;
-      return S.J.every((term) => !term.scatter.slots.some((r) => src.has(r)) || term.form.slots.every((q) => L.block[q] < 0 || Math.abs(L.block[q] - bg) <= 1));
+      return S.J.every((term) => {
+        let w = 0;
+        term.scatter.slots.forEach((r, k) => { if (z.has(r)) w += z.get(r) * term.scatter.weights[k]; });
+        return w === 0 || term.form.slots.every((q) => L.block[q] < 0 || Math.abs(L.block[q] - bg) <= 1);
+      });
     };
     const singular = floating.filter((c) => !reaches(c.row, c.sources)).map((c) => c.gauss);
     floating = floating.filter((c) => reaches(c.row, c.sources));
@@ -222,8 +227,8 @@ function symbolicPart(model) {
       for (const [g, w] of onto) if (w !== 0) { list.push({ ...term, scatter: form([g], [w]) }); source.push(j); copy.push(1); dyn.push(0); }
     });
     for (let j = 0; j < list.length; j++) if (list[j].scatter.slots.some((r) => !replaced.has(r) && !asRate[r] && balance[r] !== dyn[j] && copy[j] === 0)) throw new RangeError('advance: mixed rows in a Jacobian scatter');
-    const maskM = Int32Array.from(S.M.flatMap((st, j) => (st.scatter.slots.some((r) => unfolded.has(r)) ? [j] : [])));
-    readingPart = { form: stencilForm(list, source, copy, Uint8Array.from(dyn), maskM), rows, asRate, singular };
+    const masked = S.M.flatMap((st, j) => (st.scatter.slots.some((r) => unfolded.has(r)) ? [j] : []));
+    readingPart = { form: stencilForm(list, source, copy, Uint8Array.from(dyn), masked.length ? Int32Array.from(masked) : null), rows, asRate, singular };
     return readingPart;
   }
   // each channel's motion terms (motion(), below), indexed by channel index
