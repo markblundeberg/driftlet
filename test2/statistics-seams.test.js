@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compile } from '../src2/compile.js';
+import { compile as compileDevice } from '../src2/api.js';
 import { solve } from '../src2/steady.js';
 import { advance } from '../src2/advance.js';
 import { branch } from '../src2/branch.js';
@@ -254,6 +255,69 @@ test('Debye–Hückel\'s range and fold: a state past |ln γ| ≤ 1 or κa ≤ 1
   assert.ok(!sv.ok && fold1.test(sv.reason), `solve: ${sv.reason}`);
   assert.ok(fold1.test(bv.events.at(-1).why), `branch: ${bv.events.at(-1).why}`);
   assert.ok(!av.ok && fold1.test(av.reason), `advance: ${av.reason}`);
+});
+
+// The one-loop (Debye–Hückel) self-energy of a point ion at x0 in a planar electrolyte whose screening
+// varies along x, in units of z²ℓ_B and lengths of 1/κ_b: (−∇² + κ²(x))G = 4πℓ_Bδ(r − r0), transformed
+// across the plane, w = ∫_0^∞ k dk [g_k(x0, x0) − 1/(2k)], g_k = 1/(p_L − p_R) the 1D Green's function
+// of −g″ + (k² + κ²)g = δ from the log-derivatives p = u′/u of its solutions decaying either way (each
+// Riccati equation integrated by RK4 in its stable direction), the tail past K the local law's. The
+// profile mirrored about x = 0 (no wall: the inhomogeneity alone). Uniform: −κ/2, the local law
+function selfEnergy(kappa2, x0, { X = 40, h = 4e-3, K = 60 } = {}) {
+  const riccati = (k, from, to, p) => {
+    const n = Math.max(1, Math.ceil(Math.abs(to - from) / h)), dx = (to - from) / n, f = (x, q) => k * k + kappa2(Math.abs(x)) - q * q;
+    for (let s = 0, x = from; s < n; s++, x += dx) {
+      const k1 = f(x, p), k2 = f(x + dx / 2, p + (dx / 2) * k1), k3 = f(x + dx / 2, p + (dx / 2) * k2), k4 = f(x + dx, p + dx * k3);
+      p += (dx / 6) * (k1 + 2 * k2 + 2 * k3 + k4);
+    }
+    return p;
+  };
+  const far = Math.sqrt(kappa2(X)), gk = (k) => 1 / (riccati(k, -X, x0, Math.hypot(k, far)) - riccati(k, X, x0, -Math.hypot(k, far)));
+  const gx = [-0.9061798459386640, -0.5384693101056831, 0, 0.5384693101056831, 0.9061798459386640], gw = [0.2369268850561891, 0.4786286704993665, 0.5688888888888889, 0.4786286704993665, 0.2369268850561891];
+  const T = Math.log1p(K), P = 60, k0 = Math.sqrt(kappa2(Math.abs(x0)));
+  let w = -0.5 * (Math.hypot(K, k0) - K);
+  for (let j = 0; j < P; j++) for (let q = 0; q < 5; q++) { const t = ((j + 0.5 + gx[q] / 2) * T) / P, k = Math.expm1(t); w += (T / P / 2) * gw[q] * Math.exp(t) * (k * gk(k) - 0.5); }
+  return { nonlocal: w, local: -k0 / 2 };
+}
+
+test('Debye–Hückel in a resolved double layer: no bound on its unipolarity (Neon §5.2); against the one-loop self-energy in the layer\'s own profile the local law is within 11% at the wall, and the existing bounds catch the crowded wall', () => {
+  // (the review's cell: 100 mM NaCl (its activity; 133.7 mM under DH), ε 78.3, a = 4 Å, a capacitive wall
+  // at 0.25 V. The wall is 93% Cl⁻ (Na⁺ 28.6, Cl⁻ 793 mM), κa 0.84, ln γ −0.41: no warning, rightly: DH
+  // is the weak-coupling limit of a unipolar fluid too (the one-component plasma's, conditions.js), and
+  // what the layer adds, the composition changing across the ion's cloud, moves a point ion's energy by
+  // 10.5% (0.04 in ln γ) at the wall and 0.4% one node in (0.265 nm), against the one-loop self-energy on
+  // the device's own ionic-strength profile (selfEnergy above, mirrored: the wall's own one-sided
+  // screening, 2/3 of the bulk's at contact for any wall, and its images are outside every statistics
+  // model here). MSA gives +5.9% at the wall's ionic strength (the coupling). At 0.4 V the wall's κa is
+  // 1.23 and the range warning names it)
+  assert.ok(Math.abs(selfEnergy(() => 1, 0.3).nonlocal + 0.5) < 1e-9 && Math.abs(selfEnergy(() => 4, 0).nonlocal + 1) < 1e-9, 'the reference, uniform: −κ/2');
+  const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / F, eps = 78.3 * EPS0, a = 4e-10, cb = 100, kb = Math.sqrt((2 * F * F * cb) / (eps * RT)), lB = (F * F) / (4 * Math.PI * AVOGADRO * eps * RT);
+  const dev = compileDevice({
+    T, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],
+    materials: { water: { epsr: 78.3, species: { 'Na+': { D: 1.33e-9, mu0: 0 }, 'Cl-': { D: 2.03e-9, mu0: 0 } }, statistics: [{ type: 'debye-huckel', species: ['Na+', 'Cl-'], a }] } },
+    regions: [{ name: 'water', material: 'water', length: 50e-9 }],
+    contacts: { left: { V: 0, capacitance: { C: 0.2, zeroCharge: 0 } }, right: { V: 0, terminal: 'Na+', phi: 'bulk', species: { 'Na+': { type: 'equilibrium', offset: VT * Math.log(cb / 1000) }, 'Cl-': { type: 'equilibrium', offset: -VT * Math.log(cb / 1000) } } } },
+    grid: { hmin: 0.05e-9, hmax: 1e-9 },
+  });
+  const r = dev.solve({ V: { left: 0.25 } });
+  assert.ok(r.ok, r.reason);
+  const x = r.x, I = x.map((_, g) => (r.c['Na+'][g] + r.c['Cl-'][g]) / 2), kl = kb * Math.sqrt(I[0] / cb);
+  const uni = Math.abs(r.c['Na+'][0] - r.c['Cl-'][0]) / (r.c['Na+'][0] + r.c['Cl-'][0]), lng = (lB * kl) / (2 * (1 + kl * a));
+  assert.ok(uni > 0.92 && kl * a > 0.8 && kl * a < 1 && lng > 0.4 && lng < 0.42 && !r.warnings.some((w) => w.code.startsWith('statistics.')), `the wall: unipolarity ${uni}, κa ${kl * a}, |ln γ| ${lng}, ${JSON.stringify(r.warnings)}`);
+  // κ²/κ_b² along the device (x in 1/κ_b from the wall), linear between nodes, the bulk's past the end
+  const k2 = (xx) => {
+    const X = xx / kb;
+    if (X >= x.at(-1)) return I.at(-1) / cb;
+    let lo = 0, hi = x.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (x[m] > X) hi = m; else lo = m; }
+    const t = (X - x[lo]) / (x[hi] - x[lo]);
+    return ((1 - t) * I[lo] + t * I[hi]) / cb;
+  };
+  const at = (g) => { const s = selfEnergy(k2, x[g] * kb); return s.nonlocal / s.local - 1; };
+  const g1 = x.findIndex((v) => v > 0.25e-9), wall = at(0), inner = at(g1);
+  assert.ok(Math.abs(wall) < 0.11 && Math.abs(wall) > 0.09 && Math.abs(inner) < 0.01, `the local law against the one-loop self-energy: ${wall} at the wall, ${inner} at ${x[g1]} m`);
+  const r4 = dev.solve({ V: { left: 0.4 } }), w4 = r4.warnings.find((w) => w.code === 'statistics.debye-huckel');
+  assert.ok(r4.ok && w4 && w4.kappaA > 1.2 && w4.node === 0, `0.4 V: ${JSON.stringify(r4.warnings)}`);
 });
 
 test('ideal electrons or holes past a quarter of their band\'s density of states come back with a warning (Boltzmann\'s c at a level 8.5% above Fermi–Dirac\'s there), the worst node of each region; below it, or under Fermi–Dirac, none', () => {

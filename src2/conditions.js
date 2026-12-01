@@ -34,6 +34,22 @@
 // put the extended law's accuracy near 0.1 M and the limiting law's near 1e-3 M, from memory; a 1:1
 // salt at a = 4 Å in water reaches κa = 1 at 0.58 M, and the limiting law |ln γ| = 1 at 0.72 M.)
 // cautions reports each model's worst node past either, never refuses.
+// Not a bound on a resolved layer's non-neutrality (the Neon review's §5.2 asked for one on its
+// unipolarity). DH is the weak-coupling limit of a unipolar fluid too: the one-component plasma's
+// excess free energy tends to −Γ^{3/2}/√3 per ion, DH's −κ³/12π with κ from the mobile ions alone
+// (from memory; the algebra by hand), so the local law's sign and size hold in a counter-ion cloud,
+// and a uniform unipolar phase (a Donnan membrane's) is its own case. What a layer adds is that the
+// composition changes across the ion's cloud. Against the one-loop self-energy of a point ion in the
+// layer's own profile (−∇²G + κ²(x)G = 4πℓ_Bδ, by a transverse Fourier transform and 1D Green's
+// functions: test2/statistics-seams.test.js), the local −z²ℓ_Bκ(x)/2 stays within 11% through
+// Gouy–Chapman layers up to an 8 V_T drop, the local Debye length shrinking as the ions crowd
+// (λ_local·|∇ln I| ≤ √2 in Gouy–Chapman). The review's own case, 100 mM NaCl at 0.25 V (wall Na⁺
+// 28.6, Cl⁻ 793 mM, unipolarity 0.93, κa 0.84, ln γ −0.41, no warning): 10.5% at the wall, 0.04 in
+// ln γ, beside MSA's +5.9% at that ionic strength (the coupling, which (i) and (ii) bound). What is
+// larger is the wall itself, which no statistics here carries: screened from one side only, a point
+// ion's DH energy at contact is 2/3 of the bulk's whether or not the wall is charged, and an image
+// charge (a metal's or a dielectric's) is larger still. A unipolarity bound would point at the wrong
+// variable.
 // And a third: the isotherm is planar. On a curved face (a cross-section A(x), definition.js
 // geometry) the layer's own capacitance at small drops is ε(κ + A'/2A) (Debye–Hückel about a sphere,
 // ε(κ + 1/r); a cylinder's ε(κ + 1/2r), from memory), the planar ε·κ missing its first-order term,
