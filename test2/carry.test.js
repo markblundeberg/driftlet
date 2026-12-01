@@ -52,7 +52,9 @@ function byKey(ma, a, mb, b) {
   return { d, n };
 }
 
-const sealedPore = () => ({ ...pore({ V: 0.05 }), contacts: { left: {}, right: {} } });
+// (its port at V = 0: the only terminal anything passes, so its V is a gauge, refused off 0; at 0.05 V
+// the steady state was this one with φ 0.05 V higher, every concentration equal to 4e-16)
+const sealedPore = () => ({ ...pore({ V: 0 }), contacts: { left: {}, right: {} } });
 // [name, definition, controls, the new grid]: open (a diode), sealed at ε > 0 (a salt between Stern
 // plates), sealed and strictly neutral (a pore blocked at both ends, its port's double layer
 // holding its charge), open and strictly neutral with a port, and a gated membrane (HH)
