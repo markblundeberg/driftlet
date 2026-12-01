@@ -260,6 +260,7 @@ export function fillControls(model, controls, own) {
 // node families: [prefix, regex groups → { node, name }]
 const NODE_KEYS = [
   [/^phi@(\d+)$/, (sp, g) => ({ node: +g, name: 'phi' })],
+  [/^lam@(\d+)$/, (sp, g) => ({ node: +g, name: 'lam' })],
   [/^eta@(\d+):(\d+)$/, (sp, g, i) => ({ node: +g, name: `eta:${speciesName(sp, +i)}` })],
   [/^(pgate|psurf|pcov)@([^:]+):(\d+):(\d+)$/, (sp, fam, p, q, g) => ({ node: +g, name: `${fam}:${p}:${portPart(sp, p, fam === 'pgate' ? 'gates' : 'surface', +q)}` })],
   [/^plink@([^:]+):(\d+):(\d+)$/, (sp, p, i, g) => ({ node: +g, name: `plink:${p}:${speciesName(sp, +i)}` })],
@@ -280,6 +281,7 @@ function meaningOf(model, key) {
     return { name: 'vel', region: sp.regions[r].name, w: (0.5 * (grid.x[g] + grid.x[g + 1]) - x0) / len };
   }
   if ((v = /^compress@(\d+)$/.exec(key))) return { name: `compress:${sp.regions[+v[1]].name}` };
+  if ((v = /^pres@(\d+)$/.exec(key))) return { name: `pres:${sp.regions[+v[1]].name}` };
   for (const [re, read] of NODE_KEYS) {
     const m = re.exec(key);
     if (!m) continue;

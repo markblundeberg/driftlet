@@ -107,7 +107,7 @@ test('a liquid\'s volume closure, Σ v̄_i c_i = 1: a concentrated electrolyte\'
   const closure = { volumes: { 'Li+': 2e-5, 'X-': 3e-5, S: vS } };
   const errs = [20, 80].map((cells) => {
     const { m, s, sol } = solved(electrolyte({ c0, L, closure, right: { I: i, ...li(c0) }, grid: { hmin: L / cells, hmax: L / cells } }));
-    const e = sol.electrolytes[0], cS = sol.mu.S.map((mu) => 1000 * Math.exp(mu / RT));
+    const e = sol.electrolytes[0], cS = sol.c.S; // (its level a full potential now: its c the store's)
     e.x.forEach((_, g) => assert.ok(Math.abs(2e-5 * e.c[g] + 3e-5 * e.c[g] + vS * cS[g] - 1) < 1e-13, `the volume at node ${g}`));
     assert.ok(Math.abs(cS[0] - cS.at(-1)) > 100, 'the solvent follows the salt');
     void m; void s;
@@ -281,6 +281,20 @@ test('under a volume closure the readouts\' thermodynamic factor carries the clo
   }
 });
 
+test('the readouts\' solvent is the neutral species filling the most of the volume, not the one of largest v̄: a salt in water with sucrose, the factor water\'s', () => {
+  // (Li⁺X⁻ 500 mol/m³ and sucrose 100 in water, v̄ 1e-5, 2e-5, 2.1e-4 and 1.8e-5 m³/mol: water fills 96%
+  // of the volume, sucrose 2.1%. The factor with water taking up the salt's volume, 1 − φ_e + φ_e·v̄_e/(2v̄_S)
+  // = 0.99750; definition.js's matrix, the neutral species of largest v̄, made sucrose the solvent and
+  // read 0.98607 (the review of 46211a1, its dev2.mjs))
+  const li500 = { 'Li+': { type: 'equilibrium', offset: VT * Math.log(0.5) } };
+  const { sol } = solved({ T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }, { name: 'A', z: 0, cRef: 1000 }],
+    materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 }, A: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { 'Li+': 1e-5, 'X-': 2e-5, S: 1.8e-5, A: 2.1e-4 } }, D: { 'Li+|S': Dp, 'X-|S': Dm, 'Li+|X-': Dpm, 'A|S': 5e-10, 'Li+|A': 2e-10, 'X-|A': 2e-10 } } } },
+    regions: [{ name: 'el', material: 'el', length: 1e-4, c0: { 'Li+': 500, 'X-': 500, A: 100 } }],
+    contacts: { left: { V: 0, terminal: 'Li+', species: li500, phi: 'bulk' }, right: { V: 0, terminal: 'Li+', species: li500, phi: 'bulk' } }, grid: { hmin: 1e-5, hmax: 1e-5 } });
+  const e = sol.electrolytes[0], ve = 3e-5, want = 1 - ve * 500 + (ve * 500 * ve) / (2 * 1.8e-5);
+  e.x.forEach((_, g) => assert.ok(Math.abs(e.thermodynamicFactor[g] - want) < 1e-12, `node ${g}: factor ${e.thermodynamicFactor[g]} vs water's ${want}`));
+});
+
 // the steady polarization's closed form: with X⁻ blocked (N₋ = 0) and S still (N_S = 0), summing the two
 // ions' Maxwell–Stefan equations, dc/dx = −N₊·x_S/(2Đ₊S), x_S = c_S/(c_S + 2c): c + c²/c_S = K − β·x,
 // β = N₊/(2Đ₊S) = (1 − t⁰₊)·N₊/D in Newman's terms, K from the anions' conservation, ∫c dx = c₀L; the
@@ -392,7 +406,7 @@ test('Maxwell–Stefan through the probes (Onsager symmetry and semidefiniteness
   for (const [d, lambda] of [[electrolyte({ closure: { volumes: { 'Li+': 2e-5, 'X-': 3e-5, S: 1e-4 } }, right: { V: 0.01, ...li(1000) } }), [0.3, -0.3, 0.2]],
     [gas(['A', 'B'], { 'A|B': 1e-5 }, { c0: { A: 20 }, ends: { A: [24, 0.4] } }), [0.3, -0.2]]]) {
     const mc = compile(d);
-    assert.equal(mc.layout.closures.length, mc.spec.grid.nNodes, 'a closure per node');
+    assert.equal(mc.layout.closures.filter((cl) => cl.free >= 0).length, mc.spec.grid.nNodes, 'a closure per node (and a liquid\'s pressure relations beside them)');
     none(P.derivatives(mc), 'derivatives, closed');
     none(P.electricalGauge(mc), 'electrical gauge, closed');
     none(P.chemicalGauge(d, lambda), 'chemical gauge, closed');

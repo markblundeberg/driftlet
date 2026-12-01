@@ -127,6 +127,8 @@ export const KEY_PATTERNS = [
   [re(`\\bfixed@${N}\\b`), (c, g) => `the fixed charge at ${c.at(g)}`],
   [re(`\\bvel@${N}\\b`), (c, g) => `the volume-averaged velocity ${c.span(g)}`],
   [re(`\\bcompress@${N}\\b`), (c, r) => `the compression of ${c.region(Number(r))} (Σ v̄c = 1 + ε)`],
+  [re(`\\blam@${N}\\b`), (c, g) => `the closure's pressure at ${c.at(g)}`],
+  [re(`\\bpres@${N}\\b`), (c, r) => `the pressure of ${c.region(Number(r))}`],
   [re(`\\badv@${N}:${N}\\b`), (c, g, i) => `what the volume flow carries of ${c.sp(i)} ${c.span(g)}`],
   [re(`\\bsg@${N}:${N}\\b`), (c, g, i) => `the flux of ${c.sp(i)} ${c.span(g)}`],
   [re(`\\bms@${N}:${N}\\b`), (c, g, i) => `the Maxwell–Stefan flux of ${c.sp(i)} ${c.span(g)}`],
@@ -143,7 +145,7 @@ export const KEY_PATTERNS = [
 
 // any internal key: a family prefix and '@' or ':' before an index or a name (prose such as
 // "light: { … }" or "regions[0]" is not one)
-export const RAW = /\b(?:face|faceN|faceD|faceC|diffuse|innerC|inner|adsorb|ads|plane|gate|link|surface|bv\d+|pbv\d+|pcap|pgate|psurf|pcov|fsurf|fcov|plink|clink|out|port|plate|source|series|V|light|rx\d+|stat|fixed|sg|ms|adv|vel|compress|mix|hop|ohm|disp|amount|eta|phi)@[\w+-]|\b(?:region|segments|face|contact|port|reaction):[\w]/;
+export const RAW = /\b(?:face|faceN|faceD|faceC|diffuse|innerC|inner|adsorb|ads|plane|gate|link|surface|bv\d+|pbv\d+|pcap|pgate|psurf|pcov|fsurf|fcov|plink|clink|out|port|plate|source|series|V|light|rx\d+|stat|fixed|sg|ms|adv|vel|compress|lam|pres|mix|hop|ohm|disp|amount|eta|phi)@[\w+-]|\b(?:region|segments|face|contact|port|reaction):[\w]/;
 
 // a node in words: x = 0.25 µm (node 5, region 'cell')
 export function nodeWords(spec, g) { return context(spec).at(g); }

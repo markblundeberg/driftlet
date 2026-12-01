@@ -35,7 +35,20 @@
 // (∂μ_A/∂n_B = −RTv̄_B/V ≠ ∂μ_B/∂n_A). A salt's thermodynamic factor is 1 − φ_e + φ_e·v̄_e/(ν·v̄_S) in
 // the volume frame, 1 in the matrix's: a sealed salt relaxes at 0.9625 of Newman's φ_S·D at a salt
 // volume fraction of 0.05 (v̄_e/v̄_S = 0.5), 0.85 at 0.3 (1.0), measured. An ideal gas at uniform c_T
-// keeps Gibbs–Duhem exactly (also per segment, with logarithmic means).
+// keeps Gibbs–Duhem exactly (also per segment, with logarithmic means). "Ideal" for a liquid under a
+// volume closure is so Flory–Huggins's (ideal per unit volume): against the dilute law its factor is
+// 1 + (r/ν − 1)·φ_e to first order, r = v̄_e/v̄_S, under 1% per mol/L for a small salt in water (NaCl's
+// v̄_e ≈ 17 cm³/mol, from memory), 3.2 for sucrose at 1 mol/L (r = 11.7); a solute of v̄ 0 has the dilute
+// law's factor 1.
+// The levels (features.js lambdaTerm) are the full potentials, η_i = ln(c_i/c_ref) + z_iφ̂ + μ°_i/RT +
+// v̄_i·λ̂, λ̂ = p̂ − c_T at each node (its unknown λ̃ = v̄_max·λ̂, its row uniform mechanical pressure): what
+// a contact, a port or a face holds or links is the full potential, so Σ c_i∇η_i = 0 at a uniform
+// pressure (Gibbs–Duhem, the frame bookkeeping again, its projection taking out the discretisation's
+// residual alone), and a steady current's resistance is friction's alone (Li | salt | Li's R0 = the
+// dissipation over I², 9.648e-5 Ω·m² at 1 M; with the levels short of v̄_iλ̂, 46211a1, 9.762e-5, the gap
+// booked to the closure's pressure). Not where one species alone takes room (features.js
+// carriesPressure): there the others' levels are their full potentials already (v̄ 0) and that one's
+// stays its store's.
 //
 // The carried part (volumeFlux, a driven channel per species: work by the closure's pressure). On a
 // segment carrying the volume-averaged velocity v,
@@ -45,10 +58,11 @@
 // = vol (features.js) then makes v step across a box by the volume that box's sources make, and
 // nothing else: uniform in a region where nothing makes or takes volume, and every species, the
 // solvent too, has a real, conserved flux. Its work, summed over a segment's species, is −u_ref·Σ c̃_i
-// Δη_i: in the volume frame v·Δλ (Δλ = −Σc̃Δη/Σv̄c̃), the closure's pressure on the volume moving
-// through, the share of each species' potential its level doesn't show. Zero where v = 0, whatever
-// the composition, and for an ideal gas at uniform c_T (c̃_i Δη_i = Δc_i exactly with logarithmic
-// means). (In the matrix's frame it was the matrix's level off its Gibbs–Duhem one, nonzero at v = 0.)
+// Δη_i: with the levels the full potentials, the discrete Gibbs–Duhem residual times the volume flow,
+// the discretisation's (5e-8 of a polarized cell's dissipation; 1e-12 of R0's book); zero where v = 0
+// and for an ideal gas at uniform c_T (c̃_i Δη_i = Δc_i exactly with logarithmic means). (With the levels
+// short of v̄_iλ̂ it was v·Δλ, 1.2% of the polarized cell's dissipation; in the matrix's frame the
+// matrix's level off its Gibbs–Duhem one, nonzero at v = 0.)
 //
 // On a segment (h long): ∇η → Δη/h, and each c_i is that species' own Scharfetter–Gummel mean,
 //   c̃_i = −N_SG,i·h/(D·Δη_i) = c_L·B(d_i)·φ(e_i) = c_R·B(−d_i)·φ(−e_i),  φ(e) = expm1(e)/e,
