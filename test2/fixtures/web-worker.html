@@ -3,11 +3,14 @@
 <title>driftlet 2.0 in a Web Worker</title>
 <link rel="icon" href="data:,">
 <!-- tools/smoke.js: 2.0 loaded over HTTP into a module Worker, a definition posted there, and the
-     result posted back, the same to the last bit as the page's own solve. Sets window.__workerCheck
-     to a promise of { ok, problem, ms }. -->
+     result posted back, the same to the last bit as the page's own solve; then driftlet/worker's
+     compileInWorker (its own module Worker, src2/worker-thread.js) and the kit's live({ worker: true })
+     on the same steps, each the same to the last bit. Sets window.__workerCheck to a promise of
+     { ok, problem, ms }. -->
 <script type="module">
 import { compile } from '../../src2/index.js';
-import { semiconductor, ohmic, units } from '../../src2/kit.js';
+import { semiconductor, ohmic, units, live, traces } from '../../src2/kit.js';
+import { compileInWorker } from '../../src2/worker.js';
 
 const def = {
   T: 300,
@@ -38,15 +41,55 @@ const t0 = performance.now();
 const device = compile(def);
 let here = device.solve();
 for (const V of steps) here = device.solve({ from: here, V: { right: V } });
-window.__workerCheck = new Promise((done) => {
+const posted = new Promise((done) => {
   const worker = new Worker(new URL('./web-worker.js', import.meta.url), { type: 'module' });
   worker.onerror = (e) => done({ ok: false, problem: `the worker failed: ${e.message ?? 'to load'}` });
   worker.onmessage = ({ data }) => {
     worker.terminate();
     if (data.error) return done({ ok: false, problem: `the worker threw ${data.error}` });
     const d = here.ok ? difference(data.result, structuredClone(here)) : `the page's own solve failed: ${here.reason}`;
-    done({ ok: d === null, problem: d, ms: Math.round(performance.now() - t0), current: here.terminals.right.current });
+    done({ ok: d === null, problem: d });
   };
   worker.postMessage({ def, steps });
 });
+// driftlet/worker: the same steps through compileInWorker, and through live({ worker: true })
+async function viaWorkerDevice() {
+  const there = await compileInWorker(def);
+  try {
+    let r = await there.solve();
+    for (const V of steps) r = await there.solve({ from: r, V: { right: V } });
+    const d = difference(structuredClone(r), structuredClone(here));
+    if (d) return { ok: false, problem: `compileInWorker: ${d}` };
+    // (its result takes the kit's helpers here, and is from for the page's own device)
+    if (difference(traces(r), traces(here))) return { ok: false, problem: "compileInWorker: traces of its result differ from the page's" };
+    const back = device.solve({ from: r });
+    if (!back.ok || back.diagnostics.iterations > 1) return { ok: false, problem: `compileInWorker: its state isn't the page's (${back.reason ?? `${back.diagnostics.iterations} iterations from it`})` };
+    return { ok: true };
+  } finally {
+    there.close();
+  }
+}
+async function viaLive() {
+  const dev = live(def, { worker: true });
+  try {
+    if (!(await dev.ready).result) return { ok: false, problem: 'live({ worker: true }): the first solve failed' };
+    let answer;
+    for (const V of steps) answer = await dev.set({ V: { right: V } });
+    if (answer.info.failed || answer.info.start !== 'from') return { ok: false, problem: `live({ worker: true }): ${JSON.stringify(answer.info)}` };
+    // (warm from 0.2 V where the page's came from 0.2 V too: the same state to its tolerance, not the bit)
+    const a = answer.result.terminals.right.current, b = here.terminals.right.current;
+    if (!(Math.abs(a / b - 1) < 1e-9)) return { ok: false, problem: `live({ worker: true }): I = ${a} against the page's ${b}` };
+    return { ok: true };
+  } finally {
+    dev.close();
+  }
+}
+window.__workerCheck = (async () => {
+  const fail = (e) => ({ ok: false, problem: `threw ${e?.name}: ${e?.message ?? e}` });
+  for (const check of [() => posted, viaWorkerDevice, viaLive]) {
+    const v = await check().catch(fail);
+    if (!v.ok) return v;
+  }
+  return { ok: true, problem: null, ms: Math.round(performance.now() - t0), current: here.terminals.right.current };
+})();
 </script>

@@ -316,6 +316,7 @@ function controlsOf(verb, opts, terminals, { waves = false, dead = [], lone = nu
 // --- results
 const results = new WeakSet();
 const isResult = (r) => results.has(r);
+export { isResult as isResultValue };
 // Each result's device, its compiled model and the call that made it ({ verb, from: the state it
 // started from or null, controls: the call's V, I, R }), for the kit's check(r), which solves that
 // device again (the result knows its device: the API draft §4). Internal: not exported from index.js.
@@ -420,6 +421,46 @@ function attachReadouts(r, model, state) {
   return r;
 }
 
+// A failed result given as from: what it lacks, and where a branch's traced points are
+export function failedFrom(verb, f) {
+  return new ResultError(`${verb}: from is a failed ${f.kind}, which has no state: ${f.reason}${f.kind === 'branch' && f.points?.length ? ` (the ${f.points.length} points it traced before it stopped are steady states: from: r.points.at(-1).state)` : ''}`);
+}
+
+// --- results across a Worker (src2/worker.js, worker-thread.js). A result posted from a Worker is a
+// structured clone: its readouts (enumerable getters) arrive as their values, and every non-enumerable
+// getter (a failed result's readouts and state, 1.x's renames, a face's V where it has none, an
+// advance's trace where it recorded nothing) is dropped. armorOf lists those, each with the error it
+// throws, by path; adoptResult arms them again on the copy and makes it a result of the device that
+// made it (owner, as ownerOf reads it), so from: r, check(r), traces(r) and every helper take it.
+const ERRORS = { CallError, ResultError, DefinitionError };
+const isPlainObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !ArrayBuffer.isView(v) && Object.getPrototypeOf(v) === Object.prototype;
+export function armorOf(r) {
+  const out = [];
+  const walk = (o, path, depth) => {
+    for (const key of Object.getOwnPropertyNames(o)) {
+      const d = Object.getOwnPropertyDescriptor(o, key);
+      if (d.enumerable) {
+        if (depth < 4 && isPlainObj(d.get ? o[key] : d.value)) walk(o[key], [...path, key], depth + 1);
+      } else if (d.get) {
+        try { d.get.call(o); } catch (error) { out.push({ path, key, name: error?.name ?? 'Error', message: error?.message ?? String(error) }); }
+      }
+    }
+  };
+  walk(r, [], 0);
+  return out;
+}
+export function adoptResult(copy, armor, owner) {
+  for (const { path, key, name, message } of armor) {
+    const at = path.reduce((o, k) => o?.[k], copy);
+    if (at === null || typeof at !== 'object' || Object.hasOwn(at, key)) continue;
+    const E = ERRORS[name];
+    Object.defineProperty(at, key, { get() { if (E) throw new E(message); const e = new Error(message); e.name = name; throw e; }, enumerable: false, configurable: true });
+  }
+  results.add(copy);
+  owners.set(copy, owner);
+  return copy;
+}
+
 // --- the device
 /**
  * A compiled device: immutable, holding no state. Each verb takes one options object and returns one
@@ -465,13 +506,15 @@ export class CompiledDevice {
     need(f !== undefined && f !== null, `${verb}: from is ${f}: pass a state (r.state) or a result (r), or leave from out for a cold start (the definition's own)`);
     let state = f;
     if (isResult(f)) {
-      if (!f.ok) throw new ResultError(`${verb}: from is a failed ${f.kind}, which has no state: ${f.reason}${f.kind === 'branch' && f.points?.length ? ` (the ${f.points.length} points it traced before it stopped are steady states: from: r.points.at(-1).state)` : ''}`);
+      if (!f.ok) throw failedFrom(verb, f);
       state = f.state;
       need(state, `${verb}: from is a ${f.kind} result with no state (${f.kind === 'impedance' || f.kind === 'stability' ? 'it reads the state it was given: pass that' : f.kind === 'branch' ? "it traced none: a point's is r.points[k].state" : 'pass r.state'})`);
     }
     // (a branch's point: its state, the facade review's F6)
     const point = isObj(state) && !(state.u instanceof Float64Array) && isObj(state.state) && state.state.u instanceof Float64Array;
-    need(isObj(state) && state.u instanceof Float64Array && state.modelKey !== undefined, `${verb}: from must be a state (r.state) or a result (r), got ${point ? "a branch's point: pass its state, from: point.state (or the branch result, from: br, for its end)" : Array.isArray(state) ? 'an array' : typeof state}`);
+    // (a copy of a result, spread or posted from a Worker, holds its state too: it was called a branch's point)
+    const copied = point && typeof state.kind === 'string';
+    need(isObj(state) && state.u instanceof Float64Array && state.modelKey !== undefined, `${verb}: from must be a state (r.state) or a result (r), got ${copied ? `a copy of a ${state.kind} result (spread, cloned or posted), which is no longer a result: pass its state, from: r.state` : point ? "a branch's point: pass its state, from: point.state (or the branch result, from: br, for its end)" : Array.isArray(state) ? 'an array' : typeof state}`);
     need(stateModel(this.#model, state), `${verb}: from is a state of another device: carry it first, dev.carry(state) (a regrid or an edit maps a state by its own rule, never by its index)`);
     return state;
   }

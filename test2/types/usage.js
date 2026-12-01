@@ -496,6 +496,17 @@ export function usage({ driftlet, kit, plot }) {
   need(swarm.events.length > 0, 'a step of a biased diode moves dots in and out');
   swarmed(swarm.update(on, { resample: true }), 'particles.update()');
 
+  // --- live (its answers are promises, which test2/live.test.js holds; here its shape, and the info's type)
+  /** @param {import('driftlet/kit').LiveInfo} info */
+  const told = (info) => { num(info.ms, 'LiveInfo.ms'); bool(info.failed, 'LiveInfo.failed'); };
+  const lv = kit.live(diodeDef, { budgetMs: 12, promise: false, onresult: (r, info) => { told(info); need(r.ok, 'onresult gets a result'); } });
+  keys(lv, { set: 1, edit: 1, define: 1, advance: 1, ready: 1, result: 1, device: 1, close: 1 }, 'live');
+  need(lv.ready instanceof Promise && lv.result === null, 'live: ready a promise, no result yet');
+  /** @type {Promise<import('driftlet/kit').LiveAnswer>[]} */
+  const owed = [lv.set({ V: { right: 0.1 } }), lv.edit({ 'regions/n/donors': 1 }), lv.define(diodeDef), lv.advance({ by: 1e-9, budgetMs: 4 })];
+  need(owed.every((p) => p instanceof Promise), 'live: each change a promise');
+  lv.close();
+
   // --- plot
   str(plot.bandDiagram(on, { energy: true, width: 400 }), 'bandDiagram');
   str(plot.levelChart(kit.traces(rest), { height: 300 }), 'levelChart');
