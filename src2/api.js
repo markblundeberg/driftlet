@@ -58,10 +58,12 @@
 // readout it lacks, and its state, throws a ResultError naming the reason when read (D4); those
 // getters are not enumerable, so a failed result logs, spreads and posts. A partial result keeps
 // what it has (advance its trace to where it stopped, stability its verdict 'undecided' and verified
-// modes, branch its points). 1.x's readouts (r.current, r.converged, r.terminalVoltage, r.contacts)
-// throw their rename. Every message is in the definition's names (names.js) and the public API's
-// spelling (api-definition.js respell).
-// Device (1.x's entry point) is a stub that throws its rename (D1).
+// modes, branch its points). 1.x's readouts (r.current, r.converged, r.terminalVoltage, r.contacts,
+// and every other field of a 1.x solution 2.0 names otherwise or lacks: RETIRED_READS) throw their
+// rename, and an advance that recorded nothing throws its trace's. Every message is in the
+// definition's names (names.js) and the public API's spelling (api-definition.js respell).
+// Device (1.x's entry point) is a stub that throws its rename (D1); so are DeviceError and
+// SolverError, made or asked of an error (instanceof).
 import { compile as compile2 } from './compile.js';
 import { solve as solve2, newton as newton2, SOLVE_KEYS } from './steady.js';
 import { advance as advance2, ADVANCE_KEYS } from './advance.js';
@@ -100,6 +102,9 @@ export const OPTION_RENAMES = {
   solve: {
     tol: { to: 'numerics.rtol', say: "solve has no tol in 2.0: its row tolerance is solver internals, numerics: { rtol } (relative to each row's scale, 1e-11 by default)" },
     continuation: { to: 'branch', say: 'solve ramps and continues by itself in 2.0; a path you want to see is dev.branch({ from, terminal, to })' },
+    // (1.x's continuation steps: its nearest spelling, numerics.maxStep, is a Newton step's cap in
+    // thermal units, another knob)
+    maxSteps: { to: 'numerics.maxIterations', say: "solve has no maxSteps in 2.0: it ramps and continues by itself until it converges or says why; its Newton iterations are numerics: { maxIterations } (200 by default)" },
     state: STATE,
   },
   advance: {
@@ -271,11 +276,30 @@ const RETIRED_READS = {
   converged: 'r.converged became r.ok (and r.reason when it is false)',
   contacts: 'contacts became terminals, into the device: r.terminals.left and r.terminals.right (at the right contact the sign flips from 1.x\'s toward +x)',
   solution: 'solution() is the result itself in 2.0 (r.phi, r.terminals)',
+  // (1.x's solution fields 2.0 has under another name or not at all: each read undefined, silently,
+  // until it threw its form, docs/migration.md's readouts table. flux, D and muStd are features still
+  // to come: a readout that lands replaces its getter here, which is configurable for that)
+  steady: "r.steady became r.state.status === 'steady' in 2.0 (r.kind names the verb that made the result)",
+  iterations: 'r.iterations became r.diagnostics.iterations in 2.0',
+  steps: "r.steps became r.diagnostics in 2.0 (advance's accepted and rejected steps: r.diagnostics.accepted, .rejected)",
+  rejected: 'r.rejected became r.diagnostics.rejected in 2.0',
+  substeps: "step() became advance({ from, by: dt, step: dt, method: 'be' }) in 2.0; its pieces are r.diagnostics.accepted",
+  history: "r.history (the solver's bookkeeping) became r.diagnostics.history in 2.0; a transient's own history travels in r.state",
+  T: "r.T became dev.definition.T in 2.0 (the device's temperature, which the definition must give)",
+  geometry: 'r.geometry became dev.definition.geometry in 2.0 (planar where it is left out)',
+  species: "r.species became dev.definition.species in 2.0 ({ name, z }, the library's merged; r.c is keyed by name)",
+  regions: "r.regions became dev.definition.regions in 2.0 (each by name; r.region is each node's region index, as in 1.x)",
+  plates: "r.plates became r.terminals[name].charge in 2.0 (the charge a terminal's plate stores, C/m²)",
+  charge: "r.charge (1.x: the device's net charge) became r.amounts in 2.0 (each closed stretch's total), the device being neutral as a whole with its plates' charge in r.terminals[name].charge",
+  conservation: "r.conservation became r.amounts in 2.0 (each closed stretch's total; 1.x's drift ledger is not kept: compare r.amounts between two results)",
+  flux: "r.flux[name] (1.x: each species' flux along x) is not yet in 2.0 (planned for 2.0.0); a face's is r.interfaces['A|B'].flux[name], a terminal's supply r.terminals[name].supply",
+  D: "r.D[name] (1.x: each node's diffusivity) is not in 2.0.0 (2.x); the definition's is dev.definition.materials[material].species[name].D",
+  muStd: "r.muStd[name] is not in 2.0.0 (2.x); r.Vstd[name] is the same level in volts for a charged species, μ° + zFφ over zF",
 };
 const READOUTS = ['x', 'phi', 'mu', 'c', 'V', 'Vstd', 'region', 'terminals', 'interfaces', 'ports', 'bulkReactions', 'amounts', 'electrodes', 'resolution', 'layers', 'neutralBulk', 'gridLayers'];
 function failedRead(r, what) { throw new ResultError(`${r.kind} failed, so it has no ${what}: ${r.reason}`); }
 function retiredReads(r) {
-  for (const [k, msg] of Object.entries(RETIRED_READS)) Object.defineProperty(r, k, { get() { throw new ResultError(msg); }, enumerable: false });
+  for (const [k, msg] of Object.entries(RETIRED_READS)) if (!(k in r)) Object.defineProperty(r, k, { get() { throw new ResultError(msg); }, enumerable: false, configurable: true });
 }
 function envelope(kind, raw, meta, extra = {}) {
   const r = { kind, ok: !!raw.ok };
@@ -332,6 +356,8 @@ class CompiledDevice {
       throw error;
     }
     this.#def = meta.merged;
+    // (the definition's warnings src2 finds, μ° at another temperature, on every result beside the facade's)
+    if (this.#model.warnings?.length) meta.warnings = [...meta.warnings, ...this.#model.warnings.map((w) => ({ ...w, message: respell(w.message, meta), where: respell(w.where, meta) }))];
     this.#meta = meta;
     this.#ancestors = ancestors;
     Object.freeze(this);
@@ -424,6 +450,8 @@ class CompiledDevice {
     if (raw.ok) Object.defineProperty(r, 'done', { value: true, enumerable: true });
     if (raw.ok && raw.state?.impulses) Object.defineProperty(r, 'impulses', { value: raw.state.impulses, enumerable: true });
     if (r.trace) retiredTrace(r.trace);
+    // (1.x's advance traced every accepted step by itself, so a copied run.trace.t met a bare TypeError)
+    else Object.defineProperty(r, 'trace', { get() { throw new ResultError("advance records nothing unless asked in 2.0: record: { every: Δt } or { times: [t, …] } gives r.trace, each time landed on (1.x traced every accepted step; r.diagnostics.accepted counts them)"); }, enumerable: false });
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);
   }
 
@@ -534,6 +562,17 @@ export function compile(def, options) {
   need(options === undefined, "compile(def) takes the definition alone; extensions (compile(def, { extensions })) are the draft's, and src2 can't yet", DefinitionError);
   return new CompiledDevice(def);
 }
+
+// 1.x's error classes: a missing export fails at link time with no message, and a stub class would
+// make a copied catch's e instanceof DeviceError silently false, so each throws its 2.0 form both when
+// made and when asked of an error
+const retiredClass = (name, message) => {
+  const C = class { constructor() { throw new CallError(message); } static [Symbol.hasInstance]() { throw new CallError(message); } };
+  Object.defineProperty(C, 'name', { value: name });
+  return C;
+};
+export const DeviceError = retiredClass('DeviceError', 'DeviceError became DefinitionError in 2.0 (compile\'s refusal of a definition); a wrong call throws a CallError, and reading what a failed result lacks a ResultError');
+export const SolverError = retiredClass('SolverError', "SolverError is gone in 2.0: a call that runs and can't answer returns ok: false with its reason (r.reason), and a wrong call throws a CallError");
 
 // 1.x's entry point (D1): a missing export can't carry a message, so it is a stub
 export class Device {

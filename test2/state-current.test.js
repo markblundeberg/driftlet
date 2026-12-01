@@ -47,15 +47,25 @@ test('a reverse diode mid-decay, stepped 1e-17 s: the state reading stays put wh
   assert.ok(Math.abs(mid.terminals.right.current + before) <= 1e-9 * Math.abs(before), 'Kirchhoff between the readings');
 });
 
-// The Fe cell at a held current: its metal's balance row is folded into its terminal's row, so at h = 0
-// both fix one face charge and V has no column, and the step's matrix at h = 0 is singular. The other
-// terminal's current is minus the drive's, by Kirchhoff, at every instant (the total charge is zero).
-test('the Fe cell at a held current: the held-V terminal reads minus the drive, by Kirchhoff, and says why', () => {
+// The Fe cell at a held current. Its held-V terminal, a metal's contact, stores nothing (no supplies'
+// storage, no charge of its own), so its Ramo weight is zero whatever the step's matrix at h = 0 is
+// (singular there: the metal's row folded into its terminal's, and the electrolyte floating between the
+// metals), and its current is its supplies' rates; with the device's only other terminal a source,
+// Kirchhoff gives that current with no state in it, exactly, and the reading takes it, with no
+// factorization (origin/next tried one, found it singular, and said so in diagnostics.currentReading).
+// Against the charge passed under a ramp of the drive: the ledger's current through the left, the state's
+// supplies' rates step by step, integrates to the reading's (measured 9.6e-14 A/m² of 10 over 10 ns).
+test('the Fe cell at a held current: the held-V terminal\'s weight is zero, read by Kirchhoff with no factorization, and against the charge passed', () => {
   const m = compile(feSpec({ I: 0 })), s = ran(solve(m, null, { I: { right: 0 } }), 'at rest');
   const a = ran(advance(m, { ...s.state, time: 0 }, { I: { right: -10 } }, { t1: 1e-8, rtol: 1e-3 }), 'a −10 A/m² step');
   const { left, right } = a.state.terminals;
   assert.ok(Math.abs(right.current + 10) <= 1e-13 && left.current === -right.current, `${left.current}, ${right.current}`);
-  assert.equal(right.currentError, 0);
-  assert.match(a.diagnostics.currentReading, /singular/);
+  assert.ok(right.currentError === 0 && left.currentError === 0 && left.currentResolution === 0, `${left.currentError}, ${left.currentResolution}`);
+  assert.equal(a.diagnostics.currentReading, undefined);
   assert.ok(Number.isFinite(right.voltageError), 'its V\'s carried error');
+  const drive = (t) => ({ I: { right: -1e7 * t } }), D = 1e-8;
+  const b = ran(advance(m, { ...s.state, time: 0 }, drive, { t1: 1e-6 }), 'a ramp to −10 A/m²').state;
+  const p = ran(advance(m, { ...b, carried: undefined }, drive, { t1: 1e-6 + D, maxStep: D / 64, record: { at: [1e-6 + D / 2, 1e-6 + D] } }), 'the span');
+  const c = p.trace.terminals.left.current, S = (b.terminals.left.current + 4 * c[0] + c[1]) / 6, P = p.trace.terminals.left.passed[1] / D;
+  assert.ok(Math.abs(S - P) <= 1e-12 * Math.abs(S), `the readings integrate to ${S}, the charge passed through the left ${P}`);
 });

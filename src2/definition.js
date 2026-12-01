@@ -23,7 +23,7 @@
 // constant voltage V, by a constant current I (A/m², into the device) or by a source V behind a
 // series resistance R (Ω·m²), at most one by a current; bulk reactions among the species:
 // reversible mass action of any stoichiometry (kf per material; radiative recombination is
-// 'e- + h+ = 0' so), or on 'e- + h+ = 0' SRH (srh: { tauN, tauP, n1 }, n1 by default n_i) or
+// 'e- + h+ = 0' so), or on 'e- + h+ = 0' SRH (srh: { tauN, tauP, n1 }, n1 by default the node's n_i) or
 // Auger (auger: { Cn, Cp }) per material, each 1.x's (under a statistics model, the prefactor in
 // concentrations, features.js kinetics); a cross-section
 // (geometry: 1.x's spelling, spherical or cylindrical shells about r0, or { area: { x, values } }; A = 0
@@ -707,8 +707,11 @@ function driveOf(cdef, path) {
 // - gates (1.x's P6; with a capacitance): at each node, each gate a fraction with Hodgkin–Huxley
 //   kinetics in the voltage across the capacitance there, V_m = φ − (V − zeroCharge); a
 //   conductance link names the gates that scale it (G·Π x^p);
-// - a bath { c }: the outside's composition, each linked species' level there μ° + RT·ln(c/c_ref)
-//   (ideal statistics; its region ungraded for it), against the port's V as the outside's φ;
+// - a bath { c, reference?, offset? }: the outside's composition, each linked species' level there
+//   μ° + RT·ln(c/c_ref) (ideal statistics; its region ungraded for it), against the outside's φ: the
+//   port's V with no reference or 'phi', else the port's V is the reading of the reference's electrode
+//   in the bath (a charged species of it, or a kit electrode { ion, offset }) less offset (D6; the
+//   public definition requires the reference, api-definition.js);
 // - reactions (Butler–Volmer, as at a conductor's face), their participants the region's species
 //   at the node, the port's outside phase (its terminal species at activity 1 and level
 //   z·(V + offset)), and the electrode's surface species;
@@ -791,8 +794,8 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     let bath = null;
     if (pdef.bath !== undefined) {
       const bp = `${path}.bath`;
-      need(isObject(pdef.bath) && isObject(pdef.bath.c), `${bp} must be { c: { species: concentration (mol/m³) } }`);
-      fields(pdef.bath, bp, ['c']);
+      need(isObject(pdef.bath) && isObject(pdef.bath.c), `${bp} must be { c: { species: concentration (mol/m³) }, reference? }`);
+      fields(pdef.bath, bp, ['c', 'reference', 'offset']);
       need(!mat.conductor, `${bp}: '${reg.name}' is a conductor, which has no μ° or c_ref for a composition outside to set its carrier's level by; link its carrier (an offset from the port's V)`);
       bath = new Map();
       for (const [sname, c] of Object.entries(pdef.bath.c)) {
@@ -809,6 +812,20 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       need(!reg.grade?.[i]?.mu0 && !reg.grade?.[i]?.cRef, `${lpath}: '${reg.name}' grades '${species[i].name}'s mu0 or cRef, so a composition outside gives no one level across the window; give the link its level (an offset, or mu)`);
       return mat.mu0[i] + RT * Math.log(c / mat.cRef[i]); // μ̄ − zFφ outside, J/mol
     };
+    // the bath's reference (D6): none or 'phi', the port's V is the outside's φ (a salt bridge's
+    // idealisation); a charged species of the bath, its own electrode, or a kit electrode { ion,
+    // offset } (AgAgCl: Cl⁻ 1.13788 V above the wire), the port's V that electrode's reading less the
+    // bath's offset. shift = φ_outside − V, so each linked charged species sits at its level there.
+    let shift = 0;
+    if (bath && pdef.bath.reference !== undefined && pdef.bath.reference !== 'phi') {
+      const rp = `${path}.bath.reference`, raw = pdef.bath.reference;
+      need(typeof raw === 'string' || (isObject(raw) && typeof raw.ion === 'string' && typeof raw.offset === 'number'), `${rp}: a species of the bath ('Cl-'), a kit electrode { ion, offset } (AgAgCl, SHE) or 'phi', got ${shown(raw)}`);
+      const ion = typeof raw === 'string' ? raw : raw.ion, electrode = typeof raw === 'string' ? 0 : finite(raw.offset, `${rp}.offset`);
+      const r = speciesIndex.get(ion);
+      need(r !== undefined && bath.has(r) && species[r].z !== 0, `${rp}: '${ion}' must be a charged species of the bath (${[...bath.keys()].filter((i) => species[i].z !== 0).map((i) => species[i].name).join(', ')})`);
+      const offset = pdef.bath.offset === undefined ? 0 : finite(pdef.bath.offset, `${path}.bath.offset (V)`);
+      shift = electrode + offset - bathLevel(r, rp) / (species[r].z * FARADAY);
+    } else if (bath) need(pdef.bath.offset === undefined, `${path}.bath.offset: an offset places a reference species, and a bath read as φ has none`);
     // species links
     need(pdef.species === undefined || isObject(pdef.species), `${path}.species must map species names to links ('equilibrium', { type: 'conductance', G }, { type: 'exchange', k })`);
     need(pdef.species === undefined || !mat.inserted, `${path}.species: a link into an insertion host is planned (its species meet a port through a reaction)`);
@@ -832,7 +849,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       } else {
         need(link.type !== 'exchange', `${lpath}: a charged species passes by { type: 'conductance', G } (an exchange is a neutral species')`);
         need(link.mu === undefined, `${lpath}.mu: a charged species' level outside is an offset from the port's voltage, not a μ`);
-        const o = link.offset ?? (fromBath !== undefined ? fromBath / (z * FARADAY) : !bath && i === terminal ? offset : undefined);
+        const o = link.offset ?? (fromBath !== undefined ? fromBath / (z * FARADAY) + shift : !bath && i === terminal ? offset : undefined);
         need(o !== undefined, bath ? `${lpath}: give '${sname}' in the bath (or an offset, V_i − V)` : `${lpath}.offset: give V_i − V (V); only the terminal species defaults (to the port's offset)`);
         out.offset = finite(o, `${lpath}.offset (V_i − V, V)`);
       }
@@ -1099,7 +1116,7 @@ export function normalize(def) {
     const stats = statisticsOf(mat.statistics, `${path}.statistics`, { present, cRef, epsr, species, speciesIndex, RT, name });
     const ms = mat.maxwellStefan === undefined ? null : maxwellStefanOf(mat.maxwellStefan, `${path}.maxwellStefan`, { present, species, speciesIndex, D });
     need(!ms || !stats.models.length, `${path}: Maxwell–Stefan under a statistics model is planned (built under ideal statistics)`);
-    materials.push({ name, epsr, present, D, mu0, cRef, band, ...(phiFree && { phiFree }), ...stats, ...(ms && { ms }) });
+    materials.push({ name, epsr, present, D, mu0, cRef, band, ...(phiFree && { phiFree }), ...stats, ...(ms && { ms }), ...(mat.mu0T !== undefined && { mu0T: mat.mu0T }) });
   }
 
   // (a port's terminal species may live only in its outside phase: an electrode's carrier)
@@ -1474,13 +1491,13 @@ export function normalize(def) {
         continue;
       }
       need(isObject(v), `${mp} must be ${law === 'srh' ? '{ tauN, tauP, n1 }' : '{ Cn, Cp }'}`);
-      // n_i² = c_ref,n c_ref,p e^{−(μ°_n + μ°_p)/RT}: n p at A = 0 (ideal statistics)
-      const ni2 = mat.cRef[carriers.n] * mat.cRef[carriers.p] * Math.exp(-(mat.mu0[carriers.n] + mat.mu0[carriers.p]) / RT);
       if (law === 'srh') {
         fields(v, mp, ['tauN', 'tauP', 'n1']);
         const tauN = positive(v.tauN, `${mp}.tauN`), tauP = positive(v.tauP, `${mp}.tauP`);
-        const n1 = v.n1 === undefined ? Math.sqrt(ni2) : positive(v.n1, `${mp}.n1`);
-        params[m] = { tauN, tauP, n1, p1: ni2 / n1 };
+        // (n₁ given, or null for n_i; n_i and p₁ = n_i²/n₁ are each node's, features.js srhLevels: a
+        // graded region's μ° and c_ref move them, and the material's read there was 65% off a
+        // near-intrinsic slab's decay with e⁻'s μ° graded 4RT up)
+        params[m] = { tauN, tauP, n1: v.n1 === undefined ? null : positive(v.n1, `${mp}.n1`) };
       } else {
         fields(v, mp, ['Cn', 'Cp']);
         const Cn = nonNegative(v.Cn ?? 0, `${mp}.Cn`), Cp = nonNegative(v.Cp ?? 0, `${mp}.Cp`);
@@ -1494,7 +1511,51 @@ export function normalize(def) {
 
   const light = lightOf(def, species, speciesIndex, materials, materialIndex, grid, geometry);
   mixtureEnds({ species, materials, regions, faces, contacts, ports, reactions, grid, RT });
-  return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid, geometry, light };
+  const warnings = mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths: named.map((x) => x.path) });
+  return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid, geometry, light, warnings };
+}
+
+// A material whose D and ε are for the device's T but whose μ° aren't (mu0T, as aqueous(names, { T })
+// writes 298.15): its μ° matter only where a reaction's net μ° in it isn't zero, or a face passes a
+// species into another material whose μ° for it differs; there, a warning ('definition.mu0T') names
+// each such place (1.x's, src/device.js; docs/data.md). Where they cancel, nothing: a pump or a channel
+// moving the same ions between compartments of one water, a bath of the end's own material, SRH and
+// Auger in a semiconductor (which gives no mu0T). A graded region's μ° are the grade's, not compared.
+function mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths }) {
+  const out = [];
+  materials.forEach((m, k) => {
+    if (m.mu0T === undefined || Math.abs(m.mu0T - T) <= 0.01 || !regions.some((reg) => reg.material === k)) return;
+    const reads = [];
+    // (Σν·μ° over its participants in this material, against rounding of its terms)
+    const net = (terms) => {
+      let sum = 0, scale = 0;
+      for (const [i, nu] of terms) (sum += nu * m.mu0[i]), (scale += Math.abs(nu * m.mu0[i]));
+      return Math.abs(sum) > 1e-9 * scale + 1e-6;
+    };
+    faces.forEach((face, f) => {
+      const mats = [regions[f].material, regions[f + 1].material];
+      if (!mats.includes(k)) return;
+      // (a conductor's face: its reactions' participants on the electrolyte's edge)
+      (face.reactions ?? []).forEach((rx, j) => net(rx.nu.filter((t) => t.plane === 'edge').map((t) => [t.i, t.nu])) && reads.push(`${facePaths[f]}.reactions[${j}]`));
+      const [mA, mB] = mats.map((q) => materials[q]);
+      if (mats[0] !== mats[1] && !mA.conductor && !mB.conductor && (face.links ?? []).some((l, i) => l !== 'blocked' && mA.present[i] && mB.present[i] && mA.mu0[i] !== mB.mu0[i])) reads.push(`${facePaths[f]} (a species passing between two materials)`);
+    });
+    ports.forEach((port, q) => {
+      if (regions[port.region].material !== k) return;
+      (port.reactions ?? []).forEach((rx, j) => net(rx.nu.filter((t) => t.at === 'node').map((t) => [t.i, t.nu])) && reads.push(`ports[${q}].reactions[${j}]`));
+    });
+    reactions.forEach((rx, j) => rx.runs[k] && net(rx.nu.map((t) => [t.i, t.nu])) && reads.push(rx.path ?? `bulkReactions[${j}]`));
+    if (!reads.length) return;
+    out.push({
+      code: 'definition.mu0T', where: `materials.${m.name}`, material: m.name, mu0T: m.mu0T, T, reads,
+      message: `materials.${m.name}: its μ° are for ${m.mu0T} K, but the device is at ${T} K, and ${reads.slice(0, 3).join(', ')}${reads.length > 3 ? ` and ${reads.length - 3} more` : ''} ${reads.length > 1 ? 'read' : 'reads'} them: ` +
+        // (not "the constants are 298.15 K's": K = e^(−ΔG°/RT) is that ΔG° read at the device's T,
+        // Kw at 37 °C 3.5e-14, neither 25 °C's 1.01e-14 nor 37 °C's own; 1.x's wording)
+        `an equilibrium constant there is e^(−ΔG°/RT) with ${m.mu0T} K's ΔG° at ${T} K (as if ΔS° were 0), neither ${m.mu0T} K's constant nor ${T} K's (Kw's own moves ~5× between 6 and 25 °C), and an electrode potential is off by its temperature coefficient, often tenths of a mV per kelvin. ` +
+        `Give the material μ° for ${T} K and mu0T: ${T}, or leave them where that doesn't matter`,
+    });
+  });
+  return out;
 }
 
 // Light: a declared external source (Wave 2C), generating its species where it's absorbed in one

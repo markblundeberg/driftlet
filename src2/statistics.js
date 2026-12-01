@@ -290,7 +290,7 @@ function storeValue(p, x, slope) {
   return measure * sc[a];
 }
 export const statStore = Object.freeze({
-  name: 'statistics', arity: -1, scratch: 0,
+  name: 'statistics', version: 1, arity: -1, scratch: 0,
   value: storeValue,
   dual(p, X, out) {
     const m = p[3], x = new Float64Array(m);
@@ -445,7 +445,7 @@ function crefOf(M, a) {
   return kind === KIND.lattice ? M[3 + a] : kind === KIND.debyeHuckel ? M[5 + a] : kind === KIND.redlichKister ? M[3] : M[2];
 }
 export const sgStat = Object.freeze({
-  name: 'sg-statistics', arity: -1, scratch: 0, affinity: Object.freeze({ input: -2, sign: -1 }), // e = η_R − η_L = −A
+  name: 'sg-statistics', version: 1, arity: -1, scratch: 0, affinity: Object.freeze({ input: -2, sign: -1 }), // e = η_R − η_L = −A
   value: sgValue,
   dual(p, X, out) {
     const n = X.length, x = new Float64Array(n);
@@ -462,7 +462,7 @@ export const sgStat = Object.freeze({
 // agree (c_R = c_L·e^{e − dd}) and the flux g·(c_L·B(dd) − c_R·B(−dd)) vanishes with e: GHK at the
 // ends' concentrations, as sgStat is within one model.
 export const sgExcess = Object.freeze({
-  name: 'sg-excess', arity: 6, scratch: 0, affinity: Object.freeze({ input: 3, sign: -1 }),
+  name: 'sg-excess', version: 1, arity: 6, scratch: 0, affinity: Object.freeze({ input: 3, sign: -1 }),
   value(p, x, slope) {
     const e = x[3], dd = x[2] + x[5] - x[4];
     let N, dNdd;
@@ -500,7 +500,7 @@ export function inConcentrations(base, nb, nIn, shape, excess = false) {
   const dex = shape.map(() => new Float64Array(MAX)), own = new Int32Array(G), width = new Int32Array(G), grad = new Float64Array(G * MAX + nIn);
   const law = Object.freeze({
     // (a base that names no affinity of its own, butler-volmer-drawn's, has its channel name it)
-    name: `concentrations-${base.name}`, arity: -1, scratch: 0, ...(base.affinity && { affinity: Object.freeze({ input: -1, sign: base.affinity.sign }) }),
+    name: `concentrations-${base.name}`, ...(base.version !== undefined && { version: `1.${base.version}` }), arity: -1, scratch: 0, ...(base.affinity && { affinity: Object.freeze({ input: -1, sign: base.affinity.sign }) }),
     value(p, x, slope) {
       let xi = 0, po = nb;
       for (let k = 0; k < G; k++) {

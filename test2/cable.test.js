@@ -139,6 +139,25 @@ test('stability on the fixture\'s rest finds its slowest modes whatever the grid
   assert.ok(a < 0 && Math.abs(a / b - 1) < 1e-3, `the salt's slowest mode along the axon, 21 against 33 nodes: ${a} vs ${b}`);
 });
 
+// The 4 cm cable on 51 nodes refused its list as "a cluster could not be split before a faster mode":
+// its slowest mode, located to 1e-19, was dropped when inverse iteration's solve stalled at backward 1
+// on A⁻'s rows (an immobile species' level the mode leaves alone, exact solution 0, holding
+// elimination's dust); the verification's solves now take the search's floor at the solution's scale.
+// The list, on 51 and 81 nodes, against a second route: k₀ + c/L² through the slowest modes at 8 mm
+// and 2 cm (21 nodes each), which puts 4 cm at −7.07e-6 s⁻¹
+test('the 4 cm cable on 51 and 81 nodes lists its slowest mode, which a stalled verification solve dropped', () => {
+  const lead = (L, h) => {
+    const m = compile(cable({ L, h })), s = solve(m, null), st = stability(m, s.state, { modes: 2 });
+    assert.ok(st.ok && st.modes.length === 2, `L ${L}, h ${h}: ${st.reason}`);
+    return st.modes[0].lambda.re;
+  };
+  const [a, b] = [lead(0.04, 8e-4), lead(0.04, 5e-4)];
+  assert.ok(Math.abs(a / b - 1) < 1e-4, `51 against 81 nodes: ${a} vs ${b}`);
+  const r8 = lead(0.008, 4e-4), r20 = lead(0.02, 1e-3), c = (r8 - r20) / (1 / 0.008 ** 2 - 1 / 0.02 ** 2), k0 = r20 - c / 0.02 ** 2;
+  const predicted = k0 + c / 0.04 ** 2;
+  assert.ok(Math.abs(a / predicted - 1) < 0.02, `4 cm: ${a} against k₀ + c/L² = ${predicted}`);
+});
+
 test('gates: their spelling, and what is refused by name', () => {
   const p = (o) => { const d = cable({ L: 0.008, h: 1e-3 }); d.ports[0] = { ...d.ports[0], ...o }; return d; };
   refuses(p({ capacitance: undefined }), /ports\[0\]\.gates: a gate follows the voltage across the port's capacitance/);

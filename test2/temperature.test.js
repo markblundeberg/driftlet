@@ -44,3 +44,34 @@ test('the fix names the data\'s own name, not the definition\'s key: materials.s
   assert.equal(compile({ ...def, materials: semiconductor('Si', { T: 350, material: 'silicon' }).materials }).T, 350);
   assert.throws(() => semiconductor('silicon'), /no data for 'silicon'/, 'the old suggestion threw');
 });
+
+// μ° at another temperature than the device's (mu0T, as aqueous(names, { T }) writes 298.15) warn
+// where they are read (definition.js mu0Warnings, 1.x's warning; docs/data.md): the Fe cell's
+// electrode reactions, at each face, in src2 and on every result of the facade; not where they cancel
+// (no reaction, a cell at 25 °C) and not where the material says its μ° are the device's.
+test('μ° at another temperature warn where a reaction reads them, and only there', async () => {
+  const { feSpec } = await import('./electrode-fixtures.js');
+  const { compile: compile2 } = await import('../src2/index.js');
+  const { aqueous, metal, ohmic, bath, AgAgCl } = await import('../src2/kit.js');
+  const fe = compile(feSpec());
+  assert.deepEqual(fe.warnings.map((w) => [w.code, w.where, w.reads]), [['definition.mu0T', 'materials.water', ['interfaces[0].reactions[0]', 'interfaces[1].reactions[0]']]]);
+  assert.match(fe.warnings[0].message, /^materials\.water: its μ° are for 298\.15 K, but the device is at 300 K, and interfaces\[0\]\.reactions\[0\], interfaces\[1\]\.reactions\[0\] read them: .*Give the material μ° for 300 K and mu0T: 300/);
+  const def = feSpec();
+  def.materials.water.mu0T = 300;
+  assert.deepEqual(compile(def).warnings, [], 'μ° said to be the device\'s');
+  const cell = (T, reactions) => compile2({ version: 2, T, library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0, T }), metal('Pt')],
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: 50e-6 }],
+    interfaces: { 'Pt|water': { capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.3 }, reactions } },
+    contacts: { left: ohmic({ carriers: ['e-'] }), right: bath({ 'K+': 1000, 'Cl-': 1020.003, 'Fe3+': 1e-3, 'Fe2+': 10 }, { reference: AgAgCl, V: 0 }) },
+    grid: { hmin: 10e-9, hmax: 1e-6 } });
+  const rx = [{ equation: 'Fe3+ + e- = Fe2+', k0: 10 }];
+  const warm = cell(310.15, rx).solve({ V: { left: 0.4 } });
+  assert.equal(warm.ok, true, warm.reason);
+  assert.deepEqual(warm.warnings.map((w) => [w.code, w.where]), [['definition.mu0T', 'materials.water']]);
+  assert.match(warm.warnings[0].message, /its μ° are for 298\.15 K, but the device is at 310\.15 K, and interfaces\["Pt\|water"\]\.reactions\[0\] reads them/);
+  for (const [what, T, r] of [['at 25 °C', 298.15, rx], ['no reaction', 310.15, []]]) {
+    const s = cell(T, r).solve({ V: { left: 0.4 } });
+    assert.equal(s.ok, true, s.reason);
+    assert.deepEqual(s.warnings.map((w) => w.code), [], what);
+  }
+});

@@ -55,14 +55,18 @@ export function schlogl(b, x) {
 // The Brusselator: A = X, 2X + Y = W, W = 3X (fast, K = 1e3), B + X = Y + D, X = E, every step's
 // reverse e^−12 of its forward (set by the μ⁰s); A, B, D, E held. With W fast, dx/dt = a − (b+1)x +
 // x²y and dy/dt = bx − x²y: x* = a, y* = b/a, and a Hopf at b = 1 + a² (the pair a ± i·√(1 − (b − 2)²/4)
-// at a = 1: (b − 2)/2 ± i·…). Its cold solve stalls (no state at rest to start from), so the start
-// takes its shape from the same network at equal μ⁰s.
+// at a = 1: (b − 2)/2 ± i·…). Its cold solve once stalled: the cold start chained zero
+// affinities from the reservoirs, e^12 a step (X at 1.6e5, Y at 4e10); it now starts X, Y, W at their
+// c0 (start.js tier 3, c0.test.js). The start here still takes its shape from the network at equal
+// μ⁰s, as its tests were written against.
 const BRUSS = (g) => ({ A: g * RT, B: 3 * g * RT, D: 0, E: -g * RT, X: 0, Y: 2 * g * RT, W: g * RT });
+export function brusselatorDef(b, a = 1, g = 12) {
+  const MU0 = BRUSS(g), y = b / a;
+  return film(['A', 'B', 'D', 'E', 'X', 'Y', 'W'], MU0, 'ABDE', { A: a, B: b, D: 1, E: 1, X: a, Y: y, W: (a * a * y) / K },
+    [['A = X', 1], ['2 X + Y = W', 1], ['W = 3 X', K], ['B + X = Y + D', 1], ['X = E', 1]],
+    { A: { type: 'equilibrium', mu: MU0.A + RT * Math.log(a) }, B: { type: 'equilibrium', mu: MU0.B + RT * Math.log(b) },
+      D: { type: 'equilibrium', mu: MU0.D }, E: { type: 'equilibrium', mu: MU0.E } });
+}
 export function brusselator(b, a = 1) {
-  const def = (g) => { const MU0 = BRUSS(g), y = b / a;
-    return film(['A', 'B', 'D', 'E', 'X', 'Y', 'W'], MU0, 'ABDE', { A: a, B: b, D: 1, E: 1, X: a, Y: y, W: (a * a * y) / K },
-      [['A = X', 1], ['2 X + Y = W', 1], ['W = 3 X', K], ['B + X = Y + D', 1], ['X = E', 1]],
-      { A: { type: 'equilibrium', mu: MU0.A + RT * Math.log(a) }, B: { type: 'equilibrium', mu: MU0.B + RT * Math.log(b) },
-        D: { type: 'equilibrium', mu: MU0.D }, E: { type: 'equilibrium', mu: MU0.E } }); };
-  return settle(compile(def(12)), BRUSS(12), { A: a, B: b, D: 1, E: 1, X: a, Y: b / a, W: (a * b) / K }, compile(def(0)));
+  return settle(compile(brusselatorDef(b, a, 12)), BRUSS(12), { A: a, B: b, D: 1, E: 1, X: a, Y: b / a, W: (a * b) / K }, compile(brusselatorDef(b, a, 0)));
 }

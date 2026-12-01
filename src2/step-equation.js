@@ -26,6 +26,11 @@
 // first step 1.6e-23 s). So is a closed charge cluster's (clusters.js: a strictly neutral node, a
 // face between two such sides), and in a step too short for its transport to pin its potential one
 // of them becomes its charge continuity: the rule the jump's projection follows at h = 0.
+// The reading's equation (useReading, for state-current.js's Ramo weight) is the step's matrix at
+// h = 0 with every row the trajectory solves as a rate read as one: a rate row that stores nothing,
+// a terminal's row whose own part stores nothing beside a conductor's rows folded in, a closed
+// cluster's continuity (a field between conductors' faces joining it too, where its row stays in
+// the frame); the symbolic part's reading(), below, says each and why.
 import { compileOperator } from './operator.js';
 import { affineChange } from './storage.js';
 import { islandBorder, islandsOf } from './linear-analysis.js';
@@ -100,10 +105,12 @@ function symbolicPart(model) {
   }).map((c) => ({ ...c, stores: L.stores.filter((st) => c.sources.some(([r]) => r === st.row) && st.charge !== 0) }));
   // each form of the step's J: its stencils, which compiled stencil each copies (and whether a
   // continuity copy, read without h), whether each is continuity's (h), its plan and its bounds
-  function stencilForm(list, source, copy) {
+  function stencilForm(list, source, copy, given = null, maskM = null) {
     // Every compiled J stencil has homogeneous scatter (a particle channel, a charge channel,
     // or a single algebraic row). Continuity alone gets weight h, even when h is tiny.
-    const dynamic = Uint8Array.from(list, (term) => {
+    // (given: each stencil's weight h or 1, where a form reads a rate row without h; maskM: the M
+    // stencils a form drops, by index, their coefficients zeroed)
+    const dynamic = given ?? Uint8Array.from(list, (term) => {
       const b = balance[term.scatter.slots[0]];
       if (term.scatter.slots.some((r) => balance[r] !== b)) throw new RangeError('advance: mixed rows in a Jacobian scatter');
       return b;
@@ -112,6 +119,7 @@ function symbolicPart(model) {
       list, dynamic, src: source ? (j) => source[j] : (j) => j, isCopy: copy ? (j) => copy[j] === 1 : () => false,
       srcIndex: Int32Array.from(list, (_, j) => (source ? source[j] : j)),
       plan: compileOperator({ sizes: L.sizes, border: L.border, J: list, M: S.M }), bounds: { J: new Float64Array(list.length), M: null, b: 1 },
+      maskM, coefM: maskM && new Float64Array(S.M.length),
       // (a second plan of the same form, made on first use: bindApart's, so that a factor bound there
       // and the step Newton's last factor are live together)
       apart: null, compile: () => compileOperator({ sizes: L.sizes, border: L.border, J: list, M: S.M }),
@@ -135,6 +143,94 @@ function symbolicPart(model) {
     });
     continuityForm = stencilForm(list, source, copy);
   }
+  // The reading's form (state-current.js: the step's matrix at h = 0, for the Ramo weight), built at
+  // its first use. At h = 0 the step's matrix K = [∂S/∂x; ∂G/∂x] is singular wherever a row's
+  // storage can't fix what its rate does, and the trajectory solves that row as a rate: its hidden
+  // constraint, H(x) = 0, whose derivative K's row then is, H_x·ẋ = −H_t (the drive's part, read
+  // with its sources, `rows`). Three kinds, each the h = 0 case of a rule the step or the jump's
+  // projection already has:
+  // - a rate row that stores nothing (a conductor's node away from its faces, whose carrier stores
+  //   nothing in its bulk; a wire's terminal): H its own rate, read without h (the lattice host's every
+  //   e⁻ node, the port's V; a lone metal bar);
+  // - a terminal's row with a conductor's rows folded in (layout.js terminalRows) where its own,
+  //   unfolded, stores nothing: its storage is the folded rows', so at h = 0 it and they fix one face
+  //   charge, and its V, in no storage, has no column (the Fe³⁺/Fe²⁺ cell at a held current). H the
+  //   unfolded row's rate, the current through the metal (the fold's J copies and its M copies go),
+  //   as the jump's projection reads it (step-start.js);
+  // - a closed charge cluster (clusters.js), a field's displacement now joining its rows: the step's
+  //   strictly neutral ones, and a field bounded by conductors' faces alone, whose electrolyte and
+  //   faces float together with nothing in storage to fix their potential (the Fe cell's, at a held
+  //   voltage too, where K had factored on a pivot at rounding). H its charge continuity.
+  // Exact as K is: each H is zero on the trajectory, and the row it replaces is K's other rows'
+  // combination (a storage-free row is zero; the folded row the folded rows' sum; a closed cluster's
+  // Gauss rows sum to minus its counted stores' charge). (The ROADMAP's "a conductor's terminal has no
+  // Ramo weight"; 2.0/conductor-reading.)
+  let readingPart = null;
+  function reading() {
+    if (readingPart) return readingPart;
+    const stores = new Uint8Array(L.rowKind.length);
+    for (const st of S.M) for (const r of st.scatter.slots) stores[r] = 1;
+    const asRate = new Uint8Array(L.rowKind.length), rows = [], unfolded = new Set();
+    for (let r = 0; r < n; r++) if (balance[r] && !stores[r]) { asRate[r] = 1; rows.push({ row: r, sources: [[r, 1]] }); }
+    for (const { ts, t } of terminalRows) {
+      const fold = L.terminalFold[t];
+      if (!fold.length || asRate[ts]) continue;
+      const own = S.Mr.some((st) => st.scatter.slots.some((h) => { const rb = L.readbacks[h]; return rb.kind === 'supply' && rb.gauge && rb.terminal === t; }))
+        || S.Mq.some((st) => st.scatter.slots.some((s) => s === t));
+      if (own) continue;
+      asRate[ts] = 1; unfolded.add(ts);
+      rows.push({ row: ts, sources: [[ts, 1], ...fold.map(([r, w]) => [r, -w])] });
+    }
+    let floating = closedClusters(L, {
+      eligible: () => true, bulk: true,
+      frees: (st) => st.terminal >= 0 || ((st.row < 0 || st.row >= n) && st.inputs.length > 0),
+      counts: (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < n,
+    }).filter(({ gauss, sources }) => {
+      const inside = new Set(gauss), rs = new Set(sources.map(([r]) => r));
+      return L.stores.every((st) => !rs.has(st.row) || st.charge === 0 || inside.has(st.gauss));
+    });
+    // (a cluster whose continuity row would read a node beyond its row's neighbours is left out, and
+    // named: the Fe cell's electrolyte between its two metals, whose continuity is the current through
+    // one metal less that through the other, couples the device's two ends, outside the
+    // block-tridiagonal frame; its K at h = 0 stays singular there, and the reading says so where a
+    // weight needs it)
+    // (each J stencil's copy onto its row, as below: an internal flux's cancels, z·w − z·w, and is none)
+    const reaches = (g, sources) => {
+      const bg = L.block[g], z = new Map(sources);
+      if (bg < 0) return true;
+      return S.J.every((term) => {
+        let w = 0;
+        term.scatter.slots.forEach((r, k) => { if (z.has(r)) w += z.get(r) * term.scatter.weights[k]; });
+        return w === 0 || term.form.slots.every((q) => L.block[q] < 0 || Math.abs(L.block[q] - bg) <= 1);
+      });
+    };
+    const singular = floating.filter((c) => !reaches(c.row, c.sources)).map((c) => c.gauss);
+    floating = floating.filter((c) => reaches(c.row, c.sources));
+    for (const c of floating) rows.push({ row: c.row, sources: c.sources });
+    const replaced = new Set(floating.map((c) => c.row)), into = new Map(), foldJ = new Set(S.foldJ ?? []);
+    for (const c of floating) for (const [r, z] of c.sources) { if (!into.has(r)) into.set(r, []); into.get(r).push([c.row, z]); }
+    const list = [], source = [], copy = [], dyn = [];
+    S.J.forEach((term, j) => {
+      const { slots, weights } = term.scatter, parts = [[], []];
+      for (let k = 0; k < slots.length; k++) {
+        const r = slots[k];
+        if (replaced.has(r) || (unfolded.has(r) && foldJ.has(j))) continue;
+        parts[asRate[r] ? 1 : 0].push(k);
+      }
+      parts.forEach((keep, read) => {
+        if (!keep.length) return;
+        list.push(keep.length === slots.length ? term : { ...term, scatter: form(keep.map((k) => slots[k]), keep.map((k) => weights[k])) });
+        source.push(j); copy.push(read); dyn.push(read ? 0 : balance[slots[keep[0]]]);
+      });
+      const onto = new Map();
+      for (let k = 0; k < slots.length; k++) for (const [g, z] of into.get(slots[k]) ?? []) onto.set(g, (onto.get(g) ?? 0) + z * weights[k]);
+      for (const [g, w] of onto) if (w !== 0) { list.push({ ...term, scatter: form([g], [w]) }); source.push(j); copy.push(1); dyn.push(0); }
+    });
+    for (let j = 0; j < list.length; j++) if (list[j].scatter.slots.some((r) => !replaced.has(r) && !asRate[r] && balance[r] !== dyn[j] && copy[j] === 0)) throw new RangeError('advance: mixed rows in a Jacobian scatter');
+    const masked = S.M.flatMap((st, j) => (st.scatter.slots.some((r) => unfolded.has(r)) ? [j] : []));
+    readingPart = { form: stencilForm(list, source, copy, Uint8Array.from(dyn), masked.length ? Int32Array.from(masked) : null), rows, asRate, singular };
+    return readingPart;
+  }
   // each channel's motion terms (motion(), below), indexed by channel index
   const terms = [];
   const start = new Int32Array(L.channels.length + 1);
@@ -147,7 +243,7 @@ function symbolicPart(model) {
   const motionTerms = { start, slope: Int32Array.from(terms, (t) => t[0]), slot: Int32Array.from(terms, (t) => t[1]), weight: Float64Array.from(terms, (t) => t[2]) };
   // each Gauss row's contributions, for its increment beside a conductor (null: read absolute)
   const gaussIncrement = gaussIncrements(L, new Set(clusters.flatMap((c) => c.gauss)));
-  return { balance, terminalRows, clusters, gaussForm, continuityForm, cutTerminals: terminalCuts(model), rowShapes: new Map(), motionTerms,
+  return { balance, terminalRows, clusters, gaussForm, continuityForm, reading, cutTerminals: terminalCuts(model), rowShapes: new Map(), motionTerms,
     gaussIncrement, ties: tieReader(model) };
 }
 // Each model's symbolic part, leased (stability.js's pencil cache, the same rule): the kept one when no
@@ -168,7 +264,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const L = model.layout, D = model.facts;
   const { n, nRows, stencils: S } = L;
   const lease = symbolicLease(model);
-  const { balance, terminalRows, clusters, gaussForm, continuityForm, cutTerminals, rowShapes, motionTerms, gaussIncrement, ties } = lease.symbolic;
+  const { balance, terminalRows, clusters, gaussForm, continuityForm, reading, cutTerminals, rowShapes, motionTerms, gaussIncrement, ties } = lease.symbolic;
   let active = gaussForm;
   const clusterOld = new Float64Array(clusters.length);
   const F = new Float64Array(n), scale = new Float64Array(n), sensitivity = new Float64Array(n);
@@ -319,9 +415,10 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   }
 
   function coefficients(ws) {
-    const { list, dynamic, srcIndex, bounds } = active, coefJ = ws.coefJ, J = bounds.J;
+    const { list, dynamic, srcIndex, bounds, maskM } = active, coefJ = ws.coefJ, J = bounds.J;
     for (let j = 0; j < list.length; j++) J[j] = coefJ[srcIndex[j]] * (dynamic[j] ? h : 1);
     bounds.M = ws.coefM;
+    if (maskM) { const M = active.coefM; M.set(ws.coefM); for (let k = 0; k < maskM.length; k++) M[maskM[k]] = 0; bounds.M = M; }
     bounds.b = a;
     return bounds;
   }
@@ -736,5 +833,18 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     // the same operator on the form's second plan: it leaves the step Newton's factor live (the current's
     // λ at a landing, state-current.js, while the landing's resolution reads the step's own factor)
     bindApart: x => (active.apart ??= active.compile()).bind(coefficients(x.ws)),
+    // The reading's equation at x (state-current.js): the step's matrix at h = 0 with every row the
+    // trajectory solves as a rate read as one (the symbolic part's reading(), above). bind(x) then binds
+    // it, until the next use: a plan of its own, never a step's, so the step Newton's last factor stays
+    // live. Returns { rows: [{ row, sources: [[r, w]] }], each such row and the rows
+    // whose rates H sums (its drive part is Σ w·∂F_r/∂V̂), asRate: the rate rows read as rates,
+    // singular: each closed cluster left out, its Gauss rows (its continuity beyond the frame) }.
+    useReading(x) {
+      old = x; h = 0; a = 1; b = 0;
+      previousAmount.fill(0); previousPlate.fill(0);
+      const part = reading();
+      active = part.form;
+      return part;
+    },
   };
 }
