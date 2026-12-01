@@ -101,3 +101,28 @@ test('c0: its spelling, and what is refused by name', () => {
   refuses(() => { throw new Error('boom'); }, /c0\.X: the function threw at x = 0 m \(boom\)/);
   refuses('lots', /c0\.X \(mol\/m³, a profile \{ x, values \} or a function of x\)/);
 });
+
+// A level only reactions reach starts at its c0 where the definition gives one (start.js tier 3), as a
+// steady solve from c0 as given: the Brusselator (instability-fixtures), driven 12 RT from every step's
+// equilibrium, stalled cold at iteration 36 from levels its start chained at zero affinity from the
+// reservoirs (X at 1.6e5, Y at 4e10, for a steady state x* = 1, y* = b). From its c0, or c0 a factor 3
+// off either way, or every c0 1, it converges to x* = a, y* = b/a; without c0 for X, Y and W it refuses
+// quickly, naming them and c0.
+test('a level only reactions reach starts at its c0: the Brusselator\'s cold solve converges from a guess, and without one says which species need it', async () => {
+  const { brusselatorDef } = await import('./instability-fixtures.js');
+  const RT = GAS_CONSTANT * 298.15, g = 12, mu0 = { X: 0, Y: 2 * g * RT };
+  for (const [b, c0] of [[1.5, null], [3, null], [1.5, { X: 3, Y: 4.5, W: 4.5e-3 }], [1.5, { X: 1 / 3, Y: 0.5, W: 0.5e-3 }], [3, { X: 1, Y: 1, W: 1 }]]) {
+    const def = brusselatorDef(b);
+    if (c0) Object.assign(def.regions[0].c0, c0);
+    const m = compile(def), s = solve(m, null), what = `b ${b}, c0 ${JSON.stringify(c0 ?? 'the steady state')}`;
+    assert.ok(s.ok, `${what}: ${s.reason}`);
+    const sol = solution(m, s.state), c = (name) => Math.exp((sol.mu[name][3] - mu0[name]) / RT);
+    assert.ok(Math.abs(c('X') - 1) < 1e-4 && Math.abs(c('Y') / b - 1) < 1e-4, `${what}: x ${c('X')}, y ${c('Y')} against 1, ${b}`);
+  }
+  const bare = brusselatorDef(1.5);
+  for (const k of ['X', 'Y', 'W']) delete bare.regions[0].c0[k];
+  const t0 = performance.now(), r = solve(compile(bare), null), ms = performance.now() - t0;
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /The cold start put 'X', 'W', 'Y' at a reaction's zero affinity with the held levels \(no c0 for them\).*give them c0, a guess at the steady state/);
+  assert.ok(ms < 2000, `refused in ${ms.toFixed(0)} ms`);
+});

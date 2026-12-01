@@ -215,6 +215,26 @@ test('a p slab decays at SRH\'s rate too: the fixture\'s equilibrium, stability\
   }
 });
 
+// In a graded region the trap's default level is each node's n_i: a near-intrinsic n slab (3e9 cm⁻³)
+// whose region grades e⁻'s μ° up by 4RT (n_i² e⁻⁴ of the material's, uniform), its leading mode
+// against the closed form with the node's n_i (the material's read there was 65% off); and a given
+// n₁ keeps p₁ = n_i²/n₁ at the node
+test('in a graded region SRH\'s n₁ and p₁ are the node\'s: a graded slab decays at the closed form with the node\'s n_i', () => {
+  const RT = GAS_CONSTANT * 300, tauN = 1e-6, tauP = 2e-6, L = 1e-6, ND = fx.perCm3(3e9), s = 4;
+  const ni2n = ni2 * Math.exp(-s), nin = Math.sqrt(ni2n);
+  const n0 = ND / 2 + Math.sqrt((ND * ND) / 4 + ni2n), p0 = ni2n / n0;
+  for (const n1 of [undefined, 2 * nin]) {
+    const { def } = slab({ ND, reactions: [rx.srh({ tauN, tauP, ...(n1 && { n1 }) })] });
+    def.regions[0].c0 = { 'e-': n0, 'h+': p0 };
+    def.regions[0].grade = { 'e-': { mu0: { x: [0, L], values: [s * RT, s * RT] } } };
+    const m = compile(def), st0 = solve(m, null);
+    assert.ok(st0.ok, st0.reason);
+    const st = stability(m, st0.state, { modes: 2 }), N1 = n1 ?? nin, P1 = ni2n / N1;
+    assert.ok(st.ok, st.reason);
+    near(-st.modes[0].lambda.re, (n0 + p0) / (tauP * (n0 + N1) + tauN * (p0 + P1)), 1e-12, `n1 ${n1 ?? 'default'}: leading mode vs the closed form at the node's n_i`);
+  }
+});
+
 test('at equilibrium every recombination\'s rate is 0 to rounding and nothing grows', () => {
   for (const [name, reactions] of [['srh', [rx.srh()]], ['auger', [rx.auger()]], ['radiative', [rx.radiative()]], ['all three', [rx.srh(), rx.auger(), rx.radiative()]]]) {
     for (const ND of [fx.perCm3(1e16), fx.perCm3(-1e15)]) {

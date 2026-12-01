@@ -77,8 +77,9 @@ test('branch at a held current judges a fold by the drive\'s weighted component:
 test('the scaled twin through every driver (consistency.js checkScaledTwin): the charged well, the Fe cell at a voltage and at a current, a salt cell with analytic layers and a dead end, none skipped', () => {
   // (solve, newton, impedance, stability, an advance across a jump and branch, at a ∈ {1e-12, 1e-6,
   // 1, 1e3} m², against planar: the class of the 2C review's findings 1, 2 and 5. The thyristor at a
-  // held current isn't among them: stability's search on it moves with the last bit (a = 0.9999999
-  // loses its leading modes, every power of two down to 2⁻⁴⁰ keeps them), the stability helper's)
+  // held current isn't among them: stability's search on it moves with the last bit (a = 0.3 loses its
+  // leading modes, every power of two down to 2⁻⁴⁰ keeps them; a = 0.9999999 did too, below), the
+  // stability helper's)
   for (const [name, def, opts] of [
     ['charged well', chargedWell(12), { jump: { V: { right: 0.21 } }, branchTo: 0.3 }],
     ['Fe cell at V', feSpec({ V: -0.5 }), { jump: { V: { right: -0.52 } }, branchTo: -0.6 }],
@@ -93,6 +94,27 @@ test('the scaled twin through every driver (consistency.js checkScaledTwin): the
     assert.ok(r.ok, `${name}:\n${r.checks.filter((c) => c.pass !== true).map((c) => `a ${c.a} ${c.driver}: ${c.note}`).join('\n')}`);
     assert.equal(r.judged, r.checks.length, `${name}: a driver skipped`);
   }
+});
+
+// The thyristor held at 1 A/m² with a uniform cross-section a = 0.9999999 lost its leading mode
+// (−23722.82 s⁻¹): the one trial that factored ended its inverse-iteration solve at backward 1.03e-11
+// against 1e-11, and the list was refused as an unsplit cluster; the verification's solves now take a
+// floor at the solution's scale. Its list against planar's (a = 0.3 still refuses: ROADMAP, the near-pole
+// factor's acceptance)
+test('the thyristor at a held current with a = 0.9999999 keeps its leading modes', async () => {
+  const { thyristor } = await import('./recombination-fixtures.js');
+  const { stability } = await import('../src2/stability.js');
+  const list = (a) => {
+    const d = thyristor({ drive: { I: a } }), L = d.regions.reduce((t, r) => t + r.length, 0);
+    d.geometry = { area: { x: [0, L], values: [a, a] } };
+    const m = compile(d), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const st = stability(m, s.state, { modes: 3 });
+    assert.ok(st.ok, `a ${a}: ${st.reason}`);
+    return st.modes.map((q) => q.lambda.re);
+  };
+  const planar = list(1), scaled = list(0.9999999);
+  planar.forEach((r, k) => assert.ok(Math.abs(scaled[k] / r - 1) < 1e-9, `mode ${k}: ${scaled[k]} against planar ${r}`));
 });
 
 test('islandsOf reads a channel\'s conductance in its rows\' units, times its scale: a sealed stretch through a 1e-10 constriction is two islands', () => {

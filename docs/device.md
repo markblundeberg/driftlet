@@ -744,7 +744,8 @@ reaction you write out with the activities you mean.
 `{ tauN, tauP, n1 }`, on a reaction consuming one negative and one positive species and making
 none, with no fixed participants (`'e- + h+ = 0'`):
 $`r = n p (1 - e^{-A/RT}) / (\tau_p (n + n_1) + \tau_n (p + p_1))`$, with lifetimes in s and $`n_1`$ as
-for [interface SRH](#interfaces) (default the intrinsic level; under Fermi–Dirac statistics each
+for [interface SRH](#interfaces) (default the intrinsic level, each node's in a graded region, and
+$`p_1 = n_i^2/n_1`$ there; under Fermi–Dirac statistics each
 carrier's emission term scales by its own $`\gamma`$, $`n_1 \to \gamma_n n_1`$ and $`p_1 \to \gamma_p p_1`$,
 as at an interface). It's what explicit trap species reduce to when
 the traps are few and fast, without them. Where their charge matters, write them out: two

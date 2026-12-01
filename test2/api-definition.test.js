@@ -116,12 +116,41 @@ test('a bath: each species at its level against its reference (AgAgCl the Fe cel
 test('a bath read as φ (D6): allowed where exact (every bath so, one ideal material), refused elsewhere by name', () => {
   const b = (ref) => bath({ 'Na+': 1, 'Cl-': 1 }, { reference: ref, V: 0 });
   assert.equal(compile(salt({ left: b('phi'), right: b('phi') })).terminals.length, 2);
-  refused(() => compile(salt({ left: b('phi'), right: b('Cl-') })), /^contacts\.left\.bath\.reference: a bath read as its φ \('phi'\) is a voltage only against another bath read as φ in the same material \(the other bath has a reference electrode\)/);
+  refused(() => compile(salt({ left: b('phi'), right: b('Cl-') })), /^contacts\.left\.bath\.reference: a bath read as its φ \('phi'\) is a voltage only against another bath read as φ in the same material \(contacts\.right's bath has a reference electrode\)/);
   const two = salt({ left: b('phi'), right: b('phi') }, { library: [aqueous(['Na+', 'Cl-']), aqueous(['Na+', 'Cl-'], { material: 'gel' })], regions: [{ name: 'a', material: 'water', length: 1e-6 }, { name: 'b', material: 'gel', length: 1e-6 }] });
   refused(() => compile(two), /a bath read as its φ \('phi'\) is a voltage only against another bath read as φ in the same material \(here 'water' and 'gel'\)/);
   const water = aqueous(['Na+', 'Cl-']);
   const dh = salt({ left: b('phi'), right: b('phi') }, { library: undefined, species: water.species, materials: { water: { ...water.materials.water, statistics: [{ type: 'debye-huckel', species: ['Na+', 'Cl-'] }] } } });
   refused(() => compile(dh), /'phi' is exact only between ideal solutions, and 'water' has a statistics model/);
+});
+
+// A port's bath under D6, as a contact's: its reference required; 'phi' (the port's V the outside's φ)
+// only where every bath is read so in one material; a species or a kit electrode reads the port's V as
+// that electrode in the outside. A salt held by a φ-read bath at 100 mM, a port along it leaking K⁺ and
+// Cl⁻ to an outside at 10 mM, at I = 0: read by Cl⁻ (or AgAgCl, the same up to its constant on both
+// baths) the port sits (RT/F)·ln 10 above its φ reading, the Cl⁻ electrodes' Nernst difference
+test('a port\'s bath (D6): its reference required, \'phi\' only where every bath is, a species or AgAgCl read as that electrode in the outside', () => {
+  const inside = { 'K+': 100, 'Cl-': 100 }, outside = { 'K+': 10, 'Cl-': 10 };
+  const leaky = (portBath, ref) => ({
+    version: 2, T: 298.15, species: [{ name: 'K+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],
+    materials: { water: { epsr: 0, species: { 'K+': { D: 1.957e-9, mu0: 0 }, 'Cl-': { D: 2.032e-9, mu0: 0 } } } },
+    regions: [{ name: 'cell', material: 'water', length: 1e-4, c0: inside }],
+    contacts: { left: bath(inside, { reference: ref, V: 0 }) },
+    ports: { leak: { region: 'cell', window: [0, 1e-4], I: 0, bath: portBath, species: { 'K+': { type: 'conductance', G: 1 }, 'Cl-': { type: 'conductance', G: 1 } } } },
+    grid: { hmin: 1e-5, hmax: 1e-5 } });
+  refused(() => compile(leaky({ c: outside }, 'phi')), /^ports\.leak\.bath\.reference: give the bath's reference, a species \('Cl-'\) or a half-reaction \(AgAgCl\), or 'phi' where it is exact/);
+  refused(() => compile(leaky({ c: outside, reference: 'phi' }, AgAgCl)), /^ports\.leak\.bath\.reference: a bath read as its φ \('phi'\) is a voltage only against another bath read as φ in the same material \(contacts\.left's bath has a reference electrode\)/);
+  refused(() => compile(leaky({ c: outside, reference: 'Cl-' }, 'phi')), /^contacts\.left\.bath\.reference: a bath read as its φ \('phi'\) is a voltage only against another bath read as φ in the same material \(ports\.leak's bath has a reference electrode\)/);
+  refused(() => compile(leaky({ c: outside, reference: 'Na+' }, 'Cl-')), /^ports\.leak\.bath\.reference: 'Na\+' must be a charged species of the bath \(K\+, Cl-\)/);
+  const V = (b, ref) => { const r = compile(leaky(b, ref)).solve(); assert.equal(r.ok, true, r.reason); return r.terminals.leak.V; };
+  const phi = V({ c: outside, reference: 'phi' }, 'phi'), nernst = ((GAS_CONSTANT * 298.15) / FARADAY) * Math.log(10);
+  assert.ok(Math.abs(phi) < 1e-9, `φ-read, equal leaks: the port at the inside's φ, ${phi}`);
+  for (const ref of ['Cl-', AgAgCl]) {
+    const v = V({ c: outside, reference: ref }, ref);
+    assert.ok(Math.abs(v - phi - nernst) < 1e-9, `${ref.ion ?? ref}: ${v} − ${phi} vs (RT/F)·ln 10 = ${nernst}`);
+  }
+  // a bath offset moves the port's reading by itself
+  assert.ok(Math.abs(V({ c: outside, reference: 'Cl-', offset: 0.01 }, 'Cl-') - phi - nernst + 0.01) < 1e-9, 'offset');
 });
 
 test('ports keyed by name, the window in device x; 1.x\'s array and from/to refused; src2\'s messages in the port\'s name', () => {

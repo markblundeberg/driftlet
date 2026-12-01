@@ -836,6 +836,15 @@ function planeKinetics(mat, participants, zetaOf, base, params, rest, excess = f
   return { law: inConcentrations(base, params.length, participants.length + rest.length, shape, excess), params: [...params, ...blocks], inputs: [...inputs, ...rest] };
 }
 
+// SRH's trap levels at a node: n₁ (the law's, or n_i there by default) and p₁ = n_i²/n₁, with
+// n_i² = c_ref,n c_ref,p e^{−(μ°_n + μ°_p)/RT} from the node's μ° and c_ref (a graded region's;
+// ideal statistics, srhStat scaling the emission by γ)
+function srhLevels(mat, n, p, given, RT) {
+  const ni2 = mat.cRef[n] * mat.cRef[p] * Math.exp(-(mat.mu0[n] + mat.mu0[p]) / RT);
+  const n1 = given ?? Math.sqrt(ni2);
+  return { n1, p1: ni2 / n1 };
+}
+
 // A bulk reaction, at every node of every region whose material it runs in: mass action, its
 // forward rate reading the reactants' concentrations; or SRH or Auger on a negative and a positive
 // carrier, reading both carriers' (kinetics, above: an ideal store's activity is its c/c_ref). The
@@ -858,8 +867,11 @@ function reaction(spec, k, r) {
     } else {
       const { n, p } = rx.carriers, P = rx.params[m];
       if (rx.law === 'auger') built = kinetics(spec, g, mat, [n, p], auger, [vol, mat.cRef[n], mat.cRef[p], P.Cn, P.Cp], [a]);
-      else if (!modelled(mat, n, p)) built = kinetics(spec, g, mat, [n, p], srh, [vol, mat.cRef[n], mat.cRef[p], P.tauP, P.tauN, P.tauP * P.n1 + P.tauN * P.p1], [a]);
-      else built = kinetics(spec, g, mat, [n, p], srhStat, [vol, mat.cRef[n], mat.cRef[p], P.tauP, P.tauN, P.tauP * P.n1, P.tauN * P.p1], [a], true);
+      else {
+        const { n1, p1 } = srhLevels(mat, n, p, P.n1, spec.RT);
+        if (!modelled(mat, n, p)) built = kinetics(spec, g, mat, [n, p], srh, [vol, mat.cRef[n], mat.cRef[p], P.tauP, P.tauN, P.tauP * n1 + P.tauN * p1], [a]);
+        else built = kinetics(spec, g, mat, [n, p], srhStat, [vol, mat.cRef[n], mat.cRef[p], P.tauP, P.tauN, P.tauP * n1, P.tauN * p1], [a], true);
+      }
     }
     channels.push({ id: `rx${k}@${g}`, carries: 'species', secondLaw: 'dissipative', nu, support: [[g, vol]], ...fixedShare(rx, rx.path), ...built });
   }
