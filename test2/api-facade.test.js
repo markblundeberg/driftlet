@@ -139,7 +139,7 @@ test('options by name: 1.x\'s renamed, a misspelling\'s nearest named; numerics 
   callError(() => dev.advance({ from: on, by: 1e-6, numerics: { rtol: 1e-6 } }), /^advance: numerics\.rtol: rtol is the call's own, at the top level \(advance\(\{ rtol, … \}\)\)/);
   callError(() => dev.advance({ from: on, by: 1e-6, until: { V: { right: { below: 0 } } } }), /^advance: until .* src2 can't yet/);
   callError(() => dev.advance({ from: on, by: 1e-6, record: 'steps' }), /^advance: record: 'steps' .* src2 can't yet/);
-  callError(() => dev.advance({ from: on, by: 1e-6, record: { every: 1e-7, probes: [] } }), /^advance: record\.probes is the draft's; src2 can't yet/);
+  callError(() => dev.advance({ from: on, by: 1e-6, record: { every: 1e-7, probes: [] } }), /^advance: record\.probes is a list of probes, e\.g\. /);
   callError(() => dev.solve({ newtonOnly: true }), /^solve: newtonOnly converges from a state or says why: give from/);
   const n = dev.solve({ from: on, V: { right: 0.01 }, newtonOnly: true });
   assert.equal(n.ok, true, n.reason);

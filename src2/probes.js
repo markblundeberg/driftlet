@@ -1,0 +1,106 @@
+// record.probes, the facade's (api.js advance; 1.x's advance probes, #78): what a detector inside the
+// device reads at each time a record lands on.
+//
+// CONTRACT
+//
+// probeReader(model, probes, fail) → read(state) → number[], one reading per probe, of a state as
+// solution() reads it (readout.js): the same numbers as the result's own readouts, so a probe at a call's
+// end is its end state's. fail(message) throws (the facade's CallError); every probe is checked by name
+// before any step. The forms:
+//   { x, species, quantity: 'c' (mol/m³, the default) | 'mu' (J/mol) | 'V' (the species voltage μ̄/zF, V),
+//     region? }  a species at a point
+//   { x, quantity: 'phi', region? }  φ (V) at a point
+//   { interface: 'A|B', flux: species }  a species' flux through a face (mol/(m²·s), toward +x), as
+//     r.interfaces['A|B'].flux reports it (a face whose species pass by a tie: not a membrane's links)
+//   { interface: 'A|B', gate: name }  a gate's fraction open
+// A point between two nodes reads the linear interpolation of the two, in its region; a point on a face
+// (both regions' end node) reads the side where the quantity is (a species present on one side only), and
+// where both have it, region (a name) says which. A species absent from the region read, a quantity of a
+// neutral species' V, a point outside the device and an unknown key are refused by name; so is 1.x's
+// numbered face (2.0 names a face 'A|B').
+import { solution, faceEntryKind } from './readout.js';
+import { nearest } from './options.js';
+
+const POINT = ['x', 'species', 'quantity', 'region'], FACE = ['interface', 'flux', 'gate'];
+const QUANTITIES = ['c', 'mu', 'V', 'phi'];
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+export function probeReader(model, probes, fail) {
+  const need = (ok, message) => { if (!ok) fail(message); };
+  need(Array.isArray(probes) && probes.length > 0, 'advance: record.probes is a list of probes, e.g. [{ x: 1e-6, species: \'K+\' }, { x: 0, quantity: \'phi\' }, { interface: \'A|B\', gate: \'m\' }]');
+  const { spec, layout: L } = model, { grid, species, regions, faces } = spec;
+  const speciesNames = species.map((sp) => sp.name), faceNames = faces.map((f) => f.name);
+  const plan = probes.map((p, k) => {
+    const path = `advance: record.probes[${k}]`;
+    need(isObj(p), `${path} is an object: { x, species, quantity, region } or { interface, flux | gate }`);
+    const face = Object.hasOwn(p, 'interface'), known = face ? FACE : POINT;
+    // (1.x's numbered face first: its species key is 1.x's too)
+    if (face && typeof p.interface === 'number') facePlan(p, path);
+    for (const key of Object.keys(p)) {
+      if (known.includes(key)) continue;
+      const near = nearest(key, new Set(known));
+      need(false, `${path}: ${JSON.stringify(key)} is not a probe's key${near ? `: did you mean ${near}?` : ''} (${face ? 'a face\'s probe takes interface and one of flux or gate' : 'a point\'s probe takes x, species, quantity and region'})`);
+    }
+    return face ? facePlan(p, path) : pointPlan(p, path);
+  });
+  function facePlan(p, path) {
+    if (typeof p.interface === 'number') {
+      const name = faceNames[p.interface] ?? faceNames[0] ?? 'A|B';
+      const said = p.gate !== undefined ? `a gate there is { interface: '${name}', gate: '${p.gate}' }` : `a species' flux through it is { interface: '${name}', flux: '${p.species ?? p.flux ?? speciesNames[0]}' }`;
+      need(false, `${path}.interface: a face is named in 2.0, '${name}' (1.x numbered them), and ${said}`);
+    }
+    const f = faceNames.indexOf(p.interface);
+    need(f >= 0, `${path}.interface: no face ${JSON.stringify(p.interface)} (this device has ${faceNames.length ? faceNames.map((n) => `'${n}'`).join(', ') : 'none: one region'})`);
+    const name = faceNames[f];
+    need((p.flux === undefined) !== (p.gate === undefined), `${path}: a face's probe reads one of flux (a species' name) or gate (a gate's name)`);
+    if (p.gate !== undefined) {
+      const gates = (faces[f].gates ?? []).map((g) => g.name);
+      need(gates.includes(p.gate), `${path}.gate: '${name}' has no gate ${JSON.stringify(p.gate)}${gates.length ? ` (it has ${gates.join(', ')})` : ' (it has none)'}`);
+      return { read: (s) => s.faces.find((e) => e.name === name && e.kind === 'gate' && e.gate === p.gate).value };
+    }
+    // (the species whose flux solution() reports at the face: its ties of a species' level)
+    const fc = L.faces.find((q) => q.index === f), reported = (fc?.unknowns ?? []).filter((e) => faceEntryKind(e) === 'flux').map((e) => speciesNames[e.species]);
+    need(speciesNames.includes(p.flux), `${path}.flux: no species ${JSON.stringify(p.flux)} (this device has ${speciesNames.join(', ')})`);
+    need(reported.includes(p.flux), `${path}.flux: '${name}' reports no flux of ${JSON.stringify(p.flux)} (it reports ${reported.length ? reported.join(', ') : 'none'})`);
+    return { read: (s) => s.faces.find((e) => e.name === name && e.kind === 'flux' && e.species === p.flux).value };
+  }
+  function pointPlan(p, path) {
+    const quantity = p.quantity ?? (p.species === undefined ? undefined : 'c');
+    need(quantity === undefined || QUANTITIES.includes(quantity), `${path}.quantity is 'c' (mol/m³, the default), 'mu' (J/mol), 'V' (the species voltage, V) or 'phi' (φ, V), got ${JSON.stringify(p.quantity)}`);
+    need(quantity !== undefined, `${path}: a point's probe reads a species (species: 'K+', its c by default) or φ (quantity: 'phi')`);
+    let i = -1;
+    if (quantity === 'phi') need(p.species === undefined, `${path}.species: φ is no species' quantity: leave species out`);
+    else {
+      need(p.species !== undefined, `${path}.species: '${quantity}' is a species' quantity: name it (species: '${speciesNames[0]}')`);
+      i = speciesNames.indexOf(p.species);
+      need(i >= 0, `${path}.species: no species ${JSON.stringify(p.species)} (this device has ${speciesNames.join(', ')})`);
+      need(quantity !== 'V' || species[i].z !== 0, `${path}: '${p.species}' is neutral, so it has no voltage: read 'c' or 'mu'`);
+    }
+    const x = grid.x, last = x[grid.nNodes - 1];
+    need(typeof p.x === 'number' && p.x >= 0 && p.x <= last, `${path}.x (${typeof p.x === 'number' ? `${p.x} m` : JSON.stringify(p.x)}) is outside the device (0 to ${last} m)${typeof p.x === 'number' ? '' : ': a position in m'}`);
+    const inside = (r) => p.x >= x[grid.regionStart[r]] && p.x <= x[grid.regionEnd[r]];
+    const present = (r) => (i < 0 ? true : !!spec.materials[regions[r].material].present[i]);
+    let r;
+    if (p.region !== undefined) {
+      r = typeof p.region === 'string' ? regions.findIndex((reg) => reg.name === p.region) : -1;
+      need(r >= 0, `${path}.region is a region's name (${regions.map((reg) => reg.name).join(', ')}), got ${JSON.stringify(p.region)}`);
+      need(inside(r), `${path}.x (${p.x} m) is outside region ${JSON.stringify(p.region)}`);
+    } else {
+      const sides = regions.flatMap((_, q) => (inside(q) ? [q] : [])), able = sides.filter(present);
+      need(able.length <= 1, `${path}.x (${p.x} m) is on the face between ${able.map((q) => JSON.stringify(regions[q].name)).join(' and ')}: give region, the side to read`);
+      r = able[0] ?? sides[0];
+    }
+    need(present(r), `${path}: '${p.species}' is absent from region ${JSON.stringify(regions[r].name)}, so there's nothing to read at x = ${p.x} m`);
+    const g0 = grid.regionStart[r], g1 = grid.regionEnd[r];
+    let g = g0;
+    while (g + 1 < g1 && x[g + 1] < p.x) g++;
+    const w = x[g + 1] > x[g] ? (p.x - x[g]) / (x[g + 1] - x[g]) : 0;
+    const of = (s) => (quantity === 'phi' ? s.phi : s[quantity][p.species]);
+    // (a node itself reads its value exactly: 0·NaN beside it would be NaN)
+    return { read: (s) => { const v = of(s); return w === 0 ? v[g] : w === 1 ? v[g + 1] : (1 - w) * v[g] + w * v[g + 1]; } };
+  }
+  return (state) => {
+    const s = solution(model, state);
+    return plan.map((q) => q.read(s));
+  };
+}

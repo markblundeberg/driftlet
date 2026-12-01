@@ -1008,7 +1008,7 @@ one when this list is worth it.
   each terminal's supply by species and bulk and face reaction rates; advance's `record` lands a
   trace inside one call (the Fe CV every millivolt in 1,708 steps, not 40,598). Still to come for
   the facade (api-draft §6): light as a control; fixed participants (since built, below);
-  `budgetMs` and `until`; the extension API's handles and compile-time probes, and a mirror probe;
+  `until`; the extension API's handles and compile-time probes, and a mirror probe;
   the bath's 1.x guards; a port's reaction rates as a readout.
 - **Fixed participants in src2 (1 Dec, Stage 4's B2), done:** 1.x's `fixed: { name: μ }` (a solid, the
   solvent, a gas at a set pressure, ATP) in bulk mass action, at a conductor's face, at a port and in
@@ -1037,7 +1037,7 @@ one when this list is worth it.
   2.0 definition (T required, named regions, keyed faces, ports and light, `capacitance`,
   `'uncharged'`, a bath by its reference with 1.x's guards, `gating` on the face), the kit's pieces,
   1.x's entry points as stubs naming their 2.0 form, and the three worked examples as tests. Not
-  yet: light as a control; `budgetMs`, `until`, `record: 'steps'` and probes; extensions; a bath of
+  yet: light as a control; `until` and `record: 'steps'`; extensions; a bath of
   its own material or under statistics; `driftlet/worker` and the kit's live(), check(), describe(),
   traces(); user docs (device.md, llms.txt and the README still describe 1.x); a migration page.
   Found on the way, in src2's advance: a BDF2 call whose state carries the last call's step history
