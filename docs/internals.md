@@ -1090,7 +1090,7 @@ and the variants' lineage, or `{ from }`):
 | What changed | What carry keeps | How |
 | --- | --- | --- |
 | nothing (the same key) | the state itself | returned as it is |
-| a drive's kind (a variant) | everything, exactly; a steady state stays steady | the new terminal's V the old drive's; the switched drive the state's own: I its readout current, V its voltage, a source behind R at V + I·R |
+| a drive's kind (a variant) | everything, exactly; a steady state stays steady (not its `errorBound`, which bounded the other problem's root: a solve bounds it again) | the new terminal's V the old drive's; the switched drive the state's own: I its readout current, V its voltage, a source behind R at V + I·R |
 | the grid | a node's unknowns at its place: region by name, fraction along it; every conserved stretch's amount; a face's, port's and terminal's own unknowns by name | linear between old nodes, copied (both words) at one; then rule 2 and 3 below |
 | a region's length | the same, by fraction | a sealed region keeps its amount (half the concentration at twice the length); an open one its levels |
 | a material constant (ε, D, μ°, statistics) | levels where the stretch is open, amounts where it is sealed | rule 2 and 3 |
@@ -1104,9 +1104,19 @@ rows mean (a region and a species, held boxes included), its levels shifted toge
 φ̂ at every strictly neutral node held to its box's neutrality (one Newton solve over the stretches,
 φ̂'s diagonal eliminated). Rule 3: the step's own projection onto the algebraic rows
 (step-start.js `projectStart`, before = the carried state, its `levels` option holding an open
-stretch's levels): every box keeps its amount to 128 ulps, every terminal its stored charge. The
-clock is kept; the BDF2 history isn't (warning `carry.restart`), and the status is `'carried'`,
-which impedance, stability and branch refuse: solve from it first.
+stretch's levels): every box keeps its amount to 128 ulps, and a terminal driven by a current or
+behind R its stored charge. One held at a voltage keeps its V, and its stored charge is what Gauss
+makes of the carried state: a regrid moves a plate's by its grid error (the salt cell's +0.062% on
+55 → 135 nodes mid-transient, +2.2% on 55 → 35), and an edit that changes a sealed region's fixed
+charge leaves the difference as the region's net charge, held against the plates (an n slab made
+twice as long, its electrons kept: −8.0e-4 C/m² on each plate, 3.9 V across it, where a cold start
+of the new device is flat). Each that moves past 1e-9 of its own and the device's charge is
+recorded (`carried.charges`) and said (warning `carry.charge`). The clock is kept; the BDF2 history
+isn't (warning `carry.restart`). The terminal currents are the carried state's own, the step's
+Shockley–Ramo reading at it (src2/state-current.js, the drive held still): read as a steady
+state's, they were its contact boxes' supplies, 0.394 A/m² for a regridded diode passing 0.205 (the
+advance-promise review's F6). The status is `'carried'`, which impedance, stability and branch
+refuse: solve from it first.
 
 A state of any other device is refused by every verb and by `solution()`, naming carry; a model's
 key counts a function by its source (two extensions with one law name and parameters but other code

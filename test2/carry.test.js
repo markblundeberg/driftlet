@@ -102,7 +102,7 @@ test('regrid mid-transient: the clock kept, the BDF2 history not carried (it say
   assert.ok(c.ok, c.reason);
   assert.equal(c.state.time, a.state.time);
   assert.equal(c.state.history, undefined);
-  assert.deepEqual(c.warnings.map((w) => w.code), ['carry.restart']);
+  assert.deepEqual(c.warnings.map((w) => w.code), ['carry.restart', 'carry.charge']); // (its plates' charge, F7's test)
   assert.match(c.warnings[0].message, /not carried onto a new device: the next advance starts with a backward-Euler step/);
   const b = advance(fine, c.state, {}, { t1: 2e-8 });
   assert.ok(b.ok, b.reason);
@@ -130,7 +130,8 @@ test('a switch from V to I at the state\'s own current returns the same state, t
   // the carry alone: exact, and still a steady state
   const c = carry(variant(m, { left: 'I' }), s.state);
   assert.ok(c.ok && c.state.status === 'steady' && c.carried.exact, c.reason);
-  assert.equal(c.state.errorBound, s.state.errorBound);
+  // (the V problem's bound is no bound on the I problem's root: F8, its own test below)
+  assert.equal(c.state.errorBound, undefined);
   assert.ok(Math.abs(c.state.controls.I.left - I0) <= 4 * EPS * Math.abs(I0), `the switched terminal held at its own current: ${c.state.controls.I.left} against ${I0}`);
   assert.equal(c.state.controls.V.right, s.state.controls.V.right, 'the other terminal as it was');
   // back at its own voltage: the V state again
@@ -397,4 +398,74 @@ test('a chained session: solve, advance, regrid, carry, advance, edit, carry, so
   assert.ok(b.ok && bc.ok, b.reason ?? bc.reason);
   const end = (br) => br.points.at(-1).terminals.left.current;
   assert.ok(Math.abs(end(b) - end(bc)) <= 1e-7 * Math.abs(end(bc)), `${end(b)} against ${end(bc)}`);
+});
+
+// The Fable review of the advance promise (2.0/review-advance-promise, F6–F8; x/x7-carry.mjs)
+
+test('F6: a carried state\'s terminal current is its own (the step\'s Shockley–Ramo reading at it), not its contact boxes\' supplies; a switch from it holds that current', () => {
+  // the diode steady at 0.3 V, carried to 250 nodes: its readout said 0.39384 A/m² (right −0.39384),
+  // where the terminal passes 0.2047 at 1e-13 s and 0.20393 at the new grid's steady state
+  const m = compile(fx.diode()), s = solve(m, null, { V: { left: 0.3 } }).state;
+  for (const grid of [{ hmin: 1e-9, hmax: 2e-8 }, { hmin: 2e-8, hmax: 2e-7 }]) {
+    const g = regrid(m, grid), c = carry(g, s);
+    assert.ok(c.ok, c.reason);
+    const read = solution(g, c.state).terminals;
+    const a = advance(g, { ...c.state, time: 0 }, {}, { t1: 1e-15 });
+    assert.ok(a.ok, a.reason);
+    const after = a.state.terminals.left.current;
+    assert.ok(Math.abs(read.left.current - after) <= 1e-3 * Math.abs(after), `${g.spec.grid.nNodes} nodes: the carried state reads ${read.left.current}, its first femtosecond passes ${after}`);
+    assert.ok(Math.abs(read.left.current + read.right.current) <= 1e-6 * Math.abs(after), `Kirchhoff at an instant: ${read.left.current} and ${read.right.current}`);
+    // rule 5 from the carried state: the held current is that reading
+    const sw = carry(variant(g, { left: 'I' }), c.state);
+    assert.ok(sw.ok, sw.reason);
+    assert.equal(sw.state.controls.I.left, read.left.current);
+  }
+});
+
+test('F7: rule 3 at a held voltage: a plate\'s charge moved by the carry is recorded and said, and an edit that changes a sealed region\'s fixed charge says what it leaves charged', () => {
+  // a regrid mid-transient: the salt cell's plates took up +0.062% (55 → 135 nodes) and +2.2% (55 → 35)
+  // with no word; held at a voltage, a plate's charge is what Gauss makes of the carried state
+  const m = compile(fx.salt({ V: 0 })), s = solve(m, null);
+  const a = advance(m, s.state, { V: { right: 0.1 } }, { t1: 1e-8 });
+  assert.ok(a.ok, a.reason);
+  for (const grid of [{ hmin: 2e-10, hmax: 1e-8 }, { hmin: 5e-9, hmax: 1e-7 }]) {
+    const g = regrid(m, grid), c = carry(g, a.state);
+    assert.ok(c.ok, c.reason);
+    const q0 = solution(m, a.state).terminals, q1 = solution(g, c.state).terminals;
+    const w = c.warnings.find((x) => x.code === 'carry.charge');
+    assert.ok(w, `${g.spec.grid.nNodes} nodes: the plates' ${q0.right.charge} → ${q1.right.charge} C/m², unsaid (${JSON.stringify(c.warnings)})`);
+    for (const side of ['left', 'right']) {
+      assert.equal(c.carried.charges[side].before, q0[side].charge);
+      assert.equal(c.carried.charges[side].after, q1[side].charge);
+    }
+    assert.match(w.message, /held at a voltage/);
+  }
+  // a sealed n slab between plates at 0 V made twice as long: its electrons kept, its donors doubled,
+  // so it carries +1.6e-3 C/m², −8.0e-4 on each plate and 3.9 V across it; a cold start is flat
+  const plate = (V) => ({ V, phi: { type: 'capacitive', C: 0.01 }, zeroCharge: 0 });
+  const ND = fx.perCm3(1e16), F = 96485.33212;
+  const slab = compile({ T: 300, species: [{ name: 'e-', z: -1 }], materials: { Si: fx.silicon(['e-']) }, regions: [{ name: 'n', material: 'Si', length: 1e-6, fixedCharge: ND * F, c0: { 'e-': ND } }], contacts: { left: plate(0), right: plate(0) } });
+  const ss = solve(slab, null).state, long = edit(slab, { 'regions/n/length': 2e-6 }), c = carry(long, ss);
+  assert.ok(c.ok, c.reason);
+  const w = c.warnings.find((x) => x.code === 'carry.charge');
+  assert.ok(w, `no word: ${JSON.stringify(c.warnings)}`);
+  assert.match(w.message, /region 'n''s fixed charge goes from 1\.6\d*e-3 to 3\.2\d*e-3 C\/m²/);
+  assert.match(w.message, /a cold start of the new device/);
+  assert.ok(Math.abs(c.carried.charges.left.after + 8.0e-4) <= 2e-5, `left plate ${c.carried.charges.left.after}`);
+  // a regrid that moves a contact's charge by less than 1e-9 of the device's says nothing (the diode's
+  // ohmic contact boxes: 1.42e-13 C/m², moved 2e-16, against 6e-3 C/m² of charge in the device)
+  const d = compile(fx.diode()), ds = solve(d, null, { V: { left: 0.3 } }).state, cd = carry(regrid(d, { hmin: 1e-9, hmax: 2e-8 }), ds);
+  assert.deepEqual(cd.warnings.map((x) => x.code), []);
+});
+
+test('F8: a kind switch keeps a steady state steady but not its error bound, which bounded the other problem\'s root; a solve from it bounds it again', () => {
+  // at −1 V the diode's I-held root moves 637× further per unit of residual than its V-held one: the
+  // kept 2e-8 RT bounded nothing there
+  const m = compile(fx.diode()), s = solve(m, null, { V: { left: -1 } });
+  assert.ok(s.ok && s.state.errorBound > 0, s.reason);
+  const I0 = solution(m, s.state).terminals.left.current, c = carry(variant(m, { left: 'I' }), s.state);
+  assert.ok(c.ok && c.state.status === 'steady', c.reason);
+  assert.equal(c.state.errorBound, undefined, 'no bound carried across the switch');
+  const r = solve(m, c.state, { I: { left: I0 } });
+  assert.ok(r.ok && r.state.errorBound > 0, r.reason);
 });

@@ -41,19 +41,32 @@
 //      edit can't make or destroy matter.)
 //   3. The state is then put on the new device's algebraic rows (Gauss, faces, terminals) as a
 //      transient's jump is (step-start.js projectStart, before = the carried state): every box keeps
-//      its amount and every terminal its stored charge, to 128 ulps.
+//      its amount to 128 ulps, and every terminal driven by a current or behind R its stored charge.
+//      A terminal held at a voltage keeps its V; its stored charge (a plate's, a pinned contact's) is
+//      what Gauss makes of the carried state there, so it can move (a regrid's charge profile, an edit
+//      of a sealed region's fixed charge: its electrons kept, its donors doubled, the difference its
+//      net charge, held against the plates). Each that moves by more than 1e-9 of the larger of its
+//      own charge and the device's gross charge (Σ|charge| over its stores) is recorded (carried.charges
+//      { name: { before, after } }, C/m²) and said (warning 'carry.charge', naming each region whose
+//      fixed charge the change moved).
 //   4. Clock kept. Its laws' targets are its own amounts' (each conserved combination of the new
 //      drive), its controls and drive sample the old ones by terminal name. The BDF2 history, the
 //      last step's terminal currents and tie fluxes are not carried: the next advance starts with a
-//      backward-Euler step, and a carried state with history says so (warning 'carry.restart'). The
+//      backward-Euler step, and a carried state with history says so (warning 'carry.restart'). Its
+//      terminal currents are its own on the new device: the step's Shockley–Ramo reading at it
+//      (state-current.js, the drive held still), which solution() reports and rule 5 holds (read as
+//      a steady state's, it was its contact boxes' supplies, 0.394 A/m² for a regridded diode passing
+//      0.205; where the reading can't be made, NaN, said by warning 'carry.current'). The
 //      status is 'carried', which impedance, stability and branch refuse (solve from it first),
 //      except across a drive's kind alone (rule 5).
 //   5. Between two drive variants of one definition (a terminal held at V, at I, or at V behind R:
 //      variant(), below) nothing but the terminals changes: every unknown is copied exactly, a new
 //      terminal voltage is the old drive's, and the switched terminal's drive is the state's own (a
 //      current its readout, (V_src − V)/R behind R; a voltage its V; a source behind R' at V + I·R').
-//      A steady state stays steady (its status, bound and certificate kept): the switch is a new
-//      steady problem only once a call names another value.
+//      A steady state stays steady (its status and certificate kept, its last step's readings too),
+//      but not its errorBound, which bounded the other problem's root (at a reverse diode a held
+//      current's root moves 637× further per unit of residual than a held voltage's): a solve from it
+//      bounds it again. The switch is a new steady problem only once a call names another value.
 //
 // variant(model, kinds) → the model with terminals driven otherwise: kinds { name: 'V' | 'I' | ['R',
 // Ω·m²] }, the others as model's. Compiled once per kind set and held by its family (its root's
@@ -75,6 +88,8 @@ import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { named, namedError, told } from './names.js';
 import { solution } from './readout.js';
+import { stepEquation } from './step-equation.js';
+import { stateCurrent } from './state-current.js';
 
 const GRID_KEYS = ['hmin', 'hmax', 'ratio', 'minCells', 'hLeft', 'hRight'];
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -421,12 +436,82 @@ function carryRun(model, old, state) {
   });
   if (state.history) warnings.push({ code: 'carry.restart', message: `the state's transient history (its last step, ${state.history.step} s) is not carried${switchOnly ? ' across a switch of a drive\'s kind' : ' onto a new device'}: the next advance starts with a backward-Euler step` });
   const steady = switchOnly && state.status === 'steady';
+  // (a carried state's terminal currents: its own, the Shockley–Ramo reading on the new device; a
+  // switch's, the state's readings as they were, by name)
+  let terminals;
+  if (switchOnly) {
+    if (state.terminals) terminals = Object.fromEntries(model.terminals.filter((t) => state.terminals[t.name]).map((t) => [t.name, { ...state.terminals[t.name] }]));
+  } else {
+    const read = currentsAt(model, out.u, out.uLo, drive);
+    if (read.why) warnings.push({ code: 'carry.current', message: `the carried state's terminal currents can't be read on the new device (${read.why}): they are NaN until a solve or a step` });
+    terminals = read.terminals;
+  }
+  // rule 3 at a held voltage: each terminal's stored charge as Gauss makes it, recorded where it moved
+  const charges = {};
+  if (!switchOnly) {
+    const ows = evaluate(old, state.u, state.uLo, oldDrive, sample(old).ws);
+    let gross = 0;
+    for (const st of L.stores) if (st.charge) gross += Math.abs(st.charge * ws.amount[st.index]);
+    const moved = [];
+    model.terminals.forEach((t, k) => {
+      const j = old.terminals.findIndex((q) => q.name === t.name);
+      if (j < 0) return;
+      const before = FARADAY * ows.Q[j], after = FARADAY * ws.Q[k];
+      // (past 1e-9 of the larger of its own charge and the device's gross charge: an ohmic contact's
+      // box, 1.4e-13 C/m² in a diode whose charges are 6e-3, moves 2e-16 on a regrid, unsaid)
+      const floor = 1e-9 * Math.max(Math.abs(before), Math.abs(after), FARADAY * gross);
+      if (!(Math.abs(after - before) <= floor)) { charges[t.name] = { before, after }; moved.push(t.name); }
+    });
+    if (moved.length) {
+      const fixedOld = fixedCharges(old, ows), fixedNew = fixedCharges(model, ws);
+      const changed = [...fixedNew].filter(([r, q]) => fixedOld.has(r) && !(Math.abs(q - fixedOld.get(r)) <= 1e-9 * Math.max(Math.abs(q), Math.abs(fixedOld.get(r)))));
+      const at = (x) => Number(x.toPrecision(4)).toExponential();
+      warnings.push({
+        code: 'carry.charge', terminals: charges,
+        message: `the carry moved the stored charge of ${moved.map((n) => `${n} (${at(charges[n].before)} → ${at(charges[n].after)} C/m²)`).join(', ')}, held at a voltage: its charge is what Gauss makes of the carried state, not kept${changed.length ? `; region ${changed.map(([r, q]) => `'${r}''s fixed charge goes from ${at(fixedOld.get(r))} to ${at(q)} C/m²`).join(', ')} while its sealed amounts are kept, so the difference is its net charge, held against the terminals (a cold start of the new device would neutralize it with c0)` : ' (a regrid moves a charge profile by its grid error)'}`,
+      });
+    }
+  }
   const next = {
     modelKey: model.key, u: out.u, uLo: out.uLo, targets, driveSample: drive, controls: model.controlsOf(drive),
     status: steady ? 'steady' : 'carried', ...(state.time !== undefined && { time: state.time }),
-    ...(steady && state.errorBound !== undefined && { errorBound: state.errorBound }), ...(steady && state.certified && { certified: state.certified }),
+    ...(steady && state.certified && { certified: state.certified }), ...(terminals && { terminals }),
   };
-  return { ok: true, state: next, warnings, carried: { exact: switchOnly || exact, switched: switchOnly } };
+  return { ok: true, state: next, warnings, carried: { exact: switchOnly || exact, switched: switchOnly, ...(Object.keys(charges).length && { charges }) } };
+}
+
+// each terminal's current at a state of model (A/m², into the device), the drive held still: the
+// step's Shockley–Ramo reading (state-current.js), as advance reads a step's; { terminals } or
+// { terminals of NaN, why }
+const READ = { rowTol: 2e-13, levelTol: 2e-14, balanceTol: 1e-8 };
+function currentsAt(model, u, uLo, drive) {
+  const x = sample(model), nt = model.terminals.length;
+  x.u.set(u); x.uLo.set(uLo); x.V.set(drive);
+  evaluate(model, x.u, x.uLo, x.V, x.ws);
+  const into = new Float64Array(nt).fill(NaN), parts = { conduction: new Float64Array(nt).fill(NaN), displacement: new Float64Array(nt).fill(NaN) };
+  let why = null, sc = null;
+  try {
+    sc = stateCurrent(model, stepEquation(model, model.drive(), storagePlan(model), READ, { iterations: 0, factorizations: 0 }));
+    const r = sc.refresh(x);
+    if (!r.usable) why = r.why ?? 'its reading is unusable here';
+    else sc.read(x, into, null, parts);
+  } catch (error) {
+    why = error.message;
+  }
+  const terminals = Object.fromEntries(model.terminals.map((t, k) => [t.name, { current: into[k], conduction: parts.conduction[k], displacement: parts.displacement[k], ...(sc && !why && { currentResolution: sc.rounding(x, k) }) }]));
+  return { terminals, ...(why && { why }) };
+}
+
+// each region's fixed charge (C/m², by name): its stores with no inputs ('fixed@g'), as evaluated
+function fixedCharges(model, ws) {
+  const out = new Map(), { grid, regions } = model.spec;
+  for (const st of model.layout.stores) {
+    const m = /^fixed@(\d+)$/.exec(st.id ?? '');
+    if (!m) continue;
+    const r = regions[grid.nodeRegion[+m[1]]].name;
+    out.set(r, (out.get(r) ?? 0) + FARADAY * st.charge * ws.amount[st.index]);
+  }
+  return out;
 }
 
 // a terminal's current at a state (A/m², into the device): its readout
