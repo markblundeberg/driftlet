@@ -1101,6 +1101,54 @@ sealed at ε > 0, sealed and strictly neutral with a port, open with a port, HH 
 kind's rule and refusal, the review's between-call paths and a chained session against cold; eleven
 targeted mutations of the carry each fail one of them (~/.cache/driftlet-claude/2.0/carry/mut).
 
+### The public API on the slice: the facade
+
+`src2/api.js` is 2.0's public API (the Stage 3 API draft, its decisions D1–D12), `src2/index.js` its
+entry (`compile`, the error classes, `units` and the constants, 1.x's retired exports as stubs) and
+`src2/kit.js` its kit; each states its contract at its head. `compile(def)` translates a 2.0
+definition onto src2's compile (`src2/api-definition.js`) and returns a frozen device holding no state.
+Its verbs (`solve`, `advance`, `impedance`, `stability`, `branch`, and `regrid`, `edit`, `carry`)
+each take one options object and return one envelope, `{ kind, ok, reason?, warnings, diagnostics,
+state?, start?, …readouts }`, its readouts lazy (one `solution()` on first read) and keyed by name
+(`terminals.right`, `interfaces['n|p']`, `ports.base`). A wrong call throws a `CallError` naming the
+fix (an unknown option, with 1.x's renames; `from: undefined`; a state of another device, naming
+`dev.carry(state)`; impedance, stability or branch without a steady state); a call that runs and
+can't answer returns `ok: false`, and each readout it lacks, and its state, throws a `ResultError`
+with the reason when read, through getters that aren't enumerable, so a failed result logs, spreads
+and posts. A terminal the call doesn't name keeps the state's drive and a drive's kind is a control
+(carry.js's `atCall`); a waveform `{ t, values, repeat? }` drives advance, its knots the step
+control's breakpoints, read at a knot by side (a repeating wave's knot in period q at x + q·P, as the
+breakpoint list writes it, so the two match exactly) and at the call's end on its left side (a jump
+there is the next call's). Options that collide are named apart: the call's accuracy knobs at the top
+(advance's `rtol`, `maxStep`, `method`, `step`), each verb's solver internals under `numerics`,
+checked against the verb's own option list (each src2 verb exports it).
+
+The translation: `T` required; `library` pieces merged by name; regions named (no `|` or `/`),
+`donors`/`acceptors` as fixed charge; faces keyed `'A|B'`; `capacitance: { C, zeroCharge }` as src2's
+capacitive φ law; `'uncharged'` as src2's `'neutral'`; ports and light keyed by name, a port's
+`window` in device x; a contact's `bath: { c, reference }` as src2's links, each species' offset from
+its level μ° + RT ln(c/c_ref) against the reference's (a species, a kit electrode `{ ion, offset }`
+such as AgAgCl's 1.13788 V, or `'phi'`, allowed only where every bath is read so in one ideal
+material), with 1.x's guards (neutral with the end's fixed charge to 1e-9, present, above 0, ideal,
+nothing beside it). Gates need `gating: { inside, voltage }`: an inside on the left flips each rate's
+midpoint and scale (src2's gates read φ_right − φ_left), and `voltage: 'bath-to-bath'` scales them by
+k = 1 − C·(λ_L/ε + λ_R/ε) and C by 1/k, λ from each side's bath or c0 in the face's ε, so Hodgkin and
+Huxley's numbers go in verbatim (`dev.gating` reads k). A function anywhere, 1.x's spellings (a
+capacitive φ law, `'neutral'`, a reference-less bath, a waveform on a terminal, ports as an array, a
+port's from/to, grade's species at its top) and keys a level doesn't take are refused by name;
+src2's own refusals pass through `respell`, which writes its paths (`ports[0]`, a contact's `phi.C`)
+and call hints (`solve(model, null)`, `carry(model, state)`) in the public spelling.
+
+What it can't do yet, each refused by name ("src2 can't yet"): light as a control of the call;
+`budgetMs`, `until`, `record: 'steps'` and `record.probes`; extensions (`compile(def, { extensions })`);
+a bath of its own material or under a statistics model. test2/api-*.test.js hold it: the three worked
+examples through the facade alone (the diode against Shockley's short diode and ε/w, the Fe²⁺ CV
+against Randles–Ševčík and 1.x's template, 22.66 A/m², E½ + 28.76 mV, 58.0 mV, and the axon against
+Hodgkin and Huxley's ODE to 0.07 mV over a spike at rtol 1e-4, mirrored too) and a chained session,
+the migration table row by row, the definition's translations against src2's own spelling, and the
+envelope; twenty targeted mutations of the facade, nineteen failing one of them
+(~/.cache/driftlet-claude/2.0/facade/mut).
+
 ## From a definition to a solution
 
 - `src/device.js`: `normalizeDevice(def)` validates a plain definition and returns the
