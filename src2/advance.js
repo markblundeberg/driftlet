@@ -74,7 +74,8 @@
 //   one face charge and V has no column; it needs that row read as its rate at h = 0) a two-terminal
 //   device's other current is minus the source's, by Kirchhoff, exactly (diagnostics.currentReading).
 // - currentError: the linearized error carried step by step (state.carried, through every call that
-//   passes its state on, and through a jump by its projection's own map). The numerical states solve
+//   passes its state on, through a jump by its projection's own map, and through carry() and a drive
+//   switched at a call, mapped as the unknowns are: carry.js's rule 6). The numerical states solve
 //   the step's rows; the trajectory solves them with BDF2's defect, −c₃·h³·F̈ (BE's (h²/2)·Ḟ): one
 //   back-substitution a step with the step's own factor. Measured, not proved: 0.95–1.07 of the true
 //   error on decays (the in-decay checkpoints, a jump inside a call and across two, a ramp, a port,
@@ -301,7 +302,10 @@ export function advance(model, state, drive, options) {
     if (at.reason) return told(model?.spec, { ok: false, reason: at.reason, diagnostics: {} });
     const own = at.state?.controls;
     const d = typeof drive === 'function' ? (t, side) => fillControls(at.model, drive(t, side), own) : at.controls;
-    return told(at.model?.spec, advanceRun(at.model, at.state, d, options));
+    // (a switch named at the call says what its carry said: the BDF2 history not carried, carry.restart)
+    const r = advanceRun(at.model, at.state, d, options);
+    if (at.warnings?.length && r.ok) r.warnings = [...at.warnings, ...(r.warnings ?? [])];
+    return told(at.model?.spec, r);
   } catch (error) {
     throw namedError(model?.spec, error);
   }
@@ -887,9 +891,11 @@ function attemptRun(model, state, drive, options, control, leases) {
     return reason;
   }
   // the reading at the start (after a jump at t0, at the jump), and what the state carries in: its
-  // estimate's ratio to the scale at t0 sets the cap's budget (control.cap, the head)
+  // estimate's ratio to the scale at t0 sets the cap's budget (control.cap, the head). (Measured before
+  // a jump at t0 too: a switch named at the call, R on a held V, starts with one, and its refusal said
+  // nothing of the 82× carried in.)
   let carriedIn = 0;
-  if (!switched && refreshReading(old)) {
+  if (refreshReading(old)) {
     sc.read(old, readLast, null);
     const into = errorsAt(old, new Float64Array(nT), null);
     for (let t = 0; t < nT; t++) if (Number.isFinite(into[t])) carriedIn = Math.max(carriedIn, Math.abs(into[t]) / scaleOf(readLast[t], t));

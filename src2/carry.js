@@ -48,6 +48,12 @@
 //      backward-Euler step, and a carried state with history says so (warning 'carry.restart'). The
 //      status is 'carried', which impedance, stability and branch refuse (solve from it first),
 //      except across a drive's kind alone (rule 5).
+//   6. advance's carried error (state.carried) comes along, mapped as the unknowns are (rule 1): copied
+//      by meaning across a drive's kind, interpolated between the old nodes onto a new grid; a
+//      terminal voltage the old device held as a drive carries none (it was exact); its BDF2 part
+//      (Eprevious) goes with the history. A lost estimate stays lost. (Dropped, a reverse diode after a
+//      coarse first call, switched V → I → V, came back ok 78× its scale off, saying 1.5×: the review's
+//      F1.) The rest of rules 2–3's change isn't the time stepping's error, and isn't counted.
 //   5. Between two drive variants of one definition (a terminal held at V, at I, or at V behind R:
 //      variant(), below) nothing but the terminals changes: every unknown is copied exactly, a new
 //      terminal voltage is the old drive's, and the switched terminal's drive is the state's own (a
@@ -183,7 +189,7 @@ export const FOREIGN = (verb, key) => `${verb ? `${verb}: ` : ''}the state is an
 // another kind), and its controls, every terminal named (the state's drive where the call names none)
 export function atCall(model, state, controls = {}, verb = 'solve') {
   if (!model || typeof model !== 'object' || !model.layout) return { model, state, controls };
-  let m = model, s = state ?? null;
+  let m = model, s = state ?? null, warned = [];
   if (s) {
     if (typeof s !== 'object') return { reason: `${verb ? `${verb}: ` : ''}a state is an object (a solve's, an advance's or a branch's), got ${String(s)}` };
     // (a start with no key, built by hand or by a driver from its own model's arrays, is model's)
@@ -211,10 +217,11 @@ export function atCall(model, state, controls = {}, verb = 'solve') {
       const c = carryBetween(m2, m, s);
       if (!c.ok) return { reason: `${verb ? `${verb}: ` : ''}switching ${Object.keys(want).join(', ')}'s drive: ${c.reason}` };
       s = c.state;
+      warned = c.warnings;
     }
     m = m2;
   }
-  return { model: m, state: s, controls: fillControls(m, controls, s?.controls) };
+  return { model: m, state: s, controls: fillControls(m, controls, s?.controls), warnings: warned };
 }
 
 // controls with each terminal they don't name at the state's drive (own: the state's controls), R
@@ -364,6 +371,9 @@ function carryRun(model, old, state) {
   const oldDrive = state.driveSample instanceof Float64Array ? state.driveSample : old.driveSample(state.controls ?? {});
   const from = meanings(old), to = meanings(model);
   const u = new Float64Array(L.n), uLo = new Float64Array(L.n), two = new Float64Array(2);
+  // (advance's carried error, mapped as the unknowns are: rule 6)
+  const was = state.carried, E = was?.E instanceof Float64Array && was.E.length === OL.n ? new Float64Array(L.n) : null;
+  const noLo = E && new Float64Array(OL.n), twoE = new Float64Array(2);
   let exact = true;
   const invented = [];
   for (let s = 0; s < L.n; s++) {
@@ -373,10 +383,11 @@ function carryRun(model, old, state) {
       if (!list) { invented.push(L.keys[s]); continue; }
       if (!along(list, m.w, state.u, state.uLo, two)) exact = false;
       u[s] = two[0]; uLo[s] = two[1];
+      if (E) { along(list, m.w, was.E, noLo, twoE); E[s] = twoE[0]; }
       continue;
     }
     const o = from.named.get(m.name);
-    if (o !== undefined) { u[s] = state.u[o]; uLo[s] = state.uLo[o]; continue; }
+    if (o !== undefined) { u[s] = state.u[o]; uLo[s] = state.uLo[o]; if (E) E[s] = was.E[o]; continue; }
     const tv = /^V@(.+)$/.exec(L.keys[s]);
     const t = tv ? old.terminals.findIndex((q) => q.name === tv[1]) : -1;
     if (t >= 0) { u[s] = oldDrive[t]; uLo[s] = 0; continue; } // (a terminal the old device held at V: its drive)
@@ -425,6 +436,7 @@ function carryRun(model, old, state) {
     modelKey: model.key, u: out.u, uLo: out.uLo, targets, driveSample: drive, controls: model.controlsOf(drive),
     status: steady ? 'steady' : 'carried', ...(state.time !== undefined && { time: state.time }),
     ...(steady && state.errorBound !== undefined && { errorBound: state.errorBound }), ...(steady && state.certified && { certified: state.certified }),
+    ...(E ? { carried: { E, efolds: was.efolds ?? 0, ...(was.capped && { capped: true }) } } : was?.lost && { carried: { lost: was.lost } }),
   };
   return { ok: true, state: next, warnings, carried: { exact: switchOnly || exact, switched: switchOnly } };
 }

@@ -6,6 +6,8 @@ import { advance } from '../src2/advance.js';
 import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { pore } from './port-fixtures.js';
+import { diode } from './slice-fixtures.js';
+import { carry, variant } from '../src2/carry.js';
 
 const ran = (r, what) => { assert.ok(r.ok, `${what}: ${r.reason}`); return r; };
 
@@ -37,4 +39,24 @@ test('a lost estimate refuses by name under the promise, and is a named warning 
   const f = ran(advance(m, lost, c, { t1: 1e-6, step: 1e-7 }), 'fixed steps');
   const w = f.warnings.find((x) => x.code === 'advance.estimate-lost');
   assert.ok(w && w.terminals.includes('electrode') && /no promise is checked under fixed steps/.test(w.message), JSON.stringify(f.warnings));
+});
+
+// F1. A drive-kind switch dropped state.carried: after a coarse fixed-step first call (its estimate
+// 82× its scale, said and kept), a round trip V → I → V by carry (rule 5: nothing but the terminals
+// changes), or the next call naming a series resistance, came back ok 78× and 32× its scale off,
+// saying 1.5×. The carried error now survives both routes (carry's rule 6), and the call refuses on it.
+test('a drive-kind switch keeps the carried error: carried V → I → V, or R named at the call, the next call refuses on what it carries in', () => {
+  const m = compile(diode({ Va: -1 })), s = ran(solve(m, null, { V: { left: -1 } }), 'steady'), c = { V: { left: -1.1 } }, t1 = 1e-7 / 1024;
+  const coarse = ran(advance(m, { ...s.state, time: 0 }, c, { t1: 5e-11, step: 1e-12 }), 'the coarse first call');
+  assert.ok(coarse.diagnostics.currentPromise.ratio > 50, 'the coarse call\'s estimate');
+  const there = ran(carry(variant(m, { left: 'I' }), coarse.state), 'to I'), back = ran(carry(m, there.state), 'back to V');
+  assert.ok(back.state.carried?.E, 'carry keeps the carried error');
+  // (behind R the switch holds V at the state's own, so the current (V_src − V)/R carries no error at the
+  // start, and Kirchhoff gives the other terminal's: the carried error reaches it over the next steps,
+  // and the call refuses by name after its reruns)
+  for (const [what, r, said] of [['carried V → I → V', advance(m, back.state, c, { t1, rtol: 1e-3 }), /× its scale was carried in from before this call/],
+    ['R named at the call', advance(m, coarse.state, { V: { left: -1.1 }, R: { left: 1e-12 } }, { t1, rtol: 1e-3 }), /current: its estimated error .*× its scale .* over the promised 3×/]]) {
+    assert.equal(r.ok, false, `${what}: ${r.ok ? r.state.terminals.left.current : ''}`);
+    assert.match(r.reason, said, what);
+  }
 });
