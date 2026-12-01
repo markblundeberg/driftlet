@@ -70,7 +70,8 @@
 //   6. advance's carried error (state.carried) comes along, mapped as the unknowns are (rule 1): copied
 //      by meaning across a drive's kind, interpolated between the old nodes onto a new grid; a
 //      terminal voltage the old device held as a drive carries none (it was exact); its BDF2 part
-//      (Eprevious) goes with the history. A lost estimate stays lost. (Dropped, a reverse diode after a
+//      (Eprevious) goes with the history. A lost estimate stays lost, and a promise: false call's
+//      state stays unpromised (a start for the next promised call). (Dropped, a reverse diode after a
 //      coarse first call, switched V → I → V, came back ok 78× its scale off, saying 1.5×: the review's
 //      F1.) The rest of rules 2–3's change isn't the time stepping's error, and isn't counted.
 //
@@ -487,7 +488,7 @@ function carryRun(model, old, state) {
     modelKey: model.key, u: out.u, uLo: out.uLo, targets, driveSample: drive, controls: model.controlsOf(drive),
     status: steady ? 'steady' : 'carried', ...(state.time !== undefined && { time: state.time }),
     ...(steady && state.certified && { certified: state.certified }), ...(terminals && { terminals }),
-    ...(E ? { carried: { E, efolds: was.efolds ?? 0, ...(was.capped && { capped: true }) } } : was?.lost && { carried: { lost: was.lost } }),
+    ...(E ? { carried: { E, efolds: was.efolds ?? 0, ...(was.capped && { capped: true }) } } : was?.lost ? { carried: { lost: was.lost } } : was?.unpromised && { carried: { unpromised: true } }),
   };
   return { ok: true, state: next, warnings, carried: { exact: switchOnly || exact, switched: switchOnly, ...(Object.keys(charges).length && { charges }) } };
 }

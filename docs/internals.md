@@ -788,7 +788,9 @@ factor live for the landing's resolution (the step's own matrix within stepTol, 
 the same equation). `promise: false` (advance's option, and the facade's) is 1.x's
 policy for a demo: per-step control, the currents from each step's ledger, no carried error, no reading
 at a landing and no rerun, said by `diagnostics.promise: 'off'` with currentError and voltageError
-absent. Asked for (`chordFinish:
+absent. Its state carries `carried: { unpromised: true }`: a promised call from it takes it as a start,
+as a solve's state is one, its promise beginning there (`diagnostics.start: 'unpromised'`); a lost
+estimate in a promised chain still refuses. Asked for (`chordFinish:
 true`, off by default), a point that passes its rows after a full step is confirmed by the chord
 correction, the last factor's, where that is below 1e-3 of `stepTol` and a quarter of the step before
 it, instead of a new factorization: a third of advance's factorizations, states within ~1e-9 RT of
