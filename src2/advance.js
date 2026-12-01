@@ -263,7 +263,7 @@ import { ladders } from './ladders.js';
 import { addToState } from './kernels/state.js';
 import { inversePower } from './border.js';
 import { sharedEntries } from './ties.js';
-import { evaluate } from './assemble.js';
+import { evaluate, evaluateState, rememberEvaluation } from './assemble.js';
 import { sample, stepNewton } from './step-newton.js';
 import { projectStart, conductorLink, chargelessTerminal } from './step-start.js';
 import { storagePlan } from './storage.js';
@@ -554,7 +554,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false;
   let coarseFloor = 0, coarseNoise = 0, currentResolution = 0;
   function qualify(point) {
-    evaluate(model, point.u, point.uLo, point.V, point.ws);
+    // (a state a call just returned is remembered evaluated: rememberEvaluation, at the end below)
+    evaluateState(model, point.u, point.uLo, point.V, point.ws);
     const { ws } = point;
     if (!ws.F.every(Number.isFinite) || !ws.amount.every(Number.isFinite) ||
       !ws.rate.every(Number.isFinite)) return overflowReason(model, point.u, point.uLo, point.V, 'overflows a rate or an amount');
@@ -1970,6 +1971,9 @@ function attemptRun(model, state, drive, options, control, leases) {
   if (unstable && control.trying && !(period > 0)) return fail(`the try at κ = 1 abandoned: it came to rest after its motion turned ${flips} times without its steps timing an oscillation, at a steady state stability() finds unstable (growing at ${unstable.growth.toPrecision(3)} s⁻¹)`);
   if (unstable) warnings.push(unstable);
   if (budgetStop) diagnostics.budget = { budgetMs: control.budget.ms, elapsed: budgetStop.elapsed, time, to: t1, stopped: true };
+  // (each sample's ws is its evaluation: the next call from this state qualifies it, and its readouts
+  // read it, by copy)
+  if (accepted) { rememberEvaluation(model, old.u, old.uLo, old.V, old.ws); if (dtLast > 0) rememberEvaluation(model, older.u, older.uLo, older.V, older.ws); }
   return {
     ok: true, diagnostics, warnings,
     ...(trace && { trace: traceOut() }),

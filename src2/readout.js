@@ -80,7 +80,7 @@
 // A state of one of model's drive variants is read on that variant; one of another device throws,
 // naming carry (carry.js): read through another layout, its unknowns would be misread silently.
 import { FARADAY, EPS0 } from './constants.js';
-import { evaluate, workspace, affine } from './assemble.js';
+import { evaluateState, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
 import { tieReadback, sharedEntries } from './ties.js';
 import { isDrawn, drawReport } from './draw.js';
@@ -114,7 +114,7 @@ export function solution(model, state) {
   model = own ?? model;
   const L = model.layout, { spec } = model, { grid, species } = spec;
   const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {});
-  const ws = evaluate(model, state.u, state.uLo, Vhat, workspace(model));
+  const ws = evaluateState(model, state.u, state.uLo, Vhat, workspace(model));
   const phi = new Array(grid.nNodes).fill(NaN);
   const mu = Object.fromEntries(species.map((sp) => [sp.name, new Array(grid.nNodes).fill(NaN)]));
   // (a face's own plane, beside a diffuse layer, is no node's φ: it's reported with the face)
