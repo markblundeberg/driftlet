@@ -991,7 +991,8 @@ function attemptRun(model, state, drive, options, control, leases) {
         // (with the step's own drive rate, as the step's reading had it: re-read without it, under a
         // moving drive the next step counted the C·V̇ term's difference as e-folds, ζ/h 24% high on the
         // step after each landing inside a ramp, ~0.2 e-folds a landing summed: the review's F3)
-        if (readable) { const rate = driveRate(older.V, old.V, h); sc.read(old, readLast, rate); sc.read(old, fullLast, rate); }
+        // (one reading, both copies: read is a function of its sample and rate alone)
+        if (readable) { const rate = driveRate(older.V, old.V, h); sc.read(old, readLast, rate); fullLast.set(readLast); }
       }
       voltageAt(time, true);
       for (let k = 0; k < nt; k++) {
