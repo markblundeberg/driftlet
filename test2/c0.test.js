@@ -87,10 +87,16 @@ test('at a held current too, advance from a null state starts at a c0 profile, e
     return Math.abs((salt(sol, 0) - salt(sol, cells)) / want - 1);
   });
   assert.ok(err[1] < 3e-4 && err[0] / err[1] > 3.5, `Δc against 1000·e^{−D_salt(π/L)²t}: ${err}`);
-  // a uniform c0 (a number) is still the device at rest
-  const r = advance(compile(cell(0, { I: 10 }, 1000, 10)), null, {}, { t1: 1e-9 });
-  assert.ok(r.ok, r.reason);
-  assert.equal(r.diagnostics.start, 'rest');
+  // a uniform c0 (numbers) is a c0 written too, its seeds the start (D2's finding 2: at rest a
+  // pump-less axon's numbers were gone, test2/saltatory.test.js); with none written, a held current's
+  // null start is the device at rest (drives.test.js: here X⁻ is sealed in, so its c0 is needed)
+  for (const c0 of [1000, 700]) {
+    const m = compile(cell(0, { I: 10 }, c0, 10)), r = advance(m, null, {}, { t1: 1e-9 });
+    assert.ok(r.ok, r.reason);
+    assert.equal(r.diagnostics.start, 'seeds');
+    const sol = solution(m, r.state);
+    for (const g of [5, 10]) assert.ok(Math.abs(salt(sol, g) / c0 - 1) < 1e-4, `c0 ${c0}, node ${g}: ${salt(sol, g)}`);
+  }
 });
 
 test('c0: its spelling, and what is refused by name', () => {

@@ -713,6 +713,13 @@ function profile(v, path, what, ok, okText) {
 export function c0At(reg, i, x) {
   return reg.c0Profile?.[i] ? reg.c0Profile[i].at(x) : reg.c0[i];
 }
+// Whether the definition wrote a region's c0, for some species a number or a profile (a host's is
+// always written, a conductor takes none, and a Maxwell–Stefan closure's own profile counts: it is
+// fixed by the others' or, for one species alone, by its volume). Where no region's is, each seed is
+// the cold start's guess (advance's null start at a held current: the device at rest).
+export function c0Given(reg) {
+  return (reg.c0Profile ?? []).some(Boolean) || Array.from(reg.c0 ?? []).some(Number.isFinite);
+}
 export function profileAt({ x, values: c }, at) {
   if (at <= x[0]) return c[0];
   const last = x.length - 1;
