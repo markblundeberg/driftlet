@@ -106,6 +106,20 @@ const shape = (d) => {
   return a / Math.sinh(a);
 };
 
+/**
+ * A swarm of dots: the cells (x0, x1 in m, each one's region), the species drawn, each one's weight
+ * (mol/m² per dot), where each is a sea (per cell, 1), the dots, the last step's events (a dot in
+ * from or out to a sea, contact or metal, made, unmade, or crossing a face between seas; dir ±1 for a
+ * crossing's direction), the dots crossed at each boundary (toward +x, −x) since you last zeroed them,
+ * and its clock (s). step(dt) moves it on; update(r) gives it a new result; expected(species) the
+ * mean dots per cell. step and update return the swarm.
+ * @typedef {{ cells: { x0: number, x1: number, region: number }[], species: string[], weight: Record<string, number>, sea: Record<string, Uint8Array>,
+ *   dots: { species: string, cell: number, x: number }[], events: { species: string, kind: 'in' | 'out' | 'made' | 'unmade' | 'cross', x: number, dir?: number }[],
+ *   crossed: Record<string, { up: Float64Array, down: Float64Array }>, time: number,
+ *   step: (dt: number, opts?: { maxHops?: number }) => Swarm, update: (r: import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').BranchResult | import('./types.js').CarryResult, opts?: { resample?: boolean }) => Swarm,
+ *   expected: (species: string) => Float64Array }} Swarm
+ */
+
 // What lies to one side of a cell boundary, for a species.
 const NONE = 0, DOT = 1, OUTSIDE = 2; // nothing (closed); a cell of dots; a sea, a contact's reservoir or a metal
 
@@ -113,16 +127,17 @@ const NONE = 0, DOT = 1, OUTSIDE = 2; // nothing (closed); a cell of dots; a sea
  * A swarm of dots sampling a solution's concentrations and fluxes. Amounts are per area (a planar
  * device's). `step(dt)` moves them on in the device's time, at the rates of the solution last
  * given; `update(sol)` gives a new one.
- * @param {object} sol a solution (from solve(), advance(), live(), …)
+ * @param {import('./types.js').SolveResult | import('./types.js').AdvanceResult | import('./types.js').BranchResult | import('./types.js').CarryResult} r a result a device's call returned (it must know its device)
  * @param {object} [opts]
  * @param {string[]} [opts.species] which species (default: every species with a concentration)
  * @param {number} [opts.dots] about how many dots per species (default 200), for the default weight
- * @param {number|object} [opts.weight] amount per dot, mol/m²: one number for every species (so
+ * @param {number | Record<string, number>} [opts.weight] amount per dot, mol/m²: one number for every species (so
  *   their dots compare), or { name: weight }; default, each species' total over `dots`
  * @param {number} [opts.cap] the most dots a cell of the asked-for width holds on average before
  *   it's a sea (a density: a wider cell holds more; default ∞)
  * @param {number} [opts.cells] about how many cells across the device (default 120)
  * @param {() => number} [opts.random] a uniform random source in [0, 1) (default Math.random)
+ * @returns {Swarm}
  */
 export function particles(r, opts) {
   options('particles', opts, ['species', 'dots', 'weight', 'cap', 'cells', 'random']);

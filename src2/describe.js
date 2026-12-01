@@ -49,6 +49,12 @@ function drive(c, planar) {
   return `held at ${v(c?.V ?? 0)} V`;
 }
 
+/**
+ * A readable summary of a definition, compiled first (a definition 2.0 refuses throws its
+ * DefinitionError), with warnings for likely unit slips and unresolved double layers.
+ * @param {import('./types.js').Definition} def
+ * @returns {string}
+ */
 export function describe(def) {
   const dev = compile(def), { model, meta } = internalsOf(dev), { spec } = model, full = dev.definition;
   const { species, materials, regions, grid } = spec, RT = model.RT, planar = !(spec.geometry?.type && spec.geometry.type !== 'planar');

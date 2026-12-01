@@ -117,10 +117,12 @@ function roleIn(fn, species, name) {
 /**
  * A charged species' colour role and slot in level diagrams: electrons (`e-`), cations (holes
  * too), or anions, and its place among the device's charged species of that role.
+ * @overload
  * @param {object} source a result (which knows its device) or a definition (dev.definition)
  * @param {string} name
  * @returns {{ role: 'electron' | 'cation' | 'anion', slot: number }}
  */
+/** @param {any} source @param {any} name */
 export function speciesRole(source, name) {
   need(arguments.length === 2, 'speciesRole(r, name): a result (or dev.definition) and a species name');
   need(isObj(source), 'speciesRole(r, name): r is a result of a 2.0 device, or its definition (dev.definition)');
@@ -150,6 +152,12 @@ export function typeset(name, z) {
   return formula + [...charge].map((c) => (c === '+' ? '⁺' : c === '-' ? '⁻' : SUP[+c])).join('');
 }
 
+/**
+ * What traces() and bandDiagram() read of a result: a result of a 2.0 device (which knows its
+ * device), or a copy of one with { definition } beside it.
+ * @typedef {Pick<import('./types.js').Readouts, 'x' | 'phi' | 'mu' | 'V' | 'Vstd' | 'region'> & { kind?: string, ok?: boolean, reason?: string }} ResultLike
+ */
+
 // (bandDiagram takes these too: one list)
 export const TRACES_OPTIONS = ['species', 'standard', 'phi', 'energy', 'levels', 'labels', 'shifts', 'definition'];
 
@@ -161,11 +169,11 @@ export const TRACES_OPTIONS = ['species', 'standard', 'phi', 'energy', 'levels',
  * electron energies in eV (E = −V: E_c and E_v from the standard levels, E_Fn and E_Fp, or E_F
  * where only electrons are present, from the levels), with any redox levels and φ (as −qφ) turned
  * over too. Only electrons and holes have bands; ions are refused (draw them as species voltages).
- * @param {object} r a result of a 2.0 device (a solve, an advance or a carry; a branch's point is
+ * @param {ResultLike} r a result of a 2.0 device (a solve, an advance or a carry; a branch's point is
  *   drawn from dev.solve({ from: br.points[k].state }))
  * @param {{ species?: string[], standard?: boolean, phi?: boolean | string[], energy?: boolean,
  *   levels?: { half: { equation: string, fixed?: Record<string, number> }, label?: string, standard?: boolean }[],
- *   labels?: Record<string, string>, shifts?: Record<string, number>, definition?: object }} [opts]
+ *   labels?: Record<string, string>, shifts?: Record<string, number>, definition?: import('./types.js').Definition }} [opts]
  *   species to show (default: every charged one), whether to show standard levels (default true)
  *   and φ (default false; or a list of regions, by name or material, to draw it in only, say an
  *   insulator's), half-reaction levels, labels to use by trace id ({ 'V:e-': 'Fermi level' }),

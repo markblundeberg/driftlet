@@ -40,6 +40,7 @@
     "lawsweep": "node tools/lawsweep.js",
     "fingerprint": "node tools/fingerprint.js",
     "prepublishOnly": "npm test && npm run types",
+    "types2": "rm -rf types2 && npx -y -p typescript@5 tsc --allowJs --declaration --emitDeclarationOnly --target es2022 --module nodenext --moduleResolution nodenext --outDir types2 src2/index.js src2/kit.js src2/plot.js",
     "types": "rm -rf types && npx -y -p typescript@5 tsc --allowJs --declaration --emitDeclarationOnly --target es2022 --module nodenext --moduleResolution nodenext --outDir types src/index.js src/kit.js src/plot.js"
   },
   "engines": {

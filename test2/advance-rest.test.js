@@ -30,6 +30,9 @@ test('the Brusselator past its Hopf, started 1e-4 off its steady state and stepp
   const { m, s0, xOf } = started(2.1, 1e-4);
   const r = ran(advance(m, s0, {}, { t1: 500 }), 'to 500 s');
   assert.ok(Math.abs(xOf(r.state)) < 1e-6, `held at the steady state: x/x* − 1 = ${xOf(r.state)}`);
+  // (the try at κ = 1 stepped over it at once, its 9 turns each about a step apart and none timed: at rest it
+  // asked stability() without a period, found the mode, and gave the call to κ = √rtol, which times it)
+  assert.ok(r.diagnostics.trial?.kept === false && /without its steps timing an oscillation, at a steady state stability\(\) finds unstable/.test(r.diagnostics.trial.why), JSON.stringify(r.diagnostics.trial));
   const w = r.warnings.find((x) => x.code === 'advance.unstable-rest');
   assert.ok(w, `warned: ${JSON.stringify(r.warnings.map((x) => x.code))}, restCheck ${JSON.stringify(r.diagnostics.restCheck)}`);
   assert.ok(Math.abs(w.growth / 0.05 - 1) < 0.2 && Math.abs(w.period / 6.3 - 1) < 0.1, `growth ${w.growth} s⁻¹, period ${w.period} s`);
@@ -64,4 +67,6 @@ test('the Brusselator below its Hopf, the same start: it decays to its steady st
   assert.ok(Math.abs(xOf(r.state)) < 1e-6, `at the steady state: ${xOf(r.state)}`);
   assert.ok(!r.warnings.some((x) => x.code === 'advance.unstable-rest'), JSON.stringify(r.warnings));
   assert.ok(r.diagnostics.restCheck && r.diagnostics.restCheck.verdict !== 'unstable', JSON.stringify(r.diagnostics.restCheck));
+  // (the try at κ = 1 kept: its motion turned 8 times untimed, and the check it asked, with no period, is stability()'s)
+  assert.ok(r.diagnostics.trial?.kept === true && r.diagnostics.restCheck.turns >= 3, JSON.stringify({ trial: r.diagnostics.trial, check: r.diagnostics.restCheck }));
 });

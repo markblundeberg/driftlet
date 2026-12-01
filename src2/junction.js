@@ -55,11 +55,14 @@ function holds(list, what) {
  * Henderson's liquid-junction potential, φ_R − φ_L (V): the junction taken to be the two solutions
  * mixed in one proportion at every point (every ion's mixing fraction the same curve). Exact for a single binary salt, a close estimate otherwise (it's what
  * JPCalc and most electrophysiology corrections use).
+ * @overload
  * @param {Record<string, number>} left mol/m³ by ion
  * @param {Record<string, number>} right mol/m³ by ion
  * @param {Record<string, { z: number, D: number }>} ions charge and diffusivity (m²/s), e.g. IONS
  * @param {{ T?: number }} [opts] K (default 298.15)
+ * @returns {number}
  */
+/** @param {any} left @param {any} right @param {any} ions @param {any} [opts] */
 export function henderson(left, right, ions, { T = 298.15 } = {}) {
   options('henderson', arguments[3], ['T']);
   const list = prepare(left, right, ions, 'henderson', T);
@@ -85,12 +88,15 @@ export function henderson(left, right, ions, { T = 298.15 } = {}) {
  * a junction zone held between the two solutions, electroneutral, carrying no current. Solved by
  * shooting on the Nernst–Planck equations across it (its length drops out). Exact for that
  * junction; equal to Henderson's for a single binary salt.
+ * @overload
  * @param {Record<string, number>} left mol/m³ by ion
  * @param {Record<string, number>} right mol/m³ by ion
  * @param {Record<string, { z: number, D: number }>} ions charge and diffusivity (m²/s), e.g. IONS
  * @param {{ T?: number, steps?: number }} [opts] K (default 298.15); RK4 steps across (default 4000,
  *   graded toward the dilute side; with half as many the answer must agree to 1 µV, or it throws)
+ * @returns {number}
  */
+/** @param {any} left @param {any} right @param {any} ions @param {any} [opts] */
 export function planck(left, right, ions, { T = 298.15, steps = 4000 } = {}) {
   options('planck', arguments[3], ['T', 'steps']);
   if (!(Number.isInteger(steps) && steps >= 1)) fail(`planck: steps is the number of integration steps across the junction, a whole number ≥ 1; got ${steps}`);

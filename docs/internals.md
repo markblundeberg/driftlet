@@ -1,3 +1,4 @@
+<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 # Internals
 
 A map of the source for anyone reading or reviewing it: what each module is for, the layout of
@@ -729,7 +730,10 @@ The step equation uses a stable finite change of each store from `storage.js`. F
 species the change is the old amount times `expm1` of the change in its reduced activity.
 Only the Jacobian uses the storage derivative. `step-equation.js` applies the time formula to
 continuity rows and retains the algebraic equations in their own units. It checks conservation,
-Kirchhoff, stretch and process budgets, and flux cuts before accepting a step.
+Kirchhoff, stretch and process budgets, and flux cuts before accepting a step. A stretch's or
+process's budget allows each of its reactions what a level change of `levelTol` across it moves its
+rate (the unit Newton's row test admits, the steady audit's `levelReach`): a trap's capture, its
+one-way rates ~3e16 times its net in a neutral region, was otherwise refused at every step.
 
 A cold call solves Gauss, ties, and independent initial storage together in `step-start.js`.
 An ideal species link preserves the combined initial amount at its endpoints during this
@@ -798,7 +802,17 @@ that doesn't bring it inside three times (advance.js's head). A terminal whose V
 held current's) is held the same way on its V's carried error (`voltageError`) against
 $`(\mathrm{rtol} + \mathrm{atol})\,V_T`$, at the end and at each landing of a trace: that error is no
 decaying mode's (the axon's upstroke, $`V_m`$ growing on its own, went as rtol), so its rerun steps as at
-a tighter rtol instead of capping steps to an e-fold time. The returned state also carries each
+a tighter rtol instead of capping steps to an e-fold time. Each call is first tried with each step's
+error held to rtol ($`\kappa = 1`$) and kept where the carried error reads every held current, floating V,
+potential and stored amount within twice its scale at the end and at each landing (a potential's
+$`|E_r|`$ against $`\mathrm{rtol} + \mathrm{atol}`$, a store's change from the state to the state plus $`sE`$,
+through `storage.js`, against its rtol scale). It is abandoned at the first landing over twice, once a
+state's carried error passes six times (twice the promise) mid-call, or where it comes to rest after
+turns its steps didn't time and `stability()` finds the rest unstable; then the call runs with each
+step at $`\kappa\cdot\mathrm{rtol}`$, $`\kappa = \sqrt{\mathrm{rtol}}`$, and its reruns, as before
+(`diagnostics.trial`). Where errors are forgotten the try is the promise at a third to a half of the
+work; where they accumulate or grow (a 1 nM trace, an axon's upstroke, a current inside its decay, the Fe
+CV's zero crossing) it costs 1.04–1.32× (2.0/kappa-carried). The returned state also carries each
 face tie's flux or displacement
 (`solution().faces`): a multiplier's value, or a shared tie's reading from one side's balance
 with the step's own storage change (`state.ties`), which is what the multiplier would have held.

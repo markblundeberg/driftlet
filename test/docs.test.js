@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { figureBlocks, drawFigure } from '../tools/figures.js';
+import { treeOf, pageTreeOf } from '../tools/trees.js';
 
 // Every ```js block in the README, the docs and the agent guide runs as a module against the
 // source, so examples can't rot. Blocks marked ```js nocheck are skipped (sketches, fragments).
@@ -14,6 +15,8 @@ import { figureBlocks, drawFigure } from '../tools/figures.js';
 // An ```html page's module script runs against a stub document: it must draw, and redraw when
 // its controls move. A block fenced ```js figure=NAME also draws the picture shown under it,
 // docs/figures/NAME.svg, and the file is held to what the block draws (tools/figures.js).
+// A page rewritten for 2.0 (its first line `<!-- driftlet 2.0 … -->`, tools/trees.js) and a demo
+// importing ../src2/ are test2/docs.test.js's, run against src2/; this file runs the rest.
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const entry = (name) => pathToFileURL(join(root, `src/${name}.js`)).href;
 const docs = existsSync(join(root, 'docs')) ? readdirSync(join(root, 'docs')) : [];
@@ -54,8 +57,10 @@ const until = async (cond, ms = 10000) => {
   return true;
 };
 
+const oneXPage = (file) => treeOf(readFileSync(join(root, file), 'utf8')) === 'src';
 for (const file of files) {
   const text = readFileSync(join(root, file), 'utf8');
+  if (treeOf(text) !== 'src') continue;
   const blocks = [...text.matchAll(/```js(?: figure=[\w-]+)?\n([\s\S]*?)```/g)].map((m) => m[1]);
   blocks.forEach((code, k) => {
     test(`${file}: example ${k + 1} runs, and prints what its comments say`, async () => {
@@ -112,7 +117,7 @@ function sameDrawing(a, b, tol = 0.011) {
   return na.every((v, k) => Math.abs(v - nb[k]) <= tol);
 }
 const figures = figureBlocks();
-for (const block of figures) {
+for (const block of figures.filter((b) => b.tree === 'src')) {
   test(`${block.file}: figure ${block.name} is what its example draws, and the page shows it`, async () => {
     const path = join(root, 'docs/figures', `${block.name}.svg`);
     assert.ok(existsSync(path), `no docs/figures/${block.name}.svg: npm run figures`);
@@ -127,7 +132,7 @@ test('every figure in docs/figures is drawn by one example', () => {
   assert.deepEqual(files.sort(), names.map((n) => `${n}.svg`).sort());
 });
 
-test('the agent guide pins the CDN version being released', () => {
+test('the agent guide pins the CDN version being released', { skip: !oneXPage('llms.txt') && "llms.txt is 2.0's" }, () => {
   const pinned = new Set([...readFileSync(join(root, 'llms.txt'), 'utf8').matchAll(/driftlet@([^/]+)\//g)].map((m) => m[1]));
   assert.equal(pinned.size, 1, [...pinned].join(', '));
   if (pkg.version !== '0.0.0') assert.deepEqual([...pinned], [pkg.version]);
@@ -135,7 +140,7 @@ test('the agent guide pins the CDN version being released', () => {
 
 // The starter page (demos/starter.html) is the agent guide's slider template, shown and running:
 // its listing is the template word for word, and its live script is the template's, imports aside.
-test("the starter page is the agent guide's slider template", () => {
+test("the starter page is the agent guide's slider template", { skip: !oneXPage('llms.txt') && "llms.txt is 2.0's" }, () => {
   const llms = readFileSync(join(root, 'llms.txt'), 'utf8');
   const block = /## Template: a live page with a slider[\s\S]*?```html\n([\s\S]*?)```/.exec(llms)[1];
   const page = readFileSync(join(root, 'demos/starter.html'), 'utf8');
@@ -152,6 +157,7 @@ test("the starter page is the agent guide's slider template", () => {
 // Each recipe page beside the starter (demos/*-starter.html) shows, as a page to copy, exactly the
 // script it runs, imports aside, at the CDN version being released.
 for (const name of readdirSync(join(root, 'demos')).filter((f) => f.endsWith('-starter.html'))) {
+  if (pageTreeOf(readFileSync(join(root, 'demos', name), 'utf8')) !== 'src') continue;
   test(`demos/${name}: its listing is the script it runs`, () => {
     const page = readFileSync(join(root, 'demos', name), 'utf8');
     const shown = /<pre class="recipe" id="recipe"><code>([\s\S]*?)<\/code><\/pre>/.exec(page)[1]

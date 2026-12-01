@@ -23,6 +23,11 @@ jobs:
         run: npm run bench2 -- --check
       - run: npm run types
       - run: npx -y -p typescript@5 tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext types/index.d.ts types/kit.d.ts types/plot.d.ts
+      # 2.0's declarations (src2; test2/types.test.js holds them to real results): a branch without src2 skips them
+      - if: hashFiles('src2/types.js') != ''
+        run: npm run types2
+      - if: hashFiles('src2/types.js') != ''
+        run: npx -y -p typescript@5 tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext types2/index.d.ts types2/kit.d.ts types2/plot.d.ts
 
   demos:
     runs-on: ubuntu-latest # has Chrome

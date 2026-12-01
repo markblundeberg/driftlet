@@ -143,7 +143,7 @@ function dhKappa(M, zeta, m) {
   const Q = M[2], lB = M[3], a = M[4];
   const f = (k) => (lB * k) / (2 * (1 + k * a)), fp = (k) => lB / (2 * (1 + k * a) * (1 + k * a));
   for (let i = 0; i < m; i++) dh.e[i] = M[5 + i] * Math.exp(zeta[i]); // c_ref e^ζ
-  const rhs = (k) => { let s = 0; for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] ** 2; s += z2 * dh.e[i] * Math.exp(z2 * f(k)); } return Q * s; };
+  const rhs = (k) => { let s = 0; for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] * M[5 + m + i]; s += z2 * dh.e[i] * Math.exp(z2 * f(k)); } return Q * s; };
   let k = Math.sqrt(rhs(0));
   for (let it = 0; it < 400; it++) {
     const next = Math.sqrt(rhs(k));
@@ -157,7 +157,7 @@ function dhKappa(M, zeta, m) {
   // Newton on h(κ) = κ² − rhs(κ), h′ = 2κ − rhs′ (= Δ at the root)
   for (let it = 0; it < 50; it++) {
     let s = 0, s4 = 0;
-    for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] ** 2, ci = dh.e[i] * Math.exp(z2 * f(k)); s += z2 * ci; s4 += z2 * z2 * ci; }
+    for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] * M[5 + m + i], ci = dh.e[i] * Math.exp(z2 * f(k)); s += z2 * ci; s4 += z2 * z2 * ci; }
     const h = k * k - Q * s, dh_ = 2 * k - Q * fp(k) * s4;
     if (!(dh_ > 0)) return NaN; // past the fold: no dilute-branch root
     const step = h / dh_;
@@ -246,10 +246,10 @@ export function evaluate(M, zeta, c, K) {
     if (!Number.isFinite(k)) { c.fill(NaN, 0, m); K.fill(NaN, 0, m * m); return; }
     const f = (lB * k) / (2 * (1 + k * a)), fp = lB / (2 * (1 + k * a) * (1 + k * a));
     let s4 = 0;
-    for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] ** 2; c[i] = M[5 + i] * Math.exp(zeta[i] + z2 * f); s4 += z2 * z2 * c[i]; }
+    for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] * M[5 + m + i]; c[i] = M[5 + i] * Math.exp(zeta[i] + z2 * f); s4 += z2 * z2 * c[i]; }
     const D = 2 * k - Q * fp * s4;
     for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) {
-      const zi2 = M[5 + m + i] ** 2, zj2 = M[5 + m + j] ** 2;
+      const zi2 = M[5 + m + i] * M[5 + m + i], zj2 = M[5 + m + j] * M[5 + m + j];
       K[i * m + j] = (i === j ? c[i] : 0) + (k > 0 ? (c[i] * zi2 * fp * Q * zj2 * c[j]) / D : 0);
     }
   } else throw new RangeError(`statistics: no model of kind ${kind}`);
@@ -262,7 +262,7 @@ export function dhMargin(M, zeta) {
   if (k === 0) return 1;
   const lB = M[3], a = M[4], f = (lB * k) / (2 * (1 + k * a)), fp = lB / (2 * (1 + k * a) * (1 + k * a));
   let s4 = 0;
-  for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] ** 2; s4 += z2 * z2 * M[5 + i] * Math.exp(zeta[i] + z2 * f); }
+  for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] * M[5 + m + i]; s4 += z2 * z2 * M[5 + i] * Math.exp(zeta[i] + z2 * f); }
   return (2 * k - M[2] * fp * s4) / (2 * k);
 }
 
