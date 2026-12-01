@@ -643,7 +643,8 @@ is an unknown pinned at its V at rest, `diagnostics.start: 'seeds'`; only a devi
 written starts at rest there), and its cold start (`coldStart(…, { seeds: true })`) puts each
 seeded neutral store at its seed by its law's inverse, so a start 12 decades below a held level no
 longer climbs an exponential's side in the projection's Newton; its local neutrality counts each
-seeded charged store at its seed where the box keeps another that follows φ̂, so a c0 for one carrier
+seeded charged store at its seed where the box keeps another that follows φ̂ (not in a diffuse
+layer's edge box, whose excess would be that one: the salt cell cold at 0.5 V stalled), so a c0 for one carrier
 starts neutral around it, the others following (a Ge bar's hole packet had started charged, its
 electrons flat beneath it: test2/haynes-shockley.test.js, 1.x's start). test2/c0.test.js and
 flow.test.js's pulse (a Gaussian's centre at x₀ + vt, its spread √(2Dt), second order) hold it.
@@ -800,10 +801,13 @@ the factor's answer searches again along the refined correction before Newton sa
 refined solve whose rows pass at its first measure returns the factor's answer itself, so where no
 correction needed refinement (every case of the speed builds' suite, both demo targets) the results
 are the same to the bit; elsewhere Newton's path moves within its own tolerance. A time step's
-Newton also converges at its floor, 1.x's round-off convergence: where three corrections in a row,
-the rows passing, don't shrink 4×, the refined one decides, within stepTol as ever or within
-floorTol = min(1e-6, 1e-2·κ(atol + rtol)) thermal units, a hundredth of what the step's own error
-norm measures in a potential (`diagnostics.newtonFloor`, `newtonFloorLargest`). Below the
+Newton also converges at its floor, 1.x's round-off convergence, but only where it would otherwise
+exceed maxIterations (so every run that converged before converges as it did): where its last four
+iterations' rows passed and their corrections, each within floorTol = min(1e-6, 1e-2·κ(atol + rtol))
+thermal units (a hundredth of what the step's own error norm measures in a potential), didn't shrink
+4× over two iterations, the refined correction decides (`diagnostics.newtonFloor`,
+`newtonFloorLargest`). Taken at the first three such iterations instead, it took an open base's
+linear tail (0.26 an iteration) for a floor, 2e-8 RT off. Below the
 dielectric time on cells many Debye lengths wide the mode moving φ and every level together at fixed
 amounts is held by ε/Δx² alone, and the rows' round-off held its correction at 1.74e-9 over stepTol
 1e-9 on a Ge bar's 5 µm cells (D2's finding 1: the steps had shrunk to 4e-21 s). A projection's

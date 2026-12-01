@@ -102,7 +102,7 @@ test('Haynes–Shockley from a profile: a Gaussian hole packet laid down as c0 d
   assert.ok(Math.abs((s00.c['e-'][peak] - s00.c['h+'][peak]) / ND - 1) < 1e-9, `n − p at the peak ${(s00.c['e-'][peak] - s00.c['h+'][peak]) / ND} of N_D`);
   const s = dev.advance({ to: t, budgetMs: 60000 });
   assert.ok(s.ok && s.done, s.reason ?? `stopped at ${s.time} s of ${t}: ${s.diagnostics.accepted} steps, ${s.diagnostics.lastRejection}`);
-  // (240 steps on 1 Dec 2026, 32 of them at Newton's floor, the largest 4.6e-8 thermal units)
+  // (242 steps on 1 Dec 2026, 28 of them at Newton's floor, the largest 3.7e-8 thermal units)
   assert.ok(s.diagnostics.accepted < 600, `${s.diagnostics.accepted} steps`);
   const a = { amount: dp * s0 * Math.sqrt(2 * Math.PI), mean: xe, variance: s0 * s0 }, b = moments(s, rest);
   assert.ok(Math.abs((b.mean - a.mean) / (muStar * E * t) - 1) < 3e-4, 'drift');

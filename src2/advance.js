@@ -858,9 +858,9 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (A rerun for a floating V, advanceRun, steps as at rtol·control.tolerance, its promise still rtol's.)
   const stepRtol = opts.rtol * (control.tolerance ?? 1);
   const kappa = opts.errorControl === 'global' ? Math.sqrt(stepRtol) : 1, rtolL = kappa * stepRtol;
-  // Newton's floor in a step (step-newton.js): a correction that stalls with its rows passing is
-  // accepted within a hundredth of the step's own tolerance on a potential, κ(atol + rtol) thermal
-  // units, and never over 1.x's 1e-6 (a projection's Newton has none)
+  // Newton's floor in a step (step-newton.js): where Newton would exceed maxIterations, a correction
+  // that stalled with its rows passing is accepted within a hundredth of the step's own tolerance on
+  // a potential, κ(atol + rtol) thermal units, and never over 1.x's 1e-6 (a projection's has none)
   const newtonFloor = Math.min(1e-6, 1e-2 * kappa * (opts.atol + stepRtol));
   // the norm's state part between two samples, b against a (potentials in thermal units, each stored
   // amount against its own scale; byChange's change is c's since the step's start)

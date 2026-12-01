@@ -34,7 +34,7 @@
 //      levels from seeds that keep the closure keep it already, to rounding).
 // With { seeds: true } (a start advance projects onto its seeds), tier 2's neutrality counts each
 // seeded charged store whose level tier 1 knows at its seed, where its box keeps another store whose
-// amount follows φ̂ (the start neutral around the seeds the projection keeps), and after tier 2 each
+// amount follows φ̂ and no diffuse layer's excess (the start neutral around the seeds the projection keeps), and after tier 2 each
 // seeded neutral store's level is the one its seed fixes, by its law's inverse, in place of tier 1's.
 // Flux and displacement slots start at zero; a held level is no slot (its value is the drive's). The policy (the tiers' order, interpolation, the
 // screened-bulk guess) is the start's own; every number it reads is a record's.
@@ -223,7 +223,9 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
       // 1.x's cold start was. Counted at tier 1's level instead, a Ge bar's hole packet, c0 for h⁺
       // alone, started charged, its electrons flat beneath it, and relaxed at the dielectric time
       // ε/σ ≈ 2 ps through a φ bump of volts: 1,204 steps to 5 µs against 240 neutral, D2's finding 1)
-      const atSeed = seeds ? new Set(levelled.filter((st) => st.row < n && st.charge !== 0 && st.seed >= 0 && !st.isotherm)) : null;
+      // (not in a diffuse layer's edge box, whose excess would be the one to follow φ̂: there the
+      // guess stays tier 1's, as 2b's charged levels do, the salt cell cold at 0.5 V)
+      const atSeed = seeds && !box.some((st) => st.isotherm) ? new Set(levelled.filter((st) => st.row < n && st.charge !== 0 && st.seed >= 0)) : null;
       if (atSeed && !levelled.some((st) => !atSeed.has(st))) atSeed.clear();
       const f = (phi) => {
         u[g] = phi;
