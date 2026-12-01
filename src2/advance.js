@@ -1251,7 +1251,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     // (approaching a record time less than two steps away, two even steps reach it, not a step and a
     // sliver: the sliver's ratio to the step after it passed BDF2's bound of 2, and that step fell
     // back to BE and was rejected, 423 times in the Fe CV recorded every mV, against 11 unrecorded)
-    const gap = limit - tau, even = landing && !fixed && gap > step && gap < 2 * step;
+    // (and so a breakpoint and the call's end: the end's currentResolution, which the promise counts in
+    // its scale, is its last step's equation's, and a sliver's is far coarser. The reverse diode behind
+    // R, a coarse call's error carried in, ended on a step of 9.2e-16 s after ones of ~1e-13: resolution
+    // 0.0059 A/m², 64× rtol·|I|, and its current 7% off passed as 1.26× its scale, ok; step doubling's
+    // run ended on 2.6e-15 s, 0.0023, refused at 3.2×. advance-promise.test.js's F1)
+    const gap = limit - tau, even = !fixed && gap > step && gap < 2 * step;
     const proposal = fixed ? segmentStart + stepIndex * step : even ? tau + gap / 2 : tau + step, intended = step;
     // limit carries the rounding of limitAbs − origin, so a step that ends within it ends there.
     const rounding = 4 * Number.EPSILON * Math.max(Math.abs(limitAbs), Math.abs(origin), Math.abs(tau));
