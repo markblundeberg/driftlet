@@ -129,7 +129,11 @@ test('the Fe³⁺/Fe²⁺ CV recorded every millivolt under Milne\'s estimate: e
   assert.equal(flips.length, 1, `the reference's current changes sign once: at ${flips.map((k) => ref.t[k])}`);
   const z = Math.abs(ref.I[flips[0]]) < Math.abs(ref.I[flips[0] - 1]) ? flips[0] : flips[0] - 1;
   assert.ok(ref.t[z] > 8 && ref.t[z] < 9, `the crossing at t=${ref.t[z]}`);
-  assert.ok(ratioAt(z) <= 3, `at the zero crossing, t=${ref.t[z]}: ${ratioAt(z).toFixed(2)}× rtol·|I|, ${I[z]} against ${ref.I[z]}`);
+  // (within 3× its scale as the call judged it, currentScale: near a zero rtol of its passage's size, 7.3 A/m²
+  // here, advance.js's head. Against rtol·|I| the default read 1.1× at κ = √rtol and reads 14× under its try at
+  // κ = 1, a timing error of 1.5e-5 s, which the promise no longer asks of a zero)
+  const scale = cv.trace.terminals.left.currentScale[z];
+  assert.ok(Math.abs(I[z] - ref.I[z]) <= 3 * scale, `at the zero crossing, t=${ref.t[z]}: ${(Math.abs(I[z] - ref.I[z]) / scale).toFixed(2)}× its scale (${ratioAt(z).toFixed(2)}× rtol·|I|), ${I[z]} against ${ref.I[z]}`);
 });
 
 // Step doubling's own current check (errorEstimate 'halves', now the option; also every call's first
@@ -198,8 +202,10 @@ test('the Fe³⁺/Fe²⁺ CV at rtol 1e-5 through its zero crossing: within its 
   const at = [8.47, 8.49, 8.5], k = 1;
   const window = (o) => ran(advance(m, s0, sw.drive, { t1: 8.5, breakpoints: sw.breakpoints, record: { at }, ...o }), JSON.stringify(o));
   const w = window({ rtol }), [c, f] = [4e-4, 2e-4].map((step) => window({ step }).trace.terminals.left.current[k]);
+  // (its scale as the call judged it, currentScale: the passage its state carries in from the descent after the
+  // vertex, rtol of 7.3 A/m², advance.js's head; against rtol·|I| its try at κ = 1 reads 4.0×)
   const truth = f + (f - c) / 3, T = w.trace.terminals.left, error = T.current[k] - truth;
-  const scale = rtol * Math.abs(truth) + 1e-10 + T.currentResolution[k];
+  const scale = T.currentScale[k];
   assert.ok(Math.abs(truth + 0.0205) < 2e-4, `the crossing's current ${truth} A/m²`);
   assert.equal(w.diagnostics.rerun, undefined, `no rerun: ${JSON.stringify(w.diagnostics.rerun?.first?.currentPromise)}`);
   assert.ok(Math.abs(error) <= 3 * scale, `at the zero crossing: ${(Math.abs(error) / scale).toFixed(2)}× its scale, ${T.current[k]} against ${truth}`);

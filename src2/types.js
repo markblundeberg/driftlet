@@ -417,10 +417,11 @@
 
 /**
  * advance()'s trace, with record: at each time landed on (t, s), each terminal's V, current (into
- * the device) and passed (the charge passed since the call began, C/m²; currentError and
- * currentResolution with the promise on); total, each terminal's passed over the call; impulses
+ * the device) and passed (the charge passed since the call began, C/m²; currentError,
+ * currentResolution and currentScale, the scale the promise judged it against, with the promise on);
+ * total, each terminal's passed over the call; impulses
  * (a step's charge at a jump); probes[j][k], probe j at time k.
- * @typedef {{ t: number[], terminals: Record<string, { V: number[], current: number[], passed: number[], currentError?: number[], currentResolution?: number[] }>,
+ * @typedef {{ t: number[], terminals: Record<string, { V: number[], current: number[], passed: number[], currentError?: number[], currentResolution?: number[], currentScale?: number[] }>,
  *   total: Record<string, number>, impulses: { time: number, terminals: Record<string, number> }[], probes?: number[][] }} AdvanceTrace
  */
 
