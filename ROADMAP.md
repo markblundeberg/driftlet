@@ -666,10 +666,16 @@ one when this list is worth it.
   the idiom).
 - With any rename: an optional `version` field in definitions, and errors that name the renames
   ("`foo` became `bar` in 2.0"), since agents copy old definitions long after the API moves on.
-- **src2: a state's modelKey changes whenever a law's source does** (compile hashes the compiled
-  records with each function replaced by its source text, 6fa2705): the speed build's edit of the
-  diffuse layer's charge law changed the key of every device with a diffuse layer, not one number.
-  So a saved state doesn't survive a library update. Stage 4 to decide whether that is what we want.
+- **src2: a state's modelKey and law versions** (decided in loose-ends-2): a library law counts in
+  the key by its name and `version`, not its source (by source, the speed build's edit of the
+  diffuse layer's charge law changed every such device's key, not one number); a law's values are
+  its version's, held by test2/law-versions.test.js (fingerprints on fixed probes against a table:
+  values moved, version not, fails). A law without a version, a user's, counts by its source.
+  Chosen over a key from each law's values on probes at compile: that would keep its promise only
+  where the probes reach, at compile time on every model, and a 10-digit rounding near a boundary
+  would make a state foreign after a refactor, at random; the guard reaches the same probes once, at
+  commit, where a person decides. Open: the probes miss a branch they don't reach (say a backward
+  form below a = −700), and sg-excess isn't reached by the guard's devices.
 - **src2: non-ideal statistics (Wave 2C), with a reason on file.** 1.x's Fe³⁺/Fe²⁺ thin-layer cell,
   now in src2 (test2/electrode.test.js), holds Cl⁻ at 25 M in its double layer at the fold on the
   test's grid and 37 M at hmin/16 (6 M at rest: its zeroCharge sits far from its rest potential), in

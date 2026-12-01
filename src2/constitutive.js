@@ -60,7 +60,7 @@ import { bernoulli, bernoulliDerivative } from './kernels/bernoulli.js';
 // expm1 factor stays in [−1, 0], so neither factor overflows and no far-drift branch is needed
 // (B underflows gracefully against a barrier).
 export const sg = Object.freeze({
-  name: 'sg', arity: 4, scratch: 3, affinity: Object.freeze({ input: 2, sign: -1 }), // e = η_R − η_L = −A
+  name: 'sg', version: 1, arity: 4, scratch: 3, affinity: Object.freeze({ input: 2, sign: -1 }), // e = η_R − η_L = −A
   patch: true, // exact for drift–diffusion: probe.js's patch test asks it
   // inputs (ζ_L, ζ_R, e = η_R − η_L, d = z(φ̂_R − φ̂_L) + Δ(μ°/RT)), p = [g·c_ref]
   value(p, x, slope) {
@@ -126,7 +126,7 @@ function oneLessB(w) {
   return Number.isFinite(E) ? (E - w) / (w * E) : 1 / w;
 }
 export const sgFlow = Object.freeze({
-  name: 'sg-flow', arity: 4, scratch: 5, affinity: Object.freeze({ input: 2, sign: -1 }),
+  name: 'sg-flow', version: 1, arity: 4, scratch: 5, affinity: Object.freeze({ input: 2, sign: -1 }),
   value(p, x, slope) {
     flowShift[0] = x[0]; flowShift[1] = x[1]; flowShift[2] = x[2] - p[1]; flowShift[3] = x[3] - p[1];
     return sg.value(p, flowShift, slope);
@@ -167,7 +167,7 @@ function mixWork(m) {
   return mixScratch.get(m);
 }
 export const mixing = Object.freeze({
-  name: 'mixing', arity: -1, scratch: 6, affinity: Object.freeze({ input: 2, sign: -1 }),
+  name: 'mixing', version: 1, arity: -1, scratch: 6, affinity: Object.freeze({ input: 2, sign: -1 }),
   value(p, x, slope) {
     const k0 = p[0], m = p[1], W = mixWork(m), { c, dL, dR, a } = W;
     let S = 0;
@@ -238,7 +238,7 @@ function mixDual(m, width) {
 }
 
 export const linear = Object.freeze({
-  name: 'linear', arity: 1, scratch: 0, signed: true, affinity: Object.freeze({ input: 0, sign: 1 }), // a displacement's drop
+  name: 'linear', version: 1, arity: 1, scratch: 0, signed: true, affinity: Object.freeze({ input: 0, sign: 1 }), // a displacement's drop
   value(p, x, slope) {
     slope[0] = p[0];
     return p[0] * x[0];
@@ -259,7 +259,7 @@ export const linear = Object.freeze({
 // exact (to rounding of the inputs' sum) over the whole range, and continuous at 0.
 
 export const massAction = Object.freeze({
-  name: 'massAction', arity: -1, scratch: 2, affinity: Object.freeze({ input: -1, sign: 1 }), // a, the last
+  name: 'massAction', version: 1, arity: -1, scratch: 2, affinity: Object.freeze({ input: -1, sign: 1 }), // a, the last
   value(p, x, slope) {
     const m = x.length - 1, a = x[m];
     let log = 0;
@@ -330,7 +330,7 @@ const pair = new Float64Array(3);
 // Shockley–Read–Hall (1.x's srhLaw, ideal statistics): see the head. The trap's n₁ and p₁ are in
 // K, constant: n₁ the law's (or n_i), p₁ = n_i²/n₁, n_i² = c_ref,n c_ref,p e^{−(μ°_n + μ°_p)/RT}.
 export const srh = Object.freeze({
-  name: 'srh', arity: 3, scratch: 4, affinity: Object.freeze({ input: 2, sign: 1 }),
+  name: 'srh', version: 1, arity: 3, scratch: 4, affinity: Object.freeze({ input: 2, sign: 1 }),
   value(p, x, slope) {
     const n = p[1] * Math.exp(x[0]), q = p[2] * Math.exp(x[1]);
     const tn = p[3] * n, tq = p[4] * q, den = tn + tq + p[5];
@@ -364,7 +364,7 @@ export const srh = Object.freeze({
 // inputs (x_n, x_p, a, ex_n, ex_p), p = [measure, c_ref,n, c_ref,p, τ_p, τ_n, τ_p n₁₀, τ_n p₁₀]. Then
 // n₁p₁ = γ_nγ_p n_i² = n p e^{−a} at a = 0, so it vanishes at equilibrium, as srh; with ex = 0 it is srh.
 export const srhStat = Object.freeze({
-  name: 'srh-statistics', arity: 5, scratch: 0, affinity: Object.freeze({ input: 2, sign: 1 }),
+  name: 'srh-statistics', version: 1, arity: 5, scratch: 0, affinity: Object.freeze({ input: 2, sign: 1 }),
   value(p, x, slope) {
     const n = p[1] * Math.exp(x[0]), q = p[2] * Math.exp(x[1]);
     const tn = p[3] * n, tq = p[4] * q, en = p[5] * Math.exp(-x[3]), ep = p[6] * Math.exp(-x[4]), den = tn + tq + en + ep;
@@ -381,7 +381,7 @@ export const srhStat = Object.freeze({
 
 // Auger (1.x's augerLaw): see the head.
 export const auger = Object.freeze({
-  name: 'auger', arity: 3, scratch: 4, affinity: Object.freeze({ input: 2, sign: 1 }),
+  name: 'auger', version: 1, arity: 3, scratch: 4, affinity: Object.freeze({ input: 2, sign: 1 }),
   value(p, x, slope) {
     const cn = p[3] * p[1] * Math.exp(x[0]), cp = p[4] * p[2] * Math.exp(x[1]), f = cn + cp;
     excess(p[1] * p[2], x[0] + x[1], x[2], pair);
@@ -405,7 +405,7 @@ export const auger = Object.freeze({
 });
 
 export const ideal = Object.freeze({
-  name: 'ideal', arity: 1, scratch: 0,
+  name: 'ideal', version: 1, arity: 1, scratch: 0,
   value(p, x, slope) {
     const amount = p[0] * Math.exp(x[0]);
     slope[0] = amount;
@@ -426,7 +426,7 @@ export const ideal = Object.freeze({
 });
 
 export const constant = Object.freeze({
-  name: 'constant', arity: 0, scratch: 0,
+  name: 'constant', version: 1, arity: 0, scratch: 0,
   value(p) {
     return p[0];
   },
@@ -445,7 +445,7 @@ export const LAWS = Object.freeze({ sg, linear, massAction, ideal, constant });
 // A source: its rate is its one input, what's applied (a terminal's current over F, read from the
 // drive): no affinity, its work the drive's (a 'driven' channel).
 export const source = Object.freeze({
-  name: 'source', arity: 1, scratch: 0,
+  name: 'source', version: 1, arity: 1, scratch: 0,
   value(p, x, slope) {
     slope[0] = p[0];
     return p[0] * x[0];
@@ -468,7 +468,7 @@ export const source = Object.freeze({
 // r = ±e^{ln k0 + Σe_k·ζ_k + αa or −(1−α)a}·(1 − e^{−|a|}): the true rate wherever it is a double,
 // ±∞ where it isn't, never NaN (the value's dual is unchanged, the probes' moderate range).
 export const butlerVolmer = Object.freeze({
-  name: 'butler-volmer', arity: -1, scratch: 3, affinity: Object.freeze({ input: -1, sign: 1 }),
+  name: 'butler-volmer', version: 1, arity: -1, scratch: 3, affinity: Object.freeze({ input: -1, sign: 1 }),
   value(p, x, slope) {
     const m = x.length - 1, a = x[m], alpha = p[1];
     let s = 0;
@@ -527,7 +527,7 @@ function rateDual(type, rate, m, s, Vd, out, t) {
 }
 const ab = new Float64Array(2), bb = new Float64Array(2);
 export const hhGate = Object.freeze({
-  name: 'hh-gate', arity: 2, scratch: 4,
+  name: 'hh-gate', version: 1, arity: 2, scratch: 4,
   value(p, x, slope) {
     const V = p[0] * x[1], g = x[0];
     rateOf(p[1], p[2], p[3], p[4], V, ab);
@@ -559,7 +559,7 @@ export function gated(base, nParams, m) {
   if (gatedLaws.has(id)) return gatedLaws.get(id);
   const nb = base.arity, baseSlope = new Float64Array(nb);
   const law = Object.freeze({
-    name: `gated-${base.name}-${m}`, arity: nb + m, scratch: base.scratch + 2, affinity: base.affinity,
+    name: `gated-${base.name}-${m}`, ...(base.version !== undefined && { version: `1.${base.version}` }), arity: nb + m, scratch: base.scratch + 2, affinity: base.affinity,
     value(p, x, slope) {
       const r0 = base.value(p, x, baseSlope);
       let f = 1;

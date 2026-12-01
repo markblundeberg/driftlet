@@ -1149,9 +1149,17 @@ state's, they were its contact boxes' supplies, 0.394 A/m² for a regridded diod
 advance-promise review's F6). The status is `'carried'`, which impedance, stability and branch
 refuse: solve from it first.
 
-A state of any other device is refused by every verb and by `solution()`, naming carry; a model's
-key counts a function by its source (two extensions with one law name and parameters but other code
-were one key). test2/carry.test.js holds regrid then solve against cold on five devices (open,
+A state of any other device is refused by every verb and by `solution()`, naming carry. A model's
+key hashes the definition and the compiled records (compile.js): a function by its source (two
+extensions with one law name and parameters but other code were one key), but a law that states its
+`version`, as every library law does, by its name and version, so a library edit that moves no number
+keeps every saved state its model's (by source, the speed build's edit of the diffuse layer's charge
+law changed every such key). A law's values are what its version answers for:
+test2/law-versions.test.js evaluates each library law the devices there reach, value and slopes at
+eight probe levels to 10 digits, against test2/fixtures/law-fingerprints.json, and fails where they
+moved and the version didn't (an srh rate × (1 + 1e-8) fails it); a wrapper (`concentrations-`,
+`gated-`, `sited-`) versions as `1.<its base's>`. What the probes don't reach (a branch past them,
+the two laws reached only through a wrapper or not at all, which it prints) rests on the version alone. test2/carry.test.js holds regrid then solve against cold on five devices (open,
 sealed at ε > 0, sealed and strictly neutral with a port, open with a port, HH gates), each edit
 kind's rule and refusal, the review's between-call paths and a chained session against cold; eleven
 targeted mutations of the carry each fail one of them (~/.cache/driftlet-claude/2.0/carry/mut).
