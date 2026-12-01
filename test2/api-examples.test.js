@@ -109,6 +109,7 @@ test('the axon: rest and a spike against Hodgkin and Huxley\'s ODE, the gates fi
     assert.ok(Math.abs(Vm(rest, R, L) * 1e3 - odeRest) < 0.01, `rest ${Vm(rest, R, L) * 1e3} mV, HH's ODE ${odeRest}`);
     for (const [uA, gap, fires] of mirrored ? [[20, 0.1, true]] : [[2, 0.02, false], [20, 0.1, true]]) {
       // (rtol 1e-4: at the default 1e-3 the upstroke lands 0.18 mV off, half a microsecond on a 400 mV/ms rise)
+      // (a waveform is on the state's clock: from a later state, shift(pulse(…), r) starts it at r.time)
       const ap = axon.advance({ from: rest, by: 15e-3, rtol: 1e-4, I: { [R]: pulse({ start: 1e-3, width: 1e-3, amplitude: units.uAperCm2(uA) }) }, record: { every: 0.05e-3 } });
       assert.equal(ap.ok, true, ap.reason);
       const v = ap.trace.terminals[R].V.map((x, k) => (x - ap.trace.terminals[L].V[k]) * 1e3);

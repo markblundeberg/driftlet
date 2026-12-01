@@ -2,11 +2,13 @@
 //
 // CONTRACT
 //
-// translate(def) → { def1, gating }: def is driftlet 2.0's definition, plain data (JSON-able,
+// translate(def) → { def1, gating, warnings }: def is driftlet 2.0's definition, plain data (JSON-able,
 // structured-cloneable), in SI; def1 is the same device in the spelling src2's compile reads
 // (definition.js: 1.x's subset), and gating the calibration of each gated face, { 'A|B': { k,
 // inside, voltage } }. A definition that can't be translated throws a DefinitionError whose message
-// starts with the path of the offending field in def's own spelling and names the fix. What it
+// starts with the path of the offending field in def's own spelling and names the fix; warnings are
+// what the definition says that is likely not what it means and still compiles ('definition.profile':
+// a region's table covering under half its region, not handed to a region it covers). What it
 // translates:
 // - plain data only: a function anywhere is refused (it can't go to a Worker or into a file, and a
 //   model's key can't tell two apart), naming kit tabulate() for a profile (D7); a waveform on a
@@ -15,7 +17,8 @@
 // - T required (K), no default; library: [pieces], each { species, materials }, merged by name (a
 //   species given twice differently, or a material twice, refused);
 // - regions: name required (a string with no '|' or '/', the separators of faces and edit paths),
-//   donors/acceptors (mol/m³) → fixedCharge = F·(N_D − N_A) (C/m³), one or the other; grade: {
+//   donors/acceptors (mol/m³, each a number or a profile { x, values } in device x) → fixedCharge =
+//   F·(N_D − N_A) (C/m³; tables on the union of their knots), one or the other; grade: {
 //   species: { name: { mu0, cRef, D } }, epsr } → src2's grade (its species at its top level);
 // - interfaces: keyed 'A|B' (or an array, the positional spelling); capacitance: { C, zeroCharge }
 //   → phi: { type: 'capacitive', C } and zeroCharge (D5): at a metal's face zeroCharge is best an
@@ -32,13 +35,15 @@
 //   read φ_right − φ_left);
 // - contacts: capacitance → src2's capacitive φ law with zeroCharge; phi: { type: 'pinned',
 //   zeroCharge } → src2's pinned law and zeroCharge; 'uncharged' → src2's 'neutral' (1.x's 'neutral'
-//   refused, naming the rename); a bath: { c, reference, offset?, material? } → each species of c held
+//   refused, naming the rename); a bath: { c, reference, offset?, material?, sealed? } → each species of c held
 //   at its level μ° + RT·ln(c/c_ref), relative to the reference's: a species ('Cl-'), a kit electrode
 //   ({ ion, offset }: AgAgCl puts Cl⁻ 1.13788 V above the wire), or 'phi' (the bath's φ), allowed
 //   only where it is exact (every bath of the device read so, in one material with no statistics
 //   model: D6); 1.x's guards ported: its composition neutral (to 1e-9 of its ionic sum, with the end
 //   region's fixed charge), each species present in the end material and above 0, ideal statistics,
-//   no φ law or capacitor beside it, no species links or terminal beside it;
+//   no φ law or capacitor beside it, no species links or terminal beside it; and each species that
+//   moves in the end material listed in c (a trace for one it holds none of) or named in sealed, held
+//   back there (blocked): a bath that left one out sealed it in silently;
 // - ports: an object keyed by name (1.x's array refused), window: [x0, x1] in device x → src2's
 //   from/to in metres into the region (1.x's from/to refused: read in device x a copied window sits
 //   silently elsewhere); light: an object keyed by name (an array refused);
@@ -54,7 +59,10 @@
 // editDefinition(def, patch) and regridDefinition(def, grid) → a new definition: the edit's
 // '/'-paths by name (a region by its name, a port, light source or contact by its key, a face by
 // 'A|B', a species by its name, a bulk reaction by its index), each value replacing what is there
-// whole (D8); the grid, a terminal's drive (V, I, R) and a region's c0 refused as other verbs' jobs.
+// whole (D8); the grid, a terminal's drive (V, I, R) and a region's c0 refused as other verbs' jobs; a
+// container keyed by names (contacts, interfaces, ports, materials, light, regions, species) replaced
+// whole by a value that drops names it had is refused, naming them, unless the patch drops each by
+// its path ('contacts/right': undefined).
 // A regrid's top-level options replace the definition's grid and every region's own; regions: {
 // name: options } replaces those regions' own.
 import { FARADAY, GAS_CONSTANT, EPS0 } from './constants.js';
@@ -79,7 +87,7 @@ const REGION_RENAMES = { thickness: 'length', width: 'length', doping: 'donors o
 const FACE = ['capacitance', 'diffuse', 'inner', 'reactions', 'gates', 'gating', 'species', 'phi', 'dipole', 'step', 'planes', 'gaps', 'sheetCharge', 'surface'];
 const CONTACT = ['V', 'I', 'R', 'terminal', 'species', 'phi', 'capacitance', 'bath'];
 const PORT = ['region', 'window', 'V', 'I', 'R', 'terminal', 'offset', 'area', 'capacitance', 'reactions', 'species', 'surface', 'gates', 'bath'];
-const BATH = ['c', 'reference', 'offset', 'material'];
+const BATH = ['c', 'reference', 'offset', 'material', 'sealed'];
 
 function keysOf(obj, path, known, renames = {}, said = {}) {
   for (const k of Object.keys(obj)) {
@@ -88,6 +96,56 @@ function keysOf(obj, path, known, renames = {}, said = {}) {
     const near = renames[k] ?? nearest(k, new Set(known));
     need(false, `${path}.${k}: not a key here${near ? `: did you mean ${near}?` : ''} (${path === 'the definition' ? 'a definition' : path} takes ${known.join(', ')})`);
   }
+}
+
+// --- a profile, { x, values } in device x (D7): read linearly, constant beyond its ends (definition.js)
+const isTable = (v) => isObj(v) && (v.x !== undefined || v.values !== undefined);
+function checkTable(v, path, what, ok) {
+  keysOf(v, path, ['x', 'values']);
+  need(Array.isArray(v.x) && Array.isArray(v.values) && v.x.length > 0 && v.x.length === v.values.length, `${path} must be a profile { x, values }: two arrays of one length, positions (m, device x) and ${what}`);
+  v.x.forEach((x, k) => need(typeof x === 'number' && Number.isFinite(x) && (k === 0 || x > v.x[k - 1]), `${path}.x must be finite and strictly increasing, but x[${k}] is ${shown(x)}`));
+  v.values.forEach((y, k) => need(typeof y === 'number' && Number.isFinite(y) && ok(y), `${path}.values[${k}] must be one of ${what}, got ${shown(y)}`));
+}
+function valueAt(v, at) {
+  if (v === undefined) return 0;
+  if (!isTable(v)) return v;
+  const { x, values } = v, n = x.length;
+  if (at <= x[0]) return values[0];
+  if (at >= x[n - 1]) return values[n - 1];
+  const k = x.findLastIndex((t) => t <= at);
+  return values[k] + ((values[k + 1] - values[k]) * (at - x[k])) / (x[k + 1] - x[k]);
+}
+// A profile is in device x, held at its end values beyond them, so one written in its region's own x
+// on a region that doesn't start at 0 gives most of the region its last value, silently (the facade
+// review's F7: p = 9.999e15 cm⁻³ throughout where the table ran 6.2e13 → 1.0e16). Warned only where
+// the table covers under half its region and the same table isn't given to a region it does cover (one
+// implant table handed to every region, its tail the right value beyond, is a use that is right)
+function profileWarnings(def) {
+  const out = [], starts = [];
+  def.regions.reduce((x, g) => { starts.push(x); return x + (typeof g?.length === 'number' ? g.length : 0); }, 0);
+  const tables = [];
+  def.regions.forEach((g, r) => {
+    if (!isObj(g)) return;
+    const visit = (v, path) => {
+      if (isTable(v)) { if (Array.isArray(v.x) && v.x.length) tables.push({ r, path, v }); return; }
+      if (isObj(v)) for (const [k, x] of Object.entries(v)) visit(x, `${path}.${k}`);
+    };
+    for (const k of ['fixedCharge', 'donors', 'acceptors', 'c0', 'grade']) if (g[k] !== undefined) visit(g[k], `regions[${r}].${k}`);
+  });
+  const covers = ({ r, v }) => {
+    const a = starts[r], b = a + def.regions[r].length, lo = Math.max(a, v.x[0]), hi = Math.min(b, v.x.at(-1));
+    return Math.max(0, hi - lo) / (b - a);
+  };
+  for (const t of tables) {
+    const share = covers(t);
+    if (!(share < 0.5) || tables.some((u) => u !== t && covers(u) >= 0.5 && deepSame(u.v.x, t.v.x) && deepSame(u.v.values, t.v.values))) continue;
+    const a = starts[t.r], b = a + def.regions[t.r].length, reg = def.regions[t.r];
+    out.push({
+      code: 'definition.profile', where: t.path, region: reg.name, share,
+      message: `${t.path}: its table runs over x = ${t.v.x[0]} to ${t.v.x.at(-1)} m, ${(100 * share).toPrecision(2)}% of region '${reg.name}' (x = ${a} to ${b} m): a profile is in device x, held at its end values beyond them, so the rest of the region takes ${t.v.x[0] >= b ? 'its first value' : 'its last value'}. If it was written in the region's own x, shift it by the region's start: x: table.x.map((x) => x + ${a})`,
+    });
+  }
+  return out;
 }
 
 // --- plain data: no function anywhere, and no waveform on a terminal
@@ -210,10 +268,27 @@ function bathContact(c, path, def, side) {
   need(isObj(mat) && isObj(mat.species), `${path}.bath: the end material '${reg.material}' holds no species for a bath to set (a conductor's contact holds its carrier: the kit's ohmic())`);
   need(!mat.statistics?.length, `${path}.bath: '${reg.material}' has a statistics model, and a bath's levels through it are planned; src2 can't yet (give species links with offsets)`);
   const RT = GAS_CONSTANT * def.T, byName = new Map((def.species ?? []).map((s) => [s.name, s]));
+  // A bath is a reservoir: a species it holds none of is held there at ~0, a trace, not walled in. One
+  // it leaves out was blocked (sealed in): HCl | KCl, each bath written without the other's cation,
+  // gave E = 0 exactly where the junction is 26.85 mV (the facade review's F1; 1.x's reading too). So
+  // each species that moves in the end material is listed (a trace for none) or sealed by name
+  const sealed = bath.sealed ?? [];
+  need(Array.isArray(sealed) && sealed.every((n) => typeof n === 'string'), `${path}.bath.sealed is a list of species names the bath holds back (a wall to them), e.g. sealed: ['K+']`);
+  for (const n of sealed) {
+    need(mat.species[n], `${path}.bath.sealed: '${n}' is no species of the end material '${reg.material}' (it has ${Object.keys(mat.species).join(', ')})`);
+    need(bath.c[n] === undefined, `${path}.bath.sealed: '${n}' is in c too: a bath holds a species at its level or holds it back, not both`);
+  }
+  const moves = (n) => mat.maxwellStefan !== undefined || !(mat.species[n].D === 0);
+  const left = Object.keys(mat.species).filter((n) => bath.c[n] === undefined && !sealed.includes(n) && moves(n));
+  need(!left.length, `${path}.bath.c leaves out ${left.map((n) => `'${n}'`).join(', ')}, which ${left.length > 1 ? 'move' : 'moves'} in '${reg.material}' beside it: a bath is a reservoir, so a species it holds none of is held at ~0 there, not walled in. ` +
+    `Give ${left.length > 1 ? 'each' : 'it'} a trace (${left.map((n) => `'${n}': 1e-6`).join(', ')} or so, with its counter-ions' share to keep the bath neutral: it stands for none), or, where the bath truly holds ${left.length > 1 ? 'them' : 'it'} back, say so: bath(c, { sealed: [${left.map((n) => `'${n}'`).join(', ')}], … })`);
   // (neutral with the end region's fixed charge, as 1.x's bath: an unbalanced one shifted φ quietly)
+  // (a profile's value at the bath's end)
+  const end = side === 'left' ? 0 : def.regions.reduce((x, g) => x + g.length, 0);
   let fixed = 0;
-  if (typeof reg.fixedCharge === 'number') fixed = reg.fixedCharge / FARADAY;
-  else if (reg.donors !== undefined || reg.acceptors !== undefined) fixed = (reg.donors ?? 0) - (reg.acceptors ?? 0);
+  if (typeof reg.fixedCharge === 'number' || isTable(reg.fixedCharge)) fixed = valueAt(reg.fixedCharge, end) / FARADAY;
+  else if (reg.donors !== undefined || reg.acceptors !== undefined) fixed = valueAt(reg.donors, end) - valueAt(reg.acceptors, end);
+  if (!Number.isFinite(fixed)) fixed = 0; // (a malformed one is src2's to refuse, by its path)
   let charge = fixed, scale = Math.abs(fixed);
   const level = {};
   for (const [name, v] of Object.entries(bath.c)) {
@@ -317,8 +392,17 @@ export function translate(input) {
     const { donors, acceptors, grade, ...rest } = r;
     if (donors !== undefined || acceptors !== undefined) {
       need(r.fixedCharge === undefined, `${path}: give donors/acceptors (mol/m³) or fixedCharge (C/m³), not both`);
-      for (const [key, v] of [['donors', donors], ['acceptors', acceptors]]) need(v === undefined || (typeof v === 'number' && v >= 0 && Number.isFinite(v)), `${path}.${key} must be a concentration ≥ 0 (mol/m³; units.perCm3(1e17) for 1e17 cm⁻³), got ${shown(v)}`);
-      rest.fixedCharge = FARADAY * ((donors ?? 0) - (acceptors ?? 0));
+      // (each a number or a profile { x, values } in device x, as the kit's tabulate() makes: an implant's.
+      // The table was refused though the function's refusal named it, the facade review's F7. Two
+      // tables meet on the union of their knots, where each is linear, so N_D − N_A is exact there)
+      for (const [key, v] of [['donors', donors], ['acceptors', acceptors]]) {
+        if (isTable(v)) checkTable(v, `${path}.${key}`, 'concentrations ≥ 0 (mol/m³)', (y) => y >= 0);
+        else need(v === undefined || (typeof v === 'number' && v >= 0 && Number.isFinite(v)), `${path}.${key} must be a concentration ≥ 0 (mol/m³; units.perCm3(1e17) for 1e17 cm⁻³) or a profile { x, values } in device x (the kit's tabulate(f, { x0, x1, n })), got ${shown(v)}`);
+      }
+      if (isTable(donors) || isTable(acceptors)) {
+        const xs = [...new Set([...(isTable(donors) ? donors.x : []), ...(isTable(acceptors) ? acceptors.x : [])])].sort((a, b) => a - b);
+        rest.fixedCharge = { x: xs, values: xs.map((x) => FARADAY * (valueAt(donors, x) - valueAt(acceptors, x))) };
+      } else rest.fixedCharge = FARADAY * ((donors ?? 0) - (acceptors ?? 0));
     }
     if (grade !== undefined) {
       need(isObj(grade), `${path}.grade must be { species: { name: { mu0, cRef, D } }, epsr } (each a profile { x, values } in device x)`);
@@ -390,7 +474,7 @@ export function translate(input) {
       return { name, ...l };
     });
   }
-  return { def1: out, merged: def, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def) };
+  return { def1: out, merged: def, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def), warnings: profileWarnings(def) };
 }
 
 // the paths whose capacitance src2 reads as phi.C and zeroCharge (for respell)
@@ -418,6 +502,7 @@ export function respell(text, meta) {
     .replace(/\{ phi: \{ type: 'capacitive', C \}, diffuse: \{ epsr \} \}/g, '{ capacitance: { C, zeroCharge }, diffuse: { epsr } }')
     .replace(/(give (?:it|the face) )?\{ type: 'capacitive', C \} with zeroCharge/g, '$1capacitance: { C, zeroCharge }')
     .replace(/phi: \{ type: 'capacitive', C \}/g, 'capacitance: { C }')
+    .replace(/phi: \{ type: 'pinned' \} with zeroCharge/g, "phi: { type: 'pinned', zeroCharge }")
     .replace(/'neutral'(?= or none| \(| φ law|, capacitive)/g, "'uncharged'")
     .replace(/\bsolve\(model, null\) at the drive and advance from its state/g, 'dev.solve({ V: … }) at the drive and advance from its result')
     .replace(/\bsolve\(model, null\)/g, 'dev.solve()')
@@ -458,8 +543,27 @@ export function regridDefinition(def, grid) {
 }
 
 const deepSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// A container keyed by names (contacts by side, faces by 'A|B', ports, materials and light by name,
+// regions and species by name), replaced whole by its one-segment path: the names it had that the new
+// value drops, unless the patch drops each by name ('contacts/right': undefined). D8 replaces whole;
+// a nested patch, { contacts: { left: ohmic(…) } }, read as a merge dropped the right contact and
+// solved a dead terminal at 0 A/m² (the facade review's F8)
+const CONTAINERS = ['contacts', 'interfaces', 'ports', 'materials', 'light', 'regions', 'species'];
+const namesIn = (v) => (Array.isArray(v) ? v.map((x) => x?.name).filter((n) => typeof n === 'string') : isObj(v) ? Object.keys(v).filter((k) => v[k] !== undefined) : []);
+function droppedNames(def, patch) {
+  for (const [path, value] of Object.entries(patch)) {
+    if (!CONTAINERS.includes(path) || value === undefined) continue;
+    const norm = (n) => (path === 'interfaces' ? n.split('|').map((y) => y.trim()).join('|') : n);
+    const now = new Set(namesIn(value).map(norm)), said = new Set(Object.keys(patch).filter((p) => p.startsWith(`${path}/`) && p.split('/').length === 2 && patch[p] === undefined).map((p) => norm(p.split('/')[1])));
+    const lost = namesIn(def[path]).map(norm).filter((n) => !now.has(n) && !said.has(n));
+    if (!lost.length) continue;
+    const kept = namesIn(value).map(norm).filter((n) => namesIn(def[path]).map(norm).includes(n));
+    need(false, `edit: '${path}': replaces ${path} whole (each value replaces what is there, D8), and drops ${lost.map((n) => `'${n}'`).join(', ')}, which it had: to change ${kept.length ? kept.map((n) => `'${n}'`).join(', ') : 'part of it'} alone, write ${kept.length ? kept.map((n) => `'${path}/${n}'`).join(', ') : `'${path}/<name>'`} as the path; to drop ${lost.length > 1 ? 'them' : 'it'} too, say so: ${lost.map((n) => `'${path}/${n}': undefined`).join(', ')}`);
+  }
+}
 export function editDefinition(def, patch) {
   need(isObj(patch), "edit: the patch is an object of '/'-paths by name, each value replacing what is there whole ({ 'regions/n/length': 2e-6, 'contacts/left': bath(…) })");
+  droppedNames(def, patch);
   const out = copy(def);
   for (const [path, value] of Object.entries(patch)) {
     const at = `edit: '${path}'`, segs = path.split('/');
@@ -487,7 +591,9 @@ export function editDefinition(def, patch) {
         key = i;
       } else {
         key = seg;
-        need(container[key] !== undefined || (last && value !== undefined), `${at}: ${segs.slice(0, k + 1).join('/')} is not there${last ? '' : ' (an element is added by replacing what holds it whole)'}`);
+        // (a drop of what isn't there is a no-op: { contacts: { left }, 'contacts/right': undefined }, the
+        // drop said out loud beside the container that already lacks it)
+        need(container[key] !== undefined || last, `${at}: ${segs.slice(0, k + 1).join('/')} is not there (an element is added by replacing what holds it whole)`);
       }
       if (last) {
         if (segs[0] === 'regions' && segs.length === 2 && isObj(value)) need(deepSame(value.c0, container[key]?.c0), `${at}: the region's c0 changes, which is a cold start's (a carried state keeps its own composition): compile the edited definition and solve it cold`);

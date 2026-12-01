@@ -50,6 +50,10 @@ const need = (ok, message) => {
   if (!ok) throw new SliceError(message);
 };
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+// a V written on a contact that passes no current (why: what it lacks); 0, the default, is no drive (a
+// sealed end's V reads 0), as at a port of neutral species (portsOf: passes || V === 0)
+const deadV = (path, why) => `${path}.V: nothing passes this contact (${why}), so a voltage there drives nothing and its current is 0 at any V: ` +
+  "a contact that conducts holds its species in equilibrium (the kit's ohmic({ V })); a gate is a plate, a capacitor { type: 'capacitive', C } with zeroCharge or a pinned φ law phi: { type: 'pinned' } with zeroCharge; a sealed end takes no V (or 0)";
 // A port's or a light source's name is carried in the solver's keys (pcap@NAME:g, light@NAME:g:
 // features.js), which names.js reads back into words; a name holding the keys' own punctuation or a
 // space read as another port and another node ('WE:1' at node 3 as 'WE' at node 1: the groundwork
@@ -1345,7 +1349,8 @@ export function normalize(def) {
       const r = side === 'left' ? 0 : regions.length - 1;
       const wired = Array.isArray(def.ports) && def.ports.some((p) => p?.region === r || p?.region === reg.name);
       need(((mat.inserted || wired) && !connected) || links.some((l, i) => l.type !== 'blocked' && i === mat.conductor.species), `${path}.species: a conductor's contact holds its carrier, '${species[mat.conductor.species].name}', in equilibrium${wired ? ' (or nothing: its port wires it)' : ''}`);
-      contacts[side] = { side, drive, V, I, R, terminal, links, phi: { type: 'none' } };
+      need(connected || V === 0, deadV(path, wired ? 'its metal floats, wired by its port' : "an insertion host's insulated end"));
+      contacts[side] = { side, drive, V, I, R, terminal, links, phi: { type: 'none' }, passes: connected };
       continue;
     }
     if (mat.phiFree) {
@@ -1354,7 +1359,8 @@ export function normalize(def) {
       need(cdef.phi === undefined || p === 'neutral', `${path}.phi: '${mat.name}' has no φ (strictly neutral, its species all neutral): give 'neutral' or none`);
       need(cdef.zeroCharge === undefined, `${path}.zeroCharge: '${mat.name}' has no φ law to align`);
       need(drive === 'V', `${path}: '${mat.name}' carries no current (its species all neutral), so its contact takes no current or resistance`);
-      contacts[side] = { side, drive, V, I, R, terminal, links, phi: { type: 'none' } };
+      need(V === 0, deadV(path, `'${mat.name}' carries no current, its species all neutral`));
+      contacts[side] = { side, drive, V, I, R, terminal, links, phi: { type: 'none' }, passes: false };
       continue;
     }
     need(cdef.phi !== undefined || !connected, `${path}.phi: a contact with connected species needs an explicit φ law ('bulk', 'neutral', capacitive or pinned)`);
@@ -1381,8 +1387,13 @@ export function normalize(def) {
     // (a pinned contact passes its displacement current: behind a resistance it charges through it, as
     // 1.26's gate behind R, and at a held current its plate's charge, the contact's Gauss readback,
     // is a conserved amount, which steady.js's laws sum)
-    need(drive === 'V' || connected || phi.type === 'capacitive' || phi.type === 'pinned', `${path}: driven by ${drive === 'I' ? 'a current' : 'a series resistance'}, but nothing passes it (no connected species, no capacitive plate)`);
-    contacts[side] = { side, drive, V, I, R, terminal, links, phi };
+    // (and a voltage written on a contact nothing passes drives nothing: its current is 0 at any V, the
+    // facade review's F2, a diode "solved" at 0.5 V passing 0 where its ohmic contact passes 2198 A/m²;
+    // a gate is a plate, which passes its displacement)
+    const passes = links.some((l, i) => l.type !== 'blocked' && species[i].z !== 0) || phi.type === 'capacitive' || phi.type === 'pinned';
+    need(drive === 'V' || passes, `${path}: driven by ${drive === 'I' ? 'a current' : 'a series resistance'}, but nothing passes it (no connected species, no capacitive plate)`);
+    need(passes || V === 0, deadV(path, connected ? 'it holds only neutral species' : 'no connected species, no capacitive or pinned plate'));
+    contacts[side] = { side, drive, V, I, R, terminal, links, phi, passes };
   }
   // An end of no cross-section (a sphere's centre, a cylinder's axis) is a point that nothing passes:
   // a level or φ held there passed what the end box made of it (1.x: 1.08 mol/s into a sphere's centre

@@ -17,7 +17,8 @@
 //   cautions, and each event found and not located, or a stability mismatch)
 //
 // The state is a steady state Newton certified (steady.js), this model's, rechecked here
-// (linear-analysis.js: every row within Newton's floor at its drive sample). The other terminals
+// (linear-analysis.js: every row within Newton's floor at its drive sample); a terminal that passes
+// nothing (model.terminals[t].passes false) is refused, its drive moving nothing. The other terminals
 // stay at their voltages; every conserved combination of the drive's facts keeps its amount (the
 // state's targets): the branch is the curve of steady states on the fixed-amount manifold, in
 // (x, p), p = V/V_T for a voltage. It runs from the state's drive toward `to` (volts, or A/m²) and ends there.
@@ -223,6 +224,8 @@ function branchRun(model, state, options = {}) {
   // --- the request
   const t = model.terminals.findIndex((term) => term.name === opts.terminal);
   if (t < 0) return refuse(`no terminal ${JSON.stringify(opts.terminal)} (this device has ${model.terminals.map((term) => term.name).join(', ')})`);
+  // (a terminal nothing passes: its current is 0 at any drive, and its drive moves nothing)
+  if (model.terminals[t].passes === false) return refuse(`terminal ${opts.terminal} passes nothing (no connected charged species, no capacitive or pinned plate), so its current is 0 at any drive and a branch along it moves nothing: follow a terminal that conducts`);
   // the parameter: the terminal's drive sample, a held voltage's V̂ (to in volts), a source's
   // behind its resistance likewise, a held current's I/F (to in A/m²); unit turns it back
   const kind = model.drive().terminalKinds[t], unit = kind === 'I' ? FARADAY : VT, unitName = kind === 'I' ? 'A/m²' : 'V';

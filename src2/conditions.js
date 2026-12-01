@@ -382,15 +382,21 @@ export function layerResolution(model, u, uLo, Vhat) {
   });
 }
 
+const UNRESOLVED = 0.1;
 const KIND_WORDS = { electrode: "an electrode's reaction current, through its Frumkin factor", plate: "a plate's charge", junction: "a junction's current" };
 function unresolved(model, u, uLo, Vhat) {
   const out = [];
   for (const l of layerResolution(model, u, uLo, Vhat)) {
     if (!(l.error > ACCURACY)) continue;
-    const x = model.spec.grid.x, m = (v) => Number(v.toPrecision(4)), span = l.from === l.to ? `node ${l.node}` : `nodes ${l.from}–${l.to}, x = ${m(x[l.from])} to ${m(x[l.to])} m`;
+    // (the span's ends to as many digits as tell them apart: 'x = 0.000005 to 0.000005 m' before)
+    const x = model.spec.grid.x, digits = (a, b) => { let p = 4; while (p < 15 && Number(a.toPrecision(p)) === Number(b.toPrecision(p))) p++; return p; };
+    const p = l.from === l.to ? 4 : digits(x[l.from], x[l.to]), m = (v) => Number(v.toPrecision(p)), span = l.from === l.to ? `node ${l.node}` : `nodes ${l.from}–${l.to}, x = ${m(x[l.from])} to ${m(x[l.to])} m`;
+    // (the law was measured to an order of magnitude past resolution 1; past 10% its number means
+    // nothing: '0.0012·49² = 2.9e+2%' for Donnan layers whose E was right to 0.04%, the facade review's F10)
+    const size = l.error <= UNRESOLVED ? `carries an error of about ${LAYER_LAW[l.kind]}·${l.resolution.toPrecision(2)}² = ${(100 * l.error).toPrecision(2)}%` : `is unresolved there: the law conditions.js measured would give ${LAYER_LAW[l.kind]}·${l.resolution.toPrecision(2)}², past ${100 * UNRESOLVED}%, beyond where it was measured, so its error isn't estimated (it may be anything up to the reading's own size)`;
     out.push({
       code: 'grid.debye', where: `the layer at ${nodeWords(model.spec, l.node)}`, kind: l.kind, node: l.node, x: model.spec.grid.x[l.node], cell: l.cell, debye: l.debye, resolution: l.resolution, error: l.error, severity: l.resolution,
-      message: `a layer the grid doesn't resolve (${span}): at its ${l.readAt === 'wall' ? 'wall' : 'worst node'} the cell, ${l.cell.toPrecision(3)} m, is ${l.resolution.toPrecision(3)} times the local Debye length (${l.debye.toPrecision(3)} m), so what reads it carries an error of about ${LAYER_LAW[l.kind]}·${l.resolution.toPrecision(2)}² = ${(100 * l.error).toPrecision(2)}% (${KIND_WORDS[l.kind]}, by the law conditions.js measured, a worst case below resolution 0.5 and an order of magnitude past 1): give the region a finer hmin there (cells of ${(Math.sqrt(ACCURACY / LAYER_LAW[l.kind]) * l.debye).toPrecision(2)} m for ${100 * ACCURACY}%)`,
+      message: `a layer the grid doesn't resolve (${span}): at its ${l.readAt === 'wall' ? 'wall' : 'worst node'} the cell, ${l.cell.toPrecision(3)} m, is ${l.resolution.toPrecision(3)} times the local Debye length (${l.debye.toPrecision(3)} m), so what reads it ${size} (${KIND_WORDS[l.kind]}, by the law conditions.js measured, a worst case below resolution 0.5 and an order of magnitude past 1): give the region a finer hmin there (cells of ${(Math.sqrt(ACCURACY / LAYER_LAW[l.kind]) * l.debye).toPrecision(2)} m for ${100 * ACCURACY}%)`,
     });
   }
   return out;
