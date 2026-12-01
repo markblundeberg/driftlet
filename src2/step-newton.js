@@ -21,6 +21,8 @@
 // held past its fold, its diffuse layers past their e^600 cap at −97 V) the chord read 1e-12 where a
 // fresh factor said the point wasn't converged, and the run went on to −163 V at t = 0.3 s instead of
 // stalling at 0.2155 s and saying V diverges; no test on the chord itself sees a Jacobian that moved.
+// run(eqn, x, floorTol): a time step's Newton (advance's) also converges at its floor, where its rows
+// pass and three corrections in a row stall within floorTol (1.x's round-off convergence; below).
 // The returned run keeps its last factor as run.op (live until its plan is bound again): advance's
 // carried error back-substitutes through the step's own matrix (advance.js, carried error). (After a
 // chord finish, asked for, that is the factor at the iteration before the accepted point.)
@@ -118,10 +120,12 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
     return eqn.check(x, delta);
   }
 
-  const run = function run(eqn, x) {
+  const run = function run(eqn, x, floorTol = 0) {
     run.op = null;
     trial.V.set(x.V);
     let previous = measure(eqn, x, rhs, atol);
+    // (the factor's corrections at the iterations whose rows passed, in a row: Newton's floor, below)
+    const floor = [];
     if (previous === Infinity) return overflowReason(model, x.u, x.uLo, x.V, 'the starting assembly overflows');
     // (the last iteration's factor, still live (nothing has bound the plan since), and its correction's size)
     let chord = null, chordFrom = Infinity;
@@ -182,6 +186,33 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
         if (why) return why;
         if (size <= opts.stepTol) return finish(eqn, x);
       }
+      // Newton's floor (a time step's, floorTol > 0: 1.x's round-off convergence, src/newton.js 6).
+      // The rows pass, but the correction no longer shrinks: it is the round-off of rows already
+      // within their floors, carried into a mode they barely see, and no iteration removes it. (On a
+      // Ge bar's 5 µm cells, 33 Debye lengths, below the dielectric time ε/σ ≈ 2 ps the mode moving φ
+      // and both levels together at fixed amounts is held by ε/Δx² alone: its correction sat at
+      // 1.74e-9 thermal units, the rows at 0.004 of their floors, for 24 iterations, over stepTol
+      // 1e-9, and the steps shrank to 1e-21 s: D2's finding 1.) Where three in a row, each within
+      // floorTol, didn't shrink 4× from the one before (Newton's quadratic convergence never does),
+      // the correction is refined, and it decides: within stepTol, converged as ever; within floorTol,
+      // converged at the floor, counted (diagnostics.newtonFloor, the largest newtonFloorLargest).
+      if (previous <= 1 && floorTol > 0 && size <= floorTol) {
+        floor.push(size);
+        const k = floor.length;
+        if (k >= 3 && floor[k - 1] >= floor[k - 2] / 4 && floor[k - 2] >= floor[k - 3] / 4) {
+          if (!refined) {
+            const why = refine();
+            if (why) return why;
+          }
+          if (size <= floorTol) {
+            if (size > opts.stepTol) {
+              diagnostics.newtonFloor = (diagnostics.newtonFloor ?? 0) + 1;
+              diagnostics.newtonFloorLargest = Math.max(diagnostics.newtonFloorLargest ?? 0, size);
+            }
+            return finish(eqn, x);
+          }
+        }
+      } else floor.length = 0;
       chord = op; chordFrom = size;
       let accepted = false;
       for (;;) {
