@@ -980,6 +980,17 @@ one when this list is worth it.
   "Carry, regrid and edit"). Not yet: light as a control; a port or a region added with a stated
   start (carry refuses both); carry by an explicit map for a renamed region.
 
+- **The Donnan face (1 Dec), done on src2:** a face with no plane (k = 0: no charge on it, no
+  displacement through it, φ free across it, each side's set by its own charge; `phi: 'uncharged'`, or
+  `planes: []`), the default between two strictly neutral sides and beside a φ-free one, as 1.x's; and
+  a bath of its own material at a contact (`bath.material`: a solution outside an ion exchanger, its
+  levels set at the end node through a Donnan step). 1.x's Donnan tests ported (test2/donnan.test.js:
+  the jump at ε = 0 and ε > 0 to 1e-9, Teorell–Meyer–Sievers to 1e-6, the floating gate), and a
+  voltage jump across a strictly neutral Donnan face against Ohm's law at t = 0⁺ (the shared ties sum
+  the two edges' balance rows, so their charge is one cluster's: src2/clusters.js). Found on the way:
+  a bath at a graded end read the material's μ°, not the grade's there (fixed). Not yet: a Donnan
+  face beside a conductor (between two conductors, or a metal's 'neutral' face), refused as planned.
+
 - **The facade (30 Nov), done on src2:** `compile(def)` → an immutable device, six verbs and regrid,
   edit, carry, one envelope (src2/api.js, src2/api-definition.js, src2/kit.js, src2/index.js;
   docs/internals.md, "The public API on the slice"): `from` as a value (undefined refused), failed
@@ -987,8 +998,8 @@ one when this list is worth it.
   2.0 definition (T required, named regions, keyed faces, ports and light, `capacitance`,
   `'uncharged'`, a bath by its reference with 1.x's guards, `gating` on the face), the kit's pieces,
   1.x's entry points as stubs naming their 2.0 form, and the three worked examples as tests. Not
-  yet: light as a control; `budgetMs`, `until`, `record: 'steps'` and probes; extensions; a bath of
-  its own material or under statistics; `driftlet/worker` and the kit's live(), check(), describe(),
+  yet: light as a control; `budgetMs`, `until`, `record: 'steps'` and probes; extensions; a bath
+  under statistics; `driftlet/worker` and the kit's live(), check(), describe(),
   traces(); user docs (device.md, llms.txt and the README still describe 1.x); a migration page.
   Found on the way, in src2's advance: a BDF2 call whose state carries the last call's step history
   books its first step's `passed` without that step's ΔQ_prev (9e-5 of a blocking plate's change of
