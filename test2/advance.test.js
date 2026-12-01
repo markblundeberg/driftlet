@@ -88,7 +88,8 @@ test('held half cells, displacement and free charge close Kirchhoff each step', 
     for (let k = 1; k <= 12; k++) {
       const dt = 2e-12;
       state = at(m, state, drive, { method, t1: k * dt, step: dt });
-      const curr = q(state), L = state.terminals.left, R = state.terminals.right;
+      // (the step's charge ledger: its storage changes over h by the time formula, as its rows read them)
+      const curr = q(state), L = state.terminals.left.ledger, R = state.terminals.right.ledger;
       const b = method === 'bdf2' && k > 1 ? 0.5 : 0;
       const change = (name) => (1 + b) * (curr[name] - prev[name]) - b * (prev[name] - older[name]);
       const absolute = 2e-13;
@@ -622,18 +623,22 @@ test('a double-layer pore stepped 10 mV: advance runs, its charge within 3·rtol
   assert.ok(a.ok, a.reason);
 });
 
-// A limit, written down (advance.js's head, ROADMAP): a current set by a potential drop far below the
-// potentials' tolerance. The diode's reverse step, 1e-10 s on: its current is the depletion layer's
-// recharge through the neutral p side, whose majority level drops 1.5e-7 RT; the state's error there
-// (1e-8 RT, within its promise) is 6.5% of it. The truth here: steps capped at 1e-13 s, and at
-// 5e-14 s to show it settled.
-test('a limit: the reverse diode\'s current 1e-10 s after its step, set by a drop far below the potentials\' tolerance, is off by more than rtol', () => {
+// A limit that was written here (advance.js's head, before the held-current promise): a current set
+// by a potential drop far below the potentials' tolerance. The diode's reverse step, 1e-10 s on: its
+// current is the depletion layer's recharge through the neutral p side, whose majority level drops
+// 1.5e-7 RT; BDF2's phase error down that decay summed to 7% at rtol 1e-4, and nothing was said. Now
+// the carried estimate sees it and the call reruns with steps that follow the current's e-fold time
+// (the precise check, against the design study's three references: advance-current.test.js). The
+// truth here: steps capped at 1e-13 s, and at 5e-14 s to show it settled.
+test('the limit lifted: the reverse diode\'s current 1e-10 s after its step is within its promise, the call rerun on its estimate', () => {
   const m = compile(diode({ Va: -1 })), s = solve(m, null), c = { V: { left: -1.1 } }, t1 = 1e-7 * Math.pow(2, -10);
   assert.ok(s.ok, s.reason);
-  const current = (o) => at(m, { ...s.state, time: 0 }, c, { t1, rtol: 1e-4, ...o }).terminals.left.current;
-  const [capped, finer, run] = [current({ maxStep: 1e-13 }), current({ maxStep: 5e-14 }), current({})];
+  const run = (o) => accepted(advance(m, { ...s.state, time: 0 }, c, { t1, rtol: 1e-3, ...o }));
+  const [capped, finer] = [run({ maxStep: 1e-13 }), run({ maxStep: 5e-14 })].map((x) => x.terminals.left.current);
   near(capped, finer, 3e-3 * Math.abs(finer), 'the capped runs settled');
-  assert.ok(Math.abs(run / finer - 1) > 0.03, `the limit still holds (${run} against ${finer}): when it lifts, flip this into a test of the promise`);
+  const r = advance(m, { ...s.state, time: 0 }, c, { t1, rtol: 1e-3 }), y = accepted(r).terminals.left;
+  assert.ok(r.diagnostics.rerun?.first.currentPromise.ratio > 10, 'the first run\'s estimate was over the promise');
+  near(y.current, finer, 3 * (1e-3 * Math.abs(finer) + 1e-10 + y.currentResolution) + 2e-3 * Math.abs(finer), 'the rerun within its promise of the capped truth');
 });
 
 // A strictly neutral (ε = 0) semiconductor: each node's Gauss row is its own closed charge cluster,

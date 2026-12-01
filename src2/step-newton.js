@@ -14,6 +14,9 @@
 // held past its fold, its diffuse layers past their e^600 cap at −97 V) the chord read 1e-12 where a
 // fresh factor said the point wasn't converged, and the run went on to −163 V at t = 0.3 s instead of
 // stalling at 0.2155 s and saying V diverges; no test on the chord itself sees a Jacobian that moved.
+// The returned run keeps its last factor as run.op (live until its plan is bound again): advance's
+// carried error back-substitutes through the step's own matrix (advance.js, carried error). (After a
+// chord finish, asked for, that is the factor at the iteration before the accepted point.)
 import { countFactor } from './ladders.js';
 import { evaluate, workspace, EVALUATED } from './assemble.js';
 import { addToState } from './kernels/state.js';
@@ -107,7 +110,8 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
     return eqn.check(x, delta);
   }
 
-  return function run(eqn, x) {
+  const run = function run(eqn, x) {
+    run.op = null;
     trial.V.set(x.V);
     let previous = measure(eqn, x, rhs, atol);
     if (previous === Infinity) return overflowReason(model, x.u, x.uLo, x.V, 'the starting assembly overflows');
@@ -138,6 +142,7 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
       try {
         op = eqn.bind(x);
         op.factor(factorOptions);
+        run.op = op;
         countFactor(op);
         diagnostics.factorizations++;
         const report = op.solve(rhs, delta, solveOptions);
@@ -173,4 +178,5 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
     }
     return `Newton exceeded ${opts.maxIterations} iterations at ${rowName(eqn)}`;
   };
+  return run;
 }
