@@ -178,11 +178,14 @@ test('a uniform slab decays at SRH\'s rate: stability\'s leading mode and advanc
   const below = adaptive('change', 1e-8);
   assert.ok(Math.abs(below.rel) > 1e-7 && below.floor > 0.9 * below.steps, `the floor: ${below.rel}, ${below.floor} of ${below.steps} steps`);
   // 'amount': the background's scale. Per step (errorControl 'local', the control before 2.0's),
-  // 4.6e-3 off at rtol 1e-6; at the end (the default), 5.1e-5: 50 times rtol, the background
-  // still setting the scale of what 'amount' promises
+  // 4.6e-3 off at rtol 1e-6; at κ = √rtol from the start, 5.1e-5: 50 times rtol, the background
+  // still setting the scale of what 'amount' promises. The default now keeps its try at κ = 1 where the
+  // carried error reads the amounts within 2× (advance.js's head): the excess 4.4e-3 off, the amount
+  // within its promise, rtol of itself
   assert.ok(Math.abs(adaptive('amount', 1e-6, 'local').rel) > 1e-3, 'per step, rtol 1e-6: the background\'s scale');
-  const amount = adaptive('amount', 1e-6).rel;
-  assert.ok(Math.abs(amount) < 1e-4 && Math.abs(amount) > 1e-5, `at the end, rtol 1e-6: ${amount}`);
+  const amount = adaptive('amount', 1e-6).rel, excess = Math.exp(-rate * t1) * d * L, total = p0 * L + excess;
+  assert.ok(Math.abs(amount) > 1e-5, `at the end, rtol 1e-6: ${amount}, the background's scale`);
+  assert.ok(Math.abs(amount * rate * t1 * excess) <= 3 * 1e-6 * total, `at the end, rtol 1e-6: the amount ${(Math.abs(amount * rate * t1 * excess) / (1e-6 * total)).toFixed(2)}× rtol of itself`);
 });
 
 // The same in a p slab, 1/τ_n to p1/p0: at 1e17 cm⁻³, where the fixture's n0 once cancelled
