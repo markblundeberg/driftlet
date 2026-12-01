@@ -349,6 +349,7 @@ export class BlockTridiagonal {
       // C'_i = W_i⁻¹ C_i, column by column
       if (i < n - 1) {
         const mn = sizes[i + 1], oc = offC[i];
+        if (luSolveColumns(lu, o, piv, offX[i], m, C, cp, oc, mn)) continue;
         for (let c = 0; c < mn; c++) {
           let any = false;
           for (let r = 0; r < m; r++) if ((tmp[r] = C[oc + r * mn + c]) !== 0) any = true;
@@ -478,6 +479,47 @@ export class BlockTridiagonal {
     }
     return out;
   }
+}
+
+// C' = (LU)⁻¹ C for an m × mn block C (row-major at oc) whose every column has a nonzero entry, into cp
+// at oc: each column's operations exactly as luSolveAt's on it, in the same order, but the columns
+// taken together row by row, so that one column's divisions don't wait on another's. Returns false,
+// writing nothing, where a column is all zeros (the caller then goes column by column, leaving such a
+// column as it is: its zeros keep their signs).
+function luSolveColumns(a, o, piv, p, m, C, cp, oc, mn) {
+  for (let c = 0; c < mn; c++) {
+    let any = false;
+    for (let r = 0; r < m; r++) if (C[oc + r * mn + c] !== 0) { any = true; break; }
+    if (!any) return false;
+  }
+  for (let k = 0, end = m * mn; k < end; k++) cp[oc + k] = C[oc + k];
+  for (let k = 0; k < m; k++) {
+    const j = piv[p + k];
+    if (j !== k) {
+      for (let c = 0; c < mn; c++) {
+        const t = cp[oc + k * mn + c];
+        cp[oc + k * mn + c] = cp[oc + j * mn + c];
+        cp[oc + j * mn + c] = t;
+      }
+    }
+  }
+  for (let r = 1; r < m; r++) {
+    const row = oc + r * mn, lr = o + r * m;
+    for (let c = 0; c < mn; c++) {
+      let v = cp[row + c];
+      for (let q = 0; q < r; q++) v -= a[lr + q] * cp[oc + q * mn + c];
+      cp[row + c] = v;
+    }
+  }
+  for (let r = m - 1; r >= 0; r--) {
+    const row = oc + r * mn, ur = o + r * m, d = a[ur + r];
+    for (let c = 0; c < mn; c++) {
+      let v = cp[row + c];
+      for (let q = r + 1; q < m; q++) v -= a[ur + q] * cp[oc + q * mn + c];
+      cp[row + c] = v / d;
+    }
+  }
+  return true;
 }
 
 // Solve (LU) x = b in place, b in vec[0…m).

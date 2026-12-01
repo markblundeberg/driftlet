@@ -1,0 +1,129 @@
+// What the 2.0 speed-parity work rests on (30 Nov): each loop rewritten to the same bits, pinned against
+// the form it replaced, written out here.
+//   - a real store's row equilibration: each row times the power of two nearest its largest entry;
+//   - the block LU's C′ = W⁻¹C, its columns taken together: luSolve's bits column by column, and a
+//     column of zeros left as it was (its zeros keep their signs);
+//   - driveDerivative from its kept lists: the walk over every stencil it replaced, to the bit.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Layout, Border, inversePower } from '../src2/border.js';
+import { BlockTridiagonal } from '../src2/kernels/blockTridiagonal.js';
+import { compile } from '../src2/compile.js';
+import { solve } from '../src2/steady.js';
+import { evaluate, workspace, driveDerivative } from '../src2/assemble.js';
+import * as fx from './slice-fixtures.js';
+import { feSpec } from './electrode-fixtures.js';
+import { axon } from './hh-fixtures.js';
+
+const same = (a, b) => a.length === b.length && a.every((x, k) => Object.is(x, b[k]));
+// a deterministic generator (no Math.random: a failure must replay)
+function lcg(seed) {
+  let s = seed >>> 0;
+  return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+}
+
+test('a real store\'s equilibration: each row times the power of two nearest its largest entry, exactly', () => {
+  const rnd = lcg(7);
+  for (const [sizes, promoted] of [[[3, 3, 3, 3], []], [[2, 5, 0, 4, 1], []], [[3, 3, 3, 3, 3], [4, 9]]]) {
+    const total = sizes.reduce((a, b) => a + b, 0), border = 2, size = total + border;
+    const L = new Layout(sizes, size, promoted), F = new Border(L, false);
+    // each physical entry's place, so the reference reads rows of the physical operator
+    const where = [];
+    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+      const ri = L.index[r], ci = L.index[c], ni = L.node[ri], nc = L.node[ci];
+      if (ri < L.n && ci < L.n && Math.abs(ni - nc) > 1) continue;
+      where.push([r, L.dest(r, c)]);
+    }
+    // entries over 300 orders, signed, a fifth of them zeros; the padding no row owns (A_0, C_{n−1}) zero, as expansion leaves it
+    for (const [, at] of where) F.re[at] = rnd() < 0.2 ? 0 : (rnd() - 0.5) * Math.exp(690 * (rnd() - 0.5));
+    const before = Float64Array.from(F.re), scale = new Float64Array(size);
+    F.equilibrate(scale);
+    const big = new Float64Array(size);
+    for (const [r, at] of where) big[r] = Math.max(big[r], Math.abs(before[at]));
+    for (let r = 0; r < size; r++) {
+      const want = big[r] > 0 ? inversePower(big[r]) : 1;
+      assert.ok(Object.is(scale[r], want), `row ${r}: ${scale[r]} against ${want}`);
+    }
+    for (const [r, at] of where) assert.ok(Object.is(F.re[at], before[at] * scale[r]), `entry ${at} of row ${r}`);
+  }
+});
+
+// luSolve, column by column, as blockTridiagonal.js wrote C′ before
+function referenceColumns(lu, o, piv, p, m, C, oc, mn) {
+  const out = new Float64Array(m * mn), v = new Float64Array(m);
+  for (let c = 0; c < mn; c++) {
+    let any = false;
+    for (let r = 0; r < m; r++) if ((v[r] = C[oc + r * mn + c]) !== 0) any = true;
+    if (any) {
+      for (let k = 0; k < m; k++) { const j = piv[p + k]; if (j !== k) { const t = v[k]; v[k] = v[j]; v[j] = t; } }
+      for (let r = 1; r < m; r++) { let s = v[r]; for (let q = 0; q < r; q++) s -= lu[o + r * m + q] * v[q]; v[r] = s; }
+      for (let r = m - 1; r >= 0; r--) { let s = v[r]; for (let q = r + 1; q < m; q++) s -= lu[o + r * m + q] * v[q]; v[r] = s / lu[o + r * m + r]; }
+    }
+    for (let r = 0; r < m; r++) out[r * mn + c] = v[r];
+  }
+  return out;
+}
+
+test('the block LU\'s C′ with its columns together: luSolve\'s bits, and a zero column keeps its signed zeros', () => {
+  const rnd = lcg(11);
+  for (const sizes of [[4, 4, 4, 4, 4, 4], [3, 5, 2, 5, 1, 4], [6, 6, 6]]) {
+    const n = sizes.length, T = new BlockTridiagonal({}, n, sizes);
+    for (const a of [T.A, T.B, T.C]) for (let k = 0; k < a.length; k++) a[k] = (rnd() - 0.5) * Math.exp(20 * (rnd() - 0.5));
+    // diagonal dominance kept loose, so pivoting moves rows; one block's C with a column of signed zeros
+    for (let i = 0; i < n; i++) for (let r = 0; r < sizes[i]; r++) T.B[T.offB[i] + r * sizes[i] + ((r + 1) % sizes[i])] += 3;
+    const zi = 1, mn = sizes[zi + 1];
+    for (let r = 0; r < sizes[zi]; r++) T.C[T.offC[zi] + r * mn] = r % 2 ? -0 : 0;
+    T.factor();
+    for (let i = 0; i < n - 1; i++) {
+      const want = referenceColumns(T._lu, T.offB[i], T._piv, T.offX[i], sizes[i], T.C, T.offC[i], sizes[i + 1]);
+      const got = T._cp.subarray(T.offC[i], T.offC[i] + sizes[i] * sizes[i + 1]);
+      assert.ok(same(got, want), `block ${i}`);
+    }
+    for (let r = 0; r < sizes[zi]; r++) assert.ok(Object.is(T._cp[T.offC[zi] + r * mn], r % 2 ? -0 : 0), `the zero column's row ${r}`);
+  }
+});
+
+// the walk over every stencil driveDerivative made before its kept lists
+const FAMILIES = {
+  F: ['J', 'coefJ', 'JV', 'coefJV'], R: ['Jr', 'coefJr', 'JrV', 'coefJrV'], S: ['M', 'coefM', 'MV', 'coefMV'],
+  SR: ['Mr', 'coefMr', 'MrV', 'coefMrV'], Q: ['Mq', 'coefMq', 'MqV', 'coefMqV'],
+};
+function referenceDrive(model, ws, which, t, out) {
+  const S = model.layout.stencils, [a, ca, b, cb] = FAMILIES[which];
+  out.fill(0);
+  for (const [list, coef] of [[S[a], ws[ca]], [S[b], ws[cb]]]) {
+    for (let j = 0; j < list.length; j++) {
+      const d = list[j].drive;
+      if (!d) continue;
+      let w = 0;
+      for (let k = 0; k < d.slots.length; k++) if (d.slots[k] === t) w += d.weights[k];
+      if (w === 0) continue;
+      const sc = list[j].scatter, c = coef[j] * w;
+      for (let k = 0; k < sc.slots.length; k++) out[sc.slots[k]] += sc.weights[k] * c;
+    }
+  }
+  return out;
+}
+
+test('driveDerivative from its kept lists: every family and terminal, the walk\'s bits', () => {
+  for (const [name, def] of [['diode', fx.diode({ Va: 0.3 })], ['Fe cell', feSpec({ I: 0 })], ['axon', axon({})]]) {
+    const m = compile(def), s = solve(m, null, {});
+    assert.ok(s.ok, `${name}: ${s.reason}`);
+    const ws = workspace(m), L = m.layout;
+    evaluate(m, s.state.u, s.state.uLo, Float64Array.from(s.state.driveSample ?? m.driveSample(s.state.controls ?? {})), ws);
+    const sizes = { F: L.n, S: L.n, R: L.readbacks.length, SR: L.readbacks.length, Q: m.terminals.length };
+    let moved = 0;
+    for (const which of Object.keys(FAMILIES)) {
+      for (let t = 0; t < m.terminals.length; t++) {
+        // (twice, the second from the kept list)
+        for (let pass = 0; pass < 2; pass++) {
+          const got = driveDerivative(m, ws, which, t, new Float64Array(sizes[which]).fill(7));
+          const want = referenceDrive(m, ws, which, t, new Float64Array(sizes[which]));
+          assert.ok(same(got, want), `${name}: ${which}, terminal ${t}, pass ${pass}`);
+          if (pass === 0 && got.some((x) => x !== 0)) moved++;
+        }
+      }
+    }
+    assert.ok(moved > 0, `${name}: no drive derivative read anything`);
+  }
+});
