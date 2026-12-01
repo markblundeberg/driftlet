@@ -144,13 +144,15 @@ test('the adsorption impedance: R_s, then R_ct in series with C_ad, beside the d
 // Cl⁻ + * = Cl(ads) + e⁻ on platinum: θ/(1 − θ) = e^x, x = (μ̄_Cl⁻ − μ̄_e − μ°_ads)/RT
 test('electrosorption: a Langmuir isotherm against the metal’s level, all of it', () => {
   const seen = [];
-  for (const V of [0.45, 0.55, 0.6, 0.65, 0.75]) {
+  // (and nearly full, θ₀ 2e-12 at 1.3 V: the bare fraction from the levels keeps its digits, where 1 − θ
+  // keeps 4 of them)
+  for (const V of [0.45, 0.55, 0.6, 0.65, 0.75, 1.3]) {
     const { m, r } = solved(sorbing(V)), fr = r.faceReadouts[0], th = fr.theta.Clads;
     const x = (r.mu['Cl-'][edge(m)] - r.mu['e-'][metalEdge(m)] - 58e3) / RT;
-    assert.ok(ratio(th, 1 / (1 + Math.exp(-x))) < 1e-10 && Math.abs(fr.bare - (1 - th)) < 1e-12, `V ${V}: θ ${th} vs ${1 / (1 + Math.exp(-x))}`);
+    assert.ok(ratio(th, 1 / (1 + Math.exp(-x))) < 1e-10 && ratio(fr.bare, 1 / (1 + Math.exp(x))) < 1e-10, `V ${V}: θ ${th} vs ${1 / (1 + Math.exp(-x))}, θ₀ ${fr.bare} vs ${1 / (1 + Math.exp(x))}`);
     seen.push(th);
   }
-  assert.ok(seen[0] < 0.01 && seen.at(-1) > 0.99 && Math.abs(seen[2] - 0.5) < 0.05, `the isotherm, all of it: ${seen}`);
+  assert.ok(seen[0] < 0.01 && seen[4] > 0.99 && Math.abs(seen[2] - 0.5) < 0.05, `the isotherm, all of it: ${seen}`);
 });
 
 // Ox⁺ + e⁻ = Red on bare sites beside A(ads) in equilibrium with A (θ = θ₀ = ½): the same reaction on clean

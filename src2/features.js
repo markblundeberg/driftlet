@@ -807,9 +807,10 @@ function conductorFace(spec, f) {
     // through its model's ζ, planeKinetics; read as e^ζ it was the activity, up to 5× under a lattice
     // or Redlich–Kister sites: the review's finding 7)
     const rest = [affinity, affine([[P, 1], [key.phi(E), -1]]), ...layerIons.map(zetaAtEdge)];
+    // (a surface species: no layer ion (−1), so never drawn; its D 0, which a draw would divide by)
     const drawn = rx.mhc ? marcusDrawn : butlerVolmerDrawn;
     const drawnParams = [rx.k0, rx.mhc ? rx.mhc.lam : rx.alpha, all.length, ...(rx.mhc ? [rx.mhc.I0] : exps), ...all.map((t) => t.nu),
-      ...free.map((t) => elec.D[t.i]), ...onSurf.map(() => 1), ...free.map((t) => layerIons.indexOf(t.i)), ...onSurf.map(() => -1),
+      ...free.map((t) => elec.D[t.i]), ...onSurf.map(() => 0), ...free.map((t) => layerIons.indexOf(t.i)), ...onSurf.map(() => -1),
       layerIons.length, A, ...layerIons.map((j) => elec.cRef[j]), ...layerIons.map((j) => spec.species[j].z)];
     const parts = [...free.map((t) => ({ i: t.i, mat: elec, ideal: zetaAtPlane(t), zetaOf: (j) => zetaAtPlane({ i: j }) })), ...surfParts];
     const kin = kineticsOf(parts, sites ? drawnOnSites(drawn, parts.length + rest.length, ms) : drawn, sites ? [...drawnParams, K] : drawnParams, [...rest, ...tail]);
