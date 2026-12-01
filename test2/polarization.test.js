@@ -171,8 +171,8 @@ test('surface: equilibrium: a tethered couple 99.99%, 99.999999% and 99.99999999
   }
 });
 
-// (solved at 0.1 V: at 0 V this device's steady solve stops, ok: false, 200 Newton iterations on
-// Ox1's level, and so at 1e-13 bare; a solver finding, reported with this piece, not polarization's)
+// (solved at 0.1 V, where Newton bounds it: at 0 V its couples' common mode is known only to u/b,
+// 0.05 RT, and the solve takes it resolved to that, unbounded: test2/rounding-floor.test.js)
 test('surface: equilibrium: two tethered couples, nearly full, keep their totals and the bare fraction over ±2 V', () => {
   const b = 2e-15, { r } = solved(tethered(0.1, [{ mu0: 0, theta0: (0.7 * (1 - b)) / 2 }, { mu0: -10e3, theta0: (0.3 * (1 - b)) / 2 }]));
   assert.ok(r.interfaces['m|el'].bare < 1e-14, `bare ${r.interfaces['m|el'].bare}`);

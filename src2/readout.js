@@ -62,9 +62,9 @@
 // (the layer's), kappa (its least conductivity over its nodes, S/m), onset: kappa/ε (rad/s), where
 // the bulk displacement the ε = 0 model leaves out would set in }. An indicator: impedance answers
 // above it too.
-// ports, each port that acts on its window's nodes through more than reactions: { name, x (its
-// window's nodes, and the nodes its held levels hold), current (A/m² per node: what its links,
-// reactions and held boxes pass into the device there; a plate's charging not included), shunt
+// ports, each port: { name, x (its window's nodes, and the nodes its held levels hold), nodeCurrent
+// (A/m² per node: what its links, reactions and held boxes pass into the device there; a plate's
+// charging not included; its total, with the charging, is the terminal's current), shunt
 // ((Σ|I_g| − |Σ I_g|)/2: what passes from node to node through the port's outside phase, all of its
 // conduction at I = 0, where a large G or a held level shorts the window), beta (with a capacitance:
 // aC/(F²Σz²c/RT), its double layer against its window's ions' capacitance, the largest over its
@@ -301,18 +301,19 @@ export function solutionParts(model, state) {
   });
   const portsOf = once(() => {
     const ws = wsOf(), { phi } = levels();
-    // each port that acts on its window's nodes (not a reaction's alone): per node of its window, its
-    // current into the device there (A/m²: what its links, reactions and held boxes pass at the node)
+    // each port (an electrode of reactions alone too: 1.x read its rates there, D2's finding 4): per node
+    // of its window, its current into the device there (A/m²: what its links, reactions and held boxes
+    // pass at the node; nodeCurrent, its total the terminal's current)
     // and their shunt, (Σ|I_g| − |Σ I_g|)/2, what passes from node to node through its outside phase
     // (at I = 0 all of it: a large G, or a held level, shorts the window); with a capacitance, β =
     // aC/(F²Σz²c/RT), its double layer against its window's ions' own capacitance, the largest over
     // its nodes (= D·aC/κ at equal D and zero charge): where it nears 1 the Donnan pore parts from de
     // Levie's line (the ports review); with gates, each gate's fraction per node and the membrane's
     // voltage they follow, V_m = φ − (V − zeroCharge); with a surface, each species' coverage θ per node.
-    const ports = (spec.ports ?? []).filter((p) => p.capacitance || p.gates.length || p.surface.length || p.links.some(Boolean)).map((p, k) => {
+    const ports = (spec.ports ?? []).map((p) => {
       const t = model.terminals.findIndex((q) => q.name === p.name), at = new Map(p.nodes.map(({ g }) => [g, 0]));
       for (const g of p.links.flatMap((l) => l?.held ?? [])) if (!at.has(g)) at.set(g, 0);
-      const out = { name: p.name, x: [], current: [] };
+      const out = { name: p.name, x: [], nodeCurrent: [] };
       for (const c of L.channels) {
         if (c.record !== `port:${p.name}` || !c.law || c.carries !== 'species') continue;
         // (what leaves the port's outside levels: its node's box may be another terminal's, a contact's)
@@ -328,7 +329,7 @@ export function solutionParts(model, state) {
       L.readbacks.forEach((rb) => { if (rb.terminal === t && rb.kind === 'supply' && at.has(rb.node)) at.set(rb.node, at.get(rb.node) + FARADAY * rb.gauge * ws.R[rb.index - L.n]); });
       const nodes = [...at.keys()].sort((a, b) => a - b);
       let sum = 0, abs = 0;
-      for (const g of nodes) { out.x.push(grid.x[g]); out.current.push(at.get(g)); sum += at.get(g); abs += Math.abs(at.get(g)); }
+      for (const g of nodes) { out.x.push(grid.x[g]); out.nodeCurrent.push(at.get(g)); sum += at.get(g); abs += Math.abs(at.get(g)); }
       out.shunt = (abs - Math.abs(sum)) / 2;
       if (p.capacitance) {
         let beta = 0;

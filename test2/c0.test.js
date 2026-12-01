@@ -10,6 +10,7 @@ import { advance } from '../src2/advance.js';
 import { solution } from '../src2/readout.js';
 import { GAS_CONSTANT, FARADAY } from '../src2/constants.js';
 import { compile as compileDevice } from '../src2/index.js';
+import { fuzzerCell } from './fixed-fixtures.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T;
 // a neutral X sealed in (both contacts connect nothing), its start c0
@@ -165,4 +166,25 @@ test('a junction\'s 1 nM trace between two baths: the cold solve stalled from le
   // at 1 fM (14 decades) both starts fail here: the refusal names the species and the staged route
   const far = junction(1e-12).solve();
   if (!far.ok) assert.match(far.reason, /'Li' \(1\d\.\d decades\).*span that much between the holds that feed them.*Stage it: solve the device with the small concentration raised/s);
+});
+
+// 1.x's fuzzer cell (test2/fixed-fixtures.js fuzzerCell): the cold start set A⁺, AG⁴⁺ and G³⁺ at their
+// couples' zero affinity with φ̂ still at tier 2's 0 in the strictly neutral water (no level there
+// known yet), so A⁺ started at 2e11 mol/m³ against F⁻'s 469, and Newton's linear solve failed (15.4
+// digits lost). From φ̂ by the bulk's neutrality it converged, and the slow couple (k₀ 4e-15, its rate
+// 8e-32 mol/(m²·s), under every row's floor) kept the inventory the start had chained from the left
+// electrode's V at the right's, 1.39 RT off: slowGroups refused it. From the V Newton found, every
+// couple at rest. (Loose-ends 3, item 4.)
+test('a cold start\'s charged levels set by reactions take φ̂ from neutrality, and a floating electrode its V from Newton: 1.x\'s fuzzer cell at equilibrium, in any listing', () => {
+  const VL = (22363 - 25802) / FARADAY;
+  for (const order of ['as written', 'species reversed', 'reactions reversed']) {
+    const m = compile(fuzzerCell(order)), r = solve(m, null);
+    assert.ok(r.ok, `${order}: ${r.reason}`);
+    assert.equal(r.diagnostics.neutralStart, 'voltages', order);
+    const sol = solution(m, r.state);
+    assert.ok(Math.abs(sol.terminals.left.V - VL) < 1e-9, `${order}: V_L ${sol.terminals.left.V} for ${VL}`);
+    // the water at the couples' equilibrium: A⁺ holds F⁻'s charge, G³⁺ and AG⁴⁺ crowded out
+    const g = sol.x.findIndex((x) => x > 2e-6);
+    assert.ok(Math.abs(sol.c['A+'][g] / sol.c['F-'][g] - 1) < 1e-12 && sol.c['G3+'][g] < 1e-20 && sol.c['AG4+'][g] < 1e-15, `${order}: ${JSON.stringify(Object.fromEntries(Object.entries(sol.c).map(([k, v]) => [k, v[g]])))}`);
+  }
 });

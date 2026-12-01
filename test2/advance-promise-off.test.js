@@ -86,9 +86,11 @@ test('promise: false on the Fe CV lands within 1.5× 1.x\'s own accuracy of the 
   let worst = 0;
   for (let k = 0; k < Ip.length; k++) worst = Math.max(worst, Math.abs(Io[k] - Ip[k]));
   assert.ok(worst <= 2.2e-3, `max |ΔI| ${worst} A/m², ${(worst / peak).toExponential(2)} of the peak ${peak}`);
-  // 1.x's steps (1,213 for this sweep, its landings setting them), under twice the promised call's factorizations' share
+  // 1.x's steps (1,213 for this sweep, its landings setting them), and fewer factorizations than the promised
+  // call's: 3,832 against 6,390, the promised one its try at κ = 1 kept (10,239 at κ = √rtol from the start),
+  // the difference the promise's own work, each landing's reading and the carried error
   assert.ok(off.diagnostics.accepted < 1.15 * 1200, `${off.diagnostics.accepted} steps`);
-  assert.ok(off.diagnostics.factorizations < 0.5 * promised.diagnostics.factorizations, `${off.diagnostics.factorizations} factorizations against ${promised.diagnostics.factorizations}`);
+  assert.ok(off.diagnostics.factorizations < 0.7 * promised.diagnostics.factorizations, `${off.diagnostics.factorizations} factorizations against ${promised.diagnostics.factorizations}`);
 });
 
 test('promise: false on the axon\'s spike lands within 1.5× 1.x\'s own accuracy of the promised V_m', () => {

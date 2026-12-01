@@ -22,10 +22,8 @@ export function waterBox(c0, reaction) {
 // fuzzer's numbers): each couple S(s) = A⁺ + e⁻ with its solid fixed sets A⁺'s level against its
 // electrode's, μ̄_A⁺ = μ(S) + F·V (the electrons' level −F·V), so with one A⁺ between them
 // V_L − V_R = (μ(S11A) − μ(S00A))/F, whatever else the cell holds. Here a second couple shares the
-// left face, D²⁺ + e⁻ = A⁺, D²⁺'s level following. (1.x's fuzzer cell carried G³⁺, AG⁴⁺ and N instead,
-// AG⁴⁺ + 3e⁻ = A⁺ at the left face at k₀ 4e-15, A⁺ + G³⁺ = AG⁴⁺ in the water at K ~2e4 and AG⁴⁺ + 4e⁻ =
-// N at the right: 2.0's steady doesn't solve that cell, with its solids or without them, and its
-// cold start doesn't project: a steady finding, reported with this piece, not a fixed participant's.)
+// left face, D²⁺ + e⁻ = A⁺, D²⁺'s level following. (1.x's fuzzer cell carried G³⁺, AG⁴⁺ and N instead:
+// fuzzerCell, below.)
 export const face = (reactions) => ({ phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0, diffuse: { epsr: 78.3 }, reactions });
 export function silver(order) {
   const def = {
@@ -43,6 +41,36 @@ export function silver(order) {
       face([{ equation: 'S00A(s) = A+ + e-', k0: 32.947969652281095, alpha: 0.5, fixed: { 'S00A(s)': 25802 } }, { equation: 'D2+ + e- = A+', k0: 1e-4, alpha: 0.3 }]),
       face([{ equation: 'S11A(s) = A+ + e-', k0: 2.2354030130687728e-6, alpha: 0, fixed: { 'S11A(s)': 22363 } }]),
     ],
+    contacts: { left: held({ I: 0 }), right: held({ V: 0 }) },
+    grid: { hmin: 1.9969045428519622e-8, hmax: 1.3312696952346416e-7 },
+  };
+  if (order === 'species reversed') def.species.reverse();
+  if (order === 'reactions reversed') for (const itf of def.interfaces) itf.reactions.reverse();
+  return def;
+}
+// 1.x's fuzzer cell as it was (test/steady.test.js, 'the equilibria of reactions take the same rows'):
+// silver's two solid couples with G³⁺, AG⁴⁺ and N, AG⁴⁺ + 3e⁻ = A⁺ at the left face at k₀ 4e-15, A⁺ + G³⁺
+// = AG⁴⁺ in the water and AG⁴⁺ + 4e⁻ = N at the right. At equilibrium every level is a couple's: A⁺'s
+// the solids', so V_L − V_R = (μ(S11A) − μ(S00A))/F again, and the water's φ̂ the one that holds A⁺, G³⁺
+// and AG⁴⁺ against F⁻ (A⁺ 469 mol/m³, G³⁺ and AG⁴⁺ ~1e-24 and 1e-20). Its cold solve took a retry
+// (start.js 3a, steady.js neutralStart): loose-ends 3, item 4.
+export function fuzzerCell(order) {
+  const def = {
+    T, species: [['A+', 1], ['F-', -1], ['G3+', 3], ['N', 0], ['AG4+', 4], ['e-', -1]].map(([name, z]) => (name === 'e-' ? { name, z } : { name, z, cRef: 1000 })),
+    materials: {
+      water: { epsr: 0, species: { 'A+': { D: 2.3243172943985234e-10, mu0: -21607 }, 'F-': { D: 1.6362096300932947e-9, mu0: 12229 }, 'G3+': { D: 3.0234488685206066e-10, mu0: 3130 }, N: { D: 7.592792804803207e-11, mu0: 22977 }, 'AG4+': { D: 1.4210738829864827e-10, mu0: -42893 } } },
+      M: metal(1085645.496591289),
+    },
+    regions: [
+      { name: 'M1', material: 'M', length: 1e-6 },
+      { name: 'water', material: 'water', length: 1.9969045428519623e-6, c0: { 'A+': 14.458449156935107, 'F-': 469.4061672549616, 'G3+': 151.1841389745432, N: 0.13570880266728685, 'AG4+': 0.3488252935992165 } },
+      { name: 'M2', material: 'M', length: 1e-6 },
+    ],
+    interfaces: [
+      face([{ equation: 'S00A(s) = A+ + e-', k0: 32.947969652281095, alpha: 0.5, fixed: { 'S00A(s)': 25802 } }, { equation: 'AG4+ + 3 e- = A+', k0: 3.973379615067484e-15, alpha: 0 }]),
+      face([{ equation: 'AG4+ + 4 e- = N', k0: 0.013451793412656647, alpha: 0.7 }, { equation: 'S11A(s) = A+ + e-', k0: 2.2354030130687728e-6, alpha: 0, fixed: { 'S11A(s)': 22363 } }]),
+    ],
+    bulkReactions: [{ equation: 'A+ + G3+ = AG4+', kf: { water: 0.29414660725796493 } }],
     contacts: { left: held({ I: 0 }), right: held({ V: 0 }) },
     grid: { hmin: 1.9969045428519622e-8, hmax: 1.3312696952346416e-7 },
   };

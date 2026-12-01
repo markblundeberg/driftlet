@@ -69,10 +69,9 @@
 // worst kept 1.8×; the estimate 0.94–1.02 of the true error wherever a reference resolves it). Where errors
 // accumulate the try is abandoned and costs what it ran: the free junction's 1 nM trace (15× at κ = 1, its
 // carried error 1.02 of the truth) 1.06×, the axon's upstroke 1.04×, a current caught inside its decay
-// 1.1–1.3×. And the Fe CV recorded every mV 1.32×: its zero crossing, a current at 1e-3 of its peak, reads
-// 14× at κ = 1, its error the diffusion layer's, carried, against a scale whose timing part (ΔI, below)
-// shrinks with the step; and its first landing after the sweep's vertex over-reads (currentError, below)
-// and stops the try there (2.0/kappa-carried). The stop at 6×: a state passes 2× in the first steps after a
+// 1.1–1.3×. The Fe CV recorded every mV keeps it: 6,390 factorizations against 10,239 at κ = √rtol from the
+// start, every landing within 0.23× of its current's scale (a zero's below), its level rows' worst 1.53×,
+// read at 0.996 of the truth (2.0/kappa-carried, 2.0/crossing-scale). The stop at 6×: a state passes 2× in the first steps after a
 // jump and is forgotten by the end where the flow damps (the MOS peaked at 2.78× and ended at 0.11× or
 // less, the 0.3 V diode at 2.34× and 5e-4×), where the junction's trace climbs to 15× and the axon's to 3,838×.
 // What that covers: the error control is local. Each step's error is held to κ·rtol, and that bounds
@@ -110,12 +109,21 @@
 // against the promised 2,850 (1.x 1,213): 2.0/speed-parity.
 // A terminal current is held to more than the norm sees: each held terminal's current is read from
 // the state and returned with currentError, advance's own estimate of its error at that time; where
-// that estimate exceeds 3·(rtol·max(|I|, |ΔI|) + currentAtol + currentResolution), ΔI the current's
-// change over a step at its rate over the last one (the step the control proposed, not one cut
-// short), advance reruns the call with steps that follow the current's e-fold time, and refuses,
-// naming the current and the estimate, if that does not bring it in. (|ΔI| counts only near a zero
-// of a current that keeps moving, where rtol·|I| would ask for a timing error of none: there the
-// promise is on the timing, rtol of a step's change; in a decay ΔI = ζ·I, ζ < 1.) Why: a current
+// that estimate exceeds 3·(rtol·max(|I|, Z) + currentAtol + currentResolution), Z the size of the
+// passage through zero the current is in (0 outside one), advance reruns the call with steps that follow
+// the current's e-fold time, and refuses, naming the current and the estimate, if that does not bring it
+// in. A passage: where the current heads for zero as a line, not a decay (its readings at a step moving
+// toward zero, I·İ < 0, with I·Ï/İ² under 1/2, the cap's own test: 1 for an exponential decay or growth,
+// ~0 for a line), Z is the largest |I| since that began; through the zero (a sign change of the readings)
+// Z holds for L/|İ_z|, the time the current at its rate there takes to sweep that size L; then 0. So near a
+// zero the promise is on the zero's timing, within rtol of the passage's own time L/|İ_z|, which no step
+// size enters; a decay, a growth from zero (a turn-on moves away from it) and a jump across it open no
+// passage and keep rtol·|I|. (Before, rtol·max(|I|, ΔI), ΔI the change over the step the control proposed:
+// a timing promise that shrank as the steps do, rtol^1.5 at κ = √rtol where the error shrinks as rtol, and
+// on the Fe CV's crossing, at 1e-3 of its peak, it set κ: 14.5× at κ = 1 for an error of 2.9e-4 A/m², a
+// timing error of 1.5e-5 s. Its passage is 7.3 A/m² wide, the current where its descent after the vertex
+// became a line: 0.04×.) The trace and each landing say the scale they were judged against (currentScale).
+// Why: a current
 // read while it decays through many e-folds is set by a mode the norm can't see (a reverse diode
 // 1e-10 s after a −1 → −1.1 V step recharges its depletion layer through a drop of 1.5e-7 RT), and
 // BDF2 loses z³/3 of a decaying mode a step, z = h/τ, which the control let grow to 0.36: 17 e-folds
@@ -764,7 +772,8 @@ function attemptRun(model, state, drive, options, control, leases) {
       q.rates(older, B.roo);
       const w = h / dtLast, a = 1 + w / (1 + w), b = (w * w) / (1 + w), v = 1 + 1 / w, c3 = (a - b * (v * v * v - 1)) / 6, h3 = h * h * h;
       for (let r = 0; r < q.size; r++) B.rhs[r] += (c3 * h3 * 2 * ((B.rc[r] - B.ro[r]) / h - (B.ro[r] - B.roo[r]) / dtLast)) / (h + dtLast);
-    } else for (let r = 0; r < q.size; r++) B.rhs[r] -= 0.5 * h * (B.rc[r] - B.ro[r]);
+    } else if (fixed) for (let r = 0; r < q.size; r++) B.rhs[r] -= 0.5 * h * (B.rc[r] - B.ro[r]);
+    // (an adaptive BE step's own error is taken from its half steps after them, estimateBE, below)
     // (Its rows are asked for no more than that floor, and an error estimate needs two digits, not
     // 1e-13: a refinement that stalls short of it is kept where its own bound, the backward error
     // times 10^digitsLost, is under 1e-6, and the worst kept is said in currentPromise.carryBound. The
@@ -789,6 +798,18 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!B.sol.every(Number.isFinite) || !(report.ok || bound <= 1e-6)) { carryLost = `the step ending at t=${origin + tau + h}: its back-substitution ${report.reason ?? 'is not finite'}${Number.isFinite(bound) && bound > 0 ? ` (its bound ${bound.toPrecision(2)})` : ''}`; return; }
     if (bound > carryBound) carryBound = bound;
     for (let k = 0; k < L.n; k++) Enext[k] = B.sol[k];
+  }
+  // An adaptive BE step's own error, from the half steps its control already took: 2·(coarse − fine), BE's
+  // Richardson (the coarse step's h² against the fine's two of (h/2)²), added to the error carried through
+  // it. The Taylor defect, (h²/2)·Ḟ from the rates' difference over the step, counts a mode the step damps
+  // as truncation: after the Fe CV's vertex, at κ = 1, its double layer's charging current flipping sign
+  // and relaxing in far less than the step, it read 233× the true error at the next landing (0.0186 A/m²
+  // against 8.0e-5), where this reads 1.11× (2.0/kappa-carried). (The BDF2 step after, its F̈ differenced
+  // across the same relaxation, still over-reads: −244× at the landing after that, 1.45× its scale; ROADMAP.)
+  // Fixed steps, with no half steps, keep the defect.
+  function estimateBE() {
+    if (carryLost) return;
+    for (let k = 0; k < L.n; k++) Enext[k] += 2 * ((candidate.u[k] - fine.u[k]) + (candidate.uLo[k] - fine.uLo[k]));
   }
   // through a jump: the projection's own map, by differencing it (it keeps compartments' inventories
   // and sets conductors' levels, not K's rows): E after = (projection from x + s·E − x after)/s
@@ -852,17 +873,20 @@ function attemptRun(model, state, drive, options, control, leases) {
     const w = statesCarried(old, perturbed(probeB, old, E, s), s);
     if (!worstState || w.ratio > worstState.ratio) worstState = { ...w, time: at, ...(landing && { landing }) };
   }
-  // the promise's scale per terminal: rtol·|I| + currentAtol (+ its resolution, where given)
-  // (rtol of the current, or of its change over the last step where that is larger: near a zero of a
-  // current that keeps moving, rtol·|I| asks for a timing error of none, and a sine read at its zero
-  // crossing was refused, its estimate 0.06 A/m² against a scale of 2.4e-6, the review's F4; there the
-  // promise is on the timing, rtol of a step's change. In a decay the change is ζ·|I|, ζ < 1: |I|.)
-  const deltaI = new Float64Array(nT), readFull = new Float64Array(nT), fullLast = new Float64Array(nT);
-  let deltaValid = false;
-  // (ΔI as the current's rate over the last step times the step the control proposed, not the step
-  // taken: a step cut short to land on a record time took a small ΔI exactly at a CV's zero of current,
-  // and the landing reran the sweep, 3,667 steps against 1,145)
-  const scaleOf = (I, t, res = 0) => opts.rtol * Math.max(Math.abs(I), deltaI[t] * Math.max(1, step / (lastStep || Infinity))) + currentAtol[t] + res;
+  // the promise's scale per terminal: rtol·max(|I|, Z) + currentAtol (+ its resolution, where given), Z the
+  // size of the passage through zero the current is in (the head; 0 outside one). A passage opens where the
+  // current heads for zero as a line, not a decay: its readings moving toward zero (I·İ < 0) with I·Ï/İ²
+  // under 1/2 (the cap's own test: 1 for a decay or a growth, ~0 for a line); its size is the largest |I|
+  // since it opened; it closes where that fails before the zero, and through the zero (a sign change of
+  // the readings) it holds for the time the current, at its rate there, takes to sweep that size, L/|İ_z|.
+  // (Before, rtol·max(|I|, ΔI), ΔI the change over the step the control proposed: a promise on the zero's
+  // timing that shrank with the steps, as rtol^1.5 at κ = √rtol where the error shrinks as rtol, so it set
+  // κ on the Fe CV's crossing, 1e-3 of its peak: 14.5× at κ = 1 for an error of 2.9e-4 A/m², a timing error
+  // of 1.5e-5 s (2.0/kappa-carried).)
+  const passL = new Float64Array(nT), postL = new Float64Array(nT), postUntil = new Float64Array(nT).fill(-Infinity);
+  const zeroOf = (t) => Math.max(passL[t], time <= postUntil[t] ? postL[t] : 0);
+  const scaleOf = (I, t, res = 0) => opts.rtol * Math.max(Math.abs(I), zeroOf(t)) + currentAtol[t] + res;
+  const passageReset = () => { passL.fill(0); postL.fill(0); postUntil.fill(-Infinity); };
   // ---- end of the reading's setup ----
 
   function projectJump() {
@@ -1216,7 +1240,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // step's own current where the start's isn't known), and each jump's impulse whole.
   const nt = nextV.length;
   const trace = recorded && {
-    next: 0, t: [], V: model.terminals.map(() => []), current: model.terminals.map(() => []), currentError: model.terminals.map(() => []), currentResolution: model.terminals.map(() => []), passed: model.terminals.map(() => []),
+    next: 0, t: [], V: model.terminals.map(() => []), current: model.terminals.map(() => []), currentError: model.terminals.map(() => []), currentResolution: model.terminals.map(() => []), currentScale: model.terminals.map(() => []), passed: model.terminals.map(() => []),
     passedNow: new Float64Array(nt), prev: new Float64Array(nt), havePrev: false,
     // (record.probe: its readings at each time, of the state there, as solution() reads a stepped state:
     // its unknowns, its drive and the step's face ties)
@@ -1256,7 +1280,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     return {
       t: trace.t,
       ...(trace.probe && { samples: trace.samples }),
-      terminals: Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: trace.V[k], current: trace.current[k], ...(promised && { currentError: trace.currentError[k], currentResolution: trace.currentResolution[k] }), passed: trace.passed[k] }])),
+      terminals: Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: trace.V[k], current: trace.current[k], ...(promised && { currentError: trace.currentError[k], currentResolution: trace.currentResolution[k], currentScale: trace.currentScale[k] }), passed: trace.passed[k] }])),
       total: Object.fromEntries(model.terminals.map((t, k) => [t.name, trace.passedNow[k]])),
       impulses: impulses.map((p) => ({ time: p.time, terminals: p.terminals })),
     };
@@ -1305,7 +1329,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         // moving drive the next step counted the C·V̇ term's difference as e-folds, ζ/h 24% high on the
         // step after each landing inside a ramp, ~0.2 e-folds a landing summed: the review's F3)
         // (one reading, both copies: read is a function of its sample and rate alone)
-        if (readable) { const rate = driveRate(older.V, old.V, h); sc.read(old, readLast, rate); fullLast.set(readLast); }
+        if (readable) { const rate = driveRate(older.V, old.V, h); sc.read(old, readLast, rate); }
       }
       if (promised) voltageAt(time, true);
       stateAt(time, true);
@@ -1315,6 +1339,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         if (promised) {
           trace.currentError[k].push(reading ? reading.error[k] : NaN);
           trace.currentResolution[k].push(reading ? reading.resolution[k] : NaN);
+          trace.currentScale[k].push(reading ? scaleOf(reading.current[k], k, reading.resolution[k]) : NaN);
         }
         trace.passed[k].push(trace.passedNow[k]);
       }
@@ -1393,6 +1418,14 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (flips: this call's sign changes since its start or last edge, aliased ones too: the try's test for an
   // oscillation its steps didn't time, below)
   let turns = [], turnSign = 0, sinceTurn = 0, lastMove = Infinity, lastFlip = -Infinity, period = 0, flips = 0;
+  // (a passage through zero carried in by a state whose history this call continues: history.passage,
+  // { L, post, until } per terminal, so a call split at a crossing judges it as the straight one)
+  const passIn = dtLast > 0 ? state.history.passage : undefined;
+  if (passIn !== undefined) {
+    const ok = (v, f) => Array.isArray(v) && v.length === nT && v.every(f);
+    if (!(passIn && ok(passIn.L, (x) => Number.isFinite(x) && x >= 0) && ok(passIn.post, (x) => Number.isFinite(x) && x >= 0) && ok(passIn.until, (x) => x === -Infinity || Number.isFinite(x)))) return fail('invalid transient history (its passage through zero, state.history.passage)');
+    passL.set(passIn.L); postL.set(passIn.post); postUntil.set(passIn.until);
+  }
   const wobbleIn = dtLast > 0 ? state.history.wobble : undefined;
   if (wobbleIn !== undefined) {
     if (!(wobbleIn && Array.isArray(wobbleIn.turns) && wobbleIn.turns.length <= 3 && wobbleIn.turns.every((t) => Number.isFinite(t) && t <= t0) &&
@@ -1509,7 +1542,25 @@ function attemptRun(model, state, drive, options, control, leases) {
   // crossing adds, ~2·ln(|I|/σ).)
   const readOlder = new Float64Array(nT);
   let olderValid = false, hOlder = 0;
-  const rebase = () => { deltaValid = false; olderValid = false; };
+  const rebase = () => { olderValid = false; };
+  // each step's passage through zero (scaleOf, above): from the readings at the step's end, start and the
+  // step before, readNow, readLast, readOlder (with the drive's rate, as the step's). A zero crossed in the
+  // step with a passage open holds its size L for L/|İ_z| past the zero (t_z the readings' line's zero);
+  // the approach opens or grows one, and anything else closes it (without three readings, an open one is
+  // left as it is: a call's first steps, a jump's)
+  function passage(t, h, end) {
+    const I = readNow[t], Ip = readLast[t];
+    if (!(Number.isFinite(I) && Number.isFinite(Ip))) { passL[t] = 0; return; }
+    if (I * Ip < 0) {
+      const rate = Math.abs(I - Ip) / h;
+      if (passL[t] > 0 && rate > 0) { postL[t] = passL[t]; postUntil[t] = end - h + (h * Math.abs(Ip)) / (Math.abs(Ip) + Math.abs(I)) + passL[t] / rate; }
+      passL[t] = 0;
+      return;
+    }
+    if (!olderValid) return;
+    const d1 = (I - Ip) / h, d0 = (Ip - readOlder[t]) / hOlder, curv = (I * 2 * (d1 - d0)) / ((h + hOlder) * d1 * d1);
+    passL[t] = I * d1 < 0 && curv < 0.5 ? Math.max(passL[t], Math.abs(Ip), Math.abs(I)) : 0;
+  }
   // (the drive's rate just after a time, by a forward difference over 1e-6 of the span, for the reading
   // the first step's e-folds are counted from: F3, as at a landing)
   const rateAfter = (t) => {
@@ -1551,6 +1602,8 @@ function attemptRun(model, state, drive, options, control, leases) {
         if (promised) carryJump(candidate, old);
         efolds = 0; depth = 0; turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0; flips = 0;
         if (promised && refreshReading(old)) { sc.read(old, readLast, rateAfter(time)); rebase(); }
+        // (a jump is no passage: the current's sign across it says nothing of a zero's timing)
+        passageReset();
         if (!fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, limit - tau, noScale)));
       } catch (error) {
         return fail(`the voltage jump at t=${time}: ${error.message}${JUMP_HINT}`);
@@ -1606,6 +1659,7 @@ function attemptRun(model, state, drive, options, control, leases) {
           why = solveStep(middle, old, useOlder, h1, dtLast)
             ?? solveStep(fine, middle, useOlder ? old : null, h2, h1);
           if (!why) error = estimate();
+          if (!why && promised && !useOlder) estimateBE();
         }
       }
     } catch (e) {
@@ -1649,10 +1703,8 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (the check against: the half steps' end, or Milne's predictor)
       const check = fixed ? null : lastInfo.milne ? milneCheck : fine;
       if (check) sc.read(check, readFine, rate);
-      // (the current with the drive's rate, for its change over the step, ΔI)
-      sc.read(candidate, readFull, rate);
+      for (let t = 0; t < nT; t++) passage(t, h, end);
       for (let t = 0; t < nT; t++) {
-        deltaI[t] = deltaValid ? Math.abs(readFull[t] - fullLast[t]) : 0;
         const r = readNow[t] / readLast[t], size = Math.abs(readNow[t]);
         if (!(r > 0) || !Number.isFinite(r) || !(size > currentAtol[t])) continue;
         const z = Math.abs(Math.log(r));
@@ -1669,10 +1721,8 @@ function attemptRun(model, state, drive, options, control, leases) {
         }
         if (!check || Math.abs(readNow[t] - readFine[t]) < 0.1 * z * size) { zetaOf[t] = z; rhoOf[t] = opts.rtol + currentAtol[t] / size; zeta = Math.max(zeta, z); }
       }
-      deltaValid = true;
-      fullLast.set(readFull);
       efolds += zeta;
-      readOlder.set(readLast); olderValid = deltaValid; hOlder = h;
+      readOlder.set(readLast); olderValid = true; hOlder = h;
       readLast.set(readNow);
     }
     if (floorLimited && !fixed) diagnostics.changeFloor = (diagnostics.changeFloor ?? 0) + 1;
@@ -1992,6 +2042,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         // of frames steps as the straight run does)
         ...(budgetStop && !fixed && { next: step, ...(typeof drive === 'function' && opts.linearDrive !== true && { cap: maxStep }) }),
         wobble: { turns: [...turns], sign: turnSign, since: sinceTurn, flip: lastFlip, period },
+        ...((passL.some((x) => x > 0) || postUntil.some((x) => x >= time)) && { passage: { L: Array.from(passL), post: Array.from(postL), until: Array.from(postUntil) } }),
         // (errorEstimate 'milne': its predictor's chain, the sample before previous, the charges passed over
         // the last two steps and their floors)
         ...(milne && depth > 0 && { milne: { depth, step: hOldest, oldest: { u: Float64Array.from(oldest.u), uLo: Float64Array.from(oldest.uLo), time: tOldest }, passed: passed.map((P) => Float64Array.from(P)), floors: [...passedFloor],
