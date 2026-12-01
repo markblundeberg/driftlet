@@ -46,8 +46,9 @@ const [onlyFamily, onlyCase] = [positional[0], positional[1] === undefined ? und
 
 const RT = GAS_CONSTANT * T;
 // (a call's own budget, in steps not milliseconds, so a run is the same on any machine: 1.x's 4 s
-// budget made 'too slow' a property of the runner)
-const ADVANCE = { numerics: { maxAttempts: 20000 } };
+// budget made 'too slow' a property of the runner. 5000 attempts: at 20000 the same 40 cases a family
+// passed and failed alike, in twice the time, the failing transients spending minutes each)
+const ADVANCE = { numerics: { maxAttempts: 5000 } };
 
 // --- how a result is judged
 const first = (e) => String(e?.message ?? e).split('\n')[0].slice(0, 200);
