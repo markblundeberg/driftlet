@@ -3,14 +3,18 @@
 //
 // CONTRACT
 //
-// closedClusters(L, { eligible, frees, counts }) → [{ gauss, row, sources }]: Gauss rows joined by
-// charge channels with a law (a membrane, a diffuse layer's charge, an inner gap: a face's, with no
+// closedClusters(L, { eligible, frees, counts, bulk }) → [{ gauss, row, sources }]: Gauss rows joined
+// by charge channels with a law (a membrane, a diffuse layer's charge, an inner gap: a face's, with no
 // support over segments) into clusters, each closed when none of its rows is touched by a bulk
 // displacement (support over segments: a field, its charge free to move to its edges), a terminal's
-// readback, a channel leaving the eligible rows, or a store `frees` says lets charge in. For each
-// closed cluster with a store `counts` keeps: `gauss`, its rows; `row`, the one Gauss row to
-// replace (its last); `sources`, [[balance row, z]] of the counted stores' rows, z its gauge (a
-// level's charge). eligible(g): which Gauss rows may join; frees(st), counts(st): store predicates.
+// readback, a channel leaving the eligible rows, or a store `frees` says lets charge in. With bulk
+// true a bulk displacement joins its rows as a face's channel does (the reading at h = 0,
+// step-equation.js: a field's charge moves to its edges, and where every edge is a conductor's face
+// with no terminal reading it, the Fe³⁺/Fe²⁺ cell's electrolyte between its two metals, the cluster
+// is still closed). For each closed cluster with a store `counts` keeps: `gauss`, its rows; `row`,
+// the one Gauss row to replace (its last); `sources`, [[balance row, z]] of the counted stores' rows,
+// z its gauge (a level's charge). eligible(g): which Gauss rows may join; frees(st), counts(st):
+// store predicates.
 //
 // Why: a closed cluster's charge Q is its counted stores' z-weighted amounts (its charge channels
 // cancel inside it, its Gauss rows summing to −Q), and its Gauss rows fix it while nothing in them
@@ -25,7 +29,7 @@
 // rates), in the step less (b/h)·ΔQ_old, the history term, so that with the cluster's balance rows
 // it says exactly that Q doesn't change (Σ z·(each balance row) = a·ΔQ − b·ΔQ_old + h·Σ z·F): the
 // start's neutrality carried, not repaired, and a row of order one at every h.
-export function closedClusters(L, { eligible, frees, counts }) {
+export function closedClusters(L, { eligible, frees, counts, bulk = false }) {
   const parent = new Map(), find = (x) => { while (parent.get(x) !== x) x = parent.get(x); return x; };
   const open = new Set();
   for (let g = 0; g < L.n; g++) if (L.rowKind[g] === 'gauss' && eligible(g)) parent.set(g, g);
@@ -36,7 +40,7 @@ export function closedClusters(L, { eligible, frees, counts }) {
     // The 2C review's finding 9.)
     if (c.carries !== 'charge' || !c.law) continue;
     const rows = Array.from(c.rows).filter((r) => parent.has(r));
-    if (c.readback.length || rows.length !== c.rows.length || c.support.length) { for (const r of rows) open.add(r); continue; }
+    if (c.readback.length || rows.length !== c.rows.length || (c.support.length && !bulk)) { for (const r of rows) open.add(r); continue; }
     for (let k = 1; k < rows.length; k++) parent.set(find(rows[k]), find(rows[0]));
   }
   // (a store of no charge, a neutral species' in the box, lets none in, whatever frees says)

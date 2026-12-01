@@ -110,10 +110,20 @@
 //   displacement are its split (its boxes' storage and supplies, its charge); ledger the last step's
 //   storage-difference reading, {current, conduction, displacement, resolution}, which closes the
 //   charge ledger over that step exactly. A terminal whose V is an unknown reads its source (the
-//   drive's I, or (V_app − V)/R) and also returns voltageError (volts). Where λ can't be found (the
-//   Fe cell at a held current: its metal's row folded into its terminal's, so at h = 0 two rows fix
-//   one face charge and V has no column; it needs that row read as its rate at h = 0) a two-terminal
-//   device's other current is minus the source's, by Kirchhoff, exactly (diagnostics.currentReading).
+//   drive's I, or (V_app − V)/R) and also returns voltageError (volts). Where the step's matrix at
+//   h = 0 is singular, each row the trajectory solves as a rate is read as one (a conductor's node
+//   that stores nothing, a terminal's row with a conductor's folded in, a closed charge cluster's
+//   continuity: step-equation.js's reading form), and λ is that matrix's: a wire of three terminals
+//   on a metal, the lattice host, a three-electrode cell at a held current, each read now where it was
+//   unestimated (Kirchhoff's sum within 2e-13 of the current, the charge passed within the BDF2
+//   charge's own quadrature, the estimate within 3% of the true error: 2.0/conductor-reading). A terminal that stores nothing (a metal's
+//   contact, a port on a conductor) has λ = 0, its current its supplies' rates, and needs no
+//   factorization; where the device's only other terminal is a source, Kirchhoff gives that current
+//   with no state in it and the reading takes it, exactly (the Fe cell at a held current). Where λ
+//   still can't be found (a field floating between conductors' faces, whose continuity couples the
+//   device's two ends, beside a terminal that weighs: the probe refuses it) a two-terminal device's
+//   other current is minus the source's, by Kirchhoff, and any other is unestimated, by name
+//   (diagnostics.currentReading).
 // - currentError: the linearized error carried step by step (state.carried, through every call that
 //   passes its state on, through a jump by its projection's own map, and through carry() and a drive
 //   switched at a call, mapped as the unknowns are: carry.js's rule 6). The numerical states solve
@@ -164,8 +174,8 @@
 // earlier steps. The rerun is adaptive steps under 'global'
 // only: fixed steps and 'local' return the estimate and diagnostics.currentPromise (its ratio) alone.
 // Cost: 4 factorizations a call (the readings at the start and the end, the end's at x − s·E, the
-// last step's matrix for the resolution), and a jump's projection again where an error is carried
-// into it; one back-substitution a step. On the fifteen devices' table (four checkpoints a run),
+// last step's matrix for the resolution; a reading where no terminal stores anything needs none), and
+// a jump's projection again where an error is carried into it; one back-substitution a step. On the fifteen devices' table (four checkpoints a run),
 // 1.13× today's factorizations in total at rtol 1e-3 and 1.22× at 1e-4, the reruns where a call ends
 // inside a decay, 2.3–3.6× there (2.0/advance-current-build; wall time not measured).
 // errorScale says what a stored amount's error is measured against: 'amount' (the default), rtol
@@ -639,15 +649,17 @@ function attemptRun(model, state, drive, options, control, leases) {
   const largest = (v) => { let m = 0; for (let k = 0; k < v.length; k++) m = Math.max(m, Math.abs(v[k])); return m; };
   function refreshReading(point) {
     readable = sc.refresh(point).usable;
-    diagnostics.factorizations++;
+    if (sc.state.factored) diagnostics.factorizations++;
     if (!sc.state.ok) diagnostics.currentReading = sc.state.why;
     return readable;
   }
-  // the drive's rate in V̂ per second at the held voltages, between two samples (null: none moves)
+  // the drive's rate per second between two samples, in each terminal's drive units (V̂ at a held
+  // voltage and behind R, I/F at a held current; null: none moves). A terminal whose V is an unknown
+  // moves the reading only through the rows read as rates at h = 0 (state-current.js)
   const vdot = new Float64Array(nT);
   function driveRate(Va, Vb, dt) {
     let any = false;
-    for (let t = 0; t < nT; t++) { vdot[t] = L.terminalSlot[t] < 0 && kinds[t] !== 'I' ? (Vb[t] - Va[t]) / dt : 0; if (vdot[t]) any = true; }
+    for (let t = 0; t < nT; t++) { vdot[t] = (Vb[t] - Va[t]) / dt; if (vdot[t]) any = true; }
     return any ? vdot : null;
   }
   const work = new Map();
@@ -1628,9 +1640,10 @@ function attemptRun(model, state, drive, options, control, leases) {
       eqn.use(older, lastInfo.older ? candidate : null, lastInfo.h, lastInfo.last);
       const q = (lastInfo.cut && eqn.cutEquation(older.ws)) || eqn;
       // The step's own matrix: its Newton's last factor, at the point its last correction polished, where
-      // that is still live (nothing has bound its plan since: the state's λ is read on the form's second
-      // plan) and of this equation; it differs from the matrix at old by the correction, within stepTol, and
-      // the resolution wants two digits. Else (half steps since, an island, a cut made anew) old's own.
+      // that is still live (nothing has bound its plan since: the state's λ is read on the reading form's
+      // own plan, step-equation.js useReading) and of this equation; it differs from the matrix at old by
+      // the correction, within stepTol, and the resolution wants two digits. Else (half steps since, an
+      // island, a cut made anew) old's own.
       let op = null;
       const kept = lastInfo.factor;
       if (kept?.op && kept.eq === q) {
