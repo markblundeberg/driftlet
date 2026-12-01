@@ -16,6 +16,7 @@ import { saltCell } from './diffuse-fixtures.js';
 import { thyristor } from './recombination-fixtures.js';
 import { slab as hostSlab } from './host-fixtures.js';
 import { cable, laviron } from './port-rest-fixtures.js';
+import { tethered } from './surface-fixtures.js';
 import { semiconductor } from '../src2/data.js';
 
 // a sealed cell between Stern plates, its region named and no c0: the cold agent's one error
@@ -44,7 +45,7 @@ const stirred = { T: 298.15, species: [{ name: 'X', z: 0, cRef: 1000 }], materia
 const devices = () => [
   ...Object.entries(fx.all()), ['fe', feSpec()], ['axon', axon()], ['pore', pore()], ['pore, reacting', pore({ extra: [['Fe3+', 3, 10], ['Fe2+', 2, 10]], terminal: 'e-', reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-6, alpha: 0.4 }] })],
   ['bath', bathCell(0.1, { ads: { species: 'Cl-', mu0: -2000, sites: 1e-5, g: 0, k: 1e-3 } })], ['salt', saltCell()], ['thyristor', thyristor()],
-  ['host', hostSlab({ V: 0 })], ['cable', cable()], ['laviron', laviron({ k0: 1 })],
+  ['host', hostSlab({ V: 0 })], ['cable', cable()], ['laviron', laviron({ k0: 1 })], ['tethered', tethered(0.1)],
   ['sealed', sealed], ['lit', lit], ['degenerate', { ...lit, light: undefined, materials: { Si: { ...si.materials.Si, statistics: [{ type: 'fermi-dirac', species: ['e-'] }] } } }], ['tube', tube], ['stirred', stirred], ['linked', linked],
 ].flatMap(([name, def]) => [[name, def, {}], [`${name}, ties as multipliers`, def, { ties: 'multipliers' }]]);
 

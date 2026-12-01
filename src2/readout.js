@@ -36,7 +36,8 @@
 // step's reading, its balance with the step's storage change, as the terminal currents are); or
 // a gate, { face, name, kind: 'gate', gate (its name), value (its fraction), by: 'state' }; or a
 // plane beside a diffuse layer or an inner one, { face, name, kind: 'plane', plane (its name), value (its φ, V),
-// by: 'unknown' }; or an adsorbate, { face, name, kind: 'adsorbate', plane, species, theta, mu (J/mol), by: 'unknown' }.
+// by: 'unknown' }; or an adsorbate, { face, name, kind: 'adsorbate', plane, species, theta, mu (J/mol), by: 'unknown' };
+// or a conductor face's surface species, { face, name, kind: 'surface', species, theta, mu (J/mol), by: 'unknown' }.
 // electrodes, each conductor's face: { face, name, charge (the metal's, C/m²), edgeCell (m), debye
 // (the local Debye length at the electrolyte's edge node, from its stored concentrations, m),
 // resolution: edgeCell/debye; on an analytic layer, an ε = 0 electrolyte's, debye at the layer's ε,
@@ -90,10 +91,12 @@ import { mixturePlan } from './features.js';
 import { excessOf, KIND } from './statistics.js';
 import { stateModel, FOREIGN } from './carry.js';
 
-// What a face's unknown is read as in solution().faces: 'adsorbate' (a level of its own), 'plane' (a φ of
-// its own), 'gate', 'D' (a tie of φ: the displacement) or 'flux' (a tie of a species' level: its flux).
-// (record.probes plans a face's flux by it: probes.js)
+// What a face's unknown is read as in solution().faces: 'surface' (a conductor face's surface species,
+// a level of its own on the metal's sites), 'adsorbate' (an inner plane's, a level of its own), 'plane'
+// (a φ of its own), 'gate', 'D' (a tie of φ: the displacement) or 'flux' (a tie of a species' level:
+// its flux). (record.probes plans a face's flux by it: probes.js)
 export function faceEntryKind(e) {
+  if (e.kind === 'level' && e.surface !== undefined) return 'surface';
   if (e.kind === 'level' && e.tie === undefined) return 'adsorbate';
   if (e.kind === 'phi' && e.tie === undefined) return 'plane';
   if (e.kind === 'state') return 'gate';
@@ -167,6 +170,14 @@ export function solution(model, state) {
   const faces = [];
   for (const fc of L.faces) for (const e of fc.unknowns) {
     const kind = faceEntryKind(e);
+    if (kind === 'surface') {
+      // a surface species on a conductor face's sites: its coverage θ (its store's amount over the
+      // face's sites, A·Γ) and μ (J/mol)
+      const st = L.stores.find((q) => q.row === e.slot);
+      faces.push({ face: fc.index, name: fc.name, kind: 'surface', species: e.surface, theta: ws.amount[st.index] / (st.params[0] * st.params[4]),
+        mu: (state.u[e.slot] + state.uLo[e.slot]) * model.RT, by: 'unknown' });
+      continue;
+    }
     if (kind === 'adsorbate') {
       // an adsorbate on an inner plane: its coverage θ (its store's amount over its sites) and μ̄ (J/mol)
       const st = L.stores.find((q) => q.row === e.slot);
@@ -223,7 +234,8 @@ export function solution(model, state) {
           if (!isDrawn(c.law) || !c.id.endsWith(`@${f}`)) continue;
           const x = c.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), rx = fc.reactions[+c.id.slice(2, c.id.indexOf('@'))];
           const free = rx.nu.filter((t) => t.plane === 'edge');
-          for (const e of drawReport(c.params, x, ws.rate[c.index], c.law)) draw.push({ reaction: c.id, species: species[free[e.k].i].name, theta: e.theta, drawn: e.drawn, shift: e.shift });
+          // (a surface species, a participant after the electrolyte's, is undrawn: not listed)
+          for (const e of drawReport(c.params, x, ws.rate[c.index], c.law)) if (e.k < free.length) draw.push({ reaction: c.id, species: species[free[e.k].i].name, theta: e.theta, drawn: e.drawn, shift: e.shift });
         }
       }
       electrodes.push({ face: f, name: fc.name, charge, ...r, ...(layer && { resolution: 0, diffuse: true, draw }) });
@@ -404,7 +416,12 @@ function standardLevels(model, phi) {
 //     C·(φ_L − φ_R + dipole) between its innermost planes; null where it has neither (a conductor's);
 //   made: { left, right: { species: mol/(m²·s) } }, what its reactions make on each side (negative
 //     for what they take), Σ ν·rate over each side's participants, the side the node a participant's
-//     level sits at (a metal's carrier on the metal's side); empty where it has no reaction;
+//     level sits at (a metal's carrier on the metal's side); empty where it has no reaction; a
+//     conductor face with a surface also made.surface: { species: mol/(m²·s) }, its surface species'
+//     Σ ν·rate, their coverage's change Γ·dθ/dt where nothing else moves them;
+//   theta, bare: a conductor face's surface, each species' coverage θ by its name and the bare
+//     fraction θ₀ = e^{−ex} from the levels (ex the lattice's excess, statistics.js excessOf: it keeps
+//     its digits as θ₀ → 0, where 1 − Σθ loses them), as a port's (per node there);
 //   oneWay: { species: [toward +x, toward −x] }, for each species crossing by permeability, its
 //     one-way fluxes (Ussing's unidirectional fluxes, GHK's two terms), their difference its flux;
 //   V (V): where it means something, φ_R − φ_L between its outer planes (beside a diffuse layer its
@@ -419,7 +436,7 @@ function standardLevels(model, phi) {
 //     θ its deficit) } } for each side with an analytic diffuse layer }.
 //   links: { species: its link's type } for each species it passes ('equilibrium', 'conductance',
 //     'permeability'), as 1.x's; a contact's are its terminal's, terminals[side].links.
-// (1.x's sheetCharge and a face's surface coverage come with their features.)
+// (1.x's sheetCharge comes with its feature.)
 const linksOf = (links, species) => Object.fromEntries(links.flatMap((l, i) => {
   const type = typeof l === 'string' ? l : l?.type;
   return !type || type === 'blocked' ? [] : [[species[i].name, type]];
@@ -428,7 +445,7 @@ function faceReadouts(model, ws, state, Vhat, phi, c, faces) {
   const { spec, layout: L, VT } = model, { grid, species, regions } = spec, acc = new Float64Array(2);
   const val = (key) => { const s = L.slotOf.get(key); return s === undefined ? NaN : state.u[s] + state.uLo[s]; };
   const out = spec.faces.map((fc, f) => ({
-    face: f, name: fc.name, flux: {}, displacement: null, made: { left: {}, right: {} }, oneWay: {}, V: null, links: linksOf(fc.links, species), dipole: fc.structure !== 'conductor' && Number.isFinite(fc.dipole) ? fc.dipole : null, diffuse: {},
+    face: f, name: fc.name, flux: {}, displacement: null, made: { left: {}, right: {}, ...(fc.surface?.length && { surface: {} }) }, oneWay: {}, V: null, links: linksOf(fc.links, species), dipole: fc.structure !== 'conductor' && Number.isFinite(fc.dipole) ? fc.dipole : null, diffuse: {},
     l: grid.regionEnd[f], r: grid.regionStart[f + 1], same: regions[f].material === regions[f + 1].material,
   }));
   // the ties: a flux or a pinned face's displacement, each a total through the face (the faces
@@ -463,9 +480,11 @@ function faceReadouts(model, ws, state, Vhat, phi, c, faces) {
       // what it makes on each side: Σ ν·rate, each participant on the side its level's node is on
       const o = out[+m[2]], rate = ws.rate[ch.index];
       for (const e of ch.ends) {
-        // (a participant on neither edge node, a face's own surface species when they come (Stage 4's
-        // B5b), is on no side: its ledger is its coverage's, and a readout never fails a solution)
-        const p = levelAt(L, e.row), side = p && p.species < species.length ? (p.node === o.l ? 'left' : p.node === o.r ? 'right' : null) : null;
+        // (a face's own surface species, past the device's, in made.surface by its name; a participant on
+        // neither edge node is on no side, and a readout never fails a solution)
+        const p = levelAt(L, e.row), surf = p && p.species >= species.length ? spec.faces[+m[2]].surface?.find((sf) => sf.index === p.species) : null;
+        if (surf) { o.made.surface[surf.name] = (o.made.surface[surf.name] ?? 0) + e.stoich * rate; continue; }
+        const side = p && p.species < species.length ? (p.node === o.l ? 'left' : p.node === o.r ? 'right' : null) : null;
         if (!side) continue;
         const name = species[p.species].name;
         o.made[side][name] = (o.made[side][name] ?? 0) + e.stoich * rate;
@@ -487,6 +506,18 @@ function faceReadouts(model, ws, state, Vhat, phi, c, faces) {
       plane[sp.name] = c[sp.name][E] * Math.exp((-sp.z * psi) / VT);
     }
     o.diffuse[layer.side] = { psi, charge, excess, plane };
+  }
+  // a conductor face's surface: each species' coverage, and the bare fraction from the levels
+  for (const o of out) {
+    const surf = spec.faces[o.face].surface;
+    if (!surf?.length) continue;
+    const M = Float64Array.from([KIND.lattice, surf.length, surf[0].capacity, ...surf.map((sf) => sf.capacity)]), dex = new Float64Array(surf.length);
+    o.theta = {};
+    surf.forEach((sf, q) => {
+      const st = L.stores.find((x) => x.id === `fcov@${o.face}:${q}`);
+      o.theta[sf.name] = ws.amount[st.index] / (st.params[0] * st.params[4]);
+    });
+    o.bare = Math.exp(-excessOf(M, 0, surf.map((sf, q) => val(`fsurf@${o.face}:${q}`) - sf.mu0 / model.RT), dex));
   }
   // the voltage across the face: between its outer planes, where it is a membrane's (gates, or one
   // material on both sides)

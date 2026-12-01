@@ -231,7 +231,13 @@ export function evaluate(M, zeta, c, K) {
     for (let a = 0; a < m; a++) c[a] = (cMax * lw[a]) / s;
     // (K_aa = c_a·(1 − θ_a), 1 − θ_a summed from the others and the bare sites: c_a − c_a²/c_max
     // lost ε/(1 − θ_a) of itself near saturation, 1e-7 at a bare fraction of 1e-9)
-    for (let a = 0; a < m; a++) for (let b = 0; b < m; b++) K[a * m + b] = a === b ? (c[a] * (s - lw[a])) / s : -(c[a] * c[b]) / cMax;
+    // (summed, not s − w_a: past a bare fraction of 1e-16 that subtraction was 0, the capacitance of a
+    // saturated surface exactly 0 and the probe's convexity check failing on it; 1e-3 off at 1e-13)
+    for (let a = 0; a < m; a++) {
+      let rest = Math.exp(-top);
+      for (let b = 0; b < m; b++) if (b !== a) rest += lw[b];
+      for (let b = 0; b < m; b++) K[a * m + b] = a === b ? (c[a] * rest) / s : -(c[a] * c[b]) / cMax;
+    }
   } else if (kind === KIND.redlichKister) {
     rkOccupancy(zeta[0], M, tmp);
     c[0] = M[2] * tmp[0]; K[0] = M[2] * tmp[2];
@@ -290,7 +296,7 @@ function storeValue(p, x, slope) {
   return measure * sc[a];
 }
 export const statStore = Object.freeze({
-  name: 'statistics', version: 1, arity: -1, scratch: 0,
+  name: 'statistics', version: 2, arity: -1, scratch: 0,
   value: storeValue,
   dual(p, X, out) {
     const m = p[3], x = new Float64Array(m);
