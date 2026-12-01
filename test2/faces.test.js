@@ -101,7 +101,7 @@ test('planes and gaps: every other structure is refused by name, as planned', ()
   const keyed = (face) => ({ ...hetero(), interfaces: { 'p|n': face } });
   refuses(keyed({ planes: [], gaps: [{ dipole: 0.05 }] }), /interfaces\["p\|n"\]\.planes: a face with no plane \(k = 0: a Donnan face\) is planned \(2B/);
   refuses(keyed({ planes: [{ name: 'IHP' }, { name: 'OHP' }], gaps: [{}, {}, {}] }), /\.planes: a face of 2 planes is planned \(2B/);
-  refuses(keyed({ planes: [{ name: 'S', fixedCharge: 0.01 }], dipole: 0.05 }), /\.planes\[0\]\.fixedCharge: a charge on a plane \(a sheet charge\) is planned \(A2\/2B\)/);
+  // (a plane's fixedCharge, a sheet charge, is built: test2/sheet-charge.test.js)
   refuses(keyed({ planes: [{ name: 'S' }], gaps: [{ dipole: 0.05, C: 0.2 }, {}] }), /\.gaps\[0\]\.C: a capacitive gap is planned \(2B/);
   refuses(keyed({ planes: [{ name: 'S', adsorbates: {} }], dipole: 0.05 }), /\.planes\[0\]\.adsorbates: a plane's adsorbates is planned \(2B\)/);
   refuses(keyed({ planes: [{ name: 'S' }], gaps: [{ dipole: 0.05 }] }), /\.gaps: a face of 1 plane has 2 gaps \(edge\|S\|edge\), got 1/);

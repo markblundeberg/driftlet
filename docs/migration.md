@@ -353,7 +353,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `interfaces[f].coverage`, `.bare`, `made.surface` | `interfaces['A\|B'].theta` (each surface species' coverage by its name), `.bare` (θ₀, from the levels, keeping its digits as θ₀ → 0) and `made.surface`, as a port's `theta` and `bare` | — |
 | `interfaces[f].{ made, oneWay, diffuse }` | the same, by the face's name; a diffuse layer's `plane` is the layer's concentration undrawn, and 1.x's `draw` is `electrodes[k].draw` (each reaction's θ, its plane's deficit) | — |
 | `interfaces[f].{ V, dipole }` | the same where each means something: `V` at a membrane (gates, or one material on both sides), between its outer planes; `dipole` where the face is aligned by one. Elsewhere reading one throws why (a Galvani difference; a metal's `zeroCharge`) | — |
-| `interfaces[f].sheetCharge` | — | **2.x** |
+| `interfaces[f].sheetCharge` | `interfaces['A\|B'].sheetCharge` (C/m²), at a pinned or capacitive face | — |
 | `interfaces[f].links`, `contacts[side].links` | `interfaces['A\|B'].links`, `terminals[side].links`: each species passed, by its link's type | — |
 | `ports[k]`, an array | `ports[name]` | `ResultError: r.ports[0] became r.ports[name] in 2.0, by the port's name…` |
 | `ports[k].{ V, charge }` | `terminals[name].{ V, charge }`: a port is a terminal | `ResultError: r.ports.gate.charge became r.terminals.gate.charge in 2.0 (the charge its plate stores, C/m² of the device's cross-section)` (and `ResultError: r.ports.gate.V became r.terminals.gate.V in 2.0…`) |
@@ -382,7 +382,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | a face's or contact's `phi: { type: 'capacitive', C }`, `zeroCharge` | `capacitance: { C, zeroCharge }` | `DefinitionError: contacts.left.phi: { type: 'capacitive', C } became capacitance: { C, zeroCharge } in 2.0 (zeroCharge inside it, as at a port)` |
 | a contact's `phi: 'neutral'` | `phi: 'uncharged'` | `DefinitionError: contacts.left.phi: 'neutral' became 'uncharged' in 2.0 (no displacement passes the contact; 'bulk' is the charge-neutral end)` |
 | a face's `phi: 'neutral'` (a Donnan face) | the same | **2.0.0, not yet** |
-| a face's `sheetCharge` | — | **2.x** |
+| a face's `sheetCharge` | the same (C/m²): at a pinned face on its plane (in the general form, its plane's `fixedCharge`), at a membrane on its right plate, at that side's plane, as 1.x's; a metal's face holds its own charge, so it is refused there, as in 1.x | — |
 | a face's `surface` (a tethered couple, Langmuir adsorbates, `bare`) | the same, at a face beside a conductor (capacitive, as every metal's face is in 2.0), its reactions Butler–Volmer or Marcus–Hush–Chidsey and drawn across an analytic layer as the face's others are. A chemical step on the sites (Tafel's `2 Hads = H2`) takes no `alpha`, as at a port (1.x took one). 1.x's warning of a surface covered to a bare fraction under 1e-10 is gone: θ₀ keeps its digits | — |
 | face gates (rates read in φ_R − φ_L) | `gates` with `gating: { inside, voltage }` | `DefinitionError: interfaces["out\|in"].gating: gates read the membrane's voltage, inside less outside: give gating: { inside: 'in' or 'out', voltage: 'bath-to-bath' (the rates' fit, Hodgkin and Huxley's) or 'membrane' }` |
 | `conductance`, `permeability` links at a pinned face | the same, ungated (a pinned face's drop is its dipole, fixed: gates are a membrane's, a capacitive face's) | `DefinitionError: interfaces["n\|p"].species.e-.gates: a pinned face's drop is its dipole, fixed, so a gate there never moves…` |

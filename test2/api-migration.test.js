@@ -256,7 +256,6 @@ const electrode = (face = {}) => ({
 const NOT_YET = '**2.0.0, not yet**', LATER = '**2.x**';
 const PENDING = [
   ["a face's `phi: 'neutral'` (a Donnan face)", NOT_YET, () => compile({ ...def(), interfaces: { 'n|p': { phi: 'neutral' } } }), /phi/],
-  ["a face's `sheetCharge`", LATER, () => compile({ ...def(), interfaces: { 'n|p': { sheetCharge: 1e-3 } } }), /sheetCharge/],
   ['interface SRH', LATER, () => { const a = axonDef(); compile({ ...a, interfaces: { 'out|in': { ...a.interfaces['out|in'], reactions: [{ equation: 'K+(left) + Cl-(right) = 0', srh: { vn: 1, vp: 1 } }] } } }); }, /srh at a capacitive face is planned, 2\.x/],
   ["a bulk reaction's `kf` as a profile", LATER, () => compile({ ...def(), bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: { x: [0, 2e-6], values: [1e8, 1e8] } } }] }), /profile/],
   ["a contact's `bath` of another material", NOT_YET, () => compile(salt({ contacts: { left: { V: 0, bath: { c: { 'Na+': 1, 'Cl-': 1 }, reference: 'Cl-', material: 'water' } } } })), /material/],

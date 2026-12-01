@@ -207,12 +207,16 @@ function interfacesByFace(def, regions, nf) {
 const PLANNED = {
   donnan: 'a face with no plane (k = 0: a Donnan face) is planned (2B, beside an ε = 0 side)',
   multi: (k) => `a face of ${k} planes is planned (2B: Stern, membrane and electrode faces); the slice builds one plane`,
-  charge: 'a charge on a plane (a sheet charge) is planned (A2/2B)',
   capacitive: 'a capacitive gap is planned (2B: a Stern or membrane capacitance); the slice builds thin gaps, a dipole each',
   plane: (k) => `a plane's ${k} is planned (2B)`,
 };
+// A charge on the plane (1.x's sheetCharge, C/m²: an oxide's Q_ox, a colloid's surface groups, a
+// polarization's jump) is a fixed store in its Gauss row (features.js face): sheetCharge on a
+// one-plane face, or its plane's fixedCharge in the general form, not both.
 function faceStack(idef, path, dipole) {
-  if (idef.planes === undefined && idef.gaps === undefined) return { planes: [{ name: 'face', charge: 0 }], gaps: [{ dipole, C: null }, { dipole: 0, C: null }] };
+  const sheet = idef.sheetCharge === undefined ? 0 : finite(idef.sheetCharge, `${path}.sheetCharge (C/m²)`);
+  need(idef.sheetCharge === undefined || idef.planes === undefined, `${path}.sheetCharge: with planes given, a charge is its plane's fixedCharge`);
+  if (idef.planes === undefined && idef.gaps === undefined) return { planes: [{ name: 'face', charge: sheet }], gaps: [{ dipole, C: null }, { dipole: 0, C: null }] };
   need(idef.planes === undefined || Array.isArray(idef.planes), `${path}.planes must be an array of planes, left to right`);
   const given = idef.planes ?? [{ name: 'face' }], k = given.length;
   need(k > 0, `${path}.planes: ${PLANNED.donnan}`);
@@ -226,10 +230,10 @@ function faceStack(idef, path, dipole) {
     need(typeof p.name === 'string' && p.name.length > 0, `${at}.name must be a non-empty string`);
     need(!names.has(p.name), `${at}.name: '${p.name}' names two planes of this face`);
     names.add(p.name);
-    const charge = p.fixedCharge === undefined ? 0 : finite(p.fixedCharge, `${at}.fixedCharge`);
-    need(charge === 0, `${at}.fixedCharge: ${PLANNED.charge}`);
+    const charge = p.fixedCharge === undefined ? 0 : finite(p.fixedCharge, `${at}.fixedCharge (C/m²)`);
     return { name: p.name, charge };
   });
+  if (idef.planes === undefined) planes[0].charge = sheet;
   const gaps = idef.gaps === undefined ? Array.from({ length: k + 1 }, (_, j) => ({ dipole: j === 0 ? dipole : 0 })) : idef.gaps;
   need(Array.isArray(gaps) && gaps.length === k + 1,
     `${path}.gaps: a face of ${k} plane${k === 1 ? '' : 's'} has ${k + 1} gaps (edge|${planes.map((p) => p.name).join('|')}|edge), got ${Array.isArray(gaps) ? gaps.length : shown(gaps)}`);
@@ -263,7 +267,8 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   need(!(matL.conductor && matR.conductor), `${path}: a face between two conductors (neutral) is planned, not built`);
   for (const k of ['dipole', 'step']) need(idef[k] === undefined, `${path}.${k}: a conductor has no φ, so its face takes no alignment (zeroCharge sets its capacitor)`);
   need(idef.planes === undefined && idef.gaps === undefined, `${path}: a conductor's face is spelt phi: { type: 'capacitive', C } with zeroCharge`);
-  fields(idef, path, ['phi', 'zeroCharge', 'species', 'reactions', 'diffuse', 'inner', 'surface'], ['sheetCharge', 'gates']);
+  need(idef.sheetCharge === undefined, `${path}.sheetCharge: a metal's face holds its own charge, its capacitance's C·(V − zeroCharge − φ); a fixed charge in front of it is a plane of its own, an inner plane's adsorbate (inner) or a thin layer's fixedCharge`);
+  fields(idef, path, ['phi', 'zeroCharge', 'species', 'reactions', 'diffuse', 'inner', 'surface'], ['gates']);
   const phi = idef.phi === undefined ? { type: 'neutral' } : typeof idef.phi === 'string' ? { type: idef.phi } : idef.phi;
   need(isObject(phi) && (phi.type === 'capacitive' || phi.type === 'neutral'), `${path}.phi: beside a conductor, 'neutral' or { type: 'capacitive', C } (a pinned φ is a contact's)`);
   need(phi.type === 'capacitive', `${path}.phi: a neutral face beside a conductor is planned, not built; give { type: 'capacitive', C } with zeroCharge`);
@@ -532,7 +537,7 @@ function layerIsIdeal(mat, path, species) {
 
 function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex, RT) {
   need(idef.surface === undefined, `${path}.surface: a surface is an electrode's: at a face with a conductor (a metal) on one side, or a port's`);
-  fields(idef, path, ['phi', 'dipole', 'step', 'species', 'gates', 'diffuse', 'inner', 'reactions'], ['sheetCharge', 'surface', 'zeroCharge', 'planes', 'gaps']);
+  fields(idef, path, ['phi', 'dipole', 'step', 'species', 'gates', 'diffuse', 'inner', 'reactions', 'sheetCharge'], ['surface', 'zeroCharge', 'planes', 'gaps']);
   fields(idef.phi, `${path}.phi`, ['type', 'C']);
   const C = positive(idef.phi.C, `${path}.phi.C (F/m²)`);
   // a diffuse layer on each strictly neutral (ε = 0) side: its countercharge, an isotherm on the
@@ -612,7 +617,8 @@ function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex,
     { name: 'left', charge: 0, ...(neutral[0] && { diffuse }) },
     ...(inner[0] ? [{ name: 'left-inner', charge: 0, adsorbate: species[inner[0].species].name }] : []),
     ...(inner[1] ? [{ name: 'right-inner', charge: 0, adsorbate: species[inner[1].species].name }] : []),
-    { name: 'right', charge: 0, ...(neutral[1] && { diffuse }) },
+    // (a sheetCharge on its right plate, 1.x's: beside a layer on the right, at that layer's plane)
+    { name: 'right', charge: idef.sheetCharge === undefined ? 0 : finite(idef.sheetCharge, `${path}.sheetCharge (C/m²)`), ...(neutral[1] && { diffuse }) },
   ];
   const gaps = [{ dipole: 0, C: null }, ...(inner[0] ? [{ dipole: 0, C: inner[0].C }] : []), { dipole, C }, ...(inner[1] ? [{ dipole: 0, C: inner[1].C }] : []), { dipole: 0, C: null }];
   mixtureLinks(path, [matL, matR], links, species);
@@ -1577,7 +1583,7 @@ export function normalize(def) {
       continue;
     }
     need(idef.surface === undefined, `${path}.surface: a surface is an electrode's: at a face with a conductor (a metal) on one side, or a port's`);
-    fields(idef, path, ['phi', 'dipole', 'step', 'species', 'planes', 'gaps', 'reactions'], ['sheetCharge', 'gates', 'diffuse', 'surface', 'zeroCharge', 'inner']);
+    fields(idef, path, ['phi', 'dipole', 'step', 'species', 'planes', 'gaps', 'reactions', 'sheetCharge'], ['gates', 'diffuse', 'surface', 'zeroCharge', 'inner']);
     // (between two φ-free sides, ε = 0 and neutral species alone, two gases, there is no charge to
     // hold and no φ to tie: the face is its links alone, features.js face)
     const phiFree = !!(matL.phiFree && matR.phiFree);
@@ -1606,6 +1612,7 @@ export function normalize(def) {
       dipole = (finite(st.value, `${path}.step.value`) - (matR.mu0[i] - matL.mu0[i])) / (z * FARADAY);
     }
     const { planes, gaps } = faceStack(idef, path, dipole);
+    need(!phiFree || planes.every((q) => q.charge === 0), `${path}.sheetCharge: neither side has a φ (ε = 0 and neutral species alone), so nothing holds a charge here`);
     const moves = (mat, i) => mat.D[i] > 0;
     const links = species.map((_, i) => (matL.present[i] && matR.present[i] && (moves(matL, i) || moves(matR, i)) ? 'equilibrium' : 'blocked'));
     if (idef.species !== undefined) {

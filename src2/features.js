@@ -486,7 +486,16 @@ function face(spec, f) {
   // its reactions, each participant at its side's edge node (faceReactions)
   channels.push(...faceReactions(spec, f, [null, null]));
   const { name, structure, planes, gaps } = faces[f];
-  return { id: `face:${f}`, unknowns, channels, stores: [], holds: [], ties, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
+  return { id: `face:${f}`, unknowns, channels, stores: sheet(spec, f, planes[0].charge, key.phi(R), R), holds: [], ties, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
+}
+
+// A plane's fixed charge (definition.js faceStack, 1.x's sheetCharge, C/m²): a constant store of
+// charge, σ·A/F through the face's cross-section, in the Gauss row of the plane that holds it (a
+// pinned face's right edge node, the plane shared with the left's; a membrane's right outer plane),
+// booked in the box of the edge node beside it. None where it is zero.
+function sheet(spec, f, sigma, gauss, box) {
+  if (!sigma) return [];
+  return [{ id: `sheet@${f}`, of: 'charge', gauss, box, measure: spec.grid.area[box], law: constant, params: [(sigma * spec.grid.area[box]) / FARADAY], inputs: [] }];
 }
 
 // A face's reactions beside no conductor (definition.js nonConductorReactions), at a pinned face or a
@@ -712,6 +721,8 @@ function membraneFace(spec, f) {
   });
   // its reactions (a pump, ion transfer), each participant at its side's outer plane (faceReactions)
   channels.push(...faceReactions(spec, f, planeOf.map((P, k) => (P === key.phi(k ? R : L) ? null : P))));
+  // a sheetCharge on its right plate, the right side's outer plane (definition.js membraneFace)
+  stores.push(...sheet(spec, f, face.planes.find((q) => q.name === 'right').charge, planeOf[1], R));
   const { name, structure, planes, gaps } = face;
   return { id: `face:${f}`, unknowns, channels, stores, holds: [], ties, layers, adsorbates, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
 }
