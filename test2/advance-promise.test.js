@@ -73,3 +73,23 @@ test('a trace\'s landing inside a decay is held to the promise: the call reruns 
   assert.ok(Math.abs(I + 0.0991485) <= 3 * scale, `the landing ${I}: ${(Math.abs(I + 0.0991485) / scale).toFixed(1)}× its scale`);
   assert.ok(r.diagnostics.rerun?.first.currentPromise.landing, 'rerun on the landing\'s ratio');
 });
+
+// F4. The e-fold cap counted the current's own e-folds, infinite on the way to a zero, and summed them,
+// so an oscillation piled them up; and a rerun's cap stayed on for every later call of a chain. A
+// reverse diode under a 10 mV, 1 GHz sine (9873 A/m²) read at its zero crossing was refused, "step size
+// underflows", as was a sine started from a chain that had once rerun; each is ok from a fresh state.
+// Now the cap counts the net e-folds of the scale, |I| + currentAtol/rtol; the scale takes rtol of the
+// current's change over the last step where that is larger (a timing promise at a zero); and a call that
+// ends back under its scale hands on no cap.
+test('a sine read at its zero crossing, and a sine after a chain that once reran: neither refused, each within its promise', () => {
+  const m = compile(diode({ Va: -1 })), s = ran(solve(m, null, { V: { left: -1 } }), 'steady'), s0 = { ...s.state, time: 0 }, f = 1e9;
+  const sine = (V0, t0 = 0) => (t) => ({ V: { left: V0 + 0.01 * Math.sin(2 * Math.PI * f * (t - t0)) } });
+  // (the crossing the review found from a trace of this sine)
+  const z = ran(advance(m, s0, sine(-1), { t1: 1.2547536300751184e-9 }), 'ending at the zero crossing');
+  assert.ok(z.diagnostics.currentPromise.ratio <= 3 && Math.abs(z.state.terminals.left.currentError) < 1, JSON.stringify(z.diagnostics.currentPromise));
+  const c = { V: { left: -1.1 } }, a = ran(advance(m, s0, c, { t1: 1e-7 / 1024 }), 'call 1, mid-decay');
+  assert.ok(a.diagnostics.rerun && a.state.carried.capped, 'call 1 reran and hands on its cap');
+  const b = ran(advance(m, a.state, c, { t1: 1e-7 }), 'call 2, a hold');
+  assert.ok(!b.state.carried.capped, 'call 2 ended back under its scale: no cap handed on');
+  ran(advance(m, b.state, sine(-1.1, 1e-7), { t1: 1e-7 + 1.3 / f }), 'call 3, a sine');
+});
