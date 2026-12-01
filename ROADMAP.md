@@ -1106,10 +1106,10 @@ one when this list is worth it.
   rounding kept it from its floor), so that species held, passed or reacted short of an open end is
   refused by name (water at a port beside a 100 | 1000 mol/m³ salt gradient moved 0 where van 't Hoff
   gives 3.08e-9 mol/(m²·s), on every tree since the matrix's frame; with a second species at any v̄,
-  1e-12 will do, the levels carry λ̂ and the flux is van 't Hoff's);
-  a liquid of two species or more taking room with ε > 0 (refused: the Maxwell stress in a charged
-  layer's pressure); a liquid open at both ends with ions there (refused: their pressures can't be
-  compared before the solve). Not yet: Newman's ideal-dilute electrolyte (thermodynamic factor 1 with
+  1e-12 will do, the levels carry λ̂ and the flux is van 't Hoff's). **2.x, refused by name for
+  2.0.0:** a liquid of two species or more taking room with ε > 0 (the Maxwell stress in a charged
+  layer's pressure: electrostriction, a piece of its own); a liquid open at both ends with ions there
+  (their pressures can't be compared before the solve). Not yet: Newman's ideal-dilute electrolyte (thermodynamic factor 1 with
   the ions taking room: the solvent's store from Gibbs–Duhem, one salt only); a pressure readout (p̃ is
   an unknown, not read out). Not yet: a device in
   the mass frame (its law is built; each box's mass is then conserved, a per-node combination with
