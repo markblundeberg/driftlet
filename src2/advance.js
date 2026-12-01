@@ -168,7 +168,7 @@ import { stateCurrent } from './state-current.js';
 import { solution } from './readout.js';
 
 const OPTIONS = {
-  method: 'bdf2', rtol: 1e-3, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10, errorScale: 'amount', errorControl: 'global',
+  method: 'bdf2', rtol: 1e-3, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10, errorScale: 'amount', errorControl: 'global', errorEstimate: 'halves',
   maxStep: Infinity, minStep: 0, maxAttempts: 100000, maxIterations: 24,
   rowTol: 2e-13, levelTol: 2e-14, stepTol: 1e-9, balanceTol: 1e-8,
 };
@@ -176,6 +176,7 @@ const OPTIONS = {
 function optionsProblem(o) {
   if (o.method !== 'be' && o.method !== 'bdf2') return `unknown time formula ${o.method}`;
   if (o.errorScale !== 'amount' && o.errorScale !== 'change') return `errorScale is 'amount' or 'change', got ${JSON.stringify(o.errorScale)}`;
+  if (o.errorEstimate !== 'halves' && o.errorEstimate !== 'milne') return `errorEstimate is 'halves' or 'milne', got ${JSON.stringify(o.errorEstimate)}`;
   if (o.errorControl !== 'global' && o.errorControl !== 'local') return `errorControl is 'global' or 'local', got ${JSON.stringify(o.errorControl)}`;
   if (!(Number.isFinite(o.t0) && Number.isFinite(o.t1) && o.t1 >= o.t0 && Number.isFinite(o.t1 - o.t0))) return 't0 and t1 must define a finite forward interval';
   for (const k of ['rtol', 'atol', 'amountAtol', 'currentAtol', 'minStep', 'rowTol', 'levelTol', 'stepTol', 'balanceTol']) {
@@ -694,30 +695,37 @@ function attemptRun(model, state, drive, options, control, leases) {
   const byChange = opts.errorScale === 'change';
   // each step's local tolerance, κ·rtol: κ = √rtol makes the error at the end proportional to rtol (the head)
   const kappa = opts.errorControl === 'global' ? Math.sqrt(opts.rtol) : 1, rtolL = kappa * opts.rtol;
-  function estimate() {
-    currentLimited = false; floorLimited = false;
-    changes(candidate, fine, dStore, dPlate);
+  // the norm's state part between two samples, b against a (potentials in thermal units, each stored
+  // amount against its own scale; byChange's change is c's since the step's start)
+  function statesError(a, b, c) {
+    floorLimited = false;
+    changes(a, b, dStore, dPlate);
     let error = 0;
     for (let r = 0; r < L.n; r++) {
       if (L.kind[r] !== 'phi' && L.kind[r] !== 'level' && L.kind[r] !== 'V') continue;
       // Potential error in thermal units; keep the comparison independent of the absolute
       // reference of a chemical level or of the voltage gauge.
-      const gap = (fine.u[r] - candidate.u[r]) + (fine.uLo[r] - candidate.uLo[r]);
+      const gap = (b.u[r] - a.u[r]) + (b.uLo[r] - a.uLo[r]);
       error = Math.max(error, Math.abs(gap) / (kappa * (opts.atol + opts.rtol) || Number.MIN_VALUE));
     }
     for (const st of L.stores) {
       if (st.row < 0 && st.terminal < 0) continue;
       const j = st.index;
-      const size = Math.max(Math.abs(candidate.ws.amount[j]), Math.abs(fine.ws.amount[j]));
+      const size = Math.max(Math.abs(a.ws.amount[j]), Math.abs(b.ws.amount[j]));
       // (errorScale 'change': rtol of the amount's change over the step, at least the step Newton's
       // resolution of it, 64·levelTol of the amount)
       // ('change' sums over the steps to rtol of each amount's change over the run, a bound at the end
       // already: it takes rtol, not κ·rtol, which only put every step on the floor below)
-      const byRtol = Math.max(byChange ? opts.rtol * Math.abs(fine.ws.amount[j] - old.ws.amount[j]) : rtolL * size, kappa * (opts.atol + opts.rtol) * capacity[j]);
+      const byRtol = Math.max(byChange ? opts.rtol * Math.abs(c.ws.amount[j] - old.ws.amount[j]) : rtolL * size, kappa * (opts.atol + opts.rtol) * capacity[j]);
       const floor = byChange ? 64 * opts.levelTol * size : 0;
       const ratio = Math.abs(dStore[j]) / (opts.amountAtol * model.spec.grid.area[st.box] + amountFloor[j] + Math.max(byRtol, floor) || Number.MIN_VALUE);
       if (ratio > error) { error = ratio; floorLimited = floor > byRtol; }
     }
+    return error;
+  }
+  function estimate() {
+    currentLimited = false;
+    let error = statesError(candidate, fine, fine);
     for (let k = 0; k < coarseI.length; k++) {
       const size = Math.max(Math.abs(eqn.current[k]), Math.abs(coarseI[k]));
       // Differentiating charge amplifies the Gauss solve's round-off by 1/h.
@@ -734,6 +742,58 @@ function attemptRun(model, state, drive, options, control, leases) {
     // error. The smooth BDF2 cubic defect gives a smaller multiplier for ratios
     // up to two. Use the conservative factor for both methods and for readouts.
     return 2 * error;
+  }
+
+  // errorEstimate 'milne': the step's solution (the corrector) against a quadratic predictor through
+  // the last three accepted samples, Milne's device, in place of the two half steps: one Newton solve
+  // a step instead of three. Taken on a BDF2 step once three steps are accepted since the call's start
+  // (or its carried chain's), a breakpoint or a jump; before, the two half steps. Its local error, for
+  // variable-step BDF2 (a = 1 + q/(1+q), b = q²/(1+q), q = h/h₁): LTE = −[a·h³ − b·((h+h₁)³ − h³)]·x‴/(6a),
+  // x‴ ≈ 6·(x_c − x_p)/(h·(h+h₁)·(h+h₁+h₂)) from the predictor's Newton form (2/9 of the gap at equal
+  // steps; the predictor's own error alone, so 11/9 of the corrector's at equal steps: conservative).
+  // A terminal current's predictor extrapolates the three steps' own currents, each F·ΔQ/h of its
+  // step, whose round-off goes as 1/h: the gap is taken less those floors, Σ|l_k|·floor_k with the
+  // extrapolation's weights l_k, as well as the corrector's. (Less the corrector's alone, the Fe CV at
+  // rtol 1e-5 collapsed to 1e-16 s steps at 9.0 s, a shorter step reading worse once short steps
+  // filled the history: 2.0/speed-build.)
+  const milne = !fixed && method === 'bdf2' && opts.errorEstimate === 'milne';
+  const oldest = milne ? sample(model) : null, pred = milne ? sample(model) : null;
+  const Ihist = milne ? [0, 1, 2].map(() => new Float64Array(nextV.length)) : null, Fhist = [0, 0, 0], Ipred = milne ? new Float64Array(nextV.length) : null;
+  let tOldest = NaN, depth = 0;
+  // (the chain carried in by a state whose BDF2 history this call continues: state.history.milne)
+  const chain = milne && dtLast > 0 ? state.history.milne : undefined;
+  if (chain !== undefined) {
+    const nT0 = nextV.length;
+    if (!(chain && validPair(chain.oldest ?? {}, L.n) && Number.isFinite(chain.oldest.time) && chain.oldest.time < older.time &&
+      Number.isSafeInteger(chain.depth) && chain.depth >= 0 && Array.isArray(chain.currents) && chain.currents.length === 3 &&
+      chain.currents.every((I) => I instanceof Float64Array && I.length === nT0 && I.every(Number.isFinite)) &&
+      Array.isArray(chain.floors) && chain.floors.length === 3 && chain.floors.every((f) => Number.isFinite(f) && f >= 0))) return fail('invalid transient history (its Milne chain, state.history.milne)');
+    oldest.u.set(chain.oldest.u); oldest.uLo.set(chain.oldest.uLo); tOldest = chain.oldest.time; depth = chain.depth;
+    chain.currents.forEach((I, k) => Ihist[k].set(I)); chain.floors.forEach((f, k) => { Fhist[k] = f; });
+  }
+  function milneEstimate(h, h1, h2) {
+    const H = h + h1, HH = H + h2;
+    const l2 = (H * HH) / (h1 * (h1 + h2)), l1 = -(h * HH) / (h1 * h2), l0 = (h * H) / ((h1 + h2) * h2);
+    for (let k = 0; k < L.n; k++) {
+      pred.u[k] = l0 * (oldest.u[k] + oldest.uLo[k]) + l1 * (older.u[k] + older.uLo[k]) + l2 * (old.u[k] + old.uLo[k]);
+      pred.uLo[k] = 0;
+    }
+    for (let k = 0; k < Ipred.length; k++) Ipred[k] = l0 * Ihist[2][k] + l1 * Ihist[1][k] + l2 * Ihist[0][k];
+    pred.V.set(candidate.V);
+    evaluate(model, pred.u, pred.uLo, pred.V, pred.ws);
+    const q = h / h1, a = 1 + q / (1 + q), b = q * (q / (1 + q));
+    const C = Math.abs(a * h * h * h - b * (H * H * H - h * h * h)) / (a * h * H * HH);
+    currentLimited = false;
+    let error = statesError(pred, candidate, candidate);
+    const floorP = Math.abs(l0) * Fhist[2] + Math.abs(l1) * Fhist[1] + Math.abs(l2) * Fhist[0];
+    for (let k = 0; k < coarseI.length; k++) {
+      const size = Math.max(Math.abs(coarseI[k]), Math.abs(Ipred[k]));
+      const gap = Math.max(0, Math.abs(coarseI[k] - Ipred[k]) - coarseFloor - floorP);
+      const ratio = gap / (currentAtol[k] + rtolL * size || Number.MIN_VALUE);
+      if (ratio > error) { error = ratio; currentLimited = true; floorLimited = false; }
+    }
+    diagnostics.milne = (diagnostics.milne ?? 0) + 1;
+    return C * error;
   }
 
   // The trace (options.record): at each record time, each terminal's V (the drive's where held at a
@@ -894,7 +954,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : JUMP_HINT}`);
         // (the carried error through it, and the reading after it; the cap counts e-folds from here)
         carryJump(candidate, old);
-        efolds = 0;
+        efolds = 0; depth = 0;
         if (refreshReading(old)) sc.read(old, readLast, null);
         if (!fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, limit - tau, noScale)));
       } catch (error) {
@@ -914,7 +974,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!(h > 0)) return underflowFail(underflow(`step size underflows at t=${time}${lastRejection()}`));
     const haveHistory = method === 'bdf2' && !atBreakpoint && dtLast > 0;
     const useOlder = haveHistory && bdf2Ratio(h, dtLast, endTau, tau) ? older : null, qStep = useOlder ? h / dtLast : 0;
-    let why, error = 0;
+    let why, error = 0, milned = false;
     try {
       sampleDrive(candidate.V, end, hitEdge ? 'left' : 'right');
       why = solveStep(candidate, old, useOlder, h, dtLast);
@@ -924,7 +984,12 @@ function attemptRun(model, state, drive, options, control, leases) {
         currentResolution = eqn.currentResolution;
         coarseCut = lastEq !== eqn;
         carry(useOlder, h);
-        if (!fixed) {
+        if (milne && useOlder && depth >= 3) {
+          const h2 = older.time - tOldest;
+          if (h2 > 0) { error = milneEstimate(h, dtLast, h2); milned = Number.isFinite(error); }
+          if (!milned) diagnostics.milneFallbacks = (diagnostics.milneFallbacks ?? 0) + 1;
+        }
+        if (!fixed && !milned) {
           const mid = tau + h / 2;
           if (!(mid > tau && mid < endTau)) return underflowFail(underflow(`half step underflows at t=${time}${lastRejection()}`));
           const h1 = mid - tau, h2 = endTau - mid;
@@ -961,17 +1026,19 @@ function attemptRun(model, state, drive, options, control, leases) {
     // current decaying past 1e-7 A/m² went uncapped, its z far past 1, and BDF2 decayed it slower
     // than the truth: the analytic electrode at 1 ms, 4.8× its scale after the rerun)
     Eprevious.set(E); E.set(Enext);
-    lastInfo = { h, last: dtLast, older: !!useOlder, cut: coarseCut };
+    lastInfo = { h, last: dtLast, older: !!useOlder, cut: coarseCut, milne: milned };
     zeta = 0; zetaOf.fill(0);
     if (readable) {
       const rate = driveRate(old.V, candidate.V, h);
       sc.read(candidate, readNow, rate);
-      if (!fixed) sc.read(fine, readFine, rate);
+      // (the check against: the half steps' end, or Milne's predictor)
+      const check = fixed ? null : lastInfo.milne ? pred : fine;
+      if (check) sc.read(check, readFine, rate);
       for (let t = 0; t < nT; t++) {
         const r = readNow[t] / readLast[t], size = Math.abs(readNow[t]);
         if (!(r > 0) || !Number.isFinite(r) || !(size > currentAtol[t])) continue;
         const z = Math.abs(Math.log(r));
-        if (fixed || Math.abs(readNow[t] - readFine[t]) < 0.1 * z * size) { zetaOf[t] = z; rhoOf[t] = opts.rtol + currentAtol[t] / size; zeta = Math.max(zeta, z); }
+        if (!check || Math.abs(readNow[t] - readFine[t]) < 0.1 * z * size) { zetaOf[t] = z; rhoOf[t] = opts.rtol + currentAtol[t] / size; zeta = Math.max(zeta, z); }
       }
       efolds += zeta;
       readLast.set(readNow);
@@ -984,6 +1051,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     diagnostics.lastTime = end;
     diagnostics.largestStep = Math.max(diagnostics.largestStep ?? 0, h);
+    if (milne) {
+      oldest.u.set(older.u); oldest.uLo.set(older.uLo); tOldest = older.time;
+      const last = Ihist[2]; Ihist[2] = Ihist[1]; Ihist[1] = Ihist[0]; Ihist[0] = last; last.set(coarseI);
+      Fhist[2] = Fhist[1]; Fhist[1] = Fhist[0]; Fhist[0] = coarseFloor;
+      depth = hitEdge ? 0 : depth + 1;
+    }
     const spare = older;
     older = old; old = candidate; candidate = spare;
     if (heldI.some(Boolean)) {
@@ -1169,7 +1242,9 @@ function attemptRun(model, state, drive, options, control, leases) {
       ...(coarseTies.length && (accepted ? { ties: Float64Array.from(coarseTies) } : state?.ties && { ties: Float64Array.from(state.ties) })),
       ...(impulses.length && { impulses }),
       carried: carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, capped: !!control.cap },
-      ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time } } }),
+      ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time },
+        // (errorEstimate 'milne': its predictor's chain, the sample before previous and the last three steps' currents)
+        ...(milne && depth > 0 && { milne: { depth, oldest: { u: Float64Array.from(oldest.u), uLo: Float64Array.from(oldest.uLo), time: tOldest }, currents: Ihist.map((I) => Float64Array.from(I)), floors: [...Fhist] } }) } }),
     },
   };
 }
