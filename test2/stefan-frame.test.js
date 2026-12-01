@@ -237,6 +237,32 @@ test('sucrose in water between two reservoirs, v = 0: the flux Flory–Huggins\'
   assert.ok(err[1] < 2e-5 && err[0] / err[1] > 3.5, `N_A/N_A,FH − 1: ${err} (N_A,FH ${NA})`);
 });
 
+test('a face between a Maxwell–Stefan liquid and an ideal molar region: no partition at equilibrium, and through it the closure\'s pressure\'s work v·RT·Δc_T (Neon\'s follow-up to §5.1)', () => {
+  // (sucrose A in water S, a reservoir at the left, joined at a face passing A (S blocked) to an ideal
+  // region of A, same μ° and c_ref, A held at the right. The stores are molar on both sides (the volume
+  // frame changes the forces, not the levels), so at equal held levels c_A is equal across the face: a
+  // store on mole fractions would put c_T/c_ref ≈ 50 there. Driven (500 | 400 mol/m³), A carries its
+  // volume across the face and water flows in from the reservoir, v = v̄_A·N_A: the levels a face links
+  // don't show v̄_iλ, and the book carries it, v·RT·(c_T at the face − c_T at the reservoir), 0.2775 of
+  // 0.842 W/m² dissipated, 9.8e-7, 2.5e-7, 6.1e-8 off on 5, 2.5, 1.25 µm cells)
+  const vA = 2.1e-4, vS = 1.8e-5, cS = (c) => (1 - vA * c) / vS;
+  const run = (cL, cR) => compileDevice({
+    T, species: [{ name: 'A', z: 0, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
+    materials: { liq: { epsr: 0, species: { A: { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { A: vA, S: vS } }, D: { 'A|S': 5e-10 } } }, gel: { epsr: 0, species: { A: { D: 1e-9, mu0: 0 } } } },
+    regions: [{ name: 'liq', material: 'liq', length: 5e-5, c0: { A: cL, S: cS(cL) } }, { name: 'gel', material: 'gel', length: 5e-5, c0: { A: cR } }],
+    interfaces: [{ species: { S: 'blocked' } }],
+    contacts: { left: { species: { A: { type: 'equilibrium', mu: RT * Math.log(cL / 1000) }, S: { type: 'equilibrium', mu: RT * Math.log(cS(cL) / 1000) } } }, right: { species: { A: { type: 'equilibrium', mu: RT * Math.log(cR / 1000) } } } },
+    grid: { hmin: 2.5e-6, hmax: 2.5e-6 },
+  }).solve();
+  const rest = run(500, 500), g = rest.x.findIndex((x) => x >= 5e-5);
+  assert.ok(rest.ok && rest.x[g + 1] === rest.x[g], rest.reason ?? 'the face\'s two nodes');
+  const p0 = check(rest, { refine: false, order: false }).items.find((it) => it.name === 'power');
+  assert.ok(Math.abs(rest.c.A[g] / 500 - 1) < 1e-12 && Math.abs(rest.c.A[g + 1] / 500 - 1) < 1e-12 && p0.ok && /equilibrium/.test(p0.summary), `at rest: c_A ${rest.c.A[g]} | ${rest.c.A[g + 1]}, ${p0.summary}`);
+  const r = run(500, 400), v = r.mixtures[0].velocity, b = check(r, { refine: false, order: false }).items.find((it) => it.name === 'power');
+  const cT = (k) => r.c.A[k] + r.c.S[k], want = v[0] * RT * (cT(g) - cT(0)), work = b.details.input.find((x) => /^pressure: the closure's/.test(x.work));
+  assert.ok(r.ok && b.ok && Math.abs(v[0] / (vA * r.flux.A[0]) - 1) < 1e-12 && work && Math.abs(work.power / want - 1) < 2e-6, `driven: v ${v[0]}, ${b.summary}, v·RT·Δc_T ${want}`);
+});
+
 test('a reaction that makes the former solvent: A = B between two reservoirs is reaction–diffusion at Đ; A = 2 B against a closed end, the gas it makes flowing out the open one', () => {
   // (A = B, k_f 5 s⁻¹, A at 30 and B at 10 of 40 mol/m³ held at both ends (open): c_T uniform and A + B
   // conserved by the reaction, so N_A + N_B = 0, v = 0, and c_A − 20 = 10·cosh(λ(x − L/2))/cosh(λL/2), λ =
