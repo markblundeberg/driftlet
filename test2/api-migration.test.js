@@ -57,7 +57,7 @@ for (const [row, works, old, message] of ROWS) {
 }
 
 test('1.x\'s exports: every one 2.0 retired is a stub that throws its rename; units and the constants stay', () => {
-  for (const name of ['Device', 'build', 'layer', 'combine', 'alloy', 'recorder', 'injector', 'photogeneration', 'recombination']) assert.equal(typeof driftlet[name], 'function', name);
+  for (const name of ['Device', 'DeviceError', 'SolverError', 'build', 'layer', 'combine', 'alloy', 'recorder', 'injector', 'photogeneration', 'recombination']) assert.equal(typeof driftlet[name], 'function', name);
   assert.equal(driftlet.units.perCm3(1e6 * 6.02214076e23 / 1e6), 1e6);
   assert.equal(driftlet.FARADAY, 96485.33212331001);
   says(() => driftlet.build(), /^build\(\) became a plain definition in 2\.0/, 'KitError');
@@ -185,7 +185,8 @@ const SPELLINGS = [
   ['ports as an array', () => compile(salt({ ports: [{ name: 'p', region: 'cell' }] }))],
   ["a port's from", () => compile(salt({ ports: { p: { region: 'cell', from: 0, to: 1e-7 } } }))],
   ['gates without gating', () => { const a = axonDef(); const { gating, ...face } = a.interfaces['out|in']; compile({ ...a, interfaces: { 'out|in': face } }); }],
-  ['new Device(def)', () => new Device(def())], ['dev.set()', (dev) => dev.set({})],
+  ['new Device(def)', () => new Device(def())],
+  ['e instanceof DeviceError', () => new Error() instanceof driftlet.DeviceError], ['e instanceof SolverError', () => new Error() instanceof driftlet.SolverError], ['dev.set()', (dev) => dev.set({})],
   ["another device's state", (dev) => dev.edit({ 'regions/n/length': 2e-6 }).solve({ from: dev.solve() })],
   ['dev.solution()', (dev) => dev.solution()], ['dev.advance(tEnd)', (dev) => dev.advance(1e-9)], ['dev.step(dt)', (dev) => dev.step(1e-9)],
   ['advance tol', (dev) => dev.advance({ from: dev.solve(), by: 1e-9, tol: 1e-8 })],

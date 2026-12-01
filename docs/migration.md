@@ -246,11 +246,11 @@ const dev = compile({ ...def, library: [si] });
 console.log(dev.solve({ V: { right: 0.5 } }).terminals.right.current.toFixed(1)); // => 858.7 (1.x's own)
 ```
 
-Ge and GaAs are 1.x's numbers (Sze's).
+Ge and GaAs keep 1.x's numbers.
 
-**Stability verdicts.** 1.x said `'no growing mode found'` and `'neutral within resolution'`; 2.0
-says `'stable'` and `'undecided'` (and `'unstable'`, `'undecided'` as before). A 1.x comparison with
-the old strings is false, silently:
+**Stability verdicts.** 1.x's `'no growing mode found'` is 2.0's `'stable'`, and its `'neutral
+within resolution'` is `'undecided'`; `'unstable'` and `'undecided'` are as they were. A comparison
+with the old strings is false, silently:
 
 ```js 1.x
 const dev = new Device(def);
@@ -266,11 +266,13 @@ console.log(dev.stability({ from: dev.solve() }).verdict); // => stable
 **A cold `solve()`** (change 2): without `from`, the definition's amounts, not the last state's.
 
 **A stored charge.** `r.terminals[name].charge` is new in 2.0: the charge a terminal's plate
-stores. The charge a terminal *passed* during a run, 1.x's `trace.charge`, is `trace.terminals[name].passed`.
+stores. The charge a terminal *passed* during a run, 1.x's `trace.charge`, is
+`trace.terminals[name].passed`.
 
-**An insertion host's port voltage** is +μ̄_Li/F of the neutral Li⁰ it holds (2.0 writes a host
-as a conductor's `inserted` species), opposite in sign to an open-circuit voltage; 1.x's template
-read `terminals.wire.V > 3.9` as an OCV. See docs/statistics.md.
+**An insertion host's port voltage.** 2.0 writes a host as a conductor's `inserted` neutral Li⁰
+on a Frumkin lattice, and its port's voltage against the collector is +μ_Li/F, opposite in sign to
+an OCV against Li/Li⁺; 1.x's template read `terminals.wire.V > 3.9` as an OCV (ROADMAP.md, "src2
+hosts", and docs/internals.md, "Insertion hosts on the slice").
 
 ---
 
@@ -294,7 +296,8 @@ read `terminals.wire.V > 3.9` as an OCV. See docs/statistics.md.
 | `dev.solution()` before any solve (the cold start's layout) | none: solve cold | not in 2.0 (no plan) |
 | `dev.solver.time` | `r.time`, a result's clock | `CallError: the device holds no time in 2.0: r.time, a result's clock (a state is a value each call returns; dev.solver is gone)` |
 | `dev.grid` | `dev.x`, node positions (m) | `CallError: dev.grid became dev.x (node positions, m) in 2.0; a new grid is dev.regrid(grid)` |
-| `DeviceError`, `SolverError` | `DefinitionError` (compile), `CallError` (a wrong call), `ResultError` (reading what a result lacks), `KitError` | — |
+| `DeviceError` | `DefinitionError` (compile), `CallError` (a wrong call), `ResultError` (reading what a failed result lacks), `KitError` | `CallError: DeviceError became DefinitionError in 2.0 (compile's refusal of a definition); a wrong call throws a CallError, and reading what a failed result lacks a ResultError`, made or in `e instanceof DeviceError` |
+| `SolverError` | `r.ok === false`, `r.reason` | `CallError: SolverError is gone in 2.0: a call that runs and can't answer returns ok: false with its reason (r.reason), and a wrong call throws a CallError` |
 
 ### Options
 
@@ -344,7 +347,7 @@ read `terminals.wire.V > 3.9` as an OCV. See docs/statistics.md.
 | `interfaces[f].{ D, N }` | `interfaces['A\|B'].{ displacement, flux }` | — |
 | `interfaces[f].rates`, `.gates` | the same | — |
 | `interfaces[f].coverage` | a face's surface species | **2.0.0, not yet** |
-| `interfaces[f].{ made, oneWay, V, dipole, sheetCharge, links, diffuse }` | `planes`, `adsorbates` | not in 2.0 (no plan) |
+| `interfaces[f].{ made, oneWay, V, dipole, sheetCharge, links, diffuse }` | none of these; a face's 2.0 readouts are `displacement`, `flux`, `rates`, `gates`, `planes`, `adsorbates` | not in 2.0 (no plan) |
 | `ports[k]`, an array | `ports[name]` | — |
 | `bulkReactions[k]` | the same | — |
 | `warnings`, strings | `[{ code, message, where }]`, on every verb | — |

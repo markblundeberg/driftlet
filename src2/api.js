@@ -62,7 +62,8 @@
 // and every other field of a 1.x solution 2.0 names otherwise or lacks: RETIRED_READS) throw their
 // rename, and an advance that recorded nothing throws its trace's. Every message is in the
 // definition's names (names.js) and the public API's spelling (api-definition.js respell).
-// Device (1.x's entry point) is a stub that throws its rename (D1).
+// Device (1.x's entry point) is a stub that throws its rename (D1); so are DeviceError and
+// SolverError, made or asked of an error (instanceof).
 import { compile as compile2 } from './compile.js';
 import { solve as solve2, newton as newton2, SOLVE_KEYS } from './steady.js';
 import { advance as advance2, ADVANCE_KEYS } from './advance.js';
@@ -559,6 +560,17 @@ export function compile(def, options) {
   need(options === undefined, "compile(def) takes the definition alone; extensions (compile(def, { extensions })) are the draft's, and src2 can't yet", DefinitionError);
   return new CompiledDevice(def);
 }
+
+// 1.x's error classes: a missing export fails at link time with no message, and a stub class would
+// make a copied catch's e instanceof DeviceError silently false, so each throws its 2.0 form both when
+// made and when asked of an error
+const retiredClass = (name, message) => {
+  const C = class { constructor() { throw new CallError(message); } static [Symbol.hasInstance]() { throw new CallError(message); } };
+  Object.defineProperty(C, 'name', { value: name });
+  return C;
+};
+export const DeviceError = retiredClass('DeviceError', 'DeviceError became DefinitionError in 2.0 (compile\'s refusal of a definition); a wrong call throws a CallError, and reading what a failed result lacks a ResultError');
+export const SolverError = retiredClass('SolverError', "SolverError is gone in 2.0: a call that runs and can't answer returns ok: false with its reason (r.reason), and a wrong call throws a CallError");
 
 // 1.x's entry point (D1): a missing export can't carry a message, so it is a stub
 export class Device {
