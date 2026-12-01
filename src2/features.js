@@ -105,12 +105,12 @@
 // a cross-section (definition.js geometry) totals: mol/s, mol, a channel's rate per area times its scale.
 // Nothing outside this file reads a feature's kind: every pass reads these roles.
 import { FARADAY, EPS0 } from './constants.js';
-import { sg, sgFlow, mixing, linear, massAction, srh, srhStat, auger, ideal, constant, source, butlerVolmer, marcus, hhGate, gated } from './constitutive.js';
+import { sg, sgFlow, mixing, linear, massAction, srh, srhStat, auger, ideal, constant, source, butlerVolmer, marcus, saturating, hhGate, gated } from './constitutive.js';
 import { crossSection } from './grid.js';
 import { maxwellStefan, volumeFlux } from './stefan.js';
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 import { coverageStore, adsorptionRate, sited } from './adsorption.js';
-import { hopRate, vacant } from './host.js';
+import { hopRate, hopTable, tableStore, vacant } from './host.js';
 import { butlerVolmerDrawn, marcusDrawn, drawnOnSites } from './draw.js';
 import { statStore, sgStat, sgExcess, inConcentrations, KIND } from './statistics.js';
 import { gradedAt, profileAt, c0At } from './definition.js';
@@ -153,7 +153,7 @@ function material(spec, r) {
       for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
         const vol = grid.vol[g];
         unknowns.push({ key: key.eta(g, j), block: `n${g}`, kind: 'level', species: j, node: g, gauge: 0, chem: j });
-        stores.push({ id: key.amount(g, j), of: 'species', row: key.eta(g, j), box: g, measure: vol, law: coverageStore, params: [q.cMax * vol, q.g],
+        stores.push({ id: key.amount(g, j), of: 'species', row: key.eta(g, j), box: g, measure: vol, ...(q.table ? { law: tableStore, params: [q.cMax * vol, ...q.table] } : { law: coverageStore, params: [q.cMax * vol, q.g] }),
           seed: vol * reg.c0[j], inputs: [affine([[key.eta(g, j), 1]], -mat.mu0[j] / RT, [], [[j, -1]])] });
       }
     }
@@ -335,7 +335,7 @@ function segments(spec, r) {
         if (!(mat.D[j] > 0)) continue;
         channels.push({
           id: `hop@${g}:${j}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(g, j), -1], [key.eta(g + 1, j), 1]], support: [[g, h / 2], [g + 1, h / 2]], scale,
-          law: hopRate, params: [(mat.D[j] * q.cMax) / h, q.g], inputs: [activity(key.amount(g, j)), activity(key.amount(g + 1, j)), affine([[key.eta(g, j), 1], [key.eta(g + 1, j), -1]])],
+          ...(q.table ? { law: hopTable, params: [(mat.D[j] * q.cMax) / h, ...q.table] } : { law: hopRate, params: [(mat.D[j] * q.cMax) / h, q.g] }), inputs: [activity(key.amount(g, j)), activity(key.amount(g + 1, j)), affine([[key.eta(g, j), 1], [key.eta(g + 1, j), -1]])],
         });
       }
     }
@@ -486,7 +486,16 @@ function face(spec, f) {
   // its reactions, each participant at its side's edge node (faceReactions)
   channels.push(...faceReactions(spec, f, [null, null]));
   const { name, structure, planes, gaps } = faces[f];
-  return { id: `face:${f}`, unknowns, channels, stores: [], holds: [], ties, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
+  return { id: `face:${f}`, unknowns, channels, stores: sheet(spec, f, planes[0].charge, key.phi(R), R), holds: [], ties, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
+}
+
+// A plane's fixed charge (definition.js faceStack, 1.x's sheetCharge, C/m²): a constant store of
+// charge, σ·A/F through the face's cross-section, in the Gauss row of the plane that holds it (a
+// pinned face's right edge node, the plane shared with the left's; a membrane's right outer plane),
+// booked in the box of the edge node beside it. None where it is zero.
+function sheet(spec, f, sigma, gauss, box) {
+  if (!sigma) return [];
+  return [{ id: `sheet@${f}`, of: 'charge', gauss, box, measure: spec.grid.area[box], law: constant, params: [(sigma * spec.grid.area[box]) / FARADAY], inputs: [] }];
 }
 
 // A face's reactions beside no conductor (definition.js nonConductorReactions), at a pinned face or a
@@ -522,6 +531,10 @@ function faceReactions(spec, f, planes) {
     if (rx.law === 'bv') {
       const exps = rx.nu.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
       out.push({ ...base, ...kineticsOf(rx.nu.map(part), butlerVolmer, [rx.k0, rx.alpha, ...exps], [affinity]) });
+      return;
+    }
+    if (rx.law === 'saturating') {
+      out.push({ ...base, ...kineticsOf(rx.nu.map(part), saturating, saturatingParams(rx, rx.nu.map((t) => matOf(t).cRef[t.i])), [affinity]) });
       return;
     }
     const { n, p } = rx.carriers, mn = matOf(n), mp = matOf(p), { vn, vp } = rx.srh;
@@ -708,6 +721,8 @@ function membraneFace(spec, f) {
   });
   // its reactions (a pump, ion transfer), each participant at its side's outer plane (faceReactions)
   channels.push(...faceReactions(spec, f, planeOf.map((P, k) => (P === key.phi(k ? R : L) ? null : P))));
+  // a sheetCharge on its right plate, the right side's outer plane (definition.js membraneFace)
+  for (const st of sheet(spec, f, face.planes.find((q) => q.name === 'right').charge, planeOf[1], R)) stores.push(st);
   const { name, structure, planes, gaps } = face;
   return { id: `face:${f}`, unknowns, channels, stores, holds: [], ties, layers, adsorbates, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
 }
@@ -807,8 +822,10 @@ function conductorFace(spec, f) {
     const free = rx.nu.filter((t) => t.plane === 'edge'), onSurf = rx.nu.filter((t) => t.plane === 'surface'), all = [...free, ...onSurf];
     const R = onSurf.reduce((q, t) => q + (t.nu < 0 ? -t.nu : 0), 0), K = rx.bare + R, sites = ms > 0 && K !== 0;
     // (Butler–Volmer's params, or Marcus–Hush–Chidsey's: constitutive.js marcus, its inputs the same)
-    const exps = rx.mhc ? null : all.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
-    const [law, params] = rx.mhc ? [marcus, [rx.k0, rx.mhc.lam, rx.mhc.I0, ...all.map((t) => t.nu)]] : [butlerVolmer, [rx.k0, rx.alpha, ...exps]];
+    // (or a two-state law, at the edge node: definition.js refuses it beside a layer and on sites)
+    const exps = rx.mhc || rx.law === 'saturating' ? null : all.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
+    const [law, params] = rx.law === 'saturating' ? [saturating, saturatingParams(rx, all.map((t) => elecMat.cRef[t.i]), all)]
+      : rx.mhc ? [marcus, [rx.k0, rx.mhc.lam, rx.mhc.I0, ...all.map((t) => t.nu)]] : [butlerVolmer, [rx.k0, rx.alpha, ...exps]];
     const affinity = affine(rx.nu.map((t) => [keyOf(t), -t.nu]), rx.fixedA);
     const base = { id: `bv${k}@${f}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [keyOf(t), t.nu]), support: [], scale: Af, ...fixedShare(rx, `interfaces['${face.name}'].reactions[${k}]`) };
     const surfParts = onSurf.map((t) => ({ i: surf[t.s].index, mat: elecMat, ideal: zs(t.s) }));
@@ -925,6 +942,16 @@ function contact(spec, side) {
 function fixedShare(rx, where) {
   if (!rx.fixed?.length) return {};
   return { affinityConstant: rx.fixedA, fixed: { a: rx.fixedA, name: `${rx.fixed.join(', ')} in ${where}` } };
+}
+
+// A two-state law's params (constitutive.js saturating) over its participants in the law's input
+// order, each at its c_ref there (cRef[k]): [v_f, v_r, ln X's constant Σ|ν|·ln(c_ref/K), and each
+// one's exponent, |ν| for a reactant with a K (definition.js saturatingOf) and 0 for the rest], v_f
+// and v_r times scale (a port's area per volume).
+function saturatingParams(rx, cRef, parts = rx.nu, scale = 1) {
+  const e = parts.map((t) => (t.K !== undefined ? -t.nu : 0));
+  const L0 = parts.reduce((q, t, k) => q + (e[k] ? e[k] * Math.log(cRef[k] / t.K) : 0), 0);
+  return [rx.vf * scale, rx.vr * scale, L0, ...e];
 }
 
 function kinetics(spec, g, mat, participants, base, params, rest, excess = false) {
@@ -1087,7 +1114,7 @@ function port(spec, k) {
       const keyOf = (t) => (t.at === 'outside' ? outside(t.i) : t.at === 'surface' ? surfKey(t.s, g) : key.eta(g, t.i));
       // (the node's participants that store: a conductor's carrier, a host's, has activity 1)
       const free = rx.nu.filter((t) => t.at === 'surface' || (t.at === 'node' && host.conductor?.species !== t.i));
-      const exps = rx.mhc ? null : free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
+      const exps = rx.mhc || rx.law === 'saturating' ? null : free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
       // its prefactor in concentrations, as kinetics() writes a face's or a bulk reaction's: each node
       // participant an ideal store's borrowed ζ, or under a statistics model the model's ζ there; each
       // surface species its lattice's ζ (ln(θ/θ₀)), read as ln(c/c_ref) = ln θ through the lattice's
@@ -1104,8 +1131,9 @@ function port(spec, k) {
         inputs.push(...md.species.map((j) => zetaAt(spec, g, j, mat))); shape.push(Mm.length); blocks.push(mat.slotOf[t.i], ...Mm);
       }
       inputs.push(affine(rx.nu.map((t) => [keyOf(t), -t.nu]), rx.fixedA));
-      const kind = rx.mhc ? marcus : butlerVolmer;
-      let law = kind, params = rx.mhc ? [rx.k0 * A, rx.mhc.lam, rx.mhc.I0, ...free.map((t) => t.nu)] : [rx.k0 * A, rx.alpha, ...exps];
+      const kind = rx.law === 'saturating' ? saturating : rx.mhc ? marcus : butlerVolmer;
+      let law = kind, params = rx.law === 'saturating' ? saturatingParams(rx, free.map((t) => mat.cRef[t.i]), free, A)
+        : rx.mhc ? [rx.k0 * A, rx.mhc.lam, rx.mhc.I0, ...free.map((t) => t.nu)] : [rx.k0 * A, rx.alpha, ...exps];
       if (blocks.length) { law = inConcentrations(kind, params.length, free.length + 1, shape); params = [...params, ...blocks]; }
       // and on a surface, its transition state's bare sites: with the prefactor at the coverages,
       // θ₀^(m − αΔ) makes 1.x's Langmuir kinetics, forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ) (adsorption.js sited).
@@ -1117,7 +1145,10 @@ function port(spec, k) {
       const lattice = free.filter((t) => t.at === 'node' && host.inserted?.has(t.i));
       if (lattice.length) {
         law = vacant(law, inputs.length, lattice.length, params.length);
-        params = [...params, ...lattice.flatMap((t) => [host.inserted.get(t.i).g, Math.abs(t.nu)])];
+        params = [...params, ...lattice.flatMap((t) => {
+          const q = host.inserted.get(t.i);
+          return q.table ? [Math.abs(t.nu), q.table.length, ...q.table] : [Math.abs(t.nu), 1, q.g];
+        })];
         for (const t of lattice) inputs.push(activity(key.amount(g, t.i)));
       }
       const R = rx.nu.reduce((t, x) => t + (x.at === 'surface' && x.nu < 0 ? -x.nu : 0), 0), K = rx.mhc ? rx.bare + R : rx.bare - rx.alpha * rx.delta;

@@ -484,7 +484,8 @@ function standardLevels(model, phi) {
 //     θ its deficit) } } for each side with an analytic diffuse layer }.
 //   links: { species: its link's type } for each species it passes ('equilibrium', 'conductance',
 //     'permeability'), as 1.x's; a contact's are its terminal's, terminals[side].links.
-// (1.x's sheetCharge comes with its feature.)
+//   sheetCharge (C/m²): the fixed charge on its planes (1.x's, on its right plate), at a pinned or
+//     capacitive face; null at a metal's, whose charge is its capacitance's.
 const linksOf = (links, species) => Object.fromEntries(links.flatMap((l, i) => {
   const type = typeof l === 'string' ? l : l?.type;
   return !type || type === 'blocked' ? [] : [[species[i].name, type]];
@@ -494,6 +495,7 @@ function faceReadouts(model, ws, state, Vhat, phi, c, faces) {
   const val = (key) => { const s = L.slotOf.get(key); return s === undefined ? NaN : state.u[s] + state.uLo[s]; };
   const out = spec.faces.map((fc, f) => ({
     face: f, name: fc.name, flux: {}, displacement: null, made: { left: {}, right: {}, ...(fc.surface?.length && { surface: {} }) }, oneWay: {}, V: null, links: linksOf(fc.links, species), dipole: fc.structure !== 'conductor' && Number.isFinite(fc.dipole) ? fc.dipole : null, diffuse: {},
+    sheetCharge: fc.structure === 'conductor' ? null : (fc.planes ?? []).reduce((q, p) => q + (p.charge ?? 0), 0),
     l: grid.regionEnd[f], r: grid.regionStart[f + 1], same: regions[f].material === regions[f + 1].material,
   }));
   // the ties: a flux or a pinned face's displacement, each a total through the face (the faces
