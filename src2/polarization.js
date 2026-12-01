@@ -192,7 +192,8 @@ export function polarization(r, where, V, opts) {
 const channel = (L, id) => L.channels.find((c) => c.id === id) ?? null;
 // ln(1 + Σ e^l), kept from overflowing
 function lse(l) {
-  const m = Math.max(0, ...l);
+  let m = 0;
+  for (const x of l) if (x > m) m = x;
   return m + Math.log(l.reduce((s, x) => s + Math.exp(x - m), Math.exp(-m)));
 }
 
@@ -234,7 +235,8 @@ function surfaceEquilibrium(parts, X, held, exchange) {
   // the free directions, the rows' null space, from their reduced echelon form (exact for whole or
   // halved ν, so n·θ is kept exactly)
   const E = rows.map(({ r }) => Array.from(r)), pivots = [];
-  const big = Math.max(0, ...E.flat().map(Math.abs));
+  let big = 0;
+  for (const row of E) for (const x of row) big = Math.max(big, Math.abs(x));
   for (let c = 0, i = 0; c < X && i < E.length; c++) {
     let p = i;
     for (let j = i + 1; j < E.length; j++) if (Math.abs(E[j][c]) > Math.abs(E[p][c])) p = j;
@@ -296,7 +298,8 @@ function surfaceEquilibrium(parts, X, held, exchange) {
       const R = householderR(A, d), step = new Array(d);
       for (let i = 0; i < d; i++) step[i] = (-g[i] - R.slice(0, i).reduce((s, row, j) => s + row[i] * step[j], 0)) / R[i][i];
       for (let i = d - 1; i >= 0; i--) step[i] = (step[i] - R[i].slice(i + 1).reduce((s, x, j) => s + x * step[i + 1 + j], 0)) / R[i][i];
-      const size = Math.max(...free[0].map((_, x) => Math.abs(free.reduce((s, n, j) => s + step[j] * n[x], 0))));
+      let size = 0;
+      for (let x = 0; x < X; x++) { const v = Math.abs(free.reduce((s, n, j) => s + step[j] * n[x], 0)); size = v > size || Number.isNaN(v) ? v : size; }
       if (!Number.isFinite(size)) fail(`polarization: the surface's equilibrium at V = ${Vshown} didn't converge (its Hessian is singular: bare fraction ${th[X]})`);
       if (size < 1e-12) break;
       if (size < 0.5 * best) (best = size), (stalled = 0);
