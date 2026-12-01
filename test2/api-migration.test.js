@@ -5,7 +5,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as driftlet from '../src2/index.js';
 import { OPTION_RENAMES } from '../src2/api.js';
-import { semiconductor, ohmic, aqueous, units } from '../src2/kit.js';
+import * as kit from '../src2/kit.js';
+import { semiconductor, ohmic, bath, aqueous, metal, units, build, combine, alloy, recorder, injector, photogeneration, recombination, hodgkinHuxley } from '../src2/kit.js';
+import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
+import { axonDef } from './api-fixtures.js';
 
 const { compile, Device } = driftlet;
 const def = () => ({
@@ -111,3 +116,163 @@ test('1.x option renames, every key on every verb: each names an option that ver
     }
   }
 });
+
+// --- docs/migration.md, run. Its ```js 2.0 blocks run against src2 and its ```js 1.x blocks against
+// src/ while src/ is 1.x (on `next` before the cutover; after it they're skipped, their numbers
+// standing as 1.26.0 printed them), each after the setup block of its version above it, and a
+// number after `// =>` is held to what its line prints (as test/docs.test.js does). Each message the
+// page quotes as `CallError: …` (DefinitionError, ResultError, KitError) is one 2.0 throws at a 1.x
+// spelling below, verbatim (up to a closing …), and each spelling below is quoted on the page; a row
+// that says a feature is "2.0.0, not yet" or "2.x" is one 2.0 still refuses, so a piece that lands it
+// is told to change the row.
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const page = readFileSync(join(root, 'docs/migration.md'), 'utf8');
+const oneX = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version.startsWith('1.') && existsSync(join(root, 'src/device.js'));
+const TREE = { '2.0': 'src2', '1.x': 'src' };
+const local = (code, tree) => code.replaceAll(/from 'driftlet(?:\/(\w+))?'/g, (_, sub) => `from '${pathToFileURL(join(root, tree, `${sub ?? 'index'}.js`)).href}'`);
+const run = (src) => import(`data:text/javascript;base64,${Buffer.from(src).toString('base64')}`);
+
+async function runBlock(code, tree) {
+  const printed = new Map();
+  globalThis.__migrationLog = (i, ...a) => printed.set(i, `${printed.get(i) ?? ''}${a.map((v) => (typeof v === 'string' ? v : JSON.stringify(v))).join(' ')}\n`);
+  const lines = code.split('\n');
+  await run(local(lines.map((l, i) => l.replaceAll('console.log(', `__migrationLog(${i}, `)).join('\n'), tree));
+  lines.forEach((l, i) => {
+    const claim = /\/\/ => ?(.*)$/.exec(l)?.[1];
+    if (claim === undefined) return;
+    const items = claim.replace(/\([^)]*\)/g, '').split(/[:;]/)[0].split(',').map((x) => x.trim().replaceAll('−', '-')).filter(Boolean);
+    assert.ok(items.length > 0, `"// =>" with nothing to check: ${l.trim()}`);
+    const out = (printed.get(i) ?? '').replaceAll('−', '-');
+    for (const item of items) assert.ok(out.includes(item), `the comment says ${item}, the line printed ${JSON.stringify(out.trim())}: ${l.trim()}`);
+  });
+}
+
+const setups = {};
+let blockNo = 0;
+for (const m of page.matchAll(/```js (1\.x|2\.0)( setup)?\n([\s\S]*?)```/g)) {
+  const [, version, setup, body] = m, k = ++blockNo, line = page.slice(0, m.index).split('\n').length;
+  if (setup) setups[version] = body;
+  const code = setup ? body : `${setups[version] ?? ''}\n${body}`;
+  const skip = version === '1.x' && !oneX && 'src/ is 2.0 now: the 1.x blocks stand as 1.26.0 printed them';
+  test(`docs/migration.md: block ${k} (${version}${setup ?? ''}, line ${line}) runs on ${version} and prints what its comments say`, { skip }, () => runBlock(code, TREE[version]));
+}
+
+// The page's quotes: `Name: message`, verbatim, or a prefix of one where it ends in …
+const quotes = [...page.matchAll(/`((?:Call|Definition|Result|Kit)Error: [^`]+)`/g)].map((m) => m[1].replaceAll('\\|', '|'));
+const quoteOf = (q, said) => (q.endsWith('…') ? said.startsWith(q.slice(0, -1)) : said === q);
+
+// 1.x spellings 2.0 meets with a message the page quotes: [what, the call on 2.0]
+const salt = (over = {}) => ({
+  T: 298.15, library: [aqueous(['Na+', 'Cl-'])], regions: [{ name: 'cell', material: 'water', length: 1e-6, c0: { 'Na+': 1, 'Cl-': 1 } }],
+  contacts: { left: bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Cl-', V: 0 }), right: bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Cl-', V: 0 }) }, grid: { hmin: 2e-9, hmax: 2e-8 }, ...over,
+});
+const stepped = (dev) => dev.advance({ from: dev.solve(), by: 1e-12 });
+const failed = (dev) => dev.solve({ from: dev.solve(), V: { right: 0.7 }, newtonOnly: true, numerics: { maxIterations: 1 } });
+const SPELLINGS = [
+  ['kit build()', () => build()], ['kit ohmic(0.5)', () => ohmic(0.5)], ["kit ohmic({ V: 0 }, ['e-'])", () => ohmic({ V: 0 }, ['e-'])],
+  ["kit bath(c, 'Cl-')", () => bath({ 'Na+': 1, 'Cl-': 1 }, 'Cl-')], ['kit combine()', () => combine()], ['kit alloy()', () => alloy()],
+  ['kit recorder()', () => recorder()], ['kit injector()', () => injector()], ['kit photogeneration()', () => photogeneration()], ['kit recombination()', () => recombination()],
+  ['kit hodgkinHuxley({ inside })', () => hodgkinHuxley({ T: 300, inside: {}, outside: {} })],
+  ['no T', () => { const { T, ...noT } = def(); compile(noT); }],
+  ['a region with no name', () => compile({ ...def(), regions: [{ material: 'Si', length: 1e-6 }] })],
+  ['version: 1', () => compile({ ...def(), version: 1 })],
+  ["a material's data at another T", () => compile({ ...def(), T: 350 })],
+  ['grade by species', () => compile({ ...def(), regions: [{ name: 'n', material: 'Si', length: 1e-6, grade: { 'e-': {} } }] })],
+  ["phi: { type: 'capacitive', C }", () => compile(salt({ contacts: { left: { phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0 }, right: { phi: 'uncharged' } } }))],
+  ["a contact's phi: 'neutral'", () => compile(salt({ contacts: { left: { phi: 'neutral' } } }))],
+  ['a bath with no reference', () => compile(salt({ contacts: { left: { bath: { c: { 'Na+': 1, 'Cl-': 1 } } } } }))],
+  ['a waveform on a contact', () => compile({ ...def(), contacts: { left: ohmic(), right: { ...ohmic(), V: { t: [0, 1], values: [0, 1] } } } })],
+  ['ports as an array', () => compile(salt({ ports: [{ name: 'p', region: 'cell' }] }))],
+  ["a port's from", () => compile(salt({ ports: { p: { region: 'cell', from: 0, to: 1e-7 } } }))],
+  ['gates without gating', () => { const a = axonDef(); const { gating, ...face } = a.interfaces['out|in']; compile({ ...a, interfaces: { 'out|in': face } }); }],
+  ['new Device(def)', () => new Device(def())], ['dev.set()', (dev) => dev.set({})],
+  ["another device's state", (dev) => dev.edit({ 'regions/n/length': 2e-6 }).solve({ from: dev.solve() })],
+  ['dev.solution()', (dev) => dev.solution()], ['dev.advance(tEnd)', (dev) => dev.advance(1e-9)], ['dev.step(dt)', (dev) => dev.step(1e-9)],
+  ['advance tol', (dev) => dev.advance({ from: dev.solve(), by: 1e-9, tol: 1e-8 })],
+  ['impedance(freqs, { terminal })', (dev) => dev.impedance([1], { terminal: 'right' })], ['impedance({ f }), no from', (dev) => dev.impedance({ f: [1] })],
+  ['branch({ terminal, to }), no from', (dev) => dev.branch({ terminal: 'right', to: 0.1 })],
+  ['dev.solver.time', (dev) => dev.solver.time], ['dev.grid', (dev) => dev.grid],
+  ['solve tol', (dev) => dev.solve({ tol: 1e-8 })], ['solve continuation', (dev) => dev.solve({ continuation: true })], ['solve maxSteps', (dev) => dev.solve({ maxSteps: 10 })],
+  ['advance dtMax', (dev) => dev.advance({ from: dev.solve(), by: 1e-9, dtMax: 1e-10 })], ['advance dt0', (dev) => dev.advance({ from: dev.solve(), by: 1e-9, dt0: 1e-12 })],
+  ['advance maxSteps', (dev) => dev.advance({ from: dev.solve(), by: 1e-9, maxSteps: 10 })], ['advance probes', (dev) => dev.advance({ from: dev.solve(), by: 1e-9, probes: [] })],
+  ['impedance frequencies', (dev) => dev.impedance({ from: dev.solve(), frequencies: [1] })], ['stability frequencies', (dev) => dev.stability({ from: dev.solve(), frequencies: [1] })],
+  ['branch maxSteps', (dev) => dev.branch({ from: dev.solve(), to: 0.1, maxSteps: 10 })],
+  ['sol.current', (dev) => dev.solve().current], ['sol.terminalVoltage', (dev) => dev.solve().terminalVoltage], ['sol.converged', (dev) => dev.solve().converged],
+  ['sol.contacts', (dev) => dev.solve().contacts], ['a failed result\'s terminals', (dev) => failed(dev).terminals],
+  ['advance with no record: trace', (dev) => stepped(dev).trace],
+  ['trace.current', (dev) => dev.advance({ from: dev.solve(), by: 1e-12, record: { every: 1e-12 } }).trace.current],
+  ['trace.terminals.right.charge', (dev) => dev.advance({ from: dev.solve(), by: 1e-12, record: { every: 1e-12 } }).trace.terminals.right.charge],
+  ...['plates', 'steady', 'iterations', 'steps', 'history', 'T', 'conservation', 'flux', 'D', 'muStd'].map((k) => [`sol.${k}`, (dev) => dev.solve()[k]]),
+];
+
+test('docs/migration.md: each message it quotes is one 2.0 throws at a 1.x spelling, and each 1.x spelling here is quoted there', () => {
+  const said = SPELLINGS.map(([what, call]) => {
+    let message = null;
+    try { call(compile(def())); } catch (e) { message = `${e.name}: ${e.message}`; }
+    assert.ok(message, `${what}: 2.0 takes it now; its row in docs/migration.md is out of date`);
+    return [what, message];
+  });
+  for (const q of quotes) assert.ok(said.some(([, m]) => quoteOf(q, m)), `docs/migration.md quotes "${q}", which no 1.x spelling here meets: ${said.map(([w, m]) => `\n  ${w}: ${m}`).join('')}`);
+  for (const [what, m] of said) assert.ok(quotes.some((q) => quoteOf(q, m)), `${what} meets "${m}", which docs/migration.md doesn't quote`);
+});
+
+test('every field of a 1.x solution reads its 2.0 form or throws one: none reads undefined', () => {
+  // (1.x 1.26.0's Solution, src/types.js; advance's done and trace aside, which a solve's never had)
+  const FIELDS = ['x', 'region', 'species', 'regions', 'phi', 'c', 'mu', 'muStd', 'V', 'Vstd', 'T', 'geometry', 'time', 'steady', 'converged', 'iterations', 'steps', 'substeps', 'history',
+    'flux', 'D', 'contacts', 'plates', 'current', 'ports', 'terminalVoltage', 'terminals', 'interfaces', 'bulkReactions', 'charge', 'warnings', 'conservation', 'rejected'];
+  const dev = compile(def()), r = dev.solve();
+  for (const k of FIELDS) {
+    let v;
+    try { v = r[k]; } catch (e) { assert.equal(e.name, 'ResultError', `${k}: ${e.message}`); assert.match(e.message, /became|in 2\.0|2\.x/, k); continue; }
+    assert.notEqual(v, undefined, `r.${k} reads undefined on 2.0: give it a retired getter (src2/api.js RETIRED_READS) and a row in docs/migration.md`);
+  }
+  // (each name the page's readouts table gives as a dev.definition field is one)
+  for (const k of ['T', 'species', 'regions']) assert.notEqual(dev.definition[k], undefined, k);
+  assert.ok(Object.keys(JSON.parse(JSON.stringify(r))).every((k) => !FIELDS.includes(k) || ['x', 'region', 'phi', 'c', 'mu', 'V', 'Vstd', 'time', 'terminals', 'interfaces', 'ports', 'bulkReactions', 'warnings'].includes(k)), 'a retired getter is enumerable');
+});
+
+// Rows for 1.x features 2.0 doesn't have yet: [the row's first cell on the page (a substring), its
+// status, a call that 2.0 still refuses, what the refusal names]. When one lands, its call stops
+// throwing and this test names the row to change.
+const electrode = (face = {}) => ({
+  T: 298.15, library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
+  regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: 50e-6 }],
+  interfaces: { 'Pt|water': { capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.3 }, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 10 }], ...face } },
+  contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: bath({ 'K+': 100, 'Cl-': 105, 'Fe3+': 1, 'Fe2+': 1 }, { reference: 'Cl-', V: 0 }) }, grid: { hmin: 10e-9, hmax: 2e-6 },
+});
+const NOT_YET = '**2.0.0, not yet**', LATER = '**2.x**';
+const PENDING = [
+  ["a face's `phi: 'neutral'` (a Donnan face)", NOT_YET, () => compile({ ...def(), interfaces: { 'n|p': { phi: 'neutral' } } }), /phi/],
+  ["a face's `sheetCharge`", LATER, () => compile({ ...def(), interfaces: { 'n|p': { sheetCharge: 1e-3 } } }), /sheetCharge/],
+  ["a face's `surface`", NOT_YET, () => compile(electrode({ surface: { A: { mu0: 0, capacity: 1e-5, theta0: 0.5 } } })), /surface/],
+  ['links at a pinned face', NOT_YET, () => compile({ ...def(), interfaces: { 'n|p': { species: { 'e-': { type: 'conductance', G: 1 } } } } }), /'equilibrium' and 'blocked'/],
+  ['a face reaction at a non-conductor face', NOT_YET, () => { const a = axonDef(); compile({ ...a, interfaces: { 'out|in': { ...a.interfaces['out|in'], reactions: [{ equation: 'K+(left) = K+(right)', k0: 1 }] } } }); }, /reactions/],
+  ['interface SRH', NOT_YET, () => compile({ ...def(), interfaces: { 'n|p': { reactions: [{ equation: 'e-(left) + h+(right) = 0', srh: { vn: 1, vp: 1 } }] } } }), /reactions/],
+  ["`lambda` (Marcus–Hush–Chidsey)", NOT_YET, () => compile(electrode({ reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 10, lambda: units.eV(0.5) }] })), /lambda/],
+  ["a reaction's `vmax`, `K`", '**dropped**', () => compile(electrode({ reactions: [{ equation: 'Fe3+ + e- = Fe2+', vmax: 1e-6, K: { 'Fe3+': 1 } }] })), /vmax/],
+  ["a reaction's `fixed` participants", NOT_YET, () => compile({ ...def(), bulkReactions: [{ equation: 'photon = e- + h+', fixed: { photon: 0 }, kf: { Si: 1 } }] }), /fixed|photon/],
+  ["a bulk reaction's `kf` as a profile", LATER, () => compile({ ...def(), bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: { x: [0, 2e-6], values: [1e8, 1e8] } } }] }), /profile/],
+  ["a contact's `bath` of another material", NOT_YET, () => compile(salt({ contacts: { left: { V: 0, bath: { c: { 'Na+': 1, 'Cl-': 1 }, reference: 'Cl-', material: 'water' } } } })), /material/],
+  ['contact links `conductance`, `exchange`, `velocity`', NOT_YET, () => compile({ ...def(), contacts: { left: ohmic({ V: 0 }), right: { V: 0, terminal: 'h+', phi: 'bulk', species: { 'h+': { type: 'equilibrium', offset: 0 }, 'e-': { type: 'velocity', S: 1e3 } } } } }), /'equilibrium' and 'blocked'/],
+  ["a port's window of no width", LATER, () => compile(salt({ ports: { p: { region: 'cell', window: [5e-7, 5e-7], capacitance: { C: 0.2, zeroCharge: 0 }, V: 0 } } })), /window|width/],
+  ["a port's `area` as a profile", LATER, () => compile(salt({ ports: { p: { region: 'cell', window: [2e-7, 8e-7], area: { x: [0, 1e-6], values: [1e6, 1e6] }, capacitance: { C: 0.2, zeroCharge: 0 }, V: 0 } } })), /area|profile/],
+  ['custom statistics', LATER, () => { const s = salt(); compile({ ...s, library: undefined, species: s.library[0].species, materials: { water: { ...s.library[0].materials.water, statistics: [{ type: 'custom', evaluate: () => 0 }] } } }); }, /extensions/],
+  ['solve `budgetMs`', NOT_YET, (dev) => dev.solve({ budgetMs: 10 }), /budgetMs/],
+  ['advance `budgetMs`', NOT_YET, (dev) => dev.advance({ from: dev.solve(), by: 1e-9, budgetMs: 10 }), /budgetMs/],
+  ['`trace.probes`', NOT_YET, (dev) => dev.advance({ from: dev.solve(), by: 1e-9, record: { every: 1e-9, probes: [] } }), /probes/],
+  ['impedance `profiles`', LATER, (dev) => dev.impedance({ from: dev.solve(), f: [1], profiles: true }), /profiles/],
+  ['stability `profiles`', LATER, (dev) => dev.stability({ from: dev.solve(), profiles: true }), /profiles/],
+  ...[['`half`, `level`', ['half', 'level']], ['`trap`', ['trap']], ['`ghkCurrent`, `henderson`, `planck`', ['ghkCurrent', 'henderson', 'planck']],
+    ['`vacuumLevel`, `vacuumDipole`, `vacuumZeroCharge`', ['vacuumLevel', 'vacuumDipole', 'vacuumZeroCharge']], ['`describe(def)`, `unitWarnings`', ['describe', 'unitWarnings']],
+    ['`check(dev, sol)`', ['check']], ['`traces`, `speciesRole`, `typeset`', ['traces', 'speciesRole', 'typeset']], ['`particles`, `polarization`', ['particles', 'polarization']],
+    ['`live(def, { onsolution })`', ['live']], ['`perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis`', ['perovskiteCell', 'PEROVSKITE_SCANS', 'hysteresis']]]
+    .map(([row, names]) => [row, NOT_YET, () => { const there = names.filter((n) => kit[n] !== undefined); if (!there.length) throw new Error(`not in src2/kit.js: ${names.join(', ')}`); }, /not in src2\/kit\.js/]),
+  ...[['`driftlet/plot`', 'plot.js'], ['`driftlet/worker`', 'worker.js']].map(([row, file]) => [row, NOT_YET, () => { if (!existsSync(join(root, 'src2', file))) throw new Error(`no src2/${file}`); }, /no src2/]),
+];
+const rows = page.split('\n').filter((l) => l.startsWith('| '));
+for (const [row, status, call, names] of PENDING) {
+  test(`docs/migration.md: ${row} is ${status.replaceAll('*', '')}, and 2.0 still refuses it`, () => {
+    assert.ok(rows.some((l) => l.includes(row) && l.includes(status)), `no row of docs/migration.md holds ${row} as ${status}`);
+    assert.throws(() => call(compile(def())), (e) => { assert.match(e.message, names, `${row}: refused for another reason: ${e.message}`); return true; }, `${row}: 2.0 takes it now, so its row in docs/migration.md ("${status}") is out of date`);
+  });
+}
