@@ -242,7 +242,8 @@ export function coupled(model, { samples = 32, seed = 6, span = 6, h = 1e-6 } = 
       }
     }
   }
-  out.partlyHeld = [...partlyHeld];
+  // (non-enumerable: the list compares as its violations alone)
+  if (partlyHeld.size) Object.defineProperty(out, 'partlyHeld', { value: [...partlyHeld], enumerable: false });
   return out;
 }
 
