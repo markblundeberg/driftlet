@@ -47,7 +47,6 @@ export function stateCurrent(model, eqn) {
   const lambda = Array.from({ length: nt }, () => new Float64Array(n));
   const state = { ok: false, usable: false, why: null };
   const solveOptions = { rtol: 1e-13, atol: 0, xtol: Infinity };
-  const dS = new Float64Array(n), dF = new Float64Array(n), dSR = new Float64Array(L.readbacks.length), dQ = new Float64Array(nt);
 
   // add Σ_j scatter(j)·coef(j)·form(j) into a gradient over the scatter rows picked by pick(slot) → weight
   function stencilGradient(list, coef, pick, into) {
@@ -104,13 +103,24 @@ export function stateCurrent(model, eqn) {
   const mirror = nt === 2 && held.filter(Boolean).length === 1 && sourced.some(Boolean) ? { held: held[0] ? 0 : 1, source: held[0] ? 1 : 0 } : null;
   const mirrored = (t) => !state.ok && mirror && mirror.held === t;
 
-  // −λ·[S_V·V̇; G_V·V̇] + T_V·V̇ for terminal t, the drive's rate in V̂ per second (vdot, per terminal)
+  // each moving held terminal s's ∂/∂V̂_s of S, F, SR and Q at ws, taken once a reading (driveRate asks
+  // for them per terminal and part: they are functions of ws and s alone)
+  const dOf = Array.from({ length: nt }, () => null);
+  function driveDerivatives(ws, vdot) {
+    for (let s = 0; s < nt; s++) {
+      if (!vdot[s] || !held[s]) continue;
+      const d = (dOf[s] ??= { S: new Float64Array(n), F: new Float64Array(n), SR: new Float64Array(L.readbacks.length), Q: new Float64Array(nt) });
+      driveDerivative(model, ws, 'S', s, d.S); driveDerivative(model, ws, 'F', s, d.F);
+      driveDerivative(model, ws, 'SR', s, d.SR); driveDerivative(model, ws, 'Q', s, d.Q);
+    }
+  }
+  // −λ·[S_V·V̇; G_V·V̇] + T_V·V̇ for terminal t, the drive's rate in V̂ per second (vdot, per terminal;
+  // driveDerivatives taken at ws first)
   function driveRate(ws, t, vdot, lam, box) {
     let v = 0;
     for (let s = 0; s < nt; s++) {
       if (!vdot[s] || !held[s]) continue;
-      driveDerivative(model, ws, 'S', s, dS); driveDerivative(model, ws, 'F', s, dF);
-      driveDerivative(model, ws, 'SR', s, dSR); driveDerivative(model, ws, 'Q', s, dQ);
+      const { S: dS, F: dF, SR: dSR, Q: dQ } = dOf[s];
       let w = 0;
       for (let r = 0; r < n; r++) w -= lam[r] * (rate[r] ? dS[r] : dF[r]);
       if (box) { for (const [h, g] of supplies[t]) w += g * dSR[h]; } else w += dQ[t];
@@ -122,6 +132,7 @@ export function stateCurrent(model, eqn) {
   // the readings at an evaluated sample x (x.ws at x)
   function read(x, into, vdot = null, parts = null) {
     const ws = x.ws;
+    if (vdot) driveDerivatives(ws, vdot);
     for (let t = 0; t < nt; t++) {
       if (mirrored(t)) continue;
       if (!held[t]) {
