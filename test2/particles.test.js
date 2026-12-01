@@ -34,16 +34,19 @@ const gel = (length = 1e-4, { decay = 0, right = 'bath' } = {}) => {
 const slab = (opts) => solved(gel(1e-4, opts));
 
 // Run a swarm, sampling the dots in each cell every step after a warm-up.
+// (and count the dots made and unmade: the cells' balance makes up any pair a contact or a reaction
+// gets wrong, so the density alone can't see one, but the events do)
 const run = (sw, nm, dt, steps) => {
   for (let i = 0; i < steps / 10; i++) sw.step(dt);
   sw.crossed[nm].up.fill(0);
   sw.crossed[nm].down.fill(0);
-  const hist = new Float64Array(sw.cells.length);
+  const hist = new Float64Array(sw.cells.length), events = { made: 0, unmade: 0 };
   for (let i = 0; i < steps; i++) {
     sw.step(dt);
     for (const d of sw.dots) if (d.species === nm) hist[d.cell]++;
+    for (const ev of sw.events) if (ev.species === nm && ev.kind in events) events[ev.kind]++;
   }
-  return { mean: hist.map((v) => v / steps), T: dt * steps };
+  return { mean: hist.map((v) => v / steps), T: dt * steps, events };
 };
 
 test('through a slab, the dots fill each cell as its concentration does, and cross it net at the flux', () => {
@@ -51,7 +54,8 @@ test('through a slab, the dots fill each cell as its concentration does, and cro
   assert.ok(Math.abs(r.flux.X[10] / J - 1) < 1e-9);
   const sw = particles(r, { dots: 500, cells: 20, random: seeded(1) });
   const h = sw.cells[0].x1 - sw.cells[0].x0;
-  const { mean, T: span } = run(sw, 'X', (0.2 * h * h) / 1e-9, 20000);
+  const { mean, T: span, events } = run(sw, 'X', (0.2 * h * h) / 1e-9, 20000);
+  assert.deepEqual(events, { made: 0, unmade: 0 }, 'nothing reacts: no dot made or unmade');
   // (the counts are correlated in time, a dot staying ~h²/2D, so 3% where Poisson would say 1%)
   const ex = sw.expected('X');
   mean.forEach((m, K) => assert.ok(Math.abs(m / ex[K] - 1) < 0.03, `cell ${K}: ${m} dots on average, expected ${ex[K]}`));
@@ -65,7 +69,7 @@ test('where a species decays, the dots are unmade at its rate, and they fill the
   const r = slab({ decay: k, right: 'closed' });
   const sw = particles(r, { dots: 400, cells: 25, random: seeded(3) });
   const h = sw.cells[0].x1 - sw.cells[0].x0;
-  const { mean, T: span } = run(sw, 'X', (0.2 * h * h) / 1e-9, 20000);
+  const { mean, T: span, events } = run(sw, 'X', (0.2 * h * h) / 1e-9, 20000);
   const ex = sw.expected('X');
   mean.forEach((m, K) => { if (ex[K] > 5) assert.ok(Math.abs(m / ex[K] - 1) < 0.05, `cell ${K}: ${m} dots on average, expected ${ex[K]}`); });
   // all that enters is unmade: net entry from the bath is the decay, D c₀ tanh(L/λ)/λ
@@ -73,6 +77,10 @@ test('where a species decays, the dots are unmade at its rate, and they fill the
   assert.ok(Math.abs(r.terminals.left.supply.X / J - 1) < 0.01);
   const { up, down } = sw.crossed.X;
   within(up[0] - down[0], (J * span) / sw.weight.X, 'net dots in from the bath', Math.sqrt(up[0] + down[0]));
+  // X → nothing far from equilibrium (its equilibrium c ~e⁻²⁰ of the bath's): every dot that enters is
+  // unmade, and none is made (the backward rate, ~2e-9 of the forward one)
+  within(events.unmade, (J * span) / sw.weight.X, 'dots unmade');
+  assert.ok(events.made < 3, `${events.made} dots made`);
 });
 
 test('across a membrane, the dots crossing each way are its one-way fluxes, in Ussing\'s ratio', () => {
