@@ -173,6 +173,7 @@ const SPELLINGS = [
   ["kit bath(c, 'Cl-')", () => bath({ 'Na+': 1, 'Cl-': 1 }, 'Cl-')], ['kit combine()', () => combine()], ['kit alloy()', () => alloy()],
   ['kit recorder()', () => recorder()], ['kit injector()', () => injector()], ['kit photogeneration()', () => photogeneration()], ['kit recombination()', () => recombination()],
   ['kit hodgkinHuxley({ inside })', () => hodgkinHuxley({ T: 300, inside: {}, outside: {} })],
+  ['kit check(dev, sol)', (dev) => kit.check(dev, dev.solve())],
   ['no T', () => { const { T, ...noT } = def(); compile(noT); }],
   ['a region with no name', () => compile({ ...def(), regions: [{ material: 'Si', length: 1e-6 }] })],
   ['version: 1', () => compile({ ...def(), version: 1 })],
@@ -248,7 +249,6 @@ const NOT_YET = '**2.0.0, not yet**', LATER = '**2.x**';
 const PENDING = [
   ["a face's `phi: 'neutral'` (a Donnan face)", NOT_YET, () => compile({ ...def(), interfaces: { 'n|p': { phi: 'neutral' } } }), /phi/],
   ["a face's `sheetCharge`", LATER, () => compile({ ...def(), interfaces: { 'n|p': { sheetCharge: 1e-3 } } }), /sheetCharge/],
-  ["a face's `surface`", NOT_YET, () => compile(electrode({ surface: { A: { mu0: 0, capacity: 1e-5, theta0: 0.5 } } })), /surface/],
   ['interface SRH', LATER, () => { const a = axonDef(); compile({ ...a, interfaces: { 'out|in': { ...a.interfaces['out|in'], reactions: [{ equation: 'K+(left) + Cl-(right) = 0', srh: { vn: 1, vp: 1 } }] } } }); }, /srh at a capacitive face is planned, 2\.x/],
   ["a reaction's `vmax`, `K`", '**dropped**', () => compile(electrode({ reactions: [{ equation: 'Fe3+ + e- = Fe2+', vmax: 1e-6, K: { 'Fe3+': 1 } }] })), /vmax/],
   ["a bulk reaction's `kf` as a profile", LATER, () => compile({ ...def(), bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: { x: [0, 2e-6], values: [1e8, 1e8] } } }] }), /profile/],
@@ -258,8 +258,7 @@ const PENDING = [
   ['custom statistics', LATER, () => { const s = salt(); compile({ ...s, library: undefined, species: s.library[0].species, materials: { water: { ...s.library[0].materials.water, statistics: [{ type: 'custom', evaluate: () => 0 }] } } }); }, /extensions/],
   ['impedance `profiles`', LATER, (dev) => dev.impedance({ from: dev.solve(), f: [1], profiles: true }), /profiles/],
   ['stability `profiles`', LATER, (dev) => dev.stability({ from: dev.solve(), profiles: true }), /profiles/],
-  ...[['`describe(def)`', ['describe']],
-    ['`check(dev, sol)`', ['check']], ['`traces`, `speciesRole`, `typeset`', ['traces', 'speciesRole', 'typeset']], ['`particles`, `polarization`', ['particles', 'polarization']],
+  ...[['`traces`, `speciesRole`, `typeset`', ['traces', 'speciesRole', 'typeset']], ['`particles`, `polarization`', ['particles', 'polarization']],
     ['`live(def, { onsolution })`', ['live']], ['`perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis`', ['perovskiteCell', 'PEROVSKITE_SCANS', 'hysteresis']]]
     .map(([row, names]) => [row, NOT_YET, () => { const there = names.filter((n) => kit[n] !== undefined); if (!there.length) throw new Error(`not in src2/kit.js: ${names.join(', ')}`); }, /not in src2\/kit\.js/]),
   ...[['`driftlet/plot`', 'plot.js'], ['`driftlet/worker`', 'worker.js']].map(([row, file]) => [row, NOT_YET, () => { if (!existsSync(join(root, 'src2', file))) throw new Error(`no src2/${file}`); }, /no src2/]),

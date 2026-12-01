@@ -1042,6 +1042,21 @@ one when this list is worth it.
   closed forms; 1.x on the same definitions to ~1e-15). Saturating `vmax`/`K` refused as dropped.
   Not yet: **2.x**, SRH at a capacitive face (its p₁ would follow the drop: a law input, not a
   constant), and a face reaction drawn across a diffuse layer beside no conductor.
+- **A conductor face's surface species in src2 (1 Dec, Stage 4's B5b), done:** 1.x's #37, a port's
+  Langmuir surface on a metal's face: levels of the face's own, Butler–Volmer and Marcus–Hush–Chidsey
+  read at θ/θ₀ with θ₀^(m+R), `bare`, chemical steps on the sites (Volmer–Tafel, A = A(ads)), drawn
+  across an analytic layer with θ₀ inside the draw (draw.js `drawnOnSites`); readouts `theta`, `bare`,
+  `made.surface`; carried by name (test2/surface.test.js: 1.x's tethered couple, Chidsey's relaxation,
+  Laviron's voltammogram and impedance, the electrosorption isotherm, the round-17 cold start, against
+  closed forms and 1.x on the same devices, fixtures/surface-1x.json). Found on the way: the lattice
+  store's capacitance cancelled to 0 past a bare fraction of 1e-16 (1e-3 off at 1e-13), fixed
+  (`statistics@2`); the drawn laws' root cancelled near equilibrium (r̄_f·F_f − r̄_b·F_b: at a = 1e-18
+  MHC's came back half the undrawn rate, and branch refused a drawn MHC couple's start at rest,
+  "Kirchhoff fails" on 7e-22 A/m²), now written about the undrawn rate (`butler-volmer-drawn@2`,
+  `marcus-drawn@2`); and advance after a jump at an ε = 0 capacitive metal face at rtol ≤ 1e-6 stalls at
+  steps of ~1e-14 s near t ≈ R_s·C/10, with or without a surface or reaction (the acid cell of
+  test2/surface-fixtures.js with its surface removed, 4,000 steps to t = 3.9e-11 s at rtol 1e-6): the
+  default rtol passes. Not chased.
 - **Carry, regrid and edit in src2 (30 Nov), done:** src2/carry.js, set() as three verbs. A drive's
   kind (V, I, V behind R) is a control of the call, compiled once per variant and carried with the
   state, and a terminal the call doesn't name keeps the state's drive in every verb (a V state
@@ -1061,8 +1076,8 @@ one when this list is worth it.
   `'uncharged'`, a bath by its reference with 1.x's guards, `gating` on the face), the kit's pieces,
   1.x's entry points as stubs naming their 2.0 form, and the three worked examples as tests. Not
   yet: light as a control; `until` and `record: 'steps'`; extensions; a bath of
-  its own material or under statistics; `driftlet/worker` and the kit's live(), check(), describe(),
-  traces(); user docs (device.md, llms.txt and the README still describe 1.x); a migration page.
+  its own material or under statistics; `driftlet/worker` and the kit's live(),
+  traces() (check(r) and describe(def) landed in Stage 4's C3); user docs (device.md, llms.txt and the README still describe 1.x); a migration page.
   Found on the way, in src2's advance: a BDF2 call whose state carries the last call's step history
   books its first step's `passed` without that step's ΔQ_prev (9e-5 of a blocking plate's change of
   charge; test2/api-facade.test.js holds it as a todo).
@@ -1249,7 +1264,9 @@ notes), ranked by how much each trips an agent writing its first device:
 
 - **Open from Neon's second review (20 Nov 2026).** In a transient, check()'s conservation item
   reads only unreacting stretches, so where every species reacts it says "nothing to conserve",
-  though the conserved moieties (the laws' combinations) are there to check (R2 2.3). And
+  though the conserved moieties (the laws' combinations) are there to check (R2 2.3). (2.0's check(r)
+  checks each conserved combination of the call's drive, reacting moieties included, against the
+  call's start, less what a current drive brought in: Stage 4's C3.) And
   _chargeRows' assumption (above) has now been reached through two doors, Neon 1.1 at the cold
   start and R2 3.1 through set({ grid }). Each is closed where it entered, but the charge rows
   taking the old charge at every node would close the room.

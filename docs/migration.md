@@ -349,7 +349,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `interfaces[f]`, by index | `interfaces['A\|B']`, by the regions' names | — |
 | `interfaces[f].{ D, N }` | `interfaces['A\|B'].{ displacement, flux }`, per m² of the face: a membrane's displacement too, and a conductance's or permeability's flux | — |
 | `interfaces[f].rates`, `.gates` | the same | — |
-| `interfaces[f].coverage` | a face's surface species | **2.0.0, not yet** |
+| `interfaces[f].coverage`, `.bare`, `made.surface` | `interfaces['A\|B'].theta` (each surface species' coverage by its name), `.bare` (θ₀, from the levels, keeping its digits as θ₀ → 0) and `made.surface`, as a port's `theta` and `bare` | — |
 | `interfaces[f].{ made, oneWay, diffuse }` | the same, by the face's name; a diffuse layer's `plane` is the layer's concentration undrawn, and 1.x's `draw` is `electrodes[k].draw` (each reaction's θ, its plane's deficit) | — |
 | `interfaces[f].{ V, dipole }` | the same where each means something: `V` at a membrane (gates, or one material on both sides), between its outer planes; `dipole` where the face is aligned by one. Elsewhere reading one throws why (a Galvani difference; a metal's `zeroCharge`) | — |
 | `interfaces[f].sheetCharge` | — | **2.x** |
@@ -375,7 +375,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | a contact's `phi: 'neutral'` | `phi: 'uncharged'` | `DefinitionError: contacts.left.phi: 'neutral' became 'uncharged' in 2.0 (no displacement passes the contact; 'bulk' is the charge-neutral end)` |
 | a face's `phi: 'neutral'` (a Donnan face) | the same | **2.0.0, not yet** |
 | a face's `sheetCharge` | — | **2.x** |
-| a face's `surface` (a tethered couple, Langmuir adsorbates, `bare`) | the same; on a port's window it is built | **2.0.0, not yet** |
+| a face's `surface` (a tethered couple, Langmuir adsorbates, `bare`) | the same, at a face beside a conductor (capacitive, as every metal's face is in 2.0), its reactions Butler–Volmer or Marcus–Hush–Chidsey and drawn across an analytic layer as the face's others are. A chemical step on the sites (Tafel's `2 Hads = H2`) takes no `alpha`, as at a port (1.x took one). 1.x's warning of a surface covered to a bare fraction under 1e-10 is gone: θ₀ keeps its digits | — |
 | face gates (rates read in φ_R − φ_L) | `gates` with `gating: { inside, voltage }` | `DefinitionError: interfaces["out\|in"].gating: gates read the membrane's voltage, inside less outside: give gating: { inside: 'in' or 'out', voltage: 'bath-to-bath' (the rates' fit, Hodgkin and Huxley's) or 'membrane' }` |
 | `conductance`, `permeability` links at a pinned face | the same, ungated (a pinned face's drop is its dipole, fixed: gates are a membrane's, a capacitive face's) | `DefinitionError: interfaces["n\|p"].species.e-.gates: a pinned face's drop is its dipole, fixed, so a gate there never moves…` |
 | a face reaction at a non-conductor face, `(left)`/`(right)` labels (ion transfer, a pump) | the same; a label may also be the side's region's name, `'Li+(cathode)'` | — (a species on both sides needs its link given, as in 1.x) |
@@ -447,8 +447,8 @@ Pᵢ, against Mullins–Noda's pump–leak potential and its static head.)
 | `ghkCurrent`, `henderson`, `planck` | the same (refusals a `KitError`) | — |
 | `vacuumLevel`, `vacuumDipole`, `vacuumZeroCharge` | the same, reading a 2.0 definition (its library merged) | — |
 | `unitWarnings(def)` → strings `'path: message'` | `unitWarnings(def)` → `[{ code: 'units.D', message: 'path: …', where: 'path' }]`, on 2.0's spelling | — |
-| `describe(def)` | the same | **2.0.0, not yet** |
-| `check(dev, sol)` | `check(r)` | **2.0.0, not yet** |
+| `describe(def)` | `describe(def)` of a 2.0 definition, compiled first (a definition 2.0 refuses throws its `DefinitionError`); faces by name, and a light's line | — |
+| `check(dev, sol)` → items `converged`, `solution`, `warnings`, `balance`, `conservation`, `grid`, `order` | `check(r)`, the result knowing its device: items `result` (the call answered, with a solution: a carried state is a start, and fails), `warnings`, then for a steady state `balance` (each species' ledger, from the compiled channels: every feature's terms), `power` (new: the second law's book, what the terminals and light bring in = what is dissipated, which sees a state not steady inside where the ledgers' transport telescopes away), `grid` (`dev.regrid` twice as fine, the state carried there and solved), `order` (the species reversed by `dev.edit`); for a stepped state `conservation` (each conserved amount against the call's start, less what a current drive brought in: 1.x checked closed stretches against the definition's) and `grid` (null). No `solution` item: a result is a value, never stale | `KitError: check takes a result in 2.0: check(r) (1.x's check(dev, sol) took the device and its solution; a 2.0 result knows its device)` |
 | `traces`, `speciesRole`, `typeset` | the same, taking `r` | **2.0.0, not yet** |
 | `particles`, `polarization` | the same, taking `r` (a face by name) | **2.0.0, not yet** |
 | `live(def, { onsolution })`, `.set(patch)` | `live(def, …)`, `.set(controls)` | **2.0.0, not yet** |

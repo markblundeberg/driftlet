@@ -71,7 +71,8 @@
 // reason. A result's readouts are lazy (one solution() on first read): x, phi, mu, c, V, Vstd, muStd,
 // flux (each species' along x, per segment), time, terminals[name] = { V, current, charge, supply },
 // interfaces['A|B'] = { flux: { species }, displacement, gates, planes, adsorbates, rates, made,
-// oneWay, diffuse, V, dipole } (V and dipole throw why where the face has none: readout.js
+// oneWay, diffuse, V, dipole, and on a conductor face with a surface theta { species } and bare } (V
+// and dipole throw why where the face has none: readout.js
 // faceReadouts), ports[name], bulkReactions, amounts, electrolytes, mixtures, and the indicators
 // (electrodes, resolution, layers, neutralBulk, gridLayers). On a failed result each
 // readout it lacks, and its state, throws a ResultError naming the reason when read (D4); those
@@ -229,7 +230,7 @@ function checkWave(w, path) {
 // of a repeating wave in period q is at x + q·P, written as knots() writes it, so a breakpoint the
 // step control lands on is matched exactly and keeps a step's two sides (a time rounded near a knot
 // is read by interpolation, on its own side of it)
-function waveAt(w, t, side) {
+export function waveAt(w, t, side) {
   const ts = w.t, vs = w.values, n = ts.length, P = w.repeat ? ts[n - 1] - ts[0] : 0;
   const q = P > 0 && t > ts[0] ? Math.floor((t - ts[0]) / P) : 0;
   const hits = [];
@@ -251,7 +252,7 @@ function waveAt(w, t, side) {
   const k = ts.findLastIndex((x) => x <= s);
   return vs[k] + ((vs[k + 1] - vs[k]) * (s - ts[k])) / (ts[k + 1] - ts[k]);
 }
-function knots(w, t0, t1) {
+export function knots(w, t0, t1) {
   const out = [], P = w.repeat ? w.t.at(-1) - w.t[0] : 0;
   const first = P > 0 ? Math.max(0, Math.floor((t0 - w.t[0]) / P)) : 0;
   for (let q = first; ; q++) {
@@ -296,6 +297,14 @@ function controlsOf(verb, opts, terminals, { waves = false, dead = [], lone = nu
 // --- results
 const results = new WeakSet();
 const isResult = (r) => results.has(r);
+// Each result's device, its compiled model and the call that made it ({ verb, from: the state it
+// started from or null, controls: the call's V, I, R }), for the kit's check(r), which solves that
+// device again (the result knows its device: the API draft §4). Internal: not exported from index.js.
+const owners = new WeakMap();
+export const ownerOf = (r) => owners.get(r) ?? null;
+// each device's compiled model and translation, for the kit's describe(def) (internal, as ownerOf)
+const internals = new WeakMap();
+export const internalsOf = (dev) => internals.get(dev) ?? null;
 const RETIRED_READS = {
   current: "r.current (1.x: the right contact's current toward +x) became r.terminals.right.current, into the device: its negative",
   terminalVoltage: 'r.terminalVoltage became r.terminals.right.V − r.terminals.left.V',
@@ -345,7 +354,7 @@ const NO_DIPOLE = (name) => `interfaces['${name}'].dipole: a metal's face is ali
 function readoutsOf(s) {
   const interfaces = {};
   for (const fr of s.faceReadouts ?? []) {
-    const g = interfaces[fr.name] = { flux: fr.flux, displacement: fr.displacement, gates: {}, planes: {}, adsorbates: {}, rates: [], made: fr.made, oneWay: fr.oneWay, diffuse: fr.diffuse, links: fr.links };
+    const g = interfaces[fr.name] = { flux: fr.flux, displacement: fr.displacement, gates: {}, planes: {}, adsorbates: {}, rates: [], made: fr.made, oneWay: fr.oneWay, diffuse: fr.diffuse, links: fr.links, ...(fr.theta && { theta: fr.theta, bare: fr.bare }) };
     for (const [k, v, why] of [['V', fr.V, NO_V], ['dipole', fr.dipole, NO_DIPOLE]]) {
       if (v !== null) g[k] = v;
       else Object.defineProperty(g, k, { get() { throw new ResultError(why(fr.name)); }, enumerable: false });
@@ -391,6 +400,7 @@ class CompiledDevice {
     if (this.#model.warnings?.length) meta.warnings = [...meta.warnings, ...this.#model.warnings.map((w) => ({ ...w, message: respell(w.message, meta), where: respell(w.where, meta) }))];
     this.#meta = meta;
     this.#ancestors = ancestors;
+    internals.set(this, { model: this.#model, meta });
     Object.freeze(this);
   }
   get definition() { return copyPlain(this.#def); }
@@ -420,7 +430,11 @@ class CompiledDevice {
     need(state, `${verb}: ${verb === 'impedance' ? "about a steady state: from: dev.solve(…) (2.0 doesn't solve one for you, so the state you read Z about is the one you have)" : verb === 'branch' ? 'from a steady state: from: dev.solve(…)' : 'of a steady state: from: dev.solve(…)'}`);
     need(state.status === 'steady', `${verb}: ${verb === 'impedance' ? 'about' : verb === 'branch' ? 'from' : 'of'} a steady state, and this one is ${STATUS_WORDS[state.status] ?? `'${state.status}'`}: solve from it first, dev.solve({ from })`);
   }
-  #result(kind, raw, extra = {}) { return envelope(kind, raw, this.#meta, extra); }
+  #result(kind, raw, extra = {}, call = {}) {
+    const r = envelope(kind, raw, this.#meta, extra);
+    owners.set(r, { device: this, model: this.#model, meta: this.#meta, ...call });
+    return r;
+  }
 
   solve(opts = {}) {
     checkOptions('solve', opts, ['from', 'V', 'I', 'R', 'light', 'newtonOnly', 'budgetMs', 'numerics'], this.#model.spec);
@@ -431,7 +445,7 @@ class CompiledDevice {
     const raw = calling('solve', this.#meta, () => (opts.newtonOnly ? newton2 : solve2)(this.#model, from, ctl, numerics));
     // (done: false where its budget was spent before it converged, which is no refusal: its reason says so)
     const spent = !raw.ok && !!raw.diagnostics?.budget?.spent;
-    const r = this.#result('solve', raw, { ...(raw.ok && { state: raw.state }), start: from ? 'from' : 'cold', ...(raw.ok ? { done: true } : spent && { done: false }) });
+    const r = this.#result('solve', raw, { ...(raw.ok && { state: raw.state }), start: from ? 'from' : 'cold', ...(raw.ok ? { done: true } : spent && { done: false }) }, { from, controls: ctl });
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);
   }
 
@@ -480,7 +494,7 @@ class CompiledDevice {
     const raw = calling('advance', this.#meta, () => advance2(this.#model, from, drive, options));
     const extra = { start: from ? 'from' : 'cold', ...(raw.trace && { trace: traceOf(raw.trace, opts.record?.probes?.length) }) };
     if (raw.ok) extra.state = raw.state;
-    const r = this.#result('advance', raw.ok ? raw : { ...raw, reason: respell(raw.reason.replace(/t1\b/g, 'to').replace(/\brecord\.at\b/g, 'record.times'), this.#meta) }, extra);
+    const r = this.#result('advance', raw.ok ? raw : { ...raw, reason: respell(raw.reason.replace(/t1\b/g, 'to').replace(/\brecord\.at\b/g, 'record.times'), this.#meta) }, extra, { from, controls: ctl, waves, t0, t1 });
     // (done: false where its budget stopped it short of to, the state reached returned: warning advance.budget)
     if (raw.ok) Object.defineProperty(r, 'done', { value: !raw.diagnostics?.budget?.stopped, enumerable: true });
     if (raw.ok && raw.state?.impulses) Object.defineProperty(r, 'impulses', { value: raw.state.impulses, enumerable: true });
