@@ -1415,6 +1415,18 @@ export function normalize(def) {
     need(!blocked.length, `regions[${r}].velocity: the flow carries ${blocked.map((i) => `'${species[i].name}'`).join(', ')} into the ${side} contact, which blocks ${blocked.length > 1 ? 'them' : 'it'}: in 1D the liquid has nowhere to go, and what it carries piles up at the wall. Hold ${blocked.length > 1 ? 'them' : 'it'} there (an outlet), or end the flow at a face`);
   }
   const ports = portsOf(def, regions, materials, species, speciesIndex, grid, contacts, geometry, faces, RT);
+  // One terminal that passes anything, every other sealed (no connected charged species, no plate):
+  // by charge conservation its current is 0 at any drive, at DC and in time, and its V moves every
+  // level together, a gauge. A diode with left: ohmic({ V: 0.5 }) and its right end sealed solved at
+  // equilibrium, 0.5 V passing 0, silent (the facade review's F2, "or the contact left out"). So its
+  // V is 0 (the gauge's own) and it takes no I or R. (A plate is a terminal that passes: two plates,
+  // or a plate and a contact, couple.)
+  const passing = [...['left', 'right'].map((side) => ({ t: contacts[side], path: `contacts.${side}`, name: side })), ...ports.map((p, k) => ({ t: p, path: `ports[${k}]`, name: p.name }))].filter((x) => x.t.passes);
+  if (passing.length === 1) {
+    const { t, path } = passing[0], drive = t.drive === 'I' ? 'a current (I)' : t.drive === 'R' ? 'a series resistance (R)' : 'a voltage (V)';
+    need(t.drive === 'V' && t.V === 0, `${path}: ${drive} at the only terminal anything passes (every other is sealed: no connected charged species, no capacitive or pinned plate), so by charge conservation its current is 0 at any drive, ` +
+      "and its V only moves every level together (a gauge): give another end a contact that conducts (the kit's ohmic({ V })) or a plate, or leave this terminal at V = 0");
+  }
   // (a port that passes no current, exchanging only neutral species, sets no level)
   need([contacts.left, contacts.right, ...ports.filter((p) => p.passes)].some((t) => t.drive !== 'I'), ports.length
     ? 'contacts and ports: every terminal is driven by a current, so nothing sets the device\'s level: hold one at a voltage (V, or V behind R)'

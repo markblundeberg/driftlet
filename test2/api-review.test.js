@@ -224,3 +224,36 @@ test('F4: advance.runaway reads a repelled reactant at its reaction plane, so a 
   assert.equal(under.ok, true, under.reason);
   assert.deepEqual(under.warnings.filter((x) => x.code === 'advance.runaway'), []);
 });
+
+test('F2, the contact left out: the only terminal anything passes holds V = 0 and takes no I, R or V(t), its V a gauge; two terminals that pass, a plate among them, keep their drives', () => {
+  // the review's "or the contact left out": left: ohmic({ V: 0.5 }) beside a sealed right end solved at
+  // equilibrium, 0.5 V passing 0, silent (and { V: 0 } written on the sealed end alike)
+  for (const right of [undefined, { V: 0 }]) {
+    const d = diodeDef();
+    d.contacts.left = ohmic({ V: 0.5 });
+    if (right) d.contacts.right = right; else delete d.contacts.right;
+    throwsAs('DefinitionError', () => compile(d), /^contacts\.left: a voltage \(V\) at the only terminal anything passes \(every other is sealed: .*\), so by charge conservation its current is 0 at any drive, and its V only moves every level together \(a gauge\): give another end a contact that conducts \(the kit's ohmic\(\{ V \}\)\) or a plate/);
+  }
+  const lone = diodeDef();
+  lone.contacts.left = ohmic({ I: 1 });
+  delete lone.contacts.right;
+  throwsAs('DefinitionError', () => compile(lone), /^contacts\.left: a current \(I\) at the only terminal anything passes/);
+  // at V = 0 it compiles, the gauge its own; a call may name V = 0 and nothing else there
+  const sealed = diodeDef();
+  delete sealed.contacts.right;
+  const dev = compile(sealed), rest = dev.solve({ V: { left: 0 } });
+  assert.equal(rest.ok, true, rest.reason);
+  throwsAs('CallError', () => dev.solve({ V: { left: 0.5 } }), /^solve: V\.left: it is the only terminal anything passes .*\(a gauge\)\. Give another end a contact that conducts \(the kit's ohmic\(\{ V \}\)\) or a plate/);
+  throwsAs('CallError', () => dev.solve({ I: { left: 1 } }), /^solve: I\.left: it is the only terminal anything passes/);
+  throwsAs('CallError', () => dev.solve({ R: { left: 1 } }), /^solve: R\.left: it is the only terminal anything passes/);
+  throwsAs('CallError', () => dev.advance({ from: rest, by: 1e-9, V: { left: ramp({ from: 0, to: 0.5, duration: 1e-9 }) } }), /^advance: V\.left: it is the only terminal anything passes/);
+  throwsAs('CallError', () => dev.branch({ from: rest, terminal: 'left', to: 0.5 }), /^branch: terminal left: it is the only terminal anything passes/);
+  // the right uses: two contacts that conduct; a contact and a plate (the plate couples by displacement)
+  assert.equal(compile(diodeDef({ contacts: { left: ohmic({ V: 0.5 }), right: ohmic({ V: 0 }) } })).solve().ok, true);
+  const plate = diodeDef();
+  plate.contacts.left = ohmic({ V: 0.5 });
+  plate.contacts.right = { capacitance: { C: 3.45e-3, zeroCharge: 0.9 } };
+  const pd = compile(plate), on = pd.solve();
+  assert.equal(on.ok, true, on.reason);
+  assert.equal(pd.impedance({ from: on, terminal: 'left', f: [1e3] }).ok, true);
+});
