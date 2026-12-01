@@ -12,7 +12,10 @@
 // mol/(m²·s) into the device, its held boxes' supplies of it } } }, supply, amounts, faces,
 // electrodes, resolution, neutralBulk, ports, bulkReactions, faceReactions (each reaction's rates:
 // reactionRates, below), gridLayers (each layer on the grid, its kind, nodes, resolution and
-// estimated error: conditions.js layerResolution), warnings, workspace }. Each is evaluated from the same channels
+// estimated error: conditions.js layerResolution), muStd (μ° + zFφ per species and node: standardLevels,
+// below), flux (each species' flux toward +x across each segment: fluxAlongX), faceReadouts (each
+// face's flux, displacement, made, oneWay, V, dipole and diffuse layers: faceReadouts), warnings,
+// workspace }. Each is evaluated from the same channels
 // and stores as the residual (one assembly at the state). A held level is its hold's drive value
 // (at a terminal driven by a current or through a resistance, its level reads the terminal's V,
 // an unknown: a terminal's V is the drive's where held at a voltage, else that unknown's);
@@ -26,7 +29,8 @@
 // hold's readback: { key, terminal, kind: 'supply' (mol/(m²·s)) | 'charge' (mol/m²), value };
 // amounts, each stretch's total (mol/m²); faces, each interior face's ties and gates: { face, name, kind: 'flux'
 // (a linked species' flux from the face's left side to its right, mol/(m²·s)) | 'D' (the
-// displacement across a pinned φ, C/m²), species (its name, or null), value, by }, by 'multiplier'
+// displacement across a pinned φ, C/m²), each a total through the face's cross-section (per m²
+// planar: faceReadouts has them per area of the face), species (its name, or null), value, by }, by 'multiplier'
 // (a tie kept as an unknown: its value), 'readback' (a shared tie at a steady or initial state:
 // a side's completed balance, ties.js) or 'step' (a shared tie at a stepped state: the accepted
 // step's reading, its balance with the step's storage change, as the terminal currents are); or
@@ -326,8 +330,11 @@ export function solution(model, state) {
     into[name] = (into[name] ?? 0) + supply[k].value;
   });
   const { bulkReactions, faceReactions } = reactionRates(model, ws);
+  const muStd = standardLevels(model, phi);
+  const faceOut = faceReadouts(model, ws, state, Vhat, phi, c, faces);
+  const flux = fluxAlongX(model, ws, faceOut);
   return {
-    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, c, V, Vstd, terminals, supply, faces, electrodes, resolution, neutralBulk, ports, electrolytes, mixtures, bulkReactions, faceReactions,
+    x: Array.from(grid.x), region: Array.from(grid.nodeRegion), phi, mu, c, V, Vstd, muStd, flux, terminals, supply, faces, faceReadouts: faceOut, electrodes, resolution, neutralBulk, ports, electrolytes, mixtures, bulkReactions, faceReactions,
     layers: layerReach(model, state.u, state.uLo, Vhat), gridLayers: layerResolution(model, state.u, state.uLo, Vhat), warnings: cautions(model, state.u, state.uLo, Vhat),
     amounts: stateFacts(L, model.facts, ws).amounts.slice(0, model.facts.ns), workspace: ws,
   };
@@ -358,6 +365,155 @@ function speciesProfiles(model, ws, phi, mu) {
     });
   }
   return { c, V, Vstd };
+}
+
+// muStd per species and node: μ° + zFφ (J/mol), the species' standard level (μ° the node's, a graded
+// region's at the node; 1.x's sol.muStd): Vstd·zF for a charged species, and for a neutral one μ°
+// alone, where φ is undefined too. NaN where the species is absent and in a conductor (a metal's
+// carrier has a Fermi level, no standard level).
+function standardLevels(model, phi) {
+  const { grid, species, regions, materials } = model.spec, muStd = {};
+  for (const sp of species) muStd[sp.name] = new Array(grid.nNodes).fill(NaN);
+  for (let g = 0; g < grid.nNodes; g++) {
+    const reg = regions[grid.nodeRegion[g]], base = materials[reg.material];
+    if (base.conductor) continue;
+    const mat = gradedAt(base, reg, grid.x[g]);
+    species.forEach((sp, i) => { if (mat.present[i]) muStd[sp.name][g] = sp.z === 0 ? mat.mu0[i] : mat.mu0[i] + sp.z * FARADAY * phi[g]; });
+  }
+  return muStd;
+}
+
+// Each face's own readouts, beside its ties (1.x's sol.interfaces[f]), at the state: faceReadouts[f] =
+// { face, name,
+//   flux: { species: mol/(m²·s) from its left side to its right, per area of the face }: a tie's
+//     (the faces list's) and a link's (a conductance's or a permeability's rate, gated) alike;
+//   displacement (C/m², toward +x): a pinned face's tie, or a capacitive face's membrane,
+//     C·(φ_L − φ_R + dipole) between its innermost planes; null where it has neither (a conductor's);
+//   made: { left, right: { species: mol/(m²·s) } }, what its reactions make on each side (negative
+//     for what they take), Σ ν·rate over each side's participants, the side the node a participant's
+//     level sits at (a metal's carrier on the metal's side); empty where it has no reaction;
+//   oneWay: { species: [toward +x, toward −x] }, for each species crossing by permeability, its
+//     one-way fluxes (Ussing's unidirectional fluxes, GHK's two terms), their difference its flux;
+//   V (V): where it means something, φ_R − φ_L between its outer planes (beside a diffuse layer its
+//     plane, else its edge node): at a face with gates, or between two regions of one material (a
+//     membrane between solutions); null elsewhere, where it is a Galvani difference (bookkeeping);
+//   dipole (V): the face's own, where it is aligned by one (a pinned or capacitive face; a
+//     conductor's is aligned by its gaps, its zeroCharge: null, where its spec's reads NaN or null). Its gates follow its innermost gap's
+//     drop less the dipole, V − dipole where it has no inner plane;
+//   diffuse: { left?, right?: { psi (V, its plane's φ less its edge node's), charge (the layer's own,
+//     C/m², F·Σ z·Γ), excess ({ ion: Γ, mol/m² }), plane ({ ion: mol/m³ at the plane, c·e^{−zψ/V_T}, as
+//     its isotherm holds it; a reaction that draws one across the layer sees less: electrodes' draw,
+//     θ its deficit) } } for each side with an analytic diffuse layer }.
+// (1.x's sheetCharge, links and a face's surface coverage come with their features.)
+function faceReadouts(model, ws, state, Vhat, phi, c, faces) {
+  const { spec, layout: L, VT } = model, { grid, species, regions } = spec, acc = new Float64Array(2);
+  const val = (key) => { const s = L.slotOf.get(key); return s === undefined ? NaN : state.u[s] + state.uLo[s]; };
+  const out = spec.faces.map((fc, f) => ({
+    face: f, name: fc.name, flux: {}, displacement: null, made: { left: {}, right: {} }, oneWay: {}, V: null, dipole: fc.structure !== 'conductor' && Number.isFinite(fc.dipole) ? fc.dipole : null, diffuse: {},
+    l: grid.regionEnd[f], r: grid.regionStart[f + 1], same: regions[f].material === regions[f + 1].material,
+  }));
+  // the ties: a flux or a pinned face's displacement, each a total through the face (the faces
+  // list's, as the multiplier holds it), here per area of the face
+  for (const e of faces) {
+    const A = grid.area[out[e.face].l];
+    if (e.kind === 'flux') out[e.face].flux[e.species] = e.value / A;
+    else if (e.kind === 'D') out[e.face].displacement = e.value / A;
+  }
+  for (const ch of L.channels) {
+    let m = /^link@(\d+):(\d+)$/.exec(ch.id);
+    if (m) {
+      // a link's rate (per area: its scale the face's cross-section), toward +x
+      const f = +m[1], i = +m[2], o = out[f], name = species[i].name;
+      o.flux[name] = (o.flux[name] ?? 0) + ws.rate[ch.index];
+      if (spec.faces[f].links[i]?.type === 'permeability' && ch.affinity) {
+        // its law is F·(−expm1(e)) with F, the one-way flux toward +x, not reading e = η_R − η_L (sg
+        // and sg-excess, gated or not: constitutive.js, statistics.js), so F is its rate as e → −∞,
+        // and the one-way flux toward −x, F·e^e, minus its rate as e → +∞
+        const x = ch.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), slope = new Float64Array(x.length), k = ch.affinity.input;
+        x[k] = -Infinity;
+        const right = ch.law.value(ch.params, x, slope);
+        x[k] = Infinity;
+        o.oneWay[name] = [right, -ch.law.value(ch.params, x, slope)];
+      }
+      continue;
+    }
+    m = /^faceC@(\d+)$/.exec(ch.id);
+    if (m) { out[+m[1]].displacement = FARADAY * ws.rate[ch.index]; continue; }
+    m = /^bv(\d+)@(\d+)$/.exec(ch.id);
+    if (m) {
+      // what it makes on each side: Σ ν·rate, each participant on the side its level's node is on
+      const o = out[+m[2]], rate = ws.rate[ch.index];
+      for (const e of ch.ends) {
+        // (a participant on neither edge node, a face's own surface species when they come (Stage 4's
+        // B5b), is on no side: its ledger is its coverage's, and a readout never fails a solution)
+        const p = levelAt(L, e.row), side = p && p.species < species.length ? (p.node === o.l ? 'left' : p.node === o.r ? 'right' : null) : null;
+        if (!side) continue;
+        const name = species[p.species].name;
+        o.made[side][name] = (o.made[side][name] ?? 0) + e.stoich * rate;
+      }
+    }
+  }
+  // each analytic diffuse layer: its drop, charge, excesses and plane concentrations (ideal ions: a
+  // layer under statistics is refused at compile)
+  for (const layer of model.layers ?? []) {
+    const o = out[layer.face], E = layer.edge, psi = val(layer.plane) * VT - phi[E];
+    const excess = {}, plane = {};
+    let charge = 0;
+    for (const st of L.stores) {
+      const q = /^diffuse@(\d+):(left|right):(\d+)$/.exec(st.id);
+      if (!q || +q[1] !== layer.face || q[2] !== layer.side) continue;
+      const sp = species[+q[3]], gamma = ws.amount[st.index] / st.measure;
+      excess[sp.name] = gamma;
+      charge += FARADAY * sp.z * gamma;
+      plane[sp.name] = c[sp.name][E] * Math.exp((-sp.z * psi) / VT);
+    }
+    o.diffuse[layer.side] = { psi, charge, excess, plane };
+  }
+  // the voltage across the face: between its outer planes, where it is a membrane's (gates, or one
+  // material on both sides)
+  for (const o of out) {
+    const fc = spec.faces[o.face];
+    if (fc.structure === 'conductor' || !(fc.gates?.length || o.same)) continue;
+    const outer = (side, E) => { const layer = (model.layers ?? []).find((y) => y.face === o.face && y.side === side); return layer ? val(layer.plane) * VT : phi[E]; };
+    o.V = outer('right', o.r) - outer('left', o.l);
+  }
+  return out.map(({ l, r, same, ...o }) => o);
+}
+
+// a row's level: { node, species } of a solved level's row or a held one's readback; null for another row
+function levelAt(L, row) {
+  if (row < L.n) return L.kind[row] === 'level' && L.species[row] >= 0 ? { node: L.node[row], species: L.species[row] } : null;
+  const rb = L.readbacks[row - L.n];
+  return rb.kind === 'supply' && rb.species >= 0 ? { node: rb.node, species: rb.species } : null;
+}
+
+// Each species' flux toward +x across each segment, between nodes g and g + 1 (1.x's sol.flux): a
+// total through the cross-section (mol/(m²·s), planar; mol/s through a geometry's), the sum of the
+// channels that carry it between the two nodes (Scharfetter–Gummel, a mixture's coupled group and its
+// advection, eddy mixing, a conductor's carrier, a host's hops), each its rate times its scale, so the
+// fluxes the balances add up. A face's segment, between its pair of nodes, carries the face's flux
+// (its ties' and links', per area, times the face's cross-section); what its reactions move across
+// it is its made. 0 where a species is absent or blocked.
+function fluxAlongX(model, ws, faceOut) {
+  const { spec, layout: L } = model, { grid, species } = spec, nSeg = grid.nNodes - 1;
+  const flux = Object.fromEntries(species.map((sp) => [sp.name, new Array(nSeg).fill(0)]));
+  const faceSeg = new Set(faceOut.map((o) => grid.regionEnd[o.face]));
+  for (const ch of L.channels) {
+    // (a segment's channel: its support the segment's two nodes, its ends one species' levels there.
+    // The segment from its support, not its ends' nodes: a shared tie at a face makes the right
+    // side's edge level the left's row, so the first segment past a face has an end at the face's
+    // left node, and read by its ends it was 2 nodes long and lost: 0 on it, test2/readouts-along.test.js's Fick test)
+    if (ch.carries !== 'species' || !ch.law || ch.ends.length !== 2 || ch.support.length !== 2 || ch.support[1][0] !== ch.support[0][0] + 1) continue;
+    const s = ch.support[0][0], a = levelAt(L, ch.ends[0].row), b = levelAt(L, ch.ends[1].row);
+    if (!a || !b || a.species !== b.species || a.species >= species.length || a.node === b.node || faceSeg.has(s)) continue;
+    // (toward +x: its rate times its stoichiometry at the right node's end)
+    flux[species[a.species].name][s] += ws.rate[ch.index] * ch.scale * ch.ends[a.node > b.node ? 0 : 1].stoich;
+  }
+  for (const o of faceOut) {
+    const s = grid.regionEnd[o.face];
+    for (const [name, v] of Object.entries(o.flux)) flux[name][s] = v * grid.area[s];
+  }
+  return flux;
 }
 
 // Each reaction's rate at the state, toward its products (as written), from the channels that

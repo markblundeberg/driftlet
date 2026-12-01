@@ -203,7 +203,7 @@ const SPELLINGS = [
   ['advance with no record: trace', (dev) => stepped(dev).trace],
   ['trace.current', (dev) => dev.advance({ from: dev.solve(), by: 1e-12, record: { every: 1e-12 } }).trace.current],
   ['trace.terminals.right.charge', (dev) => dev.advance({ from: dev.solve(), by: 1e-12, record: { every: 1e-12 } }).trace.terminals.right.charge],
-  ...['plates', 'steady', 'iterations', 'steps', 'history', 'T', 'conservation', 'flux', 'D', 'muStd'].map((k) => [`sol.${k}`, (dev) => dev.solve()[k]]),
+  ...['plates', 'steady', 'iterations', 'steps', 'history', 'T', 'conservation', 'D'].map((k) => [`sol.${k}`, (dev) => dev.solve()[k]]),
 ];
 
 test('docs/migration.md: each message it quotes is one 2.0 throws at a 1.x spelling, and each 1.x spelling here is quoted there', () => {
@@ -229,7 +229,7 @@ test('every field of a 1.x solution reads its 2.0 form or throws one: none reads
   }
   // (each name the page's readouts table gives as a dev.definition field is one)
   for (const k of ['T', 'species', 'regions']) assert.notEqual(dev.definition[k], undefined, k);
-  assert.ok(Object.keys(JSON.parse(JSON.stringify(r))).every((k) => !FIELDS.includes(k) || ['x', 'region', 'phi', 'c', 'mu', 'V', 'Vstd', 'time', 'terminals', 'interfaces', 'ports', 'bulkReactions', 'warnings'].includes(k)), 'a retired getter is enumerable');
+  assert.ok(Object.keys(JSON.parse(JSON.stringify(r))).every((k) => !FIELDS.includes(k) || ['x', 'region', 'phi', 'c', 'mu', 'muStd', 'V', 'Vstd', 'flux', 'time', 'terminals', 'interfaces', 'ports', 'bulkReactions', 'warnings'].includes(k)), 'a retired getter is enumerable');
 });
 
 // Rows for 1.x features 2.0 doesn't have yet: [the row's first cell on the page (a substring), its
