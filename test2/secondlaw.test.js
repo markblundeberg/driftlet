@@ -12,13 +12,12 @@
 // V·I is the electrical part of the input; terminals exchanging several species also trade chemical
 // free energy through their levels (a concentration cell at open circuit runs on that alone).
 //
-// 2.0 differs from 1.x in two devices of four, for one missing feature: a conductance link at a
-// contact or at a face that isn't capacitive is B4's (2.0 refuses it today: "only 'equilibrium' and
-// 'blocked' are in the 2.0 slice"). The silver cell's link is a capacitive membrane's here (between
-// two waters: a capacitive face of two materials needs an alignment 2.0 has no spelling for beside
-// capacitance), and the silver-nitrate cell's right contact is reversible; 1.x's two devices are the
-// todo tests at the end, to pass when B4 lands. On 1 Dec 2026 1.x gave the four devices below the
-// same terminal currents and voltages to 1e-14.
+// Two of the four devices take a capacitive membrane (the silver cell) and a reversible right contact
+// (the silver-nitrate cell) where 1.x's had a conductance at a plain face and at a contact; those
+// were B4's, and 1.x's own two devices are the last two tests. On 1 Dec 2026 1.x gave the four devices
+// below the same terminal currents and voltages to 1e-14, and its two to 4e-15 once B4 landed (the
+// silver cell 0.44891829475 A/m², the nitrate cell 2.4540790596 and 0.77937260385:
+// ~/.cache/driftlet-claude/2.0/stage4/b4b-bulk/x/ledger1x.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, FARADAY as F, GAS_CONSTANT, units } from '../src2/index.js';
@@ -211,13 +210,13 @@ test('second law: silver nitrate with a port behind a conductance', () => {
   assert.ok(Math.abs((b.portFlux.p * F) / r.terminals.p.current - 1) < 1e-9, `${b.portFlux.p * F} vs ${r.terminals.p.current} A/m²`);
 });
 
-// 1.x's two devices, waiting on B4 (conductance links at a contact and at a face with no capacitance).
-test('second law: silver electrodes and a bipolar plate, the gel joined by a conductance at a plain face (1.x\'s)', { todo: 'B4: a conductance link at a dipole face is refused today' }, () => {
+// 1.x's two devices: conductance links at a contact and at a face with no capacitance (B4's).
+test('second law: silver electrodes and a bipolar plate, the gel joined by a conductance at a plain face (1.x\'s)', () => {
   const { b } = check('silver cell, 1.x', compile(silver({ dipole: 0, species: { 'Ag+': { type: 'conductance', G: 20 } } }, 'gel')));
   assert.ok(b.terms.transport > 0 && b.terms.conduction > 0 && b.terms.interface > 0);
 });
 
-test('second law: silver nitrate with a port behind a conductance and a contact through one (1.x\'s)', { todo: 'B4: a conductance link at a contact is refused today' }, () => {
+test('second law: silver nitrate with a port behind a conductance and a contact through one (1.x\'s)', () => {
   const { b } = check('port and contact links, 1.x', compile(nitrate({ species: { 'Ag+': { type: 'conductance', G: 50 }, 'NO3-': 'blocked' } })));
   assert.ok(b.terms.links > 0.01 * b.input, 'the links take a real share');
 });

@@ -123,6 +123,23 @@ function junction({ ND1, ND2, fd = true, grid = { hmin: 1e-10, hmax: 2e-9 }, rev
   };
 }
 
+// The lattice's capacitance K_aa = c_a·(1 − θ_a) at saturation: 1 − θ_a summed from the bare sites and the
+// others (c_a·(s − w_a)/s cancelled to 0 past a bare fraction of 1e-16, 1e-3 off at 1e-13: a full
+// surface's capacitance 0, which the probe's convexity check refused on a face's H(ads) at μ° −91 RT).
+// Langmuir with one species, K = c_max·e^ζ/(1 + e^ζ)² = c_max·θ·θ₀; with two, K_11 = c_max·θ₁(θ₀ + θ₂).
+test('the lattice\'s capacitance keeps its digits at saturation: one species to ζ = 200, two with the second nearly full', () => {
+  const c = new Float64Array(2), K = new Float64Array(4);
+  for (const z of [5, 30, 37, 91, 200]) {
+    evaluate(Float64Array.from([KIND.lattice, 1, 1e-5, 1e-5]), [z], c, K);
+    const want = (1e-5 * Math.exp(-z)) / ((1 + Math.exp(-z)) * (1 + Math.exp(-z)));
+    assert.ok(Math.abs(K[0] / want - 1) < 1e-14, `ζ ${z}: K ${K[0]} vs ${want}`);
+  }
+  // (θ₂ ≈ 1 − e^{−60}, θ₁ = e^{−40}·θ₂: K_11 = c_max·θ₁·(1 − θ₁) ≈ c_max·θ₁, the bare sites' share 1e-26 of it)
+  evaluate(Float64Array.from([KIND.lattice, 2, 1, 1, 1]), [20, 60], c, K);
+  const w1 = Math.exp(20), w2 = Math.exp(60), s = 1 + w1 + w2, th1 = w1 / s, th0 = 1 / s, th2 = w2 / s;
+  assert.ok(Math.abs(K[0] / (th1 * (th0 + th2)) - 1) < 1e-14 && Math.abs(K[3] / (th2 * (th0 + th1)) - 1) < 1e-14, `K ${K[0]} ${K[3]}`);
+});
+
 test('a degenerate n⁺/n junction at equilibrium: μ̄ flat, V_bi from 𝓕_{1/2}⁻¹, on any grid (the mesh instrument: hmin × 10 and ÷ 10)', () => {
   const VT300 = (GAS_CONSTANT * 300) / F;
   for (const [ND1, ND2] of [[5, 0.01], [20, 0.5], [0.1, 0.001]]) {
