@@ -65,9 +65,10 @@ test('a held current\'s V error carried in over 3× its scale is refused by name
 // holding 1 A/m²: three terminals on a conductor, the step's matrix at h = 0 singular). Its V's carried
 // error needs no reading of the current; it came back with no voltageError where the current was unread.
 // The current is now read too (its terminals store nothing: their weights are zero, 2.0/conductor-
-// reading), and the V's promise is as it was. V at 2000 s: −2.60290378e-3 V (rtol 1e-6 and 1e-7
-// extrapolated as rtol; 1e-5 and 1e-6 give −2.60290368e-3).
-const HOST_V = -0.0026029037799;
+// reading), and the V's promise is as it was. V at 2000 s: −2.57756070e-3 V (rtol 1e-6 and 1e-7
+// extrapolated as rtol; 1e-5 and 1e-6 give −2.57756059e-3), with the insertion's transition state
+// taking a site (host.js vacant); the activity's kinetics alone read −2.60290378e-3 by the same route.
+const HOST_V = -0.0025775607011;
 test('a held current\'s V on a conductor with three terminals: its current read, voltageError returned, its V\'s error, and its promise kept', async () => {
   const { slab } = await import('./host-fixtures.js');
   const m = compile(slab({ theta: 0.3, I: 0, grid: { hmin: 2e-9, hmax: 4e-7, ratio: 1.1 } })), s0 = { ...ran(solve(m, null), 'rest').state, time: 0 };

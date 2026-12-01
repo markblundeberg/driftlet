@@ -1128,7 +1128,7 @@ function port(spec, k) {
       if (lattice.length) {
         law = vacant(law, inputs.length, lattice.length, params.length);
         params = [...params, ...lattice.flatMap((t) => [host.inserted.get(t.i).g, Math.abs(t.nu)])];
-        inputs.push(...lattice.map((t) => activity(key.amount(g, t.i))));
+        for (const t of lattice) inputs.push(activity(key.amount(g, t.i)));
       }
       const R = rx.nu.reduce((t, x) => t + (x.at === 'surface' && x.nu < 0 ? -x.nu : 0), 0), K = rx.mhc ? rx.bare + R : rx.bare - rx.alpha * rx.delta;
       if (m && (rx.mhc ? K !== 0 : rx.bare !== 0 || rx.delta !== 0 || free.some((t) => t.at === 'surface'))) {
