@@ -96,14 +96,15 @@
 //   within it (measured sd 0.5–1.0 of its root-sum-square, every range 2.5–5× inside it).
 // - the rerun: above twice the scale (a margin for the estimate's own error), the call again from its
 //   start with the cap z ≤ f·√(72·rtol)/(E + 8), z = h over the e-fold time of the current's scale,
-//   |I| + σ with σ = currentAtol/rtol, and E the net e-folds that scale has moved since the last jump
-//   (the sum of z²/(3·rtol) of the scale over a decay's e-folds stays under 3·f²; the scale's own
-//   e-folds are the current's while |I| ≫ σ, none below its floor, and a sign change passes through
-//   |I| + σ > 0, where the current's own are infinite on the way to a zero), f² = (3 − the estimate
+//   |I| + σ with σ = currentAtol/rtol, and E the e-folds that scale has travelled since the last jump,
+//   summed, up or down (the sum of z²/(3·rtol) of the scale over them stays under 3·f²; the scale's
+//   own e-folds are the current's while |I| ≫ σ, none below its floor, and a sign change passes
+//   through |I| + σ > 0, adding ~2·ln(|I|/σ), where the current's own are infinite on the way to a
+//   zero), f² = (3 − the estimate
 //   carried in, in the scale's units)·(E₀ + 8)/24 at most 1; each reading it counts from has the
 //   drive's rate in it, a landing's and a jump's re-read too. An estimate carried in over 3× refuses
 //   at once: no rerun of this call removes it.
-//   Where that leaves it over 3×, a second rerun caps every step too, at 0.9·√(2/ratio) of the capped
+//   Where that leaves it over 3×, a second rerun caps every step too, at 0.9·√(1/ratio) of the capped
 //   run's largest (the end error going as h²): an error the norm can't see that isn't one decaying
 //   mode's (the resolved axon's 1 µV clamp step ran 35 steps at every rtol from 1e-3 to 1e-6, 1.6%
 //   off each time; 19.7×, capped 4.8×, then 2.1×). Then the refusal: diagnostics.rerun says what
@@ -948,13 +949,13 @@ function attemptRun(model, state, drive, options, control, leases) {
   // a jump at t0 too: a switch named at the call, R on a held V, starts with one, and its refusal said
   // nothing of the 82× carried in.)
   let carriedIn = 0;
-  // (the cap's E: the net e-folds each current's scale, |I| + σ, has moved from its value here (or after
-  // a jump), on top of what the state carried in: a decay's sum, and bounded for a current that swings.
-  // Summed step by step, a sine's oscillation piled up some 50 a zero crossing until z* was below the
-  // clock's resolution, and the axon clamp's slow wiggles counted 13 where the current moved by 1.8×)
-  const sigmaOf = (t) => currentAtol[t] / opts.rtol, base = new Float64Array(nT);
-  let efoldsBase = efolds;
-  const rebase = () => { for (let t = 0; t < nT; t++) base[t] = Math.abs(readLast[t]) + sigmaOf(t); deltaValid = false; };
+  // (the cap's E: the e-folds each current's scale, |I| + σ, has travelled since the jump, summed step by
+  // step: BDF2's error accumulates with every e-fold travelled, up or down. The net count instead let a
+  // current that swings out and back (a c0 profile's cell from rest at a held I = 0, ε 78) be capped as
+  // if it had barely moved, and its rerun came back 738× its scale. The floor σ bounds what a zero
+  // crossing adds, ~2·ln(|I|/σ).)
+  const sigmaOf = (t) => currentAtol[t] / opts.rtol;
+  const rebase = () => { deltaValid = false; };
   // (the drive's rate just after a time, by a forward difference over 1e-6 of the span, for the reading
   // the first step's e-folds are counted from: F3, as at a landing)
   const rateAfter = (t) => {
@@ -987,7 +988,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : JUMP_HINT}`);
         // (the carried error through it, and the reading after it; the cap counts e-folds from here)
         carryJump(candidate, old);
-        efolds = 0; efoldsBase = 0;
+        efolds = 0;
         if (refreshReading(old)) { sc.read(old, readLast, rateAfter(time)); rebase(); }
         if (!fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, limit - tau, noScale)));
       } catch (error) {
@@ -1064,17 +1065,15 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (!fixed) sc.read(fine, readFine, rate);
       // (the current with the drive's rate, for its change over the step, ΔI)
       sc.read(candidate, readFull, rate);
-      let net = 0;
       for (let t = 0; t < nT; t++) {
         const sigma = sigmaOf(t), size = Math.abs(readNow[t]) + sigma, z = Math.abs(Math.log(size / (Math.abs(readLast[t]) + sigma)));
         deltaI[t] = deltaValid ? Math.abs(readFull[t] - fullLast[t]) : 0;
         if (!Number.isFinite(z)) continue;
         if (fixed || Math.abs(readNow[t] - readFine[t]) < 0.1 * z * size) { zetaOf[t] = z; zeta = Math.max(zeta, z); }
-        if (base[t] > 0) net = Math.max(net, Math.abs(Math.log(size / base[t])));
       }
       deltaValid = true;
       fullLast.set(readFull);
-      efolds = efoldsBase + net;
+      efolds += zeta;
       readLast.set(readNow);
     }
     if (floorLimited && !fixed) diagnostics.changeFloor = (diagnostics.changeFloor ?? 0) + 1;
@@ -1311,14 +1310,16 @@ function advanceRun(model, state, drive = {}, options = {}) {
   const tighten = capped ? 0.9 * Math.sqrt(2 / promise.ratio) : 1;
   let second = attempt(model, state, drive, options, { cap: true, tighten }), runs = [first];
   // (where the cap didn't bring it in, the error isn't one decaying mode's: a second rerun caps every
-  // step too, at √(2/ratio) of the capped run's largest, BDF2's end error going as h². The resolved
+  // step too, at √(1/ratio) of the capped run's largest, BDF2's end error going as h². The resolved
   // axon's 1 µV clamp step ran 35 steps at every rtol from 1e-3 to 1e-6, 1.6% off each time, the
   // step's norm blind to the mode its current follows; 19.7×, the capped rerun 4.8×, maxStep 1e-6
   // 4e-7 off)
   const again = second.ok && second.diagnostics.currentPromise;
   if (again && again.ratio > 3 && second.diagnostics.largestStep > 0) {
     runs.push(second);
-    const maxStep = Math.min(options.maxStep ?? Infinity, 0.9 * Math.sqrt(2 / again.ratio) * second.diagnostics.largestStep);
+    // (aimed at 1× its scale, not 2×: the h² law is rough there, and a c0 profile's cell from rest landed at
+    // 2.85× and 3.06× of a promised 3 aimed at 2)
+    const maxStep = Math.min(options.maxStep ?? Infinity, 0.9 * Math.sqrt(1 / again.ratio) * second.diagnostics.largestStep);
     second = attempt(model, state, drive, { ...options, maxStep, minStep: Math.min(options.minStep ?? 0, maxStep) }, { cap: true, tighten });
   }
   const d = second.diagnostics;
@@ -1334,7 +1335,7 @@ function advanceRun(model, state, drive = {}, options = {}) {
   const carried = p.carriedIn > 0.3 ? `; ${p.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes: run from the jump in one call, or the earlier calls with a maxStep that resolves the decay` : '';
   return {
     ok: false, diagnostics: d,
-    reason: `${p.terminal}'s current: its estimated error ${p.error.toPrecision(3)} A/m² at t=${p.time} is ${p.ratio.toPrecision(3)}× its scale (rtol·|I| + currentAtol + its resolution, ${p.scale.toPrecision(3)} A/m²), over the promised 3×, after ${runs.length > 1 ? 'two reruns, its steps capped to its e-fold time and then every step to √(2/ratio) of the largest' : 'a rerun with steps capped to its e-fold time'} (${promise.ratio.toPrecision(3)}× before${runs.length > 1 ? `, ${runs[1].diagnostics.currentPromise.ratio.toPrecision(3)}× capped` : ''})${carried}`,
+    reason: `${p.terminal}'s current: its estimated error ${p.error.toPrecision(3)} A/m² at t=${p.time} is ${p.ratio.toPrecision(3)}× its scale (rtol·|I| + currentAtol + its resolution, ${p.scale.toPrecision(3)} A/m²), over the promised 3×, after ${runs.length > 1 ? 'two reruns, its steps capped to its e-fold time and then every step to √(1/ratio) of the largest' : 'a rerun with steps capped to its e-fold time'} (${promise.ratio.toPrecision(3)}× before${runs.length > 1 ? `, ${runs[1].diagnostics.currentPromise.ratio.toPrecision(3)}× capped` : ''})${carried}`,
   };
 }
 
