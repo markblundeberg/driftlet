@@ -29,9 +29,10 @@
 // refresh binds and factors K at x (eqn.useReading(x): it leaves eqn there), with the probe, which
 // refuses a singular one, and solves for λ: one factorization, none where no held terminal stores
 // anything (factored false); usable where λ was found, or where Kirchhoff gives the current (below).
-// The factor stays live as state.op until the plan is bound again. Every vector is taken from the
-// layout's stencils (J, Jr, Mr, Mq and the drive families, assemble.js), never by differences over
-// the state.
+// Its plan is the reading form's own, never a step's, so the step Newton's last factor stays live (for
+// a landing's resolution, advance.js); its factor stays live as state.op until that plan is bound
+// again. Every vector is taken from the layout's stencils (J, Jr, Mr, Mq and the drive families,
+// assemble.js), never by differences over the state.
 import { driveDerivative } from './assemble.js';
 import { FARADAY } from './constants.js';
 
@@ -101,6 +102,7 @@ export function stateCurrent(model, eqn) {
       const part = eqn.useReading(x);
       rateNow = rate.map((v, r) => (part.asRate[r] ? 0 : v)); rateRows = part.rows;
       if (part.singular.length) { const g = part.singular[0]; state.why = `the step's matrix at h = 0 (for the Ramo weight) is singular: the closed charge cluster from ${L.keys[g[0]]} to ${L.keys[g[g.length - 1]]} (a field between conductors' faces) floats, its continuity coupling the device's two ends`; state.usable = mirror !== null; return state; }
+      // (the reading form's own plan: the step Newton's last factor stays live)
       const op = eqn.bind(x);
       // (with the probe, which refuses a singular operator: the Fe cell's h = 0 matrix at a held
       // voltage, its electrolyte floating between its metals, had factored on a pivot at rounding)

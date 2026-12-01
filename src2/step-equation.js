@@ -120,6 +120,9 @@ function symbolicPart(model) {
       srcIndex: Int32Array.from(list, (_, j) => (source ? source[j] : j)),
       plan: compileOperator({ sizes: L.sizes, border: L.border, J: list, M: S.M }), bounds: { J: new Float64Array(list.length), M: null, b: 1 },
       maskM, coefM: maskM && new Float64Array(S.M.length),
+      // (a second plan of the same form, made on first use: bindApart's, so that a factor bound there
+      // and the step Newton's last factor are live together)
+      apart: null, compile: () => compileOperator({ sizes: L.sizes, border: L.border, J: list, M: S.M }),
     };
   }
   const gaussForm = stencilForm(S.J, null, null);
@@ -810,9 +813,13 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       }) ? continuityForm : gaussForm;
     },
     bind: x => active.plan.bind(coefficients(x.ws)),
+    // the same operator on the form's second plan: it leaves the step Newton's factor live (the current's
+    // λ at a landing, state-current.js, while the landing's resolution reads the step's own factor)
+    bindApart: x => (active.apart ??= active.compile()).bind(coefficients(x.ws)),
     // The reading's equation at x (state-current.js): the step's matrix at h = 0 with every row the
     // trajectory solves as a rate read as one (the symbolic part's reading(), above). bind(x) then binds
-    // it, until the next use. Returns { rows: [{ row, sources: [[r, w]] }], each such row and the rows
+    // it, until the next use: a plan of its own, never a step's, so the step Newton's last factor stays
+    // live. Returns { rows: [{ row, sources: [[r, w]] }], each such row and the rows
     // whose rates H sums (its drive part is Σ w·∂F_r/∂V̂), asRate: the rate rows read as rates,
     // singular: each closed cluster left out, its Gauss rows (its continuity beyond the frame) }.
     useReading(x) {
