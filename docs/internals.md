@@ -712,7 +712,10 @@ The step equation uses a stable finite change of each store from `storage.js`. F
 species the change is the old amount times `expm1` of the change in its reduced activity.
 Only the Jacobian uses the storage derivative. `step-equation.js` applies the time formula to
 continuity rows and retains the algebraic equations in their own units. It checks conservation,
-Kirchhoff, stretch and process budgets, and flux cuts before accepting a step.
+Kirchhoff, stretch and process budgets, and flux cuts before accepting a step. A stretch's or
+process's budget allows each of its reactions what a level change of `levelTol` across it moves its
+rate (the unit Newton's row test admits, the steady audit's `levelReach`): a trap's capture, its
+one-way rates ~3e16 times its net in a neutral region, was otherwise refused at every step.
 
 A cold call solves Gauss, ties, and independent initial storage together in `step-start.js`.
 An ideal species link preserves the combined initial amount at its endpoints during this

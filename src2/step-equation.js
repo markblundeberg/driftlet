@@ -237,10 +237,14 @@ function symbolicPart(model) {
   const byIndex = [...L.channels].sort((x, y) => x.index - y.index);
   if (!byIndex.every((c, k) => c.index === k)) throw new RangeError('advance: channel indices are not 0 … n−1');
   byIndex.forEach((c, k) => {
-    if (c.slot < 0) c.inputs.forEach((x, i) => x.form.slots.forEach((q, j) => terms.push([c.offset + i, q, x.form.weights[j]])));
+    if (c.slot < 0) c.inputs.forEach((x, i) => x.form.slots.forEach((q, j) => terms.push([c.offset + i, q, x.form.weights[j], c.law ? 1 : 0])));
     start[k + 1] = terms.length;
   });
-  const motionTerms = { start, slope: Int32Array.from(terms, (t) => t[0]), slot: Int32Array.from(terms, (t) => t[1]), weight: Float64Array.from(terms, (t) => t[2]) };
+  // (reaches: a motion term that reads a level or φ̂ (what Newton's levelTol is in) through a law,
+  // the terms a channel's level reach sums: steady.js's levelReach)
+  const potential = Uint8Array.from(L.kind, (k) => Number(k === 'level' || k === 'phi'));
+  const motionTerms = { start, slope: Int32Array.from(terms, (t) => t[0]), slot: Int32Array.from(terms, (t) => t[1]), weight: Float64Array.from(terms, (t) => t[2]),
+    reaches: Uint8Array.from(terms, (t) => t[3] && potential[t[1]]) };
   // each Gauss row's contributions, for its increment beside a conductor (null: read absolute)
   const gaussIncrement = gaussIncrements(L, new Set(clusters.flatMap((c) => c.gauss)));
   return { balance, terminalRows, clusters, gaussForm, continuityForm, reading, cutTerminals: terminalCuts(model), rowShapes: new Map(), motionTerms,
@@ -277,7 +281,8 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const stretchHi = new Float64Array(D.ns), stretchLo = new Float64Array(D.ns);
   const stretchDrift = new Float64Array(D.ns), stretchGross = new Float64Array(D.ns);
   const stretchAmount = new Float64Array(D.ns);
-  const channelDrift = new Float64Array(L.channels.length);
+  const channelDrift = new Float64Array(L.channels.length), channelReach = new Float64Array(L.channels.length);
+  const rowReach = new Float64Array(n);
   const current = new Float64Array(D.nt), supply = new Float64Array(D.nt), displacement = new Float64Array(D.nt);
   // Terminal-current round-off from the Gauss ledger, in A/m²; and a terminal's own charge over the step,
   // what it is known to (chargeNoise, below), with each terminal's supplies' gross
@@ -571,7 +576,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   function check(x, correction) {
     const { ws } = x;
     stretchHi.fill(0); stretchLo.fill(0); stretchDrift.fill(0); stretchGross.fill(0); stretchAmount.fill(0);
-    rowStorageDrift.fill(0); source.fill(0); sourceGross.fill(0); sourceDrift.fill(0);
+    rowStorageDrift.fill(0); source.fill(0); sourceGross.fill(0); sourceDrift.fill(0); rowReach.fill(0);
     let mobile = 0, bulkCharge = 0, chargeGross = 0, mobileGross = 0, mobileDrift = 0;
     for (const st of L.stores) {
       if (st.row < 0) continue;
@@ -625,7 +630,12 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       if (!(gap <= 128 * EPS * size + floor + Number.MIN_VALUE)) return 'a conserved combination moved beyond round-off';
       diagnostics.conservationError = Math.max(diagnostics.conservationError, size ? gap / size : 0);
     }
-    for (const c of L.channels) channelDrift[c.index] = c.carries === 'species' ? h * motion(c, ws, correction) : 0;
+    for (const c of L.channels) {
+      channelDrift[c.index] = c.carries === 'species' ? h * motion(c, ws, correction) : 0;
+      let g = 0;
+      for (let q = motionTerms.start[c.index]; q < motionTerms.start[c.index + 1]; q++) if (motionTerms.reaches[q]) g += Math.abs(ws.slopes[motionTerms.slope[q]] * motionTerms.weight[q]);
+      channelReach[c.index] = h * levelFloor(g, opts.levelTol);
+    }
     for (const { channel: c } of D.columns) {
       const transfer = h * rateAt(x, c);
       for (let j = 0; j < c.rows.length; j++) {
@@ -633,6 +643,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
         source[r] += weight * transfer;
         sourceGross[r] += Math.abs(weight * transfer);
         sourceDrift[r] += Math.abs(weight) * channelDrift[c.index];
+        rowReach[r] += Math.abs(weight) * channelReach[c.index];
       }
     }
     for (let r = 0; r < n; r++) {
@@ -672,12 +683,21 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
         }
       }
     }
+    // A stretch's and a process's budget each allow their reactions' level reach (channelReach,
+    // summed by row in rowReach): what a level change of levelTol across a reaction moves its rate,
+    // h times its conductance to the levels and φ̂ it reads, the unit Newton's row test admits
+    // (steady.js's levelReach, the steady audit's). Without it a trap's X⁻ in a neutral region, a
+    // one-row stretch whose capture runs ~3e16 times its net each way, was refused at every h: 4.1e-38
+    // of 2.6e-37 mol/m² against an allowance of 1.7e-38, its row's own floor 6.6e-24; its capture's
+    // reach is 3.5e-34. (Its storage's reach, the rest of that floor, isn't added: the reactions'
+    // covers the trap's every audit 45 times over, and a mobile stretch's storage reach would be
+    // 2e-14 of its whole stock; test2/trap.test.js.)
     for (const rows of D.stretches.lists) {
       acc.fill(0);
       let gross = 0, drift = 0;
       for (const r of rows) {
         addTerm(acc, 1, source[r], 0);
-        gross += sourceGross[r]; drift += sourceDrift[r];
+        gross += sourceGross[r]; drift += sourceDrift[r] + rowReach[r];
       }
       if (!(Math.abs(acc[0] + acc[1]) <= opts.balanceTol * gross + 10 * drift + Number.MIN_VALUE)) {
         return `the storage and sources in the stretch of ${L.keys[rows[0]]} do not balance`;
@@ -694,7 +714,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       for (const pair of g.channels) { const c = pair[0], w = pair[1];
         const v = h * rateAt(x, c);
         addTerm(acc, -w, v, 0);
-        gross += Math.abs(w * v); drift += Math.abs(w) * channelDrift[c.index];
+        gross += Math.abs(w * v); drift += Math.abs(w) * (channelDrift[c.index] + channelReach[c.index]);
       }
       if (!(Math.abs(acc[0] + acc[1]) <= opts.balanceTol * gross + 10 * drift + Number.MIN_VALUE)) {
         return `the storage and sources of ${g.name} do not balance`;
