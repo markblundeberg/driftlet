@@ -183,8 +183,10 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const stretchAmount = new Float64Array(D.ns);
   const channelDrift = new Float64Array(L.channels.length);
   const current = new Float64Array(D.nt), supply = new Float64Array(D.nt), displacement = new Float64Array(D.nt);
-  // Terminal-current round-off from the Gauss ledger, in A/m².
-  let currentFloor = 0, currentResolution = 0;
+  // Terminal-current round-off from the Gauss ledger, in A/m²; and a terminal's own charge over the step,
+  // what it is known to (chargeNoise, below), with each terminal's supplies' gross
+  let currentFloor = 0, currentResolution = 0, chargeNoise = 0;
+  const supplyGross = new Float64Array(D.nt);
   const conserved = drive.conserved.map(sparse), kinds = drive.terminalKinds ?? drive.kinds;
   const processes = [];
   for (const g of drive.groups) {
@@ -608,12 +610,13 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     // Charge continuity for the free device, and the difference of its two Gauss ledgers.
     // Held boxes' mobile storage is part of their terminal supply, including in a contact
     // with a capacitor; it must cancel the held charge in the second identity.
-    supply.fill(0);
+    supply.fill(0); supplyGross.fill(0);
     let supplied = 0, exchangeGross = 0, supplyDrift = 0, sumPlate = 0, net = 0, netGross = 0;
     for (const rb of L.readbacks) {
       if (rb.kind !== 'supply' || !rb.gauge) continue;
       const r = rb.index, f = h * ws.R[r - n], d = rowStorage[r];
       supply[rb.terminal] += rb.gauge * (f + d);
+      supplyGross[rb.terminal] += Math.abs(rb.gauge) * (Math.abs(f) + Math.abs(d));
       supplied += rb.gauge * f;
       exchangeGross += Math.abs(rb.gauge * f);
     }
@@ -648,6 +651,15 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       }
     }
     const chargeFloor = 16 * gaussRoundoff + 2 * (a + b) * gaussDrift + Number.MIN_VALUE;
+    // A terminal's own charge over the step, its supplies and its plate's a·Q − b·Q₋₁, is no better known
+    // than the rounding of those terms, the Gauss rows' Newton residuals and its supplies' drift under the
+    // last correction: the largest over the terminals, in the ledger's units (advance's charge check, Milne's,
+    // floors at it). Not the ledger's floor, which rounds every Gauss row's gross: on the Fe CV's 176
+    // Gauss and neutrality rows 7e-15 against residuals of 1.5e-16 and the terminal's own terms' 1e-23, so
+    // at rtol 1e-5 it set every step and the error stopped falling with rtol (2.0/milne-cv5)
+    let own = 0;
+    for (let t = 0; t < D.nt; t++) own = Math.max(own, 16 * EPS * (Math.abs(a * plate[t]) + Math.abs(b * previousPlate[t]) + supplyGross[t]));
+    chargeNoise = own + 2 * (a + b) * gaussDrift + 10 * supplyDrift + Number.MIN_VALUE;
     currentFloor = FARADAY * chargeFloor / h;
     currentResolution = currentFloor + FARADAY * (mobileDrift + supplyDrift) / h;
     if (!Number.isFinite(currentResolution)) return 'the terminal-current resolution overflows';
@@ -697,6 +709,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   return {
     F, scale, sensitivity, current, displacement, supply, ties: ties.value, size: n,
     get currentFloor() { return currentFloor; },
+    get chargeNoise() { return chargeNoise; },
     get currentResolution() { return currentResolution; },
     residual, check, islandEquation, cutEquation, rates, storageRows,
     // (its lease on the model's symbolic part, symbolicLease: once the caller is done with it)

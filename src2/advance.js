@@ -493,7 +493,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const project = stepNewton(model, opts, diagnostics);
   let cutNewton;
   let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false;
-  let coarseFloor = 0, currentResolution = 0;
+  let coarseFloor = 0, coarseNoise = 0, currentResolution = 0;
   function qualify(point) {
     evaluate(model, point.u, point.uLo, point.V, point.ws);
     const { ws } = point;
@@ -915,8 +915,10 @@ function attemptRun(model, state, drive, options, control, leases) {
   // A terminal's current is checked on the charge it passed, P: over a step ΔP = (h·I + b·ΔP₋₁)/a (record's
   // charge, BE's h·I), so a·ΔP − b·ΔP₋₁ = h·I, BDF2's own integral of the current, which errs as a state
   // does at any step ratio. The gap is ΔP against its predictor through the last three P's, judged against
-  // h·(currentAtol + κ·rtol·|I|) plus the charges' round-off, each step's F·chargeFloor (step-equation.js:
-  // the Gauss rows' rounding, in charge units, no 1/h). (Not the currents themselves, the speed study's
+  // h·(currentAtol + κ·rtol·|I|) plus the charges' round-off, each step's F·chargeNoise (step-equation.js:
+  // a terminal's own terms' rounding and the Gauss rows' Newton residuals, in charge units, no 1/h; the
+  // ledger's floor, every Gauss row's rounding, overstated it 50× on the Fe CV and stalled its accuracy
+  // below rtol 1e-4, below). (Not the currents themselves, the speed study's
   // form: each is F·ΔQ/h through BDF2's formula, whose bias −c(q)·h²·Q‴ depends on the step ratio, so
   // after a change of ratio, at each landing of a record, the gap was the biases' difference, which a
   // shorter step doesn't shrink: on the Fe CV recorded every mV at rtol 1e-4, 153 rejections, mostly in
@@ -1041,7 +1043,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     // for 5,862, 0.0006×; but the Fe CV's current at its zero crossing came back 5.8× its scale, its own
     // estimate 2.8×, where the charge's check gives 1.1×, and the call reran, +47%: the review's M4)
     // (P_c − P_p = ΔP + l₁·ΔP₁ + l₀·(ΔP₁ + ΔP₂), the weights summing to 1)
-    const floor = (coarseFloor * h) / a + (Math.abs(l1) + Math.abs(l0)) * passedFloor[0] + Math.abs(l0) * passedFloor[1];
+    // (the floor: each step's charge known to F·chargeNoise, step-equation.js: a terminal's own terms and the
+    // Gauss rows' residuals. The ledger's floor, every Gauss row's rounding, was 50× the residuals on the Fe CV
+    // and above the check's tolerance on every step at rtol 1e-5: the steps stopped shrinking with rtol and
+    // its current at the zero crossing came back 8.8× its scale, its first run at 1e-3, 1e-4 and 1e-5 all
+    // 1.5–1.8e-6 A/m² off there, the promise refused after three reruns: 2.0/milne-cv5)
+    const floor = (FARADAY * coarseNoise) / a + (Math.abs(l1) + Math.abs(l0)) * passedFloor[0] + Math.abs(l0) * passedFloor[1];
     for (let k = 0; k < coarseI.length; k++) {
       const dP = (h * coarseI[k] + b * passed[0][k]) / a, gap = Math.abs(dP + l1 * passed[0][k] + l0 * (passed[0][k] + passed[1][k]));
       const ratio = gap / (h * (currentAtol[k] + rtolL * Math.abs(coarseI[k])) + floor || Number.MIN_VALUE);
@@ -1403,7 +1410,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       coarseFactor = why ? null : { op: lastRun.op, eq: lastEq };
       if (!why) {
         coarseI.set(eqn.current); coarseD.set(eqn.displacement); coarseSupply.set(eqn.supply); coarseTies.set(eqn.ties);
-        coarseFloor = eqn.currentFloor;
+        coarseFloor = eqn.currentFloor; coarseNoise = eqn.chargeNoise;
         currentResolution = eqn.currentResolution;
         coarseCut = lastEq !== eqn;
         if (promised) carry(useOlder, h);
@@ -1521,7 +1528,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       const q = useOlder ? h / dtLast : 0, a = (1 + 2 * q) / (1 + q), b = (q * q) / (1 + q), last = passed[1];
       passed[1] = passed[0]; passed[0] = last;
       for (let k = 0; k < nextV.length; k++) last[k] = (h * coarseI[k] + b * passed[1][k]) / a;
-      passedFloor[1] = passedFloor[0]; passedFloor[0] = (coarseFloor * h) / a;
+      passedFloor[1] = passedFloor[0]; passedFloor[0] = (FARADAY * coarseNoise) / a;
       // (and its stores' and charges' changes, and what it committed: BDF2's, or none modelled for BE)
       if (!stepTaken) changes(old, candidate, stepS, stepQ);
       const s1 = stored[1], q1 = plated[1];
