@@ -249,6 +249,14 @@ const faceName = (sp, f) => sp.faces[f]?.name ?? `face ${f}`;
 // a key's meaning: { name, region, w } for a node's (w its fraction along the region), { name } else
 function meaningOf(model, key) {
   const sp = model.spec, { grid } = sp;
+  // (a Maxwell–Stefan region's volume-averaged velocity on segment s, at the segment's midpoint; its
+  // compression, the region's own: features.js mixturePlan)
+  let v = /^vel@(\d+)$/.exec(key);
+  if (v) {
+    const g = +v[1], r = grid.nodeRegion[g], x0 = grid.x[grid.regionStart[r]], len = grid.x[grid.regionEnd[r]] - x0;
+    return { name: 'vel', region: sp.regions[r].name, w: (0.5 * (grid.x[g] + grid.x[g + 1]) - x0) / len };
+  }
+  if ((v = /^compress@(\d+)$/.exec(key))) return { name: `compress:${sp.regions[+v[1]].name}` };
   for (const [re, read] of NODE_KEYS) {
     const m = re.exec(key);
     if (!m) continue;
