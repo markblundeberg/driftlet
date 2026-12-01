@@ -326,7 +326,8 @@ function readoutsOf(s) {
     else if (f.kind === 'plane') g.planes[f.plane] = f.value;
     else if (f.kind === 'adsorbate') (g.adsorbates[f.plane] ??= {})[f.species] = { theta: f.theta, mu: f.mu };
   }
-  for (const fr of s.faceReactions ?? []) face(fr.face ?? fr.name).rates.push(fr);
+  // (by the face's name: its index, fr.face, keyed every face's rates as '0', '1', … beside its 'A|B')
+  for (const fr of s.faceReactions ?? []) face(fr.name).rates.push(fr);
   const ports = Object.fromEntries((s.ports ?? []).map((p) => [p.name, p]));
   return {
     x: s.x, phi: s.phi, mu: s.mu, c: s.c, V: s.V, Vstd: s.Vstd, region: s.region, terminals: s.terminals, interfaces, ports,
