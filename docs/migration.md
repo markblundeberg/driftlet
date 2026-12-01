@@ -293,7 +293,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `dev.stability(opts)` after a solve | `dev.stability({ from })` | verdicts: change 5 |
 | `dev.branch({ terminal, to })` after a solve | `dev.branch({ from, terminal, to })` | `CallError: branch: from a steady state: from: dev.solve(…)` |
 | `dev.solution()` | the result is the solution | change 2 |
-| `dev.solution()` before any solve (the cold start's layout) | none: solve cold | not in 2.0 (no plan) |
+| `dev.solution()` before any solve (the cold start's layout) | none: solve cold | dropped (2.0 has no unsolved state) |
 | `dev.solver.time` | `r.time`, a result's clock | `CallError: the device holds no time in 2.0: r.time, a result's clock (a state is a value each call returns; dev.solver is gone)` |
 | `dev.grid` | `dev.x`, node positions (m) | `CallError: dev.grid became dev.x (node positions, m) in 2.0; a new grid is dev.regrid(grid)` |
 | `DeviceError` | `DefinitionError` (compile), `CallError` (a wrong call), `ResultError` (reading what a failed result lacks), `KitError` | `CallError: DeviceError became DefinitionError in 2.0 (compile's refusal of a definition); a wrong call throws a CallError, and reading what a failed result lacks a ResultError`, made or in `e instanceof DeviceError` |
@@ -321,10 +321,11 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | impedance `relError` | each frequency's `points[k].ok` and `.roundoff` | — |
 | stability `frequencies` (Hz) | `shifts`, in s⁻¹ | `CallError: stability: frequencies (Hz) became shifts, in s⁻¹: a frequency f is the shift { re: 0, im: 2πf }` |
 | stability `profiles` (mode shapes) | — | **2.x** |
-| stability `kBar`, `debug`; results `drift`, `deflated`, `rejectedSpurious`, `residual` | `modes: [{ re, im, error }]`, `window`, `diagnostics` | not in 2.0 (no plan) |
+| stability `kBar`, `debug`; results `drift`, `deflated`, `rejectedSpurious`, `residual` | `modes: [{ re, im, error }]`, `window`, `diagnostics` | dropped (internals) |
 | branch `maxSteps` | `numerics: { maxSteps }` | `CallError: branch: maxSteps is numerics.maxSteps in 2.0 (the branch's steps, solver internals)` |
 | branch `budgetMs` | the same: spent → `ok: true, done: false`, its points so far (each with its state), warning `branch.budget`; continue from the last point along the same parameter, `branch({ from: br, terminal, to, budgetMs })`, which picks up the trace's tangent and step (a chain retraces the uninterrupted trace's points) | — |
-| branch `voltageBound`, `stability`, `solutions` | — | not in 2.0 (no plan); each meets `"… is not an option"` |
+| branch `voltageBound`, `stability` | — | **2.x**; each meets `"… is not an option"` meanwhile |
+| branch `solutions` | each point carries its state: `br.points[k].state` | dropped; meets `"… is not an option"` |
 | branch events `'fold'`, `'hopf'` | the same | — |
 | branch event `'stability mismatch'` | a warning, code `'branch.mismatch'` | — |
 
