@@ -354,7 +354,9 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `interfaces[f].{ V, dipole }` | the same where each means something: `V` at a membrane (gates, or one material on both sides), between its outer planes; `dipole` where the face is aligned by one. Elsewhere reading one throws why (a Galvani difference; a metal's `zeroCharge`) | — |
 | `interfaces[f].sheetCharge` | — | **2.x** |
 | `interfaces[f].links`, `contacts[side].links` | `interfaces['A\|B'].links`, `terminals[side].links`: each species passed, by its link's type | — |
-| `ports[k]`, an array | `ports[name]` | — |
+| `ports[k]`, an array | `ports[name]` | `ResultError: r.ports[0] became r.ports[name] in 2.0, by the port's name…` |
+| `ports[k].{ V, charge }` | `terminals[name].{ V, charge }`: a port is a terminal | `ResultError: r.ports.gate.charge became r.terminals.gate.charge in 2.0 (the charge its plate stores, C/m² of the device's cross-section)` (and `ResultError: r.ports.gate.V became r.terminals.gate.V in 2.0…`) |
+| `ports[k].sigma`, per node | σ = C·(V − zeroCharge − φ) at each node of `ports[name].x`; its ∫aσ dx is `terminals[name].charge` | `ResultError: r.ports.gate.sigma (1.x: its plate's charge per area of electrode at each node, C/m²) is not read out in 2.0…` |
 | `bulkReactions[k]` | the same | — |
 | `warnings`, strings | `[{ code, message, where }]`, on every verb | — |
 | `trace.t`, `.current`, `.voltage`, `.charge` | `trace.t`, `trace.terminals[name].{ current, V, passed }` | change 4 |
@@ -442,14 +444,14 @@ Pᵢ, against Mullins–Noda's pump–leak potential and its static head.)
 | `pulse`, `square`, `ramp`, `triangle` | the same, plain `{ t, values, repeat? }`; and `shift` | — |
 | `SHE`, `AgAgCl`; `semiconductor`, `aqueous`, `metal`; `IONS`, `H2O`, `WATER_EPSR`, `METALS`, `SEMICONDUCTORS`; `units` | the same (silicon's data: change 5) | — |
 | `half(equation, fixed)` | the same | — |
-| `level(sol, half, { standard })` → Float64Array | `level(r, half, { standard })` → a plain array; a kit electrode (`AgAgCl`, `SHE`, `{ ion, offset }`) read as `r.V[ion] − offset`; `standard: true` refuses a neutral participant (its μ° isn't on a result: give it in `fixed`) | a `KitError` naming the participant and `fixed` |
+| `level(sol, half, { standard })` → Float64Array | `level(r, half, { standard })` → a plain array, each participant's charge its device's (a copy of a result: read off it as μ̄/(FV), refused where μ̄ = 0 exactly); a kit electrode (`AgAgCl`, `SHE`, `{ ion, offset }`) read as `r.V[ion] − offset`; `standard: true` refuses a neutral participant (its μ° isn't on a result: give it in `fixed`) | a `KitError` naming the participant and `fixed` |
 | `trap(lib, opts)` → `{ library, bulkReactions, c0, c0For }` | `trap(piece, opts)` → `{ library, bulkReactions, c0, trap }`, plain; `t.c0For(doping)` → `trapC0(t, doping)` | reading `t.c0For` throws a `KitError` naming `trapC0` |
 | `ghkCurrent`, `henderson`, `planck` | the same (refusals a `KitError`) | — |
 | `vacuumLevel`, `vacuumDipole`, `vacuumZeroCharge` | the same, reading a 2.0 definition (its library merged) | — |
 | `unitWarnings(def)` → strings `'path: message'` | `unitWarnings(def)` → `[{ code: 'units.D', message: 'path: …', where: 'path' }]`, on 2.0's spelling | — |
 | `describe(def)` | `describe(def)` of a 2.0 definition, compiled first (a definition 2.0 refuses throws its `DefinitionError`); faces by name, and a light's line | — |
 | `check(dev, sol)` → items `converged`, `solution`, `warnings`, `balance`, `conservation`, `grid`, `order` | `check(r)`, the result knowing its device: items `result` (the call answered, with a solution: a carried state is a start, and fails), `warnings`, then for a steady state `balance` (each species' ledger, from the compiled channels: every feature's terms), `power` (new: the second law's book, what the terminals and light bring in = what is dissipated, which sees a state not steady inside where the ledgers' transport telescopes away), `grid` (`dev.regrid` twice as fine, the state carried there and solved), `order` (the species reversed by `dev.edit`); for a stepped state `conservation` (each conserved amount against the call's start, less what a current drive brought in: 1.x checked closed stretches against the definition's) and `grid` (null). No `solution` item: a result is a value, never stale | `KitError: check takes a result in 2.0: check(r) (1.x's check(dev, sol) took the device and its solution; a 2.0 result knows its device)` |
-| `traces`, `speciesRole`, `typeset` | the same, taking `r` | **2.0.0, not yet** |
+| `traces(sol, opts)`, `speciesRole(sol, name)`, `typeset(name, z)` | `traces(r, opts)`, `speciesRole(r, name)` (or `speciesRole(dev.definition, name)`), `typeset` the same; each species' charge and each region's name and material from the result's device (every region is named in 2.0, so a band reads `name (material)` where 1.x's unnamed `region k` read its material); a trace's `x` and `y` plain arrays (copies, as 2.0's results are plain; 1.x's were Float64Arrays); a copy of a result (posted from a Worker) is drawn with its definition, `traces(r, { definition: dev.definition })`; a branch's point by solving from it, `dev.solve({ from: br.points[k].state })` | `KitError: traces: this solve result is a copy (spread, cloned or posted from a Worker), which no longer knows its device: pass the device's definition with it, traces(r, { definition: dev.definition })` |
 | `particles`, `polarization` | the same, taking `r` (a face by name) | **2.0.0, not yet** |
 | `live(def, { onsolution })`, `.set(patch)` | `live(def, …)`, `.set(controls)` | **2.0.0, not yet** |
 | `perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis` | the same | **2.0.0, not yet** |
@@ -458,7 +460,7 @@ Pᵢ, against Mullins–Noda's pump–leak potential and its static head.)
 
 | 1.x | 2.0 | status |
 |---|---|---|
-| `driftlet/plot`: `bandDiagram(sol)` (with `energy: true`), `levelChart`, `THEME`, `themeColor`, `labelParts` | `bandDiagram(r)` | **2.0.0, not yet** |
+| `driftlet/plot`: `bandDiagram(sol)` (with `energy: true`), `levelChart`, `THEME`, `themeColor`, `labelParts` | `bandDiagram(r)` (its options `traces`' and `levelChart`'s, `definition` among them for a copy of a result); `levelChart`, `THEME`, `themeColor`, `labelParts` the same; refusals are `KitError`s. The same SVG as 1.x's on the same device (src2/plot.js; `driftlet/plot` once src2 is src) | in 2.0 |
 | the kit's `live(def, { worker: true })` | `driftlet/worker`: `compileInWorker(def, { url })`, states posted both ways | **2.0.0, not yet** |
 | TypeScript declarations (`types/`) | from 2.0's JSDoc | **2.0.0, not yet** |
 | a saved state | a state from another driftlet version is refused: it is another model | states don't cross versions |

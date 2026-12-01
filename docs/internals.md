@@ -136,10 +136,12 @@ Every driver takes the drives. advance keeps the terminal's storage across a jum
 held current passes no impulse. That storage includes another terminal's plate in its boxes, a
 port's window reaching the contact's end box: its ions carry the plate's countercharge (once let
 move, the cable's injecting contact passed a·C·(h/2)·ΔI·h/κ at a jump, and the spike came 1.8 µs
-early at h = 0.4 mm; test2/cable.test.js). A null start at a held current is the device at rest: solve's
-state with that terminal open, from which the current steps on; where nothing pumps it is the
-run-down device (an axon's, V_m −50 … −11 mV), which device.md's gated port says, with how to start
-from c0's seeds instead (c0 as a profile). Impedance at a held current excites δ(I/F) and reads Z = δV/δI
+early at h = 0.4 mm; test2/cable.test.js). A null start at a held current, where the definition writes a
+region's c0 (numbers or profiles: definition.js c0Given), is its seeds, projected with each terminal
+whose V is an unknown pinned at its V at rest (`start: 'seeds'`); where none is written, the device at
+rest: solve's state with that terminal open, from which the current steps on. Where nothing pumps
+it that rest is the run-down device (an axon's, V_m −50 … −11 mV, Na⁺ 630 mol/m³ against the 50
+written), which device.md's gated port says: a written c0 that rest discarded was D2's finding 2. Impedance at a held current excites δ(I/F) and reads Z = δV/δI
 from the terminal's own unknown; behind R its Y is per volt of the source. Stability freezes the
 drive: at a held current a terminal-coupled mode is a pole of Z, which is a zero of the
 voltage-held Y(s). The consistency harness checks that, given the voltage-held twin. Branch traces
@@ -647,12 +649,16 @@ show, the last through a cross-section: on a slab impedance's integer weights re
 A region's `c0` per species may be a number, a table `{ x, values }` against the device's x, or a
 function of x; each node's seed is its value at the node (1.x samples there), checked positive at
 every node. `solve(model, null)` keeps a sealed stretch's seeds' total; `advance` from a null state
-projects onto each node's seed (at a held current too, where a uniform c0's null start is the device
-at rest: a profile's is its seeds, each terminal whose V is an unknown pinned at its V at rest,
-`diagnostics.start: 'seeds'`), and its cold start (`coldStart(…, { seeds: true })`) puts each
+projects onto each node's seed (at a held current too, numbers or a profile, each terminal whose V
+is an unknown pinned at its V at rest, `diagnostics.start: 'seeds'`; only a device with no c0
+written starts at rest there), and its cold start (`coldStart(…, { seeds: true })`) puts each
 seeded neutral store at its seed by its law's inverse, so a start 12 decades below a held level no
-longer climbs an exponential's side in the projection's Newton. test2/c0.test.js and flow.test.js's
-pulse (a Gaussian's centre at x₀ + vt, its spread √(2Dt), second order) hold it.
+longer climbs an exponential's side in the projection's Newton; its local neutrality counts each
+seeded charged store at its seed where the box keeps another that follows φ̂ (not in a diffuse
+layer's edge box, whose excess would be that one: the salt cell cold at 0.5 V stalled), so a c0 for one carrier
+starts neutral around it, the others following (a Ge bar's hole packet had started charged, its
+electrons flat beneath it: test2/haynes-shockley.test.js, 1.x's start). test2/c0.test.js and
+flow.test.js's pulse (a Gaussian's centre at x₀ + vt, its spread √(2Dt), second order) hold it.
 
 A material's `maxwellStefan: { closure, D: { 'A|B': Đ } }` replaces its species' own D with a
 concentrated mixture's transport (src2/stefan.js): every species of the material takes part and
@@ -808,7 +814,18 @@ before, and the refined one decides and polishes the point; a line search that f
 the factor's answer searches again along the refined correction before Newton says it stalled. A
 refined solve whose rows pass at its first measure returns the factor's answer itself, so where no
 correction needed refinement (every case of the speed builds' suite, both demo targets) the results
-are the same to the bit; elsewhere Newton's path moves within its own tolerance. Where Milne's
+are the same to the bit; elsewhere Newton's path moves within its own tolerance. A time step's
+Newton also converges at its floor, 1.x's round-off convergence, but only where it would otherwise
+exceed maxIterations (so every run that converged before converges as it did): where its last four
+iterations' rows passed and their corrections, each within floorTol = min(1e-6, 1e-2·κ(atol + rtol))
+thermal units (a hundredth of what the step's own error norm measures in a potential), didn't shrink
+4× over two iterations, the refined correction decides (`diagnostics.newtonFloor`,
+`newtonFloorLargest`). Taken at the first three such iterations instead, it took an open base's
+linear tail (0.26 an iteration) for a floor, 2e-8 RT off. Below the
+dielectric time on cells many Debye lengths wide the mode moving φ and every level together at fixed
+amounts is held by ε/Δx² alone, and the rows' round-off held its correction at 1.74e-9 over stepTol
+1e-9 on a Ge bar's 5 µm cells (D2's finding 1: the steps had shrunk to 4e-21 s). A projection's
+Newton has no floor. Where Milne's
 estimate judges a step, its Newton starts from Milne's predictor (the quadratic through the last three
 states, kept as a pair) where the last step's predictor came closer to its solution than the linear
 start did: on a steady hold the quadratic's weights amplify a floating level's rounding and the linear
