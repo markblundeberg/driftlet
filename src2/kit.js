@@ -30,7 +30,10 @@
 //   stamped with the T its data are for); aqueous(names, { epsr, T = 298.15, material, D }) (1.x's
 //   table: CRC D at infinite dilution, Wagman et al.'s μ°, c_ref 1 M; T moves D by water's viscosity
 //   and ε by Malmberg and Maryott's fit, μ° stays 25 °C's: mu0T); metal(name, { material }) (a
-//   conductor, its carrier e⁻, 1.x's resistivities at 293 K); IONS, METALS, H2O, WATER_EPSR.
+//   conductor, its carrier e⁻, 1.x's resistivities at 293 K); IONS, METALS, H2O, WATER_EPSR. Each data
+//   piece is { species: [{ name, z, cRef }], materials: { [material]: { epsr, T, species: { name: { D
+//   (m²/s), mu0 (J/mol), cRef (mol/m³) } } } } } (a metal's material { conductor: { species, conductivity
+//   } }), for a definition's library: aqueous(['K+', 'Cl-']).materials.water.species['K+'].D.
 // - hodgkinHuxley({ T, g, leak, names }) → { gates, gating: { voltage: 'bath-to-bath' }, species }:
 //   Hodgkin and Huxley's m, h, n (their α and β at 6.3 °C, rates × 3^((T − 279.45 K)/10)), linear
 //   conductances Na⁺ 120 m³h, K⁺ 36 n⁴ and a leak 0.3 mS/cm² (g overrides, S/m²), their rates fitted

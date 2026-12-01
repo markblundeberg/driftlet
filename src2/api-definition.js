@@ -18,7 +18,12 @@
 //   donors/acceptors (mol/m³) → fixedCharge = F·(N_D − N_A) (C/m³), one or the other; grade: {
 //   species: { name: { mu0, cRef, D } }, epsr } → src2's grade (its species at its top level);
 // - interfaces: keyed 'A|B' (or an array, the positional spelling); capacitance: { C, zeroCharge }
-//   → phi: { type: 'capacitive', C } and zeroCharge (D5); gates need gating: { inside, voltage }
+//   → phi: { type: 'capacitive', C } and zeroCharge (D5): at a metal's face zeroCharge is best an
+//   electrode potential against a named couple, { E, vs: { equation, at } }; a number (and at a contact
+//   or a port the only form) is V − φ_edge at zero charge, V the terminal's and φ_edge the
+//   electrolyte's φ at the plate, in the model's gauge (μ̄ = μ° + RT ln(c/c_ref) + zFφ): zeroCharge 0
+//   at a blocking plate holds it uncharged when the plate's V equals the φ the electrolyte's levels give
+//   it, and between two such plates at one V the cell is at zero charge throughout; gates need gating: { inside, voltage }
 //   (D11): inside, the region whose φ less the other's the rates read; voltage 'membrane' (the
 //   membrane's own drop) or 'bath-to-bath' (the voltage between the two baths, Hodgkin and
 //   Huxley's): the rates' midpoints and scales × k and C ÷ k, k = 1 − C·Σ_sides λ_D/ε, λ_D from each
@@ -339,7 +344,11 @@ export function translate(input) {
       for (const [key, fdef] of Object.entries(faces)) {
         const [a, b] = key.split('|').map((x) => x.trim());
         const f = def.regions.findIndex((r, k) => r.name === a && def.regions[k + 1]?.name === b);
-        // (a key naming no face: src2 says which, and in which order)
+        if (f < 0) {
+          const faces = def.regions.slice(1).map((r, k) => `${def.regions[k].name}|${r.name}`);
+          need(!faces.includes(`${b}|${a}`), `interfaces[${shown(key)}]: names the face '${b}|${a}' in the wrong order: a face is named left to right, '${b}|${a}'`);
+          need(false, `interfaces[${shown(key)}]: names no face: ${faces.length ? `the faces are ${faces.map((x) => `'${x}'`).join(', ')} (each 'A|B' by the regions on its two sides, left to right)` : `a device of one region has no faces (a face is between two regions, 'A|B')`}`);
+        }
         const { face, info } = faceOf(fdef, `interfaces[${shown(key)}]`, def, f, f >= 0 ? def.regions[f] : null, f >= 0 ? def.regions[f + 1] : null);
         if (info) gatingOut[`${a}|${b}`] = info;
         out.interfaces[key] = face;

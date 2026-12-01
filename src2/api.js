@@ -27,6 +27,16 @@
 // starts from (cold, the definition's); naming I on a terminal held at V (or R, or V on one held at
 // I) switches its kind for the call, the state carried exactly (D3). impedance, stability and branch
 // need from: a steady state (a solve's or a branch's), and never solve for you.
+// Terminals: 'left' is the contact at x = 0 (the first region's outer end), 'right' the one at the last
+// region's far end, then each port by its name. A terminal's V is its metal's electrons' level (a bath's:
+// its reference electrode's reading; reference 'phi': the bath's φ), in volts on one scale for every
+// terminal, so right.V − left.V is what a voltmeter between the two wires reads; its current is into
+// the device (a diode with its p side on the right is forward biased at right.V > left.V, its current
+// into the right terminal positive). Warnings carry a code to filter on: 'grid.debye' (a layer the grid
+// doesn't resolve past its kind's measured 1% error), 'cold.sealed', 'statistics.debye-huckel',
+// 'statistics.degenerate', 'solve.unbounded', 'advance.change-floor', 'branch.unlocated',
+// 'branch.mismatch', 'impedance.neutral-bulk', 'carry.restart' (docs/internals.md, "Messages,
+// warnings"); none where nothing is past its threshold.
 // Controls: { V: { terminal: volts }, I: { terminal: A/m² into the device }, R: { terminal: Ω·m² } };
 // in advance a V or I may be a waveform, { t, values, repeat? } (the kit's pulse, square, triangle,
 // ramp), on the state's clock, its knots the step control's breakpoints. Options that collide are

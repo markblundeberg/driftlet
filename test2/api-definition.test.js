@@ -178,3 +178,11 @@ test('gates (D11): gating required; bath-to-bath scales each midpoint and scale 
   assert.ok(Math.abs(Vm(asFit) + 64.996) < 0.001, `${Vm(asFit)}`);
   assert.ok(Math.abs(Vm(asMembrane) + 65.338) < 0.001, `${Vm(asMembrane)}`);
 });
+
+// (the cold agent's one weak message: src2 said "names no face (the faces are )" for a face on a device of one region)
+test('a face key that names no face: the faces listed, a device of one region said to have none, the wrong order named', () => {
+  const plate = { capacitance: { C: 0.2, zeroCharge: 0 }, V: 0 };
+  refused(() => compile(salt({ left: plate, right: plate }, { interfaces: { 'water|water': {} } })), /^interfaces\["water\|water"\]: names no face: a device of one region has no faces \(a face is between two regions, 'A\|B'\)$/);
+  refused(() => compile(pn({ interfaces: { 'p|n': {} } })), /^interfaces\["p\|n"\]: names the face 'n\|p' in the wrong order: a face is named left to right, 'n\|p'$/);
+  refused(() => compile(pn({ interfaces: { 'n|x': {} } })), /^interfaces\["n\|x"\]: names no face: the faces are 'n\|p'/);
+});
