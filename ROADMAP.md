@@ -785,6 +785,22 @@ one when this list is worth it.
   of the current, inside the 1e-6 that ok promises (the cold HH review's hopfy-1.ndjson). Likely
   missing from the allowance: the residuals of the rows between two cuts, which pass at rtol
   1e-13 of their terms (a guess, not yet checked). A refusal, never a wrong Y.
+- **src2 advance: Milne's estimate, and the half steps' current check.** `errorEstimate: 'milne'`
+  (opt-in) estimates a BDF2 step's error against a predictor through the last three accepted samples,
+  one Newton solve a step, its terminal check on the charge each terminal passed (advance.js,
+  milneEstimate; 2.0/milne). On the fifteen devices it kept the promise at rtol 1e-3, 1e-4 and 1e-6
+  at 0.66×, 0.64× and 0.34× step doubling's factorizations in all. Open:
+  - **The default.** The study favours Milne (closer on 11 of 15 devices, the Fe CV's current within
+    rtol where step doubling's is 6–9× its scale at the zero crossing); the MOS (0.14 of its scale
+    against 0.04) and the axon's membrane on its upstroke (1.3× step doubling's error) are where it
+    gives ground. A switch moves every adaptive result and bench2's counters.
+  - **The half steps' current check chatters at its floor.** It subtracts the currents' round-off
+    floor from their gap, and where that floor is about κ·rtol·|I| (the Fe CV at rtol 1e-4: 0.6–0.8
+    of it) the difference jumps from 0 to several times the scale over a factor of 2 in h: 337
+    rejections of 4,339 trials, every one the current check's, locked to the record's landings. The
+    floor in the scale instead (rtol·|I| + currentAtol + floor, as the promise counts the
+    resolution): 38, the current a little closer (6.2 against 9.1 of its scale at the zero
+    crossing), 3% fewer factorizations. Not made: it moves the default's results.
 - **src2 advance: a held current with gates at a tight stepTol.** The axon held at a current has
   its steps refused at stepTol ≤ 1e-12, Newton over 24 iterations on the m gate's row. It runs
   at the default. The harness's decay-vs-advance check is skipped there; held at a voltage it
