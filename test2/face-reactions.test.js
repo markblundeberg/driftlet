@@ -9,8 +9,9 @@
 // charge-transfer recombination), Li⁺ transfer between two ionic conductors (test/kinetics.test.js),
 // SRH at an n⁺|p face (test/srh.test.js), and a cell's Na⁺/K⁺ pump (test/membrane.test.js: the
 // pump–leak steady state is Mullins–Noda whatever the pump's kinetics, and a pump with nothing
-// leaking back stalls at its static head). 2.0's pump is Butler–Volmer: 1.x's saturating vmax/K is
-// dropped (docs/migration.md), so the 1.x test's check of the saturating law is the check of BV's.
+// leaking back stalls at its static head). The pump here is Butler–Volmer; 1.x's test checked its
+// one-sided vmax/K law, whose successor, a reversible two-state law, test2/saturating.test.js checks on
+// the same cell (1.x's spelling refused by name, docs/migration.md).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, SliceError } from '../src2/compile.js';
@@ -240,13 +241,13 @@ test('reactions at a non-conductor face: what is refused, by name', () => {
   refuses(base({ equation: 'Li+(left) + Li+(a) = 2 Li+(right)', k0: 1 }), /'Li\+' \(left\) appears twice: give the net reaction/);
   refuses(exciton({ d: 20e-9, LX: 10e-9, reactions: [{ equation: 'X = h+', k0: 1 }] }), /charge doesn't balance/);
   refuses(base({ equation: 'Li+(left) = Li+(right)', k0: 1, alpha: 2 }), /alpha must be in \[0, 1\]/);
-  refuses(base({ equation: 'Li+(left) = Li+(right)', k0: 1, vmax: 1, K: {} }), /reactions\[0\]\.vmax: saturating kinetics \(vmax, K\) is dropped in 2\.0/);
+  refuses(base({ equation: 'Li+(left) = Li+(right)', k0: 1, vmax: 1, K: {} }), /reactions\[0\]\.vmax: 1\.x's vmax and K became saturating: \{ vmax, K, vmaxReverse \} in 2\.0/);
   refuses(base({ equation: 'Li+(left) = Li+(right)', k0: 1, lambda: 4e4 }), /reactions\[0\]\.lambda: Marcus–Hush–Chidsey is an electrode's \(a metal on one side\)/);
   // SRH: its fields, its stoichiometry, a face that holds a drop
   refuses(srhFace({ srh: { vn: 1 } }), /srh\.vp \(m\/s\) must be a positive number/);
   refuses(srhFace({ srh: { vn: 1, vp: 1, tauN: 1 } }), /srh\.tauN: not a field here/);
   refuses(srhFace({ equation: 'e-(left) + h+(right) = e-(right) + h+(left)' }), /SRH kinetics needs a reaction consuming one negative and one positive species and making none/);
-  refuses(srhFace({ srh: undefined, k0: 1 }), /give k0 \(Butler–Volmer\) or srh \(SRH\), one of them/);
+  refuses(srhFace({ srh: undefined, k0: 1 }), /give k0 \(Butler–Volmer\), saturating \(a two-state law\) or srh \(SRH\), one of them/);
   // (a membrane holds a drop that moves: its p₁ would follow it)
   refuses(cell({ reactions: [{ equation: 'Na+(left) + Cl-(left) = 0', srh: { vn: 1, vp: 1 } }] }), /srh at a capacitive face is planned/);
 });

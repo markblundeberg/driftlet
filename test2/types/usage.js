@@ -126,7 +126,7 @@ function readouts(r, at) {
   }
   for (const [name, f] of Object.entries(r.interfaces)) {
     const fp = `${at}.interfaces['${name}']`;
-    keys(f, { flux: 1, displacement: 1, gates: 1, planes: 1, adsorbates: 1, rates: 1, made: 1, oneWay: 1, diffuse: 1, links: 1, theta: 0, bare: 0, V: 1, dipole: 1 }, fp);
+    keys(f, { flux: 1, displacement: 1, gates: 1, planes: 1, adsorbates: 1, rates: 1, made: 1, oneWay: 1, diffuse: 1, links: 1, sheetCharge: 0, theta: 0, bare: 0, V: 1, dipole: 1 }, fp);
     nums(f.flux, `${fp}.flux`);
     need(f.displacement === null || typeof f.displacement === 'number', `${fp}.displacement`);
     nums(f.gates, `${fp}.gates`);
@@ -547,7 +547,7 @@ export function definitionKeys(code, { driftlet, kit }) {
   /** @type {KeyPlan<import('driftlet').RegionDef>} */
   const regionPlan = { name: 1, material: 1, length: 1, c0: 0, fixedCharge: 0, donors: 0, acceptors: 0, grade: 0, velocity: 0, mixing: 0, grid: 0 };
   /** @type {KeyPlan<import('driftlet').InterfaceDef>} */
-  const interfacePlan = { capacitance: 0, diffuse: 0, inner: 0, reactions: 0, gates: 0, gating: 0, species: 0, phi: 0, dipole: 0, step: 0, planes: 0, gaps: 0, surface: 0 };
+  const interfacePlan = { capacitance: 0, diffuse: 0, inner: 0, reactions: 0, gates: 0, gating: 0, species: 0, phi: 0, dipole: 0, step: 0, planes: 0, gaps: 0, surface: 0, sheetCharge: 0 };
   /** @type {KeyPlan<import('driftlet').ContactDef>} */
   const contactPlan = { V: 0, I: 0, R: 0, terminal: 0, species: 0, phi: 0, capacitance: 0, bath: 0 };
   /** @type {KeyPlan<import('driftlet').PortDef>} */

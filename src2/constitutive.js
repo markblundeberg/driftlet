@@ -49,6 +49,9 @@
 //   constant    amount = p[0], no inputs: a fixed charge.
 //   marcus      Marcus–Hush–Chidsey, one electron between a metal and a couple: r = k0·P·F(a°)·
 //               (1 − e^{−a}), inputs butlerVolmer's, p = [k0, λ/RT, I(λ, 0), ν…] (below).
+//   saturating  a reversible two-state law (Haldane's reversible Michaelis–Menten): r = v_f·X·(1 − e^{−a})/
+//               (1 + X + (v_f/v_r)·X·e^{−a}), X = Π_reactants (c/K)^{|ν|}, inputs butlerVolmer's,
+//               p = [v_f, v_r, ln X's constant, the exponents] (below).
 //   hhGate      a gate's relaxation α(V)(1 − x) − β(V)x, inputs (x, v), v the face's gap drop in
 //               thermal units (below): a modulating channel, no affinity.
 //   gated(base, nParams, m)  a base law's rate times Π x_k^{p_k} over m gates (below).
@@ -556,6 +559,67 @@ export const marcus = Object.freeze({
     if (fwd) { dual.scale(t[3], X[m], -1); dual.expm1(t[3], t[3]); dual.scale(t[3], t[3], -1); } else dual.expm1(t[3], X[m]);
     dual.multiply(out, t[2], t[3]);
     return dual.scale(out, out, p[0] / p[2]);
+  },
+});
+
+// A reversible two-state saturating law (Haldane's reversible Michaelis–Menten: a transporter's or an
+// enzyme's cycle between two states, its substrates bound in one step and its products in the
+// other): r = (v_f·X − v_r·Y)/(1 + X + Y), X = Π_reactants (c/K)^{|ν|} the forward step's saturation
+// and Y the backward one's, which Haldane's relation fixes, v_f·X/(v_r·Y) = e^{a} (detailed balance:
+// a product's K is v_r·K_S/v_f·K_eq's, not a parameter). So
+//     r = v_f·X·(1 − e^{−a})/(1 + X + ρ·X·e^{−a}),  ρ = v_f/v_r:
+// the sign of a (r·a ≥ 0, zero only at a = 0, whatever v_f, v_r and K: a dissipative channel),
+// bounded at every state, −v_r < r < v_f·X/(1 + X) < v_f (−v_r its limit as a → −∞), and mass
+// action v_f·X·(1 − e^{−a}) where X and Y are small. The affinity's electrical part all moves the
+// backward step (Y), so driven forward the rate is the substrates' alone. Inputs (ζ_0 … ζ_{m−1}, a)
+// as butlerVolmer's; p = [v_f, v_r, L0, e_0 … e_{m−1}], ln X = L0 + Σ e_k·ζ_k, e_k = |ν| for a
+// reactant with a K and 0 for the rest, L0 = Σ e_k·ln(c_ref/K). Written v_f·(1 − e^{−a})·e^{−s} for
+// a ≥ 0, s = ln(e^{−ln X} + 1 + ρe^{−a}), and v_f·expm1(a)·e^{−s} for a < 0, s = ln(e^{a}·(e^{−ln X}
+// + 1) + ρ), each s a sum of logarithms (logAddExp) and each slope a multiple of e^{−s}: no overflow
+// at any X or a, no cancellation near a = 0, the true rate wherever it is a double. Its dual is
+// the direct form, v_f·(−expm1(−a))/(e^{−ln X} + 1 + ρe^{−a}), for the probes' moderate range.
+const logAddExp = (x, y) => { const m = Math.max(x, y); return m === -Infinity ? m : m + Math.log1p(Math.exp(-Math.abs(x - y))); };
+export const saturating = Object.freeze({
+  name: 'saturating', version: 1, arity: -1, scratch: 3, affinity: Object.freeze({ input: -1, sign: 1 }),
+  value(p, x, slope) {
+    const m = x.length - 1, a = x[m], vf = p[0], rho = p[0] / p[1];
+    let L = p[2];
+    for (let k = 0; k < m; k++) L += p[3 + k] * x[k];
+    // (ln(e^{−ln X} + 1 + ρ), the a-slope's numerator in logarithms)
+    const top = logAddExp(-L, Math.log1p(rho));
+    let r, rL, ra;
+    if (a >= 0) {
+      const s = logAddExp(-L, Math.log1p(rho * Math.exp(-a)));
+      r = vf * -Math.expm1(-a) * Math.exp(-s);
+      rL = r * Math.exp(-L - s);
+      ra = vf * Math.exp(-a + top - 2 * s);
+    } else {
+      const s = logAddExp(a + logAddExp(-L, 0), Math.log(rho));
+      r = vf * Math.expm1(a) * Math.exp(-s);
+      rL = r * Math.exp(a - L - s);
+      ra = vf * Math.exp(a + top - 2 * s);
+    }
+    for (let k = 0; k < m; k++) slope[k] = p[3 + k] === 0 ? 0 : p[3 + k] * rL;
+    slope[m] = ra;
+    return r;
+  },
+  dual(p, X, out, t) {
+    const m = X.length - 1, rho = p[0] / p[1];
+    t[0].fill(0);
+    t[0][0] = p[2];
+    for (let k = 0; k < m; k++) { dual.scale(t[1], X[k], p[3 + k]); dual.add(t[0], t[0], t[1]); }
+    dual.scale(t[0], t[0], -1);
+    dual.exp(t[0], t[0]); // e^{−ln X}
+    dual.scale(t[1], X[m], -1);
+    dual.exp(t[1], t[1]);
+    dual.scale(t[1], t[1], rho); // ρ·e^{−a}
+    dual.add(t[0], t[0], t[1]);
+    t[0][0] += 1;
+    dual.reciprocal(t[0], t[0]);
+    dual.scale(t[2], X[m], -1);
+    dual.expm1(t[2], t[2]);
+    dual.scale(t[2], t[2], -p[0]); // v_f·(1 − e^{−a})
+    return dual.multiply(out, t[2], t[0]);
   },
 });
 

@@ -355,7 +355,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `interfaces[f].coverage`, `.bare`, `made.surface` | `interfaces['A\|B'].theta` (each surface species' coverage by its name), `.bare` (θ₀, from the levels, keeping its digits as θ₀ → 0) and `made.surface`, as a port's `theta` and `bare` | — |
 | `interfaces[f].{ made, oneWay, diffuse }` | the same, by the face's name; a diffuse layer's `plane` is the layer's concentration undrawn, and 1.x's `draw` is `electrodes[k].draw` (each reaction's θ, its plane's deficit) | — |
 | `interfaces[f].{ V, dipole }` | the same where each means something: `V` at a membrane (gates, or one material on both sides), between its outer planes; `dipole` where the face is aligned by one. Elsewhere reading one throws why (a Galvani difference; a metal's `zeroCharge`) | — |
-| `interfaces[f].sheetCharge` | — | **2.x** |
+| `interfaces[f].sheetCharge` | `interfaces['A\|B'].sheetCharge` (C/m²), at a pinned or capacitive face | — |
 | `interfaces[f].links`, `contacts[side].links` | `interfaces['A\|B'].links`, `terminals[side].links`: each species passed, by its link's type | — |
 | `ports[k]`, an array | `ports[name]` | `ResultError: r.ports[0] became r.ports[name] in 2.0, by the port's name…` |
 | `ports[k].{ V, charge }` | `terminals[name].{ V, charge }`: a port is a terminal | `ResultError: r.ports.gate.charge became r.terminals.gate.charge in 2.0 (the charge its plate stores, C/m² of the device's cross-section)` (and `ResultError: r.ports.gate.V became r.terminals.gate.V in 2.0…`) |
@@ -384,7 +384,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | a face's or contact's `phi: { type: 'capacitive', C }`, `zeroCharge` | `capacitance: { C, zeroCharge }` | `DefinitionError: contacts.left.phi: { type: 'capacitive', C } became capacitance: { C, zeroCharge } in 2.0 (zeroCharge inside it, as at a port)` |
 | a contact's `phi: 'neutral'` | `phi: 'uncharged'` | `DefinitionError: contacts.left.phi: 'neutral' became 'uncharged' in 2.0 (no displacement passes the contact; 'bulk' is the charge-neutral end)` |
 | a face's `phi: 'neutral'` (a Donnan face) | the same | **2.0.0, not yet** |
-| a face's `sheetCharge` | — | **2.x** |
+| a face's `sheetCharge` | the same (C/m²): at a pinned face on its plane (in the general form, its plane's `fixedCharge`), at a membrane on its right plate, at that side's plane, as 1.x's; a metal's face holds its own charge, so it is refused there, as in 1.x | — |
 | a face's `surface` (a tethered couple, Langmuir adsorbates, `bare`) | the same, at a face beside a conductor (capacitive, as every metal's face is in 2.0), its reactions Butler–Volmer or Marcus–Hush–Chidsey and drawn across an analytic layer as the face's others are. A chemical step on the sites (Tafel's `2 Hads = H2`) takes no `alpha`, as at a port (1.x took one). 1.x's warning of a surface covered to a bare fraction under 1e-10 is gone: θ₀ keeps its digits | — |
 | face gates (rates read in φ_R − φ_L) | `gates` with `gating: { inside, voltage }` | `DefinitionError: interfaces["out\|in"].gating: gates read the membrane's voltage, inside less outside: give gating: { inside: 'in' or 'out', voltage: 'bath-to-bath' (the rates' fit, Hodgkin and Huxley's) or 'membrane' }` |
 | `conductance`, `permeability` links at a pinned face | the same, ungated (a pinned face's drop is its dipole, fixed: gates are a membrane's, a capacitive face's) | `DefinitionError: interfaces["n\|p"].species.e-.gates: a pinned face's drop is its dipole, fixed, so a gate there never moves…` |
@@ -392,7 +392,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | a face reaction by sides, `{ left: { 'Li+': -1 }, right: { 'Li+': 1 }, k0 }` | an equation (or `nu`) with labels, `'Li+(left) = Li+(right)'` | `DefinitionError: interfaces["n\|p"].reactions[0].left: 1.x's { left, right } spelling is an equation (or nu) in 2.0, …` |
 | interface SRH, `srh: { vn, vp, n1 }` at a face; exciton splitting | the same, at a pinned face (its $`p_1 = n p\,e^{-a}/n_1`$ as 1.x's, the face's dipole in it) | — (at a capacitive face, whose drop would move p₁: **2.x**) |
 | a face or port reaction's `lambda` (Marcus–Hush–Chidsey) | the same | — |
-| a reaction's `vmax`, `K` (saturating kinetics) | mass action with its participants held (below) | **dropped** |
+| a reaction's `vmax`, `K` (saturating kinetics) | `saturating: { vmax, K, vmaxReverse }`, a reversible two-state law, its `K` refit (below); at a face, a membrane, an electrode's face (its layer resolved) and a port | `DefinitionError: interfaces["Pt\|water"].reactions[0].vmax: 1.x's vmax and K became saturating: { vmax, K, vmaxReverse } in 2.0, a reversible two-state law (Haldane's), bounded on reverse drive (at −vmaxReverse) where 1.x's grew without bound…` |
 | a reaction's `fixed` participants (`'Ag(s)'`, H₂O, H₂, ATP) in `bulkReactions`, at a face, at a port | the same | — |
 | `fixed: { photon: μ }` generating from a photon reservoir | the same (a reversible chemostat at μ, as 1.x's); for light as a constant rate, `light: { name: { material, rate } }` | — |
 | (new) a zero charge against a couple with a solid | `zeroCharge: { E, vs: { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: μ, Ag: 0 }, at: { 'Cl-': c } } }` | — |
@@ -407,7 +407,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | a port's `area` as a profile | — | **2.x** |
 | `photogeneration(…)` in `bulkReactions` | `light: { name: { material, flux, alpha } }` | kit row below |
 | one light through several materials | one source per material | **2.x** |
-| statistics `ocv: { x, E, muRef }` (an insertion host) | a conductor's `inserted` species on a Frumkin lattice | OCV tables **2.x** |
+| statistics `ocv: { x, E, muRef }` (an insertion host) | a conductor's `inserted` species with `ocv: { x, E, muRef, z }` in place of Frumkin's `g`: E against a reference where its μ is `muRef` (default 0), μ = muRef − zFE, z the ion's charge (default 1); 1.x's interpolant, so 1.x's compositions on one table to 1e-13. Its `mu0` is the reference a reaction's rate reads its activity against | — |
 | custom statistics (`evaluate`, a function) | named by a string through `compile(def, { extensions })` | **2.x** |
 | statistics (a lattice, Debye–Hückel) in a face's analytic diffuse layer | resolve the layer on the grid, or ideal ions there | **dropped**: Gouy–Chapman's isotherm is of ideal ions, and the excesses under statistics have no closed form |
 | a material given twice, identically, in a library | once | refused |
@@ -418,23 +418,43 @@ its edge must be wider than the layer's exclusion, about λ_D(1 − sech(zs/2)) 
 units. 1.x took any grid; at 10 mM salt and a 135 mV drop a 5 nm edge cell is refused where 1.x
 answered. The refusal says so; give the region a larger `hmin` there.
 
-**Saturating kinetics, rewritten.** A pump with `vmax` and `K` turns over at most `vmax` however
-far it is driven, which no thermodynamically consistent rate law does at its limits. 2.0 writes it
-as what it is: a passive channel of the total affinity, its participants (ATP, ADP, Pᵢ) held at
-their levels, at mass action. For the cell demo's Na⁺/K⁺ pump:
+**Saturating kinetics, rewritten.** 1.x's `vmax` and `K` were a one-sided law,
+$`r = v_{\max}\prod_{\nu<0}\left(c/(c+K)\right)^{|\nu|}\left(1 - e^{-a}\right)`$: it had the affinity's
+sign, so it dissipated, but its `vmax` bounded it only forward. Driven backward (the cell demo's
+pump at $`\Delta G_{\mathrm{ATP}}`$ = 10 kJ/mol and $`V_m`$ = −400 mV, at 25 °C $`a = -26.1`$) it ran at
+−9.48e3 mol/(m²·s), 1.9e10 times its `vmax`. 2.0's `saturating` is a reversible two-state law,
+Haldane's reversible Michaelis–Menten:
+
+```math
+r = \frac{v_f X - v_r Y}{1 + X + Y}, \qquad X = \prod_{\nu<0}\left(\frac{c}{K}\right)^{|\nu|}, \qquad \frac{v_f X}{v_r Y} = e^{a},
+```
+
+with $`v_f`$ = `vmax` and $`v_r`$ = `vmaxReverse` (default `vmax`). Haldane's relation fixes the
+backward step's saturation, so the rate is zero only at $`a = 0`$, has its sign everywhere
+($`r\,a \ge 0`$), stays within $`-v_r < r < v_f`$, and is mass action where $`X`$ and $`Y`$ are small.
+The affinity's electrical part moves the backward step alone, so driven forward the rate is the
+substrates' alone. A `K` is given for each reactant with a concentration, by its name in the
+equation (`'Na+(right)'`) or its species'; a fixed participant (ATP) takes none, its saturation in
+`vmax`, nor does a metal's electron. Its `K` are one joint binding step's ($`X = 1`$ with every
+reactant at its `K`), where 1.x's were independent sites', so 1.x's numbers give another curve:
+refit them. For the cell demo's pump:
 
 ```js nocheck
 // 1.x
 { equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP', fixed: { ATP: dG, ADP: 0 }, vmax: 5e-7, K: { 'Na+': 10, 'K+': 1.5 } }
 // 2.0
-{ equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP + Pi', fixed: { ATP: dG, ADP: 0, Pi: 0 }, k0 }
+{ equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP', fixed: { ATP: dG, ADP: 0 }, saturating: { vmax: 1.4e-7, K: { 'Na+': 25.8, 'K+': 1.5 } } }
 ```
 
-Its `k0` is set so the pump turns over at rest as the old one did; away from rest it keeps rising
-with its affinity, where the old one saturated at `vmax`. Butler–Volmer reads each ion at its side of
-the membrane (beside an analytic diffuse layer, at the layer's plane, as the permeabilities do). (The
-block isn't run: `dG` and `k0` are the reader's. test2/face-reactions.test.js runs this pump, without
-Pᵢ, against Mullins–Noda's pump–leak potential and its static head.)
+That fit is within a factor 1.43 of 1.x's forward rate over $`\mathrm{Na}^+_{\mathrm{in}}`$ 5–100 mM
+(at 37 °C and 4 mM K⁺ outside; 1.x's `K` kept, the two-state law's rate at rest is 10.8 times 1.x's).
+Mass action (`k0` in place of `saturating`) still works, but it grows as $`\mathrm{Na}_{\mathrm{in}}^3`$
+where a pump saturates: matched to 1.x at 12 mM, it runs 3.69, 20.3 and 125 times 1.x's rate at 24, 50
+and 100 mM. Each participant is read at its side of the membrane (beside an analytic diffuse layer,
+at the layer's plane, as the permeabilities are). Beside an electrode's analytic diffuse layer, and
+on a face's or a port's sites, a two-state law is **2.x**. (The blocks aren't run: `dG` is the reader's.
+test2/saturating.test.js runs this pump against Mullins–Noda's pump–leak potential and its static
+head, and a uniporter against the closed form in series with diffusion.)
 
 ### The kit
 

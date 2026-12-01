@@ -1052,8 +1052,10 @@ one when this list is worth it.
   against the collector is +μ_Li/F, the opposite sign to an OCV against Li/Li⁺ (docs/internals.md
   "Insertion hosts on the slice" says how to read it).
 - **src2 hosts: more of them.** Built: one inserted neutral species on a Frumkin lattice, met
-  through a port's reaction (test2/host.test.js). Not yet: several inserted species sharing sites,
-  tabulated OCV statistics, g ≤ −4 (two phases), a host's face toward an electrolyte region
+  through a port's reaction (test2/host.test.js), on Frumkin's isotherm or a measured OCV table,
+  `ocv: { x, E, muRef, z }` (src2/ocv.js, 1.x's interpolant and its exact monotonicity check: a Frumkin
+  table is the Frumkin host to 1e-10, 1.x's compositions on one table to 1e-13; test2/ocv.test.js).
+  Not yet: several inserted species sharing sites, g ≤ −4 or a table's plateau (two phases), a host's face toward an electrolyte region
   (Donnan or Butler–Volmer with the host's species on its plane), and a host's carrier with its
   own statistics (a semiconducting host).
 - **src2 ports: the rest of 1.x's.** Built: the capacitance and Butler–Volmer through a window
@@ -1151,7 +1153,11 @@ one when this list is worth it.
   transfer's draw across the layer is left out); interface SRH `{ vn, vp, n1 }` at a pinned face, p₁
   = n·p·e^{−a}/n₁ from both sides' μ°, c_ref and the dipole, Fermi–Dirac through srhStat
   (test2/face-reactions.test.js: 1.x's exciton, ion-transfer, face-SRH and pump tests against their
-  closed forms; 1.x on the same definitions to ~1e-15). Saturating `vmax`/`K` refused as dropped.
+  closed forms; 1.x on the same definitions to ~1e-15). Saturating kinetics as a reversible
+  two-state law, `saturating: { vmax, K, vmaxReverse }` (Haldane's; at a face, a membrane, an
+  electrode's face with its layer resolved and a port: test2/saturating.test.js), 1.x's one-sided
+  `vmax`/`K` refused by name (unbounded on reverse drive, its K independent sites'). Not yet (2.x):
+  a two-state law drawn across an analytic layer, or on a face's or a port's sites.
   Not yet: **2.x**, SRH at a capacitive face (its p₁ would follow the drop: a law input, not a
   constant), and a face reaction drawn across a diffuse layer beside no conductor.
 - **A conductor face's surface species in src2 (1 Dec, Stage 4's B5b), done:** 1.x's #37, a port's

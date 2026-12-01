@@ -25,6 +25,9 @@ import { EPS0, FARADAY, AVOGADRO } from './constants.js';
 import { unitWarnings } from './unit-warnings.js';
 import { isObj } from './kit-error.js';
 
+// a two-state law's parameters in words (constitutive.js saturating)
+const saturatingText = (s) => `two-state, saturating at ${num(s.vmax)} forward and ${num(s.vmaxReverse ?? s.vmax)} backward mol/(m²·s)${isObj(s.K) ? `, K ${Object.entries(s.K).map(([k, v]) => `${k} ${num(v)}`).join(', ')} mol/m³` : ''}`;
+
 function si(v, unit) {
   if (v === 0 || !Number.isFinite(v)) return `${v} ${unit}`;
   const prefixes = [[1e9, 'G'], [1e6, 'M'], [1e3, 'k'], [1, ''], [1e-3, 'm'], [1e-6, 'µ'], [1e-9, 'n'], [1e-12, 'p'], [1e-15, 'f']];
@@ -153,7 +156,7 @@ export function describe(def) {
         const l = fc.links[i], t = linkType(l);
         return t === 'permeability' ? [`${sp.name} ${num(l.P)} m/s`] : t === 'conductance' ? [`${sp.name} ${num(l.G)} S/m²`] : [];
       });
-      const kinetics = (rx) => (rx.srh ? ' (SRH)' : rx.lambda !== undefined ? ` (Marcus–Hush–Chidsey, λ ${num(rx.lambda / FARADAY)} eV)` : rx.k0 !== undefined ? ` (Butler–Volmer, k0 ${num(rx.k0)} mol/(m²·s), α ${rx.alpha ?? 0.5})` : '');
+      const kinetics = (rx) => (rx.srh ? ' (SRH)' : isObj(rx.saturating) ? ` (${saturatingText(rx.saturating)})` : rx.lambda !== undefined ? ` (Marcus–Hush–Chidsey, λ ${num(rx.lambda / FARADAY)} eV)` : rx.k0 !== undefined ? ` (Butler–Volmer, k0 ${num(rx.k0)} mol/(m²·s), α ${rx.alpha ?? 0.5})` : '');
       const rx = (given.reactions ?? []).map((x) => (x.equation ?? '?') + kinetics(x));
       const gates = Object.keys(given.gates ?? {});
       lines.push(`  ${label}: ${law}${align}${diffuse}${lawsOf.length ? `; crossing by a law: ${lawsOf.join(', ')}` : ''}${blocked.length ? `; blocked: ${blocked.join(', ')}` : ''}${rx.length ? `; reactions: ${rx.join('; ')}` : ''}${gates.length ? `; gates: ${gates.join(', ')}` : ''}`);
@@ -169,7 +172,7 @@ export function describe(def) {
     }
     const linked = species.filter((_, i) => linkType(ct.links[i]) !== 'blocked').map((sp) => sp.name);
     const bath = given.bath;
-    const term = bath?.reference === 'phi' ? ' (terminal: the bath φ)' : ct.terminal >= 0 ? ` (terminal ${species[ct.terminal].name})` : '';
+    const term = bath?.reference === 'phi' ? ' (terminal: the bath φ)' : Number.isInteger(ct.terminal) ? ` (terminal ${species[ct.terminal].name})` : ''; // (null, no terminal: null >= 0 is true)
     let she = '';
     if (bath && bath.reference !== 'phi') {
       // the bath's φ against its terminal: V − base, base its reference ion's level at φ = 0 less the
@@ -202,7 +205,7 @@ export function describe(def) {
     if (!isObj(p)) continue;
     lines.push(`  port ${name}: ${drive(p, planar)}, in ${p.region}${Array.isArray(p.window) ? ` from ${si(p.window[0], 'm')} to ${si(p.window[1], 'm')}` : ''}`);
     if ((p.reactions ?? []).length) lines.push(`    an electrode spread through the window, ${typeof p.area === 'number' ? `${num(p.area)} m²` : 'a profile of m²'} of it per m³, reacting:`);
-    for (const rx of p.reactions ?? []) lines.push(`      ${rx.equation}: k0 ${num(rx.k0)} mol/(m²·s), ${rx.lambda !== undefined ? `Marcus–Hush–Chidsey, λ ${num(rx.lambda / FARADAY)} eV` : `α ${rx.alpha ?? 0.5}`}`);
+    for (const rx of p.reactions ?? []) lines.push(`      ${rx.equation}: ${isObj(rx.saturating) ? saturatingText(rx.saturating) : `k0 ${num(rx.k0)} mol/(m²·s), ${rx.lambda !== undefined ? `Marcus–Hush–Chidsey, λ ${num(rx.lambda / FARADAY)} eV` : `α ${rx.alpha ?? 0.5}`}`}`);
     if (isObj(p.capacitance)) lines.push(`    a capacitance of ${num(p.capacitance.C)} F/m² through the window${p.capacitance.zeroCharge !== undefined ? ` (zero charge at ${num(p.capacitance.zeroCharge)} V)` : ''}`);
   }
   if (spec.reactions.length) {

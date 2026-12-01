@@ -73,7 +73,7 @@
 // reason. A result's readouts are lazy (one solution() on first read): x, phi, mu, c, V, Vstd, muStd,
 // flux (each species' along x, per segment), time, terminals[name] = { V, current, charge, supply },
 // interfaces['A|B'] = { flux: { species }, displacement, gates, planes, adsorbates, rates, made,
-// oneWay, diffuse, V, dipole, and on a conductor face with a surface theta { species } and bare } (V
+// oneWay, diffuse, V, dipole, sheetCharge (a pinned or capacitive face's), and on a conductor face with a surface theta { species } and bare } (V
 // and dipole throw why where the face has none: readout.js
 // faceReadouts), ports[name], bulkReactions, amounts, electrolytes, mixtures, and the indicators
 // (electrodes, resolution, layers, neutralBulk, gridLayers). On a failed result each
@@ -409,7 +409,7 @@ function readoutOf(s, k, portNames = []) {
   if (k === 'interfaces') {
     const interfaces = {};
     for (const fr of s.faceReadouts ?? []) {
-      const g = interfaces[fr.name] = { flux: fr.flux, displacement: fr.displacement, gates: {}, planes: {}, adsorbates: {}, rates: [], made: fr.made, oneWay: fr.oneWay, diffuse: fr.diffuse, links: fr.links, ...(fr.theta && { theta: fr.theta, bare: fr.bare }) };
+      const g = interfaces[fr.name] = { flux: fr.flux, displacement: fr.displacement, gates: {}, planes: {}, adsorbates: {}, rates: [], made: fr.made, oneWay: fr.oneWay, diffuse: fr.diffuse, links: fr.links, ...(fr.sheetCharge !== null && fr.sheetCharge !== undefined && { sheetCharge: fr.sheetCharge }), ...(fr.theta && { theta: fr.theta, bare: fr.bare }) };
       for (const [key, v, why] of [['V', fr.V, NO_V], ['dipole', fr.dipole, NO_DIPOLE]]) {
         if (v !== null) g[key] = v;
         else Object.defineProperty(g, key, { get() { throw new ResultError(why(fr.name)); }, enumerable: false });
