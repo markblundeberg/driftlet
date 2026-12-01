@@ -13,9 +13,9 @@
 // transit time reads the electrons' flux along x (B7's r.flux), checked here against the collector's
 // terminal current, where the electrons alone carry it. On 1 Dec 2026 2.0's τ_B was Kroemer's to
 // 1.6e-3 at V_BE 1.1 V, every grading (the page says 0.4%). Each
-// cold solve took ~6 s (the steady policy's ramp, 132 stages here) where 1.x's took ~0.2 s, so each
-// grading is solved cold once and the other V_BE reached from it (what the ramp fights: ROADMAP's
-// "where 2.0 is slower than 1.x").
+// cold solve took ~6 s (the steady policy's ramp, 132 stages here) where 1.x's took ~0.2 s; from a
+// secant predictor (steady.js, loose-ends 3 item 5) 10 stages, ~0.8 s. Each grading is solved cold
+// once and the other V_BE reached from it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, units, FARADAY as F, GAS_CONSTANT } from '../src2/index.js';
@@ -145,4 +145,15 @@ test('the graded base\'s conduction band slopes at up to 1.2 meV/nm, read as the
   assert.ok(Math.abs(-r.Vstd['e-'][gm] - (lerp(A.species['e-'].mu0, muB['e-'], f) / F - r.phi[gm])) < 1e-9, 'Vstd is μ°/(zF) + φ');
   const slope = ((Ec(t.from + 10e-9) - Ec(t.to - 10e-9)) / (t.to - t.from - 20e-9)) * 1e-9;
   assert.ok(Math.abs(slope - 1.2e-3) < 0.1e-3, `E_c's slope ${slope} eV/nm`);
+});
+
+// The cold solve's ramp (steady.js's predictor): from the last accepted point alone, a 1/32 step jumped
+// the collector contact's held levels by 2.418 RT while the interior stayed, Newton's first correction
+// of the exponential residual was e^Δ − 1 (−10.219 RT for the electrons, −92 for the minority holes,
+// which move by +2.42), maxStep damped it to 0.106 and the holes diverged: every 1/32 step failed and
+// every 1/64 converged, 132 stages. From the line through the last two points: 10.
+test('the HBT\'s cold solve ramps from a secant predictor: 10 stages where the last point alone took 132', () => {
+  const r = hbt(0, 1.1).solve();
+  assert.ok(r.ok, r.reason);
+  assert.ok(r.diagnostics.ramp <= 16, `${r.diagnostics.ramp} ramp stages`);
 });

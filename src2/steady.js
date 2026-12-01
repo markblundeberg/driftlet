@@ -323,8 +323,9 @@ function finishUnbounded(L, ws, replaced, size, finish, regular, stepTol) {
 // says so in place of its bound, a correction under stopTol after it being that rounding's; and on the
 // last iteration Newton has, rows passing, it takes the state as it stands (every check applying)
 // rather than refuse it. Never earlier: a floor estimate is a guess, and 1e-10 bare, accepted at the
-// floor 26 iterations early, was refused there by Kirchhoff, which the state Newton went on to find
-// passed. bounded() doesn't refine it: the same plain rows round the same.
+// floor as soon as it was met, was refused there by Kirchhoff (its currents rounding at equilibrium),
+// where the state Newton went on to find (iteration 40) passed. bounded() doesn't refine it: the same
+// plain rows round the same.
 // coherent: whether the last FLOOR_RUN corrections add up, their sum over twice the largest. At a
 // rounding floor each correction aims at the root as this evaluation's rounding places it, so the
 // next undoes the last one's noise and their sum telescopes to two noises (at most twice the
@@ -1454,11 +1455,27 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   const ramped = kinds.findIndex((k, j) => k === 'I' && value[j] !== eq[j]), trail = [];
   const track = (fr, st) => { if (ramped >= 0) { const sl = model.layout.terminalSlot[ramped]; trail.push([fr, (st.u[sl] + st.uLo[sl]) * model.VT]); } };
   track(0, base.state);
+  // Each step's Newton starts from the line through the last two accepted points (a secant predictor),
+  // and where that fails, from the last point, as before. From the last point alone, a contact's held
+  // levels jumped by the step while the interior's didn't, and Newton's first correction of an
+  // exponential residual is e^Δ − 1, not Δ: on the HBT's cold solve (V_CE 2 V, 2.418 RT a 1/32 step)
+  // the subcollector's electrons were corrected by −10.219 RT where they move by −2.418, the minority
+  // holes by −92 where they move by +2.42, maxStep damped the step to 0.106 and the holes' corrections
+  // then grew tenfold an iteration: every 1/32 step failed, every 1/64 converged, 132 stages (68
+  // failed), ~10 s. From the secant, 10 stages (3 failed), ~0.8 s (loose-ends 3, item 5).
+  let previous = null;
   while (f < 1) {
     const next = Math.min(1, f + step);
-    const r = runNewton(model, base.state, at(next), options, { useIslands: !!firstRefusal, probeIslands });
+    let r;
+    if (previous) {
+      const u = Float64Array.from(base.state.u), uLo = Float64Array.from(base.state.uLo), lean = new Float64Array(u.length);
+      for (let k = 0; k < u.length; k++) lean[k] = (base.state.u[k] - previous.state.u[k]) + (base.state.uLo[k] - previous.state.uLo[k]);
+      addToState(u, uLo, lean, (next - f) / (f - previous.f));
+      r = runNewton(model, { ...base.state, u, uLo }, at(next), options, { useIslands: !!firstRefusal, probeIslands });
+    }
+    if (!r?.ok) r = runNewton(model, base.state, at(next), options, { useIslands: !!firstRefusal, probeIslands });
     steps++;
-    if (r.ok) { base = r; f = next; track(f, r.state); step = Math.min(0.5, step * 2); continue; }
+    if (r.ok) { previous = { f, state: base.state }; base = r; f = next; track(f, r.state); step = Math.min(0.5, step * 2); continue; }
     step /= 2;
     // A Newton stall on plain rows at a state with islands goes to island rows at once: halving the
     // step first only crawls (the open base's cold solve spent 980 of its 1033 factorizations there,
