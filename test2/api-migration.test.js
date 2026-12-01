@@ -249,7 +249,6 @@ const PENDING = [
   ['links at a pinned face', NOT_YET, () => compile({ ...def(), interfaces: { 'n|p': { species: { 'e-': { type: 'conductance', G: 1 } } } } }), /'equilibrium' and 'blocked'/],
   ['a face reaction at a non-conductor face', NOT_YET, () => { const a = axonDef(); compile({ ...a, interfaces: { 'out|in': { ...a.interfaces['out|in'], reactions: [{ equation: 'K+(left) = K+(right)', k0: 1 }] } } }); }, /reactions/],
   ['interface SRH', NOT_YET, () => compile({ ...def(), interfaces: { 'n|p': { reactions: [{ equation: 'e-(left) + h+(right) = 0', srh: { vn: 1, vp: 1 } }] } } }), /reactions/],
-  ["`lambda` (Marcus–Hush–Chidsey)", NOT_YET, () => compile(electrode({ reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 10, lambda: units.eV(0.5) }] })), /lambda/],
   ["a reaction's `vmax`, `K`", '**dropped**', () => compile(electrode({ reactions: [{ equation: 'Fe3+ + e- = Fe2+', vmax: 1e-6, K: { 'Fe3+': 1 } }] })), /vmax/],
   ["a bulk reaction's `kf` as a profile", LATER, () => compile({ ...def(), bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: { x: [0, 2e-6], values: [1e8, 1e8] } } }] }), /profile/],
   ["a contact's `bath` of another material", NOT_YET, () => compile(salt({ contacts: { left: { V: 0, bath: { c: { 'Na+': 1, 'Cl-': 1 }, reference: 'Cl-', material: 'water' } } } })), /material/],

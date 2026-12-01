@@ -380,7 +380,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `conductance`, `exchange` links at a pinned face | the same | **2.0.0, not yet** |
 | a face reaction at a non-conductor face, `(left)`/`(right)` labels (ion transfer, a pump) | the same | **2.0.0, not yet** |
 | interface SRH, `srh: { vn, vp }` at a face; exciton splitting | the same | **2.0.0, not yet** |
-| a face or port reaction's `lambda` (Marcus–Hush–Chidsey) | the same | **2.0.0, not yet** |
+| a face or port reaction's `lambda` (Marcus–Hush–Chidsey) | the same | — |
 | a reaction's `vmax`, `K` (saturating kinetics) | mass action with its participants held (below) | **dropped** |
 | a reaction's `fixed` participants (`'Ag(s)'`, H₂O, H₂, ATP) in `bulkReactions`, at a conductor's face, at a port | the same | — (at a face beside no conductor: with the `(left)`/`(right)` labels, 2.0.0, not yet) |
 | `fixed: { photon: μ }` generating from a photon reservoir | the same (a reversible chemostat at μ, as 1.x's); for light as a constant rate, `light: { name: { material, rate } }` | — |

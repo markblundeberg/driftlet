@@ -2,6 +2,7 @@
 // input. All operands in an expression have the same width. Operations write
 // out in place, may alias either operand, and allocate nothing.
 import { bernoulli as B, bernoulliDerivative as dB } from './kernels/bernoulli.js';
+import { mhcIntegral } from './kernels/marcus.js';
 
 export function seed(out, value, lane = -1) {
   out.fill(0);
@@ -72,6 +73,13 @@ export function expm1xSlope(x) {
 }
 export function phi(out, x) {
   return unary(out, x, expm1x(x[0]), expm1xSlope(x[0]));
+}
+
+// Marcus–Hush–Chidsey's integral I(λ, x) (kernels/marcus.js), λ = lam in RT; its slope ∂I/∂x the
+// kernel's own (checked against mpmath there)
+export function mhc(out, x, lam) {
+  const { I, dI } = mhcIntegral(lam, x[0]);
+  return unary(out, x, I, dI);
 }
 
 export function bernoulli(out, x) {

@@ -39,6 +39,7 @@ import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
 import { KIND, rkConvex, excessAt } from './statistics.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { buildGrid, applyGeometry, crossSection, defaultSpacing, gridGiven } from './grid.js';
+import { mhcIntegral } from './kernels/marcus.js';
 
 export class SliceError extends Error {
   constructor(message) {
@@ -79,6 +80,20 @@ const nonNegative = (v, path) => {
 };
 
 // Fields of an object: those of the slice, then those 1.x has that the slice refuses.
+// Marcus–Hush–Chidsey kinetics (lambda, the reorganization energy, in place of alpha; 1.x's
+// src/device.js): one electron to or from the metal (|ν z| = 1 for its carrier, the reaction's one
+// participant from the metal's side), to or from a molecule or ion (no band carrier, e±/h±, among
+// the rest). → { lam: λ/RT, I0: I(λ, 0) } for constitutive.js marcus, or null where no lambda.
+function mhcOf(rdef, rp, RT, species, carrier, rest) {
+  if (rdef.lambda === undefined) return null;
+  need(rdef.alpha === undefined, `${rp}: give lambda (Marcus–Hush–Chidsey) or alpha (Butler–Volmer), not both`);
+  const lam = positive(rdef.lambda, `${rp}.lambda (the reorganization energy, J/mol; units.eV(…) converts)`) / RT;
+  need(lam <= 1000, `${rp}.lambda is ${shown(lam)} RT, past what the rate can be computed for (≤ 1000 RT); reorganization energies are 0.2 to 2 eV, units.eV(0.5) for 0.5 eV`);
+  need(carrier.length === 1 && Math.abs(carrier[0].nu * species[carrier[0].i].z) === 1, `${rp}: Marcus–Hush–Chidsey kinetics is one electron to or from the metal, its carrier with |ν z| = 1 (for more, write the rate-determining one-electron step)`);
+  need(!rest.some((t) => t.i !== undefined && Math.abs(species[t.i].z) === 1 && /^[eh][+-]$/.test(species[t.i].name)), `${rp}: Marcus–Hush–Chidsey kinetics is for an electron to or from a molecule or ion, not between a metal's band and a semiconductor's`);
+  return { lam, I0: mhcIntegral(lam, 0).I };
+}
+
 function fields(obj, path, slice, later = []) {
   for (const k of Object.keys(obj)) {
     if (obj[k] === undefined || slice.includes(k)) continue;
@@ -239,8 +254,8 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   const reactions = (idef.reactions ?? []).map((rdef, k) => {
     const rp = `${path}.reactions[${k}]`;
     need(isObject(rdef), `${rp} must be an object`);
-    for (const later of ['left', 'right', 'lambda', 'srh', 'vmax', 'K']) need(rdef[later] === undefined, `${rp}.${later}: planned (A2), not built: Butler–Volmer as an equation or nu, with k0 and alpha (and fixed)`);
-    fields(rdef, rp, ['equation', 'nu', 'k0', 'alpha', 'fixed']);
+    for (const later of ['left', 'right', 'srh', 'vmax', 'K']) need(rdef[later] === undefined, `${rp}.${later}: planned (A2), not built: Butler–Volmer as an equation or nu, with k0 and alpha (and fixed), or Marcus–Hush–Chidsey with lambda`);
+    fields(rdef, rp, ['equation', 'nu', 'k0', 'alpha', 'lambda', 'fixed']);
     const all = stoichiometry(rdef, rp), where = rdef.equation === undefined ? `${rp}.nu` : `${rp}.equation`;
     need(new Set(all.map((t) => t.name)).size === all.length, `${where}: a participant appears twice; give the net reaction`);
     // (a participant that isn't a species is fixed: a solid's, the solvent's, a gas's, at its μ)
@@ -255,7 +270,9 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
     need(nu.some((t) => t.plane === 'metal'), `${where}: no electron crosses (the metal's carrier takes no part): not an electrode reaction`);
     const k0 = positive(rdef.k0, `${rp}.k0 (mol/(m²·s))`), alpha = rdef.alpha === undefined ? 0.5 : finite(rdef.alpha, `${rp}.alpha`);
     need(alpha >= 0 && alpha <= 1, `${rp}.alpha must be in [0, 1], got ${alpha}`);
-    return { k0, alpha, nu, fixedA, fixed, equation: rdef.equation ?? null };
+    // (or Marcus–Hush–Chidsey: mhc in place of alpha)
+    const mhc = mhcOf(rdef, rp, RT, species, nu.filter((t) => t.plane === 'metal'), nu.filter((t) => t.plane !== 'metal'));
+    return { k0, alpha: mhc ? null : alpha, mhc, nu, fixedA, fixed, equation: rdef.equation ?? null };
   });
   // (its stack is the one source: features.js reads the metal's side from its planes, C and
   // zeroCharge from its gaps)
@@ -940,7 +957,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     const reactions = (pdef.reactions ?? []).map((rdef, q) => {
       const rp = `${path}.reactions[${q}]`;
       need(isObject(rdef), `${rp} must be an object`);
-      fields(rdef, rp, ['equation', 'nu', 'k0', 'alpha', 'bare', 'fixed'], ['lambda']);
+      fields(rdef, rp, ['equation', 'nu', 'k0', 'alpha', 'lambda', 'bare', 'fixed']);
       const all = stoichiometry(rdef, rp), where = rdef.equation === undefined ? `${rp}.nu` : `${rp}.equation`;
       need(new Set(all.map((t) => t.name)).size === all.length, `${where}: a participant appears twice; give the net reaction`);
       // (a participant neither a species nor the port's surface species is fixed: a solid's, a gas's, at its μ)
@@ -968,7 +985,9 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       const delta = nu.reduce((t, x) => t + (x.at === 'surface' ? x.nu : 0), 0);
       // (m: the bare sites its transition state holds; features.js writes them as θ₀^(m − αΔ) on a
       // prefactor at the coverages)
-      return { k0, alpha, nu, bare: surface.length ? Math.max(delta, rdef.bare ? 1 : 0) : 0, delta, chemical, fixedA, fixed };
+      // (or Marcus–Hush–Chidsey, as at a face: one electron from the electrode, so never a chemical step)
+      const mhc = mhcOf(rdef, rp, RT, species, nu.filter((t) => t.at === 'outside'), nu.filter((t) => t.at === 'node'));
+      return { k0, alpha: mhc ? null : alpha, mhc, nu, bare: surface.length ? Math.max(delta, rdef.bare ? 1 : 0) : 0, delta, chemical, fixedA, fixed };
     });
     surface.forEach((s, q) => need(reactions.some((rx) => rx.nu.some((t) => t.at === 'surface' && t.s === q)), `${path}.surface.${s.name}: no reaction of the port makes or uses it`));
     need(surface.length === 0 || reactions.length, `${path}.surface: only an electrode (a port with reactions) has a surface`);

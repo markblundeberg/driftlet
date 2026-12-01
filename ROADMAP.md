@@ -965,8 +965,7 @@ one when this list is worth it.
   port-links.test.js); an electrode's surface, Langmuir with 1.x's site kinetics (port-surface.test.js);
   gated membrane ports, cable theory out of them (cable.test.js); a wire on a conductor, a floating
   electrode (wire.test.js). docs/internals.md "A port's links, gates, surface and wire". Not yet:
-  `area` as a profile; `fixed` participants (a metal's own μ, Fe(s)) and Marcus–Hush–Chidsey on a
-  port's reactions; a bath under non-ideal statistics or a graded region; links into an insertion
+  `area` as a profile; a bath under non-ideal statistics or a graded region; links into an insertion
   host; a point window holding one node's level (1.x's `to === from`; a window of no width is refused
   here, as it is for an electrode); reactions in an ε > 0 region (1.x refused them too); a reaction's
   outside participants beyond its terminal species. Limits found: a surface whose sites no reaction
