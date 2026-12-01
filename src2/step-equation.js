@@ -398,6 +398,23 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
         }
         return into;
       },
+      // each row's storage part for given changes (storageRows, below): a kept row's own, an island's
+      // its stores' sum, a cut's its weighted stores and its terminal's charge, 0 on a pin
+      storageRows(stores, plates, into) {
+        storageRows(stores, plates, into);
+        for (const r of this.replaced.rows) into[r] = 0;
+        for (let i = 0; i < nb; i++) {
+          const t = terms[i];
+          let v = 0;
+          if (i < islands.length) for (const st of t.stores) v += a * stores[st.index];
+          else {
+            for (const pair of t.stores) v += pair[1] * a * stores[pair[0].index];
+            v += a * plates[cuts[i - islands.length].t];
+          }
+          into[n + i] = v;
+        }
+        return into;
+      },
       residual(x) {
         residual(x);
         finalF.set(F); finalScale.set(scale); finalSensitivity.set(sensitivity);
@@ -651,12 +668,34 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     for (let r = 0; r < n; r++) into[r] = balance[r] ? x.ws.F[r] : 0;
     return into;
   }
+  // Each row's storage part for given changes of the stores (stores, by store index) and of the
+  // terminals' charges (plates), weighted by the time formula's a and with no history term: the linear
+  // map the residual applies to a step's changes (a store's own row; a terminal's row, its supplies'
+  // rows and its charge), 0 on an algebraic row. advance.js's Milne estimate passes its storage gap
+  // through it and the step's factor.
+  function storageRows(stores, plates, into) {
+    rowStorage.fill(0);
+    for (let r = 0; r < n; r++) into[r] = 0;
+    for (const st of L.stores) {
+      const row = st.row;
+      if (row < 0) continue;
+      const v = a * stores[st.index];
+      rowStorage[row] += v;
+      if (row < n) into[row] += v;
+    }
+    for (const { ts, t, supplies } of terminalRows) {
+      let d = a * plates[t];
+      for (const pair of supplies) d += pair[1] * rowStorage[pair[0]];
+      into[ts] += d;
+    }
+    return into;
+  }
 
   return {
     F, scale, sensitivity, current, displacement, supply, ties: ties.value, size: n,
     get currentFloor() { return currentFloor; },
     get currentResolution() { return currentResolution; },
-    residual, check, islandEquation, cutEquation, rates,
+    residual, check, islandEquation, cutEquation, rates, storageRows,
     // (its lease on the model's symbolic part, symbolicLease: once the caller is done with it)
     release: () => lease.release(),
     use(before, older, dt, last) {

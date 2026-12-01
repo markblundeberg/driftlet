@@ -815,6 +815,32 @@ one when this list is worth it.
   - **Where it gives ground.** The MOS at 1e-3 (0.036 of its scale against 0.0061), the charged well at
     1e-6 (1.9 against 1.4), the forward diode's in-decay point at 1e-3 (1.3 against 0.4, its estimate
     1.02 of its error); a blocking salt cell's ramp takes 3.3× the steps at equal factorizations.
+  - **The Milne review's fixes (2.0/milne-fixes).** Its gap is now taken in the stored amounts and
+    passed through the step's factor, and read as 1.5× the step's local error, what a step commits at
+    equal steps (it read 0.67 of it in a run, 0.39 after a halving, and through the unknowns' third
+    derivative: on the Brusselator's cycle 3.2× step doubling's phase drift, now 1.1×). 1.17× and 1.14×
+    the factorizations on the fifteen at 1e-3 and 1e-4, the CV +11% (its zero crossing 1.1× its scale,
+    was 1.6×), the axon +2.6%. A call's end and breakpoints are reached by two even steps (a sliver's
+    resolution had loosened the promise). An undeclared jump is now stepped across (its end the declared
+    run's), where step doubling still underflows and names it. Open from it:
+  - **What local error control doesn't cover.** A limit cycle's phase error grows as t (8.1e-5 of t at
+    the default, as rtol); a growing mode near its unstable steady state can be stepped over at long
+    steps. advance.js's head says so; advance.unstable-rest catches the second where the steps followed
+    an oscillation into the state (three regular half periods). Not caught: a start at the steady state
+    itself, a start so close that the steps outgrow the period within its first cycle (the Brusselator
+    at b = 2.1, δ = 1e-6), a real growing mode (a saddle). A global estimate for the amounts (the carried
+    error E, read only at terminals now) would see a cycle's drift, not a mode stepped over.
+  - **The committed error's memory.** BDF2's committed error carries b/a of the last step's; read with
+    it the controller chattered (the open base at 1e-4: 682 rejections against 2), so the estimate is
+    memoryless: 0.79 of what a step commits after a halving, 0.78 while steps shrink ×0.8 a step. A
+    controller that sizes the next step from c(h) = L(q)h³ + (b/a)c₋₁ would read 1.0 everywhere.
+  - **A current check on the readings (the review's M4).** Each held-voltage current checked on its
+    reading's error under the filtered state error, in place of the charge it passed: on the ε = 0 NaCl
+    cell at 1 MHz 694 factorizations where the charge's check takes 5,862 (error 0.095× its scale against
+    0.0006×), the fifteen at 0.50× and 0.55× the factorizations; but the worst ratios rose to step
+    doubling's (the reverse diode 1.7, the ε = 0 cell 1.6) and the Fe CV's zero crossing came back 5.8×
+    its scale (its own estimate 2.8×, the call rerun, +47%), so not taken. Behind a small R the reading,
+    (V_app − V)/R, needs a floor for the state's resolution (the steps collapsed to 1e-15 s without one).
 - **src2 advance: a held current with gates at a tight stepTol.** The axon held at a current has
   its steps refused at stepTol ≤ 1e-12, Newton over 24 iterations on the m gate's row. It runs
   at the default. The harness's decay-vs-advance check is skipped there; held at a voltage it

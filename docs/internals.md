@@ -724,11 +724,21 @@ The driver reports steps that fell back to BE because of their ratio in
 `diagnostics.ratioFallbacks` and the largest such ratio in `diagnostics.maxFallbackRatio`.
 By default (`errorEstimate: 'milne'`) a BDF2 step's error comes from the trial against a quadratic
 predictor through the last three accepted samples, Milne's device: one Newton solve a step where two
-half steps take three. Its terminal check is on the charge each terminal passed,
+half steps take three. The gap is taken in the stored amounts, where BDF2's error is (each store's and
+each terminal charge's change against the predictor's through the last three samples' storage), and
+passed through the step's own factor, $`e = J^{-1} a\,(\text{the gap's rows})`$ (`step-equation.js`
+`storageRows`, one substitution): that gives the potentials their share and leaves a stiff or algebraic
+row only what its coupling gives it. Its norm is the states' between the trial and the trial less
+$`e`$, scaled to 1.5 times the step's local error, what a step commits at equal steps (BDF2's error from
+its own history, the last step's leaking through $`b/a`$, is $`3/2`$ of the error from exact history
+there). Its terminal check is on the charge each terminal passed,
 $`\Delta P = (h I + b\,\Delta P_{-1})/a`$, BDF2's own integral of the current, which errs as a state does
 at any step ratio, rather than on the currents, whose differencing bias changes with the step ratio
 (at every landing of a record) and whose round-off goes as $`1/h`$. The predictor's chain is carried
-from call to call in `state.history.milne`. The first three steps after a call's start (or its
+from call to call in `state.history.milne`. A call that ends near a steady state, after steps long
+against an oscillation they followed, asks `stability()` there and warns where a mode grows
+(`advance.unstable-rest`): local error control holds each step, and a growing mode stepped over at
+long steps is damped, not seen (advance.js's head says what the control covers). The first three steps after a call's start (or its
 carried chain's), a breakpoint or a jump, a BE step, and every step under `errorEstimate: 'halves'`,
 compare the trial to two half steps instead, using the state and terminal currents; that current
 comparison counts the two solves' round-off floors from differentiating the charge balance in its
@@ -1042,7 +1052,9 @@ a held current, to 0 (`cold.sealed`; a sealed stretch's amount is the c0 it gave
 (`solve.unbounded`), steps on errorScale 'change''s floor (`advance.change-floor`), a held current
 past what an electrode's reaction can be supplied with, its reactant under 1% of its most at the
 reaction's node while the terminal's $`|dV/dt|`$ grows (`advance.runaway`: the species, the limiting
-current where steady's ramp stalls, V's rate; the run-away is the model's transient and is returned), a branch event
+current where steady's ramp stalls, V's rate; the run-away is the model's transient and is returned), a call
+that ends at a steady state stability() finds unstable after steps long against an oscillation it
+followed (`advance.unstable-rest`: the mode's growth rate and period, the step that damped it), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
 impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`). Never a refusal.
 

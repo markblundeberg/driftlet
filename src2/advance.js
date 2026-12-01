@@ -57,6 +57,29 @@
 // cells) kept its promise under 'local' (0.6–2.6 times rtol at the end), and 'global' overkept it
 // (0.03–0.06) at 3–7 times the steps, 2e5 for 10 s at rtol 1e-7. There 'local' is the cheaper
 // honest choice.
+// What that covers: the error control is local. Each step's error is held to κ·rtol, and that bounds
+// the returned state's error only where the trajectory forgets its errors, a flow that contracts, so an
+// error committed early decays or at worst stays while later ones join it: a decay, a relaxation to
+// rest, a response that follows its drive (the fifteen devices above, and every check below). Where
+// the flow doesn't contract, the errors add up or grow, and no step's check sees it:
+// - On a limit cycle, an oscillation that sustains itself with no drive to lock its phase, the phase
+//   error grows linearly with time: the Brusselator's cycle at b = 3 runs fast by 8.1e-5 of t at the
+//   default and 7.3e-6 at rtol 1e-4, in proportion to rtol (step doubling 7.1e-5; 2.29e-4 before the
+//   Milne review's M3), so its state at a time drifts past the promise within some tens of periods
+//   (X was 32× rtol off at 100 s under the old estimate) while its period stays within rtol.
+// - A growing mode started near its unstable steady state can be stepped over: the departure's error
+//   falls under the tolerance, the steps grow past the mode's period, and BDF2 at such steps damps a
+//   growing mode as it damps a decaying one. The Brusselator past its Hopf (b = 2.1), started 1e-4 off,
+//   came back at its steady state to 2e-11, ok, where the truth is a cycle from −28% to +45% (the
+//   review's M1). Where the steps followed an oscillation into the state the call ends at, a warning
+//   says so (advance.unstable-rest, from stability() there: restCheck, below); a start at the steady
+//   state itself, one so near it that the steps outgrow the period within the first cycle (b = 2.1,
+//   1e-6 off), or a real growing mode with no oscillation to follow, it doesn't see.
+// What a caller can do: a tighter rtol (the phase error goes as rtol); a maxStep under the period
+// (BDF2 damps an oscillation at ω by ~ω⁴h³/4 a second, so a growth σ survives where ω·h < (4σ/ω)^(1/3):
+// h under P/18 for a growth of 1% of ω, P/10 for 6%); errorEstimate 'halves', a little stricter; and
+// stability() on a rest state a call ends at, which says whether a mode grows there. The measured
+// ratios above are on contracting flows only.
 // A terminal current is held to more than the norm sees: each held terminal's current is read from
 // the state and returned with currentError, advance's own estimate of its error at that time; where
 // that estimate exceeds 3·(rtol·max(|I|, |ΔI|) + currentAtol + currentResolution), ΔI the current's
@@ -198,6 +221,7 @@ import { stateFacts } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { solve, chargedAtRest, coldCharge, exhaustedReactant } from './steady.js';
+import { stability } from './stability.js';
 import { stateCurrent } from './state-current.js';
 import { solution } from './readout.js';
 
@@ -824,10 +848,31 @@ function attemptRun(model, state, drive, options, control, leases) {
   // errorEstimate 'milne' (the default): the step's solution (the corrector) against a quadratic predictor
   // through the last three accepted samples, Milne's device, in place of the two half steps: one Newton
   // solve a step instead of three. Taken on a BDF2 step once three steps are accepted since the call's start
-  // (or its carried chain's), a breakpoint or a jump; before, the two half steps. Its local error, for
-  // variable-step BDF2 (a = 1 + q/(1+q), b = q²/(1+q), q = h/h₁): LTE = −[a·h³ − b·((h+h₁)³ − h³)]·x‴/(6a),
-  // x‴ ≈ 6·(x_c − x_p)/(h·(h+h₁)·(h+h₁+h₂)) from the predictor's Newton form (2/9 of the gap at equal
-  // steps; the predictor's error alone, so 11/9 of the corrector's at equal steps: conservative).
+  // (or its carried chain's), a breakpoint or a jump; before, the two half steps.
+  // The gap is taken in the stored amounts, where BDF2's error is: each store's change and each terminal
+  // charge's over the step against the predictor's through the last three samples' storage,
+  // ΔS + l₁·ΔS₁ + l₀·(ΔS₁ + ΔS₂) (the l's the predictor's weights), as the charge passed is below; then
+  // through the step's own factor, e = J⁻¹·a·(the gap's rows) (step-equation.js storageRows, one
+  // substitution), which gives the potentials theirs and leaves a stiff or algebraic row only the error
+  // its coupling gives it (Shampine's filter); its norm is statesError between the trial and the trial
+  // less e. (The predictor through the unknowns read their third derivative, a level's ln-amount's,
+  // not the amounts': u‴ = S‴/S − 3S′S″/S² + 2(S′/S)³, and where an amount swings tenfold, on the
+  // Brusselator's cycle, the gap had the wrong sign on its slow limb.) The gap reads g·S‴: the
+  // predictor's own error h·H·HH/6 (H = h + h₁, HH = H + h₂) plus its history's, the step's committed
+  // error Δ less the line through the last two (D, below), Δ = c·S‴ with c = L(q)·h³ + (b/a)·c₋₁ (BDF2's
+  // local error from exact history, L(q) = (1+q)²/(6q(1+2q)), 2/9 at equal steps, plus the last step's
+  // error leaking through its history, b/a; on the cycle that recursion held to a few percent). The
+  // estimate is 1.5·L(q)·h³·S‴, what a step commits at equal steps (1/3 against 2/9); the memory, which
+  // the controller (sizing the next step from this one's estimate alone) doesn't follow, is left out:
+  // read with it the open base at rtol 1e-4 chattered, 682 rejections against 2, all on the charge check,
+  // the steps cycling through ×0.4–1.8 every ~7. So it reads 1.0 of what a step commits at equal steps,
+  // 0.79 after a halving, 1.22 after a doubling, 0.78 while steps shrink by 0.8 a step.
+  // (Before, C·gap with C = |a·h³ − b·(H³ − h³)|/(a·h·H·HH), 2/9 at equal steps, through the unknowns:
+  // right from exact history, 11/9 of the error, but in a run the history is the integrator's own, its
+  // error drifting by Δ a step, so the gap read the predictor's error alone, and C·gap was 0.67 of what
+  // a step commits at equal steps, 0.39 after a halving (the Milne review's M3, by mpmath and by hand);
+  // with the unknowns' third derivative, the Brusselator's cycle at b = 3 ran fast by 2.29e-4 of t at
+  // rtol 1e-3, 3.2× step doubling's 7.1e-5, its state 32× rtol off by 100 s: the review's M2.)
   // A terminal's current is checked on the charge it passed, P: over a step ΔP = (h·I + b·ΔP₋₁)/a (record's
   // charge, BE's h·I), so a·ΔP − b·ΔP₋₁ = h·I, BDF2's own integral of the current, which errs as a state
   // does at any step ratio. The gap is ΔP against its predictor through the last three P's, judged against
@@ -853,10 +898,23 @@ function attemptRun(model, state, drive, options, control, leases) {
   // its scale at its zero crossing (step doubling 6–9×), at 0.54–0.57× the factorizations; the axon at
   // 300 landings at 0.33–0.39×. Near the charges' floor (the CV at rtol 1e-5, the floor ~100× the scale)
   // it rejects single steps, 2.8% of them, and doesn't collapse: a halved step reads lower.
+  // The gap in the stored amounts and the 1.5 (2.0/milne-fixes) cost 1.17× and 1.14× those
+  // factorizations at rtol 1e-3 and 1e-4 on the fifteen (steps 1.18×, 1.16×; every device within its
+  // promise, the worst of four 0.65 and 0.71 where it was 0.74 and 0.75), +11% on the CV (its zero crossing 1.1× its scale, 0.067×
+  // where |I| is over 1% of its peak) and +2.6% on the axon; the cycle's drift came to 8.1e-5 of t at
+  // rtol 1e-3 and 7.3e-6 at 1e-4, as rtol (step doubling 7.1e-5 at 1e-3).
   const milne = !fixed && method === 'bdf2' && opts.errorEstimate === 'milne';
-  const oldest = milne ? sample(model) : null, pred = milne ? sample(model) : null;
+  const oldest = milne ? sample(model) : null, pred = milne ? sample(model) : null, filtered = milne ? sample(model) : null;
   // (ΔP of the last two accepted steps, and their charge floors)
   const passed = milne ? [new Float64Array(nextV.length), new Float64Array(nextV.length)] : null, passedFloor = [0, 0];
+  // (each store's change and each terminal charge's over the last two accepted steps, the predictor's
+  // history in the stored amounts; the step being tried's, taken once a trial; the gap; and the
+  // committed coefficient c of the last two accepted steps, Δ = c·S‴, 0 for a BE step)
+  const nS = L.stores.length;
+  const stored = milne ? [new Float64Array(nS), new Float64Array(nS)] : null, plated = milne ? [new Float64Array(nT), new Float64Array(nT)] : null;
+  const stepS = milne ? new Float64Array(nS) : null, stepQ = milne ? new Float64Array(nT) : null, gapS = milne ? new Float64Array(nS) : null, gapQ = milne ? new Float64Array(nT) : null;
+  const committed = [0, 0];
+  let stepTaken = false, milneCheck = pred;
   // (hOldest: the step from the oldest sample to older, kept as a step, not a difference of clock times:
   // late on the clock the difference loses the step's low bits, and a run at t0 = 600 s was no longer
   // the one at 0 to the bit)
@@ -874,24 +932,64 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!(chain && validPair(chain.oldest ?? {}, L.n) && Number.isFinite(chain.oldest.time) && chain.oldest.time < older.time &&
       Number.isSafeInteger(chain.depth) && chain.depth >= 0 && Array.isArray(chain.passed) && chain.passed.length === 2 &&
       chain.passed.every((P) => P instanceof Float64Array && P.length === nT0 && P.every(Number.isFinite)) &&
-      Array.isArray(chain.floors) && chain.floors.length === 2 && chain.floors.every((f) => Number.isFinite(f) && f >= 0))) return fail('invalid transient history (its Milne chain, state.history.milne)');
+      Array.isArray(chain.floors) && chain.floors.length === 2 && chain.floors.every((f) => Number.isFinite(f) && f >= 0) &&
+      [chain.stores, chain.plates].every((pair, i) => Array.isArray(pair) && pair.length === 2 && pair.every((v) => v instanceof Float64Array && v.length === (i ? nT : nS) && v.every(Number.isFinite))) &&
+      Array.isArray(chain.committed) && chain.committed.length === 2 && chain.committed.every((c) => Number.isFinite(c) && c >= 0))) return fail('invalid transient history (its Milne chain, state.history.milne)');
     oldest.u.set(chain.oldest.u); oldest.uLo.set(chain.oldest.uLo); tOldest = chain.oldest.time; depth = chain.depth;
     hOldest = Number.isFinite(chain.step) && chain.step > 0 ? chain.step : older.time - tOldest;
     chain.passed.forEach((P, k) => passed[k].set(P)); chain.floors.forEach((f, k) => { passedFloor[k] = f; });
+    chain.stores.forEach((v, k) => stored[k].set(v)); chain.plates.forEach((v, k) => plated[k].set(v)); chain.committed.forEach((c, k) => { committed[k] = c; });
+  }
+  // BDF2's committed coefficient for a step of h after h1: Δ = c·S‴, c = L(q)·h³ + (b/a)·c₋₁ (below)
+  function committedNext(h, h1) {
+    const q = h / h1, a = 1 + q / (1 + q), b = q * (q / (1 + q));
+    return (((1 + q) * (1 + q)) / (6 * q * (1 + 2 * q))) * h * h * h + (b / a) * committed[0];
+  }
+  // the gap in the stored amounts, through the step's factor: the state's error, e = J⁻¹·a·(the gap's
+  // rows), its norm (statesError) between the trial and the trial less e. NaN where it can't be had.
+  function storageGap(l1, l0) {
+    changes(old, candidate, stepS, stepQ); stepTaken = true;
+    const s0 = stored[0], s1 = stored[1], q0 = plated[0], q1 = plated[1];
+    for (let j = 0; j < nS; j++) gapS[j] = stepS[j] + l1 * s0[j] + l0 * (s0[j] + s1[j]);
+    for (let t = 0; t < nT; t++) gapQ[t] = stepQ[t] + l1 * q0[t] + l0 * (q0[t] + q1[t]);
+    const q = lastEq, op = lastRun?.op;
+    if (!q?.storageRows || !op) return NaN;
+    const B = buffers(q.size);
+    q.storageRows(gapS, gapQ, B.rhs);
+    // (an estimate wants two digits: the factor's first substitution, no refinement)
+    try { op.solve(B.rhs, B.sol, { rtol: 1e-6, atol: 0, xtol: Infinity, maxSteps: 0, allowRefactor: false }); } catch { return NaN; }
+    for (let k = 0; k < L.n; k++) if (!Number.isFinite(B.sol[k])) return NaN;
+    return statesError(perturbed(filtered, candidate, B.sol, -1), candidate, candidate);
   }
   function milneEstimate(h, h1, h2) {
     const H = h + h1, HH = H + h2;
     const l2 = (H * HH) / (h1 * (h1 + h2)), l1 = -(h * HH) / (h1 * h2), l0 = (h * H) / ((h1 + h2) * h2);
-    for (let k = 0; k < L.n; k++) {
-      pred.u[k] = l0 * (oldest.u[k] + oldest.uLo[k]) + l1 * (older.u[k] + older.uLo[k]) + l2 * (old.u[k] + old.uLo[k]);
-      pred.uLo[k] = 0;
-    }
-    pred.V.set(candidate.V);
-    evaluate(model, pred.u, pred.uLo, pred.V, pred.ws);
     const q = h / h1, a = 1 + q / (1 + q), b = q * (q / (1 + q));
+    // (what the step commits, Δ = c·S‴, against what the gap reads, g·S‴: the predictor's error h·H·HH/6
+    // plus the history's, Δ less the line through the last two Δ's)
+    const cNew = committedNext(h, h1), D = (h * committed[0]) / h1 + (h * H * (committed[0] / h1 - committed[1] / h2)) / (h1 + h2);
+    const g = (h * H * HH) / 6 + cNew - D;
     const C = Math.abs(a * h * h * h - b * (H * H * H - h * h * h)) / (a * h * H * HH);
+    const factor = g > 0 ? (1.5 * ((1 + q) * (1 + q)) / (6 * q * (1 + 2 * q)) * h * h * h) / g : C;
     currentLimited = false;
-    let error = statesError(pred, candidate, candidate);
+    let error = storageGap(l1, l0);
+    milneCheck = filtered;
+    if (!Number.isFinite(error)) {
+      milneCheck = pred;
+      diagnostics.milneUnfiltered = (diagnostics.milneUnfiltered ?? 0) + 1;
+      for (let k = 0; k < L.n; k++) {
+        pred.u[k] = l0 * (oldest.u[k] + oldest.uLo[k]) + l1 * (older.u[k] + older.uLo[k]) + l2 * (old.u[k] + old.uLo[k]);
+        pred.uLo[k] = 0;
+      }
+      pred.V.set(candidate.V);
+      evaluate(model, pred.u, pred.uLo, pred.V, pred.ws);
+      error = statesError(pred, candidate, candidate);
+    }
+    // (the currents on the charge each passed, as before the review: checked on their readings instead,
+    // each one's error under e against currentAtol + κ·rtol·|I|, the ε = 0 NaCl cell under a 1 MHz sine
+    // took 188 steps for 694 factorizations, 0.095× its scale off, where the charge's check takes 1,963
+    // for 5,862, 0.0006×; but the Fe CV's current at its zero crossing came back 5.8× its scale, its own
+    // estimate 2.8×, where the charge's check gives 1.1×, and the call reran, +47%: the review's M4)
     // (P_c − P_p = ΔP + l₁·ΔP₁ + l₀·(ΔP₁ + ΔP₂), the weights summing to 1)
     const floor = (coarseFloor * h) / a + (Math.abs(l1) + Math.abs(l0)) * passedFloor[0] + Math.abs(l0) * passedFloor[1];
     for (let k = 0; k < coarseI.length; k++) {
@@ -900,7 +998,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (ratio > error) { error = ratio; currentLimited = true; floorLimited = false; }
     }
     diagnostics.milne++;
-    return C * error;
+    return factor * error;
   }
 
   // The trace (options.record): at each record time, each terminal's V (the drive's where held at a
@@ -1055,6 +1153,49 @@ function attemptRun(model, state, drive, options, control, leases) {
     return best;
   }
   let trail = [];
+  // An oscillation the steps followed, for the check of the rest state a call ends at (restCheck, below):
+  // a fixed generic projection of each accepted step's change in the potentials and levels, its sign
+  // changes an oscillation's half periods (the last three kept, with the largest step since the last),
+  // counted where the change is above Newton's floor; carried from call to call in state.history.wobble,
+  // and reset at a jump or a breakpoint, whose kink turns the motion on its own.
+  const wobbleW = new Float64Array(L.n);
+  let wobbleSum = 0;
+  for (let r = 0; r < L.n; r++) if (L.kind[r] === 'phi' || L.kind[r] === 'level' || L.kind[r] === 'V') { wobbleW[r] = Math.sin(1 + 2.399963 * r); wobbleSum += Math.abs(wobbleW[r]); }
+  let turns = [], turnSign = 0, sinceTurn = 0, lastMove = Infinity, lastFlip = -Infinity, period = 0;
+  const wobbleIn = dtLast > 0 ? state.history.wobble : undefined;
+  if (wobbleIn !== undefined) {
+    if (!(wobbleIn && Array.isArray(wobbleIn.turns) && wobbleIn.turns.length <= 3 && wobbleIn.turns.every((t) => Number.isFinite(t) && t <= t0) &&
+      [-1, 0, 1].includes(wobbleIn.sign) && Number.isFinite(wobbleIn.since) && wobbleIn.since >= 0 && typeof wobbleIn.flip === 'number' && !(wobbleIn.flip > t0) &&
+      Number.isFinite(wobbleIn.period) && wobbleIn.period >= 0)) return fail('invalid transient history (its oscillation record, state.history.wobble)');
+    turns = [...wobbleIn.turns]; turnSign = wobbleIn.sign; sinceTurn = wobbleIn.since; lastFlip = wobbleIn.flip; period = wobbleIn.period;
+  }
+  function wobble(h, end) {
+    let m = 0, big = 0;
+    for (let r = 0; r < L.n; r++) {
+      if (!wobbleW[r]) continue;
+      const d = (candidate.u[r] - old.u[r]) + (candidate.uLo[r] - old.uLo[r]);
+      m += wobbleW[r] * d; big = Math.max(big, Math.abs(d));
+    }
+    lastMove = big;
+    const sign = Math.abs(m) > 1e-12 * wobbleSum ? Math.sign(m) : 0;
+    // (a half period the steps resolve: a sign change more than two steps from the last. At steps long
+    // against the oscillation each step's motion alternates in sign, its remnant aliased: on the
+    // Brusselator at b = 2.02 the last three "turns" fell 88 and 176 s apart, steps of 117 and 235 s;
+    // four steps threw away its half periods of 3.5 s at steps near 1 s)
+    if (sign && turnSign && sign !== turnSign) {
+      const at = end - h / 2;
+      // (and the period from the last three that are regular, half periods within 2× of each other, the
+      // steps since counted from there: the aliased turns' spacing grows with the steps, irregular)
+      if (at - lastFlip > 2 * h) {
+        turns.push(at); if (turns.length > 3) turns.shift();
+        const p1 = turns[1] - turns[0], p2 = turns[2] - turns[1];
+        if (turns.length === 3 && p2 > 0.5 * p1 && p2 < 2 * p1) { period = p1 + p2; sinceTurn = 0; }
+      }
+      lastFlip = at;
+    }
+    if (sign) turnSign = sign;
+    sinceTurn = Math.max(sinceTurn, h);
+  }
   function underflow(reason) {
     if (!heldI.some(Boolean) || trail.length < 8) return reason;
     const run = trail;
@@ -1170,7 +1311,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : JUMP_HINT}`);
         // (the carried error through it, and the reading after it; the cap counts e-folds from here)
         carryJump(candidate, old);
-        efolds = 0; depth = 0;
+        efolds = 0; depth = 0; turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0;
         if (refreshReading(old)) { sc.read(old, readLast, rateAfter(time)); rebase(); }
         if (!fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, limit - tau, noScale)));
       } catch (error) {
@@ -1180,7 +1321,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     // (approaching a record time less than two steps away, two even steps reach it, not a step and a
     // sliver: the sliver's ratio to the step after it passed BDF2's bound of 2, and that step fell
     // back to BE and was rejected, 423 times in the Fe CV recorded every mV, against 11 unrecorded)
-    const gap = limit - tau, even = landing && !fixed && gap > step && gap < 2 * step;
+    // (and so a breakpoint and the call's end: the end's currentResolution, which the promise counts in
+    // its scale, is its last step's equation's, and a sliver's is far coarser. The reverse diode behind
+    // R, a coarse call's error carried in, ended on a step of 9.2e-16 s after ones of ~1e-13: resolution
+    // 0.0059 A/m², 64× rtol·|I|, and its current 7% off passed as 1.26× its scale, ok; step doubling's
+    // run ended on 2.6e-15 s, 0.0023, refused at 3.2×. advance-promise.test.js's F1)
+    const gap = limit - tau, even = !fixed && gap > step && gap < 2 * step;
     const proposal = fixed ? segmentStart + stepIndex * step : even ? tau + gap / 2 : tau + step, intended = step;
     // limit carries the rounding of limitAbs − origin, so a step that ends within it ends there.
     const rounding = 4 * Number.EPSILON * Math.max(Math.abs(limitAbs), Math.abs(origin), Math.abs(tau));
@@ -1191,6 +1337,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const haveHistory = method === 'bdf2' && !atBreakpoint && dtLast > 0;
     const useOlder = haveHistory && bdf2Ratio(h, dtLast, endTau, tau) ? older : null, qStep = useOlder ? h / dtLast : 0;
     let why, error = 0, milned = false;
+    stepTaken = false;
     try {
       sampleDrive(candidate.V, end, hitEdge ? 'left' : 'right');
       why = solveStep(candidate, old, useOlder, h, dtLast);
@@ -1255,7 +1402,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       const rate = driveRate(old.V, candidate.V, h);
       sc.read(candidate, readNow, rate);
       // (the check against: the half steps' end, or Milne's predictor)
-      const check = fixed ? null : lastInfo.milne ? pred : fine;
+      const check = fixed ? null : lastInfo.milne ? milneCheck : fine;
       if (check) sc.read(check, readFine, rate);
       // (the current with the drive's rate, for its change over the step, ΔI)
       sc.read(candidate, readFull, rate);
@@ -1291,6 +1438,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     diagnostics.lastTime = end;
     diagnostics.largestStep = Math.max(diagnostics.largestStep ?? 0, h);
+    if (!fixed) wobble(h, end);
     if (milne) {
       oldest.u.set(older.u); oldest.uLo.set(older.uLo); tOldest = older.time; hOldest = dtLast;
       // (this step's ΔP, by its own formula: BDF2's, or BE's h·I)
@@ -1298,6 +1446,12 @@ function attemptRun(model, state, drive, options, control, leases) {
       passed[1] = passed[0]; passed[0] = last;
       for (let k = 0; k < nextV.length; k++) last[k] = (h * coarseI[k] + b * passed[1][k]) / a;
       passedFloor[1] = passedFloor[0]; passedFloor[0] = (coarseFloor * h) / a;
+      // (and its stores' and charges' changes, and what it committed: BDF2's, or none modelled for BE)
+      if (!stepTaken) changes(old, candidate, stepS, stepQ);
+      const s1 = stored[1], q1 = plated[1];
+      stored[1] = stored[0]; stored[0] = s1; s1.set(stepS); plated[1] = plated[0]; plated[0] = q1; q1.set(stepQ);
+      const cNew = useOlder ? committedNext(h, dtLast) : 0;
+      committed[1] = committed[0]; committed[0] = cNew;
       depth = hitEdge ? 0 : depth + 1;
     }
     const spare = older;
@@ -1323,6 +1477,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     bookCharge(h, qStep);
     if (hitEdge) {
       edge++;
+      turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0;
       stepIndex = 1;
       segmentStart = 0;
       origin = time;
@@ -1424,6 +1579,47 @@ function attemptRun(model, state, drive, options, control, leases) {
     return out;
   }
 
+  // A steady state the call ends at that a growing mode leaves (advance.unstable-rest). Local error
+  // control can't see one: near the state the departure's error falls under the tolerance, the steps
+  // grow, and BDF2 at a step long against a mode's period damps it as it damps a decaying one (by
+  // ~ω⁴h³/4 a second), so the trajectory is held at the state it would leave. The Brusselator past its
+  // Hopf (b = 2.1, a mode growing at 0.05 s⁻¹ with period 6.3 s), started 1e-4 off its steady state, came
+  // back there to 2e-11 in 179 steps, the longest 165 s, ok, where the truth is a cycle from −28% to +45%
+  // (the Milne review's M1). Checked where the steps followed an oscillation (three turns of the
+  // tracker above, its half periods within 2× of each other), the steps since the last such three's
+  // last turn reached a quarter radian of its period (ω·h > 0.25, where BDF2's damping beats a growth of
+  // 0.4% of ω; at ~0.34, 1%), and the last
+  // step moved no potential by more than rtol + atol: then solve() from the end state, and stability()
+  // at the steady state it finds within 10·(rtol + atol) (its certificates first, its Arnoldi search
+  // after), and a warning where the verdict is unstable. Nothing on a run that doesn't end so: its cost is
+  // a projection a step. It doesn't see a start at the steady state itself (no motion, no turns) nor a
+  // real growing mode (no oscillation to follow), and a chain of calls carries its tracker
+  // (state.history.wobble), not a check per call. diagnostics.restCheck says what the check found.
+  function restCheck() {
+    if (fixed || !(period > 0) || !((2 * Math.PI * sinceTurn) / period > 0.25 && lastMove <= opts.rtol + opts.atol)) return null;
+    const controls = model.controlsOf(old.V), check = diagnostics.restCheck = { period, step: sinceTurn };
+    const here = { modelKey: model.key, u: Float64Array.from(old.u), uLo: Float64Array.from(old.uLo), time, controls, driveSample: Float64Array.from(old.V) };
+    let rest, st;
+    try { rest = solve(model, here, controls); } catch (error) { rest = { ok: false, reason: error.message }; }
+    if (!rest.ok) { check.why = `solve: ${rest.reason}`; return null; }
+    let off = 0;
+    for (let r = 0; r < L.n; r++) if (wobbleW[r]) off = Math.max(off, Math.abs((rest.state.u[r] - old.u[r]) + (rest.state.uLo[r] - old.uLo[r])));
+    check.off = off;
+    if (!(off <= 10 * (opts.rtol + opts.atol))) { check.why = 'not at the steady state solve finds'; return null; }
+    try { st = stability(model, rest.state, { modes: 2 }); } catch (error) { st = { ok: false, verdict: 'undecided', modes: [], reason: error.message }; }
+    check.verdict = st.verdict;
+    const mode = st.modes.reduce((best, m) => (!best || m.lambda.re > best.lambda.re ? m : best), null);
+    if (st.verdict !== 'unstable' || !mode || !(mode.lambda.re > 0)) { if (st.reason) check.why = st.reason; return null; }
+    const growth = mode.lambda.re, im = Math.abs(mode.lambda.im), T = im > 0 ? (2 * Math.PI) / im : null;
+    Object.assign(check, { growth, modePeriod: T });
+    return {
+      code: 'advance.unstable-rest', growth, period: T, step: sinceTurn, time,
+      message: `the state at t=${time} sits at a steady state (within ${off.toPrecision(2)} RT of the one solve finds there) that stability() finds unstable: a mode growing at ${growth.toPrecision(3)} s⁻¹${T ? ` with period ${T.toPrecision(3)} s` : ''}. ` +
+        `The steps since the oscillation it followed last turned reached ${sinceTurn.toPrecision(3)} s, long against its period (${period.toPrecision(3)} s), and BDF2 at such steps damps a growing mode as it damps a decaying one, so the trajectory, which leaves the state, was held at it. ` +
+        `To follow it: a maxStep under the period (BDF2 damps an oscillation at ω by ~ω⁴h³/4 a second, so this growth survives at ω·h < (4σ/ω)^(1/3)${T ? `, h < ${((T / (2 * Math.PI)) * Math.cbrt((4 * growth * T) / (2 * Math.PI))).toPrecision(2)} s` : ''}), or a tighter rtol, from a state off the steady state`,
+    };
+  }
+
   const terminals = {};
   const accepted = diagnostics.accepted !== 0;
   const reading = accepted ? finalReading() : null;
@@ -1432,11 +1628,14 @@ function attemptRun(model, state, drive, options, control, leases) {
     const name = model.terminals[k].name;
     if (!accepted) continue;
     const ledger = { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], resolution: currentResolution };
+    // (a terminal whose voltage is an unknown: its V's carried error, in volts, which needs no reading of
+    // the current: the lattice host held at a current, three terminals on a conductor, has none, and
+    // returned no voltageError where its V's estimate was there and within 3–6% of the truth, the Milne
+    // review's M5)
+    const voltageError = L.terminalSlot[k] >= 0 && { voltageError: carryLost ? NaN : E[L.terminalSlot[k]] * model.VT };
     terminals[name] = reading
-      ? { current: reading.current[k], conduction: reading.conduction[k], displacement: reading.displacement[k], currentError: reading.error[k], currentResolution: reading.resolution[k],
-        // (a terminal whose voltage is an unknown: its V's carried error, in volts)
-        ...(L.terminalSlot[k] >= 0 && { voltageError: carryLost ? NaN : E[L.terminalSlot[k]] * model.VT }), ledger }
-      : { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], currentError: NaN, currentResolution, ledger };
+      ? { current: reading.current[k], conduction: reading.conduction[k], displacement: reading.displacement[k], currentError: reading.error[k], currentResolution: reading.resolution[k], ...voltageError, ledger }
+      : { current: coarseI[k], conduction: coarseSupply[k], displacement: coarseD[k], currentError: NaN, currentResolution, ...voltageError, ledger };
   }
   // the promise (the head): each current's estimate against 3·(rtol·|I| + currentAtol + its resolution),
   // at the end and at each landing of a trace (the worst of them, its time said)
@@ -1475,6 +1674,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   if (held.length) warnings.push(coldCharge(held));
   const runaway = accepted && runawayWarning();
   if (runaway) warnings.push(runaway);
+  const unstable = accepted && restCheck();
+  if (unstable) warnings.push(unstable);
   return {
     ok: true, diagnostics, warnings,
     ...(trace && { trace: traceOut() }),
@@ -1489,9 +1690,11 @@ function attemptRun(model, state, drive, options, control, leases) {
       ...(impulses.length && { impulses }),
       carried: carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, ...(control.cap && { capped: true }) },
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
+        wobble: { turns: [...turns], sign: turnSign, since: sinceTurn, flip: lastFlip, period },
         // (errorEstimate 'milne': its predictor's chain, the sample before previous, the charges passed over
         // the last two steps and their floors)
-        ...(milne && depth > 0 && { milne: { depth, step: hOldest, oldest: { u: Float64Array.from(oldest.u), uLo: Float64Array.from(oldest.uLo), time: tOldest }, passed: passed.map((P) => Float64Array.from(P)), floors: [...passedFloor] } }) } }),
+        ...(milne && depth > 0 && { milne: { depth, step: hOldest, oldest: { u: Float64Array.from(oldest.u), uLo: Float64Array.from(oldest.uLo), time: tOldest }, passed: passed.map((P) => Float64Array.from(P)), floors: [...passedFloor],
+          stores: stored.map((v) => Float64Array.from(v)), plates: plated.map((v) => Float64Array.from(v)), committed: [...committed] } }) } }),
     },
   };
 }
