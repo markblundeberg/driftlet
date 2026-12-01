@@ -167,6 +167,32 @@ test('advance: by or to on the state\'s clock; a waveform\'s knots landed on; re
   callError(() => dev.solve({ V: { left: triangle({ from: 0, to: 1, period: 1 }) } }), /^solve: V\.left: a waveform is a control of advance\(\) \(solve holds a number\)/);
 });
 
+// A waveform's last point that is a step (a pulse with no rise ends on two points at one time): its
+// 'left' side is the value arriving there, the pulse's top, not the base after it. (The speed study's
+// adapter and the Stage 3 prototype returned the value after it at a waveform's last point, so a
+// pulse's end read its base from both sides, and advance's jump check refused the axon's current
+// pulse; the facade's waveAt reads a knot by its side.) Held at a current and at a voltage, the end
+// inside a call and at its end: the call ends on the left side, and the next starts with the jump.
+test('a pulse\'s end, a step at the waveform\'s last point: its left side is the top, inside a call and at its end', () => {
+  const dev = blocking(), rest = dev.solve();
+  const p = pulse({ start: 0.5e-6, width: 0.5e-6, amplitude: 0.02 });
+  assert.deepEqual(p.t.slice(-2), [1e-6, 1e-6], 'two points at one time');
+  const a = dev.advance({ from: rest, by: 2e-6, V: { left: p }, record: { times: [1e-6, 1.5e-6] } });
+  assert.equal(a.ok, true, a.reason);
+  assert.deepEqual(a.trace.terminals.left.V.map((v) => Math.round(v * 1e6) / 1e6), [0.02, 0, 0]);
+  const b = dev.advance({ from: rest, to: 1e-6, V: { left: p } });
+  assert.equal(b.ok, true, b.reason);
+  assert.equal(b.terminals.left.V, 0.02, 'the call ending at the pulse\'s end ends on its top');
+  const c = dev.advance({ from: b, by: 1e-6, V: { left: p } });
+  assert.equal(c.ok, true, c.reason);
+  assert.ok(c.impulses?.length === 1 && c.impulses[0].time === 1e-6, 'the next call starts with the jump down');
+  const d = diode(), on = d.solve({ V: { right: 0.3 } });
+  const held = d.advance({ from: on, by: 4e-9, I: { right: pulse({ start: 1e-9, width: 1e-9, amplitude: 10, base: on.terminals.right.current }) }, record: { times: [1e-9, 2e-9, 3e-9] } });
+  assert.equal(held.ok, true, held.reason);
+  const I = held.trace.terminals.right.current, I0 = on.terminals.right.current;
+  assert.ok(Math.abs(I[1] - (I0 + 10)) <= 1e-6 * Math.abs(I0 + 10) && Math.abs(I[2] - I0) <= 1e-6 * Math.abs(I0) + 1e-9, `the held current at 2 ns (the pulse's end) and 3 ns: ${I[1]}, ${I[2]} against ${I0 + 10}, ${I0}`);
+});
+
 test('regrid, edit and carry (D8, D9): a new device each, its paths by name, other verbs\' jobs refused, a state carried explicitly', () => {
   const dev = diode(), on = dev.solve({ V: { right: 0.3 } });
   const thick = dev.edit({ 'regions/n/length': 2e-6 });

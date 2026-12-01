@@ -34,7 +34,8 @@
 // the device (a diode with its p side on the right is forward biased at right.V > left.V, its current
 // into the right terminal positive). Warnings carry a code to filter on: 'grid.debye' (a layer the grid
 // doesn't resolve past its kind's measured 1% error), 'cold.sealed', 'statistics.debye-huckel',
-// 'statistics.degenerate', 'solve.unbounded', 'advance.change-floor', 'branch.unlocated',
+// 'statistics.degenerate', 'solve.unbounded', 'advance.change-floor', 'advance.runaway' (a held current
+// past an electrode's limiting current: its exhausted species, the limit, V's rate), 'branch.unlocated',
 // 'branch.mismatch', 'impedance.neutral-bulk', 'carry.restart', 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
 // warnings"); none where nothing is past its threshold.

@@ -527,12 +527,46 @@ test('past the Fe cell\'s fold in current: the ramp\'s own refusal, its fraction
   assert.equal(r.diagnostics.homotopy, undefined);
   assert.doesNotMatch(r.reason, /homotopy/);
 });
+// A held current past what the electrode can be supplied with, its run-away returned (the model's own
+// transient), is named on every estimator: advance.runaway, the exhausted species, the limiting current
+// (where steady's ramp in the held current stalls; the test grid's fold is −108.12 A/m²) and V's rate.
+// Detected from the reactant at its floor while |dV/dt| grows, not from V's size: at −105 A/m², under
+// the limit, it settles and nothing is said.
+test('a held current past the Fe cell\'s limit: advance.runaway names the exhausted species, the limit and V\'s rate, under both estimators; just under it, nothing', () => {
+  const m = compile(feSpec({ I: I0 })), s = solve(m, null).state;
+  for (const errorEstimate of ['milne', 'halves']) {
+    const r = advance(m, s, { I: { right: -110 } }, { t1: 0.2, errorEstimate });
+    assert.ok(r.ok, `${errorEstimate}: ${r.reason}`);
+    const w = r.warnings.filter((x) => x.code === 'advance.runaway');
+    assert.equal(w.length, 1, `${errorEstimate}: ${JSON.stringify(r.warnings.map((x) => x.code))}`);
+    assert.equal(w[0].terminal, 'right');
+    assert.equal(w[0].species, 'Fe3+');
+    assert.equal(w[0].held, -110);
+    near(w[0].limit, -108.12, 1e-3, `${errorEstimate}: the limiting current`);
+    assert.ok(w[0].rate < -500 && w[0].rate > -1000, `${errorEstimate}: dV/dt ${w[0].rate} V/s`);
+    assert.match(w[0].message, /^right's held current, -110\.0 A\/m², is past what the electrode can be supplied with, its limiting current about -108\.1 A\/m² .*: Fe3\+ at face .* exhausted by the reaction there.* right's V runs away: .* its mean dV\/dt .* V\/s over the later half against .* before/);
+  }
+  const under = advance(m, s, { I: { right: -105 } }, { t1: 1 });
+  assert.ok(under.ok, under.reason);
+  assert.ok(!under.warnings.some((x) => x.code === 'advance.runaway'), JSON.stringify(under.warnings.map((x) => x.code)));
+});
 test('past the fold at a held current, advance says V diverges; just before it, it settles on the steady state', () => {
   // (before: "half step underflows at t=0.2155: Newton stalled at eta@2:1". The test grid's fold is at
   // −108.12 A/m²: at −110 no steady state exists, and V runs from −0.93 V to −97 V in 0.2155 s, its
   // double layers charged by the current the reaction can't carry)
+  // (Under Milne's estimate, the default, the step's one solve doesn't stall where the half steps'
+  // did, at −97 V, so the call follows V's run-away to t1: −163.41 V at 0.3 s at rtol 1e-3 and 1e-4
+  // alike, −97.107 V at 0.2155 s where step doubling stopped at −97.110 V, ~780 V/s, the grid's
+  // warning on the layers it no longer resolves; its V's carried error 131× its scale, a rerun
+  // stepping at 1.4e-2 rtol brought it to 1.8×. Step doubling still names the fold.)
   const m = compile(feSpec({ I: I0 })), s = solve(m, null).state;
-  const past = advance(m, s, { I: { right: -110 } }, { t1: 0.3 });
+  const run = advance(m, s, { I: { right: -110 } }, { t1: 0.3 });
+  assert.ok(run.ok, run.reason);
+  const V = solution(m, run.state).terminals.right.V;
+  assert.ok(V < -150 && V > -180, `V at 0.3 s: ${V}`);
+  assert.ok(run.warnings.some((w) => w.code === 'grid.debye'), 'the layers the grid no longer resolves, said');
+  assert.ok(run.diagnostics.currentPromise.voltage.ratio <= 3, `its V's error ${run.diagnostics.currentPromise.voltage.ratio}× its scale`);
+  const past = advance(m, s, { I: { right: -110 } }, { t1: 0.3, errorEstimate: 'halves' });
   assert.equal(past.ok, false);
   assert.match(past.reason, /^right's V diverges under its held current: -0\.92\d+ V at t=.* → -9\d\.\d+ V at t=0\.21\d+, not settling .* and solve from there finds no steady state \(.*\): past a fold of I\(V\) a held current drives V without bound/);
   const before = advance(m, s, { I: { right: -105 } }, { t1: 5 }), steady = solve(m, s, { I: { right: -105 } });

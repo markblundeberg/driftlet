@@ -721,15 +721,18 @@ retries the same step from the last accepted sample. It uses the island's summed
 and storage balance while checking every original physical row and the same step identities.
 The driver reports steps that fell back to BE because of their ratio in
 `diagnostics.ratioFallbacks` and the largest such ratio in `diagnostics.maxFallbackRatio`.
-Otherwise the driver compares a trial to two half steps, using the state and terminal currents.
-The current comparison includes a round-off floor from differentiating the charge balance.
-Asked for (`errorEstimate: 'milne'`, off by default), a BDF2 step's error comes instead from the
-trial against a quadratic predictor through the last three accepted samples, Milne's device: one
-Newton solve a step where the half steps take three. Its terminal check is on the charge each
-terminal passed, $`\Delta P = (h I + b\,\Delta P_{-1})/a`$, BDF2's own integral of the current, which errs
-as a state does at any step ratio, rather than on the currents, whose differencing bias changes with
-the step ratio (at every landing of a record) and whose round-off goes as $`1/h`$. The predictor's
-chain is carried from call to call in `state.history.milne`.
+By default (`errorEstimate: 'milne'`) a BDF2 step's error comes from the trial against a quadratic
+predictor through the last three accepted samples, Milne's device: one Newton solve a step where two
+half steps take three. Its terminal check is on the charge each terminal passed,
+$`\Delta P = (h I + b\,\Delta P_{-1})/a`$, BDF2's own integral of the current, which errs as a state does
+at any step ratio, rather than on the currents, whose differencing bias changes with the step ratio
+(at every landing of a record) and whose round-off goes as $`1/h`$. The predictor's chain is carried
+from call to call in `state.history.milne`. The first three steps after a call's start (or its
+carried chain's), a breakpoint or a jump, a BE step, and every step under `errorEstimate: 'halves'`,
+compare the trial to two half steps instead, using the state and terminal currents; that current
+comparison counts the two solves' round-off floors from differentiating the charge balance in its
+scale (subtracted from the gap, the ratio jumped from 0 to several times the scale over a factor of
+2 in $`h`$ where the floor is about the scale, and the step control chattered on it).
 The default starting step is bounded by the interval and the continuity Jacobian's rate scale.
 Use `maxStep` to resolve narrow features of smooth drives that could fall between samples.
 
@@ -745,7 +748,11 @@ its projection, and from call to call in `state.carried`). It is returned as `cu
 `currentResolution`, $`\sum_r |\mu_r|\,\varepsilon\,\mathrm{scale}_r`$ for $`J^\mathsf{T}\mu = \nabla I`$, what an ulp of
 every row of the last step moves the reading by. Where the estimate is over twice the promise's
 scale, the call runs again with steps capped to the current's e-fold time, and refuses by name if
-that doesn't bring it inside three times (advance.js's head). The returned state also carries each
+that doesn't bring it inside three times (advance.js's head). A terminal whose V is an unknown (a
+held current's) is held the same way on its V's carried error (`voltageError`) against
+$`(\mathrm{rtol} + \mathrm{atol})\,V_T`$, at the end and at each landing of a trace: that error is no
+decaying mode's (the axon's upstroke, $`V_m`$ growing on its own, went as rtol), so its rerun steps as at
+a tighter rtol instead of capping steps to an e-fold time. The returned state also carries each
 face tie's flux or displacement
 (`solution().faces`): a multiplier's value, or a shared tie's reading from one side's balance
 with the step's own storage change (`state.ties`), which is what the multiplier would have held.
@@ -1024,7 +1031,10 @@ or its worst node, its cell over its local Debye length, warned of where its kin
 law, A·resolution² with A 0.42 at an electrode, 0.13 at a plate and 0.0012 at a junction, passes 1%;
 `solution().gridLayers` lists them all), a cold start that set a terminal's charge, conserved under
 a held current, to 0 (`cold.sealed`; a sealed stretch's amount is the c0 it gave, no news), a converged state with no error bound
-(`solve.unbounded`), steps on errorScale 'change''s floor (`advance.change-floor`), a branch event
+(`solve.unbounded`), steps on errorScale 'change''s floor (`advance.change-floor`), a held current
+past what an electrode's reaction can be supplied with, its reactant under 1% of its most at the
+reaction's node while the terminal's $`|dV/dt|`$ grows (`advance.runaway`: the species, the limiting
+current where steady's ramp stalls, V's rate; the run-away is the model's transient and is returned), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
 impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`). Never a refusal.
 

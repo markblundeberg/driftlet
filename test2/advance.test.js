@@ -566,8 +566,11 @@ test('the charged well\'s current at rtol 1e-4 is within 3·rtol of a fixed-step
   // (second order: successive differences in the ratio 4, and the extrapolation settled to a tenth of what's judged)
   near((i64 - i32) / (i128 - i64), 4, 0.05, 'the grid\'s order');
   assert.ok(Math.abs(truth - rich(i32, i64)) < 0.1 * rtol * Math.abs(truth), `the reference settled: ${Math.abs(truth - rich(i32, i64))}`);
-  for (const [errorControl, within] of [['global', true], ['local', false]]) {
-    const I = at(m, { ...s.state, time: 0 }, c, { t1: span, rtol, errorControl }).terminals.right;
+  // ('local' under step doubling, the control before 2.0's, was 14× off; under Milne's estimate, the
+  // default since, 'local' came to 1.49×: its estimate, the predictor's error, is 11/9 of the corrector's
+  // at equal steps, and here overkeeps. The global control's promise is what the default must keep.)
+  for (const [errorControl, within, errorEstimate] of [['global', true, undefined], ['local', false, 'halves']]) {
+    const I = at(m, { ...s.state, time: 0 }, c, { t1: span, rtol, errorControl, ...(errorEstimate && { errorEstimate }) }).terminals.right;
     const ratio = Math.abs(I.current - truth) / (rtol * Math.abs(truth) + 1e-10 + I.currentResolution);
     assert.equal(ratio <= 3, within, `${errorControl}: ${ratio.toFixed(2)} times its promise (${I.current} against ${truth})`);
   }
@@ -671,7 +674,9 @@ test('an ε = 0 p slab with selective contacts takes a voltage jump: its amounts
 // A diffusion front's step count (the 2C builder's: X into 2 mm of water from 1 mM at the left, 1e5
 // steps for 10 s at rtol 1e-7) is the controls' order, not a controller that won't grow: each step's
 // local tolerance is κ·rtol (κ = √rtol under 'global'), BDF2's local error h³, so the steps go as
-// rtol^(−1/2), and as rtol^(−1/3) under 'local'; rejections stay a few percent. (On this dissipative
+// rtol^(−1/2), and as rtol^(−1/3) under 'local'; rejections stay a few percent. (Under Milne's estimate,
+// the default, 362, 1,270 and 4,326 steps at rtol 1e-3, 1e-4, 1e-5 for 1,674, 4,103 and 13,309
+// factorizations; step doubling took 217, 672 and 2,113 steps for 2,361, 6,435 and 19,422.) (On this dissipative
 // front 'local' already keeps the promise, 0.6–2.6 times rtol at the end, and 'global' overkeeps it,
 // 0.03–0.06, at 3–7 times the steps: advance.js's head.)
 test('a diffusion front\'s steps go as the control\'s order: rtol^(−1/2) under global, rtol^(−1/3) under local, and grow', () => {
@@ -680,9 +685,13 @@ test('a diffusion front\'s steps go as the control\'s order: rtol^(−1/2) under
     regions: [{ name: 'w', material: 'w', length: 2e-3, c0: { X: c0 } }],
     contacts: { left: { species: { X: { type: 'equilibrium', mu: RT * Math.log(1 / 1000) } } }, right: { species: { X: { type: 'equilibrium', mu: RT * Math.log(c0 / 1000) } } } },
     grid: { hmin: 2e-5, hmax: 4e-5, ratio: 1.05 } });
-  for (const [errorControl, per, cap] of [['global', Math.sqrt(10), 3000], ['local', Math.cbrt(10), 500]]) {
+  for (const [errorControl, per, cap] of [['global', Math.sqrt(10), 5000], ['local', Math.cbrt(10), 800]]) {
     const runs = [1e-3, 1e-4, 1e-5].map((rtol) => advance(m, null, {}, { t1: 0.1, rtol, errorControl }));
-    for (const r of runs) { assert.ok(r.ok, r.reason); assert.ok(r.diagnostics.rejected <= Math.max(10, 0.05 * r.diagnostics.accepted), `${errorControl}: ${r.diagnostics.rejected} rejected of ${r.diagnostics.accepted}`); }
+    // (rejections: halvings of the cold start's first step, and under Milne's estimate 5–9 more where it
+    // takes over at the fourth step, its predictor through the start's √t front reading 286× (local, 1e-3)
+    // to 2e5× (global, 1e-5) its scale, a rejection halving the step; none after. Milne 14, 20, 23
+    // under 'global' and 11, 14, 16 under 'local'; step doubling 8, 11, 14 and 6, 8, 9)
+    for (const r of runs) { assert.ok(r.ok, r.reason); assert.ok(r.diagnostics.rejected <= Math.max(16, 0.05 * r.diagnostics.accepted), `${errorControl}: ${r.diagnostics.rejected} rejected of ${r.diagnostics.accepted}`); }
     const steps = runs.map((r) => r.diagnostics.accepted);
     assert.ok(steps[2] <= cap, `${errorControl}: ${steps[2]} steps at rtol 1e-5 (cap ${cap})`);
     for (const k of [1, 2]) near(steps[k] / steps[k - 1], per, 0.15 * per, `${errorControl}: steps per decade of rtol`);

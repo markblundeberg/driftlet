@@ -749,10 +749,12 @@ one when this list is worth it.
   or refuses by name (advance.js's head; 2.0/advance-current-design and -build). The reverse diode
   1e-10 s after its step, 7.4% off at rtol 1e-4 and silent before, is 0.017% off, the estimate 0.995
   of its error. What's left:
-  - **A floating V's error is reported, not acted on.** The axon's membrane voltage on its spike's
-    upstroke is 5× rtol·V_T off at rtol 1e-3 and 1e-4 (the speed study's P3 finding), and voltageError
-    says so to 0.96–0.99 of it; but the rerun's cap follows currents' e-folds, and a held current's
-    has none. A cap from the potentials' own rate, or a rerun at a tighter κ, would.
+  - **A floating V's rerun redoes the whole call.** A held current's V is now held to the promise
+    (voltageError against (rtol + atol)·V_T at the end and each landing; a rerun stepping as at a
+    tighter rtol, then a refusal: the axon's upstroke, 7.2× → 1.8×, 2.0/milne-default). It costs 2.5–2.9×
+    the first run's factorizations, all of it, where only the spike needed the tighter steps (the
+    axon recorded over 15 ms reruns for its landing at 2.2 ms). A tolerance that follows the carried
+    error's growth during the run would avoid the rerun; not built.
   - **A conductor's terminal has no Ramo weight.** The Fe cell at a held current: its metal's balance
     row is folded into its terminal's, so at h = 0 two rows fix one face charge and V has no column.
     Two terminals read it by Kirchhoff, exactly. A conductor with three (port-rest-fixtures wire(),
@@ -763,12 +765,14 @@ one when this list is worth it.
     only. A chain whose earlier calls ran uncapped can pass the promise in a later call, where only a
     rerun from the jump would help; the refusal says so. A rerun from the time the estimate first
     passed the promise would cost less than one from the call's start.
-  - **The cap is one decaying mode's law.** It now counts the net e-folds of each current's scale,
-    |I| + currentAtol/rtol, so a zero crossing and an oscillation no longer stall it (the cold review's
-    F4), but under a swing it is still no derived control: the second rerun's √(2/ratio) on every
-    step is the general move. The estimate, not the cap, carries the promise.
+  - **The cap is one decaying mode's law.** It counts a current's e-folds only where the current moves
+    as an exponential mode (its curvature index I·Ï/İ² over 0.5), so a zero crossing no longer stalls
+    it (the cold review's F4), and a chain keeps it on. Under a swing it is still no derived control:
+    the step-capping rerun (√(1/ratio) on every step) is the general move. The estimate, not the cap,
+    carries the promise.
   - **Near a zero of a moving current the promise is on the timing:** the scale is
-    rtol·max(|I|, |ΔI|) + currentAtol + currentResolution, ΔI the last step's change of the current,
+    rtol·max(|I|, |ΔI|) + currentAtol + currentResolution, ΔI the current's change over a step the
+    control proposed, at its rate over the last one,
     so its value there is judged against rtol of a step's change, not of itself.
   - **The resolution is a first-order bound on rounding, measured, not proved:** Σ|μ_r|·ε·scale_r over
     the last step's rows. Readings of runs whose steps differ scatter within it on three devices (sd
@@ -791,23 +795,26 @@ one when this list is worth it.
   of the current, inside the 1e-6 that ok promises (the cold HH review's hopfy-1.ndjson). Likely
   missing from the allowance: the residuals of the rows between two cuts, which pass at rtol
   1e-13 of their terms (a guess, not yet checked). A refusal, never a wrong Y.
-- **src2 advance: Milne's estimate, and the half steps' current check.** `errorEstimate: 'milne'`
-  (opt-in) estimates a BDF2 step's error against a predictor through the last three accepted samples,
-  one Newton solve a step, its terminal check on the charge each terminal passed (advance.js,
-  milneEstimate; 2.0/milne). On the fifteen devices it kept the promise at rtol 1e-3, 1e-4 and 1e-6
-  at 0.66×, 0.64× and 0.34× step doubling's factorizations in all. Open:
-  - **The default.** The study favours Milne (at rtol 1e-3 and 1e-4 its worst ratio as low or lower
-    on 12 of 15 devices, the Fe CV's current within rtol where step doubling's is 6–9× its scale at
-    the zero crossing); the MOS (0.14 of its scale against 0.04), the charged well at 1e-6 (1.9
-    against 1.4) and the axon's membrane on its upstroke (1.3× step doubling's error) are where it
-    gives ground. A switch moves every adaptive result and bench2's counters.
-  - **The half steps' current check chatters at its floor.** It subtracts the currents' round-off
-    floor from their gap, and where that floor is about κ·rtol·|I| (the Fe CV at rtol 1e-4: 0.6–0.8
-    of it) the difference jumps from 0 to several times the scale over a factor of 2 in h: 337
-    rejections of 4,339 trials, every one the current check's, locked to the record's landings. The
-    floor in the scale instead (rtol·|I| + currentAtol + floor, as the promise counts the
-    resolution): 38, the current a little closer (6.2 against 9.1 of its scale at the zero
-    crossing), 3% fewer factorizations. Not made: it moves the default's results.
+- **src2 advance: Milne's estimate, the default.** `errorEstimate: 'milne'` (the default since
+  2.0/milne-default; 'halves', step doubling, by name) estimates a BDF2 step's error against a
+  predictor through the last three accepted samples, one Newton solve a step, its terminal check on
+  the charge each terminal passed (advance.js, milneEstimate; 2.0/milne). On the fifteen devices it
+  keeps the promise at rtol 1e-3, 1e-4 and 1e-6 (worst over four checkpoints 0.74, 0.75, 1.9; step
+  doubling's 1.8, 1.4, 1.4) at 0.75×, 0.77× and 0.34× step doubling's factorizations in all (step
+  doubling with its floors in its scale; 2.0/milne-default); bench2's adaptive advances 0.69×, at
+  2.5× the steps. Step doubling's own
+  current check now counts its floors in its scale (the Fe CV at 1e-4: 342 → 37 rejections). Open:
+  - **Past a fold at a held current the default runs on.** The Fe cell at −110 A/m²: step doubling's
+    half step stalled at −97 V and advance said V diverges; Milne's one solve doesn't stall, and the
+    call returns V's run-away to −163 V at 0.3 s (two rtols agree) with the grid's warning on the
+    layers it no longer resolves. Not a wrong answer, but the named diagnosis comes only where the
+    step underflows.
+  - **Its hand-off from a start.** The fourth step after a cold start or jump, Milne's first, reads its
+    predictor through the start's singular front (a diffusion front's √t: 286× to 2e5× its scale) and
+    halves 5–9 times. A rejection scaled by the error's cube root would take one or two.
+  - **Where it gives ground.** The MOS at 1e-3 (0.036 of its scale against 0.0061), the charged well at
+    1e-6 (1.9 against 1.4), the forward diode's in-decay point at 1e-3 (1.3 against 0.4, its estimate
+    1.02 of its error); a blocking salt cell's ramp takes 3.3× the steps at equal factorizations.
 - **src2 advance: a held current with gates at a tight stepTol.** The axon held at a current has
   its steps refused at stepTol ≤ 1e-12, Newton over 24 iterations on the m gate's row. It runs
   at the default. The harness's decay-vs-advance check is skipped there; held at a voltage it

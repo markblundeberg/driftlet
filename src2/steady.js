@@ -1113,15 +1113,22 @@ function noSteadyState(model, drive, Vhat) {
 // review's finding 9. A participant at under 1% of its most anywhere in the device, at the reaction's
 // node, at the last state the ramp reached, is that.)
 function limitingHint(model, state, name) {
+  const s = exhaustedReactant(model, state);
+  return s && `. At the ramp's last state ${s.species}, where the reaction of ${s.where} takes it, is ${s.ratio.toExponential(2)} of its most in the device: the reaction has exhausted it there, so the held current at ${name} is past a limiting current, where transport to the electrode can carry no more; there is no steady state past it, and no other leg to branch to (a held current below it, or advance to see the voltage run away)`;
+}
+// the first electrode reaction's participant at under 1% of its most anywhere in the device, at the
+// reaction's node: { species, i, where, face (its index, or -1 for a port), ratio } or null (also
+// advance's run-away warning, advance.js)
+export function exhaustedReactant(model, state) {
   if (!state) return null;
   const { spec, layout: L } = model, { grid, faces, ports = [], species } = spec;
   const sites = [];
   faces.forEach((fc, f) => {
     if (fc.structure !== 'conductor' || !fc.reactions?.length) return;
     const E = fc.planes[0].name === 'metal' ? grid.regionStart[f + 1] : grid.regionEnd[f];
-    for (const rx of fc.reactions) for (const t of rx.nu) if (t.plane !== 'metal') sites.push({ g: E, i: t.i, where: `face '${fc.name}'` });
+    for (const rx of fc.reactions) for (const t of rx.nu) if (t.plane !== 'metal') sites.push({ g: E, i: t.i, where: `face '${fc.name}'`, face: f });
   });
-  for (const p of ports) for (const rx of p.reactions ?? []) for (const t of rx.nu ?? []) if (t.at === 'node') for (const { g } of p.nodes) sites.push({ g, i: t.i, where: `port '${p.name}'` });
+  for (const p of ports) for (const rx of p.reactions ?? []) for (const t of rx.nu ?? []) if (t.at === 'node') for (const { g } of p.nodes) sites.push({ g, i: t.i, where: `port '${p.name}'`, face: -1 });
   if (!sites.length) return null;
   const ws = evaluate(model, state.u, state.uLo, state.driveSample, workspace(model)), c = new Map();
   for (const st of L.stores) if (st.of === 'species' && !st.isotherm && st.measure > 0 && /^amount@\d+:\d+$/.test(st.id)) c.set(`${st.box}:${st.species}`, ws.amount[st.index] / st.measure);
@@ -1129,9 +1136,7 @@ function limitingHint(model, state, name) {
     let most = 0;
     for (const [k, v] of c) if (k.endsWith(`:${s.i}`)) most = Math.max(most, v);
     const here = c.get(`${s.g}:${s.i}`);
-    if (here !== undefined && most > 0 && here < 1e-2 * most) {
-      return `. At the ramp's last state ${species[s.i].name}, where the reaction of ${s.where} takes it, is ${(here / most).toExponential(2)} of its most in the device: the reaction has exhausted it there, so the held current at ${name} is past a limiting current, where transport to the electrode can carry no more; there is no steady state past it, and no other leg to branch to (a held current below it, or advance to see the voltage run away)`;
-    }
+    if (here !== undefined && most > 0 && here < 1e-2 * most) return { species: species[s.i].name, i: s.i, where: s.where, face: s.face, ratio: here / most };
   }
   return null;
 }
