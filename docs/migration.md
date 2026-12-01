@@ -323,7 +323,8 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | stability `profiles` (mode shapes) | — | **2.x** |
 | stability `kBar`, `debug`; results `drift`, `deflated`, `rejectedSpurious`, `residual` | `modes: [{ re, im, error }]`, `window`, `diagnostics` | not in 2.0 (no plan) |
 | branch `maxSteps` | `numerics: { maxSteps }` | `CallError: branch: maxSteps is numerics.maxSteps in 2.0 (the branch's steps, solver internals)` |
-| branch `voltageBound`, `budgetMs`, `stability`, `solutions` | — | not in 2.0 (no plan); each meets `"… is not an option"` |
+| branch `budgetMs` | the same: spent → `ok: true, done: false`, its points so far (each with its state), warning `branch.budget`; continue from the last point along the same parameter, `branch({ from: br, terminal, to, budgetMs })`, which picks up the trace's tangent and step (a chain retraces the uninterrupted trace's points) | — |
+| branch `voltageBound`, `stability`, `solutions` | — | not in 2.0 (no plan); each meets `"… is not an option"` |
 | branch events `'fold'`, `'hopf'` | the same | — |
 | branch event `'stability mismatch'` | a warning, code `'branch.mismatch'` | — |
 
