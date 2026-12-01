@@ -720,6 +720,33 @@ which cost four assemblies per product.
     wandered off geometrically (to 1e11 thermal units by 1e5 s), until the levels measured from
     it lost their digits and every step failed.
   - The wall-clock budget is checked between steps.
+- **What the error control covers** (1.x's `tol` and 2.0's `rtol` alike): it is local. Each step's
+  error is held to a tolerance, and that bounds the returned state's error only where the trajectory
+  forgets its errors, a flow that contracts, so an error made early decays, or at worst stays, while
+  later ones join it: a decay, a relaxation to rest, a response that follows its drive. 2.0's promise
+  (`advance()`'s head: each quantity within about rtol at the time a call returns, κ = √rtol per step)
+  is measured on fifteen such devices. Where the flow doesn't contract, the errors add up or grow, and
+  no step's check sees it:
+  - On a limit cycle, an oscillation that sustains itself with no drive to lock its phase, the phase
+    error grows linearly with time. The Brusselator's cycle at $`b = 3`$ runs fast by 8.2e-5 of $`t`$ at
+    rtol 1e-3 and 7.3e-6 at 1e-4, in proportion to rtol (step doubling 7.1e-5); its period is right to
+    rtol, its state at a given time drifts past the promise within some tens of periods (32× rtol off
+    at 100 s, fourteen periods, under the estimate before the Milne review's fixes, whose drift was
+    2.3e-4).
+  - A growing mode started near its unstable steady state can be stepped over. Near the state the
+    departure's error falls under the tolerance, the steps grow past the mode's period, and an implicit
+    step that long damps a growing mode as it damps a decaying one (BDF2 damps an oscillation at
+    $`\omega`$ by about $`\omega^4 h^3/4`$ a second). The Brusselator past its Hopf ($`b = 2.1`$, a mode
+    growing at 0.05 s⁻¹ with period 6.3 s), started 1e-4 off its steady state, came back there to 2e-11,
+    the longest step 165 s, where the truth is a cycle from −28% to +45%. 2.0's `advance()` warns
+    (`advance.unstable-rest`, with the mode's growth rate and period from `stability()`) where its steps
+    followed an oscillation into the steady state it ends at; a start at the steady state itself, or a
+    growing mode with no oscillation to follow, it doesn't see.
+
+  What a caller can do: a tighter rtol (the phase error goes as rtol); a step limit under the period,
+  since a growth $`\sigma`$ survives BDF2's damping only where $`\omega h < (4\sigma/\omega)^{1/3}`$, a step
+  under $`P/18`$ for a growth of 1% of $`\omega`$ and $`P/10`$ for 6%; step doubling (`errorEstimate:
+  'halves'`), a little stricter; and `stability()` on a rest state the call ends at.
 
 ## Small-signal impedance
 
@@ -810,9 +837,11 @@ second passed every check, and two listings of three solved to it, yet a 10 mV k
 the first within 2e5 s (where a long `advance()` from the start goes too). A transient from the
 unstable state doesn't show this either: its steps soon outgrow the growth time (~3000 s here),
 and an implicit step that long damps a growing mode as it damps a decaying one, so it sits there
-to 1e12 s. To test a steady state, kick it (a drive moved for a moment and put back) and
-advance with `dtMax` held below the times you care about, a tenth of each interval as it
-grows: a stable state comes back. (At equilibrium, nothing flowing, a state minimises a convex
+to 1e12 s (what local error control covers, under Time stepping). To test a steady state, kick it
+(a drive moved for a moment and put back) and advance with `dtMax` held below the times you care
+about, a tenth of each interval as it grows: a stable state comes back. 2.0's `stability()` answers
+directly, and its `advance()` warns where a transient that followed an oscillation ends at an unstable
+state. (At equilibrium, nothing flowing, a state minimises a convex
 free energy and is stable.)
 
 ### The steady system

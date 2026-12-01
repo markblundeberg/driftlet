@@ -57,6 +57,28 @@
 // cells) kept its promise under 'local' (0.6–2.6 times rtol at the end), and 'global' overkept it
 // (0.03–0.06) at 3–7 times the steps, 2e5 for 10 s at rtol 1e-7. There 'local' is the cheaper
 // honest choice.
+// What that covers: the error control is local. Each step's error is held to κ·rtol, and that bounds
+// the returned state's error only where the trajectory forgets its errors, a flow that contracts, so an
+// error committed early decays or at worst stays while later ones join it: a decay, a relaxation to
+// rest, a response that follows its drive (the fifteen devices above, and every check below). Where
+// the flow doesn't contract, the errors add up or grow, and no step's check sees it:
+// - On a limit cycle, an oscillation that sustains itself with no drive to lock its phase, the phase
+//   error grows linearly with time: the Brusselator's cycle at b = 3 runs fast by 8.2e-5 of t at the
+//   default and 7.3e-6 at rtol 1e-4, in proportion to rtol (step doubling 7.1e-5; 2.29e-4 before the
+//   Milne review's M3), so its state at a time drifts past the promise within some tens of periods
+//   (X was 32× rtol off at 100 s under the old estimate) while its period stays within rtol.
+// - A growing mode started near its unstable steady state can be stepped over: the departure's error
+//   falls under the tolerance, the steps grow past the mode's period, and BDF2 at such steps damps a
+//   growing mode as it damps a decaying one. The Brusselator past its Hopf (b = 2.1), started 1e-4 off,
+//   came back at its steady state to 2e-11, ok, where the truth is a cycle from −28% to +45% (the
+//   review's M1). Where the steps followed an oscillation into the state the call ends at, a warning
+//   says so (advance.unstable-rest, from stability() there: restCheck, below); a start at the steady
+//   state itself, or a real growing mode with no oscillation to follow, it doesn't see.
+// What a caller can do: a tighter rtol (the phase error goes as rtol); a maxStep under the period
+// (BDF2 damps an oscillation at ω by ~ω⁴h³/4 a second, so a growth σ survives where ω·h < (4σ/ω)^(1/3):
+// h under P/18 for a growth of 1% of ω, P/10 for 6%); errorEstimate 'halves', a little stricter; and
+// stability() on a rest state a call ends at, which says whether a mode grows there. The measured
+// ratios above are on contracting flows only.
 // A terminal current is held to more than the norm sees: each held terminal's current is read from
 // the state and returned with currentError, advance's own estimate of its error at that time; where
 // that estimate exceeds 3·(rtol·max(|I|, |ΔI|) + currentAtol + currentResolution), ΔI the current's
