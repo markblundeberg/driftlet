@@ -21,7 +21,12 @@
       "of": 39,
       "unsure": 0
     },
-    "semi: consistency": {
+    "semi: consistency: Y(0)": {
+      "ok": 39,
+      "of": 39,
+      "unsure": 0
+    },
+    "semi: consistency: modes": {
       "ok": 32,
       "of": 39,
       "unsure": 21
@@ -66,7 +71,12 @@
       "of": 40,
       "unsure": 0
     },
-    "mos: consistency": {
+    "mos: consistency: Y(0)": {
+      "ok": 40,
+      "of": 40,
+      "unsure": 4
+    },
+    "mos: consistency: modes": {
       "ok": 40,
       "of": 40,
       "unsure": 30
@@ -82,7 +92,7 @@
       "unsure": 0
     },
     "mos: transient": {
-      "ok": 40,
+      "ok": 30,
       "of": 40,
       "unsure": 0
     },
@@ -111,10 +121,15 @@
       "of": 38,
       "unsure": 0
     },
-    "cell: consistency": {
+    "cell: consistency: Y(0)": {
       "ok": 32,
       "of": 38,
-      "unsure": 22
+      "unsure": 0
+    },
+    "cell: consistency: modes": {
+      "ok": 38,
+      "of": 38,
+      "unsure": 26
     },
     "cell: warm sweep": {
       "ok": 38,
@@ -129,6 +144,11 @@
     "cell: impedance": {
       "ok": 28,
       "of": 28,
+      "unsure": 0
+    },
+    "cell: consistency: amounts": {
+      "ok": 8,
+      "of": 8,
       "unsure": 0
     },
     "cell: open circuit": {
@@ -156,10 +176,20 @@
       "of": 28,
       "unsure": 0
     },
-    "echem: consistency": {
+    "echem: consistency: Y(0)": {
+      "ok": 28,
+      "of": 28,
+      "unsure": 0
+    },
+    "echem: consistency: modes": {
       "ok": 27,
       "of": 28,
       "unsure": 2
+    },
+    "echem: consistency: amounts": {
+      "ok": 25,
+      "of": 25,
+      "unsure": 0
     },
     "echem: warm sweep": {
       "ok": 28,
@@ -201,41 +231,56 @@
       "of": 24,
       "unsure": 0
     },
-    "junction: consistency": {
+    "junction: consistency: Y(0)": {
+      "ok": 24,
+      "of": 24,
+      "unsure": 0
+    },
+    "junction: consistency: modes": {
       "ok": 24,
       "of": 24,
       "unsure": 8
     },
     "junction: transient": {
-      "ok": 18,
+      "ok": 20,
       "of": 24,
       "unsure": 0
     }
   },
   "failures": [
-    "semi 1 · consistency: decay vs advance: left-vector projection; Richardson spread 1.08e+7, stability's bar 1.81e+3 value -5616920428.389077 vs -5797864131.777015 (error 1.81e+8, tol 3.24e+7)",
-    "semi 3 · consistency: decay vs advance: left-vector projection; Richardson spread 4.13e+11, stability's bar 1.62e+10 value -166256010528867.5 vs -170084196871772.72 (error 3.83e+12, tol 1.24e+12)",
+    "semi 1 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 1.08e+7, stability's bar 1.81e+3 value -5616920428.389077 vs -5797864131.777015 (error 1.81e+8, tol 3.24e+7)",
+    "semi 3 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 4.13e+11, stability's bar 1.62e+10 value -166256010528867.5 vs -170084196871772.72 (error 3.83e+12, tol 1.24e+12)",
     "semi 4 · grid: on a grid twice as fine (224 → 439 nodes), the largest change is e-: e- + h+ = 0, -1.1069 → -1.199 mol/(m²·s) (0.077, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "semi 6 · grid: on a grid twice as fine (243 → 479 nodes), the largest change is region 'L1' charge, 1.3592e-5 → 1.4145e-5 C/m² (0.039, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
-    "semi 7 · consistency: decay vs advance: left-vector projection; Richardson spread 2.80e+5, stability's bar 4.89e+5 value -1397755865288.4993 vs -1397747516491.8572 (error 8.35e+6, tol 1.47e+6)",
-    "semi 14 · consistency: decay vs advance: left-vector projection; Richardson spread 4.45e+6, stability's bar 6.57e+6 value -11941768532423.3 vs -11941837155355.459 (error 6.86e+7, tol 1.97e+7)",
+    "semi 7 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 2.80e+5, stability's bar 4.89e+5 value -1397755865288.4993 vs -1397747516491.8572 (error 8.35e+6, tol 1.47e+6)",
+    "semi 14 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 4.45e+6, stability's bar 6.57e+6 value -11941768532423.3 vs -11941837155355.459 (error 6.86e+7, tol 1.97e+7)",
     "semi 15 · cold at 0 V: not ok: Newton stalled at iteration 29: no step down to 1.6e-19 of the full one shrinks the correction (θ 1.00); worst row φ at x = 173.8 nm (node 62, region 'L1'), residual 0.00000554431718596673; and a homo",
     "semi 15 · cold at bias: not ok: Newton stalled at iteration 27: no step down to 2.0e-23 of the full one shrinks the correction (θ 1.00); worst row φ at x = 173.8 nm (node 62, region 'L1'), residual 0.000005582842681131732; and from ",
     "semi 15 · warm sweep: not ok at the start: Newton stalled at iteration 29: no step down to 1.6e-19 of the full one shrinks the correction (θ 1.00); worst row φ at x = 173.8 nm (node 62, region 'L1'), residual 0.00000554431718596673; and a homo",
     "semi 15 · transient: not ok at rest: Newton stalled at iteration 29: no step down to 1.6e-19 of the full one shrinks the correction (θ 1.00); worst row φ at x = 173.8 nm (node 62, region 'L1'), residual 0.00000554431718596673; and a homo",
     "semi 23 · grid: on a grid twice as fine (138 → 273 nodes), the largest change is the left contact's charge, -0.029409 → -0.02787 C/m² (0.052, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
-    "semi 30 · consistency: decay vs advance: left-vector projection; Richardson spread 2.86e+8, stability's bar 2.82e+7 value -35755694666585.73 vs -35757526307276.98 (error 1.83e+9, tol 8.59e+8)",
-    "semi 34 · consistency: decay vs advance: left-vector projection; Richardson spread 2.08e+8, stability's bar 1.52e+5 value -498770076392.22174 vs -497543776433.5783 (error 1.23e+9, tol 6.23e+8)",
-    "semi 39 · consistency: decay vs advance: left-vector projection; Richardson spread 3.73e+11, stability's bar 5.76e+10 value -123849667641163.88 vs -125042734095801 (error 1.19e+12, tol 1.12e+12)",
-    "cell 2 · consistency: Y(0) vs branch:  value 0 vs 1.1737239897945127e-20 (error 1.17e-20, tol 1.17e-27)",
+    "semi 30 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 2.86e+8, stability's bar 2.82e+7 value -35755694666585.73 vs -35757526307276.98 (error 1.83e+9, tol 8.59e+8)",
+    "semi 34 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 2.08e+8, stability's bar 1.52e+5 value -498770076392.22174 vs -497543776433.5783 (error 1.23e+9, tol 6.23e+8)",
+    "semi 39 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 3.73e+11, stability's bar 5.76e+10 value -123849667641163.88 vs -125042734095801 (error 1.19e+12, tol 1.12e+12)",
+    "mos 0 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
+    "mos 4 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
+    "mos 5 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
+    "mos 8 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
+    "mos 11 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
+    "mos 20 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
+    "mos 24 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
+    "mos 27 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
+    "mos 28 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
+    "mos 30 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
+    "cell 2 · consistency: Y(0): Y(0) vs branch:  value 0 vs 1.1737239897945127e-20 (error 1.17e-20, tol 1.17e-27)",
     "cell 3 · grid: on a grid twice as fine (81 → 159 nodes), the largest change is region 'cell' charge, 1.6746e-3 → 1.6993e-3 C/m² (0.015, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
-    "cell 5 · consistency: Y(0) vs branch:  value 0 vs 7.724983229290185e-25 (error 7.72e-25, tol 7.72e-32)",
-    "cell 8 · transient: failed: step budget exhausted at t=3.429441873121103e-11: Newton exceeded 24 iterations at φ at x = 790.5 µm (node 157, region 'cell')",
-    "cell 13 · consistency: Y(0) vs branch:  value 0 vs -3.7090649306354096e-28 (error 3.71e-28, tol 3.71e-35)",
+    "cell 5 · consistency: Y(0): Y(0) vs branch:  value 0 vs 7.724983229290185e-25 (error 7.72e-25, tol 7.72e-32)",
+    "cell 8 · transient: failed: step budget exhausted at t=3.41872110573259e-11: Newton exceeded 24 iterations at φ at x = 858.4 µm (node 172, region 'cell')",
+    "cell 13 · consistency: Y(0): Y(0) vs branch:  value 0 vs -3.7090649306354096e-28 (error 3.71e-28, tol 3.71e-35)",
     "cell 21 · open circuit: not ok: Newton stalled at iteration 7: no step down to 6.6e-54 of the full one shrinks the correction (θ 1.00); worst row the level of Li+ at x = 2.207 µm (node 50, region 'cell'), residual -1.598015694923534",
-    "cell 23 · consistency: Y(0) vs branch:  value 0 vs -2.27696736972521e-22 (error 2.28e-22, tol 2.28e-29)",
-    "cell 28 · consistency: Y(0) vs branch:  value 0 vs -2.8585294390157454e-34 (error 2.86e-34, tol 2.86e-41)",
-    "cell 35 · consistency: Y(0) vs branch:  value 0 vs -6.860711355319363e-26 (error 6.86e-26, tol 6.86e-33)",
+    "cell 23 · consistency: Y(0): Y(0) vs branch:  value 0 vs -2.27696736972521e-22 (error 2.28e-22, tol 2.28e-29)",
+    "cell 28 · consistency: Y(0): Y(0) vs branch:  value 0 vs -2.8585294390157454e-34 (error 2.86e-34, tol 2.86e-41)",
+    "cell 35 · consistency: Y(0): Y(0) vs branch:  value 0 vs -6.860711355319363e-26 (error 6.86e-26, tol 6.86e-33)",
     "cell 39 · open circuit: not ok: the Newton system could not be solved at iteration 12: the operator's border, the unknowns solved together after the blocks, is singular: the voltage of contact or port 'right' (its current held, or b",
     "echem 1 · grid: on a grid twice as fine (175 → 344 nodes), the largest change is left current, 68.36 → 76.144 A/m² (0.1, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "echem 6 · grid: on a grid twice as fine (171 → 335 nodes), the largest change is e- in metal: Cu2+ + 2 e- = Cu(s) at face 'metal|cell', -5.0090e-5 → -4.7602e-5 mol/(m²·s) (0.05, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
@@ -286,7 +331,7 @@
     "echem 33 · current-driven: threw: ResultError solve: from is a failed solve, which has no state: face metal|cell's diffuse layer on its right side is not a stable store at this state: its edge half-cell is 2.045e-9 m, and at a diffuse drop of 146",
     "echem 33 · transient: not ok at rest: face metal|cell's diffuse layer on its right side is not a stable store at this state: its edge half-cell is 2.045e-9 m, and at a diffuse drop of 146.54 mV (λ_D 1.644e-8 m) it needs more than 2.230e-8",
     "echem 33 · impedance: no equilibrium to linearise about",
-    "echem 38 · consistency: decay vs advance: left-vector projection; Richardson spread 2.41e-6, stability's bar 9.48e-8 value -0.0908801333621798 vs -0.09090146123308035 (error 2.13e-5, tol 7.24e-6)",
+    "echem 38 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 2.41e-6, stability's bar 9.48e-8 value -0.0908801333621798 vs -0.09090146123308035 (error 2.13e-5, tol 7.24e-6)",
     "echem 39 · open circuit: not ok: Newton stalled at iteration 17: no step down to 1.1e-36 of the full one shrinks the correction (θ 1.77); worst row the level of e- at x = 1 µm (node 1, the right end of region 'metal'), residual -1.59",
     "react 0 · build: threw: DefinitionError interfaces[\"r0|r1\"]: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned fac",
     "react 1 · build: threw: DefinitionError interfaces[\"r0|r1\"]: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned fac",
@@ -337,18 +382,16 @@
     "junction 13 · build: threw: DefinitionError interfaces[\"a|b\"]: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face ",
     "junction 14 · build: threw: DefinitionError interfaces[\"a|b\"]: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face ",
     "junction 17 · build: threw: DefinitionError interfaces[\"a|b\"]: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face ",
-    "junction 18 · transient: failed: step budget exhausted at t=7.236834052892658e-22: the storage and flux at a cut of the level of K+ at x = 0.3127 nm (node 1, region 'a') do not balance (from a null state, its first steps follow the c",
+    "junction 18 · transient: failed: step budget exhausted at t=4.026770073480802e-22: the storage and flux at a cut of the level of Cl- at x = 0.3127 nm (node 1, region 'a') do not balance (from a null state, its first steps follow the ",
     "junction 20 · build: threw: DefinitionError interfaces[\"a|b\"]: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face ",
-    "junction 22 · transient: failed: step size underflows at t=1.4849340483357652e-10: the storage and flux at a cut of the level of Li+ at x = 0.872 nm (node 1, region 'a') do not balance (from a null state, its first steps follow the c",
-    "junction 23 · transient: failed: step size underflows at t=1.0362552552346917e-10: the storage and flux at a cut of the level of Li+ at x = 0.6574 nm (node 1, region 'a') do not balance (from a null state, its first steps follow the ",
+    "junction 23 · transient: failed: step budget exhausted at t=7.118246392872333e-11: the storage and flux at a cut of the level of Cu2+ at x = 0.6574 nm (node 1, region 'a') do not balance (from a null state, its first steps follow the",
     "junction 24 · build: threw: DefinitionError interfaces[\"a|b\"]: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face ",
-    "junction 25 · transient: failed: step budget exhausted at t=3.340352029685895e-11: Newton exceeded 24 iterations at φ at x = 221.3 µm (node 297, region 'b') (from a null state, its first steps follow the cold guess's relaxation: dev.",
     "junction 27 · build: threw: DefinitionError interfaces[\"a|b\"]: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face ",
     "junction 30 · build: threw: DefinitionError interfaces[\"a|b\"]: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face ",
     "junction 31 · build: threw: DefinitionError interfaces[\"a|b\"]: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face ",
-    "junction 32 · transient: failed: step budget exhausted at t=3.688756085586784e-11: Newton exceeded 24 iterations at φ at x = 467.1 µm (node 236, the right end of region 'a') (from a null state, its first steps follow the cold guess's",
+    "junction 32 · transient: failed: step budget exhausted at t=3.212902660693922e-11: Newton exceeded 24 iterations at φ at x = 1.648 µm (node 64, region 'a') (from a null state, its first steps follow the cold guess's relaxation: dev.s",
     "junction 36 · build: threw: DefinitionError interfaces[\"a|b\"]: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face ",
     "junction 37 · build: threw: DefinitionError interfaces[\"a|b\"]: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face ",
-    "junction 39 · transient: failed: step budget exhausted at t=1.717021546003516e-11: Newton exceeded 24 iterations at φ at x = 99.45 µm (node 88, region 'a') (from a null state, its first steps follow the cold guess's relaxation: dev.s"
+    "junction 39 · transient: failed: step budget exhausted at t=1.1160163968185698e-11: Newton exceeded 24 iterations at φ at x = 0 m (node 0, the left end of region 'a') (from a null state, its first steps follow the cold guess's relaxa"
   ]
 }
