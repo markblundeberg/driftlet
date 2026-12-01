@@ -705,8 +705,9 @@ the levels short of v̄_iλ̂ (before) it read 9.762e-5 and booked 1.2% of the d
 So a reservoir's levels are full potentials, μ_i = μ° + RT·(ln(c_i/c_ref) − v̄_i·c_T) + v̄_i·p, and two at
 different pressures at a region's two ends are refused by name (their compositions and the Pa between
 them). Where one species alone takes room (a solvent, every solute of v̄ 0) the others' levels are their
-full potentials already and that one's stays its store's (no van 't Hoff for a solvent held alone:
-ROADMAP). A liquid of two species or more taking room with ε > 0 is refused: in a charged layer the
+full potentials already and that one's stays its store's, so holding, passing or reacting it short of
+an open end is refused by name (it would read no van 't Hoff: ROADMAP's 2.0 blocker); given a second
+species any partial molar volume, the levels carry λ̂. A liquid of two species or more taking room with ε > 0 is refused: in a charged layer the
 pressure carries the Maxwell stress too. The matrix's frame (Newman's: the solvent's potential from
 Gibbs–Duhem, its own level never entering) was used before 2.0.0: a different thermodynamics from the
 solvent's own store, it booked the gap as flow work at v = 0 (a sucrose cell read 1369 W/m² of flow in

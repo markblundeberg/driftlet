@@ -249,6 +249,38 @@ test('sucrose in water between two reservoirs, v = 0: the flux Flory–Huggins\'
   (e) => /open at both ends, its two reservoirs at different pressures: .*contacts\.left's reservoir A 500\.000, S 49722\.2 and contacts\.right's A 1500\.00, S 38055\.6 mol\/m³, contacts\.right's pressure -2\.64\d+e\+7 Pa above contacts\.left's/.test(e.message), 'the refusal names both reservoirs and the pressure between them');
 });
 
+test('where one species alone takes room its level is its store\'s: holding, passing or reacting it short of an open end is refused by name; given a second species any volume, the port\'s osmotic flux is van \'t Hoff\'s', () => {
+  // (Li⁺X⁻ in water, the ions of v̄ 0: water alone takes room. A salt gradient, the left contact holding
+  // the ions at 100 mol/m³ and a bath of all three at 1000 on the right, and a port over the left 10 µm
+  // exchanging water with an outside phase at the bath's water level. With the levels full potentials
+  // the water there is 2v̄_S(c₂ − c) RT above the bath's (λ̂ = c_T(bath) − c_T at a uniform pressure), and
+  // flows out at k·∫w·2v̄_S(c₂ − c) (by hand), −3.07557e-9 mol/(m²·s); its level the store's, it moved 0
+  // (−2e-23, the same on 0afe046, 3d2bc0d and 3a52558: an old gap). So refused by name, and with the
+  // ions at v̄ 1e-12 the levels carry λ̂ and the flux is the closed form's at the device's own profile)
+  const vS = 1.8e-5, c1 = 100, c2 = 1000, L = 1e-4, w = 1e-5, k = 1e-2, lev = (c) => VT * Math.log(c / 1000);
+  const cell = (vion, { leftS = false, reaction = false } = {}) => ({ T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }, ...(reaction ? [{ name: 'A', z: 0, cRef: 1000 }] : [])],
+    materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 }, ...(reaction && { A: { mu0: 0 } }) }, maxwellStefan: { closure: { volumes: { 'Li+': vion, 'X-': vion, S: vS, ...(reaction && { A: 0 }) } }, D: { 'Li+|S': 1e-9, 'X-|S': 2e-9, 'Li+|X-': 3e-10, ...(reaction && { 'A|S': 1e-9, 'Li+|A': 1e-9, 'X-|A': 1e-9 }) } } } },
+    regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': c2, 'X-': c2, ...(reaction && { A: 1 }) } }],
+    contacts: {
+      // (holding S beside Li⁺ alone, X⁻ blocked: a closed end; with all three held it would be open, allowed)
+      left: { V: 0, terminal: 'Li+', species: leftS ? { 'Li+': { type: 'equilibrium', offset: lev(c1) }, S: { type: 'equilibrium', mu: RT * Math.log(1 / vS / 1000) } } : { 'Li+': { type: 'equilibrium', offset: lev(c1) }, 'X-': { type: 'equilibrium', offset: -lev(c1) } }, phi: 'bulk' },
+      right: { V: 0, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: lev(c2) }, 'X-': { type: 'equilibrium', offset: -lev(c2) }, S: { type: 'equilibrium', mu: RT * Math.log((1 - 2 * vion * c2) / vS / 1000) }, ...(reaction && { A: { type: 'equilibrium', mu: 0 } }) }, phi: 'bulk' },
+    },
+    ...(!leftS && !reaction && { ports: [{ name: 'mem', region: 'el', from: 0, to: w, species: { S: { type: 'exchange', k, mu: RT * Math.log((1 - 2 * vion * c2) / vS / 1000) } } }] }),
+    ...(reaction && { bulkReactions: [{ equation: 'A = S', kf: { el: 1 } }] }),
+    grid: { hmin: L / 40, hmax: L / 40 } });
+  const blocker = /'S' alone takes room in 'el' .* its level is its store's, not its full potential: the closure's pressure share −RT·v̄·c_T isn't carried.*van 't Hoff's\)\. Planned \(a 2\.0 blocker, ROADMAP\): give a second species of 'el' a partial molar volume/;
+  const refused = (def, where) => assert.throws(() => compile(def), (e) => e instanceof SliceError && e.message.startsWith(where) && blocker.test(e.message), where);
+  refused(cell(0), 'ports[0]: it passes');
+  refused(cell(0, { leftS: true }), 'contacts.left: it holds');
+  refused(cell(0, { reaction: true }), 'bulkReactions[0]: it takes part');
+  const { sol } = solved(cell(1e-12));
+  let want = 0;
+  for (let g = 0; g < sol.x.length - 1 && sol.x[g] < w; g++) want -= k * (Math.min(sol.x[g + 1], w) - sol.x[g]) * 2 * vS * (c2 - 0.5 * (sol.c['Li+'][g] + sol.c['Li+'][g + 1]));
+  const got = sol.terminals.mem.supply.S;
+  assert.ok(Math.abs(got / want - 1) < 1e-4 && Math.abs(got / -3.07557e-9 - 1) < 1e-4, `the port's water flux ${got} vs van 't Hoff's ${want}`);
+});
+
 test('a face between a Maxwell–Stefan liquid and an ideal molar region: no partition at equilibrium; driven, the face links full potentials, c_A partitioned by e^{−v̄_A·λ̂} there, and no work by the closure\'s pressure (Neon\'s follow-up to §5.1)', () => {
   // (sucrose A in water S, a reservoir at the left, joined at a face passing A (S blocked) to an ideal
   // region of A, same μ° and c_ref, A held at the right. The reservoir's molar levels keep its closure,

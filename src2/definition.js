@@ -2060,6 +2060,32 @@ function mixtureEnds({ species, materials, regions, faces, contacts, ports, reac
       need(Math.abs(dp) <= 1e-9 * scale, `contacts: '${reg.name}' is open at both ends, its two reservoirs at different pressures: their levels (full potentials, μ = μ° + RT ln(c/c_ref) − RT v̄ c_T + v̄ p) give contacts.left's reservoir ${pressures.left.what} and contacts.right's ${pressures.right.what} mol/m³, contacts.right's pressure ${(dp * RT).toPrecision(6)} Pa above contacts.left's, which an inviscid liquid between them can't hold (no viscous drag modelled). Give both at one pressure: each species' μ = μ° + RT·(ln(c/c_ref) − v̄·c_T) + v̄·p with one p`);
     }
     reg.mixtureEnds = ends;
+    // (a liquid where one species alone takes room, every other's v̄ 0: its level is its store's, not its
+    // full potential, the closure's pressure share −RT·v̄·c_T not carried (features.js carriesPressure, a
+    // 2.0 blocker). Where that level enters a rate or a hold other than an open end's, the answer is wrong
+    // by van 't Hoff's: water exchanged at a port beside a salt gradient, 100 | 1000 mol/m³, moved 0
+    // where its full potential moves 3.08e-9 mol/(m²·s), the same on every tree since the matrix's frame)
+    const lone = ms.closure.total === null && ms.w.filter((x) => x !== 0).length === 1 ? ms.list[ms.w.findIndex((x) => x !== 0)] : -1;
+    if (lone >= 0) {
+      const sname = species[lone].name;
+      const why = `'${sname}' alone takes room in '${mat.name}' (every other species' partial molar volume 0), so its level is its store's, not its full potential: the closure's pressure share −RT·v̄·c_T isn't carried, and a level held, passed or reacted here would read no osmotic pressure (van 't Hoff's). Planned (a 2.0 blocker, ROADMAP): give a second species of '${mat.name}' a partial molar volume (any, 1e-12 m³/mol will do: the levels then carry the closure's pressure), or hold '${sname}' only at an open end (a contact holding every species)`;
+      for (const [side, edge] of [['left', 0], ['right', regions.length - 1]]) {
+        if (r === edge && ends[side] === 'closed') need(contacts[side].links[lone].type === 'blocked', `contacts.${side}: it holds ${why}`);
+      }
+      for (const [k, p] of ports.entries()) {
+        if (p.region !== r) continue;
+        need(!p.links[lone], `ports[${k}]: it passes ${why}`);
+        for (const [q, rx] of (p.reactions ?? []).entries()) need(!rx.nu.some((t) => t.i === lone), `ports[${k}].reactions[${q}]: it takes part ${why}`);
+      }
+      for (const f of [r - 1, r]) {
+        const face = faces[f];
+        if (!face) continue;
+        const link = face.links?.[lone];
+        need(link === undefined || link === 'blocked' || link?.type === 'blocked', `interfaces[${f}]: it passes ${why}`);
+        for (const [q, rx] of (face.reactions ?? []).entries()) need(!rx.nu.some((t) => t.i === lone), `interfaces[${f}].reactions[${q}]: it takes part ${why}`);
+      }
+      reactions.forEach((rx) => need(!rx.runs[reg.material] || !rx.nu.some((t) => t.i === lone), `${rx.path}: it takes part ${why}`));
+    }
     // (faces: an end at a face is closed, mixtureLinks having kept one species blocked)
     for (const [k, p] of ports.entries()) {
       if (p.region !== r) continue;

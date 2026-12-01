@@ -1102,8 +1102,11 @@ one when this list is worth it.
   or a face holds is the full potential, Li | salt | Li's R0 friction's alone (its review, 1 Dec;
   before, 1.2% high at 1 M, 25% low at 4 M with a large cation), and two reservoirs at two pressures
   are refused by name. **2.0 blockers, not yet:** where one species alone takes room (a solvent, every
-  solute of v̄ 0) its level stays its store's (no van 't Hoff for a solvent held alone at a port or a
-  membrane: with λ̃ there its balance reads v alone and the λ̃ rows' rounding kept it from its floor);
+  solute of v̄ 0) its level stays its store's (with λ̃ there its balance reads v alone and the λ̃ rows'
+  rounding kept it from its floor), so that species held, passed or reacted short of an open end is
+  refused by name (water at a port beside a 100 | 1000 mol/m³ salt gradient moved 0 where van 't Hoff
+  gives 3.08e-9 mol/(m²·s), on every tree since the matrix's frame; with a second species at any v̄,
+  1e-12 will do, the levels carry λ̂ and the flux is van 't Hoff's);
   a liquid of two species or more taking room with ε > 0 (refused: the Maxwell stress in a charged
   layer's pressure); a liquid open at both ends with ions there (refused: their pressures can't be
   compared before the solve). Not yet: Newman's ideal-dilute electrolyte (thermodynamic factor 1 with
