@@ -92,7 +92,7 @@
       "unsure": 0
     },
     "mos: transient": {
-      "ok": 32,
+      "ok": 40,
       "of": 40,
       "unsure": 0
     },
@@ -263,14 +263,6 @@
     "semi 30 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 2.86e+8, stability's bar 2.82e+7 value -35755694666585.73 vs -35757526307276.98 (error 1.83e+9, tol 8.59e+8)",
     "semi 34 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 2.08e+8, stability's bar 1.52e+5 value -498770076392.22174 vs -497543776433.5783 (error 1.23e+9, tol 6.23e+8)",
     "semi 39 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 3.73e+11, stability's bar 5.76e+10 value -123849667641163.88 vs -125042734095801 (error 1.19e+12, tol 1.12e+12)",
-    "mos 0 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
-    "mos 4 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
-    "mos 8 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
-    "mos 9 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
-    "mos 11 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
-    "mos 27 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
-    "mos 28 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
-    "mos 30 · transient: failed: contact 'left', contact 'right': their currents have no error estimate (the left solve for left's Ramo weight: stalled), so the promise on them can't be kept",
     "cell 2 · consistency: Y(0): Y(0) vs branch:  value 0 vs 1.1737239897945127e-20 (error 1.17e-20, tol 1.17e-27)",
     "cell 3 · grid: on a grid twice as fine (81 → 159 nodes), the largest change is region 'cell' charge, 1.6746e-3 → 1.6993e-3 C/m² (0.015, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "cell 5 · consistency: Y(0): Y(0) vs branch:  value 0 vs 7.724983229290185e-25 (error 7.72e-25, tol 7.72e-32)",
