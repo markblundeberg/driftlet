@@ -1061,8 +1061,8 @@ one when this list is worth it.
   `'uncharged'`, a bath by its reference with 1.x's guards, `gating` on the face), the kit's pieces,
   1.x's entry points as stubs naming their 2.0 form, and the three worked examples as tests. Not
   yet: light as a control; `until` and `record: 'steps'`; extensions; a bath of
-  its own material or under statistics; `driftlet/worker` and the kit's live(), check(), describe(),
-  traces(); user docs (device.md, llms.txt and the README still describe 1.x); a migration page.
+  its own material or under statistics; `driftlet/worker` and the kit's live(),
+  traces() (check(r) and describe(def) landed in Stage 4's C3); user docs (device.md, llms.txt and the README still describe 1.x); a migration page.
   Found on the way, in src2's advance: a BDF2 call whose state carries the last call's step history
   books its first step's `passed` without that step's ΔQ_prev (9e-5 of a blocking plate's change of
   charge; test2/api-facade.test.js holds it as a todo).
@@ -1249,7 +1249,9 @@ notes), ranked by how much each trips an agent writing its first device:
 
 - **Open from Neon's second review (20 Nov 2026).** In a transient, check()'s conservation item
   reads only unreacting stretches, so where every species reacts it says "nothing to conserve",
-  though the conserved moieties (the laws' combinations) are there to check (R2 2.3). And
+  though the conserved moieties (the laws' combinations) are there to check (R2 2.3). (2.0's check(r)
+  checks each conserved combination of the call's drive, reacting moieties included, against the
+  call's start, less what a current drive brought in: Stage 4's C3.) And
   _chargeRows' assumption (above) has now been reached through two doors, Neon 1.1 at the cold
   start and R2 3.1 through set({ grid }). Each is closed where it entered, but the charge rows
   taking the old charge at every node would close the room.

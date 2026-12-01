@@ -301,6 +301,9 @@ const isResult = (r) => results.has(r);
 // device again (the result knows its device: the API draft §4). Internal: not exported from index.js.
 const owners = new WeakMap();
 export const ownerOf = (r) => owners.get(r) ?? null;
+// each device's compiled model and translation, for the kit's describe(def) (internal, as ownerOf)
+const internals = new WeakMap();
+export const internalsOf = (dev) => internals.get(dev) ?? null;
 const RETIRED_READS = {
   current: "r.current (1.x: the right contact's current toward +x) became r.terminals.right.current, into the device: its negative",
   terminalVoltage: 'r.terminalVoltage became r.terminals.right.V − r.terminals.left.V',
@@ -396,6 +399,7 @@ class CompiledDevice {
     if (this.#model.warnings?.length) meta.warnings = [...meta.warnings, ...this.#model.warnings.map((w) => ({ ...w, message: respell(w.message, meta), where: respell(w.where, meta) }))];
     this.#meta = meta;
     this.#ancestors = ancestors;
+    internals.set(this, { model: this.#model, meta });
     Object.freeze(this);
   }
   get definition() { return copyPlain(this.#def); }

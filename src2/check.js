@@ -67,15 +67,15 @@ import { KitError, need, isObj, options } from './kit-error.js';
 const sig = (v, p = 3) => (v === 0 || !Number.isFinite(v) ? String(v) : Math.abs(v) >= 1e4 || Math.abs(v) < 1e-2 ? v.toExponential(p - 1) : String(+v.toPrecision(p)));
 const STATE_KINDS = ['solve', 'advance', 'branch', 'carry'];
 
+const ONE_X = "check takes a result in 2.0: check(r) (1.x's check(dev, sol) took the device and its solution; a 2.0 result knows its device)";
 export function check(r, opts) {
-  need(arguments.length <= 2, 'check takes a result in 2.0: check(r) (1.x\'s check(dev, sol) took the device and its solution; a 2.0 result knows its device)');
-  need(isObj(r) && !(typeof r.solve === 'function' && r.kind === undefined), 'check takes a result in 2.0: check(r), r = dev.solve(…) (or an advance\'s, a branch\'s, a carry\'s)');
-  if (opts !== undefined && arguments.length === 2 && !isObj(opts)) need(false, 'check takes a result in 2.0: check(r) (1.x\'s check(dev, sol) took the device and its solution; a 2.0 result knows its device)');
+  need(arguments.length <= 2 && !(isObj(r) && typeof r.solve === 'function' && r.kind === undefined), ONE_X);
+  need(isObj(r) && typeof r.kind === 'string', "check takes a result in 2.0: check(r), r = dev.solve(…) (or an advance's, a branch's, a carry's)");
+  need(opts === undefined || isObj(opts), ONE_X);
   options('check', opts, ['refine', 'tol', 'order']);
   const { refine = true, tol = 1e-2, order = true } = opts ?? {};
   need(typeof refine === 'boolean' && typeof order === 'boolean', 'check: refine and order are true or false');
   need(typeof tol === 'number' && tol > 0 && Number.isFinite(tol), `check: tol is a relative tolerance > 0 (1e-2 by default), got ${tol}`);
-  need(typeof r.kind === 'string', 'check takes a result in 2.0: check(r), r = dev.solve(…) (or an advance\'s, a branch\'s, a carry\'s)');
   need(!['impedance', 'stability'].includes(r.kind), `check: a${r.kind === 'impedance' ? 'n' : ''} ${r.kind} result reads the state it was given and holds none: check that state's result (the solve it came from)`);
   need(STATE_KINDS.includes(r.kind), `check: a '${r.kind}' result: check reads a solve's, an advance's, a branch's or a carry's`);
   const owner = ownerOf(r);

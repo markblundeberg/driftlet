@@ -4,7 +4,8 @@
 //
 // Every function here returns plain data (JSON-able: no functions, no classes), for a definition or
 // for a call's controls, or a number or array read from data or a result, and refuses a bad
-// argument by throwing a KitError naming the fix. Nothing here solves or compiles.
+// argument by throwing a KitError naming the fix. Nothing here solves or compiles, but check(r),
+// which solves the result's device again, and describe(def), which compiles def (below).
 // - units: SI from the units people type (perCm3, um, nm, eV → J/mol, mV, uAperCm2, uFperCm2,
 //   mSperCm2, molar, millimolar, cm2PerS, cm3PerS, cm6PerS) and back (toPerCm3, toUm, toNm, toEV,
 //   toMolar, toCm2PerS); 1.x's members, with the draft's.
@@ -74,6 +75,11 @@
 //   c0 for a layer of that doping, the trap at its equilibrium filling there (n from neutrality with
 //   np = n_i², its own charge left out): 1.x's c0For.
 // - unitWarnings(def) (unit-warnings.js): 2.0 warnings for numbers that look like unit slips.
+// - check(r, { refine, tol, order }) (check.js) → { ok, items, text }: is this answer right? Each
+//   verdict on a second route: the species ledgers and the second law's book at a steady state, the
+//   device regridded twice as fine with the state carried there, its species listed in reverse; a
+//   transient's conserved amounts against the call's start. 1.x's check(dev, sol) is refused.
+// - describe(def) (describe.js) → a readable summary of a definition (compiled first), with warnings.
 // - build, layer, combine, alloy, recorder, injector, photogeneration, recombination: 1.x's, retired
 //   (D10): each throws its 2.0 form.
 import { FARADAY, AVOGADRO, GAS_CONSTANT } from './constants.js';
@@ -87,6 +93,7 @@ export { SEMICONDUCTORS } from './data.js';
 export { henderson, planck } from './junction.js';
 export { unitWarnings } from './unit-warnings.js';
 export { check } from './check.js';
+export { describe } from './describe.js';
 
 export { KitError };
 function drive(fn, { V, I, R }) {

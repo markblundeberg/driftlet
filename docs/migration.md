@@ -447,8 +447,8 @@ Pᵢ, against Mullins–Noda's pump–leak potential and its static head.)
 | `ghkCurrent`, `henderson`, `planck` | the same (refusals a `KitError`) | — |
 | `vacuumLevel`, `vacuumDipole`, `vacuumZeroCharge` | the same, reading a 2.0 definition (its library merged) | — |
 | `unitWarnings(def)` → strings `'path: message'` | `unitWarnings(def)` → `[{ code: 'units.D', message: 'path: …', where: 'path' }]`, on 2.0's spelling | — |
-| `describe(def)` | the same | **2.0.0, not yet** |
-| `check(dev, sol)` | `check(r)` | **2.0.0, not yet** |
+| `describe(def)` | `describe(def)` of a 2.0 definition, compiled first (a definition 2.0 refuses throws its `DefinitionError`); faces by name, and a light's line | — |
+| `check(dev, sol)` → items `converged`, `solution`, `warnings`, `balance`, `conservation`, `grid`, `order` | `check(r)`, the result knowing its device: items `result` (the call answered, with a solution: a carried state is a start, and fails), `warnings`, then for a steady state `balance` (each species' ledger, from the compiled channels: every feature's terms), `power` (new: the second law's book, what the terminals and light bring in = what is dissipated, which sees a state not steady inside where the ledgers' transport telescopes away), `grid` (`dev.regrid` twice as fine, the state carried there and solved), `order` (the species reversed by `dev.edit`); for a stepped state `conservation` (each conserved amount against the call's start, less what a current drive brought in: 1.x checked closed stretches against the definition's) and `grid` (null). No `solution` item: a result is a value, never stale | `KitError: check takes a result in 2.0: check(r) (1.x's check(dev, sol) took the device and its solution; a 2.0 result knows its device)` |
 | `traces`, `speciesRole`, `typeset` | the same, taking `r` | **2.0.0, not yet** |
 | `particles`, `polarization` | the same, taking `r` (a face by name) | **2.0.0, not yet** |
 | `live(def, { onsolution })`, `.set(patch)` | `live(def, …)`, `.set(controls)` | **2.0.0, not yet** |
