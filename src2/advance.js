@@ -84,7 +84,8 @@
 // (errorControl 'local'; 'global' named beside it refuses), no carried error, no state reading at the
 // start, a jump or a landing, each current (the trace's and the end's) the step's ledger reading, and
 // no rerun. It says so: diagnostics.promise 'off', currentError and voltageError absent (not NaN), and
-// its state carries no error (state.carried.lost, so a promised call from it refuses by name). Refusals
+// its state carries no error (state.carried.unpromised: a promised call from it starts its promise there,
+// as from a solve's state, diagnostics.start 'unpromised'; a lost estimate still refuses). Refusals
 // are as ever: Newton's and the model's. On the Fe CV recorded every mV it lands within 1.42e-3 A/m²
 // of the promised trace and 1.52e-3 of 2.0's own converged one (rtol 1e-7), about 1.x's own accuracy
 // there, 1.46e-3 (6.4e-5 of the peak: 1.x at 1 mV steps against its 0.03 mV run), in 1,292 steps
@@ -168,8 +169,9 @@
 //   and 4.6× rtol·V_T at 2.2 ms at rtol 1e-3, 1e-4 and 1e-6 under step doubling (7.2× under Milne's
 //   estimate), and the rerun brought it to 1.8× (1.81–1.87, against a reference at rtol 1e-8),
 //   voltageError 0.98–0.99 of it, at 2.5–2.9× the first run's factorizations (2.0/milne-default).
-// It covers the time stepping since the start state (a solve's, or a cold start's), not the grid, a
-// start's own error, or Newton's floor in earlier steps. The rerun is adaptive steps under 'global'
+// It covers the time stepping since the start state (a solve's, a cold start's, or a promise: false
+// call's: diagnostics.start 'unpromised'), not the grid, a start's own error, or Newton's floor in
+// earlier steps. The rerun is adaptive steps under 'global'
 // only: fixed steps and 'local' return the estimate and diagnostics.currentPromise (its ratio) alone.
 // Cost: 4 factorizations a call (the readings at the start and the end, the end's at x − s·E, the
 // last step's matrix for the resolution; a reading where no terminal stores anything needs none), and
@@ -613,6 +615,9 @@ function attemptRun(model, state, drive, options, control, leases) {
   if (state?.carried) {
     const c = state.carried;
     if (c.lost) carryLost = `carried in: ${c.lost}`;
+    // (a promise: false call's state: a start, as a solve's is, no error carried in; its promise begins
+    // here. A lost estimate in a promised chain, above, is a fault and refuses; this was the caller's choice)
+    else if (c.unpromised === true) { if (promised) diagnostics.start = 'unpromised'; }
     else {
       if (!(c.E instanceof Float64Array) || c.E.length !== L.n || !c.E.every(Number.isFinite) || !(Number.isFinite(c.efolds) && c.efolds >= 0) ||
         (c.Eprevious !== undefined && !(c.Eprevious instanceof Float64Array && c.Eprevious.length === L.n && c.Eprevious.every(Number.isFinite)))) return fail('invalid carried error (state.carried)');
@@ -1790,7 +1795,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       }),
       ...(coarseTies.length && (accepted ? { ties: Float64Array.from(coarseTies) } : state?.ties && { ties: Float64Array.from(state.ties) })),
       ...(impulses.length && { impulses }),
-      carried: !promised ? { lost: 'its call ran with promise: false, which carries no error' } : carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, ...(control.cap && { capped: true }) },
+      carried: !promised ? { unpromised: true } : carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, ...(control.cap && { capped: true }) },
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
         wobble: { turns: [...turns], sign: turnSign, since: sinceTurn, flip: lastFlip, period },
         // (errorEstimate 'milne': its predictor's chain, the sample before previous, the charges passed over
