@@ -146,7 +146,7 @@ const FAILED_PROBE = 'singular to working precision for a generic forcing (its f
 // factor takes the probe option given (Newton reports its first factor's, and refuses on its own
 // identities). The rtol reached, or the reason the solve failed: a refused factor or a solve that
 // does not come back ok becomes Newton's own refusal, never a step. (probe: the factor's option.)
-export function direction(op, rhs, out, atol, opts, probe = false) {
+export function direction(op, rhs, out, atol, opts, probe = false, budgets = [4, 1, 8, 16]) {
   // A factor can go singular under one exchange budget and not another: a face multiplier's
   // zero-diagonal block (the open-base npn's cold start on one mesh in three: "singular Schur
   // complement" at iteration 0, the branch review), and, with no multiplier at all, wells, slow
@@ -154,7 +154,7 @@ export function direction(op, rhs, out, atol, opts, probe = false) {
   // 52 of test2's factors are factored at a later budget, 2.0/ties-flip). The same ladder impedance
   // and stability retry (factorPencil).
   let refused;
-  for (const maxExchanges of [4, 1, 8, 16]) {
+  for (const maxExchanges of budgets) {
     try {
       if (maxExchanges !== 4) ladders.steadyRetry++;
       op.factor({ probe, maxExchanges });
@@ -941,7 +941,8 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
         simplified = new Float64Array(plan.size);
       }
     }
-    const op = plan.bind({ J: ws.coefJ, M: ws.coefM, laws: lawSlopes(laws, ws), fixed: border?.fixed, a: 1, b: 0 });
+    const bind = () => plan.bind({ J: ws.coefJ, M: ws.coefM, laws: lawSlopes(laws, ws), fixed: border?.fixed, a: 1, b: 0 });
+    let op = bind();
     // Each row's floor: what Newton itself accepts there, its convergence tolerance. A direction
     // off by less moves no row past it; a double correction reaches about ulp(δ)·J_r, below it.
     floors(L, ws, opts, atol);
@@ -950,7 +951,20 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     laws.forEach((law, j) => { atol[law.local ? law.row : y++] = opts.lawTol * Math.abs(targets[j]); });
     if (border) border.pack(ws, u, uLo, m.lawResidual, rhs, opts, atol);
     else { for (let r = 0; r < L.n; r++) negF[r] = -ws.F[r]; plan.packRhs(negF, m.lawResidual, rhs); }
-    const solved = direction(op, rhs, delta, atol, opts, it === 0 ? 'report' : false);
+    let solved = direction(op, rhs, delta, atol, opts, it === 0 ? 'report' : false);
+    // (a solve that fails on a factor that did factor: the exchange budget that factored first can
+    // spend its exchanges on pivots at rounding, and another budget's factor solves. 1.x's fuzzer cell
+    // listed species-reversed, from its equilibrium itself: budget 4's factor, pivot ratio 1.2e-38,
+    // lost 84.9 digits at iteration 2, budget 1's solved to 1e-12. Each refactor a fresh binding)
+    // (only where the island rows below won't take it: a state with islands goes to those first)
+    if (typeof solved === 'string' && solved.startsWith('the linear solve did not converge') && (useIslands || !islandsOf(L, ws, replaced, ISLAND_RATIO).length)) {
+      for (const budget of [1, 8, 16]) {
+        diagnostics.factorizations += op.diagnostics.factorizations;
+        const again = bind(), retried = direction(again, rhs, delta, atol, opts, it === 0 ? 'report' : false, [budget]);
+        op = again;
+        if (typeof retried !== 'string') { solved = retried; diagnostics.solveRetries = (diagnostics.solveRetries ?? 0) + 1; break; }
+      }
+    }
     const probeFailed = it === 0 && op.diagnostics.probed === 'failed';
     if (it === 0) diagnostics.matrix = probeFailed ? FAILED_PROBE : 'regular';
     const directionRefused = typeof solved === 'string';
@@ -1323,6 +1337,33 @@ function chargeHomotopy(model, state, controls, options) {
   }
 }
 
+// steady's retry from start.js's tier 3a (attempt, above): the start with φ̂ by neutrality where tier 3
+// set charged levels; refused by an identity at its converged rows, the same from the voltages that run
+// found where a terminal's V is an unknown (identities off for that run alone: its state is a start, not
+// a result). A result, or null.
+function neutralStart(model, V, controls, options, state, probeIslands) {
+  const start = (extra) => {
+    try {
+      return { ...coldStart(model, V, { neutral: true, ...extra }), ...(state && { targets: state.targets, time: state.time }) };
+    } catch (error) {
+      if (error.name !== 'StartError') throw error;
+      return null;
+    }
+  };
+  const first = start({});
+  if (!first) return null;
+  const r = runNewton(model, first, controls, options, { probeIslands });
+  if (r.ok) return { ...r, diagnostics: { ...r.diagnostics, neutralStart: true } };
+  const slots = model.layout.terminalSlot;
+  if (!r.diagnostics?.identities || !slots.some((s) => s >= 0)) return null;
+  const found = runNewton(model, first, controls, { ...options, identities: false }, { probeIslands });
+  if (!found.ok) return null;
+  const second = start({ voltages: Array.from(slots, (s) => (s >= 0 ? found.state.u[s] + found.state.uLo[s] : undefined)) }); // (Array.from: terminalSlot is an Int32Array, whose map truncates)
+  if (!second) return null;
+  const r2 = runNewton(model, second, controls, options, { probeIslands });
+  return r2.ok ? { ...r2, diagnostics: { ...r2.diagnostics, neutralStart: 'voltages' } } : null;
+}
+
 function solveSteady(model, state, controls, options, probeIslands = false) {
   if (state && state.modelKey !== model.key) throw new RangeError(`solve: the state is another model's (${state.modelKey}, not ${model.key})`);
   const charging = noSteadyState(model, model.drive(controls), model.driveSample(controls));
@@ -1371,6 +1412,18 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
         const names = wide.map((m) => `'${model.spec.species[m.species].name}' (${m.decades.toFixed(1)} decades)`).join(', ');
         return { ...r, reason: `${r.reason}. ${names} span${wide.length > 1 ? '' : 's'} that much between the holds that feed ${wide.length > 1 ? 'them' : 'it'}, and the cold start failed from levels spread linearly between the holds and again from concentrations mixed linearly, Henderson's profile (${r2 ? r2.reason : 'no such start'}). Stage it: solve the device with the small concentration raised (its bath's trace two or three decades up), then edit that device back toward this one's baths a few decades at a time, each solve from the last state carried over (staged.edit(patch) → next; next.solve({ from: next.carry(last.state) }))` };
       }
+    }
+    // (a stall from charged levels the start set at a reaction's zero affinity, at a φ̂ tier 2 chose
+    // without them: start.js 3a. Once more with φ̂ by the bulk's neutrality where they sit; where that
+    // converges and an identity refuses, once more from the voltages Newton found at the terminals
+    // whose V is an unknown, so the levels the start chains from an electrode start from its V. The
+    // fuzzer's cell, 1.x's steady test: at I = 0 the left electrode's V started at the right's, 1.39 RT
+    // from where its fast couple puts it, and a slow couple (k0 4e-15, its rate 8e-32 mol/(m²·s), under
+    // every row's floor) kept the inventory chained from there, which slowGroups refused, rightly.
+    // After an identity's refusal too: what a retry returns passed every check)
+    if (!r.ok && start.recharged) {
+      const again = neutralStart(model, V, c, o, state, probeIslands);
+      if (again?.ok) return again;
     }
     if (!r.ok && start.guessed?.length && !r.diagnostics?.identities) {
       const names = start.guessed.map((i) => `'${speciesLabel(model.spec, i)}'`).join(', ');
