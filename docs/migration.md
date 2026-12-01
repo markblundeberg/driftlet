@@ -1,3 +1,4 @@
+<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 # Moving from driftlet 1.x to 2.0
 
 For an agent (or a person) moving a 1.x definition or script to 2.0. The five changes that bite
