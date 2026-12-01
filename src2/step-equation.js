@@ -99,8 +99,8 @@ function symbolicPart(model) {
     eligible: () => true,
     frees: (st) => st.terminal >= 0 || ((st.row < 0 || st.row >= n) && st.inputs.length > 0),
     counts: (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < n,
-  }).filter(({ gauss, sources }) => {
-    const inside = new Set(gauss), rows = new Set(sources.map(([r]) => r));
+  }).filter(({ charge, sources }) => {
+    const inside = new Set(charge), rows = new Set(sources.map(([r]) => r));
     return L.stores.every((st) => !rows.has(st.row) || st.charge === 0 || inside.has(st.gauss));
   }).map((c) => ({ ...c, stores: L.stores.filter((st) => c.sources.some(([r]) => r === st.row) && st.charge !== 0) }));
   // each form of the step's J: its stencils, which compiled stencil each copies (and whether a
@@ -185,8 +185,8 @@ function symbolicPart(model) {
       eligible: () => true, bulk: true,
       frees: (st) => st.terminal >= 0 || ((st.row < 0 || st.row >= n) && st.inputs.length > 0),
       counts: (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < n,
-    }).filter(({ gauss, sources }) => {
-      const inside = new Set(gauss), rs = new Set(sources.map(([r]) => r));
+    }).filter(({ charge, sources }) => {
+      const inside = new Set(charge), rs = new Set(sources.map(([r]) => r));
       return L.stores.every((st) => !rs.has(st.row) || st.charge === 0 || inside.has(st.gauss));
     });
     // (a cluster whose continuity row would read a node beyond its row's neighbours is left out, and
@@ -816,13 +816,18 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       else { previousAmount.fill(0); previousPlate.fill(0); }
       // each cluster's charge change over the previous step, ΔQ_old (its history term), and the form
       // this step takes: continuity where some cluster's transport pins its potential by less than
-      // 1e-4 of its storage over the step, h·g < 1e-4·a·C, read at the step's start
+      // 1e-4 of its storage over the step, h·g < 1e-4·a·C (a neutral box's: by less than its storage,
+      // h·g < a·C), read at the step's start
       clusters.forEach((c, k) => { let q = 0; for (const st of c.stores) q += st.charge * previousAmount[st.index]; clusterOld[k] = q; });
       active = continuityForm && clusters.some((c) => {
         let g = 0, cap = 0;
         for (const [r, z] of c.sources) g += Math.abs(z) * before.ws.rowJ[r];
         for (const st of c.stores) for (let k = 0; k < st.inputs.length; k++) cap += Math.abs(st.charge * before.ws.slopes[st.offset + k]);
-        return h * g < 1e-4 * a * cap;
+        // (a neutral box's row is blind to its potential: it reads charge alone, and only h·g pins φ̂
+        // there, never ε as beside a Gauss row, so it keeps continuity until the step outlasts the
+        // box's own charging time, h·g ≥ a·C: at 1e-4 a 'bulk' contact's conductance link cycled
+        // between 7.6e-19 s, continuity converging, and 1.5e-18, Newton failing on the neutral row)
+        return h * g < (c.neutral ? 1 : 1e-4) * a * cap;
       }) ? continuityForm : gaussForm;
     },
     bind: x => active.plan.bind(coefficients(x.ws)),
