@@ -64,6 +64,11 @@
   "params": "b36ce3f1",
   "values": "50a949b5"
  },
+ "hop-ocv@1": {
+  "device": "hostTable",
+  "params": "cebc2108",
+  "values": "5e236ce4"
+ },
  "hop@1": {
   "device": "host",
   "params": "16ceec0f",
@@ -103,6 +108,11 @@
   "device": "flow",
   "params": "0375fb12",
   "values": "bcf49008"
+ },
+ "ocv-coverage@1": {
+  "device": "hostTable",
+  "params": "c4663887",
+  "values": "4b934cab"
  },
  "saturating@1": {
   "device": "saturating",

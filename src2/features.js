@@ -110,7 +110,7 @@ import { crossSection } from './grid.js';
 import { maxwellStefan, volumeFlux } from './stefan.js';
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 import { coverageStore, adsorptionRate, sited } from './adsorption.js';
-import { hopRate } from './host.js';
+import { hopRate, hopTable, tableStore } from './host.js';
 import { butlerVolmerDrawn, marcusDrawn, drawnOnSites } from './draw.js';
 import { statStore, sgStat, sgExcess, inConcentrations, KIND } from './statistics.js';
 import { gradedAt, profileAt, c0At } from './definition.js';
@@ -153,7 +153,7 @@ function material(spec, r) {
       for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
         const vol = grid.vol[g];
         unknowns.push({ key: key.eta(g, j), block: `n${g}`, kind: 'level', species: j, node: g, gauge: 0, chem: j });
-        stores.push({ id: key.amount(g, j), of: 'species', row: key.eta(g, j), box: g, measure: vol, law: coverageStore, params: [q.cMax * vol, q.g],
+        stores.push({ id: key.amount(g, j), of: 'species', row: key.eta(g, j), box: g, measure: vol, ...(q.table ? { law: tableStore, params: [q.cMax * vol, ...q.table] } : { law: coverageStore, params: [q.cMax * vol, q.g] }),
           seed: vol * reg.c0[j], inputs: [affine([[key.eta(g, j), 1]], -mat.mu0[j] / RT, [], [[j, -1]])] });
       }
     }
@@ -335,7 +335,7 @@ function segments(spec, r) {
         if (!(mat.D[j] > 0)) continue;
         channels.push({
           id: `hop@${g}:${j}`, carries: 'species', secondLaw: 'dissipative', nu: [[key.eta(g, j), -1], [key.eta(g + 1, j), 1]], support: [[g, h / 2], [g + 1, h / 2]], scale,
-          law: hopRate, params: [(mat.D[j] * q.cMax) / h, q.g], inputs: [activity(key.amount(g, j)), activity(key.amount(g + 1, j)), affine([[key.eta(g, j), 1], [key.eta(g + 1, j), -1]])],
+          ...(q.table ? { law: hopTable, params: [(mat.D[j] * q.cMax) / h, ...q.table] } : { law: hopRate, params: [(mat.D[j] * q.cMax) / h, q.g] }), inputs: [activity(key.amount(g, j)), activity(key.amount(g + 1, j)), affine([[key.eta(g, j), 1], [key.eta(g + 1, j), -1]])],
         });
       }
     }

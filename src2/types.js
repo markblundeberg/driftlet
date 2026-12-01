@@ -68,7 +68,7 @@
  *   data?: Record<string, unknown>, statistics?: StatisticsDef[],
  *   maxwellStefan?: { closure: { total?: number, volumes?: Record<string, number> }, D: Record<string, number>, M?: Record<string, number>, frame?: string, solvent?: string } }
  *   | { conductor: { species: string, conductivity: number }, T?: number,
- *   inserted?: Record<string, { D?: number, mu0?: number, cMax?: number, g?: number }> }} MaterialDef
+ *   inserted?: Record<string, { D?: number, mu0?: number, cMax?: number, g?: number, ocv?: { x: number[], E: number[], muRef?: number, z?: number } }> }} MaterialDef
  */
 
 /**

@@ -405,7 +405,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | a port's `area` as a profile | — | **2.x** |
 | `photogeneration(…)` in `bulkReactions` | `light: { name: { material, flux, alpha } }` | kit row below |
 | one light through several materials | one source per material | **2.x** |
-| statistics `ocv: { x, E, muRef }` (an insertion host) | a conductor's `inserted` species on a Frumkin lattice | OCV tables **2.x** |
+| statistics `ocv: { x, E, muRef }` (an insertion host) | a conductor's `inserted` species with `ocv: { x, E, muRef, z }` in place of Frumkin's `g`: E against a reference where its μ is `muRef` (default 0), μ = muRef − zFE, z the ion's charge (default 1); 1.x's interpolant, so 1.x's compositions on one table to 1e-13. Its `mu0` is the reference a reaction's rate reads its activity against | — |
 | custom statistics (`evaluate`, a function) | named by a string through `compile(def, { extensions })` | **2.x** |
 | statistics (a lattice, Debye–Hückel) in a face's analytic diffuse layer | resolve the layer on the grid, or ideal ions there | **dropped**: Gouy–Chapman's isotherm is of ideal ions, and the excesses under statistics have no closed form |
 | a material given twice, identically, in a library | once | refused |

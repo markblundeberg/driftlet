@@ -43,6 +43,7 @@ import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
 import { KIND, rkConvex, excessAt } from './statistics.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { buildGrid, applyGeometry, crossSection, defaultSpacing, gridGiven } from './grid.js';
+import { ocvTable } from './ocv.js';
 import { mhcIntegral } from './kernels/marcus.js';
 
 export class SliceError extends Error {
@@ -1359,8 +1360,9 @@ export function normalize(def) {
     if (mat.conductor !== undefined) {
       // a conductor: one carrier at a conductivity, no ε, μ° or cRef, φ undefined inside (1.x's);
       // an insertion host (inserted: { species: { D, mu0, cMax, g } }) holds neutral species too,
-      // each on a lattice of cMax sites per volume, Frumkin's g (> −4; 0 a lattice gas), hopping
-      // at D (host.js), φ-free as its carrier
+      // each on a lattice of cMax sites per volume, Frumkin's g (> −4; 0 a lattice gas), or in place
+      // of g its measured OCV, ocv: { x, E, muRef, z } (ocv.js), hopping at D (host.js), φ-free as
+      // its carrier
       fields(mat, path, ['conductor', 'T', ...(mat.inserted !== undefined ? ['inserted'] : [])], ['statistics']);
       if (mat.T !== undefined) positive(mat.T, `${path}.T (the temperature its data are for, K)`);
       dataTemperature(mat, name, path, T, def.T === undefined);
@@ -1380,12 +1382,15 @@ export function normalize(def) {
           need(speciesIndex.has(sname), `${sp}: unknown species '${sname}'`);
           const j = speciesIndex.get(sname);
           need(species[j].z === 0, `${sp}: '${sname}' carries charge; a host inserts neutral species (Li⁰ = Li⁺ + e⁻ in the solid), its charge carried by its carrier`);
-          need(isObject(q), `${sp} must be { D, mu0, cMax, g }`);
-          fields(q, sp, ['D', 'mu0', 'cMax', 'g']);
+          need(isObject(q), `${sp} must be { D, mu0, cMax, g } or { D, mu0, cMax, ocv }`);
+          fields(q, sp, ['D', 'mu0', 'cMax', 'g', 'ocv']);
+          need(q.g === undefined || q.ocv === undefined, `${sp}: give g (Frumkin's isotherm) or ocv (a measured curve), not both`);
           const g = q.g === undefined ? 0 : finite(q.g, `${sp}.g`);
           need(g > -4, `${sp}.g: a Frumkin attraction g ≤ −4 splits the host into two phases (planned)`);
           present[j] = 1; D[j] = nonNegative(q.D, `${sp}.D`); mu0[j] = finite(q.mu0, `${sp}.mu0`);
-          inserted.set(j, { cMax: positive(q.cMax, `${sp}.cMax (mol/m³ of sites)`), g });
+          // (or its OCV table, ocv.js: θ(ζ) the table's, μ° the reference its rates read its activity against)
+          const table = q.ocv === undefined ? null : ocvTable(q.ocv, mu0[j], RT, `${sp}.ocv`, (m) => need(false, m));
+          inserted.set(j, { cMax: positive(q.cMax, `${sp}.cMax (mol/m³ of sites)`), g, table });
         }
       }
       materialIndex.set(name, materials.length);
