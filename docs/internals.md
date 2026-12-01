@@ -206,8 +206,8 @@ different axon, silently (the HH axon's Hopf is 9.9% high at a resolution of 44,
 Bulk reactions take 1.x's recombination laws on `'e- + h+ = 0'`, per material: `srh: { tauN, tauP,
 n1 }` and `auger: { Cn, Cp }` (constitutive.js's `srh` and `auger`, inputs ζ_n, ζ_p and the
 affinity), and mass action of any stoichiometry among the species, radiative recombination among
-them. SRH's n₁ defaults to n_i from the material's own μ° and cRef (ideal statistics' n_i), and
-p₁ = n_i²/n₁. Under a statistics model each law's prefactor reads concentrations: its
+them. SRH's n₁ defaults to n_i from each node's μ° and cRef (ideal statistics' n_i; a graded
+region's, features.js srhLevels), and p₁ = n_i²/n₁ there. Under a statistics model each law's prefactor reads concentrations: its
 participants' inputs are the model's ζ at the node, read as ln(c/c_ref) = ζ − ex
 (statistics.js `inConcentrations`, the excess from the model in the log domain), while the
 affinity stays −Σν·η; SRH then scales each emission term by its carrier's γ = e^{−ex} (constitutive.js

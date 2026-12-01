@@ -23,7 +23,7 @@
 // constant voltage V, by a constant current I (A/m², into the device) or by a source V behind a
 // series resistance R (Ω·m²), at most one by a current; bulk reactions among the species:
 // reversible mass action of any stoichiometry (kf per material; radiative recombination is
-// 'e- + h+ = 0' so), or on 'e- + h+ = 0' SRH (srh: { tauN, tauP, n1 }, n1 by default n_i) or
+// 'e- + h+ = 0' so), or on 'e- + h+ = 0' SRH (srh: { tauN, tauP, n1 }, n1 by default the node's n_i) or
 // Auger (auger: { Cn, Cp }) per material, each 1.x's (under a statistics model, the prefactor in
 // concentrations, features.js kinetics); a cross-section
 // (geometry: 1.x's spelling, spherical or cylindrical shells about r0, or { area: { x, values } }; A = 0
@@ -1474,13 +1474,13 @@ export function normalize(def) {
         continue;
       }
       need(isObject(v), `${mp} must be ${law === 'srh' ? '{ tauN, tauP, n1 }' : '{ Cn, Cp }'}`);
-      // n_i² = c_ref,n c_ref,p e^{−(μ°_n + μ°_p)/RT}: n p at A = 0 (ideal statistics)
-      const ni2 = mat.cRef[carriers.n] * mat.cRef[carriers.p] * Math.exp(-(mat.mu0[carriers.n] + mat.mu0[carriers.p]) / RT);
       if (law === 'srh') {
         fields(v, mp, ['tauN', 'tauP', 'n1']);
         const tauN = positive(v.tauN, `${mp}.tauN`), tauP = positive(v.tauP, `${mp}.tauP`);
-        const n1 = v.n1 === undefined ? Math.sqrt(ni2) : positive(v.n1, `${mp}.n1`);
-        params[m] = { tauN, tauP, n1, p1: ni2 / n1 };
+        // (n₁ given, or null for n_i; n_i and p₁ = n_i²/n₁ are each node's, features.js srhLevels: a
+        // graded region's μ° and c_ref move them, and the material's read there was 65% off a
+        // near-intrinsic slab's decay with e⁻'s μ° graded 4RT up)
+        params[m] = { tauN, tauP, n1: v.n1 === undefined ? null : positive(v.n1, `${mp}.n1`) };
       } else {
         fields(v, mp, ['Cn', 'Cp']);
         const Cn = nonNegative(v.Cn ?? 0, `${mp}.Cn`), Cp = nonNegative(v.Cp ?? 0, `${mp}.Cp`);
