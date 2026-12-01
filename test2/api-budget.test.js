@@ -1,0 +1,151 @@
+// budgetMs, a call's wall-time budget (1.x's #73 and #77): an animation frame's work, or a cap on a
+// call a page can't wait for. advance: once the budget is spent (after at least one accepted step, so
+// a chain of frames always moves), it returns ok: true, done: false, the state it reached and its
+// trace to there, and a warning 'advance.budget' that says so: budget spent, not refused. The next
+// frame is advance({ from: r, to, budgetMs }), and a chain of them follows the straight run's steps
+// (the stop state carries the step the control proposed next). solve: a solve's work before it
+// converges is no state (a ramp's or a homotopy's is at another drive or another device), so a spent
+// budget is ok: false and done: false, its reason "budget spent, not refused", as 1.x's budgetSpent.
+// With no budget the clock is never read and nothing changes: fight to the death. The clock is
+// performance.now(), mocked here as in 1.x's test/steady-budget.test.js.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile } from '../src2/index.js';
+import { semiconductor, ohmic, units, pulse } from '../src2/kit.js';
+import { saltDef, saltTau as tau } from './api-fixtures.js';
+
+const diodeDef = () => ({
+  version: 2, T: 300, library: [semiconductor('Si')],
+  regions: [{ name: 'n', material: 'Si', length: units.um(1), donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) }],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
+  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  grid: { hmin: units.nm(1), hmax: units.nm(20) },
+});
+// a clock that moves 1 ms each time it is read, and counts its reads
+const ticking = (t) => {
+  const clock = { reads: 0 };
+  t.mock.method(performance, 'now', () => clock.reads++);
+  return clock;
+};
+const same = (a, b, what) => {
+  assert.equal(a.length, b.length, what);
+  for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) assert.fail(`${what}[${k}]: ${a[k]} against ${b[k]}`);
+};
+
+test('advance budgetMs: a spent budget returns the state reached, done false, and says so; a chain of frames is the straight run, step for step to rounding', (t) => {
+  const clock = ticking(t);
+  const dev = compile(saltDef()), T = tau / 2, opts = { rtol: 1e-5, promise: false };
+  const straight = dev.advance({ to: T, ...opts });
+  assert.equal(straight.ok && straight.done, true, straight.reason);
+  assert.equal(clock.reads, 0, 'with no budget the clock is never read');
+  assert.equal(dev.advance({ to: T, ...opts, budgetMs: Infinity }).done, true);
+  assert.equal(clock.reads, 0, 'nor with an infinite one');
+  // budgetMs 0: one accepted step, then the budget stops it, short of to
+  const first = dev.advance({ to: T, ...opts, budgetMs: 0 });
+  assert.equal(first.ok, true, first.reason);
+  assert.equal(first.done, false);
+  assert.equal(first.diagnostics.accepted, 1);
+  assert.ok(first.time > 0 && first.time < T, `at ${first.time}`);
+  assert.equal(first.state.status, 'stepped');
+  const said = first.warnings.find((w) => w.code === 'advance.budget');
+  assert.ok(said, JSON.stringify(first.warnings));
+  assert.match(said.message, /^budget spent, not refused: the call stopped at t=\S+ s of to=\S+ s after \S+ ms \(budgetMs 0\); the state reached is returned \(done: false\): continue with advance\(\{ from: r, to, budgetMs \}\)/);
+  assert.equal(said.time, first.time);
+  assert.equal(first.diagnostics.budget.budgetMs, 0);
+  // its readouts are of the state reached, at its time
+  assert.ok(Number.isFinite(first.c['K+'][3]) && first.time === first.state.time);
+  // the chain: one step a frame, and its last frame is the straight run's end, bit for bit
+  let r = first, frames = 1;
+  while (!r.done && frames < 10000) {
+    r = dev.advance({ from: r, to: T, ...opts, budgetMs: 0 });
+    assert.equal(r.ok, true, r.reason);
+    frames++;
+  }
+  assert.equal(r.done, true);
+  assert.equal(r.time, T);
+  assert.equal(frames, straight.diagnostics.accepted, `${frames} frames against ${straight.diagnostics.accepted} steps`);
+  // (to rounding, not the bit: a frame's clock is its start plus its steps, the straight run's its own
+  // start plus the sum, 6e-15 apart in u at the end)
+  // (each unknown is the pair u + uLo)
+  const x = (s) => Array.from(s.u, (v, k) => v + s.uLo[k]), a = x(r.state), b = x(straight.state);
+  a.forEach((v, k) => assert.ok(Math.abs(v - b[k]) <= 1e-12 * Math.max(1e-6, Math.abs(b[k])), `unknown ${k}: ${v} against ${b[k]}`));
+  assert.equal(r.warnings.some((w) => w.code === 'advance.budget'), false, 'the last frame, done, says nothing of a budget');
+});
+
+test('advance budgetMs under a waveform: a chain of one-step frames keeps its first call\'s step cap, and is the straight run\'s steps', (t) => {
+  // (a waveform's call caps its step at its span/32; a frame's own span shrinks as the chain nears to,
+  // and its cap with it: the axon's 15 ms pulse took 1,354 frames of shrinking steps to the clock's
+  // resolution short of to, refused there. The stopped state carries the cap, history.cap)
+  ticking(t);
+  const diode = compile(diodeDef()), rest = diode.solve(), to = 5e-8;
+  const opts = { V: { right: pulse({ start: 1e-9, width: 1e-8, amplitude: 0.3, rise: 1e-9 }) }, promise: false };
+  const straight = diode.advance({ from: rest, to, ...opts });
+  assert.equal(straight.ok, true, straight.reason);
+  let r = diode.advance({ from: rest, to, ...opts, budgetMs: 0 }), frames = 1;
+  while (r.ok && !r.done && frames < 10000) { r = diode.advance({ from: r, to, ...opts, budgetMs: 0 }); frames++; }
+  assert.equal(r.ok && r.done, true, r.reason);
+  assert.equal(frames, straight.diagnostics.accepted, `${frames} frames against ${straight.diagnostics.accepted} steps`);
+  // (the state to rounding; its current, back at rest, ~1e-10 A/m², is the step ledger's, at its floor)
+  const x = (s) => Array.from(s.u, (v, k) => v + s.uLo[k]), a = x(r.state), b = x(straight.state);
+  a.forEach((v, k) => assert.ok(Math.abs(v - b[k]) <= 1e-10 * Math.max(1, Math.abs(b[k])), `unknown ${k}: ${v} against ${b[k]}`));
+  assert.ok(Math.abs(r.terminals.right.current - straight.terminals.right.current) < 1e-9, `${r.terminals.right.current} against ${straight.terminals.right.current} A/m²`);
+});
+
+test('advance budgetMs under the promise: a chain of frames ends within the promise of the straight run; a budget never reruns past itself', (t) => {
+  ticking(t);
+  const dev = compile(saltDef()), T = tau / 2;
+  const straight = dev.advance({ to: T, record: { times: [T / 4, T / 2, T] } });
+  assert.equal(straight.ok, true, straight.reason);
+  let r = dev.advance({ to: T, budgetMs: 3 }), frames = 1;
+  const times = [], wall = [];
+  while (frames < 10000) {
+    assert.equal(r.ok, true, r.reason);
+    if (r.done) break;
+    r = dev.advance({ from: r, to: T, budgetMs: 3, record: { times: [T / 4, T / 2, T].filter((s) => s > r.time) } });
+    if (r.trace) times.push(...r.trace.t);
+    frames++;
+  }
+  assert.ok(frames > 3, `${frames} frames`);
+  assert.equal(r.done, true);
+  // each frame's end is judged by the promise as a call's end is (its ratio in currentPromise), and no
+  // budget-stopped frame reran
+  const a = straight.c['K+'], b = r.c['K+'];
+  for (let g = 0; g < a.length; g++) assert.ok(Math.abs(b[g] - a[g]) < 1e-3 * 5, `node ${g}: ${b[g]} against ${a[g]}`);
+  assert.deepEqual(times.filter((s) => s < T), [T / 4, T / 2]);
+});
+
+test('advance budgetMs: checked as a time ≥ 0; a recorded frame keeps its trace to where it stopped', (t) => {
+  const dev = compile(saltDef());
+  for (const bad of [-1, NaN, '12', null]) assert.throws(() => dev.advance({ by: 1, budgetMs: bad }), (e) => e.name === 'CallError' && /^advance: budgetMs is a wall-time budget in ms, a number ≥ 0 \(Infinity for none\)/.test(e.message), String(bad));
+  ticking(t);
+  const r = dev.advance({ to: tau, budgetMs: 0, record: { every: tau / 1000 } });
+  assert.equal(r.ok && !r.done, true);
+  assert.ok(r.trace.t.every((s) => s <= r.time), 'the trace ends where the call stopped');
+});
+
+test('solve budgetMs: one Newton round at least; a spent budget is ok: false, done: false, "budget spent, not refused", and no state; without one the clock is never read', (t) => {
+  const clock = ticking(t);
+  const dev = compile(diodeDef());
+  const plain = dev.solve({ V: { right: 0.5 } });
+  assert.equal(plain.ok, true, plain.reason);
+  assert.ok(plain.diagnostics.ramp > 0, 'the cold solve at 0.5 V ramps: more than one Newton round');
+  assert.equal(clock.reads, 0, 'with no budget the clock is never read');
+  const inf = dev.solve({ V: { right: 0.5 }, budgetMs: Infinity });
+  assert.equal(clock.reads, 0);
+  same(inf.state.u, plain.state.u, 'u');
+  const spent = dev.solve({ V: { right: 0.5 }, budgetMs: 0 });
+  assert.equal(spent.ok, false);
+  assert.equal(spent.done, false);
+  assert.match(spent.reason, /^budget spent, not refused: \S+ ms \(budgetMs 0\) before the solve converged \(after \d+ Newton rounds?\); it may converge given more time: a larger budgetMs, or none/);
+  assert.throws(() => spent.state, (e) => e.name === 'ResultError' && /budget spent, not refused/.test(e.message));
+  assert.equal(spent.diagnostics.budget.budgetMs, 0);
+  // a budget that lasts: the same answer as none, bit for bit
+  const lasting = dev.solve({ V: { right: 0.5 }, budgetMs: 1e9 });
+  assert.equal(lasting.ok && lasting.done, true, lasting.reason);
+  same(lasting.state.u, plain.state.u, 'u');
+  same(lasting.state.uLo, plain.state.uLo, 'uLo');
+  // one that converges in its first round is never stopped (the first round is whole)
+  const warm = dev.solve({ from: plain, budgetMs: 0 });
+  assert.equal(warm.ok, true, warm.reason);
+  for (const bad of [-1, NaN, '12']) assert.throws(() => dev.solve({ budgetMs: bad }), (e) => e.name === 'CallError' && /^solve: budgetMs is a wall-time budget in ms, a number ≥ 0 \(Infinity for none\)/.test(e.message), String(bad));
+});
