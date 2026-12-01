@@ -527,6 +527,29 @@ test('past the Fe cell\'s fold in current: the ramp\'s own refusal, its fraction
   assert.equal(r.diagnostics.homotopy, undefined);
   assert.doesNotMatch(r.reason, /homotopy/);
 });
+// A held current past what the electrode can be supplied with, its run-away returned (the model's own
+// transient), is named on every estimator: advance.runaway, the exhausted species, the limiting current
+// (where steady's ramp in the held current stalls; the test grid's fold is −108.12 A/m²) and V's rate.
+// Detected from the reactant at its floor while |dV/dt| grows, not from V's size: at −105 A/m², under
+// the limit, it settles and nothing is said.
+test('a held current past the Fe cell\'s limit: advance.runaway names the exhausted species, the limit and V\'s rate, under both estimators; just under it, nothing', () => {
+  const m = compile(feSpec({ I: I0 })), s = solve(m, null).state;
+  for (const errorEstimate of ['milne', 'halves']) {
+    const r = advance(m, s, { I: { right: -110 } }, { t1: 0.2, errorEstimate });
+    assert.ok(r.ok, `${errorEstimate}: ${r.reason}`);
+    const w = r.warnings.filter((x) => x.code === 'advance.runaway');
+    assert.equal(w.length, 1, `${errorEstimate}: ${JSON.stringify(r.warnings.map((x) => x.code))}`);
+    assert.equal(w[0].terminal, 'right');
+    assert.equal(w[0].species, 'Fe3+');
+    assert.equal(w[0].held, -110);
+    near(w[0].limit, -108.12, 1e-3, `${errorEstimate}: the limiting current`);
+    assert.ok(w[0].rate < -500 && w[0].rate > -1000, `${errorEstimate}: dV/dt ${w[0].rate} V/s`);
+    assert.match(w[0].message, /^right's held current, -110\.0 A\/m², is past what the electrode can be supplied with, its limiting current about -108\.1 A\/m² .*: Fe3\+ at face .* exhausted by the reaction there.* right's V runs away: .* its mean dV\/dt .* V\/s over the later half against .* before/);
+  }
+  const under = advance(m, s, { I: { right: -105 } }, { t1: 1 });
+  assert.ok(under.ok, under.reason);
+  assert.ok(!under.warnings.some((x) => x.code === 'advance.runaway'), JSON.stringify(under.warnings.map((x) => x.code)));
+});
 test('past the fold at a held current, advance says V diverges; just before it, it settles on the steady state', () => {
   // (before: "half step underflows at t=0.2155: Newton stalled at eta@2:1". The test grid's fold is at
   // −108.12 A/m²: at −110 no steady state exists, and V runs from −0.93 V to −97 V in 0.2155 s, its

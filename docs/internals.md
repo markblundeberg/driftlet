@@ -1031,7 +1031,10 @@ or its worst node, its cell over its local Debye length, warned of where its kin
 law, A·resolution² with A 0.42 at an electrode, 0.13 at a plate and 0.0012 at a junction, passes 1%;
 `solution().gridLayers` lists them all), a cold start that set a terminal's charge, conserved under
 a held current, to 0 (`cold.sealed`; a sealed stretch's amount is the c0 it gave, no news), a converged state with no error bound
-(`solve.unbounded`), steps on errorScale 'change''s floor (`advance.change-floor`), a branch event
+(`solve.unbounded`), steps on errorScale 'change''s floor (`advance.change-floor`), a held current
+past what an electrode's reaction can be supplied with, its reactant under 1% of its most at the
+reaction's node while the terminal's $`|dV/dt|`$ grows (`advance.runaway`: the species, the limiting
+current where steady's ramp stalls, V's rate; the run-away is the model's transient and is returned), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
 impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`). Never a refusal.
 

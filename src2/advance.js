@@ -1,7 +1,7 @@
 // advance(model, state, drive, options) integrates to t1 and returns {ok, state, diagnostics,
 // warnings} (warnings, { code, message, where? }: what the model can't describe at its final state,
-// conditions.js cautions; steps on errorScale 'change''s floor; a cold start's conserved amounts)
-// or {ok: false, reason, diagnostics}. A null state is projected at t0, except where a terminal holds
+// conditions.js cautions; steps on errorScale 'change''s floor; a cold start's conserved amounts; a
+// held current past an electrode's limiting current, advance.runaway) or {ok: false, reason, diagnostics}. A null state is projected at t0, except where a terminal holds
 // a current: there a null state is the device at rest, the steady state (solve's) with every such
 // terminal open (I = 0) and the others at their drive at t0, and the current at t0 steps on as a
 // jump from it (diagnostics.start: 'rest'; a refused rest is advance's refusal). A cold start's
@@ -177,7 +177,7 @@ import { stepEquation } from './step-equation.js';
 import { stateFacts } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
-import { solve, chargedAtRest, coldCharge } from './steady.js';
+import { solve, chargedAtRest, coldCharge, exhaustedReactant } from './steady.js';
 import { stateCurrent } from './state-current.js';
 import { solution } from './readout.js';
 
@@ -993,6 +993,44 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     return reason;
   }
+  // A held current past what an electrode's reaction can be supplied with (advance.runaway): a reactant
+  // at its reaction's node under 1% of its most in the device (steady's exhaustedReactant) while the
+  // current-held terminal's |dV/dt| grows over the call's trail (its later half's mean rate above its
+  // earlier half's). The run-away is the model's real transient (the reaction carries what transport
+  // brings, the rest of the held current charges the double layers), so it is returned, but named:
+  // under Milne's estimate the Fe cell at −110 A/m² ran to −163 V at 0.3 s with only the grid's
+  // warnings, where step doubling's half step stalled at −97 V and said V diverges (2.0/runaway).
+  // Not from V's size: a held current just under the limit settles, its rate decaying.
+  function runawayWarning() {
+    if (trail.length < 8) return null;
+    for (let t = 0; t < heldI.length; t++) {
+      if (!heldI[t]) continue;
+      const t0 = trail[0].time, t1 = trail.at(-1).time, tm = (t0 + t1) / 2, k = trail.findIndex((p) => p.time >= tm);
+      if (!(k > 0 && k < trail.length - 1)) continue;
+      const early = Math.abs(trail[k].V[t] - trail[0].V[t]) / (trail[k].time - t0), late = Math.abs(trail.at(-1).V[t] - trail[k].V[t]) / (t1 - trail[k].time);
+      if (!(late > early)) continue;
+      const here = { u: old.u, uLo: old.uLo, driveSample: old.V }, site = exhaustedReactant(model, here);
+      if (!site) return null;
+      // (the limiting current: steady's ramp in the held current from 0, which stalls at the fold, its
+      // last fraction times the held current: the Fe cell's 98.28% of −110 and 72.07% of −150 A/m²,
+      // both −108.1, its fold. A solve, 4–6 s on the Fe cell, taken only once a run-away is seen; what
+      // the reaction carries at the end is no measure of it, its double layers by then far past what
+      // the grid resolves: 0.28 A/m² at 0.2 s, 0.03 at 0.3 s)
+      const name = model.terminals[t].name, I = terminals[name]?.current, V0 = trail[0].V[t], V1 = trail.at(-1).V[t];
+      let limit = null;
+      try {
+        const steady = solve(model, { modelKey: model.key, ...here, time, controls: model.controlsOf(old.V) }, model.controlsOf(old.V));
+        if (!steady.ok && steady.diagnostics?.rampStalled > 0) limit = steady.diagnostics.rampStalled * I;
+      } catch { /* (no limit said) */ }
+      return {
+        code: 'advance.runaway', terminal: name, species: site.species, where: site.where, held: I, limit, rate: (trail.at(-1).V[t] - trail[k].V[t]) / (t1 - trail[k].time),
+        message: `${name}'s held current, ${I?.toPrecision(4)} A/m², is past what the electrode can be supplied with` + (limit !== null ? `, its limiting current about ${limit.toPrecision(4)} A/m² (where steady's ramp in the held current stalls)` : '') +
+          `: ${site.species} at ${site.where} is ${site.ratio.toExponential(2)} of its most in the device, exhausted by the reaction there, the rest of the current charging the double layers, and ${name}'s V runs away: ` +
+          `${V0.toPrecision(5)} V at t=${t0.toPrecision(3)} → ${V1.toPrecision(5)} V at t=${t1.toPrecision(4)}, its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before (the model's own transient: a held current below the limit settles)`,
+      };
+    }
+    return null;
+  }
   // the reading at the start (after a jump at t0, at the jump), and what the state carries in: its
   // estimate's ratio to the scale at t0 sets the cap's budget (control.cap, the head)
   let carriedIn = 0, carriedInV = 0;
@@ -1299,6 +1337,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   if (diagnostics.changeFloor) warnings.push({ code: 'advance.change-floor', steps: diagnostics.changeFloor, message: `${diagnostics.changeFloor} of its ${diagnostics.accepted} steps had their amounts' error set by the step Newton's resolution (64·levelTol of each amount), not by rtol of their change (errorScale 'change'): the accuracy there is that floor's` });
   const held = cold ? chargedAtRest(model) : [];
   if (held.length) warnings.push(coldCharge(held));
+  const runaway = accepted && runawayWarning();
+  if (runaway) warnings.push(runaway);
   return {
     ok: true, diagnostics, warnings,
     ...(trace && { trace: traceOut() }),
