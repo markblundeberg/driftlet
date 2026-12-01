@@ -175,10 +175,14 @@ export function tieReader(model) {
   const chanById = new Map(), storeById = new Map();
   for (const c of L.channels) if (!chanById.has(c.id)) chanById.set(c.id, c);
   for (const st of L.stores) if (!storeById.has(st.id)) storeById.set(st.id, st);
-  // per side: channels [index, ν] (a channel through a slot has no rate here: NaN), stores
-  // [index, charge, w] (w = 1 a balance store, −1 a charge in Gauss)
+  // per side: channels [index, ν·scale] (a channel through a slot has no rate here: NaN), stores
+  // [index, charge, w] (w = 1 a balance store, −1 a charge in Gauss). (Each channel's rate times its
+  // scale, the cross-section it acts through: a total, as the stores' amounts and the multiplier
+  // are. By its declared ν alone, a segment's rate per its own cross-section was read as the total,
+  // a cylinder's face flux 6e-4 off and its D a sum of totals and rates per area; planar, every
+  // scale is 1: test2/ties.test.js's cylinder)
   const side = (sd) => ({
-    channels: sd.channels.map(([id, nu]) => { const c = chanById.get(id); return [c.slot >= 0 ? -1 : c.index, nu]; }),
+    channels: sd.channels.map(([id, nu]) => { const c = chanById.get(id); return [c.slot >= 0 ? -1 : c.index, nu * c.scale]; }),
     stores: sd.stores.map(([id, w]) => { const st = storeById.get(id); return [st.index, st.charge, w]; }),
   });
   const sides = ties.map((t) => ({ phi: t.kind === 'phi', R: side(t.readback.R), L: side(t.readback.L) }));
