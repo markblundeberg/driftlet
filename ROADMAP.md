@@ -755,12 +755,20 @@ one when this list is worth it.
     the first run's factorizations, all of it, where only the spike needed the tighter steps (the
     axon recorded over 15 ms reruns for its landing at 2.2 ms). A tolerance that follows the carried
     error's growth during the run would avoid the rerun; not built.
-  - **A conductor's terminal has no Ramo weight.** The Fe cell at a held current: its metal's balance
-    row is folded into its terminal's, so at h = 0 two rows fix one face charge and V has no column.
-    Two terminals read it by Kirchhoff, exactly. A conductor with three (port-rest-fixtures wire(),
-    an empty contact counting) gets no reading, and advance warns by name
-    (advance.current-unestimated; the cold review's F5b). Both need the conductor's row read as its
-    rate at h = 0, as a closed cluster's continuity row is.
+  - **A field floating between conductors has no Ramo weight beside a terminal that weighs.** The
+    step's matrix at h = 0 now reads as rates the rows the trajectory solves as rates (a conductor's
+    node that stores nothing, a terminal's row with a conductor's folded in, a closed charge cluster's
+    continuity), so a conductor with three terminals (port-rest-fixtures wire(), the cold review's
+    F5b), the lattice host (the Milne review's M5) and a three-electrode cell at a held current are
+    read, each with its estimate (2.0/conductor-reading). A terminal that stores nothing has the
+    weight zero, so the Fe cell needs no factorization at all, and Kirchhoff gives its held-V
+    terminal's current exactly. Still unread: an electrolyte between two metals' faces (the Fe
+    cell's) is a closed cluster whose continuity is the current through one metal less that through
+    the other, a row coupling the device's two ends, outside the block-tridiagonal frame; it is left
+    out, so where another terminal weighs (a bipolar electrode: a contact's own electrolyte, a metal,
+    the floating one, a metal) the probe refuses the matrix and advance warns by name
+    (advance.current-unestimated). Its continuity as a bordered law (the operator's laws, an
+    auxiliary unknown in the border) would read it; not built.
   - **An error carried in from earlier calls refuses rather than repairs.** A rerun redoes this call
     only. A chain whose earlier calls ran uncapped can pass the promise in a later call, where only a
     rerun from the jump would help; the refusal says so. A rerun from the time the estimate first
