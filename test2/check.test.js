@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, FARADAY } from '../src2/index.js';
-import { semiconductor, ohmic, bath, units, check, KitError } from '../src2/kit.js';
+import { semiconductor, ohmic, bath, units, check, KitError, square } from '../src2/kit.js';
 import { ownerOf } from '../src2/api.js';
 
 const item = (report, name) => report.items.find((it) => it.name === name);
@@ -351,4 +351,23 @@ test('check(): a state held at a current or behind a resistance is read on its o
     // V·I at the terminal is what is dissipated
     assert.ok(Math.abs(item(report, 'power').details.dissipation / (0.4 * I) - 1) < 1e-6, item(report, 'power').summary);
   }
+});
+
+// A current drive moves the conserved amounts it reaches by ∫I dt/F: the capacitor's right plate,
+// driven by a square wave over whole periods, ends with what it started with; read against the charge
+// that went through, not the plate's own (~0 at rest), round-off isn't "charge made or lost".
+test('check(): a transient at a held current keeps its amounts less what the current brought in, a waveform integrated by its knots', () => {
+  const dev = compile(capacitor()), s0 = dev.solve({ V: { right: 0 } });
+  const steady = dev.advance({ from: s0, by: 1e-6, I: { right: 0.1 } }), wave = dev.advance({ from: s0, by: 10e-6, I: { right: square({ high: 0.2, low: -0.2, period: 1e-6 }) } });
+  for (const r of [steady, wave]) {
+    assert.ok(r.ok, r.reason);
+    const c = item(check(r), 'conservation');
+    assert.equal(c.ok, true, c.summary);
+    assert.match(c.summary, /less what its current brought in/);
+  }
+  // Planted: electrons made in the right plate (its level up), which the current didn't bring.
+  const bad = dev.advance({ from: s0, by: 1e-6, I: { right: 0.1 } }), e = levelRows(bad, 'e-');
+  bad.state.u[e.at(-1)] += 1e-3;
+  const c = item(check(bad), 'conservation');
+  assert.equal(c.ok, false, c.summary);
 });

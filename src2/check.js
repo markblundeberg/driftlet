@@ -594,12 +594,15 @@ function conservation(owner, r) {
   if (!A0 || !A1) return { name: 'conservation', ok: null, summary: "the call's start and its end are laid out apart (another drive's stretches): not checked" };
   const planar = !(model.spec.geometry?.type && model.spec.geometry.type !== 'planar');
   // ∫ I dt over the call, a terminal's: its constant, or its waveform's trapezoids between knots
-  const passed = (t) => {
+  // (and ∫|I| dt, the charge that went through, the scale a combination it moves is read against: a
+  // square wave's whole periods bring in nothing, and a plate at rest holds nothing either)
+  const passed = (t, abs = false) => {
     const name = model.terminals[t].name, wave = waves.find((w) => w.k === 'I' && w.name === name);
-    if (!wave) return (controls.I?.[name] ?? r.state.controls?.I?.[name] ?? 0) * (t1 - t0);
+    const f = abs ? Math.abs : (x) => x;
+    if (!wave) return f(controls.I?.[name] ?? r.state.controls?.I?.[name] ?? 0) * (t1 - t0);
     const pts = [t0, ...knots(wave.w, t0, t1), t1];
     let q = 0;
-    for (let k = 1; k < pts.length; k++) q += ((waveAt(wave.w, pts[k - 1], 'right') + waveAt(wave.w, pts[k], 'left')) / 2) * (pts[k] - pts[k - 1]);
+    for (let k = 1; k < pts.length; k++) q += ((f(waveAt(wave.w, pts[k - 1], 'right')) + f(waveAt(wave.w, pts[k], 'left'))) / 2) * (pts[k] - pts[k - 1]);
     return q;
   };
   let worst = null, skipped = 0;
@@ -613,8 +616,8 @@ function conservation(owner, r) {
       b += w[s] * A1[s];
       gross = Math.max(gross, Math.abs(w[s] * A0[s]), Math.abs(w[s] * A1[s]));
     }
-    const change = pre.reduce((q, [t, wt]) => q + (wt * passed(t)) / FARADAY, 0);
-    const off = Math.abs(b - a - change), rel = off / Math.max(gross, Math.abs(change), 1e-300);
+    const change = pre.reduce((q, [t, wt]) => q + (wt * passed(t)) / FARADAY, 0), through = pre.reduce((q, [t, wt]) => q + Math.abs(wt * passed(t, true)) / FARADAY, 0);
+    const off = Math.abs(b - a - change), rel = off / Math.max(gross, through, 1e-300);
     const what = describeCombination(model, w, D);
     if (!Number.isFinite(off)) worst = { what, rel: Infinity, a, b, change };
     else if (!worst || rel > worst.rel) worst = { what, rel, a, b, change, prescribed: pre.length > 0 };
