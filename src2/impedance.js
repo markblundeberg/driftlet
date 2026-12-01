@@ -213,7 +213,7 @@ export function impedance(model, state, options) {
   }
 }
 
-const IMPEDANCE_KEYS = new Set([...Object.keys(OPTIONS), 'omegas', 'rates', 'response', 'trace']);
+export const IMPEDANCE_KEYS = new Set([...Object.keys(OPTIONS), 'omegas', 'rates', 'response', 'trace']);
 function impedanceRun(model, state, options = {}) {
   const unknown = optionsProblem('impedance', options, IMPEDANCE_KEYS);
   if (unknown) return refuse(unknown);

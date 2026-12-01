@@ -115,7 +115,7 @@ const OPTIONS = {
   maxIterations: 200, maxStep: 10, rtol: 1e-11, atolRT: 1e-13, lawTol: 1e-12, stepTol: 1e-8, kirchhoffTol: 1e-6, minDamping: 1 / 1024, maxStalls: 8,
   solveTolerances: [1e-12, 1e-8], trace: null, // trace({ it, lambda, theta, worst }) on each trial step
 };
-const SOLVE_KEYS = new Set([...Object.keys(OPTIONS), 'identities', 'traceCuts']);
+export const SOLVE_KEYS = new Set([...Object.keys(OPTIONS), 'identities', 'traceCuts']);
 const FAILED_PROBE = 'singular to working precision for a generic forcing (its first factor\'s probe): a converged state rests on the identity checks';
 
 // One linear solve: Newton's correction, each row to its own floor (atol, Newton's own convergence

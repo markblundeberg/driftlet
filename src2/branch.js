@@ -214,7 +214,7 @@ export function branch(model, state, options) {
   }
 }
 
-const BRANCH_KEYS = new Set([...Object.keys(OPTIONS), 'to']);
+export const BRANCH_KEYS = new Set([...Object.keys(OPTIONS), 'to']);
 function branchRun(model, state, options = {}) {
   const unknown = optionsProblem('branch', options, BRANCH_KEYS);
   if (unknown) return refuse(unknown.slice('branch: '.length));
