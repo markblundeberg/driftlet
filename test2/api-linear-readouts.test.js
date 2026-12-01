@@ -16,6 +16,8 @@ import { ownerOf } from '../src2/api.js';
 import { stateModel } from '../src2/carry.js';
 import { evaluate, workspace } from '../src2/assemble.js';
 import { compileOperator } from '../src2/operator.js';
+import { solution } from '../src2/readout.js';
+import { FARADAY } from '../src2/constants.js';
 import { axonDef, saltDef, saltL } from './api-fixtures.js';
 import { tethered } from './surface-fixtures.js';
 import { film } from './port-rest-fixtures.js';
@@ -182,6 +184,23 @@ test('stability: every kind of store a readout names pairs to 1 (excess, electro
   const am = internal(bathCell(0.1, { ads: { species: 'Cl-', mu0: -6000, sites: 1e-6, g: 0, k: 1e-3 } }), 'an adsorbate');
   assert.ok(Object.values(am[0].left.interfaces).some((f) => Object.keys(f.adsorbates ?? {}).length), 'an adsorbate\'s θ');
   const sm = internal(saltCell(), 'a salt cell\'s analytic layers');
+  // (its c against its levels, ideal ions: δc = c·(δμ − zFδφ)/RT at every node, the edge nodes beside
+  // the layers too, where a face's excess books on the node's row)
+  {
+    const model = compile2(saltCell()), s = solve2(model, null), r = stability2(model, s.state, { modes: 1 }), c0 = solution(model, s.state).c;
+    const { profile } = r.modes[0], RT = model.RT;
+    for (const { name, z } of model.spec.species) {
+      const c = profile.c[name];
+      let worst = 0, edge = 0;
+      for (let j = 0; j < c.re.length; j++) {
+        if (Number.isNaN(c.re[j])) continue;
+        const want = (c0[name][j] * (profile.mu[name].re[j] - z * FARADAY * profile.phi.re[j])) / RT;
+        const err = Math.abs(c.re[j] - want) / Math.max(...Array.from(c.re, Math.abs).filter(Number.isFinite));
+        if (err > worst) { worst = err; edge = j; }
+      }
+      assert.ok(worst < 1e-9, `${name}: δc against its levels off by ${worst} of its largest, at node ${edge}`);
+    }
+  }
   assert.ok(Object.values(sm[0].left.interfaces).some((f) => f.diffuse), 'a layer\'s excess');
 });
 

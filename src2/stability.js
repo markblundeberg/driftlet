@@ -480,19 +480,32 @@ function profile(model, ws, x, low) {
   }
   const sum = new Float64Array(2);
   normalization(slots, lo, 1 / amplitude, sum);
-  for (let r = 0; r < L.n; r++) {
-    const node = L.node[r], kind = L.kind[r];
+  // φ and μ as r.phi and r.mu read them (readout.js solution): a face's own plane (beside a diffuse
+  // layer, an inner one) is no node's, a shared tie's removed side reads its kept one's (its offset a
+  // constant), and a held box its hold's level, which moves only where it reads a terminal's V held at
+  // its current. (Read as a node's, the plane's φ beside the salt cell's layer was its edge's δφ: 77×.)
+  const planes = new Set(L.faces.flatMap((fc) => fc.unknowns.filter((e) => (e.kind === 'phi' || e.kind === 'level') && e.tie === undefined).map((e) => e.slot)));
+  const put = (kind, sp, node, re, im) => {
     // (a port's surface species, an index past the device's, has no profile here)
-    const out = kind === 'phi' ? phi : kind === 'level' && L.species[r] < species.length ? mu[species[L.species[r]].name] : null;
-    if (!out) continue;
+    const out = kind === 'phi' ? phi : sp < species.length ? mu[species[sp].name] : null;
+    if (!out) return;
     const unit = kind === 'phi' ? model.VT : model.RT;
-    out.re[node] = unit * (slots.re[r] + lo.re[r]); out.im[node] = unit * (slots.im[r] + lo.im[r]);
+    out.re[node] = unit * re; out.im[node] = unit * im;
+  };
+  for (let r = 0; r < L.n; r++) {
+    if (planes.has(r) || (L.kind[r] !== 'phi' && L.kind[r] !== 'level')) continue;
+    put(L.kind[r], L.species[r], L.node[r], slots.re[r] + lo.re[r], slots.im[r] + lo.im[r]);
+  }
+  for (const fc of L.faces) for (const e of fc.unknowns) {
+    if (e.tie !== 'shared' || e.aliasNode === null) continue;
+    put(e.kind, e.species, e.aliasNode, slots.re[e.slot] + lo.re[e.slot], slots.im[e.slot] + lo.im[e.slot]);
   }
   for (const h of L.holds) {
     if (h.neutral) continue;
-    const rb = L.readbacks[h.readback];
-    const out = h.kind === 'phi' ? phi : mu[species[rb.species].name];
-    out.re[rb.node] = out.im[rb.node] = 0;
+    const rb = L.readbacks[h.readback], f = h.level.form;
+    let re = 0, im = 0;
+    for (let j = 0; j < f.slots.length; j++) { re += f.weights[j] * (slots.re[f.slots[j]] + lo.re[f.slots[j]]); im += f.weights[j] * (slots.im[f.slots[j]] + lo.im[f.slots[j]]); }
+    put(h.kind, rb.species, rb.node, re, im);
   }
   // each store's change of amount (amounts.re[store.index]; NaN for a charge's, which has no row of
   // its own): yᵀMx sums y[row]·amount over the stores of rows below n, but for a terminal held at its
