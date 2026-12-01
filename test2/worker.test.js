@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, CallError, ResultError, DefinitionError } from '../src2/index.js';
 import { compileInWorker, WorkerDevice } from '../src2/worker.js';
-import { armorOf } from '../src2/api.js';
+import { armorOf, ownerOf } from '../src2/api.js';
 import { units, traces, check, particles, polarization, level, half, speciesRole } from '../src2/kit.js';
 import { saltDef, saltTau } from './api-fixtures.js';
 import { nodeWorker, diode, electrode } from './worker-fixtures.js';
@@ -134,6 +134,15 @@ test("the kit's helpers take a worker's result as a local one: traces, speciesRo
     const ca = check(a), cb = check(b);
     assert.equal(ca.ok, true, ca.text);
     assert.deepEqual(ca.items.map((i) => [i.name, i.ok]), cb.items.map((i) => [i.name, i.ok]));
+    // a transient's conservation, against the call's start and drive (posted with the result)
+    const step = { by: 2e-10, V: { right: 0.35 }, promise: false }, sa = await there.advance({ from: a, ...step }), sb = here.advance({ from: b, ...step });
+    const ka = check(sa, { refine: false, order: false }), kb = check(sb, { refine: false, order: false });
+    assert.deepEqual(ka.items.map((i) => [i.name, i.ok, i.summary]), kb.items.map((i) => [i.name, i.ok, i.summary]));
+    assert.equal(ka.items.find((i) => i.name === 'conservation')?.ok, true, ka.text);
+    // (the call each helper reads beside the result: its start, drive and span, as the device here keeps them)
+    const call = (r) => { const { from, controls, waves, t0, t1 } = ownerOf(r); return { from: from && structuredClone(from), controls, waves, t0, t1 }; };
+    assert.deepStrictEqual(call(sa), call(sb));
+    assert.deepStrictEqual(call(a), call(b));
     const cvHere = compile(electrode());
     const s = await cvThere.solve(), t = cvHere.solve();
     assert.equal(s.ok, true, s.reason);

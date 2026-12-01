@@ -17,7 +17,11 @@ import { live, aqueous, bath, AgAgCl, units, KitError } from '../src2/kit.js';
 import { nodeWorker, diode } from './worker-fixtures.js';
 import { saltDef, saltTau } from './api-fixtures.js';
 
-const within = (p, ms = 60000) => Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(new Error('hung')), ms))]);
+// (a promise that never settles fails the test, its timer cleared when it does settle)
+const within = (p, ms = 60000) => {
+  let timer;
+  return Promise.race([p, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('hung')), ms); })]).finally(() => clearTimeout(timer));
+};
 const near = (a, b, tol, what) => assert.ok(Math.abs(a / b - 1) < tol, `${what}: ${a} against ${b}`);
 // the next n solves (here, on this thread) made to fail, as a harder change would
 const failing = (t, n, when = () => true) => {
@@ -148,6 +152,9 @@ test('a failed change of drive is rolled back exactly: no leftover I', async () 
   await within(dev.ready);
   const huge = await within(dev.set({ I: { right: -1e12 } })); // (reverse, far past what passes)
   assert.ok(huge.info.failed, JSON.stringify(huge.info));
+  // (a change of another terminal solves without the failed I: the drive is only what was answered)
+  const other = await within(dev.set({ V: { left: 0 } }));
+  assert.ok(!other.info.failed && other.result.terminals.right.V === 0, JSON.stringify(other.info));
   const back = await within(dev.set({ V: { right: 0.2 } }));
   assert.ok(!back.info.failed);
   near(back.result.terminals.right.current, compile(diode(0.2)).solve().terminals.right.current, 1e-9, 'held at V again');
