@@ -572,7 +572,7 @@ function orderCheck(owner, r, sol, book) {
 function conservation(owner, r) {
   const { device, from, controls = {}, waves = [], t0 = 0, t1 } = owner, model = variantOf(owner.model, r.state);
   if (r.kind !== 'advance') return { name: 'conservation', ok: null, summary: `a ${r.kind}'s stepped state: what it conserves is checked on the advance that made it` };
-  const L = model.layout, D = model.facts, drive = model.drive(r.state.controls ?? {});
+  const D = model.facts, drive = model.drive(r.state.controls ?? {});
   if (!drive.conserved?.length) return { name: 'conservation', ok: true, summary: 'nothing to conserve (every amount is open to a terminal held at a voltage, or reacts)' };
   let start = from;
   if (!start) {
