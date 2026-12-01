@@ -22,10 +22,11 @@
 // method: 'bdf2' (default) or 'be'. BDF2 starts with BE and uses ratios up to 2. With step
 // supplied the driver takes fixed, clipped steps. A stalled fixed solve retries from its
 // accepted sample if a weak island can be resolved by summing its balance rows. Adaptive
-// stepping estimates endpoint error against two half steps in the same time formula
-// (errorEstimate 'halves', the default); errorEstimate 'milne' estimates a BDF2 step's against a
-// predictor through the last three accepted samples instead, one Newton solve a step where the half
-// steps take three (its estimate, below, says what it keeps and costs). The norm
+// stepping estimates a BDF2 step's endpoint error against a predictor through the last three
+// accepted samples (errorEstimate 'milne', the default: one Newton solve a step; its estimate, below,
+// says what it keeps and costs); a step with fewer than three accepted since the call's start (or
+// its carried chain's), a breakpoint or a jump, a BE step, and every step under errorEstimate
+// 'halves', estimate it against two half steps in the same time formula, three solves a step. The norm
 // includes storage, potentials and regular terminal currents, with scales rtol, atol (thermal
 // units), amountAtol (mol/m²), currentAtol (A/m²). Rejected trials keep the accepted history.
 // Through a cross-section (a geometry) both floors stay per area: currentAtol times each terminal's
@@ -171,7 +172,7 @@ import { stateCurrent } from './state-current.js';
 import { solution } from './readout.js';
 
 const OPTIONS = {
-  method: 'bdf2', rtol: 1e-3, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10, errorScale: 'amount', errorControl: 'global', errorEstimate: 'halves',
+  method: 'bdf2', rtol: 1e-3, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10, errorScale: 'amount', errorControl: 'global', errorEstimate: 'milne',
   maxStep: Infinity, minStep: 0, maxAttempts: 100000, maxIterations: 24,
   rowTol: 2e-13, levelTol: 2e-14, stepTol: 1e-9, balanceTol: 1e-8,
 };
@@ -747,9 +748,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     return 2 * error;
   }
 
-  // errorEstimate 'milne': the step's solution (the corrector) against a quadratic predictor through
-  // the last three accepted samples, Milne's device, in place of the two half steps: one Newton solve
-  // a step instead of three. Taken on a BDF2 step once three steps are accepted since the call's start
+  // errorEstimate 'milne' (the default): the step's solution (the corrector) against a quadratic predictor
+  // through the last three accepted samples, Milne's device, in place of the two half steps: one Newton
+  // solve a step instead of three. Taken on a BDF2 step once three steps are accepted since the call's start
   // (or its carried chain's), a breakpoint or a jump; before, the two half steps. Its local error, for
   // variable-step BDF2 (a = 1 + q/(1+q), b = q²/(1+q), q = h/h₁): LTE = −[a·h³ − b·((h+h₁)³ − h³)]·x‴/(6a),
   // x‴ ≈ 6·(x_c − x_p)/(h·(h+h₁)·(h+h₁+h₂)) from the predictor's Newton form (2/9 of the gap at equal

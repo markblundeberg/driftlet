@@ -22,12 +22,19 @@ const stepped = (def, side, from, to) => {
 };
 const MILNE = { errorEstimate: 'milne' };
 
-test('errorEstimate is \'halves\' (the default) or \'milne\', and anything else is refused by name', () => {
+test('errorEstimate is \'milne\' (the default) or \'halves\', and anything else is refused by name', () => {
   const m = compile(isomers({ V: 0 })), start = ran(advance(m, null, { V: { left: 0, right: 0 } }, { t1: 0 }), 'the start').state;
   const r = advance(m, start, { V: { left: 0, right: 0 } }, { t1: 1e-3, errorEstimate: 'predictor' });
   assert.equal(r.ok, false);
   assert.match(r.reason, /errorEstimate is 'halves' or 'milne', got "predictor"/);
-  ran(advance(m, start, { V: { left: 0, right: 0 } }, { t1: 1e-3, errorEstimate: 'halves' }), 'halves by name');
+  // (the default is Milne's: every BDF2 step after the first three its estimate's, the same steps as
+  // asked by name; 'halves' by name takes none)
+  const plain = ran(advance(m, start, { V: { left: 0, right: 0 } }, { t1: 1e-3 }), 'the default').diagnostics;
+  const named = ran(advance(m, start, { V: { left: 0, right: 0 } }, { t1: 1e-3, errorEstimate: 'milne' }), 'milne by name').diagnostics;
+  assert.ok(plain.milne > 0 && plain.milne >= plain.accepted - 4, `Milne's estimate by default: ${plain.milne} of ${plain.accepted} steps`);
+  assert.deepEqual([plain.accepted, plain.rejected, plain.factorizations], [named.accepted, named.rejected, named.factorizations]);
+  const halves = ran(advance(m, start, { V: { left: 0, right: 0 } }, { t1: 1e-3, errorEstimate: 'halves' }), 'halves by name').diagnostics;
+  assert.equal(halves.milne, undefined);
 });
 
 // Closed isomers relaxing: the amount's closed form (advance.test.js's adaptive analytic answer). At each

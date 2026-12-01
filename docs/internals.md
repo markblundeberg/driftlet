@@ -721,15 +721,16 @@ retries the same step from the last accepted sample. It uses the island's summed
 and storage balance while checking every original physical row and the same step identities.
 The driver reports steps that fell back to BE because of their ratio in
 `diagnostics.ratioFallbacks` and the largest such ratio in `diagnostics.maxFallbackRatio`.
-Otherwise the driver compares a trial to two half steps, using the state and terminal currents.
-The current comparison includes a round-off floor from differentiating the charge balance.
-Asked for (`errorEstimate: 'milne'`, off by default), a BDF2 step's error comes instead from the
-trial against a quadratic predictor through the last three accepted samples, Milne's device: one
-Newton solve a step where the half steps take three. Its terminal check is on the charge each
-terminal passed, $`\Delta P = (h I + b\,\Delta P_{-1})/a`$, BDF2's own integral of the current, which errs
-as a state does at any step ratio, rather than on the currents, whose differencing bias changes with
-the step ratio (at every landing of a record) and whose round-off goes as $`1/h`$. The predictor's
-chain is carried from call to call in `state.history.milne`.
+By default (`errorEstimate: 'milne'`) a BDF2 step's error comes from the trial against a quadratic
+predictor through the last three accepted samples, Milne's device: one Newton solve a step where two
+half steps take three. Its terminal check is on the charge each terminal passed,
+$`\Delta P = (h I + b\,\Delta P_{-1})/a`$, BDF2's own integral of the current, which errs as a state does
+at any step ratio, rather than on the currents, whose differencing bias changes with the step ratio
+(at every landing of a record) and whose round-off goes as $`1/h`$. The predictor's chain is carried
+from call to call in `state.history.milne`. The first three steps after a call's start (or its
+carried chain's), a breakpoint or a jump, a BE step, and every step under `errorEstimate: 'halves'`,
+compare the trial to two half steps instead, using the state and terminal currents; that current
+comparison includes a round-off floor from differentiating the charge balance.
 The default starting step is bounded by the interval and the continuity Jacobian's rate scale.
 Use `maxStep` to resolve narrow features of smooth drives that could fall between samples.
 
