@@ -55,6 +55,7 @@
 import * as dual from './dual.js';
 import { bernoulli, bernoulliDerivative } from './kernels/bernoulli.js';
 import { mhcIntegral, mhcLog } from './kernels/marcus.js';
+import { powr } from './pow.js';
 
 // SG with its N(δη − zδφ̂) term on the end the flux comes from. The flux is the same either way,
 // N = −g·c_L·B(d)·expm1(e) = g·c_R·B(−d)·expm1(−e), but the slopes are not: anchored on the
@@ -622,13 +623,13 @@ export function gated(base, nParams, m) {
     value(p, x, slope) {
       const r0 = base.value(p, x, baseSlope);
       let f = 1;
-      for (let k = 0; k < m; k++) f *= x[nb + k] ** p[nParams + k];
+      for (let k = 0; k < m; k++) f *= powr(x[nb + k], p[nParams + k]);
       for (let k = 0; k < nb; k++) slope[k] = baseSlope[k] * f;
       for (let k = 0; k < m; k++) {
         const pk = p[nParams + k];
         let rest = 1;
-        for (let j = 0; j < m; j++) if (j !== k) rest *= x[nb + j] ** p[nParams + j];
-        slope[nb + k] = r0 * rest * pk * x[nb + k] ** (pk - 1);
+        for (let j = 0; j < m; j++) if (j !== k) rest *= powr(x[nb + j], p[nParams + j]);
+        slope[nb + k] = r0 * rest * pk * powr(x[nb + k], pk - 1);
       }
       return r0 * f;
     },

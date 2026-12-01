@@ -39,6 +39,7 @@
 // Flux and displacement slots start at zero; a held level is no slot (its value is the drive's). The policy (the tiers' order, interpolation, the
 // screened-bulk guess) is the start's own; every number it reads is a record's.
 import { affine } from './assemble.js';
+import { powi } from './pow.js';
 
 export class StartError extends Error {
   constructor(message) {
@@ -73,7 +74,7 @@ function bisect(f, guess) {
   // (the guess itself without a value: the nearest point that has one, outward both ways)
   if (Number.isNaN(f(guess))) {
     for (let k = 0, found = false; k < 60 && !found; k++) {
-      for (const sgn of [1, -1]) { const x = guess + sgn * 2 ** (k - 3); if (!Number.isNaN(f(x))) { guess = x; found = true; break; } }
+      for (const sgn of [1, -1]) { const x = guess + sgn * powi(2, k - 3); if (!Number.isNaN(f(x))) { guess = x; found = true; break; } }
     }
   }
   let lo = guess - 1, hi = guess + 1, flo = f(lo), fhi = f(hi);

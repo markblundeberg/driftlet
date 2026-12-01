@@ -90,6 +90,7 @@ import { evaluate, evaluateLaws, workspace, affine, driveDerivative } from './as
 import { compile } from './compile.js';
 import { compileOperator } from './operator.js';
 import { conjugacy } from './layout.js';
+import { powr } from './pow.js';
 
 export function random(seed = 1) {
   let s = seed >>> 0 || 1;
@@ -650,7 +651,7 @@ export function flowSplit(model, { samples = 64, seed = 1, span = 20 } = {}) {
   if (!channels.length) return out;
   const x = new Float64Array(channels.reduce((m, c) => Math.max(m, c.inputs.length), 0));
   for (let k = 0; k < samples; k++) {
-    const { u, uLo, Vhat } = randomState(model, rand, (k % 2 ? span * 10 ** (-15 * rand()) : span) / 4);
+    const { u, uLo, Vhat } = randomState(model, rand, (k % 2 ? span * powr(10, -15 * rand()) : span) / 4);
     evaluateLaws(model, u, uLo, Vhat, ws);
     for (const c of channels) {
       c.inputs.forEach((q, j) => { x[j] = affine(q, u, uLo, Vhat, acc); });
