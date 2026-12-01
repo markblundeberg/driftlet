@@ -86,6 +86,7 @@ import { KitError, need, isObj, num, options } from './kit-error.js';
 export { SEMICONDUCTORS } from './data.js';
 export { henderson, planck } from './junction.js';
 export { unitWarnings } from './unit-warnings.js';
+export { check } from './check.js';
 
 export { KitError };
 function drive(fn, { V, I, R }) {
