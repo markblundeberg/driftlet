@@ -390,7 +390,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | a face reaction by sides, `{ left: { 'Li+': -1 }, right: { 'Li+': 1 }, k0 }` | an equation (or `nu`) with labels, `'Li+(left) = Li+(right)'` | `DefinitionError: interfaces["n\|p"].reactions[0].left: 1.x's { left, right } spelling is an equation (or nu) in 2.0, …` |
 | interface SRH, `srh: { vn, vp, n1 }` at a face; exciton splitting | the same, at a pinned face (its $`p_1 = n p\,e^{-a}/n_1`$ as 1.x's, the face's dipole in it) | — (at a capacitive face, whose drop would move p₁: **2.x**) |
 | a face or port reaction's `lambda` (Marcus–Hush–Chidsey) | the same | — |
-| a reaction's `vmax`, `K` (saturating kinetics) | mass action with its participants held (below) | **dropped** |
+| a reaction's `vmax`, `K` (saturating kinetics) | `saturating: { vmax, K, vmaxReverse }`, a reversible two-state law, its `K` refit (below); at a face, a membrane, an electrode's face (its layer resolved) and a port | `DefinitionError: interfaces["Pt\|water"].reactions[0].vmax: 1.x's vmax and K became saturating: { vmax, K, vmaxReverse } in 2.0, a reversible two-state law (Haldane's), bounded on reverse drive (at −vmaxReverse) where 1.x's grew without bound…` |
 | a reaction's `fixed` participants (`'Ag(s)'`, H₂O, H₂, ATP) in `bulkReactions`, at a face, at a port | the same | — |
 | `fixed: { photon: μ }` generating from a photon reservoir | the same (a reversible chemostat at μ, as 1.x's); for light as a constant rate, `light: { name: { material, rate } }` | — |
 | (new) a zero charge against a couple with a solid | `zeroCharge: { E, vs: { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: μ, Ag: 0 }, at: { 'Cl-': c } } }` | — |
@@ -416,23 +416,43 @@ its edge must be wider than the layer's exclusion, about λ_D(1 − sech(zs/2)) 
 units. 1.x took any grid; at 10 mM salt and a 135 mV drop a 5 nm edge cell is refused where 1.x
 answered. The refusal says so; give the region a larger `hmin` there.
 
-**Saturating kinetics, rewritten.** A pump with `vmax` and `K` turns over at most `vmax` however
-far it is driven, which no thermodynamically consistent rate law does at its limits. 2.0 writes it
-as what it is: a passive channel of the total affinity, its participants (ATP, ADP, Pᵢ) held at
-their levels, at mass action. For the cell demo's Na⁺/K⁺ pump:
+**Saturating kinetics, rewritten.** 1.x's `vmax` and `K` were a one-sided law,
+$`r = v_{\max}\prod_{\nu<0}\left(c/(c+K)\right)^{|\nu|}\left(1 - e^{-a}\right)`$: it had the affinity's
+sign, so it dissipated, but its `vmax` bounded it only forward. Driven backward (the cell demo's
+pump at $`\Delta G_{\mathrm{ATP}}`$ = 10 kJ/mol and $`V_m`$ = −400 mV, at 25 °C $`a = -26.1`$) it ran at
+−9.48e3 mol/(m²·s), 1.9e10 times its `vmax`. 2.0's `saturating` is a reversible two-state law,
+Haldane's reversible Michaelis–Menten:
+
+```math
+r = \frac{v_f X - v_r Y}{1 + X + Y}, \qquad X = \prod_{\nu<0}\left(\frac{c}{K}\right)^{|\nu|}, \qquad \frac{v_f X}{v_r Y} = e^{a},
+```
+
+with $`v_f`$ = `vmax` and $`v_r`$ = `vmaxReverse` (default `vmax`). Haldane's relation fixes the
+backward step's saturation, so the rate is zero only at $`a = 0`$, has its sign everywhere
+($`r\,a \ge 0`$), stays within $`-v_r < r < v_f`$, and is mass action where $`X`$ and $`Y`$ are small.
+The affinity's electrical part moves the backward step alone, so driven forward the rate is the
+substrates' alone. A `K` is given for each reactant with a concentration, by its name in the
+equation (`'Na+(right)'`) or its species'; a fixed participant (ATP) takes none, its saturation in
+`vmax`, nor does a metal's electron. Its `K` are one joint binding step's ($`X = 1`$ with every
+reactant at its `K`), where 1.x's were independent sites', so 1.x's numbers give another curve:
+refit them. For the cell demo's pump:
 
 ```js nocheck
 // 1.x
 { equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP', fixed: { ATP: dG, ADP: 0 }, vmax: 5e-7, K: { 'Na+': 10, 'K+': 1.5 } }
 // 2.0
-{ equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP + Pi', fixed: { ATP: dG, ADP: 0, Pi: 0 }, k0 }
+{ equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP', fixed: { ATP: dG, ADP: 0 }, saturating: { vmax: 1.4e-7, K: { 'Na+': 25.8, 'K+': 1.5 } } }
 ```
 
-Its `k0` is set so the pump turns over at rest as the old one did; away from rest it keeps rising
-with its affinity, where the old one saturated at `vmax`. Butler–Volmer reads each ion at its side of
-the membrane (beside an analytic diffuse layer, at the layer's plane, as the permeabilities do). (The
-block isn't run: `dG` and `k0` are the reader's. test2/face-reactions.test.js runs this pump, without
-Pᵢ, against Mullins–Noda's pump–leak potential and its static head.)
+That fit is within a factor 1.43 of 1.x's forward rate over $`\mathrm{Na}^+_{\mathrm{in}}`$ 5–100 mM
+(at 37 °C and 4 mM K⁺ outside; 1.x's `K` kept, the two-state law's rate at rest is 10.8 times 1.x's).
+Mass action (`k0` in place of `saturating`) still works, but it grows as $`\mathrm{Na}_{\mathrm{in}}^3`$
+where a pump saturates: matched to 1.x at 12 mM, it runs 3.69, 20.3 and 125 times 1.x's rate at 24, 50
+and 100 mM. Each participant is read at its side of the membrane (beside an analytic diffuse layer,
+at the layer's plane, as the permeabilities are). Beside an electrode's analytic diffuse layer, and
+on a face's or a port's sites, a two-state law is **2.x**. (The blocks aren't run: `dG` is the reader's.
+test2/saturating.test.js runs this pump against Mullins–Noda's pump–leak potential and its static
+head, and a uniporter against the closed form in series with diffusion.)
 
 ### The kit
 

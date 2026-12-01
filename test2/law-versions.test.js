@@ -43,6 +43,11 @@ function devices() {
     flow: { T: 298.15, species: [{ name: 'X', z: 0, cRef: 1000 }], materials: { w: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } },
       regions: [{ name: 'w', material: 'w', length: 1e-4, c0: { X: 0.5 }, velocity: 1e-5, mixing: 1e-10 }],
       contacts: { left: { species: { X: { type: 'equilibrium', mu: RT * Math.log(1e-3) } } }, right: { species: { X: { type: 'equilibrium', mu: RT * Math.log(1e-4) } } } }, grid: { hmin: 1e-6, hmax: 5e-6 } },
+    // (a two-state law: a uniporter S(left) = S(right) between two baths, test2/saturating.test.js's)
+    saturating: { T: 298.15, species: [{ name: 'S', z: 0, cRef: 1 }], materials: { w: { epsr: 0, species: { S: { D: 1e-9, mu0: 0 } } } },
+      regions: [{ name: 'a', material: 'w', length: 1e-5 }, { name: 'b', material: 'w', length: 1e-5 }],
+      interfaces: { 'a|b': { species: { S: 'blocked' }, reactions: [{ equation: 'S(left) = S(right)', saturating: { vmax: 1e-6, K: { S: 1 }, vmaxReverse: 3e-7 } }] } },
+      contacts: { left: { species: { S: { type: 'equilibrium', mu: RT * Math.log(2) } } }, right: { species: { S: { type: 'equilibrium', mu: RT * Math.log(0.5) } } } }, grid: { hmin: 1e-6, hmax: 1e-6 } },
     fermiDirac: { T: 300, species: [{ name: 'e-', z: -1 }, { name: 'h+', z: 1 }],
       materials: { si: { epsr: 11.7, species: { 'e-': { D: 3.6e-3, mu0: 0, cRef: NC }, 'h+': { D: 1.2e-3, mu0: 1.12 * F, cRef: NV } }, statistics: [{ type: 'fermi-dirac', species: ['e-', 'h+'] }] } },
       regions: [{ material: 'si', length: 2e-7, fixedCharge: F * 5 * NC }, { material: 'si', length: 2e-7, fixedCharge: F * 0.01 * NC }], interfaces: [{ dipole: 0 }],

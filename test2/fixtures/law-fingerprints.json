@@ -104,6 +104,11 @@
   "params": "0375fb12",
   "values": "bcf49008"
  },
+ "saturating@1": {
+  "device": "saturating",
+  "params": "2c035a4b",
+  "values": "e141bbf2"
+ },
  "sg-flow@1": {
   "device": "flow",
   "params": "e46429bd",

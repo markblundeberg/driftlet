@@ -79,7 +79,7 @@ export function srhFace({ V = 0, light = true, srh = { vn: SRH.vn, vp: SRH.vp },
 // --- a cell's membrane with the Na⁺/K⁺ pump (1.x's test/membrane.test.js, 37 °C): outside (left) |
 // membrane (C 1 µF/cm², GHK permeabilities) | cytoplasm, closed on the right (nothing crosses), the
 // pump 3 Na⁺(in) + 2 K⁺(out) + ATP = 3 Na⁺(out) + 2 K⁺(in) + ADP with ATP and ADP fixed, at
-// Butler–Volmer (1.x's saturating vmax/K is dropped in 2.0: docs/migration.md). Water strictly
+// Butler–Volmer (test2/saturating.test.js runs it on a two-state law, 1.x's one-sided vmax/K's successor). Water strictly
 // neutral (ε = 0) with the face's analytic diffuse layers, or resolved (ε = 78.3), as 1.x's test
 // ran both.
 export const CELL = {
