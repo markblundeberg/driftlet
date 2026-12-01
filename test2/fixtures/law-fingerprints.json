@@ -119,6 +119,11 @@
   "params": "8cb6012f",
   "values": "e6701d2c"
  },
+ "sited-butler-volmer-drawn-6-1@1.1": {
+  "device": "faceSurfaceBV",
+  "params": "937d16d2",
+  "values": "f586dcd6"
+ },
  "sited-concentrations-butler-volmer-3-1@1.1.1": {
   "device": "her",
   "params": "9df6da8e",
@@ -143,6 +148,16 @@
   "device": "mhcSites",
   "params": "653798ed",
   "values": "43501b22"
+ },
+ "sited-marcus-4-2@1.1": {
+  "device": "faceSurfaceResolved",
+  "params": "dead2722",
+  "values": "07844fc0"
+ },
+ "sited-marcus-drawn-7-2@1.1": {
+  "device": "faceSurfaceMHC",
+  "params": "cc4bf24d",
+  "values": "a0719b77"
  },
  "source@1": {
   "device": "fe",

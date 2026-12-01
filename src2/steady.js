@@ -90,7 +90,7 @@
 // unbounded where its finish is. A state from another model is refused. The returned state owns
 // its buffers, retains the supplied state's time, and carries errorBound where it's promised.
 // A steady solve starts a fresh transient history.
-import { told, namedError } from './names.js';
+import { told, namedError, speciesLabel } from './names.js';
 import { optionsProblem } from './options.js';
 import { atCall } from './carry.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
@@ -1171,7 +1171,7 @@ export function exhaustedReactant(model, state) {
   faces.forEach((fc, f) => {
     if (fc.structure !== 'conductor' || !fc.reactions?.length) return;
     const E = fc.planes[0].name === 'metal' ? grid.regionStart[f + 1] : grid.regionEnd[f];
-    for (const rx of fc.reactions) for (const t of rx.nu) if (t.plane !== 'metal') sites.push({ g: E, i: t.i, where: `face '${fc.name}'`, face: f });
+    for (const rx of fc.reactions) for (const t of rx.nu) if (t.plane === 'edge') sites.push({ g: E, i: t.i, where: `face '${fc.name}'`, face: f });
   });
   for (const p of ports) for (const rx of p.reactions ?? []) for (const t of rx.nu ?? []) if (t.at === 'node') for (const { g } of p.nodes) sites.push({ g, i: t.i, where: `port '${p.name}'`, face: -1 });
   if (!sites.length) return null;
@@ -1186,7 +1186,7 @@ export function exhaustedReactant(model, state) {
     if (!rx) continue;
     const free = rx.nu.filter((t) => t.plane === 'edge'), x = ch.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc));
     for (const e of drawReport(ch.params, x, ws.rate[ch.index], ch.law)) {
-      if (!e.drawn) continue;
+      if (!e.drawn || e.k >= free.length) continue;
       const key = `${f}:${free[e.k].i}`;
       theta.set(key, Math.max(theta.get(key) ?? -Infinity, e.theta));
     }
@@ -1282,7 +1282,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       }
     }
     if (!r.ok && start.guessed?.length && !r.diagnostics?.identities) {
-      const names = start.guessed.map((i) => `'${model.spec.species[i].name}'`).join(', ');
+      const names = start.guessed.map((i) => `'${speciesLabel(model.spec, i)}'`).join(', ');
       return { ...r, reason: `${r.reason}. The cold start put ${names} at a reaction's zero affinity with the held levels (no c0 for ${start.guessed.length > 1 ? 'them' : 'it'}), which a network driven away from equilibrium can be far from: give ${start.guessed.length > 1 ? 'them' : 'it'} c0, a guess at the steady state, which the cold start then takes` };
     }
     return r;

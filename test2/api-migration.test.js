@@ -246,7 +246,6 @@ const NOT_YET = '**2.0.0, not yet**', LATER = '**2.x**';
 const PENDING = [
   ["a face's `phi: 'neutral'` (a Donnan face)", NOT_YET, () => compile({ ...def(), interfaces: { 'n|p': { phi: 'neutral' } } }), /phi/],
   ["a face's `sheetCharge`", LATER, () => compile({ ...def(), interfaces: { 'n|p': { sheetCharge: 1e-3 } } }), /sheetCharge/],
-  ["a face's `surface`", NOT_YET, () => compile(electrode({ surface: { A: { mu0: 0, capacity: 1e-5, theta0: 0.5 } } })), /surface/],
   ['links at a pinned face', NOT_YET, () => compile({ ...def(), interfaces: { 'n|p': { species: { 'e-': { type: 'conductance', G: 1 } } } } }), /'equilibrium' and 'blocked'/],
   ['interface SRH', LATER, () => { const a = axonDef(); compile({ ...a, interfaces: { 'out|in': { ...a.interfaces['out|in'], reactions: [{ equation: 'K+(left) + Cl-(right) = 0', srh: { vn: 1, vp: 1 } }] } } }); }, /srh at a capacitive face is planned, 2\.x/],
   ["a reaction's `vmax`, `K`", '**dropped**', () => compile(electrode({ reactions: [{ equation: 'Fe3+ + e- = Fe2+', vmax: 1e-6, K: { 'Fe3+': 1 } }] })), /vmax/],

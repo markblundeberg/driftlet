@@ -166,7 +166,18 @@ carry Butler–Volmer reactions, or Marcus–Hush–Chidsey ones (`lambda` in pl
 read from the same inputs, and beside an analytic layer `marcusDrawn`, drawn as Butler–Volmer is,
 since its forward rate goes as its reactants' concentrations and its backward as its products' at a
 held Fermi level). Each participant sits on its plane (the carrier on the metal's, the
-ions on the edge's), and the channel is dissipative. A current- or resistance-driven terminal
+ions on the edge's), and the channel is dissipative. A conductor's face may also hold a surface
+(`surface`, 1.x's #37: a port's on a face): species on the metal's Langmuir sites, each a level of
+the face's own in its block, listed on the metal's plane, its amount $`A\Gamma\theta`$ a lattice store
+on its own row booked in the electrolyte's edge box, where 1.x held it. A reaction reads each surface
+species at its Langmuir activity $`\theta/\theta_0`$ and takes $`\theta_0^{m+R}`$ ($`m`$ the bare sites its
+transition state holds, $`R`$ its surface reactants' $`\sum|\nu|`$), which for Butler–Volmer and
+Marcus–Hush–Chidsey alike is the port's Langmuir kinetics, forward $`\propto\theta_0^m`$, backward
+$`\propto\theta_0^{m-\Delta}`$. Beside an analytic layer the surface species are undrawn participants of
+the drawn law and $`\theta_0^{m+R}`$ scales its $`k_0`$ inside the draw (`drawnOnSites`, draw.js): the
+drawn rate isn't linear in its undrawn forward and backward rates, so the factor can't go on its
+result as `sited` puts it at a port. A reaction with no carrier is a chemical step on the sites (no
+`alpha`). A current- or resistance-driven terminal
 behind a conductor folds the metal's solved rows into its own (`terminalRows`, weight z), so its row
 reads the current at the face rather than through the metal's conductance. Impedance's cuts carry
 the displacement of a store whose rows straddle them.

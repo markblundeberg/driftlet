@@ -71,7 +71,8 @@
 // reason. A result's readouts are lazy (one solution() on first read): x, phi, mu, c, V, Vstd, muStd,
 // flux (each species' along x, per segment), time, terminals[name] = { V, current, charge, supply },
 // interfaces['A|B'] = { flux: { species }, displacement, gates, planes, adsorbates, rates, made,
-// oneWay, diffuse, V, dipole } (V and dipole throw why where the face has none: readout.js
+// oneWay, diffuse, V, dipole, and on a conductor face with a surface theta { species } and bare } (V
+// and dipole throw why where the face has none: readout.js
 // faceReadouts), ports[name], bulkReactions, amounts, electrolytes, mixtures, and the indicators
 // (electrodes, resolution, layers, neutralBulk, gridLayers). On a failed result each
 // readout it lacks, and its state, throws a ResultError naming the reason when read (D4); those
@@ -345,7 +346,7 @@ const NO_DIPOLE = (name) => `interfaces['${name}'].dipole: a metal's face is ali
 function readoutsOf(s) {
   const interfaces = {};
   for (const fr of s.faceReadouts ?? []) {
-    const g = interfaces[fr.name] = { flux: fr.flux, displacement: fr.displacement, gates: {}, planes: {}, adsorbates: {}, rates: [], made: fr.made, oneWay: fr.oneWay, diffuse: fr.diffuse };
+    const g = interfaces[fr.name] = { flux: fr.flux, displacement: fr.displacement, gates: {}, planes: {}, adsorbates: {}, rates: [], made: fr.made, oneWay: fr.oneWay, diffuse: fr.diffuse, ...(fr.theta && { theta: fr.theta, bare: fr.bare }) };
     for (const [k, v, why] of [['V', fr.V, NO_V], ['dipole', fr.dipole, NO_DIPOLE]]) {
       if (v !== null) g[k] = v;
       else Object.defineProperty(g, k, { get() { throw new ResultError(why(fr.name)); }, enumerable: false });

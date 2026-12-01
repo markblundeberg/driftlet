@@ -111,7 +111,7 @@ import { maxwellStefan, volumeFlux } from './stefan.js';
 import { diffuseExcess, diffuseCharge, diffuseUnits } from './diffuse.js';
 import { coverageStore, adsorptionRate, sited } from './adsorption.js';
 import { hopRate } from './host.js';
-import { butlerVolmerDrawn, marcusDrawn } from './draw.js';
+import { butlerVolmerDrawn, marcusDrawn, drawnOnSites } from './draw.js';
 import { statStore, sgStat, sgExcess, inConcentrations, KIND } from './statistics.js';
 import { gradedAt, profileAt, c0At } from './definition.js';
 
@@ -126,6 +126,7 @@ export const key = {
   plane: (f, side) => `plane@${f}:${side}`,
   inner: (f, side) => `inner@${f}:${side}`,
   adsorbate: (f, side) => `ads@${f}:${side}`,
+  faceSurface: (f, s) => `fsurf@${f}:${s}`,
   velocity: (s) => `vel@${s}`,
   compression: (r) => `compress@${r}`,
 };
@@ -746,6 +747,22 @@ function conductorFace(spec, f) {
     id: `surface@${f}`, of: 'species', row: key.eta(M, i), gauss: S, box: M, measure: Af, law: linear, params: [(g1.C * Af * VT) / (z * z * FARADAY)], seed: 0,
     inputs: [affine([[key.eta(M, i), 1], [S, -z]], (-z * zeroCharge) / VT, [], [[i, -1]])],
   });
+  // the electrode's surface (definition.js conductorFace; a port's surface on the face, 1.x's #37): a
+  // Langmuir lattice of the metal's sites, Γ per area of the face, each species a level of the face's
+  // own (in its block, listed on the metal's plane), its amount Af·Γ·θ a store on its own row, booked
+  // in the electrolyte's edge box (1.x held it at the node beside the face on that side), its ζ_s =
+  // ln(θ_s/θ₀) (statistics.js's lattice, c_ref = c_max = Γ)
+  const surf = face.surface ?? [], ms = surf.length, RT = spec.RT;
+  const surfKey = (s) => key.faceSurface(f, s), zs = (s) => affine([[surfKey(s), 1]], -surf[s].mu0 / RT);
+  if (ms) {
+    const Msites = [KIND.lattice, ms, surf[0].capacity, ...surf.map((sf) => sf.capacity)];
+    surf.forEach((sf, s) => {
+      unknowns.push({ key: surfKey(s), block, kind: 'level', species: sf.index, node: E, gauge: 0 });
+      list.push({ key: surfKey(s), kind: 'level', species: sf.index, planes: ['metal'], secondLaw: 'store', surface: sf.name });
+      stores.push({ id: `fcov@${f}:${s}`, of: 'species', row: surfKey(s), box: E, measure: Af, statistic: `fsurf@${f}`,
+        law: statStore, params: [Af, s, ...Msites], seed: Af * sf.capacity * sf.theta0, inputs: Array.from({ length: ms }, (_, q) => zs((s + q) % ms)) });
+    });
+  }
   // each reaction, Butler–Volmer: its participants at their planes (the carrier at the metal's edge
   // node, the rest at the electrolyte's plane), its affinity −Σν·η over all of them (the carrier's
   // level the Fermi level; the layer is in equilibrium, so a level at the plane is the edge's). Its
@@ -760,24 +777,43 @@ function conductorFace(spec, f) {
   // the dilute limit, draw.js)
   const layer = layers[0], layerIons = layer?.ions ?? [], { A } = d ? diffuseUnits(d.epsr * EPS0, spec.RT, FARADAY) : { A: 0 };
   const zetaAtEdge = (j) => affine([[key.eta(E, j), 1], [key.phi(E), -spec.species[j].z]], -elec.mu0[j] / spec.RT, [], [[j, -1]]);
+  const elecMat = gradedAt(elec, regions[metal === 'left' ? f + 1 : f], grid.x[E]);
   face.reactions.forEach((rx, k) => {
-    const nodeOf = (t) => (t.plane === 'metal' ? M : E);
-    const free = rx.nu.filter((t) => t.plane === 'edge');
+    const nodeOf = (t) => (t.plane === 'metal' ? M : E), keyOf = (t) => (t.plane === 'surface' ? surfKey(t.s) : key.eta(nodeOf(t), t.i));
+    // its participants in the prefactor: the electrolyte's, then the surface's, each surface species
+    // read at its Langmuir activity ζ_s = ln(θ/θ₀), undrawn (a participant of the law with no layer
+    // ion); with θ₀^K, K = m + R (R its surface reactants' Σ|ν|, m the bare sites its transition state
+    // holds), that is the port's Langmuir kinetics, forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ), Butler–Volmer
+    // (Π (θ/θ₀)^e = Π θ^e·θ₀^−(R + αΔ)) and Marcus–Hush–Chidsey alike
+    const free = rx.nu.filter((t) => t.plane === 'edge'), onSurf = rx.nu.filter((t) => t.plane === 'surface'), all = [...free, ...onSurf];
+    const R = onSurf.reduce((q, t) => q + (t.nu < 0 ? -t.nu : 0), 0), K = rx.bare + R, sites = ms > 0 && K !== 0;
     // (Butler–Volmer's params, or Marcus–Hush–Chidsey's: constitutive.js marcus, its inputs the same)
-    const exps = rx.mhc ? null : free.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
-    const [law, params] = rx.mhc ? [marcus, [rx.k0, rx.mhc.lam, rx.mhc.I0, ...free.map((t) => t.nu)]] : [butlerVolmer, [rx.k0, rx.alpha, ...exps]];
-    const affinity = affine(rx.nu.map((t) => [key.eta(nodeOf(t), t.i), -t.nu]), rx.fixedA);
-    const base = { id: `bv${k}@${f}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [key.eta(nodeOf(t), t.i), t.nu]), support: [], scale: Af, ...fixedShare(rx, `interfaces['${face.name}'].reactions[${k}]`) };
+    const exps = rx.mhc ? null : all.map((t) => (t.nu < 0 ? -t.nu * (1 - rx.alpha) : t.nu * rx.alpha));
+    const [law, params] = rx.mhc ? [marcus, [rx.k0, rx.mhc.lam, rx.mhc.I0, ...all.map((t) => t.nu)]] : [butlerVolmer, [rx.k0, rx.alpha, ...exps]];
+    const affinity = affine(rx.nu.map((t) => [keyOf(t), -t.nu]), rx.fixedA);
+    const base = { id: `bv${k}@${f}`, carries: 'species', secondLaw: 'dissipative', nu: rx.nu.map((t) => [keyOf(t), t.nu]), support: [], scale: Af, ...fixedShare(rx, `interfaces['${face.name}'].reactions[${k}]`) };
+    const surfParts = onSurf.map((t) => ({ i: surf[t.s].index, mat: elecMat, ideal: zs(t.s) }));
+    const tail = sites ? surf.map((_, s) => zs(s)) : [];
     // (at the edge node: each participant's concentration, as a bulk reaction's)
-    if (!d) { channels.push({ ...base, ...kinetics(spec, E, gradedAt(elec, regions[metal === 'left' ? f + 1 : f], grid.x[E]), free.map((t) => t.i), law, params, [affinity]) }); return; }
+    if (!d) {
+      const parts = [...free.map((t) => ({ i: t.i, mat: elecMat, ideal: activity(key.amount(E, t.i)), zetaOf: (j) => zetaAt(spec, E, j, elecMat) })), ...surfParts];
+      const kin = sites ? sited(law, parts.length + 1, ms) : law;
+      // (its affinity named here: an inConcentrations wrap, a modelled participant's, reads its last input as it)
+      const built = kineticsOf(parts, kin, sites ? [...params, K] : params, [affinity, ...tail]);
+      channels.push({ ...base, ...built, affinity: { input: built.inputs.length - 1 - tail.length, sign: 1 } });
+      return;
+    }
     // (its prefactor at the participants' concentrations at the plane: a modelled one, neutral there,
     // through its model's ζ, planeKinetics; read as e^ζ it was the activity, up to 5× under a lattice
     // or Redlich–Kister sites: the review's finding 7)
     const rest = [affinity, affine([[P, 1], [key.phi(E), -1]]), ...layerIons.map(zetaAtEdge)];
-    const kin = planeKinetics(elec, free.map((t) => t.i), (j) => zetaAtPlane({ i: j }), rx.mhc ? marcusDrawn : butlerVolmerDrawn,
-      [rx.k0, rx.mhc ? rx.mhc.lam : rx.alpha, free.length, ...(rx.mhc ? [rx.mhc.I0] : exps), ...free.map((t) => t.nu), ...free.map((t) => elec.D[t.i]), ...free.map((t) => layerIons.indexOf(t.i)),
-        layerIons.length, A, ...layerIons.map((j) => elec.cRef[j]), ...layerIons.map((j) => spec.species[j].z)], rest);
-    channels.push({ ...base, ...kin, affinity: { input: kin.inputs.length - rest.length, sign: 1 } });
+    const drawn = rx.mhc ? marcusDrawn : butlerVolmerDrawn;
+    const drawnParams = [rx.k0, rx.mhc ? rx.mhc.lam : rx.alpha, all.length, ...(rx.mhc ? [rx.mhc.I0] : exps), ...all.map((t) => t.nu),
+      ...free.map((t) => elec.D[t.i]), ...onSurf.map(() => 1), ...free.map((t) => layerIons.indexOf(t.i)), ...onSurf.map(() => -1),
+      layerIons.length, A, ...layerIons.map((j) => elec.cRef[j]), ...layerIons.map((j) => spec.species[j].z)];
+    const parts = [...free.map((t) => ({ i: t.i, mat: elec, ideal: zetaAtPlane(t), zetaOf: (j) => zetaAtPlane({ i: j }) })), ...surfParts];
+    const kin = kineticsOf(parts, sites ? drawnOnSites(drawn, parts.length + rest.length, ms) : drawn, sites ? [...drawnParams, K] : drawnParams, [...rest, ...tail]);
+    channels.push({ ...base, ...kin, affinity: { input: kin.inputs.length - rest.length - tail.length, sign: 1 } });
   });
   const { name, structure, planes, gaps } = face;
   return { id: `face:${f}`, unknowns, channels, stores, holds: [], ties: [], ...(layers.length && { layers }), ...(adsorbates.length && { adsorbates }), face: { index: f, name, structure, planes, gaps, block, unknowns: list } };

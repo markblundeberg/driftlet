@@ -26,11 +26,11 @@
 //      along that region and its species, port, gate or surface species by name, linear between the
 //      old nodes (in the high and low words summed), copied exactly (both words) where it sits at an
 //      old node to 1e-12 of the region; a face's own (a plane's φ, an inner plane's, an adsorbate's
-//      level, a gate, a kept tie's multiplier) by the face's key and its own names; a terminal's
-//      voltage and a port's outside level by the terminal's and species' names. A terminal voltage
-//      the old device held as a drive is that drive's value. Anything else with no counterpart is
-//      refused, naming what carry would have had to invent; so are a species, a region or a port
-//      added or removed, and regions reordered.
+//      level, a surface species' level, a gate, a kept tie's multiplier) by the face's key and its
+//      own names; a terminal's voltage and a port's outside level by the terminal's and species'
+//      names. A terminal voltage the old device held as a drive is that drive's value. Anything else
+//      with no counterpart is refused, naming what carry would have had to invent; so are a species,
+//      a region or a port added or removed, and regions reordered.
 //   2. Each stretch the new device conserves (a weight in one of its drive's conserved
 //      combinations) gets back its amount in the old state: the old stores' amounts summed by what
 //      their rows mean (a region and species, a face's adsorbate, a port's surface species), over
@@ -294,6 +294,8 @@ function meaningOf(model, key) {
   if ((m = /^gate@(\d+):(\d+)$/.exec(key))) return { name: `gate:${faceName(sp, +m[1])}:${sp.faces[+m[1]]?.gates?.[+m[2]]?.name ?? `#${m[2]}`}` };
   if ((m = /^diffuse@(\d+):(left|right):(\d+)$/.exec(key))) return { name: `diffuse:${faceName(sp, +m[1])}:${m[2]}:${speciesName(sp, +m[3])}` };
   if ((m = /^link@(\d+):(\d+)$/.exec(key))) return { name: `link:${faceName(sp, +m[1])}:${speciesName(sp, +m[2])}` };
+  // (a conductor face's surface species, by its name)
+  if ((m = /^fsurf@(\d+):(\d+)$/.exec(key))) return { name: `fsurf:${faceName(sp, +m[1])}:${sp.faces[+m[1]]?.surface?.[+m[2]]?.name ?? `#${m[2]}`}` };
   if ((m = /^([A-Za-z]+)@(\d+)(:.*)?$/.exec(key))) return { name: `${m[1]}:${faceName(sp, +m[2])}${m[3] ?? ''}` };
   return { name: key };
 }
