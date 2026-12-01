@@ -77,6 +77,10 @@ test('no list a device\'s size spreads into a call\'s arguments (Math.max/min/hy
     ['probe.js', 'Math.max(Math.abs(value), ...Array.from(slope, Math.abs))', 'a law\'s inputs'],
     ['stability.js', 'all.push(...q.candidates)', 'the modes asked'],
     ['conditions.js', 'Math.hypot(...v)', 'a layer\'s species'],
+    ['junction.js', 'Math.max(...D)', 'a junction\'s ions'],
+    ['junction.js', 'Math.max(...list.map((p) => Math.max(p.cL, p.cR)))', 'a junction\'s ions'],
+    ['junction.js', 'Math.max(...r.map(Math.abs))', 'a junction\'s ions (Planck\'s shooting residual)'],
+    ['junction.js', 'Math.max(...next.r.map(Math.abs))', 'a junction\'s ions (Planck\'s shooting residual)'],
   ];
   const dir = new URL('../src2/', import.meta.url), files = [...readdirSync(dir).filter((f) => f.endsWith('.js')), ...readdirSync(new URL('kernels/', dir)).map((f) => `kernels/${f}`)];
   const found = [], seen = new Set();
