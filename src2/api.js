@@ -350,6 +350,8 @@ class CompiledDevice {
       throw error;
     }
     this.#def = meta.merged;
+    // (the definition's warnings src2 finds, μ° at another temperature, on every result beside the facade's)
+    if (this.#model.warnings?.length) meta.warnings = [...meta.warnings, ...this.#model.warnings.map((w) => ({ ...w, message: respell(w.message, meta), where: respell(w.where, meta) }))];
     this.#meta = meta;
     this.#ancestors = ancestors;
     Object.freeze(this);

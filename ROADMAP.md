@@ -666,10 +666,16 @@ one when this list is worth it.
   the idiom).
 - With any rename: an optional `version` field in definitions, and errors that name the renames
   ("`foo` became `bar` in 2.0"), since agents copy old definitions long after the API moves on.
-- **src2: a state's modelKey changes whenever a law's source does** (compile hashes the compiled
-  records with each function replaced by its source text, 6fa2705): the speed build's edit of the
-  diffuse layer's charge law changed the key of every device with a diffuse layer, not one number.
-  So a saved state doesn't survive a library update. Stage 4 to decide whether that is what we want.
+- **src2: a state's modelKey and law versions** (decided in loose-ends-2): a library law counts in
+  the key by its name and `version`, not its source (by source, the speed build's edit of the
+  diffuse layer's charge law changed every such device's key, not one number); a law's values are
+  its version's, held by test2/law-versions.test.js (fingerprints on fixed probes against a table:
+  values moved, version not, fails). A law without a version, a user's, counts by its source.
+  Chosen over a key from each law's values on probes at compile: that would keep its promise only
+  where the probes reach, at compile time on every model, and a 10-digit rounding near a boundary
+  would make a state foreign after a refactor, at random; the guard reaches the same probes once, at
+  commit, where a person decides. Open: the probes miss a branch they don't reach (say a backward
+  form below a = −700), and sg-excess isn't reached by the guard's devices.
 - **src2: non-ideal statistics (Wave 2C), with a reason on file.** 1.x's Fe³⁺/Fe²⁺ thin-layer cell,
   now in src2 (test2/electrode.test.js), holds Cl⁻ at 25 M in its double layer at the fold on the
   test's grid and 37 M at hmin/16 (6 M at rest: its zeroCharge sits far from its rest potential), in
@@ -721,6 +727,33 @@ one when this list is worth it.
   only the identities. None seen in test2 or the review's families; a probe-failed, island-free
   finish (8 of test2's solves) could be refined the same way at one factorization each.
 
+- **src2 stability: the thyristor's leading mode at a held current, where the digits go** (loose-ends-2;
+  the dissipation-fixes report's "J + σM losing 11–30 digits near σ = −2.4e4"). Not in J + σM: the
+  interior LU loses 0.8 digits at every shift. The border is two island pins, the floating bases'
+  majority levels (e⁻ in the n-base over nodes 87–140, h⁺ in the p-base over 136–226), and the
+  11–13 "digits lost in the Schur complement" are the magnitude measure's: each base's net balance,
+  2.8e-5 and 8.5e-4 against its internal terms' 5.3 and 8.0 (majority fluxes cancelling, 5.3 and 4.0
+  digits), and the 2×2 coupling of the two bases' slow modes (−23723 and −38326 s⁻¹, the
+  regenerative pair) cancelling ~2 more. A compensated recomputation of S moves its entries by ≤ 1.2e-11
+  relative, so S is accurate; the measure counts cancellation, not error. What fails is acceptance
+  near the pole: at δ = 1e-4 of the rate (a = 1) the pinned factor solves a generic right-hand side
+  to a componentwise backward error of 2e-15 in one step, but its forward correction can't shrink
+  along the mode (the point of a shift near a pole), so the probe calls it stalled (its own forcing,
+  zero on the pin rows, at backward 0.22) and refuses it; the exchanges then promote n-base levels
+  next to the island (largestW: eta@135:0, eta@131:0, …), which raises the measure to 30–67 digits at
+  h = 6–18 and helps nothing. At 1e-3 the probe ends its budget at 3e-6; at 1e-2 it converges
+  (6e-10), and at a = 0.9999999 that trial's inverse-iteration solve ended at 1.03e-11 against the
+  1e-11 it needs, so the mode was dropped as an unsplit cluster (found again since inverse
+  iteration's solves take the search's floor at the solution's scale, loose-ends-2's item 5; at
+  a = 0.3 it is still dropped, every trial's factor refused). Probing in report mode instead
+  doesn't rescue it: inverse iteration's own test (`enough`) refuses a stalled solve too. So the
+  remedy is in stability's acceptance, not the factor: accept a near-pole solve whose rows pass and
+  whose forward estimate fails only along the candidate's own direction (the residual after
+  removing the mode's component), and don't exchange slots when the near-singular direction is
+  already in the island pins. (A dense partial-pivoting LU of the same bound 884 × 884 system gets
+  only 1e-4 componentwise, refined 6e-5: no reference there.) Scripts: loose-ends-2/x/thy-*.mjs on
+  an instrumented copy (dbg/).
+
 - **src2 stability: undecided where it should say stable.** Biased devices now decide by the
   dissipation certificate (docs/internals.md; the lit and dark cells, the flowing salt, the
   spherical cell, diodes and resistors to 1.5 V). Still undecided, each saying why: the thyristor
@@ -755,12 +788,20 @@ one when this list is worth it.
     the first run's factorizations, all of it, where only the spike needed the tighter steps (the
     axon recorded over 15 ms reruns for its landing at 2.2 ms). A tolerance that follows the carried
     error's growth during the run would avoid the rerun; not built.
-  - **A conductor's terminal has no Ramo weight.** The Fe cell at a held current: its metal's balance
-    row is folded into its terminal's, so at h = 0 two rows fix one face charge and V has no column.
-    Two terminals read it by Kirchhoff, exactly. A conductor with three (port-rest-fixtures wire(),
-    an empty contact counting) gets no reading, and advance warns by name
-    (advance.current-unestimated; the cold review's F5b). Both need the conductor's row read as its
-    rate at h = 0, as a closed cluster's continuity row is.
+  - **A field floating between conductors has no Ramo weight beside a terminal that weighs.** The
+    step's matrix at h = 0 now reads as rates the rows the trajectory solves as rates (a conductor's
+    node that stores nothing, a terminal's row with a conductor's folded in, a closed charge cluster's
+    continuity), so a conductor with three terminals (port-rest-fixtures wire(), the cold review's
+    F5b), the lattice host (the Milne review's M5) and a three-electrode cell at a held current are
+    read, each with its estimate (2.0/conductor-reading). A terminal that stores nothing has the
+    weight zero, so the Fe cell needs no factorization at all, and Kirchhoff gives its held-V
+    terminal's current exactly. Still unread: an electrolyte between two metals' faces (the Fe
+    cell's) is a closed cluster whose continuity is the current through one metal less that through
+    the other, a row coupling the device's two ends, outside the block-tridiagonal frame; it is left
+    out, so where another terminal weighs (a bipolar electrode: a contact's own electrolyte, a metal,
+    the floating one, a metal) the probe refuses the matrix and advance warns by name
+    (advance.current-unestimated). Its continuity as a bordered law (the operator's laws, an
+    auxiliary unknown in the border) would read it; not built.
   - **An error carried in from earlier calls refuses rather than repairs.** A rerun redoes this call
     only. A chain whose earlier calls ran uncapped can pass the promise in a later call, where only a
     rerun from the jump would help; the refusal says so. A rerun from the time the estimate first

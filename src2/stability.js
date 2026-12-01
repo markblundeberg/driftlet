@@ -141,10 +141,13 @@ function pencil(model, ws, drive, options, cache) {
   }
   const rateRows = new Float64Array(plan.size);
   // (a local law's row, which sizes skips: its own coefficients' size, for search's floor)
-  const rowLaw = new Float64Array(plan.size);
+  const rowLaw = new Float64Array(plan.size), colLaw = new Float64Array(plan.size);
   for (const law of laws) if (law.local) for (const { store, weight } of law.terms) store.inputs.forEach((x, k) => {
     const c = Math.abs(weight * ws.slopes[store.offset + k]);
-    for (let q = 0; q < x.form.slots.length; q++) rowLaw[law.row] += c * Math.abs(x.form.weights[q]);
+    for (let q = 0; q < x.form.slots.length; q++) {
+      rowLaw[law.row] += c * Math.abs(x.form.weights[q]);
+      colLaw[x.form.slots[q]] += c * Math.abs(x.form.weights[q]);
+    }
   });
   sizes(J, ws.coefJ, rowJ, colJ, rateRows);
   sizes(M, ws.coefM, rowM, colM);
@@ -166,7 +169,7 @@ function pencil(model, ws, drive, options, cache) {
   if (model.native && ws.coefM.every(coefficient => coefficient > 0)) {
     for (const c of L.channels) if (c.carries === 'species' && c.join === 'equilibrium') rankBound--;
   }
-  return { plan, storage, values, laws, lawRows, islands, J, M, pins, rowJ, rowM, colJ, colM, rowLaw, fastest, slowest, rankBound };
+  return { plan, storage, values, laws, lawRows, islands, J, M, pins, rowJ, rowM, colJ, colM, rowLaw, colLaw, fastest, slowest, rankBound };
 }
 
 function seeded(out, salt = 0) {
@@ -341,12 +344,29 @@ function refiner(p, options) {
   // 0.04 nm ended its 8 corrections at a forward estimate of 2.6e-11 against xtol's 1e-11 (backward
   // 3.6e-15), and was dropped at every trial, the mode list then refused as an unsplit cluster.
   const slack = 1e-3 * Math.min(options.tolerance, RITZ_RESOLUTION);
-  let inexact = 0;
+  let inexact = 0, currentMagnitude = 0;
   const enough = (r, o) => r.ok || (r.reason === 'budget' && r.backward <= o.rtol && r.forward <= slack);
+  // A row whose exact solution sets all its terms to 0 (an immobile species' level the mode leaves
+  // alone, A⁻ along the 51-node cable, or a contact box's neutrality) holds the dust elimination
+  // leaves at backward 1, as in the search's solves (searchOperator above): once, then, a per-row
+  // floor at the solution's scale, rtol·(|J| + |s|·|M| + a local law's)·|x|∞ (columns for the left
+  // solve). Without it the cable's slowest mode, −7.0265e-6 s⁻¹ located to 1e-19, was dropped and
+  // the list refused as an unsplit cluster.
+  const atScale = (solve, b, out, o, rows, laws, mass, magnitude) => {
+    let r = solve(b, out, o);
+    if (enough(r, o)) return r;
+    let big = 0;
+    for (let i = 0; i < n; i++) big = Math.max(big, Math.hypot(out.re[i], out.im[i]));
+    const atol = new Float64Array(n);
+    for (let i = 0; i < n; i++) atol[i] = Math.max(o.atol[i], o.rtol * (rows[i] + magnitude * mass[i] + laws[i]) * big);
+    r = solve(b, out, { ...o, atol });
+    return r;
+  };
   function step(op) {
-    const forward = op.solve(rhs, y, ro);
+    const magnitude = currentMagnitude;
+    const forward = atScale((b, out, o) => op.solve(b, out, o), rhs, y, ro, p.rowJ, p.rowLaw, p.rowM, magnitude);
     if (!enough(forward, ro)) throw new Error(`right iteration ${forward.reason} (backward ${forward.backward.toExponential(2)})`);
-    const left = op.solveT(dual, z, le);
+    const left = atScale((b, out, o) => op.solveT(b, out, o), dual, z, le, p.colJ, p.colLaw, p.colM, magnitude);
     if (!enough(left, le)) throw new Error(`left iteration ${left.reason} (backward ${left.backward.toExponential(2)})`);
     if (!forward.ok) inexact = Math.max(inexact, forward.forward);
     if (!left.ok) inexact = Math.max(inexact, left.forward);
@@ -377,6 +397,7 @@ function refiner(p, options) {
       const op = factor(p, sr, si, options);
       inexact = 0;
       const floor = pairResolution / Math.abs(bump), magnitude = Math.hypot(sr, si);
+      currentMagnitude = magnitude;
       for (let i = 0; i < n; i++) {
         rightFloor[i] = floor * (p.rowJ[i] + magnitude * p.rowM[i]);
         leftFloor[i] = floor * (p.colJ[i] + magnitude * p.colM[i]);

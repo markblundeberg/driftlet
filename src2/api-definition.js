@@ -331,16 +331,25 @@ function bathContact(c, path, def, side) {
   return { ...rest, terminal, phi: 'bulk', species };
 }
 
-// the contacts' baths read as φ: exact only between ideal solutions of one material (D6)
+// the baths read as φ, the contacts' and the ports': exact only between ideal solutions of one
+// material (D6), so every bath of the device is read so, all in one material with no statistics model
 function phiReadBaths(def) {
-  const sides = ['left', 'right'], baths = sides.filter((s) => isObj(def.contacts?.[s]?.bath));
-  const phi = baths.filter((s) => def.contacts[s].bath.reference === 'phi');
+  const baths = [];
+  for (const s of ['left', 'right']) if (isObj(def.contacts?.[s]?.bath)) baths.push({ path: `contacts.${s}`, reference: def.contacts[s].bath.reference, material: def.regions[s === 'left' ? 0 : def.regions.length - 1].material });
+  if (isObj(def.ports)) {
+    for (const [name, p] of Object.entries(def.ports)) {
+      if (!isObj(p) || p.bath === undefined) continue;
+      need(isObj(p.bath), `ports.${name}.bath must be { c: { species: mol/m³ }, reference } (the outside's composition, read by its reference)`);
+      need(p.bath.reference !== undefined, `ports.${name}.bath.reference: give the bath's reference, a species ('Cl-') or a half-reaction (AgAgCl), or 'phi' where it is exact (every bath of the device read as its φ, in one material with no statistics model): the port's V is then that electrode's reading in the bath. 2.0 no longer reads a reference-less bath's V as its φ`);
+      baths.push({ path: `ports.${name}`, reference: p.bath.reference, material: def.regions.find((g) => g?.name === p.region)?.material });
+    }
+  }
+  const phi = baths.filter((b) => b.reference === 'phi');
   if (!phi.length) return;
-  const matOf = (s) => def.regions[s === 'left' ? 0 : def.regions.length - 1].material;
-  const mats = new Set(phi.map(matOf));
-  need(phi.length === baths.length && mats.size === 1, `contacts.${phi[0]}.bath.reference: a bath read as its φ ('phi') is a voltage only against another bath read as φ in the same material${mats.size > 1 ? ` (here ${[...mats].map((m) => `'${m}'`).join(' and ')})` : ' (the other bath has a reference electrode)'}: give both ends reference: 'phi' in one material, or each a reference electrode (a species, AgAgCl)`);
+  const mats = new Set(phi.map((b) => b.material)), other = baths.find((b) => b.reference !== 'phi');
+  if (other || mats.size > 1) need(false, `${phi[0].path}.bath.reference: a bath read as its φ ('phi') is a voltage only against another bath read as φ in the same material${mats.size > 1 ? ` (here ${[...mats].map((m) => `'${m}'`).join(' and ')})` : ` (${other.path}'s bath has a reference electrode)`}: give every bath reference: 'phi' in one material, or each a reference electrode (a species, AgAgCl)`);
   const [mat] = mats;
-  need(!def.materials?.[mat]?.statistics?.length, `contacts.${phi[0]}.bath.reference: 'phi' is exact only between ideal solutions, and '${mat}' has a statistics model: give each bath a reference electrode (a species, AgAgCl)`);
+  need(!def.materials?.[mat]?.statistics?.length, `${phi[0].path}.bath.reference: 'phi' is exact only between ideal solutions, and '${mat}' has a statistics model: give each bath a reference electrode (a species, AgAgCl)`);
 }
 
 function contactOf(c, path, def, side) {
@@ -440,9 +449,9 @@ export function translate(input) {
     }
   }
   need(def.contacts === undefined || isObj(def.contacts), "contacts must be { left, right } (the kit's ohmic(), bath(), …)");
+  phiReadBaths(def);
   if (def.contacts) {
     keysOf(def.contacts, 'contacts', ['left', 'right']);
-    phiReadBaths(def);
     out.contacts = {};
     for (const side of ['left', 'right']) if (def.contacts[side] !== undefined) out.contacts[side] = contactOf(def.contacts[side], `contacts.${side}`, def, side);
   }

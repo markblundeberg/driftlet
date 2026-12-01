@@ -1,0 +1,147 @@
+{
+ "adsorption@1": {
+  "device": "adsorbed",
+  "params": "bf555db6",
+  "values": "117ac2c0"
+ },
+ "auger@1": {
+  "device": "recombination",
+  "params": "859e1efc",
+  "values": "87dcb01c"
+ },
+ "butler-volmer-drawn@1": {
+  "device": "dip",
+  "params": "51a1e382",
+  "values": "2733a338"
+ },
+ "butler-volmer@1": {
+  "device": "fe",
+  "params": "e9e7c00b",
+  "values": "f0315ffb"
+ },
+ "concentrations-massAction@1.1": {
+  "device": "fermiDirac",
+  "params": "72ef23cc",
+  "values": "82806edc"
+ },
+ "concentrations-srh-statistics@1.1": {
+  "device": "fermiDirac",
+  "params": "75932142",
+  "values": "e0d2c037"
+ },
+ "constant@1": {
+  "device": "diode",
+  "params": "9a06cec2",
+  "values": "18b702fc"
+ },
+ "coverage@1": {
+  "device": "host",
+  "params": "6afeb816",
+  "values": "9284da53"
+ },
+ "diffuse-charge@1": {
+  "device": "dip",
+  "params": "67944010",
+  "values": "9ffe1927"
+ },
+ "diffuse-excess@1": {
+  "device": "dip",
+  "params": "0850bc99",
+  "values": "c411d33a"
+ },
+ "gated-linear-1@1.1": {
+  "device": "cable",
+  "params": "2d272ea3",
+  "values": "7e584ba9"
+ },
+ "gated-linear-2@1.1": {
+  "device": "cable",
+  "params": "7a368d38",
+  "values": "21203ce7"
+ },
+ "hh-gate@1": {
+  "device": "cable",
+  "params": "b36ce3f1",
+  "values": "50a949b5"
+ },
+ "hop@1": {
+  "device": "host",
+  "params": "16ceec0f",
+  "values": "22cfb6cd"
+ },
+ "ideal@1": {
+  "device": "fe",
+  "params": "ca897287",
+  "values": "a3ecb52a"
+ },
+ "linear@1": {
+  "device": "fe",
+  "params": "c7d5f88a",
+  "values": "d5cac830"
+ },
+ "massAction@1": {
+  "device": "recombination",
+  "params": "c3f84dea",
+  "values": "2734784b"
+ },
+ "maxwell-stefan@1": {
+  "device": "stefan",
+  "params": "755793ff",
+  "values": "6fff4c51"
+ },
+ "mixing@1": {
+  "device": "flow",
+  "params": "0375fb12",
+  "values": "bcf49008"
+ },
+ "sg-flow@1": {
+  "device": "flow",
+  "params": "e46429bd",
+  "values": "726a7ebe"
+ },
+ "sg-statistics@1": {
+  "device": "fermiDirac",
+  "params": "6cc534d4",
+  "values": "a5fca102"
+ },
+ "sg@1": {
+  "device": "fe",
+  "params": "8cb6012f",
+  "values": "e6701d2c"
+ },
+ "sited-concentrations-butler-volmer-3-1@1.1.1": {
+  "device": "her",
+  "params": "9df6da8e",
+  "values": "bfa018ff"
+ },
+ "sited-concentrations-butler-volmer-4-1@1.1.1": {
+  "device": "her",
+  "params": "6e0b53f3",
+  "values": "585a723e"
+ },
+ "sited-concentrations-butler-volmer-6-2@1.1.1": {
+  "device": "laviron",
+  "params": "4360a562",
+  "values": "d465fb9c"
+ },
+ "source@1": {
+  "device": "fe",
+  "params": "9a0b5536",
+  "values": "43e975b0"
+ },
+ "srh@1": {
+  "device": "recombination",
+  "params": "11c91891",
+  "values": "d9cfbf49"
+ },
+ "statistics@1": {
+  "device": "her",
+  "params": "92f3f7fd",
+  "values": "fdeb448a"
+ },
+ "volume-flux@1": {
+  "device": "stefan",
+  "params": "755793ff",
+  "values": "67b959cd"
+ }
+}

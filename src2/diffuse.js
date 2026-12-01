@@ -264,7 +264,7 @@ function excessValue(p, x, slope) {
   return out.gam[i];
 }
 export const diffuseExcess = Object.freeze({
-  name: 'diffuse-excess', arity: -1, scratch: 0,
+  name: 'diffuse-excess', version: 1, arity: -1, scratch: 0,
   value: excessValue,
   // (a step's finite change: along a small step the path integral of its slopes, kernels/path.js;
   // after − before, two values of the layer's size, lost the change at tiny steps)
@@ -292,7 +292,7 @@ function chargeValue(p, x, slope) {
 }
 const chargeGrad = new Map();
 export const diffuseCharge = Object.freeze({
-  name: 'diffuse-charge', arity: -1, scratch: 0, affinity: Object.freeze({ input: 0, sign: 1 }),
+  name: 'diffuse-charge', version: 1, arity: -1, scratch: 0, affinity: Object.freeze({ input: 0, sign: 1 }),
   value: chargeValue,
   // (a step's finite change, as Γ_i's, kernels/path.js; advance reads Gauss rows beside a conductor
   // as their change, step-equation.js, and needs one from each contributor)
