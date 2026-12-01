@@ -119,7 +119,9 @@ function runCase(family, k) {
   if (plan.transientOnly) {
     let steady;
     attempt('steady', () => judged((steady = dev.solve())));
-    attempt('consistency', () => (steady?.ok ? consistent(steady, side) : new Unsure('no steady state')));
+    // (at the floating bath, held at I = 0: Z(0) against dV/dI over fresh solves and against branch;
+    // at the voltage-held one Kirchhoff makes Y zero, and impedance says so)
+    attempt('consistency', () => (steady?.ok ? consistent(steady, plan.floating) : new Unsure('no steady state')));
     attempt('transient', () => {
       const s = dev.advance({ by: plan.t, ...ADVANCE });
       if (!s.ok) return `failed: ${first(s.reason)}`;

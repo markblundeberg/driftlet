@@ -285,6 +285,6 @@ export const families = {
       contacts: { left: bath({ ...left }, { reference: as[0], V: 0 }), right: bath({ ...right }, { reference: as[0], I: 0 }) },
       grid: epsr > 0 ? { hmin: Math.min(debye / 3, L / 200), hmax: L / r.u(20, 80), ratio: 1.1 } : { hmin: L / r.u(400, 4000), hmax: L / r.u(20, 80), ratio: r.u(1.08, 1.2) },
     };
-    return { def, params: { names, left, right, epsr, L, sharp }, plan: { side: 'left', V: 0, equilibrium: false, step: 0, t: r.log(-2, 2), transientOnly: true } };
+    return { def, params: { names, left, right, epsr, L, sharp }, plan: { side: 'left', floating: 'right', V: 0, equilibrium: false, step: 0, t: r.log(-2, 2), transientOnly: true } };
   },
 };
