@@ -666,10 +666,16 @@ one when this list is worth it.
   the idiom).
 - With any rename: an optional `version` field in definitions, and errors that name the renames
   ("`foo` became `bar` in 2.0"), since agents copy old definitions long after the API moves on.
-- **src2: a state's modelKey changes whenever a law's source does** (compile hashes the compiled
-  records with each function replaced by its source text, 6fa2705): the speed build's edit of the
-  diffuse layer's charge law changed the key of every device with a diffuse layer, not one number.
-  So a saved state doesn't survive a library update. Stage 4 to decide whether that is what we want.
+- **src2: a state's modelKey and law versions** (decided in loose-ends-2): a library law counts in
+  the key by its name and `version`, not its source (by source, the speed build's edit of the
+  diffuse layer's charge law changed every such device's key, not one number); a law's values are
+  its version's, held by test2/law-versions.test.js (fingerprints on fixed probes against a table:
+  values moved, version not, fails). A law without a version, a user's, counts by its source.
+  Chosen over a key from each law's values on probes at compile: that would keep its promise only
+  where the probes reach, at compile time on every model, and a 10-digit rounding near a boundary
+  would make a state foreign after a refactor, at random; the guard reaches the same probes once, at
+  commit, where a person decides. Open: the probes miss a branch they don't reach (say a backward
+  form below a = −700), and sg-excess isn't reached by the guard's devices.
 - **src2: non-ideal statistics (Wave 2C), with a reason on file.** 1.x's Fe³⁺/Fe²⁺ thin-layer cell,
   now in src2 (test2/electrode.test.js), holds Cl⁻ at 25 M in its double layer at the fold on the
   test's grid and 37 M at hmin/16 (6 M at rest: its zeroCharge sits far from its rest potential), in
@@ -720,6 +726,33 @@ one when this list is worth it.
   where `islandsOf` finds no island, under a quadratic finish: no test of the correction sees it,
   only the identities. None seen in test2 or the review's families; a probe-failed, island-free
   finish (8 of test2's solves) could be refined the same way at one factorization each.
+
+- **src2 stability: the thyristor's leading mode at a held current, where the digits go** (loose-ends-2;
+  the dissipation-fixes report's "J + σM losing 11–30 digits near σ = −2.4e4"). Not in J + σM: the
+  interior LU loses 0.8 digits at every shift. The border is two island pins, the floating bases'
+  majority levels (e⁻ in the n-base over nodes 87–140, h⁺ in the p-base over 136–226), and the
+  11–13 "digits lost in the Schur complement" are the magnitude measure's: each base's net balance,
+  2.8e-5 and 8.5e-4 against its internal terms' 5.3 and 8.0 (majority fluxes cancelling, 5.3 and 4.0
+  digits), and the 2×2 coupling of the two bases' slow modes (−23723 and −38326 s⁻¹, the
+  regenerative pair) cancelling ~2 more. A compensated recomputation of S moves its entries by ≤ 1.2e-11
+  relative, so S is accurate; the measure counts cancellation, not error. What fails is acceptance
+  near the pole: at δ = 1e-4 of the rate (a = 1) the pinned factor solves a generic right-hand side
+  to a componentwise backward error of 2e-15 in one step, but its forward correction can't shrink
+  along the mode (the point of a shift near a pole), so the probe calls it stalled (its own forcing,
+  zero on the pin rows, at backward 0.22) and refuses it; the exchanges then promote n-base levels
+  next to the island (largestW: eta@135:0, eta@131:0, …), which raises the measure to 30–67 digits at
+  h = 6–18 and helps nothing. At 1e-3 the probe ends its budget at 3e-6; at 1e-2 it converges
+  (6e-10), and at a = 0.9999999 that trial's inverse-iteration solve ended at 1.03e-11 against the
+  1e-11 it needs, so the mode was dropped as an unsplit cluster (found again since inverse
+  iteration's solves take the search's floor at the solution's scale, loose-ends-2's item 5; at
+  a = 0.3 it is still dropped, every trial's factor refused). Probing in report mode instead
+  doesn't rescue it: inverse iteration's own test (`enough`) refuses a stalled solve too. So the
+  remedy is in stability's acceptance, not the factor: accept a near-pole solve whose rows pass and
+  whose forward estimate fails only along the candidate's own direction (the residual after
+  removing the mode's component), and don't exchange slots when the near-singular direction is
+  already in the island pins. (A dense partial-pivoting LU of the same bound 884 × 884 system gets
+  only 1e-4 componentwise, refined 6e-5: no reference there.) Scripts: loose-ends-2/x/thy-*.mjs on
+  an instrumented copy (dbg/).
 
 - **src2 stability: undecided where it should say stable.** Biased devices now decide by the
   dissipation certificate (docs/internals.md; the lit and dark cells, the flowing salt, the
@@ -842,6 +875,19 @@ one when this list is worth it.
     it the controller chattered (the open base at 1e-4: 682 rejections against 2), so the estimate is
     memoryless: 0.79 of what a step commits after a halving, 0.78 while steps shrink ×0.8 a step. A
     controller that sizes the next step from c(h) = L(q)h³ + (b/a)c₋₁ would read 1.0 everywhere.
+  - **The charge check's floor and its strictness (2.0/milne-cv5).** Its floor was the ledger's, every
+    Gauss row's rounding unweighted (7e-15 mol/m² on the Fe CV's 176 rows): at tight rtol it set the
+    steps, the error stopped falling with rtol, and the CV at 1e-5 was refused at its zero crossing. Now
+    each row's rounding and residual weighted by the terminal's Ramo weight |λ| (by Gauss's law ~1 in a
+    dielectric, ~0 across a neutral bath), its own terms and its supplies' Newton drift added: the CV
+    passes in its first run at 1e-3, 1e-4 and 1e-5; bench2's semiconductors 1.03–1.06×. Unmasked where the
+    floor had hidden it: the charge check at κ·rtol is stricter than some currents need (M4's
+    over-reading): the CV at 1e-5 takes 158,182 factorizations for 0.0005× its scale at the crossing, 0.024×
+    at worst; the ε = 0 cells 1.5–2.2× at 1e-4.
+    At rtol instead the CV's crossing came back 18–24× at every rtol: its promise there, rtol·|I| at 1e-3 of
+    the peak, needs the κ. The zero crossing's timing scale, rtol·ΔI over the step the control proposes,
+    shrinks as rtol^1.5 where the error shrinks as rtol; an rtol-consistent one would let the check run at
+    rtol and take back the cost.
   - **A current check on the readings (the review's M4).** Each held-voltage current checked on its
     reading's error under the filtered state error, in place of the charge it passed: on the ε = 0 NaCl
     cell at 1 MHz 694 factorizations where the charge's check takes 5,862 (error 0.095× its scale against
@@ -974,9 +1020,29 @@ one when this list is worth it.
   one `warnings` channel, `{ code, message, where }`, on every verb; solution() reads c, V, Vstd,
   each terminal's supply by species and bulk and face reaction rates; advance's `record` lands a
   trace inside one call (the Fe CV every millivolt in 1,708 steps, not 40,598). Still to come for
-  the facade (api-draft §6): light as a control; fixed participants;
-  `budgetMs` and `until`; the extension API's handles and compile-time probes, and a mirror probe;
+  the facade (api-draft §6): light as a control; fixed participants (since built, below);
+  `until`; the extension API's handles and compile-time probes, and a mirror probe;
   the bath's 1.x guards; a port's reaction rates as a readout.
+- **Fixed participants in src2 (1 Dec, Stage 4's B2), done:** 1.x's `fixed: { name: μ }` (a solid, the
+  solvent, a gas at a set pressure, ATP) in bulk mass action, at a conductor's face, at a port and in
+  a zero charge's reference couple (`vs: { equation, fixed, at }`, Ag|AgCl): activity 1 in the
+  prefactor, its share of the affinity the constant −Σν·μ/RT, booked by the second law's ledger as
+  the reservoir's work (test2/fixed-participants.test.js, against closed forms and, where 1.x builds
+  the device, 1.x to 3e-15). Not yet: MHC (B5a's); a non-conductor's face since built (B3, above). Found on the way:
+  1.x's fuzzer cell of G³⁺/AG⁴⁺/N (test/steady.test.js, 'the equilibria of reactions take the same
+  rows') doesn't solve in src2, with its solids or without them (Newton stalls; the cold start
+  doesn't project): a steady case to chase, not a fixed participant's.
+- **Reactions at a face beside no conductor in src2 (1 Dec, Stage 4's B3), done:** 1.x's #33 and
+  #34 at a pinned or a capacitive face: each participant on its side, a species on both sides
+  labelled `'Li+(left)'`, by its region's name or its material's (labels at a conductor's face too);
+  fixed participants (ATP); Butler–Volmer read at each side's plane (beside an analytic diffuse
+  layer, at the layer's plane, undrawn, as the face's permeability links are: a pump's or a
+  transfer's draw across the layer is left out); interface SRH `{ vn, vp, n1 }` at a pinned face, p₁
+  = n·p·e^{−a}/n₁ from both sides' μ°, c_ref and the dipole, Fermi–Dirac through srhStat
+  (test2/face-reactions.test.js: 1.x's exciton, ion-transfer, face-SRH and pump tests against their
+  closed forms; 1.x on the same definitions to ~1e-15). Saturating `vmax`/`K` refused as dropped.
+  Not yet: **2.x**, SRH at a capacitive face (its p₁ would follow the drop: a law input, not a
+  constant), and a face reaction drawn across a diffuse layer beside no conductor.
 - **Carry, regrid and edit in src2 (30 Nov), done:** src2/carry.js, set() as three verbs. A drive's
   kind (V, I, V behind R) is a control of the call, compiled once per variant and carried with the
   state, and a terminal the call doesn't name keeps the state's drive in every verb (a V state
@@ -996,8 +1062,11 @@ one when this list is worth it.
   the jump at ε = 0 and ε > 0 to 1e-9, Teorell–Meyer–Sievers to 1e-6, the floating gate), and a
   voltage jump across a strictly neutral Donnan face against Ohm's law at t = 0⁺ (the shared ties sum
   the two edges' balance rows, so their charge is one cluster's: src2/clusters.js). Found on the way:
-  a bath at a graded end read the material's μ°, not the grade's there (fixed). Not yet: a Donnan
-  face beside a conductor (between two conductors, or a metal's 'neutral' face), refused as planned.
+  a bath at a graded end read the material's μ°, not the grade's there (fixed). Under multiplier
+  ties (`ties: 'multipliers'` or `'grouped'`), a strictly neutral Donnan face linking two ions is
+  refused by name: two level ties fix its one free jump once the amounts are kept (a singular jump).
+  Not yet: a reaction across a Donnan face, and a Donnan face beside a conductor (between two
+  conductors, or a metal's 'neutral' face), each refused by name.
 
 - **The facade (30 Nov), done on src2:** `compile(def)` → an immutable device, six verbs and regrid,
   edit, carry, one envelope (src2/api.js, src2/api-definition.js, src2/kit.js, src2/index.js;
@@ -1006,8 +1075,8 @@ one when this list is worth it.
   2.0 definition (T required, named regions, keyed faces, ports and light, `capacitance`,
   `'uncharged'`, a bath by its reference with 1.x's guards, `gating` on the face), the kit's pieces,
   1.x's entry points as stubs naming their 2.0 form, and the three worked examples as tests. Not
-  yet: light as a control; `budgetMs`, `until`, `record: 'steps'` and probes; extensions; a bath
-  under statistics; `driftlet/worker` and the kit's live(), check(), describe(),
+  yet: light as a control; `until` and `record: 'steps'`; extensions; a bath under statistics;
+  `driftlet/worker` and the kit's live(), check(), describe(),
   traces(); user docs (device.md, llms.txt and the README still describe 1.x); a migration page.
   Found on the way, in src2's advance: a BDF2 call whose state carries the last call's step history
   books its first step's `passed` without that step's ΔQ_prev (9e-5 of a blocking plate's change of

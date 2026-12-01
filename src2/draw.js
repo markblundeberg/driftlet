@@ -148,7 +148,7 @@ function value(p, x, slope) {
 
 const grads = new Map();
 export const butlerVolmerDrawn = Object.freeze({
-  name: 'butler-volmer-drawn', arity: -1, scratch: 0,
+  name: 'butler-volmer-drawn', version: 1, arity: -1, scratch: 0,
   // (its affinity input: a, after the m participants' ζ; layout reads it by index from the end, so
   // given per channel: features.js sets the channel's affinity)
   value,

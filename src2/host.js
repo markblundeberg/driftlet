@@ -34,7 +34,7 @@ function hopValue(p, x, slope) {
   return r;
 }
 export const hopRate = Object.freeze({
-  name: 'hop', arity: 3, scratch: 0, affinity: Object.freeze({ input: 2, sign: 1 }),
+  name: 'hop', version: 1, arity: 3, scratch: 0, affinity: Object.freeze({ input: 2, sign: 1 }),
   value: hopValue,
   dual(p, X, out) {
     const v = hopValue(p, [X[0][0], X[1][0], X[2][0]], gr);

@@ -45,7 +45,7 @@ function dualOf(value, grad, X, out) {
 }
 
 export const coverageStore = Object.freeze({
-  name: 'coverage', arity: 1, scratch: 0,
+  name: 'coverage', version: 1, arity: 1, scratch: 0,
   value(p, x, slope) {
     coverage(x[0], p[1], cv);
     slope[0] = p[0] * cv[2];
@@ -81,7 +81,7 @@ function rateValue(p, x, slope) {
   return r;
 }
 export const adsorptionRate = Object.freeze({
-  name: 'adsorption', arity: 3, scratch: 0, affinity: Object.freeze({ input: 2, sign: 1 }),
+  name: 'adsorption', version: 1, arity: 3, scratch: 0, affinity: Object.freeze({ input: 2, sign: 1 }),
   value: rateValue,
   dual(p, X, out) {
     const x = [X[0][0], X[1][0], X[2][0]];
@@ -120,7 +120,7 @@ export function sited(base, nb, m) {
   }
   const aff = base.affinity && base.affinity.input < 0 ? Object.freeze({ input: nb + base.affinity.input, sign: base.affinity.sign }) : base.affinity;
   const law = Object.freeze({
-    name: `sited-${base.name}-${nb}-${m}`, arity: nb + m, scratch: 0, ...(aff && { affinity: aff }),
+    name: `sited-${base.name}-${nb}-${m}`, ...(base.version !== undefined && { version: `1.${base.version}` }), arity: nb + m, scratch: 0, ...(aff && { affinity: aff }),
     value,
     dual(p, X, out) {
       for (let k = 0; k < nb + m; k++) xv[k] = X[k][0];

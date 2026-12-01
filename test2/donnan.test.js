@@ -211,3 +211,18 @@ test('an insulator between two Donnan faces: its φ floats, refused naming the f
   const r = compile(def({ dipole: 0 })).solve();
   assert.equal(r.ok, true, r.reason);
 });
+
+// With every tie a multiplier (ties: 'multipliers', the kept twin; or 'grouped'), a Donnan face
+// between two strictly neutral sides linking two ions has two level ties fixing its one free jump
+// once a jump's projection keeps the amounts: the step matrix was singular there, "singular Schur
+// complement". It is refused by name, naming the default that takes it. And a reaction across a
+// Donnan face is refused as not built.
+test('a strictly neutral Donnan face linking two ions under multiplier ties, and a reaction across one, refused by name', () => {
+  const def = sliceOf(0);
+  def.materials = { ...def.materials, w2: { ...def.materials.water } };
+  def.regions = [{ name: 'a', material: 'water', length: 1e-6 }, { name: 'b', material: 'w2', length: 1e-6 }];
+  def.grid = { hmin: 2e-9, hmax: 50e-9 };
+  for (const ties of ['multipliers', 'grouped']) assert.throws(() => compileSlice(def, { ties }), /face a\|b: a Donnan face between two strictly neutral sides linking Na\+, Cl- needs its ties shared/);
+  assert.equal(compileSlice(def).spec.faces[0].structure, 'donnan');
+  assert.throws(() => compileSlice({ ...def, interfaces: [{ reactions: [{ equation: 'Na+(left) = Na+(right)', k0: 1 }] }] }), /interfaces\[0\]\.reactions: a reaction across a Donnan face \(phi: 'neutral'\) is not built yet/);
+});

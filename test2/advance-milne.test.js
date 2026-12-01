@@ -179,3 +179,27 @@ test('the Brusselator\'s limit cycle under Milne\'s estimate: its phase within 1
   assert.ok(t !== null, 'a crossing within ±0.4 s');
   assert.ok(Math.abs(t - tc) <= 1e-4 * tc, `the crossing at ${t} s against ${tc} s: ${((t - tc) / tc).toExponential(2)} of t`);
 });
+
+// The Fe CV at rtol 1e-5 through its zero crossing (8.49 s). The charge check floored at the ledger's
+// Kirchhoff floor, every Gauss row's rounding (7e-15 mol/m² on its 176 Gauss and neutrality rows, against
+// residuals of 1.5e-16 and the terminal's own terms' 1e-23): at rtol 1e-5 that floor set every step, the
+// steps stopped shrinking with rtol, and the error stopped falling: 1.5–1.8e-6 A/m² at the crossing at rtol
+// 1e-3, 1e-4 and 1e-5 alike, 8.8× its scale at 1e-5, and the recorded sweep refused after three reruns at
+// 4.4× (2.0/milne-cv5). A window, so it runs in a test's time: the default run's state at 8.4 s, its
+// carried error dropped (the window's own stepping is judged), to 8.5 s at rtol 1e-5, against fixed-step
+// BDF2 from the same state at h = 4e-4 and 2e-4 s, Richardson (the whole sweep's order ratios 4.00 from
+// 4e-4 to 1e-4, so its residual ~1e-9 A/m² against a scale of 2e-7).
+test('the Fe³⁺/Fe²⁺ CV at rtol 1e-5 through its zero crossing: within its promise in its first run, against fixed-step BDF2', () => {
+  const nu = 0.1, rtol = 1e-5, m = compile(cvCell()), sw = sweep(nu), start = ran(solve(m, null, { V: { left: sw.from } }), 'the start');
+  const s0 = { ...ran(advance(m, start.state, sw.drive, { t1: 8.4, breakpoints: sw.breakpoints }), 'to 8.4 s').state };
+  delete s0.carried;
+  const at = [8.47, 8.49, 8.5], k = 1;
+  const window = (o) => ran(advance(m, s0, sw.drive, { t1: 8.5, breakpoints: sw.breakpoints, record: { at }, ...o }), JSON.stringify(o));
+  const w = window({ rtol }), [c, f] = [4e-4, 2e-4].map((step) => window({ step }).trace.terminals.left.current[k]);
+  const truth = f + (f - c) / 3, T = w.trace.terminals.left, error = T.current[k] - truth;
+  const scale = rtol * Math.abs(truth) + 1e-10 + T.currentResolution[k];
+  assert.ok(Math.abs(truth + 0.0205) < 2e-4, `the crossing's current ${truth} A/m²`);
+  assert.equal(w.diagnostics.rerun, undefined, `no rerun: ${JSON.stringify(w.diagnostics.rerun?.first?.currentPromise)}`);
+  assert.ok(Math.abs(error) <= 3 * scale, `at the zero crossing: ${(Math.abs(error) / scale).toFixed(2)}× its scale, ${T.current[k]} against ${truth}`);
+  assert.ok(Math.abs(T.currentError[k] / error - 1) < 0.25, `currentError ${T.currentError[k]} against the true error ${error}`);
+});

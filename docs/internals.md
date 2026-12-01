@@ -206,8 +206,8 @@ different axon, silently (the HH axon's Hopf is 9.9% high at a resolution of 44,
 Bulk reactions take 1.x's recombination laws on `'e- + h+ = 0'`, per material: `srh: { tauN, tauP,
 n1 }` and `auger: { Cn, Cp }` (constitutive.js's `srh` and `auger`, inputs ζ_n, ζ_p and the
 affinity), and mass action of any stoichiometry among the species, radiative recombination among
-them. SRH's n₁ defaults to n_i from the material's own μ° and cRef (ideal statistics' n_i), and
-p₁ = n_i²/n₁. Under a statistics model each law's prefactor reads concentrations: its
+them. SRH's n₁ defaults to n_i from each node's μ° and cRef (ideal statistics' n_i; a graded
+region's, features.js srhLevels), and p₁ = n_i²/n₁ there. Under a statistics model each law's prefactor reads concentrations: its
 participants' inputs are the model's ζ at the node, read as ln(c/c_ref) = ζ − ex
 (statistics.js `inConcentrations`, the excess from the model in the log domain), while the
 affinity stays −Σν·η; SRH then scales each emission term by its carrier's γ = e^{−ex} (constitutive.js
@@ -423,7 +423,10 @@ closed form stated beside its device (test2/port-rest-fixtures.js), and to 1.26 
   window's nodes together: a large G, or a held level, shorts the window, and `solution().ports[k]`
   reports it, `shunt` = (Σ|I_g| − |Σ I_g|)/2, what passes node to node through the outside phase.
 - **A bath** gives each linked species' level outside from its composition, μ° + RT·ln(c/c_ref)
-  (ideal statistics; its region ungraded for it), against the port's V as the outside's φ.
+  (ideal statistics; its region ungraded for it), against the outside's φ: the port's V with no
+  `reference` or `'phi'`; with a charged species of the bath or a kit electrode `{ ion, offset }` the
+  port's V is that electrode's reading in the bath, less the bath's `offset` (D6; the public
+  definition requires the reference).
 - **Gates** are states of each node's block, each a fraction relaxed by a modulating channel in the
   membrane's voltage there, V_m = φ_g − (V − zeroCharge), and a gated conductance link is its law
   times Π x^p (constitutive.js gated). An axon is then a strictly neutral axoplasm with its membrane
@@ -598,7 +601,11 @@ Queisser's) appears only if you add radiative recombination yourself. What
 it makes (`makes`, 'e- + h+' by default) balances its charge. probe.js `ledger(model, state)` is the
 second law's book at a steady state: since each solved balance row's rates sum to 0 there, Σ s·r·A
 over the species channels is Σ R_h·η_h over the held boxes, so what the light brings in at the
-levels of what it makes equals the dissipation plus what leaves each terminal, to rounding. That
+levels of what it makes equals the dissipation plus what leaves each terminal, to rounding. A
+reaction's fixed participants (a solid, the solvent, a gas at a set pressure, at its μ) put a
+constant in its affinity, −Σν·μ/RT, that no level of the device carries, so the book counts its
+r·a·RT as input too, `fixed: …` by the reaction's participants and path: what that reservoir brings
+in (test2/fixed-participants.test.js: a sink into a solid, H₂ evolution into a gas, iron driven). That
 book is an identity at a steady state (the balance rows sum to zero), so its content is each
 channel's r·A ≥ 0; and "what the light brings in" is the generation times the quasi-Fermi
 splitting, not the photons' free energy: thermalisation is outside it.
@@ -912,7 +919,11 @@ happens. Each shift-invert solve is refined componentwise to 1e-11; one that sta
 once more against a per-row floor at its solution's scale, rtol·(|J| + |s|·|M|)·|x|∞ (a local law's
 row its own coefficients), since a row whose exact solution is 0 (a contact box's neutrality beside a
 blocked immobile species) can't pass on the dust elimination leaves in it: the cable fixture on 21
-nodes returned no modes at all for it (test2/cable.test.js). `window.leadingCovered` requires the prefixes to span the real interval from DC
+nodes returned no modes at all for it (test2/cable.test.js). Inverse iteration's solves, which verify
+each candidate, take the same fallback (the left solve by columns): without it the 4 cm cable on 51
+nodes dropped its slowest mode, −7.0265e-6 s⁻¹ located to 1e-19, on A⁻'s rows, and refused its list as
+an unsplit cluster, and the thyristor at a held current with a = 0.9999999 lost its leading mode on a
+solve that ended at backward 1.03e-11 against 1e-11. `window.leadingCovered` requires the prefixes to span the real interval from DC
 through the returned rates with no detected gap. A bounded search can still miss modes,
 even inside the disks. For a DC-only search across separated rate scales, omit `shifts`
 to recover the default multiscale search.
@@ -1072,9 +1083,16 @@ past what an electrode's reaction can be supplied with, its reactant under 1% of
 reaction's node while the terminal's $`|dV/dt|`$ grows (`advance.runaway`: the species, the limiting
 current where steady's ramp stalls, V's rate; the run-away is the model's transient and is returned), a call
 that ends at a steady state stability() finds unstable after steps long against an oscillation it
-followed (`advance.unstable-rest`: the mode's growth rate and period, the step that damped it), a branch event
+followed (`advance.unstable-rest`: the mode's growth rate and period, the step that damped it), a call
+`budgetMs` stopped short of its end (`advance.budget`: the time reached, and where it is, a promise over
+3× there that a frame can't rerun; `branch.budget`: the V reached, and how to continue), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
-impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`). Never a refusal.
+impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`). And the definition's
+own, on every result (compile finds them: the model's `warnings`): a profile table covering under half
+its region (`definition.profile`), and a material whose μ° are for another temperature than the
+device's (`mu0T`) where something reads them, a reaction whose net μ° in it isn't zero or a face passing a
+species into another material whose μ° for it differ (`definition.mu0T`: `material`, `mu0T`, `T`, `reads`,
+the paths; definition.js mu0Warnings, 1.x's warning). Never a refusal.
 
 `solution()` reads, beside φ and μ̄: c, V = μ̄/(zF) and Vstd = μ°/(zF) + φ per species and node (c
 its store's amount over its volume, under any statistics model; NaN where absent, V and Vstd for a
@@ -1159,9 +1177,17 @@ state's, they were its contact boxes' supplies, 0.394 A/m² for a regridded diod
 advance-promise review's F6). The status is `'carried'`, which impedance, stability and branch
 refuse: solve from it first.
 
-A state of any other device is refused by every verb and by `solution()`, naming carry; a model's
-key counts a function by its source (two extensions with one law name and parameters but other code
-were one key). test2/carry.test.js holds regrid then solve against cold on five devices (open,
+A state of any other device is refused by every verb and by `solution()`, naming carry. A model's
+key hashes the definition and the compiled records (compile.js): a function by its source (two
+extensions with one law name and parameters but other code were one key), but a law that states its
+`version`, as every library law does, by its name and version, so a library edit that moves no number
+keeps every saved state its model's (by source, the speed build's edit of the diffuse layer's charge
+law changed every such key). A law's values are what its version answers for:
+test2/law-versions.test.js evaluates each library law the devices there reach, value and slopes at
+eight probe levels to 10 digits, against test2/fixtures/law-fingerprints.json, and fails where they
+moved and the version didn't (an srh rate × (1 + 1e-8) fails it); a wrapper (`concentrations-`,
+`gated-`, `sited-`) versions as `1.<its base's>`. What the probes don't reach (a branch past them,
+the two laws reached only through a wrapper or not at all, which it prints) rests on the version alone. test2/carry.test.js holds regrid then solve against cold on five devices (open,
 sealed at ε > 0, sealed and strictly neutral with a port, open with a port, HH gates), each edit
 kind's rule and refusal, the review's between-call paths and a chained session against cold; eleven
 targeted mutations of the carry each fail one of them (~/.cache/driftlet-claude/2.0/carry/mut).
@@ -1188,14 +1214,41 @@ there is the next call's). Options that collide are named apart: the call's accu
 (advance's `rtol`, `maxStep`, `method`, `step`), each verb's solver internals under `numerics`,
 checked against the verb's own option list (each src2 verb exports it).
 
+`budgetMs`, a call's wall-time budget (an animation frame's), reads the clock (`performance.now()`)
+only when finite: without one a call is as it was, fought to the end. advance checks it between steps,
+once one is accepted, so a chain of frames always moves; spent, the call returns `ok: true`,
+`done: false`, the state it reached and its trace to there, and the warning `advance.budget`, "budget
+spent, not refused", with the time reached. No rerun starts after a budget's stop (a rerun is the whole
+call again), so a frame's promise is judged at the state reached and, over 3×, said in that warning
+instead of rerun or refused; the call that reaches `to` is judged as ever. The stopped state carries
+the step its control proposed next and its call's step cap (`history.next`, `history.cap`: a
+waveform's span/32 is the first call's, where a frame's own span shrinks toward `to`), so a chain of
+one-step frames is the straight call's steps to rounding (test2/api-budget.test.js). solve's budget
+lets its first Newton round finish, then stops at any iteration with `ok: false`, `done: false`
+and no state: a ramp's or a homotopy's state is at another drive or of another device. A refinement of
+a converged state (`bounded()`) cut short keeps that state, unbounded and saying why. branch's
+budget stops between steps at a point a continuation can start from (its stability mark decided,
+certified at fixed drive): `ok: true`, `done: false`, its points so far, `branch.budget`. That point's
+state carries the trace's own (`state.branch`: its tangent, step, starting drive, scales and mark), so
+`branch({ from: br, terminal, to })` along the same terminal to the same `to` continues the trace (past
+a fold a fresh trace from the last point would set off toward `to`, back along its leg) and keeps the
+stopped state as it was; another `to` is a new trace. A chain of one-step calls retraces the straight
+trace's points and events: bit for bit through the Brusselator's Hopf point, to 2.5e-13 V beside the
+switch's folds, where a rounding of each call's afresh-built operator plans grows (test2/branch-budget.test.js).
+`record.probes` (src2/probes.js) reads a species' c, μ̄ or V, or φ, at a point (interpolated between
+its two nodes, in the region named or the one side where it is), or a face's flux or gate, at each time
+the record lands on, through `solution()` of that landing's state, so a probe at the end is the result's
+own readout; each probe is checked by name before a step.
+
 The translation: `T` required; `library` pieces merged by name; regions named (no `|` or `/`),
 `donors`/`acceptors` as fixed charge; faces keyed `'A|B'`; `capacitance: { C, zeroCharge }` as src2's
 capacitive φ law; `'uncharged'` as src2's `'neutral'`; ports and light keyed by name, a port's
 `window` in device x; a contact's `bath: { c, reference }` as src2's links, each species' offset from
 its level μ° + RT ln(c/c_ref) against the reference's (a species, a kit electrode `{ ion, offset }`
-such as AgAgCl's 1.13788 V, or `'phi'`, allowed only where every bath is read so in one ideal
-material), with 1.x's guards (neutral with the end's fixed charge to 1e-9, present, above 0, ideal,
-nothing beside it). Gates need `gating: { inside, voltage }`: an inside on the left flips each rate's
+such as AgAgCl's 1.13788 V, or `'phi'`, allowed only where every bath, the contacts' and the
+ports', is read so in one ideal material), with 1.x's guards (neutral with the end's fixed charge to 1e-9, present, above 0, ideal,
+nothing beside it). A port's `bath: { c, reference, offset? }` likewise needs its reference (D6),
+passed to src2's port bath, which reads the port's V as that electrode in the outside. Gates need `gating: { inside, voltage }`: an inside on the left flips each rate's
 midpoint and scale (src2's gates read φ_right − φ_left), and `voltage: 'bath-to-bath'` scales them by
 k = 1 − C·(λ_L/ε + λ_R/ε) and C by 1/k, λ from each side's bath or c0 in the face's ε, so Hodgkin and
 Huxley's numbers go in verbatim (`dev.gating` reads k). A function anywhere, 1.x's spellings (a
@@ -1205,7 +1258,7 @@ src2's own refusals pass through `respell`, which writes its paths (`ports[0]`, 
 and call hints (`solve(model, null)`, `carry(model, state)`) in the public spelling.
 
 What it can't do yet, each refused by name ("src2 can't yet"): light as a control of the call;
-`budgetMs`, `until`, `record: 'steps'` and `record.probes`; extensions (`compile(def, { extensions })`);
+`until` and `record: 'steps'`; extensions (`compile(def, { extensions })`);
 a bath of its own material or under a statistics model. test2/api-*.test.js hold it: the three worked
 examples through the facade alone (the diode against Shockley's short diode and ε/w, the Fe²⁺ CV
 against Randles–Ševčík and 1.x's template, 22.66 A/m², E½ + 28.76 mV, 58.0 mV, and the axon against

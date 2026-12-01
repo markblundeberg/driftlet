@@ -67,8 +67,14 @@ export { SliceError, CompileError };
 
 // (a function counts by its source: dropped, two extensions with one name and parameters but other
 // code, or two c0 functions, made one key, and a state of either was accepted by the other, the Stage
-// 3 review's finding 8. Two closures of one source over different values still share one: say so.)
-const plain = (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : typeof v === 'function' ? `function ${v.toString()}` : v);
+// 3 review's finding 8. Two closures of one source over different values still share one: say so.
+// A law that states its version, as every library law does, counts by its name and version instead:
+// by its source, an edit that changed no number (the speed build's to the diffuse layer's charge law)
+// made every state saved before it foreign. Its values are what the version answers for:
+// test2/law-versions.test.js fingerprints each library law on a fixed probe set and fails where they
+// moved and the version didn't. A law without one, a user's, counts by its source as before.)
+const lawTag = (v) => v !== null && typeof v === 'object' && typeof v.value === 'function' && typeof v.name === 'string' && v.version !== undefined ? `law ${v.name}@${v.version}` : null;
+const plain = (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : typeof v === 'function' ? `function ${v.toString()}` : (lawTag(v) ?? v));
 function hash(text) {
   let h = 0x811c9dc5;
   for (let k = 0; k < text.length; k++) h = Math.imul(h ^ text.charCodeAt(k), 0x01000193) >>> 0;
@@ -102,6 +108,18 @@ export function compile(def, { records: rewrite, checkGauge = true, ties = envTi
 }
 
 function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
+  // (with every tie a multiplier, a Donnan face between two strictly neutral sides that links two
+  // or more ions has two level ties fixing its one free jump once the amounts are kept, as a jump's
+  // projection keeps them: its step matrix is singular there. Shared ties, the default, sum the
+  // edges' rows and take it)
+  if (ties !== 'shared') {
+    spec.faces.forEach((fc, f) => {
+      if (fc.structure !== 'donnan') return;
+      const strict = [f, f + 1].every((r) => spec.materials[spec.regions[r].material].epsr === 0);
+      const ions = spec.species.filter((sp, i) => sp.z !== 0 && fc.links[i] === 'equilibrium');
+      if (strict && ions.length > 1) throw new CompileError(`face ${fc.name}: a Donnan face between two strictly neutral sides linking ${ions.map((sp) => sp.name).join(', ')} needs its ties shared (ties: '${ties}' makes each a multiplier, and with the amounts kept their ties fix its one free jump twice over: a singular step): compile it with ties: 'shared', the default`);
+    });
+  }
   let recs = featureRecords(spec);
   if (rewrite) recs = rewrite(recs, spec);
   const { grid } = spec;
@@ -141,6 +159,9 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
     // kind's variant compile from them, carry.js)
     definition: def, options: Object.freeze({ records: rewrite, checkGauge, ties }),
     native: !rewrite && checkGauge, ties, sharedTies: shared, keptTies: kept, spec, records: recs, layout: L, facts, terminals, x: grid.x, T: spec.T, RT: spec.RT, VT: spec.VT,
+    // (the definition's own warnings, a state's aside: definition.js mu0Warnings; the facade puts
+    // them on every result)
+    warnings: Object.freeze(spec.warnings ?? []),
     // (each diffuse layer's isotherm, its condition checked at every state: conditions.js)
     layers: recs.flatMap((rec) => rec.layers ?? []),
     // a message's internal keys in this definition's names (names.js; every verb's reason and

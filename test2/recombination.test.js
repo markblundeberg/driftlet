@@ -130,7 +130,7 @@ test('bulk reactions: kf, srh or auger, one of them; SRH and Auger on a negative
   refuses({ ...three, bulkReactions: [{ nu: { 'e-': -1, 'h+': -1 }, srh: { Si: { tauN: 1, tauP: 1 } } }, { nu: { 'e-': -1, 'X-': 1 }, srh: { Si: { tauN: 1, tauP: 1 } } }] },
     /bulkReactions\[1\]: SRH kinetics needs a reaction consuming one negative and one positive species and making none/);
   refuses(base({ equation: '2 e- + 2 h+ = 0', auger: { Si: { Cn: 1 } } }), /Auger kinetics needs a reaction consuming one negative and one positive species/);
-  refuses(base({ equation: 'e- + h+ = 0', fixed: { photon: 1 }, kf: { Si: 1 } }), /bulkReactions\[0\]\.fixed: not in the 2.0 slice/);
+  refuses(base({ equation: 'e- + h+ = 0', fixed: { photon: 1 }, kf: { Si: 1 } }), /bulkReactions\[0\]\.fixed\.photon: not a participant of the reaction/);
   refuses(base({ equation: '0 = e- + h+', kf: { Si: 1 } }), /nothing is consumed \(generation from a reservoir needs a fixed participant/);
   // mass action of any order now: two reactants, radiative recombination among them
   assert.ok(compile(base(rx.radiative())).layout.channels.some((c) => c.law?.name === 'massAction'));
@@ -212,6 +212,26 @@ test('a p slab decays at SRH\'s rate too: the fixture\'s equilibrium, stability\
     const [b200, b400] = [seen(200), seen(400)];
     near((4 * b400 - b200) / 3, rate, 2e-8, `${what}: BDF2, extrapolated`);
     near((b200 - rate) / (b400 - rate), 4, 0.02, `${what}: BDF2 converges as h²`);
+  }
+});
+
+// In a graded region the trap's default level is each node's n_i: a near-intrinsic n slab (3e9 cm⁻³)
+// whose region grades e⁻'s μ° up by 4RT (n_i² e⁻⁴ of the material's, uniform), its leading mode
+// against the closed form with the node's n_i (the material's read there was 65% off); and a given
+// n₁ keeps p₁ = n_i²/n₁ at the node
+test('in a graded region SRH\'s n₁ and p₁ are the node\'s: a graded slab decays at the closed form with the node\'s n_i', () => {
+  const RT = GAS_CONSTANT * 300, tauN = 1e-6, tauP = 2e-6, L = 1e-6, ND = fx.perCm3(3e9), s = 4;
+  const ni2n = ni2 * Math.exp(-s), nin = Math.sqrt(ni2n);
+  const n0 = ND / 2 + Math.sqrt((ND * ND) / 4 + ni2n), p0 = ni2n / n0;
+  for (const n1 of [undefined, 2 * nin]) {
+    const { def } = slab({ ND, reactions: [rx.srh({ tauN, tauP, ...(n1 && { n1 }) })] });
+    def.regions[0].c0 = { 'e-': n0, 'h+': p0 };
+    def.regions[0].grade = { 'e-': { mu0: { x: [0, L], values: [s * RT, s * RT] } } };
+    const m = compile(def), st0 = solve(m, null);
+    assert.ok(st0.ok, st0.reason);
+    const st = stability(m, st0.state, { modes: 2 }), N1 = n1 ?? nin, P1 = ni2n / N1;
+    assert.ok(st.ok, st.reason);
+    near(-st.modes[0].lambda.re, (n0 + p0) / (tauP * (n0 + N1) + tauN * (p0 + P1)), 1e-12, `n1 ${n1 ?? 'default'}: leading mode vs the closed form at the node's n_i`);
   }
 });
 
