@@ -16,7 +16,7 @@ import { storagePlan } from '../src2/storage.js';
 import { sample } from '../src2/step-newton.js';
 import { evaluate } from '../src2/assemble.js';
 import { compile, FARADAY as F, GAS_CONSTANT } from '../src2/index.js';
-import { hodgkinHuxley } from '../src2/kit.js';
+import { hodgkinHuxley, semiconductor, metal, ohmic } from '../src2/kit.js';
 import { pore } from './port-fixtures.js';
 
 const ran = (r, what) => { assert.ok(r.ok, `${what}: ${r.reason}`); return r; };
@@ -147,4 +147,38 @@ test('the myelinated axon: every port\'s Ramo weight found, its current never 0 
   assert.ok(!p.diagnostics.currentPromise.unestimated && p.diagnostics.currentReading === undefined, `${p.diagnostics.currentPromise.unestimated?.length} unestimated: ${p.diagnostics.currentReading}`);
   assert.ok(p.diagnostics.currentPromise.ratio <= 3, `${p.diagnostics.currentPromise.ratio}`);
   for (const [n, y] of Object.entries(p.state.terminals)) assert.ok(Number.isFinite(y.currentResolution) && Number.isFinite(y.currentError), `${n}: ${y.currentResolution}`);
+});
+
+// stress2's mos 0 (GaAs, p 3.9e16 cm⁻³, a 1 nm oxide under a Pt gate, SRH at 8 ns), its gate stepped
+// 0.15 V and read 3.3e-5 s on. The left contact's λ is ±1, but the factor's first answer for it was
+// 2^34 off on a depleted carrier's rows (holes at the inverted surface, electrons in the p bulk: a
+// column of K scaled by a density near 1e-30), and refinement, taking ten digits a step off the
+// correction, was called stalled on its forward estimate |d|/|x|, near 1 while the error exceeds the
+// iterate (operator.js). On 2b4128a this case stalled at every refresh and returned the ledger's
+// current, its estimate NaN, under advance.current-unestimated; on a657799 it was refused as lost.
+// The reference, two routes: promise: false at rtol 1e-7 and 1e-8, −5.570061557766609e-7 and
+// −5.57006155776686e-7 A/m² (and the promise at rtol 1e-6, −5.570061557767033e-7).
+test('a MOS whose minority carriers are depleted: the left contact\'s Ramo weight found, its current held to the promise against a reference', () => {
+  const dev = compile({
+    T: 300,
+    library: [semiconductor('GaAs'), metal('Pt'), { species: [], materials: { SiO2: { epsr: 3.9, species: {} } } }],
+    regions: [
+      { name: 'bulk', material: 'GaAs', length: 9.379453101309188e-7, acceptors: 0.03929377267293621 },
+      { name: 'oxide', material: 'SiO2', length: 1.0108841615788033e-9, grid: { hmin: 1.0108841615788033e-10, hmax: 2.527210403947008e-10 } },
+      { name: 'gate', material: 'Pt', length: 50e-9 },
+    ],
+    interfaces: { 'bulk|oxide': { dipole: 0 }, 'oxide|gate': { capacitance: { C: 100, zeroCharge: -0.5141153098084033 } } },
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ carriers: ['e-'], V: 0 }) },
+    bulkReactions: [{ equation: 'e- + h+ = 0', srh: { GaAs: { tauN: 7.969514327682294e-9, tauP: 7.969514327682294e-9 } } }],
+    grid: { hmin: 2.842926753795941e-10, hmax: 1.7185570741411824e-8, ratio: 1.1046176618733443 },
+  });
+  const rest = ran(dev.solve({ V: { right: 0 } }), 'at rest');
+  const a = ran(dev.advance({ from: rest, by: 3.31913024245634e-5, V: { right: 0.14962284149136396 } }), 'the step');
+  assert.equal(a.diagnostics.currentReading, undefined);
+  assert.ok(!a.warnings.some((w) => /^advance\.(current-unestimated|estimate-lost)$/.test(w.code)), JSON.stringify(a.warnings.map((w) => w.code)));
+  const { left, right } = a.terminals, ref = -5.57006155776686e-7;
+  assert.ok(Number.isFinite(left.currentError) && Number.isFinite(left.currentResolution), `${left.currentError}, ${left.currentResolution}`);
+  // (the promise: within 3·rtol of it, rtol 1e-3, its floors aside)
+  assert.ok(Math.abs(left.current - ref) <= 3e-3 * Math.abs(ref), `${left.current} against ${ref}`);
+  assert.ok(Math.abs(right.current + left.current) <= 1e-9 * Math.abs(ref), `Kirchhoff: ${right.current}, ${left.current}`);
 });

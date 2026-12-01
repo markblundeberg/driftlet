@@ -76,9 +76,10 @@
 //     answer passes as it stands), or a loose xtol, which catches a wrong level for one
 //     substitution. A stalled return, or one whose rows fail, has forward Infinity: a factor that
 //     stopped reducing the error estimates nothing.
-//   reason is 'converged' (ok), 'stalled' (rows passing, the forward estimate no longer halving;
-//   or rows failing, and neither the backward error falling nor the forward estimate halving) or
-//   'budget' (maxSteps corrections). A solve that stalls with its rows failing, on a factor with
+//   reason is 'converged' (ok), 'stalled' (neither the forward estimate nor the correction itself,
+//   max |d|, halving, and with rows failing nor the backward error falling: |d|/|x| stays near 1
+//   while an iterate's error exceeds its size, as a first answer far off falls) or 'budget'
+//   (maxSteps corrections). A solve that stalls with its rows failing, on a factor with
 //   a border, refactors once with the slot W amplifies most in the border (within the factor's
 //   exchange budget: the split may grow for one forcing and not another) and refines again.
 //   Set allowRefactor: false to keep a warm split fixed during repeated solves. refine: false returns
@@ -663,7 +664,8 @@ function makeCore(P) {
     return beta;
   }
 
-  // max |d| / max |x|, refusing a non-finite correction
+  // max |d| / max |x|, refusing a non-finite correction (max |d| itself left in correctionSize)
+  let correctionSize = NaN;
   function ratio(d, x, imaginary) {
     let dm = 0, xm = 0;
     for (let k = 0; k < size; k++) {
@@ -673,6 +675,7 @@ function makeCore(P) {
       if (dv > dm) dm = dv;
       if (xv > xm) xm = xv;
     }
+    correctionSize = dm;
     return xm > 0 ? dm / xm : dm > 0 ? Infinity : 0;
   }
 
@@ -762,14 +765,15 @@ function makeCore(P) {
     if (imaginary) xl.im.fill(0);
     pin(x, xl, mode, src, imaginary);
     // best: 0 none yet, 1 the current iterate, 2 the copy in bx
-    let steps = 0, previousBeta = Infinity, previousPhi = Infinity;
+    let steps = 0, previousBeta = Infinity, previousPhi = Infinity, previousDelta = Infinity;
     let best = 0, bestPass = false, bestBeta = Infinity, bestPhi = Infinity, bestSteps = 0;
     for (;;) {
       const beta = measure(x, xl, mode, src, imaginary, atol, floor), pass = beta <= rtol;
-      let phi = NaN;
+      let phi = NaN, delta = NaN;
       if (!pass || xtol < Infinity) {
         substitute(r, d, mode, imaginary);
         phi = ratio(d, x, imaginary);
+        delta = correctionSize;
       }
       if (best === 0 || (pass && !bestPass) || (pass === bestPass && (pass ? phi < bestPhi : beta < bestBeta))) {
         best = 1;
@@ -780,7 +784,12 @@ function makeCore(P) {
       }
       let reason = null;
       if (pass && !(phi > xtol)) reason = 'converged';
-      else if (steps > 0 && !(pass ? phi <= 0.5 * previousPhi : beta < previousBeta || phi <= 0.5 * previousPhi)) reason = 'stalled';
+      // (progress: the forward estimate halving, or the correction itself, max |d|: |d|/|x| is near 1
+      // while the iterate's error exceeds its size, and stays there as the two fall together. A
+      // depleted carrier's rows, a column of K scaled by its density, gave the transposed solve a first
+      // answer 2^34 off a λ of 1; the corrections went 1.7e10, 31, 2.4e-4, 0, the estimate 1, 0.97:
+      // "stalled" at the step that took ten digits off. MOS transients of stress2, 2.0/ramo-mos.)
+      else if (steps > 0 && !(phi <= 0.5 * previousPhi || delta <= 0.5 * previousDelta || (!pass && beta < previousBeta))) reason = 'stalled';
       else if (steps >= maxSteps) reason = 'budget';
       if (reason !== null) {
         if (best === 1) publish(x, xl, dst, dstLo, imaginary);
@@ -820,6 +829,7 @@ function makeCore(P) {
       operatorWork.refinementSteps++;
       previousBeta = beta;
       previousPhi = phi;
+      previousDelta = delta;
     }
   }
 
