@@ -96,7 +96,7 @@ import { atCall } from './carry.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
 import { compileOperator } from './operator.js';
 import { evaluate, workspace, EVALUATED, affine } from './assemble.js';
-import { butlerVolmerDrawn, drawReport } from './draw.js';
+import { isDrawn, drawReport } from './draw.js';
 import { addToState } from './kernels/state.js';
 import { addTerm } from './kernels/sum.js';
 import { lawRows, stateFacts, weightOf } from './facts.js';
@@ -1183,11 +1183,11 @@ export function exhaustedReactant(model, state) {
   // (each drawn participant's largest θ over its face's reactions, by face and species)
   const theta = new Map(), acc = new Float64Array(2);
   for (const ch of L.channels) {
-    if (ch.law !== butlerVolmerDrawn) continue;
+    if (!isDrawn(ch.law)) continue;
     const f = +ch.id.slice(ch.id.indexOf('@') + 1), rx = faces[f]?.reactions?.[+ch.id.slice(2, ch.id.indexOf('@'))];
     if (!rx) continue;
     const free = rx.nu.filter((t) => t.plane === 'edge'), x = ch.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc));
-    for (const e of drawReport(ch.params, x, ws.rate[ch.index])) {
+    for (const e of drawReport(ch.params, x, ws.rate[ch.index], ch.law)) {
       if (!e.drawn) continue;
       const key = `${f}:${free[e.k].i}`;
       theta.set(key, Math.max(theta.get(key) ?? -Infinity, e.theta));
