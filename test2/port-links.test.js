@@ -42,7 +42,7 @@ test('a well held through a window: the salt\'s line into it and its current aga
   // and the readout: per node of the held window, what it supplies (all at its first node)
   const p = solution(...(() => { const r = solved(well()); return [r.m, r.s.state]; })()).ports[0];
   assert.ok(Math.abs(p.x[0] - 6e-5) < 1e-15, `${p.x[0]}`);
-  assert.ok(Math.abs(p.current[0] / wellClosed().I - 1) < 2e-4 && p.current.slice(1).every((v) => Math.abs(v) < 1e-9 * Math.abs(p.current[0])), JSON.stringify(p.current.slice(0, 3)));
+  assert.ok(Math.abs(p.nodeCurrent[0] / wellClosed().I - 1) < 2e-4 && p.nodeCurrent.slice(1).every((v) => Math.abs(v) < 1e-9 * Math.abs(p.nodeCurrent[0])), JSON.stringify(p.nodeCurrent.slice(0, 3)));
 });
 
 test('a held window\'s edge between nodes: the held species\' link runs to the edge, its level there, so the current is second order wherever the edge falls; ideal, under a model, graded, with a flow', () => {

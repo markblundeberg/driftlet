@@ -339,9 +339,10 @@
 
 /**
  * A port's readouts, by its name (its V, current and stored charge are r.terminals[name]): its
- * window's nodes x (m), the current into the device at each (A/m²), shunt, and with a capacitance
- * beta; with gates, Vm and each gate's fraction per node; with a surface, theta and bare per node.
- * @typedef {{ name: string, x: number[], current: number[], shunt: number, beta?: number, Vm?: number[],
+ * window's nodes x (m), nodeCurrent, the current into the device at each (A/m²), shunt, and with a
+ * capacitance beta; with gates, Vm and each gate's fraction per node; with a surface, theta and bare
+ * per node.
+ * @typedef {{ name: string, x: number[], nodeCurrent: number[], shunt: number, beta?: number, Vm?: number[],
  *   gates?: Record<string, number[]>, theta?: Record<string, number[]>, bare?: number[] }} PortReadout
  */
 
