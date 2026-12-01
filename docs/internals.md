@@ -50,7 +50,8 @@ The package entry points still load `src/`.
   keeping the roundings of the form, of that product and of the scatter. Its adjoint reverses the
   maps and conjugates the weights. `solve` refines a (hi, lo) iterate against that action. It
   stops on a forward estimate as well as on the rows, and returns its best iterate with the numbers
-  it measured and a reason; each row may have its own `atol`, in that row's units. A law takes
+  it measured and a reason; each row may have its own `atol`, in that row's units. Asked
+  (`refine: false`), it returns the factor's answer from one substitution, nothing measured. A law takes
   its row through a border scalar `y`, or, if it is node-local (`local: true`), is written into the
   row itself. `plan.storage()` applies the storage part alone.
 - `border.js` lays out one exchange (interior, border, promoted slots) and holds its factor
@@ -758,7 +759,14 @@ face tie's flux or displacement
 with the step's own storage change (`state.ties`), which is what the multiplier would have held.
 
 The step's Newton (`step-newton.js`) measures each trial once: an accepted trial hands its point its
-evaluation and measured rows (evaluate is a pure function of the sample). Asked for (`chordFinish:
+evaluation and measured rows (evaluate is a pure function of the sample). It refines only the
+correction it would stop on: each correction is the factor's answer, unmeasured, and where the rows
+pass and that answer is within `stepTol`, the correction is solved again refined, as every one was
+before, and the refined one decides and polishes the point; a line search that finds no step along
+the factor's answer searches again along the refined correction before Newton says it stalled. A
+refined solve whose rows pass at its first measure returns the factor's answer itself, so where no
+correction needed refinement (every case of the speed builds' suite, both demo targets) the results
+are the same to the bit; elsewhere Newton's path moves within its own tolerance. Asked for (`chordFinish:
 true`, off by default), a point that passes its rows after a full step is confirmed by the chord
 correction, the last factor's, where that is below 1e-3 of `stepTol` and a quarter of the step before
 it, instead of a new factorization: a third of advance's factorizations, states within ~1e-9 RT of

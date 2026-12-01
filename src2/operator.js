@@ -81,7 +81,12 @@
 //   'budget' (maxSteps corrections). A solve that stalls with its rows failing, on a factor with
 //   a border, refactors once with the slot W amplifies most in the border (within the factor's
 //   exchange budget: the split may grow for one forcing and not another) and refines again.
-//   Set allowRefactor: false to keep a warm split fixed during repeated solves.
+//   Set allowRefactor: false to keep a warm split fixed during repeated solves. refine: false returns
+//   the factor's answer from one substitution, nothing measured (ok, reason 'unrefined', backward and
+//   forward NaN), for a caller that refines what it decides on (Newton's last correction); that
+//   caller then passes answered: true with out still holding the unrefined answer to the same rhs on
+//   the same factor, and the refined solve starts from it (the iterate it would have formed: no second
+//   substitution, and one solve counted for the two calls).
 //   Whatever the reason, out gets the best iterate (rows passing first, then the smaller
 //   forward, else the smaller backward), and lo, if given, its low word: x is out + lo. steps
 //   counts the corrections that iterate took. correction, if given (a vector like out), gets the
@@ -738,15 +743,21 @@ function makeCore(P) {
 
   // Refine from x = F⁻¹ src; publish the best iterate to dst (and dstLo, and its correction to
   // dstD); return its numbers.
-  function refine(src, dst, dstLo, mode, rtol, atol, xtol, maxSteps, floor, dstD = null) {
+  function refine(src, dst, dstLo, mode, rtol, atol, xtol, maxSteps, floor, dstD = null, answered = false) {
     const imaginary = ws.complex || !!src.im;
     const { r, x, xl, d, bx, bxl, bd } = buffers(imaginary);
-    r.re.set(src.re);
-    if (imaginary) {
-      if (src.im) r.im.set(src.im);
-      else r.im.fill(0);
+    if (answered) {
+      // (dst holds this factor's unrefined answer to src: the substitution below, already made)
+      x.re.set(dst.re);
+      if (imaginary) x.im.set(dst.im);
+    } else {
+      r.re.set(src.re);
+      if (imaginary) {
+        if (src.im) r.im.set(src.im);
+        else r.im.fill(0);
+      }
+      substitute(r, x, mode, imaginary);
     }
-    substitute(r, x, mode, imaginary);
     xl.re.fill(0);
     if (imaginary) xl.im.fill(0);
     pin(x, xl, mode, src, imaginary);
@@ -813,8 +824,9 @@ function makeCore(P) {
   }
 
   function solve(rhs, out, mode, options = {}) {
-    operatorWork.solves++;
-    const { rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo, correction, report = {}, allowRefactor = true } = options;
+    const { rtol = 1e-13, atol = 0, xtol = 1e-12, maxSteps = 8, lo, correction, report = {}, allowRefactor = true, refine: refining = true, answered = false } = options;
+    // (refining an answer in hand continues the solve that gave it: one solve)
+    if (!answered) operatorWork.solves++;
     const rowAtol = atol instanceof Float64Array;
     if (rowAtol ? atol.length !== size || atol.some(a => !(a >= 0 && a < Infinity)) : !(Number.isFinite(atol) && atol >= 0)) {
       throw new RangeError('operator: invalid refinement options');
@@ -837,8 +849,9 @@ function makeCore(P) {
       }
     }
     if (!ws.split) factor();
+    if (refining === false) return unrefined(src, dst, dstLo, dstD, mode, report, out);
     const floor = dstLo ? FLOOR_PAIR : FLOOR_DOUBLE;
-    let { reason, steps, backward, forward } = refine(src, dst, dstLo, mode, rtol, atol, xtol, maxSteps, floor, dstD);
+    let { reason, steps, backward, forward } = refine(src, dst, dstLo, mode, rtol, atol, xtol, maxSteps, floor, dstD, answered);
     // Stalled with its rows failing, on a factor that passed its probe: the split may grow for
     // this forcing alone (the fold beside a pivot of 1e-300 refines one rhs and not another).
     // Once, move the slot W amplifies most into the border, refactor and refine again.
@@ -858,6 +871,49 @@ function makeCore(P) {
     report.steps = steps;
     report.backward = backward;
     report.forward = forward;
+    report.digitsLost = ws.digitsLost;
+    report.x = out;
+    return report;
+  }
+
+  // refine: false: the factor's answer as it stands, one substitution, no residual or backward error
+  // measured (Newton's interior corrections: Newton corrects its own linear error, and refines the
+  // correction it would stop on). Its numbers say nothing was measured: backward and forward NaN.
+  function unrefined(src, dst, dstLo, dstD, mode, report, out) {
+    const imaginary = ws.complex || !!src.im;
+    if (imaginary && !src.im) {
+      const r = buffers(true).r;
+      r.re.set(src.re);
+      r.im.fill(0);
+      src = r;
+    }
+    substitute(src, dst, mode, imaginary);
+    for (let i = 0; i < P.pinRows.length; i++) {
+      const y = P.pinY[i], row = P.pinRows[i];
+      if (mode === 0) {
+        dst.re[y] = dst.re[row];
+        if (imaginary) dst.im[y] = dst.im[row];
+      } else {
+        dst.re[row] = -src.re[y];
+        if (imaginary) dst.im[row] = src.im ? -src.im[y] : 0;
+      }
+    }
+    const MAX = Number.MAX_VALUE;
+    for (let k = 0; k < size; k++) {
+      if (!(Math.abs(dst.re[k]) <= MAX) || (imaginary && !(Math.abs(dst.im[k]) <= MAX))) {
+        throw new Error('operator: the solution overflows (singular to working precision, or a forcing beyond range)');
+      }
+    }
+    if (dst.im && !imaginary) dst.im.fill(0);
+    if (dstLo) { dstLo.re.fill(0); if (dstLo.im) dstLo.im.fill(0); }
+    if (dstD) { dstD.re.fill(NaN); if (dstD.im) dstD.im.fill(NaN); }
+    ws.backward = NaN;
+    ws.forward = NaN;
+    report.ok = true;
+    report.reason = 'unrefined';
+    report.steps = 0;
+    report.backward = NaN;
+    report.forward = NaN;
     report.digitsLost = ws.digitsLost;
     report.x = out;
     return report;

@@ -3,7 +3,10 @@
 //   - a real store's row equilibration: each row times the power of two nearest its largest entry;
 //   - the block LU's C′ = W⁻¹C, its columns taken together: luSolve's bits column by column, and a
 //     column of zeros left as it was (its zeros keep their signs);
-//   - driveDerivative from its kept lists: the walk over every stencil it replaced, to the bit.
+//   - driveDerivative from its kept lists: the walk over every stencil it replaced, to the bit;
+//   - an unrefined solve (refine: false) is the factor's answer, which a refined solve returns as it
+//     stands wherever its rows pass at its first measure: so Newton, refining only the correction it
+//     stops on, gives the bits it gave wherever no correction needed refinement.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Layout, Border, inversePower } from '../src2/border.js';
@@ -11,6 +14,9 @@ import { BlockTridiagonal } from '../src2/kernels/blockTridiagonal.js';
 import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { evaluate, workspace, driveDerivative } from '../src2/assemble.js';
+import { compileOperator, operatorWork, resetOperatorWork } from '../src2/operator.js';
+import { form } from '../src2/forms.js';
+import { advance } from '../src2/advance.js';
 import * as fx from './slice-fixtures.js';
 import { feSpec } from './electrode-fixtures.js';
 import { axon } from './hh-fixtures.js';
@@ -125,5 +131,61 @@ test('driveDerivative from its kept lists: every family and terminal, the walk\'
       }
     }
     assert.ok(moved > 0, `${name}: no drive derivative read anything`);
+  }
+});
+
+test('an unrefined solve is the factor\'s answer: a refined solve\'s bits where its rows pass at once, nothing measured; refined from it, a fresh refined solve\'s', () => {
+  const rnd = lcg(5), unit = (k) => form([k], [1]);
+  // a bordered block-tridiagonal operator (blocks of 3, two border slots), entries over a few orders
+  const sizes = [3, 3, 3, 3], n = 12, size = n + 2, J = [], slopes = [];
+  for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+    const near = r >= n || c >= n || Math.abs(Math.floor(r / 3) - Math.floor(c / 3)) <= 1;
+    if (!near || (r !== c && rnd() < 0.3)) continue;
+    J.push({ scatter: unit(r), form: unit(c) });
+    slopes.push(r === c ? 4 + rnd() : (rnd() - 0.5) * Math.exp(4 * (rnd() - 0.5)));
+  }
+  const op = compileOperator({ sizes, border: 2, J }).bind({ J: slopes }).factor();
+  const rhs = Float64Array.from({ length: size }, () => rnd() - 0.5);
+  let compared = 0;
+  for (const verb of ['solve', 'solveT']) {
+    const a = new Float64Array(size), b = new Float64Array(size);
+    const refined = op[verb](rhs, a, { rtol: 1e-13, atol: 1e-14, xtol: Infinity });
+    const before = op.diagnostics.applies;
+    const quick = op[verb](rhs, b, { refine: false });
+    assert.equal(op.diagnostics.applies, before, `${verb}: an unrefined solve applies nothing`);
+    assert.ok(quick.ok && quick.reason === 'unrefined' && Number.isNaN(quick.backward), `${verb}: ${quick.reason}`);
+    if (refined.ok && refined.steps === 0) { assert.ok(same(a, b), `${verb}: the factor's answer`); compared++; }
+    // refined from the answer in hand (answered): the fresh refined solve's bits and numbers
+    const solves = operatorWork.solves;
+    const cont = op[verb](rhs, b, { rtol: 1e-13, atol: 1e-14, xtol: Infinity, answered: true });
+    assert.equal(operatorWork.solves, solves, `${verb}: one solve counted for the two calls`);
+    assert.ok(same(a, b) && cont.ok === refined.ok && cont.steps === refined.steps && Object.is(cont.backward, refined.backward), `${verb}: refined from the answer in hand`);
+    // (and with refinement steps: a low word asked for, which one substitution doesn't give)
+    const c = new Float64Array(size), d = new Float64Array(size), cLo = new Float64Array(size), dLo = new Float64Array(size);
+    const tight = op[verb](rhs, c, { rtol: 1e-17, atol: 0, xtol: Infinity, maxSteps: 3, lo: cLo });
+    op[verb](rhs, d, { refine: false });
+    const tight2 = op[verb](rhs, d, { rtol: 1e-17, atol: 0, xtol: Infinity, maxSteps: 3, lo: dLo, answered: true });
+    assert.ok(tight.steps > 0, `${verb}: no refinement step taken`);
+    assert.ok(same(c, d) && same(cLo, dLo) && tight.steps === tight2.steps && tight.reason === tight2.reason, `${verb}: refined from the answer in hand, ${tight.steps} steps`);
+  }
+  assert.ok(compared > 0, 'no refined solve passed at its first measure');
+  // an answer beyond range is refused, as the refined solve's measure refuses it
+  const tiny = compileOperator({ sizes: [1], J: [{ scatter: unit(0), form: unit(0) }] }).bind({ J: [1e-300] }).factor({ probe: false });
+  assert.throws(() => tiny.solve(Float64Array.of(1e300), new Float64Array(1), { refine: false }), /overflows/);
+});
+
+test('Newton measures only the corrections it stops on: fewer measured solves than iterations', () => {
+  for (const [name, def, c, step, span] of [['diode', fx.diode({ Va: 0.3 }), { V: { left: 0.3 } }, { V: { left: 0.32 } }, 1e-7],
+    ['salt cell', fx.salt({ V: 0.1 }), { V: { right: 0.1 } }, { V: { right: 0.11 } }, 1e-6]]) {
+    const m = compile(def), s = solve(m, null, c);
+    assert.ok(s.ok, `${name}: ${s.reason}`);
+    resetOperatorWork();
+    const r = advance(m, { ...s.state, time: 0 }, step, { t1: span });
+    assert.ok(r.ok, `${name}: ${r.reason}`);
+    // (every measure is an apply: a refined solve's first and each refinement step's, and the carried
+    // error's back-substitution, one a step; before, every correction was measured, applies ≥ iterations)
+    const measured = operatorWork.applies - operatorWork.refinementSteps;
+    assert.ok(measured < r.diagnostics.iterations, `${name}: ${measured} measured solves for ${r.diagnostics.iterations} iterations`);
+    assert.ok(measured >= r.diagnostics.accepted, `${name}: ${measured} measured solves for ${r.diagnostics.accepted} steps (each step's Newton refines its last)`);
   }
 });
