@@ -564,7 +564,11 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
 
   // --- the chemical gauge, statically: each input's reference weights in the span of the reactions
   {
-    const nSpecies = Math.max(0, ...[...unknowns.values()].map((u) => (u.chem ?? -1) + 1), ...compiledInputs.flatMap(({ chemWeight }) => [...chemWeight.keys()].map((i) => i + 1)));
+    // (by a loop: spread into Math.max, every unknown an argument, a 9-ion junction's 2000 cells
+    // overflowed the stack and compile threw a RangeError; C1's ported junction test)
+    let nSpecies = 0;
+    for (const u of unknowns.values()) nSpecies = Math.max(nSpecies, (u.chem ?? -1) + 1);
+    for (const { chemWeight } of compiledInputs) for (const i of chemWeight.keys()) nSpecies = Math.max(nSpecies, i + 1);
     const S = Array.from({ length: nSpecies }, (_, i) => stoichiometry.map((net) => net.get(i) ?? 0));
     const integer = S.every((row) => row.every(Number.isInteger));
     if (checkGauge && integer && nSpecies > 0) {
