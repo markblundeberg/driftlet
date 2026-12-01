@@ -63,8 +63,8 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
 
   let worstRow = 0;
   const rowName = eqn => eqn.rowName?.(worstRow) ?? L.keys[worstRow];
-  function measure(eqn, x, out, floors, evaluated = false) {
-    if (!evaluated) evaluate(model, x.u, x.uLo, x.V, x.ws);
+  function measure(eqn, x, out, floors) {
+    evaluate(model, x.u, x.uLo, x.V, x.ws);
     if (!finite(x.ws.amount) || !finite(x.ws.rate)) return Infinity;
     eqn.residual(x);
     let worst = 0;
@@ -118,11 +118,10 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
     return eqn.check(x, delta);
   }
 
-  // (evaluated: x.ws already holds x's evaluation, as advance's predictor start hands it over)
-  const run = function run(eqn, x, evaluated = false) {
+  const run = function run(eqn, x) {
     run.op = null;
     trial.V.set(x.V);
-    let previous = measure(eqn, x, rhs, atol, evaluated);
+    let previous = measure(eqn, x, rhs, atol);
     if (previous === Infinity) return overflowReason(model, x.u, x.uLo, x.V, 'the starting assembly overflows');
     // (the last iteration's factor, still live (nothing has bound the plan since), and its correction's size)
     let chord = null, chordFrom = Infinity;

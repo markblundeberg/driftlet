@@ -62,6 +62,19 @@ test('a drive-kind switch keeps the carried error: carried V → I → V, or R n
   }
 });
 
+// A call's end met by a sliver: its currentResolution, which the promise counts in its scale, is its last
+// step's equation's, and a sliver's is far coarser. The diode held at 0.3 V, steps at maxStep 1e-9 s, to a
+// hair past ten of them: the last step was 1e-14 s and the resolution 1.3e-6 A/m², 900× the 1.4e-9 at
+// t1 = 1e-8 (and the reverse diode behind R, a coarse call's error carried in, passed 7% off as 1.26×,
+// F1 above). Now the end is reached by two even steps, as a record's landing is.
+test('a call\'s end is reached by two even steps, not a step and a sliver: its resolution a step\'s', () => {
+  const m = compile(diode()), s0 = { ...ran(solve(m, null, { V: { left: 0.3 } }), 'steady').state, time: 0 };
+  const at = (t1) => ran(advance(m, s0, { V: { left: 0.3 } }, { t1, maxStep: 1e-9, initialStep: 1e-9 }), `to ${t1}`).state;
+  const even = at(1e-8), hair = at(1e-8 * (1 + 1e-6));
+  assert.ok(hair.lastStep > 0.25e-9, `the last step ${hair.lastStep} s`);
+  assert.ok(hair.terminals.left.currentResolution < 2 * even.terminals.left.currentResolution, `the resolution ${hair.terminals.left.currentResolution} against ${even.terminals.left.currentResolution} A/m² at t1 = 1e-8`);
+});
+
 // F2. A trace's landed currents weren't held to the promise: the reverse diode's step recorded at
 // 9.8e-11 s (17 e-folds down its decay) in a call to 1e-9 s landed 6.4% off at rtol 1e-3, 69× its scale,
 // ok, the end judged alone. Each landing is now judged as the end is, and reruns the call. The truth: the

@@ -38,7 +38,8 @@
 // current 0 by charge conservation, its V a gauge), which holds V = 0. Warnings carry a code to filter on: 'grid.debye' (a layer the grid
 // doesn't resolve past its kind's measured 1% error), 'cold.sealed', 'statistics.debye-huckel',
 // 'statistics.degenerate', 'solve.unbounded', 'advance.change-floor', 'advance.runaway' (a held current
-// past an electrode's limiting current: its exhausted species, the limit, V's rate), 'branch.unlocated',
+// past an electrode's limiting current: its exhausted species, the limit, V's rate), 'advance.unstable-rest'
+// (a call ending at a steady state a growing mode leaves, stepped over: its growth rate and period), 'branch.unlocated',
 // 'branch.mismatch', 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
 // covering under half its region, on every result of the device: a profile is in device x), 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,

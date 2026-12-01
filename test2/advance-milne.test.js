@@ -13,6 +13,7 @@ import { solution } from '../src2/readout.js';
 import { diode, isomers } from './slice-fixtures.js';
 import { mos, openBase } from './stability-fixtures.js';
 import { cvCell, sweep } from './cv-fixtures.js';
+import { brusselator } from './instability-fixtures.js';
 
 const ran = (r, what) => { assert.ok(r.ok, `${what}: ${r.reason}`); return r; };
 const near = (a, b, tolerance, name) => assert.ok(Math.abs(a - b) <= tolerance, `${name}: ${a} vs ${b}, tolerance ${tolerance}`);
@@ -111,14 +112,22 @@ test('the Fe³⁺/Fe²⁺ CV recorded every millivolt under Milne\'s estimate: e
   const d = cv.diagnostics, I = cv.trace.terminals.left.current, peak = Math.max(...ref.I.map(Math.abs));
   assert.equal(I.length, ref.I.length);
   assert.ok(d.milne > 0.9 * d.accepted && d.rejected < 0.02 * d.accepted, `Milne's on ${d.milne} of ${d.accepted} steps, ${d.rejected} rejected`);
-  let far = { ratio: 0 }, zero = { size: Infinity };
+  assert.equal(d.restCheck, undefined, 'a sweep never rests: no stability() check (advance.unstable-rest\'s)');
+  let far = { ratio: 0 };
+  const ratioAt = (k) => Math.abs(I[k] - ref.I[k]) / (rtol * Math.abs(ref.I[k]) + 1e-10);
   I.forEach((x, k) => {
-    const r = ref.I[k], ratio = Math.abs(x - r) / (rtol * Math.abs(r) + 1e-10);
+    const r = ref.I[k], ratio = ratioAt(k);
     if (Math.abs(r) > 0.01 * peak && ratio > far.ratio) far = { ratio, t: ref.t[k], x, r };
-    if (Math.abs(r) < zero.size) zero = { size: Math.abs(r), ratio, t: ref.t[k], x, r };
   });
   assert.ok(far.ratio <= 1, `${far.ratio.toFixed(2)}× rtol·|I| at t=${far.t}: ${far.x} against ${far.r}`);
-  assert.ok(zero.ratio <= 3, `at the zero crossing, t=${zero.t}: ${zero.ratio.toFixed(2)}× rtol·|I|, ${zero.x} against ${zero.r}`);
+  // (the zero crossing: the landing of the two either side of the reference's one sign change with the
+  // smaller |I|, t = 8.49 s, I = −0.0205 A/m². Taken as the smallest |I| anywhere, it was the sweep's first
+  // landing, t = 0.01 s, 0.0184 A/m², 0.0056× its scale where the crossing was 1.63×: the Milne review)
+  const flips = ref.I.flatMap((r, k) => (k > 0 && Math.sign(r) !== Math.sign(ref.I[k - 1]) ? [k] : []));
+  assert.equal(flips.length, 1, `the reference's current changes sign once: at ${flips.map((k) => ref.t[k])}`);
+  const z = Math.abs(ref.I[flips[0]]) < Math.abs(ref.I[flips[0] - 1]) ? flips[0] : flips[0] - 1;
+  assert.ok(ref.t[z] > 8 && ref.t[z] < 9, `the crossing at t=${ref.t[z]}`);
+  assert.ok(ratioAt(z) <= 3, `at the zero crossing, t=${ref.t[z]}: ${ratioAt(z).toFixed(2)}× rtol·|I|, ${I[z]} against ${ref.I[z]}`);
 });
 
 // Step doubling's own current check (errorEstimate 'halves', now the option; also every call's first
@@ -141,4 +150,32 @@ test('step doubling\'s current check on the Fe³⁺/Fe²⁺ CV recorded every mi
     if (Math.abs(r) > 0.01 * peak && ratio > far.ratio) far = { ratio, t: ref.t[k], x, r };
   });
   assert.ok(far.ratio <= 1, `${far.ratio.toFixed(2)}× rtol·|I| at t=${far.t}: ${far.x} against ${far.r}`);
+});
+
+// The Milne review's M3, and M2 its consequence: in a run Milne's estimate read 2/3 of what a step
+// commits at equal steps (0.39 after a halving), and through the unknowns' third derivative (a level's,
+// its ln-amount's) rather than the stored amounts', where BDF2's error is. On the Brusselator's limit
+// cycle (instability-fixtures brusselator(3), started 30% off its focus) the phase ran fast by 2.29e-4
+// of t at rtol 1e-3, 3.2× step doubling's 7.1e-5, X 32× rtol off by 100 s, ok. The upward crossing of
+// x* nearest 100 s: 100.49404 s (fixed-step BDF2 at h = 0.004 and 0.002 s, Richardson; review-milne
+// a4-phase). Now the gap in the amounts, 1.5× the local error: 8.1e-5 of t, 6.6e-3 s there.
+test('the Brusselator\'s limit cycle under Milne\'s estimate: its phase within 1e-4 of t at 100 s at rtol 1e-3, as step doubling\'s', () => {
+  const { m, s } = brusselator(3);
+  const L = m.layout, names = m.spec.species.map((q) => q.name);
+  const X = [...L.kind.keys()].filter((r) => L.kind[r] === 'level' && names[L.species[r]] === 'X'), mx = X[X.length >> 1];
+  const u = Float64Array.from(s.state.u);
+  for (const r of X) u[r] += Math.log1p(0.3);
+  const s0 = { ...s.state, u, time: 0, status: 'start' };
+  delete s0.terminals; delete s0.carried; delete s0.history;
+  const x0 = s.state.u[mx] + s.state.uLo[mx], xOf = (st) => Math.exp(st.u[mx] + st.uLo[mx] - x0) - 1;
+  const tc = 100.49404;
+  let r = ran(advance(m, s0, {}, { t1: tc - 0.4 }), 'to the window'), st = r.state, prev = xOf(st), t = null;
+  for (let k = 1; k <= 80 && t === null; k++) {
+    r = ran(advance(m, st, {}, { t1: tc - 0.4 + 0.01 * k }), 'in the window');
+    const v = xOf(r.state);
+    if (prev < 0 && v >= 0) t = st.time + (0.01 * -prev) / (v - prev);
+    st = r.state; prev = v;
+  }
+  assert.ok(t !== null, 'a crossing within ±0.4 s');
+  assert.ok(Math.abs(t - tc) <= 1e-4 * tc, `the crossing at ${t} s against ${tc} s: ${((t - tc) / tc).toExponential(2)} of t`);
 });

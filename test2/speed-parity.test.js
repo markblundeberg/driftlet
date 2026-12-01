@@ -182,10 +182,13 @@ test('Newton measures only the corrections it stops on: fewer measured solves th
     resetOperatorWork();
     const r = advance(m, { ...s.state, time: 0 }, step, { t1: span });
     assert.ok(r.ok, `${name}: ${r.reason}`);
-    // (every measure is an apply: a refined solve's first and each refinement step's, and the carried
-    // error's back-substitution, one a step; before, every correction was measured, applies ≥ iterations)
-    const measured = operatorWork.applies - operatorWork.refinementSteps;
-    assert.ok(measured < r.diagnostics.iterations, `${name}: ${measured} measured solves for ${r.diagnostics.iterations} iterations`);
+    // (every measure is an apply: a refined solve's first and each refinement step's, the carried
+    // error's back-substitution, one an accepted step, and Milne's gap through the step's factor, one
+    // a step tried. Before, every correction was measured: Newton's own measures were ≥ its iterations;
+    // now they are its finishing ones, under half: diode 1,526 for 4,536, salt cell 107 for 284)
+    const measured = operatorWork.applies - operatorWork.refinementSteps, d = r.diagnostics;
+    const newton = measured - d.accepted - (d.accepted + d.rejected);
+    assert.ok(newton < d.iterations / 2, `${name}: ${newton} of Newton's measured solves for ${d.iterations} iterations`);
     assert.ok(measured >= r.diagnostics.accepted, `${name}: ${measured} measured solves for ${r.diagnostics.accepted} steps (each step's Newton refines its last)`);
   }
 });
@@ -214,11 +217,11 @@ test('a landing reads its resolution from the step\'s own last factor: two facto
   assert.equal(d.landingReadings, 20);
   assert.ok(factorizations - d.iterations <= 2 * d.landingReadings + 4, `${factorizations - d.iterations} factorizations beyond ${d.iterations} iterations, ${d.landingReadings} landings`);
 });
-test('Newton starts from Milne\'s predictor, its evaluation shared with the estimate: fewer iterations and evaluations a step', () => {
-  // (from the linear extrapolation, with the predictor evaluated again for the estimate: 3.01 iterations
-  // and 7.0 evaluations a step on this run; from the predictor 2.28 and 4.3)
+test('Newton starts from Milne\'s predictor where it came closer than the linear start: fewer iterations and evaluations a step', () => {
+  // (from the linear extrapolation: 3.01 iterations and 7.01 evaluations a step on this run, under the
+  // estimate as merged from cb4ff98; from the predictor where it came closer the step before, 2.19 and 5.22)
   const { d, evaluations } = counted({});
   assert.ok(d.milne > 0.9 * d.accepted, `${d.milne} of ${d.accepted} steps judged by Milne`);
   assert.ok(d.iterations < 2.6 * d.accepted, `${d.iterations} iterations for ${d.accepted} steps`);
-  assert.ok(evaluations < 5 * d.accepted, `${evaluations} evaluations for ${d.accepted} steps`);
+  assert.ok(evaluations < 6 * d.accepted, `${evaluations} evaluations for ${d.accepted} steps`);
 });
