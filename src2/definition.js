@@ -18,14 +18,17 @@
 // ε > 0, or with a diffuse layer ({ diffuse: { epsr } }) on each strictly neutral side (a membrane:
 // { phi: { type: 'capacitive', C } }, its links 'equilibrium', 'blocked',
 // conductances { G } or GHK permeabilities { P }, each optionally gated by the face's gates,
-// 1.x's NeuroML rates reading the gap's drop); contacts, each species 'equilibrium'
+// 1.x's NeuroML rates reading the gap's drop); a pinned or capacitive face's reactions (ion
+// transfer, a pump, exciton splitting: Butler–Volmer, or interface SRH at a pinned face), each
+// participant on its side, labelled 'Li+(left)' where it's on both (nonConductorReactions);
+// contacts, each species 'equilibrium'
 // or 'blocked', φ 'bulk', 'neutral', 'pinned' or capacitive (with zeroCharge), each driven at a
 // constant voltage V, by a constant current I (A/m², into the device) or by a source V behind a
 // series resistance R (Ω·m²), at most one by a current; bulk reactions among the species:
 // reversible mass action of any stoichiometry (kf per material; radiative recombination is
 // 'e- + h+ = 0' so), or on 'e- + h+ = 0' SRH (srh: { tauN, tauP, n1 }, n1 by default the node's n_i) or
 // Auger (auger: { Cn, Cp }) per material, each 1.x's (under a statistics model, the prefactor in
-// concentrations, features.js kinetics); in mass action and at a conductor's face or a port, 1.x's
+// concentrations, features.js kinetics); in mass action, at a face or at a port, 1.x's
 // fixed participants (a solid, the solvent, a gas at a set pressure: fixed: { name: μ }, fixedOf); a cross-section
 // (geometry: 1.x's spelling, spherical or cylindrical shells about r0, or { area: { x, values } }; A = 0
 // only at an end, where a contact connects nothing), a region's flow (velocity, m/s toward +x, planar
@@ -538,9 +541,10 @@ const isLabelled = (name, speciesIndex) => speciesIndex.has(name) || (LABEL.test
 // each c on its own side (features.js reads it at the side's plane); or interface SRH, srh: { vn, vp,
 // n1 } (m/s, m/s, mol/m³) on a reaction consuming one negative and one positive species and making
 // none, r = n·p·(1 − e^{−a})/((n + n₁)/v_p + (p + p₁)/v_n), each at its side's edge, n₁ by default the
-// face's midgap √(n·p·e^{−a}) and p₁ = n·p·e^{−a}/n₁: that product is fixed by the two sides' μ°, c_ref
-// and the face's dipole at a pinned face (features.js faceSrh), so equilibrium is exact across a band
-// offset or a φ step; at a capacitive face it would follow the drop, and is planned. A species of a
+// face's midgap √(n·p·e^{−a}) and p₁ = n·p·e^{−a}/n₁, 1.x's (from the state): that product is fixed by
+// the two sides' μ°, c_ref and the face's dipole at a pinned face (features.js faceReactions), a band
+// offset or a φ step moving the trap's p₁ as the state's. (The rate vanishes at a = 0 whatever p₁: p₁
+// shapes it off equilibrium.) At a capacitive face it would follow the drop: planned (2.x). A species of a
 // reaction that's on both sides, and would cross freely by default (it moves on a side), needs its
 // link given ('blocked' where it crosses only by the reaction): free crossing alongside would
 // short-circuit the kinetics (1.x's rule). Saturating kinetics (vmax, K) is dropped in 2.0
@@ -576,7 +580,7 @@ function nonConductorReactions(idef, path, f, matL, matR, regions, species, spec
     const laws = ['k0', 'srh'].filter((key) => rdef[key] !== undefined);
     need(laws.length === 1, `${rp}: give k0 (Butler–Volmer) or srh (SRH), one of them`);
     if (laws[0] === 'srh') {
-      need(structure === 'pinned', `${rp}.srh: srh at a capacitive face is planned (its p₁ = n·p·e^{−a}/n₁ would follow the face's drop); at a pinned face it is built`);
+      need(structure === 'pinned', `${rp}.srh: srh at a capacitive face is planned, 2.x (its p₁ = n·p·e^{−a}/n₁ would follow the face's drop); at a pinned face it is built`);
       need(rdef.alpha === undefined, `${rp}.alpha: SRH takes no alpha`);
       need(nu.length === 2 && nu.every((t) => t.nu === -1) && species[nu[0].i].z * species[nu[1].i].z < 0 && fixed.length === 0,
         `${rp}: SRH kinetics needs a reaction consuming one negative and one positive species and making none, such as 'e-(left) + h+(right) = 0' (no fixed participants either)`);
