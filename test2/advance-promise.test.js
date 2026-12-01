@@ -79,9 +79,9 @@ test('a trace\'s landing inside a decay is held to the promise: the call reruns 
 // so an oscillation piled them up; and a rerun's cap stayed on for every later call of a chain. A
 // reverse diode under a 10 mV, 1 GHz sine (9873 A/m²) read at its zero crossing was refused, "step size
 // underflows", as was a sine started from a chain that had once rerun; each is ok from a fresh state.
-// Now the cap counts the net e-folds of the scale, |I| + currentAtol/rtol; the scale takes rtol of the
-// current's change over the last step where that is larger (a timing promise at a zero); and a call that
-// ends back under its scale hands on no cap.
+// Now the cap counts a current's e-folds only where it moves as an exponential mode (its curvature
+// index I·Ï/İ² over 0.5), so a zero crossing costs no capped steps, and the promise's scale takes rtol of
+// the current's change over the last step where that is larger (a timing promise at a zero).
 test('a sine read at its zero crossing, and a sine after a chain that once reran: neither refused, each within its promise', () => {
   const m = compile(diode({ Va: -1 })), s = ran(solve(m, null, { V: { left: -1 } }), 'steady'), s0 = { ...s.state, time: 0 }, f = 1e9;
   const sine = (V0, t0 = 0) => (t) => ({ V: { left: V0 + 0.01 * Math.sin(2 * Math.PI * f * (t - t0)) } });
@@ -91,8 +91,9 @@ test('a sine read at its zero crossing, and a sine after a chain that once reran
   const c = { V: { left: -1.1 } }, a = ran(advance(m, s0, c, { t1: 1e-7 / 1024 }), 'call 1, mid-decay');
   assert.ok(a.diagnostics.rerun && a.state.carried.capped, 'call 1 reran and hands on its cap');
   const b = ran(advance(m, a.state, c, { t1: 1e-7 }), 'call 2, a hold');
-  assert.ok(!b.state.carried.capped, 'call 2 ended back under its scale: no cap handed on');
-  ran(advance(m, b.state, sine(-1.1, 1e-7), { t1: 1e-7 + 1.3 / f }), 'call 3, a sine');
+  // (still capped, as a chain through a decay must be: the cap lets a crossing pass)
+  const s3 = ran(advance(m, b.state, sine(-1.1, 1e-7), { t1: 1e-7 + 1.3 / f }), 'call 3, a sine');
+  assert.ok(b.state.carried.capped && s3.diagnostics.accepted < 2000, `call 3 in ${s3.diagnostics.accepted} steps`);
 });
 
 // F3. Under a moving drive each record landing re-read the current without the drive's rate, so the

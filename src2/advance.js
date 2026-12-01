@@ -95,21 +95,19 @@
 //   (4.6%), the MOS's at 7.8e-9 s, 1.2e-6, to 8.4e-10; readings of runs whose steps differ scatter
 //   within it (measured sd 0.5–1.0 of its root-sum-square, every range 2.5–5× inside it).
 // - the rerun: above twice the scale (a margin for the estimate's own error), the call again from its
-//   start with the cap z ≤ f·√(72·rtol)/(E + 8), z = h over the e-fold time of the current's scale,
-//   |I| + σ with σ = currentAtol/rtol, and E the e-folds that scale has travelled since the last jump,
-//   summed, up or down (the sum of z²/(3·rtol) of the scale over them stays under 3·f²; the scale's
-//   own e-folds are the current's while |I| ≫ σ, none below its floor, and a sign change passes
-//   through |I| + σ > 0, adding ~2·ln(|I|/σ), where the current's own are infinite on the way to a
-//   zero), f² = (3 − the estimate
-//   carried in, in the scale's units)·(E₀ + 8)/24 at most 1; each reading it counts from has the
-//   drive's rate in it, a landing's and a jump's re-read too. An estimate carried in over 3× refuses
-//   at once: no rerun of this call removes it.
+//   start with the cap z ≤ f·√(72·ρ)/(E + 8), E the e-folds the current has changed by since the last
+//   jump, ρ = rtol + currentAtol/|I| its scale relative to itself (the sum of z²/3 over them stays
+//   under 3·ρ·f²), counted only where the current moves as an exponential mode (I·Ï/İ² over 0.5: on
+//   its way to a zero, or through one, its e-folds are infinite and the cap stalled at the clock's
+//   resolution), f² = (3 − the estimate carried in, in the scale's units)·(E₀ + 8)/24 at most 1; each
+//   reading it counts from has the drive's rate in it, a landing's and a jump's re-read too. An
+//   estimate carried in over 3× refuses at once: no rerun of this call removes it.
 //   Where that leaves it over 3×, a second rerun caps every step too, at 0.9·√(1/ratio) of the capped
-//   run's largest (the end error going as h²): an error the norm can't see that isn't one decaying
-//   mode's (the resolved axon's 1 µV clamp step ran 35 steps at every rtol from 1e-3 to 1e-6, 1.6%
-//   off each time; 19.7×, capped 4.8×, then 2.1×). Then the refusal: diagnostics.rerun says what
-//   each run cost. A state from a rerun carries the cap into the next call (state.carried.capped),
-//   until a call ends back under its scale. An underflow under the cap says so, and what loosens it.
+//   run's largest (the end error going as h²; once more if that still misses, sized from it): an
+//   error the norm can't see that isn't one decaying mode's (the resolved axon's 1 µV clamp step ran
+//   35 steps at every rtol from 1e-3 to 1e-6, 1.6% off each time; 19.7×, capped 4.8×, then 2.1×). Then the refusal: diagnostics.rerun says what
+//   each run cost. A state from a rerun carries the cap into the next call (state.carried.capped).
+//   An underflow under the cap says so, and what loosens it.
 //   The cap rests on one decaying mode's law; the estimate, not the cap, is what the promise rests on.
 // It covers the time stepping since the start state (a solve's, or a cold start's), not the grid, a
 // start's own error, or Newton's floor in earlier steps. The rerun is adaptive steps under 'global'
@@ -541,7 +539,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const sc = stateCurrent(model, eqn), nT = nextV.length;
   const E = new Float64Array(L.n), Eprevious = new Float64Array(L.n), Enext = new Float64Array(L.n);
   const probeA = sample(model), probeB = sample(model);
-  const readNow = new Float64Array(nT), readFine = new Float64Array(nT), readLast = new Float64Array(nT), zetaOf = new Float64Array(nT);
+  const readNow = new Float64Array(nT), readFine = new Float64Array(nT), readLast = new Float64Array(nT), zetaOf = new Float64Array(nT), rhoOf = new Float64Array(nT);
   let carryBound = 0, cappedLast = false, lastEq = null, lastRun = null, carryLost = null, readable = false, efolds = 0, zeta = 0, capFactor = 1, coarseCut = false, lastInfo = null;
   if (state?.carried) {
     const c = state.carried;
@@ -965,8 +963,9 @@ function attemptRun(model, state, drive, options, control, leases) {
   // current that swings out and back (a c0 profile's cell from rest at a held I = 0, ε 78) be capped as
   // if it had barely moved, and its rerun came back 738× its scale. The floor σ bounds what a zero
   // crossing adds, ~2·ln(|I|/σ).)
-  const sigmaOf = (t) => currentAtol[t] / opts.rtol;
-  const rebase = () => { deltaValid = false; };
+  const readOlder = new Float64Array(nT);
+  let olderValid = false, hOlder = 0;
+  const rebase = () => { deltaValid = false; olderValid = false; };
   // (the drive's rate just after a time, by a forward difference over 1e-6 of the span, for the reading
   // the first step's e-folds are counted from: F3, as at a landing)
   const rateAfter = (t) => {
@@ -1077,14 +1076,27 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (the current with the drive's rate, for its change over the step, ΔI)
       sc.read(candidate, readFull, rate);
       for (let t = 0; t < nT; t++) {
-        const sigma = sigmaOf(t), size = Math.abs(readNow[t]) + sigma, z = Math.abs(Math.log(size / (Math.abs(readLast[t]) + sigma)));
         deltaI[t] = deltaValid ? Math.abs(readFull[t] - fullLast[t]) : 0;
-        if (!Number.isFinite(z)) continue;
-        if (fixed || Math.abs(readNow[t] - readFine[t]) < 0.1 * z * size) { zetaOf[t] = z; zeta = Math.max(zeta, z); }
+        const r = readNow[t] / readLast[t], size = Math.abs(readNow[t]);
+        if (!(r > 0) || !Number.isFinite(r) || !(size > currentAtol[t])) continue;
+        const z = Math.abs(Math.log(r));
+        // (counted only where the current moves as an exponential mode, its curvature index
+        // κ = I·Ï/İ² from the last three readings over 0.5 (1 for a decay or a growth; ~0 where it heads
+        // linearly for a zero or swings through one, ~−1 at a sine's turn): the cap's law, z²/3 per
+        // e-fold, is a decaying mode's, and a current's e-folds on its way to a zero are infinite. Capped
+        // there, each step a fixed fraction of what was left to the zero, a 10 mV sine after a capped
+        // chain needed steps of 1.7e-23 s at its first crossing near 1e-7 s, the clock's resolution:
+        // the review's F4.)
+        if (olderValid) {
+          const d1 = (readNow[t] - readLast[t]) / h, d0 = (readLast[t] - readOlder[t]) / hOlder, kappa = (readNow[t] * 2 * (d1 - d0)) / ((h + hOlder) * d1 * d1);
+          if (!(kappa > 0.5)) continue;
+        }
+        if (fixed || Math.abs(readNow[t] - readFine[t]) < 0.1 * z * size) { zetaOf[t] = z; rhoOf[t] = opts.rtol + currentAtol[t] / size; zeta = Math.max(zeta, z); }
       }
       deltaValid = true;
       fullLast.set(readFull);
       efolds += zeta;
+      readOlder.set(readLast); olderValid = deltaValid; hOlder = h;
       readLast.set(readNow);
     }
     if (floorLimited && !fixed) diagnostics.changeFloor = (diagnostics.changeFloor ?? 0) + 1;
@@ -1148,7 +1160,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // the jump under 3·f² of it
       if (control.cap && zeta > 0) {
         let cap = Infinity;
-        for (let t = 0; t < nT; t++) if (zetaOf[t] > 0) cap = Math.min(cap, (h * capFactor * Math.sqrt(72 * opts.rtol)) / (efolds + 8) / zetaOf[t]);
+        for (let t = 0; t < nT; t++) if (zetaOf[t] > 0) cap = Math.min(cap, (h * capFactor * Math.sqrt(72 * rhoOf[t])) / (efolds + 8) / zetaOf[t]);
         if (cap < step) { step = Math.max(opts.minStep, cap); diagnostics.capped = (diagnostics.capped ?? 0) + 1; cappedLast = true; } else cappedLast = false;
       } else cappedLast = false;
     }
@@ -1283,7 +1295,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       }),
       ...(coarseTies.length && (accepted ? { ties: Float64Array.from(coarseTies) } : state?.ties && { ties: Float64Array.from(state.ties) })),
       ...(impulses.length && { impulses }),
-      carried: carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, ...(control.cap && !(diagnostics.currentPromise?.ratio < 1) && { capped: true }) },
+      carried: carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, ...(control.cap && { capped: true }) },
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }) } }),
     },
   };
@@ -1325,11 +1337,13 @@ function advanceRun(model, state, drive = {}, options = {}) {
   // axon's 1 µV clamp step ran 35 steps at every rtol from 1e-3 to 1e-6, 1.6% off each time, the
   // step's norm blind to the mode its current follows; 19.7×, the capped rerun 4.8×, maxStep 1e-6
   // 4e-7 off)
-  const again = second.ok && second.diagnostics.currentPromise;
-  if (again && again.ratio > 3 && second.diagnostics.largestStep > 0) {
+  // (and again, at most twice, each sized from the run before: the h² law is rough where the error
+  // isn't one mode's, and a c0 profile's cell from rest stayed at 6.7× after one)
+  for (let k = 0; k < 2; k++) {
+    const again = second.ok && second.diagnostics.currentPromise;
+    if (!(again && again.ratio > 3 && second.diagnostics.largestStep > 0)) break;
     runs.push(second);
-    // (aimed at 1× its scale, not 2×: the h² law is rough there, and a c0 profile's cell from rest landed at
-    // 2.85× and 3.06× of a promised 3 aimed at 2)
+    // (aimed at 1× its scale, not 2×: a c0 cell landed at 2.85× and 3.06× of a promised 3 aimed at 2)
     const maxStep = Math.min(options.maxStep ?? Infinity, 0.9 * Math.sqrt(1 / again.ratio) * second.diagnostics.largestStep);
     second = attempt(model, state, drive, { ...options, maxStep, minStep: Math.min(options.minStep ?? 0, maxStep) }, { cap: true, tighten });
   }
@@ -1346,7 +1360,7 @@ function advanceRun(model, state, drive = {}, options = {}) {
   const carried = p.carriedIn > 0.3 ? `; ${p.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes: run from the jump in one call, or the earlier calls with a maxStep that resolves the decay` : '';
   return {
     ok: false, diagnostics: d,
-    reason: `${p.terminal}'s current: its estimated error ${p.error.toPrecision(3)} A/m² at t=${p.time} is ${p.ratio.toPrecision(3)}× its scale (rtol·|I| + currentAtol + its resolution, ${p.scale.toPrecision(3)} A/m²), over the promised 3×, after ${runs.length > 1 ? 'two reruns, its steps capped to its e-fold time and then every step to √(1/ratio) of the largest' : 'a rerun with steps capped to its e-fold time'} (${promise.ratio.toPrecision(3)}× before${runs.length > 1 ? `, ${runs[1].diagnostics.currentPromise.ratio.toPrecision(3)}× capped` : ''})${carried}`,
+    reason: `${p.terminal}'s current: its estimated error ${p.error.toPrecision(3)} A/m² at t=${p.time} is ${p.ratio.toPrecision(3)}× its scale (rtol·|I| + currentAtol + its resolution, ${p.scale.toPrecision(3)} A/m²), over the promised 3×, after ${runs.length > 1 ? `${runs.length} reruns, its steps capped to its e-fold time and then every step to √(1/ratio) of the largest` : 'a rerun with steps capped to its e-fold time'} (${promise.ratio.toPrecision(3)}× before${runs.length > 1 ? `, ${runs[1].diagnostics.currentPromise.ratio.toPrecision(3)}× capped` : ''})${carried}`,
   };
 }
 
