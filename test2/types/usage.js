@@ -294,7 +294,7 @@ export function usage({ driftlet, kit, plot }) {
   keys(run.trace, { t: 1, terminals: 1, total: 1, impulses: 1, probes: 0 }, 'advance.trace');
   arr(run.trace.t, 'advance.trace.t');
   for (const [name, t] of Object.entries(run.trace.terminals)) {
-    keys(t, { V: 1, current: 1, passed: 1, currentError: 0, currentResolution: 0 }, `advance.trace.terminals.${name}`);
+    keys(t, { V: 1, current: 1, passed: 1, currentError: 0, currentResolution: 0, currentScale: 0 }, `advance.trace.terminals.${name}`);
     arr(t.current, `advance.trace.terminals.${name}.current`);
     arr(t.passed, `advance.trace.terminals.${name}.passed`);
   }
