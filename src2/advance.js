@@ -758,7 +758,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // no history and starts from x, and so does a fixed step: one far longer than a fast transient
   // already over would carry the transient's slope past it (the diode's 20 fixed steps after its
   // voltage step took 59 iterations from the line, 54 from x). Adaptive steps follow the dynamics.
-  const lean = new Float64Array(L.n);
+  const lean = new Float64Array(L.n), potentialSlot = Uint8Array.from(L.kind, (k) => Number(k === 'phi' || k === 'level'));
   function solveStep(out, start, previous, h, last) {
     out.u.set(start.u);
     out.uLo.set(start.uLo);
@@ -791,7 +791,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     return islandRun(island, out) ? why : null;
   }
 
-  let currentLimited = false, floorLimited = false, coarseFactor = null, predictFor = null;
+  let currentLimited = false, floorLimited = false, coarseFactor = null, predictFor = null, predictorCloser = false;
   const byChange = opts.errorScale === 'change';
   // each step's local tolerance, κ·rtol: κ = √rtol makes the error at the end proportional to rtol (the head).
   // (A rerun for a floating V, advanceRun, steps as at rtol·control.tolerance, its promise still rtol's.)
@@ -914,10 +914,12 @@ function attemptRun(model, state, drive, options, control, leases) {
   function predictor(h, h1, h2) {
     const H = h + h1, HH = H + h2;
     const l2 = (H * HH) / (h1 * (h1 + h2)), l1 = -(h * HH) / (h1 * h2), l0 = (h * H) / ((h1 + h2) * h2);
-    for (let k = 0; k < L.n; k++) {
-      pred.u[k] = l0 * (oldest.u[k] + oldest.uLo[k]) + l1 * (older.u[k] + older.uLo[k]) + l2 * (old.u[k] + old.uLo[k]);
-      pred.uLo[k] = 0;
-    }
+    // (as a pair: old + l₁·(older − old) + l₀·(oldest − old), the weights summing to one, each difference
+    // taken as the linear start takes its lean, so the state's low word stays: a floating level held by
+    // leaks lives there)
+    pred.u.set(old.u); pred.uLo.set(old.uLo);
+    for (let k = 0; k < L.n; k++) lean[k] = l1 * ((older.u[k] - old.u[k]) + (older.uLo[k] - old.uLo[k])) + l0 * ((oldest.u[k] - old.u[k]) + (oldest.uLo[k] - old.uLo[k]));
+    addToState(pred.u, pred.uLo, lean, 1);
     pred.V.set(candidate.V);
     evaluate(model, pred.u, pred.uLo, pred.V, pred.ws);
     predReady = true;
@@ -1234,7 +1236,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       sampleDrive(candidate.V, end, hitEdge ? 'left' : 'right');
       // (Milne's estimate will judge this step: its predictor is Newton's start, solveStep)
       predReady = false;
-      predictFor = milne && useOlder && depth >= 3 && hOldest > 0 ? candidate : null;
+      predictFor = milne && useOlder && depth >= 3 && hOldest > 0 && predictorCloser ? candidate : null;
       why = solveStep(candidate, old, useOlder, h, dtLast);
       predictFor = null;
       // (the factor of the solve whose state the step keeps, and its equation: a landing's resolution
@@ -1337,6 +1339,21 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     diagnostics.lastTime = end;
     diagnostics.largestStep = Math.max(diagnostics.largestStep ?? 0, h);
+    // (which start the next step's Newton takes: Milne's predictor where it came closer to this step's
+    // solution than the linear extrapolation did, in the potentials (Newton's norm). On a steady hold
+    // the linear start stays put while the quadratic's weights, Σ|l| ≈ 7 at equal steps and 29 at
+    // doubling ones, amplify a floating level's rounding: the open base's 1e9 s hold.)
+    if (milned && useOlder) {
+      let dp = 0, dl = 0;
+      const w = h / dtLast;
+      for (let k = 0; k < L.n; k++) {
+        if (!potentialSlot[k]) continue;
+        const x = candidate.u[k] + candidate.uLo[k];
+        dp = Math.max(dp, Math.abs(x - (pred.u[k] + pred.uLo[k])));
+        dl = Math.max(dl, Math.abs(x - ((old.u[k] + old.uLo[k]) + w * ((old.u[k] - older.u[k]) + (old.uLo[k] - older.uLo[k])))));
+      }
+      predictorCloser = dp < dl;
+    } else predictorCloser = false;
     if (milne) {
       oldest.u.set(older.u); oldest.uLo.set(older.uLo); tOldest = older.time; hOldest = dtLast;
       // (this step's ΔP, by its own formula: BDF2's, or BE's h·I)
