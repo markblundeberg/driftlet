@@ -37,7 +37,7 @@ import { tieReader } from './ties.js';
 import { terminalCuts, chooseCuts, cutTransform, cutPins } from './terminal-cuts.js';
 import { closedClusters } from './clusters.js';
 
-const EPS = Number.EPSILON;
+const EPS = Number.EPSILON, SPLIT = 134217729; // (Dekker's split, kernels/sum.js)
 const rateAt = (x, c) => c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot] + x.uLo[c.slot];
 
 // Gauss rows' contributors (each charge channel's end and each store booked there, with its weight
@@ -62,9 +62,10 @@ function gaussIncrements(L, clusterRows) {
   return [...out.values()];
 }
 
-export function stepEquation(model, drive, changes, opts, diagnostics) {
-  const L = model.layout, D = model.facts;
-  const { n, nRows, stencils: S } = L;
+// The step equation's symbolic part, a function of the model alone: row kinds, the terminals' rows,
+// the closed clusters, and each form of the step's J with its compiled operator plan.
+function symbolicPart(model) {
+  const L = model.layout, { n, stencils: S } = L;
   // (a terminal's row, where its voltage is an unknown, is a rate row with storage, as a balance; so
   // is a state's, a gate's)
   const balance = Uint8Array.from(L.rowKind, (kind) => Number(kind === 'balance' || kind === 'terminal' || kind === 'state'));
@@ -130,6 +131,40 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     });
     continuityForm = stencilForm(list, source, copy);
   }
+  // each channel's motion terms (motion(), below), indexed by channel index
+  const terms = [];
+  const start = new Int32Array(L.channels.length + 1);
+  const byIndex = [...L.channels].sort((x, y) => x.index - y.index);
+  if (!byIndex.every((c, k) => c.index === k)) throw new RangeError('advance: channel indices are not 0 … n−1');
+  byIndex.forEach((c, k) => {
+    if (c.slot < 0) c.inputs.forEach((x, i) => x.form.slots.forEach((q, j) => terms.push([c.offset + i, q, x.form.weights[j]])));
+    start[k + 1] = terms.length;
+  });
+  const motionTerms = { start, slope: Int32Array.from(terms, (t) => t[0]), slot: Int32Array.from(terms, (t) => t[1]), weight: Float64Array.from(terms, (t) => t[2]) };
+  // each Gauss row's contributions, for its increment beside a conductor (null: read absolute)
+  const gaussIncrement = gaussIncrements(L, new Set(clusters.flatMap((c) => c.gauss)));
+  return { balance, terminalRows, clusters, gaussForm, continuityForm, cutTerminals: terminalCuts(model), rowShapes: new Map(), motionTerms,
+    gaussIncrement, ties: tieReader(model) };
+}
+// Each model's symbolic part, leased (stability.js's pencil cache, the same rule): the kept one when no
+// live equation holds it, else (a call nested inside another on the same model, a drive that steps
+// the model itself) one of its own, since a plan's bind expires the operator bound before. The
+// caller releases its lease once its equation is done (advance, however it returns).
+const symbolicParts = new WeakMap();
+function symbolicLease(model) {
+  const kept = symbolicParts.get(model);
+  if (kept && !kept.busy) { kept.busy = true; return kept; }
+  if (kept) return { symbolic: symbolicPart(model), release() {} };
+  const entry = { symbolic: symbolicPart(model), busy: true, release() { entry.busy = false; } };
+  symbolicParts.set(model, entry);
+  return entry;
+}
+
+export function stepEquation(model, drive, changes, opts, diagnostics) {
+  const L = model.layout, D = model.facts;
+  const { n, nRows, stencils: S } = L;
+  const lease = symbolicLease(model);
+  const { balance, terminalRows, clusters, gaussForm, continuityForm, cutTerminals, rowShapes, motionTerms, gaussIncrement, ties } = lease.symbolic;
   let active = gaussForm;
   const clusterOld = new Float64Array(clusters.length);
   const F = new Float64Array(n), scale = new Float64Array(n), sensitivity = new Float64Array(n);
@@ -157,9 +192,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       });
     }
   }
-  const ties = tieReader(model);
-  // each Gauss row's contributions, for its increment beside a conductor (null: read absolute)
-  const gaussIncrement = gaussIncrements(L, new Set(clusters.flatMap((c) => c.gauss)));
+  // (the shared ties' reader and the Gauss rows' increments are the model's: in the symbolic part)
   const incrementAcc = new Float64Array(2), incrementAcc2 = new Float64Array(2), storeChange = new Float64Array(L.stores.length);
   const changeInputs = Array.from({ length: L.arity + 1 }, (_, k) => new Float64Array(k));
   let old, h, a, b;
@@ -170,20 +203,30 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
 
   // A channel's change under the final Newton correction; scale the correction's rounding
   // against that channel's inputs rather than the fastest process in the block.
+  // (its terms flat, motionTerms: each input's slope index, slot and weight, in the record's order;
+  // addTerm's arithmetic inlined, the same operations in the same order)
   function motion(c, ws, delta) {
     if (c.slot >= 0) return Math.abs(delta[c.slot]);
-    acc.fill(0);
-    let gross = 0, sensitivity = 0;
-    for (let k = 0; k < c.inputs.length; k++) {
-      const f = c.inputs[k].form;
-      for (let j = 0; j < f.slots.length; j++) {
-        const weight = ws.slopes[c.offset + k] * f.weights[j];
-        addTerm(acc, weight, delta[f.slots[j]], 0);
-        gross += Math.abs(weight * delta[f.slots[j]]);
-        sensitivity += Math.abs(weight);
+    const { start, slope, slot, weight: w } = motionTerms, slopes = ws.slopes;
+    let hi = 0, lo = 0, gross = 0, sensitivity = 0;
+    for (let q = start[c.index]; q < start[c.index + 1]; q++) {
+      const weight = slopes[slope[q]] * w[q], x = delta[slot[q]];
+      // addTerm(acc, weight, x, 0)
+      const p = weight * x, sum = hi + p;
+      if (sum - sum === 0) {
+        let e = Math.abs(hi) >= Math.abs(p) ? hi - sum + p : p - sum + hi;
+        if (weight !== 1 && weight !== -1) {
+          const cx = SPLIT * x, xh = cx - (cx - x), xl = x - xh;
+          const cn = SPLIT * weight, nh = cn - (cn - weight), nl = weight - nh;
+          e += nh * xh - p + nh * xl + nl * xh + nl * xl;
+        }
+        lo += e + weight * 0;
       }
+      hi = sum;
+      gross += Math.abs(weight * x);
+      sensitivity += Math.abs(weight);
     }
-    return Math.abs(acc[0] + acc[1]) + 8 * EPS * gross + levelFloor(sensitivity, pairResolution);
+    return Math.abs(hi + lo) + 8 * EPS * gross + levelFloor(sensitivity, pairResolution);
   }
 
   function residual(x) {
@@ -203,7 +246,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     // a terminal's row: its supplies' storage changes and its charge's, by the same time formula
     for (const { ts, t, supplies } of terminalRows) {
       let d = 0, gross = Math.abs(a * plate[t]) + Math.abs(b * previousPlate[t]);
-      for (const [r, g] of supplies) { d += g * rowStorage[r]; gross += Math.abs(g) * storageGross[r]; }
+      for (const pair of supplies) { const r = pair[0], g = pair[1]; d += g * rowStorage[r]; gross += Math.abs(g) * storageGross[r]; }
       rowStorage[ts] = d + (a * plate[t] - b * previousPlate[t]);
       storageGross[ts] = gross;
     }
@@ -219,8 +262,8 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       for (const { row, channels, stores } of gaussIncrement) {
         const acc2 = incrementAcc;
         acc2[0] = 0; acc2[1] = 0;
-        for (const [c, w] of channels) addTerm(acc2, w, channelChange(c, x), 0);
-        for (const [st, w] of stores) addTerm(acc2, w, storeChange[st.index], 0);
+        for (const pair of channels) { const c = pair[0], w = pair[1]; addTerm(acc2, w, channelChange(c, x), 0); }
+        for (const pair of stores) { const st = pair[0], w = pair[1]; addTerm(acc2, w, storeChange[st.index], 0); }
         F[row] = acc2[0]; compensation[row] = acc2[1];
       }
     }
@@ -243,13 +286,13 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       acc[0] = F[ts]; acc[1] = compensation[ts];
       addTerm(acc, 1, rowStorage[ts], 0);
       F[ts] = acc[0]; compensation[ts] = acc[1];
-      for (const [j, w] of storing) sensitivity[ts] += a * Math.abs(ws.coefM[j] * w);
+      for (const pair of storing) { const j = pair[0], w = pair[1]; sensitivity[ts] += a * Math.abs(ws.coefM[j] * w); }
     }
     // each closed cluster's continuity row: its sources' rates, z-weighted, less the history term
     if (active === continuityForm) clusters.forEach((c, k) => {
       acc[0] = 0; acc[1] = 0;
       let gross = 0, sens = 0;
-      for (const [r, z] of c.sources) { addTerm(acc, z, ws.Fhi[r], ws.Flo[r]); gross += Math.abs(z) * ws.scale[r]; sens += Math.abs(z) * ws.rowJ[r]; }
+      for (const pair of c.sources) { const r = pair[0], z = pair[1]; addTerm(acc, z, ws.Fhi[r], ws.Flo[r]); gross += Math.abs(z) * ws.scale[r]; sens += Math.abs(z) * ws.rowJ[r]; }
       if (b !== 0) { addTerm(acc, -b / h, clusterOld[k], 0); gross += Math.abs((b / h) * clusterOld[k]); }
       F[c.row] = acc[0]; compensation[c.row] = acc[1]; scale[c.row] = gross; sensitivity[c.row] = sens;
     });
@@ -281,17 +324,14 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   // resistance-driven terminal's row read at a cut (terminal-cuts.js), its residual the w-sum of the
   // step's rows: h times the net rates of the channels the sum leaves, and the weighted storage
   // changes (the cut side's stores, the terminal's supplies and its charge), compensated.
-  function rowEquation(ws, withIslands) {
-    const islands = withIslands ? islandsOf(L, ws, new Set(), 1e-8) : [];
-    const cuts = chooseCuts(model, cutTerminals, ws, n + islands.length);
-    if (!islands.length && !cuts.length) return null;
+  // (its structure, a function of the form, the islands and the cuts alone: the bordered plan and each
+  // border row's terms; a cut equation's is kept in the leased symbolic part, keyed by its form and cuts)
+  function rowShape(islands, cuts) {
     const { transform: islandT, pins: islandPins } = islandBorder(n, 0, islands), cutT = cutTransform(cuts);
     const transform = (sc) => islandT(cutT(sc));
     const lift = list => list.map(st => ({ ...st, scatter: transform(st.scatter) }));
-    const { src: srcJ, isCopy } = active, J = lift(active.list), M = lift(S.M), nb = islands.length + cuts.length;
+    const { src: srcJ } = active, J = lift(active.list), M = lift(S.M), nb = islands.length + cuts.length;
     const bordered = compileOperator({ sizes: L.sizes, border: L.border + nb, J, M, fixed: [...islandPins, ...cutPins(cuts)] });
-    const finalF = new Float64Array(bordered.size), finalScale = new Float64Array(bordered.size);
-    const finalSensitivity = new Float64Array(bordered.size);
     const terms = Array.from({ length: nb }, () => ({ channels: [], stores: [], J: [], M: [] }));
     const member = new Int32Array(n).fill(-1);
     islands.forEach(({ rows }, i) => { for (const r of rows) member[r] = i; });
@@ -312,6 +352,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
         const w = cut.residualWeight(st.row);
         if (w !== 0) { t.stores.push([st, w]); t.rows.set(st.row, w); }
       }
+      t.rows = Array.from(t.rows); // (its entries, in order: a Map's iteration made an array an entry)
     });
     function collect(list, part, weight) {
       list.forEach(({ scatter }, j) => scatter.slots.forEach((r, k) => {
@@ -320,6 +361,22 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     }
     collect(J, 'J', j => S.normJ[srcJ(j)]);
     collect(M, 'M', j => M[j].form.weights.reduce((sum, w) => sum + Math.abs(w), 0));
+    return { bordered, terms };
+  }
+  function rowEquation(ws, withIslands) {
+    const islands = withIslands ? islandsOf(L, ws, new Set(), 1e-8) : [];
+    const cuts = chooseCuts(model, cutTerminals, ws, n + islands.length);
+    if (!islands.length && !cuts.length) return null;
+    let shape;
+    if (withIslands) shape = rowShape(islands, cuts);
+    else {
+      const key = `${active === gaussForm ? 'gauss' : 'continuity'} ${cuts.map((cut) => `${cut.t}@${cut.at}`).join(';')}`;
+      shape = rowShapes.get(key);
+      if (!shape) rowShapes.set(key, (shape = rowShape(islands, cuts)));
+    }
+    const { bordered, terms } = shape, { src: srcJ, isCopy } = active, nb = islands.length + cuts.length;
+    const finalF = new Float64Array(bordered.size), finalScale = new Float64Array(bordered.size);
+    const finalSensitivity = new Float64Array(bordered.size);
     return {
       size: bordered.size, F: finalF, scale: finalScale, sensitivity: finalSensitivity,
       replaced: { rows: [...islands.map(({ pin }) => pin), ...cuts.map((cut) => cut.ts)], F, scale, sensitivity },
@@ -349,14 +406,14 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
           acc.fill(0);
           for (const st of t.stores) addTerm(acc, 1, amount[st.index], 0);
           for (const r of rows) gross += storageGross[r];
-          for (const [c, w] of t.channels) {
+          for (const pair of t.channels) { const c = pair[0], w = pair[1];
             const rate = c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot];
             const low = c.slot < 0 ? 0 : x.uLo[c.slot];
             addTerm(acc, h * w, rate, low);
             gross += h * Math.abs(w * rate);
           }
-          for (const [j, w] of t.J) response += (isCopy(j) ? 1 : h) * w * Math.abs(x.ws.coefJ[srcJ(j)]);
-          for (const [j, w] of t.M) response += a * w * Math.abs(x.ws.coefM[j]);
+          for (const pair of t.J) { const j = pair[0], w = pair[1]; response += (isCopy(j) ? 1 : h) * w * Math.abs(x.ws.coefJ[srcJ(j)]); }
+          for (const pair of t.M) { const j = pair[0], w = pair[1]; response += a * w * Math.abs(x.ws.coefM[j]); }
           finalF[pin] = finalScale[pin] = 0; finalSensitivity[pin] = 1;
           finalF[row] = acc[0] + acc[1]; finalScale[row] = gross; finalSensitivity[row] = response;
         });
@@ -364,19 +421,19 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
           const t = terms[islands.length + k], row = cut.row;
           let gross = 0, response = 0;
           acc.fill(0);
-          for (const [st, w] of t.stores) addTerm(acc, w, amount[st.index], 0);
-          for (const [r, w] of t.rows) gross += Math.abs(w) * storageGross[r];
+          for (const pair of t.stores) { const st = pair[0], w = pair[1]; addTerm(acc, w, amount[st.index], 0); }
+          for (const pair of t.rows) { const r = pair[0], w = pair[1]; gross += Math.abs(w) * storageGross[r]; }
           const dq = a * plate[cut.t] - b * previousPlate[cut.t];
           addTerm(acc, 1, dq, 0);
           gross += Math.abs(a * plate[cut.t]) + Math.abs(b * previousPlate[cut.t]);
-          for (const [c, w] of t.channels) {
+          for (const pair of t.channels) { const c = pair[0], w = pair[1];
             const rate = c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot];
             const low = c.slot < 0 ? 0 : x.uLo[c.slot];
             addTerm(acc, h * w, rate, low);
             gross += h * Math.abs(w * rate);
           }
-          for (const [j, w] of t.J) response += (isCopy(j) ? 1 : h) * w * Math.abs(x.ws.coefJ[srcJ(j)]);
-          for (const [j, w] of t.M) response += a * w * Math.abs(x.ws.coefM[j]);
+          for (const pair of t.J) { const j = pair[0], w = pair[1]; response += (isCopy(j) ? 1 : h) * w * Math.abs(x.ws.coefJ[srcJ(j)]); }
+          for (const pair of t.M) { const j = pair[0], w = pair[1]; response += a * w * Math.abs(x.ws.coefM[j]); }
           finalF[cut.ts] = finalScale[cut.ts] = 0; finalSensitivity[cut.ts] = 1;
           finalF[row] = acc[0] + acc[1]; finalScale[row] = gross; finalSensitivity[row] = response;
         });
@@ -386,7 +443,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   // a stalled fixed step's retry: island rows (with the cuts), where there are islands
   const islandEquation = (ws) => (islandsOf(L, ws, new Set(), 1e-8).length ? rowEquation(ws, true) : null);
   // the step's rows where a terminal's row is read at a cut: made once, at the first step's state
-  const cutTerminals = terminalCuts(model);
+  // (the terminals' cut candidates are the model's: in the symbolic part)
   // (one per form of the step's J)
   const cutEqs = new Map();
   const cutEquation = (ws) => {
@@ -432,7 +489,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     for (const weights of conserved) {
       acc.fill(0);
       let size = 0, floor = 0;
-      for (const [s, w] of weights) {
+      for (const pair of weights) { const s = pair[0], w = pair[1];
         if (s >= D.ns) {
           // a terminal's charge, where a held current leaves it in the combination: its change, less
           // what the held current brought in over the step (h·I/F, the drive sample)
@@ -513,12 +570,12 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     for (const g of processes) {
       acc.fill(0);
       let gross = 0, drift = 0;
-      for (const [s, w] of g.weights) {
+      for (const pair of g.weights) { const s = pair[0], w = pair[1];
         addTerm(acc, w, stretchHi[s], stretchLo[s]);
         gross += Math.abs(w) * stretchGross[s];
         drift += Math.abs(w) * stretchDrift[s];
       }
-      for (const [c, w] of g.channels) {
+      for (const pair of g.channels) { const c = pair[0], w = pair[1];
         const v = h * rateAt(x, c);
         addTerm(acc, -w, v, 0);
         gross += Math.abs(w * v); drift += Math.abs(w) * channelDrift[c.index];
@@ -599,6 +656,8 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     get currentFloor() { return currentFloor; },
     get currentResolution() { return currentResolution; },
     residual, check, islandEquation, cutEquation, rates,
+    // (its lease on the model's symbolic part, symbolicLease: once the caller is done with it)
+    release: () => lease.release(),
     use(before, older, dt, last) {
       old = before;
       h = dt;

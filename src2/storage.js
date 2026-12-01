@@ -24,6 +24,25 @@ export function affineChange(x, before, after, acc) {
   return acc[0] + acc[1];
 }
 
+const flats = new WeakMap();
+function flatInputs(L) {
+  let f = flats.get(L);
+  if (f) return f;
+  const inputs = L.stores.flatMap((st) => st.inputs);
+  const inStart = new Int32Array(L.stores.length + 1);
+  L.stores.forEach((st, k) => { inStart[k + 1] = inStart[k] + st.inputs.length; });
+  const dStart = new Int32Array(inputs.length + 1), sStart = new Int32Array(inputs.length + 1);
+  inputs.forEach((x, i) => { dStart[i + 1] = dStart[i] + x.drive.length; sStart[i + 1] = sStart[i] + x.form.slots.length; });
+  f = {
+    inStart, dStart, sStart,
+    dT: Int32Array.from(inputs.flatMap((x) => x.drive.map(([t]) => t))), dW: Float64Array.from(inputs.flatMap((x) => x.drive.map(([, w]) => w))),
+    sS: Int32Array.from(inputs.flatMap((x) => Array.from(x.form.slots))), sW: Float64Array.from(inputs.flatMap((x) => Array.from(x.form.weights))),
+    plateOf: Int32Array.from(L.stores, (st) => (st.gauss >= L.n ? L.readbacks[st.gauss - L.n].terminal : -1)),
+  };
+  flats.set(L, f);
+  return f;
+}
+
 export function storagePlan(model) {
   const L = model.layout;
   const charges = L.channels.filter((c) => c.carries === 'charge' && c.readback.length);
@@ -38,15 +57,35 @@ export function storagePlan(model) {
   // (the inputs at the step's start too, for a law whose change integrates its slopes along the
   // step: kernels/path.js)
   const startOf = (inputs, before) => { const x = x0[inputs.length]; for (let k = 0; k < x.length; k++) x[k] = affine(inputs[k], before.u, before.uLo, before.V, acc); return x; };
+  // The stores' inputs in flat arrays (their drive and slot terms, in the records' order), so each
+  // change is affineChange's terms, the same additions in the same order, without the walk through
+  // objects; and each store's plate: its terminal, or its Gauss readback's. (Made once per layout:
+  // advance makes a plan each call, and at a landing a step that was 8% of a recorded CV.)
+  const { inStart, dStart, sStart, dT, dW, sS, sW, plateOf } = flatInputs(L);
   return function changes(before, after, stores, plates) {
     plates.fill(0);
-    for (const st of L.stores) {
-      const x = dx[st.inputs.length];
-      for (let k = 0; k < x.length; k++) x[k] = affineChange(st.inputs[k], before, after, acc);
+    const bu = before.u, buLo = before.uLo, bV = before.V, au = after.u, auLo = after.uLo, aV = after.V;
+    for (let q = 0; q < L.stores.length; q++) {
+      const st = L.stores[q], i0 = inStart[q], x = dx[inStart[q + 1] - i0];
+      for (let k = 0; k < x.length; k++) {
+        const i = i0 + k;
+        acc[0] = 0; acc[1] = 0;
+        for (let d = dStart[i]; d < dStart[i + 1]; d++) {
+          const t = dT[d], w = dW[d];
+          addTerm(acc, w, aV[t], 0);
+          addTerm(acc, -w, bV[t], 0);
+        }
+        for (let j = sStart[i]; j < sStart[i + 1]; j++) {
+          const m = sS[j], w = sW[j];
+          addTerm(acc, w, au[m], auLo[m]);
+          addTerm(acc, -w, bu[m], buLo[m]);
+        }
+        x[k] = acc[0] + acc[1];
+      }
       const j = st.index, d = st.law.change(st.params, x, before.ws.amount[j], after.ws.amount[j], st.law.pathChange ? startOf(st.inputs, before) : null);
       stores[j] = d;
       if (st.terminal >= 0) plates[st.terminal] += st.charge * d;
-      if (st.gauss >= L.n) plates[L.readbacks[st.gauss - L.n].terminal] -= st.charge * d;
+      if (plateOf[q] >= 0) plates[plateOf[q]] -= st.charge * d;
     }
     for (const c of charges) {
       let d;

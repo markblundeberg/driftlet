@@ -711,6 +711,24 @@ face tie's flux or displacement
 (`solution().faces`): a multiplier's value, or a shared tie's reading from one side's balance
 with the step's own storage change (`state.ties`), which is what the multiplier would have held.
 
+The step's Newton (`step-newton.js`) measures each trial once: an accepted trial hands its point its
+evaluation and measured rows (evaluate is a pure function of the sample). Asked for (`chordFinish:
+true`, off by default), a point that passes its rows after a full step is confirmed by the chord
+correction, the last factor's, where that is below 1e-3 of `stepTol` and a quarter of the step before
+it, instead of a new factorization: a third of advance's factorizations, states within ~1e-9 RT of
+the default's on the suite. It is off by default because it can certify a point a fresh factor
+wouldn't, where the Jacobian moved since the factor: the Fe cell held past its fold went on to
+−163 V, its diffuse layers past their cap, instead of saying V diverges.
+What depends on the model alone is made once and reused: the step equation's symbolic part (row kinds, clusters, both forms' compiled plans, a cut equation's bordered plan, the Gauss
+increments, the ties' reader) and steady's plans are leased to one live call at a time (a call
+nested in another on the same model makes its own, since a plan's bind expires the operator bound
+before; `advance` and steady's Newton release theirs however they return), and the assembly's and
+the storage changes' loops run over flat arrays compiled per layout, the records' own terms in the
+same order. A diffuse layer keeps its last eight evaluations, keyed by its arguments' bits, so each
+species' excess and the layer's charge read one quadrature. All of it is bit-identical to the walk
+it replaced (the chord finish, asked for, is the one change that moves results); `test2/speed.test.js`
+pins the properties it rests on.
+
 Without external work, BE dissipates the slice's convex free energy, including the electric
 field and the plate energy. BDF2 can increase ordinary free energy on an individual step.
 An interior face's ties are shared by default (`compile(def, { ties })`, `src2/ties.js`): R's

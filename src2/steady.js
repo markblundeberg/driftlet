@@ -214,6 +214,30 @@ function lawAmount(law, ws, two) {
   return [two[0] + two[1], size];
 }
 
+// Compiled plans are functions of the model and the rows' structure alone (the laws' rows, their
+// stores, the islands and cuts a row plan transforms by), so each is made once per model and that
+// structure and leased to one live Newton run at a time, as step-equation.js's symbolic part: a plan's
+// bind expires the operator bound before, so a run that finds the kept one busy (a run nested in
+// another on the same model) makes its own. runNewton releases its leases however it returns.
+// (Warm diode solves spent 21.5% of their time compiling plans.)
+const keptPlans = new WeakMap(), KEPT = 16;
+function leased(model, key, held, make) {
+  let kept = keptPlans.get(model);
+  if (!kept) keptPlans.set(model, (kept = new Map()));
+  const entry = kept.get(key);
+  if (entry && !entry.busy) { entry.busy = true; held.push(entry); return entry.value; }
+  const value = make();
+  if (!entry) {
+    // (the oldest idle entry goes past KEPT: a run's islands can change the structure)
+    if (kept.size >= KEPT) for (const [k, e] of kept) if (!e.busy) { kept.delete(k); break; }
+    const fresh = { value, busy: true };
+    kept.set(key, fresh);
+    held.push(fresh);
+  }
+  return value;
+}
+const lawsKey = (laws) => laws.map((law) => `${law.row}${law.local ? 'l' : ''}:${law.terms.map(({ store }) => `${store.rate ? 'c' : 's'}${store.index}`).join(',')}`).join(';');
+
 function planOf(model, laws, J = model.layout.stencils.J, fixed = [], border = 0) {
   const L = model.layout;
   return compileOperator({
@@ -256,11 +280,17 @@ function finishUnbounded(L, ws, replaced, size, finish, regular, stepTol) {
 // Newton's rows, transformed: island rows (islandBorder) and each terminal's row at its cut
 // (terminalCuts), or the plain rows where there are neither. The border: the islands' levels, then
 // the cut terminals' voltages.
-function rowPlan(model, laws, islands, cutTerminals, ws) {
-  const L = model.layout, n = L.n, { transform: islandT, pins: islandPins } = islandBorder(n, 0, islands);
+function rowPlan(model, laws, islands, cutTerminals, ws, held) {
+  const L = model.layout, n = L.n;
   // each cut terminal's cut: the least summed conductance of the channels its row's weights leave
   const cuts = chooseCuts(model, cutTerminals, ws, n + islands.length);
   if (!islands.length && !cuts.length) return undefined;
+  // (its structure: the laws', the islands' and the cuts' places; leased)
+  const key = `rows ${lawsKey(laws)} | ${islands.map(({ pin, rows }) => `${pin}/${rows.join(',')}`).join(';')} | ${cuts.map((cut) => `${cut.t}@${cut.at}`).join(';')}`;
+  return leased(model, key, held, () => makeRowPlan(model, laws, islands, cuts));
+}
+function makeRowPlan(model, laws, islands, cuts) {
+  const L = model.layout, n = L.n, { transform: islandT, pins: islandPins } = islandBorder(n, 0, islands);
   const cutT = cutTransform(cuts);
   const J = L.stencils.J.map((st) => ({ ...st, scatter: islandT(cutT(st.scatter)) }));
   const pins = [...islandPins, ...cutPins(cuts)];
@@ -744,7 +774,15 @@ function newtonRun(model, start, controls = {}, options = {}) {
   return { ...out, warnings: steadyWarnings(model, out) };
 }
 
-function runNewton(model, start, controls, options, { useIslands = false, probeIslands = false, correctionTol } = {}) {
+function runNewton(model, start, controls, options, flags) {
+  const held = [];
+  try {
+    return leasedNewton(model, start, controls, options, flags, held);
+  } finally {
+    for (const entry of held) entry.busy = false;
+  }
+}
+function leasedNewton(model, start, controls, options, { useIslands = false, probeIslands = false, correctionTol } = {}, held) {
   const opts = { ...OPTIONS, ...options };
   const stopTol = correctionTol ?? opts.stepTol;
   const L = model.layout, drive = model.drive(controls), Vhat = vhat(model, controls);
@@ -790,9 +828,9 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
       return two[0] + two[1];
     });
   const replaced = new Set(laws.map((law) => law.row));
-  const plain = planOf(model, laws), cutTerminals = terminalCuts(model, replaced);
+  const plain = leased(model, `plain ${lawsKey(laws)}`, held, () => planOf(model, laws)), cutTerminals = terminalCuts(model, replaced);
   // (a current- or resistance-driven terminal's row read at a cut from the start: terminalCuts)
-  let border = cutTerminals.length ? rowPlan(model, laws, [], cutTerminals, ws) : undefined;
+  let border = cutTerminals.length ? rowPlan(model, laws, [], cutTerminals, ws, held) : undefined;
   let plan = border?.plan ?? plain, shape = '';
   const potential = Uint8Array.from(L.kind, (k) => (k === 'phi' || k === 'level' || k === 'V' ? 1 : 0));
   const diagnostics = { iterations: 0, factorizations: 0, refinementSteps: 0, dampedSteps: 0, laws: laws.length, history: [] };
@@ -819,7 +857,7 @@ function runNewton(model, start, controls, options, { useIslands = false, probeI
       if (key !== shape) {
         shape = key;
         previousSize = undefined;
-        border = rowPlan(model, laws, islands, cutTerminals, ws);
+        border = rowPlan(model, laws, islands, cutTerminals, ws, held);
         plan = border?.plan ?? plain;
         rhs = new Float64Array(plan.size);
         delta = new Float64Array(plan.size);

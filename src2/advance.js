@@ -302,8 +302,17 @@ export function advance(model, state, drive, options) {
 }
 
 // One call's integration (advanceRun, below, may run it up to three times). control: { cap, tighten }
-// (the e-fold step cap on, and its factor's extra tightening).
+// (the e-fold step cap on, and its factor's extra tightening). Its step equation leases the model's
+// symbolic part (step-equation.js), released however the attempt returns, so a rerun reuses it.
 function attempt(model, state, drive, options, control) {
+  const leases = [];
+  try {
+    return attemptRun(model, state, drive, options, control, leases);
+  } finally {
+    for (const eqn of leases) eqn.release();
+  }
+}
+function attemptRun(model, state, drive, options, control, leases) {
   const opts = { ...OPTIONS, t0: state?.time ?? 0, ...options };
   const { t0, t1, method } = opts, fixed = opts.step !== undefined;
   const diagnostics = {
@@ -470,6 +479,7 @@ function attempt(model, state, drive, options, control) {
     }
     changes = storagePlan(model);
     eqn = stepEquation(model, model.drive(), changes, opts, diagnostics);
+    leases.push(eqn);
   } catch (error) {
     return fail(`advance at t=${time}: ${error.message}`);
   }

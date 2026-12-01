@@ -9,6 +9,8 @@
 // pathChange(value, p, x0, dx, before, after) → the change; value(p, x, slope) the law's value.
 // No allocation after the first call per arity.
 const SWITCH = 3e-3;
+// Simpson's nodes and weights (made once: a literal here was four arrays a call)
+const TAU = [0, 0.5, 1], WEIGHT = [1, 4, 1];
 const scratch = new Map();
 function buffers(m) {
   if (!scratch.has(m)) scratch.set(m, { x: new Float64Array(m), s: new Float64Array(m) });
@@ -22,7 +24,8 @@ export function pathChange(value, p, x0, dx, before, after) {
   if (big === 0) return 0;
   const { x, s } = buffers(m);
   let total = 0;
-  for (const [tau, w] of [[0, 1], [0.5, 4], [1, 1]]) {
+  for (let q = 0; q < 3; q++) {
+    const tau = TAU[q], w = WEIGHT[q];
     for (let k = 0; k < m; k++) x[k] = x0[k] + tau * dx[k];
     value(p, x, s);
     let d = 0;

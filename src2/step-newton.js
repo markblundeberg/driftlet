@@ -2,10 +2,23 @@
 // preallocated residuals, gross term magnitudes and potential sensitivities from one assembly,
 // and binds the linearization at that sample. Trial evaluations never overwrite the current
 // factor. A result is accepted only after both the row tests and the measured correction pass.
+// measure is a pure function of the sample (its evaluation, the equation's residual at it, and the
+// rows' floors), so an accepted trial hands x its point together with its evaluation and measured
+// rows (adopt) rather than measuring the same point again: the state a re-measure would leave, bit
+// for bit (43% of the CV's assemblies were such repeats). The equation's own work arrays are left as
+// the trial's residual wrote them, which is the residual at x.
+// opts.chordFinish: true (off by default) confirms a point that passes its rows after a full step by
+// the chord correction, the last factor's, where that is below 1e-3 of stepTol and a quarter of the
+// step before it, instead of a new factorization (a third of advance's factorizations). It isn't
+// safe in general, so it is asked for: where the Jacobian moved a lot since the factor (the Fe cell
+// held past its fold, its diffuse layers past their e^600 cap at −97 V) the chord read 1e-12 where a
+// fresh factor said the point wasn't converged, and the run went on to −163 V at t = 0.3 s instead of
+// stalling at 0.2155 s and saying V diverges; no test on the chord itself sees a Jacobian that moved.
 // The returned run keeps its last factor as run.op (live until its plan is bound again): advance's
-// carried error back-substitutes through the step's own matrix (advance.js, carried error).
+// carried error back-substitutes through the step's own matrix (advance.js, carried error). (After a
+// chord finish, asked for, that is the factor at the iteration before the accepted point.)
 import { countFactor } from './ladders.js';
-import { evaluate, workspace } from './assemble.js';
+import { evaluate, workspace, EVALUATED } from './assemble.js';
 import { addToState } from './kernels/state.js';
 import { rowFloor } from './row-floor.js';
 import { overflowReason } from './conditions.js';
@@ -17,6 +30,12 @@ export function sample(model) {
     V: new Float64Array(model.terminals.length),
     ws: workspace(model),
   };
+}
+
+// every entry finite (a loop: .every(Number.isFinite) boxed each entry, a tenth of a step's allocation)
+function finite(a) {
+  for (let k = 0; k < a.length; k++) if (a[k] - a[k] !== 0) return false;
+  return true;
 }
 
 export function stepNewton(model, opts, diagnostics, equationSize = model.layout.n) {
@@ -38,7 +57,7 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
   const rowName = eqn => eqn.rowName?.(worstRow) ?? L.keys[worstRow];
   function measure(eqn, x, out, floors) {
     evaluate(model, x.u, x.uLo, x.V, x.ws);
-    if (!x.ws.amount.every(Number.isFinite) || !x.ws.rate.every(Number.isFinite)) return Infinity;
+    if (!finite(x.ws.amount) || !finite(x.ws.rate)) return Infinity;
     eqn.residual(x);
     let worst = 0;
     for (let r = 0; r < equationSize; r++) {
@@ -64,10 +83,31 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
     return worst;
   }
 
+  // x takes the trial's point, its evaluation and its measured rows (the trial was the last sample
+  // the equation's residual read)
+  function adopt(x, ratio) {
+    x.u.set(trial.u);
+    x.uLo.set(trial.uLo);
+    for (const k of EVALUATED) x.ws[k].set(trial.ws[k]);
+    rhs.set(next);
+    atol.set(limit);
+    return ratio;
+  }
+
   function propose(x, lambda) {
     trial.u.set(x.u);
     trial.uLo.set(x.uLo);
     addToState(trial.u, trial.uLo, delta, lambda);
+  }
+
+  // Converged at x with the correction delta in hand: polish with it (this also resolves multiplier
+  // changes when the potentials themselves were converged), and judge the identities.
+  function finish(eqn, x) {
+    propose(x, 1);
+    const polished = measure(eqn, trial, next, limit);
+    if (polished <= 1) adopt(x, polished);
+    else measure(eqn, x, rhs, atol);
+    return eqn.check(x, delta);
   }
 
   const run = function run(eqn, x) {
@@ -75,7 +115,29 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
     trial.V.set(x.V);
     let previous = measure(eqn, x, rhs, atol);
     if (previous === Infinity) return overflowReason(model, x.u, x.uLo, x.V, 'the starting assembly overflows');
+    // (the last iteration's factor, still live (nothing has bound the plan since), and its correction's size)
+    let chord = null, chordFrom = Infinity;
     for (let it = 0; it < opts.maxIterations; it++) {
+      // A point that passes its rows is confirmed by its correction alone. A third of all
+      // factorizations were taken for that, at the point a full step had just reached: the chord
+      // correction, the last factor's, measures it there instead, where it is below 1e-3 of
+      // stepTol and a quarter of the step before it; else the point is factored as before. (The
+      // chord's correction can differ from Newton's by its own size where the factor's point moved
+      // the Jacobian a lot (a thyristor's blocking leg): admitted at stepTol/2 it left each step
+      // ~stepTol off, against the quadratic finish's ~0, and the consistency harness's decay, from
+      // a 1e-7 kick at stepTol 1e-13, read 3.0e-4 off where Newton's read 2e-5. At 1e-3 of stepTol
+      // that is a thousandth of stepTol at worst, and the harness reads Newton's to the bit.)
+      if (chord && previous <= 1 && opts.chordFinish === true) {
+        let ok = false;
+        try {
+          ok = chord.solve(rhs, delta, solveOptions).ok;
+        } catch {}
+        const size = ok ? norm(delta) : Infinity;
+        if (size <= 1e-3 * opts.stepTol && size <= chordFrom / 4) {
+          diagnostics.chordFinishes = (diagnostics.chordFinishes ?? 0) + 1;
+          return finish(eqn, x);
+        }
+      }
       let op;
       try {
         op = eqn.bind(x);
@@ -90,17 +152,8 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
         return `the step matrix: ${error.message}`;
       }
       const size = norm(delta);
-      if (previous <= 1 && size <= opts.stepTol) {
-        // Polish with the correction already in hand. This also resolves multiplier changes
-        // when the potentials themselves were converged.
-        propose(x, 1);
-        if (measure(eqn, trial, next, limit) <= 1) {
-          x.u.set(trial.u);
-          x.uLo.set(trial.uLo);
-        }
-        measure(eqn, x, rhs, atol);
-        return eqn.check(x, delta);
-      }
+      if (previous <= 1 && size <= opts.stepTol) return finish(eqn, x);
+      chord = op; chordFrom = size;
       // (at most 10 a step: in the potentials, or in what the equation says its step moves, its
       // laws' inputs for a jump's projection, where every potential may move together far further)
       let lambda = Math.min(1, 10 / (eqn.reach ? eqn.reach(delta) : size)), accepted = false;
@@ -118,9 +171,7 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
           }
         }
         accepted = true;
-        x.u.set(trial.u);
-        x.uLo.set(trial.uLo);
-        previous = measure(eqn, x, rhs, atol);
+        previous = adopt(x, ratio);
         break;
       }
       if (!accepted) return `Newton stalled at ${rowName(eqn)}`;
