@@ -341,14 +341,17 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `history` | `diagnostics.history`; a transient's own is in `r.state` | `ResultError: r.history (the solver's bookkeeping) became r.diagnostics.history in 2.0…` |
 | `T`, `geometry`, `species`, `regions` | `dev.definition.T`, `.geometry`, `.species`, `.regions` | `ResultError: r.T became dev.definition.T in 2.0 (the device's temperature, which the definition must give)` (and so on for each) |
 | `charge`, `conservation` | `amounts`, each closed stretch's total | `ResultError: r.conservation became r.amounts in 2.0 (each closed stretch's total; 1.x's drift ledger is not kept: compare r.amounts between two results)` |
-| `flux[name]`, along x | — | **2.0.0, not yet**: `ResultError: r.flux[name] (1.x: each species' flux along x) is not yet in 2.0 (planned for 2.0.0)…` |
+| `flux[name]`, along x | the same: each segment's flux toward +x, a total through the cross-section (mol/(m²·s) planar), a face's segment its links' and ties' | — |
 | `D[name]`, per node | the definition's `D` | **2.x**: `ResultError: r.D[name] (1.x: each node's diffusivity) is not in 2.0.0 (2.x)…` |
-| `muStd[name]` | `Vstd[name]` (a charged species' level in volts) | **2.x**: `ResultError: r.muStd[name] is not in 2.0.0 (2.x)…` |
+| `muStd[name]` | the same: μ° + zFφ (J/mol), μ° alone for a neutral species | — |
 | `interfaces[f]`, by index | `interfaces['A\|B']`, by the regions' names | — |
-| `interfaces[f].{ D, N }` | `interfaces['A\|B'].{ displacement, flux }` | — |
+| `interfaces[f].{ D, N }` | `interfaces['A\|B'].{ displacement, flux }`, per m² of the face: a membrane's displacement too, and a conductance's or permeability's flux | — |
 | `interfaces[f].rates`, `.gates` | the same | — |
 | `interfaces[f].coverage` | a face's surface species | **2.0.0, not yet** |
-| `interfaces[f].{ made, oneWay, V, dipole, sheetCharge, links, diffuse }` | none of these; a face's 2.0 readouts are `displacement`, `flux`, `rates`, `gates`, `planes`, `adsorbates` | not in 2.0 (no plan) |
+| `interfaces[f].{ made, oneWay, diffuse }` | the same, by the face's name; a diffuse layer's `plane` is the layer's concentration undrawn, and 1.x's `draw` is `electrodes[k].draw` (each reaction's θ, its plane's deficit) | — |
+| `interfaces[f].{ V, dipole }` | the same where each means something: `V` at a membrane (gates, or one material on both sides), between its outer planes; `dipole` where the face is aligned by one. Elsewhere reading one throws why (a Galvani difference; a metal's `zeroCharge`) | — |
+| `interfaces[f].sheetCharge` | — | **2.x** |
+| `interfaces[f].links` | — | **2.0.0, not yet**, with contact and face links |
 | `ports[k]`, an array | `ports[name]` | — |
 | `bulkReactions[k]` | the same | — |
 | `warnings`, strings | `[{ code, message, where }]`, on every verb | — |
