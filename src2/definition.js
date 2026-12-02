@@ -2129,7 +2129,7 @@ function mixtureEnds({ species, materials, regions, faces, contacts, ports, reac
     if (pressured && ends.left === 'open' && ends.right === 'open') {
       need(pressures.left && pressures.right, `contacts: '${reg.name}' is open at both ends (each contact holds every species that takes room) with a species of v̄ 0 not held at one: planned, the two reservoirs' pressures can't be compared before the solve. Close one end (block a species that takes room there), or hold every species at both`);
       const dp = pressures.right.p - pressures.left.p, scale = Math.max(pressures.left.cT, pressures.right.cT);
-      need(Math.abs(dp) <= 1e-9 * scale, `contacts: '${reg.name}' is open at both ends, its two reservoirs at different pressures: their levels (full potentials, μ = μ° + RT ln(c/c_ref) − RT v̄ c_T + v̄ p) give contacts.left's reservoir ${pressures.left.what} and contacts.right's ${pressures.right.what} mol/m³, contacts.right's pressure ${(dp * RT).toPrecision(6)} Pa above contacts.left's, which an inviscid liquid between them can't hold (no viscous drag modelled). Give both at one pressure: each species' μ = μ° + RT·(ln(c/c_ref) − v̄·c_T) + v̄·p with one p`);
+      need(Math.abs(dp) <= 1e-9 * scale, `contacts: '${reg.name}' is open at both ends, its two reservoirs at different pressures: their levels (full potentials, μ = μ° + RT ln(c/c_ref) − RT v̄ c_T + v̄ p) give contacts.left's reservoir ${pressures.left.what} and contacts.right's ${pressures.right.what} mol/m³, contacts.right's pressure ${(dp * RT).toPrecision(6)} Pa above contacts.left's, which an inviscid liquid between them can't hold (no viscous drag modelled). Give both at one pressure: each species' μ = μ° + RT·(ln(c/c_ref) − v̄·c_T) + v̄·p with one p, or write each as the kit's bath(c, { … }), which puts its levels at the liquid's ambient pressure, its solvent's pure liquid's`);
     }
     reg.mixtureEnds = ends;
     // (a liquid where one species alone takes room, every other's v̄ 0, under epsr > 0: its level is its
@@ -2213,7 +2213,9 @@ function maxwellStefanOf(raw, path, { present, species, speciesIndex, D }) {
   // the closure: a volume per species (a fixed total is every v̄ = 1/c_T)
   const forms = `closure: { total: c_T } (mol/m³: an ideal gas at uniform T and p, Σ c_i = c_T) or { volumes: { ${list.map((i) => species[i].name).join(', ')} } } (m³/mol, partial molar volumes: a liquid, Σ v̄_i c_i = 1)`;
   need(isObject(raw.closure), `${path}.closure: the mixture's volume follows a closure, which must be given: ${forms}`);
-  need(Object.keys(raw.closure).length === 1 && (raw.closure.total !== undefined || raw.closure.volumes !== undefined), `${path}.closure: one of ${forms}`);
+  const { solvent: named, ...closureForm } = raw.closure;
+  need(Object.keys(closureForm).length === 1 && (raw.closure.total !== undefined || raw.closure.volumes !== undefined), `${path}.closure: one of ${forms}`);
+  need(named === undefined || raw.closure.volumes !== undefined, `${path}.closure.solvent: a gas's closure (total) has no solvent: its levels are its full potentials at its own pressure, every v̄ = 1/c_T`);
   const v = new Float64Array(m);
   if (raw.closure.total !== undefined) v.fill(1 / positive(raw.closure.total, `${path}.closure.total (c_T, mol/m³)`));
   else {
@@ -2227,13 +2229,28 @@ function maxwellStefanOf(raw, path, { present, species, speciesIndex, D }) {
     }
     need(v.some((x) => x > 0), `${path}.closure.volumes: no species takes room (every v̄ ≤ 0): the volume has nothing to fill it`);
   }
+  // A liquid's solvent: the neutral species taking room, where there is one (a charged one's pure liquid
+  // isn't neutral), else the one closure.solvent names. Its pure liquid sets the ambient pressure, p̂ =
+  // 1/v̄_solvent, at which a molar level is its full potential in the dilute limit (λ̂ = p̂ − c_T → 0): a
+  // sealed region is at it, and the kit's bath() writes its levels at it. ambient is that p̂ in λ̃'s
+  // units, v̄_max·p̂ (features.js); 0, the levels' reference p̂ = 0, where there is none (a gas; a liquid
+  // of several neutral species taking room, none named: bath() refuses it by name)
+  const neutralRoomy = list.filter((i, k) => species[i].z === 0 && v[k] > 0);
+  let solvent = -1;
+  if (named !== undefined) {
+    const k = typeof named === 'string' && speciesIndex.has(named) ? list.indexOf(speciesIndex.get(named)) : -1;
+    need(k >= 0, `${path}.closure.solvent: ${JSON.stringify(named)} is not one of the mixture's species (${list.map((i) => species[i].name).join(', ')})`);
+    need(species[list[k]].z === 0 && v[k] > 0, `${path}.closure.solvent: '${named}' ${species[list[k]].z !== 0 ? 'is charged' : 'takes no room (v̄ ≤ 0)'}: the solvent is a neutral species taking room, whose pure liquid sets the ambient pressure${neutralRoomy.length ? ` (${neutralRoomy.map((i) => `'${species[i].name}'`).join(', ')})` : ''}`);
+    solvent = list[k];
+  } else if (raw.closure.volumes !== undefined && neutralRoomy.length === 1) solvent = neutralRoomy[0];
   // the matrix: the one neutral species taking the most room (a liquid's solvent), where unique
   let matrix = -1, most = 0, tie = false;
   list.forEach((i, k) => { if (species[i].z !== 0) return; if (v[k] > most) { matrix = i; most = v[k]; tie = false; } else if (v[k] === most && most > 0) tie = true; });
   if (tie) matrix = -1;
   list.forEach((i, k) => { D[i] = matrix >= 0 && i !== matrix ? Dm[k * m + at.get(matrix)] : Math.max(...list.filter((j) => j !== i).map((j) => Dm[k * m + at.get(j)])); });
   // (the closure's row is written over the largest v̄, in that species' amount: features.js)
-  return { frame: 'volume', list, D: Dm, w: v, closure: { volumes: v, total: raw.closure.total ?? null, scale: Math.max(...v) }, matrix };
+  const scale = Math.max(...v), ambient = solvent >= 0 ? scale / v[list.indexOf(solvent)] : 0;
+  return { frame: 'volume', list, D: Dm, w: v, closure: { volumes: v, total: raw.closure.total ?? null, scale, solvent, ambient }, matrix };
 }
 
 // The device's cross-section A(x), 1.26's spelling: planar (the default, A = 1 m², so currents read

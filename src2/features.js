@@ -214,18 +214,20 @@ function material(spec, r) {
     // a liquid's closure's pressure λ̃ at the node (lambdaTerm), its row a relation (a closure with no
     // free species: the start sets λ̃, not an amount): uniform mechanical pressure, λ̂ = p̂ − c_T, written
     // with the box's closure (Σ v̄_k n_k = vol·(1 + ε)) taken out, Σ_k (v̄_max − v̄_k)·n_k + vol·(1 + ε) +
-    // vol·λ̃ = vol·p̃ (p̃ = v̄_max·p̂: the region's, a border unknown, where an end is open; 0, the levels'
-    // reference pressure, where none is, ε keeping the volume as before). (As v̄_max·Σn + vol·λ̃ = vol·p̃
+    // vol·λ̃ = vol·p̃ (p̃ = v̄_max·p̂: the region's, a border unknown, where an end is open; where none is,
+    // the ambient pressure, its solvent's pure liquid's p̂ = 1/v̄_solvent (closure.ambient, definition.js:
+    // a molar level is then its full potential in the dilute limit, as a bath()'s is), ε keeping the
+    // volume as before; 0, the levels' reference, in a liquid with no solvent known). (As v̄_max·Σn + vol·λ̃ = vol·p̃
     // its λ̃ coefficient at fixed levels was vol − Σ v̄_k n_k = −ε·vol, nothing: moving λ̃ moves the
     // stores by what its own term gains, and the dilute limit's steady solves stalled, 'the linear
     // solve did not converge'; this one's is vol·Σ φ_k v̄_k/v̄_max, the solvent of v̄_max dropping out.)
     // At a reservoir's box, whose levels are all held, its closure Σ v̄_k n_k = vol instead, and at the
     // first reservoir that relation is p̃'s row (mixturePlan)
     if (plan?.liquid) {
-      const { list, closure: { volumes, scale: vn } } = mat.ms, lam = key.lambda(g);
+      const { list, closure: { volumes, scale: vn, ambient } } = mat.ms, lam = key.lambda(g);
       const rest = list.flatMap((k, q) => (volumes[q] !== vn ? [[key.amount(g, k), vn - volumes[q]]] : []));
       unknowns.push({ key: lam, block, kind: 'pressure', node: g, gauge: 0 });
-      const relation = (slot) => ({ slot, stores: rest.length ? rest : [[key.amount(g, list[0]), 0]], constant: vol,
+      const relation = (slot) => ({ slot, stores: rest.length ? rest : [[key.amount(g, list[0]), 0]], constant: plan.pressure ? vol : vol * (1 - ambient),
         terms: [[lam, vol], ...(plan.pressure ? [[plan.pressure, -vol]] : []), ...(plan.compression ? [[plan.compression, vol]] : [])], free: null });
       if (plan.reservoir(g)) {
         closures.push({ slot: lam, stores: list.flatMap((k, q) => (volumes[q] !== 0 ? [[key.amount(g, k), volumes[q] / vn]] : [])), constant: -vol / vn, free: null });
@@ -261,8 +263,9 @@ function material(spec, r) {
 // each node's λ̃ by its relation v̄_max·Σn + vol·λ̃ = vol·p̃ (uniform mechanical pressure), but a
 // reservoir's (reservoir(g): an open end's node) by its box's closure. pressure: the region's p̃, a
 // border unknown where an end is open, its row the first reservoir's relation (anchor); with no open
-// end p̃ = 0, the levels' reference pressure (the cell filled at it), and ε keeps the volume as for a
-// gas (warned past 1e-6: a liquid doesn't compress). With two open ends the second reservoir's
+// end p̃ is the ambient pressure, v̄_max/v̄_solvent (the cell filled at it: closure.ambient, 0 where the
+// liquid has no solvent known), and ε keeps the volume as for a gas (warned past 1e-6: a liquid doesn't
+// compress). With two open ends the second reservoir's
 // relation is left out: definition.js mixtureEnds refuses two reservoirs whose levels give two
 // pressures.
 // free(g): the species a start's closure sets at box g (start.js tier 6, step-start's projection):

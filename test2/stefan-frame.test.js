@@ -389,6 +389,73 @@ test('the lone solvent\'s flow is judged to its rows\' rounding: a port cell\'s 
   assert.ok(polar.ok && rest.ok && rest.diagnostics.iterations >= 1, rest?.reason ?? polar.reason);
 });
 
+test('bath() in a liquid writes a composition that fills its volume at the ambient pressure, the pure solvent\'s: a hand-written molar level agrees in the dilute limit, a sealed solvent fills it, and a sealed region sits at it', () => {
+  // (the lone-solvent review of 2 Dec, question 4. A bath's levels are full potentials, μ_i = μ°_i +
+  // RT·(ln(c_i/c_ref) + v̄_i·(p̂ − c_T)), at p̂ = 1/v̄_S, the solvent's pure liquid's (docs/kit.md). At p̂ = 0
+  // (9d8b175) every level sat RT·v̄_i·c_T below a molar one written by hand: a cell of ions of v̄ 1e-5 at
+  // rest between a lithium electrode and a bath, uniform at molar levels, polarized to 1696 | 1000
+  // mol/m³; c_T summed the listed species alone, so with the water sealed the cell held 1750 where the
+  // bath said 1000; and a composition that didn't fill the volume was taken silently, water stated at
+  // 40000 held 55 555.6)
+  const vS = 1.8e-5, cS = 1 / vS, L = 1e-4, vion = 1e-5, fill = (c, v = vion) => (1 - 2 * v * c) / vS;
+  const salt = (v, right, left, more = {}) => ({ T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }, ...(more.A ? [{ name: 'A', z: 0, cRef: 1000 }] : [])],
+    materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 }, ...(more.A && { A: { mu0: 0 } }) },
+      maxwellStefan: { closure: { volumes: { 'Li+': v, 'X-': v, S: vS, ...(more.A && { A: more.A }) }, ...(more.solvent && { solvent: more.solvent }) }, D: { 'Li+|S': 1e-9, 'X-|S': 2e-9, 'Li+|X-': 3e-10, ...(more.A && { 'A|S': 5e-10, 'Li+|A': 2e-10, 'X-|A': 2e-10 }) } } } },
+    regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': 1000, 'X-': 1000, ...(more.A && { A: 1 }) } }],
+    contacts: { left: left ?? { V: 0, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' }, right }, grid: { hmin: L / 20, hmax: L / 20 } });
+  const run = (d) => { const r = compileDevice(d).solve(); assert.ok(r.ok, r.reason); return r; };
+  const level = (c, v, cT) => RT * (Math.log(c / 1000) + v * (cS - cT));
+  // 1. The levels are the formula's: the bath() cell and the same cell with its right contact written by
+  // hand at those levels agree node by node (and so the far end's 1008.485 is the old tree's for those
+  // levels, to 16 digits). The ions' v̄ shifts each by v̄(c_T − 1/v̄_S) from a molar level, 8.9e-3 RT at
+  // 1000 mol/m³ and 8.9e-6 at 1: a molar electrode on the left polarizes the cell by about that, not by the
+  // 0.56 RT each of p̂ = 0
+  const byHand = (c) => { const cT = 2 * c + fill(c), Vx = -level(c, vion, cT) / F;
+    return { V: 0, terminal: 'X-', species: { 'Li+': { type: 'equilibrium', offset: level(c, vion, cT) / F - Vx }, 'X-': { type: 'equilibrium', offset: 0 }, S: { type: 'equilibrium', mu: level(fill(c), vS, cT) } }, phi: 'bulk' }; };
+  for (const c of [1000, 1]) {
+    const molarLi = { V: 0, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 2 * VT * Math.log(c / 1000) } }, phi: 'bulk' }; // (at rest against a molar bath read by X⁻ at V 0)
+    const a = run(salt(vion, bath({ 'Li+': c, 'X-': c, S: fill(c) }, { reference: 'X-', V: 0 }), molarLi)), b = run(salt(vion, byHand(c), molarLi));
+    const off = Math.max(...a.c['Li+'].map((x, g) => Math.abs(x / b.c['Li+'][g] - 1)));
+    const far = a.c['Li+'][0] / a.c['Li+'].at(-1) - 1;
+    assert.ok(off < 1e-12 && Math.abs(a.c['Li+'].at(-1) / c - 1) < 1e-12 && far > 0 && far < (c === 1 ? 3e-5 : 1e-2), `c ${c}: bath() against its levels by hand ${off}; the cell's far end over its bath end − 1: ${far}`);
+  }
+  // 2. A sealed solvent: the bath's liquid is its listed salt and the water that fills the rest, so the cell
+  // holds the bath's 1000 exactly (the other end a full bath, open: the region's pressure the ambient one;
+  // or, the ions of v̄ 0, a sealed region, at the ambient pressure too)
+  const sealedS = (c) => bath({ 'Li+': c, 'X-': c }, { reference: 'X-', V: 0, sealed: ['S'] });
+  for (const [what, d] of [['a full bath at the left', salt(vion, sealedS(1000), bath({ 'Li+': 1000, 'X-': 1000, S: fill(1000) }, { reference: 'X-', V: 0 }))], ['lone, sealed', salt(0, sealedS(1000))]]) {
+    const r = run(d);
+    assert.ok(r.c['Li+'].every((x) => Math.abs(x / 1000 - 1) < 1e-12) && r.c['X-'].every((x) => Math.abs(x / 1000 - 1) < 1e-12), `${what}: the cell holds ${r.c['Li+'].at(-1)} | ${r.c['Li+'][0]} where the bath says 1000`);
+  }
+  // 3. Pure solvent reads its molar level, and a sealed region sits at the same pressure: water's level at a
+  // dilute bath is RT ln(c_S/c_ref) less van 't Hoff's RT·v̄_S·2c, and in a sealed cell of the salt
+  // (lithium electrodes, water and X⁻ blocked) RT ln(c_S/c_ref) − RT·v̄_S·2c at every node (it was 1 RT
+  // below, at p̂ = 0)
+  const dilute = run(salt(0, bath({ 'Li+': 1e-3, 'X-': 1e-3, S: cS }, { reference: 'X-', V: 0 })));
+  assert.ok(Math.abs(dilute.mu.S.at(-1) / RT - (Math.log(cS / 1000) - 2e-3 * vS)) < 1e-12, `water at a dilute bath: ${dilute.mu.S.at(-1) / RT} RT vs ${Math.log(cS / 1000)}`);
+  const li = { V: 0, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' };
+  const closed = run(salt(0, li, li));
+  assert.ok(closed.mixtures[0].ends.left === 'closed' && closed.mixtures[0].ends.right === 'closed' && closed.mu.S.every((m) => Math.abs(m / RT - (Math.log(cS / 1000) - 2000 * vS)) < 1e-12), `water in a sealed cell: ${closed.mu.S[0] / RT} RT vs ${Math.log(cS / 1000) - 2000 * vS}`);
+  // 4. A composition that doesn't fill the volume is refused, naming what fills it; two species taking room
+  // sealed, or the sealed one with no room left, are refused; several neutral species taking room (sucrose
+  // A in water) need the solvent named, and named, water's level is the formula's at 1/v̄_S
+  const refused = (d, re) => assert.throws(() => compileDevice(d), (e) => re.test(e.message), `expected ${re}`);
+  refused(salt(vion, bath({ 'Li+': 1000, 'X-': 1000, S: cS }, { reference: 'X-', V: 0 })), /contacts\.right\.bath\.c: its composition doesn't fill 'el''s volume \(maxwellStefan\.closure: Σ v̄_i c_i = 1\): it gives 1\.020000000\. .*'S' at 54444\.44444 mol\/m³ fills it, or seal 'S'/);
+  refused(salt(0, bath({ 'Li+': 1000, 'X-': 1000, S: 40000 }, { reference: 'X-', V: 0 })), /it gives 0\.7200000000\. .*'S' at 55555\.55556 mol\/m³ fills it/);
+  refused(salt(vion, bath({ 'Li+': 6e4, 'X-': 6e4 }, { reference: 'X-', V: 0, sealed: ['S'] })), /contacts\.right\.bath: with 'S' sealed, its liquid would be what fills .*already take 1\.20000 of it/);
+  refused(salt(vion, bath({ 'Li+': 1000, 'X-': 1000, S: fill(1000) - 1 / vS * 2.1e-4, A: 1 }, { reference: 'X-', V: 0 }), undefined, { A: 2.1e-4 }), /contacts\.right\.bath: 'el' has several neutral species taking room \('S', 'A'\), so its ambient pressure isn't known.*closure: \{ volumes, solvent: 'S' \}/);
+  const cA = 1, sucrose = { 'Li+': 1000, 'X-': 1000, A: cA, S: (1 - 2 * vion * 1000 - 2.1e-4 * cA) / vS };
+  const named = run(salt(vion, bath(sucrose, { reference: 'X-', V: 0 }), undefined, { A: 2.1e-4, solvent: 'S' }));
+  const cT = 2000 + cA + sucrose.S;
+  assert.ok(Math.abs(named.mu.S.at(-1) - level(sucrose.S, vS, cT)) < 1e-12 * RT && Math.abs(named.mu.A.at(-1) - level(cA, 2.1e-4, cT)) < 1e-12 * RT, `named: water ${named.mu.S.at(-1)} vs ${level(sucrose.S, vS, cT)}`);
+  assert.throws(() => compileDevice(salt(vion, bath({ 'Li+': 1000, 'X-': 1000, S: fill(1000) }, { reference: 'X-', V: 0 }), undefined, { solvent: 'Li+' })), /closure\.solvent: 'Li\+' is charged: the solvent is a neutral species taking room/);
+  // (and a sealed cell of it sits at the named solvent's pure liquid's pressure: water's level RT·(ln(c_S/c_ref)
+  // + v̄_S(1/v̄_S − c_T)) at every node, c_T of each node; unnamed, at the levels' reference p̂ = 0)
+  const sealedA = run(salt(vion, li, li, { A: 2.1e-4, solvent: 'S' }));
+  const offA = Math.max(...sealedA.mu.S.map((mu, g) => Math.abs(mu - level(sealedA.c.S[g], vS, sealedA.c['Li+'][g] + sealedA.c['X-'][g] + sealedA.c.A[g] + sealedA.c.S[g])) / RT));
+  assert.ok(offA < 1e-12, `a sealed cell of sucrose in water, the solvent named: water's level off the ambient pressure's by ${offA} RT`);
+});
+
 test('the discarded balance\'s telescoping refuses a source planted in a conserved stretch: on a sealed lone solvent, whose water rows\' floors are lent, and with the ions taking room, whose aren\'t', () => {
   // (the lone-solvent review of 2 Dec: no test had seen telescopes() refuse. Each law replaces one balance
   // row of its stretches; at a solution that row is the sum of the others' residuals, so its own residual
