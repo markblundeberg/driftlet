@@ -287,6 +287,15 @@
 // way without slowing and solve from the last state finds no steady state, the reason says that its
 // V diverges (a relabelling, never a refusal of its own).
 //
+// No-progress stall stop: under adaptive stepping, if a step's solver (Newton or cut balance) rejects
+// at least 80 of the last 200 attempts while advancing t by less than 1e-3 of the remaining span t1 − t0w
+// and the largest accepted dt in the window's second half is at most 2× the largest in its first half,
+// the step size is pinned below a solver ceiling; the call refuses with
+// "stalled at t=…: steps of dt ≈ … s converge, dt ≈ … s don't (…)" rather than burning maxAttempts.
+// Measured across all 146 test2/ files and 240 stress2 cases: max solver-rejections per 200 attempts with
+// progress < 1e-3 is 0 in test2/ and 62 in one passing stress2 case (junction 25, whose accepted dt grows
+// >5× across that window), against 106–117 with growth ≤ 0.5× in all 5 doomed stalls.
+//
 // A returned state includes each terminal's current (above: the state's reading, currentError,
 // currentResolution and the last step's ledger), and (state.ties, in the face list's order: ties.js sharedEntries) each shared face tie's flux or
 // displacement over that step, read from a side's balance with the step's storage change, as its
@@ -1689,6 +1698,43 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (budgetMs, control.budget: the wall clock, read only where a budget is given, stops the call
   // between steps once one is accepted, so a chain of frames always moves)
   let budgetStop = null;
+  // No-progress stall stop (adaptive stepping; head contract): refuses when the step solver rejects
+  // >= STALL_REJECTS of the last STALL_WINDOW attempts while advancing t by < STALL_PROGRESS of the
+  // remaining span t1 - t0w and accepted dt fails to grow past STALL_GROWTH× between window halves.
+  const STALL_WINDOW = 200, STALL_HALF = STALL_WINDOW >> 1, STALL_REJECTS = 80, STALL_PROGRESS = 1e-3, STALL_GROWTH = 2;
+  const stallWhyFlag = fixed ? null : new Uint8Array(STALL_WINDOW);
+  const stallTime = fixed ? null : new Float64Array(STALL_WINDOW);
+  const stallDt = fixed ? null : new Float64Array(STALL_WINDOW);
+  let stallWhy = 0, lastWhy = '';
+  const median = (arr) => { arr.sort((a, b) => a - b); return arr[arr.length >> 1]; };
+  const recordStall = (attempts, isWhy, dtVal) => {
+    if (fixed) return null;
+    const idx = attempts % STALL_WINDOW;
+    if (attempts >= STALL_WINDOW) stallWhy -= stallWhyFlag[idx];
+    stallWhyFlag[idx] = isWhy ? 1 : 0;
+    stallTime[idx] = time;
+    stallDt[idx] = dtVal;
+    if (isWhy) stallWhy++;
+    if (attempts < STALL_WINDOW - 1 || stallWhy < STALL_REJECTS) return null;
+    const oldest = (attempts + 1) % STALL_WINDOW, t0w = stallTime[oldest], rem = t1 - t0w;
+    if (!(rem > 0) || time - t0w >= STALL_PROGRESS * rem) return null;
+    let max1 = 0, max2 = 0;
+    for (let k = 0; k < STALL_HALF; k++) {
+      const d1 = stallDt[(oldest + k) % STALL_WINDOW], d2 = stallDt[(oldest + STALL_HALF + k) % STALL_WINDOW];
+      if (d1 > max1) max1 = d1;
+      if (d2 > max2) max2 = d2;
+    }
+    if (max2 > STALL_GROWTH * max1) return null;
+    const okDts = [], badDts = [];
+    for (let j = 0; j < STALL_WINDOW; j++) {
+      if (stallDt[j] > 0) okDts.push(stallDt[j]);
+      else if (stallDt[j] < 0) badDts.push(-stallDt[j]);
+    }
+    const dtBad = median(badDts).toPrecision(3);
+    return stepFail(okDts.length
+      ? `stalled at t=${time}: steps of dt ≈ ${median(okDts).toPrecision(3)} s converge, dt ≈ ${dtBad} s don't (${lastWhy})`
+      : `stalled at t=${time}: steps down to dt ≈ ${dtBad} s don't converge (${lastWhy})`);
+  };
   for (let attempts = 0; time < t1; attempts++) {
     if (control.budget && diagnostics.accepted > 0) {
       const elapsed = wallClock() - control.budget.start;
@@ -1778,7 +1824,10 @@ function attemptRun(model, state, drive, options, control, leases) {
       diagnostics.rejected++;
       const problem = why ?? `local error ratio ${error.toPrecision(3)}`;
       diagnostics.lastRejection = problem;
+      if (why) lastWhy = why;
       if (fixed || h / 2 < opts.minStep) return stepFail(`the step ending at t=${end}: ${problem}`);
+      const stalled = recordStall(attempts, !!why, why ? -h : 0);
+      if (stalled) return stalled;
       // (a step at the clock's resolution: half of it rounds to itself, and a Milne-estimated step, which
       // takes no half step to see that, was retried until the step budget ran out: 98,674 rejections of
       // one ulp of t on the host drained past its capacity, test2/host.test.js)
@@ -1793,6 +1842,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     // or failed by where the caller split it, and with short steps the artefact mode grew to a stall)
     const leaves = admissible(model, candidate.u, candidate.uLo, candidate.V);
     if (leaves) return fail(`the step ending at t=${end}: the state there ${leaves}`);
+    const stalled = recordStall(attempts, false, h);
+    if (stalled) return stalled;
     diagnostics.accepted++;
     // the error carried on; the e-folds over the step of each current's scale, rtol·(|I| + σ) with
     // σ = currentAtol/rtol (the cap's ζ), where the step's two solves resolve its change (their gap

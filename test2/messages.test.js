@@ -53,3 +53,14 @@ test('a singular Schur complement names the border\'s unknowns: the blocking cel
   assert.doesNotMatch(r.reason, /operator: singular Schur complement/);
   assert.match(r.reason, /the operator's border, the unknowns solved together after the blocks, is singular: 2 conserved amounts \(the amount of Na\+ held in regions\[0\] and what it reaches; the amount of Cl- held in regions\[0\] and what it reaches\)/);
 });
+
+test('a step-size ceiling stall refuses once steps stop growing, naming converging and failing dt scales, not step budget exhausted', () => {
+  const m = compile(fx.diode({ Va: 0.3 })), s = solve(m, null, { V: { left: 0.3 } });
+  assert.ok(s.ok, s.reason);
+  const r = advance(m, s.state, { V: { left: 0.32 } }, { t1: 1e-4, maxIterations: 2, maxAttempts: 5000 });
+  assert.ok(!r.ok);
+  assert.match(r.reason, /^stalled at t=[0-9.e+-]+: steps of dt ≈ [0-9.e+-]+ s converge, dt ≈ [0-9.e+-]+ s don't \(Newton exceeded 2 iterations/);
+  assert.ok(r.diagnostics.accepted + r.diagnostics.rejected < 400, `expected early stall stop, got ${r.diagnostics.accepted}+${r.diagnostics.rejected}`);
+  const ok = advance(m, s.state, { V: { left: 0.32 } }, { t1: 1e-7 });
+  assert.ok(ok.ok, ok.reason);
+});
