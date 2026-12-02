@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { compile as compileDevice } from '../src2/api.js';
 import { check, bath } from '../src2/kit.js';
 import { compile, SliceError } from '../src2/compile.js';
-import { solve, newton, floors } from '../src2/steady.js';
+import { solve, newton, floors, telescopesAt } from '../src2/steady.js';
 import { evaluate, workspace } from '../src2/assemble.js';
 import { advance } from '../src2/advance.js';
 import { impedance } from '../src2/impedance.js';
@@ -387,6 +387,34 @@ test('the lone solvent\'s flow is judged to its rows\' rounding: a port cell\'s 
   const sealedCell = { ...cell(1e-2), regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': 500, 'X-': 500 } }], contacts: { left: li(0.02), right: li(0) }, ports: [], grid: { hmin: L / 80, hmax: L / 80 } };
   const sm = compile(sealedCell), polar = solve(sm, null), rest = polar.ok && newton(sm, polar.state, { V: { left: 0 } });
   assert.ok(polar.ok && rest.ok && rest.diagnostics.iterations >= 1, rest?.reason ?? polar.reason);
+});
+
+test('the discarded balance\'s telescoping refuses a source planted in a conserved stretch: on a sealed lone solvent, whose water rows\' floors are lent, and with the ions taking room, whose aren\'t', () => {
+  // (the lone-solvent review of 2 Dec: no test had seen telescopes() refuse. Each law replaces one balance
+  // row of its stretches; at a solution that row is the sum of the others' residuals, so its own residual
+  // is a source there that Newton never solved. Li | LiX in water | Li at 20 mV, X⁻ and water blocked:
+  // laws for X⁻ and for the water. With the water rows' floors lent from the other rows' floors, the
+  // water's law passed a source up to 1.7e-10 mol/(m²·s) (9d8b175); lent from their rounding, its bound
+  // is 4.7e-13 (X⁻'s 3.2e-12), and a source of 5e-11, 7e-9 of the salt's flux, is refused in every law.
+  // With the ions taking room no row is lent: 6.2e-13 and 3.3e-12)
+  const source = 5e-11;
+  const vS = 1.8e-5, L = 1e-4;
+  const def = (vion) => ({ T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
+    materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { 'Li+': vion, 'X-': vion, S: vS } }, D: { 'Li+|S': 1e-9, 'X-|S': 2e-9, 'Li+|X-': 3e-10 } } } },
+    regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': 1000, 'X-': 1000 } }],
+    contacts: { left: { V: 0.02, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' }, right: { V: 0, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' } },
+    grid: { hmin: L / 20, hmax: L / 20 } });
+  for (const [vion, flowRows] of [[0, 21], [1e-6, 0]]) {
+    const { m, s, sol } = solved(def(vion));
+    assert.equal(m.layout.closures.filter((c) => c.flow).length, flowRows, `v̄_ion ${vion}: the flow rows`);
+    const clean = telescopesAt(m, s.state);
+    assert.ok(clean.laws.length === 2 && clean.bad === null, `v̄_ion ${vion}: ${clean.laws.length} laws, unplanted ${JSON.stringify(clean.bad)}`);
+    const flux = Math.abs(sol.terminals.left.current) / F;
+    clean.laws.forEach((law, j) => {
+      const { bad } = telescopesAt(m, s.state, (ws, laws) => { ws.F[laws[j].row] += source; });
+      assert.ok(bad && Math.abs(bad.F) >= source && bad.limit < 0.1 * source && source < 1e-8 * flux, `v̄_ion ${vion}, law ${j} (${m.layout.keys[law.row]}): a source of ${source} mol/(m²·s) ${bad ? `refused against ${bad.limit}` : 'passed'}`);
+    });
+  }
 });
 
 test('a face between a Maxwell–Stefan liquid and an ideal molar region: no partition at equilibrium; driven, the face links full potentials, c_A partitioned by e^{−v̄_A·λ̂} there, and no work by the closure\'s pressure (Neon\'s follow-up to §5.1)', () => {

@@ -501,6 +501,17 @@ function telescopes(model, ws, laws, opts) {
   return null;
 }
 
+// The telescoping check at a state, as newton() makes it at its end, after plant(ws, laws) has had its
+// say: { laws, bad } (bad as telescopes'). For a test that plants a source in a law's discarded balance
+// and sees it refused (test2/stefan-frame.test.js: no device had ever been seen to fail it)
+export function telescopesAt(model, state, plant = () => {}, options = {}) {
+  const opts = { ...OPTIONS, ...options }, ws = workspace(model);
+  evaluate(model, state.u, state.uLo, state.driveSample, ws);
+  const laws = lawsOf(model, model.drive(state.controls ?? {}), stateFacts(model.layout, model.facts, ws).amounts, ws.amount);
+  plant(ws, laws);
+  return { laws, bad: telescopes(model, ws, laws, opts) };
+}
+
 // Whether an evaluation is finite: every residual row and every operator coefficient.
 function finite(ws) {
   for (const v of ws.F) if (!Number.isFinite(v)) return false;
