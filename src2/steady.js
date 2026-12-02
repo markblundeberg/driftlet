@@ -86,7 +86,10 @@
 // (chargeHomotopy): each scaled by λ, the policy above at λ = 0, then Newton warm from each stage
 // to λ = 1, its step doubling on a pass and halving on a refusal down to 1e-3. The last stage is
 // the device's own model, its constants restored exactly and every check applying
-// (diagnostics.homotopy: its stages); refused, the reason adds where it stalled.
+// (diagnostics.homotopy: its stages); refused, the reason adds where it stalled. Before it, where
+// the model has light, a homotopy in the light (lightHomotopy): every light's rate scaled from 1e-30
+// up to its own, the policy (the charge homotopy its fallback) at the dimmest, then Newton warm from
+// each stage (diagnostics.light: its stages and the last scale reached).
 // After this policy certifies the requested drive, a result whose finish doesn't bound its state
 // is refined (bounded()): Newton again from the certified state, on island rows wherever it has
 // islands, to a correction RESOLVED·stepTol, the damped step and every check applying again. Its
@@ -1230,6 +1233,11 @@ function policy(model, state, controls, options) {
   // (only where the policy found no state at rest: a ramp that stalls on its way from one, as at a
   // held current past a fold, is no start's to mend)
   if (!result.ok && options.identities !== false && result.diagnostics.rampStalled === undefined) {
+    const g = lightHomotopy(model, state, controls, options);
+    if (g?.ok) result = g;
+    else if (g) result = { ...result, reason: `${result.reason}; and the light ramped up from ${LIGHT_FROM} of its own: ${g.reason}`, diagnostics: { ...result.diagnostics, light: g.diagnostics.light } };
+  }
+  if (!result.ok && options.identities !== false && result.diagnostics.rampStalled === undefined) {
     const h = chargeHomotopy(model, state, controls, options);
     if (h?.ok) result = h;
     else if (h) result = { ...result, reason: `${result.reason}; and a homotopy in the faces' zero-charge offsets: ${h.reason}`, diagnostics: { ...result.diagnostics, homotopy: h.diagnostics.homotopy } };
@@ -1401,6 +1409,48 @@ function foldHint(trail, name, model, state) {
   const m = trail.length - 1, first = slope(1), s1 = slope(m - 2), s2 = slope(m - 1), s3 = slope(m);
   if (!(Math.abs(s3) >= 4 * Math.abs(first) && Math.abs(s3) > Math.abs(s2) && Math.abs(s2) > Math.abs(s1))) return '';
   return `. ${name}'s voltage was turning faster and faster per unit of current, ${(Math.abs(s3) / Math.abs(first)).toPrecision(2)} times the ramp's first step at its last: a current fold (the I–V curve's turning point) likely lies just past the stall, beyond which this leg carries no steady state (branch in the current traces through it to the other leg)`;
+}
+
+// A homotopy in the light: where the policy refused, every light's rate (each channel a light drives,
+// a constant law's rate: features.js light) scaled by s, solved at s = 1e-30 by the policy (the charge
+// homotopy below its fallback there), then Newton warm from each stage to s = 1, s growing by a factor
+// that squares on success (to 100 at most) and takes its square root on a stall (refused below 1.5):
+// 1.x's generation continuation (src/steady.js), whose schedule this is. A lit junction's carriers
+// sit decades from the dark start's, its quasi-levels split by ~ln(G); a cold Newton under the whole
+// light can stall where the dark device's converges at once (stress2's semi 15, a lit GaAs junction:
+// dark in 10 iterations, a tenth of its light in 31, a half or all of it stalled at the junction, its
+// open circuit converging under Node 22's draws and stalling under 24's, an ulp away). The last stage
+// runs on the lights' own rates, restored exactly, so every check is the true model's. null where the
+// model has no light; else the result, diagnostics.light { stages, scale } (the last scale reached).
+const LIGHT_FROM = 1e-30;
+function lightHomotopy(model, state, controls, options) {
+  const lit = model.layout.channels.filter((c) => c.work?.by === 'light' && c.law && c.params.length === 1);
+  if (!lit.length) return null;
+  const rates = lit.map((c) => c.params[0]);
+  const set = (s) => { forgetEvaluations(model); lit.forEach((c, k) => { c.params[0] = s === 1 ? rates[k] : s * rates[k]; }); };
+  let stages = 0, scale = LIGHT_FROM;
+  try {
+    set(scale);
+    let at = solveSteady(model, state, controls, options);
+    if (!at.ok && at.diagnostics.rampStalled === undefined) {
+      const h = chargeHomotopy(model, state, controls, options);
+      if (h?.ok) at = h;
+    }
+    if (!at.ok) return { ok: false, reason: `at ${LIGHT_FROM} of it: ${at.reason}`, diagnostics: { light: { stages, scale: 0 } } };
+    let factor = 100;
+    while (scale < 1) {
+      const next = Math.min(1, scale * factor);
+      set(next);
+      const r = runNewton(model, at.state, controls, options);
+      stages++;
+      if (r.ok) { at = r; scale = next; factor = Math.min(100, factor * factor); continue; }
+      factor = Math.sqrt(factor);
+      if (factor < 1.5) return { ok: false, reason: `stalled past ${scale.toPrecision(3)} of it: ${r.reason}`, diagnostics: { light: { stages, scale } } };
+    }
+    return { ...at, diagnostics: { ...at.diagnostics, light: { stages, scale } } };
+  } finally {
+    set(1);
+  }
 }
 
 // A homotopy in the zero-charge offsets: where the policy refused, every capacitive store's
