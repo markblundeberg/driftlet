@@ -70,7 +70,8 @@ export const EVALUATED = ['Fhi', 'Flo', 'Fall', 'Sall', 'scaleAll', 'Q', 'rowJ',
 // its last few, their inputs and the arrays EVALUATED, and one asked at the same inputs to the bit is
 // copied, not recomputed. (A warm solve of the pn page's diode, 258 nodes, then evaluated its state four
 // times more: its warnings, solution(), its grid layers and its cautions, 1.6 ms of its 15: 2.0/frame-speed.)
-// What a model's constants are can change in place only under steady's charge homotopy, which forgets them.
+// What a model's constants are can change in place only under steady's homotopies (the charge homotopy's
+// zero-charge offsets, the light homotopy's rates), each of which forgets them at every change.
 const RECENT = 4, recent = new WeakMap();
 export function rememberEvaluation(model, u, uLo, V, ws) {
   let list = recent.get(model);
@@ -108,7 +109,8 @@ export const resetAssemblyWork = () => { assemblyWork.evaluations = 0; assemblyW
 // and the J and Jr stencils' scatters. The arithmetic is the records' own, term for term and in the
 // same order (addTerm's, inlined as term below), so an evaluation is the same to the bit; what goes
 // is the walk through objects. An input's constant is read from its record at each evaluation
-// (steady's charge homotopy scales it in place).
+// (steady's charge homotopy scales it in place; the light homotopy scales a channel's params, read by
+// reference).
 const kernels = new WeakMap();
 function kernelOf(L) {
   let K = kernels.get(L);

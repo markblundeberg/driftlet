@@ -7,7 +7,7 @@
 // storage and the terminal's Gauss/plate change; each shared face tie's flux (ties, in
 // the face list's order) is read from a side's balance with the same storage change. The
 // equation owns reusable work arrays.
-// A stalled fixed step can retry with an equivalent island row. Its residual sums the
+// A stalled fixed step or a failed species cut can retry with an equivalent island row. It sums the
 // weighted storage increments and the net channel rates, cancelling internal transfers
 // before multiplying by the step length. A current- or resistance-driven terminal's row is read at
 // a cut the same way (terminal-cuts.js: cutEquation, its cut chosen at the first step's state;
@@ -26,6 +26,10 @@
 // first step 1.6e-23 s). So is a closed charge cluster's (clusters.js: a strictly neutral node, a
 // face between two such sides), and in a step too short for its transport to pin its potential one
 // of them becomes its charge continuity: the rule the jump's projection follows at h = 0.
+// For an ordinary Gauss row that stalls Newton near its root, the retry reads F(old) + ΔF
+// from the start of the step. This keeps the same equation while the iterates' changes of
+// charge stay smooth below the rounding of their absolute values. The finish also checks F(new)
+// from the ordinary assembly, at the original row tolerance.
 // The reading's equation (useReading, for state-current.js's Ramo weight) is the step's matrix at
 // h = 0 with every row the trajectory solves as a rate read as one: a rate row that stores nothing,
 // a terminal's row whose own part stores nothing beside a conductor's rows folded in, a closed
@@ -45,16 +49,13 @@ import { closedClusters } from './clusters.js';
 const EPS = Number.EPSILON, SPLIT = 134217729; // (Dekker's split, kernels/sum.js)
 const rateAt = (x, c) => c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot] + x.uLo[c.slot];
 
-// Gauss rows' contributors (each charge channel's end and each store booked there, with its weight
-// in the row): every Gauss row where the device has a conductor's face (a signed store on a balance
-// row), else a closed cluster's (clusters.js, whose two forms then solve one equation, the start's
-// neutrality carried in both); null elsewhere, or where a contributor's change isn't a stable
-// difference (a law with no change).
-function gaussIncrements(L, clusterRows) {
-  const conductor = L.stores.some((st) => st.law.signed && st.row >= 0 && st.row < L.n);
-  if (!conductor && !clusterRows.size) return null;
+// The selected Gauss rows' contributors: each charge channel's end and each store booked
+// there, with its weight in the row. The increment is available when every contributor
+// has a stable difference.
+function gaussIncrements(L, includes) {
   const out = new Map();
-  for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'gauss' && (conductor || clusterRows.has(r))) out.set(r, { row: r, channels: [], stores: [] });
+  for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'gauss' && includes(r)) out.set(r, { row: r, channels: [], stores: [] });
+  if (!out.size) return null;
   for (const c of L.channels) {
     for (const e of c.ends) {
       const g = out.get(e.row);
@@ -261,10 +262,19 @@ function symbolicPart(model) {
   const potential = Uint8Array.from(L.kind, (k) => Number(k === 'level' || k === 'phi'));
   const motionTerms = { start, slope: Int32Array.from(terms, (t) => t[0]), slot: Int32Array.from(terms, (t) => t[1]), weight: Float64Array.from(terms, (t) => t[2]),
     reaches: Uint8Array.from(terms, (t) => t[3] && potential[t[1]]) };
-  // each Gauss row's contributions, for its increment beside a conductor (null: read absolute)
-  const gaussIncrement = gaussIncrements(L, new Set(clusters.flatMap((c) => c.gauss)));
+  // Carry the Gauss residual beside conductors and in closed charge clusters. Prepare the
+  // ordinary rows' increments only when a Newton retry needs them.
+  const conductor = L.stores.some((st) => st.law.signed && st.row >= 0 && st.row < L.n);
+  const clusterRows = new Set(clusters.flatMap((c) => c.gauss));
+  const carriesGauss = r => conductor || clusterRows.has(r);
+  const gaussIncrement = gaussIncrements(L, carriesGauss);
+  let ordinaryGauss;
+  const anchorRows = () => {
+    if (ordinaryGauss === undefined) ordinaryGauss = gaussIncrements(L, r => !carriesGauss(r));
+    return ordinaryGauss;
+  };
   return { balance, terminalRows, clusters, gaussForm, continuityForm, reading, cutTerminals: terminalCuts(model), rowShapes: new Map(), motionTerms,
-    gaussIncrement, ties: tieReader(model) };
+    gaussIncrement, anchorRows, ties: tieReader(model) };
 }
 // Each model's symbolic part, leased (stability.js's pencil cache, the same rule): the kept one when no
 // live equation holds it, else (a call nested inside another on the same model, a drive that steps
@@ -284,7 +294,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const L = model.layout, D = model.facts;
   const { n, nRows, stencils: S } = L;
   const lease = symbolicLease(model);
-  const { balance, terminalRows, clusters, gaussForm, continuityForm, reading, cutTerminals, rowShapes, motionTerms, gaussIncrement, ties } = lease.symbolic;
+  const { balance, terminalRows, clusters, gaussForm, continuityForm, reading, cutTerminals, rowShapes, motionTerms, gaussIncrement, anchorRows, ties } = lease.symbolic;
   let active = gaussForm;
   const clusterOld = new Float64Array(clusters.length);
   const F = new Float64Array(n), scale = new Float64Array(n), sensitivity = new Float64Array(n);
@@ -318,7 +328,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   // (the shared ties' reader and the Gauss rows' increments are the model's: in the symbolic part)
   const incrementAcc = new Float64Array(2), incrementAcc2 = new Float64Array(2), storeChange = new Float64Array(L.stores.length);
   const changeInputs = Array.from({ length: L.arity + 1 }, (_, k) => new Float64Array(k));
-  let old, h, a, b;
+  let old, h, a, b, anchoredGauss = null;
 
   // A channel's change under the final Newton correction; scale the correction's rounding
   // against that channel's inputs rather than the fastest process in the block.
@@ -348,9 +358,19 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     return Math.abs(hi + lo) + 8 * EPS * gross + levelFloor(sensitivity, pairResolution);
   }
 
+  function incrementGauss(list, x, anchor) {
+    for (const { row, channels, stores } of list) {
+      incrementAcc[0] = anchor ? old.ws.Fhi[row] : 0;
+      incrementAcc[1] = anchor ? old.ws.Flo[row] : 0;
+      for (const [c, w] of channels) addTerm(incrementAcc, w, channelChange(c, x), 0);
+      for (const [st, w] of stores) addTerm(incrementAcc, w, storeChange[st.index], 0);
+      F[row] = incrementAcc[0];
+      compensation[row] = incrementAcc[1];
+    }
+  }
   function residual(x) {
     changes(old, x, amount, plate);
-    if (gaussIncrement) storeChange.set(amount);
+    if (gaussIncrement || anchoredGauss) storeChange.set(amount);
     compensation.fill(0);
     rowStorage.fill(0);
     storageGross.fill(0);
@@ -377,15 +397,8 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       scale[r] = w * ws.scale[r] + storageGross[r];
       sensitivity[r] = w * ws.rowJ[r];
     }
-    if (gaussIncrement) {
-      for (const { row, channels, stores } of gaussIncrement) {
-        const acc2 = incrementAcc;
-        acc2[0] = 0; acc2[1] = 0;
-        for (const pair of channels) { const c = pair[0], w = pair[1]; addTerm(acc2, w, channelChange(c, x), 0); }
-        for (const pair of stores) { const st = pair[0], w = pair[1]; addTerm(acc2, w, storeChange[st.index], 0); }
-        F[row] = acc2[0]; compensation[row] = acc2[1];
-      }
-    }
+    if (gaussIncrement) incrementGauss(gaussIncrement, x, false);
+    if (anchoredGauss) incrementGauss(anchoredGauss, x, true);
     for (const st of L.stores) {
       if (st.row < 0 || st.row >= n) continue;
       const r = st.row;
@@ -591,6 +604,13 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
 
   function check(x, correction) {
     const { ws } = x;
+    if (anchoredGauss) {
+      for (const { row } of anchoredGauss) {
+        if (!(Math.abs(ws.F[row]) <= Number.MIN_VALUE + rowFloor(ws.scale[row], ws.rowJ[row], opts.rowTol, opts.levelTol))) {
+          return `the absolute Gauss balance at ${L.keys[row]} exceeds its row tolerance`;
+        }
+      }
+    }
     stretchHi.fill(0); stretchLo.fill(0); stretchDrift.fill(0); stretchGross.fill(0); stretchAmount.fill(0);
     rowStorageDrift.fill(0); source.fill(0); sourceGross.fill(0); sourceDrift.fill(0); rowReach.fill(0);
     let mobile = 0, bulkCharge = 0, chargeGross = 0, mobileGross = 0, mobileDrift = 0;
@@ -840,10 +860,15 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     get chargeNoise() { return chargeNoise; },
     get currentResolution() { return currentResolution; },
     residual, check, islandEquation, cutEquation, rates, storageRows,
+    anchorGauss() {
+      anchoredGauss = anchorRows();
+      return anchoredGauss !== null;
+    },
     // (its lease on the model's symbolic part, symbolicLease: once the caller is done with it)
     release: () => lease.release(),
     use(before, older, dt, last) {
       old = before;
+      anchoredGauss = null;
       h = dt;
       const q = older ? dt / last : 0;
       a = 1 + q / (1 + q);
@@ -877,6 +902,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     // whose rates H sums (its drive part is Σ w·∂F_r/∂V̂), asRate: the rate rows read as rates,
     // singular: each closed cluster left out, its Gauss rows (its continuity beyond the frame) }.
     useReading(x) {
+      anchoredGauss = null;
       old = x; h = 0; a = 1; b = 0;
       previousAmount.fill(0); previousPlate.fill(0);
       const part = reading();

@@ -191,7 +191,8 @@ or lacks throws its form when read.
 1.x's `advance(tEnd, opts)` took an absolute end time and traced every accepted step. 2.0's takes
 `{ from, by }` (a duration) or `{ from, to }` (a time on the state's clock), a waveform as a control
 of the call (`V: { right: ramp(…) }`: never in the definition), and records only what you ask for,
-`record: { every }` or `{ times }`, each time landed on exactly. The trace's terminals are by name
+`record: { every }` or `{ times }`, each time landed on exactly (under `promise: false`, below, a time
+inside a step is read from the step's interpolant). The trace's terminals are by name
 and into the device; the charge each passed since the call began is `passed`.
 
 ```js 1.x
@@ -214,8 +215,13 @@ The accuracy knob changed too. 1.x's `tol` was each step's error in thermal unit
 (1e-3) is relative, with global error control, and by default each terminal current's error is
 carried and held within its promise (docs/internals.md). That costs steps: this run takes 905
 where 1.x took 55, measured at f295f98 (on 1.x's silicon the two end currents agree to 12 digits).
-`promise: false` is 1.x's per-step policy, with no error estimate (237 steps here), for a page's
-animation.
+`promise: false` is per-step control at rtol, as 1.x's pages ran, with no error estimate and no claim
+on the error beyond each step's own, for a page's animation: 225 steps here, recorded or not, since a
+record time inside a step is read from the step's interpolant (BDF2's quadratic, the current its slope)
+rather than cutting a step to land on it. What that measures: the Fe CV recorded every mV within 1.0e-3
+of the peak of the promised trace, the axon's V_m within 2.5 mV at rtol 1e-3
+(test2/advance-promise-off.test.js); 1.x's pages, read at their own steps, ran within 4.3e-3 of that
+CV's peak.
 
 What the 1.x spellings meet:
 - `dev.advance(tEnd)`: `CallError: advance takes one options object in 2.0: advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)`
@@ -316,7 +322,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | advance `probes` | `record: { every \| times, probes }`, read at each time landed on, `r.trace.probes[j]` | `CallError: advance: probes moved into record in 2.0: record: { every: Δt, probes: [{ x, species }, { interface: 'A|B', gate }] }…` |
 | probe `{ interface: 0, species }` / `{ interface: 0, gate }`; `region: 1` | `{ interface: 'A|B', flux }` / `{ interface: 'A|B', gate }`; `region: 'name'` | a `CallError` naming the 2.0 form |
 | advance's automatic trace, `done`, `rejected`, `steps` | `record`; `done`; `r.diagnostics.accepted`, `.rejected` | change 4; readouts below |
-| 1.x's per-step accuracy | `promise: false` | — |
+| 1.x's per-step accuracy | `promise: false`: per-step control at rtol, each record time inside a step read from its interpolant | — |
 | impedance `frequencies` | `f` (Hz), or `omega` (rad/s), or `rates` (s⁻¹) | `CallError: impedance: frequencies became f in 2.0 (Hz, a list: impedance({ from, f: [1, 1e3] })), or omega in rad/s` |
 | impedance `profiles` (δφ, δc per frequency) | — | **2.x** |
 | impedance `relError` | each frequency's `points[k].ok` and `.roundoff` | — |

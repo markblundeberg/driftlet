@@ -15,7 +15,8 @@ import assert from 'node:assert/strict';
 import { compile as compileDevice } from '../src2/api.js';
 import { check, bath } from '../src2/kit.js';
 import { compile, SliceError } from '../src2/compile.js';
-import { solve } from '../src2/steady.js';
+import { solve, newton, floors, telescopesAt } from '../src2/steady.js';
+import { evaluate, workspace } from '../src2/assemble.js';
 import { advance } from '../src2/advance.js';
 import { impedance } from '../src2/impedance.js';
 import { solution } from '../src2/readout.js';
@@ -341,6 +342,146 @@ test('where one species alone takes room (water, every solute of v̄ 0) its leve
   // 5. Under epsr > 0 the lone solvent keeps its store's level (in a resolved charged layer the pressure carries
   // the Maxwell stress, not built), so the port is refused there, by name
   assert.throws(() => compile(cell(0, 78)), (e) => e instanceof SliceError && /^ports\[0\]: it passes 'S' alone takes room in 'el', whose epsr > 0, so its level is its store's.*Planned: give 'el' epsr: 0/.test(e.message), 'epsr > 0: refused');
+});
+
+test('the lone solvent\'s flow is judged to its rows\' rounding: a port cell\'s water rows lent 7e-5 of what the port moves per node at k = 1e-2 (0.07 at k = 1e-5), and a state whose port moved under them is no solution', () => {
+  // (the lone-solvent review of 2 Dec, question 3. The water's balance rows are fed by v alone, their own
+  // floors rtol of the rounding in δv; row-floor.js lends them v's resolution by the rows that read it.
+  // Lent from those rows' floors (rtol·scale + atolRT·rowJ) it was 1.06e-10 mol/(m²·s), 14% of the
+  // 7.7e-10 the port moves per node at k = 1e-2 and 34 000× it at k = 1e-8, so a water flux wrong by up
+  // to that passed every row: the port's level moved by 1e-4 RT, warm from the unmoved state, the state
+  // passed at 0 iterations and only the polish's step made it right (skipped, the port's water and the
+  // bath's were 3.3e-3 apart, at k = 1e-5 and 3e-2 RT 40× apart). Lent from their rounding, 2ε of their
+  // terms and of their sensitivity, it is 5.6e-14 here, and the moved state fails the water's rows, so
+  // Newton takes its step. Below that, ε·c_S·D/h or so, the polish alone puts it right)
+  const vS = 1.8e-5, cS = 1 / vS, c1 = 100, c2 = 1000, L = 1e-4, w = 1e-5, lev = (c) => VT * Math.log(c / 1000), molar = (c) => RT * Math.log(c / 1000);
+  const cell = (k, dmu = 0) => ({ T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
+    materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { 'Li+': 0, 'X-': 0, S: vS } }, D: { 'Li+|S': 1e-9, 'X-|S': 2e-9, 'Li+|X-': 3e-10 } } } },
+    regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': c2, 'X-': c2 } }],
+    contacts: { left: { V: 0, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: lev(c1) }, 'X-': { type: 'equilibrium', offset: -lev(c1) } }, phi: 'bulk' },
+      right: { V: 0, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: lev(c2) }, 'X-': { type: 'equilibrium', offset: -lev(c2) }, S: { type: 'equilibrium', mu: molar(cS) } }, phi: 'bulk' } },
+    ports: [{ name: 'mem', region: 'el', from: 0, to: w, species: { S: { type: 'exchange', k, mu: molar(cS) + dmu * RT } } }],
+    grid: { hmin: L / 40, hmax: L / 40 } });
+  const opts = { rtol: 1e-11, atolRT: 1e-13 };
+  const look = (m, state) => {
+    const Lay = m.layout, ws = evaluate(m, state.u, state.uLo, state.driveSample, workspace(m)), out = floors(Lay, ws, opts, new Float64Array(Lay.n));
+    const rows = Lay.closures.filter((c) => c.flow && c.free >= 0).map((c) => c.free);
+    return { rows: rows.length, floor: Math.max(...rows.map((r) => out[r])), worst: Math.max(...rows.map((r) => Math.abs(ws.F[r]) / out[r])) };
+  };
+  for (const [k, dmu] of [[1e-2, 1e-4], [1e-5, 3e-2]]) {
+    const a = solved(cell(k)), perNode = Math.abs(a.sol.terminals.mem.supply.S) / (w / (L / 40));
+    const at = look(a.m, a.s.state);
+    assert.ok(at.rows === 40 && at.floor < (k === 1e-2 ? 1e-3 : 0.1) * perNode && at.worst <= 1, `k ${k}: the water rows' lent floor ${at.floor} against the ${perNode} the port moves per node`);
+    // (the port's outside level moved by dmu, warm from the unmoved state: the water it takes moves by
+    // k·dmu·w·c_S·v̄_S-ish, 3e-13 at k = 1e-2, a change the water's rows alone can see)
+    const mB = compile(cell(k, dmu)), warm = { ...a.s.state, modelKey: mB.key };
+    assert.ok(look(mB, warm).worst > 1, `k ${k}, dmu ${dmu}: the moved state passes the water's rows (worst ${look(mB, warm).worst} of its floor)`);
+    const b = solve(mB, warm), sol = b.ok && solution(mB, b.state);
+    assert.ok(b.ok && b.diagnostics.iterations >= 1 && Math.abs(sol.terminals.mem.supply.S + sol.terminals.right.supply.S) < 1e-9 * Math.abs(sol.terminals.mem.supply.S),
+      b.reason ?? `k ${k}, dmu ${dmu}: ${b.diagnostics.iterations} iterations, the port's water ${sol.terminals.mem.supply.S} against the bath's ${sol.terminals.right.supply.S}`);
+  }
+  // (the rows' rounding is 2ε of their sensitivity too, not of their terms alone: a species at rest has net
+  // rates that are rounding themselves, and from a sealed cell's ions at rest the water's rows were lent
+  // so little that a warm Newton from 20 mV back to rest stalled at 80 cells, its water rows at 8e-38)
+  const li = (V) => ({ V, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' });
+  const sealedCell = { ...cell(1e-2), regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': 500, 'X-': 500 } }], contacts: { left: li(0.02), right: li(0) }, ports: [], grid: { hmin: L / 80, hmax: L / 80 } };
+  const sm = compile(sealedCell), polar = solve(sm, null), rest = polar.ok && newton(sm, polar.state, { V: { left: 0 } });
+  assert.ok(polar.ok && rest.ok && rest.diagnostics.iterations >= 1, rest?.reason ?? polar.reason);
+});
+
+test('bath() in a liquid writes a composition that fills its volume at the ambient pressure, the pure solvent\'s: a hand-written molar level agrees in the dilute limit, a sealed solvent fills it, and a sealed region sits at it', () => {
+  // (the lone-solvent review of 2 Dec, question 4. A bath's levels are full potentials, μ_i = μ°_i +
+  // RT·(ln(c_i/c_ref) + v̄_i·(p̂ − c_T)), at p̂ = 1/v̄_S, the solvent's pure liquid's (docs/kit.md). At p̂ = 0
+  // (9d8b175) every level sat RT·v̄_i·c_T below a molar one written by hand: a cell of ions of v̄ 1e-5 at
+  // rest between a lithium electrode and a bath, uniform at molar levels, polarized to 1696 | 1000
+  // mol/m³; c_T summed the listed species alone, so with the water sealed the cell held 1750 where the
+  // bath said 1000; and a composition that didn't fill the volume was taken silently, water stated at
+  // 40000 held 55 555.6)
+  const vS = 1.8e-5, cS = 1 / vS, L = 1e-4, vion = 1e-5, fill = (c, v = vion) => (1 - 2 * v * c) / vS;
+  const salt = (v, right, left, more = {}) => ({ T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }, ...(more.A ? [{ name: 'A', z: 0, cRef: 1000 }] : [])],
+    materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 }, ...(more.A && { A: { mu0: 0 } }) },
+      maxwellStefan: { closure: { volumes: { 'Li+': v, 'X-': v, S: vS, ...(more.A && { A: more.A }) }, ...(more.solvent && { solvent: more.solvent }) }, D: { 'Li+|S': 1e-9, 'X-|S': 2e-9, 'Li+|X-': 3e-10, ...(more.A && { 'A|S': 5e-10, 'Li+|A': 2e-10, 'X-|A': 2e-10 }) } } } },
+    regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': 1000, 'X-': 1000, ...(more.A && { A: 1 }) } }],
+    contacts: { left: left ?? { V: 0, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' }, right }, grid: { hmin: L / 20, hmax: L / 20 } });
+  const run = (d) => { const r = compileDevice(d).solve(); assert.ok(r.ok, r.reason); return r; };
+  const level = (c, v, cT) => RT * (Math.log(c / 1000) + v * (cS - cT));
+  // 1. The levels are the formula's: the bath() cell and the same cell with its right contact written by
+  // hand at those levels agree node by node (and so the far end's 1008.485 is the old tree's for those
+  // levels, to 16 digits). The ions' v̄ shifts each by v̄(c_T − 1/v̄_S) from a molar level, 8.9e-3 RT at
+  // 1000 mol/m³ and 8.9e-6 at 1: a molar electrode on the left polarizes the cell by about that, not by the
+  // 0.56 RT each of p̂ = 0
+  const byHand = (c) => { const cT = 2 * c + fill(c), Vx = -level(c, vion, cT) / F;
+    return { V: 0, terminal: 'X-', species: { 'Li+': { type: 'equilibrium', offset: level(c, vion, cT) / F - Vx }, 'X-': { type: 'equilibrium', offset: 0 }, S: { type: 'equilibrium', mu: level(fill(c), vS, cT) } }, phi: 'bulk' }; };
+  for (const c of [1000, 1]) {
+    const molarLi = { V: 0, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 2 * VT * Math.log(c / 1000) } }, phi: 'bulk' }; // (at rest against a molar bath read by X⁻ at V 0)
+    const a = run(salt(vion, bath({ 'Li+': c, 'X-': c, S: fill(c) }, { reference: 'X-', V: 0 }), molarLi)), b = run(salt(vion, byHand(c), molarLi));
+    const off = Math.max(...a.c['Li+'].map((x, g) => Math.abs(x / b.c['Li+'][g] - 1)));
+    const far = a.c['Li+'][0] / a.c['Li+'].at(-1) - 1;
+    assert.ok(off < 1e-12 && Math.abs(a.c['Li+'].at(-1) / c - 1) < 1e-12 && far > 0 && far < (c === 1 ? 3e-5 : 1e-2), `c ${c}: bath() against its levels by hand ${off}; the cell's far end over its bath end − 1: ${far}`);
+  }
+  // 2. A sealed solvent: the bath's liquid is its listed salt and the water that fills the rest, so the cell
+  // holds the bath's 1000 exactly (the other end a full bath, open: the region's pressure the ambient one;
+  // or, the ions of v̄ 0, a sealed region, at the ambient pressure too)
+  const sealedS = (c) => bath({ 'Li+': c, 'X-': c }, { reference: 'X-', V: 0, sealed: ['S'] });
+  for (const [what, d] of [['a full bath at the left', salt(vion, sealedS(1000), bath({ 'Li+': 1000, 'X-': 1000, S: fill(1000) }, { reference: 'X-', V: 0 }))], ['lone, sealed', salt(0, sealedS(1000))]]) {
+    const r = run(d);
+    assert.ok(r.c['Li+'].every((x) => Math.abs(x / 1000 - 1) < 1e-12) && r.c['X-'].every((x) => Math.abs(x / 1000 - 1) < 1e-12), `${what}: the cell holds ${r.c['Li+'].at(-1)} | ${r.c['Li+'][0]} where the bath says 1000`);
+  }
+  // 3. Pure solvent reads its molar level, and a sealed region sits at the same pressure: water's level at a
+  // dilute bath is RT ln(c_S/c_ref) less van 't Hoff's RT·v̄_S·2c, and in a sealed cell of the salt
+  // (lithium electrodes, water and X⁻ blocked) RT ln(c_S/c_ref) − RT·v̄_S·2c at every node (it was 1 RT
+  // below, at p̂ = 0)
+  const dilute = run(salt(0, bath({ 'Li+': 1e-3, 'X-': 1e-3, S: cS }, { reference: 'X-', V: 0 })));
+  assert.ok(Math.abs(dilute.mu.S.at(-1) / RT - (Math.log(cS / 1000) - 2e-3 * vS)) < 1e-12, `water at a dilute bath: ${dilute.mu.S.at(-1) / RT} RT vs ${Math.log(cS / 1000)}`);
+  const li = { V: 0, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' };
+  const closed = run(salt(0, li, li));
+  assert.ok(closed.mixtures[0].ends.left === 'closed' && closed.mixtures[0].ends.right === 'closed' && closed.mu.S.every((m) => Math.abs(m / RT - (Math.log(cS / 1000) - 2000 * vS)) < 1e-12), `water in a sealed cell: ${closed.mu.S[0] / RT} RT vs ${Math.log(cS / 1000) - 2000 * vS}`);
+  // 4. A composition that doesn't fill the volume is refused, naming what fills it; two species taking room
+  // sealed, or the sealed one with no room left, are refused; several neutral species taking room (sucrose
+  // A in water) need the solvent named, and named, water's level is the formula's at 1/v̄_S
+  const refused = (d, re) => assert.throws(() => compileDevice(d), (e) => re.test(e.message), `expected ${re}`);
+  refused(salt(vion, bath({ 'Li+': 1000, 'X-': 1000, S: cS }, { reference: 'X-', V: 0 })), /contacts\.right\.bath\.c: its composition doesn't fill 'el''s volume \(maxwellStefan\.closure: Σ v̄_i c_i = 1\): it gives 1\.020000000\. .*'S' at 54444\.44444 mol\/m³ fills it, or seal 'S'/);
+  refused(salt(0, bath({ 'Li+': 1000, 'X-': 1000, S: 40000 }, { reference: 'X-', V: 0 })), /it gives 0\.7200000000\. .*'S' at 55555\.55556 mol\/m³ fills it/);
+  refused(salt(vion, bath({ 'Li+': 6e4, 'X-': 6e4 }, { reference: 'X-', V: 0, sealed: ['S'] })), /contacts\.right\.bath: with 'S' sealed, its liquid would be what fills .*already take 1\.20000 of it/);
+  refused(salt(vion, bath({ 'Li+': 1000, 'X-': 1000, S: fill(1000) - 1 / vS * 2.1e-4, A: 1 }, { reference: 'X-', V: 0 }), undefined, { A: 2.1e-4 }), /contacts\.right\.bath: 'el' has several neutral species taking room \('S', 'A'\), so its ambient pressure isn't known.*closure: \{ volumes, solvent: 'S' \}/);
+  const cA = 1, sucrose = { 'Li+': 1000, 'X-': 1000, A: cA, S: (1 - 2 * vion * 1000 - 2.1e-4 * cA) / vS };
+  const named = run(salt(vion, bath(sucrose, { reference: 'X-', V: 0 }), undefined, { A: 2.1e-4, solvent: 'S' }));
+  const cT = 2000 + cA + sucrose.S;
+  assert.ok(Math.abs(named.mu.S.at(-1) - level(sucrose.S, vS, cT)) < 1e-12 * RT && Math.abs(named.mu.A.at(-1) - level(cA, 2.1e-4, cT)) < 1e-12 * RT, `named: water ${named.mu.S.at(-1)} vs ${level(sucrose.S, vS, cT)}`);
+  assert.throws(() => compileDevice(salt(vion, bath({ 'Li+': 1000, 'X-': 1000, S: fill(1000) }, { reference: 'X-', V: 0 }), undefined, { solvent: 'Li+' })), /closure\.solvent: 'Li\+' is charged: the solvent is a neutral species taking room/);
+  // (and a sealed cell of it sits at the named solvent's pure liquid's pressure: water's level RT·(ln(c_S/c_ref)
+  // + v̄_S(1/v̄_S − c_T)) at every node, c_T of each node; unnamed, at the levels' reference p̂ = 0)
+  const sealedA = run(salt(vion, li, li, { A: 2.1e-4, solvent: 'S' }));
+  const offA = Math.max(...sealedA.mu.S.map((mu, g) => Math.abs(mu - level(sealedA.c.S[g], vS, sealedA.c['Li+'][g] + sealedA.c['X-'][g] + sealedA.c.A[g] + sealedA.c.S[g])) / RT));
+  assert.ok(offA < 1e-12, `a sealed cell of sucrose in water, the solvent named: water's level off the ambient pressure's by ${offA} RT`);
+});
+
+test('the discarded balance\'s telescoping refuses a source planted in a conserved stretch: on a sealed lone solvent, whose water rows\' floors are lent, and with the ions taking room, whose aren\'t', () => {
+  // (the lone-solvent review of 2 Dec: no test had seen telescopes() refuse. Each law replaces one balance
+  // row of its stretches; at a solution that row is the sum of the others' residuals, so its own residual
+  // is a source there that Newton never solved. Li | LiX in water | Li at 20 mV, X⁻ and water blocked:
+  // laws for X⁻ and for the water. With the water rows' floors lent from the other rows' floors, the
+  // water's law passed a source up to 1.7e-10 mol/(m²·s) (9d8b175); lent from their rounding, its bound
+  // is 4.7e-13 (X⁻'s 3.2e-12), and a source of 5e-11, 7e-9 of the salt's flux, is refused in every law.
+  // With the ions taking room no row is lent: 6.2e-13 and 3.3e-12)
+  const source = 5e-11;
+  const vS = 1.8e-5, L = 1e-4;
+  const def = (vion) => ({ T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
+    materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { 'Li+': vion, 'X-': vion, S: vS } }, D: { 'Li+|S': 1e-9, 'X-|S': 2e-9, 'Li+|X-': 3e-10 } } } },
+    regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': 1000, 'X-': 1000 } }],
+    contacts: { left: { V: 0.02, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' }, right: { V: 0, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' } },
+    grid: { hmin: L / 20, hmax: L / 20 } });
+  for (const [vion, flowRows] of [[0, 21], [1e-6, 0]]) {
+    const { m, s, sol } = solved(def(vion));
+    assert.equal(m.layout.closures.filter((c) => c.flow).length, flowRows, `v̄_ion ${vion}: the flow rows`);
+    const clean = telescopesAt(m, s.state);
+    assert.ok(clean.laws.length === 2 && clean.bad === null, `v̄_ion ${vion}: ${clean.laws.length} laws, unplanted ${JSON.stringify(clean.bad)}`);
+    const flux = Math.abs(sol.terminals.left.current) / F;
+    clean.laws.forEach((law, j) => {
+      const { bad } = telescopesAt(m, s.state, (ws, laws) => { ws.F[laws[j].row] += source; });
+      assert.ok(bad && Math.abs(bad.F) >= source && bad.limit < 0.1 * source && source < 1e-8 * flux, `v̄_ion ${vion}, law ${j} (${m.layout.keys[law.row]}): a source of ${source} mol/(m²·s) ${bad ? `refused against ${bad.limit}` : 'passed'}`);
+    });
+  }
 });
 
 test('a face between a Maxwell–Stefan liquid and an ideal molar region: no partition at equilibrium; driven, the face links full potentials, c_A partitioned by e^{−v̄_A·λ̂} there, and no work by the closure\'s pressure (Neon\'s follow-up to §5.1)', () => {

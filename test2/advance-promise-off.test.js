@@ -1,15 +1,17 @@
-// advance's promise: false (1.x's policy, a demo's explicit choice): per-step control, the currents
-// from the steps' ledger, no carried error, no state reading at a landing, no rerun. It is never
-// silent: the result says diagnostics.promise 'off', and currentError and voltageError are absent, not
-// NaN. Its state is a start for a promised call, as a solve's is: the promise begins there, said by
-// diagnostics.start 'unpromised'. A default call is the promise's, unchanged by the option's existence.
+// advance's promise: false (a demo's explicit choice): per-step control at rtol, as 1.x's pages ran, the
+// currents from the steps' ledger, each record time inside a step read from the step's interpolant (its
+// steps the unrecorded call's), no carried error, no state reading, no rerun, and no claim on the error
+// past each step's. Its tier is what it measures, below. It is never silent: the result says
+// diagnostics.promise 'off', and currentError and voltageError are absent, not NaN. Its state is a start
+// for a promised call, as a solve's is: the promise begins there, said by diagnostics.start 'unpromised'.
+// A default call is the promise's, unchanged by the option's existence.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
-import { advance } from '../src2/advance.js';
+import { advance, stepWatch } from '../src2/advance.js';
 import { compile as compileFacade } from '../src2/index.js';
-import { pulse, units } from '../src2/kit.js';
+import { ohmic, pulse, semiconductor, triangle, units } from '../src2/kit.js';
 import { axonDef } from './api-fixtures.js';
 import { cvCell, sweep } from './cv-fixtures.js';
 import * as fx from './slice-fixtures.js';
@@ -68,47 +70,196 @@ test('promise: true is the default to the bit: the option\'s existence leaves a 
   }
 });
 
-test('promise: false on the Fe CV lands within 1.5× 1.x\'s own accuracy of the promised trace, at 1.x\'s steps', () => {
-  // The bar: 1.5× 1.x's own accuracy on this sweep. 1.x at its demo setting (dtMax 1 mV, its per-step
-  // tolerance) against its own run at 0.03 mV steps: within 1.455e-3 A/m², 6.4e-5 of the 22.655 A/m²
-  // peak (its 0.1 mV run within 1.4e-5 of the 0.03 mV one: second order, so that reference has
-  // converged): 2.0/speed-parity, runs/cv1x.mjs. 1.5 × 1.455e-3 = 2.2e-3 A/m². (Measured here: 1.42e-3 from
-  // the promised trace, 1.52e-3 from 2.0's own converged one, promise: false at rtol 1e-7.)
+// (each accepted step's end, stepWatch: the times the trace's interpolants span)
+function watched(call) {
+  stepWatch.ends = [];
+  try { return [call(), stepWatch.ends]; } finally { stepWatch.ends = null; }
+}
+// The interpolant a record time inside a step is read from, rebuilt here from the same call's values at its
+// step ends (a call recorded at exactly those times lands on them, its steps unchanged): ends are the step
+// ends, y(j) a value there (y(−1) the start's), bdf2(j) whether step j (from ends[j − 1] to ends[j]) took
+// BDF2's formula. A BDF2 step's is the quadratic through t_{n−1}, t_n, t_{n+1}; a BE step's the line.
+function interpolant(ends, t0, j, bdf2) {
+  const a = j > 0 ? ends[j - 1] : t0, b = ends[j], h = b - a, p = j > 1 ? ends[j - 2] : t0, hp = a - p;
+  return (t, y) => {
+    const s = t - a;
+    if (!bdf2(j)) return { value: y(j - 1) + ((y(j) - y(j - 1)) * s) / h, slope: (y(j) - y(j - 1)) / h };
+    const w0 = (s * (s - h)) / (hp * (hp + h)), w1 = -((s + hp) * (s - h)) / (hp * h), w2 = (s * (s + hp)) / (h * (h + hp));
+    const d0 = (2 * s - h) / (hp * (hp + h)), d1 = -(2 * s + hp - h) / (hp * h), d2 = (2 * s + hp) / (h * (h + hp));
+    return { value: w0 * y(j - 2) + w1 * y(j - 1) + w2 * y(j), slope: d0 * y(j - 2) + d1 * y(j - 1) + d2 * y(j) };
+  };
+}
+// (the step whose span (ends[j − 1], ends[j]] holds t)
+const stepOf = (ends, t) => { let j = 0; while (ends[j] < t) j++; return j; };
+// (BDF2's formula where the step has one before it, not across a breakpoint or a jump, at a ratio within
+// its bound of 2: advance's bdf2Ratio, whose slack is ulps)
+const bdf2Where = (ends, t0, breaks) => (j) => {
+  if (j < 1) return false;
+  const a = ends[j - 1], p = j > 1 ? ends[j - 2] : t0;
+  return !breaks.includes(a) && ends[j] - a <= 2 * (a - p) * (1 + 1e-9);
+};
+
+let cv = null;
+function cvRuns() {
+  if (cv) return cv;
   const nu = 0.1, every = 1e-3 / nu, m = compile(cvCell()), sw = sweep(nu), start = solve(m, null, { V: { left: sw.from } });
   assert.ok(start.ok, start.reason);
-  const run = (promise) => advance(m, start.state, sw.drive, { t1: sw.period, breakpoints: sw.breakpoints, record: { every }, ...(promise === false && { promise }) });
-  const promised = run(true), off = run(false);
-  assert.ok(promised.ok && off.ok, `${promised.reason} ${off.reason}`);
-  assert.equal(off.diagnostics.promise, 'off');
-  const Ip = promised.trace.terminals.left.current, Io = off.trace.terminals.left.current;
-  assert.ok(same(promised.trace.t, off.trace.t) && Ip.length === 1200, 'the same landings');
-  const peak = Math.max(...Ip);
-  let worst = 0;
-  for (let k = 0; k < Ip.length; k++) worst = Math.max(worst, Math.abs(Io[k] - Ip[k]));
-  assert.ok(worst <= 2.2e-3, `max |ΔI| ${worst} A/m², ${(worst / peak).toExponential(2)} of the peak ${peak}`);
-  // 1.x's steps (1,213 for this sweep, its landings setting them), and fewer factorizations than the promised
-  // call's: 3,832 against 6,390, the promised one its try at κ = 1 kept (10,239 at κ = √rtol from the start),
-  // the difference the promise's own work, each landing's reading and the carried error
-  assert.ok(off.diagnostics.accepted < 1.15 * 1200, `${off.diagnostics.accepted} steps`);
-  assert.ok(off.diagnostics.factorizations < 0.7 * promised.diagnostics.factorizations, `${off.diagnostics.factorizations} factorizations against ${promised.diagnostics.factorizations}`);
+  const run = (o) => advance(m, start.state, sw.drive, { t1: sw.period, breakpoints: sw.breakpoints, ...o });
+  const [bare, ends] = watched(() => run({ promise: false }));
+  const [off, offEnds] = watched(() => run({ promise: false, record: { every } }));
+  const [atEnds, atEndsEnds] = watched(() => run({ promise: false, record: { at: ends } }));
+  for (const r of [bare, off, atEnds]) assert.ok(r.ok, r.reason);
+  cv = { sw, run, bare, ends, off, offEnds, atEnds, atEndsEnds };
+  return cv;
+}
+
+test('promise: false reads a record time inside a step from the step\'s interpolant: the steps are the unrecorded call\'s to the bit', () => {
+  // The Fe CV recorded every mV: its steps, each step's end and the state at the call's end, are the
+  // unrecorded call's to the bit (before, each record time cut a step: 1,292 steps where unrecorded it
+  // took 493), and so are those of the same call recorded at exactly its step ends, each landed on
+  const { bare, ends, off, offEnds, atEnds, atEndsEnds } = cvRuns();
+  assert.ok(same(offEnds, ends) && same(atEndsEnds, ends), `${offEnds.length} and ${atEndsEnds.length} steps against ${ends.length}`);
+  for (const r of [off, atEnds]) assert.ok(same(r.state.u, bare.state.u) && same(r.state.uLo, bare.state.uLo), 'the state at the end');
+  assert.equal(off.diagnostics.accepted, bare.diagnostics.accepted);
+  assert.ok(off.diagnostics.denseRecords >= 1190, `${off.diagnostics.denseRecords} of 1,200 record times read inside a step`);
+  assert.ok(same(atEnds.trace.t, ends) && atEnds.diagnostics.denseRecords === undefined, 'recorded at its step ends: each landed on');
 });
 
-test('promise: false on the axon\'s spike lands within 1.5× 1.x\'s own accuracy of the promised V_m', () => {
-  // The bar: 1.x's twin of this axon (2.0/speed's runs/axon1x.mjs: the same layers, grid, C_m and pulse,
-  // 1.x's GHK gates) recorded every 0.05 ms at its defaults against its own run at dtMax 1 µs: V_m within
-  // 1.05 mV at the landings (2.0/speed-parity). 1.5 × 1.05 = 1.58 mV. (Measured here: 1.19 mV.)
+test('promise: false\'s record times are the step\'s interpolant through the step ends: BDF2\'s quadratic, BE\'s line, the current its slope', () => {
+  // The reference: the same call recorded at exactly its step ends (above, the steps unchanged), its passed
+  // charge there the steps' own, and the interpolant rebuilt from those values alone. A record time on a
+  // step end is that end's values to the bit; one inside a step is the interpolant through the step ends:
+  // the passed charge the quadratic through t_{n−1}, t_n, t_{n+1} for a BDF2 step (the line for a BE step: the
+  // call's first, the one after the vertex), the current its slope. And the slope at a BDF2 step's end is
+  // the current the step reports there (h·I = a·ΔQ − b·ΔQ_prev is BDF2's derivative of that quadratic), so
+  // passed and current are one curve. (A linear interpolant on BDF2 steps, or one off by a step, misses this
+  // by ~1e-2 A/m²; the bound here is 1e-9 of the peak, rounding.)
+  const { sw, ends, off, atEnds } = cvRuns();
+  const P = atEnds.trace.terminals.left.passed, I = atEnds.trace.terminals.left.current, y = (j) => (j < 0 ? 0 : P[j]);
+  const bdf2 = bdf2Where(ends, 0, sw.breakpoints), peak = Math.max(...I.map(Math.abs)), tol = 1e-9 * peak;
+  let inside = 0, onEnd = 0, worstI = 0, worstP = 0, worstEnd = 0;
+  off.trace.t.forEach((t, k) => {
+    const j = stepOf(ends, t), D = off.trace.terminals.left;
+    if (ends[j] === t) {
+      onEnd++;
+      assert.ok(Object.is(D.current[k], I[j]) && Object.is(D.passed[k], P[j]) && Object.is(D.V[k], atEnds.trace.terminals.left.V[j]), `t = ${t}: the step end's values`);
+      return;
+    }
+    inside++;
+    const f = interpolant(ends, 0, j, bdf2)(t, y);
+    worstI = Math.max(worstI, Math.abs(D.current[k] - f.slope));
+    worstP = Math.max(worstP, Math.abs(D.passed[k] - f.value));
+    assert.ok(Math.abs(D.V[k] - sw.drive(t).V.left) <= 4 * Number.EPSILON * Math.abs(sw.drive(t).V.left), `t = ${t}: a held terminal reads its drive (to its thermal units' rounding)`);
+  });
+  assert.ok(inside > 1000 && onEnd >= 1, `${inside} inside, ${onEnd} on a step end`);
+  assert.ok(worstI <= tol, `the current ${worstI} A/m² from the interpolant's slope`);
+  assert.ok(worstP <= 1e-12 * Math.max(...P.map(Math.abs)), `passed ${worstP} C/m² from the interpolant`);
+  // the slope at each BDF2 step's end, the step's own current there
+  ends.forEach((b, j) => { if (bdf2(j)) worstEnd = Math.max(worstEnd, Math.abs(interpolant(ends, 0, j, bdf2)(b, y).slope - I[j])); });
+  assert.ok(worstEnd <= tol, `a BDF2 step's slope at its end ${worstEnd} A/m² from its current`);
+});
+
+test('promise: false on the axon: a V that is an unknown is read from the quadratic through the three states, and the steps are the unrecorded call\'s', () => {
+  // The axon held at a current (its right terminal's V an unknown), recorded every 0.05 ms, through the
+  // facade: its steps the unrecorded call's, and each V inside a step the interpolant through the same call's
+  // V at its step ends (the steps after each of the pulse's jumps, whose start is the jump's projection and
+  // not the step end before it, are left out: the reference has the V before the jump)
+  const dev = compileFacade(axonDef({ mirrored: false })), rest = dev.solve(), jumps = [1e-3, 2e-3];
+  const call = (o) => dev.advance({ from: rest, by: 15e-3, I: { right: pulse({ start: 1e-3, width: 1e-3, amplitude: units.uAperCm2(20) }) }, promise: false, ...o });
+  const [bare, ends] = watched(() => call({})), [off, offEnds] = watched(() => call({ record: { every: 0.05e-3 } }));
+  const [atEnds, atEndsEnds] = watched(() => call({ record: { times: ends } }));
+  for (const r of [bare, off, atEnds]) assert.ok(r.ok, r.reason);
+  assert.ok(same(offEnds, ends) && same(atEndsEnds, ends), `${offEnds.length} and ${atEndsEnds.length} steps against ${ends.length}`);
+  assert.equal(off.diagnostics.accepted, bare.diagnostics.accepted);
+  const V = atEnds.trace.terminals.right.V, y = (j) => V[j], bdf2 = bdf2Where(ends, 0, jumps);
+  let checked = 0, worst = 0;
+  off.trace.t.forEach((t, k) => {
+    const j = stepOf(ends, t), v = off.trace.terminals.right.V[k];
+    if (ends[j] === t) { assert.ok(Object.is(v, V[j]), `t = ${t}: the step end's V`); return; }
+    const a = j > 0 ? ends[j - 1] : 0, p = j > 1 ? ends[j - 2] : 0;
+    if (j < 1 || jumps.includes(a) || (bdf2(j) && (j < 2 || jumps.includes(p)))) return;
+    checked++;
+    worst = Math.max(worst, Math.abs(v - interpolant(ends, 0, j, bdf2)(t, y).value));
+  });
+  assert.ok(checked > 250, `${checked} record times checked`);
+  assert.ok(worst <= 1e-12, `V ${worst} V from the interpolant`);
+});
+
+test('promise: false\'s tier on the Fe CV: per-step control at rtol, read between its steps, within 1.0e-3 of the peak of the promised trace', () => {
+  // What it measures (not a bar the record spacing holds up: the steps are the unrecorded call's, 493 for the
+  // cycle at rtol 1e-3): the trace recorded every mV within 2.34e-2 A/m² of the promised one, 1.03e-3 of the
+  // 22.66 A/m² peak, at 6.01 s, the first record time past the vertex (a knot, where the steps restart
+  // with BE: that step's current is its mean, read flat across it; 2.33e-2 from a run at rtol 1e-7). Away
+  // from the vertex the steps' own error, within 1.5e-2 at their ends. The bound is 1.25× what's measured.
+  // 1.x's pages ran its tol 1e-3, no dtMax, at its 193 steps' ends: within 9.8e-2 of its own 0.03 mV run,
+  // 4.3e-3 of the peak (2.0/frame-speed). Recorded every mV and landed on, as before, it read 2.3e-6 off the
+  // promised trace in 1,292 steps: both calls held to the same 1 mV steps.
+  const { run, off, bare } = cvRuns();
+  const promised = run({ record: { every: 1e-3 / 0.1 } });
+  assert.ok(promised.ok, promised.reason);
+  assert.equal(off.diagnostics.promise, 'off');
+  const Ip = promised.trace.terminals.left.current, Io = off.trace.terminals.left.current;
+  assert.ok(same(promised.trace.t, off.trace.t) && Ip.length === 1200, 'the same record times');
+  const peak = Math.max(...Ip);
+  let worst = 0, at = 0;
+  for (let k = 0; k < Ip.length; k++) { const d = Math.abs(Io[k] - Ip[k]); if (d > worst) { worst = d; at = promised.trace.t[k]; } }
+  assert.ok(worst <= 2.9e-2, `max |ΔI| ${worst} A/m² at ${at} s, ${(worst / peak).toExponential(2)} of the peak ${peak}`);
+  assert.equal(off.diagnostics.accepted, bare.diagnostics.accepted);
+  assert.ok(off.diagnostics.accepted < 520, `${off.diagnostics.accepted} steps`);
+});
+
+test('promise: false\'s tier on the axon\'s spike: per-step control at rtol, within 2.5 mV of the promised V_m', () => {
+  // What it measures, at the default rtol 1e-3 recorded every 0.05 ms: V_m within 2.48 mV of the promised
+  // trace (2.52 mV of a run at rtol 1e-7) at 2.3 ms, on the upstroke, in 175 steps, the unrecorded call's.
+  // The worst sits at a step's end: the steps' own error, not the interpolant's (2.60 mV at 2.324 ms, the
+  // worst over the step ends; 2.52 over the record times inside steps). At the axon page's setting (rtol
+  // 1e-4, maxStep 5e-5 s): 0.43 mV in 502 steps. The bound is 1.25× what's measured. (Landed on, as
+  // before: 1.19 mV in 405 steps, the record spacing capping the steps.)
   const dev = compileFacade(axonDef({ mirrored: false })), rest = dev.solve();
   const run = (promise) => dev.advance({ from: rest, by: 15e-3, I: { right: pulse({ start: 1e-3, width: 1e-3, amplitude: units.uAperCm2(20) }) }, record: { every: 0.05e-3 }, ...(promise === false && { promise }) });
   const promised = run(true), off = run(false);
   assert.ok(promised.ok && off.ok, `${promised.reason} ${off.reason}`);
   assert.equal(off.diagnostics.promise, 'off');
-  assert.ok(same(promised.trace.t, off.trace.t) && promised.trace.t.length === 300, 'the same landings');
+  assert.ok(same(promised.trace.t, off.trace.t) && promised.trace.t.length === 300, 'the same record times');
   const Vm = (r) => r.trace.terminals.right.V.map((v, k) => v - r.trace.terminals.left.V[k]);
   const a = Vm(promised), b = Vm(off);
   let worst = 0;
   for (let k = 0; k < a.length; k++) worst = Math.max(worst, Math.abs(a[k] - b[k]));
-  assert.ok(worst <= 1.58e-3, `max |ΔV_m| ${(worst * 1e3).toFixed(3)} mV`);
-  assert.ok(off.diagnostics.accepted < 1.3 * 353, `${off.diagnostics.accepted} steps (1.x's twin 353)`);
+  assert.ok(worst <= 3.1e-3, `max |ΔV_m| ${(worst * 1e3).toFixed(3)} mV`);
+  assert.ok(off.diagnostics.accepted < 190, `${off.diagnostics.accepted} steps`);
+});
+
+test('promise: false: a call that starts on a knot of its waveform restarts its steps there, as a call stepping across the knot does', () => {
+  // A chain of frames from a triangle's vertex: a straight call to the vertex, then 40 frames each a
+  // twentieth of its mean step. Inside a call a knot is a breakpoint, and the step after it is BE, no
+  // BDF2 history straddling the corner; a frame that starts on the knot from the last frame's state had
+  // that history across it, and its steps were rejected and shrunk: 24 rejections in the 40 frames, 220
+  // steps, 134 of them in the first frame (2.0/frame-speed). Restarted there, 1 and 217 (131: the corner
+  // itself takes them, one call across the vertex taking 142 steps past it, its first 5e-15 s). The
+  // promised call keeps its history (unchanged).
+  const dev = compileFacade({ T: 300, library: [semiconductor('Si')],
+    regions: [{ name: 'n', material: 'Si', length: units.um(1), donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], grid: { hmin: units.nm(1), hmax: units.nm(20) } });
+  const period = 2e-7, V = { right: triangle({ from: 0, to: 0.4, period }) };
+  const straight = dev.advance({ from: dev.solve(), to: period / 2, V, promise: false });
+  assert.ok(straight.ok, straight.reason);
+  const frame = period / 2 / straight.diagnostics.accepted / 20;
+  let r = straight, rejected = 0, steps = 0;
+  for (let k = 0; k < 40; k++) {
+    r = dev.advance({ from: r, by: frame, V, promise: false });
+    assert.ok(r.ok, `frame ${k}: ${r.reason}`);
+    if (k === 0) assert.ok(r.diagnostics.be >= 1, `the first frame starts with BE: ${r.diagnostics.be} BE steps`);
+    rejected += r.diagnostics.rejected; steps += r.diagnostics.accepted;
+  }
+  assert.ok(rejected <= 3, `${rejected} rejections in 40 frames (${steps} steps)`);
+  // where it ends, against one call from rest to the same time at rtol 1e-6
+  const ref = dev.advance({ from: dev.solve(), to: r.time, V, promise: false, rtol: 1e-6 });
+  assert.ok(ref.ok, ref.reason);
+  const I = r.terminals.right.current, Iref = ref.terminals.right.current;
+  assert.ok(Math.abs(I - Iref) <= 1e-5 * Math.abs(Iref), `${I} against ${Iref} A/m²`);
+  // the promised frame from the vertex: its history carried on, as before
+  const p = dev.advance({ from: dev.advance({ from: dev.solve(), to: period / 2, V }), by: frame, V });
+  assert.ok(p.ok && p.diagnostics.be === 0, `${p.reason ?? ''} ${p.diagnostics.be} BE`);
 });
 
 test('a demo alternating the tiers needs no solve between: a promised call from a promise: false state begins its promise there, and says so', () => {

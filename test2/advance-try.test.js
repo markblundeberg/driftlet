@@ -107,3 +107,15 @@ test('the axon\'s upstroke, its error growing: the try abandoned at the first la
   assert.ok(same(r.state.u, k.state.u), 'the call at κ = √rtol, to the bit');
   assert.deepEqual(r.trace.terminals.right.V, k.trace.terminals.right.V);
 });
+
+test('outside the try (κ = √rtol from the start), the states\' carried error is still read at the end: diagnostics.currentPromise.state, within the promise', () => {
+  const k = rampedDiode()(STRICT);
+  assert.ok(k.ok, k.reason);
+  assert.equal(k.diagnostics.trial, undefined);
+  const s = k.diagnostics.currentPromise?.state;
+  assert.ok(s && Number.isFinite(s.ratio) && s.ratio > 0, JSON.stringify(s));
+  assert.ok(s.row ?? s.store, JSON.stringify(s));
+  assert.equal(s.time, 1e-6);
+  assert.equal(s.landing, undefined);
+  assert.ok(s.ratio < 3, `the interior read ${s.ratio}× its scale, over the promise`);
+});

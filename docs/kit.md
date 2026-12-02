@@ -84,10 +84,19 @@ console.log(`I = ${sol.current.toFixed(1)} A/m²`);
   (for Cl⁻ a chlorine electrode, −μ°(AgCl)/F = 1.138 V above an Ag/AgCl wire in the same bath),
   which is all one between two alike and not against a metal. (`offset` places the reference
   species relative to the terminal voltage, its level at V + `offset`, e.g. to read a
-  solution's potentials against SHE; it adds to a reference electrode's own.) In a strictly neutral
-  Maxwell–Stefan liquid under a closure of volumes, a bath's levels are its full potentials at the
-  levels' reference pressure, $`\mu^\circ + RT(\ln(c/c_\mathrm{ref}) - \bar v\,c_T)`$, so two baths of one
-  liquid are at one pressure (two at different pressures are refused). Every species a bath lists is held at its level there, so
+  solution's potentials against SHE; it adds to a reference electrode's own.) In a Maxwell–Stefan
+  material a bath's composition must fill its volume, $`\sum_i \bar v_i c_i = 1`$ (refused otherwise, naming
+  the solvent's concentration that fills it); a species taking room that the bath seals (its water,
+  say, behind a membrane passing the salt) is what fills it. In a strictly neutral liquid under a
+  closure of volumes the levels are full potentials, and a bath writes them at the **ambient
+  pressure**, the pure solvent's: $`\mu_i = \mu_i^\circ + RT\,[\ln(c_i/c_\mathrm{ref}) + \bar v_i(1/\bar v_S - c_T)]`$
+  with $`c_T = \sum_i c_i`$ and $`\bar v_S`$ the solvent's partial molar volume. So pure solvent reads
+  $`\mu^\circ + RT\ln(c_S/c_\mathrm{ref})`$, a molar level written by hand ($`\mu^\circ + RT\ln(c/c_\mathrm{ref})`$,
+  which is the full potential at $`\hat p = c_T`$) agrees with a bath's in the dilute limit and differs by
+  $`RT\bar v_i(c_T - 1/\bar v_S)`$ beyond it, a region with no open end sits at the same pressure, and
+  two baths of one liquid are at one (two at different pressures are refused). The solvent is the
+  liquid's one neutral species taking room; where several do (sucrose in water), name it,
+  `maxwellStefan: { closure: { volumes, solvent: 'S' } }`, or bath() refuses. Every species a bath lists is held at its level there, so
   one absent from the bulk (a product) is given as a trace, not 0. One the bath leaves out is not
   held at zero but blocked there, sealed in: HCl | KCl written without each other's cation gives
   E = 0, not its 26.85 mV junction, because each cation is walled in by the other's bath. (2.0's

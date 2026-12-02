@@ -275,6 +275,8 @@ export function waveAt(w, t, side) {
   const k = ts.findLastIndex((x) => x <= s);
   return vs[k] + ((vs[k + 1] - vs[k]) * (s - ts[k])) / (ts[k + 1] - ts[k]);
 }
+// whether t is one of w's knots, to the bit, as knots() writes them
+const onKnot = (w, t) => { const d = Math.max(Math.abs(t), w.t.at(-1) - w.t[0], 1e-300) * 1e-9; return knots(w, t - d, t + d).includes(t); };
 export function knots(w, t0, t1) {
   const out = [], P = w.repeat ? w.t.at(-1) - w.t[0] : 0;
   const first = P > 0 ? Math.max(0, Math.floor((t0 - w.t[0]) / P)) : 0;
@@ -599,8 +601,9 @@ export class CompiledDevice {
     accuracyOf(opts);
     const options = { ...numericsOf('advance', opts.numerics), t1, ...budget };
     for (const k of ['rtol', 'maxStep', 'method', 'step']) if (opts[k] !== undefined) options[k] = opts[k];
-    // (promise: false, 1.x's policy for a demo: per-step control, the currents from the steps' ledger, no
-    // error estimate carried or read; the result says diagnostics.promise 'off')
+    // (promise: false, a demo's: per-step control at rtol, as 1.x's pages ran, the currents from the steps'
+    // ledger, a record time inside a step read from its interpolant, no error estimate carried or read; the
+    // result says diagnostics.promise 'off')
     if (opts.promise !== undefined) {
       need(opts.promise === true || opts.promise === false, `advance: promise is true (the default: each current's error carried and held within 3× its scale) or false (per-step control, as 1.x, with no error estimate), got ${JSON.stringify(opts.promise)}`);
       options.promise = opts.promise;
@@ -625,6 +628,13 @@ export class CompiledDevice {
         return out;
       };
       options.breakpoints = [...new Set(waves.flatMap(({ w }) => knots(w, t0, t1)))].sort((a, b) => a - b);
+      // (and t0, under promise: false, where the call starts on a knot from a state with a step history:
+      // the history is of the other side of the corner, and the steps restart there with BE, as at a knot
+      // inside a call, so a chain of frames meets the corner as the straight call does. 40 frames from the
+      // diode's triangle's vertex rejected 24 steps, its BDF2 history across the corner, and 1 so:
+      // 2.0/frame-speed. A promised call keeps its history there: the same change would move its results,
+      // not yet asked)
+      if (options.promise === false && from?.history && waves.some(({ w }) => onKnot(w, t0))) options.breakpoints.unshift(t0);
       // (linear between its knots, each a breakpoint: no step cap to sample it by, advance's linearDrive)
       options.linearDrive = true;
     }
@@ -637,7 +647,7 @@ export class CompiledDevice {
     if (raw.ok && raw.state?.impulses) Object.defineProperty(r, 'impulses', { value: raw.state.impulses, enumerable: true });
     if (r.trace) retiredTrace(r.trace);
     // (1.x's advance traced every accepted step by itself, so a copied run.trace.t met a bare TypeError)
-    else Object.defineProperty(r, 'trace', { get() { throw new ResultError("advance records nothing unless asked in 2.0: record: { every: Δt } or { times: [t, …] } gives r.trace, each time landed on (1.x traced every accepted step; r.diagnostics.accepted counts them)"); }, enumerable: false });
+    else Object.defineProperty(r, 'trace', { get() { throw new ResultError("advance records nothing unless asked in 2.0: record: { every: Δt } or { times: [t, …] } gives r.trace at each time (1.x traced every accepted step; r.diagnostics.accepted counts them)"); }, enumerable: false });
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);
   }
 
