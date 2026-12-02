@@ -22,10 +22,13 @@
 // with the algebraic rows.
 //
 // method: 'bdf2' (default) or 'be'. BDF2 starts with BE and uses ratios up to 2. With step
-// supplied the driver takes fixed, clipped steps. A stalled fixed solve retries from its
-// accepted sample if a weak island can be resolved by summing its balance rows. Adaptive
-// stepping estimates a BDF2 step's endpoint error against a predictor through the last three
-// accepted samples (errorEstimate 'milne', the default: one Newton solve a step; its estimate, below,
+// supplied the driver takes fixed, clipped steps. A stalled solve or a failed species cut retries
+// a fixed step on summed balance rows where levels are weakly held. A successful retry keeps that
+// basis for later fixed steps at constant drive. A Newton solve that reaches its iteration cap
+// near round-off can retry ordinary Gauss rows as differences from the step's start, with the
+// start's absolute residual added back. That retry must reach stepTol and pass the physical audits.
+// Adaptive stepping estimates a BDF2 step's endpoint error against a predictor through the last
+// three accepted samples (errorEstimate 'milne', the default: one Newton solve a step; its estimate, below,
 // says what it keeps and costs); a step with fewer than three accepted since the call's start (or
 // its carried chain's), a breakpoint or a jump, a BE step, and every step under errorEstimate
 // 'halves', estimate it against two half steps in the same time formula, three solves a step. The norm
@@ -558,7 +561,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const coarseTies = new Float64Array(sharedEntries(L).length);
   const impulses = [];
   const project = stepNewton(model, opts, diagnostics);
-  let cutNewton;
+  let cutNewton, preferIslands = false;
   let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false;
   let coarseFloor = 0, coarseNoise = 0, currentResolution = 0;
   function qualify(point) {
@@ -949,18 +952,47 @@ function attemptRun(model, state, drive, options, control, leases) {
     eqn.use(start, previous, h, last);
     // (a current- or resistance-driven terminal's row read at a cut: terminal-cuts.js)
     const cut = eqn.cutEquation(start.ws);
-    const why = cut ? (cutNewton ??= stepNewton(model, opts, diagnostics, cut.size))(cut, out, newtonFloor) : project(eqn, out, newtonFloor);
-    lastEq = cut ?? eqn; lastRun = cut ? cutNewton : project;
-    if (!fixed || !/^Newton (stalled|exceeded)\b/.test(why ?? '')) return why;
-    out.u.set(start.u); out.uLo.set(start.uLo);
-    evaluate(model, out.u, out.uLo, out.V, out.ws);
-    const island = eqn.islandEquation(out.ws);
-    if (!island) return why;
-    diagnostics.islandRetries = (diagnostics.islandRetries ?? 0) + 1;
-    ladders.advanceIsland++;
-    const islandRun = stepNewton(model, opts, diagnostics, island.size);
-    lastEq = island; lastRun = islandRun;
-    return islandRun(island, out, newtonFloor) ? why : null;
+    const ordinary = cut ?? eqn;
+    const ordinaryRun = cut ? (cutNewton ??= stepNewton(model, opts, diagnostics, cut.size)) : project;
+    // A successful island solve has resolved a balance its original rows lost.
+    // Keep that basis while the same drive and a weak island are present.
+    let island = preferIslands && sameV(start.V, out.V) ? eqn.islandEquation(start.ws) : null;
+    if (island) {
+      if (!solveIsland(island, out)) return null;
+      out.u.set(start.u); out.uLo.set(start.uLo);
+    }
+    lastEq = ordinary; lastRun = ordinaryRun;
+    const why = ordinaryRun(ordinary, out, newtonFloor);
+    if (!why) return null;
+    if (fixed && !island && /^(Newton (stalled|exceeded)\b|the storage and flux at a cut)/.test(why)) {
+      if (sameV(start.V, out.V)) island = eqn.islandEquation(start.ws);
+      else {
+        out.u.set(start.u); out.uLo.set(start.uLo);
+        evaluate(model, out.u, out.uLo, out.V, out.ws);
+        island = eqn.islandEquation(out.ws);
+      }
+      if (island) {
+        out.u.set(start.u); out.uLo.set(start.uLo);
+        diagnostics.islandRetries = (diagnostics.islandRetries ?? 0) + 1;
+        ladders.advanceIsland++;
+        if (!solveIsland(island, out)) {
+          preferIslands = true;
+          return null;
+        }
+      }
+    }
+    if (ordinaryRun.nearRoundoff && why.startsWith('Newton exceeded') && eqn.anchorGauss()) {
+      diagnostics.gaussRetries = (diagnostics.gaussRetries ?? 0) + 1;
+      lastEq = ordinary; lastRun = ordinaryRun;
+      if (!ordinaryRun(ordinary, out)) return null;
+    }
+    return why;
+  }
+
+  function solveIsland(island, out) {
+    lastEq = island;
+    lastRun = stepNewton(model, opts, diagnostics, island.size);
+    return lastRun(island, out, newtonFloor);
   }
 
   let currentLimited = false, floorLimited = false, coarseFactor = null, predictFor = null, predictorCloser = false;

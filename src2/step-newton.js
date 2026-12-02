@@ -123,6 +123,7 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
 
   const run = function run(eqn, x, floorTol = 0) {
     run.op = null;
+    run.nearRoundoff = false;
     trial.V.set(x.V);
     let previous = measure(eqn, x, rhs, atol);
     // (the factor's corrections at the iterations whose rows passed, in a row: Newton's floor, below)
@@ -203,6 +204,9 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
       if (previous <= 1 && floorTol > 0 && size <= floorTol) floor.push(size);
       else floor.length = 0;
       const k = floor.length;
+      // The caller can retry these rows in a less noisy form even when a dip in the
+      // corrections prevents the round-off finish. The retry still has to converge.
+      if (it === opts.maxIterations - 1 && k >= 4) run.nearRoundoff = true;
       if (it === opts.maxIterations - 1 && k >= 4 && Math.min(floor[k - 1], floor[k - 2]) >= Math.min(floor[k - 3], floor[k - 4]) / 4) {
         if (!refined) {
           const why = refine();
