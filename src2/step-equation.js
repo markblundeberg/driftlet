@@ -97,6 +97,11 @@ function symbolicPart(model) {
   // 2e-7). (A store reading charge in from a terminal, a plate's or a held box's, opens its cluster;
   // so does a source row with a store booked outside it, whose identity would then not hold.)
   const plateSlots = floatingPlateSlots(L);
+  // A blocking gate's own row integrates the entire applied current directly.
+  // Summed ionic fluxes there can lose a small current to cancellation (Donnan face).
+  for (const t of plateSlots.keys()) {
+    if (!model.facts.columns.some(({ col }) => col.has(model.facts.ns + t))) plateSlots.delete(t);
+  }
   const clusters = closedClusters(L, {
     joins: (st) => plateSlots.get(st.terminal) ?? null,
     eligible: () => true,

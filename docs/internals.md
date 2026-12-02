@@ -964,7 +964,8 @@ multiplier, named in `model.keptTies`. `ties: 'multipliers'` keeps the 1.x struc
 release cycle as the twin to check against. A smooth diode ramp recovers full time order in face
 flux at a fixed observation time either way. For a floating plate spanning strictly neutral boxes, the voltage jump keeps the plate's charge
 and the ions' inventories. Summed Gauss already sets that total charge. The plate's border row can
-therefore enforce summed charge continuity across the window during a jump and during short steps.
+therefore enforce summed charge continuity across the window during a jump. During short steps a
+Faradaic plate can use the same row. A blocking gate integrates the applied current directly.
 The first step uses BE and its face flux and
 displacement readouts have first-order accuracy there.
 
