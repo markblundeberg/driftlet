@@ -55,9 +55,11 @@ test('MOS with Q_ox: through the probes; the general form\'s plane charge is the
   // state (a trace of electrons is stranded at the face either way: no recombination here, an island)
   const run = (V0, V1, Q) => { const mm = compile(charged(V0, Q)), s0 = solve(mm, null), r = advance(mm, s0.state, { V: { right: V1 } }, { t1: 1e-7 }); assert.ok(s0.ok && r.ok, s0.reason ?? r.reason); return { mm, r: solution(mm, r.state) }; };
   const withQ = run(-0.5, -0.8, 1e-3), shifted = run(-0.5 + 1e-3 / Cox, -0.8 + 1e-3 / Cox), gF = withQ.mm.spec.grid.regionEnd[0];
-  // (the two runs' steps differ, 1897 and 1943: the controller scales by the gate's charge, which
-  // differs by Q; so the stranded electrons agree to 5.6e-9, the holes to 3.6e-12, the gate to 3e-16)
-  for (let g = 0; g <= gF; g++) assert.ok(Math.abs(withQ.r.c['h+'][g] / shifted.r.c['h+'][g] - 1) < 1e-10 && Math.abs(withQ.r.c['e-'][g] / shifted.r.c['e-'][g] - 1) < 1e-7, `node ${g}: after the step`);
+  // (the two runs' steps differ, 865 and 872 once the O(h²) current check dropped κ, vs 1,897 and 1,943
+  // before: the controller scales by the gate's charge, which differs by Q; so the two routes differ by
+  // their steps' error — holes to 3.0e-10, stranded electrons to 4.6e-7, still 4–7 orders under rtol = 1e-3,
+  // and the gate charge to 2.2e-14)
+  for (let g = 0; g <= gF; g++) assert.ok(Math.abs(withQ.r.c['h+'][g] / shifted.r.c['h+'][g] - 1) < 1e-9 && Math.abs(withQ.r.c['e-'][g] / shifted.r.c['e-'][g] - 1) < 1e-6, `node ${g}: after the step`);
   assert.ok(Math.abs(withQ.r.terminals.right.charge - (shifted.r.terminals.right.charge - 1e-3)) < 1e-12, `the gate's charge after the step ${withQ.r.terminals.right.charge} vs ${shifted.r.terminals.right.charge} − Q`);
 });
 

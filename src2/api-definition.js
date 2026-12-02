@@ -266,7 +266,9 @@ function bathContact(c, path, def, side) {
   keysOf(bath, `${path}.bath`, BATH);
   need(bath.reference !== undefined, `${path}.bath.reference: give the bath's reference, a species ('Cl-') or a half-reaction (AgAgCl), or 'phi' where it is exact: 2.0 no longer reads a reference-less bath's V as its φ (exact only between ideal solutions of one material)`);
   need(c.species === undefined && c.terminal === undefined, `${path}: a bath sets its species links and its terminal; give one or the other`);
-  need(c.phi === undefined || c.phi === 'bulk', `${path}: a bath is a neutral end ('bulk'), each species it lists at its level; a φ law or a capacitor beside it is a face's (put a region between)`);
+  // (a bath is a neutral end, 'bulk', or the solution continuing past the contact, 'uncharged': zero
+  // field there, what a bath that seals an ion beside ε > 0 needs, below)
+  need(c.phi === undefined || c.phi === 'bulk' || c.phi === 'uncharged', `${path}: a bath is a neutral end ('bulk', the default) or the solution continuing past the contact ('uncharged'), each species it lists at its level; another φ law or a capacitor beside it is a face's (put a region between)`);
   need(c.capacitance === undefined, `${path}.capacitance: a bath is a neutral end ('bulk'); a capacitor beside it is a face's (put a region between)`);
   const reg = def.regions[side === 'left' ? 0 : def.regions.length - 1];
   const mat = def.materials?.[reg.material];
@@ -300,6 +302,17 @@ function bathContact(c, path, def, side) {
   const left = Object.keys(mat.species).filter((n) => bath.c[n] === undefined && !sealed.includes(n) && moves(n));
   need(!left.length, `${path}.bath.c leaves out ${left.map((n) => `'${n}'`).join(', ')}, which ${left.length > 1 ? 'move' : 'moves'} in '${reg.material}' beside it: a bath is a reservoir, so a species it holds none of is held at ~0 there, not walled in. ` +
     `Give ${left.length > 1 ? 'each' : 'it'} a trace (${left.map((n) => `'${n}': 1e-6`).join(', ')} or so, with its counter-ions' share to keep the bath neutral: it stands for none), or, where the bath truly holds ${left.length > 1 ? 'them' : 'it'} back, say so: bath(c, { sealed: [${left.map((n) => `'${n}'`).join(', ')}], … })`);
+  // A 'bulk' bath holds its end box neutral in place of its Gauss law, which at ε > 0 stays passive
+  // only while every charged species there is held at its level (definition.js, the contact's
+  // refusal: Break 1 of the equilibrium claim). One it seals, or an immobile one it doesn't list,
+  // lets φ at the end float with it: HCl | KCl with each bath sealing the other's cation is such an end
+  const phiLaw = c.phi ?? 'bulk';
+  if (phiLaw === 'bulk' && mat.epsr > 0) {
+    const loose = Object.keys(mat.species).filter((n) => bath.c[n] === undefined && byName.get(n)?.z);
+    const list = loose.map((n) => `'${n}'`).join(', '), them = loose.length > 1 ? 'them' : 'it';
+    need(!loose.length, `${path}.bath: it ${loose.every((n) => sealed.includes(n)) ? 'seals' : 'leaves out'} ${list}, ${loose.length > 1 ? 'charged species' : 'a charged species'} of '${reg.name ?? reg.material}' (ε > 0), so the bath's neutral end ('bulk', in place of its Gauss law there) would let φ at the end float with ${them}, and the contact would do work it doesn't book. ` +
+      `Give the contact phi: 'uncharged' (the solution continuing past the contact: zero field there), { ...bath(c, { … }), phi: 'uncharged' }, or hold ${list} at a trace in c in place of sealing ${them}`);
+  }
   // (neutral with the end region's fixed charge, as 1.x's bath: an unbalanced one shifted φ quietly)
   // (a profile's value at the bath's end)
   const end = side === 'left' ? 0 : def.regions.reduce((x, g) => x + g.length, 0);
@@ -367,7 +380,7 @@ function bathContact(c, path, def, side) {
     species[name] = l.V === undefined ? { type: 'equilibrium', mu: l.mu } : { type: 'equilibrium', offset: l.V - base };
   }
   const { bath: _, ...rest } = c;
-  return { ...rest, terminal, phi: 'bulk', species };
+  return { ...rest, terminal, phi: phiLaw === 'uncharged' ? 'neutral' : 'bulk', species };
 }
 
 // A Maxwell–Stefan bath's liquid (or gas): the material's closure kept by its composition, c and, where

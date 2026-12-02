@@ -261,7 +261,7 @@ test('a leg that turns back through the start lands there; to short of a fold la
 
 test('a floating region along the branch, and a drive over decades: certified, Kirchhoff, and the slope', () => {
   // the open-base npn: its base an island; each point balances its terminals' currents
-  const { model, r } = trace(openBase(), null, { to: 1 });
+  const { model, r } = trace(openBase(), null, { to: 1, stability: false });
   assert.ok(r.ok, r.reason);
   for (const p of r.points) {
     const { left, right } = p.terminals;
@@ -271,7 +271,7 @@ test('a floating region along the branch, and a drive over decades: certified, K
   // the resistor from 0 to 1 µV and to 10 V: I = σAV/L in the uniform ideal limit, the slope σA/L
   for (const to of [1e-6, 10]) {
     const ND = fx.perCm3(1e16), def = fx.resistor({ V: 0, ND });
-    const { r: rr } = trace(def, null, { to });
+    const { r: rr } = trace(def, null, { to, stability: false });
     assert.ok(rr.ok, `${to}: ${rr.reason}`);
     const sigma = (fx.si.Dn * ND * FARADAY * FARADAY) / (GAS_CONSTANT * 300);
     for (const p of rr.points) near(p.dIdV.right, sigma / 1e-6, 1e-9 * sigma / 1e-6, `the slope at ${p.V} V`);

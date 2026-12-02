@@ -33,7 +33,9 @@ const lit = { T: 300, species: si.species, materials: si.materials,
 // the same silicon in two slabs, a conductance across their face and its contacts' links at a rate
 const linked = { ...lit, light: undefined, regions: [{ name: 'a', material: 'Si', length: 5e-7, fixedCharge: -1e-3 * 96485 }, { name: 'b', material: 'Si', length: 5e-7, fixedCharge: -1e-3 * 96485 }],
   interfaces: { 'a|b': { species: { 'e-': { type: 'conductance', G: 1e5 } } } },
-  contacts: { left: hold, right: { ...hold, species: { 'e-': { type: 'velocity', v: 1e3 }, 'h+': { type: 'conductance', G: 1e2, offset: 0 } } } } };
+  // (its right end passes both carriers at a rate, so it's 'neutral': a 'bulk' end there, holding
+  // neither, is refused beside ε > 0 since the equilibrium claim's piece)
+  contacts: { left: hold, right: { ...hold, phi: 'neutral', species: { 'e-': { type: 'velocity', v: 1e3 }, 'h+': { type: 'conductance', G: 1e2, offset: 0 } } } } };
 // a gas tube under Maxwell–Stefan, beside a stirred water column
 const tube = { T: 298.15, species: [{ name: 'A', z: 0, cRef: 1 }, { name: 'B', z: 0, cRef: 1 }],
   materials: { gas: { epsr: 0, species: { A: { mu0: 0 }, B: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { A: 0, B: 1 / 40 } }, D: { 'A|B': 1e-5 } } } },

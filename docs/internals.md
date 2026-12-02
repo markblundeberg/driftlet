@@ -136,6 +136,20 @@ therefore charges by I·t and keeps that charge at I = 0. Behind R it charges th
 contact's held φ ('bulk' or 'neutral') the same law (the device's charge with its contact's) is
 refused by name: its Newton system came back singular (ROADMAP 2.0).
 
+A `'bulk'` contact holds its end box neutral in place of the box's Gauss law, and the field at the
+end lands on the contact as a plate's charge, booked at the terminal's V. Beside ε > 0 that is an
+exact, passive plate (an auto-aligned pinned one) only while neutrality ties φ at the end to V:
+every charged species whose amount there can change held in equilibrium. So definition.js
+(`bulkContacts`, after the reactions and light are read) refuses a `'bulk'` end beside ε > 0 where
+one is blocked or passed at a rate, naming it, with `'neutral'` (`'uncharged'`) and a pinned or
+capacitive plate as the remedies; an immobile species that no reaction, light or port over the end
+node makes or takes is fixed charge there, and doesn't count. A bath is a `'bulk'` end too, so one
+that seals an ion there is refused the same way (api-definition.js), `phi: 'uncharged'` its remedy.
+Taken, the end's φ floated and the contact did work it didn't book: Re Y < 0, an unsymmetric
+three-port Y, a non-convex store, all unwarned (test2/equilibrium-claim.test.js, the claim that at
+equilibrium a device on any admitted mesh is a passive, reciprocal network to rounding, checked
+feature by feature with test2/equilibrium-claim.js's checks).
+
 Every driver takes the drives. advance keeps the terminal's storage across a jump, so a step in a
 held current passes no impulse. That storage includes another terminal's plate in its boxes, a
 port's window reaching the contact's end box: its ions carry the plate's countercharge (once let

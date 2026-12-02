@@ -25,13 +25,14 @@ function rampedDiode() {
   return (o = {}) => dev.advance({ from: eq, by: 1e-6, V: { right: ramp({ from: 0, to: 0.5, duration: 0.5e-6 }) }, record: { every: 0.25e-6 }, ...o });
 }
 
-test('the diode ramped to 0.5 V, its errors forgotten: the try kept, under a third of κ = √rtol\'s steps, each landing within its promise', () => {
+test('the diode ramped to 0.5 V, its errors forgotten: the try kept, under two-thirds of κ = √rtol\'s steps, each landing within its promise', () => {
   const call = rampedDiode(), r = call(), k = call(STRICT);
   assert.ok(r.ok && k.ok, r.reason ?? k.reason);
   assert.equal(r.diagnostics.trial?.kept, true, JSON.stringify(r.diagnostics.trial));
   assert.equal(k.diagnostics.trial, undefined);
-  // (236 steps against 876; 728 factorizations against 2,102)
-  assert.ok(3 * r.diagnostics.accepted < k.diagnostics.accepted, `${r.diagnostics.accepted} steps against κ = √rtol's ${k.diagnostics.accepted}`);
+  // (226 steps against 413 once the O(h²) current check dropped κ; 718 factorizations against 1,199;
+  // previously 226/236 against 866/876 under κ on the current check)
+  assert.ok(1.5 * r.diagnostics.accepted < k.diagnostics.accepted, `${r.diagnostics.accepted} steps against κ = √rtol's ${k.diagnostics.accepted}`);
   // the right contact's current at each landing against the same call at rtol 1e-7 (54,199 steps; the rtol-1e-6
   // run within 7e-7 A/m² of it): within 3·(rtol·|I| + currentAtol + its resolution). Measured 0.22× at 0.25 µs.
   const ref = [396.076454364552, 1440.9817479123838, 858.714753336908, 858.7147533368831], T = r.trace.terminals.right;

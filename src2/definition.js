@@ -1711,7 +1711,7 @@ export function normalize(def) {
   // --- contacts
   need(def.contacts === undefined || isObject(def.contacts), 'contacts must be { left, right }');
   if (def.contacts) fields(def.contacts, 'contacts', ['left', 'right']);
-  const contacts = {};
+  const contacts = {}, bulkEnds = [];
   for (const side of ['left', 'right']) {
     const path = `contacts.${side}`, cdef = def.contacts?.[side] ?? {};
     need(isObject(cdef), `${path} must be an object`);
@@ -1809,6 +1809,8 @@ export function normalize(def) {
       const fixedHere = reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[side === 'left' ? 0 : grid.nNodes - 1]) : reg.fixedCharge;
       if (fixedHere !== 0) signs.add(Math.sign(fixedHere));
       need(signs.size === 2, `${path}.phi: 'bulk' holds the contact neutral, but '${reg.name}' can't be: its charged species and fixed charge all have one sign. Use phi: 'pinned' (with zeroCharge) for a layer of one carrier`);
+      // (beside ε > 0, every charged species there held: checked once reactions are known, bulkContacts below)
+      if (mat.epsr > 0) bulkEnds.push({ side, path, reg, mat, links });
     }
     // (a pinned contact passes its displacement current: behind a resistance it charges through it, as
     // 1.26's gate behind R, and at a held current its plate's charge, the contact's Gauss readback,
@@ -1920,9 +1922,39 @@ export function normalize(def) {
   });
 
   const light = lightOf(def, species, speciesIndex, materials, materialIndex, grid, geometry);
+  bulkContacts(bulkEnds, { species, reactions, light, ports, grid });
   mixtureEnds({ species, materials, regions, faces, contacts, ports, reactions, grid, RT });
   const warnings = mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths: named.map((x) => x.path) });
   return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid, geometry, light, warnings };
+}
+
+// A 'bulk' contact beside ε > 0: the end box's neutrality stands in for its Gauss law, and the field at
+// the end lands as charge on the contact, booked at the terminal's V while the dielectric sees φ at the
+// end. That is an exact, passive plate (an auto-aligned pinned one) only while neutrality ties φ there
+// to V: every charged species whose amount there can change held in equilibrium (each level V plus
+// its offset, so neutrality is a function of V − φ alone). One blocked or passed at a rate lets φ at
+// the end float with it, and the contact does work it doesn't book: Ag | AgNO₃ 20 nm | Ag with NO₃⁻
+// blocked answered Re Y < 0 from 1e8 to 1e11 rad/s (−7.4% of |Y| at 1e9), its 3-port Y unsymmetric
+// by 3.9e-4, the store 2 directions non-convex, all unwarned; a 1e10 cm⁻³ silicon base whose minority
+// passed by a velocity, Re Y < 0 at 1e10 rad/s; acceptor traps at N_t = N_D under ohmic contacts, the
+// store non-convex (the equilibrium claim's Break 1; 2.0/stage4/equilibrium). A species that can't
+// change there (immobile, D 0, and made or used by no reaction or light in that material, nor by a
+// port over the end node) is fixed charge in all but name, and doesn't count. (At ε = 0 every box is
+// neutral and there is no field to land: unchanged)
+function bulkContacts(ends, { species, reactions, light, ports, grid }) {
+  for (const { side, path, reg, mat, links } of ends) {
+    const k = reg.material, g = side === 'left' ? 0 : grid.nNodes - 1;
+    const changes = (i) => mat.ms !== undefined || mat.D[i] > 0
+      || reactions.some((rx) => rx.runs[k] && rx.nu.some((t) => t.i === i && t.nu !== 0))
+      || light.some((l) => l.makes?.some((t) => t.i === i))
+      || ports.some((p) => p.nodes?.some((n) => n.g === g));
+    const loose = species.map((_, i) => i).filter((i) => mat.present[i] && species[i].z !== 0 && links[i].type !== 'equilibrium' && changes(i));
+    if (!loose.length) continue;
+    const how = (i) => `'${species[i].name}' ${links[i].type === 'blocked' ? 'is blocked (not held at this contact)' : `is passed by a ${links[i].type} link`}`;
+    need(false, `${path}.phi: 'bulk' holds the end of '${reg.name}' (ε > 0) neutral in place of its Gauss law, which stays passive only while every charged species there is held in equilibrium (φ there then follows V), but ${loose.map(how).join(' and ')}: φ at the end would float with ${loose.length > 1 ? 'them' : 'it'} and the contact would do work it doesn't book. ` +
+      "Give phi: 'neutral' where the material continues past the contact (no displacement passes it: zero field there), or a metal plate, an electrode: phi: { type: 'pinned' } with zeroCharge, or a capacitive φ law, { type: 'capacitive', C } with zeroCharge" +
+      `. (Or hold ${loose.length > 1 ? 'each' : 'it'} in equilibrium, where the contact passes ${loose.length > 1 ? 'them' : 'it'} freely)`);
+  }
 }
 
 // A material whose D and ε are for the device's T but whose μ° aren't (mu0T, as aqueous(names, { T })

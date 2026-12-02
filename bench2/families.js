@@ -130,7 +130,10 @@ export const families = {
       if (epsr > 0) kinds.push('blocking');
       const kind = r.pick(kinds);
       if (kind === 'bath') return { kind, contact: bath({ ...c }, { reference: as[0], V }) };
-      if (kind === 'reversible') return { kind, contact: { V, terminal: metalIon, species: Object.fromEntries(names.map((s) => [s, s === metalIon ? 'equilibrium' : 'blocked'])), phi: 'bulk' } };
+      // (its other ions blocked at the metal: beside resolved layers (ε > 0) 'uncharged', zero field
+      // there, since a 'bulk' end beside an ion it doesn't hold is refused (the equilibrium claim's
+      // Break 1); 1.x's was 'bulk' at either ε. No draw changes)
+      if (kind === 'reversible') return { kind, contact: { V, terminal: metalIon, species: Object.fromEntries(names.map((s) => [s, s === metalIon ? 'equilibrium' : 'blocked'])), phi: epsr > 0 ? 'uncharged' : 'bulk' } };
       return { kind, contact: { V, capacitance: { C: r.log(-1.5, 0), zeroCharge: 0 } } };
     };
     const left = electrode(0), right = electrode(0);

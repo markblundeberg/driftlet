@@ -31,7 +31,12 @@ const root = (f, lo, hi) => {
   }
   return 0.5 * (lo + hi);
 };
-const holding = (carriers) => ({ left: ohmic({ carriers, V: 0 }), right: ohmic({ carriers, V: 0 }) });
+// (each ohmic contact 'uncharged', the semiconductor continuing past it: the traps in its end box take
+// and give charge at their capture rates, and a 'bulk' end, its neutrality in place of Gauss's law,
+// then lets φ there float off V; refused beside ε > 0 since the equilibrium claim's piece. At N_t = N_D
+// the store went non-convex, two directions, on 1.x's 'bulk')
+const contact = (opts) => ({ ...ohmic(opts), phi: 'uncharged' });
+const holding = (carriers) => ({ left: contact({ carriers, V: 0 }), right: contact({ carriers, V: 0 }) });
 
 test("trap(): under light each capture runs at the srh law's rate, R_SRH(n, p) node by node, and the pair at the generation rate", () => {
   const ND = units.perCm3(1e15), Nt = units.perCm3(1e12), tauN = 2e-6, tauP = 1e-6, n1 = units.perCm3(1e12), G = 1e-2;
@@ -81,7 +86,7 @@ test("trap()'s midgap default is the material's n_i whatever its φ reference: m
     const r = compile({
       T, library: [t.library], bulkReactions: t.bulkReactions,
       regions: [{ name: 'n', material: 'Si', length: 2e-6, donors: units.perCm3(1e17), c0: trapC0(t, { donors: units.perCm3(1e17) }) }, { name: 'p', material: 'Si', length: 2e-6, acceptors: units.perCm3(1e17), c0: trapC0(t, { acceptors: units.perCm3(1e17) }) }],
-      contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0.5 }) },
+      contacts: { left: contact({ V: 0 }), right: contact({ V: 0.5 }) },
     }).solve();
     assert.ok(r.ok, r.reason);
     return r.terminals.right.current;
@@ -101,7 +106,7 @@ test('trapC0(t, doping): each layer of a pn junction starts with its traps at th
   const mk = (cn, cp) => compile({
     T: 300, library: [t.library], bulkReactions: t.bulkReactions,
     regions: [{ name: 'n', material: 'Si', length: 50e-6, donors: D, c0: cn }, { name: 'p', material: 'Si', length: 50e-6, acceptors: D, c0: cp }],
-    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, grid: { hmin: 1e-8, hmax: 2e-6, ratio: 1.3 },
+    contacts: { left: contact({ V: 0 }), right: contact({ V: 0 }) }, grid: { hmin: 1e-8, hmax: 2e-6, ratio: 1.3 },
   });
   const r = mk(trapC0(t, { donors: D }), trapC0(t, { acceptors: D })).solve();
   assert.ok(r.ok && r.diagnostics.iterations < 30, `${r.reason ?? ''} ${r.diagnostics.iterations} iterations`);
@@ -153,7 +158,7 @@ const trapJunction = (() => {
     const dev = compile({
       T: 300, library: [t.library], bulkReactions: t.bulkReactions,
       regions: [{ name: 'n', material: 'Si', length: 50e-6, donors: D, c0: trapC0(t, { donors: D }) }, { name: 'p', material: 'Si', length: 50e-6, acceptors: D, c0: trapC0(t, { acceptors: D }) }],
-      contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, grid: { hmin: 1e-7, hmax: 1e-6, ratio: 1.2 },
+      contacts: { left: contact({ V: 0 }), right: contact({ V: 0 }) }, grid: { hmin: 1e-7, hmax: 1e-6, ratio: 1.2 },
     });
     const rest = dev.solve(), on = dev.solve({ V: { right: 0.05 } });
     assert.ok(rest.ok && on.ok, `${rest.reason ?? ''} ${on.reason ?? ''}`);

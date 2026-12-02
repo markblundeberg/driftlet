@@ -5,10 +5,122 @@ on:
   pull_request:
 
 jobs:
-  test:
+  # Decide whether 1.x jobs need to run and whether src2/ (2.0) is present on this branch.
+  # On master (no src2/) run_1x is always true. On next, 1.x jobs run only when the push or PR
+  # touches src/, test/, bench/, demos/, tools/, package.json or this workflow (failing open to
+  # true whenever the base commit isn't available).
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      run_1x: ${{ steps.check.outputs.run_1x }}
+      has_v2: ${{ steps.check.outputs.has_v2 }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: check
+        shell: bash
+        run: |
+          if [ -d src2 ] && [ -f tools/shard-test2.js ]; then
+            echo "has_v2=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_v2=false" >> "$GITHUB_OUTPUT"
+            echo "run_1x=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BASE=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          else
+            BEFORE="${{ github.event.before }}"
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              BASE="$BEFORE"
+            elif git rev-parse --verify origin/next >/dev/null 2>&1; then
+              MB="$(git merge-base origin/next HEAD || true)"
+              if [ -n "$MB" ] && [ "$MB" != "$(git rev-parse HEAD)" ]; then
+                BASE="$MB"
+              fi
+            fi
+          fi
+
+          if [ -z "$BASE" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            echo "run_1x=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ -n "$(git diff --name-only "$BASE" HEAD -- src test bench demos tools package.json .github/workflows/test.yml)" ]; then
+            echo "run_1x=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_1x=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # 2.0 test suite: 4 LPT-weighted shards across Node 22, 24 and 26 (V8 differences between Node
+  # versions caught real bugs). bench2 --check runs on shard 4 across all three Node versions.
+  test2:
+    needs: changes
+    if: needs.changes.outputs.has_v2 == 'true'
     runs-on: ubuntu-latest
     strategy:
-      fail-fast: false # each Node version reports on its own (a cancelled job looks like a failed one)
+      fail-fast: false # each shard and Node version reports on its own
+      matrix:
+        node: [22, 24, 26]
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node tools/shard-test2.js --run ${{ matrix.shard }}/4
+      - if: matrix.shard == 4
+        run: npm run bench2 -- --check
+
+  # 2.0 declarations: tsc once on Node 24 (no cross-V8 signal from TypeScript).
+  types2:
+    needs: changes
+    if: needs.changes.outputs.has_v2 == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm run types2
+      - run: npx -y -p typescript@5 tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext types2/index.d.ts types2/kit.d.ts types2/plot.d.ts types2/worker.d.ts
+
+  # 2.0 in a real module Web Worker in headless Chrome: always runs on next even when 1.x demos skip.
+  worker:
+    needs: changes
+    if: needs.changes.outputs.has_v2 == 'true'
+    runs-on: ubuntu-latest # has Chrome
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm run smoke -- worker
+
+  stress2:
+    # 2.0's random devices (src2, bench2/families.js) against bench2/stress.json, each result judged
+    # by check(r) and test2/consistency.js, in a persistent chunk-1 LPT pool of four processes.
+    # Node 24: bench2/stress.json is saved on 22, and every verdict is the same under both.
+    needs: changes
+    if: needs.changes.outputs.has_v2 == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm run stress2 -- --check --jobs 4
+
+  # --- 1.x jobs (always run on master; on next, run only when 1.x paths changed)
+  test:
+    needs: changes
+    if: needs.changes.outputs.run_1x == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
       matrix:
         node: [22, 24, 26]
     steps:
@@ -16,20 +128,14 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
-      - run: npm test
+      - run: node --expose-gc --test test/*.test.js
       - run: npm run bench -- --check
-      # 2.0's work counters (src2): a branch without bench2 (master, until 2.0) skips it
-      - if: hashFiles('bench2/bench.js') != ''
-        run: npm run bench2 -- --check
       - run: npm run types
       - run: npx -y -p typescript@5 tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext types/index.d.ts types/kit.d.ts types/plot.d.ts
-      # 2.0's declarations (src2; test2/types.test.js holds them to real results): a branch without src2 skips them
-      - if: hashFiles('src2/types.js') != ''
-        run: npm run types2
-      - if: hashFiles('src2/types.js') != ''
-        run: npx -y -p typescript@5 tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext types2/index.d.ts types2/kit.d.ts types2/plot.d.ts types2/worker.d.ts
 
   demos:
+    needs: changes
+    if: needs.changes.outputs.run_1x == 'true'
     runs-on: ubuntu-latest # has Chrome
     steps:
       - uses: actions/checkout@v7
@@ -41,6 +147,8 @@ jobs:
   stress:
     # Random devices against bench/stress.json: fails on any scenario the summary has passing
     # (two such regressions went unnoticed for days with the run left to memory).
+    needs: changes
+    if: needs.changes.outputs.run_1x == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -49,24 +157,11 @@ jobs:
           node-version: 24
       - run: npm run stress -- --check
 
-  stress2:
-    # 2.0's random devices (src2, bench2/families.js) against bench2/stress.json, each result judged
-    # by check(r) and test2/consistency.js, the cases in four processes; a branch without it
-    # (master, until 2.0) skips it. Node 24: bench2/stress.json is saved on 22, and every verdict is
-    # the same under both (families.js draws devices an ulp apart under the two V8s; six verdicts once
-    # flipped with them, fixed in the judge and the steady policy, not pinned)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - if: hashFiles('bench2/stress.js') != ''
-        run: npm run stress2 -- --check --jobs 4
-
   combos:
     # Features meeting features (bench/combos): a few cases of every family through every
     # two-route property; all pass, so any failure is new.
+    needs: changes
+    if: needs.changes.outputs.run_1x == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

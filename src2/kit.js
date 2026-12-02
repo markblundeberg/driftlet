@@ -205,7 +205,9 @@ export const units = Object.freeze(/** @satisfies {Record<string, (x: number) =>
 
 /**
  * A contact holding each carrier in equilibrium with a metal at the terminal's V (every offset 0),
- * φ 'bulk', its terminal the electrons (or the first carrier).
+ * φ 'bulk', its terminal the electrons (or the first carrier). Beside ε > 0 a 'bulk' end holds every
+ * charged species there that can move or react: with carriers leaving one out (or traps beside it),
+ * give it phi: 'uncharged' or a pinned plate, { ...ohmic({ … }), phi: 'uncharged' }.
  * @overload
  * @param {{ carriers?: string[] } & Drive} [opts] carriers ['e-', 'h+'] by default
  * @returns {Drive & { terminal: string, phi: 'bulk', species: Record<string, { type: 'equilibrium', offset: number }> }}

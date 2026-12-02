@@ -217,6 +217,9 @@ test('a beam crosses other materials intact: an absorber behind a window makes Î
     const len = { abs: d, abs2: 10e-6, win: w };
     def.regions = names.map((nm) => ({ ...def.regions[0], name: nm, material: nm === 'win' ? 'win' : 'abs', length: len[nm] }));
     def.interfaces = names.slice(1).map(() => ({ dipole: 0 }));
+    // (and the selective contacts 'neutral': at Îµ > 0 a 'bulk' end beside a carrier it doesn't hold is
+    // refused, the equilibrium claim's Break 1)
+    for (const side of ['left', 'right']) def.contacts[side] = { ...def.contacts[side], phi: 'neutral' };
     if (geometry) def.geometry = geometry;
     return compile(def);
   };

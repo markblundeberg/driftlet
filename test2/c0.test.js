@@ -68,10 +68,12 @@ test('at a held current too, advance from a null state starts at a c0 profile, e
   // cosine an eigenmode, Δc(t) = c(0) − c(L) = 1000·e^{−D_salt(π/L)²t}, second order in the grid: 8.4e-4
   // then 2.1e-4 on 20 and 40 cells)
   const L = 1e-4, Dp = 3e-10, Dm = 7e-10;
-  const li = { terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' };
+  // (at ε 78 the electrodes, X⁻ blocked there, are 'uncharged': a 'bulk' end beside a charged species it
+  // doesn't hold is refused there since the equilibrium claim's piece)
+  const li = (epsr) => ({ terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 } }, phi: epsr > 0 ? 'neutral' : 'bulk' });
   const cell = (epsr, right, c0, cells) => ({ T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }],
     materials: { el: { epsr, species: { 'Li+': { D: Dp, mu0: 0 }, 'X-': { D: Dm, mu0: 0 } } } }, regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': c0, 'X-': c0 } }],
-    contacts: { left: { V: 0, ...li }, right: { ...right, ...li } }, grid: { hmin: L / cells, hmax: L / cells } });
+    contacts: { left: { V: 0, ...li(epsr) }, right: { ...right, ...li(epsr) } }, grid: { hmin: L / cells, hmax: L / cells } });
   const cos = (x) => 1000 * (1 + 0.5 * Math.cos((Math.PI * x) / L)), salt = (sol, g) => 1000 * Math.exp((sol.mu['X-'][g] + 96485.33212 * sol.phi[g]) / RT);
   // (and behind a resistance, whose terminal's V is an unknown too: at ε 78 its cold projection stalled)
   for (const epsr of [0, 78]) for (const right of [{ I: 0 }, { I: 10 }, { V: 0.01, R: 10 }]) {

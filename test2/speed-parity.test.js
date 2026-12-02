@@ -220,10 +220,12 @@ test('a landing reads its resolution from the step\'s own last factor: two facto
   assert.ok(factorizations - d.iterations <= 2 * d.landingReadings + 4, `${factorizations - d.iterations} factorizations beyond ${d.iterations} iterations, ${d.landingReadings} landings`);
 });
 test('Newton starts from Milne\'s predictor where it came closer than the linear start: fewer iterations and evaluations a step', () => {
-  // (from the linear extrapolation: 3.01 iterations and 7.01 evaluations a step on this run, under the
-  // estimate as merged from cb4ff98; from the predictor where it came closer the step before, 2.19 and 5.22)
+  // (longer steps once the O(h²) current check dropped κ: 508 steps and 1,375 iterations = 2.71 it/step,
+  // 2.55× less total work than the 1,607 steps and 3,506 iterations = 2.18 it/step before; from linear
+  // extrapolation under the old estimate: 3.01 it/step and 7.01 eval/step)
   const { d, evaluations } = counted({});
   assert.ok(d.milne > 0.9 * d.accepted, `${d.milne} of ${d.accepted} steps judged by Milne`);
-  assert.ok(d.iterations < 2.6 * d.accepted, `${d.iterations} iterations for ${d.accepted} steps`);
+  assert.ok(d.iterations < 2.9 * d.accepted, `${d.iterations} iterations for ${d.accepted} steps`);
+  assert.ok(d.iterations < 1600, `${d.iterations} total iterations`);
   assert.ok(evaluations < 6 * d.accepted, `${evaluations} evaluations for ${d.accepted} steps`);
 });

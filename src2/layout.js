@@ -195,6 +195,14 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
   const slotOf = new Map(keys.map((k, s) => [k, s]));
   const meta = keys.map((k) => unknowns.get(k));
   const kind = meta.map((u) => u.kind);
+  // A state (a gate's fraction) is the trace limit of a store, its density → 0 at a fixed charge per
+  // gate: its own relaxation survives (its row divided by the density), its back-action on the device
+  // doesn't. So it may enter only a kinetic prefactor, a rate's input other than its affinity, which
+  // at A = 0 moves nothing (r = g(x)·h(A), h(0) = 0): its equilibrium is then the passive network's
+  // whatever x reads. In a store, a tie, a hold, a closure or an affinity it would set an equilibrium,
+  // or a charge, with no free energy behind it (Neon's review of the equilibrium claim, 2 Dec)
+  const readsState = (x) => x.form.slots.some((s) => kind[s] === 'state');
+  const stateRule = (where, what) => `${where}: ${what} reads a state (a gate's fraction), which may enter only a rate's kinetic prefactor (an input other than its affinity): a state stores no free energy, so anywhere else it would shift an equilibrium with nothing behind it`;
   const gauge = Float64Array.from(meta, (u) => u.gauge);
   const chem = Int32Array.from(meta, (u) => (u.chem ?? -1));
   const species = Int32Array.from(meta, (u) => (u.species ?? -1));
@@ -381,6 +389,8 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
           need(!why, `${where}: its law's affinity input ${k} isn't ${sign < 0 ? '−' : ''}(−Σν·level) over its own endpoints (${why}): a rate reading another level than the one it moves (a reservoir's, a step) breaks the second law`);
           aff = { input: k, sign };
         }
+        // (a state in a rate: its own gate's relaxation, or a prefactor beside a named affinity)
+        if (c.secondLaw !== 'modulating') inputs.forEach((x, k) => need(!readsState(x) || (aff && k !== aff.input && (c.secondLaw === 'dissipative' || c.secondLaw === 'driven')), stateRule(where, aff && k === aff.input ? `its affinity input ${k}` : `input ${k} of a ${c.secondLaw} channel${aff ? '' : ' with no named affinity'}`)));
       }
       const join = rateSlot >= 0 && !c.law && !c.work ? 'equilibrium' : 'rate';
       need(c.join === undefined || c.join === join, `${where}: join '${c.join}' contradicts its rate (${join === 'equilibrium' ? 'a multiplier slot with no law is an ideal link' : 'a constitutive law is a rate'})`);
@@ -463,6 +473,8 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       const reads = [...(st.inputs ?? []).reduce((set, a) => drivenBy(a, set), new Set())];
       if (st.of === 'charge') need(reads.every((t) => t === st.terminal), `${where}: its amount reads ${reads.join(', ')}'s voltage, but it names ${st.terminal === undefined ? 'no terminal' : `terminal ${st.terminal}`}: a plate's charge is the terminal's whose voltage it reads`);
       const inputs = st.inputs.map((a, k) => input(a, `${where} input ${k}`));
+      // (a state's store reads its own fraction, and no store reads another state)
+      inputs.forEach((x, k) => need(!x.form.slots.some((q) => kind[q] === 'state' && !(st.of === 'state' && keys[q] === st.row)), stateRule(where, `a ${st.of} store's input ${k}`)));
       need(st.law.arity < 0 ? inputs.length > 0 : inputs.length === st.law.arity, `${where}: law ${st.law.name} takes ${st.law.arity < 0 ? 'one or more' : st.law.arity} inputs, got ${inputs.length}`);
       // (its own level's weight in its input, before a hold substitutes the level: the probes'
       // ∂n/∂η where the level is the drive's)
@@ -484,7 +496,9 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       const s = slotOf.get(t.slot);
       claim(s, where);
       need(t.inputs?.length === 1, `${where}: a tie has one input`);
-      ties.push({ slot: s, record: rec.id, input: input(t.inputs[0], where) });
+      const tieInput = input(t.inputs[0], where);
+      need(!readsState(tieInput), stateRule(where, 'a tie'));
+      ties.push({ slot: s, record: rec.id, input: tieInput });
     }
     for (const cl of rec.closures ?? []) {
       const where = `${rec.id} › closure on ${cl.slot}`;
@@ -521,7 +535,9 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       rowOwner.set(s, who);
       holds.push({ key: h.key, record: h.record, terminal: rb.terminal, neutral: true, slot: s, box: rb.index, readback: rb.index - n });
     } else {
-      holds.push({ key: h.key, record: h.record, terminal: rb.terminal, neutral: false, level: input(h.level, `${h.record} › hold on ${h.key}`, false), readback: rb.index - n, node: rb.node, kind: unknowns.get(h.key).kind });
+      const level = input(h.level, `${h.record} › hold on ${h.key}`, false);
+      need(!readsState(level), stateRule(`${h.record} › hold on ${h.key}`, 'its level'));
+      holds.push({ key: h.key, record: h.record, terminal: rb.terminal, neutral: false, level, readback: rb.index - n, node: rb.node, kind: unknowns.get(h.key).kind });
     }
   }
   for (let s = 0; s < n; s++) {

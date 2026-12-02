@@ -19,12 +19,15 @@ import { compile, FARADAY as F, GAS_CONSTANT } from '../src2/index.js';
 const T = 298.15, VT = (GAS_CONSTANT * T) / F;
 const Dp = 1.65e-9, Dm = 1.9e-9, c0 = 10, L = 20e-6;
 const links = { terminal: 'Ag+', species: { 'Ag+': 'equilibrium', 'NO3-': 'blocked' }, phi: 'bulk' };
+// (beside ε > 0 each electrode is 'uncharged', zero field at it, the quasi-neutral end the closed forms
+// describe: a 'bulk' end there, NO₃⁻ loose in its box, let φ at the end float off V, the equilibrium
+// claim's Break 1, refused since its piece; at ε = 0, 'bulk')
 const cell = (right = { V: 0, ...links }, { epsr = 78.5, grid = { hmin: 0.2e-9, hmax: 100e-9, ratio: 1.15 } } = {}) => compile({
   T,
   species: [{ name: 'Ag+', z: 1, cRef: 1000 }, { name: 'NO3-', z: -1, cRef: 1000 }],
   materials: { water: { epsr, species: { 'Ag+': { D: Dp, mu0: 77.1e3 }, 'NO3-': { D: Dm, mu0: -111.3e3 } } } },
   regions: [{ name: 'cell', material: 'water', length: L, c0: { 'NO3-': c0 } }],
-  contacts: { left: { V: 0, ...links }, right },
+  contacts: { left: { V: 0, ...links, phi: epsr > 0 ? 'uncharged' : 'bulk' }, right: { ...right, phi: epsr > 0 ? 'uncharged' : 'bulk' } },
   grid,
 });
 const iLim = (4 * F * Dp * c0) / L;

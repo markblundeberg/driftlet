@@ -63,7 +63,7 @@ test('branch at a held current judges a fold by the drive\'s weighted component:
   const run = (a) => {
     const m = compile(scaledTwin(feSpec(), a)), s = solve(m, null);
     assert.ok(s.ok, s.reason);
-    const b = branch(m, s.state, { terminal: 'right', to: -70 * a });
+    const b = branch(m, s.state, { terminal: 'right', to: -70 * a, stability: false });
     assert.ok(b.ok, `a ${a}: ${b.reason}`);
     return { n: b.points.length, V: b.points.at(-1).V };
   };

@@ -280,12 +280,22 @@ function runCase(family, k) {
   return out;
 }
 
-// --- run (with --jobs J, the cases in J child processes, a family's in chunks; merged in order)
+// --- run (with --jobs J, a pool of J persistent child processes taking one case at a time in LPT
+// order from bench2/stress-weights.json, unknown cases weighed at the mean; merged in canonical order)
 const names = onlyFamily ? [onlyFamily] : Object.keys(families);
 if (onlyFamily && !families[onlyFamily]) throw new Error(`no family '${onlyFamily}' (known: ${Object.keys(families).join(', ')})`);
-const jobs = Math.max(1, +flag('jobs', 1)), child = flag('cases');
+const jobs = Math.max(1, +flag('jobs', 1)), child = flag('cases'), worker = argv.includes('--worker');
 const results = [];
 const t0 = performance.now();
+if (worker) {
+  const { createInterface } = await import('node:readline');
+  for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+    if (!line) continue;
+    const { idx, family, k } = JSON.parse(line);
+    process.stdout.write(`${JSON.stringify({ idx, res: runCase(family, k) })}\n`);
+  }
+  process.exit(0);
+}
 if (child) {
   const [a, b] = child.split(':').map(Number);
   for (let k = a; k < b; k++) results.push(runCase(onlyFamily, k));
@@ -294,18 +304,46 @@ if (child) {
 }
 if (jobs > 1 && onlyCase === undefined) {
   const { spawn } = await import('node:child_process');
-  const size = Math.max(1, Math.ceil(N / 4)), tasks = [];
-  for (const family of names) for (let a = 0; a < N; a += size) tasks.push([family, a, Math.min(N, a + size)]);
-  const run = ([family, a, b]) => new Promise((done, fail) => {
-    const p = spawn(process.execPath, [new URL(import.meta.url).pathname, family, '--cases', `${a}:${b}`], { stdio: ['ignore', 'pipe', 'inherit'] });
-    let text = '';
-    p.stdout.on('data', (d) => (text += d));
-    p.on('close', (code) => (code === 0 ? done(JSON.parse(text)) : fail(new Error(`${family} ${a}:${b} exited ${code}`))));
-  });
+  const { createInterface } = await import('node:readline');
+  let weights = {};
+  try { weights = JSON.parse(readFileSync(new URL('./stress-weights.json', import.meta.url), 'utf8')); } catch {}
+  const vals = Object.values(weights).filter((v) => Number.isFinite(v) && v > 0);
+  const mean = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 1;
+  const tasks = [];
+  for (const family of names) {
+    for (let k = 0; k < N; k++) {
+      const w = weights[`${family} ${k}`];
+      tasks.push({ idx: tasks.length, family, k, w: Number.isFinite(w) && w > 0 ? w : mean });
+    }
+  }
+  const queue = [...tasks].sort((a, b) => b.w - a.w || a.idx - b.idx);
   const outs = new Array(tasks.length);
   let next = 0;
-  await Promise.all(Array.from({ length: jobs }, async () => { while (next < tasks.length) { const i = next++; outs[i] = await run(tasks[i]); } }));
-  for (const o of outs) results.push(...o);
+  const runWorker = () => new Promise((done, fail) => {
+    const p = spawn(process.execPath, [new URL(import.meta.url).pathname, '--worker'], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const rl = createInterface({ input: p.stdout, crlfDelay: Infinity });
+    let pending = null, failed = false;
+    const dispatch = () => {
+      if (next >= queue.length) { pending = null; p.stdin.end(); return; }
+      pending = queue[next++];
+      p.stdin.write(`${JSON.stringify({ idx: pending.idx, family: pending.family, k: pending.k })}\n`);
+    };
+    rl.on('line', (line) => {
+      if (!line || failed) return;
+      const { idx, res } = JSON.parse(line);
+      outs[idx] = res;
+      dispatch();
+    });
+    p.on('error', (err) => { failed = true; fail(err); });
+    p.on('close', (code) => {
+      if (failed) return;
+      if (code !== 0 || pending !== null) fail(new Error(`worker exited ${code}${pending ? ` on ${pending.family} ${pending.k}` : ''}`));
+      else done();
+    });
+    dispatch();
+  });
+  await Promise.all(Array.from({ length: Math.min(jobs, tasks.length) }, runWorker));
+  for (const o of outs) results.push(o);
 } else {
   for (const family of names) {
     const ks = onlyCase === undefined ? Array.from({ length: N }, (_, k) => k) : [onlyCase];

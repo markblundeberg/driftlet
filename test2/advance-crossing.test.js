@@ -34,10 +34,10 @@ test('the Fe CV recorded every mV: its try kept at κ = 1, each landing within i
   const call = (o = {}) => advance(m, start.state, sw.drive, { t1: sw.period, breakpoints: sw.breakpoints, record: { every: 0.01 }, ...o });
   const r = call(), k = call(STRICT);
   assert.ok(r.ok && k.ok, r.reason ?? k.reason);
-  // (measured: 6,390 factorizations against κ = √rtol's 10,239; before this change the crossing read 14.5× at
-  // κ = 1, the try was abandoned, 13,502)
+  // (measured: 6,390 factorizations against κ = √rtol's 7,128 once the O(h²) current check dropped κ;
+  // previously 10,239 under κ on the current check, and 13,502 before the crossing scale when the try abandoned)
   assert.equal(r.diagnostics.trial?.kept, true, JSON.stringify(r.diagnostics.trial));
-  assert.ok(r.diagnostics.factorizations < 0.7 * k.diagnostics.factorizations, `${r.diagnostics.factorizations} factorizations against κ = √rtol's ${k.diagnostics.factorizations}`);
+  assert.ok(r.diagnostics.factorizations < 0.95 * k.diagnostics.factorizations, `${r.diagnostics.factorizations} factorizations against κ = √rtol's ${k.diagnostics.factorizations}`);
   const T = r.trace.terminals.left, at = (t) => r.trace.t.findIndex((x) => Math.abs(x - t) < 1e-9);
   for (const [t, I] of CV_REF) {
     const n = at(t), err = T.current[n] - I;

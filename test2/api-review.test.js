@@ -67,9 +67,9 @@ test('F2: a V on a contact that passes nothing is refused, and so is a drive, Z 
 test('F1: a bath that leaves out a species moving beside it is refused, naming a trace and sealed; traces give the junction, sealed says the wall out loud', () => {
   const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY, D = (n) => IONS[n].D;
   const ls = VT * Math.log((D('H+') + D('Cl-')) / (D('K+') + D('Cl-'))); // Lewis–Sargent, 26.85 mV
-  const cell = (left, right, lo = {}, ro = {}) => ({
+  const cell = (left, right, lo = {}, ro = {}, phi) => ({
     version: 2, T, library: [aqueous(['H+', 'K+', 'Cl-'])], regions: [{ name: 'junction', material: 'water', length: 100e-6 }],
-    contacts: { left: bath(left, { reference: 'phi', V: 0, ...lo }), right: bath(right, { reference: 'phi', I: 0, ...ro }) }, grid: { hmin: 1e-9, hmax: 2e-6 },
+    contacts: { left: { ...bath(left, { reference: 'phi', V: 0, ...lo }), ...(phi && { phi }) }, right: { ...bath(right, { reference: 'phi', I: 0, ...ro }), ...(phi && { phi }) } }, grid: { hmin: 1e-9, hmax: 2e-6 },
   });
   // the review's case: each bath written without the other's cation solved E = 0 exactly, silent
   throwsAs('DefinitionError', () => compile(cell({ 'H+': 100, 'Cl-': 100 }, { 'K+': 100, 'Cl-': 100 })),
@@ -79,8 +79,11 @@ test('F1: a bath that leaves out a species moving beside it is refused, naming a
   assert.equal(r.ok, true, r.reason);
   const E = r.terminals.right.V - r.terminals.left.V;
   assert.ok(Math.abs(E - ls) < 2e-9, `E ${E} against Lewis–Sargent ${ls}`);
-  // the wall said out loud: each cation held back by the other's bath, the old reading, E = 0 exactly
-  const sealedCell = compile(cell({ 'H+': 100, 'Cl-': 100 }, { 'K+': 100, 'Cl-': 100 }, { sealed: ['K+'] }, { sealed: ['H+'] })).solve();
+  // the wall said out loud: each cation held back by the other's bath, the old reading, E = 0 exactly.
+  // (Beside ε > 0 a 'bulk' bath that seals an ion lets φ at its end float, the equilibrium claim's
+  // Break 1: refused, and each bath takes phi: 'uncharged', the solution continuing past the contact)
+  throwsAs('DefinitionError', () => compile(cell({ 'H+': 100, 'Cl-': 100 }, { 'K+': 100, 'Cl-': 100 }, { sealed: ['K+'] }, { sealed: ['H+'] })), /^contacts\.left\.bath: it seals 'K\+', a charged species of 'junction' \(ε > 0\)/);
+  const sealedCell = compile(cell({ 'H+': 100, 'Cl-': 100 }, { 'K+': 100, 'Cl-': 100 }, { sealed: ['K+'] }, { sealed: ['H+'] }, 'uncharged')).solve();
   assert.equal(sealedCell.ok, true, sealedCell.reason);
   assert.ok(Math.abs(sealedCell.terminals.right.V - sealedCell.terminals.left.V) < 1e-12);
   // (the sealed cell's own steady state: H⁺ = K⁺ = 100/√2, Cl⁻ = 100√2, by hand)
@@ -170,8 +173,10 @@ test('F8: an edit that replaces a container whole and drops names it had is refu
   throwsAs('CallError', () => dev.edit({ contacts: { left: ohmic({ V: 0 }) } }), /^edit: 'contacts': replaces contacts whole .* drops 'right', which it had: to change 'left' alone, write 'contacts\/left' as the path; to drop it too, say so: 'contacts\/right': undefined/);
   throwsAs('CallError', () => dev.edit({ regions: [diodeDef().regions[0]] }), /drops 'p'/);
   // the uses that are right: a path; the whole container with every name; a drop said out loud
-  assert.equal(dev.edit({ 'contacts/left': ohmic({ carriers: ['e-'] }) }).solve().ok, true);
-  const both = dev.edit({ contacts: { left: ohmic({ V: 0 }), right: ohmic({ carriers: ['h+'] }) } });
+  // (a contact of one carrier on silicon, its other one loose beside ε > 0, is refused since the
+  // equilibrium claim's piece: these edits hold both)
+  assert.equal(dev.edit({ 'contacts/left': ohmic({ V: 0.1 }) }).solve().ok, true);
+  const both = dev.edit({ contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0.2 }) } });
   assert.deepEqual(Object.keys(both.definition.contacts), ['left', 'right']);
   const dropped = dev.edit({ contacts: { left: ohmic({ V: 0 }) }, 'contacts/right': undefined });
   assert.deepEqual(Object.keys(dropped.definition.contacts), ['left']);
