@@ -1200,8 +1200,8 @@ one when this list is worth it.
   a bath at a graded end read the material's μ°, not the grade's there (fixed). Under multiplier
   ties (`ties: 'multipliers'` or `'grouped'`), a strictly neutral Donnan face linking two ions is
   refused by name: two level ties fix its one free jump once the amounts are kept (a singular jump).
-  Not yet: a reaction across a Donnan face, and a Donnan face beside a conductor (between two
-  conductors, or a metal's 'neutral' face), each refused by name.
+  Not yet: a reaction or a rate link (conductance, permeability) across a Donnan face, and a Donnan
+  face beside a conductor (between two conductors, or a metal's 'neutral' face), each refused by name.
 
 - **The facade (30 Nov), done on src2:** `compile(def)` → an immutable device, six verbs and regrid,
   edit, carry, one envelope (src2/api.js, src2/api-definition.js, src2/kit.js, src2/index.js;
