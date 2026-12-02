@@ -5,8 +5,8 @@
 // can feed src2 the same scenarios as 1.26.0 and see a refusal where the slice ends.
 //
 // The subset: species with z (and cRef); materials with a finite ε ≥ 0 (ε = 0: strictly neutral,
-// each node's charge zero, beside a capacitive face with a diffuse layer, a conductor's face with
-// one, or a 'bulk' contact only; φ-free where its species are all neutral), statistics (ideal,
+// each node's charge zero, beside a Donnan face, a capacitive face with a diffuse layer, a
+// conductor's face with one, or a 'bulk' contact only; φ-free where its species are all neutral), statistics (ideal,
 // fermi-dirac, lattice, redlich-kister, debye-huckel: statisticsOf), and
 // per species D, mu0, cRef, or a conductor ({ conductor: { species, conductivity } }: one carrier,
 // ohmic, no ε, μ° or cRef, φ undefined inside; its regions one cell, with no c0, fixed charge or
@@ -15,7 +15,9 @@
 // object keyed 'A|B' by the two regions' names, read left to right; each face's normalised name
 // is that key) with the default links ('equilibrium' or
 // 'blocked' per species, or a conductance { G } or an ungated permeability { P }, as a membrane's;
-// φ 'pinned' with a dipole or step), or capacitive between two regions of
+// φ 'pinned' with a dipole or step), or a Donnan face (phi: 'neutral' or planes: [], k = 0: no
+// charge, φ free across it; the default between two strictly neutral sides and beside a φ-free one:
+// donnanFace), or capacitive between two regions of
 // ε > 0, or with a diffuse layer ({ diffuse: { epsr } }) on each strictly neutral side (a membrane:
 // { phi: { type: 'capacitive', C } }, its links 'equilibrium', 'blocked',
 // conductances { G } or GHK permeabilities { P }, each optionally gated by the face's gates,
@@ -201,11 +203,10 @@ function interfacesByFace(def, regions, nf) {
 // capacitance C (F/m²) or none: a gap with none is thin, φ stepping by its dipole alone. Without
 // planes the face is one unnamed plane, 'face', and dipole or step is its left gap's dipole.
 // → { planes: [{ name, charge }], gaps: [{ dipole, C }] }, C null for a thin gap.
-// The slice computes one structure, k = 1 with thin gaps and no charge on the plane: a pinned
-// face, φ continuous but for the gaps' summed dipole. The rest is refused by name, as planned:
-// adding one is a case in this function and in features.js's face(), not a reshape.
+// Here, k = 1 with thin gaps and no charge on the plane: a pinned face, φ continuous but for the
+// gaps' summed dipole (k = 0, no plane, is a Donnan face: donnanFace). The rest is refused by name,
+// as planned: adding one is a case in this function and in features.js's face(), not a reshape.
 const PLANNED = {
-  donnan: 'a face with no plane (k = 0: a Donnan face) is planned (2B, beside an ε = 0 side)',
   multi: (k) => `a face of ${k} planes is planned (2B: Stern, membrane and electrode faces); the slice builds one plane`,
   capacitive: 'a capacitive gap is planned (2B: a Stern or membrane capacitance); the slice builds thin gaps, a dipole each',
   plane: (k) => `a plane's ${k} is planned (2B)`,
@@ -219,7 +220,6 @@ function faceStack(idef, path, dipole) {
   if (idef.planes === undefined && idef.gaps === undefined) return { planes: [{ name: 'face', charge: sheet }], gaps: [{ dipole, C: null }, { dipole: 0, C: null }] };
   need(idef.planes === undefined || Array.isArray(idef.planes), `${path}.planes must be an array of planes, left to right`);
   const given = idef.planes ?? [{ name: 'face' }], k = given.length;
-  need(k > 0, `${path}.planes: ${PLANNED.donnan}`);
   need(k === 1, `${path}.planes: ${PLANNED.multi(k)}`);
   const names = new Set();
   const planes = given.map((p, j) => {
@@ -247,6 +247,70 @@ function faceStack(idef, path, dipole) {
       return { dipole: g.dipole === undefined ? 0 : finite(g.dipole, `${at}.dipole`), C: null };
     }),
   };
+}
+
+// A pinned or Donnan face's links: 'equilibrium' (a tie of the two edges' levels) where the species
+// is present on both sides and moves on one, else 'blocked'; species: { name: link } overrides, and
+// at a pinned face a rate (a conductance or an ungated permeability; planned at a Donnan face).
+function tieLinks(idef, path, matL, matR, species, speciesIndex, structure) {
+  const moves = (mat, i) => mat.D[i] > 0;
+  const links = species.map((_, i) => (matL.present[i] && matR.present[i] && (moves(matL, i) || moves(matR, i)) ? 'equilibrium' : 'blocked'));
+  if (idef.species !== undefined) {
+    need(isObject(idef.species), `${path}.species must map species names to links`);
+    for (const [sname, raw] of Object.entries(idef.species)) {
+      const lpath = `${path}.species.${sname}`;
+      need(speciesIndex.has(sname), `${lpath}: unknown species '${sname}'`);
+      const type = typeof raw === 'string' ? raw : isObject(raw) ? raw.type : undefined;
+      need(['equilibrium', 'blocked', 'conductance', 'permeability'].includes(type), `${lpath}: a link is 'equilibrium', 'blocked', { type: 'conductance', G } or { type: 'permeability', P }`);
+      const i = speciesIndex.get(sname);
+      if (type === 'blocked' || type === 'equilibrium') {
+        need(typeof raw === 'string' || Object.keys(raw).length === 1, `${lpath}: ${type === 'blocked' ? 'a blocked' : 'an equilibrium'} link takes no parameters`);
+        if (type === 'equilibrium') need(matL.present[i] && matR.present[i], `${lpath}: '${sname}' must be present on both sides`);
+        links[i] = type;
+        continue;
+      }
+      need(structure === 'pinned', `${lpath}: a ${type} across a Donnan face (phi: 'neutral') is planned, not built; across a pinned face (an alignment, dipole or step) or a membrane it is`);
+      // a rate across the face, as a membrane's (membraneFace): a conductance's current
+      // G·(V_i,L − V_i,R), or GHK's flux through the face's step, Scharfetter–Gummel with D/h → P
+      need(matL.present[i] && matR.present[i], `${lpath}: '${sname}' must be present on both sides`);
+      need(species[i].z !== 0 || type === 'permeability', `${lpath}: a conductance carries charge; '${sname}' is neutral (give it a permeability)`);
+      need(raw.gates === undefined, `${lpath}.gates: a pinned face's drop is its dipole, fixed, so a gate there never moves; gates are a membrane's (a capacitive face's, capacitance: { C, zeroCharge })`);
+      fields(raw, lpath, type === 'conductance' ? ['type', 'G'] : ['type', 'P']);
+      need(!matL.ms && !matR.ms, `${lpath}: a ${type} beside a Maxwell–Stefan mixture is planned`);
+      if (type === 'permeability') {
+        need(matL.cRef[i] === matR.cRef[i], `${lpath}: a permeability between two cRef of '${sname}' is planned; the slice's two sides share one`);
+        need(!((matL.modelOf?.[i] ?? -1) >= 0 || (matR.modelOf?.[i] ?? -1) >= 0), `${lpath}: a permeability at a pinned face under a statistics model is planned (as 1.x, ideal on both sides; a membrane's takes one)`);
+      }
+      links[i] = type === 'conductance' ? { type, G: positive(raw.G, `${lpath}.G (S/m²)`), gates: [] } : { type, P: positive(raw.P, `${lpath}.P (m/s)`), gates: [] };
+    }
+  }
+  mixtureLinks(path, [matL, matR], links, species);
+  return links;
+}
+
+// A Donnan face (k = 0: a0-face-design §1, 1.x's phi: 'neutral'): no plane, no charge on it and no
+// displacement through it (D = 0), so φ̂ jumps freely across its one gap, each side's φ̂ set by that
+// side's own charge (Gauss, or at ε = 0 the edge node's neutrality), its links tying the edges'
+// levels: the macroscopic limit of a junction whose double layers are thinner than anything
+// resolved, the jump Donnan's potential. Spelt phi: 'neutral' or planes: [] (the general form); the
+// default between two strictly neutral (ε = 0) sides and beside a φ-free one (1.x's). An alignment
+// (dipole, step, a gap's dipole) is refused: the jump is free, so it would have no effect, as is a
+// plane or a sheet charge (a charged face is a capacitive one). → { structure: 'donnan', planes: [],
+// gaps: [{ dipole: null, C: null }] (its one gap's step free), dipole: null, links }.
+function donnanFace(idef, path, f, matL, matR, regions, species, speciesIndex) {
+  const free = (k) => `${path}.${k}: a Donnan face (phi: 'neutral') has a free φ jump, set by each side's charge, so an alignment would have no effect: give none (or a pinned face, its dipole the jump)`;
+  for (const k of ['dipole', 'step', 'gaps']) need(idef[k] === undefined, free(k));
+  need(idef.sheetCharge === undefined, `${path}.sheetCharge: a Donnan face (phi: 'neutral') holds no charge; a charge on a face is a pinned face's plane (beside a side with a φ) or a capacitive face's`);
+  need(idef.reactions === undefined, `${path}.reactions: a reaction across a Donnan face (phi: 'neutral') is not built yet; across a pinned face (an alignment, dipole or step) it is`);
+  fields(idef, path, ['phi', 'species', 'planes'], ['reactions', 'gates', 'diffuse', 'surface', 'zeroCharge', 'inner']);
+  if (idef.phi !== undefined) {
+    const phi = typeof idef.phi === 'string' ? { type: idef.phi } : idef.phi;
+    need(isObject(phi) && phi.type === 'neutral' && Object.keys(phi).length === 1, `${path}.phi: a face with no plane (planes: []) is a Donnan face, phi: 'neutral'`);
+  }
+  need(idef.planes === undefined || (Array.isArray(idef.planes) && idef.planes.length === 0),
+    `${path}.planes: a Donnan face (phi: 'neutral') has no plane (planes: [], k = 0): a plane holding charge is a pinned or capacitive face's`);
+  const links = tieLinks(idef, path, matL, matR, species, speciesIndex, 'donnan');
+  return { name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'donnan', planes: [], gaps: [{ dipole: null, C: null }], dipole: null, links };
 }
 
 // A face beside a conductor (1.x's): capacitive, with zeroCharge. The metal's plane carries its
@@ -1026,9 +1090,14 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     // a conductor (not a host): a wire to the whole of it
     const wire = Boolean(mat.conductor) && !mat.inserted;
     need(!wire || (pdef.from === undefined && pdef.to === undefined), `${path}: '${reg.name}' is a conductor, and a port on a conductor is a wire to the whole of it: give no window (from, to)`);
-    const from = pdef.from === undefined ? 0 : finite(pdef.from, `${path}.from (m from the region's left end)`);
-    const to = pdef.to === undefined ? reg.length : finite(pdef.to, `${path}.to (m from the region's left end)`);
-    need(from >= 0 && to <= reg.length * (1 + 1e-12), `${path}: the window [${from}, ${to}] must lie in '${reg.name}', [0, ${reg.length}]`);
+    const from0 = pdef.from === undefined ? 0 : finite(pdef.from, `${path}.from (m from the region's left end)`);
+    const to0 = pdef.to === undefined ? reg.length : finite(pdef.to, `${path}.to (m from the region's left end)`);
+    // (either end past the region by round-off, 1e-12 of its length or of its far end's x, whichever
+    // is larger, is at the end: a window written in device x, k·P, meets a region start summed from
+    // lengths some ulps of x apart)
+    const slack = 1e-12 * Math.max(reg.length, Math.abs(grid.x[grid.regionEnd[r]]));
+    need(from0 >= -slack && to0 <= reg.length + slack, `${path}: the window [${from0}, ${to0}] must lie in '${reg.name}', [0, ${reg.length}]`);
+    const from = Math.max(from0, 0), to = Math.min(to0, reg.length);
     need(to > from, `${path}: the window has no width (from ${from}, to ${to}): a port holds a·(to − from) of electrode and (to − from) of exchange, and at a point that's a face's (a capacitive face or contact)`);
     // each node's share of the window: its box's overlap with it (m per m² of cross-section; with a
     // geometry its volume, ∫A dx over the overlap: by length, 1.x's sphere window held 1.5% too much);
@@ -1591,10 +1660,20 @@ export function normalize(def) {
     // (between two φ-free sides, ε = 0 and neutral species alone, two gases, there is no charge to
     // hold and no φ to tie: the face is its links alone, features.js face)
     const phiFree = !!(matL.phiFree && matR.phiFree);
-    need(phiFree || (!neutralSide(matL) && !neutralSide(matR)), `${path}: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face doesn't hold, and ε = 0 has no field to put it in a layer): give it a capacitive φ law with a diffuse layer ({ phi: { type: 'capacitive', C }, diffuse: { epsr } }); a neutral (Donnan) face is planned (2B). (Between two sides of neutral species alone at ε = 0 it is a face of links)`);
+    // a Donnan face (k = 0, 'neutral'): no plane, no charge, φ̂ free across it, each side's set by
+    // its own charge (donnanFace). The default between two strictly neutral (ε = 0) sides, and
+    // beside a φ-free one, as 1.x's; elsewhere it is asked for, phi: 'neutral' or planes: [].
+    const donnanDefault = !phiFree && idef.planes === undefined && idef.gaps === undefined && ['dipole', 'step', 'sheetCharge'].every((k) => idef[k] === undefined)
+      && ((neutralSide(matL) && neutralSide(matR)) || matL.phiFree || matR.phiFree);
+    const phiType = idef.phi === undefined ? undefined : typeof idef.phi === 'string' ? idef.phi : isObject(idef.phi) ? idef.phi.type : undefined;
+    if (phiType === 'neutral' || (Array.isArray(idef.planes) && idef.planes.length === 0) || (idef.phi === undefined && donnanDefault)) {
+      faces.push(donnanFace(idef, path, f, matL, matR, regions, species, speciesIndex));
+      continue;
+    }
+    need(phiFree || (!neutralSide(matL) && !neutralSide(matR)), `${path}: a pinned face beside a strictly neutral (ε = 0) side has nothing to hold its charge, the side holding charged species (its countercharge would sit on the plane, which a pinned face doesn't hold, and ε = 0 has no field to put it in a layer): give it phi: 'neutral' (a Donnan face: no charge, a free jump), or a capacitive φ law with a diffuse layer ({ phi: { type: 'capacitive', C }, diffuse: { epsr } }). (Between two sides of neutral species alone at ε = 0 it is a face of links)`);
     const phi = idef.phi === undefined ? 'pinned' : idef.phi;
     need(phi === 'pinned' || (isObject(phi) && phi.type === 'pinned' && Object.keys(phi).length === 1),
-      `${path}.phi: only 'pinned' is in the 2.0 slice`);
+      `${path}.phi: 'pinned' (a dipole or step), 'neutral' (a Donnan face) or { type: 'capacitive', C }`);
     const given = ['dipole', 'step', 'gaps'].filter((k) => idef[k] !== undefined);
     need(given.length <= 1, given.includes('gaps')
       ? `${path}: dipole and step are a one-plane face's spelling of its gaps' dipole; with gaps given, the dipole is on a gap`
@@ -1617,37 +1696,7 @@ export function normalize(def) {
     }
     const { planes, gaps } = faceStack(idef, path, dipole);
     need(!phiFree || planes.every((q) => q.charge === 0), `${path}.sheetCharge: neither side has a φ (ε = 0 and neutral species alone), so nothing holds a charge here`);
-    const moves = (mat, i) => mat.D[i] > 0;
-    const links = species.map((_, i) => (matL.present[i] && matR.present[i] && (moves(matL, i) || moves(matR, i)) ? 'equilibrium' : 'blocked'));
-    if (idef.species !== undefined) {
-      need(isObject(idef.species), `${path}.species must map species names to links`);
-      for (const [sname, raw] of Object.entries(idef.species)) {
-        const lpath = `${path}.species.${sname}`;
-        need(speciesIndex.has(sname), `${lpath}: unknown species '${sname}'`);
-        const type = typeof raw === 'string' ? raw : isObject(raw) ? raw.type : undefined;
-        need(['equilibrium', 'blocked', 'conductance', 'permeability'].includes(type), `${lpath}: a link is 'equilibrium', 'blocked', { type: 'conductance', G } or { type: 'permeability', P }`);
-        const i = speciesIndex.get(sname);
-        if (type === 'blocked' || type === 'equilibrium') {
-          need(typeof raw === 'string' || Object.keys(raw).length === 1, `${lpath}: ${type === 'blocked' ? 'a blocked' : 'an equilibrium'} link takes no parameters`);
-          if (type === 'equilibrium') need(matL.present[i] && matR.present[i], `${lpath}: '${sname}' must be present on both sides`);
-          links[i] = type;
-          continue;
-        }
-        // a rate across the face, as a membrane's (membraneFace): a conductance's current
-        // G·(V_i,L − V_i,R), or GHK's flux through the face's step, Scharfetter–Gummel with D/h → P
-        need(matL.present[i] && matR.present[i], `${lpath}: '${sname}' must be present on both sides`);
-        need(species[i].z !== 0 || type === 'permeability', `${lpath}: a conductance carries charge; '${sname}' is neutral (give it a permeability)`);
-        need(raw.gates === undefined, `${lpath}.gates: a pinned face's drop is its dipole, fixed, so a gate there never moves; gates are a membrane's (a capacitive face's, capacitance: { C, zeroCharge })`);
-        fields(raw, lpath, type === 'conductance' ? ['type', 'G'] : ['type', 'P']);
-        need(!matL.ms && !matR.ms, `${lpath}: a ${type} beside a Maxwell–Stefan mixture is planned`);
-        if (type === 'permeability') {
-          need(matL.cRef[i] === matR.cRef[i], `${lpath}: a permeability between two cRef of '${sname}' is planned; the slice's two sides share one`);
-          need(!((matL.modelOf?.[i] ?? -1) >= 0 || (matR.modelOf?.[i] ?? -1) >= 0), `${lpath}: a permeability at a pinned face under a statistics model is planned (as 1.x, ideal on both sides; a membrane's takes one)`);
-        }
-        links[i] = type === 'conductance' ? { type, G: positive(raw.G, `${lpath}.G (S/m²)`), gates: [] } : { type, P: positive(raw.P, `${lpath}.P (m/s)`), gates: [] };
-      }
-    }
-    mixtureLinks(path, [matL, matR], links, species);
+    const links = tieLinks(idef, path, matL, matR, species, speciesIndex, 'pinned');
     // reactions across it (ion transfer, exciton splitting, interface SRH: nonConductorReactions), at
     // its edge nodes
     const reactions = nonConductorReactions(idef, path, f, matL, matR, regions, species, speciesIndex, RT, 'pinned', new Set(Object.keys(idef.species ?? {})));

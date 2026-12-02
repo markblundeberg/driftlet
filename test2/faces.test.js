@@ -99,7 +99,8 @@ test('planes and gaps: a one-plane face with thin gaps is today\'s dipole, the g
 
 test('planes and gaps: every other structure is refused by name, as planned', () => {
   const keyed = (face) => ({ ...hetero(), interfaces: { 'p|n': face } });
-  refuses(keyed({ planes: [], gaps: [{ dipole: 0.05 }] }), /interfaces\["p\|n"\]\.planes: a face with no plane \(k = 0: a Donnan face\) is planned \(2B/);
+  // (no plane, k = 0, is a Donnan face, built: its jump free, so a gap's dipole is refused; test2/donnan.test.js)
+  refuses(keyed({ planes: [], gaps: [{ dipole: 0.05 }] }), /interfaces\["p\|n"\]\.gaps: a Donnan face \(phi: 'neutral'\) has a free φ jump/);
   refuses(keyed({ planes: [{ name: 'IHP' }, { name: 'OHP' }], gaps: [{}, {}, {}] }), /\.planes: a face of 2 planes is planned \(2B/);
   // (a plane's fixedCharge, a sheet charge, is built: test2/sheet-charge.test.js)
   refuses(keyed({ planes: [{ name: 'S' }], gaps: [{ dipole: 0.05, C: 0.2 }, {}] }), /\.gaps\[0\]\.C: a capacitive gap is planned \(2B/);

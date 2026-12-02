@@ -15,12 +15,43 @@ import { semiconductor, ohmic, units } from '../src2/kit.js';
 const srcDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'src2');
 const sources = [...readdirSync(srcDir).filter((f) => f.endsWith('.js')), ...readdirSync(join(srcDir, 'kernels')).filter((f) => f.endsWith('.js')).map((f) => `kernels/${f}`)];
 const read = (f) => readFileSync(join(srcDir, f), 'utf8');
-// Code only: comments and string literals stripped (roughly, which is enough here).
-const code = (f) =>
-  read(f)
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|[^:])\/\/.*$/gm, '$1')
-    .replace(/`(?:\\.|[^`\\])*`|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, "''"); // (double quotes too: an apostrophe in "the port's capacitance" opened a string, and the next edit to the file flipped every pairing after it)
+// Code only: comments, strings, template text and regex literals blanked, a template's ${…} kept as
+// code. A small lexer, not regexes: a regex pass pairs quotes wrong across a template nested in a
+// template, or a quote in a regex literal (/phi: 'neutral'/g), and the next edit to a file flips
+// every pairing after it, a global then hidden in a "string" or a string read as code. A / starts a
+// regex where an expression can begin: after an operator or opening bracket, or return/typeof/….
+const code = (f) => {
+  const s = read(f), depth = []; // per open ${…}, its unclosed braces
+  let out = '', i = 0, prev = '';
+  const template = (j) => { // template text from j to its ` or ${
+    while (j < s.length && s[j] !== '`' && !(s[j] === '$' && s[j + 1] === '{')) j += s[j] === '\\' ? 2 : 1;
+    if (s[j] === '`') { out += "''"; prev = "'"; return j + 1; }
+    out += "''+("; prev = '('; depth.push(0); return j + 2;
+  };
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === '/' && s[i + 1] === '/') { while (i < s.length && s[i] !== '\n') i++; continue; }
+    if (ch === '/' && s[i + 1] === '*') { const e = s.indexOf('*/', i + 2); i = e < 0 ? s.length : e + 2; out += ' '; continue; }
+    if (ch === "'" || ch === '"') {
+      let j = i + 1;
+      while (j < s.length && s[j] !== ch && s[j] !== '\n') j += s[j] === '\\' ? 2 : 1;
+      out += "''"; prev = "'"; i = j + 1; continue;
+    }
+    if (ch === '`') { i = template(i + 1); continue; }
+    if (ch === '}' && depth.length && depth.at(-1) === 0) { depth.pop(); out += ')+'; i = template(i + 1); continue; }
+    if (ch === '/' && (prev === '' || '(,=:[!&|?{};+-*%<>~^'.includes(prev) || /\b(return|typeof|case|in|of|void|delete|throw)\s*$/.test(out.slice(-12)))) {
+      let j = i + 1, cls = false;
+      while (j < s.length && s[j] !== '\n' && (cls || s[j] !== '/')) { if (s[j] === '\\') j++; else if (s[j] === '[') cls = true; else if (s[j] === ']') cls = false; j++; }
+      j++;
+      while (/[a-z]/.test(s[j] ?? '')) j++;
+      out += '/r/'; prev = '/'; i = j; continue;
+    }
+    if (depth.length && ch === '{') depth[depth.length - 1]++;
+    if (depth.length && ch === '}') depth[depth.length - 1]--;
+    out += ch; if (!/\s/.test(ch)) prev = ch; i++;
+  }
+  return out;
+};
 
 /** What's wrong with one module's imports, if anything: each a relative path to a .js file in src2/. */
 function importProblems(f, text) {

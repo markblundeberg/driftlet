@@ -522,9 +522,11 @@ function segments(spec, r) {
   return { id: `segments:${r}`, unknowns: [], channels, stores: [], holds: [], ties: [] };
 }
 
-// A face between regions f and f+1, built by its structure (definition.js faceStack). The slice's
-// one, 'pinned' (one plane, thin gaps, no charge on the plane): its displacement and each linked species' flux are
-// unknowns of the face block, their rows the face's ties (a φ̂ jump, equal levels). (Each tie is
+// A face between regions f and f+1, built by its structure (definition.js faceStack). A 'pinned'
+// one (one plane, thin gaps, no charge on the plane): its displacement and each linked species' flux are
+// unknowns of the face block, their rows the face's ties (a φ̂ jump, equal levels). A 'donnan' one
+// (k = 0, definition.js donnanFace): its links' ties alone, no displacement and no φ̂ tie, so each
+// side's φ̂ is its own Gauss row's (at ε = 0 its edge's neutrality). (Each tie is
 // a multiplier whose constraint doesn't contain it: index 1 for φ̂, which stores nothing, but
 // index 2 for a level, whose balances store. See the report on what an index-1 face needs.)
 function face(spec, f) {
@@ -533,10 +535,13 @@ function face(spec, f) {
   // 'pinned': one plane, thin gaps, φ̂ tied across with their summed dipole, each linked level tied
   if (faces[f].structure === 'conductor') return conductorFace(spec, f);
   if (faces[f].structure === 'capacitive') return membraneFace(spec, f);
-  if (faces[f].structure !== 'pinned') throw new RangeError(`face ${faces[f].name}: no builder for a ${faces[f].structure} face`);
-  const L = grid.regionEnd[f], R = grid.regionStart[f + 1], block = `f${f}`, plane = [faces[f].planes[0].name];
-  // (between two φ-free materials, no φ to tie: its links alone)
-  const phiFree = spec.materials[spec.regions[f].material].phiFree && spec.materials[spec.regions[f + 1].material].phiFree;
+  if (faces[f].structure !== 'pinned' && faces[f].structure !== 'donnan') throw new RangeError(`face ${faces[f].name}: no builder for a ${faces[f].structure} face`);
+  const L = grid.regionEnd[f], R = grid.regionStart[f + 1], block = `f${f}`;
+  // (a Donnan face, k = 0: no plane and no displacement, φ̂ free across it, each side's set by its own
+  // charge; its links alone, as between two φ-free materials, with no φ to tie. Its entries sit on
+  // the face as a whole, planes [], the face's one gap)
+  const donnan = faces[f].structure === 'donnan', plane = donnan ? [] : [faces[f].planes[0].name];
+  const phiFree = donnan || (spec.materials[spec.regions[f].material].phiFree && spec.materials[spec.regions[f + 1].material].phiFree);
   const unknowns = phiFree ? [] : [{ key: key.faceD(f), block, kind: 'D', gauge: 0 }];
   // the face's unknowns, typed (layout.js resolves them; ties.js swaps a shared tie's in)
   const list = phiFree ? [] : [{ key: key.faceD(f), kind: 'D', planes: plane, secondLaw: 'tie', tie: 'multiplier' }];
@@ -556,7 +561,7 @@ function face(spec, f) {
   // its reactions, each participant at its side's edge node (faceReactions)
   channels.push(...faceReactions(spec, f, [null, null]));
   const { name, structure, planes, gaps } = faces[f];
-  return { id: `face:${f}`, unknowns, channels, stores: sheet(spec, f, planes[0].charge, key.phi(R), R), holds: [], ties, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
+  return { id: `face:${f}`, unknowns, channels, stores: donnan ? [] : sheet(spec, f, planes[0].charge, key.phi(R), R), holds: [], ties, face: { index: f, name, structure, planes, gaps, block, unknowns: list } };
 }
 
 // A plane's fixed charge (definition.js faceStack, 1.x's sheetCharge, C/m²): a constant store of

@@ -108,6 +108,18 @@ export function compile(def, { records: rewrite, checkGauge = true, ties = envTi
 }
 
 function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
+  // (with every tie a multiplier, a Donnan face between two strictly neutral sides that links two
+  // or more ions has two level ties fixing its one free jump once the amounts are kept, as a jump's
+  // projection keeps them: its step matrix is singular there. Shared ties, the default, sum the
+  // edges' rows and take it)
+  if (ties !== 'shared') {
+    spec.faces.forEach((fc, f) => {
+      if (fc.structure !== 'donnan') return;
+      const strict = [f, f + 1].every((r) => spec.materials[spec.regions[r].material].epsr === 0);
+      const ions = spec.species.filter((sp, i) => sp.z !== 0 && fc.links[i] === 'equilibrium');
+      if (strict && ions.length > 1) throw new CompileError(`face ${fc.name}: a Donnan face between two strictly neutral sides linking ${ions.map((sp) => sp.name).join(', ')} needs its ties shared (ties: '${ties}' makes each a multiplier, and with the amounts kept their ties fix its one free jump twice over: a singular step): compile it with ties: 'shared', the default`);
+    });
+  }
   let recs = featureRecords(spec);
   if (rewrite) recs = rewrite(recs, spec);
   const { grid } = spec;
@@ -132,7 +144,11 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
   const facts = definitionFacts(L);
   for (const c of facts.clusters) {
     if (!c.anchored) {
-      throw new CompileError(`the electrostatic potential floats over ${L.keys[c.members[0]]} … ${L.keys[c.members.at(-1)]}: nothing there is held against a terminal (hold a charged species' level, or give a contact a bulk, pinned or capacitive φ law)`);
+      // (a Donnan face beside it ties no φ across: say so, the likely cause)
+      const nodes = new Set(c.members.map((s) => /^phi@(\d+)$/.exec(L.keys[s])?.[1]).filter(Boolean).map(Number));
+      const free = spec.faces.filter((fc, f) => fc.structure === 'donnan' && (nodes.has(grid.regionEnd[f]) || nodes.has(grid.regionStart[f + 1]))).map((fc) => `'${fc.name}'`);
+      const why = free.length ? `; a Donnan face (${free.join(', ')}) ties no φ across it, so a side holding no charged species is set by nothing there: give the face an alignment (a pinned face, its dipole)` : '';
+      throw new CompileError(`the electrostatic potential floats over ${L.keys[c.members[0]]} … ${L.keys[c.members.at(-1)]}: nothing there is held against a terminal (hold a charged species' level, or give a contact a bulk, pinned or capacitive φ law)${why}`);
     }
   }
   const drives = new Map();

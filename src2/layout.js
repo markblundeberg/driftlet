@@ -553,7 +553,8 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       need(SECOND_LAW.has(e.secondLaw), `${at}: its second-law kind must be one of ${[...SECOND_LAW].join(', ')}, got ${JSON.stringify(e.secondLaw)}`);
       need(FACE_KINDS.has(e.kind), `${at}: a face's unknown is one of ${[...FACE_KINDS].join(', ')}, got ${JSON.stringify(e.kind)}`);
       need(e.tie === 'multiplier' || e.tie === 'shared' || e.tie === undefined, `${at}: tie is 'multiplier' or 'shared'`);
-      need(Array.isArray(e.planes) && e.planes.length > 0 && e.planes.every((p) => planeNames.has(p)), `${at}: names planes ${JSON.stringify(e.planes)}, not this face's (${[...planeNames].join(', ')})`);
+      // (on a face of no planes, a Donnan face's, an entry sits on the face as a whole: planes [])
+      need(Array.isArray(e.planes) && (planeNames.size === 0 ? e.planes.length === 0 : e.planes.length > 0 && e.planes.every((p) => planeNames.has(p))), `${at}: names planes ${JSON.stringify(e.planes)}, not this face's (${[...planeNames].join(', ') || 'none: a Donnan face\'s entries name none'})`);
       need(slotOf.has(e.key), `${at}: not a solved unknown`);
       const slot = slotOf.get(e.key);
       need(kind[slot] === e.kind, `${at}: listed as a ${e.kind}, but it is a ${kind[slot]}`);

@@ -35,8 +35,11 @@
 //   read φ_right − φ_left);
 // - contacts: capacitance → src2's capacitive φ law with zeroCharge; phi: { type: 'pinned',
 //   zeroCharge } → src2's pinned law and zeroCharge; 'uncharged' → src2's 'neutral' (1.x's 'neutral'
-//   refused, naming the rename); a bath: { c, reference, offset?, material?, sealed? } → each species of c held
-//   at its level μ° + RT·ln(c/c_ref), relative to the reference's: a species ('Cl-'), a kit electrode
+//   refused, naming the rename), at a contact and at a face (a Donnan face: no charge, a free jump); a
+//   bath: { c, reference, offset?, material?, sealed? } → each species of c held at its level μ° +
+//   RT·ln(c/c_ref) (the end's grade there; with material, the bath's own material's, c neutral
+//   alone and a species the end lacks unlinked: a solution outside, a Donnan step at the end node),
+//   relative to the reference's: a species ('Cl-'), a kit electrode
 //   ({ ion, offset }: AgAgCl puts Cl⁻ 1.13788 V above the wire), or 'phi' (the bath's φ), allowed
 //   only where it is exact (every bath of the device read so, in one material with no statistics
 //   model: D6); 1.x's guards ported: its composition neutral (to 1e-9 of its ionic sum, with the end
@@ -264,11 +267,23 @@ function bathContact(c, path, def, side) {
   need(c.species === undefined && c.terminal === undefined, `${path}: a bath sets its species links and its terminal; give one or the other`);
   need(c.phi === undefined || c.phi === 'bulk', `${path}: a bath is a neutral end ('bulk'), each species it lists at its level; a φ law or a capacitor beside it is a face's (put a region between)`);
   need(c.capacitance === undefined, `${path}.capacitance: a bath is a neutral end ('bulk'); a capacitor beside it is a face's (put a region between)`);
-  need(bath.material === undefined, `${path}.bath.material: a bath of another material than its end's (a Donnan step at the contact) is 1.x's; src2 can't yet`);
   const reg = def.regions[side === 'left' ? 0 : def.regions.length - 1];
   const mat = def.materials?.[reg.material];
   need(isObj(mat) && isObj(mat.species), `${path}.bath: the end material '${reg.material}' holds no species for a bath to set (a conductor's contact holds its carrier: the kit's ohmic())`);
-  need(!mat.statistics?.length, `${path}.bath: '${reg.material}' has a statistics model, and a bath's levels through it are planned; src2 can't yet (give species links with offsets)`);
+  // A bath of its own material (bath.material): a solution outside the end region (an ion
+  // exchanger's, a doped or host region's), its levels its composition's in that material, held at
+  // the end node, which stays neutral with its region's fixed charge: a Donnan step at the contact
+  // (1.x's). Its composition is then neutral alone, and a species it lists that the end lacks isn't
+  // linked. Without it, the bath is the end material at that composition, neutral with the end's
+  // fixed charge, its levels through the end's grade there.
+  const own = bath.material !== undefined;
+  if (own) {
+    need(typeof bath.material === 'string' && isObj(def.materials?.[bath.material]), `${path}.bath.material: ${shown(bath.material)} names no material (the materials are ${Object.keys(def.materials ?? {}).map((m) => `'${m}'`).join(', ')})`);
+    const bm = def.materials[bath.material];
+    need(bm.conductor === undefined && isObj(bm.species) && Object.keys(bm.species).some((n) => (def.species ?? []).find((sp) => sp.name === n)?.z), `${path}.bath.material: '${bath.material}' holds no ions for a bath (a solution's material, with charged species)`);
+  }
+  const bm = own ? def.materials[bath.material] : mat, bmName = own ? bath.material : reg.material;
+  need(!bm.statistics?.length, `${path}.bath: '${bmName}' has a statistics model, and a bath's levels through it are planned; src2 can't yet (give species links with offsets)`);
   const RT = GAS_CONSTANT * def.T, byName = new Map((def.species ?? []).map((s) => [s.name, s]));
   // A bath is a reservoir: a species it holds none of is held there at ~0, a trace, not walled in. One
   // it leaves out was blocked (sealed in): HCl | KCl, each bath written without the other's cation,
@@ -288,32 +303,45 @@ function bathContact(c, path, def, side) {
   // (a profile's value at the bath's end)
   const end = side === 'left' ? 0 : def.regions.reduce((x, g) => x + g.length, 0);
   let fixed = 0;
-  if (typeof reg.fixedCharge === 'number' || isTable(reg.fixedCharge)) fixed = valueAt(reg.fixedCharge, end) / FARADAY;
+  if (own) fixed = 0; // (the solution outside has none: the end's is balanced across the Donnan step)
+  else if (typeof reg.fixedCharge === 'number' || isTable(reg.fixedCharge)) fixed = valueAt(reg.fixedCharge, end) / FARADAY;
   else if (reg.donors !== undefined || reg.acceptors !== undefined) fixed = valueAt(reg.donors, end) - valueAt(reg.acceptors, end);
   if (!Number.isFinite(fixed)) fixed = 0; // (a malformed one is src2's to refuse, by its path)
   let charge = fixed, scale = Math.abs(fixed);
   const level = {};
+  // (the end's grade at the end, when the bath is the end's material: its μ° and cRef there. Read
+  // from the material's, a graded end's bath held Na⁺ 3 kJ/mol off, the current at 10 mV 2.3× low)
+  const graded = (name, k) => (!own && reg.grade?.species?.[name]?.[k] !== undefined ? valueAt(reg.grade.species[name][k], end) : undefined);
   for (const [name, v] of Object.entries(bath.c)) {
-    const sp = byName.get(name), m = mat.species[name];
+    const sp = byName.get(name), m = bm.species[name];
     need(sp, `${path}.bath.c.${name}: no species '${name}' (the device has ${[...byName.keys()].join(', ')})`);
-    need(m, `${path}.bath.c.${name}: '${name}' is absent from the end material '${reg.material}'`);
+    need(m, `${path}.bath.c.${name}: '${name}' is absent from ${own ? 'the bath\'s' : 'the end'} material '${bmName}'`);
     need(typeof v === 'number' && v > 0 && Number.isFinite(v), `${path}.bath.c.${name}: a bath holds each species it lists at its level, so give a concentration > 0 (mol/m³; a species the bath barely holds is a trace, 1e-6 of the rest or so), got ${shown(v)}`);
     charge += sp.z * v;
     scale += Math.abs(sp.z) * v;
-    const cRef = m.cRef ?? sp.cRef;
-    need(typeof cRef === 'number' && cRef > 0, `${path}.bath.c.${name}: '${name}' has no cRef in '${reg.material}' (give it on the species or the material)`);
-    const mu = (m.mu0 ?? 0) + RT * Math.log(v / cRef);
+    const cRef = graded(name, 'cRef') ?? m.cRef ?? sp.cRef;
+    need(typeof cRef === 'number' && cRef > 0, `${path}.bath.c.${name}: '${name}' has no cRef in '${bmName}' (give it on the species or the material)`);
+    const mu = (graded(name, 'mu0') ?? m.mu0 ?? 0) + RT * Math.log(v / cRef);
     level[name] = sp.z === 0 ? { mu } : { V: mu / (sp.z * FARADAY), z: sp.z };
   }
-  need(Math.abs(charge) <= 1e-9 * scale, `${path}.bath: its composition is not neutral${fixed ? ` with region '${reg.name}''s fixed charge (${fixed} mol/m³ of charge)` : ''} (net ${charge} mol/m³ of charge): add the counter-ions' share`);
+  const net = `net ${charge} mol/m³ of charge`;
+  need(Math.abs(charge) <= 1e-9 * scale, own
+    ? `${path}.bath: its composition is not neutral (${net}): add the counter-ions' share (a bath of its own material, '${bmName}', is neutral alone: the end region's fixed charge is balanced across the step at the contact)`
+    : fixed
+      ? `${path}.bath: its composition is not neutral with region '${reg.name}''s fixed charge (${fixed} mol/m³ of charge; ${net}): add the counter-ions' share, or, for a solution outside a charged region, give the solution's material (bath.material), whose composition is then neutral alone`
+      : `${path}.bath: its composition is not neutral (${net}): add the counter-ions' share`);
   const charged = Object.keys(level).filter((n) => level[n].V !== undefined);
   need(charged.length > 0, `${path}.bath: a bath needs a charged species`);
+  // (the terminal, a placeholder where V is read by φ or by a reference the end lacks, is a charged
+  // species the end holds: a bath of its own material may list ones it doesn't)
+  const linked = charged.filter((n) => mat.species[n]);
+  need(linked.length > 0, `${path}.bath: none of the bath's ions (${charged.join(', ')}) is in the end material '${reg.material}', so the bath holds nothing there`);
   let ref = bath.reference, electrode = 0, terminal, base;
   if (ref === 'phi') {
     need(bath.offset === undefined, `${path}.bath.offset: an offset places a reference species, and a bath read as φ has none`);
     // (V is the bath's φ: each species at V + (μ° + RT ln(c/c_ref))/(zF); the terminal is a charged
     // species it holds, a placeholder the cold start reads by φ)
-    terminal = charged[0];
+    terminal = linked[0];
     base = 0;
   } else {
     if (isObj(ref)) {
@@ -324,11 +352,14 @@ function bathContact(c, path, def, side) {
     need(typeof ref === 'string' && level[ref]?.V !== undefined, `${path}.bath.reference: ${shown(ref)} must be a charged species of the bath (${charged.join(', ')}), a kit electrode (AgAgCl, SHE) or 'phi'`);
     const offset = bath.offset === undefined ? 0 : bath.offset;
     need(typeof offset === 'number' && Number.isFinite(offset), `${path}.bath.offset must be a voltage (V), got ${shown(offset)}`);
-    terminal = ref;
+    terminal = mat.species[ref] ? ref : linked[0];
     base = level[ref].V - electrode - offset;
   }
   const species = {};
-  for (const [name, l] of Object.entries(level)) species[name] = l.V === undefined ? { type: 'equilibrium', mu: l.mu } : { type: 'equilibrium', offset: l.V - base };
+  for (const [name, l] of Object.entries(level)) {
+    if (!mat.species[name]) continue; // (a bath of its own may hold species the end lacks: no link for them)
+    species[name] = l.V === undefined ? { type: 'equilibrium', mu: l.mu } : { type: 'equilibrium', offset: l.V - base };
+  }
   const { bath: _, ...rest } = c;
   return { ...rest, terminal, phi: 'bulk', species };
 }
@@ -337,7 +368,7 @@ function bathContact(c, path, def, side) {
 // material (D6), so every bath of the device is read so, all in one material with no statistics model
 function phiReadBaths(def) {
   const baths = [];
-  for (const s of ['left', 'right']) if (isObj(def.contacts?.[s]?.bath)) baths.push({ path: `contacts.${s}`, reference: def.contacts[s].bath.reference, material: def.regions[s === 'left' ? 0 : def.regions.length - 1].material });
+  for (const s of ['left', 'right']) if (isObj(def.contacts?.[s]?.bath)) baths.push({ path: `contacts.${s}`, reference: def.contacts[s].bath.reference, material: def.contacts[s].bath.material ?? def.regions[s === 'left' ? 0 : def.regions.length - 1].material });
   if (isObj(def.ports)) {
     for (const [name, p] of Object.entries(def.ports)) {
       if (!isObj(p) || p.bath === undefined) continue;
@@ -376,7 +407,13 @@ function faceOf(face, path, def, f, left, right) {
   keysOf(face, path, FACE, {}, { zeroCharge: 'in 2.0 a zero charge sits inside what it belongs to: capacitance: { C, zeroCharge }' });
   const { face: g, info } = left && right ? gating(face, path, def, f, left, right) : { face, info: null };
   const metal = [left, right].some((r) => r && def.materials?.[r.material]?.conductor !== undefined);
-  return { face: capacitor(g, path, { zeroChargeNeeded: metal && 'beside a metal give capacitance: { C, zeroCharge }, its zero charge an electrode potential against a named couple, { E, vs: { equation, at } }, or a number (V − φ at the edge, the model\'s own gauge)' }), info };
+  // a Donnan face (no charge on it, a free jump): 'uncharged', as at a contact (1.x's 'neutral')
+  const phiType = typeof face.phi === 'string' ? face.phi : face.phi?.type;
+  need(phiType !== 'neutral', `${path}.phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the default)`);
+  const out = capacitor(g, path, { zeroChargeNeeded: metal && 'beside a metal give capacitance: { C, zeroCharge }, its zero charge an electrode potential against a named couple, { E, vs: { equation, at } }, or a number (V − φ at the edge, the model\'s own gauge)' });
+  if (out.phi === 'uncharged') out.phi = 'neutral';
+  else if (out.phi?.type === 'uncharged') out.phi = { ...out.phi, type: 'neutral' };
+  return { face: out, info };
 }
 
 export function translate(input) {
@@ -515,6 +552,7 @@ export function respell(text, meta) {
     .replace(/phi: \{ type: 'capacitive', C \}/g, 'capacitance: { C }')
     .replace(/phi: \{ type: 'pinned' \} with zeroCharge/g, "phi: { type: 'pinned', zeroCharge }")
     .replace(/'neutral'(?= or none| \(| φ law|, capacitive)/g, "'uncharged'")
+    .replace(/phi: 'neutral'/g, "phi: 'uncharged'")
     .replace(/\bsolve\(model, null\) at the drive and advance from its state/g, 'dev.solve({ V: … }) at the drive and advance from its result')
     .replace(/\bsolve\(model, null\)/g, 'dev.solve()')
     .replace(/\bsolve\(model, state, \{ ([^}]*) \}\)/g, 'dev.solve({ from, $1 })')

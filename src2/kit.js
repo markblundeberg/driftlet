@@ -14,12 +14,14 @@
 //   with a metal at the terminal's V, the terminal its electrons (or the first carrier), φ 'bulk',
 //   every offset 0 (e⁻ + h⁺ = 0 at the metal makes V_h = V_e exact). 1.x's ohmic(V, species) is
 //   refused, naming the options object.
-// - bath(c, { reference, V | I | R, offset, sealed }) → a contact holding the composition c (mol/m³
+// - bath(c, { reference, V | I | R, offset, sealed, material }) → a contact holding the composition c (mol/m³
 //   by species) at its level, read by reference: a species of c ('Cl-': that ion's own electrode), a
 //   kit electrode (AgAgCl, SHE) or 'phi' (the bath's φ, where it is exact). Each species that moves in
 //   the end region is in c (a trace, 1e-6 of the rest or so, for one the bath holds none of: a
-//   reservoir holds it at ~0) or in sealed, held back by the bath (a wall to it). compile translates
-//   it (api-definition.js). 1.x's bath(c, reference, drive) is refused.
+//   reservoir holds it at ~0) or in sealed, held back by the bath (a wall to it). material: the
+//   bath's own material, a solution outside the end region (an ion exchanger's), c then in it and
+//   neutral alone, its levels set at the end through a Donnan step. compile translates it
+//   (api-definition.js). 1.x's bath(c, reference, drive) is refused.
 // - AgAgCl: AgCl + e⁻ = Ag + Cl⁻ at unit activities, Cl⁻'s level 1.13788 V above the wire's electrons
 //   (−μ°(AgCl)/F, μ°(AgCl) = −109.789 kJ/mol, Wagman et al. 1982, as 1.x's kit); SHE: H⁺ + e⁻ = ½H₂ at
 //   1 bar, H⁺'s level at the wire's (μ°(H⁺) = μ°(H₂) = 0, the tables' convention). Each { equation,
@@ -229,12 +231,13 @@ export function ohmic(opts = {}) {
 /** @param {any} c @param {any} [opts] */
 export function bath(c, opts) {
   need(arguments.length <= 2 && isObj(c) && (opts === undefined || isObj(opts)), "bath takes an options object in 2.0: bath(c, { reference, V }) (1.x's bath(c, reference, drive) was positional)");
-  options('bath', opts, ['reference', 'V', 'I', 'R', 'offset', 'sealed']);
-  const { reference, offset, sealed } = opts ?? {};
+  options('bath', opts, ['reference', 'V', 'I', 'R', 'offset', 'sealed', 'material']);
+  const { reference, offset, sealed, material } = opts ?? {};
+  need(material === undefined || typeof material === 'string', "bath: material names the bath's own material, a solution outside the end region (its levels set there through a Donnan step), e.g. material: 'water'");
   need(reference !== undefined, "bath: give its reference, bath(c, { reference, V }): a species of the bath ('Cl-'), a kit electrode (AgAgCl, SHE), or 'phi' (the bath's φ: exact only between ideal solutions of one material)");
   for (const [k, v] of Object.entries(c)) need(num(v) && v > 0, `bath: c.${k} must be a concentration > 0 (mol/m³), got ${v}: a bath holds each species it lists at its level, so one it holds none of is a trace (1e-6 of the rest or so, with its counter-ions' share: it stands for none)${v === 0 ? `, or, where the bath holds it back, sealed: ['${k}']` : ''}`);
   need(sealed === undefined || (Array.isArray(sealed) && sealed.every((n) => typeof n === 'string' && c[n] === undefined)), "bath: sealed is a list of the species the bath holds back (a wall to them), none of them in c, e.g. sealed: ['K+']");
-  return { bath: { c: { ...c }, reference: isObj(reference) ? { ...reference } : reference, ...(offset !== undefined && { offset }), ...(sealed !== undefined && { sealed: [...sealed] }) }, ...drive('bath', opts ?? {}) };
+  return { bath: { c: { ...c }, reference: isObj(reference) ? { ...reference } : reference, ...(offset !== undefined && { offset }), ...(sealed !== undefined && { sealed: [...sealed] }), ...(material !== undefined && { material }) }, ...drive('bath', opts ?? {}) };
 }
 
 /** AgCl + e⁻ = Ag + Cl⁻: Cl⁻'s level 1.13788 V above the wire's electrons. @type {Electrode} */

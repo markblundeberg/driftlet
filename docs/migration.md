@@ -383,7 +383,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `interfaces: [f0, f1, …]` | `interfaces: { 'A\|B': … }` (the array still read) | — |
 | a face's or contact's `phi: { type: 'capacitive', C }`, `zeroCharge` | `capacitance: { C, zeroCharge }` | `DefinitionError: contacts.left.phi: { type: 'capacitive', C } became capacitance: { C, zeroCharge } in 2.0 (zeroCharge inside it, as at a port)` |
 | a contact's `phi: 'neutral'` | `phi: 'uncharged'` | `DefinitionError: contacts.left.phi: 'neutral' became 'uncharged' in 2.0 (no displacement passes the contact; 'bulk' is the charge-neutral end)` |
-| a face's `phi: 'neutral'` (a Donnan face) | the same | **2.0.0, not yet** |
+| a face's `phi: 'neutral'` (a Donnan face) | `phi: 'uncharged'`, or `planes: []`; still the default between two strictly neutral (ε = 0) sides and beside a φ-free one | `DefinitionError: interfaces["a\|b"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the default)` |
 | a face's `sheetCharge` | the same (C/m²): at a pinned face on its plane (in the general form, its plane's `fixedCharge`), at a membrane on its right plate, at that side's plane, as 1.x's; a metal's face holds its own charge, so it is refused there, as in 1.x | — |
 | a face's `surface` (a tethered couple, Langmuir adsorbates, `bare`) | the same, at a face beside a conductor (capacitive, as every metal's face is in 2.0), its reactions Butler–Volmer or Marcus–Hush–Chidsey and drawn across an analytic layer as the face's others are. A chemical step on the sites (Tafel's `2 Hads = H2`) takes no `alpha`, as at a port (1.x took one). 1.x's warning of a surface covered to a bare fraction under 1e-10 is gone: θ₀ keeps its digits | — |
 | face gates (rates read in φ_R − φ_L) | `gates` with `gating: { inside, voltage }` | `DefinitionError: interfaces["out\|in"].gating: gates read the membrane's voltage, inside less outside: give gating: { inside: 'in' or 'out', voltage: 'bath-to-bath' (the rates' fit, Hodgkin and Huxley's) or 'membrane' }` |
@@ -398,7 +398,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | (new) a zero charge against a couple with a solid | `zeroCharge: { E, vs: { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: μ, Ag: 0 }, at: { 'Cl-': c } } }` | — |
 | a bulk reaction's `kf` as a profile | — | **2.x** |
 | a contact's `bath: { c }` with no reference | `bath: { c, reference }`; `reference: 'phi'` where it is exact | `DefinitionError: contacts.left.bath.reference: give the bath's reference…` |
-| a contact's `bath` of another material than its end's (a Donnan step there) | the same | **2.0.0, not yet** |
+| a contact's `bath` of another material than its end's (a Donnan step there) | the same, `bath(c, { reference, material, V })` (a reference, as every bath) | — |
 | contact links `conductance`, `exchange`, `velocity` (surface recombination, thermionic emission) | the same; at a metal's contact a conductance is the drive's series resistance, `R = 1/G` | `DefinitionError: contacts.right.species.e-: 'Cu' is a conductor, whose carrier passes its contact in equilibrium: a contact resistance is a series resistance behind the terminal's V, R = 1/G (Ω·m²), the drive's R` |
 | a terminal's `V: { t, values }` (or `pulse(…)`) | a control of `advance` | change 4 |
 | `ports: [{ name, … }]` | `ports: { name: { … } }` | `DefinitionError: ports: in 2.0 ports are an object keyed by name, like contacts…` |
@@ -463,7 +463,7 @@ head, and a uniporter against the closed form in series with diffusion.)
 | `build`, `layer`, `combine` | a plain definition; `library: [pieces]` merges by name | change 1, and `KitError: combine() became the definition's library: [pieces], merged by name…` |
 | `alloy(from, to, L, opts)` | a graded region, `grade: { species, epsr }`, profiles from `tabulate()` | `KitError: alloy() became a graded region: regions: [{ name, material, length, grade: { species: { 'e-': { mu0, cRef, D } }, epsr } }] (each a profile { x, values }: kit tabulate())` |
 | `ohmic(V, species)` | `ohmic({ carriers, V \| I \| R })` | change 1 |
-| `bath(c, reference, drive, opts)` | `bath(c, { reference, V \| I \| R, offset, sealed })` | change 1 |
+| `bath(c, reference, drive, opts)` | `bath(c, { reference, V \| I \| R, offset, sealed, material })` | change 1 |
 | `recorder(dev, { every, times })`, `frame(t)` | `advance({ from, by, record })`; frames from the states it returns | `KitError: recorder became advance's record option: dev.advance({ from, by, record: { every: dt } }) → result.trace` |
 | `injector(…)` | a port | `KitError: injector() became a port: ports: { name: { region, window: [x0, x1], terminal, species: { name: { type: 'conductance', G } }, I } }` |
 | `photogeneration(…)` | `light` | `KitError: photogeneration() became light: light: { sun: { material, flux, alpha } } (a source keyed by name)` |

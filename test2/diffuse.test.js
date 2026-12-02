@@ -320,7 +320,9 @@ test('strictly neutral sides: what takes a diffuse layer, and what is refused by
   refuses({ ...d, interfaces: [{ ...d.interfaces[0], diffuse: undefined }] }, /its left side is strictly neutral \(ε = 0\), so its countercharge needs a diffuse layer: give diffuse: \{ epsr \}/);
   const r = saltCell({ analytic: false });
   refuses({ ...r, interfaces: [{ ...r.interfaces[0], diffuse: { epsr: 78.3 } }] }, /diffuse: a diffuse layer is a strictly neutral \(ε = 0\) side's/);
-  refuses({ ...d, interfaces: [{ species: d.interfaces[0].species }] }, /a pinned face beside a strictly neutral \(ε = 0\) side has nothing to hold its charge/);
+  refuses({ ...d, interfaces: [{ phi: 'pinned', species: d.interfaces[0].species }] }, /a pinned face beside a strictly neutral \(ε = 0\) side has nothing to hold its charge/);
+  // (a bare face between two strictly neutral sides is a Donnan face, 1.x's default there: no charge on it)
+  assert.equal(compile({ ...d, interfaces: [{ species: d.interfaces[0].species }] }).spec.faces[0].structure, 'donnan');
   refuses({ ...d, contacts: { ...d.contacts, left: { V: 0, phi: 'pinned', zeroCharge: 0 } } }, /contacts\.left\.phi: beside a strictly neutral \(ε = 0\) region a contact is 'bulk'/);
 });
 

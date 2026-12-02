@@ -155,7 +155,7 @@ test('saltatory conduction: a myelinated axon\'s spike jumps node to node, as a 
   assert.ok(v > 10 * 18.73 * Math.sqrt(a5 / 238e-6), `${v} m/s`);
 });
 
-test('1.x\'s spelling: each node and internode a region of one axoplasm', { todo: 'two ε = 0 regions of one material meet at a pinned face, refused until the Donnan face (B1)' }, () => {
+test('1.x\'s spelling: each node and internode a region of one axoplasm', () => {
   const regions = [], ports = {};
   for (let k = 0; k < nodes; k++) {
     regions.push({ name: `node${k}`, material: 'axoplasm', length: Ln, c0: IN });
@@ -165,7 +165,29 @@ test('1.x\'s spelling: each node and internode a region of one axoplasm', { todo
     ports[`myelin${k}`] = { region: `internode${k}`, ...myelinPort([k * P + Ln, (k + 1) * P]) };
   }
   ports.stim = { region: 'node0', ...stimPort };
-  compile({ ...base, regions, ports, grid: { hmin: 0.25e-6, hmax: 25e-6, ratio: 1.3 } });
+  // (a window written in device x, k·P, meets its region's start, summed from lengths, a few ulps
+  // off: within 1e-12 of the region it is at the end.) The regions of one ε = 0 material meet at
+  // Donnan faces, every ion tied across each, through a stimulus's first microsecond. Not continuous:
+  // a node's window ends at its faces, so the box on the node's side holds its membrane plate's
+  // countercharge at the node's density and the box beside it at the myelin's, 200 times less; each
+  // box's ions with its plate's charge are neutral, so the ions' composition steps there and the face
+  // holds Donnan's jump for the step, some nV (in one region the same step is spread over a cell)
+  const dev = compile({ ...base, regions, ports, grid: { hmin: 0.25e-6, hmax: 25e-6, ratio: 1.3 } });
+  const r = dev.advance({ by: 1e-6, I: { stim: 0 } });
+  assert.ok(r.ok, r.reason);
+  let faces = 0;
+  for (let g = 0; g + 1 < r.x.length; g++) {
+    if (r.region[g] === r.region[g + 1]) continue;
+    faces++;
+    assert.equal(r.x[g], r.x[g + 1], `the face after node ${g} has its two edge nodes at one x`);
+    const u = (r.phi[g + 1] - r.phi[g]) / VT;
+    assert.ok(Math.abs(u) < 1e-6, `φ jumps ${u} V_T at x = ${r.x[g]}`);
+    for (const [sp, c] of Object.entries(r.c)) {
+      const off = z[sp] * u + Math.log(c[g + 1] / c[g]);
+      assert.ok(Math.abs(off) < 1e-12, `${sp} at x = ${r.x[g]}: z·Δφ/V_T + ln(c_R/c_L) = ${off}, the jump ${u} V_T`);
+    }
+  }
+  assert.equal(faces, regions.length - 1);
 });
 
 test('a cold advance keeps the c0 it was given, numbers or a table, beside a terminal held at a current', () => {

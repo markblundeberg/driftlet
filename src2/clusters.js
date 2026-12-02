@@ -5,9 +5,10 @@
 //
 // closedClusters(L, { eligible, frees, counts, bulk, joins }) → [{ gauss, row, sources, charge, neutral }]: Gauss rows joined
 // by charge channels with a law (a membrane, a diffuse layer's charge, an inner gap: a face's, with no
-// support over segments) into clusters, each closed when none of its rows is touched by a bulk
-// displacement (support over segments: a field, its charge free to move to its edges), a terminal's
-// readback, a channel leaving the eligible rows, or a store `frees` says lets charge in. With bulk
+// support over segments), and by a balance row their counted stores share (a shared tie's: the two
+// edges of a Donnan face, an equilibrium link's rows summed), into clusters, each closed when none of
+// its rows is touched by a bulk displacement (support over segments: a field, its charge free to move
+// to its edges), a terminal's readback, a channel leaving the eligible rows, or a store `frees` says lets charge in. With bulk
 // true a bulk displacement joins its rows as a face's channel does (the reading at h = 0,
 // step-equation.js: a field's charge moves to its edges, and where every edge is a conductor's face
 // with no terminal reading it, the Fe³⁺/Fe²⁺ cell's electrolyte between its two metals, the cluster
@@ -33,7 +34,8 @@
 // Why: a closed cluster's charge Q is its counted stores' z-weighted amounts (its charge channels
 // cancel inside it, its Gauss rows summing to −Q), and its Gauss rows fix it while nothing in them
 // sets the current through it. A strictly neutral (ε = 0) node is such a cluster alone, a face
-// between two such sides (or a conductor's face on an analytic layer) a larger one. Its potential
+// between two such sides (a membrane's, a Donnan face's with its links shared, or a conductor's face
+// on an analytic layer) a larger one. Its potential
 // φ̂ + λ (every η_i + z_i·λ on it) moves no amount: only the transport through it, h × its flux in a
 // step's rows, can set it, so as h → 0 the step's matrix goes singular, and the jump's projection,
 // which keeps every amount, is the h = 0 case itself.
@@ -59,6 +61,16 @@ export function closedClusters(L, { eligible, frees, counts, bulk = false, joins
     const rows = Array.from(c.rows).filter((r) => parent.has(r));
     if (c.readback.length || rows.length !== c.rows.length || (c.support.length && !bulk)) { for (const r of rows) open.add(r); continue; }
     for (let k = 1; k < rows.length; k++) parent.set(find(rows[k]), find(rows[0]));
+  }
+  // (Gauss rows whose counted stores share a balance row are one cluster: a shared tie's, an
+  // equilibrium link across a Donnan face, sums its two edges' balance rows into one, so only their
+  // charges together are a row's to keep. Alone, each edge's continuity read the other's flux through
+  // its summed row: every jump across a strictly neutral Donnan face, "singular Schur complement")
+  const byRow = new Map();
+  for (const st of L.stores) {
+    if (!parent.has(st.gauss) || st.charge === 0 || !counts(st)) continue;
+    if (byRow.has(st.row)) parent.set(find(st.gauss), find(byRow.get(st.row)));
+    else byRow.set(st.row, st.gauss);
   }
   // (a store of no charge, a neutral species' in the box, lets none in, whatever frees says)
   const joined = new Map();
