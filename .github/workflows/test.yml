@@ -52,15 +52,15 @@ jobs:
   stress2:
     # 2.0's random devices (src2, bench2/families.js) against bench2/stress.json, each result judged
     # by check(r) and test2/consistency.js, the cases in four processes; a branch without it
-    # (master, until 2.0) skips it. Node 22, the version bench2/stress.json is saved on: under 24's
-    # V8 six cases' verdicts flip (consistency judges at their bar, semi 15's open circuit stalls),
-    # which is a fragility to fix in those cases, not something the summary can carry
+    # (master, until 2.0) skips it. Node 24: bench2/stress.json is saved on 22, and every verdict is
+    # the same under both (families.js draws devices an ulp apart under the two V8s; six verdicts once
+    # flipped with them, fixed in the judge and the steady policy, not pinned)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
       - if: hashFiles('bench2/stress.js') != ''
         run: npm run stress2 -- --check --jobs 4
 
