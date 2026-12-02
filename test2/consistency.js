@@ -65,7 +65,7 @@ function zZeroChecks(model, state, terminal, checks, drivers) {
   checks.push({ name: 'Z(0) vs fresh solves', value: z0, reference: r2, error: Math.abs(z0 - r2), tol, pass: Math.abs(z0 - r2) <= tol, note: `Richardson spread ${spread.toExponential(2)}` });
   // and against branch in the current: dV/dI at its first point (the tangent's own solve)
   if (drivers.branch === false) return;
-  const r = branch(model, state, { terminal, to: I0 + 50 * h });
+  const r = branch(model, state, { terminal, to: I0 + 50 * h, stability: false });
   if (!r.ok || !r.points.length) { checks.push({ name: 'Z(0) vs branch', value: z0, pass: null, note: `branch refused: ${r.reason}` }); return; }
   const g = 1 / r.points[0].dIdV[terminal], tolB = Math.max(1e-7 * Math.max(Math.abs(z0), Math.abs(g)), 1e-300);
   checks.push({ name: 'Z(0) vs branch', value: z0, reference: g, error: Math.abs(z0 - g), tol: tolB, pass: Math.abs(z0 - g) <= tolB });
@@ -93,7 +93,7 @@ function yZeroChecks(model, state, terminal, checks, drivers) {
       note: `Richardson spread ${spread.toExponential(2)}` });
   }
   if (drivers.branch === false) return;
-  const r = branch(model, state, { terminal, to: V0 + 0.05 * VT });
+  const r = branch(model, state, { terminal, to: V0 + 0.05 * VT, stability: false });
   if (!r.ok || !r.points.length) { checks.push({ name: 'Y(0) vs branch', value: y0, pass: null, note: `branch refused: ${r.reason}` }); return; }
   const g = r.points[0].dIdV[terminal], tol = Math.max(1e-7 * Math.max(Math.abs(y0), Math.abs(g)), 1e-300);
   checks.push({ name: 'Y(0) vs branch', value: y0, reference: g, error: Math.abs(y0 - g), tol, pass: Math.abs(y0 - g) <= tol });
@@ -372,7 +372,7 @@ export function checkScaledTwin(def, { areas = [1e-12, 1e-6, 1, 1e3], terminal =
         out[name] = ad.ok ? { steps: ad.diagnostics.accepted, I: at(ad.state).terminals[terminal].current / a } : { reason: ad.reason };
       }
     }
-    if (branchTo !== undefined) { const b = branch(m, s.state, { terminal, to: branchTo * (kind === 'I' ? a : 1) }); out.branch = b.ok ? { n: b.points.length, V: b.points.at(-1).V } : { reason: b.reason }; }
+    if (branchTo !== undefined) { const b = branch(m, s.state, { terminal, to: branchTo * (kind === 'I' ? a : 1), stability: false }); out.branch = b.ok ? { n: b.points.length, V: b.points.at(-1).V } : { reason: b.reason }; }
     return out;
   };
   const base = run(def, 1);
