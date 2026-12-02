@@ -112,15 +112,17 @@ function targetDrift(state, states) {
   return { value: worst, reference: 0, error: worst, tol, pass: worst <= tol };
 }
 
-// The kick and its window. (Later windows and larger kicks were tried: past ε ≈ 1e-5 advance rightly
-// refuses the kicked state as algebraically inconsistent, and the late windows were no sharper.) 1e-6,
-// not 1e-7: advance's own trajectory rounds at a fixed floor (its rows' rounding, which Newton
-// reaches whatever its stepTol or row tolerances), 1/ε of the kick, and the spread samples it at
-// random: semi 12 read 1.3e-5 off its λ under Node 22's draws at 1e-7, its rates no longer converging
-// past 96 steps, and 1.4e-6 at 1e-6 (the kick's own odd part cancels the even orders; its third is
-// ε²|x|², 1e-12).
-const T1 = 0.5, T2 = 1.5, EPSK = 1e-6;
-// Newton inside each step to 1e-13 RT, not advance's default 1e-9: the kick is 1e-7 and decays, so
+// The kick and its window: the largest kick of 1e-5, 1e-6, 1e-7 that advance runs (the note says
+// which). Advance's own trajectory rounds at a fixed floor (its rows' rounding, which Newton reaches
+// whatever its stepTol or row tolerances), 1/ε of the kick, and Richardson's spread samples that
+// floor at random rather than bounding it: semi 12 read 1.3e-5 off its λ at 1e-7 (its rates no
+// longer converging past 96 steps) and 2.6e-6 at 1e-6, on one platform within 3× the spread and not
+// on the other; at 1e-5 it reads 0.6–3.5e-7 off on both, under the spread's deterministic part (BDF2's
+// h³, 1.2e-6). The kick's odd part cancels the even orders; its third is ε²|x|², 1e-10 at 1e-5.
+// Past ~1e-5 advance rightly refuses the kicked state as algebraically inconsistent (semi 17 at 1e-5
+// does), and a smaller kick is tried. (Later windows were tried too, and were no sharper.)
+const T1 = 0.5, T2 = 1.5, KICKS = [1e-5, 1e-6, 1e-7];
+// Newton inside each step to 1e-13 RT, not advance's default 1e-9: the kick is 1e-7 to 1e-5 and decays, so
 // at the default each step's stopping point is a percent of the signal (the open base read 0.6%
 // off its λ, and its rates wandered with the step size instead of converging as h²).
 const STEP = { method: 'bdf2', stepTol: 1e-13 };
@@ -195,11 +197,11 @@ function modeChecks(model, state, terminal, checks, twin) {
     const project = amp.of;
     const t1 = T1 / Math.abs(lam), t2 = T2 / Math.abs(lam);
     let rates, legs, fail;
-    const run = (step) => {
+    const run = (step, kick) => {
       rates = []; legs = []; fail = undefined;
       for (const N of [48, 96, 192]) {
         const P = [];
-        for (const eps of [EPSK, -EPSK]) {
+        for (const eps of [kick, -kick]) {
           const a = advance(model, kicked(eps), state.controls, { ...step, t1, step: t2 / N });
           if (!a.ok) { fail = a.reason; break; }
           const b = advance(model, a.state, state.controls, { ...step, t1: t2, step: t2 / N });
@@ -211,9 +213,15 @@ function modeChecks(model, state, terminal, checks, twin) {
         rates.push(Math.log((P[0][1] - P[1][1]) / (P[0][0] - P[1][0])) / (t2 - t1));
       }
     };
-    run(STEP);
+    let kick, refusals = [];
+    for (kick of KICKS) {
+      run(STEP, kick);
+      if (!fail) break;
+      refusals.push(`at ${kick.toExponential(0)}: ${fail.slice(0, 100)}`);
+    }
+    const tried = refusals.length && !fail ? `; the kick ${kick.toExponential(0)} (advance refused ${refusals.join('; ')})` : `; the kick ${kick.toExponential(0)}`;
     if (fail) {
-      checks.push({ name: 'decay vs advance', value: lam, pass: null, note: `advance refused: ${fail.slice(0, 160)}` });
+      checks.push({ name: 'decay vs advance', value: lam, pass: null, note: `advance refused at every kick: ${refusals.join('; ')}` });
     } else if (!rates.every(Number.isFinite)) {
       checks.push({ name: 'decay vs advance', value: lam, pass: null, note: `the projected kick doesn't resolve a decay (rates ${rates.map((r) => r.toPrecision(3)).join(', ')}): the mode is below the projection's rounding` });
     } else {
@@ -223,7 +231,7 @@ function modeChecks(model, state, terminal, checks, twin) {
       const tol = y ? Math.max(3 * spread, 3 * mode.error, 1e-9 * Math.abs(lam)) : Math.max(10 * spread, 10 * mode.error, 1e-6 * Math.abs(lam));
       const ratio = (rates[0] - rates[1]) / (rates[1] - rates[2]);
       checks.push({ name: 'decay vs advance', value: lam, reference: r2, error: Math.abs(lam - r2), tol, pass: Math.abs(lam - r2) <= tol,
-        note: `${y ? 'left-vector projection' : 'δn projection (no left vector: loose)'}; Richardson spread ${spread.toExponential(2)} (differences' ratio ${ratio.toPrecision(3)}), stability's bar ${mode.error.toExponential(2)}` });
+        note: `${y ? 'left-vector projection' : 'δn projection (no left vector: loose)'}; Richardson spread ${spread.toExponential(2)} (differences' ratio ${ratio.toPrecision(3)}), stability's bar ${mode.error.toExponential(2)}${tried}` });
       // each leg against its own start: the kick itself moves the amounts at second order
       let worst = 0, scale = 0;
       for (const [a, b] of legs) for (let i = 0; i < a.targets.length; i++) {
