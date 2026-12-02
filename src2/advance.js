@@ -72,7 +72,12 @@
 // (previously 0.68 / 1.1 / 2.6 on the charged well alone under step doubling before Milne and the try,
 // where all fifteen were 1.78 / 2.4 / 2.58; now the charged well is 0.94 / 0.99 / 1.48, the Fe cell
 // 0.044 / 0.27 / 1.60, the −1 V current-held diode 0.054 / 0.54 / 0.10, and eps0 NaCl at 1e-6 drops from
-// 112,366 factorizations refused to 27,405 ok at 0.295); the stated factor is 3.
+// 112,366 factorizations refused to 27,405 ok at 0.295); the stated factor is 3. The price, where κ on
+// the current check did work: a current set by a decaying mode the norm can't see (the reverse diode
+// under a 10 Hz sine, test2/advance-review.test.js) comes back from its reruns at 2.99× its scale, its
+// true error 2.7e-3 at rtol 1e-3, where κ there kept it at 0.014× for 3.7× the factorizations; keeping
+// κ·rtol in the current's reruns alone took it back for 3.6× theirs and refused the ε = 0 NaCl cell at
+// 1e-6 again (2.0/test-speed). Within the promise, at its edge: the measured case nearest it.
 // Why the try: where errors damp rather than accumulate, κ = √rtol buys nothing, and the try keeps the
 // promise at the cheaper control: the diode ramped to 0.5 V (2.0/perf-traces) is kept at 0.22× its scale in
 // 226 steps against 413 (718 factorizations against 1,199; was 866 steps when the current check carried κ),
@@ -88,7 +93,10 @@
 // 2.0/crossing-scale). The stop at 6×: a state passes 2× in the first steps after a
 // jump and is forgotten by the end where the flow damps (the MOS peaked at 2.78× and ended at 0.11× or
 // less, the 0.3 V diode at 2.34× and 5e-4×), where the junction's trace climbs to 15× and the axon's to 3,838×.
-// What that covers: the error control is local. Each step's error is held to κ·rtol, and that bounds
+// The try's margin is now small on average (0.93–0.98×) and large only where the state check limits (the
+// MOS, the Fe cell); whether it still earns its machinery is open (2.0/test-speed).
+// What that covers: the error control is local. Each step's state error is held to κ·rtol (its currents'
+// to rtol, above), and that bounds
 // the returned state's error only where the trajectory forgets its errors, a flow that contracts, so an
 // error committed early decays or at worst stays while later ones join it: a decay, a relaxation to
 // rest, a response that follows its drive (the fifteen devices above, and every check below). Where
