@@ -1090,9 +1090,14 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     // a conductor (not a host): a wire to the whole of it
     const wire = Boolean(mat.conductor) && !mat.inserted;
     need(!wire || (pdef.from === undefined && pdef.to === undefined), `${path}: '${reg.name}' is a conductor, and a port on a conductor is a wire to the whole of it: give no window (from, to)`);
-    const from = pdef.from === undefined ? 0 : finite(pdef.from, `${path}.from (m from the region's left end)`);
-    const to = pdef.to === undefined ? reg.length : finite(pdef.to, `${path}.to (m from the region's left end)`);
-    need(from >= 0 && to <= reg.length * (1 + 1e-12), `${path}: the window [${from}, ${to}] must lie in '${reg.name}', [0, ${reg.length}]`);
+    const from0 = pdef.from === undefined ? 0 : finite(pdef.from, `${path}.from (m from the region's left end)`);
+    const to0 = pdef.to === undefined ? reg.length : finite(pdef.to, `${path}.to (m from the region's left end)`);
+    // (either end past the region by round-off, 1e-12 of its length or of its far end's x, whichever
+    // is larger, is at the end: a window written in device x, k·P, meets a region start summed from
+    // lengths some ulps of x apart)
+    const slack = 1e-12 * Math.max(reg.length, Math.abs(grid.x[grid.regionEnd[r]]));
+    need(from0 >= -slack && to0 <= reg.length + slack, `${path}: the window [${from0}, ${to0}] must lie in '${reg.name}', [0, ${reg.length}]`);
+    const from = Math.max(from0, 0), to = Math.min(to0, reg.length);
     need(to > from, `${path}: the window has no width (from ${from}, to ${to}): a port holds a·(to − from) of electrode and (to − from) of exchange, and at a point that's a face's (a capacitive face or contact)`);
     // each node's share of the window: its box's overlap with it (m per m² of cross-section; with a
     // geometry its volume, ∫A dx over the overlap: by length, 1.x's sphere window held 1.5% too much);
