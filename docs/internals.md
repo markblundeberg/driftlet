@@ -799,9 +799,16 @@ cold start and a jump are each one Newton solve with no continuation; where it f
 says what reaches the drive instead (steady's state, or a ramp). `state.impulses` lists the jump
 time and each terminal's instantaneous charge in C/m². The first step measures regular current from the projected state,
 and the next step uses BDF2 if its ratio is eligible. Fixed steps use `step` in seconds.
-If fixed-step Newton fails to converge and detects a weakly coupled island, the driver
-retries the same step from the last accepted sample. It uses the island's summed flux
-and storage balance while checking every original physical row and the same step identities.
+If fixed-step Newton stalls or a species cut fails its audit, the driver can retry the same
+step from the last accepted sample on summed island rows. The sum cancels strong internal
+transfers before the factorization, leaving the weak fluxes and storage that set the island's
+level. Every original physical row and the cut audit still apply. After a successful retry
+the driver tries the island basis first on later fixed steps at unchanged drive.
+When Newton reaches its limit with all rows passing and corrections near its rounding floor,
+ordinary Gauss rows can be retried as $`F(x_0) + \Delta F`$, with the changes in field and
+stored charge evaluated from the step's start $`x_0`$. The retry must meet the requested Newton
+correction tolerance and pass the absolute Gauss rows and the usual audits. The driver counts
+these retries in `diagnostics.gaussRetries`.
 The driver reports steps that fell back to BE because of their ratio in
 `diagnostics.ratioFallbacks` and the largest such ratio in `diagnostics.maxFallbackRatio`.
 By default (`errorEstimate: 'milne'`) a BDF2 step's error comes from the trial against a quadratic

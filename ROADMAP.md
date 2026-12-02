@@ -1001,6 +1001,12 @@ one when this list is worth it.
   the cluster's charging time: the gate held at 1e-3 A/m² refuses at rtol 1e-7, "step size underflows
   at t=3.9e-10 … singular Schur complement" (as before the reading's change). Its join in the step's
   form would lift it, with the step's own rule for when continuity replaces Gauss (h·g < 1e-4·a·C).
+- **src2 advance: two kicked-state stress cases.** The slow GaAs mode's hole cut exposed a
+  poorly resolved linear correction. A failed cut now takes the fixed step's island retry,
+  which sums the balance before it reaches the factor. The lit silicon mode reached Newton's
+  iteration cap with every row passing. Retrying with stable changes of ordinary Gauss rows
+  from the step's starting residual lets Newton reach its requested correction tolerance.
+  Both decay checks run and compare with their eigenmodes.
 - **src2 advance: its cut check at a slow adsorbate.** With an adsorbate's exchange at k = 1e-3
   mol/(m²·s) the consistency harness's advance is refused at its cut check, a gap of 1.38e-23
   against a tolerance of 1.2e-23. The tolerance is scaled by flux, and Newton's rows by amount
