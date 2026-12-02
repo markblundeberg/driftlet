@@ -1531,6 +1531,29 @@ function neutralStart(model, V, controls, options, state, probeIslands) {
   return r2.ok ? { ...r2, diagnostics: { ...r2.diagnostics, neutralStart: 'voltages' } } : null;
 }
 
+// At a current-held terminal with one reversible ion, seed its voltage by matching that
+// ion's electrochemical potential at a voltage-held reservoir. The two terminal voltages
+// can differ by volts even at equilibrium when the reservoirs use different references.
+// A reaction or a blocked stretch can sustain a difference: this is only a Newton guess.
+function matchingVoltages(model, start, V) {
+  const L = model.layout, holds = L.holds.filter((h) => h.kind === 'level'), acc = new Float64Array(2);
+  const voltages = [];
+  for (const [t, kind] of model.drive().terminalKinds.entries()) {
+    if (kind !== 'I') continue;
+    const own = holds.filter((h) => h.terminal === t && L.readbacks[h.readback].gauge !== 0);
+    if (own.length !== 1) continue;
+    const h = own[0], slot = L.terminalSlot[t], form = h.level.form;
+    if (form.slots.length !== 1 || form.slots[0] !== slot) continue;
+    const species = L.readbacks[h.readback].species;
+    const refs = holds.filter((r) => L.terminalSlot[r.terminal] < 0 && L.readbacks[r.readback].species === species && !r.level.form.slots.length);
+    if (refs.length !== 1) continue;
+    const level = (a) => affine(a.level, start.u, start.uLo, V, acc);
+    const delta = (level(refs[0]) - level(h)) / form.weights[0];
+    if (Number.isFinite(delta) && delta !== 0) voltages[t] = start.u[slot] + delta;
+  }
+  return voltages.length ? voltages : null;
+}
+
 function solveSteady(model, state, controls, options, probeIslands = false) {
   if (state && state.modelKey !== model.key) throw new RangeError(`solve: the state is another model's (${state.modelKey}, not ${model.key})`);
   const charging = noSteadyState(model, model.drive(controls), model.driveSample(controls));
@@ -1541,7 +1564,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   // cold, holding what the state held where there is one (its laws' targets: a closed salt's
   // inventory must not fall back to its c0 because a warm start failed)
   // (a start the slice can't make is a reason, not a throw)
-  const cold = (V) => ({ ...coldStart(model, V), ...(state && { targets: state.targets, time: state.time }) });
+  const cold = (V, voltages) => ({ ...coldStart(model, V, { voltages }), ...(state && { targets: state.targets, time: state.time }) });
   const attempt = (V, c, o) => {
     let start;
     try {
@@ -1551,6 +1574,15 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       return { ok: false, reason: `the cold start: ${error.message}`, diagnostics: {} };
     }
     let r = runNewton(model, start, c, o, { probeIslands });
+    if (!r.ok) {
+      const voltages = matchingVoltages(model, start, V);
+      if (voltages) {
+        try {
+          const retry = runNewton(model, cold(V, voltages), c, o, { probeIslands });
+          if (retry.ok) return retry;
+        } catch (error) { if (error.name !== 'StartError') throw error; }
+      }
+    }
     // (a stall from levels the start set at a reaction's zero affinity: a network driven away from
     // equilibrium sits far from there, e^12 per step in the Brusselator, instability-fixtures. Where
     // the definition seeds them (c0), once more from the seeds; else name them)
