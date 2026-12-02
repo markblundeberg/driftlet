@@ -235,6 +235,24 @@ test('second-law kinds: each check fails on a planted mis-declaration', () => {
   assert.ok(grows.some((v) => /conductance/.test(v.check)), JSON.stringify(grows.slice(0, 2)));
 });
 
+// A state (a gate's fraction) is the trace limit of a store, its density → 0: it may enter only a
+// rate's kinetic prefactor. Read by a store, a displacement, a tie or a hold it would set an
+// equilibrium with no free energy behind it (layout.js stateRule; Neon's review, 2 Dec)
+test('a state enters only a kinetic prefactor: read by a species store or a tie, refused at compile, saying which', () => {
+  const theta = (x) => ({ ...x, terms: [...(x.terms ?? []), ['theta@3', 0.1]] });
+  const state = /reads a state \(a gate's fraction\), which may enter only a rate's kinetic prefactor/;
+  const refused = (records, pattern, ties = 'shared') => assert.throws(() => compile(fx.diode(), { checkGauge: false, ties, records }), (e) => e instanceof CompileError && pattern.test(e.message), `expected ${pattern}`);
+  const withGate = (edit) => (recs) => edit(gate(0)(recs));
+  // (the gate alone compiles: its own store and its own channel read it)
+  assert.ok(compile(fx.diode(), { checkGauge: false, records: gate(0) }));
+  // a species store whose amount reads the gate: a charge with no free energy behind it
+  refused(withGate((recs) => recs.map((r) => ({ ...r, stores: r.stores.map((st) => (st.id === 'amount@3:0' ? { ...st, inputs: [theta(st.inputs[0]), ...st.inputs.slice(1)] } : st)) }))), new RegExp(`the amount of e- at x = [0-9.]+ nm \\(node 3, region 'p'\\): a species store's input 0 ${state.source}`));
+  // a kept tie reading it
+  refused(withGate((recs) => recs.map((r) => ({ ...r, ties: r.ties.map((t) => (t.slot === 'face@0:N:0' ? { ...t, inputs: [theta(t.inputs[0])] } : t)) }))), new RegExp(`tie on the flux of e- across face 'p\\|n': a tie ${state.source}`), 'multipliers');
+  // (a displacement reading it is refused already: its one input is its affinity, which must be its own drop)
+  refused(withGate(withChannel('disp@3', (c) => ({ ...c, inputs: c.inputs.map(theta) }))), /the displacement from x = [0-9.]+ nm to [0-9.]+ nm .*its law's affinity input 0 isn't/);
+});
+
 import { checkConsistency } from './consistency.js';
 test('the consistency harness on a face spelled by name and cross-section, and on its mirror twin', () => {
   for (const def of [{ ...hetero(), interfaces: { 'p|n': { planes: [{ name: 'S' }], gaps: [{ dipole: 0.03 }, { dipole: 0.02 }] } } }, hetero({ mirrored: true })]) {
