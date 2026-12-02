@@ -265,7 +265,7 @@
  * advance() takes by (a duration, s) or to (a time on the state's clock, s), one of them. record
  * gives a trace at every Δt or at the listed times, with probes. rtol is its relative accuracy
  * (1e-3); maxStep, step (a fixed step), method ('bdf2' or 'be'); promise: false is a demo's
- * per-step control, with no error estimate.
+ * per-step control, with no error estimate, each record time inside a step read from its interpolant.
  * @typedef {AdvanceControls & { from?: From, by?: number, to?: number,
  *   record?: { every: number, probes?: Probe[] } | { times: number[], probes?: Probe[] },
  *   rtol?: number, maxStep?: number, method?: 'bdf2' | 'be', step?: number, budgetMs?: number, promise?: boolean, numerics?: Numerics }} AdvanceOptions
@@ -424,7 +424,8 @@
  */
 
 /**
- * advance()'s trace, with record: at each time landed on (t, s), each terminal's V, current (into
+ * advance()'s trace, with record: at each time (t, s: landed on, or under promise: false inside a step
+ * read from its interpolant), each terminal's V, current (into
  * the device) and passed (the charge passed since the call began, C/m²; currentError,
  * currentResolution and currentScale, the scale the promise judged it against, with the promise on);
  * total, each terminal's passed over the call; impulses

@@ -599,8 +599,9 @@ export class CompiledDevice {
     accuracyOf(opts);
     const options = { ...numericsOf('advance', opts.numerics), t1, ...budget };
     for (const k of ['rtol', 'maxStep', 'method', 'step']) if (opts[k] !== undefined) options[k] = opts[k];
-    // (promise: false, 1.x's policy for a demo: per-step control, the currents from the steps' ledger, no
-    // error estimate carried or read; the result says diagnostics.promise 'off')
+    // (promise: false, a demo's: per-step control at rtol, as 1.x's pages ran, the currents from the steps'
+    // ledger, a record time inside a step read from its interpolant, no error estimate carried or read; the
+    // result says diagnostics.promise 'off')
     if (opts.promise !== undefined) {
       need(opts.promise === true || opts.promise === false, `advance: promise is true (the default: each current's error carried and held within 3× its scale) or false (per-step control, as 1.x, with no error estimate), got ${JSON.stringify(opts.promise)}`);
       options.promise = opts.promise;
@@ -637,7 +638,7 @@ export class CompiledDevice {
     if (raw.ok && raw.state?.impulses) Object.defineProperty(r, 'impulses', { value: raw.state.impulses, enumerable: true });
     if (r.trace) retiredTrace(r.trace);
     // (1.x's advance traced every accepted step by itself, so a copied run.trace.t met a bare TypeError)
-    else Object.defineProperty(r, 'trace', { get() { throw new ResultError("advance records nothing unless asked in 2.0: record: { every: Δt } or { times: [t, …] } gives r.trace, each time landed on (1.x traced every accepted step; r.diagnostics.accepted counts them)"); }, enumerable: false });
+    else Object.defineProperty(r, 'trace', { get() { throw new ResultError("advance records nothing unless asked in 2.0: record: { every: Δt } or { times: [t, …] } gives r.trace at each time (1.x traced every accepted step; r.diagnostics.accepted counts them)"); }, enumerable: false });
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);
   }
 

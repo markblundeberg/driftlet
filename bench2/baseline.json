@@ -802,13 +802,13 @@
     },
     "Fe CV at 0.1 V/s: ten paced frames, 2 mV each, recorded every mV, promise: false": {
       "ms": 423.13,
-      "factorizations": 120,
-      "solves": 200,
+      "factorizations": 90,
+      "solves": 150,
       "refinementSteps": 0,
-      "applies": 80,
-      "work": 2636280,
-      "iterations": 120,
-      "accepted": 40,
+      "applies": 60,
+      "work": 1977210,
+      "iterations": 90,
+      "accepted": 30,
       "rejected": 0
     },
     "pn diode (258 nodes): a slider step, 0.3 → 0.31 V warm, its profiles read": {

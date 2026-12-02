@@ -100,16 +100,24 @@
 // h under P/18 for a growth of 1% of ω, P/10 for 6%); errorEstimate 'halves', a little stricter; and
 // stability() on a rest state a call ends at, which says whether a mode grows there. The measured
 // ratios above are on contracting flows only.
-// promise: false (a demo's explicit choice; true by default) is 1.x's policy: per-step control
-// (errorControl 'local'; 'global' named beside it refuses), no carried error, no state reading at the
-// start, a jump or a landing, each current (the trace's and the end's) the step's ledger reading, and
-// no rerun. It says so: diagnostics.promise 'off', currentError and voltageError absent (not NaN), and
-// its state carries no error (state.carried.unpromised: a promised call from it starts its promise there,
-// as from a solve's state, diagnostics.start 'unpromised'; a lost estimate still refuses). Refusals
-// are as ever: Newton's and the model's. On the Fe CV recorded every mV it lands within 1.42e-3 A/m²
-// of the promised trace and 1.52e-3 of 2.0's own converged one (rtol 1e-7), about 1.x's own accuracy
-// there, 1.46e-3 (6.4e-5 of the peak: 1.x at 1 mV steps against its 0.03 mV run), in 1,292 steps
-// against the promised 2,850 (1.x 1,213): 2.0/speed-parity.
+// promise: false (a demo's explicit choice; true by default) is per-step control at rtol, as 1.x's pages
+// ran (errorControl 'local'; 'global' named beside it refuses): no carried error, no state reading at the
+// start, a jump or a record time, each current (the trace's and the end's) the step's ledger reading, no
+// rerun, and no claim on the error beyond each step's own. A record time inside a step is read from the
+// step's interpolant (denseRecord, below: BDF2's quadratic through the last three step ends, BE's line),
+// not landed on, so its steps are the unrecorded call's to the bit. It says so: diagnostics.promise 'off',
+// currentError and voltageError absent (not NaN), and its state carries no error
+// (state.carried.unpromised: a promised call from it starts its promise there, as from a solve's state,
+// diagnostics.start 'unpromised'; a lost estimate still refuses). Refusals are as ever: Newton's and the
+// model's. Its tier is what that measures (test2/advance-promise-off.test.js): the Fe CV recorded every mV,
+// 493 steps (the unrecorded call's), within 2.34e-2 A/m² of the promised trace, 1.0e-3 of the 22.66 A/m²
+// peak, worst at the first record time past the vertex, a knot, where the steps restart with BE and that
+// step's current is its mean (elsewhere within 1.5e-2, the steps' own error at their ends); the axon's
+// spike at rtol 1e-3 recorded every 0.05 ms, V_m within 2.5 mV, worst at a step's end, in 175 steps (at
+// the axon page's rtol 1e-4 and maxStep 5e-5 s, 0.43 mV in 502). 1.x's pages ran within 9.8e-2 of its own
+// converged CV at its 193 steps' ends, 4.3e-3 of the peak (2.0/frame-speed). (Landed on, as before, each
+// record time cut a step: the CV took 1,292, held to the 1 mV spacing and 2.3e-6 off the promised trace;
+// 2.0/stage4/promise-off.)
 // A terminal current is held to more than the norm sees: each held terminal's current is read from
 // the state and returned with currentError, advance's own estimate of its error at that time; where
 // that estimate exceeds 3·(rtol·max(|I|, Z) + currentAtol + currentResolution), Z the size of the
@@ -1272,11 +1280,15 @@ function attemptRun(model, state, drive, options, control, leases) {
   // voltage, else its unknown), its current (the accepted step's, as the state's terminals report
   // it) and passed, the charge it has passed into the device since the call began (C/m²): the
   // trapezoid of the step-end currents over each step (the first step after the start or a jump, the
-  // step's own current where the start's isn't known), and each jump's impulse whole.
+  // step's own current where the start's isn't known), and each jump's impulse whole. Each record time is
+  // landed on (the step cut to end there), except under promise: false, where one inside a step is read
+  // from that step's interpolant (denseRecord).
   const nt = nextV.length;
   const trace = recorded && {
     next: 0, t: [], V: model.terminals.map(() => []), current: model.terminals.map(() => []), currentError: model.terminals.map(() => []), currentResolution: model.terminals.map(() => []), currentScale: model.terminals.map(() => []), passed: model.terminals.map(() => []),
     passedNow: new Float64Array(nt), prev: new Float64Array(nt), havePrev: false,
+    // (a dense point's: the passed charge and the step's charge before this step, and the drive there)
+    passedBefore: new Float64Array(nt), prevBefore: new Float64Array(nt), denseV: new Float64Array(nt),
     // (record.probe: its readings at each time, of the state there, as solution() reads a stepped state:
     // its unknowns, its drive and the step's face ties)
     probe: opts.record.probe, samples: [],
@@ -1297,6 +1309,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
   }
   if (trace && stepChargeValid) { trace.prev.set(stepCharge); trace.havePrev = true; }
+  // (record times inside a step read from its interpolant, denseRecord: promise: false's trace of
+  // terminals under adaptive steps; a probe reads a state, and is landed on)
+  const denseTrace = !!trace && !promised && !fixed && !trace.probe;
   // each accepted step's charge by its time formula (below), every step: the next call's ΔQ_prev
   function bookCharge(h, q) {
     const a = (1 + 2 * q) / (1 + q), b = (q * q) / (1 + q);
@@ -1333,8 +1348,14 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (!worstVoltage || ratio > worstVoltage.ratio) worstVoltage = { terminal: model.terminals[k].name, ratio, error: E[ts] * model.VT, scale: (opts.rtol + opts.atol) * model.VT, time: at, ...(landing && { landing }) };
     });
   }
-  function record(h, q) {
+  function record(h, q, dense = false, hp = 0) {
     const a = (1 + 2 * q) / (1 + q), b = (q * q) / (1 + q);
+    // (a dense step's interpolant reads the passed charge before it and the step before's charge, as
+    // this step's formula took it)
+    if (dense) {
+      trace.passedBefore.set(trace.passedNow);
+      for (let k = 0; k < nt; k++) trace.prevBefore[k] = q > 0 ? (trace.havePrev ? trace.prev[k] : (h * coarseI[k]) / q) : 0;
+    }
     for (let k = 0; k < nt; k++) {
       const dq = (h * coarseI[k] + (q > 0 ? b * (trace.havePrev ? trace.prev[k] : h * coarseI[k] / q) : 0)) / a;
       trace.passedNow[k] += dq;
@@ -1352,6 +1373,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     // off at rtol 1e-3 and 1e-4, 69× and 813× its scale, ok: the review's F2)
     let reading;
     while (trace.next < recorded.length && recorded[trace.next] <= time + 64 * Number.EPSILON * Math.abs(time)) {
+      if (dense && recorded[trace.next] < time - 64 * Number.EPSILON * Math.abs(time)) { denseRecord(recorded[trace.next++], h, q, hp); continue; }
       trace.t.push(recorded[trace.next++]);
       if (reading === undefined && !promised) reading = null; // (the step's ledger current)
       if (reading === undefined) {
@@ -1380,6 +1402,32 @@ function attemptRun(model, state, drive, options, control, leases) {
       }
       if (trace.probe) trace.samples.push(trace.probe({ modelKey: model.key, u: old.u, uLo: old.uLo, driveSample: old.V, time, status: 'stepped', ...(coarseTies.length && { ties: coarseTies }) }));
     }
+  }
+
+  // A record time inside a step (promise: false: dense, above), read from the step's own interpolant,
+  // the polynomial of its formula's order, rather than landed on. A BDF2 step's: each terminal's passed
+  // charge the quadratic through the last two steps' charges, P(t_{n−1}) = −ΔQ_prev, P(t_n) = 0,
+  // P(t_{n+1}) = ΔQ, the charges the BDF2 formula implies (record, above), and its current that
+  // quadratic's slope, which is the step's own current at t_{n+1} exactly (h·I = a·ΔQ − b·ΔQ_prev is
+  // BDF2's derivative of it), so passed and current are one curve; a terminal whose V is an unknown, the
+  // quadratic through the three states. A BE step's (a call's first, one after a breakpoint or a jump,
+  // one past BDF2's ratio bound): P linear, the current the step's own, its mean, and V the line between
+  // the two states. A terminal held at a voltage reads the drive there. The steps are then the unrecorded
+  // call's to the bit. (Each record time landed on cut its step: the Fe CV recorded every mV took 1,292
+  // steps where unrecorded it took 493.)
+  function denseRecord(at, h, q, hp) {
+    const s = at - older.time;
+    // (the step's interpolant's weights on the states at t_{n−1}, t_n and t_{n+1}: BDF2's quadratic, BE's line)
+    const w0 = q > 0 ? (s * (s - h)) / (hp * (hp + h)) : 0, w1 = q > 0 ? -((s + hp) * (s - h)) / (hp * h) : 1 - s / h, w2 = q > 0 ? (s * (s + hp)) / (h * (h + hp)) : s / h;
+    sampleDrive(trace.denseV, at, 'right');
+    trace.t.push(at);
+    for (let k = 0; k < nt; k++) {
+      const ts = L.terminalSlot[k], dq = trace.prev[k], dqPrev = trace.prevBefore[k];
+      trace.V[k].push((ts >= 0 ? (w0 ? w0 * (candidate.u[ts] + candidate.uLo[ts]) : 0) + w1 * (older.u[ts] + older.uLo[ts]) + w2 * (old.u[ts] + old.uLo[ts]) : trace.denseV[k]) * model.VT);
+      trace.current[k].push(q > 0 ? -dqPrev * ((2 * s - h) / (hp * (hp + h))) + dq * ((2 * s + hp) / (h * (h + hp))) : dq / h);
+      trace.passed[k].push(trace.passedBefore[k] + (q > 0 ? -dqPrev * w0 + dq * w2 : (dq * s) / h));
+    }
+    diagnostics.denseRecords = (diagnostics.denseRecords ?? 0) + 1;
   }
 
   // each landing's worst ratio to the promise's scale, and the terminals it couldn't estimate
@@ -1626,7 +1674,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (attempts >= opts.maxAttempts) return stepFail(`step budget exhausted at t=${time}${lastRejection()}`);
     // (a record time before the next edge or t1 is a landing: the step ends on it, as on an edge,
     // but it is no breakpoint: the history and the step control carry on through it)
-    const edgeAbs = edges[edge] ?? t1, landing = recorded !== null && trace.next < recorded.length && recorded[trace.next] < edgeAbs;
+    // (promise: false: a record time inside the step is read from its interpolant, denseTrace, and the
+    // step isn't cut for it)
+    const hBefore = dtLast, edgeAbs = edges[edge] ?? t1, landing = !denseTrace && recorded !== null && trace.next < recorded.length && recorded[trace.next] < edgeAbs;
     const limitAbs = landing ? recorded[trace.next] : edgeAbs, limit = limitAbs - origin;
     if (switched) {
       try {
@@ -1819,7 +1869,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     // the grid point to rounding, not to the bit, and read as off the grid it held stepIndex, so the
     // next step ended where this one did: 56 of 65 clocks refused, the groundwork review's finding 2)
     if (!(fixed && landed && Math.abs(endTau - proposal) > rounding)) stepIndex++;
-    if (recorded) record(h, qStep);
+    if (stepWatch.ends) stepWatch.ends.push(end);
+    if (recorded) record(h, qStep, denseTrace, hBefore);
     if (recorded && control.trying) {
       const over = [worstLanding, worstVoltage, worstState].find((x) => x && x.ratio > TRY_KEEP);
       if (over) { diagnostics.tryOver = { ...over, time }; return fail(`the try at κ = 1 abandoned: ${over.terminal ?? over.row ?? over.store} at the landing t=${time} read ${over.ratio.toPrecision(3)}× its scale`); }
@@ -2086,6 +2137,9 @@ function attemptRun(model, state, drive, options, control, leases) {
   };
 }
 
+// (for tests: where ends is an array, each accepted step's end time is pushed to it, the times a trace's
+// interpolants span under promise: false; null by default, nothing kept)
+export const stepWatch = { ends: null };
 export const ADVANCE_KEYS = new Set([...Object.keys(OPTIONS), 't0', 't1', 'step', 'initialStep', 'breakpoints', 'record', 'chordFinish', 'budgetMs', 'linearDrive']);
 // budgetMs (the call's wall-time budget, an animation frame's): one clock for the call and its reruns,
 // read only where a finite budget is given (none, or Infinity: never read, the call as without it).

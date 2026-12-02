@@ -916,10 +916,13 @@ its octave, so its second perturbed state is the step before's first and that ev
 probe's evaluation stands for a new one only where its sample is the same to the bit). The state's λ at
 a landing is factored on the reading form's own plan (`useReading`), never a step form's, which leaves
 the step Newton's last factor live for the landing's resolution (the step's own matrix within stepTol, where it is live and of
-the same equation). `promise: false` (advance's option, and the facade's) is 1.x's
-policy for a demo: per-step control, the currents from each step's ledger, no carried error, no reading
-at a landing and no rerun, said by `diagnostics.promise: 'off'` with currentError and voltageError
-absent. Its state carries `carried: { unpromised: true }`: a promised call from it takes it as a start,
+the same equation). `promise: false` (advance's option, and the facade's) is a demo's: per-step
+control at rtol, as 1.x's pages ran, the currents from each step's ledger, each record time inside a step
+read from the step's interpolant (below), no carried error, no reading at a record time, no rerun and
+no claim on the error beyond each step's own, said by `diagnostics.promise: 'off'` with currentError and
+voltageError absent. Its tier is what that measures (test2/advance-promise-off.test.js): the Fe CV
+recorded every mV within 1.0e-3 of the peak of the promised trace, worst just past the vertex, and the
+axon's V_m within 2.5 mV at rtol 1e-3, worst at a step's end. Its state carries `carried: { unpromised: true }`: a promised call from it takes it as a start,
 as a solve's state is one, its promise beginning there (`diagnostics.start: 'unpromised'`); a lost
 estimate in a promised chain still refuses. Asked for (`chordFinish:
 true`, off by default), a point that passes its rows after a full step is confirmed by the chord
@@ -1268,7 +1271,12 @@ against its closed form in c, and a face reaction's against the Fe cell's curren
 `advance`'s `record` (`{ every }` or `{ at }`) lands on each time inside the one call, the step
 that would cross it cut to end there (or, under two steps away, reached in two even steps), with no
 breakpoint: the history and the step control carry on through it; a fixed step lands on its own
-grid at the clock's resolution. Its `trace` gives each terminal's V, current (the state's reading,
+grid at the clock's resolution. Under `promise: false` a time inside a step is read from that step's
+interpolant instead (`denseRecord`: a BDF2 step's passed charge the quadratic through the last three
+step ends and its current that quadratic's slope, which at the step's end is the step's own current; a V
+that is an unknown the quadratic through the three states; a BE step's the line and its mean), so the
+steps are the unrecorded call's to the bit and recording costs none (the Fe CV every mV: 493 steps, where
+landing on each took 1,292). Its `trace` gives each terminal's V, current (the state's reading,
 refreshed at each landing with its `currentError`, two factorizations a landing: +16% on the Fe CV
 every millivolt, +10% on the axon's 300 points) and passed charge at each time, t1 always the last, and `total`, each terminal's passed over the call; a refused call
 returns its trace to where it stopped. passed books each step's charge as its time formula implies
