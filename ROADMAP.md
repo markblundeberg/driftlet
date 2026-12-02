@@ -1101,15 +1101,18 @@ one when this list is worth it.
   pressure; the region's p̃ a border unknown where an end is open): what a bath, an electrode, a port
   or a face holds is the full potential, Li | salt | Li's R0 friction's alone (its review, 1 Dec;
   before, 1.2% high at 1 M, 25% low at 4 M with a large cation), and two reservoirs at two pressures
-  are refused by name. **2.0 blockers, not yet:** where one species alone takes room (a solvent, every
-  solute of v̄ 0) its level stays its store's (with λ̃ there its balance reads v alone and the λ̃ rows'
-  rounding kept it from its floor), so that species held, passed or reacted short of an open end is
-  refused by name (water at a port beside a 100 | 1000 mol/m³ salt gradient moved 0 where van 't Hoff
-  gives 3.08e-9 mol/(m²·s), on every tree since the matrix's frame; with a second species at any v̄,
-  1e-12 will do, the levels carry λ̂ and the flux is van 't Hoff's). **2.x, refused by name for
-  2.0.0:** a liquid of two species or more taking room with ε > 0 (the Maxwell stress in a charged
-  layer's pressure: electrostriction, a piece of its own); a liquid open at both ends with ions there
-  (their pressures can't be compared before the solve). Not yet: Newman's ideal-dilute electrolyte (thermodynamic factor 1 with
+  are refused by name. Where one species alone takes room (a solvent, every solute of v̄ 0) it carries
+  λ̂ too: water at a port beside a 100 | 1000 mol/m³ salt gradient moves van 't Hoff's −3.07557e-9
+  mol/(m²·s) (0 on every tree before, then refused by name), across a face into a gel, and in a
+  reaction at a contact's pressure. Its balance, fed by the velocity alone, takes the velocity's
+  resolution as its floor (row-floor.js). An end holding every species that takes room is open to the
+  volume, whatever of v̄ 0 it blocks (before, layout refused it unnamed). **2.x, refused by name for
+  2.0.0:** a liquid of two species or more taking room with ε > 0, and a lone solvent under ε > 0 held,
+  passed or reacted short of an open end (the Maxwell stress in a charged layer's pressure:
+  electrostriction, a piece of its own); a liquid open at both ends with ions there, or with a species
+  one end doesn't hold (their pressures can't be compared before the solve). Not built: a sealed
+  liquid's osmotic pressure (a region with no open end keeps p̃ = 0 and refuses what makes or takes
+  volume). Not yet: Newman's ideal-dilute electrolyte (thermodynamic factor 1 with
   the ions taking room: the solvent's store from Gibbs–Duhem, one salt only); a pressure readout (p̃ is
   an unknown, not read out). Not yet: a device in
   the mass frame (its law is built; each box's mass is then conserved, a per-node combination with

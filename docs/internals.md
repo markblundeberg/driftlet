@@ -705,10 +705,17 @@ the levels short of v̄_iλ̂ (before) it read 9.762e-5 and booked 1.2% of the d
 So a reservoir's levels are full potentials, μ_i = μ° + RT·(ln(c_i/c_ref) − v̄_i·c_T) + v̄_i·p, and two at
 different pressures at a region's two ends are refused by name (their compositions and the Pa between
 them). Where one species alone takes room (a solvent, every solute of v̄ 0) the others' levels are their
-full potentials already and that one's stays its store's, so holding, passing or reacting it short of
-an open end is refused by name (it would read no van 't Hoff: ROADMAP's 2.0 blocker); given a second
-species any partial molar volume, the levels carry λ̂. A liquid of two species or more taking room with ε > 0 is refused: in a charged layer the
-pressure carries the Maxwell stress too. The matrix's frame (Newman's: the solvent's potential from
+full potentials already and λ̂ moves that one's alone: water held, passed or reacted reads van 't Hoff's
+$`\bar v_S\,\Delta c_T`$ (a port beside a salt gradient, a face into a gel, A = S at a contact's pressure:
+test2/stefan-frame.test.js). Its amount is the closure's, so its balance is fed by the velocity alone,
+every term vanishing where v does, and the λ̃ rows leave rounding in v (1e-21 where v is exactly 0):
+row-floor.js lends such a row the velocity's resolution by the rows that read it,
+$`\min_q \mathrm{floor}_q/|\partial F_q/\partial v|`$ times its own $`|\partial F/\partial v|`$, the ideal link's rule for a multiplier,
+in Newton's test, the discarded law's telescoping, the one-flux identity and branch's tangent. An end
+whose contact holds every species that takes room is open to the volume (a reservoir of it), whatever
+species of v̄ 0 it blocks. A liquid of two species or more taking room with ε > 0 is refused: in a charged layer the
+pressure carries the Maxwell stress too; a solvent that alone takes room under ε > 0 keeps its store's
+level, and holding, passing or reacting it short of an open end is refused by name there. The matrix's frame (Newman's: the solvent's potential from
 Gibbs–Duhem, its own level never entering) was used before 2.0.0: a different thermodynamics from the
 solvent's own store, it booked the gap as flow work at v = 0 (a sucrose cell read 1369 W/m² of flow in
 a dissipation of 1862, its check ok), and with the solvent picked as the neutral species of largest v̄

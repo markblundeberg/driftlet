@@ -46,9 +46,9 @@
 // pressure (Gibbs–Duhem, the frame bookkeeping again, its projection taking out the discretisation's
 // residual alone), and a steady current's resistance is friction's alone (Li | salt | Li's R0 = the
 // dissipation over I², 9.648e-5 Ω·m² at 1 M; with the levels short of v̄_iλ̂, 46211a1, 9.762e-5, the gap
-// booked to the closure's pressure). Not where one species alone takes room (features.js
-// carriesPressure): there the others' levels are their full potentials already (v̄ 0) and that one's
-// stays its store's.
+// booked to the closure's pressure). Where one species alone takes room the others' levels are their
+// full potentials already (v̄ 0) and λ̂ moves that one's alone (van 't Hoff's v̄_S·Δc_T); under epsr > 0
+// (features.js carriesPressure) it stays its store's.
 //
 // The carried part (volumeFlux, a driven channel per species: work by the closure's pressure). On a
 // segment carrying the volume-averaged velocity v,
