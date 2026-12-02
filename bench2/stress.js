@@ -330,6 +330,16 @@ const total = Object.values(tally).reduce((t, v) => ({ ok: t.ok + v.ok, of: t.of
 console.log(`\n${total.ok} of ${total.of} passed (${((100 * total.ok) / total.of).toFixed(1)}%), ${unsure.length} of them unsure, ${(ms / 1000).toFixed(1)} s`);
 if (showUnsure && unsure.length) console.log(`\nUnsure (passed, a check skipped or undecided):\n  ${unsure.join('\n  ')}`);
 if (failures.length) console.log(`\nFailures (rerun one with: npm run stress2 -- <family> <case>):\n  ${failures.join('\n  ')}`);
+// A family none of whose cases builds judges nothing, and a summary that keeps its builds as known
+// failures hides that (react built 0 of 40 for its first days, on a renamed option): refused on a
+// whole run under --check and --save alike, as is a summary that holds such a family
+// (a build is tallied only where it threw, so a family is unbuilt where its build failures are its n cases)
+const unbuilt = (t, n) => Object.entries(t).filter(([key, v]) => key.endsWith(': build') && v.of - v.ok >= n).map(([key]) => `${key.slice(0, -': build'.length)} (0 of ${n})`);
+const dead = onlyCase === undefined && (checking || save) ? [...unbuilt(tally, N), ...(checking ? unbuilt(saved.tally ?? {}, saved.n).map((d) => `${d} in the summary`) : [])] : [];
+if (dead.length) {
+  console.log(`\nFamilies that build none of their cases, so nothing in them is judged: ${dead.join('; ')}`);
+  process.exitCode = 1;
+}
 if (checking) {
   // A failure is known by its case and scenario (its message carries numbers that may move).
   const key = (f) => f.slice(0, f.indexOf(': ', f.indexOf(' · ')));
@@ -342,7 +352,8 @@ if (checking) {
     process.exitCode = 1;
   } else console.log("\nNo failures beyond bench2/stress.json's.");
 }
-if (save) {
+if (save && dead.length) console.log('Not saved: a family above builds none of its cases.');
+else if (save) {
   writeFileSync(new URL('./stress.json', import.meta.url), JSON.stringify({ n: N, tally, failures }, null, 2) + '\n');
   console.log('Saved bench2/stress.json');
 }
