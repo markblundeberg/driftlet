@@ -57,7 +57,15 @@ export function terminalCuts(model, replaced = new Set()) {
       if (folded.has(row)) return residual ? folded.get(row) : 0;
       return L.rowKind[row] === 'balance' && onSide(node, g) ? L.gauge[row] : 0;
     };
-    out.push({ t, ts, cuts: Array.from({ length: hi - lo - 1 }, (_, k) => lo + 1 + k), ends, weight, nodeOf });
+    // A conservation law has removed its original balance. Adding that balance
+    // to the terminal row can cancel the only independent current equation.
+    // If no conserved combination involves this terminal, the missing balances
+    // already follow from the other balances alone and cannot cancel its row.
+    const involved = replaced.size && model.drive().conserved.some((law) => law.some(([s]) => s === model.facts.ns + t));
+    const removed = involved ? [...replaced] : [];
+    const cuts = Array.from({ length: hi - lo - 1 }, (_, k) => lo + 1 + k)
+      .filter((cut) => !removed.some((r) => weight(r, nodeOf(r), cut) !== 0));
+    if (cuts.length) out.push({ t, ts, cuts, ends, weight, nodeOf });
   });
   return out;
 }

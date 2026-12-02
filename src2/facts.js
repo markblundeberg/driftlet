@@ -18,7 +18,7 @@
 //     'equilibrium' (an ideal link: a face's tie kept as a multiplier): the sets whose level an
 //     ideal link makes one (a shared tie has already made its two sides one row: ties.js);
 //   B: rows are the stretches, then one charge row per terminal (its charge Q_t: its plate stores
-//     and its boxes' Gauss readbacks); columns are every species channel that isn't a transfer
+//     and its boxes' Gauss readbacks, plus the charge of its held species boxes for the inventory); columns are every species channel that isn't a transfer
 //     (reactions, and exchanges: a channel with an endpoint on a held box, whose rate leaves its
 //     terminal), each the sum of its declared ν (its ends' stoich, integer: a channel's scale, a
 //     cross-section, multiplies its rate, not its column) over each stretch, an exchange with −(the charge it carries
@@ -417,10 +417,12 @@ export function lawRows(L, D, conserved, amounts, storeAmounts) {
 }
 
 // A state's amounts: every stretch's total, from the stores the assembler evaluated into ws, then
-// each terminal's charge Q_t (mol/m²).
+// each terminal's stored charge Q_t plus the charge of the species its held
+// boxes store (mol/m²). Both enter its current through their time derivatives.
 export function stateFacts(L, D, ws) {
   const amounts = new Float64Array(D.ns + D.nt);
   for (const st of L.stores) if (st.row >= 0 && st.row < L.n) amounts[D.stretches.id[st.row]] += ws.amount[st.index];
   for (let t = 0; t < D.nt; t++) amounts[D.ns + t] = ws.Q[t];
+  for (const rb of L.readbacks) if (rb.kind === 'supply' && rb.gauge) amounts[D.ns + rb.terminal] += rb.gauge * ws.Sall[rb.index];
   return { amounts };
 }

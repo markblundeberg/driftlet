@@ -214,12 +214,17 @@ export function lawsOf(model, drive, amounts, storeAmounts) {
       const weight = weightOf(w, D.ns + t);
       if (weight === 0) continue;
       for (const st of L.stores) if (st.terminal === t) terms.push({ store: st, weight: weight * st.charge });
+      for (const st of L.stores) if (st.row >= L.n && L.readbacks[st.row - L.n].terminal === t && st.charge)
+        terms.push({ store: st, weight: weight * st.charge });
       for (const rb of L.chargeReadbacks) {
         if (rb.terminal !== t) continue;
         // (at a held φ that isn't a plate's, an ohmic contact's 'bulk' or 'neutral' box, the law is
         // the semiconductor's whole charge with its contact's, and its Newton system came back
         // singular at every exchange budget: the MOS's body at I = 0. Refused by name until solved)
         const phiType = model.spec.contacts[L.terminals[t].name]?.phi?.type;
+        // With neutrality imposed and no displacement, this readback is zero
+        // on the constraint surface. The held species' end-box storage above remains.
+        if (rb.neutral && !D.chargeBoxes.get(rb.index).channels.length) continue;
         if (phiType !== 'pinned') throw new RangeError(`laws: terminal ${L.terminals[t].name}'s charge is in a conserved amount (a held current there), and it sits in its ${phiType} contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a pinned contact's (a gate's plate)`);
         for (const c of L.channels) for (const e of c.ends) {
           if (e.row !== rb.index) continue;
@@ -1015,9 +1020,10 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
   const cold = start.seeded !== undefined; // (coldStart's: a state from a solve or a step carries its amounts)
   if (cold) {
     for (const st of L.stores) {
-      if (!(st.row >= 0 && st.row < L.n)) continue;
-      const s = model.facts.stretches.id[st.row];
-      seedTotal[s] += Number.isFinite(st.seed) ? st.seed : ws.amount[st.index];
+      if (st.row < 0) continue;
+      const seed = Number.isFinite(st.seed) ? st.seed : ws.amount[st.index];
+      if (st.row < L.n) seedTotal[model.facts.stretches.id[st.row]] += seed;
+      else seedTotal[model.facts.ns + L.readbacks[st.row - L.n].terminal] += st.charge * seed;
     }
   }
   const targets = start.targets && start.targets.length === laws.length ? Float64Array.from(start.targets)
