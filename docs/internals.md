@@ -710,7 +710,12 @@ $`\bar v_S\,\Delta c_T`$ (a port beside a salt gradient, a face into a gel, A = 
 test2/stefan-frame.test.js). Its amount is the closure's, so its balance is fed by the velocity alone,
 every term vanishing where v does, and the λ̃ rows leave rounding in v (1e-21 where v is exactly 0):
 row-floor.js lends such a row the velocity's resolution by the rows that read it,
-$`\min_q \mathrm{floor}_q/|\partial F_q/\partial v|`$ times its own $`|\partial F/\partial v|`$, the ideal link's rule for a multiplier,
+$`\min_q 2\varepsilon(\mathrm{scale}_q + \mathrm{rowJ}_q)/|\partial F_q/\partial v|`$ (their rounding: a row's terms and its
+sensitivity per RT) times its own $`|\partial F/\partial v|`$, the ideal link's rule for a multiplier on
+the rows' rounding rather than their floors (their floors lent 1e-10 mol/(m²·s) to a port cell's water
+rows moving 7.7e-10 per node, and a warm solve with the polish skipped returned the port's water and
+the bath's 40× apart; the rounding lends 5.6e-14, about $`\varepsilon c_S D/h`$, below which the polish
+alone puts the water's flux right),
 in Newton's test, the discarded law's telescoping, the one-flux identity and branch's tangent. An end
 whose contact holds every species that takes room is open to the volume (a reservoir of it), whatever
 species of v̄ 0 it blocks. A liquid of two species or more taking room with ε > 0 is refused: in a charged layer the

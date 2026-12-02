@@ -15,7 +15,8 @@ import assert from 'node:assert/strict';
 import { compile as compileDevice } from '../src2/api.js';
 import { check, bath } from '../src2/kit.js';
 import { compile, SliceError } from '../src2/compile.js';
-import { solve } from '../src2/steady.js';
+import { solve, newton, floors } from '../src2/steady.js';
+import { evaluate, workspace } from '../src2/assemble.js';
 import { advance } from '../src2/advance.js';
 import { impedance } from '../src2/impedance.js';
 import { solution } from '../src2/readout.js';
@@ -341,6 +342,51 @@ test('where one species alone takes room (water, every solute of v̄ 0) its leve
   // 5. Under epsr > 0 the lone solvent keeps its store's level (in a resolved charged layer the pressure carries
   // the Maxwell stress, not built), so the port is refused there, by name
   assert.throws(() => compile(cell(0, 78)), (e) => e instanceof SliceError && /^ports\[0\]: it passes 'S' alone takes room in 'el', whose epsr > 0, so its level is its store's.*Planned: give 'el' epsr: 0/.test(e.message), 'epsr > 0: refused');
+});
+
+test('the lone solvent\'s flow is judged to its rows\' rounding: a port cell\'s water rows lent 7e-5 of what the port moves per node at k = 1e-2 (0.07 at k = 1e-5), and a state whose port moved under them is no solution', () => {
+  // (the lone-solvent review of 2 Dec, question 3. The water's balance rows are fed by v alone, their own
+  // floors rtol of the rounding in δv; row-floor.js lends them v's resolution by the rows that read it.
+  // Lent from those rows' floors (rtol·scale + atolRT·rowJ) it was 1.06e-10 mol/(m²·s), 14% of the
+  // 7.7e-10 the port moves per node at k = 1e-2 and 34 000× it at k = 1e-8, so a water flux wrong by up
+  // to that passed every row: the port's level moved by 1e-4 RT, warm from the unmoved state, the state
+  // passed at 0 iterations and only the polish's step made it right (skipped, the port's water and the
+  // bath's were 3.3e-3 apart, at k = 1e-5 and 3e-2 RT 40× apart). Lent from their rounding, 2ε of their
+  // terms and of their sensitivity, it is 5.6e-14 here, and the moved state fails the water's rows, so
+  // Newton takes its step. Below that, ε·c_S·D/h or so, the polish alone puts it right)
+  const vS = 1.8e-5, cS = 1 / vS, c1 = 100, c2 = 1000, L = 1e-4, w = 1e-5, lev = (c) => VT * Math.log(c / 1000), molar = (c) => RT * Math.log(c / 1000);
+  const cell = (k, dmu = 0) => ({ T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
+    materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { 'Li+': 0, 'X-': 0, S: vS } }, D: { 'Li+|S': 1e-9, 'X-|S': 2e-9, 'Li+|X-': 3e-10 } } } },
+    regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': c2, 'X-': c2 } }],
+    contacts: { left: { V: 0, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: lev(c1) }, 'X-': { type: 'equilibrium', offset: -lev(c1) } }, phi: 'bulk' },
+      right: { V: 0, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: lev(c2) }, 'X-': { type: 'equilibrium', offset: -lev(c2) }, S: { type: 'equilibrium', mu: molar(cS) } }, phi: 'bulk' } },
+    ports: [{ name: 'mem', region: 'el', from: 0, to: w, species: { S: { type: 'exchange', k, mu: molar(cS) + dmu * RT } } }],
+    grid: { hmin: L / 40, hmax: L / 40 } });
+  const opts = { rtol: 1e-11, atolRT: 1e-13 };
+  const look = (m, state) => {
+    const Lay = m.layout, ws = evaluate(m, state.u, state.uLo, state.driveSample, workspace(m)), out = floors(Lay, ws, opts, new Float64Array(Lay.n));
+    const rows = Lay.closures.filter((c) => c.flow && c.free >= 0).map((c) => c.free);
+    return { rows: rows.length, floor: Math.max(...rows.map((r) => out[r])), worst: Math.max(...rows.map((r) => Math.abs(ws.F[r]) / out[r])) };
+  };
+  for (const [k, dmu] of [[1e-2, 1e-4], [1e-5, 3e-2]]) {
+    const a = solved(cell(k)), perNode = Math.abs(a.sol.terminals.mem.supply.S) / (w / (L / 40));
+    const at = look(a.m, a.s.state);
+    assert.ok(at.rows === 40 && at.floor < (k === 1e-2 ? 1e-3 : 0.1) * perNode && at.worst <= 1, `k ${k}: the water rows' lent floor ${at.floor} against the ${perNode} the port moves per node`);
+    // (the port's outside level moved by dmu, warm from the unmoved state: the water it takes moves by
+    // k·dmu·w·c_S·v̄_S-ish, 3e-13 at k = 1e-2, a change the water's rows alone can see)
+    const mB = compile(cell(k, dmu)), warm = { ...a.s.state, modelKey: mB.key };
+    assert.ok(look(mB, warm).worst > 1, `k ${k}, dmu ${dmu}: the moved state passes the water's rows (worst ${look(mB, warm).worst} of its floor)`);
+    const b = solve(mB, warm), sol = b.ok && solution(mB, b.state);
+    assert.ok(b.ok && b.diagnostics.iterations >= 1 && Math.abs(sol.terminals.mem.supply.S + sol.terminals.right.supply.S) < 1e-9 * Math.abs(sol.terminals.mem.supply.S),
+      b.reason ?? `k ${k}, dmu ${dmu}: ${b.diagnostics.iterations} iterations, the port's water ${sol.terminals.mem.supply.S} against the bath's ${sol.terminals.right.supply.S}`);
+  }
+  // (the rows' rounding is 2ε of their sensitivity too, not of their terms alone: a species at rest has net
+  // rates that are rounding themselves, and from a sealed cell's ions at rest the water's rows were lent
+  // so little that a warm Newton from 20 mV back to rest stalled at 80 cells, its water rows at 8e-38)
+  const li = (V) => ({ V, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' });
+  const sealedCell = { ...cell(1e-2), regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': 500, 'X-': 500 } }], contacts: { left: li(0.02), right: li(0) }, ports: [], grid: { hmin: L / 80, hmax: L / 80 } };
+  const sm = compile(sealedCell), polar = solve(sm, null), rest = polar.ok && newton(sm, polar.state, { V: { left: 0 } });
+  assert.ok(polar.ok && rest.ok && rest.diagnostics.iterations >= 1, rest?.reason ?? polar.reason);
 });
 
 test('a face between a Maxwell–Stefan liquid and an ideal molar region: no partition at equilibrium; driven, the face links full potentials, c_A partitioned by e^{−v̄_A·λ̂} there, and no work by the closure\'s pressure (Neon\'s follow-up to §5.1)', () => {
