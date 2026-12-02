@@ -216,35 +216,80 @@
       "of": 7,
       "unsure": 0
     },
-    "react: build": {
+    "react: open circuit": {
       "ok": 0,
-      "of": 40,
+      "of": 15,
       "unsure": 0
     },
-    "junction: build": {
-      "ok": 0,
-      "of": 16,
+    "react: cold at 0 V": {
+      "ok": 25,
+      "of": 25,
+      "unsure": 0
+    },
+    "react: cold at bias": {
+      "ok": 25,
+      "of": 25,
+      "unsure": 0
+    },
+    "react: grid": {
+      "ok": 25,
+      "of": 25,
+      "unsure": 3
+    },
+    "react: species order": {
+      "ok": 25,
+      "of": 25,
+      "unsure": 10
+    },
+    "react: consistency: Y(0)": {
+      "ok": 25,
+      "of": 25,
+      "unsure": 16
+    },
+    "react: consistency: modes": {
+      "ok": 25,
+      "of": 25,
+      "unsure": 19
+    },
+    "react: consistency: amounts": {
+      "ok": 25,
+      "of": 25,
+      "unsure": 0
+    },
+    "react: warm sweep": {
+      "ok": 25,
+      "of": 25,
+      "unsure": 0
+    },
+    "react: transient": {
+      "ok": 21,
+      "of": 25,
       "unsure": 0
     },
     "junction: steady": {
-      "ok": 24,
-      "of": 24,
+      "ok": 39,
+      "of": 40,
       "unsure": 0
     },
     "junction: consistency: Y(0)": {
-      "ok": 24,
-      "of": 24,
-      "unsure": 0
+      "ok": 40,
+      "of": 40,
+      "unsure": 1
     },
     "junction: consistency: modes": {
-      "ok": 24,
-      "of": 24,
-      "unsure": 8
+      "ok": 40,
+      "of": 40,
+      "unsure": 17
     },
     "junction: transient": {
-      "ok": 20,
-      "of": 24,
+      "ok": 35,
+      "of": 40,
       "unsure": 0
+    },
+    "junction: consistency: amounts": {
+      "ok": 1,
+      "of": 1,
+      "unsure": 1
     }
   },
   "failures": [
@@ -313,65 +358,30 @@
     "echem 33 · transient: not ok at rest: face metal|cell's diffuse layer on its right side is not a stable store at this state: its edge half-cell is 2.045e-9 m, and at a diffuse drop of 146.54 mV (λ_D 1.644e-8 m) it needs more than 2.230e-8",
     "echem 33 · impedance: no equilibrium to linearise about",
     "echem 39 · open circuit: not ok: Newton stalled at iteration 17: no step down to 1.1e-36 of the full one shrinks the correction (θ 1.77); worst row the level of e- at x = 1 µm (node 1, the right end of region 'metal'), residual -1.59",
-    "react 0 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 1 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 2 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 3 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 4 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 5 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 6 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 7 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 8 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 9 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 10 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 11 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 12 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 13 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 14 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 15 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 16 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 17 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 18 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 19 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 20 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 21 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 22 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 23 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 24 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 25 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 26 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 27 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 28 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 29 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 30 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 31 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 32 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 33 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 34 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 35 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 36 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 37 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 38 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "react 39 · build: threw: DefinitionError interfaces[\"r0|r1\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defa",
-    "junction 0 · build: threw: DefinitionError interfaces[\"a|b\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defaul",
-    "junction 1 · build: threw: DefinitionError interfaces[\"a|b\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defaul",
-    "junction 2 · build: threw: DefinitionError interfaces[\"a|b\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defaul",
-    "junction 5 · build: threw: DefinitionError interfaces[\"a|b\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defaul",
-    "junction 7 · build: threw: DefinitionError interfaces[\"a|b\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defaul",
-    "junction 12 · build: threw: DefinitionError interfaces[\"a|b\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defaul",
-    "junction 13 · build: threw: DefinitionError interfaces[\"a|b\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defaul",
-    "junction 14 · build: threw: DefinitionError interfaces[\"a|b\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defaul",
-    "junction 17 · build: threw: DefinitionError interfaces[\"a|b\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defaul",
+    "react 0 · open circuit: not ok: the Newton system could not be solved at iteration 0: the linear solve did not converge at rtol 1e-8 (stalled after 2 steps, backward error 1.00e+0, 218.0 digits lost)",
+    "react 1 · transient: failed: the voltage jump at t=0: Newton exceeded 24 iterations at φ at x = 122.4 µm (node 80, region 'r2') (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)",
+    "react 3 · open circuit: not ok: the Newton system could not be solved at iteration 0: the operator's border, the unknowns solved together after the blocks, is singular: 4 conserved amounts (the amount of M+ held in region 'r0' and w",
+    "react 5 · open circuit: not ok: terminal right's charge is in a conserved amount (a held current there), and it sits in its bulk contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a p",
+    "react 9 · open circuit: not ok: the Newton system could not be solved at iteration 0: the linear solve did not converge at rtol 1e-8 (stalled after 2 steps, backward error 1.00e+0, Infinity digits lost)",
+    "react 10 · open circuit: not ok: terminal right's charge is in a conserved amount (a held current there), and it sits in its bulk contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a p",
+    "react 13 · open circuit: not ok: the Newton system could not be solved at iteration 1: the operator's border, the unknowns solved together after the blocks, is singular: 4 conserved amounts (the amount of M+ held in region 'r0' and w",
+    "react 17 · open circuit: not ok: terminal right's charge is in a conserved amount (a held current there), and it sits in its bulk contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a p",
+    "react 19 · open circuit: not ok: terminal right's charge is in a conserved amount (a held current there), and it sits in its bulk contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a p",
+    "react 22 · open circuit: not ok: the Newton system could not be solved at iteration 1: the linear solve did not converge at rtol 1e-8 (stalled after 2 steps, backward error 2.88e-1, Infinity digits lost). The cold start put 'M+' at a",
+    "react 23 · open circuit: not ok: terminal right's charge is in a conserved amount (a held current there), and it sits in its bulk contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a p",
+    "react 24 · open circuit: not ok: the Newton system could not be solved at iteration 0: the linear solve did not converge at rtol 1e-8 (stalled after 1 steps, backward error 1.00e+0, 77.0 digits lost). The cold start put 'M+' at a rea",
+    "react 27 · open circuit: not ok: the Newton system could not be solved at iteration 0: the linear solve did not converge at rtol 1e-8 (stalled after 4 steps, backward error 1.00e+0, 189.3 digits lost)",
+    "react 29 · transient: threw: CallError advance: V.left: it is the only terminal anything passes (every other is sealed: no connected charged species, no capacitive or pinned plate), so by charge conservation its current is 0 at any drive a",
+    "react 30 · transient: threw: CallError advance: V.left: it is the only terminal anything passes (every other is sealed: no connected charged species, no capacitive or pinned plate), so by charge conservation its current is 0 at any drive a",
+    "react 31 · open circuit: not ok: the Newton system could not be solved at iteration 1: the linear solve did not converge at rtol 1e-8 (stalled after 3 steps, backward error 3.09e-1, 289.3 digits lost)",
+    "react 33 · open circuit: not ok: the Newton system could not be solved at iteration 0: the operator's border, the unknowns solved together after the blocks, is singular: 4 conserved amounts (the amount of Na+ held in region 'r1' and ",
+    "react 35 · open circuit: not ok: terminal right's charge is in a conserved amount (a held current there), and it sits in its bulk contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a p",
+    "react 39 · transient: threw: CallError advance: V.left: it is the only terminal anything passes (every other is sealed: no connected charged species, no capacitive or pinned plate), so by charge conservation its current is 0 at any drive a",
+    "junction 5 · steady: not ok: Newton stalled at iteration 20: no step down to 3.9e-21 of the full one shrinks the correction (θ 1.00); worst row the level of H+ at x = 237.7 µm (node 70, region 'b'), residual -7.06007504011294e-15",
+    "junction 5 · transient: failed: a null start from the c0 written pins each terminal driven by a current or through a resistance at its V at rest (a held current's terminal open, I = 0), and its steady solve refused: Newton stalled a",
     "junction 18 · transient: failed: step budget exhausted at t=4.026770073480802e-22: the storage and flux at a cut of the level of Cl- at x = 0.3127 nm (node 1, region 'a') do not balance (from a null state, its first steps follow the ",
-    "junction 20 · build: threw: DefinitionError interfaces[\"a|b\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defaul",
     "junction 23 · transient: failed: step budget exhausted at t=7.118246392872333e-11: the storage and flux at a cut of the level of Cu2+ at x = 0.6574 nm (node 1, region 'a') do not balance (from a null state, its first steps follow the",
-    "junction 24 · build: threw: DefinitionError interfaces[\"a|b\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defaul",
-    "junction 27 · build: threw: DefinitionError interfaces[\"a|b\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defaul",
-    "junction 30 · build: threw: DefinitionError interfaces[\"a|b\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defaul",
-    "junction 31 · build: threw: DefinitionError interfaces[\"a|b\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defaul",
     "junction 32 · transient: failed: step budget exhausted at t=3.212902660693922e-11: Newton exceeded 24 iterations at φ at x = 1.648 µm (node 64, region 'a') (from a null state, its first steps follow the cold guess's relaxation: dev.s",
-    "junction 36 · build: threw: DefinitionError interfaces[\"a|b\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defaul",
-    "junction 37 · build: threw: DefinitionError interfaces[\"a|b\"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the defaul",
     "junction 39 · transient: failed: step budget exhausted at t=1.1160163968185698e-11: Newton exceeded 24 iterations at φ at x = 0 m (node 0, the left end of region 'a') (from a null state, its first steps follow the cold guess's relaxa"
   ]
 }
