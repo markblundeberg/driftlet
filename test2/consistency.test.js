@@ -127,3 +127,31 @@ test('the decay check reads a kick along the mode as itself, to 1e-10 at ε from
     }
   }
 });
+
+// A step Newton at its rows' rounding: stress2's semi 18 as Node 24 draws it (Node 22's L2 is
+// 3.2522068479786103e-7 m, an ulp shorter, and runs at 1e-13), a silicon p⁻n⁺n stack at 0.197 V,
+// whose decay check ran out of iterations at 1e-13 RT on its finest leg (node 64, x = 4.755 µm). The
+// check runs every leg again at 1e-12, says so, and judges; before, it was unsure on one platform's
+// draws and judged on the other's.
+test('the decay check\'s step Newton at its rounding: every leg again at 1e-12 RT, said, and judged', async () => {
+  const { compile: compileDef } = await import('../src2/index.js');
+  const { ownerOf } = await import('../src2/api.js');
+  const { stateModel } = await import('../src2/carry.js');
+  const ohmic = { V: 0, terminal: 'e-', phi: 'bulk', species: { 'e-': { type: 'equilibrium', offset: 0 }, 'h+': { type: 'equilibrium', offset: 0 } } };
+  const def = {
+    T: 300,
+    library: [{ species: [{ name: 'e-', z: -1 }, { name: 'h+', z: 1 }], materials: { Si: { epsr: 11.9, T: 300, data: { semiconductor: 'Si' }, species: {
+      'e-': { D: 0.0038777999679653298, mu0: 0, cRef: 47.491417321172015, band: 'conduction' },
+      'h+': { D: 0.001163339990389599, mu0: 108468.81037302513, cRef: 51.476711082389244, band: 'valence' } } } } }],
+    regions: [{ name: 'L0', material: 'Si', length: 5.172744480989652e-6, acceptors: 0.006188889913805415 }, { name: 'L1', material: 'Si', length: 2.6796870421770684e-7, donors: 8.660251438290848 },
+      { name: 'L2', material: 'Si', length: 3.252206847978611e-7 }],
+    contacts: { left: ohmic, right: ohmic }, bulkReactions: [],
+    grid: { hmin: 1.0254995006510565e-10, hmax: 2.2452964085374132e-7, ratio: 1.1860809348430483 },
+  };
+  const r = compileDef(def).solve({ V: { right: 0.1972939349478109 } });
+  assert.ok(r.ok, r.reason);
+  const { model } = ownerOf(r), c = checkConsistency(stateModel(model, r.state) ?? model, r.state);
+  const d = byName(c, 'decay vs advance');
+  assert.equal(d?.pass, true, show(c));
+  assert.match(d.note, /its step Newton to 1e-12 RT \(at 1e-13: .*Newton exceeded/);
+});

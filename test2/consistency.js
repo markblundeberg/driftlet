@@ -118,7 +118,7 @@ const T1 = 0.5, T2 = 1.5, EPSK = 1e-7;
 // Newton inside each step to 1e-13 RT, not advance's default 1e-9: the kick is 1e-7 and decays, so
 // at the default each step's stopping point is a percent of the signal (the open base read 0.6%
 // off its λ, and its rates wandered with the step size instead of converging as h²).
-const STEP = { method: 'bdf2', stepTol: 1e-13 };
+const STEP = { method: 'bdf2', stepTol: 1e-13 }, STEP_RETRY = { method: 'bdf2', stepTol: 1e-12 };
 
 // A mode's amplitude in a state, for its decay under advance: { of(s), left } (null if the mode moves
 // no stored amount). With the mode's left vector y (yᵀMx = 1, and y annihilates every other mode's Mx:
@@ -188,21 +188,31 @@ function modeChecks(model, state, terminal, checks, twin) {
       return p;
     };
     const project = amp.of;
-    const t1 = T1 / Math.abs(lam), t2 = T2 / Math.abs(lam), rates = [];
-    let fail;
-    const legs = [];
-    for (const N of [48, 96, 192]) {
-      const P = [];
-      for (const eps of [EPSK, -EPSK]) {
-        const a = advance(model, kicked(eps), state.controls, { ...STEP, t1, step: t2 / N });
-        if (!a.ok) { fail = a.reason; break; }
-        const b = advance(model, a.state, state.controls, { ...STEP, t1: t2, step: t2 / N });
-        if (!b.ok) { fail = b.reason; break; }
-        P.push([project(a.state), project(b.state)]);
-        legs.push([a.state, b.state]);
+    const t1 = T1 / Math.abs(lam), t2 = T2 / Math.abs(lam);
+    let rates, legs, fail, retried = '';
+    const run = (step) => {
+      rates = []; legs = []; fail = undefined;
+      for (const N of [48, 96, 192]) {
+        const P = [];
+        for (const eps of [EPSK, -EPSK]) {
+          const a = advance(model, kicked(eps), state.controls, { ...step, t1, step: t2 / N });
+          if (!a.ok) { fail = a.reason; break; }
+          const b = advance(model, a.state, state.controls, { ...step, t1: t2, step: t2 / N });
+          if (!b.ok) { fail = b.reason; break; }
+          P.push([project(a.state), project(b.state)]);
+          legs.push([a.state, b.state]);
+        }
+        if (fail) break;
+        rates.push(Math.log((P[0][1] - P[1][1]) / (P[0][0] - P[1][0])) / (t2 - t1));
       }
-      if (fail) break;
-      rates.push(Math.log((P[0][1] - P[1][1]) / (P[0][0] - P[1][0])) / (t2 - t1));
+    };
+    run(STEP);
+    // (a step Newton that can't get under 1e-13 RT in its iterations is at its rows' rounding: every
+    // run again at 1e-12, the same for all three step sizes, and the note says so. Semi 18 under Node
+    // 24's draws ran out at 1e-13 on its finest leg and ran at 1e-12, its rate 3e-8 from 1e-9's)
+    if (fail && /Newton exceeded/.test(fail)) {
+      retried = `; its step Newton to ${STEP_RETRY.stepTol} RT (at ${STEP.stepTol}: ${fail.slice(0, 120)})`;
+      run(STEP_RETRY);
     }
     if (fail) {
       checks.push({ name: 'decay vs advance', value: lam, pass: null, note: `advance refused: ${fail.slice(0, 160)}` });
@@ -215,7 +225,7 @@ function modeChecks(model, state, terminal, checks, twin) {
       const tol = y ? Math.max(3 * spread, 3 * mode.error, 1e-9 * Math.abs(lam)) : Math.max(10 * spread, 10 * mode.error, 1e-6 * Math.abs(lam));
       const ratio = (rates[0] - rates[1]) / (rates[1] - rates[2]);
       checks.push({ name: 'decay vs advance', value: lam, reference: r2, error: Math.abs(lam - r2), tol, pass: Math.abs(lam - r2) <= tol,
-        note: `${y ? 'left-vector projection' : 'δn projection (no left vector: loose)'}; Richardson spread ${spread.toExponential(2)} (differences' ratio ${ratio.toPrecision(3)}), stability's bar ${mode.error.toExponential(2)}` });
+        note: `${y ? 'left-vector projection' : 'δn projection (no left vector: loose)'}; Richardson spread ${spread.toExponential(2)} (differences' ratio ${ratio.toPrecision(3)}), stability's bar ${mode.error.toExponential(2)}${retried}` });
       // each leg against its own start: the kick itself moves the amounts at second order
       let worst = 0, scale = 0;
       for (const [a, b] of legs) for (let i = 0; i < a.targets.length; i++) {
