@@ -218,7 +218,7 @@ export const families = {
       if (q0 < 4) c0['K+'] += 4 - q0;
       c0['Cl-'] = Math.max(q0, 4);
       regions.push({ name: `r${q}`, material: 'water', length: r.log(-5, -4.2), c0 });
-      if (q > 0) interfaces[`r${q - 1}|r${q}`] = { phi: 'neutral', species: Object.fromEntries(names.filter((s) => r.chance(0.35) && s !== 'Cl-').map((s) => [s, 'blocked'])) };
+      if (q > 0) interfaces[`r${q - 1}|r${q}`] = { phi: 'uncharged', species: Object.fromEntries(names.filter((s) => r.chance(0.35) && s !== 'Cl-').map((s) => [s, 'blocked'])) };
     }
     const salt = () => ({ 'K+': r.log(0.7, 1.9), 'Na+': r.log(0.7, 1.9) }), withCl = (c) => ({ ...c, 'Cl-': c['K+'] + c['Na+'] });
     // (2.0's bath lists every species that moves in its end material, or seals it: 1.x's bath held
@@ -281,7 +281,7 @@ export const families = {
       regions,
       // (two regions of one strictly neutral material: 1.x joined them seamlessly; 2.0 asks what the
       // face between them is, here a Donnan face that passes everything, a free jump of φ)
-      ...(sharp && epsr === 0 && { interfaces: { 'a|b': { phi: 'neutral' } } }),
+      ...(sharp && epsr === 0 && { interfaces: { 'a|b': { phi: 'uncharged' } } }),
       contacts: { left: bath({ ...left }, { reference: as[0], V: 0 }), right: bath({ ...right }, { reference: as[0], I: 0 }) },
       grid: epsr > 0 ? { hmin: Math.min(debye / 3, L / 200), hmax: L / r.u(20, 80), ratio: 1.1 } : { hmin: L / r.u(400, 4000), hmax: L / r.u(20, 80), ratio: r.u(1.08, 1.2) },
     };
