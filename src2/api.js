@@ -275,6 +275,8 @@ export function waveAt(w, t, side) {
   const k = ts.findLastIndex((x) => x <= s);
   return vs[k] + ((vs[k + 1] - vs[k]) * (s - ts[k])) / (ts[k + 1] - ts[k]);
 }
+// whether t is one of w's knots, to the bit, as knots() writes them
+const onKnot = (w, t) => { const d = Math.max(Math.abs(t), w.t.at(-1) - w.t[0], 1e-300) * 1e-9; return knots(w, t - d, t + d).includes(t); };
 export function knots(w, t0, t1) {
   const out = [], P = w.repeat ? w.t.at(-1) - w.t[0] : 0;
   const first = P > 0 ? Math.max(0, Math.floor((t0 - w.t[0]) / P)) : 0;
@@ -626,6 +628,13 @@ export class CompiledDevice {
         return out;
       };
       options.breakpoints = [...new Set(waves.flatMap(({ w }) => knots(w, t0, t1)))].sort((a, b) => a - b);
+      // (and t0, under promise: false, where the call starts on a knot from a state with a step history:
+      // the history is of the other side of the corner, and the steps restart there with BE, as at a knot
+      // inside a call, so a chain of frames meets the corner as the straight call does. 40 frames from the
+      // diode's triangle's vertex rejected 24 steps, its BDF2 history across the corner, and 1 so:
+      // 2.0/frame-speed. A promised call keeps its history there: the same change would move its results,
+      // not yet asked)
+      if (options.promise === false && from?.history && waves.some(({ w }) => onKnot(w, t0))) options.breakpoints.unshift(t0);
       // (linear between its knots, each a breakpoint: no step cap to sample it by, advance's linearDrive)
       options.linearDrive = true;
     }

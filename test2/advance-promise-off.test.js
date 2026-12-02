@@ -11,7 +11,7 @@ import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { advance, stepWatch } from '../src2/advance.js';
 import { compile as compileFacade } from '../src2/index.js';
-import { pulse, units } from '../src2/kit.js';
+import { ohmic, pulse, semiconductor, triangle, units } from '../src2/kit.js';
 import { axonDef } from './api-fixtures.js';
 import { cvCell, sweep } from './cv-fixtures.js';
 import * as fx from './slice-fixtures.js';
@@ -227,6 +227,39 @@ test('promise: false\'s tier on the axon\'s spike: per-step control at rtol, wit
   for (let k = 0; k < a.length; k++) worst = Math.max(worst, Math.abs(a[k] - b[k]));
   assert.ok(worst <= 3.1e-3, `max |ΔV_m| ${(worst * 1e3).toFixed(3)} mV`);
   assert.ok(off.diagnostics.accepted < 190, `${off.diagnostics.accepted} steps`);
+});
+
+test('promise: false: a call that starts on a knot of its waveform restarts its steps there, as a call stepping across the knot does', () => {
+  // A chain of frames from a triangle's vertex: a straight call to the vertex, then 40 frames each a
+  // twentieth of its mean step. Inside a call a knot is a breakpoint, and the step after it is BE, no
+  // BDF2 history straddling the corner; a frame that starts on the knot from the last frame's state had
+  // that history across it, and its steps were rejected and shrunk: 24 rejections in the 40 frames, 220
+  // steps, 134 of them in the first frame (2.0/frame-speed). Restarted there, 1 and 217 (131: the corner
+  // itself takes them, one call across the vertex taking 142 steps past it, its first 5e-15 s). The
+  // promised call keeps its history (unchanged).
+  const dev = compileFacade({ T: 300, library: [semiconductor('Si')],
+    regions: [{ name: 'n', material: 'Si', length: units.um(1), donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], grid: { hmin: units.nm(1), hmax: units.nm(20) } });
+  const period = 2e-7, V = { right: triangle({ from: 0, to: 0.4, period }) };
+  const straight = dev.advance({ from: dev.solve(), to: period / 2, V, promise: false });
+  assert.ok(straight.ok, straight.reason);
+  const frame = period / 2 / straight.diagnostics.accepted / 20;
+  let r = straight, rejected = 0, steps = 0;
+  for (let k = 0; k < 40; k++) {
+    r = dev.advance({ from: r, by: frame, V, promise: false });
+    assert.ok(r.ok, `frame ${k}: ${r.reason}`);
+    if (k === 0) assert.ok(r.diagnostics.be >= 1, `the first frame starts with BE: ${r.diagnostics.be} BE steps`);
+    rejected += r.diagnostics.rejected; steps += r.diagnostics.accepted;
+  }
+  assert.ok(rejected <= 3, `${rejected} rejections in 40 frames (${steps} steps)`);
+  // where it ends, against one call from rest to the same time at rtol 1e-6
+  const ref = dev.advance({ from: dev.solve(), to: r.time, V, promise: false, rtol: 1e-6 });
+  assert.ok(ref.ok, ref.reason);
+  const I = r.terminals.right.current, Iref = ref.terminals.right.current;
+  assert.ok(Math.abs(I - Iref) <= 1e-5 * Math.abs(Iref), `${I} against ${Iref} A/m²`);
+  // the promised frame from the vertex: its history carried on, as before
+  const p = dev.advance({ from: dev.advance({ from: dev.solve(), to: period / 2, V }), by: frame, V });
+  assert.ok(p.ok && p.diagnostics.be === 0, `${p.reason ?? ''} ${p.diagnostics.be} BE`);
 });
 
 test('a demo alternating the tiers needs no solve between: a promised call from a promise: false state begins its promise there, and says so', () => {
