@@ -866,10 +866,13 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     return worst;
   }
-  // (at the end and each landing: the worst, its time, in diagnostics.currentPromise.state)
+  // (at the end and each landing: the worst, its time, in diagnostics.currentPromise.state. Outside the
+  // try, at the end alone, one evaluation a call: reported, not judged, since κ = √rtol and its reruns
+  // are what hold the states there (the head); a reader sees what the interior carried, not only the
+  // terminals)
   let worstState = null, tryStop = null;
   function stateAt(at, landing) {
-    if (!control.trying || carryLost) return;
+    if ((!control.trying && landing) || carryLost) return;
     const big = largest(E);
     if (!(big > 0)) return;
     const s = 0.5 * inversePower(1e6 * big);
