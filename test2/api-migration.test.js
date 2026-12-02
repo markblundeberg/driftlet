@@ -187,6 +187,10 @@ const SPELLINGS = [
   ["phi: { type: 'capacitive', C }", () => compile(salt({ contacts: { left: { phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0 }, right: { phi: 'uncharged' } } }))],
   ["a contact's phi: 'neutral'", () => compile(salt({ contacts: { left: { phi: 'neutral' } } }))],
   ["a face's phi: 'neutral'", () => compile(salt({ regions: [{ name: 'a', material: 'water', length: 1e-6 }, { name: 'b', material: 'water', length: 1e-6 }], interfaces: { 'a|b': { phi: 'neutral' } } }))],
+  // (since the equilibrium claim's piece: a 'bulk' end beside ε > 0 holding every charged species there)
+  ["a 'bulk' contact beside an ion it doesn't hold", () => compile(salt({ contacts: { left: { V: 0, terminal: 'Na+', species: { 'Na+': 'equilibrium', 'Cl-': 'blocked' }, phi: 'bulk' }, right: bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Cl-', V: 0 }) } }))],
+  ['a bath sealing an ion beside ε > 0', () => compile(salt({ library: [aqueous(['Na+', 'K+', 'Cl-'])], regions: [{ name: 'cell', material: 'water', length: 1e-6, c0: { 'Na+': 1, 'K+': 1, 'Cl-': 2 } }],
+    contacts: { left: bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Cl-', V: 0, sealed: ['K+'] }), right: bath({ 'Na+': 1, 'K+': 1, 'Cl-': 2 }, { reference: 'Cl-', V: 0 }) } }))],
   ['a bath with no reference', () => compile(salt({ contacts: { left: { bath: { c: { 'Na+': 1, 'Cl-': 1 } } } } }))],
   ['a waveform on a contact', () => compile({ ...def(), contacts: { left: ohmic(), right: { ...ohmic(), V: { t: [0, 1], values: [0, 1] } } } })],
   ['ports as an array', () => compile(salt({ ports: [{ name: 'p', region: 'cell' }] }))],

@@ -422,7 +422,9 @@ test('a reverse jump on the trapped junction, 0.2 → −2 and −20 V: each nod
 // and advance continues from its state.
 test('a cold advance under a plate at −5 V: refused with where to start instead, and from solve()\'s state it runs', () => {
   const { def } = slab({ ND: fx.perCm3(1e16), L: 3e-6, reactions: [rx.srh({ tauN: 1e-7, tauP: 1e-7 })] });
-  def.contacts.right = fx.ohmic(0, ['e-']);
+  // (its holes blocked there: 'neutral', the slab continuing past the contact; a 'bulk' end beside a
+  // species it doesn't hold is refused beside ε > 0 since the equilibrium claim's piece)
+  def.contacts.right = { ...fx.ohmic(0, ['e-']), phi: 'neutral' };
   const m = compile(def), drive = { V: { left: -5 } };
   const cold = advance(m, null, drive, { t1: 1e-12 });
   assert.ok(!cold.ok && /^the Gauss-consistent start: .*\(the cold start is projected in one solve at the drive: start from solve\(\)'s state there instead, or from rest with a ramp\)$/.test(cold.reason), cold.reason);

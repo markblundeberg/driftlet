@@ -93,7 +93,9 @@ test('a held level at a region\'s last node, an equilibrium link onward: held at
   refuses(two, /ports\[1\]\.species\.Na\+: ports\[0\] holds 'Na\+'s level at x = 5\.000e-5 m, which an equilibrium link ties to its node at x = 5\.000e-5 m/);
   const atContact = twoRegions({ from: 0, to: 1e-5 });
   delete atContact.contacts.left.species['Na+'];
-  atContact.contacts.left.phi = 'bulk';
+  // ('neutral': the port holds Na⁺ at the end node, not the contact, so a 'bulk' end there, its φ tied
+  // to two terminals' V, is refused beside ε > 0 since the equilibrium claim's piece)
+  atContact.contacts.left.phi = 'neutral';
   delete atContact.ports[0].species['Cl-']; // (the contact's: held by both, it is refused, below)
   assert.ok(solved(atContact).s.ok, 'at the device end: the contact connects no Na⁺, so the port holds it there');
   const overlap = well(); overlap.ports.push({ name: 'p2', region: 'w', from: 8e-5, V: 0.02, species: { 'Cl-': { type: 'equilibrium', offset: off(-1, 30) } } });

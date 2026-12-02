@@ -28,7 +28,9 @@ const base = (V, eLink) => ({
   regions: [{ name: 'base', material: 'Si', length: W, acceptors: NA }],
   contacts: {
     left: { V: 0, terminal: 'h+', phi: 'bulk', species: { 'h+': 'equilibrium', 'e-': { type: 'equilibrium', offset: -V } } },
-    right: { V: 0, terminal: 'h+', phi: 'bulk', species: { 'h+': 'equilibrium', 'e-': eLink } },
+    // (a rate-linked minority leaves the end's neutrality loose beside ε > 0, refused as 'bulk' since
+    // the equilibrium claim's piece: the base continues past the contact, 'uncharged', zero field there)
+    right: { V: 0, terminal: 'h+', phi: eLink.type === 'equilibrium' ? 'bulk' : 'uncharged', species: { 'h+': 'equilibrium', 'e-': eLink } },
   },
   grid: { hmin: 5e-9, hmax: 50e-9 },
 });

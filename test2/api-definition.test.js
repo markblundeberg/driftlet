@@ -107,7 +107,7 @@ test('a bath: each species at its level against its reference (AgAgCl the Fe cel
   const lone = (b, extra = {}) => salt({ left: { ...b, ...extra }, right: bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Cl-', V: 0 }) });
   refused(() => compile(lone({ bath: { c: { 'Na+': 1, 'Cl-': 1 } } })), /^contacts\.left\.bath\.reference: give the bath's reference, a species \('Cl-'\) or a half-reaction \(AgAgCl\), or 'phi' where it is exact/);
   refused(() => compile(lone(bath({ 'Na+': 1, 'Cl-': 2 }, { reference: 'Cl-' }))), /^contacts\.left\.bath: its composition is not neutral \(net -1 mol\/m³ of charge\): add the counter-ions' share/);
-  refused(() => compile(lone(bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Cl-' }), { phi: 'pinned' })), /^contacts\.left: a bath is a neutral end \('bulk'\)/);
+  refused(() => compile(lone(bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Cl-' }), { phi: 'pinned' })), /^contacts\.left: a bath is a neutral end \('bulk', the default\) or the solution continuing past the contact \('uncharged'\)/);
   refused(() => compile(lone(bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Na+' }), { capacitance: { C: 1, zeroCharge: 0 } })), /^contacts\.left\.capacitance: a bath is a neutral end/);
   refused(() => compile(lone(bath({ 'Na+': 1, 'Cl-': 1, 'K+': 0.5 }, { reference: 'Cl-' }))), /^contacts\.left\.bath\.c\.K\+: no species 'K\+'/);
   refused(() => compile(lone(bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'K+' }))), /^contacts\.left\.bath\.reference: "K\+" must be a charged species of the bath \(Na\+, Cl-\), a kit electrode \(AgAgCl, SHE\) or 'phi'/);

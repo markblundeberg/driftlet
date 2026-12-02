@@ -59,7 +59,10 @@ export const SRH = { T: 300, vn: 1e3, vp: 1e3, G: 10, Lp: 5e-6 };
 export const Si = semiconductor('Si');
 // degenerate: the n⁺ side doped to 1e20 cm⁻³ under Fermi–Dirac statistics (both carriers, both sides)
 export function srhFace({ V = 0, light = true, srh = { vn: SRH.vn, vp: SRH.vp }, dipole = 0, equation = 'e-(left) + h+(right) = 0', k0, degenerate = false } = {}) {
-  const ohmic = (Vc, s) => ({ V: Vc, terminal: s, phi: 'bulk', species: { [s]: 'equilibrium' } });
+  // (each contact passes its majority alone, the other carrier blocked there: 'neutral', the silicon
+  // continuing past it, zero field there; a 'bulk' end beside a carrier it doesn't hold is refused
+  // beside ε > 0 since the equilibrium claim's piece)
+  const ohmic = (Vc, s) => ({ V: Vc, terminal: s, phi: 'neutral', species: { [s]: 'equilibrium' } });
   return {
     T: SRH.T,
     species: Si.species,
