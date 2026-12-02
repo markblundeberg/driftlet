@@ -37,7 +37,8 @@
 //   zeroCharge } → src2's pinned law and zeroCharge; 'uncharged' → src2's 'neutral' (1.x's 'neutral'
 //   refused, naming the rename), at a contact and at a face (a Donnan face: no charge, a free jump); a
 //   bath: { c, reference, offset?, material?, sealed? } → each species of c held at its level μ° +
-//   RT·ln(c/c_ref) (the end's grade there; with material, the bath's own material's, c neutral
+//   RT·ln(c/c_ref) (in a strictly neutral liquid under a closure of volumes, less RT·v̄·c_T: its full
+//   potential at the levels' reference pressure; the end's grade there; with material, the bath's own material's, c neutral
 //   alone and a species the end lacks unlinked: a solution outside, a Donnan step at the end node),
 //   relative to the reference's: a species ('Cl-'), a kit electrode
 //   ({ ion, offset }: AgAgCl puts Cl⁻ 1.13788 V above the wire), or 'phi' (the bath's φ), allowed
@@ -312,6 +313,12 @@ function bathContact(c, path, def, side) {
   // (the end's grade at the end, when the bath is the end's material: its μ° and cRef there. Read
   // from the material's, a graded end's bath held Na⁺ 3 kJ/mol off, the current at 10 mV 2.3× low)
   const graded = (name, k) => (!own && reg.grade?.species?.[name]?.[k] !== undefined ? valueAt(reg.grade.species[name][k], end) : undefined);
+  // (a strictly neutral liquid under a closure of volumes: each level its full potential at the levels'
+  // reference pressure, μ° + RT·(ln(c/c_ref) − v̄·c_T), so two baths of one liquid are at one pressure,
+  // as an inviscid liquid between them must be (src2 refuses two). At molar levels each was at its own,
+  // p̂ = c_T: salt 100 | 1000 mol/m³ in water, 4.5 MPa apart)
+  const volumes = bm.epsr === 0 && isObj(bm.maxwellStefan?.closure?.volumes) ? bm.maxwellStefan.closure.volumes : null;
+  const cT = volumes ? Object.values(bath.c).reduce((t, v) => t + (typeof v === 'number' ? v : 0), 0) : 0;
   for (const [name, v] of Object.entries(bath.c)) {
     const sp = byName.get(name), m = bm.species[name];
     need(sp, `${path}.bath.c.${name}: no species '${name}' (the device has ${[...byName.keys()].join(', ')})`);
@@ -321,7 +328,7 @@ function bathContact(c, path, def, side) {
     scale += Math.abs(sp.z) * v;
     const cRef = graded(name, 'cRef') ?? m.cRef ?? sp.cRef;
     need(typeof cRef === 'number' && cRef > 0, `${path}.bath.c.${name}: '${name}' has no cRef in '${bmName}' (give it on the species or the material)`);
-    const mu = (graded(name, 'mu0') ?? m.mu0 ?? 0) + RT * Math.log(v / cRef);
+    const mu = (graded(name, 'mu0') ?? m.mu0 ?? 0) + RT * (Math.log(v / cRef) - (volumes && typeof volumes[name] === 'number' ? volumes[name] * cT : 0));
     level[name] = sp.z === 0 ? { mu } : { V: mu / (sp.z * FARADAY), z: sp.z };
   }
   const net = `net ${charge} mol/m³ of charge`;

@@ -2093,21 +2093,29 @@ function mixtureEnds({ species, materials, regions, faces, contacts, ports, reac
       ends[side] = open ? 'open' : 'closed';
       if (!open) continue;
       // (its pressure p̂ = λ̂ + c_T, compared below, needs every species' c: not known before the solve
-      // where a charged one is held there (its c hangs on φ̂) or one isn't held at all)
-      if (!ms.list.every((i) => species[i].z === 0 && c.links[i].type === 'equilibrium')) pressures[side] = null;
+      // where one isn't held there. A strictly neutral liquid's (ms.pressure: epsr 0) charged species'
+      // c are known: φ̂ by the box's neutrality, Σ z_i c_i + ρ_fixed/F = 0, its charge decreasing in φ̂ (the
+      // closure's λ̂ moving with it: dq/dφ̂ = −Σz²c + (Σ v̄zc)²/Σv̄²c ≤ 0 by Cauchy–Schwarz))
+      if (!ms.list.every((i) => c.links[i].type === 'equilibrium')) pressures[side] = null;
       if (pressured) {
         // (a liquid's held levels are full potentials, μ = μ° + RT ln(c/c_ref) − RT v̄ c_T + v̄ p: the
-        // reservoir's composition and λ̂ = p̂ − c_T from its closure, Σ v̄_i c_ref e^{(μ_i − μ°_i)/RT − v̄_i λ̂}
+        // reservoir's composition and λ̂ = p̂ − c_T from its closure, Σ v̄_i c_ref e^{(μ_i − μ°_i)/RT − z_iφ̂ − v̄_i λ̂}
         // = 1 over the species taking room, decreasing in λ̂ whatever the v̄'s signs; its pressure p̂ = λ̂
-        // + Σc, compared below)
+        // + Σc, compared below; a charged species' μ̄ is z·F·offset from the end's voltage, a gauge φ̂ takes up)
         if (pressures[side] === null) continue;
-        const a = ms.list.map((i) => Math.log(mat.cRef[i]) + (c.links[i].mu - mat.mu0[i]) / RT);
-        const vol = (lam) => ms.list.reduce((t, i, q) => t + ms.w[q] * Math.exp(a[q] - ms.w[q] * lam), 0);
-        let lo = -1, hi = 1;
-        for (let k = 0; k < 200 && vol(lo) < 1; k++) lo *= 2;
-        for (let k = 0; k < 200 && vol(hi) > 1; k++) hi *= 2;
-        for (let k = 0; k < 300; k++) { const mid = 0.5 * (lo + hi); if (vol(mid) > 1) lo = mid; else hi = mid; }
-        const lam = 0.5 * (lo + hi), cs = ms.list.map((i, q) => Math.exp(a[q] - ms.w[q] * lam));
+        const z = ms.list.map((i) => species[i].z);
+        const a = ms.list.map((i) => Math.log(mat.cRef[i]) + ((z[ms.list.indexOf(i)] === 0 ? c.links[i].mu : z[ms.list.indexOf(i)] * FARADAY * c.links[i].offset) - mat.mu0[i]) / RT);
+        const bisect = (f, lo0, hi0) => { // f decreasing; its root
+          let lo = lo0, hi = hi0;
+          for (let k = 0; k < 200 && f(lo) < 0; k++) lo *= 2;
+          for (let k = 0; k < 200 && f(hi) > 0; k++) hi *= 2;
+          for (let k = 0; k < 300; k++) { const mid = 0.5 * (lo + hi); if (f(mid) > 0) lo = mid; else hi = mid; }
+          return 0.5 * (lo + hi);
+        };
+        const lamAt = (phi) => bisect((lam) => ms.list.reduce((t, i, q) => t + ms.w[q] * Math.exp(a[q] - z[q] * phi - ms.w[q] * lam), 0) - 1, -1, 1);
+        const fixed = (reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[side === 'left' ? 0 : grid.nNodes - 1]) : reg.fixedCharge ?? 0) / FARADAY;
+        const phi = z.some((x) => x !== 0) ? bisect((ph) => { const lam = lamAt(ph); return ms.list.reduce((t, i, q) => t + z[q] * Math.exp(a[q] - z[q] * ph - ms.w[q] * lam), 0) + fixed; }, -1, 1) : 0;
+        const lam = lamAt(phi), cs = ms.list.map((i, q) => Math.exp(a[q] - z[q] * phi - ms.w[q] * lam));
         pressures[side] = { p: lam + cs.reduce((t, x) => t + x, 0), cT: cs.reduce((t, x) => t + x, 0), what: ms.list.map((i, q) => `${species[i].name} ${cs[q].toPrecision(6)}`).join(', ') };
         continue;
       }
@@ -2117,9 +2125,9 @@ function mixtureEnds({ species, materials, regions, faces, contacts, ports, reac
       need(Math.abs(v - 1) <= 1e-9 * size, `contacts.${side}: it holds every species of '${mat.name}' that takes room (an open end, a reservoir of volume), so its levels must keep the closure, Σ v̄_i c_i = 1 (maxwellStefan.closure), but give ${v.toPrecision(10)} (${cs.join(', ')} mol/m³)`);
     }
     // (a liquid open at both ends: its two reservoirs at one mechanical pressure, which no viscous drag
-    // modelled would let differ; with charged species there, their composition hangs on φ̂, not known here)
+    // modelled would let differ; with a species one end doesn't hold, its composition there isn't known here)
     if (pressured && ends.left === 'open' && ends.right === 'open') {
-      need(pressures.left && pressures.right, `contacts: '${reg.name}' is open at both ends (each contact holds every species that takes room) with ${ms.list.some((i) => species[i].z !== 0 && [contacts.left, contacts.right].some((c) => c.links[i].type === 'equilibrium')) ? 'charged species held there (a liquid between two reservoirs of ions)' : 'a species not held at one'}: planned, the two reservoirs' pressures can't be compared before the solve. Close one end (block a species that takes room there)`);
+      need(pressures.left && pressures.right, `contacts: '${reg.name}' is open at both ends (each contact holds every species that takes room) with a species of v̄ 0 not held at one: planned, the two reservoirs' pressures can't be compared before the solve. Close one end (block a species that takes room there), or hold every species at both`);
       const dp = pressures.right.p - pressures.left.p, scale = Math.max(pressures.left.cT, pressures.right.cT);
       need(Math.abs(dp) <= 1e-9 * scale, `contacts: '${reg.name}' is open at both ends, its two reservoirs at different pressures: their levels (full potentials, μ = μ° + RT ln(c/c_ref) − RT v̄ c_T + v̄ p) give contacts.left's reservoir ${pressures.left.what} and contacts.right's ${pressures.right.what} mol/m³, contacts.right's pressure ${(dp * RT).toPrecision(6)} Pa above contacts.left's, which an inviscid liquid between them can't hold (no viscous drag modelled). Give both at one pressure: each species' μ = μ° + RT·(ln(c/c_ref) − v̄·c_T) + v̄·p with one p`);
     }

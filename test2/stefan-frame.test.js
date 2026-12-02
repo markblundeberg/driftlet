@@ -13,7 +13,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile as compileDevice } from '../src2/api.js';
-import { check } from '../src2/kit.js';
+import { check, bath } from '../src2/kit.js';
 import { compile, SliceError } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { advance } from '../src2/advance.js';
@@ -327,7 +327,18 @@ test('where one species alone takes room (water, every solute of v̄ 0) its leve
   let off = 0;
   pol.x.forEach((_, g) => { off = Math.max(off, Math.abs((pol.mu.S[g] - pol.mu.S[0]) / RT - vS * (cT(0) - cT(g)))); });
   assert.ok(off < 1e-12 && pol.c['Li+'][0] / pol.c['Li+'].at(-1) > 1.4 && Math.abs(pol.terminals.left.supply.S) < 1e-20, `polarized: water's level off v̄_S(c_T(0) − c_T) by ${off} RT, c ${pol.c['Li+'][0]} | ${pol.c['Li+'].at(-1)}, water through the contact ${pol.terminals.left.supply.S}`);
-  // 4. Under epsr > 0 the lone solvent keeps its store's level (in a resolved charged layer the pressure carries
+  // 4. Two baths of one liquid. The kit's bath() reads a composition as full potentials at the levels'
+  // reference pressure, μ° + RT(ln(c/c_ref) − v̄·c_T), so salt 100 | 1000 between two baths is at one pressure:
+  // water's level 2v̄_S·Δc RT lower in the saltier, as van 't Hoff has it, and v = 0. Its levels written molar
+  // by hand (each bath at p̂ = c_T, 2RT·Δc = 4.46 MPa apart) are refused by name: an inviscid liquid can't
+  // hold two pressures (the salt's flux, which λ̂ doesn't enter, is the same either way)
+  const two = (left, right) => ({ T, species: salt().species, materials: { el: salt().el(0) }, regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': 500, 'X-': 500 } }], contacts: { left, right }, grid: { hmin: L / 20, hmax: L / 20 } });
+  const baths = compileDevice(two(bath({ 'Li+': c1, 'X-': c1, S: cS }, { reference: 'X-', V: 0 }), bath({ 'Li+': c2, 'X-': c2, S: cS }, { reference: 'X-', V: 0 }))).solve();
+  assert.ok(baths.ok && Math.abs((baths.mu.S.at(-1) - baths.mu.S[0]) / RT + 2 * vS * (c2 - c1)) < 1e-12 && baths.mixtures[0].velocity.every((v) => Math.abs(v) < 1e-25),
+    baths.reason ?? `water's level across the baths ${(baths.mu.S.at(-1) - baths.mu.S[0]) / RT} RT vs −2v̄_S·Δc ${-2 * vS * (c2 - c1)}`);
+  const held = (c) => ({ V: 0, terminal: 'X-', species: { 'Li+': { type: 'equilibrium', offset: 2 * lev(c) }, 'X-': { type: 'equilibrium', offset: 0 }, S: { type: 'equilibrium', mu: molar(cS) } }, phi: 'bulk' });
+  assert.throws(() => compile(two(held(c1), held(c2))), (e) => e instanceof SliceError && /open at both ends, its two reservoirs at different pressures: .*contacts\.right's pressure 4\.46\d+e\+6 Pa above contacts\.left's/.test(e.message), 'molar levels at two baths: two pressures, refused');
+  // 5. Under epsr > 0 the lone solvent keeps its store's level (in a resolved charged layer the pressure carries
   // the Maxwell stress, not built), so the port is refused there, by name
   assert.throws(() => compile(cell(0, 78)), (e) => e instanceof SliceError && /^ports\[0\]: it passes 'S' alone takes room in 'el', whose epsr > 0, so its level is its store's.*Planned: give 'el' epsr: 0/.test(e.message), 'epsr > 0: refused');
 });

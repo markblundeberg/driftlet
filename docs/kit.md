@@ -84,7 +84,10 @@ console.log(`I = ${sol.current.toFixed(1)} A/m²`);
   (for Cl⁻ a chlorine electrode, −μ°(AgCl)/F = 1.138 V above an Ag/AgCl wire in the same bath),
   which is all one between two alike and not against a metal. (`offset` places the reference
   species relative to the terminal voltage, its level at V + `offset`, e.g. to read a
-  solution's potentials against SHE; it adds to a reference electrode's own.) Every species a bath lists is held at its level there, so
+  solution's potentials against SHE; it adds to a reference electrode's own.) In a strictly neutral
+  Maxwell–Stefan liquid under a closure of volumes, a bath's levels are its full potentials at the
+  levels' reference pressure, $`\mu^\circ + RT(\ln(c/c_\mathrm{ref}) - \bar v\,c_T)`$, so two baths of one
+  liquid are at one pressure (two at different pressures are refused). Every species a bath lists is held at its level there, so
   one absent from the bulk (a product) is given as a trace, not 0. One the bath leaves out is not
   held at zero but blocked there, sealed in: HCl | KCl written without each other's cation gives
   E = 0, not its 26.85 mV junction, because each cation is walled in by the other's bath. (2.0's

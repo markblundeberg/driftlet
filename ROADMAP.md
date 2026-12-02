@@ -1109,8 +1109,11 @@ one when this list is worth it.
   volume, whatever of v̄ 0 it blocks (before, layout refused it unnamed). **2.x, refused by name for
   2.0.0:** a liquid of two species or more taking room with ε > 0, and a lone solvent under ε > 0 held,
   passed or reacted short of an open end (the Maxwell stress in a charged layer's pressure:
-  electrostriction, a piece of its own); a liquid open at both ends with ions there, or with a species
-  one end doesn't hold (their pressures can't be compared before the solve). Not built: a sealed
+  electrostriction, a piece of its own); a liquid open at both ends with a species one end doesn't hold
+  (its pressure there can't be computed before the solve). With ions held at both ends a reservoir's
+  composition is computed before the solve (φ̂ by its neutrality, epsr 0), so two at one pressure are
+  accepted and two at two refused by name; the kit's bath() writes a composition at the levels'
+  reference pressure, so two baths of one liquid are at one. Not built: a sealed
   liquid's osmotic pressure (a region with no open end keeps p̃ = 0 and refuses what makes or takes
   volume). Not yet: Newman's ideal-dilute electrolyte (thermodynamic factor 1 with
   the ions taking room: the solvent's store from Gibbs–Duhem, one salt only); a pressure readout (p̃ is
