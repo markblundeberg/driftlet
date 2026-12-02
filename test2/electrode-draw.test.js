@@ -67,6 +67,21 @@ test('the drawn law: the root of g(r), its sign the affinity\'s (dissipative), i
       assert.ok(Math.abs(fd - slope[j]) <= 1e-6 * Math.abs(r) + 1e-6 * Math.abs(slope[j]) + 1e-30, `sample ${k}, input ${j}: ${slope[j]} vs ${fd}`);
     }
   }
+  // at a = 0 exactly (equilibrium, r = 0, where impedance linearizes), drawn (s ≠ 0): the slopes still
+  // the drawn law's, the finite differences', not the undrawn r̄'s (∂r/∂a = r₀/(1 + r₀Σν²κ) there; the
+  // undrawn slope came back 56% high on a repelled ion, Neon's review of the equilibrium claim)
+  for (const nu of [[-1, 1], [-1, 2]]) {
+    const p = law(0.4, nu), x = [...x0];
+    x[2] = 0;
+    const slope = new Float64Array(x.length);
+    assert.equal(butlerVolmerDrawn.value(p, x, slope), 0);
+    for (let j = 0; j < x.length; j++) {
+      const h = 1e-6, xp = [...x], xm = [...x];
+      xp[j] += h; xm[j] -= h;
+      const fd = (butlerVolmerDrawn.value(p, xp, new Float64Array(x.length)) - butlerVolmerDrawn.value(p, xm, new Float64Array(x.length))) / (2 * h);
+      assert.ok(Math.abs(fd - slope[j]) <= 1e-6 * Math.abs(slope[j]) + 1e-12 * Math.abs(slope[2]) + 1e-30, `a = 0, ν ${nu}, input ${j}: ${slope[j]} vs ${fd}`);
+    }
+  }
   // at s = 0 nothing is drawn (K = 0): Butler–Volmer's own value, bit for bit
   const p = law(0.4, [-1, 1]), x = [...x0];
   x[3] = 0;

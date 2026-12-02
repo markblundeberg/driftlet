@@ -150,7 +150,11 @@ function drawnValue(kin) {
       any = true;
     }
     slope.fill(0);
-    if (!any || rbar === 0 || !Number.isFinite(rbar) || !kin.split(p, u, x, S)) {
+    // (r̄ = 0, equilibrium, is no shortcut: r = 0 is the root, but its slopes are the drawn ones,
+    // ∂r/∂a = r₀/(1 + r₀·Σν²κ) with r₀ = r̄_f = r̄_b, where impedance linearizes; the undrawn slope there
+    // was 56% high on a repelled ion, Neon's review of the equilibrium claim. The search below finds
+    // r = 0 at once: lo = hi = 0, g(0) = 0)
+    if (!any || !Number.isFinite(rbar) || !kin.split(p, u, x, S)) {
       for (let k = 0; k <= m; k++) slope[k] = S.plain[k];
       if (k0) k0[0] = rbar;
       return rbar;
