@@ -44,7 +44,7 @@ import { FARADAY } from './constants.js';
 import { levelFloor, pairResolution, rowFloor } from './row-floor.js';
 import { tieReader } from './ties.js';
 import { terminalCuts, chooseCuts, cutTransform, cutPins } from './terminal-cuts.js';
-import { closedClusters } from './clusters.js';
+import { closedClusters, floatingPlateSlots } from './clusters.js';
 
 const EPS = Number.EPSILON, SPLIT = 134217729; // (Dekker's split, kernels/sum.js)
 const rateAt = (x, c) => c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot] + x.uLo[c.slot];
@@ -96,14 +96,20 @@ function symbolicPart(model) {
   // cluster's transport sensitivity, C its stores' capacity; Gauss fails near ε/(h·g/aC) ~ stepTol,
   // 2e-7). (A store reading charge in from a terminal, a plate's or a held box's, opens its cluster;
   // so does a source row with a store booked outside it, whose identity would then not hold.)
+  const plateSlots = floatingPlateSlots(L);
   const clusters = closedClusters(L, {
+    joins: (st) => plateSlots.get(st.terminal) ?? null,
     eligible: () => true,
     frees: (st) => st.terminal >= 0 || ((st.row < 0 || st.row >= n) && st.inputs.length > 0),
     counts: (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < n,
   }).filter(({ charge, sources }) => {
     const inside = new Set(charge), rows = new Set(sources.map(([r]) => r));
     return L.stores.every((st) => !rows.has(st.row) || st.charge === 0 || inside.has(st.gauss));
-  }).map((c) => ({ ...c, stores: L.stores.filter((st) => c.sources.some(([r]) => r === st.row) && st.charge !== 0) }));
+  }).map((c) => {
+    const plates = [...plateSlots].filter(([, ts]) => c.sources.some(([r]) => r === ts)).map(([t]) => t);
+    return { ...c, row: plates.length ? plateSlots.get(plates[0]) : c.row, plates,
+      stores: L.stores.filter((st) => c.sources.some(([r]) => r === st.row) && st.charge !== 0) };
+  });
   // each form of the step's J: its stencils, which compiled stencil each copies (and whether a
   // continuity copy, read without h), whether each is continuity's (h), its plan and its bounds
   function stencilForm(list, source, copy, given = null, maskM = null) {
@@ -142,7 +148,10 @@ function symbolicPart(model) {
       for (let k = 0; k < slots.length; k++) for (const [g, z] of into.get(slots[k]) ?? []) onto.set(g, (onto.get(g) ?? 0) + z * weights[k]);
       for (const [g, w] of onto) if (w !== 0) { list.push({ ...term, scatter: form([g], [w]) }); source.push(j); copy.push(1); }
     });
-    continuityForm = stencilForm(list, source, copy);
+    const replaced = new Set(clusters.filter((c) => c.plates.length).map((c) => c.row));
+    const masked = S.M.flatMap((st, j) => replaced.has(st.scatter.slots[0]) ? [j] : []);
+    continuityForm = masked.length ? stencilForm(list, source, copy,
+      Uint8Array.from(list, (term, j) => copy[j] ? 0 : balance[term.scatter.slots[0]]), masked) : stencilForm(list, source, copy);
   }
   // The reading's form (state-current.js: the step's matrix at h = 0, for the Ramo weight), built at
   // its first use. At h = 0 the step's matrix K = [∂S/∂x; ∂G/∂x] is singular wherever a row's
@@ -652,6 +661,10 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
           // what the held current brought in over the step (h·I/F, the drive sample)
           const t = s - D.ns, dq = a * plate[t] - b * previousPlate[t];
           addTerm(acc, w, dq, 0);
+          for (const rb of L.readbacks) if (rb.kind === 'supply' && rb.terminal === t && rb.gauge) {
+            addTerm(acc, w * rb.gauge, rowStorage[rb.index], 0);
+            size += Math.abs(w * rb.gauge) * Math.abs(x.ws.Sall[rb.index]);
+          }
           if (kinds[t] === 'I') addTerm(acc, -w * h, x.V[t], 0);
           size += Math.abs(w) * (Math.abs(dq) + Math.abs(h * x.V[t]) + Math.abs(x.ws.Q[t]));
           // (held there by the terminal's row, solved to Newton's floor, not by a cancellation)
@@ -879,7 +892,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       // this step takes: continuity where some cluster's transport pins its potential by less than
       // 1e-4 of its storage over the step, h·g < 1e-4·a·C (a neutral box's: by less than its storage,
       // h·g < a·C), read at the step's start
-      clusters.forEach((c, k) => { let q = 0; for (const st of c.stores) q += st.charge * previousAmount[st.index]; clusterOld[k] = q; });
+      clusters.forEach((c, k) => { let q = 0; for (const st of c.stores) q += st.charge * previousAmount[st.index]; for (const t of c.plates) q += previousPlate[t]; clusterOld[k] = q; });
       active = continuityForm && clusters.some((c) => {
         let g = 0, cap = 0;
         for (const [r, z] of c.sources) g += Math.abs(z) * before.ws.rowJ[r];

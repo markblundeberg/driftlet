@@ -45,6 +45,26 @@
 // rates), in the step less (b/h)·ΔQ_old, the history term, so that with the cluster's balance rows
 // it says exactly that Q doesn't change (Σ z·(each balance row) = a·ΔQ − b·ΔQ_old + h·Σ z·F): the
 // start's neutrality carried, not repaired, and a row of order one at every h.
+// Pure floating plates whose terminal voltage is a border unknown. For these the
+// terminal row can hold continuity across the whole window. Its storage must
+// be exactly the charge booked on eligible Gauss boxes: no held ionic storage,
+// contact readback, or folded conductor rows.
+export function floatingPlateSlots(L) {
+  const slots = new Map();
+  for (const st of L.stores) {
+    const t = st.terminal, slot = L.terminalSlot[t];
+    if (t >= 0 && slot >= 0 && L.block[slot] < 0 && !L.terminalFold[t].length) slots.set(t, slot);
+  }
+  if (slots.size) {
+    for (const rb of L.chargeReadbacks) slots.delete(rb.terminal);
+    for (const st of L.stores) {
+      if (st.row >= L.n && st.charge) slots.delete(L.readbacks[st.row - L.n].terminal);
+      if (st.terminal >= 0 && L.rowKind[st.gauss] !== 'gauss') slots.delete(st.terminal);
+    }
+  }
+  return slots;
+}
+
 export function closedClusters(L, { eligible, frees, counts, bulk = false, joins = () => null }) {
   const parent = new Map(), find = (x) => { while (parent.get(x) !== x) x = parent.get(x); return x; };
   const open = new Set();
