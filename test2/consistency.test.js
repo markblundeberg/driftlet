@@ -129,11 +129,11 @@ test('the decay check reads a kick along the mode as itself, to 1e-10 at ε from
 });
 
 // A step Newton at its rows' rounding: stress2's semi 18 as Node 24 draws it (Node 22's L2 is
-// 3.2522068479786103e-7 m, an ulp shorter, and runs at 1e-13), a silicon p⁻n⁺n stack at 0.197 V,
-// whose decay check ran out of iterations at 1e-13 RT on its finest leg (node 64, x = 4.755 µm). The
-// check runs every leg again at 1e-12, says so, and judges; before, it was unsure on one platform's
-// draws and judged on the other's.
-test('the decay check\'s step Newton at its rounding: every leg again at 1e-12 RT, said, and judged', async () => {
+// 3.2522068479786103e-7 m, an ulp shorter), a silicon p⁻n⁺n stack at 0.197 V. Under a kick of 1e-7
+// its decay check's step Newton ran out of iterations at 1e-13 RT on the finest leg (node 64, x =
+// 4.755 µm): unsure under one platform's draws, judged under the other's. Under the kick of 1e-6 it
+// runs and is judged.
+test('the decay check on a device whose step Newton ran out at 1e-13 RT under a kick of 1e-7: judged', async () => {
   const { compile: compileDef } = await import('../src2/index.js');
   const { ownerOf } = await import('../src2/api.js');
   const { stateModel } = await import('../src2/carry.js');
@@ -153,5 +153,4 @@ test('the decay check\'s step Newton at its rounding: every leg again at 1e-12 R
   const { model } = ownerOf(r), c = checkConsistency(stateModel(model, r.state) ?? model, r.state);
   const d = byName(c, 'decay vs advance');
   assert.equal(d?.pass, true, show(c));
-  assert.match(d.note, /its step Newton to 1e-12 RT \(at 1e-13: .*Newton exceeded/);
 });

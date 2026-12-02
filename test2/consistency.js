@@ -113,12 +113,17 @@ function targetDrift(state, states) {
 }
 
 // The kick and its window. (Later windows and larger kicks were tried: past ε ≈ 1e-5 advance rightly
-// refuses the kicked state as algebraically inconsistent, and the late windows were no sharper.)
-const T1 = 0.5, T2 = 1.5, EPSK = 1e-7;
+// refuses the kicked state as algebraically inconsistent, and the late windows were no sharper.) 1e-6,
+// not 1e-7: advance's own trajectory rounds at a fixed floor (its rows' rounding, which Newton
+// reaches whatever its stepTol or row tolerances), 1/ε of the kick, and the spread samples it at
+// random: semi 12 read 1.3e-5 off its λ under Node 22's draws at 1e-7, its rates no longer converging
+// past 96 steps, and 1.4e-6 at 1e-6 (the kick's own odd part cancels the even orders; its third is
+// ε²|x|², 1e-12).
+const T1 = 0.5, T2 = 1.5, EPSK = 1e-6;
 // Newton inside each step to 1e-13 RT, not advance's default 1e-9: the kick is 1e-7 and decays, so
 // at the default each step's stopping point is a percent of the signal (the open base read 0.6%
 // off its λ, and its rates wandered with the step size instead of converging as h²).
-const STEP = { method: 'bdf2', stepTol: 1e-13 }, STEP_RETRY = { method: 'bdf2', stepTol: 1e-12 };
+const STEP = { method: 'bdf2', stepTol: 1e-13 };
 
 // A mode's amplitude in a state, for its decay under advance: { of(s), left } (null if the mode moves
 // no stored amount). With the mode's left vector y (yᵀMx = 1, and y annihilates every other mode's Mx:
@@ -189,7 +194,7 @@ function modeChecks(model, state, terminal, checks, twin) {
     };
     const project = amp.of;
     const t1 = T1 / Math.abs(lam), t2 = T2 / Math.abs(lam);
-    let rates, legs, fail, retried = '';
+    let rates, legs, fail;
     const run = (step) => {
       rates = []; legs = []; fail = undefined;
       for (const N of [48, 96, 192]) {
@@ -207,13 +212,6 @@ function modeChecks(model, state, terminal, checks, twin) {
       }
     };
     run(STEP);
-    // (a step Newton that can't get under 1e-13 RT in its iterations is at its rows' rounding: every
-    // run again at 1e-12, the same for all three step sizes, and the note says so. Semi 18 under Node
-    // 24's draws ran out at 1e-13 on its finest leg and ran at 1e-12, its rate 3e-8 from 1e-9's)
-    if (fail && /Newton exceeded/.test(fail)) {
-      retried = `; its step Newton to ${STEP_RETRY.stepTol} RT (at ${STEP.stepTol}: ${fail.slice(0, 120)})`;
-      run(STEP_RETRY);
-    }
     if (fail) {
       checks.push({ name: 'decay vs advance', value: lam, pass: null, note: `advance refused: ${fail.slice(0, 160)}` });
     } else if (!rates.every(Number.isFinite)) {
@@ -225,7 +223,7 @@ function modeChecks(model, state, terminal, checks, twin) {
       const tol = y ? Math.max(3 * spread, 3 * mode.error, 1e-9 * Math.abs(lam)) : Math.max(10 * spread, 10 * mode.error, 1e-6 * Math.abs(lam));
       const ratio = (rates[0] - rates[1]) / (rates[1] - rates[2]);
       checks.push({ name: 'decay vs advance', value: lam, reference: r2, error: Math.abs(lam - r2), tol, pass: Math.abs(lam - r2) <= tol,
-        note: `${y ? 'left-vector projection' : 'δn projection (no left vector: loose)'}; Richardson spread ${spread.toExponential(2)} (differences' ratio ${ratio.toPrecision(3)}), stability's bar ${mode.error.toExponential(2)}${retried}` });
+        note: `${y ? 'left-vector projection' : 'δn projection (no left vector: loose)'}; Richardson spread ${spread.toExponential(2)} (differences' ratio ${ratio.toPrecision(3)}), stability's bar ${mode.error.toExponential(2)}` });
       // each leg against its own start: the kick itself moves the amounts at second order
       let worst = 0, scale = 0;
       for (const [a, b] of legs) for (let i = 0; i < a.targets.length; i++) {
