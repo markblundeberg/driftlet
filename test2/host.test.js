@@ -88,11 +88,33 @@ test('finite-space Warburg in a host slab: its impedance against the exact form 
       assert.ok(ec / ef > 2.5 || ec < 1e-7, `${label}, ω ${w}: converging (${ec} then ${ef})`);
       // Warburg with R_ct in series: off by the window's own thickness, w/L and |q|w
       const zeta = Math.log((o.theta ?? 0.5) / (1 - (o.theta ?? 0.5))) + (o.g ?? 0) * (o.theta ?? 0.5);
-      const Rct = RT / (F * F * 1e-2 * Math.exp(0.5 * zeta)), W = warburg(w, o);
+      const Rct = RT / (F * F * 1e-2 * Math.exp(0.5 * zeta) * (1 - (o.theta ?? 0.5))), W = warburg(w, o);
       const D_chem = 1e-14 * (1 + (o.g ?? 0) * (o.theta ?? 0.5) * (1 - (o.theta ?? 0.5)));
       const qw = Math.sqrt(w / D_chem) * 2e-9;
       assert.ok(rel(fine[k], [W[0] + Rct, W[1]]) < 4e-4 + 1.5 * qw, `${label}, ω ${w}: R_ct + Warburg`);
     });
+  }
+});
+
+test('the exchange current vanishes at both ends of the lattice: F·k0·θ^α(1 − θ)^{1−α}·e^{αgθ}, from the high-frequency R_ct, θ from 0.01 to 0.999, α ½ and 0.3, g 0 and 2 (Neon §5.3)', () => {
+  // (its transition state takes a site, host.js vacant: the activity's (θ/(1 − θ))^α·e^{αgθ} times
+  // (1 − θ), Bazant's excluded-site form, from memory; at α = ½, g = 0, √(θ(1 − θ)). Read as V_T/Re Z at
+  // ω = 1e6 rad/s on the held slab (the review's route, its exp4_deep.mjs): there the window's
+  // capacitance-free line is R_ct alone to 1.4e-5 at g = 0, 4.5e-5 at g = 2 by θ = 0.999. The activity's
+  // alone read 964.85, 2894.5, 9582.2 and 26529.5 A/m² at θ = 0.5, 0.9, 0.99, 0.999 (g = 0, α = ½):
+  // 2.0, 10.0, 99.8 and 870 times this. test 'finite-space Warburg' holds the same factor at every ω
+  // through slabZ, the exact linearised impedance)
+  for (const g of [0, 2]) for (const alpha of [0.5, 0.3]) {
+    const i0 = [0.01, 0.1, 0.5, 0.9, 0.99, 0.999].map((theta) => {
+      const m = compile(slab({ theta, g, alpha, held: true })), s = solve(m, null);
+      assert.ok(s.ok, s.reason);
+      const z = impedance(m, s.state, { terminals: ['electrolyte'], omegas: [1e6] });
+      assert.ok(z.ok, z.reason);
+      const got = VT / z.Z.re[0], want = F * 1e-2 * theta ** alpha * (1 - theta) ** (1 - alpha) * Math.exp(alpha * g * theta);
+      assert.ok(Math.abs(got / want - 1) < 1e-4, `g ${g}, α ${alpha}, θ ${theta}: i0 ${got} vs ${want}`);
+      return got;
+    });
+    assert.ok(i0[5] < i0[4] && i0[4] < i0[3] && i0[0] < i0[1], `g ${g}, α ${alpha}: falling toward both ends, ${i0}`);
   }
 });
 
@@ -182,9 +204,16 @@ test('the host through the probes and every driver; stable at rest, its slowest 
   assert.ok(s.ok, s.reason);
   const st = stability(m, s.state, { modes: 2 });
   assert.equal(st.verdict, 'stable', st.reason);
-  // Li held at the inserting face (its kinetics fast), blocked at the collector: π²D_chem/(4L²)
-  const Dc = 1e-14 * (1 + 0.4 * 0.6), slow = (Math.PI ** 2 * Dc) / (4 * 1e-10);
-  assert.ok(Math.abs(-st.modes[0].lambda.re / slow - 1) < 2e-3, `slowest ${st.modes[0].lambda.re} vs ${-slow}`);
+  // blocked at the collector, inserted at the port at the rate k_s = k0·√(θ(1 − θ))·e^{gθ/2} per unit δζ
+  // (host.js vacant): u = cos(q(L − x)), D_m·u′(0) = k_s·u(0), so q·tan(qL) = k_s/D_m, D_m = D·c_max·θ(1 − θ),
+  // the slowest mode −D_chem·q² (π²D_chem/4L² as k_s → ∞: 2.4e-3 above this at Bi = k_sL/D_m = 831, which
+  // the activity's kinetics, 1/(1 − θ) faster, had kept inside 2e-3 of it). 1.6e-4 off this on its grid,
+  // 2.4e-4 on a finer one (hmin 1 nm, ratio 1.05): not the grid's, a residual not chased)
+  const Dc = 1e-14 * (1 + 0.4 * 0.6), Bi = (1e-2 * Math.sqrt(0.24) * Math.exp(0.2) * 1e-5) / (1e-14 * 3e4 * 0.24);
+  let lo = 0, hi = Math.PI / 2;
+  for (let k = 0; k < 200; k++) { const mid = (lo + hi) / 2; if (mid * Math.tan(mid) > Bi) hi = mid; else lo = mid; }
+  const slow = (Dc * ((lo + hi) / 2) ** 2) / 1e-10;
+  assert.ok(Math.abs(-st.modes[0].lambda.re / slow - 1) < 5e-4, `slowest ${st.modes[0].lambda.re} vs ${-slow} (Bi ${Bi})`);
   const a = advance(m, s.state, { V: { electrolyte: def.ports[0].V + 0.01 } }, { t1: 100 });
   assert.ok(a.ok, a.reason);
   const b = branch(m, s.state, { terminal: 'electrolyte', to: def.ports[0].V + 0.05 });

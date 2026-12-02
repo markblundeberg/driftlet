@@ -1,3 +1,4 @@
+<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 # Internals
 
 A map of the source for anyone reading or reviewing it: what each module is for, the layout of
@@ -74,9 +75,12 @@ gaps between the neighbours of the left edge, the planes and the right edge. Eac
 dipole and, optionally, a capacitance; a gap without one is thin, and φ steps by its dipole alone.
 The slice builds one structure, `'pinned'`: one plane with no charge and thin gaps, so φ is
 continuous except for the gaps' summed dipole. A face-level `dipole` or `step` is that structure's
-spelling. Other structures (no plane, several, a charged plane, a capacitive gap, a plane's
-adsorbates or diffuse layer) are refused by name as planned. Adding one means a case in
-`definition.js` (`faceStack`) and in `features.js` (`face`), not a reshape.
+spelling. Other structures (no plane, several, a capacitive gap, a plane's adsorbates or diffuse
+layer) are refused by name as planned. Adding one means a case in `definition.js` (`faceStack`) and
+in `features.js` (`face`), not a reshape. A charged plane is built: its fixed charge (1.x's
+`sheetCharge`, or the plane's `fixedCharge`) is a constant store of σ·A/F in the plane's Gauss row,
+booked in its right edge's box (`features.js` `sheet`); a membrane's sits on its right plate, at that
+side's outer plane, and a metal's face refuses one (its charge is its capacitance's).
 
 The face's record lists its unknowns, typed. Each entry gives its kind, the planes it sits on, its
 second-law kind and whether its tie is a multiplier or shared. In the slice the kinds are the
@@ -136,10 +140,12 @@ Every driver takes the drives. advance keeps the terminal's storage across a jum
 held current passes no impulse. That storage includes another terminal's plate in its boxes, a
 port's window reaching the contact's end box: its ions carry the plate's countercharge (once let
 move, the cable's injecting contact passed a·C·(h/2)·ΔI·h/κ at a jump, and the spike came 1.8 µs
-early at h = 0.4 mm; test2/cable.test.js). A null start at a held current is the device at rest: solve's
-state with that terminal open, from which the current steps on; where nothing pumps it is the
-run-down device (an axon's, V_m −50 … −11 mV), which device.md's gated port says, with how to start
-from c0's seeds instead (c0 as a profile). Impedance at a held current excites δ(I/F) and reads Z = δV/δI
+early at h = 0.4 mm; test2/cable.test.js). A null start at a held current, where the definition writes a
+region's c0 (numbers or profiles: definition.js c0Given), is its seeds, projected with each terminal
+whose V is an unknown pinned at its V at rest (`start: 'seeds'`); where none is written, the device at
+rest: solve's state with that terminal open, from which the current steps on. Where nothing pumps
+it that rest is the run-down device (an axon's, V_m −50 … −11 mV, Na⁺ 630 mol/m³ against the 50
+written), which device.md's gated port says: a written c0 that rest discarded was D2's finding 2. Impedance at a held current excites δ(I/F) and reads Z = δV/δI
 from the terminal's own unknown; behind R its Y is per volt of the source. Stability freezes the
 drive: at a held current a terminal-coupled mode is a pole of Z, which is a zero of the
 voltage-held Y(s). The consistency harness checks that, given the voltage-held twin. Branch traces
@@ -161,8 +167,25 @@ level and no φ of its own, and the electrolyte's edge, with the gap between the
 zeroCharge), with no copy beside it. Its record is one store, the metal's surface charge as the
 carrier's excess at the metal's edge node, booked as charge in the electrolyte edge's Gauss row. It
 seeds 0, so a floating conductor (between two electrolytes) starts uncharged. A conductor's face may
-carry Butler–Volmer reactions. Each participant sits on its plane (the carrier on the metal's, the
-ions on the edge's), and the channel is dissipative. A current- or resistance-driven terminal
+carry Butler–Volmer reactions, or Marcus–Hush–Chidsey ones (`lambda` in place of `alpha`: the
+`marcus` law, $`r = k_0 P\,F(a^\circ)\,(1 - e^{-a})`$ with $`F`$ the Fermi-weighted integral of src2/kernels/marcus.js,
+read from the same inputs, and beside an analytic layer `marcusDrawn`, drawn as Butler–Volmer is,
+since its forward rate goes as its reactants' concentrations and its backward as its products' at a
+held Fermi level), or a reversible two-state law (`saturating`, constitutive.js, at the edge node:
+its denominator isn't mass action's, so the draw across an analytic layer, which assumes it, is
+refused for it, as are a face's sites). Each participant sits on its plane (the carrier on the metal's, the
+ions on the edge's), and the channel is dissipative. A conductor's face may also hold a surface
+(`surface`, 1.x's #37: a port's on a face): species on the metal's Langmuir sites, each a level of
+the face's own in its block, listed on the metal's plane, its amount $`A\Gamma\theta`$ a lattice store
+on its own row booked in the electrolyte's edge box, where 1.x held it. A reaction reads each surface
+species at its Langmuir activity $`\theta/\theta_0`$ and takes $`\theta_0^{m+R}`$ ($`m`$ the bare sites its
+transition state holds, $`R`$ its surface reactants' $`\sum|\nu|`$), which for Butler–Volmer and
+Marcus–Hush–Chidsey alike is the port's Langmuir kinetics, forward $`\propto\theta_0^m`$, backward
+$`\propto\theta_0^{m-\Delta}`$. Beside an analytic layer the surface species are undrawn participants of
+the drawn law and $`\theta_0^{m+R}`$ scales its $`k_0`$ inside the draw (`drawnOnSites`, draw.js): the
+drawn rate isn't linear in its undrawn forward and backward rates, so the factor can't go on its
+result as `sited` puts it at a port. A reaction with no carrier is a chemical step on the sites (no
+`alpha`). A current- or resistance-driven terminal
 behind a conductor folds the metal's solved rows into its own (`terminalRows`, weight z), so its row
 reads the current at the face rather than through the metal's conductance. Impedance's cuts carry
 the displacement of a store whose rows straddle them.
@@ -358,8 +381,11 @@ window, so the window holds a·(to − from) of electrode on any grid. 1.x gave 
 node's whole box, a·C·h/2, a capacitance set by the mesh. A window of no width is refused here:
 at a point the host is a face (a capacitive face or contact). The record places, at each node of
 the window, a plate store, C·(V − zeroCharge − φ) per area, in the node's Gauss row (at ε = 0, its
-neutrality ρ + aσ = 0), which is the terminal's charge; and each reaction, Butler–Volmer, its node
-participants at their stores' activities. The outside phase is one held level per outside species,
+neutrality ρ + aσ = 0), which is the terminal's charge; and each reaction, Butler–Volmer (or
+Marcus–Hush–Chidsey), its node participants at their stores' activities. On a surface,
+Marcus–Hush–Chidsey reads each surface species at its Langmuir activity $`\theta/\theta_0`$ and takes
+$`\theta_0^{m+R}`$ on the whole ($`R`$ its surface reactants' $`\sum|\nu|`$): 1.x's $`\ln P + m\ln\theta_0`$ and
+$`\ln Q + (m-\Delta)\ln\theta_0`$ with each at its coverage, the same rate. The outside phase is one held level per outside species,
 outside every block, at z·(V̂ + offset/V_T). Its readback is the port's current, and the probe's
 reference shift moves `offset`. A window's end box is kept even where a contact sets φ there: its
 plate's countercharge is in the contact's readback (1.x dropped that box, half a cell short).
@@ -470,9 +496,18 @@ mobility θ(1 − θ) (an excluded-site transition state: another gives another 
 takes a grid and c0 for its inserted species. It meets the electrolyte through a port's reaction
 `'Li+ + e- = Li'`: Li⁺ from the port's outside phase (the electrolyte, terminal Li⁺), e⁻ the host's
 carrier at the node, Li⁰ at the node. So the port is the electrolyte with its Li reference, and
-its window the host's surface layer. test2/host.test.js holds the finite Warburg forms (coth with
+its window the host's surface layer. Its Butler–Volmer reads Li⁰ at its lattice activity e^ζ and
+its transition state takes a site, times (1 − θ) per inserted Li (src2/host.js vacant, Bazant's
+excluded-site kinetics): the exchange current F·k0·θ^α(1 − θ)^{1−α}·e^{αgθ} vanishes at both ends of
+the lattice, √(θ(1 − θ)) at α = ½ and g = 0, where the activity alone, (θ/(1 − θ))^α, grew 870-fold
+at θ = 0.999. test2/host.test.js holds the finite Warburg forms (coth with
 the collector blocking Li, tanh with it holding Li), the chemical capacitance F²·∂c/∂μ, and a
-galvanostatic charge whose inventory is I·t/F and whose rest voltage reads μ(θ). How to read that
+galvanostatic charge whose inventory is I·t/F and whose rest voltage reads μ(θ). In place of g a
+host's species may take its measured OCV, `ocv: { x, E, muRef, z }` (src2/ocv.js): μ = muRef − zF·E(θ),
+read as ζ = ln(θ/(1 − θ)) + r(θ) with r 1.x's shape-preserving cubic, its store `tableStore` and its
+hop `hopTable` (host.js) carrying the table in their params; μ° then shapes nothing but the activity
+a port's rate reads (test2/ocv.test.js: a Frumkin table is the Frumkin host, 1.x's compositions on
+one table to 1e-13). How to read that
 voltage: the port's V less the collector's is V_Li⁺ − V_e = +μ_Li/F, rising as the host fills. An
 OCV against Li/Li⁺ is −(μ_Li − μ°_Li,metal)/F, falling with lithiation: E vs Li = −(V_port −
 V_collector) + μ°_Li,metal/F, with μ°_Li,metal the lithium metal's μ in the same gauge (0 where the
@@ -629,12 +664,16 @@ show, the last through a cross-section: on a slab impedance's integer weights re
 A region's `c0` per species may be a number, a table `{ x, values }` against the device's x, or a
 function of x; each node's seed is its value at the node (1.x samples there), checked positive at
 every node. `solve(model, null)` keeps a sealed stretch's seeds' total; `advance` from a null state
-projects onto each node's seed (at a held current too, where a uniform c0's null start is the device
-at rest: a profile's is its seeds, each terminal whose V is an unknown pinned at its V at rest,
-`diagnostics.start: 'seeds'`), and its cold start (`coldStart(…, { seeds: true })`) puts each
+projects onto each node's seed (at a held current too, numbers or a profile, each terminal whose V
+is an unknown pinned at its V at rest, `diagnostics.start: 'seeds'`; only a device with no c0
+written starts at rest there), and its cold start (`coldStart(…, { seeds: true })`) puts each
 seeded neutral store at its seed by its law's inverse, so a start 12 decades below a held level no
-longer climbs an exponential's side in the projection's Newton. test2/c0.test.js and flow.test.js's
-pulse (a Gaussian's centre at x₀ + vt, its spread √(2Dt), second order) hold it.
+longer climbs an exponential's side in the projection's Newton; its local neutrality counts each
+seeded charged store at its seed where the box keeps another that follows φ̂ (not in a diffuse
+layer's edge box, whose excess would be that one: the salt cell cold at 0.5 V stalled), so a c0 for one carrier
+starts neutral around it, the others following (a Ge bar's hole packet had started charged, its
+electrons flat beneath it: test2/haynes-shockley.test.js, 1.x's start). test2/c0.test.js and
+flow.test.js's pulse (a Gaussian's centre at x₀ + vt, its spread √(2Dt), second order) hold it.
 
 A material's `maxwellStefan: { closure, D: { 'A|B': Đ } }` replaces its species' own D with a
 concentrated mixture's transport (src2/stefan.js): every species of the material takes part and
@@ -642,15 +681,39 @@ every one moves, its flux its velocity in the lab. Per segment that is two chann
 diffusion, one coupled group N = −C·Q·M⁺·Qᵀ·C·Δη/h with M the friction Laplacian and Q the frame's
 projection (L symmetric and positive semidefinite at any state, byKind's coupled check, zero at a
 level μ̄), and what the lab's motion carries of it, c̃_i·u_ref with u_ref = (v − Σ v̄_k J_k)/(Σ v̄_k c̃_k),
-so that Σ v̄_i N_i = v on every segment exactly (a driven channel, work by flow: its total r·A per
-segment is −u_ref·Σ c̃_i Δη_i, the Gibbs–Duhem residual times the frame's velocity, zero for an ideal gas
-at uniform c_T). The diffusion's frame is the matrix's (a liquid's solvent: the mixture's one neutral
-species taking the most room, its own flux 0 in that frame and its level never entering it) where
-there is one, else the volume frame: under a liquid's volume closure the ideal levels on the molar
-scale break Gibbs–Duhem in the continuum (Σ c_i∇η_i = ∇c_T at uniform p), and putting that residual in
-the matrix's equation is Newman's binary electrolyte (the solvent's potential from Gibbs–Duhem); spread
-along C·v̄ it relaxed a sealed salt 4% to 15% off Newman's φ_S·D. Each concentration in C is that
-species' own Scharfetter–Gummel mean, so the dilute limit is SG exactly, times c̄_T/c̃_matrix (first
+so that Σ v̄_i N_i = v on every segment exactly (a driven channel, work by the closure's pressure: its
+total r·A per segment is −u_ref·Σ c̃_i Δη_i, the discrete Gibbs–Duhem residual times the volume flow).
+The diffusion is in the volume frame, Σ v̄_i J_i = 0, for a liquid as for a gas. The ideal stores are
+ideal on the molar scale per box at a fixed volume, and under the closure that free energy is
+Flory–Huggins athermal mixing: each species' potential is its store's level plus v̄_i·λ̂, λ̂ = p̂ − c_T
+the closure's pressure (RT units; p̂ the mechanical pressure), which Gibbs–Duhem at a uniform
+mechanical pressure sets. So "ideal" for a liquid under a volume closure means ideal per unit volume:
+a salt's thermodynamic factor is 1 − φ_e + φ_e·v̄_e/(ν·v̄_S), to first order 1 + (r/ν − 1)·φ_e against the
+dilute law (r = v̄_e/v̄_S: under 1% per mol/L for a small salt in water, a factor of 3.2 for sucrose at
+1 mol/L), and a solute of v̄ 0 keeps the dilute law's 1. The readouts' factor is that one, on the molar
+scale (1 + d ln f±/d ln c; Newman's tabulated molal factor is φ_S times it), the salt's volume taken up
+by the readout's solvent, the neutral species filling the most of the node's volume. A liquid of two
+species or more taking room carries λ̂ in its levels: each node has the unknown λ̃ = v̄_max·λ̂, its row
+uniform mechanical pressure, Σ(v̄_max − v̄_k)n_k + vol·(1 + ε) + vol·λ̃ = vol·p̃ (the box's closure taken
+out, so λ̃'s own coefficient doesn't cancel), a reservoir's λ̃ by its closure, p̃ = v̄_max·p̂ the region's
+(a border unknown set by its first reservoir; 0, the levels' reference, in a sealed region, where ε
+keeps the volume). The levels are then the full potentials: a contact, a port, an electrode or a face
+holds or links the potential the species has, Σ c_i∇η_i = 0 at a uniform pressure, and the carried
+channels' work is the discretisation's residual (5e-8 of a polarized cell's dissipation). Li | salt |
+Li's steady resistance is friction's alone, 9.648e-5 Ω·m² at 1 M whatever the thermodynamics; with
+the levels short of v̄_iλ̂ (before) it read 9.762e-5 and booked 1.2% of the dissipation to the pressure.
+So a reservoir's levels are full potentials, μ_i = μ° + RT·(ln(c_i/c_ref) − v̄_i·c_T) + v̄_i·p, and two at
+different pressures at a region's two ends are refused by name (their compositions and the Pa between
+them). Where one species alone takes room (a solvent, every solute of v̄ 0) the others' levels are their
+full potentials already and that one's stays its store's, so holding, passing or reacting it short of
+an open end is refused by name (it would read no van 't Hoff: ROADMAP's 2.0 blocker); given a second
+species any partial molar volume, the levels carry λ̂. A liquid of two species or more taking room with ε > 0 is refused: in a charged layer the
+pressure carries the Maxwell stress too. The matrix's frame (Newman's: the solvent's potential from
+Gibbs–Duhem, its own level never entering) was used before 2.0.0: a different thermodynamics from the
+solvent's own store, it booked the gap as flow work at v = 0 (a sucrose cell read 1369 W/m² of flow in
+a dissipation of 1862, its check ok), and with the solvent picked as the neutral species of largest v̄
+it took sucrose for water's solvent. Each concentration in C is that
+species' own Scharfetter–Gummel mean, so the dilute limit is SG exactly, times c̄_T/c̃_solvent (first
 order in the solutes' fraction), and binary diffusion through a stagnant gas is exact on any grid
 where c_T is uniform; the coupling between species is second order.
 
@@ -690,7 +753,9 @@ per node, which facts.js can't yet find. `solution().electrolytes` reads a binar
 (relative to the matrix), κ and thermodynamic factor at each node from the model. test2/stefan.test.js
 and stefan-frame.test.js hold Stefan's tube (binary, exact from a uniform start, by solve and by
 advance; its filling against Arnold's solution; ternary against the constant-flux solution, second
-order), two gases joined at a face, sealed gases and liquids relaxing at the true rate, two
+order), two gases joined at a face, sealed gases and liquids relaxing at the true rate (a salt's at φ_S·D times its Flory–Huggins
+thermodynamic factor), a sucrose cell between two reservoirs (its flux Flory–Huggins's, no work by the
+closure's pressure at v = 0), two
 reservoirs, reactions and exchanges that make volume, the compression, a liquid's volume closure
 against its polarization's closed form, impedance's Warburg time, the readouts for 2:1, 1:2, 3:1 and
 2:2 salts, a drawn Butler–Volmer face (its draw reading each participant's Đ with the matrix, the
@@ -705,7 +770,10 @@ The step equation uses a stable finite change of each store from `storage.js`. F
 species the change is the old amount times `expm1` of the change in its reduced activity.
 Only the Jacobian uses the storage derivative. `step-equation.js` applies the time formula to
 continuity rows and retains the algebraic equations in their own units. It checks conservation,
-Kirchhoff, stretch and process budgets, and flux cuts before accepting a step.
+Kirchhoff, stretch and process budgets, and flux cuts before accepting a step. A stretch's or
+process's budget allows each of its reactions what a level change of `levelTol` across it moves its
+rate (the unit Newton's row test admits, the steady audit's `levelReach`): a trap's capture, its
+one-way rates ~3e16 times its net in a neutral region, was otherwise refused at every step.
 
 A cold call solves Gauss, ties, and independent initial storage together in `step-start.js`.
 An ideal species link preserves the combined initial amount at its endpoints during this
@@ -760,7 +828,9 @@ matrix at $`h = 0`$ and $`T`$ the terminal's stored charge, $`I/F = \sum g\,R - 
 rate through the held voltages), the discrete Shockley–Ramo theorem. Where $`K`$ itself is singular, each
 row the trajectory solves as a rate is read as one (a conductor's node that stores nothing, a terminal's
 row with a conductor's folded in, a closed charge cluster's continuity: `src2/step-equation.js`'s reading
-form); a terminal that stores nothing has $`\lambda = 0`$, and where the device's only other terminal is a
+form; a gate whose V is an unknown joins the window it charges into one cluster, its row among the
+cluster's sources, which a floating gate over part of a strictly neutral region needs); a terminal that
+stores nothing has $`\lambda = 0`$, and where the device's only other terminal is a
 source its current is Kirchhoff's, exactly. The last step's own reading, which
 closes its charge ledger exactly, stays as `ledger`. Beside each current advance carries its error:
 the numerical states solve the step's rows, the trajectory solves them with BDF2's defect
@@ -768,13 +838,30 @@ $`-c_3 h^3 \ddot F`$, so one back-substitution a step with the step's own factor
 linearized error forward (through a cut's or an island's equation, through a jump by differencing
 its projection, and from call to call in `state.carried`). It is returned as `currentError`, with
 `currentResolution`, $`\sum_r |\mu_r|\,\varepsilon\,\mathrm{scale}_r`$ for $`J^\mathsf{T}\mu = \nabla I`$, what an ulp of
-every row of the last step moves the reading by. Where the estimate is over twice the promise's
+every row of the last step moves the reading by. The promise's scale is
+$`\mathrm{rtol}\cdot\max(|I|, Z)`$ + currentAtol + currentResolution, Z the size of the passage through zero the
+current is in: where it heads for zero as a line (its readings moving toward zero with $`I\ddot I/\dot I^2 < 1/2`$,
+the cap's test, 1 for a decay), the largest $`|I|`$ since that began, held through the zero for $`Z/|\dot I_z|`$, so a
+zero's timing is promised within rtol of the passage's own time, no step size in it (each landing's scale is
+in the trace, `currentScale`). Where the estimate is over twice the promise's
 scale, the call runs again with steps capped to the current's e-fold time, and refuses by name if
 that doesn't bring it inside three times (advance.js's head). A terminal whose V is an unknown (a
 held current's) is held the same way on its V's carried error (`voltageError`) against
 $`(\mathrm{rtol} + \mathrm{atol})\,V_T`$, at the end and at each landing of a trace: that error is no
 decaying mode's (the axon's upstroke, $`V_m`$ growing on its own, went as rtol), so its rerun steps as at
-a tighter rtol instead of capping steps to an e-fold time. The returned state also carries each
+a tighter rtol instead of capping steps to an e-fold time. Each call is first tried with each step's
+error held to rtol ($`\kappa = 1`$) and kept where the carried error reads every held current, floating V,
+potential and stored amount within twice its scale at the end and at each landing (a potential's
+$`|E_r|`$ against $`\mathrm{rtol} + \mathrm{atol}`$, a store's change from the state to the state plus $`sE`$,
+through `storage.js`, against its rtol scale). It is abandoned at the first landing over twice, once a
+state's carried error passes six times (twice the promise) mid-call, or where it comes to rest after
+turns its steps didn't time and `stability()` finds the rest unstable; then the call runs with each
+step at $`\kappa\cdot\mathrm{rtol}`$, $`\kappa = \sqrt{\mathrm{rtol}}`$, and its reruns, as before
+(`diagnostics.trial`). Where errors are forgotten the try is the promise at a third to a half of the
+work, the Fe CV recorded every mV at 0.62×; where they accumulate or grow (a 1 nM trace, an axon's upstroke,
+a current inside its decay) it costs 1.04–1.3× (2.0/kappa-carried, 2.0/crossing-scale). An adaptive BE step
+carries its own error from its half steps, $`2(\text{coarse} - \text{fine})`$, where the Taylor defect
+$`(h^2/2)\dot F`$ counted a relaxation the step damps as truncation (233× the truth after the CV's vertex). The returned state also carries each
 face tie's flux or displacement
 (`solution().faces`): a multiplier's value, or a shared tie's reading from one side's balance
 with the step's own storage change (`state.ties`), which is what the multiplier would have held.
@@ -787,7 +874,18 @@ before, and the refined one decides and polishes the point; a line search that f
 the factor's answer searches again along the refined correction before Newton says it stalled. A
 refined solve whose rows pass at its first measure returns the factor's answer itself, so where no
 correction needed refinement (every case of the speed builds' suite, both demo targets) the results
-are the same to the bit; elsewhere Newton's path moves within its own tolerance. Where Milne's
+are the same to the bit; elsewhere Newton's path moves within its own tolerance. A time step's
+Newton also converges at its floor, 1.x's round-off convergence, but only where it would otherwise
+exceed maxIterations (so every run that converged before converges as it did): where its last four
+iterations' rows passed and their corrections, each within floorTol = min(1e-6, 1e-2·κ(atol + rtol))
+thermal units (a hundredth of what the step's own error norm measures in a potential), didn't shrink
+4× over two iterations, the refined correction decides (`diagnostics.newtonFloor`,
+`newtonFloorLargest`). Taken at the first three such iterations instead, it took an open base's
+linear tail (0.26 an iteration) for a floor, 2e-8 RT off. Below the
+dielectric time on cells many Debye lengths wide the mode moving φ and every level together at fixed
+amounts is held by ε/Δx² alone, and the rows' round-off held its correction at 1.74e-9 over stepTol
+1e-9 on a Ge bar's 5 µm cells (D2's finding 1: the steps had shrunk to 4e-21 s). A projection's
+Newton has no floor. Where Milne's
 estimate judges a step, its Newton starts from Milne's predictor (the quadratic through the last three
 states, kept as a pair) where the last step's predictor came closer to its solution than the linear
 start did: on a steady hold the quadratic's weights amplify a floating level's rounding and the linear
@@ -831,6 +929,23 @@ displacement readouts have first-order accuracy there.
 ### Steady solve on the slice
 
 `solve` tries the supplied state, then a cold start, then a voltage ramp from equilibrium.
+A cold start whose Newton fails is retried once from the definition's seeds where it set levels at a
+reaction's zero affinity, and once from concentrations mixed linearly between the holds where a
+stretch is held at two places at different levels with no reaction on it and no fixed charge in its
+boxes (a junction's ions between two baths: tier 1's linear levels mix their concentrations
+geometrically, and a 1 nM trace's level there asked Newton for a 9e5 RT correction; start.js tier 2c);
+where that fails too, the refusal names the species, their span in decades and the staged route
+(edit + carry from a larger trace). Where the start set a charged level at a reaction's zero
+affinity in a box whose φ̂ tier 2 chose without it, it is retried with φ̂ by that box's bulk
+neutrality (start.js tier 3a: 1.x's fuzzer cell put A⁺ at 2e11 mol/m³ against F⁻'s 469 in strictly
+neutral water), and where that converges and an identity refuses, once more from the voltages Newton
+found at the terminals whose V is an unknown, so a slow couple chained from a floating electrode
+starts at rest (`diagnostics.neutralStart`). Each ramp step's Newton starts from the line through
+the last two accepted points, and from the last point where that fails: from the last point alone a
+contact's held levels jump by the step while the interior's don't, and Newton's first correction of
+that exponential residual is e^Δ − 1, not Δ (the HBT's ramp took 132 stages, now 10). Inside a
+Newton run, a linear solve that fails on a factor that did factor is refactored at the other
+exchange budgets (1, 8, 16) before Newton refuses, where no island row takes it.
 If the ramp stalls before reaching the global identities on weakly coupled balance rows,
 it retries from the last certified point with the island row transformation used by
 impedance. The summed right-hand
@@ -843,10 +958,16 @@ within it of the steady state. It is given when the last correction was solved o
 see every island's level (island rows, or no island at the state) and the finish was
 quadratic: the last full step contracted by 1e-2 or less, or the correction is under 1e-3 of
 `stepTol`, or it is a single correction on a factor that passed its probe. Otherwise
-`diagnostics.unbounded` names the reason and the state carries no bound. `solve` then runs
+`diagnostics.unbounded` names the reason and the state carries no bound. A run whose corrections met
+its rows' rounding floor (six full steps with every row passing, the corrections not shrinking and
+undoing each other, within what 4 ulps of every row's terms ask for, on plain rows with no island:
+`diagnostics.floor`) is unbounded however its last correction came out, and on the last iteration
+Newton has it takes the state as it stands, every check applying (two tethered couples at a bare
+fraction of 2e-15: their common mode is known to u/b, 0.05 RT). `solve` then runs
 Newton again from the certified point on island rows where it has islands, to a correction
 of 1e-3 of `stepTol`, with every check, and returns that state if it certifies
-(`diagnostics.refinement`), else the first with the reason. `newton()` judges its finish
+(`diagnostics.refinement`), else the first with the reason (a state at its floor isn't refined, and a
+refinement that meets one stops there). `newton()` judges its finish
 and doesn't refine. The bound is an a posteriori estimate of a contracting iteration, not a
 proof, and it can't see a level that a factor which failed its probe misses where no island
 is found. `stabilityError` reads `errorBound` and nothing else; a state without one gets an
@@ -886,6 +1007,25 @@ For a neutral mode whose rate is unresolved beside conserved directions,
 or when the full lift cannot be represented, `left.constrained` marks a covector valid on
 perturbations preserving those amounts. `left` is null if its normalisation
 cannot be represented.
+
+The profile's `phi`, `mu` and `c` are read as a solve's `phi`, `mu` and `c` are (readout.js): a
+face's own plane (beside a diffuse layer, an inner one) is no node's, a shared tie's removed side
+reads its kept one's, a held box its hold's level, and `c` is the node's own store (`amount@g:i`).
+Read otherwise, a node beside an analytic layer had the plane's φ (77× its own δφ in the salt cell)
+and the layer's excess as its concentration. `amounts` holds each store's change, and `storage` the
+whole $`Mx`$ on the physical rows, the other half of the pairing.
+
+Through the facade (`src2/mode-shapes.js`) a mode's shapes are in the result's own readouts. Each
+store is read out as one readout $`q = n/d`$ ($`c`$ by the box's measure, θ by its sites, a gate's
+fraction as itself, an electrode's charge by $`1/(zF)`$), so the profile's leaf is $`\delta n/d`$
+and the left's $`y_r d`$: summed over every stored leaf, left·profile is $`y^\mathsf{T}Mx`$, 1 for
+its own mode, exactly. A terminal held at its current stores on its own row its charge $`Q`$ (its
+plate, its boxes' Gauss readbacks), its held boxes' supplies by their gauge and any balance rows a
+record folded into it: $`Q`$ is read as the terminal's charge, and each supply's or fold's share goes
+to its store's own leaf. A storing row no readout names makes every `left` null (warning
+`stability.left`), never a left whose pairing sums short. A leaf's $`d`$ is the one thing the pairing
+can't check (scaled by $`k`$, left scales by $`k`$ and profile by $`1/k`$), so the tests hold each
+profile leaf to its readout's derivative along the mode (`test2/api-linear-readouts.test.js`).
 
 The physical pencil is $`-Jv = \lambda Mv`$. Each conserved direction from
 the drive's incidence matrix supplies an amount row $`w^\mathsf{T} M v=0`$.
@@ -1221,9 +1361,11 @@ once one is accepted, so a chain of frames always moves; spent, the call returns
 spent, not refused", with the time reached. No rerun starts after a budget's stop (a rerun is the whole
 call again), so a frame's promise is judged at the state reached and, over 3×, said in that warning
 instead of rerun or refused; the call that reaches `to` is judged as ever. The stopped state carries
-the step its control proposed next and its call's step cap (`history.next`, `history.cap`: a
-waveform's span/32 is the first call's, where a frame's own span shrinks toward `to`), so a chain of
-one-step frames is the straight call's steps to rounding (test2/api-budget.test.js). solve's budget
+the step its control proposed next and its call's step cap (`history.next`, `history.cap`: a drive
+function's span/32 is the first call's, where a frame's own span shrinks toward `to`), so a chain of
+one-step frames is the straight call's steps to rounding (test2/api-budget.test.js). The facade's
+waveforms take no such cap (advance's `linearDrive`): linear between their knots, each a breakpoint,
+no step can miss a feature, so a short frame steps as the straight call would, not 32 times. solve's budget
 lets its first Newton round finish, then stops at any iteration with `ok: false`, `done: false`
 and no state: a ramp's or a homotopy's state is at another drive or of another device. A refinement of
 a converged state (`bounded()`) cut short keeps that state, unbounded and saying why. branch's

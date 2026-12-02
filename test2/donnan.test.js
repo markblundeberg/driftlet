@@ -189,12 +189,11 @@ test('a floating gate over a strictly neutral Donnan face keeps its charge throu
   assert.ok(Math.abs(s.terminals.fgate.charge) < 1e-15, `the gate's charge ${s.terminals.fgate.charge}`);
   const sum = s.terminals.left.current + s.terminals.fgate.current;
   assert.ok(Math.abs(sum) < 1e-3, `the terminals' currents sum to ${sum} A/m²`);
-  const a = dev.advance({ from: s, by: 1e-3 });
+  // the 1 ms from the jump in one call (continued from s, the 1 ns call's unresolved decay is carried
+  // in, and the current's estimate refuses it, as it should)
+  const a = dev.advance({ by: 1e-3 });
   assert.equal(a.ok, true, a.reason);
-  // (a floating gate over part of a strictly neutral region leaves the reading's matrix at h = 0
-  // singular, with a Donnan face or without one, and the currents' error estimate says so: next's
-  // conductor reading, 0e27b70, not this face's)
-  assert.deepEqual(a.warnings.map((w) => w.message).filter((m) => !/their currents have no error estimate: the step's matrix at h = 0/.test(m)), []);
+  assert.deepEqual(a.warnings.map((w) => w.code), ['cold.sealed']);
   assert.ok(Math.abs(a.terminals.fgate.charge) < 1e-15, `after 1 ms, the gate's charge ${a.terminals.fgate.charge}`);
 });
 
@@ -225,4 +224,7 @@ test('a strictly neutral Donnan face linking two ions under multiplier ties, and
   for (const ties of ['multipliers', 'grouped']) assert.throws(() => compileSlice(def, { ties }), /face a\|b: a Donnan face between two strictly neutral sides linking Na\+, Cl- needs its ties shared/);
   assert.equal(compileSlice(def).spec.faces[0].structure, 'donnan');
   assert.throws(() => compileSlice({ ...def, interfaces: [{ reactions: [{ equation: 'Na+(left) = Na+(right)', k0: 1 }] }] }), /interfaces\[0\]\.reactions: a reaction across a Donnan face \(phi: 'neutral'\) is not built yet/);
+  // a rate link across it (pinned faces have them) is planned; a charge on it is not a Donnan face's
+  assert.throws(() => compileSlice({ ...def, interfaces: [{ phi: 'neutral', species: { 'Na+': { type: 'conductance', G: 1 } } }] }), /interfaces\[0\]\.species\.Na\+: a conductance across a Donnan face \(phi: 'neutral'\) is planned/);
+  assert.throws(() => compileSlice({ ...def, interfaces: [{ phi: 'neutral', sheetCharge: 1e-3 }] }), /interfaces\[0\]\.sheetCharge: a Donnan face \(phi: 'neutral'\) holds no charge/);
 });

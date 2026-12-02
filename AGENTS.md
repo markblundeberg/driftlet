@@ -28,7 +28,7 @@ fork of driftlet for its own use.
   `npm run bench -- --check` (its deterministic counters, matrix factorisations and the like,
   against bench/baseline.json), `npm run bench2 -- --check` where 2.0's src2 is (the five drivers'
   work counters against bench2/baseline.json: one more than 2% over its baseline fails; a change
-  that moves one re-saves it with `--save` in the same commit), `npm run types` with a strict check of the declarations,
+  that moves one re-saves it with `--save` in the same commit), `npm run types` with a strict check of the declarations (and `npm run types2`, 2.0's, where src2 is),
   `npm run stress -- --check`, and `npm run combos -- --n 8` (bench/combos: random devices whose
   features combine, through properties that compare two routes to one answer). A CDN pin in the README and llms.txt follows `version` in
   package.json, and a test checks it: leave both to the release.

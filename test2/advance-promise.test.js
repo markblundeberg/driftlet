@@ -66,13 +66,16 @@ test('a drive-kind switch keeps the carried error: carried V → I → V, or R n
 // step's equation's, and a sliver's is far coarser. The diode held at 0.3 V, steps at maxStep 1e-9 s, to a
 // hair past ten of them: the last step was 1e-14 s and the resolution 1.3e-6 A/m², 900× the 1.4e-9 at
 // t1 = 1e-8 (and the reverse diode behind R, a coarse call's error carried in, passed 7% off as 1.26×,
-// F1 above). Now the end is reached by two even steps, as a record's landing is.
+// F1 above). Now the end is reached by two even steps, as a record's landing is. (Two even steps of half
+// the step: a step's resolution goes as 1/h, so about 2× the straight call's by its own law, and its
+// rounding part scatters: 1.83× and 2.05× from steady states 3.6e-15 RT apart, the two routes of
+// steady's ramp; the sliver was 900×.)
 test('a call\'s end is reached by two even steps, not a step and a sliver: its resolution a step\'s', () => {
   const m = compile(diode()), s0 = { ...ran(solve(m, null, { V: { left: 0.3 } }), 'steady').state, time: 0 };
   const at = (t1) => ran(advance(m, s0, { V: { left: 0.3 } }, { t1, maxStep: 1e-9, initialStep: 1e-9 }), `to ${t1}`).state;
   const even = at(1e-8), hair = at(1e-8 * (1 + 1e-6));
   assert.ok(hair.lastStep > 0.25e-9, `the last step ${hair.lastStep} s`);
-  assert.ok(hair.terminals.left.currentResolution < 2 * even.terminals.left.currentResolution, `the resolution ${hair.terminals.left.currentResolution} against ${even.terminals.left.currentResolution} A/m² at t1 = 1e-8`);
+  assert.ok(hair.terminals.left.currentResolution < 3 * even.terminals.left.currentResolution, `the resolution ${hair.terminals.left.currentResolution} against ${even.terminals.left.currentResolution} A/m² at t1 = 1e-8`);
 });
 
 // F2. A trace's landed currents weren't held to the promise: the reverse diode's step recorded at

@@ -99,8 +99,8 @@ function symbolicPart(model) {
     eligible: () => true,
     frees: (st) => st.terminal >= 0 || ((st.row < 0 || st.row >= n) && st.inputs.length > 0),
     counts: (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < n,
-  }).filter(({ gauss, sources }) => {
-    const inside = new Set(gauss), rows = new Set(sources.map(([r]) => r));
+  }).filter(({ charge, sources }) => {
+    const inside = new Set(charge), rows = new Set(sources.map(([r]) => r));
     return L.stores.every((st) => !rows.has(st.row) || st.charge === 0 || inside.has(st.gauss));
   }).map((c) => ({ ...c, stores: L.stores.filter((st) => c.sources.some(([r]) => r === st.row) && st.charge !== 0) }));
   // each form of the step's J: its stencils, which compiled stencil each copies (and whether a
@@ -181,12 +181,22 @@ function symbolicPart(model) {
       asRate[ts] = 1; unfolded.add(ts);
       rows.push({ row: ts, sources: [[ts, 1], ...fold.map(([r, w]) => [r, -w])] });
     }
+    // (a plate of a terminal whose V is an unknown, a port held at a current or behind R, with no
+    // conductor folded into its row: its charge comes from that terminal's source alone, so it joins
+    // the Gauss rows it books on into one cluster, the terminal's row among its sources. A floating
+    // gate over part of a strictly neutral region: its window's nodes and the gate float together at
+    // h = 0, their Gauss rows the sum of their storage rows, and K was singular there, every terminal's
+    // current unestimated; loose-ends 3, item 7)
+    const plateOf = (st) => {
+      const ts = st.terminal >= 0 ? L.terminalSlot[st.terminal] : -1;
+      return ts >= 0 && L.rowKind[ts] === 'terminal' && !L.terminalFold[st.terminal].length ? ts : null;
+    };
     let floating = closedClusters(L, {
-      eligible: () => true, bulk: true,
+      eligible: () => true, bulk: true, joins: plateOf,
       frees: (st) => st.terminal >= 0 || ((st.row < 0 || st.row >= n) && st.inputs.length > 0),
       counts: (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < n,
-    }).filter(({ gauss, sources }) => {
-      const inside = new Set(gauss), rs = new Set(sources.map(([r]) => r));
+    }).filter(({ charge, sources }) => {
+      const inside = new Set(charge), rs = new Set(sources.map(([r]) => r));
       return L.stores.every((st) => !rs.has(st.row) || st.charge === 0 || inside.has(st.gauss));
     });
     // (a cluster whose continuity row would read a node beyond its row's neighbours is left out, and
@@ -204,8 +214,14 @@ function symbolicPart(model) {
         return w === 0 || term.form.slots.every((q) => L.block[q] < 0 || Math.abs(L.block[q] - bg) <= 1);
       });
     };
-    const singular = floating.filter((c) => !reaches(c.row, c.sources)).map((c) => c.gauss);
-    floating = floating.filter((c) => reaches(c.row, c.sources));
+    // (its continuity on the first of its Gauss rows, its last first, whose copies stay in the frame:
+    // a gate's window ends where the ungated electrolyte's flux enters, at its first node)
+    const singular = [];
+    floating = floating.flatMap((c) => {
+      const row = [c.row, ...c.gauss.filter((g) => g !== c.row)].find((g) => reaches(g, c.sources));
+      if (row === undefined) { singular.push(c.gauss); return []; }
+      return [{ ...c, row }];
+    });
     for (const c of floating) rows.push({ row: c.row, sources: c.sources });
     const replaced = new Set(floating.map((c) => c.row)), into = new Map(), foldJ = new Set(S.foldJ ?? []);
     for (const c of floating) for (const [r, z] of c.sources) { if (!into.has(r)) into.set(r, []); into.get(r).push([c.row, z]); }
@@ -237,10 +253,14 @@ function symbolicPart(model) {
   const byIndex = [...L.channels].sort((x, y) => x.index - y.index);
   if (!byIndex.every((c, k) => c.index === k)) throw new RangeError('advance: channel indices are not 0 … n−1');
   byIndex.forEach((c, k) => {
-    if (c.slot < 0) c.inputs.forEach((x, i) => x.form.slots.forEach((q, j) => terms.push([c.offset + i, q, x.form.weights[j]])));
+    if (c.slot < 0) c.inputs.forEach((x, i) => x.form.slots.forEach((q, j) => terms.push([c.offset + i, q, x.form.weights[j], c.law ? 1 : 0])));
     start[k + 1] = terms.length;
   });
-  const motionTerms = { start, slope: Int32Array.from(terms, (t) => t[0]), slot: Int32Array.from(terms, (t) => t[1]), weight: Float64Array.from(terms, (t) => t[2]) };
+  // (reaches: a motion term that reads a level or φ̂ (what Newton's levelTol is in) through a law,
+  // the terms a channel's level reach sums: steady.js's levelReach)
+  const potential = Uint8Array.from(L.kind, (k) => Number(k === 'level' || k === 'phi'));
+  const motionTerms = { start, slope: Int32Array.from(terms, (t) => t[0]), slot: Int32Array.from(terms, (t) => t[1]), weight: Float64Array.from(terms, (t) => t[2]),
+    reaches: Uint8Array.from(terms, (t) => t[3] && potential[t[1]]) };
   // each Gauss row's contributions, for its increment beside a conductor (null: read absolute)
   const gaussIncrement = gaussIncrements(L, new Set(clusters.flatMap((c) => c.gauss)));
   return { balance, terminalRows, clusters, gaussForm, continuityForm, reading, cutTerminals: terminalCuts(model), rowShapes: new Map(), motionTerms,
@@ -277,18 +297,19 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const stretchHi = new Float64Array(D.ns), stretchLo = new Float64Array(D.ns);
   const stretchDrift = new Float64Array(D.ns), stretchGross = new Float64Array(D.ns);
   const stretchAmount = new Float64Array(D.ns);
-  const channelDrift = new Float64Array(L.channels.length);
+  const channelDrift = new Float64Array(L.channels.length), channelReach = new Float64Array(L.channels.length);
+  const rowReach = new Float64Array(n);
   const current = new Float64Array(D.nt), supply = new Float64Array(D.nt), displacement = new Float64Array(D.nt);
   // Terminal-current round-off from the Gauss ledger, in A/m²; and a terminal's own charge over the step,
   // what it is known to (chargeNoise, below), with each terminal's supplies' gross
   let currentFloor = 0, currentResolution = 0, chargeNoise = 0;
   const supplyGross = new Float64Array(D.nt);
-  const conserved = drive.conserved.map(sparse), kinds = drive.terminalKinds ?? drive.kinds;
+  const conserved = drive.conserved, kinds = drive.terminalKinds ?? drive.kinds;
   const processes = [];
   for (const g of drive.groups) {
     for (let k = 0; k < g.combinations.length; k++) {
       processes.push({
-        name: g.key, weights: sparse(g.weights[k]),
+        name: g.key, weights: g.weights[k], // (its nonzeros, [stretch, weight] pairs: facts.js)
         // (its coefficients the declared stoichiometry's: its rate acts through its scale, a cross-section)
         channels: g.members.flatMap(({ channel }, j) => g.combinations[k][j] ? [[channel, g.combinations[k][j] * channel.scale]] : []),
       });
@@ -298,10 +319,6 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const incrementAcc = new Float64Array(2), incrementAcc2 = new Float64Array(2), storeChange = new Float64Array(L.stores.length);
   const changeInputs = Array.from({ length: L.arity + 1 }, (_, k) => new Float64Array(k));
   let old, h, a, b;
-
-  function sparse(w) {
-    return w.flatMap((v, s) => v ? [[s, v]] : []);
-  }
 
   // A channel's change under the final Newton correction; scale the correction's rounding
   // against that channel's inputs rather than the fastest process in the block.
@@ -575,7 +592,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   function check(x, correction) {
     const { ws } = x;
     stretchHi.fill(0); stretchLo.fill(0); stretchDrift.fill(0); stretchGross.fill(0); stretchAmount.fill(0);
-    rowStorageDrift.fill(0); source.fill(0); sourceGross.fill(0); sourceDrift.fill(0);
+    rowStorageDrift.fill(0); source.fill(0); sourceGross.fill(0); sourceDrift.fill(0); rowReach.fill(0);
     let mobile = 0, bulkCharge = 0, chargeGross = 0, mobileGross = 0, mobileDrift = 0;
     for (const st of L.stores) {
       if (st.row < 0) continue;
@@ -629,7 +646,12 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       if (!(gap <= 128 * EPS * size + floor + Number.MIN_VALUE)) return 'a conserved combination moved beyond round-off';
       diagnostics.conservationError = Math.max(diagnostics.conservationError, size ? gap / size : 0);
     }
-    for (const c of L.channels) channelDrift[c.index] = c.carries === 'species' ? h * motion(c, ws, correction) : 0;
+    for (const c of L.channels) {
+      channelDrift[c.index] = c.carries === 'species' ? h * motion(c, ws, correction) : 0;
+      let g = 0;
+      for (let q = motionTerms.start[c.index]; q < motionTerms.start[c.index + 1]; q++) if (motionTerms.reaches[q]) g += Math.abs(ws.slopes[motionTerms.slope[q]] * motionTerms.weight[q]);
+      channelReach[c.index] = h * levelFloor(g, opts.levelTol);
+    }
     for (const { channel: c } of D.columns) {
       const transfer = h * rateAt(x, c);
       for (let j = 0; j < c.rows.length; j++) {
@@ -637,6 +659,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
         source[r] += weight * transfer;
         sourceGross[r] += Math.abs(weight * transfer);
         sourceDrift[r] += Math.abs(weight) * channelDrift[c.index];
+        rowReach[r] += Math.abs(weight) * channelReach[c.index];
       }
     }
     for (let r = 0; r < n; r++) {
@@ -676,12 +699,21 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
         }
       }
     }
+    // A stretch's and a process's budget each allow their reactions' level reach (channelReach,
+    // summed by row in rowReach): what a level change of levelTol across a reaction moves its rate,
+    // h times its conductance to the levels and φ̂ it reads, the unit Newton's row test admits
+    // (steady.js's levelReach, the steady audit's). Without it a trap's X⁻ in a neutral region, a
+    // one-row stretch whose capture runs ~3e16 times its net each way, was refused at every h: 4.1e-38
+    // of 2.6e-37 mol/m² against an allowance of 1.7e-38, its row's own floor 6.6e-24; its capture's
+    // reach is 3.5e-34. (Its storage's reach, the rest of that floor, isn't added: the reactions'
+    // covers the trap's every audit 45 times over, and a mobile stretch's storage reach would be
+    // 2e-14 of its whole stock; test2/trap.test.js.)
     for (const rows of D.stretches.lists) {
       acc.fill(0);
       let gross = 0, drift = 0;
       for (const r of rows) {
         addTerm(acc, 1, source[r], 0);
-        gross += sourceGross[r]; drift += sourceDrift[r];
+        gross += sourceGross[r]; drift += sourceDrift[r] + rowReach[r];
       }
       if (!(Math.abs(acc[0] + acc[1]) <= opts.balanceTol * gross + 10 * drift + Number.MIN_VALUE)) {
         return `the storage and sources in the stretch of ${L.keys[rows[0]]} do not balance`;
@@ -698,7 +730,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       for (const pair of g.channels) { const c = pair[0], w = pair[1];
         const v = h * rateAt(x, c);
         addTerm(acc, -w, v, 0);
-        gross += Math.abs(w * v); drift += Math.abs(w) * channelDrift[c.index];
+        gross += Math.abs(w * v); drift += Math.abs(w) * (channelDrift[c.index] + channelReach[c.index]);
       }
       if (!(Math.abs(acc[0] + acc[1]) <= opts.balanceTol * gross + 10 * drift + Number.MIN_VALUE)) {
         return `the storage and sources of ${g.name} do not balance`;
@@ -820,13 +852,18 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       else { previousAmount.fill(0); previousPlate.fill(0); }
       // each cluster's charge change over the previous step, ΔQ_old (its history term), and the form
       // this step takes: continuity where some cluster's transport pins its potential by less than
-      // 1e-4 of its storage over the step, h·g < 1e-4·a·C, read at the step's start
+      // 1e-4 of its storage over the step, h·g < 1e-4·a·C (a neutral box's: by less than its storage,
+      // h·g < a·C), read at the step's start
       clusters.forEach((c, k) => { let q = 0; for (const st of c.stores) q += st.charge * previousAmount[st.index]; clusterOld[k] = q; });
       active = continuityForm && clusters.some((c) => {
         let g = 0, cap = 0;
         for (const [r, z] of c.sources) g += Math.abs(z) * before.ws.rowJ[r];
         for (const st of c.stores) for (let k = 0; k < st.inputs.length; k++) cap += Math.abs(st.charge * before.ws.slopes[st.offset + k]);
-        return h * g < 1e-4 * a * cap;
+        // (a neutral box's row is blind to its potential: it reads charge alone, and only h·g pins φ̂
+        // there, never ε as beside a Gauss row, so it keeps continuity until the step outlasts the
+        // box's own charging time, h·g ≥ a·C: at 1e-4 a 'bulk' contact's conductance link cycled
+        // between 7.6e-19 s, continuity converging, and 1.5e-18, Newton failing on the neutral row)
+        return h * g < (c.neutral ? 1 : 1e-4) * a * cap;
       }) ? continuityForm : gaussForm;
     },
     bind: x => active.plan.bind(coefficients(x.ws)),

@@ -117,7 +117,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
   for (const st of L.stores) if (st.row >= 0 && st.row < L.n) groups[id[st.row]].push(st);
   const keep = new Uint8Array(L.n).fill(1), owner = new Int32Array(L.n).fill(-1);
   const Drows = [], Prows = [], terms = [], merge = new Uint8Array(L.sizes.length);
-  const closedRows = new Set((L.closures ?? []).map((cl) => cl.free));
+  const closedRows = new Set((L.closures ?? []).filter((cl) => cl.free >= 0).map((cl) => cl.free));
   for (let j = 0; j < groups.length; j++) {
     const stores = groups[j];
     if (!stores.length) continue;
@@ -244,8 +244,9 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
   }
 
   const links = new Map(L.channels.filter((c) => c.join === 'equilibrium' && c.carries === 'species').map((c) => [c.slot, c]));
-  // each closure's slot, pinned in its free species' balance row (above)
-  const Vpins = (L.closures ?? []).map((cl) => ({ row: cl.free, slot: cl.slot, level: before ? before.u[cl.slot] + before.uLo[cl.slot] : 0 }));
+  // each closure's slot, pinned in its free species' balance row (above); a relation (free −1, a liquid's
+  // closure's pressure) is an algebraic row like Gauss, kept, and sets its slot itself
+  const Vpins = (L.closures ?? []).filter((cl) => cl.free >= 0).map((cl) => ({ row: cl.free, slot: cl.slot, level: before ? before.u[cl.slot] + before.uLo[cl.slot] : 0 }));
   for (const { row, slot } of Vpins) terms.push({ stencil: { scatter: form([row], [1]), form: form([slot], [1]) }, unit: true });
   const J = [], indices = [], foldJ = new Set(L.stencils.foldJ ?? []);
   for (let j = 0; j < L.stencils.J.length; j++) {

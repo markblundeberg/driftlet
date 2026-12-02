@@ -3,8 +3,11 @@
 // for a while, then has every control moved to its extremes (sliders to min and max, every
 // option of every select, checkboxes toggled, buttons pressed). It fails on any uncaught
 // exception, console error or failed request, on a page without plots, or on NaN in a plot.
+// Then 2.0 in a real module Web Worker (test2/fixtures/web-worker.html): loaded over HTTP, a
+// definition posted to it, and the whole result posted back the same to the last bit.
 //
-//   npm run smoke [-- pages…]       (CHROME=/path/to/chrome to choose the browser)
+//   npm run smoke [-- pages…]       (CHROME=/path/to/chrome to choose the browser; the page
+//                                    name `worker` runs the Worker check alone)
 
 import { readdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -88,8 +91,44 @@ async function check(cdp, base, page) {
   }
 }
 
+// 2.0 in a module Worker: the page's promise, with any exception, console error or failed load.
+const WORKER_PAGE = 'test2/fixtures/web-worker.html';
+async function workerCheck(cdp, base) {
+  const problems = [];
+  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+  const listen = (msg) => {
+    if (msg.sessionId !== sessionId) return;
+    const p = msg.params;
+    if (msg.method === 'Runtime.exceptionThrown') problems.push(`exception: ${p.exceptionDetails.exception?.description ?? p.exceptionDetails.text}`);
+    else if (msg.method === 'Runtime.consoleAPICalled' && p.type === 'error') problems.push(`console.error: ${p.args.map((a) => a.value ?? a.description).join(' ')}`);
+    else if (msg.method === 'Log.entryAdded' && p.entry.level === 'error') problems.push(`${p.entry.source}: ${p.entry.text}${p.entry.url ? ` (${p.entry.url})` : ''}`);
+  };
+  cdp.on(listen);
+  try {
+    await cdp.send('Runtime.enable', {}, sessionId);
+    await cdp.send('Log.enable', {}, sessionId);
+    await cdp.send('Page.enable', {}, sessionId);
+    const loaded = new Promise((ok) => {
+      const f = (msg) => msg.sessionId === sessionId && msg.method === 'Page.loadEventFired' && (cdp.off(f), ok());
+      cdp.on(f);
+    });
+    await cdp.send('Page.navigate', { url: `${base}/${WORKER_PAGE}` }, sessionId);
+    await loaded;
+    const expression = `Promise.race([(async () => { for (let k = 0; k < 600 && !window.__workerCheck; k++) await new Promise((r) => setTimeout(r, 50)); return window.__workerCheck ?? { ok: false, problem: 'the page never started its check' }; })(), new Promise((r) => setTimeout(() => r({ ok: false, problem: 'no answer from the worker in 60 s' }), 60000))])`;
+    const r = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
+    const v = r.result?.value ?? { ok: false, problem: `the check threw: ${r.exceptionDetails?.exception?.description ?? JSON.stringify(r)}` };
+    if (!v.ok) problems.push(v.problem);
+    return { problems, ms: v.ms, current: v.current };
+  } finally {
+    cdp.off(listen);
+    await cdp.send('Target.closeTarget', { targetId });
+  }
+}
+
 const args = process.argv.slice(2);
-const pages = args.length > 0 ? args : (await readdir(join(root, 'demos'))).filter((f) => f.endsWith('.html')).sort();
+const worker = args.length === 0 || args.includes('worker');
+const pages = args.length > 0 ? args.filter((a) => a !== 'worker') : (await readdir(join(root, 'demos'))).filter((f) => f.endsWith('.html')).sort();
 const server = await serve();
 const base = `http://127.0.0.1:${server.address().port}`;
 const profile = await mkdtemp(join(tmpdir(), 'driftlet-smoke-'));
@@ -110,6 +149,15 @@ try {
       for (const p of [...new Set(problems)]) console.log(`       ${p}`);
     }
   }
+  if (worker) {
+    const { problems, ms, current } = await workerCheck(cdp, base);
+    if (problems.length === 0) console.log(`ok   2.0 in a module Web Worker (${WORKER_PAGE}: the whole result back to the last bit, by hand, by compileInWorker and by live, I = ${current} A/m², ${ms} ms)`);
+    else {
+      failed++;
+      console.log(`FAIL 2.0 in a module Web Worker (${WORKER_PAGE})`);
+      for (const p of [...new Set(problems)]) console.log(`       ${p}`);
+    }
+  }
   cdp.close();
 } finally {
   chrome.kill();
@@ -119,8 +167,9 @@ try {
 }
 // (the count beside what it covers, and a shortfall fails: "every page passed" once rested on output
 // piped through tail, which hid 26 pages)
-console.log(`ok ${passed} of ${pages.length} pages`);
+const workerFailed = failed > pages.length - passed;
+console.log(`ok ${passed} of ${pages.length} pages${worker ? `; the Web Worker check ${workerFailed ? 'failed' : 'passed'}` : ''}`);
 if (failed > 0 || passed !== pages.length) {
-  console.log(`${failed} of ${pages.length} pages failed`);
+  console.log(`${failed - (workerFailed ? 1 : 0)} of ${pages.length} pages failed${workerFailed ? ', and the Web Worker check' : ''}`);
   process.exit(1);
 }

@@ -143,7 +143,7 @@ function dhKappa(M, zeta, m) {
   const Q = M[2], lB = M[3], a = M[4];
   const f = (k) => (lB * k) / (2 * (1 + k * a)), fp = (k) => lB / (2 * (1 + k * a) * (1 + k * a));
   for (let i = 0; i < m; i++) dh.e[i] = M[5 + i] * Math.exp(zeta[i]); // c_ref e^ζ
-  const rhs = (k) => { let s = 0; for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] ** 2; s += z2 * dh.e[i] * Math.exp(z2 * f(k)); } return Q * s; };
+  const rhs = (k) => { let s = 0; for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] * M[5 + m + i]; s += z2 * dh.e[i] * Math.exp(z2 * f(k)); } return Q * s; };
   let k = Math.sqrt(rhs(0));
   for (let it = 0; it < 400; it++) {
     const next = Math.sqrt(rhs(k));
@@ -157,7 +157,7 @@ function dhKappa(M, zeta, m) {
   // Newton on h(κ) = κ² − rhs(κ), h′ = 2κ − rhs′ (= Δ at the root)
   for (let it = 0; it < 50; it++) {
     let s = 0, s4 = 0;
-    for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] ** 2, ci = dh.e[i] * Math.exp(z2 * f(k)); s += z2 * ci; s4 += z2 * z2 * ci; }
+    for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] * M[5 + m + i], ci = dh.e[i] * Math.exp(z2 * f(k)); s += z2 * ci; s4 += z2 * z2 * ci; }
     const h = k * k - Q * s, dh_ = 2 * k - Q * fp(k) * s4;
     if (!(dh_ > 0)) return NaN; // past the fold: no dilute-branch root
     const step = h / dh_;
@@ -231,7 +231,13 @@ export function evaluate(M, zeta, c, K) {
     for (let a = 0; a < m; a++) c[a] = (cMax * lw[a]) / s;
     // (K_aa = c_a·(1 − θ_a), 1 − θ_a summed from the others and the bare sites: c_a − c_a²/c_max
     // lost ε/(1 − θ_a) of itself near saturation, 1e-7 at a bare fraction of 1e-9)
-    for (let a = 0; a < m; a++) for (let b = 0; b < m; b++) K[a * m + b] = a === b ? (c[a] * (s - lw[a])) / s : -(c[a] * c[b]) / cMax;
+    // (summed, not s − w_a: past a bare fraction of 1e-16 that subtraction was 0, the capacitance of a
+    // saturated surface exactly 0 and the probe's convexity check failing on it; 1e-3 off at 1e-13)
+    for (let a = 0; a < m; a++) {
+      let rest = Math.exp(-top);
+      for (let b = 0; b < m; b++) if (b !== a) rest += lw[b];
+      for (let b = 0; b < m; b++) K[a * m + b] = a === b ? (c[a] * rest) / s : -(c[a] * c[b]) / cMax;
+    }
   } else if (kind === KIND.redlichKister) {
     rkOccupancy(zeta[0], M, tmp);
     c[0] = M[2] * tmp[0]; K[0] = M[2] * tmp[2];
@@ -240,10 +246,10 @@ export function evaluate(M, zeta, c, K) {
     if (!Number.isFinite(k)) { c.fill(NaN, 0, m); K.fill(NaN, 0, m * m); return; }
     const f = (lB * k) / (2 * (1 + k * a)), fp = lB / (2 * (1 + k * a) * (1 + k * a));
     let s4 = 0;
-    for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] ** 2; c[i] = M[5 + i] * Math.exp(zeta[i] + z2 * f); s4 += z2 * z2 * c[i]; }
+    for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] * M[5 + m + i]; c[i] = M[5 + i] * Math.exp(zeta[i] + z2 * f); s4 += z2 * z2 * c[i]; }
     const D = 2 * k - Q * fp * s4;
     for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) {
-      const zi2 = M[5 + m + i] ** 2, zj2 = M[5 + m + j] ** 2;
+      const zi2 = M[5 + m + i] * M[5 + m + i], zj2 = M[5 + m + j] * M[5 + m + j];
       K[i * m + j] = (i === j ? c[i] : 0) + (k > 0 ? (c[i] * zi2 * fp * Q * zj2 * c[j]) / D : 0);
     }
   } else throw new RangeError(`statistics: no model of kind ${kind}`);
@@ -256,7 +262,7 @@ export function dhMargin(M, zeta) {
   if (k === 0) return 1;
   const lB = M[3], a = M[4], f = (lB * k) / (2 * (1 + k * a)), fp = lB / (2 * (1 + k * a) * (1 + k * a));
   let s4 = 0;
-  for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] ** 2; s4 += z2 * z2 * M[5 + i] * Math.exp(zeta[i] + z2 * f); }
+  for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] * M[5 + m + i]; s4 += z2 * z2 * M[5 + i] * Math.exp(zeta[i] + z2 * f); }
   return (2 * k - M[2] * fp * s4) / (2 * k);
 }
 
@@ -290,7 +296,7 @@ function storeValue(p, x, slope) {
   return measure * sc[a];
 }
 export const statStore = Object.freeze({
-  name: 'statistics', version: 1, arity: -1, scratch: 0,
+  name: 'statistics', version: 2, arity: -1, scratch: 0,
   value: storeValue,
   dual(p, X, out) {
     const m = p[3], x = new Float64Array(m);

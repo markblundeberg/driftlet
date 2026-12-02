@@ -171,6 +171,7 @@ import { FARADAY } from './constants.js';
 import { ladders, countFactor } from './ladders.js';
 import { pairResolution, rowFloor } from './row-floor.js';
 import { terminalCuts, chooseCuts, cutTransform, cutPins, cutReader } from './terminal-cuts.js';
+import { powi } from './pow.js';
 
 const EPS = Number.EPSILON;
 const OPTIONS = {
@@ -281,7 +282,7 @@ function branchRun(model, state, options = {}) {
   const potentials = [];
   for (let k = 0; k < n; k++) if (potential[k]) potentials.push(k);
   // (a current has no thermal scale of its own: its span counts as ten thermal units in the metric)
-  const W = 1 / Math.max(1, potentials.length), WP = kind === 'I' ? (10 / Math.abs(pTo - p0)) ** 2 : 1;
+  const W = 1 / Math.max(1, potentials.length), WP = kind === 'I' ? powi(10 / Math.abs(pTo - p0), 2) : 1;
   const dot = (a, ap, b, bp) => {
     let s = 0;
     for (const k of potentials) s += a[k] * b[k];

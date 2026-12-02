@@ -4,5 +4,6 @@ coverage/
 .DS_Store
 # local agent infra (hooks etc.)
 .claude/
-types/
+/types/
+/types2/
 films/out/

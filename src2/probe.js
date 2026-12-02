@@ -291,7 +291,7 @@ export function electricalGauge(model, { samples = 16, seed = 2, span = 20 } = {
 }
 
 // The definition with species i's reference moved by λ_i (in RT): its μ° in every material, every graded region and on every face's adsorbates, its
-// held level at every contact and in every port's outside phase (its terminal's, each link's), and a conductor's face's zeroCharge, in its carrier's frame (a
+// held level at every contact (an equilibrium link's, or a rate link's outside phase) and in every port's outside phase (its terminal's, each link's), and a conductor's face's zeroCharge, in its carrier's frame (a
 // conductor itself has no μ°).
 export function shiftReferences(def, lambda) {
   const RT = 8.31446261815324 * (def.T ?? 298.15), VT = RT / 96485.33212331001;
@@ -357,7 +357,8 @@ export function shiftReferences(def, lambda) {
     const c = d.contacts[side] = { ...d.contacts[side], species: { ...d.contacts[side].species } };
     for (const [name, raw] of Object.entries(c.species)) {
       const i = index.get(name), z = d.species[i].z, link = typeof raw === 'string' ? { type: raw } : { ...raw };
-      if (link.type !== 'equilibrium') continue;
+      // (a rate link's outside level as an equilibrium link's: the outside phase's level of i)
+      if (link.type === 'blocked') continue;
       if (z === 0) link.mu += lambda[i] * RT;
       else link.offset = (link.offset ?? (c.terminal === name ? 0 : NaN)) + (lambda[i] * VT) / z;
       c.species[name] = link;
@@ -647,7 +648,7 @@ export function flowSplit(model, { samples = 64, seed = 1, span = 20 } = {}) {
   const channels = L.channels.filter((c) => c.secondLaw === 'driven' && c.work?.by === 'flow' && c.law?.carriedPower);
   out.nearest = Infinity;
   if (!channels.length) return out;
-  const x = new Float64Array(Math.max(...channels.map((c) => c.inputs.length)));
+  const x = new Float64Array(channels.reduce((m, c) => Math.max(m, c.inputs.length), 0));
   for (let k = 0; k < samples; k++) {
     const { u, uLo, Vhat } = randomState(model, rand, (k % 2 ? span * 10 ** (-15 * rand()) : span) / 4);
     evaluateLaws(model, u, uLo, Vhat, ws);
@@ -686,7 +687,7 @@ export function ledger(model, state) {
   const { u, uLo } = state, ws = evaluate(model, u, uLo, Vhat, workspace(model)), acc = new Float64Array(2);
   const input = new Map(), outs = new Map();
   let dissipation = 0, ties = 0, scale = 0;
-  const x = new Float64Array(Math.max(1, ...L.channels.map((c) => c.inputs?.length ?? 0)));
+  const x = new Float64Array(L.channels.reduce((m, c) => Math.max(m, c.inputs?.length ?? 0), 1));
   for (const c of L.channels) {
     if (c.carries !== 'species') continue;
     const r = (c.slot >= 0 ? u[c.slot] + uLo[c.slot] : ws.rate[c.index]) * c.scale, A = affine(c.A, u, uLo, Vhat, acc), p = r * A * RT;

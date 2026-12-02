@@ -20,6 +20,8 @@ import * as rf from './recombination-fixtures.js';
 import * as df from './draw-fixtures.js';
 import * as hf from './host-fixtures.js';
 import * as inf from './inner-fixtures.js';
+import * as mf from './marcus-fixtures.js';
+import * as sf from './surface-fixtures.js';
 import * as constitutive from '../src2/constitutive.js';
 import * as statistics from '../src2/statistics.js';
 import * as adsorption from '../src2/adsorption.js';
@@ -35,10 +37,17 @@ function devices() {
   return {
     fe: ef.feSpec(), diode: fx.diode(), cable: pr.cable(), her: pr.her(), laviron: pr.laviron({ k0: 1 }),
     recombination: rf.slab({ reactions: [rf.rx.srh(), rf.rx.auger(), rf.rx.radiative()] }).def,
-    dip: df.dipCell(0.1), host: hf.slab(), adsorbed: inf.bathCell(0.1, { ads: { species: 'Cl-', mu0: -6000, sites: 1e-6, g: 2, k: 1e-3 } }),
+    dip: df.dipCell(0.1), host: hf.slab(), hostTable: tabledHost(),
+    mhcDrawn: mf.feCell({ lambda: mf.eV(0.5) }, 0.9), mhcResolved: mf.feCell({ lambda: mf.eV(0.5) }, -0.3, { analytic: false }), mhcSites: mf.onBare({ lambda: mf.eV(0.7) }),
+    faceSurfaceBV: sf.bareCell({ alpha: 0.4 }, 1e-5), faceSurfaceMHC: sf.tethered(0.1, { lambda: sf.eV(0.85) }), faceSurfaceResolved: sf.tethered(0.1, { lambda: sf.eV(0.85) }, { analytic: false }), adsorbed: inf.bathCell(0.1, { ads: { species: 'Cl-', mu0: -6000, sites: 1e-6, g: 2, k: 1e-3 } }),
     flow: { T: 298.15, species: [{ name: 'X', z: 0, cRef: 1000 }], materials: { w: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } },
       regions: [{ name: 'w', material: 'w', length: 1e-4, c0: { X: 0.5 }, velocity: 1e-5, mixing: 1e-10 }],
       contacts: { left: { species: { X: { type: 'equilibrium', mu: RT * Math.log(1e-3) } } }, right: { species: { X: { type: 'equilibrium', mu: RT * Math.log(1e-4) } } } }, grid: { hmin: 1e-6, hmax: 5e-6 } },
+    // (a two-state law: a uniporter S(left) = S(right) between two baths, test2/saturating.test.js's)
+    saturating: { T: 298.15, species: [{ name: 'S', z: 0, cRef: 1 }], materials: { w: { epsr: 0, species: { S: { D: 1e-9, mu0: 0 } } } },
+      regions: [{ name: 'a', material: 'w', length: 1e-5 }, { name: 'b', material: 'w', length: 1e-5 }],
+      interfaces: { 'a|b': { species: { S: 'blocked' }, reactions: [{ equation: 'S(left) = S(right)', saturating: { vmax: 1e-6, K: { S: 1 }, vmaxReverse: 3e-7 } }] } },
+      contacts: { left: { species: { S: { type: 'equilibrium', mu: RT * Math.log(2) } } }, right: { species: { S: { type: 'equilibrium', mu: RT * Math.log(0.5) } } } }, grid: { hmin: 1e-6, hmax: 1e-6 } },
     fermiDirac: { T: 300, species: [{ name: 'e-', z: -1 }, { name: 'h+', z: 1 }],
       materials: { si: { epsr: 11.7, species: { 'e-': { D: 3.6e-3, mu0: 0, cRef: NC }, 'h+': { D: 1.2e-3, mu0: 1.12 * F, cRef: NV } }, statistics: [{ type: 'fermi-dirac', species: ['e-', 'h+'] }] } },
       regions: [{ material: 'si', length: 2e-7, fixedCharge: F * 5 * NC }, { material: 'si', length: 2e-7, fixedCharge: F * 0.01 * NC }], interfaces: [{ dipole: 0 }],
@@ -49,6 +58,12 @@ function devices() {
       regions: [{ name: 'tube', material: 'gas', length: 1e-2, c0: { A: 20, B: 20 } }],
       contacts: { left: { species: { A: { type: 'equilibrium', mu: RT * Math.log(30) } } }, right: { species: { A: { type: 'equilibrium', mu: RT * Math.log(10) }, B: { type: 'equilibrium', mu: RT * Math.log(30) } } } }, grid: { hmin: 1e-3, hmax: 1e-3 } },
   };
+}
+// (a host on an OCV table, ocv.js: the slab's Li on a curve with a residual of θ + 0.4·sin(πθ))
+function tabledHost() {
+  const def = hf.slab(), { g, ...Li } = def.materials.host.inserted.Li, x = Array.from({ length: 19 }, (_, k) => 0.05 * (k + 1));
+  def.materials.host.inserted.Li = { ...Li, ocv: { x, E: x.map((t) => (-RT * (Math.log(t / (1 - t)) + t + 0.4 * Math.sin(Math.PI * t))) / F) } };
+  return def;
 }
 const hash = (text) => { let h = 0x811c9dc5; for (let k = 0; k < text.length; k++) h = Math.imul(h ^ text.charCodeAt(k), 0x01000193) >>> 0; return h.toString(16).padStart(8, '0'); };
 const LEVELS = [-30, -3, -0.4, -1e-7, 1e-7, 0.5, 4, 30];

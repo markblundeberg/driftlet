@@ -1,4 +1,4 @@
-// Butler–Volmer at an analytic diffuse layer's plane, its participants drawn across the layer
+// Butler–Volmer (or Marcus–Hush–Chidsey) at an analytic diffuse layer's plane, its participants drawn across the layer
 // (Frumkin/Levich; 1.x's F7, src/boundaries.js _diffuseDraws): one law, the reaction's rate with the
 // layer's transport resistance in series, so no unknown of its own.
 //
@@ -44,12 +44,12 @@
 // ν…(m), D…(m), ion…(m) (each participant's index among the layer's ions, −1 for a neutral one), n,
 // A, c_ref…(n), z…(n)]. Its affinity input is a (input m). Dual: first order, from the analytic
 // gradient (implicit in r).
+// marcusDrawn, Marcus–Hush–Chidsey's (constitutive.js marcus) drawn the same way: its inputs
+// butlerVolmerDrawn's, p = [k0, λ/RT, m, I(λ, 0), ν…(m), D…(m), ion…(m), n, A, c_ref…(n), z…(n)].
 import { layerResistance, layerDraw, diffuseLayer, diffuseScratch } from './diffuse.js';
 import { FARADAY } from './constants.js';
-import { butlerVolmer } from './constitutive.js';
-
-// d^q for a stoichiometric (integer) q ≥ 1
-function ipow(d, q) { let v = d; for (let k = 1; k < q; k++) v *= d; return v; }
+import { butlerVolmer, marcus } from './constitutive.js';
+import { mhcIntegral } from './kernels/marcus.js';
 
 const scratch = new Map();
 function scratchFor(m, n) {
@@ -58,116 +58,239 @@ function scratchFor(m, n) {
     scratch.set(key, {
       c: new Float64Array(n), z: new Float64Array(n), res: { dKdc: new Float64Array(n) }, kap: new Float64Array(m),
       dkds: new Float64Array(m), dkdz: new Float64Array(m * n), plain: new Float64Array(m + 1), x: new Float64Array(m + 1),
+      dF: new Float64Array(m + 1), dB: new Float64Array(m + 1), base: new Float64Array(3 + m),
     });
   }
   return scratch.get(key);
 }
 
-function unpack(p) {
-  const m = p[2], e = 3, nu = e + m, D = nu + m, ion = D + m, n = p[ion + m], A = p[ion + m + 1], cref = ion + m + 2, zi = cref + n;
+// (head: the width of the kinetics' own params after [k0, α or λ, m]: Butler–Volmer's e…(m), or
+// Marcus–Hush–Chidsey's I(λ, 0))
+function unpack(p, head) {
+  const m = p[2], e = 3, nu = e + head(m), D = nu + m, ion = D + m, n = p[ion + m], A = p[ion + m + 1], cref = ion + m + 2, zi = cref + n;
   return { k0: p[0], alpha: p[1], m, e, nu, D, ion, n, A, cref, zi };
 }
 
-function value(p, x, slope) {
-  const u = unpack(p), { m, n, alpha } = u, S = scratchFor(m, n), a = x[m], s = x[m + 1];
-  // the undrawn law, its value and slopes (Butler–Volmer's own, saturation included)
-  for (let k = 0; k <= m; k++) S.x[k] = x[k];
-  const bvp = [u.k0, alpha, ...Array.from({ length: m }, (_, k) => p[u.e + k])];
-  const rbar = butlerVolmer.value(bvp, S.x, S.plain);
-  // each participant's κ = max(K, 0)/(D·c_edge), and its slopes in s and the edge ζ's
-  for (let j = 0; j < n; j++) { S.c[j] = p[u.cref + j] * Math.exp(x[m + 2 + j]); S.z[j] = p[u.zi + j]; }
-  let any = false;
-  S.dkdz.fill(0);
-  for (let k = 0; k < m; k++) {
-    S.kap[k] = 0; S.dkds[k] = 0;
-    const i = p[u.ion + k];
-    if (i < 0) continue;
-    layerResistance(S.c, S.z, n, s, u.A, S.z[i], S.res);
-    if (!(S.res.K > 0)) continue;
-    const Dc = p[u.D + k] * S.c[i];
-    S.kap[k] = S.res.K / Dc;
-    S.dkds[k] = S.res.dKds / Dc;
-    for (let j = 0; j < n; j++) S.dkdz[k * n + j] = (S.res.dKdc[j] * S.c[j]) / Dc - (j === i ? S.kap[k] : 0);
-    any = true;
-  }
-  slope.fill(0);
-  if (!any || rbar === 0 || !Number.isFinite(rbar)) {
-    for (let k = 0; k <= m; k++) slope[k] = S.plain[k];
-    return rbar;
-  }
-  // forward and backward rates apart: r̄ = r̄_f − r̄_b, r̄_f = pre·e^{αa}, r̄_b = pre·e^{−(1−α)a}
-  let sum = 0;
-  for (let k = 0; k < m; k++) sum += p[u.e + k] * x[k];
-  const pre = u.k0 * Math.exp(sum), rf = pre * Math.exp(alpha * a), rb = pre * Math.exp(-(1 - alpha) * a);
-  if (!Number.isFinite(rf) || !Number.isFinite(rb)) {
-    for (let k = 0; k <= m; k++) slope[k] = S.plain[k];
-    return rbar;
-  }
-  const nu = (k) => p[u.nu + k];
-  const parts = (r) => {
-    let Ff = 1, Fb = 1, sf = 0, sb = 0;
+// The two kinetics a drawn law takes: each gives the undrawn law (its value and slopes, through
+// S.plain), and its forward and backward rates apart, r̄ = r̄_f − r̄_b, with their slopes in the
+// participants' ζ and a (S.dF, S.dB; false where either isn't finite).
+const BV = {
+  head: (m) => m,
+  undrawn(p, u, S) {
+    const b = S.base.subarray(0, 2 + u.m);
+    b[0] = u.k0; b[1] = u.alpha;
+    for (let k = 0; k < u.m; k++) b[2 + k] = p[u.e + k];
+    return butlerVolmer.value(b, S.x, S.plain);
+  },
+  // r̄_f = pre·e^{αa}, r̄_b = pre·e^{−(1−α)a}
+  split(p, u, x, S) {
+    const { m, alpha } = u, a = x[m];
+    let sum = 0;
+    for (let k = 0; k < m; k++) sum += p[u.e + k] * x[k];
+    const pre = u.k0 * Math.exp(sum), rf = pre * Math.exp(alpha * a), rb = pre * Math.exp(-(1 - alpha) * a);
+    if (!Number.isFinite(rf) || !Number.isFinite(rb)) return false;
+    for (let k = 0; k < m; k++) { S.dF[k] = p[u.e + k] * rf; S.dB[k] = p[u.e + k] * rb; }
+    S.dF[m] = alpha * rf; S.dB[m] = -(1 - alpha) * rb;
+    S.rf = rf; S.rb = rb;
+    return true;
+  },
+};
+// r̄_f = k0·P·F(a°), r̄_b = k0·Q·F(−a°) (constitutive.js marcus): each reactant's activity in P to its
+// |ν|, each product's in Q, a° = a + Σν·ζ independent of them at a held Fermi level, so the forward
+// rate goes as Π reactants c^|ν| and the backward as Π products c^ν, as Butler–Volmer's: the draw
+// above is exact for it too
+const MHC = {
+  head: () => 1,
+  undrawn(p, u, S) {
+    const b = S.base.subarray(0, 3 + u.m);
+    b[0] = u.k0; b[1] = u.alpha; b[2] = p[u.e];
+    for (let k = 0; k < u.m; k++) b[3 + k] = p[u.nu + k];
+    return marcus.value(b, S.x, S.plain);
+  },
+  split(p, u, x, S) {
+    const { m } = u, a = x[m], lam = u.alpha, I0 = p[u.e];
+    let lnP = 0, lnQ = 0;
+    for (let k = 0; k < m; k++) { const v = p[u.nu + k]; if (v < 0) lnP -= v * x[k]; else lnQ += v * x[k]; }
+    const a0 = a - lnP + lnQ, P = (u.k0 * Math.exp(lnP)) / I0, Q = (u.k0 * Math.exp(lnQ)) / I0;
+    const f = mhcIntegral(lam, a0), b = mhcIntegral(lam, -a0), rf = P * f.I, rb = Q * b.I;
+    if (!Number.isFinite(rf) || !Number.isFinite(rb)) return false;
+    for (let k = 0; k < m; k++) {
+      const v = p[u.nu + k];
+      S.dF[k] = (v < 0 ? -v * rf : 0) + v * P * f.dI;
+      S.dB[k] = (v > 0 ? v * rb : 0) - v * Q * b.dI;
+    }
+    S.dF[m] = P * f.dI; S.dB[m] = -Q * b.dI;
+    S.rf = rf; S.rb = rb;
+    return true;
+  },
+};
+
+// (k0: with a fourth argument, out[0] = ∂r/∂ln k0, which drawnOnSites reads: k0 scales the undrawn
+// forward and backward rates alike, so ∂g/∂ln k0 = −(r̄_f·F_f − r̄_b·F_b), and undrawn it is r̄ itself)
+function drawnValue(kin) {
+  return function value(p, x, slope, k0 = null) {
+    const u = unpack(p, kin.head), { m, n } = u, S = scratchFor(m, n), s = x[m + 1];
+    // the undrawn law, its value and slopes (its own, saturation included)
+    for (let k = 0; k <= m; k++) S.x[k] = x[k];
+    const rbar = kin.undrawn(p, u, S);
+    // each participant's κ = max(K, 0)/(D·c_edge), and its slopes in s and the edge ζ's
+    for (let j = 0; j < n; j++) { S.c[j] = p[u.cref + j] * Math.exp(x[m + 2 + j]); S.z[j] = p[u.zi + j]; }
+    let any = false;
+    S.dkdz.fill(0);
+    for (let k = 0; k < m; k++) {
+      S.kap[k] = 0; S.dkds[k] = 0;
+      const i = p[u.ion + k];
+      if (i < 0) continue;
+      layerResistance(S.c, S.z, n, s, u.A, S.z[i], S.res);
+      if (!(S.res.K > 0)) continue;
+      const Dc = p[u.D + k] * S.c[i];
+      S.kap[k] = S.res.K / Dc;
+      S.dkds[k] = S.res.dKds / Dc;
+      for (let j = 0; j < n; j++) S.dkdz[k * n + j] = (S.res.dKdc[j] * S.c[j]) / Dc - (j === i ? S.kap[k] : 0);
+      any = true;
+    }
+    slope.fill(0);
+    if (!any || rbar === 0 || !Number.isFinite(rbar) || !kin.split(p, u, x, S)) {
+      for (let k = 0; k <= m; k++) slope[k] = S.plain[k];
+      if (k0) k0[0] = rbar;
+      return rbar;
+    }
+    // forward and backward rates apart: r̄ = r̄_f − r̄_b. g is written about the undrawn rate, g(r) =
+    // r − r̄ − r̄_f·(F_f − 1) + r̄_b·(F_b − 1), each F − 1 by expm1 of Σ|ν|·log1p(νκr): near a = 0
+    // r̄_f·F_f − r̄_b·F_b cancelled to r̄_f's rounding (Marcus–Hush–Chidsey's two integrals agree only
+    // to their own), and the drawn rate at a = 1e-18 came back half the undrawn one, or 1e-82 for
+    // −7.5e-22, a current at equilibrium 7e-22 A/m² no correction could see (Stage 4's B5b)
+    const rf = S.rf, rb = S.rb;
+    const nu = (k) => p[u.nu + k];
+    const parts = (r) => {
+      let LF = 0, LB = 0, sf = 0, sb = 0;
+      for (let k = 0; k < m; k++) {
+        if (S.kap[k] === 0) continue;
+        const v = nu(k), x = v * S.kap[k] * r, q = Math.abs(v);
+        if (v < 0) { LF += q * Math.log1p(x); sf += (q * v * S.kap[k]) / (1 + x); } else { LB += q * Math.log1p(x); sb += (q * v * S.kap[k]) / (1 + x); }
+      }
+      const Ff = Math.exp(LF), Fb = Math.exp(LB), mF = Math.expm1(LF), mB = Math.expm1(LB);
+      return { Ff, Fb, mF, mB, sf, sb, g: r - rbar - rf * mF + rb * mB, dg: 1 - rf * Ff * sf + rb * Fb * sb };
+    };
+    // the root lies between 0 and r̄ (g(0) = −r̄, g(r̄) has r̄'s sign), and where every drawn factor
+    // 1 + νκr stays positive: at a product's edge of that (its factor 0) g < 0, at a reactant's g > 0,
+    // so the root is inside it (an even power there would otherwise give g a spurious root past it, a
+    // heavily drawn product's r̄ far outside): safeguarded Newton from inside
+    let lo = Math.min(0, rbar), hi = Math.max(0, rbar);
     for (let k = 0; k < m; k++) {
       if (S.kap[k] === 0) continue;
-      const v = nu(k), d = 1 + v * S.kap[k] * r, q = Math.abs(v);
-      if (v < 0) { Ff *= ipow(d, q); sf += (q * v * S.kap[k]) / d; } else { Fb *= ipow(d, q); sb += (q * v * S.kap[k]) / d; }
+      const edge = -1 / (nu(k) * S.kap[k]);
+      if (nu(k) > 0) lo = Math.max(lo, edge); else hi = Math.min(hi, edge);
     }
-    return { Ff, Fb, sf, sb, g: r - rf * Ff + rb * Fb, dg: 1 - rf * Ff * sf + rb * Fb * sb };
+    let r = rbar > lo && rbar < hi ? rbar : (lo + hi) / 2;
+    for (let it = 0; it < 200; it++) {
+      const q = parts(r);
+      if (q.g > 0) hi = r; else if (q.g < 0) lo = r; else break;
+      let next = r - q.g / q.dg;
+      if (!(next > lo && next < hi)) next = (lo + hi) / 2;
+      if (Math.abs(next - r) <= 4 * Number.EPSILON * Math.abs(r) || hi - lo <= 4 * Number.EPSILON * Math.abs(r)) { r = next; break; }
+      r = next;
+    }
+    // slopes by the implicit function: ∂r/∂x = −(∂g/∂x)/(∂g/∂r), ∂g/∂x = −∂r̄/∂x − (F_f − 1)·∂r̄_f/∂x + (F_b − 1)·∂r̄_b/∂x
+    const q = parts(r), inv = 1 / q.dg;
+    for (let k = 0; k <= m; k++) slope[k] = (S.plain[k] + q.mF * S.dF[k] - q.mB * S.dB[k]) * inv;
+    if (k0) k0[0] = (rbar + rf * q.mF - rb * q.mB) * inv;
+    // through κ: ∂g/∂κ_k = −r̄_f F_f·|ν|ν r/d (reactant) or r̄_b F_b·|ν|ν r/d (product)
+    for (let k = 0; k < m; k++) {
+      if (S.kap[k] === 0) continue;
+      const v = nu(k), d = 1 + v * S.kap[k] * r, dgk = (v < 0 ? -rf * q.Ff : rb * q.Fb) * ((Math.abs(v) * v * r) / d);
+      slope[m + 1] += -dgk * S.dkds[k] * inv;
+      for (let j = 0; j < n; j++) slope[m + 2 + j] += -dgk * S.dkdz[k * n + j] * inv;
+    }
+    return r;
   };
-  // the root lies between 0 and r̄ (g(0) = −r̄, g(r̄) has r̄'s sign), and where every drawn factor
-  // 1 + νκr stays positive: at a product's edge of that (its factor 0) g < 0, at a reactant's g > 0,
-  // so the root is inside it (an even power there would otherwise give g a spurious root past it, a
-  // heavily drawn product's r̄ far outside): safeguarded Newton from inside
-  let lo = Math.min(0, rbar), hi = Math.max(0, rbar);
-  for (let k = 0; k < m; k++) {
-    if (S.kap[k] === 0) continue;
-    const edge = -1 / (nu(k) * S.kap[k]);
-    if (nu(k) > 0) lo = Math.max(lo, edge); else hi = Math.min(hi, edge);
-  }
-  let r = rbar > lo && rbar < hi ? rbar : (lo + hi) / 2;
-  for (let it = 0; it < 200; it++) {
-    const q = parts(r);
-    if (q.g > 0) hi = r; else if (q.g < 0) lo = r; else break;
-    let next = r - q.g / q.dg;
-    if (!(next > lo && next < hi)) next = (lo + hi) / 2;
-    if (Math.abs(next - r) <= 4 * Number.EPSILON * Math.abs(r) || hi - lo <= 4 * Number.EPSILON * Math.abs(r)) { r = next; break; }
-    r = next;
-  }
-  // slopes by the implicit function: ∂r/∂x = −(∂g/∂x)/(∂g/∂r)
-  const q = parts(r), inv = 1 / q.dg;
-  for (let k = 0; k < m; k++) slope[k] = -(-q.Ff * p[u.e + k] * rf + q.Fb * p[u.e + k] * rb) * inv;
-  slope[m] = -(-q.Ff * alpha * rf - q.Fb * (1 - alpha) * rb) * inv;
-  // through κ: ∂g/∂κ_k = −r̄_f F_f·|ν|ν r/d (reactant) or r̄_b F_b·|ν|ν r/d (product)
-  for (let k = 0; k < m; k++) {
-    if (S.kap[k] === 0) continue;
-    const v = nu(k), d = 1 + v * S.kap[k] * r, dgk = (v < 0 ? -rf * q.Ff : rb * q.Fb) * ((Math.abs(v) * v * r) / d);
-    slope[m + 1] += -dgk * S.dkds[k] * inv;
-    for (let j = 0; j < n; j++) slope[m + 2 + j] += -dgk * S.dkdz[k * n + j] * inv;
-  }
-  return r;
 }
 
-const grads = new Map();
-export const butlerVolmerDrawn = Object.freeze({
-  name: 'butler-volmer-drawn', version: 1, arity: -1, scratch: 0,
-  // (its affinity input: a, after the m participants' ζ; layout reads it by index from the end, so
-  // given per channel: features.js sets the channel's affinity)
-  value,
-  dual(p, X, out) {
-    const k = X.length;
-    if (!grads.has(k)) grads.set(k, { x: new Float64Array(k), g: new Float64Array(k) });
-    const { x, g } = grads.get(k);
-    for (let q = 0; q < k; q++) x[q] = X[q][0];
-    const v = value(p, x, g);
-    out.fill(0);
-    out[0] = v;
-    for (let q = 0; q < k; q++) for (let l = 1; l < out.length; l++) out[l] += g[q] * X[q][l];
-    return out;
-  },
-});
+function drawnLaw(name, kin) {
+  const value = drawnValue(kin), grads = new Map();
+  return Object.freeze({
+    name, version: 2, arity: -1, scratch: 0,
+    // (its affinity input: a, after the m participants' ζ; layout reads it by index from the end, so
+    // given per channel: features.js sets the channel's affinity)
+    value,
+    dual(p, X, out) {
+      const k = X.length;
+      if (!grads.has(k)) grads.set(k, { x: new Float64Array(k), g: new Float64Array(k) });
+      const { x, g } = grads.get(k);
+      for (let q = 0; q < k; q++) x[q] = X[q][0];
+      const v = value(p, x, g);
+      out.fill(0);
+      out[0] = v;
+      for (let q = 0; q < k; q++) for (let l = 1; l < out.length; l++) out[l] += g[q] * X[q][l];
+      return out;
+    },
+  });
+}
+export const butlerVolmerDrawn = drawnLaw('butler-volmer-drawn', BV);
+export const marcusDrawn = drawnLaw('marcus-drawn', MHC);
+const KINETICS = new Map([[butlerVolmerDrawn, BV], [marcusDrawn, MHC]]);
 
-/** The draw at a state, per electrolyte participant k: { k, theta, drawn, shift } (above). */
-export function drawReport(p, x, r) {
-  const u = unpack(p), { m, n } = u, c = new Float64Array(n), z = new Float64Array(n), s = x[m + 1];
+// A drawn reaction on an electrode's sites (a conductor face's surface, definition.js conductorFace):
+// the drawn law with its k0 times θ₀^K, θ₀ = 1/(1 + Σ e^{ζ_s}) the bare fraction of a Langmuir lattice
+// whose species' ζ_s = ln(θ_s/θ₀) are its last m inputs, K its last param (adsorption.js sited's
+// factor). Inside the draw, not on its result: θ₀^K scales the undrawn forward and backward rates
+// alike, and the drawn rate, the root of g(r) above, isn't linear in them (sited's r·θ₀^K would be
+// the root at the undrawn k0, scaled). Its surface species are undrawn participants of the base
+// (ion −1, κ = 0), read at ζ_s, so with K = m + R (R its surface reactants' Σ|ν|) it is the port's
+// Langmuir kinetics, forward ∝ θ₀^m, backward ∝ θ₀^(m − Δ) (features.js). ∂r/∂ζ_s = −K·θ_s·∂r/∂ln k0,
+// θ_s = e^{ζ_s}·θ₀, ∂r/∂ln k0 the base's own (drawnValue's k0 out). A positive factor on k0: the
+// base's second law is its own. drawnOnSites(base, nb, m): inputs (the base's nb, then the m ζ_s),
+// p = [the base's …, K]. Memoised by (base, nb, m).
+const onSites = new Map();
+export function drawnOnSites(base, nb, m) {
+  if (!KINETICS.has(base)) throw new RangeError(`drawnOnSites: ${base.name} is not a drawn law`);
+  const id = `${base.name}/${nb}/${m}`;
+  if (onSites.has(id)) return onSites.get(id);
+  const value = base.value, xs = new Float64Array(nb), bs = new Float64Array(nb), dk = new Float64Array(1);
+  let pp = new Float64Array(0);
+  function sitedValue(p, x, slope) {
+    const np = p.length - 1, K = p[np];
+    if (pp.length !== np) pp = new Float64Array(np);
+    for (let k = 0; k < np; k++) pp[k] = p[k];
+    // L = ln(1 + Σ e^ζ) = −ln θ₀, without overflow
+    let top = 0;
+    for (let s = 0; s < m; s++) top = Math.max(top, x[nb + s]);
+    let S = Math.exp(-top);
+    for (let s = 0; s < m; s++) S += Math.exp(x[nb + s] - top);
+    const L = top + Math.log(S);
+    pp[0] = p[0] * Math.exp(-K * L);
+    for (let k = 0; k < nb; k++) xs[k] = x[k];
+    const r = value(pp, xs, bs, dk);
+    for (let k = 0; k < nb; k++) slope[k] = bs[k];
+    for (let s = 0; s < m; s++) slope[nb + s] = -K * Math.exp(x[nb + s] - L) * dk[0];
+    return r;
+  }
+  const grad = new Float64Array(nb + m), xv = new Float64Array(nb + m);
+  const law = Object.freeze({
+    name: `sited-${base.name}-${nb}-${m}`, version: `1.${base.version}`, arity: nb + m, scratch: 0,
+    value: sitedValue,
+    dual(p, X, out) {
+      for (let q = 0; q < nb + m; q++) xv[q] = X[q][0];
+      const v = sitedValue(p, xv, grad);
+      out.fill(0);
+      out[0] = v;
+      for (let q = 0; q < nb + m; q++) for (let l = 1; l < out.length; l++) out[l] += grad[q] * X[q][l];
+      return out;
+    },
+  });
+  onSites.set(id, law);
+  SITED.set(law, base);
+  return law;
+}
+const SITED = new Map();
+/** Whether a channel's law is a drawn one, on sites or not (drawReport reads its params). */
+export const isDrawn = (law) => KINETICS.has(law) || SITED.has(law);
+
+/** The draw at a state, per electrolyte participant k: { k, theta, drawn, shift } (above); law the channel's. */
+export function drawReport(p, x, r, law = butlerVolmerDrawn) {
+  // (on sites: its base's params, without K; its inputs the base's first, its rate the drawn one)
+  if (SITED.has(law)) { p = p.subarray ? p.subarray(0, p.length - 1) : p.slice(0, -1); law = SITED.get(law); }
+  const u = unpack(p, KINETICS.get(law).head), { m, n } = u, c = new Float64Array(n), z = new Float64Array(n), s = x[m + 1];
   for (let j = 0; j < n; j++) { c[j] = p[u.cref + j] * Math.exp(x[m + 2 + j]); z[j] = p[u.zi + j]; }
   const out = diffuseScratch(n), B = 2 * FARADAY * u.A;
   diffuseLayer(c, z, n, s, { A: u.A, B }, out);

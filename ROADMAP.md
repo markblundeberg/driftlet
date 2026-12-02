@@ -888,6 +888,33 @@ one when this list is worth it.
     the peak, needs the κ. The zero crossing's timing scale, rtol·ΔI over the step the control proposes,
     shrinks as rtol^1.5 where the error shrinks as rtol; an rtol-consistent one would let the check run at
     rtol and take back the cost.
+  - **The try at κ = 1 (2.0/kappa-carried, landed).** Each call is first stepped at rtol and kept where
+    its carried error reads every current, floating V, potential and amount within 2× (abandoned at a
+    landing over 2×, a state past 6× mid-call, or a rest after untimed turns that stability() finds
+    unstable). The fifteen 0.51× and 0.48× the factorizations at 1e-3 and 1e-4, A1's ramped diode 0.35×,
+    every device within its promise; the free junction 1.06×, the axon 1.04×, a current inside its decay
+    1.1–1.3×, the Fe CV recorded every mV 0.62× (below). Open:
+    - **A current's scale near its zero (2.0/crossing-scale, landed; the owner's decision).** rtol·max(|I|, Z),
+      Z the passage's size (where the current heads for zero as a line, I·Ï/İ² < 1/2, the largest |I| since;
+      through the zero for Z/|İ_z|), in place of rtol·ΔI over the proposed step, whose timing promise shrank
+      as rtol^1.5 and set κ on the CV's crossing. The CV keeps its try: 6,390 factorizations against κ = √rtol's
+      10,239, its crossing 0.04× of its scale (Z = 7.3 A/m²). A small current's zero after a large one (the Fe
+      cell stepped 10 → 2 mV) is judged against its own passage, 1.8e-5 A/m², not the 3.2e-3 it decayed from.
+      Open: Z rests on three readings' curvature, one step's worth; a current that heads for zero as a line and
+      turns back short of it is judged against the passage's size while it heads there (the promise as
+      written), and against rtol·|I| from the step it turns.
+    - **The carried error over-reads after a kink in the drive, its BDF2 step.** The BE step after the CV's
+      vertex now carries its half steps' Richardson (1.11× the truth where the Taylor defect read 233×). The
+      first BDF2 step after it still takes F̈ across the same relaxation: −244× the truth at 6.02 s, 1.45× its
+      scale, under the try's 2×. Its half steps (depth < 3) could give its in-step F̈ instead; not done.
+    - **A (κ per row from the carried error) measured and not taken:** √rtol where a row's carried ratio
+      passes 0.5, else 1: the fifteen 0.86× and 0.91×, the junction 1.00×, the CV and the axon still
+      abandoned (its tightening near the crossing or on the upstroke comes after the error that misses).
+    - **A per-step stop at 2×** made 7 false fallbacks on the fifteen at 1e-4 (a state passes 2× in the
+      first steps after a jump and is forgotten: the MOS 2.78×, the 0.3 V diode 2.34×); 6× separates them
+      from the junction's 15× and the axon's 3,838× with a margin of 2.2 on fifteen devices, no more.
+    - Chains: a kept try carries its error, up to 2× its scale, into the next call (at κ = √rtol, ~0.2×);
+      a chain whose flow accumulates could reach its 3× sooner. Not seen in the suite's chains; unmeasured.
   - **A current check on the readings (the review's M4).** Each held-voltage current checked on its
     reading's error under the filtered state error, in place of the charge it passed: on the ε = 0 NaCl
     cell at 1 MHz 694 factorizations where the charge's check takes 5,862 (error 0.095× its scale against
@@ -912,6 +939,68 @@ one when this list is worth it.
   the fluxes. It's the index-2 part the jump's projection now handles (its continuity row,
   docs/internals.md); the same row in the step equation, Σ z·(balance) less the stored charge,
   would lift it. Default steps run.
+- **src2: where 2.0 is slower than 1.x** (a list, begun from Stage 4's D2, 1 Dec 2026; times on one
+  busy machine, so the counts are the measure).
+  - **The HBT's cold solve** (test2/hbt.test.js, grading 0, V_BE 1.1 V, V_CE 2 V): was 132 ramp
+    stages, ~6–11 s, against 1.x's ~0.2 s. Found and fixed (loose-ends 3, item 5): each ramp step's
+    Newton started from the last accepted point, the collector contact's held levels jumping by the
+    step while the interior's didn't, and Newton's first correction of that exponential residual is
+    e^Δ − 1, not Δ: the subcollector's electrons −10.219 RT for a true −2.418 at a 1/32 step (e^2.418
+    − 1 = 10.219, to every printed digit; 2.349 at 1/64, 0.830 at 1/128), and the minority holes −92
+    where they move by +2.42 (−3.1 at 1/64, +0.14 at 1/128); maxStep damped the whole step to 0.106 and
+    the holes' corrections grew tenfold an iteration. Now from the line through the last two accepted
+    points (and from the last point where that fails): 10 stages (3 failed), ~0.8 s, every grading;
+    the final states within 5e-15 RT of the old route's. (Not the block solve's accuracy in a level at
+    1e-23 mol/m³, which was the guess.)
+  - **Many port terminals under the promise.** The myelinated axon (test2/saltatory.test.js: 24 port
+    terminals, the nodes', the myelin's and the stimulus) at rtol 1e-4 took 1,109 steps to 0.42 ms
+    under the default promise, its largest 0.53 µs, where `promise: false` takes 210 steps to 30 ms;
+    the test runs promise: false. Which terminal's current sets the steps isn't measured.
+  - The saltatory test itself: 25 s on its 20 µm grid against 1.x's 11 s (D2's report; promise: false
+    both times).
+- **src2 advance: a relaxation's current checked per unit step costs rtol^(−3/4)** (loose-ends 3,
+  items 2 and 3; for the κ-by-carried-error work). The charge check (milneEstimate's gap against
+  h·κ·rtol·|I|) is a check of the current: with the gap c·h³·I/τ² it holds a decay's steps to z = h/τ ≈
+  √(κ·rtol), κ = √rtol under 'global', so z ≈ rtol^(3/4). An ε = 0 capacitive Pt face after a 10 mV jump
+  (test2/surface-fixtures tethered(0.1) with C 1e-3, its surface removed; τ ≈ 2.4e-10 s), to 5τ: 704,
+  3,726, 21,338, 121,528 accepted steps at rtol 1e-3 … 1e-6 (×5.3–5.7 a decade), at error 0.5625, the
+  controller's no-change point; global 1e-5 lands 0.009 of its rtol·|I| off (over-kept ~100×), 'local'
+  at 1e-6 3.0 of it. The 33 e-folds to currentAtol at 1e-6 need ~8e5 steps: the "stall" at ~R_s·C/10
+  with 4000 attempts is that. 1.x's adsorbing port, BV driven cathodic (Stage 4 B5a's vs1x.mjs `cath`):
+  398, 2,211, 12,397, 69,482 steps to 1e-4 s at rtol 1e-3 … 1e-6, so ~4e5 at 1e-7, past maxAttempts;
+  its MHC twin 22 … 3,168, at the same z (1.25e-3 against BV's 1.36e-3 at 1e-4): BV's current falls
+  through 2.9 e-folds in 1e-4 s (τ 3.5e-5 s), MHC's through 0.13 (τ 7.7e-4 s). Nothing ε = 0's, the
+  face's or BV's: any held-voltage relaxation whose current is held to rtol ≤ 1e-6. With the try at
+  κ = 1 (d50f2ba) the BV port is kept at κ = 1 (225 and 704 steps at rtol 1e-4 and 1e-5; 6,975 at 1e-7
+  and 69,483 at 1e-9, ok, its rate 3.203142845e-3 and 3.203143083e-3): fixed there. The RC face isn't:
+  its try reads the current at 5τ 2.79× (rtol 1e-4) and 2.80× (1e-5) its scale, over the try's 2, and
+  the call steps at κ = √rtol as before (its relative error does accumulate over the e-folds, z³/3 a
+  step), where it over-keeps ~100× (0.009 of rtol·|I| at 1e-5): a κ between, sized by the e-folds the
+  current travels, is the open lever.
+- **src2 steady: a rounding floor at equilibrium and Kirchhoff** (loose-ends 3, item 1). A correction at
+  its rows' rounding floor is now taken on Newton's last iteration, unbounded (steady.js floorStall);
+  never earlier, because Kirchhoff, judged at an equilibrium whose currents are themselves rounding
+  (±1e-18 … 1e-22 A/m²), refuses such a state by chance: its tolerance, kirchhoffTol of the currents
+  plus what the last correction moves the supplies by, misses the face's own noise (the correction is
+  in the surface levels; no supply channel reads them). Two tethered couples at 1e-13 bare, 0 V:
+  refused by Kirchhoff when taken at the floor 180 iterations early, passed at the last. And 1e-14
+  bare at 0.1 V still stalls its ramp (now named by Kirchhoff). The well-conditioned fix is the law's:
+  a lattice's laws written on the bare sites' amount Γθ₀ (read from the levels to full precision, as the
+  readout's bare is) for one couple, not on the couples' amounts alone, whose sum near Γ is where the
+  common mode's digits go (u/b: 0.05 RT at 2e-15).
+- **src2 start: 1.x's fuzzer cell without its slow couple** (loose-ends 3, item 4). The cell solves now
+  (start.js 3a, steady.js neutralStart, the solve's budget ladder), but with its solids and without AG⁴⁺
+  + 3e⁻ = A⁺ Newton still stalls at AG⁴⁺'s level (θ 1, iteration 41), G's inventory (151 mol/m³ of G³⁺
+  seeded, all of it N at equilibrium) conserved and redistributed through two fast couples while φ̂
+  moves by ~20 RT; and advance's null start, its rest now solved, doesn't project c0 (G³⁺ 151, AG⁴⁺ 0.35
+  against ~1e-24 and 1e-20 at rest): "Newton exceeded 24 iterations at AG⁴⁺'s level". Not 1.x's test cell.
+- **src2 advance: a gate's window in the step's continuity form** (loose-ends 3, item 7). The reading
+  now joins a current-held gate's plate rows into one cluster (clusters.js joins), so a floating gate
+  over half a strictly neutral region is read; the step's own continuity form and the jump's
+  projection don't (their clusters still opened by the plate), so the step matrix goes singular below
+  the cluster's charging time: the gate held at 1e-3 A/m² refuses at rtol 1e-7, "step size underflows
+  at t=3.9e-10 … singular Schur complement" (as before the reading's change). Its join in the step's
+  form would lift it, with the step's own rule for when continuity replaces Gauss (h·g < 1e-4·a·C).
 - **src2 advance: its cut check at a slow adsorbate.** With an adsorbate's exchange at k = 1e-3
   mol/(m²·s) the consistency harness's advance is refused at its cut check, a gap of 1.38e-23
   against a tolerance of 1.2e-23. The tolerance is scaled by flux, and Newton's rows by amount
@@ -934,7 +1023,11 @@ one when this list is worth it.
   data), 1.x's insertion pair (2.0's host holds neutral Li⁰ instead), and phase separation
   (Cahn–Hilliard: a non-convex Redlich–Kister is refused). Also not yet: Debye–Hückel's
   warnings beyond its range (|ln γ| or κa past 1, warned of since 30 Nov): an ion left out of κ's
-  sum, a model on ε > 0, a reference-less bath's voltage; and statistics in a face's diffuse layer (an analytic layer
+  sum, a model on ε > 0 (1.x's: its single-ion split resolved), a reference-less bath's voltage. Not
+  planned: a bound on a resolved layer's unipolarity (the Neon review's §5.2; measured against the
+  one-loop self-energy in the layer's own profile, the local law is within 11% through Gouy–Chapman
+  layers, and a wall's own screening and images, larger, are outside every statistics model:
+  conditions.js); and statistics in a face's diffuse layer (an analytic layer
   beside ions under a model is refused at compile by name: Gouy–Chapman's isotherm is of ideal ions,
   and its charge would generalise as q² = 2εRT·ΔP over the model's pressure, but its excesses Γ_i
   have no closed form).
@@ -947,17 +1040,22 @@ one when this list is worth it.
   (1990), opened, with his temperature laws (n_i(300 K) = 1.07e10 cm⁻³; src2/data.js). Not yet
   opened: the later n_i's, Sproul and Green 1991 (1.00e10) and Altermatt et al. 2003 (9.65e9, known
   through PVEducation), and Sze for silicon's ε, χ and mobilities, and for Ge and GaAs.
-- **src2 hosts: a battery modeller's notes (the ports review).** A host's insertion is
-  Butler–Volmer in activities, so its exchange current goes as a_Li^α = (θ/(1 − θ))^α·e^{αgθ}: it grows
-  without bound as the host fills (9.95× its θ = 0.5 value at θ = 0.99). DFN's c_s^α(c_max − c_s)^α
-  and Bazant's excluded-site transition state (√(θ(1 − θ)) at α = ½, as the review recalls it, not
-  opened) vanish there instead, 50× apart at θ = 0.99. Both are thermodynamically consistent, and
-  only the kinetics differ. A site-excluding prefactor is the option to add. The port's voltage
+- **src2 hosts: a battery modeller's notes (the ports review).** A host's insertion was
+  Butler–Volmer in activities, its exchange current a_Li^α = (θ/(1 − θ))^α·e^{αgθ}, growing without
+  bound as the host fills (870× the excluded-site form at θ = 0.999, the Neon review's §5.3). Its
+  transition state now takes a site (src2/host.js vacant, 1 Dec): F·k0·θ^α(1 − θ)^{1−α}·e^{αgθ}, Bazant's
+  excluded-site kinetics and DFN's c_s^α(c_max − c_s)^α at α = ½ (both from memory), vanishing at
+  both ends. Both forms are thermodynamically consistent (a positive factor); only the kinetics
+  differ, and a lattice-gas insertion needs its vacancy. Not built: a transition state that feels a
+  share of the interaction g of its own (here g enters Butler–Volmer's α split of the affinity, the
+  vacancy alone the transition state's). The port's voltage
   against the collector is +μ_Li/F, the opposite sign to an OCV against Li/Li⁺ (docs/internals.md
   "Insertion hosts on the slice" says how to read it).
 - **src2 hosts: more of them.** Built: one inserted neutral species on a Frumkin lattice, met
-  through a port's reaction (test2/host.test.js). Not yet: several inserted species sharing sites,
-  tabulated OCV statistics, g ≤ −4 (two phases), a host's face toward an electrolyte region
+  through a port's reaction (test2/host.test.js), on Frumkin's isotherm or a measured OCV table,
+  `ocv: { x, E, muRef, z }` (src2/ocv.js, 1.x's interpolant and its exact monotonicity check: a Frumkin
+  table is the Frumkin host to 1e-10, 1.x's compositions on one table to 1e-13; test2/ocv.test.js).
+  Not yet: several inserted species sharing sites, g ≤ −4 or a table's plateau (two phases), a host's face toward an electrolyte region
   (Donnan or Butler–Volmer with the host's species on its plane), and a host's carrier with its
   own statistics (a semiconducting host).
 - **src2 ports: the rest of 1.x's.** Built: the capacitance and Butler–Volmer through a window
@@ -965,8 +1063,7 @@ one when this list is worth it.
   port-links.test.js); an electrode's surface, Langmuir with 1.x's site kinetics (port-surface.test.js);
   gated membrane ports, cable theory out of them (cable.test.js); a wire on a conductor, a floating
   electrode (wire.test.js). docs/internals.md "A port's links, gates, surface and wire". Not yet:
-  `area` as a profile; `fixed` participants (a metal's own μ, Fe(s)) and Marcus–Hush–Chidsey on a
-  port's reactions; a bath under non-ideal statistics or a graded region; links into an insertion
+  `area` as a profile; a bath under non-ideal statistics or a graded region; links into an insertion
   host; a point window holding one node's level (1.x's `to === from`; a window of no width is refused
   here, as it is for an electrode); reactions in an ε > 0 region (1.x refused them too); a reaction's
   outside participants beyond its terminal species. Limits found: a surface whose sites no reaction
@@ -995,12 +1092,31 @@ one when this list is worth it.
   transport under ideal statistics with every species moving, the volume-averaged velocity solved per
   segment from the closure (a gas's fixed total or a liquid's partial molar volumes) and the region's
   ends, a sealed region's compression (a gas's pressure), and a binary electrolyte's t⁰₊, κ and
-  thermodynamic factor as readouts (test2/stefan.test.js, stefan-frame.test.js). Not yet: a device in
+  thermodynamic factor as readouts (test2/stefan.test.js, stefan-frame.test.js). The diffusion is in
+  the volume frame for a liquid too: the ideal stores under a closure are Flory–Huggins athermal
+  mixing, each potential its level plus v̄_i·λ̂, λ̂ = p̂ − c_T the closure's pressure; the matrix's frame
+  (Newman's, the solvent's potential from Gibbs–Duhem) was a different thermodynamics from the
+  solvent's own store and booked the gap as flow work at v = 0 (the Neon review, 1 Dec). A liquid of
+  two species or more taking room carries λ̂ in its levels (λ̃ at each node, its row uniform mechanical
+  pressure; the region's p̃ a border unknown where an end is open): what a bath, an electrode, a port
+  or a face holds is the full potential, Li | salt | Li's R0 friction's alone (its review, 1 Dec;
+  before, 1.2% high at 1 M, 25% low at 4 M with a large cation), and two reservoirs at two pressures
+  are refused by name. **2.0 blockers, not yet:** where one species alone takes room (a solvent, every
+  solute of v̄ 0) its level stays its store's (with λ̃ there its balance reads v alone and the λ̃ rows'
+  rounding kept it from its floor), so that species held, passed or reacted short of an open end is
+  refused by name (water at a port beside a 100 | 1000 mol/m³ salt gradient moved 0 where van 't Hoff
+  gives 3.08e-9 mol/(m²·s), on every tree since the matrix's frame; with a second species at any v̄,
+  1e-12 will do, the levels carry λ̂ and the flux is van 't Hoff's). **2.x, refused by name for
+  2.0.0:** a liquid of two species or more taking room with ε > 0 (the Maxwell stress in a charged
+  layer's pressure: electrostriction, a piece of its own); a liquid open at both ends with ions there
+  (their pressures can't be compared before the solve). Not yet: Newman's ideal-dilute electrolyte (thermodynamic factor 1 with
+  the ions taking room: the solvent's store from Gibbs–Duhem, one salt only); a pressure readout (p̃ is
+  an unknown, not read out). Not yet: a device in
   the mass frame (its law is built; each box's mass is then conserved, a per-node combination with
   non-integer weights that facts.js's integer conserved combinations can't find); viscous drag (v
   between two open ends is 0, a volume source there refused); a moving boundary (a liquid region with
   no open end whose volume would change: warned, and a port or reaction making volume there refused);
-  a pressure in the levels (μ_i + v̄_i·p: a liquid's osmotic pressure, Đ ∝ 1/p for a gas); a face
+  a pressure difference driving flow (two reservoirs at two pressures, Darcy; Đ ∝ 1/p for a gas); a face
   passing every species of a mixture (two closures on one composition); Maxwell–Stefan under a
   statistics model (its K in place of C in the friction, the thermodynamic factor in the drive), with
   a flow, eddy mixing or a grade. A held current past the limiting current is refused as "the drive
@@ -1040,9 +1156,28 @@ one when this list is worth it.
   transfer's draw across the layer is left out); interface SRH `{ vn, vp, n1 }` at a pinned face, p₁
   = n·p·e^{−a}/n₁ from both sides' μ°, c_ref and the dipole, Fermi–Dirac through srhStat
   (test2/face-reactions.test.js: 1.x's exciton, ion-transfer, face-SRH and pump tests against their
-  closed forms; 1.x on the same definitions to ~1e-15). Saturating `vmax`/`K` refused as dropped.
+  closed forms; 1.x on the same definitions to ~1e-15). Saturating kinetics as a reversible
+  two-state law, `saturating: { vmax, K, vmaxReverse }` (Haldane's; at a face, a membrane, an
+  electrode's face with its layer resolved and a port: test2/saturating.test.js), 1.x's one-sided
+  `vmax`/`K` refused by name (unbounded on reverse drive, its K independent sites'). Not yet (2.x):
+  a two-state law drawn across an analytic layer, or on a face's or a port's sites.
   Not yet: **2.x**, SRH at a capacitive face (its p₁ would follow the drop: a law input, not a
   constant), and a face reaction drawn across a diffuse layer beside no conductor.
+- **A conductor face's surface species in src2 (1 Dec, Stage 4's B5b), done:** 1.x's #37, a port's
+  Langmuir surface on a metal's face: levels of the face's own, Butler–Volmer and Marcus–Hush–Chidsey
+  read at θ/θ₀ with θ₀^(m+R), `bare`, chemical steps on the sites (Volmer–Tafel, A = A(ads)), drawn
+  across an analytic layer with θ₀ inside the draw (draw.js `drawnOnSites`); readouts `theta`, `bare`,
+  `made.surface`; carried by name (test2/surface.test.js: 1.x's tethered couple, Chidsey's relaxation,
+  Laviron's voltammogram and impedance, the electrosorption isotherm, the round-17 cold start, against
+  closed forms and 1.x on the same devices, fixtures/surface-1x.json). Found on the way: the lattice
+  store's capacitance cancelled to 0 past a bare fraction of 1e-16 (1e-3 off at 1e-13), fixed
+  (`statistics@2`); the drawn laws' root cancelled near equilibrium (r̄_f·F_f − r̄_b·F_b: at a = 1e-18
+  MHC's came back half the undrawn rate, and branch refused a drawn MHC couple's start at rest,
+  "Kirchhoff fails" on 7e-22 A/m²), now written about the undrawn rate (`butler-volmer-drawn@2`,
+  `marcus-drawn@2`); and advance after a jump at an ε = 0 capacitive metal face at rtol ≤ 1e-6 stalls at
+  steps of ~1e-14 s near t ≈ R_s·C/10, with or without a surface or reaction (the acid cell of
+  test2/surface-fixtures.js with its surface removed, 4,000 steps to t = 3.9e-11 s at rtol 1e-6): the
+  default rtol passes. Not chased.
 - **Carry, regrid and edit in src2 (30 Nov), done:** src2/carry.js, set() as three verbs. A drive's
   kind (V, I, V behind R) is a control of the call, compiled once per variant and carried with the
   state, and a terminal the call doesn't name keeps the state's drive in every verb (a V state
@@ -1075,12 +1210,26 @@ one when this list is worth it.
   2.0 definition (T required, named regions, keyed faces, ports and light, `capacitance`,
   `'uncharged'`, a bath by its reference with 1.x's guards, `gating` on the face), the kit's pieces,
   1.x's entry points as stubs naming their 2.0 form, and the three worked examples as tests. Not
-  yet: light as a control; `until` and `record: 'steps'`; extensions; a bath under statistics;
-  `driftlet/worker` and the kit's live(), check(), describe(),
-  traces(); user docs (device.md, llms.txt and the README still describe 1.x); a migration page.
+  yet: light as a control; `until` and `record: 'steps'`; extensions; a bath under
+  statistics (check(r) and describe(def) landed in Stage 4's C3, traces()
+  and src2/plot.js in C2, `driftlet/worker` and the kit's live() in C4); user docs (device.md, llms.txt and the README still describe 1.x); a migration page.
   Found on the way, in src2's advance: a BDF2 call whose state carries the last call's step history
   books its first step's `passed` without that step's ΔQ_prev (9e-5 of a blocking plate's change of
   charge; test2/api-facade.test.js holds it as a todo).
+- **src2: speed per frame (1 Dec, 2.0/frame-speed), done:** a waveform's call takes no span/32 step cap
+  (it is linear between its knots, each a breakpoint: `linearDrive`), so a paced frame steps as the
+  straight call would (the Fe CV at 2 mV a frame, 33 steps a frame → 2–4, its two record times a
+  frame the floor); a state's evaluation is remembered by its inputs, so a frame's start, a solve's
+  warnings and readouts copy it; the steady identities in flat arrays (the pn diode's 4.1 → 0.43 ms);
+  solution() made of parts read lazily (the diode's read 3.7 → 0.6 ms). All but the cap bit-identical.
+  Not yet: (1) promise: false's tier. Its trace lands on each record time, which caps the steps at the
+  record spacing; dense output (each record time read from the step's interpolant, built and measured,
+  not merged) takes the Fe CV's cycle in 496 steps against 1,292 but 1.0e-3 of the peak off, against
+  the tier's 6.4e-5 (1.x at 1 mV steps), where 1.x's own pages ran at 4.3e-3 (193 steps traced). Which
+  tier a demo means is the contract's call. (2) The per-iteration cost (evaluate ~0.35 ms and factor
+  plus solve ~0.48 on the 258-node diode against 1.x's ~0.5 for its whole iteration): speed-parity's
+  ground. (3) A drag's warm solve starts from the last state; one extrapolated along the drag would
+  take fewer of its five iterations (not bit-identical; live's to try).
 
 ### The shape: simpler and harder to break
 
@@ -1264,7 +1413,9 @@ notes), ranked by how much each trips an agent writing its first device:
 
 - **Open from Neon's second review (20 Nov 2026).** In a transient, check()'s conservation item
   reads only unreacting stretches, so where every species reacts it says "nothing to conserve",
-  though the conserved moieties (the laws' combinations) are there to check (R2 2.3). And
+  though the conserved moieties (the laws' combinations) are there to check (R2 2.3). (2.0's check(r)
+  checks each conserved combination of the call's drive, reacting moieties included, against the
+  call's start, less what a current drive brought in: Stage 4's C3.) And
   _chargeRows' assumption (above) has now been reached through two doors, Neon 1.1 at the cold
   start and R2 3.1 through set({ grid }). Each is closed where it entered, but the charge rows
   taking the old charge at every node would close the room.

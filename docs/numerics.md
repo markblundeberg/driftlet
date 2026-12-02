@@ -724,8 +724,10 @@ which cost four assemblies per product.
   error is held to a tolerance, and that bounds the returned state's error only where the trajectory
   forgets its errors, a flow that contracts, so an error made early decays, or at worst stays, while
   later ones join it: a decay, a relaxation to rest, a response that follows its drive. 2.0's promise
-  (`advance()`'s head: each quantity within about rtol at the time a call returns, κ = √rtol per step)
-  is measured on fifteen such devices. Where the flow doesn't contract, the errors add up or grow, and
+  (`advance()`'s head: each quantity within about rtol at the time a call returns) is measured on fifteen
+  such devices. Each call is first tried with each step held to rtol and kept where its carried error
+  reads everything the promise covers within twice its scale; else it runs with each step at κ·rtol,
+  κ = √rtol, which keeps the end's error proportional to rtol where errors accumulate. Where the flow doesn't contract, the errors add up or grow, and
   no step's check sees it:
   - On a limit cycle, an oscillation that sustains itself with no drive to lock its phase, the phase
     error grows linearly with time. The Brusselator's cycle at $`b = 3`$ runs fast by 8.1e-5 of $`t`$ at

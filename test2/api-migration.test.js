@@ -167,12 +167,18 @@ const salt = (over = {}) => ({
   contacts: { left: bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Cl-', V: 0 }), right: bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Cl-', V: 0 }) }, grid: { hmin: 2e-9, hmax: 2e-8 }, ...over,
 });
 const stepped = (dev) => dev.advance({ from: dev.solve(), by: 1e-12 });
+// (a port with a plate: 1.x read its V, charge and σ as ports[k]'s)
+const gated = () => compile(salt({ ports: { gate: { region: 'cell', window: [2e-7, 8e-7], area: 1e6, capacitance: { C: 0.2, zeroCharge: 0 }, V: 0.1 } } })).solve();
 const failed = (dev) => dev.solve({ from: dev.solve(), V: { right: 0.7 }, newtonOnly: true, numerics: { maxIterations: 1 } });
 const SPELLINGS = [
   ['kit build()', () => build()], ['kit ohmic(0.5)', () => ohmic(0.5)], ["kit ohmic({ V: 0 }, ['e-'])", () => ohmic({ V: 0 }, ['e-'])],
   ["kit bath(c, 'Cl-')", () => bath({ 'Na+': 1, 'Cl-': 1 }, 'Cl-')], ['kit combine()', () => combine()], ['kit alloy()', () => alloy()],
   ['kit recorder()', () => recorder()], ['kit injector()', () => injector()], ['kit photogeneration()', () => photogeneration()], ['kit recombination()', () => recombination()],
   ['kit hodgkinHuxley({ inside })', () => hodgkinHuxley({ T: 300, inside: {}, outside: {} })],
+  ['kit check(dev, sol)', (dev) => kit.check(dev, dev.solve())],
+  ['kit polarization(dev, sol, { face }, V)', (dev) => kit.polarization(dev, dev.solve(), { face: 0 }, 0)],
+  // (1.x's traces drew any solution object, a posted one too: 2.0's result knows its device, and a copy needs its definition)
+  ['kit traces(a posted result)', (dev) => kit.traces(structuredClone(dev.solve()))],
   ['no T', () => { const { T, ...noT } = def(); compile(noT); }],
   ['a region with no name', () => compile({ ...def(), regions: [{ material: 'Si', length: 1e-6 }] })],
   ['version: 1', () => compile({ ...def(), version: 1 })],
@@ -186,7 +192,10 @@ const SPELLINGS = [
   ['ports as an array', () => compile(salt({ ports: [{ name: 'p', region: 'cell' }] }))],
   ["a port's from", () => compile(salt({ ports: { p: { region: 'cell', from: 0, to: 1e-7 } } }))],
   ['a face reaction by sides', () => compile({ ...def(), interfaces: { 'n|p': { reactions: [{ left: { 'e-': -1 }, right: { 'h+': -1 }, k0: 1 }] } } })],
+  ["a pinned face's gated link", () => compile({ ...def(), interfaces: { 'n|p': { species: { 'e-': { type: 'conductance', G: 1, gates: { m: 1 } } } } } })],
+  ["a conductance at a metal's contact", () => compile({ T: 300, library: [metal('Cu')], regions: [{ name: 'w', material: 'Cu', length: 1e-3 }], contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: { V: 0, terminal: 'e-', species: { 'e-': { type: 'conductance', G: 1e4 } } } } })],
   ['gates without gating', () => { const a = axonDef(); const { gating, ...face } = a.interfaces['out|in']; compile({ ...a, interfaces: { 'out|in': face } }); }],
+  ["a reaction's vmax, K", () => compile(electrode({ reactions: [{ equation: 'Fe3+ + e- = Fe2+', vmax: 1e-6, K: { 'Fe3+': 1 } }] }))],
   ['new Device(def)', () => new Device(def())],
   ['e instanceof DeviceError', () => new Error() instanceof driftlet.DeviceError], ['e instanceof SolverError', () => new Error() instanceof driftlet.SolverError], ['dev.set()', (dev) => dev.set({})],
   ["another device's state", (dev) => dev.edit({ 'regions/n/length': 2e-6 }).solve({ from: dev.solve() })],
@@ -200,12 +209,15 @@ const SPELLINGS = [
   ['advance maxSteps', (dev) => dev.advance({ from: dev.solve(), by: 1e-9, maxSteps: 10 })], ['advance probes', (dev) => dev.advance({ from: dev.solve(), by: 1e-9, probes: [] })],
   ['impedance frequencies', (dev) => dev.impedance({ from: dev.solve(), frequencies: [1] })], ['stability frequencies', (dev) => dev.stability({ from: dev.solve(), frequencies: [1] })],
   ['branch maxSteps', (dev) => dev.branch({ from: dev.solve(), to: 0.1, maxSteps: 10 })],
+  ['stability profiles', (dev) => dev.stability({ from: dev.solve(), profiles: true })], ["a mode's profiles", (dev) => dev.stability({ from: dev.solve() }).modes[0].profiles],
   ['sol.current', (dev) => dev.solve().current], ['sol.terminalVoltage', (dev) => dev.solve().terminalVoltage], ['sol.converged', (dev) => dev.solve().converged],
   ['sol.contacts', (dev) => dev.solve().contacts], ['a failed result\'s terminals', (dev) => failed(dev).terminals],
   ['advance with no record: trace', (dev) => stepped(dev).trace],
   ['trace.current', (dev) => dev.advance({ from: dev.solve(), by: 1e-12, record: { every: 1e-12 } }).trace.current],
   ['trace.terminals.right.charge', (dev) => dev.advance({ from: dev.solve(), by: 1e-12, record: { every: 1e-12 } }).trace.terminals.right.charge],
   ...['plates', 'steady', 'iterations', 'steps', 'history', 'T', 'conservation', 'D'].map((k) => [`sol.${k}`, (dev) => dev.solve()[k]]),
+  ['live onsolution', () => kit.live(def(), { onsolution() {} })], ['live maxRamp', () => kit.live(def(), { maxRamp: 8 })],
+  ['sol.ports[0]', () => gated().ports[0]], ...['V', 'charge', 'sigma', 'current', 'flux', 'area', 'rates', 'coverage'].map((k) => [`sol.ports[k].${k}`, () => gated().ports.gate[k]]),
 ];
 
 test('docs/migration.md: each message it quotes is one 2.0 throws at a 1.x spelling, and each 1.x spelling here is quoted there', () => {
@@ -245,24 +257,15 @@ const electrode = (face = {}) => ({
 });
 const NOT_YET = '**2.0.0, not yet**', LATER = '**2.x**';
 const PENDING = [
-  ["a face's `sheetCharge`", LATER, () => compile({ ...def(), interfaces: { 'n|p': { sheetCharge: 1e-3 } } }), /sheetCharge/],
-  ["a face's `surface`", NOT_YET, () => compile(electrode({ surface: { A: { mu0: 0, capacity: 1e-5, theta0: 0.5 } } })), /surface/],
-  ['links at a pinned face', NOT_YET, () => compile({ ...def(), interfaces: { 'n|p': { species: { 'e-': { type: 'conductance', G: 1 } } } } }), /'equilibrium' and 'blocked'/],
   ['interface SRH', LATER, () => { const a = axonDef(); compile({ ...a, interfaces: { 'out|in': { ...a.interfaces['out|in'], reactions: [{ equation: 'K+(left) + Cl-(right) = 0', srh: { vn: 1, vp: 1 } }] } } }); }, /srh at a capacitive face is planned, 2\.x/],
-  ["`lambda` (Marcus–Hush–Chidsey)", NOT_YET, () => compile(electrode({ reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 10, lambda: units.eV(0.5) }] })), /lambda/],
-  ["a reaction's `vmax`, `K`", '**dropped**', () => compile(electrode({ reactions: [{ equation: 'Fe3+ + e- = Fe2+', vmax: 1e-6, K: { 'Fe3+': 1 } }] })), /vmax/],
   ["a bulk reaction's `kf` as a profile", LATER, () => compile({ ...def(), bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: { x: [0, 2e-6], values: [1e8, 1e8] } } }] }), /profile/],
-  ['contact links `conductance`, `exchange`, `velocity`', NOT_YET, () => compile({ ...def(), contacts: { left: ohmic({ V: 0 }), right: { V: 0, terminal: 'h+', phi: 'bulk', species: { 'h+': { type: 'equilibrium', offset: 0 }, 'e-': { type: 'velocity', S: 1e3 } } } } }), /'equilibrium' and 'blocked'/],
   ["a port's window of no width", LATER, () => compile(salt({ ports: { p: { region: 'cell', window: [5e-7, 5e-7], capacitance: { C: 0.2, zeroCharge: 0 }, V: 0 } } })), /window|width/],
   ["a port's `area` as a profile", LATER, () => compile(salt({ ports: { p: { region: 'cell', window: [2e-7, 8e-7], area: { x: [0, 1e-6], values: [1e6, 1e6] }, capacitance: { C: 0.2, zeroCharge: 0 }, V: 0 } } })), /area|profile/],
   ['custom statistics', LATER, () => { const s = salt(); compile({ ...s, library: undefined, species: s.library[0].species, materials: { water: { ...s.library[0].materials.water, statistics: [{ type: 'custom', evaluate: () => 0 }] } } }); }, /extensions/],
   ['impedance `profiles`', LATER, (dev) => dev.impedance({ from: dev.solve(), f: [1], profiles: true }), /profiles/],
-  ['stability `profiles`', LATER, (dev) => dev.stability({ from: dev.solve(), profiles: true }), /profiles/],
-  ...[['`describe(def)`', ['describe']],
-    ['`check(dev, sol)`', ['check']], ['`traces`, `speciesRole`, `typeset`', ['traces', 'speciesRole', 'typeset']], ['`particles`, `polarization`', ['particles', 'polarization']],
-    ['`live(def, { onsolution })`', ['live']], ['`perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis`', ['perovskiteCell', 'PEROVSKITE_SCANS', 'hysteresis']]]
+  ...[
+    ['`perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis`', ['perovskiteCell', 'PEROVSKITE_SCANS', 'hysteresis']]]
     .map(([row, names]) => [row, NOT_YET, () => { const there = names.filter((n) => kit[n] !== undefined); if (!there.length) throw new Error(`not in src2/kit.js: ${names.join(', ')}`); }, /not in src2\/kit\.js/]),
-  ...[['`driftlet/plot`', 'plot.js'], ['`driftlet/worker`', 'worker.js']].map(([row, file]) => [row, NOT_YET, () => { if (!existsSync(join(root, 'src2', file))) throw new Error(`no src2/${file}`); }, /no src2/]),
 ];
 const rows = page.split('\n').filter((l) => l.startsWith('| '));
 for (const [row, status, call, names] of PENDING) {

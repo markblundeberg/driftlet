@@ -60,6 +60,24 @@ test('named interfaces: a key naming no face, in the wrong order, twice, or ambi
   refuses({ ...named(['lead', 'barrier', 'well', 'barrier2', 'lead2']), interfaces: { 'lead|barrier': { dipole: 0 } } }, /^interfaces\["barrier\|well"\]: an interface between different materials needs an alignment/);
 });
 
+test('with no interfaces written, a face\'s refusal names it by the key that would write it, \'A|B\'', () => {
+  // ('interfaces[0]' named a list the user never wrote: D2's finding 3, two ε = 0 regions of one salt)
+  const { interfaces, ...bare } = hetero();
+  refuses(bare, /^interfaces\["p\|n"\]: an interface between different materials needs an alignment/);
+  const sp = { D: 1e-9, mu0: 0, cRef: 1000 }, c0 = { 'Na+': 10, 'Cl-': 10 };
+  const gel = {
+    T: 298.15, species: [{ name: 'Na+', z: 1 }, { name: 'Cl-', z: -1 }],
+    materials: { gel: { epsr: 0, species: { 'Na+': sp, 'Cl-': sp } }, water: { epsr: 78, species: { 'Na+': sp, 'Cl-': sp } } },
+    regions: [{ name: 'gel', material: 'gel', length: 1e-5, c0 }, { name: 'water', material: 'water', length: 1e-5, c0 }], contacts: { left: {}, right: {} },
+  };
+  refuses(gel, /^interfaces\["gel\|water"\]: a pinned face beside a strictly neutral \(ε = 0\) side has nothing to hold its charge/);
+  // the array's index where the names key no one face (or a region has none): what would write it
+  const { interfaces: _, ...w } = fx.chargedWell(12), named = (names) => ({ ...w, regions: w.regions.map((r, k) => ({ ...r, name: names[k] })) });
+  refuses(named(['lead', 'barrier', 'lead', 'barrier', 'lead']), /^interfaces\[0\]: an interface between different materials needs an alignment/);
+  refuses(named(['lead', 'barrier', 'well', 'barrier2', 'lead2']), /^interfaces\["lead\|barrier"\]: an interface between different materials needs an alignment/);
+  refuses(named(['lead', undefined, 'well', 'barrier2', 'lead2']), /^interfaces\[0\]: an interface between different materials needs an alignment/);
+});
+
 test('planes and gaps: a one-plane face with thin gaps is today\'s dipole, the gaps\' dipoles summed', () => {
   const a = compile(hetero());
   assert.deepEqual(a.spec.faces[0].planes, [{ name: 'face', charge: 0 }]);
@@ -84,7 +102,7 @@ test('planes and gaps: every other structure is refused by name, as planned', ()
   // (no plane, k = 0, is a Donnan face, built: its jump free, so a gap's dipole is refused; test2/donnan.test.js)
   refuses(keyed({ planes: [], gaps: [{ dipole: 0.05 }] }), /interfaces\["p\|n"\]\.gaps: a Donnan face \(phi: 'neutral'\) has a free φ jump/);
   refuses(keyed({ planes: [{ name: 'IHP' }, { name: 'OHP' }], gaps: [{}, {}, {}] }), /\.planes: a face of 2 planes is planned \(2B/);
-  refuses(keyed({ planes: [{ name: 'S', fixedCharge: 0.01 }], dipole: 0.05 }), /\.planes\[0\]\.fixedCharge: a charge on a plane \(a sheet charge\) is planned \(A2\/2B\)/);
+  // (a plane's fixedCharge, a sheet charge, is built: test2/sheet-charge.test.js)
   refuses(keyed({ planes: [{ name: 'S' }], gaps: [{ dipole: 0.05, C: 0.2 }, {}] }), /\.gaps\[0\]\.C: a capacitive gap is planned \(2B/);
   refuses(keyed({ planes: [{ name: 'S', adsorbates: {} }], dipole: 0.05 }), /\.planes\[0\]\.adsorbates: a plane's adsorbates is planned \(2B\)/);
   refuses(keyed({ planes: [{ name: 'S' }], gaps: [{ dipole: 0.05 }] }), /\.gaps: a face of 1 plane has 2 gaps \(edge\|S\|edge\), got 1/);

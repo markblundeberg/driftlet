@@ -49,3 +49,62 @@ test('a driven channel that makes net charge is refused at compile, naming it an
   const model = compile(gels, { records: (r, spec) => [...r, swaps(spec)] });
   assert.ok(model.layout.channels.some((c) => c.id === 'pump' && c.secondLaw === 'driven'));
 });
+
+test('no list a device\'s size spreads into a call\'s arguments (Math.max/min/hypot, push): past ~1e5 it overflows the stack', async () => {
+  // (layout.js's chemical gauge spread every unknown into Math.max: a 9-ion junction's 2,000 cells
+  // threw "RangeError: Maximum call stack size exceeded" in compile, C1's ported junction test; a
+  // port's window into impedance's Math.min would at ~1e5 nodes.) Each spread left is over a list
+  // bounded by the definition, not the grid: listed here with its bound, and each listed one must
+  // still be there.
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const bounded = [
+    ['grid.js', 'Math.max(...least)', 'a region each'],
+    ['definition.js', 'Math.max(...list.filter((j) => j !== i)', 'a Maxwell–Stefan mixture\'s species'],
+    ['definition.js', 'Math.max(...v)', 'a Maxwell–Stefan mixture\'s species'],
+    ['probe.js', 'Math.max(...r.map(Math.abs)', 'a coupled group\'s members'],
+    ['probe.js', 'Math.max(...Lmat.flat()', 'a coupled group\'s members, squared'],
+    ['probe.js', 'Math.max(...S.flat()', 'a coupled group\'s members, squared'],
+    ['probe.js', 'Math.max(...lambda.map(Math.abs))', 'the chemical gauge\'s species'],
+    ['probe.js', 'out.push(...isothermSymmetry(', 'the checks a few samples fail'],
+    ['branch.js', 'fixed.push(...islandPins, ...cutPins(cuts))', 'the islands and cuts'],
+    ['branch.js', 'events.push(...found)', 'a step\'s events'],
+    ['features.js', 'inputs.push(...md.species.map((j) => zetaAt(spec, g, j, mat)));', 'a statistics model\'s species'],
+    ['features.js', 'inputs.push(...md.species.map(zetaOf))', 'a statistics model\'s species'],
+    ['features.js', 'inputs.push(...p.surface.map((_, s) => zs(s)))', 'a port surface\'s species'],
+    ['features.js', 'blocks.push(t.s, ...M)', 'a site\'s species, squared'],
+    ['features.js', 'blocks.push(mat.slotOf[t.i], ...Mm)', 'a statistics model\'s species, squared'],
+    ['features.js', 'blocks.push(mat.slotOf[i], ...M)', 'a statistics model\'s species, squared'],
+    ['features.js', 'channels.push(...faceReactions(', 'a face\'s declared reactions'],
+    ['probe.js', 'Math.max(Math.abs(value), ...Array.from(slope, Math.abs))', 'a law\'s inputs'],
+    ['stability.js', 'all.push(...q.candidates)', 'the modes asked'],
+    ['conditions.js', 'Math.hypot(...v)', 'a layer\'s species'],
+    ['junction.js', 'Math.max(...D)', 'a junction\'s ions'],
+    ['junction.js', 'Math.max(...list.map((p) => Math.max(p.cL, p.cR)))', 'a junction\'s ions'],
+    ['junction.js', 'Math.max(...r.map(Math.abs))', 'a junction\'s ions (Planck\'s shooting residual)'],
+    ['junction.js', 'Math.max(...next.r.map(Math.abs))', 'a junction\'s ions (Planck\'s shooting residual)'],
+  ];
+  const dir = new URL('../src2/', import.meta.url), files = [...readdirSync(dir).filter((f) => f.endsWith('.js')), ...readdirSync(new URL('kernels/', dir)).map((f) => `kernels/${f}`)];
+  const found = [], seen = new Set();
+  for (const f of files) {
+    const text = readFileSync(new URL(f, dir), 'utf8');
+    // each call of Math.max/min/hypot or push, its arguments read to the closing parenthesis: a spread
+    // at its own depth (not inside an array or a nested call) is an argument spread
+    for (const m of text.matchAll(/(Math\.(?:max|min|hypot)|\.push)\(/g)) {
+      let depth = 0, spread = false;
+      for (let k = m.index + m[0].length - 1; k < text.length; k++) {
+        const ch = text[k];
+        if ('([{'.includes(ch)) depth++;
+        else if (')]}'.includes(ch)) { if (--depth === 0) break; }
+        else if (depth === 1 && text.startsWith('...', k)) { spread = true; break; }
+      }
+      if (!spread) continue;
+      const line = text.slice(text.lastIndexOf('\n', m.index) + 1, text.indexOf('\n', m.index)).trim();
+      // (the listed snippet that covers this call: a line may hold two)
+      const covers = (snippet) => { for (let k = text.indexOf(snippet); k >= 0; k = text.indexOf(snippet, k + 1)) if (k <= m.index && m.index < k + snippet.length) return true; return false; };
+      const entry = bounded.find(([file, snippet]) => file === f && covers(snippet));
+      if (entry) seen.add(entry); else found.push(`${f}: ${line}`);
+    }
+  }
+  assert.deepEqual(found, [], 'a spread into a call\'s arguments over a list that can grow with the grid: write it as a loop (or list it here, with its bound)');
+  assert.deepEqual(bounded.filter((e) => !seen.has(e)).map(([file, snippet]) => `${file}: ${snippet}`), [], 'listed as bounded but no longer there: drop it from the list');
+});

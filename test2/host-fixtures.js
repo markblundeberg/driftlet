@@ -6,7 +6,7 @@ import { GAS_CONSTANT, FARADAY as F } from '../src2/constants.js';
 
 export const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / F;
 
-export function slab({ L = 1e-5, D = 1e-14, cMax = 3e4, theta = 0.5, g = 0, mu0 = 0, k0 = 1e-2, w = 2e-9, V, I, sigma = 1e8, grid = { hmin: 1e-9, hmax: 2e-7, ratio: 1.05 }, held = false } = {}) {
+export function slab({ L = 1e-5, D = 1e-14, cMax = 3e4, theta = 0.5, g = 0, mu0 = 0, k0 = 1e-2, alpha = 0.5, w = 2e-9, V, I, sigma = 1e8, grid = { hmin: 1e-9, hmax: 2e-7, ratio: 1.05 }, held = false } = {}) {
   const c0 = theta * cMax;
   // the port at its rest (θ uniform): V = V_T·(ζ(θ) + μ°/RT)
   const rest = VT * (Math.log(theta / (1 - theta)) + g * theta + mu0 / RT);
@@ -20,7 +20,7 @@ export function slab({ L = 1e-5, D = 1e-14, cMax = 3e4, theta = 0.5, g = 0, mu0 
       right: { terminal: 'e-', species: { 'e-': 'equilibrium', ...(held && { Li: { type: 'equilibrium', mu: mu0 + RT * (Math.log(theta / (1 - theta)) + g * theta) } }) } },
     },
     ports: [{ name: 'electrolyte', region: 'host', from: 0, to: w, terminal: 'Li+', area: 1 / w, ...(I !== undefined ? { I } : { V: V ?? rest }),
-      reactions: [{ equation: 'Li+ + e- = Li', k0, alpha: 0.5 }] }],
+      reactions: [{ equation: 'Li+ + e- = Li', k0, alpha }] }],
   };
 }
 
@@ -35,7 +35,8 @@ export const coth = (z) => (z[0] > 300 ? [1, 0] : add([1, 0], div([2, 0], ce2m1(
 export const tanh = (z) => (z[0] > 300 ? [1, 0] : sub([1, 0], div([2, 0], add(ce2m1(z), [2, 0]))));
 
 // The slab's impedance at the port, linearised at a uniform θ (Ω·m², [re, im]): in the window
-// [0, w], jω·c_m·u = D_m·u'' + g_r·(v − u) (the insertion, g_r = a·k0·e^{αζ}, per volume); beyond
+// [0, w], jω·c_m·u = D_m·u'' + g_r·(v − u) (the insertion, g_r = a·k0·e^{αζ}·(1 − θ), per volume: the
+// activity's e^{αζ}, the transition state's site (1 − θ), host.js vacant); beyond
 // it, jω·c_m·u = D_m·u''; u' = 0 at the left face; at L, u' = 0 (blocked: Li stays) or u = 0 (held).
 // u = δζ of Li, v = δ(V_port − V_collector)/V_T, c_m = c_max·dθ/dζ, D_m = D·c_max·θ(1 − θ) (Darken).
 // Inside: u = u_p + B·cosh(q1 x), u_p = g_r v/(g_r + jωc_m), q1² = (jωc_m + g_r)/D_m; beyond:
@@ -44,8 +45,9 @@ export const tanh = (z) => (z[0] > 300 ? [1, 0] : sub([1, 0], div([2, 0], add(ce
 export function slabZ(omega, { L = 1e-5, D = 1e-14, cMax = 3e4, theta = 0.5, g = 0, mu0 = 0, k0 = 1e-2, w = 2e-9, held = false } = {}) {
   const zeta = Math.log(theta / (1 - theta)) + g * theta;
   const cm = (cMax * theta * (1 - theta)) / (1 + g * theta * (1 - theta)), Dm = D * cMax * theta * (1 - theta);
-  // (the rate's prefactor reads the store's ζ = η − μ°/RT, gauge-free: e^{αζ}, not e^{α(ζ + μ°/RT)})
-  const gr = (1 / w) * k0 * Math.exp(0.5 * zeta), jwc = [0, omega * cm];
+  // (the rate's prefactor reads the store's ζ = η − μ°/RT, gauge-free: e^{αζ}, not e^{α(ζ + μ°/RT)}; and
+  // its transition state takes a vacant site, 1 − θ)
+  const gr = (1 / w) * k0 * Math.exp(0.5 * zeta) * (1 - theta), jwc = [0, omega * cm];
   const up = div([gr, 0], add([gr, 0], jwc));
   const q1 = csqrt(div(add(jwc, [gr, 0]), [Dm, 0])), q2 = csqrt(div(jwc, [Dm, 0]));
   const x2 = mul(q2, [L - w, 0]);

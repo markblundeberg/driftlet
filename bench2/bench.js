@@ -29,6 +29,9 @@ import * as fx from '../test2/slice-fixtures.js';
 import * as sf from '../test2/stability-fixtures.js';
 import { feSpec } from '../test2/electrode-fixtures.js';
 import * as df from '../test2/diffuse-fixtures.js';
+import { cvCell, sweep } from '../test2/cv-fixtures.js';
+import { compile as compileDevice } from '../src2/index.js';
+import { semiconductor, ohmic, units } from '../src2/kit.js';
 
 // (2%: above the cross-platform rounding of a counter in the thousands, below one extra
 // factorization in the smallest case's six)
@@ -96,6 +99,30 @@ for (const b of branchCases) {
 // MOS, salt and isomer cases: their 'inertia' counter)
 cases.push({ name: 'ε = 0 salt cell, analytic layers, 0.1 V: stability', setup: () => { const m = compile(df.saltCell({ V: 0.1 })); return { m, s: steadyState(m) }; }, run: ({ m, s }) => stability(m, s) });
 cases.push({ name: 'isomer film 0.1 V: stability, contour', setup: () => { const m = compile(fx.isomers({ V: 0.1 })); return { m, s: steadyState(m) }; }, run: ({ m, s }) => stability(m, s, { contour: true }) });
+// a demo's frame-shaped calls (2.0/frame-speed): the redox page's CV paced at 2 mV a frame, recorded every
+// mV, from a state mid-sweep (its waveform linear between its knots, as the facade's: linearDrive), and the
+// pn page's slider, one 10 mV step solved warm and its profiles read
+cases.push({ name: 'Fe CV at 0.1 V/s: ten paced frames, 2 mV each, recorded every mV, promise: false', runs: 1,
+  setup: () => {
+    const m = compile(cvCell()), sw = sweep(0.1), at = { breakpoints: sw.breakpoints, promise: false, linearDrive: true };
+    const mid = advance(m, steadyState(m, { V: { left: sw.from } }), sw.drive, { t1: 2, ...at });
+    if (!mid.ok) throw new Error(`the sweep to 2 s refused: ${mid.reason}`);
+    return { m, sw, at, s: mid.state };
+  },
+  run: ({ m, sw, at, s }) => {
+    const total = { iterations: 0, accepted: 0, rejected: 0 };
+    let r = { ok: true, state: s };
+    for (let k = 0; k < 10 && r.ok; k++) {
+      r = advance(m, r.state, sw.drive, { t1: r.state.time + 0.02, record: { every: 0.01 }, ...at });
+      for (const key of Object.keys(total)) total[key] += r.diagnostics[key] ?? 0;
+    }
+    return { ok: r.ok, reason: r.reason, diagnostics: total };
+  } });
+cases.push({ name: 'pn diode (258 nodes): a slider step, 0.3 → 0.31 V warm, its profiles read', setup: () => {
+  const um = 1e-6, NA = units.perCm3(1e16), dev = compileDevice({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1.5 * um, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1.5 * um, acceptors: NA }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1 / (1e-6 * NA) } }], grid: { hmin: units.nm(0.5), hmax: units.nm(15) } });
+  return { dev, r: dev.solve({ V: { right: 0.3 } }) };
+}, run: ({ dev, r }) => { const s = dev.solve({ from: r, V: { right: 0.31 } }); void [s.phi, s.V, s.c, s.terminals.right.current]; return s; } });
 
 // --- each driver's own counters, from its result
 function driverCounters(r) {

@@ -1,0 +1,596 @@
+// @ts-check
+// driftlet 2.0's public face, used as an agent would use it, with its types: test2/types.test.js
+// compiles this file under tsc --strict against the declarations `npm run types2` emits ('driftlet',
+// 'driftlet/kit' and 'driftlet/plot' mapped onto them), then runs usage() on the modules themselves.
+// So a field the declarations rename fails the compile, and one the code renames fails the run:
+//  - keys(obj, plan): the plan lists every key of obj's declared type, 1 where it is required and 0
+//    where optional (tsc holds the plan to the type: a key missing, extra or marked wrongly fails),
+//    and at run time every key obj carries must be in the plan and every required one in obj;
+//  - num, arr, f64, str, …: each takes its declared type and checks the value is one (a readout
+//    declared number[] that is a Float64Array fails one side or the other).
+// It imports nothing at run time: the modules come in as arguments, so its 'driftlet' is types only.
+
+/** @typedef {typeof import('driftlet')} Driftlet */
+/** @typedef {typeof import('driftlet/kit')} Kit */
+/** @typedef {typeof import('driftlet/plot')} Plot */
+/** @typedef {import('driftlet').Definition} Definition */
+/** @typedef {import('driftlet').State} State */
+/** @typedef {import('driftlet').Readouts} Readouts */
+/** @typedef {import('driftlet').SolveResult} SolveResult */
+/** @typedef {import('driftlet').AdvanceResult} AdvanceResult */
+/** @typedef {import('driftlet').CarryResult} CarryResult */
+
+/**
+ * @template T
+ * @typedef {{ [K in keyof T]-?: {} extends Pick<T, K> ? 0 : 1 }} KeyPlan
+ */
+
+/** @param {unknown} ok @param {string} message @returns {asserts ok} */
+function need(ok, message) {
+  if (!ok) throw new Error(message);
+}
+/**
+ * @template T
+ * @param {T} obj
+ * @param {NoInfer<KeyPlan<T>>} plan
+ * @param {string} at
+ */
+function keys(obj, plan, at) {
+  need(obj !== null && typeof obj === 'object', `${at}: not an object`);
+  for (const k of Object.keys(obj)) need(Object.hasOwn(plan, k), `${at}.${k}: the code returns it, and its type doesn't declare it`);
+  for (const [k, required] of Object.entries(plan)) need(!required || k in obj, `${at}.${k}: declared required, and the code doesn't return it`);
+}
+/** @param {number} x @param {string} at */
+const num = (x, at) => need(typeof x === 'number', `${at}: declared a number, got ${typeof x}`);
+/** @param {string} x @param {string} at */
+const str = (x, at) => need(typeof x === 'string', `${at}: declared a string, got ${typeof x}`);
+/** @param {boolean} x @param {string} at */
+const bool = (x, at) => need(typeof x === 'boolean', `${at}: declared a boolean, got ${typeof x}`);
+/** @param {number[]} x @param {string} at */
+const arr = (x, at) => need(Array.isArray(x) && x.every((v) => typeof v === 'number'), `${at}: declared number[], got ${x?.constructor?.name}`);
+/** @param {string[]} x @param {string} at */
+const strs = (x, at) => need(Array.isArray(x) && x.every((v) => typeof v === 'string'), `${at}: declared string[]`);
+/** @param {Float64Array} x @param {string} at */
+const f64 = (x, at) => need(x instanceof Float64Array, `${at}: declared a Float64Array, got ${x?.constructor?.name}`);
+/** @param {Record<string, number>} x @param {string} at */
+const nums = (x, at) => { need(x !== null && typeof x === 'object' && !Array.isArray(x), `${at}: declared a record`); for (const [k, v] of Object.entries(x)) num(v, `${at}.${k}`); };
+/** @param {Record<string, number[]>} x @param {string} at */
+const arrs = (x, at) => { need(x !== null && typeof x === 'object' && !Array.isArray(x), `${at}: declared a record`); for (const [k, v] of Object.entries(x)) arr(v, `${at}.${k}`); };
+/** @param {Record<string, string>} x @param {string} at */
+const words = (x, at) => { need(x !== null && typeof x === 'object', `${at}: declared a record`); for (const [k, v] of Object.entries(x)) str(v, `${at}.${k}`); };
+/**
+ * A literal type's value: tsc holds each allowed value to the declared type, the run the value to them.
+ * @template {string} S
+ * @param {S} x
+ * @param {readonly NoInfer<S>[]} allowed
+ * @param {string} at
+ */
+const oneOf = (x, allowed, at) => need(allowed.includes(x), `${at}: ${JSON.stringify(x)}, not one of ${allowed.join(', ')}`);
+/** @param {() => unknown} f @param {string} name @param {string} at */
+const throws = (f, name, at) => {
+  try { f(); } catch (error) { need(error instanceof Error && error.name === name, `${at}: threw ${error instanceof Error ? error.name : error}, not ${name}`); return; }
+  need(false, `${at}: didn't throw`);
+};
+
+// --- the plans: each type's keys, 1 required, 0 optional
+/** @type {KeyPlan<Pick<SolveResult, 'kind' | 'ok' | 'reason' | 'warnings' | 'diagnostics'>>} */
+const ENVELOPE = { kind: 1, ok: 1, reason: 0, warnings: 1, diagnostics: 1 };
+/** @type {KeyPlan<Readouts>} */
+const READOUTS = {
+  x: 1, phi: 1, mu: 1, c: 1, V: 1, Vstd: 1, muStd: 1, flux: 1, region: 1, terminals: 1, interfaces: 1, ports: 1, bulkReactions: 1, amounts: 1,
+  electrodes: 1, resolution: 1, layers: 1, neutralBulk: 1, gridLayers: 1, electrolytes: 1, mixtures: 1, time: 1,
+};
+
+/** @param {State} s @param {string} at */
+function state(s, at) {
+  str(s.modelKey, `${at}.modelKey`);
+  oneOf(s.status, ['steady', 'stepped', 'carried', 'initial'], `${at}.status`);
+  f64(s.u, `${at}.u`);
+  f64(s.uLo, `${at}.uLo`);
+  for (const k of /** @type {const} */ (['V', 'I', 'R'])) if (s.controls[k] !== undefined) nums(s.controls[k] ?? {}, `${at}.controls.${k}`);
+  if (s.time !== undefined) num(s.time, `${at}.time`);
+  if (s.errorBound !== undefined) num(s.errorBound, `${at}.errorBound`);
+}
+
+/** @param {SolveResult | AdvanceResult | CarryResult} r @param {string} at */
+function envelope(r, at) {
+  str(r.kind, `${at}.kind`);
+  bool(r.ok, `${at}.ok`);
+  if (r.reason !== undefined) str(r.reason, `${at}.reason`);
+  for (const w of r.warnings) {
+    str(w.code, `${at}.warnings[].code`);
+    str(w.message, `${at}.warnings[].message`);
+    if (w.where !== undefined) str(w.where, `${at}.warnings[].where`);
+  }
+  need(typeof r.diagnostics === 'object', `${at}.diagnostics`);
+}
+
+/** @param {Readouts} r @param {string} at */
+function readouts(r, at) {
+  arr(r.x, `${at}.x`);
+  arr(r.phi, `${at}.phi`);
+  arr(r.region, `${at}.region`);
+  for (const k of /** @type {const} */ (['mu', 'c', 'V', 'Vstd', 'muStd', 'flux'])) arrs(r[k], `${at}.${k}`);
+  f64(r.amounts, `${at}.amounts`);
+  num(r.time, `${at}.time`);
+  for (const [name, t] of Object.entries(r.terminals)) {
+    const tp = `${at}.terminals.${name}`;
+    keys(t, { V: 1, current: 1, charge: 1, supply: 1, links: 0, conduction: 0, displacement: 0, currentError: 0, currentResolution: 0, ledger: 0 }, tp);
+    num(t.V, `${tp}.V`);
+    num(t.current, `${tp}.current`);
+    num(t.charge, `${tp}.charge`);
+    nums(t.supply, `${tp}.supply`);
+    if (t.links) words(t.links, `${tp}.links`);
+    for (const k of /** @type {const} */ (['conduction', 'displacement', 'currentError', 'currentResolution'])) if (t[k] !== undefined) num(t[k] ?? NaN, `${tp}.${k}`);
+    if (t.ledger) keys(t.ledger, { current: 1, conduction: 1, displacement: 1, resolution: 1 }, `${tp}.ledger`);
+  }
+  for (const [name, f] of Object.entries(r.interfaces)) {
+    const fp = `${at}.interfaces['${name}']`;
+    keys(f, { flux: 1, displacement: 1, gates: 1, planes: 1, adsorbates: 1, rates: 1, made: 1, oneWay: 1, diffuse: 1, links: 1, sheetCharge: 0, theta: 0, bare: 0, V: 1, dipole: 1 }, fp);
+    nums(f.flux, `${fp}.flux`);
+    need(f.displacement === null || typeof f.displacement === 'number', `${fp}.displacement`);
+    nums(f.gates, `${fp}.gates`);
+    nums(f.planes, `${fp}.planes`);
+    for (const [plane, by] of Object.entries(f.adsorbates)) for (const [sp, a] of Object.entries(by)) keys(a, { theta: 1, mu: 1 }, `${fp}.adsorbates.${plane}.${sp}`);
+    for (const rate of f.rates) {
+      keys(rate, { face: 1, name: 1, reaction: 1, equation: 1, rate: 1, total: 1 }, `${fp}.rates[]`);
+      num(rate.rate, `${fp}.rates[].rate`);
+      need(rate.equation === null || typeof rate.equation === 'string', `${fp}.rates[].equation`);
+    }
+    keys(f.made, { left: 1, right: 1, surface: 0 }, `${fp}.made`);
+    nums(f.made.left, `${fp}.made.left`);
+    nums(f.made.right, `${fp}.made.right`);
+    for (const [sp, [toward, back]] of Object.entries(f.oneWay)) { num(toward, `${fp}.oneWay.${sp}[0]`); num(back, `${fp}.oneWay.${sp}[1]`); }
+    keys(f.diffuse, { left: 0, right: 0 }, `${fp}.diffuse`);
+    for (const layer of [f.diffuse.left, f.diffuse.right]) {
+      if (!layer) continue;
+      keys(layer, { psi: 1, charge: 1, excess: 1, plane: 1 }, `${fp}.diffuse[side]`);
+      num(layer.psi, `${fp}.diffuse.psi`);
+      nums(layer.excess, `${fp}.diffuse.excess`);
+    }
+    words(f.links, `${fp}.links`);
+    // (V and dipole: a number where the face has one, enumerable; elsewhere a getter that throws why)
+    if (Object.keys(f).includes('V')) num(f.V, `${fp}.V`);
+    else throws(() => f.V, 'ResultError', `${fp}.V`);
+    if (Object.keys(f).includes('dipole')) num(f.dipole, `${fp}.dipole`);
+    else throws(() => f.dipole, 'ResultError', `${fp}.dipole`);
+  }
+  for (const [name, p] of Object.entries(r.ports)) {
+    const pp = `${at}.ports.${name}`;
+    keys(p, { name: 1, x: 1, nodeCurrent: 1, shunt: 1, beta: 0, Vm: 0, gates: 0, theta: 0, bare: 0 }, pp);
+    arr(p.x, `${pp}.x`);
+    arr(p.nodeCurrent, `${pp}.nodeCurrent`);
+    throws(() => /** @type {any} */ (p).current, 'ResultError', `${pp}.current`);
+    num(p.shunt, `${pp}.shunt`);
+    if (p.beta !== undefined) num(p.beta, `${pp}.beta`);
+  }
+  for (const b of r.bulkReactions) {
+    keys(b, { path: 1, equation: 1, rate: 1, total: 1, regions: 1 }, `${at}.bulkReactions[]`);
+    arr(b.rate, `${at}.bulkReactions[].rate`);
+    num(b.total, `${at}.bulkReactions[].total`);
+    strs(b.regions, `${at}.bulkReactions[].regions`);
+  }
+  for (const e of r.electrodes) {
+    keys(e, { face: 1, name: 1, charge: 1, edgeCell: 1, debye: 1, resolution: 1, diffuse: 0, draw: 0 }, `${at}.electrodes[]`);
+    num(e.charge, `${at}.electrodes[].charge`);
+    for (const d of e.draw ?? []) keys(d, { reaction: 1, species: 1, theta: 1, drawn: 1, shift: 1 }, `${at}.electrodes[].draw[]`);
+  }
+  for (const e of r.resolution) { keys(e, { face: 1, name: 1, side: 1, edgeCell: 1, debye: 1, resolution: 1 }, `${at}.resolution[]`); oneOf(e.side, ['left', 'right'], `${at}.resolution[].side`); }
+  for (const e of r.layers) { keys(e, { face: 1, name: 1, side: 1, debye: 1, span: 1, reach: 1, curvature: 0 }, `${at}.layers[]`); num(e.debye, `${at}.layers[].debye`); oneOf(e.side, ['left', 'right'], `${at}.layers[].side`); }
+  for (const e of r.neutralBulk) { keys(e, { region: 1, name: 1, epsr: 1, kappa: 1, onset: 1 }, `${at}.neutralBulk[]`); num(e.kappa, `${at}.neutralBulk[].kappa`); }
+  for (const e of r.gridLayers) { keys(e, { kind: 1, from: 1, to: 1, node: 1, cell: 1, debye: 1, resolution: 1, readAt: 1, error: 1 }, `${at}.gridLayers[]`); num(e.error, `${at}.gridLayers[].error`); }
+  for (const e of r.electrolytes) {
+    keys(e, { region: 1, name: 1, cation: 1, anion: 1, x: 1, c: 1, t0plus: 1, conductivity: 1, thermodynamicFactor: 1 }, `${at}.electrolytes[]`);
+    arr(e.conductivity, `${at}.electrolytes[].conductivity`);
+  }
+  for (const e of r.mixtures) {
+    keys(e, { region: 1, name: 1, closure: 1, ends: 1, x: 1, velocity: 1, compression: 1 }, `${at}.mixtures[]`);
+    arr(e.velocity, `${at}.mixtures[].velocity`);
+    oneOf(e.closure, ['total', 'volumes'], `${at}.mixtures[].closure`);
+    oneOf(e.ends.left, ['open', 'closed'], `${at}.mixtures[].ends.left`);
+    oneOf(e.ends.right, ['open', 'closed'], `${at}.mixtures[].ends.right`);
+    need(e.compression === null || Array.isArray(e.compression), `${at}.mixtures[].compression`);
+  }
+}
+
+/** @param {SolveResult} r @param {string} at */
+function solved(r, at) {
+  need(r.ok, `${at}: ${r.reason}`);
+  keys(r, { ...ENVELOPE, ...READOUTS, state: 1, start: 1, done: 0 }, at);
+  envelope(r, at);
+  state(r.state, `${at}.state`);
+  oneOf(r.start, ['cold', 'from'], `${at}.start`);
+  if (r.done !== undefined) bool(r.done, `${at}.done`);
+  readouts(r, at);
+}
+
+/**
+ * Every verb's result and every kit helper, on real devices.
+ * @param {{ driftlet: Driftlet, kit: Kit, plot: Plot }} lib
+ */
+export function usage({ driftlet, kit, plot }) {
+  const { compile, FARADAY, GAS_CONSTANT, AVOGADRO, BOLTZMANN, ELEMENTARY_CHARGE, EPS0 } = driftlet;
+  for (const c of [FARADAY, GAS_CONSTANT, AVOGADRO, BOLTZMANN, ELEMENTARY_CHARGE, EPS0]) num(c, 'a constant');
+  const { semiconductor, ohmic, bath, aqueous, metal, AgAgCl, SHE, units, hodgkinHuxley, IONS, METALS, H2O, WATER_EPSR, SEMICONDUCTORS } = kit;
+  need(driftlet.units === kit.units, 'driftlet.units is the kit\'s');
+  for (const [k, v] of Object.entries(IONS)) { num(v.z, `IONS.${k}.z`); num(v.D, `IONS.${k}.D`); num(v.mu0, `IONS.${k}.mu0`); }
+  for (const [k, v] of Object.entries(METALS)) { num(v.rho, `METALS.${k}.rho`); num(v.conductivity, `METALS.${k}.conductivity`); }
+  num(H2O, 'H2O');
+  num(WATER_EPSR, 'WATER_EPSR');
+  num(SEMICONDUCTORS.Si.epsr, 'SEMICONDUCTORS.Si.epsr');
+  for (const [k, f] of Object.entries(units)) num(f(1), `units.${k}(1)`);
+
+  // --- a silicon p-n diode: solve, impedance, stability, branch, advance, regrid, carry, edit
+  const si = semiconductor('Si', { T: 300 });
+  keys(si, { species: 1, materials: 1 }, 'semiconductor');
+  num(si.materials.Si.species['e-'].mu0, "semiconductor('Si').materials.Si.species['e-'].mu0");
+  /** @type {Definition} */
+  const diodeDef = {
+    version: 2, T: 300, library: [si],
+    regions: [{ name: 'n', material: 'Si', length: units.um(1), donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
+    bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+    grid: { hmin: units.nm(1), hmax: units.nm(20) },
+  };
+  const diode = compile(diodeDef);
+  strs(diode.terminals, 'dev.terminals');
+  f64(diode.x, 'dev.x');
+  num(diode.definition.T, 'dev.definition.T');
+  const eq = diode.solve();
+  solved(eq, 'solve');
+  need(eq.start === 'cold', 'a cold solve');
+  const on = diode.solve({ from: eq, V: { right: 0.4 } });
+  solved(on, 'solve from');
+  num(on.terminals.right.current, 'r.terminals.right.current');
+
+  const z = diode.impedance({ from: on, f: [1, 1e3] });
+  need(z.ok, z.reason ?? '');
+  keys(z, { ...ENVELOPE, terminal: 1, f: 1, omega: 1, rates: 0, Z: 1, Y: 1, currents: 1, points: 1 }, 'impedance');
+  for (const t of diode.terminals) { f64(z.currents[t].re, 'impedance.currents[].re'); f64(z.currents[t].im, 'impedance.currents[].im'); }
+  arr(z.f, 'impedance.f');
+  f64(z.omega, 'impedance.omega');
+  f64(z.Z.re, 'impedance.Z.re');
+  f64(z.Y.im, 'impedance.Y.im');
+  for (const p of z.points) { bool(p.ok, 'impedance.points[].ok'); if (p.omega !== undefined) num(p.omega, 'impedance.points[].omega'); }
+  const zs = diode.impedance({ from: on, rates: [-10, 100] });
+  need(zs.ok, zs.reason ?? '');
+  keys(zs, { ...ENVELOPE, terminal: 1, f: 1, omega: 1, rates: 0, Z: 1, Y: 1, currents: 1, points: 1 }, 'impedance (rates)');
+  need(zs.rates !== undefined, 'impedance with rates returns them');
+  f64(zs.rates.re, 'impedance.rates.re');
+  f64(zs.rates.im, 'impedance.rates.im');
+
+  const st = diode.stability({ from: on });
+  keys(st, { ...ENVELOPE, verdict: 1, modes: 1, window: 1 }, 'stability');
+  oneOf(st.verdict, ['stable', 'unstable', 'undecided'], 'stability.verdict');
+  for (const m of st.modes) {
+    keys(m, { re: 1, im: 1, error: 1, profile: 1, left: 1 }, 'stability.modes[]');
+    keys(m.profile, { phi: 1, mu: 1, c: 1, terminals: 1, interfaces: 1, electrodes: 1, ports: 1 }, 'stability.modes[].profile');
+    f64(m.profile.phi.re, 'stability.modes[].profile.phi.re');
+    f64(m.profile.c['e-'].im, "stability.modes[].profile.c['e-'].im");
+    num(m.profile.terminals.right.V.re, 'stability.modes[].profile.terminals.right.V.re');
+    if (m.left) {
+      keys(m.left, { c: 1, terminals: 1, interfaces: 1, electrodes: 1, ports: 1, constrained: 1 }, 'stability.modes[].left');
+      f64(m.left.c['h+'].re, "stability.modes[].left.c['h+'].re");
+      bool(m.left.constrained, 'stability.modes[].left.constrained');
+    }
+  }
+  if (st.window) bool(st.window.complete, 'stability.window.complete');
+
+  const plain = diode.branch({ from: on, terminal: 'right', to: 0.5, stability: false });
+  need(plain.ok && plain.points.every((p) => p.stability === null), 'branch with stability: false marks nothing');
+  const br = diode.branch({ from: on, terminal: 'right', to: 0.5 });
+  need(br.ok, br.reason ?? '');
+  keys(br, { ...ENVELOPE, terminal: 1, points: 1, events: 1, end: 1, state: 1, done: 0 }, 'branch');
+  state(br.state, 'branch.state');
+  for (const p of br.points) {
+    num(p.V, 'branch.points[].V');
+    for (const t of Object.values(p.terminals)) keys(t, { V: 1, current: 1 }, 'branch.points[].terminals[]');
+    num(p.dVds, 'branch.points[].dVds');
+    nums(p.dIdV, 'branch.points[].dIdV');
+    str(p.certified, 'branch.points[].certified');
+    state(p.state, 'branch.points[].state');
+    if (p.stability) { str(p.stability.verdict, 'branch.points[].stability.verdict'); for (const m of p.stability.modes) num(m.re, 'branch.points[].stability.modes[].re'); }
+  }
+  for (const e of br.events) { oneOf(e.kind, ['fold', 'hopf', 'mismatch', 'end'], 'branch.events[].kind'); num(e.V, 'branch.events[].V'); }
+  if (br.end !== null) str(br.end, 'branch.end');
+  const after = diode.solve({ from: br });
+  solved(after, 'solve from a branch');
+
+  const run = diode.advance({
+    from: on, by: 1e-9, V: { right: kit.ramp({ from: 0.4, to: 0.45, duration: 1e-9 }) },
+    record: { every: 2e-10, probes: [{ x: 1.5e-6, species: 'e-', quantity: 'c' }, { x: 5e-7, quantity: 'phi' }, { interface: 'n|p', flux: 'e-' }] },
+  });
+  need(run.ok, run.reason ?? '');
+  keys(run, { ...ENVELOPE, ...READOUTS, state: 1, start: 1, done: 0, trace: 1, impulses: 0 }, 'advance');
+  envelope(run, 'advance');
+  state(run.state, 'advance.state');
+  readouts(run, 'advance');
+  if (run.done !== undefined) bool(run.done, 'advance.done');
+  keys(run.trace, { t: 1, terminals: 1, total: 1, impulses: 1, probes: 0 }, 'advance.trace');
+  arr(run.trace.t, 'advance.trace.t');
+  for (const [name, t] of Object.entries(run.trace.terminals)) {
+    keys(t, { V: 1, current: 1, passed: 1, currentError: 0, currentResolution: 0, currentScale: 0 }, `advance.trace.terminals.${name}`);
+    arr(t.current, `advance.trace.terminals.${name}.current`);
+    arr(t.passed, `advance.trace.terminals.${name}.passed`);
+  }
+  nums(run.trace.total, 'advance.trace.total');
+  for (const p of run.trace.probes ?? []) arr(p, 'advance.trace.probes[]');
+  need(run.trace.probes?.length === 3, 'three probes');
+  const quick = diode.advance({ from: on, by: 1e-9, promise: false, budgetMs: 0 });
+  keys(quick, { ...ENVELOPE, ...READOUTS, state: 1, start: 1, done: 0, trace: 1, impulses: 0 }, 'advance (budget)');
+  throws(() => quick.trace, 'ResultError', 'advance.trace without record');
+
+  const fine = diode.regrid({ hmin: units.nm(0.5), regions: { p: { hmax: units.nm(10) } } });
+  const moved = fine.carry(on.state);
+  need(moved.ok, moved.reason ?? '');
+  keys(moved, { ...ENVELOPE, ...READOUTS, state: 1, restarted: 0, carried: 0 }, 'carry');
+  envelope(moved, 'carry');
+  readouts(moved, 'carry');
+  if (moved.restarted !== undefined) bool(moved.restarted, 'carry.restarted');
+  solved(fine.solve({ from: moved }), 'solve from a carry');
+  const lit = compile({ ...diodeDef, light: { sun: { material: 'Si', flux: 1e-3, alpha: 1e5, toward: '+x' } } }).solve();
+  solved(lit, 'a lit diode');
+  const thick = diode.edit({ 'regions/n/length': units.um(2) });
+  solved(thick.solve(), 'an edited device');
+
+  // a failed call: its readouts and state throw why, its keys those of an ok one
+  const failed = diode.solve({ from: eq, V: { right: 3 }, newtonOnly: true, numerics: { maxIterations: 2 } });
+  need(!failed.ok, 'a Newton run of 2 iterations to 3 V fails');
+  keys(failed, { ...ENVELOPE, ...READOUTS, state: 1, start: 1, done: 0 }, 'failed solve');
+  need(failed.reason !== undefined, 'a failed result says why');
+  str(failed.reason, 'failed.reason');
+  throws(() => failed.state, 'ResultError', 'failed.state');
+  throws(() => failed.terminals, 'ResultError', 'failed.terminals');
+
+  // wrong calls throw a CallError; retired spellings their rename
+  throws(() => diode.solve({ from: undefined }), 'CallError', 'solve({ from: undefined })');
+  throws(() => diode.set(), 'CallError', 'dev.set()');
+  throws(() => diode.step(1e-9), 'CallError', 'dev.step()');
+  throws(() => diode.solution(), 'CallError', 'dev.solution()');
+  throws(() => diode.grid, 'CallError', 'dev.grid');
+  throws(() => diode.solver, 'CallError', 'dev.solver');
+  throws(() => new driftlet.Device(), 'CallError', 'new Device()');
+  throws(() => new driftlet.DeviceError(), 'CallError', 'new DeviceError()');
+  throws(() => new driftlet.SolverError(), 'CallError', 'new SolverError()');
+  throws(() => compile({ T: 300, regions: [{ name: 'x', material: 'nope', length: 1e-6 }] }), 'DefinitionError', 'compile of a definition with no such material');
+  for (const E of [driftlet.CallError, driftlet.ResultError, driftlet.DefinitionError, kit.KitError]) need(new E('m').message === 'm', `new ${E.name}(message)`);
+  for (const f of [kit.build, kit.layer, kit.combine, kit.alloy, kit.recorder, kit.injector, kit.photogeneration, kit.recombination]) throws(() => f(), 'KitError', `${f.name}()`);
+  for (const f of [driftlet.build, driftlet.layer, driftlet.combine, driftlet.alloy, driftlet.recorder, driftlet.injector, driftlet.photogeneration, driftlet.recombination]) throws(() => f({}), 'KitError', `${f.name}({})`);
+
+  // --- the Fe³⁺/Fe²⁺ cell: a metal's face, a bath, a CV
+  const water = aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 });
+  num(water.materials.water.species['K+'].D, "aqueous(…).materials.water.species['K+'].D");
+  const pt = metal('Pt');
+  num(pt.materials.Pt.conductor.conductivity, 'metal(…).conductor.conductivity');
+  const couple = kit.half('Fe3+ + e- = Fe2+');
+  keys(couple, { equation: 1, fixed: 0 }, 'half');
+  const cellBath = bath({ 'K+': 1000, 'Cl-': 1020.003, 'Fe3+': 1e-3, 'Fe2+': 10 }, { reference: AgAgCl, V: 0 });
+  keys(cellBath, { bath: 1, V: 0, I: 0, R: 0 }, 'bath');
+  keys(cellBath.bath, { c: 1, reference: 1, offset: 0, material: 0, sealed: 0 }, 'bath.bath');
+  const lead = ohmic({ carriers: ['e-'] });
+  keys(lead, { terminal: 1, phi: 1, species: 1, V: 0, I: 0, R: 0 }, 'ohmic');
+  oneOf(lead.phi, ['bulk'], 'ohmic.phi');
+  for (const link of Object.values(lead.species)) { oneOf(link.type, ['equilibrium'], 'ohmic.species[].type'); num(link.offset, 'ohmic.species[].offset'); }
+  /** @type {Definition} */
+  const feDef = {
+    version: 2, T: 298.15, library: [water, pt],
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: 250e-6 }],
+    interfaces: { 'Pt|water': { capacitance: { C: 0.2, zeroCharge: { E: 0, vs: { equation: couple.equation, at: { 'Fe3+': 1000, 'Fe2+': 1000 } } } }, diffuse: { epsr: 78.3 }, reactions: [{ ...couple, k0: 10 }] } },
+    contacts: { left: lead, right: cellBath },
+    grid: { hmin: 10e-9, hmax: 2e-6 },
+  };
+  const cell = compile(feDef);
+  const rest = cell.solve({ V: { left: 0.3 } });
+  solved(rest, 'the Fe cell');
+  need(rest.interfaces['Pt|water'].rates.length === 1 && rest.electrodes.length === 1 && rest.layers.length === 1, 'the Fe cell reads its face');
+  const cv = cell.advance({ from: rest, by: 0.1, V: { left: kit.triangle({ from: 0.3, to: 0.4, period: 0.2 }) }, record: { every: 0.05 }, promise: false, rtol: 1e-3, maxStep: 0.05 });
+  need(cv.ok, cv.reason ?? '');
+  arr(cv.trace.terminals.left.current, 'cv.trace.terminals.left.current');
+  arr(kit.level(rest, couple), 'level(r, half)');
+  arr(kit.level(rest, AgAgCl, { standard: false }), 'level(r, AgAgCl)');
+  num(SHE.offset, 'SHE.offset');
+  const pol = kit.polarization(rest, { interface: 'Pt|water' }, [0.3, 0.35], { surface: 'held' });
+  keys(pol, { V: 1, current: 1, reactions: 1, bare: 0, coverage: 0 }, 'polarization');
+  arr(pol.current, 'polarization.current');
+  for (const rx of pol.reactions) {
+    keys(rx, { equation: 1, level: 1, rate: 1, current: 1, equilibrated: 0 }, 'polarization.reactions[]');
+    arr(rx.rate, 'polarization.reactions[].rate');
+    num(rx.level, 'polarization.reactions[].level');
+  }
+
+  // --- a gated membrane (Hodgkin and Huxley's axon) and a permeable one: gates, V, dipole, oneWay
+  const hh = hodgkinHuxley({ T: 279.45 });
+  keys(hh, { gates: 1, gating: 1, species: 1 }, 'hodgkinHuxley');
+  const ions = { 'Na+': 1.334e-9, 'K+': 1.957e-9, 'Cl-': 2.032e-9, 'A-': 0.5e-9 };
+  // (the baths at Hodgkin and Huxley's Nernst levels, 50, −77 and −54.4 mV, at 6.3 °C)
+  const VTax = (GAS_CONSTANT * 279.45) / FARADAY, inside = { 'Na+': 50, 'K+': 400, 'Cl-': 40, 'A-': 410 };
+  const outside = { 'Na+': 50 * Math.exp(0.05 / VTax), 'K+': 400 * Math.exp(-0.077 / VTax), 'Cl-': 40 * Math.exp(0.054387 / VTax), 'A-': 0 };
+  outside['A-'] = outside['Na+'] + outside['K+'] - outside['Cl-'];
+  /** @param {Definition['interfaces']} interfaces @returns {Definition} */
+  const membrane = (interfaces) => ({
+    version: 2, T: 279.45,
+    species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'K+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }, { name: 'A-', z: -1, cRef: 1000 }],
+    materials: { water: { epsr: 0, species: Object.fromEntries(Object.entries(ions).map(([s, D]) => [s, { D, mu0: 0 }])) } },
+    regions: [{ name: 'out', material: 'water', length: 1e-6 }, { name: 'in', material: 'water', length: 1e-6 }],
+    interfaces,
+    contacts: { left: bath(outside, { reference: 'phi', V: 0 }), right: bath(inside, { reference: 'phi', I: 0 }) },
+    grid: { hmin: 20e-9, hmax: 0.2e-6 },
+  });
+  const axon = compile(membrane({ 'out|in': { capacitance: { C: units.uFperCm2(1) }, diffuse: { epsr: 78.3 }, gates: hh.gates, gating: { ...hh.gating, inside: 'in' }, species: { ...hh.species, 'A-': 'blocked' } } }));
+  for (const [face, g] of Object.entries(axon.gating)) { num(g.k, `dev.gating['${face}'].k`); str(g.inside, `dev.gating['${face}'].inside`); oneOf(g.voltage, ['membrane', 'bath-to-bath'], `dev.gating['${face}'].voltage`); }
+  oneOf(hh.gating.voltage, ['bath-to-bath'], 'hodgkinHuxley.gating.voltage');
+  for (const g of Object.values(hh.gates)) for (const rate of [g.alpha, g.beta]) oneOf(rate.type, ['exp', 'sigmoid', 'expLinear'], 'hodgkinHuxley.gates[].type');
+  for (const ch of Object.values(hh.species)) oneOf(ch.type, ['conductance'], 'hodgkinHuxley.species[].type');
+  const axonRest = axon.solve();
+  solved(axonRest, 'the axon');
+  nums(axonRest.interfaces['out|in'].gates, 'the axon gates');
+  num(axonRest.interfaces['out|in'].V, "the axon's membrane V");
+  const ghk = compile(membrane({ 'out|in': { capacitance: { C: units.uFperCm2(1) }, diffuse: { epsr: 78.3 }, species: { 'Na+': { type: 'permeability', P: 1e-9 }, 'K+': { type: 'permeability', P: 2e-8 }, 'Cl-': { type: 'permeability', P: 5e-9 }, 'A-': 'blocked' } } })).solve();
+  solved(ghk, 'a GHK membrane');
+  need(Object.keys(ghk.interfaces['out|in'].oneWay).length === 3, 'oneWay for each permeating species');
+  num(kit.ghkCurrent(1, 50, 437, -0.065, 279.45), 'ghkCurrent');
+  num(kit.henderson({ 'K+': 100, 'Cl-': 100 }, { 'K+': 10, 'Cl-': 10 }, IONS), 'henderson');
+  num(kit.planck({ 'K+': 100, 'Cl-': 100 }, { 'K+': 10, 'Cl-': 10 }, IONS, { T: 298.15 }), 'planck');
+
+  // --- a gate on a film (a port), and a concentrated electrolyte (mixtures, electrolytes)
+  const VT = (GAS_CONSTANT * 298.15) / FARADAY;
+  /** @type {import('driftlet').ContactDef} */
+  const end = { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'uncharged' };
+  const tft = compile({
+    T: 298.15, species: [{ name: 'e-', z: -1, cRef: 46 }], materials: { film: { epsr: 0, species: { 'e-': { D: 1e-2 * VT, mu0: 0 } } } },
+    regions: [{ name: 'channel', material: 'film', length: 10e-6 }],
+    contacts: { left: end, right: { ...end, V: 0.1 } },
+    ports: { gate: { region: 'channel', V: 1, area: 1e8, capacitance: { C: 1e-3, zeroCharge: 0.3 } } },
+    grid: { hmin: 10e-6 / 400, hmax: 10e-6 / 50 },
+  }).solve();
+  solved(tft, 'a TFT');
+  num(tft.terminals.gate.charge, 'the gate terminal\'s charge');
+  arr(tft.ports.gate.nodeCurrent, 'the gate port\'s current per node');
+  const mixed = compile({
+    T: 298.15, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
+    materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { 'Li+': 0, 'X-': 0, S: 1 / 30000 } }, D: { 'Li+|S': 1e-9, 'X-|S': 2e-9, 'Li+|X-': 3e-10 } } } },
+    regions: [{ name: 'el', material: 'el', length: 1e-4, c0: { 'Li+': 1000, 'X-': 1000 } }],
+    contacts: { left: bath({ 'Li+': 1000, 'X-': 1000, S: 30000 }, { reference: 'X-', V: 0 }), right: bath({ 'Li+': 1000, 'X-': 1000, S: 30000 }, { reference: 'X-', V: 0 }) },
+  }).solve();
+  solved(mixed, 'a Maxwell–Stefan electrolyte');
+  need(mixed.mixtures.length === 1 && mixed.electrolytes.length === 1, 'a mixture and an electrolyte');
+
+  // --- the kit's other helpers
+  const p = kit.pulse({ start: 1e-3, width: 1e-3, amplitude: 0.1 });
+  keys(p, { t: 1, values: 1 }, 'pulse');
+  const sq = kit.square({ high: 1, low: 0, period: 1e-3 });
+  keys(sq, { t: 1, values: 1, repeat: 1 }, 'square');
+  keys(kit.shift(sq, 1e-3), { t: 1, values: 1, repeat: 1 }, 'shift(wave, by)');
+  keys(kit.shift(p, on), { t: 1, values: 1 }, 'shift(wave, r)');
+  keys(kit.tabulate((x) => x * x, { x0: 0, x1: 1e-6, n: 5 }), { x: 1, values: 1 }, 'tabulate');
+  const side = /** @type {const} */ ({ material: 'Si', anchor: 'e-', offset: 4.05 });
+  num(kit.vacuumLevel(diodeDef, side), 'vacuumLevel');
+  num(kit.vacuumDipole(diodeDef, side, side), 'vacuumDipole');
+  num(kit.vacuumZeroCharge(diodeDef, 4.5, side), 'vacuumZeroCharge');
+  const t = kit.trap(si, { density: units.perCm3(1e15), tauN: 1e-6, tauP: 1e-6 });
+  keys(t, { library: 1, bulkReactions: 1, c0: 1, trap: 1 }, 'trap');
+  keys(t.trap, { name: 1, material: 1, empty: 1, full: 1, density: 1, n1: 1, ni: 1 }, 'trap().trap');
+  nums(kit.trapC0(t, { donors: units.perCm3(1e16) }), 'trapC0');
+  for (const w of kit.unitWarnings({ ...diodeDef, T: 3 })) keys(w, { code: 1, message: 1, where: 1 }, 'unitWarnings[]');
+  str(kit.describe(diodeDef), 'describe');
+  const report = kit.check(on);
+  keys(report, { ok: 1, items: 1, text: 1 }, 'check');
+  for (const it of report.items) {
+    keys(it, { name: 1, ok: 1, summary: 1, details: 0 }, 'check.items[]');
+    need(it.ok === null || typeof it.ok === 'boolean', 'check.items[].ok');
+  }
+  const tr = kit.traces(on, { energy: true });
+  keys(tr, { x: 1, series: 1, regions: 1, faces: 1, range: 1, energy: 1 }, 'traces');
+  for (const s of tr.series) {
+    keys(s, { id: 1, label: 1, kind: 1, species: 0, role: 1, slot: 1, shift: 0, y: 1 }, 'traces.series[]');
+    oneOf(s.kind, ['level', 'standard', 'phi', 'redox', 'redox-standard'], 'traces.series[].kind');
+    oneOf(s.role, ['electron', 'cation', 'anion', 'redox', 'phi'], 'traces.series[].role');
+    arr(s.y, 'traces.series[].y');
+  }
+  for (const r of tr.regions) keys(r, { name: 1, material: 1, x0: 1, x1: 1, graded: 0 }, 'traces.regions[]');
+  const role = kit.speciesRole(on, 'e-');
+  keys(role, { role: 1, slot: 1 }, 'speciesRole');
+  oneOf(role.role, ['electron', 'cation', 'anion'], 'speciesRole.role');
+  str(kit.typeset('SO42-', -2), 'typeset');
+
+  const swarm = kit.particles(on, { dots: 20, cells: 40, random: () => 0.5 });
+  /** @param {import('driftlet/kit').Swarm} sw @param {string} at */
+  const swarmed = (sw, at) => {
+    keys(sw, { cells: 1, species: 1, weight: 1, sea: 1, dots: 1, events: 1, crossed: 1, time: 1, step: 1, update: 1, expected: 1 }, at);
+    for (const c of sw.cells) keys(c, { x0: 1, x1: 1, region: 1 }, `${at}.cells[]`);
+    nums(sw.weight, `${at}.weight`);
+    for (const d of sw.dots) keys(d, { species: 1, cell: 1, x: 1 }, `${at}.dots[]`);
+    for (const e of sw.events) { keys(e, { species: 1, kind: 1, x: 1, dir: 0 }, `${at}.events[]`); oneOf(e.kind, ['in', 'out', 'made', 'unmade', 'cross'], `${at}.events[].kind`); }
+    for (const [nm, c] of Object.entries(sw.crossed)) { keys(c, { up: 1, down: 1 }, `${at}.crossed.${nm}`); f64(c.up, `${at}.crossed.${nm}.up`); }
+    for (const [nm, sea] of Object.entries(sw.sea)) need(sea instanceof Uint8Array, `${at}.sea.${nm}: declared a Uint8Array`);
+    num(sw.time, `${at}.time`);
+    f64(sw.expected(sw.species[0]), `${at}.expected()`);
+  };
+  swarmed(swarm, 'particles');
+  swarmed(swarm.step(1e-12), 'particles.step()');
+  need(swarm.events.length > 0, 'a step of a biased diode moves dots in and out');
+  swarmed(swarm.update(on, { resample: true }), 'particles.update()');
+
+  // --- live (its answers are promises, which test2/live.test.js holds; here its shape, and the info's type)
+  /** @param {import('driftlet/kit').LiveInfo} info */
+  const told = (info) => { num(info.ms, 'LiveInfo.ms'); bool(info.failed, 'LiveInfo.failed'); };
+  const lv = kit.live(diodeDef, { budgetMs: 12, promise: false, onresult: (r, info) => { told(info); need(r.ok, 'onresult gets a result'); } });
+  keys(lv, { set: 1, edit: 1, define: 1, advance: 1, ready: 1, result: 1, device: 1, close: 1 }, 'live');
+  need(lv.ready instanceof Promise && lv.result === null, 'live: ready a promise, no result yet');
+  /** @type {Promise<import('driftlet/kit').LiveAnswer>[]} */
+  const owed = [lv.set({ V: { right: 0.1 } }), lv.edit({ 'regions/n/donors': 1 }), lv.define(diodeDef), lv.advance({ by: 1e-9, budgetMs: 4 })];
+  need(owed.every((p) => p instanceof Promise), 'live: each change a promise');
+  lv.close();
+
+  // --- plot
+  str(plot.bandDiagram(on, { energy: true, width: 400 }), 'bandDiagram');
+  str(plot.levelChart(kit.traces(rest), { height: 300 }), 'levelChart');
+  str(plot.themeColor('cation', 1, { dark: true }), 'themeColor');
+  for (const part of plot.labelParts('V_{e⁻}')) keys(part, { text: 1, sub: 1 }, 'labelParts[]');
+  need(typeof plot.THEME === 'object', 'THEME');
+}
+
+/**
+ * The definition's types against the facade's own key lists (api-definition.js DEFINITION_KEYS):
+ * each level's plan lists its type's keys (tsc holds it to the type) and must be the code's list, both
+ * ways, but for a key the code names only to refuse it (REFUSED, with why). And each key a type marks
+ * required, left out of a definition compile takes, is refused (a type that asks for one compile
+ * doesn't need would refuse a definition that works).
+ * @param {Record<string, readonly string[]>} code
+ * @param {{ driftlet: Driftlet, kit: Kit }} lib
+ */
+export function definitionKeys(code, { driftlet, kit }) {
+  const REFUSED = { interface: { sheetCharge: 'a charged plane is 2.x: compile refuses it, naming that' } };
+  // (annotated, not cast: a cast skips the check of keys the type lacks)
+  /** @type {KeyPlan<Definition>} */
+  const definitionPlan = { version: 0, T: 1, library: 0, species: 0, materials: 0, regions: 1, interfaces: 0, contacts: 0, ports: 0, bulkReactions: 0, light: 0, grid: 0, geometry: 0 };
+  /** @type {KeyPlan<import('driftlet').RegionDef>} */
+  const regionPlan = { name: 1, material: 1, length: 1, c0: 0, fixedCharge: 0, donors: 0, acceptors: 0, grade: 0, velocity: 0, mixing: 0, grid: 0 };
+  /** @type {KeyPlan<import('driftlet').InterfaceDef>} */
+  const interfacePlan = { capacitance: 0, diffuse: 0, inner: 0, reactions: 0, gates: 0, gating: 0, species: 0, phi: 0, dipole: 0, step: 0, planes: 0, gaps: 0, surface: 0, sheetCharge: 0 };
+  /** @type {KeyPlan<import('driftlet').ContactDef>} */
+  const contactPlan = { V: 0, I: 0, R: 0, terminal: 0, species: 0, phi: 0, capacitance: 0, bath: 0 };
+  /** @type {KeyPlan<import('driftlet').PortDef>} */
+  const portPlan = { region: 1, window: 0, V: 0, I: 0, R: 0, terminal: 0, offset: 0, area: 0, capacitance: 0, reactions: 0, species: 0, surface: 0, gates: 0, bath: 0 };
+  /** @type {KeyPlan<import('driftlet').BathDef>} */
+  const bathPlan = { c: 1, reference: 1, offset: 0, material: 0, sealed: 0 };
+  /** @type {KeyPlan<import('driftlet').GridOptions>} */
+  const gridPlan = { hmin: 0, hmax: 0, ratio: 0, minCells: 0, hLeft: 0, hRight: 0 };
+  /** @type {{ [level: string]: Record<string, 0 | 1> }} */
+  const plans = { definition: definitionPlan, region: regionPlan, interface: interfacePlan, contact: contactPlan, port: portPlan, bath: bathPlan, grid: gridPlan };
+  need(Object.keys(code).sort().join() === Object.keys(plans).sort().join(), `the code's levels ${Object.keys(code)} against the plans' ${Object.keys(plans)}`);
+  for (const [level, plan] of Object.entries(plans)) {
+    /** @type {Record<string, string>} */
+    const refused = /** @type {Record<string, Record<string, string>>} */ (REFUSED)[level] ?? {};
+    for (const k of code[level]) need(k in plan || k in refused, `${level}.${k}: compile takes it, and its type doesn't declare it`);
+    for (const k of Object.keys(plan)) need(code[level].includes(k), `${level}.${k}: its type declares it, and compile refuses it`);
+  }
+  // required keys: each left out of a definition that compiles is refused (each the plans mark 1)
+  const required = Object.entries(plans).flatMap(([level, plan]) => Object.entries(plan).filter(([, r]) => r).map(([k]) => `${level}.${k}`));
+  const dropped = ['definition.T', 'definition.regions', 'region.name', 'region.material', 'region.length', 'port.region', 'bath.c', 'bath.reference'];
+  need(required.sort().join() === dropped.sort().join(), `the required keys ${required} are the ones dropped below, ${dropped}`);
+  const { compile } = driftlet, { ohmic, bath, semiconductor } = kit;
+  /** @returns {Definition} */
+  const base = () => ({
+    T: 300, library: [semiconductor('Si')],
+    regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: 1 }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
+    ports: { probe: { region: 'n', window: [2e-7, 4e-7], area: 1e6, capacitance: { C: 1e-3, zeroCharge: 0 }, V: 0 } },
+    light: { sun: { material: 'Si', flux: 1e-3, alpha: 1e5 } },
+  });
+  compile(base());
+  /** @param {(d: any) => void} drop @param {string} at */
+  const refusedWithout = (drop, at) => { const d = base(); drop(d); throws(() => compile(d), 'DefinitionError', `${at} left out`); };
+  refusedWithout((d) => { delete d.T; }, 'T');
+  refusedWithout((d) => { delete d.regions; }, 'regions');
+  for (const k of ['name', 'material', 'length']) refusedWithout((d) => { delete d.regions[0][k]; }, `regions[0].${k}`);
+  refusedWithout((d) => { delete d.ports.probe.region; }, 'ports.probe.region');
+  refusedWithout((d) => { delete d.light.sun.material; }, 'light.sun.material');
+  const salt = () => ({ T: 298.15, species: [{ name: 'K+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }], materials: { w: { epsr: 0, species: { 'K+': { D: 2e-9, mu0: 0 }, 'Cl-': { D: 2e-9, mu0: 0 } } } }, regions: [{ name: 'w', material: 'w', length: 1e-5 }] });
+  compile({ ...salt(), contacts: { left: bath({ 'K+': 10, 'Cl-': 10 }, { reference: 'Cl-', V: 0 }) } });
+  for (const k of ['c', 'reference']) {
+    const contact = bath({ 'K+': 10, 'Cl-': 10 }, { reference: 'Cl-', V: 0 });
+    delete /** @type {any} */ (contact.bath)[k];
+    throws(() => compile({ ...salt(), contacts: { left: contact } }), 'DefinitionError', `a bath's ${k} left out`);
+  }
+}

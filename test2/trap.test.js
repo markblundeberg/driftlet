@@ -136,3 +136,62 @@ test("trap() writes plain data, 1.x's library and reactions, and refuses what is
   kitError(() => trapC0(t, { donors: -1 }), /the layer's doping/);
   kitError(() => trapC0(t1, { donors: 1 }), /t is what trap\(\) returned/);
 });
+
+// A pn junction with its traps, stepped. Each node's trap total X⁰ + X⁻ is a conserved combination of
+// its own (two immobile one-row stretches), and each stretch's budget was audited tighter than
+// Newton's row test admits: a capture's one-way rates are ~3e16 times its net in a neutral region, so
+// its net is known no better than a level change of levelTol moves it (2e-14 RT across its
+// conductance), and a jump's first step was refused there at every h (4.1e-38 of 2.6e-37 mol/m²
+// against 1.7e-38, the row's own floor 6.6e-24). The trap empties at e_n + e_p ≈ 1.5e3 /s (a midgap
+// level), so 20 ms relaxes it e^−29: there the stepped state is the steady state at 0.05 V.
+const trapJunction = (() => {
+  let made = null;
+  return () => {
+    if (made) return made;
+    const Nt = units.perCm3(1e14), D = units.perCm3(1e16);
+    const t = trap(semiconductor('Si'), { density: Nt, tauN: 1e-7, tauP: 2e-7 });
+    const dev = compile({
+      T: 300, library: [t.library], bulkReactions: t.bulkReactions,
+      regions: [{ name: 'n', material: 'Si', length: 50e-6, donors: D, c0: trapC0(t, { donors: D }) }, { name: 'p', material: 'Si', length: 50e-6, acceptors: D, c0: trapC0(t, { acceptors: D }) }],
+      contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, grid: { hmin: 1e-7, hmax: 1e-6, ratio: 1.2 },
+    });
+    const rest = dev.solve(), on = dev.solve({ V: { right: 0.05 } });
+    assert.ok(rest.ok && on.ok, `${rest.reason ?? ''} ${on.reason ?? ''}`);
+    // the worst node's total against N_t (readout's X⁰ + X⁻, in doubles: ~ε)
+    const totals = (s) => Math.max(...s.c.X0.map((v, g) => Math.abs((v + s.c['X-'][g]) / Nt - 1)));
+    const worst = (s, ref, k) => Math.max(...s.c[k].map((v, g) => Math.abs(v / ref.c[k][g] - 1)));
+    return (made = { dev, rest, on, totals, worst });
+  };
+})();
+
+// From rest to 20 ms in decades, each landing's totals read; the step's own conservation measure
+// (each step's, the worst per call) at rounding; the end at the steady state.
+function relaxes(V) {
+  const { dev, rest, on, totals, worst } = trapJunction();
+  let s = rest;
+  for (const to of [1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 2e-2]) {
+    s = dev.advance({ from: s, to, V: { right: V } });
+    assert.ok(s.ok, `to ${to} s: ${s.reason}`);
+    assert.ok(totals(s) <= 4 * Number.EPSILON, `to ${to} s: the totals ${totals(s)} off`);
+    assert.ok(s.diagnostics.conservationError <= 4 * Number.EPSILON, `to ${to} s: conservation ${s.diagnostics.conservationError}`);
+  }
+  const I = s.terminals.right.current, I0 = on.terminals.right.current;
+  assert.ok(Math.abs(I / I0 - 1) < 1e-8, `${I} vs the steady ${I0} A/m²`);
+  for (const k of ['X-', 'X0', 'e-', 'h+']) assert.ok(worst(s, on, k) < 1e-8, `${k}: ${worst(s, on, k)}`);
+}
+
+test('trap(): a pn junction with its traps steps across a jump to 0.05 V, the per-node totals kept to rounding, to its steady state', () => {
+  relaxes(0.05);
+});
+
+test('trap(): a pn junction with its traps follows a ramp to 0.05 V over 1 µs as fixed 4 ns steps do, and relaxes to its steady state', () => {
+  const { dev, rest, worst } = trapJunction();
+  const ramp = { t: [0, 1e-6], values: [0, 0.05] };
+  // at 1 µs (the displacement current, ~12 A/m²): measured 1.1e-6 apart in current, 1.2e-6 in X⁻
+  const fixed = dev.advance({ from: rest, by: 1e-6, V: { right: ramp }, step: 4e-9 }), run = dev.advance({ from: rest, by: 1e-6, V: { right: ramp } });
+  assert.ok(fixed.ok && run.ok, `${fixed.reason ?? ''} ${run.reason ?? ''}`);
+  const I = run.terminals.right.current, If = fixed.terminals.right.current;
+  assert.ok(Math.abs(I / If - 1) < 1e-4, `${I} vs fixed steps' ${If} A/m²`);
+  for (const k of ['X-', 'X0']) assert.ok(worst(run, fixed, k) < 1e-4, `${k}: ${worst(run, fixed, k)}`);
+  relaxes(ramp);
+});

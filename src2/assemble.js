@@ -65,6 +65,39 @@ export function workspace(model) {
 export const EVALUATED = ['Fhi', 'Flo', 'Fall', 'Sall', 'scaleAll', 'Q', 'rowJ', 'rowJr', 'slopes', 'coefJ', 'coefM', 'coefJr', 'coefMr', 'coefMq',
   'coefJV', 'coefMV', 'coefJrV', 'coefMrV', 'coefMqV', 'rate', 'amount'];
 
+// A state's evaluation, asked again (a solve's or a step's end read by its warnings, its readouts and the
+// next call's start): an evaluation is a function of (u, uLo, V̂) and the model alone, so each model keeps
+// its last few, their inputs and the arrays EVALUATED, and one asked at the same inputs to the bit is
+// copied, not recomputed. (A warm solve of the pn page's diode, 258 nodes, then evaluated its state four
+// times more: its warnings, solution(), its grid layers and its cautions, 1.6 ms of its 15: 2.0/frame-speed.)
+// What a model's constants are can change in place only under steady's charge homotopy, which forgets them.
+const RECENT = 4, recent = new WeakMap();
+export function rememberEvaluation(model, u, uLo, V, ws) {
+  let list = recent.get(model);
+  if (!list) recent.set(model, (list = []));
+  if (list.some((e) => sameInputs(e, u, uLo, V))) return;
+  const e = list.length < RECENT ? { u: null, uLo: null, V: null, arrays: null } : list.shift();
+  e.u = Float64Array.from(u); e.uLo = uLo ? Float64Array.from(uLo) : null; e.V = Float64Array.from(V);
+  e.arrays = EVALUATED.map((k, j) => (e.arrays?.[j]?.length === ws[k].length ? (e.arrays[j].set(ws[k]), e.arrays[j]) : Float64Array.from(ws[k])));
+  list.push(e);
+}
+export function forgetEvaluations(model) { recent.delete(model); }
+function sameInputs(e, u, uLo, V) {
+  if (e.u.length !== u.length || e.V.length !== V.length || !e.uLo !== !uLo) return false;
+  for (let k = 0; k < u.length; k++) if (!Object.is(e.u[k], u[k])) return false;
+  if (uLo) for (let k = 0; k < uLo.length; k++) if (!Object.is(e.uLo[k], uLo[k])) return false;
+  for (let k = 0; k < V.length; k++) if (!Object.is(e.V[k], V[k])) return false;
+  return true;
+}
+// evaluate's twin for a state already evaluated: ws filled by copy where the model remembers (u, uLo, V̂),
+// else evaluated and remembered
+export function evaluateState(model, u, uLo, V, ws) {
+  const e = recent.get(model)?.find((x) => sameInputs(x, u, uLo, V));
+  if (!e) { evaluate(model, u, uLo, V, ws); rememberEvaluation(model, u, uLo, V, ws); return ws; }
+  EVALUATED.forEach((k, j) => ws[k].set(e.arrays[j]));
+  return ws;
+}
+
 // Work counters, as operator.js's operatorWork: whole assemblies (evaluate) and constitutive
 // passes (evaluateLaws, each evaluate's included). Deterministic; never read to decide anything.
 export const assemblyWork = { evaluations: 0, laws: 0 };

@@ -80,9 +80,11 @@ test('solution().ports: β = aC/(F²Σz²c/RT), the Donnan pore\'s distance from
   // charged, the ions crowd in (c± = c·e^{∓ψ}, Σz²c = 2c·cosh ψ at rest): β falls
   const m = compile(pore({ V: 0.05 })), s = solve(m, null), sol = solution(m, s.state);
   assert.ok(s.ok && sol.ports[0].beta < (1e6 * 0.2 * RT) / (F * F * 200), `${sol.ports[0].beta}`);
-  // a port without a capacitance has none
+  // a port without a capacitance has none (an electrode of reactions alone is read out all the same:
+  // its current per node, where 1.x read its rates)
   const fe = compile(pore({ C: 0, extra: [['Fe3+', 3, 10], ['Fe2+', 2, 10]], terminal: 'e-', reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-6, alpha: 0.4 }] }));
-  assert.deepEqual(solution(fe, solve(fe, null).state).ports, []);
+  const [only, ...rest] = solution(fe, solve(fe, null).state).ports;
+  assert.ok(only.name === 'electrode' && !('beta' in only) && rest.length === 0, JSON.stringify(only));
 });
 
 test('the same pore reacting (Fe³⁺/Fe²⁺ through the port), against an independent linearised solve; de Levie\'s with R_ct beside C where the couple\'s own diffusion is negligible', () => {

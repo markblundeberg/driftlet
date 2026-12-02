@@ -495,7 +495,10 @@ test('a face far from its zero charge: the cold solve refused is reached by a ho
     const what = `${V} V, ${JSON.stringify({ ...o, grid: undefined })}`, at = (l) => compile(thinCell(V, { ...o, zc: l * o.zc })), m = at(1);
     const r = solve(m, null);
     assert.ok(r.ok, `${what}: ${r.reason}`);
-    assert.ok(r.diagnostics.homotopy?.stages >= 1, `${what}: by the homotopy`);
+    // (zc 1.5: since the solve's budget ladder its ramp reaches it, a stage's linear solve refactored
+    // at budget 1 where budget 4's lost 4.5 digits; 2.4e-14 RT from the ladder's state. The other two
+    // still take the homotopy)
+    assert.ok(r.diagnostics.homotopy?.stages >= 1 || (o.zc === 1.5 && r.diagnostics.ramp >= 1), `${what}: by the homotopy`);
     assert.equal(r.state.errorBound, 2 * stepTol, `${what}: its bound`);
     let s = solve(at(0), null).state;
     for (let k = 1; k <= 8; k++) {

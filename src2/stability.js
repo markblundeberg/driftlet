@@ -480,24 +480,44 @@ function profile(model, ws, x, low) {
   }
   const sum = new Float64Array(2);
   normalization(slots, lo, 1 / amplitude, sum);
-  for (let r = 0; r < L.n; r++) {
-    const node = L.node[r], kind = L.kind[r];
+  // φ and μ as r.phi and r.mu read them (readout.js solution): a face's own plane (beside a diffuse
+  // layer, an inner one) is no node's, a shared tie's removed side reads its kept one's (its offset a
+  // constant), and a held box its hold's level, which moves only where it reads a terminal's V held at
+  // its current. (Read as a node's, the plane's φ beside the salt cell's layer was its edge's δφ: 77×.)
+  const planes = new Set(L.faces.flatMap((fc) => fc.unknowns.filter((e) => (e.kind === 'phi' || e.kind === 'level') && e.tie === undefined).map((e) => e.slot)));
+  const put = (kind, sp, node, re, im) => {
     // (a port's surface species, an index past the device's, has no profile here)
-    const out = kind === 'phi' ? phi : kind === 'level' && L.species[r] < species.length ? mu[species[L.species[r]].name] : null;
-    if (!out) continue;
+    const out = kind === 'phi' ? phi : sp < species.length ? mu[species[sp].name] : null;
+    if (!out) return;
     const unit = kind === 'phi' ? model.VT : model.RT;
-    out.re[node] = unit * (slots.re[r] + lo.re[r]); out.im[node] = unit * (slots.im[r] + lo.im[r]);
+    out.re[node] = unit * re; out.im[node] = unit * im;
+  };
+  for (let r = 0; r < L.n; r++) {
+    if (planes.has(r) || (L.kind[r] !== 'phi' && L.kind[r] !== 'level')) continue;
+    put(L.kind[r], L.species[r], L.node[r], slots.re[r] + lo.re[r], slots.im[r] + lo.im[r]);
+  }
+  for (const fc of L.faces) for (const e of fc.unknowns) {
+    if (e.tie !== 'shared' || e.aliasNode === null) continue;
+    put(e.kind, e.species, e.aliasNode, slots.re[e.slot] + lo.re[e.slot], slots.im[e.slot] + lo.im[e.slot]);
   }
   for (const h of L.holds) {
     if (h.neutral) continue;
-    const rb = L.readbacks[h.readback];
-    const out = h.kind === 'phi' ? phi : mu[species[rb.species].name];
-    out.re[rb.node] = out.im[rb.node] = 0;
+    const rb = L.readbacks[h.readback], f = h.level.form;
+    let re = 0, im = 0;
+    for (let j = 0; j < f.slots.length; j++) { re += f.weights[j] * (slots.re[f.slots[j]] + lo.re[f.slots[j]]); im += f.weights[j] * (slots.im[f.slots[j]] + lo.im[f.slots[j]]); }
+    put(h.kind, rb.species, rb.node, re, im);
   }
+  // each store's change of amount (amounts.re[store.index]; NaN for a charge's, which has no row of
+  // its own): yᵀMx sums y[row]·amount over the stores of rows below n, but for a terminal held at its
+  // current, whose row stores its charge (its plate's, its boxes' Gauss readbacks) and its held boxes'
+  // supplies (layout.js): leftProfiles keeps the whole Mx as storage. c is the node's own
+  // material store's, amount@g:i, as r.c reads it: a face's beside it (an analytic layer's excess, a
+  // conductor's surface charge, an adsorbate's) books on the same row but is no concentration
+  // (read as one, the salt cell's edge node read the layer's excess, −1e-8 for 9.97 mol/m³)
+  const amounts = vector(L.stores.length, true);
+  amounts.re.fill(NaN); amounts.im.fill(NaN);
   for (const store of L.stores) {
-    // (a state's store, a gate's, profiles no species; nor does a port's surface species, past the device's)
-    if (store.row < 0 || store.of !== 'species' || !(store.species < species.length)) continue;
-    const out = c[species[store.species].name];
+    if (store.row < 0) continue;
     for (const part of ['re', 'im']) {
       sum[0] = sum[1] = 0;
       for (let k = 0; k < store.inputs.length; k++) {
@@ -507,10 +527,14 @@ function profile(model, ws, x, low) {
           addTerm(sum, f.weights[j] * ws.slopes[store.offset + k], slots[part][r], lo[part][r]);
         }
       }
-      out[part][store.box] = (sum[0] + sum[1]) / store.measure;
+      amounts[part][store.index] = sum[0] + sum[1];
     }
+    // (a state's store, a gate's, profiles no species; nor does a port's surface species, past the device's)
+    if (store.of !== 'species' || !(store.species < species.length) || store.isotherm || !(store.measure > 0) || !/^amount@\d+:\d+$/.test(store.id)) continue;
+    const out = c[species[store.species].name];
+    out.re[store.box] = amounts.re[store.index] / store.measure; out.im[store.box] = amounts.im[store.index] / store.measure;
   }
-  return { x: Float64Array.from(grid.x), phi, mu, c, slots, lo };
+  return { x: Float64Array.from(grid.x), phi, mu, c, slots, lo, amounts };
 }
 
 function leftProfiles(model, p, cache) {
@@ -527,7 +551,8 @@ function leftProfiles(model, p, cache) {
   const laws = p.laws.map(({ row, local, w }) => ({
     row, equation: local ? row : border++,
     // (a terminal's charge in the combination, behind a held current: its row is the terminal's)
-    support: Array.from(w, (weight, s) => weight ? [weight, s < model.facts.ns ? model.facts.stretches.lists[s] : [model.layout.terminalSlot[s - model.facts.ns]].filter((x) => x >= 0)] : null).filter(Boolean),
+    // (w its nonzeros, [index, weight] pairs in index order: facts.js)
+    support: w.filter(([, weight]) => weight).map(([s, weight]) => [weight, s < model.facts.ns ? model.facts.stretches.lists[s] : [model.layout.terminalSlot[s - model.facts.ns]].filter((x) => x >= 0)]),
   }));
 
   function lift(r, constrained) {
@@ -575,6 +600,9 @@ function leftProfiles(model, p, cache) {
   }
   return (r, profile) => {
     storage.apply(profile.slots, amount, profile.lo);
+    // (the mode's storage Mx on the physical rows, the pairing's other half: a held current's row's
+    // is read nowhere else)
+    profile.storage = { re: Float64Array.from(amount.re), im: Float64Array.from(amount.im) };
     if (!laws.length) return lift(r, false);
     if (Math.hypot(r.re, r.im) <= r.error) return lift(r, true);
     return lift(r, false) ?? lift(r, true);
@@ -828,7 +856,7 @@ function runStability(model, state, options, cache) {
   const balanced = detailedBalance(model, ws);
   const storage = balanced ? storageInertia(model, ws, cache) : undefined;
   const passive = balanced && storage.ok && storage.negative === 0;
-  const diagnostics = { steps: 0, detailedBalance: balanced, ...(storage && { storage }), rankBound: p.rankBound, deflation: p.laws.map((l) => Array.from(l.w)),
+  const diagnostics = { steps: 0, detailedBalance: balanced, ...(storage && { storage }), rankBound: p.rankBound, deflation: p.laws.map((l) => l.w.map(([s, x]) => [s, x])),
     islands: p.islands.map(({ pin, rows }) => ({ pin: model.layout.keys[pin], rows: rows.length })), rejected: [] };
   const window = { disks: [], complete: false, rightmost: false };
   if (!p.rankBound) {

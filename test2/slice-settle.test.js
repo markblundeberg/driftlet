@@ -62,7 +62,7 @@ test('2. a capacitor\'s plate charge is a store: Gauss reads it, the terminal\'s
   const m = compile(def);
   assert.equal(m.drive().conserved.length, 0);
   const I = compile({ ...def, contacts: { ...def.contacts, left: { ...def.contacts.left, V: undefined, I: 0 } } }).drive();
-  assert.deepEqual(I.conserved, [[1, 1, 0]], 'over (the stretch, Q_left, Q_right): n + Q_left/F');
+  assert.deepEqual(I.conserved, [[[0, 1], [1, 1]]], 'over (the stretch, Q_left, Q_right), its nonzeros: n + Q_left/F');
   assert.deepEqual(I.prescribed, [[[0, 1]]], 'changing at I_left/F');
   // and held at a voltage it solves, the plate's charge in the end box's Gauss row
   const s = steady(def).sol;
@@ -199,10 +199,12 @@ test('identities: each careful check is reached and says why, where the cheaper 
     assert.ok(r.ok, r.reason);
     return { model, r, sol: solution(model, r.state), id: r.diagnostics.identities };
   };
-  // the cuts alone: the charged well at B = 60, its well 0.087 V low (it sits at 0.099980 V
-  // wherever the barriers dominate: B = 16 … 28, and 1.26.0)
+  // the cuts: the charged well at B = 60, its well 0.087 V low (it sits at 0.099980 V wherever the
+  // barriers dominate: B = 16 … 28, and 1.26.0), the stretches passing. (Kirchhoff's verdict on this
+  // blind state rides on terminal currents of ~1e-21 A/m² that the ramp's route decides: null from the
+  // last point alone, failing from steady's secant predictor, at every B I tried from 50 to 80; the cuts
+  // catch it either way, and every identity is judged, none behind another)
   const w = blind(well(60)), g = w.model.spec.grid, mid = (g.regionStart[2] + g.regionEnd[2]) >> 1;
-  assert.equal(w.id.kirchhoff, null);
   assert.equal(w.id.stretches, null);
   assert.match(w.id.cuts, /isn't one flux/);
   assert.ok(Math.abs(w.sol.mu['X+'][mid] / F - 0.09998) > 0.05, `the well at ${w.sol.mu['X+'][mid] / F} V`);

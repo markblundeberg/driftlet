@@ -53,7 +53,13 @@
 // q of that after it), or the correction is RESOLVED (1e-3 of stepTol, whatever the ratio), or it
 // is a single correction with no full step before it on a factor that passed its probe (the
 // first-order estimate |x − x*| ≈ |δ|). Otherwise diagnostics.unbounded says why, and the state
-// carries no errorBound. (diagnostics.finish: the last full step's ratio, null where none, and
+// carries no errorBound. A correction at its rows' rounding floor bounds nothing either (FLOOR_RUN
+// full steps with every row passing whose corrections stop shrinking, undo each other and sit within
+// what a few ulps of every row's terms ask for, on plain rows with no island: diagnostics.floor
+// { from, correction, rounding }): a run that met it is unbounded however its last correction came
+// out, and on the last iteration Newton has it takes the state as it stands, every check applying,
+// rather than refuse it (resolved to the floor: two tethered couples at a bare fraction of 2e-15,
+// test2/rounding-floor.test.js). (diagnostics.finish: the last full step's ratio, null where none, and
 // the rows it was solved on.) It is an a posteriori estimate of a contracting iteration, not a
 // proof: it reads the ratio it saw as the iteration's. What it can't see: a level a factor that
 // failed its probe misses where no island is found, under a quadratic finish (the identities below
@@ -62,9 +68,12 @@
 // points the corrector's own bound: branch.js).
 //
 // solve(model, state, controls, options) adds the policy: from the state where one is given,
-// then cold (keeping the state's held amounts), and where that fails at a drive away from
+// then cold (keeping the state's held amounts; where Newton from the cold start fails, the start's
+// retries: seeds, Henderson's mix, and φ̂ by neutrality where a reaction set a charged level, then
+// the V Newton found at a floating electrode: neutralStart), and where that fails at a drive away from
 // equilibrium, a ramp from every terminal at the first's voltage, halving its steps where one
-// fails. When Newton stalls before reaching the global identities on weakly coupled balances,
+// fails, each step's Newton from the line through the last two accepted points (and from the last
+// where that fails). When Newton stalls before reaching the global identities on weakly coupled balances,
 // retry from the ramp's last certified state using the shared island row transformation and a
 // residual summed over the external channels.
 // If the ordinary policy refuses a physical identity after a failed probe,
@@ -90,16 +99,16 @@
 // unbounded where its finish is. A state from another model is refused. The returned state owns
 // its buffers, retains the supplied state's time, and carries errorBound where it's promised.
 // A steady solve starts a fresh transient history.
-import { told, namedError } from './names.js';
+import { told, namedError, speciesLabel } from './names.js';
 import { optionsProblem } from './options.js';
 import { atCall } from './carry.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
 import { compileOperator } from './operator.js';
-import { evaluate, workspace, EVALUATED, affine } from './assemble.js';
-import { butlerVolmerDrawn, drawReport } from './draw.js';
+import { evaluate, workspace, EVALUATED, affine, forgetEvaluations, rememberEvaluation } from './assemble.js';
+import { isDrawn, drawReport } from './draw.js';
 import { addToState } from './kernels/state.js';
 import { addTerm } from './kernels/sum.js';
-import { lawRows, stateFacts } from './facts.js';
+import { lawRows, stateFacts, weightOf } from './facts.js';
 import { coldStart } from './start.js';
 import { floors, rowFloor } from './row-floor.js';
 import { islandBorder, islandsOf } from './linear-analysis.js';
@@ -140,7 +149,7 @@ const FAILED_PROBE = 'singular to working precision for a generic forcing (its f
 // factor takes the probe option given (Newton reports its first factor's, and refuses on its own
 // identities). The rtol reached, or the reason the solve failed: a refused factor or a solve that
 // does not come back ok becomes Newton's own refusal, never a step. (probe: the factor's option.)
-export function direction(op, rhs, out, atol, opts, probe = false) {
+export function direction(op, rhs, out, atol, opts, probe = false, budgets = [4, 1, 8, 16]) {
   // A factor can go singular under one exchange budget and not another: a face multiplier's
   // zero-diagonal block (the open-base npn's cold start on one mesh in three: "singular Schur
   // complement" at iteration 0, the branch review), and, with no multiplier at all, wells, slow
@@ -148,7 +157,7 @@ export function direction(op, rhs, out, atol, opts, probe = false) {
   // 52 of test2's factors are factored at a later budget, 2.0/ties-flip). The same ladder impedance
   // and stability retry (factorPencil).
   let refused;
-  for (const maxExchanges of [4, 1, 8, 16]) {
+  for (const maxExchanges of budgets) {
     try {
       if (maxExchanges !== 4) ladders.steadyRetry++;
       op.factor({ probe, maxExchanges });
@@ -177,24 +186,29 @@ export function direction(op, rhs, out, atol, opts, probe = false) {
 export function lawsOf(model, drive, amounts, storeAmounts) {
   const L = model.layout, D = model.facts;
   const rows = lawRows(L, D, drive.conserved, amounts, storeAmounts);
+  // (each stretch's stores with their place in the stores' order: a law's terms are its stretches'
+  // stores in that order, as when every law read every store, quadratic in a trap's per-node laws)
+  const storesOf = new Map();
+  L.stores.forEach((st, k) => {
+    if (st.row < 0 || st.row >= L.n) return; // (a held box's store is its terminal's)
+    // (a state's row, a gate's fraction, is in no stretch: it conserves nothing. Read as w[−1],
+    // undefined, its weight made every law beside a port's gates NaN, "operator: nonfinite
+    // coefficient": the axon's A⁻, blocked, beside its membrane's gates)
+    const s = D.stretches.id[st.row];
+    if (s < 0) return;
+    if (!storesOf.has(s)) storesOf.set(s, []);
+    storesOf.get(s).push([k, st]);
+  });
   return drive.conserved.map((w, j) => {
-    const terms = [];
-    for (const st of L.stores) {
-      if (st.row < 0 || st.row >= L.n) continue; // (a held box's store is its terminal's)
-      // (a state's row, a gate's fraction, is in no stretch: it conserves nothing. Read as w[−1],
-      // undefined, its weight made every law beside a port's gates NaN, "operator: nonfinite
-      // coefficient": the axon's A⁻, blocked, beside its membrane's gates)
-      const s = D.stretches.id[st.row];
-      if (s < 0) continue;
-      const weight = w[s];
-      if (weight !== 0) terms.push({ store: st, weight });
-    }
+    const placed = [];
+    for (const [s, weight] of w) if (s < D.ns) for (const [k, st] of storesOf.get(s) ?? []) placed.push([k, { store: st, weight }]);
+    const terms = placed.sort((a, b) => a[0] - b[0]).map(([, term]) => term);
     // a terminal's charge, where a held current leaves it in a conserved amount: its plates, and its
     // pinned boxes' Gauss readbacks (the box's completed Gauss balance: the displacement channels
     // into it, read by their rates, a term with rate: true, and the charge of the stores booked
     // there; assemble.js books Q the same way)
     for (let t = 0; t < D.nt; t++) {
-      const weight = w[D.ns + t];
+      const weight = weightOf(w, D.ns + t);
       if (weight === 0) continue;
       for (const st of L.stores) if (st.terminal === t) terms.push({ store: st, weight: weight * st.charge });
       for (const rb of L.chargeReadbacks) {
@@ -291,6 +305,62 @@ function finishUnbounded(L, ws, replaced, size, finish, regular, stepTol) {
   }
   return regular ? null : `a single correction of ${size.toExponential(2)} RT with no full step before it, on a factor that failed its probe: nothing measures the tail`;
 }
+
+// A correction at its rows' rounding floor. Newton's correction measures the distance to the root
+// only above what the residual's own rounding asks for; below it, it is that rounding through K⁻¹,
+// and no step shrinks it. Two tethered couples filling a face to a bare fraction of 2e-15 put their
+// four levels' common mode in Σθ = 1 − 2e-15, which an amount's sum holds to an ulp of 1, 5% of the
+// bare fraction: the corrections stayed at 0.02–0.09 RT for 183 iterations with every row passing,
+// refused at 200 ("did not converge", the worst row 2e-3 of its tolerance), and at 1e-10 bare one
+// dipped under stepTol by chance after 33 between 4e-7 and 2.5e-6 RT and was promised 2e-8 RT
+// (loose-ends 3, item 1).
+// floorStall: FLOOR_RUN full steps in a row with every row passing, the correction not shrinking
+// (the least of the last two at least half the least of the two before: a quadratic or linear finish
+// shrinks, noise doesn't), and not coherent (below). roundingFloor: the correction a residual of FLOOR_ULPS ulps of every row's
+// terms (its gross, ws.scale; a law's amount's) asks for, all of one sign, through the factor in hand:
+// an estimate of the noise's size, not a bound (one sign misses cancellations, so it reads low where
+// it errs; on the couples it read 10× the corrections seen). Only on plain rows with no island: an
+// island's level is held by leaks far under its rows' gross, so plain rows' rounding floor there is
+// one island rows would resolve below (the floating base's), and the refinement takes those.
+// What it changes (leasedNewton): nothing while Newton converges, but a run that met the floor (above)
+// says so in place of its bound, a correction under stopTol after it being that rounding's; and on the
+// last iteration Newton has, rows passing, it takes the state as it stands (every check applying)
+// rather than refuse it. Never earlier: a floor estimate is a guess, and 1e-10 bare, accepted at the
+// floor as soon as it was met, was refused there by Kirchhoff (its currents rounding at equilibrium),
+// where the state Newton went on to find (iteration 40) passed. bounded() doesn't refine it: the same
+// plain rows round the same.
+// coherent: whether the last FLOOR_RUN corrections add up, their sum over twice the largest. At a
+// rounding floor each correction aims at the root as this evaluation's rounding places it, so the
+// next undoes the last one's noise and their sum telescopes to two noises (at most twice the
+// largest); a mode creeping toward its root, however slowly, moves one way and they add.
+const FLOOR_RUN = 6, FLOOR_ULPS = 4;
+// the largest of a list's last n (a loop: a spread into Math.max overflows past ~1e5, guards.test.js)
+function largestOf(list, n) {
+  let big = 0;
+  for (let k = Math.max(0, list.length - n); k < list.length; k++) big = Math.max(big, list[k]);
+  return big;
+}
+function floorStall(sizes) {
+  const n = sizes.length;
+  return n >= FLOOR_RUN && Math.min(sizes[n - 1], sizes[n - 2]) >= 0.5 * Math.min(sizes[n - 3], sizes[n - 4]);
+}
+function coherent(recent, sum, norm) {
+  if (recent.length < FLOOR_RUN) return true;
+  sum.fill(0);
+  let largest = 0;
+  for (const d of recent) { for (let k = 0; k < sum.length; k++) sum[k] += d[k]; largest = Math.max(largest, norm(d)); }
+  return norm(sum) > 2 * largest;
+}
+function roundingFloor(model, op, plan, ws, laws, targets, negF, atol, opts, norm) {
+  const L = model.layout, rhs = new Float64Array(plan.size), out = new Float64Array(plan.size), lawPart = new Float64Array(laws.length), two = new Float64Array(2);
+  for (let r = 0; r < L.n; r++) negF[r] = FLOOR_ULPS * Number.EPSILON * ws.scale[r];
+  laws.forEach((law, j) => { lawPart[j] = FLOOR_ULPS * Number.EPSILON * Math.max(lawAmount(law, ws, two)[1], Math.abs(targets[j])); });
+  plan.packRhs(negF, lawPart, rhs);
+  const solved = direction(op, rhs, out, atol, opts);
+  return typeof solved === 'string' ? null : norm(out);
+}
+const floorWords = ({ from, correction, rounding }, dipped, stopTol) => `the correction stalled from iteration ${from} at up to ${correction.toExponential(2)} RT with every row passing, its steps undoing each other, within what the rows' rounding alone asks for (${rounding.toExponential(2)} RT, from ${FLOOR_ULPS} ulps of each row's terms): ` +
+  (dipped ? `its last correction, under ${stopTol.toExponential(0)}, is that rounding's too and bounds nothing; ` : '') + `the state is resolved to that, not to ${stopTol.toExponential(0)}`;
 
 // (a terminal's row read at a cut: terminal-cuts.js)
 // Newton's rows, transformed: island rows (islandBorder) and each terminal's row at its cut
@@ -407,14 +477,14 @@ function telescopes(model, ws, laws, opts) {
   const L = model.layout, D = model.facts;
   for (const law of laws) {
     let size = 0;
-    for (let r = 0; r < L.n; r++) {
-      if (L.rowKind[r] !== 'balance') continue;
-      const w = law.w[D.stretches.id[r]];
-      if (w) size += Math.abs(w) * (opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r]);
-    }
+    // (the balance rows of the law's stretches, in row order)
+    const rows = [];
+    for (const [s, w] of law.w) if (s < D.ns) for (const r of D.stretches.lists[s]) if (L.rowKind[r] === 'balance') rows.push([r, w]);
+    rows.sort((a, b) => a[0] - b[0]);
+    for (const [r, w] of rows) size += Math.abs(w) * (opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r]);
     // (a terminal's charge in the law, its row the terminal's: that row's own floor)
     if (law.stretch < 0) size += opts.rtol * ws.scale[law.row] + opts.atolRT * ws.rowJ[law.row];
-    if (!(Math.abs(ws.F[law.row]) <= size * Math.max(1, Math.abs(law.w[law.stretch] ?? 1)) + Number.MIN_VALUE)) {
+    if (!(Math.abs(ws.F[law.row]) <= size * Math.max(1, Math.abs(law.stretch >= 0 ? weightOf(law.w, law.stretch) : 1)) + Number.MIN_VALUE)) {
       return { row: L.keys[law.row], F: ws.F[law.row], limit: size };
     }
   }
@@ -463,16 +533,48 @@ function kirchhoff(model, u, ws, delta, opts) {
 // slopes along δ, plus that product's own rounding. δ is a double vector, so where it carries a
 // large common part (a law's round-off moving a closed region's level as one) its differences
 // are known only to ulp(δ), and a slope times a difference of δ is known no better.
+// (its terms flat, termsOf: each input's slope index, weight and slot in the inputs' and forms' order,
+// the same products summed in the same order; memoized within one identitiesAt, whose ws and delta
+// are fixed: memo.call)
 function drift(c, ws, delta) {
   if (c.slot >= 0) return Math.abs(delta[c.slot]) * (1 + 4 * Number.EPSILON);
+  const e = termsOf(c);
+  if (e.call === memo.call) return e.drift;
+  const { slope, weight, slot } = e, slopes = ws.slopes;
   let d = 0, size = 0;
+  for (let q = 0; q < slope.length; q++) {
+    const t = slopes[slope[q]] * weight[q] * delta[slot[q]];
+    d += t; size += Math.abs(t);
+  }
+  const v = Math.abs(d) + 4 * Number.EPSILON * size;
+  if (memo.call) { e.call = memo.call; e.drift = v; }
+  return v;
+}
+// Each channel's input terms, flat (drift's), and those on a level or φ̂ slot (its conductance: levelReach,
+// cuts and slowGroups), once per channel. (The walk through inputs and forms, Maps by row and the cuts'
+// spans looked up row by row were 3.5 ms of the 258-node diode's 10.7 ms warm solve: 2.0/frame-speed.)
+const channelTerms = new WeakMap(), memo = { call: 0 };
+let calls = 0;
+function termsOf(c) {
+  let e = channelTerms.get(c);
+  if (e) return e;
+  const slope = [], weight = [], slot = [], levelSlope = [], levelWeight = [];
   c.inputs.forEach((x, k) => {
-    for (let j = 0; j < x.form.slots.length; j++) {
-      const t = ws.slopes[c.offset + k] * x.form.weights[j] * delta[x.form.slots[j]];
-      d += t; size += Math.abs(t);
-    }
+    for (let j = 0; j < x.form.slots.length; j++) { slope.push(c.offset + k); weight.push(x.form.weights[j]); slot.push(x.form.slots[j]); }
   });
-  return Math.abs(d) + 4 * Number.EPSILON * size;
+  e = { slope: Int32Array.from(slope), weight: Float64Array.from(weight), slot: Int32Array.from(slot), levelSlope, levelWeight, levels: null, call: 0, drift: 0 };
+  channelTerms.set(c, e);
+  return e;
+}
+// a channel's terms on a level or φ̂ slot, in the inputs' and forms' order (the layout's kinds)
+function levelTermsOf(L, c) {
+  const e = termsOf(c);
+  if (!e.levels) {
+    const s = [], w = [];
+    c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') { s.push(c.offset + j); w.push(x.form.weights[q]); } });
+    e.levels = { slope: Int32Array.from(s), weight: Float64Array.from(w) };
+  }
+  return e.levels;
 }
 const rateOf = (c, u, ws) => (c.slot >= 0 ? u[c.slot] : ws.rate[c.index]);
 // the units a refusal names: densities planar, totals through a cross-section (definition.js geometry)
@@ -487,8 +589,9 @@ const U = (model) => (model.spec.geometry && model.spec.geometry.type !== 'plana
 // mol/(m²·s) of same-signed rounding in its reaction, an affinity of 1e-27 RT.)
 function levelReach(L, c, ws, opts) {
   if (c.slot >= 0 || !c.law) return 0;
+  const { slope, weight } = levelTermsOf(L, c), slopes = ws.slopes;
   let g = 0;
-  c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') g += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]); });
+  for (let q = 0; q < slope.length; q++) g += Math.abs(slopes[slope[q]] * weight[q]);
   return opts.atolRT * g;
 }
 
@@ -529,14 +632,17 @@ function stretchBalance(model, u, ws, delta, opts) {
 // the settle review's N8, a well 0.1 V off after a voltage step).
 function cuts(model, u, ws, delta, opts) {
   const L = model.layout, D = model.facts, eps = 4 * Number.EPSILON;
-  const source = new Map(), magnitude = new Map(), sourceDrift = new Map();
+  // (each row's sources, their magnitude and their drift, by row: Float64Arrays where Maps were, the
+  // same sums in the same order; rows a chain names that no column feeds read 0, as a Map's miss did)
+  const { source, magnitude, sourceDrift } = rowSums(L, D);
   for (const { channel: c } of D.columns) {
-    const r = rateOf(c, u, ws), d = drift(c, ws, delta);
-    c.rows.forEach((row, j) => {
-      source.set(row, (source.get(row) ?? 0) + c.nu[j] * r);
-      magnitude.set(row, (magnitude.get(row) ?? 0) + Math.abs(c.nu[j] * r));
-      sourceDrift.set(row, (sourceDrift.get(row) ?? 0) + Math.abs(c.nu[j]) * (d + eps * Math.abs(r)));
-    });
+    const r = rateOf(c, u, ws), d = drift(c, ws, delta), rows = c.rows, nu = c.nu;
+    for (let j = 0; j < rows.length; j++) {
+      const row = rows[j];
+      source[row] += nu[j] * r;
+      magnitude[row] += Math.abs(nu[j] * r);
+      sourceDrift[row] += Math.abs(nu[j]) * (d + eps * Math.abs(r));
+    }
   }
   for (const chain of D.chains) {
     if (!chain || chain.edges.length < 1) continue;
@@ -552,13 +658,18 @@ function cuts(model, u, ws, delta, opts) {
         // 2C review's finding 1)
         sigma[k] += Math.abs(sign) * (drift(c, ws, delta) + eps * Math.abs(r));
         if (c.slot >= 0) g[k] = Infinity;
-        else c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') g[k] += Math.abs(sign * ws.slopes[c.offset + j] * x.form.weights[q]); });
+        else {
+          const { slope, weight } = levelTermsOf(L, c);
+          for (let q = 0; q < slope.length; q++) g[k] += Math.abs(sign * ws.slopes[slope[q]] * weight[q]);
+        }
       }
     }
-    // the sources on rows a … b (chain order), summed directly: their sum, magnitude, resolution
+    // the sources on each of the chain's rows (chain order), gathered: span(a, b) sums rows a … b directly
+    const rows = chain.rows, P = new Float64Array(m + 1), Mg = new Float64Array(m + 1), Dr = new Float64Array(m + 1);
+    for (let j = 0; j <= m; j++) { const row = rows[j]; if (row !== undefined) { P[j] = source[row]; Mg[j] = magnitude[row]; Dr[j] = sourceDrift[row]; } }
     const span = (a, b) => {
       let p = 0, mag = 0, dr = 0;
-      for (let j = a; j <= b; j++) { const row = chain.rows[j]; p += source.get(row) ?? 0; mag += magnitude.get(row) ?? 0; dr += sourceDrift.get(row) ?? 0; }
+      for (let j = a; j <= b; j++) { p += P[j]; mag += Mg[j]; dr += Dr[j]; }
       return [p, mag, dr];
     };
     // A cut resolves the flux to its σ, and a disagreement that a level change of stepTol across
@@ -566,24 +677,50 @@ function cuts(model, u, ws, delta, opts) {
     // reference is the cut with the least of σ + stepTol·g, and every other must agree with it to
     // ten times both (where a cut is a barrier, e^−88 of a segment's conductance, nothing absorbs a
     // gap; in a closed region at rest, 1e-32 between two ordinary cuts is nothing).
-    const res = (k) => sigma[k] + opts.stepTol * g[k];
+    const res = new Float64Array(m);
+    for (let k = 0; k < m; k++) res[k] = sigma[k] + opts.stepTol * g[k];
     let best = 0;
-    for (let k = 1; k < m; k++) if (res(k) < res(best)) best = k;
-    if (!Number.isFinite(res(best))) continue;
+    for (let k = 1; k < m; k++) if (res[k] < res[best]) best = k;
+    if (!Number.isFinite(res[best])) continue;
     const fail = (what) => `the flux of ${L.keys[chain.rows[0]]}'s stretch isn't one flux at the converged rows: ${N[best].toExponential(3)} ${U(model).flux} at its best-resolved cut, ${what}. ` +
       'A part of the device only leaks reach (an island, a dead end behind a barrier) sits wherever the start left it; solving it is not in the slice';
+    // (k < best: the sources on rows k+1 … best, each k's sum from its own first row; k > best: rows
+    // best+1 … k, one sum grown a row at a time, the same additions in the same order as each summed
+    // anew, which made the check quadratic in the chain's length)
+    let p = 0, mag = 0, dr = 0;
     for (let k = 0; k < m; k++) {
       if (k === best) continue;
-      const lo = Math.min(k, best), hi = Math.max(k, best), [p, mag, dr] = span(lo + 1, hi); // N_hi − N_lo: the sources on rows lo+1 … hi
-      const gap = Math.abs((N[hi] - N[lo]) - p), tol = 10 * (res(k) + res(best) + dr) + eps * mag;
+      if (k < best) {
+        p = 0; mag = 0; dr = 0;
+        for (let j = k + 1; j <= best; j++) { p += P[j]; mag += Mg[j]; dr += Dr[j]; }
+      } else {
+        if (k === best + 1) { p = 0; mag = 0; dr = 0; }
+        p += P[k]; mag += Mg[k]; dr += Dr[k];
+      }
+      const lo = Math.min(k, best), hi = Math.max(k, best); // N_hi − N_lo: the sources on rows lo+1 … hi
+      const gap = Math.abs((N[hi] - N[lo]) - p), tol = 10 * (res[k] + res[best] + dr) + eps * mag;
       if (opts.traceCuts) opts.traceCuts({ k, best, N: N[k], Nbest: N[best], sigma: sigma[k], sigmaBest: sigma[best], gap, tol });
       if (!(gap <= tol)) return fail(`${N[k].toExponential(3)} at another, the sources between them ${(k > best ? p : -p).toExponential(3)}`);
     }
     const [pa, maga, dra] = span(0, best), [pb, magb, drb] = span(best + 1, m);
-    if (!(Math.abs(N[best] - pa) <= 10 * (res(best) + dra) + eps * maga)) return fail(`the sources upstream of it ${pa.toExponential(3)}`);
-    if (!(Math.abs(N[best] + pb) <= 10 * (res(best) + drb) + eps * magb)) return fail(`the sources downstream of it, to the stretch's end, ${(-pb).toExponential(3)}`);
+    if (!(Math.abs(N[best] - pa) <= 10 * (res[best] + dra) + eps * maga)) return fail(`the sources upstream of it ${pa.toExponential(3)}`);
+    if (!(Math.abs(N[best] + pb) <= 10 * (res[best] + drb) + eps * magb)) return fail(`the sources downstream of it, to the stretch's end, ${(-pb).toExponential(3)}`);
   }
   return null;
+}
+// cuts' sums by row, zeroed for each call (a scratch per layout: the identities aren't re-entered)
+const rowScratch = new WeakMap();
+function rowSums(L, D) {
+  let s = rowScratch.get(L);
+  if (!s) {
+    let size = 0;
+    for (const { channel: c } of D.columns) for (const row of c.rows) size = Math.max(size, row + 1);
+    for (const chain of D.chains) if (chain) for (const row of chain.rows) size = Math.max(size, row + 1);
+    s = { source: new Float64Array(size), magnitude: new Float64Array(size), sourceDrift: new Float64Array(size) };
+    rowScratch.set(L, s);
+  }
+  s.source.fill(0); s.magnitude.fill(0); s.sourceDrift.fill(0);
+  return s;
 }
 
 // Per process (a reaction's channels wherever they run, a terminal's exchanges of one species:
@@ -641,9 +778,12 @@ function groupBalance(model, u, ws, delta, opts, drive) {
 // base; ROADMAP 2.0). Splitting stretches at slow transfers is the fix, not yet made.
 // Cost: linear in the classes and stretches per split (union-find); splits about one per 100× of
 // the conductances' range.
-const MAX_POOL = 256, basisCache = new WeakMap();
-function slowGroups(model, u, ws, delta, opts, drive) {
-  const L = model.layout, D = model.facts, rows = D.ns + D.nt, groups = drive.groups;
+const MAX_POOL = 256, basisCache = new WeakMap(), classCache = new WeakMap();
+// The drive's channels by class, each class's column, members and first process's key, in first-seen
+// order (a function of the drive's groups alone)
+function classesOf(groups) {
+  let list = classCache.get(groups);
+  if (list) return list;
   const classes = new Map();
   for (const G of groups) {
     for (const { channel: c, col } of G.members) {
@@ -653,13 +793,26 @@ function slowGroups(model, u, ws, delta, opts, drive) {
       if (!col.size) continue;
       const key = [...col].sort((a, b) => a[0] - b[0]).map(([r, v]) => r + ':' + v).join(' ');
       let cls = classes.get(key);
-      if (!cls) classes.set(key, (cls = { col: [...col], g: 0, members: [], key: G.key }));
+      if (!cls) classes.set(key, (cls = { col: [...col], members: [], key: G.key }));
       cls.members.push(c);
-      if (c.slot >= 0 || !c.law) cls.g = Infinity;
-      else c.inputs.forEach((x, j) => { for (let q = 0; q < x.form.slots.length; q++) if (L.kind[x.form.slots[q]] === 'level' || L.kind[x.form.slots[q]] === 'phi') cls.g += Math.abs(ws.slopes[c.offset + j] * x.form.weights[q]) * c.scale; });
     }
   }
-  const list = [...classes.values()];
+  list = [...classes.values()];
+  classCache.set(groups, list);
+  return list;
+}
+function slowGroups(model, u, ws, delta, opts, drive) {
+  const L = model.layout, D = model.facts, rows = D.ns + D.nt, groups = drive.groups;
+  // (the classes are the drive's, kept per drive: built once, each member's conductance summed here
+  // in the members' order, as it was while they were built)
+  const list = classesOf(groups).map(({ col, members, key }) => {
+    let g = 0;
+    for (const c of members) {
+      if (c.slot >= 0 || !c.law) g = Infinity;
+      else { const { slope, weight } = levelTermsOf(L, c); for (let q = 0; q < slope.length; q++) g += Math.abs(ws.slopes[slope[q]] * weight[q]) * c.scale; }
+    }
+    return { col, g, members, key };
+  });
   if (list.length < 3) return null; // (one or two classes: the stretch and process identities have them)
   for (const cls of list) {
     cls.rate = 0; cls.size = 0; cls.floor = 0;
@@ -747,11 +900,17 @@ function slowGroups(model, u, ws, delta, opts, drive) {
 // Newton (branch's bordered corrector) converged where this one's Jacobian is singular.
 export function identitiesAt(model, u, ws, delta, options, drive) {
   const opts = { ...OPTIONS, ...options };
-  return {
-    kirchhoff: kirchhoff(model, u, ws, delta, opts),
-    stretches: stretchBalance(model, u, ws, delta, opts) ?? groupBalance(model, u, ws, delta, opts, drive) ?? slowGroups(model, u, ws, delta, opts, drive),
-    cuts: cuts(model, u, ws, delta, opts),
-  };
+  // (each channel's drift once: ws and delta are fixed here)
+  memo.call = ++calls;
+  try {
+    return {
+      kirchhoff: kirchhoff(model, u, ws, delta, opts),
+      stretches: stretchBalance(model, u, ws, delta, opts) ?? groupBalance(model, u, ws, delta, opts, drive) ?? slowGroups(model, u, ws, delta, opts, drive),
+      cuts: cuts(model, u, ws, delta, opts),
+    };
+  } finally {
+    memo.call = 0;
+  }
 }
 
 // (controls the device doesn't have, or of the wrong kind, are a reason: model.driveSample's)
@@ -838,10 +997,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
   const targets = start.targets && start.targets.length === laws.length ? Float64Array.from(start.targets)
     : Float64Array.from(laws, (law) => {
       const two = new Float64Array(2);
-      for (const [s, a] of amounts.entries()) {
-        const w = law.w[s];
-        if (w) addTerm(two, w, cold ? seedTotal[s] : Number.isFinite(start.seeded?.[s]) ? start.seeded[s] : a, 0);
-      }
+      for (const [s, w] of law.w) if (w) addTerm(two, w, cold ? seedTotal[s] : Number.isFinite(start.seeded?.[s]) ? start.seeded[s] : amounts[s], 0);
       return two[0] + two[1];
     });
   const replaced = new Set(laws.map((law) => law.row));
@@ -860,7 +1016,8 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     for (let k = 0; k < L.n; k++) if (potential[k]) big = Math.max(big, Math.abs(v[k]));
     return big;
   };
-  let stalled = 0, previousSize;
+  let stalled = 0, previousSize, atFloor = null;
+  const passing = [], driftSum = new Float64Array(L.n), recent = []; // (the corrections of the full steps in a row whose rows all passed: floorStall)
   if (!finite(ws)) return { ok: false, reason: overflowReason(model, u, uLo, Vhat, 'the starting state overflows a rate or an amount'), diagnostics };
   let m = measure(model, ws, laws, targets, replaced, opts);
 
@@ -883,7 +1040,8 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
         simplified = new Float64Array(plan.size);
       }
     }
-    const op = plan.bind({ J: ws.coefJ, M: ws.coefM, laws: lawSlopes(laws, ws), fixed: border?.fixed, a: 1, b: 0 });
+    const bind = () => plan.bind({ J: ws.coefJ, M: ws.coefM, laws: lawSlopes(laws, ws), fixed: border?.fixed, a: 1, b: 0 });
+    let op = bind();
     // Each row's floor: what Newton itself accepts there, its convergence tolerance. A direction
     // off by less moves no row past it; a double correction reaches about ulp(δ)·J_r, below it.
     floors(L, ws, opts, atol);
@@ -892,7 +1050,20 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     laws.forEach((law, j) => { atol[law.local ? law.row : y++] = opts.lawTol * Math.abs(targets[j]); });
     if (border) border.pack(ws, u, uLo, m.lawResidual, rhs, opts, atol);
     else { for (let r = 0; r < L.n; r++) negF[r] = -ws.F[r]; plan.packRhs(negF, m.lawResidual, rhs); }
-    const solved = direction(op, rhs, delta, atol, opts, it === 0 ? 'report' : false);
+    let solved = direction(op, rhs, delta, atol, opts, it === 0 ? 'report' : false);
+    // (a solve that fails on a factor that did factor: the exchange budget that factored first can
+    // spend its exchanges on pivots at rounding, and another budget's factor solves. 1.x's fuzzer cell
+    // listed species-reversed, from its equilibrium itself: budget 4's factor, pivot ratio 1.2e-38,
+    // lost 84.9 digits at iteration 2, budget 1's solved to 1e-12. Each refactor a fresh binding)
+    // (only where the island rows below won't take it: a state with islands goes to those first)
+    if (typeof solved === 'string' && solved.startsWith('the linear solve did not converge') && (useIslands || !islandsOf(L, ws, replaced, ISLAND_RATIO).length)) {
+      for (const budget of [1, 8, 16]) {
+        diagnostics.factorizations += op.diagnostics.factorizations;
+        const again = bind(), retried = direction(again, rhs, delta, atol, opts, it === 0 ? 'report' : false, [budget]);
+        op = again;
+        if (typeof retried !== 'string') { solved = retried; diagnostics.solveRetries = (diagnostics.solveRetries ?? 0) + 1; break; }
+      }
+    }
     const probeFailed = it === 0 && op.diagnostics.probed === 'failed';
     if (it === 0) diagnostics.matrix = probeFailed ? FAILED_PROBE : 'regular';
     const directionRefused = typeof solved === 'string';
@@ -919,7 +1090,24 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     // stepTol thermal units. The second sees a slow mode the first can't: a floating base held by
     // leaks 1e-24 of its own conductance passes every row's test at the emitter's level, 0.24 V
     // from where its leaks balance, and only the correction says so.
-    if (m.ok && size <= stopTol) {
+    // At the rows' rounding floor: every row passing, the correction no longer shrinking (floorStall),
+    // and no larger than what the rows' rounding alone would ask (roundingFloor): it is noise, and the
+    // state is resolved to it, not to stopTol (the module head; unbounded below, with its reason).
+    if (m.ok && size > stopTol) {
+      passing.push(size);
+      recent.push(Float64Array.from(delta.subarray(0, L.n)));
+      if (recent.length > FLOOR_RUN) recent.shift();
+    } else { passing.length = 0; recent.length = 0; }
+    if (!atFloor && m.ok && size > stopTol && !border && floorStall(passing) && !coherent(recent, driftSum, norm)) {
+      const floor = roundingFloor(model, op, plan, ws, laws, targets, negF, atol, opts, norm);
+      if (floor !== null && size <= floor && !islandsOf(L, ws, replaced, ISLAND_RATIO).length) atFloor = { from: it, correction: largestOf(passing, FLOOR_RUN), rounding: floor };
+      // (a refinement, bounded()'s, can bound nothing past the floor: it stops there, and bounded()
+      // keeps the state it refines; it ran to maxIterations before, the same state kept)
+      if (atFloor && correctionTol !== undefined) return { ok: false, reason: `its correction met its rows' rounding floor: ${floorWords(atFloor, false, stopTol)}`, diagnostics: { ...diagnostics, floor: atFloor } };
+    }
+    // (at the floor, the last iteration Newton has takes the state as it stands, every check applying;
+    // a correction under stopTol after it is that rounding's too, and bounds nothing)
+    if (m.ok && (size <= stopTol || (atFloor && it === opts.maxIterations - 1))) {
       // Polish: take the correction already in hand (it costs one evaluation, no solve), and keep
       // it if every row still passes. The rows passed before it at their floors, which atolRT
       // sets at 1e-13 RT of a row's conductance (6e-10 mol/(m²·s) for a majority carrier, 3e-4 of
@@ -947,9 +1135,11 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       const k = identities.kirchhoff ?? identities.stretches ?? identities.cuts;
       if (k && opts.identities !== false) return { ok: false, reason: k, diagnostics };
       const finish = { ratio: Number.isFinite(ratio) ? ratio : null, rows: border?.islands ? 'islands' : 'plain' };
-      const unbounded = finishUnbounded(L, ws, replaced, size, finish, diagnostics.matrix === 'regular', opts.stepTol);
+      const unbounded = atFloor ? floorWords(atFloor, size <= stopTol, stopTol) : finishUnbounded(L, ws, replaced, size, finish, diagnostics.matrix === 'regular', opts.stepTol);
       const state = { modelKey: model.key, u, uLo, targets, status: 'steady', ...(!unbounded && { errorBound: BOUND * opts.stepTol }), driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), controls: model.controlsOf(Vhat) };
-      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size, finish, ...(border?.cuts.length && { cuts: border.cuts }),
+      // (ws is the evaluation at (u, uLo, V̂): its warnings and readouts read it again)
+      rememberEvaluation(model, u, uLo, Vhat, ws);
+      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size, finish, ...(border?.cuts.length && { cuts: border.cuts }), ...(atFloor && { floor: atFloor }),
         ...(unbounded && { unbounded }), ...(k && { unchecked: k }) } };
     }
     let lambda = Math.min(1, opts.maxStep / size);
@@ -1062,7 +1252,7 @@ function policy(model, state, controls, options) {
 // reader to skip it: the groundwork review's finding 11)
 export function chargedAtRest(model, controls = {}) {
   const ns = model.facts.ns;
-  return model.terminals.filter((_, t) => model.drive(controls).conserved.some((w) => w[ns + t] !== 0)).map((t) => t.name);
+  return model.terminals.filter((_, t) => model.drive(controls).conserved.some((w) => weightOf(w, ns + t) !== 0)).map((t) => t.name);
 }
 export const coldCharge = (held) => ({ code: 'cold.sealed', terminals: held, message: `a cold start: the charge of ${held.map((n) => `'${n}'`).join(' and ')}, conserved under ${held.length > 1 ? 'their' : 'its'} held current, starts at 0 (uncharged), which the definition doesn't say: start from a state to keep its own` });
 
@@ -1082,7 +1272,8 @@ export function steadyWarnings(model, out, { cold = false, controls = {} } = {})
 // For solve, and for a caller of newton with nothing else to bound its state (branch's landing).
 export function bounded(model, result, controls, options = {}) {
   const first = result.diagnostics.unbounded;
-  if (!result.ok || !first) return result;
+  // (a state at its rows' rounding floor, with no island: Newton again on the same rows rounds the same)
+  if (!result.ok || !first || result.diagnostics.floor) return result;
   const stepTol = options.stepTol ?? OPTIONS.stepTol;
   let refined;
   try {
@@ -1171,7 +1362,7 @@ export function exhaustedReactant(model, state) {
   faces.forEach((fc, f) => {
     if (fc.structure !== 'conductor' || !fc.reactions?.length) return;
     const E = fc.planes[0].name === 'metal' ? grid.regionStart[f + 1] : grid.regionEnd[f];
-    for (const rx of fc.reactions) for (const t of rx.nu) if (t.plane !== 'metal') sites.push({ g: E, i: t.i, where: `face '${fc.name}'`, face: f });
+    for (const rx of fc.reactions) for (const t of rx.nu) if (t.plane === 'edge') sites.push({ g: E, i: t.i, where: `face '${fc.name}'`, face: f });
   });
   for (const p of ports) for (const rx of p.reactions ?? []) for (const t of rx.nu ?? []) if (t.at === 'node') for (const { g } of p.nodes) sites.push({ g, i: t.i, where: `port '${p.name}'`, face: -1 });
   if (!sites.length) return null;
@@ -1181,12 +1372,12 @@ export function exhaustedReactant(model, state) {
   // (each drawn participant's largest θ over its face's reactions, by face and species)
   const theta = new Map(), acc = new Float64Array(2);
   for (const ch of L.channels) {
-    if (ch.law !== butlerVolmerDrawn) continue;
+    if (!isDrawn(ch.law)) continue;
     const f = +ch.id.slice(ch.id.indexOf('@') + 1), rx = faces[f]?.reactions?.[+ch.id.slice(2, ch.id.indexOf('@'))];
     if (!rx) continue;
     const free = rx.nu.filter((t) => t.plane === 'edge'), x = ch.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc));
-    for (const e of drawReport(ch.params, x, ws.rate[ch.index])) {
-      if (!e.drawn) continue;
+    for (const e of drawReport(ch.params, x, ws.rate[ch.index], ch.law)) {
+      if (!e.drawn || e.k >= free.length) continue;
       const key = `${f}:${free[e.k].i}`;
       theta.set(key, Math.max(theta.get(key) ?? -Infinity, e.theta));
     }
@@ -1228,7 +1419,8 @@ function chargeHomotopy(model, state, controls, options) {
     for (const x of st.inputs) if (x.constant !== 0) offsets.push([x, x.constant]);
   }
   if (!offsets.length) return null;
-  const set = (lambda) => { for (const [x, c] of offsets) x.constant = lambda === 1 ? c : lambda * c; };
+  // (an evaluation remembered at one λ is no other's: assemble.js rememberEvaluation)
+  const set = (lambda) => { forgetEvaluations(model); for (const [x, c] of offsets) x.constant = lambda === 1 ? c : lambda * c; };
   let stages = 0;
   try {
     set(0);
@@ -1248,6 +1440,33 @@ function chargeHomotopy(model, state, controls, options) {
   } finally {
     set(1);
   }
+}
+
+// steady's retry from start.js's tier 3a (attempt, above): the start with φ̂ by neutrality where tier 3
+// set charged levels; refused by an identity at its converged rows, the same from the voltages that run
+// found where a terminal's V is an unknown (identities off for that run alone: its state is a start, not
+// a result). A result, or null.
+function neutralStart(model, V, controls, options, state, probeIslands) {
+  const start = (extra) => {
+    try {
+      return { ...coldStart(model, V, { neutral: true, ...extra }), ...(state && { targets: state.targets, time: state.time }) };
+    } catch (error) {
+      if (error.name !== 'StartError') throw error;
+      return null;
+    }
+  };
+  const first = start({});
+  if (!first) return null;
+  const r = runNewton(model, first, controls, options, { probeIslands });
+  if (r.ok) return { ...r, diagnostics: { ...r.diagnostics, neutralStart: true } };
+  const slots = model.layout.terminalSlot;
+  if (!r.diagnostics?.identities || !slots.some((s) => s >= 0)) return null;
+  const found = runNewton(model, first, controls, { ...options, identities: false }, { probeIslands });
+  if (!found.ok) return null;
+  const second = start({ voltages: Array.from(slots, (s) => (s >= 0 ? found.state.u[s] + found.state.uLo[s] : undefined)) }); // (Array.from: terminalSlot is an Int32Array, whose map truncates)
+  if (!second) return null;
+  const r2 = runNewton(model, second, controls, options, { probeIslands });
+  return r2.ok ? { ...r2, diagnostics: { ...r2.diagnostics, neutralStart: 'voltages' } } : null;
 }
 
 function solveSteady(model, state, controls, options, probeIslands = false) {
@@ -1281,8 +1500,38 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
         if (r2.ok) return { ...r2, diagnostics: { ...r2.diagnostics, reactionSeeds: true } };
       }
     }
+    // (a stall from levels spread linearly between two holds: a junction's trace, its concentration
+    // mixed geometrically between its baths', far under the steady state's beside its own bath (C1's
+    // CaCl₂ + MgCl₂ | LiCl junction, its 1 nM Li⁺, start.js tier 2c). Once more from those stretches'
+    // concentrations mixed linearly between their holds; stalled again, name them and the staged start)
+    if (!r.ok && start.mixable?.length && !r.diagnostics?.identities) {
+      let again;
+      try { again = { ...coldStart(model, V, { mixed: true }), ...(state && { targets: state.targets, time: state.time }) }; } catch (error) { if (error.name !== 'StartError') throw error; }
+      let r2;
+      if (again) {
+        r2 = runNewton(model, again, c, o, { probeIslands });
+        if (r2.ok) return { ...r2, diagnostics: { ...r2.diagnostics, mixedStart: true } };
+      }
+      const wide = start.mixable.filter((m) => m.decades >= 3).sort((a, b) => b.decades - a.decades);
+      if (wide.length) {
+        const names = wide.map((m) => `'${model.spec.species[m.species].name}' (${m.decades.toFixed(1)} decades)`).join(', ');
+        return { ...r, reason: `${r.reason}. ${names} span${wide.length > 1 ? '' : 's'} that much between the holds that feed ${wide.length > 1 ? 'them' : 'it'}, and the cold start failed from levels spread linearly between the holds and again from concentrations mixed linearly, Henderson's profile (${r2 ? r2.reason : 'no such start'}). Stage it: solve the device with the small concentration raised (its bath's trace two or three decades up), then edit that device back toward this one's baths a few decades at a time, each solve from the last state carried over (staged.edit(patch) → next; next.solve({ from: next.carry(last.state) }))` };
+      }
+    }
+    // (a stall from charged levels the start set at a reaction's zero affinity, at a φ̂ tier 2 chose
+    // without them: start.js 3a. Once more with φ̂ by the bulk's neutrality where they sit; where that
+    // converges and an identity refuses, once more from the voltages Newton found at the terminals
+    // whose V is an unknown, so the levels the start chains from an electrode start from its V. The
+    // fuzzer's cell, 1.x's steady test: at I = 0 the left electrode's V started at the right's, 1.39 RT
+    // from where its fast couple puts it, and a slow couple (k0 4e-15, its rate 8e-32 mol/(m²·s), under
+    // every row's floor) kept the inventory chained from there, which slowGroups refused, rightly.
+    // After an identity's refusal too: what a retry returns passed every check)
+    if (!r.ok && start.recharged) {
+      const again = neutralStart(model, V, c, o, state, probeIslands);
+      if (again?.ok) return again;
+    }
     if (!r.ok && start.guessed?.length && !r.diagnostics?.identities) {
-      const names = start.guessed.map((i) => `'${model.spec.species[i].name}'`).join(', ');
+      const names = start.guessed.map((i) => `'${speciesLabel(model.spec, i)}'`).join(', ');
       return { ...r, reason: `${r.reason}. The cold start put ${names} at a reaction's zero affinity with the held levels (no c0 for ${start.guessed.length > 1 ? 'them' : 'it'}), which a network driven away from equilibrium can be far from: give ${start.guessed.length > 1 ? 'them' : 'it'} c0, a guess at the steady state, which the cold start then takes` };
     }
     return r;
@@ -1310,11 +1559,27 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   const ramped = kinds.findIndex((k, j) => k === 'I' && value[j] !== eq[j]), trail = [];
   const track = (fr, st) => { if (ramped >= 0) { const sl = model.layout.terminalSlot[ramped]; trail.push([fr, (st.u[sl] + st.uLo[sl]) * model.VT]); } };
   track(0, base.state);
+  // Each step's Newton starts from the line through the last two accepted points (a secant predictor),
+  // and where that fails, from the last point, as before. From the last point alone, a contact's held
+  // levels jumped by the step while the interior's didn't, and Newton's first correction of an
+  // exponential residual is e^Δ − 1, not Δ: on the HBT's cold solve (V_CE 2 V, 2.418 RT a 1/32 step)
+  // the subcollector's electrons were corrected by −10.219 RT where they move by −2.418, the minority
+  // holes by −92 where they move by +2.42, maxStep damped the step to 0.106 and the holes' corrections
+  // then grew tenfold an iteration: every 1/32 step failed, every 1/64 converged, 132 stages (68
+  // failed), ~10 s. From the secant, 10 stages (3 failed), ~0.8 s (loose-ends 3, item 5).
+  let previous = null;
   while (f < 1) {
     const next = Math.min(1, f + step);
-    const r = runNewton(model, base.state, at(next), options, { useIslands: !!firstRefusal, probeIslands });
+    let r;
+    if (previous) {
+      const u = Float64Array.from(base.state.u), uLo = Float64Array.from(base.state.uLo), lean = new Float64Array(u.length);
+      for (let k = 0; k < u.length; k++) lean[k] = (base.state.u[k] - previous.state.u[k]) + (base.state.uLo[k] - previous.state.uLo[k]);
+      addToState(u, uLo, lean, (next - f) / (f - previous.f));
+      r = runNewton(model, { ...base.state, u, uLo }, at(next), options, { useIslands: !!firstRefusal, probeIslands });
+    }
+    if (!r?.ok) r = runNewton(model, base.state, at(next), options, { useIslands: !!firstRefusal, probeIslands });
     steps++;
-    if (r.ok) { base = r; f = next; track(f, r.state); step = Math.min(0.5, step * 2); continue; }
+    if (r.ok) { previous = { f, state: base.state }; base = r; f = next; track(f, r.state); step = Math.min(0.5, step * 2); continue; }
     step /= 2;
     // A Newton stall on plain rows at a state with islands goes to island rows at once: halving the
     // step first only crawls (the open base's cold solve spent 980 of its 1033 factorizations there,

@@ -12,34 +12,57 @@
 // a weighted graph Laplacian over every species of the mixture: symmetric, positive semidefinite,
 // its null vector 1 (a common velocity drives no diffusion). The equations are M u = −C∇η (η = μ̄/RT,
 // C = diag(c)), solvable where Gibbs–Duhem holds, Σ c_i∇η_i = 0. The frame is a weight w, Σ w_i J_i =
-// 0: the matrix's (w = e_matrix, the frame of a liquid's solvent, J_matrix = 0) where the mixture has
-// one, else the volume frame (w = v̄, the partial molar volumes: Σ v̄_i J_i = 0); 'mass' (w_i = M_i),
-// the law's alone. With a = C w and Q = I − 1·aᵀ/(aᵀ1),
+// 0: the volume frame (w = v̄, the partial molar volumes: Σ v̄_i J_i = 0), the devices'; the matrix's
+// (w = e_matrix, J_matrix = 0), the readouts' t⁰₊ relative to a solvent; 'mass' (w_i = M_i), the
+// law's alone. With a = C w and Q = I − 1·aᵀ/(aᵀ1),
 //   J = −C·Q·M⁺·Qᵀ·C·∇η = −L∇η,  L = C Q M⁺ Qᵀ C,
 // symmetric and positive semidefinite for any state (the second law per segment, Δηᵀ L Δη ≥ 0, even
 // where a discrete Gibbs–Duhem fails: Qᵀ takes its residual out along a), zero at a level μ̄ (every
 // flux 0 where every Δη is), Σ w_i J_i = 0 exactly, and Σ z_i J_i = 0 wherever the drive carries no
 // current. Where Gibbs–Duhem holds, the frame is bookkeeping (it moves every velocity alike, and the
-// carried part below takes it back); where it fails it decides where the residual goes. A liquid's
-// ideal levels on the molar scale under a volume closure fail it in the continuum (Σ c_i∇η_i = ∇c_T
-// at uniform p, c_T varying where the v̄ differ): in the matrix's frame the residual is the
-// matrix's, its own level never entering (its row and column of L are 0), which is Newman's binary
-// electrolyte (the solvent's potential from Gibbs–Duhem; from memory, not opened). Spread along C·v̄
-// (the volume frame's Qᵀ, a pressure gradient pushing each species by its volume) it is not: a
-// sealed salt relaxed 4% (salt volume fraction 0.05) to 15% (0.3) off Newman's φ_S·D, measured. An
-// ideal gas at uniform c_T keeps Gibbs–Duhem exactly (also per segment, with logarithmic means).
+// carried part below takes it back); where it fails it decides where the residual goes, which is
+// thermodynamics, not bookkeeping. A liquid's ideal levels on the molar scale under a volume closure
+// fail it in the continuum (Σ c_i∇η_i = ∇c_T at uniform p, c_T varying where the v̄ differ). They are
+// the levels of a free energy at a fixed volume, F = Σ RT n_i(ln(c_i/c_ref) − 1), which under the
+// closure is Flory–Huggins athermal mixing (F = RT Σ n_i ln φ_i plus terms linear in n): its
+// potentials are η_i + v̄_i·λ, λ the closure's pressure, and Gibbs–Duhem at a uniform mechanical
+// pressure sets ∇λ = −Σ c_k∇η_k (by hand: μ_i = μ° + RT ln c_i − RT v̄_i c_T + v̄_i p keeps Σ x_i dμ_i =
+// 0 at fixed T, p). The volume frame's Qᵀ is exactly that: Qᵀ(−C∇η) = −C(∇η − v̄·Σc∇η/Σcv̄). The matrix's
+// frame puts the residual in the matrix's equation instead, its own level never entering, Newman's
+// binary electrolyte (the solvent's potential from Gibbs–Duhem; from memory, not opened): a different
+// thermodynamics from the matrix's own ideal store, which no λ reconciles unless every other species
+// has v̄ 0 (where the two frames agree), and for two solutes of different v̄ no free energy at all
+// (∂μ_A/∂n_B = −RTv̄_B/V ≠ ∂μ_B/∂n_A). A salt's thermodynamic factor is 1 − φ_e + φ_e·v̄_e/(ν·v̄_S) in
+// the volume frame, 1 in the matrix's: a sealed salt relaxes at 0.9625 of Newman's φ_S·D at a salt
+// volume fraction of 0.05 (v̄_e/v̄_S = 0.5), 0.85 at 0.3 (1.0), measured. An ideal gas at uniform c_T
+// keeps Gibbs–Duhem exactly (also per segment, with logarithmic means). "Ideal" for a liquid under a
+// volume closure is so Flory–Huggins's (ideal per unit volume): against the dilute law its factor is
+// 1 + (r/ν − 1)·φ_e to first order, r = v̄_e/v̄_S, under 1% per mol/L for a small salt in water (NaCl's
+// v̄_e ≈ 17 cm³/mol, from memory), 3.2 for sucrose at 1 mol/L (r = 11.7); a solute of v̄ 0 has the dilute
+// law's factor 1.
+// The levels (features.js lambdaTerm) are the full potentials, η_i = ln(c_i/c_ref) + z_iφ̂ + μ°_i/RT +
+// v̄_i·λ̂, λ̂ = p̂ − c_T at each node (its unknown λ̃ = v̄_max·λ̂, its row uniform mechanical pressure): what
+// a contact, a port or a face holds or links is the full potential, so Σ c_i∇η_i = 0 at a uniform
+// pressure (Gibbs–Duhem, the frame bookkeeping again, its projection taking out the discretisation's
+// residual alone), and a steady current's resistance is friction's alone (Li | salt | Li's R0 = the
+// dissipation over I², 9.648e-5 Ω·m² at 1 M; with the levels short of v̄_iλ̂, 46211a1, 9.762e-5, the gap
+// booked to the closure's pressure). Not where one species alone takes room (features.js
+// carriesPressure): there the others' levels are their full potentials already (v̄ 0) and that one's
+// stays its store's.
 //
-// The carried part (volumeFlux, a driven channel per species: work by flow). On a segment carrying
-// the volume-averaged velocity v,
+// The carried part (volumeFlux, a driven channel per species: work by the closure's pressure). On a
+// segment carrying the volume-averaged velocity v,
 //   N_i = J_i + c̃_i·u_ref,  u_ref = (v − Σ_k v̄_k J_k)/(Σ_k v̄_k c̃_k),
-// u_ref the frame's own velocity (the matrix's, or v/Σv̄c̃ in the volume frame), the same means c̃ as
-// the diffusion's, so Σ v̄_i N_i = v on every segment exactly. Each box's closure Σ v̄_k n_k = vol
-// (features.js) then makes v step across a box by the volume that box's sources make, and nothing
-// else: uniform in a region where nothing makes or takes volume, and every species, the solvent
-// too, has a real, conserved flux. Its work, summed over a segment's species, is −u_ref·Σ c̃_i Δη_i:
-// the Gibbs–Duhem residual times the frame's velocity, zero for an ideal gas at uniform c_T (c̃_i Δη_i
-// = Δc_i exactly with logarithmic means), the liquid's continuum residual above where it isn't:
-// booked as the flow's, not dissipation's.
+// u_ref the frame's own velocity (v/Σv̄c̃ in the volume frame, the matrix's in its frame), the same
+// means c̃ as the diffusion's, so Σ v̄_i N_i = v on every segment exactly. Each box's closure Σ v̄_k n_k
+// = vol (features.js) then makes v step across a box by the volume that box's sources make, and
+// nothing else: uniform in a region where nothing makes or takes volume, and every species, the
+// solvent too, has a real, conserved flux. Its work, summed over a segment's species, is −u_ref·Σ c̃_i
+// Δη_i: with the levels the full potentials, the discrete Gibbs–Duhem residual times the volume flow,
+// the discretisation's (5e-8 of a polarized cell's dissipation; 1e-12 of R0's book); zero where v = 0
+// and for an ideal gas at uniform c_T (c̃_i Δη_i = Δc_i exactly with logarithmic means). (With the levels
+// short of v̄_iλ̂ it was v·Δλ, 1.2% of the polarized cell's dissipation; in the matrix's frame the
+// matrix's level off its Gibbs–Duhem one, nonzero at v = 0.)
 //
 // On a segment (h long): ∇η → Δη/h, and each c_i is that species' own Scharfetter–Gummel mean,
 //   c̃_i = −N_SG,i·h/(D·Δη_i) = c_L·B(d_i)·φ(e_i) = c_R·B(−d_i)·φ(−e_i),  φ(e) = expm1(e)/e,

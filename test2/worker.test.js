@@ -1,0 +1,188 @@
+// driftlet/worker (src2/worker.js, src2/worker-thread.js): a compiled device whose verbs run in a Web
+// Worker. The check is the device itself: every verb through the worker gives the result compile(def)'s
+// device gives on this thread, to the last bit (the whole result, structured-cloned, deep-equal), its
+// failures fail the same way (each throwing getter a clone drops armed again, the same message), its
+// wrong calls are refused with the same error, and states cross both ways. The worker here is a Node
+// worker_threads Worker serving worker-thread.js (test2/fixtures/live-worker.js); tools/smoke.js runs
+// the same module in a module Web Worker in headless Chrome (test2/fixtures/web-worker.html).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile, CallError, ResultError, DefinitionError } from '../src2/index.js';
+import { compileInWorker, WorkerDevice } from '../src2/worker.js';
+import { armorOf, ownerOf } from '../src2/api.js';
+import { units, traces, check, particles, polarization, level, half, speciesRole } from '../src2/kit.js';
+import { saltDef, saltTau } from './api-fixtures.js';
+import { nodeWorker, diode, electrode } from './worker-fixtures.js';
+
+// the whole of a result, as a page would see it posted: every enumerable readout, to the last bit
+const whole = (r) => structuredClone(r);
+// each non-enumerable getter a result carries (a failed readout, a 1.x rename, a face's V where it has
+// none), by path, and what it throws
+const armor = (r) => armorOf(r).map(({ path, key, name, message }) => `${[...path, key].join('.')} ${name}: ${message}`).sort();
+const same = (there, here, what) => {
+  assert.deepStrictEqual(whole(there), whole(here), `${what}: the whole result`);
+  assert.deepEqual(armor(there), armor(here), `${what}: what its getters throw`);
+};
+const rejects = async (p, here, what) => {
+  let local;
+  try { here(); } catch (e) { local = e; }
+  assert.ok(local, `${what}: the device here refuses it`);
+  await assert.rejects(p, (e) => {
+    assert.equal(e.constructor, local.constructor, `${what}: ${e.name} against ${local.name}`);
+    assert.equal(e.message, local.message, what);
+    return true;
+  });
+};
+
+test('every verb through the worker is the device here, to the last bit: solve, advance, impedance, stability, branch; regrid, edit and carry', async () => {
+  const there = await compileInWorker(diode(), { worker: nodeWorker });
+  try {
+    const here = compile(diode());
+    assert.ok(there instanceof WorkerDevice);
+    assert.deepEqual(there.terminals, here.terminals);
+    assert.deepEqual(there.definition, here.definition);
+    assert.deepEqual(there.x, here.x);
+    assert.deepEqual(there.gating, here.gating);
+    const a = await there.solve({ V: { right: 0.3 } }), b = here.solve({ V: { right: 0.3 } });
+    assert.equal(a.ok, true, a.reason);
+    same(a, b, 'a cold solve');
+    // from a result of the worker's, here, and from one of here's, there
+    const a2 = await there.solve({ from: b, V: { right: 0.4 } }), b2 = here.solve({ from: a, V: { right: 0.4 } });
+    same(a2, b2, 'a warm solve, from the other side\'s state');
+    assert.equal(a2.start, 'from');
+    same(await there.solve({ from: a2.state, I: { right: a2.terminals.right.current } }), here.solve({ from: b2.state, I: { right: b2.terminals.right.current } }), 'a held current from a state');
+    same(await there.impedance({ from: a2, f: [1e3, 1e6] }), here.impedance({ from: b2, f: [1e3, 1e6] }), 'impedance');
+    same(await there.stability({ from: a2, modes: 2 }), here.stability({ from: b2, modes: 2 }), 'stability');
+    same(await there.branch({ from: a2, terminal: 'right', to: 0.5 }), here.branch({ from: b2, terminal: 'right', to: 0.5 }), 'branch');
+    const adv = { by: 1e-9, V: { right: 0.45 }, record: { every: 2.5e-10 }, promise: false };
+    const a3 = await there.advance({ from: a2, ...adv }), b3 = here.advance({ from: b2, ...adv });
+    assert.equal(a3.ok, true, a3.reason);
+    same(a3, b3, 'advance, recorded');
+    same(await there.advance({ from: a2, by: 1e-10 }), here.advance({ from: b2, by: 1e-10 }), 'advance, its trace unrecorded (a throwing getter)');
+    // a new grid and a hardware change, in the same worker; each carries this device's states
+    const [fineThere, editThere] = await Promise.all([there.regrid({ hmax: units.nm(25) }), there.edit({ 'regions/n/donors': units.perCm3(2e17) })]);
+    const fineHere = here.regrid({ hmax: units.nm(25) }), editHere = here.edit({ 'regions/n/donors': units.perCm3(2e17) });
+    assert.deepEqual(fineThere.x, fineHere.x);
+    same(await fineThere.carry(a2), fineHere.carry(b2), 'carry onto a regrid');
+    const c = await editThere.carry(a2.state), d = editHere.carry(b2.state);
+    same(c, d, 'carry onto an edit');
+    same(await editThere.solve({ from: c }), editHere.solve({ from: d }), 'solved from the carried state');
+  } finally {
+    there.close();
+  }
+});
+
+test('a failure fails the same way: its readouts throw its reason, from: it is refused, and 1.x\'s readouts throw their renames', async () => {
+  const there = await compileInWorker(diode(), { worker: nodeWorker });
+  try {
+    const here = compile(diode());
+    const call = { V: { right: 3 }, numerics: { maxIterations: 2 } };
+    const a = await there.solve(call), b = here.solve(call);
+    assert.equal(a.ok, false);
+    same(a, b, 'a failed solve');
+    assert.throws(() => a.phi, (e) => e instanceof ResultError && e.message === `solve failed, so it has no phi: ${b.reason}`);
+    assert.throws(() => a.state, ResultError);
+    assert.equal(JSON.stringify(a), JSON.stringify(b), 'a failed result logs as one made here');
+    await rejects(there.solve({ from: a }), () => here.solve({ from: b }), 'from: a failed result');
+    await rejects(there.carry(a), () => here.carry(b), 'carry of a failed result');
+    const ok = await there.solve();
+    assert.throws(() => ok.current, (e) => e instanceof ResultError && /terminals\.right\.current/.test(e.message));
+    // a face's V between two materials, and a metal face's dipole: none, said on read
+    const pt = await compileInWorker(electrode(), { worker: nodeWorker });
+    try {
+      const e = await pt.solve(), f = compile(electrode()).solve();
+      same(e, f, 'an electrode');
+      assert.throws(() => e.interfaces['Pt|water'].V, (x) => x instanceof ResultError && /Galvani/.test(x.message));
+      assert.throws(() => e.interfaces['Pt|water'].dipole, (x) => x instanceof ResultError && /zeroCharge/.test(x.message));
+    } finally {
+      pt.close();
+    }
+  } finally {
+    there.close();
+  }
+});
+
+test('a wrong call is refused with the error the device here throws, and a function in a call is said not to cross', async () => {
+  const there = await compileInWorker(diode(), { worker: nodeWorker });
+  try {
+    const here = compile(diode()), r = here.solve();
+    await rejects(there.solve({ tol: 1e-9 }), () => here.solve({ tol: 1e-9 }), 'a 1.x option');
+    await rejects(there.solve({ from: undefined }), () => here.solve({ from: undefined }), 'from undefined');
+    // (a copy of a result, as a page's own Worker posts it: not a result, and said so)
+    assert.throws(() => here.solve({ from: structuredClone(r) }), (e) => e instanceof CallError && /got a copy of a solve result \(spread, cloned or posted\), which is no longer a result: pass its state, from: r\.state/.test(e.message));
+    await rejects(there.solve({ from: structuredClone(r) }), () => here.solve({ from: structuredClone(r) }), 'from a copy of a result');
+    await rejects(there.impedance({ from: r }), () => here.impedance({ from: r }), 'impedance with no frequencies');
+    await rejects(there.advance({ from: r, by: 1e-9, method: 'euler' }), () => here.advance({ from: r, by: 1e-9, method: 'euler' }), 'an unknown method');
+    await rejects(there.edit({ grid: {} }), () => here.edit({ grid: {} }), 'an edit that is a regrid');
+    await rejects(there.solve({ from: compile(saltDef()).solve() }), () => here.solve({ from: compile(saltDef()).solve() }), 'a state of another device');
+    await assert.rejects(there.advance({ from: r, by: 1e-9, until: () => true }), (e) => e instanceof CallError && /can't be sent to a worker/.test(e.message));
+    await rejects(compileInWorker({ ...diode(), T: undefined }, { worker: nodeWorker }), () => compile({ ...diode(), T: undefined }), 'a definition compile refuses');
+    await assert.rejects(compileInWorker(diode(), { url: 'x.js' }), (e) => e instanceof CallError && /not an option/.test(e.message));
+    assert.ok((await there.solve()).ok, 'the worker carries on after each refusal');
+  } finally {
+    there.close();
+  }
+});
+
+test("the kit's helpers take a worker's result as a local one: traces, speciesRole and level at once, particles, polarization and check through the device compiled here once", async () => {
+  const there = await compileInWorker(diode(), { worker: nodeWorker });
+  let cvThere;
+  try {
+    cvThere = await compileInWorker(electrode(), { worker: nodeWorker });
+    const here = compile(diode()), a = await there.solve({ V: { right: 0.3 } }), b = here.solve({ V: { right: 0.3 } });
+    assert.deepEqual(traces(a, { energy: true }), traces(b, { energy: true }));
+    assert.deepEqual(speciesRole(a, 'e-'), speciesRole(b, 'e-'));
+    const pa = particles(a, { species: ['e-'], dots: 50, random: () => 0.5 }), pb = particles(b, { species: ['e-'], dots: 50, random: () => 0.5 });
+    assert.deepEqual(JSON.parse(JSON.stringify(pa.dots)), JSON.parse(JSON.stringify(pb.dots)));
+    const ca = check(a), cb = check(b);
+    assert.equal(ca.ok, true, ca.text);
+    assert.deepEqual(ca.items.map((i) => [i.name, i.ok]), cb.items.map((i) => [i.name, i.ok]));
+    // a transient's conservation, against the call's start and drive (posted with the result)
+    const step = { by: 2e-10, V: { right: 0.35 }, promise: false }, sa = await there.advance({ from: a, ...step }), sb = here.advance({ from: b, ...step });
+    const ka = check(sa, { refine: false, order: false }), kb = check(sb, { refine: false, order: false });
+    assert.deepEqual(ka.items.map((i) => [i.name, i.ok, i.summary]), kb.items.map((i) => [i.name, i.ok, i.summary]));
+    assert.equal(ka.items.find((i) => i.name === 'conservation')?.ok, true, ka.text);
+    // (the call each helper reads beside the result: its start, drive and span, as the device here keeps them)
+    const call = (r) => { const { from, controls, waves, t0, t1 } = ownerOf(r); return { from: from && structuredClone(from), controls, waves, t0, t1 }; };
+    assert.deepStrictEqual(call(sa), call(sb));
+    assert.deepStrictEqual(call(a), call(b));
+    const cvHere = compile(electrode());
+    const s = await cvThere.solve(), t = cvHere.solve();
+    assert.equal(s.ok, true, s.reason);
+    const Vs = [-0.1, 0, 0.1];
+    assert.deepEqual(polarization(s, { interface: 'Pt|water' }, Vs), polarization(t, { interface: 'Pt|water' }, Vs));
+    const couple = half('Fe3+ + e- = Fe2+');
+    assert.deepEqual(level(s, couple), level(t, couple));
+  } finally {
+    there.close();
+    cvThere?.close();
+  }
+});
+
+test('an advance in budgeted frames through the worker is the straight run, and close() refuses what is owed and what follows', async () => {
+  const there = await compileInWorker(saltDef(), { worker: nodeWorker });
+  const here = compile(saltDef()), T = saltTau / 4, opts = { rtol: 1e-4, promise: false };
+  const straight = here.advance({ to: T, ...opts });
+  let r = await there.advance({ to: T, ...opts, budgetMs: 0 }), frames = 1;
+  while (r.ok && !r.done && frames < 10000) {
+    r = await there.advance({ from: r, to: T, ...opts, budgetMs: 0 });
+    frames++;
+  }
+  assert.equal(r.done, true, r.reason);
+  assert.equal(frames, straight.diagnostics.accepted);
+  r.state.u.forEach((v, k) => assert.ok(Math.abs(v + r.state.uLo[k] - straight.state.u[k] - straight.state.uLo[k]) <= 1e-12 * Math.max(1e-6, Math.abs(straight.state.u[k])), `unknown ${k}`));
+  const owed = there.advance({ to: T, ...opts });
+  there.close();
+  await assert.rejects(owed, (e) => e instanceof CallError && /closed/.test(e.message));
+  await assert.rejects(there.solve(), (e) => e instanceof CallError && /closed/.test(e.message));
+});
+
+test("a worker that fails to load rejects what's owed, and a definition from a worker's result compiles here to the same model", async () => {
+  const broken = () => {
+    const w = { postMessage() { queueMicrotask(() => w.onerror?.({ message: 'no such script' })); }, terminate() {}, onmessage: null, onerror: null };
+    return w;
+  };
+  await assert.rejects(compileInWorker(diode(), { worker: broken }), (e) => e instanceof CallError && /the worker failed: no such script/.test(e.message));
+  // (a DefinitionError's class crosses too)
+  await assert.rejects(compileInWorker({ ...diode(), regions: [] }, { worker: nodeWorker }), DefinitionError);
+});

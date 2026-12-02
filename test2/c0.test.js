@@ -8,7 +8,9 @@ import { compile, SliceError } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { advance } from '../src2/advance.js';
 import { solution } from '../src2/readout.js';
-import { GAS_CONSTANT } from '../src2/constants.js';
+import { GAS_CONSTANT, FARADAY } from '../src2/constants.js';
+import { compile as compileDevice } from '../src2/index.js';
+import { fuzzerCell } from './fixed-fixtures.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T;
 // a neutral X sealed in (both contacts connect nothing), its start c0
@@ -87,10 +89,16 @@ test('at a held current too, advance from a null state starts at a c0 profile, e
     return Math.abs((salt(sol, 0) - salt(sol, cells)) / want - 1);
   });
   assert.ok(err[1] < 3e-4 && err[0] / err[1] > 3.5, `Δc against 1000·e^{−D_salt(π/L)²t}: ${err}`);
-  // a uniform c0 (a number) is still the device at rest
-  const r = advance(compile(cell(0, { I: 10 }, 1000, 10)), null, {}, { t1: 1e-9 });
-  assert.ok(r.ok, r.reason);
-  assert.equal(r.diagnostics.start, 'rest');
+  // a uniform c0 (numbers) is a c0 written too, its seeds the start (D2's finding 2: at rest a
+  // pump-less axon's numbers were gone, test2/saltatory.test.js); with none written, a held current's
+  // null start is the device at rest (drives.test.js: here X⁻ is sealed in, so its c0 is needed)
+  for (const c0 of [1000, 700]) {
+    const m = compile(cell(0, { I: 10 }, c0, 10)), r = advance(m, null, {}, { t1: 1e-9 });
+    assert.ok(r.ok, r.reason);
+    assert.equal(r.diagnostics.start, 'seeds');
+    const sol = solution(m, r.state);
+    for (const g of [5, 10]) assert.ok(Math.abs(salt(sol, g) / c0 - 1) < 1e-4, `c0 ${c0}, node ${g}: ${salt(sol, g)}`);
+  }
 });
 
 test('c0: its spelling, and what is refused by name', () => {
@@ -125,4 +133,58 @@ test('a level only reactions reach starts at its c0: the Brusselator\'s cold sol
   assert.equal(r.ok, false);
   assert.match(r.reason, /The cold start put 'X', 'W', 'Y' at a reaction's zero affinity with the held levels \(no c0 for them\).*give them c0, a guess at the steady state/);
   assert.ok(ms < 2000, `refused in ${ms.toFixed(0)} ms`);
+});
+
+test('a junction\'s 1 nM trace between two baths: the cold solve stalled from levels spread linearly between them, and converges from concentrations mixed linearly (Henderson\'s profile), to the staged route\'s state', () => {
+  // C1's CaCl₂ 50 + MgCl₂ 50 | LiCl 100 mM (Ng and Barry), each bath's absent ions a trace. Tier 1's
+  // levels, linear in x, mixed the baths' concentrations geometrically: Li⁺ near its 1 nM bath came
+  // out up to 2e6× under the steady state's about linear profile, Newton's first correction asked
+  // 9e5 RT of its level, damped to 3e-6, and stalled (1.x's cold start converged). The retry mixes
+  // each such stretch's concentrations linearly between its holds (start.js tier 2c).
+  const D = { Li: 1.030e-9, Mg: 0.7063e-9, Ca: 0.7920e-9, Cl: 2.032e-9 }, z = { Li: 1, Mg: 2, Ca: 2, Cl: -1 }, names = ['Ca', 'Mg', 'Cl', 'Li'];
+  const junction = (trace) => {
+    const side = (s) => { const c = Object.fromEntries(names.map((n) => [n, Math.max(s[n] ?? 0, trace)])); c.Cl += names.reduce((q, n) => q + z[n] * c[n], 0); return c; };
+    return compileDevice({ T, species: names.map((n) => ({ name: n, z: z[n], cRef: 1000 })), materials: { water: { epsr: 78.5, species: Object.fromEntries(names.map((n) => [n, { D: D[n], mu0: 0 }])) } },
+      regions: [{ name: 'zone', material: 'water', length: 100e-6 }], grid: { hmin: 1e-6, hmax: 1e-6 },
+      contacts: { left: { V: 0, bath: { c: side({ Ca: 50, Mg: 50, Cl: 200 }), reference: 'Cl' } }, right: { I: 0, bath: { c: side({ Li: 100, Cl: 100 }), reference: 'Cl' } } } });
+  };
+  const cold = junction(1e-6).solve();
+  assert.ok(cold.ok, cold.reason);
+  assert.equal(cold.diagnostics.mixedStart, true);
+  // the staged route to the same state: a 10 µM trace solves cold, edited down two decades at a time,
+  // each solve from the last state carried over (C1's, 6e-7 mV from Planck's shooting)
+  let at = junction(1e-2), from = at.solve();
+  for (const trace of [1e-4, 1e-6]) {
+    const { contacts } = junction(trace).definition;
+    at = at.edit({ 'contacts/left/bath': contacts.left.bath, 'contacts/right/bath': contacts.right.bath });
+    from = at.solve({ from: at.carry(from.state) });
+    assert.ok(from.ok, from.reason);
+  }
+  const dphi = (r) => r.phi.at(-1) - r.phi[0];
+  assert.ok(Math.abs(dphi(cold) - dphi(from)) < 1e-10, `${dphi(cold)} V cold, ${dphi(from)} V staged`);
+  assert.ok(Math.abs(dphi(cold) + 8.406e-3) < 1e-5, `${dphi(cold)} V`);
+  // at 1 fM (14 decades) both starts fail here: the refusal names the species and the staged route
+  const far = junction(1e-12).solve();
+  if (!far.ok) assert.match(far.reason, /'Li' \(1\d\.\d decades\).*span that much between the holds that feed them.*Stage it: solve the device with the small concentration raised/s);
+});
+
+// 1.x's fuzzer cell (test2/fixed-fixtures.js fuzzerCell): the cold start set A⁺, AG⁴⁺ and G³⁺ at their
+// couples' zero affinity with φ̂ still at tier 2's 0 in the strictly neutral water (no level there
+// known yet), so A⁺ started at 2e11 mol/m³ against F⁻'s 469, and Newton's linear solve failed (15.4
+// digits lost). From φ̂ by the bulk's neutrality it converged, and the slow couple (k₀ 4e-15, its rate
+// 8e-32 mol/(m²·s), under every row's floor) kept the inventory the start had chained from the left
+// electrode's V at the right's, 1.39 RT off: slowGroups refused it. From the V Newton found, every
+// couple at rest. (Loose-ends 3, item 4.)
+test('a cold start\'s charged levels set by reactions take φ̂ from neutrality, and a floating electrode its V from Newton: 1.x\'s fuzzer cell at equilibrium, in any listing', () => {
+  const VL = (22363 - 25802) / FARADAY;
+  for (const order of ['as written', 'species reversed', 'reactions reversed']) {
+    const m = compile(fuzzerCell(order)), r = solve(m, null);
+    assert.ok(r.ok, `${order}: ${r.reason}`);
+    assert.equal(r.diagnostics.neutralStart, 'voltages', order);
+    const sol = solution(m, r.state);
+    assert.ok(Math.abs(sol.terminals.left.V - VL) < 1e-9, `${order}: V_L ${sol.terminals.left.V} for ${VL}`);
+    // the water at the couples' equilibrium: A⁺ holds F⁻'s charge, G³⁺ and AG⁴⁺ crowded out
+    const g = sol.x.findIndex((x) => x > 2e-6);
+    assert.ok(Math.abs(sol.c['A+'][g] / sol.c['F-'][g] - 1) < 1e-12 && sol.c['G3+'][g] < 1e-20 && sol.c['AG4+'][g] < 1e-15, `${order}: ${JSON.stringify(Object.fromEntries(Object.entries(sol.c).map(([k, v]) => [k, v[g]])))}`);
+  }
 });

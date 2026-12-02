@@ -26,11 +26,11 @@
 //      along that region and its species, port, gate or surface species by name, linear between the
 //      old nodes (in the high and low words summed), copied exactly (both words) where it sits at an
 //      old node to 1e-12 of the region; a face's own (a plane's φ, an inner plane's, an adsorbate's
-//      level, a gate, a kept tie's multiplier) by the face's key and its own names; a terminal's
-//      voltage and a port's outside level by the terminal's and species' names. A terminal voltage
-//      the old device held as a drive is that drive's value. Anything else with no counterpart is
-//      refused, naming what carry would have had to invent; so are a species, a region or a port
-//      added or removed, and regions reordered.
+//      level, a surface species' level, a gate, a kept tie's multiplier) by the face's key and its
+//      own names; a terminal's voltage and a port's outside level by the terminal's and species'
+//      names. A terminal voltage the old device held as a drive is that drive's value. Anything else
+//      with no counterpart is refused, naming what carry would have had to invent; so are a species,
+//      a region or a port added or removed, and regions reordered.
 //   2. Each stretch the new device conserves (a weight in one of its drive's conserved
 //      combinations) gets back its amount in the old state: the old stores' amounts summed by what
 //      their rows mean (a region and species, a face's adsorbate, a port's surface species), over
@@ -260,6 +260,7 @@ export function fillControls(model, controls, own) {
 // node families: [prefix, regex groups → { node, name }]
 const NODE_KEYS = [
   [/^phi@(\d+)$/, (sp, g) => ({ node: +g, name: 'phi' })],
+  [/^lam@(\d+)$/, (sp, g) => ({ node: +g, name: 'lam' })],
   [/^eta@(\d+):(\d+)$/, (sp, g, i) => ({ node: +g, name: `eta:${speciesName(sp, +i)}` })],
   [/^(pgate|psurf|pcov)@([^:]+):(\d+):(\d+)$/, (sp, fam, p, q, g) => ({ node: +g, name: `${fam}:${p}:${portPart(sp, p, fam === 'pgate' ? 'gates' : 'surface', +q)}` })],
   [/^plink@([^:]+):(\d+):(\d+)$/, (sp, p, i, g) => ({ node: +g, name: `plink:${p}:${speciesName(sp, +i)}` })],
@@ -280,6 +281,7 @@ function meaningOf(model, key) {
     return { name: 'vel', region: sp.regions[r].name, w: (0.5 * (grid.x[g] + grid.x[g + 1]) - x0) / len };
   }
   if ((v = /^compress@(\d+)$/.exec(key))) return { name: `compress:${sp.regions[+v[1]].name}` };
+  if ((v = /^pres@(\d+)$/.exec(key))) return { name: `pres:${sp.regions[+v[1]].name}` };
   for (const [re, read] of NODE_KEYS) {
     const m = re.exec(key);
     if (!m) continue;
@@ -294,6 +296,8 @@ function meaningOf(model, key) {
   if ((m = /^gate@(\d+):(\d+)$/.exec(key))) return { name: `gate:${faceName(sp, +m[1])}:${sp.faces[+m[1]]?.gates?.[+m[2]]?.name ?? `#${m[2]}`}` };
   if ((m = /^diffuse@(\d+):(left|right):(\d+)$/.exec(key))) return { name: `diffuse:${faceName(sp, +m[1])}:${m[2]}:${speciesName(sp, +m[3])}` };
   if ((m = /^link@(\d+):(\d+)$/.exec(key))) return { name: `link:${faceName(sp, +m[1])}:${speciesName(sp, +m[2])}` };
+  // (a conductor face's surface species, by its name)
+  if ((m = /^fsurf@(\d+):(\d+)$/.exec(key))) return { name: `fsurf:${faceName(sp, +m[1])}:${sp.faces[+m[1]]?.surface?.[+m[2]]?.name ?? `#${m[2]}`}` };
   if ((m = /^([A-Za-z]+)@(\d+)(:.*)?$/.exec(key))) return { name: `${m[1]}:${faceName(sp, +m[2])}${m[3] ?? ''}` };
   return { name: key };
 }
@@ -443,7 +447,7 @@ function carryRun(model, old, state) {
   const { amounts } = stateFacts(L, model.facts, ws);
   const targets = Float64Array.from(model.drive().conserved, (w) => {
     two.fill(0);
-    for (let s = 0; s < w.length; s++) if (w[s]) addTerm(two, w[s], amounts[s], 0);
+    for (const [s, x] of w) if (x) addTerm(two, x, amounts[s], 0);
     return two[0] + two[1];
   });
   if (state.history) warnings.push({ code: 'carry.restart', message: `the state's transient history (its last step, ${state.history.step} s) is not carried${switchOnly ? ' across a switch of a drive\'s kind' : ' onto a new device'}: the next advance starts with a backward-Euler step` });
@@ -554,7 +558,7 @@ function restoreAmounts(model, old, state, oldDrive, u, uLo, drive, from, to) {
     addTerm(byGroup.get(g), 1, ows.amount[st.index], 0);
   }
   const conserved = new Uint8Array(D.ns);
-  for (const w of model.drive().conserved) for (let s = 0; s < D.ns; s++) if (w[s] !== 0) conserved[s] = 1;
+  for (const w of model.drive().conserved) for (const [s, x] of w) if (s < D.ns && x !== 0) conserved[s] = 1;
   const closed = [];
   for (let s = 0; s < D.ns; s++) {
     if (!conserved[s]) continue;
@@ -666,7 +670,7 @@ function solveDense(M, b) {
 function openRows(model) {
   const L = model.layout, D = model.facts, open = new Uint8Array(L.n);
   const conserved = new Uint8Array(D.ns);
-  for (const w of model.drive().conserved) for (let s = 0; s < D.ns; s++) if (w[s] !== 0) conserved[s] = 1;
+  for (const w of model.drive().conserved) for (const [s, x] of w) if (s < D.ns && x !== 0) conserved[s] = 1;
   for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'balance' && L.kind[r] === 'level' && D.stretches.id[r] >= 0 && !conserved[D.stretches.id[r]]) open[r] = 1;
   return open;
 }

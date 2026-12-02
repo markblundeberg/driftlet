@@ -48,6 +48,67 @@ test('moieties by sparse double description: the dense algorithm\'s rays in its 
   assert.ok(took < 1500, `${took.toFixed(0)} ms`);
 });
 
+test('integer null space by sparse Gauss–Jordan: the dense form\'s basis to the bit, from dense or sparse columns, and a trap\'s per-node totals cost it no cube', () => {
+  // the dense elimination, as integer.js had it (every row reduced in full at every pivot, the first
+  // candidate row the pivot)
+  const g2 = (a, b) => { a = a < 0n ? -a : a; b = b < 0n ? -b : b; while (b) [a, b] = [b, a % b]; return a; };
+  const prim = (v) => { let g = 0n; for (const x of v) g = g2(g, x); if (g > 1n) for (let k = 0; k < v.length; k++) v[k] /= g; return v; };
+  const denseNull = (B) => {
+    const rows = B.length, cols = rows ? B[0].length : 0, A = Array.from({ length: cols }, (_, j) => Array.from({ length: rows }, (_, i) => BigInt(B[i][j])));
+    const pivots = [];
+    for (let c = 0, r = 0; c < rows && r < A.length; c++) {
+      const p = A.findIndex((row, i) => i >= r && row[c] !== 0n);
+      if (p < 0) continue;
+      [A[r], A[p]] = [A[p], A[r]];
+      if (A[r][c] < 0n) A[r] = A[r].map((x) => -x);
+      prim(A[r]);
+      for (let i = 0; i < A.length; i++) {
+        if (i === r || A[i][c] === 0n) continue;
+        const a = A[r][c], b = A[i][c], g = g2(a, b);
+        A[i] = prim(A[i].map((x, k) => (a / g) * x - (b / g) * A[r][k]));
+      }
+      pivots.push(c); r++;
+    }
+    const basis = [];
+    for (let f = 0; f < rows; f++) {
+      if (pivots.includes(f)) continue;
+      let L = 1n;
+      pivots.forEach((p, j) => { if (A[j][f] !== 0n) L = (L * A[j][p]) / g2(L, A[j][p]); });
+      const w = new Array(rows).fill(0n);
+      w[f] = L;
+      pivots.forEach((p, j) => { if (A[j][f] !== 0n) w[p] = (-A[j][f] * L) / A[j][p]; });
+      basis.push(prim(w).map(Number));
+    }
+    return basis;
+  };
+  let seed = 17;
+  const r = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let k = 0; k < 400; k++) {
+    const rows = 1 + Math.floor(r() * 14), cols = 1 + Math.floor(r() * 12), dens = r();
+    const B = Array.from({ length: rows }, () => new Array(cols).fill(0));
+    for (let j = 0; j < cols; j++) for (let i = 0; i < rows; i++) if (r() < 0.6 * dens) B[i][j] = Math.floor(r() * 7) - 3;
+    const sparse = { rows, columns: B[0].map((_, j) => B.flatMap((row, i) => (row[j] ? [[i, row[j]]] : []))) };
+    const want = denseNull(B);
+    assert.deepEqual(leftNullSpace(B), want, `incidence ${JSON.stringify(B)}`);
+    assert.deepEqual(leftNullSpace(sparse), want);
+    if (rows <= 10) assert.deepEqual(conservedBasis(sparse), conservedBasis(B));
+  }
+  // a trap's incidence: e⁻ and h⁺ a stretch each, X⁰ and X⁻ a stretch per node, two reactions a node,
+  // two contacts exchanging e⁻ and h⁺ (their currents free). Its conserved totals are the per-node
+  // X⁰ + X⁻. Dense, the first row as each pivot filled every process with the first node's amounts:
+  // 4.3 s at 300 nodes for conservedBasis (and minutes at 1,300; C1's trap junction spent 25 s of its
+  // 28 s solve here at 1,302 nodes). Now 16 ms at 300, 113 at 1,300, 634 at 5,000.
+  const n = 400, ns = 2 + 2 * n, columns = [];
+  for (let g = 0; g < n; g++) columns.push([[0, -1], [2 + 2 * g, -1], [3 + 2 * g, 1]], [[1, -1], [3 + 2 * g, -1], [2 + 2 * g, 1]]);
+  for (const t of [0, 1]) columns.push([[0, 1], [ns + t, 1]], [[1, 1], [ns + t, -1]]);
+  for (const t of [0, 1]) columns.push([[ns + t, 1]]);
+  const t0 = performance.now(), { basis, dimension, nonnegative } = conservedBasis({ rows: ns + 2, columns }), took = performance.now() - t0;
+  assert.equal(dimension, n);
+  assert.equal(nonnegative, n);
+  basis.forEach((w, g) => assert.deepEqual(w.flatMap((x, s) => (x ? [[s, x]] : [])), [[2 + 2 * g, 1], [3 + 2 * g, 1]]));
+  assert.ok(took < 2000, `${took.toFixed(0)} ms`);
+});
+
 test('integer null space: exact, complete, and minimal nonnegative moieties where they exist', () => {
   // an exchange XL + YR → XR + YL over four stretches: three conserved, four extreme moieties
   const B = [[-1], [1], [1], [-1]]; // rows XL, XR, YL, YR

@@ -3,7 +3,7 @@
 //
 // CONTRACT
 //
-// closedClusters(L, { eligible, frees, counts, bulk }) → [{ gauss, row, sources }]: Gauss rows joined
+// closedClusters(L, { eligible, frees, counts, bulk, joins }) → [{ gauss, row, sources, charge, neutral }]: Gauss rows joined
 // by charge channels with a law (a membrane, a diffuse layer's charge, an inner gap: a face's, with no
 // support over segments), and by a balance row their counted stores share (a shared tie's: the two
 // edges of a Donnan face, an equilibrium link's rows summed), into clusters, each closed when none of
@@ -14,8 +14,22 @@
 // with no terminal reading it, the Fe³⁺/Fe²⁺ cell's electrolyte between its two metals, the cluster
 // is still closed). For each closed cluster with a store `counts` keeps: `gauss`, its rows; `row`,
 // the one Gauss row to replace (its last); `sources`, [[balance row, z]] of the counted stores' rows,
-// z its gauge (a level's charge). eligible(g): which Gauss rows may join; frees(st), counts(st):
-// store predicates.
+// z its gauge (a level's charge); `charge`, the rows its stores book their charge on (its Gauss rows,
+// and a neutral box's readback, below); `neutral`, whether one of its rows is a neutral box's. eligible(g): which Gauss rows may join; frees(st), counts(st):
+// store predicates. joins(st) (optional): for a store that books charge from a terminal whose V is an
+// unknown (a plate of a port held at a current), that terminal's row, else null: such a store neither
+// opens its cluster nor counts in it; every Gauss row a terminal's stores book on joins one cluster,
+// and the terminal's row is one of its sources at its gauge (its storage the plates' charge, its rate
+// the source's: the reading's equation, step-equation.js, for a floating gate over a strictly neutral
+// region, loose-ends 3 item 7).
+// A box held neutral (a 'bulk' contact's end node: its row the box's charge, its Gauss balance a
+// readback, the terminal's charge) is a charge row too: its stores book on that readback, which is
+// read here as the neutrality row. Where a species there is held (an equilibrium link), its store sits
+// on the hold's readback, so `frees` opens it: the hold supplies whatever charge neutrality needs.
+// Where every charged species there is a solved balance (each passed at a rate), neutrality and the
+// kept amounts fix one charge twice and nothing sets the box's φ̂: a cluster of one, as a strictly
+// neutral node (its continuity row in neutrality's place; Stage 4's B4b, a 'bulk' contact whose
+// majority carrier passes by a conductance or a velocity, every step refused before).
 //
 // Why: a closed cluster's charge Q is its counted stores' z-weighted amounts (its charge channels
 // cancel inside it, its Gauss rows summing to −Q), and its Gauss rows fix it while nothing in them
@@ -31,10 +45,13 @@
 // rates), in the step less (b/h)·ΔQ_old, the history term, so that with the cluster's balance rows
 // it says exactly that Q doesn't change (Σ z·(each balance row) = a·ΔQ − b·ΔQ_old + h·Σ z·F): the
 // start's neutrality carried, not repaired, and a row of order one at every h.
-export function closedClusters(L, { eligible, frees, counts, bulk = false }) {
+export function closedClusters(L, { eligible, frees, counts, bulk = false, joins = () => null }) {
   const parent = new Map(), find = (x) => { while (parent.get(x) !== x) x = parent.get(x); return x; };
   const open = new Set();
-  for (let g = 0; g < L.n; g++) if (L.rowKind[g] === 'gauss' && eligible(g)) parent.set(g, g);
+  // (a neutral box's stores book its charge on its Gauss readback: read as its neutrality row)
+  const alias = new Map((L.holds ?? []).filter((h) => h.neutral).map((h) => [h.box, h.slot]));
+  const gaussOf = (st) => alias.get(st.gauss) ?? st.gauss;
+  for (let g = 0; g < L.n; g++) if ((L.rowKind[g] === 'gauss' || L.rowKind[g] === 'neutrality') && eligible(g)) parent.set(g, g);
   for (const c of L.channels) {
     // (a charge channel with a slot and no law, a pinned face's kept displacement D, is skipped: it
     // would join its Gauss rows like any other. No built-in device reaches it, beside an ε = 0 side
@@ -56,7 +73,17 @@ export function closedClusters(L, { eligible, frees, counts, bulk = false }) {
     else byRow.set(st.row, st.gauss);
   }
   // (a store of no charge, a neutral species' in the box, lets none in, whatever frees says)
-  for (const st of L.stores) if (parent.has(st.gauss) && st.charge !== 0 && frees(st)) open.add(st.gauss);
+  const joined = new Map();
+  for (const st of L.stores) {
+    const g = gaussOf(st);
+    if (!parent.has(g) || st.charge === 0) continue;
+    const t = joins(st);
+    if (t !== null && t !== undefined) {
+      if (joined.has(t)) parent.set(find(g), find(joined.get(t))); else joined.set(t, g);
+      continue;
+    }
+    if (frees(st)) open.add(g);
+  }
   const roots = new Map();
   for (const g of parent.keys()) {
     const r = find(g);
@@ -69,9 +96,11 @@ export function closedClusters(L, { eligible, frees, counts, bulk = false }) {
   for (const { rows, open: isOpen } of roots.values()) {
     if (isOpen) continue;
     const inCluster = new Set(rows), weights = new Map();
-    for (const st of L.stores) if (inCluster.has(st.gauss) && counts(st)) weights.set(st.row, L.gauge[st.row]);
+    for (const st of L.stores) if (inCluster.has(gaussOf(st)) && joins(st) === null && counts(st)) weights.set(st.row, L.gauge[st.row]);
+    for (const [ts, g] of joined) if (inCluster.has(g)) weights.set(ts, L.gauge[ts]);
     if (!weights.size) continue;
-    out.push({ gauss: rows, row: rows[rows.length - 1], sources: [...weights] });
+    const charge = [...rows, ...[...alias].filter(([, s]) => inCluster.has(s)).map(([rb]) => rb)];
+    out.push({ gauss: rows, row: rows[rows.length - 1], sources: [...weights], charge, neutral: rows.some((r) => L.rowKind[r] === 'neutrality') });
   }
   return out;
 }

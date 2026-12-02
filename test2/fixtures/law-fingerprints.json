@@ -9,10 +9,10 @@
   "params": "859e1efc",
   "values": "87dcb01c"
  },
- "butler-volmer-drawn@1": {
+ "butler-volmer-drawn@2": {
   "device": "dip",
   "params": "51a1e382",
-  "values": "2733a338"
+  "values": "fd3d1fa0"
  },
  "butler-volmer@1": {
   "device": "fe",
@@ -64,6 +64,11 @@
   "params": "b36ce3f1",
   "values": "50a949b5"
  },
+ "hop-ocv@1": {
+  "device": "hostTable",
+  "params": "cebc2108",
+  "values": "5e236ce4"
+ },
  "hop@1": {
   "device": "host",
   "params": "16ceec0f",
@@ -78,6 +83,16 @@
   "device": "fe",
   "params": "c7d5f88a",
   "values": "d5cac830"
+ },
+ "marcus-drawn@2": {
+  "device": "mhcDrawn",
+  "params": "17204eed",
+  "values": "73d37ab8"
+ },
+ "marcus@1": {
+  "device": "mhcResolved",
+  "params": "805bfc74",
+  "values": "6cd60589"
  },
  "massAction@1": {
   "device": "recombination",
@@ -94,6 +109,16 @@
   "params": "0375fb12",
   "values": "bcf49008"
  },
+ "ocv-coverage@1": {
+  "device": "hostTable",
+  "params": "c4663887",
+  "values": "4b934cab"
+ },
+ "saturating@1": {
+  "device": "saturating",
+  "params": "2c035a4b",
+  "values": "e141bbf2"
+ },
  "sg-flow@1": {
   "device": "flow",
   "params": "e46429bd",
@@ -108,6 +133,11 @@
   "device": "fe",
   "params": "8cb6012f",
   "values": "e6701d2c"
+ },
+ "sited-butler-volmer-drawn-6-1@1.2": {
+  "device": "faceSurfaceBV",
+  "params": "937d16d2",
+  "values": "ff0d3e72"
  },
  "sited-concentrations-butler-volmer-3-1@1.1.1": {
   "device": "her",
@@ -124,6 +154,26 @@
   "params": "4360a562",
   "values": "d465fb9c"
  },
+ "sited-marcus-3-1@1.1": {
+  "device": "mhcSites",
+  "params": "627d5f26",
+  "values": "78121f60"
+ },
+ "sited-marcus-4-1@1.1": {
+  "device": "mhcSites",
+  "params": "653798ed",
+  "values": "43501b22"
+ },
+ "sited-marcus-4-2@1.1": {
+  "device": "faceSurfaceResolved",
+  "params": "dead2722",
+  "values": "07844fc0"
+ },
+ "sited-marcus-drawn-7-2@1.2": {
+  "device": "faceSurfaceMHC",
+  "params": "06d13ac3",
+  "values": "8b5d8f35"
+ },
  "source@1": {
   "device": "fe",
   "params": "9a0b5536",
@@ -134,10 +184,15 @@
   "params": "11c91891",
   "values": "d9cfbf49"
  },
- "statistics@1": {
+ "statistics@2": {
   "device": "her",
   "params": "92f3f7fd",
-  "values": "fdeb448a"
+  "values": "59b23aa7"
+ },
+ "vacant-butler-volmer-2-1@1.1": {
+  "device": "host",
+  "params": "4d34c307",
+  "values": "5fef73c9"
  },
  "volume-flux@1": {
   "device": "stefan",

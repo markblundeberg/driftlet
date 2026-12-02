@@ -1,3 +1,4 @@
+<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 # Moving from driftlet 1.x to 2.0
 
 For an agent (or a person) moving a 1.x definition or script to 2.0. The five changes that bite
@@ -319,12 +320,14 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | impedance `frequencies` | `f` (Hz), or `omega` (rad/s), or `rates` (s⁻¹) | `CallError: impedance: frequencies became f in 2.0 (Hz, a list: impedance({ from, f: [1, 1e3] })), or omega in rad/s` |
 | impedance `profiles` (δφ, δc per frequency) | — | **2.x** |
 | impedance `relError` | each frequency's `points[k].ok` and `.roundoff` | — |
+| impedance: Z at the excited terminal alone | `Z` and `Y` there, and `currents[name]`, every terminal's current (into the device) per volt of the excited one's, S/m²: a transistor's $`g_m`$ is `currents.right` with its base excited, reciprocal ($`Y_{ab} = Y_{ba}`$) at equilibrium | — |
 | stability `frequencies` (Hz) | `shifts`, in s⁻¹ | `CallError: stability: frequencies (Hz) became shifts, in s⁻¹: a frequency f is the shift { re: 0, im: 2πf }` |
-| stability `profiles` (mode shapes) | — | **2.x** |
+| stability `profiles` (mode shapes), a mode's `profiles` | every mode's `profile`, each readout's change per unit of the mode (`phi`, `mu`, `c`, `terminals[name].V`, and what the device stores by the readout's name: `interfaces['A\|B'].gates`, `.theta`, `.diffuse[side].excess`, `electrodes['A\|B'].charge`, `ports[name].gates`, a current-held terminal's `charge`), and `left`, the mode's amplitude per unit of each stored readout added: summed over the stored readouts, left·profile is 1 for its own mode and 0 for another (1.x's `termV` is `profile.terminals[name].V`) | `CallError: stability: profiles: every mode carries its shapes in 2.0, r.modes[k].profile (each readout's change per unit of the mode) and r.modes[k].left (the mode's amplitude per unit of each stored readout)`; `ResultError: r.modes[k].profiles became r.modes[k].profile in 2.0 (phi, mu, c; termV is profile.terminals[name].V), with left, its dual` |
 | stability `kBar`, `debug`; results `drift`, `deflated`, `rejectedSpurious`, `residual` | `modes: [{ re, im, error }]`, `window`, `diagnostics` | dropped (internals) |
 | branch `maxSteps` | `numerics: { maxSteps }` | `CallError: branch: maxSteps is numerics.maxSteps in 2.0 (the branch's steps, solver internals)` |
 | branch `budgetMs` | the same: spent → `ok: true, done: false`, its points so far (each with its state), warning `branch.budget`; continue from the last point along the same parameter, `branch({ from: br, terminal, to, budgetMs })`, which picks up the trace's tangent and step (a chain retraces the uninterrupted trace's points) | — |
-| branch `voltageBound`, `stability` | — | **2.x**; each meets `"… is not an option"` meanwhile |
+| branch `voltageBound` | — | **2.x**; meets `"… is not an option"` meanwhile |
+| branch `stability` | the same: `stability: false` traces the curve with no marks and no Hopf points (a three-terminal BJT's base from 0.6 to 0.7 V, 24 points either way: 136–212 ms against 1.24–1.89 s marked, about 9×); `true`, each point marked, by default | — |
 | branch `solutions` | each point carries its state: `br.points[k].state` | dropped; meets `"… is not an option"` |
 | branch events `'fold'`, `'hopf'` | the same | — |
 | branch event `'stability mismatch'` | a warning, code `'branch.mismatch'` | — |
@@ -349,12 +352,19 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `interfaces[f]`, by index | `interfaces['A\|B']`, by the regions' names | — |
 | `interfaces[f].{ D, N }` | `interfaces['A\|B'].{ displacement, flux }`, per m² of the face: a membrane's displacement too, and a conductance's or permeability's flux | — |
 | `interfaces[f].rates`, `.gates` | the same | — |
-| `interfaces[f].coverage` | a face's surface species | **2.0.0, not yet** |
+| `interfaces[f].coverage`, `.bare`, `made.surface` | `interfaces['A\|B'].theta` (each surface species' coverage by its name), `.bare` (θ₀, from the levels, keeping its digits as θ₀ → 0) and `made.surface`, as a port's `theta` and `bare` | — |
 | `interfaces[f].{ made, oneWay, diffuse }` | the same, by the face's name; a diffuse layer's `plane` is the layer's concentration undrawn, and 1.x's `draw` is `electrodes[k].draw` (each reaction's θ, its plane's deficit) | — |
 | `interfaces[f].{ V, dipole }` | the same where each means something: `V` at a membrane (gates, or one material on both sides), between its outer planes; `dipole` where the face is aligned by one. Elsewhere reading one throws why (a Galvani difference; a metal's `zeroCharge`) | — |
-| `interfaces[f].sheetCharge` | — | **2.x** |
-| `interfaces[f].links` | — | **2.0.0, not yet**, with contact and face links |
-| `ports[k]`, an array | `ports[name]` | — |
+| `interfaces[f].sheetCharge` | `interfaces['A\|B'].sheetCharge` (C/m²), at a pinned or capacitive face | — |
+| `interfaces[f].links`, `contacts[side].links` | `interfaces['A\|B'].links`, `terminals[side].links`: each species passed, by its link's type | — |
+| `ports[k]`, an array | `ports[name]` | `ResultError: r.ports[0] became r.ports[name] in 2.0, by the port's name…` |
+| `ports[k].{ V, charge }` | `terminals[name].{ V, charge }`: a port is a terminal | `ResultError: r.ports.gate.charge became r.terminals.gate.charge in 2.0 (the charge its plate stores, C/m² of the device's cross-section)` (and `ResultError: r.ports.gate.V became r.terminals.gate.V in 2.0…`) |
+| `ports[k].sigma`, per node | σ = C·(V − zeroCharge − φ) at each node of `ports[name].x`; its ∫aσ dx is `terminals[name].charge` | `ResultError: r.ports.gate.sigma (1.x: its plate's charge per area of electrode at each node, C/m²) is not read out in 2.0…` |
+| `ports[k].current`, the total | `terminals[name].current`; per node of `ports[name].x`, `ports[name].nodeCurrent` (every port has a readout, an electrode of reactions alone too) | `ResultError: r.ports.gate.current (1.x: the total it brings into the device, A/m²) became r.terminals.gate.current in 2.0…` |
+| `ports[k].flux[name]` | `terminals[name].supply`, what it supplies through its outside phase (an electrode's carrier's) | `ResultError: r.ports.gate.flux (1.x: each species it brings into the device, mol/(m²·s)) is not read out in 2.0…` |
+| `ports[k].area`, per node | `dev.definition.ports[name].area`, one number | `ResultError: r.ports.gate.area (1.x: the electrode's area per volume at each node, m²/m³) became dev.definition.ports.gate.area in 2.0 (one number over its window)` |
+| `ports[k].rates[q][j]` | not read out: `ports[name].nodeCurrent` per node, and kit `polarization(r, { port, x }, V)` each reaction's rate at a spot | `ResultError: r.ports.gate.rates (1.x: each reaction's net rate per node, mol/(m²·s) of electrode) is not read out in 2.0…` |
+| `ports[k].coverage[name][j]`, `bare[j]` | `ports[name].theta[name][j]`, `bare[j]` | `ResultError: r.ports.gate.coverage became r.ports.gate.theta in 2.0 (with a surface: each species' coverage per node by its name, and bare, θ₀)` |
 | `bulkReactions[k]` | the same | — |
 | `warnings`, strings | `[{ code, message, where }]`, on every verb | — |
 | `trace.t`, `.current`, `.voltage`, `.charge` | `trace.t`, `trace.terminals[name].{ current, V, passed }` | change 4 |
@@ -374,22 +384,22 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | a face's or contact's `phi: { type: 'capacitive', C }`, `zeroCharge` | `capacitance: { C, zeroCharge }` | `DefinitionError: contacts.left.phi: { type: 'capacitive', C } became capacitance: { C, zeroCharge } in 2.0 (zeroCharge inside it, as at a port)` |
 | a contact's `phi: 'neutral'` | `phi: 'uncharged'` | `DefinitionError: contacts.left.phi: 'neutral' became 'uncharged' in 2.0 (no displacement passes the contact; 'bulk' is the charge-neutral end)` |
 | a face's `phi: 'neutral'` (a Donnan face) | `phi: 'uncharged'`, or `planes: []`; still the default between two strictly neutral (ε = 0) sides and beside a φ-free one | `DefinitionError: interfaces["a\|b"].phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the default)` |
-| a face's `sheetCharge` | — | **2.x** |
-| a face's `surface` (a tethered couple, Langmuir adsorbates, `bare`) | the same; on a port's window it is built | **2.0.0, not yet** |
+| a face's `sheetCharge` | the same (C/m²): at a pinned face on its plane (in the general form, its plane's `fixedCharge`), at a membrane on its right plate, at that side's plane, as 1.x's; a metal's face holds its own charge, so it is refused there, as in 1.x | — |
+| a face's `surface` (a tethered couple, Langmuir adsorbates, `bare`) | the same, at a face beside a conductor (capacitive, as every metal's face is in 2.0), its reactions Butler–Volmer or Marcus–Hush–Chidsey and drawn across an analytic layer as the face's others are. A chemical step on the sites (Tafel's `2 Hads = H2`) takes no `alpha`, as at a port (1.x took one). 1.x's warning of a surface covered to a bare fraction under 1e-10 is gone: θ₀ keeps its digits | — |
 | face gates (rates read in φ_R − φ_L) | `gates` with `gating: { inside, voltage }` | `DefinitionError: interfaces["out\|in"].gating: gates read the membrane's voltage, inside less outside: give gating: { inside: 'in' or 'out', voltage: 'bath-to-bath' (the rates' fit, Hodgkin and Huxley's) or 'membrane' }` |
-| `conductance`, `exchange` links at a pinned face | the same | **2.0.0, not yet** |
+| `conductance`, `permeability` links at a pinned face | the same, ungated (a pinned face's drop is its dipole, fixed: gates are a membrane's, a capacitive face's) | `DefinitionError: interfaces["n\|p"].species.e-.gates: a pinned face's drop is its dipole, fixed, so a gate there never moves…` |
 | a face reaction at a non-conductor face, `(left)`/`(right)` labels (ion transfer, a pump) | the same; a label may also be the side's region's name, `'Li+(cathode)'` | — (a species on both sides needs its link given, as in 1.x) |
 | a face reaction by sides, `{ left: { 'Li+': -1 }, right: { 'Li+': 1 }, k0 }` | an equation (or `nu`) with labels, `'Li+(left) = Li+(right)'` | `DefinitionError: interfaces["n\|p"].reactions[0].left: 1.x's { left, right } spelling is an equation (or nu) in 2.0, …` |
 | interface SRH, `srh: { vn, vp, n1 }` at a face; exciton splitting | the same, at a pinned face (its $`p_1 = n p\,e^{-a}/n_1`$ as 1.x's, the face's dipole in it) | — (at a capacitive face, whose drop would move p₁: **2.x**) |
-| a face or port reaction's `lambda` (Marcus–Hush–Chidsey) | the same | **2.0.0, not yet** |
-| a reaction's `vmax`, `K` (saturating kinetics) | mass action with its participants held (below) | **dropped** |
+| a face or port reaction's `lambda` (Marcus–Hush–Chidsey) | the same | — |
+| a reaction's `vmax`, `K` (saturating kinetics) | `saturating: { vmax, K, vmaxReverse }`, a reversible two-state law, its `K` refit (below); at a face, a membrane, an electrode's face (its layer resolved) and a port | `DefinitionError: interfaces["Pt\|water"].reactions[0].vmax: 1.x's vmax and K became saturating: { vmax, K, vmaxReverse } in 2.0, a reversible two-state law (Haldane's), bounded on reverse drive (at −vmaxReverse) where 1.x's grew without bound…` |
 | a reaction's `fixed` participants (`'Ag(s)'`, H₂O, H₂, ATP) in `bulkReactions`, at a face, at a port | the same | — |
 | `fixed: { photon: μ }` generating from a photon reservoir | the same (a reversible chemostat at μ, as 1.x's); for light as a constant rate, `light: { name: { material, rate } }` | — |
 | (new) a zero charge against a couple with a solid | `zeroCharge: { E, vs: { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: μ, Ag: 0 }, at: { 'Cl-': c } } }` | — |
 | a bulk reaction's `kf` as a profile | — | **2.x** |
 | a contact's `bath: { c }` with no reference | `bath: { c, reference }`; `reference: 'phi'` where it is exact | `DefinitionError: contacts.left.bath.reference: give the bath's reference…` |
 | a contact's `bath` of another material than its end's (a Donnan step there) | the same, `bath(c, { reference, material, V })` (a reference, as every bath) | — |
-| contact links `conductance`, `exchange`, `velocity` (surface recombination, thermionic emission) | the same | **2.0.0, not yet** |
+| contact links `conductance`, `exchange`, `velocity` (surface recombination, thermionic emission) | the same; at a metal's contact a conductance is the drive's series resistance, `R = 1/G` | `DefinitionError: contacts.right.species.e-: 'Cu' is a conductor, whose carrier passes its contact in equilibrium: a contact resistance is a series resistance behind the terminal's V, R = 1/G (Ω·m²), the drive's R` |
 | a terminal's `V: { t, values }` (or `pulse(…)`) | a control of `advance` | change 4 |
 | `ports: [{ name, … }]` | `ports: { name: { … } }` | `DefinitionError: ports: in 2.0 ports are an object keyed by name, like contacts…` |
 | a port's `from`, `to` (m from its region's left end) | `window: [x0, x1]`, in device x | `DefinitionError: ports.p.from: a port's window is window: [x0, x1] in device x in 2.0 (1.x's from/to were metres from its region's left end)` |
@@ -397,7 +407,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | a port's `area` as a profile | — | **2.x** |
 | `photogeneration(…)` in `bulkReactions` | `light: { name: { material, flux, alpha } }` | kit row below |
 | one light through several materials | one source per material | **2.x** |
-| statistics `ocv: { x, E, muRef }` (an insertion host) | a conductor's `inserted` species on a Frumkin lattice | OCV tables **2.x** |
+| statistics `ocv: { x, E, muRef }` (an insertion host) | a conductor's `inserted` species with `ocv: { x, E, muRef, z }` in place of Frumkin's `g`: E against a reference where its μ is `muRef` (default 0), μ = muRef − zFE, z the ion's charge (default 1); 1.x's interpolant, so 1.x's compositions on one table to 1e-13. Its `mu0` is the reference a reaction's rate reads its activity against | — |
 | custom statistics (`evaluate`, a function) | named by a string through `compile(def, { extensions })` | **2.x** |
 | statistics (a lattice, Debye–Hückel) in a face's analytic diffuse layer | resolve the layer on the grid, or ideal ions there | **dropped**: Gouy–Chapman's isotherm is of ideal ions, and the excesses under statistics have no closed form |
 | a material given twice, identically, in a library | once | refused |
@@ -408,23 +418,43 @@ its edge must be wider than the layer's exclusion, about λ_D(1 − sech(zs/2)) 
 units. 1.x took any grid; at 10 mM salt and a 135 mV drop a 5 nm edge cell is refused where 1.x
 answered. The refusal says so; give the region a larger `hmin` there.
 
-**Saturating kinetics, rewritten.** A pump with `vmax` and `K` turns over at most `vmax` however
-far it is driven, which no thermodynamically consistent rate law does at its limits. 2.0 writes it
-as what it is: a passive channel of the total affinity, its participants (ATP, ADP, Pᵢ) held at
-their levels, at mass action. For the cell demo's Na⁺/K⁺ pump:
+**Saturating kinetics, rewritten.** 1.x's `vmax` and `K` were a one-sided law,
+$`r = v_{\max}\prod_{\nu<0}\left(c/(c+K)\right)^{|\nu|}\left(1 - e^{-a}\right)`$: it had the affinity's
+sign, so it dissipated, but its `vmax` bounded it only forward. Driven backward (the cell demo's
+pump at $`\Delta G_{\mathrm{ATP}}`$ = 10 kJ/mol and $`V_m`$ = −400 mV, at 25 °C $`a = -26.1`$) it ran at
+−9.48e3 mol/(m²·s), 1.9e10 times its `vmax`. 2.0's `saturating` is a reversible two-state law,
+Haldane's reversible Michaelis–Menten:
+
+```math
+r = \frac{v_f X - v_r Y}{1 + X + Y}, \qquad X = \prod_{\nu<0}\left(\frac{c}{K}\right)^{|\nu|}, \qquad \frac{v_f X}{v_r Y} = e^{a},
+```
+
+with $`v_f`$ = `vmax` and $`v_r`$ = `vmaxReverse` (default `vmax`). Haldane's relation fixes the
+backward step's saturation, so the rate is zero only at $`a = 0`$, has its sign everywhere
+($`r\,a \ge 0`$), stays within $`-v_r < r < v_f`$, and is mass action where $`X`$ and $`Y`$ are small.
+The affinity's electrical part moves the backward step alone, so driven forward the rate is the
+substrates' alone. A `K` is given for each reactant with a concentration, by its name in the
+equation (`'Na+(right)'`) or its species'; a fixed participant (ATP) takes none, its saturation in
+`vmax`, nor does a metal's electron. Its `K` are one joint binding step's ($`X = 1`$ with every
+reactant at its `K`), where 1.x's were independent sites', so 1.x's numbers give another curve:
+refit them. For the cell demo's pump:
 
 ```js nocheck
 // 1.x
 { equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP', fixed: { ATP: dG, ADP: 0 }, vmax: 5e-7, K: { 'Na+': 10, 'K+': 1.5 } }
 // 2.0
-{ equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP + Pi', fixed: { ATP: dG, ADP: 0, Pi: 0 }, k0 }
+{ equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP', fixed: { ATP: dG, ADP: 0 }, saturating: { vmax: 1.4e-7, K: { 'Na+': 25.8, 'K+': 1.5 } } }
 ```
 
-Its `k0` is set so the pump turns over at rest as the old one did; away from rest it keeps rising
-with its affinity, where the old one saturated at `vmax`. Butler–Volmer reads each ion at its side of
-the membrane (beside an analytic diffuse layer, at the layer's plane, as the permeabilities do). (The
-block isn't run: `dG` and `k0` are the reader's. test2/face-reactions.test.js runs this pump, without
-Pᵢ, against Mullins–Noda's pump–leak potential and its static head.)
+That fit is within a factor 1.43 of 1.x's forward rate over $`\mathrm{Na}^+_{\mathrm{in}}`$ 5–100 mM
+(at 37 °C and 4 mM K⁺ outside; 1.x's `K` kept, the two-state law's rate at rest is 10.8 times 1.x's).
+Mass action (`k0` in place of `saturating`) still works, but it grows as $`\mathrm{Na}_{\mathrm{in}}^3`$
+where a pump saturates: matched to 1.x at 12 mM, it runs 3.69, 20.3 and 125 times 1.x's rate at 24, 50
+and 100 mM. Each participant is read at its side of the membrane (beside an analytic diffuse layer,
+at the layer's plane, as the permeabilities are). Beside an electrode's analytic diffuse layer, and
+on a face's or a port's sites, a two-state law is **2.x**. (The blocks aren't run: `dG` is the reader's.
+test2/saturating.test.js runs this pump against Mullins–Noda's pump–leak potential and its static
+head, and a uniporter against the closed form in series with diffusion.)
 
 ### The kit
 
@@ -442,23 +472,23 @@ Pᵢ, against Mullins–Noda's pump–leak potential and its static head.)
 | `pulse`, `square`, `ramp`, `triangle` | the same, plain `{ t, values, repeat? }`; and `shift` | — |
 | `SHE`, `AgAgCl`; `semiconductor`, `aqueous`, `metal`; `IONS`, `H2O`, `WATER_EPSR`, `METALS`, `SEMICONDUCTORS`; `units` | the same (silicon's data: change 5) | — |
 | `half(equation, fixed)` | the same | — |
-| `level(sol, half, { standard })` → Float64Array | `level(r, half, { standard })` → a plain array; a kit electrode (`AgAgCl`, `SHE`, `{ ion, offset }`) read as `r.V[ion] − offset`; `standard: true` refuses a neutral participant (its μ° isn't on a result: give it in `fixed`) | a `KitError` naming the participant and `fixed` |
+| `level(sol, half, { standard })` → Float64Array | `level(r, half, { standard })` → a plain array, each participant's charge its device's (a copy of a result: read off it as μ̄/(FV), refused where μ̄ = 0 exactly); a kit electrode (`AgAgCl`, `SHE`, `{ ion, offset }`) read as `r.V[ion] − offset`; `standard: true` refuses a neutral participant (its μ° isn't on a result: give it in `fixed`) | a `KitError` naming the participant and `fixed` |
 | `trap(lib, opts)` → `{ library, bulkReactions, c0, c0For }` | `trap(piece, opts)` → `{ library, bulkReactions, c0, trap }`, plain; `t.c0For(doping)` → `trapC0(t, doping)` | reading `t.c0For` throws a `KitError` naming `trapC0` |
 | `ghkCurrent`, `henderson`, `planck` | the same (refusals a `KitError`) | — |
 | `vacuumLevel`, `vacuumDipole`, `vacuumZeroCharge` | the same, reading a 2.0 definition (its library merged) | — |
 | `unitWarnings(def)` → strings `'path: message'` | `unitWarnings(def)` → `[{ code: 'units.D', message: 'path: …', where: 'path' }]`, on 2.0's spelling | — |
-| `describe(def)` | the same | **2.0.0, not yet** |
-| `check(dev, sol)` | `check(r)` | **2.0.0, not yet** |
-| `traces`, `speciesRole`, `typeset` | the same, taking `r` | **2.0.0, not yet** |
-| `particles`, `polarization` | the same, taking `r` (a face by name) | **2.0.0, not yet** |
-| `live(def, { onsolution })`, `.set(patch)` | `live(def, …)`, `.set(controls)` | **2.0.0, not yet** |
+| `describe(def)` | `describe(def)` of a 2.0 definition, compiled first (a definition 2.0 refuses throws its `DefinitionError`); faces by name, and a light's line | — |
+| `check(dev, sol)` → items `converged`, `solution`, `warnings`, `balance`, `conservation`, `grid`, `order` | `check(r)`, the result knowing its device: items `result` (the call answered, with a solution: a carried state is a start, and fails), `warnings`, then for a steady state `balance` (each species' ledger, from the compiled channels: every feature's terms), `power` (new: the second law's book, what the terminals and light bring in = what is dissipated, which sees a state not steady inside where the ledgers' transport telescopes away), `grid` (`dev.regrid` twice as fine, the state carried there and solved), `order` (the species reversed by `dev.edit`); for a stepped state `conservation` (each conserved amount against the call's start, less what a current drive brought in: 1.x checked closed stretches against the definition's) and `grid` (null). No `solution` item: a result is a value, never stale | `KitError: check takes a result in 2.0: check(r) (1.x's check(dev, sol) took the device and its solution; a 2.0 result knows its device)` |
+| `traces(sol, opts)`, `speciesRole(sol, name)`, `typeset(name, z)` | `traces(r, opts)`, `speciesRole(r, name)` (or `speciesRole(dev.definition, name)`), `typeset` the same; each species' charge and each region's name and material from the result's device (every region is named in 2.0, so a band reads `name (material)` where 1.x's unnamed `region k` read its material); a trace's `x` and `y` plain arrays (copies, as 2.0's results are plain; 1.x's were Float64Arrays); a copy of a result (posted from a Worker) is drawn with its definition, `traces(r, { definition: dev.definition })`; a branch's point by solving from it, `dev.solve({ from: br.points[k].state })` | `KitError: traces: this solve result is a copy (spread, cloned or posted from a Worker), which no longer knows its device: pass the device's definition with it, traces(r, { definition: dev.definition })` |
+| `particles(sol, opts)`, `polarization(dev, sol, { face }, V, opts)` | `particles(r, opts)`, the same options and swarm, each reaction (bulk, at a face, at a port) making and unmaking dots at its one-way rates; `polarization(r, { interface: 'A\|B' }, V, { surface })` or `{ port: name, x }`, plain arrays, each rate the reaction's compiled law with the metal's level moved, the result's own to the bit at its level (a port's V its terminal's). A result knows its device, so 1.x's refusal of a solution from before a `set()` is gone | `KitError: polarization takes a result in 2.0: polarization(r, { interface: 'A\|B' } or { port: name, x }, V) (1.x's polarization(dev, sol, { face }, V) took the device and its solution; a 2.0 result knows its device)` |
+| `live(def, { onsolution, worker, maxRamp })`, `.set(patch)` | `live(def, { onresult, worker, budgetMs, promise })`: `.set(controls)` a drive (`{ V: { right: 0.4 } }`), a warm solve from the last good state with no recompile, cold where that fails; `.edit(patch)` a hardware change (`dev.edit`'s patch), the last state carried to it; `.define(def)` a new definition, solved cold; `.advance(opts)` one frame of a transient from the last result (`budgetMs` and `promise: false` the live device's, for an animation). Each is a promise of `{ result, info }`, the result the last good one; changes made while one runs are solved together, once. No ramp: a 2.0 solve ramps by itself. A definition patch given to `set()` answers `info.failed`, naming `edit` and `define` | `KitError: live: onsolution became onresult in 2.0 (onresult(result, info), a result as a verb returns it)`; `KitError: live: maxRamp is gone in 2.0: …` |
 | `perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis` | the same | **2.0.0, not yet** |
 
 ### Plot, Worker, types
 
 | 1.x | 2.0 | status |
 |---|---|---|
-| `driftlet/plot`: `bandDiagram(sol)` (with `energy: true`), `levelChart`, `THEME`, `themeColor`, `labelParts` | `bandDiagram(r)` | **2.0.0, not yet** |
-| the kit's `live(def, { worker: true })` | `driftlet/worker`: `compileInWorker(def, { url })`, states posted both ways | **2.0.0, not yet** |
-| TypeScript declarations (`types/`) | from 2.0's JSDoc | **2.0.0, not yet** |
+| `driftlet/plot`: `bandDiagram(sol)` (with `energy: true`), `levelChart`, `THEME`, `themeColor`, `labelParts` | `bandDiagram(r)` (its options `traces`' and `levelChart`'s, `definition` among them for a copy of a result); `levelChart`, `THEME`, `themeColor`, `labelParts` the same; refusals are `KitError`s. The same SVG as 1.x's on the same device (src2/plot.js; `driftlet/plot` once src2 is src) | in 2.0 |
+| the kit's `live(def, { worker: true })` | the same, and `driftlet/worker` (src2/worker.js until the cutover) beneath it: `await compileInWorker(def)` is a device whose verbs run in a Web Worker, each a promise of the result `compile(def)`'s device returns, to the last bit (a wrong call rejects with the same error); `regrid` and `edit` in the same Worker; states cross both ways (a worker's state is `from` for the page's own `compile(def)` of the definition, and the reverse); its results take every helper (`traces`, `bandDiagram`, `level` at once; `particles`, `polarization` and `check` compile the device on the page's thread, once, and `check` solves there) | in 2.0 |
+| TypeScript declarations (`types/`) | from 2.0's JSDoc (src2/types.js and the public face's): `npm run types2` emits them into `types2/` until the cutover makes them `types/`; the definition, the options, each verb's result and its readouts are named types (`Definition`, `SolveResult`, `AdvanceTrace`, …) exported from `driftlet`, the kit's helpers typed, and test2/types.test.js holds them to real results | in 2.0 |
 | a saved state | a state from another driftlet version is refused: it is another model | states don't cross versions |
