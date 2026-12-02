@@ -70,6 +70,18 @@ function followHeldLevels(L, x, before) {
     const move = (-f.weights[j] * shift.get(f.slots[j])) / f.weights[1 - j], seen = level.get(other);
     level.set(other, seen === undefined ? move : Math.abs(seen - move) <= 1e-12 * Math.abs(move) ? seen : NaN);
   }
+  // (and a store that reads its own level beside a held φ̂, a pinned contact's end box: a trap there,
+  // or an ion the contact blocks, starts with its level moved by the drive's change, keeping its ζ;
+  // left as it was, a 0.2 → −2 V jump on the trapped junction's pinned contact stalled at X⁻'s level,
+  // 85 RT off, as the 'bulk' contact's had before the rule above)
+  for (const st of L.stores) for (const { form: f, drive } of st.inputs) {
+    if (f.slots.length !== 1 || !drive.length || L.kind[f.slots[0]] === 'phi' || shift.has(f.slots[0])) continue;
+    let d = 0;
+    for (const [t, w] of drive) d += w * (x.V[t] - before.V[t]);
+    const slot = f.slots[0], move = -d / f.weights[0], seen = level.get(slot);
+    if (!Number.isFinite(move) || move === 0) continue;
+    level.set(slot, seen === undefined ? move : Math.abs(seen - move) <= 1e-12 * Math.abs(move) ? seen : NaN);
+  }
   for (const map of [shift, level]) for (const [slot, move] of map) if (Number.isFinite(move)) x.u[slot] += move;
 }
 

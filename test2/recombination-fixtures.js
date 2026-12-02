@@ -1,6 +1,9 @@
 // Recombination's devices (test2/recombination.test.js, the thyristor's), as 1.x definitions.
 import { AVOGADRO, FARADAY as F, GAS_CONSTANT } from '../src2/constants.js';
 import * as fx from './slice-fixtures.js';
+import { compile } from '../src2/compile.js';
+import { solve } from '../src2/steady.js';
+import { solution } from '../src2/readout.js';
 
 const RT = GAS_CONSTANT * 300;
 export const cm6 = (x) => x * 1e-12 * AVOGADRO ** 2, cm3 = (x) => x * 1e-6 * AVOGADRO; // (per particle → per mol)
@@ -42,6 +45,21 @@ export function trapped(def, { Nt, tauN, tauP, doping }) {
     reg.c0 = { ...reg.c0, X0: (Nt * ni) / (n + ni), 'X-': (Nt * n) / (n + ni) };
   });
   d.bulkReactions = [{ equation: 'e- + X0 = X-', kf: { Si: 1 / (tauN * Nt) } }, { equation: 'X- + h+ = X0', kf: { Si: 1 / (tauP * Nt) } }];
+  // (each ohmic contact a pinned plate at the end's neutral alignment: the end box's X⁻ follows its
+  // captures, and a 'bulk' end, its neutrality in Gauss's place, let φ there float off V, refused beside
+  // ε > 0 since the equilibrium claim's piece. Its zeroCharge, V − φ at the end, from the device solved
+  // with 'neutral' ends (zero field there, so the end box neutral): the plate then holds no charge at
+  // that state, as 'bulk''s did, and a jump's displacement lands on it, ε·ΔV/L ('neutral' put the end's
+  // half box in series: 28% of it)
+  const neutral = structuredClone(d);
+  for (const side of ['left', 'right']) if (neutral.contacts[side]?.phi === 'bulk') neutral.contacts[side].phi = 'neutral';
+  const m = compile(neutral), s = solve(m, null);
+  if (!s.ok) throw new Error(`trapped: the neutral ends' solve: ${s.reason}`);
+  const sol = solution(m, s.state);
+  for (const [side, g] of [['left', 0], ['right', sol.x.length - 1]]) {
+    if (d.contacts[side]?.phi !== 'bulk') continue;
+    d.contacts[side] = { ...d.contacts[side], phi: 'pinned', zeroCharge: sol.terminals[side].V - sol.phi[g] };
+  }
   return d;
 }
 
