@@ -88,7 +88,7 @@
 // the device's own model, its constants restored exactly and every check applying
 // (diagnostics.homotopy: its stages); refused, the reason adds where it stalled. Before it, where
 // the model has light, a homotopy in the light (lightHomotopy): every light's rate scaled from 1e-30
-// up to its own, the policy (the charge homotopy its fallback) at the dimmest, then Newton warm from
+// up to its own, solveSteady (the charge homotopy its fallback) at the dimmest, then Newton warm from
 // each stage (diagnostics.light: its stages and the last scale reached).
 // After this policy certifies the requested drive, a result whose finish doesn't bound its state
 // is refined (bounded()): Newton again from the certified state, on island rows wherever it has
@@ -1424,8 +1424,9 @@ function foldHint(trail, name, model, state) {
 }
 
 // A homotopy in the light: where the policy refused, every light's rate (each channel a light drives,
-// a constant law's rate: features.js light) scaled by s, solved at s = 1e-30 by the policy (the charge
-// homotopy below its fallback there), then Newton warm from each stage to s = 1, s growing by a factor
+// a constant law's rate: features.js light) scaled by s, solved at s = 1e-30 by solveSteady (the warm
+// start, then the cold start and its ramp; not the policy's probe-island retry), the charge homotopy
+// below its fallback there, then Newton warm from each stage to s = 1, s growing by a factor
 // that squares on success (to 100 at most) and takes its square root on a stall (refused below 1.5):
 // 1.x's generation continuation (src/steady.js), whose schedule this is. A lit junction's carriers
 // sit decades from the dark start's, its quasi-levels split by ~ln(G); a cold Newton under the whole
