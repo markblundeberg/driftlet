@@ -169,7 +169,7 @@ import { islandsOf, islandBorder, factorPencil, steadyLinearization } from './li
 import { stability as stabilityAt } from './stability.js';
 import { FARADAY } from './constants.js';
 import { ladders, countFactor } from './ladders.js';
-import { pairResolution, rowFloor } from './row-floor.js';
+import { pairResolution, rowFloor, lendFlow } from './row-floor.js';
 import { terminalCuts, chooseCuts, cutTransform, cutPins, cutReader } from './terminal-cuts.js';
 import { powi } from './pow.js';
 
@@ -571,6 +571,9 @@ function branchRun(model, state, options = {}) {
     {
       const { atol } = entry;
       for (let r = 0; r < n; r++) atol[r] = pairResolution * Math.max(ws.rowJ[r], Number.MIN_VALUE);
+      // (a row fed by a velocity alone, its sensitivity to the levels ∝ v: the velocity's resolution by
+      // the rows that read it, row-floor.js)
+      lendFlow(L, ws, atol, atol);
       entry.islands.forEach((isl, i) => { let q = 0; for (const r of isl.rows) q += ws.rowJ[r]; atol[n + nt + i] = pairResolution * q; });
       for (const cut of entry.cuts) atol[cut.row] = pairResolution * Math.max(cut.slope, Number.MIN_VALUE);
       let y = n + entry.nb, c = 0;

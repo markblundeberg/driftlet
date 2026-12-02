@@ -204,9 +204,11 @@ function material(spec, r) {
     if (plan?.closes(g)) {
       const { list, closure: { volumes, scale: vn } } = mat.ms, slot = plan.slot(g);
       if (slot.startsWith('vel@')) unknowns.push({ key: slot, block, kind: 'velocity', node: g, gauge: 0 });
+      // (flow: its free species alone takes room, so its balance is fed by the velocity alone: carriesPressure)
       closures.push({
         slot, stores: list.flatMap((k, q) => (volumes[q] !== 0 ? [[key.amount(g, k), volumes[q] / vn]] : [])), constant: -vol / vn,
         ...(plan.compression && { terms: [[plan.compression, -vol / vn]] }), free: key.amount(g, plan.free(g)),
+        ...(volumes.filter((x) => x !== 0).length === 1 && { flow: true }),
       });
     }
     // a liquid's closure's pressure λ̃ at the node (lambdaTerm), its row a relation (a closure with no
@@ -323,15 +325,16 @@ function lambdaTerm(g, i, mat) {
   const q = ms.list.indexOf(i);
   return q >= 0 && ms.w[q] !== 0 ? [[key.lambda(g), -ms.w[q] / ms.closure.scale]] : [];
 }
-// A liquid where two species or more take room. Where one alone does (a solvent, every solute of v̄ 0),
-// λ̂ moves that one's level alone, every other's already its full potential (their v̄ 0), and its
-// amount is the closure's: its balance then reads the volume-averaged velocity alone, a row whose
-// terms vanish at the solution, which the λ̃ rows' rounding (δv 2e-31 at a state whose v is exactly 0)
-// kept from passing its floor: the dilute limit's steady solves failed. So there the solvent's level
-// stays its store's (its osmotic share −RT v̄_S c_T not carried: a solvent held at a boundary alone
-// reads no van 't Hoff, ROADMAP)
+// A liquid (a closure of volumes) that is strictly neutral (definition.js ms.pressure: epsr 0, where the
+// pressure is uniform; in a resolved charged layer it would carry the Maxwell stress, not built). Where
+// one species alone takes room (a solvent, every solute of v̄ 0), λ̂ moves that one's level alone, every
+// other's already its full potential (their v̄ 0), its osmotic share −RT v̄_S c_T (van 't Hoff's at a
+// port, a face or a reaction). Its amount is the closure's, so its balance reads the volume-averaged
+// velocity alone, a row whose terms vanish at the solution: the λ̃ rows' rounding leaves δv ~1e-21
+// where v is exactly 0, and the row's floor, rtol of those same terms, never passes. Its closure says
+// so (flow: true), and row-floor.js lends that row the velocity's resolution by the other rows
 function carriesPressure(ms) {
-  return !!ms && ms.closure.total === null && ms.w.filter((x) => x !== 0).length >= 2;
+  return !!ms && ms.pressure === true;
 }
 
 // A segment's link for species i cut by a held window's edge (segments, above): Scharfetter–Gummel

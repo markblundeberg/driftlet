@@ -113,7 +113,7 @@ import { addToState } from './kernels/state.js';
 import { addTerm } from './kernels/sum.js';
 import { lawRows, stateFacts, weightOf } from './facts.js';
 import { coldStart } from './start.js';
-import { floors, rowFloor } from './row-floor.js';
+import { floors, rowFloor, velocityResolution } from './row-floor.js';
 import { islandBorder, islandsOf } from './linear-analysis.js';
 import { terminalCuts, chooseCuts, cutTransform, cutPins } from './terminal-cuts.js';
 import { form } from './forms.js';
@@ -474,17 +474,24 @@ function measure(model, ws, laws, targets, replaced, opts) {
   return { worst, ok, lawResidual };
 }
 
-// The discarded balance of each law, which must telescope at a solution: within rtol of the
-// summed scale of the rows its combination adds up.
+// The discarded balance of each law, which must telescope at a solution: within the summed floors
+// (floors(), each row's tolerance in Newton's test) of the rows its combination adds up, since it is
+// their sum less the law's. (Their own floors, rtol of each row's terms, were short where a row's floor
+// is lent: a solvent that alone takes room, sealed, its balance rows fed by the velocity alone, whose
+// terms are the rounding in v, refused its law's 1.5e-31 against 3.1e-42)
+const telescopeScratch = new WeakMap();
 function telescopes(model, ws, laws, opts) {
   const L = model.layout, D = model.facts;
+  let limits = telescopeScratch.get(L);
+  if (!limits) telescopeScratch.set(L, (limits = new Float64Array(L.n)));
+  if (laws.length) floors(L, ws, opts, limits);
   for (const law of laws) {
     let size = 0;
     // (the balance rows of the law's stretches, in row order)
     const rows = [];
     for (const [s, w] of law.w) if (s < D.ns) for (const r of D.stretches.lists[s]) if (L.rowKind[r] === 'balance') rows.push([r, w]);
     rows.sort((a, b) => a[0] - b[0]);
-    for (const [r, w] of rows) size += Math.abs(w) * (opts.rtol * ws.scale[r] + opts.atolRT * ws.rowJ[r]);
+    for (const [r, w] of rows) size += Math.abs(w) * limits[r];
     // (a terminal's charge in the law, its row the terminal's: that row's own floor)
     if (law.stretch < 0) size += opts.rtol * ws.scale[law.row] + opts.atolRT * ws.rowJ[law.row];
     if (!(Math.abs(ws.F[law.row]) <= size * Math.max(1, Math.abs(law.stretch >= 0 ? weightOf(law.w, law.stretch) : 1)) + Number.MIN_VALUE)) {
@@ -647,6 +654,10 @@ function cuts(model, u, ws, delta, opts) {
       sourceDrift[row] += Math.abs(nu[j]) * (d + eps * Math.abs(r));
     }
   }
+  // (a velocity's resolution by the rows that read it, where a flow row is fed by it alone: a flux c·v
+  // through a cut is known to |∂rate/∂v|·res_v, row-floor.js. A solvent that alone takes room, sealed,
+  // carries c_S·v, 0 at one cut and 1e-31 of rounding at another, its level conductance ∝ v nothing)
+  const vres = new Map(velocityResolution(L, ws, opts));
   for (const chain of D.chains) {
     if (!chain || chain.edges.length < 1) continue;
     const m = chain.edges.length, N = new Float64Array(m), sigma = new Float64Array(m);
@@ -664,6 +675,7 @@ function cuts(model, u, ws, delta, opts) {
         else {
           const { slope, weight } = levelTermsOf(L, c);
           for (let q = 0; q < slope.length; q++) g[k] += Math.abs(sign * ws.slopes[slope[q]] * weight[q]);
+          if (vres.size) c.inputs.forEach((x, j) => x.form.slots.forEach((v, q) => { if (vres.has(v)) sigma[k] += Math.abs(sign * ws.slopes[c.offset + j] * x.form.weights[q]) * vres.get(v); }));
         }
       }
     }

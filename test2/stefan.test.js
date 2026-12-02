@@ -464,8 +464,8 @@ test('maxwellStefan: its spelling, and what is refused by name', () => {
   // an open end (a contact holding every species, a reservoir) keeps the closure; a port holding
   // every species, and a source of volume in a region open at both ends, are refused
   const tube = () => gas(['A', 'B'], { 'A|B': 1e-5 }, { c0: { A: 20 }, ends: { A: [24, 0.4], B: [16, 39.6] } });
-  refuses((d) => { d.contacts.right.species.B.mu = RT * Math.log(39); }, /contacts\.right: it holds every species of 'gas' \(an open end, a reservoir\), so its levels must keep the closure/, tube);
-  refuses((d) => { d.ports = [{ name: 'p', region: 'tube', from: 4e-3, to: 6e-3, species: { A: { type: 'equilibrium', mu: RT * Math.log(20) }, B: { type: 'equilibrium', mu: RT * Math.log(20) } } }]; }, /ports\[0\]: it holds every species of 'gas' at x = .* planned/, tube);
+  refuses((d) => { d.contacts.right.species.B.mu = RT * Math.log(39); }, /contacts\.right: it holds every species of 'gas' that takes room \(an open end, a reservoir of volume\), so its levels must keep the closure/, tube);
+  refuses((d) => { d.ports = [{ name: 'p', region: 'tube', from: 4e-3, to: 6e-3, species: { A: { type: 'equilibrium', mu: RT * Math.log(20) }, B: { type: 'equilibrium', mu: RT * Math.log(20) } } }]; }, /ports\[0\]: it holds every species of 'gas' that takes room at x = .* planned/, tube);
   refuses((d) => { d.bulkReactions = [{ equation: 'A = 2 B', kf: { gas: 5 } }]; }, /bulkReactions\[0\]: it makes or takes volume in 'tube' .* open at both ends .* viscous drag/, tube);
   refuses((d) => { d.ports = [{ name: 'p', region: 'tube', from: 4e-3, to: 6e-3, species: { B: { type: 'exchange', k: 1, mu: 0 } } }]; }, /ports\[0\]: it passes 'B', which take room in 'tube', open at both ends/, tube);
 });

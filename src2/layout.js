@@ -70,7 +70,8 @@
 //     or a liquid's pressures; its slot is a velocity (a segment's, which the flow's channels read),
 //     the region's compression or a liquid's pressure (its node's λ̃ or its region's p̃); free, the row
 //     of the species a start's closure sets, or −1 for a relation (free: null), a row that sets a
-//     pressure (v̄_max·Σn + vol·λ̃ = vol·p̃, or a reservoir's Σ v̄n = vol), which Newton solves;
+//     pressure (v̄_max·Σn + vol·λ̃ = vol·p̃, or a reservoir's Σ v̄n = vol), which Newton solves; flow:
+//     true where that free species alone takes room, its balance fed by the velocity alone (row-floor.js);
 //   - one writer per row, one hold per level, keys declared once and resolved, finite constants,
 //     integer arity, a bare passive: false, a coupled group spread over records.
 //
@@ -508,7 +509,8 @@ export function layout(records, blockOrder, terminals, { checkGauge = true, glob
       const free = cl.free === null ? null : list.find(({ store }) => store.id === cl.free);
       need(cl.free === null ? kind[s] === 'pressure' : free && free.w !== 0 && free.store.row >= 0 && free.store.row < n, cl.free === null ? `${where}: a relation (free: null) sets a pressure` : `${where}: free (${cl.free}) names one of its stores, of a solved level, that takes room`);
       claim(s, where);
-      closures.push({ slot: s, record: rec.id, stores: list, constant: cl.constant, terms, free: free ? free.store.row : -1 });
+      need(cl.flow === undefined || (cl.flow === true && free), `${where}: flow is true or absent, and only on a closure with a free species`);
+      closures.push({ slot: s, record: rec.id, stores: list, constant: cl.constant, terms, free: free ? free.store.row : -1, flow: cl.flow === true });
     }
   }
   for (const h of holdList) {

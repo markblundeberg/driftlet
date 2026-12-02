@@ -1516,6 +1516,10 @@ export function normalize(def) {
     // features.js lambdaTerm. In a charged layer the pressure carries the Maxwell stress too, p̂ −
     // (ε/2RT)E², which isn't built)
     need(!ms || ms.closure.total !== null || ms.w.filter((x) => x !== 0).length < 2 || !(epsr > 0), `${path}: a Maxwell–Stefan liquid (closure: { volumes }) of two species or more taking room with epsr > 0 is planned: its levels carry the closure's pressure, which in a resolved charged layer carries the Maxwell stress as well (not built). Give the material epsr: 0 (strictly neutral, the layers analytic at its faces), or let only its solvent take room`);
+    // (so a liquid carries the closure's pressure where it is strictly neutral: features.js
+    // carriesPressure. A solvent that alone takes room under epsr > 0 keeps its store's level: there the
+    // pressure's share would be the Maxwell stress's too, and mixtureEnds refuses what would read it)
+    if (ms) ms.pressure = ms.closure.total === null && !(epsr > 0);
     materials.push({ name, epsr, present, D, mu0, cRef, band, ...(phiFree && { phiFree }), ...stats, ...(ms && { ms }), ...(mat.mu0T !== undefined && { mu0T: mat.mu0T }) });
   }
 
@@ -2074,19 +2078,29 @@ function mixtureEnds({ species, materials, regions, faces, contacts, ports, reac
   regions.forEach((reg, r) => {
     const mat = materials[reg.material], ms = mat.ms;
     if (!ms) return;
-    // (a liquid of two species or more taking room carries the closure's pressure in its levels,
-    // features.js carriesPressure: its reservoirs' levels are full potentials)
-    const ends = {}, pressures = {}, pressured = ms.closure.total === null && ms.w.filter((x) => x !== 0).length >= 2;
+    // (a strictly neutral liquid carries the closure's pressure in its levels, features.js
+    // carriesPressure: its reservoirs' levels are full potentials)
+    const ends = {}, pressures = {}, pressured = ms.pressure;
+    // (an end is open, a reservoir of volume, where its contact holds every species that takes room: the
+    // volume crosses it freely, its box's closure the levels' (features.js mixturePlan). A species of v̄ 0
+    // it blocks keeps its own balance there: a solvent that alone takes room, held beside the cation, the
+    // anion blocked, is a closed end for the salt and an open one for the volume. Before, such an end
+    // was closed, its closure left no species to set, and layout refused it unnamed)
+    const roomy = ms.list.filter((_, q) => ms.w[q] !== 0);
     for (const [side, edge] of [['left', 0], ['right', regions.length - 1]]) {
       const c = contacts[side];
-      const open = r === edge && ms.list.every((i) => c.links[i].type === 'equilibrium');
+      const open = r === edge && roomy.every((i) => c.links[i].type === 'equilibrium');
       ends[side] = open ? 'open' : 'closed';
       if (!open) continue;
-      if (!ms.list.every((i) => species[i].z === 0)) { pressures[side] = null; continue; }
+      // (its pressure p̂ = λ̂ + c_T, compared below, needs every species' c: not known before the solve
+      // where a charged one is held there (its c hangs on φ̂) or one isn't held at all)
+      if (!ms.list.every((i) => species[i].z === 0 && c.links[i].type === 'equilibrium')) pressures[side] = null;
       if (pressured) {
         // (a liquid's held levels are full potentials, μ = μ° + RT ln(c/c_ref) − RT v̄ c_T + v̄ p: the
         // reservoir's composition and λ̂ = p̂ − c_T from its closure, Σ v̄_i c_ref e^{(μ_i − μ°_i)/RT − v̄_i λ̂}
-        // = 1, decreasing in λ̂ whatever the v̄'s signs; its pressure p̂ = λ̂ + Σc, compared below)
+        // = 1 over the species taking room, decreasing in λ̂ whatever the v̄'s signs; its pressure p̂ = λ̂
+        // + Σc, compared below)
+        if (pressures[side] === null) continue;
         const a = ms.list.map((i) => Math.log(mat.cRef[i]) + (c.links[i].mu - mat.mu0[i]) / RT);
         const vol = (lam) => ms.list.reduce((t, i, q) => t + ms.w[q] * Math.exp(a[q] - ms.w[q] * lam), 0);
         let lo = -1, hi = 1;
@@ -2097,27 +2111,29 @@ function mixtureEnds({ species, materials, regions, faces, contacts, ports, reac
         pressures[side] = { p: lam + cs.reduce((t, x) => t + x, 0), cT: cs.reduce((t, x) => t + x, 0), what: ms.list.map((i, q) => `${species[i].name} ${cs[q].toPrecision(6)}`).join(', ') };
         continue;
       }
+      if (!ms.list.every((i) => species[i].z === 0)) continue;
       let v = 0, size = 0;
-      const cs = ms.list.map((i, q) => { const ci = mat.cRef[i] * Math.exp((c.links[i].mu - mat.mu0[i]) / RT); v += ms.w[q] * ci; size += Math.abs(ms.w[q] * ci); return `${species[i].name} ${ci.toPrecision(6)}`; });
-      need(Math.abs(v - 1) <= 1e-9 * size, `contacts.${side}: it holds every species of '${mat.name}' (an open end, a reservoir), so its levels must keep the closure, Σ v̄_i c_i = 1 (maxwellStefan.closure), but give ${v.toPrecision(10)} (${cs.join(', ')} mol/m³)`);
+      const cs = roomy.map((i) => { const q = ms.list.indexOf(i), ci = mat.cRef[i] * Math.exp((c.links[i].mu - mat.mu0[i]) / RT); v += ms.w[q] * ci; size += Math.abs(ms.w[q] * ci); return `${species[i].name} ${ci.toPrecision(6)}`; });
+      need(Math.abs(v - 1) <= 1e-9 * size, `contacts.${side}: it holds every species of '${mat.name}' that takes room (an open end, a reservoir of volume), so its levels must keep the closure, Σ v̄_i c_i = 1 (maxwellStefan.closure), but give ${v.toPrecision(10)} (${cs.join(', ')} mol/m³)`);
     }
     // (a liquid open at both ends: its two reservoirs at one mechanical pressure, which no viscous drag
     // modelled would let differ; with charged species there, their composition hangs on φ̂, not known here)
     if (pressured && ends.left === 'open' && ends.right === 'open') {
-      need(pressures.left && pressures.right, `contacts: '${reg.name}' is open at both ends with charged species held there (a liquid between two reservoirs of ions): planned, the two reservoirs' pressures can't be compared before the solve. Close one end (block a species there)`);
+      need(pressures.left && pressures.right, `contacts: '${reg.name}' is open at both ends (each contact holds every species that takes room) with ${ms.list.some((i) => species[i].z !== 0 && [contacts.left, contacts.right].some((c) => c.links[i].type === 'equilibrium')) ? 'charged species held there (a liquid between two reservoirs of ions)' : 'a species not held at one'}: planned, the two reservoirs' pressures can't be compared before the solve. Close one end (block a species that takes room there)`);
       const dp = pressures.right.p - pressures.left.p, scale = Math.max(pressures.left.cT, pressures.right.cT);
       need(Math.abs(dp) <= 1e-9 * scale, `contacts: '${reg.name}' is open at both ends, its two reservoirs at different pressures: their levels (full potentials, μ = μ° + RT ln(c/c_ref) − RT v̄ c_T + v̄ p) give contacts.left's reservoir ${pressures.left.what} and contacts.right's ${pressures.right.what} mol/m³, contacts.right's pressure ${(dp * RT).toPrecision(6)} Pa above contacts.left's, which an inviscid liquid between them can't hold (no viscous drag modelled). Give both at one pressure: each species' μ = μ° + RT·(ln(c/c_ref) − v̄·c_T) + v̄·p with one p`);
     }
     reg.mixtureEnds = ends;
-    // (a liquid where one species alone takes room, every other's v̄ 0: its level is its store's, not its
-    // full potential, the closure's pressure share −RT·v̄·c_T not carried (features.js carriesPressure, a
-    // 2.0 blocker). Where that level enters a rate or a hold other than an open end's, the answer is wrong
-    // by van 't Hoff's: water exchanged at a port beside a salt gradient, 100 | 1000 mol/m³, moved 0
-    // where its full potential moves 3.08e-9 mol/(m²·s), the same on every tree since the matrix's frame)
-    const lone = ms.closure.total === null && ms.w.filter((x) => x !== 0).length === 1 ? ms.list[ms.w.findIndex((x) => x !== 0)] : -1;
+    // (a liquid where one species alone takes room, every other's v̄ 0, under epsr > 0: its level is its
+    // store's, not its full potential, the closure's pressure share −RT·v̄·c_T not carried (features.js
+    // carriesPressure: in a resolved charged layer the pressure carries the Maxwell stress, not built).
+    // Where that level enters a rate or a hold other than an open end's, the answer would be wrong by
+    // van 't Hoff's: water exchanged at a port beside a salt gradient, 100 | 1000 mol/m³, moved 0 where
+    // its full potential moves 3.08e-9 mol/(m²·s). At epsr 0 the level is the full potential)
+    const lone = !ms.pressure && ms.closure.total === null && ms.w.filter((x) => x !== 0).length === 1 ? ms.list[ms.w.findIndex((x) => x !== 0)] : -1;
     if (lone >= 0) {
       const sname = species[lone].name;
-      const why = `'${sname}' alone takes room in '${mat.name}' (every other species' partial molar volume 0), so its level is its store's, not its full potential: the closure's pressure share −RT·v̄·c_T isn't carried, and a level held, passed or reacted here would read no osmotic pressure (van 't Hoff's). Planned (a 2.0 blocker, ROADMAP): give a second species of '${mat.name}' a partial molar volume (any, 1e-12 m³/mol will do: the levels then carry the closure's pressure), or hold '${sname}' only at an open end (a contact holding every species)`;
+      const why = `'${sname}' alone takes room in '${mat.name}', whose epsr > 0, so its level is its store's, not its full potential: the closure's pressure share −RT·v̄·c_T isn't carried (in a resolved charged layer the pressure carries the Maxwell stress as well, not built), and a level held, passed or reacted here would read no osmotic pressure (van 't Hoff's). Planned: give '${mat.name}' epsr: 0 (strictly neutral, the layers analytic at its faces: its levels then carry the closure's pressure), or hold '${sname}' only at an open end (a contact holding every species)`;
       for (const [side, edge] of [['left', 0], ['right', regions.length - 1]]) {
         if (r === edge && ends[side] === 'closed') need(contacts[side].links[lone].type === 'blocked', `contacts.${side}: it holds ${why}`);
       }
@@ -2139,7 +2155,7 @@ function mixtureEnds({ species, materials, regions, faces, contacts, ports, reac
     for (const [k, p] of ports.entries()) {
       if (p.region !== r) continue;
       const held = ms.list.map((i) => new Set(p.links[i]?.held ?? []));
-      for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) need(!held.every((h) => h.has(g)), `ports[${k}]: it holds every species of '${mat.name}' at x = ${grid.x[g]} m, a Maxwell–Stefan mixture under a closure: planned (the node would be a reservoir inside the region, splitting its volume-averaged velocity in two); leave one species unheld`);
+      for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) need(!held.every((h, q) => ms.w[q] === 0 || h.has(g)), `ports[${k}]: it holds every species of '${mat.name}' that takes room at x = ${grid.x[g]} m, a Maxwell–Stefan mixture under a closure: planned (the node would be a reservoir of volume inside the region, splitting its volume-averaged velocity in two); leave one species that takes room unheld`);
     }
     const volume = (pairs) => { let a = 0, size = 0; for (const [i, nu] of pairs) { const q = ms.list.indexOf(i); if (q < 0) continue; a += nu * ms.w[q]; size += Math.abs(nu * ms.w[q]); } return Math.abs(a) > 1e-12 * size ? a : 0; };
     // a liquid with no open end can't change its volume (a gas's pressure can: its compression)
