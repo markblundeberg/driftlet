@@ -74,7 +74,7 @@ export function macdonald({ w, eps, D, c0, L, Cs, T = 298.15 }) {
   return Cs ? c.add(z, [0, -2 / (w * Cs)]) : z;
 }
 
-// Σ over the passive species channels of Re(conj(δA)·δr), with each channel's own term, for one
+// Σ over the passive species channels of Re(conj(δA)·δr)·(its cross-section), with each channel's own term, for one
 // column's response (x + xLo, the pins from index `pins`): (F²/RT) times it is Re Y at a steady
 // state (the small signal's energy balance), and at equilibrium each term is g·|δA|² ≥ 0.
 export function dissipation(model, ws, x, xLo, pins) {
@@ -90,7 +90,8 @@ export function dissipation(model, ws, x, xLo, pins) {
     if (!(ch.carries === 'species' && ch.law && ch.passive)) continue;
     let rr = 0, ri = 0;
     ch.inputs.forEach((inp, k) => { const [a, b] = lin(inp); rr += ws.slopes[ch.offset + k] * a; ri += ws.slopes[ch.offset + k] * b; });
-    const [ar, ai] = lin(ch.A), term = ar * rr + ai * ri;
+    // (times the cross-section its per-area rate acts through: 1 planar)
+    const [ar, ai] = lin(ch.A), term = (ar * rr + ai * ri) * (ch.scale ?? 1);
     total += term;
     least = Math.min(least, term);
   }
