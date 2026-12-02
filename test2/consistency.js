@@ -33,6 +33,7 @@ import { stability } from '../src2/stability.js';
 import { advance } from '../src2/advance.js';
 import { branch } from '../src2/branch.js';
 import { solution } from '../src2/readout.js';
+import { storagePlan } from '../src2/storage.js';
 import { source as sourceLaw } from '../src2/constitutive.js';
 import { FARADAY as FARADAY_ } from '../src2/constants.js';
 import { key } from '../src2/features.js';
@@ -118,6 +119,54 @@ const T1 = 0.5, T2 = 1.5, EPSK = 1e-7;
 // at the default each step's stopping point is a percent of the signal (the open base read 0.6%
 // off its λ, and its rates wandered with the step size instead of converging as h²).
 const STEP = { method: 'bdf2', stepTol: 1e-13 };
+
+// A mode's amplitude in a state, for its decay under advance: { of(s), left } (null if the mode moves
+// no stored amount). With the mode's left vector y (yᵀMx = 1, and y annihilates every other mode's Mx:
+// stability.js's left), a = yᵀ(S − S₀); without one, the stored amounts projected on the mode's own
+// δn, ⟨δn, a − a₀⟩/⟨δn, δn⟩ (left null). Each change of storage is storage.js's stable difference of
+// its store's law (what advance's step equation books), not S − S₀ from the two absolute storages: a
+// difference of absolutes rounds to ε of S, and the sum over y's rows reads that to ε·Σ|y||S|, which
+// against a kick of 1e-7 was 6e-4 of the signal on echem 13 (a 1/ε floor that's the same at every
+// step size, so Richardson's spread couldn't see it, and that moved with the last bit of V8's
+// Math.exp: its verdict flipped between Node 22 and 24, as did semi 7, 14, 18 and 38's). The stable
+// one reads the kick itself to 5e-12 at any ε.
+export function modeAmplitude(model, state, mode) {
+  const L = model.layout, changes = storagePlan(model);
+  const sample = (s) => ({ u: s.u, uLo: s.uLo, V: s.driveSample ?? model.driveSample(s.controls ?? {}), ws: solution(model, s).workspace });
+  const base = sample(state);
+  const dA = new Float64Array(base.ws.amount.length), plates = new Float64Array(model.terminals.length), dS = new Float64Array(base.ws.Sall.length);
+  const delta = (s) => changes(base, sample(s), dA, plates);
+  const y = mode.left && !mode.left.constrained ? mode.left : null;
+  if (y) {
+    // the storage change by row, as assemble.js sums S: each store on its row, and a terminal's row
+    // (where its voltage is an unknown) its supplies' rows by their gauge, its folded rows and its charge
+    const supplies = L.readbacks.filter((rb) => rb.kind === 'supply' && L.terminalSlot[rb.terminal] >= 0);
+    return {
+      left: y,
+      of(s) {
+        delta(s);
+        dS.fill(0);
+        for (const st of L.stores) if (st.row >= 0) dS[st.row] += dA[st.index];
+        for (const rb of supplies) dS[L.terminalSlot[rb.terminal]] += rb.gauge * dS[rb.index];
+        L.terminalSlot.forEach((ts, t) => {
+          if (ts < 0) return;
+          for (const [r, w] of L.terminalFold[t]) dS[ts] += w * dS[r];
+          dS[ts] += plates[t];
+        });
+        let sum = 0;
+        for (let r = 0; r < L.n; r++) sum += (y.re[r] + y.lo.re[r]) * dS[r];
+        return sum;
+      },
+    };
+  }
+  // (a gate's state stores no species; a port's surface species, past the device's, has no profile)
+  const stores = L.stores.filter((s) => s.row >= 0 && s.row < L.n && s.of === 'species' && s.species < model.spec.species.length);
+  const dn = stores.map((s) => s.measure * mode.profile.c[model.spec.species[s.species].name].re[s.box]);
+  const norm = dn.reduce((a, b) => a + b * b, 0);
+  if (!(norm > 0)) return null;
+  return { left: null, of: (s) => (delta(s), stores.reduce((sum, x, i) => sum + dn[i] * dA[x.index], 0) / norm) };
+}
+
 function modeChecks(model, state, terminal, checks, twin) {
   const st = stability(model, state, { modes: 2 });
   if (!st.ok) { checks.push({ name: 'leading mode', pass: null, note: `stability refused: ${st.reason}` }); return; }
@@ -125,17 +174,12 @@ function modeChecks(model, state, terminal, checks, twin) {
   if (!mode) { checks.push({ name: 'leading mode', pass: null, note: 'no real mode among the leading two' }); return; }
   const lam = mode.lambda.re;
   // decay (or growth) under advance
-  const L = model.layout, base = solution(model, state);
-  // (a gate's state stores no species; a port's surface species, past the device's, has no profile)
-  const stores = L.stores.filter((s) => s.row >= 0 && s.row < L.n && s.of === 'species' && s.species < model.spec.species.length);
-  // The mode's amplitude in a state: its left vector y on the storage change, a = yᵀ(S − S₀)
-  // (yᵀMx = 1, and y annihilates every other mode's Mx: stability.js's left). Without it, the
-  // stored amounts projected on the mode's own δn, which lets neighbouring modes in (the forward
-  // diode read 1.8% off), so its tolerance is the loose one and the check says so.
-  const y = mode.left && !mode.left.constrained ? mode.left : null;
-  const dn = stores.map((s) => s.measure * mode.profile.c[model.spec.species[s.species].name].re[s.box]);
-  const norm = y ? 1 : dn.reduce((a, b) => a + b * b, 0);
-  if (!(norm > 0)) {
+  const L = model.layout;
+  // The mode's amplitude in a state (modeAmplitude, above): its left vector y on the storage change,
+  // or, without one, the stored amounts projected on the mode's own δn, which lets neighbouring modes
+  // in (the forward diode read 1.8% off), so its tolerance is the loose one and the check says so.
+  const amp = modeAmplitude(model, state, mode), y = amp?.left ?? null;
+  if (!amp) {
     checks.push({ name: 'decay vs advance', value: lam, pass: null, note: 'the mode moves no stored amount' });
   } else {
     const kicked = (eps) => {
@@ -143,10 +187,7 @@ function modeChecks(model, state, terminal, checks, twin) {
       for (let k = 0; k < L.n; k++) p.uLo[k] += eps * (mode.profile.slots.re[k] + mode.profile.lo.re[k]);
       return p;
     };
-    const S0 = base.workspace.S.slice();
-    const project = y
-      ? (s) => { const S = solution(model, s).workspace.S; let sum = 0; for (let r = 0; r < L.n; r++) sum += (y.re[r] + y.lo.re[r]) * (S[r] - S0[r]); return sum; }
-      : (s) => { const a = solution(model, s).workspace.amount; return stores.reduce((sum, x, i) => sum + dn[i] * (a[x.index] - base.workspace.amount[x.index]), 0) / norm; };
+    const project = amp.of;
     const t1 = T1 / Math.abs(lam), t2 = T2 / Math.abs(lam), rates = [];
     let fail;
     const legs = [];
@@ -169,9 +210,12 @@ function modeChecks(model, state, terminal, checks, twin) {
       checks.push({ name: 'decay vs advance', value: lam, pass: null, note: `the projected kick doesn't resolve a decay (rates ${rates.map((r) => r.toPrecision(3)).join(', ')}): the mode is below the projection's rounding` });
     } else {
       const r1 = (4 * rates[1] - rates[0]) / 3, r2 = (4 * rates[2] - rates[1]) / 3, spread = Math.abs(r2 - r1);
+      // (the ratio of the rates' successive differences, 4 where they are in BDF2's h² regime and
+      // the spread is a fair bar, is in the note)
       const tol = y ? Math.max(3 * spread, 3 * mode.error, 1e-9 * Math.abs(lam)) : Math.max(10 * spread, 10 * mode.error, 1e-6 * Math.abs(lam));
+      const ratio = (rates[0] - rates[1]) / (rates[1] - rates[2]);
       checks.push({ name: 'decay vs advance', value: lam, reference: r2, error: Math.abs(lam - r2), tol, pass: Math.abs(lam - r2) <= tol,
-        note: `${y ? 'left-vector projection' : 'δn projection (no left vector: loose)'}; Richardson spread ${spread.toExponential(2)}, stability's bar ${mode.error.toExponential(2)}` });
+        note: `${y ? 'left-vector projection' : 'δn projection (no left vector: loose)'}; Richardson spread ${spread.toExponential(2)} (differences' ratio ${ratio.toPrecision(3)}), stability's bar ${mode.error.toExponential(2)}` });
       // each leg against its own start: the kick itself moves the amounts at second order
       let worst = 0, scale = 0;
       for (const [a, b] of legs) for (let i = 0; i < a.targets.length; i++) {

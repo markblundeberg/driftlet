@@ -8,7 +8,8 @@ import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import * as fx from './slice-fixtures.js';
 import * as sf from './stability-fixtures.js';
-import { checkConsistency } from './consistency.js';
+import { checkConsistency, modeAmplitude } from './consistency.js';
+import { stability } from '../src2/stability.js';
 
 const run = (def) => {
   const model = compile(def), s = solve(model, null);
@@ -94,5 +95,35 @@ test('the harness at held current: each mode of the charged well\'s pair is a ze
     const r = checkConsistency(im, is.state, { terminal: 'right', twin: { model: vm, state: vs.state }, zeros: 6,
       require: ['zero of the voltage-held Y', 'zero of the voltage-held Y, mode 4', 'zero of the voltage-held Y, mode 5'] });
     assert.ok(r.ok, `B = ${B}:\n${show(r)}`);
+  }
+});
+
+// The decay check's instrument: a kick of ±ε along the leading mode must read as ±ε (yᵀMx = 1), at
+// any ε. Its reading is each store's stable change (storage.js), as advance's step equation books
+// it; the difference of the two absolute storages it replaced read the kick to ε·Σ|y||S|/ε of
+// itself, 4e-5 at ε = 1e-11 on the forward diode and 2e-5 at the check's own 1e-7 on stress2's
+// echem 13, the last bit of Math.exp deciding its verdict (Node 22 against 24). The held-current
+// diode's left vector sits on its terminal's row (1e10), which reads its supplies and its charge.
+test('the decay check reads a kick along the mode as itself, to 1e-10 at ε from 1e-11 to 1e-5', () => {
+  const held = (() => {
+    const def = fx.diode({ Va: 0.3 }), vm = compile(def), vs = solve(vm, null, { V: { left: 0.3 } });
+    const I = solution(vm, vs.state).terminals.left.current;
+    return drive(def, 'left', { I });
+  })();
+  for (const [name, def] of [['forward diode', fx.diode({ Va: 0.3 })], ['diode at held current', held], ['salt cell', fx.salt()]]) {
+    const model = compile(def), s = solve(model, null);
+    assert.ok(s.ok, `${name}: ${s.reason}`);
+    const st = stability(model, s.state, { modes: 2 }), mode = st.modes.find((m) => m.lambda.im === 0), L = model.layout;
+    const amp = modeAmplitude(model, s.state, mode);
+    assert.ok(amp?.left, `${name}: the mode has a left vector`);
+    for (const eps of [1e-11, 1e-9, 1e-7, 1e-5]) {
+      const [a, b] = [eps, -eps].map((e) => {
+        const p = { ...s.state, u: s.state.u.slice(), uLo: s.state.uLo.slice() };
+        for (let k = 0; k < L.n; k++) p.uLo[k] += e * (mode.profile.slots.re[k] + mode.profile.lo.re[k]);
+        return amp.of(p);
+      });
+      const odd = (a - b) / (2 * eps);
+      assert.ok(Math.abs(odd - 1) <= 1e-10, `${name}, ε ${eps}: the kick reads ${odd} of itself`);
+    }
   }
 });
