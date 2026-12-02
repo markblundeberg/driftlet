@@ -155,3 +155,28 @@ test('the decay check on a device whose step Newton ran out at 1e-13 RT under a 
   assert.equal(d?.pass, true, show(c));
 });
 
+
+// The kick's ladder: stress2's semi 8 (Node 22's draws), an intrinsic-on-n⁺ germanium stack at
+// −0.414 V, whose kicked state at 1e-5 advance refuses as algebraically inconsistent (at φ, node 29),
+// on either platform. The check takes the next kick, 1e-6, says so, and judges.
+test('the decay check takes the largest kick advance runs: 1e-5 refused, 1e-6 judged, said', async () => {
+  const { compile: compileDef } = await import('../src2/index.js');
+  const { ownerOf } = await import('../src2/api.js');
+  const { stateModel } = await import('../src2/carry.js');
+  const ohmic = { V: 0, terminal: 'e-', phi: 'bulk', species: { 'e-': { type: 'equilibrium', offset: 0 }, 'h+': { type: 'equilibrium', offset: 0 } } };
+  const def = {
+    T: 300,
+    library: [{ species: [{ name: 'e-', z: -1 }, { name: 'h+', z: 1 }], materials: { Ge: { epsr: 16, T: 300, data: { semiconductor: 'Ge' }, species: {
+      'e-': { D: 0.010082279916709857, mu0: 0, cRef: 17.269606298608004, band: 'conduction' },
+      'h+': { D: 0.004911879959422751, mu0: 63680.31920138461, cRef: 9.96323440304308, band: 'valence' } } } } }],
+    regions: [{ name: 'L0', material: 'Ge', length: 2.1278905255554527e-6 }, { name: 'L1', material: 'Ge', length: 3.4004225246938687e-6, donors: 12.669053368813925 }],
+    contacts: { left: ohmic, right: ohmic }, bulkReactions: [],
+    grid: { hmin: 2.2840667855320105e-10, hmax: 8.392776530279442e-8, ratio: 1.1876691590901465 },
+  };
+  const r = compileDef(def).solve({ V: { right: -0.4139015397289769 } });
+  assert.ok(r.ok, r.reason);
+  const { model } = ownerOf(r), c = checkConsistency(stateModel(model, r.state) ?? model, r.state);
+  const d = byName(c, 'decay vs advance');
+  assert.equal(d?.pass, true, show(c));
+  assert.match(d.note, /the kick 1e-6 \(advance refused at 1e-5: the starting state is algebraically inconsistent/);
+});
