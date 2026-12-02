@@ -19,10 +19,23 @@ export const pairResolution = 64 * Number.EPSILON * Number.EPSILON;
 // A balance fed by a velocity alone (a closure's flow: a liquid's solvent that alone takes room, its
 // amount the closure's and its flux c·v, every term of its row vanishing where v does) is the same:
 // known only as well as v is. v enters every species' balance beside it (c_q·v), so the other rows q
-// resolve it to res_v = min_q floor_q/|∂F_q/∂v|, the largest change in v that moves none of them past
-// its own floor, and such a row r gets Σ_v |∂F_r/∂v|·res_v. Its own floor alone was rtol of the
-// rounding the factor leaves in δv (1e-21 where v is exactly 0, the λ̃ rows in the factor), which
-// passes nothing; where no other row reads v (every solute at 0), its own and the least, as before.
+// resolve it to res_v = min_q round_q/|∂F_q/∂v|, the largest change in v that moves none of them by
+// more than their rounding (round_q: 2ε of row q's terms and 2ε RT of its sensitivity, rounding),
+// and such a row r gets Σ_v |∂F_r/∂v|·res_v. Its own floor alone was rtol of the rounding the factor
+// leaves in δv (1e-21 where v is exactly 0, the λ̃ rows in the factor), which passes nothing; where no
+// other row reads v (every solute at 0), its own and the least, as before. Lent from the other rows'
+// floors (rtol of their terms plus atolRT of their sensitivity), it was 1.06e-10 mol/(m²·s) on a port
+// cell whose port moves 7.7e-10 per node (stefan-frame's), so a water flux wrong by up to that passed
+// every row, and only the polish's last step made it right: with the polish skipped, a warm solve whose
+// port moved returned ok at 0 iterations with the port's water and the bath's 40× apart (the
+// lone-solvent review's plant). From their rounding it is 5.6e-14 there, ε·c_S·D/h or so, what the
+// elimination resolves v to through the ions' one-way terms, and those solves take their step; a water
+// flux off by less than that per node is the polish's alone to put right (the plant's k = 1e-8, its
+// water 1e-13 off, still passes at 0 iterations without it). The dilute limit's flow rows converge at
+// 1e-8 of it or less, polished or not (c_S 1e2 to 1e6). (Their terms' rounding alone, 2ε·Σ|rate|, lent
+// 4e-15 and caught that plant too, but collapses where a species is at rest, its net rates rounding
+// themselves: a sealed cell warm from 20 mV to rest stalled at 80 and 160 cells, the water's rows at
+// 8e-38 against it)
 // (its scratch arrays are the layout's, made once: floors is called every Newton iteration)
 const scratch = new WeakMap();
 export function floors(L, ws, opts, out) {
@@ -45,7 +58,7 @@ export function floors(L, ws, opts, out) {
     out[r] = Number.isFinite(lent[r]) ? Math.max(own[r], lent[r]) : own[r];
     if (!(out[r] > 0)) out[r] = Number.isFinite(least) ? least : Number.MIN_VALUE;
   }
-  if (s.flow) lend(s.flow, ws.coefJ, own, out);
+  if (s.flow) lend(s.flow, ws.coefJ, rounding(ws, s.flow.own), out);
   return out;
 }
 
@@ -57,14 +70,14 @@ export function lendFlow(L, ws, own, out) {
   return out;
 }
 
-// Each velocity feeding a flow row, and its resolution by Newton's floors of the other rows (res_v
-// above): [[slot, res_v]], empty where there is no flow row. The identities read a flux c·v through a
-// cut as known to |∂rate/∂v|·res_v (steady.js cuts)
+// Each velocity feeding a flow row, and its resolution by the other rows' rounding (res_v above):
+// [[slot, res_v]], empty where there is no flow row. The identities read a flux c·v through a cut as
+// known to |∂rate/∂v|·res_v (steady.js cuts)
 export function velocityResolution(L, ws, opts) {
   const plan = planOf(L);
   if (!plan) return [];
   const own = plan.own;
-  for (let r = 0; r < L.n; r++) own[r] = rowFloor(ws.scale[r], ws.rowJ[r], opts.rtol, opts.atolRT);
+  rounding(ws, own);
   return plan.slots.map((v) => [v.slot, resolution(plan, v, ws.coefJ, own)]);
 }
 
@@ -90,7 +103,7 @@ function flowPlan(L) {
   return { rows, slots: [...feeds].map((v) => ({ slot: v, entries: column.get(v) })), J, col: new Float64Array(L.n), own: new Float64Array(L.n) };
 }
 
-// v's column |∂F_q/∂v| into plan.col, and res_v = min over the rows q that aren't flow rows
+// v's column |∂F_q/∂v| into plan.col, and res_v = min over the rows q that aren't flow rows of own_q/|∂F_q/∂v|
 function resolution(plan, { entries }, coefJ, own) {
   const { rows, J, col } = plan;
   col.fill(0);
@@ -103,6 +116,14 @@ function resolution(plan, { entries }, coefJ, own) {
   return res;
 }
 
+// each row's rounding into out (res_v's round_q, above): its floor at rounding's tolerances, 2ε of its
+// terms and 2ε RT of its sensitivity (its terms alone, Σ|rate|, are themselves rounding where a species
+// is at rest, its channels' net rates a difference of one-way terms of size rowJ)
+const ROUND = 2 * Number.EPSILON;
+function rounding(ws, out) {
+  for (let r = 0; r < out.length; r++) out[r] = rowFloor(ws.scale[r], ws.rowJ[r], ROUND, ROUND);
+  return out;
+}
 function lend(plan, coefJ, own, out) {
   for (const v of plan.slots) {
     const res = resolution(plan, v, coefJ, own);

@@ -696,8 +696,9 @@ by the readout's solvent, the neutral species filling the most of the node's vol
 species or more taking room carries λ̂ in its levels: each node has the unknown λ̃ = v̄_max·λ̂, its row
 uniform mechanical pressure, Σ(v̄_max − v̄_k)n_k + vol·(1 + ε) + vol·λ̃ = vol·p̃ (the box's closure taken
 out, so λ̃'s own coefficient doesn't cancel), a reservoir's λ̃ by its closure, p̃ = v̄_max·p̂ the region's
-(a border unknown set by its first reservoir; 0, the levels' reference, in a sealed region, where ε
-keeps the volume). The levels are then the full potentials: a contact, a port, an electrode or a face
+(a border unknown set by its first reservoir; in a sealed region, where ε keeps the volume, the ambient
+pressure, the solvent's pure liquid's p̂ = 1/v̄_S, so a molar level held there is its full potential in
+the dilute limit; 0, the levels' reference, in a liquid whose solvent isn't known). The levels are then the full potentials: a contact, a port, an electrode or a face
 holds or links the potential the species has, Σ c_i∇η_i = 0 at a uniform pressure, and the carried
 channels' work is the discretisation's residual (5e-8 of a polarized cell's dissipation). Li | salt |
 Li's steady resistance is friction's alone, 9.648e-5 Ω·m² at 1 M whatever the thermodynamics; with
@@ -710,7 +711,12 @@ $`\bar v_S\,\Delta c_T`$ (a port beside a salt gradient, a face into a gel, A = 
 test2/stefan-frame.test.js). Its amount is the closure's, so its balance is fed by the velocity alone,
 every term vanishing where v does, and the λ̃ rows leave rounding in v (1e-21 where v is exactly 0):
 row-floor.js lends such a row the velocity's resolution by the rows that read it,
-$`\min_q \mathrm{floor}_q/|\partial F_q/\partial v|`$ times its own $`|\partial F/\partial v|`$, the ideal link's rule for a multiplier,
+$`\min_q 2\varepsilon(\mathrm{scale}_q + \mathrm{rowJ}_q)/|\partial F_q/\partial v|`$ (their rounding: a row's terms and its
+sensitivity per RT) times its own $`|\partial F/\partial v|`$, the ideal link's rule for a multiplier on
+the rows' rounding rather than their floors (their floors lent 1e-10 mol/(m²·s) to a port cell's water
+rows moving 7.7e-10 per node, and a warm solve with the polish skipped returned the port's water and
+the bath's 40× apart; the rounding lends 5.6e-14, about $`\varepsilon c_S D/h`$, below which the polish
+alone puts the water's flux right),
 in Newton's test, the discarded law's telescoping, the one-flux identity and branch's tangent. An end
 whose contact holds every species that takes room is open to the volume (a reservoir of it), whatever
 species of v̄ 0 it blocks. A liquid of two species or more taking room with ε > 0 is refused: in a charged layer the
@@ -725,8 +731,10 @@ order in the solutes' fraction), and binary diffusion through a stagnant gas is 
 where c_T is uniform; the coupling between species is second order.
 
 `closure` is required: `{ total: c_T }`, an ideal gas at uniform T and p (every v̄ = 1/c_T), or
-`{ volumes: { A: v̄, … } }`, a liquid, Σ v̄_i c_i = 1 over every species (one at least taking room; a
-species of v̄ 0 takes none). Each box keeps every species' balance and its closure, a row per box
+`{ volumes: { A: v̄, … }, solvent? }`, a liquid, Σ v̄_i c_i = 1 over every species (one at least taking
+room; a species of v̄ 0 takes none). A liquid's solvent is its one neutral species taking room, or the
+one `solvent` names where several do: its pure liquid's pressure, p̂ = 1/v̄_S, is the ambient one, at
+which a sealed region sits and the kit's bath() writes its levels (docs/kit.md). Each box keeps every species' balance and its closure, a row per box
 (layout's `closures`: Σ w·amount + constant over the box's stores, in the amount of the species taking
 the most room), and each segment carries the volume-averaged velocity v as an unknown of its box
 (features.js `mixturePlan`): summed with v̄ over a box's balances, the closure makes v step across the

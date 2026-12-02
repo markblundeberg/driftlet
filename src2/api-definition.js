@@ -37,8 +37,8 @@
 //   zeroCharge } → src2's pinned law and zeroCharge; 'uncharged' → src2's 'neutral' (1.x's 'neutral'
 //   refused, naming the rename), at a contact and at a face (a Donnan face: no charge, a free jump); a
 //   bath: { c, reference, offset?, material?, sealed? } → each species of c held at its level μ° +
-//   RT·ln(c/c_ref) (in a strictly neutral liquid under a closure of volumes, less RT·v̄·c_T: its full
-//   potential at the levels' reference pressure; the end's grade there; with material, the bath's own material's, c neutral
+//   RT·ln(c/c_ref) (in a strictly neutral liquid under a closure of volumes, plus RT·v̄·(1/v̄_S − c_T): its
+//   full potential at the ambient pressure, the solvent S's pure liquid's: bathVolume; the end's grade there; with material, the bath's own material's, c neutral
 //   alone and a species the end lacks unlinked: a solution outside, a Donnan step at the end node),
 //   relative to the reference's: a species ('Cl-'), a kit electrode
 //   ({ ion, offset }: AgAgCl puts Cl⁻ 1.13788 V above the wire), or 'phi' (the bath's φ), allowed
@@ -313,22 +313,21 @@ function bathContact(c, path, def, side) {
   // (the end's grade at the end, when the bath is the end's material: its μ° and cRef there. Read
   // from the material's, a graded end's bath held Na⁺ 3 kJ/mol off, the current at 10 mV 2.3× low)
   const graded = (name, k) => (!own && reg.grade?.species?.[name]?.[k] !== undefined ? valueAt(reg.grade.species[name][k], end) : undefined);
-  // (a strictly neutral liquid under a closure of volumes: each level its full potential at the levels'
-  // reference pressure, μ° + RT·(ln(c/c_ref) − v̄·c_T), so two baths of one liquid are at one pressure,
-  // as an inviscid liquid between them must be (src2 refuses two). At molar levels each was at its own,
-  // p̂ = c_T: salt 100 | 1000 mol/m³ in water, 4.5 MPa apart)
-  const volumes = bm.epsr === 0 && isObj(bm.maxwellStefan?.closure?.volumes) ? bm.maxwellStefan.closure.volumes : null;
-  const cT = volumes ? Object.values(bath.c).reduce((t, v) => t + (typeof v === 'number' ? v : 0), 0) : 0;
+  // (a Maxwell–Stefan bath: its composition fills the material's volume, and in a strictly neutral liquid
+  // its levels carry the closure's pressure at the ambient one: bathVolume, after each species is known)
+  for (const [name, v] of Object.entries(bath.c)) {
+    need(byName.get(name), `${path}.bath.c.${name}: no species '${name}' (the device has ${[...byName.keys()].join(', ')})`);
+    need(bm.species[name], `${path}.bath.c.${name}: '${name}' is absent from ${own ? 'the bath\'s' : 'the end'} material '${bmName}'`);
+    need(typeof v === 'number' && v > 0 && Number.isFinite(v), `${path}.bath.c.${name}: a bath holds each species it lists at its level, so give a concentration > 0 (mol/m³; a species the bath barely holds is a trace, 1e-6 of the rest or so), got ${shown(v)}`);
+  }
+  const liquid = isObj(bm.maxwellStefan?.closure) ? bathVolume(bath, sealed, bm, bmName, byName, path) : null;
   for (const [name, v] of Object.entries(bath.c)) {
     const sp = byName.get(name), m = bm.species[name];
-    need(sp, `${path}.bath.c.${name}: no species '${name}' (the device has ${[...byName.keys()].join(', ')})`);
-    need(m, `${path}.bath.c.${name}: '${name}' is absent from ${own ? 'the bath\'s' : 'the end'} material '${bmName}'`);
-    need(typeof v === 'number' && v > 0 && Number.isFinite(v), `${path}.bath.c.${name}: a bath holds each species it lists at its level, so give a concentration > 0 (mol/m³; a species the bath barely holds is a trace, 1e-6 of the rest or so), got ${shown(v)}`);
     charge += sp.z * v;
     scale += Math.abs(sp.z) * v;
     const cRef = graded(name, 'cRef') ?? m.cRef ?? sp.cRef;
     need(typeof cRef === 'number' && cRef > 0, `${path}.bath.c.${name}: '${name}' has no cRef in '${bmName}' (give it on the species or the material)`);
-    const mu = (graded(name, 'mu0') ?? m.mu0 ?? 0) + RT * (Math.log(v / cRef) - (volumes && typeof volumes[name] === 'number' ? volumes[name] * cT : 0));
+    const mu = (graded(name, 'mu0') ?? m.mu0 ?? 0) + RT * (Math.log(v / cRef) + (liquid?.pressured ? liquid.vbar(name) * (liquid.ambient - liquid.cT) : 0));
     level[name] = sp.z === 0 ? { mu } : { V: mu / (sp.z * FARADAY), z: sp.z };
   }
   const net = `net ${charge} mol/m³ of charge`;
@@ -369,6 +368,56 @@ function bathContact(c, path, def, side) {
   }
   const { bath: _, ...rest } = c;
   return { ...rest, terminal, phi: 'bulk', species };
+}
+
+// A Maxwell–Stefan bath's liquid (or gas): the material's closure kept by its composition, c and, where
+// one species taking room is sealed (held back) or unlisted, that species at what fills the volume (a
+// species of v̄ 0 the bath holds back isn't in it). It never checked: water stated at 40000 mol/m³ of
+// v̄ 1.8e-5 (Σ v̄c = 0.72) held 55 555.6 at the end, and 1000/1000 of ions of v̄ 1e-5 with water at
+// 55 555.6 (1.02) held 989, both silently (the lone-solvent review, cases B and D). In a strictly neutral
+// liquid under a closure of volumes each level carries the closure's pressure, λ̂ = p̂ − c_T, at the
+// ambient pressure p̂ = 1/v̄_S, the solvent S's pure liquid's (definition.js closure.ambient): μ_i = μ°_i +
+// RT·(ln(c_i/c_ref) + v̄_i·(1/v̄_S − c_T)), so pure solvent reads its molar level, a level a hand writes
+// at molar (λ̂ = 0) agrees in the dilute limit, a sealed region sits at it, and two baths of one liquid
+// are at one pressure. (Before, at p̂ = 0: every level RT·v̄_i·c_T below a hand-written one, a cell of
+// ions of v̄ 1e-5 at rest between a lithium electrode and a bath polarized to 1696 | 1000 mol/m³, and
+// pure water read e⁻¹; and c_T summed the listed species alone, so with water sealed it was 2000 where
+// the bath's liquid holds 56 444, the cell 1750 where the bath said 1000: the review's cases A and C.)
+// The solvent is the liquid's one neutral species taking room, or the one its closure names.
+// { pressured, vbar(name), ambient, cT } or null where the closure is malformed (src2's to refuse)
+function bathVolume(bath, sealed, bm, bmName, byName, path) {
+  const cl = bm.maxwellStefan.closure, names = Object.keys(bm.species);
+  const vbar = (n) => (isObj(cl.volumes) ? cl.volumes[n] : typeof cl.total === 'number' && cl.total > 0 ? 1 / cl.total : undefined);
+  if (!names.every((n) => typeof vbar(n) === 'number' && Number.isFinite(vbar(n)))) return null;
+  const listed = Object.entries(bath.c).filter(([n, v]) => bm.species[n] && typeof v === 'number' && v > 0);
+  const missing = names.filter((n) => vbar(n) !== 0 && bath.c[n] === undefined);
+  const zOf = (n) => byName.get(n)?.z;
+  let sum = 0, size = 0;
+  for (const [n, v] of listed) { sum += vbar(n) * v; size += Math.abs(vbar(n) * v); }
+  const fills = `'${bmName}''s volume (maxwellStefan.closure: Σ v̄_i c_i = 1${cl.total !== undefined ? `, Σ c_i = ${cl.total}` : ''})`;
+  let fill = 0;
+  need(missing.length <= 1, `${path}.bath: it leaves out ${missing.map((n) => `'${n}'`).join(', ')}, which take room in '${bmName}': a bath's liquid fills ${fills}, and with more than one of them left out its composition isn't known. List all but one`);
+  if (missing.length === 1) {
+    const n = missing[0];
+    fill = (1 - sum) / vbar(n);
+    need(fill > 0, `${path}.bath: with '${n}' ${sealed.includes(n) ? 'sealed' : 'left out'}, its liquid would be what fills ${fills}, but the species it lists already take ${sum.toPrecision(6)} of it: no '${n}' is left to fill it`);
+  } else {
+    // (the one to name: the named solvent, else the listed species taking the most room, a neutral one first)
+    const most = listed.filter(([n]) => vbar(n) > 0).sort((a, b) => Number(zOf(b[0]) === 0) - Number(zOf(a[0]) === 0) || vbar(b[0]) * b[1] - vbar(a[0]) * a[1]);
+    const k = typeof cl.solvent === 'string' && bath.c[cl.solvent] !== undefined ? cl.solvent : most[0]?.[0];
+    const want = k === undefined ? NaN : (1 - (sum - vbar(k) * bath.c[k])) / vbar(k);
+    need(Math.abs(sum - 1) <= 1e-9 * Math.max(size, 1), `${path}.bath.c: its composition doesn't fill ${fills}: it gives ${sum.toPrecision(10)}. A bath is a reservoir of that liquid, its levels the composition's, so the end would hold another (the closure taking what the levels give). ` +
+      (want > 0 ? `'${k}' at ${want.toPrecision(10)} mol/m³ fills it` : `No concentration of ${k === undefined ? 'a species' : `'${k}'`} fills it: lower the others`) + (k !== undefined ? `, or seal '${k}' (sealed: ['${k}'], the bath's ${k} then what fills it)` : ''));
+  }
+  const pressured = bm.epsr === 0 && isObj(cl.volumes);
+  if (!pressured) return { pressured, vbar, ambient: 0, cT: 0 };
+  const neutral = names.filter((n) => zOf(n) === 0 && vbar(n) > 0);
+  const solvent = typeof cl.solvent === 'string' ? cl.solvent : neutral.length === 1 ? neutral[0] : undefined;
+  need(solvent !== undefined && vbar(solvent) > 0, `${path}.bath: '${bmName}' ${neutral.length ? `has several neutral species taking room (${neutral.map((n) => `'${n}'`).join(', ')})` : 'has no neutral species taking room'}, so its ambient pressure isn't known: a bath's levels are full potentials at the ambient pressure, its solvent's pure liquid's (p̂ = 1/v̄_solvent). ` +
+    (neutral.length ? `Name the solvent: maxwellStefan.closure: { volumes, solvent: '${neutral[0]}' }` : 'Write the levels by hand (a contact holding each species at μ = μ° + RT·(ln(c/c_ref) − v̄·c_T) + v̄·p)'));
+  let cT = fill;
+  for (const [, v] of listed) cT += v;
+  return { pressured, vbar, ambient: 1 / vbar(solvent), cT };
 }
 
 // the baths read as φ, the contacts' and the ports': exact only between ideal solutions of one
