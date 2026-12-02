@@ -57,24 +57,35 @@
 // abandoned try cost. Not under fixed steps, 'local', promise: false, budgetMs (a frame can't rerun, so a
 // chain of frames steps at κ = √rtol and its end is judged as ever) or a state carrying a rerun's cap
 // in: those step at κ = √rtol from the start.
-// Why κ = √rtol: held to rtol itself, BDF2's error at the end grows as the 2/3 power of the local
+// Why κ = √rtol: held to rtol itself, BDF2's state error at the end grows as the 2/3 power of the local
 // tolerance wherever errors accumulate, so it falls behind rtol as rtol falls: the charged well's current
-// came out 6.5, 14 and 65 times rtol off at rtol 1e-3, 1e-4 and 1e-6. κ ∝ √rtol makes it proportional to
-// rtol. Measured, not proved: on fifteen devices against fixed-step BDF2 references
-// Richardson-extrapolated on a doubling grid (~/.cache/driftlet-claude/2.0/advance-accuracy), the worst
-// ratio over currents, voltages, potentials and amounts at four times per run was 0.68 at rtol 1e-3, 1.1
-// at 1e-4 and 2.6 at 1e-6 (65 at 1e-6 under 'local'); the stated factor is 3. Its price is the order's:
-// steps go as rtol^(−1/2), against rtol^(−1/3) at κ = 1.
+// came out 6.5, 14 and 65 times rtol off at rtol 1e-3, 1e-4 and 1e-6. κ ∝ √rtol on the state check (every
+// potential and stored amount, where the accumulated part of any current's error lives) makes it proportional
+// to rtol, with steps going as rtol^(−1/2) against rtol^(−1/3) at κ = 1. The instantaneous current check
+// (estimate() under 'halves' and milneEstimate()'s charge-over-h check under 'milne') is already O(h²)—
+// differentiating an O(h³) charge error by h—so holding it to plain rtol (not κ·rtol) already scales steps as
+// rtol^(−1/2); holding it to κ·rtol forced h ∝ rtol^(3/4) (5.6× / 10× / 17.8× over-stepping at rtol
+// 1e-3 / 1e-4 / 1e-5 on current-limited runs, and exhausted the 50k step budget on eps0 NaCl at 1e-6).
+// Measured, not proved: on fifteen devices against fixed-step BDF2 references Richardson-extrapolated on a
+// doubling grid (~/.cache/driftlet-claude/2.0/advance-accuracy), the worst ratio over currents, voltages,
+// potentials and amounts at four times per run is 1.50 at rtol 1e-3, 1.74 at 1e-4 and 1.88 at 1e-6
+// (previously 0.68 / 1.1 / 2.6 on the charged well alone under step doubling before Milne and the try,
+// where all fifteen were 1.78 / 2.4 / 2.58; now the charged well is 0.94 / 0.99 / 1.48, the Fe cell
+// 0.044 / 0.27 / 1.60, the −1 V current-held diode 0.054 / 0.54 / 0.10, and eps0 NaCl at 1e-6 drops from
+// 112,366 factorizations refused to 27,405 ok at 0.295); the stated factor is 3.
 // Why the try: where errors damp rather than accumulate, κ = √rtol buys nothing, and the try keeps the
 // promise at the cheaper control: the diode ramped to 0.5 V (2.0/perf-traces) is kept at 0.22× its scale in
-// 236 steps against 876 (0.0012×), and on the fifteen devices the default costs 0.51× and 0.48× the
-// factorizations of κ = √rtol from the start at rtol 1e-3 and 1e-4, every one within its promise (the
-// worst kept 1.8×; the estimate 0.94–1.02 of the true error wherever a reference resolves it). Where errors
-// accumulate the try is abandoned and costs what it ran: the free junction's 1 nM trace (15× at κ = 1, its
-// carried error 1.02 of the truth) 1.06×, the axon's upstroke 1.04×, a current caught inside its decay
-// 1.1–1.3×. The Fe CV recorded every mV keeps it: 6,390 factorizations against 10,239 at κ = √rtol from the
-// start, every landing within 0.23× of its current's scale (a zero's below), its level rows' worst 1.53×,
-// read at 0.996 of the truth (2.0/kappa-carried, 2.0/crossing-scale). The stop at 6×: a state passes 2× in the first steps after a
+// 226 steps against 413 (718 factorizations against 1,199; was 866 steps when the current check carried κ),
+// and on the fifteen devices the default costs 0.98× and 0.93× the factorizations of κ = √rtol from the
+// start at rtol 1e-3 and 1e-4 (28,295 vs 28,941 and 59,957 vs 64,690; was 0.51× and 0.48× before the
+// current check dropped κ, with state-limited cases like MOS 0.8 V at 0.73× and Fe cell at 0.57× at 1e-4),
+// every one within its promise (the estimate 0.94–1.02 of the true error wherever a reference resolves it).
+// Where errors accumulate the try is abandoned and costs what it ran: the free junction's 1 nM trace
+// (15× at κ = 1, its carried error 1.02 of the truth) 1.06×, the axon's upstroke 1.04×, a current caught
+// inside its decay 1.1–1.3×. The Fe CV recorded every mV keeps it: 6,390 factorizations against 7,128 at
+// κ = √rtol from the start (was 10,239 when the current check carried κ), every landing within 0.23× of its
+// current's scale (a zero's below), its level rows' worst 1.53×, read at 0.996 of the truth (2.0/kappa-carried,
+// 2.0/crossing-scale). The stop at 6×: a state passes 2× in the first steps after a
 // jump and is forgotten by the end where the flow damps (the MOS peaked at 2.78× and ended at 0.11× or
 // less, the 0.3 V diode at 2.34× and 5e-4×), where the junction's trace climbs to 15× and the axon's to 3,838×.
 // What that covers: the error control is local. Each step's error is held to κ·rtol, and that bounds
@@ -1057,7 +1068,9 @@ function attemptRun(model, state, drive, options, control, leases) {
       // chattered on it: the Fe CV recorded every mV at rtol 1e-4, 342 rejections of 4,343 trials, every
       // one the current check's, locked to the landings; in the scale, 2.0/milne-default.)
       const gap = Math.abs(eqn.current[k] - coarseI[k]);
-      const ratio = gap / (currentAtol[k] + rtolL * size + coarseFloor + eqn.currentFloor || Number.MIN_VALUE);
+      // (plain stepRtol, not κ·stepRtol: the instantaneous current gap is already O(h²), so plain rtol
+      // scales h ∝ rtol^(1/2) while statesError keeps κ·rtol on the accumulating stores; head contract)
+      const ratio = gap / (currentAtol[k] + stepRtol * size + coarseFloor + eqn.currentFloor || Number.MIN_VALUE);
       if (ratio > error) {
         error = ratio;
         currentLimited = true;
@@ -1269,7 +1282,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     const floor = (FARADAY * coarseNoise) / a + (Math.abs(l1) + Math.abs(l0)) * passedFloor[0] + Math.abs(l0) * passedFloor[1];
     for (let k = 0; k < coarseI.length; k++) {
       const dP = (h * coarseI[k] + b * passed[0][k]) / a, gap = Math.abs(dP + l1 * passed[0][k] + l0 * (passed[0][k] + passed[1][k]));
-      const ratio = gap / (h * (currentAtol[k] + rtolL * Math.abs(coarseI[k])) + floor || Number.MIN_VALUE);
+      // (plain stepRtol, not κ·stepRtol: dividing the O(h³) charge gap by h makes this check O(h²), so
+      // plain rtol scales h ∝ rtol^(1/2) while storageGap keeps κ·rtol on the accumulating stores)
+      const ratio = gap / (h * (currentAtol[k] + stepRtol * Math.abs(coarseI[k])) + floor || Number.MIN_VALUE);
       if (ratio > error) { error = ratio; currentLimited = true; floorLimited = false; }
     }
     diagnostics.milne++;

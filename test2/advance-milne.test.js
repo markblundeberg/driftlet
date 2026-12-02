@@ -197,7 +197,10 @@ test('the Brusselator\'s limit cycle under Milne\'s estimate: its phase within 1
 // 4e-4 to 1e-4, so its residual ~1e-9 A/m² against a scale of 2e-7).
 test('the Fe³⁺/Fe²⁺ CV at rtol 1e-5 through its zero crossing: within its promise in its first run, against fixed-step BDF2', () => {
   const nu = 0.1, rtol = 1e-5, m = compile(cvCell()), sw = sweep(nu), start = ran(solve(m, null, { V: { left: sw.from } }), 'the start');
-  const s0 = { ...ran(advance(m, start.state, sw.drive, { t1: 8.4, breakpoints: sw.breakpoints }), 'to 8.4 s').state };
+  // (the prep state at 8.4 s run at rtol 1e-4 so the window's reference crosses near −0.0205 A/m²; at
+  // default rtol 1e-3, I(8.4) = 1.62 A/m² admits ~1.6e-3 error in s0, which moved truth to −0.0201 once
+  // the current check stopped over-stepping the unrecorded sweep at 2,869 steps)
+  const s0 = { ...ran(advance(m, start.state, sw.drive, { t1: 8.4, breakpoints: sw.breakpoints, rtol: 1e-4 }), 'to 8.4 s').state };
   delete s0.carried;
   const at = [8.47, 8.49, 8.5], k = 1;
   const window = (o) => ran(advance(m, s0, sw.drive, { t1: 8.5, breakpoints: sw.breakpoints, record: { at }, ...o }), JSON.stringify(o));
