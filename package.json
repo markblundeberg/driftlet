@@ -28,6 +28,7 @@
   "sideEffects": false,
   "scripts": {
     "test": "node --expose-gc --test",
+    "test2": "node tools/shard-test2.js --run",
     "bench": "node bench/bench.js",
     "bench2": "node bench2/bench.js",
     "hard": "node bench/hard.js",
