@@ -38,7 +38,13 @@ test('a reverse diode mid-decay, stepped 1e-17 s: the state reading stays put wh
   const m = compile(diode({ Va: -1 })), s = ran(solve(m, null), 'steady'), c = { V: { left: -1.1 } };
   const mid = ran(advance(m, { ...s.state, time: 0 }, c, { t1: 1e-7 / 1024, rtol: 1e-3 }), 'to 9.8e-11 s').state;
   const before = mid.terminals.left.current;
-  const tiny = ran(advance(m, mid, c, { t1: mid.time + 1e-17, step: 1e-17 }), 'one step of 1e-17 s').state.terminals.left;
+  // (on the ordinary rows: the call's jump entered Gauss's stable form, which carries the residual, and its
+  // history carries the mode, under which the ledger moved 4.4e-5 A/m², 1/450 of its swing; 2.0/dec3c-advance)
+  const { gaussFirst, ...ordinary } = mid.history;
+  assert.equal(gaussFirst, true, 'the call ends in the stable form');
+  const carried = ran(advance(m, mid, c, { t1: mid.time + 1e-17, step: 1e-17 }), 'one step of 1e-17 s, the form carried').state.terminals.left;
+  assert.ok(Math.abs(carried.ledger.current - before) < 100 * carried.currentResolution, `the stable form's ledger: ${carried.ledger.current}`);
+  const tiny = ran(advance(m, { ...mid, history: ordinary }, c, { t1: mid.time + 1e-17, step: 1e-17 }), 'one step of 1e-17 s').state.terminals.left;
   // (in 1e-17 s the current itself moves by I·h/τ, 2e-8 of it; the reading moves within its resolution,
   // where the next solve's repair of the Gauss residual leaves the state)
   assert.ok(Math.abs(tiny.current - before) <= tiny.currentResolution, `the state reading: ${tiny.current} after ${before}, its resolution ${tiny.currentResolution}`);

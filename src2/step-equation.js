@@ -61,8 +61,8 @@ const rateAt = (x, c) => c.slot < 0 ? x.ws.rate[c.index] : x.u[c.slot] + x.uLo[c
 
 // The selected Gauss rows' contributors: each charge channel's end and each store booked
 // there, with its weight in the row. The increment is available when every contributor
-// has a stable difference.
-function gaussIncrements(L, includes) {
+// has a stable difference. (Also the jump's projection's, step-start.js: a voltage jump's Gauss rows.)
+export function gaussIncrements(L, includes) {
   const out = new Map();
   for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'gauss' && includes(r)) out.set(r, { row: r, channels: [], stores: [] });
   if (!out.size) return null;
@@ -76,6 +76,20 @@ function gaussIncrements(L, includes) {
   }
   for (const st of L.stores) if (st.charge !== 0 && out.has(st.gauss)) out.get(st.gauss).stores.push([st, -st.charge]);
   return [...out.values()];
+}
+
+// A channel's change from before to x, a stable difference: its slot's, or its law's change over its
+// inputs' affine changes (acc a two-word accumulator, dxs a buffer per arity).
+export function channelChange(c, before, x, acc, dxs) {
+  if (c.slot >= 0) {
+    acc.fill(0);
+    addTerm(acc, 1, x.u[c.slot], x.uLo[c.slot]);
+    addTerm(acc, -1, before.u[c.slot], before.uLo[c.slot]);
+    return acc[0] + acc[1];
+  }
+  const dx = dxs[c.inputs.length];
+  for (let k = 0; k < dx.length; k++) dx[k] = affineChange(c.inputs[k], before, x, acc);
+  return c.law.change(c.params, dx, before.ws.rate[c.index], x.ws.rate[c.index]);
 }
 
 // The step equation's symbolic part, a function of the model alone: row kinds, the terminals' rows,
@@ -409,7 +423,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     for (const { row, channels, stores } of list) {
       incrementAcc[0] = 0;
       incrementAcc[1] = 0;
-      for (const [c, w] of channels) addTerm(incrementAcc, w, channelChange(c, x), 0);
+      for (const [c, w] of channels) addTerm(incrementAcc, w, changeOf(c, x), 0);
       for (const [st, w] of stores) addTerm(incrementAcc, w, storeChange[st.index], 0);
       F[row] = incrementAcc[0];
       compensation[row] = incrementAcc[1];
@@ -479,17 +493,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   }
 
   // a charge channel's change over the step: a slot's compensated difference, a law's own change
-  function channelChange(c, x) {
-    if (c.slot >= 0) {
-      incrementAcc2.fill(0);
-      addTerm(incrementAcc2, 1, x.u[c.slot], x.uLo[c.slot]);
-      addTerm(incrementAcc2, -1, old.u[c.slot], old.uLo[c.slot]);
-      return incrementAcc2[0] + incrementAcc2[1];
-    }
-    const dx = changeInputs[c.inputs.length];
-    for (let k = 0; k < dx.length; k++) dx[k] = affineChange(c.inputs[k], old, x, incrementAcc2);
-    return c.law.change(c.params, dx, old.ws.rate[c.index], x.ws.rate[c.index]);
-  }
+  const changeOf = (c, x) => channelChange(c, old, x, incrementAcc2, changeInputs);
 
   function coefficients(ws) {
     const { list, dynamic, srcIndex, bounds, maskM } = active, coefJ = ws.coefJ, J = bounds.J;
