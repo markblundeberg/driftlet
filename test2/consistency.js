@@ -6,12 +6,12 @@
 //                         (Newton, warm from the state); no pencil, no border.
 //   Y(0) vs branch        against branch()'s dI/dV at its first point (the tangent's own solve).
 //   decay vs advance      stability's leading real mode λ against advance() carrying a kick of ±ε
-//                         along the mode (BDF2 at three step sizes, Richardson), the stored amounts
-//                         projected on the mode's δn: no pencil, shift or eigen-solve. The rates'
-//                         successive differences must be in BDF2's ratio on those steps (the order
-//                         Richardson assumes), within their measured noise; where the noise can't
-//                         resolve it, the note says so and λ is judged alone. The check's `order`
-//                         field: { pass, ratio, expected, sigma, note }.
+//                         along the mode, the stored amounts projected on the mode's left vector: no
+//                         pencil, shift or eigen-solve. Each step count's rate gives back the λ BDF2's
+//                         recurrence on y' = λy would have produced on those steps (bdf2Lambda); the
+//                         two counts' λ̂ must agree within their measured noise, and each must match λ
+//                         within that noise or stability's bar. The check's `agreement` field:
+//                         { pass, lambdas, difference, tol, sigma }.
 //   pole of Y             at held voltage a terminal-coupled mode is a pole of Y, a zero of Z(s): Re Z
 //                         changes sign across λ(1 ± δ) on the real axis (δ the larger of 1e-4 and four
 //                         of the mode's bars). A mode the terminal can't see (a symmetric one under an
@@ -27,8 +27,8 @@
 // checkConsistency(model, state, { terminal = 'right', drivers, twin }) → { ok, checks }. Each check is
 // { name, value, reference, error, tol, pass, note }; pass is true, false, or null (skipped, with
 // the note saying why). ok is false if any check failed; a skip never passes silently, it is listed.
-// The tolerances are the routes' own: a difference quotient's Richardson spread, advance's two
-// extrapolations' spread, never a fixed number alone. For a Stage 2 feature: build its device, solve
+// The tolerances are the routes' own: a difference quotient's Richardson spread, advance's measured
+// noise and stability's bar, never a fixed number alone. For a Stage 2 feature: build its device, solve
 // it, and call this; every driver must agree with every other before the feature is in.
 import { solve, newton } from '../src2/steady.js';
 import { compile } from '../src2/compile.js';
@@ -136,8 +136,8 @@ function targetDrift(state, states) {
 
 // The kick and its window: the largest kick of 1e-5, 1e-6, 1e-7 that advance runs (the note says
 // which). Advance's own trajectory rounds at a fixed floor (its rows' rounding, which Newton reaches
-// whatever its stepTol or row tolerances), 1/ε of the kick, and Richardson's spread samples that
-// floor at random rather than bounding it: semi 12 read 1.3e-5 off its λ at 1e-7 (its rates no
+// whatever its stepTol or row tolerances), 1/ε of the kick, and a Richardson spread (this check's bar
+// before the recurrence's) samples that floor at random rather than bounding it: semi 12 read 1.3e-5 off its λ at 1e-7 (its rates no
 // longer converging past 96 steps) and 2.6e-6 at 1e-6, on one platform within 3× the spread and not
 // on the other; at 1e-5 it reads 0.6–3.5e-7 off on both, under the spread's deterministic part (BDF2's
 // h³, 1.2e-6). The kick's odd part cancels the even orders; its third is ε²|x|², 1e-10 at 1e-5.
@@ -151,44 +151,117 @@ const T1 = 0.5, T2 = 1.5, KICKS = [1e-5, 1e-6, 1e-7];
 // that moves the solution, but a step Newton would end at its iteration cap is accepted at its floor,
 // where its correction stalls within min(1e-6, 1e-2·κ(atol + rtol)) RT (step-newton.js), 3.2e-7 at the
 // defaults: on mos 38 and 33 and semi 2 (stress2) a few such steps left one step size's rate 1e-4 to
-// 1e-2 off the BDF2 recurrence's (the order below read −1.14, 1.42, −35.5), the others to 1e-11.
+// 1e-2 off the BDF2 recurrence's (the differences' ratio, BDF2's 4.06, read −1.14, 1.42, −35.5), the others to 1e-11.
 // At 1e-12 the floor is 2e-14 at any κ, and those steps converge on an island retry or are refused.
 // Where that strict run is refused at every kick (semi 18 and the lit silicon of advance-kicks.test.js
-// run out of iterations at 1e-13 RT), the kicks are tried again at advance's own floor (LOOSE), as
-// before; λ is judged as ever, and the order only where no step was accepted at the floor.
+// run out of iterations at 1e-13 RT), the kicks are tried again at advance's own floor (LOOSE); where a
+// step was accepted there, the step counts' disagreement stands in for the noise (judgeDecay).
 const STEP = { method: 'bdf2', stepTol: 1e-13, rtol: 1e-12, atol: 1e-12 }, LOOSE = { method: 'bdf2', stepTol: 1e-13 };
 
-// The order the extrapolation assumes. Richardson's h² elimination and its spread are a fair bar only
-// where the rates are in BDF2's error regime; a first-order history (every step BE: rates λ + a·h)
-// leaves r2 − λ = a·h₀/6, exactly the spread, under 3·spread at any N, so the λ comparison alone can't
-// see it. The successive differences' ratio must be BDF2's, and not the asymptotic 4: at these steps
-// (|λ|h = 1.5/N, 0.031 to 0.0078) the h³ term moves it 1.5%, so the reference is the ratio the BDF2
-// recurrence itself takes on y' = λy over the same steps (the first step of a leg BE where advance's
-// counts say it was, the history carried across t1 where they say it was), 4.0591 for a decay and
-// 3.9493 for a growth. On a linear mode the rates match that recurrence to 1e-10 of λ where nothing
-// rounds (stress2, test2: every case with its trajectory resolved), so the band is the rates' noise,
-// measured: each step size run again at a tenth of the kick, whose rounding is ten times the run's (it
-// goes as 1/ε, the kick's), the two rates' difference over ten that rate's noise σ_N. (One twin at the
-// coarse size, scaled by √(N/48) to the finer ones, read the slow GaAs decay's noise 7× low: its finer
-// runs, on island retries, round worse than the coarse one.) The order holds where the ratio is within
-// 3δρ of BDF2's (δρ its propagated noise), or within 5e-3 of it: that is BDF2's coefficients perturbed
-// by δ ≈ 1.6e-4 (b = (1 + δ)/2, a = 1 + b: consistent, first order), whose λ is still 3e-7 off at
-// these steps, the size of BDF2's own h³ residual. It isn't resolved where 3δρ exceeds a quarter of
-// BDF2's ratio (BE's is 2: what is resolved separates the two), and then the check says so and judges
-// λ alone. A history whose step ratio is wrong (q from the other step) is invisible here: the
-// steps are equal, and q = 1 either way.
-const ORDER_FLOOR = 5e-3, ORDER_RESOLVED = 0.25, TWIN = 0.1;
-export function bdf2Rate(z, N, legOneBE, legTwoBE) {
-  // the decay check's two legs on y' = λy at z = λh: N/3 steps to t1, 2N/3 more to t2 → log(y(t2)/y(t1))
-  const n1 = Math.round(N / 3);
-  let older = NaN, old = 1, atT1 = 1;
-  for (let k = 1; k <= N; k++) {
-    const be = (k === 1 && legOneBE) || (k === n1 + 1 && legTwoBE);
-    const next = be ? old / (1 - z) : (2 * old - 0.5 * older) / (1.5 - z);
-    older = old; old = next;
-    if (k === n1) atT1 = old;
+// The rates against the recurrence they come from. On a linear mode, the left vector y turns
+// advance's step equation into a scalar one: yᵀ applied to a·ΔS − b·ΔS_prev = h·F(u), with
+// yᵀ∂F/∂u = λ·yᵀM, gives the amplitude a = yᵀ(S − S₀) BDF2's own recurrence on y' = λy, step by step,
+// whatever else the kick excites (yᵀ annihilates every other mode's Mx). So a rate isn't an
+// approximation of λ to be extrapolated: it's a known function of λ and the steps taken, and the λ
+// that function gives back (bdf2Lambda, a 1D root of a monotone function) is advance's reading of λ to
+// its rounding. Measured on every clean case in test2 and stress2, at 48 to 192 equal steps: the rates
+// matched the recurrence at stability's λ to 1e-10 to 1e-15 of λ (2.0 decay-recurrence report). Each run
+// takes n steps to t1 and n more to t2, twice as long (q = 2 at t1: the variable-step formula's
+// coefficients in play, which equal steps leave at q = 1 either way), at n = 8 and 16. Two judgements:
+//   agreement  the two step counts' λ̂ agree within their measured noise alone. A scheme that isn't
+//              BDF2 on these steps reads a λ̂ that moves with h: every step BE 3% of λ, BDF2's
+//              coefficients moved off second order by δ = 1e-4 (b(1 + δ), a = 1 + b/q: consistent,
+//              first order) 3.5e-6, the step ratio taken from the wrong step (q = last/dt) 2.5e-2.
+//   λ          each λ̂ against stability's λ, within three of the noise or three of stability's bar.
+// The noise is measured: each step count run again at a tenth of the kick, whose rounding is ten times
+// the run's (it goes as 1/ε, the kick's), the two rates' difference over ten that rate's noise σ_n;
+// dλ̂/d(rate) is 0.9 to 1 at these steps, so σ_n bounds λ̂'s noise too. (One twin at the coarse size,
+// scaled to the finer, read the slow GaAs decay's noise 7× low: each count gets its own.) Beside it,
+// the agreement has a floor, AGREE_FLOOR of λ, for rounding that doesn't go as 1/ε: the projection
+// reads the kick to 1e-10 of itself at any ε (consistency.test.js), and a rate is the log of two
+// readings. The diode behind 1 nΩ (consistency.test.js) read its counts' λ̂ 2.6e-12, 1.1e-10, 1.2e-10,
+// 3.3e-10 apart at kicks of 2e-5, 1e-5, 5e-6, 2.5e-6, erratic in sign, where the twins' σ said 1e-11;
+// the slow GaAs (advance-kicks.test.js, its steps on island retries) 8.9e-9 against σ 1.5e-9, the
+// largest beyond its noise of every decay check in test2 and stress2; the floor is 3.4× that, and a
+// tenth of what δ = 1e-5 moves (3.5e-7).
+// What the scalar recurrence rests on, and what guards it: the mode linear over the run (the ± kicks
+// cancel the even orders; the third is ε²|x|², 1e-10 at 1e-5, and a kick-dependent rate shows in the
+// twin), each step solved to its rounding (stepTol 1e-13 RT, Newton's floor under it: STEP), y a left
+// eigenvector (stability's left residual; without one the δn projection lets neighbours in, and the
+// recurrence isn't exact: judged loosely, below), and the steps the ones modelled (advance's counts per
+// leg: N/A otherwise). Where the noise can't be measured as 1/ε (a twin refused, or steps accepted at
+// Newton's floor, whose stops are erratic, not 1/ε), the step counts' disagreement stands in for it and
+// agreement isn't asserted.
+const NS = [8, 16], TWIN = 0.1, AGREE_FLOOR = 3e-8;
+export function bdf2Rate(lam, t1, t2, n, legTwoBE = false) {
+  // y' = λy over the decay check's two legs, n steps each, the first step BE (and leg two's where
+  // advance's counts say it restarted), the rest variable-step BDF2 as step-equation.js forms it:
+  // a·(y₊ − y) − b·(y − y₋) = hλ·y₊, q = h/h_last, a = 1 + q/(1 + q), b = q²/(1 + q) → log(y(t2)/y(t1))/(t2 − t1)
+  const h1 = t1 / n, h2 = (t2 - t1) / n;
+  let older = NaN, old = 1, atT1 = 1, last = 0;
+  for (let k = 1; k <= 2 * n; k++) {
+    const h = k <= n ? h1 : h2, z = lam * h;
+    let next;
+    if (k === 1 || (k === n + 1 && legTwoBE)) next = old / (1 - z);
+    else {
+      const q = h / last, a = 1 + q / (1 + q), b = q * (q / (1 + q));
+      next = ((a + b) * old - b * older) / (a - z);
+    }
+    older = old; old = next; last = h;
+    if (k === n) atT1 = old;
   }
-  return Math.log(old / atT1);
+  return Math.log(old / atT1) / (t2 - t1);
+}
+// The λ whose recurrence gives the rate: bisection within a factor 2 of the rate, where bdf2Rate rises
+// with λ (its slope 1 to 1.1 at n ≥ 8; consistency.test.js checks it); NaN if no λ there gives it.
+export function bdf2Lambda(rate, t1, t2, n, legTwoBE = false) {
+  let lo = Math.min(2 * rate, rate / 2), hi = Math.max(2 * rate, rate / 2);
+  const f = (l) => bdf2Rate(l, t1, t2, n, legTwoBE) - rate;
+  if (!(f(lo) <= 0 && f(hi) >= 0)) return NaN;
+  for (let i = 0; i < 200 && hi - lo > 2 * Number.EPSILON * Math.abs(hi); i++) {
+    const m = 0.5 * (lo + hi);
+    if (f(m) < 0) lo = m; else hi = m;
+  }
+  return 0.5 * (lo + hi);
+}
+
+// The judgement (bdf2Rate, above): rates at NS's step counts, each one's leg two restarted with BE
+// (pattern: true/false, or why the steps aren't the recurrence's), λ and its bar (stability's), t1,
+// t2, each count's rate at a tenth of the kick (twin(n): { rate } or { fail }), and how the run was
+// made ({ loose: δn projection, floored: steps accepted at Newton's floor }) →
+// { pass, reference, error, tol, agreement: { pass, lambdas, difference, tol, sigma }, note }.
+export function judgeDecay(rates, pattern, lam, bar, t1, t2, twin, { loose = false, floored = 0 } = {}) {
+  const odd = pattern.find((p) => typeof p === 'string');
+  if (odd) return { pass: null, note: `advance's steps aren't the recurrence's (${odd}): rates ${rates.map((r) => r.toPrecision(6)).join(', ')}` };
+  const lams = rates.map((r, i) => bdf2Lambda(r, t1, t2, NS[i], pattern[i]));
+  const shown = (l) => l.map((x) => x.toPrecision(10)).join(', ');
+  if (!lams.every(Number.isFinite)) {
+    return { pass: false, reference: lams.at(-1), agreement: { pass: false, lambdas: lams }, note: `no λ within a factor 2 of the rates ${shown(rates)} gives them under BDF2 on these steps` };
+  }
+  const difference = Math.abs(lams[0] - lams[1]), scale = Math.abs(lam);
+  let sigma = null, why = floored ? `${floored} steps accepted at Newton's floor, short of stepTol` : null;
+  if (!why) {
+    sigma = [];
+    for (let i = 0; i < NS.length; i++) {
+      const t = twin(NS[i]);
+      if (t.fail) { why = `the run at a tenth of the kick was refused (${t.fail.slice(0, 100)})`; sigma = null; break; }
+      sigma.push(Math.max(Math.abs(t.rate - rates[i]) * TWIN, 64 * Number.EPSILON * scale));
+    }
+  }
+  // the noise: measured where it is 1/ε; else the counts' disagreement stands in, and isn't judged
+  const noise = sigma ?? lams.map(() => difference);
+  const tolA = sigma ? Math.max(3 * (sigma[0] + sigma[1]), AGREE_FLOOR * scale) : null;
+  const agreement = { pass: loose || !sigma ? null : difference <= tolA, lambdas: lams, difference, tol: tolA, sigma };
+  const tols = noise.map((s) => (loose ? Math.max(30 * s, 10 * difference, 10 * bar, 1e-6 * scale) : Math.max(3 * s, 3 * bar, 1e-9 * scale)));
+  const ratios = lams.map((l, i) => Math.abs(l - lam) / tols[i]), w = ratios[0] > ratios[1] ? 0 : 1;
+  const close = ratios.every((r) => r <= 1);
+  const noiseNote = sigma ? `σ/|λ| ${sigma.map((s) => (s / scale).toExponential(1)).join(', ')} from a tenth of the kick` : `noise not measured as 1/ε: ${why}; the counts' disagreement stands in`;
+  const agreeNote = agreement.pass === null ? `agreement not judged (${loose ? 'no left vector: the recurrence isn\'t exact' : 'no measured noise'})`
+    : agreement.pass ? 'the step counts agree' : 'the step counts DISAGREE: not BDF2 on these steps';
+  return {
+    pass: close && agreement.pass !== false, reference: lams.at(-1), error: Math.abs(lams[w] - lam), tol: tols[w], agreement,
+    note: `λ from BDF2's recurrence at n = ${NS.join(', ')} steps a leg: ${shown(lams)} (|Δ|/|λ| ${(difference / scale).toExponential(1)}${tolA === null ? '' : ` against ${(tolA / scale).toExponential(1)}`}; ${noiseNote}); ${agreeNote}`,
+  };
 }
 
 // A mode's amplitude in a state, for its decay under advance: { of(s), left } (null if the mode moves
@@ -238,29 +311,6 @@ export function modeAmplitude(model, state, mode) {
   return { left: null, of: (s) => (delta(s), stores.reduce((sum, x, i) => sum + dn[i] * dA[x.index], 0) / norm) };
 }
 
-// The order check (ORDER_FLOOR, above): rates at NS's step sizes, each one's BE steps (pattern: [leg
-// one, leg two] or why not the recurrence's), λ, t2 and each size's rate at a tenth of the kick
-// (twin(N): { rate } or { fail }) → { pass: true | false | null, ratio, expected, sigma, note }.
-export function orderOf(rates, pattern, lam, t2, NS, twin) {
-  const ratio = (rates[0] - rates[1]) / (rates[1] - rates[2]);
-  const odd = pattern.find((p) => typeof p === 'string');
-  if (odd) return { pass: null, ratio, note: `order not judged: advance's steps aren't the recurrence's (${odd}); differences' ratio ${ratio.toPrecision(4)}` };
-  const model = NS.map((N, i) => bdf2Rate((lam * t2) / N, N, ...pattern[i]));
-  const expected = (model[0] - model[1]) / (model[1] - model[2]);
-  const s = [];
-  for (let i = 0; i < NS.length; i++) {
-    const t = twin(NS[i]);
-    if (t.fail) return { pass: null, ratio, expected, note: `order not judged: the run at a tenth of the kick was refused (${t.fail.slice(0, 100)}); differences' ratio ${ratio.toPrecision(4)} against BDF2's ${expected.toPrecision(5)}` };
-    s.push(Math.max(Math.abs(t.rate - rates[i]) * TWIN, 64 * Number.EPSILON * Math.abs(lam)));
-  }
-  const sigma = Math.max(...s), d1 = rates[0] - rates[1], d2 = rates[1] - rates[2];
-  const spread = Math.abs(ratio) * Math.hypot(Math.hypot(s[0], s[1]) / d1, Math.hypot(s[1], s[2]) / d2);
-  const band = Math.max(3 * spread, ORDER_FLOOR * expected), shown = `differences' ratio ${ratio.toPrecision(5)} against BDF2's ${expected.toPrecision(5)} on these steps (noise ±${spread.toExponential(1)}, σ/|λ| ${(sigma / Math.abs(lam)).toExponential(1)} from a tenth of the kick)`;
-  if (3 * spread > ORDER_RESOLVED * expected) return { pass: null, ratio, expected, sigma, note: `order not resolved: ${shown}` };
-  const pass = Math.abs(ratio - expected) <= band;
-  return { pass, ratio, expected, sigma, note: `${pass ? 'order: BDF2\'s' : 'order: NOT BDF2\'s'}: ${shown}` };
-}
-
 function modeChecks(model, state, terminal, checks, twin) {
   const st = stability(model, state, { modes: 2 });
   if (!st.ok) { checks.push({ name: 'leading mode', pass: null, note: `stability refused: ${st.reason}` }); return; }
@@ -284,31 +334,31 @@ function modeChecks(model, state, terminal, checks, twin) {
     const project = amp.of;
     const t1 = T1 / Math.abs(lam), t2 = T2 / Math.abs(lam);
     let rates, legs, fail, pattern, floored;
-    // (each step size's rate; legs keeps every leg for the amounts, pattern each leg pair's BE steps, or
-    // why the steps aren't the recurrence's: N/3 then 2N/3 equal steps, BE only where a leg starts)
-    const rateAt = (N, kick, keep, step) => {
+    // (each step count's rate; legs keeps every leg for the amounts, pattern whether each count's leg two
+    // restarted with BE, or why the steps aren't the recurrence's: n equal steps to t1, n more to t2, BE
+    // only where a leg starts)
+    const rateAt = (n, kick, keep, step) => {
       const P = [];
       let be = null;
       for (const eps of [kick, -kick]) {
-        const a = advance(model, kicked(eps), state.controls, { ...step, t1, step: t2 / N });
+        const a = advance(model, kicked(eps), state.controls, { ...step, t1, step: t1 / n });
         if (!a.ok) return { fail: a.reason };
-        const b = advance(model, a.state, state.controls, { ...step, t1: t2, step: t2 / N });
+        const b = advance(model, a.state, state.controls, { ...step, t1: t2, step: (t2 - t1) / n });
         if (!b.ok) return { fail: b.reason };
         if (keep) floored += (a.diagnostics.newtonFloor ?? 0) + (b.diagnostics.newtonFloor ?? 0);
         P.push([project(a.state), project(b.state)]);
         if (keep) legs.push([a.state, b.state]);
-        const da = a.diagnostics, db = b.diagnostics, n1 = Math.round(N / 3);
-        const steps = da.accepted === n1 && db.accepted === N - n1 && da.be + da.bdf2 === n1 && db.be + db.bdf2 === N - n1 && da.be === 1 && db.be <= 1
-          ? [true, db.be === 1] : `${da.accepted} + ${db.accepted} steps, ${da.be} + ${db.be} of them BE`;
-        be = be === null || String(be) === String(steps) ? steps : `the kicks' runs stepped differently (${be}; ${steps})`;
+        const da = a.diagnostics, db = b.diagnostics;
+        const steps = da.accepted === n && db.accepted === n && da.be + da.bdf2 === n && db.be + db.bdf2 === n && da.be === 1 && db.be <= 1
+          ? db.be === 1 : `${da.accepted} + ${db.accepted} steps, ${da.be} + ${db.be} of them BE`;
+        be = be === null || be === steps ? steps : `the kicks' runs stepped differently (${be}; ${steps})`;
       }
       return { rate: Math.log((P[0][1] - P[1][1]) / (P[0][0] - P[1][0])) / (t2 - t1), be };
     };
-    const NS = [48, 96, 192];
     const run = (kick, step) => {
       rates = []; legs = []; pattern = []; fail = undefined; floored = 0;
-      for (const N of NS) {
-        const r = rateAt(N, kick, true, step);
+      for (const n of NS) {
+        const r = rateAt(n, kick, true, step);
         if (r.fail) { fail = r.fail; return; }
         rates.push(r.rate); pattern.push(r.be);
       }
@@ -328,13 +378,9 @@ function modeChecks(model, state, terminal, checks, twin) {
     } else if (!rates.every(Number.isFinite)) {
       checks.push({ name: 'decay vs advance', value: lam, pass: null, note: `the projected kick doesn't resolve a decay (rates ${rates.map((r) => r.toPrecision(3)).join(', ')}): the mode is below the projection's rounding` });
     } else {
-      const r1 = (4 * rates[1] - rates[0]) / 3, r2 = (4 * rates[2] - rates[1]) / 3, spread = Math.abs(r2 - r1);
-      const tol = y ? Math.max(3 * spread, 3 * mode.error, 1e-9 * Math.abs(lam)) : Math.max(10 * spread, 10 * mode.error, 1e-6 * Math.abs(lam));
-      const order = floored ? { pass: null, note: `order not judged: ${floored} steps accepted at Newton's floor, short of stepTol` }
-        : orderOf(rates, pattern, lam, t2, NS, (N) => rateAt(N, kick * TWIN, false, step));
-      const close = Math.abs(lam - r2) <= tol;
-      checks.push({ name: 'decay vs advance', value: lam, reference: r2, error: Math.abs(lam - r2), tol, pass: close && order.pass !== false, order,
-        note: `${y ? 'left-vector projection' : 'δn projection (no left vector: loose)'}; Richardson spread ${spread.toExponential(2)}, stability's bar ${mode.error.toExponential(2)}${tried}; ${order.note}` });
+      const d = judgeDecay(rates, pattern, lam, mode.error, t1, t2, (n) => rateAt(n, kick * TWIN, false, step), { loose: !y, floored });
+      checks.push({ name: 'decay vs advance', value: lam, reference: d.reference, error: d.error, tol: d.tol, pass: d.pass, agreement: d.agreement,
+        note: `${y ? 'left-vector projection' : 'δn projection (no left vector: loose)'}; stability's bar ${mode.error.toExponential(2)}${tried}; ${d.note}` });
       // each leg against its own start: the kick itself moves the amounts at second order
       let worst = 0, scale = 0;
       for (const [a, b] of legs) for (let i = 0; i < a.targets.length; i++) {
