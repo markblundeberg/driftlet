@@ -12,7 +12,7 @@
 //      (Laplace's line, whose concentrations stay those of its ends): held φ̂ and each terminal
 //      plate's point of zero charge;
 //   2c. with { mixed: true } (steady's retry where Newton from this start stalls), a stretch held at
-//      two or more places at different levels, which no reaction touches and whose boxes hold no
+//      two or more places at different concentrations, which no reaction touches and whose boxes hold no
 //      fixed charge (a junction's ions between two baths), at concentrations mixed linearly in x
 //      between its holds' (Henderson's profile), at tier 2's φ̂; then φ̂ again where it moved;
 //   3. levels a reaction fixes: a species channel with one participant left unknown takes it at
@@ -226,7 +226,7 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     const value = affine(hold.level, u, uLo, Vhat, acc);
     stretches.forEach((s, k) => {
       if (!points.has(s)) points.set(s, []);
-      points.get(s).push([x[nodes[k]], value]);
+      points.get(s).push([x[nodes[k]], value, n + hold.readback]);
     });
   }
   for (const [s, list] of points) {
@@ -296,15 +296,28 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
   const reacting = new Set(), mixable = [], moved = new Set();
   for (const { col, terminals } of D.columns) if (!terminals.length) for (const s of col.keys()) if (s < D.ns) reacting.add(s);
   const ownStore = new Map();
-  for (const st of stores) if (st.row >= 0 && st.row < n && !st.isotherm) ownStore.set(st.row, ownStore.has(st.row) ? null : st);
+  // The two half-boxes sharing a level at a face of the same material have one
+  // concentration guess. Both charge boxes must be revisited after setting it.
+  const shared = new Map();
+  for (const st of stores) if (st.row >= 0 && !st.isotherm) {
+    if (!ownStore.has(st.row)) ownStore.set(st.row, st);
+    else {
+      const first = ownStore.get(st.row);
+      if (first && !shared.has(st.row) && st.law === first.law && st.box !== first.box && x[st.box] === x[first.box] &&
+          st.measure > 0 && first.measure > 0 && Math.abs(storeAmount(st) / st.measure / (storeAmount(first) / first.measure) - 1) < 1e-12) shared.set(st.row, st);
+      else ownStore.set(st.row, null);
+    }
+  }
   const fixedBox = (st) => st.gauss >= 0 && (chargeBox.get(st.gauss) ?? []).some((o) => o.row < 0 && o.params[0] !== 0);
   for (const [s, list] of points) {
-    if (list.length < 2 || list.every(([, v]) => v === list[0][1]) || reacting.has(s)) continue;
+    if (list.length < 2 || reacting.has(s)) continue;
     const members = D.stretches.lists[s], own = members.map((r) => ownStore.get(r));
     if (own.some((st) => !st || !st.law.inverse || st.inputs.length !== 1 || !(st.measure > 0) || fixedBox(st))) continue;
-    // (each hold's concentration: the member nearest its node at the hold's level and tier 2's φ̂
-    // there; a held box is no member, its store reading the bath's own φ)
-    const conc = list.map(([xk, value]) => {
+    // A bath endpoint has its own store at its own φ̂. For an external hold
+    // without a store, estimate its concentration in the nearest member.
+    const conc = list.map(([xk, value, row]) => {
+      const held = ownStore.get(row);
+      if (held && held.measure > 0) return storeAmount(held) / held.measure;
       let k = 0;
       members.forEach((r, q) => { if (Math.abs(at(r) - xk) < Math.abs(at(members[k]) - xk)) k = q; });
       const r = members[k], keep = u[r];
@@ -313,7 +326,7 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
       u[r] = keep;
       return c;
     });
-    if (!conc.every((c) => c > 0 && Number.isFinite(c))) continue;
+    if (!conc.every((c) => c > 0 && Number.isFinite(c)) || conc.every((c) => c === conc[0])) continue;
     mixable.push({ species: L.species[members[0]], decades: Math.log10(conc.reduce((a, c) => Math.max(a, c), 0) / conc.reduce((a, c) => Math.min(a, c), Infinity)) });
     if (!mixed) continue;
     const mix = list.map(([xk], k) => [xk, conc[k]]);
@@ -324,6 +337,7 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
       const rest = affine(st.inputs[0], u, uLo, Vhat, acc);
       u[r] = (st.law.inverse(st.params, interpolate(mix, at(r)) * st.measure) - rest) / f.weights[j];
       if (st.gauss >= 0) moved.add(st.gauss);
+      if (shared.has(r)) moved.add(shared.get(r).gauss);
     });
   }
   if (moved.size) for (let g = 0; g < n; g++) if (L.kind[g] === 'phi' && moved.has(neutralBox.get(g) ?? g)) phiAt(g);

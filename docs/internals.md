@@ -962,15 +962,22 @@ tied level, or φ̂ with the dipole, is L's unknown and the two sides' rows are 
 is index 1 and has no multiplier; a tie another law reads, or one of several species, stays a
 multiplier, named in `model.keptTies`. `ties: 'multipliers'` keeps the 1.x structure for a
 release cycle as the twin to check against. A smooth diode ramp recovers full time order in face
-flux at a fixed observation time either way. The first step uses BE and its face flux and
+flux at a fixed observation time either way. For a floating plate spanning strictly neutral boxes, the voltage jump keeps the plate's charge
+and the ions' inventories. Summed Gauss already sets that total charge. The plate's border row can
+therefore enforce summed charge continuity across the window during a jump. During short steps a
+Faradaic plate can use the same row. A blocking gate integrates the applied current directly.
+The first step uses BE and its face flux and
 displacement readouts have first-order accuracy there.
 
 ### Steady solve on the slice
 
 `solve` tries the supplied state, then a cold start, then a voltage ramp from equilibrium.
+At a floating, single-ion contact a failed cold solve can retry from the voltage that matches its ion's
+held electrochemical potential at another reservoir. Distinct reference ions give different terminal
+voltages even in equilibrium. Newton still solves the requested current and every conserved amount.
 A cold start whose Newton fails is retried once from the definition's seeds where it set levels at a
 reaction's zero affinity, and once from concentrations mixed linearly between the holds where a
-stretch is held at two places at different levels with no reaction on it and no fixed charge in its
+stretch is held at two places at different concentrations with no reaction on it and no fixed charge in its
 boxes (a junction's ions between two baths: tier 1's linear levels mix their concentrations
 geometrically, and a 1 nM trace's level there asked Newton for a 9e5 RT correction; start.js tier 2c);
 where that fails too, the refusal names the species, their span in decades and the staged route
@@ -982,7 +989,12 @@ found at the terminals whose V is an unknown, so a slow couple chained from a fl
 starts at rest (`diagnostics.neutralStart`). Each ramp step's Newton starts from the line through
 the last two accepted points, and from the last point where that fails: from the last point alone a
 contact's held levels jump by the step while the interior's don't, and Newton's first correction of
-that exponential residual is e^Δ − 1, not Δ (the HBT's ramp took 132 stages, now 10). Inside a
+that exponential residual is e^Δ − 1, not Δ (the HBT's ramp took 132 stages, now 10). A current held at a strictly neutral bulk contact can conserve an ion pool, including the held
+end half-cell. The time derivative of that half-cell's charge enters the terminal supply. The bulk
+contact's Gauss readback vanishes under neutrality when no displacement enters. A current read
+at a cut may only sum balance rows that a conservation law has left in place.
+
+Inside a
 Newton run, a linear solve that fails on a factor that did factor is refactored at the other
 exchange budgets (1, 8, 16) before Newton refuses, where no island row takes it.
 If the ramp stalls before reaching the global identities on weakly coupled balance rows,

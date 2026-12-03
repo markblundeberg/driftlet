@@ -159,6 +159,7 @@ function runCase(family, k) {
       return out;
     }
     if (!o.ok) return note('open circuit', `not ok: ${first(o.reason)}`), out;
+    note('open circuit', judged(o));
     V0 = o.terminals[side].V;
     out.V0 = V0;
   }
@@ -249,6 +250,9 @@ function runCase(family, k) {
   }
   // 4. A step, then time: the conserved amounts at its end against its start (check's conservation).
   attempt('transient', () => {
+    // With one passing terminal a voltage step is a gauge change. Let the written
+    // concentrations react and diffuse from their initial state in that case.
+    if (plan.relax) return judged(dev.advance({ by: plan.t, ...ADVANCE }));
     const s = dev.solve(at(V0));
     if (!s.ok) return `not ok at rest: ${first(s.reason)}`;
     const a = dev.advance({ from: s, by: plan.t, ...at(V0 + plan.step), ...ADVANCE });

@@ -32,6 +32,7 @@ import { impedance } from '../src2/impedance.js';
 import { stability } from '../src2/stability.js';
 import { advance } from '../src2/advance.js';
 import { branch } from '../src2/branch.js';
+import { driveFacts } from '../src2/facts.js';
 import { solution } from '../src2/readout.js';
 import { storagePlan } from '../src2/storage.js';
 import { source as sourceLaw } from '../src2/constitutive.js';
@@ -95,8 +96,25 @@ function yZeroChecks(model, state, terminal, checks, drivers) {
   if (drivers.branch === false) return;
   const r = branch(model, state, { terminal, to: V0 + 0.05 * VT, stability: false });
   if (!r.ok || !r.points.length) { checks.push({ name: 'Y(0) vs branch', value: y0, pass: null, note: `branch refused: ${r.reason}` }); return; }
-  const g = r.points[0].dIdV[terminal], tol = Math.max(1e-7 * Math.max(Math.abs(y0), Math.abs(g)), 1e-300);
-  checks.push({ name: 'Y(0) vs branch', value: y0, reference: g, error: Math.abs(y0 - g), tol, pass: Math.abs(y0 - g) <= tol });
+  const g = r.points[0].dIdV[terminal];
+  let error = Math.abs(y0 - g), tol = Math.max(1e-7 * Math.max(Math.abs(y0), Math.abs(g)), 1e-300), note;
+  if (error > tol && Number.isFinite(error)) {
+    // If prescribing this terminal's current changes a conserved inventory, its
+    // DC current cannot vary at fixed currents elsewhere. Both slopes must be
+    // zero to rounding at the held-box current readback's conductance scale.
+    const t = model.terminals.findIndex((term) => term.name === terminal);
+    const kind = Object.fromEntries(model.terminals.map((term, j) => [term.name, j === t || term.drive === 'I' ? 'I' : 'V']));
+    const facts = driveFacts(model.layout, model.facts, { kind });
+    if (facts.prescribed.some((pairs) => pairs.some(([j]) => j === t))) {
+      const ws = solution(model, state).workspace;
+      const sensitivity = model.layout.readbacks.reduce((sum, rb, h) => sum +
+        (rb.terminal === t && rb.kind === 'supply' ? Math.abs(rb.gauge) * ws.rowJr[h] : 0), 0);
+      tol = 16 * Number.EPSILON * FARADAY_ / VT * sensitivity;
+      note = 'conservation fixes the DC slope to zero; both routes checked against readback round-off';
+      error = Math.max(Math.abs(g), Math.abs(y0));
+    }
+  }
+  checks.push({ name: 'Y(0) vs branch', value: y0, reference: g, error, tol, pass: error <= tol, ...(note && { note }) });
   const drift = targetDrift(state, r.points.map((p) => p.state).filter(Boolean));
   if (drift) checks.push({ name: 'amounts along branch', ...drift });
 }

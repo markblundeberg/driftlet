@@ -29,7 +29,7 @@ import { affineChange } from './storage.js';
 import { compileOperator } from './operator.js';
 import { form } from './forms.js';
 import { coldStart } from './start.js';
-import { closedClusters } from './clusters.js';
+import { closedClusters, floatingPlateSlots } from './clusters.js';
 
 // A conductor's face node's link into the contact box that holds its conductor: a species channel
 // with a law on that one solved row and a readback (the held box), its input reading the terminal's
@@ -229,7 +229,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
   // nothing there sets the current through it (every jump on an ε = 0 device, "singular Schur
   // complement"). Its charge continuity, Σ z·F over the balance rows whose stores book charge in the
   // cluster, takes that row's place: the h = 0 case of the step's rule.
-  const cont = new Map(), Crows = [];
+  const cont = new Map(), Crows = [], incrementGauss = [];
   {
     // (a store whose amount the projection doesn't keep, a plate's, a held box's, a conductor's face
     // charge set by its level, frees its cluster's charge; a fixed charge, a store with no inputs,
@@ -238,12 +238,31 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     // start of an ε = 0 semiconductor was refused, "singular Schur complement", as the step's rule
     // (step-equation.js) already knew)
     const kept = new Set(Drows.map((d) => d.row).flatMap((row) => lists[id[row]]));
+    // A floating plate passes no impulse. If its charge and all mobile amounts
+    // under it are kept, summed Gauss already fixes its total charge. Use charge
+    // continuity to determine its instantaneous voltage. Its border row can
+    // read sources over the whole window without coupling distant node blocks.
+    const floating = before ? floatingPlateSlots(L) : new Map();
+    const storedTerminals = new Set(Trows.map(({ t }) => t));
     const clusters = closedClusters(L, {
+      joins: (st) => storedTerminals.has(st.terminal) ? floating.get(st.terminal) ?? null : null,
       eligible: (g) => keep[g] === 1,
       frees: (st) => st.terminal >= 0 || st.straddles || (st.inputs.length > 0 && !(st.row >= 0 && st.row < L.n && kept.has(st.row))),
       counts: (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < L.n && !keep[st.row],
     });
-    for (const { row: g, sources } of clusters) {
+    for (const { row, sources, gauss } of clusters) {
+      const g = sources.find(([r]) => L.kind[r] === 'V')?.[0] ?? row;
+      if (g !== row) {
+        const terminal = Trows.find((tr) => tr.ts === g);
+        terminal.continuity = true;
+        // Keep the pre-jump Gauss balance to its own precision. Reassembling
+        // the bulk's absolute ionic charges can swamp this plate's increment.
+        for (const g of gauss) {
+          const box = D.chargeBoxes.get(g);
+          if (box && !box.channels.length) incrementGauss.push([g, box.stores]);
+        }
+        for (let j = terms.length - 1; j >= 0; j--) if (terms[j].coefM !== undefined && terms[j].stencil.scatter.slots[0] === g) terms.splice(j, 1);
+      }
       keep[g] = 0;
       Crows.push({ g, rows: sources.map(([r]) => r) });
       for (const [r, z] of sources) cont.set(r, [g, z]);
@@ -300,6 +319,11 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
           scale[r] += Math.abs(c.nu[k] * rate);
         }
       }
+      for (const [g, stores] of incrementGauss) {
+        let delta = 0;
+        for (const st of stores) delta -= st.charge * increment[st.index];
+        F[g] = delta;
+      }
       for (const { g, rows } of Crows) {
         for (const r of rows) {
           const z = L.gauge[r];
@@ -318,7 +342,8 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
         scale[row] = Math.abs(level) + 1;
         sensitivity[row] = 1;
       }
-      for (const { ts, t, held, gauge, target, capacitance } of Trows) {
+      for (const { ts, t, held, gauge, target, capacitance, continuity } of Trows) {
+        if (continuity) continue;
         if (before) {
           let d = plate[t];
           held.forEach((st, k) => { d += gauge[k] * increment[st.index]; });
@@ -365,8 +390,9 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
           return `the jump changes the independent inventory at ${L.keys[row]}`;
         }
       }
-      for (const { ts, t } of Trows) {
-        if (Math.abs(F[ts]) > 128 * Number.EPSILON * scale[ts] + Number.MIN_VALUE) return `the jump changes terminal ${model.terminals[t].name}'s charge (a held current, or a resistance, passes no impulse)`;
+      for (const { ts, t, continuity, capacitance } of Trows) {
+        const change = continuity ? plate[t] : F[ts], size = continuity ? capacitance + Math.abs(before.ws.Q[t]) : scale[ts];
+        if (Math.abs(change) > 128 * Number.EPSILON * size + Number.MIN_VALUE) return `the jump changes terminal ${model.terminals[t].name}'s charge (a held current, or a resistance, passes no impulse)`;
       }
       return null;
     },
