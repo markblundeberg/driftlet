@@ -464,7 +464,7 @@ function carryRun(model, old, state) {
     for (const [s, x] of w) if (x) addTerm(two, x, amounts[s], 0);
     return two[0] + two[1];
   });
-  if (state.history) warnings.push({ code: 'carry.restart', message: `the state's transient history (its last step, ${state.history.step} s) is not carried${switchOnly ? ' across a switch of a drive\'s kind' : ' onto a new device'}: the next advance starts with a backward-Euler step` });
+  if (state.history?.step !== undefined) warnings.push({ code: 'carry.restart', message: `the state's transient history (its last step, ${state.history.step} s) is not carried${switchOnly ? ' across a switch of a drive\'s kind' : ' onto a new device'}: the next advance starts with a backward-Euler step` });
   const steady = switchOnly && state.status === 'steady';
   // (a carried state's terminal currents: its own, the Shockley–Ramo reading on the new device; a
   // switch's, the state's readings as they were, by name)

@@ -1039,7 +1039,10 @@ estimate in a promised chain still refuses. An adaptive per-step frame also carr
 next proposal. BDF2 uses the actual last step for its time formula, and the next trial still takes
 the new call's step limits and error test. A waveform knot at the start of a per-step frame restarts
 its history. A jump of the drive projects the new start and limits the adaptive trial by the new
-starting step. Asked for (`chordFinish:
+starting step. A call of no duration (`by: 0`, `to` the state's own time, or a span under the clock's
+resolution at its start) with a new drive returns that projection, the state just after the jump with
+its impulse whole, and hands the next call the stable form in `history: { gaussFirst: true }`, so by 0
+then on is the one call (before, it returned the old state, the new drive dropped, ok). Asked for (`chordFinish:
 true`, off by default), a point that passes its rows after a full step is confirmed by the chord
 correction, the last factor's, where that is below 1e-3 of `stepTol` and a quarter of the step before
 it, instead of a new factorization: a third of advance's factorizations, states within ~1e-9 RT of
