@@ -164,10 +164,10 @@ test('a uniform slab decays at SRH\'s rate: stability\'s leading mode and advanc
   near((e200 - rate) / (e400 - rate), 2, 0.02, 'BE converges as h');
   // by advance's own step control: its default norm measures each amount's error against the amount,
   // here the minority population, 1001 times the excess the closed form describes; errorScale
-  // 'change' measures it against the amount's change, and meets rtol (with amountAtol below a box's
-  // 3.5e-22 mol/m² of holes) down to its floor, 64·levelTol of the amount, which it reports
+  // 'change' measures it against the amount's change, and meets rtol (with no floor, concentrationAtol: 0,
+  // under a box's 3.5e-22 mol/m² of holes) down to its floor, 64·levelTol of the amount, which it reports
   const adaptive = (errorScale, rtol, errorControl) => {
-    const a = advance(mx, null, {}, { t1, rtol, errorScale, amountAtol: 1e-40, ...(errorControl && { errorControl }) });
+    const a = advance(mx, null, {}, { t1, rtol, errorScale, concentrationAtol: 0, ...(errorControl && { errorControl }) });
     assert.ok(a.ok, a.reason);
     return { rel: -Math.log((solution(mx, a.state).amounts[1] - p0 * L) / (d * L)) / t1 / rate - 1, floor: a.diagnostics.changeFloor ?? 0, steps: a.diagnostics.accepted };
   };

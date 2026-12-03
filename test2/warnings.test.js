@@ -110,7 +110,7 @@ test('steps whose accuracy is errorScale \'change\'\'s floor, not rtol\'s, are c
   // (test2/recombination.test.js's SRH slab, its small excess decaying, at rtol 1e-8 by the amounts'
   // change: below its floor, nearly every step is decided by it)
   const reactions = [rx.srh({ tauN: 1e-6, tauP: 2e-6 })], { p0 } = slab({ reactions });
-  const r = advance(compile(slab({ d: 1e-3 * p0, reactions }).def), null, {}, { t1: 2e-6, rtol: 1e-8, errorScale: 'change', amountAtol: 1e-40 });
+  const r = advance(compile(slab({ d: 1e-3 * p0, reactions }).def), null, {}, { t1: 2e-6, rtol: 1e-8, errorScale: 'change', concentrationAtol: 0 });
   assert.ok(r.ok, r.reason);
   const w = shaped(r, 'advance').find((x) => x.code === 'advance.change-floor');
   assert.ok(w && w.steps === r.diagnostics.changeFloor && w.steps > 0, JSON.stringify(r.warnings));

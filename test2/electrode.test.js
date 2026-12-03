@@ -588,8 +588,11 @@ test('a held current run away past the fold: each potential held relative to its
   assert.ok(v.weight > 100 && v.by === 'excursion' && v.ratio <= 2 && v.scale > 3e-3 && v.scale < 5e-3, JSON.stringify(v));
   const a = advance(m, s, { I: { right: -110 } }, { t1: 0.15 });
   assert.ok(a.ok, a.reason);
+  // (V's motion against the left terminal's, held at a voltage: excursion.most holds each row's against each
+  // terminal, and against the ground last)
   const vs = m.layout.terminalSlot[m.terminals.findIndex((t) => t.name === 'right')], ex = a.state.carried.excursion;
-  assert.ok(ex && Math.abs(ex.from[vs] - (s.u[vs] + s.uLo[vs])) <= 1e-12 * Math.abs(ex.from[vs]) && ex.most[vs] > 1000, `V's excursion carried: ${ex && [ex.from[vs], ex.most[vs]]}`);
+  const nRef = m.terminals.length + 1, left = m.terminals.findIndex((t) => t.name === 'left'), most = ex?.most[vs * nRef + left];
+  assert.ok(ex && Math.abs(ex.from[vs] - (s.u[vs] + s.uLo[vs])) <= 1e-12 * Math.abs(ex.from[vs]) && most > 1000, `V's excursion carried: ${ex && [ex.from[vs], most]}`);
   const b = advance(m, a.state, { I: { right: -110 } }, { t1: 0.3 });
   assert.ok(b.ok, b.reason);
   const w = b.diagnostics.currentPromise.voltage;

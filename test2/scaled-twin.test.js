@@ -37,9 +37,10 @@ test('steady\'s cut identity reads a cut\'s conductance in its flux\'s units: ne
 });
 
 test('advance\'s absolute floors are per area: a jump on the charged well takes the planar steps to the planar current at every cross-section', () => {
-  // (currentAtol 1e-10 A/m² and amountAtol 1e-30 mol/m² were read against totals: at a = 1e-9 m² the
-  // current after a 0.2 → 0.21 V jump came out 9.3e-3 off in 54 steps where planar is 6.7e-4 in 161,
-  // the 2C review's finding 2. Now each is times the terminal's or the store's cross-section)
+  // (currentAtol 1e-10 A/m² and a floor of 1e-30 mol/m² on the amounts were read against totals: at a =
+  // 1e-9 m² the current after a 0.2 → 0.21 V jump came out 9.3e-3 off in 54 steps where planar is 6.7e-4
+  // in 161, the 2C review's finding 2. Now currentAtol is times the terminal's cross-section, and
+  // concentrationAtol, none by default, times each store's measure)
   const run = (a) => {
     const m = compile(scaledTwin(chargedWell(12), a)), s = solve(m, null);
     assert.ok(s.ok, s.reason);

@@ -30,9 +30,18 @@
 // step's start, the start's residual carried (step-equation.js, its head). What the retry holds: Newton
 // to stepTol on those differenced rows, whose rounding is ε of what the step changes; the absolute
 // rows to their own row tolerance (their rounding, ε of a box's charge, is all they can say); and the
-// physical audits. Once one has converged, later steps take that form first (diagnostics.gaussFirst);
-// a step it fails is taken as any other, on the ordinary rows and their retries, and the mode ends
-// there (diagnostics.gaussFirstFallbacks). (The absolute row rounds at ε_mach of a box's charge, and
+// physical audits. Once one has converged, later steps take that form first (diagnostics.gaussFirst),
+// and so do later calls: the mode is carried in state.history (re-entered on the ordinary rows at each
+// call, cell 8 in 100 chained calls at rtol 1e-8 came out 3.55e-7 RT off, 3.2× its promise, ok and silent;
+// carried, 1.09e-9, as one call: 2.0/review-dec3b's F3). A step the form misses under adaptive steps is
+// rejected and retried at half the length in the same form (diagnostics.gaussFirstMisses); a second miss
+// before a step is accepted, misses past a tenth of the steps accepted, or any miss of a fixed step, take
+// the step as any other, on the ordinary rows and their retries, and the mode ends there
+// (diagnostics.gaussFirstFallbacks). Under the promise a fallback is said (advance.gauss-fallback): those
+// rows' rounding is no truncation, and the carried error doesn't see it (cell 8 with its first form planted
+// to miss at every fifth solve, each miss fallen back at once: 3.5e-6 RT off at rtol 1e-7, 17× its promise,
+// its state read 0.002, ok and silent; rejected and halved, 1.3e-9 RT; planted at every other solve,
+// 3.4e-6, said). (The absolute row rounds at ε_mach of a box's charge, and
 // below ε/σ that rounding moves the mode shifting φ and each level by z·δ at fixed amounts, held by ε
 // alone, by ε_mach·Δx·ℓ/λ_D² RT: 4e-7–4e-6 on the five stress2 transients that stalled at femtosecond
 // steps, past Newton's floor. Repairing the residual to that rounding at each step, as the retry first
@@ -44,12 +53,12 @@
 // its carried chain's), a breakpoint or a jump, a BE step, and every step under errorEstimate
 // 'halves', estimate it against two half steps in the same time formula, three solves a step. The norm
 // includes storage, potentials and regular terminal currents, with scales rtol, atol (thermal
-// units), amountAtol (mol/m²), currentAtol (A/m²). Rejected trials keep the accepted history.
-// Through a cross-section (a geometry) both floors stay per area: currentAtol times each terminal's
-// cross-section (a contact's A at its end, a port's mean A over its window), amountAtol times A at
-// each store's box, so a microelectrode's step is judged as the planar one's (the 2C review's finding
-// 2: at a = 1e-9 m² the charged well's current came out 9.3e-3 off where planar is 6.7e-4, on the
-// floor of 1e-10 A).
+// units), concentrationAtol (mol/m³, a surface species' mol/m²; none by default), currentAtol (A/m²).
+// Rejected trials keep the accepted history. Through a cross-section (a geometry) both floors stay
+// intensive: currentAtol times each terminal's cross-section (a contact's A at its end, a port's mean A
+// over its window), concentrationAtol times each store's measure (its box's ∫A dx, a surface's A), so a
+// microelectrode's step is judged as the planar one's (the 2C review's finding 2: at a = 1e-9 m² the
+// charged well's current came out 9.3e-3 off where planar is 6.7e-4, on the floor of 1e-10 A).
 //
 // What rtol promises (adaptive steps; errorControl 'global', the default): at the time a call
 // returns, not per step, each quantity the norm measures within about rtol of the trajectory's:
@@ -70,21 +79,52 @@
 //   a chain of calls measures from the promise's start as one call does (measured from each call's own
 //   start, the cell's second leg read the V error it carried in at 32.7× a scale reset to absolute, where
 //   a carried-in 3× refuses at once).
-// - every stored amount within rtol of itself + amountAtol (per box, mol/m² of cross-section): an amount
-//   under amountAtol/rtol is held to amountAtol, on its amount and on its level alike, and above it to
-//   rtol of itself (CVODE's and DASSL's form). A level is an unknown and its amount a function of it, so
-//   its tolerance is (rtol + atol) RT or amountAtol·A over ∂S/∂η (the level change that moves the amount
-//   by amountAtol), whichever is larger, the tightest over the stores it moves, weighed at each step's
-//   start. (Held to (rtol + atol) RT alone, a level held every ideal species' amount relative to itself
-//   whatever amountAtol said: the free junction's 1 nM traces at amountAtol 1e-10 ran 2,129 steps, bit for
-//   bit the default's.) The default, 1e-30, holds every amount double precision resolves relative to
-//   itself, a 1 nM trace's foot as tightly as the majority. Where a trace only stands in for zero (a
-//   species absent from one side of a junction), set amountAtol at the amount a box below which it
-//   doesn't matter: the free junction's traces (1e-12 mol/m² a box on 400 cells of 1 µm) at 1e-12, 1,302
-//   steps against 2,129, each within 0.53× of rtol·c + amountAtol/Δx. What that gives up: such a trace's
-//   level, and so its μ̄ and V_i, is promised only to about amountAtol/S RT where its amount S is below
-//   amountAtol/rtol (its amount within amountAtol, its ln c not within rtol), and amountAtol is per box,
-//   so the same value is a concentration floor twice as high on a grid twice as fine. (A signed amount,
+//   A motion is measured against the terminals held at a voltage, a level's against z times their V̂ (as the
+//   electrical gauge moves them: φ̂ + s, η_i + z_i·s, V̂_t + s), the least over them, and against the ground
+//   where no terminal holds one (excursionRefs). So which end of a device is grounded doesn't decide which
+//   potentials are loose: a diode stepped by −3 V loosened 232 of its rows grounded at one end and 238 at the
+//   other, measured from the ground, at a weight of 2.9; 147 either way now, at 1.78, the same steps. A held
+//   voltage is exact, so a row's absolute error is its error against each; a floating V isn't, and counts
+//   only as a potential (judged against it too, the rows that ride on the Fe cell's run-away V held the call
+//   to 29,080 factorizations, and judged on their motion against it, its V came out 1.95× its scale against
+//   0.67×: 2.0/promise-followup). A common-mode motion against every held voltage still counts, as the Fe
+//   cell's electrolyte does.
+//   The largest excursion is a peak hold: it only grows from the promise's start, and nothing but a new
+//   start (a solve's state, a promise: false call's, a cold start) brings it down. A potential that ran away
+//   and came back stays loose: the diode stepped to −3 V and back to 0 V for 1 µs has every potential within
+//   4e-15 RT of where it began and its loosest still weighed 1.78; a 10 V pulse that returns would leave the
+//   frames after it as loose as at its peak, by the same rule (not measured). That is deliberate: the error the steps took while it was loose
+//   is still carried, and a scale that tightened on the way back would judge it at a tolerance it was never
+//   held to. A level of charge z moves z times as far as φ̂ in a motion against the terminals and is weighed
+//   so, its V_i (μ̄/zF) held in volts as φ̂ is; its ln c is held by its amount's own check, relative to itself,
+//   whatever z (on the Fe cell at 0.2 s against a Richardson reference: Fe³⁺'s ln c within 4.9e-4 RT, Fe²⁺'s
+//   4.4e-5, the z = ±1 ions' 3.2e-5).
+// - every stored amount within rtol of itself, its level held to match: a level is an unknown and its
+//   amount a function of it, so a level held to (rtol + atol) RT holds its species' amount relative to
+//   itself, a 1 nM trace's foot as tightly as the majority and a seed at 1e-30 mol/m³ as tightly as either.
+//   That is the default: no floor. concentrationAtol (mol/m³, a surface species' mol/m²; or a map of them
+//   by species name) sets one, for a trace that only stands in for zero (a species absent from one side of
+//   a junction): times each store's measure (its box), an amount under that over rtol is held to it, on its
+//   amount and on its level alike, and above it to rtol of itself (CVODE's and DASSL's form, the floor
+//   intensive, so one value is one concentration on any grid). A level's tolerance is then (rtol + atol) RT
+//   or the floor over ∂S/∂η (the level change that moves the amount by the floor), whichever is larger, the
+//   tightest over the stores it moves, weighed at each step's start. The free junction's 1 nM traces at
+//   2.5 µM: 297 steps against 624, each within 0.36× of rtol·c + the floor. What that gives up: such a
+//   trace's level, and so its μ̄ and V_i, is promised only to about floor/c RT where its concentration c is
+//   under floor/rtol (its amount within the floor, its ln c not within rtol); and a level held to the floor
+//   while its amount was small keeps the error it took there once the amount grows (a seed at 1e-30
+//   mol/m³ growing 1e8-fold under a floor of 1e-20: 25× high at 20 s, as far at rtol 1e-4 and 1e-5).
+//   advance.state-error says so and names concentrationAtol as what holds it (floored: true), not rtol.
+//   (Before, the floor was amountAtol, mol/m² a box, 1e-30 by default: every level under 1e-27 mol/m² a box
+//   went loose, and that seed, unset, came out 2.2× high at 66 s, warned to tighten rtol, which didn't help;
+//   and a floor a box is a different concentration in each box of a graded grid, 1e-12 mol/m² 0.1 µM in a
+//   10 µm cell and 1 mM in a 1 nm one: 2.0/review-dec3b's F1, 2.0/promise-followup. Earlier still, the
+//   levels held to (rtol + atol) RT alone, a floor on the amount alone changed nothing: the junction's
+//   traces at 1e-10 ran 2,129 steps, bit for bit the default's, 2.0/promise-scales.) The amount check keeps
+//   a floor of its own, 1e-30 mol/m² a box, on the amount and never its level (AMOUNT_FLOOR), where
+//   concentrationAtol isn't given: where a level holds its amount it changes nothing the level doesn't, and
+//   every step is where it was. Given, even 0, concentrationAtol replaces it (errorScale 'change' on a
+//   minority excess needs no floor at all). (A signed amount,
 //   a capacitor's charge, is also held within the potentials' tolerance across its capacity, (rtol + atol)
 //   RT of it, as its voltage is: a charge from rest has no amount of its own to be rtol of.)
 // - every regular terminal current within rtol of itself + currentAtol + its reported currentResolution.
@@ -92,10 +132,17 @@
 // is judged at the end and at each landing of a trace by its carried error, with its reruns, and each
 // floating V the same (below). The returned state is judged at the end: its carried error, the worst
 // φ̂, level or stored amount against its scale (diagnostics.currentPromise.state: { ratio, row | store,
-// error, scale, weight, by, carriedIn }), over 2× reruns the call stepping as at a tighter rtol, as a
-// floating V's does (diagnostics.stateRerun); over 3× after that, or carried in over 3× (no rerun of
-// this call removes it), the call is returned with the warning advance.state-error naming the row or
-// store and its ratio, not refused: a state can be past its promise where every current and V a caller
+// error, scale, weight, by, floored, carriedIn, own }; under errorScale 'change' the potentials alone: a
+// stored amount's per-step rtol of its change sums over the steps to rtol of its change over the run, a
+// bound at the end of its own, and the end doesn't judge it), over 2× reruns the call stepping as at a
+// tighter rtol, as a floating V's does (diagnostics.stateRerun). Where the state came in over 3× its
+// scale, no rerun of this call removes that, so its reruns judge this call's own error (state.own): E
+// less what came in, carried on alone through each step's history map with no step's defect, one more
+// residual and back-substitution a step in such a call (judged on the whole, a state carried in at 100×
+// on one species, which the call forgot, kept the Brusselator's fresh 8.25× on another from its rerun, and
+// the warning blamed what came in: 2.0/promise-followup). Over 3× after the reruns, or carried in over 3×,
+// the call is returned with the warning advance.state-error naming the row or store and its ratio, not
+// refused: a state can be past its promise where every current and V a caller
 // reads is within theirs (a limit cycle's phase, a trace's foot), and a chain of frames would otherwise
 // stop. So "ok" alone is not "every unknown within rtol": that is ok with no advance.state-error. A
 // landing's state (a trace's probes) isn't judged, only the end's. Measured on the first runs: of 1,526
@@ -104,10 +151,12 @@
 // the axon's membrane, 3 at 2.2× and 2 in calls refused on their V); of 227 in stress2 and 180 on the
 // fifteen devices below, none over 1× (the largest 0.17). (Before, the states were judged
 // only by a first try at κ = 1, kept where everything read within 2×; outside it they were reported and
-// never judged, and the Fe cell past its fold ended at 3.2× its own estimate, ok and silent. Removed: in
-// all it saved 2% at rtol 1e-3 and 7% at 1e-4, cost 16% at 1e-6 and 5% across 18 advance-heavy test
-// files, and the fifteen devices came out less accurate under it, 1.74 / 1.88 at 1e-4 / 1e-6 against
-// 1.00 / 1.49: 2.0/promise-scales.)
+// never judged, and the Fe cell past its fold ended at 3.2× its own estimate, ok and silent. Removed: on
+// the fifteen devices it saved 2% of the factorizations at rtol 1e-3 and 7% at 1e-4 and cost 16% at 1e-6,
+// it cost 5% across 18 advance-heavy test files, and the devices came out less accurate under it, 1.74 /
+// 1.88 at 1e-4 / 1e-6 against 1.00 / 1.49: 2.0/promise-scales. Where it saved most, bench2's re-save
+// without it put eight of its twelve adaptive advances up 1.04–1.29×, 5,600 → 6,381 factorizations over
+// the twelve, 8,492 → 9,273 over all 80 benches, 9.2%: 2.0/review-dec3b's F4.)
 // Why κ = √rtol: held to rtol itself, BDF2's state error at the end grows as the 2/3 power of the local
 // tolerance wherever errors accumulate, so it falls behind rtol as rtol falls: the charged well's current
 // came out 6.5, 14 and 65 times rtol off at rtol 1e-3, 1e-4 and 1e-6. κ ∝ √rtol on the state check (every
@@ -152,9 +201,11 @@
 //   came back at its steady state to 2e-11, ok, where the truth is a cycle from −28% to +45% (the
 //   review's M1). The carried error doesn't see it once the steps are at rest (they commit no error to
 //   carry there); it does while they damp the oscillation: at b = 2.02, 1e-3 off, in calls of 100 s, the
-//   first five ended 4–15× their scale unjudged, and judged the first two rerun and the chain follows the
-//   cycle as it grows (−12% … +11% by 1500 s, the truth −12% … +15%), its phase said past the promise
-//   (advance.state-error); in one call to 1500 s the steps are at rest by the end. Where
+//   first five ended 4–15× their scale unjudged, and judged every call reruns (from the third on its own
+//   error, what it carried in being past 3×) and the chain follows the cycle as it grows (its largest
+//   |x/x* − 1| over the last eight call ends 0.142, the same chain at rtol 1e-6 0.145), its phase said past
+//   the promise from the second call on (advance.state-error); in one call to 1500 s the steps are at
+//   rest by the end. Where
 //   the steps followed an oscillation into the state the call ends at, a warning says so
 //   (advance.unstable-rest, from stability() there: restCheck, below); a start at the steady state
 //   itself, one so near it that the steps outgrow the period within the first cycle (b = 2.1, 1e-6 off),
@@ -295,10 +346,9 @@
 // amount, 64·levelTol of it, below which rtol buys nothing (the slab's accuracy plateaus there:
 // rtol 1e-6, 1e-7 and 1e-8 ran the identical steps). Where that floor sets a step's error,
 // diagnostics.changeFloor counts the step: the accuracy there is the floor's, not rtol's. 'change'
-// costs 2–6× 'amount' on the measured devices. With either, amountAtol is an absolute floor in
-// mol/m² a box, on each amount and its level (above): below a minority population's own (3.5e-22 a box
-// in an n slab) it caps the relative accuracy (1e-30 is 3e-9 of that), so set it below the amounts that
-// matter, and above those that only stand in for zero.
+// costs 2–6× 'amount' on the measured devices. With either, concentrationAtol, where set, is an absolute
+// floor on each amount and its level (above): over a minority population's own it caps the relative
+// accuracy, so set it below the concentrations that matter, and above those that only stand in for zero.
 // Declare drive kinks and interior jumps in breakpoints. For narrower smooth signals supply a
 // maxStep resolving the drive. A drive function is sampled at least 32 times a call (each step at
 // most the call's span/32), so a feature between two samples can't alias; options.linearDrive says it
@@ -380,14 +430,49 @@ import { fellTowardZero, leastOfMost, ranDown, rampDepletion } from './depletion
 const wallClock = () => globalThis.performance.now();
 
 const OPTIONS = {
-  method: 'bdf2', rtol: 1e-3, atol: 1e-7, amountAtol: 1e-30, currentAtol: 1e-10, errorScale: 'amount', errorControl: 'global', errorEstimate: 'milne', promise: true,
+  method: 'bdf2', rtol: 1e-3, atol: 1e-7, concentrationAtol: undefined, currentAtol: 1e-10, errorScale: 'amount', errorControl: 'global', errorEstimate: 'milne', promise: true,
   maxStep: Infinity, minStep: 0, maxAttempts: 100000, maxIterations: 24,
   rowTol: 2e-13, levelTol: 2e-14, stepTol: 1e-9, balanceTol: 1e-8,
 };
 // A potential held to (rtol + atol) RT until it has moved this many thermal units from where the
 // promise began (about 1 V at 298 K), then to (rtol + atol) of its excursion over it (the head).
 const EXCURSION = 40;
+// The amount check's own floor where concentrationAtol isn't given (given, even 0, that replaces it), mol/m² a
+// box of cross-section, on the amount alone and never on its level:
+// where a level holds its amount relative to itself, as every species' does, it changes nothing the level
+// doesn't, and it keeps every step where it was (it was amountAtol's default, 1e-30, before that became
+// concentrationAtol; taken out, 20 of the fifteen devices' 45 rows moved, the open base at rtol 1e-6 by 3.5%
+// more factorizations, no ratio: 2.0/promise-followup).
+const AMOUNT_FLOOR = 1e-30;
 
+
+// Which columns of state.carried.excursion.most a potential's excursion is the least over (advance's head): each
+// terminal held at a voltage (its V an exact drive, no unknown), and the ground, last, where none is.
+// → Uint8Array(terminals + 1), 1 where it counts.
+export function excursionRefs(L) {
+  const nT = L.terminalSlot.length, none = !L.terminalSlot.some((ts) => ts < 0);
+  return Uint8Array.from({ length: nT + 1 }, (_, t) => ((t < nT ? L.terminalSlot[t] < 0 : none) ? 1 : 0));
+}
+
+// Each store's absolute floor in mol (per unit of cross-section, planar): concentrationAtol, a number or a
+// map by species name (a device species', or a port's or face's surface species', every one of that name),
+// times the store's measure; 0 for a store that is no species' amount. → Float64Array, or the reason a
+// map names no species of the device.
+function concentrationFloors(model, given) {
+  const { spec, layout: L } = model, floors = new Float64Array(L.stores.length);
+  const nameOf = new Map(spec.species.map((q, i) => [i, q.name]));
+  for (const owner of [...(spec.ports ?? []), ...(spec.faces ?? [])]) for (const sf of owner.surface ?? []) nameOf.set(sf.index, sf.name);
+  if (typeof given !== 'number') {
+    const known = new Set(nameOf.values()), stray = Object.keys(given).filter((n) => !known.has(n));
+    if (stray.length) return `concentrationAtol names ${stray.map((n) => `'${n}'`).join(', ')}, no species of this device (its species: ${[...known].map((n) => `'${n}'`).join(', ')})`;
+  }
+  for (const st of L.stores) {
+    if (st.of !== 'species' || !(st.measure > 0)) continue;
+    const c = typeof given === 'number' ? given : given[nameOf.get(st.species)] ?? 0;
+    floors[st.index] = c * st.measure;
+  }
+  return floors;
+}
 
 function optionsProblem(o) {
   if (o.method !== 'be' && o.method !== 'bdf2') return `method is 'bdf2' or 'be' (the time formula), got ${JSON.stringify(o.method)}`;
@@ -397,8 +482,14 @@ function optionsProblem(o) {
   if (o.promise !== true && o.promise !== false) return `promise is true (the default: each current's error carried and held to its promise) or false (1.x's policy: per-step control, the currents from the steps' ledger, no error estimate), got ${JSON.stringify(o.promise)}`;
   if (o.promise === false && o.errorControl !== 'local') return 'promise: false steps under per-step control (errorControl \'local\'); errorControl \'global\' is the promise\'s';
   if (!(Number.isFinite(o.t0) && Number.isFinite(o.t1) && o.t1 >= o.t0 && Number.isFinite(o.t1 - o.t0))) return 't0 and t1 must define a finite forward interval';
-  for (const k of ['rtol', 'atol', 'amountAtol', 'currentAtol', 'minStep', 'rowTol', 'levelTol', 'stepTol', 'balanceTol']) {
+  for (const k of ['rtol', 'atol', 'currentAtol', 'minStep', 'rowTol', 'levelTol', 'stepTol', 'balanceTol']) {
     if (!(Number.isFinite(o[k]) && o[k] >= 0)) return `${k} must be finite and nonnegative`;
+  }
+  // (a concentration, mol/m³, a surface species' mol/m²; or a map of them by species name, checked
+  // against the device's names in the call: concentrationFloors)
+  const c = o.concentrationAtol, finite = (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+  if (!(c === undefined || finite(c) || (c !== null && typeof c === 'object' && !Array.isArray(c) && Object.values(c).every(finite)))) {
+    return `concentrationAtol is a concentration floor, finite and nonnegative (mol/m³; a surface species' mol/m²), or a map of them by species name ({ Cs: 1e-6 }), got ${JSON.stringify(c)}`;
   }
   for (const k of ['step', 'initialStep']) {
     if (o[k] !== undefined && !(Number.isFinite(o[k]) && o[k] > 0)) return `${k} must be finite and positive`;
@@ -651,7 +742,10 @@ function attemptRun(model, state, drive, options, control, leases) {
   const coarseTies = new Float64Array(sharedEntries(L).length);
   const impulses = [];
   const project = stepNewton(model, opts, diagnostics);
-  let cutNewton, preferIslands = false, preferAnchor = false;
+  // (the first-form mode, preferAnchor (solveStep, below), comes in with the state's history: a chain of calls
+  // re-entering on the ordinary rows took them to their rounding before each call's first stall, cell 8 in 100
+  // calls at rtol 1e-8 3.55e-7 RT off, 3.2× its promise, ok and silent: 2.0/review-dec3b's F3)
+  let cutNewton, preferIslands = false, preferAnchor = state?.history?.gaussFirst === true, anchorMissed = false;
   let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false, lastTried = Infinity;
   let coarseFloor = 0, coarseNoise = 0, currentResolution = 0;
   function qualify(point) {
@@ -753,12 +847,24 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (st.law.signed) capacity[st.index] += Math.abs(old.ws.slopes[st.offset + k]);
     }
   }
+  // each species store's absolute floor, concentrationAtol (by its species' name, where a map) times
+  // its measure: a bulk store's box (m³ a unit of cross-section, planar), a surface store's area. 0
+  // by default: every amount relative to itself (the head)
+  const atolOf = concentrationFloors(model, opts.concentrationAtol ?? 0);
+  if (typeof atolOf === 'string') return fail(atolOf);
+  // (the amount check's own floor, AMOUNT_FLOOR, where concentrationAtol isn't given; given, even 0, it
+  // replaces it: errorScale 'change' on a small signal needs no floor at all)
+  const amountOwn = opts.concentrationAtol === undefined ? AMOUNT_FLOOR : 0;
 
   // ---- each held current read from the state, and its error carried (the head: currentError) ----
   const sc = stateCurrent(model, eqn), nT = nextV.length;
   const E = new Float64Array(L.n), Eprevious = new Float64Array(L.n), Enext = new Float64Array(L.n);
+  // (where a state's error carried in is over 3× its scale, the part of E that came in, carried on alone, no
+  // step's defect added: E less it is this call's own error, which its reruns can remove; stateAt, below)
+  const Ein = new Float64Array(L.n), EinPrevious = new Float64Array(L.n), EinNext = new Float64Array(L.n), Eown = new Float64Array(L.n);
+  let ownTracked = false;
   // (let: the carried error swaps them, below)
-  let probeA = sample(model), probeB = sample(model);
+  let probeA = sample(model), probeB = sample(model), probeC = null, probeD = null;
   const readNow = new Float64Array(nT), readFine = new Float64Array(nT), readLast = new Float64Array(nT), zetaOf = new Float64Array(nT), rhoOf = new Float64Array(nT);
   let carryBound = 0, cappedLast = false, lastEq = null, lastRun = null, carryLost = null, readable = false, efolds = 0, zeta = 0, capFactor = 1, coarseCut = false, lastInfo = null;
   if (state?.carried) {
@@ -776,12 +882,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
   }
   // ---- each potential's tolerance, (rtol + atol) RT times its weight (the head: what rtol promises) ----
-  // A level's: where amountAtol·A of its store's amount is more than (rtol + atol) RT of the level moves
-  // (an amount under amountAtol/rtol), the level is held to amountAtol's share instead, amountAtol·A over
-  // ∂S/∂η, as the amount is; the tightest of the stores it moves, weighed at the step's start. (A level is
-  // an unknown, the amount its function: held to (rtol + atol) RT absolute, the level held every ideal
-  // species' amount relative to itself whatever amountAtol said, and the free junction's 1 nM traces, set to
-  // 1e-10, ran 2,129 steps bit for bit: 2.0/promise-scales.)
+  // A level's: where its store's floor (concentrationAtol times its measure, atolOf) is more than (rtol + atol)
+  // RT of the level moves (an amount under the floor over rtol), the level is held to the floor's share
+  // instead, the floor over ∂S/∂η, as the amount is; the tightest of the stores it moves, weighed at the
+  // step's start. (A level is an unknown, the amount its function: held to (rtol + atol) RT absolute, the
+  // level held every ideal species' amount relative to itself whatever a floor on the amount said, and the
+  // free junction's 1 nM traces, set to 1e-10 mol/m² a box, ran 2,129 steps bit for bit: 2.0/promise-scales.)
   // Every potential's (φ̂, a level, a floating V): past EXCURSION thermal units of motion since the
   // promise began, (rtol + atol) of its largest excursion over EXCURSION. The start and the largest
   // excursion so far are carried in state.carried.excursion, so a chain of calls measures from the
@@ -790,12 +896,17 @@ function attemptRun(model, state, drive, options, control, leases) {
   const levelW = new Float64Array(L.n).fill(1), potW = new Float64Array(L.n).fill(1), stiffest = new Float64Array(L.n);
   const potRow = new Uint8Array(L.n);
   for (let r = 0; r < L.n; r++) potRow[r] = L.kind[r] === 'phi' || L.kind[r] === 'level' || L.kind[r] === 'V' ? 1 : 0;
-  const tracing = opts.amountAtol > 0 && L.stores.some((st) => st.of === 'species' && !st.law.signed);
+  const tracing = L.stores.some((st) => atolOf[st.index] > 0 && !st.law.signed);
+  // (the levels concentrationAtol has loosened at any step of this call or the promise's carried chain:
+  // an error a level took there is concentrationAtol's to hold, not rtol's, stateSaid's advice)
+  const floored = new Uint8Array(L.n);
+  const fl = !state?.carried?.lost && state?.carried?.E && state.carried.floored;
+  if (fl instanceof Uint8Array && fl.length === L.n) floored.set(fl);
   function levelWeights(point) {
     if (!tracing) return;
     stiffest.fill(Infinity);
     for (const st of L.stores) {
-      const ideal = st.of === 'species' && !st.law.signed, floor = ideal ? (opts.amountAtol * model.spec.grid.area[st.box]) / (opts.rtol + opts.atol) : 0;
+      const floor = st.law.signed ? 0 : atolOf[st.index] / (opts.rtol + opts.atol);
       for (let k = 0; k < st.inputs.length; k++) {
         const slope = Math.abs(point.ws.slopes[st.offset + k]), { slots, weights } = st.inputs[k].form;
         for (let q = 0; q < slots.length; q++) {
@@ -806,22 +917,57 @@ function attemptRun(model, state, drive, options, control, leases) {
         }
       }
     }
-    for (let r = 0; r < L.n; r++) levelW[r] = stiffest[r] < Infinity ? stiffest[r] : 1;
+    for (let r = 0; r < L.n; r++) {
+      levelW[r] = stiffest[r] < Infinity ? stiffest[r] : 1;
+      if (levelW[r] > 1) floored[r] = 1;
+    }
   }
+  // (each potential's motion is measured against each terminal held at a voltage, a level's against z times
+  // its V̂, as the electrical gauge moves them, φ̂ + s, η_i + z_i·s, V̂_t + s: layout.js. A row's excursion is
+  // the least over those terminals of its largest motion against each since the promise began, so which of
+  // them is grounded doesn't decide which rows are loose, and a common-mode motion against all of them, a
+  // floating V's run-away, still counts. A held voltage is exact, so a row's own error is its error against
+  // each. potMostT holds each row's against every terminal, r·nRef + t (a current-held one's kept for when
+  // its drive switches), and against the ground last; potMost the least that counts: the held voltages',
+  // or the ground's where no terminal holds one. A floating V's own row isn't measured against itself.)
+  const nRef = nT + 1, refFrom = new Float64Array(nRef), potMostT = new Float64Array(L.n * nRef);
   const potFrom = new Float64Array(L.n), potMost = new Float64Array(L.n);
+  const termV = (p, t) => (t === nT ? 0 : L.terminalSlot[t] >= 0 ? p.u[L.terminalSlot[t]] + p.uLo[L.terminalSlot[t]] : p.V[t]);
+  const counts = excursionRefs(L);
   const ex = !carryLost && state?.carried?.E && state.carried.excursion;
   if (ex) {
-    if (!(ex.from instanceof Float64Array && ex.from.length === L.n && ex.from.every(Number.isFinite) && ex.most instanceof Float64Array && ex.most.length === L.n && ex.most.every((x) => Number.isFinite(x) && x >= 0))) return fail('invalid carried error (state.carried.excursion)');
-    potFrom.set(ex.from); potMost.set(ex.most);
-  } else for (let r = 0; r < L.n; r++) potFrom[r] = old.u[r] + old.uLo[r];
-  const moved = (p, r) => Math.abs(p.u[r] + p.uLo[r] - potFrom[r]);
-  const excursionTo = (p) => { for (let r = 0; r < L.n; r++) if (potRow[r]) potMost[r] = Math.max(potMost[r], moved(p, r)); };
+    if (!(ex.from instanceof Float64Array && ex.from.length === L.n && ex.from.every(Number.isFinite) && ex.refs instanceof Float64Array && ex.refs.length === nRef && ex.refs.every(Number.isFinite) &&
+      ex.most instanceof Float64Array && ex.most.length === L.n * nRef && ex.most.every((x) => Number.isFinite(x) && x >= 0))) return fail('invalid carried error (state.carried.excursion)');
+    potFrom.set(ex.from); refFrom.set(ex.refs); potMostT.set(ex.most);
+  } else {
+    for (let r = 0; r < L.n; r++) potFrom[r] = old.u[r] + old.uLo[r];
+    for (let t = 0; t < nRef; t++) refFrom[t] = termV(old, t);
+  }
+  const moved = (p, r, t) => Math.abs((p.u[r] + p.uLo[r] - potFrom[r]) - L.gauge[r] * (termV(p, t) - refFrom[t]));
+  const excursionTo = (p) => {
+    for (let r = 0; r < L.n; r++) {
+      if (!potRow[r]) continue;
+      let least = Infinity;
+      for (let t = 0; t < nRef; t++) {
+        const k = r * nRef + t;
+        if (!(t < nT && L.terminalSlot[t] === r)) potMostT[k] = Math.max(potMostT[k], moved(p, r, t));
+        if (counts[t]) least = Math.min(least, potMostT[k]);
+      }
+      potMost[r] = least;
+    }
+  };
   excursionTo(old);
+  // (with a trial b's own motion: a step's check)
+  const mostWith = (r, b) => {
+    let least = Infinity;
+    for (let t = 0; t < nRef; t++) if (counts[t]) least = Math.min(least, Math.max(potMostT[r * nRef + t], moved(b, r, t)));
+    return least;
+  };
   // each potential's weight now, and with a trial b's own excursion (a step's check)
-  const weightOf = (r, b) => Math.max(levelW[r], (b ? Math.max(potMost[r], moved(b, r)) : potMost[r]) / EXCURSION);
+  const weightOf = (r, b) => Math.max(levelW[r], (b ? mostWith(r, b) : potMost[r]) / EXCURSION);
   const potTol = (r) => (opts.rtol + opts.atol) * weightOf(r);
-  // (what a weight over 1 is: the level of a trace under amountAtol, or a potential's excursion)
-  const weighed = (r) => (weightOf(r) > 1 ? { weight: weightOf(r), by: levelW[r] >= potMost[r] / EXCURSION ? 'amountAtol' : 'excursion' } : {});
+  // (what a weight over 1 is: the level of a trace under concentrationAtol, or a potential's excursion)
+  const weighed = (r) => (weightOf(r) > 1 ? { weight: weightOf(r), by: levelW[r] >= potMost[r] / EXCURSION ? 'concentrationAtol' : 'excursion' } : {});
   levelWeights(old);
   const perturbed = (into, from, v, s) => {
     into.u.set(from.u); into.uLo.set(from.uLo); into.V.set(from.V);
@@ -871,7 +1017,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const work = new Map();
   const buffers = (size) => {
     let b = work.get(size);
-    if (!b) work.set(size, b = Object.fromEntries(['rhs', 'sol', 'Fp', 'rc', 'ro', 'roo', 'zero', 'floor'].map((k) => [k, new Float64Array(size)])));
+    if (!b) work.set(size, b = Object.fromEntries(['rhs', 'sol', 'Fp', 'rc', 'ro', 'roo', 'zero', 'floor', 'Fi', 'rhsI', 'solI', 'floorI'].map((k) => [k, new Float64Array(size)])));
     return b;
   };
   // The carried error through the coarse step. The numerical states solve the step's rows exactly
@@ -898,8 +1044,27 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (useOlder && !holds(probeB, older, Eprevious, s)) perturbed(probeB, older, Eprevious, s);
       eqn.use(probeA, useOlder ? probeB : null, h, dtLast); q.residual(candidate); B.Fp.set(q.F);
     }
+    // (the part carried in, through the same history map with no defect: its own probes)
+    const bigIn = ownTracked ? Math.max(largest(Ein), useOlder ? largest(EinPrevious) : 0) : 0, sIn = bigIn > 0 ? 0.5 * inversePower(1e7 * bigIn) : 0;
+    if (bigIn > 0) {
+      perturbed(probeC, old, Ein, sIn);
+      if (useOlder) perturbed(probeD, older, EinPrevious, sIn);
+      eqn.use(probeC, useOlder ? probeD : null, h, dtLast); q.residual(candidate); B.Fi.set(q.F);
+    }
     eqn.use(old, useOlder, h, dtLast); q.residual(candidate);
     if (big > 0) for (let r = 0; r < q.size; r++) B.rhs[r] = -(B.Fp[r] - q.F[r]) / s;
+    if (ownTracked) {
+      EinNext.fill(0);
+      if (bigIn > 0) {
+        for (let r = 0; r < q.size; r++) { B.rhsI[r] = -(B.Fi[r] - q.F[r]) / sIn; B.floorI[r] = 16 * Number.EPSILON * q.scale[r] * (1 + 1 / sIn); }
+        let rep;
+        try { rep = op.solve(B.rhsI, B.solI, { atol: B.floorI, rtol: 1e-13, xtol: Infinity }); } catch { rep = { ok: false }; }
+        // (where its solve fails, the own error is unknown, and the call is judged as before: no rerun for a
+        // state carried in over 3×)
+        if (B.solI.every(Number.isFinite) && (rep.ok || rep.backward * Math.exp(rep.digitsLost * Math.LN10) <= 1e-6)) for (let k = 0; k < L.n; k++) EinNext[k] = B.solI[k];
+        else ownTracked = false;
+      }
+    }
     // (each row's floor: the rhs is no better known than the rounding of what it is formed from, ε of
     // the row's gross terms, over s for the history's difference, and for the defect's rates)
     for (let r = 0; r < q.size; r++) B.floor[r] = 16 * Number.EPSILON * q.scale[r] * (1 + (big > 0 ? 1 / s : 0));
@@ -950,17 +1115,23 @@ function attemptRun(model, state, drive, options, control, leases) {
   // through a jump: the projection's own map, by differencing it (it keeps compartments' inventories
   // and sets conductors' levels, not K's rows): E after = (projection from x + s·E − x after)/s
   function carryJump(before, after) {
-    Eprevious.fill(0);
-    const big = largest(E);
-    if (carryLost || !(big > 0)) return;
-    const s = 1e-5 / big;
-    perturbed(probeA, before, E, s);
-    // (the projection writes probeB and reads probeA: neither stands for an evaluation after it)
-    evaluatedProbes.delete(probeA); evaluatedProbes.delete(probeB);
-    probeB.V.set(after.V);
-    const why = projectStart(model, probeB, project, probeA, changes);
+    Eprevious.fill(0); EinPrevious.fill(0);
+    const through = (v) => {
+      const big = largest(v);
+      if (!(big > 0)) return null;
+      const s = 1e-5 / big;
+      perturbed(probeA, before, v, s);
+      // (the projection writes probeB and reads probeA: neither stands for an evaluation after it)
+      evaluatedProbes.delete(probeA); evaluatedProbes.delete(probeB);
+      probeB.V.set(after.V);
+      const why = projectStart(model, probeB, project, probeA, changes);
+      if (!why) for (let k = 0; k < L.n; k++) v[k] = ((probeB.u[k] - after.u[k]) + (probeB.uLo[k] - after.uLo[k])) / s;
+      return why;
+    };
+    if (carryLost) return;
+    const why = through(E);
     if (why) { carryLost = `the voltage jump at t=${time}: its projection from the carried error's perturbed state: ${why}`; return; }
-    for (let k = 0; k < L.n; k++) E[k] = ((probeB.u[k] - after.u[k]) + (probeB.uLo[k] - after.uLo[k])) / s;
+    if (ownTracked && through(Ein)) ownTracked = false;
   }
   // each terminal's current error read from a state: its reading at x less that at x − s·E, over s
   function errorsAt(point, into, rate) {
@@ -976,26 +1147,26 @@ function attemptRun(model, state, drive, options, control, leases) {
   }
   // The state's carried error (the end's judgment, the head): each potential's carried error |E_r| against
   // its tolerance (thermal units: a level, φ̂; a floating V is the voltage's own, voltageAt), each store's
-  // change under E against its scale as the norm takes it at rtol (rtol·|S| + amountAtol + its floor; a
+  // change under E against its scale as the norm takes it at rtol (rtol·|S| + its floors, concentrationAtol's and the check's own; a
   // signed one at least (rtol + atol) RT across its capacity; under errorScale 'change' none: its per-step
   // rtol of the change sums to the run's). From probe = point + s·E, evaluated: one pass over the stores,
   // no factorization. → the worst { ratio, row | store, error, scale, weight?, by? }.
   const dStoreE = new Float64Array(L.stores.length), dPlateE = new Float64Array(nT);
-  function statesCarried(point, probe, s) {
+  function statesCarried(point, probe, s, v = E) {
     let worst = { ratio: 0 };
     for (let r = 0; r < L.n; r++) {
       if (!potRow[r] || L.kind[r] === 'V') continue;
-      const ratio = Math.abs(E[r]) / potTol(r);
-      if (ratio > worst.ratio) worst = { ratio, row: L.keys[r], error: E[r], scale: potTol(r), ...weighed(r) };
+      const ratio = Math.abs(v[r]) / potTol(r);
+      if (ratio > worst.ratio) worst = { ratio, row: L.keys[r], error: v[r], scale: potTol(r), ...weighed(r), ...(floored[r] && { floored: true }) };
     }
     if (opts.errorScale === 'change') return worst;
     changes(point, probe, dStoreE, dPlateE);
     for (const st of L.stores) {
       if (st.row < 0 && st.terminal < 0) continue;
       const j = st.index, size = Math.abs(point.ws.amount[j]);
-      const scale = opts.amountAtol * model.spec.grid.area[st.box] + amountFloor[j] + Math.max(opts.rtol * size, (opts.rtol + opts.atol) * capacity[j]);
+      const scale = atolOf[j] + amountOwn * model.spec.grid.area[st.box] + amountFloor[j] + Math.max(opts.rtol * size, (opts.rtol + opts.atol) * capacity[j]);
       const ratio = Math.abs(dStoreE[j] / s) / (scale || Number.MIN_VALUE);
-      if (ratio > worst.ratio) worst = { ratio, store: st.id ?? String(j), error: dStoreE[j] / s, scale };
+      if (ratio > worst.ratio) worst = { ratio, store: st.id ?? String(j), error: dStoreE[j] / s, scale, ...(st.row >= 0 && st.row < L.n && floored[st.row] && { floored: true }) };
     }
     return worst;
   }
@@ -1009,7 +1180,14 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!(big > 0)) return;
     const s = 0.5 * inversePower(1e6 * big);
     const w = statesCarried(old, perturbed(probeB, old, E, s), s);
-    if (!worstState || w.ratio > worstState.ratio) worstState = { ...w, time: at, carriedIn: carriedInState, ...(landing && { landing }) };
+    // (this call's own error, E less what came in, where that was over 3×: what a rerun can remove)
+    let own = null;
+    if (ownTracked) {
+      for (let k = 0; k < L.n; k++) Eown[k] = E[k] - Ein[k];
+      const b = largest(Eown), so = b > 0 ? 0.5 * inversePower(1e6 * b) : 0;
+      own = b > 0 ? statesCarried(old, perturbed(probeB, old, Eown, so), so, Eown) : { ratio: 0 };
+    }
+    if (!worstState || w.ratio > worstState.ratio) worstState = { ...w, time: at, carriedIn: carriedInState, ...(own && { own }), ...(landing && { landing }) };
   }
   // the promise's scale per terminal: rtol·max(|I|, Z) + currentAtol (+ its resolution, where given), Z the
   // size of the passage through zero the current is in (the head; 0 outside one). A passage opens where the
@@ -1117,6 +1295,19 @@ function attemptRun(model, state, drive, options, control, leases) {
       diagnostics.gaussFirst = (diagnostics.gaussFirst ?? 0) + 1;
       const first = ordinaryRun(ordinary, out);
       if (!first) return null;
+      // (under adaptive steps a miss rejects the step, which is retried at half the length in the same form; a
+      // second miss before a step is accepted falls back, and so does every miss once they pass a tenth of the
+      // steps accepted (planted at every other solve, a step and its half steps never all converged, and the
+      // call stalled at t=0). Fallen back at once, the step took the ordinary rows to their rounding,
+      // the very floor the mode is for: cell 8 with every fifth first-form step planted to fail, 99 fallbacks,
+      // came out 3.5e-6 RT off at rtol 1e-7, 17× its promise, ok, where its carried error, which sees truncation
+      // and not rounding, read 0.002: 2.0/review-dec3b's F3, 2.0/promise-followup)
+      if (!fixed && !anchorMissed && (diagnostics.gaussFirstMisses ?? 0) < 2 + diagnostics.accepted / 10) {
+        anchorMissed = true;
+        diagnostics.gaussFirstMisses = (diagnostics.gaussFirstMisses ?? 0) + 1;
+        return `the first form (Gauss's rows as their change over the step): ${first}`;
+      }
+      anchorMissed = false;
       diagnostics.gaussFirstFallbacks = (diagnostics.gaussFirstFallbacks ?? 0) + 1;
       preferAnchor = false;
       eqn.anchorGauss(false);
@@ -1185,7 +1376,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     for (let r = 0; r < L.n; r++) {
       if (!potRow[r]) continue;
       // Potential error in thermal units; keep the comparison independent of the absolute
-      // reference of a chemical level or of the voltage gauge (its weight, above: a level's amountAtol,
+      // reference of a chemical level or of the voltage gauge (its weight, above: a level's concentrationAtol,
       // a potential's excursion since the promise began, b's own included)
       const gap = (b.u[r] - a.u[r]) + (b.uLo[r] - a.uLo[r]);
       error = Math.max(error, Math.abs(gap) / (kappa * (opts.atol + stepRtol) * weightOf(r, b) || Number.MIN_VALUE));
@@ -1200,7 +1391,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // already: it takes rtol, not κ·rtol, which only put every step on the floor below)
       const byRtol = Math.max(byChange ? stepRtol * Math.abs(c.ws.amount[j] - old.ws.amount[j]) : rtolL * size, kappa * (opts.atol + stepRtol) * capacity[j]);
       const floor = byChange ? 64 * opts.levelTol * size : 0;
-      const ratio = Math.abs(dStore[j]) / (opts.amountAtol * model.spec.grid.area[st.box] + amountFloor[j] + Math.max(byRtol, floor) || Number.MIN_VALUE);
+      const ratio = Math.abs(dStore[j]) / (atolOf[j] + amountOwn * model.spec.grid.area[st.box] + amountFloor[j] + Math.max(byRtol, floor) || Number.MIN_VALUE);
       if (ratio > error) { error = ratio; floorLimited = floor > byRtol; }
     }
     return error;
@@ -1825,6 +2016,10 @@ function attemptRun(model, state, drive, options, control, leases) {
     const s = 0.5 * inversePower(1e6 * largest(E));
     carriedInState = statesCarried(old, perturbed(probeB, old, E, s), s).ratio;
   }
+  if (carriedInState > 3 && !fixed && opts.errorControl === 'global') {
+    ownTracked = true; Ein.set(E); EinPrevious.set(Eprevious);
+    probeC = sample(model); probeD = sample(model);
+  }
   // (the cap's E: the e-folds each current's scale, |I| + σ, has travelled since the jump, summed step by
   // step: BDF2's error accumulates with every e-fold travelled, up or down. The net count instead let a
   // current that swings out and back (a c0 profile's cell from rest at a held I = 0, ε 78) be capped as
@@ -2020,6 +2215,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const stalled = recordStall(attempts, false, h);
     if (stalled) return stalled;
     diagnostics.accepted++;
+    anchorMissed = false;
     // the error carried on; the e-folds over the step of each current's scale, rtol·(|I| + σ) with
     // σ = currentAtol/rtol (the cap's ζ), where the step's two solves resolve its change (their gap
     // under a tenth). The scale's e-folds are the current's while |I| ≫ σ, none below the floor, and
@@ -2029,6 +2225,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     // rtol·|I| was above currentAtol, an RC's current decaying past it went uncapped, its z far past 1:
     // the analytic electrode at 1 ms, 4.8× its scale after the rerun.)
     Eprevious.set(E); E.set(Enext);
+    if (ownTracked) { EinPrevious.set(Ein); Ein.set(EinNext); }
     lastInfo = { h, last: dtLast, older: !!useOlder, cut: coarseCut, milne: milned, factor: coarseFactor };
     zeta = 0; zetaOf.fill(0);
     if (readable) {
@@ -2336,6 +2533,10 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (its final state's: conditions.js; steps whose accuracy was the step Newton's floor, not rtol's;
   // a cold start's conserved amounts, the definition's)
   const warnings = cautions(model, old.u, old.uLo, old.V);
+  // (a step that fell back from Gauss's first form took the ordinary rows to their rounding, which the
+  // carried error doesn't see, truncation's alone: cell 8, its first form planted to miss at every other
+  // solve, 3.5e-6 RT off at rtol 1e-7, its state read 0.002: solveStep, above)
+  if (promised && !fixed && opts.errorControl === 'global' && diagnostics.gaussFirstFallbacks) warnings.push({ code: 'advance.gauss-fallback', steps: diagnostics.gaussFirstFallbacks, message: `${diagnostics.gaussFirstFallbacks} of its ${diagnostics.accepted} steps fell back from Gauss's rows as their change over the step onto the ordinary rows, taken to their rounding (ε of a box's charge, below the dielectric time ε/σ several 1e-7 RT in φ and each level), which the carried error doesn't see: the state may be past rtol there by that much` });
   if (diagnostics.changeFloor) warnings.push({ code: 'advance.change-floor', steps: diagnostics.changeFloor, message: `${diagnostics.changeFloor} of its ${diagnostics.accepted} steps had their amounts' error set by the step Newton's resolution (64·levelTol of each amount), not by rtol of their change (errorScale 'change'): the accuracy there is that floor's` });
   const held = cold ? chargedAtRest(model) : [];
   if (held.length) warnings.push(coldCharge(held));
@@ -2361,13 +2562,14 @@ function attemptRun(model, state, drive, options, control, leases) {
       }),
       ...(coarseTies.length && (accepted ? { ties: Float64Array.from(coarseTies) } : state?.ties && { ties: Float64Array.from(state.ties) })),
       ...(impulses.length && { impulses }),
-      carried: !promised ? { unpromised: true } : carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, excursion: { from: Float64Array.from(potFrom), most: Float64Array.from(potMost) }, ...(control.cap && { capped: true }) },
+      carried: !promised ? { unpromised: true } : carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, excursion: { from: Float64Array.from(potFrom), refs: Float64Array.from(refFrom), most: Float64Array.from(potMostT) }, ...(floored.includes(1) && { floored: Uint8Array.from(floored) }), ...(control.cap && { capped: true }) },
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
         // (a budget stop or a completed per-step frame carries the proposal separately from the
         // accepted step. A completed frame ending on a breakpoint leaves a fresh start.)
         ...(!fixed && (budgetStop || (!promised && accepted && !atBreakpoint)) && { next: step }),
         ...(budgetStop && !fixed && typeof drive === 'function' && opts.linearDrive !== true && { cap: maxStep }),
         wobble: { turns: [...turns], sign: turnSign, since: sinceTurn, flip: lastFlip, period },
+        ...(preferAnchor && { gaussFirst: true }),
         ...((passL.some((x) => x > 0) || postUntil.some((x) => x >= time)) && { passage: { L: Array.from(passL), post: Array.from(postL), until: Array.from(postUntil) } }),
         // (errorEstimate 'milne': its predictor's chain, the sample before previous, the charges passed over
         // the last two steps and their floors)
@@ -2432,9 +2634,13 @@ function promisedRuns(model, state, drive, options, budget) {
   // ratio. Then a V over 3× refuses, by name, and a state over 3× is said by a warning (advance.state-error)
   // with the state returned. A V error carried in over 3× refuses at once; a state's carried in over 3× is
   // no rerun's to remove (the state's own reruns skip it) and is warned.
+  // (where the state's error carried in was over 3×, its reruns are judged on this call's own error, E less
+  // what came in carried on alone: a state carried in at 100× on one species, its error decayed within the
+  // call, didn't rerun the Brusselator's fresh 8.25× on another, and its warning blamed what was carried in)
   const worst = (r, rerunnable) => {
     const p = r.ok && r.diagnostics.currentPromise, v = p?.voltage && { ...p.voltage, what: 'voltage' };
-    const st = p?.state && !(rerunnable && p.state.carriedIn > 3) && { ...p.state, what: 'state' };
+    const st = p?.state && (!(rerunnable && p.state.carriedIn > 3) ? { ...p.state, what: 'state' }
+      : p.state.own && { ...p.state.own, time: p.state.time, carriedIn: p.state.carriedIn, what: 'state', own: true });
     return !v ? st : !st ? v : st.ratio > v.ratio ? st : v;
   };
   const w = worst(first, true), v0 = first.diagnostics.currentPromise?.voltage;
@@ -2460,7 +2666,7 @@ function promisedRuns(model, state, drive, options, budget) {
   for (const r of runs) if (r !== last) { d.factorizations += r.diagnostics.factorizations; d.iterations += r.diagnostics.iterations; }
   if (!last.ok || stopped(last)) return last;
   const p = d.currentPromise.voltage;
-  const after = `after ${runs.length - 1 === 1 ? 'a rerun' : `${runs.length - 1} reruns`} stepping as at ${g.toPrecision(2)}× rtol (${w.ratio.toPrecision(3)}× before${w.what === 'voltage' ? '' : `, at ${w.row ?? w.store}`})`;
+  const after = `after ${runs.length - 1 === 1 ? 'a rerun' : `${runs.length - 1} reruns`} stepping as at ${g.toPrecision(2)}× rtol (${w.ratio.toPrecision(3)}× before${w.what === 'voltage' ? '' : `${w.own ? ', its own error' : ''}, at ${w.row ?? w.store}`})`;
   if (p && p.ratio > 3) return { ok: false, diagnostics: d, reason: `${says({ ...p, what: 'voltage' })}, ${after}` };
   return stateSaid(last, runs.length > 1 ? after : '');
 }
@@ -2472,20 +2678,26 @@ function promisedRuns(model, state, drive, options, budget) {
 function stateSaid(r, after = '') {
   const s = r.ok && r.diagnostics.currentPromise?.state;
   if (!s || !(s.ratio > 3)) return r;
-  const carried = s.carriedIn > 3 ? `, and ${s.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes` : after ? `, ${after}` : '';
-  const message = `${says({ ...s, what: 'state' })}${carried}. The state is returned, its currents and floating voltages held to their own promise as ever; a tighter rtol holds it (the error goes as rtol), and a call from this state carries it on`;
-  return { ...r, warnings: [...(r.warnings ?? []), { code: 'advance.state-error', where: s.row ?? s.store, ratio: s.ratio, error: s.error, scale: s.scale, time: s.time, carriedIn: s.carriedIn, message }] };
+  const carried = `${after ? `, ${after}` : ''}${s.carriedIn > 3 ? `, and ${s.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${s.own ? ` (this call's own: ${s.own.ratio.toPrecision(3)}×)` : ''}` : ''}`;
+  // (where concentrationAtol loosened the level at some step since the promise began, the error is the
+  // floor's: the autocatalytic seed, 1e-30 mol/m³ under a floor set at 1e-20, came out as far off at
+  // rtol 1e-3, 1e-4 and 1e-5, and only a lower floor held it: 2.0/promise-followup)
+  const remedy = s.floored
+    ? 'its level was held only to concentrationAtol while its amount was under concentrationAtol/rtol, so a lower concentrationAtol holds it (a tighter rtol doesn\'t)'
+    : 'a tighter rtol holds it (the error goes as rtol)';
+  const message = `${says({ ...s, what: 'state' })}${carried}. The state is returned, its currents and floating voltages held to their own promise as ever; ${remedy}, and a call from this state carries it on`;
+  return { ...r, warnings: [...(r.warnings ?? []), { code: 'advance.state-error', where: s.row ?? s.store, ratio: s.ratio, error: s.error, scale: s.scale, time: s.time, carriedIn: s.carriedIn, ...(s.floored && { floored: true }), message }] };
 }
 // What a floating V's or a state's estimate says against its scale (the reruns' and refusals' words):
 // a V in mV against (rtol + atol)·V_T (its weight past 40 RT of motion); a state's potential, a level or
-// φ̂, in RT against (rtol + atol) RT (its weight: a trace's level under amountAtol, an excursion past
-// 40 RT); a stored amount in mol/m² against rtol·|S| + amountAtol·A.
+// φ̂, in RT against (rtol + atol) RT (its weight: a trace's level under concentrationAtol, an excursion past
+// 40 RT); a stored amount in mol/m² against rtol·|S| + concentrationAtol times its box.
 function says(p, short = false) {
   const tail = short ? '' : ', over the promised 3×', at = `at t=${p.time}${p.landing ? ' (a landing of the trace)' : ''}`, is = short ? 'was' : 'is';
-  const weight = (unit) => (p.weight > 1 ? ` × ${p.weight.toPrecision(3)}, ${p.by === 'amountAtol' ? 'a trace\'s level under amountAtol' : `its excursion over ${EXCURSION} ${unit}`}` : '');
+  const weight = (unit) => (p.weight > 1 ? ` × ${p.weight.toPrecision(3)}, ${p.by === 'concentrationAtol' ? 'a trace\'s level under concentrationAtol' : `its excursion over ${EXCURSION} ${unit}`}` : '');
   if (p.what === 'voltage') return `${p.terminal}'s V${short ? '\'s' : ':'} ${short ? '' : 'its '}estimated error ${(p.error * 1e3).toPrecision(3)} mV ${at} ${is} ${p.ratio.toPrecision(3)}× its scale ((rtol + atol)·V_T${weight('V_T')}, ${(p.scale * 1e3).toPrecision(3)} mV)${tail}`;
   if (p.row !== undefined) return `${p.row} (in the returned state): its carried error ${p.error.toPrecision(3)} RT ${at} ${is} ${p.ratio.toPrecision(3)}× its scale ((rtol + atol) RT${weight('RT')}, ${p.scale.toPrecision(3)} RT)${tail}`;
-  return `${p.store} (in the returned state): its carried error ${p.error.toPrecision(3)} mol/m² ${at} ${is} ${p.ratio.toPrecision(3)}× its scale (rtol·|S| + amountAtol, ${p.scale.toPrecision(3)} mol/m²)${tail}`;
+  return `${p.store} (in the returned state): its carried error ${p.error.toPrecision(3)} mol/m² ${at} ${is} ${p.ratio.toPrecision(3)}× its scale (rtol·|S| + concentrationAtol × its box, ${p.scale.toPrecision(3)} mol/m²)${tail}`;
 }
 // The call with its currents held to the promise (the head): a rerun with steps capped to a current's
 // e-fold time, then every step capped, then the refusal. tolerance: the step control's rtol as a
