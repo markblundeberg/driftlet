@@ -29,7 +29,7 @@
     "semi: consistency: modes": {
       "ok": 39,
       "of": 40,
-      "unsure": 24
+      "unsure": 25
     },
     "semi: warm sweep": {
       "ok": 40,
@@ -142,7 +142,7 @@
       "unsure": 0
     },
     "cell: transient": {
-      "ok": 38,
+      "ok": 39,
       "of": 39,
       "unsure": 0
     },
@@ -282,7 +282,7 @@
       "unsure": 17
     },
     "junction: transient": {
-      "ok": 36,
+      "ok": 40,
       "of": 40,
       "unsure": 0
     }
@@ -290,10 +290,9 @@
   "failures": [
     "semi 4 · grid: on a grid twice as fine (224 → 439 nodes), the largest change is e-: e- + h+ = 0, -1.1069 → -1.199 mol/(m²·s) (0.077, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "semi 6 · grid: on a grid twice as fine (243 → 479 nodes), the largest change is region 'L1' charge, 1.3592e-5 → 1.4145e-5 C/m² (0.039, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
+    "semi 17 · consistency: modes: decay vs advance: left-vector projection; stability's bar 4.96e+3; the kick 1e-6 (advance refused at 1e-5: the starting state is algebraically inconsistent at φ at x = 3.381 µm (node 45, region 'L0')); λ from BDF2's recurrence at n = 8, 16 steps a leg: -122494671.4, -122494707.9 (|Δ|/|λ| 3.0e-7 against 1.6e-7; σ/|λ| 2.7e-9, 4.9e-8 from a tenth of the kick); the step counts DISAGREE: not BDF2 on these steps value -122494715.38175981 vs -122494707.88779274 (error 4.40e+1, tol 1.49e+4)",
     "semi 23 · grid: on a grid twice as fine (138 → 273 nodes), the largest change is the left contact's charge, -0.029409 → -0.02787 C/m² (0.052, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
-    "semi 34 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 1.19e+6 (differences' ratio 4.12), stability's bar 1.52e+5; the kick 1e-5 value -498770076392.22174 vs -498774381732.7385 (error 4.31e+6, tol 3.56e+6)",
     "cell 3 · grid: on a grid twice as fine (81 → 159 nodes), the largest change is region 'cell' charge, 1.6897e-3 → 1.7144e-3 C/m² (0.014, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
-    "cell 8 · transient: failed: stalled at t=3.3949708206818394e-11: steps of dt ≈ 1.87e-16 s converge, dt ≈ 3.74e-16 s don't (Newton exceeded 24 iterations at φ at x = 85.29 µm (node 113, region 'cell'))",
     "cell 21 · open circuit: not ok: Newton stalled at iteration 7: no step down to 6.6e-54 of the full one shrinks the correction (θ 1.00); worst row the level of Li+ at x = 2.207 µm (node 50, region 'cell'), residual -1.598015694923534",
     "echem 1 · grid: on a grid twice as fine (175 → 344 nodes), the largest change is left current, 68.36 → 76.144 A/m² (0.1, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "echem 6 · grid: on a grid twice as fine (171 → 335 nodes), the largest change is e- in metal: Cu2+ + 2 e- = Cu(s) at face 'metal|cell', -5.0090e-5 → -4.7602e-5 mol/(m²·s) (0.05, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
@@ -344,10 +343,6 @@
     "echem 33 · current-driven: threw: ResultError solve: from is a failed solve, which has no state: face metal|cell's diffuse layer on its right side is not a stable store at this state: its edge half-cell is 2.045e-9 m, and at a diffuse drop of 146",
     "echem 33 · transient: not ok at rest: face metal|cell's diffuse layer on its right side is not a stable store at this state: its edge half-cell is 2.045e-9 m, and at a diffuse drop of 146.54 mV (λ_D 1.644e-8 m) it needs more than 2.230e-8",
     "echem 33 · impedance: no equilibrium to linearise about",
-    "echem 39 · open circuit: not ok: Newton stalled at iteration 17: no step down to 1.1e-36 of the full one shrinks the correction (θ 1.77); worst row the level of e- at x = 1 µm (node 1, the right end of region 'metal'), residual -1.59",
-    "junction 18 · transient: failed: stalled at t=2.563164255651645e-23: steps of dt ≈ 7.08e-28 s converge, dt ≈ 2.83e-27 s don't (the storage and flux at a cut of the level of Zn2+ at x = 0.3127 nm (node 1, region 'a') do not balance) (",
-    "junction 23 · transient: failed: stalled at t=6.885950214266187e-11: steps of dt ≈ 1.41e-15 s converge, dt ≈ 2.82e-15 s don't (Newton exceeded 24 iterations at φ at x = 387.7 µm (node 407, the right end of region 'b')) (from a null s",
-    "junction 32 · transient: failed: stalled at t=2.5444792083391795e-11: steps of dt ≈ 2.62e-15 s converge, dt ≈ 5.25e-15 s don't (Newton exceeded 24 iterations at φ at x = 467.1 µm (node 236, the right end of region 'a')) (from a null ",
-    "junction 39 · transient: failed: stalled at t=7.324066586158685e-12: steps of dt ≈ 2.04e-15 s converge, dt ≈ 4.08e-15 s don't (Newton exceeded 24 iterations at φ at x = 0 m (node 0, the left end of region 'a')) (from a null state, it"
+    "echem 39 · open circuit: not ok: Newton stalled at iteration 17: no step down to 1.1e-36 of the full one shrinks the correction (θ 1.77); worst row the level of e- at x = 1 µm (node 1, the right end of region 'metal'), residual -1.59"
   ]
 }
