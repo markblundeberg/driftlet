@@ -150,27 +150,35 @@ three-port Y, a non-convex store, all unwarned (test2/equilibrium-claim.test.js,
 equilibrium a device on any admitted mesh is a passive, reciprocal network to rounding, checked
 feature by feature with test2/equilibrium-claim.js's checks).
 
-The remedy that keeps `'bulk'`'s alignment is a pinned plate at the neutral end's, a contact's
-zeroCharge `'neutral'`: the refusal names it first where it can place the end. definition.js
-`neutralPlan` says, from the structure, what fixes each charged species at the end node at
-equilibrium: a held species at its level; a rate-linked one at its link's outside level (where the
-link passes nothing); an immobile one nothing makes or takes at its c0; one a reaction running there
-ties to known levels, its only unknown participant, at zero affinity (a minority beside its majority
-under SRH); a site's states (immobile species the running reactions turn into each other one for one,
-the rest of each reaction known) apart by those zero affinities, their total their c0s there. A
-charged species left over is refused by name with why: one that moves and is blocked, untied, is the
-whole device's to place (its conserved total, spread by the field), and a port reaching the end node
-or a Maxwell–Stefan mixture is outside the plan. alignment.js then reads the records' own stores in
-the end box's Gauss row (what a `'bulk'` end's neutrality row counts) at V = 0, finds φ̂ by bisection
-on the box's charge (each site's root level by bisection inside it), checks that every reaction it
-read with all its levels known stands at zero affinity (two captures beside e⁻ and h⁺ held at different
-levels don't: no equilibrium to align to, refused), and writes −φ̂·V_T into the plate's hold before
-layout. It is computed once per compile, a property of the device: every level moves with V and φ̂
-with it, so it is V's alone to shift, and re-aligning with the state would be `'bulk'` again, the
-end neutral at every instant and the plate's work unbooked. With every species held it is `'bulk'`,
-to rounding (test2/pinned-neutral.test.js); at a steady state whose held levels fix the rest (a trap
-at the end node: its captures balance at the held carriers' levels) the end box is neutral again, and
-the plate holds charge only in transients and under a rate link's current.
+A pinned plate with zeroCharge `'neutral'` puts the alignment at the end box's neutral point at
+the common zero-voltage reference. definition.js's `neutralPlan` takes held levels from the end
+contact and any port that holds them there. It uses the outside level for a rate link, including
+a port's. Every terminal is at zero for this calculation, with charged offsets and neutral
+chemical potentials kept. Reservoirs of the same species must agree there. A port that adds
+its own plate charge to the end box requires an explicit alignment.
+
+An immobile species that nothing makes or takes counts at its c0. The plan uses zero affinity
+to tie a reaction's one unknown participant to known levels. When reactions interconvert
+immobile site states one for one, the plan uses their zero-affinity level differences and
+conserves the sum of their c0s. A blocked mobile species whose level is still unknown takes its
+end composition from the device's conserved inventory and is refused by name.
+
+alignment.js reads the compiled Gauss stores and bisects the box's charge in φ̂, with a nested
+bisection for each site's total. It checks the relevant affinities, so two trap captures beside
+electrons and holes held apart still refuse the alignment. The same charge root works for
+Maxwell–Stefan gases and one-volume-carrier liquids with ε > 0 because their stores have
+no λ̃ term. At a volume-open end, the held composition at the root must satisfy
+$`\sum_i \bar{v}_i c_i = 1`$. In a strictly neutral Maxwell–Stefan liquid the closure pressure
+enters the stores and the `'bulk'` boundary solves neutrality and volume closure together.
+A pinned contact there requires a diffuse layer.
+
+The plate takes −φ̂·V_T once per compile. It follows its own terminal when that voltage changes.
+An independently driven port can then move its species away from the reference and charge the
+plate. With all species held by the end contact and a compatible reservoir, the plate gives
+`'bulk'`'s steady currents and potentials (test2/pinned-neutral.test.js and
+test2/neutral-plate-ends.test.js). The same alignment also applies to a trap at steady state
+when the held levels still fix the capture equilibria. A rate link can draw its species away
+from that reference under current.
 
 Every driver takes the drives. advance keeps the terminal's storage across a jump, so a step in a
 held current passes no impulse. That storage includes another terminal's plate in its boxes, a

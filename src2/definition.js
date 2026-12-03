@@ -25,7 +25,9 @@
 // transfer, a pump, exciton splitting: Butler–Volmer, or interface SRH at a pinned face), each
 // participant on its side, labelled 'Li+(left)' where it's on both (nonConductorReactions);
 // contacts, each species 'equilibrium', 'blocked'
-// or passed at a rate (conductance, exchange, velocity: rateLink), φ 'bulk', 'neutral', 'pinned' or capacitive (with zeroCharge; a pinned one's may be 'neutral', the neutral end's alignment: neutralPlan, alignment.js), each driven at a
+// or passed at a rate (conductance, exchange, velocity: rateLink), φ 'bulk', 'neutral', 'pinned' or
+// capacitive (with zeroCharge; a pinned one's may be 'neutral', the end's neutral alignment at the
+// common zero-drive reference, including port levels there: neutralPlan, alignment.js), each driven at a
 // constant voltage V, by a constant current I (A/m², into the device) or by a source V behind a
 // series resistance R (Ω·m²), at most one by a current; bulk reactions among the species:
 // reversible mass action of any stoichiometry (kf per material; radiative recombination is
@@ -1794,6 +1796,9 @@ export function normalize(def) {
     need(isObject(raw) && ['bulk', 'neutral', 'pinned', 'capacitive'].includes(raw.type), `${path}.phi.type must be one of bulk, neutral, pinned, capacitive`);
     // (a contact that connects nothing beside an ε = 0 region holds no φ law: its end node is
     // neutral, as every node there)
+    if (raw.type === 'pinned' && cdef.zeroCharge === 'neutral' && mat.ms?.pressure) {
+      need(false, `${path}.phi: '${reg.name}' is a strictly neutral Maxwell–Stefan liquid (ε = 0), whose levels carry the closure's pressure. Give phi: 'bulk' to solve the end's neutrality and closure together. A pinned contact there needs a diffuse layer (planned for contacts)`);
+    }
     need(mat.epsr > 0 || raw.type === 'bulk' || raw.type === 'neutral', `${path}.phi: beside a strictly neutral (ε = 0) region a contact is 'bulk' (its end node neutral); a ${raw.type} contact there needs a diffuse layer, planned (2B)`);
     fields(raw, `${path}.phi`, raw.type === 'capacitive' ? ['type', 'C'] : ['type']);
     const phi = { type: raw.type };
@@ -1960,22 +1965,21 @@ function bulkContacts(ends, { species, reactions, light, ports, grid }) {
     const how = (i) => `'${species[i].name}' ${links[i].type === 'blocked' ? 'is blocked (not held at this contact)' : `is passed by a ${links[i].type} link`}`;
     // (a pinned plate at the neutral end's alignment first, where that alignment is determined: the
     // remedy that keeps 'bulk''s answers at every steady state its held species fix)
-    const placed = !neutralPlan({ side, reg, mat, links }, { species, reactions, ports, grid }).why;
+    const { why } = neutralPlan({ side, reg, mat, links }, { species, reactions, ports, grid });
     const pinned = "a metal plate, an electrode: phi: { type: 'pinned' } with zeroCharge 'neutral' (aligned once, at compile, where this end is neutral at equilibrium: what 'bulk' is with every species held)";
     const others = "phi: 'neutral' where the material continues past the contact (no displacement passes it: zero field there)";
     const plates = "phi: { type: 'pinned' } with zeroCharge (a number), or a capacitive φ law, { type: 'capacitive', C } with zeroCharge";
     need(false, `${path}.phi: 'bulk' holds the end of '${reg.name}' (ε > 0) neutral in place of its Gauss law, which stays passive only while every charged species there is held in equilibrium (φ there then follows V), but ${loose.map(how).join(' and ')}: φ at the end would float with ${loose.length > 1 ? 'them' : 'it'} and the contact would do work it doesn't book. ` +
-      (placed ? `Give ${pinned}; or ${others}; or ${plates}` : `Give ${others}, or a metal plate, an electrode: ${plates}. A plate at zeroCharge 'neutral' can't place this end: ${neutralPlan({ side, reg, mat, links }, { species, reactions, ports, grid }).why}`) +
+      (why ? `Give ${others}, or a metal plate, an electrode: ${plates}. A plate at zeroCharge 'neutral' can't place this end: ${why}` : `Give ${pinned}; or ${others}; or ${plates}`) +
       `. (Or hold ${loose.length > 1 ? 'each' : 'it'} in equilibrium, where the contact passes ${loose.length > 1 ? 'them' : 'it'} freely)`);
   }
 }
 
 // A pinned plate's neutral alignment, zeroCharge 'neutral': the V − φ at the end at which its box holds
-// no charge at equilibrium, computed once at compile (alignment.js) from the levels this plan says the
-// end node's species take there, at V = 0 (each level moves with V, φ with it, so the alignment is
-// V's alone to shift: a property of the device, not of the drive or the state). At equilibrium:
-// - held: a species the contact holds ('equilibrium') at its level, z(V + offset) or μ;
-// - linked: one it passes at a rate (conductance, exchange, velocity) at its link's outside level,
+// no charge at the common zero-voltage reference, computed once at compile (alignment.js). The plan
+// says what fixes the species' levels there. Offsets and neutral chemical potentials are kept:
+// - held: a species the contact or a port holds ('equilibrium') at its zero-drive level;
+// - linked: one either passes at a rate (conductance, exchange, velocity) at its link's outside level,
 //   where the link passes nothing (at equilibrium every link carries nothing);
 // - fixed: one immobile (D 0) that no reaction running there makes or takes, at its c0 there: fixed
 //   charge in all but name;
@@ -1988,19 +1992,29 @@ function bulkContacts(ends, { species, reactions, light, ports, grid }) {
 // light is a drive, off at equilibrium, and doesn't count. Not determined, refused by name with why:
 // a charged species that moves and is blocked, not tied (its amount at the end is set by the whole
 // device: its total, which the device conserves, spread by the field, not by the contact); one a
-// reaction makes from others not fixed there; a port reaching the end node (its levels there follow
-// its own terminal's drive); a Maxwell–Stefan mixture (its levels read the closure's pressure). The
-// plan is the definition's structure; whether the held levels admit an equilibrium through the
-// reactions it reads (a trap's two captures beside e⁻ and h⁺ held at different levels don't) is
-// checked with the numbers, at compile.
+// reaction makes from others not fixed there; a port that adds its own plate charge to the end box.
+// For an admitted Maxwell–Stefan end, the stores read no closure pressure (an ideal gas or a liquid
+// with one species taking room under ε > 0). An open end's held composition must keep its closure.
+// Alignment checks that reservoirs of the same species agree and that the reference levels admit
+// an equilibrium through the reactions it reads (a trap's two captures beside e⁻ and h⁺ held apart
+// don't).
 function neutralPlan({ side, reg, mat, links }, { species, reactions, ports, grid }) {
   const k = reg.material, g = side === 'left' ? 0 : grid.nNodes - 1;
-  if (mat.ms !== undefined) return { why: `'${reg.name}' is a Maxwell–Stefan mixture, whose levels at the end read its closure's pressure there, which the alignment doesn't compute` };
-  const port = ports.find((p) => p.nodes?.some((n) => n.g === g));
-  if (port) return { why: `the port '${port.name}' reaches the end node, and the levels it holds there follow its own terminal's drive, not this contact's` };
   const present = species.map((_, i) => i).filter((i) => mat.present[i]);
-  const how = new Map(), held = [], fixed = [], tied = [], sites = [];
+  const how = new Map(), held = [], portLevels = [], fixed = [], tied = [], sites = [];
   for (const i of present) if (links[i].type !== 'blocked') { how.set(i, links[i].type === 'equilibrium' ? 'held' : 'linked'); held.push(i); }
+  for (const p of ports) {
+    const covers = p.nodes.some((n) => n.g === g);
+    if (covers && p.capacitance) return { why: `the port '${p.name}' adds its own plate charge to the end box` };
+    for (const i of present) {
+      const link = p.links[i];
+      if (!link) continue;
+      const linked = link.type !== 'equilibrium';
+      if (!(linked ? covers : link.held.includes(g))) continue;
+      how.set(i, linked ? 'linked' : 'held');
+      portLevels.push({ i, name: p.name, linked });
+    }
+  }
   const running = reactions.map((rx, r) => ({ rx, r })).filter(({ rx }) => rx.runs[k]);
   const touches = (i) => running.some(({ rx }) => rx.nu.some((t) => t.i === i && t.nu !== 0));
   for (const i of present) if (!how.has(i) && !(mat.D[i] > 0) && !touches(i)) { how.set(i, 'fixed'); fixed.push(i); }
@@ -2053,7 +2067,7 @@ function neutralPlan({ side, reg, mat, links }, { species, reactions, ports, gri
       : `${name(i)} is made or taken there by a reaction whose other participants this contact doesn't fix either`);
     return { why: left.map(why).join('; ') };
   }
-  return { plan: { g, held, fixed, tied, sites, reactions: running.map(({ r }) => r) } };
+  return { plan: { g, held, portLevels, fixed, tied, sites, reactions: running.map(({ r }) => r) } };
 }
 
 // Each pinned contact at zeroCharge 'neutral': its plan, or refused by name with why and what to give

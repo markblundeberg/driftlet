@@ -2,15 +2,16 @@
 // alignNeutral(spec, records) computes, once per compile, the V − φ at the end at which the end box
 // holds no charge at equilibrium, and writes it into the plate's hold (and spec's contact), in place
 // of the NaN normalize left there. It reads the records' own stores at the end node (the end box's
-// Gauss row: each species' amount by its law, the fixed charge), so it counts exactly what a 'bulk'
-// end's neutrality row counts, at the levels the plan gives them at V = 0:
-// - held and linked species at their holds' levels (a rate link's outside level, where it passes
-//   nothing); fixed ones at their seeds (c0 there);
+// Gauss row: each species' amount by its law, the fixed charge) at the common zero-voltage reference:
+// - held species at their contact's or port's level, including the offset or neutral μ, with
+//   every terminal drive read as zero; rate-linked species at their link's outside level;
+// - fixed species at their seeds (c0 there);
 // - tied ones at their reaction's zero affinity, Σν_j η_j = fixedA, from the levels before them;
 // - each site's members apart by its tree's zero affinities, its total its members' seeds, the root's
 //   level the one that puts that total in them (bisection, to the last bit);
 // and then φ̂ at the end by bisection on the box's charge, which falls as φ̂ rises (start.js bisect).
-// Every level moves with V and φ̂ with it, so V − φ there is the alignment at any V. A reaction the plan
+// For an admitted Maxwell–Stefan end those levels are independent of the closure's pressure. At
+// an open end check the held composition against the volume closure at that root. A reaction the plan
 // reads whose participants are all known (a site's cycle, a species tied twice) must stand at zero
 // affinity there, or the levels the contact holds admit no equilibrium at this end: refused by name.
 import { key } from './features.js';
@@ -34,7 +35,7 @@ function neutralZeroCharge(spec, side, plan, records) {
   const stores = records.flatMap((r) => r.stores), holds = records.flatMap((r) => r.holds);
   const values = new Map(), X = new Float64Array(64), slope = new Float64Array(64);
   const eta = (i) => key.eta(g, i);
-  // (an input at V̂ = 0: its constant and its terms; a drive term reads V̂, 0 here)
+  // (an input at the common zero-drive reference: every terminal's drive term is zero)
   const read = (x) => {
     let v = x.constant;
     for (const [k, w] of x.terms) {
@@ -53,6 +54,14 @@ function neutralZeroCharge(spec, side, plan, records) {
   for (const i of plan.held) {
     const k = spec.contacts[side].links[i].type === 'equilibrium' ? eta(i) : key.outside(side, i);
     values.set(eta(i), read(holds.find((h) => h.key === k).level));
+  }
+  for (const { i, name, linked } of plan.portLevels) {
+    const k = linked ? key.portOutside(name, i) : eta(i);
+    const level = read(holds.find((h) => h.key === k).level), prior = values.get(eta(i));
+    if (prior !== undefined && Math.abs(prior - level) > 1e-9 * Math.max(1, Math.abs(prior), Math.abs(level))) {
+      refuse(`the port '${name}' and another reservoir give '${species[i].name}' different levels at the common zero-drive reference`);
+    }
+    values.set(eta(i), level);
   }
   // Σ_{j ≠ skip} ν_j η_j over a reaction's participants
   const sum = (rx, skip) => rx.nu.reduce((t, { i, nu }) => (skip.includes(i) ? t : t + nu * values.get(eta(i))), 0);
@@ -85,13 +94,27 @@ function neutralZeroCharge(spec, side, plan, records) {
     for (const st of box) {
       if (st.of === 'charge') { q += amount(st); continue; }
       const i = Number(st.row.split(':')[1]);
-      q += species[i].z * (fixed.has(i) ? st.seed : amount(st));
+      if (species[i].z !== 0) q += species[i].z * (fixed.has(i) ? st.seed : amount(st));
     }
     return q;
   };
   const psi = bisect(charge, 0);
   if (!Number.isFinite(psi)) refuse('its charge there keeps one sign at every alignment');
   charge(psi);
+  const reg = side === 'left' ? spec.regions[0] : spec.regions.at(-1);
+  if (reg.mixtureEnds?.[side] === 'open') {
+    const { list, w } = spec.materials[reg.material].ms;
+    let volume = 0, gross = 0;
+    for (const [k, i] of list.entries()) {
+      if (w[k] === 0) continue;
+      const st = storeOf(i), part = w[k] * (amount(st) / st.measure);
+      volume += part;
+      gross += Math.abs(part);
+    }
+    if (!Number.isFinite(volume) || Math.abs(volume - 1) > 1e-9 * Math.max(1, gross)) {
+      refuse(`'${reg.name}'s reservoir levels at neutrality give Σ v̄ᵢcᵢ = ${volume.toPrecision(6)}; its Maxwell–Stefan closure requires Σ v̄ᵢcᵢ = 1. Give reservoir levels that keep the closure`);
+    }
+  }
   // the reactions the plan reads, where it reads a level they fix: at zero affinity there
   const set = new Set([...plan.tied.map((t) => t.i), ...plan.sites.flatMap((s) => s.members)]);
   for (const r of plan.reactions) {
