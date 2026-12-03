@@ -150,6 +150,28 @@ three-port Y, a non-convex store, all unwarned (test2/equilibrium-claim.test.js,
 equilibrium a device on any admitted mesh is a passive, reciprocal network to rounding, checked
 feature by feature with test2/equilibrium-claim.js's checks).
 
+The remedy that keeps `'bulk'`'s alignment is a pinned plate at the neutral end's, a contact's
+zeroCharge `'neutral'`: the refusal names it first where it can place the end. definition.js
+`neutralPlan` says, from the structure, what fixes each charged species at the end node at
+equilibrium: a held species at its level; a rate-linked one at its link's outside level (where the
+link passes nothing); an immobile one nothing makes or takes at its c0; one a reaction running there
+ties to known levels, its only unknown participant, at zero affinity (a minority beside its majority
+under SRH); a site's states (immobile species the running reactions turn into each other one for one,
+the rest of each reaction known) apart by those zero affinities, their total their c0s there. A
+charged species left over is refused by name with why: one that moves and is blocked, untied, is the
+whole device's to place (its conserved total, spread by the field), and a port reaching the end node
+or a Maxwell–Stefan mixture is outside the plan. alignment.js then reads the records' own stores in
+the end box's Gauss row (what a `'bulk'` end's neutrality row counts) at V = 0, finds φ̂ by bisection
+on the box's charge (each site's root level by bisection inside it), checks that every reaction it
+read with all its levels known stands at zero affinity (two captures beside e⁻ and h⁺ held at different
+levels don't: no equilibrium to align to, refused), and writes −φ̂·V_T into the plate's hold before
+layout. It is computed once per compile, a property of the device: every level moves with V and φ̂
+with it, so it is V's alone to shift, and re-aligning with the state would be `'bulk'` again, the
+end neutral at every instant and the plate's work unbooked. With every species held it is `'bulk'`,
+to rounding (test2/pinned-neutral.test.js); at a steady state whose held levels fix the rest (a trap
+at the end node: its captures balance at the held carriers' levels) the end box is neutral again, and
+the plate holds charge only in transients and under a rate link's current.
+
 Every driver takes the drives. advance keeps the terminal's storage across a jump, so a step in a
 held current passes no impulse. That storage includes another terminal's plate in its boxes, a
 port's window reaching the contact's end box: its ions carry the plate's countercharge (once let

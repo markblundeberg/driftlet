@@ -186,7 +186,7 @@ export function describe(def) {
       const at = (d) => (Math.abs(d) < 5e-4 ? 'V' : `V ${d < 0 ? '−' : '+'} ${Math.abs(d).toFixed(3)} V`);
       she = h >= 0 && bath.c['H+'] !== undefined ? `; the bath's SHE level is at ${at(-base + mat.mu0[h] / FARADAY)}` : `; the bath's φ is at ${at(-base)} (on the usual tables' μ°, where μ°_H⁺ = 0, that's its SHE level)`;
     }
-    lines.push(`  ${side}: ${drive(ct, planar)}${term}; ${linked.length ? `exchanges ${linked.join(', ')}` : 'exchanges nothing'}; φ ${ct.phi?.type === 'none' ? 'of its metal' : ct.phi?.type}${she}`);
+    lines.push(`  ${side}: ${drive(ct, planar)}${term}; ${linked.length ? `exchanges ${linked.join(', ')}` : 'exchanges nothing'}; φ ${ct.phi?.type === 'none' ? 'of its metal' : ct.phi?.type}${ct.phi?.type === 'pinned' ? ` at zeroCharge ${ct.phi.zeroCharge.toFixed(4)} V${ct.phi.plan ? " (the end's neutral alignment, computed)" : ''}` : ''}${she}`);
     // An outside out of equilibrium with a reaction that runs at the contact runs there for ever.
     const endMat = regions[side === 'left' ? 0 : regions.length - 1].material;
     spec.reactions.forEach((rx, k) => {

@@ -1,7 +1,8 @@
 // compile(def, options) → Model: a 1.x definition (the slice's subset, definition.js) compiled in
 // the facts report's two phases. First resolve: the definition is normalised and each feature
 // instance becomes a record (features.js); options.records(list, spec), where given, returns the
-// records to compile in their place (an extension adds its own, a probe's test swaps one), and
+// records to compile in their place (an extension adds its own, a probe's test swaps one); a pinned
+// contact at zeroCharge 'neutral' takes its alignment from those records' stores (alignment.js); and
 // options.checkGauge: false skips layout's static gauge checks, electrical and chemical (for a
 // probe's own test: the dynamic probe shown failing on a record compile would refuse). Then
 // every key a record names is resolved, each slot paired with its row and each row checked to
@@ -33,6 +34,7 @@
 // switches the variant; the model's own drive sample accepts only its own R, 0 for a held V).
 import { normalize, SliceError } from './definition.js';
 import { records as featureRecords } from './features.js';
+import { alignNeutral } from './alignment.js';
 import { layout, CompileError } from './layout.js';
 import { definitionFacts, driveFacts } from './facts.js';
 import { shareTies, interfaceBlocks } from './ties.js';
@@ -122,6 +124,8 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
   }
   let recs = featureRecords(spec);
   if (rewrite) recs = rewrite(recs, spec);
+  // (a pinned contact at zeroCharge 'neutral': its alignment, once, from these records' stores)
+  alignNeutral(spec, recs);
   const { grid } = spec;
   let blockOrder = [];
   for (let r = 0; r < spec.regions.length; r++) {

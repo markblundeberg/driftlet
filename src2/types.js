@@ -170,10 +170,13 @@
  * A contact, 'left' (x = 0) or 'right': its default drive (V, I in A/m² into the device, or V
  * behind R in Ω·m²), the species whose level its terminal's V is, how it holds each species, its φ
  * law ('bulk': charge-neutral, beside ε > 0 only where every charged species there is held in
- * equilibrium; 'uncharged': no displacement passes; pinned), a capacitor (a blocking plate), or a
- * bath ('bulk', or 'uncharged' with phi). The kit's ohmic() and bath() write them.
+ * equilibrium; 'uncharged': no displacement passes; pinned at zeroCharge, V − φ at the end where
+ * it holds no charge, a number or 'neutral': computed once, at compile, where the end is neutral at
+ * equilibrium, 'bulk''s alignment, also where a trap's states or a rate-linked carrier sit there), a
+ * capacitor (a blocking plate), or a bath ('bulk', or with phi 'uncharged' or the neutral-aligned
+ * plate). The kit's ohmic() and bath() write them.
  * @typedef {{ V?: number, I?: number, R?: number, terminal?: string, species?: Record<string, ContactLink>,
- *   phi?: 'bulk' | 'uncharged' | 'pinned' | { type: 'pinned', zeroCharge?: number }, capacitance?: Capacitance, bath?: BathDef }} ContactDef
+ *   phi?: 'bulk' | 'uncharged' | 'pinned' | { type: 'pinned', zeroCharge?: number | 'neutral' }, capacitance?: Capacitance, bath?: BathDef }} ContactDef
  */
 
 /**

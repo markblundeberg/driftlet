@@ -95,3 +95,28 @@ test('a contact holding only its minority (e-) while its majority passes at a ra
   const s = ok(dev.solve({ V: { right: 0.02 } }), 'steady');
   close(ok(dev.advance({ from: s, by: 1e-9 }), 'no change').terminals.right.current, s.terminals.right.current, 1e-9, 'no change');
 });
+
+// Finding 3 of the equilibrium claim's piece, rechecked on a pinned plate at the neutral end's alignment
+// (zeroCharge 'neutral': each rate-linked carrier counted at its link's level): a held current's jump
+// through the velocity steps, where at an 'uncharged' end it stalls (above). At t0⁺ a jump's
+// displacement passes the plate, as it passed 'bulk''s contact, so the projection needn't push the
+// held current through the exponential link in one Newton solve; with no displacement through an
+// 'uncharged' contact it must. The plate holds the field's charge: the end depletes under the current
+// (p 0.61 N_A there at 0.03 V, 12 mV over its last 100 nm) and the current is 619 kA/m², not
+// 'uncharged''s 735 or 'bulk''s 731 (the same 6.19e5 on meshes 4× and 16× finer, to 4e-5). With e⁻
+// blocked and no recombination at the end the plate is refused: their amount there is the device's.
+test('a held current\'s jump through a velocity at a neutral-aligned plate: it steps, where at an \'uncharged\' end it stalls', () => {
+  const both = { 'h+': { type: 'velocity', v: 1e3 }, 'e-': { type: 'velocity', v: 1e3, offset: 0 } };
+  const plate = (right) => ({ ...base(right), contacts: { ...base(right).contacts, right: { ...base(right).contacts.right, phi: { type: 'pinned', zeroCharge: 'neutral' } } } });
+  assert.throws(() => compile(plate(DEVICES['h+ by a velocity'])), (e) => e.name === 'DefinitionError' && /'e-' moves and is blocked here/.test(e.message));
+  const dev = compile(plate(both)), s2 = ok(dev.solve({ V: { right: 0.02 } }), 'steady'), s3 = ok(dev.solve({ from: s2, V: { right: 0.03 } }), 'steady');
+  close(s3.terminals.right.current, 6.1894e5, 1e-4, 'the current at 0.03 V');
+  const I3 = s3.terminals.right.current;
+  close(ok(dev.advance({ from: s2, by: 1e-7, I: { right: I3 } }), 'held at a current').terminals.right.V, 0.03, 1e-12, 'held at its current, the voltage');
+  const R = 1e-4, behind = ok(dev.advance({ from: s2, by: 1e-7, V: { right: 0.03 + R * I3 }, R: { right: R } }), 'behind R');
+  close(behind.terminals.right.V, 0.03, 1e-10, 'behind R, the voltage');
+  // ('uncharged' on the same carriers: the stall, by name)
+  const u = compile(base(both)), u2 = ok(u.solve({ V: { right: 0.02 } }), "'uncharged'"), u3 = ok(u.solve({ from: u2, V: { right: 0.03 } }), "'uncharged'");
+  assert.match(u.advance({ from: u2, by: 1e-7, I: { right: u3.terminals.right.current } }).reason ?? '', /^the voltage jump at t=0: Newton stalled at the voltage of contact 'right'/);
+});
+

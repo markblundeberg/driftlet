@@ -74,10 +74,10 @@ function interpolate(points, x) {
   return points[points.length - 1][1];
 }
 
-// A root of a decreasing function f on the line by bracketing and bisection, or NaN. (Where f has no
+// A root of a decreasing function f on the line by bracketing and bisection, or NaN (alignment.js's too). (Where f has no
 // value, NaN, an end steps back toward the guess: a statistics model past its fold, Debye–Hückel's
 // at a φ̂ that would crowd one ion, is beyond the root, not short of it.)
-function bisect(f, guess) {
+export function bisect(f, guess) {
   // (the guess itself without a value: the nearest point that has one, outward both ways)
   if (Number.isNaN(f(guess))) {
     for (let k = 0, found = false; k < 60 && !found; k++) {

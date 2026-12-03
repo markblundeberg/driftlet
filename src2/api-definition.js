@@ -34,7 +34,8 @@
 //   two diffuse layers is the fit's. An inside on the left flips each midpoint and scale (src2's gates
 //   read φ_right − φ_left);
 // - contacts: capacitance → src2's capacitive φ law with zeroCharge; phi: { type: 'pinned',
-//   zeroCharge } → src2's pinned law and zeroCharge; 'uncharged' → src2's 'neutral' (1.x's 'neutral'
+//   zeroCharge } → src2's pinned law and zeroCharge (a number, or 'neutral': the neutral end's
+//   alignment, computed at compile; a bath takes that one too); 'uncharged' → src2's 'neutral' (1.x's 'neutral'
 //   refused, naming the rename), at a contact and at a face (a Donnan face: no charge, a free jump); a
 //   bath: { c, reference, offset?, material?, sealed? } → each species of c held at its level μ° +
 //   RT·ln(c/c_ref) (in a strictly neutral liquid under a closure of volumes, plus RT·v̄·(1/v̄_S − c_T): its
@@ -268,7 +269,11 @@ function bathContact(c, path, def, side) {
   need(c.species === undefined && c.terminal === undefined, `${path}: a bath sets its species links and its terminal; give one or the other`);
   // (a bath is a neutral end, 'bulk', or the solution continuing past the contact, 'uncharged': zero
   // field there, what a bath that seals an ion beside ε > 0 needs, below)
-  need(c.phi === undefined || c.phi === 'bulk' || c.phi === 'uncharged', `${path}: a bath is a neutral end ('bulk', the default) or the solution continuing past the contact ('uncharged'), each species it lists at its level; another φ law or a capacitor beside it is a face's (put a region between)`);
+  // (or a plate at the neutral end's alignment, phi: { type: 'pinned', zeroCharge: 'neutral' }: what
+  // 'bulk' is with every species held, which a trap's states beside a bath aren't; a number there is a
+  // face's alignment, not a bath's)
+  const alignedPlate = isObj(c.phi) && c.phi.type === 'pinned' && c.phi.zeroCharge === 'neutral' && Object.keys(c.phi).length === 2;
+  need(c.phi === undefined || c.phi === 'bulk' || c.phi === 'uncharged' || alignedPlate, `${path}: a bath is a neutral end ('bulk', the default), the solution continuing past the contact ('uncharged'), or a plate at its neutral end's alignment (phi: { type: 'pinned', zeroCharge: 'neutral' }), each species it lists at its level; another φ law or a capacitor beside it is a face's (put a region between)`);
   need(c.capacitance === undefined, `${path}.capacitance: a bath is a neutral end ('bulk'); a capacitor beside it is a face's (put a region between)`);
   const reg = def.regions[side === 'left' ? 0 : def.regions.length - 1];
   const mat = def.materials?.[reg.material];
@@ -306,12 +311,17 @@ function bathContact(c, path, def, side) {
   // only while every charged species there is held at its level (definition.js, the contact's
   // refusal: Break 1 of the equilibrium claim). One it seals, or an immobile one it doesn't list,
   // lets φ at the end float with it: HCl | KCl with each bath sealing the other's cation is such an end
-  const phiLaw = c.phi ?? 'bulk';
+  const phiLaw = alignedPlate ? 'pinned' : c.phi ?? 'bulk';
   if (phiLaw === 'bulk' && mat.epsr > 0) {
     const loose = Object.keys(mat.species).filter((n) => bath.c[n] === undefined && byName.get(n)?.z);
     const list = loose.map((n) => `'${n}'`).join(', '), them = loose.length > 1 ? 'them' : 'it';
     need(!loose.length, `${path}.bath: it ${loose.every((n) => sealed.includes(n)) ? 'seals' : 'leaves out'} ${list}, ${loose.length > 1 ? 'charged species' : 'a charged species'} of '${reg.name ?? reg.material}' (ε > 0), so the bath's neutral end ('bulk', in place of its Gauss law there) would let φ at the end float with ${them}, and the contact would do work it doesn't book. ` +
-      `Give the contact phi: 'uncharged' (the solution continuing past the contact: zero field there), { ...bath(c, { … }), phi: 'uncharged' }, or hold ${list} at a trace in c in place of sealing ${them}`);
+      // (a plate at the neutral end's alignment first where it can place the end: the species left out
+      // all immobile, a trap's states, fixed by the levels the bath holds; a sealed ion that moves is the
+      // whole device's to place, definition.js neutralPlan)
+      (loose.every((n) => !(mat.species[n]?.D > 0))
+        ? `Give the contact a plate at its neutral end's alignment, { ...bath(c, { … }), phi: { type: 'pinned', zeroCharge: 'neutral' } } (computed once, at compile: what 'bulk' is with every species held), or phi: 'uncharged' (the solution continuing past the contact: zero field there)`
+        : `Give the contact phi: 'uncharged' (the solution continuing past the contact: zero field there), { ...bath(c, { … }), phi: 'uncharged' }, or hold ${list} at a trace in c in place of sealing ${them} (a plate at the neutral end's alignment, phi: { type: 'pinned', zeroCharge: 'neutral' }, can't place a sealed ion that moves: its amount at the end is the whole device's to set)`));
   }
   // (neutral with the end region's fixed charge, as 1.x's bath: an unbalanced one shifted φ quietly)
   // (a profile's value at the bath's end)
@@ -380,7 +390,7 @@ function bathContact(c, path, def, side) {
     species[name] = l.V === undefined ? { type: 'equilibrium', mu: l.mu } : { type: 'equilibrium', offset: l.V - base };
   }
   const { bath: _, ...rest } = c;
-  return { ...rest, terminal, phi: phiLaw === 'uncharged' ? 'neutral' : 'bulk', species };
+  return { ...rest, terminal, phi: phiLaw === 'uncharged' ? 'neutral' : phiLaw, ...(phiLaw === 'pinned' && { zeroCharge: 'neutral' }), species };
 }
 
 // A Maxwell–Stefan bath's liquid (or gas): the material's closure kept by its composition, c and, where
@@ -616,6 +626,10 @@ export function respell(text, meta) {
     }
   }
   return out
+    // (a pinned plate's neutral alignment, before 'neutral' alone is read as 1.x's φ law)
+    .replace(/phi: \{ type: 'pinned' \} with zeroCharge 'neutral'/g, "phi: { type: 'pinned', zeroCharge: 'neutral' }")
+    .replace(/\b(contacts\.(?:left|right))\.zeroCharge: 'neutral'/g, "$1.phi.zeroCharge: 'neutral'")
+    .replace(/zeroCharge 'neutral'/g, "zeroCharge: 'neutral'")
     .replace(/\{ phi: \{ type: 'capacitive', C \}, diffuse: \{ epsr \} \}/g, '{ capacitance: { C, zeroCharge }, diffuse: { epsr } }')
     .replace(/(give (?:it|the face) )?\{ type: 'capacitive', C \} with zeroCharge/g, '$1capacitance: { C, zeroCharge }')
     .replace(/phi: \{ type: 'capacitive', C \}/g, 'capacitance: { C }')

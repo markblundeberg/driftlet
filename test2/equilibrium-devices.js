@@ -14,6 +14,7 @@ import { saltCell } from './diffuse-fixtures.js';
 import * as hh from './hh-fixtures.js';
 import * as mfx from './marcus-fixtures.js';
 import { bathCell } from './inner-fixtures.js';
+import { trapped } from './recombination-fixtures.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / F;
 export const OMEGAS = [0, ...[-2, 0, 2, 4, 6, 8, 10, 12].map((k) => 10 ** k)];
@@ -146,6 +147,20 @@ export function claimDevices() {
       regions: [{ name: 'w', material: 'water', length: L, c0: { 'K+': 1, 'Cl-': 1 } }], contacts: { left: held(0), right: held(0) }, grid: { hmin: L / 30, hmax: L / 10, ratio: 1.2 },
       ports: [port({ region: 'w', from: 0.3 * L, to: 0.6 * L, species: 'K+', offset: VT * Math.log(0.001), area: 1e5 })],
     } };
+  }
+  // pinned plates at the neutral end's alignment (zeroCharge 'neutral', alignment.js): a trapped p-n
+  // junction at rest, N_t 1e15 cm⁻³ under each ohmic contact (its states at their captures' zero
+  // affinity there), a port on n; and a lightly doped n base whose holes leave by a surface velocity
+  // at the right end, counted at the link's level (where 'bulk' answered Re Y < 0 at 1e10 rad/s on a
+  // 1e10 cm⁻³ base: the equilibrium claim's Break 1)
+  {
+    const NA = fx.perCm3(1e16), ND = fx.perCm3(1e16);
+    const def = trapped(fx.diode({ NA, ND }), { Nt: fx.perCm3(1e15), tauN: 1e-8, tauP: 1e-8, doping: [-NA, ND] });
+    out['pinned at the neutral alignment: a trapped p-n junction, a port on n'] = { def: { ...def, grid: { hmin: 2e-8, hmax: 2e-7, ratio: 1.5 }, ports: [port({ region: 'n', from: 0.5e-6, to: 1.5e-6, species: 'e-', G: 1e7 })] } };
+    const r = fx.resistor({ ND: fx.perCm3(1e10), L: 2e-6, V: 0, carriers: ['e-', 'h+'] });
+    const right = { ...r.contacts.right, phi: 'pinned', zeroCharge: 'neutral', species: { 'e-': { type: 'equilibrium', offset: 0 }, 'h+': { type: 'velocity', v: 1e3, offset: 0 } } };
+    out['pinned at the neutral alignment: a 1e10 cm⁻³ base, its holes by a velocity, a port'] = { def: { ...r, contacts: { ...r.contacts, right }, grid: { hmin: 2e-8, hmax: 2e-7, ratio: 1.5 },
+      ports: [{ name: 'mid', region: 0, from: 0.8e-6, to: 1.2e-6, V: 0, terminal: 'h+', species: { 'h+': { type: 'conductance', G: 1e3 } }, capacitance: { C: 0.1, zeroCharge: 0 }, area: 1e6 }] } };
   }
   return out;
 }

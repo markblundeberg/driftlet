@@ -415,6 +415,46 @@ test('a reverse jump on the trapped junction, 0.2 → −2 and −20 V: each nod
   }
 });
 
+// The trapped junction's contacts are pinned plates at zeroCharge 'neutral' (alignment.js): computed at
+// compile, the trap's states at their captures' zero affinity beside the held carriers, their total N_t.
+// Two routes to the same number:
+// - the twin the fixture solved for it before, its ends 'uncharged' (zero field there, so the end box
+//   all but neutral): the same to 1e-10 V where the end's own field is small (N_t 1e10 cm⁻³ at 0.2 V,
+//   the jump's device); under more bias the twin's end box holds the field at its inner face and its
+//   alignment drifts (6.0e-9 V at 0.4 V on N_t 1e12; 6.7e-6 V at 0.6 V), the computed one fixed;
+// - at N_t = N_D on the n side, its neutral end in closed form: N_D + p = n + X⁻, X⁻ = N_t·n/(n + n_i)
+//   (the filled state's μ° an electron's at n_i), p = n_i²/n, solved for n by bisection here; the end
+//   node's n at rest, and the alignment from it, V − φ = −V_T·(ln(n/c_ref) + μ°/RT) at V = 0. (The twin
+//   is 28 mV off there on the fixture's 2 µm side: n ≈ 8e-4 N_D, its Debye length a micron, and the
+//   'uncharged' end box held 2e-3 N_D of charge; on a 32 µm side it agrees to 1e-12 V)
+test('the trapped junction\'s plates at zeroCharge \'neutral\': the twin\'s alignment, and the neutral end in closed form at N_t = N_D', () => {
+  const NA = fx.perCm3(1e16), ND = fx.perCm3(1e16), VT = (GAS_CONSTANT * 300) / F;
+  const twinOf = (def) => {
+    const d = structuredClone(def);
+    for (const side of ['left', 'right']) { d.contacts[side].phi = 'neutral'; delete d.contacts[side].zeroCharge; }
+    const m = compile(d), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    const sol = solution(m, s.state);
+    return [sol.terminals.left.V - sol.phi[0], sol.terminals.right.V - sol.phi.at(-1)];
+  };
+  for (const [Nt, Va, tol] of [[fx.perCm3(1e10), 0.2, 1e-10], [fx.perCm3(1e12), 0.4, 1e-8]]) {
+    const def = trapped(fx.diode({ NA, ND, Va }), { Nt, tauN: 1e-8, tauP: 1e-8, doping: [-NA, ND] }), m = compile(def);
+    twinOf(def).forEach((z, k) => {
+      const zc = m.spec.contacts[k ? 'right' : 'left'].phi.zeroCharge;
+      assert.ok(Math.abs(zc - z) <= tol, `N_t ${Nt}, ${Va} V, ${k ? 'right' : 'left'}: ${zc} against the twin's ${z}`);
+    });
+  }
+  const def = trapped(fx.diode({ NA, ND, Va: 0 }), { Nt: ND, tauN: 1e-8, tauP: 1e-8, doping: [-NA, ND] }), m = compile(def), s = solve(m, null);
+  assert.ok(s.ok, s.reason);
+  // n by bisection on ln n: N_D + n_i²/n − n − N_t·n/(n + n_i), falling in n
+  let lo = Math.log(ni), hi = Math.log(ND);
+  for (let k = 0; k < 200; k++) { const mid = 0.5 * (lo + hi), n = Math.exp(mid); if (ND + ni2 / n - n - (ND * n) / (n + ni) > 0) lo = mid; else hi = mid; }
+  const n = Math.exp(0.5 * (lo + hi)), e = def.materials.Si.species['e-'];
+  const sol = solution(m, s.state);
+  near(sol.c['e-'].at(-1), n, 1e-11, 'the n end\'s n at rest, against the closed form');
+  near(m.spec.contacts.right.phi.zeroCharge, -VT * (Math.log(n / e.cRef) + e.mu0 / (GAS_CONSTANT * 300)), 1e-12, 'its alignment, against the closed form');
+});
+
 // A slab under a plate at −5 V, its body grounded through its electrons: from the cold guess the
 // projected start is a deep-depletion solve of its own with no continuation (24 iterations reach
 // about −0.6 V; past −1 V it stalls, or its step matrix goes singular as the holes it keeps

@@ -43,7 +43,7 @@ test('the equilibrium claim, feature by feature: I = 0, Y = Yᵀ, (Y + Yᴴ)/2 �
     if (r.terminals.length >= 3) ports++;
   }
   // (the features the brief names, each here, and most with three terminals or more)
-  assert.ok(Object.keys(devices).length >= 17 && ports >= 12, `${Object.keys(devices).length} devices, ${ports} with three terminals or more`);
+  assert.ok(Object.keys(devices).length >= 19 && ports >= 14, `${Object.keys(devices).length} devices, ${ports} with three terminals or more`);
 });
 
 test('Break 1: phi \'bulk\' on an ε > 0 end beside a charged species it doesn\'t hold is refused by name, with its remedies; \'uncharged\' and a pinned plate pass the claim', () => {
@@ -55,13 +55,13 @@ test('Break 1: phi \'bulk\' on an ε > 0 end beside a charged species it doesn\'
   const mats = { water: { epsr: 78.5, species: { 'Ag+': { D: 1.6e-9, mu0: 0 }, 'NO3-': { D: 1.9e-9, mu0: 0 } } } };
   const ag = (phi, extra = {}) => ({ V: 0, terminal: 'Ag+', species: { 'Ag+': 'equilibrium', 'NO3-': 'blocked' }, phi, ...extra });
   const cell = (left, right = left) => ({ T: 298.15, species: sp, materials: mats, regions: [{ name: 'cell', material: 'water', length: 20e-9, c0: { 'Ag+': 1, 'NO3-': 1 } }], contacts: { left, right }, grid: { hmin: 1e-9, hmax: 2e-9 } });
-  const refusal = /^contacts\.left\.phi: 'bulk' holds the end of 'cell' \(ε > 0\) neutral in place of its Gauss law, .*but 'NO3-' is blocked \(not held at this contact\): φ at the end would float with it .*Give phi: 'neutral' where the material continues past the contact .*phi: \{ type: 'pinned' \} with zeroCharge, or a capacitive φ law/;
+  const refusal = /^contacts\.left\.phi: 'bulk' holds the end of 'cell' \(ε > 0\) neutral in place of its Gauss law, .*but 'NO3-' is blocked \(not held at this contact\): φ at the end would float with it .*Give phi: 'neutral' where the material continues past the contact .*phi: \{ type: 'pinned' \} with zeroCharge \(a number\), or a capacitive φ law.*\. A plate at zeroCharge 'neutral' can't place this end: 'NO3-' moves and is blocked here/;
   assert.throws(() => compile(cell(ag('bulk'))), (e) => e instanceof SliceError && refusal.test(e.message));
   // a rate link is as loose as a wall: NO₃⁻ passed by a conductance
   assert.throws(() => compile(cell({ ...ag('bulk'), species: { 'Ag+': 'equilibrium', 'NO3-': { type: 'conductance', G: 10, offset: 0 } } })), (e) => /but 'NO3-' is passed by a conductance link: /.test(e.message));
   // in the public spelling, through the facade: 'uncharged', the pinned law's zeroCharge inside it, a capacitance
   assert.throws(() => compilePublic({ ...cell(ag('bulk')), version: 2 }), (e) => e.name === 'DefinitionError' &&
-    /Give phi: 'uncharged' where the material continues past the contact .*phi: \{ type: 'pinned', zeroCharge \}, or a capacitive φ law, capacitance: \{ C, zeroCharge \}/.test(e.message));
+    /Give phi: 'uncharged' where the material continues past the contact .*phi: \{ type: 'pinned', zeroCharge \} \(a number\), or a capacitive φ law, capacitance: \{ C, zeroCharge \}/.test(e.message));
   // held, NO₃⁻ makes it an auto-aligned plate again (both ions at their levels: admitted)
   compile(cell({ ...ag('bulk'), species: { 'Ag+': 'equilibrium', 'NO3-': { type: 'equilibrium', offset: 0 } } }));
   // at ε = 0 every box is neutral and nothing lands on the plate: unchanged
