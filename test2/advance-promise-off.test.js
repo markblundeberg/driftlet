@@ -75,6 +75,22 @@ function watched(call) {
   stepWatch.ends = [];
   try { return [call(), stepWatch.ends]; } finally { stepWatch.ends = null; }
 }
+
+function paced(run, start, times, recordsPerFrame, read) {
+  let from = start, steps = 0;
+  const values = [];
+  for (let k = 0; k < times.length; k += recordsPerFrame) {
+    const records = times.slice(k, k + recordsPerFrame);
+    from = run(from, records);
+    assert.ok(from.ok, from.reason);
+    assert.deepEqual(from.trace.t, records);
+    steps += from.diagnostics.accepted;
+    values.push(...read(from));
+  }
+  return { steps, values };
+}
+
+const maxDifference = (a, b) => Math.max(...a.map((x, k) => Math.abs(x - b[k])));
 // The interpolant a record time inside a step is read from, rebuilt here from the same call's values at its
 // step ends (a call recorded at exactly those times lands on them, its steps unchanged): ends are the step
 // ends, y(j) a value there (y(−1) the start's), bdf2(j) whether step j (from ends[j − 1] to ends[j]) took
@@ -109,7 +125,7 @@ function cvRuns() {
   const [off, offEnds] = watched(() => run({ promise: false, record: { every } }));
   const [atEnds, atEndsEnds] = watched(() => run({ promise: false, record: { at: ends } }));
   for (const r of [bare, off, atEnds]) assert.ok(r.ok, r.reason);
-  cv = { sw, run, bare, ends, off, offEnds, atEnds, atEndsEnds };
+  cv = { m, start: start.state, sw, run, bare, ends, off, offEnds, atEnds, atEndsEnds };
   return cv;
 }
 
@@ -208,6 +224,56 @@ test('promise: false\'s tier on the Fe CV: per-step control at rtol, read betwee
   assert.ok(off.diagnostics.accepted < 520, `${off.diagnostics.accepted} steps`);
 });
 
+test('paced frames on the Fe CV follow one call with comparable step counts', () => {
+  const { m, start, sw, off } = cvRuns();
+  const run = (from, at) => advance(m, from, sw.drive, { t1: at.at(-1), record: { at }, breakpoints: sw.breakpoints, linearDrive: true, promise: false });
+  const { steps, values } = paced((from, at) => run(from.state ?? from, at), start, off.trace.t, 6, (r) => r.trace.terminals.left.current);
+  const error = maxDifference(values, off.trace.terminals.left.current);
+  assert.ok(error <= 2.9e-2, `${error} A/m² against one call`);
+  assert.ok(steps <= 1.3 * off.diagnostics.accepted, `${steps} paced steps against ${off.diagnostics.accepted}`);
+});
+
+test('paced 2 mV CV frames reuse the proposal mid-sweep', () => {
+  const m = compile(cvCell()), sw = sweep(), start = solve(m, null, { V: { left: sw.from } });
+  assert.ok(start.ok, start.reason);
+  const opts = { breakpoints: sw.breakpoints, linearDrive: true, promise: false };
+  let r = advance(m, start.state, sw.drive, { ...opts, t1: 2 });
+  assert.ok(r.ok, r.reason);
+  const steps = [];
+  for (let k = 0; k < 10; k++) {
+    const t1 = r.state.time + 0.02;
+    r = advance(m, r.state, sw.drive, { ...opts, t1, record: { every: 0.01 } });
+    assert.ok(r.ok, r.reason);
+    steps.push(r.diagnostics.accepted);
+    assert.equal(r.trace.t.length, 2);
+    if (r.diagnostics.accepted === 1) assert.equal(r.diagnostics.denseRecords, 1);
+  }
+  assert.ok(steps.every((n) => n <= 2), `steps per frame: ${steps.join(', ')}`);
+});
+
+test('paced frames restart on a drive jump even with a large next step', () => {
+  const m = compile(fx.diode({ Va: 0.3 })), hold = { V: { left: 0.3 } };
+  const start = solve(m, null, hold);
+  assert.ok(start.ok, start.reason);
+  const r = advance(m, start.state, hold, { t1: 1e-9, initialStep: 1e-7, promise: false });
+  assert.ok(r.ok, r.reason);
+  assert.ok(r.state.history.next >= 1e-7, 'the hold leaves a large proposal');
+  const opts = { t1: r.state.time + 1e-7, promise: false };
+  const continued = advance(m, r.state, hold, opts);
+  assert.ok(continued.ok, continued.reason);
+  assert.equal(continued.diagnostics.accepted, 1, 'the clipped trial still leaves its proposal for the next frame');
+  const next = { V: { left: 0.32 } };
+  const [jumped, ends] = watched(() => advance(m, r.state, next, opts));
+  const [restart, restartEnds] = watched(() => advance(m, { ...r.state, history: undefined }, next, opts));
+  assert.ok(jumped.ok && restart.ok, `${jumped.reason} ${restart.reason}`);
+  assert.ok(same(ends, restartEnds), 'the jump uses the same steps as a restart without history');
+  assert.ok(ends[0] - r.state.time < 0.01 * r.state.history.next, 'the first accepted step resolves the jump');
+  assert.equal(jumped.diagnostics.rejected, restart.diagnostics.rejected);
+  assert.ok(jumped.diagnostics.be >= 1);
+  assert.deepEqual(jumped.state.impulses, restart.state.impulses);
+  assert.ok(same(jumped.state.u, restart.state.u) && same(jumped.state.uLo, restart.state.uLo));
+});
+
 test('promise: false\'s tier on the axon\'s spike: per-step control at rtol, within 2.5 mV of the promised V_m', () => {
   // What it measures, at the default rtol 1e-3 recorded every 0.05 ms: V_m within 2.48 mV of the promised
   // trace (2.52 mV of a run at rtol 1e-7) at 2.3 ms, on the upstroke, in 175 steps, the unrecorded call's.
@@ -216,7 +282,8 @@ test('promise: false\'s tier on the axon\'s spike: per-step control at rtol, wit
   // 1e-4, maxStep 5e-5 s): 0.43 mV in 502 steps. The bound is 1.25× what's measured. (Landed on, as
   // before: 1.19 mV in 405 steps, the record spacing capping the steps.)
   const dev = compileFacade(axonDef({ mirrored: false })), rest = dev.solve();
-  const run = (promise) => dev.advance({ from: rest, by: 15e-3, I: { right: pulse({ start: 1e-3, width: 1e-3, amplitude: units.uAperCm2(20) }) }, record: { every: 0.05e-3 }, ...(promise === false && { promise }) });
+  const I = { right: pulse({ start: 1e-3, width: 1e-3, amplitude: units.uAperCm2(20) }) };
+  const run = (promise) => dev.advance({ from: rest, by: 15e-3, I, record: { every: 0.05e-3 }, ...(promise === false && { promise }) });
   const promised = run(true), off = run(false);
   assert.ok(promised.ok && off.ok, `${promised.reason} ${off.reason}`);
   assert.equal(off.diagnostics.promise, 'off');
@@ -227,6 +294,12 @@ test('promise: false\'s tier on the axon\'s spike: per-step control at rtol, wit
   for (let k = 0; k < a.length; k++) worst = Math.max(worst, Math.abs(a[k] - b[k]));
   assert.ok(worst <= 3.1e-3, `max |ΔV_m| ${(worst * 1e3).toFixed(3)} mV`);
   assert.ok(off.diagnostics.accepted < 190, `${off.diagnostics.accepted} steps`);
+  // Five records per frame (0.25 ms) keep both edges of the pulse on frame boundaries.
+  const frames = paced((from, times) => dev.advance({ from, to: times.at(-1), I, record: { times }, promise: false }), rest, off.trace.t, 5, Vm);
+  const error = maxDifference(b, frames.values);
+  assert.ok(error <= 3.1e-3, `${error * 1e3} mV against one per-step call`);
+  assert.ok(maxDifference(a, frames.values) <= 3.1e-3, 'the frame trace also meets the promised-trace tier');
+  assert.ok(frames.steps <= 1.3 * off.diagnostics.accepted, `${frames.steps} paced steps against ${off.diagnostics.accepted}`);
 });
 
 test('promise: false: a call that starts on a knot of its waveform restarts its steps there, as a call stepping across the knot does', () => {

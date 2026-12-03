@@ -134,7 +134,9 @@
 // currentError and voltageError absent (not NaN), and its state carries no error
 // (state.carried.unpromised: a promised call from it starts its promise there, as from a solve's state,
 // diagnostics.start 'unpromised'; a lost estimate still refuses). Refusals are as ever: Newton's and the
-// model's. Its tier is what that measures (test2/advance-promise-off.test.js): the Fe CV recorded every mV,
+// model's. An adaptive frame carries the controller's next step separately from the last accepted step.
+// A frame starting on a waveform knot restarts its history, and a drive jump projects a new start.
+// Its tier is what that measures (test2/advance-promise-off.test.js): the Fe CV recorded every mV,
 // 493 steps (the unrecorded call's), within 2.34e-2 A/m² of the promised trace, 1.0e-3 of the 22.66 A/m²
 // peak, worst at the first record time past the vertex, a knot, where the steps restart with BE and that
 // step's current is its mean (elsewhere within 1.5e-2, the steps' own error at their ends); the axon's
@@ -1347,9 +1349,8 @@ function attemptRun(model, state, drive, options, control, leases) {
 
   // The trace (options.record): at each record time, each terminal's V (the drive's where held at a
   // voltage, else its unknown), its current (the accepted step's, as the state's terminals report
-  // it) and passed, the charge it has passed into the device since the call began (C/m²): the
-  // trapezoid of the step-end currents over each step (the first step after the start or a jump, the
-  // step's own current where the start's isn't known), and each jump's impulse whole. Each record time is
+  // it) and passed, the charge it has passed into the device since the call began (C/m²), booked by
+  // each step's time formula (bookCharge) with each jump's impulse whole. Each record time is
   // landed on (the step cut to end there), except under promise: false, where one inside a step is read
   // from that step's interpolant (denseRecord).
   const nt = nextV.length;
@@ -1525,10 +1526,11 @@ function attemptRun(model, state, drive, options, control, leases) {
   const capIn = !fixed && typeof drive === 'function' && state?.history?.cap > 0 && Number.isFinite(state.history.cap) ? state.history.cap : 0;
   // (none for a drive linear between its breakpoints, options.linearDrive: no sample can miss a feature)
   const maxStep = !fixed && typeof drive === 'function' && opts.linearDrive !== true ? Math.min(opts.maxStep, Math.max(opts.minStep, span / 32, capIn)) : opts.maxStep;
-  // (a state a budget stopped carries the step its control proposed next, history.next: the straight
-  // run's next step, after a breakpoint it stopped on too, where the straight run's control carries on,
-  // a jump's projection then taking the shorter of it and a starting step as there)
-  const nextIn = state?.history?.next > 0 && Number.isFinite(state.history.next) ? state.history.next : null;
+  // (history.next is the controller's proposal. At a newly encountered knot start afresh, as before.
+  // A budget stop on an already processed edge keeps the straight run's proposal. At a jump the
+  // projection below limits the proposal by a starting step on the new drive.)
+  const next = state?.history?.next;
+  const nextIn = (edges[0] !== t0 || state?.atBreakpoint) && next > 0 && Number.isFinite(next) ? next : null;
   let step = Math.min(opts.step ?? opts.initialStep ?? nextIn ?? (dtLast && !switched ? dtLast : startingStep(L, old, span, noScale)), maxStep);
   if (!fixed) step = Math.max(opts.minStep, step);
   const lastRejection = () => diagnostics.lastRejection ? `: ${diagnostics.lastRejection}` : '';
@@ -2013,9 +2015,10 @@ function attemptRun(model, state, drive, options, control, leases) {
       // Target the interior of the error limit so small changes in the next defect
       // do not repeatedly send an otherwise smooth trajectory through rejection.
       step = Math.min(maxStep, Math.max(opts.minStep, h * Math.max(0.5, Math.min(2, 0.75 * ratio))));
-      // (a step cut short to land on a record time, or to reach it evenly, says nothing against the step it was cut from:
-      // where its error asks for no smaller step, the next is the one the control had proposed)
-      if ((landed || even) && h < intended && 0.75 * ratio >= 1) step = Math.max(step, Math.min(maxStep, intended));
+      // (a step shortened for a landing, including a per-step frame's endpoint, says nothing against
+      // the proposal where the error asks for no smaller step)
+      const clipped = landed || even || (!promised && time === t1);
+      if (clipped && h < intended && 0.75 * ratio >= 1) step = Math.max(step, Math.min(maxStep, intended));
       // the e-fold cap (control.cap, the head): BDF2 loses z²/3 of a decaying mode per e-fold, z = h over
       // the scale's e-fold time, z²/(3·rtol) of the scale; z ≤ f·√(72·rtol)/(E + 8) keeps the sum since
       // the jump under 3·f² of it
@@ -2236,9 +2239,10 @@ function attemptRun(model, state, drive, options, control, leases) {
       ...(impulses.length && { impulses }),
       carried: !promised ? { unpromised: true } : carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, ...(control.cap && { capped: true }) },
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
-        // (at a budget's stop, the step the control proposed next: the next frame takes it, so a chain
-        // of frames steps as the straight run does)
-        ...(budgetStop && !fixed && { next: step, ...(typeof drive === 'function' && opts.linearDrive !== true && { cap: maxStep }) }),
+        // (a budget stop or a completed per-step frame carries the proposal separately from the
+        // accepted step. A completed frame ending on a breakpoint leaves a fresh start.)
+        ...(!fixed && (budgetStop || (!promised && accepted && !atBreakpoint)) && { next: step }),
+        ...(budgetStop && !fixed && typeof drive === 'function' && opts.linearDrive !== true && { cap: maxStep }),
         wobble: { turns: [...turns], sign: turnSign, since: sinceTurn, flip: lastFlip, period },
         ...((passL.some((x) => x > 0) || postUntil.some((x) => x >= time)) && { passage: { L: Array.from(passL), post: Array.from(postL), until: Array.from(postUntil) } }),
         // (errorEstimate 'milne': its predictor's chain, the sample before previous, the charges passed over
