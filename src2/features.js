@@ -133,6 +133,7 @@ export const key = {
   lambda: (g) => `lam@${g}`,
   pressure: (r) => `pres@${r}`,
   outside: (side, i) => `out@${side}:${i}`,
+  portOutside: (name, i) => `port@${name}:${i}`,
 };
 
 const affine = (terms, constant = 0, drive = [], refs = []) => ({ terms, constant, drive, refs });
@@ -1131,7 +1132,7 @@ function reaction(spec, k, r) {
 function port(spec, k) {
   const { species, VT, RT } = spec, p = spec.ports[k], name = p.name;
   const unknowns = [], channels = [], stores = [], holds = [];
-  const outside = (i) => `port@${name}:${i}`, outsides = new Set();
+  const outside = (i) => key.portOutside(name, i), outsides = new Set();
   // the outside phase's level of species i: z·(V̂ + offset/V_T), or a neutral one's μ/RT
   const levelOf = (i, l) => (species[i].z === 0 ? affine([], l.mu / RT, [], [[i, 1]]) : affine([], (species[i].z * l.offset) / VT, [[name, species[i].z]], [[i, 1]]));
   const outsideLevel = (i, level) => {

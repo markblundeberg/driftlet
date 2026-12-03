@@ -150,27 +150,36 @@ three-port Y, a non-convex store, all unwarned (test2/equilibrium-claim.test.js,
 equilibrium a device on any admitted mesh is a passive, reciprocal network to rounding, checked
 feature by feature with test2/equilibrium-claim.js's checks).
 
-The remedy that keeps `'bulk'`'s alignment is a pinned plate at the neutral end's, a contact's
-zeroCharge `'neutral'`: the refusal names it first where it can place the end. definition.js
-`neutralPlan` says, from the structure, what fixes each charged species at the end node at
-equilibrium: a held species at its level; a rate-linked one at its link's outside level (where the
-link passes nothing); an immobile one nothing makes or takes at its c0; one a reaction running there
-ties to known levels, its only unknown participant, at zero affinity (a minority beside its majority
-under SRH); a site's states (immobile species the running reactions turn into each other one for one,
-the rest of each reaction known) apart by those zero affinities, their total their c0s there. A
-charged species left over is refused by name with why: one that moves and is blocked, untied, is the
-whole device's to place (its conserved total, spread by the field), and a port reaching the end node
-or a Maxwell–Stefan mixture is outside the plan. alignment.js then reads the records' own stores in
-the end box's Gauss row (what a `'bulk'` end's neutrality row counts) at V = 0, finds φ̂ by bisection
-on the box's charge (each site's root level by bisection inside it), checks that every reaction it
-read with all its levels known stands at zero affinity (two captures beside e⁻ and h⁺ held at different
-levels don't: no equilibrium to align to, refused), and writes −φ̂·V_T into the plate's hold before
-layout. It is computed once per compile, a property of the device: every level moves with V and φ̂
-with it, so it is V's alone to shift, and re-aligning with the state would be `'bulk'` again, the
-end neutral at every instant and the plate's work unbooked. With every species held it is `'bulk'`,
-to rounding (test2/pinned-neutral.test.js); at a steady state whose held levels fix the rest (a trap
-at the end node: its captures balance at the held carriers' levels) the end box is neutral again, and
-the plate holds charge only in transients and under a rate link's current.
+A pinned plate with zeroCharge `'neutral'` puts the alignment at the end box's neutral point at
+the common zero-voltage reference. definition.js's `neutralPlan` takes held levels from the end
+contact and any port that holds them there. It uses the outside level for a rate link, including
+a port's. Every terminal is at zero for this calculation, with charged offsets and neutral
+chemical potentials kept. Reservoirs of the same species must agree there. A port that adds
+its own plate charge to the end box requires an explicit alignment.
+
+An immobile species that nothing makes or takes counts at its c0. The plan uses zero affinity
+to tie a reaction's one unknown participant to known levels. When reactions interconvert
+immobile site states one for one, the plan uses their zero-affinity level differences and
+conserves the sum of their c0s. A blocked mobile species whose level is still unknown takes its
+end composition from the device's conserved inventory and is refused by name.
+
+alignment.js reads the compiled Gauss stores and bisects the box's charge in φ̂, with a nested
+bisection for each site's total. It checks the relevant affinities, so two trap captures beside
+electrons and holes held apart still refuse the alignment. The same charge root works for
+Maxwell–Stefan gases and one-volume-carrier liquids with ε > 0 because their stores have
+no λ̃ term. A finite root requires mobile charge and charge of both signs, counting the fixed
+charge. At a volume-open end, the held composition at the root must satisfy
+$`\sum_i \bar{v}_i c_i = 1`$. In a strictly neutral Maxwell–Stefan liquid the closure pressure
+enters the stores and the `'bulk'` boundary solves neutrality and volume closure together.
+A pinned contact there requires a diffuse layer.
+
+The plate takes −φ̂·V_T once per compile. It follows its own terminal when that voltage changes.
+An independently driven port can then move its species away from the reference and charge the
+plate. With all species held by the end contact and a compatible reservoir, the plate gives
+`'bulk'`'s steady currents and potentials (test2/pinned-neutral.test.js and
+test2/neutral-plate-ends.test.js). The same alignment also applies to a trap at steady state
+when the held levels still fix the capture equilibria. A rate link can draw its species away
+from that reference under current.
 
 Every driver takes the drives. advance keeps the terminal's storage across a jump, so a step in a
 held current passes no impulse. That storage includes another terminal's plate in its boxes, a
@@ -942,17 +951,22 @@ that doesn't bring it inside three times (advance.js's head). A terminal whose V
 held current's) is held the same way on its V's carried error (`voltageError`) against
 $`(\mathrm{rtol} + \mathrm{atol})\,V_T`$, at the end and at each landing of a trace: that error is no
 decaying mode's (the axon's upstroke, $`V_m`$ growing on its own, went as rtol), so its rerun steps as at
-a tighter rtol instead of capping steps to an e-fold time. Each call is first tried with each step's
-error held to rtol ($`\kappa = 1`$) and kept where the carried error reads every held current, floating V,
-potential and stored amount within twice its scale at the end and at each landing (a potential's
-$`|E_r|`$ against $`\mathrm{rtol} + \mathrm{atol}`$, a store's change from the state to the state plus $`sE`$,
-through `storage.js`, against its rtol scale). It is abandoned at the first landing over twice, once a
-state's carried error passes six times (twice the promise) mid-call, or where it comes to rest after
-turns its steps didn't time and `stability()` finds the rest unstable; then the call runs with each
-step at $`\kappa\cdot\mathrm{rtol}`$, $`\kappa = \sqrt{\mathrm{rtol}}`$, and its reruns, as before
-(`diagnostics.trial`). Where errors are forgotten the try is the promise at a third to a half of the
-work, the Fe CV recorded every mV at 0.62×; where they accumulate or grow (a 1 nM trace, an axon's upstroke,
-a current inside its decay) it costs 1.04–1.3× (2.0/kappa-carried, 2.0/crossing-scale). An adaptive BE step
+a tighter rtol instead of capping steps to an e-fold time. Each step's error is held to
+$`\kappa\cdot\mathrm{rtol}`$, $`\kappa = \sqrt{\mathrm{rtol}}`$. The returned state is judged at the end
+the same way: its carried error on every $`\hat\phi`$, level and stored amount (a potential's $`|E_r|`$
+against its tolerance, a store's change from the state to the state plus $`sE`$, through `storage.js`,
+against its rtol scale; the worst in `diagnostics.currentPromise.state`) over twice its scale reruns the
+call as a floating V's does (`diagnostics.stateRerun`), and over three times after that, or carried in
+over three times, is said by the warning `advance.state-error`, the state returned rather than refused (a
+limit cycle's phase or a trace's foot can be past its promise where every current and V is within
+theirs). Each potential's tolerance is $`(\mathrm{rtol} + \mathrm{atol})`$ RT weighed up two ways: a
+level by amountAtol, to $`\mathrm{amountAtol}\cdot A/(\partial S/\partial\eta)`$ where that is larger (an
+amount under amountAtol/rtol held to amountAtol on its level as on its amount, weighed at each step's
+start), and any potential past 40 RT of motion since the promise began to $`1/40`$ of its largest
+excursion, its start and excursion carried in `state.carried.excursion` (and mapped by `carry()` as the
+error is). (A first try at $`\kappa = 1`$, kept where everything read within twice its scale, was removed:
+it saved 2–7% at rtol 1e-3 and 1e-4 and cost 16% at 1e-6, and the fifteen devices came out less accurate
+under it; 2.0/promise-scales.) An adaptive BE step
 carries its own error from its half steps, $`2(\text{coarse} - \text{fine})`$, where the Taylor defect
 $`(h^2/2)\dot F`$ counted a relaxation the step damps as truncation (233× the truth after the CV's vertex). The returned state also carries each
 face tie's flux or displacement
@@ -1384,7 +1398,9 @@ current where steady's ramp stalls, V's rate; the run-away is the model's transi
 that ends at a steady state stability() finds unstable after steps long against an oscillation it
 followed (`advance.unstable-rest`: the mode's growth rate and period, the step that damped it), a call
 `budgetMs` stopped short of its end (`advance.budget`: the time reached, and where it is, a promise over
-3× there that a frame can't rerun; `branch.budget`: the V reached, and how to continue), a branch event
+3× there that a frame can't rerun; `branch.budget`: the V reached, and how to continue), a returned
+state's carried error over 3× its scale after its reruns or carried in (`advance.state-error`: the row or
+store in `where`, its ratio, error, scale and what was carried in), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
 impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`), and a stability
 verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression

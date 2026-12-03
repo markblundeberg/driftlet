@@ -43,6 +43,8 @@
 // past an electrode's limiting current: its exhausted species, the limit, V's rate), 'advance.unstable-rest'
 // (a call ending at a steady state a growing mode leaves, stepped over: its growth rate and period), 'branch.unlocated',
 // 'advance.budget' (a call budgetMs stopped short of to: the time reached, and a promise over 3× there),
+// 'advance.state-error' (a returned state's carried error over 3× its scale after its reruns, or carried in:
+// where, its ratio, error and scale),
 // 'branch.budget' (a branch budgetMs stopped short of to: the V reached, and how to continue),
 // 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
 // covering under half its region, on every result of the device: a profile is in device x), 'carry.charge' (a held voltage's stored

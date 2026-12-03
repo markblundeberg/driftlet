@@ -46,8 +46,8 @@ function decayRate(def, name, cRef, length, tau, mean) {
   const amp = (state) => { const sol = solution(m, state), c = cOf(sol, name, cRef); let a = 0; for (let g = 0; g < c.length; g++) a += (g === 0 || g === c.length - 1 ? 0.5 : 1) * (c[g] - mean) * Math.cos((Math.PI * sol.x[g]) / length); return a; };
   // (rtol 1e-8, atol 1e-10: the cosine, 1e-4 of the mean, is a small signal on a large background, and the
   // promise holds each level to (rtol + atol) RT, δc/c, and each amount to rtol of the background; at rtol 1e-6
-  // advance's try at κ = 1 is kept with the rate 0.66% off at x_A 0.1, inside that promise and past the grid's
-  // error this test reads, where κ = √rtol had landed 31× inside it: advance.js's head)
+  // the try at κ = 1 advance had (removed) kept the rate 0.66% off at x_A 0.1, inside that promise and past the
+  // grid's error this test reads, where κ = √rtol had landed 31× inside it: advance.js's head)
   const a1 = advance(m, null, {}, { t1: 0.2 * tau, rtol: 1e-8, atol: 1e-10 });
   assert.ok(a1.ok, a1.reason);
   const a2 = advance(m, a1.state, {}, { t0: 0.2 * tau, t1: 0.7 * tau, rtol: 1e-8, atol: 1e-10 });

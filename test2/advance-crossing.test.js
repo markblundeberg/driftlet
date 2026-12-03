@@ -13,8 +13,6 @@ import { semiconductor, ohmic, ramp, units } from '../src2/kit.js';
 import { cvCell, sweep } from './cv-fixtures.js';
 
 const rtol = 1e-3, atol = 1e-10;
-// (a budget never spent: no try, the call at κ = √rtol from the start)
-const STRICT = { budgetMs: 1e9 };
 // each landing's own scale, rtol·|I| + currentAtol + its resolution, and the passage size Z its scale says
 const own = (T, n) => rtol * Math.abs(T.current[n]) + atol + T.currentResolution[n];
 const passage = (T, n) => (T.currentScale[n] - atol - T.currentResolution[n]) / rtol;
@@ -28,16 +26,15 @@ const CV_REF = [[1.81, 0.4677320174541188], [6.0, 8.535303564247508], [6.01, 8.4
   [8.5, -0.2257042034573644], [8.51, -0.43563465108327104], [8.52, -0.6502879704139852], [8.53, -0.8696573235426862], [8.54, -1.0937269279798858],
   [8.55, -1.3224715743268682], [8.56, -1.5558561502866977], [8.57, -1.7938351742944143], [8.58, -2.036352342195053], [8.59, -2.2833400905289563], [8.6, -2.5347191803568156]];
 
-test('the Fe CV recorded every mV: its try kept at κ = 1, each landing within its scale, the crossing judged against its passage, the estimate after the vertex honest', () => {
+test('the Fe CV recorded every mV: each landing within its scale, the crossing judged against its passage, the estimate after the vertex honest', () => {
   const m = compile(cvCell()), sw = sweep(0.1), start = solve(m, null, { V: { left: sw.from } });
   assert.ok(start.ok, start.reason);
   const call = (o = {}) => advance(m, start.state, sw.drive, { t1: sw.period, breakpoints: sw.breakpoints, record: { every: 0.01 }, ...o });
-  const r = call(), k = call(STRICT);
-  assert.ok(r.ok && k.ok, r.reason ?? k.reason);
-  // (measured: 6,390 factorizations against κ = √rtol's 7,128 once the O(h²) current check dropped κ;
-  // previously 10,239 under κ on the current check, and 13,502 before the crossing scale when the try abandoned)
-  assert.equal(r.diagnostics.trial?.kept, true, JSON.stringify(r.diagnostics.trial));
-  assert.ok(r.diagnostics.factorizations < 0.95 * k.diagnostics.factorizations, `${r.diagnostics.factorizations} factorizations against κ = √rtol's ${k.diagnostics.factorizations}`);
+  const r = call();
+  assert.ok(r.ok, r.reason);
+  // (measured: 7,128 factorizations at κ = √rtol; 6,390 under the try at κ = 1 it kept, which was removed
+  // (2.0/promise-scales); 10,239 under κ on the current check, and 13,502 before the crossing scale)
+  assert.ok(r.diagnostics.factorizations < 7500, `${r.diagnostics.factorizations} factorizations`);
   const T = r.trace.terminals.left, at = (t) => r.trace.t.findIndex((x) => Math.abs(x - t) < 1e-9);
   for (const [t, I] of CV_REF) {
     const n = at(t), err = T.current[n] - I;
@@ -50,11 +47,15 @@ test('the Fe CV recorded every mV: its try kept at κ = 1, each landing within i
   assert.ok(Math.abs(T.currentError[z] / errZ - 1) < 0.05, `the estimate at the crossing: ${T.currentError[z]} against ${errZ}`);
   // away from any zero, rtol·|I| (the peak's lobe, 1.81 s)
   assert.ok(Math.abs(T.currentScale[at(1.81)] / own(T, at(1.81)) - 1) < 1e-9, 'away from a zero, rtol·|I|');
-  // the vertex: the BE step after it reads its own error from its half steps (1.11× the truth; the Taylor defect
-  // read 233×, the double layer's relaxation counted as truncation). (The BDF2 step after it still over-reads:
-  // 6.02 s, −244× the truth, 1.45× its scale; not asserted.)
-  const v = at(6.01), errV = T.current[v] - CV_REF[2][1];
-  assert.ok(Math.abs(T.currentError[v] / errV - 1) < 0.25, `the estimate after the vertex: ${T.currentError[v]} against ${errV}`);
+  // the vertex, at κ = 1 (errorControl 'local': per-step control, the steps the removed try took, long against the
+  // double layer's relaxation after it): the BE step after it reads its own error from its half steps (8.9e-5 A/m²
+  // for 8.0e-5, 1.11×; the Taylor defect read 0.0186, 233×, the relaxation counted as truncation). (The BDF2 step
+  // after it still over-reads: 6.02 s, −244× the truth, 1.45× its scale; not asserted. At κ = √rtol, above, the
+  // error there is 2.2e-5, 0.3% of its scale, and both forms read it within 0.5% of the scale.)
+  const loc = call({ errorControl: 'local' });
+  assert.ok(loc.ok, loc.reason);
+  const TL = loc.trace.terminals.left, v = loc.trace.t.findIndex((x) => Math.abs(x - 6.01) < 1e-9), errV = TL.current[v] - CV_REF[2][1];
+  assert.ok(Math.abs(TL.currentError[v] / errV - 1) < 0.25, `the estimate after the vertex: ${TL.currentError[v]} against ${errV}`);
 });
 
 // The Fe cell held 10 mV above its rest and stepped to 2 mV: its surface still holds the anodic steady state's

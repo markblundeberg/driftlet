@@ -394,6 +394,10 @@ function carryRun(model, old, state) {
   // (advance's carried error, mapped as the unknowns are: rule 6)
   const was = state.carried, E = was?.E instanceof Float64Array && was.E.length === OL.n ? new Float64Array(L.n) : null;
   const noLo = E && new Float64Array(OL.n), twoE = new Float64Array(2);
+  // (and where the promise began, each potential's start and largest excursion: advance's head. A terminal
+  // voltage the old device held as a drive starts its excursion here, from its drive)
+  const was2 = E && was.excursion?.from instanceof Float64Array && was.excursion.from.length === OL.n && was.excursion.most instanceof Float64Array && was.excursion.most.length === OL.n ? was.excursion : null;
+  const exFrom = was2 && new Float64Array(L.n), exMost = was2 && new Float64Array(L.n);
   let exact = true;
   const invented = [];
   for (let s = 0; s < L.n; s++) {
@@ -404,13 +408,14 @@ function carryRun(model, old, state) {
       if (!along(list, m.w, state.u, state.uLo, two)) exact = false;
       u[s] = two[0]; uLo[s] = two[1];
       if (E) { along(list, m.w, was.E, noLo, twoE); E[s] = twoE[0]; }
+      if (was2) { along(list, m.w, was2.from, noLo, twoE); exFrom[s] = twoE[0]; along(list, m.w, was2.most, noLo, twoE); exMost[s] = twoE[0]; }
       continue;
     }
     const o = from.named.get(m.name);
-    if (o !== undefined) { u[s] = state.u[o]; uLo[s] = state.uLo[o]; if (E) E[s] = was.E[o]; continue; }
+    if (o !== undefined) { u[s] = state.u[o]; uLo[s] = state.uLo[o]; if (E) E[s] = was.E[o]; if (was2) { exFrom[s] = was2.from[o]; exMost[s] = was2.most[o]; } continue; }
     const tv = /^V@(.+)$/.exec(L.keys[s]);
     const t = tv ? old.terminals.findIndex((q) => q.name === tv[1]) : -1;
-    if (t >= 0) { u[s] = oldDrive[t]; uLo[s] = 0; continue; } // (a terminal the old device held at V: its drive)
+    if (t >= 0) { u[s] = oldDrive[t]; uLo[s] = 0; if (was2) exFrom[s] = oldDrive[t]; continue; } // (a terminal the old device held at V: its drive)
     invented.push(L.keys[s]);
   }
   need(!invented.length, `the new device has ${invented.slice(0, 4).map((k) => named(model.spec, k)).join('; ')}${invented.length > 4 ? ` and ${invented.length - 4} more` : ''}, which the state has nothing to say about: carry would have to invent ${invented.length > 1 ? 'them' : 'it'}`);
@@ -492,7 +497,7 @@ function carryRun(model, old, state) {
     modelKey: model.key, u: out.u, uLo: out.uLo, targets, driveSample: drive, controls: model.controlsOf(drive),
     status: steady ? 'steady' : 'carried', ...(state.time !== undefined && { time: state.time }),
     ...(steady && state.certified && { certified: state.certified }), ...(terminals && { terminals }),
-    ...(E ? { carried: { E, efolds: was.efolds ?? 0, ...(was.capped && { capped: true }) } } : was?.lost ? { carried: { lost: was.lost } } : was?.unpromised && { carried: { unpromised: true } }),
+    ...(E ? { carried: { E, efolds: was.efolds ?? 0, ...(was2 && { excursion: { from: exFrom, most: exMost } }), ...(was.capped && { capped: true }) } } : was?.lost ? { carried: { lost: was.lost } } : was?.unpromised && { carried: { unpromised: true } }),
   };
   return { ok: true, state: next, warnings, carried: { exact: switchOnly || exact, switched: switchOnly, ...(Object.keys(charges).length && { charges }) } };
 }
