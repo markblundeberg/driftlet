@@ -331,22 +331,60 @@ test('a concentrated binary electrolyte\'s steady polarization (t⁰₊ = 0.3): 
   assert.equal(solve(over, null).ok, false, 'past the limiting current');
 });
 
-test('past the limiting current the ramp names the runaway, a level run toward zero concentration, and tries no target at or past it again: the same stall, in under half the factorizations', () => {
-  // (the cell above at 1.05 of its limit on 80 cells, whose grid's own limit is 99.67% of the way there
-  // (1.0465 of the continuum's, at 95.24%). Its ramp's step from 87.5% to the controls ran the depleted
-  // end's X⁻ from 4.8e-2 of its most to 1.6e-31 in 200 iterations; it then tried f = 1 again from 0.9375,
-  // 0.96875, … 0.996, 400 iterations each: 2,897 factorizations, 1,085 without them (stefan-leftovers).
-  // The bisection below the target is kept, so the stall is where it was, to the bit: advance.runaway
-  // takes rampStalled × I as the limiting current, and stopping at the first runaway would say 87.5%)
+test('past the limiting current the ramp names the runaway, a level run toward zero concentration, and tries its target once more only from the bisection\'s floor: the same stall, in under half the factorizations', () => {
+  // (the cell above at 1.05 of its limit on 80 cells. Its ramp's step from 87.5% to the controls ran the
+  // depleted end's X⁻ from 4.8e-2 of its most to 1.6e-31 in 200 iterations; it then tried f = 1 again from
+  // 0.9375, 0.96875, … 0.996, 400 iterations each: 2,897 factorizations, 1,085 without them
+  // (stefan-leftovers), 1,092 with the one retry from the floor (review-dec3c F1). The bisection below the
+  // target is kept, so the stall is where it was, to the bit: 99.67%, 1.046539 of the continuum's limit,
+  // which advance.runaway takes (rampStalled × I) as the limiting current, where stopping at the first
+  // runaway would say 87.5%. It is not where the grid's states end: from cold, currents past it up to
+  // 1.0466 converge (review-dec3c F6), so the refusal says so, and gives no fold hint)
   const { ilim } = polarization(1000, 1e-4);
   const m = compile(electrolyte({ c0: 1000, L: 1e-4, right: { I: 1.05 * ilim, ...li(1000) }, grid: { hmin: 1e-4 / 80, hmax: 1e-4 / 80 } }));
   resetOperatorWork();
   const r = solve(m, null), n = operatorWork.factorizations, w = r.diagnostics.runaway;
   assert.equal(r.ok, false, 'past the limiting current');
   assert.equal(r.diagnostics.rampStalled, 0.9967041015625, 'the stall, where the bisection put it before');
-  assert.ok(w && ['Li+', 'X-'].includes(w.species) && w.node === 0 && w.step[0] === 0.875 && w.step[1] === 1 && w.ratio[0] > 1e-2 && w.ratio[1] < 1e-25 && w.nearest > 0.9967 && w.nearest < 0.997, JSON.stringify(w));
-  assert.match(r.reason, /^the drive ramp stalled at 99\.67% of the way to the controls: .*\. On its step from 87\.50% to 100\.00% Newton ran the level of (Li\+|X-) at x = 0 m \(node 0, the left end of region 'el'\) toward zero concentration, from [0-9.]+e-2 of its most in the device to [0-9.]+e-3[0-9] \(Newton did not converge in 200 iterations: .*\); the nearest target where a step did the same was 99\.68%, and the ramp tried nothing at or past it again/);
+  assert.ok(w && ['Li+', 'X-'].includes(w.species) && w.node === 0 && w.step[0] === 0.875 && w.step[1] === 1 && w.ratio[0] > 1e-2 && w.ratio[1] < 1e-25 && w.nearest > 0.9967 && w.nearest < 0.997 && w.retried === true, JSON.stringify(w));
+  assert.match(r.reason, /^the drive ramp stalled at 99\.67% of the way to the controls: .*\. On its step from 87\.50% to 100\.00% Newton ran the level of (Li\+|X-) at x = 0 m \(node 0, the left end of region 'el'\) toward zero concentration, from [0-9.]+e-2 of its most in the device to [0-9.]+e-3[0-9] \(Newton did not converge in 200 iterations: .*\); the nearest target where a step did the same was 99\.68%, tried once more from 99\.67%, the bisection's floor below it, and failed as above\. The stall is where Newton's steps from the ramp's last state failed, not a bound on the steady states/);
+  assert.doesNotMatch(r.reason, /fold/, 'a level run toward zero has no other leg to branch to');
   assert.ok(n < 1500, `${n} factorizations`);
+});
+
+// Far past the limit, 4.18 of it on 80 cells: the ramp's stall lands at the same current, 1.046531 of the
+// continuum's limit (1.046539 from 1.05), and the step after a lifted ceiling grows again from the retry's,
+// doubling: grown from the step before the ceiling instead, it reached far past the target it had just
+// lifted, and every such reach ran away, at up to 400 iterations: 3,310 factorizations against 1,256
+// (1,104 with no retry, 6,798 before the ceiling: review-dec3c F1, F6).
+test('far past the limiting current the ramp stalls at the same current, its steps after a lifted ceiling growing from the retry\'s', () => {
+  const { ilim } = polarization(1000, 1e-4);
+  const m = compile(electrolyte({ c0: 1000, L: 1e-4, right: { I: 4.18 * ilim, ...li(1000) }, grid: { hmin: 1e-4 / 80, hmax: 1e-4 / 80 } }));
+  resetOperatorWork();
+  const r = solve(m, null), n = operatorWork.factorizations;
+  assert.equal(r.ok, false, 'past the limiting current');
+  assert.ok(Math.abs(r.diagnostics.rampStalled * 4.18 - 1.04654) < 1e-3, `stalled at ${r.diagnostics.rampStalled} of 4.18`);
+  assert.ok(r.diagnostics.runaway?.retried === true, JSON.stringify(r.diagnostics.runaway));
+  assert.ok(n < 2000, `${n} factorizations`);
+});
+
+// A runaway on the step onto the controls themselves: before the retry from the bisection's floor, the
+// ceiling it set sat at f = 1, so the ramp approached it by halves to 1 − 2⁻¹³ and was refused there,
+// "stalled at 99.99%", where the cell converged before the ceiling: on 80 cells at 1.045–1.0465 of the
+// continuum's limit (12–14 ramp steps, 2,017–2,496 factorizations; refused in 712–772 with the ceiling),
+// and on 20 at 1.20 (review-dec3c F1). These states are past the continuum's limit, the end box at
+// 1e-98 to 1e-161 of the bulk: roots of the grid's equations, which check(r)'s grid item fails (check.test.js).
+test('a ramp whose step onto the controls ran away reaches them from the bisection\'s floor: past the continuum\'s limit, under the grid\'s, the solve converges', () => {
+  const { ilim } = polarization(1000, 1e-4);
+  for (const [cells, frac, most] of [[80, 1.046, 1000], [20, 1.2, 1000]]) {
+    const m = compile(electrolyte({ c0: 1000, L: 1e-4, right: { I: frac * ilim, ...li(1000) }, grid: { hmin: 1e-4 / cells, hmax: 1e-4 / cells } }));
+    resetOperatorWork();
+    const r = solve(m, null), n = operatorWork.factorizations;
+    assert.ok(r.ok, `${cells} cells at ${frac} of the limit: ${r.reason}`);
+    assert.ok(r.diagnostics.ramp > 0 && n < most, `${cells} cells at ${frac}: ramp ${r.diagnostics.ramp}, ${n} factorizations`);
+    const e = solution(m, r.state).electrolytes[0];
+    assert.ok(Math.min(...e.c) < 1e-90 * 1000, `the depleted end at ${Math.min(...e.c)}`);
+  }
 });
 
 test('stability\'s state term at a frozen solvent reads the state\'s measured distance: the solvent\'s rows, fed by the velocity alone, are solved to the velocity\'s resolution', () => {

@@ -75,7 +75,8 @@
 // equilibrium, a ramp from every terminal at the first's voltage, halving its steps where one
 // fails, each step's Newton from the line through the last two accepted points (and from the last
 // where that fails), and no step reaching for a target where one ran a species toward zero
-// concentration (diagnostics.runaway: the ramp bisects below it). When Newton stalls before reaching the global identities on weakly coupled balances,
+// concentration (diagnostics.runaway: the ramp bisects below it, and tries it once more from the
+// bisection's floor). When Newton stalls before reaching the global identities on weakly coupled balances,
 // retry from the ramp's last certified state using the shared island row transformation and a
 // residual summed over the external channels.
 // If the ordinary policy refuses a physical identity after a failed probe,
@@ -392,10 +393,12 @@ const STAGNATION_RUN = 56, STAGNATION_DAMPING = 1 / 16, STAGNATION_FALL = 2;
 // device) fell most since the run's start, if it fell by a factor of at least 1000 (diagnostics.runaway:
 // { species, box, from, to }, the two ratios). A Stefan cell past its limiting current ran its depleted
 // end's Li⁺ from 2.7e-2 of its most to 1.8e-31 in 200 iterations, and the ramp then tried the same
-// target from nearer five times over, 400 iterations each (the drive ramp below takes such a target as
-// one past which there is no root and bisects below it). Measured over every ramp step of test2 and
+// target from nearer five times over, 400 iterations each (the drive ramp below bisects below such a
+// target and tries it once more only from the bisection's floor). Measured over every ramp step of test2 and
 // stress2 (stefan-leftovers, 3 Dec 2026): a step whose every run failed this way fell by 1e-11 or more,
-// and none of their targets was reached later; the other steps that failed at the cap or by an overflow
+// and none of their targets was reached later in the suites; outside them, the Stefan cell on 80 cells at
+// 1.045–1.0465 of its limit and on 20 at 1.20 reaches its controls from within 2e-4 of them after a step
+// from 0.875 ran away (review-dec3c F1); the other steps that failed at the cap or by an overflow
 // (a switch held past its fold, its runs at a stretch's law) fell by less than tenfold, and every
 // failed step in a solve that converged failed otherwise (stalled, or its system unsolved). It names
 // what Newton did, not that there is no root: the ramp's bisection below it is what looks for one.
@@ -1479,6 +1482,8 @@ export function exhaustedReactant(model, state) {
   return null;
 }
 
+// (a runaway's refusal: an electrode's exhausted reactant where there is one, never the fold)
+const limitingOnly = (model, ramped, state) => (ramped >= 0 && limitingHint(model, state, model.terminals[ramped].name)) || '';
 function foldHint(trail, name, model, state) {
   const limit = model ? limitingHint(model, state, name) : null;
   if (limit) return limit;
@@ -1731,17 +1736,26 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   // failed), ~10 s. From the secant, 10 stages (3 failed), ~0.8 s (loose-ends 3, item 5).
   // A step whose runs ran a species toward zero concentration (diagnostics.runaway, at the iteration
   // cap or an overflow: RUNAWAY_FALL above) sets a ceiling: no later step targets it or past it, each
-  // going half the way there at most, and where that half is under the bisection's floor the ramp
-  // stalls. Before, a success doubled the step back onto the target that had run away, and the Stefan
-  // cell past its limit tried f = 1 from 0.875, 0.9375, … 0.996, 400 iterations each, 1,800 of its
-  // 2,897 factorizations on 80 cells. The bisection itself is kept: its stall is advance.runaway's
-  // limiting current, and the fold hint reads its trail.
-  let previous = null, ceiling = Infinity, named = null, firstNamed = null;
+  // going half the way there at most. Where that half is under the bisection's floor, the ceiling's own
+  // target is tried once more, from there (within 2·RAMP_FLOOR of it): reached, the ceiling is lifted and
+  // the step grows again from that one; refused, the ramp stalls. Before the ceiling, a success doubled
+  // the step back onto the target that had run away, and the Stefan cell past its limit tried f = 1 from
+  // 0.875, 0.9375, … 0.996, 400 iterations each, 1,800 of its 2,897 factorizations on 80 cells. Without
+  // the retry, a target reachable only from nearer than a halving's reach was never reached: the same
+  // cell at 1.045–1.0465 of its limit, which converged before the ceiling in 2,017–2,496, was refused at
+  // 1 − 2⁻¹³ (review-dec3c F1); with it, 716–776. What bounds it: a failed retry ends the ramp (the
+  // halved step after it is under the floor), so each ceiling is retried once and costs one more trial
+  // (its secant and last-point runs, up to the iteration cap each); every ceiling is set by a failed
+  // trial, and the ramp's budget (a failure past 200 trials stalls it) bounds those, so lifts are finite.
+  // The bisection itself is kept: its stall is advance.runaway's limiting current.
+  let previous = null, ceiling = Infinity, named = null, firstNamed = null, retry = null;
   while (f < 1) {
     let next = Math.min(1, f + step), r;
     if (next >= ceiling) {
       next = f + (ceiling - f) / 2;
-      if (next - f < RAMP_FLOOR) r = named; // (the bracket below it is as fine as the bisection goes)
+      // (the bracket below it as fine as the bisection goes: the ceiling's own target once more, from
+      // its top, then the stall)
+      if (next - f < RAMP_FLOOR) { if (retry) r = named; else { retry = { from: f }; next = ceiling; } }
     }
     if (r) { /* no run */ } else if (previous) {
       const u = Float64Array.from(base.state.u), uLo = Float64Array.from(base.state.uLo), lean = new Float64Array(u.length);
@@ -1754,7 +1768,12 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       if (!r.ok && r.diagnostics.runaway && next < ceiling) { ceiling = next; named = r; firstNamed ??= { r, f, next }; }
     }
     if (r !== named || next < ceiling) steps++;
+    // (a target reached lifts its ceiling: the runaway there was the step's, not the target's. The step
+    // grows again from the retry's, doubling: past a target a step ran away from, a long one runs away
+    // again, at up to 400 iterations, where short ones converge in a few)
+    if (r.ok && next >= ceiling) { ceiling = Infinity; named = firstNamed = retry = null; step = Math.max(next - f, RAMP_FLOOR); }
     if (r.ok) { previous = { f, state: base.state }; base = r; f = next; track(f, r.state); step = Math.min(0.5, step * 2); continue; }
+    if (retry && next >= ceiling) retry.r = r;
     // (half the step taken, not the step asked for: clipped at the controls, a halved step that still
     // reaches past them is the same trial again, the same start and target, failing the same way. The
     // Stefan cell past its limit tried f = 0.875 → 1 three times over, 400 identical iterations each
@@ -1775,7 +1794,14 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     if (firstRefusal) return firstRefusal;
     // (the first step that ran away, from where the species was still at a concentration, and the nearest)
     const pct = (x) => `${(100 * x).toFixed(2)}%`, one = firstNamed?.r.diagnostics.runaway;
-    const toward = one ? `. On its step from ${pct(firstNamed.f)} to ${pct(firstNamed.next)} Newton ran eta@${one.box}:${one.species} toward zero concentration, from ${one.from.toExponential(2)} of its most in the device to ${one.to.toExponential(2)}${firstNamed.r === r ? '' : ` (${firstNamed.r.reason})`}; the nearest target where a step did the same was ${pct(ceiling)}, and the ramp tried nothing at or past it again` : '';
+    // (at the floor: the ceiling's target tried once more from the bracket's top, and failed, its reason r's)
+    const floor = !!one && retry?.r === r;
+    const toward = one ? `. On its step from ${pct(firstNamed.f)} to ${pct(firstNamed.next)} Newton ran eta@${one.box}:${one.species} toward zero concentration, from ${one.from.toExponential(2)} of its most in the device to ${one.to.toExponential(2)}${firstNamed.r === r ? '' : ` (${firstNamed.r.reason})`}; the nearest target where a step did the same was ${pct(ceiling)}, ` +
+      (floor ? `tried once more from ${pct(f)}, the bisection's floor below it, and failed as above` : 'and the ramp tried nothing at or past it again') +
+      // (not the fold hint: a level run toward zero is a limiting current's mark, a current with no other
+      // leg to branch to, and the stall isn't where the states end: the Stefan cell on 80 cells stalls at
+      // 1.046539 of the continuum's limit and converges at currents past it up to 1.0466: review-dec3c F6)
+      `. The stall is where Newton's steps from the ramp's last state failed, not a bound on the steady states (there may be some past it, with that level nearer zero still); a level run toward zero under the drive is the mark of a limiting current, which the controls are likely at or past` : '';
     const sites = one ? [one] : [];
     if (ramped >= 0 && f > 0) {
       const ws = workspace(model);
@@ -1783,8 +1809,8 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       const depleted = ranDown(ratios(rest), ratios(base.state));
       if (depleted) sites.push(depleted);
     }
-    const refusal = { ...r, [rampDepletion]: sites, reason: `the drive ramp stalled at ${pct(f)} of the way to the controls: ${r.reason}${toward}${foldHint(trail, model.terminals[ramped]?.name, ramped >= 0 ? model : null, base.state)}`,
-      diagnostics: { ...r.diagnostics, rampStalled: f, ...(one && { runaway: { species: model.spec.species[one.species].name, node: one.box, ratio: [one.from, one.to], step: [firstNamed.f, firstNamed.next], nearest: ceiling } }) } };
+    const refusal = { ...r, [rampDepletion]: sites, reason: `the drive ramp stalled at ${pct(f)} of the way to the controls: ${r.reason}${toward}${one ? limitingOnly(model, ramped, base.state) : foldHint(trail, model.terminals[ramped]?.name, ramped >= 0 ? model : null, base.state)}`,
+      diagnostics: { ...r.diagnostics, rampStalled: f, ...(one && { runaway: { species: model.spec.species[one.species].name, node: one.box, ratio: [one.from, one.to], step: [firstNamed.f, firstNamed.next], nearest: ceiling, retried: floor } }) } };
     // The global identities already give a diagnosis for this state. Retry
     // only a failure to converge the Newton iteration on the ramp.
     if (r.diagnostics.identities) return refusal;
@@ -1793,7 +1819,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     ladders.rampIsland++;
     retryAt = steps;
     step = 0.125;
-    ceiling = Infinity; named = firstNamed = null; // (island rows may reach what plain rows ran away from)
+    ceiling = Infinity; named = firstNamed = retry = null; // (island rows may reach what plain rows ran away from)
   }
   return { ...base, diagnostics: { ...base.diagnostics, ramp: steps, ...(firstRefusal && { islandRetry: steps - retryAt }) } };
 }
