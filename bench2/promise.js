@@ -43,12 +43,13 @@
 // opinion by another route, fixed-step BDF2 on a doubling grid extrapolated at order 2 (the fifteen-device
 // harness's reference), where the scenario holds its controls between calls, with that reference's own error.
 //
-//   npm run promise2                       every family, the summary's n cases each (40 without one)
+//   npm run promise2                       every family, 40 cases each, and the five seeds
 //   npm run promise2 -- --n 200            more cases (the long local mode; --jobs 2 on a shared machine)
 //   npm run promise2 -- cell 8             one case in full: its device, drive, runs and worst quantities
 //   npm run promise2 -- cell 8 --def f     …and write its definition and scenario to f
 //   npm run promise2 -- --save             write the summary as bench2/promise.json
-//   npm run promise2 -- --check            fails (exit 1) on a breach the summary doesn't list
+//   npm run promise2 -- --check            every family at the summary's n (20: CI's, about four minutes in
+//                                          four processes); fails (exit 1) on a breach the summary doesn't list
 //   npm run promise2 -- --shard 2/4        every fourth case, from the second (a CI matrix; --list names them)
 //   npm run promise2 -- --tree path        src2 and bench2/families.js of another tree (an old commit)
 //   npm run promise2 -- seed 4 --plant amount   the judge's own break: P's first quantity of that kind moved
@@ -85,11 +86,14 @@ const ATOL = 1e-7, CURRENT_ATOL = 1e-10, AMOUNT_FLOOR = 1e-30, EXCURSION = 40, F
 // GAP_LEAST at least; A never under REF_FLOOR (so P at 1e-8 has its A at 1e-10 and its B at 1e-9).
 const GAP = 100, GAP_LEAST = 10, REF_FLOOR = 1e-10;
 // Budgets in work, not milliseconds, so a run is the same on any machine (stress2's rule): a step costs
-// about its unknowns times its block's width, n²/nodes (0.3 µs of it on the machine this was sized on, a
-// 72-node cell of three ions and a 20-node solution of twelve species alike). P's attempts; and the
-// accepted steps a reference may be predicted to take (steps go as rtol^(−1/2): √gap times P's), past
-// which the gap shrinks, and under GAP_LEAST the case is counted 'reference too costly' with nothing spent.
-const P_WORK = 2.5e6, REF_WORK = 6e6;
+// about 800 + n²/nodes (its unknowns times its block's width, over a fixed part; 0.3 µs each on the
+// machine this was sized on: 0.3 ms a step of a 25-node diode, 0.6 of a 72-node cell of three ions, 1.1 of
+// a 20-node solution of twelve species). P's attempts over its whole chain; and the accepted steps a
+// reference may be predicted to take (steps go as rtol^(−1/2): √gap times P's), past which the gap
+// shrinks. A scenario P can't finish in its attempts, or whose reference at GAP_LEAST wouldn't fit, is
+// shortened: every time of it (its calls' ends, its waveforms' knots, its record times) times SHORTER, up
+// to SHORTENINGS times, the same drive faster and read sooner; only then is it counted not judged.
+const P_WORK = 2.5e6, REF_WORK = 8e6, SHORTER = 1 / 30, SHORTENINGS = 3;
 // (a reference's step cap: this fraction of √gap finer than P's mean step, A's; B's by the root of that)
 const FINER = 0.8;
 // the twin starts: how many beside P, and how far their low words are moved (thermal units)
@@ -482,6 +486,12 @@ function richardsonJudge(dev, startResult, scenario, P, rtol, w) {
   return { ok: true, worst };
 }
 
+// a scenario with every time of it times f
+function faster(scenario, f) {
+  const wave = (v) => (v && typeof v === 'object' && Array.isArray(v.t) ? { ...v, t: v.t.map((t) => t * f) } : v);
+  return { ...scenario, calls: scenario.calls.map((c) => ({ ...c, to: c.to * f, controls: Object.fromEntries(Object.entries(c.controls).map(([kd, m]) => [kd, Object.fromEntries(Object.entries(m).map(([name, v]) => [name, wave(v)]))])), ...(c.record && { record: c.record.map((t) => t * f) }) })) };
+}
+
 // --- one case
 function runCase(family, k, verbose = false) {
   const out = { family, k };
@@ -493,38 +503,48 @@ function runCase(family, k, verbose = false) {
   try {
     drawn = made.fixed ? { rtol: made.fixed.rtol, scenario: structuredClone(made.fixed.scenario) } : drawScenario(family, made, rng(hash(`promise ${family}`) + k), dev);
   } catch (e) { return { ...out, verdict: 'unbuilt', note: `the drive: ${e?.name ?? ''} ${first(e)}` }; }
-  const { rtol, scenario, numerics } = drawn;
+  const { rtol, numerics } = drawn;
+  let scenario = drawn.scenario;
   out.rtol = rtol;
   if (numerics) out.numerics = numerics;
   if (drawn.refused) return { ...out, verdict: 'refused', note: drawn.refused };
   out.kind = scenario.kind; out.calls = scenario.calls.length; out.to = scenario.calls.at(-1).to;
-  if (flag('def')) writeFileSync(flag('def'), JSON.stringify({ def: made.def, rtol, numerics, scenario }, null, 1));
   const body = () => {
     let start = null;
     if (scenario.start) {
       start = dev.solve(scenario.start);
       if (!start.ok) return { verdict: 'refused', note: `the start: ${first(start.reason)}` };
     }
-    // (a step's work, n²/nodes: from the start's state, or a cold start's own at a call of no length)
+    // (a step's work: from the start's state, or a cold start's own at a call of no length)
     const sized = start ?? dev.advance({ by: 0 });
     if (!sized.ok) return { verdict: 'refused', note: `the cold start: ${first(sized.reason)}` };
-    const unit = sized.state.u.length ** 2 / dev.x.length, P_ATTEMPTS = Math.round(Math.min(20000, Math.max(500, P_WORK / unit))), REF_STEPS = Math.round(REF_WORK / unit);
+    const unit = 800 + sized.state.u.length ** 2 / dev.x.length, P_ATTEMPTS = Math.round(P_WORK / unit), REF_STEPS = Math.round(REF_WORK / unit);
     out.size = { unknowns: sized.state.u.length, nodes: dev.x.length };
-    const p = run(dev, start, scenario, rtol, { attempts: P_ATTEMPTS, numerics });
-    out.steps = { P: p.accepted }; out.factorizations = p.factorizations;
-    if (!p.ok) return { verdict: 'refused', note: first(p.reason) };
+    out.factorizations = 0;
+    // P, its scenario shortened while it can't finish in its attempts or its reference wouldn't fit
+    let p, gap;
+    for (let shortened = 0; ; shortened++) {
+      p = run(dev, start, scenario, rtol, { attempts: P_ATTEMPTS, numerics });
+      out.steps = { P: p.accepted }; out.factorizations += p.factorizations;
+      const spent = !p.ok && /step budget exhausted/.test(p.reason);
+      if (!p.ok && !spent) return { verdict: 'refused', note: first(p.reason) };
+      // (steps go as rtol^(−1/2), so A is predicted √gap times P's: the gap is GAP where that fits
+      // REF_STEPS, less where it must be, GAP_LEAST at least)
+      gap = p.ok ? Math.min(GAP, (REF_STEPS / Math.max(1, p.accepted)) ** 2, rtol / REF_FLOOR) : 0;
+      if (gap >= GAP_LEAST) break;
+      if (shortened === SHORTENINGS) return spent ? { verdict: 'refused', note: first(p.reason) } : { verdict: 'unjudged', note: `reference too costly: P took ${p.accepted} steps, a reference at rtol/${GAP_LEAST} about ${Math.round(p.accepted * Math.sqrt(GAP_LEAST))} (the budget ${REF_STEPS} steps of ${out.size.unknowns} unknowns on ${out.size.nodes} nodes)` };
+      scenario = faster(scenario, SHORTER);
+      out.shortened = shortened + 1; out.to = scenario.calls.at(-1).to;
+    }
+    if (flag('def')) writeFileSync(flag('def'), JSON.stringify({ def: made.def, rtol, numerics, scenario }, null, 1));
     out.warned = [...p.warned];
-    // the references, their chains merged: A at rtol/gap, B at rtol/√gap. Steps go as rtol^(−1/2), so A is
-    // predicted √gap times P's (over, where a merged chain has fewer calls' starts): the gap is GAP where
-    // that fits REF_STEPS, less where it must be, and under GAP_LEAST the case is not judged
-    const fits = (REF_STEPS / Math.max(1, p.accepted)) ** 2, gap = Math.min(GAP, fits, rtol / REF_FLOOR);
-    if (!(gap >= GAP_LEAST)) return { verdict: 'unjudged', note: `reference too costly: P took ${p.accepted} steps, a reference at rtol/${GAP_LEAST} about ${Math.round(p.accepted * Math.sqrt(GAP_LEAST))} (the budget ${REF_STEPS} steps of ${out.size.unknowns} unknowns on ${out.size.nodes} nodes)` };
+    // the references, their chains merged: A at rtol/gap, B at rtol/√gap
     const rA = rtol / gap, rB = rtol / Math.sqrt(gap), refCalls = merged(scenario.calls).length;
     out.reference = { rA, rB, calls: refCalls };
     // (each reference's steps no longer than a fraction of P's mean step over the same stretch of the chain)
     const stepsIn = (t0, t1) => Math.max(1, p.perCall.filter((c) => c.to > t0 && c.to <= t1).reduce((t, c) => t + c.accepted, 0));
     const capped = (finer) => (t0, t1) => (t1 - t0) / (finer * stepsIn(t0, t1));
-    const refs = [[rA, FINER * Math.sqrt(gap)], [rB, FINER * gap ** 0.25]].map(([x, finer]) => run(dev, start, scenario, x, { merge: true, attempts: 4 * REF_STEPS, maxStep: capped(finer) }));
+    const refs = [[rA, FINER * Math.sqrt(gap)], [rB, FINER * gap ** 0.25]].map(([x, finer]) => run(dev, start, scenario, x, { merge: true, attempts: 3 * REF_STEPS, maxStep: capped(finer) }));
     out.steps.A = refs[0].accepted; out.steps.B = refs[1].accepted; out.factorizations += refs[0].factorizations + refs[1].factorizations;
     // (a reference that says something of its own state or currents is no reference for those)
     const refSaid = new Set();
@@ -685,7 +705,7 @@ if (jobs > 1 && onlyCase === undefined) {
 // --- the report
 const e3 = (x) => (Number.isFinite(x) ? Number(x).toPrecision(3) : String(x));
 const rerun = (c) => `node bench2/promise.js ${c.family} ${c.k}${flag('tree') ? ` --tree ${flag('tree')}` : ''}`;
-const line = (c, f) => `${c.family} ${c.k} · ${f.kind}: ${f.verdict}, ${f.name} ${e3(f.ratio)}× its scale (error ${e3(f.error)} of ${e3(f.scale)} ${f.unit}; P${f.twin ? `'s twin ${f.twin}` : ''} ${f.P}, A ${f.A}, B ${f.B}; the references ${e3(f.u / f.scale)}× apart${f.pairs ? `; pair ${f.pairs.join(', ')}` : ''}${f.weight ? `; weight ${e3(f.weight)}` : ''}${f.passage ? `; in a passage through zero of ${e3(f.passage)}` : ''}${f.byAdvance ? `; by advance's own landing scale, ${e3(f.byAdvance)}× the plain one` : ''}; ${f.count} such over P and ${c.twins} twin${c.twins === 1 ? '' : 's'}) [${c.kind}, ${c.calls} call${c.calls > 1 ? 's' : ''} to ${c.to} s, rtol ${c.rtol.toExponential(2)}${c.numerics ? `, ${Object.entries(c.numerics).map(([k, v]) => `${k} '${v}'`).join(', ')}` : ''}${c.earlier?.length ? `; an earlier call said ${c.earlier.join(', ')}` : ''}]`;
+const line = (c, f) => `${c.family} ${c.k} · ${f.kind}: ${f.verdict}, ${f.name} ${e3(f.ratio)}× its scale (error ${e3(f.error)} of ${e3(f.scale)} ${f.unit}; P${f.twin ? `'s twin ${f.twin}` : ''} ${f.P}, A ${f.A}, B ${f.B}; the references ${e3(f.u / f.scale)}× apart${f.pairs ? `; pair ${f.pairs.join(', ')}` : ''}${f.weight ? `; weight ${e3(f.weight)}` : ''}${f.passage ? `; in a passage through zero of ${e3(f.passage)}` : ''}${f.byAdvance ? `; by advance's own landing scale, ${e3(f.byAdvance)}× the plain one` : ''}; ${f.count} such over P and ${c.twins} twin${c.twins === 1 ? '' : 's'}) [${c.kind}, ${c.calls} call${c.calls > 1 ? 's' : ''} to ${e3(c.to)} s${c.shortened ? ` (shortened ${c.shortened}×)` : ''}, rtol ${c.rtol.toExponential(2)}${c.numerics ? `, ${Object.entries(c.numerics).map(([k, v]) => `${k} '${v}'`).join(', ')}` : ''}${c.earlier?.length ? `; an earlier call said ${c.earlier.join(', ')}` : ''}]`;
 if (argv.includes('--json')) {
   console.log(JSON.stringify(results.map(({ detail, ...rest }) => rest)));
   process.exit(0);

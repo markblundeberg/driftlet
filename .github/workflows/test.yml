@@ -115,6 +115,21 @@ jobs:
           node-version: 24
       - run: npm run stress2 -- --check --jobs 4
 
+  promise2:
+    # 2.0's fuzzer for advance's promise (bench2/promise.js) against bench2/promise.json: random small
+    # devices under random drives at rtol 1e-3 … 1e-8, each ok and unwarned result held to the promise's
+    # scales × 3 against two finer references. Fails on a breach the summary doesn't list. Node 24, as
+    # stress2: the summary is saved on 22, and the verdicts are the same under both.
+    needs: changes
+    if: needs.changes.outputs.has_v2 == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm run promise2 -- --check --jobs 4
+
   # --- 1.x jobs (always run on master; on next, run only when 1.x paths changed)
   test:
     needs: changes
