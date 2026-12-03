@@ -6,7 +6,9 @@
 // With a pre-jump sample, constrain finite storage changes instead of imposing cold seeds. A
 // terminal driven by a current or through a resistance keeps its storage (its supplies' and its
 // charge), the cold start's at t0, the sample's before a jump: it passes no impulse (behind a
-// conductor its row is the current through the metal instead, the metal's charge its face node's).
+// conductor its row is the current through the metal instead, the metal's charge its face node's;
+// one whose boxes are held neutral stores nothing, and its row is those boxes' charge continuity,
+// I/F = Σ z·F over every species there, chargelessTerminal).
 // A cold start may pin current-held terminals' V̂ (pins: Map terminal → V̂): advance's prepared start,
 // a c0 profile at a held current, each at the device's rest V. A compartment whose only stores are a conductor's face charges is set by its level, not its
 // amount: the electrolyte behind it would float. At a jump it moves rigidly with the contact that
@@ -282,6 +284,27 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
       for (const [r, z] of sources) cont.set(r, [g, z]);
     }
   }
+  // A chargeless terminal (chargelessTerminal, above) keeps its physical row, the current's balance:
+  // I/F = Σ z·(R + dS_R/dt) over its held boxes' supplies. At h = 0 the amounts are kept, but a held
+  // box's supply storage rate isn't zero: the box stays neutral, so its held species store what its
+  // other charged species, each a kept amount and a solved balance, bring in, Σ_held z·dS/dt =
+  // Σ_other z·F_r. Its row is the box's charge continuity, I/F = Σ z·F over every species there: those
+  // balance rows, z-weighted, join it (as a closed cluster's join its continuity row). Read from the
+  // held supply alone, the held species was made to carry the whole current out of the box at its
+  // own concentration, and the device carried I/t_held: an anion exchanger's 'bulk' K⁺ contact (X =
+  // 1000 mol/m³, K⁺ 0.1 mM, t_K = 5.0e-5) at a held 1 A/m² jumped every potential 70.15 RT (the
+  // ohmic drop of 2e4 A/m² through it, 70.1 RT), and 701 RT at 10 A/m², which the first step's
+  // Newton, at 10 RT an iteration, couldn't undo: "half step underflows at t ≈ 1e-28 … Newton
+  // stalled at φ". Now 3.507e-3 RT per A/m², its ohmic drop at I. (2.0/jump-refusals)
+  terminalSlot.forEach((ts, t) => {
+    if (ts < 0 || unfold[t] || keep[ts] !== 1 || pins?.has(t) || !chargelessTerminal(model, t)) return;
+    const boxes = new Set(L.readbacks.filter((rb) => rb.terminal === t && rb.kind === 'supply' && rb.node >= 0).map((rb) => rb.node));
+    const rows = [];
+    for (let r = 0; r < L.n; r++) if (L.rowKind[r] === 'balance' && boxes.has(L.node[r]) && L.gauge[r] !== 0 && !keep[r] && !cont.has(r)) rows.push(r);
+    if (!rows.length) return;
+    Crows.push({ g: ts, rows });
+    for (const r of rows) cont.set(r, [ts, L.gauge[r]]);
+  });
   const sizes = [];
   for (let b = 0, n = 0; b < L.sizes.length; b++) {
     n += L.sizes[b];
