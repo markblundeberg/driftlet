@@ -36,7 +36,10 @@
 // row a step: five starts of cell 8 1e-16 RT apart ended 7.1e-6 RT apart at rtol 1e-6, whose promise
 // is 1.1e-6 RT (the review of 3 Dec, F1), and beside donnan.test's floating gate the kick grew as 1/h
 // and steps halved to underflow; carried, 9.1e-9 RT apart, and the gate's lag linear in t down to
-// 1e-13 s (2.0/gauss-retry-fix).
+// 1e-13 s (2.0/gauss-retry-fix). The price: the start's residual is the rounding the ordinary step before
+// it put in, and carried it is a fixed charge the carriers screen, about one rounding in the stored
+// amounts that no mode's decay takes away (stress2 semi 17's decay check, its twins at a 1e-7 kick, read
+// 2e-7 of λ of noise where they had read 3e-9).
 // The reading's equation (useReading, for state-current.js's Ramo weight) is the step's matrix at
 // h = 0 with every row the trajectory solves as a rate read as one: a rate row that stores nothing,
 // a terminal's row whose own part stores nothing beside a conductor's rows folded in, a closed
