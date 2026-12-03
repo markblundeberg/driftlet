@@ -99,17 +99,28 @@ function symbolicPart(model) {
   // terminal row takes the continuity in the Gauss row's place; a blocking gate keeps its own row, its
   // summed ionic fluxes losing a small current to cancellation at a Donnan face. So does a source row
   // with a store booked outside it, whose identity would then not hold.)
-  const plateSlots = floatingPlateSlots(L);
+  const plateSlots = floatingPlateSlots(L), allPlates = new Map(plateSlots);
   // A blocking gate's own row integrates the entire applied current directly.
   // Summed ionic fluxes there can lose a small current to cancellation (Donnan face).
   for (const t of plateSlots.keys()) {
     if (!model.facts.columns.some(({ col }) => col.has(model.facts.ns + t))) plateSlots.delete(t);
   }
+  const frees = (st) => st.terminal >= 0 || ((st.row < 0 || st.row >= n) && st.inputs.length > 0);
+  const counts = (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < n;
+  // (a blocking gate left out above, over a window its plate would close, a strictly neutral one: no
+  // continuity sets its V, only h × the window's ionic current, which a step far below the window's
+  // charging time C/g loses (the react family's review, L2: a 0.05 V jump beside donnan.test's gate,
+  // every call of 1e-9 s or less refused, naming rows elsewhere; 1e-8 s steps from 7.8e-11 s). The jump
+  // (step-start.js) puts its continuity on the gate's row: at h = 0 that row, ΔQ = 0, is what the kept
+  // amounts and the Gauss rows already say. Named where a step fails, gateNote)
+  const blockingGates = allPlates.size === plateSlots.size ? [] : closedClusters(L, { joins: (st) => allPlates.get(st.terminal) ?? null, eligible: () => true, frees, counts })
+    .map((c) => ({ sources: c.sources, terminals: [...allPlates].filter(([t, ts]) => !plateSlots.has(t) && c.sources.some(([r]) => r === ts)).map(([t]) => t) }))
+    .filter((c) => c.terminals.length);
   const clusters = closedClusters(L, {
     joins: (st) => plateSlots.get(st.terminal) ?? null,
     eligible: () => true,
-    frees: (st) => st.terminal >= 0 || ((st.row < 0 || st.row >= n) && st.inputs.length > 0),
-    counts: (st) => st.of === 'species' && st.charge !== 0 && st.row >= 0 && st.row < n,
+    frees,
+    counts,
   }).filter(({ charge, sources }) => {
     const inside = new Set(charge), rows = new Set(sources.map(([r]) => r));
     return L.stores.every((st) => !rows.has(st.row) || st.charge === 0 || inside.has(st.gauss));
@@ -290,7 +301,7 @@ function symbolicPart(model) {
     if (ordinaryGauss === undefined) ordinaryGauss = gaussIncrements(L, r => !carriesGauss(r));
     return ordinaryGauss;
   };
-  return { balance, terminalRows, clusters, gaussForm, continuityForm, reading, cutTerminals: terminalCuts(model), rowShapes: new Map(), motionTerms,
+  return { blockingGates, balance, terminalRows, clusters, gaussForm, continuityForm, reading, cutTerminals: terminalCuts(model), rowShapes: new Map(), motionTerms,
     gaussIncrement, anchorRows, ties: tieReader(model) };
 }
 // Each model's symbolic part, leased (stability.js's pencil cache, the same rule): the kept one when no
@@ -311,7 +322,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const L = model.layout, D = model.facts;
   const { n, nRows, stencils: S } = L;
   const lease = symbolicLease(model);
-  const { balance, terminalRows, clusters, gaussForm, continuityForm, reading, cutTerminals, rowShapes, motionTerms, gaussIncrement, anchorRows, ties } = lease.symbolic;
+  const { blockingGates, balance, terminalRows, clusters, gaussForm, continuityForm, reading, cutTerminals, rowShapes, motionTerms, gaussIncrement, anchorRows, ties } = lease.symbolic;
   let active = gaussForm;
   const clusterOld = new Float64Array(clusters.length);
   const F = new Float64Array(n), scale = new Float64Array(n), sensitivity = new Float64Array(n);
@@ -881,6 +892,21 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     get chargeNoise() { return chargeNoise; },
     get currentResolution() { return currentResolution; },
     residual, check, islandEquation, cutEquation, rates, storageRows,
+    // a blocking floating gate's window (blockingGates, above) at the last step's start: its terminals'
+    // names and the window's charging time C/g (the gate's capacitance over the window's transport
+    // sensitivity), the longest; null where there is none
+    gateNote() {
+      if (!blockingGates.length || !old) return null;
+      let note = null;
+      for (const { sources, terminals } of blockingGates) {
+        let g = 0, C = 0;
+        for (const [r, z] of sources) g += Math.abs(z) * old.ws.rowJ[r];
+        for (const st of L.stores) if (terminals.includes(st.terminal)) for (let k = 0; k < st.inputs.length; k++) C += Math.abs(st.charge * old.ws.slopes[st.offset + k]);
+        const tau = C / g;
+        if (tau > 0 && Number.isFinite(tau) && !(note && note.tau >= tau)) note = { names: terminals.map((t) => model.terminals[t].name), tau };
+      }
+      return note;
+    },
     anchorGauss() {
       anchoredGauss = anchorRows();
       return anchoredGauss !== null;

@@ -510,7 +510,14 @@ function attemptRun(model, state, drive, options, control, leases) {
   // starts it there instead, the ports review's finding 6, the Fe pore at a held current and behind
   // R. Not where V diverges: that names its cause, and there's no steady state at the drive.)
   const cold = !state;
-  const stepFail = (reason) => fail(cold && !/ V diverges under its held current/.test(reason) ? `${reason}${STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold']}` : reason);
+  // (a failing step far below a blocking floating gate's window charging time: step-equation.js gateNote)
+  const gateHint = (reason) => {
+    const note = /^(stalled at|step size underflows|half step underflows)/.test(reason) && eqn?.gateNote?.();
+    if (!note || !(lastTried < note.tau)) return '';
+    const names = note.names.map((name) => `'${name}'`).join(' and ');
+    return ` (the floating gate ${names} has no reaction and floats over a strictly neutral window, whose charging time C/g is ${note.tau.toPrecision(2)} s here: a step far shorter sets its voltage only through h × the window's ionic current, and loses it. Advance by longer, so the steps start longer)`;
+  };
+  const stepFail = (reason) => fail(`${reason}${gateHint(reason)}${cold && !/ V diverges under its held current/.test(reason) ? STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold'] : ''}`);
   // (under a rerun's e-fold cap, an underflow says the cap set the steps, and what the caller can change)
   const underflowFail = (reason) => stepFail(`${reason}${cappedLast ? ' (the steps were set by the rerun\'s e-fold cap, which follows each current\'s scale rtol·|I| + currentAtol: a larger currentAtol, or rtol, loosens it)' : ''}${jumpHint(time)}`);
   const invalid = optionsProblem(opts);
@@ -598,7 +605,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const impulses = [];
   const project = stepNewton(model, opts, diagnostics);
   let cutNewton, preferIslands = false;
-  let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false;
+  let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false, lastTried = Infinity;
   let coarseFloor = 0, coarseNoise = 0, currentResolution = 0;
   function qualify(point) {
     // (a state a call just returned is remembered evaluated: rememberEvaluation, at the end below)
@@ -1778,6 +1785,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const endTau = proposal >= limit - rounding ? limit : proposal;
     const end = endTau === limit ? limitAbs : origin + endTau;
     const h = endTau - tau, hitEdge = endTau === limit && limitAbs === edges[edge];
+    lastTried = h;
     if (!(h > 0)) return underflowFail(underflow(`step size underflows at t=${time}${lastRejection()}`));
     const haveHistory = method === 'bdf2' && !atBreakpoint && dtLast > 0;
     const useOlder = haveHistory && bdf2Ratio(h, dtLast, endTau, tau) ? older : null, qStep = useOlder ? h / dtLast : 0;

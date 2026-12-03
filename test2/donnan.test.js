@@ -197,6 +197,40 @@ test('a floating gate over a strictly neutral Donnan face keeps its charge throu
   assert.ok(Math.abs(a.terminals.fgate.charge) < 1e-15, `after 1 ms, the gate's charge ${a.terminals.fgate.charge}`);
 });
 
+// The same gate, relaxed, then a 0.05 V jump at the bath. The jump keeps every amount and the gate's
+// charge, so every potential moves by the jump (the jump's continuity on the gate's row; without it, as
+// for a step, the projection stalled). A step keeps the gate's own row, so a call far shorter than the
+// window's charging time C/g (3.1e-8 s) can't set its voltage: refused, naming the gate (the react
+// family's review, L2; before, the reason named a row in the other region).
+test('a jump beside a blocking floating gate moves every potential with it; a call far below its window\'s charging time is refused naming the gate', () => {
+  const dev = compile({
+    T, species: salt,
+    materials: {
+      aqL: { epsr: 0, species: { 'Na+': { D: 1.33e-9, mu0: 0 }, 'Cl-': { D: 2.03e-9, mu0: 0 } } },
+      aqR: { epsr: 0, species: { 'Na+': { D: 1.33e-9, mu0: 5000 }, 'Cl-': { D: 2.03e-9, mu0: 0 } } },
+    },
+    regions: [
+      { name: 'L', material: 'aqL', length: 5e-7, c0: { 'Na+': 20, 'Cl-': 20 } },
+      { name: 'R', material: 'aqR', length: 5e-7, c0: { 'Na+': 100, 'Cl-': 100 } },
+    ],
+    interfaces: { 'L|R': { phi: 'uncharged', species: { 'Na+': 'equilibrium', 'Cl-': 'equilibrium' } } },
+    contacts: { left: nacl(20), right: { phi: 'uncharged', species: { 'Na+': 'blocked', 'Cl-': 'blocked' } } },
+    ports: { fgate: { region: 'R', window: [5e-7, 1e-6], area: 1e6, I: 0, capacitance: { C: 1, zeroCharge: 0 } } },
+    grid: { hmax: 1.25e-7, minCells: 4 },
+  });
+  const rest = dev.advance({ by: 1e-3 });
+  assert.equal(rest.ok, true, rest.reason);
+  const step = 0.05, a = dev.advance({ from: rest, by: 1e-8, V: { left: step } });
+  assert.equal(a.ok, true, a.reason);
+  // (1e-8 s on, the window has relaxed by 4e-9 V of its 3.1e-8 s)
+  assert.ok(Math.abs(a.terminals.fgate.V - rest.terminals.fgate.V - step) < 1e-7, `the gate moved ${a.terminals.fgate.V - rest.terminals.fgate.V} V`);
+  rest.phi.forEach((p, i) => assert.ok(Math.abs(a.phi[i] - p - step) < 1e-7, `φ at node ${i}`));
+  assert.ok(Math.abs(a.terminals.fgate.charge) < 1e-15, `the gate's charge ${a.terminals.fgate.charge}`);
+  const b = dev.advance({ from: rest, by: 1e-9, V: { left: step } });
+  assert.equal(b.ok, false);
+  assert.match(b.reason, /the floating gate 'fgate' has no reaction and floats over a strictly neutral window, whose charging time C\/g is 3\.1e-8 s here/);
+});
+
 // A Donnan face ties no φ across it: an insulator between two of them holds no charged species to set
 // its φ, which then floats, and compile says so, naming the faces (a solve was singular otherwise).
 test('an insulator between two Donnan faces: its φ floats, refused naming the faces', () => {

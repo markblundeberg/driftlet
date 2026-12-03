@@ -245,6 +245,10 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     // under it are kept, summed Gauss already fixes its total charge. Use charge
     // continuity to determine its instantaneous voltage. Its border row can
     // read sources over the whole window without coupling distant node blocks.
+    // (Every floating plate, a blocking gate's too, where a step keeps a blocking gate's own row,
+    // step-equation.js: at h = 0 that row, ΔQ = 0, is redundant, and without continuity the jump beside
+    // donnan.test's gate stalled at node 1; at h > 0 it carries h·I exactly, where the window's summed
+    // ionic fluxes lose a small current to cancellation. The react family's review, L2)
     const floating = before ? floatingPlateSlots(L) : new Map();
     const storedTerminals = new Set(Trows.map(({ t }) => t));
     const clusters = closedClusters(L, {
