@@ -27,7 +27,7 @@
       "unsure": 0
     },
     "semi: consistency: modes": {
-      "ok": 38,
+      "ok": 39,
       "of": 40,
       "unsure": 24
     },
@@ -288,7 +288,6 @@
     }
   },
   "failures": [
-    "semi 1 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 6.43e+4 (differences' ratio 4.55), stability's bar 1.81e+3; the kick 1e-5 value -5616920428.389077 vs -5619544026.251361 (error 2.62e+6, tol 1.93e+5)",
     "semi 4 · grid: on a grid twice as fine (224 → 439 nodes), the largest change is e-: e- + h+ = 0, -1.1069 → -1.199 mol/(m²·s) (0.077, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "semi 6 · grid: on a grid twice as fine (243 → 479 nodes), the largest change is region 'L1' charge, 1.3592e-5 → 1.4145e-5 C/m² (0.039, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "semi 23 · grid: on a grid twice as fine (138 → 273 nodes), the largest change is the left contact's charge, -0.029409 → -0.02787 C/m² (0.052, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
