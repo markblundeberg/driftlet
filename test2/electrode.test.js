@@ -567,7 +567,9 @@ test('a held current past the Fe cell\'s limit: advance.runaway names the exhaus
     assert.equal(w[0].held, -110);
     near(w[0].limit, -108.12, 1e-3, `${errorEstimate}: the limiting current`);
     assert.ok(w[0].rate < -500 && w[0].rate > -1000, `${errorEstimate}: dV/dt ${w[0].rate} V/s`);
-    assert.match(w[0].message, /^right's held current, -110\.0 A\/m², is past what the electrode can be supplied with, its limiting current about -108\.1 A\/m² .*: Fe3\+ at face .* exhausted by the reaction there.* right's V runs away: .* its mean dV\/dt .* V\/s over the later half against .* before/);
+    // (the stall is this grid's limit, said so: −95.32 on a grid twice as fine, and this grid doesn't resolve
+    // the cell's double layers, grid.debye; 2.0/advance-silences)
+    assert.match(w[0].message, /^right's held current, -110\.0 A\/m², is past what the electrode can be supplied with, past this grid's limiting current, about -108\.1 A\/m² \(where steady's ramp in the held current stalls on this grid: the continuum's moves with the grid and can lie well away from it; this grid doesn't resolve a double layer, grid\.debye.*\): Fe3\+ at face .* exhausted by the reaction there.* right's V runs away: .* its mean dV\/dt .* V\/s over the later half against .* before/);
   }
   const under = advance(m, s, { I: { right: -105 } }, { t1: 1 });
   assert.ok(under.ok, under.reason);

@@ -1428,8 +1428,8 @@ law, A·resolution² with A 0.42 at an electrode, 0.13 at a plate and 0.0012 at 
 a held current, to 0 (`cold.sealed`; a sealed stretch's amount is the c0 it gave, no news), a converged state with no error bound
 (`solve.unbounded`), steps on errorScale 'change''s floor (`advance.change-floor`), a held current
 past what an electrode's reaction can be supplied with, its reactant under 1% of its most at the
-reaction's node while the terminal's $`|dV/dt|`$ grows (`advance.runaway`: the species, the limiting
-current where steady's ramp stalls, V's rate; the run-away is the model's transient and is returned), a call
+reaction's node while the terminal's $`|dV/dt|`$ grows (`advance.runaway`: the species, the grid's
+limiting current where steady's ramp stalls, which moves with the grid, V's rate; the run-away is the model's transient and is returned), a call
 that ends at a steady state stability() finds unstable after steps long against an oscillation it
 followed (`advance.unstable-rest`: the mode's growth rate and period, the step that damped it), a call
 `budgetMs` stopped short of its end (`advance.budget`: the time reached, and where it is, a promise over

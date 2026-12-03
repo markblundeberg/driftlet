@@ -2030,7 +2030,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // under Milne's estimate the Fe cell at −110 A/m² ran to −163 V at 0.3 s with only the grid's
   // warnings, where step doubling's half step stalled at −97 V and said V diverges (2.0/runaway).
   // Not from V's size: a held current just under the limit settles, its rate decaying.
-  function runawayWarning() {
+  function runawayWarning(unresolved) {
     if (trail.length < 8) return null;
     for (let t = 0; t < heldI.length; t++) {
       if (!heldI[t]) continue;
@@ -2045,6 +2045,12 @@ function attemptRun(model, state, drive, options, control, leases) {
       // both −108.1, its fold. A solve, 4–6 s on the Fe cell, taken only once a run-away is seen; what
       // the reaction carries at the end is no measure of it, its double layers by then far past what
       // the grid resolves: 0.28 A/m² at 0.2 s, 0.03 at 0.3 s)
+      // (and it is the grid's limit, said so: the Fe cell's −108.11 on its test grid of 543 rows is −95.32
+      // on one twice as fine, and −110 solves on one twice as coarse, the continuum's about −87.7 once the
+      // grid resolves its double layer (docs/device.md); the Stefan cell's, 1.2081 of the continuum's on 20
+      // cells and 1.0466 on 80, where check(r)'s grid item fails such a steady state: 2.0/advance-silences,
+      // 2.0/dec3c-steady's F7. Not always past it: api-review's F4 cell, 13.75 against F·D·c/L = 13.87. A
+      // finer grid's solve to say more costs another 2–3× the one above.)
       const name = model.terminals[t].name, I = terminals[name]?.current, V0 = trail[0].V[t], V1 = trail.at(-1).V[t];
       let limit = null;
       try {
@@ -2053,7 +2059,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       } catch { /* (no limit said) */ }
       return {
         code: 'advance.runaway', terminal: name, species: site.species, where: site.where, held: I, limit, rate: (trail.at(-1).V[t] - trail[k].V[t]) / (t1 - trail[k].time),
-        message: `${name}'s held current, ${I?.toPrecision(4)} A/m², is past what the electrode can be supplied with` + (limit !== null ? `, its limiting current about ${limit.toPrecision(4)} A/m² (where steady's ramp in the held current stalls)` : '') +
+        message: `${name}'s held current, ${I?.toPrecision(4)} A/m², is past what the electrode can be supplied with` + (limit !== null ? `, past this grid's limiting current, about ${limit.toPrecision(4)} A/m² (where steady's ramp in the held current stalls on this grid: the continuum's moves with the grid and can lie well away from it${unresolved ? '; this grid doesn\'t resolve a double layer, grid.debye' : ''}; a finer grid, dev.regrid, shows where it lies)` : '') +
           `: ${site.species} at ${site.plane ? `the reaction plane of ${site.where} (its node refilled, the diffuse layer repelling it)` : site.where} is ${site.ratio.toExponential(2)} of its most in the device, exhausted by the reaction there, the rest of the current charging the double layers, and ${name}'s V runs away: ` +
           `${V0.toPrecision(5)} V at t=${t0.toPrecision(3)} → ${V1.toPrecision(5)} V at t=${t1.toPrecision(4)}, its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before (the model's own transient: a held current below the limit settles)`,
       };
@@ -2598,7 +2604,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   if (held.length) warnings.push(coldCharge(held));
   // (not at a budget's stop: each may take a solve, 4–6 s on the Fe cell for the runaway's, a frame's
   // work many times over; the call that reaches to judges its own end)
-  const runaway = accepted && !budgetStop && runawayWarning();
+  const runaway = accepted && !budgetStop && runawayWarning(warnings.some((w) => w.code === 'grid.debye'));
   if (runaway) warnings.push(runaway);
   const unstable = accepted && !budgetStop && restCheck();
   if (unstable) warnings.push(unstable);
