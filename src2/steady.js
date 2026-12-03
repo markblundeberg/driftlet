@@ -104,6 +104,7 @@
 // unbounded where its finish is. A state from another model is refused. The returned state owns
 // its buffers, retains the supplied state's time, and carries errorBound where it's promised.
 // A steady solve starts a fresh transient history.
+import { leastOfMost, ranDown, rampDepletion } from './depletion.js';
 import { told, namedError, speciesLabel } from './names.js';
 import { optionsProblem } from './options.js';
 import { atCall } from './carry.js';
@@ -388,7 +389,7 @@ function roundingFloor(model, op, plan, ws, laws, targets, negF, atol, opts, nor
 const STAGNATION_RUN = 56, STAGNATION_DAMPING = 1 / 16, STAGNATION_FALL = 2;
 // A run that runs a species toward zero concentration: where Newton ends at its iteration cap or on a
 // step that overflows, the species whose least concentration over its boxes (over its most in the
-// device) fell most since the run's start, if it fell by RUNAWAY_FALL or more (diagnostics.runaway:
+// device) fell most since the run's start, if it fell by a factor of at least 1000 (diagnostics.runaway:
 // { species, box, from, to }, the two ratios). A Stefan cell past its limiting current ran its depleted
 // end's Li⁺ from 2.7e-2 of its most to 1.8e-31 in 200 iterations, and the ramp then tried the same
 // target from nearer five times over, 400 iterations each (the drive ramp below takes such a target as
@@ -398,29 +399,7 @@ const STAGNATION_RUN = 56, STAGNATION_DAMPING = 1 / 16, STAGNATION_FALL = 2;
 // (a switch held past its fold, its runs at a stretch's law) fell by less than tenfold, and every
 // failed step in a solve that converged failed otherwise (stalled, or its system unsolved). It names
 // what Newton did, not that there is no root: the ramp's bisection below it is what looks for one.
-const RUNAWAY_FALL = 1e-3, RAMP_FLOOR = 1e-4;
-const AMOUNT_ID = /^amount@\d+:\d+$/;
-// each species' least concentration over its boxes over its most (NaN where it has none), and the box
-// of the least (exhaustedReactant's stores: a species' amount in a box, not an isotherm's)
-function leastOfMost(model, ws) {
-  const S = model.spec.species.length, least = new Float64Array(S).fill(Infinity), most = new Float64Array(S), box = new Int32Array(S).fill(-1);
-  for (const st of model.layout.stores) {
-    if (st.of !== 'species' || st.isotherm || !(st.measure > 0) || !AMOUNT_ID.test(st.id)) continue;
-    const c = ws.amount[st.index] / st.measure;
-    if (c < least[st.species]) { least[st.species] = c; box[st.species] = st.box; }
-    if (c > most[st.species]) most[st.species] = c;
-  }
-  return { ratio: Float64Array.from(least, (c, i) => (most[i] > 0 ? c / most[i] : NaN)), box };
-}
-function ranDown(model, ws, start) {
-  const end = leastOfMost(model, ws);
-  let out = null;
-  end.ratio.forEach((to, i) => {
-    const from = start.ratio[i];
-    if (to <= RUNAWAY_FALL * from && (!out || to / from < out.to / out.from)) out = { species: i, box: end.box[i], from, to };
-  });
-  return out;
-}
+const RAMP_FLOOR = 1e-4;
 const floorWords = ({ from, correction, rounding }, dipped, stopTol) => `the correction stalled from iteration ${from} at up to ${correction.toExponential(2)} RT with every row passing, its steps undoing each other, within what the rows' rounding alone asks for (${rounding.toExponential(2)} RT, from ${FLOOR_ULPS} ulps of each row's terms): ` +
   (dipped ? `its last correction, under ${stopTol.toExponential(0)}, is that rounding's too and bounds nothing; ` : '') + `the state is resolved to that, not to ${stopTol.toExponential(0)}`;
 
@@ -1113,7 +1092,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
   const passing = [], driftSum = new Float64Array(L.n), recent = []; // (the corrections of the full steps in a row whose rows all passed: floorStall)
   if (!finite(ws)) return { ok: false, reason: overflowReason(model, u, uLo, Vhat, 'the starting state overflows a rate or an amount'), diagnostics };
   let m = measure(model, ws, laws, targets, replaced, opts);
-  const startLeast = leastOfMost(model, ws), runaway = () => { const d = ranDown(model, ws, startLeast); return d ? { runaway: d } : {}; };
+  const startLeast = leastOfMost(model, ws), runaway = () => { const d = ranDown(startLeast, leastOfMost(model, ws)); return d ? { runaway: d } : {}; };
 
   for (let it = 0; ; it++) {
     opts.budget?.check();
@@ -1735,6 +1714,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   const first = at(0);
   let base = attempt(vhat(model, first), first, options);
   if (!base.ok) return { ...result, reason: `${result.reason}; and from equilibrium: ${base.reason}` };
+  const rest = base.state;
   let f = 0, step = 0.125, steps = 0, retryAt = 0, firstRefusal;
   // (a ramp in a held current: each accepted point's fraction and the terminal's voltage, for the
   // hint below when it stalls)
@@ -1796,7 +1776,14 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     // (the first step that ran away, from where the species was still at a concentration, and the nearest)
     const pct = (x) => `${(100 * x).toFixed(2)}%`, one = firstNamed?.r.diagnostics.runaway;
     const toward = one ? `. On its step from ${pct(firstNamed.f)} to ${pct(firstNamed.next)} Newton ran eta@${one.box}:${one.species} toward zero concentration, from ${one.from.toExponential(2)} of its most in the device to ${one.to.toExponential(2)}${firstNamed.r === r ? '' : ` (${firstNamed.r.reason})`}; the nearest target where a step did the same was ${pct(ceiling)}, and the ramp tried nothing at or past it again` : '';
-    const refusal = { ...r, reason: `the drive ramp stalled at ${pct(f)} of the way to the controls: ${r.reason}${toward}${foldHint(trail, model.terminals[ramped]?.name, ramped >= 0 ? model : null, base.state)}`,
+    const sites = one ? [one] : [];
+    if (ramped >= 0 && f > 0) {
+      const ws = workspace(model);
+      const ratios = ({ u, uLo, driveSample }) => leastOfMost(model, evaluate(model, u, uLo, driveSample, ws));
+      const depleted = ranDown(ratios(rest), ratios(base.state));
+      if (depleted) sites.push(depleted);
+    }
+    const refusal = { ...r, [rampDepletion]: sites, reason: `the drive ramp stalled at ${pct(f)} of the way to the controls: ${r.reason}${toward}${foldHint(trail, model.terminals[ramped]?.name, ramped >= 0 ? model : null, base.state)}`,
       diagnostics: { ...r.diagnostics, rampStalled: f, ...(one && { runaway: { species: model.spec.species[one.species].name, node: one.box, ratio: [one.from, one.to], step: [firstNamed.f, firstNamed.next], nearest: ceiling } }) } };
     // The global identities already give a diagnosis for this state. Retry
     // only a failure to converge the Newton iteration on the ramp.

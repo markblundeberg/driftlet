@@ -1382,6 +1382,15 @@ left raw and reported). A port's or a light source's name is carried in the keys
 space or the keys' punctuation is refused at compile. Every verb also refuses an option it doesn't
 know, naming the nearest spelling (src2/options.js).
 
+When a held-current step underflows as the terminal voltage runs away, and a steady solve finds
+no state at that current, advance names a depleted carrier at the contact or a depleted species
+elsewhere in the device. Steady Newton and advance use the same test for depletion in the device's
+boxes. A species' least concentration divided by its most must fall by at least a factor of 1000.
+For an interior site the steady ramp must also show depletion of that species at that box, either
+at its last converged point or in a failed Newton run. Voltage motion after a current fold can itself
+deplete a species, as in the iron cell in test2/electrode.test.js. The contact case measures the
+single supplied carrier's amount at the contact against its amount at the start of the call.
+
 Every verb's result carries `warnings`, an array ([] where there are none, ok or refused) of
 `{ code, message, where?, …its numbers }`: conditions.js cautions at the state it reads
 (`statistics.debye-huckel`; `statistics.degenerate`, a band carrier, a species its material marks

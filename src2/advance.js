@@ -331,9 +331,10 @@
 // (Recording by chunks restarted the step at every call: the Stage 3 draft's Fe CV took 40,598
 // steps for a point a millivolt, recorded here in 1,708, against 1,145 unrecorded.)
 //
-// Past a fold at a held current, where the step underflows with that terminal's V running away one
-// way without slowing and solve from the last state finds no steady state, the reason says that its
-// V diverges (a relabelling, never a refusal of its own).
+// At a held current, where the step underflows with that terminal's V running away one way without
+// slowing and solve from the last state finds no steady state, the reason says that its V diverges
+// (a relabelling, never a refusal of its own). It names a depleted contact carrier, or a species
+// whose concentration ran toward zero at the same site in the transient and the steady ramp.
 //
 // No-progress stall stop: under adaptive stepping, if a step's solver (Newton or cut balance) rejects
 // at least 80 of the last 200 attempts while advancing t by less than 1e-3 of the remaining span t1 − t0w
@@ -352,7 +353,7 @@
 // terminal currents are (solution() reports them as faces). It owns its buffers and one previous sample at most. It is structured-cloneable
 // and can be passed back for BDF2 history. No state is returned on failure. A zero-length call
 // initializes and qualifies the state without advancing. Each interval owns its work arrays.
-import { told, namedError, named } from './names.js';
+import { told, namedError, named, nodeWords } from './names.js';
 import { optionsProblem as unknownOption } from './options.js';
 import { atCall, fillControls } from './carry.js';
 import { admissible, overflowReason, cautions } from './conditions.js';
@@ -373,6 +374,7 @@ import { stability } from './stability.js';
 import { stateCurrent } from './state-current.js';
 import { solution } from './readout.js';
 import { c0Given } from './definition.js';
+import { fellTowardZero, leastOfMost, ranDown, rampDepletion } from './depletion.js';
 
 // the wall clock, for budgetMs alone (never read without one)
 const wallClock = () => globalThis.performance.now();
@@ -1625,7 +1627,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   let step = Math.min(opts.step ?? opts.initialStep ?? nextIn ?? (dtLast && !switched ? dtLast : startingStep(L, old, span, noScale)), maxStep);
   if (!fixed) step = Math.max(opts.minStep, step);
   const lastRejection = () => diagnostics.lastRejection ? `: ${diagnostics.lastRejection}` : '';
-  // Past a fold of I(V) a held current has no steady state, and its terminal's V runs away until the
+  // When a held current has no steady state, its terminal's V can run away until the
   // step underflows (on the Fe cell at −110 A/m², about linearly, 400–800 V/s: its double layers
   // charged by the current the reaction can't carry, to −97 V at 0.2 s). Said so only where it is
   // so: at a current-held terminal whose V
@@ -1651,22 +1653,22 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     return best;
   }
-  // each current-held terminal's carriers: the charged species its contact holds at a node (the stores
-  // on its supply readbacks), whose amounts the trail keeps (carrierOut, below)
-  const carriers = model.terminals.map((_, t) => heldI[t] ? L.stores.filter((st) => st.of === 'species' && st.charge !== 0 && st.row >= L.n
-    && L.readbacks[st.row - L.n].kind === 'supply' && L.readbacks[st.row - L.n].terminal === t && L.readbacks[st.row - L.n].node >= 0) : []);
-  // the carrier at terminal t the held current has drawn down to under 1% of its amount at the trail's
-  // first sample, the least: { id, ratio } or null. Past it the contact passes nothing to carry the held
-  // current, a transition time (Sand's, where transport is diffusion): an anion exchanger's 'bulk' K⁺
-  // contact (K⁺ 0.1 mM, the co-ion) at −10 A/m² ran to −0.94 V at 7.344e-4 s, its K⁺ there exhausted,
-  // against Sand's 7.311e-4 s from its D and t_K (test2/advance-jump-refusals.test.js)
-  function carrierOut(t, first, point) {
-    let best = null;
-    carriers[t].forEach((st, k) => {
-      const ratio = point.ws.amount[st.index] / first.c[t][k];
-      if (first.c[t][k] > 0 && ratio < 1e-2 && !(best && best.ratio <= ratio)) best = { id: st.id, ratio };
-    });
-    return best;
+  // Gather the call's initial concentrations once. A contact passing a single charged species
+  // can lose its supply even if the concentration falls everywhere by the same factor.
+  const carrierStart = heldI.some(Boolean) ? leastOfMost(model, old.ws) : null;
+  const carriers = heldI.map((held, t) => held ? L.stores.filter((st) => st.of === 'species' && st.charge !== 0 && st.row >= L.n
+    && L.readbacks[st.row - L.n].kind === 'supply' && L.readbacks[st.row - L.n].terminal === t && L.readbacks[st.row - L.n].node >= 0)
+    .map((st) => ({ st, from: old.ws.amount[st.index] })) : []);
+  function carrierOut(t, point, steady) {
+    const [s] = carriers[t];
+    if (carriers[t].length === 1 && fellTowardZero(s.from, point.ws.amount[s.st.index])) {
+      return { id: s.st.id, ratio: point.ws.amount[s.st.index] / s.from };
+    }
+    // Past a fold, large voltage motion can itself deplete a species. Check that the ramp
+    // towards the held current also found depletion at the transient's site.
+    const sites = steady[rampDepletion];
+    if (sites?.length) return ranDown(carrierStart, leastOfMost(model, point.ws), sites);
+    return null;
   }
   let trail = [];
   // An oscillation the steps followed, for the check of the rest state a call ends at (restCheck, below):
@@ -1748,13 +1750,21 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (a lattice at its limit, a host's or an adsorbate's sites full or empty where the current
       // enters, is the cause rather than a fold of I(V): the ports review's overcharged host)
       const filled = saturated(old);
-      // (and a carrier the contact passes, drawn out, the cause said first)
-      const out = !filled && carrierOut(t, run[0], old);
-      if (out) {
-        return `${name}'s V diverges under its held current: it has drawn ${out.id} down to ${out.ratio.toExponential(2)} of its amount at t=${run[0].time.toPrecision(3)}, faster than transport brings it there, ` +
+      const out = !filled && carrierOut(t, old, steady);
+      if (out?.id) {
+        return `${name}'s V diverges under its held current: it has drawn ${out.id} down to ${out.ratio.toExponential(2)} of its amount at t=${t0.toPrecision(3)}, faster than transport brings it there, ` +
           `so past a transition time (Sand's, where diffusion supplies it) the contact has no carrier for the held current: ${V0.toPrecision(6)} V at t=${run[0].time.toPrecision(3)} → ${V1.toPrecision(6)} V at t=${time}, ` +
           `not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before), and solve from there finds no steady state (${steady.reason}) ` +
           `(the step then underflowed: ${reason})`;
+      }
+      if (out) {
+        const site = `${model.spec.species[out.species].name} at ${nodeWords(model.spec, out.box)}`;
+        const fraction = (100 * steady.diagnostics.rampStalled).toFixed(2);
+        return `${name}'s V diverges under its held current: ${site} fell to ${out.to.toExponential(2)} of its most concentrated value in the device, ` +
+          `from ${out.from.toExponential(2)} at t=${t0.toPrecision(3)}. The held current is past a transition time (Sand's, where diffusion supplies it): ` +
+          `${V0.toPrecision(6)} V at t=${run[0].time.toPrecision(3)} → ${V1.toPrecision(6)} V at t=${time}, ` +
+          `not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before). ` +
+          `The steady ramp also found depletion there and stalled at ${fraction}% of the drive (the step then underflowed: ${reason})`;
       }
       return `${name}'s V diverges under its held current: ${V0.toPrecision(6)} V at t=${run[0].time.toPrecision(3)} → ${V1.toPrecision(6)} V at t=${time}, ` +
         `not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before), and solve from there finds no steady state (${steady.reason}): ` +
@@ -2094,7 +2104,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     // (each potential's largest excursion, and the levels' weights from the next step's start)
     excursionTo(old); levelWeights(old);
     if (heldI.some(Boolean)) {
-      trail.push({ time: end, V: heldI.map((x, t) => (x ? (old.u[L.terminalSlot[t]] + old.uLo[L.terminalSlot[t]]) * model.VT : 0)), c: carriers.map((list) => list.map((st) => old.ws.amount[st.index])) });
+      trail.push({ time: end, V: heldI.map((x, t) => (x ? (old.u[L.terminalSlot[t]] + old.uLo[L.terminalSlot[t]]) * model.VT : 0)) });
       if (trail.length > 32) trail = trail.filter((_, k) => k % 2 === 0);
     }
     dtLast = h;
