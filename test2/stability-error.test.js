@@ -9,7 +9,7 @@ import { compile } from '../src2/compile.js';
 import { solve, newton } from '../src2/steady.js';
 import { stability } from '../src2/stability.js';
 import * as fx from './slice-fixtures.js';
-import { openBase } from './stability-fixtures.js';
+import { factoredBistable, linearChemistry, nearBistableFold, openBase } from './stability-fixtures.js';
 
 const solved = (def) => {
   const model = compile(def), s = solve(model, null);
@@ -61,5 +61,64 @@ test('a state off its root by more than it promises: the bar contains the λ it 
       assert.ok(moved > 1e-3 * delta * Math.abs(root.lambda.re), `δ ${delta}: λ moved ${moved}`);
       assert.ok(moved <= m.error, `δ ${delta}, errorBound ${errorBound}: λ moved ${moved.toExponential(2)}, bar ${m.error.toExponential(2)}`);
     }
+  }
+});
+
+function checkFold(fixture) {
+  const { def, records, exact, y, rootRadius } = fixture;
+  const model = compile(def, { records }), s = solve(model, null);
+  assert.ok(s.ok, s.reason);
+  // The single uniform kinetic mode stays near zero. The total amount is deflated and the
+  // next spatial mode decays thousands of times per second.
+  const mode = leading(model, s.state);
+  const slot = model.layout.slotOf.get('eta@0:0');
+  const actualY = Math.exp(s.state.u[slot] + s.state.uLo[slot] + Math.log(1000)) - 1;
+  assert.ok(Math.abs(actualY - y) < rootRadius, `state ${actualY} vs root ${y}`);
+  const error = Math.hypot(mode.lambda.re - exact, mode.lambda.im);
+  const detail = `λ ${mode.lambda.re}, exact ${exact}, error ${error}, bar ${mode.error}`;
+  assert.ok(Number.isFinite(mode.error) && error <= mode.error, detail);
+  return error / mode.error;
+}
+
+test('the state bar encloses exact cubic rates on both sides of a near fold', (t) => {
+  for (const side of [-1, 1]) {
+    for (const d of [1e-4, 1e-6, 1e-7, 1e-8]) {
+      const ratio = checkFold(nearBistableFold(d, side));
+      t.diagnostic(`side ${side}, seed distance ${d}: error/bar ${ratio.toPrecision(4)}`);
+    }
+  }
+  // The factored law keeps distinct real roots even below the expanded cubic's resolution.
+  for (const side of [-1, 1]) {
+    for (const bits of [24, 30, 36, 40]) {
+      const gap = 2 ** -bits, ratio = checkFold(factoredBistable(gap, side));
+      t.diagnostic(`side ${side}, root gap ${gap}: error/bar ${ratio.toPrecision(4)}`);
+    }
+  }
+});
+
+test('the expanded cubic also fits within one bar at the known near-fold underestimate', {
+  todo: 'the measured radius can underestimate the distance to this root',
+}, () => {
+  checkFold(nearBistableFold(1.2115276586285884e-6, 1));
+});
+
+test('the uniform rates of coupled linear kinetics agree with the closed form within narrow bars', (t) => {
+  // Both species diffuse with the same D in a sealed film. The uniform block is exactly A,
+  // and nonuniform blocks subtract positive diffusion rates from its two eigenvalues.
+  for (const [matrix, exact] of [
+    [[[-7, 3], [2, -11]], -9 + Math.sqrt(10)],
+    [[[-11, 12], [2, -9]], -5],
+  ]) {
+    const { def, records } = linearChemistry(matrix, { diffusivity: 1e-12 });
+    const model = compile(def, { records }), s = solve(model, null);
+    assert.ok(s.ok, s.reason);
+    const r = stability(model, s.state, { modes: 1 });
+    assert.ok(r.window.modesResolved, r.reason);
+    const [mode] = r.modes;
+    const error = Math.hypot(mode.lambda.re - exact, mode.lambda.im);
+    const detail = `λ ${mode.lambda.re}, exact ${exact}, error ${error}, bar ${mode.error}`;
+    assert.ok(mode.error < 1e-12 * Math.abs(exact), detail);
+    assert.ok(error <= mode.error, detail);
+    t.diagnostic(detail);
   }
 });
