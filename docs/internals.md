@@ -1179,7 +1179,11 @@ than 64 machine epsilons times the channel conductance, and a convex store: the 
 second variation δη·δn, on the states the algebraic rows allow, has no negative direction. That
 is read from the inertia of the KKT form $`K = [[Q, A^\mathsf{T}], [A, 0]]`$ (Q the storage rows'
 δη·(M δx), A's m rows the Gauss, neutrality and face rows), by a block LDLᵀ in the node blocks
-(src2/storage-inertia.js; `diagnostics.storage`, its `negative` the count). With A of rank r,
+(src2/storage-inertia.js; `diagnostics.storage`, its `negative` the count). Unknowns outside the
+node blocks (a sealed Maxwell–Stefan liquid's compression ε, with its last box's closure and free
+species) are a dense border, scaled with the blocks. There the conserved amounts join A: with ε free
+the form curves down (the solvent compressed against added salt: per box the ideal Hessian less
+δε·Σδn), and a nonzero mode keeps every conserved amount, which pins ε. With A of rank r,
 $`\mathrm{In}(K) = \mathrm{In}(Q|_{\ker A}) + (r, r, m - r)`$, so the form's non-positive directions
 number $`n_-(K) + n_0(K) - m`$ whatever r is; telling negatives from zeros needs r, which the same
 form with a positive store in Q's place gives ($`n_-(K_0) = r`$). That reference is trusted only when
