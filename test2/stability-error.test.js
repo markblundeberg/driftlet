@@ -155,8 +155,10 @@ test('near a fold the noise floor reads the cubic\'s own rounding error, and eve
   }
   read.sort((a, b) => a - b);
   const median = (read[23] + read[24]) / 2;
-  t.diagnostic(`floor/σ: least ${read[0].toPrecision(3)}, median ${median.toPrecision(3)}, greatest ${read.at(-1).toPrecision(3)}; worst error/bar ${worst.toPrecision(3)}`);
+  t.diagnostic(`floor/σ: least ${read[0].toPrecision(3)}, fifth ${read[4].toPrecision(3)}, median ${median.toPrecision(3)}, eighth from the top ${read[40].toPrecision(3)}, greatest ${read.at(-1).toPrecision(3)}; worst error/bar ${worst.toPrecision(3)}`);
   assert.ok(median > 0.85 && median < 1.2, `the floor's median reading, ${median} of the cubic's rounding error`);
+  // and its spread sixteen samples' (a χ on 16 is 0.76 to 1.21, 10% to 90%; on 3, 0.44 to 1.44)
+  assert.ok(read[4] > 0.65 && read[40] < 1.4, `the floor's readings: the fifth least ${read[4]}, the eighth greatest ${read[40]}`);
 });
 
 // Newton's linear regime at a fold (Decker and Kelley; Griewank): a state left further from its
