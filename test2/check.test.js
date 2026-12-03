@@ -255,6 +255,40 @@ test('the grid check compares what each species brings in', () => {
   assert.ok(fed && fed.rel > 0.1, JSON.stringify(fed));
 });
 
+// Past the continuum's limiting current a grid can hold a steady state the continuum doesn't: stefan.test.js's
+// Li⁺ X⁻ cell (t⁰₊ 0.3 in a solvent, Maxwell–Stefan) on 20 cells at 1.19 of its limit (i_lim 1308.105 A/m², that
+// file's closed form) converges, its end box at 1.4e-55 of the bulk, 6.56 V across 100 µm, no warning. The
+// grid item was unjudged ("?") and check(r).ok true: the carry onto 40 cells stalled at that depleted end,
+// and the cell's closed salt read as a history a cold solve wouldn't hold, though it is the definition's.
+// Solved cold, 40 cells reach no state past 92.15% of the drive (1.097 of the limit), X⁻ or Li⁺ run toward
+// zero: a change of 7.8% in the drive itself (review-dec3c F7). Within a looser tol it isn't judged; under the
+// limit the grids compare as ever.
+test('check(): a state past the continuum\'s limiting current fails the grid item where the finer grid\'s ramp stops short of its drive', () => {
+  const T = 298.15, cS = 10000, c0 = 1000, L = 1e-4, ilim = 1308.1047883743233;
+  const li = { terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' };
+  const dev = compile({ T, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
+    materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { 'Li+': 0, 'X-': 0, S: 1 / cS } }, D: { 'Li+|S': 3e-10, 'X-|S': 7e-10, 'Li+|X-': 1e-10 } } } },
+    regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': c0, 'X-': c0 } }], contacts: { left: { V: 0, ...li }, right: { I: 0, ...li } }, grid: { hmin: L / 20, hmax: L / 20 } });
+  const r = dev.solve({ I: { right: 1.19 * ilim } });
+  assert.ok(r.ok && r.warnings.length === 0, r.reason);
+  const report = check(r, { order: false }), grid = item(report, 'grid');
+  assert.equal(grid.ok, false, grid.summary);
+  assert.equal(report.ok, false);
+  assert.match(grid.summary, /^on a grid twice as fine the drive ramp reached no state past 92\.\d+% of this drive, Newton running (Li\+|X-) at node 0 toward zero concentration: the drive changes by 0\.07\d between the grids, over 0\.01\. This state is likely the grid's own/);
+  const loose = item(check(r, { order: false, tol: 0.1 }), 'grid');
+  assert.equal(loose.ok, null, loose.summary);
+  assert.match(loose.summary, /stalled at 92\.\d+% of this drive, within 0\.1 of it/);
+  // (under the limit the carry holds, and the grids compare: 20 cells against 40 at half of it)
+  const under = item(check(dev.solve({ I: { right: 0.5 * ilim } }), { order: false }), 'grid');
+  assert.match(under.summary, /^on a grid twice as fine \(21 → 41 nodes\), the largest change is/);
+  // (a state holding other amounts than the definition's, here X⁻'s held 1% off, planted: a cold solve
+  // wouldn't hold them, so it isn't tried, and the grid goes unjudged, saying so)
+  r.state.targets[0] *= 1.01;
+  const held = item(check(r, { order: false }), 'grid');
+  assert.equal(held.ok, null, held.summary);
+  assert.match(held.summary, /^couldn't solve from this state on a grid twice as fine .*from cold it would hold the definition's amounts, not this state's/);
+});
+
 test('check() refuses what is not a result a device returned, naming the fix', () => {
   const dev = compile(solar(0.5)), r = dev.solve();
   assert.throws(() => check(dev, r), (e) => e instanceof KitError && /check takes a result in 2\.0: check\(r\)/.test(e.message));

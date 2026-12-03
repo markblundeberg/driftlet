@@ -31,7 +31,11 @@
 //   that isn't a conductor at half its hmin, hmax, hLeft and hRight, √ of its ratio, twice its
 //   minCells; a region given no grid options at its default spacing's halves), r's state carried to
 //   it (dev.carry) and solved from there (from cold if that fails and the state holds no conserved
-//   amounts a history could have set). Compared: every terminal's current, every ledger term (a
+//   amounts other than the definition's cold start's at its drive). Where the finer grid refuses, its
+//   drive ramp having run a species toward zero concentration and stalled at a fraction f of r's
+//   drive (steady's diagnostics.runaway), r's drive itself changes by 1 − f between the grids: over tol,
+//   false (r is the coarser grid's own state, past a limit such as a limiting current that the finer
+//   grid stops short of); within it, or any other refusal, null. Compared: every terminal's current, every ledger term (a
 //   terminal's supply of each species, each reaction's total, light, face links), each floating
 //   terminal's voltage (against the span of the terminals' and V_T), each record's stored charge
 //   (a region's, a face's layers and surface, a plate's, a port's). Each must agree to tol (relative,
@@ -453,23 +457,54 @@ function charges(model, ws) {
   return { by: out, content };
 }
 
+// Whether a cold solve holds r's amounts: none held (no law's target), or the definition's cold start
+// at r's drive (an advance of no duration, as conservation's) holds the same, each to 1e-12 of itself. A
+// steady solve from cold keeps the cold start's (the Stefan cell's closed salt: review-dec3c F7, where
+// the carry onto the finer grid stalled at 1e-55 of the bulk, and the grid went unjudged)
+function coldHolds(device, state) {
+  const held = state.targets;
+  if (!(held?.length > 0)) return true;
+  let s0;
+  try { s0 = device.advance({ by: 0, ...controlsOfState(state) }); } catch { return false; }
+  const cold = s0.ok ? s0.state.targets : null;
+  return !!cold && cold.length === held.length && held.every((a, k) => Math.abs(a - cold[k]) <= 1e-12 * Math.max(Math.abs(a), Math.abs(cold[k])));
+}
+
+// The finer grid refused where its drive ramp ran a species toward zero concentration (steady's
+// diagnostics.runaway) and stalled at a fraction f of the drive: it reached no state past f of it,
+// so r's drive itself changes by 1 − f between the grids, and over tol that is a verdict: r is the
+// coarser grid's own state, past a limit (a limiting current, where the species runs out) that the
+// finer grid stops short of. (The stall is where Newton's steps from the ramp's last state failed, not a
+// proven end of the finer grid's states; on the Stefan cell those lay within 1e-3 of it: review-dec3c F6.)
+// Within tol, or another refusal: null (no verdict)
+function refusedFine(o, tol) {
+  const f = o?.diagnostics?.rampStalled, run = o?.diagnostics?.runaway;
+  if (!o || o.ok || !run || !(f >= 0 && f < 1)) return null;
+  const pct = `${sig(100 * f, 4)}%`;
+  if (!(1 - f > tol)) return { name: 'grid', ok: null, summary: `on a grid twice as fine the drive ramp stalled at ${pct} of this drive, within ${sig(tol, 1)} of it, Newton running ${run.species} at node ${run.node} toward zero concentration: not judged (${o.reason})` };
+  return {
+    name: 'grid', ok: false,
+    summary: `on a grid twice as fine the drive ramp reached no state past ${pct} of this drive, Newton running ${run.species} at node ${run.node} toward zero concentration: the drive changes by ${sig(1 - f, 2)} between the grids, over ${sig(tol, 1)}. This state is likely the grid's own, past a limit (a limiting current, where ${run.species} runs out) that the finer grid stops short of: lower the drive, or refine the grid (dev.regrid: hmin, hmax) and see where its limit lies`,
+    details: { fine: { rampStalled: f, runaway: run, reason: o.reason } },
+  };
+}
+
 function gridCheck(owner, r, sol, book, tol) {
   const device = owner.local ?? owner.device, def = device.definition, state = r.state, model = variantOf(owner.model, state), u = units(model);
   const regions = fineGrid(def, model.spec);
-  const history = (state.targets?.length ?? 0) > 0;
-  let fine, other;
+  let fine, other, first;
   try {
     fine = device.regrid({ regions });
     const carried = fine.carry(r);
-    if (carried.ok) other = fine.solve({ from: carried });
+    if (carried.ok) other = first = fine.solve({ from: carried });
     if (!other?.ok) {
-      if (history) return { name: 'grid', ok: null, summary: `couldn't solve from this state on a grid twice as fine (${other?.reason ?? carried.reason}), and from cold it would hold the definition's amounts, not this state's: check resolution by hand` };
+      if (!coldHolds(device, state)) return refusedFine(first, tol) ?? { name: 'grid', ok: null, summary: `couldn't solve from this state on a grid twice as fine (${other?.reason ?? carried.reason}), and from cold it would hold the definition's amounts, not this state's: check resolution by hand` };
       other = fine.solve(controlsOfState(state));
     }
   } catch (error) {
     return { name: 'grid', ok: null, summary: `couldn't solve the device on a grid twice as fine (${error.message})` };
   }
-  if (!other.ok) return { name: 'grid', ok: null, summary: `the device on a grid twice as fine didn't solve (${other.reason}): check resolution by hand` };
+  if (!other.ok) return refusedFine(first, tol) ?? refusedFine(other, tol) ?? { name: 'grid', ok: null, summary: `the device on a grid twice as fine didn't solve (${other.reason}): check resolution by hand` };
   const fineModel = variantOf(ownerOf(other).model, other.state), fineSol = solution(fineModel, other.state);
   const fineBook = balance(fineModel, other.state, fineSol);
   const diffs = [];
