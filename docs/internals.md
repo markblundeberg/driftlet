@@ -995,7 +995,11 @@ voltageError absent. Its tier is what that measures (test2/advance-promise-off.t
 recorded every mV within 1.0e-3 of the peak of the promised trace, worst just past the vertex, and the
 axon's V_m within 2.5 mV at rtol 1e-3, worst at a step's end. Its state carries `carried: { unpromised: true }`: a promised call from it takes it as a start,
 as a solve's state is one, its promise beginning there (`diagnostics.start: 'unpromised'`); a lost
-estimate in a promised chain still refuses. Asked for (`chordFinish:
+estimate in a promised chain still refuses. An adaptive per-step frame also carries the controller's
+next proposal. BDF2 uses the actual last step for its time formula, and the next trial still takes
+the new call's step limits and error test. A waveform knot at the start of a per-step frame restarts
+its history. A jump of the drive projects the new start and limits the adaptive trial by the new
+starting step. Asked for (`chordFinish:
 true`, off by default), a point that passes its rows after a full step is confirmed by the chord
 correction, the last factor's, where that is below 1e-3 of `stepTol` and a quarter of the step before
 it, instead of a new factorization: a third of advance's factorizations, states within ~1e-9 RT of
