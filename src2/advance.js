@@ -25,8 +25,14 @@
 // supplied the driver takes fixed, clipped steps. A stalled solve or a failed species cut retries
 // a fixed step on summed balance rows where levels are weakly held. A successful retry keeps that
 // basis for later fixed steps at constant drive. A Newton solve that reaches its iteration cap
-// near round-off can retry ordinary Gauss rows as differences from the step's start, with the
-// start's absolute residual added back. That retry must reach stepTol and pass the physical audits.
+// with its rows passing for its last four iterations, or a converged step whose storage audit (a
+// species cut, a stretch, a process) fails, retries ordinary Gauss rows as differences from the
+// step's start, with the start's absolute residual added back. That retry must reach stepTol and
+// pass the physical audits; once one has, later steps take that form first (diagnostics.gaussFirst),
+// and the ordinary rows again after a step it fails. (The absolute row rounds at ε_mach of a box's
+// charge, and below ε/σ that rounding moves the mode shifting φ and each level by z·δ at fixed
+// amounts, held by ε alone, by ε_mach·Δx·ℓ/λ_D² RT: 4e-7–4e-6 on the five stress2 transients that
+// stalled at femtosecond steps, past Newton's floor. test2/advance-gauss-floor.test.js.)
 // Adaptive stepping estimates a BDF2 step's endpoint error against a predictor through the last
 // three accepted samples (errorEstimate 'milne', the default: one Newton solve a step; its estimate, below,
 // says what it keeps and costs); a step with fewer than three accepted since the call's start (or
@@ -294,7 +300,9 @@
 // "stalled at t=…: steps of dt ≈ … s converge, dt ≈ … s don't (…)" rather than burning maxAttempts.
 // Measured across all 146 test2/ files and 240 stress2 cases: max solver-rejections per 200 attempts with
 // progress < 1e-3 is 0 in test2/ and 62 in one passing stress2 case (junction 25, whose accepted dt grows
-// >5× across that window), against 106–117 with growth ≤ 0.5× in all 5 doomed stalls.
+// >5× across that window), against 106–117 with growth ≤ 0.5× in all 5 doomed stalls. (Those five, cell 8
+// and junctions 18, 23, 32 and 39, were Gauss's rounding, not their steps: each step there a coin flip
+// on Newton's floor or a cut's audit, at 1e-17–2e-5 of ε/σ; with the Gauss retry above they pass.)
 //
 // A returned state includes each terminal's current (above: the state's reading, currentError,
 // currentResolution and the last step's ledger), and (state.ties, in the face list's order: ties.js sharedEntries) each shared face tie's flux or
@@ -604,7 +612,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const coarseTies = new Float64Array(sharedEntries(L).length);
   const impulses = [];
   const project = stepNewton(model, opts, diagnostics);
-  let cutNewton, preferIslands = false;
+  let cutNewton, preferIslands = false, preferAnchor = false;
   let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false, lastTried = Infinity;
   let coarseFloor = 0, coarseNoise = 0, currentResolution = 0;
   function qualify(point) {
@@ -1008,6 +1016,17 @@ function attemptRun(model, state, drive, options, control, leases) {
       out.u.set(start.u); out.uLo.set(start.uLo);
     }
     lastEq = ordinary; lastRun = ordinaryRun;
+    // (after a Gauss retry that converged, the next steps take that form first: the same rows, read
+    // with less rounding, held to stepTol with no floor, as the retry is; a step it fails is refused
+    // as it stands and the ordinary form taken again. Each retry costs the 24 iterations before it:
+    // junction 18 of stress2, retried at every step, took 67,823 factorizations, and 11,514 so)
+    if (preferAnchor && !island && eqn.anchorGauss()) {
+      diagnostics.gaussFirst = (diagnostics.gaussFirst ?? 0) + 1;
+      const first = ordinaryRun(ordinary, out);
+      if (!first) return null;
+      preferAnchor = false;
+      return first;
+    }
     const why = ordinaryRun(ordinary, out, newtonFloor);
     if (!why) return null;
     if (fixed && !island && /^(Newton (stalled|exceeded)\b|the storage and flux at a cut)/.test(why)) {
@@ -1030,7 +1049,18 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (ordinaryRun.nearRoundoff && why.startsWith('Newton exceeded') && eqn.anchorGauss()) {
       diagnostics.gaussRetries = (diagnostics.gaussRetries ?? 0) + 1;
       lastEq = ordinary; lastRun = ordinaryRun;
-      if (!ordinaryRun(ordinary, out)) return null;
+      if (!ordinaryRun(ordinary, out)) { preferAnchor = true; return null; }
+    } else if (/^the storage and (flux at a cut|sources)/.test(why) && eqn.anchorGauss()) {
+      // A converged step whose storage audit fails: its rows passed, but the same rounding moves the
+      // field, so the fluxes, by more than the audit's 1e-8 of them, which the rows (to levelTol of a
+      // box's capacity) can't see (junction 18 of stress2, from its sharp seeds: a flux of 8.1e-26
+      // mol/m² a step at a cut, its box's storage residual 2.0e-33 against an allowance of 1.6e-33,
+      // at every step from 9.5e-20 s down to 7e-28 s). Retried from the step's start in Gauss's
+      // stable form, held to stepTol and the same audits.
+      diagnostics.gaussRetries = (diagnostics.gaussRetries ?? 0) + 1;
+      out.u.set(start.u); out.uLo.set(start.uLo);
+      lastEq = ordinary; lastRun = ordinaryRun;
+      if (!ordinaryRun(ordinary, out)) { preferAnchor = true; return null; }
     }
     return why;
   }

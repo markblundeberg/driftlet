@@ -850,11 +850,20 @@ step from the last accepted sample on summed island rows. The sum cancels strong
 transfers before the factorization, leaving the weak fluxes and storage that set the island's
 level. Every original physical row and the cut audit still apply. After a successful retry
 the driver tries the island basis first on later fixed steps at unchanged drive.
-When Newton reaches its limit with all rows passing and corrections near its rounding floor,
-ordinary Gauss rows can be retried as $`F(x_0) + \Delta F`$, with the changes in field and
-stored charge evaluated from the step's start $`x_0`$. The retry must meet the requested Newton
-correction tolerance and pass the absolute Gauss rows and the usual audits. The driver counts
-these retries in `diagnostics.gaussRetries`.
+When Newton reaches its limit with every row passing for its last four iterations, or a
+converged step fails a storage audit (a species cut, a stretch, a process), ordinary Gauss rows
+can be retried as $`F(x_0) + \Delta F`$, with the changes in field and stored charge evaluated
+from the step's start $`x_0`$. The retry must meet the requested Newton correction tolerance and
+pass the absolute Gauss rows and the usual audits. The driver counts these retries in
+`diagnostics.gaussRetries`; after one succeeds, later steps try the stable form first (counted in
+`diagnostics.gaussFirst`) and return to the ordinary rows after a step it fails. The absolute row
+sums a box's charge, $`F\sum_i |z_i| c_i \Delta x`$, and rounds at $`\epsilon_\text{mach}`$ of
+it. At steps far below $`\varepsilon/\sigma`$ the mode that shifts $`\hat\phi`$ by $`\delta`$
+and each level by $`z_i\delta`$ leaves every amount unchanged and is held by $`\varepsilon`$
+alone, so that rounding moves it by about $`\epsilon_\text{mach}\,\Delta x\,\ell/\lambda_D^2`$
+thermal units, $`\ell`$ the distance to the held end. On electrolytes $`10^5`$–$`10^6`$ Debye
+lengths long that was $`4\times10^{-7}`$–$`4\times10^{-6}`$, above Newton's floor, and five stress2
+transients stalled at femtosecond steps on it (test2/advance-gauss-floor.test.js).
 The driver reports steps that fell back to BE because of their ratio in
 `diagnostics.ratioFallbacks` and the largest such ratio in `diagnostics.maxFallbackRatio`.
 By default (`errorEstimate: 'milne'`) a BDF2 step's error comes from the trial against a quadratic

@@ -1,0 +1,104 @@
+// Transients whose steps stalled at femtoseconds on Newton's rounding floor: three stress2 draws on
+// coarser grids (bench2/stress.js cell 8, junction 39 and junction 18; their full-size cases are in
+// stress.json). On a device 1e5–1e6 Debye lengths long, its boxes up to 1e4 of them wide, the absolute
+// Gauss row rounds at ε_mach of a box's charge F·Σ|z|c·Δx, and at steps far below ε/σ that rounding moves
+// the mode that shifts φ and each level by z·δ at fixed amounts, held by ε alone, by ε_mach·Δx·ℓ/λ_D²
+// thermal units (ℓ the distance to the held end): 4e-7–4e-6 RT here, over the floor exit's 3.2e-7. Every
+// row passed at 1e-4–1e-3 of its floor, Newton's correction sat constant for 23 iterations, and each step
+// was a coin flip; the stall stop refused at t ~ 1e-11 s with steps of 1e-15 s, 1e-5 of ε/σ. Gauss's
+// stable form (its change from the step's start, the start's residual added back) now takes such a step
+// once the rows pass four iterations running, or once a converged step's storage audit fails, and the
+// next steps take it first. Before: each of these refused, "stalled at t=…".
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile } from '../src2/index.js';
+import { check } from '../src2/kit.js';
+import { EPS0, FARADAY, GAS_CONSTANT } from '../src2/constants.js';
+
+const water = (species) => ({
+  species: Object.entries(species).map(([name, s]) => ({ name, z: s.z, cRef: 1000 })),
+  materials: { water: { epsr: 78.3, species: Object.fromEntries(Object.entries(species).map(([name, s]) => [name, { D: s.D, mu0: s.mu0 }])), T: 300, mu0T: 298.15 } },
+});
+const ions = {
+  'Na+': { z: 1, D: 1.3993330231115009e-9, mu0: -261905 },
+  'K+': { z: 1, D: 2.052844622360725e-9, mu0: -283270 },
+  'Zn2+': { z: 2, D: 7.374296216247264e-10, mu0: -147060 },
+  'Cl-': { z: -1, D: 2.1315177683377585e-9, mu0: -131228 },
+  'OH-': { z: -1, D: 5.273e-9, mu0: -157244 },
+  'NO3-': { z: -1, D: 1.995150981977567e-9, mu0: -111250 },
+  'SO42-': { z: -2, D: 1.1171586728738744e-9, mu0: -744530 },
+};
+const pick = (...names) => Object.fromEntries(names.map((n) => [n, ions[n]]));
+// every item of the kit's check (each species' ledger, the second law, a stepped state's conserved
+// amounts) passes: a second route, from the compiled channels, to what the steps say
+function checked(r) {
+  assert.ok(r.ok, r.reason);
+  const bad = check(r, { refine: false }).items.filter((it) => it.ok === false);
+  assert.deepEqual(bad.map((it) => `${it.name}: ${it.summary}`), []);
+}
+
+test('a step on a salt cell against a blocking electrode: the bulk\'s ohmic current, from a steady start', () => {
+  // (stress2 cell 8: started from a steady solve, not from seeds, so its start was not the cause)
+  const c = { 'Na+': 691.5191266761378, 'Cl-': 489.89919448202335, 'OH-': 201.61993219411457 }, L = 0.0008758290756896417, C = 0.03901802932435284, dV = 0.06206241282983683;
+  const def = {
+    T: 300, library: [water(pick('Na+', 'Cl-', 'OH-'))],
+    regions: [{ name: 'cell', material: 'water', length: L, c0: { ...c } }],
+    contacts: { left: { bath: { c: { ...c }, reference: 'Cl-' }, V: 0 }, right: { V: 0, capacitance: { C, zeroCharge: 0 } } },
+    grid: { hmin: 1e-9, hmax: 4e-5, ratio: 1.5 },
+  };
+  const dev = compile(def), rest = dev.solve({ V: { right: 0 } });
+  assert.ok(rest.ok, rest.reason);
+  // Far past ε/σ (6.0e-11 s) and far inside the RC time, the current is the bulk's, ΔV·σ/L, decaying as
+  // e^(−t/τ), τ = (L/σ)·C_s with C_s the electrode's C in series with the diffuse layer's ε/λ_D
+  const RT = GAS_CONSTANT * 300, eps = 78.3 * EPS0, z = { 'Na+': 1, 'Cl-': -1, 'OH-': -1 };
+  const sigma = ((FARADAY * FARADAY) / RT) * Object.keys(c).reduce((t, n) => t + z[n] * z[n] * ions[n].D * c[n], 0);
+  const lambda = Math.sqrt((eps * RT) / (FARADAY * FARADAY * Object.keys(c).reduce((t, n) => t + z[n] * z[n] * c[n], 0)));
+  const tau = (L / sigma) / (1 / C + lambda / eps);
+  for (const t of [1e-9, 1e-8]) {
+    const a = dev.advance({ from: rest, V: { right: dV }, by: t });
+    checked(a);
+    const expected = (dV * sigma / L) * Math.exp(-t / tau);
+    // (measured 3.7e-5 and 8e-6 off; e^(−t/τ) itself is 0.99966 and 0.99658)
+    assert.ok(Math.abs(a.terminals.right.current / expected - 1) < 1e-4, `${a.terminals.right.current} A/m² at ${t} s, analytic ${expected}`);
+    assert.ok(a.diagnostics.gaussRetries >= 1, 'the step the rounding stalled is retried in Gauss\'s stable form');
+  }
+});
+
+test('a liquid junction from its seeds, past the first nanosecond', () => {
+  // (stress2 junction 39: a 456 mM / 1 mM boundary spread over a tenth of the length)
+  const left = { 'Na+': 456.1947811469336, 'Zn2+': 0.4511588351034126, 'Cl-': 143.5375839485088, 'SO42-': 156.7797574343158 };
+  const right = { 'Na+': 1.0080665773451025, 'Zn2+': 0.17889756663585832, 'Cl-': 0.5508284385839783, 'SO42-': 0.4075166360164204 };
+  const L = 0.00035013889092151847, x = [0, 0.45 * L, 0.55 * L, L];
+  const def = {
+    T: 300, library: [water(pick('Na+', 'Zn2+', 'Cl-', 'SO42-'))],
+    regions: [{ name: 'a', material: 'water', length: L, c0: Object.fromEntries(Object.keys(left).map((n) => [n, { x, values: [left[n], left[n], right[n], right[n]] }])) }],
+    contacts: { left: { bath: { c: { ...left }, reference: 'Cl-' }, V: 0 }, right: { bath: { c: { ...right }, reference: 'Cl-' }, I: 0 } },
+    grid: { hmin: 1e-9, hmax: 3.5e-5, ratio: 1.5 },
+  };
+  const a = compile(def).advance({ by: 1e-9 });
+  checked(a);
+  assert.ok(a.diagnostics.gaussRetries >= 1);
+  // (the steps follow the device, not the rounding: 27 steps where the refusal had spent 6,268 factorizations)
+  assert.ok(a.diagnostics.accepted < 100 && a.diagnostics.rejected < 10, JSON.stringify({ accepted: a.diagnostics.accepted, rejected: a.diagnostics.rejected }));
+});
+
+test('a sharp liquid junction whose rounding failed the storage audit, not Newton', () => {
+  // (stress2 junction 18: K+ 0.027 mM against 684 mM across a sharp boundary; every converged step from
+  // 9.5e-20 s down to 7e-28 s failed a species cut's audit by ~1.2× its allowance, the field's rounding
+  // moving a flux of 8e-26 mol/m² a step past 1e-8 of itself)
+  const left = { 'K+': 0.026663502129836616, 'Zn2+': 33.16272192857738, 'NO3-': 35.27483167251197, 'Cl-': 31.07727568677263 };
+  const right = { 'K+': 684.0823310531177, 'Zn2+': 29.67847055647269, 'NO3-': 509.74282014115687, 'Cl-': 233.6964520249063 };
+  const half = 0.00022354101850776916;
+  const def = {
+    T: 300, library: [water(pick('K+', 'Zn2+', 'NO3-', 'Cl-'))],
+    regions: [{ name: 'a', material: 'water', length: half, c0: { ...left } }, { name: 'b', material: 'water', length: half, c0: { ...right } }],
+    contacts: { left: { bath: { c: { ...left }, reference: 'NO3-' }, V: 0 }, right: { bath: { c: { ...right }, reference: 'NO3-' }, I: 0 } },
+    grid: { hmin: 3.22e-10, hmax: 4e-5, ratio: 1.2 },
+  };
+  const a = compile(def).advance({ by: 1e-9 });
+  checked(a);
+  // (one retry, then the stable form first at every step: 441 steps, 1,973 factorizations; retried at
+  // each step instead, 24 iterations before each, 432 retries, 43 rejections and 15,263)
+  const d = a.diagnostics;
+  assert.ok(d.gaussRetries >= 1 && d.gaussRetries <= 3 && d.rejected === 0 && d.factorizations < 4000, JSON.stringify(d, ['accepted', 'rejected', 'gaussRetries', 'gaussFirst', 'factorizations']));
+});

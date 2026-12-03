@@ -128,6 +128,8 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
     let previous = measure(eqn, x, rhs, atol);
     // (the factor's corrections at the iterations whose rows passed, in a row: Newton's floor, below)
     const floor = [];
+    // (the iterations in a row, to this one, whose rows passed: a retry's cue, below)
+    let passing = 0;
     if (previous === Infinity) return overflowReason(model, x.u, x.uLo, x.V, 'the starting assembly overflows');
     // (the last iteration's factor, still live (nothing has bound the plan since), and its correction's size)
     let chord = null, chordFrom = Infinity;
@@ -205,8 +207,19 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
       else floor.length = 0;
       const k = floor.length;
       // The caller can retry these rows in a less noisy form even when a dip in the
-      // corrections prevents the round-off finish. The retry still has to converge.
-      if (it === opts.maxIterations - 1 && k >= 4) run.nearRoundoff = true;
+      // corrections prevents the round-off finish. The retry still has to converge. Whether the
+      // corrections sit within floorTol doesn't decide it: four iterations whose rows all passed say
+      // the rows can tell this point from no nearer one, whatever the correction reads. (Within
+      // floorTol alone, the junctions of stress2 cases 23, 32 and 39 and cell 8 never retried: on a
+      // device 1e5–1e6 Debye lengths long, its boxes up to 1e4 of them wide, the absolute Gauss row's
+      // rounding, ε_mach of a box's charge F·Σ|z|c·Δx, moves the mode that shifts φ and each level by
+      // z·δ at fixed amounts, held by ε alone at steps far below ε/σ, by ε_mach·Δx·ℓ/λ_D² ≈ 4e-7–1.3e-6
+      // RT, ℓ the distance to the held end, over floorTol's 3.2e-7: the rows at 1e-4–2.5e-3 of their
+      // floors, the correction constant for 23 iterations, and every step there a coin flip, which the
+      // stall stop read as "dt ≈ 2e-15 s converges, 4e-15 doesn't" at t ~ 1e-11 s, 1e-5 of ε/σ.)
+      if (previous <= 1) passing++;
+      else passing = 0;
+      if (it === opts.maxIterations - 1 && passing >= 4) run.nearRoundoff = true;
       if (it === opts.maxIterations - 1 && k >= 4 && Math.min(floor[k - 1], floor[k - 2]) >= Math.min(floor[k - 3], floor[k - 4]) / 4) {
         if (!refined) {
           const why = refine();
