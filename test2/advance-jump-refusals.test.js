@@ -101,3 +101,19 @@ test('the same exchanger with K⁺ blocked at its face takes 100 A/m², the pool
   const gained = inventory(r) - inventory(rest), expected = 100 * 1e-6 / FARADAY;
   assert.ok(Math.abs(gained / expected - 1) < 1e-8, `gained ${gained} against I·t/F ${expected}`);
 });
+
+test('extracting the co-ion past Sand\'s transition time is refused, naming the exhausted carrier, at the transition time', () => {
+  const dev = exchanger(1e-8), rest = dev.solve();
+  assert.ok(rest.ok, rest.reason);
+  for (const I of [-10, -20]) {
+    // τ = π·D_K·(F·c₀ / (2(1 − t_K)|I|))²: 7.31e-4 s at 10 A/m², a quarter of it at 20
+    const q = FARADAY * cK / (2 * (1 - tK) * Math.abs(I)), tau = Math.PI * DK * q * q;
+    const before = dev.advance({ from: rest, by: 0.95 * tau, I: { left: I } });
+    assert.ok(before.ok, before.reason);
+    const r = dev.advance({ from: rest, by: 2 * tau, I: { left: I } });
+    assert.equal(r.ok, false);
+    assert.match(r.reason, /^left's V diverges under its held current: it has drawn the amount of K at x = 0 m \(node 0, the left end of region 'pool'\) down to [\d.e+-]+ of its amount at .*transition time/);
+    const at = +r.reason.match(/→ [-\d.]+ V at t=([\d.e+-]+)/)[1];
+    assert.ok(Math.abs(at / tau - 1) < 1e-2, `I ${I}: refused at ${at} s against τ ${tau} s`);
+  }
+});

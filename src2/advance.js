@@ -1558,6 +1558,23 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     return best;
   }
+  // each current-held terminal's carriers: the charged species its contact holds at a node (the stores
+  // on its supply readbacks), whose amounts the trail keeps (carrierOut, below)
+  const carriers = model.terminals.map((_, t) => heldI[t] ? L.stores.filter((st) => st.of === 'species' && st.charge !== 0 && st.row >= L.n
+    && L.readbacks[st.row - L.n].kind === 'supply' && L.readbacks[st.row - L.n].terminal === t && L.readbacks[st.row - L.n].node >= 0) : []);
+  // the carrier at terminal t the held current has drawn down to under 1% of its amount at the trail's
+  // first sample, the least: { id, ratio } or null. Past it the contact passes nothing to carry the held
+  // current, a transition time (Sand's, where transport is diffusion): an anion exchanger's 'bulk' K⁺
+  // contact (K⁺ 0.1 mM, the co-ion) at −10 A/m² ran to −0.94 V at 7.344e-4 s, its K⁺ there exhausted,
+  // against Sand's 7.311e-4 s from its D and t_K (test2/advance-jump-refusals.test.js)
+  function carrierOut(t, first, point) {
+    let best = null;
+    carriers[t].forEach((st, k) => {
+      const ratio = point.ws.amount[st.index] / first.c[t][k];
+      if (first.c[t][k] > 0 && ratio < 1e-2 && !(best && best.ratio <= ratio)) best = { id: st.id, ratio };
+    });
+    return best;
+  }
   let trail = [];
   // An oscillation the steps followed, for the check of the rest state a call ends at (restCheck, below):
   // a fixed generic projection of each accepted step's change in the potentials and levels, its sign
@@ -1613,8 +1630,14 @@ function attemptRun(model, state, drive, options, control, leases) {
     sinceTurn = Math.max(sinceTurn, h);
   }
   function underflow(reason) {
-    if (!heldI.some(Boolean) || trail.length < 8) return reason;
-    const run = trail;
+    // (the collapse left out: samples within 1e-12 of t of the one kept before, steps far under any time
+    // of the device's, accepted where the clock barely moves, V among them wobbling by its rounding, or
+    // 0/0: the exchanger's held −10 A/m² past its transition time, five samples within 4e-20 s of
+    // 7.3438431323e-4 s, V there ±1e-14 V, read as not one way and refused "step size underflows …
+    // Newton exceeded 24 iterations at φ", the run-away unsaid)
+    const run = [];
+    for (const p of trail) if (!run.length || p.time - run.at(-1).time > 1e-12 * Math.abs(p.time)) run.push(p);
+    if (!heldI.some(Boolean) || run.length < 8) return reason;
     for (let t = 0; t < heldI.length; t++) {
       if (!heldI[t]) continue;
       const d = run.slice(1).map((p, k) => (p.V[t] - run[k].V[t]) / (p.time - run[k].time));
@@ -1634,6 +1657,14 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (a lattice at its limit, a host's or an adsorbate's sites full or empty where the current
       // enters, is the cause rather than a fold of I(V): the ports review's overcharged host)
       const filled = saturated(old);
+      // (and a carrier the contact passes, drawn out, the cause said first)
+      const out = !filled && carrierOut(t, run[0], old);
+      if (out) {
+        return `${name}'s V diverges under its held current: it has drawn ${out.id} down to ${out.ratio.toExponential(2)} of its amount at t=${run[0].time.toPrecision(3)}, faster than transport brings it there, ` +
+          `so past a transition time (Sand's, where diffusion supplies it) the contact has no carrier for the held current: ${V0.toPrecision(6)} V at t=${run[0].time.toPrecision(3)} → ${V1.toPrecision(6)} V at t=${time}, ` +
+          `not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before), and solve from there finds no steady state (${steady.reason}) ` +
+          `(the step then underflowed: ${reason})`;
+      }
       return `${name}'s V diverges under its held current: ${V0.toPrecision(6)} V at t=${run[0].time.toPrecision(3)} → ${V1.toPrecision(6)} V at t=${time}, ` +
         `not settling (its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before), and solve from there finds no steady state (${steady.reason}): ` +
         (filled ? `the held current has ${filled.full ? 'filled' : 'emptied'} ${filled.id} (θ = ${filled.theta.toPrecision(6)}) faster than it spreads, a lattice at its limit, so V runs away ` : 'past a fold of I(V) a held current drives V without bound ') +
@@ -1965,7 +1996,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     const spare = older;
     older = old; old = candidate; candidate = spare;
     if (heldI.some(Boolean)) {
-      trail.push({ time: end, V: heldI.map((x, t) => (x ? (old.u[L.terminalSlot[t]] + old.uLo[L.terminalSlot[t]]) * model.VT : 0)) });
+      trail.push({ time: end, V: heldI.map((x, t) => (x ? (old.u[L.terminalSlot[t]] + old.uLo[L.terminalSlot[t]]) * model.VT : 0)), c: carriers.map((list) => list.map((st) => old.ws.amount[st.index])) });
       if (trail.length > 32) trail = trail.filter((_, k) => k % 2 === 0);
     }
     dtLast = h;
