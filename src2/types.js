@@ -270,13 +270,14 @@
 /**
  * advance() takes by (a duration, s) or to (a time on the state's clock, s), one of them. record
  * gives a trace at every Δt or at the listed times, with probes. rtol is its relative accuracy
- * (1e-3): at the end, each current within rtol of itself, each stored amount within rtol of itself +
- * numerics.amountAtol, each potential within (rtol + atol) RT (past 40 RT of motion since the promise
- * began, rtol/40 of its excursion), within 3× (a current or a floating V over it refuses; the state
- * over it warns, advance.state-error). numerics.amountAtol (mol/m² per box of cross-section, 1e-30 by
- * default) is an amount's floor, on its amount and on its level alike: an amount under amountAtol/rtol
- * is held to amountAtol, so its level (its μ̄) only to about amountAtol over the amount; set it where a
- * trace stands in for zero. maxStep, step (a fixed step), method ('bdf2' or 'be'); promise: false is a
+ * (1e-3): at the end, each current within rtol of itself, each stored amount within rtol of itself (+
+ * numerics.concentrationAtol's floor, where set), each potential within (rtol + atol) RT (past 40 RT of
+ * motion since the promise began, rtol/40 of its largest excursion, which stays until a solve), within
+ * 3× (a current or a floating V over it refuses; the state over it warns, advance.state-error).
+ * numerics.concentrationAtol (none by default: every amount relative to itself) is a floor in mol/m³ (a
+ * surface species' mol/m²), or a map of them by species name, times each store's box: an amount under
+ * floor/rtol is held to the floor, on its amount and on its level alike, so its level (its μ̄) only to
+ * about the floor over the amount; set it where a trace stands in for zero. maxStep, step (a fixed step), method ('bdf2' or 'be'); promise: false is a
  * demo's per-step control, with no error estimate, each record time inside a step read from its
  * interpolant.
  * @typedef {AdvanceControls & { from?: From, by?: number, to?: number,

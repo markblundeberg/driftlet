@@ -155,7 +155,12 @@ the common zero-voltage reference. definition.js's `neutralPlan` takes held leve
 contact and any port that holds them there. It uses the outside level for a rate link, including
 a port's. Every terminal is at zero for this calculation, with charged offsets and neutral
 chemical potentials kept. Reservoirs of the same species must agree there. A port that adds
-its own plate charge to the end box requires an explicit alignment.
+its own plate charge to the end box requires an explicit alignment. The reference is a convention,
+the end's own: only reservoirs at the end are made to agree. A reservoir elsewhere that holds the
+same species at another offset (the far contact holding X at 0 V where a port rate-links it at 36 mV
+over the end) leaves the device at zero drive out of equilibrium, X flowing between them, and the
+end box there charged (the plate holding 0.30 C/m² in review-dec3b's case D2); that is neither
+refused nor warned, as with a contact's own rate link before.
 
 An immobile species that nothing makes or takes counts at its c0. The plan uses zero affinity
 to tie a reaction's one unknown participant to known levels. When reactions interconvert
@@ -881,8 +886,14 @@ correction to `stepTol` on the differenced rows, whose rounding is $`\epsilon_\t
 the step changes; the absolute Gauss rows to their own row tolerance, at their rounding, which is
 $`\epsilon_\text{mach}`$ of a box's charge; and the usual audits. The driver counts these retries in
 `diagnostics.gaussRetries`; after one succeeds, later steps try the stable form first (counted in
-`diagnostics.gaussFirst`). A step it fails is taken on the ordinary rows and their retries, as any
-other step, and the mode ends there (`diagnostics.gaussFirstFallbacks`). The absolute row
+`diagnostics.gaussFirst`), and so do later calls, the mode carried in `state.history` (re-entered on
+the ordinary rows at each call, a chain of 100 calls took them to their rounding, 3.2× its promise at
+rtol 1e-8). Under adaptive steps a step it misses is rejected and retried at half the length in the
+same form (`diagnostics.gaussFirstMisses`); a second miss before a step is accepted, misses past a
+tenth of the steps, or a fixed step's miss take the step on the ordinary rows and their retries, as any
+other step, and the mode ends there (`diagnostics.gaussFirstFallbacks`, said under the promise by
+`advance.gauss-fallback`: those rows' rounding is not truncation, which is all the carried error
+sees; fallen back at every fifth step, the cell came out 17× its promise at rtol 1e-7). The absolute row
 sums a box's charge, $`F\sum_i |z_i| c_i \Delta x`$, and rounds at $`\epsilon_\text{mach}`$ of
 it. At steps far below $`\varepsilon/\sigma`$ the mode that shifts $`\hat\phi`$ by $`\delta`$
 and each level by $`z_i\delta`$ leaves every amount unchanged and is held by $`\varepsilon`$
@@ -960,9 +971,10 @@ call as a floating V's does (`diagnostics.stateRerun`), and over three times aft
 over three times, is said by the warning `advance.state-error`, the state returned rather than refused (a
 limit cycle's phase or a trace's foot can be past its promise where every current and V is within
 theirs). Each potential's tolerance is $`(\mathrm{rtol} + \mathrm{atol})`$ RT weighed up two ways: a
-level by amountAtol, to $`\mathrm{amountAtol}\cdot A/(\partial S/\partial\eta)`$ where that is larger (an
-amount under amountAtol/rtol held to amountAtol on its level as on its amount, weighed at each step's
-start), and any potential past 40 RT of motion since the promise began to $`1/40`$ of its largest
+level, where `concentrationAtol` is set (none by default: every amount relative to itself), to
+$`c_\mathrm{atol}\,v/(\partial S/\partial\eta)`$ where that is larger, $`v`$ its store's measure (an
+amount under $`c_\mathrm{atol}v/\mathrm{rtol}`$ held to $`c_\mathrm{atol}v`$ on its level as on its amount,
+weighed at each step's start; the floor intensive, so one concentration on any grid), and any potential past 40 RT of motion since the promise began to $`1/40`$ of its largest
 excursion, its start and excursion carried in `state.carried.excursion` (and mapped by `carry()` as the
 error is). (A first try at $`\kappa = 1`$, kept where everything read within twice its scale, was removed:
 it saved 2–7% at rtol 1e-3 and 1e-4 and cost 16% at 1e-6, and the fifteen devices came out less accurate
@@ -1400,7 +1412,9 @@ followed (`advance.unstable-rest`: the mode's growth rate and period, the step t
 `budgetMs` stopped short of its end (`advance.budget`: the time reached, and where it is, a promise over
 3× there that a frame can't rerun; `branch.budget`: the V reached, and how to continue), a returned
 state's carried error over 3× its scale after its reruns or carried in (`advance.state-error`: the row or
-store in `where`, its ratio, error, scale and what was carried in), a branch event
+store in `where`, its ratio, error, scale and what was carried in, and `floored` where `concentrationAtol`
+held its level, which a lower floor holds and a tighter rtol doesn't), steps that fell back from Gauss's
+first form onto the ordinary rows' rounding (`advance.gauss-fallback`: how many), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
 impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`), and a stability
 verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression

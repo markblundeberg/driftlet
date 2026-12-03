@@ -505,8 +505,8 @@ export function scaledTwin(def, a) {
 // review's cut identity reverted passed it, the MS review's finding 5); impedance at three ω;
 // stability's verdict and leading mode; an advance across the jump, and again with the potentials'
 // and the currents' floors out of the way (atol 1e3 RT, currentAtol 1e9 A/m²) so its stores' error
-// sets its steps, at amountAtol a thousandth of the planar state's mean amount per area (the floor
-// that, read against a total, passed unseen); branch. The twin's verdicts the planar ones and its
+// sets its steps, at concentrationAtol a thousandth of the planar state's mean concentration (a floor
+// times each store's measure, which scales with a: one read against a total passed unseen); branch. The twin's verdicts the planar ones and its
 // totals a times the planar densities: currents and Y to 1e-8, φ to 1e-9 V, newton's to 1e-8, the
 // leading mode to 1e-6 (newton's verdict the planar one's, a refusal included), advance's steps the same and its current to 1e-5 (Newton's resolution along
 // two rounding paths), branch's points the same and its end to 1e-9 V.
@@ -518,7 +518,7 @@ export function checkScaledTwin(def, { areas = [1e-12, 1e-6, 1, 1e3], terminal =
   const checks = [];
   // a drive sample's held currents times a
   const times = (c, a) => (c?.I ? { ...c, I: Object.fromEntries(Object.entries(c.I).map(([k, v]) => [k, v * a])) } : c);
-  let amountAtol = null;
+  let concentrationAtol = null;
   const run = (d, a) => {
     const out = {}, m = compile(d), ctl = times(controls, a), s = solve(m, null, ctl), at = (st) => solution(m, st);
     out.solve = s;
@@ -527,14 +527,17 @@ export function checkScaledTwin(def, { areas = [1e-12, 1e-6, 1, 1e3], terminal =
     out.I = Object.fromEntries(Object.entries(sol.terminals).map(([k, v]) => [k, v.current / a]));
     out.V = sol.terminals[terminal].V;
     out.phi = sol.phi;
-    // (the planar state's mean amount per area, for the stores' floor)
-    if (amountAtol === null) amountAtol = (1e-3 * m.layout.stores.reduce((q, st) => q + Math.abs(sol.workspace.amount[st.index]) / m.spec.grid.area[st.box], 0)) / m.layout.stores.length;
+    // (the planar state's mean concentration, for the stores' floor: a species store's amount over its measure)
+    if (concentrationAtol === null) {
+      const sp = m.layout.stores.filter((st) => st.of === 'species' && st.measure > 0);
+      concentrationAtol = (1e-3 * sp.reduce((q, st) => q + Math.abs(sol.workspace.amount[st.index]) / st.measure, 0)) / sp.length;
+    }
     const nw = newton(m, s.state, times(jump ?? controls, a));
     out.newton = nw.ok ? { ok: true, I: at(nw.state).terminals[terminal].current / a, V: at(nw.state).terminals[terminal].V } : { ok: false, reason: nw.reason };
     out.Y = impedance(m, s.state, { terminals: [terminal], omegas: [1, 1e4, 1e8] });
     out.stability = stability(m, s.state, { modes: 1 });
     if (jump) {
-      for (const [name, opts] of [['advance', {}], ['advance: stores', { atol: 1e3, currentAtol: 1e9, amountAtol }]]) {
+      for (const [name, opts] of [['advance', {}], ['advance: stores', { atol: 1e3, currentAtol: 1e9, concentrationAtol }]]) {
         const ad = advance(m, s.state, times(jump, a), { t1: 1e-6, ...opts });
         out[name] = ad.ok ? { steps: ad.diagnostics.accepted, I: at(ad.state).terminals[terminal].current / a } : { reason: ad.reason };
       }

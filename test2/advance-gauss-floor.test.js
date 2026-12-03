@@ -101,6 +101,34 @@ test('a tight call through the stable form keeps its promise: twin starts agree,
   assert.ok(twins < 1.1e-7 && off < 1.1e-7, `twins ${twins.toExponential(2)} RT apart, ${off.toExponential(2)} RT from the tighter run`);
 });
 
+test('a chain of calls keeps the stable form: 100 calls to 10 ns at rtol 1e-8, twins agree and each is within its promise of a tighter run', () => {
+  // (2.0/review-dec3b's F3: the form was a local of each call, so every call of a chain re-entered on the
+  // ordinary rows and took them to their rounding before its first stall: 100 retries in 100 calls, twins
+  // 3.55e-7 RT apart and as far from the rtol 1e-9 run, 3.2× the promise of (rtol + atol) RT = 1.1e-7 RT,
+  // ok and unwarned, where one call to 10 ns is 1.08e-9. Carried in state.history: 1.09e-9, one retry)
+  const { dV, dev, rest } = cell8();
+  const VT = (GAS_CONSTANT * 300) / FARADAY, apart = (a, b) => Math.max(...a.phi.map((p, i) => Math.abs(p - b.phi[i]) / VT));
+  const chains = [0, 1].map((seed) => {
+    let s = 12345 + seed;
+    const rnd = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648 - 0.5; };
+    let r = { state: seed === 0 ? rest.state : { ...rest.state, uLo: Float64Array.from(rest.state.uLo, (v) => v + 1e-16 * rnd()) } }, retries = 0;
+    for (let k = 1; k <= 100; k++) {
+      r = dev.advance({ from: k === 1 ? r.state : r, V: { right: dV }, to: k * 1e-10, rtol: 1e-8 });
+      assert.ok(r.ok, `call ${k}: ${r.reason}`);
+      retries += r.diagnostics.gaussRetries ?? 0;
+      // (each call after the first comes in in the form, by its history)
+      if (k > 1) assert.ok(r.diagnostics.gaussFirst >= 1, `call ${k}: ${JSON.stringify({ first: r.diagnostics.gaussFirst, retries: r.diagnostics.gaussRetries })}`);
+    }
+    assert.ok(retries <= 2, `${retries} retries in 100 calls`);
+    return r;
+  });
+  const reference = dev.advance({ from: rest.state, V: { right: dV }, by: 1e-8, rtol: 1e-9 });
+  assert.ok(reference.ok, reference.reason);
+  const twins = apart(chains[0], chains[1]), off = Math.max(...chains.map((c) => apart(c, reference)));
+  // (a tenth of the promise, 1.1e-8 RT, for each)
+  assert.ok(twins < 1.1e-8 && off < 1.1e-8, `twins ${twins.toExponential(2)} RT apart, ${off.toExponential(2)} RT from the tighter run`);
+});
+
 test('a liquid junction from its seeds, past the first nanosecond', () => {
   // (stress2 junction 39: a 456 mM / 1 mM boundary spread over a tenth of the length)
   const left = { 'Na+': 456.1947811469336, 'Zn2+': 0.4511588351034126, 'Cl-': 143.5375839485088, 'SO42-': 156.7797574343158 };

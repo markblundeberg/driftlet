@@ -43,7 +43,7 @@ test('the diode ramped to 0.5 V: its state\'s carried error read at the end, wit
 });
 
 // The CsF | NaCl free-diffusion junction (C1's, 2.0/perf-traces finding 1) on 100 cells of 4 µm: Cs⁺ and F⁻ at
-// 1 nM where the other bath holds them, their traces' feet an error that accumulates (amountAtol at its default:
+// 1 nM where the other bath holds them, their traces' feet an error that accumulates (no concentrationAtol, the default:
 // each held relative to itself).
 function junction() {
   const ions = { Na: [1, 50.11], Cl: [-1, 76.31], Cs: [1, 77.3], F: [-1, 55.4] }, T = 293.15, L = 400e-6, w = 4e-6;
@@ -85,7 +85,7 @@ test('a state carried in past 3× its scale: no rerun removes it, so the call is
   assert.equal(w[0].ratio, s.ratio);
   assert.equal(w[0].carriedIn, s.carriedIn);
   assert.match(w[0].where, /^the amount of (Cs|F) at x = /);
-  assert.match(w[0].message, /^the amount of (Cs|F) at x = .* \(in the returned state\): its carried error .* mol\/m² at t=0\.000305 is \d+\.\d+× its scale \(rtol·\|S\| \+ amountAtol, .* mol\/m²\), over the promised 3×, and \d+\.\d+× its scale was carried in from before this call \(state\.carried\), which no rerun of this call removes\. The state is returned/);
+  assert.match(w[0].message, /^the amount of (Cs|F) at x = .* \(in the returned state\): its carried error .* mol\/m² at t=0\.000305 is \d+\.\d+× its scale \(rtol·\|S\| \+ concentrationAtol × its box, .* mol\/m²\), over the promised 3×, and \d+\.\d+× its scale was carried in from before this call \(state\.carried\), which no rerun of this call removes\. The state is returned/);
 });
 
 // The Brusselator's limit cycle (instability-fixtures brusselator(3), started 30% off its focus), a flow that
