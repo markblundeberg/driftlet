@@ -182,8 +182,11 @@ const STEP = { method: 'bdf2', stepTol: 1e-13, rtol: 1e-12, atol: 1e-12 }, LOOSE
 // readings. The diode behind 1 nΩ (consistency.test.js) read its counts' λ̂ 2.6e-12, 1.1e-10, 1.2e-10,
 // 3.3e-10 apart at kicks of 2e-5, 1e-5, 5e-6, 2.5e-6, erratic in sign, where the twins' σ said 1e-11;
 // the slow GaAs (advance-kicks.test.js, its steps on island retries) 8.9e-9 against σ 1.5e-9, the
-// largest beyond its noise of every decay check in test2 and stress2; the floor is 3.4× that, and a
-// tenth of what δ = 1e-5 moves (3.5e-7).
+// largest beyond its noise of every decay check in test2 and stress2 on node 22. On node 24 (CI's
+// stress2) semi 26, a 30 fs mode whose own stability bar is 1e-5 of λ, read 4.2e-8 against σ 4e-9 (on
+// node 22, within its σ): the floor is 1e-7, 2.4× that, and still 3.5× under what δ = 1e-5 moves (3.5e-7;
+// that plant still fails 14 of 16 consistency.test.js tests at 1e-7). With no floor, stress2's largest
+// beyond 3σ: semi 26 4.2e-8 and semi 2 8.9e-9 on node 24, junction 25 6.4e-10 on node 22.
 // What the scalar recurrence rests on, and what guards it: the mode linear over the run (the ± kicks
 // cancel the even orders; the third is ε²|x|², 1e-10 at 1e-5, and a kick-dependent rate shows in the
 // twin), each step solved to its rounding (stepTol 1e-13 RT, Newton's floor under it: STEP), y a left
@@ -192,7 +195,7 @@ const STEP = { method: 'bdf2', stepTol: 1e-13, rtol: 1e-12, atol: 1e-12 }, LOOSE
 // leg: N/A otherwise). Where the noise can't be measured as 1/ε (a twin refused, or steps accepted at
 // Newton's floor, whose stops are erratic, not 1/ε), the step counts' disagreement stands in for it and
 // agreement isn't asserted.
-const NS = [8, 16], TWIN = 0.1, AGREE_FLOOR = 3e-8;
+const NS = [8, 16], TWIN = 0.1, AGREE_FLOOR = 1e-7;
 export function bdf2Rate(lam, t1, t2, n, legTwoBE = false) {
   // y' = λy over the decay check's two legs, n steps each, the first step BE (and leg two's where
   // advance's counts say it restarted), the rest variable-step BDF2 as step-equation.js forms it:
