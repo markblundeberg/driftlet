@@ -121,8 +121,10 @@
 //   10 µm cell and 1 mM in a 1 nm one: 2.0/review-dec3b's F1, 2.0/promise-followup. Earlier still, the
 //   levels held to (rtol + atol) RT alone, a floor on the amount alone changed nothing: the junction's
 //   traces at 1e-10 ran 2,129 steps, bit for bit the default's, 2.0/promise-scales.) The amount check keeps
-//   a floor of its own, 1e-30 mol/m² a box, on the amount and never its level (AMOUNT_FLOOR): where a level
-//   holds its amount it changes nothing the level doesn't, and every step is where it was. (A signed amount,
+//   a floor of its own, 1e-30 mol/m² a box, on the amount and never its level (AMOUNT_FLOOR), where
+//   concentrationAtol isn't given: where a level holds its amount it changes nothing the level doesn't, and
+//   every step is where it was. Given, even 0, concentrationAtol replaces it (errorScale 'change' on a
+//   minority excess needs no floor at all). (A signed amount,
 //   a capacitor's charge, is also held within the potentials' tolerance across its capacity, (rtol + atol)
 //   RT of it, as its voltage is: a charge from rest has no amount of its own to be rtol of.)
 // - every regular terminal current within rtol of itself + currentAtol + its reported currentResolution.
@@ -426,14 +428,15 @@ import { c0Given } from './definition.js';
 const wallClock = () => globalThis.performance.now();
 
 const OPTIONS = {
-  method: 'bdf2', rtol: 1e-3, atol: 1e-7, concentrationAtol: 0, currentAtol: 1e-10, errorScale: 'amount', errorControl: 'global', errorEstimate: 'milne', promise: true,
+  method: 'bdf2', rtol: 1e-3, atol: 1e-7, concentrationAtol: undefined, currentAtol: 1e-10, errorScale: 'amount', errorControl: 'global', errorEstimate: 'milne', promise: true,
   maxStep: Infinity, minStep: 0, maxAttempts: 100000, maxIterations: 24,
   rowTol: 2e-13, levelTol: 2e-14, stepTol: 1e-9, balanceTol: 1e-8,
 };
 // A potential held to (rtol + atol) RT until it has moved this many thermal units from where the
 // promise began (about 1 V at 298 K), then to (rtol + atol) of its excursion over it (the head).
 const EXCURSION = 40;
-// The amount check's own floor, mol/m² a box of cross-section, on the amount alone and never on its level:
+// The amount check's own floor where concentrationAtol isn't given (given, even 0, that replaces it), mol/m² a
+// box of cross-section, on the amount alone and never on its level:
 // where a level holds its amount relative to itself, as every species' does, it changes nothing the level
 // doesn't, and it keeps every step where it was (it was amountAtol's default, 1e-30, before that became
 // concentrationAtol; taken out, 20 of the fifteen devices' 45 rows moved, the open base at rtol 1e-6 by 3.5%
@@ -483,7 +486,7 @@ function optionsProblem(o) {
   // (a concentration, mol/m³, a surface species' mol/m²; or a map of them by species name, checked
   // against the device's names in the call: concentrationFloors)
   const c = o.concentrationAtol, finite = (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
-  if (!(finite(c) || (c !== null && typeof c === 'object' && !Array.isArray(c) && Object.values(c).every(finite)))) {
+  if (!(c === undefined || finite(c) || (c !== null && typeof c === 'object' && !Array.isArray(c) && Object.values(c).every(finite)))) {
     return `concentrationAtol is a concentration floor, finite and nonnegative (mol/m³; a surface species' mol/m²), or a map of them by species name ({ Cs: 1e-6 }), got ${JSON.stringify(c)}`;
   }
   for (const k of ['step', 'initialStep']) {
@@ -845,8 +848,11 @@ function attemptRun(model, state, drive, options, control, leases) {
   // each species store's absolute floor, concentrationAtol (by its species' name, where a map) times
   // its measure: a bulk store's box (m³ a unit of cross-section, planar), a surface store's area. 0
   // by default: every amount relative to itself (the head)
-  const atolOf = concentrationFloors(model, opts.concentrationAtol);
+  const atolOf = concentrationFloors(model, opts.concentrationAtol ?? 0);
   if (typeof atolOf === 'string') return fail(atolOf);
+  // (the amount check's own floor, AMOUNT_FLOOR, where concentrationAtol isn't given; given, even 0, it
+  // replaces it: errorScale 'change' on a small signal needs no floor at all)
+  const amountOwn = opts.concentrationAtol === undefined ? AMOUNT_FLOOR : 0;
 
   // ---- each held current read from the state, and its error carried (the head: currentError) ----
   const sc = stateCurrent(model, eqn), nT = nextV.length;
@@ -1156,7 +1162,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     for (const st of L.stores) {
       if (st.row < 0 && st.terminal < 0) continue;
       const j = st.index, size = Math.abs(point.ws.amount[j]);
-      const scale = atolOf[j] + AMOUNT_FLOOR * model.spec.grid.area[st.box] + amountFloor[j] + Math.max(opts.rtol * size, (opts.rtol + opts.atol) * capacity[j]);
+      const scale = atolOf[j] + amountOwn * model.spec.grid.area[st.box] + amountFloor[j] + Math.max(opts.rtol * size, (opts.rtol + opts.atol) * capacity[j]);
       const ratio = Math.abs(dStoreE[j] / s) / (scale || Number.MIN_VALUE);
       if (ratio > worst.ratio) worst = { ratio, store: st.id ?? String(j), error: dStoreE[j] / s, scale, ...(st.row >= 0 && st.row < L.n && floored[st.row] && { floored: true }) };
     }
@@ -1383,7 +1389,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // already: it takes rtol, not κ·rtol, which only put every step on the floor below)
       const byRtol = Math.max(byChange ? stepRtol * Math.abs(c.ws.amount[j] - old.ws.amount[j]) : rtolL * size, kappa * (opts.atol + stepRtol) * capacity[j]);
       const floor = byChange ? 64 * opts.levelTol * size : 0;
-      const ratio = Math.abs(dStore[j]) / (atolOf[j] + AMOUNT_FLOOR * model.spec.grid.area[st.box] + amountFloor[j] + Math.max(byRtol, floor) || Number.MIN_VALUE);
+      const ratio = Math.abs(dStore[j]) / (atolOf[j] + amountOwn * model.spec.grid.area[st.box] + amountFloor[j] + Math.max(byRtol, floor) || Number.MIN_VALUE);
       if (ratio > error) { error = ratio; floorLimited = floor > byRtol; }
     }
     return error;
