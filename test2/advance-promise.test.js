@@ -52,6 +52,9 @@ test('a drive-kind switch keeps the carried error: carried V → I → V, or R n
   assert.ok(coarse.diagnostics.currentPromise.ratio > 50, 'the coarse call\'s estimate');
   const there = ran(carry(variant(m, { left: 'I' }), coarse.state), 'to I'), back = ran(carry(m, there.state), 'back to V');
   assert.ok(back.state.carried?.E, 'carry keeps the carried error');
+  // (and where the promise began: each potential's start and largest excursion, mapped as the unknowns are)
+  assert.ok(coarse.state.carried.excursion?.from instanceof Float64Array, 'advance carries where the promise began');
+  assert.deepEqual(back.state.carried.excursion, coarse.state.carried.excursion, 'carry keeps each potential\'s excursion');
   // (behind R the switch holds V at the state's own, so the current (V_src − V)/R carries no error at the
   // start, and Kirchhoff gives the other terminal's: the carried error reaches it over the next steps,
   // and the call refuses by name after its reruns)

@@ -32,7 +32,9 @@
  * A note a result carries: something past its threshold that is likely not what was meant, or a
  * caveat on the answer. `code` is stable, to filter on ('grid.debye', 'cold.sealed',
  * 'advance.budget', …: docs/internals.md, "Messages, warnings"); some codes carry their numbers
- * beside the message (advance.budget: time, to, budgetMs, elapsed).
+ * beside the message (advance.budget: time, to, budgetMs, elapsed; advance.state-error: a returned
+ * state's carried error over 3× its scale, its ratio, error, scale, time and carriedIn, where naming
+ * the row or store).
  * @typedef {{ code: string, message: string, where?: string, [detail: string]: unknown }} Warning
  */
 
@@ -268,8 +270,15 @@
 /**
  * advance() takes by (a duration, s) or to (a time on the state's clock, s), one of them. record
  * gives a trace at every Δt or at the listed times, with probes. rtol is its relative accuracy
- * (1e-3); maxStep, step (a fixed step), method ('bdf2' or 'be'); promise: false is a demo's
- * per-step control, with no error estimate, each record time inside a step read from its interpolant.
+ * (1e-3): at the end, each current within rtol of itself, each stored amount within rtol of itself +
+ * numerics.amountAtol, each potential within (rtol + atol) RT (past 40 RT of motion since the promise
+ * began, rtol/40 of its excursion), within 3× (a current or a floating V over it refuses; the state
+ * over it warns, advance.state-error). numerics.amountAtol (mol/m² per box of cross-section, 1e-30 by
+ * default) is an amount's floor, on its amount and on its level alike: an amount under amountAtol/rtol
+ * is held to amountAtol, so its level (its μ̄) only to about amountAtol over the amount; set it where a
+ * trace stands in for zero. maxStep, step (a fixed step), method ('bdf2' or 'be'); promise: false is a
+ * demo's per-step control, with no error estimate, each record time inside a step read from its
+ * interpolant.
  * @typedef {AdvanceControls & { from?: From, by?: number, to?: number,
  *   record?: { every: number, probes?: Probe[] } | { times: number[], probes?: Probe[] },
  *   rtol?: number, maxStep?: number, method?: 'bdf2' | 'be', step?: number, budgetMs?: number, promise?: boolean, numerics?: Numerics }} AdvanceOptions

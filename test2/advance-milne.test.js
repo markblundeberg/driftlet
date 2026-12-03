@@ -41,9 +41,9 @@ test('errorEstimate is \'milne\' (the default) or \'halves\', and anything else 
 // Closed isomers relaxing: the amount's closed form (advance.test.js's adaptive analytic answer). At each
 // rtol Milne's error within 1.5× step doubling's (both measured 0.18–0.21 of rtol: its estimate scaled as
 // the half steps' is; ten times too lax, it was 0.74–0.97, 3.5–4.5× theirs, and still within rtol, so the
-// promise alone doesn't see it), at half step doubling's factorizations or fewer. Under advance's try (its head):
-// at 1e-3 both keep their try at κ = 1, 1.86 and 1.87 of rtol, inside the promise's 3; at 1e-4 and 3e-6 both
-// abandon it, κ = √rtol's 0.21–0.23.
+// promise alone doesn't see it), at half step doubling's factorizations or fewer, each at κ = √rtol (its head).
+// (Under the try at κ = 1 it had, removed (2.0/promise-scales), both kept it at 1e-3, 1.86 and 1.87 of rtol;
+// at 1e-4 and 3e-6 they abandoned it for κ = √rtol's 0.21–0.23.)
 test('closed isomers relax to their analytic answer under Milne\'s estimate, as close as step doubling at each rtol, at half its factorizations or fewer', () => {
   const m = compile(isomers({ V: 0 })), zero = { V: { left: 0, right: 0 } };
   const start = ran(advance(m, null, zero, { t1: 0 }), 'the start').state;
@@ -130,8 +130,8 @@ test('the Fe³⁺/Fe²⁺ CV recorded every millivolt under Milne\'s estimate: e
   const z = Math.abs(ref.I[flips[0]]) < Math.abs(ref.I[flips[0] - 1]) ? flips[0] : flips[0] - 1;
   assert.ok(ref.t[z] > 8 && ref.t[z] < 9, `the crossing at t=${ref.t[z]}`);
   // (within 3× its scale as the call judged it, currentScale: near a zero rtol of its passage's size, 7.3 A/m²
-  // here, advance.js's head. Against rtol·|I| the default read 1.1× at κ = √rtol and reads 14× under its try at
-  // κ = 1, a timing error of 1.5e-5 s, which the promise no longer asks of a zero)
+  // here, advance.js's head. Against rtol·|I| the default read 1.1× at κ = √rtol and 14× under the try at κ = 1 it
+  // had (since removed), a timing error of 1.5e-5 s, which the promise no longer asks of a zero)
   const scale = cv.trace.terminals.left.currentScale[z];
   assert.ok(Math.abs(I[z] - ref.I[z]) <= 3 * scale, `at the zero crossing, t=${ref.t[z]}: ${(Math.abs(I[z] - ref.I[z]) / scale).toFixed(2)}× its scale (${ratioAt(z).toFixed(2)}× rtol·|I|), ${I[z]} against ${ref.I[z]}`);
 });
@@ -206,7 +206,7 @@ test('the Fe³⁺/Fe²⁺ CV at rtol 1e-5 through its zero crossing: within its 
   const window = (o) => ran(advance(m, s0, sw.drive, { t1: 8.5, breakpoints: sw.breakpoints, record: { at }, ...o }), JSON.stringify(o));
   const w = window({ rtol }), [c, f] = [4e-4, 2e-4].map((step) => window({ step }).trace.terminals.left.current[k]);
   // (its scale as the call judged it, currentScale: the passage its state carries in from the descent after the
-  // vertex, rtol of 7.3 A/m², advance.js's head; against rtol·|I| its try at κ = 1 reads 4.0×)
+  // vertex, rtol of 7.3 A/m², advance.js's head; against rtol·|I|, at κ = 1 under the try since removed, it read 4.0×)
   const truth = f + (f - c) / 3, T = w.trace.terminals.left, error = T.current[k] - truth;
   const scale = T.currentScale[k];
   assert.ok(Math.abs(truth + 0.0205) < 2e-4, `the crossing's current ${truth} A/m²`);

@@ -72,8 +72,8 @@ test('a potential step: the coverage relaxes as e^{−kt}, k from Butler–Volme
   for (const [kin, eta, tol] of [[{ alpha: 0.5 }, 0.1, 2e-5], [{ alpha: 0.5 }, 0.5, 1e-4], [{ lambda: eV(0.85) }, 0.1, 2e-5], [{ lambda: eV(0.85) }, 0.9, 5e-4]]) {
     const { m, s, r: r0 } = solved(tethered(0, kin)), V = formal(m, r0) + eta, th0 = r0.faceReadouts[0].theta.FcClO4, x = eta / VT;
     // (the double layer charges in R_s·C, 0.24 ns; c̃ read past it)
-    // (rtol 1e-5: at the default the try at κ = 1 is kept, 6.1e-5 of the change off at η 0.1 V, inside its promise
-    // and past what this comparison reads: advance.js's head)
+    // (rtol 1e-5: at the default, under the try at κ = 1 it had (removed), 6.1e-5 of the change off at η 0.1 V,
+    // inside its promise and past what this comparison reads: advance.js's head)
     let a = advance(m, s.state, { V: { left: V } }, { t1: 1e-9, rtol: 1e-5 });
     assert.ok(a.ok, a.reason);
     const ct = plane(solution(m, a.state));
@@ -263,7 +263,7 @@ test('1.x on the same devices: coverages, bare fractions and currents', () => {
   for (const row of rows) {
     const { m, s } = solved(row.def);
     let state = s.state;
-    // (rtol 1e-5, 1.x's at tol 1e-8: at 1e-4 the try at κ = 1 is kept, Volmer–Tafel's θ 6.5e-6 off, inside its promise and past the row's bar)
+    // (rtol 1e-5, 1.x's at tol 1e-8: at 1e-4, under the try at κ = 1 it had (removed), Volmer–Tafel's θ 6.5e-6 off, inside its promise and past the row's bar)
     if (row.step) { const a = advance(m, state, { V: { left: row.step.V } }, { t1: row.step.t, rtol: 1e-5 }); assert.ok(a.ok, a.reason); state = a.state; }
     const r = solution(m, state), fr = r.faceReadouts[0];
     for (const [name, th] of Object.entries(row.theta)) assert.ok(ratio(fr.theta[name], th) < row.tol, `${row.label}: θ ${name} ${fr.theta[name]} vs 1.x's ${th}`);

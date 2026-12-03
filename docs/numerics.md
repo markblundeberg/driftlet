@@ -725,16 +725,19 @@ which cost four assemblies per product.
   forgets its errors, a flow that contracts, so an error made early decays, or at worst stays, while
   later ones join it: a decay, a relaxation to rest, a response that follows its drive. 2.0's promise
   (`advance()`'s head: each quantity within about rtol at the time a call returns) is measured on fifteen
-  such devices. Each call is first tried with each step held to rtol and kept where its carried error
-  reads everything the promise covers within twice its scale; else it runs with each step at κ·rtol,
-  κ = √rtol, which keeps the end's error proportional to rtol where errors accumulate. Where the flow doesn't contract, the errors add up or grow, and
-  no step's check sees it:
+  such devices. Each step is held to κ·rtol, κ = √rtol, which keeps the end's error proportional to
+  rtol where errors accumulate, and the returned state is judged by its carried error: over twice its
+  scale the call reruns tighter, over three times after that it is said (`advance.state-error`). Where
+  the flow doesn't contract, the errors add up or grow, and no step's check sees it; the carried error
+  sees some of it:
   - On a limit cycle, an oscillation that sustains itself with no drive to lock its phase, the phase
     error grows linearly with time. The Brusselator's cycle at $`b = 3`$ runs fast by 8.1e-5 of $`t`$ at
     rtol 1e-3 and 7.3e-6 at 1e-4, in proportion to rtol (step doubling 7.1e-5); its period is right to
     rtol, its state at a given time drifts past the promise within some tens of periods (32× rtol off
     at 100 s, fourteen periods, under the estimate before the Milne review's fixes, whose drift was
-    2.3e-4).
+    2.3e-4). The state's carried error reads it: one call to 100 s ends 8.2× its scale, and its rerun
+    at a tighter rtol brings it to 1.6×, the phase 5× nearer; a chain of calls that carries it past 3×
+    is said (`advance.state-error`).
   - A growing mode started near its unstable steady state can be stepped over. Near the state the
     departure's error falls under the tolerance, the steps grow past the mode's period, and an implicit
     step that long damps a growing mode as it damps a decaying one (BDF2 damps an oscillation at
