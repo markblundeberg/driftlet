@@ -182,7 +182,7 @@ const NORMAL = 2.2250738585072014e-308 / EPS; // (products below it have lost di
 function dcReach(L, n, nt) {
   const rows = n + L.readbacks.length;
   const gauge = (r) => (r < n ? L.gauge[r] : L.readbacks[r - n].gauge);
-  const live = L.channels.map((c) => c.carries === 'species' && (c.slot >= 0 || c.inputs.length > 0) && c.ends.some(({ nu }) => nu !== 0));
+  const live = L.channels.map((c) => c.carries === 'species' && (c.slot >= 0 || (c.inputs?.length ?? 0) > 0) && c.ends.some(({ nu }) => nu !== 0));
   const feeds = new Map();
   L.channels.forEach((c, i) => {
     if (!live[i]) return;
@@ -223,8 +223,10 @@ function dcReach(L, n, nt) {
   L.channels.forEach((c, i) => {
     if (!live[i]) return;
     const root = find(c.ends[0].row);
-    for (const x of c.inputs) {
-      for (const [t] of x.drive) add(drivenFrom, root, t);
+    // (a multiplier's channel, a shared tie's, has its slot and no inputs: its rate is read where its
+    // tie is, a slot no terminal's drive is)
+    for (const x of c.inputs ?? []) {
+      for (const [t] of x.drive ?? []) add(drivenFrom, root, t);
       for (const sl of x.form.slots) { const t = L.terminalSlot.indexOf(sl); if (t >= 0) add(drivenFrom, root, t); }
     }
   });
