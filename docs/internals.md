@@ -967,8 +967,10 @@ $`\kappa\cdot\mathrm{rtol}`$, $`\kappa = \sqrt{\mathrm{rtol}}`$. The returned st
 the same way: its carried error on every $`\hat\phi`$, level and stored amount (a potential's $`|E_r|`$
 against its tolerance, a store's change from the state to the state plus $`sE`$, through `storage.js`,
 against its rtol scale; the worst in `diagnostics.currentPromise.state`) over twice its scale reruns the
-call as a floating V's does (`diagnostics.stateRerun`), and over three times after that, or carried in
-over three times, is said by the warning `advance.state-error`, the state returned rather than refused (a
+call as a floating V's does (`diagnostics.stateRerun`; where the state came in over three times, the
+reruns judge this call's own error, `state.own`, the error less what came in carried on alone, since no
+rerun removes that), and over three times after that, or carried in over three times, is said by the
+warning `advance.state-error`, the state returned rather than refused (a
 limit cycle's phase or a trace's foot can be past its promise where every current and V is within
 theirs). Each potential's tolerance is $`(\mathrm{rtol} + \mathrm{atol})`$ RT weighed up two ways: a
 level, where `concentrationAtol` is set (none by default: every amount relative to itself), to

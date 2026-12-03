@@ -110,10 +110,17 @@
 // is judged at the end and at each landing of a trace by its carried error, with its reruns, and each
 // floating V the same (below). The returned state is judged at the end: its carried error, the worst
 // φ̂, level or stored amount against its scale (diagnostics.currentPromise.state: { ratio, row | store,
-// error, scale, weight, by, carriedIn }), over 2× reruns the call stepping as at a tighter rtol, as a
-// floating V's does (diagnostics.stateRerun); over 3× after that, or carried in over 3× (no rerun of
-// this call removes it), the call is returned with the warning advance.state-error naming the row or
-// store and its ratio, not refused: a state can be past its promise where every current and V a caller
+// error, scale, weight, by, floored, carriedIn, own }; under errorScale 'change' the potentials alone: a
+// stored amount's per-step rtol of its change sums over the steps to rtol of its change over the run, a
+// bound at the end of its own, and the end doesn't judge it), over 2× reruns the call stepping as at a
+// tighter rtol, as a floating V's does (diagnostics.stateRerun). Where the state came in over 3× its
+// scale, no rerun of this call removes that, so its reruns judge this call's own error (state.own): E
+// less what came in, carried on alone through each step's history map with no step's defect, one more
+// residual and back-substitution a step in such a call (judged on the whole, a state carried in at 100×
+// on one species, which the call forgot, kept the Brusselator's fresh 8.25× on another from its rerun, and
+// the warning blamed what came in: 2.0/promise-followup). Over 3× after the reruns, or carried in over 3×,
+// the call is returned with the warning advance.state-error naming the row or store and its ratio, not
+// refused: a state can be past its promise where every current and V a caller
 // reads is within theirs (a limit cycle's phase, a trace's foot), and a chain of frames would otherwise
 // stop. So "ok" alone is not "every unknown within rtol": that is ok with no advance.state-error. A
 // landing's state (a trace's probes) isn't judged, only the end's. Measured on the first runs: of 1,526
@@ -122,10 +129,12 @@
 // the axon's membrane, 3 at 2.2× and 2 in calls refused on their V); of 227 in stress2 and 180 on the
 // fifteen devices below, none over 1× (the largest 0.17). (Before, the states were judged
 // only by a first try at κ = 1, kept where everything read within 2×; outside it they were reported and
-// never judged, and the Fe cell past its fold ended at 3.2× its own estimate, ok and silent. Removed: in
-// all it saved 2% at rtol 1e-3 and 7% at 1e-4, cost 16% at 1e-6 and 5% across 18 advance-heavy test
-// files, and the fifteen devices came out less accurate under it, 1.74 / 1.88 at 1e-4 / 1e-6 against
-// 1.00 / 1.49: 2.0/promise-scales.)
+// never judged, and the Fe cell past its fold ended at 3.2× its own estimate, ok and silent. Removed: on
+// the fifteen devices it saved 2% of the factorizations at rtol 1e-3 and 7% at 1e-4 and cost 16% at 1e-6,
+// it cost 5% across 18 advance-heavy test files, and the devices came out less accurate under it, 1.74 /
+// 1.88 at 1e-4 / 1e-6 against 1.00 / 1.49: 2.0/promise-scales. Where it saved most, bench2's re-save
+// without it put eight of its twelve adaptive advances up 1.04–1.29×, 5,600 → 6,381 factorizations over
+// the twelve, 8,492 → 9,273 over all 80 benches, 9.2%: 2.0/review-dec3b's F4.)
 // Why κ = √rtol: held to rtol itself, BDF2's state error at the end grows as the 2/3 power of the local
 // tolerance wherever errors accumulate, so it falls behind rtol as rtol falls: the charged well's current
 // came out 6.5, 14 and 65 times rtol off at rtol 1e-3, 1e-4 and 1e-6. κ ∝ √rtol on the state check (every
@@ -812,8 +821,12 @@ function attemptRun(model, state, drive, options, control, leases) {
   // ---- each held current read from the state, and its error carried (the head: currentError) ----
   const sc = stateCurrent(model, eqn), nT = nextV.length;
   const E = new Float64Array(L.n), Eprevious = new Float64Array(L.n), Enext = new Float64Array(L.n);
+  // (where a state's error carried in is over 3× its scale, the part of E that came in, carried on alone, no
+  // step's defect added: E less it is this call's own error, which its reruns can remove; stateAt, below)
+  const Ein = new Float64Array(L.n), EinPrevious = new Float64Array(L.n), EinNext = new Float64Array(L.n), Eown = new Float64Array(L.n);
+  let ownTracked = false;
   // (let: the carried error swaps them, below)
-  let probeA = sample(model), probeB = sample(model);
+  let probeA = sample(model), probeB = sample(model), probeC = null, probeD = null;
   const readNow = new Float64Array(nT), readFine = new Float64Array(nT), readLast = new Float64Array(nT), zetaOf = new Float64Array(nT), rhoOf = new Float64Array(nT);
   let carryBound = 0, cappedLast = false, lastEq = null, lastRun = null, carryLost = null, readable = false, efolds = 0, zeta = 0, capFactor = 1, coarseCut = false, lastInfo = null;
   if (state?.carried) {
@@ -934,7 +947,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const work = new Map();
   const buffers = (size) => {
     let b = work.get(size);
-    if (!b) work.set(size, b = Object.fromEntries(['rhs', 'sol', 'Fp', 'rc', 'ro', 'roo', 'zero', 'floor'].map((k) => [k, new Float64Array(size)])));
+    if (!b) work.set(size, b = Object.fromEntries(['rhs', 'sol', 'Fp', 'rc', 'ro', 'roo', 'zero', 'floor', 'Fi', 'rhsI', 'solI', 'floorI'].map((k) => [k, new Float64Array(size)])));
     return b;
   };
   // The carried error through the coarse step. The numerical states solve the step's rows exactly
@@ -961,8 +974,27 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (useOlder && !holds(probeB, older, Eprevious, s)) perturbed(probeB, older, Eprevious, s);
       eqn.use(probeA, useOlder ? probeB : null, h, dtLast); q.residual(candidate); B.Fp.set(q.F);
     }
+    // (the part carried in, through the same history map with no defect: its own probes)
+    const bigIn = ownTracked ? Math.max(largest(Ein), useOlder ? largest(EinPrevious) : 0) : 0, sIn = bigIn > 0 ? 0.5 * inversePower(1e7 * bigIn) : 0;
+    if (bigIn > 0) {
+      perturbed(probeC, old, Ein, sIn);
+      if (useOlder) perturbed(probeD, older, EinPrevious, sIn);
+      eqn.use(probeC, useOlder ? probeD : null, h, dtLast); q.residual(candidate); B.Fi.set(q.F);
+    }
     eqn.use(old, useOlder, h, dtLast); q.residual(candidate);
     if (big > 0) for (let r = 0; r < q.size; r++) B.rhs[r] = -(B.Fp[r] - q.F[r]) / s;
+    if (ownTracked) {
+      EinNext.fill(0);
+      if (bigIn > 0) {
+        for (let r = 0; r < q.size; r++) { B.rhsI[r] = -(B.Fi[r] - q.F[r]) / sIn; B.floorI[r] = 16 * Number.EPSILON * q.scale[r] * (1 + 1 / sIn); }
+        let rep;
+        try { rep = op.solve(B.rhsI, B.solI, { atol: B.floorI, rtol: 1e-13, xtol: Infinity }); } catch { rep = { ok: false }; }
+        // (where its solve fails, the own error is unknown, and the call is judged as before: no rerun for a
+        // state carried in over 3×)
+        if (B.solI.every(Number.isFinite) && (rep.ok || rep.backward * Math.exp(rep.digitsLost * Math.LN10) <= 1e-6)) for (let k = 0; k < L.n; k++) EinNext[k] = B.solI[k];
+        else ownTracked = false;
+      }
+    }
     // (each row's floor: the rhs is no better known than the rounding of what it is formed from, ε of
     // the row's gross terms, over s for the history's difference, and for the defect's rates)
     for (let r = 0; r < q.size; r++) B.floor[r] = 16 * Number.EPSILON * q.scale[r] * (1 + (big > 0 ? 1 / s : 0));
@@ -1013,17 +1045,23 @@ function attemptRun(model, state, drive, options, control, leases) {
   // through a jump: the projection's own map, by differencing it (it keeps compartments' inventories
   // and sets conductors' levels, not K's rows): E after = (projection from x + s·E − x after)/s
   function carryJump(before, after) {
-    Eprevious.fill(0);
-    const big = largest(E);
-    if (carryLost || !(big > 0)) return;
-    const s = 1e-5 / big;
-    perturbed(probeA, before, E, s);
-    // (the projection writes probeB and reads probeA: neither stands for an evaluation after it)
-    evaluatedProbes.delete(probeA); evaluatedProbes.delete(probeB);
-    probeB.V.set(after.V);
-    const why = projectStart(model, probeB, project, probeA, changes);
+    Eprevious.fill(0); EinPrevious.fill(0);
+    const through = (v) => {
+      const big = largest(v);
+      if (!(big > 0)) return null;
+      const s = 1e-5 / big;
+      perturbed(probeA, before, v, s);
+      // (the projection writes probeB and reads probeA: neither stands for an evaluation after it)
+      evaluatedProbes.delete(probeA); evaluatedProbes.delete(probeB);
+      probeB.V.set(after.V);
+      const why = projectStart(model, probeB, project, probeA, changes);
+      if (!why) for (let k = 0; k < L.n; k++) v[k] = ((probeB.u[k] - after.u[k]) + (probeB.uLo[k] - after.uLo[k])) / s;
+      return why;
+    };
+    if (carryLost) return;
+    const why = through(E);
     if (why) { carryLost = `the voltage jump at t=${time}: its projection from the carried error's perturbed state: ${why}`; return; }
-    for (let k = 0; k < L.n; k++) E[k] = ((probeB.u[k] - after.u[k]) + (probeB.uLo[k] - after.uLo[k])) / s;
+    if (ownTracked && through(Ein)) ownTracked = false;
   }
   // each terminal's current error read from a state: its reading at x less that at x − s·E, over s
   function errorsAt(point, into, rate) {
@@ -1044,12 +1082,12 @@ function attemptRun(model, state, drive, options, control, leases) {
   // rtol of the change sums to the run's). From probe = point + s·E, evaluated: one pass over the stores,
   // no factorization. → the worst { ratio, row | store, error, scale, weight?, by? }.
   const dStoreE = new Float64Array(L.stores.length), dPlateE = new Float64Array(nT);
-  function statesCarried(point, probe, s) {
+  function statesCarried(point, probe, s, v = E) {
     let worst = { ratio: 0 };
     for (let r = 0; r < L.n; r++) {
       if (!potRow[r] || L.kind[r] === 'V') continue;
-      const ratio = Math.abs(E[r]) / potTol(r);
-      if (ratio > worst.ratio) worst = { ratio, row: L.keys[r], error: E[r], scale: potTol(r), ...weighed(r), ...(floored[r] && { floored: true }) };
+      const ratio = Math.abs(v[r]) / potTol(r);
+      if (ratio > worst.ratio) worst = { ratio, row: L.keys[r], error: v[r], scale: potTol(r), ...weighed(r), ...(floored[r] && { floored: true }) };
     }
     if (opts.errorScale === 'change') return worst;
     changes(point, probe, dStoreE, dPlateE);
@@ -1072,7 +1110,14 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!(big > 0)) return;
     const s = 0.5 * inversePower(1e6 * big);
     const w = statesCarried(old, perturbed(probeB, old, E, s), s);
-    if (!worstState || w.ratio > worstState.ratio) worstState = { ...w, time: at, carriedIn: carriedInState, ...(landing && { landing }) };
+    // (this call's own error, E less what came in, where that was over 3×: what a rerun can remove)
+    let own = null;
+    if (ownTracked) {
+      for (let k = 0; k < L.n; k++) Eown[k] = E[k] - Ein[k];
+      const b = largest(Eown), so = b > 0 ? 0.5 * inversePower(1e6 * b) : 0;
+      own = b > 0 ? statesCarried(old, perturbed(probeB, old, Eown, so), so, Eown) : { ratio: 0 };
+    }
+    if (!worstState || w.ratio > worstState.ratio) worstState = { ...w, time: at, carriedIn: carriedInState, ...(own && { own }), ...(landing && { landing }) };
   }
   // the promise's scale per terminal: rtol·max(|I|, Z) + currentAtol (+ its resolution, where given), Z the
   // size of the passage through zero the current is in (the head; 0 outside one). A passage opens where the
@@ -1893,6 +1938,10 @@ function attemptRun(model, state, drive, options, control, leases) {
     const s = 0.5 * inversePower(1e6 * largest(E));
     carriedInState = statesCarried(old, perturbed(probeB, old, E, s), s).ratio;
   }
+  if (carriedInState > 3 && !fixed && opts.errorControl === 'global') {
+    ownTracked = true; Ein.set(E); EinPrevious.set(Eprevious);
+    probeC = sample(model); probeD = sample(model);
+  }
   // (the cap's E: the e-folds each current's scale, |I| + σ, has travelled since the jump, summed step by
   // step: BDF2's error accumulates with every e-fold travelled, up or down. The net count instead let a
   // current that swings out and back (a c0 profile's cell from rest at a held I = 0, ε 78) be capped as
@@ -2098,6 +2147,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     // rtol·|I| was above currentAtol, an RC's current decaying past it went uncapped, its z far past 1:
     // the analytic electrode at 1 ms, 4.8× its scale after the rerun.)
     Eprevious.set(E); E.set(Enext);
+    if (ownTracked) { EinPrevious.set(Ein); Ein.set(EinNext); }
     lastInfo = { h, last: dtLast, older: !!useOlder, cut: coarseCut, milne: milned, factor: coarseFactor };
     zeta = 0; zetaOf.fill(0);
     if (readable) {
@@ -2506,9 +2556,13 @@ function promisedRuns(model, state, drive, options, budget) {
   // ratio. Then a V over 3× refuses, by name, and a state over 3× is said by a warning (advance.state-error)
   // with the state returned. A V error carried in over 3× refuses at once; a state's carried in over 3× is
   // no rerun's to remove (the state's own reruns skip it) and is warned.
+  // (where the state's error carried in was over 3×, its reruns are judged on this call's own error, E less
+  // what came in carried on alone: a state carried in at 100× on one species, its error decayed within the
+  // call, didn't rerun the Brusselator's fresh 8.25× on another, and its warning blamed what was carried in)
   const worst = (r, rerunnable) => {
     const p = r.ok && r.diagnostics.currentPromise, v = p?.voltage && { ...p.voltage, what: 'voltage' };
-    const st = p?.state && !(rerunnable && p.state.carriedIn > 3) && { ...p.state, what: 'state' };
+    const st = p?.state && (!(rerunnable && p.state.carriedIn > 3) ? { ...p.state, what: 'state' }
+      : p.state.own && { ...p.state.own, time: p.state.time, carriedIn: p.state.carriedIn, what: 'state', own: true });
     return !v ? st : !st ? v : st.ratio > v.ratio ? st : v;
   };
   const w = worst(first, true), v0 = first.diagnostics.currentPromise?.voltage;
@@ -2534,7 +2588,7 @@ function promisedRuns(model, state, drive, options, budget) {
   for (const r of runs) if (r !== last) { d.factorizations += r.diagnostics.factorizations; d.iterations += r.diagnostics.iterations; }
   if (!last.ok || stopped(last)) return last;
   const p = d.currentPromise.voltage;
-  const after = `after ${runs.length - 1 === 1 ? 'a rerun' : `${runs.length - 1} reruns`} stepping as at ${g.toPrecision(2)}× rtol (${w.ratio.toPrecision(3)}× before${w.what === 'voltage' ? '' : `, at ${w.row ?? w.store}`})`;
+  const after = `after ${runs.length - 1 === 1 ? 'a rerun' : `${runs.length - 1} reruns`} stepping as at ${g.toPrecision(2)}× rtol (${w.ratio.toPrecision(3)}× before${w.what === 'voltage' ? '' : `${w.own ? ', its own error' : ''}, at ${w.row ?? w.store}`})`;
   if (p && p.ratio > 3) return { ok: false, diagnostics: d, reason: `${says({ ...p, what: 'voltage' })}, ${after}` };
   return stateSaid(last, runs.length > 1 ? after : '');
 }
@@ -2546,7 +2600,7 @@ function promisedRuns(model, state, drive, options, budget) {
 function stateSaid(r, after = '') {
   const s = r.ok && r.diagnostics.currentPromise?.state;
   if (!s || !(s.ratio > 3)) return r;
-  const carried = s.carriedIn > 3 ? `, and ${s.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes` : after ? `, ${after}` : '';
+  const carried = `${after ? `, ${after}` : ''}${s.carriedIn > 3 ? `, and ${s.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${s.own ? ` (this call's own: ${s.own.ratio.toPrecision(3)}×)` : ''}` : ''}`;
   // (where concentrationAtol loosened the level at some step since the promise began, the error is the
   // floor's: the autocatalytic seed, 1e-30 mol/m³ under a floor set at 1e-20, came out as far off at
   // rtol 1e-3, 1e-4 and 1e-5, and only a lower floor held it: 2.0/promise-followup)

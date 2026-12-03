@@ -85,7 +85,9 @@ test('a state carried in past 3× its scale: no rerun removes it, so the call is
   assert.equal(w[0].ratio, s.ratio);
   assert.equal(w[0].carriedIn, s.carriedIn);
   assert.match(w[0].where, /^the amount of (Cs|F) at x = /);
-  assert.match(w[0].message, /^the amount of (Cs|F) at x = .* \(in the returned state\): its carried error .* mol\/m² at t=0\.000305 is \d+\.\d+× its scale \(rtol·\|S\| \+ concentrationAtol × its box, .* mol\/m²\), over the promised 3×, and \d+\.\d+× its scale was carried in from before this call \(state\.carried\), which no rerun of this call removes\. The state is returned/);
+  assert.match(w[0].message, /^the amount of (Cs|F) at x = .* \(in the returned state\): its carried error .* mol\/m² at t=0\.000305 is \d+\.\d+× its scale \(rtol·\|S\| \+ concentrationAtol × its box, .* mol\/m²\), over the promised 3×, and \d+\.\d+× its scale was carried in from before this call \(state\.carried\), which no rerun of this call removes \(this call's own: [\d.e-]+×\)\. The state is returned/);
+  // (this call's own error, all a rerun could remove, is nothing: 5 µs of steps on a decayed state)
+  assert.ok(s.own && s.own.ratio < 0.5, JSON.stringify(s.own));
 });
 
 // The Brusselator's limit cycle (instability-fixtures brusselator(3), started 30% off its focus), a flow that
@@ -118,4 +120,36 @@ test('the Brusselator\'s limit cycle to 100 s in one call: its state ends past 2
     st = r.state; prev = v;
   }
   assert.ok(t !== null && Math.abs(t - tc) <= 3e-5 * tc, `the crossing at ${t} s against ${tc} s: ${((t - tc) / tc).toExponential(2)} of t`);
+});
+
+// A state carried in over 3× is no rerun's to remove, but this call's own error is (2.0/promise-followup, Neon's
+// question). The cycle 30% off its focus, one call to 1 s, its carried error then raised by hand on one species'
+// levels: on D's (a reservoir species, 100× carried in), whose error the call forgets, the fresh 8.25× on W
+// ran no rerun and was warned as carried in; on X's (the cycle's phase, 20× in), which the call carries on.
+// The own error, E less what came in carried on alone with no step's defect, is what the reruns judge now.
+test('a state carried in over 3× still reruns on this call\'s own error, and says which is which', () => {
+  const { m, s } = brusselator(3);
+  const L = m.layout, names = m.spec.species.map((q) => q.name);
+  const rows = (n) => [...L.kind.keys()].filter((r) => L.kind[r] === 'level' && names[L.species[r]] === n);
+  const u = Float64Array.from(s.state.u);
+  for (const r of rows('X')) u[r] += Math.log1p(0.3);
+  const s0 = { ...s.state, u, time: 0, status: 'start' };
+  delete s0.terminals; delete s0.carried; delete s0.history;
+  const a = advance(m, s0, {}, { t1: 1 });
+  assert.ok(a.ok, a.reason);
+  const raised = (n, by) => { const E = Float64Array.from(a.state.carried.E); for (const r of rows(n)) E[r] += by; return { ...a.state, carried: { ...a.state.carried, E } }; };
+  // D's, 100× in: the call's own 8.25× reruns to 1.64×, the whole 1.14× at the end, nothing to say
+  const d = advance(m, raised('D', 0.1), {}, { t1: 100.094 });
+  assert.ok(d.ok, d.reason);
+  const sr = d.diagnostics.stateRerun, end = d.diagnostics.currentPromise.state;
+  assert.ok(sr && sr.runs.length === 2 && sr.runs[0].state.carriedIn > 3 && sr.runs[0].state.own.ratio > 3, JSON.stringify(sr?.runs.map((x) => x.state)));
+  assert.ok(end.own.ratio <= 2 && end.ratio <= 2, JSON.stringify(end));
+  assert.ok(!d.warnings.some((w) => w.code === 'advance.state-error'), JSON.stringify(d.warnings));
+  // X's, 20× in and growing: the own error reruns as well; the whole, 72.6×, is said as carried in
+  const x = advance(m, raised('X', 0.02), {}, { t1: 100.094 });
+  assert.ok(x.ok, x.reason);
+  assert.ok(x.diagnostics.stateRerun?.runs.length === 2 && x.diagnostics.currentPromise.state.own.ratio <= 2, JSON.stringify(x.diagnostics.currentPromise.state));
+  const w = x.warnings.filter((q) => q.code === 'advance.state-error');
+  assert.equal(w.length, 1, JSON.stringify(x.warnings));
+  assert.match(w[0].message, /after a rerun stepping as at .* its own error, .*, and \d+\.\d+× its scale was carried in from before this call \(state\.carried\), which no rerun of this call removes \(this call's own: \d+\.\d+×\)/);
 });
