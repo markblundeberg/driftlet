@@ -699,7 +699,9 @@ show, the last through a cross-section: on a slab impedance's integer weights re
 
 A region's `c0` per species may be a number, a table `{ x, values }` against the device's x, or a
 function of x; each node's seed is its value at the node (1.x samples there), checked positive at
-every node. `solve(model, null)` keeps a sealed stretch's seeds' total; `advance` from a null state
+every node. `solve(model, null)` keeps a sealed stretch's seeds' total (a diffuse layer's excess,
+which no c0 seeds, counting 0, as in advance's projection: the layer forms from its edge's ions, so the
+inventory is c0's whichever start converged); `advance` from a null state
 projects onto each node's seed (at a held current too, numbers or a profile, each terminal whose V
 is an unknown pinned at its V at rest, `diagnostics.start: 'seeds'`; only a device with no c0
 written starts at rest there), and its cold start (`coldStart(…, { seeds: true })`) puts each

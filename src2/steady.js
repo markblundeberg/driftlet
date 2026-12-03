@@ -1011,7 +1011,11 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
   // Each law's target: the amount held from the start. A law conserves its stretches' inventory (no
   // held level feeds them: at a held current the current is the only way in), so a cold start's is
   // their seeds' total (a definition's c0), each store's seed where it has one, its starting amount
-  // where not (a diffuse layer's excess). (Before, an unclosed stretch, one a reaction joins to a
+  // where not, but for a diffuse layer's excess, which counts 0: the layer forms from its edge's ions,
+  // as advance's cold projection has it (step-start.js). At the start's drop instead, the inventory was
+  // whichever start's: matchingVoltages' retry moves a V by up to 170 RT/F, and behind a floating metal
+  // the cold excess came to 4.6e18 mol/m² against a c0 of 5e-4, every attempt refused (test2/
+  // floating-contact.test.js, the react family's review, M2). (Before, an unclosed stretch, one a reaction joins to a
   // held level, took the start's amount: a host held at I = 0 started at its reaction's zero
   // affinity against the port's V = 0, θ = 0.5 whatever c0 said, the ports review's finding 1.)
   // (amounts lists the stretches, then each terminal's charge: a cold start's terminal is uncharged,
@@ -1021,7 +1025,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
   if (cold) {
     for (const st of L.stores) {
       if (st.row < 0) continue;
-      const seed = Number.isFinite(st.seed) ? st.seed : ws.amount[st.index];
+      const seed = Number.isFinite(st.seed) ? st.seed : st.isotherm ? 0 : ws.amount[st.index];
       if (st.row < L.n) seedTotal[model.facts.stretches.id[st.row]] += seed;
       else seedTotal[model.facts.ns + L.readbacks[st.row - L.n].terminal] += st.charge * seed;
     }
