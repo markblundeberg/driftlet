@@ -359,6 +359,23 @@
 // history after an edge. At a voltage jump
 // Gauss is projected at fixed independent particle inventories before integrating. The
 // impulse is returned separately in state.impulses (C/m², positive into the device).
+// The projection reads each Gauss row it keeps as its change from the sample before (each displacement's and
+// store's a stable difference, the sample's residual carried, as the stable form above does), and the steps
+// after it take that form first (diagnostics.gaussFirst; where the form can't be had, a channel with no
+// finite change, both stay absolute). Read absolutely, the projection repaired the sample's residual, a
+// rounding of a box's charge, and so moved the mode ε alone holds (φ̂ by δ, each level by z·δ, at fixed
+// amounts) by up to ε_mach·Δx·ℓ/λ_D² RT, whatever the jump: on stress2's cell 8 (Δx to 40 µm, ℓ 0.88 mm,
+// λ_D 0.37 nm: 6e-5 RT by that bound) a jump of 1e-12 V, 4e-11 RT, moved φ̂ by 5.7e-7 RT, and twin starts
+// 1e-16 RT apart came out 7.2e-6 RT apart after it, 1.4e-6 a few ε/σ later, ok and silent at rtol 1e-8; a
+// first call from rest to 10 ps, its jump the drive's, 1.1e-5 RT apart at rtol 1e-8 and 1e-6 alike, 100× and
+// 10× the promise (2.0/review-dec3c's F2). Differenced, its rounding is ε of what the jump changes: those
+// twins 1.7e-14 and 8.6e-15 RT apart, each within 1e-11 RT of the run at rtol 1e-10, in fewer
+// factorizations (cell 8 to 0.1 ns at rtol 1e-8, 290 against 330). That floor, ε_mach·Δx·ℓ/λ_D², is what
+// a state assembled from absolute Gauss rows is known to in that mode, so a cold start's, a carry's (onto a
+// new grid, its rows absolute: carry.js) or a solve's state is the trajectory's start only to it; the
+// promise covers the stepping from the start, not the start's own error (below), and what it carries from
+// there is continuous in it. Where the steps' first form had to be entered by a retry instead (the steps
+// on the ordinary rows from the jump), the jump left its rounding in them as well: 2.0/dec3c-advance.
 //
 // options.record, { every: Δt } or { at: [t, …] } (times on the state's clock, t0 < t ≤ t1; t1 is
 // always the last), asks a trace: result.trace = { t, terminals: { name: { V, current, passed } },
@@ -1124,7 +1141,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (the projection writes probeB and reads probeA: neither stands for an evaluation after it)
       evaluatedProbes.delete(probeA); evaluatedProbes.delete(probeB);
       probeB.V.set(after.V);
-      const why = projectStart(model, probeB, project, probeA, changes);
+      const why = projectStart(model, probeB, project, probeA, changes, null, null, preferAnchor);
       if (!why) for (let k = 0; k < L.n; k++) v[k] = ((probeB.u[k] - after.u[k]) + (probeB.uLo[k] - after.uLo[k])) / s;
       return why;
     };
@@ -1207,7 +1224,9 @@ function attemptRun(model, state, drive, options, control, leases) {
 
   function projectJump() {
     candidate.V.set(nextV);
-    const why = projectStart(model, candidate, project, old, changes);
+    // (the jump takes Gauss's stable form, and the steps after it keep it: the head, "At a voltage jump")
+    if (!preferAnchor && eqn.anchorGauss()) preferAnchor = true;
+    const why = projectStart(model, candidate, project, old, changes, null, null, preferAnchor);
     if (why) return why;
     changes(old, candidate, dStore, dPlate);
     const held = new Float64Array(nextV.length);

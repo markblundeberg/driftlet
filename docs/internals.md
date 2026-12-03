@@ -864,7 +864,12 @@ capacitive plate stores and Gauss readbacks contribute displacement current.
 A drive callback returns `{ V: { left, right } }` with voltages in volts. Give each kink and jump
 in `breakpoints` and use `drive(t, 'left')` and `drive(t, 'right')` for the two limits of a jump.
 The method restarts at an edge. At a voltage jump, the driver projects Gauss at fixed independent
-particle inventories before taking a step. Its Newton starts with each held contact box's φ̂ moved
+particle inventories before taking a step. Each Gauss row it keeps is read as its change from the
+sample before, the sample's residual carried, and the steps after it take that stable form (below)
+first: read absolutely, the projection repaired the sample's residual, a rounding of a box's charge,
+and moved the mode $`\varepsilon`$ alone holds by up to $`\epsilon_\text{mach}\,\Delta x\,\ell/\lambda_D^2`$
+thermal units whatever the jump's size (twin starts $`10^{-16}`$ RT apart came out $`1.1\times10^{-5}`$
+RT apart 10 ps after one, 10× the promise at rtol 1e-6; differenced, $`2\times10^{-14}`$). Its Newton starts with each held contact box's φ̂ moved
 with the box's held levels (its stores' inputs, so each carrier's ζ, unchanged, and a trapped
 state's level beside it with it), and caps an iteration at 10 in the largest change of a store's
 input rather than of a potential: a jump moves every potential together while the kept amounts fix
