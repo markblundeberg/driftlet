@@ -30,9 +30,8 @@ test('the Brusselator past its Hopf, started 1e-4 off its steady state and stepp
   const { m, s0, xOf } = started(2.1, 1e-4);
   const r = ran(advance(m, s0, {}, { t1: 500 }), 'to 500 s');
   assert.ok(Math.abs(xOf(r.state)) < 1e-6, `held at the steady state: x/x* − 1 = ${xOf(r.state)}`);
-  // (the try at κ = 1 stepped over it at once, its 9 turns each about a step apart and none timed: at rest it
-  // asked stability() without a period, found the mode, and gave the call to κ = √rtol, which times it)
-  assert.ok(r.diagnostics.trial?.kept === false && /without its steps timing an oscillation, at a steady state stability\(\) finds unstable/.test(r.diagnostics.trial.why), JSON.stringify(r.diagnostics.trial));
+  // (κ = √rtol's steps time the oscillation's turns before they outgrow it; restCheck asks stability() at rest)
+  assert.ok(r.diagnostics.restCheck?.period > 0, JSON.stringify(r.diagnostics.restCheck));
   const w = r.warnings.find((x) => x.code === 'advance.unstable-rest');
   assert.ok(w, `warned: ${JSON.stringify(r.warnings.map((x) => x.code))}, restCheck ${JSON.stringify(r.diagnostics.restCheck)}`);
   assert.ok(Math.abs(w.growth / 0.05 - 1) < 0.2 && Math.abs(w.period / 6.3 - 1) < 0.1, `growth ${w.growth} s⁻¹, period ${w.period} s`);
@@ -45,17 +44,28 @@ test('the Brusselator past its Hopf, started 1e-4 off its steady state and stepp
 
 // b = 2.02 (σ = 0.01 s⁻¹ in the two-variable model, 0.0068 on the device with its W), δ = 1e-3, 1500 s:
 // where step doubling keeps the oscillation (−12% … +15%) and Milne's estimate lost it, its longest step
-// 506 s; still lost with the review's fixes, and now said, in one call and in chained calls of 100 s.
-test('the Brusselator just past its Hopf (b = 2.02), started 1e-3 off: stepped over, and said, in one call or a chain', () => {
+// 506 s; still lost with the review's fixes, and said, in one call. In chained calls of 100 s the state's
+// carried error sees the steps damping it: unjudged, the first five calls ended 4–15× its scale and the
+// chain came to rest by 700 s, said as the one call is. Judged (advance.js's head), the first two calls
+// rerun at a tighter rtol (6.2× → 1.7×; 8.9× → 3.8×) and the chain follows the cycle as it grows, −12% …
+// +11% by 1500 s, its phase past the promise from the second call on and said (advance.state-error).
+test('the Brusselator just past its Hopf (b = 2.02), started 1e-3 off: stepped over in one call, and said; in calls of 100 s, judged, the chain follows the cycle', () => {
   const { m, s0, xOf } = started(2.02, 1e-3);
   const one = ran(advance(m, s0, {}, { t1: 1500 }), 'to 1500 s');
-  let st = s0, last;
-  for (let k = 1; k <= 15; k++) { last = ran(advance(m, st, {}, { t1: 100 * k }), `to ${100 * k} s`); st = last.state; }
-  for (const [what, r] of [['one call', one], ['calls of 100 s', last]]) {
-    assert.ok(Math.abs(xOf(r.state)) < 1e-6, `${what}: held at the steady state, ${xOf(r.state)}`);
-    const w = r.warnings.find((x) => x.code === 'advance.unstable-rest');
-    assert.ok(w && w.growth > 0.004 && w.growth < 0.012 && Math.abs(w.period / 6.3 - 1) < 0.1, `${what}: ${JSON.stringify(w ?? r.diagnostics.restCheck)}`);
+  assert.ok(Math.abs(xOf(one.state)) < 1e-6, `one call: held at the steady state, ${xOf(one.state)}`);
+  const w = one.warnings.find((x) => x.code === 'advance.unstable-rest');
+  assert.ok(w && w.growth > 0.004 && w.growth < 0.012 && Math.abs(w.period / 6.3 - 1) < 0.1, `one call: ${JSON.stringify(w ?? one.diagnostics.restCheck)}`);
+  let st = s0, big = 0;
+  const reran = [], said = [];
+  for (let k = 1; k <= 15; k++) {
+    const r = ran(advance(m, st, {}, { t1: 100 * k }), `to ${100 * k} s`);
+    st = r.state; big = Math.max(big, Math.abs(xOf(st)));
+    if (r.diagnostics.stateRerun) reran.push(k);
+    if (r.warnings.some((x) => x.code === 'advance.state-error')) said.push(k);
+    assert.ok(!r.warnings.some((x) => x.code === 'advance.unstable-rest'), `call ${k}: not at rest`);
   }
+  assert.ok(big > 0.08 && big < 0.2, `the chain's largest |x/x* − 1| at its call ends: ${big}`);
+  assert.ok(reran.includes(1) && said.length >= 12 && said.every((k) => k >= 2), `reran ${reran}, said ${said}`);
 });
 
 // The same start below the Hopf (b = 1.9, σ = −0.05 s⁻¹): a damped oscillation into a stable steady
@@ -67,6 +77,6 @@ test('the Brusselator below its Hopf, the same start: it decays to its steady st
   assert.ok(Math.abs(xOf(r.state)) < 1e-6, `at the steady state: ${xOf(r.state)}`);
   assert.ok(!r.warnings.some((x) => x.code === 'advance.unstable-rest'), JSON.stringify(r.warnings));
   assert.ok(r.diagnostics.restCheck && r.diagnostics.restCheck.verdict !== 'unstable', JSON.stringify(r.diagnostics.restCheck));
-  // (the try at κ = 1 kept: its motion turned 8 times untimed, and the check it asked, with no period, is stability()'s)
-  assert.ok(r.diagnostics.trial?.kept === true && r.diagnostics.restCheck.turns >= 3, JSON.stringify({ trial: r.diagnostics.trial, check: r.diagnostics.restCheck }));
+  // (the check it asked, with the period its steps timed, is stability()'s)
+  assert.ok(r.diagnostics.restCheck.period > 0, JSON.stringify(r.diagnostics.restCheck));
 });

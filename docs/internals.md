@@ -951,17 +951,22 @@ that doesn't bring it inside three times (advance.js's head). A terminal whose V
 held current's) is held the same way on its V's carried error (`voltageError`) against
 $`(\mathrm{rtol} + \mathrm{atol})\,V_T`$, at the end and at each landing of a trace: that error is no
 decaying mode's (the axon's upstroke, $`V_m`$ growing on its own, went as rtol), so its rerun steps as at
-a tighter rtol instead of capping steps to an e-fold time. Each call is first tried with each step's
-error held to rtol ($`\kappa = 1`$) and kept where the carried error reads every held current, floating V,
-potential and stored amount within twice its scale at the end and at each landing (a potential's
-$`|E_r|`$ against $`\mathrm{rtol} + \mathrm{atol}`$, a store's change from the state to the state plus $`sE`$,
-through `storage.js`, against its rtol scale). It is abandoned at the first landing over twice, once a
-state's carried error passes six times (twice the promise) mid-call, or where it comes to rest after
-turns its steps didn't time and `stability()` finds the rest unstable; then the call runs with each
-step at $`\kappa\cdot\mathrm{rtol}`$, $`\kappa = \sqrt{\mathrm{rtol}}`$, and its reruns, as before
-(`diagnostics.trial`). Where errors are forgotten the try is the promise at a third to a half of the
-work, the Fe CV recorded every mV at 0.62×; where they accumulate or grow (a 1 nM trace, an axon's upstroke,
-a current inside its decay) it costs 1.04–1.3× (2.0/kappa-carried, 2.0/crossing-scale). An adaptive BE step
+a tighter rtol instead of capping steps to an e-fold time. Each step's error is held to
+$`\kappa\cdot\mathrm{rtol}`$, $`\kappa = \sqrt{\mathrm{rtol}}`$. The returned state is judged at the end
+the same way: its carried error on every $`\hat\phi`$, level and stored amount (a potential's $`|E_r|`$
+against its tolerance, a store's change from the state to the state plus $`sE`$, through `storage.js`,
+against its rtol scale; the worst in `diagnostics.currentPromise.state`) over twice its scale reruns the
+call as a floating V's does (`diagnostics.stateRerun`), and over three times after that, or carried in
+over three times, is said by the warning `advance.state-error`, the state returned rather than refused (a
+limit cycle's phase or a trace's foot can be past its promise where every current and V is within
+theirs). Each potential's tolerance is $`(\mathrm{rtol} + \mathrm{atol})`$ RT weighed up two ways: a
+level by amountAtol, to $`\mathrm{amountAtol}\cdot A/(\partial S/\partial\eta)`$ where that is larger (an
+amount under amountAtol/rtol held to amountAtol on its level as on its amount, weighed at each step's
+start), and any potential past 40 RT of motion since the promise began to $`1/40`$ of its largest
+excursion, its start and excursion carried in `state.carried.excursion` (and mapped by `carry()` as the
+error is). (A first try at $`\kappa = 1`$, kept where everything read within twice its scale, was removed:
+it saved 2–7% at rtol 1e-3 and 1e-4 and cost 16% at 1e-6, and the fifteen devices came out less accurate
+under it; 2.0/promise-scales.) An adaptive BE step
 carries its own error from its half steps, $`2(\text{coarse} - \text{fine})`$, where the Taylor defect
 $`(h^2/2)\dot F`$ counted a relaxation the step damps as truncation (233× the truth after the CV's vertex). The returned state also carries each
 face tie's flux or displacement
@@ -1393,7 +1398,9 @@ current where steady's ramp stalls, V's rate; the run-away is the model's transi
 that ends at a steady state stability() finds unstable after steps long against an oscillation it
 followed (`advance.unstable-rest`: the mode's growth rate and period, the step that damped it), a call
 `budgetMs` stopped short of its end (`advance.budget`: the time reached, and where it is, a promise over
-3× there that a frame can't rerun; `branch.budget`: the V reached, and how to continue), a branch event
+3× there that a frame can't rerun; `branch.budget`: the V reached, and how to continue), a returned
+state's carried error over 3× its scale after its reruns or carried in (`advance.state-error`: the row or
+store in `where`, its ratio, error, scale and what was carried in), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
 impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`), and a stability
 verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression

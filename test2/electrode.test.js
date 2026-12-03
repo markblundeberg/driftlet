@@ -573,6 +573,29 @@ test('a held current past the Fe cell\'s limit: advance.runaway names the exhaus
   assert.ok(under.ok, under.reason);
   assert.ok(!under.warnings.some((x) => x.code === 'advance.runaway'), JSON.stringify(under.warnings.map((x) => x.code)));
 });
+// Each potential past 40 RT of motion since the promise began is held to (rtol + atol) of its excursion over 40
+// (advance.js's head): here V runs 162 V and the electrolyte's φ tens of volts with it (542 of 543 rows past
+// 40 RT). Held to (rtol + atol) RT absolute, 0.026 mV, the same call to 0.2 s took 101,947 factorizations
+// under step doubling and 31,110 under Milne's estimate, and its V's error was 131× its scale at 0.3 s
+// (2.0/promise-scales). Now 3,314 to 0.3 s, V to 4.1 mV, its error 0.34× that. A chain measures from the
+// promise's start (state.carried.excursion): 0 → 0.15 → 0.3 s lands on the one call's V to 1e-8 V, its second
+// leg reading the 0.61× carried in against the excursion carried in (against a scale reset at its own start,
+// as a per-call reference would, a leg read 32.7×, where 3× carried in refuses at once).
+test('a held current run away past the fold: each potential held relative to its excursion, in one call or a chain that carries where the promise began', () => {
+  const { m, s, run } = runPast110();
+  const d = run.diagnostics, v = d.currentPromise.voltage, V = solution(m, run.state).terminals.right.V;
+  assert.ok(d.factorizations < 6000 && !d.voltageRerun, `${d.factorizations} factorizations, ${JSON.stringify(d.voltageRerun?.why)}`);
+  assert.ok(v.weight > 100 && v.by === 'excursion' && v.ratio <= 2 && v.scale > 3e-3 && v.scale < 5e-3, JSON.stringify(v));
+  const a = advance(m, s, { I: { right: -110 } }, { t1: 0.15 });
+  assert.ok(a.ok, a.reason);
+  const vs = m.layout.terminalSlot[m.terminals.findIndex((t) => t.name === 'right')], ex = a.state.carried.excursion;
+  assert.ok(ex && Math.abs(ex.from[vs] - (s.u[vs] + s.uLo[vs])) <= 1e-12 * Math.abs(ex.from[vs]) && ex.most[vs] > 1000, `V's excursion carried: ${ex && [ex.from[vs], ex.most[vs]]}`);
+  const b = advance(m, a.state, { I: { right: -110 } }, { t1: 0.3 });
+  assert.ok(b.ok, b.reason);
+  const w = b.diagnostics.currentPromise.voltage;
+  assert.ok(w.carriedIn < 1.5 && w.ratio <= 2 && !b.diagnostics.voltageRerun, JSON.stringify(w));
+  near(solution(m, b.state).terminals.right.V, V, 1e-6, 'the chain on the one call\'s V');
+});
 test('past the fold at a held current, advance says V diverges; just before it, it settles on the steady state', () => {
   // (before: "half step underflows at t=0.2155: Newton stalled at eta@2:1". The test grid's fold is at
   // −108.12 A/m²: at −110 no steady state exists, and V runs from −0.93 V to −97 V in 0.2155 s, its
@@ -580,8 +603,8 @@ test('past the fold at a held current, advance says V diverges; just before it, 
   // (Under Milne's estimate, the default, the step's one solve doesn't stall where the half steps'
   // did, at −97 V, so the call follows V's run-away to t1: −163.41 V at 0.3 s at rtol 1e-3 and 1e-4
   // alike, −97.107 V at 0.2155 s where step doubling stopped at −97.110 V, ~780 V/s, the grid's
-  // warning on the layers it no longer resolves; its V's carried error 131× its scale, a rerun
-  // stepping at 1.4e-2 rtol brought it to 1.8×. Step doubling still names the fold.)
+  // warning on the layers it no longer resolves; its V's carried error 0.34× its scale, held relative
+  // to its excursion (the next test). Step doubling still names the fold.)
   const { m, s, run } = runPast110();
   assert.ok(run.ok, run.reason);
   const V = solution(m, run.state).terminals.right.V;

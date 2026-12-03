@@ -213,9 +213,10 @@ console.log(run.trace.t.length, run.trace.terminals.right.current.at(-1).toFixed
 
 The accuracy knob changed too. 1.x's `tol` was each step's error in thermal units; 2.0's `rtol`
 (1e-3) is relative, with global error control, and by default each terminal current's error is
-carried and held within its promise (docs/internals.md). This run takes 230 steps in 2.0
-(measured 3 Dec 2026 at 9291a52). The 1.x run took 55 (measured at f295f98, where the two end
-currents agree to 12 digits on 1.x's silicon).
+carried and held within its promise (docs/internals.md). This run takes 405 steps in 2.0
+(measured 3 Dec 2026, each step's error held to √rtol·rtol; 230 under a first try at rtol alone,
+since removed). The 1.x run took 55 (measured at f295f98, where the two end currents agree to 12 digits
+on 1.x's silicon).
 `promise: false` is per-step control at rtol, as 1.x's pages ran, with no error estimate and no claim
 on the error beyond each step's own, for a page's animation: 225 steps here, recorded or not, since a
 record time inside a step is read from the step's interpolant (BDF2's quadratic, the current its slope)
