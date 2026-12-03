@@ -385,6 +385,10 @@ test('the small ones: a law the slice can\'t write is a reason, a gate behind R 
   const past = solve(sm, null), factorizations = operatorWork.factorizations;
   assert.equal(past.ok, false);
   assert.match(past.reason, /a current fold .* likely lies just past the stall/);
+  // (and no runaway named: its runs fail at the cap with nothing run toward zero, each species' least
+  // over its most within tenfold of where the step started, where the Stefan cell past its limit fell
+  // 1e-11 and more: a turning point is no depletion, and the ramp bisects to it as before)
+  assert.ok(past.diagnostics.runaway === undefined && !/toward zero concentration/.test(past.reason), JSON.stringify(past.diagnostics.runaway));
   assert.ok(factorizations <= 12000, `${factorizations} factorizations (18,916 with the repeats)`);
 });
 

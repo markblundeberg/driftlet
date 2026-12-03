@@ -16,6 +16,7 @@ import { solution } from '../src2/readout.js';
 import { transportMatrix } from '../src2/stefan.js';
 import * as P from '../src2/probe.js';
 import { checkConsistency } from './consistency.js';
+import { operatorWork, resetOperatorWork } from '../src2/operator.js';
 import { FARADAY as F, GAS_CONSTANT, EPS0, ELEMENTARY_CHARGE, BOLTZMANN } from '../src2/constants.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / F;
@@ -328,6 +329,40 @@ test('a concentrated binary electrolyte\'s steady polarization (t⁰₊ = 0.3): 
   }
   const over = compile(electrolyte({ c0, L, right: { I: 1.05 * ilim, ...li(c0) }, grid: { hmin: L / 320, hmax: L / 320 } }));
   assert.equal(solve(over, null).ok, false, 'past the limiting current');
+});
+
+test('past the limiting current the ramp names the runaway, a level run toward zero concentration, and tries no target at or past it again: the same stall, in under half the factorizations', () => {
+  // (the cell above at 1.05 of its limit on 80 cells, whose grid's own limit is 99.67% of the way there
+  // (1.0465 of the continuum's, at 95.24%). Its ramp's step from 87.5% to the controls ran the depleted
+  // end's X⁻ from 4.8e-2 of its most to 1.6e-31 in 200 iterations; it then tried f = 1 again from 0.9375,
+  // 0.96875, … 0.996, 400 iterations each: 2,897 factorizations, 1,085 without them (stefan-leftovers).
+  // The bisection below the target is kept, so the stall is where it was, to the bit: advance.runaway
+  // takes rampStalled × I as the limiting current, and stopping at the first runaway would say 87.5%)
+  const { ilim } = polarization(1000, 1e-4);
+  const m = compile(electrolyte({ c0: 1000, L: 1e-4, right: { I: 1.05 * ilim, ...li(1000) }, grid: { hmin: 1e-4 / 80, hmax: 1e-4 / 80 } }));
+  resetOperatorWork();
+  const r = solve(m, null), n = operatorWork.factorizations, w = r.diagnostics.runaway;
+  assert.equal(r.ok, false, 'past the limiting current');
+  assert.equal(r.diagnostics.rampStalled, 0.9967041015625, 'the stall, where the bisection put it before');
+  assert.ok(w && ['Li+', 'X-'].includes(w.species) && w.node === 0 && w.step[0] === 0.875 && w.step[1] === 1 && w.ratio[0] > 1e-2 && w.ratio[1] < 1e-25 && w.nearest > 0.9967 && w.nearest < 0.997, JSON.stringify(w));
+  assert.match(r.reason, /^the drive ramp stalled at 99\.67% of the way to the controls: .*\. On its step from 87\.50% to 100\.00% Newton ran the level of (Li\+|X-) at x = 0 m \(node 0, the left end of region 'el'\) toward zero concentration, from [0-9.]+e-2 of its most in the device to [0-9.]+e-3[0-9] \(Newton did not converge in 200 iterations: .*\); the nearest target where a step did the same was 99\.68%, and the ramp tried nothing at or past it again/);
+  assert.ok(n < 1500, `${n} factorizations`);
+});
+
+test('stability\'s state term at a frozen solvent reads the state\'s measured distance: the solvent\'s rows, fed by the velocity alone, are solved to the velocity\'s resolution', () => {
+  // (the polarization cell at 10 mV, only S taking room: each box's solvent balance is a flow row, its
+  // every term c_S·v, so 0 at rest and 0 exactly in a noise sample. The sample solves left 1e-35 to 1e-51
+  // on those rows, read as a backward error of 1 against an atol of 0, and the radius fell back to
+  // errorBound's 2e-8 RT: the leading mode's state term 7.20e-7 on λ = −0.876 s⁻¹, proportional to the
+  // promise. Measured, 2.26e-14, whatever the promise (stefan-leftovers: across test2's stability calls
+  // 14 of 1635 states fell back, 1 now, its rows passing and its forward estimate stalled))
+  const { m, s } = solved(electrolyte({ right: { V: 0.01, ...li(1000) } }));
+  const a = stability(m, s.state, { modes: 3 }), b = stability(m, { ...s.state, errorBound: s.state.errorBound / 10 }, { modes: 3 });
+  assert.equal(a.modes.length, 3, a.reason);
+  a.modes.forEach((x, k) => {
+    assert.equal(x.uncertainty.state, b.modes[k].uncertainty.state, `mode ${k}: the radius measured, not the promise (${x.uncertainty.state} vs ${b.modes[k].uncertainty.state})`);
+    assert.ok(x.uncertainty.state < 1e-12 * Math.abs(x.lambda.re), `mode ${k}: state term ${x.uncertainty.state} on λ ${x.lambda.re}`);
+  });
 });
 
 test('a concentration cell with transference: its EMF (2RT/F)·∫t⁰₋ d ln a± between lithium electrodes, second order; mixed in, Đ₊₋ changes nothing', () => {

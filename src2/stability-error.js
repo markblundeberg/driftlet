@@ -19,7 +19,9 @@
 // mode for the noise as well added nothing at the fold, and read a near-degenerate pair's
 // cancelling eigencomponents as 3e-8 RT). errorBound is the radius only where nothing can be
 // measured (a singular DC pencil, conserved amounts' targets that don't match the laws, a
-// correction or one sample's that the factor doesn't solve to its tolerance), and a state that
+// correction or one sample's that the factor doesn't solve to its tolerance: 1e-13 of each row's terms
+// beyond a floor of 64ε² of its sensitivity, a flow row's lent it by the velocity, as branch's
+// tangent's), and a state that
 // promises none keeps an unbounded state term: a correction measures distance only after the fast
 // finish errorBound certifies.
 //
@@ -61,6 +63,7 @@
 import { affine, evaluate, workspace } from './assemble.js';
 import { addTerm } from './kernels/sum.js';
 import { BOUND, lawAmount } from './steady.js';
+import { pairResolution, lendFlow } from './row-floor.js';
 
 const EPS = Number.EPSILON;
 // noiseSamples' line: its points, its step in thermal units, the degree of polynomial its contrasts
@@ -220,6 +223,17 @@ export function stabilityError(model, state, p, ws, factorAtDC) {
       const op = factorAtDC(), n = L.n, two = new Float64Array(2);
       const physical = new Float64Array(n + p.islands.length), targets = new Float64Array(p.laws.length);
       const rhs = new Float64Array(p.plan.size), out = new Float64Array(p.plan.size);
+      // Each row's floor (branch's tangent's): 64ε² of its sensitivity to the potentials, what the
+      // iterate's potentials resolve, and a row fed by a velocity alone (a closure's flow: the frozen
+      // solvent's balance, its terms c·v all vanishing where v does) the velocity's resolution by the
+      // rows that read it (row-floor.js lendFlow). With none, such a row's rhs in a noise sample is 0
+      // exactly and the solve's dust on it, 1e-35 to 1e-51 mol/(m³·s) beside rows of 1e-19, read as a
+      // backward error of 1: 26 of stefan.test.js's 493 sample solves stalled there, 7 of its 29 states
+      // falling back to errorBound (stefan-leftovers). An island's row, its members' summed sensitivity
+      const atol = new Float64Array(p.plan.size);
+      for (let r = 0; r < n; r++) atol[r] = pairResolution * Math.max(ws.rowJ[r], Number.MIN_VALUE);
+      lendFlow(L, ws, atol, atol);
+      p.islands.forEach(({ rows: members }, i) => { let q = 0; for (const k of members) q += ws.rowJ[k]; atol[n + i] = pairResolution * q; });
       const pack = (rows, island, law) => {
         for (let r = 0; r < n; r++) physical[r] = rows(r);
         for (const [i, { rows: members, pin }] of p.islands.entries()) {
@@ -230,7 +244,7 @@ export function stabilityError(model, state, p, ws, factorAtDC) {
         return p.plan.packRhs(physical, targets, rhs);
       };
       const solved = (...terms) => {
-        if (!op.solve(pack(...terms), out, { rtol: 1e-13, xtol: 1e-12 }).ok) return NaN;
+        if (!op.solve(pack(...terms), out, { rtol: 1e-13, atol, xtol: 1e-12 }).ok) return NaN;
         let big = 0;
         for (let k = 0; k < n; k++) if (active(k)) big = Math.max(big, Math.abs(out[k]));
         return big;
