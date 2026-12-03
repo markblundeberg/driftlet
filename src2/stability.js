@@ -854,7 +854,11 @@ function runStability(model, state, options, cache) {
   if (anchored) shifts.unshift({ re: 0, im: 0 });
   // (detailed balance decides only with a convex store: the storage form's inertia, storage-inertia.js)
   const balanced = detailedBalance(model, ws);
-  const storage = balanced ? storageInertia(model, ws, cache) : undefined;
+  // (a sealed liquid's compression ε, a border unknown, is free on the algebraic rows alone, and there
+  // the store curves down, ε traded against salt: its conserved amounts pin it, and a nonzero mode
+  // keeps them. Elsewhere the form is taken without them: they would only remove zeros)
+  const storeLaws = model.layout.border > 0 ? p.laws : [];
+  const storage = balanced ? storageInertia(model, ws, cache, storeLaws) : undefined;
   const passive = balanced && storage.ok && storage.negative === 0;
   const diagnostics = { steps: 0, detailedBalance: balanced, ...(storage && { storage }), rankBound: p.rankBound, deflation: p.laws.map((l) => l.w.map(([s, x]) => [s, x])),
     islands: p.islands.map(({ pin, rows }) => ({ pin: model.layout.keys[pin], rows: rows.length })), rejected: [] };
@@ -1030,7 +1034,7 @@ function runStability(model, state, options, cache) {
   // checks a verified growing mode, the two contradicting each other being a refusal)
   let dissipative = false;
   if (verdict !== 'stable' && model.native) {
-    const st = storage ?? storageInertia(model, ws, cache);
+    const st = storage ?? storageInertia(model, ws, cache, storeLaws);
     diagnostics.storage ??= st;
     const d = diagnostics.dissipation = dissipation(model, ws, cache, st, modes[0], p.slowest, p.laws, balanced);
     if (d.ok) {

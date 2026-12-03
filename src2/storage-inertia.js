@@ -1,7 +1,7 @@
 // The storage form's inertia: stability's 'stable' shortcut checks the convexity it rests on. And
 // the dissipation form's, on the same states, for stability's certificate at any drive.
 //
-// storageInertia(model, ws, cache) → { ok, negative, zero, nonpositive, size, work, reason? }
+// storageInertia(model, ws, cache, laws = []) → { ok, negative, zero, nonpositive, size, work, reason? }
 // dissipationForms(model, ws, cache, laws) → prepared forms (J, M expanded once), then
 // dissipationInertia(forms, shift = 0, margin = 0, split = true) → { ok, nonpositive, negative?,
 // zero?, size, work, reason? } for H − shift·Q − margin·I:
@@ -49,7 +49,14 @@
 // decisions, which subtract a margin first; ROUND for the storage form, which has none and whose
 // curvatures between ROUND and MARGIN are refused as unresolved, and for K₀), kept out of the inverse, and
 // allowed only if its vector doesn't reach the next block (a decoupled null direction). One that
-// does, or a border unknown, and ok is false with the reason: nothing is decided here. work is
+// does, and ok is false with the reason: nothing is decided here. Unknowns outside the node blocks (a
+// sealed liquid's compression ε, whose row is its last box's closure, and that box's free species)
+// and their rows are a dense border, scaled with the blocks (one Ruiz scaling) and carried as the
+// laws' columns are. There the laws matter: on the algebraic rows alone ε is free, and with the levels
+// the full potentials (η_i ∋ v̄_i·λ̂) the pairing per box is the ideal Hessian less δε·Σ_k δn_k,
+// indefinite (compress the solvent, add salt); a nonzero mode keeps every conserved amount, which
+// pins ε, so storageInertia takes the laws given (stability gives them where there is a border)
+// and the form is then convex: measured against dense eigenvalues, test2/stability-dissipation. work is
 // Σ m³ over the pivot blocks of the factorizations made (split: false skips K₀ where it isn't needed).
 // The block LDLᵀ is unpivoted: each count is exact for the computed pivots, and their signs are
 // right while no pivot block is near singular; that it holds here is measured (dense eigenvalues,
@@ -60,8 +67,8 @@ const ZERO = 1e-10, ROUND = 1e-12, REACH = 1e-8, SWEEPS = 4;
 export const MARGIN = 1e-8;
 const STORES = new Set(['balance', 'terminal']), CONSTRAINTS = new Set(['gauss', 'neutrality', 'algebraic']);
 
-export function storageInertia(model, ws, cache = {}) {
-  const forms = prepareForms(model, ws, cache, 'storage');
+export function storageInertia(model, ws, cache = {}, laws = []) {
+  const forms = prepareForms(model, ws, cache, 'storage', laws);
   return forms.reason ? forms : inertia(forms, 'storage', 0);
 }
 
@@ -82,22 +89,29 @@ export function dissipationInertia(forms, shift = 0, margin = 0, split = true) {
 function prepareForms(model, ws, cache, kind, laws = []) {
   const L = model.layout, n = L.n;
   const refuse = (reason) => ({ ok: false, reason });
-  if (L.border > 0) return refuse('the device has unknowns outside its node blocks, which this check doesn\'t cover');
-  cache.inertiaPlan ??= compileOperator({ sizes: L.sizes, border: 0, J: L.stencils.J, M: L.stencils.M });
+  // (the border: unknowns in no node block, a sealed liquid's compression ε, whose row is its last
+  // box's closure; each read across the device, carried as a dense column beside the laws')
+  const nI = n - L.border;
+  cache.inertiaPlan ??= compileOperator({ sizes: L.sizes, border: L.border, J: L.stencils.J, M: L.stencils.M });
   const plan = cache.inertiaPlan;
-  const J = plan.bind({ J: ws.coefJ, M: ws.coefM, a: 1, b: 0 }).expand().A;
-  const M = plan.bind({ J: ws.coefJ, M: ws.coefM, a: 0, b: 1 }).expand().A;
+  const expanded = (a, b) => { const E = plan.bind({ J: ws.coefJ, M: ws.coefM, a, b }).expand(); return { ...E.A, Bb: E.B.re, Cb: E.C.re, Db: E.D.re, h: E.h, order: E.order }; };
+  const J = expanded(1, 0), M = expanded(0, 1);
+  if (J.h !== L.border || J.order.some((v, k) => v !== k)) return refuse('the operator\'s border isn\'t the layout\'s, which this check doesn\'t cover');
   const { sizes, offA, offB, offC, offX } = J, nb = J.n;
-  const blockOf = new Int32Array(n);
+  const blockOf = new Int32Array(n).fill(-1);
   for (let b = 0; b < nb; b++) blockOf.fill(b, offX[b], offX[b] + sizes[b]);
   const at = (X, r, s) => {
+    if (r >= nI) return s >= nI ? X.Db[(r - nI) * L.border + s - nI] : X.Cb[(r - nI) * nI + s];
+    if (s >= nI) return X.Bb[(s - nI) * nI + r];
     const i = blockOf[r], j = blockOf[s];
     if (Math.abs(i - j) > 1) return 0;
     const values = j === i ? X.B : j < i ? X.A : X.C, off = (j === i ? offB : j < i ? offA : offC)[i];
     return values[off + (r - offX[i]) * sizes[j] + (s - offX[j])];
   };
   const store = (r) => STORES.has(L.rowKind[r]), constraint = (r) => CONSTRAINTS.has(L.rowKind[r]);
-  const near = (r) => { const top = Math.min(blockOf[r] + 1, nb - 1); return [offX[Math.max(blockOf[r] - 1, 0)], offX[top] + sizes[top]]; };
+  // the slots a row's entries may sit in: its block's neighbours and the border (a border row: all)
+  const near = (r) => { if (r >= nI) return [0, n]; const top = Math.min(blockOf[r] + 1, nb - 1); return [offX[Math.max(blockOf[r] - 1, 0)], offX[top] + sizes[top]]; };
+  const scan = (r, visit) => { const [lo, hi] = near(r); for (let s = lo; s < hi; s++) visit(s); if (hi <= nI) for (let s = nI; s < n; s++) visit(s); };
   // A conductor behind a current-driven terminal has its carrier's balance rows folded into the
   // terminal's row (layout.js terminalRows: Σ w·row added, exact at a solution). Paired with V̂ as it
   // is, the row's storage is the face node's, which nothing stores against V̂: the pairing is then
@@ -109,12 +123,13 @@ function prepareForms(model, ws, cache, kind, laws = []) {
   for (let t = 0; t < (L.terminalFold?.length ?? 0); t++) {
     const ts = L.terminalSlot[t], list = [];
     if (ts < 0) continue;
+    if (ts >= nI && L.terminalFold[t].length) return refuse(`the terminal ${L.keys[ts]}'s voltage is outside the node blocks and its row is folded, which this check doesn't cover`);
     for (const [k, w] of L.terminalFold[t]) {
       const [lo, hi] = near(k);
       let stores = false;
       for (let s = lo; s < hi && !stores; s++) stores = at(M, k, s) !== 0;
       if (!stores) continue;
-      for (let s = lo; s < hi; s++) if ((at(M, k, s) !== 0 || at(J, k, s) !== 0) && Math.abs(blockOf[s] - blockOf[ts]) > 1) return refuse(`the terminal ${L.keys[ts]}'s folded row ${L.keys[k]} reads past the blocks beside the terminal's, which this check doesn't cover`);
+      for (let s = lo; s < hi; s++) if ((at(M, k, s) !== 0 || at(J, k, s) !== 0) && (blockOf[s] < 0 || Math.abs(blockOf[s] - blockOf[ts]) > 1)) return refuse(`the terminal ${L.keys[ts]}'s folded row ${L.keys[k]} reads past the blocks beside the terminal's, which this check doesn't cover`);
       list.push([k, w]);
     }
     if (list.length) unfold.set(ts, list);
@@ -134,10 +149,9 @@ function prepareForms(model, ws, cache, kind, laws = []) {
   for (let r = 0; r < n; r++) {
     if (store(r)) reads[r] = 1;
     else if (!constraint(r)) continue;
-    const [lo, hi] = near(r);
-    for (let s = lo; s < hi; s++) {
+    scan(r, (s) => {
       if (store(r) ? row(M, r, s) !== 0 || (kind === 'dissipation' && row(J, r, s) !== 0) : at(J, r, s) !== 0) reads[s] = 1;
-    }
+    });
   }
   // each law's row over the slots (its amounts' slopes, as the pencil's law rows): a variable each
   const lawRows = laws.map((law) => {
@@ -156,28 +170,25 @@ function prepareForms(model, ws, cache, kind, laws = []) {
     return row;
   });
   // K's indices: per block, its variables then its constraints
-  const index = [];
+  const index = [], border = [];
   for (let b = 0; b < nb; b++) {
     const list = [];
     for (let s = offX[b]; s < offX[b] + sizes[b]; s++) if (reads[s]) list.push({ slot: s, con: false });
     for (let r = offX[b]; r < offX[b] + sizes[b]; r++) if (constraint(r)) list.push({ slot: r, con: true });
     index.push(list);
   }
+  for (let s = nI; s < n; s++) if (reads[s]) border.push({ slot: s, con: false });
+  for (let r = nI; r < n; r++) if (constraint(r)) border.push({ slot: r, con: true });
   // A's rows touching no variable constrain nothing here (a neutral hold's own row)
-  for (const list of index) for (let k = list.length - 1; k >= 0; k--) {
-    const e = list[k];
-    if (!e.con) continue;
-    let any = false;
-    for (let b = Math.max(blockOf[e.slot] - 1, 0); b <= Math.min(blockOf[e.slot] + 1, nb - 1) && !any; b++) for (const v of index[b]) if (!v.con && at(J, e.slot, v.slot) !== 0) { any = true; break; }
-    if (!any) list.splice(k, 1);
-  }
+  const touches = (e) => { let any = false; scan(e.slot, (s) => { if (!any && reads[s] && at(J, e.slot, s) !== 0) any = true; }); return any; };
+  for (const list of [...index, border]) for (let k = list.length - 1; k >= 0; k--) if (list[k].con && !touches(list[k])) list.splice(k, 1);
   // a gate's state, when a storing row's rate reads it, is a variable with no diagonal of its own
   // (its row isn't a storing row): the form can't be definite there, whatever the device does
   const gates = kind === 'dissipation' ? index.reduce((t, I) => t + I.filter((e) => !e.con && L.rowKind[e.slot] === 'state').length, 0) : 0;
-  return { J, M, at, row, store, index, nb, lawRows, gates };
+  return { J, M, at, row, store, index, nb, lawRows, gates, border };
 }
 
-function inertia({ J, M, at, row, store, index, nb, lawRows = [] }, kind, shift, margin = 0, split = true) {
+function inertia({ J, M, at, row, store, index, nb, lawRows = [], border = [] }, kind, shift, margin = 0, split = true) {
   const refuse = (reason) => ({ ok: false, reason });
   // the pairing of a storing row (unfolded) with its own slot: δx_r·(X δx)_r, symmetrised
   const pair = (X, p, q) => ((store(p.slot) ? row(X, p.slot, q.slot) : 0) + (store(q.slot) ? row(X, q.slot, p.slot) : 0)) / 2;
@@ -199,23 +210,48 @@ function inertia({ J, M, at, row, store, index, nb, lawRows = [] }, kind, shift,
     }
     return { diag, upper };
   };
-  // the device's form first; the reference's diagonal is 1 in the scaled variables, so scale it first
-  const K = blocks(false), scale = ruiz(K, index), K0 = blocks(true);
+  // the device's form first; the reference's diagonal is 1 in the scaled variables, so scale it first.
+  // The border's unknowns and rows (a sealed liquid's compression ε, its last box's closure and free
+  // species) are scaled with the node blocks, one symmetric Ruiz scaling over both: scaled apart, ε's
+  // column read its closure rows (vol/v̄) and its pressure relations (vol) 1e4 apart, and K₀ a pivot of
+  // −2e-8 of its block's scale, refused as nearly dependent rows the dense form shows aren't (their
+  // least singular value 0.13 of the largest)
+  const nbd = border.length;
+  const K = blocks(false), raw = (reference) => ({
+    G: index.map((I) => Float64Array.from({ length: I.length * nbd }, (_, k) => entry(I[Math.floor(k / nbd)], border[k % nbd], reference))),
+    B: Float64Array.from({ length: nbd * nbd }, (_, k) => entry(border[Math.floor(k / nbd)], border[k % nbd], reference)),
+  });
+  const R = raw(false), { scale, outer } = ruiz(K, index, R, nbd), K0 = blocks(true);
   applyScale(K0, index, scale, true);
   // (margin: less margin·I in the scaled variables, whose entries are at most 1: a form that stays
   // definite under it was definite by more than the factorization's rounding)
   if (margin) index.forEach((I, b) => I.forEach((e, i) => { if (!e.con) K.diag[b][i * I.length + i] -= margin; }));
-  // the laws' border: each column in the scaled variables, then scaled to a unit maximum
-  const nl = lawRows.length, G = index.map((I) => new Float64Array(I.length * nl));
-  for (let l = 0; l < nl; l++) {
+  // the border's columns, G (K's) and G0 (K₀'s), with their own block B and B0: the border's unknowns
+  // and rows first, then the laws, each law's column in the scaled variables and scaled to a unit
+  // maximum (a congruence: the inertia is the same)
+  const nl = nbd + lawRows.length, R0 = raw(true);
+  const G = index.map((I) => new Float64Array(I.length * nl)), G0 = index.map((I) => new Float64Array(I.length * nl));
+  const B = new Float64Array(nl * nl), B0 = new Float64Array(nl * nl);
+  index.forEach((I, b) => I.forEach((e, i) => {
+    for (let l = 0; l < nbd; l++) {
+      G[b][i * nl + l] = R.G[b][i * nbd + l];
+      G0[b][i * nl + l] = R0.G[b][i * nbd + l] * scale[b][i] * outer[l];
+    }
+  }));
+  for (let l = 0; l < nbd; l++) for (let q = 0; q < nbd; q++) {
+    B[l * nl + q] = R.B[l * nbd + q];
+    B0[l * nl + q] = l === q && !border[l].con ? 1 : R0.B[l * nbd + q] * outer[l] * outer[q];
+  }
+  if (margin) border.forEach((e, l) => { if (!e.con) B[l * nl + l] -= margin; });
+  for (let j = 0; j < lawRows.length; j++) {
+    const l = nbd + j, law = lawRows[j], on = (e) => (e.con ? 0 : law.get(e.slot) ?? 0);
     let big = 0;
-    index.forEach((I, b) => I.forEach((e, i) => {
-      if (e.con) return;
-      const v = (lawRows[l].get(e.slot) ?? 0) * scale[b][i];
-      G[b][i * nl + l] = v;
-      big = Math.max(big, Math.abs(v));
-    }));
-    if (big > 0) for (const g of G) for (let i = l; i < g.length; i += nl) g[i] /= big;
+    index.forEach((I, b) => I.forEach((e, i) => { const v = on(e) * scale[b][i]; G[b][i * nl + l] = G0[b][i * nl + l] = v; big = Math.max(big, Math.abs(v)); }));
+    border.forEach((e, q) => { const v = on(e) * outer[q]; B[q * nl + l] = B[l * nl + q] = B0[q * nl + l] = B0[l * nl + q] = v; big = Math.max(big, Math.abs(v)); });
+    if (big > 0) {
+      for (const X of [G, G0]) for (const g of X) for (let i = l; i < g.length; i += nl) g[i] /= big;
+      for (let q = 0; q < nl; q++) for (const X of [B, B0]) { X[q * nl + l] /= big; if (q !== l) X[l * nl + q] /= big; }
+    }
   }
   // In(K) = In(form on the null space) + (r, r, m − r), r the constraints' rank and m their count
   // (with A of full row rank: Sylvester's law in a basis of null A and a complement A maps one to
@@ -225,7 +261,8 @@ function inertia({ J, M, at, row, store, index, nb, lawRows = [] }, kind, shift,
   // when K₀ resolves every constraint pivot by MARGIN or calls it an exact zero (a nearly
   // dependent pair of rows, the thin cell's 7e-7 in the scaled variables, gives K₀ a pivot near
   // −σ², which the two factorizations needn't classify alike: n₋(K) − n₋(K₀) then miscounts).
-  const m = index.reduce((t, I) => t + I.filter((e) => e.con).length, 0) + nl, size = index.reduce((t, l) => t + l.length, 0);
+  const m = index.reduce((t, I) => t + I.filter((e) => e.con).length, 0) + border.filter((e) => e.con).length + lawRows.length;
+  const size = index.reduce((t, l) => t + l.length, 0) + nbd;
   // (the dissipation form's zero within ZERO for a decision: conservative, a margin below it; the
   // bare form, a diagnosis only, resolves signs down to ROUND)
   // The storage form has no margin to subtract (its true zeros, a neutral node's gauge, come out at
@@ -233,13 +270,13 @@ function inertia({ J, M, at, row, store, index, nb, lawRows = [] }, kind, shift,
   // and MARGIN of its scale is unresolved, not a zero (the cold review's F3: a curvature of −1e-11
   // passed as a zero, and the bound divides by Q; the bypassed CaCl₂ layer at 0.4057163 V has one of
   // −1.8e-11, where admissible() already refuses it).
-  const a = ldl(K, index, kind, G, nl, kind === 'storage' || !margin ? ROUND : ZERO);
+  const a = ldl(K, index, kind, G, nl, kind === 'storage' || !margin ? ROUND : ZERO, B);
   if (a.reason) return refuse(a.reason);
   if (kind === 'storage' && a.gray) return refuse(`the stored amounts' curvature in ${a.gray} direction${a.gray > 1 ? 's' : ''} is within ${MARGIN} of its scale, so its sign (convex or not) isn't resolved`);
   const nonpositive = a.negative + a.zero - m;
   if (nonpositive < 0) return refuse(`the ${kind} form's factorization counted more positive directions than it has variables (${-nonpositive} too many): its signs aren't resolved`);
   if (kind === 'dissipation' && !split) return { ok: true, nonpositive, size, work: a.work };
-  const b = ldl(K0, index, kind, G, nl, ROUND);
+  const b = ldl(K0, index, kind, G0, nl, ROUND, B0);
   const work = a.work + (b.work ?? 0);
   const negative = a.negative - (b.negative ?? 0), zero = a.zero - (b.zero ?? 0);
   const clean = !b.reason && !b.gray && negative >= 0 && zero >= 0;
@@ -249,27 +286,42 @@ function inertia({ J, M, at, row, store, index, nb, lawRows = [] }, kind, shift,
   return { ok: true, negative, zero, nonpositive, size, work };
 }
 
-// symmetric scaling d·K·d toward unit row maxima (each sweep d_i /= √max_j |K_ij|)
-function ruiz(K, index) {
-  const nb = index.length, scale = index.map((l) => new Float64Array(l.length).fill(1));
+// symmetric scaling d·K·d toward unit row maxima (each sweep d_i /= √max_j |K_ij|), over the node
+// blocks and, where there is one, the border (R: its columns G against the blocks' unknowns, its own
+// block B, w wide), scaled in place: returns the blocks' scale and the border's (outer)
+function ruiz(K, index, R = null, w = 0) {
+  const nb = index.length, scale = index.map((l) => new Float64Array(l.length).fill(1)), outer = new Float64Array(w).fill(1);
   for (let sweep = 0; sweep < SWEEPS; sweep++) {
-    const big = index.map((l) => new Float64Array(l.length));
+    const big = index.map((l) => new Float64Array(l.length)), bigB = new Float64Array(w);
     for (let b = 0; b < nb; b++) {
-      const m = index[b].length, w = b + 1 < nb ? index[b + 1].length : 0;
+      const m = index[b].length, u = b + 1 < nb ? index[b + 1].length : 0;
       for (let i = 0; i < m; i++) {
         for (let j = 0; j < m; j++) big[b][i] = Math.max(big[b][i], Math.abs(K.diag[b][i * m + j]));
-        for (let j = 0; j < w; j++) {
-          const v = Math.abs(K.upper[b][i * w + j]);
+        for (let j = 0; j < u; j++) {
+          const v = Math.abs(K.upper[b][i * u + j]);
           big[b][i] = Math.max(big[b][i], v);
           big[b + 1][j] = Math.max(big[b + 1][j], v);
         }
+        for (let l = 0; l < w; l++) {
+          const v = Math.abs(R.G[b][i * w + l]);
+          big[b][i] = Math.max(big[b][i], v);
+          bigB[l] = Math.max(bigB[l], v);
+        }
       }
     }
-    const d = big.map((l) => l.map((v) => (v > 0 && Number.isFinite(v) ? 1 / Math.sqrt(v) : 1)));
+    for (let l = 0; l < w; l++) for (let q = 0; q < w; q++) bigB[l] = Math.max(bigB[l], Math.abs(R.B[l * w + q]));
+    const inv = (v) => (v > 0 && Number.isFinite(v) ? 1 / Math.sqrt(v) : 1);
+    const d = big.map((l) => l.map(inv)), e = bigB.map(inv);
     applyScale(K, index, d, false);
-    for (let b = 0; b < nb; b++) for (let i = 0; i < scale[b].length; i++) scale[b][i] *= d[b][i];
+    for (let b = 0; b < nb; b++) {
+      for (let i = 0; i < scale[b].length; i++) {
+        scale[b][i] *= d[b][i];
+        for (let l = 0; l < w; l++) R.G[b][i * w + l] *= d[b][i] * e[l];
+      }
+    }
+    for (let l = 0; l < w; l++) { outer[l] *= e[l]; for (let q = 0; q < w; q++) R.B[l * w + q] *= e[l] * e[q]; }
   }
-  return scale;
+  return { scale, outer };
 }
 
 // d·K·d; with reference, the variables' diagonal is left as it is (the reference store: 1 after scaling)
@@ -288,12 +340,13 @@ function applyScale(K, index, d, reference) {
 // A border of nl law columns G (zero diagonal) rides along: G_b −= U_{b−1}ᵀ S_{b−1}⁺ G_{b−1}, the
 // border's own block gathers −G_bᵀ S_b⁺ G_b, and it is diagonalised with the last block (a conserved
 // direction spans the device, so its zero meets its law only there).
-function ldl(K, index, kind, G = null, nl = 0, tol = ZERO) {
+function ldl(K, index, kind, G = null, nl = 0, tol = ZERO, B = null) {
   const nb = index.length;
   let last = nb - 1;
   while (last >= 0 && index[last].length === 0) last--;
-  const border = new Float64Array(nl * nl);
-  let negative = 0, zero = 0, gray = 0, work = 0, prev = null, borderGross = 0; // prev: { m, inverse, g } of block b − 1
+  const border = B ? Float64Array.from(B) : new Float64Array(nl * nl);
+  let negative = 0, zero = 0, gray = 0, work = 0, prev = null, borderGross = 0;
+  for (const v of border) borderGross = Math.max(borderGross, Math.abs(v)); // prev: { m, inverse, g } of block b − 1
   for (let b = 0; b < nb; b++) {
     const m = index[b].length;
     if (m === 0) { prev = null; continue; }

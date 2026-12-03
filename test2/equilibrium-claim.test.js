@@ -34,9 +34,7 @@ function claims(name, def, omegas, { notCovered = {}, terminals } = {}) {
 
 test('the equilibrium claim, feature by feature: I = 0, Y = Yᵀ, (Y + Yᴴ)/2 ⪰ 0, Re Y the dissipation, the store convex and Y(0) the solves\', each to rounding on a coarse mesh', () => {
   const devices = claimDevices();
-  // (Maxwell–Stefan's liquid: its closure puts unknowns outside the node blocks, which storageInertia
-  // doesn't cover)
-  const special = { 'Maxwell–Stefan: a concentrated Li⁺ X⁻ in S, a port on X⁻': { notCovered: { storage: /outside its node blocks/ } } };
+  const special = {};
   let ports = 0;
   for (const [name, { def, omegas }] of Object.entries(devices)) {
     const r = claims(name, def, omegas ?? OMEGAS, special[name]);

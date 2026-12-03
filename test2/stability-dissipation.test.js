@@ -16,7 +16,7 @@ import { evaluate, workspace } from '../src2/assemble.js';
 import { compileOperator } from '../src2/operator.js';
 import { lawsOf } from '../src2/steady.js';
 import { stateFacts } from '../src2/facts.js';
-import { dissipationForms, dissipationInertia } from '../src2/storage-inertia.js';
+import { dissipationForms, dissipationInertia, storageInertia } from '../src2/storage-inertia.js';
 import { isomers, salt as plates, diode, resistor, chargedWell } from './slice-fixtures.js';
 import { thyristor } from './recombination-fixtures.js';
 import { FARADAY as F, GAS_CONSTANT } from '../src2/constants.js';
@@ -122,7 +122,17 @@ test('a device built to be unstable never passes: the thyristor\'s middle leg he
 
 // --- a second route: dense null spaces and eigenvalues on small devices ---
 function dense(m, ws) {
-  const L = m.layout, plan = compileOperator({ sizes: L.sizes, border: 0, J: L.stencils.J, M: L.stencils.M });
+  const L = m.layout, plan = compileOperator({ sizes: L.sizes, border: L.border, J: L.stencils.J, M: L.stencils.M });
+  // (with unknowns outside the node blocks, a sealed liquid's compression: the operator applied to
+  // each unit vector, its border included)
+  if (L.border > 0) {
+    const of = (a, b) => {
+      const op = plan.bind({ J: ws.coefJ, M: ws.coefM, a, b }), X = Array.from({ length: L.n }, () => new Float64Array(L.n)), e = new Float64Array(L.n), out = new Float64Array(L.n);
+      for (let j = 0; j < L.n; j++) { e.fill(0); e[j] = 1; op.apply(e, out); for (let i = 0; i < L.n; i++) X[i][j] = out[i]; }
+      return X;
+    };
+    return { J: of(1, 0), M: of(0, 1) };
+  }
   const of = (a, b) => {
     const A = plan.bind({ J: ws.coefJ, M: ws.coefM, a, b }).expand().A, X = Array.from({ length: L.n }, () => new Float64Array(L.n));
     const { sizes, offA, offB, offC, offX } = A;
@@ -248,7 +258,7 @@ function denseForms(m, s, { laws = false, tau = 0, folded = false } = {}) {
   const S = project((i, j) => ((store(i) ? PM[i][j] : 0) - (store(j) ? PM[j][i] : 0)) / 2 * d[i] * d[j]);
   const h = eigenvalues(H), big = Math.max(...h.map(Math.abs)), q = eigenvalues(Q), qbig = Math.max(...q.map(Math.abs));
   return { h, big, negative: h.filter((e) => e < -1e-13 * big).length, zero: h.filter((e) => Math.abs(e) <= 1e-13 * big).length,
-    curvesDown: q.filter((e) => e < -1e-11 * qbig).length, kappa: kappa(Q, S),
+    curvesDown: q.filter((e) => e < -1e-11 * qbig).length, flat: q.filter((e) => Math.abs(e) <= 1e-11 * qbig).length, q: q.slice().sort((x, y) => Math.abs(x) - Math.abs(y)).map((e) => e / qbig), kappa: kappa(Q, S),
     entries: Math.max(...S.flat().map(Math.abs)) / Math.max(...Q.flat().map(Math.abs)), lawList, ws };
 }
 const blockForms = (m, ws, lawList, tau = 0, margin = 0) => dissipationInertia(dissipationForms(m, ws, {}, lawList), tau, margin);
@@ -492,4 +502,34 @@ test('ok with an unresolved list: the certificate decides, window.modesResolved 
     rates.push(d.rate);
   }
   assert.ok(rates.every((r) => r === rates[0]), `${rates}`);
+});
+
+test('a sealed liquid\'s compression ε, outside the node blocks: the storage form against dense eigenvalues, one direction down on the algebraic rows alone, none with its conserved solvent', () => {
+  // Li | Li⁺X⁻ in S | Li (Maxwell–Stefan, ε = 0), X⁻ and S sealed: no end holds every species, so the
+  // closure's last box is the region's compression ε's row (Σ v̄c = 1 + ε at every box), ε and that
+  // box's solvent level in no node block. With the levels the full potentials (η_i ∋ v̄_i·λ̂, λ̂ the
+  // closure's pressure), δη·δn per box is the ideal Hessian less δε·Σ_k δn_k: with ε free, a direction
+  // compressing the solvent while adding salt curves down (one box by hand: 2δI²/n − 2δS·δI/n_S on the
+  // closure, indefinite). The dynamics keep S's amount, which pins ε (Σ_box v̄_S·δS = Σ vol·δε = 0), and a
+  // nonzero mode keeps every conserved amount: there the form is the ideal Hessian, convex. Before,
+  // storageInertia refused the device ("unknowns outside its node blocks")
+  const L0 = 1e-4, li = (V) => ({ V, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 } }, phi: 'bulk' });
+  const def = { T: 298.15, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }, { name: 'S', z: 0, cRef: 1000 }],
+    materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { 'Li+': 0, 'X-': 0, S: 1e-4 } }, D: { 'Li+|S': 3e-10, 'X-|S': 7e-10, 'Li+|X-': 1e-10 } } } },
+    regions: [{ name: 'el', material: 'el', length: L0, c0: { 'Li+': 1000, 'X-': 1000 } }], contacts: { left: li(0), right: li(0.01) }, grid: { hmin: L0 / 8, hmax: L0 / 8 } };
+  const { m, s } = solved(def);
+  assert.ok(m.layout.border > 0, 'the compression is a border unknown');
+  // (the dense null space carries every slot; the block form only those a store or an algebraic row
+  // reads: each segment's velocity is neither, a free zero of the dense form alone)
+  const L = m.layout, { J, M } = dense(m, denseForms(m, s).ws);
+  const storing = (r) => L.rowKind[r] === 'balance' || L.rowKind[r] === 'terminal', algebraic = (r) => ['gauss', 'neutrality', 'algebraic'].includes(L.rowKind[r]);
+  const unread = [...Array(L.n).keys()].filter((c) => !storing(c) && ![...Array(L.n).keys()].some((r) => (storing(r) && M[r][c] !== 0) || (algebraic(r) && J[r][c] !== 0)));
+  assert.ok(unread.length === 8 && unread.every((c) => L.kind[c] === 'velocity'), `unread: ${unread.map((c) => L.keys[c])}`);
+  for (const laws of [false, true]) {
+    const f = denseForms(m, s, { laws });
+    const b = storageInertia(m, f.ws, {}, f.lawList);
+    assert.ok(b.ok, `laws ${laws}: ${b.reason}`);
+    assert.deepEqual([b.negative, b.zero], [f.curvesDown, f.flat - unread.length], `laws ${laws}: block ${b.negative}/${b.zero} vs dense ${f.curvesDown}/${f.flat}: ${f.q.slice(0, 18).map((e) => e.toExponential(1))}`);
+    assert.equal(b.negative, laws ? 0 : 1, `laws ${laws}`);
+  }
 });

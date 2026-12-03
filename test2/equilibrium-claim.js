@@ -10,14 +10,16 @@
 //   dissipation each column's Re Y_aa = (F²/RT)·Σ g·|δA|² over the passive channels (the small
 //               signal's energy balance, a sum of terms ≥ 0: a second route to Re Y that subtracts
 //               nothing, so work a contact does unbooked shows here first);
-//   storage     the stored amounts' free energy convex on the algebraic rows' null space
-//               (storageInertia: negative 0), what makes every finite rate real and ≤ 0;
+//   storage     the stored amounts' free energy convex on the algebraic rows' null space with the
+//               conserved amounts kept (storageInertia: negative 0), what makes every finite
+//               nonzero rate real and ≤ 0 (such a mode keeps every conserved amount);
 //   dc          Y(0) against fresh steady solves at V_b ± dV (central differences: their own error
 //               ~(dV/V_T)², so this one is to 1e-7, not to rounding).
 // equilibriumClaim(def, options) → { model, state, omegas, terminals, Y, checks: [{ name, value, tol,
 // pass, at }], ok }. Each check's value is its worst case over ω (and pairs), relative as stated.
 import { compile } from '../src2/compile.js';
-import { solve } from '../src2/steady.js';
+import { solve, lawsOf } from '../src2/steady.js';
+import { stateFacts } from '../src2/facts.js';
 import { solution } from '../src2/readout.js';
 import { impedance } from '../src2/impedance.js';
 import { storageInertia } from '../src2/storage-inertia.js';
@@ -126,8 +128,9 @@ export function equilibriumClaim(def, { omegas = decades(-2, 14, 1), dV = 1e-6, 
   if (n > 1) add('reciprocity', rec, T.reciprocity, recAt);
   add('passivity', pas, T.passivity, pasAt);
   if (energy.every((col) => col.every(Boolean))) add('dissipation', dis, T.dissipation, disAt);
-  // storage: the free energy's convexity
-  const st = storageInertia(model, ws);
+  // storage: the free energy's convexity on the states the dynamics reach (its conserved amounts kept:
+  // a sealed liquid's compression ε is free on the algebraic rows alone, and pinned by them)
+  const st = storageInertia(model, ws, {}, lawsOf(model, model.drive(), stateFacts(model.layout, model.facts, ws).amounts, ws.amount));
   checks.push({ name: 'storage', value: st.ok ? st.negative : Infinity, tol: 0, pass: st.ok && st.negative === 0, at: st.ok ? `${st.negative} negative, ${st.zero} zero of ${st.size}` : st.reason });
   // dc: Y(0) by fresh solves, where ω = 0 is among the omegas
   const q0 = omegas.indexOf(0);
