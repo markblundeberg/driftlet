@@ -1,12 +1,15 @@
 // The storage form's inertia: stability's 'stable' shortcut checks the convexity it rests on. And
 // the dissipation form's, on the same states, for stability's certificate at any drive.
 //
-// storageInertia(model, ws, cache, laws = []) → { ok, negative, zero, nonpositive, size, work, reason? }
+// storageInertia(model, ws, cache, laws = [], { pin = [] }) → { ok, negative, zero, nonpositive, size, work, reason? }
+// (pin: kinds of unknown held at 0, ['compression'] to ask whether a negative is a liquid's ε's)
 // dissipationForms(model, ws, cache, laws) → prepared forms (J, M expanded once), then
 // dissipationInertia(forms, shift = 0, margin = 0, split = true) → { ok, nonpositive, negative?,
 // zero?, size, work, reason? } for H − shift·Q − margin·I:
 // H the symmetric part of δx·(J δx) over the storing rows (each paired with its own slot, as Q is),
-// I in the Ruiz-scaled variables (entries at most 1). laws (steady.js lawsOf) add the constraint
+// I in the Ruiz-scaled variables (entries at most 1). The dissipation form also keeps a mixture's
+// closures' hidden constraints (hiddenRows, below), which pin its velocities; forms.unpinned names the
+// closures that couldn't be (a store a contact holds). laws (steady.js lawsOf) add the constraint
 // rows wᵀM δx = 0, a dense border carried through the elimination and diagonalised with the last
 // block (a conserved direction spans the device: its zero meets its law there); without them a
 // closed device's form has a zero per law. A slot that only a storing row's rate reads is a
@@ -67,8 +70,10 @@ const ZERO = 1e-10, ROUND = 1e-12, REACH = 1e-8, SWEEPS = 4;
 export const MARGIN = 1e-8;
 const STORES = new Set(['balance', 'terminal']), CONSTRAINTS = new Set(['gauss', 'neutrality', 'algebraic']);
 
-export function storageInertia(model, ws, cache = {}, laws = []) {
-  const forms = prepareForms(model, ws, cache, 'storage', laws);
+// pin: kinds of unknown held at 0 (['compression']: the form on δε = 0, to say whether a negative
+// direction is a liquid's compression's, which the model gives no energy)
+export function storageInertia(model, ws, cache = {}, laws = [], { pin = [] } = {}) {
+  const forms = prepareForms(model, ws, cache, 'storage', laws, pin);
   return forms.reason ? forms : inertia(forms, 'storage', 0);
 }
 
@@ -86,7 +91,7 @@ export function dissipationInertia(forms, shift = 0, margin = 0, split = true) {
   return forms.reason ? forms : inertia(forms, 'dissipation', shift, margin, split);
 }
 
-function prepareForms(model, ws, cache, kind, laws = []) {
+function prepareForms(model, ws, cache, kind, laws = [], pin = []) {
   const L = model.layout, n = L.n;
   const refuse = (reason) => ({ ok: false, reason });
   // (the border: unknowns in no node block, a sealed liquid's compression ε, whose row is its last
@@ -169,6 +174,10 @@ function prepareForms(model, ws, cache, kind, laws = []) {
     }
     return row;
   });
+  // the closures' hidden constraints (the dissipation form's): see hiddenRows
+  const hidden = kind === 'dissipation' ? hiddenRows(L, J, M, at, scan, blockOf, nI) : { rows: [], deltas: 0 };
+  if (hidden.reason) return refuse(hidden.reason);
+  for (let s = 0; s < n; s++) if (pin.includes(L.kind[s])) reads[s] = 0;
   // K's indices: per block, its variables then its constraints
   const index = [], border = [];
   for (let b = 0; b < nb; b++) {
@@ -182,18 +191,26 @@ function prepareForms(model, ws, cache, kind, laws = []) {
   // A's rows touching no variable constrain nothing here (a neutral hold's own row)
   const touches = (e) => { let any = false; scan(e.slot, (s) => { if (!any && reads[s] && at(J, e.slot, s) !== 0) any = true; }); return any; };
   for (const list of [...index, border]) for (let k = list.length - 1; k >= 0; k--) if (list[k].con && !touches(list[k])) list.splice(k, 1);
+  // (each δ a border variable; each hidden row in its stores' block, or the border's beside a border store)
+  for (let d = 0; d < hidden.deltas; d++) border.push({ slot: -1, con: false, delta: d });
+  for (const h of hidden.rows) (h.block >= 0 ? index[h.block] : border).push({ slot: -1, con: true, hidden: h });
   // a gate's state, when a storing row's rate reads it, is a variable with no diagonal of its own
   // (its row isn't a storing row): the form can't be definite there, whatever the device does
   const gates = kind === 'dissipation' ? index.reduce((t, I) => t + I.filter((e) => !e.con && L.rowKind[e.slot] === 'state').length, 0) : 0;
-  return { J, M, at, row, store, index, nb, lawRows, gates, border };
+  return { J, M, at, row, store, index, nb, lawRows, gates, border, hidden: hidden.rows.length, unpinned: hidden.unpinned ?? [] };
 }
 
 function inertia({ J, M, at, row, store, index, nb, lawRows = [], border = [] }, kind, shift, margin = 0, split = true) {
   const refuse = (reason) => ({ ok: false, reason });
   // the pairing of a storing row (unfolded) with its own slot: δx_r·(X δx)_r, symmetrised
   const pair = (X, p, q) => ((store(p.slot) ? row(X, p.slot, q.slot) : 0) + (store(q.slot) ? row(X, q.slot, p.slot) : 0)) / 2;
+  // (a hidden row's entry on a variable: its coefficient, −1 on its δ; δ is read by nothing else)
+  const onHidden = (h, q) => (q.delta !== undefined ? (q.delta === h.delta ? -1 : 0) : h.coef.get(q.slot) ?? 0);
   const entry = (p, q, reference) => {
     if (p.con && q.con) return 0;
+    if (p.hidden) return onHidden(p.hidden, q);
+    if (q.hidden) return onHidden(q.hidden, p);
+    if (p.delta !== undefined || q.delta !== undefined) return reference && p === q ? 1 : 0;
     if (p.con) return at(J, p.slot, q.slot);
     if (q.con) return at(J, q.slot, p.slot);
     if (reference) return p.slot === q.slot ? 1 : 0;
@@ -284,6 +301,67 @@ function inertia({ J, M, at, row, store, index, nb, lawRows = [], border = [] },
   if (b.reason) return refuse(b.reason);
   if (!clean) return refuse(`the constraint rows are nearly dependent here (a pivot of the reference form within ${MARGIN} of its scale), so the count can't tell the form's directions from theirs`);
   return { ok: true, negative, zero, nonpositive, size, work };
+}
+
+// The closures' hidden constraints, for the dissipation form. A Maxwell–Stefan mixture's velocity v
+// (features.js mixturePlan) is a slot no algebraic row reads: its row is its box's closure,
+// Σ w·n + t·ε = const over the box's stores (t the region's compression's weight, where it has one),
+// which reads only amounts. So on A's null space v is free, and H, which a storing row's rate makes
+// read it (what v carries) but which has no diagonal there, is zero or indefinite in it: at rest the
+// dense form's zeros are exactly the segments' velocities (10 of 10 on the claim's sealed cell, its
+// H 3e-21 of its scale there), and at 10 mV the same directions read −1 of it. Along a mode the
+// closure holds at all times, and its stores' rows are balances: λ·(Σ w·M x + t·ε̂) = 0 with λ·M x =
+// −J x on those rows, so Σ (w/t)·(J x)_row = λ·ε̂ =: δ, the region's dilation rate, one border unknown
+// per compression (Σ w·(J x)_row = 0 where the closure has no compression), true for every finite mode,
+// λ = 0 too (there J x = 0). These rows say the volume each box gains is the dilation's share: they
+// fix v by the volume the sources make (in a sealed cell whose exchanged species take no room, v = 0),
+// the index-2 constraint a DAE's velocity under incompressibility has. With them the claim's cell's
+// (H, Q) rates on the constrained space are its verified modes to six digits at rest
+// (test2/stability-dissipation.test.js). Each closure is checked to be what this rests on: its row's
+// Jacobian is Σ w·(its stores' rows of M) plus its terms (no other store on those rows), to 64ε of its
+// scale; one that isn't refuses the form (a hidden row built on it would be wrong).
+function hiddenRows(L, J, M, at, scan, blockOf, nI) {
+  const rows = [], compressions = new Map(), unpinned = [];
+  for (const cl of L.closures ?? []) {
+    if (cl.free < 0) continue; // (a liquid's pressure relation: λ̃'s own row, index 1)
+    const name = L.keys[cl.slot];
+    if (cl.terms.some(([t]) => L.kind[t] !== 'compression') || cl.terms.length > 1) return { reason: `the closure on ${name} has a term other than its region's compression, which the dissipation form's hidden constraints don't cover` };
+    const t = cl.terms.length ? cl.terms[0][1] : 1;
+    const storeRows = cl.stores.map(({ store, w }) => [store.row, w]);
+    // (a store a contact holds has no balance row: what the box gains of it is the contact's supply, so
+    // the box's hidden constraint reads λ, and its velocity is left free: named, for the reason)
+    const held = cl.stores.find(({ store }) => store.row < 0 || store.row >= L.n);
+    if (held) { unpinned.push(name); continue; }
+    for (const [r] of storeRows) {
+      if (L.stores.filter((st) => st.row === r).length !== 1) return { reason: `the closure on ${name} reads a store whose row ${L.keys[r]} holds another store, which the dissipation form's hidden constraints don't cover` };
+    }
+    // its row's Jacobian against Σ w·M_row + terms
+    let worst = 0, scale = 0;
+    const seen = new Set();
+    const check = (s) => {
+      if (seen.has(s)) return;
+      seen.add(s);
+      let v = at(J, cl.slot, s), size = Math.abs(v);
+      for (const [r, w] of storeRows) { const q = w * at(M, r, s); v -= q; size += Math.abs(q); }
+      for (const [k, w] of cl.terms) if (k === s) { v -= w; size += Math.abs(w); }
+      worst = Math.max(worst, Math.abs(v)); scale = Math.max(scale, size);
+    };
+    scan(cl.slot, check);
+    for (const [r] of storeRows) scan(r, check);
+    if (!(worst <= 64 * Number.EPSILON * scale)) return { reason: `the closure on ${name} isn't Σ w·amount over its stores (${worst.toExponential(2)} of ${scale.toExponential(2)} off), which the dissipation form's hidden constraints rest on` };
+    const coef = new Map();
+    for (const [r, w] of storeRows) scan(r, (s) => { const v = at(J, r, s); if (v !== 0) coef.set(s, (coef.get(s) ?? 0) + (w / t) * v); });
+    const blocks = new Set(storeRows.map(([r]) => (r >= nI ? -1 : blockOf[r])));
+    if (blocks.size !== 1) return { reason: `the closure on ${name} sums stores of more than one block` };
+    let delta = -1;
+    if (cl.terms.length) {
+      const k = cl.terms[0][0];
+      if (!compressions.has(k)) compressions.set(k, compressions.size);
+      delta = compressions.get(k);
+    }
+    rows.push({ name, coef, delta, block: [...blocks][0] });
+  }
+  return { rows, deltas: compressions.size, unpinned };
 }
 
 // symmetric scaling d·K·d toward unit row maxima (each sweep d_i /= √max_j |K_ij|), over the node

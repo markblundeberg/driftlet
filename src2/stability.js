@@ -41,7 +41,12 @@
 // A verified growing mode can decide the verdict on its own. 'stable' requires
 // resolved decay and either a complete count or native detailed balance to roundoff
 // with a convex store: the storage form δη·δn, on the states the algebraic rows allow,
-// has no negative direction (storage-inertia.js, a block LDLᵀ; diagnostics.storage).
+// has no negative direction (storage-inertia.js, a block LDLᵀ; diagnostics.storage). A coupled
+// group's balance is the group's (balanceCheck: its L symmetric and semidefinite), and with a
+// mixture's velocities the shortcut gives way to the certificate below.
+// warnings: conditions.js's at the state, and 'stability.compression' where a verdict other than
+// 'stable' stands beside a store that curves down only along a sealed liquid's compression ε
+// (diagnostics.storage.compression: the model's missing compressibility, not the liquid's).
 // At that threshold the detailed-balance projection has real nonpositive rates;
 // a verified growing or oscillatory mode outside its error invalidates the check.
 // Or, at any drive, the dissipation certificate (diagnostics.dissipation, dissipation()
@@ -79,6 +84,7 @@ import { dissipationForms, dissipationInertia, storageInertia } from './storage-
 const EPS = Number.EPSILON;
 const RITZ_RESOLUTION = 1e-6;
 const BALANCE_ROUNDOFF = 64 * EPS;
+const RECIPROCITY = 1e-10;
 const DISSIPATION_MARGIN = 1e-8;
 const DEFAULTS = {
   modes: 4, tolerance: 1e-6, stateRtol: 1e-11, stateAtolRT: 1e-13,
@@ -618,18 +624,115 @@ function leftProfiles(model, p, cache) {
 // below). Held voltages do no perturbation work and ties do no work. Thus all finite
 // rates are real and nonpositive. At a numerical state use this projection only when each discarded
 // off-affinity slope is at the roundoff scale of its channel's conductance.
-function detailedBalance(model, ws) {
-  if (!model.native) return false;
-  for (const c of model.layout.channels) {
-    if (!c.law || c.carries !== 'species') continue;
-    const { input, sign } = c.affinity;
-    const conductance = ws.slopes[c.offset + input] * sign;
-    if (conductance < 0) return false;
-    for (let k = 0; k < c.inputs.length; k++) {
-      if (k !== input && Math.abs(ws.slopes[c.offset + k]) > BALANCE_ROUNDOFF * conductance) return false;
+// A coupled group (a Maxwell–Stefan segment's channels, eddy mixing's) is one process: its rates have
+// slopes on each other's affinities, L_ab, and Onsager's reciprocity is a statement about the group,
+// L symmetric and positive semidefinite, never each channel alone. So the channels are taken in
+// clusters: a group's members, with every ungrouped channel that reads one of their affinities (a
+// mixture's volume flow, adv@: its own affinity a member's, the same species across the same segment,
+// its rate summed with the member's, or the still species', whose rate reads the members').
+// Per cluster, G_ab = sign_b·∂r_a/∂x_b over its distinct affinities (r_a the rates sharing affinity a,
+// x_b that affinity's input): its symmetric part positive semidefinite, its skew part within
+// RECIPROCITY of √(G_aa·G_bb) (plus that rounding of the cluster's largest), every other slope within
+// BALANCE_ROUNDOFF of the cluster's largest conductance. A lone channel is a cluster of one, the
+// check as it always was. A slope on a velocity alone (a mixture's volume-averaged v, the closure's
+// multiplier: no affinity, no work at v = 0) is outside G; its columns pair with the levels through
+// the discrete Gibbs–Duhem residual, which only the closures' hidden constraints remove (storage-
+// inertia.js), so with velocities the dissipation certificate decides, not this shortcut (passive,
+// below). RECIPROCITY: the computed L of a Maxwell–Stefan group is symmetric to 1e-16–1e-15 of
+// √(G_aa·G_bb) at rest (one elimination of a positive definite Laplacian, componentwise accurate:
+// stefan.js), a planted Đ₊₋ ≠ Đ₋₊ 1.5 apart gives 0.2 (test2/stability-dissipation.test.js).
+export function balanceCheck(model, ws, tolerance = RECIPROCITY) {
+  if (!model.native) return { ok: false, reason: 'not a native device' };
+  const L = model.layout, keyOf = (x) => `${Array.from(x.form.slots)}|${Array.from(x.form.weights)}|${x.constant ?? 0}|${JSON.stringify(x.drive ?? [])}`;
+  const multiplier = (x) => x.form.slots.length > 0 && (x.drive ?? []).length === 0 && Array.from(x.form.slots).every((s) => L.kind[s] === 'velocity');
+  const channels = L.channels.filter((c) => c.law && c.carries === 'species');
+  // clusters: each group's members, joined by every ungrouped channel whose affinity, or any input, is
+  // a member's affinity (a lone channel elsewhere is its own cluster, the check as before)
+  const parent = channels.map((_, i) => i), find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const join = (i, j) => { parent[find(i)] = find(j); };
+  const groupOf = new Map(), affinityOf = new Map();
+  channels.forEach((c, i) => {
+    if (!c.group) return;
+    if (groupOf.has(c.group)) join(i, groupOf.get(c.group)); else groupOf.set(c.group, i);
+    affinityOf.set(keyOf(c.inputs[c.affinity.input]), i);
+  });
+  channels.forEach((c, i) => {
+    if (c.group) return;
+    for (const x of c.inputs) { const j = affinityOf.get(keyOf(x)); if (j !== undefined) join(i, j); }
+  });
+  const clusters = new Map();
+  channels.forEach((c, i) => { const r = find(i); if (!clusters.has(r)) clusters.set(r, []); clusters.get(r).push(c); });
+  let worst = 0, where = null;
+  for (const list of clusters.values()) {
+    // its affinities: each with its sign and the channels whose rate is along it (one ν between them)
+    const index = new Map(), signs = [], nus = [];
+    for (const c of list) {
+      const k = keyOf(c.inputs[c.affinity.input]), nu = `${Array.from(c.rows ?? [])}|${Array.from(c.nu ?? [])}`;
+      if (!index.has(k)) { index.set(k, signs.length); signs.push(c.affinity.sign); nus.push(nu); }
+      else if (signs[index.get(k)] !== c.affinity.sign || nus[index.get(k)] !== nu) return { ok: false, reason: `${c.id} shares an affinity with another channel of its cluster but not its sign or stoichiometry` };
+    }
+    const m = signs.length, G = new Float64Array(m * m), other = [];
+    for (const c of list) {
+      const a = index.get(keyOf(c.inputs[c.affinity.input]));
+      for (let k = 0; k < c.inputs.length; k++) {
+        const slope = ws.slopes[c.offset + k], x = c.inputs[k], b = index.get(keyOf(x));
+        if (b !== undefined) G[a * m + b] += slope * signs[b];
+        else if (!multiplier(x)) other.push([c, slope]);
+      }
+    }
+    let big = 0;
+    for (let a = 0; a < m; a++) {
+      if (!(G[a * m + a] >= 0)) return { ok: false, reason: `a conductance of ${list[0].id}'s cluster is negative (${G[a * m + a]})` };
+      big = Math.max(big, G[a * m + a]);
+    }
+    for (const [c, slope] of other) if (!(Math.abs(slope) <= BALANCE_ROUNDOFF * big)) return { ok: false, reason: `${c.id} has a slope off its cluster's affinities (${slope.toExponential(3)}, its largest conductance ${big.toExponential(3)})` };
+    // reciprocity, then the symmetric part's semidefiniteness (a Cholesky on its unit diagonal: a
+    // pivot below −tolerance fails, one within it is a zero)
+    const S = new Float64Array(m * m);
+    for (let a = 0; a < m; a++) for (let b = 0; b < m; b++) {
+      const skew = Math.abs(G[a * m + b] - G[b * m + a]), scale = Math.sqrt(G[a * m + a] * G[b * m + b]) + EPS * big;
+      if (a !== b && skew / scale > worst) { worst = skew / scale; where = list[0].group ?? list[0].id; }
+      if (!(skew <= tolerance * scale)) return { ok: false, reason: `${list[0].group ?? list[0].id} isn't reciprocal: ∂r/∂A ${G[a * m + b].toExponential(6)} one way, ${G[b * m + a].toExponential(6)} the other, ${(skew / scale).toExponential(2)} of √(L_aa·L_bb) apart, past ${tolerance} (Onsager's L_ab = L_ba)`, worst, where };
+      const d = Math.sqrt(G[a * m + a] * G[b * m + b]), sym = (G[a * m + b] + G[b * m + a]) / 2;
+      // (beside a conductance that rounds to 0 a coupling must round to 0 too: else indefinite)
+      if (!(d > EPS * big) && a !== b && !(Math.abs(sym) <= BALANCE_ROUNDOFF * big)) return { ok: false, reason: `${list[0].group ?? list[0].id}'s L isn't positive semidefinite (a coupling ${sym.toExponential(3)} beside a conductance of 0)`, worst, where };
+      S[a * m + b] = d > EPS * big ? sym / d : a === b ? 1 : 0;
+    }
+    for (let j = 0; j < m; j++) {
+      for (let k = 0; k < j; k++) S[j * m + j] -= S[j * m + k] * S[j * m + k];
+      if (!(S[j * m + j] >= -tolerance)) return { ok: false, reason: `${list[0].group ?? list[0].id}'s L isn't positive semidefinite (a pivot ${S[j * m + j].toExponential(3)} of its unit diagonal)`, worst, where };
+      const piv = S[j * m + j] > tolerance ? Math.sqrt(S[j * m + j]) : 0;
+      for (let i = j + 1; i < m; i++) {
+        for (let k = 0; k < j; k++) S[i * m + j] -= S[i * m + k] * S[j * m + k];
+        if (!piv && !(Math.abs(S[i * m + j]) <= Math.sqrt(tolerance))) return { ok: false, reason: `${list[0].group ?? list[0].id}'s L isn't positive semidefinite (a coupling ${S[i * m + j].toExponential(3)} on a direction of no conductance)`, worst, where };
+        S[i * m + j] = piv ? S[i * m + j] / piv : 0;
+      }
     }
   }
-  return true;
+  return { ok: true, worst, where };
+}
+function detailedBalance(model, ws) {
+  return balanceCheck(model, ws).ok;
+}
+
+// A sealed liquid's compression ε (Σ v̄c = 1 + ε, features.js) costs no energy in this model. Where its
+// ends exchange the species that take room unevenly (the solvent at one, a roomy cation at the other),
+// the conserved amounts no longer pin it, and the storage form curves down along it: compress the
+// liquid while the salt moves (−2δI·δS/N_S per box, the form's ideal part notwithstanding). Held at
+// δε = 0 the form has no such direction; then the negative is the model's missing compressibility, not
+// the liquid's thermodynamics (a liquid's bulk modulus would make it convex), and the result says so:
+// in the certificate's reason and, past a verdict of 'stable', as a warning (stability.compression).
+// With only a roomy ion exchanged and the solvent sealed, ε moves with that ion's total alone and the
+// form stays convex (its share against the ion's own curvature is its volume fraction v̄c < 1).
+const COMPRESSION = ', each along its liquid\'s compression ε (held at 0, the form has none): this model gives ε no energy, where a liquid\'s bulk modulus would make it convex, so it is the model\'s missing compressibility speaking, not the liquid\'s thermodynamics. Give the region an open end (a contact holding every species that takes room), or let what its ends exchange balance in volume';
+function compressionNegative(model, ws, cache, storage, laws) {
+  if (!storage?.ok || !storage.negative) return 0;
+  const L = model.layout;
+  // (a liquid's: a gas's 1 + ε is its pressure ratio, real thermodynamics)
+  const liquid = model.spec.regions.some((reg, r) => L.slotOf.has(`compress@${r}`) && model.spec.materials[reg.material].ms?.closure.total === null);
+  if (!liquid) return 0;
+  const held = storageInertia(model, ws, cache, laws, { pin: ['compression'] });
+  return held.ok && held.negative === 0 ? storage.negative : 0;
 }
 
 // The dissipation certificate, at any drive. For a finite mode (J + λM)v = 0 the algebraic rows
@@ -644,11 +747,15 @@ function detailedBalance(model, ws) {
 // record's store or rate law has no pairing known to be symmetric). rate: the largest τ on a grid of
 // 2^(k/8) s⁻¹ that passed, searched down from above the rightmost verified rate.
 function dissipation(model, ws, cache, storage, front, slowest, laws, balanced) {
-  const fail = (reason, extra = {}) => ({ ok: false, reason, ...extra });
-  if (!model.native) return fail('the dissipation form is defined for native devices: a record\'s store or rate law has no pairing known to be symmetric');
-  if (!storage.ok) return fail(`the store's convexity check didn't conclude: ${storage.reason}`);
-  if (storage.negative) return fail(`the stored amounts' free energy is not convex here (${storage.negative} direction${storage.negative > 1 ? 's' : ''})`);
+  const early = (reason, extra = {}) => ({ ok: false, reason, ...extra });
+  if (!model.native) return early('the dissipation form is defined for native devices: a record\'s store or rate law has no pairing known to be symmetric');
+  if (!storage.ok) return early(`the store's convexity check didn't conclude: ${storage.reason}`);
+  if (storage.negative) return early(`the stored amounts' free energy is not convex here (${storage.negative} direction${storage.negative > 1 ? 's' : ''})${storage.compression ? COMPRESSION : ''}`);
   const forms = dissipationForms(model, ws, cache, laws);
+  // (a mixture's velocity whose closure reads a store a contact holds isn't pinned in the form: said
+  // with whatever then fails, since it's the likely cause)
+  const loose = forms.unpinned ?? [], free = loose.length ? `; the closure${loose.length > 1 ? 's' : ''} on ${loose.join(' and ')} pin${loose.length > 1 ? '' : 's'} no velocity in it: a species that takes room in ${loose.length > 1 ? 'those boxes' : 'that box'} is held by a contact, so what the box gains of it is the contact's supply, and the constraint its closure puts on the velocities reads the mode's rate itself, which this form can't hold` : '';
+  const fail = (reason, extra = {}) => ({ ok: false, reason: reason + free, ...extra });
   // (each test less DISSIPATION_MARGIN·I in the form's scaled variables: definite by more than its
   // rounding. Only on a failure, the same form without it, to say which it was)
   const at = dissipationInertia(forms, 0, DISSIPATION_MARGIN, false);
@@ -784,7 +891,7 @@ export function stability(model, state, options) {
     const out = stabilityRun(model, state, options);
     // (what the model can't describe at the state it reads: conditions.js cautions)
     const read = state?.u instanceof Float64Array && state.modelKey === model.key;
-    return told(model?.spec, read ? { ...out, warnings: cautions(model, state.u, state.uLo, state.driveSample ?? model.driveSample(state.controls ?? {})) } : out);
+    return told(model?.spec, read ? { ...out, warnings: [...cautions(model, state.u, state.uLo, state.driveSample ?? model.driveSample(state.controls ?? {})), ...(out.warnings ?? [])] } : out);
   } catch (error) {
     throw namedError(model?.spec, error);
   }
@@ -859,8 +966,12 @@ function runStability(model, state, options, cache) {
   // the store curves down, ε traded against salt: its conserved amounts pin it, and a nonzero mode
   // keeps them. Elsewhere the form is taken without them: they would only remove zeros)
   const storeLaws = model.layout.border > 0 ? p.laws : [];
-  const storage = balanced ? storageInertia(model, ws, cache, storeLaws) : undefined;
-  const passive = balanced && storage.ok && storage.negative === 0;
+  // (a mixture's velocities pair with the levels through the discrete Gibbs–Duhem residual, symmetric
+  // only on the closures' hidden constraints, which the dissipation form keeps and this shortcut
+  // doesn't: there the certificate decides, balanceCheck above)
+  const shortcut = balanced && !model.layout.kind.includes('velocity');
+  const storage = shortcut ? storageInertia(model, ws, cache, storeLaws) : undefined;
+  const passive = shortcut && storage.ok && storage.negative === 0;
   const diagnostics = { steps: 0, detailedBalance: balanced, ...(storage && { storage }), rankBound: p.rankBound, deflation: p.laws.map((l) => l.w.map(([s, x]) => [s, x])),
     islands: p.islands.map(({ pin, rows }) => ({ pin: model.layout.keys[pin], rows: rows.length })), rejected: [] };
   const window = { disks: [], complete: false, rightmost: false };
@@ -1039,8 +1150,10 @@ function runStability(model, state, options, cache) {
   // checks a verified growing mode, the two contradicting each other being a refusal)
   let dissipative = false;
   if (verdict !== 'stable' && model.native) {
-    const st = storage ?? storageInertia(model, ws, cache, storeLaws);
-    diagnostics.storage ??= st;
+    let st = storage ?? storageInertia(model, ws, cache, storeLaws);
+    const squeezed = compressionNegative(model, ws, cache, st, storeLaws);
+    if (squeezed) st = { ...st, compression: squeezed };
+    diagnostics.storage = st;
     const d = diagnostics.dissipation = dissipation(model, ws, cache, st, modes[0], p.slowest, p.laws, balanced);
     if (d.ok) {
       const conflict = verified.find(({ lambda, error }) => lambda.re - 10 * error > -d.rate);
@@ -1062,7 +1175,7 @@ function runStability(model, state, options, cache) {
     if (verdict === null) return { ...refusal(diagnostics.contour.reason), modes, window, diagnostics };
   }
   // (with detailed balance but no convex store, say why the shortcut didn't decide)
-  const unconvex = !(balanced && !passive && verdict === 'undecided') ? undefined : storage.ok
+  const unconvex = !(shortcut && !passive && verdict === 'undecided') ? undefined : storage.ok
     ? `the stored amounts' free energy is not convex at this state (${storage.negative} direction${storage.negative > 1 ? 's' : ''} where it curves down), so detailed balance doesn't decide and the search found no growing mode`
     : `detailed balance decides only with a convex store, and its check didn't conclude: ${storage.reason}`;
   const decided = verdict !== 'undecided';
@@ -1079,5 +1192,9 @@ function runStability(model, state, options, cache) {
     if (!opts.contour) tried.push('contour: true would count the growing modes directly');
     if (tried.length) reason = `${reason.replace(/\.$/, '')}. Not decided: ${tried.join('; ')}.`;
   }
-  return { ok: resolved || (opts.contour || dissipative) && decided, modes, verdict, window, diagnostics, ...(reason && { reason }) };
+  // (a verdict other than 'stable' beside a store that curves down only along a liquid's compression:
+  // what the model can't describe, a warning in the verbs' one form)
+  const squeezedBy = verdict !== 'stable' && diagnostics.storage?.compression ? model.spec.regions.findIndex((_, r) => model.layout.slotOf.has(`compress@${r}`)) : -1;
+  const warnings = squeezedBy < 0 ? [] : [{ code: 'stability.compression', where: `region:${squeezedBy}`, message: `region:${squeezedBy}: the verdict is ${verdict}, and the stored amounts' free energy curves down in ${diagnostics.storage.compression} direction${diagnostics.storage.compression > 1 ? 's' : ''}${COMPRESSION}` }];
+  return { ok: resolved || (opts.contour || dissipative) && decided, modes, verdict, window, diagnostics, ...(reason && { reason }), ...(warnings.length && { warnings }) };
 }
