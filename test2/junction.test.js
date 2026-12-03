@@ -44,7 +44,7 @@ const SETS = [
 // (100 µm of water, ε > 0, quasi-neutral at this scale) or grown from a boundary 2 µm wide (strictly
 // neutral water, 400 µm, the boundary mid-way). Ions absent from one side are there as a 1 nM trace
 // (balanced on the most concentrated ion of the other sign), which shifts nothing measurable.
-function junction(left, right, T, { free = false, trace = 1e-6 } = {}) {
+function junction(left, right, T, { free = false, trace = 1e-6, h = 0.05e-6 } = {}) {
   const names = [...new Set([...Object.keys(left), ...Object.keys(right)])];
   const ions = ionsAt(T);
   const side = (s) => {
@@ -66,7 +66,7 @@ function junction(left, right, T, { free = false, trace = 1e-6 } = {}) {
     materials: { water: { epsr: free ? 0 : 78.5, species: Object.fromEntries(names.map((n) => [n, { D: ions[n].D, mu0: 0 }])) } },
     regions: [region],
     contacts: { left: { V: 0, bath: { c: cl, reference } }, right: { I: 0, bath: { c: cr, reference } } },
-    grid: free ? { hmin: 1e-6, hmax: 1e-6 } : { hmin: 0.05e-6, hmax: 0.05e-6 },
+    grid: free ? { hmin: 1e-6, hmax: 1e-6 } : { hmin: h, hmax: h },
   });
 }
 const dphi = (r) => r.phi.at(-1) - r.phi[0];
@@ -88,7 +88,11 @@ test("Henderson's formula is JPCalc's, and Planck's (by shooting) is 2.0's stead
     // 1.x's kit on the same inputs: the same formulas, so the same numbers
     assert.equal(H, 1000 * kit1.henderson(left, right, ions, { T }), name);
     assert.equal(P, 1000 * kit1.planck(left, right, ions, { T }), name);
-    const dev = junction(left, right, T);
+    // (on 1001 nodes, h = 0.1 µm: the grid's own error, second order, is 2.1e-5 mV at most (ZnCl₂'s
+    // 300-fold fall in Zn²⁺), a tenth of the bar below; 6.2e-6 on 2001, 1.25e-4 on 401, where it hid a
+    // multivalent ion's mobility 1.5e-5 low that 2001 and 1001 catch. The single salt above keeps 2001:
+    // its 1e-6 bar is past 1001's 1.4e-6)
+    const dev = junction(left, right, T, { h: 0.1e-6 });
     const steady = dev.solve();
     // (the left bath's 1 nM Li⁺ trace against 200 mM Cl⁻ stalled the first cold start, which spreads
     // each held level linearly, where 1.x's converged; the retry from concentrations mixed linearly
