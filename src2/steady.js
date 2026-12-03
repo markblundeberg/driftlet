@@ -39,7 +39,8 @@
 // three are judged and reported (diagnostics.identities); the first that fails is the reason
 // (options.identities: false returns the state anyway, diagnostics.unchecked naming it: for a test
 // that a check is reached, never for a solution). maxStalls steps in a row at the smallest damping
-// end the solve with a reason. A terminal driven by a current, or through a series resistance,
+// end the solve with a reason, as does a run that has stopped making progress (the stagnation exit,
+// at STAGNATION_RUN, below: diagnostics.stagnated). A terminal driven by a current, or through a series resistance,
 // has its voltage as an unknown, its row the terminal's current (layout.js): Newton solves it with
 // the rest, and a held current that changes a conserved amount (a plate charging) is refused:
 // there is no steady state.
@@ -367,6 +368,23 @@ function roundingFloor(model, op, plan, ws, laws, targets, negF, atol, opts, nor
   const solved = direction(op, rhs, out, atol, opts);
   return typeof solved === 'string' ? null : norm(out);
 }
+// The stagnation exit: STAGNATION_RUN iterations in a row (or a quarter of maxIterations, where
+// that is more), each with a row failing and its step cut to STAGNATION_DAMPING of the full one or
+// less (maxStep's cut not counted: that is a long step taken, not a short one) or refused, over which
+// the worst residual (against its tolerance) didn't fall by STAGNATION_FALL, end Newton with a reason.
+// Measured before it was trusted (steady-stagnation, 3 Dec 2026): every Newton run in test2 (17,068,
+// 343 of them to the cap) and stress2 (10,496, 8 to the cap). The longest such run in a run that went
+// on to converge is 28 iterations: the open base held at its emitter's current from 0.2 V, cold, λ 5e-4
+// to 2e-3 with its worst row's residual 1.20e9 → 1.17e9 its tolerance, then a full step and a quadratic
+// finish (test2/drives.test.js holds it; a window under 29 stops it). Next, 9. The window is twice 28.
+// At it, 250 of test2's 343 cap runs stop, none of stress2's 8, and no run that converged. A cut of
+// 1/4 would count electrode cold solves that converge after 33 to 42 such iterations; at 1/32, 217
+// cap runs stop. Not stopped, by design: maxStep's creep (a 500 RT correction taken
+// 10 RT at a time) and full steps that walk a level 2 RT an iteration toward an exhausted concentration
+// with the worst ratio pinned (the Stefan cell past its limit): one such walk ran 140 iterations and
+// converged at a concentration of 1e-130 of the bulk's, and nothing local tells it from a walk whose
+// root is at infinity. The ratio clause keeps a heavily damped run that is still reducing its residual.
+const STAGNATION_RUN = 56, STAGNATION_DAMPING = 1 / 16, STAGNATION_FALL = 2;
 const floorWords = ({ from, correction, rounding }, dipped, stopTol) => `the correction stalled from iteration ${from} at up to ${correction.toExponential(2)} RT with every row passing, its steps undoing each other, within what the rows' rounding alone asks for (${rounding.toExponential(2)} RT, from ${FLOOR_ULPS} ulps of each row's terms): ` +
   (dipped ? `its last correction, under ${stopTol.toExponential(0)}, is that rounding's too and bounds nothing; ` : '') + `the state is resolved to that, not to ${stopTol.toExponential(0)}`;
 
@@ -1053,6 +1071,9 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     return big;
   };
   let stalled = 0, previousSize, atFloor = null;
+  // (the stagnation exit's window: each iteration's worst ratio, and the damped run it ends)
+  const window = Math.max(STAGNATION_RUN, Math.ceil(opts.maxIterations / 4)), ratios = new Float64Array(window + 1);
+  let damped = 0, dampedMost = 0;
   const passing = [], driftSum = new Float64Array(L.n), recent = []; // (the corrections of the full steps in a row whose rows all passed: floorStall)
   if (!finite(ws)) return { ok: false, reason: overflowReason(model, u, uLo, Vhat, 'the starting state overflows a rate or an amount'), diagnostics };
   let m = measure(model, ws, laws, targets, replaced, opts);
@@ -1061,6 +1082,12 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     opts.budget?.check();
     if (it >= opts.maxIterations) {
       return { ok: false, reason: `Newton did not converge in ${opts.maxIterations} iterations: worst row ${m.worst.row}, residual ${m.worst.F} at ${m.worst.ratio.toExponential(2)} times its tolerance`, diagnostics };
+    }
+    ratios[it % (window + 1)] = m.worst.ratio;
+    const before = ratios[(it + 1) % (window + 1)]; // (the ratio `window` iterations ago)
+    if (damped >= window && !(m.worst.ratio <= before / STAGNATION_FALL)) {
+      return { ok: false, reason: `Newton stopped making progress at iteration ${it}: its last ${window} steps were each cut to 1/${1 / STAGNATION_DAMPING} of the full one or less (the largest ${dampedMost.toExponential(1)} of it), and over them the worst residual went from ${before.toExponential(2)} to ${m.worst.ratio.toExponential(2)} times its tolerance, short of halving; worst row ${m.worst.row}, residual ${m.worst.F}`,
+        diagnostics: { ...diagnostics, stagnated: { from: it - window, at: it, ratio: [before, m.worst.ratio], largestStep: dampedMost } } };
     }
     if (useIslands) {
       const islands = islandsOf(L, ws, replaced, ISLAND_RATIO);
@@ -1202,6 +1229,8 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       const bar = 1 - lambda / 4;
       if (theta <= bar && bar < 1) { accepted = true; break; }
     }
+    // (a step cut to STAGNATION_DAMPING of the full one or less, rows failing, extends the damped run)
+    if (!m.ok && (!accepted || lambda <= STAGNATION_DAMPING * first)) { dampedMost = damped ? Math.max(dampedMost, lambda / first) : lambda / first; damped++; } else damped = 0;
     if (!accepted && !finite(trial)) { // (the smallest step tried, the state kept below)
       return { ok: false, reason: overflowReason(model, tu, tuLo, Vhat, `every damped step at iteration ${it} overflows a rate or an amount (down to ${(lambda * 2).toExponential(1)} of the full one)`), diagnostics };
     }

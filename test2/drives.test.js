@@ -388,6 +388,22 @@ test('the small ones: a law the slice can\'t write is a reason, a gate behind R 
   assert.ok(factorizations <= 12000, `${factorizations} factorizations (18,916 with the repeats)`);
 });
 
+// The slowest success the stagnation exit must leave alone (steady.js; of every Newton run in test2 and
+// stress2, steady-stagnation): the open base held at its emitter's current from 0.2 V converges cold in
+// 49 iterations, 28 of them in a row damped to 1/16 of the full step or less (λ 5e-4 to 2e-3) with its
+// worst row's residual falling 3%, then a full step and a quadratic finish. The exit's window is 56, twice
+// that; at a window under 28 this cold run is stopped and the solve goes to the ramp.
+test('a slow cold solve, 28 heavily damped iterations before its quadratic finish, converges in its first Newton run', () => {
+  const ob = sf.openBase(), vm = compile(ob), vs = solve(vm, null, { V: { left: 0.2 } });
+  assert.ok(vs.ok, vs.reason);
+  const I = solution(vm, vs.state).terminals.left.current, r = solve(compile(drive(ob, 'left', { I })), null);
+  assert.ok(r.ok, r.reason);
+  assert.equal(r.diagnostics.ramp, undefined, 'no ramp: the cold run converged');
+  let run = 0, most = 0;
+  for (const h of r.diagnostics.history) { run = h.lambda <= 1 / 16 ? run + 1 : 0; most = Math.max(most, run); }
+  assert.ok(most >= 24 && most < 56, `the longest damped run, ${most} iterations`);
+});
+
 test('a cell whose supplies store: Na⁺-reversible electrodes behind Stern plates, Z at held I and behind R against the voltage-held 1/Y (two grids)', () => {
   // The only device here whose held boxes' storage moves under a small signal (the Na⁺ supplied at
   // each electrode charges its Stern plate): what notices the supplies' storage (layout's Mr copy

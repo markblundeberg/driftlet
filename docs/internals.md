@@ -1018,6 +1018,18 @@ end half-cell. The time derivative of that half-cell's charge enters the termina
 contact's Gauss readback vanishes under neutrality when no displacement enters. A current read
 at a cut may only sum balance rows that a conservation law has left in place.
 
+A ramp step that fails is halved from the step it took, so a step clipped at the controls isn't
+tried again unchanged (the Fe cell past its fold tried f = 0.875 → 1 three times, 400 identical
+iterations each). Newton ends a run that has stopped making progress: 56 iterations in a row (or a
+quarter of `maxIterations`, where that's more), each with a row failing and its step cut to 1/16 of the
+full one or less, over which the worst residual against its tolerance didn't halve
+(`diagnostics.stagnated`). Of every Newton run in test2 and stress2 (27,564), the longest such run in
+one that went on to converge is 28 iterations (the open base held at its emitter's current, cold: then
+a full step and a quadratic finish); the window is twice that. It doesn't touch a run whose full steps
+keep moving the state with its worst ratio pinned (a level walking toward an exhausted concentration
+2 RT an iteration, as in the Stefan cell past its limit): a run converged after 140 such iterations,
+and nothing local tells it from one whose root is at infinity.
+
 Inside a
 Newton run, a linear solve that fails on a factor that did factor is refactored at the other
 exchange budgets (1, 8, 16) before Newton refuses, where no island row takes it.

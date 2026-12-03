@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, SliceError, CompileError } from '../src2/compile.js';
 import { solve, newton, bounded } from '../src2/steady.js';
+import { operatorWork, resetOperatorWork } from '../src2/operator.js';
 import { solution } from '../src2/readout.js';
 import * as P from '../src2/probe.js';
 
@@ -522,10 +523,18 @@ test('a face far from its zero charge: the cold solve refused is reached by a ho
 // A ramp that solved the rest state and stalled on its way (a held current past the Fe cell's
 // fold, which advance shows V running away from) is no start's to mend: the zeroCharge homotopy
 // stays out of it (before, it ran a second ramp at λ = 0 and added its own stall to the reason).
+// Its failed trials stall, damped steps that don't move the residual (λ 1e-3 to 1e-6, the worst row
+// at 1.78e6 its tolerance to 4 digits): the stagnation exit (steady.js) ends each after 56 such
+// iterations, where each ran to Newton's cap of 200 before, and the ramp no longer repeats a clipped
+// trial. 4,974 factorizations before (10.3 s), 1,642 with the exit alone, 3,965 with the ramp's fix
+// alone, 1,343 with both (3.1 s); the converging solve at −100 A/m² takes 48 (steady-stagnation).
 test('past the Fe cell\'s fold in current: the ramp\'s own refusal, its fraction said, no homotopy', () => {
-  const r = solve(compile(feSpec({ I: -115 })), null);
+  const m = compile(feSpec({ I: -115 }));
+  resetOperatorWork();
+  const r = solve(m, null), factorizations = operatorWork.factorizations;
   assert.equal(r.ok, false);
-  assert.match(r.reason, /^the drive ramp stalled at 94\.\d\d% of the way to the controls/);
+  assert.match(r.reason, /^the drive ramp stalled at 94\.\d\d% of the way to the controls: Newton stopped making progress at iteration \d+: its last 56 steps were each cut to 1\/16 of the full one or less .*; worst row the level of Fe2\+ at x = 1 µm/);
+  assert.ok(factorizations <= 2000, `${factorizations} factorizations (4,974 before the stagnation exit)`);
   assert.ok(r.diagnostics.rampStalled > 0.9 && r.diagnostics.rampStalled < 1, `${r.diagnostics.rampStalled}`);
   assert.equal(r.diagnostics.homotopy, undefined);
   assert.doesNotMatch(r.reason, /homotopy/);
