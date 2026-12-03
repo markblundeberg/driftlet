@@ -349,6 +349,22 @@ test('past the limiting current the ramp names the runaway, a level run toward z
   assert.ok(n < 1500, `${n} factorizations`);
 });
 
+test('stability\'s state term at a frozen solvent reads the state\'s measured distance: the solvent\'s rows, fed by the velocity alone, are solved to the velocity\'s resolution', () => {
+  // (the polarization cell at 10 mV, only S taking room: each box's solvent balance is a flow row, its
+  // every term c_S·v, so 0 at rest and 0 exactly in a noise sample. The sample solves left 1e-35 to 1e-51
+  // on those rows, read as a backward error of 1 against an atol of 0, and the radius fell back to
+  // errorBound's 2e-8 RT: the leading mode's state term 7.20e-7 on λ = −0.876 s⁻¹, proportional to the
+  // promise. Measured, 2.26e-14, whatever the promise (stefan-leftovers: across test2's stability calls
+  // 14 of 1635 states fell back, 1 now, its rows passing and its forward estimate stalled))
+  const { m, s } = solved(electrolyte({ right: { V: 0.01, ...li(1000) } }));
+  const a = stability(m, s.state, { modes: 3 }), b = stability(m, { ...s.state, errorBound: s.state.errorBound / 10 }, { modes: 3 });
+  assert.equal(a.modes.length, 3, a.reason);
+  a.modes.forEach((x, k) => {
+    assert.equal(x.uncertainty.state, b.modes[k].uncertainty.state, `mode ${k}: the radius measured, not the promise (${x.uncertainty.state} vs ${b.modes[k].uncertainty.state})`);
+    assert.ok(x.uncertainty.state < 1e-12 * Math.abs(x.lambda.re), `mode ${k}: state term ${x.uncertainty.state} on λ ${x.lambda.re}`);
+  });
+});
+
 test('a concentration cell with transference: its EMF (2RT/F)·∫t⁰₋ d ln a± between lithium electrodes, second order; mixed in, Đ₊₋ changes nothing', () => {
   // (Li⁺ X⁻ baths at c₁ (left) and c₂ (right), each held by an electrode reversible to Li⁺, the right
   // at I = 0, the solvent still: zero current, so the drift balancing diffusion is set by t⁰ alone,
