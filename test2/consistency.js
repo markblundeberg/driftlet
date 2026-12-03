@@ -10,7 +10,7 @@
 //                         pencil, shift or eigen-solve. Each step count's rate gives back the λ BDF2's
 //                         recurrence on y' = λy would have produced on those steps (bdf2Lambda); the
 //                         two counts' λ̂ must agree within their measured noise, and each must match λ
-//                         within that noise or stability's bar. The check's `agreement` field:
+//                         within that noise, their disagreement or stability's bar. The check's `agreement` field:
 //                         { pass, lambdas, difference, tol, sigma }.
 //   pole of Y             at held voltage a terminal-coupled mode is a pole of Y, a zero of Z(s): Re Z
 //                         changes sign across λ(1 ± δ) on the real axis (δ the larger of 1e-4 and four
@@ -24,7 +24,8 @@
 //   amounts               every conserved amount (the state's targets) unchanged along advance's run
 //                         and at branch's points.
 //
-// checkConsistency(model, state, { terminal = 'right', drivers, twin }) → { ok, checks }. Each check is
+// checkConsistency(model, state, { terminal = 'right', drivers, twin, plant }) → { ok, checks } (plant: a
+// fraction the leading λ is moved by before the decay and pole checks read it, for a test that they see it). Each check is
 // { name, value, reference, error, tol, pass, note }; pass is true, false, or null (skipped, with
 // the note saying why). ok is false if any check failed; a skip never passes silently, it is listed.
 // The tolerances are the routes' own: a difference quotient's Richardson spread, advance's measured
@@ -196,6 +197,14 @@ const STEP = { method: 'bdf2', stepTol: 1e-13, rtol: 1e-12, atol: 1e-12 }, LOOSE
 // Newton's floor, whose stops are erratic, not 1/ε), the step counts' disagreement stands in for it and
 // agreement isn't asserted.
 const NS = [8, 16], TWIN = 0.1, AGREE_FLOOR = 1e-7;
+// LAMBDA_FLOOR: each λ̂ against λ, at least this of |λ|. advance's reading has a floor that doesn't go as
+// 1/ε, which the twin misses: the Fe³⁺/Fe²⁺ cell near its fold (test2/electrode-draw.test.js) read λ
+// 1.5e-9 of it low in both counts at the kick 1e-5, erratically across kicks (n = 16: −1.5e-9, −1.6e-9,
+// −3.1e-9 at 1e-5, 3e-6, 1e-6), σ 1.6e-10; λ is the same to 16 digits at a state re-converged to
+// stepTol 1e-13, and a third route, −wᵀδF/wᵀδS by central differences of the residual and storage
+// along the mode, reads it within 2e-9 (the stability-bar helper's report). Seen once stability's bar
+// came down to 5.6e-11 of λ there; a tenth of the 1e-7 a planted λ must be caught at.
+const LAMBDA_FLOOR = 1e-8;
 export function bdf2Rate(lam, t1, t2, n, legTwoBE = false) {
   // y' = λy over the decay check's two legs, n steps each, the first step BE (and leg two's where
   // advance's counts say it restarted), the rest variable-step BDF2 as step-equation.js forms it:
@@ -255,7 +264,12 @@ export function judgeDecay(rates, pattern, lam, bar, t1, t2, twin, { loose = fal
   const noise = sigma ?? lams.map(() => difference);
   const tolA = sigma ? Math.max(3 * (sigma[0] + sigma[1]), AGREE_FLOOR * scale) : null;
   const agreement = { pass: loose || !sigma ? null : difference <= tolA, lambdas: lams, difference, tol: tolA, sigma };
-  const tols = noise.map((s) => (loose ? Math.max(30 * s, 10 * difference, 10 * bar, 1e-6 * scale) : Math.max(3 * s, 3 * bar, 1e-9 * scale)));
+  // (each λ̂ against λ: its own noise plus the counts' disagreement, which the agreement accepts up to
+  // 3(σ₈ + σ₁₆) and so is error a count can carry beyond its own σ (where the disagreement stands in for
+  // the noise, three of it), or stability's bar. Semi 13's
+  // n = 8 count sat 1.5e-7 of λ off with σ 2.4e-8, its counts 1.7e-7 apart; echem 13's 1.45e-9 off,
+  // σ 3.7e-10, 1.4e-9 apart: unseen while stability's bar was 1e4 times its resolution)
+  const tols = noise.map((s) => (loose ? Math.max(30 * s, 10 * difference, 10 * bar, 1e-6 * scale) : Math.max(3 * s + (sigma ? difference : 0), 3 * bar, LAMBDA_FLOOR * scale)));
   const ratios = lams.map((l, i) => Math.abs(l - lam) / tols[i]), w = ratios[0] > ratios[1] ? 0 : 1;
   const close = ratios.every((r) => r <= 1);
   const noiseNote = sigma ? `σ/|λ| ${sigma.map((s) => (s / scale).toExponential(1)).join(', ')} from a tenth of the kick` : `noise not measured as 1/ε: ${why}; the counts' disagreement stands in`;
@@ -314,12 +328,13 @@ export function modeAmplitude(model, state, mode) {
   return { left: null, of: (s) => (delta(s), stores.reduce((sum, x, i) => sum + dn[i] * dA[x.index], 0) / norm) };
 }
 
-function modeChecks(model, state, terminal, checks, twin) {
+function modeChecks(model, state, terminal, checks, twin, plant = 0) {
   const st = stability(model, state, { modes: 2 });
   if (!st.ok) { checks.push({ name: 'leading mode', pass: null, note: `stability refused: ${st.reason}` }); return; }
   const mode = st.modes.find((m) => m.lambda.im === 0);
   if (!mode) { checks.push({ name: 'leading mode', pass: null, note: 'no real mode among the leading two' }); return; }
-  const lam = mode.lambda.re;
+  // (plant: λ moved by that fraction before it's compared, for a test that the checks see it)
+  const lam = mode.lambda.re * (1 + plant);
   // decay (or growth) under advance
   const L = model.layout;
   // The mode's amplitude in a state (modeAmplitude, above): its left vector y on the storage change,
@@ -454,11 +469,11 @@ function zOmegaCheck(model, state, terminal, checks, twin) {
 // require: the names of checks this device must run and pass. A required check that is skipped, or
 // never reached, fails (a skip is otherwise listed, not failed: the galvanostatic EIS of a blocking
 // cell was refused at every ω with a false reason, and passed as "some check ran").
-export function checkConsistency(model, state, { terminal = 'right', drivers = {}, twin, require = [], zeros } = {}) {
+export function checkConsistency(model, state, { terminal = 'right', drivers = {}, twin, require = [], zeros, plant } = {}) {
   const checks = [];
   yZeroChecks(model, state, terminal, checks, drivers);
   if (twin && kindOf(model, terminal) === 'I' && drivers.impedance !== false) zOmegaCheck(model, state, terminal, checks, twin);
-  if (drivers.stability !== false) modeChecks(model, state, terminal, checks, twin);
+  if (drivers.stability !== false) modeChecks(model, state, terminal, checks, twin, plant);
   if (twin && zeros && kindOf(model, terminal) === 'I' && drivers.stability !== false) zeroChecks(model, state, terminal, checks, twin, zeros);
   for (const name of require) {
     const c = checks.find((x) => x.name === name);

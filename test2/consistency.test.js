@@ -240,9 +240,10 @@ test('the decay check reads λ back through BDF2\'s recurrence: a scheme that is
   assert.equal(off.pass, false, off.note);
   assert.equal(off.agreement.pass, true, off.note);
   // rates at their rounding (1e-5 of λ apart from their twins at a tenth of the kick): the bar is the noise
+  // and the counts' disagreement
   const noisy = good.map((r, i) => r + [3e-6, -2e-6][i]), n1 = judgeDecay(noisy, pattern, lam, 1e-9, t1, t2, (n) => ({ rate: noisy[NS.indexOf(n)] + 1e-4 }));
   assert.equal(n1.pass, true, n1.note);
-  assert.ok(Math.abs(n1.tol - 3e-5) < 1e-6 && Math.abs(n1.agreement.tol - 6e-5) < 1e-6, n1.note);
+  assert.ok(Math.abs(n1.tol - 3e-5 - n1.agreement.difference) < 1e-6 && Math.abs(n1.agreement.tol - 6e-5) < 1e-6, n1.note);
   // leg two restarted with BE: modelled, and read back
   const restarted = NS.map((n) => {
     let older = NaN, old = 1, atT1 = 1;
@@ -284,4 +285,20 @@ test('the decay check reads λ back through BDF2\'s recurrence: a scheme that is
   assert.equal(d?.pass, true, d?.note);
   assert.equal(d.agreement.pass, true, d.note);
   assert.ok(Math.abs(d.reference / d.value - 1) < 1e-8, d.note);
+});
+
+// stability's bar is its λ's resolution (stability-error.js: the state's distance from its root
+// measured, not its promise), and the decay check reads advance far inside 1e-7 of λ: a λ planted 1e-7
+// off (either way) or 1e-6 off fails the check on the forward diode, which the λ as computed passes
+// (the BDF2 test above). While the radius was errorBound's 2e-8 RT, stability's bar on this diode was
+// 3.4e-7 of λ (now 2.2e-13), and the check passed every one of these.
+test('a λ planted 1e-7 off fails the decay check: stability\'s bar resolves it', () => {
+  const model = compile(fx.diode({ Va: 0.3 })), s = solve(model, null);
+  assert.ok(s.ok, s.reason);
+  const [mode] = stability(model, s.state, { modes: 1 }).modes;
+  assert.ok(3 * mode.error < 1e-8 * Math.abs(mode.lambda.re), `bar ${mode.error} on λ ${mode.lambda.re}`);
+  for (const plant of [1e-7, -1e-7, 1e-6]) {
+    const d = byName(checkConsistency(model, s.state, { plant, drivers: { branch: false } }), 'decay vs advance');
+    assert.equal(d?.pass, false, `λ × (1 + ${plant}): ${d?.note}`);
+  }
 });
