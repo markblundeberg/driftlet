@@ -44,7 +44,7 @@
 // (a call ending at a steady state a growing mode leaves, stepped over: its growth rate and period), 'branch.unlocated',
 // 'advance.budget' (a call budgetMs stopped short of to: the time reached, and a promise over 3× there),
 // 'branch.budget' (a branch budgetMs stopped short of to: the V reached, and how to continue),
-// 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
+// 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
 // covering under half its region, on every result of the device: a profile is in device x), 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
 // warnings"); none where nothing is past its threshold.

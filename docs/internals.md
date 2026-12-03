@@ -1358,7 +1358,9 @@ followed (`advance.unstable-rest`: the mode's growth rate and period, the step t
 `budgetMs` stopped short of its end (`advance.budget`: the time reached, and where it is, a promise over
 3× there that a frame can't rerun; `branch.budget`: the V reached, and how to continue), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
-impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`). And the definition's
+impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`), and a stability
+verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression
+ε, which the model gives no energy (`stability.compression`: the directions, and the remedy). And the definition's
 own, on every result (compile finds them: the model's `warnings`): a profile table covering under half
 its region (`definition.profile`), and a material whose μ° are for another temperature than the
 device's (`mu0T`) where something reads them, a reaction whose net μ° in it isn't zero or a face passing a
