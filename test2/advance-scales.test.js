@@ -25,7 +25,7 @@ function junction() {
     contacts: { left: { V: 0, bath: { c: cl, reference: 'Cl' } }, right: { I: 0, bath: { c: cr, reference: 'Cl' } } } });
 }
 
-test('concentrationAtol acts on a level: the free junction\'s 1 nM traces, a floor of 2.5 µM set, take half the steps, each amount within rtol of itself + the floor, the majority untouched; a map sets it by species', () => {
+test('concentrationAtol acts on a level: the free junction\'s 1 nM traces, a floor of 2.5 nM set, take half the steps, each amount within rtol of itself + the floor, the majority untouched; a map sets it by species', () => {
   const dev = junction(), t1 = 0.01, rtol = 1e-3, floor = 2.5e-6;
   // (the reference at rtol 1e-5, its traces held to 2.5e-8 mol/m³: within 1% of the scale of rtol 1e-6's, the
   // ratios below to 2 digits)
@@ -33,7 +33,7 @@ test('concentrationAtol acts on a level: the free junction\'s 1 nM traces, a flo
   for (const x of [ref, def, r]) assert.ok(x.ok, x.reason);
   const off = (x, n, a) => Math.max(...Array.from(x.c[n], (c, j) => Math.abs(c - ref.c[n][j]) / (rtol * Math.abs(ref.c[n][j]) + a)));
   // at the default (no floor), each trace held to rtol of itself: 624 steps, Cs⁺ 1.03× off at its foot. At
-  // 2.5 µM, 2.5× a trace: 297 steps, Cs⁺ and F⁻ 0.36× and 0.32× of rtol·c + the floor (3.0× and 2.4× of
+  // 2.5 nM, 2.5× a trace: 297 steps, Cs⁺ and F⁻ 0.36× and 0.32× of rtol·c + the floor (3.0× and 2.4× of
   // rtol·c alone, at their feet: what the floor gives up), Na⁺ 6.5e-3× of rtol·c
   assert.ok(r.diagnostics.accepted < 0.6 * def.diagnostics.accepted, `${r.diagnostics.accepted} steps against the default's ${def.diagnostics.accepted}`);
   for (const n of ['Cs', 'F']) {
@@ -51,8 +51,58 @@ test('concentrationAtol acts on a level: the free junction\'s 1 nM traces, a flo
   assert.ok(off(m, 'Cs', floor) <= 1, `Cs: ${off(m, 'Cs', floor).toFixed(3)}× rtol·c + the floor`);
   assert.ok(off(m, 'F', 0) <= 2, `F, no floor: ${off(m, 'F', 0).toFixed(3)}× rtol·c`);
   assert.ok(m.diagnostics.accepted > 1.5 * r.diagnostics.accepted, `${m.diagnostics.accepted} steps, F⁻ held, against ${r.diagnostics.accepted} with both floored`);
+  // and the map floors what it names (2.0/review-dec3c's F4: the assertions above all held with the map
+  // ignored, the default's run): Cs⁺ floored alone saves steps, 572 against the default's 624, and a map naming
+  // both is the number's run to the bit (297; Na⁺ and Cl⁻, unnamed, keep the default's floor, which binds
+  // nothing at 10–145 mol/m³)
+  assert.ok(m.diagnostics.accepted < 0.95 * def.diagnostics.accepted, `${m.diagnostics.accepted} steps with Cs⁺ floored, the default's ${def.diagnostics.accepted}`);
+  const both = dev.advance({ to: t1, numerics: { concentrationAtol: { Cs: floor, F: floor } } });
+  assert.ok(both.ok, both.reason);
+  assert.equal(both.diagnostics.accepted, r.diagnostics.accepted);
+  for (const n of ['Na', 'Cl', 'Cs', 'F']) assert.ok(both.c[n].every((v, j) => v === r.c[n][j]), `${n}: { Cs, F } is the number's run`);
   const stray = dev.advance({ to: t1, numerics: { concentrationAtol: { Cs: floor, K: floor } } });
-  assert.ok(!stray.ok && /concentrationAtol names 'K', no species of this device/.test(stray.reason), stray.reason);
+  assert.ok(!stray.ok && /concentrationAtol names 'K', no bulk species of this device/.test(stray.reason), stray.reason);
+});
+
+// A species a map leaves out is judged as with no concentrationAtol at all, the amount check's own floor (1e-30
+// mol/m² a box) included, so {} is the option omitted and flooring one species changes no other's (2.0/review-
+// dec3c's F8, the maintainer's decision of 3 Dec). That floor binds the amount check on amounts so small that
+// κ·rtol of them is under it: on the reverse diode at rtol 1e-3, electrons at 1e-25 mol/m² a box, 512 steps
+// with it and 513 without (on the open base at rtol 1e-6, minority carriers at 1e-24–6e-23, 3.6% more
+// factorizations without it). Before, any map dropped it for every species.
+test('a map leaves the species it doesn\'t name as with no concentrationAtol: {} is the option omitted, and flooring holes keeps the electrons\' default floor', async () => {
+  const { compile: lower } = await import('../src2/compile.js'), { solve } = await import('../src2/steady.js'), { advance } = await import('../src2/advance.js');
+  const fx = await import('./slice-fixtures.js');
+  const m = lower(fx.diode({ Va: -1 })), s = solve(m, null, { V: { left: -1 } });
+  assert.ok(s.ok, s.reason);
+  const run = (c) => { const a = advance(m, { ...s.state, time: 0 }, { V: { left: -1.1 } }, { t1: 1e-7, rtol: 1e-3, ...(c !== undefined && { concentrationAtol: c }) }); assert.ok(a.ok, a.reason); return a; };
+  const omitted = run(undefined), none = run({}), holes = run({ 'h+': 0 }), electrons = run({ 'e-': 0 }), zero = run(0);
+  assert.ok(none.state.u.every((v, i) => Object.is(v, omitted.state.u[i]) && Object.is(none.state.uLo[i], omitted.state.uLo[i])), '{} is the option omitted, to the bit');
+  // (where the floor binds: the electrons' without it, given 0 by name or as a number, takes a step more)
+  assert.equal(zero.diagnostics.accepted, omitted.diagnostics.accepted + 1, `0: ${zero.diagnostics.accepted} steps against ${omitted.diagnostics.accepted}`);
+  assert.equal(electrons.diagnostics.accepted, zero.diagnostics.accepted, '{ e-: 0 } drops the electrons\' floor');
+  assert.equal(holes.diagnostics.accepted, omitted.diagnostics.accepted, '{ h+: 0 } keeps the electrons\' floor');
+});
+
+// concentrationAtol is a bulk concentration (mol/m³), times each bulk box: a surface store (a bulk ion's adsorbed
+// amount, a diffuse layer's excess, a port's or face's surface species) is mol/m², and the number read there as
+// mol/m² was a conversion length of 1 m: 1e-3 mol/m³, 1 µM, a floor of 1e-3 mol/m² on an adsorbate of 1e-6
+// mol/m² of sites, about 60 monolayers where a monolayer is ~1.7e-5. Those stores take no floor from it (the
+// maintainer's decision of 3 Dec), and here, where the bulk is far above 1e-3/rtol, it changes nothing:
+// before, 349 steps against 368, the state's worst row moved off the adsorbate (2.0/review-dec3c's F8).
+test('concentrationAtol floors no surface store: 1 µM on a salt cell with an adsorbate and diffuse layers is the call without it, to the bit', async () => {
+  const { compile: lower } = await import('../src2/compile.js'), { solve } = await import('../src2/steady.js'), { advance } = await import('../src2/advance.js');
+  const { saltCell } = await import('./diffuse-fixtures.js');
+  const m = lower(saltCell({ V: 0, inner: { right: { C: 0.8, adsorbates: { 'Cl-': { k: 1e-3, mu0: -6000, sites: 1e-6, g: 0 } } } } })), s = solve(m, null);
+  assert.ok(s.ok, s.reason);
+  assert.ok(m.layout.stores.some((st) => /^ads@/.test(st.id)) && m.layout.stores.some((st) => /^diffuse@/.test(st.id)), 'an adsorbate and diffuse layers');
+  const run = (o) => { const a = advance(m, s.state, { V: { right: 0.1 } }, { t1: 1e-3, ...o }); assert.ok(a.ok, a.reason); return a; };
+  const plain = run({});
+  for (const c of [1e-3, { 'Cl-': 1e-3 }]) {
+    const a = run({ concentrationAtol: c });
+    assert.equal(a.diagnostics.accepted, plain.diagnostics.accepted, `${JSON.stringify(c)}: ${a.diagnostics.accepted} steps against ${plain.diagnostics.accepted}`);
+    assert.ok(a.state.u.every((v, i) => Object.is(v, plain.state.u[i])), `${JSON.stringify(c)}: the same state`);
+  }
 });
 
 // Autocatalysis from a seed (2.0/review-dec3b's F1): A + X = W, W = 2X, so X grows as e^(0.998 t) while A

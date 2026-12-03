@@ -979,9 +979,11 @@ warning `advance.state-error`, the state returned rather than refused (a
 limit cycle's phase or a trace's foot can be past its promise where every current and V is within
 theirs). Each potential's tolerance is $`(\mathrm{rtol} + \mathrm{atol})`$ RT weighed up two ways: a
 level, where `concentrationAtol` is set (none by default: every amount relative to itself), to
-$`c_\mathrm{atol}\,v/(\partial S/\partial\eta)`$ where that is larger, $`v`$ its store's measure (an
+$`c_\mathrm{atol}\,v/(\partial S/\partial\eta)`$ where that is larger, $`v`$ its bulk store's box (an
 amount under $`c_\mathrm{atol}v/\mathrm{rtol}`$ held to $`c_\mathrm{atol}v`$ on its level as on its amount,
-weighed at each step's start; the floor intensive, so one concentration on any grid), and any potential
+weighed at each step's start; the floor intensive, so one concentration on any grid; it reaches no surface
+store, whose amount is mol/m², and a species a map leaves out is judged as with no floor given, the amount
+check's own $`10^{-30}`$ mol/m² a box included), and any potential
 past 40 RT of motion since the promise began to $`1/40`$ of its largest excursion, its start and excursion
 carried in `state.carried.excursion` (and mapped by `carry()` as the error is). A motion is measured
 against the terminals driven by a voltage, held or a source behind a series R (that one against its terminal's $`\hat V`$, which tracks the source to $`IR`$ and moves with the device through a jump; a level's against $`z`$ times their $`\hat V`$, as the electrical

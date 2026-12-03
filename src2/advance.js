@@ -53,10 +53,10 @@
 // its carried chain's), a breakpoint or a jump, a BE step, and every step under errorEstimate
 // 'halves', estimate it against two half steps in the same time formula, three solves a step. The norm
 // includes storage, potentials and regular terminal currents, with scales rtol, atol (thermal
-// units), concentrationAtol (mol/m³, a surface species' mol/m²; none by default), currentAtol (A/m²).
+// units), concentrationAtol (mol/m³, on bulk amounts; none by default), currentAtol (A/m²).
 // Rejected trials keep the accepted history. Through a cross-section (a geometry) both floors stay
 // intensive: currentAtol times each terminal's cross-section (a contact's A at its end, a port's mean A
-// over its window), concentrationAtol times each store's measure (its box's ∫A dx, a surface's A), so a
+// over its window), concentrationAtol times each bulk store's box (∫A dx), so a
 // microelectrode's step is judged as the planar one's (the 2C review's finding 2: at a = 1e-9 m² the
 // charged well's current came out 9.3e-3 off where planar is 6.7e-4, on the floor of 1e-10 A).
 //
@@ -107,29 +107,46 @@
 // - every stored amount within rtol of itself, its level held to match: a level is an unknown and its
 //   amount a function of it, so a level held to (rtol + atol) RT holds its species' amount relative to
 //   itself, a 1 nM trace's foot as tightly as the majority and a seed at 1e-30 mol/m³ as tightly as either.
-//   That is the default: no floor. concentrationAtol (mol/m³, a surface species' mol/m²; or a map of them
-//   by species name) sets one, for a trace that only stands in for zero (a species absent from one side of
-//   a junction): times each store's measure (its box), an amount under that over rtol is held to it, on its
+//   That is the default: no floor. concentrationAtol (mol/m³, or a map of them by bulk species name) sets
+//   one, for a trace that only stands in for zero (a species absent from one side of a junction): times
+//   each bulk store's box, an amount under that over rtol is held to it, on its
 //   amount and on its level alike, and above it to rtol of itself (CVODE's and DASSL's form, the floor
 //   intensive, so one value is one concentration on any grid). A level's tolerance is then (rtol + atol) RT
 //   or the floor over ∂S/∂η (the level change that moves the amount by the floor), whichever is larger, the
 //   tightest over the stores it moves, weighed at each step's start. The free junction's 1 nM traces at
-//   2.5 µM: 297 steps against 624, each within 0.36× of rtol·c + the floor. What that gives up: such a
+//   2.5 nM: 297 steps against 624, each within 0.36× of rtol·c + the floor ({ Cs } alone, 572). What that gives up: such a
 //   trace's level, and so its μ̄ and V_i, is promised only to about floor/c RT where its concentration c is
 //   under floor/rtol (its amount within the floor, its ln c not within rtol); and a level held to the floor
 //   while its amount was small keeps the error it took there once the amount grows (a seed at 1e-30
 //   mol/m³ growing 1e8-fold under a floor of 1e-20: 25× high at 20 s, as far at rtol 1e-4 and 1e-5).
 //   advance.state-error says so and names concentrationAtol as what holds it (floored: true), not rtol.
+//   Short of that, a floor set over a seed costs steps rather than accuracy: held only to the floor while
+//   small, its level comes back at the end many times its scale once the amount has grown, and the end's
+//   rerun steps at the tighter rtol that ratio asks (that seed to 20 s: 1,225 steps unfloored, 2,600 at
+//   1e-30, 8,595 at 1e-28, each within 2× after its rerun; at 1e-27 6.1×, warned). That is the floor
+//   misused, not a failure: it is for a trace that stays one.
+//   It reaches bulk amounts alone. A surface store (a port's or face's surface species, a bulk ion's adsorbed
+//   amount, a diffuse layer's excess) is mol/m², and the number read there as mol/m² is a conversion length of
+//   1 m: 1e-3 mol/m³, 1 µM, was a floor of 1e-3 mol/m² on an adsorbate of 1e-6 mol/m² of sites, about 60
+//   monolayers, every such coverage unheld (2.0/review-dec3c's F8; the maintainer's decision of 3 Dec). Those
+//   stores take no floor from it; a map naming a surface species is refused. A species a map leaves out, every
+//   species under {}, and every surface store are judged as with no concentrationAtol at all.
 //   (Before, the floor was amountAtol, mol/m² a box, 1e-30 by default: every level under 1e-27 mol/m² a box
 //   went loose, and that seed, unset, came out 2.2× high at 66 s, warned to tighten rtol, which didn't help;
-//   and a floor a box is a different concentration in each box of a graded grid, 1e-12 mol/m² 0.1 µM in a
-//   10 µm cell and 1 mM in a 1 nm one: 2.0/review-dec3b's F1, 2.0/promise-followup. Earlier still, the
+//   and a floor a box is a different concentration in each box of a graded grid, 1e-12 mol/m² 0.1 nM in a
+//   10 µm box and 1 µM in a 1 nm one: 2.0/review-dec3b's F1, 2.0/promise-followup. Earlier still, the
 //   levels held to (rtol + atol) RT alone, a floor on the amount alone changed nothing: the junction's
 //   traces at 1e-10 ran 2,129 steps, bit for bit the default's, 2.0/promise-scales.) The amount check keeps
-//   a floor of its own, 1e-30 mol/m² a box, on the amount and never its level (AMOUNT_FLOOR), where
-//   concentrationAtol isn't given: where a level holds its amount it changes nothing the level doesn't, and
-//   every step is where it was. Given, even 0, concentrationAtol replaces it (errorScale 'change' on a
-//   minority excess needs no floor at all). (A signed amount,
+//   a floor of its own, 1e-30 mol/m² a box, on the amount and never its level (AMOUNT_FLOOR), on each store
+//   concentrationAtol doesn't set; set, even to 0, concentrationAtol replaces it there (errorScale 'change' on
+//   a minority excess needs no floor at all). It binds the amount check where κ·rtol of an amount is under
+//   it: the amount check holds an ideal amount to κ·rtol of itself, its ζ = η − z·φ̂ held by the level's
+//   and φ̂'s checks only to the sum of their two tolerances, so under the floor those govern, up to twice as
+//   loose by that reading. Measured: on the open base at rtol 1e-6, every step it spared was a minority
+//   carrier at 1e-24–6e-23 mol/m² a box, and without it 3.6% more factorizations (44,771 against 43,235;
+//   with atol 1e-12, 1.7%); the reverse diode at rtol 1e-3, electrons at 1e-25, 513 steps against 512
+//   (2.0/dec3c-advance; promise-followup had said it binds nothing, where taking it out moved 20 of the
+//   fifteen devices' 45 rows). (A signed amount,
 //   a capacitor's charge, is also held within the potentials' tolerance across its capacity, (rtol + atol)
 //   RT of it, as its voltage is: a charge from rest has no amount of its own to be rtol of.)
 // - every regular terminal current within rtol of itself + currentAtol + its reported currentResolution.
@@ -459,12 +476,11 @@ const OPTIONS = {
 // A potential held to (rtol + atol) RT until it has moved this many thermal units from where the
 // promise began (about 1 V at 298 K), then to (rtol + atol) of its excursion over it (the head).
 const EXCURSION = 40;
-// The amount check's own floor where concentrationAtol isn't given (given, even 0, that replaces it), mol/m² a
-// box of cross-section, on the amount alone and never on its level:
-// where a level holds its amount relative to itself, as every species' does, it changes nothing the level
-// doesn't, and it keeps every step where it was (it was amountAtol's default, 1e-30, before that became
-// concentrationAtol; taken out, 20 of the fifteen devices' 45 rows moved, the open base at rtol 1e-6 by 3.5%
-// more factorizations, no ratio: 2.0/promise-followup).
+// The amount check's own floor on each store concentrationAtol doesn't set (set, even to 0, it replaces it), mol/m²
+// a box of cross-section, on the amount alone and never on its level. It binds the amount check on amounts so small
+// that κ·rtol of them is under it, and hands them to their level's and φ̂'s checks (the head; it was amountAtol's
+// default, 1e-30, before that became concentrationAtol; taken out, 20 of the fifteen devices' 45 rows moved, the
+// open base at rtol 1e-6 by 3.6% more factorizations, no ratio: 2.0/promise-followup, 2.0/dec3c-advance).
 const AMOUNT_FLOOR = 1e-30;
 
 
@@ -479,24 +495,35 @@ export function excursionRefs(model) {
   return Uint8Array.from({ length: nT + 1 }, (_, t) => ((t < nT ? source(t) : none) ? 1 : 0));
 }
 
-// Each store's absolute floor in mol (per unit of cross-section, planar): concentrationAtol, a number or a
-// map by species name (a device species', or a port's or face's surface species', every one of that name),
-// times the store's measure; 0 for a store that is no species' amount. → Float64Array, or the reason a
-// map names no species of the device.
+// Each store's absolute floors in mol (per unit of cross-section, planar): { floors, own }. floors: concentrationAtol,
+// a number or a map by a bulk species' name, times the store's box (its measure, ∫A dx), on a bulk species' amount
+// (amount@g:i) alone. own: the amount check's own floor, AMOUNT_FLOOR a box of cross-section, on every store
+// concentrationAtol doesn't set, so a species a map leaves out, every species under {}, and every surface store
+// are judged as with no concentrationAtol at all. A surface store (a port's or face's surface species, a bulk
+// ion's adsorbed amount, a diffuse layer's excess) is mol/m², and a concentration's number read as mol/m² is a
+// conversion length of 1 m: 1e-3 mol/m³, 1 µM, was 1e-3 mol/m² there, about 60 monolayers, and every such
+// coverage unheld (2.0/review-dec3c's F8; the maintainer's decision, 3 Dec). → that, or the reason a map names
+// no bulk species of the device.
+const BULK_AMOUNT = /^amount@\d+:\d+$/;
 function concentrationFloors(model, given) {
-  const { spec, layout: L } = model, floors = new Float64Array(L.stores.length);
-  const nameOf = new Map(spec.species.map((q, i) => [i, q.name]));
-  for (const owner of [...(spec.ports ?? []), ...(spec.faces ?? [])]) for (const sf of owner.surface ?? []) nameOf.set(sf.index, sf.name);
-  if (typeof given !== 'number') {
-    const known = new Set(nameOf.values()), stray = Object.keys(given).filter((n) => !known.has(n));
-    if (stray.length) return `concentrationAtol names ${stray.map((n) => `'${n}'`).join(', ')}, no species of this device (its species: ${[...known].map((n) => `'${n}'`).join(', ')})`;
+  const { spec, layout: L } = model, floors = new Float64Array(L.stores.length), own = new Float64Array(L.stores.length);
+  const bulk = new Set(spec.species.map((q) => q.name));
+  if (given !== undefined && typeof given !== 'number') {
+    const surface = new Set();
+    for (const owner of [...(spec.ports ?? []), ...(spec.faces ?? [])]) for (const sf of owner.surface ?? []) surface.add(sf.name);
+    const stray = Object.keys(given).filter((n) => !bulk.has(n));
+    if (stray.length) {
+      const onSurface = stray.filter((n) => surface.has(n));
+      return `concentrationAtol names ${stray.map((n) => `'${n}'`).join(', ')}, no bulk species of this device (its bulk species: ${[...bulk].map((n) => `'${n}'`).join(', ')})${onSurface.length ? `: ${onSurface.map((n) => `'${n}'`).join(', ')} ${onSurface.length > 1 ? 'are surface species' : 'is a surface species'}, its amount in mol/m², which a concentration floor (mol/m³) doesn't reach` : ''}`;
+    }
   }
   for (const st of L.stores) {
-    if (st.of !== 'species' || !(st.measure > 0)) continue;
-    const c = typeof given === 'number' ? given : given[nameOf.get(st.species)] ?? 0;
-    floors[st.index] = c * st.measure;
+    const name = st.of === 'species' && st.measure > 0 && BULK_AMOUNT.test(st.id) ? spec.species[st.species].name : null;
+    const c = name === null || given === undefined ? undefined : typeof given === 'number' ? given : Object.hasOwn(given, name) ? given[name] : undefined;
+    if (c === undefined) own[st.index] = AMOUNT_FLOOR * spec.grid.area[st.box];
+    else floors[st.index] = c * st.measure;
   }
-  return floors;
+  return { floors, own };
 }
 
 function optionsProblem(o) {
@@ -514,7 +541,7 @@ function optionsProblem(o) {
   // against the device's names in the call: concentrationFloors)
   const c = o.concentrationAtol, finite = (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
   if (!(c === undefined || finite(c) || (c !== null && typeof c === 'object' && !Array.isArray(c) && Object.values(c).every(finite)))) {
-    return `concentrationAtol is a concentration floor, finite and nonnegative (mol/m³; a surface species' mol/m²), or a map of them by species name ({ Cs: 1e-6 }), got ${JSON.stringify(c)}`;
+    return `concentrationAtol is a bulk concentration floor, finite and nonnegative (mol/m³), or a map of them by bulk species name ({ Cs: 1e-6 }), got ${JSON.stringify(c)}`;
   }
   for (const k of ['step', 'initialStep']) {
     if (o[k] !== undefined && !(Number.isFinite(o[k]) && o[k] > 0)) return `${k} must be finite and positive`;
@@ -875,11 +902,11 @@ function attemptRun(model, state, drive, options, control, leases) {
   // each species store's absolute floor, concentrationAtol (by its species' name, where a map) times
   // its measure: a bulk store's box (m³ a unit of cross-section, planar), a surface store's area. 0
   // by default: every amount relative to itself (the head)
-  const atolOf = concentrationFloors(model, opts.concentrationAtol ?? 0);
-  if (typeof atolOf === 'string') return fail(atolOf);
-  // (the amount check's own floor, AMOUNT_FLOOR, where concentrationAtol isn't given; given, even 0, it
-  // replaces it: errorScale 'change' on a small signal needs no floor at all)
-  const amountOwn = opts.concentrationAtol === undefined ? AMOUNT_FLOOR : 0;
+  // (and the amount check's own floor, AMOUNT_FLOOR, on each store concentrationAtol doesn't set; set, even to
+  // 0, it replaces it: errorScale 'change' on a small signal needs no floor at all)
+  const floorsOf = concentrationFloors(model, opts.concentrationAtol);
+  if (typeof floorsOf === 'string') return fail(floorsOf);
+  const { floors: atolOf, own: amountOwn } = floorsOf;
 
   // ---- each held current read from the state, and its error carried (the head: currentError) ----
   const sc = stateCurrent(model, eqn), nT = nextV.length;
@@ -1191,7 +1218,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     for (const st of L.stores) {
       if (st.row < 0 && st.terminal < 0) continue;
       const j = st.index, size = Math.abs(point.ws.amount[j]);
-      const scale = atolOf[j] + amountOwn * model.spec.grid.area[st.box] + amountFloor[j] + Math.max(opts.rtol * size, (opts.rtol + opts.atol) * capacity[j]);
+      const scale = atolOf[j] + amountOwn[j] + amountFloor[j] + Math.max(opts.rtol * size, (opts.rtol + opts.atol) * capacity[j]);
       const ratio = Math.abs(dStoreE[j] / s) / (scale || Number.MIN_VALUE);
       if (ratio > worst.ratio) worst = { ratio, store: st.id ?? String(j), error: dStoreE[j] / s, scale, ...(st.row >= 0 && st.row < L.n && floored[st.row] && { floored: true }) };
     }
@@ -1420,7 +1447,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // already: it takes rtol, not κ·rtol, which only put every step on the floor below)
       const byRtol = Math.max(byChange ? stepRtol * Math.abs(c.ws.amount[j] - old.ws.amount[j]) : rtolL * size, kappa * (opts.atol + stepRtol) * capacity[j]);
       const floor = byChange ? 64 * opts.levelTol * size : 0;
-      const ratio = Math.abs(dStore[j]) / (atolOf[j] + amountOwn * model.spec.grid.area[st.box] + amountFloor[j] + Math.max(byRtol, floor) || Number.MIN_VALUE);
+      const ratio = Math.abs(dStore[j]) / (atolOf[j] + amountOwn[j] + amountFloor[j] + Math.max(byRtol, floor) || Number.MIN_VALUE);
       if (ratio > error) { error = ratio; floorLimited = floor > byRtol; }
     }
     return error;
