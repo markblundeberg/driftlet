@@ -173,7 +173,12 @@ const STEP = { method: 'bdf2', stepTol: 1e-13, rtol: 1e-12, atol: 1e-12 }, LOOSE
 // the kick's (zero to first order: on Gauss's rows Jx = −λMx = 0), the same for ±ε; semi 17's
 // counts then agree to 4.7e-11 of λ and read it to 1e-10. Where a run still enters it mid-run (a twin, or
 // a fallback from the form), the step counts' disagreement stands in for the noise, unjudged, as at
-// Newton's floor.
+// Newton's floor. The ladder from the solve's own state is judged as well, as it was before the warming
+// (its twin's σ for the noise, the entries not excusing it), and the check fails where either fails:
+// from the warmed state every step is in the form, so a defect on the ordinary rows' steps alone is
+// never run there (review-dec3c F3: BDF2's b off by 1e-3 on those steps alone read semi 17's counts
+// 1.10e-5 of λ apart from the solve's state, allowed 5.3e-6, and 8.6e-11 warmed); b off by 1e-5 on
+// every step, 3.5e-7 warmed against 1e-7, passes from the solve's (2.0e-6 against 3.8e-6).
 
 // The rates against the recurrence they come from. On a linear mode, the left vector y turns
 // advance's step equation into a scalar one: yᵀ applied to a·ΔS − b·ΔS_prev = h·F(u), with
@@ -378,8 +383,9 @@ function modeChecks(model, state, terminal, checks, twin, plant = 0) {
     // (from: the state the kicks start from, the solve's own or, once a run has taken a Gauss retry, a warmed
     // one already in the retry's form (warmStart, above), each kicked run then restarted with BE as from
     // the solve's: atBreakpoint, its history kept only for the form; T0 its clock)
-    let from = state, warmed = false, T0 = 0;
-    const kicked = (eps) => {
+    const solved = { from: state, warmed: false, T0: 0 };
+    let at = solved;
+    const kicked = (eps, { from, warmed } = at) => {
       const p = { ...from, u: from.u.slice(), uLo: from.uLo.slice(), ...(warmed && { atBreakpoint: true }) };
       for (let k = 0; k < L.n; k++) p.uLo[k] += eps * (mode.profile.slots.re[k] + mode.profile.lo.re[k]);
       return p;
@@ -390,11 +396,11 @@ function modeChecks(model, state, terminal, checks, twin, plant = 0) {
     // (each step count's rate; legs keeps every leg for the amounts, pattern whether each count's leg two
     // restarted with BE, or why the steps aren't the recurrence's: n equal steps to t1, n more to t2, BE
     // only where a leg starts)
-    const rateAt = (n, kick, keep, step) => {
-      const P = [], e1 = T0 + t1, e2 = T0 + t2;
+    const rateAt = (n, kick, keep, step, start = at) => {
+      const T0 = start.T0, P = [], e1 = T0 + t1, e2 = T0 + t2;
       let be = null, retries = 0;
       for (const eps of [kick, -kick]) {
-        const a = advance(model, kicked(eps), state.controls, { ...step, t1: e1, step: (e1 - T0) / n });
+        const a = advance(model, kicked(eps, start), state.controls, { ...step, t1: e1, step: (e1 - T0) / n });
         if (!a.ok) return { fail: a.reason };
         const b = advance(model, a.state, state.controls, { ...step, t1: e2, step: (e2 - e1) / n });
         if (!b.ok) return { fail: b.reason };
@@ -429,9 +435,20 @@ function modeChecks(model, state, terminal, checks, twin, plant = 0) {
       }
     };
     ladder();
+    // (the solve's own ladder, kept where its runs entered the form mid-run: its steps before the entry are
+    // the ordinary rows', which the warmed ladder never runs, so it is judged too, as it was before the
+    // warming, its twin's σ standing for the noise (review-dec3c F3: BDF2's b planted off by 1e-3 on the
+    // ordinary rows' steps alone read 1.10e-5 of λ apart against 5.3e-6 there, and 8.6e-11 warmed, passed).
+    // A warmed ladder refused falls back to it alone)
+    let first = null, fellBack = false;
     if (!fail && retried) {
       const w = warmStart(model, state, t1, step);
-      if (w) { from = w; warmed = true; T0 = w.time; ladder(); }
+      if (w) {
+        first = { rates, legs, pattern, floored, kick, step, refusals };
+        at = { from: w, warmed: true, T0: w.time };
+        ladder();
+        if (fail) { ({ rates, legs, pattern, floored, kick, step, refusals } = first); fail = undefined; at = solved; first = null; fellBack = true; }
+      }
     }
     const tried = (refusals.length && !fail ? `; the kick ${kick.toExponential(0)} (advance refused ${refusals.join('; ')})` : `; the kick ${kick.toExponential(0)}`) +
       (step === LOOSE && !fail ? `, at advance's Newton floor (${floored} steps taken there)` : '');
@@ -440,13 +457,24 @@ function modeChecks(model, state, terminal, checks, twin, plant = 0) {
     } else if (!rates.every(Number.isFinite)) {
       checks.push({ name: 'decay vs advance', value: lam, pass: null, note: `the projected kick doesn't resolve a decay (rates ${rates.map((r) => r.toPrecision(3)).join(', ')}): the mode is below the projection's rounding` });
     } else {
-      const d = judgeDecay(rates, pattern, lam, mode.error, t1, t2, (n) => rateAt(n, kick * TWIN, false, step), { loose: !y, floored, retried });
-      const start = warmed ? `; from the state warmed into the Gauss retry's form (${WARM} unkicked steps of t₁/16), a run from the solve's having entered it mid-run` : '';
-      checks.push({ name: 'decay vs advance', value: lam, reference: d.reference, error: d.error, tol: d.tol, pass: d.pass, agreement: d.agreement,
-        note: `${y ? 'left-vector projection' : 'δn projection (no left vector: loose)'}; stability's bar ${mode.error.toExponential(2)}${tried}${start}; ${d.note}` });
+      // (judged as before the warming: a run's or its twin's entries into the form not excusing the noise)
+      const asBefore = (n, k, st, start) => ({ ...rateAt(n, k * TWIN, false, st, start), retries: 0 });
+      const d = fellBack ? judgeDecay(rates, pattern, lam, mode.error, t1, t2, (n) => asBefore(n, kick, step, solved), { loose: !y, floored })
+        : judgeDecay(rates, pattern, lam, mode.error, t1, t2, (n) => rateAt(n, kick * TWIN, false, step), { loose: !y, floored, retried });
+      const start = at.warmed ? `; from the state warmed into the Gauss retry's form (${WARM} unkicked steps of t₁/16), a run from the solve's having entered it mid-run`
+        : fellBack ? `; from the solve's own state, its runs entering the Gauss retry's form mid-run and judged as before the warming, advance having refused the warmed state's` : '';
+      // (the solve's own ladder, its runs' entries into the form not excusing its noise, nor its twin's)
+      const d1 = first && (first.rates.every(Number.isFinite)
+        ? judgeDecay(first.rates, first.pattern, lam, mode.error, t1, t2, (n) => asBefore(n, first.kick, first.step, solved), { loose: !y, floored: first.floored })
+        : { pass: null, note: `the projected kick doesn't resolve a decay (rates ${first.rates.map((r) => r.toPrecision(3)).join(', ')})` });
+      const both = !d1 ? d.pass : d.pass === false || d1.pass === false ? false : d.pass === true || d1.pass === true ? true : null;
+      const line1 = d1 ? `; and from the solve's own state (the kick ${first.kick.toExponential(0)}, its runs entering the form mid-run, judged as before the warming): ${d1.pass === true ? 'passed' : d1.pass === false ? 'FAILED' : 'not judged'}, ${d1.note}` : '';
+      checks.push({ name: 'decay vs advance', value: lam, reference: d.reference, error: d.error, tol: d.tol, pass: both, agreement: d.agreement,
+        ...(d1 && { fromSolve: { pass: d1.pass, reference: d1.reference, error: d1.error, tol: d1.tol, agreement: d1.agreement } }),
+        note: `${y ? 'left-vector projection' : 'δn projection (no left vector: loose)'}; stability's bar ${mode.error.toExponential(2)}${tried}${start}; ${d.note}${line1}` });
       // each leg against its own start: the kick itself moves the amounts at second order
       let worst = 0, scale = 0;
-      for (const [a, b] of legs) for (let i = 0; i < a.targets.length; i++) {
+      for (const [a, b] of [...legs, ...(first?.legs ?? [])]) for (let i = 0; i < a.targets.length; i++) {
         worst = Math.max(worst, Math.abs(b.targets[i] - a.targets[i])); scale = Math.max(scale, Math.abs(a.targets[i]));
       }
       if (legs.length && legs[0][0].targets.length) {

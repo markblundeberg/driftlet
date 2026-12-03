@@ -187,8 +187,11 @@ test('the decay check takes the largest kick advance runs: 1e-5 refused, 1e-6 ju
 // residual (consistency.js, under STEP): the ± runs came to rest apart, and the step counts read λ 1.25e-6
 // of it apart, 2.0e-6 with BDF2's coefficients planted off by δ = 1e-5 (3.5e-7 of λ), each passed on a twin
 // σ of 6e-7. From the state warmed into the form: 2.2e-11 apart (7.3e-11 on Node 24), each within 1e-10 of
-// λ, and the δ = 1e-5 plant read 3.505e-7 apart, failed (2.0/semi17).
-test('the decay check from a state in the Gauss retry\'s form: semi 17\'s counts agree to rounding', async () => {
+// λ, and the δ = 1e-5 plant read 3.505e-7 apart, failed (2.0/semi17). The runs from the solve's own state are
+// judged too, as before the warming: from the warmed state every step is in the form, and b planted off
+// by 1e-3 on the ordinary rows' steps alone read 8.6e-11 apart there and passed; from the solve's, 1.10e-5
+// against 5.3e-6, failed (review-dec3c F3). Unplanted they read 1.245e-6 apart against 2.48e-6.
+test('the decay check from a state in the Gauss retry\'s form: semi 17\'s counts agree to rounding, and from the solve\'s own state as before', async () => {
   const { compile: compileDef } = await import('../src2/index.js');
   const { ownerOf } = await import('../src2/api.js');
   const { stateModel } = await import('../src2/carry.js');
@@ -213,6 +216,10 @@ test('the decay check from a state in the Gauss retry\'s form: semi 17\'s counts
   assert.equal(d.agreement.pass, true, d.note);
   assert.match(d.note, /warmed into the Gauss retry's form/);
   assert.ok(d.agreement.difference <= 1e-9 * Math.abs(d.value), d.note);
+  // (and the solve's own ladder, judged on its twin's σ: its counts' agreement too)
+  assert.equal(d.fromSolve?.pass, true, d.note);
+  assert.equal(d.fromSolve.agreement.pass, true, d.note);
+  assert.match(d.note, /and from the solve's own state \(the kick 1e-\d, its runs entering the form mid-run, judged as before the warming\): passed/);
 });
 
 // The decay check reads λ back through BDF2's recurrence (consistency.js, judgeDecay). On y' = −y over
