@@ -73,6 +73,7 @@ test('an anion exchanger names the co-ion depleted at the interior membrane face
     const past = dev.advance({ ...hold, by: 1.2 * tau });
     assert.equal(past.ok, false);
     assert.match(past.reason, /^left's V diverges under its held current: K\+ at x = 20 µm \(node \d+, the right end of region 'membrane'\).*transition time/);
+    assert.match(past.reason, /from [\d.e+-]+ at t=0\.00\. The held current/);
     assert.doesNotMatch(past.reason, /past a fold of I\(V\)/);
     const at = transition(past);
     near(at, tau, 0.13);
@@ -95,6 +96,7 @@ test('a current through a Faradaic face names its depleted neutral reactant', ()
     const past = dev.advance({ ...hold, by: 1.24 * tau });
     assert.equal(past.ok, false);
     assert.match(past.reason, /^left's V diverges under its held current: X at x = 1 µm \(node 2, the left end of region 'solution'\).*transition time/);
+    assert.match(past.reason, /from [\d.e+-]+ at t=0\.00\. The held current/);
     assert.doesNotMatch(past.reason, /past a fold of I\(V\)/);
     near(transition(past), tau, 0.17);
   }

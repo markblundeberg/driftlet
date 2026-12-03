@@ -1739,8 +1739,8 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (way === 0 || !d.every((x) => Number.isFinite(x) && Math.sign(x) !== -way)) continue;
       // (not settling: a state approaching a steady one slows, its dV/dt decaying; here the mean rate
       // over the trail's later half in time is at least half its earlier half's)
-      const t0 = run[0].time, tm = (t0 + run.at(-1).time) / 2, k = run.findIndex((p) => p.time >= tm);
-      const early = Math.abs(run[k].V[t] - run[0].V[t]) / (run[k].time - t0), late = Math.abs(run.at(-1).V[t] - run[k].V[t]) / (run.at(-1).time - run[k].time);
+      const firstTime = run[0].time, tm = (firstTime + run.at(-1).time) / 2, k = run.findIndex((p) => p.time >= tm);
+      const early = Math.abs(run[k].V[t] - run[0].V[t]) / (run[k].time - firstTime), late = Math.abs(run.at(-1).V[t] - run[k].V[t]) / (run.at(-1).time - run[k].time);
       if (!(k > 0 && k < run.length - 1 && late >= early / 2 && Math.sign(run.at(-1).V[t]) === way)) continue;
       const here = { modelKey: model.key, u: Float64Array.from(old.u), uLo: Float64Array.from(old.uLo), time, controls: model.controlsOf(old.V), driveSample: Float64Array.from(old.V) };
       let steady;
