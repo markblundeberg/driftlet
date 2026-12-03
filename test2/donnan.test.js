@@ -199,10 +199,11 @@ test('a floating gate over a strictly neutral Donnan face keeps its charge throu
 
 // The same gate, relaxed, then a 0.05 V jump at the bath. The jump keeps every amount and the gate's
 // charge, so every potential moves by the jump (the jump's continuity on the gate's row; without it, as
-// for a step, the projection stalled). A step keeps the gate's own row, so a call far shorter than the
-// window's charging time C/g (3.1e-8 s) can't set its voltage: refused, naming the gate (the react
-// family's review, L2; before, the reason named a row in the other region).
-test('a jump beside a blocking floating gate moves every potential with it; a call far below its window\'s charging time is refused naming the gate', () => {
+// for a step, the projection stalled). A step keeps the gate's own row, which sets its voltage only
+// through h × the window's ionic current: a call far shorter than the window's charging time C/g
+// (3.1e-8 s) that stalls is refused naming the gate (the react family's review, L2; before, the reason
+// named a row in the other region).
+test('a jump beside a blocking floating gate moves every potential with it; the gate lags it linearly in t; a call that stalls far below its window\'s charging time is refused naming the gate', () => {
   const dev = compile({
     T, species: salt,
     materials: {
@@ -226,13 +227,22 @@ test('a jump beside a blocking floating gate moves every potential with it; a ca
   assert.ok(Math.abs(a.terminals.fgate.V - rest.terminals.fgate.V - step) < 1e-7, `the gate moved ${a.terminals.fgate.V - rest.terminals.fgate.V} V`);
   rest.phi.forEach((p, i) => assert.ok(Math.abs(a.phi[i] - p - step) < 1e-7, `φ at node ${i}`));
   assert.ok(Math.abs(a.terminals.fgate.charge) < 1e-15, `the gate's charge ${a.terminals.fgate.charge}`);
-  // 1e-9 s on, the window's relaxation is still linear in t: a tenth of the 1e-8 s call's lag. (Refused
-  // until Gauss's stable form took the steps Newton's rounding floor stalled: advance-gauss-floor.test.js.)
-  const lag = a.terminals.fgate.V - rest.terminals.fgate.V - step, c = dev.advance({ from: rest, by: 1e-9, V: { left: step } });
-  assert.equal(c.ok, true, c.reason);
-  const lagC = c.terminals.fgate.V - rest.terminals.fgate.V - step;
-  assert.ok(Math.abs(lagC - lag / 10) < 0.02 * Math.abs(lag / 10), `the gate lags the jump by ${lagC} V at 1e-9 s, ${lag} V at 1e-8 s`);
-  const b = dev.advance({ from: rest, by: 1e-10, V: { left: step } });
+  // Early on, the window's relaxation is linear in t: at 1e-9, 1e-10 and 1e-13 s, the 1e-8 s call's lag
+  // scaled. (1e-9 s was refused until Gauss's stable form took the steps Newton's rounding floor stalled:
+  // advance-gauss-floor.test.js. 1e-10 s and shorter were refused until that form carried the start's
+  // Gauss residual rather than adding the start's absolute row back: that re-injected the row's rounding
+  // at each step, and the step's error ratio doubled at each halving of the step below 1e-17 s (8.6 at
+  // 1.4e-17 s, 7,200 at 1.4e-20 s), a kick ∝ 1/h, to underflow; 2.0/gauss-retry-fix. Now 1e-10 s reads
+  // the 1e-8 s slope to 4e-5 and 1e-13 s to 0.5%.)
+  const lag = a.terminals.fgate.V - rest.terminals.fgate.V - step;
+  for (const by of [1e-9, 1e-10, 1e-13]) {
+    const c = dev.advance({ from: rest, by, V: { left: step } });
+    assert.equal(c.ok, true, c.reason);
+    const lagC = c.terminals.fgate.V - rest.terminals.fgate.V - step, linear = lag * (by / 1e-8);
+    assert.ok(Math.abs(lagC - linear) < 0.02 * Math.abs(linear), `the gate lags the jump by ${lagC} V at ${by} s, ${lag} V at 1e-8 s`);
+  }
+  // (a 1e-16 s call still stalls, its Newton's line search at steps of 1e-48 s, on the ordinary rows)
+  const b = dev.advance({ from: rest, by: 1e-16, V: { left: step } });
   assert.equal(b.ok, false);
   assert.match(b.reason, /the floating gate 'fgate' has no reaction and floats over a strictly neutral window, whose charging time C\/g is 3\.1e-8 s here/);
 });
