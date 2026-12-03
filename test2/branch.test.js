@@ -382,11 +382,16 @@ test('a Hopf point 10 nV from two folds: refused with the mismatch as its reason
   assert.equal(r.ok, false);
   assert.match(r.reason, /mismatch at .* V: the growing modes went 0 real \+ 0 in pairs → 0 \+ 2/);
   assert.equal(r.events.filter((e) => e.kind === 'mismatch').length >= 1, true);
-  const wide = brusselator({ extra: bistableAt({ Vc: 0.3, halfWidth: 1e-6 }) }), w = trace(wide.def, wide.records, { to: 0.6 }).r;
+  const switchLaw = bistableAt({ Vc: 0.3, halfWidth: 1e-6 });
+  const wide = brusselator({ extra: switchLaw });
+  const w = trace(wide.def, wide.records, { to: 0.6 }).r;
   assert.ok(w.ok, w.reason);
   assert.deepEqual(w.events.map((e) => e.kind), ['hopf', 'fold', 'hopf', 'fold', 'hopf', 'end']);
-  for (const e of w.events.filter((x) => x.kind !== 'end')) {
-    assert.ok(e.located && Math.abs(e.V - 0.3) < (e.kind === 'fold' ? 1.1e-6 : 1e-8), `${e.kind} at ${e.V} V`);
+  const [lower, upper] = switchLaw.folds;
+  const expected = [wide.hopf, upper, wide.hopf, lower, wide.hopf];
+  for (const [i, e] of w.events.slice(0, -1).entries()) {
+    assert.ok(e.located, `${e.kind} at ${e.V} V: ${e.note}`);
+    near(e.V, expected[i], e.kind === 'fold' ? 1e-9 : 1e-8, `${e.kind} event ${i + 1}`);
   }
 });
 
