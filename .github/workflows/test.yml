@@ -7,7 +7,8 @@ on:
 jobs:
   # Decide whether 1.x jobs need to run and whether src2/ (2.0) is present on this branch.
   # On master (no src2/) run_1x is always true. On next, 1.x jobs run only when the push or PR
-  # touches src/, test/, bench/, demos/, tools/, package.json or this workflow (failing open to
+  # touches src/, test/, bench/, demos/, tools/, package.json, this workflow, or a file test/docs.test.js
+  # reads (docs/, README.md, llms.txt, ROADMAP.md, CHANGELOG.md, AGENTS.md, sitemap.xml) (failing open to
   # true whenever the base commit isn't available).
   changes:
     runs-on: ubuntu-latest
@@ -49,7 +50,7 @@ jobs:
             exit 0
           fi
 
-          if [ -n "$(git diff --name-only "$BASE" HEAD -- src test bench demos tools package.json .github/workflows/test.yml)" ]; then
+          if [ -n "$(git diff --name-only "$BASE" HEAD -- src test bench demos tools package.json .github/workflows/test.yml docs README.md llms.txt ROADMAP.md CHANGELOG.md AGENTS.md sitemap.xml)" ]; then
             echo "run_1x=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_1x=false" >> "$GITHUB_OUTPUT"
