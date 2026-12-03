@@ -147,6 +147,23 @@ test('a Maxwell–Stefan gas with only neutral species has no unique neutral ali
   assert.throws(() => compile(def), /'cell' is a Maxwell–Stefan mixture with only neutral species.*neutrality cannot determine.*Give zeroCharge a number/);
 });
 
+test('a one-sign Maxwell–Stefan mixture needs opposite fixed charge for a finite neutral alignment', () => {
+  const { def, zc, cM, cX } = mixture({ open: true });
+  def.species[1].z = 1;
+  for (const c of Object.values(def.contacts)) c.species.X = equilibrium(VT * Math.log(cX / cRef) - zc);
+  const fixed = -FARADAY * (cM + cX);
+  def.regions[0].fixedCharge = fixed;
+  const b = steady(def);
+  const contacts = { left: plate(def.contacts.left), right: plate(def.contacts.right) };
+  const p = steady({ ...def, contacts });
+  near(p.model.spec.contacts.left.phi.zeroCharge, zc, 2e-15, 'alignment with opposite fixed charge');
+  near(compare(p.read.phi, b.read.phi), 0, 2e-12, 'potential against bulk');
+  def.regions[0].fixedCharge = 0;
+  contacts.right = plate(def.contacts.right, zc);
+  assert.throws(() => compile({ ...def, contacts }),
+    /'cell' is a Maxwell–Stefan mixture whose species and fixed charge all have one sign.*Give zeroCharge a number/);
+});
+
 test('a pressure-carrying Maxwell–Stefan liquid needs a diffuse layer at a pinned contact', () => {
   const { def } = mixture({ open: false, epsr: 0 });
   def.contacts.left = plate(def.contacts.left);

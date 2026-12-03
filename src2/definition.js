@@ -1815,10 +1815,7 @@ export function normalize(def) {
     if (phi.type === 'bulk') {
       need(links.some((l, i) => l.type !== 'blocked' && species[i].z !== 0), `${path}.phi: 'bulk' needs at least one connected charged species at this contact`);
       // neutral at the end must be possible: charge of both signs there, mobile or fixed
-      const signs = new Set(species.flatMap((sp, i) => (mat.present[i] && sp.z !== 0 ? [Math.sign(sp.z)] : [])));
-      // (a fixed-charge profile: its value at this end)
-      const fixedHere = reg.fixedProfile ? profileAt(reg.fixedProfile, grid.x[side === 'left' ? 0 : grid.nNodes - 1]) : reg.fixedCharge;
-      if (fixedHere !== 0) signs.add(Math.sign(fixedHere));
+      const signs = endChargeSigns(species, mat, reg, grid.x[side === 'left' ? 0 : grid.nNodes - 1]);
       need(signs.size === 2, `${path}.phi: 'bulk' holds the contact neutral, but '${reg.name}' can't be: its charged species and fixed charge all have one sign. Use phi: 'pinned' (with zeroCharge) for a layer of one carrier`);
       // (beside ε > 0, every charged species there held: checked once reactions are known, bulkContacts below)
       if (mat.epsr > 0) bulkEnds.push({ side, path, reg, mat, links });
@@ -1940,6 +1937,14 @@ export function normalize(def) {
   return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid, geometry, light, warnings };
 }
 
+// Possible charge signs at an end, including a fixed-charge profile's value at that node.
+function endChargeSigns(species, mat, reg, x) {
+  const signs = new Set(species.flatMap((sp, i) => (mat.present[i] && sp.z !== 0 ? [Math.sign(sp.z)] : [])));
+  const fixed = reg.fixedProfile ? profileAt(reg.fixedProfile, x) : reg.fixedCharge;
+  if (fixed !== 0) signs.add(Math.sign(fixed));
+  return signs;
+}
+
 // A 'bulk' contact beside ε > 0: the end box's neutrality stands in for its Gauss law, and the field at
 // the end lands as charge on the contact, booked at the terminal's V while the dielectric sees φ at the
 // end. That is an exact, passive plate (an auto-aligned pinned one) only while neutrality ties φ there
@@ -1994,16 +1999,21 @@ function bulkContacts(ends, { species, reactions, light, ports, grid }) {
 // device: its total, which the device conserves, spread by the field, not by the contact); one a
 // reaction makes from others not fixed there; a port that adds its own plate charge to the end box.
 // For an admitted Maxwell–Stefan end, the stores read no closure pressure (an ideal gas or a liquid
-// with one species taking room under ε > 0). The end needs charged species to locate the root,
-// and an open end's held composition must keep its closure.
+// with one species taking room under ε > 0). The end needs charged species and charge of both signs
+// to locate a finite root. An open end's held composition must keep its closure.
 // Alignment checks that reservoirs of the same species agree and that the reference levels admit
 // an equilibrium through the reactions it reads (a trap's two captures beside e⁻ and h⁺ held apart
 // don't).
 function neutralPlan({ side, reg, mat, links }, { species, reactions, ports, grid }) {
   const k = reg.material, g = side === 'left' ? 0 : grid.nNodes - 1;
   const present = species.map((_, i) => i).filter((i) => mat.present[i]);
-  if (mat.ms && present.every((i) => species[i].z === 0)) {
-    return { why: `'${reg.name}' is a Maxwell–Stefan mixture with only neutral species, so its end neutrality cannot determine the alignment` };
+  if (mat.ms) {
+    if (present.every((i) => species[i].z === 0)) {
+      return { why: `'${reg.name}' is a Maxwell–Stefan mixture with only neutral species, so its end neutrality cannot determine the alignment` };
+    }
+    if (endChargeSigns(species, mat, reg, grid.x[g]).size < 2) {
+      return { why: `'${reg.name}' is a Maxwell–Stefan mixture whose species and fixed charge all have one sign, so its end cannot be neutral at a finite alignment` };
+    }
   }
   const how = new Map(), held = [], portLevels = [], fixed = [], tied = [], sites = [];
   for (const i of present) if (links[i].type !== 'blocked') { how.set(i, links[i].type === 'equilibrium' ? 'held' : 'linked'); held.push(i); }
