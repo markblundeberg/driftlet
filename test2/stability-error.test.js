@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
 import { solve, newton } from '../src2/steady.js';
 import { stability } from '../src2/stability.js';
-import { contrasts } from '../src2/stability-error.js';
 import * as fx from './slice-fixtures.js';
 import { factoredBistable, linearChemistry, nearBistableFold, openBase } from './stability-fixtures.js';
 
@@ -188,7 +187,9 @@ test('a state left in Newton\'s linear regime at a fold: twice the correction is
   }
 });
 
-test('the noise contrasts: orthogonal, blind to every polynomial below their degree, and sums of the differences', () => {
+test('the noise contrasts: orthogonal, blind to every polynomial below their degree, and sums of the differences', async () => {
+  // (imported here, so the tests above run against a tree without it)
+  const { contrasts } = await import('../src2/stability-error.js');
   const N = 22, from = 6, list = contrasts(N, from);
   assert.equal(list.length, N - from);
   const dot = (a, b) => a.reduce((s, x, i) => s + BigInt(x) * BigInt(b[i]), 0n);
