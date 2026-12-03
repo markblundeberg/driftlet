@@ -79,7 +79,7 @@
     "mos: consistency: modes": {
       "ok": 40,
       "of": 40,
-      "unsure": 30
+      "unsure": 27
     },
     "mos: warm sweep": {
       "ok": 40,
@@ -101,59 +101,59 @@
       "of": 40,
       "unsure": 0
     },
+    "cell: open circuit": {
+      "ok": 7,
+      "of": 8,
+      "unsure": 0
+    },
     "cell: cold at 0 V": {
-      "ok": 38,
-      "of": 38,
+      "ok": 39,
+      "of": 39,
       "unsure": 0
     },
     "cell: cold at bias": {
-      "ok": 38,
-      "of": 38,
+      "ok": 39,
+      "of": 39,
       "unsure": 0
     },
     "cell: grid": {
-      "ok": 37,
-      "of": 38,
-      "unsure": 2
+      "ok": 38,
+      "of": 39,
+      "unsure": 1
     },
     "cell: species order": {
-      "ok": 38,
-      "of": 38,
+      "ok": 39,
+      "of": 39,
       "unsure": 0
     },
     "cell: consistency: Y(0)": {
-      "ok": 32,
-      "of": 38,
+      "ok": 39,
+      "of": 39,
       "unsure": 0
     },
     "cell: consistency: modes": {
-      "ok": 38,
-      "of": 38,
+      "ok": 39,
+      "of": 39,
       "unsure": 26
     },
     "cell: warm sweep": {
-      "ok": 38,
-      "of": 38,
+      "ok": 39,
+      "of": 39,
       "unsure": 0
     },
     "cell: transient": {
-      "ok": 37,
-      "of": 38,
+      "ok": 38,
+      "of": 39,
       "unsure": 0
     },
     "cell: impedance": {
-      "ok": 28,
-      "of": 28,
+      "ok": 29,
+      "of": 29,
       "unsure": 0
     },
     "cell: consistency: amounts": {
       "ok": 8,
       "of": 8,
-      "unsure": 0
-    },
-    "cell: open circuit": {
-      "ok": 0,
-      "of": 2,
       "unsure": 0
     },
     "echem: cold at 0 V": {
@@ -212,69 +212,69 @@
       "unsure": 0
     },
     "echem: open circuit": {
-      "ok": 0,
-      "of": 7,
+      "ok": 3,
+      "of": 10,
       "unsure": 0
     },
     "react: open circuit": {
-      "ok": 0,
+      "ok": 15,
       "of": 15,
       "unsure": 0
     },
     "react: cold at 0 V": {
-      "ok": 25,
-      "of": 25,
+      "ok": 40,
+      "of": 40,
       "unsure": 0
     },
     "react: cold at bias": {
-      "ok": 25,
-      "of": 25,
+      "ok": 40,
+      "of": 40,
       "unsure": 0
     },
     "react: grid": {
-      "ok": 25,
-      "of": 25,
-      "unsure": 3
+      "ok": 40,
+      "of": 40,
+      "unsure": 5
     },
     "react: species order": {
-      "ok": 25,
-      "of": 25,
+      "ok": 40,
+      "of": 40,
       "unsure": 10
     },
     "react: consistency: Y(0)": {
-      "ok": 25,
-      "of": 25,
-      "unsure": 16
+      "ok": 40,
+      "of": 40,
+      "unsure": 25
     },
     "react: consistency: modes": {
-      "ok": 25,
-      "of": 25,
-      "unsure": 19
+      "ok": 40,
+      "of": 40,
+      "unsure": 29
     },
     "react: consistency: amounts": {
-      "ok": 25,
-      "of": 25,
+      "ok": 40,
+      "of": 40,
       "unsure": 0
     },
     "react: warm sweep": {
-      "ok": 25,
-      "of": 25,
+      "ok": 40,
+      "of": 40,
       "unsure": 0
     },
     "react: transient": {
-      "ok": 21,
-      "of": 25,
+      "ok": 40,
+      "of": 40,
       "unsure": 0
     },
     "junction: steady": {
-      "ok": 39,
+      "ok": 40,
       "of": 40,
       "unsure": 0
     },
     "junction: consistency: Y(0)": {
       "ok": 40,
       "of": 40,
-      "unsure": 1
+      "unsure": 0
     },
     "junction: consistency: modes": {
       "ok": 40,
@@ -282,14 +282,9 @@
       "unsure": 17
     },
     "junction: transient": {
-      "ok": 35,
+      "ok": 36,
       "of": 40,
       "unsure": 0
-    },
-    "junction: consistency: amounts": {
-      "ok": 1,
-      "of": 1,
-      "unsure": 1
     }
   },
   "failures": [
@@ -298,16 +293,9 @@
     "semi 6 · grid: on a grid twice as fine (243 → 479 nodes), the largest change is region 'L1' charge, 1.3592e-5 → 1.4145e-5 C/m² (0.039, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "semi 23 · grid: on a grid twice as fine (138 → 273 nodes), the largest change is the left contact's charge, -0.029409 → -0.02787 C/m² (0.052, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "semi 34 · consistency: modes: decay vs advance: left-vector projection; Richardson spread 1.19e+6 (differences' ratio 4.12), stability's bar 1.52e+5; the kick 1e-5 value -498770076392.22174 vs -498774381732.7385 (error 4.31e+6, tol 3.56e+6)",
-    "cell 2 · consistency: Y(0): Y(0) vs branch:  value 0 vs 1.1737239897945127e-20 (error 1.17e-20, tol 1.17e-27)",
-    "cell 3 · grid: on a grid twice as fine (81 → 159 nodes), the largest change is region 'cell' charge, 1.6746e-3 → 1.6993e-3 C/m² (0.015, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
-    "cell 5 · consistency: Y(0): Y(0) vs branch:  value 0 vs 7.724983229290185e-25 (error 7.72e-25, tol 7.72e-32)",
-    "cell 8 · transient: failed: step budget exhausted at t=3.41872110573259e-11: Newton exceeded 24 iterations at φ at x = 858.4 µm (node 172, region 'cell')",
-    "cell 13 · consistency: Y(0): Y(0) vs branch:  value 0 vs -3.7090649306354096e-28 (error 3.71e-28, tol 3.71e-35)",
+    "cell 3 · grid: on a grid twice as fine (81 → 159 nodes), the largest change is region 'cell' charge, 1.6897e-3 → 1.7144e-3 C/m² (0.014, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
+    "cell 8 · transient: failed: stalled at t=3.3949708206818394e-11: steps of dt ≈ 1.87e-16 s converge, dt ≈ 3.74e-16 s don't (Newton exceeded 24 iterations at φ at x = 85.29 µm (node 113, region 'cell'))",
     "cell 21 · open circuit: not ok: Newton stalled at iteration 7: no step down to 6.6e-54 of the full one shrinks the correction (θ 1.00); worst row the level of Li+ at x = 2.207 µm (node 50, region 'cell'), residual -1.598015694923534",
-    "cell 23 · consistency: Y(0): Y(0) vs branch:  value 0 vs -2.27696736972521e-22 (error 2.28e-22, tol 2.28e-29)",
-    "cell 28 · consistency: Y(0): Y(0) vs branch:  value 0 vs -2.8585294390157454e-34 (error 2.86e-34, tol 2.86e-41)",
-    "cell 35 · consistency: Y(0): Y(0) vs branch:  value 0 vs -6.860711355319363e-26 (error 6.86e-26, tol 6.86e-33)",
-    "cell 39 · open circuit: not ok: the Newton system could not be solved at iteration 12: the operator's border, the unknowns solved together after the blocks, is singular: the voltage of contact or port 'right' (its current held, or b",
     "echem 1 · grid: on a grid twice as fine (175 → 344 nodes), the largest change is left current, 68.36 → 76.144 A/m² (0.1, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "echem 6 · grid: on a grid twice as fine (171 → 335 nodes), the largest change is e- in metal: Cu2+ + 2 e- = Cu(s) at face 'metal|cell', -5.0090e-5 → -4.7602e-5 mol/(m²·s) (0.05, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "echem 7 · current-driven: no steady state at -0.6 V to find the limit: face cell|counter's diffuse layer on its left side is not a stable store at this state: its edge half-cell is 4.342e-8 m, and at a diffuse drop of -35.31 mV (λ_D 4.730e-7 m) it needs more than 2.464e-",
@@ -358,30 +346,9 @@
     "echem 33 · transient: not ok at rest: face metal|cell's diffuse layer on its right side is not a stable store at this state: its edge half-cell is 2.045e-9 m, and at a diffuse drop of 146.54 mV (λ_D 1.644e-8 m) it needs more than 2.230e-8",
     "echem 33 · impedance: no equilibrium to linearise about",
     "echem 39 · open circuit: not ok: Newton stalled at iteration 17: no step down to 1.1e-36 of the full one shrinks the correction (θ 1.77); worst row the level of e- at x = 1 µm (node 1, the right end of region 'metal'), residual -1.59",
-    "react 0 · open circuit: not ok: the Newton system could not be solved at iteration 0: the linear solve did not converge at rtol 1e-8 (stalled after 2 steps, backward error 1.00e+0, 218.0 digits lost)",
-    "react 1 · transient: failed: the voltage jump at t=0: Newton exceeded 24 iterations at φ at x = 122.4 µm (node 80, region 'r2') (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)",
-    "react 3 · open circuit: not ok: the Newton system could not be solved at iteration 0: the operator's border, the unknowns solved together after the blocks, is singular: 4 conserved amounts (the amount of M+ held in region 'r0' and w",
-    "react 5 · open circuit: not ok: terminal right's charge is in a conserved amount (a held current there), and it sits in its bulk contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a p",
-    "react 9 · open circuit: not ok: the Newton system could not be solved at iteration 0: the linear solve did not converge at rtol 1e-8 (stalled after 2 steps, backward error 1.00e+0, Infinity digits lost)",
-    "react 10 · open circuit: not ok: terminal right's charge is in a conserved amount (a held current there), and it sits in its bulk contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a p",
-    "react 13 · open circuit: not ok: the Newton system could not be solved at iteration 1: the operator's border, the unknowns solved together after the blocks, is singular: 4 conserved amounts (the amount of M+ held in region 'r0' and w",
-    "react 17 · open circuit: not ok: terminal right's charge is in a conserved amount (a held current there), and it sits in its bulk contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a p",
-    "react 19 · open circuit: not ok: terminal right's charge is in a conserved amount (a held current there), and it sits in its bulk contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a p",
-    "react 22 · open circuit: not ok: the Newton system could not be solved at iteration 1: the linear solve did not converge at rtol 1e-8 (stalled after 2 steps, backward error 2.88e-1, Infinity digits lost). The cold start put 'M+' at a",
-    "react 23 · open circuit: not ok: terminal right's charge is in a conserved amount (a held current there), and it sits in its bulk contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a p",
-    "react 24 · open circuit: not ok: the Newton system could not be solved at iteration 0: the linear solve did not converge at rtol 1e-8 (stalled after 1 steps, backward error 1.00e+0, 77.0 digits lost). The cold start put 'M+' at a rea",
-    "react 27 · open circuit: not ok: the Newton system could not be solved at iteration 0: the linear solve did not converge at rtol 1e-8 (stalled after 4 steps, backward error 1.00e+0, 189.3 digits lost)",
-    "react 29 · transient: threw: CallError advance: V.left: it is the only terminal anything passes (every other is sealed: no connected charged species, no capacitive or pinned plate), so by charge conservation its current is 0 at any drive a",
-    "react 30 · transient: threw: CallError advance: V.left: it is the only terminal anything passes (every other is sealed: no connected charged species, no capacitive or pinned plate), so by charge conservation its current is 0 at any drive a",
-    "react 31 · open circuit: not ok: the Newton system could not be solved at iteration 1: the linear solve did not converge at rtol 1e-8 (stalled after 3 steps, backward error 3.09e-1, 289.3 digits lost)",
-    "react 33 · open circuit: not ok: the Newton system could not be solved at iteration 0: the operator's border, the unknowns solved together after the blocks, is singular: 4 conserved amounts (the amount of Na+ held in region 'r1' and ",
-    "react 35 · open circuit: not ok: terminal right's charge is in a conserved amount (a held current there), and it sits in its bulk contact's Gauss readback: that law (the device's charge with its contact's) is not yet solved, only a p",
-    "react 39 · transient: threw: CallError advance: V.left: it is the only terminal anything passes (every other is sealed: no connected charged species, no capacitive or pinned plate), so by charge conservation its current is 0 at any drive a",
-    "junction 5 · steady: not ok: Newton stalled at iteration 20: no step down to 3.9e-21 of the full one shrinks the correction (θ 1.00); worst row the level of H+ at x = 237.7 µm (node 70, region 'b'), residual -7.06007504011294e-15",
-    "junction 5 · transient: failed: a null start from the c0 written pins each terminal driven by a current or through a resistance at its V at rest (a held current's terminal open, I = 0), and its steady solve refused: Newton stalled a",
-    "junction 18 · transient: failed: step budget exhausted at t=4.026770073480802e-22: the storage and flux at a cut of the level of Cl- at x = 0.3127 nm (node 1, region 'a') do not balance (from a null state, its first steps follow the ",
-    "junction 23 · transient: failed: step budget exhausted at t=7.118246392872333e-11: the storage and flux at a cut of the level of Cu2+ at x = 0.6574 nm (node 1, region 'a') do not balance (from a null state, its first steps follow the",
-    "junction 32 · transient: failed: step budget exhausted at t=3.212902660693922e-11: Newton exceeded 24 iterations at φ at x = 1.648 µm (node 64, region 'a') (from a null state, its first steps follow the cold guess's relaxation: dev.s",
-    "junction 39 · transient: failed: step budget exhausted at t=1.1160163968185698e-11: Newton exceeded 24 iterations at φ at x = 0 m (node 0, the left end of region 'a') (from a null state, its first steps follow the cold guess's relaxa"
+    "junction 18 · transient: failed: stalled at t=2.563164255651645e-23: steps of dt ≈ 7.08e-28 s converge, dt ≈ 2.83e-27 s don't (the storage and flux at a cut of the level of Zn2+ at x = 0.3127 nm (node 1, region 'a') do not balance) (",
+    "junction 23 · transient: failed: stalled at t=6.885950214266187e-11: steps of dt ≈ 1.41e-15 s converge, dt ≈ 2.82e-15 s don't (Newton exceeded 24 iterations at φ at x = 387.7 µm (node 407, the right end of region 'b')) (from a null s",
+    "junction 32 · transient: failed: stalled at t=2.5444792083391795e-11: steps of dt ≈ 2.62e-15 s converge, dt ≈ 5.25e-15 s don't (Newton exceeded 24 iterations at φ at x = 467.1 µm (node 236, the right end of region 'a')) (from a null ",
+    "junction 39 · transient: failed: stalled at t=7.324066586158685e-12: steps of dt ≈ 2.04e-15 s converge, dt ≈ 4.08e-15 s don't (Newton exceeded 24 iterations at φ at x = 0 m (node 0, the left end of region 'a')) (from a null state, it"
   ]
 }
