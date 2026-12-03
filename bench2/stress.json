@@ -27,7 +27,7 @@
       "unsure": 0
     },
     "semi: consistency: modes": {
-      "ok": 39,
+      "ok": 40,
       "of": 40,
       "unsure": 25
     },
@@ -244,7 +244,7 @@
     "react: consistency: Y(0)": {
       "ok": 40,
       "of": 40,
-      "unsure": 25
+      "unsure": 13
     },
     "react: consistency: modes": {
       "ok": 40,
@@ -290,7 +290,6 @@
   "failures": [
     "semi 4 · grid: on a grid twice as fine (224 → 439 nodes), the largest change is e-: e- + h+ = 0, -1.1069 → -1.199 mol/(m²·s) (0.077, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "semi 6 · grid: on a grid twice as fine (243 → 479 nodes), the largest change is region 'L1' charge, 1.3592e-5 → 1.4145e-5 C/m² (0.039, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
-    "semi 17 · consistency: modes: decay vs advance: left-vector projection; stability's bar 4.96e+3; the kick 1e-6 (advance refused at 1e-5: the starting state is algebraically inconsistent at φ at x = 3.381 µm (node 45, region 'L0')); λ from BDF2's recurrence at n = 8, 16 steps a leg: -122494671.4, -122494707.9 (|Δ|/|λ| 3.0e-7 against 1.6e-7; σ/|λ| 2.7e-9, 4.9e-8 from a tenth of the kick); the step counts DISAGREE: not BDF2 on these steps value -122494715.38175981 vs -122494707.88779274 (error 4.40e+1, tol 1.49e+4)",
     "semi 23 · grid: on a grid twice as fine (138 → 273 nodes), the largest change is the left contact's charge, -0.029409 → -0.02787 C/m² (0.052, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "cell 3 · grid: on a grid twice as fine (81 → 159 nodes), the largest change is region 'cell' charge, 1.6897e-3 → 1.7144e-3 C/m² (0.014, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "cell 21 · open circuit: not ok: Newton stalled at iteration 7: no step down to 6.6e-54 of the full one shrinks the correction (θ 1.00); worst row the level of Li+ at x = 2.207 µm (node 50, region 'cell'), residual -1.598015694923534",

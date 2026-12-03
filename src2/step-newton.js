@@ -212,7 +212,9 @@ export function stepNewton(model, opts, diagnostics, equationSize = model.layout
       else floor.length = 0;
       const k = floor.length;
       // The caller can retry these rows in a less noisy form even when a dip in the
-      // corrections prevents the round-off finish. The retry still has to converge. Whether the
+      // corrections prevents the round-off finish (advance.js: Gauss rows as their change over the
+      // step, the start's residual carried, held to stepTol with no floor; the absolute rows still to
+      // their row tolerance). The retry still has to converge. Whether the
       // corrections sit within floorTol doesn't decide it: four iterations whose rows all passed say
       // the rows can tell this point from no nearer one, whatever the correction reads. (Within
       // floorTol alone, the junctions of stress2 cases 23, 32 and 39 and cell 8 never retried: on a

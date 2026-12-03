@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import { isomers, resistor, diode, salt, chargedWell } from './slice-fixtures.js';
-import { bistable, linearChemistry, openBase } from './stability-fixtures.js';
+import { bistable, linearChemistry, nearBistableFold, openBase } from './stability-fixtures.js';
 import { brusselator, brusselatorWindow } from './branch-fixtures.js';
 
 // Leave the result assertions active when running these tests against the
@@ -150,11 +150,6 @@ test('a contour verdict succeeds even if the requested mode list is unresolved',
 });
 
 test('the nominal count can be withheld when a verified mode overlaps the axis', () => {
-  // (the withholding itself, where a verified mode is within its error of the axis: no device reaches
-  // it now. The pair below at 1e-3 s⁻¹ of damping on 1e6 s⁻¹ was the case while the state's radius was
-  // errorBound's 2e-8 RT, its bar 4e-2 though linear kinetics' rates don't move with the state; with the
-  // radius measured its bar is 2.9e-9, the contour's own uncertainty 3.5e-9, and below about 3e-8 of
-  // damping, where the bar would reach, the count can't separate the determinant from zero first)
   const contour = { unstable: 0 };
   assert.equal(assessContour('undecided', contour, { growing: 0, axisUncertain: true }), 'undecided');
   assert.equal(contour.nominalUnstable, 0);
@@ -166,6 +161,19 @@ test('the nominal count can be withheld when a verified mode overlaps the axis',
   assert.ok(result.modes.every((m) => m.lambda.re < -10 * m.error), JSON.stringify(result.modes.map((m) => [m.lambda, m.error])));
   counted(result, 0);
   assert.equal(result.verdict, 'stable');
+});
+
+test('near a fold the contour withholds its nominal count for a verified mode whose bar overlaps zero', () => {
+  const { def, records, exact } = nearBistableFold(1e-8, 1);
+  const r = analyze(def, { records, modes: 2 });
+  const [mode] = r.modes;
+  assert.ok(mode, r.reason);
+  assert.ok(Math.hypot(mode.lambda.re - exact, mode.lambda.im) <= mode.error);
+  assert.ok(Math.abs(mode.lambda.re) <= mode.error);
+  assert.equal(r.diagnostics.contour.nominalUnstable, 0);
+  assert.equal(r.diagnostics.contour.unstable, null);
+  assert.equal(r.verdict, 'undecided');
+  assert.match(r.diagnostics.contour.reason, /verified mode is within its reported error/);
 });
 
 test('a count in contradiction to a verified mode or complete decay is refused', () => {

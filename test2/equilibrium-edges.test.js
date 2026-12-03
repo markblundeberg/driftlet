@@ -12,6 +12,7 @@ import { FARADAY as F, GAS_CONSTANT } from '../src2/constants.js';
 import { saltCell } from './diffuse-fixtures.js';
 import { claimDevices } from './equilibrium-devices.js';
 import { compile as compilePublic } from '../src2/index.js';
+import { ownerOf } from '../src2/api.js';
 import { semiconductor, units } from '../src2/kit.js';
 
 const T = 298.15, VT = GAS_CONSTANT * T / F;
@@ -103,7 +104,42 @@ test('Y(0) where no dc path joins two terminals: exactly 0 where a terminal\'s c
   }
 });
 
-test('a held current through rate links at a strictly neutral (ε = 0) \'bulk\' end: its jump and a source behind R step, landing on the steady state', () => {
+test('a blocking face gives exact Y(0) zeros beside a conducting bath and port', () => {
+  const def = saltCell({ V: 0, analytic: false, grid: { hmin: 1e-7, hmax: 2e-7 } });
+  // The tap exchanges Na⁺ only with the left region. The right bath has no DC return path across
+  // the face, even while the tap and left bath exchange a nonzero current.
+  def.ports = [{ name: 'tap', region: 'a', from: 0.3e-6, to: 0.7e-6, V: 0, terminal: 'Na+',
+    species: { 'Na+': { type: 'conductance', G: 1e3 } }, offset: VT * Math.log(0.01) }];
+  const model = compile(def), rest = solve(model, null);
+  assert.ok(rest.ok, rest.reason);
+  const names = ['left', 'right', 'tap'];
+  const z = impedance(model, rest.state, { terminals: names, omegas: [0] });
+  assert.ok(z.ok, z.points[0].reason);
+  const currentsAt = (drive, v) => {
+    const s = solve(model, rest.state, { V: { ...rest.state.controls.V, [drive]: v } });
+    assert.ok(s.ok, s.reason);
+    return solution(model, s.state).terminals;
+  };
+  for (const [col, drive] of names.entries()) {
+    const h = 1e-3, plus = currentsAt(drive, h), minus = currentsAt(drive, -h);
+    for (const [row, response] of names.entries()) {
+      const slope = (plus[response].current - minus[response].current) / (2 * h);
+      const entry = row * names.length + col;
+      const label = `Y_${response},${drive}(0)`;
+      if (response === 'right' || drive === 'right') {
+        assert.equal(z.Y.re[entry], 0, label);
+        assert.ok(Math.abs(slope) < 1e-12, `${label}: steady difference ${slope}`);
+      } else {
+        assert.ok((drive === response ? slope : -slope) > 1e-4, `${label}: steady difference ${slope}`);
+        assert.ok(Math.abs(z.Y.re[entry] - slope) <= 1e-8 * Math.abs(slope),
+          `${label}: ${z.Y.re[entry]} vs steady difference ${slope}`);
+      }
+      assert.equal(z.Y.im[entry], 0, label);
+    }
+  }
+});
+
+test('a held current through rate links at a strictly neutral (ε = 0) \'bulk\' end: the projected jump agrees with a fast ramp', (t) => {
   // The base of bulk-advance.test.js at ε = 0, its right end 'bulk' (a pinned plate is refused beside
   // ε = 0: it needs a diffuse layer), every carrier there passed at a rate. A consistent t0⁺ exists:
   // the amounts kept, φ̂ arranges so the current is I through every cut (each box neutral), and V is
@@ -125,6 +161,23 @@ test('a held current through rate links at a strictly neutral (ε = 0) \'bulk\' 
   })) {
     const dev = compilePublic(base(right)), s2 = ok(dev.solve({ V: { right: 0.02 } }), label), s3 = ok(dev.solve({ from: s2, V: { right: 0.03 } }), label);
     const I2 = s2.terminals.right.current, I3 = s3.terminals.right.current;
+    // One fixed step leaves the projected t0⁺ sample in history, before integration can correct it.
+    const end = 1e-16;
+    const early = ok(dev.advance({ from: s2, by: end, step: end, I: { right: I3 } }), `${label}: first step`);
+    assert.equal(early.diagnostics.accepted, 1);
+    assert.equal(early.state.impulses.length, 1);
+    const { u, uLo, V: driveSample, time } = early.state.history.previous;
+    assert.equal(time, s2.state.time ?? 0);
+    const projected = solution(ownerOf(early).model, { ...early.state, u, uLo, driveSample, time, terminals: undefined });
+    const fastRamp = ok(dev.advance({ from: s2, by: end,
+      I: { right: { t: [0, 1e-4 * end, end], values: [I2, I3, I3] } },
+    }), `${label}: fast ramp`);
+    assert.equal(fastRamp.state.impulses?.length ?? 0, 0);
+    const difference = Math.abs(projected.terminals.right.V - fastRamp.terminals.right.V);
+    const reading = `${label}: V(t0⁺) ${projected.terminals.right.V}, fast ramp V(${end} s) ${fastRamp.terminals.right.V}, gap ${difference} V`;
+    assert.ok(difference < 1e-12, reading);
+    t.diagnostic(reading);
+
     // (the base relaxes in ~1e-12 s: at 1 ns each run is the steady state at 0.03 V)
     const jump = ok(dev.advance({ from: s2, by: 1e-9, I: { right: I3 } }), `${label}: a held current's jump`);
     close(jump.terminals.right.V, 0.03, 1e-8, `${label}: held at its current, the voltage`);

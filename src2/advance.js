@@ -26,13 +26,18 @@
 // a fixed step on summed balance rows where levels are weakly held. A successful retry keeps that
 // basis for later fixed steps at constant drive. A Newton solve that reaches its iteration cap
 // with its rows passing for its last four iterations, or a converged step whose storage audit (a
-// species cut, a stretch, a process) fails, retries ordinary Gauss rows as differences from the
-// step's start, with the start's absolute residual added back. That retry must reach stepTol and
-// pass the physical audits; once one has, later steps take that form first (diagnostics.gaussFirst),
-// and the ordinary rows again after a step it fails. (The absolute row rounds at ε_mach of a box's
-// charge, and below ε/σ that rounding moves the mode shifting φ and each level by z·δ at fixed
-// amounts, held by ε alone, by ε_mach·Δx·ℓ/λ_D² RT: 4e-7–4e-6 on the five stress2 transients that
-// stalled at femtosecond steps, past Newton's floor. test2/advance-gauss-floor.test.js.)
+// species cut, a stretch, a process) fails, retries ordinary Gauss rows as their changes from the
+// step's start, the start's residual carried (step-equation.js, its head). What the retry holds: Newton
+// to stepTol on those differenced rows, whose rounding is ε of what the step changes; the absolute
+// rows to their own row tolerance (their rounding, ε of a box's charge, is all they can say); and the
+// physical audits. Once one has converged, later steps take that form first (diagnostics.gaussFirst);
+// a step it fails is taken as any other, on the ordinary rows and their retries, and the mode ends
+// there (diagnostics.gaussFirstFallbacks). (The absolute row rounds at ε_mach of a box's charge, and
+// below ε/σ that rounding moves the mode shifting φ and each level by z·δ at fixed amounts, held by ε
+// alone, by ε_mach·Δx·ℓ/λ_D² RT: 4e-7–4e-6 on the five stress2 transients that stalled at femtosecond
+// steps, past Newton's floor. Repairing the residual to that rounding at each step, as the retry first
+// did, put the same 1e-6 RT into every step's state, outside the promise at rtol 1e-6; carried, twin
+// starts agree to 9e-9 RT there. test2/advance-gauss-floor.test.js.)
 // Adaptive stepping estimates a BDF2 step's endpoint error against a predictor through the last
 // three accepted samples (errorEstimate 'milne', the default: one Newton solve a step; its estimate, below,
 // says what it keeps and costs); a step with fewer than three accepted since the call's start (or
@@ -1069,16 +1074,19 @@ function attemptRun(model, state, drive, options, control, leases) {
   // voltage step took 59 iterations from the line, 54 from x). Adaptive steps follow the dynamics.
   const lean = new Float64Array(L.n), predU = new Float64Array(L.n), predLo = new Float64Array(L.n), potentialSlot = Uint8Array.from(L.kind, (k) => Number(k === 'phi' || k === 'level'));
   function solveStep(out, start, previous, h, last) {
-    out.u.set(start.u);
-    out.uLo.set(start.uLo);
-    if (predictFor === out) {
-      // (where Milne's estimate will judge this step and its predictor came closer than this linear start
-      // on the step before: Newton starts from the predictor, the quadratic through the last three states)
-      predictor(h, last, hOldest, out.u, out.uLo);
-    } else if (!fixed && previous && last > 0) {
-      for (let k = 0; k < L.n; k++) lean[k] = (start.u[k] - previous.u[k]) + (start.uLo[k] - previous.uLo[k]);
-      addToState(out.u, out.uLo, lean, h / last);
-    }
+    const guess = () => {
+      out.u.set(start.u);
+      out.uLo.set(start.uLo);
+      if (predictFor === out) {
+        // (where Milne's estimate will judge this step and its predictor came closer than this linear start
+        // on the step before: Newton starts from the predictor, the quadratic through the last three states)
+        predictor(h, last, hOldest, out.u, out.uLo);
+      } else if (!fixed && previous && last > 0) {
+        for (let k = 0; k < L.n; k++) lean[k] = (start.u[k] - previous.u[k]) + (start.uLo[k] - previous.uLo[k]);
+        addToState(out.u, out.uLo, lean, h / last);
+      }
+    };
+    guess();
     eqn.use(start, previous, h, last);
     // (a current- or resistance-driven terminal's row read at a cut: terminal-cuts.js)
     const cut = eqn.cutEquation(start.ws);
@@ -1093,15 +1101,24 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     lastEq = ordinary; lastRun = ordinaryRun;
     // (after a Gauss retry that converged, the next steps take that form first: the same rows, read
-    // with less rounding, held to stepTol with no floor, as the retry is; a step it fails is refused
-    // as it stands and the ordinary form taken again. Each retry costs the 24 iterations before it:
-    // junction 18 of stress2, retried at every step, took 67,823 factorizations, and 11,514 so)
+    // as their change over the step, held to stepTol with no floor, as the retry is. Each retry costs
+    // the 24 iterations before it: junction 18 of stress2, retried at every step, took 67,823
+    // factorizations, and 11,514 so. A step it fails is taken as a step out of the mode is: the ordinary
+    // rows with their floor, then the island and Gauss retries (this form's again, from where the
+    // ordinary rows stopped), and the mode ends there unless that retry converges. It doesn't end as
+    // the steps grow past ε/σ: the form holds there too, and ended once the steps had grown 100 or 10
+    // times, the ordinary rows stalled again or took their floor, at more cost (factorizations on
+    // cell 8 and junctions 18, 23, 32, 39 of stress2: 454, 11,641, 1,321, 310, 392 kept on; 855,
+    // 12,183, 2,123, 442, 482 at 100×; 2.0/gauss-retry-fix). Its absolute rows are audited at every
+    // step, check() in step-equation.js, so a carried residual that grew would end it there)
     if (preferAnchor && !island && eqn.anchorGauss()) {
       diagnostics.gaussFirst = (diagnostics.gaussFirst ?? 0) + 1;
       const first = ordinaryRun(ordinary, out);
       if (!first) return null;
+      diagnostics.gaussFirstFallbacks = (diagnostics.gaussFirstFallbacks ?? 0) + 1;
       preferAnchor = false;
-      return first;
+      eqn.anchorGauss(false);
+      guess();
     }
     const why = ordinaryRun(ordinary, out, newtonFloor);
     if (!why) return null;

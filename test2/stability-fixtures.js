@@ -59,6 +59,25 @@ export function linearChemistry(matrix, { diffusivity = 1e-9, cells = 8 } = {}) 
 
 export function bistable(rate, width, y0 = 0) {
   const constant = y0 * (width * width - y0 * y0);
+  return bistableConversion(y0, (y, c, volume, out) => {
+    out[0] = -volume * rate * (width * width - 3 * y * y) * c;
+    return -volume * rate * (y * (width * width - y * y) - constant);
+  });
+}
+
+// Retain the two close roots below the precision limit of the expanded cubic's constant.
+export function factoredBistable(gap, side) {
+  const lower = 0.25, upper = lower + gap, far = -0.5;
+  const y0 = side < 0 ? lower : upper;
+  const fixture = bistableConversion(y0, (y, c, volume, out) => {
+    const a = y - lower, b = y - upper, d = y - far;
+    out[0] = volume * c * ((a + b) * d + a * b);
+    return volume * a * b * d;
+  });
+  return { ...fixture, y: y0, rootRadius: gap / 2, exact: -side * gap * (y0 - far) };
+}
+
+function bistableConversion(y0, kinetics) {
   const def = isomers({ V: 0, muB: 0, cA: 1 + y0, cB: 1 });
   def.bulkReactions = [];
   def.grid = { minCells: 10 };
@@ -68,9 +87,8 @@ export function bistable(rate, width, y0 = 0) {
       const law = {
         name: 'bistable conversion', arity: 1,
         value([volume], x, out) {
-          const c = Math.exp(x[0] + Math.log(1000)), y = c - 1;
-          out[0] = -volume * rate * (width * width - 3 * y * y) * c;
-          return -volume * rate * (y * (width * width - y * y) - constant);
+          const c = Math.exp(x[0] + Math.log(1000));
+          return kinetics(c - 1, c, volume, out);
         },
       };
       records.push({ id: 'bistable', stores: [], holds: [], ties: [], unknowns: [],
@@ -82,4 +100,27 @@ export function bistable(rate, width, y0 = 0) {
       return records;
     },
   };
+}
+
+// Exact coefficients for the width-1/2 cubic. Bisect the selected root with 96 fractional bits,
+// since rounding the polynomial or using acos near its extremum would move the reference root.
+export function nearBistableFold(distance, side) {
+  const width = 0.5, rate = 20, fold = width / Math.sqrt(3);
+  const y0 = fold * (1 + side * distance);
+  const constant = y0 * (width * width - y0 * y0);
+  const unit = 1n << 96n, unitSquared = unit * unit, quarter = unitSquared / 4n;
+  const target = BigInt(constant * Number(unit)) * unitSquared;
+  const at = y => y * (quarter - y * y) - target;
+  const turn = BigInt(fold * Number(unit));
+  let [lo, hi] = side < 0 ? [unit / 4n, turn] : [turn, unit / 3n];
+  if (at(lo) * at(hi) >= 0n) throw new RangeError('the rounded cubic must bracket the selected root');
+  const increasing = side < 0;
+  while (hi - lo > 1n) {
+    const mid = (lo + hi) / 2n;
+    if ((at(mid) < 0n) === increasing) lo = mid;
+    else hi = mid;
+  }
+  const exact = Number(BigInt(rate) * (quarter - 3n * lo * lo)) / Number(unitSquared);
+  const y = Number(lo) / Number(unit);
+  return { ...bistable(rate, width, y0), y, rootRadius: Math.abs(y - fold), exact };
 }

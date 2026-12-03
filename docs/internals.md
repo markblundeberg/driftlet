@@ -866,18 +866,28 @@ level. Every original physical row and the cut audit still apply. After a succes
 the driver tries the island basis first on later fixed steps at unchanged drive.
 When Newton reaches its limit with every row passing for its last four iterations, or a
 converged step fails a storage audit (a species cut, a stretch, a process), ordinary Gauss rows
-can be retried as $`F(x_0) + \Delta F`$, with the changes in field and stored charge evaluated
-from the step's start $`x_0`$. The retry must meet the requested Newton correction tolerance and
-pass the absolute Gauss rows and the usual audits. The driver counts these retries in
+can be retried as $`\Delta F`$, the changes in field and stored charge from the step's start $`x_0`$,
+with the start's residual $`F(x_0)`$ carried, as beside a conductor. What the retry holds: Newton's
+correction to `stepTol` on the differenced rows, whose rounding is $`\epsilon_\text{mach}`$ of what
+the step changes; the absolute Gauss rows to their own row tolerance, at their rounding, which is
+$`\epsilon_\text{mach}`$ of a box's charge; and the usual audits. The driver counts these retries in
 `diagnostics.gaussRetries`; after one succeeds, later steps try the stable form first (counted in
-`diagnostics.gaussFirst`) and return to the ordinary rows after a step it fails. The absolute row
+`diagnostics.gaussFirst`). A step it fails is taken on the ordinary rows and their retries, as any
+other step, and the mode ends there (`diagnostics.gaussFirstFallbacks`). The absolute row
 sums a box's charge, $`F\sum_i |z_i| c_i \Delta x`$, and rounds at $`\epsilon_\text{mach}`$ of
 it. At steps far below $`\varepsilon/\sigma`$ the mode that shifts $`\hat\phi`$ by $`\delta`$
 and each level by $`z_i\delta`$ leaves every amount unchanged and is held by $`\varepsilon`$
 alone, so that rounding moves it by about $`\epsilon_\text{mach}\,\Delta x\,\ell/\lambda_D^2`$
 thermal units, $`\ell`$ the distance to the held end. On electrolytes $`10^5`$–$`10^6`$ Debye
 lengths long that was $`4\times10^{-7}`$–$`4\times10^{-6}`$, above Newton's floor, and five stress2
-transients stalled at femtosecond steps on it (test2/advance-gauss-floor.test.js).
+transients stalled at femtosecond steps on it (test2/advance-gauss-floor.test.js). Adding the start's
+computed residual back instead, $`F(x_0) + \Delta F`$, repairs it to that rounding at every step and
+so re-injects one rounding a step: at `rtol: 1e-6` five starts $`10^{-16}`$ RT apart ended up to
+$`7\times10^{-6}`$ RT apart, where the promise is $`1.1\times10^{-6}`$ RT a potential. Carried, they agree
+to $`10^{-8}`$, and over 1,000 fixed steps the carried absolute residual stayed within 1.2
+$`\epsilon_\text{mach}`$ of its row's scale. The mode doesn't end as steps grow past
+$`\varepsilon/\sigma`$: ended at 100 times the step that began it, the ordinary rows stalled again or
+took their floor, at up to 1.9 times the factorizations.
 The driver reports steps that fell back to BE because of their ratio in
 `diagnostics.ratioFallbacks` and the largest such ratio in `diagnostics.maxFallbackRatio`.
 By default (`errorEstimate: 'milne'`) a BDF2 step's error comes from the trial against a quadratic

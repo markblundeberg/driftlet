@@ -6,9 +6,9 @@
 // thermal units (ℓ the distance to the held end): 4e-7–4e-6 RT here, over the floor exit's 3.2e-7. Every
 // row passed at 1e-4–1e-3 of its floor, Newton's correction sat constant for 23 iterations, and each step
 // was a coin flip; the stall stop refused at t ~ 1e-11 s with steps of 1e-15 s, 1e-5 of ε/σ. Gauss's
-// stable form (its change from the step's start, the start's residual added back) now takes such a step
-// once the rows pass four iterations running, or once a converged step's storage audit fails, and the
-// next steps take it first. Before: each of these refused, "stalled at t=…".
+// stable form (its change over the step, the start's residual carried) now takes such a step once the
+// rows pass four iterations running, or once a converged step's storage audit fails, and the next steps
+// take it first. Before: each of these refused, "stalled at t=…".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/index.js';
@@ -37,8 +37,8 @@ function checked(r) {
   assert.deepEqual(bad.map((it) => `${it.name}: ${it.summary}`), []);
 }
 
-test('a step on a salt cell against a blocking electrode: the bulk\'s ohmic current, from a steady start', () => {
-  // (stress2 cell 8: started from a steady solve, not from seeds, so its start was not the cause)
+// stress2 cell 8 on the test's grid (72 nodes): NaCl with OH⁻ against a blocking electrode, at rest
+function cell8() {
   const c = { 'Na+': 691.5191266761378, 'Cl-': 489.89919448202335, 'OH-': 201.61993219411457 }, L = 0.0008758290756896417, C = 0.03901802932435284, dV = 0.06206241282983683;
   const def = {
     T: 300, library: [water(pick('Na+', 'Cl-', 'OH-'))],
@@ -48,6 +48,12 @@ test('a step on a salt cell against a blocking electrode: the bulk\'s ohmic curr
   };
   const dev = compile(def), rest = dev.solve({ V: { right: 0 } });
   assert.ok(rest.ok, rest.reason);
+  return { c, L, C, dV, dev, rest };
+}
+
+test('a step on a salt cell against a blocking electrode: the bulk\'s ohmic current, from a steady start', () => {
+  // (stress2 cell 8: started from a steady solve, not from seeds, so its start was not the cause)
+  const { c, L, C, dV, dev, rest } = cell8();
   // Far past ε/σ (6.0e-11 s) and far inside the RC time, the current is the bulk's, ΔV·σ/L, decaying as
   // e^(−t/τ), τ = (L/σ)·C_s with C_s the electrode's C in series with the diffuse layer's ε/λ_D
   const RT = GAS_CONSTANT * 300, eps = 78.3 * EPS0, z = { 'Na+': 1, 'Cl-': -1, 'OH-': -1 };
@@ -62,6 +68,37 @@ test('a step on a salt cell against a blocking electrode: the bulk\'s ohmic curr
     assert.ok(Math.abs(a.terminals.right.current / expected - 1) < 1e-4, `${a.terminals.right.current} A/m² at ${t} s, analytic ${expected}`);
     assert.ok(a.diagnostics.gaussRetries >= 1, 'the step the rounding stalled is retried in Gauss\'s stable form');
   }
+});
+
+test('a tight call through the stable form keeps its promise: twin starts agree, and each is within it of a far tighter run', () => {
+  // The review of 3 Dec (2.0/review-dec3, F1): the stable form read F(x₀) + ΔF, the start's absolute
+  // row added back, with that evaluation's rounding in it, so each step re-injected one rounding of the
+  // absolute row, the 4e-7–4e-6 RT Newton had stalled on. Five starts differing by 1e-16 RT in the low
+  // words (half a rounding unit of a box's charge, which the cell forgets in ε/σ = 6.0e-11 s, 16 times
+  // over by 1 ns) ended up to 7.1e-6 RT apart at rtol 1e-6, whose promise is (rtol + atol) RT = 1.1e-6
+  // RT a potential, and 5.5e-6 RT from the run at rtol 1e-9: outside it, ok. With the start's residual
+  // carried (ΔF alone, as beside a conductor), 9.1e-9 apart and 8.7e-9 from it.
+  const { dV, dev, rest } = cell8();
+  const VT = (GAS_CONSTANT * 300) / FARADAY, call = { by: 1e-9, V: { right: dV } };
+  const runs = [0, 1, 2, 3, 4].map((seed) => {
+    let s = 12345 + seed;
+    const rnd = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648 - 0.5; };
+    const from = seed === 0 ? rest.state : { ...rest.state, uLo: Float64Array.from(rest.state.uLo, (v) => v + 1e-16 * rnd()) };
+    const a = dev.advance({ from, ...call, rtol: 1e-6 });
+    assert.ok(a.ok, a.reason);
+    assert.ok(a.diagnostics.gaussRetries >= 1, 'the call goes through the stable form');
+    return a;
+  });
+  const reference = dev.advance({ from: rest.state, ...call, rtol: 1e-9 });
+  assert.ok(reference.ok, reference.reason);
+  const apart = (a, b) => Math.max(...a.phi.map((p, i) => Math.abs(p - b.phi[i]) / VT));
+  let twins = 0, off = 0;
+  for (const a of runs) {
+    off = Math.max(off, apart(a, reference));
+    for (const b of runs) twins = Math.max(twins, apart(a, b));
+  }
+  // (a tenth of the promise, 1.1e-7 RT, for each)
+  assert.ok(twins < 1.1e-7 && off < 1.1e-7, `twins ${twins.toExponential(2)} RT apart, ${off.toExponential(2)} RT from the tighter run`);
 });
 
 test('a liquid junction from its seeds, past the first nanosecond', () => {

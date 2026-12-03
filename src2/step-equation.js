@@ -26,10 +26,20 @@
 // first step 1.6e-23 s). So is a closed charge cluster's (clusters.js: a strictly neutral node, a
 // face between two such sides), and in a step too short for its transport to pin its potential one
 // of them becomes its charge continuity: the rule the jump's projection follows at h = 0.
-// For an ordinary Gauss row that stalls Newton near its root, the retry reads F(old) + ΔF
-// from the start of the step. This keeps the same equation while the iterates' changes of
-// charge stay smooth below the rounding of their absolute values. The finish also checks F(new)
-// from the ordinary assembly, at the original row tolerance.
+// For an ordinary Gauss row that stalls Newton near its root, advance's retry reads it the same way,
+// as ΔF from the start of the step, the start's residual carried: Newton then holds the differenced row
+// to stepTol, its rounding ε of what the step changes, and check() holds the absolute row F(new), from
+// the ordinary assembly, to its own row tolerance (its rounding is ε of the box's charge; a carried
+// residual that grew would be refused there, and over 1,000 fixed steps of stress2's cell 8 it stayed
+// within 1.2 ε of the row's scale). Adding the start's computed residual back instead, F(old) + ΔF,
+// repairs the residual to that rounding at every step, and so re-injects one rounding of the absolute
+// row a step: five starts of cell 8 1e-16 RT apart ended 7.1e-6 RT apart at rtol 1e-6, whose promise
+// is 1.1e-6 RT (the review of 3 Dec, F1), and beside donnan.test's floating gate the kick grew as 1/h
+// and steps halved to underflow; carried, 9.1e-9 RT apart, and the gate's lag linear in t down to
+// 1e-13 s (2.0/gauss-retry-fix). The price: the start's residual is the rounding the ordinary step before
+// it put in, and carried it is a fixed charge the carriers screen, about one rounding in the stored
+// amounts that no mode's decay takes away (stress2 semi 17's decay check, its twins at a 1e-7 kick, read
+// 2e-7 of λ of noise where they had read 3e-9).
 // The reading's equation (useReading, for state-current.js's Ramo weight) is the step's matrix at
 // h = 0 with every row the trajectory solves as a rate read as one: a rate row that stores nothing,
 // a terminal's row whose own part stores nothing beside a conductor's rows folded in, a closed
@@ -111,8 +121,9 @@ function symbolicPart(model) {
   // continuity sets its V, only h × the window's ionic current, which a step far below the window's
   // charging time C/g loses (the react family's review, L2: a 0.05 V jump beside donnan.test's gate,
   // every call of 1e-9 s or less refused, naming rows elsewhere; 1e-8 s steps from 7.8e-11 s; with
-  // advance's Gauss retry on Newton's rounding floor the 1e-9 s call is followed, within 2% of linear
-  // from the 1e-8 s call's lag, and 1e-10 s refused, now naming the gate). The jump
+  // advance's Gauss retry on Newton's rounding floor, its start's residual carried, the calls of 1e-9
+  // down to 1e-13 s are followed, within 2% of linear from the 1e-8 s call's lag, and 1e-16 s refused,
+  // naming the gate). The jump
   // (step-start.js) puts its continuity on the gate's row: at h = 0 that row, ΔQ = 0, is what the kept
   // amounts and the Gauss rows already say. Named where a step fails, gateNote)
   const blockingGates = allPlates.size === plateSlots.size ? [] : closedClusters(L, { joins: (st) => allPlates.get(st.terminal) ?? null, eligible: () => true, frees, counts })
@@ -393,10 +404,11 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     return Math.abs(hi + lo) + 8 * EPS * gross + levelFloor(sensitivity, pairResolution);
   }
 
-  function incrementGauss(list, x, anchor) {
+  // a Gauss row as its change over the step, the start's residual carried (the head)
+  function incrementGauss(list, x) {
     for (const { row, channels, stores } of list) {
-      incrementAcc[0] = anchor ? old.ws.Fhi[row] : 0;
-      incrementAcc[1] = anchor ? old.ws.Flo[row] : 0;
+      incrementAcc[0] = 0;
+      incrementAcc[1] = 0;
       for (const [c, w] of channels) addTerm(incrementAcc, w, channelChange(c, x), 0);
       for (const [st, w] of stores) addTerm(incrementAcc, w, storeChange[st.index], 0);
       F[row] = incrementAcc[0];
@@ -432,8 +444,8 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       scale[r] = w * ws.scale[r] + storageGross[r];
       sensitivity[r] = w * ws.rowJ[r];
     }
-    if (gaussIncrement) incrementGauss(gaussIncrement, x, false);
-    if (anchoredGauss) incrementGauss(anchoredGauss, x, true);
+    if (gaussIncrement) incrementGauss(gaussIncrement, x);
+    if (anchoredGauss) incrementGauss(anchoredGauss, x);
     for (const st of L.stores) {
       if (st.row < 0 || st.row >= n) continue;
       const r = st.row;
@@ -927,8 +939,9 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       }
       return note;
     },
-    anchorGauss() {
-      anchoredGauss = anchorRows();
+    // the ordinary Gauss rows read as their change over the step (the head), or (on false) as themselves again
+    anchorGauss(on = true) {
+      anchoredGauss = on ? anchorRows() : null;
       return anchoredGauss !== null;
     },
     // (its lease on the model's symbolic part, symbolicLease: once the caller is done with it)
