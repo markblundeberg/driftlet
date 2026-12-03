@@ -181,6 +181,40 @@ test('the decay check takes the largest kick advance runs: 1e-5 refused, 1e-6 ju
   assert.match(d.note, /the kick 1e-6 \(advance refused at 1e-5: the starting state is algebraically inconsistent/);
 });
 
+// The Gauss retry's form, entered mid-run: stress2's semi 17 (Node 22's draws), a silicon stack with a lit,
+// recombining n⁺ sliver at −0.127 V, λ −1.2249e8 s⁻¹. Its ordinary Gauss rows can't be held to the check's
+// stepTol, so every run from the solve's state enters the retry's form at its own step, carrying its own
+// residual (consistency.js, under STEP): the ± runs came to rest apart, and the step counts read λ 1.25e-6
+// of it apart, 2.0e-6 with BDF2's coefficients planted off by δ = 1e-5 (3.5e-7 of λ), each passed on a twin
+// σ of 6e-7. From the state warmed into the form: 2.2e-11 apart (7.3e-11 on Node 24), each within 1e-10 of
+// λ, and the δ = 1e-5 plant read 3.505e-7 apart, failed (2.0/semi17).
+test('the decay check from a state in the Gauss retry\'s form: semi 17\'s counts agree to rounding', async () => {
+  const { compile: compileDef } = await import('../src2/index.js');
+  const { ownerOf } = await import('../src2/api.js');
+  const { stateModel } = await import('../src2/carry.js');
+  const ohmic = { V: 0, terminal: 'e-', phi: 'bulk', species: { 'e-': { type: 'equilibrium', offset: 0 }, 'h+': { type: 'equilibrium', offset: 0 } } };
+  const def = {
+    T: 300,
+    library: [{ species: [{ name: 'e-', z: -1 }, { name: 'h+', z: 1 }], materials: { Si: { epsr: 11.9, T: 300, data: { semiconductor: 'Si' }, species: {
+      'e-': { D: 0.0038777999679653298, mu0: 0, cRef: 47.491417321172015, band: 'conduction' },
+      'h+': { D: 0.001163339990389599, mu0: 108468.81037302513, cRef: 51.476711082389244, band: 'valence' } } } } }],
+    regions: [{ name: 'L0', material: 'Si', length: 0.000007309916037950814 }, { name: 'L1', material: 'Si', length: 3.13555758967862e-7, donors: 0.3481274266950428 },
+      { name: 'L2', material: 'Si', length: 0.000006152308382410006 }],
+    contacts: { left: ohmic, right: ohmic },
+    bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 7.972772885383848e-8, tauP: 7.972772885383848e-8 } } }],
+    light: { sun: { material: 'Si', flux: 0.004155507174260402, alpha: 104483.9948340691, to: 0.000013775780179328682 } },
+    grid: { hmin: 6.796277798275519e-10, hmax: 5.785045163812231e-7, ratio: 1.1616218577325343 },
+  };
+  const r = compileDef(def).solve({ V: { right: -0.12722316381987198 } });
+  assert.ok(r.ok, r.reason);
+  const { model } = ownerOf(r), c = checkConsistency(stateModel(model, r.state) ?? model, r.state, { drivers: { branch: false } });
+  const d = byName(c, 'decay vs advance');
+  assert.equal(d?.pass, true, show(c));
+  assert.equal(d.agreement.pass, true, d.note);
+  assert.match(d.note, /warmed into the Gauss retry's form/);
+  assert.ok(d.agreement.difference <= 1e-9 * Math.abs(d.value), d.note);
+});
+
 // The decay check reads λ back through BDF2's recurrence (consistency.js, judgeDecay). On y' = −y over
 // two legs (n steps to t1 = 0.5, n more to t2 = 1.5, the first step BE), a scheme of b·(1 + δ), a = 1 +
 // b/q (δ = 0: BDF2; consistent at any δ, first order unless δ = 0), every step BE, or the step ratio
@@ -264,7 +298,10 @@ test('the decay check reads λ back through BDF2\'s recurrence: a scheme that is
   assert.match(odd.note, /aren't the recurrence's/);
   // a twin refused, and a δn projection: λ judged, the agreement not asserted
   for (const [d, why] of [[judgeDecay(good, pattern, lam, 1e-7, t1, t2, () => ({ fail: 'refused' })), /a tenth of the kick was refused/],
-    [judgeDecay(good, pattern, lam, 1e-7, t1, t2, exact(good), { loose: true }), /no left vector/], [judgeDecay(good, pattern, lam, 1e-7, t1, t2, exact(good), { floored: 3 }), /Newton's floor/]]) {
+    [judgeDecay(good, pattern, lam, 1e-7, t1, t2, exact(good), { loose: true }), /no left vector/], [judgeDecay(good, pattern, lam, 1e-7, t1, t2, exact(good), { floored: 3 }), /Newton's floor/],
+    // (and a run, or a twin, that entered the Gauss retry's form mid-run: its own residual carried, not 1/ε)
+    [judgeDecay(good, pattern, lam, 1e-7, t1, t2, exact(good), { retried: 2 }), /2 runs entered the Gauss retry's form mid-run/],
+    [judgeDecay(good, pattern, lam, 1e-7, t1, t2, (n) => ({ ...exact(good)(n), retries: 1 })), /a tenth of the kick entered the Gauss retry's form/]]) {
     assert.equal(d.pass, true, d.note);
     assert.equal(d.agreement.pass, null, d.note);
     assert.match(d.note, why);
