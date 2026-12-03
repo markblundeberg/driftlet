@@ -655,11 +655,24 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       // The amount can move at the resolution of its compensated activity even
       // when both the increment and the computed correction vanish.
       let drift = levelFloor(a * Math.abs(ws.amount[j]) + (a + b) * Math.abs(old.ws.amount[j]), pairResolution);
+      // Its inputs' change under the last correction, and that change's rounding, 8ε of its terms
+      // (as a channel's, motion() above): the factor's answer for each slot is good to ε of its size,
+      // so where the correction is the mode that moves φ̂ and each level by z·δ at fixed amounts, an
+      // input reading η − z·φ̂ moves by an ulp of δ, or by exactly 0. (Without the gross, a quiet box
+      // whose last correction cancelled to 0 was held to the history term's rounding alone: BDF2's
+      // b·ΔS_old, ΔS_old an ulp of the step before's δ, 0.35–0.53 of ε·|slope|·Σ|w·δ| at react 1's
+      // failing stores, against a flux of 1e-34 mol/m² a step: every fixed step of 1e-13 to 1e-10 s
+      // at a held current refused, "the storage and flux at a cut … do not balance", a coin flip on
+      // which box's correction cancelled exactly. 2.0/jump-refusals; test2/advance-jump-refusals.test.js)
       for (let k = 0; k < st.inputs.length; k++) {
         const f = st.inputs[k].form;
-        let dInput = 0;
-        for (let i = 0; i < f.slots.length; i++) dInput += f.weights[i] * correction[f.slots[i]];
-        drift += a * Math.abs(ws.slopes[st.offset + k] * dInput);
+        let dInput = 0, gross = 0;
+        for (let i = 0; i < f.slots.length; i++) {
+          const v = f.weights[i] * correction[f.slots[i]];
+          dInput += v;
+          gross += Math.abs(v);
+        }
+        drift += a * Math.abs(ws.slopes[st.offset + k]) * (Math.abs(dInput) + 8 * EPS * gross);
       }
       rowStorageDrift[row] += drift;
       if (s >= 0) {
