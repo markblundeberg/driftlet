@@ -153,7 +153,7 @@ import { lawsOf } from './steady.js';
 import { stateFacts, weightOf } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
-import { pairResolution } from './row-floor.js';
+import { pairResolution, lendFlow } from './row-floor.js';
 import { islandsOf, islandBorder, factorPencil, steadyLinearization } from './linear-analysis.js';
 
 const OPTIONS = {
@@ -479,6 +479,9 @@ function impedanceRun(model, state, options = {}) {
       fixedFloor[row] = 1;
     });
   }
+  // (the rows a closure's velocity alone feeds, lent v's resolution at each ω below)
+  const flowRows = (L.closures ?? []).filter((cl) => cl.flow && cl.free >= 0).map((cl) => cl.free);
+  const lent = flowRows.length ? new Float64Array(L.n) : null;
   const bWeight = [0, 0], solveOptions = { rtol: opts.rtol, atol, xtol: opts.xtol, maxSteps: opts.maxSteps, lo: xLo, correction: dx };
   // (without its laws a closed amount's mode is held by iωM alone, which each row's floor can't see
   // below ω ~ 1e-23: the factor's probe is then the only check, so laws: false always probes)
@@ -559,6 +562,16 @@ function impedanceRun(model, state, options = {}) {
       continue;
     }
     for (let r = 0; r < n + nb; r++) if (!fixedFloor[r]) atol[r] = pairResolution * (rowJ[r] + sAbs * rowM[r]);
+    // A balance fed by a closure's velocity alone (a liquid's solvent that alone takes room: its
+    // diffusive flux is identically 0, its flux c·v) reads no potential, so at ω = 0 its floor above
+    // is 0 and the factor's rounding in δv (1e-21 m/s where δv is exactly 0: a sealed cell's dc
+    // response moves no volume) is all of its terms, backward 1 at every step ("stalled after 0
+    // steps"). It is known as well as v is, which the other rows resolve: row-floor.js lendFlow,
+    // Newton's and branch's floor, here from these floors
+    if (lent) {
+      lendFlow(L, ws, atol, lent.fill(0));
+      for (const r of flowRows) if (!fixedFloor[r]) atol[r] = Math.max(atol[r], lent[r]);
+    }
     bWeight[0] = sr; bWeight[1] = w;
     let op;
     try {

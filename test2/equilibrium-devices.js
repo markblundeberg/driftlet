@@ -96,8 +96,8 @@ export function claimDevices() {
   // the left, both ions at the right, S blocked, a port on X⁻. (Each species of a cross term reaches a
   // terminal: at a uniform equilibrium a one-sided cross term between a terminal's species and one no
   // terminal passes is a constant rescaling of the latter, invisible at the ports; with X⁻ only blocked,
-  // M₊₋ at half its size passed the reciprocity check, and here it fails it by 1.1e-4.) (ω = 0: impedance
-  // refuses it, singular there, the report's finding; Y(0) is left out)
+  // M₊₋ at half its size passed the reciprocity check, and here it fails it by 1.1e-4.) (ω = 0 is in:
+  // impedance refused it until its solvent's rows, c_S·v alone, were lent v's resolution there)
   {
     const L = 1e-4, held = (V, both) => ({ V, terminal: 'Li+', species: { 'Li+': { type: 'equilibrium', offset: 0 }, ...(both && { 'X-': { type: 'equilibrium', offset: 0 } }) }, phi: 'bulk' });
     out['Maxwell–Stefan: a concentrated Li⁺ X⁻ in S, a port on X⁻'] = { def: {
@@ -105,7 +105,7 @@ export function claimDevices() {
       materials: { el: { epsr: 0, species: { 'Li+': { mu0: 0 }, 'X-': { mu0: 0 }, S: { mu0: 0 } }, maxwellStefan: { closure: { volumes: { 'Li+': 0, 'X-': 0, S: 1e-4 } }, D: { 'Li+|S': 3e-10, 'X-|S': 7e-10, 'Li+|X-': 1e-10 } } } },
       regions: [{ name: 'el', material: 'el', length: L, c0: { 'Li+': 1000, 'X-': 1000 } }], contacts: { left: held(0), right: held(0, true) }, grid: { hmin: L / 10, hmax: L / 10 },
       ports: [port({ region: 'el', from: 0.3 * L, to: 0.6 * L, species: 'X-', C: 0 })],
-    }, omegas: AC };
+    } };
   }
   // drawn kinetics at an affinity of 0 bitwise: Butler–Volmer and Marcus–Hush–Chidsey across the layer
   out['drawn Butler–Volmer, its affinity 0 bitwise'] = { def: drawnCell({ alpha: 0.5 }) };
