@@ -199,9 +199,11 @@
 //   came back at its steady state to 2e-11, ok, where the truth is a cycle from −28% to +45% (the
 //   review's M1). The carried error doesn't see it once the steps are at rest (they commit no error to
 //   carry there); it does while they damp the oscillation: at b = 2.02, 1e-3 off, in calls of 100 s, the
-//   first five ended 4–15× their scale unjudged, and judged the first two rerun and the chain follows the
-//   cycle as it grows (−12% … +11% by 1500 s, the truth −12% … +15%), its phase said past the promise
-//   (advance.state-error); in one call to 1500 s the steps are at rest by the end. Where
+//   first five ended 4–15× their scale unjudged, and judged every call reruns (from the third on its own
+//   error, what it carried in being past 3×) and the chain follows the cycle as it grows (its largest
+//   |x/x* − 1| over the last eight call ends 0.142, the same chain at rtol 1e-6 0.145), its phase said past
+//   the promise from the second call on (advance.state-error); in one call to 1500 s the steps are at
+//   rest by the end. Where
 //   the steps followed an oscillation into the state the call ends at, a warning says so
 //   (advance.unstable-rest, from stability() there: restCheck, below); a start at the steady state
 //   itself, one so near it that the steps outgrow the period within the first cycle (b = 2.1, 1e-6 off),
