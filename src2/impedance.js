@@ -101,9 +101,14 @@
 // every column's solve converged, each current's round-off is within currentTol of its size, and
 // the readings agree. An exact zero is an answer at DC from a reading with no conduction terms (a
 // blocking terminal's iω·δQ: exactly 0 whatever δx, so the other readings' disagreement is δx's,
-// not the current's), and at any ω from a reading with no terms at all (nothing charged reaches
-// the terminal) or from a response that is exactly zero (a terminal whose voltage nothing reads);
-// anywhere else it is underflow, refused. An ω > 0 whose product with the device's
+// not the current's), and at DC for a terminal whose conduction reaches no other terminal's
+// (dcReach: its dc current charges a closed region, 0 in any state; its readings must sit within
+// ten times their round-off of 0, or it is refused as a misread structure), and at any ω from a
+// reading with no terms at all (nothing charged reaches the terminal) or from a response that is
+// exactly zero (a terminal whose voltage nothing reads); anywhere else it is underflow, refused.
+// At DC an entry no dc path carries, between terminals that each share their conduction with
+// another, is the field's alone (across a blocking face, a capacitor): 0 at an equilibrium but not
+// by structure, so where it is the state's rounding it is refused naming that. An ω > 0 whose product with the device's
 // smallest storage coefficient is below 2^-1022/ε (~1e-292) is refused: products there lose their
 // digits to the subnormal range (1e-315 rad/s read the salt cell's C·ω 30% off). A Z = 1/Y beyond
 // the double range is refused too (Y is kept). Otherwise points[q] says why, and its Y, Z, currents
