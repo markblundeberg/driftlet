@@ -8,7 +8,7 @@ import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import * as fx from './slice-fixtures.js';
 import * as sf from './stability-fixtures.js';
-import { checkConsistency, modeAmplitude } from './consistency.js';
+import { checkConsistency, modeAmplitude, orderOf, bdf2Rate } from './consistency.js';
 import { stability } from '../src2/stability.js';
 
 const run = (def) => {
@@ -179,4 +179,60 @@ test('the decay check takes the largest kick advance runs: 1e-5 refused, 1e-6 ju
   const d = byName(c, 'decay vs advance');
   assert.equal(d?.pass, true, show(c));
   assert.match(d.note, /the kick 1e-6 \(advance refused at 1e-5: the starting state is algebraically inconsistent/);
+});
+
+// The order the decay check's extrapolation assumes (consistency.js, ORDER_FLOOR). With rates λ + a·h
+// (a first-order history: every step BE, or BDF2's coefficients moved off second order but still
+// consistent) Richardson's h² elimination leaves r2 − λ = a·h₀/6, which is exactly its spread, so the
+// λ comparison passes at any a; the differences' ratio is what sees it. On y' = −y over the check's own
+// legs (N/3 steps to t1 = 0.5, 2N/3 to t2 = 1.5): BDF2's rates pass, BE's (ratio 1.97) and BDF2 with
+// b = (1 + δ)/2, a = 1 + b at δ = 1e-3 (3.94) fail while λ passes, rates whose measured noise can't
+// separate 4 from 2 aren't judged, and steps that aren't the recurrence's aren't either. Then a device:
+// the forward diode's order is judged, and its ratio is BDF2's on those steps to 1e-6.
+test('the decay check asserts BDF2\'s order: a first-order history fails it where λ alone passes', () => {
+  const NS = [48, 96, 192], lam = -1, t2 = 1.5, pattern = NS.map(() => [true, false]);
+  // the legs' rate under a two-step scheme with b = (1 + δ)/2 (δ = 0: BDF2), or BE throughout
+  const rate = (N, scheme) => {
+    const z = (lam * t2) / N, n1 = N / 3;
+    let older = NaN, old = 1, atT1 = 1;
+    for (let k = 1; k <= N; k++) {
+      const b = 0.5 * (1 + scheme), a = 1 + b;
+      const next = k === 1 || scheme === 'be' ? old / (1 - z) : (a * old + b * (old - older)) / (a - z);
+      older = old; old = next;
+      if (k === n1) atT1 = old;
+    }
+    return Math.log(old / atT1);
+  };
+  const exact = (rates) => (N) => ({ rate: rates[NS.indexOf(N)] });
+  const richardson = (r) => {
+    const r1 = (4 * r[1] - r[0]) / 3, r2 = (4 * r[2] - r[1]) / 3;
+    return { error: Math.abs(r2 - lam), tol: 3 * Math.abs(r2 - r1) };
+  };
+  // (the recurrence is bdf2Rate's: the same rates at δ = 0)
+  for (const N of NS) assert.ok(Math.abs(rate(N, 0) - bdf2Rate((lam * t2) / N, N, true, false)) < 1e-12, `N = ${N}: ${rate(N, 0)} vs ${bdf2Rate((lam * t2) / N, N, true, false)}`);
+  const good = NS.map((N) => rate(N, 0));
+  const ok = orderOf(good, pattern, lam, t2, NS, exact(good));
+  assert.equal(ok.pass, true, ok.note);
+  assert.ok(Math.abs(ok.expected - 4.05907) < 1e-5, `BDF2's ratio on these steps: ${ok.expected}`);
+  for (const [what, scheme, want] of [['BE', 'be', 1.97], ['δ = 1e-3', 1e-3, 3.94]]) {
+    const r = NS.map((N) => rate(N, scheme)), R = richardson(r), o = orderOf(r, pattern, lam, t2, NS, exact(r));
+    assert.ok(R.error <= R.tol, `${what}: λ alone passes (${R.error} ≤ ${R.tol})`);
+    assert.equal(o.pass, false, `${what}: ${o.note}`);
+    assert.ok(Math.abs(o.ratio - want) < 0.01, `${what}: ratio ${o.ratio}`);
+  }
+  // rates at their rounding: 1e-5 of λ apart from their twins at a tenth of the kick
+  const noisy = orderOf(good.map((r, i) => r + [3e-6, -2e-6, 1e-6][i]), pattern, lam, t2, NS, (N) => ({ rate: good[NS.indexOf(N)] + 1e-4 }));
+  assert.equal(noisy.pass, null, noisy.note);
+  assert.match(noisy.note, /order not resolved/);
+  // a BE step past a leg's start: not the recurrence's steps
+  const odd = orderOf(good, [[true, false], '32 + 64 steps, 2 + 0 of them BE', [true, false]], lam, t2, NS, exact(good));
+  assert.equal(odd.pass, null, odd.note);
+  assert.match(odd.note, /aren't the recurrence's/);
+  // a twin advance refused
+  const refused = orderOf(good, pattern, lam, t2, NS, () => ({ fail: 'refused' }));
+  assert.equal(refused.pass, null, refused.note);
+  assert.match(refused.note, /a tenth of the kick was refused/);
+  const d = byName(run(fx.diode({ Va: 0.3 })), 'decay vs advance');
+  assert.equal(d?.order?.pass, true, d?.note);
+  assert.ok(Math.abs(d.order.ratio / d.order.expected - 1) < 1e-6, d.note);
 });
