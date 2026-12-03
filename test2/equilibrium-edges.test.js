@@ -1,5 +1,7 @@
 // Four edges the equilibrium claim (test2/equilibrium-claim.test.js) left open, each measured and
-// then answered or refused with its cause: a Maxwell–Stefan liquid's dc admittance; ...
+// then answered or refused with its cause: a Maxwell–Stefan liquid's dc admittance; Y(0) where no
+// dc path joins two terminals (an exact zero by structure, or, where only the field couples them, a
+// refusal that says so); ...
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
@@ -7,6 +9,8 @@ import { solve } from '../src2/steady.js';
 import { solution } from '../src2/readout.js';
 import { impedance } from '../src2/impedance.js';
 import { FARADAY as F, GAS_CONSTANT } from '../src2/constants.js';
+import { saltCell } from './diffuse-fixtures.js';
+import { claimDevices } from './equilibrium-devices.js';
 
 const T = 298.15, VT = GAS_CONSTANT * T / F;
 
@@ -48,3 +52,51 @@ test('a sealed Maxwell–Stefan cell\'s dc admittance: Y(0) solved (its solvent\
   }
 });
 
+test('Y(0) where no dc path joins two terminals: exactly 0 where a terminal\'s conduction reaches no other (a pseudo-capacitance, a blocking face), refused naming the field where only it couples them; a leaky face of 1e20 Ω·m² is still a path', () => {
+  const VT0 = VT, port = (name, region, V) => ({ name, region, from: 0.3e-6, to: 0.7e-6, V, terminal: 'Na+', species: { 'Na+': { type: 'conductance', G: 1e3 } }, offset: VT0 * Math.log(0.01) });
+  const y0 = (def, terms) => {
+    const m = compile(def), s = solve(m, null);
+    assert.ok(s.ok, s.reason);
+    terms ??= m.terminals.map((t) => t.name);
+    return { m, s, terms, z: impedance(m, s.state, { terminals: terms, omegas: [0] }) };
+  };
+  // The adsorbing port at rest (S0 + OH⁻ = Cads + e⁻ on Langmuir sites, a bath right, the left sealed).
+  // At dc the reaction's δrate is 0 (Cads and S0, immobile, have no other channel: their balances force
+  // it), so the bath's dc conduction reaches no other terminal, nor the metal's: every Y(0) is exactly
+  // 0, in any state (Kirchhoff on a closed charge). Before: "the current at ω = 0 rad/s (terminal right,
+  // driven at right) isn't resolved: 7.2207e-26 … at best to 7.22e-26"
+  {
+    const { z, terms } = y0(claimDevices()['adsorption through a reaction: the adsorbing port at rest'].def);
+    assert.ok(z.points[0].ok, z.points[0].reason);
+    assert.deepEqual(terms, ['left', 'right', 'metal']);
+    assert.ok([...z.Y.re, ...z.Y.im].every((v) => v === 0), `Y(0) ${[...z.Y.re]}`);
+  }
+  // The blocking salt cell with a port each side ({left, pa} in 'a', {right, pb} in 'b'): Y_left,right(0)
+  // couples two terminals that each share their conduction with another, through the face's field
+  // alone: 0 at an equilibrium, but not by structure (off one, a field effect), and here the state's
+  // rounding: refused, saying so. Before: "isn't resolved: 6.1622e-27 … at best to 6.16e-27", a
+  // numerical failure's words
+  {
+    const d = { ...saltCell({ V: 0.1, grid: { hmin: 1e-7, hmax: 2e-7 } }), ports: [port('pa', 'a', 0), port('pb', 'b', 0.1)] };
+    const { z } = y0(d);
+    assert.ok(!z.points[0].ok && /^Y_left,right at ω = 0 rad\/s isn't resolved: no dc path reaches left's conduction from right, so the two couple through the field alone \(across a blocking face or a capacitor\), which moves a dc current only off equilibrium: at an equilibrium it is 0, and here it reads .* the state's rounding.*take Y at a small ω > 0$/.test(z.points[0].reason), z.points[0].reason);
+    // (without the ports each terminal is alone: every entry exactly 0)
+    const two = y0(saltCell({ V: 0.1, grid: { hmin: 1e-7, hmax: 2e-7 } })).z;
+    assert.ok(two.points[0].ok && [...two.Y.re].every((v) => v === 0), two.points[0].reason);
+  }
+  // A leaky face (Na⁺ by a conductance G) is a dc path, however weak: G = 1e-20 S/m² reads −G to 1e-6
+  // between the two baths; beside the ports 1e-12 reads −G, and 1e-23, which the readings resolve to
+  // 2e-26 only, is refused as unresolved, neither zeroed nor blamed on the field (1e-20 there sits at
+  // the line, 2e-6 of itself, and goes either way with the last digit of V_T)
+  for (const [G, ports, want] of [[1e-20, false, -1e-20], [1e-12, true, -1e-12], [1e-23, true, null]]) {
+    const d = saltCell({ V: 0.1, grid: { hmin: 1e-7, hmax: 2e-7 } });
+    d.interfaces[0].species['Na+'] = { type: 'conductance', G };
+    if (ports) d.ports = [port('pa', 'a', 0), port('pb', 'b', 0.1)];
+    const { z } = y0(d), p = z.points[0];
+    if (want === null) assert.ok(!p.ok && /^the current at ω = 0 rad\/s \(terminal left, driven at right\) isn't resolved: /.test(p.reason), `G ${G}: ${p.reason}`);
+    else {
+      assert.ok(p.ok, `G ${G}, ports ${ports}: ${p.reason}`);
+      assert.ok(Math.abs(z.Y.re[1] - want) < 1e-6 * Math.abs(want), `G ${G}, ports ${ports}: Y_left,right(0) ${z.Y.re[1]}`);
+    }
+  }
+});

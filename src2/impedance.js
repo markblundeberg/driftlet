@@ -165,6 +165,73 @@ const OPTIONS = {
 const EPS = Number.EPSILON;
 const NORMAL = 2.2250738585072014e-308 / EPS; // (products below it have lost digits to the subnormal range)
 
+// The dc reach (ω = 0), by structure. At DC a balance row's storage drops out, leaving Σ ν·δrate over
+// the channels that feed it = 0; a row only one channel feeds (an adsorbate on its sites, an immobile
+// reactant) forces that channel's δrate to 0, so it carries nothing at DC: pruned, repeatedly. The
+// channels left that carry species and have slopes (a constant rate, a light's, has no δrate) join
+// rows into components, through which a dc current can pass. By charge conservation per channel
+// (Σ z·ν = 0 over its ends, checked), Σ over a component's charged supplies of z·δR is −Σ over its
+// solved rows of z·(their balance), 0 at DC. So a terminal whose charged supplies share no component
+// with another terminal's carries no dc current, in any state, whatever drives the device: its row
+// of Y(0) is exactly 0 (a blocking face's far side, a pseudo-capacitance). Returns { alone[t], apart(a, b) }.
+function dcReach(L, n, nt) {
+  const rows = n + L.readbacks.length;
+  const gauge = (r) => (r < n ? L.gauge[r] : L.readbacks[r - n].gauge);
+  const live = L.channels.map((c) => c.carries === 'species' && (c.slot >= 0 || c.inputs.length > 0) && c.ends.some(({ nu }) => nu !== 0));
+  const feeds = new Map();
+  L.channels.forEach((c, i) => {
+    if (!live[i]) return;
+    for (const { row, nu } of c.ends) {
+      if (nu === 0 || row >= n || L.rowKind[row] !== 'balance') continue;
+      if (!feeds.has(row)) feeds.set(row, new Set());
+      feeds.get(row).add(i);
+    }
+  });
+  const queue = [...feeds.keys()].filter((r) => feeds.get(r).size === 1);
+  while (queue.length) {
+    const r = queue.pop(), set = feeds.get(r);
+    if (set.size !== 1) continue;
+    const [i] = set;
+    live[i] = false;
+    for (const { row } of L.channels[i].ends) {
+      const f = feeds.get(row);
+      if (f?.delete(i) && f.size === 1) queue.push(row);
+    }
+  }
+  const parent = Int32Array.from({ length: rows }, (_, r) => r);
+  const find = (r) => { while (parent[r] !== r) r = parent[r] = parent[parent[r]]; return r; };
+  const conserving = new Uint8Array(rows).fill(1);
+  L.channels.forEach((c, i) => {
+    if (!live[i]) return;
+    let charge = 0;
+    for (const { row, nu } of c.ends) charge += gauge(row) * nu;
+    const root = find(c.ends[0].row);
+    for (const { row } of c.ends) parent[find(row)] = root;
+    if (charge !== 0) conserving[root] = 0;
+  });
+  // (a non-conserving channel taints its component, whichever root it ends up under)
+  const tainted = new Set();
+  for (let r = 0; r < rows; r++) if (!conserving[r]) tainted.add(find(r));
+  const supplies = new Map(), drivenFrom = new Map();
+  const add = (m, k, t) => { if (!m.has(k)) m.set(k, new Set()); m.get(k).add(t); };
+  L.readbacks.forEach((rb, k) => { if (rb.kind === 'supply' && rb.gauge !== 0) add(supplies, find(n + k), rb.terminal); });
+  L.channels.forEach((c, i) => {
+    if (!live[i]) return;
+    const root = find(c.ends[0].row);
+    for (const x of c.inputs) {
+      for (const [t] of x.drive) add(drivenFrom, root, t);
+      for (const sl of x.form.slots) { const t = L.terminalSlot.indexOf(sl); if (t >= 0) add(drivenFrom, root, t); }
+    }
+  });
+  // (a terminal with no charged supply is read by its charge alone, conduction-free: the readings' own rule)
+  const own = (t) => [...supplies].filter(([, set]) => set.has(t)).map(([root]) => root);
+  const alone = Array.from({ length: nt }, (_, t) => own(t).length > 0 && own(t).every((root) => supplies.get(root).size === 1 && !tainted.has(root)));
+  // apart(a, b): no component a supplies is supplied or driven by b (b reaches a at DC only through
+  // the field: φ across a blocking face or a capacitor, which moves no current at an equilibrium)
+  const apart = (a, b) => own(a).every((root) => !tainted.has(root) && !supplies.get(root).has(b) && !drivenFrom.get(root)?.has(b));
+  return { alone, apart };
+}
+
 // (a + ib)/(c + id), Smith's scaling
 function cdiv(a, b, c, d, out) {
   if (Math.abs(c) >= Math.abs(d)) {
@@ -423,6 +490,7 @@ function impedanceRun(model, state, options = {}) {
   const noTerms = new Uint8Array(nr).fill(1), conductionFree = new Uint8Array(nr).fill(1);
   for (const t of terms) { noTerms[t.reading] = 0; if (!t.im) conductionFree[t.reading] = 0; }
   // flatten the terms for the loop
+  const dc = dcReach(L, n, nt);
   const T = terms.length;
   // (each term's coefficient is the operator's own, a slope times a small integer, the charge it
   // carries and its scatter weight: exact, so the readings are the functionals the rows hold to;
@@ -632,11 +700,21 @@ function impedanceRun(model, state, options = {}) {
           if (!(R.terminal === a || (ends && R.of === a))) continue;
           if (best < 0 || resolution[r] < resolution[best]) best = r;
         }
-        const sb = readings[best].sign, re = sb * value[4 * best], im = sb * value[4 * best + 2], res = resolution[best];
+        const sb = readings[best].sign, res = resolution[best];
+        let re = sb * value[4 * best], im = sb * value[4 * best + 2];
         const size = Math.hypot(re, im);
+        // At DC a terminal alone in its dc components (dcReach) carries exactly 0, in any state: what
+        // its readings hold is δx's error, which must be within its round-off of 0 (beyond it, the
+        // structure was misread: refused, never zeroed)
+        const dcZero = sAbs === 0 && dc.alone[a];
+        if (dcZero && !(size <= 10 * res)) {
+          why = `the current at ${at} (terminal ${model.terminals[a].name}, driven at ${model.terminals[b].name}) is 0 by structure (no dc path joins ${model.terminals[a].name} to another terminal), but ${readings[best].at} reads ${re.toExponential(4)} + ${im.toExponential(4)}i A/(V·m²), beyond ten times its round-off ${res.toExponential(2)}`;
+          break;
+        }
+        if (dcZero) { re = 0; im = 0; }
         // (at DC a reading with no conduction terms, a blocking terminal's iω·δQ, is exactly 0 by its
         // structure, whatever δx: the other readings' disagreement is then δx's error, not the current's)
-        const structural = sAbs === 0 && conductionFree[best] && !noTerms[best];
+        const structural = dcZero || (sAbs === 0 && conductionFree[best] && !noTerms[best]);
         for (let r = 0; r < nr && !structural; r++) {
           const R = readings[r];
           if (r === best || !(R.terminal === a || (ends && R.of === a))) continue;
@@ -657,9 +735,17 @@ function impedanceRun(model, state, options = {}) {
         if (why) break;
         // an exact zero is an answer only at DC (a blocking port's readback is iω·δQ alone) or from a
         // reading with no terms at all (nothing charged reaches the terminal); elsewhere it is underflow
-        const exactZero = res === 0 && size === 0 && (sAbs === 0 || noTerms[best] || silent);
+        const exactZero = dcZero || (res === 0 && size === 0 && (sAbs === 0 || noTerms[best] || silent));
         if (!(res <= opts.currentTol * size && size > 0) && !exactZero) {
-          why = size === 0
+          // (at DC between terminals no dc path joins, the field alone couples them: across a blocking
+          // face or a capacitor, a change of φ that moves a current only off equilibrium, through rates
+          // whose affinities aren't 0. At an equilibrium it is 0, but that rests on the state, not the
+          // structure: a transconductance far smaller than the device's scale isn't told from the state's
+          // rounding, so the number is refused with its cause, never zeroed)
+          const field = sAbs === 0 && a !== b && dc.apart(a, b) && size <= 10 * res;
+          why = field
+            ? `Y_${model.terminals[a].name},${model.terminals[b].name} at ${at} isn't resolved: no dc path reaches ${model.terminals[a].name}'s conduction from ${model.terminals[b].name}, so the two couple through the field alone (across a blocking face or a capacitor), which moves a dc current only off equilibrium: at an equilibrium it is 0, and here it reads ${re.toExponential(4)} A/(V·m²) to ${res.toExponential(2)}, the state's rounding, not resolvable against itself. Read it as 0 if the device is at equilibrium, or take Y at a small ω > 0`
+            : size === 0
             ? `the current at ${at} (terminal ${model.terminals[a].name}, driven at ${model.terminals[b].name}) reads exactly 0 (${readings[best].at}), which only a terminal nothing charged reaches can carry at nonzero rate: its terms underflow`
             : `the current at ${at} (terminal ${model.terminals[a].name}, driven at ${model.terminals[b].name}) isn't resolved: ${re.toExponential(4)} + ${im.toExponential(4)}i A/(V·m²) ` +
               `at best to ${res.toExponential(2)} (${readings[best].at})`;

@@ -77,13 +77,15 @@ export function claimDevices() {
   // a charged well behind barriers (faces of dipole 0, μ° steps), at rest between its two contacts
   out['barriers: the charged well, B = 8, both contacts at 0'] = { def: (() => { const d = fx.chargedWell(8); return { ...d, contacts: { ...d.contacts, right: { ...d.contacts.right, V: 0 } }, grid: { hmin: 5e-9, hmax: 2e-8 } }; })() };
   // neutral isomers A ⇌ B between pinned plates, at 0.1 V (no charge moves: equilibrium at any V)
-  out['a neutral bulk reaction: isomers between pinned plates at 0.1 V'] = { def: { ...fx.isomers(), grid: { hmin: 1e-7, hmax: 2e-7 } }, omegas: AC };
+  out['a neutral bulk reaction: isomers between pinned plates at 0.1 V'] = { def: { ...fx.isomers(), grid: { hmin: 1e-7, hmax: 2e-7 } } };
   // diffuse layers: the blocking salt cell, its layers analytic (ε = 0) and resolved, a port each side
+  // (ω = 0 left out: across the face only the field couples {left, pa} to {right, pb}, 0 at an
+  // equilibrium but not by structure, so impedance refuses it naming that: equilibrium-edges.test.js)
   const ports2 = (V) => [port({ name: 'pa', region: 'a', from: 0.3e-6, to: 0.7e-6, species: 'Na+', offset: VT * Math.log(0.01) }), port({ name: 'pb', region: 'b', from: 0.3e-6, to: 0.7e-6, V, species: 'Na+', offset: VT * Math.log(0.01) })];
   out['a diffuse layer, analytic: the blocking salt cell at 0.1 V'] = { def: { ...saltCell({ V: 0.1, grid: { hmin: 1e-7, hmax: 2e-7 } }), ports: ports2(0.1) }, omegas: AC };
   out['a diffuse layer, resolved: the blocking salt cell at 0.1 V'] = { def: { ...saltCell({ V: 0.1, analytic: false, grid: { hmin: 5e-9, hmax: 1e-7, ratio: 1.3 } }), ports: ports2(0.1) }, omegas: AC };
   // an inner plane with an adsorbate (inner-fixtures' bath cell), blocking, at 0.05 V
-  out['adsorption on an inner plane: Cl⁻ on Pt at 0.05 V'] = { def: bathCell(0.05, { ads: { species: 'Cl-', mu0: -10e3, sites: 1e-5, g: 0, k: 1e3 }, grid: { hmin: 2e-7, hmax: 1e-6 } }), omegas: AC };
+  out['adsorption on an inner plane: Cl⁻ on Pt at 0.05 V'] = { def: bathCell(0.05, { ads: { species: 'Cl-', mu0: -10e3, sites: 1e-5, g: 0, k: 1e3 }, grid: { hmin: 2e-7, hmax: 1e-6 } }) };
   // Debye–Hückel: NaCl 100 mol/m³, resolved, a bath left, a capacitive plate right
   out['Debye–Hückel: NaCl between a bath and a plate at 0.05 V'] = { def: {
     T, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }],
@@ -113,7 +115,7 @@ export function claimDevices() {
   // Marcus at its rest potential: the Fe³⁺/Fe²⁺ cell (marcus-fixtures), the metal open-circuit first
   out['Marcus–Hush–Chidsey at rest: the Fe³⁺/Fe²⁺ cell'] = { def: atRest(mfx.feCell({ lambda: mfx.eV(0.6) }, 0), 'left') };
   // adsorption through a reaction: the adsorbing port (S0 + OH⁻ = Cads + e⁻ on Langmuir sites) at rest
-  out['adsorption through a reaction: the adsorbing port at rest'] = { def: atRest(mfx.adsorbing({ lambda: mfx.eV(0.4) }, { drive: { I: 0 } }), 'metal'), omegas: AC };
+  out['adsorption through a reaction: the adsorbing port at rest'] = { def: atRest(mfx.adsorbing({ lambda: mfx.eV(0.4) }, { drive: { I: 0 } }), 'metal') };
   // Hodgkin–Huxley gates at a Donnan equilibrium: A⁻ blocked at the membrane, Na⁺ K⁺ Cl⁻ in the ratio 2
   // across, the inside bath at −V_T ln 2 (each permeant ion's level equal on both sides), a port inside
   // on K⁺. The gates' rows aren't detailed-balanced (their rates are fitted, not a free energy's), so

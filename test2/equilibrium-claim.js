@@ -91,7 +91,10 @@ export function equilibriumClaim(def, { omegas = decades(-2, 14, 1), dV = 1e-6, 
   const size = (q) => Math.max(...held.map((_, a) => Math.hypot(...y(q, a, a))));
   // a pair's own scale, √(|Y_aa|·|Y_bb|) (|H_ab| ≤ √(H_aa·H_bb) for a PSD H: a weak coupling between two
   // strong terminals isn't judged against them), never below 1e-9 of the largest
-  const pair = (q, a, b) => Math.max(Math.sqrt(Math.hypot(...y(q, a, a)) * Math.hypot(...y(q, b, b))), 1e-9 * size(q));
+  // (where Y(ω) is 0 throughout by structure, Y(0) of a blocking or pseudo-capacitive device, the
+  // reference is the nearest ω's that isn't: a relative test against 0 is no test, 0/0 passed vacuously)
+  const ref = (q) => { if (size(q) > 0) return size(q); for (let p = 0; p < omegas.length; p++) if (size(p) > 0) return size(p); return 0; };
+  const pair = (q, a, b) => Math.max(Math.sqrt(Math.hypot(...y(q, a, a)) * Math.hypot(...y(q, b, b))), 1e-9 * ref(q));
   // current: against V_T times the largest |Y_aa| over the lowest ω's (a thermal voltage's worth)
   const sol = solution(model, state), Iscale = VT * Math.max(...omegas.map((_, q) => size(q)).slice(0, 3));
   let worst = 0, where = null;
@@ -103,7 +106,6 @@ export function equilibriumClaim(def, { omegas = decades(-2, 14, 1), dV = 1e-6, 
   // reciprocity and passivity, per ω relative to that ω's largest |Y_aa|
   let rec = 0, recAt = null, pas = 0, pasAt = null, dis = 0, disAt = null;
   for (let q = 0; q < omegas.length; q++) {
-    const big = size(q);
     for (let a = 0; a < n; a++) {
       for (let b = a + 1; b < n; b++) {
         const u = y(q, a, b), v = y(q, b, a), r = Math.hypot(u[0] - v[0], u[1] - v[1]) / pair(q, a, b);
@@ -112,12 +114,12 @@ export function equilibriumClaim(def, { omegas = decades(-2, 14, 1), dV = 1e-6, 
       // Re Y_aa against the dissipation of column a (energy[q][a]: x is column a's response)
       const e = energy[q][a];
       if (e) {
-        const d = (F * F / model.RT) * e.total, r = Math.abs(y(q, a, a)[0] - d) / Math.hypot(...y(q, a, a));
+        const d = (F * F / model.RT) * e.total, r = Math.abs(y(q, a, a)[0] - d) / Math.max(Math.hypot(...y(q, a, a)), 1e-9 * ref(q));
         if (r >= dis) { dis = r; disAt = `ω ${omegas[q]}, ${held[a]}: Re Y ${y(q, a, a)[0]} vs (F²/RT)·Σ g|δA|² ${d}`; }
       }
     }
     // (on D^(−1/2)·H·D^(−1/2), D the |Y_aa|: each terminal at its own scale, its diagonal ≤ 1)
-    const d = held.map((_, a) => Math.max(Math.hypot(...y(q, a, a)), 1e-9 * big));
+    const d = held.map((_, a) => Math.max(Math.hypot(...y(q, a, a)), 1e-9 * ref(q)));
     const h = hermitianRange(n, (a, b) => y(q, a, b).map((v) => v / Math.sqrt(d[a] * d[b]))), r = Math.max(0, -h.least);
     if (r >= pas) { pas = r; pasAt = `ω ${omegas[q]}: least eigenvalue of (Y + Yᴴ)/2 ${h.least}, largest ${h.largest}`; }
   }
