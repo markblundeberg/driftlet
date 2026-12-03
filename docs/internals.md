@@ -976,11 +976,16 @@ theirs). Each potential's tolerance is $`(\mathrm{rtol} + \mathrm{atol})`$ RT we
 level, where `concentrationAtol` is set (none by default: every amount relative to itself), to
 $`c_\mathrm{atol}\,v/(\partial S/\partial\eta)`$ where that is larger, $`v`$ its store's measure (an
 amount under $`c_\mathrm{atol}v/\mathrm{rtol}`$ held to $`c_\mathrm{atol}v`$ on its level as on its amount,
-weighed at each step's start; the floor intensive, so one concentration on any grid), and any potential past 40 RT of motion since the promise began to $`1/40`$ of its largest
-excursion, its start and excursion carried in `state.carried.excursion` (and mapped by `carry()` as the
-error is). (A first try at $`\kappa = 1`$, kept where everything read within twice its scale, was removed:
-it saved 2–7% at rtol 1e-3 and 1e-4 and cost 16% at 1e-6, and the fifteen devices came out less accurate
-under it; 2.0/promise-scales.) An adaptive BE step
+weighed at each step's start; the floor intensive, so one concentration on any grid), and any potential
+past 40 RT of motion since the promise began to $`1/40`$ of its largest excursion, its start and excursion
+carried in `state.carried.excursion` (and mapped by `carry()` as the error is). A motion is measured
+against the terminals held at a voltage (a level's against $`z`$ times their $`\hat V`$, as the electrical
+gauge moves them), the least over them, so which end is grounded doesn't decide which potentials are
+loose; and the largest excursion is a peak hold, which only a new start (a solve's state) brings down,
+since the error taken while loose is still carried. (A first try at $`\kappa = 1`$, kept where
+everything read within twice its scale, was removed: on the fifteen devices it saved 2% at rtol 1e-3 and
+7% at 1e-4 and cost 16% at 1e-6, and they came out less accurate under it; bench2's adaptive advances,
+where it saved most, rose 1.04–1.29× without it, 9.2% over all its benches; 2.0/promise-scales.) An adaptive BE step
 carries its own error from its half steps, $`2(\text{coarse} - \text{fine})`$, where the Taylor defect
 $`(h^2/2)\dot F`$ counted a relaxation the step damps as truncation (233× the truth after the CV's vertex). The returned state also carries each
 face tie's flux or displacement

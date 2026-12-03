@@ -79,6 +79,26 @@
 //   a chain of calls measures from the promise's start as one call does (measured from each call's own
 //   start, the cell's second leg read the V error it carried in at 32.7× a scale reset to absolute, where
 //   a carried-in 3× refuses at once).
+//   A motion is measured against the terminals held at a voltage, a level's against z times their V̂ (as the
+//   electrical gauge moves them: φ̂ + s, η_i + z_i·s, V̂_t + s), the least over them, and against the ground
+//   where no terminal holds one (excursionRefs). So which end of a device is grounded doesn't decide which
+//   potentials are loose: a diode stepped by −3 V loosened 232 of its rows grounded at one end and 238 at the
+//   other, measured from the ground, at a weight of 2.9; 147 either way now, at 1.78, the same steps. A held
+//   voltage is exact, so a row's absolute error is its error against each; a floating V isn't, and counts
+//   only as a potential (judged against it too, the rows that ride on the Fe cell's run-away V held the call
+//   to 29,080 factorizations, and judged on their motion against it, its V came out 1.95× its scale against
+//   0.67×: 2.0/promise-followup). A common-mode motion against every held voltage still counts, as the Fe
+//   cell's electrolyte does.
+//   The largest excursion is a peak hold: it only grows from the promise's start, and nothing but a new
+//   start (a solve's state, a promise: false call's, a cold start) brings it down. A potential that ran away
+//   and came back stays loose: the diode stepped to −3 V and back to 0 V for 1 µs has every potential within
+//   4e-15 RT of where it began and its loosest still weighed 1.78; a 10 V pulse that returns would leave the
+//   frames after it as loose as at its peak, by the same rule (not measured). That is deliberate: the error the steps took while it was loose
+//   is still carried, and a scale that tightened on the way back would judge it at a tolerance it was never
+//   held to. A level of charge z moves z times as far as φ̂ in a motion against the terminals and is weighed
+//   so, its V_i (μ̄/zF) held in volts as φ̂ is; its ln c is held by its amount's own check, relative to itself,
+//   whatever z (on the Fe cell at 0.2 s against a Richardson reference: Fe³⁺'s ln c within 4.9e-4 RT, Fe²⁺'s
+//   4.4e-5, the z = ±1 ions' 3.2e-5).
 // - every stored amount within rtol of itself, its level held to match: a level is an unknown and its
 //   amount a function of it, so a level held to (rtol + atol) RT holds its species' amount relative to
 //   itself, a 1 nM trace's foot as tightly as the majority and a seed at 1e-30 mol/m³ as tightly as either.
@@ -418,6 +438,14 @@ const EXCURSION = 40;
 // more factorizations, no ratio: 2.0/promise-followup).
 const AMOUNT_FLOOR = 1e-30;
 
+
+// Which columns of state.carried.excursion.most a potential's excursion is the least over (advance's head): each
+// terminal held at a voltage (its V an exact drive, no unknown), and the ground, last, where none is.
+// → Uint8Array(terminals + 1), 1 where it counts.
+export function excursionRefs(L) {
+  const nT = L.terminalSlot.length, none = !L.terminalSlot.some((ts) => ts < 0);
+  return Uint8Array.from({ length: nT + 1 }, (_, t) => ((t < nT ? L.terminalSlot[t] < 0 : none) ? 1 : 0));
+}
 
 // Each store's absolute floor in mol (per unit of cross-section, planar): concentrationAtol, a number or a
 // map by species name (a device species', or a port's or face's surface species', every one of that name),
@@ -884,17 +912,49 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (levelW[r] > 1) floored[r] = 1;
     }
   }
+  // (each potential's motion is measured against each terminal held at a voltage, a level's against z times
+  // its V̂, as the electrical gauge moves them, φ̂ + s, η_i + z_i·s, V̂_t + s: layout.js. A row's excursion is
+  // the least over those terminals of its largest motion against each since the promise began, so which of
+  // them is grounded doesn't decide which rows are loose, and a common-mode motion against all of them, a
+  // floating V's run-away, still counts. A held voltage is exact, so a row's own error is its error against
+  // each. potMostT holds each row's against every terminal, r·nRef + t (a current-held one's kept for when
+  // its drive switches), and against the ground last; potMost the least that counts: the held voltages',
+  // or the ground's where no terminal holds one. A floating V's own row isn't measured against itself.)
+  const nRef = nT + 1, refFrom = new Float64Array(nRef), potMostT = new Float64Array(L.n * nRef);
   const potFrom = new Float64Array(L.n), potMost = new Float64Array(L.n);
+  const termV = (p, t) => (t === nT ? 0 : L.terminalSlot[t] >= 0 ? p.u[L.terminalSlot[t]] + p.uLo[L.terminalSlot[t]] : p.V[t]);
+  const counts = excursionRefs(L);
   const ex = !carryLost && state?.carried?.E && state.carried.excursion;
   if (ex) {
-    if (!(ex.from instanceof Float64Array && ex.from.length === L.n && ex.from.every(Number.isFinite) && ex.most instanceof Float64Array && ex.most.length === L.n && ex.most.every((x) => Number.isFinite(x) && x >= 0))) return fail('invalid carried error (state.carried.excursion)');
-    potFrom.set(ex.from); potMost.set(ex.most);
-  } else for (let r = 0; r < L.n; r++) potFrom[r] = old.u[r] + old.uLo[r];
-  const moved = (p, r) => Math.abs(p.u[r] + p.uLo[r] - potFrom[r]);
-  const excursionTo = (p) => { for (let r = 0; r < L.n; r++) if (potRow[r]) potMost[r] = Math.max(potMost[r], moved(p, r)); };
+    if (!(ex.from instanceof Float64Array && ex.from.length === L.n && ex.from.every(Number.isFinite) && ex.refs instanceof Float64Array && ex.refs.length === nRef && ex.refs.every(Number.isFinite) &&
+      ex.most instanceof Float64Array && ex.most.length === L.n * nRef && ex.most.every((x) => Number.isFinite(x) && x >= 0))) return fail('invalid carried error (state.carried.excursion)');
+    potFrom.set(ex.from); refFrom.set(ex.refs); potMostT.set(ex.most);
+  } else {
+    for (let r = 0; r < L.n; r++) potFrom[r] = old.u[r] + old.uLo[r];
+    for (let t = 0; t < nRef; t++) refFrom[t] = termV(old, t);
+  }
+  const moved = (p, r, t) => Math.abs((p.u[r] + p.uLo[r] - potFrom[r]) - L.gauge[r] * (termV(p, t) - refFrom[t]));
+  const excursionTo = (p) => {
+    for (let r = 0; r < L.n; r++) {
+      if (!potRow[r]) continue;
+      let least = Infinity;
+      for (let t = 0; t < nRef; t++) {
+        const k = r * nRef + t;
+        if (!(t < nT && L.terminalSlot[t] === r)) potMostT[k] = Math.max(potMostT[k], moved(p, r, t));
+        if (counts[t]) least = Math.min(least, potMostT[k]);
+      }
+      potMost[r] = least;
+    }
+  };
   excursionTo(old);
+  // (with a trial b's own motion: a step's check)
+  const mostWith = (r, b) => {
+    let least = Infinity;
+    for (let t = 0; t < nRef; t++) if (counts[t]) least = Math.min(least, Math.max(potMostT[r * nRef + t], moved(b, r, t)));
+    return least;
+  };
   // each potential's weight now, and with a trial b's own excursion (a step's check)
-  const weightOf = (r, b) => Math.max(levelW[r], (b ? Math.max(potMost[r], moved(b, r)) : potMost[r]) / EXCURSION);
+  const weightOf = (r, b) => Math.max(levelW[r], (b ? mostWith(r, b) : potMost[r]) / EXCURSION);
   const potTol = (r) => (opts.rtol + opts.atol) * weightOf(r);
   // (what a weight over 1 is: the level of a trace under concentrationAtol, or a potential's excursion)
   const weighed = (r) => (weightOf(r) > 1 ? { weight: weightOf(r), by: levelW[r] >= potMost[r] / EXCURSION ? 'concentrationAtol' : 'excursion' } : {});
@@ -2484,7 +2544,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       }),
       ...(coarseTies.length && (accepted ? { ties: Float64Array.from(coarseTies) } : state?.ties && { ties: Float64Array.from(state.ties) })),
       ...(impulses.length && { impulses }),
-      carried: !promised ? { unpromised: true } : carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, excursion: { from: Float64Array.from(potFrom), most: Float64Array.from(potMost) }, ...(floored.includes(1) && { floored: Uint8Array.from(floored) }), ...(control.cap && { capped: true }) },
+      carried: !promised ? { unpromised: true } : carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, excursion: { from: Float64Array.from(potFrom), refs: Float64Array.from(refFrom), most: Float64Array.from(potMostT) }, ...(floored.includes(1) && { floored: Uint8Array.from(floored) }), ...(control.cap && { capped: true }) },
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
         // (a budget stop or a completed per-step frame carries the proposal separately from the
         // accepted step. A completed frame ending on a breakpoint leaves a fresh start.)

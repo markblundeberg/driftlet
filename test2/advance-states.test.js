@@ -39,7 +39,14 @@ test('the diode ramped to 0.5 V: its state\'s carried error read at the end, wit
   ref.forEach((I, n) => {
     const err = T.current[n] - I, scale = 1e-3 * Math.abs(I) + 1e-10 + T.currentResolution[n];
     assert.ok(Math.abs(err) <= 3 * scale, `t ${r.trace.t[n]}: ${T.current[n]} against ${I}, ${(Math.abs(err) / scale).toFixed(3)}× its scale`);
+    // and its own estimate, where the error is 100 times the reference's own (7e-7 A/m²): at 0.25 µs and at the
+    // ramp's end, 0.5 µs, 9.1e-4 and 3.8e-3 A/m² (0.0023 and 0.0026 of the scale, at κ = √rtol), read 0.82 and
+    // 0.65 of it, the second at the kink, which the estimate under-reads; the two at rest are 1e-11, the
+    // reference's noise. (The try's file held it to 25% where the error was over a tenth of its scale, which
+    // under κ = √rtol it never is: review-dec3b's F6)
+    if (Math.abs(err) > 7e-5) assert.ok(T.currentError[n] / err > 0.5 && T.currentError[n] / err < 1.25, `t ${r.trace.t[n]}: currentError ${T.currentError[n]} against the error ${err}`);
   });
+  assert.ok(ref.filter((I, n) => Math.abs(T.current[n] - I) > 7e-5).length === 2, 'two landings judged');
 });
 
 // The CsF | NaCl free-diffusion junction (C1's, 2.0/perf-traces finding 1) on 100 cells of 4 µm: Cs⁺ and F⁻ at

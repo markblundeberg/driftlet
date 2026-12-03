@@ -85,3 +85,31 @@ test('no floor by default: a seed at 1e-30 mol/m³ that grows 1e8-fold is held t
   assert.equal(w.length, 1, JSON.stringify(f.warnings));
   assert.ok(w[0].floored && /a lower concentrationAtol holds it \(a tighter rtol doesn't\)/.test(w[0].message) && !/a tighter rtol holds it/.test(w[0].message), w[0].message);
 });
+
+// The excursion's gauge (2.0/promise-followup, Neon's question): a potential's motion is measured against each
+// terminal held at a voltage (a level's against z times its V̂, as the electrical gauge moves them), the least
+// over them. Measured from a fixed ground, the same diode stepped by −3 V loosened 232 rows grounded at one end
+// and 238 at the other, at a weight of 2.9; now 147 either way, at 1.78. And it is a peak hold: back at 0 V the
+// rows it loosened stay loose until a solve starts the promise again (advance.js's head).
+test('which end is grounded doesn\'t decide which potentials are loose: a diode stepped by −3 V either way loosens the same rows, and keeps them loose on its way back', async () => {
+  const { compile: lower } = await import('../src2/compile.js'), { solve } = await import('../src2/steady.js'), { advance, excursionRefs } = await import('../src2/advance.js');
+  const fx = await import('./slice-fixtures.js');
+  const m = lower(fx.diode({ Va: 0 })), s0 = solve(m, null, { V: { left: 0, right: 0 } });
+  assert.ok(s0.ok, s0.reason);
+  // each potential row's least excursion over the columns advance counts (the terminals held at a voltage), in RT
+  const L = m.layout, counts = excursionRefs(L), nRef = counts.length;
+  assert.deepEqual(Array.from(counts), [1, 1, 0], 'both ends held at a voltage, the ground not counted');
+  const least = (st) => Array.from({ length: L.n }, (_, r) => (['phi', 'level', 'V'].includes(L.kind[r]) ? Math.min(...Array.from(counts).flatMap((h, t) => (h ? [st.carried.excursion.most[r * nRef + t]] : []))) : 0));
+  const runs = [{ left: -3, right: 0 }, { left: 0, right: 3 }].map((V) => { const r = advance(m, s0.state, { V }, { t1: 1e-9 }); assert.ok(r.ok, r.reason); return r; });
+  const [a, b] = runs.map((r) => least(r.state)), loose = (x) => x.flatMap((v, r) => (v > 40 ? [r] : []));
+  assert.ok(loose(a).length > 100, `${loose(a).length} rows past 40 RT`);
+  assert.deepEqual(loose(a), loose(b), 'the same rows loose, grounded at either end');
+  // (each to within the two runs' own difference, their steps the same but their rounding not: 1.4e-7 RT)
+  const apart = Math.max(...a.map((v, r) => Math.abs(v - b[r])));
+  assert.ok(apart < 1e-5, `each row's excursion the same, to ${apart} RT`);
+  // back to 0 V for 1 µs: every potential back where it began, its excursion held (a peak hold)
+  const back = advance(m, runs[0].state, { V: { left: 0, right: 0 } }, { t1: 1e-9 + 1e-6 });
+  assert.ok(back.ok, back.reason);
+  const c = least(back.state);
+  assert.ok(c.every((v, r) => v >= a[r]) && Math.max(...c) / 40 > 1.5, `the loosest weight back at 0 V: ${Math.max(...c) / 40}`);
+});
