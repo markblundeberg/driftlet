@@ -406,7 +406,14 @@ A jump's projection on a strictly neutral device: a cluster of Gauss rows that c
 close and no terminal reads (an ε = 0 node, or a face between two such sides) has its total charge
 fixed by kept amounts, so one of its Gauss rows is redundant, and nothing sets the current. That
 row becomes current continuity, Σ z·F over the balance rows whose stores book charge in the
-cluster.
+cluster. A current-held terminal whose boxes are held neutral (a 'bulk' contact's end box at
+ε = 0, `chargelessTerminal`) keeps its own row, the current's balance, but at $`h = 0`$ the supply's
+storage rate isn't zero: the box stays neutral while its other charged species, each a kept amount,
+flow in, so the held species stores what they bring. Its row is the box's charge continuity,
+$`I/F = \sum_i z_i F_i`$ over every species there. Read from the held supply alone, the held species
+carried the whole current out of the box: an anion exchanger's 'bulk' K⁺ contact, K⁺ its 0.1 mM
+co-ion, made the device carry $`I/t_\text{K}`$ and jumped every potential 70 RT per A/m²
+(test2/advance-jump-refusals.test.js: the jump is now the ohmic drop $`I\cdot R`$ to 1e-4).
 
 ### Ports on the slice
 
@@ -826,7 +833,14 @@ continuity rows and retains the algebraic equations in their own units. It check
 Kirchhoff, stretch and process budgets, and flux cuts before accepting a step. A stretch's or
 process's budget allows each of its reactions what a level change of `levelTol` across it moves its
 rate (the unit Newton's row test admits, the steady audit's `levelReach`): a trap's capture, its
-one-way rates ~3e16 times its net in a neutral region, was otherwise refused at every step.
+one-way rates ~3e16 times its net in a neutral region, was otherwise refused at every step. Each
+store's allowance in these audits is what the last Newton correction moves it by, and that move's
+rounding, $`8\epsilon`$ of its inputs' terms, as a channel's: where the correction is the mode
+that shifts $`\hat\phi`$ by $`\delta`$ and each level by $`z_i\delta`$ at fixed amounts, a quiet
+box's input moves by an ulp of $`\delta`$ or by exactly 0, and the history term of BDF2 carries the
+step before's ulp. Without it, fixed steps at a held current beside a strictly neutral
+electrolyte were refused at a flux cut on a coin flip of which box's correction cancelled exactly
+(stress2's react 1, every step of 1e-13 to 1e-10 s).
 
 A cold call solves Gauss, ties, and independent initial storage together in `step-start.js`.
 An ideal species link preserves the combined initial amount at its endpoints during this
