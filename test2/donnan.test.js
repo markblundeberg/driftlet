@@ -241,10 +241,15 @@ test('a jump beside a blocking floating gate moves every potential with it; the 
     const lagC = c.terminals.fgate.V - rest.terminals.fgate.V - step, linear = lag * (by / 1e-8);
     assert.ok(Math.abs(lagC - linear) < 0.02 * Math.abs(linear), `the gate lags the jump by ${lagC} V at ${by} s, ${lag} V at 1e-8 s`);
   }
-  // (a 1e-16 s call still stalls, its Newton's line search at steps of 1e-48 s, on the ordinary rows)
+  // (a 1e-16 s call stalled, its Newton's line search at steps of 1e-48 s on the ordinary rows, and was refused
+  // naming the gate, its window's charging time C/g 3.1e-8 s. Since the jump takes Gauss's stable form and its
+  // steps keep it (2.0/dec3c-advance), it is followed: its lag, 4e-17 V by the line, is under the gate V's own
+  // rounding (an ulp of 0.05 V is 7e-18 V), and it comes out within 2e-16 V of the line, where its promise is
+  // (rtol + atol) RT, 2.6e-5 V. The gate's note on a stall stays in advance.js for the ordinary rows.)
   const b = dev.advance({ from: rest, by: 1e-16, V: { left: step } });
-  assert.equal(b.ok, false);
-  assert.match(b.reason, /the floating gate 'fgate' has no reaction and floats over a strictly neutral window, whose charging time C\/g is 3\.1e-8 s here/);
+  assert.equal(b.ok, true, b.reason);
+  const lagB = b.terminals.fgate.V - rest.terminals.fgate.V - step;
+  assert.ok(Math.abs(lagB - lag * 1e-8) < 1e-15, `the gate lags the jump by ${lagB} V at 1e-16 s, the line ${lag * 1e-8} V`);
 });
 
 // A Donnan face ties no φ across it: an insulator between two of them holds no charged species to set

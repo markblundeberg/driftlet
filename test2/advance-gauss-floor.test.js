@@ -66,7 +66,8 @@ test('a step on a salt cell against a blocking electrode: the bulk\'s ohmic curr
     const expected = (dV * sigma / L) * Math.exp(-t / tau);
     // (measured 3.7e-5 and 8e-6 off; e^(−t/τ) itself is 0.99966 and 0.99658)
     assert.ok(Math.abs(a.terminals.right.current / expected - 1) < 1e-4, `${a.terminals.right.current} A/m² at ${t} s, analytic ${expected}`);
-    assert.ok(a.diagnostics.gaussRetries >= 1, 'the step the rounding stalled is retried in Gauss\'s stable form');
+    // (its jump to dV enters the stable form, and its steps keep it: none stalls to be retried)
+    assert.ok(a.diagnostics.gaussFirst >= 1 && !a.diagnostics.gaussFirstFallbacks, 'the steps take Gauss\'s stable form');
   }
 });
 
@@ -86,7 +87,7 @@ test('a tight call through the stable form keeps its promise: twin starts agree,
     const from = seed === 0 ? rest.state : { ...rest.state, uLo: Float64Array.from(rest.state.uLo, (v) => v + 1e-16 * rnd()) };
     const a = dev.advance({ from, ...call, rtol: 1e-6 });
     assert.ok(a.ok, a.reason);
-    assert.ok(a.diagnostics.gaussRetries >= 1, 'the call goes through the stable form');
+    assert.ok(a.diagnostics.gaussFirst >= 1, 'the call goes through the stable form');
     return a;
   });
   const reference = dev.advance({ from: rest.state, ...call, rtol: 1e-9 });
@@ -99,6 +100,48 @@ test('a tight call through the stable form keeps its promise: twin starts agree,
   }
   // (a tenth of the promise, 1.1e-7 RT, for each)
   assert.ok(twins < 1.1e-7 && off < 1.1e-7, `twins ${twins.toExponential(2)} RT apart, ${off.toExponential(2)} RT from the tighter run`);
+});
+
+test('a voltage jump keeps the twins together: its projection and the steps after it carry the start\'s Gauss residual', () => {
+  // (2.0/review-dec3c's F2: the jump's projection solved every Gauss row absolutely, so it repaired the
+  // sample's residual, a rounding of a box's charge, and moved the mode held by ε alone by up to 1.3e-5 RT;
+  // the steps after it forgot that at ε/σ, 6.0e-11 s here. A first call from rest, its jump to dV and 10 ps:
+  // twins 1e-16 RT apart came out 1.14e-5 RT apart at rtol 1e-8 and 1e-6, 100× and 10× the promise, ok and
+  // silent. A jump of 1e-12 V (4e-11 RT) at 9.9 ns, the steps already in the stable form, 0.1 ns before the
+  // end: 1.38e-6 apart. Now each Gauss row the jump keeps is its change from the sample before, as in the
+  // stable form, and the steps after it take that form: 1.7e-14 and 8.6e-15 RT apart, each within 1e-11 RT
+  // of the run at rtol 1e-10; 2.0/dec3c-advance)
+  const { dV, dev, rest } = cell8();
+  const VT = (GAS_CONSTANT * 300) / FARADAY, apart = (a, b) => Math.max(...a.phi.map((p, i) => Math.abs(p - b.phi[i]) / VT));
+  const starts = [0, 1, 2, 3, 4].map((seed) => {
+    let s = 12345 + seed;
+    const rnd = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648 - 0.5; };
+    return seed === 0 ? rest.state : { ...rest.state, uLo: Float64Array.from(rest.state.uLo, (v) => v + 1e-16 * rnd()) };
+  });
+  const legs = {
+    'from rest, 10 ps': (from, rtol) => dev.advance({ from, V: { right: dV }, to: 1e-11, rtol }),
+    'a 1e-12 V jump at 9.9 ns': (from, rtol) => {
+      const a = dev.advance({ from, V: { right: dV }, to: 9.9e-9, rtol });
+      assert.ok(a.ok, a.reason);
+      return dev.advance({ from: a.state, V: { right: dV + 1e-12 }, to: 1e-8, rtol });
+    },
+  };
+  for (const [what, leg] of Object.entries(legs)) {
+    const reference = leg(rest.state, 1e-10);
+    assert.ok(reference.ok, reference.reason);
+    for (const rtol of [1e-8, 1e-6]) {
+      const runs = starts.map((from) => leg(from, rtol));
+      let twins = 0, off = 0;
+      for (const a of runs) {
+        assert.ok(a.ok, a.reason);
+        off = Math.max(off, apart(a, reference));
+        for (const b of runs) twins = Math.max(twins, apart(a, b));
+      }
+      // (twins: a tenth of rtol 1e-8's promise, (rtol + atol) RT = 1.1e-7 RT; each against the tighter run,
+      // a tenth of its own)
+      assert.ok(twins < 1.1e-8 && off < 0.1 * (rtol + 1e-7), `${what} at rtol ${rtol}: twins ${twins.toExponential(2)} RT apart, ${off.toExponential(2)} RT from the run at rtol 1e-10`);
+    }
+  }
 });
 
 test('a chain of calls keeps the stable form: 100 calls to 10 ns at rtol 1e-8, twins agree and each is within its promise of a tighter run', () => {

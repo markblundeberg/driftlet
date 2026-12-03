@@ -35,6 +35,8 @@ import { compileOperator } from './operator.js';
 import { form } from './forms.js';
 import { coldStart } from './start.js';
 import { closedClusters, floatingPlateSlots } from './clusters.js';
+import { gaussIncrements, channelChange } from './step-equation.js';
+import { addTerm } from './kernels/sum.js';
 
 // A conductor's face node's link into the contact box that holds its conductor: a species channel
 // with a law on that one solved row and a readback (the held box), its input reading the terminal's
@@ -119,7 +121,12 @@ export function chargelessTerminal(model, t) {
 // levels (a carry's, carry.js: Uint8Array over the solved rows, or null): from a sample before, each
 // compartment one of whose rows it marks keeps that row's level instead of its amount (a stretch open
 // to a reservoir, whose amount nothing conserves), its φ̂ found by Gauss at those levels.
-export function projectStart(model, x, newton, before, changes, pins = null, levels = null) {
+// differenced (advance's jump, from a sample its steps or a qualified state left consistent): each Gauss row
+// it keeps is read as its change from the sample, its channels' and stores' stable differences
+// (step-equation.js gaussIncrements, the stable form's), the sample's residual carried, not repaired: read
+// absolutely, the repair moved the mode ε alone holds by ε_mach·Δx·ℓ/λ_D² RT at any jump (advance's head).
+// A carry's sample, mapped onto a new grid, isn't consistent there, and its projection stays absolute.
+export function projectStart(model, x, newton, before, changes, pins = null, levels = null, differenced = false) {
   const L = model.layout, D = model.facts, acc = new Float64Array(2);
   if (before) {
     x.u.set(before.u);
@@ -305,6 +312,11 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     Crows.push({ g: ts, rows });
     for (const r of rows) cont.set(r, [ts, L.gauge[r]]);
   });
+  // (differenced, advance's jump: each Gauss row it keeps read as its change from the sample before, the
+  // sample's residual carried; the head's paragraph on the jump's rounding)
+  const plateGauss = new Set(incrementGauss.map(([g]) => g));
+  const gaussChange = before && differenced ? gaussIncrements(L, (r) => keep[r] === 1 && !plateGauss.has(r)) : null;
+  const dxs = gaussChange && Array.from({ length: L.arity + 1 }, (_, k) => new Float64Array(k)), accG = new Float64Array(2), accC = new Float64Array(2);
   const sizes = [];
   for (let b = 0, n = 0; b < L.sizes.length; b++) {
     n += L.sizes[b];
@@ -355,6 +367,12 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
           F[r] -= c.nu[k] * rate;
           scale[r] += Math.abs(c.nu[k] * rate);
         }
+      }
+      if (gaussChange) for (const { row, channels, stores } of gaussChange) {
+        accG.fill(0);
+        for (const [c, w] of channels) addTerm(accG, w, channelChange(c, before, point, accC, dxs), 0);
+        for (const [st, w] of stores) addTerm(accG, w, increment[st.index], 0);
+        F[row] = accG[0] + accG[1];
       }
       for (const [g, stores] of incrementGauss) {
         let delta = 0;

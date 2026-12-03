@@ -55,13 +55,24 @@ test('a drive-kind switch keeps the carried error: carried V → I → V, or R n
   // (and where the promise began: each potential's start and largest excursion, mapped as the unknowns are)
   assert.ok(coarse.state.carried.excursion?.from instanceof Float64Array, 'advance carries where the promise began');
   assert.deepEqual(back.state.carried.excursion, coarse.state.carried.excursion, 'carry keeps each potential\'s excursion');
-  // (behind R the switch holds V at the state's own, so the current (V_src − V)/R carries no error at the
-  // start, and Kirchhoff gives the other terminal's: the carried error reaches it over the next steps,
-  // and the call refuses by name after its reruns)
-  for (const [what, r, said] of [['carried V → I → V', advance(m, back.state, c, { t1, rtol: 1e-3 }), /× its scale was carried in from before this call/],
-    ['R named at the call', advance(m, coarse.state, { V: { left: -1.1 }, R: { left: 1e-12 } }, { t1, rtol: 1e-3 }), /current: its estimated error .*× its scale .* over the promised 3×/]]) {
-    assert.equal(r.ok, false, `${what}: ${r.ok ? r.state.terminals.left.current : ''}`);
-    assert.match(r.reason, said, what);
+  const r = advance(m, back.state, c, { t1, rtol: 1e-3 });
+  assert.equal(r.ok, false, `carried V → I → V: ${r.ok ? r.state.terminals.left.current : ''}`);
+  assert.match(r.reason, /× its scale was carried in from before this call/);
+  // Behind R the switch holds V at the state's own, so the current (V_src − V)/R carries no error at the
+  // start, and Kirchhoff gives the other terminal's: the carried error reaches it over the next steps, and
+  // the call's estimate must read it. The true current at t1, −0.0991637 A/m², is the same two legs at
+  // rtol 1e-7, the first adaptive (rtol 1e-6 agrees to 9e-8): the coarse start leaves 7.2e-3 A/m² in it,
+  // 7%. Whether that is over 3× its scale is the reading's resolution's call (behind 1e-12 Ω·m² the scale
+  // is mostly the resolution, 1/R times V̂'s rounding, which the last steps set): refused at 4.27× of 1.8e-3
+  // A/m² before the jump took Gauss's stable form, ok at 2.89× of 2.6e-3 since (2.0/dec3c-advance), the
+  // estimate 1.05× the true error. What F1 was: ok and saying 1.5× where it was 32×.
+  const R = advance(m, coarse.state, { V: { left: -1.1 }, R: { left: 1e-12 } }, { t1, rtol: 1e-3 });
+  if (!R.ok) assert.match(R.reason, /current: its estimated error .*× its scale .* over the promised 3×/);
+  else {
+    const y = R.state.terminals.left, wrong = y.current - -0.0991637;
+    assert.ok(Math.abs(wrong) > 3e-3, `the coarse start's error is in the current: ${wrong}`);
+    assert.ok(y.currentError / wrong > 0.8 && y.currentError / wrong < 1.25, `R named at the call: estimate ${y.currentError} A/m² against the true error ${wrong}`);
+    assert.ok(R.diagnostics.currentPromise.ratio <= 3, 'ok within its 3×');
   }
 });
 

@@ -864,7 +864,12 @@ capacitive plate stores and Gauss readbacks contribute displacement current.
 A drive callback returns `{ V: { left, right } }` with voltages in volts. Give each kink and jump
 in `breakpoints` and use `drive(t, 'left')` and `drive(t, 'right')` for the two limits of a jump.
 The method restarts at an edge. At a voltage jump, the driver projects Gauss at fixed independent
-particle inventories before taking a step. Its Newton starts with each held contact box's φ̂ moved
+particle inventories before taking a step. Each Gauss row it keeps is read as its change from the
+sample before, the sample's residual carried, and the steps after it take that stable form (below)
+first: read absolutely, the projection repaired the sample's residual, a rounding of a box's charge,
+and moved the mode $`\varepsilon`$ alone holds by up to $`\epsilon_\text{mach}\,\Delta x\,\ell/\lambda_D^2`$
+thermal units whatever the jump's size (twin starts $`10^{-16}`$ RT apart came out $`1.1\times10^{-5}`$
+RT apart 10 ps after one, 10× the promise at rtol 1e-6; differenced, $`2\times10^{-14}`$). Its Newton starts with each held contact box's φ̂ moved
 with the box's held levels (its stores' inputs, so each carrier's ζ, unchanged, and a trapped
 state's level beside it with it), and caps an iteration at 10 in the largest change of a store's
 input rather than of a potential: a jump moves every potential together while the kept amounts fix
@@ -974,12 +979,14 @@ warning `advance.state-error`, the state returned rather than refused (a
 limit cycle's phase or a trace's foot can be past its promise where every current and V is within
 theirs). Each potential's tolerance is $`(\mathrm{rtol} + \mathrm{atol})`$ RT weighed up two ways: a
 level, where `concentrationAtol` is set (none by default: every amount relative to itself), to
-$`c_\mathrm{atol}\,v/(\partial S/\partial\eta)`$ where that is larger, $`v`$ its store's measure (an
+$`c_\mathrm{atol}\,v/(\partial S/\partial\eta)`$ where that is larger, $`v`$ its bulk store's box (an
 amount under $`c_\mathrm{atol}v/\mathrm{rtol}`$ held to $`c_\mathrm{atol}v`$ on its level as on its amount,
-weighed at each step's start; the floor intensive, so one concentration on any grid), and any potential
+weighed at each step's start; the floor intensive, so one concentration on any grid; it reaches no surface
+store, whose amount is mol/m², and a species a map leaves out is judged as with no floor given, the amount
+check's own $`10^{-30}`$ mol/m² a box included), and any potential
 past 40 RT of motion since the promise began to $`1/40`$ of its largest excursion, its start and excursion
 carried in `state.carried.excursion` (and mapped by `carry()` as the error is). A motion is measured
-against the terminals held at a voltage (a level's against $`z`$ times their $`\hat V`$, as the electrical
+against the terminals driven by a voltage, held or a source behind a series R (that one against its terminal's $`\hat V`$, which tracks the source to $`IR`$ and moves with the device through a jump; a level's against $`z`$ times their $`\hat V`$, as the electrical
 gauge moves them), the least over them, so which end is grounded doesn't decide which potentials are
 loose; and the largest excursion is a peak hold, which only a new start (a solve's state) brings down,
 since the error taken while loose is still carried. (A first try at $`\kappa = 1`$, kept where
