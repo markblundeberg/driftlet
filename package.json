@@ -34,6 +34,7 @@
     "hard": "node bench/hard.js",
     "stress": "node bench/stress.js",
     "stress2": "node bench2/stress.js",
+    "promise2": "node bench2/promise.js",
     "combos": "node bench/combos/run.js",
     "smoke": "node tools/smoke.js",
     "shots": "node tools/shots.js",
