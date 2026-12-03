@@ -172,6 +172,45 @@ test('a chain of calls keeps the stable form: 100 calls to 10 ns at rtol 1e-8, t
   assert.ok(twins < 1.1e-8 && off < 1.1e-8, `twins ${twins.toExponential(2)} RT apart, ${off.toExponential(2)} RT from the tighter run`);
 });
 
+test('a carried state keeps the stable form: twins of a state past its jump, carried by an edit or a regrid, stay together and within the promise', () => {
+  // (carry() drops a state's BDF2 history, rule 4, and with it took the form its steps were in: the next
+  // steps began on the ordinary rows and took them to their rounding, the 4e-7–4e-6 RT the form exists for.
+  // A state 10 ps after the jump, five twins 1e-16 RT apart in the low words, carried and advanced to 20 ps
+  // at rtol 1e-8: by an edit of OH⁻'s D, 1.5e-5 RT apart and 2.9e-5 RT from the rtol 1e-10 run; by a regrid,
+  // 7.5e-6 and 1.05e-5; 95–260× the promise of (rtol + atol) RT = 1.1e-7 RT, ok and silent. The carried
+  // starts themselves were within 2e-15 RT of each other: carry's projection, absolute, didn't part them.
+  // Kept (carry.js, rule 4): 0 and 8.6e-15 apart, 8e-12 RT from it. 2.0/advance-silences)
+  const { dV, dev, rest } = cell8();
+  const VT = (GAS_CONSTANT * 300) / FARADAY, apart = (a, b) => Math.max(...a.phi.map((p, i) => Math.abs(p - b.phi[i]) / VT));
+  const mid = dev.advance({ from: rest, V: { right: dV }, to: 1e-11, rtol: 1e-10 });
+  assert.ok(mid.ok && mid.state.history?.gaussFirst, mid.reason);
+  const starts = [0, 1, 2, 3, 4].map((seed) => {
+    let s = 12345 + seed;
+    const rnd = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648 - 0.5; };
+    return seed === 0 ? mid.state : { ...mid.state, uLo: Float64Array.from(mid.state.uLo, (v) => v + 1e-16 * rnd()) };
+  });
+  for (const [what, target] of [['an edit of a D', dev.edit({ 'materials/water/species/OH-/D': 5.274e-9 })], ['a regrid', dev.regrid({ hmin: 1e-9, hmax: 3.9e-5, ratio: 1.5 })]]) {
+    const carried = starts.map((s) => {
+      const c = target.carry(s);
+      assert.ok(c.ok, c.reason);
+      assert.equal(c.state.history?.gaussFirst, true, `${what}: the carried state keeps the form`);
+      return c.state;
+    });
+    const leg = (from, rtol) => target.advance({ from, V: { right: dV }, to: 2e-11, rtol });
+    const reference = leg(carried[0], 1e-10);
+    assert.ok(reference.ok, `${what}, the reference: ${reference.reason}`);
+    const runs = carried.map((from) => leg(from, 1e-8));
+    let twins = 0, off = 0;
+    for (const a of runs) {
+      assert.ok(a.ok, `${what}: ${a.reason}`);
+      off = Math.max(off, apart(a, reference));
+      for (const b of runs) twins = Math.max(twins, apart(a, b));
+    }
+    // (a tenth of the promise, 1.1e-8 RT, for each)
+    assert.ok(twins < 1.1e-8 && off < 1.1e-8, `${what}: twins ${twins.toExponential(2)} RT apart, ${off.toExponential(2)} RT from the run at rtol 1e-10`);
+  }
+});
+
 function junction39() {
   // (stress2 junction 39: a 456 mM / 1 mM boundary spread over a tenth of the length)
   const left = { 'Na+': 456.1947811469336, 'Zn2+': 0.4511588351034126, 'Cl-': 143.5375839485088, 'SO42-': 156.7797574343158 };

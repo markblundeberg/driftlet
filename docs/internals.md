@@ -1533,7 +1533,9 @@ charge leaves the difference as the region's net charge, held against the plates
 twice as long, its electrons kept: −8.0e-4 C/m² on each plate, 3.9 V across it, where a cold start
 of the new device is flat). Each that moves past 1e-9 of its own and the device's charge is
 recorded (`carried.charges`) and said (warning `carry.charge`). The clock is kept; the BDF2 history
-isn't (warning `carry.restart`). The terminal currents are the carried state's own, the step's
+isn't (warning `carry.restart`), but Gauss's stable form is, where the state's steps were in it
+(`history: { gaussFirst: true }`): dropped, a cell's twins carried 10 ps past a jump came out 95–260×
+the promise apart at rtol 1e-8, the next steps taking the ordinary rows to their rounding. The terminal currents are the carried state's own, the step's
 Shockley–Ramo reading at it (src2/state-current.js, the drive held still): read as a steady
 state's, they were its contact boxes' supplies, 0.394 A/m² for a regridded diode passing 0.205 (the
 advance-promise review's F6). The status is `'carried'`, which impedance, stability and branch
