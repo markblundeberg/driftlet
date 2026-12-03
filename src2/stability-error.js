@@ -40,6 +40,10 @@ const EPS = Number.EPSILON;
 // noiseSamples' line: its points, its step in thermal units; and the multiple of the noise taken
 const NOISE_POINTS = 8, NOISE_STEP = 1 / 1073741824, NOISE_SIGMAS = 3;
 const SIXTH = [1, -6, 15, -20, 15, -6, 1];
+// each state's measured radius, per pencil plan (its rows: laws and islands), so a retried search or a
+// second call on the same state doesn't measure it again (states are values: u is never written; a
+// state is the same one while its u, uLo and drive sample are)
+const measuredRadii = new WeakMap();
 
 export function stabilityError(model, state, p, ws, factorAtDC) {
   const L = model.layout;
@@ -109,6 +113,9 @@ export function stabilityError(model, state, p, ws, factorAtDC) {
     if (measured !== undefined) return measured;
     measured = state.errorBound ?? Infinity;
     if (!Number.isFinite(measured) || typeof factorAtDC !== 'function') return measured;
+    const memo = measuredRadii.get(state.u), same = memo && memo.lo === state.uLo && memo.drive === state.driveSample;
+    const known = same ? memo.get(p.plan) : undefined;
+    if (known !== undefined) return (measured = known);
     if (p.laws.length && state.targets?.length !== p.laws.length) return measured;
     try {
       const op = factorAtDC(), n = L.n, two = new Float64Array(2);
@@ -144,7 +151,12 @@ export function stabilityError(model, state, p, ws, factorAtDC) {
       let floor = 0;
       for (const e of samples) floor = Math.max(floor, solved((r) => e.rows[r], sum(e.rows), (law, j) => e.laws[j]));
       const radius = Math.max(BOUND * step, NOISE_SIGMAS * floor);
-      if (Number.isFinite(radius)) measured = radius;
+      if (Number.isFinite(radius)) {
+        measured = radius;
+        const byPlan = same ? memo : Object.assign(new WeakMap(), { lo: state.uLo, drive: state.driveSample });
+        if (!same) measuredRadii.set(state.u, byPlan);
+        byPlan.set(p.plan, radius);
+      }
     } catch { /* the promise stands */ }
     return measured;
   }

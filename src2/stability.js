@@ -917,7 +917,11 @@ function runStability(model, state, options, cache) {
   all.sort((a, b) => b.re - a.re || b.im - a.im);
   const modes = [], verified = [], refine = refiner(p, opts), cross = new Float64Array(2);
   let leftFor;
-  const projection = vector(p.plan.size, true), errorAt = stabilityError(model, state, p, ws, () => factor(p, 0, 0, opts));
+  const projection = vector(p.plan.size, true), errorAt = stabilityError(model, state, p, ws,
+    // (one attempt at the default budget, not factorPencil's ladder: a DC pencil that is singular, a
+    // reverse diode held at its current, has the radius fall back to errorBound, and the ladder's
+    // budgets cost it 33 factorizations)
+    () => p.plan.bind({ ...p.values, b: 0 }).factor({ probe: true, maxExchanges: opts.maxExchanges }));
   diagnostics.refinements = diagnostics.duplicateRitz = 0;
   const requested = Math.min(opts.modes, p.rankBound), scanAll = p.rankBound <= opts.dimension;
   for (const candidate of all) {
