@@ -530,15 +530,26 @@ test('past the Fe cell\'s fold in current: the ramp\'s own refusal, its fraction
   assert.equal(r.diagnostics.homotopy, undefined);
   assert.doesNotMatch(r.reason, /homotopy/);
 });
+// The Fe cell at −110 A/m² under Milne's estimate (the default) to 0.3 s, run once: the next two tests
+// read it, the first its run-away warning, the second its V and its V's promise (the run is 60 s of
+// the file's; each test ran its own, to 0.2 and to 0.3 s, until the test-speed review)
+let past110 = null;
+const runPast110 = () => {
+  if (past110) return past110;
+  const m = compile(feSpec({ I: I0 })), s = solve(m, null).state;
+  return (past110 = { m, s, run: advance(m, s, { I: { right: -110 } }, { t1: 0.3 }) });
+};
 // A held current past what the electrode can be supplied with, its run-away returned (the model's own
 // transient), is named on every estimator: advance.runaway, the exhausted species, the limiting current
 // (where steady's ramp in the held current stalls; the test grid's fold is −108.12 A/m²) and V's rate.
 // Detected from the reactant at its floor while |dV/dt| grows, not from V's size: at −105 A/m², under
-// the limit, it settles and nothing is said.
+// the limit, it settles and nothing is said. (Milne's run is the shared one, to 0.3 s: its later half's
+// rate 785 V/s against 527 before; step doubling's to 0.2 s, 783 against 413. To 0.3 s step doubling
+// refuses, V diverging, which the next test reads.)
 test('a held current past the Fe cell\'s limit: advance.runaway names the exhausted species, the limit and V\'s rate, under both estimators; just under it, nothing', () => {
-  const m = compile(feSpec({ I: I0 })), s = solve(m, null).state;
+  const { m, s, run } = runPast110();
   for (const errorEstimate of ['milne', 'halves']) {
-    const r = advance(m, s, { I: { right: -110 } }, { t1: 0.2, errorEstimate });
+    const r = errorEstimate === 'milne' ? run : advance(m, s, { I: { right: -110 } }, { t1: 0.2, errorEstimate });
     assert.ok(r.ok, `${errorEstimate}: ${r.reason}`);
     const w = r.warnings.filter((x) => x.code === 'advance.runaway');
     assert.equal(w.length, 1, `${errorEstimate}: ${JSON.stringify(r.warnings.map((x) => x.code))}`);
@@ -562,8 +573,7 @@ test('past the fold at a held current, advance says V diverges; just before it, 
   // alike, −97.107 V at 0.2155 s where step doubling stopped at −97.110 V, ~780 V/s, the grid's
   // warning on the layers it no longer resolves; its V's carried error 131× its scale, a rerun
   // stepping at 1.4e-2 rtol brought it to 1.8×. Step doubling still names the fold.)
-  const m = compile(feSpec({ I: I0 })), s = solve(m, null).state;
-  const run = advance(m, s, { I: { right: -110 } }, { t1: 0.3 });
+  const { m, s, run } = runPast110();
   assert.ok(run.ok, run.reason);
   const V = solution(m, run.state).terminals.right.V;
   assert.ok(V < -150 && V > -180, `V at 0.3 s: ${V}`);
