@@ -226,7 +226,13 @@ test('a jump beside a blocking floating gate moves every potential with it; a ca
   assert.ok(Math.abs(a.terminals.fgate.V - rest.terminals.fgate.V - step) < 1e-7, `the gate moved ${a.terminals.fgate.V - rest.terminals.fgate.V} V`);
   rest.phi.forEach((p, i) => assert.ok(Math.abs(a.phi[i] - p - step) < 1e-7, `φ at node ${i}`));
   assert.ok(Math.abs(a.terminals.fgate.charge) < 1e-15, `the gate's charge ${a.terminals.fgate.charge}`);
-  const b = dev.advance({ from: rest, by: 1e-9, V: { left: step } });
+  // 1e-9 s on, the window's relaxation is still linear in t: a tenth of the 1e-8 s call's lag. (Refused
+  // until Gauss's stable form took the steps Newton's rounding floor stalled: advance-gauss-floor.test.js.)
+  const lag = a.terminals.fgate.V - rest.terminals.fgate.V - step, c = dev.advance({ from: rest, by: 1e-9, V: { left: step } });
+  assert.equal(c.ok, true, c.reason);
+  const lagC = c.terminals.fgate.V - rest.terminals.fgate.V - step;
+  assert.ok(Math.abs(lagC - lag / 10) < 0.02 * Math.abs(lag / 10), `the gate lags the jump by ${lagC} V at 1e-9 s, ${lag} V at 1e-8 s`);
+  const b = dev.advance({ from: rest, by: 1e-10, V: { left: step } });
   assert.equal(b.ok, false);
   assert.match(b.reason, /the floating gate 'fgate' has no reaction and floats over a strictly neutral window, whose charging time C\/g is 3\.1e-8 s here/);
 });

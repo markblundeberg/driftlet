@@ -110,7 +110,9 @@ function symbolicPart(model) {
   // (a blocking gate left out above, over a window its plate would close, a strictly neutral one: no
   // continuity sets its V, only h × the window's ionic current, which a step far below the window's
   // charging time C/g loses (the react family's review, L2: a 0.05 V jump beside donnan.test's gate,
-  // every call of 1e-9 s or less refused, naming rows elsewhere; 1e-8 s steps from 7.8e-11 s). The jump
+  // every call of 1e-9 s or less refused, naming rows elsewhere; 1e-8 s steps from 7.8e-11 s; with
+  // advance's Gauss retry on Newton's rounding floor the 1e-9 s call is followed, within 2% of linear
+  // from the 1e-8 s call's lag, and 1e-10 s refused, now naming the gate). The jump
   // (step-start.js) puts its continuity on the gate's row: at h = 0 that row, ΔQ = 0, is what the kept
   // amounts and the Gauss rows already say. Named where a step fails, gateNote)
   const blockingGates = allPlates.size === plateSlots.size ? [] : closedClusters(L, { joins: (st) => allPlates.get(st.terminal) ?? null, eligible: () => true, frees, counts })
