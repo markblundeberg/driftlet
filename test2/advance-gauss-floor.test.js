@@ -12,7 +12,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/index.js';
-import { check } from '../src2/kit.js';
+import { check, ramp } from '../src2/kit.js';
 import { EPS0, FARADAY, GAS_CONSTANT } from '../src2/constants.js';
 
 const water = (species) => ({
@@ -129,7 +129,7 @@ test('a chain of calls keeps the stable form: 100 calls to 10 ns at rtol 1e-8, t
   assert.ok(twins < 1.1e-8 && off < 1.1e-8, `twins ${twins.toExponential(2)} RT apart, ${off.toExponential(2)} RT from the tighter run`);
 });
 
-test('a liquid junction from its seeds, past the first nanosecond', () => {
+function junction39() {
   // (stress2 junction 39: a 456 mM / 1 mM boundary spread over a tenth of the length)
   const left = { 'Na+': 456.1947811469336, 'Zn2+': 0.4511588351034126, 'Cl-': 143.5375839485088, 'SO42-': 156.7797574343158 };
   const right = { 'Na+': 1.0080665773451025, 'Zn2+': 0.17889756663585832, 'Cl-': 0.5508284385839783, 'SO42-': 0.4075166360164204 };
@@ -140,11 +140,56 @@ test('a liquid junction from its seeds, past the first nanosecond', () => {
     contacts: { left: { bath: { c: { ...left }, reference: 'Cl-' }, V: 0 }, right: { bath: { c: { ...right }, reference: 'Cl-' }, I: 0 } },
     grid: { hmin: 1e-9, hmax: 3.5e-5, ratio: 1.5 },
   };
-  const a = compile(def).advance({ by: 1e-9 });
+  return compile(def);
+}
+
+test('a liquid junction from its seeds, past the first nanosecond', () => {
+  const a = junction39().advance({ by: 1e-9 });
   checked(a);
   assert.ok(a.diagnostics.gaussRetries >= 1);
   // (the steps follow the device, not the rounding: 27 steps where the refusal had spent 6,268 factorizations)
   assert.ok(a.diagnostics.accepted < 100 && a.diagnostics.rejected < 10, JSON.stringify({ accepted: a.diagnostics.accepted, rejected: a.diagnostics.rejected }));
+});
+
+test('a junction ramp that misses Gauss’s first form recovers after rejection or warns on fallback', () => {
+  const dev = junction39(), from = dev.advance({ by: 1e-9 });
+  assert.ok(from.ok, from.reason);
+  assert.ok(from.state.history?.gaussFirst, 'the initial transient enters the first form');
+
+  // The only held voltage sets the gauge. Ramping it by 250 mV translates each φ and the floating
+  // right terminal by that voltage, leaving ion concentrations unchanged at the same time.
+  const by = 4e-9, dV = 0.25;
+  const V = { left: ramp({ from: 0, to: dV, start: from.state.time, duration: 2e-9 }) };
+  const unshifted = dev.advance({ from, by });
+  assert.ok(unshifted.ok, unshifted.reason);
+
+  const recovered = dev.advance({ from, by, V, numerics: { initialStep: 0.75e-9 } });
+  assert.ok(recovered.ok, recovered.reason);
+  assert.ok(recovered.diagnostics.gaussFirstMisses >= 1);
+  assert.ok(recovered.diagnostics.rejected >= recovered.diagnostics.gaussFirstMisses);
+  assert.equal(recovered.diagnostics.gaussFirstFallbacks ?? 0, 0);
+  assert.equal(recovered.warnings.some((w) => w.code === 'advance.gauss-fallback'), false);
+
+  const fallback = dev.advance({ from, by, V, numerics: { initialStep: 1.5e-9 } });
+  assert.ok(fallback.ok, fallback.reason);
+  assert.ok(fallback.diagnostics.gaussFirstMisses >= 1);
+  assert.ok(fallback.diagnostics.gaussFirstFallbacks >= 1);
+  const warned = fallback.warnings.filter((w) => w.code === 'advance.gauss-fallback');
+  assert.deepEqual(warned.map((w) => w.steps), [fallback.diagnostics.gaussFirstFallbacks]);
+
+  for (const r of [recovered, fallback]) {
+    assert.ok(Math.abs(r.terminals.right.V - unshifted.terminals.right.V - dV) < 3e-7);
+    for (const [i, phi] of unshifted.phi.entries()) assert.ok(Math.abs(r.phi[i] - phi - dV) < 3e-7);
+    for (const [name, c] of Object.entries(unshifted.c)) {
+      for (const [i, amount] of c.entries()) assert.ok(Math.abs(r.c[name][i] / amount - 1) < 1e-9);
+    }
+  }
+
+  const fixed = dev.advance({ from, by, V, step: 1.5e-9 });
+  assert.equal(fixed.ok, false);
+  assert.match(fixed.reason, /the step ending at t=.*Newton .*φ.*left end of region 'a'/);
+  assert.equal(fixed.diagnostics.gaussFirstFallbacks, 1);
+  assert.equal(fixed.diagnostics.accepted, 0);
 });
 
 test('a sharp liquid junction whose rounding failed the storage audit, not Newton', () => {
