@@ -51,7 +51,12 @@ function finite(a) {
 export function stepNewton(model, opts, diagnostics, equationSize = model.layout.n) {
   const L = model.layout;
   const n = L.n, trial = sample(model);
-  const potential = Uint8Array.from(L.kind, (k) => Number(k === 'phi' || k === 'level'));
+  // (a terminal's V̂ is a potential in thermal units too, as steady's and branch's norms count it: left
+  // out, a held current's jump through an exponential link, whose Newton moves V̂ alone once φ̂ has
+  // settled, measured its corrections as φ̂'s rounding, 6e-16, and the line search's monotonicity
+  // test refused every step of a residual converging quadratically: "Newton stalled at the voltage
+  // of contact 'right'", at any maxIterations)
+  const potential = Uint8Array.from(L.kind, (k) => Number(k === 'phi' || k === 'level' || k === 'V'));
   const rhs = new Float64Array(equationSize), atol = new Float64Array(equationSize), delta = new Float64Array(equationSize);
   const other = new Float64Array(equationSize), next = new Float64Array(equationSize), limit = new Float64Array(equationSize);
   const solveOptions = { atol, rtol: 1e-13, xtol: Infinity }, quickOptions = { refine: false };

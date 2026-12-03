@@ -72,13 +72,14 @@ test('it steps: a jump, a ramp and no change at all, each landing on the steady 
     const ramp = ok(dev.advance({ from: s2, by: 1e-9, V: { right: { t: [0, 1e-10, 1e-9], values: [0.02, 0.03, 0.03] } } }), `${label}: a ramp`);
     close(ramp.terminals.right.current, I3, 1e-9, `${label}: a ramp`);
     // (a held current's jump through the velocity alone, or a source's behind R, is one Newton solve on
-    // an exponential law: it stalls, by name with the remedy, and the ramp it names lands; with 'bulk'
-    // it stepped, before the contact was refused)
-    const jumped = dev.advance({ from: s2, by: 1e-9, I: { right: I3 } });
-    if (label === 'h+ by a velocity') assert.match(jumped.reason ?? '', /^the voltage jump at t=0: Newton stalled at the voltage of contact 'right' \(a jump is projected in one solve: ramp the drive/);
-    const held = label === 'h+ by a velocity' ? ok(dev.advance({ from: s2, by: 1e-9, I: { right: { t: [0, 1e-10, 1e-9], values: [I2, I3, I3] } } }), `${label}: a ramp to a held current`) : ok(jumped, `${label}: held at a current`);
+    // an exponential law: it stalled, by name, at any maxIterations, until the step's Newton counted
+    // V̂'s correction (its line search had compared φ̂'s rounding, 6e-16, while V̂ converged); it steps
+    // now, and so does the ramp)
+    const held = ok(dev.advance({ from: s2, by: 1e-9, I: { right: I3 } }), `${label}: held at a current`);
     close(held.terminals.right.V, 0.03, 1e-8, `${label}: held at its current, the voltage`);
-    const R = 1e-4, src = label === 'h+ by a velocity' ? { t: [0, 1e-10, 1e-9], values: [0.02 + R * I2, 0.03 + R * I3, 0.03 + R * I3] } : 0.03 + R * I3;
+    const ramped = ok(dev.advance({ from: s2, by: 1e-9, I: { right: { t: [0, 1e-10, 1e-9], values: [I2, I3, I3] } } }), `${label}: a ramp to a held current`);
+    close(ramped.terminals.right.V, 0.03, 1e-8, `${label}: ramped to its current, the voltage`);
+    const R = 1e-4, src = 0.03 + R * I3;
     const behind = ok(dev.advance({ from: s2, by: 1e-9, V: { right: src }, R: { right: R } }), `${label}: behind R`);
     close(behind.terminals.right.V, 0.03, 1e-8, `${label}: behind R, the voltage`);
     close(behind.terminals.right.current, I3, 1e-8, `${label}: behind R, the current`);
@@ -98,14 +99,14 @@ test('a contact holding only its minority (e-) while its majority passes at a ra
 
 // Finding 3 of the equilibrium claim's piece, rechecked on a pinned plate at the neutral end's alignment
 // (zeroCharge 'neutral': each rate-linked carrier counted at its link's level): a held current's jump
-// through the velocity steps, where at an 'uncharged' end it stalls (above). At t0⁺ a jump's
-// displacement passes the plate, as it passed 'bulk''s contact, so the projection needn't push the
-// held current through the exponential link in one Newton solve; with no displacement through an
-// 'uncharged' contact it must. The plate holds the field's charge: the end depletes under the current
+// through the velocity steps, and at an 'uncharged' end it steps too, once the step's Newton counted
+// V̂'s correction (before, it stalled there: with no displacement through an 'uncharged' contact the
+// projection pushes the held current through the exponential link in one Newton solve, whose line
+// search compared φ̂'s rounding while V̂ converged). The plate holds the field's charge: the end depletes under the current
 // (p 0.61 N_A there at 0.03 V, 12 mV over its last 100 nm) and the current is 619 kA/m², not
 // 'uncharged''s 735 or 'bulk''s 731 (the same 6.19e5 on meshes 4× and 16× finer, to 4e-5). With e⁻
 // blocked and no recombination at the end the plate is refused: their amount there is the device's.
-test('a held current\'s jump through a velocity at a neutral-aligned plate: it steps, where at an \'uncharged\' end it stalls', () => {
+test('a held current\'s jump through a velocity at a neutral-aligned plate and at an \'uncharged\' end: each steps', () => {
   const both = { 'h+': { type: 'velocity', v: 1e3 }, 'e-': { type: 'velocity', v: 1e3, offset: 0 } };
   const plate = (right) => ({ ...base(right), contacts: { ...base(right).contacts, right: { ...base(right).contacts.right, phi: { type: 'pinned', zeroCharge: 'neutral' } } } });
   assert.throws(() => compile(plate(DEVICES['h+ by a velocity'])), (e) => e.name === 'DefinitionError' && /'e-' moves and is blocked here/.test(e.message));
@@ -115,8 +116,8 @@ test('a held current\'s jump through a velocity at a neutral-aligned plate: it s
   close(ok(dev.advance({ from: s2, by: 1e-7, I: { right: I3 } }), 'held at a current').terminals.right.V, 0.03, 1e-12, 'held at its current, the voltage');
   const R = 1e-4, behind = ok(dev.advance({ from: s2, by: 1e-7, V: { right: 0.03 + R * I3 }, R: { right: R } }), 'behind R');
   close(behind.terminals.right.V, 0.03, 1e-10, 'behind R, the voltage');
-  // ('uncharged' on the same carriers: the stall, by name)
+  // ('uncharged' on the same carriers: it steps, landing at 0.03 V)
   const u = compile(base(both)), u2 = ok(u.solve({ V: { right: 0.02 } }), "'uncharged'"), u3 = ok(u.solve({ from: u2, V: { right: 0.03 } }), "'uncharged'");
-  assert.match(u.advance({ from: u2, by: 1e-7, I: { right: u3.terminals.right.current } }).reason ?? '', /^the voltage jump at t=0: Newton stalled at the voltage of contact 'right'/);
+  close(ok(u.advance({ from: u2, by: 1e-7, I: { right: u3.terminals.right.current } }), "'uncharged', held at a current").terminals.right.V, 0.03, 1e-10, "'uncharged', held at its current, the voltage");
 });
 

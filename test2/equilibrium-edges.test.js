@@ -1,7 +1,7 @@
 // Four edges the equilibrium claim (test2/equilibrium-claim.test.js) left open, each measured and
 // then answered or refused with its cause: a Maxwell–Stefan liquid's dc admittance; Y(0) where no
 // dc path joins two terminals (an exact zero by structure, or, where only the field couples them, a
-// refusal that says so); ...
+// refusal that says so); a held current through rate links at a strictly neutral 'bulk' end; ...
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
@@ -11,6 +11,8 @@ import { impedance } from '../src2/impedance.js';
 import { FARADAY as F, GAS_CONSTANT } from '../src2/constants.js';
 import { saltCell } from './diffuse-fixtures.js';
 import { claimDevices } from './equilibrium-devices.js';
+import { compile as compilePublic } from '../src2/index.js';
+import { semiconductor, units } from '../src2/kit.js';
 
 const T = 298.15, VT = GAS_CONSTANT * T / F;
 
@@ -98,5 +100,38 @@ test('Y(0) where no dc path joins two terminals: exactly 0 where a terminal\'s c
       assert.ok(p.ok, `G ${G}, ports ${ports}: ${p.reason}`);
       assert.ok(Math.abs(z.Y.re[1] - want) < 1e-6 * Math.abs(want), `G ${G}, ports ${ports}: Y_left,right(0) ${z.Y.re[1]}`);
     }
+  }
+});
+
+test('a held current through rate links at a strictly neutral (ε = 0) \'bulk\' end: its jump and a source behind R step, landing on the steady state', () => {
+  // The base of bulk-advance.test.js at ε = 0, its right end 'bulk' (a pinned plate is refused beside
+  // ε = 0: it needs a diffuse layer), every carrier there passed at a rate. A consistent t0⁺ exists:
+  // the amounts kept, φ̂ arranges so the current is I through every cut (each box neutral), and V is
+  // the link's law at the end box's amounts. The terminal's only storage is that box's charge, held
+  // neutral: identically 0. But the link's outside level is a readback with no node, so the terminal
+  // wasn't called chargeless, its storage target (charge unchanged) repeated neutrality, and nothing set
+  // V̂: every held-current jump and every jump behind R was refused, "singular Schur complement … ramp
+  // the drive", and for a velocity the ramp it names underflowed too ("step size underflows at t=1.5e-28")
+  const T = 300, W = 2e-6, NA = units.perCm3(1e16), si = semiconductor('Si');
+  const base = (right) => ({ T, species: si.species, materials: { Si: { ...si.materials.Si, epsr: 0 } }, regions: [{ name: 'base', material: 'Si', length: W, acceptors: NA }],
+    contacts: { left: { V: 0, terminal: 'h+', phi: 'bulk', species: { 'h+': 'equilibrium', 'e-': { type: 'equilibrium', offset: -0.1 } } }, right: { V: 0, terminal: 'h+', phi: 'bulk', species: right } }, grid: { hmin: 5e-9, hmax: 50e-9 } });
+  const ok = (r, what) => { assert.equal(r.ok, true, `${what}: ${r.reason}`); return r; };
+  const close = (a, b, rel, what) => assert.ok(Math.abs(a - b) <= rel * Math.abs(b), `${what}: ${a} against ${b} (${a / b - 1})`);
+  for (const [label, right] of Object.entries({
+    'h+ by a conductance': { 'h+': { type: 'conductance', G: 1e3 }, 'e-': 'blocked' },
+    'h+ by a velocity': { 'h+': { type: 'velocity', v: 1e3 }, 'e-': 'blocked' },
+    'h+ by a conductance, e- by a velocity': { 'h+': { type: 'conductance', G: 1e3 }, 'e-': { type: 'velocity', v: 1e3, offset: 0 } },
+    'both by a velocity': { 'h+': { type: 'velocity', v: 1e3 }, 'e-': { type: 'velocity', v: 1e3, offset: 0 } },
+  })) {
+    const dev = compilePublic(base(right)), s2 = ok(dev.solve({ V: { right: 0.02 } }), label), s3 = ok(dev.solve({ from: s2, V: { right: 0.03 } }), label);
+    const I2 = s2.terminals.right.current, I3 = s3.terminals.right.current;
+    // (the base relaxes in ~1e-12 s: at 1 ns each run is the steady state at 0.03 V)
+    const jump = ok(dev.advance({ from: s2, by: 1e-9, I: { right: I3 } }), `${label}: a held current's jump`);
+    close(jump.terminals.right.V, 0.03, 1e-8, `${label}: held at its current, the voltage`);
+    const ramp = ok(dev.advance({ from: s2, by: 1e-9, I: { right: { t: [0, 1e-10, 1e-9], values: [I2, I3, I3] } } }), `${label}: a ramp to a held current`);
+    close(ramp.terminals.right.V, 0.03, 1e-8, `${label}: ramped to its current, the voltage`);
+    const R = 1e-4, behind = ok(dev.advance({ from: s2, by: 1e-9, V: { right: 0.03 + R * I3 }, R: { right: R } }), `${label}: behind R`);
+    close(behind.terminals.right.V, 0.03, 1e-8, `${label}: behind R, the voltage`);
+    close(behind.terminals.right.current, I3, 1e-8, `${label}: behind R, the current`);
   }
 });

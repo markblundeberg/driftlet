@@ -98,13 +98,20 @@ function followHeldLevels(L, x, before) {
 // ions carry the plate's countercharge, which moves with the terminal's V, so the terminal keeps
 // it. (Called chargeless, the cable's injecting contact let it move at a jump in its current, an
 // impulse a·C·(h/2)·ΔI·h/κ, 7.2e-5 C/m² at h = 0.4 mm, and the spike came 1.8 µs early: the
-// review's cable helper, finding 5.)
+// review's cable helper, finding 5.) A rate link's outside level (a 'bulk' end whose every carrier
+// passes by a conductance or a velocity) is a supply with no node on which nothing is stored: it
+// stores nothing, and the terminal's charge is its end box's, held neutral. (Kept as storage there,
+// its target, the box's charge unchanged, repeated neutrality and nothing set V̂: every held-current
+// jump and every jump behind R was "singular Schur complement", and a velocity's ramp underflowed.)
 export function chargelessTerminal(model, t) {
   const L = model.layout, { grid, regions, materials } = model.spec;
   if (L.stores.some((st) => st.terminal === t)) return false;
   if (L.stores.some((st) => st.terminal >= 0 && st.gauss >= L.n && L.readbacks[st.gauss - L.n].terminal === t)) return false;
+  const neutral = (g) => { if (g < 0) return false; const m = materials[regions[grid.nodeRegion[g]].material]; return m.epsr === 0 && !m.conductor; };
   const boxes = L.readbacks.filter((rb) => rb.terminal === t && rb.kind === 'supply');
-  return boxes.length > 0 && boxes.every((rb) => { if (rb.node < 0) return false; const m = materials[regions[grid.nodeRegion[rb.node]].material]; return m.epsr === 0 && !m.conductor; });
+  const charges = L.readbacks.filter((rb) => rb.terminal === t && rb.kind === 'charge');
+  const empty = (rb) => !L.stores.some((st) => st.row === rb.index);
+  return boxes.some((rb) => rb.node >= 0 || charges.length > 0) && boxes.every((rb) => (rb.node >= 0 ? neutral(rb.node) : empty(rb) && charges.length > 0)) && charges.every((rb) => neutral(rb.node));
 }
 
 // levels (a carry's, carry.js: Uint8Array over the solved rows, or null): from a sample before, each
