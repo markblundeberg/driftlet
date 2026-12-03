@@ -96,8 +96,8 @@ test('which end is grounded doesn\'t decide which potentials are loose: a diode 
   const fx = await import('./slice-fixtures.js');
   const m = lower(fx.diode({ Va: 0 })), s0 = solve(m, null, { V: { left: 0, right: 0 } });
   assert.ok(s0.ok, s0.reason);
-  // each potential row's least excursion over the columns advance counts (the terminals held at a voltage), in RT
-  const L = m.layout, counts = excursionRefs(L), nRef = counts.length;
+  // each potential row's least excursion over the columns advance counts (the terminals driven by a voltage), in RT
+  const L = m.layout, counts = excursionRefs(m), nRef = counts.length;
   assert.deepEqual(Array.from(counts), [1, 1, 0], 'both ends held at a voltage, the ground not counted');
   const least = (st) => Array.from({ length: L.n }, (_, r) => (['phi', 'level', 'V'].includes(L.kind[r]) ? Math.min(...Array.from(counts).flatMap((h, t) => (h ? [st.carried.excursion.most[r * nRef + t]] : []))) : 0));
   const runs = [{ left: -3, right: 0 }, { left: 0, right: 3 }].map((V) => { const r = advance(m, s0.state, { V }, { t1: 1e-9 }); assert.ok(r.ok, r.reason); return r; });
@@ -107,6 +107,24 @@ test('which end is grounded doesn\'t decide which potentials are loose: a diode 
   // (each to within the two runs' own difference, their steps the same but their rounding not: 1.4e-7 RT)
   const apart = Math.max(...a.map((v, r) => Math.abs(v - b[r])));
   assert.ok(apart < 1e-5, `each row's excursion the same, to ${apart} RT`);
+  // A source behind a series R is a voltage reference too (2.0/review-dec3c's F5): counted against the held
+  // terminal alone, a negligible R on one end loosened 239 or 233 rows at 2.90, by which end had it. Its column
+  // is measured against its terminal's V̂, which tracks the source to I·R and, passing no impulse, moves with the
+  // device through the jump (against the source itself the jump's instant read 116 RT for every row, a peak
+  // the RC time of femtoseconds then undid). Now 147 rows at 1.78 with either end, or both, behind R.
+  for (const [where, R] of [['right', { right: 1e-12 }], ['left', { left: 1e-12 }]]) {
+    const d = fx.diode({ Va: 0 }), mR = lower({ ...d, contacts: Object.fromEntries(Object.entries(d.contacts).map(([k, c]) => [k, R[k] ? { ...c, R: R[k] } : c])) });
+    const sR = solve(mR, null, { V: { left: 0, right: 0 } });
+    assert.ok(sR.ok, sR.reason);
+    assert.deepEqual(Array.from(excursionRefs(mR)), [1, 1, 0], `${where} behind R: both ends count`);
+    const r = advance(mR, sR.state, { V: { left: -3, right: 0 } }, { t1: 1e-9 });
+    assert.ok(r.ok, r.reason);
+    const nR = counts.length, ex = r.state.carried.excursion;
+    // (the R terminal's own V̂ row aside, which the held device lacks)
+    const rows = Array.from({ length: mR.layout.n }, (_, k) => k).filter((k) => ['phi', 'level'].includes(mR.layout.kind[k]));
+    const leastR = rows.map((k) => Math.min(ex.most[k * nR], ex.most[k * nR + 1]));
+    assert.deepEqual(rows.filter((_, i) => leastR[i] > 40).map((k) => mR.layout.keys[k]), loose(a).map((k) => L.keys[k]), `${where} behind R: the same rows loose as held`);
+  }
   // back to 0 V for 1 µs: every potential back where it began, its excursion held (a peak hold)
   const back = advance(m, runs[0].state, { V: { left: 0, right: 0 } }, { t1: 1e-9 + 1e-6 });
   assert.ok(back.ok, back.reason);

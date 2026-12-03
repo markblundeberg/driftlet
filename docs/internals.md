@@ -984,7 +984,7 @@ amount under $`c_\mathrm{atol}v/\mathrm{rtol}`$ held to $`c_\mathrm{atol}v`$ on 
 weighed at each step's start; the floor intensive, so one concentration on any grid), and any potential
 past 40 RT of motion since the promise began to $`1/40`$ of its largest excursion, its start and excursion
 carried in `state.carried.excursion` (and mapped by `carry()` as the error is). A motion is measured
-against the terminals held at a voltage (a level's against $`z`$ times their $`\hat V`$, as the electrical
+against the terminals driven by a voltage, held or a source behind a series R (that one against its terminal's $`\hat V`$, which tracks the source to $`IR`$ and moves with the device through a jump; a level's against $`z`$ times their $`\hat V`$, as the electrical
 gauge moves them), the least over them, so which end is grounded doesn't decide which potentials are
 loose; and the largest excursion is a peak hold, which only a new start (a solve's state) brings down,
 since the error taken while loose is still carried. (A first try at $`\kappa = 1`$, kept where

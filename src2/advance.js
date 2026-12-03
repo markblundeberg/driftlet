@@ -79,16 +79,21 @@
 //   a chain of calls measures from the promise's start as one call does (measured from each call's own
 //   start, the cell's second leg read the V error it carried in at 32.7× a scale reset to absolute, where
 //   a carried-in 3× refuses at once).
-//   A motion is measured against the terminals held at a voltage, a level's against z times their V̂ (as the
+//   A motion is measured against the terminals driven by a voltage, a level's against z times their V̂ (as the
 //   electrical gauge moves them: φ̂ + s, η_i + z_i·s, V̂_t + s), the least over them, and against the ground
-//   where no terminal holds one (excursionRefs). So which end of a device is grounded doesn't decide which
+//   where no terminal is (excursionRefs). So which end of a device is grounded doesn't decide which
 //   potentials are loose: a diode stepped by −3 V loosened 232 of its rows grounded at one end and 238 at the
 //   other, measured from the ground, at a weight of 2.9; 147 either way now, at 1.78, the same steps. A held
-//   voltage is exact, so a row's absolute error is its error against each; a floating V isn't, and counts
-//   only as a potential (judged against it too, the rows that ride on the Fe cell's run-away V held the call
-//   to 29,080 factorizations, and judged on their motion against it, its V came out 1.95× its scale against
-//   0.67×: 2.0/promise-followup). A common-mode motion against every held voltage still counts, as the Fe
-//   cell's electrolyte does.
+//   voltage is exact, so a row's absolute error is its error against each. A source behind a series R counts
+//   too, measured against its terminal's V̂: that tracks the exact source to I·R, and, passing no impulse,
+//   moves with the device through a jump. (Not counted, a 1e-12 Ω·m² R on one end of that diode loosened 239
+//   or 233 rows at 2.90, by which end had it; measured against the source itself, the jump's instant, 116 RT
+//   off it for an RC time of femtoseconds, stayed in every row's peak; against V̂, 147 at 1.78 with either end
+//   or both behind R, 2,630 steps against 2,121 held: 2.0/review-dec3c's F5, 2.0/dec3c-advance.) A held
+//   current's floating V isn't counted, only judged as a potential (judged against it too, the rows that ride
+//   on the Fe cell's run-away V held the call to 29,080 factorizations, and judged on their motion against
+//   it, its V came out 1.95× its scale against 0.67×: 2.0/promise-followup). A common-mode motion against
+//   every voltage-driven terminal still counts, as the Fe cell's electrolyte does.
 //   The largest excursion is a peak hold: it only grows from the promise's start, and nothing but a new
 //   start (a solve's state, a promise: false call's, a cold start) brings it down. A potential that ran away
 //   and came back stays loose: the diode stepped to −3 V and back to 0 V for 1 µs has every potential within
@@ -464,11 +469,14 @@ const AMOUNT_FLOOR = 1e-30;
 
 
 // Which columns of state.carried.excursion.most a potential's excursion is the least over (advance's head): each
-// terminal held at a voltage (its V an exact drive, no unknown), and the ground, last, where none is.
+// terminal whose drive is a voltage, held at it or a source behind a series R (its column measured against its
+// terminal's V̂, which tracks the source to I·R and moves with the device through a jump), and the ground,
+// last, where none is.
 // → Uint8Array(terminals + 1), 1 where it counts.
-export function excursionRefs(L) {
-  const nT = L.terminalSlot.length, none = !L.terminalSlot.some((ts) => ts < 0);
-  return Uint8Array.from({ length: nT + 1 }, (_, t) => ((t < nT ? L.terminalSlot[t] < 0 : none) ? 1 : 0));
+export function excursionRefs(model) {
+  const L = model.layout, kinds = model.drive().terminalKinds ?? [];
+  const nT = L.terminalSlot.length, source = (t) => kinds[t] === 'V' || kinds[t] === 'R', none = !L.terminalSlot.some((_, t) => source(t));
+  return Uint8Array.from({ length: nT + 1 }, (_, t) => ((t < nT ? source(t) : none) ? 1 : 0));
 }
 
 // Each store's absolute floor in mol (per unit of cross-section, planar): concentrationAtol, a number or a
@@ -949,8 +957,10 @@ function attemptRun(model, state, drive, options, control, leases) {
   // or the ground's where no terminal holds one. A floating V's own row isn't measured against itself.)
   const nRef = nT + 1, refFrom = new Float64Array(nRef), potMostT = new Float64Array(L.n * nRef);
   const potFrom = new Float64Array(L.n), potMost = new Float64Array(L.n);
-  const termV = (p, t) => (t === nT ? 0 : L.terminalSlot[t] >= 0 ? p.u[L.terminalSlot[t]] + p.uLo[L.terminalSlot[t]] : p.V[t]);
-  const counts = excursionRefs(L);
+  // (a held voltage's column reads the drive's sample, p.V; a terminal whose V is an unknown, a source's behind R
+  // or a held current's, its V̂)
+  const counts = excursionRefs(model), unknownV = (t) => L.terminalSlot[t] >= 0;
+  const termV = (p, t) => (t === nT ? 0 : unknownV(t) ? p.u[L.terminalSlot[t]] + p.uLo[L.terminalSlot[t]] : p.V[t]);
   const ex = !carryLost && state?.carried?.E && state.carried.excursion;
   if (ex) {
     if (!(ex.from instanceof Float64Array && ex.from.length === L.n && ex.from.every(Number.isFinite) && ex.refs instanceof Float64Array && ex.refs.length === nRef && ex.refs.every(Number.isFinite) &&
@@ -967,7 +977,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       let least = Infinity;
       for (let t = 0; t < nRef; t++) {
         const k = r * nRef + t;
-        if (!(t < nT && L.terminalSlot[t] === r)) potMostT[k] = Math.max(potMostT[k], moved(p, r, t));
+        if (!(t < nT && unknownV(t) && L.terminalSlot[t] === r)) potMostT[k] = Math.max(potMostT[k], moved(p, r, t));
         if (counts[t]) least = Math.min(least, potMostT[k]);
       }
       potMost[r] = least;
