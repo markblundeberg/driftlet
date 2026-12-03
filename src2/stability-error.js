@@ -18,9 +18,10 @@
 // |wᵀF|/(rate·overlap) times its largest potential, is a floor on the radius too (a share drawn per
 // mode for the noise as well added nothing at the fold, and read a near-degenerate pair's
 // cancelling eigencomponents as 3e-8 RT). errorBound is the radius only where nothing can be
-// measured (a singular DC pencil, conserved amounts' targets that don't match the laws), and a
-// state that promises none keeps an unbounded state term: a correction measures distance only
-// after the fast finish errorBound certifies.
+// measured (a singular DC pencil, conserved amounts' targets that don't match the laws, a
+// correction or one sample's that the factor doesn't solve to its tolerance), and a state that
+// promises none keeps an unbounded state term: a correction measures distance only after the fast
+// finish errorBound certifies.
 //
 // Measured over test2's and stress2's stability calls (the stability-bar helper's report, 3 Dec
 // 2026): the states sat a median 2e7 times closer to their roots than errorBound promised; the
