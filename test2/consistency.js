@@ -158,6 +158,22 @@ const T1 = 0.5, T2 = 1.5, KICKS = [1e-5, 1e-6, 1e-7];
 // run out of iterations at 1e-13 RT), the kicks are tried again at advance's own floor (LOOSE); where a
 // step was accepted there, the step counts' disagreement stands in for the noise (judgeDecay).
 const STEP = { method: 'bdf2', stepTol: 1e-13, rtol: 1e-12, atol: 1e-12 }, LOOSE = { method: 'bdf2', stepTol: 1e-13 };
+// Where the ordinary Gauss rows can't be held to stepTol, Newton stalls at their rounding and advance
+// retries the step with them read as their change over the step, the step's starting residual carried
+// from then on (advance.js solveStep, step-equation.js's head): a fixed charge of about one rounding,
+// which moves where that run comes to rest. Each run enters the form at its own step with its own
+// residual, so the ± runs rest at different points, and the difference reads as a slow odd part of the
+// kick: on stress2's semi 17 (λ −1.22e8 s⁻¹, kick 1e-6), every run entered it, at step 1 to 63 of 200, and
+// came to rest ±(0–7)e-13 off along the mode (the unkicked one too: −4.0e-13 on Node 22, +3.3e-13 on
+// Node 24), the ± pair's odd part 2e-8 to 2e-6 of the kick at kicks 1e-8 to 7e-6, erratic in sign and
+// node; that offset is the step counts' whole disagreement there, 1.25e-6 of λ, 3e-7 on earlier trees, and
+// the twin, one draw of it, under-read it (2.0/semi17). It isn't 1/ε noise the twin can scale. So where a run
+// enters the form mid-run, the kicks are run again from the solve's state warmed into it (warmStart,
+// below): each run then carries from its first step its own start's residual, the warmed state's plus
+// the kick's (zero to first order: on Gauss's rows Jx = −λMx = 0), the same for ±ε; semi 17's
+// counts then agree to 4.7e-11 of λ and read it to 1e-10. Where a run still enters it mid-run (a twin, or
+// a fallback from the form), the step counts' disagreement stands in for the noise, unjudged, as at
+// Newton's floor.
 
 // The rates against the recurrence they come from. On a linear mode, the left vector y turns
 // advance's step equation into a scalar one: yᵀ applied to a·ΔS − b·ΔS_prev = h·F(u), with
@@ -239,10 +255,11 @@ export function bdf2Lambda(rate, t1, t2, n, legTwoBE = false) {
 
 // The judgement (bdf2Rate, above): rates at NS's step counts, each one's leg two restarted with BE
 // (pattern: true/false, or why the steps aren't the recurrence's), λ and its bar (stability's), t1,
-// t2, each count's rate at a tenth of the kick (twin(n): { rate } or { fail }), and how the run was
-// made ({ loose: δn projection, floored: steps accepted at Newton's floor }) →
+// t2, each count's rate at a tenth of the kick (twin(n): { rate, retries } or { fail }), and how the run was
+// made ({ loose: δn projection, floored: steps accepted at Newton's floor, retried: runs that entered the
+// Gauss retry's form mid-run, under STEP's head; a twin's { retries } the same }) →
 // { pass, reference, error, tol, agreement: { pass, lambdas, difference, tol, sigma }, note }.
-export function judgeDecay(rates, pattern, lam, bar, t1, t2, twin, { loose = false, floored = 0 } = {}) {
+export function judgeDecay(rates, pattern, lam, bar, t1, t2, twin, { loose = false, floored = 0, retried = 0 } = {}) {
   const odd = pattern.find((p) => typeof p === 'string');
   if (odd) return { pass: null, note: `advance's steps aren't the recurrence's (${odd}): rates ${rates.map((r) => r.toPrecision(6)).join(', ')}` };
   const lams = rates.map((r, i) => bdf2Lambda(r, t1, t2, NS[i], pattern[i]));
@@ -251,12 +268,14 @@ export function judgeDecay(rates, pattern, lam, bar, t1, t2, twin, { loose = fal
     return { pass: false, reference: lams.at(-1), agreement: { pass: false, lambdas: lams }, note: `no λ within a factor 2 of the rates ${shown(rates)} gives them under BDF2 on these steps` };
   }
   const difference = Math.abs(lams[0] - lams[1]), scale = Math.abs(lam);
-  let sigma = null, why = floored ? `${floored} steps accepted at Newton's floor, short of stepTol` : null;
+  let sigma = null, why = floored ? `${floored} steps accepted at Newton's floor, short of stepTol`
+    : retried ? `${retried} runs entered the Gauss retry's form mid-run, each carrying the residual its own entry froze` : null;
   if (!why) {
     sigma = [];
     for (let i = 0; i < NS.length; i++) {
       const t = twin(NS[i]);
       if (t.fail) { why = `the run at a tenth of the kick was refused (${t.fail.slice(0, 100)})`; sigma = null; break; }
+      if (t.retries) { why = `a run at a tenth of the kick entered the Gauss retry's form mid-run, carrying the residual its entry froze`; sigma = null; break; }
       sigma.push(Math.max(Math.abs(t.rate - rates[i]) * TWIN, 64 * Number.EPSILON * scale));
     }
   }
@@ -328,6 +347,18 @@ export function modeAmplitude(model, state, mode) {
   return { left: null, of: (s) => (delta(s), stores.reduce((sum, x, i) => sum + dn[i] * dA[x.index], 0) / norm) };
 }
 
+// A run's entries into the Gauss retry's form (advance.js solveStep): a retry from the ordinary rows, or a
+// fallback from the form onto them, whose own retry enters it again
+const gaussEntries = (d) => (d.gaussRetries ?? 0) + (d.gaussFirstFallbacks ?? 0);
+// The solve's state advanced unkicked, WARM steps of t₁/16, to where it has entered the Gauss retry's form
+// (its history says so: the kicked runs from it take that form from their first step), or null if it
+// hasn't, or advance refused. (Why: the decay check's head, under KICKS.)
+const WARM = 64;
+function warmStart(model, state, t1, step) {
+  const t0 = state.time ?? 0, w = advance(model, state, state.controls, { ...step, t1: t0 + (WARM / 16) * t1, step: t1 / 16 });
+  return w.ok && w.state.history?.gaussFirst === true ? w.state : null;
+}
+
 function modeChecks(model, state, terminal, checks, twin, plant = 0) {
   const st = stability(model, state, { modes: 2 });
   if (!st.ok) { checks.push({ name: 'leading mode', pass: null, note: `stability refused: ${st.reason}` }); return; }
@@ -344,26 +375,31 @@ function modeChecks(model, state, terminal, checks, twin, plant = 0) {
   if (!amp) {
     checks.push({ name: 'decay vs advance', value: lam, pass: null, note: 'the mode moves no stored amount' });
   } else {
+    // (from: the state the kicks start from, the solve's own or, once a run has taken a Gauss retry, a warmed
+    // one already in the retry's form (warmStart, above), each kicked run then restarted with BE as from
+    // the solve's: atBreakpoint, its history kept only for the form; T0 its clock)
+    let from = state, warmed = false, T0 = 0;
     const kicked = (eps) => {
-      const p = { ...state, u: state.u.slice(), uLo: state.uLo.slice() };
+      const p = { ...from, u: from.u.slice(), uLo: from.uLo.slice(), ...(warmed && { atBreakpoint: true }) };
       for (let k = 0; k < L.n; k++) p.uLo[k] += eps * (mode.profile.slots.re[k] + mode.profile.lo.re[k]);
       return p;
     };
     const project = amp.of;
     const t1 = T1 / Math.abs(lam), t2 = T2 / Math.abs(lam);
-    let rates, legs, fail, pattern, floored;
+    let rates, legs, fail, pattern, floored, retried;
     // (each step count's rate; legs keeps every leg for the amounts, pattern whether each count's leg two
     // restarted with BE, or why the steps aren't the recurrence's: n equal steps to t1, n more to t2, BE
     // only where a leg starts)
     const rateAt = (n, kick, keep, step) => {
-      const P = [];
-      let be = null;
+      const P = [], e1 = T0 + t1, e2 = T0 + t2;
+      let be = null, retries = 0;
       for (const eps of [kick, -kick]) {
-        const a = advance(model, kicked(eps), state.controls, { ...step, t1, step: t1 / n });
+        const a = advance(model, kicked(eps), state.controls, { ...step, t1: e1, step: (e1 - T0) / n });
         if (!a.ok) return { fail: a.reason };
-        const b = advance(model, a.state, state.controls, { ...step, t1: t2, step: (t2 - t1) / n });
+        const b = advance(model, a.state, state.controls, { ...step, t1: e2, step: (e2 - e1) / n });
         if (!b.ok) return { fail: b.reason };
         if (keep) floored += (a.diagnostics.newtonFloor ?? 0) + (b.diagnostics.newtonFloor ?? 0);
+        retries += gaussEntries(a.diagnostics) + gaussEntries(b.diagnostics);
         P.push([project(a.state), project(b.state)]);
         if (keep) legs.push([a.state, b.state]);
         const da = a.diagnostics, db = b.diagnostics;
@@ -371,23 +407,31 @@ function modeChecks(model, state, terminal, checks, twin, plant = 0) {
           ? db.be === 1 : `${da.accepted} + ${db.accepted} steps, ${da.be} + ${db.be} of them BE`;
         be = be === null || be === steps ? steps : `the kicks' runs stepped differently (${be}; ${steps})`;
       }
-      return { rate: Math.log((P[0][1] - P[1][1]) / (P[0][0] - P[1][0])) / (t2 - t1), be };
+      return { rate: Math.log((P[0][1] - P[1][1]) / (P[0][0] - P[1][0])) / (t2 - t1), be, retries };
     };
     const run = (kick, step) => {
-      rates = []; legs = []; pattern = []; fail = undefined; floored = 0;
+      rates = []; legs = []; pattern = []; fail = undefined; floored = 0; retried = 0;
       for (const n of NS) {
         const r = rateAt(n, kick, true, step);
         if (r.fail) { fail = r.fail; return; }
-        rates.push(r.rate); pattern.push(r.be);
+        rates.push(r.rate); pattern.push(r.be); retried += r.retries;
       }
     };
-    let kick, step, refusals = [];
-    found: for (step of [STEP, LOOSE]) {
-      for (kick of KICKS) {
-        run(kick, step);
-        if (!fail) break found;
-        refusals.push(`at ${kick.toExponential(0)}${step === LOOSE ? ' at its floor' : ''}: ${fail.slice(0, 100)}`);
+    let kick, step, refusals;
+    const ladder = () => {
+      refusals = [];
+      for (step of [STEP, LOOSE]) {
+        for (kick of KICKS) {
+          run(kick, step);
+          if (!fail) return;
+          refusals.push(`at ${kick.toExponential(0)}${step === LOOSE ? ' at its floor' : ''}: ${fail.slice(0, 100)}`);
+        }
       }
+    };
+    ladder();
+    if (!fail && retried) {
+      const w = warmStart(model, state, t1, step);
+      if (w) { from = w; warmed = true; T0 = w.time; ladder(); }
     }
     const tried = (refusals.length && !fail ? `; the kick ${kick.toExponential(0)} (advance refused ${refusals.join('; ')})` : `; the kick ${kick.toExponential(0)}`) +
       (step === LOOSE && !fail ? `, at advance's Newton floor (${floored} steps taken there)` : '');
@@ -396,9 +440,10 @@ function modeChecks(model, state, terminal, checks, twin, plant = 0) {
     } else if (!rates.every(Number.isFinite)) {
       checks.push({ name: 'decay vs advance', value: lam, pass: null, note: `the projected kick doesn't resolve a decay (rates ${rates.map((r) => r.toPrecision(3)).join(', ')}): the mode is below the projection's rounding` });
     } else {
-      const d = judgeDecay(rates, pattern, lam, mode.error, t1, t2, (n) => rateAt(n, kick * TWIN, false, step), { loose: !y, floored });
+      const d = judgeDecay(rates, pattern, lam, mode.error, t1, t2, (n) => rateAt(n, kick * TWIN, false, step), { loose: !y, floored, retried });
+      const start = warmed ? `; from the state warmed into the Gauss retry's form (${WARM} unkicked steps of t₁/16), a run from the solve's having entered it mid-run` : '';
       checks.push({ name: 'decay vs advance', value: lam, reference: d.reference, error: d.error, tol: d.tol, pass: d.pass, agreement: d.agreement,
-        note: `${y ? 'left-vector projection' : 'δn projection (no left vector: loose)'}; stability's bar ${mode.error.toExponential(2)}${tried}; ${d.note}` });
+        note: `${y ? 'left-vector projection' : 'δn projection (no left vector: loose)'}; stability's bar ${mode.error.toExponential(2)}${tried}${start}; ${d.note}` });
       // each leg against its own start: the kick itself moves the amounts at second order
       let worst = 0, scale = 0;
       for (const [a, b] of legs) for (let i = 0; i < a.targets.length; i++) {
