@@ -17,8 +17,12 @@ test('a call of no duration with a new V returns the state just after the jump: 
   // nothing but the dielectric answers, so the plates' charge moves by ε·ΔV over the whole length, 4 µm:
   // 1.2949e-6 C/m², measured to 3e-16 of it)
   const dev = compile(diode({ Va: -0.5 }));
-  const a = dev.advance({ from: dev.solve({}), by: 1e-3 });
+  const s = dev.solve({}), a = dev.advance({ from: s, by: 1e-3 });
   assert.ok(a.ok, a.reason);
+  // (from a steady state: the jump's state is a transient's, which impedance and branch refuse; with no new
+  // drive it stays the steady state it was)
+  assert.equal(dev.advance({ from: s, by: 0, V: { left: -0.45 } }).state.status, 'stepped');
+  assert.equal(dev.advance({ from: s, by: 0 }).state.status, 'steady');
   const t0 = a.state.time, V0 = a.terminals.left.V, dV = 0.05, impulse = (si.epsr * EPS0 * dV) / 4e-6;
   const ulp = t0 * Number.EPSILON;
   assert.equal(t0 + 1e-20, t0, 'a span under the clock\'s ulp');
