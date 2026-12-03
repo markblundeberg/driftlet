@@ -370,22 +370,33 @@ test('a pair that approaches the axis and turns back invents no Hopf; a window n
   assert.equal(hopfs(fine).length, 2, 'with step below its width');
 });
 
-test('a Hopf point a microvolt from two folds: refused with the mismatch as its reason, never credited to the folds', () => {
-  // The cold review's combo: the Hopf at 0.3 V, the S's folds at 0.3 ± 1 µV. The path crosses
-  // V_H on each leg (hopf, fold, hopf, fold, hopf: 0 → 2 growing), and within those microvolts
+test('a Hopf point 10 nV from two folds: refused with the mismatch as its reason, never credited to the folds; a microvolt off, each located', () => {
+  // The cold review's combo: the Hopf at 0.3 V, the S's folds at 0.3 ± 10 nV. The path crosses
+  // V_H on each leg (hopf, fold, hopf, fold, hopf: 0 → 2 growing), and within those nanovolts
   // the pair is inside its bar. Two folds' ±1 can't explain a pair's +2: a mismatch, not ok.
-  const C = brusselator({ extra: bistableAt({ Vc: 0.3, halfWidth: 1e-6 }) });
+  // (The review's folds were at ± 1 µV, and refused so while stability's state term took errorBound's
+  // 2e-8 RT as its radius; with the state's distance measured, the pair is resolved there and every
+  // event located: the stability-bar helper's report)
+  const C = brusselator({ extra: bistableAt({ Vc: 0.3, halfWidth: 1e-8 }) });
   const { r } = trace(C.def, C.records, { to: 0.6 });
   assert.equal(r.ok, false);
   assert.match(r.reason, /mismatch at .* V: the growing modes went 0 real \+ 0 in pairs → 0 \+ 2/);
   assert.equal(r.events.filter((e) => e.kind === 'mismatch').length >= 1, true);
+  const wide = brusselator({ extra: bistableAt({ Vc: 0.3, halfWidth: 1e-6 }) }), w = trace(wide.def, wide.records, { to: 0.6 }).r;
+  assert.ok(w.ok, w.reason);
+  assert.deepEqual(w.events.map((e) => e.kind), ['hopf', 'fold', 'hopf', 'fold', 'hopf', 'end']);
+  for (const e of w.events.filter((x) => x.kind !== 'end')) {
+    assert.ok(e.located && Math.abs(e.V - 0.3) < (e.kind === 'fold' ? 1.1e-6 : 1e-8), `${e.kind} at ${e.V} V`);
+  }
 });
 
 test('the retrace: a mismatch between decided marks is retaken with a quarter of the step, and here explained', () => {
-  // the Hopf at 0.3 V just inside an S whose folds are at 0.2999 and 0.3201 V (w 0.05): a step
-  // that crosses both the Hopf and the lower fold leaves the count unexplained; retaken from the
-  // last decided point with smaller steps, each event is located (without the retrace, refused)
-  const C = brusselator({ extra: bistableAt({ w: 0.05, Vc: 0.31, halfWidth: 0.0101 }) });
+  // the Hopf at 0.3 V inside an S whose folds are at 0.3 ± 0.1 µV: a step that crosses the Hopf and
+  // a fold leaves the count unexplained; retaken from the last decided point with smaller steps, each
+  // event is located (without the retrace, refused). (The folds were at 0.2999 and 0.3201 V, retraced
+  // while stability's bar took errorBound's 2e-8 RT as its state's radius; measured, that one needs
+  // no retrace)
+  const C = brusselator({ extra: bistableAt({ Vc: 0.3, halfWidth: 1e-7 }) });
   const { r } = trace(C.def, C.records, { to: 0.6 });
   assert.ok(r.ok, r.reason);
   assert.ok(r.diagnostics.refinements >= 1, 'retraced');
