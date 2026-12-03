@@ -18,8 +18,11 @@
 // conductor whose contact isn't held at a voltage (driven by a current or behind a resistance), or
 // that has no contact, keeps its level. A state (a gate's fraction) keeps its amount: a gate
 // doesn't jump. A closed charge cluster of a strictly neutral device (Gauss rows joined by face
-// charge channels, no bulk displacement, no terminal, every store's amount kept) has one Gauss row
-// redundant: current continuity, Σ z·F over its balance rows, takes its place. At each box of a
+// charge channels, no bulk displacement, no terminal but a floating plate, every store's amount kept)
+// has one Gauss row redundant: current continuity, Σ z·F over its balance rows, takes its place. With
+// a floating plate in it (clusters.js floatingPlateSlots: a capacitive terminal whose V is a border
+// unknown, no held store, no folded conductor), continuity goes on the plate's terminal row instead,
+// every Gauss row kept, and the plate's ΔQ is checked after, not imposed twice (react 1). At each box of a
 // Maxwell–Stefan mixture's closure (layout's closures) its free species keeps no amount: the
 // closure's row sets it, and its balance row pins the closure's slot (a segment's volume-averaged
 // velocity, or the region's compression) at its value before (0 cold), as a link's flux: the

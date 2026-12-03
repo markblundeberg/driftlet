@@ -94,8 +94,11 @@ function symbolicPart(model) {
   // a slowly decaying state's stretch cut checks are finer than (a leaky adsorbing cell's decay,
   // refused by 9%): so a step takes it only where Gauss loses the potential, h·g < 1e-4·a·C (g the
   // cluster's transport sensitivity, C its stores' capacity; Gauss fails near ε/(h·g/aC) ~ stepTol,
-  // 2e-7). (A store reading charge in from a terminal, a plate's or a held box's, opens its cluster;
-  // so does a source row with a store booked outside it, whose identity would then not hold.)
+  // 2e-7). (A store reading charge in from a terminal, a plate's or a held box's, opens its cluster,
+  // but for a floating plate with a reaction on its terminal (clusters.js floatingPlateSlots), whose
+  // terminal row takes the continuity in the Gauss row's place; a blocking gate keeps its own row, its
+  // summed ionic fluxes losing a small current to cancellation at a Donnan face. So does a source row
+  // with a store booked outside it, whose identity would then not hold.)
   const plateSlots = floatingPlateSlots(L);
   // A blocking gate's own row integrates the entire applied current directly.
   // Summed ionic fluxes there can lose a small current to cancellation (Donnan face).
