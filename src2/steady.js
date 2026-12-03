@@ -242,7 +242,7 @@ export function lawsOf(model, drive, amounts, storeAmounts) {
   });
 }
 
-function lawAmount(law, ws, two) {
+export function lawAmount(law, ws, two) {
   two[0] = 0; two[1] = 0;
   let size = 0;
   for (const { store, weight } of law.terms) {

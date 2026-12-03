@@ -150,12 +150,22 @@ test('a contour verdict succeeds even if the requested mode list is unresolved',
 });
 
 test('the nominal count can be withheld when a verified mode overlaps the axis', () => {
+  // (the withholding itself, where a verified mode is within its error of the axis: no device reaches
+  // it now. The pair below at 1e-3 s⁻¹ of damping on 1e6 s⁻¹ was the case while the state's radius was
+  // errorBound's 2e-8 RT, its bar 4e-2 though linear kinetics' rates don't move with the state; with the
+  // radius measured its bar is 2.9e-9, the contour's own uncertainty 3.5e-9, and below about 3e-8 of
+  // damping, where the bar would reach, the count can't separate the determinant from zero first)
+  const contour = { unstable: 0 };
+  assert.equal(assessContour('undecided', contour, { growing: 0, axisUncertain: true }), 'undecided');
+  assert.equal(contour.nominalUnstable, 0);
+  assert.equal(contour.unstable, null);
+  assert.match(contour.reason, /verified mode is within its reported error/);
+  // the pair resolved off the axis, the count decides it
   const { def, records } = linearChemistry([[-1e-3, -1e6], [1e6, -1e-3]]);
   const result = analyze(def, { records });
-  assert.equal(result.diagnostics.contour.nominalUnstable, 0);
-  assert.equal(result.diagnostics.contour.unstable, null);
-  assert.equal(result.verdict, 'undecided');
-  assert.match(result.reason, /verified mode is within its reported error/);
+  assert.ok(result.modes.every((m) => m.lambda.re < -10 * m.error), JSON.stringify(result.modes.map((m) => [m.lambda, m.error])));
+  counted(result, 0);
+  assert.equal(result.verdict, 'stable');
 });
 
 test('a count in contradiction to a verified mode or complete decay is refused', () => {

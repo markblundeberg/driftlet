@@ -18,7 +18,8 @@
 // marks a dual defined only on perturbations holding those amounts fixed.
 // left is null if the normalized vector cannot be represented.
 // uncertainty splits the error into iteration, entry roundoff and sensitivity to
-// the steady-state tolerance. These are local estimates for the discrete pencil.
+// the state's distance from its root, measured (stability-error.js: Newton's next correction and the
+// residual's noise, not errorBound's promise). These are local estimates for the discrete pencil.
 // A nonnormal pencil can have larger errors, especially near a multiple root.
 //
 // Laws replace independent balance rows by wᵀM v = 0, using the exact null space of
@@ -916,7 +917,7 @@ function runStability(model, state, options, cache) {
   all.sort((a, b) => b.re - a.re || b.im - a.im);
   const modes = [], verified = [], refine = refiner(p, opts), cross = new Float64Array(2);
   let leftFor;
-  const projection = vector(p.plan.size, true), errorAt = stabilityError(model, state, p, ws);
+  const projection = vector(p.plan.size, true), errorAt = stabilityError(model, state, p, ws, () => factor(p, 0, 0, opts));
   diagnostics.refinements = diagnostics.duplicateRitz = 0;
   const requested = Math.min(opts.modes, p.rankBound), scanAll = p.rankBound <= opts.dimension;
   for (const candidate of all) {

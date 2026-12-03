@@ -1,0 +1,65 @@
+// stability's error bar (src2/stability-error.js): the state term reads the state's distance from its
+// root as measured (Newton's next correction and the residual's evaluation noise), not the distance
+// steady.js promises (errorBound, 2·stepTol). Measured over test2's and stress2's stability calls
+// (the stability-bar helper's report, 3 Dec 2026), the states sat a median 2e7 times closer than the
+// promise, and the bar was that much wider than λ's resolution.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile } from '../src2/compile.js';
+import { solve, newton } from '../src2/steady.js';
+import { stability } from '../src2/stability.js';
+import * as fx from './slice-fixtures.js';
+import { openBase } from './stability-fixtures.js';
+
+const solved = (def) => {
+  const model = compile(def), s = solve(model, null);
+  assert.ok(s.ok, s.reason);
+  return { model, state: s.state };
+};
+const leading = (model, state) => {
+  const r = stability(model, state, { modes: 1 });
+  assert.ok(r.modes.length, r.reason);
+  return r.modes[0];
+};
+
+test('the state term reads the state\'s measured distance, not its promise: the forward diode\'s λ to 2e-13 of itself', () => {
+  const { model, state } = solved(fx.diode({ Va: 0.3 }));
+  const mode = leading(model, state), lam = Math.abs(mode.lambda.re);
+  // (with the promise as the radius, 2e-8 RT, the bar was 1194 s⁻¹ on 3.49e9, 3.4e-7 of λ, nearly all
+  // state term; measured, 7.8e-4, its state term 2.7e-4)
+  assert.ok(mode.error < 1e-12 * lam && mode.uncertainty.state < 1e-13 * lam, JSON.stringify(mode.uncertainty));
+  // the same state promising ten or a hundred times less: the same bar
+  for (const errorBound of [2e-9, 2e-10]) {
+    const m = leading(model, { ...state, errorBound });
+    assert.equal(m.error, mode.error, `errorBound ${errorBound}`);
+  }
+  // λ at the state re-converged to stepTol 1e-13 is λ within the bar
+  const tight = newton(model, state, state.controls, { stepTol: 1e-13 });
+  assert.ok(tight.ok, tight.reason);
+  assert.ok(Math.abs(leading(model, tight.state).lambda.re - mode.lambda.re) <= mode.error);
+  // a state that promises nothing keeps an unbounded state term (a correction measures distance only
+  // after the fast finish errorBound certifies)
+  const { errorBound, ...unbounded } = state;
+  assert.equal(errorBound, 2e-8);
+  assert.equal(leading(model, unbounded).uncertainty.state, Infinity);
+});
+
+// The converse: a state worse than it claims. stability's residual check accepts a state off its root
+// along a slow mode by as much as its rows' floors allow there: the open base (a floating base, λ
+// −0.038 s⁻¹ against rates to 1e12) takes 1e-6 RT along its leading mode, which moves λ by 3.7e-8.
+// With the promise as the radius, a state claiming 2e-9 RT got a bar of 1.07e-8 and λ was outside
+// it 3.5 times over; measured, the radius is the correction's 1e-6 and the bar contains it.
+test('a state off its root by more than it promises: the bar contains the λ it moved, whatever the promise', () => {
+  const { model, state } = solved(openBase());
+  const tight = newton(model, state, state.controls, { stepTol: 1e-13 });
+  assert.ok(tight.ok, tight.reason);
+  const root = leading(model, tight.state), x = root.profile.slots.re;
+  for (const delta of [1e-8, 1e-6]) {
+    for (const errorBound of [2e-8, 2e-9]) {
+      const off = { ...tight.state, u: Float64Array.from(tight.state.u, (v, k) => v + delta * x[k]), errorBound };
+      const m = leading(model, off), moved = Math.abs(m.lambda.re - root.lambda.re);
+      assert.ok(moved > 1e-3 * delta * Math.abs(root.lambda.re), `δ ${delta}: λ moved ${moved}`);
+      assert.ok(moved <= m.error, `δ ${delta}, errorBound ${errorBound}: λ moved ${moved.toExponential(2)}, bar ${m.error.toExponential(2)}`);
+    }
+  }
+});
