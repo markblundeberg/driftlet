@@ -52,6 +52,7 @@
 //                                          four processes); fails (exit 1) on a breach the summary doesn't list
 //   npm run promise2 -- --shard 2/4        every fourth case, from the second (a CI matrix; --list names them)
 //   npm run promise2 -- --tree path        src2 and bench2/families.js of another tree (an old commit)
+//   npm run promise2 -- --notes --out f    with why each unjudged case wasn't; every case's record to f
 //   npm run promise2 -- seed 4 --plant amount   the judge's own break: P's first quantity of that kind moved
 //                                          ten scales off before judging, which must come out a breach
 //                                          (test2/promise-fuzz.test.js; --json prints the cases alone)
@@ -61,7 +62,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const argv = process.argv.slice(2);
-const VALUED = ['--n', '--def', '--against', '--jobs', '--shard', '--tree', '--richardson-m', '--twins', '--plant'];
+const VALUED = ['--n', '--def', '--against', '--jobs', '--shard', '--tree', '--richardson-m', '--twins', '--plant', '--out'];
 const flag = (name, dflt) => {
   const k = argv.indexOf(`--${name}`);
   return k >= 0 ? argv[k + 1] : dflt;
@@ -706,6 +707,8 @@ if (jobs > 1 && onlyCase === undefined) {
 const e3 = (x) => (Number.isFinite(x) ? Number(x).toPrecision(3) : String(x));
 const rerun = (c) => `node bench2/promise.js ${c.family} ${c.k}${flag('tree') ? ` --tree ${flag('tree')}` : ''}`;
 const line = (c, f) => `${c.family} ${c.k} · ${f.kind}: ${f.verdict}, ${f.name} ${e3(f.ratio)}× its scale (error ${e3(f.error)} of ${e3(f.scale)} ${f.unit}; P${f.twin ? `'s twin ${f.twin}` : ''} ${f.P}, A ${f.A}, B ${f.B}; the references ${e3(f.u / f.scale)}× apart${f.pairs ? `; pair ${f.pairs.join(', ')}` : ''}${f.weight ? `; weight ${e3(f.weight)}` : ''}${f.passage ? `; in a passage through zero of ${e3(f.passage)}` : ''}${f.byAdvance ? `; by advance's own landing scale, ${e3(f.byAdvance)}× the plain one` : ''}; ${f.count} such over P and ${c.twins} twin${c.twins === 1 ? '' : 's'}) [${c.kind}, ${c.calls} call${c.calls > 1 ? 's' : ''} to ${e3(c.to)} s${c.shortened ? ` (shortened ${c.shortened}×)` : ''}, rtol ${c.rtol.toExponential(2)}${c.numerics ? `, ${Object.entries(c.numerics).map(([k, v]) => `${k} '${v}'`).join(', ')}` : ''}${c.earlier?.length ? `; an earlier call said ${c.earlier.join(', ')}` : ''}]`;
+// (--out f: every case's record, beside the report)
+if (flag('out')) writeFileSync(flag('out'), JSON.stringify(results.map(({ detail, ...rest }) => rest)));
 if (argv.includes('--json')) {
   console.log(JSON.stringify(results.map(({ detail, ...rest }) => rest)));
   process.exit(0);
