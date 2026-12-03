@@ -1696,7 +1696,11 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     if (!r?.ok) r = runNewton(model, base.state, at(next), options, { useIslands: !!firstRefusal, probeIslands });
     steps++;
     if (r.ok) { previous = { f, state: base.state }; base = r; f = next; track(f, r.state); step = Math.min(0.5, step * 2); continue; }
-    step /= 2;
+    // (half the step taken, not the step asked for: clipped at the controls, a halved step that still
+    // reaches past them is the same trial again, the same start and target, failing the same way. The
+    // Stefan cell past its limit tried f = 0.875 → 1 three times over, 400 identical iterations each
+    // time; across test2, 88 such repeats in 13 solves, 14,149 iterations: steady-stagnation)
+    step = (next - f) / 2;
     // A Newton stall on plain rows at a state with islands goes to island rows at once: halving the
     // step first only crawls (the open base's cold solve spent 980 of its 1033 factorizations there,
     // 29 plain-row ramp steps between 53 and 55.4% of the drive, accepted ones at up to 151 iterations,

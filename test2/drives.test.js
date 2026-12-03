@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, SliceError } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
+import { operatorWork, resetOperatorWork } from '../src2/operator.js';
 import { solution } from '../src2/readout.js';
 import * as P from '../src2/probe.js';
 import { FARADAY as F, GAS_CONSTANT as R } from '../src2/constants.js';
@@ -375,9 +376,16 @@ test('the small ones: a law the slice can\'t write is a reason, a gate behind R 
   assert.ok(step.ok, step.reason);
   near(solution(gm, step.state).terminals.right.V - 0.8, 1e-3 * (1 - Math.exp(-1)), 2e-3, 'at t = RC the gate is 1 − 1/e of the way');
   // the switch held just past its current fold (4.0568e8 A/m²): refused, the reason pointing at the fold
-  const S = switchDevice({}), past = solve(compile(drive(S.def, 'right', { I: 4.05685e8 }), { records: S.records }), null);
+  // (its ramp's step, halved where a trial fails, is the step taken: clipped at the controls, the step
+  // asked for went on reaching past them, and 24 of its 61 Newton runs repeated a failed trial exactly,
+  // 4,800 iterations; 18,916 factorizations before, 9,316 after (8,738 with the stagnation exit), where
+  // the solve just under the fold takes 18: steady-stagnation)
+  const S = switchDevice({}), sm = compile(drive(S.def, 'right', { I: 4.05685e8 }), { records: S.records });
+  resetOperatorWork();
+  const past = solve(sm, null), factorizations = operatorWork.factorizations;
   assert.equal(past.ok, false);
   assert.match(past.reason, /a current fold .* likely lies just past the stall/);
+  assert.ok(factorizations <= 12000, `${factorizations} factorizations (18,916 with the repeats)`);
 });
 
 test('a cell whose supplies store: Na⁺-reversible electrodes behind Stern plates, Z at held I and behind R against the voltage-held 1/Y (two grids)', () => {
