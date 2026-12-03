@@ -74,7 +74,8 @@
 // the V Newton found at a floating electrode: neutralStart), and where that fails at a drive away from
 // equilibrium, a ramp from every terminal at the first's voltage, halving its steps where one
 // fails, each step's Newton from the line through the last two accepted points (and from the last
-// where that fails). When Newton stalls before reaching the global identities on weakly coupled balances,
+// where that fails), and no step reaching for a target where one ran a species toward zero
+// concentration (diagnostics.runaway: the ramp bisects below it). When Newton stalls before reaching the global identities on weakly coupled balances,
 // retry from the ramp's last certified state using the shared island row transformation and a
 // residual summed over the external channels.
 // If the ordinary policy refuses a physical identity after a failed probe,
@@ -385,6 +386,41 @@ function roundingFloor(model, op, plan, ws, laws, targets, negF, atol, opts, nor
 // converged at a concentration of 1e-130 of the bulk's, and nothing local tells it from a walk whose
 // root is at infinity. The ratio clause keeps a heavily damped run that is still reducing its residual.
 const STAGNATION_RUN = 56, STAGNATION_DAMPING = 1 / 16, STAGNATION_FALL = 2;
+// A run that runs a species toward zero concentration: where Newton ends at its iteration cap or on a
+// step that overflows, the species whose least concentration over its boxes (over its most in the
+// device) fell most since the run's start, if it fell by RUNAWAY_FALL or more (diagnostics.runaway:
+// { species, box, from, to }, the two ratios). A Stefan cell past its limiting current ran its depleted
+// end's Li⁺ from 2.7e-2 of its most to 1.8e-31 in 200 iterations, and the ramp then tried the same
+// target from nearer five times over, 400 iterations each (the drive ramp below takes such a target as
+// one past which there is no root and bisects below it). Measured over every ramp step of test2 and
+// stress2 (stefan-leftovers, 3 Dec 2026): a step whose every run failed this way fell by 1e-11 or more,
+// and none of their targets was reached later; the other steps that failed at the cap or by an overflow
+// (a switch held past its fold, its runs at a stretch's law) fell by less than tenfold, and every
+// failed step in a solve that converged failed otherwise (stalled, or its system unsolved). It names
+// what Newton did, not that there is no root: the ramp's bisection below it is what looks for one.
+const RUNAWAY_FALL = 1e-3, RAMP_FLOOR = 1e-4;
+const AMOUNT_ID = /^amount@\d+:\d+$/;
+// each species' least concentration over its boxes over its most (NaN where it has none), and the box
+// of the least (exhaustedReactant's stores: a species' amount in a box, not an isotherm's)
+function leastOfMost(model, ws) {
+  const S = model.spec.species.length, least = new Float64Array(S).fill(Infinity), most = new Float64Array(S), box = new Int32Array(S).fill(-1);
+  for (const st of model.layout.stores) {
+    if (st.of !== 'species' || st.isotherm || !(st.measure > 0) || !AMOUNT_ID.test(st.id)) continue;
+    const c = ws.amount[st.index] / st.measure;
+    if (c < least[st.species]) { least[st.species] = c; box[st.species] = st.box; }
+    if (c > most[st.species]) most[st.species] = c;
+  }
+  return { ratio: Float64Array.from(least, (c, i) => (most[i] > 0 ? c / most[i] : NaN)), box };
+}
+function ranDown(model, ws, start) {
+  const end = leastOfMost(model, ws);
+  let out = null;
+  end.ratio.forEach((to, i) => {
+    const from = start.ratio[i];
+    if (to <= RUNAWAY_FALL * from && (!out || to / from < out.to / out.from)) out = { species: i, box: end.box[i], from, to };
+  });
+  return out;
+}
 const floorWords = ({ from, correction, rounding }, dipped, stopTol) => `the correction stalled from iteration ${from} at up to ${correction.toExponential(2)} RT with every row passing, its steps undoing each other, within what the rows' rounding alone asks for (${rounding.toExponential(2)} RT, from ${FLOOR_ULPS} ulps of each row's terms): ` +
   (dipped ? `its last correction, under ${stopTol.toExponential(0)}, is that rounding's too and bounds nothing; ` : '') + `the state is resolved to that, not to ${stopTol.toExponential(0)}`;
 
@@ -1077,11 +1113,12 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
   const passing = [], driftSum = new Float64Array(L.n), recent = []; // (the corrections of the full steps in a row whose rows all passed: floorStall)
   if (!finite(ws)) return { ok: false, reason: overflowReason(model, u, uLo, Vhat, 'the starting state overflows a rate or an amount'), diagnostics };
   let m = measure(model, ws, laws, targets, replaced, opts);
+  const startLeast = leastOfMost(model, ws), runaway = () => { const d = ranDown(model, ws, startLeast); return d ? { runaway: d } : {}; };
 
   for (let it = 0; ; it++) {
     opts.budget?.check();
     if (it >= opts.maxIterations) {
-      return { ok: false, reason: `Newton did not converge in ${opts.maxIterations} iterations: worst row ${m.worst.row}, residual ${m.worst.F} at ${m.worst.ratio.toExponential(2)} times its tolerance`, diagnostics };
+      return { ok: false, reason: `Newton did not converge in ${opts.maxIterations} iterations: worst row ${m.worst.row}, residual ${m.worst.F} at ${m.worst.ratio.toExponential(2)} times its tolerance`, diagnostics: { ...diagnostics, ...runaway() } };
     }
     ratios[it % (window + 1)] = m.worst.ratio;
     const before = ratios[(it + 1) % (window + 1)]; // (the ratio `window` iterations ago)
@@ -1232,7 +1269,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     // (a step cut to STAGNATION_DAMPING of the full one or less, rows failing, extends the damped run)
     if (!m.ok && (!accepted || lambda <= STAGNATION_DAMPING * first)) { dampedMost = damped ? Math.max(dampedMost, lambda / first) : lambda / first; damped++; } else damped = 0;
     if (!accepted && !finite(trial)) { // (the smallest step tried, the state kept below)
-      return { ok: false, reason: overflowReason(model, tu, tuLo, Vhat, `every damped step at iteration ${it} overflows a rate or an amount (down to ${(lambda * 2).toExponential(1)} of the full one)`), diagnostics };
+      return { ok: false, reason: overflowReason(model, tu, tuLo, Vhat, `every damped step at iteration ${it} overflows a rate or an amount (down to ${(lambda * 2).toExponential(1)} of the full one)`), diagnostics: { ...diagnostics, ...runaway() } };
     }
     if (!accepted) {
       lambda *= 2; // the smallest step tried: a run of these ends below with a reason
@@ -1712,18 +1749,31 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   // holes by −92 where they move by +2.42, maxStep damped the step to 0.106 and the holes' corrections
   // then grew tenfold an iteration: every 1/32 step failed, every 1/64 converged, 132 stages (68
   // failed), ~10 s. From the secant, 10 stages (3 failed), ~0.8 s (loose-ends 3, item 5).
-  let previous = null;
+  // A step whose runs ran a species toward zero concentration (diagnostics.runaway, at the iteration
+  // cap or an overflow: RUNAWAY_FALL above) sets a ceiling: no later step targets it or past it, each
+  // going half the way there at most, and where that half is under the bisection's floor the ramp
+  // stalls. Before, a success doubled the step back onto the target that had run away, and the Stefan
+  // cell past its limit tried f = 1 from 0.875, 0.9375, … 0.996, 400 iterations each, 1,800 of its
+  // 2,897 factorizations on 80 cells. The bisection itself is kept: its stall is advance.runaway's
+  // limiting current, and the fold hint reads its trail.
+  let previous = null, ceiling = Infinity, named = null, firstNamed = null;
   while (f < 1) {
-    const next = Math.min(1, f + step);
-    let r;
-    if (previous) {
+    let next = Math.min(1, f + step), r;
+    if (next >= ceiling) {
+      next = f + (ceiling - f) / 2;
+      if (next - f < RAMP_FLOOR) r = named; // (the bracket below it is as fine as the bisection goes)
+    }
+    if (r) { /* no run */ } else if (previous) {
       const u = Float64Array.from(base.state.u), uLo = Float64Array.from(base.state.uLo), lean = new Float64Array(u.length);
       for (let k = 0; k < u.length; k++) lean[k] = (base.state.u[k] - previous.state.u[k]) + (base.state.uLo[k] - previous.state.uLo[k]);
       addToState(u, uLo, lean, (next - f) / (f - previous.f));
       r = runNewton(model, { ...base.state, u, uLo }, at(next), options, { useIslands: !!firstRefusal, probeIslands });
     }
-    if (!r?.ok) r = runNewton(model, base.state, at(next), options, { useIslands: !!firstRefusal, probeIslands });
-    steps++;
+    if (!r?.ok && r !== named) {
+      r = runNewton(model, base.state, at(next), options, { useIslands: !!firstRefusal, probeIslands });
+      if (!r.ok && r.diagnostics.runaway && next < ceiling) { ceiling = next; named = r; firstNamed ??= { r, f, next }; }
+    }
+    if (r !== named || next < ceiling) steps++;
     if (r.ok) { previous = { f, state: base.state }; base = r; f = next; track(f, r.state); step = Math.min(0.5, step * 2); continue; }
     // (half the step taken, not the step asked for: clipped at the controls, a halved step that still
     // reaches past them is the same trial again, the same start and target, failing the same way. The
@@ -1741,9 +1791,13 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
       return islandsOf(model.layout, ws, new Set(laws.map(law => law.row)), ISLAND_RATIO).length > 0;
     };
     const early = !firstRefusal && !r.diagnostics.identities && islandsHere();
-    if (!early && step >= 1e-4 && steps - retryAt <= 200) continue;
+    if (!early && step >= RAMP_FLOOR && steps - retryAt <= 200) continue;
     if (firstRefusal) return firstRefusal;
-    const refusal = { ...r, reason: `the drive ramp stalled at ${(100 * f).toFixed(2)}% of the way to the controls: ${r.reason}${foldHint(trail, model.terminals[ramped]?.name, ramped >= 0 ? model : null, base.state)}`, diagnostics: { ...r.diagnostics, rampStalled: f } };
+    // (the first step that ran away, from where the species was still at a concentration, and the nearest)
+    const pct = (x) => `${(100 * x).toFixed(2)}%`, one = firstNamed?.r.diagnostics.runaway;
+    const toward = one ? `. On its step from ${pct(firstNamed.f)} to ${pct(firstNamed.next)} Newton ran eta@${one.box}:${one.species} toward zero concentration, from ${one.from.toExponential(2)} of its most in the device to ${one.to.toExponential(2)}${firstNamed.r === r ? '' : ` (${firstNamed.r.reason})`}; the nearest target where a step did the same was ${pct(ceiling)}, and the ramp tried nothing at or past it again` : '';
+    const refusal = { ...r, reason: `the drive ramp stalled at ${pct(f)} of the way to the controls: ${r.reason}${toward}${foldHint(trail, model.terminals[ramped]?.name, ramped >= 0 ? model : null, base.state)}`,
+      diagnostics: { ...r.diagnostics, rampStalled: f, ...(one && { runaway: { species: model.spec.species[one.species].name, node: one.box, ratio: [one.from, one.to], step: [firstNamed.f, firstNamed.next], nearest: ceiling } }) } };
     // The global identities already give a diagnosis for this state. Retry
     // only a failure to converge the Newton iteration on the ramp.
     if (r.diagnostics.identities) return refusal;
@@ -1752,6 +1806,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
     ladders.rampIsland++;
     retryAt = steps;
     step = 0.125;
+    ceiling = Infinity; named = firstNamed = null; // (island rows may reach what plain rows ran away from)
   }
   return { ...base, diagnostics: { ...base.diagnostics, ramp: steps, ...(firstRefusal && { islandRetry: steps - retryAt }) } };
 }

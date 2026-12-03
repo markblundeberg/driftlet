@@ -16,6 +16,7 @@ import { solution } from '../src2/readout.js';
 import { transportMatrix } from '../src2/stefan.js';
 import * as P from '../src2/probe.js';
 import { checkConsistency } from './consistency.js';
+import { operatorWork, resetOperatorWork } from '../src2/operator.js';
 import { FARADAY as F, GAS_CONSTANT, EPS0, ELEMENTARY_CHARGE, BOLTZMANN } from '../src2/constants.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / F;
@@ -328,6 +329,24 @@ test('a concentrated binary electrolyte\'s steady polarization (t⁰₊ = 0.3): 
   }
   const over = compile(electrolyte({ c0, L, right: { I: 1.05 * ilim, ...li(c0) }, grid: { hmin: L / 320, hmax: L / 320 } }));
   assert.equal(solve(over, null).ok, false, 'past the limiting current');
+});
+
+test('past the limiting current the ramp names the runaway, a level run toward zero concentration, and tries no target at or past it again: the same stall, in under half the factorizations', () => {
+  // (the cell above at 1.05 of its limit on 80 cells, whose grid's own limit is 99.67% of the way there
+  // (1.0465 of the continuum's, at 95.24%). Its ramp's step from 87.5% to the controls ran the depleted
+  // end's X⁻ from 4.8e-2 of its most to 1.6e-31 in 200 iterations; it then tried f = 1 again from 0.9375,
+  // 0.96875, … 0.996, 400 iterations each: 2,897 factorizations, 1,085 without them (stefan-leftovers).
+  // The bisection below the target is kept, so the stall is where it was, to the bit: advance.runaway
+  // takes rampStalled × I as the limiting current, and stopping at the first runaway would say 87.5%)
+  const { ilim } = polarization(1000, 1e-4);
+  const m = compile(electrolyte({ c0: 1000, L: 1e-4, right: { I: 1.05 * ilim, ...li(1000) }, grid: { hmin: 1e-4 / 80, hmax: 1e-4 / 80 } }));
+  resetOperatorWork();
+  const r = solve(m, null), n = operatorWork.factorizations, w = r.diagnostics.runaway;
+  assert.equal(r.ok, false, 'past the limiting current');
+  assert.equal(r.diagnostics.rampStalled, 0.9967041015625, 'the stall, where the bisection put it before');
+  assert.ok(w && ['Li+', 'X-'].includes(w.species) && w.node === 0 && w.step[0] === 0.875 && w.step[1] === 1 && w.ratio[0] > 1e-2 && w.ratio[1] < 1e-25 && w.nearest > 0.9967 && w.nearest < 0.997, JSON.stringify(w));
+  assert.match(r.reason, /^the drive ramp stalled at 99\.67% of the way to the controls: .*\. On its step from 87\.50% to 100\.00% Newton ran the level of (Li\+|X-) at x = 0 m \(node 0, the left end of region 'el'\) toward zero concentration, from [0-9.]+e-2 of its most in the device to [0-9.]+e-3[0-9] \(Newton did not converge in 200 iterations: .*\); the nearest target where a step did the same was 99\.68%, and the ramp tried nothing at or past it again/);
+  assert.ok(n < 1500, `${n} factorizations`);
 });
 
 test('a concentration cell with transference: its EMF (2RT/F)·∫t⁰₋ d ln a± between lithium electrodes, second order; mixed in, Đ₊₋ changes nothing', () => {
