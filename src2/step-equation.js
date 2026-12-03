@@ -301,6 +301,11 @@ function symbolicPart(model) {
     if (ordinaryGauss === undefined) ordinaryGauss = gaussIncrements(L, r => !carriesGauss(r));
     return ordinaryGauss;
   };
+  // (no floating plate's terminal takes a cut: a plate whose V is a border unknown is a port's, layout.js,
+  // and a port is a third terminal, where terminalCuts takes two. Were one to, a dead contact skipped,
+  // under the continuity form its row would be the cluster's continuity while the cut's residual reads
+  // the terminal's balance: by finite differences on react 1's cut row at h = 1e-12 s, J −0.348 against
+  // −2.3e-5, consistent at 1e-3 s, Gauss's form. The react family's review, L1)
   return { blockingGates, balance, terminalRows, clusters, gaussForm, continuityForm, reading, cutTerminals: terminalCuts(model), rowShapes: new Map(), motionTerms,
     gaussIncrement, anchorRows, ties: tieReader(model) };
 }
