@@ -428,7 +428,8 @@ levels keep their offsets and neutral chemical potentials. An independent port d
 charge the end box after compilation. If its reservoir disagrees with another on a species'
 reference level, or if the port adds its own plate charge to the end box, give the contact a
 numeric `zeroCharge`. The computed alignment also works for Maxwell–Stefan gases and
-one-volume-carrier liquids with ε > 0. An open reservoir's held levels must fill its volume.
+one-volume-carrier liquids with ε > 0 when the mixture contains charged species. An open
+reservoir's held levels must fill its volume.
 For a strictly neutral Maxwell–Stefan liquid, use `phi: 'bulk'` to solve the end's neutrality
 with the pressure-dependent closure. A pinned contact there needs a diffuse layer.
 

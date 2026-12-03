@@ -135,6 +135,18 @@ test('a neutral plate refuses an open gas whose held composition violates its cl
   assert.throws(() => compile(def), /contacts\.left\.zeroCharge.*'cell'.*reservoir.*closure.*Give zeroCharge a number/);
 });
 
+test('a Maxwell–Stefan gas with only neutral species has no unique neutral alignment', () => {
+  const def = salt();
+  def.species.forEach((sp) => { sp.z = 0; });
+  def.materials.salt = {
+    epsr: 78, species: { M: { mu0: 0 }, X: { mu0: 0 } },
+    maxwellStefan: { closure: { total: 200 }, D: { 'M|X': 1e-9 } },
+  };
+  const held = { type: 'equilibrium', mu: 0 }, end = { V: 0, species: { M: held, X: held } };
+  def.contacts = { left: plate(end), right: plate(end, 0) };
+  assert.throws(() => compile(def), /'cell' is a Maxwell–Stefan mixture with only neutral species.*neutrality cannot determine.*Give zeroCharge a number/);
+});
+
 test('a pressure-carrying Maxwell–Stefan liquid needs a diffuse layer at a pinned contact', () => {
   const { def } = mixture({ open: false, epsr: 0 });
   def.contacts.left = plate(def.contacts.left);

@@ -167,7 +167,8 @@ alignment.js reads the compiled Gauss stores and bisects the box's charge in φ�
 bisection for each site's total. It checks the relevant affinities, so two trap captures beside
 electrons and holes held apart still refuse the alignment. The same charge root works for
 Maxwell–Stefan gases and one-volume-carrier liquids with ε > 0 because their stores have
-no λ̃ term. At a volume-open end, the held composition at the root must satisfy
+no λ̃ term. The root requires charged species. At a volume-open end, the held composition
+at the root must satisfy
 $`\sum_i \bar{v}_i c_i = 1`$. In a strictly neutral Maxwell–Stefan liquid the closure pressure
 enters the stores and the `'bulk'` boundary solves neutrality and volume closure together.
 A pinned contact there requires a diffuse layer.

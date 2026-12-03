@@ -1994,13 +1994,17 @@ function bulkContacts(ends, { species, reactions, light, ports, grid }) {
 // device: its total, which the device conserves, spread by the field, not by the contact); one a
 // reaction makes from others not fixed there; a port that adds its own plate charge to the end box.
 // For an admitted Maxwell–Stefan end, the stores read no closure pressure (an ideal gas or a liquid
-// with one species taking room under ε > 0). An open end's held composition must keep its closure.
+// with one species taking room under ε > 0). The end needs charged species to locate the root,
+// and an open end's held composition must keep its closure.
 // Alignment checks that reservoirs of the same species agree and that the reference levels admit
 // an equilibrium through the reactions it reads (a trap's two captures beside e⁻ and h⁺ held apart
 // don't).
 function neutralPlan({ side, reg, mat, links }, { species, reactions, ports, grid }) {
   const k = reg.material, g = side === 'left' ? 0 : grid.nNodes - 1;
   const present = species.map((_, i) => i).filter((i) => mat.present[i]);
+  if (mat.ms && present.every((i) => species[i].z === 0)) {
+    return { why: `'${reg.name}' is a Maxwell–Stefan mixture with only neutral species, so its end neutrality cannot determine the alignment` };
+  }
   const how = new Map(), held = [], portLevels = [], fixed = [], tied = [], sites = [];
   for (const i of present) if (links[i].type !== 'blocked') { how.set(i, links[i].type === 'equilibrium' ? 'held' : 'linked'); held.push(i); }
   for (const p of ports) {
