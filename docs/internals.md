@@ -1175,7 +1175,18 @@ the rightmost mode is −264.6 (a dense shift-invert, the cold review's). Read `
 leading mode only with `modesResolved`. A growing mode with a real part above ten error
 bars yields `unstable`. `stable` requires resolved decay and either a complete finite count
 or native detailed balance to roundoff. The latter requires off-affinity slopes no bigger
-than 64 machine epsilons times the channel conductance, and a convex store: the free energy's
+than 64 machine epsilons times the channel conductance (`balanceCheck`), and a convex store. A coupled group
+(a Maxwell–Stefan segment's channels, eddy mixing's) is one process whose rates read each other's
+affinities, so its balance is the group's: the matrix $`G_{ab} = s_b\,\partial r_a/\partial x_b`$ over
+its members' affinities (with every ungrouped channel that reads one of them, a mixture's volume flow
+among them) symmetric to $`10^{-10}`$ of $`\sqrt{G_{aa}G_{bb}}`$ and positive semidefinite, its other
+slopes rounding of its largest conductance. Measured: the claim's sealed Li⁺X⁻ cell at rest is
+symmetric to 4e-16, and a planted $`Đ_{+-} = 1.5\,Đ_{-+}`$ is 0.107 apart (the skew is 0.31 of the
+relative difference: 1e-8 gives 3.1e-9, caught; 1e-10 gives 3.1e-11, passed as rounding), so
+$`10^{-10}`$ sits six decades above the rounding and four below the mode search's resolution, past which
+a skew would show as an imaginary part. With a mixture's velocities present the shortcut doesn't
+decide (v pairs with the levels through the discrete Gibbs–Duhem residual; see the hidden constraints
+below), the certificate does. Then a convex store: the free energy's
 second variation δη·δn, on the states the algebraic rows allow, has no negative direction. That
 is read from the inertia of the KKT form $`K = [[Q, A^\mathsf{T}], [A, 0]]`$ (Q the storage rows'
 δη·(M δx), A's m rows the Gauss, neutrality and face rows), by a block LDLᵀ in the node blocks
@@ -1228,7 +1239,27 @@ is where it fails first, long before a mode grows. Both inertias come from the b
 the dissipation form's decided by $`n_-(K) + n_0(K) - m = 0`$ from its own factorization alone, so
 no rank of the constraints can move it, and tested less $`10^{-8}`$ times the identity in the
 Ruiz-scaled variables, so a form definite only within its rounding is no certificate (the thyristor's on state at 10 A/m², definite at
-$`10^{-12}`$ of its scale but not $`10^{-10}`$). `diagnostics.dissipation` has `ok`, `rate` (the
+$`10^{-12}`$ of its scale but not $`10^{-10}`$). A Maxwell–Stefan
+mixture's velocity v is a slot no algebraic row reads (its row is its box's closure,
+$`\sum_k w_k n_k + t\,\varepsilon = \text{const}`$, of amounts alone), so on A's null space it is free,
+and H, which the balances' carried fluxes make read it but which has no diagonal there, is zero or
+indefinite in it: on the claim's sealed cell at rest the dense form's ten zeros are exactly the ten
+segment velocities (H 3e-21 of its scale there), and at 10 mV they are a saddle. Along a mode the
+closure holds at all times, so $`\lambda(\sum w\,Mx + t\hat\varepsilon) = 0`$ with $`\lambda Mx = -Jx`$
+on the balance rows: $`\sum_k (w_k/t)(Jx)_k = \lambda\hat\varepsilon =: \delta`$, one border unknown δ per
+compression (the hidden constraint of an index-2 velocity, true for every finite mode, λ = 0 too).
+`dissipationForms` adds these rows; they pin v (to 0 in a sealed cell whose exchanges take no room),
+and on that space the cell's (H, Q) rates at rest are its verified modes to 1e-8, the certificate
+'stable' at 0.2102 s⁻¹ against its leading 0.21814 (10 mV: 0.1928 against 0.20788; a kick under
+advance decays at the leading rate to 7e-13). Where a closure's box holds a store its contact holds
+(an exchanged ion of v̄ > 0), what the box gains is the contact's supply and the constraint reads λ:
+that closure pins nothing, and the reason names it. A sealed liquid's compression ε costs no energy
+in the model; where its ends exchange the roomy species unevenly (the solvent at one end, a roomy
+cation at the other) the store curves down along ε, and the result names that as the model's missing
+compressibility (the form rerun with δε = 0 has no negative; a warning `stability.compression` beside
+any verdict but 'stable': one such cell has a mode growing at +2.2e-3 s⁻¹). With only a roomy ion
+exchanged the store stays convex: against the ion's own curvature ε's share is its volume fraction
+v̄c < 1 (test2/stability-mixture.test.js). `diagnostics.dissipation` has `ok`, `rate` (the
 largest τ that passed on a grid of $`2^{k/8}`$ s⁻¹, searched down from above the rightmost verified
 rate, so it doesn't move with the mode list: on the lit cell 1.923e6 s⁻¹ against its leading
 1.987e6), and on a failure the counts and `reason`. A verified mode past −rate refuses the result. The dissipation form needs
