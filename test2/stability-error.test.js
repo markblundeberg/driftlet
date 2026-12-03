@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
 import { solve, newton } from '../src2/steady.js';
 import { stability } from '../src2/stability.js';
+import { contrasts } from '../src2/stability-error.js';
 import * as fx from './slice-fixtures.js';
 import { factoredBistable, linearChemistry, nearBistableFold, openBase } from './stability-fixtures.js';
 
@@ -96,10 +97,110 @@ test('the state bar encloses exact cubic rates on both sides of a near fold', (t
   }
 });
 
-test('the expanded cubic also fits within one bar at the known near-fold underestimate', {
-  todo: 'the measured radius can underestimate the distance to this root',
-}, () => {
-  checkFold(nearBistableFold(1.2115276586285884e-6, 1));
+// The state the floor's first form under-read (the test-teeth audit's worst of 185): three overlapping
+// sixth differences of a line whose signs split this uniform film's cells read its noise as 0.09 of
+// the cubic's rounding error, the radius 1.70e-12 where the state sat 8.13e-12 from its root, and λ
+// was 3.72 bars off (2.8e-10 s⁻¹ against 7.6e-11).
+test('the expanded cubic fits within one bar at the state three noise samples under-read', (t) => {
+  t.diagnostic(`error/bar ${checkFold(nearBistableFold(1.2115276586285884e-6, 1)).toPrecision(4)}`);
+});
+
+// The rounding error of the fixture's cubic as the law evaluates it, y·(¼ − y·y) − K in binary64
+// against the same in integers, over doubles y near y0: its root mean square.
+function cubicNoise(y0, K) {
+  const big = (x, bits) => {
+    const scaled = x * 2 ** bits;
+    assert.ok(Number.isInteger(scaled), `${x} is a multiple of 2^-${bits}`);
+    return BigInt(scaled);
+  };
+  const K57 = big(K, 57);
+  let square = 0, seed = 0x2545f491;
+  const N = 4096;
+  for (let i = 0; i < N; i++) {
+    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+    const y = 1 + y0 + ((seed >>> 0) / 4294967296 - 0.5) * 2e-8 - 1, m = big(y, 52);
+    // (·2^156: y = m·2⁻⁵², K = K57·2⁻⁵⁷; the last subtraction is exact, its result a multiple of 2⁻⁵⁷)
+    const exact = m * ((1n << 102n) - m * m) - (K57 << 99n), computed = big(y * (0.25 - y * y) - K, 57) << 99n;
+    square += (Number(computed - exact) / 2 ** 156) ** 2;
+  }
+  return Math.sqrt(square / N);
+}
+
+// Near the fold the state term is the noise floor, and the fixture gives its parts in closed form:
+// λ = rate·(¼ − 3y²) moves by 6·rate·y·(1 + y) per unit of A's potential, the radius is three times
+// the floor, and the floor is the conserved partner B's potential (its concentration 1), so the
+// law's rounding as the floor read it is radius/3 × |¼ − 3y²|. Against the cubic's own rounding
+// error σ, 3.6e-18, over 2143 such states (the fold-bar helper's report, 3 Dec 2026) that read
+// σ̂/σ 0.78 to 1.20 (10% to 90%), a χ on 16, and no λ outside one bar (the worst 0.88); three
+// samples had read 0.06 to 2.4, and 131 of the 2143 were outside, the worst 5.9 bars.
+test('near a fold the noise floor reads the cubic\'s own rounding error, and every rate is within one bar', (t) => {
+  const read = [];
+  let worst = 0;
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < 24; k++) {
+      const fixture = nearBistableFold(10 ** (-4 - k / 6), side);
+      const model = compile(fixture.def, { records: fixture.records }), s = solve(model, null);
+      assert.ok(s.ok, s.reason);
+      const mode = leading(model, s.state), slot = model.layout.slotOf.get('eta@0:0');
+      const y = Math.exp(s.state.u[slot] + s.state.uLo[slot] + Math.log(1000)) - 1;
+      const where = `side ${side}, seed distance ${10 ** (-4 - k / 6)}`;
+      const error = Math.hypot(mode.lambda.re - fixture.exact, mode.lambda.im);
+      assert.ok(error <= mode.error, `${where}: λ ${mode.lambda.re}, exact ${fixture.exact}, error ${error}, bar ${mode.error}`);
+      worst = Math.max(worst, error / mode.error);
+      const radius = mode.uncertainty.state / (6 * fixture.rate * y * (1 + y));
+      const ratio = radius / 3 * Math.abs(0.25 - 3 * y * y) / cubicNoise(y, fixture.constant);
+      // (Newton's correction can be the radius instead, and then this over-reads: no upper bound a state)
+      assert.ok(ratio > 0.4, `${where}: the floor read ${ratio} of the cubic's rounding error`);
+      read.push(ratio);
+    }
+  }
+  read.sort((a, b) => a - b);
+  const median = (read[23] + read[24]) / 2;
+  t.diagnostic(`floor/σ: least ${read[0].toPrecision(3)}, median ${median.toPrecision(3)}, greatest ${read.at(-1).toPrecision(3)}; worst error/bar ${worst.toPrecision(3)}`);
+  assert.ok(median > 0.85 && median < 1.2, `the floor's median reading, ${median} of the cubic's rounding error`);
+});
+
+// Newton's linear regime at a fold (Decker and Kelley; Griewank): a state left further from its
+// root than the roots are apart, where each correction halves the distance. Twice the correction is
+// then the distance and no more (radius/distance 1.000 measured, where at a simple root it is 2),
+// so λ's error is the bar less only the propagation's slack: here 0.800, 1/(1 + y), A's potential
+// moving 1/(1 + y) of the radius B's does.
+test('a state left in Newton\'s linear regime at a fold: twice the correction is the distance, and the bar holds', (t) => {
+  for (const side of [-1, 1]) {
+    const fixture = factoredBistable(2 ** -40, side);
+    const model = compile(fixture.def, { records: fixture.records }), s = solve(model, null), L = model.layout;
+    assert.ok(s.ok, s.reason);
+    for (const delta of [1e-8, -1e-8, 1e-6, -1e-6]) {
+      // every node's A moved by δ in concentration and its B back by as much: 1e4 gaps and more
+      const u = Float64Array.from(s.state.u);
+      for (let node = 0; L.slotOf.has(`eta@${node}:0`); node++) {
+        for (const [species, sign] of [[0, 1], [1, -1]]) {
+          const k = L.slotOf.get(`eta@${node}:${species}`);
+          u[k] = Math.log((Math.exp(u[k] + Math.log(1000)) + sign * delta) / 1000);
+        }
+      }
+      const mode = leading(model, { ...s.state, u, uLo: new Float64Array(u.length) });
+      const error = Math.abs(mode.lambda.re - fixture.exact), ratio = error / mode.error;
+      t.diagnostic(`side ${side}, δ ${delta}: error/bar ${ratio.toPrecision(4)}`);
+      assert.ok(error > 1e3 * Math.abs(fixture.exact), `δ ${delta}: λ moved ${error}`);
+      assert.ok(ratio <= 1 && ratio > 0.75, `side ${side}, δ ${delta}: λ ${mode.lambda.re}, exact ${fixture.exact}, bar ${mode.error}`);
+    }
+  }
+});
+
+test('the noise contrasts: orthogonal, blind to every polynomial below their degree, and sums of the differences', () => {
+  const N = 22, from = 6, list = contrasts(N, from);
+  assert.equal(list.length, N - from);
+  const dot = (a, b) => a.reduce((s, x, i) => s + BigInt(x) * BigInt(b[i]), 0n);
+  const stencil = [1, -6, 15, -20, 15, -6, 1];
+  for (const [i, c] of list.entries()) {
+    for (let degree = 0; degree < from; degree++) assert.equal(dot(c.weights, c.weights.map((_, q) => q ** degree)), 0n, `contrast ${i}, degree ${degree}`);
+    for (let j = 0; j < i; j++) assert.equal(dot(c.weights, list[j].weights), 0n, `contrasts ${i} and ${j}`);
+    assert.ok(Math.abs(c.scale * c.scale * Number(dot(c.weights, c.weights)) - 1) < 1e-15);
+    const back = new Array(N).fill(0);
+    c.differences.forEach((w, j) => stencil.forEach((x, k) => { back[j + k] += w * x; }));
+    assert.deepEqual(back, c.weights, `contrast ${i} from its sixth differences`);
+  }
 });
 
 test('the uniform rates of coupled linear kinetics agree with the closed form within narrow bars', (t) => {

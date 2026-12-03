@@ -122,5 +122,5 @@ export function nearBistableFold(distance, side) {
   }
   const exact = Number(BigInt(rate) * (quarter - 3n * lo * lo)) / Number(unitSquared);
   const y = Number(lo) / Number(unit);
-  return { ...bistable(rate, width, y0), y, rootRadius: Math.abs(y - fold), exact };
+  return { ...bistable(rate, width, y0), y, rootRadius: Math.abs(y - fold), exact, constant, rate };
 }
