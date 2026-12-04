@@ -59,7 +59,7 @@ test('plain data: a function is refused, naming the kit\'s tabulate(), and tabul
 });
 
 test('library: pieces merged by name; a species twice differently, or a material twice, refused', () => {
-  refused(() => compile(pn({ library: [semiconductor('Si'), semiconductor('Si')] })), /^library\[1\]: material 'Si' is given twice: rename one/);
+  refused(() => compile(pn({ library: [semiconductor('Si'), semiconductor('Si')] })), /^library\[1\]: material 'Si' is given twice \(first in library\[0\]\): a piece gives a material whole, .*for two different materials, rename one/);
   refused(() => compile(pn({ library: [semiconductor('Si'), { species: [{ name: 'e-', z: 1 }] }] })), /^library\[1\]: species 'e-' is given twice, differently/);
   const dev = compile(pn());
   assert.equal(dev.definition.library, undefined);

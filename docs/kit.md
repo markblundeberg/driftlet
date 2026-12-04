@@ -192,16 +192,19 @@ and a space (`2 e-`); names may start with digits (`3He`).
   voltage: where an electrode exchanging electrons by that couple would sit in equilibrium with
   the local composition. It's the couple's redox level (`NaN` where a participant is absent; see
   [reading level diagrams](visualization.md)). With `{ standard: true }` every species is at its
-  reference concentration instead; a neutral species among them is refused there, so give its
-  μ° in `fixed`.
-- **`SHE`** and **`AgAgCl`** are the kit's reference electrodes, each `{ equation, ion, offset }`:
-  the ion it exchanges, and that ion's level above the wire's electrons. `SHE` is
+  reference concentration instead, at its standard level $`\mu^\circ + zF\phi`$ (`r.muStd`; a
+  neutral species' $`\mu^\circ`$ alone).
+- **`SHE`** and **`AgAgCl`** are the kit's reference electrodes, each `{ equation, fixed, ion,
+  offset }`: the couple with its solids' and gas's μ, the ion it exchanges, and that ion's level
+  above the wire's electrons. `SHE` is
   2 H⁺ + 2 e⁻ ⇌ H₂ with $`\mu_{\mathrm{H_2}} = 0`$, so its level is the proton's,
   `r.V['H+']`, and its standard level $`\phi + \mu^\circ_{\mathrm{H}^+}/F`$. `AgAgCl` is
   AgCl + e⁻ ⇌ Ag + Cl⁻ with $`\mu^\circ_{\mathrm{AgCl}}`$ = −109.789 kJ/mol (see [data](data.md)),
   so its level is `r.V['Cl-']` − 1.13788 V. `level(r, AgAgCl)` is where a silver–silver chloride
   wire would sit at each node, and `bath(c, { reference: AgAgCl })` a bath read by one. They're
-  read through their ion, not as reactions: for kinetics, write the couple with `half()`.
+  read through their ion; the equation and `fixed` are in the device's grammar, so
+  `{ ...half(SHE.equation, SHE.fixed), k0 }` is the couple as a face reaction, and
+  `zeroCharge: { E, vs: { ...AgAgCl, at: { 'Cl-': 1000 } } }` a zero charge measured against one.
 
 ```js
 import { compile } from 'driftlet';
@@ -333,8 +336,9 @@ console.log(`peak: ${(1e3 * V[k]).toFixed(1)} mV at ${(1e3 * spike.trace.t[k]).t
 ```
 
 Along a [membrane port](device.md#a-membrane-through-a-window-gated-channels) (an axon along x),
-give the port `gates: hh.gates` and each link's conductance per volume, `G` times the membrane's
-area per volume (2/a for radius a).
+each link's conductance is per volume: `hodgkinHuxley({ T, area })`, `area` the membrane per
+volume (2/a for radius a), writes each `G` times it, and its `{ gates, species }` spread into the
+port.
 
 `ghkCurrent(z, inside, outside, V, T)` is the Goldman–Hodgkin–Katz current at unit permeability
 (A/m² per m/s, outward, V = φ_in − φ_out), finite at any V. GHK currents rectify, so a
@@ -357,7 +361,11 @@ terminal's `V` or `I` in `advance()`'s controls. A step is two points at one tim
 - **`shift(wave, by)`** moves a waveform later by `by` seconds, or starts it at a result's time:
   `shift(pulse({ start: 1e-3, … }), r)` is 1 ms after `r`. The clock is absolute and the state
   carries it, so a second `advance` handed the same `pulse` finds it in the past, and reads its
-  last value throughout; `shift` is the spelling for "from now".
+  last value throughout (with the warning `advance.past-waveform`); `shift` is the spelling for
+  "from now". Late on the clock a short
+  segment can't be placed: at $`t = 10^9`$ s the clock's resolution is 0.12 µs, so a 10 ns ramp
+  would round to a step, and `shift` refuses any segment it would move by more than $`10^{-3}`$ of
+  its length (run such a transient on a clock near zero).
 
 The example below drives a port with a pulse and reads the transient at a point with
 `record: { every, probes }`. 1.x's `recorder` is that option now: `r.trace` holds each terminal's
@@ -807,4 +815,4 @@ Each of these still imports, and throws a `KitError` naming its 2.0 form
 | `recorder(dev, { every, times, probes })` | `advance({ from, by, record: { every \| times, probes } })` → `r.trace` |
 
 `perovskiteCell`, `PEROVSKITE_SCANS` and `hysteresis` are planned for 2.0.0 and not built yet:
-the kit doesn't export them, so importing one fails.
+each imports, and calling it (or reading the table) throws a `KitError` saying so.

@@ -397,7 +397,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | a material's data for another T (warned) | refused | `DefinitionError: materials.Si: its data are for 300 K and the device is at 350 K: make the material at 350 K…` |
 | a region with no `name` | `name` required | change 1 |
 | `c0` as a function | a table `{ x, values }` in device x; kit `tabulate(f, { x0, x1 })` | refused, naming `tabulate()` |
-| a `c0` that isn't neutral in a strictly neutral region (ε = 0), refused with the definition | compiled; a cold `advance` refuses it at its start (it keeps each node's `c0`, and ε = 0 holds no charge) | `r.ok` false, `r.reason` "the Gauss-consistent start: the c0 written is charged at φ at x = … (Σ z·c … mol/m³ there), in a strictly neutral region (ε = 0), which holds no charge…" |
+| a `c0` that isn't neutral in a strictly neutral region (ε = 0), refused with the definition | compiled (a cold `solve` takes it as a seed for sealed totals); a cold `advance`, which starts at each node's `c0`, refuses it before it starts | a CallError, "advance: a cold start begins at each region's c0, and regions[0].c0: at x = … m its charge, Σ z·c0, is … mol/m³, but 'water' is strictly neutral (ε = 0)…", naming a `c0` that would balance it |
 | `grade: { 'e-': …, epsr }` | `grade: { species: { 'e-': … }, epsr }` | `DefinitionError: regions[0].grade.e-: grade's species moved under grade.species in 2.0…` |
 | `interfaces: [f0, f1, …]` | `interfaces: { 'A\|B': … }` (the array still read) | — |
 | a face's or contact's `phi: { type: 'capacitive', C }`, `zeroCharge` | `capacitance: { C, zeroCharge }` | `DefinitionError: contacts.left.phi: { type: 'capacitive', C } became capacitance: { C, zeroCharge } in 2.0 (zeroCharge inside it, as at a port)` |
@@ -502,9 +502,10 @@ head, and a uniporter against the closed form in series with diffusion.)
 | `recombination(…)` | `bulkReactions` | `KitError: recombination() became bulkReactions: [{ equation: 'e- + h+ = 0', kf \| srh \| auger }]` |
 | `hodgkinHuxley({ inside, outside, T })` | `hodgkinHuxley({ T })`, and the face names its inside | `KitError: hodgkinHuxley no longer takes the baths: name the face's inside (gating: { ...hh.gating, inside: 'in' }) and compile translates the rates for its layers` |
 | `pulse`, `square`, `ramp`, `triangle` | the same, plain `{ t, values, repeat? }`; and `shift` | — |
-| `SHE`, `AgAgCl`; `semiconductor`, `aqueous`, `metal`; `IONS`, `H2O`, `WATER_EPSR`, `METALS`, `SEMICONDUCTORS`; `units` | the same (silicon's data: change 5) | — |
+| `SHE`, `AgAgCl` (a `half()`, `{ equation, fixed }`) | `{ equation, fixed, ion, offset }`: the same couple, read through its ion (`offset` = its level above the wire's electrons); `AgAgCl`'s solids are `AgCl` and `Ag` (1.x: `AgCl(s)`, `Ag(s)`) | — |
+| `semiconductor`, `aqueous`, `metal`; `IONS`, `H2O`, `WATER_EPSR`, `METALS`, `SEMICONDUCTORS`; `units` | the same (silicon's data: change 5) | — |
 | `half(equation, fixed)` | the same | — |
-| `level(sol, half, { standard })` → Float64Array | `level(r, half, { standard })` → a plain array, each participant's charge its device's (a copy of a result: read off it as μ̄/(FV), refused where μ̄ = 0 exactly); a kit electrode (`AgAgCl`, `SHE`, `{ ion, offset }`) read as `r.V[ion] − offset`; `standard: true` refuses a neutral participant (its μ° isn't on a result: give it in `fixed`) | a `KitError` naming the participant and `fixed` |
+| `level(sol, half, { standard })` → Float64Array | `level(r, half, { standard })` → a plain array, each participant's charge its device's (a copy of a result: read off it as μ̄/(FV), refused where μ̄ = 0 exactly); a kit electrode (`AgAgCl`, `SHE`, `{ ion, offset }`) read as `r.V[ion] − offset`; `standard: true` reads each participant's μ° + zFφ as 1.x's did (a neutral's μ° from `r.muStd`; a copy of a result without `muStd` refused, naming `fixed`) | — |
 | `trap(lib, opts)` → `{ library, bulkReactions, c0, c0For }` | `trap(piece, opts)` → `{ library, bulkReactions, c0, trap }`, plain; `t.c0For(doping)` → `trapC0(t, doping)` | reading `t.c0For` throws a `KitError` naming `trapC0` |
 | `ghkCurrent`, `henderson`, `planck` | the same (refusals a `KitError`) | — |
 | `vacuumLevel`, `vacuumDipole`, `vacuumZeroCharge` | the same, reading a 2.0 definition (its library merged) | — |

@@ -109,7 +109,7 @@ test('c0: its spelling, and what is refused by name', () => {
   refuses((x) => (x > 5e-5 ? -1 : 1), /c0\.X: -1 at x = .* is no concentration/);
   refuses(() => NaN, /c0\.X: NaN at x = 0 m is no concentration/);
   refuses(() => { throw new Error('boom'); }, /c0\.X: the function threw at x = 0 m \(boom\)/);
-  refuses('lots', /c0\.X \(mol\/m³, a profile \{ x, values \} or a function of x\)/);
+  refuses('lots', /c0\.X \(mol\/m³, a number or a profile \{ x, values \}\)/); // (a function is the internal API's: the facade refuses one first, api-definition.js)
 });
 
 // A level only reactions reach starts at its c0 where the definition gives one (start.js tier 3), as a

@@ -132,7 +132,7 @@ test('a window holds a·(to − from) of electrode on any grid (1.x\'s point win
       assert.ok(Math.abs(Cdc - want) <= tol * want, `${JSON.stringify(grid)}, [${from}, ${to}]: C ${Cdc} vs ${want}`);
     }
   }
-  refuses(pore({ from: 5e-6, to: 5e-6 }), /the window has no width .* at a point that's a face's/);
+  refuses(pore({ from: 5e-6, to: 5e-6 }), /the window \[[0-9.e-]+, [0-9.e-]+\] has no width: .* at a point that's a face's/);
   // its charge, held 1 mV past its zeroCharge: C_series·(V − zeroCharge) per (to − from), the
   // electrolyte's opposite beside it (its countercharge, the ions' change)
   for (const [V, zc] of [[0.251, 0.25], [-0.399, -0.4]]) {

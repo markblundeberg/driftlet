@@ -267,9 +267,8 @@ const PENDING = [
   ["a port's `area` as a profile", LATER, () => compile(salt({ ports: { p: { region: 'cell', window: [2e-7, 8e-7], area: { x: [0, 1e-6], values: [1e6, 1e6] }, capacitance: { C: 0.2, zeroCharge: 0 }, V: 0 } } })), /area|profile/],
   ['custom statistics', LATER, () => { const s = salt(); compile({ ...s, library: undefined, species: s.library[0].species, materials: { water: { ...s.library[0].materials.water, statistics: [{ type: 'custom', evaluate: () => 0 }] } } }); }, /extensions/],
   ['impedance `profiles`', LATER, (dev) => dev.impedance({ from: dev.solve(), f: [1], profiles: true }), /profiles/],
-  ...[
-    ['`perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis`', ['perovskiteCell', 'PEROVSKITE_SCANS', 'hysteresis']]]
-    .map(([row, names]) => [row, NOT_YET, () => { const there = names.filter((n) => kit[n] !== undefined); if (!there.length) throw new Error(`not in src2/kit.js: ${names.join(', ')}`); }, /not in src2\/kit\.js/]),
+  // (each a stub that throws, as the retired kit pieces are, so that the import works and the call says why)
+  ['`perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis`', NOT_YET, () => { for (const f of [() => kit.perovskiteCell(), () => kit.hysteresis(), () => kit.PEROVSKITE_SCANS.full]) assert.throws(f, /planned for driftlet 2\.0\.0 and not built yet/); kit.perovskiteCell(); }, /planned for driftlet 2\.0\.0 and not built yet/],
 ];
 const rows = page.split('\n').filter((l) => l.startsWith('| '));
 for (const [row, status, call, names] of PENDING) {

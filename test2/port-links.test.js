@@ -204,8 +204,8 @@ test('a held window that reaches a contact holding the same species is refused b
   // (the review's well with from: 0, the default: I = 5342, 10 684, 21 368, 42 735 A/m² at h = 4, 2,
   // 1, 0.5 µm, I·h constant, ok, no warning)
   const p = (o, mirror) => { const d = well(); d.ports[0] = { ...d.ports[0], ...o }; if (mirror) d.contacts = { left: {}, right: d.contacts.left }; return d; };
-  for (const o of [{ from: 0 }, { from: undefined }, { from: 0, to: 1e-6 }]) refuses(p(o), /ports\[0\]\.species\.Na\+: the window \[0, [^\]]+\] reaches the left contact, which holds 'Na\+' at its own level: .* growing as 1\/h; end the window short of the contact \(from > 0/);
-  refuses(p({ from: 6e-5, to: 1e-4 }, true), /reaches the right contact, which holds 'Na\+' at its own level: .*\(to < 0\.0001,/);
+  for (const o of [{ from: 0 }, { from: undefined }, { from: 0, to: 1e-6 }]) refuses(p(o), /ports\[0\]\.species\.Na\+: the window \[0, [^\]]+\] reaches the left contact, which holds 'Na\+' at its own level: .* growing as 1\/h; end the window short of the contact \(window: \[x0, x1\] with x0 > 0/);
+  refuses(p({ from: 6e-5, to: 1e-4 }, true), /reaches the right contact, which holds 'Na\+' at its own level: .*x1 < 0\.0001,/);
   // short of the contact, the current has its limit: the closed form over that distance, second
   // order (4 µm: 3.0%, 0.80%, 0.20% on 2, 1, 0.5 µm cells)
   const e = [2e-6, 1e-6, 5e-7].map((h) => solved(well({ a: 4e-6, h })).sol.terminals.well.current / wellClosed({ a: 4e-6 }).I - 1);

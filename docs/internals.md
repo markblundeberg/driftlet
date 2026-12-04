@@ -739,8 +739,10 @@ stores share (the half-boxes at a face between regions) where they hold their se
 trace of Fe²⁺ beside an iron port had started 21 RT above its seed. The projection's pins (a
 held current's terminals at their V at rest) are the cold guess's terminal voltages too, so the
 levels a port's hold feeds start from the V̂ the projection holds. Each closed cluster's net
-charge is checked after it converges: a `c0` charged in a strictly neutral region is refused,
-naming the node, where it had passed with its charge into the first steps. test2/c0.test.js,
+charge is checked after it converges, and a seed charged in a strictly neutral region is refused,
+naming the node (the facade refuses such a `c0` before the call, definition.js c0OffNeutral; this is
+the projection's own guard, for a raw `advance(model, null)`), where it had passed with its charge
+into the first steps. test2/c0.test.js,
 test2/cold-starts.test.js and flow.test.js's pulse (a Gaussian's centre at x₀ + vt, its spread
 √(2Dt), second order) hold it.
 
@@ -1475,7 +1477,9 @@ held its level, which a lower floor holds and a tighter rtol doesn't), steps tha
 first form onto the ordinary rows' rounding (`advance.gauss-fallback`: how many), a current at the end or a
 landing whose estimated error is over $`3(\mathrm{rtol}\,|I| + \mathtt{currentAtol})`$ and over its resolution,
 within the promise only through the resolution its scale adds (`advance.current-resolution`: the terminal,
-the error, the resolution and the time; the current is good to about its error, not to rtol), a branch event
+the error, the resolution and the time; the current is good to about its error, not to rtol), a waveform that
+ends no later than its call's start, held at its last value throughout (`advance.past-waveform`, at
+`V.name` or `I.name`: the clock is absolute, so it's said, not moved), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
 impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`), and a stability
 verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression
@@ -1661,7 +1665,7 @@ port's from/to, grade's species at its top) and keys a level doesn't take are re
 src2's own refusals pass through `respell`, which writes its paths (`ports[0]`, a contact's `phi.C`)
 and call hints (`solve(model, null)`, `carry(model, state)`) in the public spelling.
 
-What it can't do yet, each refused by name ("src2 can't yet"): light as a control of the call;
+What it can't do yet, each refused by name ("planned, not built yet"): light as a control of the call;
 `until` and `record: 'steps'`; extensions (`compile(def, { extensions })`);
 a bath of its own material or under a statistics model. test2/api-*.test.js hold it: the three worked
 examples through the facade alone (the diode against Shockley's short diode and ε/w, the Fe²⁺ CV

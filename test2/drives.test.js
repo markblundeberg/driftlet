@@ -151,7 +151,7 @@ test('a held current that charges a plate has no steady state, refused by name; 
   const salt = fx.salt({ V: 0 });
   const m = compile(drive(salt, 'right', { I: 1e-3 })), r = solve(m, null);
   assert.equal(r.ok, false);
-  assert.match(r.reason, /^the held current at right changes a conserved amount \(combination 2\) at 1\.000e-3 A\/m² of charge: there is no steady state \(advance it\)/);
+  assert.match(r.reason, /^the held current at right changes a conserved amount at 1\.000e-3 A\/m² of charge \(what passes in has no way out: a plate or a sealed store charging\): there is no steady state \(advance it\)/);
   const { sol } = steady(drive(salt, 'right', { I: 0 }));
   assert.ok(Math.abs(sol.terminals.right.current) < 1e-20 && Math.abs(sol.terminals.right.charge) < 1e-20, JSON.stringify(sol.terminals.right));
 });

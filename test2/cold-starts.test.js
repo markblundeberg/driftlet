@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import { compile, FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from '../src2/index.js';
 import { aqueous, bath, hodgkinHuxley, ghkCurrent } from '../src2/kit.js';
 import { bisect } from '../src2/start.js';
+import { internalsOf } from '../src2/api.js';
+import { advance } from '../src2/advance.js';
 
 const ran = (r, what) => { assert.ok(r.ok, `${what}: ${r.reason}`); return r; };
 const most = (a, b) => a.reduce((m, v, k) => Math.max(m, Math.abs(v - b[k])), 0);
@@ -123,11 +125,15 @@ test('a cold solve under Debye–Hückel finds φ̂ in the window where the stat
 // docs-device's finding 3: a non-neutral c0 in a strictly neutral region. The cold projection keeps
 // each seed and lets the box's neutrality go as the redundant row of a closed cluster, so the charge
 // came through, and the first steps relaxed it: refused 611 steps later as a terminal current over its
-// promise. 1.x refused the definition; 2.0 refuses the start, naming c0.
-test('a cold advance refuses a c0 that is charged where the region is strictly neutral, and names it', () => {
+// promise. 1.x refused the definition. The facade now refuses it before a cold advance (api-awkward's
+// CallError, definition.js c0OffNeutral, naming a balancing c0); the projection guards it too, for a
+// raw advance(model, null), refusing at its start with the node.
+test('a cold advance refuses a c0 that is charged where the region is strictly neutral: the facade by name, the projection on its own', () => {
   const cell = (c0) => compile({ T: 298.15, library: [aqueous(['K+', 'Cl-'], { epsr: 0 })], regions: [{ name: 's', material: 'water', length: 1e-4, c0 }],
     contacts: { left: bath({ 'K+': 10, 'Cl-': 10 }, { reference: 'Cl-', V: 0 }), right: bath({ 'K+': 10, 'Cl-': 10 }, { reference: 'Cl-', V: 0 }) } });
-  const r = cell({ 'K+': 10, 'Cl-': 11 }).advance({ by: 1e-6 });
+  const charged = cell({ 'K+': 10, 'Cl-': 11 });
+  assert.throws(() => charged.advance({ by: 1e-6 }), /advance: a cold start begins at each region's c0/);
+  const r = advance(internalsOf(charged).model, null, {}, { t1: 1e-6 });
   assert.equal(r.ok, false);
   assert.match(r.reason, /^the Gauss-consistent start: the c0 written is charged at φ at x = [^(]*\(node \d+, region 's'\) \(Σ z·c -1\.00 mol\/m³ there\), in a strictly neutral region/);
   assert.doesNotMatch(r.reason, /solve\(\)'s state/);
