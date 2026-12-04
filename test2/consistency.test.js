@@ -280,8 +280,9 @@ test('the decay check\'s noise is drawn, not guessed from one twin: semi 38 pass
 // 8e-2 high at 1e-7, at any stepTol from 1e-11 to 1e-14, the same before 2.0/rest-start. Redraws of one size
 // of kick share it, so their judgement fails (5.7e-4 against 1.0e-4); the counts at a tenth of the kick
 // read 4.7e-3 and 5.3e-3 high, a tenth of the move is 5.2e-4 and 5.9e-4, and three of it beside the noise
-// passes λ at 1.7e-3. The agreement, which passed, keeps its own noise. (Until 2.0/decay-twins the one twin at
-// a tenth of the kick read σ 5.1e-4 here and passed it as noise, unsaid.)
+// passes λ at 1.7e-3. The agreement, which passed, keeps its own noise. (2.0/decay-recurrence settled this
+// as the reading's own error by scanning the kick; until 2.0/decay-twins the one twin at a tenth of the kick
+// covered it with a σ of 5.1e-4, which the note called noise.)
 test('a decay reading that moves with the kick is said, and allowed for from a tenth of the kick: semi 1', async () => {
   const { compile: compileDef } = await import('../src2/index.js');
   const { ownerOf } = await import('../src2/api.js');

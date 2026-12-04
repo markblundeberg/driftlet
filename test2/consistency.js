@@ -248,9 +248,10 @@ const STEP = { method: 'bdf2', stepTol: 1e-13, rtol: 1e-12, atol: 1e-12 }, LOOSE
 // stability's λ, the kick's nonlinearity. Those are the errors the check is for, or its floors'. One
 // more is the instrument's: a reading that is off by the same amount at every kick near ε and by ten
 // times that at a tenth of it (stress2's semi 1 and 3, whose left vector is 1e34 on unknowns the mode
-// barely moves). The one twin read that as noise, whatever it was. Now, where the redraws' judgement
-// fails, the counts are run again at a tenth of the kick, and three tenths of how far each mean moved is
-// allowed beside its noise, and said (judgeDecay, below).
+// barely moves). 2.0/decay-recurrence settled semi 1 as the reading's own error by scanning the kick, and
+// the one twin at a tenth of it was its measure, in one draw, under the name of noise. Now, where the
+// redraws' judgement fails, the counts are run again at a tenth of the kick, and three tenths of how far
+// each mean moved is allowed beside its noise, and said (judgeDecay, below).
 // How the standard errors were checked: the same check on Node 22 and on Node 24 is a redraw the runs
 // didn't make (V8's Math.exp differs in its last bit). Of stress2's 219, 65 differ at all between them;
 // their means sit apart by at most 2.3 of their joint standard errors at four runs (36 counts, median
@@ -382,9 +383,10 @@ export function judgeDecay(rates, pattern, lam, bar, t1, t2, redraw, { loose = f
   // can't show: an error of the reading that is the same at every kick near ε and goes as 1/ε across a
   // decade. stress2's semi 1 (824 unknowns, λ −5.6e9 s⁻¹; its left vector 1e34 on unknowns the mode moves
   // 1e-8 RT a unit kick, which the runs leave an ulp either way) reads λ 5.5e-4 of it low at the kick 1e-5 in
-  // both counts and every redraw (standard errors 1.3e-5), 4.5e-3 high at 1e-6, 8e-2 high at 1e-7, the
-  // same before 2.0/rest-start, at any stepTol from 1e-11 to 1e-14; twins of the start share it at 1e-16
-  // RT and lose it at 1e-14. (semi 3 the same, 3.6e-4 at 1e-5.) So where the redraws' judgement fails,
+  // both counts and every redraw (standard errors 1.3e-5), 4.5e-3 high at 1e-6, 8e-2 high at 1e-7 (found
+  // by 2.0/decay-recurrence's scan of the kick), the same before 2.0/rest-start, at any stepTol from 1e-11
+  // to 1e-14; twins of the start share it at 1e-16 RT and lose it at 1e-14. (semi 3 the same, 3.6e-4 at
+  // 1e-5.) So where the redraws' judgement fails,
   // each count is run again at a tenth of the kick (as many runs), and a tenth of how far its mean moved,
   // taken three times, is allowed beside the noise in the judgement that failed (λ's, the agreement's, or
   // both): the old twin's σ, on the means. An error of λ or of the scheme is the same at any kick, moves
