@@ -475,7 +475,9 @@
 // currents the state's reading there (no step's ledger or resolution), status 'stepped', and history
 // { gaussFirst: true } where the jump took Gauss's stable form, so the next call's steps begin in it as
 // the one call's would (cell 8 by 0 then to 10 ps is the one call to 10 ps, to the bit, at rtol 1e-8 and
-// 1e-10). That can surprise: "by: 0" changes the state. But a jump is instantaneous, and t0⁺ is the only
+// 1e-10); a call of no duration from a state in that form, no step behind it, hands it on too (by 0 with
+// the jump, by 0 again or to its own time, then 10 ps: the one call, to the bit; dropped, 6.92e-7 RT off at
+// rtol 1e-8, 6.3× the promise: 2.0/review-dec3d's finding 1). That can surprise: "by: 0" changes the state. But a jump is instantaneous, and t0⁺ is the only
 // state a call of no duration with a new V can mean; the old one, returned ok with the new V dropped, was
 // a silent wrong answer (a floating gate unmoved by a 0.05 V jump at 1e-20 s: 2.0/dec3c-advance). A
 // caller who wants the drive changed without its impulse has no such call: the drive at t0 is the
@@ -2765,8 +2767,12 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (a call of no duration that jumped: no step behind its state, and the steps after it take Gauss's
       // stable form, as a call's own steps from its jump would. Without it the next call's first steps met
       // the ordinary rows' rounding: cell 8 at rtol 1e-10 by 0 then to 10 ps, its first step's error ratio
-      // stuck at ~100 down to 1e-24 s, "step size underflows", where one call to 10 ps passes)
-      ...(dtLast === 0 && jumpedOnly && preferAnchor && { history: { gaussFirst: true } }),
+      // stuck at ~100 down to 1e-24 s, "step size underflows", where one call to 10 ps passes. And one with no
+      // step behind it whose state came in in the form: dropped, by 0 with the new V then by 0 again (or to its
+      // own time) then 10 ps came out 6.92e-7 RT off, 6.3× the promise at rtol 1e-8, and refused at 1e-10,
+      // 2.0/review-dec3d's finding 1. A solve's state, no history, keeps none: its next call's steps begin in
+      // the form by the start's own rule, "A start no step produced")
+      ...(dtLast === 0 && preferAnchor && (jumpedOnly || state?.history?.gaussFirst === true) && { history: { gaussFirst: true } }),
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
         // (a budget stop or a completed per-step frame carries the proposal separately from the
         // accepted step. A completed frame ending on a breakpoint leaves a fresh start.)

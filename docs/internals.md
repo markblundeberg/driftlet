@@ -1049,7 +1049,8 @@ the new call's step limits and error test. A waveform knot at the start of a per
 its history. A jump of the drive projects the new start and limits the adaptive trial by the new
 starting step. A call of no duration (`by: 0` or `to` the state's own time) with a new drive returns
 that projection, the state just after the jump with its impulse whole, and hands the next call the
-stable form in `history: { gaussFirst: true }`, so by 0 then on is the one call. The facade refuses
+stable form in `history: { gaussFirst: true }`, so by 0 then on is the one call; a call of no
+duration from such a state hands it on again, so by 0, by 0 again, then on is the one call too. The facade refuses
 a positive `by` that cannot move the clock or whose represented duration, $`(t_0 + \mathtt{by}) - t_0`$,
 differs from the request by more than 0.1%. The refusal gives the requested and represented durations,
 the clock's resolution at the start and a remedy. The accuracy promise for an accepted call is at
