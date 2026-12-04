@@ -76,12 +76,22 @@ function interpolate(points, x) {
 
 // A root of a decreasing function f on the line by bracketing and bisection, or NaN (alignment.js's too). (Where f has no
 // value, NaN, an end steps back toward the guess: a statistics model past its fold, Debye–Hückel's
-// at a φ̂ that would crowd one ion, is beyond the root, not short of it.)
-export function bisect(f, guess) {
-  // (the guess itself without a value: the nearest point that has one, outward both ways)
+// at a φ̂ that would crowd one ion, is beyond the root, not short of it.) hint: a point to try first
+// where the guess has no value (a neighbouring box's root).
+export function bisect(f, guess, hint = NaN) {
+  // (the guess itself without a value: the nearest point that has one, outward both ways; then the
+  // hint; then, where the doubling steps jumped over it, a scan at half a unit out to ±800, beyond
+  // which e^709 holds no density. Debye–Hückel's window in φ̂, where neither ion of 10 mM HCl is past
+  // its fold, is [−63.4, −52] about the contacts' −57.7: from 0 the doubling tried −32, then −64, and
+  // the cold start refused, blaming the statistics.)
   if (Number.isNaN(f(guess))) {
-    for (let k = 0, found = false; k < 60 && !found; k++) {
+    let found = false;
+    for (let k = 0; k < 60 && !found; k++) {
       for (const sgn of [1, -1]) { const x = guess + sgn * powi(2, k - 3); if (!Number.isNaN(f(x))) { guess = x; found = true; break; } }
+    }
+    if (!found && Number.isFinite(hint) && !Number.isNaN(f(hint))) { guess = hint; found = true; }
+    for (let j = 1; j <= 1600 && !found; j++) {
+      for (const sgn of [1, -1]) { const x = guess + sgn * 0.5 * j; if (!Number.isNaN(f(x))) { guess = x; found = true; break; } }
     }
   }
   let lo = guess - 1, hi = guess + 1, flo = f(lo), fhi = f(hi);
@@ -246,6 +256,7 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
   anchors.sort((a, b) => a[0] - b[0]);
   const mean = anchors.length ? anchors.reduce((t, [, v]) => t + v, 0) / anchors.length : 0;
   const neutralBox = new Map(holds.filter((h) => h.neutral).map((h) => [h.slot, h.box]));
+  let lastRoot = NaN; // (the last box's neutral φ̂: where a box's guess has no value, its neighbour's root is tried first)
   const phiAt = (g) => {
     const box = chargeBox.get(neutralBox.get(g) ?? g) ?? [];
     const mobile = box.filter((st) => st.row >= 0);
@@ -270,8 +281,8 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
         return q;
       };
       const guess = anchors.length ? interpolate(anchors, at(g)) : 0;
-      const phi = bisect(f, guess);
-      if (Number.isFinite(phi)) { u[g] = phi; known[g] = 1; return; }
+      const phi = bisect(f, guess, lastRoot);
+      if (Number.isFinite(phi)) { u[g] = phi; known[g] = 1; lastRoot = phi; return; }
     }
     // a screened bulk where the box can be neutral at all (charge of both signs in it, mobile or
     // fixed); a layer holding one sign only (holes alone between two plates) can't screen, and
@@ -381,6 +392,39 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     u[r] = (st.law.inverse(st.params, st.seed) - rest) / f.weights[j];
     return true;
   };
+  // (seeds: a charged store the projection keeps at its seed, its compartment unheld and its box
+  // holding no diffuse layer's excess, starts at its seed's level where a reaction would set it, as
+  // tier 2b's neutral ones do; tier 2's neutrality already counted it at its seed. At zero affinity
+  // instead, a trace of Fe²⁺ at 1e-6 mol/m³ beside an iron port at V 0 started 21 RT above its seed,
+  // and the projection's Newton walked the exponential down at 1 RT an iteration past its 24; at the
+  // port's zeroCharge 0 the same level was 6.5e16 mol/m³, and the first factor was singular.)
+  const chargedSeed = new Map();
+  if (seeds) {
+    const closedFree = new Set((L.closures ?? []).filter((cl) => cl.free >= 0).map((cl) => cl.free));
+    const held = (r) => D.compartments.lists[D.compartments.id[r]].some((q) => q >= n);
+    for (const st of stores) {
+      if (!(st.row >= 0 && st.row < n) || !(st.seed > 0) || !st.law.inverse || st.inputs.length !== 1 || st.charge === 0 || st.isotherm) continue;
+      if (closedFree.has(st.row) || held(st.row) || (chargeBox.get(st.gauss) ?? []).some((o) => o.isotherm)) continue;
+      if (!chargedSeed.has(st.row)) chargedSeed.set(st.row, []);
+      chargedSeed.get(st.row).push(st);
+    }
+  }
+  // (a row two stores share, the half-boxes either side of a face between two regions, at the level
+  // that holds their seeds' total, which is what the projection keeps there: declined, the drop
+  // template's rings left every Fe²⁺, OH⁻ and H⁺ stretch, which runs through their faces, at zero affinity)
+  const chargedLevel = (r) => {
+    const own = chargedSeed.get(r), st = own[0], f = st.inputs[0].form, j = Array.from(f.slots).indexOf(r);
+    if (j < 0) return false;
+    u[r] = 0;
+    uLo[r] = 0;
+    const rest = affine(st.inputs[0], u, uLo, Vhat, acc);
+    u[r] = (st.law.inverse(st.params, st.seed) - rest) / f.weights[j];
+    if (own.length > 1) {
+      const total = own.reduce((t, o) => t + o.seed, 0);
+      u[r] = bisect((eta) => { u[r] = eta; return total - own.reduce((t, o) => t + storeAmount(o), 0); }, u[r]);
+    }
+    return Number.isFinite(u[r]);
+  };
   for (let changed = true; changed;) {
     changed = false;
     for (const c of channels) {
@@ -388,6 +432,11 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
       const open = Array.from(c.rows).filter((r) => !known[r]);
       if (open.length !== 1) continue;
       const r = open[0], j = c.rows.indexOf(r), members = D.stretches.lists[D.stretches.id[r]];
+      if (seeds && members.every((m) => chargedSeed.has(m)) && members.every(chargedLevel)) {
+        for (const m of members) known[m] = 1;
+        changed = true;
+        continue;
+      }
       if (reactionSeeds && members.every((m) => seedOf.has(m))) {
         const ok = members.map(seedLevel).every(Boolean);
         if (ok) { for (const m of members) known[m] = 1; changed = true; continue; }

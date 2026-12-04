@@ -10,7 +10,9 @@
 //     ratio left out the resolution the promise's scale counts. Now it is the previous call's own end ratio,
 //     and a call within 3× is ok whatever came in (cell 42, a 14-call chain refused at its fifth).
 // A4. The cold hint ("solve(model, null) at the drive and advance from its state") on any step failure from a
-//     null state: told to a free junction from its c0, whose relaxation is the question asked.
+//     null state, a free junction's after 99,989 accepted steps: now only in its first steps, fewer than 100
+//     accepted (the cold-starts piece's rule, 3110a27, which this branch's own, a c0 never hinted, gave way to:
+//     an iron cell from its c0 relaxes the cold guess's double layers in its first steps; test2/cold-starts).
 // B. A spent budget said neither that its steps had passed nor what would do.
 // C2. A current over its promise after a jump that no rerun reaches (react 65): its words name currentAtol.
 import { test } from 'node:test';
@@ -62,14 +64,15 @@ test('a chain carries in its error on the scale the promise passed it at: each c
   }
 });
 
-test('a step failure from a null state names the cold start only where it is the cause: not from a c0, the composition the question asks about', () => {
+test('a step failure from a null state names the cold start only in its first steps: not a free junction\'s after hundreds of them', () => {
   // junction 93, a free junction from its c0 at rtol 1.9e-8, its budget spent at 9.8 ms after 99,989 accepted
-  // steps (here a budget of 400): no "solve(model, null) at the drive"
+  // steps (here a budget of 400, every attempt accepted but a few): no "solve(model, null) at the drive"
   const c = chain('junction 93', { maxAttempts: 400 }, 1);
   assert.equal(c.ok, false);
   assert.match(c.r.reason, /^step budget exhausted/);
   assert.doesNotMatch(c.r.reason, /from a null state|solve\(/);
-  // a cold start with no c0, failing in its first instants, still names it (mos 49's device, from null)
+  assert.ok(c.r.diagnostics.accepted >= 100, `${c.r.diagnostics.accepted} accepted`);
+  // a cold start failing in its first instants still names it (mos 49's device, from null)
   const rec = drawn['mos 49'];
   assert.ok(rec.def.regions.every((x) => x.c0 === undefined));
   const r = compile(rec.def).advance({ to: 1e-3, V: { right: 0 }, rtol: rec.rtol, numerics: { maxAttempts: 2 } });
