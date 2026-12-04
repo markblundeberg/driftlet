@@ -222,7 +222,7 @@ test('Debye–Hückel: γ± against its closed form; the fold of the limiting la
   const outside = compile(salt(fold - 2e-3)), so = solve(outside, null);
   assert.ok(so.ok, so.reason);
   assert.equal(stability(outside, so.state, { modes: 2 }).verdict, 'stable');
-  assert.throws(() => { const r = solve(compile(salt(fold + 2e-3)), null); if (!r.ok) throw new Error(r.reason); }, /no composition at ζ = .* on Debye–Hückel's dilute branch: past its fold/);
+  assert.throws(() => { const r = solve(compile(salt(fold + 2e-3)), null); if (!r.ok) throw new Error(r.reason); }, /no composition at ζ = .* on Debye–Hückel's dilute branch at the cold start's levels: past its fold there .* Either the device's own levels are past it/);
   // the fold's margin is the one conditions.js states (DH_MARGIN 1e-6), not the fixed point's reach:
   // Δ/2κ = 1 − ℓ_Bκ/4 for a 1:1 salt at a = 0, from 0.5 down to 1e-6 (κ = r·κ_fold, κ_fold = 4/ℓ_B);
   // a state 1e-6 in ζ short of the fold (margin 1e-3) solves, and one past it has no κ. (The fixed
