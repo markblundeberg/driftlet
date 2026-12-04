@@ -97,7 +97,9 @@
     and the oxygen it takes there never reaches the metal; at most that brings the iron's rate down to two
     thirds of oxygen's supply. Below about −0.7 V vs SHE, on real steel, water's own reduction to hydrogen
     joins oxygen's, which is where the window stops. Also left out: films that slow the iron (passivity),
-    chloride's pitting, and an iron surface that isn't one uniform electrode. Its rate constants are
+    chloride's pitting, and an iron surface that isn't one uniform electrode. And the iron's face carries no double
+    layer (<code>phi: 'uncharged'</code>): both reactions read the whole drop from the iron to the solution
+    beside it, as the closed forms do, and nothing charges as the potential moves. Its rate constants are
     illustrative, chosen to put E<sub>corr</sub> in the range measured for steel in sea water (−0.35 to
     −0.45 V vs SHE), here at its negative end. Oxygen's reduction is written as one four-electron step with
     α = 0.125, which gives the 118 mV per decade of a rate-determining first electron. The dissolved oxygen
@@ -113,10 +115,10 @@
     oxygen drawn down toward the iron, Fe²⁺ and OH⁻ building up at it.</p>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { build, layer, ohmic, bath, half, aqueous, IONS, H2O } from '../src/kit.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { ohmic, bath, half, aqueous, IONS, H2O } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation } from './common2.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, f = FARADAY / RT;
 const cO2 = 0.21, DO2 = 2e-9, muO2 = 16.4e3; // dissolved O₂ in air-saturated 0.5 M NaCl (mol/m³, salted out from water's 0.26), its D (m²/s) and μ° (J/mol, at 1 M)
@@ -128,20 +130,21 @@ const bulk = { 'Na+': 500, 'Cl-': 500 + 2e-3, 'Fe2+': 1e-3, 'OH-': 1e-4, 'H+': 1
 const she = -(IONS['Cl-'].mu0 + RT * Math.log(bulk['Cl-'] / 1000)) / FARADAY; // the bath on the SHE scale
 const iron = { ...half('Fe2+ + 2 e- = Fe(s)'), fixed: { 'Fe(s)': 0 }, k0: 5e-6, alpha: 0.5 };
 const oxygen = { ...half('O2 + 2 H2O + 4 e- = 4 OH-'), fixed: { H2O }, k0: 3e-9, alpha: 0.125 };
-const electrode = (drive, L) =>
-  build({
-    T,
-    library: [library],
-    stack: [
-      ohmic(drive, ['e-']), // the iron's terminal
-      layer('Fe', L / 25), // a metal is one cell whatever its length: sized to show
-      { reactions: [iron, oxygen] },
-      layer('water', L, { name: 'still layer', c0: bulk }),
-      bath(bulk, 'Cl-', 0, { offset: she }), // the stirred bulk, air-saturated
-    ],
-    bulkReactions: [{ equation: 'H+ + OH- = H2O', fixed: { H2O }, kf: { water: 1.4e8 } }],
-    grid: { hmin: 20e-9, hmax: L / 40, ratio: 1.15 },
-  });
+const face = 'Fe|still layer';
+// The iron's face holds no double layer (phi: 'uncharged'): both reactions read the whole of E − φ
+// there and carry the whole current, with no charging current (the page's theory has none).
+const electrode = (L) => ({
+  T,
+  library: [library],
+  regions: [
+    { name: 'Fe', material: 'Fe', length: L / 25 }, // a metal is one cell whatever its length: sized to show
+    { name: 'still layer', material: 'water', length: L, c0: bulk },
+  ],
+  interfaces: { [face]: { phi: 'uncharged', reactions: [iron, oxygen] } },
+  contacts: { left: ohmic({ carriers: ['e-'] }), right: bath(bulk, { reference: 'Cl-', offset: she }) }, // the iron's terminal; the stirred bulk, air-saturated
+  bulkReactions: [{ equation: 'H+ + OH- = H2O', fixed: { H2O }, kf: { water: 1.4e8 } }],
+  grid: { hmin: 20e-9, hmax: L / 40, ratio: 1.15 },
+});
 
 // Theory: each reaction's current (A/m², anodic +) at the iron's potential E, with the solution's φ = 0
 // at the face (the SHE scale; at E_corr it's tens of µV there, a diffusion potential, and well above E_corr
@@ -173,21 +176,32 @@ function corrosion(L) {
   return { E, i: currents(E, L).Fe };
 }
 
-// (All above runs without a page: test/demos.test.js checks this theory against the simulation.)
+// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
 
 const LIn = document.getElementById('L'), dEIn = document.getElementById('dE');
 for (const el of [LIn, dEIn]) fromQuery(el);
 const L = () => 10 ** +LIn.value;
 const dEs = Array.from({ length: 17 }, (_, k) => 0.15 - 0.025 * k);
 let run;
-function rebuild() {
-  document.getElementById('slice').textContent = sliceNotation(electrode({ I: 0 }, L()), { 'still layer': 'still NaCl', bath: 'stirred bulk' });
-  const rest = new Device(electrode({ I: 0 }, L())).solve(); // left to itself
+// Left to itself (no current through the iron), then driven about that rest, each solve warm from the
+// last. (A state with no answer comes back ok: false with its reason, which reading it throws.)
+function sweep(L) {
+  const dev = compile(electrode(L)), rest = dev.solve({ I: { left: 0 } });
   const Ecorr = rest.terminals.left.V;
-  const dev = new Device(electrode(Ecorr, L()));
-  dev.solve();
-  const sim = dEs.map((d) => (dev.set({ contacts: { left: { V: Ecorr + d } } }), dev.solve().terminals.left.current)); // anodic +: out of the device at the iron
-  run = { rest, Ecorr, dev, sim, theory: corrosion(L()) };
+  let s = rest;
+  const sim = dEs.map((d) => (s = dev.solve({ from: s, V: { left: Ecorr + d } })).terminals.left.current); // anodic +: out of the device at the iron
+  return { rest, Ecorr, dev, sim, theory: corrosion(L) };
+}
+function rebuild() {
+  document.getElementById('slice').textContent = sliceNotation(electrode(L()), { 'still layer': 'still NaCl', bath: 'stirred bulk' });
+  run = null;
+  try {
+    run = sweep(L());
+  } catch (e) {
+    document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+    console.error(e);
+    return;
+  }
   update();
 }
 const labels = () => {
@@ -197,12 +211,20 @@ const labels = () => {
 const uA = (i) => i * 100; // A/m² to µA/cm²
 function update() {
   labels();
+  if (!run) return;
+  try {
+    draw();
+  } catch (e) {
+    document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+    console.error(e);
+  }
+}
+function draw() {
   const { rest, Ecorr, dev, sim, theory } = run, E = Ecorr + +dEIn.value;
-  const icorr = 2 * FARADAY * -rest.interfaces[0].rates[0]; // the iron's dissolution, A/m²
+  const icorr = 2 * FARADAY * -rest.interfaces[face].rates[0].rate; // the iron's dissolution, A/m²
   const mmPerYear = (icorr / (2 * FARADAY)) * (0.05585 / 7874) * 3.156e7 * 1e3; // mol/(m²·s) to mm of iron a year
   const minus = (t) => t.replace('-', '−');
-  dev.set({ contacts: { left: { V: E } } });
-  const sol = dev.solve(), here = 2 * FARADAY * -sol.interfaces[0].rates[0]; // the iron's own dissolution at E
+  const sol = dev.solve({ from: rest, V: { left: E } }), here = 2 * FARADAY * -sol.interfaces[face].rates[0].rate; // the iron's own dissolution at E
   document.getElementById('status').innerHTML =
     `left to itself: ${minus(Ecorr.toFixed(4))} V vs SHE, corroding at ${uA(icorr).toPrecision(5)} µA/cm², ` +
     `${Math.round((100 * icorr) / currents(Ecorr, L()).limit)}% of oxygen's limit, ${mmPerYear.toPrecision(2)} mm of iron a year ` +

@@ -303,61 +303,7 @@ test("demos/steps.html: Cottrell's and Sand's theory is the simulation's, as the
 
 // (demos/rde.html runs on 2.0: its theory test is test2/demos.test.js's)
 // (demos/randles.html runs on 2.0: its theory test is test2/demos.test.js's)
-
-test('demos/corrosion.html: the mixed potential and the Evans diagram against their closed forms, as the page says', async () => {
-  const { Device, FARADAY, GAS_CONSTANT } = await import('../src/index.js');
-  const { IONS } = await import('../src/kit.js');
-  const { electrode, net, currents, corrosion } = await pageTheory('corrosion.html', ['electrode', 'net', 'currents', 'corrosion']);
-  const B = (GAS_CONSTANT * 298.15) / FARADAY; // the anodic Tafel slope over 2.3, with α = ½ for two electrons
-  for (const L of [10 ** -4.25, 10 ** -3.25, 1e-3]) {
-    // "they agree to 0.1 mV and five digits"
-    const rest = new Device(electrode({ I: 0 }, L)).solve(), th = corrosion(L), E = rest.terminals.left.V;
-    const icorr = 2 * FARADAY * -rest.interfaces[0].rates[0], lim = currents(E, L).limit;
-    assert.ok(rest.converged && Math.abs(E - th.E) < 1e-4 && Math.abs(icorr / th.i - 1) < 1e-5, `${L} m: E_corr ${E} against ${th.E}, i_corr ${icorr} against ${th.i}`);
-    const dev = new Device(electrode(E, L));
-    dev.solve();
-    const at = (d) => (dev.set({ contacts: { left: { V: E + d } } }), dev.solve());
-    if (L === 10 ** -3.25) {
-      // the default: "in the range measured for steel in sea water (−0.35 to −0.45 V vs SHE), here at its
-      // negative end"; "on that plateau"; "0.1 V below ... about 1% of its free rate, for a protection current
-      // of about oxygen's limit"; Tafel extrapolation and Stern–Geary "within a few percent"
-      const prot = currents(E - 0.1, L), tafel = 2 * FARADAY * 5e-6 * Math.exp((E - IONS['Fe2+'].mu0 / (2 * FARADAY)) / B); // the anodic Tafel line alone, at E_corr
-      const Rp = 2e-3 / (at(1e-3).terminals.left.current - at(-1e-3).terminals.left.current);
-      assert.ok(E < -0.42 && E > -0.45 && icorr / lim > 0.9, `${E} V, ${icorr / lim} of the limit`);
-      assert.ok(prot.Fe / icorr < 0.02 && -prot.O2 / lim > 0.98, `${prot.Fe / icorr}, ${-prot.O2 / lim}`);
-      assert.ok(Math.abs((Rp * icorr) / B - 1) < 0.035 && Math.abs(tafel / icorr - 1) < 0.05, `R_p·i_corr ${Rp * icorr} against ${B}; Tafel ${tafel / icorr}`);
-      // fitted to the measured (net) points: "anywhere from half to 1.6 times i_corr depending on where you fit";
-      // "add the plateau back and fit close in, 25 to 75 mV above E_corr, and it comes within 5%"
-      const pts = [0.025, 0.05, 0.075, 0.1, 0.125, 0.15].map((d) => [d, at(d).terminals.left.current]);
-      const tafelFit = (lo, hi, back = 0) => {
-        const p = pts.filter(([d]) => d > lo - 1e-9 && d < hi + 1e-9), n = p.length;
-        const x = p.map((q) => q[0]), y = p.map((q) => Math.log(q[1] + back)), mx = x.reduce((a, v) => a + v, 0) / n, my = y.reduce((a, v) => a + v, 0) / n;
-        const b = x.reduce((a, v, k) => a + (v - mx) * (y[k] - my), 0) / x.reduce((a, v) => a + (v - mx) * (v - mx), 0);
-        return Math.exp(my - b * mx) / icorr;
-      };
-      const near = tafelFit(0.025, 0.075), far = tafelFit(0.1, 0.15), fixed = tafelFit(0.025, 0.075, lim);
-      assert.ok(near > 0.45 && near < 0.65 && far > 1.45 && far < 1.7 && Math.abs(fixed - 1) < 0.06, `${near}, ${far}, ${fixed}`);
-      // "about 0.15 V below, the Fermi level passes the iron's own redox level and iron would plate"
-      assert.ok(currents(E - 0.13, L).Fe > 0 && currents(E - 0.17, L).Fe < 0, `${currents(E - 0.13, L).Fe}, ${currents(E - 0.17, L).Fe}`);
-      // "9% by 0.1 V up, all of it the solution's potential at the face, 2.4 mV there: about half ohmic drop";
-      // "with that taken out the two agree to 10⁻⁴"
-      const up = at(0.1), g = up.region.indexOf(1), phi = up.phi[g], i = up.terminals.left.current;
-      const kappa = ((FARADAY * FARADAY) / (GAS_CONSTANT * 298.15)) * (IONS['Na+'].D * 500 + IONS['Cl-'].D * 500), ohmic = (i * L) / kappa;
-      const c = currents(E + 0.1 - phi, L);
-      assert.ok(Math.abs(i / net(E + 0.1, L) - 0.91) < 0.01 && Math.abs(phi - 2.4e-3) < 1e-4 && ohmic / phi > 0.4 && ohmic / phi < 0.6, `${i / net(E + 0.1, L)}, φ ${phi}, ohmic ${ohmic}`);
-      assert.ok(Math.abs(at(0.15).terminals.left.current / net(E + 0.15, L) - 0.68) < 0.01, '"by 0.15 V up it\'s 32% below"');
-      assert.ok(Math.abs(i / (c.Fe + c.O2) - 1) < 2e-4, `with φ taken out: ${i / (c.Fe + c.O2)}`);
-    }
-    // "for the thinnest layers ... the kinetics share the control"
-    if (L === 10 ** -4.25) assert.ok(icorr / lim < 0.6, `${icorr / lim}`);
-    // "the cathodic side agrees everywhere"
-    for (const d of [-0.25, -0.1, -0.05]) {
-      const sol = at(d);
-      assert.ok(sol.converged && sol.warnings.length === 0 && Math.abs(sol.terminals.left.current / net(E + d, L) - 1) < 1e-3, `${L} m, ${d} V`);
-    }
-  }
-});
-
+// (demos/corrosion.html runs on 2.0: its theory test is test2/demos.test.js's)
 test('demos/lithium.html: Marcus–Hush–Chidsey plating against its closed form, and the numbers the page gives', async () => {
   const { FARADAY, GAS_CONSTANT } = await import('../src/index.js');
   const { mhcIntegral } = await import('../src/marcus.js');
