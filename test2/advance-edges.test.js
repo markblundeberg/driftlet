@@ -65,24 +65,25 @@ test('a breakpoint a hair before the end: the end\'s current is judged on the re
 
 // The same judgment at rtol 1e-3 and 1e-6 on a run with nothing carried in: the forward diode held at
 // 0.3 V, steps capped at 1e-9 s, a breakpoint 1 resolution or 1e-12 of t1 = 1e-8 s before it (a last step of
-// 1.7e-24 or 1e-20 s, its resolution 1.3e-6 A/m², 1000× a step's 1.3e-9). The end keeps its own verdict,
-// and the breakpoint's reading is judged on its real step's resolution: here it is the worse of the two,
-// so the call's verdict (currentPromise) is the breakpoint's, the end's beside it. Before, the end alone
-// on the sliver's scale, 7.3× the real step's at rtol 1e-6. (At 1e-6 of t1 before it, a last step of
-// 1e-14 s, the sliver moved the reading by 3e-8 A/m² and its estimate saw 7.5e-8: the end's own verdict
-// is the worse there, and stays.)
+// 1.7e-24 or 1e-20 s, its resolution 1.3e-6 A/m², 1000× a step's 1.4e-9). The breakpoint's reading is judged
+// on its real step's resolution (diagnostics.edgeReading, its scale the plain call's), the end keeps its
+// own verdict, and the call's verdict is the worse of them. Before, the end alone, on the sliver's scale,
+// 7.5× the real step's at rtol 1e-6. (Which is worse moves with the run: here the sliver moved the
+// estimate from 6e-13 to 6e-10 A/m², and the end's verdict is the worse; on b488cc7, before steps from a
+// solve's state began in Gauss's stable form, the breakpoint's was.)
 test('a breakpoint a hair before the end: its reading is judged on its real step\'s resolution (rtol 1e-3 and 1e-6)', () => {
   const m = compileModel(diode()), s0 = { ...ran(solve(m, null, { V: { left: 0.3 } }), 'steady').state, time: 0 }, t1 = 1e-8;
   for (const rtol of [1e-3, 1e-6]) {
     const plain = ran(advance(m, s0, { V: { left: 0.3 } }, { t1, rtol, maxStep: 1e-9, initialStep: 1e-9 }), `plain at rtol ${rtol}`);
     for (const edge of [up(t1, -1), t1 * (1 - 1e-12)]) {
       const r = ran(advance(m, s0, { V: { left: 0.3 } }, { t1, rtol, maxStep: 1e-9, initialStep: 1e-9, breakpoints: [edge] }), `with the breakpoint at rtol ${rtol}`);
-      const cp = r.diagnostics.currentPromise, end = r.state.terminals.left.currentResolution, real = plain.state.terminals.left.currentResolution;
+      const cp = r.diagnostics.currentPromise, e = r.diagnostics.edgeReading, end = r.state.terminals.left.currentResolution, real = plain.state.terminals.left.currentResolution;
       assert.ok(r.state.lastStep < 1e-19, `the last step a sliver: ${r.state.lastStep} s`);
       assert.ok(end > 300 * real, `the sliver's resolution ${end} against a step's ${real} A/m²`);
       assert.equal(r.diagnostics.edgeReadings, 1, `rtol ${rtol}: the breakpoint's reading taken`);
-      assert.equal(cp.time, edge, `rtol ${rtol}: the verdict is the breakpoint's`);
-      assert.ok(cp.landing && cp.end >= 0 && cp.scale < 1.1 * plain.diagnostics.currentPromise.scale, `rtol ${rtol}: judged on scale ${cp.scale} against the plain call's ${plain.diagnostics.currentPromise.scale}`);
+      assert.equal(e?.time, edge, `rtol ${rtol}: the breakpoint's reading, at its time`);
+      assert.ok(e.scale < 1.1 * plain.diagnostics.currentPromise.scale, `rtol ${rtol}: judged on scale ${e.scale} against the plain call's ${plain.diagnostics.currentPromise.scale}`);
+      assert.ok(cp.ratio >= e.ratio, `rtol ${rtol}: the verdict ${cp.ratio} is the worse of the end's and the breakpoint's ${e.ratio}`);
       assert.ok(cp.ratio <= 1, `rtol ${rtol}: within its scale, ${cp.ratio}`);
     }
   }

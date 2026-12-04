@@ -2572,6 +2572,13 @@ function attemptRun(model, state, drive, options, control, leases) {
         if (r) {
           judgeLanding(r);
           diagnostics.edgeReadings = (diagnostics.edgeReadings ?? 0) + 1;
+          // (the last such reading's worst current, its ratio and scale: diagnostics.edgeReading)
+          let w = null;
+          for (let k = 0; k < nT; k++) {
+            const scale = scaleOf(r.current[k], k, r.resolution[k]), ratio = Math.abs(r.error[k]) / scale;
+            if (Number.isFinite(ratio) && (!w || ratio > w.ratio)) w = { terminal: model.terminals[k].name, ratio, scale };
+          }
+          if (w) diagnostics.edgeReading = { ...w, time };
           // (the step loop's last reading, re-read on the λ refreshed here, as after a landing's)
           if (readable) sc.read(old, readLast, driveRate(older.V, old.V, h));
         }
