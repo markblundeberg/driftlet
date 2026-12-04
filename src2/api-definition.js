@@ -158,7 +158,7 @@ function profileWarnings(def) {
 // --- plain data: no function anywhere, and no waveform on a terminal
 function plainData(v, path, seen = new Set()) {
   if (typeof v === 'function') {
-    if (/statistics/.test(path)) need(false, `${path}: a function isn't data (it can't go to a Worker or into a file, and a model's key can't tell two apart): custom statistics will come through compile(def, { extensions }) named here by a string, which src2 can't yet do`);
+    if (/statistics/.test(path)) need(false, `${path}: a function isn't data (it can't go to a Worker or into a file, and a model's key can't tell two apart): custom statistics will come through compile(def, { extensions }) named here by a string (planned for 2.x, not built yet)`);
     need(false, `${path}: a function isn't data (it can't go to a Worker or into a file, and a model's key can't tell two apart): give a table, { x, values } in device x (the kit's tabulate(f, { x0, x1, n }) makes one)`);
   }
   if (v === null || typeof v !== 'object' || ArrayBuffer.isView(v)) {
@@ -295,7 +295,7 @@ function bathContact(c, path, def, side) {
     need(bm.conductor === undefined && isObj(bm.species) && Object.keys(bm.species).some((n) => (def.species ?? []).find((sp) => sp.name === n)?.z), `${path}.bath.material: '${bath.material}' holds no ions for a bath (a solution's material, with charged species)`);
   }
   const bm = own ? def.materials[bath.material] : mat, bmName = own ? bath.material : reg.material;
-  need(!bm.statistics?.length, `${path}.bath: '${bmName}' has a statistics model, and a bath's levels through it are planned; src2 can't yet (give species links with offsets)`);
+  need(!bm.statistics?.length, `${path}.bath: '${bmName}' has a statistics model, and a bath's levels through it are planned, not built yet (give species links with offsets)`);
   const RT = GAS_CONSTANT * def.T, byName = new Map((def.species ?? []).map((s) => [s.name, s]));
   // A bath is a reservoir: a species it holds none of is held there at ~0, a trace, not walled in. One
   // it leaves out was blocked (sealed in): HCl | KCl, each bath written without the other's cation,

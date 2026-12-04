@@ -208,6 +208,8 @@ function budgetOf(verb, opts) {
   return opts.budgetMs === undefined ? {} : { budgetMs: opts.budgetMs };
 }
 
+// options a verb names so as to refuse them by name, planned and not built: not offered in its list
+const PLANNED = ['light', 'until'];
 function checkOptions(verb, opts, known, spec) {
   need(opts === undefined || isObj(opts), `${verb} takes one options object in 2.0, ${verb}({ … })${verb === 'advance' ? ": advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)" : verb === 'impedance' ? ": impedance({ from, f: [...] }) about a steady state (from: dev.solve(…); 2.0 doesn't solve one for you)" : ''}`);
   for (const k of Object.keys(opts ?? {})) {
@@ -222,7 +224,8 @@ function checkOptions(verb, opts, known, spec) {
       const inner = nearest(k, new Set(numericsAllowed(verb)));
       if (inner) near = `numerics.${inner.split(' ')[0]}`;
     }
-    need(false, named(spec, `${verb}: ${JSON.stringify(k)} is not an option${near ? `: did you mean ${near}?` : ''} (${verb} takes ${known.join(', ')})`));
+    // (the list leaves out what is planned and refused by name when given: light, until)
+    need(false, named(spec, `${verb}: ${JSON.stringify(k)} is not an option${near ? `: did you mean ${near}?` : ''} (${verb} takes ${known.filter((o) => !PLANNED.includes(o)).join(', ')})`));
   }
 }
 
@@ -303,7 +306,7 @@ const DEAD = 'nothing passes it: its contact connects no charged species and has
 // a diode with its right end sealed "solved" at 0.5 V passing 0)
 const LONE = "it is the only terminal anything passes (every other is sealed: no connected charged species, no capacitive or pinned plate), so by charge conservation its current is 0 at any drive and its V only moves every level together (a gauge). Give another end a contact that conducts (the kit's ohmic({ V })) or a plate";
 function controlsOf(verb, opts, terminals, { waves = false, dead = [], lone = null } = {}) {
-  need(opts.light === undefined, `${verb}: light as a control of the call is the draft's (light: { sun: flux }); src2 can't yet (a light's flux is the definition's: dev.edit({ 'light/sun/flux': … }))`);
+  need(opts.light === undefined, `${verb}: light as a control of the call (light: { sun: flux }) is planned, not built yet: a light's flux is the definition's, dev.edit({ 'light/sun/flux': … })`);
   const ctl = {}, list = [];
   for (const k of ['V', 'I', 'R']) {
     const part = opts[k];
@@ -595,7 +598,7 @@ export class CompiledDevice {
   advance(opts) {
     need(isObj(opts), "advance takes one options object in 2.0: advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)");
     checkOptions('advance', opts, ['from', 'by', 'to', 'V', 'I', 'R', 'light', 'record', 'until', 'rtol', 'maxStep', 'method', 'step', 'budgetMs', 'numerics', 'promise'], this.#model.spec);
-    need(opts.until === undefined, "advance: until (stop at an event, a cut-off) is the draft's; src2 can't yet: advance to a time and read the trace");
+    need(opts.until === undefined, "advance: until (stop at an event, a cut-off) is planned, not built yet: advance to a time and read the trace");
     const budget = budgetOf('advance', opts);
     const from = this.#from(opts, 'advance');
     const { ctl, waves } = controlsOf('advance', opts, this.terminals, { waves: true, dead: this.#dead, lone: this.#lone });
@@ -616,7 +619,7 @@ export class CompiledDevice {
     }
     if (opts.record !== undefined) {
       const rec = opts.record;
-      need(rec !== 'steps', "advance: record: 'steps' (each accepted step) is the draft's; src2 can't yet: record: { every } or { times }");
+      need(rec !== 'steps', "advance: record: 'steps' (each accepted step) is planned, not built yet: record: { every } or { times }");
       need(isObj(rec), 'advance: record is { every: Δt } or { times: [t, …] } (times on the state\'s clock, s), with probes beside either');
       need(rec.at === undefined, 'advance: record.at is record.times in 2.0');
       const keys = Object.keys(rec).filter((k) => k !== 'probes');
@@ -860,7 +863,7 @@ function retiredTrace(trace) {
  * @returns {CompiledDevice}
  */
 export function compile(def, options) {
-  need(options === undefined, "compile(def) takes the definition alone; extensions (compile(def, { extensions })) are the draft's, and src2 can't yet", DefinitionError);
+  need(options === undefined, "compile(def) takes the definition alone; extensions (compile(def, { extensions })) are planned, not built yet", DefinitionError);
   return new CompiledDevice(def);
 }
 

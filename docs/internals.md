@@ -1641,7 +1641,7 @@ port's from/to, grade's species at its top) and keys a level doesn't take are re
 src2's own refusals pass through `respell`, which writes its paths (`ports[0]`, a contact's `phi.C`)
 and call hints (`solve(model, null)`, `carry(model, state)`) in the public spelling.
 
-What it can't do yet, each refused by name ("src2 can't yet"): light as a control of the call;
+What it can't do yet, each refused by name ("planned, not built yet"): light as a control of the call;
 `until` and `record: 'steps'`; extensions (`compile(def, { extensions })`);
 a bath of its own material or under a statistics model. test2/api-*.test.js hold it: the three worked
 examples through the facade alone (the diode against Shockley's short diode and ε/w, the Fe²⁺ CV
