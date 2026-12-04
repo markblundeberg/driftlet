@@ -727,6 +727,7 @@ const STEPS_HINT = {
   cold: ' (from a null state, its first steps follow the cold guess\'s relaxation: solve(model, null) at the drive and advance from its state)',
   rest: ' (from a null state, the device at rest stepped to its held current: solve(model, null) at the drive and advance from its state)',
 };
+const COLD_STEPS = 100;
 const JUMP_HINT = ' (a jump is projected in one solve: ramp the drive over a short time instead, or raise maxIterations)';
 
 // (its refusals, warnings and throws in the definition's names: names.js)
@@ -788,7 +789,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     const names = note.names.map((name) => `'${name}'`).join(' and ');
     return ` (the floating gate ${names} has no reaction and floats over a strictly neutral window, whose charging time C/g is ${note.tau.toPrecision(2)} s here: a step far shorter sets its voltage only through h × the window's ionic current, and loses it. Advance by longer, so the steps start longer)`;
   };
-  const stepFail = (reason) => fail(`${reason}${gateHint(reason)}${cold && !/ V diverges under its held current/.test(reason) ? STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold'] : ''}`);
+  // (the hint only while the run is in its first steps, fewer than COLD_STEPS accepted: a relaxation the
+  // steps follow over twenty decades of time at about 1.6× a step. Appended to every failure of a null
+  // start, it named the cold guess where the cause was elsewhere: a free junction's budget spent under
+  // errorEstimate 'halves' after 71,560 accepted steps, another's at t = 9.8 ms after 99,989, where
+  // solve()'s state is the run's end, not its start: the refusal audit's A4)
+  const stepFail = (reason) => fail(`${reason}${gateHint(reason)}${cold && diagnostics.accepted < COLD_STEPS && !/ V diverges under its held current/.test(reason) ? STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold'] : ''}`);
   // (under a rerun's e-fold cap, an underflow says the cap set the steps, and what the caller can change)
   const underflowFail = (reason) => stepFail(`${reason}${cappedLast ? ' (the steps were set by the rerun\'s e-fold cap, which follows each current\'s scale rtol·|I| + currentAtol: a larger currentAtol, or rtol, loosens it)' : ''}${jumpHint(time)}`);
   const invalid = optionsProblem(opts);

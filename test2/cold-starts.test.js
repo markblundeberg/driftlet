@@ -126,3 +126,18 @@ test('a cold advance refuses a c0 that is charged where the region is strictly n
   assert.doesNotMatch(r.reason, /solve\(\)'s state/);
   ran(cell({ 'K+': 10, 'Cl-': 10 }).advance({ by: 1e-6 }), 'a neutral c0');
 });
+
+// The refusal audit's A4: from a null state, the hint "its first steps follow the cold guess's
+// relaxation: solve … at the drive and advance from its state" went on every step failure, a free
+// junction's after 71,560 accepted steps. It belongs to a failure in the run's first steps.
+test('a null start\'s step failure names the cold guess only in its first steps', () => {
+  const dev = compile(iron(reactions, 1e-2, -0.4));
+  const early = dev.advance({ by: 1, numerics: { maxAttempts: 3 } });
+  assert.equal(early.ok, false);
+  assert.ok(early.diagnostics.accepted < 100);
+  assert.match(early.reason, /its first steps follow the cold guess's relaxation/);
+  const late = dev.advance({ by: 1, numerics: { maxAttempts: 150 } });
+  assert.equal(late.ok, false);
+  assert.ok(late.diagnostics.accepted >= 100, `${late.diagnostics.accepted} accepted`);
+  assert.doesNotMatch(late.reason, /cold guess/);
+});
