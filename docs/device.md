@@ -1834,6 +1834,7 @@ nodes at one x.
 | Field | Contents |
 |---|---|
 | `kind`, `ok`, `reason`, `warnings`, `diagnostics` | the verb, the test, why not, the caveats, the solver's own numbers (`diagnostics.iterations`; `.accepted`, `.rejected`) |
+| `species` | the device's species, `[{ name, z }]` in the definition's order (every result, plain data: a page typesets a name and reads its charge from it) |
 | `state`, `start`, `done`, `time` | the state (`status`, `time`, `controls`), `'cold'` or `'from'`, whether a budget stopped it, the state's clock (s) |
 | `x`, `region` | node positions (m) and each node's region index |
 | `phi` | bookkeeping $`\phi`$, V (`NaN` where undefined: a conductor, a material of neutral species) |

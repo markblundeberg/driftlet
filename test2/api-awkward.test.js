@@ -307,3 +307,20 @@ test('dev.terminals lists left and right for a device with no contacts (walls), 
   assert.throws(() => dev.solve({ V: { left: 0.1 } }), (e) => { assert.equal(e.name, 'CallError'); assert.match(e.message, /^solve: V\.left: nothing passes it/); return true; });
   assert.equal(dev.solve().terminals.left.current, 0);
 });
+
+test('a result names its species, each { name, z } in the definition\'s order, as plain data: a posted copy keeps them, a failed result has them too', async () => {
+  const { compile } = await import('../src2/index.js');
+  const { plating } = await import('./uncharged-fixtures.js');
+  const dev = compile(plating()), r = dev.solve({ I: { left: 0 } });
+  const want = [{ name: 'Ag+', z: 1 }, { name: 'NO3-', z: -1 }, { name: 'e-', z: -1 }];
+  assert.deepEqual(r.species, want);
+  assert.deepEqual(structuredClone(r).species, want, 'it survives a postMessage');
+  // (on every verb's result: a failed one, an impedance)
+  const failed = dev.solve({ from: r, V: { left: 3 }, newtonOnly: true, numerics: { maxIterations: 1 } });
+  assert.equal(failed.ok, false);
+  assert.deepEqual(failed.species, want);
+  assert.deepEqual(dev.impedance({ from: r, terminal: 'left', f: [1] }).species, want);
+  // (a copy is the result's, not the device's: editing it changes neither)
+  r.species[0].z = 7;
+  assert.equal(dev.solve({ I: { left: 0 } }).species[0].z, 1);
+});

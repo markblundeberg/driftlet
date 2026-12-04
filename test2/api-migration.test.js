@@ -253,7 +253,7 @@ test('every field of a 1.x solution reads its 2.0 form or throws one: none reads
   }
   // (each name the page's readouts table gives as a dev.definition field is one)
   for (const k of ['T', 'species', 'regions']) assert.notEqual(dev.definition[k], undefined, k);
-  assert.ok(Object.keys(JSON.parse(JSON.stringify(r))).every((k) => !FIELDS.includes(k) || ['x', 'region', 'phi', 'c', 'mu', 'muStd', 'V', 'Vstd', 'flux', 'time', 'terminals', 'interfaces', 'ports', 'bulkReactions', 'warnings'].includes(k)), 'a retired getter is enumerable');
+  assert.ok(Object.keys(JSON.parse(JSON.stringify(r))).every((k) => !FIELDS.includes(k) || ['x', 'region', 'species', 'phi', 'c', 'mu', 'muStd', 'V', 'Vstd', 'flux', 'time', 'terminals', 'interfaces', 'ports', 'bulkReactions', 'warnings'].includes(k)), 'a retired getter is enumerable');
 });
 
 // Rows for 1.x features 2.0 doesn't have yet: [the row's first cell on the page (a substring), its

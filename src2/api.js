@@ -86,7 +86,8 @@
 // and the promise for an accepted call is at its reported time.
 // A wrong call (an unknown option, the wrong type, from undefined, a foreign state, a 1.x spelling)
 // throws a CallError naming the fix; a call that runs and can't answer returns ok: false with its
-// reason. A result's readouts are lazy (one solution() on first read): x, phi, mu, c, V, Vstd, muStd,
+// reason. Every result names the device's species, species: [{ name, z }] in the definition's order
+// (1.x's r.species; plain data). A result's readouts are lazy (one solution() on first read): x, phi, mu, c, V, Vstd, muStd,
 // flux (each species' along x, per segment), time, terminals[name] = { V, current, charge, supply },
 // interfaces['A|B'] = { flux: { species }, displacement, gates, planes, adsorbates, rates, made,
 // oneWay, diffuse, V, dipole, sheetCharge (a pinned or capacitive face's), and on a conductor face with a surface theta { species } and bare } (V
@@ -372,7 +373,6 @@ const RETIRED_READS = {
   history: "r.history (the solver's bookkeeping) became r.diagnostics.history in 2.0; a transient's own history travels in r.state",
   T: "r.T became dev.definition.T in 2.0 (the device's temperature, which the definition must give)",
   geometry: 'r.geometry became dev.definition.geometry in 2.0 (planar where it is left out)',
-  species: "r.species became dev.definition.species in 2.0 ({ name, z }, the library's merged; r.c is keyed by name)",
   regions: "r.regions became dev.definition.regions in 2.0 (each by name; r.region is each node's region index, as in 1.x)",
   plates: "r.plates became r.terminals[name].charge in 2.0 (the charge a terminal's plate stores, C/m²)",
   charge: "r.charge (1.x: the device's net charge) became r.amounts in 2.0 (what the device conserves, each { label, amount, closed }), the device being neutral as a whole with its plates' charge in r.terminals[name].charge",
@@ -410,7 +410,7 @@ function envelope(kind, raw, meta, extra = {}) {
 // a state's readouts, grouped by name (faces by 'A|B', ports by name). A face's V and dipole, where it
 // has none (null in solution().faceReadouts), throw why on read rather than read null
 const NO_V = (name) => `interfaces['${name}'].V: between two materials, with no gates, the φ step across a face is a Galvani difference (bookkeeping, set by how each material's μ° is anchored), so 2.0 reads no V there; a membrane's (gates, or one material on both sides) is its V. The levels across it are r.mu (or r.V) at its two edge nodes`;
-const NO_DIPOLE = (name) => `interfaces['${name}'].dipole: a metal's face is aligned by its capacitance's zeroCharge (dev.definition.interfaces['${name}'].capacitance.zeroCharge), not a dipole`;
+const NO_DIPOLE = (name) => `interfaces['${name}'].dipole: a metal's face has no dipole: a double layer is aligned by its capacitance's zeroCharge (dev.definition.interfaces['${name}'].capacitance.zeroCharge), and an uncharged face (phi: 'uncharged') by its reactions alone`;
 // 1.x's port readouts 2.0 reads elsewhere (each read undefined, silently, D2's findings 4 and 6): a port
 // is a terminal, its V, current (1.x's total) and stored charge there, and what it supplies; σ, the
 // plate's charge per area at each node, and each reaction's rate per node are not read out. 1.x's
@@ -647,7 +647,9 @@ export class CompiledDevice {
     need(state.status === 'steady', `${verb}: ${verb === 'impedance' ? 'about' : verb === 'branch' ? 'from' : 'of'} a steady state, and this one is ${STATUS_WORDS[state.status] ?? `'${state.status}'`}: solve from it first, dev.solve({ from })`);
   }
   #result(kind, raw, extra = {}, call = {}) {
-    const r = envelope(kind, raw, this.#meta, extra);
+    // (its species, each { name, z } in the definition's order, 1.x's r.species: plain data, so it survives a
+    // postMessage, and a page typesets a name and reads its charge from it, not from a trace's label)
+    const r = envelope(kind, raw, this.#meta, { species: this.#model.spec.species.map(({ name, z }) => ({ name, z })), ...extra });
     owners.set(r, { device: this, model: this.#model, meta: this.#meta, ...call });
     return r;
   }

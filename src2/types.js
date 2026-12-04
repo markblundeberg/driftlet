@@ -312,10 +312,11 @@
 /**
  * What every result carries. ok false: reason says why, and each readout it lacks (and its state)
  * throws a ResultError naming the reason when read. diagnostics are the solver's own numbers by name
- * (each verb's; the ones named here are stable). 1.x's readouts (r.current, r.converged,
+ * (each verb's; the ones named here are stable). species: the device's, { name, z } in the definition's
+ * order (1.x's r.species). 1.x's readouts (r.current, r.converged,
  * r.terminalVoltage, r.contacts, …) throw their 2.0 rename.
  * @template {string} K
- * @typedef {{ kind: K, ok: boolean, reason?: string, warnings: Warning[], diagnostics: Diagnostics }} Envelope
+ * @typedef {{ kind: K, ok: boolean, reason?: string, warnings: Warning[], diagnostics: Diagnostics, species: { name: string, z: number }[] }} Envelope
  */
 
 /**

@@ -365,7 +365,8 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `iterations` | `diagnostics.iterations` | `ResultError: r.iterations became r.diagnostics.iterations in 2.0` |
 | `steps`, `rejected`, `substeps` | `diagnostics.accepted`, `.rejected` | `ResultError: r.steps became r.diagnostics in 2.0 (advance's accepted and rejected steps: r.diagnostics.accepted, .rejected)` |
 | `history` | `diagnostics.history`; a transient's own is in `r.state` | `ResultError: r.history (the solver's bookkeeping) became r.diagnostics.history in 2.0…` |
-| `T`, `geometry`, `species`, `regions` | `dev.definition.T`, `.geometry`, `.species`, `.regions` | `ResultError: r.T became dev.definition.T in 2.0 (the device's temperature, which the definition must give)` (and so on for each) |
+| `T`, `geometry`, `regions` | `dev.definition.T`, `.geometry`, `.regions` | `ResultError: r.T became dev.definition.T in 2.0 (the device's temperature, which the definition must give)` (and so on for each) |
+| `species` | the same, `[{ name, z }]` in the definition's order, on every result | — |
 | `charge`, `conservation` | `amounts`, what the device conserves at its drive, each `{ label, amount, closed }` (`label` in the definition's words, `amount` mol/m², `closed` false where a held current moves it; a trap's per-node states summed by region) | `ResultError: r.conservation became r.amounts in 2.0 (what the device conserves, each { label, amount, closed }; 1.x's drift ledger is not kept: compare r.amounts between two results, or check(r)'s conservation)` |
 | `flux[name]`, along x | the same: each segment's flux toward +x, a total through the cross-section (mol/(m²·s) planar), a face's segment its links' and ties' | — |
 | `D[name]`, per node | the definition's `D` | **2.x**: `ResultError: r.D[name] (1.x: each node's diffusivity) is not in 2.0.0 (2.x)…` |

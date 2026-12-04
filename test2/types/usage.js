@@ -73,8 +73,8 @@ const throws = (f, name, at) => {
 };
 
 // --- the plans: each type's keys, 1 required, 0 optional
-/** @type {KeyPlan<Pick<SolveResult, 'kind' | 'ok' | 'reason' | 'warnings' | 'diagnostics'>>} */
-const ENVELOPE = { kind: 1, ok: 1, reason: 0, warnings: 1, diagnostics: 1 };
+/** @type {KeyPlan<Pick<SolveResult, 'kind' | 'ok' | 'reason' | 'warnings' | 'diagnostics' | 'species'>>} */
+const ENVELOPE = { kind: 1, ok: 1, reason: 0, warnings: 1, diagnostics: 1, species: 1 };
 /** @type {KeyPlan<Readouts>} */
 const READOUTS = {
   x: 1, phi: 1, mu: 1, c: 1, V: 1, Vstd: 1, muStd: 1, flux: 1, region: 1, terminals: 1, interfaces: 1, ports: 1, bulkReactions: 1, light: 1, amounts: 1,
@@ -103,6 +103,7 @@ function envelope(r, at) {
     if (w.where !== undefined) str(w.where, `${at}.warnings[].where`);
   }
   need(typeof r.diagnostics === 'object', `${at}.diagnostics`);
+  for (const sp of r.species) { str(sp.name, `${at}.species[].name`); num(sp.z, `${at}.species[].z`); }
 }
 
 /** @param {Readouts} r @param {string} at */

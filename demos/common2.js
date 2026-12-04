@@ -8,18 +8,19 @@ import { drawings } from './helpers.js';
 
 export { showCode, fitted, onScreen, jumpTo, jumpPending, fromQuery, pauser, sliceNotation } from './helpers.js';
 
-// (a 2.0 result knows its device: traces() reads the regions' extents and each charged species'
-// typeset name, its line labelled V_{name}; a neutral species keeps its name, digits lowered)
+// (a 2.0 result knows its device: traces() reads the regions' extents, and r.species each species'
+// charge, so a name is typeset from it, a charged species absent from r's traces too; a neutral
+// keeps its name, digits lowered)
 export const { levels, profiles } = drawings({
   bandDiagram,
   levelChart,
   layout: (r) => {
     const tr = traces(r, { standard: false });
-    const line = new Map(tr.series.map((s) => [s.species, s]));
+    const z = new Map(r.species.map((s) => [s.name, s.z]));
     return {
       regions: tr.regions,
       faces: tr.faces,
-      name: (name) => (line.has(name) ? /^V_\{(.*)\}$/.exec(line.get(name).label)[1] : typeset(name, 0)),
+      name: (name) => typeset(name, z.get(name) ?? 0),
       role: (name) => speciesRole(r, name),
     };
   },
