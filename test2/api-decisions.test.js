@@ -51,3 +51,29 @@ test('D11: a terminal read from its source reports its true split, a capacitor p
     assert.ok(Math.abs(S.displacement - S.ledger.displacement) <= 1e-9 * 1e-3, `t ${t}: ledger ${S.ledger.displacement}`);
   }
 });
+
+test('K1: ohmic({ V, phi }) takes the φ law, the pinned plate beside a trap in one call; compile never picks the plate itself, and its refusal names this spelling', async () => {
+  const { units } = await import('../src2/index.js');
+  const { ohmic, semiconductor, trap, trapC0 } = kit;
+  const ND = units.perCm3(1e17), NA = units.perCm3(1e16);
+  const t = trap(semiconductor('Si'), { density: units.perCm3(1e15), tauN: 1e-6, tauP: 1e-6 });
+  const diode = (contact) => compile({ T: 300, library: [t.library],
+    regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: ND, c0: trapC0(t, { donors: ND }) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: NA, c0: trapC0(t, { acceptors: NA }) }],
+    contacts: { left: contact(0), right: contact(0.3) }, bulkReactions: t.bulkReactions, grid: { hmin: 1e-9, hmax: 20e-9 } });
+  // 'bulk' can't hold an end beside a trap's states: refused, naming the plate in the kit's spelling
+  assert.throws(() => diode((V) => ohmic({ V })), (e) => e.name === 'DefinitionError' &&
+    /^contacts\.left\.phi: 'bulk' holds the end of 'n' .*'X-' is blocked .*in the kit, ohmic\(\{ V, phi: \{ type: 'pinned', zeroCharge: 'neutral' \} \}\)/.test(e.message));
+  const plate = { type: 'pinned', zeroCharge: 'neutral' };
+  const one = diode((V) => ohmic({ V, phi: plate })).solve(), spread = diode((V) => ({ ...ohmic({ V }), phi: plate })).solve();
+  assert.ok(one.ok, one.reason);
+  // the same contact as the spread form, to the bit (1.0445 A/m² at 0.3 V)
+  assert.equal(one.terminals.right.current, spread.terminals.right.current);
+  assert.ok(Math.abs(one.terminals.right.current - 1.0445) < 1e-4, `${one.terminals.right.current}`);
+  // the kit passes phi through as given (a copy), and a φ law the contact doesn't take is refused in the API's words
+  assert.deepEqual(ohmic({ V: 0, phi: plate }).phi, plate);
+  assert.notEqual(ohmic({ V: 0, phi: plate }).phi, plate);
+  assert.equal(ohmic({ V: 0 }).phi, 'bulk');
+  assert.throws(() => ohmic({ V: 0, phi: 3 }), (e) => e.name === 'KitError' && /^ohmic: phi is the contact's φ law/.test(e.message));
+  assert.throws(() => diode((V) => ohmic({ V, phi: 'floppy' })), (e) => e.name === 'DefinitionError' &&
+    /^contacts\.left\.phi: a contact's φ law is 'bulk' .*'uncharged' .*phi: \{ type: 'pinned', zeroCharge \}.*Got "floppy"/.test(e.message));
+});

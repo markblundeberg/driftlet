@@ -110,7 +110,7 @@ test('\'bulk\' beside a trap\'s states names the neutral plate first, and a bath
   for (const side of ['left', 'right']) t.contacts[side] = { ...t.contacts[side], phi: 'bulk' };
   delete t.contacts.left.zeroCharge; delete t.contacts.right.zeroCharge;
   assert.throws(() => compilePublic({ ...t, version: 2 }), (e) => e.name === 'DefinitionError' &&
-    /but 'X-' is blocked \(not held at this contact\): .*Give a metal plate, an electrode: phi: \{ type: 'pinned', zeroCharge: 'neutral' \} \(aligned once, at compile, where this end is neutral at equilibrium: what 'bulk' is with every species held\); or phi: 'uncharged'/.test(e.message));
+    /but 'X-' is blocked \(not held at this contact\): .*Give a metal plate, an electrode: phi: \{ type: 'pinned', zeroCharge: 'neutral' \} \(aligned once, at compile, where this end is neutral at equilibrium: what 'bulk' is with every species held; in the kit, ohmic\(\{ V, phi: \{ type: 'pinned', zeroCharge: 'neutral' \} \}\)\); or phi: 'uncharged'/.test(e.message));
   // a bath of NaCl beside immobile binding sites S⁻ ⇌ SNa (S⁻ + Na⁺ = SNa) it doesn't list: refused as
   // 'bulk', the neutral plate named first; given it, the sites sit at the binding's zero affinity there
   const cell = (left) => ({ version: 2, T: 298.15,

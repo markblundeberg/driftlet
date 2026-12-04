@@ -42,11 +42,12 @@ const r = dev.solve();
 console.log(`I = ${r.terminals.right.current.toFixed(1)} A/m²`); // => I = 2198.3 A/m²
 ```
 
-- **`ohmic({ carriers, V | I | R })`** holds each carrier in equilibrium with a metal at the
+- **`ohmic({ carriers, V | I | R, phi })`** holds each carrier in equilibrium with a metal at the
   terminal's voltage, every offset 0. The default carriers are `['e-', 'h+']`, an
   infinite-recombination contact, so a bias across a doped bar drives its majority carriers too;
   `['e-']` is the current collector on a metal region. The terminal is the electrons (or the first
-  carrier), and its φ law is `'bulk'`, the charge-neutral end.
+  carrier), and its φ law is `phi`, by default `'bulk'`, the charge-neutral end (any contact's φ
+  law: [contacts](device.md#contacts)).
 - **The drive** is the contact's default: `V` (held, V), `I` (a held current, A/m² into the
   device), or `V` with `R` (a source behind a series resistance, Ω·m²). A call's controls replace
   it (`dev.solve({ V: { right: 0.4 } })`). A waveform is refused here: it's a control of
@@ -54,8 +55,10 @@ console.log(`I = ${r.terminals.right.current.toFixed(1)} A/m²`); // => I = 2198
 - **A `'bulk'` end beside ε > 0 needs every charged species there held in equilibrium.** So
   `ohmic()` alone is refused beside a trap's states, and so is `ohmic({ carriers: ['e-'] })` on a
   semiconductor that has holes. Both take a plate at the neutral end's alignment,
-  `{ ...ohmic({ V }), phi: { type: 'pinned', zeroCharge: 'neutral' } }`, which gives `'bulk'`'s
-  answers where `'bulk'` is admitted (the refusal names it; see [contacts](device.md#contacts)).
+  `ohmic({ V, phi: { type: 'pinned', zeroCharge: 'neutral' } })`, which gives `'bulk'`'s answers
+  where `'bulk'` is admitted (the refusal names it; see [contacts](device.md#contacts)). The kit
+  never picks the plate for you: it is another boundary condition, holding the field's charge under
+  bias where `'bulk'` holds the end neutral.
 - **`bath(c, { reference, V | I | R, offset, sealed, material })`** holds a composition `c`
   (mol/m³ by species, each above 0, neutral together) at its level, and reads its voltage through
   a named `reference`. There is no default reference:
@@ -163,7 +166,7 @@ const ND = units.perCm3(1e17), NA = units.perCm3(1e16);
 const t = trap(semiconductor('Si'), { density: units.perCm3(1e15), tauN: 1e-6, tauP: 1e-6 });
 console.log(t.bulkReactions.map((b) => b.equation).join(', ')); // => e- + X0 = X-, X- + h+ = X0
 // (the trap's states sit at each contact, so each is a plate at its neutral end's alignment)
-const plate = (V) => ({ ...ohmic({ V }), phi: { type: 'pinned', zeroCharge: 'neutral' } });
+const plate = (V) => ohmic({ V, phi: { type: 'pinned', zeroCharge: 'neutral' } });
 const r = compile({
   T: 300,
   library: [t.library],
