@@ -340,10 +340,13 @@
 //   error on decays (the in-decay checkpoints, a jump inside a call and across two, a ramp, a port,
 //   the axon's membrane voltage on its upstroke); 1.18 on a sphere's error a thousandth of its scale,
 //   1.29 on the axon clamp's gate mode (an error the step's norm doesn't see, not one decaying mode).
-//   It over-reads after a kink in the drive where the step is long against a mode the kink sets
-//   relaxing: the defect is taken from the rates' differences, which count the relaxation BE or BDF2
-//   damps as truncation (the Fe CV at its vertex, at κ = 1: 233× the true error at the landing after it,
-//   −244× at the next, within 3% from the third; at κ = √rtol under the crossing's 1.12×: 2.0/kappa-carried).
+//   After a kink in the drive, where the step is long against a mode the kink sets relaxing, a defect taken
+//   from the rates' differences counts the relaxation BE or BDF2 damps as truncation (the Fe CV at its vertex,
+//   at κ = 1: 233× the true error at the landing after it, −244× at the next, within 3% from the third:
+//   2.0/kappa-carried). So the BE step after a breakpoint carries its half steps' Richardson instead, and the
+//   first BDF2 step after it a defect whose F̈ is taken inside the step, from its halves' middle (estimateBE
+//   and its head): the ferrocene triangle's return sweep, 667× its scale at the landing past the vertex where
+//   the truth is 0.003×, now 0.125×, and no rerun (557 steps, 7,089 with its two: 2.0/speed-build).
 //   A current with no estimate is never passed silently: an estimate lost (a back-substitution that
 //   misses even its own bound, a jump's projection that fails from the perturbed state, a left solve
 //   for a Ramo weight that fails at a landing or the end, or a loss carried in) refuses by name under
@@ -1263,11 +1266,14 @@ function attemptRun(model, state, drive, options, control, leases) {
   // an island's), the history's product by a difference of the step's residual, Ḟ and F̈ divided
   // differences of the rates at the step's three samples. (2.0/advance-current-design: within 0.93–1.05
   // of the true error wherever a reference resolves it; a scalar mode's own recursion to 3–4 digits.)
-  function carry(useOlder, h) {
+  // (inStep: the first BDF2 step after a BE step, estimated by halves: carried after them, its F̈ from inside
+  // the step, below, the coarse step's equation q (its factor, which the halves' solves expired, made again))
+  function carry(useOlder, h, inStep = null) {
     Enext.fill(0);
     if (carryLost) return;
-    const q = lastEq, op = lastRun?.op;
-    if (!q || !op) { carryLost = `the step ending at t=${origin + tau + h}: no factor to carry it through`; return; }
+    const q = inStep ? inStep.eq : lastEq;
+    let op = inStep ? null : lastRun?.op;
+    if (!q || (!op && !inStep)) { carryLost = `the step ending at t=${origin + tau + h}: no factor to carry it through`; return; }
     const B = buffers(q.size);
     B.rhs.fill(0);
     // (s a power of two, s·big in [0.5, 1)·1e-7: the perturbation exact, and the same s for as long as big
@@ -1287,6 +1293,9 @@ function attemptRun(model, state, drive, options, control, leases) {
       eqn.use(probeC, useOlder ? probeD : null, h, dtLast); q.residual(candidate); B.Fi.set(q.F);
     }
     eqn.use(old, useOlder, h, dtLast); q.residual(candidate);
+    if (inStep) {
+      try { op = q.bind(candidate); op.factor({ probe: false }); diagnostics.factorizations++; } catch (error) { carryLost = `the step ending at t=${origin + tau + h}: its matrix again, for the carried error: ${error.message}`; return; }
+    }
     if (big > 0) for (let r = 0; r < q.size; r++) B.rhs[r] = -(B.Fp[r] - q.F[r]) / s;
     if (ownTracked) {
       EinNext.fill(0);
@@ -1304,7 +1313,13 @@ function attemptRun(model, state, drive, options, control, leases) {
     // the row's gross terms, over s for the history's difference, and for the defect's rates)
     for (let r = 0; r < q.size; r++) B.floor[r] = 16 * Number.EPSILON * q.scale[r] * (1 + (big > 0 ? 1 / s : 0));
     q.rates(candidate, B.rc); q.rates(old, B.ro);
-    if (useOlder) {
+    if (useOlder && inStep) {
+      // (F̈ from the rates at the step's start, the halves' middle and its end, h₁ + h₂ = h: no rate from
+      // before the step, the head of estimateBE below)
+      q.rates(middle, B.roo);
+      const w = h / dtLast, a = 1 + w / (1 + w), b = (w * w) / (1 + w), v = 1 + 1 / w, c3 = (a - b * (v * v * v - 1)) / 6, h3 = h * h * h, h1 = inStep.h1, h2 = h - h1;
+      for (let r = 0; r < q.size; r++) B.rhs[r] += (c3 * h3 * 2 * ((B.rc[r] - B.roo[r]) / h2 - (B.roo[r] - B.ro[r]) / h1)) / h;
+    } else if (useOlder) {
       q.rates(older, B.roo);
       const w = h / dtLast, a = 1 + w / (1 + w), b = (w * w) / (1 + w), v = 1 + 1 / w, c3 = (a - b * (v * v * v - 1)) / 6, h3 = h * h * h;
       for (let r = 0; r < q.size; r++) B.rhs[r] += (c3 * h3 * 2 * ((B.rc[r] - B.ro[r]) / h - (B.ro[r] - B.roo[r]) / dtLast)) / (h + dtLast);
@@ -1340,13 +1355,26 @@ function attemptRun(model, state, drive, options, control, leases) {
   // it. The Taylor defect, (h²/2)·Ḟ from the rates' difference over the step, counts a mode the step damps
   // as truncation: after the Fe CV's vertex, at κ = 1, its double layer's charging current flipping sign
   // and relaxing in far less than the step, it read 233× the true error at the next landing (0.0186 A/m²
-  // against 8.0e-5), where this reads 1.11× (2.0/kappa-carried). (The BDF2 step after, its F̈ differenced
-  // across the same relaxation, still over-reads: −244× at the landing after that, 1.45× its scale; ROADMAP.)
+  // against 8.0e-5), where this reads 1.11× (2.0/kappa-carried).
   // Fixed steps, with no half steps, keep the defect.
   function estimateBE() {
     if (carryLost) return;
     for (let k = 0; k < L.n; k++) Enext[k] += 2 * ((candidate.u[k] - fine.u[k]) + (candidate.uLo[k] - fine.uLo[k]));
   }
+  // And the first BDF2 step after a BE step (the step after a start, a breakpoint or a jump, estimated by
+  // halves): its Taylor defect differences F̈ through the rates at the BE step's start, the breakpoint, which
+  // belong to the drive before the kink, before the relaxation the kink sets off (a double layer's charge,
+  // its RC far under the step), which the BE step took whole. On docs/device.md's ferrocene triangle (its
+  // return sweep) that read the charging current's flip, 2·C·|V̇|·c₃ ≈ 1.3e-3 A/m², as the next landing's
+  // error, 667× its scale where the true error is 0.003× (6.2e-9 A/m²), and the call's two reruns took 7,089
+  // steps where it takes 557 (2.0/speed-profile). Its F̈ is taken from inside the step instead, the rates at
+  // its start, the halves' middle and its end, after the relaxation: on a smooth decay the carried error is
+  // then the true one to 0.996–1.000 at z = h/τ ≤ 0.01, 0.96–0.99 at z = 0.1, as the Taylor defect's is,
+  // where the halves' Richardson, K(q)·(coarse − fine) as BE's, over-read 1.2–1.35× (coarse and fine take
+  // the history's error by different maps, b/a = 1/3 and 1/6 at q = 1, and the BE step's error before it
+  // is of the step's own order: scalar recursion, exp/rich3.py and rich4.py of 2.0/speed-build; on the bulk RC
+  // of stress2's cell 8 under 'halves', 1.14–1.43× where the Taylor defect reads 1.00–1.03). Its cost: the
+  // coarse step's factor again (the halves' solves expire it), one factorization a breakpoint or a jump.
   // through a jump: the projection's own map, by differencing it (it keeps compartments' inventories
   // and sets conductors' levels, not K's rows): E after = (projection from x + s·E − x after)/s
   function carryJump(before, after) {
@@ -2616,7 +2644,11 @@ function attemptRun(model, state, drive, options, control, leases) {
         coarseFloor = eqn.currentFloor; coarseNoise = chargeNoise(h, useOlder);
         currentResolution = eqn.currentResolution;
         coarseCut = lastEq !== eqn;
-        if (promised) carry(useOlder, h);
+        // (the first BDF2 step after a BE step, estimated by halves, is carried after them, its F̈ from inside the
+        // step: estimateBE's head. Where Milne's is tried and fails, the halves follow with the defect carried)
+        const milneTried = milne && useOlder && depth >= 3 && hOldest > 0;
+        const inStep = promised && !fixed && useOlder && !milneTried && lastInfo && !lastInfo.older ? { eq: lastEq } : null;
+        if (promised && !inStep) carry(useOlder, h);
         if (milne && useOlder && depth >= 3) {
           const h2 = hOldest;
           if (h2 > 0) { error = milneEstimate(h, dtLast, h2); milned = Number.isFinite(error); }
@@ -2632,6 +2664,7 @@ function attemptRun(model, state, drive, options, control, leases) {
             ?? solveStep(fine, middle, useOlder ? old : null, h2, h1);
           if (!why) error = estimate();
           if (!why && promised && !useOlder) estimateBE();
+          if (!why && inStep && error <= 1) { inStep.h1 = h1; carry(useOlder, h, inStep); }
         }
       }
     } catch (e) {
