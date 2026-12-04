@@ -264,3 +264,41 @@ test("1.x's spellings meet their 2.0 forms: onsolution, maxRamp, and options che
   assert.throws(() => live(diode(), { budget: 12 }), (e) => e instanceof KitError && /"budget" is not an option/.test(e.message));
   assert.throws(() => live(diode(), { budgetMs: -1 }), KitError);
 });
+
+test('queued definitions use the latest one on each side of a drive change', async () => {
+  for (const worker of [false, nodeWorker]) {
+    const seen = [];
+    const dev = live(diode(), { worker, onresult: (r) => seen.push(r.terminals.right.V) });
+    try {
+      await within(dev.ready);
+      const busy = dev.set({ V: { right: 0.04 } });
+      const queued = [
+        dev.define({ ...diode(), regions: [] }),
+        dev.define(diode(0.12)),
+        dev.define(diode(0.16)),
+        dev.set({ V: { right: 0.23 } }),
+        dev.define(diode(0.28)),
+        dev.define(diode(0.32)),
+      ];
+      const [a, b, c, middle, d, e] = await within(Promise.all(queued));
+      await within(busy);
+      for (const answer of [a, b, c, middle, d, e]) assert.equal(answer.info.failed, false, answer.info.error ?? answer.info.reason);
+      assert.equal(a.result, c.result);
+      assert.equal(b.result, c.result);
+      assert.equal(d.result, e.result);
+      assert.equal(c.info.start, 'cold');
+      assert.equal(e.info.start, 'cold');
+      assert.deepEqual(seen, [0, 0.04, 0.16, 0.23, 0.32]);
+      assert.deepEqual(structuredClone(e.result), structuredClone(compile(diode(0.32)).solve()));
+      const [last, skipped, failed] = await within(Promise.all([
+        dev.set({ V: { right: 0.32 } }), dev.define(diode(0.39)), dev.define({ ...diode(), regions: [] }),
+      ]));
+      assert.equal(failed.info.failed, true);
+      assert.equal(skipped.info, failed.info);
+      assert.equal(skipped.result, last.result);
+      assert.equal(seen.at(-1), 0.32);
+    } finally {
+      dev.close();
+    }
+  }
+});

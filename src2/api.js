@@ -442,6 +442,16 @@ function retiredPort(p) {
   for (const [k, msg] of Object.entries(PORT_READS)) if (!(k in p)) Object.defineProperty(p, k, { get() { throw new ResultError(msg(p.name)); }, enumerable: false });
   return p;
 }
+// A face rate entry was a scalar in 1.x. Its data is plain; only coercion needs a migration error.
+function armFaceRate(entry, face, index) {
+  Object.defineProperty(entry, Symbol.toPrimitive, {
+    value() {
+      const path = `r.interfaces${member(face)}.rates[${index}]`;
+      throw new ResultError(`${path} was a number in 1.x. In 2.0 read ${path}.rate for its net rate`);
+    },
+  });
+  return entry;
+}
 // one readout of a state's solution parts (readout.js solutionParts: each part made when first read)
 function readoutOf(s, k, portNames = []) {
   if (k === 'interfaces') {
@@ -459,7 +469,10 @@ function readoutOf(s, k, portNames = []) {
       else if (f.kind === 'plane') g.planes[f.plane] = f.value;
       else if (f.kind === 'adsorbate') (g.adsorbates[f.plane] ??= {})[f.species] = { theta: f.theta, mu: f.mu };
     }
-    for (const fr of s.faceReactions ?? []) interfaces[fr.name].rates.push(fr);
+    for (const fr of s.faceReactions ?? []) {
+      const rates = interfaces[fr.name].rates;
+      rates.push(armFaceRate({ ...fr }, fr.name, rates.length));
+    }
     return interfaces;
   }
   // (what the device conserves, labelled: readout.js conservedAmounts, D7; the stretches' own totals stay solution()'s)
@@ -568,6 +581,7 @@ export function retime(from, t) {
 // advance's trace where it recorded nothing) is dropped. armorOf lists those, each with the error it
 // throws, by path; adoptResult arms them again on the copy and makes it a result of the device that
 // made it (owner, as ownerOf reads it), so from: r, check(r), traces(r) and every helper take it.
+// The face rate entries' coercion guard is also dropped, and rebuilt from their readout paths.
 const ERRORS = { CallError, ResultError, DefinitionError };
 const isPlainObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !ArrayBuffer.isView(v) && Object.getPrototypeOf(v) === Object.prototype;
 export function armorOf(r) {
@@ -592,14 +606,28 @@ export function adoptResult(copy, armor, owner) {
     const E = ERRORS[name];
     Object.defineProperty(at, key, { get() { if (E) throw new E(message); const e = new Error(message); e.name = name; throw e; }, enumerable: false, configurable: true });
   }
+  if (copy.ok && copy.interfaces) {
+    for (const [name, face] of Object.entries(copy.interfaces)) face.rates.forEach((entry, k) => armFaceRate(entry, name, k));
+  }
   results.add(copy);
   owners.set(copy, owner);
   return copy;
 }
 
 // --- the device
+// One shared prototype catches writes of new fields on frozen devices. Each device remains an
+// ordinary object, so its private fields and methods need no forwarding or rebinding.
+export const devicePrototype = new Proxy(Object.freeze({}), {
+  set(target, key, value, receiver) {
+    if (receiver && devicePrototype.isPrototypeOf(receiver) && !Object.isExtensible(receiver)) {
+      throw new TypeError(`Cannot add ${String(key)} to a compiled device: it is immutable. Keep state beside the device or in a Map keyed by it`);
+    }
+    return Reflect.set(target, key, value, receiver);
+  },
+});
 /**
- * A compiled device: immutable, holding no state. Each verb takes one options object and returns one
+ * A compiled device: immutable, holding no state. Writes of new fields explain where to keep it.
+ * Each verb takes one options object and returns one
  * result; a wrong call throws a CallError naming the fix, and a call that runs and can't answer
  * returns ok: false with its reason. Made by compile(def), never by new.
  */
@@ -949,6 +977,7 @@ export class CompiledDevice {
   /** @deprecated dev.grid became dev.x (node positions, m) in 2.0; a new grid is dev.regrid(grid) @type {never} */
   get grid() { throw new CallError('dev.grid became dev.x (node positions, m) in 2.0; a new grid is dev.regrid(grid)'); }
 }
+Object.setPrototypeOf(CompiledDevice.prototype, devicePrototype);
 
 // src2's trace as a result reads it: record.probes' readings, one list per probe over the trace's times
 // (src2 keeps one list of readings per time)

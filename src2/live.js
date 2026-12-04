@@ -23,8 +23,9 @@
 // error? (a wrong change, refused alone: an invalid set() or edit() among valid ones made with it),
 // warnings? }. Changes made while one runs are queued; when it ends, every queued set() and edit()
 // is taken together (edits in order, controls merged) and solved once, and all their promises resolve
-// with that answer. A define() or an advance() is a step of its own, in order. ready is the first
-// solve's promise (cold, the definition's own drive); result the last good result; device the device
+// with that answer. Consecutive queued define() calls compile and solve only the latest definition,
+// and all their promises resolve with its answer. The initial solve, set()/edit() batches and each
+// advance() keep their places in order. ready is the first solve's promise (cold, the definition's own drive); result the last good result; device the device
 // (a CompiledDevice, or with worker a WorkerDevice: its results are rebuilt here and take every helper).
 // onresult(result, info) is called with each new result (not on a failure), and a throw in it is
 // reported (reportError, or console.error) without stopping the device. close() stops the worker; every
@@ -39,6 +40,7 @@ import { need, isObj, options } from './kit-error.js';
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 const KINDS = ['V', 'I', 'R'];
+const isChange = (kind) => kind === 'set' || kind === 'edit';
 
 // one set()'s controls, checked alone (a refusal names the fix): { V, I, R } by a terminal of the device,
 // each value a finite number. (The solve checks the rest: a terminal nothing passes, a light.)
@@ -160,14 +162,20 @@ export function live(def, opts) {
       while (queue.length && !closed) {
         if (local) await pause();
         if (closed || !queue.length) break;
-        // a define or an advance alone; else every set and edit queued up to the next of those, together
-        const lone = queue[0].kind === 'define' || queue[0].kind === 'advance';
-        const n = lone ? 1 : (queue.findIndex((j) => j.kind === 'define' || j.kind === 'advance') + 1 || queue.length + 1) - 1;
+        const { kind } = queue[0];
+        let n = 1;
+        while (n < queue.length) {
+          const next = queue[n].kind;
+          if (!(kind === 'define' ? next === 'define' : isChange(kind) && isChange(next))) break;
+          n++;
+        }
         const batch = queue.splice(0, n);
         const t0 = now();
         let out;
         try {
-          out = await (lone ? (batch[0].kind === 'define' ? define(batch[0].arg) : frame(batch[0].arg)) : changes(batch));
+          if (kind === 'define' || kind === 'initial') out = await define(batch.at(-1).arg);
+          else if (kind === 'advance') out = await frame(batch[0].arg);
+          else out = await changes(batch);
         } catch (error) {
           out = { failed: true, error: `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}` };
         }
@@ -297,6 +305,6 @@ export function live(def, opts) {
     return { result: r, info: infoOf(r, 'stepped') };
   }
 
-  api.ready = enqueue('define', def);
+  api.ready = enqueue('initial', def);
   return api;
 }

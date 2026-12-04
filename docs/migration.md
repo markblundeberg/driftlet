@@ -140,6 +140,8 @@ console.log(a.terminals.right.current.toFixed(1), b.terminals.right.current.toFi
 
 What the 1.x spellings meet:
 - `new Device(def)`: `CallError: Device became compile(def) in 2.0: a device is immutable and holds no state; each call takes { from: state } (dev.solve({ from: r, V: { right: 0.4 } }))`
+- Keep page state beside the compiled device, for example `{ dev, rest }`, or in a `Map` keyed by
+  the device. Assigning a new field such as `dev.rest` throws a `TypeError` with this guidance.
 - `dev.set(…)`, any patch: `CallError: set() became three verbs in 2.0: a drive is a control of the call (dev.solve({ from, V: { right: 0.4 } })), a new grid is dev.regrid(grid), a hardware change is dev.edit(patch); a state moves to the new device by newDev.carry(state)`
 - a state of the old device passed to the new one: `CallError: solve: from is a state of another device: carry it first, dev.carry(state)…`
 - `dev.solution()`: `CallError: solution() is the result itself in 2.0 (r.phi, r.terminals)`
@@ -373,7 +375,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `muStd[name]` | the same: μ° + zFφ (J/mol), μ° alone for a neutral species | — |
 | `interfaces[f]`, by index | `interfaces['A\|B']`, by the regions' names | — |
 | `interfaces[f].{ D, N }` | `interfaces['A\|B'].{ displacement, flux }`, per m² of the face: a membrane's displacement too, and a conductance's or permeability's flux | — |
-| `interfaces[f].rates` (each reaction's net rate, a number) | `interfaces['A\|B'].rates[k]` is `{ equation, rate, total }`: the number is `.rate` | — (silent: `rates[k]` in arithmetic gives NaN) |
+| `interfaces[f].rates` (each reaction's net rate, a number) | `interfaces['A\|B'].rates[k]` gives a reaction with `equation`, `rate` and `total`. Read `.rate` for the net rate per area | Coercing the entry throws a `ResultError` pointing to `.rate` |
 | `interfaces[f].gates` | the same | — |
 | `interfaces[f].coverage`, `.bare`, `made.surface` | `interfaces['A\|B'].theta` (each surface species' coverage by its name), `.bare` (θ₀, from the levels, keeping its digits as θ₀ → 0) and `made.surface`, as a port's `theta` and `bare` | — |
 | `interfaces[f].{ made, oneWay, diffuse }` | the same, by the face's name; a diffuse layer's `plane` is the layer's concentration undrawn, and 1.x's `draw` is `electrodes[k].draw` (each reaction's θ, its plane's deficit) | — |
@@ -388,7 +390,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `ports[k].area`, per node | `dev.definition.ports[name].area`, one number | `ResultError: r.ports.gate.area (1.x: the electrode's area per volume at each node, m²/m³) became dev.definition.ports.gate.area in 2.0 (one number over its window)` |
 | `ports[k].rates[q][j]` | not read out: `ports[name].nodeCurrent` per node, and kit `polarization(r, { port, x }, V)` each reaction's rate at a spot | `ResultError: r.ports.gate.rates (1.x: each reaction's net rate per node, mol/(m²·s) of electrode) is not read out in 2.0…` |
 | `ports[k].coverage[name][j]`, `bare[j]` | `ports[name].theta[name][j]`, `bare[j]` | `ResultError: r.ports.gate.coverage became r.ports.gate.theta in 2.0 (with a surface: each species' coverage per node by its name, and bare, θ₀)` |
-| `bulkReactions[k]` | the same | — |
+| `bulkReactions[k]` | still a record with per-node `rate` and integrated `total`. `regions` lists the names where it runs (1.x gave a total for each region). `path` and `equation` identify the reaction | — |
 | (none: what a light generated) | `light[name]`, `{ rate, total }`, read as `bulkReactions` are | — |
 | `electrodes[k]` | `electrodes['A\|B']`, by the face's name, as `interfaces`, `ports` and `terminals` | `ResultError: r.electrodes[0] became r.electrodes[name] in 2.0, by the face's name 'A\|B'…` |
 | `warnings`, strings | `[{ code, message, where }]`, on every verb | — |

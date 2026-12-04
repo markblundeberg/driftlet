@@ -7,9 +7,10 @@
 // the same module in a module Web Worker in headless Chrome (test2/fixtures/web-worker.html).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { inspect } from 'node:util';
 import { compile, CallError, ResultError, DefinitionError } from '../src2/index.js';
 import { compileInWorker, WorkerDevice } from '../src2/worker.js';
-import { armorOf, ownerOf } from '../src2/api.js';
+import { armorOf, ownerOf, CompiledDevice } from '../src2/api.js';
 import { units, traces, check, particles, polarization, level, half, speciesRole } from '../src2/kit.js';
 import { saltDef, saltTau } from './api-fixtures.js';
 import { nodeWorker, diode, electrode } from './worker-fixtures.js';
@@ -190,4 +191,43 @@ test("a worker that fails to load rejects what's owed, and a definition from a w
   await assert.rejects(compileInWorker(diode(), { worker: broken }), (e) => e instanceof CallError && /the worker failed: no such script/.test(e.message));
   // (a DefinitionError's class crosses too)
   await assert.rejects(compileInWorker({ ...diode(), regions: [] }, { worker: nodeWorker }), DefinitionError);
+});
+
+test('face rate entries name .rate on coercion, including after worker transport', async () => {
+  const there = await compileInWorker(electrode(), { worker: nodeWorker });
+  try {
+    const opts = { V: { left: 0.3 } };
+    const local = compile(electrode()).solve(opts), remote = await there.solve(opts);
+    same(remote, local, 'face rate results');
+    const assertRename = (e) => e instanceof ResultError && /r\.interfaces\["Pt\|water"\]\.rates\[0\]\.rate/.test(e.message);
+    for (const result of [local, remote]) {
+      assert.ok(result.ok, result.reason);
+      const entry = result.interfaces['Pt|water'].rates[0];
+      assert.ok(Number.isFinite(entry.rate));
+      assert.throws(() => 2 * entry, assertRename);
+      assert.throws(() => String(entry), assertRename);
+      const plain = structuredClone(entry);
+      assert.deepEqual(Object.keys(plain), ['face', 'name', 'reaction', 'equation', 'rate', 'total']);
+      assert.equal(JSON.stringify(entry), JSON.stringify(plain));
+      assert.equal(inspect(entry), inspect(plain));
+    }
+  } finally {
+    there.close();
+  }
+});
+
+test('frozen compiled devices explain where to keep page state', async () => {
+  const local = compile(diode()), remote = await compileInWorker(diode(), { worker: nodeWorker });
+  try {
+    for (const [dev, proto] of [[local, CompiledDevice.prototype], [remote, WorkerDevice.prototype]]) {
+      assert.ok(Object.isFrozen(dev));
+      assert.equal(Object.getPrototypeOf(dev), proto);
+      assert.ok(dev instanceof Object);
+      assert.throws(() => { dev.bulk = 1; }, (e) => e instanceof TypeError && /bulk.*state beside the device.*Map keyed by/.test(e.message));
+      assert.equal(dev.bulk, undefined);
+      assert.ok((await dev.solve()).ok);
+    }
+  } finally {
+    remote.close();
+  }
 });

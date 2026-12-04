@@ -699,9 +699,11 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
   (`'from'` warm, `'carried'`, `'cold'`, `'stepped'`), the call's reason when it failed, and
   `error` for a wrong change, which is refused alone. `ready` is the first solve's promise, and
   `onresult(result, info)` is called with each new result.
-- Changes run one at a time. Those made while one runs are queued and taken together, edits in
-  order and controls merged, and solved once, so a fast slider never queues up stale work. On the
-  page's own thread, each solve is its own task, so the page paints and takes input in between.
+- Changes run one at a time. Queued `set()` and `edit()` calls run together, with edits in order
+  and controls merged. For consecutive queued `define()` calls, only the latest definition is
+  compiled and solved, and all those callers receive that answer. The initial solve, drive and
+  hardware changes, and transient frames keep their places in the queue. On the page's own
+  thread, each solve runs in its own task, so the page paints and takes input in between.
 - **`worker: true`** runs the device in a Web Worker (a module worker), keeping the page
   responsive however long a solve takes. It works with the library loaded from a CDN too.
   `close()` stops the worker, and every promise still owed resolves failed, as does any call after

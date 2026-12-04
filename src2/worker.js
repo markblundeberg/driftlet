@@ -24,7 +24,7 @@
 // close() stops the Worker: every promise still owed, and every call after, rejects with a CallError.
 // The devices the Worker holds are released when their WorkerDevice is collected (FinalizationRegistry,
 // where there is one).
-import { CallError, ResultError, DefinitionError, compile, internalsOf, adoptResult, failedFrom, isResultValue } from './api.js';
+import { CallError, ResultError, DefinitionError, compile, internalsOf, adoptResult, failedFrom, isResultValue, devicePrototype } from './api.js';
 import { copyPlain } from './api-definition.js';
 
 const ERRORS = { CallError, ResultError, DefinitionError };
@@ -171,6 +171,7 @@ export class WorkerDevice {
   /** Stops the Worker (this device's, and every device regrid or edit made in it). */
   close() { this.#link.close(); }
 }
+Object.setPrototypeOf(WorkerDevice.prototype, devicePrototype);
 
 /**
  * Compiles a definition in a Web Worker: the device's verbs run there, each a promise of the result
