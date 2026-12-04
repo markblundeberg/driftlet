@@ -90,17 +90,19 @@
     here they share one, so the anodic plateau is 1.19 times the cathodic, where a real disk's would be 1.12.
     The lines are the exact steady solution of this model, i = F(k<sub>f</sub>c −
     k<sub>b</sub>c)/(1 + k<sub>f</sub>δ/D<sub>Fe³⁺</sub> + k<sub>b</sub>δ/D<sub>Fe²⁺</sub>), less migration,
-    which the supporting salt keeps to 0.1% (it scales with the iron's concentration). The line through the
+    which the supporting salt keeps to 0.1% (it scales with the iron's concentration). The disk's face holds
+    next to no double layer (a capacitance of 10⁻⁸ F/m²), so the kinetics read the whole of the potential; a
+    real one's diffuse layer would move them (the <a href="frumkin.html">Frumkin effect</a>). The line through the
     intercepts inside the cut still gives k⁰ and α back within 0.05%. The solution is acidified, as Fe³⁺ must be (above
     about pH 2 it hydrolyses and precipitates). The potentials are on an ideal-solution scale, from table
     μ°: E° = 0.77 V, where the formal potential in 1 M HCl is nearer 0.70 V. k⁰ is in cm/s; driftlet's k0 is
     that times its 1 M reference concentration. ν = 0.89 mm²/s, water's at 25 °C.</p>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { build, layer, ohmic, bath, half, aqueous, metal, IONS } from '../src/kit.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { ohmic, bath, half, aqueous, metal, IONS, WATER_EPSR } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { profiles, showCode, fromQuery, sliceNotation } from './common.js';
+import { profiles, showCode, fromQuery, sliceNotation } from './common2.js';
 
 const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY;
 const iron = half('Fe3+ + e- = Fe2+');
@@ -111,19 +113,28 @@ const she = -(IONS['Cl-'].mu0 + GAS_CONSTANT * T * Math.log(bulk['Cl-'] / 1000))
 const rpms = [100, 400, 900, 1600, 2500];
 const omega = (rpm) => (2 * Math.PI * rpm) / 60; // rad/s
 const levich = (rpm) => (1.61 * Math.cbrt(Do) * Math.pow(nu, 1 / 6)) / Math.sqrt(omega(rpm)); // δ for Fe³⁺, m
-const disk = (E, rpm, k0) => {
+// The disk's face holds next to no double layer: a capacitance of 1e-8 F/m², so its diffuse layer's
+// drop stays under a nanovolt and the kinetics read the whole of E − φ (a real one's 0.2 F/m² would
+// add the Frumkin effect, the Frumkin page's subject).
+const disk = (rpm, k0) => {
   const L = levich(rpm);
-  return build({
+  return {
+    T,
     library: [aqueous(['K+', 'H+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
-    stack: [
-      ohmic(E, ['e-']), // the disk's terminal
-      layer('Pt', 1e-6),
-      { reactions: [{ ...iron, k0, alpha }] },
-      layer('water', L, { name: 'Levich layer', c0: bulk }),
-      bath(bulk, 'Cl-', 0, { offset: she }), // the bulk, stirred by the spin
+    regions: [
+      { name: 'Pt', material: 'Pt', length: 1e-6 },
+      { name: 'Levich layer', material: 'water', length: L, c0: bulk },
     ],
+    interfaces: {
+      'Pt|Levich layer': {
+        capacitance: { C: 1e-8, zeroCharge: { E: 0, vs: { ...iron, at: { 'Fe3+': c, 'Fe2+': c } } } },
+        diffuse: { epsr: WATER_EPSR },
+        reactions: [{ ...iron, k0, alpha }],
+      },
+    },
+    contacts: { left: ohmic({ carriers: ['e-'] }), right: bath(bulk, { reference: 'Cl-', offset: she }) }, // the disk's terminal; the bulk, stirred by the spin
     grid: { hmin: L / 2000, hmax: L / 40, ratio: 1.15 },
-  });
+  };
 };
 // The model's exact steady current (A/m², cathodic +): Butler–Volmer at the disk, diffusion across δ.
 const theory = (E, rpm, k0) => {
@@ -157,11 +168,17 @@ function noisy(rms, seed = 1) {
   };
   return (i) => i * (1 + rms * Math.sqrt(-2 * Math.log(1 - uniform())) * Math.cos(2 * Math.PI * uniform()));
 }
+// (Each disk's potentials in turn, each solve warm from the last. A state with no answer comes back
+// ok: false with its reason, which reading it throws.)
 function sweep(k0, noise = 0, seed = 1) {
   const err = noisy(noise, seed);
-  const I = rpms.map((rpm) => {
-    const dev = new Device(disk(Es[0], rpm, k0));
-    return Es.map((E) => (dev.set({ contacts: { left: { V: E } } }), err(-dev.solve().terminals.left.current)));
+  let first; // the slowest disk's solutions, for its profiles
+  const I = rpms.map((rpm, r) => {
+    const dev = compile(disk(rpm, k0));
+    let s;
+    const sols = Es.map((E) => (s = dev.solve({ ...(s && { from: s }), V: { left: E } })));
+    if (r === 0) first = sols;
+    return sols.map((sol) => err(-sol.terminals.left.current));
   });
   const x = rpms.map((rpm) => 1 / Math.sqrt(omega(rpm)));
   const kl = Es.map((E, k) => ({ E, ...fit(x, I.map((row) => 1 / row[k])) }));
@@ -169,10 +186,10 @@ function sweep(k0, noise = 0, seed = 1) {
   const used = kl.filter((p) => E0 - p.E > 0.02 && p.a > 0 && 1 / p.a < 10 * plateau.at(-1)); // cathodic, and i_k at most 10× the fastest plateau
   const tafel = used.length >= 3 ? fit(used.map((p) => p.E - E0), used.map((p) => Math.log(1 / p.a / -Math.expm1((p.E - E0) / VT)))) : null;
   const back = tafel && { alpha: -tafel.b * VT, k0: (Math.exp(tafel.a) / (FARADAY * c)) * 1000 };
-  return { k0, I, x, kl, plateau, used, tafel, back };
+  return { k0, I, x, kl, plateau, used, tafel, back, first };
 }
 
-// (All above runs without a page: test/demos.test.js checks this theory against the simulation.)
+// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
 
 const k0In = document.getElementById('k0'), EIn = document.getElementById('E'), noiseIn = document.getElementById('noise');
 let seed = 1;
@@ -184,14 +201,22 @@ const labels = () => {
   document.getElementById('EOut').textContent = `E° ${+EIn.value < 0 ? '−' : '+'} ${Math.abs(+EIn.value).toFixed(2)} V`;
 };
 function rebuild() {
-  run = sweep(k0(), noiseIn.checked ? 0.005 : 0, seed);
-  document.getElementById('slice').textContent = `${sliceNotation(disk(0, rpms[0], k0()), { bath: 'bulk' })} (at ${rpms[0]} rpm: thinner, faster)`;
-  update();
+  document.getElementById('slice').textContent = `${sliceNotation(disk(rpms[0], k0()), { bath: 'bulk' })} (at ${rpms[0]} rpm: thinner, faster)`;
+  try {
+    run = sweep(k0(), noiseIn.checked ? 0.005 : 0, seed);
+    update();
+  } catch (e) {
+    // (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+    run = undefined;
+    document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+    console.error(e);
+  }
 }
 const mA = (j) => j / 10; // A/m² to mA/cm²
 function update() {
   labels();
-  const { I, x, kl, plateau, used, tafel, back } = run;
+  if (!run) return;
+  const { I, x, kl, plateau, used, tafel, back, first } = run;
   // (at E° itself the current is zero, and 1/i means nothing: read just below it)
   const want = Math.abs(+EIn.value) < 0.005 ? -0.01 : +EIn.value;
   const at = kl.reduce((best, p) => (Math.abs(p.E - E0 - want) < Math.abs(best.E - E0 - want) ? p : best));
@@ -242,7 +267,7 @@ function update() {
     ],
   });
   // The profiles across the slowest disk's layer, at the potential read.
-  profiles(document.getElementById('conc'), new Device(disk(at.E, rpms[0], k0())).solve(), {
+  profiles(document.getElementById('conc'), first[k], {
     species: ['Fe3+', 'Fe2+'],
     title: `the ${rpms[0]} rpm disk's layer, E° ${at.E < E0 ? '−' : '+'} ${Math.abs(at.E - E0).toFixed(2)} V`,
     ylabel: 'concentration (mM)', range: [0, 2.1], width: 360, height: 300,

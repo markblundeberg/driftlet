@@ -95,9 +95,9 @@
     real silicon has, the surface does invert (choose holes in equilibrium: the steady state, its back contact
     holding holes too). The inversion layer then stops the depletion layer growing, and since the holes can't
     follow any frequency here (only below about 10⁻³ Hz), the measured 1/C² goes flat: the high-frequency
-    curve of a MOS capacitor. The theory's line, every carrier following, bends instead. (Past about +0.8 V at
+    curve of a MOS capacitor. The theory's line, every carrier following, bends instead. (Past about +0.75 V at
     10¹⁶ cm⁻³ the inversion layer's holes pass the band's effective density of states, where Boltzmann
-    statistics no longer describe real silicon; the library says so.) On the wide-gap oxides most
+    statistics no longer describe real silicon; the library says so, in the readout.) On the wide-gap oxides most
     Mott–Schottky work is done on (TiO₂, Fe₂O₃, ZnO), inversion never forms at all.</p>
   <p>The solution's share. The same charge sits in the solution's diffuse layer, whose capacitance is in
     series with the silicon's. In 0.1 M salt it is over a thousand times the silicon's at 10¹⁶ cm⁻³ in
@@ -134,10 +134,10 @@
     and Sivula, ACS Energy Lett. 6, 2549 (2021).</p>
 </main>
 <script type="module">
-import { Device, units, EPS0, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { build, layer, ohmic, bath, semiconductor, aqueous } from '../src/kit.js';
+import { compile, units, EPS0, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { ohmic, bath, semiconductor, aqueous } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, levels, sliceNotation } from './common.js';
+import { showCode, fromQuery, levels, sliceNotation } from './common2.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 const si = semiconductor('Si', { T }), aq = aqueous(['K+', 'Cl-']), dipole = 0.39; // V: Si's alignment against the solution, an assumption
@@ -150,19 +150,24 @@ const bulk = (N) => {
 // n-Si (N_D in mol/m³) | a blocking face | KCl (c mol/m³), its terminal on the SHE scale. Holes 'equilibrium':
 // the back contact holds them too (the steady state's inversion layer); 'none': it holds the electrons
 // alone, and the holes keep the bulk's amount (no generation: deep depletion).
-const cell = (V, { N, c, holes = 'none' }) => {
+// (The potential E is the left terminal's V, a control: one device per doping, salt and holes.)
+const cell = ({ N, c, holes = 'none' }) => {
   const she = -(aq.materials.water.species['Cl-'].mu0 + RT * Math.log(c / 1000)) / FARADAY;
-  return build({
+  return {
     T,
     library: [si, aq],
-    stack: [
-      holes === 'none' ? ohmic(V, ['e-']) : ohmic(V),
-      layer('Si', Lsi, { donors: N, ...(holes === 'none' ? { c0: { 'h+': bulk(N).p0 } } : {}), grid: { hmin: 0.01e-9, hmax: 20e-9, ratio: 1.05 } }), // (fine: an accumulated surface is thin)
-      { dipole },
-      layer('water', Lw, { c0: { 'K+': c, 'Cl-': c }, grid: { hmin: 0.05e-9, hmax: 5e-6, ratio: 1.1 } }),
-      bath({ 'K+': c, 'Cl-': c }, 'Cl-', 0, { offset: she }),
+    regions: [
+      { name: 'Si', material: 'Si', length: Lsi, donors: N, ...(holes === 'none' ? { c0: { 'h+': bulk(N).p0 } } : {}), grid: { hmin: 0.01e-9, hmax: 20e-9, ratio: 1.05 } }, // (fine: an accumulated surface is thin)
+      { name: 'water', material: 'water', length: Lw, c0: { 'K+': c, 'Cl-': c }, grid: { hmin: 0.05e-9, hmax: 5e-6, ratio: 1.1 } },
     ],
-  });
+    interfaces: { 'Si|water': { dipole } },
+    contacts: {
+      // (holding the electrons alone, the back contact's φ is set by Gauss's law, no field there, as the
+      // silicon goes on: neutrality in its place would float with the blocked holes)
+      left: holes === 'none' ? ohmic({ carriers: ['e-'], phi: 'uncharged' }) : ohmic(),
+      right: bath({ 'K+': c, 'Cl-': c }, { reference: 'Cl-', offset: she }),
+    },
+  };
 };
 
 // The exact theory of the same model: Poisson–Boltzmann either side of the face, the same displacement
@@ -227,13 +232,22 @@ const reading = (Z, f, circuit) => {
   const w = 2 * Math.PI * f;
   return circuit === 'parallel' ? -Z.im / (w * (Z.re * Z.re + Z.im * Z.im)) : -1 / (w * Z.im);
 };
-// The simulated measurement: at each potential, the steady state and its impedance at the frequencies fs.
+// The simulated measurement: at each potential, the steady state (warm from the last) and its impedance at
+// the frequencies fs. (A state with no answer comes back ok: false with its reason, which reading it throws.)
 const Es = Array.from({ length: 31 }, (_, k) => Math.round(100 * (-0.5 + 0.05 * k)) / 100); // −0.5 V to +1.0 V against SHE
-function measure(p, fs, at = Es) {
-  const dev = new Device(cell(at[0], p));
+const devices = new Map();
+const deviceFor = (p) => {
+  const key = JSON.stringify(p);
+  if (!devices.has(key)) devices.set(key, compile(cell(p)));
+  if (devices.size > 8) devices.delete(devices.keys().next().value);
+  return devices.get(key);
+};
+function measure(p, fs, at = Es, from) {
+  const dev = deviceFor(p);
+  let sol = from;
   return at.map((E) => {
-    dev.set({ contacts: { left: { V: E } } });
-    const sol = dev.solve(), { Z } = dev.impedance(fs);
+    sol = dev.solve({ ...(sol && { from: sol }), V: { left: E } });
+    const { Z } = dev.impedance({ from: sol, terminal: 'left', f: fs });
     return { E, sol, Z: fs.map((f, k) => ({ re: Z.re[k], im: Z.im[k] })) };
   });
 }
@@ -247,7 +261,7 @@ function fit(points, lo, hi) {
   return { slope, icept, N: 2 / (FARADAY * m.epsr * EPS0 * slope), Vfb: -icept / slope - VT };
 }
 
-// (All above runs without a page: test/demos.test.js checks this theory against the simulation.)
+// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
 
 const inputs = ['nd', 'salt', 'f', 'circuit', 'holes', 'lo', 'hi', 'E'].map((id) => document.getElementById(id));
 const [ndIn, saltIn, fIn, circuitIn, holesIn, loIn, hiIn, EIn] = inputs;
@@ -276,11 +290,29 @@ let run;
 function rebuild() {
   labels();
   const p = params(), f = 10 ** +fIn.value;
-  run = { p, f, th: theory(p), pts: measure(p, [f / 10, f, 10 * f]) };
+  try {
+    run = { p, f, th: theory(p), pts: measure(p, [f / 10, f, 10 * f]) };
+  } catch (e) {
+    run = undefined;
+    return says(e);
+  }
   update();
+}
+// (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+function says(e) {
+  document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
 }
 function update() {
   labels();
+  if (!run) return;
+  try {
+    draw();
+  } catch (e) {
+    says(e);
+  }
+}
+function draw() {
   const { p, f, th, pts } = run, circuit = circuitIn.value, E = +EIn.value;
   const [lo, hi] = [Math.min(+loIn.value, +hiIn.value), Math.max(+loIn.value, +hiIn.value)];
   const ms = (k) => pts.map((q) => ({ E: q.E, y: 1 / reading(q.Z[k], [f / 10, f, 10 * f][k], circuit) ** 2 }));
@@ -308,7 +340,12 @@ function update() {
     ],
   });
   // the bands, and the capacitance against frequency, at E
-  const [here] = measure(p, fd, [E]), sol = here.sol;
+  // (from the measured state nearest E)
+  // (from the measured state nearest E, once per E: the fit's range and the circuit redraw without it)
+  const near = pts.reduce((a, q) => (Math.abs(q.E - E) < Math.abs(a.E - E) ? q : a));
+  run.at ??= new Map();
+  if (!run.at.has(E)) run.at.set(E, measure(p, fd, [E], near.sol)[0]);
+  const here = run.at.get(E), sol = here.sol;
   levels(document.getElementById('levels'), sol, { energy: true, xlim: [Lsi - 2e-6, Lsi], title: `at E = ${signed(E)} V` });
   const series = here.Z.map((z, k) => uF(reading(z, fd[k], 'series'))), parallel = here.Z.map((z, k) => uF(reading(z, fd[k], 'parallel')));
   const C0 = th.C(E), ft2 = Array.from({ length: 201 }, (_, k) => 10 ** (2 + k / 40)), top = 1.2 * Math.max(...series, ...parallel);
@@ -328,7 +365,9 @@ function update() {
     (ft && ft.slope <= 0 ? 'fitted: a slope ≤ 0, no doping from it' : ft ? `fitted: N_D ${sci(units.toPerCm3(ft.N))} cm⁻³ (${ft.N > p.N ? '+' : '−'}${pc(Math.abs(ft.N / p.N - 1))}), E_fb ${signed(ft.Vfb, 3)} V (${signed(1000 * (ft.Vfb - th.Vfb), 1)} mV)${Math.abs(ft.N / p.N - 1) > 0.5 || Math.abs(ft.Vfb - th.Vfb) > 0.5 ? ': the plot has failed here, its capacitance no longer the space charge’s at this frequency' : ''}` : 'fit: give it two points or more') +
     ` · true E_fb ${signed(th.Vfb, 3)} V · at E: ` +
     (inverted ? 'inverted (the theory, every carrier following, is the holes’ equilibrium, which no frequency here sees)' : `the solution takes ${(100 * Math.abs((yw * VT) / (E - th.Vfb || 1))).toPrecision(2)}% of E − E_fb, ${(100 * (C0 / th.Cw(E))).toPrecision(2)}% of a small change`) +
-    ` · R ${(th.R * 1e4).toPrecision(3)} Ω·cm², 1/(2πRC) ${fmtF(cut)}`;
+    ` · R ${(th.R * 1e4).toPrecision(3)} Ω·cm², 1/(2πRC) ${fmtF(cut)}` +
+    // (what driftlet warns of at this state: past about +0.75 V at 10¹⁶ cm⁻³, the inversion layer's holes past Boltzmann's range)
+    sol.warnings.map((w) => ` · driftlet warns: ${w.message}`).join('');
 }
 for (const el of [ndIn, saltIn, fIn, holesIn]) el.addEventListener('change', rebuild);
 for (const el of [ndIn, saltIn, fIn]) el.addEventListener('input', labels);
@@ -336,7 +375,7 @@ for (const el of [circuitIn, loIn, hiIn, EIn]) el.addEventListener('input', upda
 circuitIn.addEventListener('change', update);
 addEventListener('resize', update);
 rebuild();
-document.getElementById('slice').textContent = sliceNotation(cell(0, { N: 1, c: 100 }), { Si: 'n-Si', water: 'KCl', bath: 'bulk KCl' });
+document.getElementById('slice').textContent = sliceNotation(cell({ N: 1, c: 100 }), { Si: 'n-Si', water: 'KCl', bath: 'bulk KCl' });
 showCode();
 </script>
 </body>
