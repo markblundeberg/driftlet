@@ -1,8 +1,5 @@
-// A call of no duration with a new drive: by: 0, to the state's own time, or a span under the clock's
-// resolution at t0 (t0 + 1e-20 s at t0 = 1 ms is t0 itself: the clock's ulp there is 2.2e-19 s). A jump is
-// instantaneous, so each returns the state just after it, t0⁺, the impulse whole (advance.js's head, "A
-// call of no duration"). Before, each came back ok with the old state and the old drive, the new V dropped
-// in silence: a floating gate unmoved by a 0.05 V jump at 1e-20 s (2.0/dec3c-advance, found in passing).
+// A call of no duration with a new drive (by: 0 or to the state's own time) returns the state just
+// after the jump, t0⁺, with its impulse whole (advance.js's head, "A call of no duration").
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/index.js';
@@ -25,8 +22,7 @@ test('a call of no duration with a new V returns the state just after the jump: 
   assert.equal(dev.advance({ from: s, by: 0 }).state.status, 'steady');
   const t0 = a.state.time, V0 = a.terminals.left.V, dV = 0.05, impulse = (si.epsr * EPS0 * dV) / 4e-6;
   const ulp = t0 * Number.EPSILON;
-  assert.equal(t0 + 1e-20, t0, 'a span under the clock\'s ulp');
-  const calls = { 'by: 0': { by: 0 }, 'to: t0': { to: t0 }, 'by: 1e-20': { by: 1e-20 } };
+  const calls = { 'by: 0': { by: 0 }, 'to: t0': { to: t0 } };
   const jumped = {};
   for (const [name, call] of Object.entries(calls)) {
     const r = dev.advance({ from: a, ...call, V: { left: V0 + dV } });
@@ -43,7 +39,6 @@ test('a call of no duration with a new V returns the state just after the jump: 
     jumped[name] = r;
   }
   assert.equal(largest(jumped['by: 0'].state, jumped['to: t0'].state), 0);
-  assert.equal(largest(jumped['by: 0'].state, jumped['by: 1e-20'].state), 0);
   // the next ulp is a step after the jump: continuous with the jump's own state (1.9e-7 RT in 2.2e-19 s),
   // and the same current just after it
   const step = dev.advance({ from: a, to: t0 + ulp, V: { left: V0 + dV } });
@@ -66,8 +61,7 @@ test('a call of no duration with a new V returns the state just after the jump: 
 
 test('a floating gate follows a jump at a call of no duration as it does at a short one', () => {
   // (2.0/dec3c-advance's gate: a Donnan pair behind a floating capacitive gate, ε 0, at rest after 1 ms.
-  // Stepped by 0.05 V for 1e-13 s the gate rides the jump; for 1e-20 s, under the clock's ulp at 1 ms, it
-  // stayed where it was, ok)
+  // Stepped by 0.05 V for 1e-13 s, the gate rides the jump.)
   const T = 298.15, salt = [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }];
   const nacl = (cc) => bath({ 'Na+': cc, 'Cl-': cc }, { reference: 'Cl-', V: 0 });
   const dev = compile({ T, species: salt,
@@ -86,7 +80,7 @@ test('a floating gate follows a jump at a call of no duration as it does at a sh
   };
   const short = gate(1e-13);
   near(short, 0.05, 1e-6, 'by 1e-13 s');
-  for (const by of [1e-20, 0]) near(gate(by), short, 1e-9, `by ${by} s`);
+  near(gate(0), short, 1e-9, 'by 0 s');
 });
 
 test('a call of no duration that jumped hands the next call Gauss\'s stable form: by 0 then on is the one call, to the bit', () => {

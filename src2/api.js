@@ -71,6 +71,8 @@
 // record: { every | times, probes? }: probes ({ x, species, quantity: 'c' | 'mu' | 'V', region? },
 // { x, quantity: 'phi' }, { interface: 'A|B', flux | gate }: probes.js) read at each time landed on,
 // trace.probes[j][k], through the same readout as the result's, each checked by name before a step.
+// A positive by that cannot advance the clock or rounds by more than 0.1% is refused with its duration,
+// clock resolution and remedy (advance.js). The promise for an accepted call is at its reported time.
 // A wrong call (an unknown option, the wrong type, from undefined, a foreign state, a 1.x spelling)
 // throws a CallError naming the fix; a call that runs and can't answer returns ok: false with its
 // reason. A result's readouts are lazy (one solution() on first read): x, phi, mu, c, V, Vstd, muStd,
@@ -91,7 +93,7 @@
 // SolverError, made or asked of an error (instanceof).
 import { compile as compile2 } from './compile.js';
 import { solve as solve2, newton as newton2, SOLVE_KEYS } from './steady.js';
-import { advance as advance2, ADVANCE_KEYS } from './advance.js';
+import { advance as advance2, ADVANCE_KEYS, clockSpanProblem } from './advance.js';
 import { impedance as impedance2, IMPEDANCE_KEYS } from './impedance.js';
 import { stability as stability2, STABILITY_KEYS } from './stability.js';
 import { modeShapes } from './mode-shapes.js';
@@ -622,8 +624,9 @@ export class CompiledDevice {
       options.record = rec.every !== undefined ? { every: rec.every } : { at: rec.times };
       if (rec.probes !== undefined) options.record.probe = probeReader(this.#model, rec.probes, (m) => need(false, respell(m, this.#meta)));
     }
+    const clockProblem = clockSpanProblem(t0, t1, opts.by);
     let drive = ctl;
-    if (waves.length) {
+    if (!clockProblem && waves.length) {
       drive = (t, side) => {
         const out = { ...(ctl.V && { V: { ...ctl.V } }), ...(ctl.I && { I: { ...ctl.I } }), ...(ctl.R && { R: { ...ctl.R } }) };
         // (a jump at the call's end is the next call's: this one ends on its left side)
@@ -641,7 +644,9 @@ export class CompiledDevice {
       // (linear between its knots, each a breakpoint: no step cap to sample it by, advance's linearDrive)
       options.linearDrive = true;
     }
-    const raw = calling('advance', this.#meta, () => advance2(this.#model, from, drive, options));
+    const raw = clockProblem
+      ? { ok: false, reason: clockProblem, diagnostics: { accepted: 0, rejected: 0, lastTime: t0 } }
+      : calling('advance', this.#meta, () => advance2(this.#model, from, drive, options));
     const extra = { start: from ? 'from' : 'cold', ...(raw.trace && { trace: traceOf(raw.trace, opts.record?.probes?.length) }) };
     if (raw.ok) extra.state = raw.state;
     const r = this.#result('advance', raw.ok ? raw : { ...raw, reason: respell(raw.reason.replace(/t1\b/g, 'to').replace(/\brecord\.at\b/g, 'record.times'), this.#meta) }, extra, { from, controls: ctl, waves, t0, t1 });

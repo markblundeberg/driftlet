@@ -51,6 +51,94 @@ function cell8() {
   return { c, L, C, dV, dev, rest };
 }
 
+// At 10⁶ s the clock lies in [2¹⁹, 2²⁰), so binary64's next time is 2⁻³³ s away.
+const lateTime = 1e6, clockUlp = 2 ** -33;
+
+test('clock span: positive by that rounds to zero refuses with or without a new drive', () => {
+  const { dev, rest, dV } = cell8(), from = { ...rest.state, time: lateTime }, by = 1e-11;
+  assert.equal(lateTime + by, lateTime);
+  for (const drive of [{}, { V: { right: dV } }]) {
+    const r = dev.advance({ from, by, ...drive });
+    assert.equal(r.ok, false);
+    assert.match(r.reason, /by.*1e-11 s.*t=1000000 s.*rounds to 0 s.*clock resolution/);
+    assert.ok(r.reason.includes(`${clockUlp} s`), r.reason);
+    assert.match(r.reason, /local clock near zero/);
+    assert.equal(r.diagnostics.accepted, 0);
+    assert.throws(() => r.state, { name: 'ResultError' });
+  }
+});
+
+test('clock span: a grossly rounded by refuses before integrating the wrong part of the dielectric relaxation', () => {
+  const { dev, rest, dV } = cell8(), from = { ...rest.state, time: lateTime };
+  const rtol = 1e-8, atol = 1e-7, by = 0.6 * clockUlp, V = { right: dV };
+  const reached = lateTime + by - lateTime;
+  assert.equal(reached, clockUlp);
+  // The two runs near zero resolve both durations at a tighter tolerance. On the late clock,
+  // the extra 2/3 of the requested span moves φ by over 300 times its call-scale tolerance.
+  const ref = (by) => {
+    const r = dev.advance({ from: rest, by, V, rtol: 1e-10 });
+    assert.ok(r.ok, r.reason);
+    return r.phi;
+  };
+  const asked = ref(by), rounded = ref(reached), VT = GAS_CONSTANT * 300 / FARADAY;
+  const error = Math.max(...rounded.map((v, i) => Math.abs(v - asked[i]))) / VT;
+  assert.ok(error > 300 * (rtol + atol), `the endpoint's φ moved by ${error} RT`);
+  // A small retry budget keeps the pre-fix adaptive call short. The refusal must precede stepping.
+  const r = dev.advance({ from, by, V, rtol, numerics: { maxAttempts: 8 } });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /by.*66\.7%.*clock resolution/);
+  assert.ok(r.reason.includes(`${by} s`) && r.reason.includes(`${reached} s`), r.reason);
+  assert.equal(r.diagnostics.rejected, 0);
+  const down = dev.advance({ from, by: 1.4 * clockUlp, rtol });
+  assert.equal(down.ok, false);
+  assert.match(down.reason, /28\.6%.*clock resolution/);
+  for (const by of [clockUlp, 0.9995 * clockUlp, 1e-3]) {
+    const ordinary = dev.advance({ from, by, rtol });
+    assert.ok(ordinary.ok, ordinary.reason);
+    assert.equal(ordinary.state.time, lateTime + by);
+  }
+});
+
+test('clock trace: absolute to and record times can only distinguish representable instants', () => {
+  const { dev, rest, dV } = cell8(), from = { ...rest.state, time: lateTime };
+  const to = lateTime + 1e-11, next = lateTime + clockUlp, V = { right: dV };
+  const intendedZero = dev.advance({ from, by: 0, V });
+  const absoluteZero = dev.advance({ from, to, V });
+  assert.ok(absoluteZero.ok, absoluteZero.reason);
+  assert.equal(absoluteZero.state.time, lateTime);
+  assert.deepEqual(absoluteZero.impulses, intendedZero.impulses);
+  const sameTime = dev.advance({ from, to: next, record: { times: [to] } });
+  assert.equal(sameTime.ok, false);
+  assert.match(sameTime.reason, /record\.times.*after the call's start/);
+  const nextTime = dev.advance({ from, to: next, record: { times: [next] } });
+  assert.ok(nextTime.ok, nextTime.reason);
+  assert.deepEqual(nextTime.trace.t, [next]);
+});
+
+test('clock trace: every refuses spacing lost to the clock but keeps distinct grid points near the end', () => {
+  const { dev, rest } = cell8(), from = { ...rest.state, time: lateTime };
+  const to = lateTime + 3 * clockUlp;
+  const tooFine = dev.advance({ from, to, record: { every: 1e-11 } });
+  assert.equal(tooFine.ok, false);
+  assert.match(tooFine.reason, /record\.every.*1e-11 s.*t=1000000 s.*clock resolution/);
+  const r = dev.advance({ from, to, record: { every: clockUlp } });
+  assert.ok(r.ok, r.reason);
+  assert.deepEqual(r.trace.t, [lateTime + clockUlp, lateTime + 2 * clockUlp, to]);
+});
+
+test('clock trace: near-edge requests coalesce on the left of the jump, and the end keeps its own reading', () => {
+  const { dev, rest, dV } = cell8(), from = { ...rest.state, time: lateTime };
+  const edge = lateTime + 2 * clockUlp, to = lateTime + 4 * clockUlp;
+  const wave = { t: [edge, edge], values: [0, dV] };
+  const r = dev.advance({ from, to, V: { right: wave }, step: clockUlp,
+    record: { times: [edge - clockUlp, edge, edge + clockUlp] } });
+  assert.ok(r.ok, r.reason);
+  assert.equal(r.state.time, to);
+  assert.deepEqual(r.trace.t, [edge, to]);
+  assert.deepEqual(r.trace.terminals.right.V, [0, dV]);
+  assert.deepEqual(r.impulses.map((p) => p.time), [edge]);
+});
+
 test('a step on a salt cell against a blocking electrode: the bulk\'s ohmic current, from a steady start', () => {
   // (stress2 cell 8: started from a steady solve, not from seeds, so its start was not the cause)
   const { c, L, C, dV, dev, rest } = cell8();
