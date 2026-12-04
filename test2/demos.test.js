@@ -360,3 +360,25 @@ test('demos/double-layer.html: both layers against Gouy–Chapman and Kilic–Ba
     }
   }
 });
+
+test('demos/double-layer-starter.html: its checks hold, as the page says', async () => {
+  const script = /<script type="module">\n([\s\S]*?)<\/script>/.exec(text('double-layer-starter.html').split('</main>')[1])[1];
+  const head = script.slice(0, script.indexOf('// The page:')).replaceAll("'../src2/", `'${pathToFileURL(join(root, 'src2')).href}/`);
+  assert.ok(head.length > 1000 && !/document\./.test(head), 'the page-free part of its script');
+  const { devices, solveAt, gouyChapman, kilicBazantAjdari } = await import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { devices, solveAt, gouyChapman, kilicBazantAjdari };`).toString('base64')}`);
+  // "At ψ = 0.1 V ... 0.1272 C/m², Gouy–Chapman's ... to 0.04%; with crowding, 0.1063 C/m², ... to 0.05%"
+  const ideal = solveAt(devices.ideal, 0.1), crowded = solveAt(devices.crowded, 0.1);
+  assert.ok(ideal.ok && crowded.ok);
+  const [qi, qc] = [ideal.terminals.left.charge, crowded.terminals.left.charge];
+  assert.equal(qi.toFixed(4), '0.1272');
+  assert.equal(qc.toFixed(4), '0.1063');
+  assert.ok(Math.abs(qi / gouyChapman(0.1) - 1) < 5e-4);
+  assert.ok(Math.abs(qc / kilicBazantAjdari(0.1) - 1) < 5e-4);
+  // (ψ is the electrode's V, "measured from the solution's own potential": φ at the bulk's end is 0, crowded too)
+  for (const r of [ideal, crowded]) assert.ok(Math.abs(r.phi.at(-1)) < 1e-12, `the bulk's φ ${r.phi.at(-1)} V`);
+  // "positive ψ charges the electrode positive and draws Cl⁻"; "4.9 M of counter-ions at the wall at 0.1 V"; "capped at 4.8 M"
+  assert.ok(ideal.c['Cl-'][0] > ideal.c['Na+'][0]);
+  assert.equal((ideal.c['Cl-'][0] / 1000).toFixed(1), '4.9');
+  const full = solveAt(devices.crowded, 0.3);
+  assert.ok(full.c['Cl-'][0] / 1000 < 4.85 && full.c['Cl-'][0] / 1000 > 4.8);
+});

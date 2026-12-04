@@ -39,11 +39,11 @@
   </div>
   <h2>Checks before you build on it</h2>
   <p>At ψ = 0.1 V, measured from the solution's own potential, the electrode holds 0.1272 C/m²
-    (<code>sol.contacts.left.D</code>), Gouy–Chapman's √(8εRTc)·sinh(Fψ/2RT) to 0.04%; with crowding, 0.1063
+    (<code>sol.terminals.left.charge</code>), Gouy–Chapman's √(8εRTc)·sinh(Fψ/2RT) to 0.04%; with crowding, 0.1063
     C/m², Kilic, Bazant and Ajdari's closed form for a lattice gas to 0.05%. The rest is the grid. A positive
-    ψ charges the electrode positive and draws Cl⁻ to it. ψ is set as the electrode's V less the bulk's φ,
-    which the first solve reads (<code>d.bulk</code>): the electrode's V alone is against the bath's
-    reference, not the solution.</p>
+    ψ charges the electrode positive and draws Cl⁻ to it. ψ is the electrode's V because the bulk holds each ion at
+    its level with φ = 0 there, written out in the contact's offsets, the crowded ions' activity on the
+    lattice included; that's the solution's own potential, which ψ is measured from.</p>
   <h2>The whole page</h2>
   <pre class="recipe" id="recipe"><code>&lt;!doctype html&gt;
 &lt;meta charset="utf-8"&gt;
@@ -53,31 +53,35 @@
 &lt;div id="readout"&gt;&lt;/div&gt;
 &lt;div id="figure"&gt;&lt;/div&gt;
 &lt;script type="module"&gt;
-import { Device, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from 'https://cdn.jsdelivr.net/npm/driftlet@1.26.0/src/index.js';
-import { build, layer, bath, aqueous, WATER_EPSR } from 'https://cdn.jsdelivr.net/npm/driftlet@1.26.0/src/kit.js';
+import { compile, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from 'https://cdn.jsdelivr.net/npm/driftlet@1.26.0/src/index.js';
+import { aqueous, WATER_EPSR } from 'https://cdn.jsdelivr.net/npm/driftlet@1.26.0/src/kit.js';
 
 // 0.1 M NaCl against a blocking electrode: Poisson with both ions' Nernst–Planck transport, solved at each ψ.
-const c = 100; // mol/m³
-const RT = GAS_CONSTANT * 298.15, eps = WATER_EPSR * EPS0;
+const c = 100, T = 298.15; // mol/m³, K
+const RT = GAS_CONSTANT * T, eps = WATER_EPSR * EPS0;
 const debye = Math.sqrt((eps * RT) / (2 * FARADAY * FARADAY * c)); // 0.96 nm
 const cMax = 1 / ((0.7e-9) ** 3 * AVOGADRO); // one ion per (0.7 nm)³: 4.8 M
 const device = (crowded) =&gt; {
   const water = aqueous(['Na+', 'Cl-']);
   if (crowded) water.materials.water.statistics = [{ type: 'lattice', species: ['Na+', 'Cl-'], cMax }];
-  const d = new Device(build({
+  // The bulk holds each ion at its level, μ° + RT ln(c/c_ref) at φ = 0 (on a lattice, less RT ln(1 − 2c/c_max):
+  // the sites left free), so the electrode's V is ψ, measured from the solution's own potential.
+  const free = crowded ? -Math.log(1 - (2 * c) / cMax) : 0;
+  const level = ({ name, z, cRef }) =&gt; [name, { type: 'equilibrium', offset: (water.materials.water.species[name].mu0 + RT * (Math.log(c / cRef) + free)) / (z * FARADAY) }];
+  const dev = compile({
+    T,
     library: [water],
-    stack: [
-      { V: 0, phi: 'pinned', zeroCharge: 0 }, // the electrode: φ at its face is its V, and no ion crosses
-      layer('water', 30 * debye),
-      bath({ 'Na+': c, 'Cl-': c }, 'Cl-'), // the bulk solution
-    ],
+    regions: [{ name: 'water', material: 'water', length: 30 * debye }],
+    contacts: {
+      left: { V: 0, phi: { type: 'pinned', zeroCharge: 0 } }, // the electrode: φ at its face is its V, and no ion crosses
+      right: { V: 0, terminal: 'Cl-', species: Object.fromEntries(water.species.map(level)), phi: 'bulk' }, // the bulk solution
+    },
     grid: { hmin: debye / 1e4, hmax: debye / 3, ratio: 1.08 },
-  }));
-  d.bulk = d.solve().phi.at(-1); // the solution's own potential, which ψ is measured from
-  return d;
+  });
+  return { dev, rest: dev.solve() }; // the device, and its state at ψ = 0: each solve starts there
 };
 const devices = { ideal: device(false), crowded: device(true) };
-const solveAt = (d, psi) =&gt; (d.set({ contacts: { left: { V: d.bulk + psi } } }), d.solve());
+const solveAt = ({ dev, rest }, psi) =&gt; dev.solve({ from: rest, V: { left: psi } });
 
 // Theory to check against: Gouy–Chapman for ideal ions, Kilic–Bazant–Ajdari for ions on a lattice.
 const gouyChapman = (psi) =&gt; Math.sqrt(8 * eps * RT * c) * Math.sinh((FARADAY * psi) / (2 * RT));
@@ -97,12 +101,11 @@ function plot(sol) {
 function update() {
   const psi = +document.getElementById('psi').value, crowded = document.getElementById('crowd').checked;
   const sol = solveAt(crowded ? devices.crowded : devices.ideal, psi);
-  const sigma = sol.contacts.left.D; // the electrode's charge per area, C/m²
+  if (!sol.ok) return (document.getElementById('readout').textContent = `no solution here: ${sol.reason}`);
+  const sigma = sol.terminals.left.charge; // the electrode's charge per area, C/m²
   const theory = crowded ? ['Kilic–Bazant–Ajdari', kilicBazantAjdari(psi)] : ['Gouy–Chapman', gouyChapman(psi)];
   const wall = sol.c[psi &gt;= 0 ? 'Cl-' : 'Na+'][0] / 1000;
-  document.getElementById('readout').textContent = sol.converged
-    ? `ψ = ${psi.toFixed(2)} V: electrode charge ${sigma.toFixed(4)} C/m² (${theory[0]}: ${theory[1].toFixed(4)}), counter-ions at the wall ${wall.toPrecision(3)} M`
-    : 'no solution here';
+  document.getElementById('readout').textContent = `ψ = ${psi.toFixed(2)} V: electrode charge ${sigma.toFixed(4)} C/m² (${theory[0]}: ${theory[1].toFixed(4)}), counter-ions at the wall ${wall.toPrecision(3)} M`;
   document.getElementById('figure').innerHTML = plot(sol);
 }
 document.getElementById('psi').addEventListener('input', update);
@@ -117,31 +120,35 @@ update();
     has templates for the rest.</p>
 </main>
 <script type="module">
-import { Device, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
-import { build, layer, bath, aqueous, WATER_EPSR } from '../src/kit.js';
+import { compile, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src2/index.js';
+import { aqueous, WATER_EPSR } from '../src2/kit.js';
 
 // 0.1 M NaCl against a blocking electrode: Poisson with both ions' Nernst–Planck transport, solved at each ψ.
-const c = 100; // mol/m³
-const RT = GAS_CONSTANT * 298.15, eps = WATER_EPSR * EPS0;
+const c = 100, T = 298.15; // mol/m³, K
+const RT = GAS_CONSTANT * T, eps = WATER_EPSR * EPS0;
 const debye = Math.sqrt((eps * RT) / (2 * FARADAY * FARADAY * c)); // 0.96 nm
 const cMax = 1 / ((0.7e-9) ** 3 * AVOGADRO); // one ion per (0.7 nm)³: 4.8 M
 const device = (crowded) => {
   const water = aqueous(['Na+', 'Cl-']);
   if (crowded) water.materials.water.statistics = [{ type: 'lattice', species: ['Na+', 'Cl-'], cMax }];
-  const d = new Device(build({
+  // The bulk holds each ion at its level, μ° + RT ln(c/c_ref) at φ = 0 (on a lattice, less RT ln(1 − 2c/c_max):
+  // the sites left free), so the electrode's V is ψ, measured from the solution's own potential.
+  const free = crowded ? -Math.log(1 - (2 * c) / cMax) : 0;
+  const level = ({ name, z, cRef }) => [name, { type: 'equilibrium', offset: (water.materials.water.species[name].mu0 + RT * (Math.log(c / cRef) + free)) / (z * FARADAY) }];
+  const dev = compile({
+    T,
     library: [water],
-    stack: [
-      { V: 0, phi: 'pinned', zeroCharge: 0 }, // the electrode: φ at its face is its V, and no ion crosses
-      layer('water', 30 * debye),
-      bath({ 'Na+': c, 'Cl-': c }, 'Cl-'), // the bulk solution
-    ],
+    regions: [{ name: 'water', material: 'water', length: 30 * debye }],
+    contacts: {
+      left: { V: 0, phi: { type: 'pinned', zeroCharge: 0 } }, // the electrode: φ at its face is its V, and no ion crosses
+      right: { V: 0, terminal: 'Cl-', species: Object.fromEntries(water.species.map(level)), phi: 'bulk' }, // the bulk solution
+    },
     grid: { hmin: debye / 1e4, hmax: debye / 3, ratio: 1.08 },
-  }));
-  d.bulk = d.solve().phi.at(-1); // the solution's own potential, which ψ is measured from
-  return d;
+  });
+  return { dev, rest: dev.solve() }; // the device, and its state at ψ = 0: each solve starts there
 };
 const devices = { ideal: device(false), crowded: device(true) };
-const solveAt = (d, psi) => (d.set({ contacts: { left: { V: d.bulk + psi } } }), d.solve());
+const solveAt = ({ dev, rest }, psi) => dev.solve({ from: rest, V: { left: psi } });
 
 // Theory to check against: Gouy–Chapman for ideal ions, Kilic–Bazant–Ajdari for ions on a lattice.
 const gouyChapman = (psi) => Math.sqrt(8 * eps * RT * c) * Math.sinh((FARADAY * psi) / (2 * RT));
@@ -161,12 +168,11 @@ function plot(sol) {
 function update() {
   const psi = +document.getElementById('psi').value, crowded = document.getElementById('crowd').checked;
   const sol = solveAt(crowded ? devices.crowded : devices.ideal, psi);
-  const sigma = sol.contacts.left.D; // the electrode's charge per area, C/m²
+  if (!sol.ok) return (document.getElementById('readout').textContent = `no solution here: ${sol.reason}`);
+  const sigma = sol.terminals.left.charge; // the electrode's charge per area, C/m²
   const theory = crowded ? ['Kilic–Bazant–Ajdari', kilicBazantAjdari(psi)] : ['Gouy–Chapman', gouyChapman(psi)];
   const wall = sol.c[psi >= 0 ? 'Cl-' : 'Na+'][0] / 1000;
-  document.getElementById('readout').textContent = sol.converged
-    ? `ψ = ${psi.toFixed(2)} V: electrode charge ${sigma.toFixed(4)} C/m² (${theory[0]}: ${theory[1].toFixed(4)}), counter-ions at the wall ${wall.toPrecision(3)} M`
-    : 'no solution here';
+  document.getElementById('readout').textContent = `ψ = ${psi.toFixed(2)} V: electrode charge ${sigma.toFixed(4)} C/m² (${theory[0]}: ${theory[1].toFixed(4)}), counter-ions at the wall ${wall.toPrecision(3)} M`;
   document.getElementById('figure').innerHTML = plot(sol);
 }
 document.getElementById('psi').addEventListener('input', update);
