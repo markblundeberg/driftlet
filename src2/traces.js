@@ -11,6 +11,7 @@
 //   E = −V (eV per volt), so E_c = −Vstd[e⁻], E_v = −Vstd[h⁺], E_Fn = −V[e⁻], E_Fp = −V[h⁺], −qφ =
 //   −φ, and only e⁻ and h⁺ (the species with bands) are drawn. A display shift adds to every line of
 //   its species and is named in the label. Every y is a fresh array: editing one leaves r alone.
+//   A label for a trace not drawn, or a shift for a species not drawn, is refused, naming those drawn.
 // - What a result doesn't carry (each species' charge, each region's name and material) comes from
 //   its device, which the result knows (api.js ownerOf): the definition the device was compiled from.
 //   A copy of a result (spread, cloned, posted from a Worker) has lost its device and is refused,
@@ -194,7 +195,7 @@ export function traces(r, opts) {
   need(typeof phi === 'boolean' || (Array.isArray(phi) && phi.every((s) => typeof s === 'string')), 'traces: phi is true, false, or a list of regions (by name or material) to draw φ in');
   need(Array.isArray(levels), 'traces: levels must be a list, [{ half }, …], of the half-reactions whose levels to draw');
   need(isObj(labels) && isObj(shifts), 'traces: labels and shifts map trace ids and species names to a label and an offset (V)');
-  for (const [name, v] of Object.entries(shifts)) need(typeof v === 'number' && Number.isFinite(v), `traces: shifts.${name} is a finite offset in V, got ${v}`);
+  for (const [name, v] of Object.entries(shifts)) need(v === undefined || (typeof v === 'number' && Number.isFinite(v)), `traces: shifts.${name} is a finite offset in V, got ${v}`);
   const zOf = Object.fromEntries(dev.species.map((s) => [s.name, s.z]));
   const charged = (name) => Object.hasOwn(zOf, name) && zOf[name] !== 0;
   const carriers = ['e-', 'h+'];
@@ -246,6 +247,11 @@ export function traces(r, opts) {
       y,
     });
   });
+  // (a label or a shift naming nothing drawn is refused: a misspelt id, 'V:e' for 'V:e-', drew the
+  // default label silently, as a misspelt option did: refusal-round2)
+  const ids = series.map((s) => s.id);
+  for (const id of Object.keys(labels)) need(labels[id] === undefined || ids.includes(id), `traces: labels.${id}: no trace '${id}' is drawn (the ids drawn: ${ids.map((x) => `'${x}'`).join(', ')})`);
+  for (const name of Object.keys(shifts)) need(shifts[name] === undefined || shown.includes(name), `traces: shifts.${name}: no species '${name}' is drawn (a shift is per species drawn: ${shown.map((x) => `'${x}'`).join(', ')})`);
   for (const s of series) {
     if (Object.hasOwn(labels, s.id) && labels[s.id] !== undefined) s.label = labels[s.id];
     if (s.shift) s.label += ` ⌇${s.shift > 0 ? '+' : '−'}${Math.abs(s.shift)} ${unit}`;

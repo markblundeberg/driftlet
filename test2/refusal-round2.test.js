@@ -70,3 +70,28 @@ test('the diffuse layer\'s edge-cell refusal names the grid option that sets tha
   const both = dev.regrid({ regions: { a: { ...grid, hRight: 1.1 * h }, b: { ...grid, hLeft: 1.1 * h } } }), s = both.solve();
   assert.ok(s.ok, s.reason);
 });
+
+test('the kit takes no option it would drop: traces refuses a label or a shift naming nothing it draws, describe and unitWarnings a second argument', async () => {
+  // (a sweep of every public function handed a misspelt option, refusal-round2's scratch/fuzzopts.mjs:
+  // these four took it and drew or said the default; every other refused it already)
+  const kit = await import('../src2/kit.js');
+  const { semiconductor, ohmic, units, traces, describe, unitWarnings } = kit;
+  const def = { T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) } };
+  const r = compile(def).solve();
+  assert.ok(r.ok, r.reason);
+  const kitError = (re) => (e) => e.name === 'KitError' && re.test(e.message);
+  // a misspelt trace id ('V:e' for 'V:e-') drew the default label
+  assert.throws(() => traces(r, { labels: { 'V:e': 'Fermi level' } }), kitError(/^traces: labels\.V:e: no trace 'V:e' is drawn \(the ids drawn: 'V:e-', 'Vstd:e-', 'V:h\+', 'Vstd:h\+'\)/));
+  // a trace that this drawing leaves out is not drawn either (standard: false drops 'Vstd:e-')
+  assert.throws(() => traces(r, { standard: false, labels: { 'Vstd:e-': 'E_c' } }), kitError(/no trace 'Vstd:e-' is drawn \(the ids drawn: 'V:e-', 'V:h\+'\)/));
+  assert.throws(() => traces(r, { shifts: { 'e': 0.1 } }), kitError(/^traces: shifts\.e: no species 'e' is drawn \(a shift is per species drawn: 'e-', 'h\+'\)/));
+  assert.throws(() => traces(r, { species: ['e-'], shifts: { 'h+': 0.1 } }), kitError(/shifts\.h\+: no species 'h\+' is drawn/));
+  // the right spellings still work, and an undefined entry is no entry
+  const t = traces(r, { labels: { 'V:e-': 'Fermi level', 'V:h+': undefined }, shifts: { 'h+': 0.2, 'e-': undefined } });
+  assert.equal(t.series.find((s) => s.id === 'V:e-').label, 'Fermi level');
+  assert.equal(t.series.find((s) => s.id === 'V:h+').shift, 0.2);
+  assert.throws(() => describe(def, { verbose: true }), kitError(/^describe\(def\) takes the definition alone/));
+  assert.throws(() => unitWarnings(def, { strict: true }), kitError(/^unitWarnings\(def\) takes the definition alone/));
+  assert.match(describe(def), /^2 regions/);
+  assert.deepEqual(unitWarnings(def), []);
+});

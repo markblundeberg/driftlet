@@ -4,7 +4,7 @@
 //
 // CONTRACT
 //
-// describe(def) → a string of lines. It compiles def first (compile(def)), so a definition 2.0 refuses
+// describe(def) → a string of lines (a second argument is refused: it takes no options). It compiles def first (compile(def)), so a definition 2.0 refuses
 // throws its DefinitionError. Then: '<n> regions, <total length>, <nodes> nodes, T = <T> K'; the
 // geometry where it isn't planar; the species with their charges; each region (its material, length,
 // ε_r or 'strictly neutral', its fixed charge (donor- or acceptor-like per cm³ where e⁻ or h⁺ live,
@@ -23,7 +23,7 @@
 import { compile, internalsOf } from './api.js';
 import { EPS0, FARADAY, AVOGADRO } from './constants.js';
 import { unitWarnings } from './unit-warnings.js';
-import { isObj } from './kit-error.js';
+import { isObj, KitError } from './kit-error.js';
 
 // a two-state law's parameters in words (constitutive.js saturating)
 const saturatingText = (s) => `two-state, saturating at ${num(s.vmax)} forward and ${num(s.vmaxReverse ?? s.vmax)} backward mol/(m²·s)${isObj(s.K) ? `, K ${Object.entries(s.K).map(([k, v]) => `${k} ${num(v)}`).join(', ')} mol/m³` : ''}`;
@@ -59,6 +59,8 @@ function drive(c, planar) {
  * @returns {string}
  */
 export function describe(def) {
+  // (it takes no options: a second argument was dropped silently)
+  if (arguments.length > 1) throw new KitError('describe(def) takes the definition alone (a device\'s is dev.definition)');
   const dev = compile(def), { model, meta } = internalsOf(dev), { spec } = model, full = dev.definition;
   const { species, materials, regions, grid } = spec, RT = model.RT, planar = !(spec.geometry?.type && spec.geometry.type !== 'planar');
   const lines = [], times = [];
