@@ -4,7 +4,7 @@
 // says the rest). zOf(name) gives a participant's charge from the device (the result's, or a
 // definition's); without it, or for a name it doesn't know, the charge is read from the result.
 import { FARADAY } from './constants.js';
-import { stoichiometry } from './definition.js';
+import { stoichiometry, electrodeDisagrees } from './definition.js';
 import { KitError, need, isObj, num } from './kit-error.js';
 
 // --- half-reactions and their levels (1.x's src/equation.js half() and level(), taking a result)
@@ -47,6 +47,9 @@ export function levelOf(r, reaction, standard, zOf) {
   if (reaction.ion !== undefined || reaction.offset !== undefined) {
     need(typeof reaction.ion === 'string' && num(reaction.offset), 'level: a kit electrode is { equation, ion, offset } (AgAgCl, SHE)');
     need(r.V[reaction.ion] !== undefined, `level: the electrode exchanges '${reaction.ion}', which isn't a species of this device`);
+    // (its equation and fixed, where it carries them, must give its offset: an edit was dropped, review-dec4a F1)
+    const why = electrodeDisagrees(reaction, zOf?.(reaction.ion));
+    need(why === null, `level: the electrode ${why}, or pass the couple alone, half(equation, fixed)`);
     const V = (standard ? r.Vstd : r.V)[reaction.ion];
     for (let g = 0; g < n; g++) out[g] = V[g] - reaction.offset;
     return out;

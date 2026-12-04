@@ -258,13 +258,12 @@ These are measured on 2.0, each with how.
   cells wider than its 1% law is warned (`grid.debye`), a pn junction on 100 nm cells too (its
   current 2–4% off: test2/grid-layers.test.js); `check(r)`'s grid item measures the rest. 14 of
   stress2's 187 grid checks move by more than 1%.
-- **A cold solve can stall where the same physics spelled another way converges.** The squid
-  membrane of [against experiment](experiments.md#the-resting-potential-of-the-squid-axon), with
-  each bath read by Cl⁻ instead of by φ, stalls cold in two of nine solutions and with Na⁺ blocked,
-  "Newton stalled", its worst row φ at the membrane's plane; read by Cl⁻ on a graded grid (hmin
-  50 nm, hmax 200 nm) it stalls even at rest in sea water, which read by φ converges on either
-  grid. In stress2, 6 of 44 open circuits fail this way or singular. What to try: another reference for a bath, a uniform grid, or
-  a warm start from an easier device (solve it, `dev.edit` the change, `carry` the state).
+- **A cold solve can stall where a warm start converges.** In stress2, 6 of 44 open circuits fail
+  cold, by a Newton stall or a singular system. What to try: a warm start from an easier device
+  (solve it, `dev.edit` the change, `carry` the state). (The squid membrane of [against
+  experiment](experiments.md#the-resting-potential-of-the-squid-axon) read by Cl⁻ stalled where
+  read by φ it converged, its face's planes started at 0 against a bulk at −57.5 RT; the cold start
+  now places them at their bulk's φ̂, and both spellings reach one state.)
 - **A MOS gate step of volts can be refused under the promise.** stress2's MOS 17 (Ge, on 35 nodes,
   stepped from +0.98 to −2.57 V) is refused at the default `rtol`, "their currents have no error
   estimate (the solve for left's Ramo weight (how its current reads the state): stalled)", on 71 nodes too; at

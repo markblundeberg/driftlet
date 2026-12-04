@@ -162,7 +162,8 @@ test('messages the docs ports found, each saying what its user can do: \'bulk\' 
     contacts: { left: { terminal: 'Cl-', species: { 'Cl-': 'equilibrium' }, V: 0, phi: 'bulk' } } }).solve();
   if (!sealed.ok) {
     assert.doesNotMatch(sealed.reason, /of the amount of|'s stretch\b/);
-    assert.match(sealed.reason, /no level of the stretch holding the amount of H\+ at x = 0 m .* gives it the amount it starts with/);
+    // (worded in dec4a-fixes' form at the merge: the sealed amount, then why no level holds it)
+    assert.match(sealed.reason, /the amount of H\+ at x = 0 m .* is sealed in, and no level of its stretch holds its starting amount/);
   }
   // a pinned face of two planes, planned: said without the build's words
   const twoPlanes = () => compile({ T, library: [semiconductor('Si'), semiconductor('Ge')],

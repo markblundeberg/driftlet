@@ -132,7 +132,9 @@ both pieces give (`epsr`, `T`, `mu0T`, `statistics`, …) must be equal, and one
 is the first piece's. What the merge would leave wrong is refused by name: a species added to a
 material with `maxwellStefan` unless the add-on gives its pairs (`maxwellStefan: { D: { 'H2|H2O':
 … } }`, merged in), and an ion added beside non-ideal `statistics` unless the add-on gives its
-statistics (a model like the first piece's, with the new ion, joins it). A conductor is given once.
+statistics (a model like the first piece's, with the new ion, joins it; a Debye–Hückel model that
+differs from the first piece's in any field is refused, naming it, since a solution has one ionic
+strength). A conductor is given once.
 
 - **`semiconductor(name, { T, material })`**, **`aqueous(names, { epsr, T, material, D })`** and
   **`metal(name, { material })`** write pieces from the [data library](data.md), whose tables are
@@ -212,7 +214,8 @@ and a space (`2 e-`); names may start with digits (`3He`).
   AgCl + e⁻ ⇌ Ag + Cl⁻ with $`\mu^\circ_{\mathrm{AgCl}}`$ = −109.789 kJ/mol (see [data](data.md)),
   so its level is `r.V['Cl-']` − 1.13788 V. `level(r, AgAgCl)` is where a silver–silver chloride
   wire would sit at each node, and `bath(c, { reference: AgAgCl })` a bath read by one. They're
-  read through their ion; the equation and `fixed` are in the device's grammar, so
+  read through their ion; the equation and `fixed` are in the device's grammar (and must give the
+  offset: one spread with either edited is refused, not read as the kit's), so
   `{ ...half(SHE.equation, SHE.fixed), k0 }` is the couple as a face reaction, and
   `zeroCharge: { E, vs: { ...AgAgCl, at: { 'Cl-': 1000 } } }` a zero charge measured against one.
 
@@ -371,7 +374,8 @@ terminal's `V` or `I` in `advance()`'s controls. A step is two points at one tim
 - **`shift(wave, by)`** moves a waveform later by `by` seconds, or starts it at a result's time:
   `shift(pulse({ start: 1e-3, … }), r)` is 1 ms after `r`. The clock is absolute and the state
   carries it, so a second `advance` handed the same `pulse` finds it in the past, and reads its
-  last value throughout (with the warning `advance.past-waveform`); `shift` is the spelling for
+  last value throughout (with the warning `advance.past-waveform`, said once along a chain of calls,
+  so a paced loop that hands every frame the whole wave hears it once); `shift` is the spelling for
   "from now". Late on the clock a short
   segment can't be placed: at $`t = 10^9`$ s the clock's resolution is 0.12 µs, so a 10 ns ramp
   would round to a step, and `shift` refuses any segment it would move by more than $`10^{-3}`$ of

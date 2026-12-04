@@ -1029,7 +1029,7 @@ one when this list is worth it.
   data), 1.x's insertion pair (2.0's host holds neutral Li⁰ instead), and phase separation
   (Cahn–Hilliard: a non-convex Redlich–Kister is refused). Also not yet: Debye–Hückel's
   warnings beyond its range (|ln γ| or κa past 1, warned of since 30 Nov): an ion left out of κ's
-  sum, a model on ε > 0 (1.x's: its single-ion split resolved), a reference-less bath's voltage. Not
+  sum (stated ideal; a second Debye–Hückel model in a material is refused since 4 Dec), a model on ε > 0 (1.x's: its single-ion split resolved), a reference-less bath's voltage. Not
   planned: a bound on a resolved layer's unipolarity (the Neon review's §5.2; measured against the
   one-loop self-energy in the layer's own profile, the local law is within 11% through Gouy–Chapman
   layers, and a wall's own screening and images, larger, are outside every statistics model:

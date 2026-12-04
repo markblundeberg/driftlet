@@ -151,11 +151,13 @@ has no composition: a state within 1e-6 of the fold is refused, naming it, its p
 strength.
 
 In the theory, κ's sum runs over every ion in the solution, so **list them all in one model**: a
-model sees only its own species, so an ion left out of it (in another `debye-huckel` model, or
-ideal) is left out of κ too. 10 mM NaCl in 90 mM KNO₃ as two models, one per salt, at 4.5 Å, gives
-NaCl the activity coefficients of 10 mM rather than 100 mM, which puts its
+material takes one `debye-huckel` model (a second is refused, naming the first), since a model sees
+only its own species. Two, one per salt, would put 10 mM NaCl in 90 mM KNO₃ at 4.5 Å at the
+activity coefficients of 10 mM rather than 100 mM, its
 $`(\bar\mu_{\mathrm{Na^+}} + \bar\mu_{\mathrm{Cl^-}})/F`$ 7.8 mV from the one model's (from the formula
-above). Nothing warns of it (1.x did, as it did of the next point; ROADMAP.md, "src2 statistics").
+above). An ion stated ideal beside the model is left out of κ too, as written; nothing warns of
+that (1.x did, as it did of the next point; ROADMAP.md, "src2 statistics"). A library piece that adds
+ions to a material under Debye–Hückel ([kit](kit.md)) joins its model or is refused.
 
 Single-ion activity coefficients are a convention: only neutral combinations (the mean
 activity $`\gamma_\pm`$) are measurable. In a strictly neutral ($`\varepsilon = 0`$) material only
