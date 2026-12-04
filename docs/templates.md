@@ -534,4 +534,5 @@ console.log(`${speeds[0].toFixed(2)} m/s on 2 mm cells, ${speeds[1].toFixed(2)} 
 
 `promise: false` is per-step error control at `rtol`, without the accuracy promise on the terminal
 currents ([advance](device.md#advance)): the speed is read from φ, which no terminal reports. On
-0.2 mm cells the promised run crossed both probes at the same 5 µs records, in 2.4 times the steps.
+0.2 mm cells the promised run gave the same speed (18.69 m/s, each crossing read at the 5 µs
+record nearest it), in 2.4 times the steps.
