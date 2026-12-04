@@ -19,10 +19,14 @@ export function findChrome() {
   return found;
 }
 
-// The repo (or another folder) on a free local port; resolves to the server.
-export function serve(dir = root) {
+// The repo (or another folder) on a free local port; resolves to the server. `pages` serves a
+// text at a path in place of a file ({ '/demos/x@1x.html': html }: another version of a page,
+// beside the files it imports).
+export function serve(dir = root, { pages = {} } = {}) {
   const server = createServer(async (req, res) => {
-    const path = join(dir, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    const pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (Object.hasOwn(pages, pathname)) return res.writeHead(200, { 'content-type': types[extname(pathname)] ?? 'text/plain' }).end(pages[pathname]);
+    const path = join(dir, pathname);
     if (!path.startsWith(dir)) return res.writeHead(403).end();
     try {
       const body = await readFile(path);

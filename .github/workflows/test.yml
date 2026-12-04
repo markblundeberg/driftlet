@@ -99,7 +99,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npm run smoke -- worker
+      - run: npm run smoke -- --tree 2.0 worker
 
   stress2:
     # 2.0's random devices (src2, bench2/families.js) against bench2/stress.json, each result judged

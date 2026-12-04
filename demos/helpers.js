@@ -1,0 +1,167 @@
+// The demo pages' helpers that don't depend on which driftlet a page runs: the page's own code
+// shown as a worked example, slider state from the URL, the pause, the slice's cell notation, and
+// the level diagrams and profiles drawn to line up beneath them (given a tree's plot and kit).
+//
+// A page imports them through its tree's file, which says which driftlet it uses: './common.js'
+// (1.x: src/) or './common2.js' (2.0: src2/, until the cutover renames it src/). Nothing here
+// imports either tree, so a page loads one driftlet only (npm run smoke checks it).
+
+// The page's module script, with its imports as they'd read from the package, in a panel.
+export function showCode() {
+  const script = document.querySelector('script[type="module"]');
+  const code = script.textContent
+    .replace(/^\n/, '')
+    .replace(/'\.\.\/src2?\/index\.js'/g, "'driftlet'")
+    .replace(/'\.\.\/src2?\/(kit|plot|worker)\.js'/g, "'driftlet/$1'")
+    .replaceAll("'./common2.js'", "'./common.js'");
+  const details = document.createElement('details');
+  details.className = 'code';
+  details.innerHTML = '<summary>The code (the whole page script; <code>chart</code> and <code>common.js</code> are this site’s small helpers)</summary><pre><code></code></pre>';
+  details.querySelector('pre code').textContent = code;
+  if (!new URLSearchParams(location.search).has('shot')) document.querySelector('main').append(details);
+}
+
+// The width to draw a diagram at in an element: its own (less the panel's padding) where that's
+// narrower than asked, as on a phone, so the text keeps its size instead of shrinking with the drawing.
+export function fitted(el, width = 720) {
+  const w = el?.clientWidth;
+  return typeof w === 'number' && w > 0 ? Math.min(width, Math.max(300, Math.floor(w - 12))) : width;
+}
+
+// levels() and profiles(), drawn by a tree's plot: `bandDiagram` and `levelChart` from its
+// driftlet/plot, and `layout(sol)` reading a result's regions and species in that tree's way:
+// { regions, faces, name(species) → its typeset name, role(species) → { role, slot } }.
+export function drawings({ bandDiagram, levelChart, layout }) {
+  // A level diagram from driftlet/plot into an element.
+  function levels(el, sol, opts = {}) {
+    el.innerHTML = bandDiagram(sol, { height: 380, ...opts, width: fitted(el, opts.width ?? 720) });
+  }
+
+  // Concentration profiles drawn like the level diagrams (same layout, x axis and species colours),
+  // so they line up beneath them: levelChart() takes any lines as traces. Each entry of `species` is
+  // a name, or { name, c, label, kind } to draw some other profile in that species' colour (kind
+  // 'standard' draws it thin), or { c, label, kind, role } for a profile of no species (role
+  // 'redox', or none for muted). `scale` converts units; `log` draws log₁₀, with powers of ten.
+  function profiles(el, sol, { species, title, ylabel = 'concentration (mol/m³)', range, xlim, scale = 1, log = false, labels = {}, width = 720, height = 300 }) {
+    const f = log ? (c) => (c > 0 ? Math.log10(c * scale) : NaN) : (c) => c * scale;
+    const lay = layout(sol);
+    const series = species.map((entry) => {
+      const { name, c = sol.c[name], label = labels[name] ?? `c_{${lay.name(name)}}`, kind = 'level', role } = typeof entry === 'string' ? { name: entry } : entry;
+      return { id: `c:${name}:${label}`, label, kind, ...(name === undefined ? { role, slot: 0 } : lay.role(name)), y: Array.from(c, f) };
+    });
+    if (!range) {
+      const [xs, xe] = xlim ?? [sol.x[0], sol.x.at(-1)];
+      const shown = series.flatMap((s) => s.y.filter((v, g) => Number.isFinite(v) && sol.x[g] >= xs && sol.x[g] <= xe));
+      const lo = Math.min(...shown), hi = Math.max(...shown);
+      // (from 0, padded on the far side: below for data all negative, where 1.08 × hi clipped its top)
+      const a = Math.min(0, lo), b = Math.max(0, hi), pad = 0.08 * (b - a);
+      range = log ? [Math.floor(lo - 0.2), Math.ceil(hi + 0.2)] : b > a ? [b > 0 ? a : a - pad, b > 0 ? b + pad : b] : [0, 1];
+    }
+    const tr = { x: sol.x, series, regions: lay.regions, faces: lay.faces, range };
+    el.innerHTML = levelChart(tr, { width: fitted(el, width), height, title, ylabel, range, xlim, ytick: log ? powerOfTen : undefined });
+  }
+  return { levels, profiles };
+}
+const superscript = (n) => String(n).replace(/[-0-9]/g, (d) => '⁻⁰¹²³⁴⁵⁶⁷⁸⁹'['-0123456789'.indexOf(d)]);
+const powerOfTen = (v) => (Number.isInteger(v) ? `10${superscript(v)}` : '');
+
+// A slider's value from the URL (?V=0.4), for sharing a state or taking a screenshot.
+// Whether an element is on screen, for a drawing loop that runs on by itself (the particles):
+// it skips its work while scrolled away or hidden.
+export function onScreen(el) {
+  let seen = true;
+  if (typeof IntersectionObserver === 'function') new IntersectionObserver(([e]) => (seen = e.isIntersecting)).observe(el);
+  return () => seen && !document.hidden;
+}
+
+// ?t=… runs a transient straight to that time (a state to share, or a screenshot's): for the
+// first run only. A restart plays from the start (it had jumped back there and stopped again).
+let jumped = false;
+export function jumpTo() {
+  const t = jumped ? 0 : +new URLSearchParams(location.search).get('t') || 0;
+  jumped = true;
+  return t;
+}
+export const jumpPending = () => !jumped && +new URLSearchParams(location.search).get('t') > 0;
+
+export function fromQuery(input) {
+  const v = new URLSearchParams(location.search).get(input.id);
+  if (v !== null) input.value = v;
+}
+
+// ?shot: just the title and the figures (for the gallery's thumbnails and the README).
+if (new URLSearchParams(location.search).has('shot')) {
+  const style = document.createElement('style');
+  style.textContent = 'nav.site, main > p, main > ul, main > h2, .controls, details.code, .illustration, .sketch { display: none !important; } h1 { margin-bottom: 10px; }';
+  document.head.append(style);
+}
+
+// A live demo's pause: a button in its controls, and a pause of its own while the demo is
+// scrolled out of view or the tab is hidden (back on when it returns, unless paused by hand), so
+// a page doesn't keep a CPU busy unseen. The demo's frame loop asks `paused` before requesting its
+// next frame; `resume` (called when it's unpaused) restarts the loop where it stopped. `watch` is
+// the element whose visibility counts (default: the controls' section, or the page).
+export function pauser(controls, resume, { watch } = {}) {
+  let byHand = false, hidden = false, offscreen = false;
+  const button = document.createElement('button');
+  button.id = `${controls.id || 'controls'}-pause`;
+  button.type = 'button';
+  const paused = () => byHand || hidden || offscreen;
+  const update = (was) => {
+    button.textContent = byHand ? 'resume' : 'pause';
+    if (was && !paused()) resume();
+  };
+  button.addEventListener('click', () => {
+    const was = paused();
+    byHand = !byHand;
+    update(was);
+  });
+  // (Screenshots and ?t= states run headless on virtual time: never pause those.)
+  if (!new URLSearchParams(location.search).has('shot')) {
+    document.addEventListener('visibilitychange', () => {
+      const was = paused();
+      hidden = document.hidden;
+      update(was);
+    });
+    const target = watch ?? controls.closest?.('section') ?? document.querySelector('main');
+    // (Where there's no IntersectionObserver, as in a test's stub document, it just keeps running.)
+    if (typeof IntersectionObserver !== 'undefined' && target) {
+      new IntersectionObserver(([entry]) => {
+        const was = paused();
+        offscreen = !entry.isIntersecting;
+        update(was);
+      }).observe(target);
+    }
+  }
+  update(false);
+  controls.append(button);
+  return { get paused() { return paused(); } };
+}
+
+// The device's slice in cell notation, from its definition (the one the solver is given), so the
+// caption under a page's sketch can't drift from the model: each region (layers of one name
+// merged) and its thickness (not a metal's: it's one cell, whatever its length), between what
+// holds each end. `names` renames a region or an end
+// (by kind, 'contact', 'bath', 'closed', or by side, 'left', 'right'); `face(interface)` names a
+// face worth showing (a membrane), or not. Either tree's definition: 1.x's materials and its list
+// of interfaces, or 2.0's library pieces (materials merged by name) and faces keyed 'A|B'.
+export function sliceNotation(def, names = {}, face = () => undefined) {
+  const parts = [];
+  const materials = Object.assign({}, ...(def.library ?? []).map((piece) => piece.materials), def.materials);
+  const metal = (m) => materials[m]?.conductor !== undefined;
+  const faceAt = (i) => (Array.isArray(def.interfaces) ? def.interfaces[i] : def.interfaces?.[`${def.regions[i].name}|${def.regions[i + 1].name}`]);
+  def.regions.forEach((r, i) => {
+    const f = i > 0 ? face(faceAt(i - 1) ?? {}) : undefined;
+    if (f) parts.push({ n: f });
+    const n = names[r.name ?? r.material] ?? r.name ?? r.material, last = parts.at(-1);
+    if (last && last.n === n && last.L !== undefined) last.L += r.length;
+    else parts.push({ n, L: metal(r.material) ? undefined : r.length });
+  });
+  const size = (L) => {
+    const [s, u] = L >= 1e-3 ? [1e3, 'mm'] : L >= 1e-6 ? [1e6, 'µm'] : [1e9, 'nm'];
+    return `${+(L * s).toPrecision(2)} ${u}`;
+  };
+  const end = (c, side) => names[side] ?? (c?.bath ? names.bath ?? 'bath' : c?.terminal || c?.V !== undefined ? names.contact ?? 'contact' : names.closed ?? 'closed');
+  const keep = (t) => t.replaceAll(' ', ' ').replaceAll('-', '‑'); // (each part on one line)
+  return [end(def.contacts?.left, 'left'), ...parts.map((p) => (p.L === undefined ? p.n : `${p.n} ${size(p.L)}`)), end(def.contacts?.right, 'right')].map(keep).join(' | ');
+}

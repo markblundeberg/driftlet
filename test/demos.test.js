@@ -3,14 +3,17 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
+import { pageTreeOf } from '../tools/trees.js';
 
 // Every demo page is a worked example, so it must keep running: its module script runs here
 // against a stand-in DOM (inputs take the values written in the page; canvases accept anything),
 // through a few animation frames, and must not throw. Pages with level diagrams must draw them.
+// These are the pages on 1.x (src/); a page ported to 2.0 (its script imports '../src2/',
+// tools/trees.js) runs in test2/demos.test.js, with its theory test.
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const demos = join(root, 'demos');
-const pages = readdirSync(demos).filter((f) => f.endsWith('.html') && f !== 'index.html');
+const pages = readdirSync(demos).filter((f) => f.endsWith('.html') && f !== 'index.html' && pageTreeOf(readFileSync(join(demos, f), 'utf8')) === 'src');
 
 // Anything: every property is another stand-in, calls return one, and assignments are kept.
 function anything(record) {
@@ -108,6 +111,7 @@ for (const page of pages) {
 // script, up to where it needs a page, is run against the claims its text makes.
 async function pageTheory(page, names) {
   const html = readFileSync(join(demos, page), 'utf8');
+  assert.equal(pageTreeOf(html), 'src', `demos/${page} runs on 2.0 now: its theory test belongs in test2/demos.test.js`);
   const script = /<script type="module">([\s\S]*?)<\/script>/.exec(html)[1];
   const at = (path) => pathToFileURL(join(root, path)).href;
   const head = script
@@ -337,27 +341,7 @@ test('demos/rde.html: the Koutecký–Levich and Tafel analysis gives back k⁰ 
   assert.ok(Math.abs(newman - 1.03) < 0.005 && Math.abs(Dr / Do - 1.19) < 0.005 && Math.abs(Math.cbrt((Dr / Do) * (Dr / Do)) - 1.12) < 0.005, `${newman}, ${Dr / Do}`);
 });
 
-test('demos/randles.html: the Randles circuit, from the physics, is the simulated spectrum, as the page says', async () => {
-  const { atRest, randles, fs } = await pageTheory('randles.html', ['atRest', 'randles', 'fs']);
-  // "under 1% across these controls" (the corners of the sliders, and the middle)
-  for (const p of [{ k0: 1, salt: 10, L: 3.2e-6 }, { k0: 1, salt: 10, L: 316e-6 }, { k0: 1e-4, salt: 1000, L: 316e-6 }, { k0: 1e-4, salt: 10, L: 3.2e-6 }, { k0: 1e-2, salt: 100, L: 17.8e-6 }]) {
-    const dev = atRest(p), th = randles(p), { Z } = dev.impedance(fs);
-    const worst = Math.max(...fs.map((f, k) => {
-      const z = th.Z(f);
-      return Math.hypot(Z.re[k] - z.re, Z.im[k] - z.im) / Math.hypot(z.re, z.im);
-    }));
-    assert.ok(worst < 1e-2, `${JSON.stringify(p)}: within ${worst}`);
-  }
-  // At the start: "the dip between the arcs sits about 11% beyond R_s + R_ct"; "the phase plot's tall peak ...
-  // at 1/(2πC_dl√(R_s(R_s + R_ct))), near 1 kHz"; "the corner ... 37 Hz"
-  const th = randles({ k0: 0.01, salt: 100, L: 10 ** 1.75 * 1e-6 }), ft = Array.from({ length: 4001 }, (_, k) => 10 ** (-2 + k / 500)), z = ft.map(th.Z);
-  const fRC = 1 / (2 * Math.PI * th.Rct * th.Cdl);
-  let dip = null;
-  for (let k = 1; k < z.length - 1; k++) if (ft[k] < fRC && -z[k].im < -z[k - 1].im && -z[k].im < -z[k + 1].im) dip = z[k];
-  const ph = z.map((w) => -Math.atan2(w.im, w.re)), peak = ft[ph.indexOf(Math.max(...ph.slice(1000)))];
-  const formula = 1 / (2 * Math.PI * th.Cdl * Math.sqrt(th.Rs * (th.Rs + th.Rct)));
-  assert.ok(Math.abs(dip.re / (th.Rs + th.Rct) - 1.11) < 0.02 && Math.abs(peak / formula - 1) < 0.02 && peak > 800 && peak < 1500 && Math.abs(fRC - 37) < 1, `${dip.re / (th.Rs + th.Rct)}, ${peak} against ${formula}, ${fRC}`);
-});
+// (demos/randles.html runs on 2.0: its theory test is test2/demos.test.js's)
 
 test('demos/corrosion.html: the mixed potential and the Evans diagram against their closed forms, as the page says', async () => {
   const { Device, FARADAY, GAS_CONSTANT } = await import('../src/index.js');
