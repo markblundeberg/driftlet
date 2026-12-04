@@ -40,6 +40,7 @@
 //     tabulates them).
 import { FARADAY, GAS_CONSTANT, AVOGADRO } from './constants.js';
 import { powr } from './pow.js';
+import { optionsProblem } from './options.js';
 
 export const SEMICONDUCTORS = Object.freeze({
   Si: Object.freeze({ epsr: 11.9, Eg: 1.1242, chi: 4.05, Nc: 2.86e19, Nv: 3.10e19, mun: 1500, mup: 450, source: 'Nc, Nv, Eg: Green 1990, Table I (opened); epsr, chi, mobilities: Sze 1981 via 1.x (not opened)' }),
@@ -57,7 +58,14 @@ const WITH_T = {
   GaAs: { dEg: (T) => -varshni(5.405e-4, 204)(T), nc: 1.5, nv: 1.5, gn: 1.0, gp: 2.1 },
 };
 
-export function semiconductor(name, { material = name, T = 300 } = {}) {
+const SEMICONDUCTOR_OPTIONS = new Set(['material', 'T']);
+export function semiconductor(name, options = {}) {
+  // (an option it doesn't take, or a T that isn't a number, is refused: a misspelt option came back as
+  // the 300 K piece, and T: '350' as a material whose T was a string, where 1.x refused both)
+  const problem = optionsProblem('semiconductor', options, SEMICONDUCTOR_OPTIONS);
+  if (problem) throw new RangeError(problem);
+  const { material = name, T = 300 } = options ?? {};
+  if (typeof T !== 'number') throw new RangeError(`semiconductor: T is a number of kelvin, got the ${typeof T}${typeof T === 'string' ? ` '${T}'` : ''}`);
   const sc = SEMICONDUCTORS[name];
   if (!sc) throw new RangeError(`semiconductor: no data for '${name}' (${Object.keys(SEMICONDUCTORS).join(', ')})`);
   if (!(T >= 150 && T <= 500)) throw new RangeError(`semiconductor: T from 150 to 500 K (its temperature laws' range), got ${T}`);

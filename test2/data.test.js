@@ -176,3 +176,11 @@ test('a lit silicon cell’s voltage slope follows Green’s temperature coeffic
   const gamma = (-(slope - VT * dlnJ) * T - 1.206 + V) / VT;
   closeTo(gamma, 2.09, 0.1, 'silicon cell γ');
 });
+
+test("semiconductor() refuses an option it doesn't take and a temperature that isn't a number", () => {
+  // (a misspelt option came back as the 300 K piece, and T: '350' as a material whose T was a string:
+  // 1.x refused both; 2.0/data-test)
+  assert.throws(() => semiconductor('Si', { Temprature: 350 }), /"Temprature" is not an option: did you mean T\?/);
+  assert.throws(() => semiconductor('Si', { T: '350' }), /T is a number of kelvin, got the string '350'/);
+  assert.equal(semiconductor('Si', { T: 350 }).materials.Si.T, 350);
+});
