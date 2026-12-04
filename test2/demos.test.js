@@ -250,14 +250,14 @@ test('demos/redox.html: each cycle against the same experiment worked out apart 
     const top = Math.max(...th.I.map(Math.abs));
     return { worst: Math.max(...sim.t.map((t, j) => Math.abs(sim.I[j] - at(t)) / top)), sim: peaks(sim), th: peaks(th) };
   };
-  // ("no double layer, so no charging current"): 2.0 writes a metal's face as a capacitor; the page's holds
-  // next to no charge, uncharged at rest (zero charge stated against the couple there, which is E° with
-  // equal iron), so the sweep stays the Butler–Volmer and diffusion the theory works out (a real 0.2 F/m²
-  // layer is ten times the theory's current at k0 1e-6: Frumkin's effect, Fe³⁺ being 3+)
+  // ("no double layer, so no charging current"): the page's face is uncharged (phi: 'uncharged', no double
+  // layer), so the sweep is the Butler–Volmer and diffusion the theory works out, and at rest it sits at E°
+  // with equal iron, holding no charge (a real 0.2 F/m² layer is ten times the theory's current at k0 1e-6:
+  // Frumkin's effect, Fe³⁺ being 3+). Before, 2.0 had no such face, and the page held C = 1e-4 F/m².
   const { compile, FARADAY } = await import('../src2/index.js'), { IONS } = await import('../src2/kit.js');
   const rest = atRest(compile(electrode(1e-3, 10 ** 1.25 * 1e-6)));
   const charge = rest.electrodes['Pt|stagnant layer'].charge, E0 = (IONS['Fe3+'].mu0 - IONS['Fe2+'].mu0) / FARADAY;
-  assert.ok(Math.abs(charge) < 1e-12 && Math.abs(rest.terminals.left.V - E0) < 1e-12, `at rest: the face's charge ${charge} C/m², E ${rest.terminals.left.V} against E° ${E0}`);
+  assert.ok(charge === 0 && Math.abs(rest.terminals.left.V - E0) < 1e-12, `at rest: the face's charge ${charge} C/m², E ${rest.terminals.left.V} against E° ${E0}`);
   // within 1% of the peak current, at the controls' corners and the review's worst setting (the rest is migration)
   for (const [v, L, k0] of [[1e-3, 10 ** 0.5, 1e-6], [0.1, 1000, 10], [10, 10 ** 1.25, 1e-3], [10, 1000, 10], [0.1, 10 ** 1.25, 1e-3], [1e-2, 10 ** 2.25, 10]]) {
     const g = gap(v, k0, L * 1e-6);

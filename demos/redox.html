@@ -87,9 +87,9 @@
     current is for a first sweep through a solution of one form of the couple; here each cycle starts from
     what the last left at the surface, and the peaks are 1.7 to 1.8 times its value for 5 mM.)</p>
   <p>What it leaves out: an ideal solution, without the acid real Fe³⁺ needs to stay in solution (in 1 M HCl
-    its formal potential is nearer 0.70 V than the tables' 0.77); next to no double layer (0.01 µF/cm², a
-    two-thousandth of a real one's), so no charging current (every real voltammogram's baseline: about 2% of
-    the peak at 10 V/s) and none of the Frumkin effect a real one's diffuse layer has on the ions' supply; the platinum's own oxide at the top
+    its formal potential is nearer 0.70 V than the tables' 0.77); no double layer (the platinum's face holds
+    no charge), so no charging current (every real voltammogram's baseline: about 2% of the peak at 10 V/s)
+    and none of the Frumkin effect a real one's diffuse layer has on the ions' supply; the platinum's own oxide at the top
     of the window; and a reference electrode at the stagnant layer's far edge, so the ohmic drop is the
     layer's alone.</p>
   <p>The first level diagram is electronic: the platinum's Fermi level, and the couple's redox level, the
@@ -110,7 +110,7 @@
 </main>
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
-import { ohmic, bath, half, aqueous, metal, IONS, WATER_EPSR } from '../src2/kit.js';
+import { ohmic, bath, half, aqueous, metal, IONS } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
 import { levels, profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common2.js';
 
@@ -119,15 +119,12 @@ const iron = half('Fe3+ + e- = Fe2+');
 // is φ in the bulk when Cl⁻ sits at V_Cl⁻ − φ = −(μ°_Cl⁻ + RT ln(c/c_ref))/F above it (with table μ°,
 // the SHE level in a solution is φ). So every level below is a potential against SHE.
 const T = 298.15, RT = GAS_CONSTANT * T, span = 0.5; // V: the sweep's reach either side of rest
-// The face: no double layer to speak of. 2.0 writes a metal's face as a capacitor with its diffuse layer;
-// this one's is 2,000 times smaller than a real one's (0.01 µF/cm² against about 20), so it holds next
-// to no charge: no charging current, and no Frumkin effect from a diffuse layer's potential.
-const Cdl = 1e-4; // F/m²
 const ironBulk = (c) => ({ 'K+': 500, 'Cl-': 500 + 5 * c, 'Fe3+': c, 'Fe2+': c }); // 5 mM of each iron ion here
 const bulk = ironBulk(5);
 const she = (b = bulk) => -(IONS['Cl-'].mu0 + RT * Math.log(b['Cl-'] / 1000)) / FARADAY;
-// The face is uncharged at rest: its zero charge is at 0 V against the iron couple at the bulk's iron,
-// where the electrode rests.
+// The face holds no double layer (phi: 'uncharged'): no charge on the platinum, so no charging
+// current and no Frumkin effect, the iron couple's reaction carrying the whole current, as the theory
+// below has it.
 const electrode = (k0, L, b = bulk) => ({
   T,
   library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
@@ -137,8 +134,7 @@ const electrode = (k0, L, b = bulk) => ({
   ],
   interfaces: {
     'Pt|stagnant layer': {
-      capacitance: { C: Cdl, zeroCharge: { E: 0, vs: { ...iron, at: { 'Fe3+': b['Fe3+'], 'Fe2+': b['Fe2+'] } } } },
-      diffuse: { epsr: WATER_EPSR },
+      phi: 'uncharged',
       reactions: [{ ...iron, k0, alpha: 0.5 }],
     },
   },
