@@ -868,6 +868,15 @@ step before's ulp. Without it, fixed steps at a held current beside a strictly n
 electrolyte were refused at a flux cut on a coin flip of which box's correction cancelled exactly
 (stress2's react 1, every step of 1e-13 to 1e-10 s).
 
+On a short step a closed charge cluster can use charge continuity in place of one Gauss row.
+With all terminal voltages prescribed, the replacement row reads the sum of charge rates alone.
+The cluster's total charge is fixed, so both charge increments in the summed BDF2 balance are zero.
+Feeding the computed previous increment
+back into that row divided its roundoff by the trial step length. At a nearly uncharged Fe redox
+face this produced a current defect even while the sampled voltage was still at open circuit.
+The individual balances retain their BDF2 history and the step still audits their physical budgets.
+The alternate discretization with current or series-resistance terminal rows retains its history term.
+
 A cold call solves Gauss, ties, and independent initial storage together in `step-start.js`.
 An ideal species link preserves the combined initial amount at its endpoints during this
 projection. A held contact's species supply includes its half-cell storage change. Both

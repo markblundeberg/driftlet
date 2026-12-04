@@ -42,9 +42,10 @@
 //
 // The rule (projectStart in step-start.js, stepEquation in step-equation.js): one Gauss row of each
 // closed cluster becomes its charge continuity, Σ z·F over its sources' rows (F their net outflow
-// rates), in the step less (b/h)·ΔQ_old, the history term, so that with the cluster's balance rows
-// it says exactly that Q doesn't change (Σ z·(each balance row) = a·ΔQ − b·ΔQ_old + h·Σ z·F): the
-// start's neutrality carried, not repaired, and a row of order one at every h.
+// rates). The time discretization of the cluster's summed balances is
+// a·ΔQ − b·ΔQ_old + h·Σ z·F = 0. With all terminal voltages prescribed, the replacement directly
+// enforces Σ z·F = 0. Charge roundoff left in the previous increment follows the homogeneous
+// recurrence ΔQ = (b/a)·ΔQ_old. With I or R rows the step keeps its history term b·ΔQ_old/h.
 // Pure floating plates whose terminal voltage is a border unknown. For these the
 // terminal row can hold continuity across the whole window. Its storage must
 // be exactly the charge booked on eligible Gauss boxes: no held ionic storage,
