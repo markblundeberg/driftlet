@@ -15,8 +15,8 @@
 // against one call: "a chain of calls measures as one call does"), and their steps capped at a fraction
 // of P's own mean step over the same stretch (A's an eighth at the full gap, B's 0.4): where the drive's
 // knots or the first steps' growth set P's steps and not its tolerance, a reference at a tighter rtol
-// alone takes the very same steps, and a comparison that can't disagree would count as kept (a third of
-// the first sample's cases). A reference that still takes under twice P's steps judges nothing. For each promised quantity q with P's scale s (computed here from the head's words, not
+// alone takes the very same steps, and a comparison that can't disagree would count as kept (7 of the
+// first sample's 54 kept cases). A reference that still takes under twice P's steps judges nothing. For each promised quantity q with P's scale s (computed here from the head's words, not
 // read from advance's judgment; a potential's excursion is the peak advance carries, checked from below
 // against the motion between the start and the end):
 //   error = |P − A|, u = |A − B| (what the reference says of itself: where the error goes as rtol, A's
