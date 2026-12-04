@@ -341,8 +341,11 @@ function draw() {
   });
   // the bands, and the capacitance against frequency, at E
   // (from the measured state nearest E)
+  // (from the measured state nearest E, once per E: the fit's range and the circuit redraw without it)
   const near = pts.reduce((a, q) => (Math.abs(q.E - E) < Math.abs(a.E - E) ? q : a));
-  const [here] = measure(p, fd, [E], near.sol), sol = here.sol;
+  run.at ??= new Map();
+  if (!run.at.has(E)) run.at.set(E, measure(p, fd, [E], near.sol)[0]);
+  const here = run.at.get(E), sol = here.sol;
   levels(document.getElementById('levels'), sol, { energy: true, xlim: [Lsi - 2e-6, Lsi], title: `at E = ${signed(E)} V` });
   const series = here.Z.map((z, k) => uF(reading(z, fd[k], 'series'))), parallel = here.Z.map((z, k) => uF(reading(z, fd[k], 'parallel')));
   const C0 = th.C(E), ft2 = Array.from({ length: 201 }, (_, k) => 10 ** (2 + k / 40)), top = 1.2 * Math.max(...series, ...parallel);
