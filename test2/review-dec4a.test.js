@@ -219,3 +219,24 @@ test('F5: a paced loop handed one pulse warns advance.past-waveform once, on the
   assert.ok(w);
   assert.match(w.message, /so if you meant it to start now, shift\(wave, r\) starts a wave at r's time \(said once along a chain of calls: frames of one drive, each handed the whole wave, lose nothing\)$/);
 });
+
+// F6: a held V read back through unscale in r.terminals and a state's controls (0.5, as typed), but a
+// trace pushed V̂·V_T: 0.49999999999999994. Every row of a trace's held V now reads as typed.
+test('F6: a trace\'s held V reads back as typed, as r.terminals does (0.5 V read 0.49999999999999994 in the trace)', async () => {
+  const { units } = await import('../src2/index.js');
+  const { ohmic, semiconductor, ramp } = kit;
+  const dev = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], grid: { hmin: 4e-9, hmax: 80e-9 } });
+  const rest = dev.solve();
+  // (0.5 and 0.45 are among the values V/V_T·V_T doesn't return at 300 K)
+  for (const V of [0.5, 0.45, 0.3]) for (const promise of [true, false]) {
+    const r = dev.advance({ from: rest, by: 1e-9, V: { right: V }, record: { every: 2.5e-10 }, promise });
+    assert.ok(r.ok, r.reason);
+    assert.equal(r.terminals.right.V, V);
+    assert.deepEqual(r.trace.terminals.right.V, r.trace.terminals.right.V.map(() => V), `V ${V}, promise ${promise}`);
+  }
+  // a ramp's rows read the wave's own values, its last its end, as typed
+  const r = dev.advance({ from: rest, by: 1e-9, V: { right: ramp({ from: 0, to: 0.5, duration: 1e-9 }) }, record: { every: 1e-10 } });
+  assert.ok(r.ok, r.reason);
+  assert.equal(r.trace.terminals.right.V.at(-1), 0.5);
+});

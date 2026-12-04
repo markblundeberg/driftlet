@@ -546,6 +546,7 @@ import { stepEquation } from './step-equation.js';
 import { stateFacts } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
+import { unscaled } from './unscale.js';
 import { solve, chargedAtRest, coldCharge, exhaustedReactant } from './steady.js';
 import { stability } from './stability.js';
 import { stateCurrent } from './state-current.js';
@@ -1951,7 +1952,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (promised) voltageAt(time, true);
       stateAt(time, true);
       for (let k = 0; k < nt; k++) {
-        trace.V[k].push((L.terminalSlot[k] >= 0 ? old.u[L.terminalSlot[k]] + old.uLo[L.terminalSlot[k]] : old.V[k]) * model.VT);
+        trace.V[k].push(L.terminalSlot[k] >= 0 ? (old.u[L.terminalSlot[k]] + old.uLo[L.terminalSlot[k]]) * model.VT : unscaled(old.V[k], model.VT));
         trace.current[k].push(reading ? reading.current[k] : coarseI[k]);
         if (promised) {
           trace.currentError[k].push(reading ? reading.error[k] : NaN);
@@ -1994,7 +1995,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     trace.t.push(time);
     for (let k = 0; k < nt; k++) {
-      trace.V[k].push((L.terminalSlot[k] >= 0 ? old.u[L.terminalSlot[k]] + old.uLo[L.terminalSlot[k]] : old.V[k]) * model.VT);
+      trace.V[k].push(L.terminalSlot[k] >= 0 ? (old.u[L.terminalSlot[k]] + old.uLo[L.terminalSlot[k]]) * model.VT : unscaled(old.V[k], model.VT));
       trace.current[k].push(current[k]);
       if (promised) {
         trace.currentError[k].push(error[k]);
@@ -2025,7 +2026,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     trace.t.push(at);
     for (let k = 0; k < nt; k++) {
       const ts = L.terminalSlot[k], dq = trace.prev[k], dqPrev = trace.prevBefore[k];
-      trace.V[k].push((ts >= 0 ? (w0 ? w0 * (candidate.u[ts] + candidate.uLo[ts]) : 0) + w1 * (older.u[ts] + older.uLo[ts]) + w2 * (old.u[ts] + old.uLo[ts]) : trace.denseV[k]) * model.VT);
+      trace.V[k].push(ts >= 0 ? ((w0 ? w0 * (candidate.u[ts] + candidate.uLo[ts]) : 0) + w1 * (older.u[ts] + older.uLo[ts]) + w2 * (old.u[ts] + old.uLo[ts])) * model.VT : unscaled(trace.denseV[k], model.VT));
       trace.current[k].push(q > 0 ? -dqPrev * ((2 * s - h) / (hp * (hp + h))) + dq * ((2 * s + hp) / (h * (h + hp))) : dq / h);
       trace.passed[k].push(trace.passedBefore[k] + (q > 0 ? -dqPrev * w0 + dq * w2 : (dq * s) / h));
     }
