@@ -91,6 +91,7 @@ test('1.x option renames, every key on every verb: each names an option that ver
   };
   const keys = [...new Set(Object.values(OPTION_RENAMES).flatMap((t) => Object.keys(t)))];
   assert.ok(keys.length >= 12, keys.join(', '));
+  const OWN = { impedance: ['profiles'] }; // (stability's 1.x profiles became modes; impedance's is its own, 2.0.0)
   const SAMPLE = { rtol: 1e-4, maxStep: 1e-10, initialStep: 1e-12, maxAttempts: 1000, maxSteps: 100, record: { every: 1e-9 }, terminal: 'right', omega: [1], shifts: [{ re: 0, im: 1 }] };
   // (an option a verb takes is never refused as not one: its value may still be refused, or clash)
   const takes = (verb, target) => {
@@ -108,6 +109,9 @@ test('1.x option renames, every key on every verb: each names an option that ver
       if (renamed) {
         assert.ok(message.startsWith(`${verb}: ${renamed.say}`), `${verb}({ ${k} }): ${message}`);
         takes(verb, renamed.to);
+      } else if (OWN[verb]?.includes(k)) {
+        // (a key another verb renames that this verb takes itself: its value, 1, is refused, by name)
+        assert.ok(message.startsWith(`${verb}: ${k} is `), `${verb}({ ${k} }): ${message}`);
       } else {
         assert.match(message, new RegExp(`^${verb}: "${k}" is not an option`), `${verb}({ ${k} }): ${message}`);
         const near = /did you mean ([\w.]+)\?/.exec(message)?.[1];
@@ -214,6 +218,7 @@ const SPELLINGS = [
   ['advance maxSteps', (dev) => dev.advance({ from: dev.solve(), by: 1e-9, maxSteps: 10 })], ['advance probes', (dev) => dev.advance({ from: dev.solve(), by: 1e-9, probes: [] })],
   ['impedance frequencies', (dev) => dev.impedance({ from: dev.solve(), frequencies: [1] })], ['stability frequencies', (dev) => dev.stability({ from: dev.solve(), frequencies: [1] })],
   ['branch maxSteps', (dev) => dev.branch({ from: dev.solve(), to: 0.1, maxSteps: 10 })],
+  ["impedance's r.profiles", (dev) => dev.impedance({ from: dev.solve(), f: [1] }).profiles],
   ['stability profiles', (dev) => dev.stability({ from: dev.solve(), profiles: true })], ["a mode's profiles", (dev) => dev.stability({ from: dev.solve() }).modes[0].profiles],
   ['sol.current', (dev) => dev.solve().current], ['sol.terminalVoltage', (dev) => dev.solve().terminalVoltage], ['sol.converged', (dev) => dev.solve().converged],
   ['sol.contacts', (dev) => dev.solve().contacts], ['a failed result\'s terminals', (dev) => failed(dev).terminals],
@@ -272,7 +277,6 @@ const PENDING = [
   ["a port's window of no width", LATER, () => compile(salt({ ports: { p: { region: 'cell', window: [5e-7, 5e-7], capacitance: { C: 0.2, zeroCharge: 0 }, V: 0 } } })), /window|width/],
   ["a port's `area` as a profile", LATER, () => compile(salt({ ports: { p: { region: 'cell', window: [2e-7, 8e-7], area: { x: [0, 1e-6], values: [1e6, 1e6] }, capacitance: { C: 0.2, zeroCharge: 0 }, V: 0 } } })), /area|profile/],
   ['custom statistics', LATER, () => { const s = salt(); compile({ ...s, library: undefined, species: s.library[0].species, materials: { water: { ...s.library[0].materials.water, statistics: [{ type: 'custom', evaluate: () => 0 }] } } }); }, /extensions/],
-  ['impedance `profiles`', LATER, (dev) => dev.impedance({ from: dev.solve(), f: [1], profiles: true }), /profiles/],
   // (each a stub that throws, as the retired kit pieces are, so that the import works and the call says why)
   ['`perovskiteCell`, `PEROVSKITE_SCANS`, `hysteresis`', NOT_YET, () => { for (const f of [() => kit.perovskiteCell(), () => kit.hysteresis(), () => kit.PEROVSKITE_SCANS.full]) assert.throws(f, /planned for driftlet 2\.0\.0 and not built yet/); kit.perovskiteCell(); }, /planned for driftlet 2\.0\.0 and not built yet/],
 ];

@@ -1484,7 +1484,7 @@ Every verb takes one options object and returns one **result**:
 - **`numerics`** holds each verb's solver internals by name; an unknown one is refused with the
   list. The knobs that are the call's own (`rtol`, `maxStep`, `budgetMs`) are at the top level.
 
-For example, a silver nitrate cell between silver electrodes: its impedance spectrum, then the
+For example, a silver nitrate cell between silver electrodes: its impedance spectrum and the salt's swing inside, then the
 current transient after a voltage step.
 
 ```js
@@ -1506,6 +1506,9 @@ const rest = dev.solve();
 
 const z = dev.impedance({ from: rest, f: [0.01, 1e4] });
 console.log(z.f.map((f, k) => `${f} Hz: ${z.Z.re[k].toExponential(3)} ${z.Z.im[k].toExponential(3)}i Ω·m²`).join('; ')); // => 3.228e-4 -2.051e-7i, 1.521e-4 -2.044e-6i
+// inside, per volt: the salt's swing at the right electrode, spanning the cell at 10 mHz, a thin skin at 10 kHz
+const zp = dev.impedance({ from: rest, f: [0.01, 1e4], profiles: true });
+console.log(zp.points.map(({ profile: p }) => `${Math.hypot(p.c['Ag+'].re.at(-1), p.c['Ag+'].im.at(-1)).toFixed(3)} mM/V`).join(', ')); // => 97.304 mM/V, 3.452 mM/V
 
 const run = dev.advance({ from: rest, by: 1, V: { right: 0.05 }, record: { times: [0.01, 1] } }); // one second, adaptively
 console.log(run.trace.terminals.right.current.slice(1).map((I) => I.toFixed(1)).join(', ')); // => 200.7, 143.7 (A/m², at 0.01 s and 1 s; row 0 is the start)
@@ -1632,13 +1635,14 @@ state given, $`Z = \delta V/\delta I`$ at one terminal, with I into the device.
 | `from` | required | a steady state (a solve's, a branch's point) |
 | `terminal` | `'right'` | the terminal excited and measured |
 | `f`, `omega` or `rates` | required, one of them | frequencies in Hz, angular frequencies in rad/s, or Laplace rates s (1/s, numbers or `{ re, im }`); a number or a list |
+| `profiles` | `false` | `true`: each point carries its `profile`, the response inside the device |
 
 | result field | what it holds |
 |---|---|
 | `f`, `omega` | the frequencies, Hz and rad/s |
 | `Z`, `Y` | `{ re, im }` over the frequencies (`Z.re[k]`), Ω·m² and S/m² |
 | `currents[name]` | every terminal's current (into the device) per volt at the excited one, S/m²: the transadmittances (a transistor's $`g_m`$ is `currents.right` with its base excited); `currents[terminal]` is `Y` |
-| `points[k]` | each frequency's own account: `ok`, its `roundoff`, where its current was read |
+| `points[k]` | each frequency's own account: `ok`, its `roundoff`, where its current was read; with `profiles: true`, its `profile` |
 
 Notes:
 
@@ -1654,6 +1658,16 @@ Notes:
   well inside its Debye length.
 - **A strictly neutral bulk has no displacement current of its own.** Above the frequency where
   it would set in (`r.neutralBulk` reads it), a warning says so, code `impedance.neutral-bulk`.
+- **The response inside, `profiles: true`.** Each point's `profile` holds the complex small
+  signal $`\delta X(x)`$ of every readout, the oscillation being $`\mathrm{Re}[\delta X(x)\,e^{i\omega t}]`$:
+  `phi` (V), `mu` (J/mol) and `c` (mol/m³) per node, each `{ re, im }`, the terminals' `V` (and a
+  current-held terminal's `charge`), and what the device stores by name (a face's `diffuse` excesses,
+  `gates`, `theta`; an electrode's `charge`; a port's), in the shape of a
+  [stability mode's `profile`](#stability), so one reader draws both. It is **per volt of the
+  excited terminal's $`\delta V`$**, whether a voltage or a current drives it (that terminal's `V`
+  reads 1): the profile, `Y` and `currents` are one response in one unit, and per A/m² of a
+  current drive it is the profile times `Z`. A species' voltage rail is `mu[name]` over $`z_i F`$.
+  A failed point has none. The silver nitrate cell under [Using a device](#using-a-device) reads one.
 
 ### stability
 

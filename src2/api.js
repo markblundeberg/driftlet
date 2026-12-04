@@ -13,8 +13,16 @@
 //   solve({ from?, V?, I?, R?, newtonOnly?, budgetMs?, numerics? })  state 'steady', done
 //   advance({ from?, by | to, V?, I?, R?, record?, rtol?, maxStep?, method?, step?, budgetMs?, promise?, numerics? })
 //                                                                  state 'stepped', done, trace with record
-//   impedance({ from, terminal = 'right', f | omega | rates, numerics? })   f, omega, Z, Y, currents, points
-//                                                                  (currents: every terminal's, by name, per volt of the excited one's)
+//   impedance({ from, terminal = 'right', f | omega | rates, profiles?, numerics? })   f, omega, Z, Y, currents, points
+//                                                                  (currents: every terminal's, by name, per volt of the excited one's;
+//                                                                  profiles: true, each points[k].profile, the response inside)
+// An impedance profile is a stability mode's profile in shape (src2/mode-shapes.js), so one reader
+// draws both, and sits on its point beside the point's ok and reason (a failed point has none). It is
+// per volt of the excited terminal's δV, held at a voltage or driven by a current alike (profile.terminals
+// [terminal].V is 1 + 0i): a current-driven column is divided by the δV it makes, so the profile, Y and
+// currents are one response in one unit, and per A/m² of the drive a profile is profile·Z. Typed arrays
+// and plain objects only, so it posts out of a Worker. 1.x's r.profiles[k] throws its rename. The solver's
+// raw hook, numerics.response (views of its work arrays, in slots no result names), is refused by name.
 //   stability({ from, modes?, shifts?, contour?, numerics? })       verdict, modes [{ re, im, error, profile, left }], window
 //                                                                  (each mode's shapes in the result's readouts: src2/mode-shapes.js)
 //   branch({ from, terminal = 'right', to, stability = true, budgetMs?, numerics? })  points (each with its state), events, end, done,
@@ -192,6 +200,7 @@ export const OPTION_RENAMES = {
     state: STATE,
   },
 };
+const PROFILES_MOVED = "r.profiles[k] became r.points[k].profile in 2.0: impedance({ from, f, profiles: true }), each point's response inside the device per volt of the excited terminal (phi, mu, c per node, as a stability mode's profile)";
 const STATUS_WORDS = { stepped: "an advance's (a stepped state)", carried: "a carry's (a carried state, not yet solved)", initial: 'an initial state' };
 
 function need(ok, message, E = CallError) { if (!ok) throw new E(message); }
@@ -246,7 +255,7 @@ function checkOptions(verb, opts, known, spec) {
 // numerics: a verb's solver internals, by name (src2's options less what the call sets itself)
 const RESERVED = {
   solve: ['identities', 'traceCuts', 'trace', 'budgetMs'], advance: ['t0', 't1', 'breakpoints', 'record', 'rtol', 'maxStep', 'method', 'step', 'budgetMs', 'linearDrive'],
-  impedance: ['terminals', 'omegas', 'rates', 'trace'], stability: ['modes', 'shifts', 'contour', 'traceArnoldi'], branch: ['terminal', 'to', 'trace', 'budgetMs', 'stability'],
+  impedance: ['terminals', 'omegas', 'rates', 'trace', 'response', 'profiles'], stability: ['modes', 'shifts', 'contour', 'traceArnoldi'], branch: ['terminal', 'to', 'trace', 'budgetMs', 'stability'],
 };
 const SRC2_KEYS = { solve: SOLVE_KEYS, advance: ADVANCE_KEYS, impedance: IMPEDANCE_KEYS, stability: STABILITY_KEYS, branch: BRANCH_KEYS };
 const numericsAllowed = (verb) => [...SRC2_KEYS[verb]].filter((k) => !RESERVED[verb].includes(k));
@@ -256,7 +265,9 @@ function numericsOf(verb, numerics) {
   const allowed = numericsAllowed(verb);
   for (const k of Object.keys(numerics)) {
     if (allowed.includes(k)) continue;
-    if (RESERVED[verb].includes(k) && ['rtol', 'maxStep', 'method', 'step', 'modes', 'shifts', 'contour', 'terminal', 'to', 'budgetMs', 'stability'].includes(k)) need(false, `${verb}: numerics.${k}: ${k} is the call's own, at the top level (${verb}({ ${k}, … }))`);
+    if (RESERVED[verb].includes(k) && ['rtol', 'maxStep', 'method', 'step', 'modes', 'shifts', 'contour', 'terminal', 'to', 'budgetMs', 'stability', 'profiles'].includes(k)) need(false, `${verb}: numerics.${k}: ${k} is the call's own, at the top level (${verb}({ ${k}, … }))`);
+    // (impedance's raw hook: views of its work arrays in the layout's slots, valid only inside the call)
+    if (verb === 'impedance' && k === 'response') need(false, "impedance: numerics.response is the solver's internal hook (its raw work arrays, in slots no result names): the response itself, in the result's readouts, is profiles: true (r.points[k].profile: phi, mu, c per node, per volt of the excited terminal)");
     const near = nearest(k, new Set(allowed));
     need(false, `${verb}: numerics.${JSON.stringify(k).slice(1, -1)} is not a numerics option${near ? `: did you mean ${near}?` : ''} (${verb}'s numerics: ${allowed.join(', ')})`);
   }
@@ -771,7 +782,7 @@ export class CompiledDevice {
    * @returns {ImpedanceResult}
    */
   impedance(opts) {
-    checkOptions('impedance', opts, ['from', 'terminal', 'f', 'omega', 'rates', 'numerics'], this.#model.spec);
+    checkOptions('impedance', opts, ['from', 'terminal', 'f', 'omega', 'rates', 'profiles', 'numerics'], this.#model.spec);
     need(opts !== undefined, "impedance takes one options object in 2.0: impedance({ from, f: [...] }) about a steady state (from: dev.solve(…); 2.0 doesn't solve one for you)");
     const from = this.#from(opts, 'impedance');
     this.#steady(from, 'impedance');
@@ -781,7 +792,8 @@ export class CompiledDevice {
     const terminal = opts.terminal ?? 'right';
     need(this.terminals.includes(terminal), `impedance: terminal ${JSON.stringify(terminal)}: no such terminal (this device has ${this.terminals.join(', ')})`);
     need(!this.#dead.includes(terminal), `impedance: terminal ${terminal}: ${DEAD}, so Y there is 0 at every ω by structure: read Z at a terminal that conducts${this.terminals.filter((t) => !this.#dead.includes(t)).length ? ` (${this.terminals.filter((t) => !this.#dead.includes(t)).join(', ')})` : ''}`);
-    const numerics = numericsOf('impedance', opts.numerics);
+    need(opts.profiles === undefined || typeof opts.profiles === 'boolean', `impedance: profiles is true or false (true: each point's response inside the device, r.points[k].profile), got ${JSON.stringify(opts.profiles) ?? String(opts.profiles)}`);
+    const numerics = { ...numericsOf('impedance', opts.numerics), ...(opts.profiles && { profiles: true }) };
     let raw;
     if (opts.rates !== undefined) raw = calling('impedance', this.#meta, () => impedance2(this.#model, from, { ...numerics, terminals: [terminal], rates: list('rates') }));
     else {
@@ -792,6 +804,8 @@ export class CompiledDevice {
     // (f as given: 2πf/2π is not f to the last bit)
     if (raw.ok) Object.assign(r, { ...(raw.omega && { f: opts.f !== undefined ? list('f') : Array.from(raw.omega, (w) => w / (2 * Math.PI)), omega: raw.omega }), ...(raw.s && { rates: raw.s }), Z: raw.Z, Y: raw.Y, currents: currentsOf(raw, this.#model), points: raw.points });
     else for (const k of ['f', 'omega', 'Z', 'Y', 'currents', 'points']) Object.defineProperty(r, k, { get() { return failedRead(r, k); }, enumerable: false });
+    // (1.x's r.profiles[k] read undefined)
+    Object.defineProperty(r, 'profiles', { get() { throw new ResultError(PROFILES_MOVED); }, enumerable: false });
     return r;
   }
 

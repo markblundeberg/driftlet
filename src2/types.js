@@ -292,9 +292,10 @@
 
 /**
  * impedance() about a steady state: one of f (Hz), omega (rad/s) or rates (Laplace s, 1/s), a
- * number or a list; terminal 'right' by default.
+ * number or a list; terminal 'right' by default; profiles true for each point's response inside
+ * the device (points[k].profile).
  * @typedef {{ from: From, terminal?: string, f?: number | ArrayLike<number>, omega?: number | ArrayLike<number>,
- *   rates?: number | ArrayLike<number | { re: number, im: number }>, numerics?: Numerics }} ImpedanceOptions
+ *   rates?: number | ArrayLike<number | { re: number, im: number }>, profiles?: boolean, numerics?: Numerics }} ImpedanceOptions
  */
 
 /**
@@ -473,8 +474,10 @@
  */
 
 /**
- * Each frequency's own account: ok, and how its solve went.
- * @typedef {{ omega?: number, s?: { re: number, im: number }, ok: boolean, reason?: string, [detail: string]: unknown }} ImpedancePoint
+ * Each frequency's own account: ok, and how its solve went; with profiles: true, its profile, the
+ * response inside the device per volt of the excited terminal's δV (a ModeProfile's shape: the
+ * excited terminal's V is 1, another held at a voltage 0), whether a voltage or a current drives it.
+ * @typedef {{ omega?: number, s?: { re: number, im: number }, ok: boolean, reason?: string, profile?: ModeProfile, [detail: string]: unknown }} ImpedancePoint
  */
 
 /**
@@ -504,7 +507,8 @@
 /**
  * A stability mode's right vector in the result's readouts, each one's change per unit of the
  * mode's amplitude (normalised to its largest φ or level, 1 in V_T or RT): phi (V), mu (J/mol) and
- * c (mol/m³) per node, each terminal's V (0 where held at a voltage), and what it stores.
+ * c (mol/m³) per node, each terminal's V (0 where held at a voltage), and what it stores. An
+ * impedance point's profile has the same shape, per volt of its excited terminal's δV.
  * @typedef {ModeStores & { phi: ComplexArray, mu: Record<string, ComplexArray>, c: Record<string, ComplexArray>,
  *   terminals: Record<string, { V: Complex, charge?: Complex }> }} ModeProfile
  */

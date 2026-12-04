@@ -78,6 +78,7 @@ import { arnoldi, dot, norm, vector } from './kernels/arnoldi.js';
 import { pairResolution } from './row-floor.js';
 import { addTerm } from './kernels/sum.js';
 import { stabilityError } from './stability-error.js';
+import { slotReadouts } from './mode-shapes.js';
 import { assessContour, contourCount } from './stability-contour.js';
 import { dissipationForms, dissipationInertia, storageInertia } from './storage-inertia.js';
 
@@ -472,13 +473,7 @@ function refiner(p, options) {
 }
 
 function profile(model, ws, x, low) {
-  const L = model.layout, { species, grid } = model.spec;
-  const phi = vector(grid.nNodes, true);
-  const speciesArrays = () => Object.fromEntries(species.map(({ name }) => [name, vector(grid.nNodes, true)]));
-  const mu = speciesArrays(), c = speciesArrays();
-  for (const v of [phi, ...Object.values(mu), ...Object.values(c)]) {
-    v.re.fill(NaN); v.im.fill(NaN);
-  }
+  const L = model.layout, { grid } = model.spec;
   const slots = vector(L.n, true), lo = vector(L.n, true);
   let amplitude = 0;
   for (let r = 0; r < L.n; r++) {
@@ -487,60 +482,11 @@ function profile(model, ws, x, low) {
   }
   const sum = new Float64Array(2);
   normalization(slots, lo, 1 / amplitude, sum);
-  // φ and μ as r.phi and r.mu read them (readout.js solution): a face's own plane (beside a diffuse
-  // layer, an inner one) is no node's, a shared tie's removed side reads its kept one's (its offset a
-  // constant), and a held box its hold's level, which moves only where it reads a terminal's V held at
-  // its current. (Read as a node's, the plane's φ beside the salt cell's layer was its edge's δφ: 77×.)
-  const planes = new Set(L.faces.flatMap((fc) => fc.unknowns.filter((e) => (e.kind === 'phi' || e.kind === 'level') && e.tie === undefined).map((e) => e.slot)));
-  const put = (kind, sp, node, re, im) => {
-    // (a port's surface species, an index past the device's, has no profile here)
-    const out = kind === 'phi' ? phi : sp < species.length ? mu[species[sp].name] : null;
-    if (!out) return;
-    const unit = kind === 'phi' ? model.VT : model.RT;
-    out.re[node] = unit * re; out.im[node] = unit * im;
-  };
-  for (let r = 0; r < L.n; r++) {
-    if (planes.has(r) || (L.kind[r] !== 'phi' && L.kind[r] !== 'level')) continue;
-    put(L.kind[r], L.species[r], L.node[r], slots.re[r] + lo.re[r], slots.im[r] + lo.im[r]);
-  }
-  for (const fc of L.faces) for (const e of fc.unknowns) {
-    if (e.tie !== 'shared' || e.aliasNode === null) continue;
-    put(e.kind, e.species, e.aliasNode, slots.re[e.slot] + lo.re[e.slot], slots.im[e.slot] + lo.im[e.slot]);
-  }
-  for (const h of L.holds) {
-    if (h.neutral) continue;
-    const rb = L.readbacks[h.readback], f = h.level.form;
-    let re = 0, im = 0;
-    for (let j = 0; j < f.slots.length; j++) { re += f.weights[j] * (slots.re[f.slots[j]] + lo.re[f.slots[j]]); im += f.weights[j] * (slots.im[f.slots[j]] + lo.im[f.slots[j]]); }
-    put(h.kind, rb.species, rb.node, re, im);
-  }
-  // each store's change of amount (amounts.re[store.index]; NaN for a charge's, which has no row of
-  // its own): yᵀMx sums y[row]·amount over the stores of rows below n, but for a terminal held at its
-  // current, whose row stores its charge (its plate's, its boxes' Gauss readbacks) and its held boxes'
-  // supplies (layout.js): leftProfiles keeps the whole Mx as storage. c is the node's own
-  // material store's, amount@g:i, as r.c reads it: a face's beside it (an analytic layer's excess, a
-  // conductor's surface charge, an adsorbate's) books on the same row but is no concentration
-  // (read as one, the salt cell's edge node read the layer's excess, −1e-8 for 9.97 mol/m³)
-  const amounts = vector(L.stores.length, true);
-  amounts.re.fill(NaN); amounts.im.fill(NaN);
-  for (const store of L.stores) {
-    if (store.row < 0) continue;
-    for (const part of ['re', 'im']) {
-      sum[0] = sum[1] = 0;
-      for (let k = 0; k < store.inputs.length; k++) {
-        const f = store.inputs[k].form;
-        for (let j = 0; j < f.slots.length; j++) {
-          const r = f.slots[j];
-          addTerm(sum, f.weights[j] * ws.slopes[store.offset + k], slots[part][r], lo[part][r]);
-        }
-      }
-      amounts[part][store.index] = sum[0] + sum[1];
-    }
-    // (a state's store, a gate's, profiles no species; nor does a port's surface species, past the device's)
-    if (store.of !== 'species' || !(store.species < species.length) || store.isotherm || !(store.measure > 0) || !/^amount@\d+:\d+$/.test(store.id)) continue;
-    const out = c[species[store.species].name];
-    out.re[store.box] = amounts.re[store.index] / store.measure; out.im[store.box] = amounts.im[store.index] / store.measure;
-  }
+  // φ, μ and c as the result reads them, and each store's change of amount (mode-shapes.js
+  // slotReadouts; every drive held). yᵀMx sums y[row]·amount over the stores of rows below n, but for
+  // a terminal held at its current, whose row stores its charge (its plate's, its boxes' Gauss
+  // readbacks) and its held boxes' supplies (layout.js): leftProfiles keeps the whole Mx as storage.
+  const { phi, mu, c, amounts } = slotReadouts(model, ws, slots, lo);
   return { x: Float64Array.from(grid.x), phi, mu, c, slots, lo, amounts };
 }
 
