@@ -283,3 +283,76 @@ test('F4: a Debye–Hückel cold start that can\'t place a sealed ion, or HCl ne
   assert.ok(warm.ok, warm.reason);
   assert.ok(Math.abs(warm.c['H+'][5] / c - 1) < 1e-9, `H+ ${warm.c['H+'][5]} against c ${c}`);
 });
+
+// Neon's (A), behind docs-reliability's R1: the squid membrane between two baths read by Cl⁻ stalled
+// cold at "φ at the plane of face 'out|in'", where read by φ it converged. A face plane's box holds no
+// species of its own, and two Cl⁻-read baths pin no φ̂, so tier 2 put the planes at 0 while the bulk
+// beside them sat at −57.5 RT: not covariant under a global shift of φ̂. A plane tier 2 can't place
+// now starts at its diffuse layer's bulk node (ψ = 0). The two spellings are one device: the same
+// state either way.
+test('(A) a cold solve doesn\'t depend on how a bath is read: the squid membrane between baths read by Cl⁻ converges where read by φ it did, to the same state (it stalled at the face plane\'s φ row), its cold start\'s face planes at their edge\'s φ̂ under either reading', async () => {
+  const { internalsOf } = await import('../src2/api.js');
+  const { coldStart } = await import('../src2/start.js');
+  const { aqueous, bath } = kit;
+  const T = 273.15 + 18.5, IONS = ['K+', 'Na+', 'Cl-'], inside = { 'K+': 345, 'Na+': 72, 'Cl-': 61 };
+  const water = aqueous(IONS, { epsr: 0, T });
+  for (const name of ['A-', 'M+']) { water.species.push({ name, z: name === 'A-' ? -1 : 1, cRef: 1000 }); water.materials.water.species[name] = { D: 5e-10, mu0: 0 }; }
+  const solution = (c) => { const s = Object.fromEntries(IONS.map((k) => [k, Math.max(c[k], 1e-6)])); const q = s['K+'] + s['Na+'] - s['Cl-']; return { ...s, 'A-': Math.max(q, 0) + 1, 'M+': Math.max(-q, 0) + 1 }; };
+  const link = (P) => ({ type: 'permeability', P: Math.max(P, 1e-9) * 1e-8 });
+  const device = (outside, P, grid, reference) => compile({ T, library: [water],
+    regions: [{ name: 'out', material: 'water', length: 1e-6, c0: solution(outside) }, { name: 'in', material: 'water', length: 1e-6, c0: solution(inside) }],
+    interfaces: { 'out|in': { capacitance: { C: 0.01 }, diffuse: { epsr: 78.3 }, species: { 'K+': link(P[0]), 'Na+': link(P[1]), 'Cl-': link(P[2]), 'A-': 'blocked', 'M+': 'blocked' } } },
+    contacts: { left: bath(solution(outside), { reference, V: 0 }), right: bath(solution(inside), { reference, I: 0 }) }, grid });
+  const squid = (...a) => device(...a).solve();
+  // the cold start's face planes, covariant: each plane's ψ against its edge node is the same under
+  // the two readings (read by Cl⁻ the planes sat at 0 against the edge's −79.7 RT; by φ at 0 against 0.24)
+  {
+    const starts = ['phi', 'Cl-'].map((ref) => { const model = internalsOf(device({ 'K+': 0, 'Na+': 465, 'Cl-': 587 }, [1, 0.04, 0.45], { hmin: 50e-9, hmax: 50e-9 }, ref)).model; return { model, u: coldStart(model, model.driveSample({})).u }; });
+    const L = starts[0].model.layout, planes = [...L.keys.keys()].filter((q) => q < L.n && /^plane@/.test(L.keys[q]));
+    assert.equal(planes.length, 2);
+    for (const q of planes) {
+      const g = [...L.keys.keys()].find((s) => s < L.n && L.kind[s] === 'phi' && /^phi@/.test(L.keys[s]) && L.node[s] === L.node[q]);
+      const psi = starts.map(({ u }) => u[q] - u[g]);
+      assert.ok(Math.abs(starts[1].u[g] - starts[0].u[g]) > 10, `the readings' gauges differ at ${L.keys[g]}`);
+      assert.ok(Math.abs(psi[1] - psi[0]) < 1e-9, `${L.keys[q]} against ${L.keys[g]}: ψ ${psi[1]} read by Cl⁻, ${psi[0]} by φ`);
+    }
+  }
+  // Hodgkin–Katz's solutions A (K⁺ 0 outside) and I, at rest and active, on a uniform grid and a graded one
+  const cases = [[{ 'K+': 0, 'Na+': 465, 'Cl-': 587 }, [1, 0.04, 0.45], { hmin: 50e-9, hmax: 50e-9 }], [{ 'K+': 10, 'Na+': 711, 'Cl-': 796 }, [1, 0.04, 0.45], { hmin: 50e-9, hmax: 50e-9 }],
+    [{ 'K+': 0, 'Na+': 465, 'Cl-': 587 }, [1, 20, 0.45], { hmin: 50e-9, hmax: 50e-9 }], [{ 'K+': 15, 'Na+': 450, 'Cl-': 587 }, [1, 0.04, 0.45], { hmin: 2e-9, hmax: 50e-9 }]];
+  for (const [outside, P, grid] of cases) {
+    const byPhi = squid(outside, P, grid, 'phi'), byCl = squid(outside, P, grid, 'Cl-');
+    const label = `${JSON.stringify(outside)} P ${P} hmin ${grid.hmin}`;
+    assert.ok(byPhi.ok, `${label}, read by φ: ${byPhi.reason}`);
+    assert.ok(byCl.ok, `${label}, read by Cl⁻: ${byCl.reason}`);
+    // the same state: φ up to the gauge (one constant), every concentration
+    const shift = byCl.phi[0] - byPhi.phi[0];
+    for (let g = 0; g < byPhi.x.length; g++) {
+      assert.ok(Math.abs(byCl.phi[g] - shift - byPhi.phi[g]) < 1e-9, `${label}: φ at node ${g}, ${byCl.phi[g] - shift} against ${byPhi.phi[g]}`);
+      for (const s of IONS) assert.ok(Math.abs(byCl.c[s][g] - byPhi.c[s][g]) <= 1e-8 * Math.max(byPhi.c[s][g], 1e-3), `${label}: ${s} at node ${g}`);
+    }
+    // (and a resting potential, φ_out − φ_in, of tens of mV)
+    assert.ok(Math.abs(byPhi.phi[0] - byPhi.phi.at(-1)) > 0.03, `${label}: ${byPhi.phi[0] - byPhi.phi.at(-1)} V`);
+  }
+});
+
+// Neon's (B), of D7's r.amounts: a terminal's charge entered an amount as Q/F (mol/m²) under the label
+// "the charge on port 'plate'", where r.terminals.plate.charge is Q (C/m²): a hand check missed by
+// 96,485×. And a trap's summed label named its node count, so a regrid changed it. Now 'Q/F on …', and
+// '(each node's own, summed)' (api-decisions.test.js's D7 holds the latter on two grids).
+test('(B) r.amounts words a terminal\'s charge as Q/F, and the entry moves by I·Δt/F at a held current (it read "the charge on", a hand check 96,485× off)', () => {
+  const { aqueous, bath, AgAgCl } = kit;
+  const cell = compile({ T: 298.15, library: [aqueous(['Na+', 'Cl-'], { epsr: 0 })], regions: [{ name: 'film', material: 'water', length: 1e-3 }],
+    contacts: { left: bath({ 'Na+': 100, 'Cl-': 100 }, { reference: AgAgCl, V: 0 }) },
+    ports: { plate: { region: 'film', terminal: 'Cl-', V: 0, area: 1e4, capacitance: { C: 0.2, zeroCharge: -1.4 } } } });
+  const I = 1, a = cell.advance({ by: 1e-3, I: { plate: I } }), b = cell.advance({ from: a, by: 2e-3, I: { plate: I } });
+  assert.ok(a.ok && b.ok, `${a.reason} ${b.reason}`);
+  const entry = (r) => r.amounts.find((e) => !e.closed);
+  assert.match(entry(a).label, /Q\/F on port 'plate'$/);
+  assert.doesNotMatch(entry(a).label, /the charge on/);
+  // its change over the second call: I·Δt/F, mol/m² (by hand, the current's definition)
+  const moved = entry(b).amount - entry(a).amount, want = (I * 2e-3) / FARADAY;
+  assert.ok(Math.abs(moved / want - 1) < 1e-9, `${moved} mol/m² against I·Δt/F = ${want}`);
+  // and the plate's own charge moved by I·Δt in C/m² (r.terminals, Q)
+  assert.ok(Math.abs((b.terminals.plate.charge - a.terminals.plate.charge) / (I * 2e-3) - 1) < 1e-6);
+});

@@ -289,8 +289,24 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     // starts on Laplace's line instead, whose concentrations stay those of its ends
     u[g] = mobile.length && both ? mean : anchors.length ? interpolate(anchors, at(g)) : 0;
     known[g] = 1;
+    fellBack.add(g);
   };
+  const fellBack = new Set();
   for (let g = 0; g < n; g++) if (L.kind[g] === 'phi' && !known[g]) phiAt(g);
+  // 2b. a face plane (a φ̂ slot whose box holds no species of its own, only its face's charge) that tier
+  // 2 couldn't place by neutrality took the anchors' mean or Laplace's line, 0 where nothing pins φ̂:
+  // not covariant under a global shift of φ̂ (two baths read by Cl⁻ put the bulk beside the squid's
+  // membrane face at −57.5 and its planes at 0, and the cold solve stalled at the plane's φ row, where
+  // read by φ it converged: docs-reliability's R1, Neon's reading). Each such plane starts at its
+  // diffuse layer's bulk node's φ̂ (ψ = 0, the layer uncharged), as tier 3a does after reactions
+  const facePlane = (q) => q < n && L.kind[q] === 'phi' && !(chargeBox.get(q) ?? []).some((st) => st.row >= 0 && st.row < n && st.of === 'species');
+  for (let g = 0; g < n; g++) {
+    if (L.kind[g] !== 'phi' || facePlane(g)) continue;
+    for (const st of chargeBox.get(neutralBox.get(g) ?? g) ?? []) {
+      if (!st.isotherm) continue;
+      for (const xin of st.inputs) for (const q of xin.form.slots) if (q !== g && facePlane(q) && fellBack.has(q)) { u[q] = u[g]; uLo[q] = 0; }
+    }
+  }
 
   // 2c. stretches between holds: a stretch fed by holds at two or more places at different levels,
   // which no reaction touches and whose boxes hold no fixed charge (a junction between baths: each
