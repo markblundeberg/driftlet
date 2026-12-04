@@ -296,7 +296,9 @@
 //   displacement are its split (its boxes' storage and supplies, its charge); ledger the last step's
 //   storage-difference reading, {current, conduction, displacement, resolution}, which closes the
 //   charge ledger over that step exactly. A terminal whose V is an unknown reads its source (the
-//   drive's I, or (V_app − V)/R) and also returns voltageError (volts). Where the step's matrix at
+//   drive's I, or (V_app − V)/R), its split its charge's rate (displacement, by its own Ramo weight)
+//   and the rest (conduction; NaN where that weight can't be found, never a placeholder: D11), and
+//   also returns voltageError (volts). Where the step's matrix at
 //   h = 0 is singular, each row the trajectory solves as a rate is read as one (a conductor's node
 //   that stores nothing, a terminal's row with a conductor's folded in, a closed charge cluster's
 //   continuity: step-equation.js's reading form), and λ is that matrix's: a wire of three terminals
