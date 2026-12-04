@@ -2396,7 +2396,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     const cap = ended ? '' : byMax ? `, maxStep ${opts.maxStep} s the longest allowed` : `, 1/128 of the time to the next breakpoint or the call's end (${o.cap.toPrecision(3)} s) the longest a first step takes`;
     const tried = longer.length ? `longer steps to ${o.top.toPrecision(3)} s didn't pass either (${[least && `least ${read(least)}`, ended && `${ended.problem} at ${ended.h.toPrecision(3)} s`].filter(Boolean).join('; ')}${cap})` : `no longer step was tried (${cap.slice(2)})`;
     const taken = o.accepted ? `; its first step was taken at ${o.accepted.toPrecision(3)} s, and the steps after it hadn't grown back past ${o.tried[0].h.toPrecision(3)} s` : '';
-    const remedy = byMax ? 'a larger maxStep, or a looser rtol' : `a looser rtol${currentLimited ? ', a currentAtol over the current\'s rounding' : ''}, or a numerics.initialStep over ${o.top.toPrecision(3)} s`;
+    // (no initialStep where the longer steps ended in a solver's rejection: past that, Newton fails)
+    const remedy = byMax ? 'a larger maxStep, or a looser rtol' : `a looser rtol${currentLimited ? `${ended ? ' or' : ','} a currentAtol over the current's rounding` : ''}${ended ? '' : `, or a numerics.initialStep over ${o.top.toPrecision(3)} s`}`;
     return `${o.accepted ? 'the steps' : 'no first step'} from t=${o.from}${o.accepted ? '' : ' passed'}: a shorter step read no better (local error ratio ${read(a)}, then ${read(b)}), so what it read was no truncation error, which falls with the step, and ${tried}${taken}: ${remedy}`;
   }
   let jumpedOnly = false;
@@ -2527,9 +2528,12 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (stalled) return stalled;
     diagnostics.accepted++;
     if (open?.trigger) diagnostics.opening = { from: open.from, tried: open.tried.length, step: h, grown: h > open.trigger[0].h };
-    // (a first step taken below where the opening began keeps its account until the steps grow back past it)
-    if (open?.trigger && h < open.tried[0].h) opening = { ...open, accepted: h };
-    else if (opening && h >= opening.tried[0].h) opening = null;
+    // (a first step taken below where the opening began keeps its account until the steps grow back past it,
+    // or for ten steps: past them the steps pass on their own, and a failure later is the run's, not its start's.
+    // Kept on, a MOS gate step at rtol 5.3e-8 that crawled 3,100 steps at 7e-20 s to its budget led with the
+    // opening's account: test2/messages.test.js)
+    if (open?.trigger && h < open.tried[0].h) opening = { ...open, accepted: h, after: 0 };
+    else if (opening && (h >= opening.tried[0].h || ++opening.after > 10)) opening = null;
     open = null;
     anchorMissed = false;
     // the error carried on; the e-folds over the step of each current's scale, rtol·(|I| + σ) with
