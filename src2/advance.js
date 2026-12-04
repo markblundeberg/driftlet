@@ -33,7 +33,8 @@
 // physical audits. Once one has converged, later steps take that form first (diagnostics.gaussFirst),
 // and so do later calls: the mode is carried in state.history (re-entered on the ordinary rows at each
 // call, cell 8 in 100 chained calls at rtol 1e-8 came out 3.55e-7 RT off, 3.2× its promise, ok and silent;
-// carried, 1.09e-9, as one call: 2.0/review-dec3b's F3). A step the form misses under adaptive steps is
+// carried, 1.09e-9, as one call: 2.0/review-dec3b's F3); the steps after a jump, and from a start no step
+// produced, begin in it (below, at a voltage jump). A step the form misses under adaptive steps is
 // rejected and retried at half the length in the same form (diagnostics.gaussFirstMisses); a second miss
 // before a step is accepted, misses past a tenth of the steps accepted, or any miss of a fixed step, take
 // the step as any other, on the ordinary rows and their retries, and the mode ends there
@@ -398,6 +399,20 @@
 // promise covers the stepping from the start, not the start's own error (below), and what it carries from
 // there is continuous in it. Where the steps' first form had to be entered by a retry instead (the steps
 // on the ordinary rows from the jump), the jump left its rounding in them as well: 2.0/dec3c-advance.
+// A start no step produced (a solve's state, a cold start's projection, a carry's, a caller's: a state with
+// no history) takes that form from its first step too, as a jump does, so what the steps carry from it is
+// continuous in it. Its Gauss residual is a rounding of the absolute rows that assembled it (solve's state of
+// stress2's cell 8 at rest: 0.60 ε of its row's terms at the worst row), and a first step on the ordinary
+// rows repaired it, moving the mode ε alone holds by up to the floor above: that cell held at rest, nothing
+// driven, came out with φ 6.95e-7 RT off its start at 1 ps at rtol 1e-3, 1e-6 and 1e-8 alike (6.3× the
+// promise at 1e-8), forgotten at ε/σ; twin starts 1e-16 RT apart came out 1.3e-5 RT apart (the fuzzer's
+// cell 133, held: 3.4e-5); and at rtol 1e-8 to 10 ps every step was refused, the coarse step and its halves
+// each repairing it to their own rounding, 1e-10 RT apart at any step size, until F·ΔQ/h overflowed at a
+// subnormal step (2.0/promise-fuzz's F1 and F2). From its first step in the form the rest is its start to the
+// bit at every rtol, in 16 factorizations where it took 21–136, and twins agree to rounding (2.2e-15 RT on
+// cell 133); a cold start's first step, which had stalled at that floor (1.3e-6 RT for 24 iterations) before
+// its retry, takes the form at once. A state a step produced keeps the mode its history says (above), so a
+// chain of calls is still the one call: 2.0/rest-start.
 //
 // options.record, { every: Δt } or { at: [t, …] } (times on the state's clock, t0 < t ≤ t1; t1 is
 // always the last), asks a trace: result.trace = { t, terminals: { name: { V, current, passed } },
@@ -919,6 +934,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     changes = storagePlan(model);
     eqn = stepEquation(model, model.drive(), changes, opts, diagnostics);
     leases.push(eqn);
+    // (and with a start no step produced, a solve's, a cold start's, a carry's or a caller's state, no
+    // history: its steps begin in Gauss's stable form, as a jump's do; the head, "A start no step produced")
+    if (!state?.history && eqn.anchorGauss()) { preferAnchor = true; eqn.anchorGauss(false); }
   } catch (error) {
     return fail(`advance at t=${time}: ${error.message}`);
   }

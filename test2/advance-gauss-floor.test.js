@@ -299,6 +299,76 @@ test('a carried state keeps the stable form: twins of a state past its jump, car
   }
 });
 
+// five starts from a state, the low words of all but the first moved by up to 1e-16 RT
+function twinsOf(state) {
+  return [0, 1, 2, 3, 4].map((seed) => {
+    let s = 12345 + seed;
+    const rnd = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648 - 0.5; };
+    return seed === 0 ? state : { ...state, uLo: Float64Array.from(state.uLo, (v) => v + 1e-16 * rnd()) };
+  });
+}
+
+test('a start no step produced takes the stable form from its first step: held at rest the cell stays at its start, and twin starts agree', () => {
+  // (2.0/promise-fuzz's F1: a call from a solve's state with no jump in its drive (a hold, a ramp, a
+  // waveform's start) took its first step on the ordinary Gauss rows, and that step's first Newton correction
+  // repaired the start's Gauss residual, a rounding (0.60 ε of its row's terms at the worst row, solve's own),
+  // which moved the mode ε alone holds: held at rest, nothing driven, φ moved 6.95e-7 RT by 1 ps at rtol 1e-3,
+  // 1e-6 and 1e-8 alike, 6.3× the promise of (rtol + atol) RT at 1e-8, and came back at ε/σ (6.0e-11 s); five
+  // twin starts 1e-16 RT apart in the low words came out 1.3e-5 RT apart at 1 ps; ok and silent. Now its first
+  // step is in the form, the start's residual carried as a jump's is: the rest is its start to the bit, in 16
+  // factorizations where it took 21–136, and the twins agree to rounding. 2.0/rest-start)
+  const { dV, dev, rest } = cell8();
+  const VT = (GAS_CONSTANT * 300) / FARADAY, apart = (a, b) => Math.max(...a.phi.map((p, i) => Math.abs(p - b.phi[i]) / VT));
+  for (const rtol of [1e-3, 1e-6, 1e-8]) {
+    for (const to of [1e-12, 1e-11, 1e-10]) {
+      const a = dev.advance({ from: rest, V: { right: 0 }, to, rtol });
+      assert.ok(a.ok, `held to ${to} s at rtol ${rtol}: ${a.reason}`);
+      // (measured 0: a ten-thousandth of the tightest promise here is 1.1e-11 RT)
+      assert.ok(apart(a, rest) <= 1e-11, `held to ${to} s at rtol ${rtol}: φ moved ${apart(a, rest).toExponential(2)} RT`);
+      assert.ok(a.diagnostics.gaussFirst >= 1, 'the steps take Gauss\'s stable form from the first');
+    }
+  }
+  // and from twin starts, held and on a ramp from rest (no jump either way), each against the run at rtol 1e-10
+  const starts = twinsOf(rest.state);
+  const legs = {
+    'held to 10 ps': (from, rtol) => dev.advance({ from, V: { right: 0 }, to: 1e-11, rtol }),
+    'a ramp to dV over 10 ps': (from, rtol) => dev.advance({ from, V: { right: { t: [0, 1e-11], values: [0, dV] } }, to: 1e-11, rtol }),
+  };
+  for (const [what, leg] of Object.entries(legs)) {
+    const reference = leg(rest.state, 1e-10);
+    assert.ok(reference.ok, reference.reason);
+    for (const rtol of [1e-8, 1e-6]) {
+      const runs = starts.map((from) => leg(from, rtol));
+      let twins = 0, off = 0;
+      for (const a of runs) {
+        assert.ok(a.ok, `${what} at rtol ${rtol}: ${a.reason}`);
+        off = Math.max(off, apart(a, reference));
+        for (const b of runs) twins = Math.max(twins, apart(a, b));
+      }
+      // (twins: a tenth of rtol 1e-8's promise, 1.1e-7 RT; each against the tighter run, a tenth of its own)
+      assert.ok(twins < 1.1e-8 && off < 0.1 * (rtol + 1e-7), `${what} at rtol ${rtol}: twins ${twins.toExponential(2)} RT apart, ${off.toExponential(2)} RT from the run at rtol 1e-10`);
+    }
+  }
+});
+
+test('the cell held at rest to 10 ps at rtol 1e-8 steps: no step refused, no refusal blaming an overflowing current', () => {
+  // (2.0/promise-fuzz's F2: refused, "step size underflows at t=0: a terminal current overflows", after 1,032
+  // rejections and 5,097 factorizations, nothing happening in the device. The coarse step and its two half
+  // steps each repaired the start's rounding (above) to their own, 1e-10 RT apart at any step size: a local
+  // error ratio near 12 at rtol 1e-8 that no step shrinks. So the step halved, and its clock, which runs from
+  // the call's start (tau = 0), never underflows short of a subnormal step; F·ΔQ/h overflowed first, and that
+  // last rejection was the reason given. One twin start of five was refused so at 1 ps too. In the form from
+  // the first step: 8 steps, none rejected.)
+  const { dev, rest } = cell8();
+  for (const to of [1e-12, 1e-11]) {
+    for (const [k, from] of twinsOf(rest.state).entries()) {
+      const a = dev.advance({ from, V: { right: 0 }, to, rtol: 1e-8 });
+      assert.ok(a.ok, `twin ${k} to ${to} s: ${a.reason}`);
+      assert.equal(a.diagnostics.rejected, 0, `twin ${k} to ${to} s`);
+    }
+  }
+});
+
 function junction39() {
   // (stress2 junction 39: a 456 mM / 1 mM boundary spread over a tenth of the length)
   const left = { 'Na+': 456.1947811469336, 'Zn2+': 0.4511588351034126, 'Cl-': 143.5375839485088, 'SO42-': 156.7797574343158 };
@@ -313,12 +383,25 @@ function junction39() {
   return compile(def);
 }
 
+// a state's history without Gauss's stable form: the steps from it start on the ordinary rows, as a chain's
+// do after a call that never entered the form (the retry and Newton's floor are theirs)
+const ordinaryRows = (r) => { const { gaussFirst, ...history } = r.state.history; return { ...r.state, history }; };
+
 test('a liquid junction from its seeds, past the first nanosecond', () => {
-  const a = junction39().advance({ by: 1e-9 });
+  const dev = junction39(), a = dev.advance({ by: 1e-9 });
   checked(a);
-  assert.ok(a.diagnostics.gaussRetries >= 1);
-  // (the steps follow the device, not the rounding: 27 steps where the refusal had spent 6,268 factorizations)
+  // (a cold start is a start no step produced: its steps take Gauss's stable form from the first, 46 steps and
+  // 104 factorizations, where its first step on the ordinary rows stalled at their floor and was retried, 174)
+  assert.ok(a.diagnostics.gaussFirst >= 1 && !a.diagnostics.gaussRetries, JSON.stringify(a.diagnostics, ['gaussFirst', 'gaussRetries']));
+  // (the steps follow the device, not the rounding: 46 steps where the refusal had spent 6,268 factorizations)
   assert.ok(a.diagnostics.accepted < 100 && a.diagnostics.rejected < 10, JSON.stringify({ accepted: a.diagnostics.accepted, rejected: a.diagnostics.rejected }));
+  // and on the ordinary rows, from the cold start's state at 1e-18 s its history saying they were its steps' rows:
+  // the stall, its retry into the form (once), and the steps on in it (58 steps, 153 factorizations)
+  const early = dev.advance({ to: 1e-18 });
+  assert.ok(early.ok, early.reason);
+  const b = dev.advance({ from: ordinaryRows(early), to: 1e-9 });
+  checked(b);
+  assert.ok(b.diagnostics.gaussRetries >= 1 && b.diagnostics.accepted < 100 && b.diagnostics.rejected < 10, JSON.stringify(b.diagnostics, ['accepted', 'rejected', 'gaussRetries']));
 });
 
 test('a junction ramp that misses Gauss’s first form recovers after rejection or warns on fallback', () => {
@@ -375,10 +458,19 @@ test('a sharp liquid junction whose rounding failed the storage audit, not Newto
     contacts: { left: { bath: { c: { ...left }, reference: 'NO3-' }, V: 0 }, right: { bath: { c: { ...right }, reference: 'NO3-' }, I: 0 } },
     grid: { hmin: 3.22e-10, hmax: 4e-5, ratio: 1.2 },
   };
-  const a = compile(def).advance({ by: 1e-9 });
+  const dev = compile(def), a = dev.advance({ by: 1e-9 });
   checked(a);
   // (one retry, then the stable form first at every step: 441 steps, 1,973 factorizations; retried at
-  // each step instead, 24 iterations before each, 432 retries, 43 rejections and 15,263)
+  // each step instead, 24 iterations before each, 432 retries, 43 rejections and 15,263. A cold start now takes
+  // the form from its first step: 441 steps, 1,380 factorizations, no retry; 2.0/rest-start. On 4bd3909, before
+  // that, its one retry was Newton's, not the storage audit's this test was named for)
   const d = a.diagnostics;
-  assert.ok(d.gaussRetries >= 1 && d.gaussRetries <= 3 && d.rejected === 0 && d.factorizations < 4000, JSON.stringify(d, ['accepted', 'rejected', 'gaussRetries', 'gaussFirst', 'factorizations']));
+  assert.ok(d.gaussFirst >= 1 && !d.gaussRetries && d.rejected === 0 && d.factorizations < 4000, JSON.stringify(d, ['accepted', 'rejected', 'gaussRetries', 'gaussFirst', 'factorizations']));
+  // and on the ordinary rows, from the cold start's state at 1e-18 s: a retry, then the form (439 steps, 1,370)
+  const early = dev.advance({ to: 1e-18 });
+  assert.ok(early.ok, early.reason);
+  const b = dev.advance({ from: ordinaryRows(early), to: 1e-9 });
+  checked(b);
+  const e = b.diagnostics;
+  assert.ok(e.gaussRetries >= 1 && e.gaussRetries <= 3 && e.rejected === 0 && e.factorizations < 4000, JSON.stringify(e, ['accepted', 'rejected', 'gaussRetries', 'gaussFirst', 'factorizations']));
 });

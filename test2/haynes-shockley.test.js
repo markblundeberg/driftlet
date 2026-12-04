@@ -118,10 +118,23 @@ test('a neutral packet, both carriers\' c0 written, steps through its first pico
   // accepted at round-off, the call goes on: D2's finding 1)
   const s0 = 30e-6, rest = compile(bar()).solve(), { n0, p0 } = ambipolar(rest), dp = 0.001 * ND;
   const packet = (base) => tabulate((x) => base + dp * Math.exp(-((x - xe) * (x - xe)) / (2 * s0 * s0)), { x0: 0, x1: L, n: 601 });
-  const s = compile(bar({ region: { c0: { 'h+': packet(p0), 'e-': packet(n0) } } })).advance({ to: 0.1e-6, budgetMs: 60000 });
-  assert.ok(s.ok && s.done, s.reason ?? `stopped at ${s.time} s: ${s.diagnostics.accepted} steps, ${s.diagnostics.lastRejection}`);
+  // (a cold start is a start no step produced, and its steps now take Gauss's stable form from the first, whose
+  // differenced rows leave no such correction: 54 steps, 246 factorizations, none at the floor, where on the ordinary rows
+  // the same 54 took 707, 17 of them at the floor; 2.0/rest-start. The floor is the ordinary rows', so it is
+  // read below on them, from the cold start's state at 1e-18 s, its history saying they were its steps' rows)
+  const dev = compile(bar({ region: { c0: { 'h+': packet(p0), 'e-': packet(n0) } } }));
+  const cold = dev.advance({ to: 0.1e-6, budgetMs: 60000 }), early = dev.advance({ to: 1e-18 });
+  assert.ok(early.ok, early.reason);
+  const { gaussFirst, ...history } = early.state.history;
+  const s = dev.advance({ from: { ...early.state, history }, to: 0.1e-6, budgetMs: 60000 });
+  const { muStar } = ambipolar(rest);
+  for (const [what, r] of [['the cold start', cold], ['on the ordinary rows', s]]) {
+    assert.ok(r.ok && r.done, `${what}: ${r.reason ?? `stopped at ${r.time} s: ${r.diagnostics.accepted} steps, ${r.diagnostics.lastRejection}`}`);
+    // the packet moved off its start by μ*E·t, still all there but for k_f(n₀ + p₀)t
+    const m = moments(r, rest);
+    assert.ok(Math.abs((m.mean - xe) / (muStar * E * 0.1e-6) - 1) < 2e-2, `${what}: drift ${(m.mean - xe) / (muStar * E * 0.1e-6)} of μ*E t`);
+  }
+  assert.ok(cold.diagnostics.gaussFirst >= 1, 'the cold start\'s steps take the stable form');
+  // (33 steps of 73 at the floor, the largest 4.6e-8 thermal units)
   assert.ok(s.diagnostics.newtonFloor > 0 && s.diagnostics.newtonFloorLargest < 1e-6, `at the floor: ${s.diagnostics.newtonFloor} steps, the largest ${s.diagnostics.newtonFloorLargest}`);
-  // the packet moved off its start by μ*E·t, still all there but for k_f(n₀ + p₀)t
-  const m = moments(s, rest), { muStar } = ambipolar(rest);
-  assert.ok(Math.abs((m.mean - xe) / (muStar * E * 0.1e-6) - 1) < 2e-2, `drift ${(m.mean - xe) / (muStar * E * 0.1e-6)} of μ*E t`);
 });
