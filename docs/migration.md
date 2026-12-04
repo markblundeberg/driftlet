@@ -373,7 +373,8 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `muStd[name]` | the same: μ° + zFφ (J/mol), μ° alone for a neutral species | — |
 | `interfaces[f]`, by index | `interfaces['A\|B']`, by the regions' names | — |
 | `interfaces[f].{ D, N }` | `interfaces['A\|B'].{ displacement, flux }`, per m² of the face: a membrane's displacement too, and a conductance's or permeability's flux | — |
-| `interfaces[f].rates`, `.gates` | the same | — |
+| `interfaces[f].rates` (each reaction's net rate, a number) | `interfaces['A\|B'].rates[k]` is `{ equation, rate, total }`: the number is `.rate` | — (silent: `rates[k]` in arithmetic gives NaN) |
+| `interfaces[f].gates` | the same | — |
 | `interfaces[f].coverage`, `.bare`, `made.surface` | `interfaces['A\|B'].theta` (each surface species' coverage by its name), `.bare` (θ₀, from the levels, keeping its digits as θ₀ → 0) and `made.surface`, as a port's `theta` and `bare` | — |
 | `interfaces[f].{ made, oneWay, diffuse }` | the same, by the face's name; a diffuse layer's `plane` is the layer's concentration undrawn, and 1.x's `draw` is `electrodes[k].draw` (each reaction's θ, its plane's deficit) | — |
 | `interfaces[f].{ V, dipole }` | the same where each means something: `V` at a membrane (gates, or one material on both sides), between its outer planes; `dipole` where the face is aligned by one. Elsewhere reading one throws why (a Galvani difference; a metal's `zeroCharge`) | — |
