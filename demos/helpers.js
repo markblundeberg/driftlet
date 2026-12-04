@@ -76,13 +76,15 @@ export function onScreen(el) {
 
 // ?t=… runs a transient straight to that time (a state to share, or a screenshot's): for the
 // first run only. A restart plays from the start (it had jumped back there and stopped again).
-let jumped = false;
+// (Once a page, a page being its location: the browser's is one object for the page's life, and a
+// stand-in DOM's is new each run, so tools/states.js running both trees in one process jumps each.)
+let jumped = null;
 export function jumpTo() {
-  const t = jumped ? 0 : +new URLSearchParams(location.search).get('t') || 0;
-  jumped = true;
+  const t = jumped === location ? 0 : +new URLSearchParams(location.search).get('t') || 0;
+  jumped = location;
   return t;
 }
-export const jumpPending = () => !jumped && +new URLSearchParams(location.search).get('t') > 0;
+export const jumpPending = () => jumped !== location && +new URLSearchParams(location.search).get('t') > 0;
 
 export function fromQuery(input) {
   const v = new URLSearchParams(location.search).get(input.id);

@@ -47,6 +47,28 @@ test("each page loads its own tree only, and its tree's helpers", () => {
   if (oneX) assert.deepEqual(helper('common2.js').filter((s) => !s.startsWith('../src2/') && s !== './helpers.js'), []);
 });
 
+// ?t=… jumps a page's first run there, once a page: a restart plays from the start. A page is its
+// location, so a stand-in DOM's runs (tools/demo-page.js, states.js comparing both trees in one
+// process) each jump, where a process-wide flag jumped the first run alone.
+test("jumpTo jumps once a page, and each page's first run", async () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  const page = () => Object.defineProperty(globalThis, 'location', { value: { search: '?t=55' }, configurable: true, writable: true });
+  try {
+    page(); // (helpers.js reads it as it loads: ?shot)
+    const { jumpTo, jumpPending } = await import(pathToFileURL(join(demos, 'helpers.js')).href);
+    for (const run of [1, 2]) {
+      if (run > 1) page();
+      assert.equal(jumpPending(), true, `run ${run}: pending`);
+      assert.equal(jumpTo(), 55, `run ${run}: its first start jumps`);
+      assert.equal(jumpPending(), false, `run ${run}: no longer pending`);
+      assert.equal(jumpTo(), 0, `run ${run}: a restart plays from the start`);
+    }
+  } finally {
+    if (saved) Object.defineProperty(globalThis, 'location', saved);
+    else delete globalThis.location;
+  }
+});
+
 // demos/plot.js keeps its own copy of driftlet/plot's labelParts (so it loads neither tree): it
 // splits every label the pages write, and some harder ones, as both trees' do.
 test("demos/plot.js's labels are driftlet/plot's, on every label a page writes", async () => {
