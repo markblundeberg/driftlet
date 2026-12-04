@@ -475,8 +475,11 @@ export function failedFrom(verb, f) {
  * together, so the next advance continues it as it would have on the old clock. Its BDF2 history keeps
  * its steps exactly (each earlier sample's time is re-formed from t and them), and what its step control
  * keeps of the past (an oscillation's turns, a passage through zero) and its impulses move with it.
- * What the state doesn't hold is the caller's to shift by the same amount: a waveform's knots (the
- * kit's shift(wave, t − r.time)), record times, and a trace already returned. Late on a clock its
+ * Only timestamps move: its carried error and excursions (the promise's accounting) are kept, the same
+ * object, and the state given is not changed. The next calls are on the new clock: to, a waveform's
+ * t (its knots, the breakpoints), record times; by, a duration, is the same on either. What the state
+ * doesn't hold is the caller's to shift by the same amount: a waveform's knots (the kit's
+ * shift(wave, t − r.time)), record times, and a trace already returned. Late on a clock its
  * resolution distorts a short duration (advance refuses a by rounded past 0.1%); a long run with fast
  * pulses late in it moves its state near zero for them. A state whose last step is under the
  * clock's resolution at t can't keep its history there, and throws.

@@ -134,8 +134,15 @@ test('retime: the refusal\'s remedy, followed, continues a late transient as a c
   const refused = dev.advance({ from: lateRun, by, V, rtol });
   assert.equal(refused.ok, false);
   assert.match(refused.reason, /0\.524% duration error.*the cutoff guards a duration.*retime\(r, 0\)/);
+  const before = structuredClone(lateRun.state);
   const moved = retime(lateRun, 0);
   assert.equal(moved.time, 0);
+  // (a new state, the old one untouched; and only timestamps move: the promise's accounting, the carried
+  // error and each potential's start and largest excursion, is the same object's, as a translation in
+  // time leaves it)
+  assert.notEqual(moved, lateRun.state);
+  assert.deepEqual(lateRun.state, before);
+  assert.equal(moved.carried, lateRun.state.carried);
   const h = lateRun.state.history;
   assert.equal(moved.history.step, h.step);
   assert.equal(moved.history.previous.time, -h.step);
@@ -151,9 +158,14 @@ test('retime: the refusal\'s remedy, followed, continues a late transient as a c
   const via = ran(dev.advance({ from: moved, by: 2 ** -40, V, rtol }), 'on the retimed clock');
   assert.equal(largest(straight.state, via.state), 0);
   assert.equal(via.diagnostics.factorizations, straight.diagnostics.factorizations);
-  // (and back: the state retimed onto the late clock is the late clock's own, its history's times too)
+  // (and the round trip: shifted down, stepped, shifted back, it is the late clock's own run, to the bit, its
+  // history's times too)
   const back = retime(via.state, straight.state.time);
+  assert.equal(back.time, straight.state.time);
+  assert.equal(largest(back, straight.state), 0);
   assert.equal(back.history.previous.time, straight.state.history.previous.time);
+  assert.equal(back.history.milne.oldest.time, straight.state.history.milne.oldest.time);
+  assert.deepEqual(back.carried, straight.state.carried);
 });
 
 // retime's edges: a jump's impulse moves with the state; a history whose step the new clock can't
