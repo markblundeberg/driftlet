@@ -2,6 +2,8 @@
 // shouldn't have, or said what its user can't act on.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { pageTheory } from '../tools/demo-page.js';
 import { compile } from '../src2/index.js';
 import { compile as compileSpec } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
@@ -42,6 +44,38 @@ test('Kirchhoff at rest admits its supplies\' rounding: a cell whose one held te
   assert.match(k, /an island: a floating region, a well behind barriers, a face that all but blocks\) sits where the start left it.*solve\(\{ from, V \}\)/);
   assert.doesNotMatch(blind.diagnostics.identities.cuts, /slice/);
   assert.match(blind.diagnostics.identities.cuts, /isn't one flux .*solve\(\{ from, V \}\)/);
+});
+
+test('Chidsey at its formal voltage comes to the same rest as the held-zero-current cell', async () => {
+  const html = readFileSync(new URL('../demos/chidsey.html', import.meta.url), 'utf8');
+  const { monolayer } = await pageTheory(html, ['monolayer']);
+  for (const [T, lambda, C, numerics] of [
+    [274.15, 0.45, 1e-5], [274.15, 0.45, 1e-5, { rtol: 1e-9 }],
+    [298.15, 0.85, 1e-6], [298.15, 0.85, 1e-8],
+  ]) {
+    const def = monolayer(lambda, T);
+    def.interfaces['Au|acid'].capacitance.C = C;
+    const dev = compile(def), free = dev.solve({ I: { left: 0 } });
+    const held = dev.solve({ V: { left: 0 }, ...(numerics && { numerics }) });
+    const at = `T = ${T}, λ = ${lambda}, C = ${C}`;
+    assert.ok(free.ok, `${at}: ${free.reason}`);
+    assert.ok(held.ok, `${at}: ${held.reason}`);
+    assert.equal(held.diagnostics.identities.kirchhoff, null);
+    assert.ok(Math.abs(free.terminals.left.V) < 2e-17, at);
+    // Both surface species start at the same coverage and have the same μ°: the net rate,
+    // stored charge and terminal currents vanish at the formal potential.
+    for (const r of [held, free]) {
+      const f = r.interfaces['Au|acid'];
+      for (const theta of [f.theta.Fc, f.theta.FcClO4]) assert.ok(Math.abs(theta - 0.01) < 1e-16, at);
+      assert.ok(Math.abs(r.electrodes['Au|acid'].charge) < 1e-21, at);
+      assert.ok(Math.abs(f.rates[0].rate) < 1e-26, at);
+      for (const side of ['left', 'right']) assert.ok(Math.abs(r.terminals[side].current) < 2e-22, at);
+    }
+    held.phi.forEach((x, k) => {
+      if (Number.isNaN(x)) assert.ok(Number.isNaN(free.phi[k]), `${at}: missing φ[${k}]`);
+      else assert.ok(Math.abs(x - free.phi[k]) < 5e-16, `${at}: φ[${k}] ${x} vs ${free.phi[k]}`);
+    });
+  }
 });
 
 test('the diffuse layer\'s edge-cell refusal names the grid option that sets that cell, and the width it gives solves', async () => {

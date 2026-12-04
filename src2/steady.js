@@ -37,7 +37,10 @@
 // faster ones conserve: slowGroups), and one flux along each stretch between its sources, each
 // against what the last correction would still move it by and its rates' level reach (Kirchhoff:
 // and what the state's own rounding leaves unknown in each supply's rate). All
-// three are judged and reported (diagnostics.identities); the first that fails is the reason
+// three are judged and reported (diagnostics.identities). If Kirchhoff fails, try the polish once
+// more on the same factor and right-hand side with no linear row allowances and a two-word direction.
+// Keep that step only if it's below stepTol and passes the original identity tests and every row.
+// Otherwise the first identity that failed is the reason
 // (options.identities: false returns the state anyway, diagnostics.unchecked naming it: for a test
 // that a check is reached, never for a solution). maxStalls steps in a row at the smallest damping
 // end the solve with a reason, as does a run that has stopped making progress (the stagnation exit,
@@ -1204,9 +1207,6 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
     }
     diagnostics.loosestSolve = Math.max(diagnostics.loosestSolve ?? 0, solved);
     const size = norm(delta);
-    // the contraction of the last full step: this correction over the one before it, both full
-    // steps on one row basis (a damped step or a change of basis supplies none)
-    const ratio = previousSize > 0 ? size / previousSize : NaN;
     // Converged: every row within its tolerance, and the correction they still ask for below
     // stepTol thermal units. The second sees a slow mode the first can't: a floating base held by
     // leaks 1e-24 of its own conductance passes every row's test at the emitter's level, 0.24 V
@@ -1236,31 +1236,61 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
       // terminals' currents then disagree by the rows' residuals summed (7e-7 of the diode's at
       // 0.3 V). The quadratic step takes them to rounding. The identities below are judged at
       // the point returned, using the last measured correction to set their tolerances.
-      tu.set(u); tuLo.set(uLo);
-      addToState(tu, tuLo, delta.subarray(0, L.n), 1);
-      evaluate(model, tu, tuLo, Vhat, trial);
-      if (finite(trial)) {
+      const polish = (step, lo) => {
+        tu.set(u); tuLo.set(uLo);
+        addToState(tu, tuLo, step.subarray(0, L.n));
+        if (lo) addToState(tu, tuLo, lo.subarray(0, L.n));
+        evaluate(model, tu, tuLo, Vhat, trial);
+        if (!finite(trial)) return null;
         const tm = measure(model, trial, laws, targets, replaced, opts);
-        if (tm.ok) {
-          u.set(tu); uLo.set(tuLo);
-          for (const k of EVALUATED) ws[k].set(trial[k]);
-          m = tm;
+        return tm.ok ? tm : null;
+      };
+      let tm = polish(delta);
+      const bad = telescopes(model, tm ? trial : ws, laws, opts);
+      if (bad) return { ok: false, reason: `the balance ${bad.row}, replaced by its conservation law, doesn't telescope at the solution: residual ${bad.F}, allowed ${bad.limit}`, diagnostics };
+      // Judge every identity. A tiny linear residual can survive Newton's absolute row allowance:
+      // Chidsey's gold balance held 1.27e-25 mol/(m²·s), with J ≈ 1.11e7 and an allowance of 1.11e-6.
+      // Its accurately representable correction was lost among much larger entries of the solve.
+      // Remove the allowance for this retry, keeping the operator's own rounding floor. Judge the
+      // retry with the original delta too: it must remove the imbalance without buying tolerance
+      // from the very correction that explains it.
+      let identities = identitiesAt(model, tm ? tu : u, tm ? trial : ws, delta, opts, drive);
+      let finishSize = size;
+      if (identities.kirchhoff && opts.identities !== false) {
+        const tight = Float64Array.from(delta), lo = new Float64Array(plan.size);
+        let refined;
+        try { refined = op.solve(rhs, tight, { rtol: solved, atol: 0, xtol: Infinity, lo, allowRefactor: false, answered: true }); }
+        catch { /* The optional polish can fail numerically; keep the original verdict. */ }
+        diagnostics.refinementSteps += refined?.steps ?? 0;
+        const tightSize = refined?.ok ? norm(tight) : Infinity;
+        if (tightSize <= stopTol) {
+          const better = polish(tight, lo);
+          if (better && !telescopes(model, trial, laws, opts)) {
+            const checked = identitiesAt(model, tu, trial, delta, opts, drive);
+            if (!checked.kirchhoff && !checked.stretches && !checked.cuts) {
+              tm = better;
+              identities = checked;
+              finishSize = Math.max(size, tightSize);
+            }
+          }
         }
       }
-      const bad = telescopes(model, ws, laws, opts);
-      if (bad) return { ok: false, reason: `the balance ${bad.row}, replaced by its conservation law, doesn't telescope at the solution: residual ${bad.F}, allowed ${bad.limit}`, diagnostics };
-      // every identity, each judged (none hides behind another: a careful check behind a cheap one
-      // is reached, and its verdict reported, whichever refuses first)
-      const identities = identitiesAt(model, u, ws, delta, opts, drive);
       diagnostics.identities = identities;
       const k = identities.kirchhoff ?? identities.stretches ?? identities.cuts;
       if (k && opts.identities !== false) return { ok: false, reason: k, diagnostics };
-      const finish = { ratio: Number.isFinite(ratio) ? ratio : null, rows: border?.islands ? 'islands' : 'plain' };
-      const unbounded = atFloor ? floorWords(atFloor, size <= stopTol, stopTol) : finishUnbounded(L, ws, replaced, size, finish, diagnostics.matrix === 'regular', opts.stepTol);
+      if (tm) {
+        u.set(tu); uLo.set(tuLo);
+        for (const k of EVALUATED) ws[k].set(trial[k]);
+        m = tm;
+      }
+      // A damped step or a change of row basis supplies no contraction ratio.
+      const finishRatio = previousSize > 0 ? finishSize / previousSize : NaN;
+      const finish = { ratio: Number.isFinite(finishRatio) ? finishRatio : null, rows: border?.islands ? 'islands' : 'plain' };
+      const unbounded = atFloor ? floorWords(atFloor, finishSize <= stopTol, stopTol) : finishUnbounded(L, ws, replaced, finishSize, finish, diagnostics.matrix === 'regular', opts.stepTol);
       const state = { modelKey: model.key, u, uLo, targets, status: 'steady', ...(!unbounded && { errorBound: BOUND * opts.stepTol }), driveSample: Vhat, ...(start.time !== undefined && { time: start.time }), controls: model.controlsOf(Vhat) };
       // (ws is the evaluation at (u, uLo, V̂): its warnings and readouts read it again)
       rememberEvaluation(model, u, uLo, Vhat, ws);
-      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: size, finish, ...(border?.cuts.length && { cuts: border.cuts }), ...(atFloor && { floor: atFloor }),
+      return { ok: true, state, diagnostics: { ...diagnostics, worst: m.worst, lastCorrection: finishSize, finish, ...(border?.cuts.length && { cuts: border.cuts }), ...(atFloor && { floor: atFloor }),
         ...(unbounded && { unbounded }), ...(k && { unchecked: k }) } };
     }
     let lambda = Math.min(1, opts.maxStep / size);
