@@ -113,3 +113,27 @@ test('shift() refuses a wave whose segment rounds away late on the clock (a 10 n
   assert.deepEqual(shift(r, 1).t, [1, 1 + 10e-9]);
   assert.deepEqual(shift(ramp({ from: 0, to: 1, duration: 1 }), 1e9).t, [1e9, 1e9 + 1]);
 });
+
+test('a held voltage and a held current read back as the values given (0.5 V read 0.49999999999999994: V/V_T·V_T), in the result and in its state\'s controls', async () => {
+  const { compile, units } = await import('../src2/index.js');
+  const { ohmic, semiconductor } = kit;
+  const pn = (right) => compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }],
+    contacts: { left: ohmic({ V: 0 }), right }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], grid: { hmin: 2e-9, hmax: 40e-9 } });
+  const dev = pn(ohmic({ V: 0 }));
+  const { GAS_CONSTANT, FARADAY } = await import('../src2/constants.js'), VT = (GAS_CONSTANT * 300) / FARADAY;
+  assert.notEqual((0.5 / VT) * VT, 0.5, 'the round trip this test is about (V_T at 300 K)');
+  const r = dev.solve({ V: { right: 0.5 } });
+  assert.ok(r.ok, r.reason);
+  assert.equal(r.terminals.right.V, 0.5);
+  assert.equal(r.state.controls.V.right, 0.5);
+  // (the definition's own V, and a held current at the left)
+  assert.equal(pn(ohmic({ V: 0.5 })).solve().terminals.right.V, 0.5);
+  const i = pn(ohmic({ I: 0 })).solve({ I: { right: 1.1 } });
+  assert.ok(i.ok, i.reason);
+  assert.equal(i.state.controls.I.right, 1.1);
+  // unscaled: the value is one that scales back to the sample, the shortest; a computed one stays as it is
+  const { unscaled } = await import('../src2/unscale.js');
+  for (const v of [0.5, 0.3, -0.7, 1e-3, 0.123456789, 1.1, -2.5e-7]) for (const k of [VT, FARADAY]) assert.equal(unscaled(v / k, k), v, `${v} through ${k}`);
+  const odd = 0.1234567890123457 / VT;
+  assert.equal(unscaled(odd, VT) / VT, odd);
+});
