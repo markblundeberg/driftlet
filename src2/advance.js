@@ -386,8 +386,9 @@
 // call's: diagnostics.start 'unpromised'), not the grid, a start's own error, or Newton's floor in
 // earlier steps. The rerun is adaptive steps under 'global'
 // only: fixed steps and 'local' return the estimate and diagnostics.currentPromise (its ratio) alone.
-// Cost: 4 factorizations a call (the readings at the start and the end, the end's at x − s·E, the
-// last step's matrix for the resolution; a reading where no terminal stores anything needs none), and
+// Cost: 3 factorizations a call (the readings at the start and the end, the last step's matrix for the
+// resolution; a reading where no terminal stores anything needs none; the error read as ∇I·E, errorsAt,
+// where it was the reading at x − s·E, one more each, until 2.0/speed-build), and
 // a jump's projection again where an error is carried into it; one back-substitution a step. On the fifteen devices' table (four checkpoints a run),
 // 1.13× today's factorizations in total at rtol 1e-3 and 1.22× at 1e-4, the reruns where a call ends
 // inside a decay, 2.3–3.6× there (2.0/advance-current-build; wall time not measured).
@@ -482,7 +483,8 @@
 // refreshed at each landing with its carried error (currentError) and resolution (currentResolution),
 // as the end state's, and held to the promise as the end is: the worst of the end and the landings
 // is currentPromise's (landing: true where it is a landing's), so a landing over it reruns or refuses
-// the call (two factorizations a landing, and the step's own last factor for the resolution). Every reading
+// the call (one factorization a landing, its error ∇I·E there, and the step's own last factor for the
+// resolution; two before, the reading at x − s·E differenced, 2.0/speed-build). Every reading
 // a record asks (a landing's, row 0's) is made on a reader of its own, never the steps': the steps read
 // their reader's λ (Milne's charge floor, the e-folds), so refreshed at record times they followed whether
 // the call was recorded (promise: false's Fe CV 493 steps unrecorded, 569 with row 0 read on the steps'
@@ -1366,16 +1368,47 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (why) { carryLost = `the voltage jump at t=${time}: its projection from the carried error's perturbed state: ${why}`; return; }
     if (ownTracked && through(Ein)) ownTracked = false;
   }
-  // each terminal's current error read from a state: its reading at x less that at x − s·E, over s
-  function errorsAt(point, into, rate) {
-    const big = largest(E);
-    into.fill(0);
-    if (carryLost) { into.fill(NaN); return into; }
-    if (!(big > 0)) return into;
-    const s = big < 1e-6 ? 1e-6 / big : 1;
-    sc.read(point, readNow, rate);
-    sc.read(perturbed(probeA, point, E, -s), readFine, rate);
-    for (let t = 0; t < nT; t++) into[t] = (readNow[t] - readFine[t]) / s;
+  // Each terminal's current error read from a state: ∇I·E, the reading's gradient at the state (the reader
+  // refreshed there) along the carried error, into grads[t] (each terminal's ∇I, kept for the resolution).
+  // The reading I = F·(Σ gauge·R − λ·[F; …]) moves with x through its rates and through λ, and λ is the
+  // Ramo weight: in a linear dielectric a terminal's charge is a fixed sum of the device's stored charges
+  // and Gauss rows (Kᵀλ = c with c = Kᵀw, w constant), so λ doesn't move with the state, and ∇I·E is the
+  // first-order difference I(x) − I(x − E) whole. (Before, that difference itself, with λ refreshed at
+  // x − E: a factorization and an evaluation more a reading, to keep a frozen-weight term, ∂λ/∂x·E·F, that
+  // is zero. Measured over test2's 38,760 readings of the old difference: λ at two refreshes within 2e-12
+  // of itself, and at most 4.8e-6 on one file; where the old one read over the promise's bare scale (4,577),
+  // the two within 1% of each other in 4,561.) What it gives up is second order, ½·E·∇²I·E, under |E| of the
+  // first. The drive's rate enters I but not ∇I (state-current.js gradient): its x-derivative,
+  // ∂(λ·S_V)/∂x·V̇, is a second derivative of the storage in the drive, zero where a terminal's V enters
+  // storage linearly (its plates, its contact's Gauss row).
+  // Its own rounding is not the reading's: each entry of ∇I is a sum of the rows' partials, known to a few ε
+  // of their gross, so ∇I·E is known to 8ε·Σ gross_k·|E_k|, which the promise's scale (whose resolution is
+  // the reading's own rounding) doesn't count. Where that is over a hundredth of the bare scale, rtol·|I| +
+  // currentAtol, the terminal's error is the difference instead, I(x) − I(x − s·E) at λ as it stands (λ
+  // doesn't move: the same number as with it refreshed, an evaluation and no factorization), whose rounding
+  // is the reading's and in its resolution. (A diode held at a reverse current, its other contact's Ramo
+  // reading Kirchhoff's −I to the bit at any state: ∇I's entry on the held V was 1.8e-12 mol/m²s a thermal
+  // unit, an ulp of two partials of 1.04e4 that cancel, and E's 0.017 RT there read 3e-9 A/m², 1.4–1.7× the
+  // scale, where the difference reads 0; test2/drives.test.js's step deep in reverse. 2.0/speed-build)
+  // current: the reading at the state, with the drive's rate the difference takes (rate).
+  const grads = Array.from({ length: nT }, () => new Float64Array(L.n)), gross = new Float64Array(L.n), differenced = new Uint8Array(nT);
+  function errorsAt(point, into, current, rate, reader = sc) {
+    const big = carryLost ? 0 : largest(E);
+    let any = false;
+    for (let t = 0; t < nT; t++) {
+      reader.gradient(point, t, grads[t], gross);
+      let e = 0, rho = 0;
+      if (big > 0) for (let k = 0; k < L.n; k++) { e += grads[t][k] * E[k]; rho += gross[k] * Math.abs(E[k]); }
+      into[t] = carryLost ? NaN : e;
+      differenced[t] = big > 0 && 8 * Number.EPSILON * rho > 0.01 * scaleOf(current[t], t) ? 1 : 0;
+      if (differenced[t]) any = true;
+    }
+    if (any) {
+      const s = big < 1e-6 ? 1e-6 / big : 1;
+      reader.read(perturbed(probeB, point, E, -s), readFine, rate);
+      for (let t = 0; t < nT; t++) if (differenced[t]) into[t] = (current[t] - readFine[t]) / s;
+      diagnostics.readingDifferences = (diagnostics.readingDifferences ?? 0) + 1;
+    }
     return into;
   }
   // The state's carried error (the end's judgment, the head): each potential's carried error |E_r| against
@@ -2033,7 +2066,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     startRecorded = true;
     const current = new Float64Array(nT).fill(NaN), error = new Float64Array(nT).fill(NaN);
     if (promised) {
-      if (readable) { current.set(readLast); errorsAt(old, error, rateAfter(time)); }
+      if (readable) { current.set(readLast); errorsAt(old, error, readLast, rateAfter(time)); }
     } else {
       const stored = storedReading();
       if (stored) current.set(stored);
@@ -2368,8 +2401,9 @@ function attemptRun(model, state, drive, options, control, leases) {
   };
   // (before a jump at t0 only where something is carried in: the reading after the jump refreshes anyway)
   if (promised && (!switched || (!carryLost && largest(E) > 0)) && refreshReading(old)) {
-    sc.read(old, readLast, rateAfter(time));
-    const into = errorsAt(old, new Float64Array(nT), null);
+    const rate = rateAfter(time);
+    sc.read(old, readLast, rate);
+    const into = errorsAt(old, new Float64Array(nT), readLast, rate);
     // (against the scale the promise judged it by where the state was returned, its resolution in it: without
     // it, semi 18's chain carried in 343× rtol·|I| + currentAtol from a state that had passed at 1.52×, and its
     // next call, at 2.07×, was refused on it, "over the promised 3×": 2.0/refusal-audit's A3)
@@ -2827,7 +2861,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   }
 
   // The returned reading at the final state: each current from the state (λ fresh there), its error
-  // from the carried E (λ refreshed at x − s·E too: no frozen-weight term), and its resolution: how
+  // from the carried E (∇I·E, errorsAt: λ doesn't move with the state), and its resolution: how
   // far the reading moves, to first order, when every row of the last step's equation moves by an
   // ulp of its gross, Σ|μ_r|·ε·scale_r with Jᵀμ = ∇I (J that step's own matrix), plus what its
   // Newton left, |μ·r|, and the reading's own rounding. (Measured: readings of runs whose steps
@@ -2850,12 +2884,10 @@ function attemptRun(model, state, drive, options, control, leases) {
       rate = driveRate(a, b, dt);
     }
     const out = { current: new Float64Array(nT), conduction: new Float64Array(nT), displacement: new Float64Array(nT), error: new Float64Array(nT), resolution: new Float64Array(nT).fill(NaN) };
-    const big = largest(E), s = big < 1e-6 ? 1e-6 / big : 1;
-    let below = null;
-    if (!carryLost && big > 0 && readingAt(perturbed(probeB, old, E, -s), reader)) below = Float64Array.from(reader.read(probeB, readFine, rate));
     if (!readingAt(old, reader)) return null;
     reader.read(old, out.current, rate, out);
-    for (let t = 0; t < nT; t++) out.error[t] = carryLost ? NaN : !(big > 0) ? 0 : below ? (out.current[t] - below[t]) / s : NaN;
+    // (∇I·E on the λ just refreshed here, errorsAt: grads[t] then holds each ∇I_t for the resolution below)
+    errorsAt(old, out.error, out.current, rate, reader);
     if (!lastInfo || !withResolution) return out;
     try {
       eqn.use(older, lastInfo.older ? candidate : null, lastInfo.h, lastInfo.last);
@@ -2876,11 +2908,11 @@ function attemptRun(model, state, drive, options, control, leases) {
         diagnostics.factorizations++;
       }
       q.residual(old);
-      const B = buffers(q.size), grad = new Float64Array(L.n);
+      const B = buffers(q.size);
       // (each row's rounding: an ulp of its gross, ε·scale_r)
       for (let r = 0; r < q.size; r++) B.floor[r] = Number.EPSILON * q.scale[r];
       for (let t = 0; t < nT; t++) {
-        reader.gradient(old, t, grad);
+        const grad = grads[t];
         B.rhs.fill(0); B.rhs.set(grad);
         // (a bound wants μ to a few digits: where the refinement says it stalled, its answer is
         // checked by the transposed action itself, |Jᵀμ − ∇I| within 1e-9 of ∇I's largest entry. Behind
