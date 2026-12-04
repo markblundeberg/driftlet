@@ -1039,7 +1039,10 @@ estimate in a promised chain still refuses. An adaptive per-step frame also carr
 next proposal. BDF2 uses the actual last step for its time formula, and the next trial still takes
 the new call's step limits and error test. A waveform knot at the start of a per-step frame restarts
 its history. A jump of the drive projects the new start and limits the adaptive trial by the new
-starting step. Asked for (`chordFinish:
+starting step. A call of no duration (`by: 0`, `to` the state's own time, or a span under the clock's
+resolution at its start) with a new drive returns that projection, the state just after the jump with
+its impulse whole, and hands the next call the stable form in `history: { gaussFirst: true }`, so by 0
+then on is the one call (before, it returned the old state, the new drive dropped, ok). Asked for (`chordFinish:
 true`, off by default), a point that passes its rows after a full step is confirmed by the chord
 correction, the last factor's, where that is below 1e-3 of `stepTol` and a quarter of the step before
 it, instead of a new factorization: a third of advance's factorizations, states within ~1e-9 RT of
@@ -1428,8 +1431,8 @@ law, A·resolution² with A 0.42 at an electrode, 0.13 at a plate and 0.0012 at 
 a held current, to 0 (`cold.sealed`; a sealed stretch's amount is the c0 it gave, no news), a converged state with no error bound
 (`solve.unbounded`), steps on errorScale 'change''s floor (`advance.change-floor`), a held current
 past what an electrode's reaction can be supplied with, its reactant under 1% of its most at the
-reaction's node while the terminal's $`|dV/dt|`$ grows (`advance.runaway`: the species, the limiting
-current where steady's ramp stalls, V's rate; the run-away is the model's transient and is returned), a call
+reaction's node while the terminal's $`|dV/dt|`$ grows (`advance.runaway`: the species, the grid's
+limiting current where steady's ramp stalls, which moves with the grid, V's rate; the run-away is the model's transient and is returned), a call
 that ends at a steady state stability() finds unstable after steps long against an oscillation it
 followed (`advance.unstable-rest`: the mode's growth rate and period, the step that damped it), a call
 `budgetMs` stopped short of its end (`advance.budget`: the time reached, and where it is, a promise over
@@ -1530,7 +1533,9 @@ charge leaves the difference as the region's net charge, held against the plates
 twice as long, its electrons kept: −8.0e-4 C/m² on each plate, 3.9 V across it, where a cold start
 of the new device is flat). Each that moves past 1e-9 of its own and the device's charge is
 recorded (`carried.charges`) and said (warning `carry.charge`). The clock is kept; the BDF2 history
-isn't (warning `carry.restart`). The terminal currents are the carried state's own, the step's
+isn't (warning `carry.restart`), but Gauss's stable form is, where the state's steps were in it
+(`history: { gaussFirst: true }`): dropped, a cell's twins carried 10 ps past a jump came out 95–260×
+the promise apart at rtol 1e-8, the next steps taking the ordinary rows to their rounding. The terminal currents are the carried state's own, the step's
 Shockley–Ramo reading at it (src2/state-current.js, the drive held still): read as a steady
 state's, they were its contact boxes' supplies, 0.394 A/m² for a regridded diode passing 0.205 (the
 advance-promise review's F6). The status is `'carried'`, which impedance, stability and branch

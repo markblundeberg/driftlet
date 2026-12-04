@@ -58,7 +58,17 @@
 //      a steady state's, it was its contact boxes' supplies, 0.394 A/m² for a regridded diode passing
 //      0.205; where the reading can't be made, NaN, said by warning 'carry.current'). The
 //      status is 'carried', which impedance, stability and branch refuse (solve from it first),
-//      except across a drive's kind alone (rule 5).
+//      except across a drive's kind alone (rule 5). Where the state's steps took Gauss's rows as their
+//      change over the step (advance's stable form, state.history.gaussFirst), the carried state's
+//      steps begin in it (history { gaussFirst: true }, no step behind it): rule 3 leaves only the new
+//      rows' rounding in its residual, which the form carries. (Not kept, the next steps began on the
+//      ordinary rows and took them to their rounding: stress2's cell 8, a state 10 ps after its jump
+//      carried by an edit of a D, a C or a regrid, five twins 1e-16 RT apart came out 7.5e-6–1.6e-5 RT
+//      apart at 20 ps, 1e-5–2.9e-5 RT from the run at rtol 1e-10, 95–260× the promise at rtol 1e-8, ok
+//      and silent; kept, within 1e-14 of each other and 8e-12 of it: 2.0/advance-silences.) The
+//      projection itself stays absolute: onto a new grid the interpolated state's Gauss residual is
+//      the interpolation's, not a rounding, and the form would carry it on (by reading, not measured);
+//      measured, the absolute projection moved those twins' starts apart by at most 2e-15 RT.
 //   5. Between two drive variants of one definition (a terminal held at V, at I, or at V behind R:
 //      variant(), below) nothing but the terminals changes: every unknown is copied exactly, a new
 //      terminal voltage is the old drive's, and the switched terminal's drive is the state's own (a
@@ -464,7 +474,7 @@ function carryRun(model, old, state) {
     for (const [s, x] of w) if (x) addTerm(two, x, amounts[s], 0);
     return two[0] + two[1];
   });
-  if (state.history) warnings.push({ code: 'carry.restart', message: `the state's transient history (its last step, ${state.history.step} s) is not carried${switchOnly ? ' across a switch of a drive\'s kind' : ' onto a new device'}: the next advance starts with a backward-Euler step` });
+  if (state.history?.step !== undefined) warnings.push({ code: 'carry.restart', message: `the state's transient history (its last step, ${state.history.step} s) is not carried${switchOnly ? ' across a switch of a drive\'s kind' : ' onto a new device'}: the next advance starts with a backward-Euler step` });
   const steady = switchOnly && state.status === 'steady';
   // (a carried state's terminal currents: its own, the Shockley–Ramo reading on the new device; a
   // switch's, the state's readings as they were, by name)
@@ -506,6 +516,8 @@ function carryRun(model, old, state) {
     modelKey: model.key, u: out.u, uLo: out.uLo, targets, driveSample: drive, controls: model.controlsOf(drive),
     status: steady ? 'steady' : 'carried', ...(state.time !== undefined && { time: state.time }),
     ...(steady && state.certified && { certified: state.certified }), ...(terminals && { terminals }),
+    // (rule 4: Gauss's stable form, where the state's steps were in it)
+    ...(!steady && state.history?.gaussFirst === true && { history: { gaussFirst: true } }),
     ...(E ? { carried: { E, efolds: was.efolds ?? 0, ...(was2 && !colOf.includes(-1) && { excursion: { from: exFrom, refs: exRefs, most: exMost } }), ...(was.capped && { capped: true }) } } : was?.lost ? { carried: { lost: was.lost } } : was?.unpromised && { carried: { unpromised: true } }),
   };
   return { ok: true, state: next, warnings, carried: { exact: switchOnly || exact, switched: switchOnly, ...(Object.keys(charges).length && { charges }) } };

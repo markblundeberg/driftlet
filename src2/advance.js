@@ -440,8 +440,18 @@
 // currentResolution and the last step's ledger), and (state.ties, in the face list's order: ties.js sharedEntries) each shared face tie's flux or
 // displacement over that step, read from a side's balance with the step's storage change, as its
 // terminal currents are (solution() reports them as faces). It owns its buffers and one previous sample at most. It is structured-cloneable
-// and can be passed back for BDF2 history. No state is returned on failure. A zero-length call
-// initializes and qualifies the state without advancing. Each interval owns its work arrays.
+// and can be passed back for BDF2 history. No state is returned on failure. A call of no duration
+// (t1 === t0: by 0, to the state's own time, or a span under the clock's resolution at t0, 1e-20 s at
+// 1 ms) initializes and qualifies the state without advancing; with a new drive it returns the state
+// just after the jump, t0⁺: the projection at fixed inventories, its impulse whole (state.impulses), its
+// currents the state's reading there (no step's ledger or resolution), status 'stepped', and history
+// { gaussFirst: true } where the jump took Gauss's stable form, so the next call's steps begin in it as
+// the one call's would (cell 8 by 0 then to 10 ps is the one call to 10 ps, to the bit, at rtol 1e-8 and
+// 1e-10). That can surprise: "by: 0" changes the state. But a jump is instantaneous, and t0⁺ is the only
+// state a call of no duration with a new V can mean; the old one, returned ok with the new V dropped, was
+// a silent wrong answer (a floating gate unmoved by a 0.05 V jump at 1e-20 s: 2.0/dec3c-advance). A
+// caller who wants the drive changed without its impulse has no such call: the drive at t0 is the
+// call's, and its change is a jump. Each interval owns its work arrays.
 import { told, namedError, named, nodeWords } from './names.js';
 import { optionsProblem as unknownOption } from './options.js';
 import { atCall, fillControls } from './carry.js';
@@ -845,7 +855,10 @@ function attemptRun(model, state, drive, options, control, leases) {
       const invalidStart = qualify(old);
       if (invalidStart) return fail(`the starting state ${invalidStart}`);
       switched = !sameV(old.V, nextV);
-      if (state.history) {
+      // (a history of Gauss's mode alone, { gaussFirst: true }, no step behind it: a call of no duration's
+      // jump, whose state has no BDF2 history but whose steps would have begun in the form, below)
+      const modeOnly = state.history && state.history.gaussFirst === true && Object.keys(state.history).length === 1;
+      if (state.history && !modeOnly) {
         const { previous, step } = state.history;
         if (!previous || !(Number.isFinite(step) && step > 0) || !validPair(previous, L.n) ||
           !(previous.V instanceof Float64Array) || previous.V.length !== nextV.length ||
@@ -2030,7 +2043,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // under Milne's estimate the Fe cell at −110 A/m² ran to −163 V at 0.3 s with only the grid's
   // warnings, where step doubling's half step stalled at −97 V and said V diverges (2.0/runaway).
   // Not from V's size: a held current just under the limit settles, its rate decaying.
-  function runawayWarning() {
+  function runawayWarning(unresolved) {
     if (trail.length < 8) return null;
     for (let t = 0; t < heldI.length; t++) {
       if (!heldI[t]) continue;
@@ -2045,6 +2058,12 @@ function attemptRun(model, state, drive, options, control, leases) {
       // both −108.1, its fold. A solve, 4–6 s on the Fe cell, taken only once a run-away is seen; what
       // the reaction carries at the end is no measure of it, its double layers by then far past what
       // the grid resolves: 0.28 A/m² at 0.2 s, 0.03 at 0.3 s)
+      // (and it is the grid's limit, said so: the Fe cell's −108.11 on its test grid of 543 rows is −95.32
+      // on one twice as fine, and −110 solves on one twice as coarse, the continuum's about −87.7 once the
+      // grid resolves its double layer (docs/device.md); the Stefan cell's, 1.2081 of the continuum's on 20
+      // cells and 1.0466 on 80, where check(r)'s grid item fails such a steady state: 2.0/advance-silences,
+      // 2.0/dec3c-steady's F7. Not always past it: api-review's F4 cell, 13.75 against F·D·c/L = 13.87. A
+      // finer grid's solve to say more costs another 2–3× the one above.)
       const name = model.terminals[t].name, I = terminals[name]?.current, V0 = trail[0].V[t], V1 = trail.at(-1).V[t];
       let limit = null;
       try {
@@ -2053,7 +2072,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       } catch { /* (no limit said) */ }
       return {
         code: 'advance.runaway', terminal: name, species: site.species, where: site.where, held: I, limit, rate: (trail.at(-1).V[t] - trail[k].V[t]) / (t1 - trail[k].time),
-        message: `${name}'s held current, ${I?.toPrecision(4)} A/m², is past what the electrode can be supplied with` + (limit !== null ? `, its limiting current about ${limit.toPrecision(4)} A/m² (where steady's ramp in the held current stalls)` : '') +
+        message: `${name}'s held current, ${I?.toPrecision(4)} A/m², is past what the electrode can be supplied with` + (limit !== null ? `, past this grid's limiting current, about ${limit.toPrecision(4)} A/m² (where steady's ramp in the held current stalls on this grid: the continuum's moves with the grid and can lie well away from it${unresolved ? '; this grid doesn\'t resolve a double layer, grid.debye' : ''}; a finer grid, dev.regrid, shows where it lies)` : '') +
           `: ${site.species} at ${site.plane ? `the reaction plane of ${site.where} (its node refilled, the diffuse layer repelling it)` : site.where} is ${site.ratio.toExponential(2)} of its most in the device, exhausted by the reaction there, the rest of the current charging the double layers, and ${name}'s V runs away: ` +
           `${V0.toPrecision(5)} V at t=${t0.toPrecision(3)} → ${V1.toPrecision(5)} V at t=${t1.toPrecision(4)}, its mean dV/dt ${late.toPrecision(3)} V/s over the later half against ${early.toPrecision(3)} before (the model's own transient: a held current below the limit settles)`,
       };
@@ -2161,6 +2180,36 @@ function attemptRun(model, state, drive, options, control, leases) {
       ? `stalled at t=${time}: steps of dt ≈ ${median(okDts).toPrecision(3)} s converge, dt ≈ ${dtBad} s don't (${lastWhy})`
       : `stalled at t=${time}: steps down to dt ≈ ${dtBad} s don't converge (${lastWhy})`);
   };
+  // The jump at the call's start (switched): projected at fixed inventories (projectJump), the carried
+  // error through it, the reading after it. → a refusal, or null. ahead: the time the steps have before
+  // their next edge (none for a call of no duration, whose state is the jump's own).
+  function jumpHere(ahead) {
+    try {
+      const reason = projectJump();
+      // ('the jump …' refusals are the jump's own, its balances; any other is its Newton's)
+      if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : JUMP_HINT}`);
+      // (the carried error through it, and the reading after it; the cap counts e-folds from here)
+      if (promised) carryJump(candidate, old);
+      efolds = 0; depth = 0; turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0;
+      if (promised && refreshReading(old)) { sc.read(old, readLast, rateAfter(time)); rebase(); }
+      // (a jump is no passage: the current's sign across it says nothing of a zero's timing)
+      passageReset();
+      if (ahead > 0 && !fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, ahead, noScale)));
+      return null;
+    } catch (error) {
+      return fail(`the voltage jump at t=${time}: ${error.message}${JUMP_HINT}`);
+    }
+  }
+  // A call of no duration (by: 0, to the state's own time, or a span under the clock's resolution at
+  // t0, which leaves t1 === t0) with a new drive returns the state just after the jump, t0⁺: a jump is
+  // instantaneous, and its impulse whole is the call's (before, the old state came back ok, its V and
+  // controls the old drive's: the new V dropped in silence, 2.0/dec3c-advance)
+  let jumpedOnly = false;
+  if (switched && !(time < t1)) {
+    const failed = jumpHere(0);
+    if (failed) return failed;
+    jumpedOnly = true;
+  }
   for (let attempts = 0; time < t1; attempts++) {
     if (control.budget && diagnostics.accepted > 0) {
       const elapsed = wallClock() - control.budget.start;
@@ -2174,20 +2223,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     const hBefore = dtLast, edgeAbs = edges[edge] ?? t1, landing = !denseTrace && recorded !== null && trace.next < recorded.length && recorded[trace.next] < edgeAbs;
     const limitAbs = landing ? recorded[trace.next] : edgeAbs, limit = limitAbs - origin;
     if (switched) {
-      try {
-        const reason = projectJump();
-        // ('the jump …' refusals are the jump's own, its balances; any other is its Newton's)
-        if (reason) return fail(`the voltage jump at t=${time}: ${reason}${reason.startsWith('the jump') ? '' : JUMP_HINT}`);
-        // (the carried error through it, and the reading after it; the cap counts e-folds from here)
-        if (promised) carryJump(candidate, old);
-        efolds = 0; depth = 0; turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0;
-        if (promised && refreshReading(old)) { sc.read(old, readLast, rateAfter(time)); rebase(); }
-        // (a jump is no passage: the current's sign across it says nothing of a zero's timing)
-        passageReset();
-        if (!fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, limit - tau, noScale)));
-      } catch (error) {
-        return fail(`the voltage jump at t=${time}: ${error.message}${JUMP_HINT}`);
-      }
+      const failed = jumpHere(limit - tau);
+      if (failed) return failed;
     }
     // (approaching a record time less than two steps away, two even steps reach it, not a step and a
     // sliver: the sliver's ratio to the step after it passed BDF2's bound of 2, and that step fell
@@ -2427,7 +2464,9 @@ function attemptRun(model, state, drive, options, control, leases) {
   // 0.099, where three fixed-step routes agree to 3e-7.)
   function finalReading(withResolution = true) {
     let rate = null;
-    if (typeof drive === 'function') {
+    // (a call of no duration that jumped: the rate just after its jump, as its steps would have begun)
+    if (jumpedOnly) rate = rateAfter(time);
+    else if (typeof drive === 'function') {
       // (the drive's rate at t1, from the left: the second-order backward difference of three samples
       // 1e-3 of the last step apart; first order, a sine's peak read C·V̈·δ/2 of displacement, 3e-11
       // A/m² on a reverse diode at 10 Hz, and 1e-6 apart the samples' rounding, 3e-10)
@@ -2541,6 +2580,15 @@ function attemptRun(model, state, drive, options, control, leases) {
   const accepted = diagnostics.accepted !== 0;
   const reading = accepted && promised ? finalReading() : null;
   const controls = model.controlsOf(old.V);
+  // (a call of no duration that jumped: the state's reading just after the jump, with no step's ledger or
+  // resolution, and its error the carried one's through the jump; the impulse is state.impulses)
+  const jumpReading = jumpedOnly ? finalReading(false) : null;
+  if (jumpReading) {
+    for (let k = 0; k < nextV.length; k++) {
+      const voltageError = promised && L.terminalSlot[k] >= 0 && { voltageError: carryLost ? NaN : E[L.terminalSlot[k]] * model.VT };
+      terminals[model.terminals[k].name] = { current: jumpReading.current[k], conduction: jumpReading.conduction[k], displacement: jumpReading.displacement[k], ...(promised && { currentError: jumpReading.error[k] }), ...voltageError };
+    }
+  }
   for (let k = 0; k < nextV.length; k++) {
     const name = model.terminals[k].name;
     if (!accepted) continue;
@@ -2598,7 +2646,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   if (held.length) warnings.push(coldCharge(held));
   // (not at a budget's stop: each may take a solve, 4–6 s on the Fe cell for the runaway's, a frame's
   // work many times over; the call that reaches to judges its own end)
-  const runaway = accepted && !budgetStop && runawayWarning();
+  const runaway = accepted && !budgetStop && runawayWarning(warnings.some((w) => w.code === 'grid.debye'));
   if (runaway) warnings.push(runaway);
   const unstable = accepted && !budgetStop && restCheck();
   if (unstable) warnings.push(unstable);
@@ -2611,14 +2659,19 @@ function attemptRun(model, state, drive, options, control, leases) {
     ...(trace && { trace: traceOut() }),
     state: {
       modelKey: model.key, u: old.u, uLo: old.uLo, time, controls, driveSample: old.V, targets,
-      atBreakpoint, status: accepted ? 'stepped' : state?.status ?? 'initial',
-      ...(accepted ? { terminals, lastStep } : state?.terminals && {
+      atBreakpoint, status: accepted || jumpedOnly ? 'stepped' : state?.status ?? 'initial',
+      ...(accepted ? { terminals, lastStep } : jumpedOnly ? jumpReading && { terminals } : state?.terminals && {
         terminals: Object.fromEntries(Object.entries(state.terminals).map(([name, value]) => [name, { ...value }])),
         lastStep: state.lastStep,
       }),
-      ...(coarseTies.length && (accepted ? { ties: Float64Array.from(coarseTies) } : state?.ties && { ties: Float64Array.from(state.ties) })),
+      ...(coarseTies.length && (accepted ? { ties: Float64Array.from(coarseTies) } : !jumpedOnly && state?.ties && { ties: Float64Array.from(state.ties) })),
       ...(impulses.length && { impulses }),
       carried: !promised ? { unpromised: true } : carryLost ? { lost: carryLost } : { E: Float64Array.from(E), ...(dtLast > 0 && { Eprevious: Float64Array.from(Eprevious) }), efolds, excursion: { from: Float64Array.from(potFrom), refs: Float64Array.from(refFrom), most: Float64Array.from(potMostT) }, ...(floored.includes(1) && { floored: Uint8Array.from(floored) }), ...(control.cap && { capped: true }) },
+      // (a call of no duration that jumped: no step behind its state, and the steps after it take Gauss's
+      // stable form, as a call's own steps from its jump would. Without it the next call's first steps met
+      // the ordinary rows' rounding: cell 8 at rtol 1e-10 by 0 then to 10 ps, its first step's error ratio
+      // stuck at ~100 down to 1e-24 s, "step size underflows", where one call to 10 ps passes)
+      ...(dtLast === 0 && jumpedOnly && preferAnchor && { history: { gaussFirst: true } }),
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
         // (a budget stop or a completed per-step frame carries the proposal separately from the
         // accepted step. A completed frame ending on a breakpoint leaves a fresh start.)

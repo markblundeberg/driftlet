@@ -103,7 +103,8 @@ test('regrid mid-transient: the clock kept, the BDF2 history not carried (it say
   const fine = regrid(m, { hmin: 2e-10, hmax: 1e-8 }), c = carry(fine, a.state);
   assert.ok(c.ok, c.reason);
   assert.equal(c.state.time, a.state.time);
-  assert.equal(c.state.history, undefined);
+  // (no BDF2 history, only Gauss's stable form where the state's steps were in it: rule 4)
+  assert.deepEqual(c.state.history, a.state.history.gaussFirst ? { gaussFirst: true } : undefined);
   assert.deepEqual(c.warnings.map((w) => w.code), ['carry.restart', 'carry.charge']); // (its plates' charge, F7's test)
   assert.match(c.warnings[0].message, /not carried onto a new device: the next advance starts with a backward-Euler step/);
   const b = advance(fine, c.state, {}, { t1: 2e-8 });

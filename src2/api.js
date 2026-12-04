@@ -637,7 +637,7 @@ export class CompiledDevice {
       // diode's triangle's vertex rejected 24 steps, its BDF2 history across the corner, and 1 so:
       // 2.0/frame-speed. A promised call keeps its history there: the same change would move its results,
       // not yet asked)
-      if (options.promise === false && from?.history && waves.some(({ w }) => onKnot(w, t0))) options.breakpoints.unshift(t0);
+      if (options.promise === false && from?.history?.step !== undefined && waves.some(({ w }) => onKnot(w, t0))) options.breakpoints.unshift(t0);
       // (linear between its knots, each a breakpoint: no step cap to sample it by, advance's linearDrive)
       options.linearDrive = true;
     }

@@ -224,6 +224,10 @@ test('F4: advance.runaway reads a repelled reactant at its reaction plane, so a 
   assert.equal(w.length, 1, `V ${past.terminals.left.V}: ${JSON.stringify(past.warnings.map((x) => x.code))}`);
   assert.equal(w[0].species, 'Fe2+');
   assert.match(w[0].message, /Fe2\+ at the reaction plane of face 'Pt\|water' \(its node refilled, the diffuse layer repelling it\) is [0-9.e-]+ of its most in the device/);
+  // (its limit is this grid's, said so, near the dilute F·D·c/L: 13.75 A/m² against 13.87; no layer here the
+  // grid fails to resolve, so no grid.debye named; 2.0/advance-silences)
+  assert.ok(Math.abs(w[0].limit / limit - 1) < 0.02, `the limit ${w[0].limit} A/m² against F·D·c/L = ${limit}`);
+  assert.match(w[0].message, /, past this grid's limiting current, about 13\.75 A\/m² \(where steady's ramp in the held current stalls on this grid: the continuum's moves with the grid and can lie well away from it; a finer grid, dev\.regrid, shows where it lies\)/);
   // below the limit the voltage settles, the plane never empty: nothing said
   const under = cell.advance({ from: s0, I: { left: 0.9 * limit }, by: 10 * L * L / D });
   assert.equal(under.ok, true, under.reason);
