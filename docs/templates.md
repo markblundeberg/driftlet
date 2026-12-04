@@ -415,9 +415,9 @@ console.log(`I_Na peaks ${(t[peak] * 1e3).toFixed(2)} ms into the step, ${(na[pe
 console.log(`g_K after 10 ms: ${((k.at(-1) / (step - EK)) * 0.1).toFixed(2)} mS/cm²`); // => 21.09: HH's 36 n∞⁴ is 21.5, which n nearly reaches by 10 ms
 ```
 
-The run is a chain of short advances because a face's flux isn't in an advance's record for a
-membrane's links in 2.0.0 (`record.probes` takes `{ interface: 'out|in', gate: 'm' }`, and a flux
-only where species pass a face by a tie); each result's `interfaces['out|in'].flux` has it. The
+The run reads each channel off a chain of short advances, each result's
+`interfaces['out|in'].flux`; one advance's record reads the same numbers with probes,
+`record: { every: 0.02e-3, probes: [{ interface: 'out|in', flux: 'Na+' }, { interface: 'out|in', flux: 'K+' }] }`. The
 terminal current, `record: { every }`'s `trace.terminals.right.current`, is the three channels'
 sum with the membrane's charging.
 
