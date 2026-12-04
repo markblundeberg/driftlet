@@ -486,8 +486,31 @@ function contactOf(c, path, def, side) {
   return out;
 }
 
-function faceOf(face, path, def, f, left, right) {
-  need(isObj(face), `${path} must be an object (a face: {} for one material, or its capacitance, alignment, links, reactions, gates)`);
+// A face's inner planes keyed by side: 'left' and 'right', or the side's region name (inner: { sol: … }:
+// D13, what a reader tries, as gating.inside and reaction labels name regions). Each region name is
+// read as its side's, and the side's messages say it back as written (renamed, for respell); a key
+// that names neither side, a side named twice, or a region named 'left' or 'right' on the other side
+// (which then can't be read either way) is refused by name.
+function innerSides(face, path, left, right) {
+  if (!isObj(face.inner) || !left || !right) return { face, renamed: [] };
+  const names = { left: left.name, right: right.name }, out = {}, renamed = [], from = {};
+  for (const [k, v] of Object.entries(face.inner)) {
+    const bySide = k === 'left' || k === 'right' ? k : null, byName = k === names.left ? 'left' : k === names.right ? 'right' : null;
+    need(!(bySide && byName && bySide !== byName), `${path}.inner.${k}: '${k}' is a side and also the region on the ${byName} ('${names[byName]}'), so it can't be read; rename the region`);
+    const side = bySide ?? byName;
+    need(side !== null, `${path}.inner.${k}: an inner plane is keyed by its side, '${names.left}' or 'left' (the region on the left), '${names.right}' or 'right'`);
+    need(from[side] === undefined, `${path}.inner: names the ${side} side twice, as '${from[side]}' and '${k}'`);
+    from[side] = k;
+    out[side] = v;
+    if (k !== side) renamed.push({ at: `${path}.inner.${side}`, as: `${path}.inner.${k}` });
+  }
+  return { face: { ...face, inner: out }, renamed };
+}
+
+function faceOf(face0, path, def, f, left, right, renamed = []) {
+  need(isObj(face0), `${path} must be an object (a face: {} for one material, or its capacitance, alignment, links, reactions, gates)`);
+  const { face, renamed: mine } = innerSides(face0, path, left, right);
+  renamed.push(...mine);
   capacitive1x(face, path);
   keysOf(face, path, FACE, {}, { zeroCharge: 'in 2.0 a zero charge sits inside what it belongs to: capacitance: { C, zeroCharge }' });
   const { face: g, info } = left && right ? gating(face, path, def, f, left, right) : { face, info: null };
@@ -546,12 +569,12 @@ export function translate(input) {
     }
     return rest;
   });
-  const gatingOut = {};
+  const gatingOut = {}, innerNames = [];
   if (def.interfaces !== undefined) {
     const faces = def.interfaces;
     if (Array.isArray(faces)) {
       out.interfaces = faces.map((fdef, f) => {
-        const { face, info } = faceOf(fdef, `interfaces[${f}]`, def, f, def.regions[f], def.regions[f + 1]);
+        const { face, info } = faceOf(fdef, `interfaces[${f}]`, def, f, def.regions[f], def.regions[f + 1], innerNames);
         if (info) gatingOut[`${def.regions[f].name}|${def.regions[f + 1].name}`] = info;
         return face;
       });
@@ -566,7 +589,7 @@ export function translate(input) {
           need(!faces.includes(`${b}|${a}`), `interfaces[${shown(key)}]: names the face '${b}|${a}' in the wrong order: a face is named left to right, '${b}|${a}'`);
           need(false, `interfaces[${shown(key)}]: names no face: ${faces.length ? `the faces are ${faces.map((x) => `'${x}'`).join(', ')} (each 'A|B' by the regions on its two sides, left to right)` : `a device of one region has no faces (a face is between two regions, 'A|B')`}`);
         }
-        const { face, info } = faceOf(fdef, `interfaces[${shown(key)}]`, def, f, f >= 0 ? def.regions[f] : null, f >= 0 ? def.regions[f + 1] : null);
+        const { face, info } = faceOf(fdef, `interfaces[${shown(key)}]`, def, f, f >= 0 ? def.regions[f] : null, f >= 0 ? def.regions[f + 1] : null, innerNames);
         if (info) gatingOut[`${a}|${b}`] = info;
         out.interfaces[key] = face;
       }
@@ -607,7 +630,7 @@ export function translate(input) {
       return { name, ...l };
     });
   }
-  return { def1: out, merged: def, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def), warnings: profileWarnings(def) };
+  return { def1: out, merged: def, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def), inner: innerNames, warnings: profileWarnings(def) };
 }
 
 // the paths whose capacitance src2 reads as phi.C and zeroCharge (for respell)
@@ -627,6 +650,7 @@ export function respell(text, meta) {
   if (meta) {
     meta.ports.forEach((name, k) => { out = out.replace(new RegExp(`\\bports\\[${k}\\]`, 'g'), `ports.${name}`); });
     meta.light.forEach((name, k) => { out = out.replace(new RegExp(`\\blight\\[${k}\\]`, 'g'), `light.${name}`); });
+    for (const { at, as } of meta.inner ?? []) out = out.replace(new RegExp(`${escape(at)}\\b`, 'g'), as);
     for (const p of meta.capacitors) {
       out = out.replace(new RegExp(`${escape(p)}\\.phi\\.C\\b`, 'g'), `${p}.capacitance.C`).replace(new RegExp(`${escape(p)}\\.zeroCharge\\b`, 'g'), `${p}.capacitance.zeroCharge`);
     }

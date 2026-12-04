@@ -77,3 +77,28 @@ test('K1: ohmic({ V, phi }) takes the φ law, the pinned plate beside a trap in 
   assert.throws(() => diode((V) => ohmic({ V, phi: 'floppy' })), (e) => e.name === 'DefinitionError' &&
     /^contacts\.left\.phi: a contact's φ law is 'bulk' .*'uncharged' .*phi: \{ type: 'pinned', zeroCharge \}.*Got "floppy"/.test(e.message));
 });
+
+test('D13: inner takes the side\'s region name, inner: { sol: … } the same plane as inner: { right: … }, its messages saying it back as written; readouts keep left/right', () => {
+  const { aqueous, metal, ohmic, bath } = kit;
+  const def = (inner, names = ['Pt', 'sol']) => ({ T: 298.15, library: [aqueous(['K+', 'Cl-'], { epsr: 0 }), metal('Pt')],
+    regions: [{ name: names[0], material: 'Pt', length: 1e-6 }, { name: names[1], material: 'water', length: 1e-4, grid: { hmin: 5e-9, hmax: 5e-6 } }],
+    interfaces: { [names.join('|')]: { capacitance: { C: 0.2, zeroCharge: -1.2 }, diffuse: { epsr: 78.4 }, inner } },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0.1 }), right: bath({ 'K+': 100, 'Cl-': 100 }, { reference: 'Cl-', V: 0 }) } });
+  const plane = { C: 0.8, adsorbates: { 'Cl-': { mu0: -6000, sites: 1e-6, g: 2, k: 1e3 } } };
+  const [bySide, byName] = [{ right: plane }, { sol: plane }].map((inner) => compile(def(inner)).solve());
+  assert.ok(byName.ok, byName.reason);
+  // one device: the adsorbate's coverage to the bit, read under right's key as ever
+  const face = (r) => r.interfaces['Pt|sol'];
+  assert.ok(face(byName).adsorbates !== undefined && Object.keys(face(byName).adsorbates).length > 0, JSON.stringify(Object.keys(face(byName))));
+  assert.deepEqual(face(byName).adsorbates, face(bySide).adsorbates);
+  assert.deepEqual(face(byName).planes, face(bySide).planes);
+  // a refusal inside it names the key as written
+  assert.throws(() => compile(def({ sol: { C: 1 } })), (e) => e.name === 'DefinitionError' && /interfaces\["Pt\|sol"\]\.inner\.sol\.adsorbates must map a species/.test(e.message) && !/inner\.right/.test(e.message));
+  // a key naming neither side, a side named twice, and a region named for the other side
+  assert.throws(() => compile(def({ water: plane })), (e) => e.name === 'DefinitionError' && /\.inner\.water: an inner plane is keyed by its side, 'Pt' or 'left' \(the region on the left\), 'sol' or 'right'/.test(e.message));
+  assert.throws(() => compile(def({ right: plane, sol: plane })), (e) => /\.inner: names the right side twice, as 'right' and 'sol'/.test(e.message));
+  assert.throws(() => compile(def({ right: plane }, ['right', 'sol'])), (e) => /\.inner\.right: 'right' is a side and also the region on the left \('right'\), so it can't be read; rename the region/.test(e.message));
+  // (a region named for its own side is read either way)
+  const same = compile(def({ right: plane }, ['Pt', 'right'])).solve();
+  assert.ok(same.ok, same.reason);
+});

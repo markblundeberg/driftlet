@@ -390,8 +390,9 @@ layer spreads into the solution; ions of different sizes, and the field's loweri
 plane. [Internals](internals.md#diffuse-layers-on-the-slice) has the layer's construction and
 what each limit was measured to.
 
-**Inner plane** `inner: { right: { C, adsorbates } }` (or `left`): an inner Helmholtz plane on
-that side of a membrane or on a metal's electrolyte side, `C` its gap to the side's outer plane
+**Inner plane** `inner: { right: { C, adsorbates } }` (or `left`; or the side's region name,
+`inner: { sol: … }` on `'Pt|sol'`): an inner Helmholtz plane on that side of a membrane or on a
+metal's electrolyte side, `C` its gap to the side's outer plane
 (F/m²), and the ions that adsorb on it specifically, `adsorbates: { 'Cl-': { mu0, sites, g, k,
 theta0 } }`: `sites` in mol/m², a Frumkin interaction `g` (0 is Langmuir), an adsorption rate `k`
 (mol/(m²·s)). Each result reports the planes' $`\phi`$ as `interfaces['A|B'].planes` and each
