@@ -527,7 +527,13 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     f(0);
     const first = own[0], rest = affine(first.inputs[0], u, uLo, Vhat, acc);
     const level = bisect(f, first.law.inverse ? first.law.inverse(first.params, first.seed) - rest : 0);
-    if (!Number.isFinite(level)) throw new StartError(`${own[0]?.record}: no level holds the starting amount of ${own[0]?.id}'s stretch`);
+    if (!Number.isFinite(level)) {
+      // (a sealed ion inside a statistics model whose composition reads its partners too: at the start's
+      // φ̂ no level of its own gives one, Debye–Hückel's HCl + KCl with K⁺ sealed, where a start carried
+      // in from the ideal solution solves: review-dec4a F4, which also found 'the amount of' twice here)
+      const modelled = own.some((st) => st.law.name === 'statistics') && [-20, 0, 20].every((e) => Number.isNaN(f(e)));
+      throw new StartError(`${own[0]?.record}: ${own[0]?.id} is sealed in, and no level of its stretch holds its starting amount${modelled ? ": its statistics model has no composition at any of its levels beside the others' at the start's φ̂ (its activity reads the model's every species). The device may still have a steady state: solve it with the model left out, then edit the model in and carry that state (const d = dev.edit({ 'materials/<material>/statistics': [...] }); d.solve({ from: d.carry(r) }))" : ''}`);
+    }
     for (const r of members) { u[r] = level; known[r] = 1; }
   }
   // 5. states (a gate's fraction): its modulating channel's zero at the levels above, r(lo)/(r(lo) −
@@ -593,7 +599,10 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
       const level = st.inputs[0] ? affine(st.inputs[0], u, uLo, Vhat, acc) : NaN;
       // (Debye–Hückel past its fold: no composition on its dilute branch at that level, statistics.js)
       if (st.law.name === 'statistics' && st.params[2] === 5) {
-        throw new StartError(`${st.record}: ${st.id} has no composition at ζ = ${level.toPrecision(4)} on Debye–Hückel's dilute branch: past its fold (the activity coefficients' convexity limit, where ∂c/∂ζ diverges; statistics.js). Its levels are beyond what the extended law describes: a smaller ionic strength, or a larger distance of closest approach a`);
+        // (said of the start, not the device: near the fold the window of φ̂ holding a composition narrows
+        // under the start's scan, ±0.0027 RT at 0.9 of HCl's fold, where a start carried in from the ideal
+        // solution solves: review-dec4a F4)
+        throw new StartError(`${st.record}: ${st.id} has no composition at ζ = ${level.toPrecision(4)} on Debye–Hückel's dilute branch at the cold start's levels: past its fold there (the activity coefficients' convexity limit, where ∂c/∂ζ diverges; statistics.js). Either the device's own levels are past it (a smaller ionic strength, or a larger distance of closest approach a), or only the start's guess is: near the fold the window of φ̂ that holds a composition narrows below the start's scan. A start carried in from the ideal solution reaches it there: solve with the model left out, then edit it in and carry that state (const d = dev.edit({ 'materials/<material>/statistics': [...] }); d.solve({ from: d.carry(r) }))`);
       }
       throw new StartError(`${st.record}: ${st.id} starts at c_ref·e^${level.toFixed(0)}, beyond any density (a double holds e^709): a held level that far from its band at the start`);
     }

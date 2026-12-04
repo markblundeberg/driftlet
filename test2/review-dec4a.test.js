@@ -240,3 +240,46 @@ test('F6: a trace\'s held V reads back as typed, as r.terminals does (0.5 V read
   assert.ok(r.ok, r.reason);
   assert.equal(r.trace.terminals.right.V.at(-1), 0.5);
 });
+
+// F4: two cold starts under Debye–Hückel refuse where a start carried in from the ideal solution
+// solves: a sealed ion inside the model ('no level holds the starting amount of the amount of K+'),
+// and HCl within 0.9 of its fold, whose window in φ̂ (±0.0027 RT) is narrower than the start's scan,
+// refused as 'past its fold' as if the device were. Decided: each refusal now says what is true of
+// the start and names the route that works; this test runs that route. (A start that finds the
+// window itself, by the ideal solution's neutral φ̂ as the scan's hint, is the next step: the report.)
+test('F4: a Debye–Hückel cold start that can\'t place a sealed ion, or HCl near its fold, says so of the start, not the device, and the carried route it names solves (to Debye\'s closed form near the fold)', async () => {
+  const { EPS0, AVOGADRO } = await import('../src2/index.js');
+  const { aqueous } = kit;
+  const T = 298.15, RT = GAS_CONSTANT * T, DH = (species) => [{ type: 'debye-huckel', species, epsr: 78.4, a: 0 }];
+  const carried = (dev, stats) => { const d = dev.edit({ 'materials/water/statistics': stats }), s = dev.solve(); assert.ok(s.ok, s.reason); return d.solve({ from: d.carry(s) }); };
+  // a sealed K⁺ in HCl 100 + KCl 10 mol/m³ between HCl-reversible contacts, one model over the three ions
+  const sealed = () => {
+    const l = aqueous(['H+', 'Cl-', 'K+'], { epsr: 0 }), mu0 = (s) => l.materials.water.species[s].mu0;
+    const electrode = (d) => ({ ...d, terminal: 'Cl-', phi: 'bulk', species: { 'Cl-': 'equilibrium', 'H+': { type: 'equilibrium', offset: (mu0('H+') + mu0('Cl-') + RT * (Math.log(100 / 1000) + Math.log(110 / 1000))) / FARADAY } } });
+    return compile({ T, library: [l], regions: [{ name: 'a', material: 'water', length: 2e-3, c0: { 'H+': 100, 'K+': 10, 'Cl-': 110 } }], contacts: { left: electrode({ V: 0 }), right: electrode({ I: 0 }) }, grid: { hmin: 1e-5, hmax: 1e-4 } });
+  };
+  const withModel = sealed().edit({ 'materials/water/statistics': DH(['H+', 'Cl-', 'K+']) }).solve();
+  assert.equal(withModel.ok, false);
+  assert.match(withModel.reason, /^the cold start: region 'a': the amount of K\+ at x = 0 m .* is sealed in, and no level of its stretch holds its starting amount: its statistics model has no composition at any of its levels beside the others' at the start's φ̂ .* solve it with the model left out, then edit the model in and carry that state/);
+  assert.doesNotMatch(withModel.reason, /the amount of the amount of/);
+  const w = carried(sealed(), DH(['H+', 'Cl-', 'K+']));
+  assert.ok(w.ok, w.reason);
+  assert.ok(Math.abs(w.c['K+'][5] - 10) < 1e-9 && w.c['H+'][5] > 150, `K+ ${w.c['K+'][5]}, H+ ${w.c['H+'][5]}`);
+  // HCl at 0.9 of its fold (Debye's limiting law: ln γ = −l_B·κ/2, the fold where ln γ = −2), its contacts
+  // holding the activity c·γ, so the bulk is c
+  const eps = EPS0 * 78.4, lB = (FARADAY * FARADAY) / (4 * Math.PI * eps * RT * AVOGADRO), lnG = (c) => (-lB * Math.sqrt((2 * FARADAY * FARADAY * c) / (eps * RT))) / 2;
+  let lo = 1, hi = 1e6;
+  for (let k = 0; k < 200; k++) { const m = Math.sqrt(lo * hi); if (lnG(m) > -2) lo = m; else hi = m; }
+  const c = 0.9 * lo;
+  const hcl = () => {
+    const l = aqueous(['H+', 'Cl-'], { epsr: 0 }), mu0 = (s) => l.materials.water.species[s].mu0;
+    const electrode = (d) => ({ ...d, terminal: 'Cl-', phi: 'bulk', species: { 'Cl-': 'equilibrium', 'H+': { type: 'equilibrium', offset: (mu0('H+') + mu0('Cl-') + 2 * RT * (Math.log(c / 1000) + lnG(c))) / FARADAY } } });
+    return compile({ T, library: [l], regions: [{ name: 'a', material: 'water', length: 2e-3, c0: { 'H+': c, 'Cl-': c } }], contacts: { left: electrode({ V: 0 }), right: electrode({ I: 0 }) }, grid: { hmin: 1e-5, hmax: 1e-4 } });
+  };
+  const cold = hcl().edit({ 'materials/water/statistics': DH(['H+', 'Cl-']) }).solve();
+  assert.equal(cold.ok, false);
+  assert.match(cold.reason, /has no composition at ζ = .* on Debye–Hückel's dilute branch at the cold start's levels: past its fold there .* Either the device's own levels are past it .*, or only the start's guess is: .* solve with the model left out, then edit it in and carry that state/);
+  const warm = carried(hcl(), DH(['H+', 'Cl-']));
+  assert.ok(warm.ok, warm.reason);
+  assert.ok(Math.abs(warm.c['H+'][5] / c - 1) < 1e-9, `H+ ${warm.c['H+'][5]} against c ${c}`);
+});
