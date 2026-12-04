@@ -137,3 +137,27 @@ test('a held voltage and a held current read back as the values given (0.5 V rea
   const odd = 0.1234567890123457 / VT;
   assert.equal(unscaled(odd, VT) / VT, odd);
 });
+
+test('an advance handed a waveform wholly in its past warns advance.past-waveform, naming the held value and shift (a second advance with the first one\'s pulse read 0, silently)', async () => {
+  const { compile, units } = await import('../src2/index.js');
+  const { ohmic, semiconductor, pulse, shift, triangle } = kit;
+  const dev = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], grid: { hmin: 4e-9, hmax: 80e-9 } });
+  // (edges with a rise, not jumps: a jump costs advance thousands of steps here)
+  const rest = dev.solve(), p = pulse({ start: 1e-9, width: 1e-9, amplitude: 0.3, rise: 0.2e-9 });
+  const a = dev.advance({ from: rest, by: 3e-9, V: { right: p } });
+  assert.ok(a.ok, a.reason);
+  assert.equal(a.warnings.some((w) => w.code === 'advance.past-waveform'), false, 'the pulse inside the call');
+  const b = dev.advance({ from: a, by: 3e-9, V: { right: p } });
+  assert.ok(b.ok, b.reason);
+  const said = b.warnings.filter((w) => w.code === 'advance.past-waveform');
+  assert.equal(said.length, 1, JSON.stringify(b.warnings));
+  assert.equal(said[0].where, 'V.right');
+  assert.match(said[0].message, /^V\.right: the waveform ends at t=2\.20*3?e-9 s, no later than this call's start at t=3e-9 s on the state's clock, so it holds its last value, 0, throughout: the clock is absolute, and shift\(wave, r\) starts a wave at r's time$/);
+  // the fix it names says nothing; a repeating wave and a held number never warn
+  for (const opts of [{ V: { right: shift(p, a) } }, { V: { right: { ...triangle({ from: 0, to: 0.01, period: 1e-9 }), repeat: true } } }, { V: { right: 0.1 } }, { V: { right: { t: [0, 1e-9], values: [0.2, 0.2] } } }]) {
+    const c = dev.advance({ from: a, by: 3e-9, ...opts });
+    assert.ok(c.ok, c.reason);
+    assert.equal(c.warnings.some((w) => w.code === 'advance.past-waveform'), false, JSON.stringify(opts));
+  }
+});

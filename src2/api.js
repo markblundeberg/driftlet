@@ -47,6 +47,7 @@
 // where, its ratio, error and scale; floored where concentrationAtol held its level), 'advance.gauss-fallback'
 // (steps that fell back from Gauss's first form onto the ordinary rows' rounding),
 // 'branch.budget' (a branch budgetMs stopped short of to: the V reached, and how to continue),
+// 'advance.past-waveform' (a waveform that ends no later than the call's start, held at its last value),
 // 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
 // covering under half its region, on every result of the device: a profile is in device x), 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
@@ -644,9 +645,14 @@ export class CompiledDevice {
       // (linear between its knots, each a breakpoint: no step cap to sample it by, advance's linearDrive)
       options.linearDrive = true;
     }
-    const raw = clockProblem
+    let raw = clockProblem
       ? { ok: false, reason: clockProblem, diagnostics: { accepted: 0, rejected: 0, lastTime: t0 } }
       : calling('advance', this.#meta, () => advance2(this.#model, from, drive, options));
+    // (a waveform wholly in the call's past holds its last value throughout: a second advance handed
+    // the first one's pulse read 0, silently. The clock is absolute (D12), so it's said, not changed:
+    // the docs-kit port's item 8)
+    const past = waves.filter(({ w }) => !w.repeat && w.t.at(-1) <= t0 && w.values.some((v) => v !== w.values[0]));
+    if (raw.ok && past.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...past.map(({ k, name, w }) => ({ code: 'advance.past-waveform', message: `${k}.${name}: the waveform ends at t=${w.t.at(-1)} s, no later than this call's start at t=${t0} s on the state's clock, so it holds its last value, ${w.values.at(-1)}, throughout: the clock is absolute, and shift(wave, r) starts a wave at r's time`, where: `${k}.${name}` }))] };
     const extra = { start: from ? 'from' : 'cold', ...(raw.trace && { trace: traceOf(raw.trace, opts.record?.probes?.length) }) };
     if (raw.ok) extra.state = raw.state;
     const r = this.#result('advance', raw.ok ? raw : { ...raw, reason: respell(raw.reason.replace(/t1\b/g, 'to').replace(/\brecord\.at\b/g, 'record.times'), this.#meta) }, extra, { from, controls: ctl, waves, t0, t1 });
