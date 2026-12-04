@@ -8,7 +8,7 @@ import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
 import * as fx from './slice-fixtures.js';
 import * as sf from './stability-fixtures.js';
-import { checkConsistency, modeAmplitude, judgeDecay, bdf2Rate, bdf2Lambda } from './consistency.js';
+import { checkConsistency, modeAmplitude, judgeDecay, bdf2Rate, bdf2Lambda, DECAY } from './consistency.js';
 import { stability } from '../src2/stability.js';
 
 const run = (def) => {
@@ -219,9 +219,101 @@ test('the decay check from a state in the Gauss retry\'s form: semi 17\'s counts
   assert.equal(d?.pass, true, show(c));
   assert.equal(d.agreement.pass, true, d.note);
   assert.ok(d.agreement.difference <= 1e-9 * Math.abs(d.value), d.note);
+  // (its counts are judged at the agreement's floor, 1e-7 of λ, which BDF2's b off by 1e-5 moves them 3.5×
+  // past: stability's bar here is 4e-5 of λ, and runs enough for that alone, two, left the agreement's
+  // tolerance at 3.2e-7)
+  assert.ok(d.agreement.tol <= 1.0001e-7 * Math.abs(d.value) && d.agreement.runs >= 4, d.note);
   // (from the solve's own state, no run entering the form mid-run: nothing warmed)
   assert.doesNotMatch(d.note, /warmed|entering the form mid-run/);
   assert.equal(d.fromSolve, undefined, d.note);
+});
+
+// The noise drawn, not guessed from one twin: stress2's semi 38 (Node 22's draws), a germanium n⁻-on-intrinsic
+// stack at −0.817 V, 590 unknowns, λ −1.904e13 s⁻¹ (a 52 fs mode). Its λ̂ scatters 1.2e-7 of λ at n = 8 and
+// 6.3e-8 at n = 16 from one redraw of the rounding to the next (200 of them, their means within 8e-9 of λ),
+// at a kick of 1e-5, as much before 2.0/rest-start as after. Judged on one twin at a tenth of the kick (three
+// of a tenth of the two rates' difference), it failed 6 of 41 redraws on Node 22 and 4 of 41 on Node 24, and
+// its own draw on Node 24 (1.27e-7 off, σ read 4.6e-9). Of the kicks here that judge failed 0.98 and 0.95 of
+// 1e-5 on Node 22, and 1e-5 itself and 0.97 on Node 24 (2.0/decay-twins). On the means of eight runs each,
+// with their standard errors at Student's t, every one passes, judged within 2e-6 of λ (measured: 1.2e-7 to
+// 8.1e-7 over twelve kicks on either Node), and a λ planted 5e-6 off fails.
+test('the decay check\'s noise is drawn, not guessed from one twin: semi 38 passes at its kick and at kicks beside it, and a λ planted 5e-6 off fails', async () => {
+  const { compile: compileDef } = await import('../src2/index.js');
+  const { ownerOf } = await import('../src2/api.js');
+  const { stateModel } = await import('../src2/carry.js');
+  const ohmic = { V: 0, terminal: 'e-', phi: 'bulk', species: { 'e-': { type: 'equilibrium', offset: 0 }, 'h+': { type: 'equilibrium', offset: 0 } } };
+  const def = {
+    T: 300,
+    library: [{ species: [{ name: 'e-', z: -1 }, { name: 'h+', z: 1 }], materials: { Ge: { epsr: 16, T: 300, data: { semiconductor: 'Ge' }, species: {
+      'e-': { D: 0.010082279916709857, mu0: 0, cRef: 17.269606298608004, band: 'conduction' },
+      'h+': { D: 0.004911879959422751, mu0: 63680.31920138461, cRef: 9.96323440304308, band: 'valence' } } } } }],
+    regions: [{ name: 'L0', material: 'Ge', length: 1.9336785117777716e-7, donors: 0.0002128790261768959 }, { name: 'L1', material: 'Ge', length: 7.702823125680669e-8 }],
+    contacts: { left: ohmic, right: ohmic },
+    bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Ge: { tauN: 0.0000037871062186271517, tauP: 0.0000037871062186271517 } } }],
+    grid: { hmin: 1.1429932771245754e-10, hmax: 5.380963359719192e-9, ratio: 1.080971683524549 },
+  };
+  const r = compileDef(def).solve({ V: { right: -0.8166714103426784 } });
+  assert.ok(r.ok, r.reason);
+  const { model } = ownerOf(r), m = stateModel(model, r.state) ?? model;
+  const decay = (opts) => byName(checkConsistency(m, r.state, { drivers: { branch: false }, ...opts }), 'decay vs advance');
+  const fs = [1, 0.98, 0.97, 0.95], at = fs.map((f) => decay({ kicks: [1e-5, 1e-6, 1e-7].map((k) => k * f) }));
+  at.forEach((d, i) => {
+    assert.equal(d?.pass, true, `kicks × ${fs[i]}: ${d?.note}`);
+    assert.equal(d.agreement.pass, true, `kicks × ${fs[i]}: ${d.note}`);
+  });
+  at.forEach((d, i) => {
+    const scale = Math.abs(d.value);
+    assert.equal(d.agreement.runs, 8, `kicks × ${fs[i]}: a device at its rounding takes eight runs: ${d.note}`);
+    assert.ok(d.tol <= 2e-6 * scale && d.agreement.tol <= 2e-6 * scale, `kicks × ${fs[i]}: judged within 2e-6 of λ: ${d.note}`);
+    assert.equal(d.agreement.kick, undefined, `kicks × ${fs[i]}: no tenth of the kick taken: ${d.note}`);
+  });
+  const off = decay({ plant: 5e-6 });
+  assert.equal(off?.pass, false, off?.note);
+  // (an error of λ is the same at a tenth of the kick: what is allowed for the reading's move is its noise there)
+  assert.ok(off.agreement.kick.moved.every((x) => x <= 1e-6 * Math.abs(off.value)), off.note);
+});
+
+// A reading that moves with the kick: stress2's semi 1 (the same draws on Node 22 and 24), a GaAs n-on-n⁺
+// stack at −1.141 V, 824 unknowns, λ −5.617e9 s⁻¹. Its mode's left vector is 1e34 on levels the mode moves
+// 1e-8 RT a unit kick, and the kick is read through them an ulp either way: λ̂ is 5.7e-4 and 5.5e-4 of λ low at
+// n = 8 and 16 in every redraw of the kick 1e-5 (standard errors 1.3e-5 and 1.2e-5), 4.5e-3 high at 1e-6 and
+// 8e-2 high at 1e-7, at any stepTol from 1e-11 to 1e-14, the same before 2.0/rest-start. Redraws of one size
+// of kick share it, so their judgement fails (5.7e-4 against 1.0e-4); the counts at a tenth of the kick
+// read 4.7e-3 and 5.3e-3 high, a tenth of the move is 5.2e-4 and 5.9e-4, and three of it beside the noise
+// passes λ at 1.7e-3. The agreement, which passed, keeps its own noise. (2.0/decay-recurrence settled this
+// as the reading's own error by scanning the kick; until 2.0/decay-twins the one twin at a tenth of the kick
+// covered it with a σ of 5.1e-4, which the note called noise.)
+test('a decay reading that moves with the kick is said, and allowed for from a tenth of the kick: semi 1', async () => {
+  const { compile: compileDef } = await import('../src2/index.js');
+  const { ownerOf } = await import('../src2/api.js');
+  const { stateModel } = await import('../src2/carry.js');
+  const ohmic = { V: 0, terminal: 'e-', phi: 'bulk', species: { 'e-': { type: 'equilibrium', offset: 0 }, 'h+': { type: 'equilibrium', offset: 0 } } };
+  const def = {
+    T: 300,
+    library: [{ species: [{ name: 'e-', z: -1 }, { name: 'h+', z: 1 }], materials: { GaAs: { epsr: 13.1, T: 300, data: { semiconductor: 'GaAs' }, species: {
+      'e-': { D: 0.021974199818470205, mu0: 0, cRef: 0.7804533615717079, band: 'conduction' },
+      'h+': { D: 0.0010340799914574212, mu0: 137395.11294359344, cRef: 11.623773470216928, band: 'valence' } } } } }],
+    regions: [{ name: 'L0', material: 'GaAs', length: 0.000009424461763180003, donors: 0.16257643156857776 }, { name: 'L1', material: 'GaAs', length: 1.4770961909010865e-7, donors: 0.22433504800373527 }],
+    contacts: { left: ohmic, right: ohmic },
+    bulkReactions: [{ equation: 'e- + h+ = 0', srh: { GaAs: { tauN: 9.094913859982089e-7, tauP: 9.094913859982089e-7 } } }],
+    grid: { hmin: 2.931589397187365e-10, hmax: 1.235809662566363e-7, ratio: 1.0870294577814639 },
+  };
+  const r = compileDef(def).solve({ V: { right: -1.1409628599882127 } });
+  assert.ok(r.ok, r.reason);
+  const { model } = ownerOf(r), c = checkConsistency(stateModel(model, r.state) ?? model, r.state, { drivers: { branch: false } });
+  const d = byName(c, 'decay vs advance'), scale = Math.abs(d.value);
+  assert.equal(d?.pass, true, show(c));
+  // the redraws agree with each other far inside what they are off by, in both counts
+  assert.ok(d.agreement.sigma.every((x) => x < 5e-5 * scale), `the noise is far under the error: ${d.note}`);
+  assert.equal(d.agreement.runs, 8, d.note);
+  assert.ok(d.agreement.lambdas.every((l) => Math.abs(l - d.value) > 3e-4 * scale && Math.abs(l - d.value) < 1e-3 * scale), d.note);
+  // the tenth of the kick: taken, the move a few 1e-3 of λ, and said
+  assert.ok(d.agreement.kick.moved.every((x) => x > 2e-4 * scale && x < 2e-3 * scale), d.note);
+  assert.match(d.note, /the redraws' judgement failed, and at a tenth of the kick the counts read/);
+  assert.ok(d.tol > 1e-3 * scale && d.tol < 3e-3 * scale, d.note);
+  // (the agreement passed on the redraws alone: its tolerance is their noise, not the move's)
+  assert.equal(d.agreement.pass, true, d.note);
+  assert.ok(d.agreement.tol < 3e-4 * scale, d.note);
 });
 
 // The decay check reads λ back through BDF2's recurrence (consistency.js, judgeDecay). On y' = −y over
@@ -231,9 +323,12 @@ test('the decay check from a state in the Gauss retry\'s form: semi 17\'s counts
 // rates give λ back to rounding and pass; every planted scheme fails the step counts' agreement, which
 // is judged on the noise alone. On the legs the check used to take (48, 96, 192 equal steps,
 // Richardson against 3× its spread) BE and δ = 1e-3 passed, and q never differed from 1. Then λ off by
-// 1e-5 against a bar of 1e-7 fails λ and not the agreement (the note tells the two apart), noisy rates
-// widen the bar by their noise, steps that aren't the recurrence's aren't judged, and a refused twin
-// or a δn projection judges λ on the counts' disagreement without asserting it. Then a device.
+// 1e-5 against a bar of 1e-7 fails λ and not the agreement (the note tells the two apart). The noise is
+// drawn: each count's run again at kicks beside it, two runs where they agree far under the floors, four
+// and eight where they don't, λ̂ their mean and its noise their standard error at Student's t (one in
+// 1e4); an error the redraws share fails, unless the reading moves with the kick, which a tenth of the
+// kick shows. Steps that aren't the recurrence's aren't judged, and a refused redraw or a δn projection
+// judges λ on the counts' disagreement without asserting it. Then a device.
 test('the decay check reads λ back through BDF2\'s recurrence: a scheme that isn\'t BDF2 on its steps fails it', () => {
   const lam = -1, t1 = 0.5, t2 = 1.5;
   const rate = (n1, n2, scheme) => {
@@ -265,6 +360,7 @@ test('the decay check reads λ back through BDF2\'s recurrence: a scheme that is
   assert.equal(ok.pass, true, ok.note);
   assert.equal(ok.agreement.pass, true, ok.note);
   assert.ok(ok.agreement.lambdas.every((l) => Math.abs(l - lam) < 1e-13), ok.note);
+  assert.equal(ok.agreement.runs, 2, 'redraws that agree to rounding: two runs');
   const old = [48, 96, 192], richardson = (r) => {
     const r1 = (4 * r[1] - r[0]) / 3, r2 = (4 * r[2] - r[1]) / 3;
     return Math.abs(r2 - lam) <= 3 * Math.abs(r2 - r1);
@@ -282,11 +378,81 @@ test('the decay check reads λ back through BDF2\'s recurrence: a scheme that is
   const off = judgeDecay(good, pattern, lam * (1 + 1e-5), 1e-7, t1, t2, exact(good));
   assert.equal(off.pass, false, off.note);
   assert.equal(off.agreement.pass, true, off.note);
-  // rates at their rounding (1e-5 of λ apart from their twins at a tenth of the kick): the bar is the noise
-  // and the counts' disagreement
-  const noisy = good.map((r, i) => r + [3e-6, -2e-6][i]), n1 = judgeDecay(noisy, pattern, lam, 1e-9, t1, t2, (n) => ({ rate: noisy[NS.indexOf(n)] + 1e-4 }));
+  // Student's t at a false alarm in 1e4, for each number of runs: P(|T| > t) = 1e-4 (at odd ν in closed form,
+  // (2/π)(θ + sin θ·(cos θ + (2/3)cos³θ + …)), θ = atan(t/√ν))
+  const within = (t, v) => {
+    const th = Math.atan(t / Math.sqrt(v)), c = Math.cos(th);
+    let term = c, sum = v > 1 ? c : 0;
+    for (let k = 3; k <= v - 2; k += 2) { term *= ((k - 1) / k) * c * c; sum += term; }
+    return (2 / Math.PI) * (th + Math.sin(th) * sum);
+  };
+  assert.deepEqual(DECAY.runs, [2, 4, 8]);
+  for (const m of DECAY.runs) assert.ok(Math.abs(1 - within(DECAY.student[m - 1], m - 1) - DECAY.alarm) < 2e-8, `${m} runs: t ${DECAY.student[m - 1]} leaves ${1 - within(DECAY.student[m - 1], m - 1)}`);
+  // Rates at their rounding: each count's run and seven redraws of it, a part in 1e5 of λ (units of 1e-5
+  // below). n = 8's own run is 2.6 of them off and its first redraw lands beside it: on two runs the spread
+  // says nothing (6366 standard errors), on eight the means sit 0.5 and −0.11 off with standard errors
+  // 0.50 and 0.24, taken 7.88-fold. redraw(n, j, tenth): the same at a tenth of the kick (the rates
+  // themselves: an error that is the same at any kick).
+  const draw = [[2.6, 2.5, -0.8, 0.3, -1.2, 0.9, -0.4, 0.1], [-0.5, 0.7, -1.1, 0.2, 0.6, -0.9, 0.4, -0.3]];
+  const rounding = (size, shift = [0, 0]) => (n, j) => ({ rate: good[NS.indexOf(n)] + size * draw[NS.indexOf(n)][j] + shift[NS.indexOf(n)] });
+  const noisy = (size, shift = [0, 0]) => good.map((r, i) => r + size * draw[i][0] + shift[i]);
+  const stats = (d) => d.agreement.draws.map((v) => {
+    const m = v.reduce((x, y) => x + y, 0) / v.length;
+    return { m, se: Math.sqrt(v.reduce((x, y) => x + (y - m) * (y - m), 0) / (v.length - 1) / v.length) };
+  });
+  const n1 = judgeDecay(noisy(1e-5), pattern, lam, 1e-9, t1, t2, rounding(1e-5));
   assert.equal(n1.pass, true, n1.note);
-  assert.ok(Math.abs(n1.tol - 3e-5 - n1.agreement.difference) < 1e-6 && Math.abs(n1.agreement.tol - 6e-5) < 1e-6, n1.note);
+  assert.equal(n1.agreement.runs, 8, n1.note);
+  {
+    const st = stats(n1), T = DECAY.student[7];
+    n1.agreement.draws.forEach((v, i) => v.forEach((l, j) => assert.ok(Math.abs(l - bdf2Lambda(good[i] + 1e-5 * draw[i][j], t1, t2, NS[i])) < 1e-15, `draw ${j} of n = ${NS[i]}`)));
+    st.forEach((x, i) => {
+      assert.ok(Math.abs(n1.agreement.lambdas[i] - x.m) < 1e-15 && Math.abs(n1.agreement.sigma[i] - x.se) < 1e-15, `n = ${NS[i]}: the mean and its standard error`);
+      assert.ok(Math.abs(x.se - [0.50, 0.24][i] * 1e-5) < 0.06e-5, `n = ${NS[i]}: standard error ${x.se}`);
+    });
+    // (the bars: t standard errors, the counts' in quadrature for the agreement; nothing else beside the noise)
+    assert.ok(Math.abs(n1.agreement.tol - T * Math.hypot(st[0].se, st[1].se)) < 1e-15, n1.note);
+    assert.ok(Math.abs(n1.tol - T * Math.max(st[0].se, st[1].se)) < 1e-15 || Math.abs(n1.tol - T * Math.min(st[0].se, st[1].se)) < 1e-15, n1.note);
+    assert.ok(n1.tol < 4.1e-5 && n1.agreement.tol < 4.6e-5, n1.note);
+    assert.equal(n1.agreement.kick, undefined, 'a judgement that passes takes no tenth of the kick');
+  }
+  // the runs taken: two where they agree far under the floors, four where four settle it, eight otherwise
+  assert.equal(judgeDecay(noisy(1e-14), pattern, lam, 1e-9, t1, t2, rounding(1e-14)).agreement.runs, 2);
+  assert.equal(judgeDecay(noisy(1e-10), pattern, lam, 1e-9, t1, t2, rounding(1e-10)).agreement.runs, 4);
+  assert.equal(judgeDecay(noisy(1e-9), pattern, lam, 1e-9, t1, t2, rounding(1e-9)).agreement.runs, 8);
+  // (and four, not two, where two settle λ's floor and not the agreement's: stability's bar 1e-5 of λ, the
+  // runs 3e-10 apart)
+  const wide = judgeDecay(noisy(3e-10), pattern, lam, 1e-5, t1, t2, rounding(3e-10));
+  assert.ok(wide.agreement.runs >= 4 && Math.abs(wide.agreement.tol - 1e-7) < 1e-20, wide.note);
+  // what the redraws share fails: n = 8's rates all 6e-5 off (12 of its standard errors), λ 5e-5 off; a tenth
+  // of the kick reads the same, so nothing is allowed beside the noise
+  const apart = judgeDecay(noisy(1e-5, [6e-5, 0]), pattern, lam, 1e-9, t1, t2, rounding(1e-5, [6e-5, 0]));
+  assert.equal(apart.pass, false, apart.note);
+  assert.equal(apart.agreement.pass, false, apart.note);
+  assert.ok(apart.agreement.kick.moved.every((x) => x < 1e-15), apart.note);
+  const moved = judgeDecay(noisy(1e-5), pattern, lam * (1 + 5e-5), 1e-9, t1, t2, rounding(1e-5));
+  assert.equal(moved.pass, false, moved.note);
+  assert.equal(moved.agreement.pass, true, moved.note);
+  // a redraw refused is passed over for the next kick (the third here, so the eight runs are of kicks 0 to 8
+  // but that one); every redraw past the first refused, the two runs before them are judged, at their own t
+  const skipped = judgeDecay(noisy(1e-5), pattern, lam, 1e-9, t1, t2, (n, j) => (j === 3 ? { fail: 'refused' } : rounding(1e-5)(n, j > 3 ? j - 1 : j)));
+  assert.equal(skipped.agreement.runs, 8, skipped.note);
+  assert.deepEqual(skipped.agreement.draws, n1.agreement.draws);
+  const cut = judgeDecay(noisy(1e-5), pattern, lam, 1e-9, t1, t2, (n, j) => (j >= 2 ? { fail: 'refused' } : rounding(1e-5)(n, j)));
+  assert.equal(cut.agreement.runs, 2, cut.note);
+  assert.equal(cut.agreement.student, DECAY.student[1]);
+  assert.match(cut.note, /no more runs: the run at a kick 7\/64 smaller was refused \(refused\): of the 7 kicks beside it too few ran for 4 runs/);
+  // A reading that moves with the kick (stress2's semi 1): both counts read λ 5e-4 low in every redraw, and
+  // 5e-3 high at a tenth of the kick. The redraws' judgement fails; a tenth of the move, 5.5e-4, is allowed
+  // three times beside the noise for λ, and the agreement, which passed, keeps its floor. The same reading at
+  // the tenth (an error of λ) fails.
+  const reads = (x) => NS.map((n) => bdf2Rate(lam * (1 + x), t1, t2, n));
+  const kicked = judgeDecay(reads(5e-4), pattern, lam, 1e-9, t1, t2, (n, j, tenth) => ({ rate: reads(tenth ? -5e-3 : 5e-4)[NS.indexOf(n)] }));
+  assert.equal(kicked.pass, true, kicked.note);
+  assert.ok(kicked.agreement.kick.moved.every((x) => Math.abs(x - 5.5e-4) < 1e-9), kicked.note);
+  assert.ok(Math.abs(kicked.tol - 3 * 5.5e-4) < 1e-8 && Math.abs(kicked.agreement.tol - 1e-7) < 1e-20, kicked.note);
+  assert.match(kicked.note, /at a tenth of the kick the counts read/);
+  assert.equal(judgeDecay(reads(5e-4), pattern, lam, 1e-9, t1, t2, (n) => ({ rate: reads(5e-4)[NS.indexOf(n)] })).pass, false);
   // leg two restarted with BE: modelled, and read back
   const restarted = NS.map((n) => {
     let older = NaN, old = 1, atT1 = 1;
@@ -305,12 +471,12 @@ test('the decay check reads λ back through BDF2\'s recurrence: a scheme that is
   const odd = judgeDecay(good, [false, '16 + 17 steps, 1 + 0 of them BE'], lam, 1e-7, t1, t2, exact(good));
   assert.equal(odd.pass, null, odd.note);
   assert.match(odd.note, /aren't the recurrence's/);
-  // a twin refused, and a δn projection: λ judged, the agreement not asserted
-  for (const [d, why] of [[judgeDecay(good, pattern, lam, 1e-7, t1, t2, () => ({ fail: 'refused' })), /a tenth of the kick was refused/],
+  // the first redraw refused, and a δn projection: λ judged, the agreement not asserted
+  for (const [d, why] of [[judgeDecay(good, pattern, lam, 1e-7, t1, t2, () => ({ fail: 'refused' })), /the run at a kick 3\/64 smaller was refused \(refused\): of the 3 kicks beside it too few ran for 2 runs/],
     [judgeDecay(good, pattern, lam, 1e-7, t1, t2, exact(good), { loose: true }), /no left vector/], [judgeDecay(good, pattern, lam, 1e-7, t1, t2, exact(good), { floored: 3 }), /Newton's floor/],
-    // (and a run, or a twin, that entered the Gauss retry's form mid-run: its own residual carried, not 1/ε)
+    // (and a run, or its redraw, that entered the Gauss retry's form mid-run: its own residual carried)
     [judgeDecay(good, pattern, lam, 1e-7, t1, t2, exact(good), { retried: 2 }), /2 runs entered the Gauss retry's form mid-run/],
-    [judgeDecay(good, pattern, lam, 1e-7, t1, t2, (n) => ({ ...exact(good)(n), retries: 1 })), /a tenth of the kick entered the Gauss retry's form/]]) {
+    [judgeDecay(good, pattern, lam, 1e-7, t1, t2, (n) => ({ ...exact(good)(n), retries: 1 })), /the run at a kick 1\/64 smaller entered the Gauss retry's form/]]) {
     assert.equal(d.pass, true, d.note);
     assert.equal(d.agreement.pass, null, d.note);
     assert.match(d.note, why);
