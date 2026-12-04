@@ -746,7 +746,9 @@ countercharge. `zeroCharge` is where the capacitor holds no charge, and it is ne
 
 - **an electrode potential against a named couple**, the form a measured potential of zero charge
   comes in: `{ E, vs: { equation, at, fixed } }`, E volts against a reference electrode of that
-  couple in the solution beside the face at the composition `at`. Against Ag/AgCl in 1 M chloride:
+  couple in the solution beside the face at the composition `at` (any of that solution's species, so
+  the bulk's composition can be given whole; it must name the couple's, every species of a statistics
+  model they're in, and with an adsorbate every ion). Against Ag/AgCl in 1 M chloride:
   `{ E: 0.2, vs: { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: -109.789e3, Ag: 0 }, at: { 'Cl-': 1000 } } }`,
   or with the kit's electrode, `{ E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 1000 } } }` (read through
   its ion and offset, as a bath's reference is; spread with its `fixed` or `equation` edited, so that

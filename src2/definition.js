@@ -550,6 +550,20 @@ function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT, laye
   // (a solid's, a gas's: fixed at its μ, as in a reaction, its share Σν·μ in the couple's sum)
   const { terms, fixedA } = electrode ? { terms: [], fixedA: 0 } : fixedOf(zc.vs, stoichiometry(zc.vs, vp), vp, where, RT, (name) => speciesIndex.has(name));
   need(isObject(zc.vs.at), electrode ? `${vp}.at must give the electrode's ion its concentration (mol/m³): at: { '${zc.vs.ion}': c }` : `${vp}.at must map each of the couple's dissolved species to its concentration (mol/m³)`);
+  // One rule for at, in every case: any species of the solution beside the face, each at a positive
+  // concentration (so the bulk's own composition can be given whole); an unknown or absent name is
+  // refused, so a typo is caught. What each case reads from it is required below: the couple's
+  // species (or the electrode's ion), a statistics model's every species, and with an adsorbate the
+  // solution's every ion. (It refused a species the couple didn't name in one case and required the
+  // solution's ions in another, so the demos sliced their bulk down to the couple: the redox port.)
+  for (const [name, c] of Object.entries(zc.vs.at)) {
+    // (a kit electrode's ion: its own refusal below names what's wrong with it)
+    if (electrode && name === zc.vs.ion) continue;
+    const i = speciesIndex.get(name);
+    need(i !== undefined, `${vp}.at.${name}: not a species of the device (at names the solution beside the face, '${solution.name}': ${species.filter((_, j) => solution.present[j]).map((sp) => sp.name).join(', ')})`);
+    need(solution.present[i], `${vp}.at.${name}: '${name}' is absent from '${solution.name}', the solution beside the face (it holds ${species.filter((_, j) => solution.present[j]).map((sp) => sp.name).join(', ')})`);
+    positive(c, `${vp}.at.${name} (mol/m³)`);
+  }
   const e = metal.conductor.species;
   let nuE = 0, sum = -fixedA * RT, charge = 0;
   // (a couple's species under a model: the model's every species named in at, its excess there)
@@ -588,16 +602,12 @@ function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT, laye
     flat = E - sum / (nuE * species[e].z * FARADAY);
   }
   const a = layer.inner;
-  if (!a) {
-    for (const name of Object.keys(zc.vs.at)) need((terms.some((t) => t.name === name) && speciesIndex.get(name) !== e) || modelled.has(speciesIndex.get(name)), `${vp}.at.${name}: not one of the ${electrode ? 'electrode\'s ion' : 'couple\'s dissolved species'}${modelled.size ? ' or of their statistics model' : ''}`);
-    return flat;
-  }
+  if (!a) return flat;
   // (the triple layer below is Gouy–Chapman's of ideal ions, and the adsorbate's isotherm reads c/c_ref)
   const md = solution.models?.find((q) => q.species?.some((i) => species[i].z !== 0 || i === a.species));
   need(!md, `${path}: an adsorbate's zero charge is solved in the named solution with ideal ions (Gouy–Chapman's triple layer), and '${solution.name}' has ${md?.type} statistics: planned`);
   // the named solution, whole: the layer's ions (each charged species present), neutral
   const ions = species.map((sp, i) => i).filter((i) => solution.present[i] && species[i].z !== 0);
-  for (const name of Object.keys(zc.vs.at)) need(speciesIndex.has(name) && solution.present[speciesIndex.get(name)], `${vp}.at.${name}: not a species of '${solution.name}', the solution beside the face`);
   for (const i of [...ions, ...(ions.includes(a.species) ? [] : [a.species])]) {
     need(zc.vs.at[species[i].name] !== undefined, `${vp}.at.${species[i].name}: with an adsorbate on the face its triple layer is solved at zero charge in the named solution, so at names each of its ions and the adsorbate's species`);
   }

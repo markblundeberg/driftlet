@@ -81,7 +81,10 @@ test('zeroCharge against a reference: what is refused by name', () => {
   refuses(cell(c0, { E: 0.2 }), /zeroCharge\.vs must be \{ equation, at \}/);
   refuses(cell(c0, { E: 'x', vs: { equation: 'Fe3+ + e- = Fe2+', at: NAMED } }), /zeroCharge\.E \(V, the potential of zero charge against vs\)/);
   refuses(cell(c0, pzc(0.2, { 'Fe3+': 1 })), /zeroCharge\.vs\.at\.Fe2\+ \(mol\/m³\) must be a positive number/);
-  refuses(cell(c0, pzc(0.2, { ...NAMED, 'Na+': 1 })), /zeroCharge\.vs\.at\.Na\+: not one of the couple's dissolved species/);
+  // (the solution's other species are taken, each positive: one rule for at, the uncharged-face piece's item 3)
+  assert.equal(readE(cell(c0, pzc(0.2, { ...NAMED, 'Na+': 1, 'Cl-': 8 }))).E[0], readE(cell(c0, pzc(0.2))).E[0], 'the bulk given whole: the same');
+  refuses(cell(c0, pzc(0.2, { ...NAMED, 'Na+': -1 })), /zeroCharge\.vs\.at\.Na\+ \(mol\/m³\) must be a positive number/);
+  refuses(cell(c0, pzc(0.2, { ...NAMED, 'K+': 1 })), /zeroCharge\.vs\.at\.K\+: not a species of the device/);
   refuses(cell(c0, pzc(0.2, NAMED, 'Fe3+ = Fe2+')), /charge doesn't balance|takes no part/);
   refuses(cell(c0, pzc(0.2, { ...NAMED, 'Cl-': 1 }, 'Fe3+ + Cl- = Fe2+')), /the metal's carrier 'e-' takes no part: not a reference couple/);
   refuses(cell(c0, pzc(0.2, { 'Ag+': 1 }, 'Ag+ + e- = Ag')), /'Ag\+' is not a species/);

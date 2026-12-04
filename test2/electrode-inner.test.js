@@ -199,5 +199,5 @@ test('an inner plane beside a conductor: what is refused by name', () => {
   const zc = (at) => bathCell(0.1, { ads: EM_ADS, ions: ionsAt(10), mu0: MU0, extra: { zeroCharge: { E: 0.2, vs: { equation: 'Fe3+ + e- = Fe2+', at } } } });
   refuses(zc({ 'Fe3+': 1, 'Fe2+': 2 }), /zeroCharge\.vs\.at\.Na\+: with an adsorbate on the face its triple layer is solved at zero charge in the named solution/);
   refuses(zc({ ...AT, 'Cl-': 18 }), /zeroCharge\.vs\.at: the named solution isn't neutral/);
-  refuses(zc({ ...AT, 'K+': 1 }), /zeroCharge\.vs\.at\.K\+: not a species of 'water'/);
+  refuses(zc({ ...AT, 'K+': 1 }), /zeroCharge\.vs\.at\.K\+: not a species of the device/);
 });

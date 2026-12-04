@@ -52,7 +52,12 @@ test('the kit\'s electrodes are in the device\'s grammar with their solids\' and
   // its refusals in the user's names
   assert.throws(() => read({ E: 0.2, vs: { ...AgAgCl } }), /zeroCharge\.vs\.at must give the electrode's ion its concentration \(mol\/m³\): at: \{ 'Cl-': c \}/);
   assert.throws(() => read({ E: 0.2, vs: { ion: 'Br-', offset: 0.1, at: { 'Br-': 1 } } }), /zeroCharge\.vs\.ion: 'Br-' is not a charged species of the device/);
-  assert.throws(() => read({ E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 500, 'K+': 1 } } }), /zeroCharge\.vs\.at\.K\+: not one of the electrode's ion/);
+  // (at takes the solution's other species, read for nothing here: one rule for at, the uncharged-face piece's item 3;
+  // an absent or unknown one is still refused, so a typo is caught)
+  const whole = read({ E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 500, 'K+': 100, 'Fe3+': 1 } } });
+  assert.equal(q(whole), q(b), 'the bulk given whole: the same charge');
+  assert.throws(() => read({ E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 500, 'e-': 1 } } }), /zeroCharge\.vs\.at\.e-: 'e-' is absent from 'water', the solution beside the face \(it holds Fe3\+, Fe2\+, K\+, Cl-, H\+\)/);
+  assert.throws(() => read({ E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 500, 'CL-': 1 } } }), /zeroCharge\.vs\.at\.CL-: not a species of the device/);
 });
 
 test('level(r, half, { standard: true }) reads a neutral participant\'s μ° from r.muStd, which the result carries (it refused, saying a result doesn\'t)', async () => {
