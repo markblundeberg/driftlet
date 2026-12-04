@@ -7,9 +7,12 @@
 //   runPage(html, { values, query, frames, moves, plot }) → { texts, svgs, charts, errors, ms, moved }
 //   pageTheory(html, names) → the named bindings of the page-free head of its script
 //   controls(html) → the page's inputs and selects: [{ id, type, min, max, step, value, options }]
+//   versionsOf(page, { old, new }) → the page's 1.x and 2.0 versions, [{ tree, html, from }]
 
 import { pathToFileURL } from 'node:url';
-import { join } from 'node:path';
+import { join, basename } from 'node:path';
+import { readFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { root, pageTreeOf } from './trees.js';
 
 export { pageTreeOf };
@@ -209,4 +212,39 @@ export async function pageTheory(html, names) {
   const head = resolved(script.slice(0, cut).replace(/^import .*'\.\/(plot|common2?)\.js';$/gm, ''));
   if (/document\./.test(head)) throw new Error("the page-free part of the script reads the document");
   return import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { ${names.join(', ')} };`).toString('base64')}`);
+}
+
+/**
+ * A demo page's two versions while it's ported: 1.x's (`old`: a file, or the page at a git rev;
+ * by default the newest commit at which demos/<page> imported '../src/', or the working tree's
+ * page while it still does) and 2.0's (`new`: a file; by default the working tree's page once it
+ * imports '../src2/'). Each { tree: '1.x' | '2.0', html, from }; one of them may be missing.
+ */
+export function versionsOf(page, { old: o, new: n } = {}) {
+  const name = basename(page).replace(/\.html$/, ''), path = `demos/${name}.html`;
+  const git = (...a) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', maxBuffer: 64 << 20 });
+  const working = existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null;
+  let old = null;
+  if (o && existsSync(o)) old = { html: readFileSync(o, 'utf8'), from: o };
+  else if (o) old = { html: git('show', `${o}:${path}`), from: `${path} at ${o}` };
+  else if (working && pageTreeOf(working) === 'src') old = { html: working, from: `${path} (working tree)` };
+  else {
+    for (const rev of git('log', '--format=%H', '--', path).split('\n').filter(Boolean)) {
+      let html;
+      try {
+        html = git('show', `${rev}:${path}`);
+      } catch {
+        continue;
+      }
+      if (pageTreeOf(html) === 'src') {
+        old = { html, from: `${path} at ${rev.slice(0, 7)}` };
+        break;
+      }
+    }
+  }
+  const neu = n ? { html: readFileSync(n, 'utf8'), from: n } : working && pageTreeOf(working) === 'src2' ? { html: working, from: `${path} (working tree)` } : null;
+  const versions = [old && { tree: '1.x', ...old }, neu && { tree: '2.0', ...neu }].filter(Boolean);
+  if (versions.length === 0) throw new Error(`no version of ${path} to run`);
+  for (const v of versions) if (pageTreeOf(v.html) !== (v.tree === '2.0' ? 'src2' : 'src')) throw new Error(`${v.from} isn't a ${v.tree} page (by its imports, tools/trees.js)`);
+  return { name, versions };
 }

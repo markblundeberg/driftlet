@@ -21,11 +21,9 @@
 // loads its modules and warms the JIT, so it's reported apart ("first load"), the page's own values
 // then rerun as a state.
 
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
-import { join, basename } from 'node:path';
-import { root } from './trees.js';
-import { runPage, recordingPlot, controls, pageTreeOf } from './demo-page.js';
+import { writeFileSync } from 'node:fs';
+import { basename } from 'node:path';
+import { runPage, recordingPlot, controls, versionsOf } from './demo-page.js';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -39,33 +37,10 @@ if (!page) {
   process.exit(2);
 }
 const name = basename(page).replace(/\.html$/, '');
-const pagePath = `demos/${name}.html`;
 const tol = +opt('tol', 1e-6), frames = +opt('frames', 4), query = opt('query', '');
 
 // The two versions.
-const git = (...a) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', maxBuffer: 64 << 20 });
-const working = existsSync(join(root, pagePath)) ? readFileSync(join(root, pagePath), 'utf8') : null;
-function oldVersion() {
-  const o = opt('old');
-  if (o && existsSync(o)) return { html: readFileSync(o, 'utf8'), from: o };
-  if (o) return { html: git('show', `${o}:${pagePath}`), from: `${pagePath} at ${o}` };
-  if (working && pageTreeOf(working) === 'src') return { html: working, from: `${pagePath} (working tree)` };
-  for (const rev of git('log', '--format=%H', '--', pagePath).split('\n').filter(Boolean)) {
-    let html;
-    try {
-      html = git('show', `${rev}:${pagePath}`);
-    } catch {
-      continue;
-    }
-    if (pageTreeOf(html) === 'src') return { html, from: `${pagePath} at ${rev.slice(0, 7)}` };
-  }
-  return null;
-}
-const old = oldVersion();
-const neu = opt('new') ? { html: readFileSync(opt('new'), 'utf8'), from: opt('new') } : working && pageTreeOf(working) === 'src2' ? { html: working, from: `${pagePath} (working tree)` } : null;
-const versions = [old && { tree: '1.x', ...old }, neu && { tree: '2.0', ...neu }].filter(Boolean);
-if (versions.length === 0) throw new Error(`no version of ${pagePath} to run`);
-for (const v of versions) if (pageTreeOf(v.html) !== (v.tree === '2.0' ? 'src2' : 'src')) throw new Error(`${v.from} isn't a ${v.tree} page (by its imports, tools/trees.js)`);
+const { versions } = versionsOf(page, { old: opt('old'), new: opt('new') });
 
 // The states: the page's own values, each control at its ends, and any given.
 const ctl = controls(versions.at(-1).html);
