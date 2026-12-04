@@ -451,7 +451,9 @@
 // the one call's would (cell 8 by 0 then to 10 ps is the one call to 10 ps, to the bit, at rtol 1e-8 and
 // 1e-10). That can surprise: "by: 0" changes the state. But a jump is instantaneous, and t0⁺ is the only
 // state a call of no duration with a new V can mean; the old one, returned ok with the new V dropped, was
-// a silent wrong answer. The drive at t0 is the call's, and its change is a jump.
+// a silent wrong answer (a floating gate unmoved by a 0.05 V jump at 1e-20 s: 2.0/dec3c-advance). A
+// caller who wants the drive changed without its impulse has no such call: the drive at t0 is the
+// call's, and its change is a jump.
 //
 // The facade checks positive by before stepping: the clock must advance, and (t0 + by) − t0 must
 // be within 0.1% of by. At t0 = 1e6 s, a request for 0.6 ulp rounds 67% long; on cell 8 that
@@ -652,7 +654,8 @@ function recordTimes(record, t0, t1, edges) {
     const dt = record.every;
     if (!(typeof dt === 'number' && Number.isFinite(dt) && dt > 0)) return `record.every must be a positive spacing in s, got ${dt}`;
     if (t1 > t0 && t0 + dt === t0) return `record.every: ${dt} s at t=${t0} s cannot advance the clock (clock resolution ${clockResolution(t0)} s). Use a larger spacing or record explicit times on a local clock near zero`;
-    // Count at the clock's resolution, without bringing in extra grid points when Δt is small.
+    // Count at the clock's resolution, without bringing in extra grid points when Δt is small
+    // ((t1 − t0)/Δt at t0 = 12.5 s and Δt = 3e-7 s came to 9.99999999 and dropped the last point).
     const clock = 64 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(t1));
     const n = Math.floor((t1 - t0 + Math.min(clock, dt / 2)) / dt + 1e-9);
     if (n > 1e7) return `record.every: ${n} times from t0 to t1 (at most 1e7)`;
@@ -668,7 +671,8 @@ function recordTimes(record, t0, t1, edges) {
     for (const t of record.at) if (!(typeof t === 'number' && t > t0 && t <= t1)) return `record.at: each time is after the call's start and no later than its end (${t0} < t ≤ ${t1} s), got ${t}`;
     times = Array.from(record.at);
   }
-  // Land near an interior breakpoint on its left. Keep the nearest one if their rounding
+  // Land near an interior breakpoint on its left (600 × 0.01 s and a sweep's turn at 12/2 s differ in
+  // the last bit, and the sliver step between them underflowed). Keep the nearest one if their rounding
   // neighborhoods overlap, and keep the call's end even if it is close to an earlier breakpoint.
   for (let k = 0; k < times.length; k++) {
     const t = times[k];
