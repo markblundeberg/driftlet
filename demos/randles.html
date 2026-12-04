@@ -100,39 +100,45 @@
     couple at platinum.</p>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT, EPS0 } from '../src/index.js';
-import { build, layer, ohmic, bath, half, aqueous, metal, IONS, WATER_EPSR } from '../src/kit.js';
+import { compile, FARADAY, GAS_CONSTANT, EPS0 } from '../src2/index.js';
+import { ohmic, bath, half, aqueous, metal, IONS, WATER_EPSR } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, sliceNotation } from './common.js';
+import { showCode, fromQuery, sliceNotation } from './common2.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T;
 const iron = half('Fe3+ + e- = Fe2+');
 const c = 1, alpha = 0.5, Cstern = 0.2; // mol/m³ of each iron ion; F/m² (20 µF/cm²)
 const names = ['K+', 'H+', 'Cl-', 'Fe3+', 'Fe2+'];
 const bulkOf = (salt) => ({ 'K+': salt, 'H+': 10, 'Cl-': salt + 10 + 5 * c, 'Fe3+': c, 'Fe2+': c }); // KCl, 10 mM HCl
-const electrode = (drive, { salt, k0, L, zeroCharge }) => {
+// The face is uncharged at rest: its zero charge is at 0 V against the iron couple itself, at the
+// bulk's iron, which is where the electrode rests.
+const electrode = ({ salt, k0, L }) => {
   const b = bulkOf(salt);
-  return build({
+  return {
     T,
     library: [aqueous(names, { epsr: 0 }), metal('Pt')],
-    stack: [
-      ohmic(drive, ['e-']), // the platinum's terminal
-      layer('Pt', 1e-6),
-      { phi: { type: 'capacitive', C: Cstern }, zeroCharge, diffuse: { epsr: WATER_EPSR }, reactions: [{ ...iron, k0, alpha }] },
-      layer('water', L, { name: 'stagnant layer', c0: b }),
-      bath(b, 'Cl-'), // the stirred bulk
+    regions: [
+      { name: 'Pt', material: 'Pt', length: 1e-6 },
+      { name: 'stagnant layer', material: 'water', length: L, c0: b },
     ],
+    interfaces: {
+      'Pt|stagnant layer': {
+        capacitance: { C: Cstern, zeroCharge: { E: 0, vs: { ...iron, at: { 'Fe3+': c, 'Fe2+': c } } } },
+        diffuse: { epsr: WATER_EPSR },
+        reactions: [{ ...iron, k0, alpha }],
+      },
+    },
+    contacts: { left: ohmic({ carriers: ['e-'] }), right: bath(b, { reference: 'Cl-' }) }, // the platinum's terminal; the stirred bulk
     grid: { hmin: 5e-9, hmax: L / 40, ratio: 1.15 }, // (5 nm: √(D/ω) at 1 MHz is 10 nm)
-  });
+  };
 };
-// At rest, with the face uncharged: zeroCharge is the rest's own V − φ (a first solve finds it).
+// At rest (no current), then held at that voltage: the state the impedance is taken about. A
+// state it can't reach comes back ok: false with its reason, which reading it throws.
 function atRest(p) {
-  const first = new Device(electrode({ I: 0 }, { ...p, zeroCharge: 0 })).solve();
-  const zeroCharge = first.terminals.left.V - first.phi.at(-1);
-  const rest = new Device(electrode({ I: 0 }, { ...p, zeroCharge })).solve();
-  const dev = new Device(electrode(rest.terminals.left.V, { ...p, zeroCharge }));
-  dev.solve();
-  return dev;
+  const dev = compile(electrode(p));
+  const rest = dev.solve({ I: { left: 0 } });
+  const held = dev.solve({ from: rest, V: { left: rest.terminals.left.V } });
+  return { dev, held };
 }
 
 // Complex arithmetic, for the circuit.
@@ -178,9 +184,19 @@ const labels = () => {
 const cm2 = (z) => z * 1e4; // Ω·m² to Ω·cm²
 function rebuild() {
   labels();
-  const p = params(), dev = atRest(p), th = randles(p);
-  document.getElementById('slice').textContent = sliceNotation(electrode({ I: 0 }, { ...p, zeroCharge: 0 }), { bath: 'stirred bulk' });
-  const { Z } = dev.impedance(fs);
+  const p = params();
+  document.getElementById('slice').textContent = sliceNotation(electrode(p), { bath: 'stirred bulk' });
+  try {
+    draw(p);
+  } catch (e) {
+    // (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+    document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+    console.error(e);
+  }
+}
+function draw(p) {
+  const { dev, held } = atRest(p), th = randles(p);
+  const { Z } = dev.impedance({ from: held, f: fs });
   const sim = fs.map((f, k) => cx(Z.re[k], Z.im[k])), theory = fs.map(th.Z);
   const worst = Math.max(...sim.map((z, k) => Math.hypot(z.re - theory[k].re, z.im - theory[k].im) / Math.hypot(theory[k].re, theory[k].im)));
   const ft = Array.from({ length: 321 }, (_, k) => 10 ** (-2 + k / 40)), line = ft.map(th.Z);
