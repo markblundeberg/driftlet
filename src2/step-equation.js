@@ -367,7 +367,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const stretchHi = new Float64Array(D.ns), stretchLo = new Float64Array(D.ns);
   const stretchDrift = new Float64Array(D.ns), stretchGross = new Float64Array(D.ns);
   const stretchAmount = new Float64Array(D.ns);
-  const channelDrift = new Float64Array(L.channels.length), channelReach = new Float64Array(L.channels.length);
+  const channelDrift = new Float64Array(L.channels.length), channelReach = new Float64Array(L.channels.length), plateDrift = new Float64Array(D.nt);
   const rowReach = new Float64Array(n);
   const current = new Float64Array(D.nt), supply = new Float64Array(D.nt), displacement = new Float64Array(D.nt);
   // Terminal-current round-off from the Gauss ledger, in A/m²; and a terminal's own charge over the step,
@@ -734,8 +734,12 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       if (!(gap <= 128 * EPS * size + floor + Number.MIN_VALUE)) return 'a conserved combination moved beyond round-off';
       diagnostics.conservationError = Math.max(diagnostics.conservationError, size ? gap / size : 0);
     }
+    plateDrift.fill(0);
     for (const c of L.channels) {
       channelDrift[c.index] = c.carries === 'species' ? h * motion(c, ws, correction) : 0;
+      // (a field's charge on a plate, its motion under the last correction: the plate's share of what the
+      // reading moves when Newton stops, as the supplies' is below)
+      if (c.carries === 'charge' && c.readback.length) { const m = a * motion(c, ws, correction); for (const { h: rb, nu } of c.readback) plateDrift[L.readbacks[rb].terminal] += Math.abs(nu) * m; }
       let g = 0;
       for (let q = motionTerms.start[c.index]; q < motionTerms.start[c.index + 1]; q++) if (motionTerms.reaches[q]) g += Math.abs(ws.slopes[motionTerms.slope[q]] * motionTerms.weight[q]);
       channelReach[c.index] = h * levelFloor(g, opts.levelTol);
@@ -876,7 +880,16 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
     let own = 0;
     for (let t = 0; t < D.nt; t++) own = Math.max(own, 16 * EPS * (Math.abs(a * plate[t]) + Math.abs(b * previousPlate[t]) + supplyGross[t]));
     chargeNoise = own + 10 * supplyDrift + Number.MIN_VALUE;
-    currentFloor = FARADAY * chargeFloor / h;
+    // (and each plate's motion under the last correction, the largest: a solve that stops on its last
+    // correction lands one correction from where the next solve, started there, lands, and a step's
+    // displacement reads that motion over h at any h. semi 47 of the promise fuzzer, an 83 nm slab at 0 V
+    // stepped by 0.64 mV, moved its plate by ±1.181e-24 mol/m² a solve, alternately, the jump's projection
+    // and each step stopping one correction of 7.7e-17 RT in the contact box's drop apart: 0.66 of the
+    // floor without it, and the half steps' check, doubling the gap, refused every step under 5e-13 s,
+    // 1.31 at any rtol, as 1/jump: 2.0/refusal-fixes)
+    let plateMoves = 0;
+    for (let t = 0; t < D.nt; t++) plateMoves = Math.max(plateMoves, plateDrift[t]);
+    currentFloor = FARADAY * (chargeFloor + plateMoves) / h;
     currentResolution = currentFloor + FARADAY * (mobileDrift + supplyDrift) / h;
     if (!Number.isFinite(currentResolution)) return 'the terminal-current resolution overflows';
     if (!(Math.abs(bulkCharge + sumPlate) <= opts.balanceTol * chargeGross + chargeFloor)) {

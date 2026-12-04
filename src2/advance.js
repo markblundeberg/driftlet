@@ -56,6 +56,26 @@
 // 'halves', estimate it against two half steps in the same time formula, three solves a step. The norm
 // includes storage, potentials and regular terminal currents, with scales rtol, atol (thermal
 // units), concentrationAtol (mol/m³, on bulk amounts; none by default), currentAtol (A/m²).
+// A rejected step is halved, except in an opening: the tries since a segment's start with no history (the
+// call's, a jump's, a breakpoint's) before a step there is accepted. There, a try that read no better than
+// the longer one before it (its ratio not under 0.75 of that one's, a solver's rejection reading as ∞)
+// says the shorter steps aren't truncation-limited, whose error falls with h, but read the step's own
+// rounding, which grows as 1/h (the step matrix's at 1e-16 s and under on a redox cell between metal
+// leads). The opening then tries 4× the longest tried, and 4× again while each is rejected on its estimate,
+// its Newton converged, to 1/128 of the time to the next breakpoint or the call's end (startingStep's own
+// bound on a first step) and maxStep; a solver's rejection there, or the cap, ends it and the halving takes
+// up below the shortest tried. What bounds it: no step is accepted but on its own estimate, the same test
+// as any; the first step is BE, L-stable, and its half steps' estimate reads a stiff mode the step doesn't
+// resolve (h ≫ τ) at about its error, y₀·τ/h either way, so a longer step passing is not the estimate fooled;
+// where it would be fooled is a mode that oscillates faster than the step, which BE damps unseen (charge
+// relaxation and diffusion are real modes; a reaction network's cycle is not, and a first step grown past
+// its period, inside 1/128 of the call, would miss it: only where a shorter step had read no better, which
+// a resolved oscillation's doesn't); and the end's promise judges the carried error as ever. Five calls of the
+// promise fuzzer were refused for want of it, each naming the last symptom its halvings met at 1e-19 to
+// 1e-25 s (2.0/refusal-audit's A1); all five run (test2/advance-opening.test.js). Where no step passes,
+// the refusal says so: the ratios that wouldn't fall, what the longer ones read and what stopped them, and
+// what to change, and it keeps that account past a first step taken below where the opening began, until
+// the steps grow back past it (diagnostics.opening: { from, tried, step, grown } where one grew or halved).
 // Rejected trials keep the accepted history. Through a cross-section (a geometry) both floors stay
 // intensive: currentAtol times each terminal's cross-section (a contact's A at its end, a port's mean A
 // over its window), concentrationAtol times each bulk store's box (∫A dx), so a
@@ -810,7 +830,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     const names = note.names.map((name) => `'${name}'`).join(' and ');
     return ` (the floating gate ${names} has no reaction and floats over a strictly neutral window, whose charging time C/g is ${note.tau.toPrecision(2)} s here: a step far shorter sets its voltage only through h × the window's ionic current, and loses it. Advance by longer, so the steps start longer)`;
   };
-  const stepFail = (reason) => fail(`${reason}${gateHint(reason)}${cold && !/ V diverges under its held current/.test(reason) ? STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold'] : ''}`);
+  // (in an opening that read no better shorter, its account leads, and what stopped it follows: openingSaid)
+  const stepFail = (reason) => fail(`${((said) => (said ? `${said} (where it stopped: ${reason})` : reason))(openingSaid())}${gateHint(reason)}${cold && !/ V diverges under its held current/.test(reason) ? STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold'] : ''}`);
   // (under a rerun's e-fold cap, an underflow says the cap set the steps, and what the caller can change)
   const underflowFail = (reason) => stepFail(`${reason}${cappedLast ? ' (the steps were set by the rerun\'s e-fold cap, which follows each current\'s scale rtol·|I| + currentAtol: a larger currentAtol, or rtol, loosens it)' : ''}${jumpHint(time)}`);
   const invalid = optionsProblem(opts);
@@ -904,6 +925,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // calls at rtol 1e-8 3.55e-7 RT off, 3.2× its promise, ok and silent: 2.0/review-dec3b's F3)
   let cutNewton, preferIslands = false, preferAnchor = state?.history?.gaussFirst === true, anchorMissed = false;
   let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false, lastTried = Infinity;
+  let open = null, opening = null; // (the opening, and the last one's once a step was accepted below where it began: openingNext, below)
   let coarseFloor = 0, coarseNoise = 0, currentResolution = 0;
   function qualify(point) {
     // (a state a call just returned is remembered evaluated: rememberEvaluation, at the end below)
@@ -1586,7 +1608,11 @@ function attemptRun(model, state, drive, options, control, leases) {
       const gap = Math.abs(eqn.current[k] - coarseI[k]);
       // (plain stepRtol, not κ·stepRtol: the instantaneous current gap is already O(h²), so plain rtol
       // scales h ∝ rtol^(1/2) while statesError keeps κ·rtol on the accumulating stores; head contract)
-      const ratio = gap / (currentAtol[k] + stepRtol * size + coarseFloor + eqn.currentFloor || Number.MIN_VALUE);
+      // (the floors doubled with the gap: the 2 below is the half steps' factor for a truncation error,
+      // and rounding doesn't double, so a gap within the two solves' floors reads under 1. Not doubled, two
+      // solves alternating by Newton's last correction at 0.66 of their floors read 1.31 at every step under
+      // 5e-13 s, semi 47 of the promise fuzzer: 2.0/refusal-fixes, test2/advance-opening.test.js)
+      const ratio = gap / (currentAtol[k] + stepRtol * size + 2 * (coarseFloor + eqn.currentFloor) || Number.MIN_VALUE);
       if (ratio > error) {
         error = ratio;
         errorWhere = model.terminals[k].name;
@@ -2319,6 +2345,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (a jump is no passage: the current's sign across it says nothing of a zero's timing)
       passageReset();
       if (ahead > 0 && !fixed && opts.initialStep === undefined) step = Math.max(opts.minStep, Math.min(step, startingStep(L, old, ahead, noScale)));
+      opened();
       return null;
     } catch (error) {
       return fail(`the voltage jump at t=${time}: ${error.message}${JUMP_HINT}`);
@@ -2328,6 +2355,50 @@ function attemptRun(model, state, drive, options, control, leases) {
   // just after the jump, t0⁺: a jump is
   // instantaneous, and its impulse whole is the call's (before, the old state came back ok, its V and
   // controls the old drive's: the new V dropped in silence, 2.0/dec3c-advance)
+  // The opening (the head, "A first step that reads worse shorter"): the rejections since a segment's start
+  // with no history (the call's, a jump's, a breakpoint's) before a step there is accepted; null once one is.
+  // { from, tried: [{ h, r, problem }], growing, spent, top, bottom, cap, trigger }
+  function opened() { open = fixed ? null : { from: time, tried: [], growing: false, spent: false, top: 0, bottom: Infinity, cap: 0, trigger: null }; opening = null; }
+  if (!(dtLast > 0)) opened();
+  // → the next step to try, or 0 to halve as ever. r: the rejection's ratio, Infinity for a solver's.
+  function openingNext(h, r, problem) {
+    const o = open, grew = h > o.top;
+    o.tried.push({ h, r, problem });
+    o.top = Math.max(o.top, h); o.bottom = Math.min(o.bottom, h);
+    if (o.spent) return 0;
+    if (o.growing) {
+      // (on while each longer step is rejected on its estimate, its Newton converged, to the cap; a solver's
+      // rejection there, a step that couldn't grow (clipped to a landing), or the cap ends it, and the halving
+      // takes up again below the shortest tried)
+      const next = Math.min(4 * h, o.cap);
+      if (Number.isFinite(r) && grew && next > h) return next;
+      o.growing = false; o.spent = true;
+      return o.bottom / 2;
+    }
+    const prev = o.tried.at(-2);
+    if (!prev || !(h < prev.h) || r < 0.75 * prev.r) return 0;
+    o.cap = Math.min(maxStep, ((edges[edge] ?? t1) - time) / 128);
+    o.trigger = [prev, o.tried.at(-1)];
+    if (!(4 * o.top <= o.cap)) { o.spent = true; return 0; }
+    o.growing = true;
+    return 4 * o.top;
+  }
+  // a step failure in an opening whose longer steps were tried: what the steps read, and what the caller can change
+  function openingSaid() {
+    const o = open ?? opening;
+    if (!o?.trigger || !(o.spent || o.accepted)) return '';
+    const read = (x) => `${Number.isFinite(x.r) ? x.r.toPrecision(3) : x.problem} at ${x.h.toPrecision(3)} s`;
+    const [a, b] = o.trigger, longer = o.tried.filter((x) => x.h > a.h);
+    const least = longer.filter((x) => Number.isFinite(x.r)).reduce((m, x) => (!m || x.r < m.r ? x : m), null);
+    const ended = longer.find((x) => !Number.isFinite(x.r));
+    // (what stopped the longer steps: a solver's rejection, or the cap, maxStep or 1/128 of the room)
+    const byMax = !ended && o.cap === opts.maxStep;
+    const cap = ended ? '' : byMax ? `, maxStep ${opts.maxStep} s the longest allowed` : `, 1/128 of the time to the next breakpoint or the call's end (${o.cap.toPrecision(3)} s) the longest a first step takes`;
+    const tried = longer.length ? `longer steps to ${o.top.toPrecision(3)} s didn't pass either (${[least && `least ${read(least)}`, ended && `${ended.problem} at ${ended.h.toPrecision(3)} s`].filter(Boolean).join('; ')}${cap})` : `no longer step was tried (${cap.slice(2)})`;
+    const taken = o.accepted ? `; its first step was taken at ${o.accepted.toPrecision(3)} s, and the steps after it hadn't grown back past ${o.tried[0].h.toPrecision(3)} s` : '';
+    const remedy = byMax ? 'a larger maxStep, or a looser rtol' : `a looser rtol${currentLimited ? ', a currentAtol over the current\'s rounding' : ''}, or a numerics.initialStep over ${o.top.toPrecision(3)} s`;
+    return `${o.accepted ? 'the steps' : 'no first step'} from t=${o.from}${o.accepted ? '' : ' passed'}: a shorter step read no better (local error ratio ${read(a)}, then ${read(b)}), so what it read was no truncation error, which falls with the step, and ${tried}${taken}: ${remedy}`;
+  }
   let jumpedOnly = false;
   if (switched && !(time < t1)) {
     const failed = jumpHere(0);
@@ -2425,6 +2496,11 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (fixed || h / 2 < opts.minStep) return stepFail(`the step ending at t=${end}: ${problem}`);
       const stalled = recordStall(attempts, !!why, why ? -h : 0);
       if (stalled) return stalled;
+      // (in an opening, a shorter step that read no better: the longer ones, the head)
+      if (open) {
+        const next = openingNext(h, why ? Infinity : error, problem);
+        if (next > 0) { step = next; continue; }
+      }
       // (a step at the clock's resolution: half of it rounds to itself, and a Milne-estimated step, which
       // takes no half step to see that, was retried until the step budget ran out: 98,674 rejections of
       // one ulp of t on the host drained past its capacity, test2/host.test.js)
@@ -2450,6 +2526,11 @@ function attemptRun(model, state, drive, options, control, leases) {
     const stalled = recordStall(attempts, false, h);
     if (stalled) return stalled;
     diagnostics.accepted++;
+    if (open?.trigger) diagnostics.opening = { from: open.from, tried: open.tried.length, step: h, grown: h > open.trigger[0].h };
+    // (a first step taken below where the opening began keeps its account until the steps grow back past it)
+    if (open?.trigger && h < open.tried[0].h) opening = { ...open, accepted: h };
+    else if (opening && h >= opening.tried[0].h) opening = null;
+    open = null;
     anchorMissed = false;
     // the error carried on; the e-folds over the step of each current's scale, rtol·(|I| + σ) with
     // σ = currentAtol/rtol (the cap's ζ), where the step's two solves resolve its change (their gap
@@ -2591,6 +2672,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       segmentStart = 0;
       origin = time;
       tau = 0;
+      opened();
       if (time < t1) {
         try {
           sampleDrive(nextV, time, 'right');
