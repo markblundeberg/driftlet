@@ -136,6 +136,9 @@ test('a held voltage and a held current read back as the values given (0.5 V rea
   for (const v of [0.5, 0.3, -0.7, 1e-3, 0.123456789, 1.1, -2.5e-7]) for (const k of [VT, FARADAY]) assert.equal(unscaled(v / k, k), v, `${v} through ${k}`);
   const odd = 0.1234567890123457 / VT;
   assert.equal(unscaled(odd, VT) / VT, odd);
+  // (a computed value, 17 digits, keeps its bits: a carried current a switch to I holds is the reading)
+  const carried = 0.20456994592759287;
+  assert.equal(unscaled(carried / FARADAY, FARADAY), carried);
 });
 
 test('an advance handed a waveform wholly in its past warns advance.past-waveform, naming the held value and shift (a second advance with the first one\'s pulse read 0, silently)', async () => {
