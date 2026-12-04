@@ -147,7 +147,8 @@ function saturatingOf(rdef, rp, reactants, others) {
 function fields(obj, path, slice, later = []) {
   for (const k of Object.keys(obj)) {
     if (obj[k] === undefined || slice.includes(k)) continue;
-    need(!later.includes(k), `${path}.${k}: not in the 2.0 slice`);
+    // (a field of another kind of face, side or contact than this one: 'slice' was the build's word)
+    need(!later.includes(k), `${path}.${k}: not taken here in 2.0 (this takes ${slice.join(', ')})`);
     need(false, `${path}.${k}: not a field here (${slice.join(', ')})`);
   }
 }
@@ -280,7 +281,7 @@ function tieLinks(idef, path, matL, matR, species, speciesIndex, structure) {
       fields(raw, lpath, type === 'conductance' ? ['type', 'G'] : ['type', 'P']);
       need(!matL.ms && !matR.ms, `${lpath}: a ${type} beside a Maxwell–Stefan mixture is planned`);
       if (type === 'permeability') {
-        need(matL.cRef[i] === matR.cRef[i], `${lpath}: a permeability between two cRef of '${sname}' is planned; the slice's two sides share one`);
+        need(matL.cRef[i] === matR.cRef[i], `${lpath}: a permeability between two cRef of '${sname}' is planned, not built yet: give its two sides one cRef`);
         need(!((matL.modelOf?.[i] ?? -1) >= 0 || (matR.modelOf?.[i] ?? -1) >= 0), `${lpath}: a permeability at a pinned face under a statistics model is planned (as 1.x, ideal on both sides; a membrane's takes one)`);
       }
       links[i] = type === 'conductance' ? { type, G: positive(raw.G, `${lpath}.G (S/m²)`), gates: [] } : { type, P: positive(raw.P, `${lpath}.P (m/s)`), gates: [] };
@@ -581,8 +582,10 @@ function innerPlane(d, at, mat, side, species, speciesIndex) {
   need(isObject(d), `${at} must be { C, adsorbates }`);
   fields(d, at, ['C', 'adsorbates']);
   const Ci = positive(d.C, `${at}.C (F/m², the gap from the inner plane to the outer)`);
-  need(isObject(d.adsorbates) && Object.keys(d.adsorbates).length > 0, `${at}.adsorbates must map a species to { mu0, sites, g, k }`);
-  need(Object.keys(d.adsorbates).length === 1, `${at}.adsorbates: several adsorbates sharing a plane's sites are planned; the slice puts one on a plane`);
+  // (with nothing on it a plane holds no charge, and its gap is a capacitor in series with the face's:
+  // the docs-device port's item 13 wrote one, and met only the shape of adsorbates)
+  need(isObject(d.adsorbates) && Object.keys(d.adsorbates).length > 0, `${at}.adsorbates must map a species to { mu0, sites, g, k }: an inner plane is where a species adsorbs. With none it holds no charge, and its gap is a capacitor in series with the face's: fold it into the face's capacitance.C (1/C = 1/C_face + 1/${d.C === undefined ? 'C_inner' : d.C})`);
+  need(Object.keys(d.adsorbates).length === 1, `${at}.adsorbates: several adsorbates sharing a plane's sites are planned, not built yet: give a plane one adsorbate`);
   const [[name, a]] = Object.entries(d.adsorbates), ap = `${at}.adsorbates.${name}`;
   need(speciesIndex.has(name), `${ap}: unknown species '${name}'`);
   const i = speciesIndex.get(name);
@@ -669,7 +672,7 @@ function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex,
       }
       need(species[i].z !== 0 || type === 'permeability', `${lpath}: a conductance carries charge; '${sname}' is neutral (give it a permeability)`);
       fields(raw, lpath, type === 'conductance' ? ['type', 'G', 'gates'] : ['type', 'P', 'gates']);
-      if (type === 'permeability') need(matL.cRef[i] === matR.cRef[i], `${lpath}: a permeability between two cRef of '${sname}' is planned; the slice's two sides share one`);
+      if (type === 'permeability') need(matL.cRef[i] === matR.cRef[i], `${lpath}: a permeability between two cRef of '${sname}' is planned, not built yet: give its two sides one cRef`);
       const value = type === 'conductance' ? positive(raw.G, `${lpath}.G (S/m²)`) : positive(raw.P, `${lpath}.P (m/s)`);
       let by = [];
       if (raw.gates !== undefined) {
@@ -1040,8 +1043,8 @@ function statisticsOf(list, path, { present, cRef, epsr, species, speciesIndex, 
 // A terminal's drive (a contact's or a port's): held at V (the default), driven by a current I
 // (A/m², positive into the device), or a source V behind a series resistance R (Ω·m²).
 function driveOf(cdef, path) {
-  need(cdef.V === undefined || typeof cdef.V === 'number', `${path}.V: a waveform is not in the 2.0 slice`);
-  need(cdef.I === undefined || typeof cdef.I === 'number', `${path}.I: a waveform is not in the 2.0 slice`);
+  need(cdef.V === undefined || typeof cdef.V === 'number', `${path}.V: a waveform is a control of advance(), not part of the device: give a number here, and the waveform to advance({ V: { name: wave } })`);
+  need(cdef.I === undefined || typeof cdef.I === 'number', `${path}.I: a waveform is a control of advance(), not part of the device: give a number here, and the waveform to advance({ I: { name: wave } })`);
   need(cdef.V === undefined || cdef.I === undefined, `${path}: give V (held, or behind R) or I (a held current), not both`);
   need(cdef.R === undefined || cdef.I === undefined, `${path}.R: a series resistance is behind a voltage source (V and R); with a held current it changes nothing`);
   const drive = cdef.I !== undefined ? 'I' : cdef.R !== undefined ? 'R' : 'V';
@@ -1115,9 +1118,12 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     // is larger, is at the end: a window written in device x, k·P, meets a region start summed from
     // lengths some ulps of x apart)
     const slack = 1e-12 * Math.max(reg.length, Math.abs(grid.x[grid.regionEnd[r]]));
-    need(from0 >= -slack && to0 <= reg.length + slack, `${path}: the window [${from0}, ${to0}] must lie in '${reg.name}', [0, ${reg.length}]`);
+    // (a message's window in device x, as the definition's window: [x0, x1] writes it; from and to are
+    // metres into the region, its internal spelling, which spoke 1.x's from/to: the docs-device port's item 4)
+    const X = (v) => Number((grid.x[grid.regionStart[r]] + v).toPrecision(12));
+    need(from0 >= -slack && to0 <= reg.length + slack, `${path}: the window [${X(from0)}, ${X(to0)}] must lie in '${reg.name}', [${X(0)}, ${X(reg.length)}] in device x`);
     const from = Math.max(from0, 0), to = Math.min(to0, reg.length);
-    need(to > from, `${path}: the window has no width (from ${from}, to ${to}): a port holds a·(to − from) of electrode and (to − from) of exchange, and at a point that's a face's (a capacitive face or contact)`);
+    need(to > from, `${path}: the window [${X(from)}, ${X(to)}] has no width: a port holds a·(x1 − x0) of electrode and (x1 − x0) of exchange, and at a point that's a face's (a capacitive face or contact)`);
     // each node's share of the window: its box's overlap with it (m per m² of cross-section; with a
     // geometry its volume, ∫A dx over the overlap: by length, 1.x's sphere window held 1.5% too much);
     // and the nodes inside it, x in [from, to], which a held level holds
@@ -1245,7 +1251,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
         const end = inside.find((g) => (g === 0 && contacts.left.links[i].type === 'equilibrium') || (g === grid.nNodes - 1 && contacts.right.links[i].type === 'equilibrium'));
         if (end !== undefined) {
           const side = end === 0 ? 'left' : 'right';
-          need(false, `${lpath}: the window [${from}, ${to}] reaches the ${side} contact, which holds '${sname}' at its own level: the two levels would meet one cell apart, so the current between them would be the grid's, growing as 1/h; end the window short of the contact (${side === 'left' ? 'from > 0' : `to < ${reg.length}`}, the distance its drop then sits across), or block '${sname}' at the contact`);
+          need(false, `${lpath}: the window [${X(from)}, ${X(to)}] reaches the ${side} contact, which holds '${sname}' at its own level: the two levels would meet one cell apart, so the current between them would be the grid's, growing as 1/h; end the window short of the contact (window: [x0, x1] with ${side === 'left' ? `x0 > ${X(0)}` : `x1 < ${X(reg.length)}`}, the distance its drop then sits across), or block '${sname}' at the contact`);
         }
         out.held = inside;
         need(out.held.length > 0, `${lpath}: the window [${from}, ${to}] holds no grid node for its level; widen it or refine the grid`);
@@ -1440,7 +1446,7 @@ export function normalize(def) {
     fields(sp, path, ['name', 'z', 'cRef']);
     need(typeof sp.name === 'string' && sp.name.length > 0, `${path}.name must be a non-empty string`);
     need(!speciesIndex.has(sp.name), `${path}.name: '${sp.name}' is given twice`);
-    need(Number.isInteger(sp.z) && Math.abs(sp.z) <= 1e6, `${path}.z (charge number) must be an integer, got ${shown(sp.z)}`);
+    need(Number.isInteger(sp.z) && Math.abs(sp.z) <= 1e6, `${path}.z (charge number) must be an integer, |z| ≤ 1e6, got ${shown(sp.z)}`);
     speciesIndex.set(sp.name, i);
     species.push({ name: sp.name, z: sp.z, cRef: sp.cRef === undefined ? undefined : positive(sp.cRef, `${path}.cRef`) });
   });
@@ -1739,8 +1745,8 @@ export function normalize(def) {
     const reg = regions[side === 'left' ? 0 : regions.length - 1], mat = materials[reg.material];
     // its drive: held at V (the default), driven by a current I (A/m², positive into the device),
     // or a source V behind a series resistance R (Ω·m²)
-    need(cdef.V === undefined || typeof cdef.V === 'number', `${path}.V: a waveform is not in the 2.0 slice`);
-    need(cdef.I === undefined || typeof cdef.I === 'number', `${path}.I: a waveform is not in the 2.0 slice`);
+    need(cdef.V === undefined || typeof cdef.V === 'number', `${path}.V: a waveform is a control of advance(), not part of the device: give a number here, and the waveform to advance({ V: { name: wave } })`);
+    need(cdef.I === undefined || typeof cdef.I === 'number', `${path}.I: a waveform is a control of advance(), not part of the device: give a number here, and the waveform to advance({ I: { name: wave } })`);
     need(cdef.V === undefined || cdef.I === undefined, `${path}: give V (held, or behind R) or I (a held current), not both`);
     need(cdef.R === undefined || cdef.I === undefined, `${path}.R: a series resistance is behind a voltage source (V and R); with a held current it changes nothing`);
     const drive = cdef.I !== undefined ? 'I' : cdef.R !== undefined ? 'R' : 'V';
@@ -1923,7 +1929,7 @@ export function normalize(def) {
       need(!mat.conductor, `${mp}: '${mname}' is a conductor`);
       for (const { i } of nu) need(mat.present[i], `${mp}: '${species[i].name}' is absent from material '${mname}'`);
       if (law === 'massAction') {
-        need(typeof v === 'number', `${mp}: a profile is not in the 2.0 slice`);
+        need(typeof v === 'number', `${mp}: a rate constant ≥ 0 per material${isObject(v) ? ' (a profile across the region is planned for 2.x, not built yet)' : ''}, got ${shown(v)}`);
         kf[m] = nonNegative(v, mp);
         runs[m] = kf[m] > 0 ? 1 : 0;
         continue;

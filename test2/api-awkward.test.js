@@ -234,3 +234,47 @@ test('a c0 that isn\'t neutral in a strictly neutral region is refused at a cold
   }
 });
 
+test('messages speak the API, not the build: a bound said, a profile planned, a window in device x, a layer\'s law and a held current\'s amount without src2\'s files or indices', async () => {
+  const { compile, units } = await import('../src2/index.js');
+  const { ohmic, semiconductor, aqueous, bath, metal } = kit;
+  const INTERNAL = /src2|slice|[a-z]\.js\b|a0-face|combination \d|the draft's/;
+  const said = (f) => { try { const r = f(); return r.reason ?? r.warnings?.map((w) => w.message).join(' | '); } catch (e) { return e.message; } };
+  const pn = (extra = {}) => ({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], grid: { hmin: 2e-9, hmax: 40e-9 }, ...extra });
+  const messages = {
+    // (1000001 is an integer: the bound was unsaid)
+    z: said(() => compile({ ...pn(), species: [{ name: 'X', z: 1000001 }] })),
+    kf: said(() => compile(pn({ bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: { x: [0, 2e-6], values: [1e8, 1e8] } } }] }))),
+    // a port in the second region: its window in device x, as written, not metres into the region
+    reach: said(() => compile(pn({ ports: { tap: { region: 'p', window: [1.5e-6, 2e-6], V: 0, terminal: 'e-', species: { 'e-': 'equilibrium' } } } }))),
+    width: said(() => compile(pn({ ports: { tap: { region: 'p', window: [1.5e-6, 1.5e-6], V: 0, terminal: 'e-', species: { 'e-': 'equilibrium' } } } }))),
+    debye: said(() => { const d = pn({ grid: undefined }); d.regions[0].length = 1; d.regions[1].length = 1; return compile(d).solve(); }),
+    wave: said(() => compile(pn({ contacts: { left: ohmic({ V: 0 }), right: { ...ohmic({ V: 0 }), V: { t: [0, 1], values: [0, 1] } } } }))),
+  };
+  // a plate charged by a held current: no steady state, said in the definition's words
+  const lib = aqueous(['Na+', 'Cl-'], { epsr: 0 });
+  messages.charging = said(() => compile({ T: 298.15, library: [lib], regions: [{ name: 'film', material: 'water', length: 1e-4 }], contacts: { left: bath({ 'Na+': 100, 'Cl-': 100 }, { reference: 'Cl-', V: 0 }) },
+    ports: { plate: { region: 'film', terminal: 'Cl-', V: 0, area: 1e4, capacitance: { C: 0.2, zeroCharge: 0 } } } }).solve({ I: { plate: 1 } }));
+  for (const [k, m] of Object.entries(messages)) {
+    assert.equal(typeof m, 'string', k);
+    assert.doesNotMatch(m, INTERNAL, `${k}: ${m}`);
+  }
+  assert.match(messages.z, /species\[0\]\.z \(charge number\) must be an integer, \|z\| ≤ 1e6, got 1000001/);
+  assert.match(messages.kf, /kf\.Si: a rate constant ≥ 0 per material \(a profile across the region is planned for 2\.x, not built yet\)/);
+  assert.match(messages.reach, /the window \[0\.0000015, 0\.000002\] reaches the right contact, .*end the window short of the contact \(window: \[x0, x1\] with x1 < 0\.000002,/);
+  assert.match(messages.width, /the window \[0\.0000015, 0\.0000015\] has no width/);
+  assert.match(messages.debye, /the error law measured for such layers would give/);
+  assert.match(messages.wave, /\.V: a waveform is a control .*not part of the device/); // (the facade's own; definition.js's, for the internal API, now says the same)
+  assert.match(messages.charging, /^the held current at plate changes a conserved amount at 1\.000e\+0 A\/m² of charge \(what passes in has no way out: a plate or a sealed store charging\): there is no steady state \(advance it\)/);
+});
+
+test('an inner plane given no adsorbates is refused saying it would be a capacitor in series with the face\'s, and how to fold it in', async () => {
+  const { compile } = await import('../src2/index.js');
+  const { aqueous, metal, ohmic, bath } = kit;
+  const def = (inner) => ({ T: 298.15, library: [aqueous(['K+', 'Cl-'], { epsr: 0 }), metal('Pt')],
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'sol', material: 'water', length: 1e-4, grid: { hmin: 5e-9, hmax: 5e-6 } }],
+    interfaces: { 'Pt|sol': { capacitance: { C: 0.2, zeroCharge: -1.2 }, diffuse: { epsr: 78.4 }, inner } },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: bath({ 'K+': 100, 'Cl-': 100 }, { reference: 'Cl-', V: 0 }) } });
+  assert.throws(() => compile(def({ right: { C: 1 } })), /inner\.right\.adsorbates must map a species to \{ mu0, sites, g, k \}: an inner plane is where a species adsorbs\. With none it holds no charge, and its gap is a capacitor in series with the face's: fold it into the face's capacitance\.C \(1\/C = 1\/C_face \+ 1\/1\)/);
+});
+

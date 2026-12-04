@@ -260,7 +260,7 @@ export function driveFacts(L, D, drive) {
   const { ns, nt } = D;
   const kinds = L.terminals.map((t) => drive.kind?.[t.name] ?? 'V');
   for (const [t, k] of kinds.entries()) {
-    if (k !== 'V' && k !== 'I') throw new CompileError(`contacts.${L.terminals[t].name}: a ${k} drive is not in the 2.0 slice`);
+    if (k !== 'V' && k !== 'I') throw new CompileError(`contacts.${L.terminals[t].name}: a ${k} drive is not one 2.0 has (V, I, or V behind R)`);
   }
   const free = kinds.map((k, t) => (k === 'V' ? t : -1)).filter((t) => t >= 0);
   // (B by its columns, the sparse form integer.js takes: dense, a trap's at 1,302 nodes was 6.8M entries)
