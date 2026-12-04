@@ -492,8 +492,10 @@
 // a record asks (a landing's, row 0's) is made on a reader of its own, never the steps': the steps read
 // their reader's λ (Milne's charge floor, the e-folds), so refreshed at record times they followed whether
 // the call was recorded (promise: false's Fe CV 493 steps unrecorded, 569 with row 0 read on the steps'
-// reader: 2.0/api-decisions). Beyond each record time's cut, a recorded call's steps are the unrecorded
-// call's (a landing on the CV's vertex, a breakpoint, cuts nothing: the same 842 steps to the bit);
+// reader: 2.0/api-decisions; under the promise, a resistor behind a capacitive contact under a sine, where λ
+// moves 4.8e-6 of itself between refreshes, recorded at its breakpoints alone, which cut nothing, stepped
+// otherwise from the first landing on). Beyond each record time's cut, a recorded call's steps are the
+// unrecorded call's to the bit (that resistor; the CV recorded at its vertex: test2/record.test.js);
 // passed the charge it has passed into the device since the call began (C/m²):
 // each step's charge as its time formula implies it, h·I under BE (the step's current is its mean)
 // and (h·I + b·ΔQ_prev)/a under BDF2 (record, below), and each jump's impulse whole; a call that
