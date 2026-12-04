@@ -83,3 +83,32 @@ test('a sealed cell with a current-held port starts cold, and at I = 0 runs as t
   // (and the membrane charged toward rest from the uncharged start: φ inside below −50 mV by 2 ms)
   assert.ok(a.trace.probes[0].at(-1) < -0.05, `φ inside at 2 ms: ${a.trace.probes[0].at(-1)} V`);
 });
+
+// 10 mM HCl between two Ag|AgCl-like contacts written as species links (the concentration-cell
+// template, its table μ°), under Debye–Hückel's limiting law. The cold guess's φ̂ is the contacts'
+// (−57.66 RT, the table's μ°(Cl⁻) carried into it); φ̂ has a value only where neither ion is past
+// Debye–Hückel's fold, a window [−63.4, −52] RT here, and tier 2's search for one from 0 stepped
+// ±2^k/8 and jumped from −32 to −64 over it. The start refused, blaming the statistics.
+function hcl(c, stats) {
+  const T = 298.15, RT = GAS_CONSTANT * T;
+  const l = aqueous(['H+', 'Cl-'], { epsr: 0 }), mu0 = (s) => l.materials.water.species[s].mu0;
+  if (stats) l.materials.water.statistics = [{ type: 'debye-huckel', species: ['H+', 'Cl-'], epsr: 78.4, a: 0 }];
+  const eps = EPS0 * 78.4, lB = FARADAY ** 2 / (4 * Math.PI * eps * RT * AVOGADRO);
+  const lnGamma = (-lB * Math.sqrt((2 * FARADAY ** 2 * c) / (eps * RT))) / 2; // (the contacts' activity c·γ either way: one cell, its statistics apart)
+  const electrode = (drive) => ({ ...drive, terminal: 'Cl-', phi: 'bulk', species: { 'Cl-': 'equilibrium', 'H+': { type: 'equilibrium', offset: (mu0('H+') + mu0('Cl-') + 2 * RT * (Math.log(c / 1000) + lnGamma)) / FARADAY } } });
+  return compile({ T, library: [l], regions: [{ name: 'a', material: 'water', length: 2e-3, c0: { 'H+': c, 'Cl-': c } }], contacts: { left: electrode({ V: 0 }), right: electrode({ I: 0 }) }, grid: { hmin: 1e-5, hmax: 1e-4 } });
+}
+
+test('a cold solve under Debye–Hückel finds φ̂ in the window where the statistics hold: the state solved from the ideal one carried in', () => {
+  for (const c of [10, 1000]) {
+    const cold = ran(hcl(c, true).solve(), `cold, ${c} mol/m³`);
+    const ideal = hcl(c, false), dh = ideal.edit({ 'materials/water/statistics': [{ type: 'debye-huckel', species: ['H+', 'Cl-'], epsr: 78.4, a: 0 }] });
+    const warm = ran(dh.solve({ from: dh.carry(ideal.solve()) }), 'from the ideal state');
+    assert.ok(most(cold.phi, warm.phi) < 1e-9, `φ: ${most(cold.phi, warm.phi)} V apart`);
+    // (the offset puts the contacts' activity at c·γ, so the bulk sits at c itself; the ideal cell's at c·γ)
+    assert.ok(Math.abs(cold.c['H+'][5] / c - 1) < 1e-9, `H+ ${cold.c['H+'][5]} against ${c}`);
+  }
+  // the search itself: a decreasing f with a value only on [−63.4, −52], its root at −57.7, from 0
+  const f = (x) => (x < -63.4 || x > -52 ? NaN : -57.7 - x);
+  assert.ok(Math.abs(bisect(f, 0) + 57.7) < 1e-9, `bisect from 0: ${bisect(f, 0)}`);
+});

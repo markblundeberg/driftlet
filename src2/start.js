@@ -76,12 +76,22 @@ function interpolate(points, x) {
 
 // A root of a decreasing function f on the line by bracketing and bisection, or NaN (alignment.js's too). (Where f has no
 // value, NaN, an end steps back toward the guess: a statistics model past its fold, Debye–Hückel's
-// at a φ̂ that would crowd one ion, is beyond the root, not short of it.)
-export function bisect(f, guess) {
-  // (the guess itself without a value: the nearest point that has one, outward both ways)
+// at a φ̂ that would crowd one ion, is beyond the root, not short of it.) hint: a point to try first
+// where the guess has no value (a neighbouring box's root).
+export function bisect(f, guess, hint = NaN) {
+  // (the guess itself without a value: the nearest point that has one, outward both ways; then the
+  // hint; then, where the doubling steps jumped over it, a scan at half a unit out to ±800, beyond
+  // which e^709 holds no density. Debye–Hückel's window in φ̂, where neither ion of 10 mM HCl is past
+  // its fold, is [−63.4, −52] about the contacts' −57.7: from 0 the doubling tried −32, then −64, and
+  // the cold start refused, blaming the statistics.)
   if (Number.isNaN(f(guess))) {
-    for (let k = 0, found = false; k < 60 && !found; k++) {
+    let found = false;
+    for (let k = 0; k < 60 && !found; k++) {
       for (const sgn of [1, -1]) { const x = guess + sgn * powi(2, k - 3); if (!Number.isNaN(f(x))) { guess = x; found = true; break; } }
+    }
+    if (!found && Number.isFinite(hint) && !Number.isNaN(f(hint))) { guess = hint; found = true; }
+    for (let j = 1; j <= 1600 && !found; j++) {
+      for (const sgn of [1, -1]) { const x = guess + sgn * 0.5 * j; if (!Number.isNaN(f(x))) { guess = x; found = true; break; } }
     }
   }
   let lo = guess - 1, hi = guess + 1, flo = f(lo), fhi = f(hi);
@@ -246,6 +256,7 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
   anchors.sort((a, b) => a[0] - b[0]);
   const mean = anchors.length ? anchors.reduce((t, [, v]) => t + v, 0) / anchors.length : 0;
   const neutralBox = new Map(holds.filter((h) => h.neutral).map((h) => [h.slot, h.box]));
+  let lastRoot = NaN; // (the last box's neutral φ̂: where a box's guess has no value, its neighbour's root is tried first)
   const phiAt = (g) => {
     const box = chargeBox.get(neutralBox.get(g) ?? g) ?? [];
     const mobile = box.filter((st) => st.row >= 0);
@@ -270,8 +281,8 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
         return q;
       };
       const guess = anchors.length ? interpolate(anchors, at(g)) : 0;
-      const phi = bisect(f, guess);
-      if (Number.isFinite(phi)) { u[g] = phi; known[g] = 1; return; }
+      const phi = bisect(f, guess, lastRoot);
+      if (Number.isFinite(phi)) { u[g] = phi; known[g] = 1; lastRoot = phi; return; }
     }
     // a screened bulk where the box can be neutral at all (charge of both signs in it, mobile or
     // fixed); a layer holding one sign only (holes alone between two plates) can't screen, and
