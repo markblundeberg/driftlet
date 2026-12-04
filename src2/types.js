@@ -378,10 +378,10 @@
 
 /**
  * A conductor's face, an indicator: the metal's charge (C/m²), the electrolyte's edge cell and
- * Debye length (m), their ratio; diffuse where the layer is analytic; draw, each reaction's pull on
+ * Debye length (m), their ratio; diffuse where the layer is analytic; draw, each reaction's (by its index on the face and its equation) pull on
  * its participants at the plane.
  * @typedef {{ face: number, name: string, charge: number, edgeCell: number, debye: number, resolution: number, diffuse?: boolean,
- *   draw?: { reaction: string, species: string, theta: number, drawn: boolean, shift: number }[] }} ElectrodeReadout
+ *   draw?: { reaction: number, equation: string | null, species: string, theta: number, drawn: boolean, shift: number }[] }} ElectrodeReadout
  */
 
 /**

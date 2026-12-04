@@ -175,3 +175,16 @@ test('a verb\'s "not an option" list leaves out what it refuses as planned (ligh
     assert.doesNotMatch(m, /src2|the draft's/);
   }
 });
+
+test('an electrode\'s draw names each reaction by its index on the face and its equation, as faceReactions do (it read the solver\'s key, "bv0@0")', async () => {
+  const { compile } = await import('../src2/index.js');
+  const { aqueous, metal, ohmic, bath, AgAgCl } = kit;
+  const r = compile({ T: 298.15, library: [aqueous(['Fe3+', 'Fe2+', 'K+', 'Cl-'], { epsr: 0 }), metal('Pt')],
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'sol', material: 'water', length: 1e-4, grid: { hmin: 5e-9, hmax: 5e-6 } }],
+    interfaces: { 'Pt|sol': { capacitance: { C: 0.2, zeroCharge: { E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 1000 } } } }, diffuse: { epsr: 78.4 }, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-4, alpha: 0.5 }] } },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0.3 }), right: bath({ 'Fe3+': 1, 'Fe2+': 1, 'K+': 100, 'Cl-': 105 }, { reference: AgAgCl, V: 0 }) } }).solve();
+  assert.ok(r.ok, r.reason);
+  const draw = r.electrodes[0].draw;
+  assert.deepEqual(draw.map((d) => [d.reaction, d.equation, d.species]), [[0, 'Fe3+ + e- = Fe2+', 'Fe3+'], [0, 'Fe3+ + e- = Fe2+', 'Fe2+']]);
+  assert.equal(r.interfaces['Pt|sol'].rates[draw[0].reaction].equation, draw[0].equation);
+});

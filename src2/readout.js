@@ -42,7 +42,7 @@
 // (the local Debye length at the electrolyte's edge node, from its stored concentrations, m),
 // resolution: edgeCell/debye; on an analytic layer, an ε = 0 electrolyte's, debye at the layer's ε,
 // resolution 0 and diffuse: true: no cell resolves it, and draw: each reaction's electrolyte
-// participants, { reaction, species, theta (N·K/(D·c), the draw's deficit at the plane), drawn (K > 0),
+// participants, { reaction (its index on the face), equation, species, theta (N·K/(D·c), the draw's deficit at the plane), drawn (K > 0),
 // shift (the layer drop's change, V_T, its draw would make: draw.js drawReport) } }. layers, each
 // analytic diffuse layer: { face, name, side, debye (m), span (its bulk d, m), reach (2e^{−2d/λ_D}:
 // conditions.js) }. A charged face's reaction current goes as a Frumkin factor of its
@@ -273,10 +273,12 @@ export function solutionParts(model, state) {
         if (layer) {
           for (const c of L.channels) {
             if (!isDrawn(c.law) || !c.id.endsWith(`@${f}`)) continue;
-            const x = c.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), rx = fc.reactions[+c.id.slice(2, c.id.indexOf('@'))];
+            const k = +c.id.slice(2, c.id.indexOf('@')), x = c.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), rx = fc.reactions[k];
             const free = rx.nu.filter((t) => t.plane === 'edge');
-            // (a surface species, a participant after the electrolyte's, is undrawn: not listed)
-            for (const e of drawReport(c.params, x, ws.rate[c.index], c.law)) if (e.k < free.length) draw.push({ reaction: c.id, species: species[free[e.k].i].name, theta: e.theta, drawn: e.drawn, shift: e.shift });
+            // (a surface species, a participant after the electrolyte's, is undrawn: not listed. The
+            // reaction by its index on the face and its equation, as faceReactions name it: it was the
+            // solver's key, 'bv0@0', the docs-device port's item 5)
+            for (const e of drawReport(c.params, x, ws.rate[c.index], c.law)) if (e.k < free.length) draw.push({ reaction: k, equation: rx.equation ?? null, species: species[free[e.k].i].name, theta: e.theta, drawn: e.drawn, shift: e.shift });
           }
         }
         electrodes.push({ face: f, name: fc.name, charge, ...r, ...(layer && { resolution: 0, diffuse: true, draw }) });

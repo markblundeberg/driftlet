@@ -1806,7 +1806,7 @@ nodes at one x.
 | `ports[name]` | what a port does along its window ([above](#what-a-result-reports)) |
 | `bulkReactions[k]` | `{ path, equation, rate, total, regions }`: the net forward rate at every node (mol/(m³·s)), and its total through the cross-section |
 | `amounts` | each closed stretch's total (mol/m²), an array in the solver's own order: compare one result's with another's |
-| `electrodes[k]` | each conductor's face: the metal's `charge` (C/m²), its edge cell against the Debye length, and what its reactions `draw` across an analytic layer |
+| `electrodes[k]` | each conductor's face: the metal's `charge` (C/m²), its edge cell against the Debye length, and what its reactions `draw` across an analytic layer (each entry a reaction, by its index on the face and its `equation`, and a `species`) |
 | `electrolytes[k]` | each region of one cation and one anion: per node, the salt's `c`, `t0plus`, `conductivity` (S/m) and `thermodynamicFactor` |
 | `gridLayers`, `resolution`, `layers`, `neutralBulk`, `mixtures` | indicators: each charged layer's cell against its Debye length and estimated error; each analytic layer's reach; a neutral bulk's onset frequency; a Maxwell–Stefan region's velocity |
 | `trace`, `impulses` | an advance's, with `record` ([above](#advance)) |

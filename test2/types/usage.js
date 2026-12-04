@@ -173,7 +173,7 @@ function readouts(r, at) {
   for (const e of r.electrodes) {
     keys(e, { face: 1, name: 1, charge: 1, edgeCell: 1, debye: 1, resolution: 1, diffuse: 0, draw: 0 }, `${at}.electrodes[]`);
     num(e.charge, `${at}.electrodes[].charge`);
-    for (const d of e.draw ?? []) keys(d, { reaction: 1, species: 1, theta: 1, drawn: 1, shift: 1 }, `${at}.electrodes[].draw[]`);
+    for (const d of e.draw ?? []) { keys(d, { reaction: 1, equation: 1, species: 1, theta: 1, drawn: 1, shift: 1 }, `${at}.electrodes[].draw[]`); num(d.reaction, 'draw[].reaction'); if (d.equation !== null) str(d.equation, 'draw[].equation'); }
   }
   for (const e of r.resolution) { keys(e, { face: 1, name: 1, side: 1, edgeCell: 1, debye: 1, resolution: 1 }, `${at}.resolution[]`); oneOf(e.side, ['left', 'right'], `${at}.resolution[].side`); }
   for (const e of r.layers) { keys(e, { face: 1, name: 1, side: 1, debye: 1, span: 1, reach: 1, curvature: 0 }, `${at}.layers[]`); num(e.debye, `${at}.layers[].debye`); oneOf(e.side, ['left', 'right'], `${at}.layers[].side`); }
