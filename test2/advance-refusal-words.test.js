@@ -77,16 +77,17 @@ test('a step failure from a null state names the cold start only where it is the
   assert.match(r.reason, /\(from a null state, its first steps follow the cold guess's relaxation: dev\.solve\(\{ V: … \}\) at the drive and advance from its result\)$/);
 });
 
-test('a spent budget says its steps were being accepted, how far they got, and what reaches to: and that does', () => {
+test('a spent budget says its steps were being accepted, how far they got, and what reaches further: and that does', () => {
   const rec = drawn['react 72'], dev = compile(rec.def), call = { to: rec.scenario.calls[0].to, rtol: rec.rtol };
   const r = dev.advance({ ...call, numerics: { maxAttempts: 120 } });
   assert.equal(r.ok, false);
-  assert.match(r.reason, /^step budget exhausted at t=\S+ \(last accepted step of .* s: local error ratio .*\); of the 120 attempts \(numerics\.maxAttempts\), (\d+) were accepted steps and (\d+) rejected, to t=\S+ of to=0\.204403: the steps were being accepted, and the budget, not a failing step, stopped the call; at the pace of the budget's second half the rest would take about (\S+) attempts more: a larger numerics\.maxAttempts reaches to, or a looser rtol, the steps going about as rtol\^\(−1\/2\)$/);
-  const [, acc, rej, more] = r.reason.match(/(\d+) were accepted steps and (\d+) rejected.* about (\S+) attempts more/);
+  assert.match(r.reason, /^step budget exhausted at t=\S+ \(last accepted step of .* s: local error ratio .*\); of the 120 attempts \(numerics\.maxAttempts\), (\d+) were accepted steps and (\d+) rejected, to t=\S+ of to=0\.204403: the steps were being accepted, and the budget, not a failing step, stopped the call, its steps (\S+) s at the budget's half-way mark and (\S+) s at its end: a larger numerics\.maxAttempts reaches further, or a looser rtol, the steps going about as rtol\^\(−1\/2\)$/);
+  const [, acc, rej, h1, h2] = r.reason.match(/(\d+) were accepted steps and (\d+) rejected.*its steps (\S+) s at the budget's half-way mark and (\S+) s at its end/);
   assert.equal(+acc + +rej, 120);
   assert.equal(+acc, r.diagnostics.accepted);
-  // (the estimate's pace is the second half's, the steps still growing: a budget of 120 + that reaches to)
-  const enough = dev.advance({ ...call, numerics: { maxAttempts: 120 + Math.ceil(+more) } });
+  assert.ok(+h2 > +h1, `the steps growing: ${h1} → ${h2}`);
+  // the default budget reaches to
+  const enough = dev.advance(call);
   assert.ok(enough.ok, enough.reason);
 });
 
@@ -96,9 +97,17 @@ test('a budget spent in a current\'s rerun says it was the rerun, what set it of
   // currentAtol 1e-8 A/m² runs with no rerun (2.0/refusal-audit's B1). Here a budget of 20,000.
   const c = chain('mos 49', { maxAttempts: 20000 });
   assert.equal(c.ok, false);
-  assert.match(c.r.reason, /^step budget exhausted at t=.*, in the call's rerun: its first run reached to in \d+ steps with (left|right)'s current .*× its scale .* and the rerun's steps were capped to that current's e-fold time, which follows its scale: .*a larger currentAtol, or rtol, loosens the rerun's cap/);
+  assert.match(c.r.reason, /^step budget exhausted at t=.*, in the call's rerun: its first run reached to in \d+ steps with (left|right)'s current .*× its scale .* and the rerun's steps were capped to that current's e-fold time, which follows its scale: the steps were being accepted, .*: a larger currentAtol, or rtol, loosens the cap; or a larger numerics\.maxAttempts reaches further/);
   const fixed = chain('mos 49', { maxAttempts: 20000, currentAtol: 1e-8 });
   assert.ok(fixed.ok, fixed.r?.reason);
+  // and a chain's call after a rerun, its state carrying the cap on (cell 42's fifth call reruns): the sixth at
+  // a budget of 20 says its steps were capped and why (mos 138's third call of 13 spent its budget so, unsaid)
+  const five = chain('cell 42', {}, 5);
+  assert.ok(five.ok && five.results[4].diagnostics.rerun && five.last.state.carried.capped, 'cell 42\'s fifth call reruns and carries its cap on');
+  const rec = drawn['cell 42'], call = rec.scenario.calls[5];
+  const r = compile(rec.def).advance({ from: five.last, to: call.to, ...call.controls, rtol: rec.rtol, numerics: { maxAttempts: 20 } });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /, its steps capped to a current's e-fold time, a rerun's cap the state carried on from an earlier call \(state\.carried\.capped\), which follows the current's scale: .*a larger currentAtol, or rtol, loosens the cap/);
 });
 
 test('a current over its promise that no rerun brings down names what holds it: currentAtol, as its error and its scale both go as rtol', () => {

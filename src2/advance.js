@@ -2414,20 +2414,24 @@ function attemptRun(model, state, drive, options, control, leases) {
   }
   // What a spent budget had done, and what would do (2.0/refusal-audit's B1, B3: "exhausted" read as stuck
   // where every step had passed, mos 49's rerun spending it unsaid, and semi 11's 672,701 steps at rtol 1.1e-8
-  // were a larger maxAttempts away): the attempts accepted and rejected, the pace of the budget's second half
-  // (time a step, at which the rest of the call would take about so many attempts more, an estimate, the
-  // steps still growing or not), and where a current's rerun spent it, that it was the rerun and what set it off.
+  // were a larger maxAttempts away): the attempts accepted and rejected, the steps at the budget's half-way
+  // mark and at its end (no count of what's left: at the second half's pace junction 93 read 2.0e7 attempts
+  // more where its six calls took 137,404 steps, the steps growing later), and where a current's e-fold cap
+  // set the steps, a rerun's or one carried in, that it did and what set it off.
   const budgetHalf = Math.floor(opts.maxAttempts / 2);
-  let halfway = { time: t0, accepted: 0 };
+  let halfway = { time: t0, accepted: 0, step: 0 };
   function budgetSaid() {
     const { accepted: acc, rejected: rej } = diagnostics, n = opts.maxAttempts;
     const counts = `; of the ${n} attempts (numerics.maxAttempts), ${acc} were accepted steps and ${rej} rejected, to t=${time} of to=${t1}`;
     const run = control.rerunOf;
-    const rerun = run ? `, in the call's rerun: its first run reached to in ${run.accepted} steps with ${run.terminal}'s current ${run.ratio.toPrecision(3)}× its scale (${run.scale.toPrecision(3)} A/m², rtol·|I| + currentAtol + its resolution) at t=${run.time}, and the rerun's steps were capped to that current's e-fold time, which follows its scale` : '';
-    if (!(acc > rej)) return `${counts}${rerun}: most attempts were rejected, so the steps there were failing, not just many${run ? ': a larger currentAtol, or rtol, loosens the rerun\'s cap' : ''}`;
-    const span = time - halfway.time, k = n - budgetHalf, more = span > 0 && time > halfway.time ? Math.ceil(((t1 - time) / span) * k) : 0;
-    const pace = more > 0 ? `; at the pace of the budget's second half the rest would take about ${more.toPrecision(2).replace(/e\+?/, 'e')} attempts more` : '';
-    return `${counts}${rerun}: the steps were being accepted, and the budget, not a failing step, stopped the call${pace}: ${run ? 'a larger currentAtol, or rtol, loosens the rerun\'s cap; or ' : ''}a larger numerics.maxAttempts reaches to, or a looser rtol, the steps going about as rtol^(−1/2)`;
+    // (the e-fold cap on: this call's rerun, or a chain's call after one, its state carrying the cap on,
+    // state.carried.capped: mos 138's third call of 13 spent its budget on capped steps, unsaid)
+    const rerun = run ? `, in the call's rerun: its first run reached to in ${run.accepted} steps with ${run.terminal}'s current ${run.ratio.toPrecision(3)}× its scale (${run.scale.toPrecision(3)} A/m², rtol·|I| + currentAtol + its resolution) at t=${run.time}, and the rerun's steps were capped to that current's e-fold time, which follows its scale`
+      : control.cap ? ', its steps capped to a current\'s e-fold time, a rerun\'s cap the state carried on from an earlier call (state.carried.capped), which follows the current\'s scale' : '';
+    const loosen = control.cap ? 'a larger currentAtol, or rtol, loosens the cap' : '';
+    if (!(acc > rej)) return `${counts}${rerun}: most attempts were rejected, so the steps there were failing, not just many${loosen ? `: ${loosen}` : ''}`;
+    const steps = halfway.step > 0 ? `, its steps ${halfway.step.toPrecision(3)} s at the budget's half-way mark and ${dtLast.toPrecision(3)} s at its end` : '';
+    return `${counts}${rerun}: the steps were being accepted, and the budget, not a failing step, stopped the call${steps}: ${loosen ? `${loosen}; or ` : ''}a larger numerics.maxAttempts reaches further, or a looser rtol, the steps going about as rtol^(−1/2)`;
   }
   let jumpedOnly = false;
   if (switched && !(time < t1)) {
@@ -2440,7 +2444,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       const elapsed = wallClock() - control.budget.start;
       if (elapsed > control.budget.ms) { budgetStop = { elapsed, time }; break; }
     }
-    if (attempts === budgetHalf) halfway = { time, accepted: diagnostics.accepted };
+    if (attempts === budgetHalf) halfway = { time, accepted: diagnostics.accepted, step: dtLast };
     if (attempts >= opts.maxAttempts) {
       const reason = `step budget exhausted at t=${time}`;
       if (errorWhere === null) return stepFail(reason + lastRejection() + budgetSaid());
