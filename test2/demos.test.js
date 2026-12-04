@@ -131,6 +131,60 @@ test('demos/randles.html: the Randles circuit, from the physics, is the simulate
   assert.ok(Math.abs(dip.re / (th.Rs + th.Rct) - 1.11) < 0.02 && Math.abs(peak / formula - 1) < 0.02 && peak > 800 && peak < 1500 && Math.abs(fRC - 37) < 1, `${dip.re / (th.Rs + th.Rct)}, ${peak} against ${formula}, ${fRC}`);
 });
 
+test('demos/impedance.html: the spectrum is the finite-length Warburg, and the response inside is what the page says', async () => {
+  const { dev, warburg, freqs, spectrum, responseAt, L, c0, Dsalt, Dp, Dm, Rb, F, RT } = await pageTheory(text('impedance.html'), ['dev', 'warburg', 'freqs', 'spectrum', 'responseAt', 'L', 'c0', 'Dsalt', 'Dp', 'Dm', 'Rb', 'F', 'RT']);
+  const cx = {
+    mul: (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]],
+    div: (a, b) => { const m = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / m, (a[1] * b[0] - a[0] * b[1]) / m]; },
+    sinh: ([a, b]) => [Math.sinh(a) * Math.cos(b), Math.cosh(a) * Math.sin(b)],
+    cosh: ([a, b]) => [Math.cosh(a) * Math.cos(b), Math.sinh(a) * Math.sin(b)],
+    abs: (a) => Math.hypot(a[0], a[1]), sub: (a, b) => [a[0] - b[0], a[1] - b[1]],
+  };
+  // "R_b + R_d tanh√(iωτ)/√(iωτ) ... dashed": within 4.2e-4 of |Z| on the page's grid (measured)
+  freqs.forEach((f, k) => { const w = warburg(f); assert.ok(cx.abs(cx.sub([spectrum.re[k], spectrum.im[k]], [w.re, w.im])) < 1e-3 * cx.abs([w.re, w.im]), `${f} Hz: ${spectrum.re[k]} ${spectrum.im[k]} vs ${w.re} ${w.im}`); });
+  const x = dev.x, N = x.length, tMinus = Dm / (Dp + Dm), at = (a, g) => [a.re[g], a.im[g]];
+  const Vi = (p, name, z, g) => [p.mu[name].re[g] / (z * F), p.mu[name].im[g] / (z * F)];
+  for (const f of [...freqs, 1e5]) {
+    const { z, p } = responseAt(f);
+    // "δV_Ag⁺ is 0 at the left and the excitation at the right" (per volt)
+    assert.ok(cx.abs(Vi(p, 'Ag+', 1, 0)) < 1e-12 && cx.abs(cx.sub(Vi(p, 'Ag+', 1, N - 1), [1, 0])) < 1e-12, `${f} Hz: δV_Ag⁺ at the electrodes ${Vi(p, 'Ag+', 1, 0)}, ${Vi(p, 'Ag+', 1, N - 1)}`);
+    // the salt "piles up and drains only within a diffusion length √(D/ω) of each electrode": salt
+    // diffusion in the symmetric cell, δc(x) = δc(0)·sinh(k(L/2 − x))/sinh(kL/2), k = √(iω/D_s), its
+    // size from the current at the left electrode, where nitrate is blocked: −D_s δc'(0) = −t₋·δi/F
+    // (δi into the right electrode). Within 7.9e-3 of δc(0) (measured, at 100 kHz: the grid's, where
+    // √(D/ω) = 53 nm spans five of the page's 10 nm cells at the electrode; 1.8e-7 at 10 mHz)
+    const w = 2 * Math.PI * f, k = [Math.sqrt(w / (2 * Dsalt)), Math.sqrt(w / (2 * Dsalt))], kh = [k[0] * L / 2, k[1] * L / 2];
+    const Y = cx.div([1, 0], [z.re, z.im]), c = p.c['Ag+'];
+    const want0 = cx.mul([-tMinus / (F * Dsalt), 0], cx.div(cx.mul(Y, cx.div(cx.sinh(kh), cx.cosh(kh))), k));
+    let worst = 0;
+    x.forEach((xx, g) => { const want = cx.mul(want0, cx.div(cx.sinh([k[0] * (L / 2 - xx), k[1] * (L / 2 - xx)]), cx.sinh(kh))); worst = Math.max(worst, cx.abs(cx.sub(at(c, g), want)) / cx.abs(want0)); });
+    assert.ok(worst < 1e-2, `${f} Hz: δc off salt diffusion's closed form by ${worst} of δc(0)`);
+    // the two panels are one response: the salt's chemical potential is its concentration's, node by
+    // node, δμ̄(Ag⁺) + δμ̄(NO₃⁻) = 2RT·δc/c0 (φ cancels; measured within 5e-14 of the largest)
+    const salt = (g) => cx.sub([p.mu['Ag+'].re[g] + p.mu['NO3-'].re[g], p.mu['Ag+'].im[g] + p.mu['NO3-'].im[g]], cx.mul([(2 * RT) / c0, 0], at(c, g)));
+    const big = Math.max(...x.map((_, g) => cx.abs(at(c, g)))) * ((2 * RT) / c0);
+    x.forEach((_, g) => assert.ok(cx.abs(salt(g)) < 1e-11 * big, `${f} Hz, node ${g}: δμ̄₊ + δμ̄₋ − 2RT·δc/c0 = ${salt(g)}`));
+  }
+  // "At high frequency ... both ions' voltages slope straight across the cell like the potential in a
+  // resistor ... and the impedance is just the bulk resistance R_b": at 100 kHz, the middle half's slopes
+  // agree (measured to the last bit: δc there is e^−94 of δc(0)), straight, and Z within 0.5% of R_b (0.43%)
+  {
+    const { z, p } = responseAt(1e5), g1 = x.findIndex((v) => v >= L / 4), g2 = x.findIndex((v) => v >= (3 * L) / 4);
+    const slope = (name, zi, a, b) => cx.div(cx.sub(Vi(p, name, zi, b), Vi(p, name, zi, a)), [x[b] - x[a], 0]);
+    const sAg = slope('Ag+', 1, g1, g2), sNO = slope('NO3-', -1, g1, g2);
+    assert.ok(cx.abs(cx.sub(sAg, sNO)) < 1e-5 * cx.abs(sAg), `100 kHz: slopes ${sAg} vs ${sNO}`);
+    const mid = x.findIndex((v) => v >= L / 2);
+    assert.ok(cx.abs(cx.sub(slope('Ag+', 1, g1, mid), slope('Ag+', 1, mid, g2))) < 1e-5 * cx.abs(sAg), '100 kHz: straight');
+    assert.ok(Math.abs(z.re / Rb - 1) < 5e-3, `100 kHz: Z ${z.re} vs R_b ${Rb}`);
+  }
+  // "At low frequency ... nitrate's own voltage flattens ... and Ag⁺ carries all the current": at
+  // 10 mHz nitrate's swings 5.5e-4 of the drive across the cell (measured)
+  {
+    const { p } = responseAt(0.01);
+    assert.ok(cx.abs(cx.sub(Vi(p, 'NO3-', -1, N - 1), Vi(p, 'NO3-', -1, 0))) < 1e-3, '10 mHz: nitrate\'s voltage flat');
+  }
+});
+
 test('demos/rde.html: the Koutecký–Levich and Tafel analysis gives back k⁰ and α, as the page says', async () => {
   const { sweep, theory, kinetic, rpms, Es, E0, Do, Dr, nu } = await pageTheory(text('rde.html'), ['sweep', 'theory', 'kinetic', 'rpms', 'Es', 'E0', 'Do', 'Dr', 'nu']);
   for (const k0 of [1e-4, 1e-2, 0.3]) {

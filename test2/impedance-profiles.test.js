@@ -69,6 +69,12 @@ test('a stagnant layer before a fixed bulk: δc(x) = δc(0)·sinh(k(L − x))/si
       assert.ok(e1 / e2 > 3.9 && e1 / e2 < 4.1, `${what}: second order (${e1}, ${e2})`);
       assert.ok(rich <= 1e-6, `${what}: Richardson's extrapolation off the closed form by ${rich} of δc(0)`);
     }
+    // μ̄ and c are one response: δμ̄(Ag⁺) + δμ̄(NO₃⁻) = 2RT·δc/c0 at every node (φ cancels; ideal, at a uniform rest)
+    const p = runs[1].r.points[q].profile, c = p.c['Ag+'], big = (2 * RT / c0) * Math.max(...Array.from(c.re, (_, g) => cx.abs(at(c, g))));
+    Array.from(c.re).forEach((_, g) => {
+      const d = cx.sub([p.mu['Ag+'].re[g] + p.mu['NO3-'].re[g], p.mu['Ag+'].im[g] + p.mu['NO3-'].im[g]], [(2 * RT / c0) * c.re[g], (2 * RT / c0) * c.im[g]]);
+      assert.ok(cx.abs(d) < 1e-11 * big, `ωτ ${(w * tau).toPrecision(3)}, node ${g}: δμ̄₊ + δμ̄₋ − 2RT·δc/c0 = ${d}`);
+    });
   });
   // at the bath δc = 0 (its box held there); at ωτ = 1000 δc(L/2) is e^(−Re k·L/2) = e^−11.2 of δc(0),
   // to 2.3% of itself on 20 nm cells (the discrete decay rate's error over 11 e-foldings)

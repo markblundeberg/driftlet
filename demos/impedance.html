@@ -92,23 +92,25 @@
     diffusion behind the Warburg arc.</p>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { build, layer, aqueous, traces, speciesRole, IONS } from '../src/kit.js';
-import { levelChart } from '../src/plot.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { aqueous, traces, speciesRole, IONS } from '../src2/kit.js';
+import { levelChart } from '../src2/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, fitted, sliceNotation } from './common.js';
+import { showCode, fromQuery, pauser, fitted, sliceNotation } from './common2.js';
 
 // The saturation demo's cell: reversible silver electrodes (Ag⁺ in equilibrium with the metal,
 // NO₃⁻ blocked) either side of 10 mM silver nitrate, strictly neutral.
 const silver = (V) => ({ V, terminal: 'Ag+', species: { 'Ag+': 'equilibrium', 'NO3-': 'blocked' }, phi: 'bulk' });
 const L = 20e-6, c0 = 10; // m, mol/m³
-const def = build({
+const def = {
+  T: 298.15,
   library: [aqueous(['Ag+', 'NO3-'], { epsr: 0 })],
-  stack: [silver(0), layer('water', L, { c0: { 'NO3-': c0 } }), silver(0)],
+  regions: [{ name: 'water', material: 'water', length: L, c0: { 'NO3-': c0 } }],
+  contacts: { left: silver(0), right: silver(0) },
   grid: { hmin: 10e-9, hmax: 0.5e-6 }, // graded: fine at the electrodes, where the salt moves first
-});
-const dev = new Device(def);
-const rest = dev.solve(); // at rest, for the grid and the species' colours
+};
+const dev = compile(def);
+const rest = dev.solve(); // at rest: what the impedance is about
 
 // Theory: the bulk resistance, the diffusion arc's width and the salt's diffusion time, and the
 // finite-length Warburg impedance Rb + Rd tanh(√(iωτ))/√(iωτ).
@@ -122,23 +124,29 @@ const warburg = (f) => {
   return { re: Rb + (Rd * (tr + ti)) / (2 * s), im: (Rd * (ti - tr)) / (2 * s) };
 };
 
-// The spectrum, 10 mHz to 100 kHz.
+// The spectrum, 10 mHz to 100 kHz, excited at the right electrode.
 const freqs = Array.from({ length: 29 }, (_, k) => 10 ** (-2 + k * 0.25));
-const spectrum = dev.impedance(freqs).Z;
+const spectrum = dev.impedance({ from: rest, f: freqs }).Z;
 const theory = Array.from({ length: 141 }, (_, k) => warburg(10 ** (-2 + k * 0.05)));
 const ohmCm2 = (v) => v * 1e4;
 
-// At the chosen frequency: Z and the complex profiles per volt at the right electrode.
+// At f: Z, and the response inside, per volt at the right electrode (each point's profile).
+function responseAt(f) {
+  const r = dev.impedance({ from: rest, f: [f], profiles: true });
+  return { f, z: { re: r.Z.re[0], im: r.Z.im[0] }, p: r.points[0].profile };
+}
+
+// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
+
 const dV = 0.01; // V: what the diagrams show, per 10 mV
 const fIn = document.getElementById('f');
 fromQuery(fIn);
 let at;
 function solveAt() {
   const f = 10 ** +fIn.value;
-  const { Z, profiles } = dev.impedance([f], { profiles: true });
-  const z = { re: Z.re[0], im: Z.im[0] };
-  at = { f, z, p: profiles[0] };
   document.getElementById('fOut').textContent = f < 1 ? `${short(f * 1000)} mHz` : f < 1000 ? `${short(f)} Hz` : `${short(f / 1000)} kHz`;
+  // (a frequency the library can't answer at says why, here and on the console)
+  try { at = responseAt(f); } catch (e) { at = null; document.getElementById('status').textContent = `no answer at this frequency: ${e.message}`; console.error(e); }
 }
 
 // Re[δX e^{iθ}] at each node, and its envelope ±|δX| as one line: the grid twice over, with a
@@ -160,6 +168,7 @@ function frame(now = performance.now()) {
   if (+pace.value > 0) theta = (theta + (2 * Math.PI * wall) / +pace.value) % (2 * Math.PI);
   else if (drawn === `${fIn.value} ${zoom.checked}`) return; // paused, and nothing new to draw
   drawn = `${fIn.value} ${zoom.checked}`;
+  if (!at) return;
   const { f, z, p } = at;
   const mag2 = z.re * z.re + z.im * z.im, y = { re: z.re / mag2, im: -z.im / mag2 }; // admittance 1/Z
 
