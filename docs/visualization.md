@@ -1,3 +1,4 @@
+<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 # Reading level diagrams
 
 driftlet draws its results as level diagrams: voltages against position, on one axis, for the
@@ -8,7 +9,7 @@ and other familiar quantities. The second half covers the species voltages of ev
 species, ions included. For how to draw them, see [the kit's plotting helpers](kit.md#plotting).
 
 **Which to use.** For electrons and holes alone (a pn junction, a solar cell, a MOS capacitor),
-draw the familiar band diagram, energy up: `bandDiagram(sol, { energy: true })` gives E_c and
+draw the familiar band diagram, energy up: `bandDiagram(r, { energy: true })` gives E_c and
 E_v (thin) and the quasi-Fermi levels E_Fn and E_Fp (thick), in eV, with the conduction band on
 top. Species voltages are the same lines in volts, turned over, and don't add anything there.
 They earn their place where the familiar picture can't go: ions and other charged species that
@@ -19,26 +20,25 @@ there, as an extra tool, not in place of the band diagram.
 A silicon pn junction under 0.5 V of forward bias, drawn the familiar way:
 
 ```js figure=pn-forward
-import { Device, units } from 'driftlet';
-import { build, layer, ohmic, semiconductor } from 'driftlet/kit';
+import { compile, units } from 'driftlet';
+import { ohmic, semiconductor } from 'driftlet/kit';
 import { bandDiagram } from 'driftlet/plot';
 
-const def = build({
+const dev = compile({
   T: 300,
   library: [semiconductor('Si')],
-  stack: [
-    ohmic(0),
-    layer('Si', units.um(1), { name: 'n', donors: units.perCm3(1e17) }),
-    layer('Si', units.um(1), { name: 'p', acceptors: units.perCm3(1e16) }),
-    ohmic(0.5), // the p side at +0.5 V: forward bias
+  regions: [
+    { name: 'n', material: 'Si', length: units.um(1), donors: units.perCm3(1e17) },
+    { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) },
   ],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
   bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
   grid: { hmin: units.nm(1), hmax: units.nm(20) },
 });
-const sol = new Device(def).solve();
-const svg = bandDiagram(sol, { energy: true }); // the figure below
-const g = sol.x.findIndex((x) => x >= units.um(1)); // at the junction
-console.log(`E_Fn − E_Fp = ${(sol.V['h+'][g] - sol.V['e-'][g]).toFixed(3)} eV`); // => 0.500
+const r = dev.solve({ V: { right: 0.5 } }); // the p side at +0.5 V: forward bias
+const svg = bandDiagram(r, { energy: true }); // the figure below
+const g = r.x.findIndex((x) => x >= units.um(1)); // at the junction
+console.log(`E_Fn − E_Fp = ${(r.V['h+'][g] - r.V['e-'][g]).toFixed(3)} eV`); // => 0.500
 ```
 
 ![Band diagram of a forward-biased silicon pn junction. The band edges E_c and E_v step up from the n side to the p side across the junction at 1 µm. The quasi-Fermi levels E_Fn and E_Fp run flat across the junction, 0.5 eV apart, and each bends to meet the other at the far contact.](figures/pn-forward.svg)
@@ -81,7 +81,7 @@ V_{\mathrm{e}^-}(\mathrm{Ox}/\mathrm{Red}) = (\bar\mu_{\mathrm{Ox}} - \bar\mu_{\
 
 This is the couple's **redox level** (sometimes called its redox Fermi level). At each point
 where Ox and Red are present, it's where an electrode exchanging electrons by that couple would
-sit if it were in equilibrium with the local composition. `level(sol, half)` evaluates it at
+sit if it were in equilibrium with the local composition. `level(r, half)` evaluates it at
 every node.
 
 It belongs on the same axis as the metals' Fermi levels, because then the things that matter
@@ -103,7 +103,7 @@ are gaps you can point at:
 
 With every participant at its reference concentration, the same formula gives the couple's
 **standard redox level** $`V^\circ_{\mathrm{e}^-}(\mathrm{Ox}/\mathrm{Red})`$
-(`level(sol, half, { standard: true })`). The redox level sits above or below it by the activity
+(`level(r, half, { standard: true })`). The redox level sits above or below it by the activity
 term, which makes the Nernst equation local:
 
 ```math
@@ -133,7 +133,7 @@ floating form above with the SHE's level subtracted from both sides.
 
 With the data library's standard potentials, which follow the usual tables
 ($`\mu^\circ_{\mathrm{H}^+} = 0`$ and $`\mu_{\mathrm{H_2}} = 0`$), the SHE's standard level in an
-aqueous solution is $`\phi`$ itself. So drawing $`\phi`$ (`traces(sol, { phi: true })`) draws the
+aqueous solution is $`\phi`$ itself. So drawing $`\phi`$ (`traces(r, { phi: true })`) draws the
 SHE's level, and the demos label it that way.
 
 One caution: $`V^\circ_{\mathrm{e}^-}(\mathrm{SHE})`$ is a level in the solution, and it slopes
@@ -145,43 +145,56 @@ bulk and no single $`E`$, but the levels are all still there to read.
 For example, platinum passing an anodic current in a ferric/ferrous solution:
 
 ```js figure=iron-electrode
-import { Device, GAS_CONSTANT, FARADAY } from 'driftlet';
-import { build, layer, ohmic, bath, half, level, aqueous, metal } from 'driftlet/kit';
+import { compile, GAS_CONSTANT, FARADAY } from 'driftlet';
+import { ohmic, bath, half, level, aqueous, metal } from 'driftlet/kit';
 import { bandDiagram } from 'driftlet/plot';
 
 // Platinum oxidising Fe²⁺ at 30 A/m², in 2 mM Fe³⁺ and 8 mM Fe²⁺ (in 0.5 M KCl) stirred 10 µm away.
 const iron = half('Fe3+ + e- = Fe2+');
-const def = build({
+const bulkIron = { 'Fe3+': 2, 'Fe2+': 8 };
+const dev = compile({
+  T: 298.15,
   library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
-  stack: [
-    ohmic({ I: 30 }, ['e-']), // electrons taken out: anodic
-    layer('Pt', 1e-6),
-    { reactions: [{ ...iron, k0: 1e-2, alpha: 0.5 }] },
-    layer('water', 10e-6),
-    bath({ 'K+': 500, 'Cl-': 522, 'Fe3+': 2, 'Fe2+': 8 }, 'Cl-', 0),
+  regions: [
+    { name: 'Pt', material: 'Pt', length: 1e-6 },
+    { name: 'water', material: 'water', length: 10e-6 },
   ],
+  interfaces: {
+    'Pt|water': {
+      // a Stern layer, its zero charge assumed at the couple's rest potential in the bulk
+      capacitance: { C: 0.2, zeroCharge: { E: 0, vs: { ...iron, at: bulkIron } } },
+      diffuse: { epsr: 78.3 },
+      reactions: [{ ...iron, k0: 1e-2, alpha: 0.5 }],
+    },
+  },
+  contacts: {
+    left: ohmic({ carriers: ['e-'], I: 30 }), // into the device: electrons taken out, anodic
+    right: bath({ 'K+': 500, 'Cl-': 522, ...bulkIron }, { reference: 'Cl-', V: 0 }),
+  },
   grid: { hmin: 10e-9, hmax: 0.5e-6 },
 });
-const sol = new Device(def).solve();
-const svg = bandDiagram(sol, { // the figure below
+const r = dev.solve();
+const svg = bandDiagram(r, { // the figure below
   species: ['e-'],
   levels: [{ half: iron, label: 'V_{e⁻}(Fe³⁺/Fe²⁺)' }, { half: iron, standard: true, label: 'V°_{e⁻}(Fe³⁺/Fe²⁺)' }],
 });
-const redox = level(sol, iron), std = level(sol, iron, { standard: true });
-const face = redox.findIndex(Number.isFinite), bulk = sol.x.length - 1; // the solution's first node, and its last
-const fermi = sol.terminals.left.V; // the platinum's V_e⁻
-const she = sol.phi[bulk]; // V°_e⁻(SHE) in the bulk, with the library's data
+const redox = level(r, iron), std = level(r, iron, { standard: true });
+const face = redox.findIndex(Number.isFinite), bulk = r.x.length - 1; // the solution's first node, and its last
+const fermi = r.terminals.left.V; // the platinum's V_e⁻
+const she = r.phi[bulk]; // V°_e⁻(SHE) in the bulk, with the library's data
 const mV = (v) => (1000 * v).toFixed(1), VT = (GAS_CONSTANT * 298.15) / FARADAY;
-console.log(`E = ${(fermi - she).toFixed(3)} V vs SHE, E_eq = ${(redox[bulk] - she).toFixed(3)} V, E° = ${(std[bulk] - she).toFixed(3)} V`); // => 0.881, 0.733, 0.769
-console.log(`step at the face ${mV(fermi - redox[face])} mV, face to bulk ${mV(redox[face] - redox[bulk])} mV`); // => 94.8, 53.1
+console.log(`E = ${(fermi - she).toFixed(3)} V vs SHE, E_eq = ${(redox[bulk] - she).toFixed(3)} V, E° = ${(std[bulk] - she).toFixed(3)} V`); // => 1.032, 0.733, 0.769
+console.log(`step at the face ${mV(fermi - redox[face])} mV, face to bulk ${mV(redox[face] - redox[bulk])} mV`); // => 245.6, 53.1
 console.log(`bulk level − standard level ${mV(redox[bulk] - std[bulk])} mV, Nernst ${mV(VT * Math.log(2 / 8))} mV, ohmic drop ${mV(std[face] - std[bulk])} mV`); // => -35.6, -35.6, 0.2
+const layer = r.interfaces['Pt|water'].diffuse.right; // the face's diffuse layer, on the solution's side
+console.log(`diffuse layer ${mV(layer.psi)} mV; Fe²⁺ at the reaction plane ${(layer.plane['Fe2+'] / r.c['Fe2+'][face]).toFixed(3)} of its edge's`); // => 30.4 mV, 0.094
 ```
 
-![Level diagram of a platinum electrode in a ferric/ferrous solution under anodic current. The platinum's Fermi level is a flat line 95 mV above the couple's redox level at the electrode's face. The redox level falls 53 mV from the face to the bulk, crossing its standard level, which is flat.](figures/iron-electrode.svg)
+![Level diagram of a platinum electrode in a ferric/ferrous solution under anodic current. The platinum's Fermi level is a flat line 246 mV above the couple's redox level at the electrode's face. The redox level falls 53 mV from the face to the bulk, crossing its standard level, which is flat.](figures/iron-electrode.svg)
 
 Each number the example prints is a gap on the figure:
 
-- **The step at the platinum's face**, 95 mV from the couple's level up to the metal's Fermi
+- **The step at the platinum's face**, 246 mV from the couple's level up to the metal's Fermi
   level, is the surface overpotential, which drives the reaction. The metal sits above the
   couple's level, so the current is anodic.
 - **The thick dashed line's fall from the face to the bulk**, 53 mV, is concentration
@@ -191,8 +204,20 @@ Each number the example prints is a gap on the figure:
   is 35.6 mV below its standard level, the Nernst term for 2 mM Fe³⁺ over 8 mM Fe²⁺.
 - **The potentials** are heights above the SHE's standard level ($`\phi`$ here), which lies 0.77 V
   below the thin dashed line, off this plot (`phi: true` draws it). Read in the bulk, the
-  electrode is at $`E`$ = 0.881 V vs SHE and the couple's $`E_{\mathrm{eq}}`$ is 0.733 V. The
-  overpotential between them, 148 mV, is the first two gaps added.
+  electrode is at $`E`$ = 1.032 V vs SHE and the couple's $`E_{\mathrm{eq}}`$ is 0.733 V. The
+  overpotential between them, 299 mV, is the first two gaps added.
+
+Part of that step is the double layer's. A face beside a metal is a capacitor
+([faces next to a conductor](device.md#faces-next-to-a-conductor)): the platinum, 0.3 V above its
+zero charge, holds 5.4 µC/cm², and the diffuse layer in front of it ($`\psi`$ = 30 mV, below the
+grid) thins the cations at the reaction plane, Fe²⁺ to a tenth of its concentration at the face's
+node. Butler–Volmer reads the plane (the Frumkin correction), so the current needs a larger step
+than the node's composition would ask. The diagram doesn't draw the layer, but the step it shows
+is the whole of it, since the ions' $`\bar\mu`$ are all but level across the layer (what the
+reaction draws through it moves the couple's level there by under 0.02 mV, `r.electrodes[k].draw`).
+Where the zero charge sits is the model's assumption, and it moves this step: put platinum's at
+0.3 V vs SHE instead (`zeroCharge: 0.3`, volts above $`\phi`$ at the plane, which is vs SHE with
+the library's data) and the face holds more charge, its layer is at 76 mV, and the step is 473 mV.
 
 The axis's zero is only where the simulation was told to put it (the level of the bath's Cl⁻,
 which the bath's terminal reads); the gaps are what the figure says.
@@ -270,51 +295,61 @@ to see:
 Silver nitrate between two silver electrodes shows the first three in one picture:
 
 ```js figure=silver-cell
-import { Device } from 'driftlet';
-import { build, layer, ohmic, half, aqueous, metal } from 'driftlet/kit';
+import { compile } from 'driftlet';
+import { ohmic, half, aqueous, metal } from 'driftlet/kit';
 import { bandDiagram } from 'driftlet/plot';
 
 // 10 mM AgNO₃ between silver electrodes 20 µm apart, the right one at +0.2 V.
 const silver = half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 }); // μ of the element: 0 on table conventions
-const face = { reactions: [{ ...silver, k0: 1e-2, alpha: 0.5 }] };
-const def = build({
-  library: [aqueous(['Ag+', 'NO3-'], { epsr: 0 }), metal('Ag')], // epsr 0: no double layers resolved
-  stack: [
-    ohmic(0, ['e-']),
-    layer('Ag', 2e-6),
-    face,
-    layer('water', 20e-6, { c0: { 'Ag+': 10, 'NO3-': 10 } }),
-    face,
-    layer('Ag', 2e-6),
-    ohmic(0.2, ['e-']),
+const face = {
+  // a Stern layer, its zero charge assumed at silver's rest potential in the 10 mM solution
+  capacitance: { C: 0.2, zeroCharge: { E: 0, vs: { ...silver, at: { 'Ag+': 10 } } } },
+  diffuse: { epsr: 78.3 }, // the solution is strictly neutral (epsr 0): its double layers analytic
+  reactions: [{ ...silver, k0: 1e-2, alpha: 0.5 }],
+};
+const dev = compile({
+  T: 298.15,
+  library: [aqueous(['Ag+', 'NO3-'], { epsr: 0 }), metal('Ag')],
+  regions: [
+    { name: 'left', material: 'Ag', length: 2e-6 },
+    { name: 'cell', material: 'water', length: 20e-6, c0: { 'Ag+': 10, 'NO3-': 10 } },
+    { name: 'right', material: 'Ag', length: 2e-6 },
   ],
+  interfaces: { 'left|cell': face, 'cell|right': face },
+  contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 0.2 }) },
   grid: { hmin: 10e-9, hmax: 0.5e-6 },
 });
-const sol = new Device(def).solve();
-const svg = bandDiagram(sol); // the figure below
-const ag = sol.V['Ag+'], no3 = sol.V['NO3-'], std = sol.Vstd['Ag+'];
+const r = dev.solve();
+const svg = bandDiagram(r); // the figure below
+const ag = r.V['Ag+'], no3 = r.V['NO3-'], std = r.Vstd['Ag+'];
 const a = ag.findIndex(Number.isFinite), b = ag.findLastIndex(Number.isFinite); // the solution's two ends
 const mV = (v) => (1000 * v).toFixed(1);
-console.log(`end to end, NO₃⁻ ${mV(Math.abs(no3[b] - no3[a]))} mV, Ag⁺ ${mV(ag[b] - ag[a])} mV, its standard level ${mV(std[b] - std[a])} mV`); // => 0.0, 85.6, 42.8
-console.log(`steps: ${mV(ag[a] - sol.terminals.left.V)} mV at the left face, ${mV(sol.terminals.right.V - ag[b])} mV at the right`); // => 74.1, 40.3
-console.log(`V − V° of Ag⁺: ${mV(ag[a] - std[a])} mV at the left, ${mV(ag[b] - std[b])} mV at the right`); // => -147.8, -105.0
+console.log(`end to end, NO₃⁻ ${mV(Math.abs(no3[b] - no3[a]))} mV, Ag⁺ ${mV(ag[b] - ag[a])} mV, its standard level ${mV(std[b] - std[a])} mV`); // => 0.0, 92.3, 46.1
+console.log(`steps: ${mV(ag[a] - r.terminals.left.V)} mV at the left face, ${mV(r.terminals.right.V - ag[b])} mV at the right`); // => 42.7, 65.0
+console.log(`V − V° of Ag⁺: ${mV(ag[a] - std[a])} mV at the left, ${mV(ag[b] - std[b])} mV at the right`); // => -150.6, -104.5
+const psi = [r.interfaces['left|cell'].diffuse.right.psi, r.interfaces['cell|right'].diffuse.left.psi];
+console.log(`diffuse layers: ${mV(psi[0])} mV at the left, ${mV(psi[1])} mV at the right`); // => -44.4, 30.5
 ```
 
-![Species voltages in a silver nitrate cell under 0.2 V. The silver electrodes' Fermi levels are flat lines at 0 V on the left and 0.2 V on the right. Between them the Ag⁺ line rises 86 mV from left to right, meeting each electrode with a step. The NO₃⁻ line is flat. The two thin standard-level lines rise together by 43 mV.](figures/silver-cell.svg)
+![Species voltages in a silver nitrate cell under 0.2 V. The silver electrodes' Fermi levels are flat lines at 0 V on the left and 0.2 V on the right. Between them the Ag⁺ line rises 92 mV from left to right, meeting each electrode with a step. The NO₃⁻ line is flat. The two thin standard-level lines rise together by 46 mV.](figures/silver-cell.svg)
 
 - **Nitrate's line is flat.** The electrodes block NO₃⁻, so in a steady state it carries no
   current. A field pushes it one way and its own concentration gradient the other, and the flat
   line says they cancel, without either being worked out.
-- **Silver ion's line falls 86 mV from right to left**, and Ag⁺ moves down it, carrying all the
+- **Silver ion's line falls 92 mV from right to left**, and Ag⁺ moves down it, carrying all the
   current: silver dissolves at the right electrode and plates at the left.
 - **At each face, Ag⁺'s line meets the silver's Fermi level with a step.** The silver couple's
-  level is $`V_{\mathrm{Ag}^+}`$ itself, so the steps are the two overpotentials: 40 mV at the
-  right, where the metal sits above (silver dissolves), and 74 mV at the left, where it sits
-  below (silver plates; the step is larger there because the solution at that face is depleted
-  of Ag⁺, and the exchange is slower). The applied 0.2 V is the three added: 74 + 86 + 40.
-- **The thin lines rise together**, 43 mV: each is $`\phi`$ plus a constant, so they're one curve
+  level is $`V_{\mathrm{Ag}^+}`$ itself, so the steps are the two overpotentials: 65 mV at the
+  right, where the metal sits above (silver dissolves), and 43 mV at the left, where it sits
+  below (silver plates). The applied 0.2 V is the three added: 43 + 92 + 65.
+- **The thin lines rise together**, 46 mV: each is $`\phi`$ plus a constant, so they're one curve
   drawn twice. Each thick line's distance from its thin one is its concentration term, the
-  same size for both ions and opposite in sign: 148 mV at the left face and 105 mV at the right.
+  same size for both ions and opposite in sign: 151 mV at the left face and 105 mV at the right.
+
+The left step is the smaller although the solution at that face is depleted of Ag⁺, for the
+reason the iron electrode's step was large: the left face, driven below its zero charge, gathers
+Ag⁺ at its reaction plane (its diffuse layer at −44 mV), and the right one, above its zero charge,
+pushes Ag⁺ away (+31 mV).
 
 Different species' levels sit volts apart, because their $`\mu^\circ`$ differ by hundreds of
 kJ/mol. The gap between two species' lines carries a constant fixed by convention (below), so
@@ -350,7 +385,7 @@ There are two places where $`\phi`$ is the right line to draw:
   the oxide's face, to show the band edges riding on it while its position is a convention.
 - **In vacuum**, $`-e\phi`$ is exactly what it claims to be: the energy of an electron at rest there.
 
-`traces(sol, { phi: true })` draws $`\phi`$ everywhere it's defined, and `phi: ['SiO2']` only in the
+`traces(r, { phi: true })` draws $`\phi`$ everywhere it's defined, and `phi: ['SiO2']` only in the
 regions named. Besides the MOS demo, the demos draw it only as the SHE's standard level in water,
 which is what it equals with the library's data.
 
