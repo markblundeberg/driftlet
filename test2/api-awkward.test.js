@@ -292,3 +292,10 @@ test('an inner plane given no adsorbates is refused saying it would be a capacit
   assert.throws(() => compile(def({ right: { C: 1 } })), /inner\.right\.adsorbates must map a species to \{ mu0, sites, g, k \}: an inner plane is where a species adsorbs\. With none it holds no charge, and its gap is a capacitor in series with the face's: fold it into the face's capacitance\.C \(1\/C = 1\/C_face \+ 1\/1\)/);
 });
 
+test('dev.terminals lists left and right for a device with no contacts (walls), as its docs now say, and a drive there is refused saying nothing passes', async () => {
+  const { compile } = await import('../src2/index.js');
+  const dev = compile({ T: 300, species: [{ name: 'X', z: 0, cRef: 1 }], materials: { m: { epsr: 0, species: { X: { D: 1e-9, mu0: 0 } } } }, regions: [{ name: 'a', material: 'm', length: 1e-6, c0: { X: 1 } }] });
+  assert.deepEqual(dev.terminals, ['left', 'right']);
+  assert.throws(() => dev.solve({ V: { left: 0.1 } }), (e) => { assert.equal(e.name, 'CallError'); assert.match(e.message, /^solve: V\.left: nothing passes it/); return true; });
+  assert.equal(dev.solve().terminals.left.current, 0);
+});

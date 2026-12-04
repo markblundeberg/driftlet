@@ -1296,7 +1296,9 @@ with its level moved, an Evans diagram ([kit](kit.md#polarization-curves-an-evan
 ## Terminals
 
 The two contacts and every port are the device's terminals, named `left` (the contact at x = 0),
-`right` and by each port's name (`dev.terminals` lists them). A terminal's drive is a **control of
+`right` and by each port's name (`dev.terminals` lists them; `left` and `right` are there even
+where a contact is left out, a wall whose current is 0, and a drive there is refused, saying so). A
+terminal's drive is a **control of
 the call**, by terminal name:
 
 ```js nocheck

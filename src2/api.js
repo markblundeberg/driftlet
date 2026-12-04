@@ -536,7 +536,7 @@ export class CompiledDevice {
   }
   /** A copy of the definition, its library merged into species and materials. @type {Definition} */
   get definition() { return copyPlain(this.#def); }
-  /** The terminals' names: 'left', 'right' (where a contact passes anything), then each port's. @type {string[]} */
+  /** The terminals' names: 'left' and 'right' always (a contact left out is a wall: its current 0, a drive there refused, naming why), then each port's. @type {string[]} */
   get terminals() { return this.#model.terminals.map((t) => t.name); }
   /** Node positions (m), a copy. @type {Float64Array} */
   get x() { return Float64Array.from(this.#model.x); }
