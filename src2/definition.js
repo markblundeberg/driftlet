@@ -1869,7 +1869,6 @@ export function normalize(def) {
     need(!blocked.length, `regions[${r}].velocity: the flow carries ${blocked.map((i) => `'${species[i].name}'`).join(', ')} into the ${side} contact, which blocks ${blocked.length > 1 ? 'them' : 'it'}: in 1D the liquid has nowhere to go, and what it carries piles up at the wall. Hold ${blocked.length > 1 ? 'them' : 'it'} there (an outlet), or end the flow at a face`);
   }
   const ports = portsOf(def, regions, materials, species, speciesIndex, grid, contacts, geometry, faces, RT);
-  neutralStarts(regions, materials, species, grid, ports);
   // One terminal that passes anything, every other sealed (no connected charged species, no plate):
   // by charge conservation its current is 0 at any drive, at DC and in time, and its V moves every
   // level together, a gauge. A diode with left: ohmic({ V: 0.5 }) and its right end sealed solved at
@@ -1959,17 +1958,19 @@ export function normalize(def) {
 // A strictly neutral region (ε = 0, not a conductor) whose every charged species has a c0: a cold
 // advance starts at the c0 written, node by node (start.js, its seeds), and nothing there can carry
 // its charge, so Σ z·c0 + ρ_fixed/F must vanish at every node, to 1e-9 of Σ|z·c0| + |ρ_fixed/F| (1.x's
-// start check). It compiled, and its cold advance failed on a current's error, its reason about
-// something else (the docs-device port's item 3); a cold solve, which keeps only sealed totals,
-// answered a device with another composition. A region where a charged species has no c0 is left
-// alone (that species follows neutrality from its contact's level), as is a port's window that holds
-// a plate or an electrode (charge balanced by what it holds, 1.x's exception).
-function neutralStarts(regions, materials, species, grid, ports) {
-  regions.forEach((reg, r) => {
+// start check). → null, or the first node off it, in words: the facade's cold advance refuses it (the
+// docs-device port's item 3: it failed on a current's error, its reason about something else). Not
+// compile: a cold solve keeps only sealed totals, and a c0 written as its seed (a p slab's h⁺ at N_A
+// beside a trace of e⁻, 1e-4 off) answers right, so eight suite tests held such a seed. A region where
+// a charged species has no c0 is left alone (it follows neutrality from its contact's level), as is
+// a port's window that holds a plate or an electrode (charge balanced by what it holds, 1.x's).
+export function c0OffNeutral(spec) {
+  const { regions, materials, species, grid, ports = [] } = spec;
+  for (const [r, reg] of regions.entries()) {
     const mat = materials[reg.material];
-    if (mat.conductor || mat.phiFree || mat.epsr !== 0 || !reg.c0) return;
+    if (mat.conductor || mat.phiFree || mat.epsr !== 0 || !reg.c0) continue;
     const charged = species.map((sp, i) => i).filter((i) => mat.present[i] && species[i].z !== 0);
-    if (!charged.length || charged.some((i) => !reg.c0Profile?.[i] && !Number.isFinite(reg.c0[i]))) return;
+    if (!charged.length || charged.some((i) => !reg.c0Profile?.[i] && !Number.isFinite(reg.c0[i]))) continue;
     const held = new Set(ports.filter((p) => p.region === r && (p.capacitance || p.reactions?.length)).flatMap((p) => p.nodes.map((n) => n.g)));
     for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) {
       if (held.has(g)) continue;
@@ -1980,9 +1981,10 @@ function neutralStarts(regions, materials, species, grid, ports) {
       // (the last charged species' c0 that would balance it, where that is a concentration)
       const last = charged.at(-1), fix = c0At(reg, last, x) - q / species[last].z;
       const hint = fix > 0 ? `${species[last].name} at ${+fix.toPrecision(6)} mol/m³ there would balance it` : 'balance it';
-      need(false, `regions[${r}].c0: at x = ${x} m its charge, Σ z·c0${fixed ? ' with the fixed charge' : ''}, is ${q.toPrecision(4)} mol/m³, but '${mat.name}' is strictly neutral (ε = 0) and every charged species there has a c0, so a cold start would begin off neutrality: make it neutral (${hint}), or leave one charged species' c0 out, to follow neutrality from its contact's level`);
+      return `regions[${r}].c0: at x = ${x} m its charge, Σ z·c0${fixed ? ' with the fixed charge' : ''}, is ${q.toPrecision(4)} mol/m³, but '${mat.name}' is strictly neutral (ε = 0) and every charged species there has a c0: make it neutral (${hint}), leave one charged species' c0 out to follow neutrality from its contact's level, or start from a state (from: a solve's result)`;
     }
-  });
+  }
+  return null;
 }
 
 // Possible charge signs at an end, including a fixed-charge profile's value at that node.

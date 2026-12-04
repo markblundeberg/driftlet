@@ -25,6 +25,8 @@
 // Where a call starts: from left out is cold (the definition's own start; start: 'cold'); from: r or
 // from: r.state is exactly that state and its drive (start: 'from'); from present but undefined or
 // null throws a CallError (a ramp loop's s.state after a failure would otherwise restart cold); a
+// cold advance, which starts at the c0 written, throws a CallError where a strictly neutral region's
+// c0 isn't neutral (definition.js c0OffNeutral: the node, its charge, a balancing c0); a
 // failed result passed as from throws a ResultError with its reason; a state of another device
 // throws a CallError naming carry. A terminal the call doesn't name keeps the drive of the state it
 // starts from (cold, the definition's); naming I on a terminal held at V (or R, or V on one held at
@@ -104,6 +106,7 @@ import { carry as carry2, stateModel } from './carry.js';
 import { named } from './names.js';
 import { nearest, RENAMES } from './options.js';
 import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain } from './api-definition.js';
+import { c0OffNeutral } from './definition.js';
 import { probeReader } from './probes.js';
 
 /** @typedef {import('./types.js').Definition} Definition */
@@ -601,6 +604,9 @@ export class CompiledDevice {
     need(opts.until === undefined, "advance: until (stop at an event, a cut-off) is planned, not built yet: advance to a time and read the trace");
     const budget = budgetOf('advance', opts);
     const from = this.#from(opts, 'advance');
+    // (a cold start begins at the c0 written: one off neutrality in a strictly neutral region can't be
+    // started from, so it's refused by name here, where a cold solve, which keeps only sealed totals, is not)
+    if (!from) { const off = c0OffNeutral(this.#model.spec); if (off) need(false, `advance: a cold start begins at each region's c0, and ${off}`); }
     const { ctl, waves } = controlsOf('advance', opts, this.terminals, { waves: true, dead: this.#dead, lone: this.#lone });
     const t0 = from?.time ?? 0;
     need((opts.by === undefined) !== (opts.to === undefined), "advance: give by (a duration, s) or to (a time on the state's clock, s), one of them");

@@ -194,9 +194,10 @@ regions: [
     region a grid that resolves it.
   - **In a strictly neutral region, write a neutral `c0`** ($`\sum z\,c_0`$ plus the fixed charge
     zero at every node, to $`10^{-9}`$ of its size), or leave one charged species' `c0` out to
-    have it follow neutrality. Where every charged species has a `c0` and they don't balance,
-    compile refuses, naming the node and a `c0` that would (a port's window holding a plate or an
-    electrode is exempt: what it holds balances it).
+    have it follow neutrality. Where every charged species has a `c0` and they don't balance, a
+    cold `advance()` refuses, naming the node and a `c0` that would (a port's window holding a
+    plate or an electrode is exempt: what it holds balances it); a cold `solve()`, which reads `c0`
+    only as a seed for sealed totals, takes it.
 - `velocity`: imposed flow toward +x, m/s (default 0). It carries every mobile species
   ($`D > 0`$) along with the fluid. It's uniform within the region: in strict 1D, incompressible
   flow is the same everywhere. A step in velocity at a face means solvent enters or leaves
