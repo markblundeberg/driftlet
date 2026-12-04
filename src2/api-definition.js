@@ -73,6 +73,7 @@
 // name: options } replaces those regions' own.
 import { FARADAY, GAS_CONSTANT, EPS0 } from './constants.js';
 import { nearest } from './options.js';
+import { electrodeDisagrees } from './definition.js';
 
 /** compile()'s refusal of a definition: its message starts with the path of the offending field and names the fix. */
 export class DefinitionError extends Error {
@@ -456,6 +457,9 @@ function bathContact(c, path, def, side) {
   } else {
     if (isObj(ref)) {
       need(typeof ref.ion === 'string' && typeof ref.offset === 'number', `${path}.bath.reference: a reference electrode from the kit (AgAgCl, SHE), { ion, offset }, a species of the bath ('Cl-') or 'phi'`);
+      // (its equation and fixed, where it carries them, must give its offset: an edit was dropped, review-dec4a F1)
+      const why = electrodeDisagrees(ref);
+      need(why === null, `${path}.bath.reference ${why}`);
       electrode = ref.offset;
       ref = ref.ion;
     }

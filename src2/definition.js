@@ -495,10 +495,15 @@ function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT, laye
   need(isObject(zc.vs), `${vp} must be { equation, at }: the reference couple and the solution it's in`);
   fields(zc.vs, vp, ['equation', 'nu', 'at', 'fixed', 'ion', 'offset']);
   // (a kit electrode, { ion, offset } as a bath's reference reads it: AgAgCl, SHE, spread with its
-  // at; its equation and fixed, which it also carries, describe it and aren't read again)
+  // at; its equation and fixed, which it also carries, must give the same offset, electrodeDisagrees:
+  // an edited μ° or equation was dropped with no word, review-dec4a F1)
   const electrode = zc.vs.ion !== undefined || zc.vs.offset !== undefined;
   const where = electrode ? `${vp}.ion` : zc.vs.equation === undefined ? `${vp}.nu` : `${vp}.equation`;
   if (electrode) need(typeof zc.vs.ion === 'string' && typeof zc.vs.offset === 'number' && Number.isFinite(zc.vs.offset), `${vp}: a kit electrode is { ion, offset } (AgAgCl, SHE: its ion's level offset V above its wire's electrons), with at its ion's concentration: vs: { ...AgAgCl, at: { 'Cl-': 1000 } }`);
+  if (electrode) {
+    const i = speciesIndex.get(zc.vs.ion), why = electrodeDisagrees(zc.vs, i === undefined ? undefined : species[i].z);
+    need(why === null, `${vp} ${why}; or write the couple alone, vs: { equation, fixed, at }, read as written`);
+  }
   // (a solid's, a gas's: fixed at its μ, as in a reaction, its share Σν·μ in the couple's sum)
   const { terms, fixedA } = electrode ? { terms: [], fixedA: 0 } : fixedOf(zc.vs, stoichiometry(zc.vs, vp), vp, where, RT, (name) => speciesIndex.has(name));
   need(isObject(zc.vs.at), electrode ? `${vp}.at must give the electrode's ion its concentration (mol/m³): at: { '${zc.vs.ion}': c }` : `${vp}.at must map each of the couple's dissolved species to its concentration (mol/m³)`);
@@ -863,6 +868,45 @@ export function stoichiometry(rdef, path) {
     }
   });
   return terms;
+}
+
+// A kit electrode { ion, offset } that also carries its couple { equation, fixed } (AgAgCl, SHE, or one
+// spread from them): one electrode written two ways. Its readers (a zero charge's vs, a bath's
+// reference, level()) take ion and offset, so an edit to equation or fixed that offset doesn't follow
+// ({ ...AgAgCl, fixed: … }, calomel's equation spread over AgAgCl) would be dropped with no word
+// (review-dec4a F1: 101 mV of reference). The offset follows from the couple alone: Σν·μ̄ = 0 with
+// μ̄_e = −F·V_wire, μ̄_ion = z·F·V_ion, its fixed participants at their μ, and the charge balance
+// ν_ion·z = ν_e give offset = V_ion − V_wire = −Σ_fixed ν_k·μ_k/(ν_e·F). Returns why the two
+// disagree (a clause; the caller puts its path before it), or null where they agree to 1e-9 V or no
+// couple is carried. z, the ion's charge, where the caller knows it (the charge balance is then checked).
+export function electrodeDisagrees(e, z) {
+  if (e.equation === undefined && e.fixed === undefined && e.nu === undefined) return null;
+  const said = 'is a kit electrode read by its ion and offset, and its equation and fixed, which it also carries, must say the same electrode';
+  const fix = 'drop equation and fixed to read the electrode by its ion and offset alone, or write the offset its couple gives';
+  if (e.nu !== undefined) return `${said}: nu isn't read beside ion and offset (give the couple as equation); ${fix}`;
+  if (typeof e.equation !== 'string') return `${said}: fixed without an equation describes nothing; ${fix}`;
+  if (e.fixed !== undefined && !isObject(e.fixed)) return `${said}: fixed must map the couple's solids and gases to their μ (J/mol); ${fix}`;
+  let terms;
+  try {
+    terms = stoichiometry({ equation: e.equation }, 'equation');
+  } catch (error) {
+    if (error?.name !== 'SliceError') throw error;
+    return `${said}, and its ${error.message}`;
+  }
+  const fixed = e.fixed ?? {};
+  let nuE = 0, nuIon = 0, sum = 0;
+  for (const t of terms) {
+    if (t.name === 'e-') nuE += t.nu;
+    else if (t.name === e.ion) nuIon += t.nu;
+    else if (Object.hasOwn(fixed, t.name) && Number.isFinite(fixed[t.name])) sum += t.nu * fixed[t.name];
+    else return `${said}, and '${t.name}' in ${JSON.stringify(e.equation)} is neither its ion '${e.ion}' nor in its fixed (with a finite μ), so the couple doesn't give the offset; ${fix}`;
+  }
+  for (const name of Object.keys(fixed)) if (!terms.some((t) => t.name === name)) return `${said}, and fixed.${name} isn't a participant of ${JSON.stringify(e.equation)}; ${fix}`;
+  if (nuE === 0 || nuIon === 0) return `${said}, and ${JSON.stringify(e.equation)} ${nuE === 0 ? "has no electrons 'e-'" : `doesn't exchange its ion '${e.ion}'`}; ${fix}`;
+  if (z !== undefined && nuIon * z !== nuE) return `${said}, and ${JSON.stringify(e.equation)}'s charge doesn't balance with '${e.ion}' at ${z}; ${fix}`;
+  const offset = -sum / (nuE * FARADAY);
+  if (Math.abs(offset - e.offset) <= 1e-9) return null;
+  return `${said}, and they don't: offset is ${e.offset} V (its ion's level above its wire's electrons), where ${JSON.stringify(e.equation)} with fixed ${JSON.stringify(fixed)} gives ${offset} V, ${(1e3 * Math.abs(offset - e.offset)).toPrecision(4)} mV apart (an edit to equation or fixed isn't carried into offset); ${fix}`;
 }
 
 // A reaction's fixed participants (1.x's `fixed`): each participant that isn't one of the device's

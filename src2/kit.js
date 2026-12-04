@@ -31,7 +31,8 @@
 //   1 bar, H⁺'s level at the wire's (μ°(H⁺) = μ°(H₂) = 0, the tables' convention). Each { equation,
 //   fixed, ion, offset }: offset = V_ion − V_wire; equation and fixed (the solids' and the gas's μ) in
 //   the device's grammar, so half(SHE.equation, SHE.fixed) is the same electrode as a half-reaction,
-//   and either spreads into a zero charge's vs: { ...AgAgCl, at: { 'Cl-': 1000 } }.
+//   and either spreads into a zero charge's vs: { ...AgAgCl, at: { 'Cl-': 1000 } }. Read by ion and offset,
+//   a spread whose equation or fixed no longer gives its offset is refused (definition.js electrodeDisagrees).
 // - waveforms, plain { t, values, repeat? } (piecewise linear; a step two points at one time; repeat:
 //   true repeats it with period t.at(−1) − t[0]), on the state's clock: pulse({ start, width,
 //   amplitude, rise = 0, base = 0 }), square({ high, low, period, duty = 0.5 }), triangle({ from, to,

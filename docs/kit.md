@@ -212,7 +212,8 @@ and a space (`2 e-`); names may start with digits (`3He`).
   AgCl + e⁻ ⇌ Ag + Cl⁻ with $`\mu^\circ_{\mathrm{AgCl}}`$ = −109.789 kJ/mol (see [data](data.md)),
   so its level is `r.V['Cl-']` − 1.13788 V. `level(r, AgAgCl)` is where a silver–silver chloride
   wire would sit at each node, and `bath(c, { reference: AgAgCl })` a bath read by one. They're
-  read through their ion; the equation and `fixed` are in the device's grammar, so
+  read through their ion; the equation and `fixed` are in the device's grammar (and must give the
+  offset: one spread with either edited is refused, not read as the kit's), so
   `{ ...half(SHE.equation, SHE.fixed), k0 }` is the couple as a face reaction, and
   `zeroCharge: { E, vs: { ...AgAgCl, at: { 'Cl-': 1000 } } }` a zero charge measured against one.
 
