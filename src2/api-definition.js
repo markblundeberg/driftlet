@@ -196,7 +196,7 @@ function mergeMaterial(base, add, { name, at, first, species }) {
   need(base.conductor === undefined && add.conductor === undefined, `${at}: ${whole}, and a conductor's material is given whole: give it once, or rename one (metal('Pt', { material: 'Pt2' }))`);
   const a = isObj(base.species) ? base.species : {}, b = isObj(add.species) ? add.species : {};
   const both = Object.keys(b).filter((n) => n in a);
-  need(!both.length, `${at}: ${whole} that both give ${both.map((n) => `'${n}'`).join(', ')}: merged pieces give disjoint species (leave ${both.length > 1 ? 'them' : 'it'} out of one), or rename one material for two different ones (aqueous([…], { material: '${name}2' }))`);
+  need(!both.length, `${at}: ${whole} that both give ${both.map((n) => `'${n}'`).join(', ')}: merged pieces give disjoint species (leave ${both.length > 1 ? 'them' : 'it'} out of one); for two different materials, rename one (aqueous([…], { material: '${name}2' }), semiconductor('Si', { material: 'Si2' }))`);
   const added = Object.keys(b), z = (n) => species.find((sp) => sp.name === n)?.z ?? 0;
   const out = { ...base, species: { ...a, ...b } };
   for (const [key, v] of Object.entries(add)) {
@@ -244,7 +244,7 @@ function mergeMaterial(base, add, { name, at, first, species }) {
       for (const m of add.statistics) {
         const { species: sp, ...rest } = isObj(m) ? m : {};
         const twin = models.find((q) => isObj(q) && (() => { const { species: _s, ...r } = q; return sameValue(r, rest); })());
-        if (twin && Array.isArray(twin.species) && Array.isArray(sp)) twin.species.push(...sp);
+        if (twin && Array.isArray(twin.species) && Array.isArray(sp)) for (const n of sp) twin.species.push(n);
         else models.push(m);
       }
       out.statistics = models;
@@ -587,7 +587,7 @@ function innerSides(face, path, left, right) {
 function faceOf(face0, path, def, f, left, right, renamed = []) {
   need(isObj(face0), `${path} must be an object (a face: {} for one material, or its capacitance, alignment, links, reactions, gates)`);
   const { face, renamed: mine } = innerSides(face0, path, left, right);
-  renamed.push(...mine);
+  for (const r of mine) renamed.push(r);
   capacitive1x(face, path);
   keysOf(face, path, FACE, {}, { zeroCharge: 'in 2.0 a zero charge sits inside what it belongs to: capacitance: { C, zeroCharge }' });
   const { face: g, info } = left && right ? gating(face, path, def, f, left, right) : { face, info: null };
