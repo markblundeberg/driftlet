@@ -416,7 +416,7 @@ console.log(`g_K after 10 ms: ${((k.at(-1) / (step - EK)) * 0.1).toFixed(2)} mS/
 ```
 
 The run reads each channel off a chain of short advances, each result's
-`interfaces['out|in'].flux`; one advance's record reads the same numbers with probes,
+`interfaces['out|in'].flux`; one advance can record them instead, with probes,
 `record: { every: 0.02e-3, probes: [{ interface: 'out|in', flux: 'Na+' }, { interface: 'out|in', flux: 'K+' }] }`. The
 terminal current, `record: { every }`'s `trace.terminals.right.current`, is the three channels'
 sum with the membrane's charging.
