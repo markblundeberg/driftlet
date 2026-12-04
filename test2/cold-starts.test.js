@@ -112,3 +112,17 @@ test('a cold solve under Debye–Hückel finds φ̂ in the window where the stat
   const f = (x) => (x < -63.4 || x > -52 ? NaN : -57.7 - x);
   assert.ok(Math.abs(bisect(f, 0) + 57.7) < 1e-9, `bisect from 0: ${bisect(f, 0)}`);
 });
+
+// docs-device's finding 3: a non-neutral c0 in a strictly neutral region. The cold projection keeps
+// each seed and lets the box's neutrality go as the redundant row of a closed cluster, so the charge
+// came through, and the first steps relaxed it: refused 611 steps later as a terminal current over its
+// promise. 1.x refused the definition; 2.0 refuses the start, naming c0.
+test('a cold advance refuses a c0 that is charged where the region is strictly neutral, and names it', () => {
+  const cell = (c0) => compile({ T: 298.15, library: [aqueous(['K+', 'Cl-'], { epsr: 0 })], regions: [{ name: 's', material: 'water', length: 1e-4, c0 }],
+    contacts: { left: bath({ 'K+': 10, 'Cl-': 10 }, { reference: 'Cl-', V: 0 }), right: bath({ 'K+': 10, 'Cl-': 10 }, { reference: 'Cl-', V: 0 }) } });
+  const r = cell({ 'K+': 10, 'Cl-': 11 }).advance({ by: 1e-6 });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^the Gauss-consistent start: the c0 written is charged at φ at x = [^(]*\(node \d+, region 's'\) \(Σ z·c -1\.00 mol\/m³ there\), in a strictly neutral region/);
+  assert.doesNotMatch(r.reason, /solve\(\)'s state/);
+  ran(cell({ 'K+': 10, 'Cl-': 10 }).advance({ by: 1e-6 }), 'a neutral c0');
+});

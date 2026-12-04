@@ -293,7 +293,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
         for (let j = terms.length - 1; j >= 0; j--) if (terms[j].coefM !== undefined && terms[j].stencil.scatter.slots[0] === g) terms.splice(j, 1);
       }
       keep[g] = 0;
-      Crows.push({ g, rows: sources.map(([r]) => r) });
+      Crows.push({ g, rows: sources.map(([r]) => r), gauss });
       for (const [r, z] of sources) cont.set(r, [g, z]);
     }
   }
@@ -458,5 +458,30 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
       return null;
     },
   };
-  return newton(equation, x);
+  const why = newton(equation, x);
+  if (why || before) return why;
+  // (cold: a closed cluster's Gauss row, replaced by its continuity, holds only if the seeds it keeps
+  // are neutral. Where c0 isn't, Σ z·c0 ≠ 0 in a strictly neutral region, the projection kept the seeds
+  // and the charge with them, and the first steps relaxed it at no dielectric time: K⁺ 10, Cl⁻ 11 in
+  // water at ε = 0 refused 611 steps later as a current over its promise, naming nothing of c0.
+  // 1.x refused the definition. The cluster's net charge, its Gauss rows' sum, against their
+  // round-off scale, Σ|z|·amount over every store in them: a face's plane holds none of its own.)
+  for (const { g, gauss } of Crows) {
+    if (L.kind[g] !== 'phi') continue;
+    let net = 0, size = 0, measure = 0;
+    for (const q of gauss) {
+      net += x.ws.F[q];
+      let box = 0;
+      for (const st of L.chargeBox.get(q) ?? []) {
+        size += Math.abs(st.charge * x.ws.amount[st.index]);
+        if (st.row >= 0 && st.measure > box) box = st.measure;
+      }
+      measure += box;
+    }
+    if (Math.abs(net) > 1e-9 * size + Number.MIN_VALUE) {
+      const density = measure > 0 ? ` (Σ z·c ${(-net / measure).toPrecision(3)} mol/m³ there)` : '';
+      return `the c0 written is charged at ${L.keys[g]}${density}, in a strictly neutral region (ε = 0), which holds no charge: a cold advance keeps each node's c0, so it must be neutral there, Σ z·c0 = 0 with the region's fixed charge`;
+    }
+  }
+  return null;
 }

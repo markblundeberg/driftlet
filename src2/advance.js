@@ -908,7 +908,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (from the cold guess it is a solve of its own, no continuation in it: a plate at −1 V on a
       // slab, its depletion to set, exceeded 24 iterations, past −1 V it stalls; steady's policy
       // takes it, and advance continues from its state)
-      if (reason) return fail(`the Gauss-consistent start: ${reason}${COLD_HINT}`);
+      if (reason) return fail(`the Gauss-consistent start: ${reason}${/^the c0 written is charged/.test(reason) ? '' : COLD_HINT}`);
       // (a diffuse layer's mesh condition at the start it projected: conditions.js)
       const coldInadmissible = admissible(model, old.u, old.uLo, old.V);
       if (coldInadmissible) return fail(`the Gauss-consistent start: ${coldInadmissible}`);
