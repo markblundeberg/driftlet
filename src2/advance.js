@@ -1899,8 +1899,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!q?.storageRows || !op) return NaN;
     const B = buffers(q.size);
     q.storageRows(gapS, gapQ, B.rhs);
-    // (an estimate wants two digits: the factor's first substitution, no refinement)
-    try { op.solve(B.rhs, B.sol, { rtol: 1e-6, atol: 0, xtol: Infinity, maxSteps: 0, allowRefactor: false }); } catch { return NaN; }
+    // (an estimate wants two digits: the factor's first substitution, no refinement, and nothing measured: its
+    // residual, an action a step, was measured and never read)
+    try { op.solve(B.rhs, B.sol, { refine: false }); } catch { return NaN; }
     for (let k = 0; k < L.n; k++) if (!Number.isFinite(B.sol[k])) return NaN;
     // (the trial less e, read to first order from the trial's own evaluation: its potentials' gaps are e, its
     // stores' changes S_x·e, statesError's linear form. Evaluated instead, it was an evaluation a step, 9% of
