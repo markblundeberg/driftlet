@@ -400,7 +400,11 @@ function power(model, state) {
   for (let row = 0; row < L.n; row++) if (L.rowKind[row] === 'balance' && Number.isFinite(state.u[row])) level = Math.max(level, Math.abs(state.u[row]));
   for (const v of Vhat ?? []) if (Number.isFinite(v)) level = Math.max(level, Math.abs(v));
   const floor = Math.max(1e-12 * b.scale, 1e-12 * carried * (1 + level) * model.RT);
-  if (size <= floor && Math.abs(b.residual) <= floor) return { name: 'power', ok: true, summary: 'nothing is dissipated (equilibrium)', details: b };
+  // (an equilibrium's powers are round-off, and so is their residual, as large as they are; a book under
+  // the floor that closes to 1e-6 of itself is a real one the floor overestimates: a lit cell's on a 0.5 nm
+  // grid, 146 W/m² in, its residual 4e-14, under a floor lifted by a degenerate emitter's c·D/h rates)
+  const closes = size > 0 && Math.abs(b.residual) <= 1e-6 * size;
+  if (size <= floor && Math.abs(b.residual) <= floor && !closes) return { name: 'power', ok: true, summary: 'nothing is dissipated (equilibrium)', details: b };
   const rel = Math.abs(b.residual) / Math.max(size, floor);
   const ok = rel <= 1e-6 && b.dissipation >= -floor;
   const named = (work) => work.replace(/^light: (light '.*')$/, '$1');
