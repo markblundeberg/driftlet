@@ -672,11 +672,11 @@ function innerPlane(d, at, mat, side, species, speciesIndex) {
 // An analytic diffuse layer (src2/diffuse.js) is Gouy–Chapman's isotherm, of ideal ions: beside a
 // material whose ions have a statistics model it would work from c_ref·e^ζ, not the model's
 // concentrations (a 1 M salt under a lattice of 3000 sites holds 600 mol/m³ in the bulk, the layer
-// 1000), and silently. Refused by name until the isotherm takes the model (its charge generalises,
-// q² = 2εRT·ΔP over the model's pressure, but its excesses Γ_i don't in closed form).
+// 1000), and silently. Refused by name, pointing at the resolved layer (dropped, migration.md: its charge
+// generalises, q² = 2εRT·ΔP over the model's pressure, but its excesses Γ_i don't in closed form).
 function layerIsIdeal(mat, path, species) {
   const md = mat.models?.find((m) => m.species?.some((i) => species[i].z !== 0));
-  need(!md, `${path}: '${mat.name}' has ${md?.type} statistics on its ions (${md?.species.filter((i) => species[i].z !== 0).map((i) => species[i].name).join(', ')}), and an analytic diffuse layer is Gouy–Chapman's, of ideal ions: statistics in a face's diffuse layer are planned. Resolve the layer in cells (a material of ε > 0) to use them there`);
+  need(!md, `${path}: '${mat.name}' has ${md?.type} statistics on its ions (${md?.species.filter((i) => species[i].z !== 0).map((i) => species[i].name).join(', ')}), and an analytic diffuse layer is Gouy–Chapman's, of ideal ions: under statistics its excesses have no closed form, so resolve the layer in cells (a material of ε > 0) to use them there`);
 }
 
 function membraneFace(idef, path, f, matL, matR, regions, species, speciesIndex, RT) {

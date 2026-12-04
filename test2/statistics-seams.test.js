@@ -179,7 +179,7 @@ test('solve() with a fast reaction at the ohmic contacts\' nodes, its participan
 test('an analytic diffuse layer beside ions under a statistics model is refused by name (it is Gouy–Chapman\'s, of ideal ions), at a conductor\'s face and a membrane\'s; beside a model of neutral species alone, or resolved in cells, it builds', () => {
   // (2.0/review-stats finding 3: a 1 M salt on a lattice of 3000 sites compiled, its bulk at 600
   // mol/m³ and its layer working from 1000, the plane's potential bit-identical to the ideal salt's)
-  const refused = (d, what) => assert.throws(() => compile(d), (e) => e instanceof SliceError && /statistics on its ions \(Na\+, Cl-\).*Gouy–Chapman's, of ideal ions: statistics in a face's diffuse layer are planned/.test(e.message), what);
+  const refused = (d, what) => assert.throws(() => compile(d), (e) => e instanceof SliceError && /statistics on its ions \(Na\+, Cl-\).*Gouy–Chapman's, of ideal ions: under statistics its excesses have no closed form, so resolve the layer in cells/.test(e.message), what);
   const electrode = (stat, epsr = 0) => ({
     T: 298.15, species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }, { name: 'X', z: 0, cRef: 1000 }, { name: 'e-', z: -1 }],
     materials: { water: { epsr, species: { 'Na+': { D: 2e-9, mu0: 0 }, 'Cl-': { D: 2e-9, mu0: 0 }, X: { D: 1e-9, mu0: 0 } }, ...(stat && { statistics: [stat] }) }, Pt: metal() },
