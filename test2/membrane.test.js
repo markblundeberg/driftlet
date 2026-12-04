@@ -60,7 +60,7 @@ test('the membrane face: its spelling, and what is refused', () => {
   const base = (face, extra = {}) => ({ ...H.axon({ gates: null, links: conductances({ 'K+': 1 }) }), ...extra, interfaces: [face] });
   const cap = { phi: { type: 'capacitive', C: 0.01 } };
   refuses(base({ phi: { type: 'capacitive', C: -1 } }), /interfaces\[0\]\.phi\.C \(F\/m²\) must be a positive number/);
-  refuses(base({ ...cap, zeroCharge: 0 }), /interfaces\[0\]\.zeroCharge: not in the 2.0 slice/);
+  refuses(base({ ...cap, zeroCharge: 0 }), /interfaces\[0\]\.zeroCharge: not taken here in 2\.0/);
   refuses(base({ ...cap, species: { 'K+': { type: 'conductance', G: 1, gates: { n: 4 } } } }), /interfaces\[0\]\.species\.K\+\.gates\.n: the face has no gate 'n'/);
   refuses(base({ ...cap, species: { 'K+': { type: 'conductance' } } }), /interfaces\[0\]\.species\.K\+\.G \(S\/m²\) must be a positive number/);
   refuses(base({ ...cap, species: { 'K+': { type: 'leak', G: 1 } } }), /a link is 'equilibrium', 'blocked', \{ type: 'conductance', G \} or \{ type: 'permeability', P \}/);

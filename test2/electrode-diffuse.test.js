@@ -55,7 +55,7 @@ test('a conductor\'s face beside an ε = 0 electrolyte takes a diffuse layer on 
   assert.throws(() => compile({ ...r, interfaces: r.interfaces.map((x) => ({ ...x, diffuse: { epsr: EPSR } })) }), (e) => e instanceof SliceError && /a diffuse layer is a strictly neutral \(ε = 0\) electrolyte's; 'water' \(ε > 0\) resolves its own/.test(e.message));
   // (an inner plane on the electrolyte's side needs its adsorbate; on the metal's it's planned:
   // test2/electrode-inner.test.js)
-  assert.throws(() => compile({ ...d, interfaces: d.interfaces.map((x) => ({ ...x, inner: { right: { C: 0.5, adsorbates: {} } } })) }), (e) => e instanceof SliceError && /\.inner\.right(\.adsorbates must map| : not in the 2\.0 slice|: not in the 2\.0 slice)/.test(e.message));
+  assert.throws(() => compile({ ...d, interfaces: d.interfaces.map((x) => ({ ...x, inner: { right: { C: 0.5, adsorbates: {} } } })) }), (e) => e instanceof SliceError && /\.inner\.right(\.adsorbates must map| : not taken here in 2\.0|: not taken here in 2\.0)/.test(e.message));
   const m = compile(d);
   assert.deepEqual(m.spec.faces[0].planes.map((p) => [p.name, !!p.diffuse]), [['metal', false], ['edge', true]]);
   assert.equal(m.layers.length, 2, 'one layer on each face');

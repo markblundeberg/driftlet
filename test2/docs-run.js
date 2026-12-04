@@ -54,7 +54,10 @@ export async function runExample(code, tree, where = 'the example') {
       const claim = /\/\/ => ?(.*)$/.exec(l)?.[1];
       if (claim === undefined) return;
       assert.ok(l.includes('console.log('), `${where}: a "// =>" comment belongs on the line that logs: ${l.trim()}`);
-      const items = claim.replace(/\([^)]*\)/g, '').split(/[:;]/)[0].split(',').map((x) => x.trim().replaceAll('−', '-')).filter(Boolean);
+      // (an aside in parentheses, after a space or at the start, is prose; parentheses on a word are
+      // what the line prints, I(0.5 V) = 2198.3, and stay: dropping them failed that claim, the
+      // docs-kit port's item 12)
+      const items = claim.replace(/(^|\s)\([^)]*\)/g, '$1').split(/[:;]/)[0].split(',').map((x) => x.trim().replaceAll('−', '-')).filter(Boolean);
       assert.ok(items.length > 0, `${where}: "// =>" with nothing to check: ${l.trim()}`);
       const out = (printed.get(i) ?? '').replaceAll('−', '-');
       for (const item of items) assert.ok(out.includes(item), `${where}: the comment says ${item}, the line printed ${JSON.stringify(out.trim())}: ${l.trim()}`);

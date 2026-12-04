@@ -158,7 +158,7 @@ function profileWarnings(def) {
 // --- plain data: no function anywhere, and no waveform on a terminal
 function plainData(v, path, seen = new Set()) {
   if (typeof v === 'function') {
-    if (/statistics/.test(path)) need(false, `${path}: a function isn't data (it can't go to a Worker or into a file, and a model's key can't tell two apart): custom statistics will come through compile(def, { extensions }) named here by a string, which src2 can't yet do`);
+    if (/statistics/.test(path)) need(false, `${path}: a function isn't data (it can't go to a Worker or into a file, and a model's key can't tell two apart): custom statistics will come through compile(def, { extensions }) named here by a string (planned for 2.x, not built yet)`);
     need(false, `${path}: a function isn't data (it can't go to a Worker or into a file, and a model's key can't tell two apart): give a table, { x, values } in device x (the kit's tabulate(f, { x0, x1, n }) makes one)`);
   }
   if (v === null || typeof v !== 'object' || ArrayBuffer.isView(v)) {
@@ -181,6 +181,7 @@ export function mergeLibrary(def) {
   if (def.library === undefined) return def;
   need(Array.isArray(def.library), "library must be an array of pieces ({ species, materials }), e.g. [semiconductor('Si')]");
   const species = [...(def.species ?? [])], materials = { ...(def.materials ?? {}) };
+  const from = Object.fromEntries(Object.keys(materials).map((name) => [name, 'materials']));
   def.library.forEach((piece, k) => {
     need(isObj(piece), `library[${k}] must be a piece, { species, materials } (as the kit's semiconductor('Si') or aqueous([...]) return)`);
     keysOf(piece, `library[${k}]`, ['species', 'materials']);
@@ -190,8 +191,11 @@ export function mergeLibrary(def) {
       else species.push(sp);
     }
     for (const [name, m] of Object.entries(piece.materials ?? {})) {
-      need(!materials[name], `library[${k}]: material '${name}' is given twice: rename one (semiconductor('Si', { material: 'Si2' }))`);
+      // (two pieces of one material is most often a species added to it, which a rename wouldn't do:
+      // the docs-kit port's item 6)
+      need(!materials[name], `library[${k}]: material '${name}' is given twice (first in ${from[name]}): a piece gives a material whole, so to add a species to it, add it to that piece (piece.materials['${name}'].species.H2 = { D, mu0 }, with { name: 'H2', z: 0, cRef } in piece.species); for two different materials, rename one (aqueous([…], { material: '${name}2' }), semiconductor('Si', { material: 'Si2' }))`);
       materials[name] = m;
+      from[name] = `library[${k}]`;
     }
   });
   const { library, ...rest } = def;
@@ -291,7 +295,7 @@ function bathContact(c, path, def, side) {
     need(bm.conductor === undefined && isObj(bm.species) && Object.keys(bm.species).some((n) => (def.species ?? []).find((sp) => sp.name === n)?.z), `${path}.bath.material: '${bath.material}' holds no ions for a bath (a solution's material, with charged species)`);
   }
   const bm = own ? def.materials[bath.material] : mat, bmName = own ? bath.material : reg.material;
-  need(!bm.statistics?.length, `${path}.bath: '${bmName}' has a statistics model, and a bath's levels through it are planned; src2 can't yet (give species links with offsets)`);
+  need(!bm.statistics?.length, `${path}.bath: '${bmName}' has a statistics model, and a bath's levels through it are planned, not built yet (give species links with offsets)`);
   const RT = GAS_CONSTANT * def.T, byName = new Map((def.species ?? []).map((s) => [s.name, s]));
   // A bath is a reservoir: a species it holds none of is held there at ~0, a trace, not walled in. One
   // it leaves out was blocked (sealed in): HCl | KCl, each bath written without the other's cation,

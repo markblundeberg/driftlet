@@ -193,8 +193,11 @@ regions: [
     start is the profile sampled at the nodes, something else, and nothing warns: give the
     region a grid that resolves it.
   - **In a strictly neutral region, write a neutral `c0`** ($`\sum z\,c_0`$ plus the fixed charge
-    zero at every node). One that isn't neutral isn't refused, and what its cold `advance()`
-    answers isn't the device meant.
+    zero at every node, to $`10^{-9}`$ of its size), or leave one charged species' `c0` out to
+    have it follow neutrality. Where every charged species has a `c0` and they don't balance, a
+    cold `advance()` refuses, naming the node and a `c0` that would (a port's window holding a
+    plate or an electrode is exempt: what it holds balances it); a cold `solve()`, which reads `c0`
+    only as a seed for sealed totals, takes it.
 - `velocity`: imposed flow toward +x, m/s (default 0). It carries every mobile species
   ($`D > 0`$) along with the fluid. It's uniform within the region: in strict 1D, incompressible
   flow is the same everywhere. A step in velocity at a face means solvent enters or leaves
@@ -726,8 +729,10 @@ countercharge. `zeroCharge` is where the capacitor holds no charge, and it is ne
 - **an electrode potential against a named couple**, the form a measured potential of zero charge
   comes in: `{ E, vs: { equation, at, fixed } }`, E volts against a reference electrode of that
   couple in the solution beside the face at the composition `at`. Against Ag/AgCl in 1 M chloride:
-  `{ E: 0.2, vs: { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: -109.789e3, Ag: 0 }, at: { 'Cl-': 1000 } } }`.
-  It doesn't depend on how the solution's $`\mu^\circ`$ are anchored.
+  `{ E: 0.2, vs: { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: -109.789e3, Ag: 0 }, at: { 'Cl-': 1000 } } }`,
+  or with the kit's electrode, `{ E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 1000 } } }` (read through
+  its ion and offset, as a bath's reference is). It doesn't depend on how the solution's
+  $`\mu^\circ`$ are anchored.
 - **a number**: $`V_F - \phi_{\mathrm{plane}}`$ at zero charge, in the model's own gauge
   ($`\bar\mu = \mu^\circ + RT\ln(c/c_{\mathrm{ref}}) + zF\phi`$). `vacuumZeroCharge` in `driftlet/kit`
   estimates one from a work function ([alignment guide](alignment.md)).
@@ -1213,7 +1218,7 @@ $`(\mu^\circ + RT\ln(c_{out}/c_{\mathrm{ref}}))/(zF)`$ against it, as an `offset
 conductance link's current is then $`G\,(V_{i,out} - V_i)`$, which is $`g\,a_m (E_i - V_m)`$:
 Hodgkin and Huxley's linear channel, with $`E_i`$ the Nernst potential at the inside's
 concentration there. The kit's `hodgkinHuxley({ T })` writes their gates and links per area of
-membrane; a port's `G` is per volume, so times `area`:
+membrane; a port's `G` is per volume, so `hodgkinHuxley({ T, area })` writes each times `area`:
 
 ```js
 import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
@@ -1221,7 +1226,7 @@ import { aqueous, bath, hodgkinHuxley, pulse, shift } from 'driftlet/kit';
 
 const T = 291.65, VT = (GAS_CONSTANT * T) / FARADAY; // 18.5 °C
 const area = 2 / 238e-6; // a squid giant axon, radius 238 µm: m² of membrane per m³ of axoplasm
-const hh = hodgkinHuxley({ T });
+const hh = hodgkinHuxley({ T, area }); // per volume: each G times area
 const water = aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T });
 water.species.push({ name: 'A-', z: -1, cRef: 1000 }); // the axoplasm's impermeant anions
 water.materials.water.species['A-'] = { D: 0, mu0: 0 };
@@ -1239,7 +1244,7 @@ const dev = compile({
       capacitance: { C: 0.01, zeroCharge: 0 },
       bath: { c: sea, reference: 'phi' },
       gates: hh.gates,
-      species: Object.fromEntries(Object.entries(hh.species).map(([s, link]) => [s, { ...link, G: link.G * area }])),
+      species: hh.species,
     },
   },
   contacts: { left: bath(axoplasm, { reference: 'phi', V: -0.065 }) }, // an electrode in the axoplasm; the far end sealed
@@ -1291,7 +1296,9 @@ with its level moved, an Evans diagram ([kit](kit.md#polarization-curves-an-evan
 ## Terminals
 
 The two contacts and every port are the device's terminals, named `left` (the contact at x = 0),
-`right` and by each port's name (`dev.terminals` lists them). A terminal's drive is a **control of
+`right` and by each port's name (`dev.terminals` lists them; `left` and `right` are there even
+where a contact is left out, a wall whose current is 0, and a drive there is refused, saying so). A
+terminal's drive is a **control of
 the call**, by terminal name:
 
 ```js nocheck
@@ -1804,7 +1811,7 @@ nodes at one x.
 | `ports[name]` | what a port does along its window ([above](#what-a-result-reports)) |
 | `bulkReactions[k]` | `{ path, equation, rate, total, regions }`: the net forward rate at every node (mol/(m³·s)), and its total through the cross-section |
 | `amounts` | each closed stretch's total (mol/m²), an array in the solver's own order: compare one result's with another's |
-| `electrodes[k]` | each conductor's face: the metal's `charge` (C/m²), its edge cell against the Debye length, and what its reactions `draw` across an analytic layer |
+| `electrodes[k]` | each conductor's face: the metal's `charge` (C/m²), its edge cell against the Debye length, and what its reactions `draw` across an analytic layer (each entry a reaction, by its index on the face and its `equation`, and a `species`) |
 | `electrolytes[k]` | each region of one cation and one anion: per node, the salt's `c`, `t0plus`, `conductivity` (S/m) and `thermodynamicFactor` |
 | `gridLayers`, `resolution`, `layers`, `neutralBulk`, `mixtures` | indicators: each charged layer's cell against its Debye length and estimated error; each analytic layer's reach; a neutral bulk's onset frequency; a Maxwell–Stefan region's velocity |
 | `trace`, `impulses` | an advance's, with `record` ([above](#advance)) |

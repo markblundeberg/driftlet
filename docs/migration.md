@@ -501,9 +501,10 @@ head, and a uniporter against the closed form in series with diffusion.)
 | `recombination(…)` | `bulkReactions` | `KitError: recombination() became bulkReactions: [{ equation: 'e- + h+ = 0', kf \| srh \| auger }]` |
 | `hodgkinHuxley({ inside, outside, T })` | `hodgkinHuxley({ T })`, and the face names its inside | `KitError: hodgkinHuxley no longer takes the baths: name the face's inside (gating: { ...hh.gating, inside: 'in' }) and compile translates the rates for its layers` |
 | `pulse`, `square`, `ramp`, `triangle` | the same, plain `{ t, values, repeat? }`; and `shift` | — |
-| `SHE`, `AgAgCl`; `semiconductor`, `aqueous`, `metal`; `IONS`, `H2O`, `WATER_EPSR`, `METALS`, `SEMICONDUCTORS`; `units` | the same (silicon's data: change 5) | — |
+| `SHE`, `AgAgCl` (a `half()`, `{ equation, fixed }`) | `{ equation, fixed, ion, offset }`: the same couple, read through its ion (`offset` = its level above the wire's electrons); `AgAgCl`'s solids are `AgCl` and `Ag` (1.x: `AgCl(s)`, `Ag(s)`) | — |
+| `semiconductor`, `aqueous`, `metal`; `IONS`, `H2O`, `WATER_EPSR`, `METALS`, `SEMICONDUCTORS`; `units` | the same (silicon's data: change 5) | — |
 | `half(equation, fixed)` | the same | — |
-| `level(sol, half, { standard })` → Float64Array | `level(r, half, { standard })` → a plain array, each participant's charge its device's (a copy of a result: read off it as μ̄/(FV), refused where μ̄ = 0 exactly); a kit electrode (`AgAgCl`, `SHE`, `{ ion, offset }`) read as `r.V[ion] − offset`; `standard: true` refuses a neutral participant (its μ° isn't on a result: give it in `fixed`) | a `KitError` naming the participant and `fixed` |
+| `level(sol, half, { standard })` → Float64Array | `level(r, half, { standard })` → a plain array, each participant's charge its device's (a copy of a result: read off it as μ̄/(FV), refused where μ̄ = 0 exactly); a kit electrode (`AgAgCl`, `SHE`, `{ ion, offset }`) read as `r.V[ion] − offset`; `standard: true` reads each participant's μ° + zFφ as 1.x's did (a neutral's μ° from `r.muStd`; a copy of a result without `muStd` refused, naming `fixed`) | — |
 | `trap(lib, opts)` → `{ library, bulkReactions, c0, c0For }` | `trap(piece, opts)` → `{ library, bulkReactions, c0, trap }`, plain; `t.c0For(doping)` → `trapC0(t, doping)` | reading `t.c0For` throws a `KitError` naming `trapC0` |
 | `ghkCurrent`, `henderson`, `planck` | the same (refusals a `KitError`) | — |
 | `vacuumLevel`, `vacuumDipole`, `vacuumZeroCharge` | the same, reading a 2.0 definition (its library merged) | — |

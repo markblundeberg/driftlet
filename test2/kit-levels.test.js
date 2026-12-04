@@ -7,8 +7,8 @@
 // offset (exact: both are balanced as written), and a half() of the same electrode, its solids in
 // fixed, gives the same number by the equation's route. A result carries no species list, so a
 // participant's charge is read from the result (V = μ̄/(zF)), or from its name where its μ̄ is 0 at
-// every node. A neutral participant's standard μ° isn't on a 2.0 result: standard: true refuses it,
-// naming fixed. The silver cell (Ag⁺ + e⁻ = Ag(s)) waits for fixed participants at faces (#44, B2);
+// every node. A neutral participant's standard μ° is read from the result's muStd (as 1.x's level
+// read sol.muStd); a copy of a result without it is refused, naming fixed. The silver cell (Ag⁺ + e⁻ = Ag(s)) waits for fixed participants at faces (#44, B2);
 // the Fe³⁺/Fe²⁺ couple on platinum takes its place here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -122,7 +122,7 @@ test('half() writes plain data in the device\'s grammar, and half() and level() 
   assert.throws(() => level(failed, AgAgCl), (e) => e.name === 'ResultError');
 });
 
-test("a participant's charge is read from the result (at μ̄ = 0 exactly everywhere, refused), and a neutral one's standard μ° is refused, naming fixed", () => {
+test("a participant's charge is read from the result (at μ̄ = 0 exactly everywhere, refused), and a neutral one's standard μ° from its muStd", () => {
   // Read by 'Cl-' at V = 0 in equilibrium, Cl⁻'s μ̄ is ~1e-49 J/mol at every node: V = μ̄/(zF) still
   // gives its charge, and AgCl + e⁻ = Ag + Cl⁻ written with 2 e⁻ is refused
   const r = cell('Cl-').solve();
@@ -149,6 +149,8 @@ test("a participant's charge is read from the result (at μ̄ = 0 exactly everyw
   const v = level(n, chlorine);
   // −μ̄_e/F = (μ_Cl₂ − 2μ̄_Cl⁻)/(−2F)·(−1): Σνμ̄ = 0 with ν_e = −2
   assert.ok(Math.abs(v[0] - (2 * n.mu['Cl-'][0] - n.mu.Cl2[0]) / (-2 * FARADAY)) < 1e-12);
-  kitError(() => level(n, chlorine, { standard: true }), /'Cl2' is neutral, whose μ° a 2\.0 result doesn't carry: give its μ° in the half-reaction's fixed/);
+  // its standard level: Cl₂ at μ° (6.94 kJ/mol) and Cl⁻ at μ° + zFφ, by hand
+  const std = level(n, chlorine, { standard: true });
+  assert.ok(Math.abs(std[0] - (2 * (-131.2e3 - FARADAY * n.phi[0]) - 6.94e3) / (-2 * FARADAY)) < 1e-12, `${std[0]}`);
   assert.ok(units.eV(1) === FARADAY);
 });

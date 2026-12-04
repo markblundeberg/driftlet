@@ -39,6 +39,7 @@ import { layout, CompileError } from './layout.js';
 import { definitionFacts, driveFacts } from './facts.js';
 import { shareTies, interfaceBlocks } from './ties.js';
 import { FARADAY } from './constants.js';
+import { unscaled } from './unscale.js';
 import { named, namedError } from './names.js';
 
 // Controls name only what the device has: { V: { name: volts }, I: { name: A/m² }, kind } (kind:
@@ -192,7 +193,8 @@ function compileSpec(def, spec, { rewrite, checkGauge, ties }) {
     // kind, so a verb can tell which drive variant the state is of, carry.js)
     controlsOf(sample) {
       const V = {}, I = {}, R = {};
-      terminals.forEach((t, k) => { if (t.drive === 'I') I[t.name] = sample[k] * FARADAY; else V[t.name] = sample[k] * spec.VT; if (t.drive === 'R') R[t.name] = t.R; });
+      // (each the value that scales to the sample with the shortest decimal: 0.5 V reads 0.5, unscale.js)
+      terminals.forEach((t, k) => { if (t.drive === 'I') I[t.name] = unscaled(sample[k], FARADAY); else V[t.name] = unscaled(sample[k], spec.VT); if (t.drive === 'R') R[t.name] = t.R; });
       return { V, ...(Object.keys(I).length && { I }), ...(Object.keys(R).length && { R }) };
     },
     driveSample(controls = {}) {
