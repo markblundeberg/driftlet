@@ -25,6 +25,7 @@ const cx = {
   div: (a, b) => { const m = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / m, (a[1] * b[0] - a[0] * b[1]) / m]; },
   abs: (a) => Math.hypot(a[0], a[1]),
   sub: (a, b) => [a[0] - b[0], a[1] - b[1]],
+  add: (a, b) => [a[0] + b[0], a[1] + b[1]],
   sinh: ([x, y]) => [Math.sinh(x) * Math.cos(y), Math.cosh(x) * Math.sin(y)],
   cosh: ([x, y]) => [Math.cosh(x) * Math.cos(y), Math.sinh(x) * Math.sin(y)],
 };
@@ -121,6 +122,18 @@ test('no theory: the driven terminal\'s δV is the drive, its δμ̄ at the elec
     }
     assert.deepEqual([a.terminals.right.V.re, a.terminals.right.V.im], [0, 0], 'the other terminal, held, at AC ground');
   });
+  // Behind a series resistance R the unit is the source's volt, as Y's is: the terminal's own δV is
+  // 1 − R·Y, and the profile the voltage-held one times that (measured 3e-15 apart)
+  const Rs = 1e-4, byR = dev.impedance({ from: dev.solve({ from: rest, R: { left: Rs } }), terminal: 'left', omega, profiles: true });
+  assert.ok(byR.ok, byR.reason);
+  omega.forEach((w, q) => {
+    const p = byR.points[q].profile, a = byV.points[q].profile, drop = cx.sub([1, 0], cx.mul([Rs, 0], [byR.Y.re[q], byR.Y.im[q]]));
+    assert.ok(cx.abs(cx.sub([p.terminals.left.V.re, p.terminals.left.V.im], drop)) < 1e-12, `behind R, ω ${w}: the terminal's δV ${JSON.stringify(p.terminals.left.V)} vs 1 − R·Y ${drop}`);
+    for (const key of ['c', 'mu']) for (const sp of ['Ag+', 'NO3-']) {
+      const s = Math.max(...Array.from(a[key][sp].re, (_, g) => cx.abs(at(a[key][sp], g))));
+      Array.from(a[key][sp].re).forEach((_, g) => assert.ok(cx.abs(cx.sub(at(p[key][sp], g), cx.mul(at(a[key][sp], g), drop))) <= 1e-12 * s, `behind R, ω ${w}: ${key} ${sp} at node ${g}`));
+    }
+  });
 });
 
 test('demos/impedance.html\'s cell: every number its spatial panels draw, against 1.x\'s profiles at its frequencies', () => {
@@ -180,7 +193,7 @@ test('a profile is plain data: it posts out of a Worker; a face\'s stores and a 
   });
 });
 
-test('a blocking plate driven by its current: its charge per volt is C·(δV − δφ at its edge), and iω times it is Y', () => {
+test('a blocking plate, driven by its voltage and by its current: its charge per volt is C·(δV − δφ at its edge), and iω times it is Y', () => {
   // Symmetric 1 mM salt between two capacitive plates (C = 0.2 F/m²), 1 µm, at rest; the left plate
   // held at its current, so its charge is a readout of the profile (its row's storage): nothing
   // crosses a plate, so the current into it is iω·δQ, exactly, and the plate's law reads δQ =
@@ -190,15 +203,25 @@ test('a blocking plate driven by its current: its charge per volt is C·(δV −
     materials: { water: { epsr: 78.4, species: { 'K+': { D: 1e-9, mu0: 0 }, 'A-': { D: 1e-9, mu0: 0 } } } },
     regions: [{ name: 'cell', material: 'water', length: 1e-6, c0: { 'K+': 1, 'A-': 1 } }],
     contacts: { left: { V: 0, capacitance: { C: 0.2, zeroCharge: 0 } }, right: { V: 0, capacitance: { C: 0.2, zeroCharge: 0 } } }, grid: { hmin: 2e-9, hmax: 2e-9 } };
-  const dev = compile(salt), rest = dev.solve({ I: { left: 0 } });
-  assert.ok(rest.ok, rest.reason);
-  const omega = [1e3, 1e6, 1e8], r = dev.impedance({ from: rest, terminal: 'left', omega, profiles: true });
-  assert.ok(r.ok, r.reason);
+  // Held at its voltage, the plate's charge is the readback's (its Mq stencils, with the drive's part);
+  // held at its current, its row's storage: two routes, the same per volt about the same rest (1e-15).
+  const dev = compile(salt), held = dev.solve(), rest = dev.solve({ from: held, I: { left: 0 } });
+  assert.ok(held.ok && rest.ok, held.reason ?? rest.reason);
+  const omega = [1e3, 1e6, 1e8];
+  const byI = dev.impedance({ from: rest, terminal: 'left', omega, profiles: true }), byV = dev.impedance({ from: held, terminal: 'left', omega, profiles: true });
+  assert.ok(byI.ok && byV.ok, byI.reason ?? byV.reason);
   omega.forEach((w, q) => {
-    const p = r.points[q].profile, Q = [p.terminals.left.charge.re, p.terminals.left.charge.im], Y = [r.Y.re[q], r.Y.im[q]];
-    assert.ok(cx.abs(cx.sub(cx.mul([0, w], Q), Y)) <= 1e-12 * cx.abs(Y), `ω ${w}: iω·δQ ${cx.mul([0, w], Q)} vs Y ${Y}`);
-    const law = cx.mul([0.2, 0], cx.sub([1, 0], at(p.phi, 0)));
-    assert.ok(cx.abs(cx.sub(Q, law)) <= 1e-12 * cx.abs(Q), `ω ${w}: δQ ${Q} vs C·(δV − δφ_edge) ${law}`);
+    for (const [how, r] of [['I', byI], ['V', byV]]) {
+      const p = r.points[q].profile, Q = [p.terminals.left.charge.re, p.terminals.left.charge.im], Y = [r.Y.re[q], r.Y.im[q]];
+      assert.ok(cx.abs(cx.sub(cx.mul([0, w], Q), Y)) <= 1e-12 * cx.abs(Y), `held at ${how}, ω ${w}: iω·δQ ${cx.mul([0, w], Q)} vs Y ${Y}`);
+      const law = cx.mul([0.2, 0], cx.sub([1, 0], at(p.phi, 0)));
+      assert.ok(cx.abs(cx.sub(Q, law)) <= 1e-12 * cx.abs(Q), `held at ${how}, ω ${w}: δQ ${Q} vs C·(δV − δφ_edge) ${law}`);
+      // (the right plate, held at AC ground, carries the opposite charge: nothing else stores it)
+      const QR = [p.terminals.right.charge.re, p.terminals.right.charge.im];
+      assert.ok(cx.abs(cx.add(Q, QR)) <= 1e-10 * cx.abs(Q), `held at ${how}, ω ${w}: the right plate's δQ ${QR} against ${Q}`);
+    }
+    const a = byV.points[q].profile.terminals.left.charge, b = byI.points[q].profile.terminals.left.charge;
+    assert.ok(cx.abs(cx.sub([a.re, a.im], [b.re, b.im])) <= 1e-12 * cx.abs([a.re, a.im]), `ω ${w}: the plate's charge held at V ${JSON.stringify(a)} and at I ${JSON.stringify(b)}`);
   });
 });
 

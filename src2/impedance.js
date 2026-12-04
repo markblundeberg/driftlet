@@ -143,7 +143,10 @@
 // interfaces, electrodes, ports, as a stability mode's profile), per volt of the driven terminal's
 // δV at that ω (a held voltage's column as solved, per δV̂ = 1 over V_T; a held current's column
 // divided by the δV it makes, so both are one response: the current reads Y per volt either way, and
-// per unit current a profile is profile·Z). A failed point has none (its reason says why).
+// per unit current a profile is profile·Z), or behind a resistance per volt of its source, as Y is
+// (the terminal's own δV then 1 − R·Y). Each terminal's charge where it has one: a current-held
+// terminal's from its row's storage, a voltage-held one's (its plate's) from the readback's Mq
+// stencils. A failed point has none (its reason says why).
 //
 // Hooks, for tests: options.response({ q, omega, terminal, x, xLo, correction, pins })
 // after each column's solve (x + xLo the response per unit δV̂ of that terminal: the first n
@@ -664,7 +667,24 @@ function impedanceRun(model, state, options = {}) {
         }
       });
     }
-    return impedanceShapes(model, { phi, mu, c, slots, lo, amounts, storage, pins }, b);
+    // a terminal held at a voltage has no row of its own: its charge (its plate's) is the readback's,
+    // Q from the Mq and MqV stencils, the iω·δQ every reading of its current carries
+    const charges = model.terminals.map(() => null);
+    for (const [list, coef] of [[S.Mq, ws.coefMq], [S.MqV, ws.coefMqV]]) {
+      list.forEach((st, j) => {
+        let vr = 0, vi = 0;
+        const f = st.form, d = st.drive;
+        if (f) for (let q = 0; q < f.slots.length; q++) { const r = f.slots[q]; vr += f.weights[q] * (slots.re[r] + lo.re[r]); vi += f.weights[q] * (slots.im[r] + lo.im[r]); }
+        if (d) for (let q = 0; q < d.slots.length; q++) { vr += d.weights[q] * pins.re[d.slots[q]]; vi += d.weights[q] * pins.im[d.slots[q]]; }
+        for (let q = 0; q < st.scatter.slots.length; q++) {
+          const a = st.scatter.slots[q];
+          if (L.terminalSlot[a] >= 0) continue;
+          charges[a] ??= { re: 0, im: 0 };
+          charges[a].re += FARADAY * coef[j] * st.scatter.weights[q] * vr; charges[a].im += FARADAY * coef[j] * st.scatter.weights[q] * vi;
+        }
+      });
+    }
+    return impedanceShapes(model, { phi, mu, c, slots, lo, amounts, storage, pins }, b, kinds[b], charges);
   };
   const zq = new Float64Array(2);
   for (let q = 0; q < m; q++) {

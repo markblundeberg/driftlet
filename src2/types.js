@@ -476,7 +476,8 @@
 /**
  * Each frequency's own account: ok, and how its solve went; with profiles: true, its profile, the
  * response inside the device per volt of the excited terminal's δV (a ModeProfile's shape: the
- * excited terminal's V is 1, another held at a voltage 0), whether a voltage or a current drives it.
+ * excited terminal's V is 1, another held at a voltage 0), whether a voltage or a current drives it
+ * (behind a series R, per volt of its source: its own V is 1 − R·Y); each terminal's charge where it has one.
  * @typedef {{ omega?: number, s?: { re: number, im: number }, ok: boolean, reason?: string, profile?: ModeProfile, [detail: string]: unknown }} ImpedancePoint
  */
 

@@ -24,11 +24,13 @@
 // left that sums short. constrained (stability.js): a dual defined only on perturbations that hold
 // the conserved amounts fixed (an unresolved zero beside a conserved direction).
 //
-// impedanceShapes(model, raw, driven) → profile: the same profile for impedance's response at one
-// frequency (impedance.js, profiles: true), raw its slots scaled to one volt of the driven
-// terminal's δV, with the drive's pins: terminals[name].V reads every held voltage's δV too (the
-// driven one's exactly 1 + 0i, the others' 0, at AC ground), and a current-held terminal's its
-// slot's, with its charge. No left: a response has no dual.
+// impedanceShapes(model, raw, driven, kind, charges) → profile: the same profile for impedance's
+// response at one frequency (impedance.js, profiles: true), raw its slots scaled to one volt of the
+// driven terminal's δV (behind a resistance, of its source's), with the drive's pins:
+// terminals[name].V reads every held voltage's δV too (the driven one's exactly 1 + 0i, the others'
+// 0, at AC ground), a current-held or resistance-driven terminal's its slot's, and each terminal's
+// charge where it has one (a voltage-held one's from charges, the readback's). No left: a response
+// has no dual.
 import { FARADAY } from './constants.js';
 import { addTerm } from './kernels/sum.js';
 import { vector } from './kernels/arnoldi.js';
@@ -104,13 +106,16 @@ export function slotReadouts(model, ws, slots, lo, pins = null) {
   return { phi, mu, c, amounts };
 }
 
-export function impedanceShapes(model, raw, driven) {
+export function impedanceShapes(model, raw, driven, kind, charges) {
   const { profile } = modeShapes(model, { profile: raw, left: null });
   model.terminals.forEach((t, k) => {
     if (model.layout.terminalSlot[k] >= 0) return;
     profile.terminals[t.name].V = { re: model.VT * raw.pins.re[k], im: model.VT * raw.pins.im[k] };
+    if (charges[k]) profile.terminals[t.name].charge = charges[k];
   });
-  profile.terminals[model.terminals[driven].name].V = { re: 1, im: 0 };
+  // (the unit itself: held at a voltage or a current, the driven terminal's δV; behind a resistance
+  // the unit is its source's, and its own δV, 1 − R·Y, is its slot's, read above)
+  if (kind !== 'R') profile.terminals[model.terminals[driven].name].V = { re: 1, im: 0 };
   return profile;
 }
 const vec = (n, fill) => ({ re: new Float64Array(n).fill(fill), im: new Float64Array(n).fill(fill) });

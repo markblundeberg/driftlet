@@ -1660,13 +1660,14 @@ Notes:
   it would set in (`r.neutralBulk` reads it), a warning says so, code `impedance.neutral-bulk`.
 - **The response inside, `profiles: true`.** Each point's `profile` holds the complex small
   signal $`\delta X(x)`$ of every readout, the oscillation being $`\mathrm{Re}[\delta X(x)\,e^{i\omega t}]`$:
-  `phi` (V), `mu` (J/mol) and `c` (mol/m³) per node, each `{ re, im }`, the terminals' `V` (and a
-  current-held terminal's `charge`), and what the device stores by name (a face's `diffuse` excesses,
+  `phi` (V), `mu` (J/mol) and `c` (mol/m³) per node, each `{ re, im }`, the terminals' `V` and
+  `charge` (where a terminal has one: a plate's, a current-held terminal's), and what the device stores by name (a face's `diffuse` excesses,
   `gates`, `theta`; an electrode's `charge`; a port's), in the shape of a
   [stability mode's `profile`](#stability), so one reader draws both. It is **per volt of the
   excited terminal's $`\delta V`$**, whether a voltage or a current drives it (that terminal's `V`
   reads 1): the profile, `Y` and `currents` are one response in one unit, and per A/m² of a
-  current drive it is the profile times `Z`. A species' voltage rail is `mu[name]` over $`z_i F`$.
+  current drive (galvanostatic) it is the profile times `Z`. Behind a series resistance it is per
+  volt of the source, as `Y` is, the terminal's own `V` then $`1 - RY`$. A species' voltage rail is `mu[name]` over $`z_i F`$.
   A failed point has none. The silver nitrate cell under [Using a device](#using-a-device) reads one.
 
 ### stability

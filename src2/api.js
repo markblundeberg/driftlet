@@ -20,7 +20,8 @@
 // draws both, and sits on its point beside the point's ok and reason (a failed point has none). It is
 // per volt of the excited terminal's δV, held at a voltage or driven by a current alike (profile.terminals
 // [terminal].V is 1 + 0i): a current-driven column is divided by the δV it makes, so the profile, Y and
-// currents are one response in one unit, and per A/m² of the drive a profile is profile·Z. Typed arrays
+// currents are one response in one unit, and per A/m² of the drive a profile is profile·Z (behind a
+// series R, per volt of the source, as Y is: the terminal's own V is then 1 − R·Y). Typed arrays
 // and plain objects only, so it posts out of a Worker. 1.x's r.profiles[k] throws its rename. The solver's
 // raw hook, numerics.response (views of its work arrays, in slots no result names), is refused by name.
 //   stability({ from, modes?, shifts?, contour?, numerics? })       verdict, modes [{ re, im, error, profile, left }], window

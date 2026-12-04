@@ -209,7 +209,7 @@ function frame(now = performance.now()) {
     const sub = name === 'Ag+' ? 'Ag⁺' : 'NO₃⁻', role = speciesRole(rest, name);
     return [
       { id: `V:${name}`, label: `δV_{${sub}}`, kind: 'level', ...role, y: wave(p.mu[name], (1000 * dV) / (zi * F), theta) },
-      { id: `env:${name}`, label: `±|δV_{${sub}}|`, kind: 'phi', ...role, y: envelope(p.mu[name], (1000 * dV) / F) },
+      { id: `env:${name}`, label: `±|δV_{${sub}}|`, kind: 'phi', ...role, y: envelope(p.mu[name], (1000 * dV) / (Math.abs(zi) * F)) },
     ];
   };
   document.getElementById('levels').innerHTML = levelChart(
