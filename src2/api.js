@@ -89,8 +89,9 @@
 // interfaces['A|B'] = { flux: { species }, displacement, gates, planes, adsorbates, rates, made,
 // oneWay, diffuse, V, dipole, sheetCharge (a pinned or capacitive face's), and on a conductor face with a surface theta { species } and bare } (V
 // and dipole throw why where the face has none: readout.js
-// faceReadouts), ports[name], bulkReactions, amounts, electrolytes, mixtures, and the indicators
-// (electrodes, resolution, layers, neutralBulk, gridLayers). On a failed result each
+// faceReadouts), ports[name], bulkReactions, light[name] = { rate, total }, amounts (what the device
+// conserves: [{ label, amount, closed }]), electrolytes, mixtures, and the indicators (electrodes['A|B'],
+// resolution, layers, neutralBulk, gridLayers). On a failed result each
 // readout it lacks, and its state, throws a ResultError naming the reason when read (D4); those
 // getters are not enumerable, so a failed result logs, spreads and posts. A partial result keeps
 // what it has (advance its trace to where it stopped, stability its verdict 'undecided' and verified
@@ -370,11 +371,11 @@ const RETIRED_READS = {
   species: "r.species became dev.definition.species in 2.0 ({ name, z }, the library's merged; r.c is keyed by name)",
   regions: "r.regions became dev.definition.regions in 2.0 (each by name; r.region is each node's region index, as in 1.x)",
   plates: "r.plates became r.terminals[name].charge in 2.0 (the charge a terminal's plate stores, C/m²)",
-  charge: "r.charge (1.x: the device's net charge) became r.amounts in 2.0 (each closed stretch's total), the device being neutral as a whole with its plates' charge in r.terminals[name].charge",
-  conservation: "r.conservation became r.amounts in 2.0 (each closed stretch's total; 1.x's drift ledger is not kept: compare r.amounts between two results)",
+  charge: "r.charge (1.x: the device's net charge) became r.amounts in 2.0 (what the device conserves, each { label, amount, closed }), the device being neutral as a whole with its plates' charge in r.terminals[name].charge",
+  conservation: "r.conservation became r.amounts in 2.0 (what the device conserves, each { label, amount, closed }; 1.x's drift ledger is not kept: compare r.amounts between two results, or check(r)'s conservation)",
   D: "r.D[name] (1.x: each node's diffusivity) is not in 2.0.0 (2.x); the definition's is dev.definition.materials[material].species[name].D",
 };
-const READOUTS = ['x', 'phi', 'mu', 'c', 'V', 'Vstd', 'muStd', 'flux', 'region', 'terminals', 'interfaces', 'ports', 'bulkReactions', 'amounts', 'electrodes', 'resolution', 'layers', 'neutralBulk', 'gridLayers', 'electrolytes', 'mixtures'];
+const READOUTS = ['x', 'phi', 'mu', 'c', 'V', 'Vstd', 'muStd', 'flux', 'region', 'terminals', 'interfaces', 'ports', 'bulkReactions', 'light', 'amounts', 'electrodes', 'resolution', 'layers', 'neutralBulk', 'gridLayers', 'electrolytes', 'mixtures'];
 function failedRead(r, what) { throw new ResultError(`${r.kind} failed, so it has no ${what}: ${r.reason}`); }
 // impedance's transadmittance by terminal: each terminal's current (into the device) per volt of the
 // excited one's δV, over the frequencies (src2/impedance.js's currents, (q·nt + a)·k + b, one driven: k = 1)
@@ -444,6 +445,17 @@ function readoutOf(s, k, portNames = []) {
     }
     for (const fr of s.faceReactions ?? []) interfaces[fr.name].rates.push(fr);
     return interfaces;
+  }
+  // (what the device conserves, labelled: readout.js conservedAmounts, D7; the stretches' own totals stay solution()'s)
+  if (k === 'amounts') return s.conserved;
+  if (k === 'electrodes') {
+    // (keyed by face name, 'A|B', as interfaces, ports and terminals are, and a mode's electrodes: 4b;
+    // the array's index reads throw the name, as ports' do)
+    const electrodes = Object.fromEntries((s.electrodes ?? []).map((e) => [e.name, e]));
+    (s.electrodes ?? []).forEach((e, j) => {
+      if (!(String(j) in electrodes)) Object.defineProperty(electrodes, j, { get() { throw new ResultError(`r.electrodes[${j}] became r.electrodes[name] in 2.0, by the face's name 'A|B' (here r.electrodes[${JSON.stringify(e.name)}])`); }, enumerable: false });
+    });
+    return electrodes;
   }
   if (k === 'ports') {
     const ports = Object.fromEntries((s.ports ?? []).map((p) => [p.name, retiredPort(p)]));

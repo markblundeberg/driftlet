@@ -31,7 +31,7 @@ const ROWS = [
   ['advance dtMax', (dev) => assert.equal(dev.advance({ from: dev.solve(), by: 1e-9, maxStep: 1e-10 }).ok, true), (dev) => dev.advance({ from: dev.solve(), by: 1e-9, dtMax: 1e-10 }), /^advance: dtMax became maxStep in 2\.0/],
   ['advance dt0', (dev) => assert.equal(dev.advance({ from: dev.solve(), by: 1e-9, numerics: { initialStep: 1e-12 } }).ok, true), (dev) => dev.advance({ from: dev.solve(), by: 1e-9, dt0: 1e-12 }), /^advance: dt0 became numerics\.initialStep in 2\.0/],
   ['advance maxSteps', (dev) => assert.equal(dev.advance({ from: dev.solve(), by: 1e-9, numerics: { maxAttempts: 1000 } }).ok, true), (dev) => dev.advance({ from: dev.solve(), by: 1e-9, maxSteps: 1000 }), /^advance: maxSteps became numerics\.maxAttempts in 2\.0/],
-  ['advance probes', (dev) => assert.equal(dev.advance({ from: dev.solve(), by: 1e-9, record: { every: 1e-10 } }).trace.t.length, 10), (dev) => dev.advance({ from: dev.solve(), by: 1e-9, probes: [] }), /^advance: probes moved into record in 2\.0/],
+  ['advance probes', (dev) => assert.equal(dev.advance({ from: dev.solve(), by: 1e-9, record: { every: 1e-10 } }).trace.t.length, 11), (dev) => dev.advance({ from: dev.solve(), by: 1e-9, probes: [] }), /^advance: probes moved into record in 2\.0/],
   ['dev.impedance(freqs, { terminal })', (dev) => assert.equal(dev.impedance({ from: dev.solve(), terminal: 'right', f: [1] }).ok, true), (dev) => dev.impedance([1], { terminal: 'right' }), /^impedance takes one options object in 2\.0, impedance\(\{ … \}\): impedance\(\{ from, f: \[\.\.\.\] \}\) about a steady state/],
   ['dev.impedance({ f }) with no steady state', null, (dev) => dev.impedance({ f: [1] }), /^impedance: about a steady state: from: dev\.solve\(…\) \(2\.0 doesn't solve one for you, so the state you read Z about is the one you have\)/],
   ['dev.stability({ frequencies })', (dev) => assert.equal(dev.stability({ from: dev.solve(), shifts: [{ re: 0, im: 2 * Math.PI }] }).ok, true), (dev) => dev.stability({ from: dev.solve(), frequencies: [1] }), /^stability: frequencies \(Hz\) became shifts, in s⁻¹: a frequency f is the shift \{ re: 0, im: 2πf \}/],
@@ -44,8 +44,8 @@ const ROWS = [
   ['sol.terminalVoltage', (dev) => { const r = dev.solve({ V: { right: 0.3 } }); assert.equal(r.terminals.right.V - r.terminals.left.V, 0.3); }, (dev) => dev.solve().terminalVoltage, /^r\.terminalVoltage became r\.terminals\.right\.V − r\.terminals\.left\.V/],
   ['sol.converged', (dev) => assert.equal(dev.solve().ok, true), (dev) => dev.solve().converged, /^r\.converged became r\.ok/],
   ['sol.contacts', null, (dev) => dev.solve().contacts, /^contacts became terminals, into the device/],
-  ['trace.current, .voltage, .charge', (dev) => { const r = dev.advance({ from: dev.solve(), by: 1e-9, record: { every: 1e-9 } }); assert.equal(r.trace.terminals.right.current.length, 1); }, (dev) => dev.advance({ from: dev.solve(), by: 1e-9, record: { every: 1e-9 } }).trace.current, /^trace\.current \(1\.x: the right contact's, toward \+x\) became trace\.terminals\.right\.current, into the device: its negative/],
-  ['trace.terminals[name].charge', (dev) => assert.equal(dev.advance({ from: dev.solve(), by: 1e-9, record: { every: 1e-9 } }).trace.terminals.right.passed.length, 1), (dev) => dev.advance({ from: dev.solve(), by: 1e-9, record: { every: 1e-9 } }).trace.terminals.right.charge, /^trace\.terminals\[name\]\.charge became \.passed in 2\.0/],
+  ['trace.current, .voltage, .charge', (dev) => { const r = dev.advance({ from: dev.solve(), by: 1e-9, record: { every: 1e-9 } }); assert.equal(r.trace.terminals.right.current.length, 2); }, (dev) => dev.advance({ from: dev.solve(), by: 1e-9, record: { every: 1e-9 } }).trace.current, /^trace\.current \(1\.x: the right contact's, toward \+x\) became trace\.terminals\.right\.current, into the device: its negative/],
+  ['trace.terminals[name].charge', (dev) => assert.equal(dev.advance({ from: dev.solve(), by: 1e-9, record: { every: 1e-9 } }).trace.terminals.right.passed.length, 2), (dev) => dev.advance({ from: dev.solve(), by: 1e-9, record: { every: 1e-9 } }).trace.terminals.right.charge, /^trace\.terminals\[name\]\.charge became \.passed in 2\.0/],
 ];
 
 for (const [row, works, old, message] of ROWS) {
@@ -221,6 +221,11 @@ const SPELLINGS = [
   ['trace.terminals.right.charge', (dev) => dev.advance({ from: dev.solve(), by: 1e-12, record: { every: 1e-12 } }).trace.terminals.right.charge],
   ...['plates', 'steady', 'iterations', 'steps', 'history', 'T', 'conservation', 'D'].map((k) => [`sol.${k}`, (dev) => dev.solve()[k]]),
   ['live onsolution', () => kit.live(def(), { onsolution() {} })], ['live maxRamp', () => kit.live(def(), { maxRamp: 8 })],
+  // (1.x's electrodes were an array: 2.0's by the face's name, 4b)
+  ['sol.electrodes[0]', () => compile({ T: 298.15, library: [aqueous(['K+', 'Cl-'], { epsr: 0 }), metal('Pt')],
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'sol', material: 'water', length: 1e-4, grid: { hmin: 1e-8, hmax: 5e-6 } }],
+    interfaces: { 'Pt|sol': { capacitance: { C: 0.2, zeroCharge: -1.2 }, diffuse: { epsr: 78.4 } } },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: bath({ 'K+': 100, 'Cl-': 100 }, { reference: 'Cl-', V: 0 }) } }).solve().electrodes[0]],
   ['sol.ports[0]', () => gated().ports[0]], ...['V', 'charge', 'sigma', 'current', 'flux', 'area', 'rates', 'coverage'].map((k) => [`sol.ports[k].${k}`, () => gated().ports.gate[k]]),
 ];
 

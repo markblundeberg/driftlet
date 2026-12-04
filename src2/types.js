@@ -426,12 +426,15 @@
  * A state's readouts, read lazily on first use. Per node: x (m), phi (V), region (each node's region
  * index); per species and node: mu (μ̄, J/mol; NaN where absent), c (mol/m³), V (μ̄/(zF), V), Vstd
  * ((μ° + zFφ)/(zF), V), muStd (μ° + zFφ, J/mol); flux (each species' toward +x across each segment);
- * terminals, interfaces and ports by name; bulkReactions; amounts (each closed stretch's total,
- * mol/m²); the indicators; time (s).
+ * terminals, interfaces and ports by name; bulkReactions; light by source name, each { rate (per node,
+ * mol/(m³·s): its events, NaN outside its material), total (mol/(m²·s)) }; amounts, what the device
+ * conserves at its drive, each { label (in the definition's words), amount (mol/m²), closed (false
+ * where a held current moves it) }; the indicators (electrodes by face name 'A|B'); time (s).
  * @typedef {{ x: number[], phi: number[], mu: Record<string, number[]>, c: Record<string, number[]>, V: Record<string, number[]>,
  *   Vstd: Record<string, number[]>, muStd: Record<string, number[]>, flux: Record<string, number[]>, region: number[],
  *   terminals: Record<string, TerminalReadout>, interfaces: Record<string, InterfaceReadout>, ports: Record<string, PortReadout>,
- *   bulkReactions: BulkReactionReadout[], amounts: Float64Array, electrodes: ElectrodeReadout[], resolution: ResolutionReadout[],
+ *   bulkReactions: BulkReactionReadout[], light: Record<string, { rate: number[], total: number }>,
+ *   amounts: { label: string, amount: number, closed: boolean }[], electrodes: Record<string, ElectrodeReadout>, resolution: ResolutionReadout[],
  *   layers: LayerReadout[], neutralBulk: NeutralBulkReadout[], gridLayers: GridLayerReadout[], electrolytes: ElectrolyteReadout[],
  *   mixtures: MixtureReadout[], time: number }} Readouts
  */

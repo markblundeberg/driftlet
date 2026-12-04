@@ -149,6 +149,8 @@ export const RAW = /\b(?:face|faceN|faceD|faceC|diffuse|innerC|inner|adsorb|ads|
 
 // a node in words: x = 0.25 µm (node 5, region 'cell')
 export function nodeWords(spec, g) { return context(spec).at(g); }
+// the words for a region, a species and a terminal (readout.js's amounts' labels)
+export function wording(spec) { const { region, sp, terminal } = context(spec); return { region, sp, terminal }; }
 
 export function named(spec, text) {
   if (typeof text !== 'string' || !spec || !RAW.test(text)) return text;

@@ -209,8 +209,11 @@ console.log(run.trace.current.at(-1).toFixed(1)); // => -858.7
 import { ramp } from 'driftlet/kit';
 const dev = compile(def);
 const run = dev.advance({ from: dev.solve(), by: 1e-6, V: { right: ramp({ from: 0, to: 0.5, duration: 0.5e-6 }) }, record: { every: 0.25e-6 } });
-console.log(run.trace.t.length, run.trace.terminals.right.current.at(-1).toFixed(1)); // => 4, 2198.3
+console.log(run.trace.t.length, run.trace.terminals.right.current.at(-1).toFixed(1)); // => 5, 2198.3
 ```
+
+A trace's row 0 is the call's start, t0 (1.x's recorder kept the start frame too), so the four
+landings come after it.
 
 The accuracy knob changed too. 1.x's `tol` was each step's error in thermal units; 2.0's `rtol`
 (1e-3) is relative, with global error control, and by default each terminal current's error is
@@ -363,7 +366,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `steps`, `rejected`, `substeps` | `diagnostics.accepted`, `.rejected` | `ResultError: r.steps became r.diagnostics in 2.0 (advance's accepted and rejected steps: r.diagnostics.accepted, .rejected)` |
 | `history` | `diagnostics.history`; a transient's own is in `r.state` | `ResultError: r.history (the solver's bookkeeping) became r.diagnostics.history in 2.0…` |
 | `T`, `geometry`, `species`, `regions` | `dev.definition.T`, `.geometry`, `.species`, `.regions` | `ResultError: r.T became dev.definition.T in 2.0 (the device's temperature, which the definition must give)` (and so on for each) |
-| `charge`, `conservation` | `amounts`, each closed stretch's total | `ResultError: r.conservation became r.amounts in 2.0 (each closed stretch's total; 1.x's drift ledger is not kept: compare r.amounts between two results)` |
+| `charge`, `conservation` | `amounts`, what the device conserves at its drive, each `{ label, amount, closed }` (`label` in the definition's words, `amount` mol/m², `closed` false where a held current moves it; a trap's per-node states summed by region) | `ResultError: r.conservation became r.amounts in 2.0 (what the device conserves, each { label, amount, closed }; 1.x's drift ledger is not kept: compare r.amounts between two results, or check(r)'s conservation)` |
 | `flux[name]`, along x | the same: each segment's flux toward +x, a total through the cross-section (mol/(m²·s) planar), a face's segment its links' and ties' | — |
 | `D[name]`, per node | the definition's `D` | **2.x**: `ResultError: r.D[name] (1.x: each node's diffusivity) is not in 2.0.0 (2.x)…` |
 | `muStd[name]` | the same: μ° + zFφ (J/mol), μ° alone for a neutral species | — |
@@ -384,8 +387,10 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | `ports[k].rates[q][j]` | not read out: `ports[name].nodeCurrent` per node, and kit `polarization(r, { port, x }, V)` each reaction's rate at a spot | `ResultError: r.ports.gate.rates (1.x: each reaction's net rate per node, mol/(m²·s) of electrode) is not read out in 2.0…` |
 | `ports[k].coverage[name][j]`, `bare[j]` | `ports[name].theta[name][j]`, `bare[j]` | `ResultError: r.ports.gate.coverage became r.ports.gate.theta in 2.0 (with a surface: each species' coverage per node by its name, and bare, θ₀)` |
 | `bulkReactions[k]` | the same | — |
+| (none: what a light generated) | `light[name]`, `{ rate, total }`, read as `bulkReactions` are | — |
+| `electrodes[k]` | `electrodes['A\|B']`, by the face's name, as `interfaces`, `ports` and `terminals` | `ResultError: r.electrodes[0] became r.electrodes[name] in 2.0, by the face's name 'A\|B'…` |
 | `warnings`, strings | `[{ code, message, where }]`, on every verb | — |
-| `trace.t`, `.current`, `.voltage`, `.charge` | `trace.t`, `trace.terminals[name].{ current, V, passed }` | change 4 |
+| `trace.t`, `.current`, `.voltage`, `.charge` | `trace.t`, `trace.terminals[name].{ current, V, passed }`, row 0 the call's start t0⁺ (1.x's recorder's start frame) | change 4 |
 | `trace.probes` | `record.probes`, read as `r.trace.probes` | — |
 
 ### The definition

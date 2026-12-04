@@ -139,7 +139,7 @@ export { KitError };
 /** @typedef {import('./types.js').SpeciesDef} SpeciesDef */
 /** @typedef {import('./types.js').MaterialDef} MaterialDef */
 /** @typedef {import('./types.js').BathDef} BathDef */
-/** @typedef {import('./types.js').ContactDef['phi']} PhiLaw */
+/** @typedef {NonNullable<import('./types.js').ContactDef['phi']>} PhiLaw */
 /** @typedef {import('./types.js').BulkReactionDef} BulkReactionDef */
 /** @typedef {import('./types.js').GateRate} GateRate */
 /** @typedef {import('./types.js').Waveform} Waveform */
