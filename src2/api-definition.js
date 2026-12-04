@@ -181,6 +181,7 @@ export function mergeLibrary(def) {
   if (def.library === undefined) return def;
   need(Array.isArray(def.library), "library must be an array of pieces ({ species, materials }), e.g. [semiconductor('Si')]");
   const species = [...(def.species ?? [])], materials = { ...(def.materials ?? {}) };
+  const from = Object.fromEntries(Object.keys(materials).map((name) => [name, 'materials']));
   def.library.forEach((piece, k) => {
     need(isObj(piece), `library[${k}] must be a piece, { species, materials } (as the kit's semiconductor('Si') or aqueous([...]) return)`);
     keysOf(piece, `library[${k}]`, ['species', 'materials']);
@@ -190,8 +191,11 @@ export function mergeLibrary(def) {
       else species.push(sp);
     }
     for (const [name, m] of Object.entries(piece.materials ?? {})) {
-      need(!materials[name], `library[${k}]: material '${name}' is given twice: rename one (semiconductor('Si', { material: 'Si2' }))`);
+      // (two pieces of one material is most often a species added to it, which a rename wouldn't do:
+      // the docs-kit port's item 6)
+      need(!materials[name], `library[${k}]: material '${name}' is given twice (first in ${from[name]}): a piece gives a material whole, so to add a species to it, add it to that piece (piece.materials['${name}'].species.H2 = { D, mu0 }, with { name: 'H2', z: 0, cRef } in piece.species); for two different materials, rename one (aqueous([…], { material: '${name}2' }), semiconductor('Si', { material: 'Si2' }))`);
       materials[name] = m;
+      from[name] = `library[${k}]`;
     }
   });
   const { library, ...rest } = def;

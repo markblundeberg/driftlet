@@ -77,3 +77,22 @@ test('level(r, half, { standard: true }) reads a neutral participant\'s μ° fro
   assert.ok(muStd.H2);
   kitError(() => level(copy, half('2 H+ + 2 e- = H2'), { standard: true }), /'H2' is neutral, its μ° read from the result's muStd, which this copy of a result lacks: pass the result itself, or give its μ° in the half-reaction's fixed/);
 });
+
+test('a material given by two library pieces is refused saying how to add a species to it, where it said only to rename one', async () => {
+  const { compile } = await import('../src2/index.js');
+  const { aqueous, bath } = kit;
+  const extra = { species: [{ name: 'H2', z: 0, cRef: 1 }], materials: { water: { epsr: 0, species: { H2: { D: 5e-9, mu0: 17.6e3 } } } } };
+  const def = (library, materials) => ({ T: 298.15, library, ...(materials && { materials }), regions: [{ name: 'w', material: 'water', length: 1e-5 }], contacts: { left: bath({ 'H+': 100, 'Cl-': 100, H2: 0.5 }, { reference: 'Cl-', V: 0 }) } });
+  assert.throws(() => compile(def([aqueous(['H+', 'Cl-']), extra])), (e) => {
+    assert.equal(e.name, 'DefinitionError');
+    assert.match(e.message, /^library\[1\]: material 'water' is given twice \(first in library\[0\]\): a piece gives a material whole, so to add a species to it, add it to that piece \(piece\.materials\['water'\]\.species\.H2 = \{ D, mu0 \}, with \{ name: 'H2', z: 0, cRef \} in piece\.species\); for two different materials, rename one/);
+    return true;
+  });
+  // (the definition's own materials named as the first)
+  assert.throws(() => compile(def([extra], { water: extra.materials.water })), /material 'water' is given twice \(first in materials\)/);
+  // and the fix it names runs
+  const lib = aqueous(['H+', 'Cl-']);
+  lib.materials.water.species.H2 = { D: 5e-9, mu0: 17.6e3 };
+  lib.species.push({ name: 'H2', z: 0, cRef: 1 });
+  assert.ok(compile(def([lib])).solve().ok);
+});
