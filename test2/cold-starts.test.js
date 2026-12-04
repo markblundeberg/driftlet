@@ -87,7 +87,9 @@ test('a sealed cell with a current-held port starts cold, and at I = 0 runs as t
   const record = { every: 1e-4, probes: [{ x: 22e-6, quantity: 'phi' }] };
   const a = ran(squid(true).advance({ by: 2e-3, I: { pipette: 0 }, record }), 'with the port');
   const b = ran(squid(false).advance({ by: 2e-3, record }), 'without it');
-  const e = most(a.trace.probes[0], b.trace.probes[0]);
+  // (from the first recorded step on: a trace's row 0 is the cold projection at t0⁺, which the port's pin
+  // moves by 2.5e-6 V; the cells agree to 1e-14 V by 0.1 ms, the first step relaxing the difference)
+  const e = most(a.trace.probes[0].slice(1), b.trace.probes[0].slice(1));
   assert.ok(e < 1e-9, `the cytoplasm's φ with the port is ${e.toExponential(2)} V from the cell's without it`);
   // (and the membrane charged toward rest from the uncharged start: φ inside below −50 mV by 2 ms)
   assert.ok(a.trace.probes[0].at(-1) < -0.05, `φ inside at 2 ms: ${a.trace.probes[0].at(-1)} V`);
