@@ -181,9 +181,12 @@ const monolayer = (lam, T, lib = acidAt(T)) => ({
 // to η, the current sampled over four of its decay times, and k from a line through ln i between half of
 // one and three. The decay is followed at rtol 1e-4, each step's own error (promise: false): within 1e-4
 // of the theory, at a quarter to a third of the promised run's cost.
+// The start is the rest, no current through the gold, which is the formal potential: the face's charge
+// starts at 0 there. (Held at V = 0 instead, the same cold solve refuses about one (λ, T) in eight, its
+// terminal currents of 1e-20 A/m² failing a Kirchhoff test of 1e-22: measured 4 Dec 2026.)
 function formal(lam, T) {
   const dev = compile(monolayer(lam, T));
-  return { dev, start: dev.solve({ V: { left: 0 } }) };
+  return { dev, start: dev.solve({ I: { left: 0 } }) };
 }
 function step(eta, lam, T, at = formal(lam, T)) {
   const span = 4 / rate(eta, lam, T), times = Array.from({ length: 41 }, (_, j) => (span * (j + 1)) / 41);

@@ -485,7 +485,7 @@ test("demos/chidsey.html: Chidsey's experiment, the fitted rates against the the
   for (const [T, lam] of [[298.15, 0.85], [274.15, 0.85], [320.15, 0.5], [298.15, 1.2]]) {
     const at = formal(lam, T), th = at.start.interfaces['Au|acid'].theta;
     // the formal potential is 0 V, as the page states it: the coverages equal there, and the face uncharged
-    assert.ok(at.start.ok && Math.abs(th.FcClO4 / th.Fc - 1) < 1e-12 && Math.abs(at.start.electrodes['Au|acid'].charge) < 1e-15, `T ${T}, λ ${lam}: ${JSON.stringify(th)}`);
+    assert.ok(at.start.ok && Math.abs(at.start.terminals.left.V) < 1e-12 && Math.abs(th.FcClO4 / th.Fc - 1) < 1e-12 && Math.abs(at.start.electrodes['Au|acid'].charge) < 1e-15, `T ${T}, λ ${lam}: ${at.start.terminals.left.V} V, ${JSON.stringify(th)}`);
     for (const e of [-0.9, -0.3, 0.1, 0.5, 0.8]) {
       const s = step(e, lam, T, at);
       assert.ok(Math.abs(s.k / rate(e, lam, T) - 1) < 2e-4, `T ${T}, λ ${lam}, η ${e}: ${s.k} vs ${rate(e, lam, T)}`);
