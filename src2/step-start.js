@@ -133,7 +133,13 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     x.uLo.set(before.uLo);
     followHeldLevels(L, x, before);
   } else {
-    const cold = coldStart(model, x.V, { seeds: true }); // (each seeded store at its seed: what the projection keeps)
+    // (each seeded store at its seed: what the projection keeps; a pinned terminal at its pin, so the
+    // levels its holds feed start from the V̂ the projection holds. From the cold guess's own V̂, a held
+    // terminal's, a sealed cell's stimulus port fed K⁺ at a level 25 RT off its rest, neutrality put
+    // the cytoplasm's φ̂ at 11 RT against its 0.41 at rest, and its sealed A⁻, flat at its seeds'
+    // total, started e^-47 below its seed beside the membrane: "Newton stalled at the level of A-")
+    const voltages = pins && model.terminals.map((_, t) => pins.get(t));
+    const cold = coldStart(model, x.V, { seeds: true, voltages });
     x.u.set(cold.u);
     x.uLo.set(cold.uLo);
     evaluate(model, x.u, x.uLo, x.V, x.ws);

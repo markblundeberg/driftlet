@@ -45,3 +45,41 @@ test('a trace species beside a port\'s reaction starts cold: the run is the one 
     assert.ok(Math.max(...cold.c['Fe2+']) > 10 * c, 'and the iron dissolved: Fe2+ above its seed');
   }
 });
+
+// A sealed squid-axon cell with a stimulus port (the action-potential template): a pump-less GHK
+// membrane between a bath and a cytoplasm sealed at its far end, a K⁺ port held at I. A null start at
+// a held current pins the port's terminal at its V at rest (advance.js), but the cold guess under the
+// projection took that terminal at the bath's V̂: its K⁺ level, spread from the port, was 25 RT off, the
+// cytoplasm's φ̂ by neutrality 11 RT against 0.41 at rest, and the sealed A⁻, flat at its seeds' total,
+// e^-47 under its seed beside the membrane: "Newton stalled at the level of A-". At I = 0 the port
+// passes nothing, so the cell with it must run as the cell without it, which never had a pin.
+function squid(port) {
+  const T = 279.45, VT = (GAS_CONSTANT * T) / FARADAY;
+  const out = { 'Na+': 440, 'K+': 20, 'Cl-': 450, 'A-': 10 }, inside = { 'Na+': 50, 'K+': 400, 'Cl-': 52, 'A-': 398 };
+  const water = aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T });
+  water.species.push({ name: 'A-', z: -1, cRef: 1000 });
+  water.materials.water.species['A-'] = { D: 0.5e-9, mu0: 0 };
+  const hh = hodgkinHuxley({ T }), z = { 'Na+': 1, 'K+': 1, 'Cl-': -1 };
+  const ghk = Object.fromEntries(Object.entries(hh.species).map(([ion, { G, gates }]) => {
+    const E = (VT / z[ion]) * Math.log(out[ion] / inside[ion]);
+    return [ion, { type: 'permeability', P: (G * (-0.065 - E)) / ghkCurrent(z[ion], inside[ion], out[ion], -0.065, T), ...(gates && { gates }) }];
+  }));
+  return compile({
+    T, library: [water],
+    regions: [{ name: 'outside', material: 'water', length: 5e-6, c0: out }, { name: 'cytoplasm', material: 'water', length: 20e-6, c0: inside }],
+    interfaces: { 'outside|cytoplasm': { capacitance: { C: 0.01 }, diffuse: { epsr: 78.4 }, gates: hh.gates, gating: { ...hh.gating, inside: 'cytoplasm' }, species: { ...ghk, 'A-': 'blocked' } } },
+    contacts: { left: bath(out, { reference: 'phi', V: 0 }) },
+    ...(port && { ports: { pipette: { region: 'cytoplasm', window: [20e-6, 25e-6], terminal: 'K+', species: { 'K+': { type: 'conductance', G: 1e6 } }, I: 0 } } }),
+    grid: { hmin: 50e-9, hmax: 1e-6 },
+  });
+}
+
+test('a sealed cell with a current-held port starts cold, and at I = 0 runs as the same cell without the port', () => {
+  const record = { every: 1e-4, probes: [{ x: 22e-6, quantity: 'phi' }] };
+  const a = ran(squid(true).advance({ by: 2e-3, I: { pipette: 0 }, record }), 'with the port');
+  const b = ran(squid(false).advance({ by: 2e-3, record }), 'without it');
+  const e = most(a.trace.probes[0], b.trace.probes[0]);
+  assert.ok(e < 1e-9, `the cytoplasm's φ with the port is ${e.toExponential(2)} V from the cell's without it`);
+  // (and the membrane charged toward rest from the uncharged start: φ inside below −50 mV by 2 ms)
+  assert.ok(a.trace.probes[0].at(-1) < -0.05, `φ inside at 2 ms: ${a.trace.probes[0].at(-1)} V`);
+});
