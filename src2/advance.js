@@ -412,7 +412,13 @@
 // bit at every rtol, in 16 factorizations where it took 21–136, and twins agree to rounding (2.2e-15 RT on
 // cell 133); a cold start's first step, which had stalled at that floor (1.3e-6 RT for 24 iterations) before
 // its retry, takes the form at once. A state a step produced keeps the mode its history says (above), so a
-// chain of calls is still the one call: 2.0/rest-start.
+// chain of calls is still the one call: 2.0/rest-start. What it costs where it wasn't needed: on ramps from
+// a solve's state far from that floor at their steps (a diode forward and reverse, a MOS, a salt cell, at rtol
+// 1e-3 and 1e-6) the same steps to ±2, the same factorizations, as near a reference, and 9–11% more wall
+// time (the differenced rows' assembly, every step's, as after any jump); at rtol 1e-10 three of those four
+// had run out of their 100,000 attempts on the ordinary rows by 16–43% of the span and finish in the form.
+// Over promise2's 144 scenarios run on both, 0.7% fewer factorizations (ramps 12%, rests 84%); bench2's
+// counters don't move, its calls starting on jumps or from a history.
 //
 // options.record, { every: Δt } or { at: [t, …] } (times on the state's clock, t0 < t ≤ t1; t1 is
 // always the last), asks a trace: result.trace = { t, terminals: { name: { V, current, passed } },
