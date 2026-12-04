@@ -194,7 +194,7 @@ test('an inner plane beside a conductor: what is refused by name', () => {
   // on the metal's side (a plane inside a metal is planned)
   const metalSide = def();
   metalSide.interfaces[0].inner = { left: { C: 0.8, adsorbates: { 'Cl-': { mu0: -6000, sites: 1e-6, k: 1 } } } };
-  refuses(metalSide, /interfaces\[0\]\.inner\.left: not in the 2\.0 slice/);
+  refuses(metalSide, /interfaces\[0\]\.inner\.left: not taken here in 2\.0/);
   // zeroCharge against a reference with an adsorbate: the named solution whole and neutral
   const zc = (at) => bathCell(0.1, { ads: EM_ADS, ions: ionsAt(10), mu0: MU0, extra: { zeroCharge: { E: 0.2, vs: { equation: 'Fe3+ + e- = Fe2+', at } } } });
   refuses(zc({ 'Fe3+': 1, 'Fe2+': 2 }), /zeroCharge\.vs\.at\.Na\+: with an adsorbate on the face its triple layer is solved at zero charge in the named solution/);
