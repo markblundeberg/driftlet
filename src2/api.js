@@ -28,6 +28,8 @@
 // Where a call starts: from left out is cold (the definition's own start; start: 'cold'); from: r or
 // from: r.state is exactly that state and its drive (start: 'from'); from present but undefined or
 // null throws a CallError (a ramp loop's s.state after a failure would otherwise restart cold); a
+// cold advance, which starts at the c0 written, throws a CallError where a strictly neutral region's
+// c0 isn't neutral (definition.js c0OffNeutral: the node, its charge, a balancing c0); a
 // failed result passed as from throws a ResultError with its reason; a state of another device
 // throws a CallError naming carry. A terminal the call doesn't name keeps the drive of the state it
 // starts from (cold, the definition's); naming I on a terminal held at V (or R, or V on one held at
@@ -52,6 +54,7 @@
 // (a current whose error is over 3·(rtol·|I| + currentAtol) and over its resolution, within the promise only
 // through the resolution its scale adds: the terminal, the error, the resolution; good to about the error),
 // 'branch.budget' (a branch budgetMs stopped short of to: the V reached, and how to continue),
+// 'advance.past-waveform' (a waveform that ends no later than the call's start, held at its last value),
 // 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
 // covering under half its region, on every result of the device: a profile is in device x), 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
@@ -109,6 +112,7 @@ import { carry as carry2, stateModel } from './carry.js';
 import { named } from './names.js';
 import { nearest, RENAMES } from './options.js';
 import { translate, respell, DefinitionError, isObj, isWave, editDefinition, regridDefinition, copyPlain } from './api-definition.js';
+import { c0OffNeutral } from './definition.js';
 import { probeReader } from './probes.js';
 
 /** @typedef {import('./types.js').Definition} Definition */
@@ -214,6 +218,8 @@ function budgetOf(verb, opts) {
   return opts.budgetMs === undefined ? {} : { budgetMs: opts.budgetMs };
 }
 
+// options a verb names so as to refuse them by name, planned and not built: not offered in its list
+const PLANNED = ['light', 'until'];
 function checkOptions(verb, opts, known, spec) {
   need(opts === undefined || isObj(opts), `${verb} takes one options object in 2.0, ${verb}({ … })${verb === 'advance' ? ": advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)" : verb === 'impedance' ? ": impedance({ from, f: [...] }) about a steady state (from: dev.solve(…); 2.0 doesn't solve one for you)" : ''}`);
   for (const k of Object.keys(opts ?? {})) {
@@ -228,7 +234,8 @@ function checkOptions(verb, opts, known, spec) {
       const inner = nearest(k, new Set(numericsAllowed(verb)));
       if (inner) near = `numerics.${inner.split(' ')[0]}`;
     }
-    need(false, named(spec, `${verb}: ${JSON.stringify(k)} is not an option${near ? `: did you mean ${near}?` : ''} (${verb} takes ${known.join(', ')})`));
+    // (the list leaves out what is planned and refused by name when given: light, until)
+    need(false, named(spec, `${verb}: ${JSON.stringify(k)} is not an option${near ? `: did you mean ${near}?` : ''} (${verb} takes ${known.filter((o) => !PLANNED.includes(o)).join(', ')})`));
   }
 }
 
@@ -309,7 +316,7 @@ const DEAD = 'nothing passes it: its contact connects no charged species and has
 // a diode with its right end sealed "solved" at 0.5 V passing 0)
 const LONE = "it is the only terminal anything passes (every other is sealed: no connected charged species, no capacitive or pinned plate), so by charge conservation its current is 0 at any drive and its V only moves every level together (a gauge). Give another end a contact that conducts (the kit's ohmic({ V })) or a plate";
 function controlsOf(verb, opts, terminals, { waves = false, dead = [], lone = null } = {}) {
-  need(opts.light === undefined, `${verb}: light as a control of the call is the draft's (light: { sun: flux }); src2 can't yet (a light's flux is the definition's: dev.edit({ 'light/sun/flux': … }))`);
+  need(opts.light === undefined, `${verb}: light as a control of the call (light: { sun: flux }) is planned, not built yet: a light's flux is the definition's, dev.edit({ 'light/sun/flux': … })`);
   const ctl = {}, list = [];
   for (const k of ['V', 'I', 'R']) {
     const part = opts[k];
@@ -592,7 +599,7 @@ export class CompiledDevice {
   }
   /** A copy of the definition, its library merged into species and materials. @type {Definition} */
   get definition() { return copyPlain(this.#def); }
-  /** The terminals' names: 'left', 'right' (where a contact passes anything), then each port's. @type {string[]} */
+  /** The terminals' names: 'left' and 'right' always (a contact left out is a wall: its current 0, a drive there refused, naming why), then each port's. @type {string[]} */
   get terminals() { return this.#model.terminals.map((t) => t.name); }
   /** Node positions (m), a copy. @type {Float64Array} */
   get x() { return Float64Array.from(this.#model.x); }
@@ -657,9 +664,12 @@ export class CompiledDevice {
   advance(opts) {
     need(isObj(opts), "advance takes one options object in 2.0: advance({ from, by: dt }) or advance({ from, to: t }) (1.x's advance(tEnd) was absolute)");
     checkOptions('advance', opts, ['from', 'by', 'to', 'V', 'I', 'R', 'light', 'record', 'until', 'rtol', 'maxStep', 'method', 'step', 'budgetMs', 'numerics', 'promise'], this.#model.spec);
-    need(opts.until === undefined, "advance: until (stop at an event, a cut-off) is the draft's; src2 can't yet: advance to a time and read the trace");
+    need(opts.until === undefined, "advance: until (stop at an event, a cut-off) is planned, not built yet: advance to a time and read the trace");
     const budget = budgetOf('advance', opts);
     const from = this.#from(opts, 'advance');
+    // (a cold start begins at the c0 written: one off neutrality in a strictly neutral region can't be
+    // started from, so it's refused by name here, where a cold solve, which keeps only sealed totals, is not)
+    if (!from) { const off = c0OffNeutral(this.#model.spec); if (off) need(false, `advance: a cold start begins at each region's c0, and ${off}`); }
     const { ctl, waves } = controlsOf('advance', opts, this.terminals, { waves: true, dead: this.#dead, lone: this.#lone });
     const t0 = from?.time ?? 0;
     need((opts.by === undefined) !== (opts.to === undefined), "advance: give by (a duration, s) or to (a time on the state's clock, s), one of them");
@@ -678,7 +688,7 @@ export class CompiledDevice {
     }
     if (opts.record !== undefined) {
       const rec = opts.record;
-      need(rec !== 'steps', "advance: record: 'steps' (each accepted step) is the draft's; src2 can't yet: record: { every } or { times }");
+      need(rec !== 'steps', "advance: record: 'steps' (each accepted step) is planned, not built yet: record: { every } or { times }");
       need(isObj(rec), 'advance: record is { every: Δt } or { times: [t, …] } (times on the state\'s clock, s), with probes beside either');
       need(rec.at === undefined, 'advance: record.at is record.times in 2.0');
       const keys = Object.keys(rec).filter((k) => k !== 'probes');
@@ -707,9 +717,14 @@ export class CompiledDevice {
       // (linear between its knots, each a breakpoint: no step cap to sample it by, advance's linearDrive)
       options.linearDrive = true;
     }
-    const raw = clockProblem
+    let raw = clockProblem
       ? { ok: false, reason: clockProblem, diagnostics: { accepted: 0, rejected: 0, lastTime: t0 } }
       : calling('advance', this.#meta, () => advance2(this.#model, from, drive, options));
+    // (a waveform wholly in the call's past holds its last value throughout: a second advance handed
+    // the first one's pulse read 0, silently. The clock is absolute (D12), so it's said, not changed:
+    // the docs-kit port's item 8)
+    const past = waves.filter(({ w }) => !w.repeat && w.t.at(-1) <= t0 && w.values.some((v) => v !== w.values[0]));
+    if (raw.ok && past.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...past.map(({ k, name, w }) => ({ code: 'advance.past-waveform', message: `${k}.${name}: the waveform ends at t=${w.t.at(-1)} s, no later than this call's start at t=${t0} s on the state's clock, so it holds its last value, ${w.values.at(-1)}, throughout: the clock is absolute, and shift(wave, r) starts a wave at r's time`, where: `${k}.${name}` }))] };
     const extra = { start: from ? 'from' : 'cold', ...(raw.trace && { trace: traceOf(raw.trace, opts.record?.probes?.length) }) };
     if (raw.ok) extra.state = raw.state;
     const r = this.#result('advance', raw.ok ? raw : { ...raw, reason: respell(raw.reason.replace(/t1\b/g, 'to').replace(/\brecord\.at\b/g, 'record.times'), this.#meta) }, extra, { from, controls: ctl, waves, t0, t1 });
@@ -917,7 +932,7 @@ function retiredTrace(trace) {
  * @returns {CompiledDevice}
  */
 export function compile(def, options) {
-  need(options === undefined, "compile(def) takes the definition alone; extensions (compile(def, { extensions })) are the draft's, and src2 can't yet", DefinitionError);
+  need(options === undefined, "compile(def) takes the definition alone; extensions (compile(def, { extensions })) are planned, not built yet", DefinitionError);
   return new CompiledDevice(def);
 }
 

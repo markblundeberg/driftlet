@@ -23,16 +23,19 @@
 //   neutral alone, its levels set at the end through a Donnan step. compile translates it
 //   (api-definition.js). 1.x's bath(c, reference, drive) is refused.
 // - AgAgCl: AgCl + e⁻ = Ag + Cl⁻ at unit activities, Cl⁻'s level 1.13788 V above the wire's electrons
-//   (−μ°(AgCl)/F, μ°(AgCl) = −109.789 kJ/mol, Wagman et al. 1982, as 1.x's kit); SHE: H⁺ + e⁻ = ½H₂ at
+//   (−μ°(AgCl)/F, μ°(AgCl) = −109.789 kJ/mol, Wagman et al. 1982, as 1.x's kit); SHE: 2H⁺ + 2e⁻ = H₂ at
 //   1 bar, H⁺'s level at the wire's (μ°(H⁺) = μ°(H₂) = 0, the tables' convention). Each { equation,
-//   ion, offset }: offset = V_ion − V_wire.
+//   fixed, ion, offset }: offset = V_ion − V_wire; equation and fixed (the solids' and the gas's μ) in
+//   the device's grammar, so half(SHE.equation, SHE.fixed) is the same electrode as a half-reaction,
+//   and either spreads into a zero charge's vs: { ...AgAgCl, at: { 'Cl-': 1000 } }.
 // - waveforms, plain { t, values, repeat? } (piecewise linear; a step two points at one time; repeat:
 //   true repeats it with period t.at(−1) − t[0]), on the state's clock: pulse({ start, width,
 //   amplitude, rise = 0, base = 0 }), square({ high, low, period, duty = 0.5 }), triangle({ from, to,
 //   period }), ramp({ from, to, duration, start = 0 }), as 1.x's. The clock is absolute (D12), so a
 //   second advance handed the same pulse finds it in the past and a second ramp is a step to its end:
 //   shift(wave, by) is the wave moved later by by (s), or started at a result's or state's time
-//   (shift(pulse({ start: 1e-3, … }), r): 1 ms after r), the spelling for "from now".
+//   (shift(pulse({ start: 1e-3, … }), r): 1 ms after r), the spelling for "from now"; refused where
+//   the clock there would move a segment's length by more than 1e-3 of it (advance's bound on a by).
 // - tabulate(f, { x0, x1, n = 201 }) → { x, values }: f at n evenly spaced x from x0 to x1, the
 //   table a definition takes in place of a function (c0, a grade, a fixed-charge profile: D7).
 // - semiconductor(name, { T = 300, material }) (src2/data.js: Green's silicon, Sze's Ge and GaAs,
@@ -43,12 +46,13 @@
 //   piece is { species: [{ name, z, cRef }], materials: { [material]: { epsr, T, species: { name: { D
 //   (m²/s), mu0 (J/mol), cRef (mol/m³) } } } } } (a metal's material { conductor: { species, conductivity
 //   } }), for a definition's library: aqueous(['K+', 'Cl-']).materials.water.species['K+'].D.
-// - hodgkinHuxley({ T, g, leak, names }) → { gates, gating: { voltage: 'bath-to-bath' }, species }:
+// - hodgkinHuxley({ T, g, leak, names, area }) → { gates, gating: { voltage: 'bath-to-bath' }, species }:
 //   Hodgkin and Huxley's m, h, n (their α and β at 6.3 °C, rates × 3^((T − 279.45 K)/10)), linear
 //   conductances Na⁺ 120 m³h, K⁺ 36 n⁴ and a leak 0.3 mS/cm² (g overrides, S/m²), their rates fitted
 //   in the voltage between two baths (compile translates them for the face's layers once the face
-//   names its inside: gating: { ...hh.gating, inside }). 1.x's inside/outside are refused, naming
-//   gating.inside.
+//   names its inside: gating: { ...hh.gating, inside }). With area (m² of membrane per m³ of a port's
+//   window, 1.x's), each G times area, per volume as a port's links are, and no gating (a port takes
+//   none): { gates, species }. 1.x's inside/outside are refused, naming gating.inside.
 // - half(equation, fixed?) → { equation } or { equation, fixed } (1.x's): electrons on exactly one
 //   side, read by the device's own grammar (definition.js stoichiometry), fixed the μ (J/mol) of
 //   participants that aren't species (a solid, the solvent; e⁻ refused: its level is the device's).
@@ -56,7 +60,7 @@
 // - level(r, half | electrode, { standard = false }) → an array, per node of r, of the electron
 //   voltage −μ̄_e/F at which the couple is in equilibrium with the local composition (its redox level):
 //   Σ ν μ̄ = 0 solved for μ̄_e from r.mu and fixed; with standard, each species at its reference
-//   concentration (μ° + zFφ, from r.Vstd), a neutral one refused (its μ° isn't on a result). NaN where
+//   concentration (μ° + zFφ, from r.Vstd; a neutral one's μ° from r.muStd). NaN where
 //   a participant is absent. A kit electrode ({ ion, offset }: AgAgCl, SHE) reads r.V[ion] − offset.
 //   r is a 2.0 result (its mu, V, Vstd); a participant's charge is its device's (the result knows its
 //   device), or for a copy of a result read from it (V = μ̄/(zF)), refused if its μ̄ is 0 exactly at
@@ -103,7 +107,8 @@
 //   { result, info }, the result the last good one; changes made while one runs are solved together.
 //   With worker, the device runs in a Web Worker (src2/worker.js, driftlet/worker).
 // - build, layer, combine, alloy, recorder, injector, photogeneration, recombination: 1.x's, retired
-//   (D10): each throws its 2.0 form.
+//   (D10): each throws its 2.0 form. perovskiteCell, hysteresis and PEROVSKITE_SCANS (1.x's curated
+//   cell, planned for 2.0.0): each throws a KitError saying so (the table at any named read).
 import { FARADAY, AVOGADRO, GAS_CONSTANT } from './constants.js';
 import { bernoulli } from './kernels/bernoulli.js';
 import { equationTerms, levelOf } from './level.js';
@@ -146,9 +151,9 @@ export { KitError };
 /** @typedef {import('./live.js').LiveInfo} LiveInfo */
 /** @typedef {import('./live.js').LiveAnswer} LiveAnswer */
 /**
- * A kit electrode: its equation, the ion it exchanges, and the ion's level above the wire's electrons
- * (V): AgAgCl, SHE.
- * @typedef {{ readonly equation: string, readonly ion: string, readonly offset: number }} Electrode
+ * A kit electrode: its equation (the solids' and the gas's μ in fixed, J/mol), the ion it exchanges,
+ * and the ion's level above the wire's electrons (V): AgAgCl, SHE.
+ * @typedef {{ readonly equation: string, readonly fixed: Readonly<Record<string, number>>, readonly ion: string, readonly offset: number }} Electrode
  */
 /**
  * A half-reaction as half() writes it: electrons on one side, fixed participants at their μ (J/mol).
@@ -245,9 +250,9 @@ export function bath(c, opts) {
 }
 
 /** AgCl + e⁻ = Ag + Cl⁻: Cl⁻'s level 1.13788 V above the wire's electrons. @type {Electrode} */
-export const AgAgCl = Object.freeze({ equation: 'AgCl + e- = Ag + Cl-', ion: 'Cl-', offset: 109.789e3 / FARADAY });
-/** H⁺ + e⁻ = ½H₂ at 1 bar: H⁺'s level at the wire's. @type {Electrode} */
-export const SHE = Object.freeze({ equation: 'H+ + e- = 0.5 H2', ion: 'H+', offset: 0 });
+export const AgAgCl = Object.freeze({ equation: 'AgCl + e- = Ag + Cl-', fixed: Object.freeze({ AgCl: -109.789e3, Ag: 0 }), ion: 'Cl-', offset: 109.789e3 / FARADAY });
+/** 2H⁺ + 2e⁻ = H₂ at 1 bar: H⁺'s level at the wire's. @type {Electrode} */
+export const SHE = Object.freeze({ equation: '2 H+ + 2 e- = H2', fixed: Object.freeze({ H2: 0 }), ion: 'H+', offset: 0 });
 
 /**
  * A pulse on the state's clock: base, rising over rise to base + amplitude at start, held for width.
@@ -319,7 +324,23 @@ export function shift(wave, by) {
   // (a result's clock, or a state's: a solve's state carries none, its advance starting at 0)
   const t0 = num(by) ? by : isObj(by) && (num(by.time) || (by.time === undefined && (by.u !== undefined || by.kind !== undefined))) ? by.time ?? 0 : NaN;
   need(num(t0), `shift(wave, by): by is a time (s) or a result to start from (shift(wave, r) starts the wave at r.time), got ${typeof by === 'object' ? 'an object with no time' : by}`);
-  return { ...wave, t: wave.t.map((t) => t + t0), values: [...wave.values] };
+  const t = wave.t.map((tk) => tk + t0);
+  // (late on the clock a short segment rounds away: a 10 ns ramp at t = 1e9 s, where the clock's
+  // resolution is 1.2e-7 s, became a step, silently. Refused past advance's own bound on a by, 1e-3 of
+  // the segment's length: the docs-kit port's item 9)
+  for (let k = 0; k + 1 < t.length; k++) {
+    const was = wave.t[k + 1] - wave.t[k], is = t[k + 1] - t[k];
+    need(!(was > 0) || Math.abs(is - was) <= 1e-3 * was, `shift: at ${t0} s the wave's segment from ${wave.t[k]} to ${wave.t[k + 1]} s (${was} s long) rounds to ${is} s on the clock (its resolution there ${resolution(t[k])} s)${is === 0 ? ', a step where the wave ramps' : ''}: run the transient on a local clock near zero (a state from a solve starts at 0) and keep the absolute time yourself, or lengthen the segment`);
+  }
+  return { ...wave, t, values: [...wave.values] };
+}
+// the distance to the next binary64 time above |t| (as advance.js's clockResolution, for a message)
+function resolution(time) {
+  if (time === 0) return Number.MIN_VALUE;
+  const bits = new DataView(new ArrayBuffer(8));
+  bits.setFloat64(0, Math.abs(time));
+  bits.setBigUint64(0, bits.getBigUint64(0) + 1n);
+  return bits.getFloat64(0) - Math.abs(time);
 }
 
 /**
@@ -428,8 +449,11 @@ const HH_GATES = {
 export function hodgkinHuxley(opts) {
   need(isObj(opts), 'hodgkinHuxley({ T }): T is the device\'s temperature in K (their rates are for 279.45 K, 6.3 °C, and move by Q₁₀ = 3)');
   need(opts.inside === undefined && opts.outside === undefined, "hodgkinHuxley no longer takes the baths: name the face's inside (gating: { ...hh.gating, inside: 'in' }) and compile translates the rates for its layers");
-  options('hodgkinHuxley', opts, ['T', 'g', 'leak', 'names']);
-  const { T, g = {}, leak = 'Cl-', names = {} } = opts;
+  options('hodgkinHuxley', opts, ['T', 'g', 'leak', 'names', 'area']);
+  const { T, g = {}, leak = 'Cl-', names = {}, area } = opts;
+  // (1.x's area: a port's links are per volume, so G·area, m² of membrane per m³ of the window: the
+  // axon example multiplied each by hand, the docs-device port's item 12)
+  need(area === undefined || (num(area) && area > 0), `hodgkinHuxley: area is the membrane per volume of a port's window (m²/m³; 2/a for an axon of radius a), got ${area}`);
   need(num(T) && T > 0, `hodgkinHuxley: T must be the device's temperature in K (their own experiments were at 279.45 K, 6.3 °C), got ${T}`);
   options('hodgkinHuxley: g', g, ['Na', 'K', 'leak']);
   options('hodgkinHuxley: names', names, ['Na', 'K']);
@@ -439,13 +463,16 @@ export function hodgkinHuxley(opts) {
   need(Na !== K && leak !== Na && leak !== K, 'hodgkinHuxley: the Na, K and leak channels each need their own ion (one link per species on a face)');
   const q10 = powr(3, (T - HH_T) / 10);
   const scaled = (r) => ({ ...r, rate: r.rate * q10 });
+  const per = area ?? 1;
   return {
     gates: Object.fromEntries(Object.entries(HH_GATES).map(([k, x]) => [k, { alpha: scaled(x.alpha), beta: scaled(x.beta) }])),
-    gating: { voltage: 'bath-to-bath' },
+    // (a face's gating; a port's gates read its own V, and a port takes no gating, so with area none,
+    // and the three spread into a port: { region, V, area, capacitance, bath, ...hodgkinHuxley({ T, area }) })
+    ...(area === undefined && { gating: { voltage: 'bath-to-bath' } }),
     species: {
-      [Na]: { type: 'conductance', G: G.Na, gates: { m: 3, h: 1 } },
-      [K]: { type: 'conductance', G: G.K, gates: { n: 4 } },
-      [leak]: { type: 'conductance', G: G.leak },
+      [Na]: { type: 'conductance', G: G.Na * per, gates: { m: 3, h: 1 } },
+      [K]: { type: 'conductance', G: G.K * per, gates: { n: 4 } },
+      [leak]: { type: 'conductance', G: G.leak * per },
     },
   };
 }
@@ -470,6 +497,17 @@ export const injector = retired('injector', "injector() became a port: ports: { 
 export const photogeneration = retired('photogeneration', "photogeneration() became light: light: { sun: { material, flux, alpha } } (a source keyed by name)");
 /** @deprecated recombination() became bulkReactions: [{ equation: 'e- + h+ = 0', kf | srh | auger }]; it throws its 2.0 form */
 export const recombination = retired('recombination', "recombination() became bulkReactions: [{ equation: 'e- + h+ = 0', kf | srh | auger }]");
+// (1.x's curated perovskite cell, planned for 2.0.0 and not built yet: each name imports and throws,
+// as the retired ones do, where a missing export failed the whole import with a SyntaxError naming
+// nothing of the kit's. The table is a Proxy whose every named read throws: a constant can't throw at
+// import)
+const PEROVSKITE = (name) => `${name} is planned for driftlet 2.0.0 and not built yet (docs/migration.md: "2.0.0, not yet"); until then, 1.x's driftlet/kit has it`;
+/** @deprecated not built yet in 2.0 (planned for 2.0.0): it throws, naming the plan */
+export const perovskiteCell = retired('perovskiteCell', PEROVSKITE('perovskiteCell()'));
+/** @deprecated not built yet in 2.0 (planned for 2.0.0): it throws, naming the plan */
+export const hysteresis = retired('hysteresis', PEROVSKITE('hysteresis()'));
+/** @deprecated not built yet in 2.0 (planned for 2.0.0): reading any of it throws, naming the plan @type {Readonly<Record<string, never>>} */
+export const PEROVSKITE_SCANS = new Proxy(Object.freeze({}), { get(_, key) { if (typeof key === 'string') throw new KitError(PEROVSKITE('PEROVSKITE_SCANS')); return undefined; } });
 
 // --- half-reactions and their levels (1.x's src/equation.js half() and level(), taking a result:
 // level.js)
@@ -511,7 +549,7 @@ function deviceCharges(r) {
  * The electron voltage −μ̄_e/F per node at which a couple is in equilibrium with the local
  * composition (its redox level); with standard, each species at its reference concentration. NaN
  * where a participant is absent.
- * @param {Pick<Readouts, 'x' | 'mu' | 'V' | 'Vstd'>} r a result (or a copy of one)
+ * @param {Pick<Readouts, 'x' | 'mu' | 'V' | 'Vstd'> & Partial<Pick<Readouts, 'muStd'>>} r a result (or a copy of one; a neutral's standard level reads its muStd)
  * @param {Half | Electrode} reaction
  * @param {{ standard?: boolean }} [opts]
  * @returns {number[]}

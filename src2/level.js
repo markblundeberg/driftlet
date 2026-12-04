@@ -69,9 +69,13 @@ export function levelOf(r, reaction, standard, zOf) {
       charge += t.nu * z;
       let mu = r.mu[t.name];
       if (standard) {
-        // μ° + zFφ: the standard level, zF·Vstd for an ion; a neutral species' μ° isn't on a result
-        need(z !== 0, `level: standard: true reads each participant's μ° + zFφ, and '${t.name}' is neutral, whose μ° a 2.0 result doesn't carry: give its μ° in the half-reaction's fixed`);
-        mu = r.Vstd[t.name].map((v) => z * FARADAY * v);
+        // μ° + zFφ: the standard level, zF·Vstd for an ion; a neutral species' μ° alone, from the
+        // result's muStd (it has no Vstd: a neutral has no voltage)
+        if (z !== 0) mu = r.Vstd[t.name].map((v) => z * FARADAY * v);
+        else {
+          need(isObj(r.muStd) && r.muStd[t.name] !== undefined, `level: standard: true reads each participant's μ° + zFφ, and '${t.name}' is neutral, its μ° read from the result's muStd, which this copy of a result lacks: pass the result itself, or give its μ° in the half-reaction's fixed`);
+          mu = r.muStd[t.name];
+        }
       }
       parts.push({ nu: t.nu, mu });
     }

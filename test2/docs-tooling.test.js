@@ -89,6 +89,9 @@ test('an example runs on 2.0 and its claims hold; a wrong claim, a non-finite nu
   await assert.rejects(runExample(example.replace('=> true, left', '=> true, middle'), TWO, 'x.md:4'), /the comment says middle/);
   await assert.rejects(runExample(`${example}console.log(0 / 0);\n`, TWO, 'x.md:4'), /x\.md:4: printed NaN/);
   await assert.rejects(runExample('const a = 1; // => 1\n', TWO, 'x.md:4'), /belongs on the line that logs/);
+  // parentheses on a word are printed text and checked; an aside after a space is prose, skipped
+  await runExample(`${salt}console.log(\`I(10 mV) = \${cell.solve({ V: { right: 0.01 } }).terminals.right.current.toPrecision(3)}\`); // => I(10 mV) = 126 (Ohm's law)\n`, TWO, 'x.md:5');
+  await assert.rejects(runExample(`${salt}console.log(\`I(10 mV) = 126\`); // => I(20 mV) = 126\n`, TWO, 'x.md:5'), /the comment says I\(20 mV\) = 126/);
   await assert.rejects(runExample('console.log(1); // =>\n', TWO, 'x.md:4'), /with nothing to check/);
 });
 

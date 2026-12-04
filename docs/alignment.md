@@ -1,3 +1,4 @@
+<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 # Band alignment from vacuum levels
 
 driftlet never decides how levels line up across an interface. Each interface's alignment is
@@ -7,8 +8,8 @@ reference. This page sets it out as one recipe with two ingredients, and lists w
 assumes.
 
 **Before reaching for it,** ask whether you need an alignment at all. If only macroscopic,
-bulk-neutral behaviour matters, a `phi: 'neutral'` interface makes the alignment drop out, and
-none is needed.
+bulk-neutral behaviour matters, a `phi: 'uncharged'` interface (a Donnan face) makes the alignment
+drop out, and none is needed: 2.0 refuses one given there.
 
 ## The recipe: an anchor and an offset per material
 
@@ -52,15 +53,17 @@ An anchor has to be a level that driftlet knows in terms of a material's $`\phi`
   term folded into the offset: Trasatti's value becomes
   `{ anchor: 'H+', offset: 4.44 + μ°_H₂/(2F) }`. On the usual conventions
   ($`\mu^\circ_{\mathrm{H}_2} = 0`$ for the element in its standard state, and
-  $`\mu^\circ_{\mathrm{H}^+} = 0`$ so that $`E^\circ(\mathrm{SHE}) = 0`$), that's just offset 4.44 V.
-  Trasatti's 4.44 V then works exactly like a semiconductor's electron affinity, with the SHE level
-  in place of the conduction band. It needs H⁺ among the species. Other half-reactions could be used
-  as anchors in principle, but each brings its own conventions (the neutral element's $`\mu`$,
-  $`E^\circ(\mathrm{SHE}) = 0`$), so they're not offered as shortcuts here.
+  $`\mu^\circ_{\mathrm{H}^+} = 0`$ so that $`E^\circ(\mathrm{SHE}) = 0`$, as in the library's
+  `aqueous()`), that's just offset 4.44 V. Trasatti's 4.44 V then works exactly like a
+  semiconductor's electron affinity, with the SHE level in place of the conduction band. It needs
+  H⁺ among the material's species (the helper refuses it otherwise, naming `aqueous([..., 'H+'])`).
+  Other half-reactions could be used as anchors in principle, but each brings its own conventions
+  (the neutral element's $`\mu`$, $`E^\circ(\mathrm{SHE}) = 0`$), so they're not offered as shortcuts
+  here.
 - **The Fermi level** of a metal, the proper reference for a work function. It's taken by
-  `vacuumZeroCharge`, for a conductor region's face or a contact (below). A semiconductor's Fermi
-  level moves with doping and bias, so its work function isn't a material constant: use its
-  electron affinity instead.
+  `vacuumZeroCharge`, for a contact or a conductor region's face (below); `vacuumDipole` refuses a
+  conductor, which has no $`\phi`$. A semiconductor's Fermi level moves with doping and bias, so its
+  work function isn't a material constant: use its electron affinity instead.
 - **$`\phi`$ itself** (`'phi'`), with a surface potential as the offset. That's discouraged, since
   $`\phi`$ is bookkeeping: its value inside a material depends on how that material's $`\mu^\circ`$ were
   anchored, and surface potentials are not measurable on their own. If you have settled that
@@ -68,63 +71,119 @@ An anchor has to be a level that driftlet knows in terms of a material's $`\phi`
 
 ## In the API
 
-The recipe lives in `driftlet/kit`, as helpers that read a device definition and return the
-spec value to put in it. The spec itself only takes the result (a `dipole` or a `zeroCharge`),
-so what a device assumes stays visible in its definition.
+The recipe lives in `driftlet/kit`, as helpers that read a definition's library (its pieces merged)
+and return the value to put in it. The definition itself only takes the result (a `dipole` or a
+`zeroCharge`), so what a device assumes stays visible in it.
 
-```js nocheck
-import { vacuumDipole, vacuumZeroCharge } from 'driftlet/kit';
+```js
+import { compile, units } from 'driftlet';
+import { ohmic, semiconductor, vacuumDipole } from 'driftlet/kit';
 
-// GaAs | AlGaAs: electron affinities on the e⁻ standard level (the conduction band)
-def.interfaces = [{
-  dipole: vacuumDipole(def, { material: 'GaAs', anchor: 'e-', offset: 4.07 }, { material: 'AlGaAs', anchor: 'e-', offset: 3.8 }),
-}];
+// GaAs | Al₀.₃Ga₀.₇As: electron affinities on the e⁻ standard level (the conduction band)
+const alloy = semiconductor('GaAs', { material: 'AlGaAs' });
+alloy.materials.AlGaAs.species['h+'].mu0 = units.eV(1.798); // its gap (μ°_e⁻ stays 0)
+const def = {
+  T: 300,
+  library: [semiconductor('GaAs'), alloy],
+  regions: [
+    { name: 'well', material: 'GaAs', length: units.um(0.5), donors: units.perCm3(1e16) },
+    { name: 'barrier', material: 'AlGaAs', length: units.um(0.5), donors: units.perCm3(1e16) },
+  ],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
+};
+const dipole = vacuumDipole(def, { material: 'GaAs', anchor: 'e-', offset: 4.07 }, { material: 'AlGaAs', anchor: 'e-', offset: 3.8 });
+def.interfaces = { 'well|barrier': { dipole } };
+const r = compile(def).solve(), g = r.region.indexOf(1); // the barrier's first node, at the face
+const Ec = (k) => -r.Vstd['e-'][k], Ev = (k) => -r.Vstd['h+'][k]; // eV
+console.log(dipole.toFixed(2), (Ec(g) - Ec(g - 1)).toFixed(2), (Ev(g - 1) - Ev(g)).toFixed(3)); // => -0.27, 0.27, 0.104 (ΔE_c = χ_L − χ_R; ΔE_v from the gaps)
 ```
 
 `vacuumDipole` gives $`\phi_R - \phi_L = (V_{\mathrm{vac}} - \phi)_L - (V_{\mathrm{vac}} - \phi)_R`$,
 each side's $`V_{\mathrm{vac}} - \phi`$ coming from its anchor and offset (`vacuumLevel` gives one
-side's). Its two sides are the face's, left then right as the stack runs: given the other way
-round, the dipole changes sign, and nothing can tell (a photoanode's band edges came out 0.5 V
-off that way).
+side's). Its two sides are the face's, left then right as the regions run: given the other way
+round, the dipole changes sign, and nothing can tell, since the helper doesn't know which face
+it's for.
 
-Where a conductor meets a material, at a conductor region's face or at a contact's capacitive
-or pinned law, the conductor's side is its work function W from its Fermi level, and the
-helper gives `zeroCharge` ($`V_F - \phi_{\mathrm{edge}}`$ at zero charge):
+Where a conductor meets a material, the conductor's side is its work function W from its Fermi
+level, and `vacuumZeroCharge(def, W, inside)` gives the `zeroCharge`
+($`V_F - \phi_{\mathrm{edge}}`$ at zero charge), $`W + (V_{\mathrm{vac}} - \phi)_{\mathrm{inside}}`$,
+which is $`W - \chi - \mu^\circ_{\mathrm{e}^-}/F`$ against an electron affinity. It goes where a
+`zeroCharge` goes: a contact's pinned plate or capacitor, or the capacitor at a conductor region's
+face. A metal against a semiconductor that passes carriers (a Schottky diode) is a contact in 2.0,
+since a conductor region's carrier doesn't cross its face:
 
-```js nocheck
-const zc = vacuumZeroCharge(def, 4.75, { material: 'Si', anchor: 'e-', offset: 4.05 }); // Au | n-Si
-def.interfaces = [{ phi: { type: 'capacitive', C: 10 }, zeroCharge: zc }];        // Au as a region
-Object.assign(def.contacts.left, { phi: { type: 'capacitive', C: 10 }, zeroCharge: zc }); // or as a contact
-// zeroCharge = W + (V_vac − φ)_inside = W − χ − μ°_e/F
+```js
+import { compile, units, GAS_CONSTANT, FARADAY } from 'driftlet';
+import { ohmic, semiconductor, vacuumZeroCharge } from 'driftlet/kit';
+
+// Au | n-Si: a work function against silicon's electron affinity
+const def = {
+  T: 300,
+  library: [semiconductor('Si')],
+  regions: [{ name: 'n', material: 'Si', length: units.um(2), donors: units.perCm3(1e16) }],
+  grid: { hmin: units.nm(1), hmax: units.nm(40) },
+};
+const zeroCharge = vacuumZeroCharge(def, 4.75, { material: 'Si', anchor: 'e-', offset: 4.05 }); // W − χ
+def.contacts = {
+  left: { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium', 'h+': { type: 'equilibrium', offset: 0 } }, phi: { type: 'pinned', zeroCharge } },
+  right: ohmic({ V: 0 }),
+};
+const r = compile(def).solve(), VT = (GAS_CONSTANT * 300) / FARADAY;
+const Nc = def.library[0].materials.Si.species['e-'].cRef;
+console.log(zeroCharge.toFixed(2), (r.c['e-'][0] / (Nc * Math.exp(-zeroCharge / VT))).toFixed(4)); // => 0.70, 1.0000 (n at the metal is N_c·e^−φ_B/kT)
 ```
 
 ## Pairwise examples
 
 **Semiconductor heterojunction (Anderson's rule).** Electron affinities on both sides,
-`{ material, anchor: 'e-', offset: χ }`, give $`\Delta E_c = \chi_L - \chi_R`$. The valence-band offset
-then follows from the two gaps, already in your holes' $`\mu^\circ`$. Ionisation energies on `'h+'`
-give the same thing from the other band.
+`{ material, anchor: 'e-', offset: χ }`, give $`\Delta E_c = \chi_L - \chi_R`$ (the first example).
+The valence-band offset then follows from the two gaps, already in your holes' $`\mu^\circ`$.
+Ionisation energies on `'h+'` give the same thing from the other band.
 
 **Metal | semiconductor (Schottky–Mott).** Work function against electron affinity gives the
 n-type barrier $`\phi_B = W - \chi`$. With the metal as a contact, a pinned law
-`phi: 'pinned', zeroCharge: vacuumZeroCharge(def, W, { material, anchor: 'e-', offset: χ })`
-puts the semiconductor's surface electron density at $`N_c e^{-\phi_B/kT}`$. With the metal as a
-region, the face is capacitive with the same `zeroCharge`; a large C approaches the pinned
-barrier.
+`phi: { type: 'pinned', zeroCharge: vacuumZeroCharge(def, W, { material, anchor: 'e-', offset: χ }) }`
+puts the semiconductor's surface electron density at $`N_c e^{-\phi_B/kT}`$ (the second example);
+give the carriers `velocity` links for thermionic emission ([contacts](device.md#contacts)). With the
+metal as a region, the face is `capacitance: { C, zeroCharge }` with the same `zeroCharge`, and no
+carrier crosses it: that's the gate below, not a diode.
 
-**Gate | semiconductor (flat band).** The same with a capacitive law. Its `zeroCharge` is the
-anchor-level form of the textbook $`V_{\mathrm{FB}} = (W_g - W_s)/e`$, which refers to the
-semiconductor's bulk Fermi level instead. Fixed charge in a real insulator shifts flat band further.
+**Gate | semiconductor (flat band).** The same with a capacitor, `capacitance: { C, zeroCharge }`.
+Its `zeroCharge` is the anchor-level form of the textbook $`V_{\mathrm{FB}} = (W_g - W_s)/e`$, which
+refers to the semiconductor's bulk Fermi level instead
+([conventions](conventions.md#contacts-and-terminals) has $`V_{\mathrm{FB}} = \mathtt{zeroCharge} + \phi_{\mathrm{bulk}}`$,
+run). Fixed charge in a real insulator shifts flat band further.
 
 **Metal | electrolyte (potential of zero charge).** Work function against the absolute SHE gives
 $`\mathrm{pzc} \approx W/e - 4.44\,\mathrm{V}`$ on the SHE scale (on the usual conventions above):
-`zeroCharge: vacuumZeroCharge(def, W, { material, anchor: 'H+', offset: 4.44 })`.
+`zeroCharge: vacuumZeroCharge(def, W, { material: 'water', anchor: 'H+', offset: 4.44 })`, 0.66 V
+for W = 5.1 V.
 
 **Semiconductor | electrolyte.** Electron affinity against the absolute SHE places the band edges on
 the SHE scale, $`E_c \approx -(\chi - 4.44)\,\mathrm{eV}`$ relative to SHE: the usual
-photoelectrochemistry estimate, for TiO₂ on the left of the water:
-`vacuumDipole(def, { material: 'TiO2', anchor: 'e-', offset: χ }, { material: 'water', anchor: 'H+', offset: 4.44 })`
-(the anchor needs `H+` among the species).
+photoelectrochemistry estimate. For silicon on the left of the water:
+
+```js
+import { compile, units } from 'driftlet';
+import { ohmic, bath, semiconductor, aqueous, vacuumDipole, level, SHE } from 'driftlet/kit';
+
+const T = 298.15; // the ions' temperature: silicon's data are moved to it
+const def = {
+  T,
+  library: [semiconductor('Si', { T }), aqueous(['H+', 'Cl-'])], // the anchor needs H⁺ among the species
+  regions: [
+    { name: 'si', material: 'Si', length: units.um(1), donors: units.perCm3(1e16) },
+    { name: 'sol', material: 'water', length: units.um(1) },
+  ],
+  contacts: { left: ohmic({ V: 0 }), right: bath({ 'H+': 100, 'Cl-': 100 }, { reference: 'H+', V: 0 }) },
+  grid: { hmin: units.nm(0.2), hmax: units.nm(20) },
+};
+const dipole = vacuumDipole(def, { material: 'Si', anchor: 'e-', offset: 4.05 }, { material: 'water', anchor: 'H+', offset: 4.44 });
+def.interfaces = { 'si|sol': { dipole } };
+const r = compile(def).solve(), g = r.region.indexOf(1);
+const EcVsSHE = -(r.Vstd['e-'][g - 1] - level(r, SHE, { standard: true })[g]); // eV, at the face
+console.log(dipole.toFixed(2), EcVsSHE.toFixed(2)); // => 0.39, 0.39 (E_c above SHE by 4.44 − χ)
+```
 
 **Solvent | solvent.** Each solvent's own absolute-SHE-type value (its Trasatti-type offset)
 aligns them, exactly as Anderson's rule aligns two semiconductors.
@@ -146,4 +205,6 @@ alignments often depart substantially from these rules, and Fermi-level pinning 
 Ionic materials tend to follow them better. At metal–solution interfaces, the neglected
 metal–solvent terms (orientation, chemisorption) are often a few tenths of a volt.
 Whenever a measured offset, barrier, flat-band voltage or pzc exists, use it instead:
-`step`, `dipole` and `zeroCharge` take measured values directly.
+`step`, `dipole` and `zeroCharge` take measured values directly, and a pzc measured against a
+reference electrode goes in as `zeroCharge: { E, vs: { equation, fixed, at } }`
+([faces next to a conductor](device.md#faces-next-to-a-conductor)).

@@ -106,7 +106,7 @@ test('a drive\'s kind is a control of the call (D3): I on a terminal held at V, 
   assert.ok(Math.abs(behind.terminals.right.V - 0.4) < 1e-6, `${behind.terminals.right.V}`);
   callError(() => dev.solve({ from: on, V: { right: 0.4 }, I: { right: 1 } }), /^solve: terminal right is named in V and in I/);
   callError(() => dev.solve({ V: { rigth: 0.4 } }), /^solve: V\.rigth: no terminal "rigth" \(this device has left, right\)/);
-  callError(() => dev.solve({ light: { sun: 1 } }), /^solve: light as a control of the call is the draft's .*src2 can't yet/);
+  callError(() => dev.solve({ light: { sun: 1 } }), /^solve: light as a control of the call \(light: \{ sun: flux \}\) is planned, not built yet/);
 });
 
 test('impedance, stability and branch read a steady state they are given, and never solve one', () => {
@@ -137,8 +137,8 @@ test('options by name: 1.x\'s renamed, a misspelling\'s nearest named; numerics 
   callError(() => dev.impedance({ from: on, freq: [1] }), /^impedance: "freq" is not an option: did you mean f\?/);
   callError(() => dev.solve({ numerics: { maxIteration: 3 } }), /^solve: numerics\.maxIteration is not a numerics option: did you mean maxIterations\?/);
   callError(() => dev.advance({ from: on, by: 1e-6, numerics: { rtol: 1e-6 } }), /^advance: numerics\.rtol: rtol is the call's own, at the top level \(advance\(\{ rtol, … \}\)\)/);
-  callError(() => dev.advance({ from: on, by: 1e-6, until: { V: { right: { below: 0 } } } }), /^advance: until .* src2 can't yet/);
-  callError(() => dev.advance({ from: on, by: 1e-6, record: 'steps' }), /^advance: record: 'steps' .* src2 can't yet/);
+  callError(() => dev.advance({ from: on, by: 1e-6, until: { V: { right: { below: 0 } } } }), /^advance: until .* is planned, not built yet/);
+  callError(() => dev.advance({ from: on, by: 1e-6, record: 'steps' }), /^advance: record: 'steps' .* is planned, not built yet/);
   callError(() => dev.advance({ from: on, by: 1e-6, record: { every: 1e-7, probes: [] } }), /^advance: record\.probes is a list of probes, e\.g\. /);
   callError(() => dev.solve({ newtonOnly: true }), /^solve: newtonOnly converges from a state or says why: give from/);
   const n = dev.solve({ from: on, V: { right: 0.01 }, newtonOnly: true });

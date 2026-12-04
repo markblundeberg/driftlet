@@ -28,7 +28,7 @@ test('ohmic and bath take options objects; 1.x\'s positional forms meet their 2.
   kitError(() => kit.ohmic({ V: kit.triangle({ from: 0, to: 1, period: 1 }) }), /^ohmic: V must be a voltage \(V\); a waveform is a control of advance\(\)/);
   const b = kit.bath({ 'Na+': 1, 'Cl-': 1 }, { reference: kit.AgAgCl, I: 0 });
   plain(b);
-  assert.deepEqual(b.bath.reference, { equation: 'AgCl + e- = Ag + Cl-', ion: 'Cl-', offset: 109.789e3 / FARADAY });
+  assert.deepEqual(b.bath.reference, { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: -109.789e3, Ag: 0 }, ion: 'Cl-', offset: 109.789e3 / FARADAY });
   kitError(() => kit.bath({ 'Na+': 1 }, 'Cl-', { V: 0 }), /^bath takes an options object in 2\.0: bath\(c, \{ reference, V \}\) \(1\.x's bath\(c, reference, drive\) was positional\)/);
   kitError(() => kit.bath({ 'Na+': 1, 'Cl-': 1 }, { V: 0 }), /^bath: give its reference, bath\(c, \{ reference, V \}\)/);
   // Ag/AgCl's 1.13788 V, the Fe cell's hand number (test2/cv-fixtures.js)
