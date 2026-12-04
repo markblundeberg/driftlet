@@ -175,12 +175,13 @@ species). A **region** is a material plus a length, fixed charge and starting co
 
 A **conductor** (a metal, or a fast ion conductor) is a material of its own kind: its one level
 is its carrier's (a metal's Fermi level), it has no $`\phi`$ (`r.phi` reads `NaN` there), and a
-face beside it is a capacitor that ties the other side's $`\phi`$ to that level,
-`capacitance: { C, zeroCharge }`, its `zeroCharge` the alignment (see the
-[device reference](device.md#faces-next-to-a-conductor)). Nothing crosses a metal's face but by a
-reaction. 2.0 doesn't build a face beside a conductor that holds no charge, a face between two
-conductors, or a conductor's carrier crossing into the next region (each refused by name): a metal
-against a semiconductor is a [contact](device.md#contacts).
+face beside it is either a double layer, a capacitor that ties the other side's $`\phi`$ to that level,
+`capacitance: { C, zeroCharge }`, its `zeroCharge` the alignment, or uncharged, `phi: 'uncharged'`,
+its $`C \to 0`$ limit: no charge, $`D = 0`$, and $`V_F - \phi`$ free, the face's reactions its only law
+(see the [device reference](device.md#faces-next-to-a-conductor)); neither is a default. Nothing
+crosses a metal's face but by a reaction. 2.0 doesn't build a face between two conductors, or a
+conductor's carrier crossing into the next region (each refused by name): a metal against a
+semiconductor is a [contact](device.md#contacts).
 
 A face between a strictly neutral ($`\varepsilon = 0`$) material and one with $`\varepsilon > 0`$,
 such as a strictly neutral electrolyte against a semiconductor, can't be pinned: the neutral side
