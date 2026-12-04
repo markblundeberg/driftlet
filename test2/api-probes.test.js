@@ -111,7 +111,8 @@ test('record.probes: each probe is checked by name, before any step', () => {
   refused(axon, [{ interface: 'in|out', gate: 'm' }], /^advance: record\.probes\[0\]\.interface: no face "in\|out" \(this device has 'out\|in'\)/);
   refused(axon, [{ interface: 'out|in', gate: 'q' }], /^advance: record\.probes\[0\]\.gate: 'out\|in' has no gate "q" \(it has m, h, n\)/);
   refused(axon, [{ interface: 'out|in', flux: 'Na+', gate: 'm' }], /^advance: record\.probes\[0\]: a face's probe reads one of flux \(a species' name\) or gate \(a gate's name\)/);
-  refused(axon, [{ interface: 'out|in', flux: 'A-' }], /^advance: record\.probes\[0\]\.flux: 'out\|in' reports no flux of "A-" \(it reports none\)/);
+  // (a membrane's links are reported, as r.interfaces reports them: refusal-round2; A⁻ is blocked)
+  refused(axon, [{ interface: 'out|in', flux: 'A-' }], /^advance: record\.probes\[0\]\.flux: 'out\|in' reports no flux of "A-" \(it reports Na\+, K\+, Cl-\)/);
   // a point on the face between two regions: give the side to read
   refused(axon, [{ x: 1e-6, species: 'K+' }], /^advance: record\.probes\[0\]\.x \(0\.000001 m\) is on the face between "out" and "in": give region, the side to read/);
   const side = axon.advance({ from: axon.solve(), by: 1e-4, record: { every: 1e-4, probes: [{ x: 1e-6, species: 'K+', region: 'in' }, { x: 1e-6, species: 'K+', region: 'out' }] } });

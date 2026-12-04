@@ -744,6 +744,9 @@ export class CompiledDevice {
     if (raw.ok) Object.defineProperty(r, 'done', { value: !raw.diagnostics?.budget?.stopped, enumerable: true });
     if (raw.ok && raw.state?.impulses) Object.defineProperty(r, 'impulses', { value: raw.state.impulses, enumerable: true });
     if (r.trace) retiredTrace(r.trace);
+    // (a run that failed has no trace to read, however it was asked: it said "records nothing unless
+    // asked" with record given, the docs-templates port's item 5)
+    else if (!raw.ok && opts.record !== undefined) Object.defineProperty(r, 'trace', { get() { failedRead(r, 'trace'); }, enumerable: false });
     // (1.x's advance traced every accepted step by itself, so a copied run.trace.t met a bare TypeError)
     else Object.defineProperty(r, 'trace', { get() { throw new ResultError("advance records nothing unless asked in 2.0: record: { every: Δt } or { times: [t, …] } gives r.trace at each time (1.x traced every accepted step; r.diagnostics.accepted counts them)"); }, enumerable: false });
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);

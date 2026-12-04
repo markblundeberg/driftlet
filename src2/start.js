@@ -527,7 +527,7 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     f(0);
     const first = own[0], rest = affine(first.inputs[0], u, uLo, Vhat, acc);
     const level = bisect(f, first.law.inverse ? first.law.inverse(first.params, first.seed) - rest : 0);
-    if (!Number.isFinite(level)) throw new StartError(`${own[0]?.record}: no level holds the starting amount of ${own[0]?.id}'s stretch`);
+    if (!Number.isFinite(level)) throw new StartError(`${own[0]?.record}: no level of the stretch holding ${own[0]?.id} gives it the amount it starts with (${total.toPrecision(4)}): its stores reach that amount at no level of their law`);
     for (const r of members) { u[r] = level; known[r] = 1; }
   }
   // 5. states (a gate's fraction): its modulating channel's zero at the levels above, r(lo)/(r(lo) −

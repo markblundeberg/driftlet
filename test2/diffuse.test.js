@@ -177,7 +177,7 @@ test('the mesh condition\'s closed form for a z:z salt is λ_D(1 − sech(zs/2))
     d.contacts.left.terminal = d.contacts.right.terminal = `X${zz}-`;
     const r = solve(compile(d), null);
     assert.equal(r.ok, false, `${zz}:${zz}`);
-    const hit = /\(λ_D ([\d.e+-]+) m\) it needs more than ([\d.e+-]+) m \(docs\/internals\.md, "Diffuse layers on the slice"; for this (\d):\d salt λ_D\(1 − sech\(zs\/2\)\) = ([\d.e+-]+) m\)/.exec(r.reason);
+    const hit = /\(λ_D ([\d.e+-]+) m\) it needs more than ([\d.e+-]+) m \(for the edge's store and the layer's together to be convex; for this (\d):\d salt λ_D\(1 − sech\(zs\/2\)\) = ([\d.e+-]+) m\)/.exec(r.reason);
     assert.ok(hit && +hit[3] === zz, `${zz}:${zz}: ${r.reason}`);
     const [lambda, check, form] = [+hit[1], +hit[2], +hit[4]], drop = +/diffuse drop of ([\d.-]+) mV/.exec(r.reason)[1] / 1e3 / VT25;
     assert.ok(Math.abs(form / check - 1) < 2e-3, `${zz}:${zz}: the closed form ${form} against the check's ${check}`);

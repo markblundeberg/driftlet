@@ -636,7 +636,17 @@ export function vacuumLevel(def, side) {
  */
 export function vacuumDipole(def, left, right) {
   const lib = libraryOf(def, 'vacuumDipole');
-  return vacuumOf(lib, left, 'vacuumDipole: left') - vacuumOf(lib, right, 'vacuumDipole: right');
+  const d = vacuumOf(lib, left, 'vacuumDipole: left') - vacuumOf(lib, right, 'vacuumDipole: right');
+  // (the sides swapped give the dipole's negative, silently: where the definition's regions have the
+  // two materials as a face in the other order only, refused, naming that face; the docs-conventions
+  // port's item 5)
+  if (Array.isArray(def?.regions) && left.material !== right.material) {
+    const pairs = def.regions.slice(1).map((r, k) => [def.regions[k], r]).filter(([a, b]) => isObj(a) && isObj(b));
+    const as = (a, b) => pairs.some(([p, q]) => p.material === a && q.material === b);
+    const face = pairs.find(([p, q]) => p.material === right.material && q.material === left.material);
+    need(as(left.material, right.material) || !face, `vacuumDipole: left is '${left.material}' and right '${right.material}', but the definition's face of the two is '${face?.[0].name}|${face?.[1].name}', '${right.material}' on its left: its dipole (φ_R − φ_L) is vacuumDipole(def, <the '${right.material}' side>, <the '${left.material}' side>), this one's negative`);
+  }
+  return d;
 }
 /**
  * A zeroCharge (V − φ_edge at zero charge, V) for a conductor of work function W (V) against inside

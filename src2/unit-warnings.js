@@ -8,9 +8,9 @@
 // interfaces["Pt|water"].capacitance.C, contacts.left.bath.c.Na+, ports.WE.area), message that path,
 // ': ', what it is and the unit meant (the kit's units helper that converts), code 'units.' and the
 // quantity (T, concentration, D, mu0, epsr, conductivity, length, charge, capacitance, k0, lambda,
-// area, V, flux). Heuristics only: a warning is a prompt to check, never an error, and nothing is
-// refused (a malformed definition is compile's to refuse; what isn't where it's looked for is passed
-// over). SI is K, m, mol/m³, J/mol, m²/s, F/m², C/m³, mol/(m²·s). The thresholds are 1.x's: T < 60 K
+// area, V, flux). Heuristics only: a warning is a prompt to check, never an error, and nothing in the
+// definition is refused (a malformed definition is compile's to refuse; what isn't where it's looked
+// for is passed over); a second argument is, a KitError (it takes no options). SI is K, m, mol/m³, J/mol, m²/s, F/m², C/m³, mol/(m²·s). The thresholds are 1.x's: T < 60 K
 // or > 5000 K; a concentration (cRef, c0, a bath's, donors, acceptors, SRH's n₁) over 1e6 mol/m³
 // (1000 M: a per-cm³ number typed in); D > 1 m²/s, an ion's (charged, not e⁻ or h⁺) > 1e-7; μ° ≠ 0
 // under 2000 J/mol (eV or kJ/mol typed in) or over 1e7; ε_r in (0, 1); a conductivity over 1e9 S/m;
@@ -20,7 +20,7 @@
 // J/mol (eV typed in); a port's area in (0, 100) m²/m³ (cm²/cm³ typed in); a terminal's V over 50 V.
 // New in 2.0: a light source's flux over 10 mol/(m²·s) (some 1500 suns: photons per cm²·s typed in).
 import { FARADAY, AVOGADRO } from './constants.js';
-import { isObj } from './kit-error.js';
+import { isObj, KitError } from './kit-error.js';
 
 const fmt = (v) => (Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-2 && v !== 0) ? v.toExponential(2) : String(+v.toPrecision(3)));
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -34,6 +34,8 @@ const key = (k) => (/^[A-Za-z_$][\w$]*$/.test(k) ? `.${k}` : `[${JSON.stringify(
  * @returns {{ code: string, message: string, where: string }[]}
  */
 export function unitWarnings(def) {
+  // (it takes no options: a second argument was dropped silently)
+  if (arguments.length > 1) throw new KitError('unitWarnings(def) takes the definition alone (a device\'s is dev.definition)');
   const out = [];
   if (!isObj(def)) return out;
   const warn = (code, where, msg) => out.push({ code: `units.${code}`, message: `${where}: ${msg}`, where });
