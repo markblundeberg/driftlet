@@ -191,8 +191,9 @@ or lacks throws its form when read.
 1.x's `advance(tEnd, opts)` took an absolute end time and traced every accepted step. 2.0's takes
 `{ from, by }` (a duration) or `{ from, to }` (a time on the state's clock), a waveform as a control
 of the call (`V: { right: ramp(…) }`: never in the definition), and records only what you ask for,
-`record: { every }` or `{ times }`, each time landed on exactly (under `promise: false`, below, a time
-inside a step is read from the step's interpolant). The trace's terminals are by name
+`record: { every }` or `{ times }`. Each time is landed on, with requests near a breakpoint
+coalescing on its left side at a jump (under `promise: false`, below, a time inside a step is read
+from the step's interpolant). The trace's terminals are by name
 and into the device; the charge each passed since the call began is `passed`.
 
 ```js 1.x
@@ -236,7 +237,12 @@ What the 1.x spellings meet:
 
 The clock is the state's, as in 1.x: a waveform's `t`, `record.times` and `to` are absolute. A
 second `advance` handed the same `pulse` finds it in the past; the kit's `shift(wave, r)` starts a
-waveform at a result's time.
+waveform at a result's time. `by: 0` and `to: r.time` apply a drive jump at the same time as
+the starting state. A positive `by`, unlike 1.x's absolute `advance(tEnd)`, lets the solver check
+the intended duration before adding it to the clock. 2.0 refuses the call if the clock stays put
+or the represented duration differs by more than 0.1%. Smaller changes are accepted, with the
+accuracy promise at the reported time. For a fast pulse late in a run, express the protocol on a
+local clock near zero and track the absolute time separately.
 
 ### 5. Answers that move without an error
 

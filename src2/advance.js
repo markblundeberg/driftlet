@@ -416,7 +416,9 @@
 // and (h·I + b·ΔQ_prev)/a under BDF2 (record, below), and each jump's impulse whole; a call that
 // continues another's BDF2 history takes that call's last ΔQ from state.history.charge, so passed
 // closes over a chain of calls as over one (to 1e-15 of the plates' charge). A time within
-// a few ulps of a breakpoint is that breakpoint, reported at it; one at a jump is its left side.
+// a few ulps of an interior breakpoint is that breakpoint, reported once, on its left at a jump.
+// Exact breakpoints and the call's end each keep their own reading. A positive record.every that
+// cannot advance the starting clock is refused.
 // (Recording by chunks restarted the step at every call: the Stage 3 draft's Fe CV took 40,598
 // steps for a point a millivolt, recorded here in 1,708, against 1,145 unrecorded.)
 //
@@ -441,17 +443,24 @@
 // displacement over that step, read from a side's balance with the step's storage change, as its
 // terminal currents are (solution() reports them as faces). It owns its buffers and one previous sample at most. It is structured-cloneable
 // and can be passed back for BDF2 history. No state is returned on failure. A call of no duration
-// (t1 === t0: by 0, to the state's own time, or a span under the clock's resolution at t0, 1e-20 s at
-// 1 ms) initializes and qualifies the state without advancing; with a new drive it returns the state
+// (by: 0 or to the state's own time) initializes and qualifies the state without advancing; with a new
+// drive it returns the state
 // just after the jump, t0⁺: the projection at fixed inventories, its impulse whole (state.impulses), its
 // currents the state's reading there (no step's ledger or resolution), status 'stepped', and history
 // { gaussFirst: true } where the jump took Gauss's stable form, so the next call's steps begin in it as
 // the one call's would (cell 8 by 0 then to 10 ps is the one call to 10 ps, to the bit, at rtol 1e-8 and
 // 1e-10). That can surprise: "by: 0" changes the state. But a jump is instantaneous, and t0⁺ is the only
 // state a call of no duration with a new V can mean; the old one, returned ok with the new V dropped, was
-// a silent wrong answer (a floating gate unmoved by a 0.05 V jump at 1e-20 s: 2.0/dec3c-advance). A
-// caller who wants the drive changed without its impulse has no such call: the drive at t0 is the
-// call's, and its change is a jump. Each interval owns its work arrays.
+// a silent wrong answer. The drive at t0 is the call's, and its change is a jump.
+//
+// The facade checks positive by before stepping: the clock must advance, and (t0 + by) − t0 must
+// be within 0.1% of by. At t0 = 1e6 s, a request for 0.6 ulp rounds 67% long; on cell 8 that
+// change in duration alone moves φ by 344× its (rtol + atol) RT scale at rtol 1e-8. At this end of
+// the relaxation φ crosses one scale at about 0.12% span error. The cutoff catches gross clock
+// rounding, independently of integration tolerance. For accepted calls the promise is at the
+// reported time: e.g. by 1e-3 s rounds 4.75e-8 relative at t0 = 1e6 s and goes through. For to
+// and record's explicit times the caller passes absolute numbers, already rounded by JavaScript.
+// Each interval owns its work arrays.
 import { told, namedError, named, nodeWords } from './names.js';
 import { optionsProblem as unknownOption } from './options.js';
 import { atCall, fillControls } from './carry.js';
@@ -611,10 +620,27 @@ function bdf2Ratio(h, last, end, time) {
   return h <= 2 * last + Math.min(uncertainty, last / 8);
 }
 
+// The distance to the next binary64 timestamp on the clock, used in refusals.
+function clockResolution(time) {
+  if (time === 0) return Number.MIN_VALUE;
+  const bits = new DataView(new ArrayBuffer(8));
+  bits.setFloat64(0, time);
+  bits.setBigUint64(0, bits.getBigUint64(0) + (time > 0 ? 1n : -1n));
+  return bits.getFloat64(0) - time;
+}
+
+// The facade still knows the requested duration. The integrator below takes absolute times.
+export function clockSpanProblem(t0, t1, by) {
+  if (!(by > 0 && Number.isFinite(t0) && Number.isFinite(t1))) return null;
+  const span = t1 - t0, relative = Math.abs(span - by) / by;
+  if (relative <= 1e-3 && span > 0) return null;
+  return `by: requested ${by} s at t=${t0} s, which rounds to ${span} s (${(100 * relative).toPrecision(3)}% duration error, clock resolution ${clockResolution(t0)} s). Use a larger by or choose a later representable to. To keep the duration of a fast pulse, use a local clock near zero for the state, waveform and record times, and track the absolute time separately`;
+}
+
 // The times options.record asks a trace at: { every: Δt } (t0 + kΔt for k = 1, 2, … to t1, t1 itself
 // where the last falls within rounding of it) or { at: [t, …] } (each in (t0, t1], sorted, each once).
 // → null (no trace), the times, or a reason. (A cap of 1e7 times: each holds a sample per terminal.)
-function recordTimes(record, t0, t1) {
+function recordTimes(record, t0, t1, edges) {
   if (record === undefined) return null;
   if (record === null || typeof record !== 'object' || Array.isArray(record)) return 'record must be { every: Δt } or { at: [t, …] } (times on the state\'s clock, s)';
   // (and probe, a function of a landing's state returning a list of numbers: the facade's record.probes)
@@ -625,25 +651,38 @@ function recordTimes(record, t0, t1) {
   if (record.every !== undefined) {
     const dt = record.every;
     if (!(typeof dt === 'number' && Number.isFinite(dt) && dt > 0)) return `record.every must be a positive spacing in s, got ${dt}`;
-    // (counted at the clock's resolution: (t1 − t0)/Δt at t0 = 12.5 s and Δt = 3e-7 s came to
-    // 9.99999999 and dropped the last point)
+    if (t1 > t0 && t0 + dt === t0) return `record.every: ${dt} s at t=${t0} s cannot advance the clock (clock resolution ${clockResolution(t0)} s). Use a larger spacing or record explicit times on a local clock near zero`;
+    // Count at the clock's resolution, without bringing in extra grid points when Δt is small.
     const clock = 64 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(t1));
-    const n = Math.floor((t1 - t0 + clock) / dt + 1e-9);
+    const n = Math.floor((t1 - t0 + Math.min(clock, dt / 2)) / dt + 1e-9);
     if (n > 1e7) return `record.every: ${n} times from t0 to t1 (at most 1e7)`;
     times = [];
     for (let k = 1; k <= n; k++) {
       const t = t0 + k * dt;
-      times.push(t > t1 || Math.abs(t - t1) <= clock + 4 * Number.EPSILON * Math.abs(t1) * k ? t1 : t);
+      const last = Math.abs(t - t1) <= Math.min(dt / 2, clock + 4 * Number.EPSILON * Math.abs(t1) * k);
+      times.push(t > t1 || last ? t1 : t);
     }
   } else {
     if (!(Array.isArray(record.at) || ArrayBuffer.isView(record.at))) return 'record.at must be a list of times (s, on the state\'s clock)';
     if (record.at.length > 1e7) return `record.at: ${record.at.length} times (at most 1e7)`;
     for (const t of record.at) if (!(typeof t === 'number' && t > t0 && t <= t1)) return `record.at: each time is after the call's start and no later than its end (${t0} < t ≤ ${t1} s), got ${t}`;
-    times = [...new Set(record.at)].sort((a, b) => a - b);
+    times = Array.from(record.at);
   }
-  // (and t1 always, the call's end: a trace whose last time fell short of it read as the call's total)
-  if (times.at(-1) !== t1) times.push(t1);
-  return times;
+  // Land near an interior breakpoint on its left. Keep the nearest one if their rounding
+  // neighborhoods overlap, and keep the call's end even if it is close to an earlier breakpoint.
+  for (let k = 0; k < times.length; k++) {
+    const t = times[k];
+    if (t === t1) continue;
+    let nearest = t, distance = Infinity;
+    for (const e of edges) {
+      if (e === t0) continue;
+      const d = Math.abs(t - e);
+      if (d < distance && d <= 64 * Number.EPSILON * Math.abs(e)) { nearest = e; distance = d; }
+    }
+    times[k] = nearest;
+  }
+  times.push(t1);
+  return [...new Set(times)].sort((a, b) => a - b);
 }
 
 // A cold start (state null) and a jump are each projected in one Newton solve, with no
@@ -730,11 +769,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   }
   const edges = [...new Set(opts.breakpoints ?? [])].filter((t) => t >= t0 && t <= t1).sort((a, b) => a - b);
   // the times a trace lands on (recordTimes): each step ending past the next is cut to end on it
-  const recorded = recordTimes(opts.record, t0, t1);
+  const recorded = recordTimes(opts.record, t0, t1, edges);
   if (typeof recorded === 'string') return fail(recorded);
-  // (a record time within a few ulps of a breakpoint is that breakpoint: 600 × 0.01 s and a sweep's
-  // turn at 12/2 s differ in the last bit, and the sliver step between them underflowed)
-  if (recorded) for (let k = 0; k < recorded.length; k++) for (const e of edges) if (Math.abs(recorded[k] - e) <= 64 * Number.EPSILON * Math.abs(e)) recorded[k] = e;
   // a null start where a terminal holds a current: the device at rest, those terminals open; but
   // where the definition writes a region's c0 (a number or a profile: the composition the user
   // means), the null state is its seeds, projected as at a held voltage, with each terminal whose V
@@ -1785,8 +1821,8 @@ function attemptRun(model, state, drive, options, control, leases) {
       trace.prev[k] = dq;
     }
     trace.havePrev = true;
-    // (each record time this step ended on: one, or an edge's or t1's that is also a record time)
-    // (and one within a few ulps past it, which no step could end on: the same instant)
+    // Near-breakpoint times have already been snapped, so a pending time past this step's
+    // reported end needs its own reading, even a single ulp away.
     // (the current at a landing is the state's reading, refreshed there with its carried error and its
     // resolution, as at the call's end: two factorizations a landing (the resolution reads the step's own
     // last factor, where it is live); where it can't be read, the
@@ -1795,9 +1831,10 @@ function attemptRun(model, state, drive, options, control, leases) {
     // alone, the reverse diode's step recorded at 9.8e-11 s in a call to 1e-7 s landed 6.4% and 7.5%
     // off at rtol 1e-3 and 1e-4, 69× and 813× its scale, ok: the review's F2)
     let reading;
-    while (trace.next < recorded.length && recorded[trace.next] <= time + 64 * Number.EPSILON * Math.abs(time)) {
-      if (dense && recorded[trace.next] < time - 64 * Number.EPSILON * Math.abs(time)) { denseRecord(recorded[trace.next++], h, q, hp); continue; }
-      trace.t.push(recorded[trace.next++]);
+    while (trace.next < recorded.length && recorded[trace.next] <= time) {
+      const at = recorded[trace.next++];
+      if (dense && at < time) { denseRecord(at, h, q, hp); continue; }
+      trace.t.push(at);
       if (reading === undefined && !promised) reading = null; // (the step's ledger current)
       if (reading === undefined) {
         reading = finalReading(true);
@@ -2200,8 +2237,8 @@ function attemptRun(model, state, drive, options, control, leases) {
       return fail(`the voltage jump at t=${time}: ${error.message}${JUMP_HINT}`);
     }
   }
-  // A call of no duration (by: 0, to the state's own time, or a span under the clock's resolution at
-  // t0, which leaves t1 === t0) with a new drive returns the state just after the jump, t0⁺: a jump is
+  // A call of no duration (by: 0 or to the state's own time) with a new drive returns the state
+  // just after the jump, t0⁺: a jump is
   // instantaneous, and its impulse whole is the call's (before, the old state came back ok, its V and
   // controls the old drive's: the new V dropped in silence, 2.0/dec3c-advance)
   let jumpedOnly = false;

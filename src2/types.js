@@ -269,8 +269,10 @@
 
 /**
  * advance() takes by (a duration, s) or to (a time on the state's clock, s), one of them. record
- * gives a trace at every Δt or at the listed times, with probes. rtol is its relative accuracy
- * (1e-3): at the end, each current within rtol of itself, each stored amount within rtol of itself (+
+ * gives a trace at every Δt or at the listed times, with probes. A positive duration by that
+ * cannot advance the clock or is rounded by more than 0.1% of itself is refused. rtol is the
+ * integration accuracy at the reported time (1e-3): each current within rtol of itself, each stored
+ * amount within rtol of itself (+
  * numerics.concentrationAtol's floor, where set), each potential within (rtol + atol) RT (past 40 RT of
  * motion since the promise began, rtol/40 of its largest excursion, which stays until a solve), within
  * 3× (a current or a floating V over it refuses; the state over it warns, advance.state-error).

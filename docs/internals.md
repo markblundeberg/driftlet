@@ -1039,11 +1039,15 @@ estimate in a promised chain still refuses. An adaptive per-step frame also carr
 next proposal. BDF2 uses the actual last step for its time formula, and the next trial still takes
 the new call's step limits and error test. A waveform knot at the start of a per-step frame restarts
 its history. A jump of the drive projects the new start and limits the adaptive trial by the new
-starting step. A call of no duration (`by: 0`, `to` the state's own time, or a span under the clock's
-resolution at its start) with a new drive returns that projection, the state just after the jump with
-its impulse whole, and hands the next call the stable form in `history: { gaussFirst: true }`, so by 0
-then on is the one call (before, it returned the old state, the new drive dropped, ok). Asked for (`chordFinish:
-true`, off by default), a point that passes its rows after a full step is confirmed by the chord
+starting step. A call of no duration (`by: 0` or `to` the state's own time) with a new drive returns
+that projection, the state just after the jump with its impulse whole, and hands the next call the
+stable form in `history: { gaussFirst: true }`, so by 0 then on is the one call. The facade refuses
+a positive `by` that cannot move the clock or whose represented duration, $`(t_0 + \mathtt{by}) - t_0`$,
+differs from the request by more than 0.1%. The refusal gives the requested and represented durations,
+the clock's resolution at the start and a remedy. The accuracy promise for an accepted call is at
+its reported time.
+
+Asked for (`chordFinish: true`, off by default), a point that passes its rows after a full step is confirmed by the chord
 correction, the last factor's, where that is below 1e-3 of `stepTol` and a quarter of the step before
 it, instead of a new factorization: a third of advance's factorizations, states within ~1e-9 RT of
 the default's on the suite. It is off by default because it can certify a point a fresh factor
@@ -1460,8 +1464,11 @@ written. test2/readouts.test.js holds each against a second route: c against the
 and φ, Vstd's gap against the band data, each carrier's supplies against what recombines, SRH's rate
 against its closed form in c, and a face reaction's against the Fe cell's current.
 
-`advance`'s `record` (`{ every }` or `{ at }`) lands on each time inside the one call, the step
-that would cross it cut to end there (or, under two steps away, reached in two even steps), with no
+`advance`'s `record` (`{ every }` or `{ at }`, the facade's `{ times }`) lands on each time inside
+the call. A positive `every` that cannot move the starting clock on a call with a positive
+duration is refused. Record times within rounding of an interior breakpoint land once on the
+nearest breakpoint, taking its left reading at a jump. An exact breakpoint and the end each
+keep their own reading. The step that would cross a record time is cut to end there (or, under two steps away, reached in two even steps), with no
 breakpoint: the history and the step control carry on through it; a fixed step lands on its own
 grid at the clock's resolution. Under `promise: false` a time inside a step is read from that step's
 interpolant instead (`denseRecord`: a BDF2 step's passed charge the quadratic through the last three
