@@ -764,7 +764,7 @@ export function advance(model, state, drive, options) {
     if (at.reason) return told(model?.spec, { ok: false, reason: at.reason, diagnostics: {} });
     const own = at.state?.controls;
     const d = typeof drive === 'function' ? (t, side) => fillControls(at.model, drive(t, side), own) : at.controls;
-    // (a switch named at the call says what its carry said: the BDF2 history not carried, carry.restart)
+    // (a switch named at the call says what its carry said, but carry.restart: the call's own restart, D15)
     const r = advanceRun(at.model, at.state, d, options);
     if (at.warnings?.length && r.ok) r.warnings = [...at.warnings, ...(r.warnings ?? [])];
     return told(at.model?.spec, r);

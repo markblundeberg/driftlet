@@ -1586,8 +1586,9 @@ Notes:
   the side); `{ x, quantity: 'phi' }` the potential there; `{ interface: 'A|B', flux: 'K+' }` a
   species' flux through a face (mol/(m²·s), toward +x); `{ interface: 'A|B', gate: 'm' }` a
   gate's fraction open.
-- **A switch of a drive's kind** (a held voltage to a current) restarts the step history, with
-  the warning `carry.restart`: the next step is backward Euler.
+- **A switch of a drive's kind** (a held voltage to a current) restarts the step history: the
+  next step is backward Euler. That is the call's own doing, and the promise holds across it, so
+  nothing is said (the warning `carry.restart` is for a carry onto a new device).
 
 ### impedance
 

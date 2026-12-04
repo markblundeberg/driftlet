@@ -102,3 +102,26 @@ test('D13: inner takes the side\'s region name, inner: { sol: … } the same pla
   const same = compile(def({ right: plane }, ['Pt', 'right'])).solve();
   assert.ok(same.ok, same.reason);
 });
+
+test('D15: a V→I switch the call names (a current pulse from a held transient) warns nothing; a carry onto a new device still says carry.restart', async () => {
+  const { units } = await import('../src2/index.js');
+  const { ohmic, semiconductor } = kit;
+  const def = { T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], grid: { hmin: 1e-9, hmax: 20e-9 } };
+  const dev = compile(def), rest = dev.solve();
+  // a state with step history: 1 ns after a step to 0.3 V
+  const moving = dev.advance({ from: rest, by: 1e-9, V: { right: 0.3 } });
+  assert.ok(moving.ok && moving.state.history?.step !== undefined, moving.reason);
+  const pulse = dev.advance({ from: moving, by: 1e-9, I: { right: moving.terminals.right.current } });
+  assert.ok(pulse.ok, pulse.reason);
+  assert.deepEqual(pulse.warnings.map((w) => w.code), []);
+  // and back, I→V
+  const back = dev.advance({ from: pulse, by: 1e-9, V: { right: 0.3 } });
+  assert.ok(back.ok, back.reason);
+  assert.deepEqual(back.warnings.map((w) => w.code), []);
+  // onto a regrid, the history isn't carried and that is said
+  const fine = dev.regrid({ hmin: 1e-9, hmax: 10e-9 });
+  const carried = fine.carry(moving);
+  assert.equal(carried.restarted, true);
+  assert.ok(carried.warnings.some((w) => w.code === 'carry.restart' && /onto a new device/.test(w.message)));
+});
