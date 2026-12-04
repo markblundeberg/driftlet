@@ -34,7 +34,8 @@
 //   period }), ramp({ from, to, duration, start = 0 }), as 1.x's. The clock is absolute (D12), so a
 //   second advance handed the same pulse finds it in the past and a second ramp is a step to its end:
 //   shift(wave, by) is the wave moved later by by (s), or started at a result's or state's time
-//   (shift(pulse({ start: 1e-3, … }), r): 1 ms after r), the spelling for "from now".
+//   (shift(pulse({ start: 1e-3, … }), r): 1 ms after r), the spelling for "from now"; refused where
+//   the clock there would move a segment's length by more than 1e-3 of it (advance's bound on a by).
 // - tabulate(f, { x0, x1, n = 201 }) → { x, values }: f at n evenly spaced x from x0 to x1, the
 //   table a definition takes in place of a function (c0, a grade, a fixed-charge profile: D7).
 // - semiconductor(name, { T = 300, material }) (src2/data.js: Green's silicon, Sze's Ge and GaAs,
@@ -322,7 +323,23 @@ export function shift(wave, by) {
   // (a result's clock, or a state's: a solve's state carries none, its advance starting at 0)
   const t0 = num(by) ? by : isObj(by) && (num(by.time) || (by.time === undefined && (by.u !== undefined || by.kind !== undefined))) ? by.time ?? 0 : NaN;
   need(num(t0), `shift(wave, by): by is a time (s) or a result to start from (shift(wave, r) starts the wave at r.time), got ${typeof by === 'object' ? 'an object with no time' : by}`);
-  return { ...wave, t: wave.t.map((t) => t + t0), values: [...wave.values] };
+  const t = wave.t.map((tk) => tk + t0);
+  // (late on the clock a short segment rounds away: a 10 ns ramp at t = 1e9 s, where the clock's
+  // resolution is 1.2e-7 s, became a step, silently. Refused past advance's own bound on a by, 1e-3 of
+  // the segment's length: the docs-kit port's item 9)
+  for (let k = 0; k + 1 < t.length; k++) {
+    const was = wave.t[k + 1] - wave.t[k], is = t[k + 1] - t[k];
+    need(!(was > 0) || Math.abs(is - was) <= 1e-3 * was, `shift: at ${t0} s the wave's segment from ${wave.t[k]} to ${wave.t[k + 1]} s (${was} s long) rounds to ${is} s on the clock (its resolution there ${resolution(t[k])} s)${is === 0 ? ', a step where the wave ramps' : ''}: run the transient on a local clock near zero (a state from a solve starts at 0) and keep the absolute time yourself, or lengthen the segment`);
+  }
+  return { ...wave, t, values: [...wave.values] };
+}
+// the distance to the next binary64 time above |t| (as advance.js's clockResolution, for a message)
+function resolution(time) {
+  if (time === 0) return Number.MIN_VALUE;
+  const bits = new DataView(new ArrayBuffer(8));
+  bits.setFloat64(0, Math.abs(time));
+  bits.setBigUint64(0, bits.getBigUint64(0) + 1n);
+  return bits.getFloat64(0) - Math.abs(time);
 }
 
 /**

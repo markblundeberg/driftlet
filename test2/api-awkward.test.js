@@ -96,3 +96,20 @@ test('a material given by two library pieces is refused saying how to add a spec
   lib.species.push({ name: 'H2', z: 0, cRef: 1 });
   assert.ok(compile(def([lib])).solve().ok);
 });
+
+test('shift() refuses a wave whose segment rounds away late on the clock (a 10 ns ramp at t = 1e9 s became a step, silently), and keeps one it moves exactly', () => {
+  const { shift, ramp, pulse } = kit;
+  const r = ramp({ from: 0, to: 0.1, duration: 10e-9 });
+  // (at 1e9 s the clock's resolution is 2^-23 s = 1.19e-7 s: 1e9 + 1e-8 is 1e9)
+  assert.equal(1e9 + 10e-9, 1e9);
+  kitError(() => shift(r, 1e9), /^shift: at 1000000000 s the wave's segment from 0 to 1e-8 s \(1e-8 s long\) rounds to 0 s on the clock \(its resolution there 1\.1920928955078125e-7 s\), a step where the wave ramps: run the transient on a local clock near zero/);
+  // (and short of a step: 2 µs at 1e9 s rounds by up to 6e-8 s, 3%, past 1e-3)
+  kitError(() => shift(ramp({ from: 0, to: 0.1, duration: 2e-6 }), 1e9), /rounds to [0-9.e-]+ s on the clock/);
+  // a result's time, as shift(wave, r)
+  kitError(() => shift(r, { time: 1e9, kind: 'advance' }), /^shift: at 1000000000 s/);
+  // kept: a step (two points at one time) stays a step; segments moved within 1e-3 pass
+  const p = shift(pulse({ start: 1e-3, width: 1e-3, amplitude: 1 }), 5);
+  assert.deepEqual(p.t, [5.001, 5.001, 5.002, 5.002]);
+  assert.deepEqual(shift(r, 1).t, [1, 1 + 10e-9]);
+  assert.deepEqual(shift(ramp({ from: 0, to: 1, duration: 1 }), 1e9).t, [1e9, 1e9 + 1]);
+});
