@@ -393,6 +393,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | a material's data for another T (warned) | refused | `DefinitionError: materials.Si: its data are for 300 K and the device is at 350 K: make the material at 350 K…` |
 | a region with no `name` | `name` required | change 1 |
 | `c0` as a function | a table `{ x, values }` in device x; kit `tabulate(f, { x0, x1 })` | refused, naming `tabulate()` |
+| a `c0` that isn't neutral in a strictly neutral region (ε = 0), refused with the definition | compiled; a cold `advance` refuses it at its start (it keeps each node's `c0`, and ε = 0 holds no charge) | `r.ok` false, `r.reason` "the Gauss-consistent start: the c0 written is charged at φ at x = … (Σ z·c … mol/m³ there), in a strictly neutral region (ε = 0), which holds no charge…" |
 | `grade: { 'e-': …, epsr }` | `grade: { species: { 'e-': … }, epsr }` | `DefinitionError: regions[0].grade.e-: grade's species moved under grade.species in 2.0…` |
 | `interfaces: [f0, f1, …]` | `interfaces: { 'A\|B': … }` (the array still read) | — |
 | a face's or contact's `phi: { type: 'capacitive', C }`, `zeroCharge` | `capacitance: { C, zeroCharge }` | `DefinitionError: contacts.left.phi: { type: 'capacitive', C } became capacitance: { C, zeroCharge } in 2.0 (zeroCharge inside it, as at a port)` |

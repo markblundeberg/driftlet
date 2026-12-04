@@ -188,7 +188,9 @@ regions: [
     chosen node by node for local neutrality, so a mobile counter-ion follows the profile
     (electrons follow an injected hole packet). That fill-in is right in a quasi-neutral bulk
     (it's what dielectric relaxation would do), not where the rest state carries charge: a packet
-    laid into a junction starts with the junction itself unformed.
+    laid into a junction starts with the junction itself unformed. In a strictly neutral region
+    (ε = 0) a `c0` that isn't neutral (Σ z·c0 with the region's fixed charge) has nowhere to put
+    its charge, and a cold `advance()` refuses it, naming the node.
   - **The grid isn't refined to fit a profile.** Where it's steeper than the cells under it, the
     start is the profile sampled at the nodes, something else, and nothing warns: give the
     region a grid that resolves it.

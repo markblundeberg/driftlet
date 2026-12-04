@@ -588,7 +588,8 @@ underflows. A non-convex Redlich–Kister is refused at construction. With μ̄ 
 isotherm has three compositions at one level inside the loop, so no state can sit on the
 unstable branch, and the condition is a property of the parameters. Debye–Hückel's dilute branch
 folds at high ionic strength. A level past the fold has no composition, and the cold start names
-it; conditions.js refuses a state within 1e-6 of the fold (Δ/2κ, statistics.js dhMargin, whose κ
+it (its φ̂ search, start.js bisect, scans at half a unit where its doubling steps jump over the
+window in which every ion is short of the fold: 10 mM HCl's is 11 RT wide, 58 RT from 0); conditions.js refuses a state within 1e-6 of the fold (Δ/2κ, statistics.js dhMargin, whose κ
 reaches that margin by Newton from below where the fixed point crawls: it gave up at about 0.01, 2%
 short in ionic strength, until the ports review's seams fixes; test2/statistics.test.js), and a
 driver whose step crossed it names it where it said "overflows". Short of the fold the law can be
@@ -731,8 +732,17 @@ longer climbs an exponential's side in the projection's Newton; its local neutra
 seeded charged store at its seed where the box keeps another that follows φ̂ (not in a diffuse
 layer's edge box, whose excess would be that one: the salt cell cold at 0.5 V stalled), so a c0 for one carrier
 starts neutral around it, the others following (a Ge bar's hole packet had started charged, its
-electrons flat beneath it: test2/haynes-shockley.test.js, 1.x's start). test2/c0.test.js and
-flow.test.js's pulse (a Gaussian's centre at x₀ + vt, its spread √(2Dt), second order) hold it.
+electrons flat beneath it: test2/haynes-shockley.test.js, 1.x's start). A charged store the
+projection keeps at its seed (its compartment unheld, its box free of a diffuse layer's excess)
+starts at its seed's level where a reaction would set it at zero affinity, and a row two such
+stores share (the half-boxes at a face between regions) where they hold their seeds' total: a
+trace of Fe²⁺ beside an iron port had started 21 RT above its seed. The projection's pins (a
+held current's terminals at their V at rest) are the cold guess's terminal voltages too, so the
+levels a port's hold feeds start from the V̂ the projection holds. Each closed cluster's net
+charge is checked after it converges: a `c0` charged in a strictly neutral region is refused,
+naming the node, where it had passed with its charge into the first steps. test2/c0.test.js,
+test2/cold-starts.test.js and flow.test.js's pulse (a Gaussian's centre at x₀ + vt, its spread
+√(2Dt), second order) hold it.
 
 A material's `maxwellStefan: { closure, D: { 'A|B': Đ } }` replaces its species' own D with a
 concentrated mixture's transport (src2/stefan.js): every species of the material takes part and
@@ -875,7 +885,9 @@ state's level beside it with it), and caps an iteration at 10 in the largest cha
 input rather than of a potential: a jump moves every potential together while the kept amounts fix
 each ζ, so a diode takes a 0.2 → −50 V jump, its impulse the geometric capacitor's ε·ΔV/L. The
 cold start and a jump are each one Newton solve with no continuation; where it fails, the refusal
-says what reaches the drive instead (steady's state, or a ramp). `state.impulses` lists the jump
+says what reaches the drive instead (steady's state, or a ramp), and a null start's step failure
+says so only within its first 100 accepted steps, where the steps can still be following the cold
+guess's relaxation. `state.impulses` lists the jump
 time and each terminal's instantaneous charge in C/m². The first step measures regular current from the projected state,
 and the next step uses BDF2 if its ratio is eligible. Fixed steps use `step` in seconds.
 If fixed-step Newton stalls or a species cut fails its audit, the driver can retry the same

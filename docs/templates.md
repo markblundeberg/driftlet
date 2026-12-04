@@ -186,7 +186,7 @@ const reactions = [
   { equation: 'O2 + 2 H2O + 4 e- = 4 OH-', fixed: { H2O }, k0: 3e-9, alpha: 0.125 }, // H2O: water's μ, −237.129 kJ/mol
 ];
 const r = Array.from({ length: 61 }, (_, j) => (j / 60) * R);
-const idle = compile({
+const dev = compile({
   T,
   library: [lib],
   geometry: { area: { x: r, values: r.map((x) => 2 * Math.PI * x * height(x)) } }, // ions squeeze through the thin rim
@@ -202,14 +202,11 @@ const idle = compile({
     V: 0, // the only metal and the only path for current, so it passes none: held, it fixes the level φ is read against
     area: 1 / height(r), // m² of iron per m³ of water
     capacitance: { C: 0.2, zeroCharge: -0.4 }, // the double layer: the potential moves continuously
-    reactions: [], // added below
+    reactions,
   })),
   grid: { hmin: 5e-6, hmax: 60e-6, ratio: 1.2 },
 });
-// A cold advance doesn't start this device in 2.0.0 (its projection stalls on the trace ions), so
-// the run starts from the drop as it lands: the device without its reactions, solved, carried in.
-const dev = idle.edit(Object.fromEntries(rings.map(({ name }) => [`ports/${name}/reactions`, reactions])));
-const sol = dev.advance({ from: dev.carry(idle.solve()), by: 600 }); // ten minutes
+const sol = dev.advance({ by: 600 }); // ten minutes from the drop as it lands, the c0 written
 console.log(`iron at ${(-sol.phi[0]).toFixed(3)} V against the water at the centre (SHE, with table μ°)`); // => -0.423
 // each ring's net current into the water (A in all, with the geometry): anodic +
 console.log(rings.map(({ name }) => (1e6 * sol.terminals[name].current).toFixed(2)).join(', '), 'µA from the centre out'); // => 0.27, 0.77, 1.17, 1.28, 0.37, -3.85
@@ -333,10 +330,7 @@ $`(2t_+ - 1)/(2t_+)`$. Activity coefficients go on the water's `statistics`
 Between ideal solutions each end is `bath(c, { reference: 'Cl-' })`. A bath reads its levels
 through a statistics model only from 2.x (2.0.0 refuses it), so here each end is written out: Cl⁻
 held at the terminal's level, and H⁺ above it by HCl's chemical potential per charge,
-$`(\mu^\circ_{\mathrm{H^+}} + \mu^\circ_{\mathrm{Cl^-}} + 2RT\ln(\gamma_\pm c/c_{\mathrm{ref}}))/F`$. The cell's
-voltage doesn't depend on how HCl's μ° is anchored, so the two are set to 0, which keeps the
-written levels near φ = 0 (with the table's μ°, 2.0.0's cold start misses the 10 mM end under
-Debye–Hückel).
+$`(\mu^\circ_{\mathrm{H^+}} + \mu^\circ_{\mathrm{Cl^-}} + 2RT\ln(\gamma_\pm c/c_{\mathrm{ref}}))/F`$.
 
 ```js
 import { compile, FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from 'driftlet';
@@ -347,15 +341,15 @@ const tPlus = IONS['H+'].D / (IONS['H+'].D + IONS['Cl-'].D);
 for (const activity of [null, { type: 'debye-huckel', species: ['H+', 'Cl-'], epsr: 78.4, a: 0 }]) {
   // strictly neutral water, ε = 0: the junction is 2 mm wide, its double layers nothing to it
   const lib = aqueous(['H+', 'Cl-'], { epsr: 0 });
-  for (const ion of ['H+', 'Cl-']) lib.materials.water.species[ion].mu0 = 0; // HCl's μ° drops out of E
   if (activity) lib.materials.water.statistics = [activity];
+  const mu0 = (ion) => lib.materials.water.species[ion].mu0; // the table's, J/mol
   // the limiting law's ln γ± = −ℓ_B κ/2 (Bjerrum length, Debye κ) at c mol/m³ of HCl
   const eps = EPS0 * (activity?.epsr ?? 1), lB = FARADAY ** 2 / (4 * Math.PI * eps * RT * AVOGADRO);
   const lnGamma = (c) => (activity ? (-lB * Math.sqrt((2 * FARADAY ** 2 * c) / (eps * RT))) / 2 : 0);
   // an electrode reversible to Cl⁻ in c mol/m³ of HCl: V is Cl⁻'s level, and H⁺'s sits above it
   const electrode = (c, drive) => ({
     ...drive, terminal: 'Cl-', phi: 'bulk',
-    species: { 'Cl-': 'equilibrium', 'H+': { type: 'equilibrium', offset: (2 * RT * (Math.log(c / 1000) + lnGamma(c))) / FARADAY } },
+    species: { 'Cl-': 'equilibrium', 'H+': { type: 'equilibrium', offset: (mu0('H+') + mu0('Cl-') + 2 * RT * (Math.log(c / 1000) + lnGamma(c))) / FARADAY } },
   });
   const s = compile({
     T, library: [lib],
@@ -432,12 +426,14 @@ sum with the membrane's charging.
 `hodgkinHuxley`'s channels are linear, $`g(V - E)`$, as Hodgkin and Huxley wrote them; real
 channels pass ions by Goldman–Hodgkin–Katz, $`P`$ times `ghkCurrent`, which rectifies. Matched to
 their conductances at −65 mV, $`P = g\,(V - E)/`$`ghkCurrent(z, inside, outside, V, T)`, the GHK
-cell rests within 0.1 mV of the linear one but fires a lower spike: at positive V its Na⁺
-conductance is lower and its K⁺ conductance higher. Here the stimulus is a current into the
-cytoplasm through its bath, a pulse given to `advance` as a control.
+cell fires a lower spike than the linear one: at positive V its Na⁺ conductance is lower and its K⁺
+conductance higher. A pump-less cell has no steady rest (`solve()` finds the run-down one, every ion
+level across the membrane), so its transient starts cold, from the concentrations given, and settles
+for 20 ms before the stimulus: a pipette in the sealed cytoplasm passing K⁺, a port whose current is
+a control.
 
 ```js
-import { compile, units, FARADAY, GAS_CONSTANT } from 'driftlet';
+import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
 import { bath, aqueous, pulse, hodgkinHuxley, ghkCurrent } from 'driftlet/kit';
 
 const T = 279.45, VT = (GAS_CONSTANT * T) / FARADAY; // HH's 6.3 °C
@@ -451,7 +447,7 @@ const ghk = Object.fromEntries(Object.entries(hh.species).map(([ion, { G, gates 
   const E = (VT / z[ion]) * Math.log(out[ion] / inside[ion]); // its Nernst potential, inside less outside
   return [ion, { type: 'permeability', P: (G * (Vm - E)) / ghkCurrent(z[ion], inside[ion], out[ion], Vm, T), ...(gates && { gates }) }];
 }));
-const cell = (channels) => compile({
+const cell = compile({
   T,
   library: [water],
   regions: [
@@ -459,24 +455,22 @@ const cell = (channels) => compile({
     { name: 'cytoplasm', material: 'water', length: 20e-6, c0: inside },
   ],
   interfaces: {
-    'outside|cytoplasm': { capacitance: { C: 0.01 }, diffuse: { epsr: 78.4 }, gates: hh.gates, gating: { ...hh.gating, inside: 'cytoplasm' }, species: { ...channels, 'A-': 'blocked' } },
+    'outside|cytoplasm': { capacitance: { C: 0.01 }, diffuse: { epsr: 78.4 }, gates: hh.gates, gating: { ...hh.gating, inside: 'cytoplasm' }, species: { ...ghk, 'A-': 'blocked' } },
   },
-  contacts: { left: bath(out, { reference: 'phi', V: 0 }), right: bath(inside, { reference: 'phi', I: 0 }) }, // an electrode in each
+  contacts: { left: bath(out, { reference: 'phi', V: 0 }) }, // the cytoplasm's far end sealed
+  // the pipette: K⁺ in through a conductance from its terminal, held at a current
+  ports: { pipette: { region: 'cytoplasm', window: [20e-6, 25e-6], terminal: 'K+', species: { 'K+': { type: 'conductance', G: 1e6 } }, I: 0 } },
   grid: { hmin: 50e-9, hmax: 1e-6 },
 });
-for (const [name, channels] of [['GHK', ghk], ['linear', hh.species]]) {
-  const dev = cell(channels), rest = dev.solve(); // the cytoplasm's bath holds its composition: a rest to solve for
-  const stimulus = pulse({ start: 0.5e-3, width: 1e-3, amplitude: units.uAperCm2(10) }); // into the cytoplasm
-  const run = dev.advance({ from: rest, by: 4e-3, I: { right: stimulus }, record: { every: 0.02e-3 } });
-  const V = run.trace.terminals.right.V; // V_m, bath to bath
-  console.log(`${name}: rest ${(1e3 * rest.terminals.right.V).toFixed(1)} mV, peak ${(1e3 * Math.max(...V)).toFixed(1)} mV`); // => GHK: rest -62.6 mV, peak 12.7 mV, linear: rest -62.5 mV, peak 38.3 mV
-}
+const stimulus = pulse({ start: 20e-3, width: 1e-3, amplitude: 0.1 }); // 10 µA/cm² of K⁺ for 1 ms at 20 ms
+const run = cell.advance({ by: 30e-3, I: { pipette: stimulus }, promise: false, record: { every: 0.05e-3, probes: [{ x: 15e-6, quantity: 'phi' }] } });
+const V = run.trace.probes[0]; // V_m: φ in the cytoplasm, the bath's at 0
+console.log(`before the stimulus ${(1e3 * V[399]).toFixed(1)} mV, peak ${(1e3 * Math.max(...V)).toFixed(1)} mV`); // => -61.9, 12.8
 ```
 
-The bath in the cytoplasm holds its composition, so the cell has a resting steady state to solve
-for. A sealed cell without pumps has none (`solve()` finds the run-down one, every ion level
-across the membrane); its transient starts cold, from the concentrations given, as the axon below
-does.
+With `hh.species` in place of `ghk` (the linear channels) the same cell rests at −61.5 mV and peaks
+at 38.4 mV. `promise: false` (as in the axon below) runs this in a fifth of the factorizations; with
+the promise the GHK cell reads the same to the 0.1 mV printed (the linear peak 38.3 mV).
 
 ## an action potential travelling along an axon
 
