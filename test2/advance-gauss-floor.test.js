@@ -62,7 +62,7 @@ test('clock span: positive by that rounds to zero refuses with or without a new 
     assert.equal(r.ok, false);
     assert.match(r.reason, /by.*1e-11 s.*t=1000000 s.*rounds to 0 s.*clock resolution/);
     assert.ok(r.reason.includes(`${clockUlp} s`), r.reason);
-    assert.match(r.reason, /local clock near zero/);
+    assert.match(r.reason, /retime\(r, 0\)/);
     assert.equal(r.diagnostics.accepted, 0);
     assert.throws(() => r.state, { name: 'ResultError' });
   }

@@ -22,6 +22,9 @@
 //   regrid(grid) → Device (same physics); edit(patch) → Device ('/'-paths by name, D8);
 //   carry(state) → a result whose state is the state on this device (D9), from the device this one
 //   was made from by regrid or edit (or any before it), by src2's carry rules (carry.js).
+// retime(state, t) (exported beside compile) → the same state on a clock that reads t now: every time it
+// carries, its BDF2 history's and impulses' too, moved together, so the next advance continues it as on
+// the old clock; a waveform's knots and record times are the caller's to shift (the kit's shift).
 // Where a call starts: from left out is cold (the definition's own start; start: 'cold'); from: r or
 // from: r.state is exactly that state and its drive (start: 'from'); from present but undefined or
 // null throws a CallError (a ramp loop's s.state after a failure would otherwise restart cold); a
@@ -72,7 +75,8 @@
 // { x, quantity: 'phi' }, { interface: 'A|B', flux | gate }: probes.js) read at each time landed on,
 // trace.probes[j][k], through the same readout as the result's, each checked by name before a step.
 // A positive by that cannot advance the clock or rounds by more than 0.1% is refused with its duration,
-// clock resolution and remedy (advance.js). The promise for an accepted call is at its reported time.
+// clock resolution and remedy, retime (advance.js): the cutoff guards a pulse's length, not accuracy,
+// and the promise for an accepted call is at its reported time.
 // A wrong call (an unknown option, the wrong type, from undefined, a foreign state, a 1.x spelling)
 // throws a CallError naming the fix; a call that runs and can't answer returns ok: false with its
 // reason. A result's readouts are lazy (one solution() on first read): x, phi, mu, c, V, Vstd, muStd,
@@ -462,6 +466,57 @@ function attachReadouts(r, model, state) {
 // A failed result given as from: what it lacks, and where a branch's traced points are
 export function failedFrom(verb, f) {
   return new ResultError(`${verb}: from is a failed ${f.kind}, which has no state: ${f.reason}${f.kind === 'branch' && f.points?.length ? ` (the ${f.points.length} points it traced before it stopped are steady states: from: r.points.at(-1).state)` : ''}`);
+}
+
+// --- a state's clock
+/**
+ * The same state on a clock that reads t now: every time the state carries moves by t − its time,
+ * together, so the next advance continues it as it would have on the old clock. Its BDF2 history keeps
+ * its steps exactly (each earlier sample's time is re-formed from t and them), and what its step control
+ * keeps of the past (an oscillation's turns, a passage through zero) and its impulses move with it.
+ * What the state doesn't hold is the caller's to shift by the same amount: a waveform's knots (the
+ * kit's shift(wave, t − r.time)), record times, and a trace already returned. Late on a clock its
+ * resolution distorts a short duration (advance refuses a by rounded past 0.1%); a long run with fast
+ * pulses late in it moves its state near zero for them. A state whose last step is under the
+ * clock's resolution at t can't keep its history there, and throws.
+ * @param {From} from a state (r.state) or a result with one
+ * @param {number} t the time its clock reads now (s)
+ * @returns {State}
+ */
+export function retime(from, t) {
+  need(arguments.length === 2, 'retime takes a state and a time: retime(r.state, t) (or a result r), the same state on a clock that reads t now');
+  let s = from;
+  if (isResult(from)) {
+    if (!from.ok) throw new ResultError(`retime: the result is a failed ${from.kind}, which has no state: ${from.reason}`);
+    s = from.state;
+  }
+  need(isObj(s) && s.u instanceof Float64Array && s.modelKey !== undefined, `retime: give a state (r.state) or a result (r), got ${from === null || typeof from !== 'object' ? from : 'an object with no state'}`);
+  need(typeof t === 'number' && Number.isFinite(t), `retime: t is the time the clock reads now (s), a finite number, got ${t}`);
+  const was = s.time ?? 0, d = t - was, by = (x) => (x === -Infinity ? x : x + d);
+  const out = { ...s, time: t };
+  const h = s.history;
+  if (h && isObj(h)) {
+    const history = { ...h };
+    if (isObj(h.previous) && Number.isFinite(h.step) && h.step > 0) {
+      // (each earlier sample's time from t and the steps, not shifted: the step is what BDF2 reads, and the
+      // next call checks the two agree)
+      const previous = t - h.step;
+      need(previous < t, `retime: the state's last step, ${h.step} s, is under the clock's resolution at t=${t} s, so its BDF2 history can't be written on that clock: retime it nearer zero`);
+      history.previous = { ...h.previous, time: previous };
+      const m = h.milne;
+      if (isObj(m) && isObj(m.oldest) && Number.isFinite(m.oldest.time)) {
+        const oldest = Number.isFinite(m.step) && m.step > 0 ? previous - m.step : by(m.oldest.time);
+        need(oldest < previous, `retime: the state's step before last, ${m.step} s, is under the clock's resolution at t=${t} s, so its history can't be written on that clock: retime it nearer zero`);
+        history.milne = { ...m, oldest: { ...m.oldest, time: oldest } };
+      }
+    }
+    // (its step control's memory: an oscillation's half-period turns, the last sign flip, a passage's window)
+    if (isObj(h.wobble) && Array.isArray(h.wobble.turns)) history.wobble = { ...h.wobble, turns: h.wobble.turns.map((x) => Math.min(by(x), t)), flip: Math.min(by(h.wobble.flip), t) };
+    if (isObj(h.passage) && Array.isArray(h.passage.until)) history.passage = { ...h.passage, until: h.passage.until.map(by) };
+    out.history = history;
+  }
+  if (Array.isArray(s.impulses)) out.impulses = s.impulses.map((p) => ({ ...p, time: p.time === was ? t : by(p.time) }));
+  return out;
 }
 
 // --- results across a Worker (src2/worker.js, worker-thread.js). A result posted from a Worker is a

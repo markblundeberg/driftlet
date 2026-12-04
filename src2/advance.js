@@ -461,12 +461,19 @@
 // call's, and its change is a jump.
 //
 // The facade checks positive by before stepping: the clock must advance, and (t0 + by) − t0 must
-// be within 0.1% of by. At t0 = 1e6 s, a request for 0.6 ulp rounds 67% long; on cell 8 that
-// change in duration alone moves φ by 344× its (rtol + atol) RT scale at rtol 1e-8. At this end of
-// the relaxation φ crosses one scale at about 0.12% span error. The cutoff catches gross clock
-// rounding, independently of integration tolerance. For accepted calls the promise is at the
-// reported time: e.g. by 1e-3 s rounds 4.75e-8 relative at t0 = 1e6 s and goes through. For to
-// and record's explicit times the caller passes absolute numbers, already rounded by JavaScript.
+// be within 0.1% of by. The cutoff guards the duration a pulse takes, not accuracy, and is rtol's
+// equal at any rtol. What rounding does to a state is set by the absolute rounding δT, not by by: on
+// cell 8 just after a jump the bulk's drop decays as dV·e^(−t/RC), RC = (L/σ)·C = 2.978e-6 s, so δT
+// moves φ by (dV/V_T)·δT/RC, one (rtol + atol) RT scale at rtol 1e-8 at δT = 1.4e-13 s. At t0 = 1e6 s
+// a request for 0.6 ulp rounds 67% long, δT = 4.66e-11 s: 341 scales by that formula, 344 simulated
+// (2.0/review-dec3d, recomputed); by 1e-3 s rounds 4.75e-8 relative there, δT = 4.75e-11 s, and goes
+// through, and its state would have moved 348 scales had it still been moving at that rate at its
+// end. So an accepted call's promise is at the time it reports, the represented t0 + by; what 0.1%
+// refuses is a pulse whose length is no longer the one asked (its fluence, a charge it passes).
+// Under ~500 ulps the verdict turns on the request's low bits: by 1e-12 s at t0 = 100 s rounds
+// 0.524% and is refused, 3e-12 s 0.050% and passes. The refusal points at retime() (api.js), which
+// moves a state's clock near zero, its history with it, where a short duration is represented. For
+// to and record's explicit times the caller passes absolute numbers, already rounded by JavaScript.
 // Each interval owns its work arrays.
 import { told, namedError, named, nodeWords } from './names.js';
 import { optionsProblem as unknownOption } from './options.js';
@@ -641,7 +648,7 @@ export function clockSpanProblem(t0, t1, by) {
   if (!(by > 0 && Number.isFinite(t0) && Number.isFinite(t1))) return null;
   const span = t1 - t0, relative = Math.abs(span - by) / by;
   if (relative <= 1e-3 && span > 0) return null;
-  return `by: requested ${by} s at t=${t0} s, which rounds to ${span} s (${(100 * relative).toPrecision(3)}% duration error, clock resolution ${clockResolution(t0)} s). Use a larger by or choose a later representable to. To keep the duration of a fast pulse, use a local clock near zero for the state, waveform and record times, and track the absolute time separately`;
+  return `by: requested ${by} s at t=${t0} s, which rounds to ${span} s (${(100 * relative).toPrecision(3)}% duration error, clock resolution ${clockResolution(t0)} s). Past 0.1% the pulse is no longer the length asked (the cutoff guards a duration; a call's accuracy is promised at the time it reports either way). Use a larger by or a representable to; or, to keep a fast pulse's length, move the state's clock near zero with retime(r, 0), which shifts its history with it, shift its waveforms and record times by the same amount (the kit's shift(wave, -r.time)), and track the absolute time separately`;
 }
 
 // The times options.record asks a trace at: { every: Δt } (t0 + kΔt for k = 1, 2, … to t1, t1 itself
@@ -658,7 +665,7 @@ function recordTimes(record, t0, t1, edges) {
   if (record.every !== undefined) {
     const dt = record.every;
     if (!(typeof dt === 'number' && Number.isFinite(dt) && dt > 0)) return `record.every must be a positive spacing in s, got ${dt}`;
-    if (t1 > t0 && t0 + dt === t0) return `record.every: ${dt} s at t=${t0} s cannot advance the clock (clock resolution ${clockResolution(t0)} s). Use a larger spacing or record explicit times on a local clock near zero`;
+    if (t1 > t0 && t0 + dt === t0) return `record.every: ${dt} s at t=${t0} s cannot advance the clock (clock resolution ${clockResolution(t0)} s). Use a larger spacing, or move the state's clock near zero (retime(state, 0)) and record there`;
     // Count at the clock's resolution, without bringing in extra grid points when Δt is small
     // ((t1 − t0)/Δt at t0 = 12.5 s and Δt = 3e-7 s came to 9.99999999 and dropped the last point).
     const clock = 64 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(t1));
