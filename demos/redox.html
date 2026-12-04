@@ -87,8 +87,9 @@
     current is for a first sweep through a solution of one form of the couple; here each cycle starts from
     what the last left at the surface, and the peaks are 1.7 to 1.8 times its value for 5 mM.)</p>
   <p>What it leaves out: an ideal solution, without the acid real Fe³⁺ needs to stay in solution (in 1 M HCl
-    its formal potential is nearer 0.70 V than the tables' 0.77); no double layer, so no charging current
-    (every real voltammogram's baseline: about 2% of the peak at 10 V/s); the platinum's own oxide at the top
+    its formal potential is nearer 0.70 V than the tables' 0.77); next to no double layer (0.01 µF/cm², a
+    two-thousandth of a real one's), so no charging current (every real voltammogram's baseline: about 2% of
+    the peak at 10 V/s) and none of the Frumkin effect a real one's diffuse layer has on the ions' supply; the platinum's own oxide at the top
     of the window; and a reference electrode at the stagnant layer's far edge, so the ohmic drop is the
     layer's alone.</p>
   <p>The first level diagram is electronic: the platinum's Fermi level, and the couple's redox level, the
@@ -108,44 +109,64 @@
     all share one readable axis.</p>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { build, layer, ohmic, bath, half, aqueous, metal, IONS } from '../src/kit.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { ohmic, bath, half, aqueous, metal, IONS, WATER_EPSR } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common2.js';
 
 const iron = half('Fe3+ + e- = Fe2+');
 // The bulk's composition, and a reference that reads the SHE scale: the bath's terminal voltage
 // is φ in the bulk when Cl⁻ sits at V_Cl⁻ − φ = −(μ°_Cl⁻ + RT ln(c/c_ref))/F above it (with table μ°,
 // the SHE level in a solution is φ). So every level below is a potential against SHE.
 const T = 298.15, RT = GAS_CONSTANT * T, span = 0.5; // V: the sweep's reach either side of rest
+// The face: no double layer to speak of. 2.0 writes a metal's face as a capacitor with its diffuse layer;
+// this one's is 2,000 times smaller than a real one's (0.01 µF/cm² against about 20), so it holds next
+// to no charge: no charging current, and no Frumkin effect from a diffuse layer's potential.
+const Cdl = 1e-4; // F/m²
 const ironBulk = (c) => ({ 'K+': 500, 'Cl-': 500 + 5 * c, 'Fe3+': c, 'Fe2+': c }); // 5 mM of each iron ion here
 const bulk = ironBulk(5);
 const she = (b = bulk) => -(IONS['Cl-'].mu0 + RT * Math.log(b['Cl-'] / 1000)) / FARADAY;
-const electrode = (drive, k0, L, b = bulk) =>
-  build({
-    library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
-    stack: [
-      ohmic(drive, ['e-']), // the working electrode's terminal: the platinum's electrons
-      layer('Pt', Math.max(1e-6, L / 25)), // a metal is one cell whatever its length: sized to show
-      { reactions: [{ ...iron, k0, alpha: 0.5 }] },
-      layer('water', L, { name: 'stagnant layer' }),
-      bath(b, 'Cl-', 0, { offset: she(b) }), // the stirred bulk, its terminal on the SHE scale
-    ],
-    grid: { hmin: 10e-9, hmax: L / 40 },
-  });
-// The simulation's nth cycle (the third by default), from rest at Erest: its times, potentials and
-// currents (mA/cm², anodic positive).
+// The face is uncharged at rest: its zero charge is at 0 V against the iron couple at the bulk's iron,
+// where the electrode rests.
+const electrode = (k0, L, b = bulk) => ({
+  T,
+  library: [aqueous(['K+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
+  regions: [
+    { name: 'Pt', material: 'Pt', length: Math.max(1e-6, L / 25) }, // a metal is one cell whatever its length: sized to show
+    { name: 'stagnant layer', material: 'water', length: L, c0: b },
+  ],
+  interfaces: {
+    'Pt|stagnant layer': {
+      capacitance: { C: Cdl, zeroCharge: { E: 0, vs: { ...iron, at: { 'Fe3+': b['Fe3+'], 'Fe2+': b['Fe2+'] } } } },
+      diffuse: { epsr: WATER_EPSR },
+      reactions: [{ ...iron, k0, alpha: 0.5 }],
+    },
+  },
+  // the working electrode's terminal, the platinum's electrons; the stirred bulk, its terminal on the SHE scale
+  contacts: { left: ohmic({ carriers: ['e-'] }), right: bath(b, { reference: 'Cl-', offset: she(b) }) },
+  grid: { hmin: 10e-9, hmax: L / 40 },
+});
+// The triangle wave about rest, from t = 0: up by span, down through rest to −span, and back.
+const wave = (Erest, period) => ({ t: [0, period / 4, (3 * period) / 4, period], values: [Erest, Erest + span, Erest - span, Erest], repeat: true });
+// At rest, the electrode floats to the couple's Nernst potential, E° + (RT/F) ln(c₃/c₂) against SHE;
+// then it's held there, where the sweep starts.
+function atRest(dev) {
+  const rest = dev.solve({ I: { left: 0 } });
+  return dev.solve({ from: rest, V: { left: rest.terminals.left.V } });
+}
+// The simulation's nth cycle (the third by default), from rest: its times, potentials and currents
+// (mA/cm², anodic positive), every half mV. Stepped as the page steps it (promise: false, per-step
+// control), at a tenth of its tolerance.
 function simulate(v, k0, L, b = bulk, cycles = 3) {
-  const rest = new Device(electrode({ I: 0 }, k0, L, b)).solve(), Erest = rest.terminals.left.V, period = (4 * span) / v;
-  const dev = new Device(electrode(Erest, k0, L, b));
-  dev.solve();
-  dev.set({ contacts: { left: { V: { t: [0, period / 4, (3 * period) / 4, period], values: [Erest, Erest + span, Erest - span, Erest], repeat: true } } } });
-  const { trace } = dev.advance(cycles * period, { tol: 1e-4 }), out = { t: [], E: [], I: [], Erest };
+  const dev = compile(electrode(k0, L, b)), rest = atRest(dev), Erest = rest.terminals.left.V, period = (4 * span) / v;
+  const times = Array.from({ length: 4000 }, (_, j) => (cycles - 1) * period + ((j + 1) * period) / 4000);
+  const { trace } = dev.advance({ from: rest, to: cycles * period, V: { left: wave(Erest, period) }, promise: false, rtol: 1e-4, record: { times } });
+  const out = { t: [], E: [], I: [], Erest };
   trace.t.forEach((t, j) => {
-    if (t < (cycles - 1) * period) return;
+    if (j === 0) return;
     out.t.push(t - (cycles - 1) * period);
-    out.E.push(-trace.voltage[j]);
-    out.I.push(trace.current[j] / 10);
+    out.E.push(trace.terminals.left.V[j]);
+    out.I.push(trace.terminals.left.current[j] / 10); // into the device at the electrode: anodic positive
   });
   return out;
 }
@@ -275,22 +296,24 @@ const L = () => 1e-6 * 10 ** +Ls.value; // m: 3 µm (vigorous stirring) to 1 mm 
 const scan = () => 10 ** +rate.value; // V/s
 const k = () => 10 ** +k0.value; // mol/(m²·s)
 
-let dev, Erest, cv, model, cycles, running = false;
+let dev, drive, state, Erest, cv, model, cycles, running = false;
 // the theory's cycles, stepped on as the simulation reaches them (cycle n, from 1)
 const theoryCycle = (n) => {
   while (cycles.length < n) cycles.push(model.cycle());
   return cycles[n - 1];
 };
 function start() {
-  // At rest, the electrode floats to the couple's Nernst potential; then a triangle wave about it.
-  const rest = new Device(electrode({ I: 0 }, k(), L())).solve();
-  Erest = rest.terminals.left.V; // E° + (RT/F) ln(c₃/c₂), against SHE
+  // From rest, a triangle wave about it.
+  dev = compile(electrode(k(), L()));
+  document.getElementById('slice').textContent = sliceNotation(electrode(k(), L()), { bath: 'stirred bulk' });
+  state = atRest(dev);
+  try {
+    Erest = state.terminals.left.V;
+  } catch (e) {
+    return noAnswer(e);
+  }
   const period = (4 * span) / scan();
-  const wave = { t: [0, period / 4, (3 * period) / 4, period], values: [Erest, Erest + span, Erest - span, Erest], repeat: true };
-  dev = new Device(electrode(Erest, k(), L()));
-  document.getElementById('slice').textContent = sliceNotation(electrode(Erest, k(), L()), { bath: 'stirred bulk' });
-  dev.solve();
-  dev.set({ contacts: { left: { V: wave } } });
+  drive = { left: wave(Erest, period) };
   // It runs on, cycle after cycle (?t=… stops it there, for a screenshot), keeping the last three.
   cv = { t: [], E: [], I: [], period, stop: jumpTo() || Infinity };
   model = cvModel({ v: scan(), k0: k(), L: L() });
@@ -306,16 +329,38 @@ function start() {
 const pace = document.getElementById('pace');
 let lastFrame;
 function frame(now = performance.now()) {
+  try {
+    step(now);
+  } catch (e) {
+    noAnswer(e);
+  }
+}
+// (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+function noAnswer(e) {
+  document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+  more = false;
+  running = false;
+}
+// One frame: on from the last state (per-step control, as an animation runs: promise: false), its
+// sweep recorded every 2 mV.
+function step(now) {
   const wall = Math.min(0.1, (now - (lastFrame ?? now)) / 1000);
   lastFrame = now;
   const perCycle = +pace.value, period = (4 * 0.5) / scan();
-  const target = cv.stop < Infinity ? cv.stop : dev.solver.time + (perCycle > 0 ? (wall * period) / perCycle : period);
-  const sol = dev.advance(target, { budgetMs: 12, tol: 1e-3 });
-  sol.trace.t.forEach((t, j) => {
-    cv.t.push(t);
-    cv.E.push(-sol.trace.voltage[j]); // the trace's voltage is V_right − V_left: the bath (0) minus the electrode
-    cv.I.push(sol.trace.current[j] / 10); // into the device at the electrode: anodic positive, mA/cm²
-  });
+  const target = cv.stop < Infinity ? cv.stop : state.time + (perCycle > 0 ? (wall * period) / perCycle : period);
+  // (each frame's row 0 is the last one's end, already drawn; the first's is the rest)
+  const sol = target > state.time ? dev.advance({ from: state, to: target, V: drive, budgetMs: 12, promise: false, record: { every: 0.002 / scan() } }) : state;
+  if (sol !== state) {
+    const { t: ts, terminals: { left } } = sol.trace;
+    ts.forEach((t, j) => {
+      if (j === 0 && cv.t.length > 0) return;
+      cv.t.push(t);
+      cv.E.push(left.V[j]);
+      cv.I.push(left.current[j] / 10); // into the device at the electrode: anodic positive, mA/cm²
+    });
+  }
+  state = sol;
   const keep = cv.t.findIndex((t) => t > sol.time - 3 * period);
   if (keep > 0) for (const key of ['t', 'E', 'I']) cv[key].splice(0, keep);
   // The cycle under way, and the two before it, fainter: watch it settle onto a repeating curve.
@@ -366,7 +411,7 @@ function frame(now = performance.now()) {
     range: [-0.4, 1.45],
     ylabel: 'voltage (V)',
   });
-  more = sol.time < cv.stop && sol.converged;
+  more = sol.time < cv.stop;
   if (more && !pause.paused) requestAnimationFrame(frame);
   else running = false;
 }
