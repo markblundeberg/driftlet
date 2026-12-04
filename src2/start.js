@@ -289,8 +289,24 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     // starts on Laplace's line instead, whose concentrations stay those of its ends
     u[g] = mobile.length && both ? mean : anchors.length ? interpolate(anchors, at(g)) : 0;
     known[g] = 1;
+    fellBack.add(g);
   };
+  const fellBack = new Set();
   for (let g = 0; g < n; g++) if (L.kind[g] === 'phi' && !known[g]) phiAt(g);
+  // 2b. a face plane (a φ̂ slot whose box holds no species of its own, only its face's charge) that tier
+  // 2 couldn't place by neutrality took the anchors' mean or Laplace's line, 0 where nothing pins φ̂:
+  // not covariant under a global shift of φ̂ (two baths read by Cl⁻ put the bulk beside the squid's
+  // membrane face at −57.5 and its planes at 0, and the cold solve stalled at the plane's φ row, where
+  // read by φ it converged: docs-reliability's R1, Neon's reading). Each such plane starts at its
+  // diffuse layer's bulk node's φ̂ (ψ = 0, the layer uncharged), as tier 3a does after reactions
+  const facePlane = (q) => q < n && L.kind[q] === 'phi' && !(chargeBox.get(q) ?? []).some((st) => st.row >= 0 && st.row < n && st.of === 'species');
+  for (let g = 0; g < n; g++) {
+    if (L.kind[g] !== 'phi' || facePlane(g)) continue;
+    for (const st of chargeBox.get(neutralBox.get(g) ?? g) ?? []) {
+      if (!st.isotherm) continue;
+      for (const xin of st.inputs) for (const q of xin.form.slots) if (q !== g && facePlane(q) && fellBack.has(q)) { u[q] = u[g]; uLo[q] = 0; }
+    }
+  }
 
   // 2c. stretches between holds: a stretch fed by holds at two or more places at different levels,
   // which no reaction touches and whose boxes hold no fixed charge (a junction between baths: each
@@ -527,7 +543,13 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     f(0);
     const first = own[0], rest = affine(first.inputs[0], u, uLo, Vhat, acc);
     const level = bisect(f, first.law.inverse ? first.law.inverse(first.params, first.seed) - rest : 0);
-    if (!Number.isFinite(level)) throw new StartError(`${own[0]?.record}: no level of the stretch holding ${own[0]?.id} gives it the amount it starts with (${total.toPrecision(4)}): its stores reach that amount at no level of their law`);
+    if (!Number.isFinite(level)) {
+      // (a sealed ion inside a statistics model whose composition reads its partners too: at the start's
+      // φ̂ no level of its own gives one, Debye–Hückel's HCl + KCl with K⁺ sealed, where a start carried
+      // in from the ideal solution solves: review-dec4a F4, which also found 'the amount of' twice here)
+      const modelled = own.some((st) => st.law.name === 'statistics') && [-20, 0, 20].every((e) => Number.isNaN(f(e)));
+      throw new StartError(`${own[0]?.record}: ${own[0]?.id} is sealed in, and no level of its stretch holds its starting amount${modelled ? ": its statistics model has no composition at any of its levels beside the others' at the start's φ̂ (its activity reads the model's every species). The device may still have a steady state: solve it with the model left out, then edit the model in and carry that state (const d = dev.edit({ 'materials/<material>/statistics': [...] }); d.solve({ from: d.carry(r) }))" : ''}`);
+    }
     for (const r of members) { u[r] = level; known[r] = 1; }
   }
   // 5. states (a gate's fraction): its modulating channel's zero at the levels above, r(lo)/(r(lo) −
@@ -593,7 +615,10 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
       const level = st.inputs[0] ? affine(st.inputs[0], u, uLo, Vhat, acc) : NaN;
       // (Debye–Hückel past its fold: no composition on its dilute branch at that level, statistics.js)
       if (st.law.name === 'statistics' && st.params[2] === 5) {
-        throw new StartError(`${st.record}: ${st.id} has no composition at ζ = ${level.toPrecision(4)} on Debye–Hückel's dilute branch: past its fold (the activity coefficients' convexity limit, where ∂c/∂ζ diverges; statistics.js). Its levels are beyond what the extended law describes: a smaller ionic strength, or a larger distance of closest approach a`);
+        // (said of the start, not the device: near the fold the window of φ̂ holding a composition narrows
+        // under the start's scan, ±0.0027 RT at 0.9 of HCl's fold, where a start carried in from the ideal
+        // solution solves: review-dec4a F4)
+        throw new StartError(`${st.record}: ${st.id} has no composition at ζ = ${level.toPrecision(4)} on Debye–Hückel's dilute branch at the cold start's levels: past its fold there (the activity coefficients' convexity limit, where ∂c/∂ζ diverges; statistics.js). Either the device's own levels are past it (a smaller ionic strength, or a larger distance of closest approach a), or only the start's guess is: near the fold the window of φ̂ that holds a composition narrows below the start's scan. A start carried in from the ideal solution reaches it there: solve with the model left out, then edit it in and carry that state (const d = dev.edit({ 'materials/<material>/statistics': [...] }); d.solve({ from: d.carry(r) }))`);
       }
       throw new StartError(`${st.record}: ${st.id} starts at c_ref·e^${level.toFixed(0)}, beyond any density (a double holds e^709): a held level that far from its band at the start`);
     }

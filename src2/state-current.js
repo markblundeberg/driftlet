@@ -20,8 +20,14 @@
 // alone but for the other terminals' drives), and conduction the rest, the source's rate less it: a
 // capacitor port at a held current reads all displacement, as its step's ledger does. (A placeholder,
 // conduction = current and displacement 0, read 1 and 0 where the ledger said 0 and 1: api-awkward's
-// D11.) Where that λ_Q can't be found, the split is NaN, never a guess; the current itself is the
-// source's and stands. A terminal with no charge (no plate, c = 0) reads displacement 0 exactly.
+// D11.) Where λ_Q can't be found but the terminal's conduction is its supplies' rates alone (no
+// storage booked on them, no conductor folded into its row, no channel but its source on that row: a
+// capacitor plate, a port's plate with its reactions), conduction is F·Σ gauge·R(x), a function of the
+// state, and displacement the source's rate less it, by the terminal's charge balance (a plate behind
+// R on a cell blocking at both ends, and a port with a reaction on one at a held current, read NaN
+// where the reading form's electrolyte floated between the device's two ends: review-dec4a F3).
+// Elsewhere the split is NaN, never a guess, and advance warns (advance.split-unread); the current
+// itself is the source's and stands. A terminal with no charge (no plate, c = 0) reads displacement 0 exactly.
 // K is the reading's equation (step-equation.js useReading): where the step's matrix at h = 0 is
 // singular, each row the trajectory solves as a rate is read as one, H_x·ẋ = −H_t (a conductor's node
 // that stores nothing, a terminal's row with a conductor's folded in, a closed charge cluster's
@@ -64,6 +70,15 @@ export function stateCurrent(model, eqn) {
   });
   // each held terminal's supply readbacks (index into R, gauge)
   const supplies = model.terminals.map((_, t) => L.readbacks.filter((rb) => rb.kind === 'supply' && rb.gauge && rb.terminal === t).map((rb) => [rb.index - n, rb.gauge]));
+  // (a sourced terminal whose conduction is its supplies' rates alone: no storage on its supplies, no
+  // conductor folded in, no channel but its source on its row; its split by its charge balance, exactly)
+  const bySupplies = model.terminals.map((_, t) => {
+    const s = sourced[t], ts = L.terminalSlot[t];
+    if (s === null || L.terminalFold[t]?.length > 0) return false;
+    const mine = new Set(L.readbacks.flatMap((rb, h) => (rb.kind === 'supply' && rb.terminal === t ? [h] : [])));
+    return S.Mr.every((st) => st.scatter.slots.every((h) => !mine.has(h)))
+      && L.channels.every((c) => c === s.c || c.ends.every((e) => e.row !== ts));
+  });
   const gaugeOf = new Float64Array(L.readbacks.length), terminalOf = new Int32Array(L.readbacks.length).fill(-1);
   L.readbacks.forEach((rb, h) => { if (rb.kind === 'supply' && rb.gauge) { gaugeOf[h] = rb.gauge; terminalOf[h] = rb.terminal; } });
   const cBox = Array.from({ length: nt }, () => new Float64Array(n)), cQ = Array.from({ length: nt }, () => new Float64Array(n));
@@ -255,7 +270,15 @@ export function stateCurrent(model, eqn) {
       if (!held[t]) {
         const s = sourced[t];
         into[t] = s ? FARADAY * s.nu * (s.c.slot >= 0 ? x.u[s.c.slot] + x.uLo[s.c.slot] : ws.rate[s.c.index]) : NaN;
-        if (parts) {
+        if (parts && s && !splitOk[t] && bySupplies[t]) {
+          // (λ_Q not found: the split by the terminal's charge balance, its conduction its supplies'
+          // rates. Second, since where displacement is a small part of the current λ_Q reads it to its
+          // own digits and the difference to ε·|I|: the pinned diode's 5.5e-6 of 100 A/m²)
+          let box = 0;
+          for (const [h, g] of supplies[t]) box += g * ws.R[h];
+          parts.conduction[t] = FARADAY * box;
+          parts.displacement[t] = into[t] - parts.conduction[t];
+        } else if (parts) {
           let q = NaN;
           if (s && splitOk[t]) {
             q = 0;

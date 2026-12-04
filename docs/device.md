@@ -734,7 +734,8 @@ countercharge. `zeroCharge` is where the capacitor holds no charge, and it is ne
   couple in the solution beside the face at the composition `at`. Against Ag/AgCl in 1 M chloride:
   `{ E: 0.2, vs: { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: -109.789e3, Ag: 0 }, at: { 'Cl-': 1000 } } }`,
   or with the kit's electrode, `{ E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 1000 } } }` (read through
-  its ion and offset, as a bath's reference is). It doesn't depend on how the solution's
+  its ion and offset, as a bath's reference is; spread with its `fixed` or `equation` edited, so that
+  they no longer give its offset, it's refused: write that couple alone). It doesn't depend on how the solution's
   $`\mu^\circ`$ are anchored.
 - **a number**: $`V_F - \phi_{\mathrm{plane}}`$ at zero charge, in the model's own gauge
   ($`\bar\mu = \mu^\circ + RT\ln(c/c_{\mathrm{ref}}) + zF\phi`$). `vacuumZeroCharge` in `driftlet/kit`
@@ -1826,7 +1827,7 @@ nodes at one x.
 | `ports[name]` | what a port does along its window ([above](#what-a-result-reports)) |
 | `bulkReactions[k]` | `{ path, equation, rate, total, regions }`: the net forward rate at every node (mol/(m³·s)), and its total through the cross-section |
 | `light[name]` | `{ rate, total }`: what each light source generates, its events per node (mol/(m³·s); `NaN` outside its material) and their total through the cross-section, as `bulkReactions` read |
-| `amounts` | what the device conserves at its drive, each `{ label, amount, closed }`: the label in the definition's words (Ag \| AgNO₃ \| Ag's `"NO3- in region 'cell'"`; a trap's per-node states summed by region, on a 1 µm bar `"X0 + X- in region 'n' (each node's own, summed over its 75 nodes)"`), the amount (mol/m²), and `closed`, false where a held current moves it (a plate charging). Compare one result's with another's, or let `check(r)` do it |
+| `amounts` | what the device conserves at its drive, each `{ label, amount, closed }`: the label in the definition's words (Ag \| AgNO₃ \| Ag's `"NO3- in region 'cell'"`; a trap's per-node states summed by region, on a 1 µm bar `"X0 + X- in region 'n' (each node's own, summed)"`; a terminal's charge as `"Q/F on port 'plate'"`, its charge over F, so mol/m² beside the rest, where `r.terminals.plate.charge` is Q in C/m²), the amount (mol/m²), and `closed`, false where a held current moves it (a plate charging). Compare one result's with another's, or let `check(r)` do it |
 | `electrodes['A\|B']` | each conductor's face, by its name: the metal's `charge` (C/m²), its edge cell against the Debye length, and what its reactions `draw` across an analytic layer (each entry a reaction, by its index on the face and its `equation`, and a `species`) |
 | `electrolytes[k]` | each region of one cation and one anion: per node, the salt's `c`, `t0plus`, `conductivity` (S/m) and `thermodynamicFactor` |
 | `gridLayers`, `resolution`, `layers`, `neutralBulk`, `mixtures` | indicators: each charged layer's cell against its Debye length and estimated error; each analytic layer's reach; a neutral bulk's onset frequency; a Maxwell–Stefan region's velocity |

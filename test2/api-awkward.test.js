@@ -41,8 +41,9 @@ test('the kit\'s electrodes are in the device\'s grammar with their solids\' and
   const q = (r) => r.electrodes['Pt|sol'].charge;
   assert.ok(Math.abs(q(a)) > 1e-3, `a charged electrode: ${q(a)} C/m²`);
   for (const r of [b, c]) assert.ok(Math.abs(q(r) - q(a)) <= 1e-9 * Math.abs(q(a)), `${q(r)} against ${q(a)}`);
-  // (and a planted wrong offset, 50 mV, is seen: about C·50 mV of charge, the layer's in series)
-  const off = read({ E: 0.2, vs: { ...AgAgCl, offset: AgAgCl.offset + 0.05, at: { 'Cl-': 500 } } });
+  // (and a planted wrong offset, 50 mV, is seen: about C·50 mV of charge, the layer's in series; an
+  // electrode alone, since one spread from AgAgCl must agree with its couple, review-dec4a.test.js F1)
+  const off = read({ E: 0.2, vs: { ion: AgAgCl.ion, offset: AgAgCl.offset + 0.05, at: { 'Cl-': 500 } } });
   assert.ok(Math.abs(q(off) - q(a)) > 1e-3, `an offset 50 mV off moves the charge: ${q(off)} against ${q(a)}`);
   // SHE's level read through its new equation and fixed, against its { ion, offset } reading
   const r = compile(cell(number)).solve();
@@ -158,7 +159,7 @@ test('an advance handed a waveform wholly in its past warns advance.past-wavefor
   const said = b.warnings.filter((w) => w.code === 'advance.past-waveform');
   assert.equal(said.length, 1, JSON.stringify(b.warnings));
   assert.equal(said[0].where, 'V.right');
-  assert.match(said[0].message, /^V\.right: the waveform ends at t=2\.20*3?e-9 s, no later than this call's start at t=3e-9 s on the state's clock, so it holds its last value, 0, throughout: the clock is absolute, and shift\(wave, r\) starts a wave at r's time$/);
+  assert.match(said[0].message, /^V\.right: the waveform ends at t=2\.20*3?e-9 s, no later than this call's start at t=3e-9 s on the state's clock, so it holds its last value, 0, throughout: the clock is absolute, so if you meant it to start now, shift\(wave, r\) starts a wave at r's time \(said once along a chain of calls: frames of one drive, each handed the whole wave, lose nothing\)$/);
   // the fix it names says nothing; a repeating wave and a held number never warn
   for (const opts of [{ V: { right: shift(p, a) } }, { V: { right: { ...triangle({ from: 0, to: 0.01, period: 1e-9 }), repeat: true } } }, { V: { right: 0.1 } }, { V: { right: { t: [0, 1e-9], values: [0.2, 0.2] } } }]) {
     const c = dev.advance({ from: a, by: 3e-9, ...opts });
