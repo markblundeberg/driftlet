@@ -112,6 +112,7 @@ import { probeReader } from './probes.js';
 /** @typedef {import('./types.js').Definition} Definition */
 /** @typedef {import('./types.js').GridOptions} GridOptions */
 /** @typedef {import('./types.js').From} From */
+/** @typedef {import('./types.js').State} State */
 /** @typedef {import('./types.js').SolveOptions} SolveOptions */
 /** @typedef {import('./types.js').AdvanceOptions} AdvanceOptions */
 /** @typedef {import('./types.js').ImpedanceOptions} ImpedanceOptions */
@@ -479,10 +480,12 @@ export function failedFrom(verb, f) {
  * resolution distorts a short duration (advance refuses a by rounded past 0.1%); a long run with fast
  * pulses late in it moves its state near zero for them. A state whose last step is under the
  * clock's resolution at t can't keep its history there, and throws.
+ * @overload
  * @param {From} from a state (r.state) or a result with one
  * @param {number} t the time its clock reads now (s)
  * @returns {State}
  */
+/** @param {any} from @param {any} t */
 export function retime(from, t) {
   need(arguments.length === 2, 'retime takes a state and a time: retime(r.state, t) (or a result r), the same state on a clock that reads t now');
   let s = from;
