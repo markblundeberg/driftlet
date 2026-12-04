@@ -582,6 +582,13 @@ test("demos/frumkin.html: its theory is the simulation's, as the page says", asy
   const [m1, m100] = [least(1), least(100)], c1 = least(1, 'classic');
   assert.ok(Math.abs(m1.E + 0.79) < 0.015 && Math.abs(m100.E + 0.61) < 0.015 && m100.depth > 0.9, `${JSON.stringify(m1)}, ${JSON.stringify(m100)}`);
   assert.ok(Math.abs(m1.rise - 2.1) < 0.2 && Math.abs(c1.rise - 3) < 0.25, `${m1.rise}, ${c1.rise}`);
+  // the bulk end at the bulk's composition with φ = 0 there (each ion held at its level, the lattice's activity in
+  // it), at the slider's corners
+  for (const key of ['0.1 1', '0.1 316', '0.7 1', '0.7 316']) {
+    const sol = sols[key].at(-1), salt = +key.split(' ')[1], b = { 'Na+': salt + 2 * reactant + 4e-5, 'F-': salt, 'S2O82-': reactant, 'SO42-': 2e-5 };
+    for (const n of Object.keys(b)) assert.ok(Math.abs(sol.c[n].at(-1) / b[n] - 1) < 1e-9, `${key}: ${n} at the bulk end ${sol.c[n].at(-1)} against ${b[n]}`);
+    assert.ok(Math.abs(sol.phi.at(-1)) < 1e-9, `${key}: φ at the bulk end ${sol.phi.at(-1)}`);
+  }
   // the layer resolved on the grid: no analytic diffuse layer beside the face, and its charge the inner layer's
   for (const sol of sols['0.7 1']) {
     const f = sol.interfaces[face], q = sol.electrodes[face].charge, V = sol.terminals.left.V, phi = sol.phi[sol.region.indexOf(1)];
