@@ -15,7 +15,13 @@
 // conduction is F·(Σ gauge·R − λ_box·(…)), displacement F·(T_Q part): c split into its boxes' storage
 // and its charge Q, λ = λ_box + λ_Q.
 // A terminal whose voltage is an unknown (a held current, a source behind R) reads its source's rate,
-// as readout.js does: the drive's I, or (V_app − V)/R.
+// as readout.js does: the drive's I, or (V_app − V)/R. Its split is its charge's rate, displacement
+// F·dQ_t/dt by the same left vector (Kᵀ·λ_Q = ∂Q_t/∂x: its V an unknown, Q_t a function of the state
+// alone but for the other terminals' drives), and conduction the rest, the source's rate less it: a
+// capacitor port at a held current reads all displacement, as its step's ledger does. (A placeholder,
+// conduction = current and displacement 0, read 1 and 0 where the ledger said 0 and 1: api-awkward's
+// D11.) Where that λ_Q can't be found, the split is NaN, never a guess; the current itself is the
+// source's and stands. A terminal with no charge (no plate, c = 0) reads displacement 0 exactly.
 // K is the reading's equation (step-equation.js useReading): where the step's matrix at h = 0 is
 // singular, each row the trajectory solves as a rate is read as one, H_x·ẋ = −H_t (a conductor's node
 // that stores nothing, a terminal's row with a conductor's folded in, a closed charge cluster's
@@ -24,7 +30,8 @@
 // stores nothing (c = 0: a metal's contact, a port on a conductor) has λ = 0 whatever K is.
 //
 // stateCurrent(model, eqn) → { refresh(x) → {ok, usable, lost, why, factored}, read(x, into, vdot?, parts?)
-//   (A/m², each terminal; parts {conduction, displacement} filled if given), gradient(x, t, into)
+//   (A/m², each terminal; parts {conduction, displacement} filled if given: NaN where a split can't
+//   be read, a sourced terminal's λ_Q or a mirrored one's λ lost), gradient(x, t, into)
 //   (∂I_t/∂x, A/m² per unit of each unknown, the drive's rate apart), held, lambda, rounding(x, t) }
 // refresh binds and factors K at x (eqn.useReading(x): it leaves eqn there), with the probe, which
 // refuses a singular one, and solves for λ: one factorization, none where no held terminal stores
@@ -94,6 +101,9 @@ export function stateCurrent(model, eqn) {
   const nonzero = (v) => { for (let k = 0; k < v.length; k++) if (v[k] !== 0) return true; return false; };
   const largest = (v) => { let m = 0; for (let k = 0; k < v.length; k++) m = Math.max(m, Math.abs(v[k])); return m; };
   const weighs = new Uint8Array(nt);
+  // (a sourced terminal with a charge, a plate: its split wants λ_Q, found where it can be. splitOk[t]:
+  // this refresh found it, or the terminal has no charge, its displacement 0 exactly)
+  const splitOk = new Uint8Array(nt);
   // (every exit sets this refresh's usable: an earlier refresh's true, left standing where a left solve
   // failed, had advance read every terminal after it on a zeroed λ, its current and its estimate 0, ok and
   // silent: the myelinated axon's internodes, 7.74 A/m² by their ledger, the Neon review's finding 1)
@@ -102,9 +112,16 @@ export function stateCurrent(model, eqn) {
     state.ok = false; state.usable = false; state.lost = false; state.why = null; state.factored = false; state.op = null;
     try {
       const ws = x.ws;
-      let weighed = false;
+      let weighed = false, charged = false;
+      splitOk.fill(0);
       for (let t = 0; t < nt; t++) {
-        if (!held[t]) continue;
+        if (!held[t]) {
+          if (!sourced[t]) continue;
+          cQ[t].fill(0); lambdaQ[t].fill(0);
+          stencilGradient(S.Mq, ws.coefMq, (s) => (s === t ? 1 : 0), cQ[t]);
+          if (nonzero(cQ[t])) charged = true; else splitOk[t] = 1;
+          continue;
+        }
         cBox[t].fill(0); cQ[t].fill(0);
         stencilGradient(S.Mr, ws.coefMr, (h) => (terminalOf[h] === t ? gaugeOf[h] : 0), cBox[t]);
         stencilGradient(S.Mq, ws.coefMq, (s) => (s === t ? 1 : 0), cQ[t]);
@@ -112,7 +129,9 @@ export function stateCurrent(model, eqn) {
         if (weighs[t]) weighed = true;
         lambdaBox[t].fill(0); lambdaQ[t].fill(0); lambda[t].fill(0);
       }
-      if (!weighed) { rateNow = rate; rateRows = []; state.ok = true; state.usable = true; return state; }
+      if (!weighed && !charged) { rateNow = rate; rateRows = []; state.ok = true; state.usable = true; return state; }
+      // (only a sourced terminal's split wants the factor: its failure loses that split, never the reading)
+      if (!weighed) return splitOnly(x);
       const part = eqn.useReading(x);
       rateNow = rate.map((v, r) => (part.asRate[r] ? 0 : v)); rateRows = part.rows;
       if (part.singular.length) { const g = part.singular[0]; return failed(`the step's matrix at h = 0 (for the Ramo weight) is singular: the closed charge cluster from ${L.keys[g[0]]} to ${L.keys[g[g.length - 1]]} (a field between conductors' faces) floats, its continuity coupling the device's two ends`, false); }
@@ -134,11 +153,39 @@ export function stateCurrent(model, eqn) {
         }
         for (let k = 0; k < n; k++) lambda[t][k] = lambdaBox[t][k] + lambdaQ[t][k];
       }
+      sourcedSplits(op);
       state.ok = true;
     } catch (error) {
       state.why = `the step's matrix at h = 0 (for the Ramo weight): ${error.message}`;
     }
     state.usable = state.ok || mirror !== null;
+    return state;
+  }
+  // each sourced terminal's λ_Q with a factor in hand (a failed solve loses its split alone)
+  function sourcedSplits(op) {
+    for (let t = 0; t < nt; t++) {
+      if (held[t] || !sourced[t] || splitOk[t]) continue;
+      solveOptions.atol = solveRtol * largest(cQ[t]);
+      const report = op.solveT(cQ[t], lambdaQ[t], solveOptions);
+      splitOk[t] = Number(report.ok && lambdaQ[t].every(Number.isFinite));
+    }
+  }
+  // the reading form bound and factored for the sourced terminals' splits alone, no held terminal
+  // weighing (so the reading itself is ok whatever happens here: the supplies' rates, or Kirchhoff's)
+  function splitOnly(x) {
+    state.ok = true; state.usable = true;
+    try {
+      const part = eqn.useReading(x);
+      rateNow = rate.map((v, r) => (part.asRate[r] ? 0 : v)); rateRows = part.rows;
+      if (part.singular.length) return state;
+      const op = eqn.bind(x);
+      op.factor({ probe: true });
+      state.factored = true;
+      state.op = op;
+      sourcedSplits(op);
+    } catch {
+      // (the split stays unread: NaN)
+    }
     return state;
   }
   // Where the device has two terminals, one of them sourced, the other's current is minus the source's:
@@ -195,7 +242,19 @@ export function stateCurrent(model, eqn) {
       if (!held[t]) {
         const s = sourced[t];
         into[t] = s ? FARADAY * s.nu * (s.c.slot >= 0 ? x.u[s.c.slot] + x.uLo[s.c.slot] : ws.rate[s.c.index]) : NaN;
-        if (parts) { parts.conduction[t] = into[t]; parts.displacement[t] = 0; }
+        if (parts) {
+          let q = NaN;
+          if (s && splitOk[t]) {
+            q = 0;
+            if (nonzero(cQ[t])) {
+              const lq = lambdaQ[t], F = ws.F;
+              for (let r = 0; r < n; r++) if (rateNow[r]) q -= lq[r] * F[r];
+              if (vdot) q += driveRate(ws, t, vdot, lq, false);
+            }
+          }
+          parts.displacement[t] = FARADAY * q;
+          parts.conduction[t] = into[t] - parts.displacement[t];
+        }
         continue;
       }
       let box = 0, q = 0;
@@ -208,7 +267,11 @@ export function stateCurrent(model, eqn) {
     }
     if (mirror && mirrored(mirror.held)) {
       into[mirror.held] = -into[mirror.source];
-      if (parts) { parts.conduction[mirror.held] = into[mirror.held]; parts.displacement[mirror.held] = 0; }
+      // (its split: a terminal that stores nothing passes conduction alone; where λ was lost, unread)
+      if (parts) {
+        const known = state.ok && !weighs[mirror.held];
+        parts.conduction[mirror.held] = known ? into[mirror.held] : NaN; parts.displacement[mirror.held] = known ? 0 : NaN;
+      }
     }
     return into;
   }
