@@ -1290,7 +1290,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
         const reactants = nu.flatMap((t, q) => (t.nu < 0 && t.at === 'node' && mat.conductor?.species !== t.i ? [{ written: terms[q].name, name: species[t.i].name, entry: t }] : []));
         for (const q of reactants) need(!mat.inserted?.has(q.entry.i), `${rp}.saturating: '${q.written}' is '${mat.name}''s inserted species, whose rate reads its lattice's activity, not a concentration against a K: a two-state law taking it is planned (2.x); give it Butler–Volmer`);
         const { vf, vr } = saturatingOf(rdef, rp, reactants, [...terms.filter((_, q) => !reactants.some((o) => o.entry === nu[q])).map((t) => t.name), ...fixed]);
-        return { law: 'saturating', vf, vr, k0: NaN, alpha: null, mhc: null, nu, bare: 0, delta: 0, chemical, fixedA, fixed };
+        return { law: 'saturating', vf, vr, k0: NaN, alpha: null, mhc: null, nu, bare: 0, delta: 0, chemical, fixedA, fixed, equation: rdef.equation ?? null };
       }
       const k0 = positive(rdef.k0, `${rp}.k0 (mol/(m²·s) of electrode)`), alpha = chemical ? 0 : rdef.alpha === undefined ? 0.5 : finite(rdef.alpha, `${rp}.alpha`);
       need(alpha >= 0 && alpha <= 1, `${rp}.alpha must be in [0, 1], got ${alpha}`);
@@ -1302,7 +1302,8 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       // prefactor at the coverages)
       // (or Marcus–Hush–Chidsey, as at a face: one electron from the electrode, so never a chemical step)
       const mhc = mhcOf(rdef, rp, RT, species, nu.filter((t) => t.at === 'outside'), nu.filter((t) => t.at === 'node'));
-      return { k0, alpha: mhc ? null : alpha, mhc, nu, bare: surface.length ? Math.max(delta, rdef.bare ? 1 : 0) : 0, delta, chemical, fixedA, fixed };
+      // (its equation kept, as a face's: polarization named a port's 'reaction 0', the docs-device port's item 6)
+      return { k0, alpha: mhc ? null : alpha, mhc, nu, bare: surface.length ? Math.max(delta, rdef.bare ? 1 : 0) : 0, delta, chemical, fixedA, fixed, equation: rdef.equation ?? null };
     });
     surface.forEach((s, q) => need(reactions.some((rx) => rx.nu.some((t) => t.at === 'surface' && t.s === q)), `${path}.surface.${s.name}: no reaction of the port makes or uses it`));
     need(surface.length === 0 || reactions.length, `${path}.surface: only an electrode (a port with reactions) has a surface`);

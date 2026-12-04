@@ -188,3 +188,18 @@ test('an electrode\'s draw names each reaction by its index on the face and its 
   assert.deepEqual(draw.map((d) => [d.reaction, d.equation, d.species]), [[0, 'Fe3+ + e- = Fe2+', 'Fe3+'], [0, 'Fe3+ + e- = Fe2+', 'Fe2+']]);
   assert.equal(r.interfaces['Pt|sol'].rates[draw[0].reaction].equation, draw[0].equation);
 });
+
+test('polarization() at a port names each reaction by its equation, as at a face (it read "reaction 0")', async () => {
+  const { compile } = await import('../src2/index.js');
+  const { aqueous, bath, AgAgCl, polarization } = kit;
+  const lib = aqueous(['Fe2+', 'Na+', 'Cl-', 'OH-', 'H+'], { epsr: 0 });
+  lib.materials.water.species.O2 = { D: 2e-9, mu0: 16.4e3 };
+  const dev = compile({ T: 298.15, library: [lib], species: [{ name: 'O2', z: 0, cRef: 1 }, { name: 'e-', z: -1 }],
+    regions: [{ name: 'film', material: 'water', length: 1e-3 }],
+    contacts: { left: bath({ 'Fe2+': 1e-3, 'Na+': 100, 'Cl-': 100.002, 'OH-': 1e-4, 'H+': 1e-4, O2: 0.25 }, { reference: AgAgCl, V: 0 }) },
+    ports: { iron: { region: 'film', terminal: 'e-', V: -0.5, area: 1 / 100e-6, reactions: [{ equation: 'Fe2+ + 2 e- = Fe(s)', fixed: { 'Fe(s)': 0 }, k0: 5e-6, alpha: 0.5 }, { equation: 'O2 + 2 H2O + 4 e- = 4 OH-', fixed: { H2O: -237.13e3 }, k0: 3e-9, alpha: 0.125 }] } } });
+  const r = dev.solve();
+  assert.ok(r.ok, r.reason);
+  const p = polarization(r, { port: 'iron', x: 5e-4 }, [-0.6, -0.5]);
+  assert.deepEqual(p.reactions.map((q) => q.equation), ['Fe2+ + 2 e- = Fe(s)', 'O2 + 2 H2O + 4 e- = 4 OH-']);
+});
