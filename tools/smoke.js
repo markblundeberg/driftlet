@@ -57,7 +57,8 @@ const TREE_NAMES = { src: oneX ? '1.x' : 'src', src2: '2.0' };
 async function check(cdp, base, page, tree) {
   const problems = [];
   const other = oneX && tree ? (tree === 'src2' ? '/src/' : '/src2/') : null;
-  const strays = new Set();  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+  const strays = new Set();
+  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
   const listen = (msg) => {
     if (msg.sessionId !== sessionId) return;
