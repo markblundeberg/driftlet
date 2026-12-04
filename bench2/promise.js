@@ -20,13 +20,18 @@
 // read from advance's judgment; a potential's excursion is the peak advance carries, checked from below
 // against the motion between the start and the end):
 //   error = |P − A|, u = |A − B| (what the reference says of itself: where the error goes as rtol, A's
-//   own is u/9, so u is nine times generous);
+//   own is u/9, so u is nine times generous), and for a current A's own reported resolution added to u:
+//   a reading under short steps resolves less (a held diode's 4e-8 A/m² read to 5e-7 under P's steps and
+//   to 5e-5 under a reference's, both honest), and two references that agree by chance resolve nothing;
 //   kept        error ≤ 3·s
 //   breach      error − u > 3·s             P is outside by more than the references disagree
 //   unresolved  3·s < error ≤ 3·s + u       the references can't say; counted, never a pass
 //   pair        |x − y| > 3·(s_x + s_y) for two ok, unwarned runs x, y of the three: one of them is
 //               outside its own promise whichever is the truth. No reference is trusted for it, so it
 //               is what convicts where the error is rounding (the references as noisy as P) and u is large.
+// A tenth of the cases that start from a steady state are turned into a rest: the start's own controls
+// held, nothing changing, so the truth is the start itself to solve's own bound (state.errorBound) and
+// no reference is run: every potential and amount of P and its twins against where it began.
 // P is run from twin starts too (--twins, 2 by default): the start's low words moved by 1e-16 RT, a
 // two-hundredth of a rounding unit of a box's charge, each twin judged as P is, and against P itself
 // (twins: two of them over 3·2·s apart). An error that is rounding's is a lottery on those bits (the
@@ -153,6 +158,12 @@ families.film = (r) => {
 //   3  review-dec3c F2: case 1's chain, its last call starting on a jump of 1e-9 V and ending 1e-10 s
 //      later (the jump's projection leaves 1.2e-6 RT for a few ε/σ)
 //   4  case 3 without the chain: one jump from rest, read 1e-10 s later
+// and this file's own find, 3 Dec 2026 (cell 133's, located on the reviews' cell):
+//   5  cell 8 at rest, at equilibrium, held with nothing changed and read 1 ps later: φ̂ has moved 7e-7 RT
+//      (6× the promise at rtol 1e-8; the same at 1e-3) and its twins sit 1e-5 apart, back to the start to
+//      the last bit by 1 ns (ε/σ is 6e-11 s). From a solve's state the first steps run on the ordinary
+//      rows, which hold Gauss's to their rounding; a jump's start was cured of it (case 4), a start with
+//      no jump wasn't. (Read at 10 ps the same call is refused, "a terminal current overflows".)
 const cell8 = () => {
   const ions = { 'Na+': { z: 1, D: 1.3993330231115009e-9, mu0: -261905 }, 'Cl-': { z: -1, D: 2.1315177683377585e-9, mu0: -131228 }, 'OH-': { z: -1, D: 5.273e-9, mu0: -157244 } };
   const c = { 'Na+': 691.5191266761378, 'Cl-': 489.89919448202335, 'OH-': 201.61993219411457 };
@@ -182,6 +193,7 @@ const SEEDS = [
   { def: seedFilm, rtol: 1e-3, scenario: { kind: 'cold', start: null, calls: [{ to: 15, controls: {} }] } },
   { def: cell8, rtol: 1e-8, scenario: { kind: 'chain', start: at8(0), calls: [...frames(99, 0.99e-8, dV8), { to: 1e-8, controls: at8(dV8 + 1e-9) }] } },
   { def: cell8, rtol: 1e-8, scenario: { kind: 'jump', start: at8(0), calls: [{ to: 1e-10, controls: at8(1e-9) }] } },
+  { def: cell8, rtol: 1e-8, scenario: { kind: 'rest', start: at8(0), calls: [{ to: 1e-12, controls: at8(0) }] } },
 ];
 families.seed = null; // (built by its index, below)
 
@@ -401,7 +413,7 @@ function quantities(P, others, rtols, w) {
     const Z = runs.map((x) => { const pass = x.state.history?.passage; return pass ? Math.max(pass.L?.[j] ?? 0, x.state.time <= (pass.until?.[j] ?? -Infinity) ? pass.post?.[j] ?? 0 : 0) : 0; });
     const size = Math.abs(others[0].terminals[j].current);
     list.push({ kind: 'current', name: t.name, unit: 'A/m²', value: t.current, others: others.map((o) => o.terminals[j].current),
-      scales: rtols.map((x, i) => x * Math.max(size, Z[i]) + CURRENT_ATOL + (runs[i].terminals[j].currentResolution ?? 0)), ...(Z[0] > size && { passage: Z[0] }) });
+      scales: rtols.map((x, i) => x * Math.max(size, Z[i]) + CURRENT_ATOL + (runs[i].terminals[j].currentResolution ?? 0)), bound: others[0].terminals[j].currentResolution ?? 0, ...(Z[0] > size && { passage: Z[0] }) });
   });
   return list;
 }
@@ -417,7 +429,7 @@ function landingQuantities(traces, rtols, P, w) {
       const own = rtols.map((x, i) => x * size + CURRENT_ATOL + (of(traces[i]).currentResolution?.[j] ?? 0));
       const said = traces.map((tr) => of(tr).currentScale?.[j] ?? 0);
       list.push({ kind: 'current', name: `${t.name} at t=${time}`, unit: 'A/m²', value: of(tP).current[j], others: tOthers.map((tr) => of(tr).current[j]), landing: true,
-        scales: own.map((x, i) => Math.max(x, said[i])), ...(said[0] > own[0] && { byAdvance: said[0] / own[0] }) });
+        scales: own.map((x, i) => Math.max(x, said[i])), bound: of(tOthers[0]).currentResolution?.[j] ?? 0, ...(said[0] > own[0] && { byAdvance: said[0] / own[0] }) });
       if (t.slot >= 0 && w[t.slot] === 1) list.push({ kind: 'voltage', name: `${t.name} at t=${time}`, unit: 'RT', value: of(tP).V[j] / P.VT, others: tOthers.map((tr) => of(tr).V[j] / P.VT), landing: true, scales: rtols.map((x) => x + ATOL), weight: 1 });
     }
   });
@@ -427,24 +439,27 @@ function judge(list, said, twin = 0) {
   const worst = {}, findings = [];
   let loosened = 0;
   for (const q of list) {
-    const [a, b] = q.others, [s, sA, sB] = q.scales, error = Math.abs(q.value - a), u = Math.abs(a - b), ratio = error / s;
+    // (u: the references' disagreement, and what the reference says it can't resolve: q.bound, a current's
+    // reported resolution in A, a rest's start's own error bound)
+    const [a, b] = q.others, [s, sA, sB] = q.scales, error = Math.abs(q.value - a), u = Math.abs(a - b) + (q.bound ?? 0), ratio = error / s;
     if (q.byAdvance || q.passage) loosened++;
     const excused = said.has(q.kind);
     let verdict = 'kept';
     if (!(ratio <= FACTOR)) verdict = error - u > FACTOR * s ? 'breach' : 'unresolved';
     // (the pair test: two ok, unwarned runs further apart than three of both their scales)
     const pairs = [];
-    if (error > FACTOR * (s + sA)) pairs.push(`P, A ${(error / (s + sA)).toPrecision(3)}×`);
-    if (Math.abs(q.value - b) > FACTOR * (s + sB)) pairs.push(`P, B ${(Math.abs(q.value - b) / (s + sB)).toPrecision(3)}×`);
+    if (q.truth) { /* (against an exact truth there is no second run to pair with) */ }
+    else if (error > FACTOR * (s + sA)) pairs.push(`P, A ${(error / (s + sA)).toPrecision(3)}×`);
+    if (!q.truth && Math.abs(q.value - b) > FACTOR * (s + sB)) pairs.push(`P, B ${(Math.abs(q.value - b) / (s + sB)).toPrecision(3)}×`);
     if (verdict === 'unresolved' && pairs.length) verdict = 'pair';
-    const entry = { kind: q.kind, name: q.name, unit: q.unit, ratio, error, scale: s, u, P: q.value, A: a, B: b, verdict, ...(twin && { twin }), ...(q.weight > 1 && { weight: q.weight }), ...(q.passage > 0 && { passage: q.passage }), ...(q.byAdvance && { byAdvance: q.byAdvance }), ...(pairs.length && { pairs }), ...(q.landing && { landing: true }) };
+    const entry = { kind: q.kind, name: q.name, unit: q.unit, ratio, error, scale: s, u, P: q.value, A: a, B: b, verdict, ...(twin && { twin }), ...(q.weight > 1 && { weight: q.weight }), ...(q.passage > 0 && { passage: q.passage }), ...(q.byAdvance && { byAdvance: q.byAdvance }), ...(pairs.length && { pairs }), ...(q.landing && { landing: true }), ...(q.truth && { truth: true }) };
     const w = worst[q.kind];
     if (!w || !(ratio <= w.ratio)) worst[q.kind] = entry;
     if (verdict !== 'kept' && !excused) findings.push(entry);
     // (a twin against P itself: two runs at one rtol, each promised within 3·s of the truth)
     if (twin && !excused && q.first !== undefined && Math.abs(q.value - q.first) > 2 * FACTOR * s) findings.push({ ...entry, verdict: 'twins', ratio: Math.abs(q.value - q.first) / s, error: Math.abs(q.value - q.first), A: q.first, B: q.first, u: 0 });
     // (the references against each other: a breach at the references' own tolerances, with no P in it)
-    if (!twin && u > FACTOR * (sA + sB)) findings.push({ ...entry, verdict: 'reference pair', ratio: u / (sA + sB), error: u, scale: sA + sB, name: `${q.name} (A against B)` });
+    if (!twin && !q.truth && Math.abs(a - b) > FACTOR * (sA + sB)) findings.push({ ...entry, verdict: 'reference pair', ratio: Math.abs(a - b) / (sA + sB), error: Math.abs(a - b), scale: sA + sB, name: `${q.name} (A against B)` });
   }
   return { worst, findings, loosened };
 }
@@ -503,6 +518,9 @@ function runCase(family, k, verbose = false) {
   let drawn;
   try {
     drawn = made.fixed ? { rtol: made.fixed.rtol, scenario: structuredClone(made.fixed.scenario) } : drawScenario(family, made, rng(hash(`promise ${family}`) + k), dev);
+    // (a tenth of the cases with a steady start become a rest, by a draw of its own stream so that no
+    // other case moves: the start's controls held to the scenario's end)
+    if (!made.fixed && drawn.scenario?.start && rng(hash(`promise rest ${family}`) + k).chance(0.1)) drawn.scenario = { kind: 'rest', start: drawn.scenario.start, calls: [{ to: drawn.scenario.calls.at(-1).to, controls: drawn.scenario.start }] };
   } catch (e) { return { ...out, verdict: 'unbuilt', note: `the drive: ${e?.name ?? ''} ${first(e)}` }; }
   const { rtol, numerics } = drawn;
   let scenario = drawn.scenario;
@@ -510,6 +528,7 @@ function runCase(family, k, verbose = false) {
   if (numerics) out.numerics = numerics;
   if (drawn.refused) return { ...out, verdict: 'refused', note: drawn.refused };
   out.kind = scenario.kind; out.calls = scenario.calls.length; out.to = scenario.calls.at(-1).to;
+  if (flag('def')) writeFileSync(flag('def'), JSON.stringify({ def: made.def, rtol, numerics, scenario }, null, 1));
   const body = () => {
     let start = null;
     if (scenario.start) {
@@ -522,6 +541,10 @@ function runCase(family, k, verbose = false) {
     const unit = 800 + sized.state.u.length ** 2 / dev.x.length, P_ATTEMPTS = Math.round(P_WORK / unit), REF_STEPS = Math.round(REF_WORK / unit);
     out.size = { unknowns: sized.state.u.length, nodes: dev.x.length };
     out.factorizations = 0;
+    // (a rest: the start's own controls held. Its truth is the start, within solve's own bound of the
+    // steady state, state.errorBound; a start that carries none bounds nothing)
+    const resting = scenario.kind === 'rest';
+    if (resting && !(start.state.errorBound >= 0)) return { verdict: 'unjudged', note: "a rest from a start that carries no errorBound (solve's warning solve.unbounded)" };
     // P, its scenario shortened while it can't finish in its attempts or its reference wouldn't fit
     let p, gap;
     for (let shortened = 0; ; shortened++) {
@@ -531,7 +554,7 @@ function runCase(family, k, verbose = false) {
       if (!p.ok && !spent) return { verdict: 'refused', note: first(p.reason) };
       // (steps go as rtol^(−1/2), so A is predicted √gap times P's: the gap is GAP where that fits
       // REF_STEPS, less where it must be, GAP_LEAST at least)
-      gap = p.ok ? Math.min(GAP, (REF_STEPS / Math.max(1, p.accepted)) ** 2, rtol / REF_FLOOR) : 0;
+      gap = !p.ok ? 0 : resting ? GAP : Math.min(GAP, (REF_STEPS / Math.max(1, p.accepted)) ** 2, rtol / REF_FLOOR);
       if (gap >= GAP_LEAST) break;
       if (shortened === SHORTENINGS) return spent ? { verdict: 'refused', note: first(p.reason) } : { verdict: 'unjudged', note: `reference too costly: P took ${p.accepted} steps, a reference at rtol/${GAP_LEAST} about ${Math.round(p.accepted * Math.sqrt(GAP_LEAST))} (the budget ${REF_STEPS} steps of ${out.size.unknowns} unknowns on ${out.size.nodes} nodes)` };
       scenario = faster(scenario, SHORTER);
@@ -539,24 +562,38 @@ function runCase(family, k, verbose = false) {
     }
     if (flag('def')) writeFileSync(flag('def'), JSON.stringify({ def: made.def, rtol, numerics, scenario }, null, 1));
     out.warned = [...p.warned];
-    // the references, their chains merged: A at rtol/gap, B at rtol/√gap
-    const rA = rtol / gap, rB = rtol / Math.sqrt(gap), refCalls = merged(scenario.calls).length;
-    out.reference = { rA, rB, calls: refCalls };
-    // (each reference's steps no longer than a fraction of P's mean step over the same stretch of the chain)
-    const stepsIn = (t0, t1) => Math.max(1, p.perCall.filter((c) => c.to > t0 && c.to <= t1).reduce((t, c) => t + c.accepted, 0));
-    const capped = (finer) => (t0, t1) => (t1 - t0) / (finer * stepsIn(t0, t1));
-    const refs = [[rA, FINER * Math.sqrt(gap)], [rB, FINER * gap ** 0.25]].map(([x, finer]) => run(dev, start, scenario, x, { merge: true, attempts: 3 * REF_STEPS, maxStep: capped(finer) }));
-    out.steps.A = refs[0].accepted; out.steps.B = refs[1].accepted; out.factorizations += refs[0].factorizations + refs[1].factorizations;
-    // (a reference that says something of its own state or currents is no reference for those)
+    // the references, their chains merged: A at rtol/gap, B at rtol/√gap; a rest's is its start
     const refSaid = new Set();
-    for (const [j, x] of refs.entries()) {
-      if (!x.ok) return { verdict: 'unjudged', note: `reference ${'AB'[j]} (rtol ${[rA, rB][j].toExponential(1)}) refused: ${first(x.reason)}` };
-      for (const c of x.last) for (const kd of SAID[c] ?? []) refSaid.add(kd);
+    let rtols, A, B, refs;
+    if (resting) {
+      A = B = readout(start); rtols = [rtol, rtol, rtol]; refs = [{ landings: [] }, { landings: [] }];
+      out.reference = { rest: true, errorBound: start.state.errorBound };
+    } else {
+      const rA = rtol / gap, rB = rtol / Math.sqrt(gap), refCalls = merged(scenario.calls).length;
+      out.reference = { rA, rB, calls: refCalls };
+      // (each reference's steps no longer than a fraction of P's mean step over the same stretch of the chain)
+      const stepsIn = (t0, t1) => Math.max(1, p.perCall.filter((c) => c.to > t0 && c.to <= t1).reduce((t, c) => t + c.accepted, 0));
+      const capped = (finer) => (t0, t1) => (t1 - t0) / (finer * stepsIn(t0, t1));
+      refs = [[rA, FINER * Math.sqrt(gap)], [rB, FINER * gap ** 0.25]].map(([x, finer]) => run(dev, start, scenario, x, { merge: true, attempts: 3 * REF_STEPS, maxStep: capped(finer) }));
+      out.steps.A = refs[0].accepted; out.steps.B = refs[1].accepted; out.factorizations += refs[0].factorizations + refs[1].factorizations;
+      // (a reference that says something of its own state or currents is no reference for those)
+      for (const [j, x] of refs.entries()) {
+        if (!x.ok) return { verdict: 'unjudged', note: `reference ${'AB'[j]} (rtol ${[rA, rB][j].toExponential(1)}) refused: ${first(x.reason)}` };
+        for (const c of x.last) for (const kd of SAID[c] ?? []) refSaid.add(kd);
+      }
+      if (!(refs[0].accepted >= 2 * p.accepted)) return { verdict: 'unjudged', note: `reference A took ${refs[0].accepted} steps to P's ${p.accepted}: no finer, and a comparison that couldn't disagree` };
+      if (refSaid.has('potential')) return { verdict: 'unjudged', note: `a reference (rtol ${rA.toExponential(1)}, ${rB.toExponential(1)}) warned of its own state: ${[...new Set(refs.flatMap((x) => x.last))].filter((c) => SAID[c]).join(', ')}` };
+      rtols = [rtol, rA, rB];
+      A = readout(refs[0].result); B = readout(refs[1].result);
     }
-    if (!(refs[0].accepted >= 2 * p.accepted)) return { verdict: 'unjudged', note: `reference A took ${refs[0].accepted} steps to P's ${p.accepted}: no finer, and a comparison that couldn't disagree` };
-    if (refSaid.has('potential')) return { verdict: 'unjudged', note: `a reference (rtol ${rA.toExponential(1)}, ${rB.toExponential(1)}) warned of its own state: ${[...new Set(refs.flatMap((x) => x.last))].filter((c) => SAID[c]).join(', ')}` };
-    const rtols = [rtol, rA, rB];
-    const A = readout(refs[0].result), B = readout(refs[1].result);
+    // (against a rest's start: no second run's scale, and what the start can't say of the steady state, solve's
+    // bound on every potential, four of it on an amount relative to itself, and of a current solve's own
+    // reading, 1e-6 of it and 0.1 nA/m², stress2's)
+    const truth = (q) => {
+      if (!resting) return q;
+      const eb = start.state.errorBound, size = Math.abs(q.others[0]);
+      return { ...q, truth: true, scales: [q.scales[0], 0, 0], bound: q.kind === 'amount' ? 4 * eb * size : q.kind === 'current' ? 1e-6 * size + 1e-10 : eb };
+    };
     // P and its twins, each judged against the references, a twin against P too (a twin refused where P
     // wasn't is noted beside the case)
     const ps = [{ x: p, twin: 0 }];
@@ -575,7 +612,7 @@ function runCase(family, k, verbose = false) {
       const W = weights(P);
       // what the last call said: a state said to be past its promise isn't judged as one within it
       const said = new Set(x.last.flatMap((c) => SAID[c] ?? []));
-      const list = quantities(P, [A, B], rtols, W.w).filter((q) => !refSaid.has(q.kind));
+      const list = quantities(P, [A, B], rtols, W.w).filter((q) => !refSaid.has(q.kind)).map(truth);
       x.landings.forEach((tr, j) => list.push(...landingQuantities([tr, refs[0].landings[j], refs[1].landings[j]], rtols, P, W.w).filter((q) => !refSaid.has(q.kind))));
       if (twin) list.forEach((q, i) => { if (list0[i]?.name === q.name) q.first = list0[i].value; });
       else {
@@ -706,7 +743,7 @@ if (jobs > 1 && onlyCase === undefined) {
 // --- the report
 const e3 = (x) => (Number.isFinite(x) ? Number(x).toPrecision(3) : String(x));
 const rerun = (c) => `node bench2/promise.js ${c.family} ${c.k}${flag('tree') ? ` --tree ${flag('tree')}` : ''}`;
-const line = (c, f) => `${c.family} ${c.k} · ${f.kind}: ${f.verdict}, ${f.name} ${e3(f.ratio)}× its scale (error ${e3(f.error)} of ${e3(f.scale)} ${f.unit}; P${f.twin ? `'s twin ${f.twin}` : ''} ${f.P}, A ${f.A}, B ${f.B}; the references ${e3(f.u / f.scale)}× apart${f.pairs ? `; pair ${f.pairs.join(', ')}` : ''}${f.weight ? `; weight ${e3(f.weight)}` : ''}${f.passage ? `; in a passage through zero of ${e3(f.passage)}` : ''}${f.byAdvance ? `; by advance's own landing scale, ${e3(f.byAdvance)}× the plain one` : ''}; ${f.count} such over P and ${c.twins} twin${c.twins === 1 ? '' : 's'}) [${c.kind}, ${c.calls} call${c.calls > 1 ? 's' : ''} to ${e3(c.to)} s${c.shortened ? ` (shortened ${c.shortened}×)` : ''}, rtol ${c.rtol.toExponential(2)}${c.numerics ? `, ${Object.entries(c.numerics).map(([k, v]) => `${k} '${v}'`).join(', ')}` : ''}${c.earlier?.length ? `; an earlier call said ${c.earlier.join(', ')}` : ''}]`;
+const line = (c, f) => `${c.family} ${c.k} · ${f.kind}: ${f.verdict}, ${f.name} ${e3(f.ratio)}× its scale (error ${e3(f.error)} of ${e3(f.scale)} ${f.unit}; P${f.twin ? `'s twin ${f.twin}` : ''} ${f.P}, ${f.verdict === 'twins' ? `P itself ${f.A}` : `A ${f.A}, B ${f.B}; ${f.truth ? `A the start itself, sure to ${e3(f.u / f.scale)}× by solve's bound` : `the references ${e3(f.u / f.scale)}× apart${f.kind === 'current' ? ' (A\'s resolution counted)' : ''}`}`}${f.pairs && f.verdict !== 'twins' ? `; pair ${f.pairs.join(', ')}` : ''}${f.weight ? `; weight ${e3(f.weight)}` : ''}${f.passage ? `; in a passage through zero of ${e3(f.passage)}` : ''}${f.byAdvance ? `; by advance's own landing scale, ${e3(f.byAdvance)}× the plain one` : ''}; ${f.count} such over P and ${c.twins} twin${c.twins === 1 ? '' : 's'}) [${c.kind}, ${c.calls} call${c.calls > 1 ? 's' : ''} to ${e3(c.to)} s${c.shortened ? ` (shortened ${c.shortened}×)` : ''}, rtol ${c.rtol.toExponential(2)}${c.numerics ? `, ${Object.entries(c.numerics).map(([k, v]) => `${k} '${v}'`).join(', ')}` : ''}${c.earlier?.length ? `; an earlier call said ${c.earlier.join(', ')}` : ''}]`;
 // (--out f: every case's record, beside the report)
 if (flag('out')) writeFileSync(flag('out'), JSON.stringify(results.map(({ detail, ...rest }) => rest)));
 if (argv.includes('--json')) {
@@ -721,7 +758,7 @@ if (onlyCase !== undefined) {
       const sc = detail.scenario, shown = sc.calls.length > 6 ? [...sc.calls.slice(0, 2), `… ${sc.calls.length - 4} more …`, ...sc.calls.slice(-2)] : sc.calls;
       console.log(`scenario (rtol ${c.rtol}): ${JSON.stringify({ ...sc, calls: shown })}`);
       const d = (x) => `${x.calls} call${x.calls > 1 ? 's' : ''}, ${x.accepted} steps (${x.rejected} rejected), ${x.factorizations} factorizations${x.warned.size ? `, warned ${[...x.warned].join(', ')}` : ''}`;
-      console.log(`P: ${d(detail.P)}\nA (rtol ${c.reference.rA.toExponential(2)}): ${d(detail.refs[0])}\nB (rtol ${c.reference.rB.toExponential(2)}): ${d(detail.refs[1])}`);
+      console.log(c.reference.rest ? `P: ${d(detail.P)}\n(a rest: judged against its start, within solve's bound ${c.reference.errorBound} RT)` : `P: ${d(detail.P)}\nA (rtol ${c.reference.rA.toExponential(2)}): ${d(detail.refs[0])}\nB (rtol ${c.reference.rB.toExponential(2)}): ${d(detail.refs[1])}`);
     }
     console.log(JSON.stringify(rest, null, 1));
   }
