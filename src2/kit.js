@@ -103,7 +103,8 @@
 //   { result, info }, the result the last good one; changes made while one runs are solved together.
 //   With worker, the device runs in a Web Worker (src2/worker.js, driftlet/worker).
 // - build, layer, combine, alloy, recorder, injector, photogeneration, recombination: 1.x's, retired
-//   (D10): each throws its 2.0 form.
+//   (D10): each throws its 2.0 form. perovskiteCell, hysteresis and PEROVSKITE_SCANS (1.x's curated
+//   cell, planned for 2.0.0): each throws a KitError saying so (the table at any named read).
 import { FARADAY, AVOGADRO, GAS_CONSTANT } from './constants.js';
 import { bernoulli } from './kernels/bernoulli.js';
 import { equationTerms, levelOf } from './level.js';
@@ -470,6 +471,17 @@ export const injector = retired('injector', "injector() became a port: ports: { 
 export const photogeneration = retired('photogeneration', "photogeneration() became light: light: { sun: { material, flux, alpha } } (a source keyed by name)");
 /** @deprecated recombination() became bulkReactions: [{ equation: 'e- + h+ = 0', kf | srh | auger }]; it throws its 2.0 form */
 export const recombination = retired('recombination', "recombination() became bulkReactions: [{ equation: 'e- + h+ = 0', kf | srh | auger }]");
+// (1.x's curated perovskite cell, planned for 2.0.0 and not built yet: each name imports and throws,
+// as the retired ones do, where a missing export failed the whole import with a SyntaxError naming
+// nothing of the kit's. The table is a Proxy whose every named read throws: a constant can't throw at
+// import)
+const PEROVSKITE = (name) => `${name} is planned for driftlet 2.0.0 and not built yet (docs/migration.md: "2.0.0, not yet"); until then, 1.x's driftlet/kit has it`;
+/** @deprecated not built yet in 2.0 (planned for 2.0.0): it throws, naming the plan */
+export const perovskiteCell = retired('perovskiteCell', PEROVSKITE('perovskiteCell()'));
+/** @deprecated not built yet in 2.0 (planned for 2.0.0): it throws, naming the plan */
+export const hysteresis = retired('hysteresis', PEROVSKITE('hysteresis()'));
+/** @deprecated not built yet in 2.0 (planned for 2.0.0): reading any of it throws, naming the plan @type {Readonly<Record<string, never>>} */
+export const PEROVSKITE_SCANS = new Proxy(Object.freeze({}), { get(_, key) { if (typeof key === 'string') throw new KitError(PEROVSKITE('PEROVSKITE_SCANS')); return undefined; } });
 
 // --- half-reactions and their levels (1.x's src/equation.js half() and level(), taking a result:
 // level.js)

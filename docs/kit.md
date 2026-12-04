@@ -807,4 +807,4 @@ Each of these still imports, and throws a `KitError` naming its 2.0 form
 | `recorder(dev, { every, times, probes })` | `advance({ from, by, record: { every \| times, probes } })` → `r.trace` |
 
 `perovskiteCell`, `PEROVSKITE_SCANS` and `hysteresis` are planned for 2.0.0 and not built yet:
-the kit doesn't export them, so importing one fails.
+each imports, and calling it (or reading the table) throws a `KitError` saying so.
