@@ -59,21 +59,21 @@ test("demos/plot.js's labels are driftlet/plot's, on every label a page writes",
   for (const label of labels) for (const theirs of trees) assert.deepEqual(mine(label), theirs(label), JSON.stringify(label));
 });
 
-// common2.js's levels() and profiles() draw a 2.0 result (the randles page's held state): the
+// common2.js's levels() and profiles() draw a 2.0 result (the randles page's state at rest): the
 // species' typeset names and colours from the result's device, its regions' extents, no NaN.
 test("common2.js's level diagram and profiles draw a 2.0 result", async () => {
   const { atRest } = await pageTheory(text('randles.html'), ['atRest']);
-  const { held } = atRest({ k0: 1e-2, salt: 100, L: 17.8e-6 });
+  const { rest } = atRest({ k0: 1e-2, salt: 100, L: 17.8e-6 });
   const saved = { location: globalThis.location, document: globalThis.document };
   globalThis.location = { search: '' };
   try {
     const { levels, profiles } = await import(pathToFileURL(join(demos, 'common2.js')).href);
     const el = { clientWidth: 600, innerHTML: '' };
-    levels(el, held);
+    levels(el, rest);
     assert.match(el.innerHTML, /^<svg/);
     assert.doesNotMatch(el.innerHTML, /NaN/);
     assert.ok(el.innerHTML.includes('>Fe³⁺</tspan>'), 'V_{Fe³⁺}: the species typeset from its device, in the label');
-    profiles(el, held, { species: ['Fe3+', 'Fe2+', 'Cl-'], xlim: [0.9e-6, 1.2e-6] });
+    profiles(el, rest, { species: ['Fe3+', 'Fe2+', 'Cl-'], xlim: [0.9e-6, 1.2e-6] });
     assert.match(el.innerHTML, /^<svg/);
     assert.doesNotMatch(el.innerHTML, /NaN/);
     for (const name of ['Fe³⁺', 'Fe²⁺', 'Cl⁻']) assert.ok(el.innerHTML.includes(`>${name}</tspan>`), `c_{${name}} in the legend`);
@@ -88,15 +88,15 @@ test('demos/randles.html: the Randles circuit, from the physics, is the simulate
   const { atRest, randles, fs } = await pageTheory(text('randles.html'), ['atRest', 'randles', 'fs']);
   // "under 1% across these controls" (the corners of the sliders, and the middle)
   for (const p of [{ k0: 1, salt: 10, L: 3.2e-6 }, { k0: 1, salt: 10, L: 316e-6 }, { k0: 1e-4, salt: 1000, L: 316e-6 }, { k0: 1e-4, salt: 10, L: 3.2e-6 }, { k0: 1e-2, salt: 100, L: 17.8e-6 }]) {
-    const { dev, held } = atRest(p), th = randles(p), { Z } = dev.impedance({ from: held, f: fs });
+    const { dev, rest } = atRest(p), th = randles(p), { Z } = dev.impedance({ from: rest, terminal: 'left', f: fs });
     const worst = Math.max(...fs.map((f, k) => {
       const z = th.Z(f);
       return Math.hypot(Z.re[k] - z.re, Z.im[k] - z.im) / Math.hypot(z.re, z.im);
     }));
     assert.ok(worst < 1e-2, `${JSON.stringify(p)}: within ${worst}`);
     // ("the double layer ... is set to have no charge at rest": zero charge stated against the couple)
-    assert.ok(Math.abs(held.electrodes['Pt|stagnant layer'].charge) < 1e-12, `${JSON.stringify(p)}: the face's charge at rest, ${held.electrodes['Pt|stagnant layer'].charge} C/m²`);
-    assert.ok(Math.abs(held.terminals.left.current) < 1e-9, `${JSON.stringify(p)}: at rest, ${held.terminals.left.current} A/m²`);
+    const charge = rest.electrodes['Pt|stagnant layer'].charge;
+    assert.ok(Math.abs(charge) < 1e-12, `${JSON.stringify(p)}: the face's charge at rest, ${charge} C/m²`);
   }
   // At the start: "the dip between the arcs sits about 11% beyond R_s + R_ct"; "the phase plot's tall peak ...
   // at 1/(2πC_dl√(R_s(R_s + R_ct))), near 1 kHz"; "the corner ... 37 Hz"

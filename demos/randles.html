@@ -132,13 +132,11 @@ const electrode = ({ salt, k0, L }) => {
     grid: { hmin: 5e-9, hmax: L / 40, ratio: 1.15 }, // (5 nm: √(D/ω) at 1 MHz is 10 nm)
   };
 };
-// At rest (no current), then held at that voltage: the state the impedance is taken about. A
-// state it can't reach comes back ok: false with its reason, which reading it throws.
+// At rest: no current through the platinum. (A state it can't reach comes back ok: false with its
+// reason, which reading it throws.)
 function atRest(p) {
   const dev = compile(electrode(p));
-  const rest = dev.solve({ I: { left: 0 } });
-  const held = dev.solve({ from: rest, V: { left: rest.terminals.left.V } });
-  return { dev, held };
+  return { dev, rest: dev.solve({ I: { left: 0 } }) };
 }
 
 // Complex arithmetic, for the circuit.
@@ -195,8 +193,10 @@ function rebuild() {
   }
 }
 function draw(p) {
-  const { dev, held } = atRest(p), th = randles(p);
-  const { Z } = dev.impedance({ from: held, f: fs });
+  const { dev, rest } = atRest(p), th = randles(p);
+  // Z = δV/δI at the platinum's terminal, about the rest (the same whether a sine of voltage or of
+  // current drives it: the response is linear)
+  const { Z } = dev.impedance({ from: rest, terminal: 'left', f: fs });
   const sim = fs.map((f, k) => cx(Z.re[k], Z.im[k])), theory = fs.map(th.Z);
   const worst = Math.max(...sim.map((z, k) => Math.hypot(z.re - theory[k].re, z.im - theory[k].im) / Math.hypot(theory[k].re, theory[k].im)));
   const ft = Array.from({ length: 321 }, (_, k) => 10 ** (-2 + k / 40)), line = ft.map(th.Z);
