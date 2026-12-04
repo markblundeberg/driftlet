@@ -117,18 +117,24 @@ jobs:
 
   promise2:
     # 2.0's fuzzer for advance's promise (bench2/promise.js) against bench2/promise.json: random small
-    # devices under random drives at rtol 1e-3 … 1e-8, each ok and unwarned result held to the promise's
-    # scales × 3 against two finer references. Fails on a breach the summary doesn't list. Node 24, as
-    # stress2: the summary is saved on 22, and the verdicts are the same under both.
+    # devices under random drives and options at rtol 1e-3 … 1e-8, each ok and unwarned result held to the
+    # promise's scales × 3 against two finer references, and advance's own bookkeeping to its head. Fails on
+    # a breach the summary doesn't list, or a case it judged that isn't judged now. Node 24, as stress2: the
+    # summary is saved on 22, and the verdicts are the same under both. In two shards (every other case),
+    # about 430 CPU-s in all.
     needs: changes
     if: needs.changes.outputs.has_v2 == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npm run promise2 -- --check --jobs 4
+      - run: npm run promise2 -- --check --jobs 4 --shard ${{ matrix.shard }}
 
   # --- 1.x jobs (always run on master; on next, run only when 1.x paths changed)
   test:
