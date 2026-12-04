@@ -754,7 +754,7 @@ immobile species (D = 0) for the trap's charge states, filled and emptied by
 $`k_p = 1/(\tau_p N_t)`$, the filled state's $`\mu^\circ`$ an electron's $`\mu`$ at $`n_1`$ above the
 empty one's. In steady state they recombine at the rate above exactly, each node keeps its
 own trap total, and the trapped charge is in Poisson's equation. The kit's
-[`trap()`](kit.md#a-device-as-a-stack) writes them from the same `{ tauN, tauP, n1 }` and a density.
+[`trap()`](kit.md#traps) writes them from the same `{ tauN, tauP, n1 }` and a density.
 
 ```js nocheck
 bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-6, tauP: 1e-6 } } }]
