@@ -35,6 +35,9 @@
 // (Σ w·∂F_r/∂V̂, a held current's or a source's behind R as well as a held voltage's). A terminal that
 // stores nothing (c = 0: a metal's contact, a port on a conductor) has λ = 0 whatever K is.
 //
+// Kirchhoff, where it gives a current without the state: a two-terminal device with one terminal sourced reads
+// the other as minus the source where that one stores nothing; and where every terminal but one passes and
+// stores nothing by construction, that one reads 0 (zeroed), its error and resolution none.
 // stateCurrent(model, eqn) → { refresh(x) → {ok, usable, lost, why, factored}, read(x, into, vdot?, parts?)
 //   (A/m², each terminal; parts {conduction, displacement} filled if given: NaN where a split can't
 //   be read, a sourced terminal's λ_Q or a mirrored one's λ lost), gradient(x, t, into)
@@ -138,6 +141,7 @@ export function stateCurrent(model, eqn) {
           continue;
         }
         cBox[t].fill(0); cQ[t].fill(0);
+        if (t === zeroed) { weighs[t] = 0; lambdaBox[t].fill(0); lambdaQ[t].fill(0); lambda[t].fill(0); continue; }
         stencilGradient(S.Mr, ws.coefMr, (h) => (terminalOf[h] === t ? gaugeOf[h] : 0), cBox[t]);
         stencilGradient(S.Mq, ws.coefMq, (s) => (s === t ? 1 : 0), cQ[t]);
         weighs[t] = Number(nonzero(cBox[t]) || nonzero(cQ[t]));
@@ -158,7 +162,7 @@ export function stateCurrent(model, eqn) {
       state.factored = true;
       state.op = op;
       for (let t = 0; t < nt; t++) {
-        if (!held[t]) continue;
+        if (!held[t] || t === zeroed) continue;
         for (const [c, into] of [[cBox[t], lambdaBox[t]], [cQ[t], lambdaQ[t]]]) {
           if (!nonzero(c)) continue;
           solveOptions.atol = solveRtol * largest(c);
@@ -212,6 +216,14 @@ export function stateCurrent(model, eqn) {
   // found at all.
   const mirror = nt === 2 && held.filter(Boolean).length === 1 && sourced.some(Boolean) ? { held: held[0] ? 0 : 1, source: held[0] ? 1 : 0 } : null;
   const mirrored = (t) => mirror && mirror.held === t && (!state.ok || !weighs[t]);
+  // And where every terminal but one passes and stores nothing by construction (held at a voltage, no supply
+  // or charge readback of its own, no store on it: an 'uncharged' far end of a strictly neutral device), that
+  // one's current is minus their sum, zero at every instant: read as 0, its gradient 0, its rounding none.
+  // Through its Ramo weight it read the carried error's inconsistent part: react 72 of the promise fuzzer, one
+  // bath contact and a far end passing nothing, its current −1.7e-15 A/m² and a run at rtol/100 −7.7e-15,
+  // carried an estimate of −4.67e-8, and a chain of its frames was refused on it (2.0/refusal-audit's A2).
+  const inert = model.terminals.map((_, t) => held[t] && !L.readbacks.some((rb) => rb.terminal === t) && !L.stores.some((st) => st.terminal === t));
+  const zeroed = nt >= 2 && !mirror && inert.filter((x) => !x).length === 1 ? inert.indexOf(false) : -1;
 
   // each moving terminal s's ∂/∂V̂_s of S, F, SR and Q at ws, taken once a reading (driveRate asks for
   // them per terminal and part: they are functions of ws and s alone); H, F with each row the reading's
@@ -254,6 +266,7 @@ export function stateCurrent(model, eqn) {
     if (vdot) driveDerivatives(ws, vdot);
     for (let t = 0; t < nt; t++) {
       if (mirrored(t)) continue;
+      if (t === zeroed) { into[t] = 0; if (parts) { parts.conduction[t] = 0; parts.displacement[t] = 0; } continue; }
       if (!held[t]) {
         const s = sourced[t];
         into[t] = s ? FARADAY * s.nu * (s.c.slot >= 0 ? x.u[s.c.slot] + x.uLo[s.c.slot] : ws.rate[s.c.index]) : NaN;
@@ -303,6 +316,7 @@ export function stateCurrent(model, eqn) {
   function gradient(x, t, into) {
     if (mirrored(t)) { gradient(x, mirror.source, into); for (let k = 0; k < n; k++) into[k] = -into[k]; return into; }
     into.fill(0);
+    if (t === zeroed) return into;
     const ws = x.ws;
     if (!held[t]) {
       const s = sourced[t];
@@ -320,7 +334,7 @@ export function stateCurrent(model, eqn) {
 
   // the reading's own rounding at x: each rate it sums is good to a few ε of its gross
   function rounding(x, t) {
-    if (!held[t] || mirrored(t)) return 0;
+    if (!held[t] || mirrored(t) || t === zeroed) return 0;
     const ws = x.ws, lam = lambda[t];
     let v = 0;
     for (const [h, g] of supplies[t]) v += Math.abs(g) * ws.scaleR[h];
@@ -328,5 +342,5 @@ export function stateCurrent(model, eqn) {
     return 8 * Number.EPSILON * FARADAY * v;
   }
 
-  return { refresh, read, gradient, rounding, held, sourced, lambda, state };
+  return { refresh, read, gradient, rounding, held, sourced, lambda, state, zeroed };
 }
