@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
-import { advance } from '../src2/advance.js';
+import { advance, stepWatch } from '../src2/advance.js';
 import { solution } from '../src2/readout.js';
 import { FARADAY as F } from '../src2/constants.js';
 import * as fx from './slice-fixtures.js';
@@ -175,4 +175,26 @@ test('the trace\'s end: a point at t1 whatever the spacing, the call\'s total pa
   assert.ok(Number.isFinite(cut.trace.total.right) && cut.trace.total.right >= cut.trace.terminals.right.passed.at(-1));
   // record.at gets t1 too
   assert.deepEqual(advance(m, rest.state, drive, { t1: 2 * P, breakpoints: [P], record: { at: [P / 2] } }).trace.t, [0, P / 2, 2 * P]);
+});
+
+test('a landing on a breakpoint cuts no step, and leaves the steps the unrecorded call\'s to the bit: its reading is on a reader of its own', () => {
+  // A resistor with a capacitive contact under a sine (advance.test.js's), where λ, the Ramo weight the
+  // steps read for Milne's charge floor, moves between refreshes (4.8e-6 of itself). Read on the steps' own
+  // reader, each landing refreshed it, and the steps after the first landing differed from the unrecorded
+  // call's (at rtol 1e-3, from 2.19e-11 s on; 1e-5, from 2.0035e-11 s): 2.0/speed-build
+  const def = fx.resistor({ V: 0 });
+  def.grid = { minCells: 9 }; def.contacts.left.phi = { type: 'capacitive', C: 0.02 }; def.contacts.left.zeroCharge = 0.2;
+  const m = compile(def), volts = (left, right) => ({ V: { left, right } });
+  const s0 = advance(m, null, volts(0, 0), { t1: 0 });
+  assert.ok(s0.ok, s0.reason);
+  const drive = (t) => volts(0.002 * Math.sin(t / 1e-11), 0), breakpoints = [2e-11, 4e-11, 6e-11, 8e-11];
+  const watch = (f) => { stepWatch.ends = []; try { return [f(), stepWatch.ends]; } finally { stepWatch.ends = null; } };
+  for (const rtol of [1e-3, 1e-5]) {
+    const opts = { t1: 1e-10, rtol, breakpoints };
+    const [a, ea] = watch(() => advance(m, s0.state, drive, opts)), [b, eb] = watch(() => advance(m, s0.state, drive, { ...opts, record: { at: breakpoints } }));
+    assert.ok(a.ok && b.ok, `${a.reason} ${b.reason}`);
+    assert.equal(b.diagnostics.landingReadings, breakpoints.length + 1, 'each breakpoint and the end read');
+    assert.deepEqual(eb, ea, `rtol ${rtol}: the steps`);
+    assert.ok(a.state.u.every((x, k) => Object.is(x, b.state.u[k])), `rtol ${rtol}: the state`);
+  }
 });

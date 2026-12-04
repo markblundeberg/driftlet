@@ -1584,8 +1584,11 @@ Notes:
   chain of them steps as the straight call does.
 - **A trace's row 0 is the call's start**, always (as 1.x's recorder kept the start frame): t0,
   the state just after a jump there (V the new drive's, `passed[0]` the jump's impulse whole), its
-  current that state's reading (also under `promise: false`), with no resolution (no step yet) and
-  not judged against the promise (its error is the state's, carried in). The times asked follow
+  current that state's reading, with no resolution (no step yet) and not judged against the promise
+  (its error is the state's, carried in). Under `promise: false` a call that continues a stepped state
+  with no jump at t0 takes that current from the state, the last row of the call that returned it, so a
+  frame loop pays nothing for a row it drops (a kink in the drive at the joint then shows from the next
+  row on); a start from a solve, a cold start or a jump at t0 still reads it. The times asked follow
   it. So a chain of calls repeats each joint's time: one call's last row and the next call's row 0,
   the same state unless the joint jumps, where the two rows draw the jump. Joining traces into one
   curve, drop each later call's row 0 (or keep it where the joint jumps, a vertical step).

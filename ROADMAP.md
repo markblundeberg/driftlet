@@ -903,10 +903,14 @@ one when this list is worth it.
       Open: Z rests on three readings' curvature, one step's worth; a current that heads for zero as a line and
       turns back short of it is judged against the passage's size while it heads there (the promise as
       written), and against rtol·|I| from the step it turns.
-    - **The carried error over-reads after a kink in the drive, its BDF2 step.** The BE step after the CV's
-      vertex now carries its half steps' Richardson (1.11× the truth where the Taylor defect read 233×). The
-      first BDF2 step after it still takes F̈ across the same relaxation: −244× the truth at 6.02 s, 1.45× its
-      scale, under the try's 2×. Its half steps (depth < 3) could give its in-step F̈ instead; not done.
+    - **The carried error after a kink in the drive.** The BE step after the CV's vertex carries its half
+      steps' Richardson (1.11× the truth where the Taylor defect read 233×), and the first BDF2 step after it
+      takes its defect's F̈ inside the step, from its halves' middle (speed-build, 4 Dec): the ferrocene
+      triangle's return sweep, 667× its scale where the truth is 0.003×, reads 0.125× and runs no rerun (557
+      steps, 7,089 with its two). The halves' Richardson for that step was measured and not taken: coarse and
+      fine take the history's error by different maps, and it over-read a smooth decay 1.2–1.43×. Open: 0.125×
+      against 0.003× is the residue of the relaxation in the rates BDF2 leaves (its damped mode's rate falls
+      as 1/h, not with the mode).
     - **A (κ per row from the carried error) measured and not taken:** √rtol where a row's carried ratio
       passes 0.5, else 1: the fifteen 0.86× and 0.91×, the junction 1.00×, the CV and the axon still
       abandoned (its tightening near the crossing or on the upstroke comes after the error that misses).

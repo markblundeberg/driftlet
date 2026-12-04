@@ -941,7 +941,8 @@ each terminal charge's change against the predictor's through the last three sam
 passed through the step's own factor, $`e = J^{-1} a\,(\text{the gap's rows})`$ (`step-equation.js`
 `storageRows`, one substitution): that gives the potentials their share and leaves a stiff or algebraic
 row only what its coupling gives it. Its norm is the states' between the trial and the trial less
-$`e`$, scaled to 1.5 times the step's local error, what a step commits at equal steps (BDF2's error from
+$`e`$, read to first order from the trial's own evaluation (each potential's gap $`e`$, each store's change
+$`S_x e`$), scaled to 1.5 times the step's local error, what a step commits at equal steps (BDF2's error from
 its own history, the last step's leaking through $`b/a`$, is $`3/2`$ of the error from exact history
 there). Its terminal check is on the charge each terminal passed,
 $`\Delta P = (h I + b\,\Delta P_{-1})/a`$, BDF2's own integral of the current, which errs as a state does
@@ -976,7 +977,11 @@ closes its charge ledger exactly, stays as `ledger`. Beside each current advance
 the numerical states solve the step's rows, the trajectory solves them with BDF2's defect
 $`-c_3 h^3 \ddot F`$, so one back-substitution a step with the step's own factor carries the
 linearized error forward (through a cut's or an island's equation, through a jump by differencing
-its projection, and from call to call in `state.carried`). It is returned as `currentError`, with
+its projection, and from call to call in `state.carried`). A current's error is read from it as
+$`\nabla I\cdot E`$ at the state ($`\lambda`$, the Ramo weight, doesn't move with the state in a linear
+dielectric, so this is the first-order $`I(x) - I(x - E)`$ whole), or as that difference where the
+gradient's own rounding, $`8\varepsilon\sum_k \mathrm{gross}_k|E_k|`$, is over a hundredth of the bare scale (a
+reading that Kirchhoff makes exact, its rows' partials cancelling). It is returned as `currentError`, with
 `currentResolution`, $`\sum_r |\mu_r|\,\varepsilon\,\mathrm{scale}_r`$ for $`J^\mathsf{T}\mu = \nabla I`$, what an ulp of
 every row of the last step moves the reading by. The promise's scale is
 $`\mathrm{rtol}\cdot\max(|I|, Z)`$ + currentAtol + currentResolution, Z the size of the passage through zero the
@@ -1016,7 +1021,10 @@ everything read within twice its scale, was removed: on the fifteen devices it s
 7% at 1e-4 and cost 16% at 1e-6, and they came out less accurate under it; bench2's adaptive advances,
 where it saved most, rose 1.04–1.29× without it, 9.2% over all its benches; 2.0/promise-scales.) An adaptive BE step
 carries its own error from its half steps, $`2(\text{coarse} - \text{fine})`$, where the Taylor defect
-$`(h^2/2)\dot F`$ counted a relaxation the step damps as truncation (233× the truth after the CV's vertex). The returned state also carries each
+$`(h^2/2)\dot F`$ counted a relaxation the step damps as truncation (233× the truth after the CV's vertex), and
+the first BDF2 step after it takes its defect's $`\ddot F`$ inside the step, from its halves' middle, not
+through the breakpoint's rate (667× the truth at the ferrocene triangle's landing past its vertex, two reruns,
+7,089 steps; 557 and none now). The returned state also carries each
 face tie's flux or displacement
 (`solution().faces`): a multiplier's value, or a shared tie's reading from one side's balance
 with the step's own storage change (`state.ties`), which is what the multiplier would have held.
@@ -1514,8 +1522,9 @@ step ends and its current that quadratic's slope, which at the step's end is the
 that is an unknown the quadratic through the three states; a BE step's the line and its mean), so the
 steps are the unrecorded call's to the bit and recording costs none (the Fe CV every mV: 493 steps, where
 landing on each took 1,292). Its `trace` gives each terminal's V, current (the state's reading,
-refreshed at each landing with its `currentError`, two factorizations a landing: +16% on the Fe CV
-every millivolt, +10% on the axon's 300 points) and passed charge at each time, t1 always the last, and `total`, each terminal's passed over the call; a refused call
+refreshed at each landing with its `currentError`, one factorization a landing, its error read as
+$`\nabla I\cdot E`$ there, on a reader of its own so the steps never follow the record; two before, the
+reading at $`x - E`$ differenced, +16% on the Fe CV every millivolt, +10% on the axon's 300 points) and passed charge at each time, t1 always the last, and `total`, each terminal's passed over the call; a refused call
 returns its trace to where it stopped. passed books each step's charge as its time formula implies
 it, ΔQ = (h·I + b·ΔQ_prev)/a (step-equation.js's a and b; BE's h·I), and each jump's impulse whole:
 on the blocking cell, all of whose current is storage, it is the plates' change of charge to 1e-15

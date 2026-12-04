@@ -40,8 +40,9 @@
 // stores nothing by construction, that one reads 0 (zeroed), its error and resolution none.
 // stateCurrent(model, eqn) → { refresh(x) → {ok, usable, lost, why, factored}, read(x, into, vdot?, parts?)
 //   (A/m², each terminal; parts {conduction, displacement} filled if given: NaN where a split can't
-//   be read, a sourced terminal's λ_Q or a mirrored one's λ lost), gradient(x, t, into)
-//   (∂I_t/∂x, A/m² per unit of each unknown, the drive's rate apart), held, lambda, rounding(x, t) }
+//   be read, a sourced terminal's λ_Q or a mirrored one's λ lost), gradient(x, t, into, gross?)
+//   (∂I_t/∂x, A/m² per unit of each unknown, the drive's rate apart; gross each entry's terms' magnitudes),
+//   held, lambda, rounding(x, t) }
 // refresh binds and factors K at x (eqn.useReading(x): it leaves eqn there), with the probe, which
 // refuses a singular one, and solves for λ: one factorization, none where no held terminal stores
 // anything (factored false); usable where λ was found at x, or where Kirchhoff gives the current
@@ -98,17 +99,20 @@ export function stateCurrent(model, eqn) {
   // exactly: within rtol·max|c| a row, that is under rtol·max|c|·Σ|ẋ|, and xtol still holds λ itself)
   const solveRtol = 1e-13, solveOptions = { rtol: solveRtol, atol: 0, xtol: 1e-12 };
 
-  // add Σ_j scatter(j)·coef(j)·form(j) into a gradient over the scatter rows picked by pick(slot) → weight
-  function stencilGradient(list, coef, pick, into) {
+  // add Σ_j scatter(j)·coef(j)·form(j) into a gradient over the scatter rows picked by pick(slot) → weight;
+  // and, where gross is given, each term's magnitude into it (what the sum's rounding is a few ε of)
+  function stencilGradient(list, coef, pick, into, gross = null) {
     for (let j = 0; j < list.length; j++) {
       const st = list[j], f = st.form;
       if (!f) continue;
       const sc = st.scatter;
-      let w = 0;
-      for (let q = 0; q < sc.slots.length; q++) w += pick(sc.slots[q]) * sc.weights[q];
-      if (w === 0) continue;
+      let w = 0, g = 0;
+      for (let q = 0; q < sc.slots.length; q++) { const p = pick(sc.slots[q]) * sc.weights[q]; w += p; g += Math.abs(p); }
+      if (g === 0) continue;
       w *= coef[j];
-      for (let k = 0; k < f.slots.length; k++) into[f.slots[k]] += w * f.weights[k];
+      g *= Math.abs(coef[j]);
+      if (w !== 0) for (let k = 0; k < f.slots.length; k++) into[f.slots[k]] += w * f.weights[k];
+      if (gross) for (let k = 0; k < f.slots.length; k++) gross[f.slots[k]] += g * Math.abs(f.weights[k]);
     }
     return into;
   }
@@ -312,23 +316,29 @@ export function stateCurrent(model, eqn) {
     return into;
   }
 
-  // ∂I_t/∂x at x (the drive's rate apart, which is first order in nothing a step resolves)
-  function gradient(x, t, into) {
-    if (mirrored(t)) { gradient(x, mirror.source, into); for (let k = 0; k < n; k++) into[k] = -into[k]; return into; }
+  // ∂I_t/∂x at x (the drive's rate apart, which is first order in nothing a step resolves); and, where
+  // gross is given, each entry's gross, Σ of its terms' magnitudes (A/m² per unit of the unknown): the
+  // entry is known to a few ε of it. Where the reading is a difference of large terms that cancel at every
+  // state (a held terminal's Ramo reading that Kirchhoff makes the source's, its rows' partials 1e4 a
+  // thermal unit cancelling), the entry is that rounding, not a slope (advance.js errorsAt)
+  function gradient(x, t, into, gross = null) {
+    if (mirrored(t)) { gradient(x, mirror.source, into, gross); for (let k = 0; k < n; k++) into[k] = -into[k]; return into; }
     into.fill(0);
+    if (gross) gross.fill(0);
     if (t === zeroed) return into;
     const ws = x.ws;
     if (!held[t]) {
       const s = sourced[t];
       if (!s) return into;
-      if (s.c.slot >= 0) into[s.c.slot] = FARADAY * s.nu;
-      else s.c.inputs.forEach((input, k) => { const f = input.form, w = FARADAY * s.nu * ws.slopes[s.c.offset + k]; for (let j = 0; j < f.slots.length; j++) into[f.slots[j]] += w * f.weights[j]; });
+      if (s.c.slot >= 0) { into[s.c.slot] = FARADAY * s.nu; if (gross) gross[s.c.slot] = Math.abs(FARADAY * s.nu); }
+      else s.c.inputs.forEach((input, k) => { const f = input.form, w = FARADAY * s.nu * ws.slopes[s.c.offset + k]; for (let j = 0; j < f.slots.length; j++) { into[f.slots[j]] += w * f.weights[j]; if (gross) gross[f.slots[j]] += Math.abs(w * f.weights[j]); } });
       return into;
     }
-    stencilGradient(S.Jr, ws.coefJr, (h) => (terminalOf[h] === t ? gaugeOf[h] : 0), into);
+    stencilGradient(S.Jr, ws.coefJr, (h) => (terminalOf[h] === t ? gaugeOf[h] : 0), into, gross);
     const lam = lambda[t];
-    stencilGradient(S.J, ws.coefJ, (r) => (rateNow[r] ? -lam[r] : 0), into);
+    stencilGradient(S.J, ws.coefJ, (r) => (rateNow[r] ? -lam[r] : 0), into, gross);
     for (let k = 0; k < n; k++) into[k] *= FARADAY;
+    if (gross) for (let k = 0; k < n; k++) gross[k] *= FARADAY;
     return into;
   }
 

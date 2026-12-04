@@ -256,6 +256,43 @@ test('paced 2 mV CV frames reuse the proposal mid-sweep', () => {
   assert.ok(steps.every((n) => n <= 2), `steps per frame: ${steps.join(', ')}`);
 });
 
+test('promise: false: a frame that continues its state takes row 0 from it, the last row of the frame before, at no factorization; a frame that jumps reads it', () => {
+  // (the maintainer's decision, 4 Dec: reading row 0 cost a factorization a frame, the ten paced 2 mV frames
+  // 70 against 60, for a row a frame loop drops. 2.0/speed-build)
+  const m = compile(cvCell()), sw = sweep(), start = solve(m, null, { V: { left: sw.from } });
+  assert.ok(start.ok, start.reason);
+  const opts = { breakpoints: sw.breakpoints, linearDrive: true, promise: false };
+  const r0 = advance(m, start.state, sw.drive, { ...opts, t1: 2 });
+  assert.ok(r0.ok, r0.reason);
+  const frames = (record) => {
+    let r = r0, factorizations = 0;
+    const out = [];
+    for (let k = 0; k < 10; k++) {
+      r = advance(m, r.state, sw.drive, { ...opts, t1: r.state.time + 0.02, ...(record && { record: { every: 0.01 } }) });
+      assert.ok(r.ok, r.reason);
+      factorizations += r.diagnostics.factorizations;
+      out.push(r);
+    }
+    return { factorizations, out };
+  };
+  const recorded = frames(true), plain = frames(false);
+  assert.equal(recorded.factorizations, plain.factorizations, 'row 0 costs no factorization');
+  assert.equal(recorded.out[0].trace.terminals.left.current[0], r0.state.terminals.left.current, 'the first frame\'s row 0 is its state\'s current');
+  for (let k = 1; k < 10; k++) assert.equal(recorded.out[k].trace.terminals.left.current[0], recorded.out[k - 1].trace.terminals.left.current.at(-1), `frame ${k}: row 0 is the frame before's last row`);
+  assert.ok(same(recorded.out[9].state.u, plain.out[9].state.u) && same(recorded.out[9].state.uLo, plain.out[9].state.uLo), 'the frames recorded are the frames unrecorded to the bit');
+  // A frame that starts on a jump reads row 0 there, t0⁺: the reading a call of no duration with the jump returns
+  const d = compile(fx.diode({ Va: 0.3 })), hold = solve(d, null, { V: { left: 0.3 } });
+  assert.ok(hold.ok, hold.reason);
+  const held = advance(d, hold.state, { V: { left: 0.3 } }, { t1: 1e-9, promise: false });
+  assert.ok(held.ok, held.reason);
+  const jumped = advance(d, held.state, { V: { left: 0.32 } }, { t1: 2e-9, record: { every: 1e-9 }, promise: false });
+  const instant = advance(d, held.state, { V: { left: 0.32 } }, { t1: 1e-9, promise: false });
+  assert.ok(jumped.ok && instant.ok, `${jumped.reason} ${instant.reason}`);
+  const I0 = jumped.trace.terminals.left.current[0];
+  assert.notEqual(I0, held.state.terminals.left.current, 'not the stored current: the jump is drawn');
+  assert.equal(I0, instant.state.terminals.left.current, 'the reading at t0⁺');
+});
+
 test('paced frames restart on a drive jump even with a large next step', () => {
   const m = compile(fx.diode({ Va: 0.3 })), hold = { V: { left: 0.3 } };
   const start = solve(m, null, hold);

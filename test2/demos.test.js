@@ -47,6 +47,28 @@ test("each page loads its own tree only, and its tree's helpers", () => {
   if (oneX) assert.deepEqual(helper('common2.js').filter((s) => !s.startsWith('../src2/') && s !== './helpers.js'), []);
 });
 
+// ?t=… jumps a page's first run there, once a page: a restart plays from the start. A page is its
+// location, so a stand-in DOM's runs (tools/demo-page.js, states.js comparing both trees in one
+// process) each jump, where a process-wide flag jumped the first run alone.
+test("jumpTo jumps once a page, and each page's first run", async () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  const page = () => Object.defineProperty(globalThis, 'location', { value: { search: '?t=55' }, configurable: true, writable: true });
+  try {
+    page(); // (helpers.js reads it as it loads: ?shot)
+    const { jumpTo, jumpPending } = await import(pathToFileURL(join(demos, 'helpers.js')).href);
+    for (const run of [1, 2]) {
+      if (run > 1) page();
+      assert.equal(jumpPending(), true, `run ${run}: pending`);
+      assert.equal(jumpTo(), 55, `run ${run}: its first start jumps`);
+      assert.equal(jumpPending(), false, `run ${run}: no longer pending`);
+      assert.equal(jumpTo(), 0, `run ${run}: a restart plays from the start`);
+    }
+  } finally {
+    if (saved) Object.defineProperty(globalThis, 'location', saved);
+    else delete globalThis.location;
+  }
+});
+
 // demos/plot.js keeps its own copy of driftlet/plot's labelParts (so it loads neither tree): it
 // splits every label the pages write, and some harder ones, as both trees' do.
 test("demos/plot.js's labels are driftlet/plot's, on every label a page writes", async () => {
@@ -107,4 +129,51 @@ test('demos/randles.html: the Randles circuit, from the physics, is the simulate
   const ph = z.map((w) => -Math.atan2(w.im, w.re)), peak = ft[ph.indexOf(Math.max(...ph.slice(1000)))];
   const formula = 1 / (2 * Math.PI * th.Cdl * Math.sqrt(th.Rs * (th.Rs + th.Rct)));
   assert.ok(Math.abs(dip.re / (th.Rs + th.Rct) - 1.11) < 0.02 && Math.abs(peak / formula - 1) < 0.02 && peak > 800 && peak < 1500 && Math.abs(fRC - 37) < 1, `${dip.re / (th.Rs + th.Rct)}, ${peak} against ${formula}, ${fRC}`);
+});
+
+test('demos/redox.html: each cycle against the same experiment worked out apart from the solver, as the page says', async () => {
+  const { simulate, cvTheory, peaks, ironBulk, electrode, atRest } = await pageTheory(text('redox.html'), ['simulate', 'cvTheory', 'peaks', 'ironBulk', 'electrode', 'atRest']);
+  const gap = (v, k0, L, b, cycles = 3) => {
+    const sim = simulate(v, k0, L, b, cycles), th = cvTheory({ v, k0, L, b, cycles });
+    const at = (t) => {
+      let k = th.t.findIndex((x) => x >= t);
+      if (k < 1) k = t <= th.t[0] ? 1 : th.t.length - 1;
+      return th.I[k - 1] + ((th.I[k] - th.I[k - 1]) * (t - th.t[k - 1])) / (th.t[k] - th.t[k - 1]);
+    };
+    const top = Math.max(...th.I.map(Math.abs));
+    return { worst: Math.max(...sim.t.map((t, j) => Math.abs(sim.I[j] - at(t)) / top)), sim: peaks(sim), th: peaks(th) };
+  };
+  // ("no double layer, so no charging current"): 2.0 writes a metal's face as a capacitor; the page's holds
+  // next to no charge, uncharged at rest (zero charge stated against the couple there, which is E° with
+  // equal iron), so the sweep stays the Butler–Volmer and diffusion the theory works out (a real 0.2 F/m²
+  // layer is ten times the theory's current at k0 1e-6: Frumkin's effect, Fe³⁺ being 3+)
+  const { compile, FARADAY } = await import('../src2/index.js'), { IONS } = await import('../src2/kit.js');
+  const rest = atRest(compile(electrode(1e-3, 10 ** 1.25 * 1e-6)));
+  const charge = rest.electrodes['Pt|stagnant layer'].charge, E0 = (IONS['Fe3+'].mu0 - IONS['Fe2+'].mu0) / FARADAY;
+  assert.ok(Math.abs(charge) < 1e-12 && Math.abs(rest.terminals.left.V - E0) < 1e-12, `at rest: the face's charge ${charge} C/m², E ${rest.terminals.left.V} against E° ${E0}`);
+  // within 1% of the peak current, at the controls' corners and the review's worst setting (the rest is migration)
+  for (const [v, L, k0] of [[1e-3, 10 ** 0.5, 1e-6], [0.1, 1000, 10], [10, 10 ** 1.25, 1e-3], [10, 1000, 10], [0.1, 10 ** 1.25, 1e-3], [1e-2, 10 ** 2.25, 10]]) {
+    const g = gap(v, k0, L * 1e-6);
+    assert.ok(g.worst < 1e-2, `${v} V/s, ${L} µm, k0 ${k0}: ${g.worst}`);
+  }
+  // a thick layer with slow kinetics still drifts at the tenth cycle: compared cycle for cycle
+  assert.ok(gap(1, 1e-5, 10 ** 2.25 * 1e-6, undefined, 10).worst < 1e-2);
+  // with a tenth of the iron, a tenth of the gap at a slow scan: it's migration; at a fast one the
+  // simulation's own resolution is left, up to 0.3%
+  assert.ok(gap(0.1, 1e-3, 10 ** 1.25 * 1e-6, ironBulk(0.5)).worst < 1.5e-3);
+  assert.ok(gap(10, 10, 10 ** 1.25 * 1e-6, ironBulk(0.5)).worst < 3.5e-3);
+  // the separation by Nicholson's ψ: 57.5 mV reversible, 57.8, 59.9 and 80 at k⁰ 10, 1, 0.1 (0.1 V/s, no
+  // ohmic drop), the same at 10 V/s with ten times the k⁰; 65 mV through 1 mm's ohmic drop at k⁰ 10
+  const sep = (v, k0, iR = false) => {
+    const p = peaks(cvTheory({ v, k0, L: 1e-3, iR }));
+    return p.peaked ? 1000 * (p.Ea - p.Ec) : NaN;
+  };
+  for (const [k0, want] of [[1000, 57.5], [10, 57.8], [1, 59.9], [0.1, 80]]) assert.ok(Math.abs(sep(0.1, k0) - want) < 0.2, `k0 ${k0}: ${sep(0.1, k0)}`);
+  assert.ok(Math.abs(sep(10, 1) - sep(0.1, 0.1)) < 0.05 && Math.abs(sep(0.1, 10, true) - 64.7) < 0.3);
+  const still = gap(0.1, 10, 1e-3);
+  assert.ok(Math.abs(1000 * (still.sim.Ea - still.sim.Ec) - 1000 * (still.th.Ea - still.th.Ec)) < 1.5);
+  // the wave's shape: levelled off (a thin layer), still rising (slow kinetics), or peaked
+  assert.equal(peaks(cvTheory({ v: 0.1, k0: 1e-3, L: 10 ** 1.25 * 1e-6 })).shape, 'level');
+  assert.equal(peaks(cvTheory({ v: 0.1, k0: 1e-6, L: 10 ** 0.5 * 1e-6 })).shape, 'rising');
+  assert.equal(still.th.shape, 'peaks');
 });

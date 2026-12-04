@@ -38,7 +38,8 @@ function plant(proto) {
 }
 
 // The pore (three terminals, none a source: no Kirchhoff mirror), its electrode stepped from rest. Its
-// readings refresh after the jump (1), at each landing (2 and 3: x − s·E and x), and at the end.
+// readings refresh after the jump (1), at each landing (once each, at x: the error is ∇I·E there, advance.js
+// errorsAt), and at the end.
 test('a left solve that fails is named, never read as a zero: refused under the promise, a warning under \'local\', at the end and at a landing', () => {
   const m = compileModel(pore({ grid: { hmin: 2e-7, hmax: 2e-7 } })), s = ran(solve(m, null, {}), 'at rest');
   const eqn = stepEquation(m, m.drive(), storagePlan(m), { rowTol: 2e-13, levelTol: 2e-14, stepTol: 1e-9, balanceTol: 1e-8 }, { conservationError: 0 });
@@ -62,7 +63,7 @@ test('a left solve that fails is named, never read as a zero: refused under the 
       assert.ok(w && names.every((n) => w.terminals.includes(n)) && /planted/.test(w.message), `${what}: ${JSON.stringify(a.warnings)}`);
       return a;
     };
-    // at the end (refreshes 2 and 3): each current its ledger's, its estimate NaN, never 0 read as one
+    // at the end (refresh 2): each current its ledger's, its estimate NaN, never 0 read as one
     // (under the promise: its estimate lost at the end, the call is refused)
     p.at((k) => k >= 2);
     refused(advance(m, s0, c, { t1: 1e-6 }), 'at the end, the promise');
@@ -73,9 +74,9 @@ test('a left solve that fails is named, never read as a zero: refused under the 
       assert.ok(Number.isNaN(y.currentError) && y.current === y.ledger.current, `${n}: ${y.current} (ledger ${y.ledger.current}), its estimate ${y.currentError}`);
     }
     assert.ok(Math.abs(end.state.terminals.electrode.current) > 1e3, 'the electrode\'s current, the ledger\'s');
-    // at a landing alone (its refreshes 2 and 3; the second landing and the end read). Under the promise,
+    // at a landing alone (its refresh, 2; the second landing, 3, and the end, 4, read). Under the promise,
     // with a budget the whole call fits in (the call as without one)
-    const record = { at: [5e-7, 1e-6] }, landing = (k) => k === 2 || k === 3;
+    const record = { at: [5e-7, 1e-6] }, landing = (k) => k === 2;
     p.at(landing);
     refused(advance(m, s0, c, { t1: 1e-6, record, budgetMs: 1e9 }), 'at a landing, the promise');
     p.at(landing);
