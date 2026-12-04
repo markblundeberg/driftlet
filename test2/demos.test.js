@@ -620,3 +620,85 @@ test("demos/frumkin.html: its theory is the simulation's, as the page says", asy
     assert.ok(Math.abs(far - 1) < 1e-4 * (1 - u0), `${E} V: the plane's level ${u0}, and back out ${far}`);
   }
 });
+
+test('demos/hydrogen.html: the three routes against their steady theory, the Tafel slopes and the volcano, as the page says', async () => {
+  const { FARADAY } = await import('../src2/index.js');
+  const { steady, sweep, volcano, exchange, Es, dGs, MECHS, electrode, Cface, face } = await pageTheory(text('hydrogen.html'), ['steady', 'sweep', 'volcano', 'exchange', 'Es', 'dGs', 'MECHS', 'electrode', 'Cface', 'face']);
+  // the simulated currents and coverages against the theory: 4e-6 (the most at 4.6 A/cm², 4.002e-6 there:
+  // 1.x's 3.75e-6, and 2.5e-7 the face's 20 nV, the double layer 2.0 needs under a surface)
+  for (const mech of ['volmer', 'heyrovsky', 'tafel']) {
+    for (const dG of [-0.2, 0.1, 0.3]) {
+      sweep(dG, mech).forEach((s, j) => {
+        const th = steady(Es[j], dG, mech);
+        assert.ok(Math.abs(s.i - th.i) < 4.05e-6 * Math.max(Math.abs(th.i), 1e-6) && Math.abs(s.theta / th.theta - 1) < 4e-6, `${mech} ${dG} ${Es[j]}: ${s.i} vs ${th.i}`);
+      });
+    }
+  }
+  // the volcano's points: 1e-7
+  for (const mech of ['volmer', 'heyrovsky', 'tafel']) {
+    volcano(mech).forEach((v, j) => {
+      const th = exchange(dGs[j], mech);
+      assert.ok(Math.abs(v / th - 1) < 1e-7, `${mech} ${dGs[j]}: ${v} vs ${th}`);
+    });
+  }
+  // the Tafel slopes (mV per decade, from ±2 mV): a slow Volmer step 118 on a weak binder and 40 on a strong
+  // one (θ near 1), the mirror image of a slow Heyrovsky step's 40 on a weak binder, which bends up through
+  // 118 as the surface fills; a slow Tafel step 29.7, then its limit on a full surface, 2F k_T e^{ΔG/kT}
+  const slope = (E, dG, mech) => 4 / Math.log10(steady(E - 0.002, dG, mech).i / steady(E + 0.002, dG, mech).i);
+  assert.ok(Math.abs(slope(-0.25, 0.2, 'volmer') - 118.3) < 0.2);
+  assert.ok(Math.abs(slope(-0.1, -0.2, 'volmer') - 40) < 1 && steady(-0.1, -0.2, 'volmer').theta > 0.9);
+  assert.ok(Math.abs(slope(-0.075, 0.2, 'heyrovsky') - 39.5) < 0.3 && steady(-0.075, 0.2, 'heyrovsky').theta < 0.01);
+  assert.ok(Math.abs(slope(-0.29, 0.2, 'heyrovsky') - 118) < 6);
+  assert.ok(Math.abs(slope(-0.4, 0.2, 'heyrovsky') - 139) < 1 && Math.abs(steady(-0.4, 0.2, 'heyrovsky').x - 0.9) < 0.01); // (the acid's supply)
+  // the mirror: the Volmer route at −ΔG the Heyrovsky route at +ΔG, the same current, covered and bare swapped
+  for (const E of [0.05, -0.1, -0.2, -0.3, -0.4]) {
+    const a = steady(E, -0.2, 'volmer'), b = steady(E, 0.2, 'heyrovsky');
+    assert.ok(Math.abs(a.i / b.i - 1) < 1e-9 && Math.abs(a.theta + b.theta - 1) < 1e-9, `mirror at ${E}`);
+  }
+  // the Tafel route's limit, i₀(1 + e^{ΔG/kT})²: 1.06 i₀ at platinum's −0.09 eV (i₀ from ±1 mV, so 1e-3)
+  for (const dG of [-0.09, 0, 0.1]) assert.ok(Math.abs(steady(-1, dG, 'tafel').i / exchange(dG, 'tafel') / (1 + Math.exp((dG * FARADAY) / (8.314462618 * 298.15))) ** 2 - 1) < 1e-3, `tafel limit ${dG}`);
+  assert.ok(Math.abs(slope(-0.075, 0.2, 'tafel') - 29.7) < 0.3);
+  const lim = 2 * FARADAY * MECHS.tafel.T * Math.exp((-0.2 * FARADAY) / (8.314462618 * 298.15));
+  assert.ok(Math.abs(steady(-0.6, -0.2, 'tafel').i / lim - 1) < 1e-3 && steady(-0.6, -0.2, 'tafel').theta > 0.99);
+  // the volcano: exactly symmetric about 0 for every route, its legs a decade per 118 meV (per 59 for the Tafel route)
+  for (const mech of ['volmer', 'heyrovsky', 'tafel']) for (const d of [0.05, 0.15, 0.25]) assert.ok(Math.abs(exchange(d, mech) / exchange(-d, mech) - 1) < 1e-6, `${mech} ±${d}`);
+  const leg = (mech) => 100 / Math.log10(exchange(0.2, mech) / exchange(0.3, mech)); // meV per decade
+  assert.ok(Math.abs(leg('heyrovsky') - 118.3) < 1.5 && Math.abs(leg('volmer') - 118.3) < 1.5 && Math.abs(leg('tafel') - 59.2) < 1, `${leg('heyrovsky')} ${leg('tafel')}`);
+  // the face, next to no capacitance (driftlet holds a surface only on a double layer): uncharged at
+  // equilibrium (its zero charge at E = 0, the acid's φ 0 there), and its diffuse layer at −0.4 V taking
+  // "no more than 20 nV of the potential from the steps", on every route
+  const { compile } = await import('../src2/index.js');
+  for (const mech of ['volmer', 'heyrovsky', 'tafel']) {
+    const dev = compile(electrode(0.1, mech)), rest = dev.solve({ V: { left: 0 } }), hard = dev.solve({ from: rest, V: { left: -0.4 } });
+    const psi = hard.interfaces[face].diffuse.right.psi;
+    assert.ok(Cface === 1e-7 && Math.abs(rest.electrodes[face].charge) < 1e-20 && Math.abs(psi) < 2e-8 && Math.abs(psi) > 1e-9, `${mech}: ${rest.electrodes[face].charge} C/m² at rest, ψ ${psi} V at −0.4 V`);
+  }
+});
+
+test('demos/cell.html: Mullins–Noda and Cl⁻ at Nernst at the sliders\' corners, the pump below its static head, and the run-down to Donnan, as the page says', async () => {
+  const { compile } = await import('../src2/index.js');
+  const { check } = await import('../src2/kit.js');
+  const { cell, read, nernst, mullinsNoda, donnan, stopPump, rundown, face, pump, VT } = await pageTheory(text('cell.html'), ['cell', 'read', 'nernst', 'mullinsNoda', 'donnan', 'stopPump', 'rundown', 'face', 'pump', 'VT']);
+  const at = (Ko, rNa, dG) => ({ Ko: 10 ** Ko, rNa: 10 ** rNa, dG: 1000 * dG });
+  const states = [at(0.7, -1.4, 50), at(0, -1.4, 50), at(1.3, -1.4, 50), at(0.7, -2.5, 50), at(0.7, 0, 50), at(0.7, -1.4, 30), at(0.7, -1.4, 60), at(0, 0, 30), at(1.3, -2.5, 60)];
+  for (const p of states) {
+    const s = compile(cell(p)).solve(), { Vm, o, i } = read(s);
+    // "the Mullins–Noda equation ... whatever the pump's kinetics"; "Cl⁻ ... sits at its Nernst potential"
+    assert.ok(s.ok && Math.abs(Vm - mullinsNoda(p, o, i)) < 1e-9 && Math.abs(Vm - nernst('Cl-', o, i)) < 1e-9, `${JSON.stringify(p)}: V_m ${Vm}, Mullins–Noda ${mullinsNoda(p, o, i)}, E_Cl ${nernst('Cl-', o, i)}`);
+    // the pump runs forward, below its static head: the work per cycle, 3Δμ̄_Na − 2Δμ̄_K, under ΔG_ATP
+    const g = s.x.length - 1, work = 3 * (s.mu['Na+'][0] - s.mu['Na+'][g]) - 2 * (s.mu['K+'][0] - s.mu['K+'][g]);
+    assert.ok(s.interfaces[face].rates[0].rate > 0 && work > 0 && work < p.dG, `${JSON.stringify(p)}: ${work} J/mol of ${p.dG}`);
+  }
+  // "the pump's vmax is 1.4 × 10⁻⁷ mol/(m²·s), about 840 pumps per µm² at 100 cycles a second"
+  assert.ok(pump(50e3).saturating.vmax === 1.4e-7 && Math.abs((1.4e-7 * 6.02214076e23 * 1e-12) / 100 - 843) < 1);
+  // the kit's checks on the steady state pass: the ledgers, the power the ATP brings, the finer grid
+  const rest = compile(cell(states[0])).solve(), report = check(rest);
+  assert.ok(report.ok && ['balance', 'power', 'grid'].every((n) => report.items.find((it) => it.name === n)?.ok === true), report.text);
+  // the pump stopped: "it slides, over hours ... toward Donnan equilibrium", the dashed line: still 24 mV
+  // from it at an hour, within 0.1 mV by the chart's 8 h, and there, every permeant ion's step zero
+  const run = stopPump(states[0]), { o, i: i0 } = read(run.steady), dn = donnan(o, i0['A-']);
+  const hour = read((run.state = rundown(run, 3600))).Vm, eight = read((run.state = rundown(run, 8 * 3600))).Vm;
+  assert.ok(Math.abs(hour - dn.Vm) > 0.02 && Math.abs(eight - dn.Vm) < 1e-4, `${hour}, ${eight} V; Donnan ${dn.Vm}`);
+  const end = rundown(run, 72 * 3600), { Vm, i } = read(end);
+  assert.ok(Math.abs(Vm - dn.Vm) < 1e-5 && ['Na+', 'K+', 'Cl-'].every((s) => Math.abs(i[s] / dn.i[s] - 1) < 1e-4) && Math.abs(-VT * Math.log(dn.r) - dn.Vm) < 1e-15, `${Vm} V against ${dn.Vm}; ${JSON.stringify(i)} against ${JSON.stringify(dn.i)}`);
+});

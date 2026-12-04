@@ -121,13 +121,15 @@
     The hydrogen made is held at 1 bar at the surface, so none builds up and no bubbles form; on platinum,
     hydrogen's own transport away can set a 30 mV per decade slope of its own, and the reverse reaction
     (oxidising hydrogen) is limited by its supply, neither of which this has. The acid is 1 M HClO₄, ideal,
-    and the face has no double layer.</p>
+    and the face has next to no double layer (10 pF/cm², where a real one's is about 20 µF/cm²: driftlet
+    holds adsorbed species only on a face with a double layer, and this one charges too little to take
+    more than 20 nV of the potential from the steps).</p>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
-import { build, layer, ohmic, bath, aqueous, metal, IONS } from '../src/kit.js';
+import { compile, FARADAY, GAS_CONSTANT, units } from '../src2/index.js';
+import { ohmic, bath, aqueous, metal, IONS, WATER_EPSR } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, fitted, sliceNotation } from './common.js';
+import { showCode, fromQuery, fitted, sliceNotation } from './common2.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, f = FARADAY / RT; // 1/V
 const acid = { 'H+': 1000, 'ClO4-': 1000 }, c = 1000, L = 10e-6, DH = IONS['H+'].D; // 1 M HClO₄; its unstirred layer
@@ -140,28 +142,38 @@ const MECHS = {
   tafel: { V: 1e-1, H: 0, T: 1e-5 },
 };
 // Platinum in the acid, the steps at its face with H(ads) its surface species, H₂ held at 1 bar;
-// the metal's level held at E against the bulk acid's H⁺ (a reversible hydrogen electrode).
-const electrode = (E, dG, mech) => {
+// the metal's level, the terminal's V, read against the bulk acid's H⁺ (a reversible hydrogen
+// electrode). The face holds its sites on a double layer of next to no capacitance, Cface (driftlet
+// holds a surface only on a face with a double layer): its zero charge at E = 0, where the acid's φ is
+// 0, so the face is uncharged at equilibrium, and its diffuse layer takes 20 nV at −0.4 V, so the
+// steps feel the whole of E, as the theory has it (at 1 nF/cm² its 2 µV moved the currents by 3e-5). The Tafel step moves no charge and takes no α:
+// its rate is k0 θ² (1 − e^{−a}), so the share of the binding energy its barrier feels (α = ½, below)
+// is in its k0, k_T e^{ΔG/kT}.
+const Cface = 1e-7, face = 'Pt|acid'; // F/m², 10 pF/cm²
+const electrode = (dG, mech) => {
   const k = MECHS[mech];
-  return build({
+  return {
     T,
     library: [aqueous(['H+', 'ClO4-'], { epsr: 0 }), metal('Pt')],
-    stack: [
-      ohmic(E, ['e-']),
-      layer('Pt', 1e-6),
-      {
+    regions: [
+      { name: 'Pt', material: 'Pt', length: 1e-6 },
+      { name: 'acid', material: 'water', length: L, c0: acid },
+    ],
+    interfaces: {
+      [face]: {
+        capacitance: { C: Cface, zeroCharge: 0 },
+        diffuse: { epsr: WATER_EPSR },
         surface: { Hads: { mu0: units.eV(dG), capacity: sites, theta0: 1e-3 } },
         reactions: [
           { equation: 'H+ + e- = Hads', k0: k.V, alpha: 0.5 },
           ...(k.H > 0 ? [{ equation: 'Hads + H+ + e- = H2', fixed: { H2: 0 }, k0: k.H, alpha: 0.5 }] : []),
-          ...(k.T > 0 ? [{ equation: '2 Hads = H2', fixed: { H2: 0 }, k0: k.T, alpha: 0.5 }] : []),
+          ...(k.T > 0 ? [{ equation: '2 Hads = H2', fixed: { H2: 0 }, k0: k.T * Math.exp(dG * f) }] : []),
         ],
       },
-      layer('water', L, { c0: acid }),
-      bath(acid, 'H+'),
-    ],
+    },
+    contacts: { left: ohmic({ carriers: ['e-'] }), right: bath(acid, { reference: 'H+' }) },
     grid: { hmin: 1e-8, hmax: 0.5e-6 },
-  });
+  };
 };
 
 // The steps' rates (mol/(m²·s), forward) in their Langmuir Butler–Volmer form: prefactor k0 times each
@@ -206,25 +218,27 @@ function steady(E, dG, mech) {
 // (for the whole reaction, 2H⁺ + 2e⁻ → H₂, the slope at equilibrium is 2F i₀/RT: α_a + α_c = 2 by every route)
 const exchange = (dG, mech, cur = (E) => steady(E, dG, mech).i) => (-(cur(1e-3) - cur(-1e-3)) / 2e-3) / (2 * f); // (±1 mV: within 3e-4 of the slope)
 const Es = Array.from({ length: 21 }, (_, j) => 0.1 - 0.025 * j); // +0.1 V down to −0.4 V
-// The simulated sweep: the steady current (A/m², evolution positive) and coverage at each potential.
+// The simulated sweep: the steady current (A/m², evolution positive: into the device at the bath, as
+// the acid's H⁺ goes to the metal) and coverage at each potential, each solve warm from the last.
 function sweep(dG, mech) {
-  const dev = new Device(electrode(Es[0], dG, mech));
+  const dev = compile(electrode(dG, mech));
+  let s;
   return Es.map((E) => {
-    dev.set({ contacts: { left: { V: E } } });
-    const s = dev.solve();
-    return { i: -s.current, theta: s.interfaces[0].coverage.Hads };
+    s = dev.solve({ ...(s && { from: s }), V: { left: E } });
+    return { i: s.terminals.right.current, theta: s.interfaces[face].theta.Hads };
   });
 }
-// The simulated volcano: each binding energy's exchange current from two steady solves astride equilibrium.
+// The simulated volcano: each binding energy's exchange current from two steady solves astride
+// equilibrium, each warm from the equilibrium itself.
 const dGs = Array.from({ length: 9 }, (_, j) => -0.3 + 0.075 * j);
 function volcano(mech) {
   return dGs.map((dG) => {
-    const dev = new Device(electrode(0, dG, mech));
-    return exchange(dG, mech, (E) => (dev.set({ contacts: { left: { V: E } } }), -dev.solve().current));
+    const dev = compile(electrode(dG, mech)), rest = dev.solve({ V: { left: 0 } });
+    return exchange(dG, mech, (E) => dev.solve({ from: rest, V: { left: E } }).terminals.right.current);
   });
 }
 
-// (All above runs without a page: test/demos.test.js checks this theory against the simulation.)
+// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
 
 const mechIn = document.getElementById('mech'), dGIn = document.getElementById('dG'), EIn = document.getElementById('E');
 for (const el of [mechIn, dGIn, EIn]) fromQuery(el);
@@ -234,8 +248,17 @@ const mA = (j) => j / 10; // A/m² to mA/cm²
 let run;
 function rebuild() {
   const dG = +dGIn.value, mech = MECHS[mechIn.value] ? mechIn.value : 'heyrovsky';
-  run = { dG, mech, sim: sweep(dG, mech), vol: run?.mech === mech ? run.vol : volcano(mech) };
+  try {
+    run = { dG, mech, sim: sweep(dG, mech), vol: run?.mech === mech ? run.vol : volcano(mech) };
+  } catch (e) {
+    return noAnswer(e);
+  }
   update();
+}
+// (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+function noAnswer(e) {
+  document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
 }
 function update() {
   const { dG, mech, sim, vol } = run, E = +EIn.value;
@@ -324,7 +347,7 @@ dGIn.addEventListener('input', () => (document.getElementById('dGOut').textConte
 EIn.addEventListener('input', update);
 addEventListener('resize', update);
 rebuild();
-document.getElementById('slice').textContent = sliceNotation(electrode(+EIn.value, +dGIn.value, 'heyrovsky'), { water: 'HClO₄', bath: 'bulk' }, (f) => (f.surface ? 'H(ads)' : undefined));
+document.getElementById('slice').textContent = sliceNotation(electrode(+dGIn.value, 'heyrovsky'), { acid: 'HClO₄', bath: 'bulk' }, (f) => (f.surface ? 'H(ads)' : undefined));
 showCode();
 </script>
 </body>
