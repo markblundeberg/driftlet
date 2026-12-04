@@ -2283,7 +2283,13 @@ function attemptRun(model, state, drive, options, control, leases) {
   if (promised && (!switched || (!carryLost && largest(E) > 0)) && refreshReading(old)) {
     sc.read(old, readLast, rateAfter(time));
     const into = errorsAt(old, new Float64Array(nT), null);
-    for (let t = 0; t < nT; t++) if (Number.isFinite(into[t])) carriedIn = Math.max(carriedIn, Math.abs(into[t]) / scaleOf(readLast[t], t));
+    // (against the scale the promise judged it by where the state was returned, its resolution in it: without
+    // it, semi 18's chain carried in 343× rtol·|I| + currentAtol from a state that had passed at 1.52×, and its
+    // next call, at 2.07×, was refused on it, "over the promised 3×": 2.0/refusal-audit's A3)
+    for (let t = 0; t < nT; t++) if (Number.isFinite(into[t])) {
+      const res = state?.terminals?.[model.terminals[t].name]?.currentResolution;
+      carriedIn = Math.max(carriedIn, Math.abs(into[t]) / scaleOf(readLast[t], t, Number.isFinite(res) && res > 0 ? res : 0));
+    }
     rebase();
   }
   // the cap's factor: the e-folds since the jump, E₀, and the budget left, 3 − carriedIn (in the
@@ -3020,13 +3026,14 @@ function promisedRuns(model, state, drive, options, budget) {
   // what came in carried on alone: a state carried in at 100× on one species, its error decayed within the
   // call, didn't rerun the Brusselator's fresh 8.25× on another, and its warning blamed what was carried in)
   const worst = (r, rerunnable) => {
-    const p = r.ok && r.diagnostics.currentPromise, v = p?.voltage && { ...p.voltage, what: 'voltage' };
+    // (a V carried in over 3×: no rerun of this call reaches it, and it refuses only past 3×, below)
+    const p = r.ok && r.diagnostics.currentPromise, v = p?.voltage && !(rerunnable && p.voltage.carriedIn > 3) && { ...p.voltage, what: 'voltage' };
     const st = p?.state && (!(rerunnable && p.state.carriedIn > 3) ? { ...p.state, what: 'state' }
       : p.state.own && { ...p.state.own, time: p.state.time, carriedIn: p.state.carriedIn, what: 'state', own: true });
     return !v ? st : !st ? v : st.ratio > v.ratio ? st : v;
   };
   const w = worst(first, true), v0 = first.diagnostics.currentPromise?.voltage;
-  if (v0 && v0.ratio > 2 && v0.carriedIn > 3) return { ok: false, diagnostics: first.diagnostics, reason: `${says({ ...v0, what: 'voltage' })}, and ${v0.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes` };
+  if (v0 && v0.ratio > 3 && v0.carriedIn > 3) return { ok: false, diagnostics: first.diagnostics, reason: `${says({ ...v0, what: 'voltage' })}, and ${v0.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${CARRIED_REMEDY}` };
   if (!w || !(w.ratio > 2)) return stateSaid(first);
   const runs = [first];
   let g = 1, last = first;
@@ -3040,7 +3047,7 @@ function promisedRuns(model, state, drive, options, budget) {
   }
   const d = last.diagnostics;
   // (diagnostics.voltageRerun where a floating V over 2× set it off, stateRerun where the state alone did)
-  const byV = v0 && v0.ratio > 2 ? { ...v0, what: 'voltage' } : null;
+  const byV = v0 && v0.ratio > 2 && !(v0.carriedIn > 3) ? { ...v0, what: 'voltage' } : null;
   d[byV ? 'voltageRerun' : 'stateRerun'] = {
     why: named(model.spec, says(byV ?? w, true)), tolerance: g,
     runs: runs.map((r) => ({ accepted: r.diagnostics.accepted, rejected: r.diagnostics.rejected, factorizations: r.diagnostics.factorizations, voltage: r.diagnostics.currentPromise?.voltage, state: r.diagnostics.currentPromise?.state })),
@@ -3081,6 +3088,9 @@ function says(p, short = false) {
   if (p.row !== undefined) return `${p.row} (in the returned state): its carried error ${p.error.toPrecision(3)} RT ${at} ${is} ${p.ratio.toPrecision(3)}× its scale ((rtol + atol) RT${weight('RT')}, ${p.scale.toPrecision(3)} RT)${tail}`;
   return `${p.store} (in the returned state): its carried error ${p.error.toPrecision(3)} mol/m² ${at} ${is} ${p.ratio.toPrecision(3)}× its scale (rtol·|S| + concentrationAtol × its box, ${p.scale.toPrecision(3)} mol/m²)${tail}`;
 }
+// (what reaches an error carried in from earlier calls: their own rtol, as their error goes as it, or the
+// stretch as one call, which judges and reruns it whole)
+const CARRIED_REMEDY = ': the calls before at a tighter rtol (the error they carry on goes as their rtol), or the stretch in one call, from where the chain began';
 // The call with its currents held to the promise (the head): a rerun with steps capped to a current's
 // e-fold time, then every step capped, then the refusal. tolerance: the step control's rtol as a
 // fraction of the promise's (a floating V's rerun, advanceRun).
@@ -3106,8 +3116,11 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
   const promise = first.ok && first.diagnostics.currentPromise;
   if (stopped(first) || !promise || !adaptive || !(promise.ratio > 2) || promise.lost) return said(first);
   // (an error carried in from earlier calls over 3× its scale already: no rerun of this call removes it)
-  const carriedOnly = (p) => `${p.terminal}'s current: its estimated error ${p.error.toPrecision(3)} A/m² at t=${p.time} is ${p.ratio.toPrecision(3)}× its scale (rtol·|I| + currentAtol + its resolution, ${p.scale.toPrecision(3)} A/m²), over the promised 3×, and ${p.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes: run from the jump in one call, or the earlier calls with a maxStep that resolves the decay`;
-  if (promise.carriedIn > 3) return { ok: false, diagnostics: first.diagnostics, reason: carriedOnly(promise) };
+  // (within the promise, over 2× and under 3×, the call is ok: the rerun is for aiming lower, and no rerun of
+  // this call reaches what came in. Refused between 2× and 3×, "over the promised 3×", semi 18 and cell 42
+  // of the promise fuzzer: 2.0/refusal-audit's A3)
+  const carriedOnly = (p) => `${p.terminal}'s current: its estimated error ${p.error.toPrecision(3)} A/m² at t=${p.time} is ${p.ratio.toPrecision(3)}× its scale (rtol·|I| + currentAtol + its resolution, ${p.scale.toPrecision(3)} A/m²), over the promised 3×, and ${p.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${CARRIED_REMEDY}`;
+  if (promise.carriedIn > 3) return promise.ratio > 3 ? { ok: false, diagnostics: first.diagnostics, reason: carriedOnly(promise) } : said(first);
   // the rerun: the whole call again, its steps capped to the current's e-fold time (tightened by the
   // ratio where the first run was capped already)
   const tighten = capped ? 0.9 * Math.sqrt(2 / promise.ratio) : 1;
