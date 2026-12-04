@@ -125,7 +125,14 @@ console.log(mV(walled)); // => 0.00 mV
 ## Library pieces and tables
 
 A definition's `library` is a list of pieces, each `{ species, materials }`, merged by name. A
-species given twice must be given identically; a material is given once.
+species given twice must be given identically. A material given by two pieces is merged where
+their species are disjoint: `[aqueous(['H+', 'Cl-']), { species: [{ name: 'H2', z: 0, cRef: 1 }],
+materials: { water: { species: { H2: { D: 5e-9, mu0: 17.6e3 } } } } }]` is one water. A field
+both pieces give (`epsr`, `T`, `mu0T`, `statistics`, …) must be equal, and one the add-on leaves out
+is the first piece's. What the merge would leave wrong is refused by name: a species added to a
+material with `maxwellStefan` unless the add-on gives its pairs (`maxwellStefan: { D: { 'H2|H2O':
+… } }`, merged in), and an ion added beside non-ideal `statistics` unless the add-on gives its
+statistics (a model like the first piece's, with the new ion, joins it). A conductor is given once.
 
 - **`semiconductor(name, { T, material })`**, **`aqueous(names, { epsr, T, material, D })`** and
   **`metal(name, { material })`** write pieces from the [data library](data.md), whose tables are

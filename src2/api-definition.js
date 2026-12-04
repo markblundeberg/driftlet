@@ -15,7 +15,8 @@
 //   terminal is refused as a control of advance();
 // - version: 2 or absent; 1 (or anything else) refused, naming the migration table;
 // - T required (K), no default; library: [pieces], each { species, materials }, merged by name (a
-//   species given twice differently, or a material twice, refused);
+//   species given twice differently refused; a material given by two pieces merged where their
+//   species are disjoint and their other fields agree, else refused by name: mergeMaterial, K6);
 // - regions: name required (a string with no '|' or '/', the separators of faces and edit paths),
 //   donors/acceptors (mol/m³, each a number or a profile { x, values } in device x) → fixedCharge =
 //   F·(N_D − N_A) (C/m³; tables on the union of their knots), one or the other; grade: {
@@ -176,6 +177,82 @@ function plainData(v, path, seen = new Set()) {
   seen.delete(v);
 }
 
+// Two pieces of one material, merged (K6): aqueous(['H+', 'Cl-']) and a piece adding H₂ to 'water' are
+// one water. Their species must be disjoint; every other field present on both must be equal (epsr, T,
+// mu0T, data, and each statistics model and maxwellStefan's closure and frame where both state them),
+// else refused by name; a field the add-on leaves out is the base's. Refused by name, too, what the
+// merge would leave wrong in silence: a species added to a material that carries maxwellStefan (its
+// pairs would leave the new species out) unless the add-on states its maxwellStefan with the new
+// pairs (merged into the base's D, equal where both give a pair; its closure's volumes likewise); a
+// charged species added to one carrying non-ideal statistics (Debye–Hückel's κ, or a lattice's sites,
+// would leave the ion out, treating it as ideal beside them) unless the add-on states statistics for
+// it (a model equal to one of the base's but for its species joins it; any other is added). A
+// conductor's material is given whole.
+const canon = (v) => JSON.stringify(v, (_, x) => (isObj(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
+const sameValue = (a, b) => canon(a) === canon(b);
+function mergeMaterial(base, add, { name, at, first, species }) {
+  const whole = `material '${name}' is given by two pieces (first in ${first})`;
+  need(isObj(base) && isObj(add), `${at}: ${whole}; each must be an object`);
+  need(base.conductor === undefined && add.conductor === undefined, `${at}: ${whole}, and a conductor's material is given whole: give it once, or rename one (metal('Pt', { material: 'Pt2' }))`);
+  const a = isObj(base.species) ? base.species : {}, b = isObj(add.species) ? add.species : {};
+  const both = Object.keys(b).filter((n) => n in a);
+  need(!both.length, `${at}: ${whole} that both give ${both.map((n) => `'${n}'`).join(', ')}: merged pieces give disjoint species (leave ${both.length > 1 ? 'them' : 'it'} out of one), or rename one material for two different ones (aqueous([…], { material: '${name}2' }))`);
+  const added = Object.keys(b), z = (n) => species.find((sp) => sp.name === n)?.z ?? 0;
+  const out = { ...base, species: { ...a, ...b } };
+  for (const [key, v] of Object.entries(add)) {
+    if (key === 'species' || v === undefined) continue;
+    if (base[key] === undefined) { out[key] = v; continue; }
+    if (key === 'maxwellStefan' || key === 'statistics') continue;
+    need(sameValue(base[key], v), `${at}: ${whole} that differ in ${key} (${canon(base[key])} in ${first}, ${canon(v)} here): one material has one ${key}, so give them equal, or leave it out of the add-on (it is then the base's)`);
+  }
+  // Maxwell–Stefan: every pair of the mixture's species has its Đ, so new species need theirs
+  if (base.maxwellStefan !== undefined && (added.length || add.maxwellStefan !== undefined)) {
+    const ms = add.maxwellStefan;
+    need(ms !== undefined || !added.length, `${at}: ${whole}, and '${name}' carries maxwellStefan, whose pairs would leave ${added.map((n) => `'${n}'`).join(', ')} out: give the add-on maxwellStefan: { D: { '${added[0]}|${Object.keys(a)[0] ?? 'B'}': Đ, … } } with each new pair (and its closure's volume, where the closure gives volumes)`);
+    need(isObj(ms) && isObj(base.maxwellStefan), `${at}.materials.${name}.maxwellStefan must be { closure, D }`);
+    const merged = { ...base.maxwellStefan, D: { ...(base.maxwellStefan.D ?? {}) } };
+    const pair = (key) => key.split('|').sort().join('|');
+    const had = new Map(Object.entries(merged.D).map(([key, v]) => [pair(key), [key, v]]));
+    for (const [key, v] of Object.entries(ms.D ?? {})) {
+      const h = had.get(pair(key));
+      need(!h || h[1] === v, `${at}: ${whole} that give Đ for '${key}' differently (${h?.[1]} in ${first}, ${v} here): give it once`);
+      if (!h) merged.D[key] = v;
+    }
+    for (const k of Object.keys(ms)) {
+      if (k === 'D') continue;
+      if (k === 'closure' && isObj(ms.closure) && isObj(merged.closure) && isObj(ms.closure.volumes) && isObj(merged.closure.volumes)) {
+        const { volumes: va, ...ra } = merged.closure, { volumes: vb, ...rb } = ms.closure;
+        need(sameValue(ra, rb) && Object.keys(vb).every((n) => !(n in va) || va[n] === vb[n]), `${at}: ${whole} whose maxwellStefan closures differ (${canon(merged.closure)} in ${first}, ${canon(ms.closure)} here): give the new species' volumes alone`);
+        merged.closure = { ...merged.closure, volumes: { ...va, ...vb } };
+        continue;
+      }
+      need(merged[k] === undefined || sameValue(merged[k], ms[k]), `${at}: ${whole} whose maxwellStefan differ in ${k} (${canon(merged[k])} in ${first}, ${canon(ms[k])} here): give them equal, or leave it out of the add-on`);
+      merged[k] = ms[k];
+    }
+    out.maxwellStefan = merged;
+  }
+  // statistics: a charged species added beside non-ideal models would be left ideal, out of κ
+  if (base.statistics !== undefined) {
+    const nonIdeal = (Array.isArray(base.statistics) ? base.statistics : []).filter((m) => isObj(m) && m.type !== 'ideal');
+    const ions = added.filter((n) => z(n) !== 0);
+    const stated = new Set((Array.isArray(add.statistics) ? add.statistics : []).flatMap((m) => (isObj(m) && Array.isArray(m.species) ? m.species : [])));
+    const left = ions.filter((n) => !stated.has(n));
+    need(!nonIdeal.length || !left.length, `${at}: ${whole}, and '${name}' carries ${nonIdeal.map((m) => `${m.type} statistics`).join(' and ')}, which would leave the ion${left.length > 1 ? 's' : ''} ${left.map((n) => `'${n}'`).join(', ')} out (${nonIdeal.some((m) => m.type === 'debye-huckel') ? 'out of Debye–Hückel\'s κ, ' : ''}treated as ideal beside them): give the add-on statistics for ${left.length > 1 ? 'them' : 'it'}, a model like the base's with species: [${left.map((n) => `'${n}'`).join(', ')}] (it joins that model), or { type: 'ideal', species: [${left.map((n) => `'${n}'`).join(', ')}] } where ideal is meant`);
+    if (add.statistics !== undefined) {
+      need(Array.isArray(base.statistics) && Array.isArray(add.statistics), `${at}.materials.${name}.statistics must be a list of models ({ type, species, … })`);
+      const models = base.statistics.map((m) => (isObj(m) ? { ...m, ...(Array.isArray(m.species) && { species: [...m.species] }) } : m));
+      for (const m of add.statistics) {
+        const { species: sp, ...rest } = isObj(m) ? m : {};
+        const twin = models.find((q) => isObj(q) && (() => { const { species: _s, ...r } = q; return sameValue(r, rest); })());
+        if (twin && Array.isArray(twin.species) && Array.isArray(sp)) twin.species.push(...sp);
+        else models.push(m);
+      }
+      out.statistics = models;
+    }
+  } else if (add.statistics !== undefined) out.statistics = add.statistics;
+  return out;
+}
+
 // the library's pieces merged into species and materials, by name
 export function mergeLibrary(def) {
   if (def.library === undefined) return def;
@@ -192,10 +269,10 @@ export function mergeLibrary(def) {
     }
     for (const [name, m] of Object.entries(piece.materials ?? {})) {
       // (two pieces of one material is most often a species added to it, which a rename wouldn't do:
-      // the docs-kit port's item 6)
-      need(!materials[name], `library[${k}]: material '${name}' is given twice (first in ${from[name]}): a piece gives a material whole, so to add a species to it, add it to that piece (piece.materials['${name}'].species.H2 = { D, mu0 }, with { name: 'H2', z: 0, cRef } in piece.species); for two different materials, rename one (aqueous([…], { material: '${name}2' }), semiconductor('Si', { material: 'Si2' }))`);
-      materials[name] = m;
-      from[name] = `library[${k}]`;
+      // the docs-kit port's item 6; merged where they can be, K6)
+      if (materials[name]) materials[name] = mergeMaterial(materials[name], m, { name, at: `library[${k}]`, first: from[name], species });
+      else materials[name] = m;
+      from[name] ??= `library[${k}]`;
     }
   });
   const { library, ...rest } = def;
