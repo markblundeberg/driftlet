@@ -142,10 +142,9 @@ test('demos/rde.html: the Koutecký–Levich and Tafel analysis gives back k⁰ 
     }));
     // "less migration, which the supporting salt keeps to 0.1%"; "k⁰ and α come back within 0.05%"
     assert.ok(worst < 1e-3, `k⁰ ${k0}: the currents within ${worst} of the theory`);
-    // "next to no double layer ... the kinetics read the whole of the potential": the diffuse layer's drop at
-    // the slowest disk, over the sweep, under 10 nV (2.0 has no bare face: a capacitance of 1e-8 F/m²)
-    const psi = Math.max(...run.first.map((s) => Math.abs(s.interfaces['Pt|Levich layer'].diffuse.right.psi)));
-    assert.ok(psi < 1e-8, `k⁰ ${k0}: the diffuse drop reaches ${psi} V`);
+    // "no double layer ... the kinetics read the whole of the potential": the face uncharged over the sweep, no
+    // diffuse layer beside it (before the uncharged face, 2.0 held 1e-8 F/m² there, its drop under 10 nV)
+    assert.ok(run.first.every((s) => s.electrodes['Pt|Levich layer'].charge === 0 && Object.keys(s.interfaces['Pt|Levich layer'].diffuse).length === 0), `k⁰ ${k0}: the face holds a charge or a layer`);
     assert.ok(run.used.length >= 3 && Math.abs(run.back.k0 / k0 - 1) < 5e-4 && Math.abs(run.back.alpha / 0.5 - 1) < 5e-4, `k⁰ ${k0}: back ${JSON.stringify(run.back)} from ${run.used.length}`);
   }
   // "too fast for the disk, by the ×10 rule"; "the simulation's intercepts stay within 0.06% of the true kinetic

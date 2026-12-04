@@ -91,7 +91,7 @@
     The lines are the exact steady solution of this model, i = F(k<sub>f</sub>c −
     k<sub>b</sub>c)/(1 + k<sub>f</sub>δ/D<sub>Fe³⁺</sub> + k<sub>b</sub>δ/D<sub>Fe²⁺</sub>), less migration,
     which the supporting salt keeps to 0.1% (it scales with the iron's concentration). The disk's face holds
-    next to no double layer (a capacitance of 10⁻⁸ F/m²), so the kinetics read the whole of the potential; a
+    no double layer (its face uncharged), so the kinetics read the whole of the potential; a
     real one's diffuse layer would move them (the <a href="frumkin.html">Frumkin effect</a>). The line through the
     intercepts inside the cut still gives k⁰ and α back within 0.05%. The solution is acidified, as Fe³⁺ must be (above
     about pH 2 it hydrolyses and precipitates). The potentials are on an ideal-solution scale, from table
@@ -100,7 +100,7 @@
 </main>
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
-import { ohmic, bath, half, aqueous, metal, IONS, WATER_EPSR } from '../src2/kit.js';
+import { ohmic, bath, half, aqueous, metal, IONS } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
 import { profiles, showCode, fromQuery, sliceNotation } from './common2.js';
 
@@ -113,9 +113,8 @@ const she = -(IONS['Cl-'].mu0 + GAS_CONSTANT * T * Math.log(bulk['Cl-'] / 1000))
 const rpms = [100, 400, 900, 1600, 2500];
 const omega = (rpm) => (2 * Math.PI * rpm) / 60; // rad/s
 const levich = (rpm) => (1.61 * Math.cbrt(Do) * Math.pow(nu, 1 / 6)) / Math.sqrt(omega(rpm)); // δ for Fe³⁺, m
-// The disk's face holds next to no double layer: a capacitance of 1e-8 F/m², so its diffuse layer's
-// drop stays under a nanovolt and the kinetics read the whole of E − φ (a real one's 0.2 F/m² would
-// add the Frumkin effect, the Frumkin page's subject).
+// The disk's face holds no double layer (phi: 'uncharged'), so the kinetics read the whole of E − φ
+// (a real one's 0.2 F/m² would add the Frumkin effect, the Frumkin page's subject).
 const disk = (rpm, k0) => {
   const L = levich(rpm);
   return {
@@ -127,8 +126,7 @@ const disk = (rpm, k0) => {
     ],
     interfaces: {
       'Pt|Levich layer': {
-        capacitance: { C: 1e-8, zeroCharge: { E: 0, vs: { ...iron, at: { 'Fe3+': c, 'Fe2+': c } } } },
-        diffuse: { epsr: WATER_EPSR },
+        phi: 'uncharged',
         reactions: [{ ...iron, k0, alpha }],
       },
     },
