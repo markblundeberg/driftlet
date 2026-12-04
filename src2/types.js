@@ -442,6 +442,13 @@
  */
 
 /**
+ * A jump's impulse at time (s): per terminal the charge it passed in that instant (C/m², into the
+ * device), the sum of displacement (its plate's or end's displacement charge) and storage (what the
+ * stores held through it took up: a held end's boxes, a conductor's face charge carried in by it).
+ * @typedef {{ time: number, terminals: Record<string, { charge: number, displacement: number, storage: number }> }} Impulse
+ */
+
+/**
  * advance()'s trace, with record: at each time (t, s: landed on, or under promise: false inside a step
  * read from its interpolant), each terminal's V, current (into
  * the device) and passed (the charge passed since the call began, C/m²; currentError,
@@ -449,7 +456,7 @@
  * total, each terminal's passed over the call; impulses
  * (a step's charge at a jump); probes[j][k], probe j at time k.
  * @typedef {{ t: number[], terminals: Record<string, { V: number[], current: number[], passed: number[], currentError?: number[], currentResolution?: number[], currentScale?: number[] }>,
- *   total: Record<string, number>, impulses: { time: number, terminals: Record<string, number> }[], probes?: number[][] }} AdvanceTrace
+ *   total: Record<string, number>, impulses: Impulse[], probes?: number[][] }} AdvanceTrace
  */
 
 /**
@@ -457,7 +464,7 @@
  * of to (ok true, the state reached); trace throws a ResultError where record wasn't given; impulses
  * where a jump moved a held voltage's stored charge.
  * @typedef {Envelope<'advance'> & Readouts & { state: State, start: 'cold' | 'from', done?: boolean, trace: AdvanceTrace,
- *   impulses?: { time: number, terminals: Record<string, number> }[] }} AdvanceResult
+ *   impulses?: Impulse[] }} AdvanceResult
  */
 
 /**

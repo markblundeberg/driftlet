@@ -319,6 +319,20 @@ export function usage({ driftlet, kit, plot }) {
   const quick = diode.advance({ from: on, by: 1e-9, promise: false, budgetMs: 0 });
   keys(quick, { ...ENVELOPE, ...READOUTS, state: 1, start: 1, done: 0, trace: 1, impulses: 0 }, 'advance (budget)');
   throws(() => quick.trace, 'ResultError', 'advance.trace without record');
+  // a jump's impulses: per terminal { charge, displacement, storage } (declared Record<string, number>
+  // until the docs-device port read one: its item 10)
+  const jump = diode.advance({ from: on, by: 1e-9, V: { right: { t: [0, 5e-10, 5e-10], values: [0.4, 0.4, 0.35] } }, record: { every: 5e-10 } });
+  need(jump.ok && !!jump.impulses?.length, jump.reason ?? 'a jump makes an impulse');
+  for (const list of [jump.impulses ?? [], jump.trace.impulses]) {
+    for (const p of list) {
+      keys(p, { time: 1, terminals: 1 }, 'advance.impulses[]');
+      num(p.time, 'advance.impulses[].time');
+      for (const [name, q] of Object.entries(p.terminals)) {
+        keys(q, { charge: 1, displacement: 1, storage: 1 }, `advance.impulses[].terminals.${name}`);
+        num(q.charge, 'charge'); num(q.displacement, 'displacement'); num(q.storage, 'storage');
+      }
+    }
+  }
 
   const fine = diode.regrid({ hmin: units.nm(0.5), regions: { p: { hmax: units.nm(10) } } });
   const moved = fine.carry(on.state);
@@ -355,6 +369,9 @@ export function usage({ driftlet, kit, plot }) {
   throws(() => compile({ T: 300, regions: [{ name: 'x', material: 'nope', length: 1e-6 }] }), 'DefinitionError', 'compile of a definition with no such material');
   for (const E of [driftlet.CallError, driftlet.ResultError, driftlet.DefinitionError, kit.KitError]) need(new E('m').message === 'm', `new ${E.name}(message)`);
   for (const f of [kit.build, kit.layer, kit.combine, kit.alloy, kit.recorder, kit.injector, kit.photogeneration, kit.recombination]) throws(() => f(), 'KitError', `${f.name}()`);
+  // (1.x's perovskite cell, planned and not built: each throws, the table at a named read)
+  for (const f of [kit.perovskiteCell, kit.hysteresis]) throws(() => f(), 'KitError', `${f.name}()`);
+  throws(() => kit.PEROVSKITE_SCANS.full, 'KitError', 'PEROVSKITE_SCANS.full');
   for (const f of [driftlet.build, driftlet.layer, driftlet.combine, driftlet.alloy, driftlet.recorder, driftlet.injector, driftlet.photogeneration, driftlet.recombination]) throws(() => f({}), 'KitError', `${f.name}({})`);
 
   // --- the Fe³⁺/Fe²⁺ cell: a metal's face, a bath, a CV

@@ -40,6 +40,7 @@ export { ELEMENTARY_CHARGE, AVOGADRO, BOLTZMANN, FARADAY, GAS_CONSTANT, EPS0 } f
 /** @typedef {import('./types.js').InterfaceReadout} InterfaceReadout */
 /** @typedef {import('./types.js').PortReadout} PortReadout */
 /** @typedef {import('./types.js').AdvanceTrace} AdvanceTrace */
+/** @typedef {import('./types.js').Impulse} Impulse */
 /** @typedef {import('./types.js').SolveResult} SolveResult */
 /** @typedef {import('./types.js').AdvanceResult} AdvanceResult */
 /** @typedef {import('./types.js').ImpedanceResult} ImpedanceResult */
