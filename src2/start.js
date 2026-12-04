@@ -381,6 +381,31 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     u[r] = (st.law.inverse(st.params, st.seed) - rest) / f.weights[j];
     return true;
   };
+  // (seeds: a charged store the projection keeps at its seed, its compartment unheld and its box
+  // holding no diffuse layer's excess, starts at its seed's level where a reaction would set it, as
+  // tier 2b's neutral ones do; tier 2's neutrality already counted it at its seed. At zero affinity
+  // instead, a trace of Fe²⁺ at 1e-6 mol/m³ beside an iron port at V 0 started 21 RT above its seed,
+  // and the projection's Newton walked the exponential down at 1 RT an iteration past its 24; at the
+  // port's zeroCharge 0 the same level was 6.5e16 mol/m³, and the first factor was singular.)
+  const chargedSeed = new Map();
+  if (seeds) {
+    const closedFree = new Set((L.closures ?? []).filter((cl) => cl.free >= 0).map((cl) => cl.free));
+    const held = (r) => D.compartments.lists[D.compartments.id[r]].some((q) => q >= n);
+    for (const st of stores) {
+      if (!(st.row >= 0 && st.row < n) || !(st.seed > 0) || !st.law.inverse || st.inputs.length !== 1 || st.charge === 0 || st.isotherm) continue;
+      if (closedFree.has(st.row) || held(st.row) || (chargeBox.get(st.gauss) ?? []).some((o) => o.isotherm)) continue;
+      chargedSeed.set(st.row, chargedSeed.has(st.row) ? null : st); // (a row two stores share keeps tier 3's level)
+    }
+  }
+  const chargedLevel = (r) => {
+    const st = chargedSeed.get(r), f = st.inputs[0].form, j = Array.from(f.slots).indexOf(r);
+    if (j < 0) return false;
+    u[r] = 0;
+    const rest = affine(st.inputs[0], u, uLo, Vhat, acc);
+    u[r] = (st.law.inverse(st.params, st.seed) - rest) / f.weights[j];
+    uLo[r] = 0;
+    return Number.isFinite(u[r]);
+  };
   for (let changed = true; changed;) {
     changed = false;
     for (const c of channels) {
@@ -388,6 +413,11 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
       const open = Array.from(c.rows).filter((r) => !known[r]);
       if (open.length !== 1) continue;
       const r = open[0], j = c.rows.indexOf(r), members = D.stretches.lists[D.stretches.id[r]];
+      if (seeds && members.every((m) => chargedSeed.get(m)) && members.every(chargedLevel)) {
+        for (const m of members) known[m] = 1;
+        changed = true;
+        continue;
+      }
       if (reactionSeeds && members.every((m) => seedOf.has(m))) {
         const ok = members.map(seedLevel).every(Boolean);
         if (ok) { for (const m of members) known[m] = 1; changed = true; continue; }
