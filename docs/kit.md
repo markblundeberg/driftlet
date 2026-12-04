@@ -468,10 +468,11 @@ level diagram:
   half-reaction levels (`levels: [{ half, label, standard }]`, kinds `'redox'` and
   `'redox-standard'`; `half` a `half()` or a kit electrode).
   - Labels typeset the species as a subscript (`V_{SO₄²⁻}`, the species as `typeset(name, z)`
-    writes it); `labels` renames lines by id (`{ 'V:e-': 'Fermi level' }`).
+    writes it); `labels` renames lines by id (`{ 'V:e-': 'Fermi level' }`); an id that isn't
+    drawn is refused, naming those that are.
   - `shifts` gives species display offsets in volts (`{ 'K+': 3.5 }`), moving all of a species'
     lines together so that widely separated species share one readable plot; the label says so
-    (⌇).
+    (⌇). A species not drawn is refused.
   - Each line has a colour `role` (`'electron'` for e⁻, `'cation'` (holes too), `'anion'`,
     `'redox'`, `'phi'`) and a `slot` within it, so a colour follows its species whichever lines
     are shown (`speciesRole(r, name)`, or `speciesRole(dev.definition, name)`, gives a species'
