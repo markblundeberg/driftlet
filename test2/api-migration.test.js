@@ -186,6 +186,7 @@ const SPELLINGS = [
   ['grade by species', () => compile({ ...def(), regions: [{ name: 'n', material: 'Si', length: 1e-6, grade: { 'e-': {} } }] })],
   ["phi: { type: 'capacitive', C }", () => compile(salt({ contacts: { left: { phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0 }, right: { phi: 'uncharged' } } }))],
   ["a contact's phi: 'neutral'", () => compile(salt({ contacts: { left: { phi: 'neutral' } } }))],
+  ["a metal's face with phi: 'neutral'", () => compile(electrode({ capacitance: undefined, diffuse: undefined, phi: 'neutral' }))],
   ["a face's phi: 'neutral'", () => compile(salt({ regions: [{ name: 'a', material: 'water', length: 1e-6 }, { name: 'b', material: 'water', length: 1e-6 }], interfaces: { 'a|b': { phi: 'neutral' } } }))],
   // (since the equilibrium claim's piece: a 'bulk' end beside ε > 0 holding every charged species there)
   ["a 'bulk' contact beside an ion it doesn't hold", () => compile(salt({ contacts: { left: { V: 0, terminal: 'Na+', species: { 'Na+': 'equilibrium', 'Cl-': 'blocked' }, phi: 'bulk' }, right: bath({ 'Na+': 1, 'Cl-': 1 }, { reference: 'Cl-', V: 0 }) } }))],
