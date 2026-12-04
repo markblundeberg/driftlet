@@ -336,8 +336,9 @@ console.log(`peak: ${(1e3 * V[k]).toFixed(1)} mV at ${(1e3 * spike.trace.t[k]).t
 ```
 
 Along a [membrane port](device.md#a-membrane-through-a-window-gated-channels) (an axon along x),
-give the port `gates: hh.gates` and each link's conductance per volume, `G` times the membrane's
-area per volume (2/a for radius a).
+each link's conductance is per volume: `hodgkinHuxley({ T, area })`, `area` the membrane per
+volume (2/a for radius a), writes each `G` times it, and its `{ gates, species }` spread into the
+port.
 
 `ghkCurrent(z, inside, outside, V, T)` is the Goldman–Hodgkin–Katz current at unit permeability
 (A/m² per m/s, outward, V = φ_in − φ_out), finite at any V. GHK currents rectify, so a

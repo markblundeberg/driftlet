@@ -268,6 +268,20 @@ test('messages speak the API, not the build: a bound said, a profile planned, a 
   assert.match(messages.charging, /^the held current at plate changes a conserved amount at 1\.000e\+0 A\/m² of charge \(what passes in has no way out: a plate or a sealed store charging\): there is no steady state \(advance it\)/);
 });
 
+test('hodgkinHuxley({ T, area }) writes a port\'s per-volume links (1.x\'s area), G times area, and no gating, so it spreads into a port', () => {
+  const { hodgkinHuxley } = kit;
+  const T = 291.65, area = 2 / 238e-6, face = hodgkinHuxley({ T }), port = hodgkinHuxley({ T, area });
+  assert.deepEqual(Object.keys(port).sort(), ['gates', 'species']);
+  assert.deepEqual(port.gates, face.gates);
+  for (const [s, link] of Object.entries(face.species)) {
+    assert.equal(port.species[s].G, link.G * area, s);
+    assert.deepEqual({ ...port.species[s], G: 0 }, { ...link, G: 0 }, s);
+  }
+  // 120 mS/cm² of Na⁺ on 8403 m²/m³ of membrane: 1.008e7 S/m³
+  assert.ok(Math.abs(port.species['Na+'].G - 1200 * 2 / 238e-6) < 1e-6 * port.species['Na+'].G);
+  kitError(() => hodgkinHuxley({ T, area: -1 }), /^hodgkinHuxley: area is the membrane per volume of a port's window \(m²\/m³; 2\/a for an axon of radius a\), got -1/);
+});
+
 test('an inner plane given no adsorbates is refused saying it would be a capacitor in series with the face\'s, and how to fold it in', async () => {
   const { compile } = await import('../src2/index.js');
   const { aqueous, metal, ohmic, bath } = kit;

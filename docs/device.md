@@ -1218,7 +1218,7 @@ $`(\mu^\circ + RT\ln(c_{out}/c_{\mathrm{ref}}))/(zF)`$ against it, as an `offset
 conductance link's current is then $`G\,(V_{i,out} - V_i)`$, which is $`g\,a_m (E_i - V_m)`$:
 Hodgkin and Huxley's linear channel, with $`E_i`$ the Nernst potential at the inside's
 concentration there. The kit's `hodgkinHuxley({ T })` writes their gates and links per area of
-membrane; a port's `G` is per volume, so times `area`:
+membrane; a port's `G` is per volume, so `hodgkinHuxley({ T, area })` writes each times `area`:
 
 ```js
 import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
@@ -1226,7 +1226,7 @@ import { aqueous, bath, hodgkinHuxley, pulse, shift } from 'driftlet/kit';
 
 const T = 291.65, VT = (GAS_CONSTANT * T) / FARADAY; // 18.5 °C
 const area = 2 / 238e-6; // a squid giant axon, radius 238 µm: m² of membrane per m³ of axoplasm
-const hh = hodgkinHuxley({ T });
+const hh = hodgkinHuxley({ T, area }); // per volume: each G times area
 const water = aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T });
 water.species.push({ name: 'A-', z: -1, cRef: 1000 }); // the axoplasm's impermeant anions
 water.materials.water.species['A-'] = { D: 0, mu0: 0 };
@@ -1244,7 +1244,7 @@ const dev = compile({
       capacitance: { C: 0.01, zeroCharge: 0 },
       bath: { c: sea, reference: 'phi' },
       gates: hh.gates,
-      species: Object.fromEntries(Object.entries(hh.species).map(([s, link]) => [s, { ...link, G: link.G * area }])),
+      species: hh.species,
     },
   },
   contacts: { left: bath(axoplasm, { reference: 'phi', V: -0.065 }) }, // an electrode in the axoplasm; the far end sealed

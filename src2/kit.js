@@ -46,12 +46,13 @@
 //   piece is { species: [{ name, z, cRef }], materials: { [material]: { epsr, T, species: { name: { D
 //   (m²/s), mu0 (J/mol), cRef (mol/m³) } } } } } (a metal's material { conductor: { species, conductivity
 //   } }), for a definition's library: aqueous(['K+', 'Cl-']).materials.water.species['K+'].D.
-// - hodgkinHuxley({ T, g, leak, names }) → { gates, gating: { voltage: 'bath-to-bath' }, species }:
+// - hodgkinHuxley({ T, g, leak, names, area }) → { gates, gating: { voltage: 'bath-to-bath' }, species }:
 //   Hodgkin and Huxley's m, h, n (their α and β at 6.3 °C, rates × 3^((T − 279.45 K)/10)), linear
 //   conductances Na⁺ 120 m³h, K⁺ 36 n⁴ and a leak 0.3 mS/cm² (g overrides, S/m²), their rates fitted
 //   in the voltage between two baths (compile translates them for the face's layers once the face
-//   names its inside: gating: { ...hh.gating, inside }). 1.x's inside/outside are refused, naming
-//   gating.inside.
+//   names its inside: gating: { ...hh.gating, inside }). With area (m² of membrane per m³ of a port's
+//   window, 1.x's), each G times area, per volume as a port's links are, and no gating (a port takes
+//   none): { gates, species }. 1.x's inside/outside are refused, naming gating.inside.
 // - half(equation, fixed?) → { equation } or { equation, fixed } (1.x's): electrons on exactly one
 //   side, read by the device's own grammar (definition.js stoichiometry), fixed the μ (J/mol) of
 //   participants that aren't species (a solid, the solvent; e⁻ refused: its level is the device's).
@@ -448,8 +449,11 @@ const HH_GATES = {
 export function hodgkinHuxley(opts) {
   need(isObj(opts), 'hodgkinHuxley({ T }): T is the device\'s temperature in K (their rates are for 279.45 K, 6.3 °C, and move by Q₁₀ = 3)');
   need(opts.inside === undefined && opts.outside === undefined, "hodgkinHuxley no longer takes the baths: name the face's inside (gating: { ...hh.gating, inside: 'in' }) and compile translates the rates for its layers");
-  options('hodgkinHuxley', opts, ['T', 'g', 'leak', 'names']);
-  const { T, g = {}, leak = 'Cl-', names = {} } = opts;
+  options('hodgkinHuxley', opts, ['T', 'g', 'leak', 'names', 'area']);
+  const { T, g = {}, leak = 'Cl-', names = {}, area } = opts;
+  // (1.x's area: a port's links are per volume, so G·area, m² of membrane per m³ of the window: the
+  // axon example multiplied each by hand, the docs-device port's item 12)
+  need(area === undefined || (num(area) && area > 0), `hodgkinHuxley: area is the membrane per volume of a port's window (m²/m³; 2/a for an axon of radius a), got ${area}`);
   need(num(T) && T > 0, `hodgkinHuxley: T must be the device's temperature in K (their own experiments were at 279.45 K, 6.3 °C), got ${T}`);
   options('hodgkinHuxley: g', g, ['Na', 'K', 'leak']);
   options('hodgkinHuxley: names', names, ['Na', 'K']);
@@ -459,13 +463,16 @@ export function hodgkinHuxley(opts) {
   need(Na !== K && leak !== Na && leak !== K, 'hodgkinHuxley: the Na, K and leak channels each need their own ion (one link per species on a face)');
   const q10 = powr(3, (T - HH_T) / 10);
   const scaled = (r) => ({ ...r, rate: r.rate * q10 });
+  const per = area ?? 1;
   return {
     gates: Object.fromEntries(Object.entries(HH_GATES).map(([k, x]) => [k, { alpha: scaled(x.alpha), beta: scaled(x.beta) }])),
-    gating: { voltage: 'bath-to-bath' },
+    // (a face's gating; a port's gates read its own V, and a port takes no gating, so with area none,
+    // and the three spread into a port: { region, V, area, capacitance, bath, ...hodgkinHuxley({ T, area }) })
+    ...(area === undefined && { gating: { voltage: 'bath-to-bath' } }),
     species: {
-      [Na]: { type: 'conductance', G: G.Na, gates: { m: 3, h: 1 } },
-      [K]: { type: 'conductance', G: G.K, gates: { n: 4 } },
-      [leak]: { type: 'conductance', G: G.leak },
+      [Na]: { type: 'conductance', G: G.Na * per, gates: { m: 3, h: 1 } },
+      [K]: { type: 'conductance', G: G.K * per, gates: { n: 4 } },
+      [leak]: { type: 'conductance', G: G.leak * per },
     },
   };
 }
