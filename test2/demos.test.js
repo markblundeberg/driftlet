@@ -470,3 +470,67 @@ test('demos/corrosion.html: the mixed potential and the Evans diagram against th
     }
   }
 });
+
+test("demos/chidsey.html: Chidsey's experiment, the fitted rates against the theory, and the numbers the page gives", async () => {
+  const { mhcIntegral } = await import('../src2/kernels/marcus.js');
+  const { FARADAY, GAS_CONSTANT } = await import('../src2/index.js');
+  const { IONS } = await import('../src2/kit.js');
+  const { step, rate, etas, mhcI, kT, A, states, marcusFit, formal, Cface } = await pageTheory(text('chidsey.html'), ['step', 'rate', 'etas', 'mhcI', 'kT', 'A', 'states', 'marcusFit', 'formal', 'Cface']);
+  // one-level Marcus with its own λ over −1.0 to +0.8 V: 1.02 eV, within 9%; and it turns down past it
+  const one = marcusFit(0.85, 298.15);
+  assert.ok(Math.abs(one.lam - 1.02) < 0.005 && one.dev < 0.09 && one.dev > 0.08, JSON.stringify(one));
+  assert.ok(rate(1.4, 0.85, 298.15, 'marcus1', one) / rate(1.4, 0.85, 298.15) < 0.2);
+  for (const [lam, a] of [[33.1, 0], [33.1, 30], [33.1, -30], [19.5, 15]]) assert.ok(Math.abs(mhcI(lam, a) / mhcIntegral(lam, a).I - 1) < 1e-12);
+  // the rate constants fitted to the simulated decays, against the theory: 2e-4, across η, T and λ
+  for (const [T, lam] of [[298.15, 0.85], [274.15, 0.85], [320.15, 0.5], [298.15, 1.2]]) {
+    const at = formal(lam, T), th = at.start.interfaces['Au|acid'].theta;
+    // the formal potential is 0 V, as the page states it: the coverages equal there, and the face uncharged
+    assert.ok(at.start.ok && Math.abs(th.FcClO4 / th.Fc - 1) < 1e-12 && Math.abs(at.start.electrodes['Au|acid'].charge) < 1e-15, `T ${T}, λ ${lam}: ${JSON.stringify(th)}`);
+    for (const e of [-0.9, -0.3, 0.1, 0.5, 0.8]) {
+      const s = step(e, lam, T, at);
+      assert.ok(Math.abs(s.k / rate(e, lam, T) - 1) < 2e-4, `T ${T}, λ ${lam}, η ${e}: ${s.k} vs ${rate(e, lam, T)}`);
+    }
+  }
+  assert.equal(etas.length, 18);
+  // Chidsey's νρ (6.73e4, 7e4 in his abstract): at the formal potential 1.30 s⁻¹ each way at 25 °C, so 2.60 for
+  // the step (4% over the 2.5 he set it by), 0.58 at 1 °C, 2.46 at 47 °C; the ceiling 3.5e4 s⁻¹
+  assert.equal(A, 6.73e4);
+  const k0 = (T) => rate(1e-9, 0.85, T) / 2;
+  assert.ok(Math.abs(k0(298.15) - 1.30) < 0.005 && Math.abs(k0(274.15) - 0.58) < 0.005 && Math.abs(k0(320.15) - 2.46) < 0.005);
+  assert.ok(Math.abs(2 * k0(298.15) / 2.5 - 1.04) < 0.005);
+  assert.ok(Math.abs(A * kT(298.15) * Math.sqrt((4 * Math.PI * 0.85) / kT(298.15)) / 3.5e4 - 1) < 0.01);
+  // by 0.8 V: Butler–Volmer 500 times faster; one-level Marcus at its peak, η = λ; the temperature 10% there, ×4 at E°′
+  assert.ok(Math.abs(rate(0.8, 0.85, 298.15, 'bv') / rate(0.8, 0.85, 298.15) / 523 - 1) < 0.01);
+  const mk = (e) => rate(e, 0.85, 298.15, 'marcus');
+  assert.ok(mk(0.85) > mk(0.8) && mk(0.85) > mk(0.9));
+  assert.ok(Math.abs(rate(0.8, 0.85, 320.15) / rate(0.8, 0.85, 274.15) - 1.10) < 0.01 && Math.abs(k0(320.15) / k0(274.15) - 4.2) < 0.05);
+  // the ceiling's share: half for the oxidation at η = λ, 41% for the sum at 0.8 V, 99.9% by 1.5 V
+  const ceil = (T) => A * kT(T) * Math.sqrt((4 * Math.PI * 0.85) / kT(T)), L25 = 0.85 / kT(298.15);
+  assert.ok(Math.abs((A * kT(298.15) * mhcI(L25, L25)) / ceil(298.15) - 0.5) < 1e-9);
+  assert.ok(Math.abs(rate(0.8, 0.85, 298.15) / ceil(298.15) - 0.41) < 0.005 && rate(1.5, 0.85, 298.15) / ceil(298.15) > 0.998);
+  // the activation energy at the formal potential, 0.24 eV (λ/4 = 0.21); 2.60 s⁻¹ for the step's relaxation there
+  const Ea = (Math.log(k0(320.15) / k0(274.15)) * (kT(298.15) / 298.15)) / (1 / 274.15 - 1 / 320.15); // (R/F = kT/T)
+  assert.ok(Math.abs(Ea - 0.2365) < 0.001, `${Ea}`);
+  assert.ok(Math.abs(rate(1e-9, 0.85, 298.15) - 2.60) < 0.005);
+  // with the coupling held instead of A (A ∝ 1/√T): 2% at 0.8 V, 3.9-fold at the formal potential
+  const fixed = (e, T) => rate(e, 0.85, T) * Math.sqrt(298.15 / T);
+  assert.ok(Math.abs(fixed(0.8, 320.15) / fixed(0.8, 274.15) - 1.018) < 0.002 && Math.abs(fixed(1e-9, 320.15) / fixed(1e-9, 274.15) - 3.90) < 0.01);
+  // Gerischer's overlaps are the oxidation and reduction rates: their areas against the integral
+  for (const [e, lam, T] of [[0.5, 0.85, 298.15], [-0.3, 0.6, 320.15]]) {
+    const E = Array.from({ length: 4001 }, (_, k) => -3 + 0.0015 * k), s = states(e, lam, T, E), area = (v) => v.reduce((t, x) => t + x, 0) * 0.0015;
+    const L = lam / kT(T), want = mhcI(L, e / kT(T)) / Math.sqrt(4 * Math.PI * L);
+    assert.ok(Math.abs(area(s.oxidation) / want - 1) < 1e-3 && Math.abs(area(s.reduction) / (mhcI(L, -e / kT(T)) / Math.sqrt(4 * Math.PI * L)) - 1) < 1e-3);
+  }
+  // the face, next to no capacitance: "its charging is over within a picosecond" (R_s C, the acid's ideal
+  // conductivity over its 1 µm), "and its diffuse layer takes a few µV of the step" (at 0.9 V, after it)
+  const kappa = ((FARADAY * FARADAY) / (GAS_CONSTANT * 298.15)) * (IONS['H+'].D + IONS['ClO4-'].D) * 1000, tau = (1e-6 / kappa) * Cface;
+  assert.ok(Cface === 1e-5 && tau < 1e-12, `R_s C ${tau} s`);
+  const at = formal(0.85, 298.15), end = at.dev.advance({ from: at.start, by: 1e-3, V: { left: 0.9 }, rtol: 1e-4, promise: false });
+  const psi = end.interfaces['Au|acid'].diffuse.right.psi, q = end.electrodes['Au|acid'].charge;
+  assert.ok(psi > 1e-6 && psi < 1e-5 && Math.abs(q / (Cface * (0.9 - psi)) - 1) < 1e-3, `ψ ${psi} V, the face's charge ${q} C/m²`);
+  // "Given 1 µF/cm² ... 4 mV of that step across the diffuse layer instead, and ... the oxidation by 13% at 0.8 V"
+  const real = await pageTheory(text('chidsey.html').replace('const Cface = 1e-5;', 'const Cface = 0.01;'), ['step', 'formal', 'Cface']);
+  const atR = real.formal(0.85, 298.15), endR = atR.dev.advance({ from: atR.start, by: 1e-3, V: { left: 0.9 }, rtol: 1e-4, promise: false });
+  const fast = real.step(0.8, 0.85, 298.15, atR).k / rate(0.8, 0.85, 298.15) - 1;
+  assert.ok(real.Cface === 0.01 && Math.abs(endR.interfaces['Au|acid'].diffuse.right.psi - 4e-3) < 1e-4 && Math.abs(fast - 0.13) < 0.005, `${endR.interfaces['Au|acid'].diffuse.right.psi} V, ${fast}`);
+});
