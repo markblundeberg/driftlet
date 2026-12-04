@@ -383,8 +383,14 @@ if (dead.length) {
   process.exitCode = 1;
 }
 if (checking) {
-  // A failure is known by its case and scenario (its message carries numbers that may move).
-  const key = (f) => f.slice(0, f.indexOf(': ', f.indexOf(' · ')));
+  // A failure is known by its case and scenario (its message carries numbers that may move). A
+  // consistency scenario's name has a colon of its own ('consistency: modes'): cut at the one after it,
+  // so a known failure of one group can't hide a new failure of another (cut at the first, semi 38's
+  // known decay check, 'consistency: modes', keyed 'semi 38 · consistency' and covered Y(0) and amounts)
+  const key = (f) => {
+    const at = f.indexOf(' · ') + 3, colon = f.indexOf(': ', at);
+    return f.slice(0, f.startsWith('consistency: ', at) ? f.indexOf(': ', colon + 2) : colon);
+  };
   const known = new Set(saved.failures.map(key)), now = new Set(failures.map(key));
   const ran = (f) => { const [fam, k] = f.split(' '); return names.includes(fam) && (onlyCase === undefined ? +k < N : +k === onlyCase); };
   const fresh = failures.filter((f) => !known.has(key(f))), fixed = saved.failures.filter((f) => ran(f) && !now.has(key(f)));
