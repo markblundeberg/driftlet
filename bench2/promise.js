@@ -1172,7 +1172,8 @@ const bracket = (c) => `[${c.kind}, ${c.calls} call${c.calls > 1 ? 's' : ''} to 
 const line = (c, f) => (f.verdict === 'loose scale'
   ? `${c.family} ${c.k} · ${f.kind}: loose scale, ${f.name} ${e3(f.ratio)}×: ${f.unit.startsWith('(') ? `its carried error reads ${e3(f.A)} of the head's scale where advance's own judgment says ${e3(f.P)} at most ${f.unit}` : `advance judged its worst against ${e3(f.P)} ${f.unit}, the head's scale ${e3(f.A)}`} ${bracket(c)}`
   : `${c.family} ${c.k} · ${f.kind}: ${f.verdict}, ${f.name} ${e3(f.ratio)}× its scale (error ${e3(f.error)} of ${e3(f.scale)} ${f.unit}; P${f.twin ? `'s twin ${f.twin}` : ''} ${f.P}, ${f.verdict === 'twins' ? `P itself ${f.A}` : `A ${f.A}, B ${f.B}; ${f.truth ? `A the start itself, sure to ${e3(f.u / f.scale)}× by solve's bound` : `the references ${e3(f.u / f.scale)}× apart${f.kind === 'current' ? ' (A\'s resolution counted)' : ''}`}`}${f.pairs && f.verdict !== 'twins' ? `; pair ${f.pairs.join(', ')}` : ''}${f.weight ? `; weight ${e3(f.weight)}` : ''}${f.passage ? `; in a passage through zero of ${e3(f.passage)}` : ''}${f.byAdvance ? `; by advance's own landing scale, ${e3(f.byAdvance)}× the plain one` : ''}; ${f.count} such over P and ${c.twins} twin${c.twins === 1 ? '' : 's'}) ${bracket(c)}`);
-// (--out f: every case's record, beside the report)
+// (the cases --axis passed over are no part of the report, nor of --out f, every case's record beside it)
+if (flag('axis')) results.splice(0, results.length, ...results.filter((c) => c.verdict !== 'skipped'));
 if (flag('out')) writeFileSync(flag('out'), JSON.stringify(results.map(({ detail, ...rest }) => rest)));
 if (argv.includes('--json')) {
   console.log(JSON.stringify(results.map(({ detail, ...rest }) => rest)));
@@ -1191,8 +1192,6 @@ if (onlyCase !== undefined) {
     console.log(JSON.stringify(rest, null, 1));
   }
 }
-// (the cases --axis passed over are no part of the report)
-if (flag('axis')) results.splice(0, results.length, ...results.filter((c) => c.verdict !== 'skipped'));
 if (argv.includes('--draws')) {
   for (const c of results) console.log(`${c.family} ${c.k}: ${c.verdict === 'drawn' ? `${c.kind}, ${c.calls} call${c.calls > 1 ? 's' : ''} to ${c.to} s, rtol ${c.rtol.toExponential(2)}${c.axis ? `; ${JSON.stringify(c.axis)}` : ''}` : `${c.verdict}${c.note ? `: ${c.note}` : ''}`}`);
   process.exit(0);
