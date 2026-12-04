@@ -534,3 +534,82 @@ test("demos/chidsey.html: Chidsey's experiment, the fitted rates against the the
   const fast = real.step(0.8, 0.85, 298.15, atR).k / rate(0.8, 0.85, 298.15) - 1;
   assert.ok(real.Cface === 0.01 && Math.abs(endR.interfaces['Au|acid'].diffuse.right.psi - 4e-3) < 1e-4 && Math.abs(fast - 0.13) < 0.005, `${endR.interfaces['Au|acid'].diffuse.right.psi} V, ${fast}`);
 });
+
+test("demos/frumkin.html: its theory is the simulation's, as the page says", async () => {
+  const { compile, FARADAY } = await import('../src2/index.js');
+  const { electrode, theory, opened, planeRate, setSite, ions, reactant, L, sweep, Es, face } = await pageTheory(text('frumkin.html'), ['electrode', 'theory', 'opened', 'planeRate', 'setSite', 'ions', 'reactant', 'L', 'sweep', 'Es', 'face']);
+  const jlim = (2 * FARADAY * ions['S2O82-'].D * reactant) / L;
+  const runs = {}, sols = {};
+  for (const a of [0.1, 0.7]) {
+    setSite(a * 1e-9);
+    for (const salt of [1, 10, 100, 316]) {
+      const swept = sweep(compile(electrode(salt)));
+      sols[`${a} ${salt}`] = swept;
+      let dip = 0, plateau = 0, kmax = 0, trim = 1, early = 0;
+      const j = Es.map((E, k) => {
+        const sol = swept[k], i = -sol.terminals.left.current, th = theory(salt, E), cl = theory(salt, E, 'classic');
+        assert.ok(sol.ok && sol.warnings.length === 0, `${a} nm, ${salt} mM, ${E} V: ${sol.warnings.map((w) => w.message).join(' ')}`);
+        if (i < 0.5 * jlim) dip = Math.max(dip, Math.abs(i / th - 1));
+        plateau = Math.max(plateau, Math.abs(i - th) / jlim);
+        kmax = Math.max(kmax, planeRate(sol));
+        trim = Math.min(trim, th / cl);
+        if (planeRate(sol) < 0.1) early = Math.max(early, Math.abs(th / cl - 1));
+        return i;
+      });
+      runs[`${a} ${salt}`] = j;
+      // "about 5 m/s at −1.2 V in dilute salt, 10 to 20 in the strongest"
+      if (salt === 1) assert.ok(planeRate(swept.at(-1)) > 4 && planeRate(swept.at(-1)) < 7, `${a} nm, 1 mM: k_f at −1.2 V ${planeRate(swept.at(-1))}`);
+      if (salt === 316) assert.ok(kmax > 10, `${a} nm, 316 mM: k_f up to ${kmax}`);
+      // "to 0.1% where the current is down", "the plateau by about 1%", "below 25 m/s in this window"
+      assert.ok(dip < 1e-3 && plateau < 1.2e-2 && kmax < 25, `${a} nm, ${salt} mM: ${dip} in the dip, ${plateau} of the limit, k_f up to ${kmax} m/s`);
+      // "costs little until ... k_f past about 1 m/s" (under 3% while it's below 0.1 m/s), "by up to a third at −1.2 V"
+      assert.ok(early < 3e-2 && trim > 0.66, `${a} nm, ${salt} mM: the layer's resistance ${early} while k_f < 0.1 m/s, down to ${trim} of the classic`);
+    }
+  }
+  // "with small sites the current turns and rises within the window, while on sites 0.7 nm across ... it keeps falling"
+  const past = (j) => j.filter((_, k) => Es[k] < -0.3);
+  const small = past(runs['0.1 1']), big = past(runs['0.7 1']);
+  assert.ok(small.at(-1) > 1.5 * Math.min(...small), `0.1 nm: ${Math.min(...small)} at the least, ${small.at(-1)} at −1.2 V`);
+  assert.ok(big.every((v, k) => k === 0 || v < big[k - 1]), `0.7 nm: ${big}`);
+  // "the minimum moves the other way ... −0.79 V in 1 mM and −0.61 V in 0.1 M, where it's a dip of under 10%";
+  // "it about doubles from the minimum to −1.2 V in dilute salt (the classic correction's triples)"
+  setSite(0.1e-9);
+  const fine = Array.from({ length: 101 }, (_, k) => -0.2 - 0.01 * k);
+  const least = (salt, kind) => {
+    const j = fine.map((E) => theory(salt, E, kind)), k = j.indexOf(Math.min(...j));
+    return { E: fine[k], rise: j.at(-1) / j[k], depth: j[k] / theory(salt, 0.4, kind) };
+  };
+  const [m1, m100] = [least(1), least(100)], c1 = least(1, 'classic');
+  assert.ok(Math.abs(m1.E + 0.79) < 0.015 && Math.abs(m100.E + 0.61) < 0.015 && m100.depth > 0.9, `${JSON.stringify(m1)}, ${JSON.stringify(m100)}`);
+  assert.ok(Math.abs(m1.rise - 2.1) < 0.2 && Math.abs(c1.rise - 3) < 0.25, `${m1.rise}, ${c1.rise}`);
+  // the layer resolved on the grid: no analytic diffuse layer beside the face, and its charge the inner layer's
+  for (const sol of sols['0.7 1']) {
+    const f = sol.interfaces[face], q = sol.electrodes[face].charge, V = sol.terminals.left.V, phi = sol.phi[sol.region.indexOf(1)];
+    assert.ok(Object.keys(f.diffuse).length === 0 && Math.abs(q / (0.17 * (V + 0.19 - phi)) - 1) < 1e-9, `${V} V: ${q} C/m²`);
+  }
+  // "However fast the reaction, that caps the current at the limiting current times L/(L + K) ... and the cap falls"
+  for (const a of [0.1, 0.7]) {
+    setSite(a * 1e-9);
+    let lastK = 0;
+    for (const [k, E] of Es.entries()) {
+      const sol = sols[`${a} 1`][k];
+      if (E > -0.3) continue;
+      const { K } = opened(sol), j = -sol.terminals.left.current;
+      assert.ok(K > lastK && j <= (1.02 * jlim * L) / (L + K), `${a} nm, ${E} V: K ${K} after ${lastK}, ${j / jlim} of the limit against ${L / (L + K)}`);
+      lastK = K;
+    }
+  }
+  // "Most of K builds up within an ångström or two of the plane"; and the plane's level is what K says it is: the
+  // grid's resolved plane against K by quadrature from the edge, two routes: the plane's deficit 1 − u₀ (0.04
+  // to 0.18 here) within 1e-4 of K's (in 1.x's analytic layer the plane was drawn by K itself, 1e-6 by
+  // construction).
+  setSite(0.7e-9);
+  for (const [k, E] of Es.entries()) {
+    const sol = sols['0.7 1'][k];
+    if (E > -0.95) continue;
+    const lay = opened(sol), u0 = lay.u[0], k2 = lay.x.findIndex((x) => x > 2e-10);
+    const far = u0 + (lay.N * lay.K) / (ions['S2O82-'].D * lay.c['S2O82-']);
+    assert.ok((lay.u[k2] - u0) / (lay.u.at(-1) - u0) > 0.5, `${E} V: ${(lay.u[k2] - u0) / (lay.u.at(-1) - u0)} of K within 2 Å`);
+    assert.ok(Math.abs(far - 1) < 1e-4 * (1 - u0), `${E} V: the plane's level ${u0}, and back out ${far}`);
+  }
+});
