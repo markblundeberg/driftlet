@@ -179,6 +179,9 @@ const STEP = { method: 'bdf2', stepTol: 1e-13, rtol: 1e-12, atol: 1e-12 }, LOOSE
 // never run there (review-dec3c F3: BDF2's b off by 1e-3 on those steps alone read semi 17's counts
 // 1.10e-5 of λ apart from the solve's state, allowed 5.3e-6, and 8.6e-11 warmed); b off by 1e-5 on
 // every step, 3.5e-7 warmed against 1e-7, passes from the solve's (2.0e-6 against 3.8e-6).
+// (Since 2.0/rest-start a run from a state no step produced, the solve's kicked, takes the form from its first
+// step, as from the warmed state, so semi 17's own ladder reads 4.7e-11 of λ and nothing is warmed: the warming
+// runs only where a run falls back from the form, or its device has no ordinary Gauss rows to read so.)
 
 // The rates against the recurrence they come from. On a linear mode, the left vector y turns
 // advance's step equation into a scalar one: yᵀ applied to a·ΔS − b·ΔS_prev = h·F(u), with

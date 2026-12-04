@@ -31,7 +31,15 @@ test('a fixed MOS startup step resolves the weak inversion-layer decay', () => {
   const step = 0.94375;
   // The measurement's floor: the amplitude the same step leaves from the unkicked state (its
   // Newton's own round-off). At a 1e-9 kick it is 1.2e-6 (shared ties) to 2.1e-6 (multipliers) of
-  // the kick's amplitude, and the amplification scatters by as much either way.
+  // the kick's amplitude, and the amplification scatters by as much either way. With the readout's own:
+  // each amount an ulp off, weighed by the left vector, at the start and the end. (A step from a solve's
+  // state now takes Gauss's stable form, the start's residual carried, and the unkicked step leaves 1.7e-32,
+  // where on the ordinary rows it repaired that residual, 1.2e-15: no floor of the measurement any more. The
+  // kicked steps are the same to four digits either way, 2.533e-6 off at a 1e-9 kick, −3.6e-7 at 1e-8 and
+  // −8.8e-10 at 1e-7, going as 1/kick: the readout's rounding, 2.3e-5, 2.3e-6 and 2.3e-7 of the kick's
+  // amplitude by this sum; 2.0/rest-start)
+  const read = (state) => solution(model, state).workspace.S.reduce((sum, v, i) =>
+    sum + Math.abs(mode.left.re[i] + mode.left.lo.re[i]) * Number.EPSILON * (Math.abs(v) + Math.abs(S[i])), 0);
   const kicked = (kick) => {
     const start = { ...steady, u: steady.u.slice(), uLo: steady.uLo.slice() };
     for (let i = 0; i < model.layout.n; i++) {
@@ -51,7 +59,7 @@ test('a fixed MOS startup step resolves the weak inversion-layer decay', () => {
     assert.equal(r.diagnostics.be, 1);
     assert.equal(r.diagnostics.rejected, 0);
     const got = amplitude(r.state) / amplitude(start);
-    const expected = 1 / (1 - step * mode.lambda.re), resolution = 3 * floor / Math.abs(amplitude(start));
+    const expected = 1 / (1 - step * mode.lambda.re), resolution = (3 * floor + read(start) + read(r.state)) / Math.abs(amplitude(start));
     assert.ok(Math.abs(got - expected) < 2e-6 + resolution, `BE amplification ${got}, expected ${expected} (resolution ${resolution})`);
   }
 });

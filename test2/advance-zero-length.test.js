@@ -110,6 +110,34 @@ test('a call of no duration that jumped hands the next call Gauss\'s stable form
   }
 });
 
+test('a second call of no duration keeps Gauss\'s stable form: by 0 with the jump, by 0 again, then on is the one call, to the bit', () => {
+  // (2.0/review-dec3d's finding 1: the form was handed on only where the call of no duration jumped, so a
+  // second one from the jump's state, with the V again or to its own time, dropped it, and its next call's
+  // first steps took the ordinary rows: on cell 8, 6.92e-7 RT off the run at rtol 1e-10, 6.3× the promise at
+  // rtol 1e-8, ok and unwarned, twins 1e-16 RT apart 6.7e-6 RT apart; at rtol 1e-10 refused, "step size
+  // underflows at t=0: a terminal current overflows", where the one call passes. 2.0/rest-start)
+  const all = { 'Na+': { z: 1, D: 1.3993330231115009e-9, mu0: -261905 }, 'Cl-': { z: -1, D: 2.1315177683377585e-9, mu0: -131228 }, 'OH-': { z: -1, D: 5.273e-9, mu0: -157244 } };
+  const water = { species: Object.entries(all).map(([name, s]) => ({ name, z: s.z, cRef: 1000 })), materials: { water: { epsr: 78.3, species: Object.fromEntries(Object.entries(all).map(([n, s]) => [n, { D: s.D, mu0: s.mu0 }])), T: 300, mu0T: 298.15 } } };
+  const c = { 'Na+': 691.5191266761378, 'Cl-': 489.89919448202335, 'OH-': 201.61993219411457 }, L = 0.0008758290756896417, C = 0.03901802932435284, dV = 0.06206241282983683;
+  const dev = compile({ T: 300, library: [water], regions: [{ name: 'cell', material: 'water', length: L, c0: { ...c } }],
+    contacts: { left: { bath: { c: { ...c }, reference: 'Cl-' }, V: 0 }, right: { V: 0, capacitance: { C, zeroCharge: 0 } } }, grid: { hmin: 1e-9, hmax: 4e-5, ratio: 1.5 } });
+  const rest = dev.solve({ V: { right: 0 } });
+  assert.ok(rest.ok, rest.reason);
+  for (const rtol of [1e-8, 1e-10]) {
+    const one = dev.advance({ from: rest, V: { right: dV }, to: 1e-11, rtol });
+    assert.ok(one.ok, `rtol ${rtol}, one call: ${one.reason}`);
+    const jump = dev.advance({ from: rest, V: { right: dV }, by: 0, rtol });
+    assert.ok(jump.ok, jump.reason);
+    for (const [what, again] of [['by 0 again', dev.advance({ from: jump, V: { right: dV }, by: 0, rtol })], ['to its own time', dev.advance({ from: jump, to: jump.state.time, rtol })]]) {
+      assert.ok(again.ok, again.reason);
+      assert.equal(again.state.history?.gaussFirst, true, `${what}: the state keeps the form`);
+      const three = dev.advance({ from: again, to: 1e-11, rtol });
+      assert.ok(three.ok, `rtol ${rtol}, by 0, ${what}, then on: ${three.reason}`);
+      assert.equal(largest(three.state, one.state), 0, `rtol ${rtol}, ${what}: the chain's state and the one call's`);
+    }
+  }
+});
+
 function near(a, b, rel, what) {
   assert.ok(Math.abs(a - b) <= rel * Math.abs(b), `${what}: ${a} against ${b}`);
 }

@@ -893,7 +893,12 @@ $`\epsilon_\text{mach}`$ of a box's charge; and the usual audits. The driver cou
 `diagnostics.gaussRetries`; after one succeeds, later steps try the stable form first (counted in
 `diagnostics.gaussFirst`), and so do later calls, the mode carried in `state.history` (re-entered on
 the ordinary rows at each call, a chain of 100 calls took them to their rounding, 3.2× its promise at
-rtol 1e-8). Under adaptive steps a step it misses is rejected and retried at half the length in the
+rtol 1e-8). A call from a state no step produced (a solve's, a cold start's, a carry's: one with no
+history) takes the stable form from its first step, as the steps after a jump do: on the ordinary rows
+that first step repaired the start's residual, itself a rounding, and moved the mode
+$`\varepsilon`$ alone holds by up to the floor below (a cell held at rest, nothing driven, by
+$`6.95\times10^{-7}`$ RT, 6.3× its promise at rtol 1e-8; twin starts $`1.3\times10^{-5}`$ RT
+apart); in the form the rest is its start to the bit. Under adaptive steps a step it misses is rejected and retried at half the length in the
 same form (`diagnostics.gaussFirstMisses`); a second miss before a step is accepted, misses past a
 tenth of the steps, or a fixed step's miss take the step on the ordinary rows and their retries, as any
 other step, and the mode ends there (`diagnostics.gaussFirstFallbacks`, said under the promise by
@@ -1044,7 +1049,8 @@ the new call's step limits and error test. A waveform knot at the start of a per
 its history. A jump of the drive projects the new start and limits the adaptive trial by the new
 starting step. A call of no duration (`by: 0` or `to` the state's own time) with a new drive returns
 that projection, the state just after the jump with its impulse whole, and hands the next call the
-stable form in `history: { gaussFirst: true }`, so by 0 then on is the one call. The facade refuses
+stable form in `history: { gaussFirst: true }`, so by 0 then on is the one call; a call of no
+duration from such a state hands it on again, so by 0, by 0 again, then on is the one call too. The facade refuses
 a positive `by` that cannot move the clock or whose represented duration, $`(t_0 + \mathtt{by}) - t_0`$,
 differs from the request by more than 0.1%. The refusal gives the requested and represented durations,
 the clock's resolution at the start and a remedy, `retime(state, t)`, which moves every time a state

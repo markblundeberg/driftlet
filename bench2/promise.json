@@ -344,11 +344,11 @@
     },
     "react: ramp": {
       "of": 2,
-      "kept": 0,
+      "kept": 1,
       "said": 1,
       "breach": 0,
       "unresolved": 0,
-      "unjudged": 1,
+      "unjudged": 0,
       "refused": 0,
       "unbuilt": 0,
       "threw": 0
@@ -443,9 +443,9 @@
     },
     "seed: rest": {
       "of": 1,
-      "kept": 0,
+      "kept": 1,
       "said": 0,
-      "breach": 1,
+      "breach": 0,
       "unresolved": 0,
       "unjudged": 0,
       "refused": 0,
@@ -454,14 +454,11 @@
     }
   },
   "judged": {
-    "potential": 16460,
-    "amount": 13210,
-    "current": 381,
-    "voltage": 65
+    "potential": 16847,
+    "amount": 13594,
+    "current": 384,
+    "voltage": 66
   },
-  "breaches": [
-    "seed 5 · potential: breach, eta@34:1 89.6× its scale (error 0.00000985 of 1.10e-7 RT; P's twin 2 -0.000009851591876961052, A 0, B 0; A the start itself, sure to 0.182× by solve's bound; 204 such over P and 1 twin) [rest, 1 call to 1.00e-12 s, rtol 1.00e-8]",
-    "seed 5 · potential: twins, eta@34:1 83.2× its scale (error 0.00000916 of 1.10e-7 RT; P's twin 2 -0.000009851591876961052, P itself -6.947823251971054e-7; 96 such over P and 1 twin) [rest, 1 call to 1.00e-12 s, rtol 1.00e-8]"
-  ],
+  "breaches": [],
   "unresolved": []
 }

@@ -191,7 +191,11 @@ test('the decay check takes the largest kick advance runs: 1e-5 refused, 1e-6 ju
 // judged too, as before the warming: from the warmed state every step is in the form, and b planted off
 // by 1e-3 on the ordinary rows' steps alone read 8.6e-11 apart there and passed; from the solve's, 1.10e-5
 // against 5.3e-6, failed (review-dec3c F3). Unplanted they read 1.245e-6 apart against 2.48e-6.
-test('the decay check from a state in the Gauss retry\'s form: semi 17\'s counts agree to rounding, and from the solve\'s own state as before', async () => {
+// Since 2.0/rest-start a run from a state no step produced (the solve's, kicked) takes the form from its first
+// step, carrying its own start's residual, as from the warmed state: no run enters it mid-run, nothing is
+// warmed, and the solve's own ladder reads the counts 4.7e-11 of λ apart. (b planted off on the ordinary rows'
+// steps alone is then off on steps no run here takes.)
+test('the decay check from a state in the Gauss retry\'s form: semi 17\'s counts agree to rounding, its runs from the solve\'s own state in the form from their first step', async () => {
   const { compile: compileDef } = await import('../src2/index.js');
   const { ownerOf } = await import('../src2/api.js');
   const { stateModel } = await import('../src2/carry.js');
@@ -214,12 +218,10 @@ test('the decay check from a state in the Gauss retry\'s form: semi 17\'s counts
   const d = byName(c, 'decay vs advance');
   assert.equal(d?.pass, true, show(c));
   assert.equal(d.agreement.pass, true, d.note);
-  assert.match(d.note, /warmed into the Gauss retry's form/);
   assert.ok(d.agreement.difference <= 1e-9 * Math.abs(d.value), d.note);
-  // (and the solve's own ladder, judged on its twin's σ: its counts' agreement too)
-  assert.equal(d.fromSolve?.pass, true, d.note);
-  assert.equal(d.fromSolve.agreement.pass, true, d.note);
-  assert.match(d.note, /and from the solve's own state \(the kick 1e-\d, its runs entering the form mid-run, judged as before the warming\): passed/);
+  // (from the solve's own state, no run entering the form mid-run: nothing warmed)
+  assert.doesNotMatch(d.note, /warmed|entering the form mid-run/);
+  assert.equal(d.fromSolve, undefined, d.note);
 });
 
 // The decay check reads λ back through BDF2's recurrence (consistency.js, judgeDecay). On y' = −y over
