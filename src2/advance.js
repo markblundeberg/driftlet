@@ -3176,7 +3176,14 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
   if (stopped(second)) return said(second);
   const p = d.currentPromise;
   if (!(p.ratio > 3)) return said(second);
-  const carried = p.carriedIn > 0.3 ? `; ${p.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes: run from the jump in one call, or the earlier calls with a maxStep that resolves the decay` : '';
+  // (where the reruns didn't bring it down, it is no error of this call's steps: what the state brought in,
+  // judged here against a smaller current's scale. react 65 of the promise fuzzer, a jump taking its current
+  // from 121 to −3.4 A/m², carried in 0.25× of the scale before it, 9× the scale after, the chain at rtol/100
+  // refused at 11.1× (error and scale both going as rtol); currentAtol 3e-6 A/m² held it at 1.46×:
+  // 2.0/refusal-audit's C2)
+  const stuck = runs.length > 1 && !(p.ratio < 0.7 * promise.ratio);
+  const carried = stuck ? `; the reruns didn't bring it down, so it is no error of this call's steps but what came in with the state, judged here against a smaller current's scale (${p.carriedIn.toPrecision(3)}× its scale at the call's start, before any jump there): a currentAtol of about ${(Math.abs(p.error) / 2).toPrecision(2)} A/m² holds it, or the calls before at a tighter rtol`
+    : p.carriedIn > 0.3 ? `; ${p.carriedIn.toPrecision(3)}× its scale was carried in from before this call (state.carried), which no rerun of this call removes${CARRIED_REMEDY}` : '';
   return {
     ok: false, diagnostics: d,
     reason: `${p.terminal}'s current: its estimated error ${p.error.toPrecision(3)} A/m² at t=${p.time} is ${p.ratio.toPrecision(3)}× its scale (rtol·|I| + currentAtol + its resolution, ${p.scale.toPrecision(3)} A/m²), over the promised 3×, after ${runs.length > 1 ? `${runs.length} reruns, its steps capped to its e-fold time and then every step to √(1/ratio) of the largest` : 'a rerun with steps capped to its e-fold time'} (${promise.ratio.toPrecision(3)}× before${runs.length > 1 ? `, ${runs[1].diagnostics.currentPromise.ratio.toPrecision(3)}× capped` : ''})${carried}`,

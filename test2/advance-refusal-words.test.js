@@ -101,3 +101,14 @@ test('a budget spent in a current\'s rerun says it was the rerun, what set it of
   assert.ok(fixed.ok, fixed.r?.reason);
 });
 
+test('a current over its promise that no rerun brings down names what holds it: currentAtol, as its error and its scale both go as rtol', () => {
+  // react 65: a jump takes its current from 121 to −3.4 A/m²; the error carried in, 0.25× the scale before it,
+  // is 9× the scale after (against a run at rtol/100, 8.5–8.9×: true), and the three reruns leave it there
+  const c = chain('react 65');
+  assert.equal(c.ok, false);
+  assert.equal(c.n, 22);
+  assert.match(c.r.reason, /after 3 reruns, .* \(9\.\d\d× before, 9\.\d\d× capped\); the reruns didn't bring it down, so it is no error of this call's steps but what came in with the state, judged here against a smaller current's scale \(.*\): a currentAtol of about (\S+) A\/m² holds it, or the calls before at a tighter rtol$/);
+  const atol = +c.r.reason.match(/a currentAtol of about (\S+) A\/m²/)[1];
+  const fixed = chain('react 65', { currentAtol: atol });
+  assert.ok(fixed.ok, `call ${fixed.n}: ${fixed.r?.reason}`);
+});
