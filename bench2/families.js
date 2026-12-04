@@ -3,10 +3,12 @@
 // definitions. Each family draws from the seeded generator in 1.x's order, draw for draw, so case k of
 // a family here is case k of 1.x's: the same device, spelled for 2.0 (tools that compare the two trees
 // rely on it). Where 2.0 writes a thing otherwise (light as a source, a capacitive face's capacitance,
-// a contact's options object) the draw that set it in 1.x sets it here.
+// a contact's options object) the draw that set it in 1.x sets it here. An electrode's analytic
+// diffuse layer can require a wider edge cell than the draw gave it.
 //
 // families[name](r) → { def, params, plan }: plan says what stress2 does with the device (bench2/stress.js).
 import { EPS0, FARADAY, GAS_CONSTANT, units } from '../src2/index.js';
+import { DEFAULTS as GRID_DEFAULTS } from '../src2/grid.js';
 import { ohmic, bath, aqueous, semiconductor, metal, half, vacuumZeroCharge, IONS } from '../src2/kit.js';
 
 // --- a seeded generator per case (1.x's, bench/stress.js)
@@ -192,6 +194,19 @@ export const families = {
       contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: farBath ? bath({ ...c }, { reference: anion, V: 0 }) : ohmic({ carriers: ['e-'], V: 0 }) },
       grid: epsr > 0 ? { hmin: debye / r.u(3, 10), hmax: Math.max(L / r.u(20, 80), debye), ratio: r.u(1.08, 1.2) } : { hmin: L / r.u(200, 2000), hmax: L / r.u(20, 80), ratio: r.u(1.08, 1.2) },
     };
+    if (face.diffuse) {
+      // conditions.js tests the half-cell at the state's own composition and drop. A z:z salt
+      // needs up to one Debye length there; mixed valences can need more. Give the half-cell up
+      // to seven nominal Debye lengths so the grid can also be halved by check(). A depleted
+      // edge can still need more. The grid caps an end cell at L / minCells.
+      const edge = Math.min(14 * Math.sqrt(face.diffuse.epsr) * debye, L / GRID_DEFAULTS.minCells);
+      if (edge > def.grid.hmin) {
+        const grid = { hLeft: edge };
+        if (!farBath) grid.hRight = edge;
+        if (edge > def.grid.hmax) grid.hmax = edge;
+        def.regions[1].grid = grid;
+      }
+    }
     return {
       def,
       params: { kind, names, c, epsr, L, debye, farBath, k0: reaction.k0 },
