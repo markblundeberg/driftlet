@@ -458,14 +458,20 @@
 // Row 0 is the call's start, always (K3; 1.x's recorder kept the start frame): t0, the state at t0⁺,
 // after a jump's projection where the call starts on one: V the new drive's, passed[0] the jump's
 // impulse whole, so a chain of traces draws the jump between the last call's end and this row. Its
-// current is the state's reading there (never 0, also under promise: false, where no step ledger exists
-// yet; NaN where the reading can't be made), with the carried error's reading as its currentError and
-// no resolution (NaN: no step). It isn't judged as a landing: its error is the state's, carried in, and
+// current is the state's reading there (never 0; NaN where the reading can't be made), with the carried
+// error's reading as its currentError and no resolution (NaN: no step). Under promise: false, a call that
+// continues a stepped state with no jump at t0 takes it from the state instead: the current the state
+// holds, its last step's ledger reading, which is the last row of the call that returned it, so joined
+// traces agree there and a frame loop pays no factorization for a row it drops (the maintainer's decision,
+// 4 Dec: the Fe CV's ten paced 2 mV frames took 70 factorizations reading it, 60 now). A kink in the drive
+// at the joint is then not in row 0 (its C·ΔV̇ shows from the first step on); a start no step produced (a
+// solve's, a cold start's, a carry's) or a jump at t0 still reads it, so the jump is drawn as it was. It
+// isn't judged as a landing: its error is the state's, carried in, and
 // a call continuing a carried-in state doesn't refuse at t0 before it steps (the end and the landings
 // are judged as ever). record.at still takes times after t0 only (t0 is row 0 anyway). A chain of calls
 // therefore repeats each joint's time: the last row of one call (t_k, its end, its current read from
 // the left) and the first of the next (t_k⁺, the same state where no jump is there, the same reading
-// but for a kink in the drive, whose displacement C·ΔV̇ it shows). To join traces into one curve,
+// but for a kink in the drive, whose displacement C·ΔV̇ it shows under the promise). To join traces into one curve,
 // drop each later call's row 0, or keep it where the joint jumps (its V or current differs): the
 // jump is then drawn as a vertical step, which is what happened. (A difference quotient across the
 // joint divides by zero time: that is the jump, not a sample.)
@@ -476,7 +482,12 @@
 // refreshed at each landing with its carried error (currentError) and resolution (currentResolution),
 // as the end state's, and held to the promise as the end is: the worst of the end and the landings
 // is currentPromise's (landing: true where it is a landing's), so a landing over it reruns or refuses
-// the call (two factorizations a landing, and the step's own last factor for the resolution);
+// the call (two factorizations a landing, and the step's own last factor for the resolution). Every reading
+// a record asks (a landing's, row 0's) is made on a reader of its own, never the steps': the steps read
+// their reader's λ (Milne's charge floor, the e-folds), so refreshed at record times they followed whether
+// the call was recorded (promise: false's Fe CV 493 steps unrecorded, 569 with row 0 read on the steps'
+// reader: 2.0/api-decisions). Beyond each record time's cut, a recorded call's steps are the unrecorded
+// call's (a landing on the CV's vertex, a breakpoint, cuts nothing: the same 842 steps to the bit);
 // passed the charge it has passed into the device since the call began (C/m²):
 // each step's charge as its time formula implies it, h·I under BE (the step's current is its mean)
 // and (h·I + b·ΔQ_prev)/a under BDF2 (record, below), and each jump's impulse whole; a call that
@@ -1199,19 +1210,32 @@ function attemptRun(model, state, drive, options, control, leases) {
     return true;
   }
   const largest = (v) => { let m = 0; for (let k = 0; k < v.length; k++) m = Math.max(m, Math.abs(v[k])); return m; };
-  function refreshReading(point) {
-    readable = sc.refresh(point).usable;
-    if (sc.state.factored) diagnostics.factorizations++;
-    if (!sc.state.ok) diagnostics.currentReading = sc.state.why;
-    return readable;
+  // (reader: the steps' own, sc, or the reader apart, below; only the steps' sets readable)
+  function refreshReading(point, reader = sc) {
+    const usable = reader.refresh(point).usable;
+    if (reader === sc) readable = usable;
+    if (reader.state.factored) diagnostics.factorizations++;
+    if (!reader.state.ok) diagnostics.currentReading = reader.state.why;
+    return usable;
   }
+  // The reader apart: a second reader on the same step equation, for every reading a record asks (a
+  // landing's, the edge reading a landing ahead sets off, promise: false's row 0). The steps' reader, sc,
+  // is refreshed only where the call's own course says (its start, each jump), and its λ is what the
+  // steps read: each step's reading for the e-folds and passages (readNow), and Milne's charge floor
+  // (chargeNoise, λ-weighted where a reading was made, every row unweighted where none was). Refreshed at
+  // the record's times instead, the steps would follow whether the call was recorded: promise: false's row 0,
+  // read on sc, took the Fe CV's steps from 493 to 569, diverging at the 22nd, chargeNoise now weighted
+  // (2.0/api-decisions). The equation itself keeps nothing between readings and steps: each step's use()
+  // resets what useReading set (step-equation.js), so the reader apart shares it.
+  let scApart = null;
+  const apart = () => (scApart ??= stateCurrent(model, eqn));
   // (a reading whose left solve failed where its λ was wanted, at a landing or the end: its estimate
   // lost, named in currentPromise.unestimated and refused under the promise. Not the carried error's
   // loss, which state.carried passes on: E is whole, and the next call reads afresh.)
   let readingLost = null;
-  const readingAt = (point) => {
-    const usable = refreshReading(point);
-    if (!usable && sc.state.lost) readingLost ??= sc.state.why;
+  const readingAt = (point, reader = sc) => {
+    const usable = refreshReading(point, reader);
+    if (!usable && reader.state.lost) readingLost ??= reader.state.why;
     return usable;
   };
   // the drive's rate per second between two samples, in each terminal's drive units (V̂ at a held
@@ -1962,16 +1986,13 @@ function attemptRun(model, state, drive, options, control, leases) {
       trace.t.push(at);
       if (reading === undefined && !promised) reading = null; // (the step's ledger current)
       if (reading === undefined) {
-        reading = finalReading(true);
+        // (on the reader apart: the steps' λ, and their last reading, readLast, stay as the unrecorded
+        // call's. Re-read on a λ refreshed here, under a moving drive the next step had to take the step's own
+        // drive rate to count no C·V̇ difference as e-folds, the review's F3)
+        reading = finalReading(true, apart());
         // (no reading: each current there the ledger's, with no estimate, and named)
         if (reading) judgeLanding(reading); else for (const t of model.terminals) landingUnestimated.add(t.name);
         diagnostics.landingReadings = (diagnostics.landingReadings ?? 0) + 1;
-        // (the step loop's last reading, re-read on the λ refreshed here, as after a jump)
-        // (with the step's own drive rate, as the step's reading had it: re-read without it, under a
-        // moving drive the next step counted the C·V̇ term's difference as e-folds, ζ/h 24% high on the
-        // step after each landing inside a ramp, ~0.2 e-folds a landing summed: the review's F3)
-        // (one reading, both copies: read is a function of its sample and rate alone)
-        if (readable) { const rate = driveRate(older.V, old.V, h); sc.read(old, readLast, rate); }
       }
       if (promised) voltageAt(time, true);
       stateAt(time, true);
@@ -1998,6 +2019,15 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (λ at the state, as errorsAt reads it), its resolution NaN (no step), its scale the promise's; passed
   // the jump's impulse whole (0 without one). Not judged as a landing: the carried error is the state's,
   // and a call continuing a carried-in state mustn't refuse at t0 before it steps.
+  // (promise: false, a call that continues a stepped state with no jump at t0: each terminal's current the
+  // state holds, the last row of the call that returned it, so joined traces agree and a frame pays no
+  // factorization for its row 0; null where the state is no stepped state of this device (a solve's, a
+  // carry's: no reading of its own), the call jumped at t0, or a current isn't a number)
+  function storedReading() {
+    if (state?.status !== 'stepped' || switched || impulses.length || !state.terminals) return null;
+    const v = Float64Array.from(model.terminals, (t) => state.terminals[t.name]?.current);
+    return v.every(Number.isFinite) ? v : null;
+  }
   let startRecorded = false;
   function recordStart() {
     startRecorded = true;
@@ -2005,17 +2035,10 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (promised) {
       if (readable) { current.set(readLast); errorsAt(old, error, rateAfter(time)); }
     } else {
-      // (on a step equation and a reader of its own, as carry.js reads a carried state: refreshed on the
-      // call's own, the reading form's binding left the call's later steps other than the unrecorded
-      // call's, 569 against 493 on the Fe CV, diverging at its 22nd step)
-      const own = stepEquation(model, model.drive(), storagePlan(model), opts, { iterations: 0, factorizations: 0 });
-      try {
-        const reader = stateCurrent(model, own), usable = reader.refresh(old).usable;
-        if (reader.state.factored) diagnostics.factorizations++;
-        if (usable) reader.read(old, current, rateAfter(time));
-      } finally {
-        own.release();
-      }
+      const stored = storedReading();
+      if (stored) current.set(stored);
+      // (else read now, on the reader apart, so the steps are the unrecorded call's to the bit)
+      else if (refreshReading(old, apart())) apart().read(old, current, rateAfter(time));
     }
     trace.t.push(time);
     for (let k = 0; k < nt; k++) {
@@ -2748,7 +2771,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (hitEdge && promised && !fixed && (diagnostics.landingReadings ?? 0) === readsBefore) {
       const ahead = (recorded && trace.next < recorded.length ? recorded[trace.next] : t1) - time;
       if (ahead > 0 && ahead < Math.max(h, intended) / 2) {
-        const r = finalReading(true);
+        const r = finalReading(true, apart());
         if (r) {
           judgeLanding(r);
           diagnostics.edgeReadings = (diagnostics.edgeReadings ?? 0) + 1;
@@ -2759,8 +2782,6 @@ function attemptRun(model, state, drive, options, control, leases) {
             if (Number.isFinite(ratio) && (!w || ratio > w.ratio)) w = { terminal: model.terminals[k].name, ratio, scale };
           }
           if (w) diagnostics.edgeReading = { ...w, time };
-          // (the step loop's last reading, re-read on the λ refreshed here, as after a landing's)
-          if (readable) sc.read(old, readLast, driveRate(older.V, old.V, h));
         }
       }
     }
@@ -2814,7 +2835,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // inside the sum, on the reverse diode, the MOS and the open base. Newton's own tolerance,
   // rowTol of each row's gross, is no measure of it: it gave 2.6e-3 A/m² on the reverse diode's
   // 0.099, where three fixed-step routes agree to 3e-7.)
-  function finalReading(withResolution = true) {
+  function finalReading(withResolution = true, reader = sc) {
     let rate = null;
     // (a call of no duration that jumped: the rate just after its jump, as its steps would have begun)
     if (jumpedOnly) rate = rateAfter(time);
@@ -2831,9 +2852,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     const out = { current: new Float64Array(nT), conduction: new Float64Array(nT), displacement: new Float64Array(nT), error: new Float64Array(nT), resolution: new Float64Array(nT).fill(NaN) };
     const big = largest(E), s = big < 1e-6 ? 1e-6 / big : 1;
     let below = null;
-    if (!carryLost && big > 0 && readingAt(perturbed(probeB, old, E, -s))) below = Float64Array.from(sc.read(probeB, readFine, rate));
-    if (!readingAt(old)) return null;
-    sc.read(old, out.current, rate, out);
+    if (!carryLost && big > 0 && readingAt(perturbed(probeB, old, E, -s), reader)) below = Float64Array.from(reader.read(probeB, readFine, rate));
+    if (!readingAt(old, reader)) return null;
+    reader.read(old, out.current, rate, out);
     for (let t = 0; t < nT; t++) out.error[t] = carryLost ? NaN : !(big > 0) ? 0 : below ? (out.current[t] - below[t]) / s : NaN;
     if (!lastInfo || !withResolution) return out;
     try {
@@ -2859,7 +2880,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (each row's rounding: an ulp of its gross, ε·scale_r)
       for (let r = 0; r < q.size; r++) B.floor[r] = Number.EPSILON * q.scale[r];
       for (let t = 0; t < nT; t++) {
-        sc.gradient(old, t, grad);
+        reader.gradient(old, t, grad);
         B.rhs.fill(0); B.rhs.set(grad);
         // (a bound wants μ to a few digits: where the refinement says it stalled, its answer is
         // checked by the transposed action itself, |Jᵀμ − ∇I| within 1e-9 of ∇I's largest entry. Behind
@@ -2879,7 +2900,7 @@ function attemptRun(model, state, drive, options, control, leases) {
         if (!good) { diagnostics.currentReading = `the resolution's left solve: ${report.reason} (backward error ${report.backward})`; continue; }
         let v = 0, realized = 0;
         for (let r = 0; r < q.size; r++) { v += Math.abs(B.sol[r]) * B.floor[r]; realized += B.sol[r] * q.F[r]; }
-        out.resolution[t] = v + Math.abs(realized) + sc.rounding(old, t);
+        out.resolution[t] = v + Math.abs(realized) + reader.rounding(old, t);
       }
     } catch (error) {
       diagnostics.currentReading = `the resolution's matrix: ${error.message}`;
