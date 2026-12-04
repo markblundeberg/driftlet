@@ -11,7 +11,7 @@
 //     region? }  a species at a point
 //   { x, quantity: 'phi', region? }  φ (V) at a point
 //   { interface: 'A|B', flux: species }  a species' flux through a face (mol/(m²·s), toward +x), as
-//     r.interfaces['A|B'].flux reports it (a face whose species pass by a tie: not a membrane's links)
+//     r.interfaces['A|B'].flux reports it: by a tie, or through a membrane's links
 //   { interface: 'A|B', gate: name }  a gate's fraction open
 // A point between two nodes reads the linear interpolation of the two, in its region; a point on a face
 // (both regions' end node) reads the side where the quantity is (a species present on one side only), and
@@ -58,11 +58,27 @@ export function probeReader(model, probes, fail) {
       need(gates.includes(p.gate), `${path}.gate: '${name}' has no gate ${JSON.stringify(p.gate)}${gates.length ? ` (it has ${gates.join(', ')})` : ' (it has none)'}`);
       return { read: (s) => s.faces.find((e) => e.name === name && e.kind === 'gate' && e.gate === p.gate).value };
     }
-    // (the species whose flux solution() reports at the face: its ties of a species' level)
-    const fc = L.faces.find((q) => q.index === f), reported = (fc?.unknowns ?? []).filter((e) => faceEntryKind(e) === 'flux').map((e) => speciesNames[e.species]);
+    // (the species whose flux solution() reports at the face, as readout.js faceReadouts sums it: its
+    // ties of a species' level, a total through the face, per area of it, and a membrane's links, each
+    // channel's rate already per area. The links were refused, "reports no flux", beside a result that
+    // reported it, and a tie's total read as if per area where the cross-section isn't 1: the
+    // docs-templates port's item 4)
+    const fc = L.faces.find((q) => q.index === f), tied = (fc?.unknowns ?? []).filter((e) => faceEntryKind(e) === 'flux').map((e) => speciesNames[e.species]);
+    const linkOf = (ch) => { const m = /^link@(\d+):(\d+)$/.exec(ch.id); return m && +m[1] === f ? speciesNames[+m[2]] : null; };
+    const links = L.channels.filter((ch) => linkOf(ch) === p.flux), reported = [...new Set([...tied, ...L.channels.map(linkOf).filter(Boolean)])];
     need(speciesNames.includes(p.flux), `${path}.flux: no species ${JSON.stringify(p.flux)} (this device has ${speciesNames.join(', ')})`);
     need(reported.includes(p.flux), `${path}.flux: '${name}' reports no flux of ${JSON.stringify(p.flux)} (it reports ${reported.length ? reported.join(', ') : 'none'})`);
-    return { read: (s) => s.faces.find((e) => e.name === name && e.kind === 'flux' && e.species === p.flux).value };
+    const A = grid.area[grid.regionEnd[f]];
+    return {
+      read: (s) => {
+        const tie = tied.includes(p.flux) ? s.faces.find((e) => e.name === name && e.kind === 'flux' && e.species === p.flux).value / A : 0;
+        if (!links.length) return tie;
+        const rate = s.workspace.rate;
+        let v = tie;
+        for (const ch of links) v += rate[ch.index];
+        return v;
+      },
+    };
   }
   function pointPlan(p, path) {
     const quantity = p.quantity ?? (p.species === undefined ? undefined : 'c');

@@ -51,11 +51,11 @@ test('a left solve that fails is named, never read as a zero: refused under the 
     // refresh's own contract: a failed left solve is this refresh's, not usable, lost, and named
     p.at(() => true);
     const r = sc.refresh(x);
-    assert.ok(!r.usable && !r.ok && r.lost && /the left solve for right's Ramo weight: planted/.test(r.why), JSON.stringify({ ...r, op: undefined }));
+    assert.ok(!r.usable && !r.ok && r.lost && /the solve for right's Ramo weight \(how its current reads the state\): planted/.test(r.why), JSON.stringify({ ...r, op: undefined }));
     const s0 = { ...s.state, time: 0 }, c = { V: { electrode: 0.005 } }, names = ['left', 'right', 'electrode'];
     const refused = (a, what) => {
       assert.equal(a.ok, false, `${what}: ${a.ok && JSON.stringify(a.state.terminals.electrode)}`);
-      assert.match(a.reason, /contact 'left', contact 'right', port 'electrode': their currents have no error estimate \(the left solve for right's Ramo weight: planted\), so the promise on them can't be kept$/, what);
+      assert.match(a.reason, /contact 'left', contact 'right', port 'electrode': their currents have no error estimate \(the solve for right's Ramo weight \(how its current reads the state\): planted\), so the promise on them can't be kept$/, what);
     };
     const warned = (a, what) => {
       ran(a, what);

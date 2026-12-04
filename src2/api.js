@@ -53,6 +53,8 @@
 // (steps that fell back from Gauss's first form onto the ordinary rows' rounding), 'advance.current-resolution'
 // (a current whose error is over 3·(rtol·|I| + currentAtol) and over its resolution, within the promise only
 // through the resolution its scale adds: the terminal, the error, the resolution; good to about the error),
+// 'advance.split-unread' (a source's terminal whose conduction and displacement are NaN beside its current: its
+// charge's Ramo weight not found, its conduction not its supplies' rates alone),
 // 'branch.budget' (a branch budgetMs stopped short of to: the V reached, and how to continue),
 // 'advance.past-waveform' (a waveform that ends no later than the call's start, held at its last value),
 // 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
@@ -347,6 +349,8 @@ export { isResult as isResultValue };
 // started from or null, controls: the call's V, I, R }), for the kit's check(r), which solves that
 // device again (the result knows its device: the API draft §4). Internal: not exported from index.js.
 const owners = new WeakMap();
+// (each advance's returned state → the past waveforms said along its chain, advance.past-waveform: once a chain)
+const pastSaid = new WeakMap();
 export const ownerOf = (r) => owners.get(r) ?? null;
 // each device's compiled model and translation, for the kit's describe(def) (internal, as ownerOf)
 const internals = new WeakMap();
@@ -734,9 +738,16 @@ export class CompiledDevice {
       : calling('advance', this.#meta, () => advance2(this.#model, from, drive, options));
     // (a waveform wholly in the call's past holds its last value throughout: a second advance handed
     // the first one's pulse read 0, silently. The clock is absolute (D12), so it's said, not changed:
-    // the docs-kit port's item 8)
-    const past = waves.filter(({ w }) => !w.repeat && w.t.at(-1) <= t0 && w.values.some((v) => v !== w.values[0]));
-    if (raw.ok && past.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...past.map(({ k, name, w }) => ({ code: 'advance.past-waveform', message: `${k}.${name}: the waveform ends at t=${w.t.at(-1)} s, no later than this call's start at t=${t0} s on the state's clock, so it holds its last value, ${w.values.at(-1)}, throughout: the clock is absolute, and shift(wave, r) starts a wave at r's time`, where: `${k}.${name}` }))] };
+    // the docs-kit port's item 8. Once along a chain of calls: a paced loop hands one wave to every
+    // frame, and each frame after its end warned again, which no data tells from the mistake
+    // (review-dec4a F5). And a wave ending at the call's start is past only where the state already
+    // holds its last value: else the call applies its last edge, as frame 3 of that loop did)
+    const held = (k, name) => from?.controls?.[k]?.[name];
+    const past = waves.filter(({ k, name, w }) => !w.repeat && (w.t.at(-1) < t0 || (w.t.at(-1) === t0 && held(k, name) === w.values.at(-1))) && w.values.some((v) => v !== w.values[0]));
+    const keyOf = ({ k, name, w }) => `${k}.${name}\u0000${JSON.stringify([w.t, w.values])}`, said = (from && pastSaid.get(from)) ?? null;
+    const fresh = past.filter((p) => !said?.has(keyOf(p)));
+    if (raw.ok && past.length) pastSaid.set(raw.state, new Set([...(said ?? []), ...past.map(keyOf)]));
+    if (raw.ok && fresh.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...fresh.map(({ k, name, w }) => ({ code: 'advance.past-waveform', message: `${k}.${name}: the waveform ends at t=${w.t.at(-1)} s, no later than this call's start at t=${t0} s on the state's clock, so it holds its last value, ${w.values.at(-1)}, throughout: the clock is absolute, so if you meant it to start now, shift(wave, r) starts a wave at r's time (said once along a chain of calls: frames of one drive, each handed the whole wave, lose nothing)`, where: `${k}.${name}` }))] };
     const extra = { start: from ? 'from' : 'cold', ...(raw.trace && { trace: traceOf(raw.trace, opts.record?.probes?.length) }) };
     if (raw.ok) extra.state = raw.state;
     const r = this.#result('advance', raw.ok ? raw : { ...raw, reason: respell(raw.reason.replace(/t1\b/g, 'to').replace(/\brecord\.at\b/g, 'record.times'), this.#meta) }, extra, { from, controls: ctl, waves, t0, t1 });
@@ -744,6 +755,9 @@ export class CompiledDevice {
     if (raw.ok) Object.defineProperty(r, 'done', { value: !raw.diagnostics?.budget?.stopped, enumerable: true });
     if (raw.ok && raw.state?.impulses) Object.defineProperty(r, 'impulses', { value: raw.state.impulses, enumerable: true });
     if (r.trace) retiredTrace(r.trace);
+    // (a run that failed has no trace to read, however it was asked: it said "records nothing unless
+    // asked" with record given, the docs-templates port's item 5)
+    else if (!raw.ok && opts.record !== undefined) Object.defineProperty(r, 'trace', { get() { failedRead(r, 'trace'); }, enumerable: false });
     // (1.x's advance traced every accepted step by itself, so a copied run.trace.t met a bare TypeError)
     else Object.defineProperty(r, 'trace', { get() { throw new ResultError("advance records nothing unless asked in 2.0: record: { every: Δt } or { times: [t, …] } gives r.trace at each time (1.x traced every accepted step; r.diagnostics.accepted counts them)"); }, enumerable: false });
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);

@@ -101,10 +101,10 @@ test('planes and gaps: every other structure is refused by name, as planned', ()
   const keyed = (face) => ({ ...hetero(), interfaces: { 'p|n': face } });
   // (no plane, k = 0, is a Donnan face, built: its jump free, so a gap's dipole is refused; test2/donnan.test.js)
   refuses(keyed({ planes: [], gaps: [{ dipole: 0.05 }] }), /interfaces\["p\|n"\]\.gaps: a Donnan face \(phi: 'neutral'\) has a free φ jump/);
-  refuses(keyed({ planes: [{ name: 'IHP' }, { name: 'OHP' }], gaps: [{}, {}, {}] }), /\.planes: a face of 2 planes is planned \(2B/);
+  refuses(keyed({ planes: [{ name: 'IHP' }, { name: 'OHP' }], gaps: [{}, {}, {}] }), /\.planes: a pinned face of 2 planes is planned, not built yet: it takes one plane/);
   // (a plane's fixedCharge, a sheet charge, is built: test2/sheet-charge.test.js)
-  refuses(keyed({ planes: [{ name: 'S' }], gaps: [{ dipole: 0.05, C: 0.2 }, {}] }), /\.gaps\[0\]\.C: a capacitive gap is planned \(2B/);
-  refuses(keyed({ planes: [{ name: 'S', adsorbates: {} }], dipole: 0.05 }), /\.planes\[0\]\.adsorbates: a plane's adsorbates is planned \(2B\)/);
+  refuses(keyed({ planes: [{ name: 'S' }], gaps: [{ dipole: 0.05, C: 0.2 }, {}] }), /\.gaps\[0\]\.C: a capacitive gap in a pinned face is planned, not built yet/);
+  refuses(keyed({ planes: [{ name: 'S', adsorbates: {} }], dipole: 0.05 }), /\.planes\[0\]\.adsorbates: a plane's adsorbates in a pinned face is planned, not built yet \(adsorbates on a plane beside a capacitor are its inner plane: inner\)/);
   refuses(keyed({ planes: [{ name: 'S' }], gaps: [{ dipole: 0.05 }] }), /\.gaps: a face of 1 plane has 2 gaps \(edge\|S\|edge\), got 1/);
   refuses(keyed({ gaps: [{ dipole: 0.05 }, {}], dipole: 0.05 }), /dipole and step are a one-plane face's spelling of its gaps' dipole; with gaps given, the dipole is on a gap/);
   refuses(keyed({ planes: [{ name: 'S' }] }), /an interface between different materials needs an alignment/);

@@ -74,7 +74,15 @@ const keyName = (name, path, what) => {
   const bad = KEY_UNSAFE.exec(name)?.[0];
   need(bad === undefined, `${path}: ${what} ${JSON.stringify(name)} holds ${/\s/.test(bad ?? '') ? 'a space' : JSON.stringify(bad)}, which the solver's keys can't carry: use letters, digits and - _ . + (as ${JSON.stringify(name.replace(/[\s:@,;()'"›|/]+/g, '_'))})`);
 };
-const shown = (v) => (typeof v === 'string' ? JSON.stringify(v) : typeof v === 'number' ? String(v) : JSON.stringify(v) ?? String(v));
+// (a value as a refusal says it back: a profile by its size, anything long cut short; a 61-point table
+// came back whole: the docs-templates port's item 8)
+const shown = (v) => {
+  if (typeof v === 'string') return JSON.stringify(v);
+  if (typeof v === 'number') return String(v);
+  if (isObject(v) && Array.isArray(v.x) && Array.isArray(v.values)) return `a profile { x, values } of ${v.values.length} points`;
+  const s = JSON.stringify(v) ?? String(v);
+  return s.length > 120 ? `${s.slice(0, 117)}…` : s;
+};
 const finite = (v, path) => {
   need(typeof v === 'number' && Number.isFinite(v), `${path} must be a finite number, got ${shown(v)}`);
   return v;
@@ -147,8 +155,9 @@ function saturatingOf(rdef, rp, reactants, others) {
 function fields(obj, path, slice, later = []) {
   for (const k of Object.keys(obj)) {
     if (obj[k] === undefined || slice.includes(k)) continue;
-    // (a field of another kind of face, side or contact than this one: 'slice' was the build's word)
-    need(!later.includes(k), `${path}.${k}: not taken here in 2.0 (this takes ${slice.join(', ')})`);
+    // (a field of another kind of face, side or contact than this one: 'slice' was the build's word, and
+    // "not taken here in 2.0" read as planned)
+    need(!later.includes(k), `${path}.${k}: not taken by this kind of face, side or contact (it takes ${slice.join(', ')})`);
     need(false, `${path}.${k}: not a field here (${slice.join(', ')})`);
   }
 }
@@ -210,9 +219,9 @@ function interfacesByFace(def, regions, nf) {
 // gaps' summed dipole (k = 0, no plane, is a Donnan face: donnanFace). The rest is refused by name,
 // as planned: adding one is a case in this function and in features.js's face(), not a reshape.
 const PLANNED = {
-  multi: (k) => `a face of ${k} planes is planned (2B: Stern, membrane and electrode faces); the slice builds one plane`,
-  capacitive: 'a capacitive gap is planned (2B: a Stern or membrane capacitance); the slice builds thin gaps, a dipole each',
-  plane: (k) => `a plane's ${k} is planned (2B)`,
+  multi: (k) => `a pinned face of ${k} planes is planned, not built yet: it takes one plane (a capacitor between the sides is capacitance: { C }, and an inner plane beside a diffuse layer inner)`,
+  capacitive: 'a capacitive gap in a pinned face is planned, not built yet: its gaps are thin, a dipole each (a capacitor between the sides is capacitance: { C })',
+  plane: (k) => `a plane's ${k} in a pinned face is planned, not built yet${k === 'adsorbates' ? ' (adsorbates on a plane beside a capacitor are its inner plane: inner)' : k === 'diffuse' ? " (a diffuse layer is a capacitive face's: capacitance: { C }, diffuse: { epsr })" : ''}`,
 };
 // A charge on the plane (1.x's sheetCharge, C/m²: an oxide's Q_ox, a colloid's surface groups, a
 // polarization's jump) is a fixed store in its Gauss row (features.js face): sheetCharge on a
@@ -338,7 +347,10 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
   fields(idef, path, ['phi', 'zeroCharge', 'species', 'reactions', 'diffuse', 'inner', 'surface'], ['gates']);
   const phi = idef.phi === undefined ? { type: 'neutral' } : typeof idef.phi === 'string' ? { type: idef.phi } : idef.phi;
   need(isObject(phi) && (phi.type === 'capacitive' || phi.type === 'neutral'), `${path}.phi: beside a conductor, 'neutral' or { type: 'capacitive', C } (a pinned φ is a contact's)`);
-  need(phi.type === 'capacitive', `${path}.phi: a neutral face beside a conductor is planned, not built; give { type: 'capacitive', C } with zeroCharge`);
+  // (and, beside a strictly neutral electrolyte, the diffuse layer it will ask for next: one refusal, not two
+  // in turn, the docs-statistics port's item 2)
+  const neutralSide = (matL.conductor ? matR : matL).epsr === 0;
+  need(phi.type === 'capacitive', `${path}.phi: a neutral face beside a conductor is planned, not built; give { type: 'capacitive', C } with zeroCharge${neutralSide ? ', and diffuse: { epsr } (78.3 for water): the electrolyte is strictly neutral (ε = 0), so the countercharge sits in a diffuse layer' : ''}`);
   fields(phi, `${path}.phi`, ['type', 'C']);
   const metal = matL.conductor ? 'left' : 'right', side = metal === 'left' ? 'right' : 'left';
   // an inner plane on the electrolyte's side (an IHP between the metal and the outer plane), its
@@ -495,10 +507,15 @@ function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT, laye
   need(isObject(zc.vs), `${vp} must be { equation, at }: the reference couple and the solution it's in`);
   fields(zc.vs, vp, ['equation', 'nu', 'at', 'fixed', 'ion', 'offset']);
   // (a kit electrode, { ion, offset } as a bath's reference reads it: AgAgCl, SHE, spread with its
-  // at; its equation and fixed, which it also carries, describe it and aren't read again)
+  // at; its equation and fixed, which it also carries, must give the same offset, electrodeDisagrees:
+  // an edited μ° or equation was dropped with no word, review-dec4a F1)
   const electrode = zc.vs.ion !== undefined || zc.vs.offset !== undefined;
   const where = electrode ? `${vp}.ion` : zc.vs.equation === undefined ? `${vp}.nu` : `${vp}.equation`;
   if (electrode) need(typeof zc.vs.ion === 'string' && typeof zc.vs.offset === 'number' && Number.isFinite(zc.vs.offset), `${vp}: a kit electrode is { ion, offset } (AgAgCl, SHE: its ion's level offset V above its wire's electrons), with at its ion's concentration: vs: { ...AgAgCl, at: { 'Cl-': 1000 } }`);
+  if (electrode) {
+    const i = speciesIndex.get(zc.vs.ion), why = electrodeDisagrees(zc.vs, i === undefined ? undefined : species[i].z);
+    need(why === null, `${vp} ${why}; or write the couple alone, vs: { equation, fixed, at }, read as written`);
+  }
   // (a solid's, a gas's: fixed at its μ, as in a reaction, its share Σν·μ in the couple's sum)
   const { terms, fixedA } = electrode ? { terms: [], fixedA: 0 } : fixedOf(zc.vs, stoichiometry(zc.vs, vp), vp, where, RT, (name) => speciesIndex.has(name));
   need(isObject(zc.vs.at), electrode ? `${vp}.at must give the electrode's ion its concentration (mol/m³): at: { '${zc.vs.ion}': c }` : `${vp}.at must map each of the couple's dissolved species to its concentration (mol/m³)`);
@@ -865,6 +882,45 @@ export function stoichiometry(rdef, path) {
   return terms;
 }
 
+// A kit electrode { ion, offset } that also carries its couple { equation, fixed } (AgAgCl, SHE, or one
+// spread from them): one electrode written two ways. Its readers (a zero charge's vs, a bath's
+// reference, level()) take ion and offset, so an edit to equation or fixed that offset doesn't follow
+// ({ ...AgAgCl, fixed: … }, calomel's equation spread over AgAgCl) would be dropped with no word
+// (review-dec4a F1: 101 mV of reference). The offset follows from the couple alone: Σν·μ̄ = 0 with
+// μ̄_e = −F·V_wire, μ̄_ion = z·F·V_ion, its fixed participants at their μ, and the charge balance
+// ν_ion·z = ν_e give offset = V_ion − V_wire = −Σ_fixed ν_k·μ_k/(ν_e·F). Returns why the two
+// disagree (a clause; the caller puts its path before it), or null where they agree to 1e-9 V or no
+// couple is carried. z, the ion's charge, where the caller knows it (the charge balance is then checked).
+export function electrodeDisagrees(e, z) {
+  if (e.equation === undefined && e.fixed === undefined && e.nu === undefined) return null;
+  const said = 'is a kit electrode read by its ion and offset, and its equation and fixed, which it also carries, must say the same electrode';
+  const fix = 'drop equation and fixed to read the electrode by its ion and offset alone, or write the offset its couple gives';
+  if (e.nu !== undefined) return `${said}: nu isn't read beside ion and offset (give the couple as equation); ${fix}`;
+  if (typeof e.equation !== 'string') return `${said}: fixed without an equation describes nothing; ${fix}`;
+  if (e.fixed !== undefined && !isObject(e.fixed)) return `${said}: fixed must map the couple's solids and gases to their μ (J/mol); ${fix}`;
+  let terms;
+  try {
+    terms = stoichiometry({ equation: e.equation }, 'equation');
+  } catch (error) {
+    if (error?.name !== 'SliceError') throw error;
+    return `${said}, and its ${error.message}`;
+  }
+  const fixed = e.fixed ?? {};
+  let nuE = 0, nuIon = 0, sum = 0;
+  for (const t of terms) {
+    if (t.name === 'e-') nuE += t.nu;
+    else if (t.name === e.ion) nuIon += t.nu;
+    else if (Object.hasOwn(fixed, t.name) && Number.isFinite(fixed[t.name])) sum += t.nu * fixed[t.name];
+    else return `${said}, and '${t.name}' in ${JSON.stringify(e.equation)} is neither its ion '${e.ion}' nor in its fixed (with a finite μ), so the couple doesn't give the offset; ${fix}`;
+  }
+  for (const name of Object.keys(fixed)) if (!terms.some((t) => t.name === name)) return `${said}, and fixed.${name} isn't a participant of ${JSON.stringify(e.equation)}; ${fix}`;
+  if (nuE === 0 || nuIon === 0) return `${said}, and ${JSON.stringify(e.equation)} ${nuE === 0 ? "has no electrons 'e-'" : `doesn't exchange its ion '${e.ion}'`}; ${fix}`;
+  if (z !== undefined && nuIon * z !== nuE) return `${said}, and ${JSON.stringify(e.equation)}'s charge doesn't balance with '${e.ion}' at ${z}; ${fix}`;
+  const offset = -sum / (nuE * FARADAY);
+  if (Math.abs(offset - e.offset) <= 1e-9) return null;
+  return `${said}, and they don't: offset is ${e.offset} V (its ion's level above its wire's electrons), where ${JSON.stringify(e.equation)} with fixed ${JSON.stringify(fixed)} gives ${offset} V, ${(1e3 * Math.abs(offset - e.offset)).toPrecision(4)} mV apart (an edit to equation or fixed isn't carried into offset); ${fix}`;
+}
+
 // A reaction's fixed participants (1.x's `fixed`): each participant that isn't one of the device's
 // own (`own(name)`: a species, or at a port its surface species too) is a fixed-activity neutral, a
 // solid, the solvent, a gas at a set pressure, ATP, whose μ (J/mol, on the species' scale: Ag(s) at 0
@@ -1030,6 +1086,10 @@ function statisticsOf(list, path, { present, cRef, epsr, species, speciesIndex, 
       add(idx, [KIND.redlichKister, 1, cMax, cRef[idx[0]], A.length, ...A]);
     } else {
       for (const i of idx) need(species[i].z !== 0, `${sp}.species: '${species[i].name}' is neutral; Debye–Hückel's activity coefficients are an ion's`);
+      // (one model a solution: its κ is over the model's ions, and a solution has one ionic strength;
+      // two models made two κ and the answer moved 6–10% on a digit of ε_r, review-dec4a F2)
+      const k0 = list.findIndex((q) => isObject(q) && q.type === 'debye-huckel');
+      need(k0 === k, `${sp}: '${name}' has Debye–Hückel statistics already (${path}[${k0}]): a solution has one ionic strength, so one model covers its ions in Debye–Hückel's κ (two would part it): list them in one model`);
       const er = sm.epsr === undefined ? epsr : positive(sm.epsr, `${sp}.epsr (the solvent's)`);
       need(er > 0, `${sp}.epsr: '${name}' is strictly neutral (ε = 0); give the solvent's ε_r for Debye–Hückel's theory`);
       const a = sm.a === undefined ? 0 : nonNegative(sm.a, `${sp}.a (m, the distance of closest approach)`);
@@ -1323,6 +1383,8 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
     const electrode = Boolean(capacitance || reactions.length), linked = links.some(Boolean);
     need(electrode || linked, `${path}: it does nothing (give a capacitance, reactions or species links)`);
     let area = null;
+    // (an area varying along the window is 2.x's: docs/migration.md)
+    if (electrode) need(!(isObject(pdef.area) && Array.isArray(pdef.area.values)), `${path}.area: an area varying along the window (a profile) is planned for 2.x, not built yet: give one number, m² of electrode per m³ of the window, got ${shown(pdef.area)}`);
     if (electrode) area = positive(pdef.area, `${path}.area (m² of electrode per m³ of the window)`);
     else need(pdef.area === undefined, `${path}.area: only an electrode (a port with a capacitance or reactions) has an area`);
     // one that exchanges only neutral species passes no current, so its voltage means nothing
@@ -1386,7 +1448,7 @@ function dataTemperature(mat, name, path, T, defaulted) {
   const call = mat.data?.semiconductor === undefined ? null
     : `semiconductor('${mat.data.semiconductor}', { T: ${T}${name === mat.data.semiconductor ? '' : `, material: '${name}'`} })`;
   need(false, `${path}: its data are for ${mat.T} K and the device is at ${T} K${defaulted ? ' (the default, as the definition gives no T)' : ''}: ` +
-    (call ? `make the material at ${T} K (${call} applies its temperature laws to n_i, the gap and the mobilities)` : `give the material its data for ${T} K and T: ${T}`) +
+    (call ? `make the material at ${T} K (${call} applies its temperature laws to n_i, the gap and the mobilities; in an edit, dev.edit({ T: ${T}, 'materials/${name}': ${call}.materials${/^[A-Za-z_$][\w$]*$/.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`} }))` : `give the material its data for ${T} K and T: ${T}`) +
     `, or give the device T: ${mat.T}`);
 }
 
@@ -1823,7 +1885,7 @@ export function normalize(def) {
     if (raw.type === 'pinned' && cdef.zeroCharge === 'neutral' && mat.ms?.pressure) {
       need(false, `${path}.phi: '${reg.name}' is a strictly neutral Maxwell–Stefan liquid (ε = 0), whose levels carry the closure's pressure. Give phi: 'bulk' to solve the end's neutrality and closure together. A pinned contact there needs a diffuse layer (planned for contacts)`);
     }
-    need(mat.epsr > 0 || raw.type === 'bulk' || raw.type === 'neutral', `${path}.phi: beside a strictly neutral (ε = 0) region a contact is 'bulk' (its end node neutral); a ${raw.type} contact there needs a diffuse layer, planned (2B)`);
+    need(mat.epsr > 0 || raw.type === 'bulk' || raw.type === 'neutral', `${path}.phi: beside a strictly neutral (ε = 0) region a contact is 'bulk' (its end node neutral); a ${raw.type} contact there needs a diffuse layer, planned for contacts, not built yet`);
     fields(raw, `${path}.phi`, raw.type === 'capacitive' ? ['type', 'C'] : ['type']);
     const phi = { type: raw.type };
     if (raw.type === 'capacitive' || raw.type === 'pinned') {
@@ -1840,7 +1902,7 @@ export function normalize(def) {
       need(links.some((l, i) => l.type !== 'blocked' && species[i].z !== 0), `${path}.phi: 'bulk' needs at least one connected charged species at this contact`);
       // neutral at the end must be possible: charge of both signs there, mobile or fixed
       const signs = endChargeSigns(species, mat, reg, grid.x[side === 'left' ? 0 : grid.nNodes - 1]);
-      need(signs.size === 2, `${path}.phi: 'bulk' holds the contact neutral, but '${reg.name}' can't be: its charged species and fixed charge all have one sign. Use phi: 'pinned' (with zeroCharge) for a layer of one carrier`);
+      need(signs.size === 2, `${path}.phi: 'bulk' holds the contact neutral, but '${reg.name}' can't be: its charged species and fixed charge all have one sign. ${mat.epsr > 0 ? "Use a plate, phi: { type: 'pinned', zeroCharge }, for a layer of one carrier" : "At ε = 0 give phi: 'uncharged' (its end node's own Gauss row then holds it, counting what a port's plate holds there), the material continuing past the contact"}`);
       // (beside ε > 0, every charged species there held: checked once reactions are known, bulkContacts below)
       if (mat.epsr > 0) bulkEnds.push({ side, path, reg, mat, links });
     }
@@ -2411,7 +2473,7 @@ function mixtureEnds({ species, materials, regions, faces, contacts, ports, reac
   });
 }
 
-const SOLVENT_GONE = 'the solvent\'s frame is gone: every species of the mixture moves, its flux its velocity in the lab, the volume-averaged velocity solved from the closure and the region\'s ends (src2/stefan.js), so no species is named to stand still. Drop solvent (and frame: \'solvent\'); hold or block what was the solvent at a contact like any other species';
+const SOLVENT_GONE = 'the solvent\'s frame is gone: every species of the mixture moves, its flux its velocity in the lab, the volume-averaged velocity solved from the closure and the region\'s ends, so no species is named to stand still. Drop solvent (and frame: \'solvent\'); hold or block what was the solvent at a contact like any other species';
 
 function maxwellStefanOf(raw, path, { present, species, speciesIndex, D }) {
   need(isObject(raw), `${path} must be { closure, D }`);

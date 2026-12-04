@@ -73,6 +73,7 @@
 // name: options } replaces those regions' own.
 import { FARADAY, GAS_CONSTANT, EPS0 } from './constants.js';
 import { nearest } from './options.js';
+import { electrodeDisagrees } from './definition.js';
 
 /** compile()'s refusal of a definition: its message starts with the path of the offending field and names the fix. */
 export class DefinitionError extends Error {
@@ -187,6 +188,10 @@ function plainData(v, path, seen = new Set()) {
 // charged species added to one carrying non-ideal statistics (Debye–Hückel's κ, or a lattice's sites,
 // would leave the ion out, treating it as ideal beside them) unless the add-on states statistics for
 // it (a model equal to one of the base's but for its species joins it; any other is added). A
+// Debye–Hückel model is the solution's one ionic strength (definition.js takes one a material), so an
+// add-on's joins the base's or is refused, naming the field that differs (ε_r 78.4000001 against 78.4
+// made two models, two κ, and moved the concentrations 6–10% in silence: review-dec4a F2); and one
+// brought to a base without one would leave the base's ions out of κ unless the base states them. A
 // conductor's material is given whole.
 const canon = (v) => JSON.stringify(v, (_, x) => (isObj(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
 const sameValue = (a, b) => canon(a) === canon(b);
@@ -230,6 +235,22 @@ function mergeMaterial(base, add, { name, at, first, species }) {
       merged[k] = ms[k];
     }
     out.maxwellStefan = merged;
+  }
+  // Debye–Hückel: one model a solution, so the add-on's joins the base's (equal but for its species)
+  // or is refused by the field that differs; onto a base with none it would leave the base's
+  // ions out of κ, unless the base states statistics for them (ideal is then meant)
+  const dhOf = (list) => (Array.isArray(list) ? list : []).filter((m) => isObj(m) && m.type === 'debye-huckel');
+  const strip = (m) => { const { species: _s, ...r } = m; return r; };
+  const [baseDH] = dhOf(base.statistics);
+  for (const m of dhOf(add.statistics)) {
+    if (baseDH) {
+      const p = strip(baseDH), q = strip(m), keys = [...new Set([...Object.keys(p), ...Object.keys(q)])].filter((k) => !sameValue(p[k], q[k]));
+      need(!keys.length, `${at}: ${whole}, whose Debye–Hückel models differ in ${keys.map((k) => `${k} (${p[k] === undefined ? 'left out, the material\'s' : canon(p[k])} in ${first}, ${q[k] === undefined ? 'left out, the material\'s' : canon(q[k])} here)`).join(' and ')}: a solution has one ionic strength, so one model covers its ions (two would part Debye–Hückel's κ). Give the add-on's model equal to the base's but for its species (it joins it), or leave ${keys.length > 1 ? 'them' : 'it'} out of both`);
+    } else {
+      const stated = new Set(dhOf(add.statistics).concat(Array.isArray(base.statistics) ? base.statistics : []).flatMap((q) => (isObj(q) && Array.isArray(q.species) ? q.species : [])));
+      const left = Object.keys(a).filter((n) => z(n) !== 0 && !stated.has(n));
+      need(!left.length, `${at}: ${whole}, and the add-on brings Debye–Hückel statistics that would leave the base's ion${left.length > 1 ? 's' : ''} ${left.map((n) => `'${n}'`).join(', ')} out of its κ (treated as ideal beside it): a solution has one ionic strength, so name ${left.length > 1 ? 'them' : 'it'} in the add-on's model (species: [${[...m.species ?? [], ...left].map((n) => `'${n}'`).join(', ')}]), or state ${left.length > 1 ? 'them' : 'it'} in the base's statistics ({ type: 'ideal', species: [${left.map((n) => `'${n}'`).join(', ')}] }) where ideal is meant`);
+    }
   }
   // statistics: a charged species added beside non-ideal models would be left ideal, out of κ
   if (base.statistics !== undefined) {
@@ -456,6 +477,9 @@ function bathContact(c, path, def, side) {
   } else {
     if (isObj(ref)) {
       need(typeof ref.ion === 'string' && typeof ref.offset === 'number', `${path}.bath.reference: a reference electrode from the kit (AgAgCl, SHE), { ion, offset }, a species of the bath ('Cl-') or 'phi'`);
+      // (its equation and fixed, where it carries them, must give its offset: an edit was dropped, review-dec4a F1)
+      const why = electrodeDisagrees(ref);
+      need(why === null, `${path}.bath.reference ${why}`);
       electrode = ref.offset;
       ref = ref.ion;
     }
@@ -595,6 +619,10 @@ function faceOf(face0, path, def, f, left, right, renamed = []) {
   // a Donnan face (no charge on it, a free jump): 'uncharged', as at a contact (1.x's 'neutral')
   const phiType = typeof face.phi === 'string' ? face.phi : face.phi?.type;
   need(phiType !== 'neutral', `${path}.phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the default)`);
+  // (a capacitor between two materials with φ holds no charge where its drop is the face's dipole: the
+  // displacement through it is −C·(Δφ − dipole). zeroCharge there was refused as "not taken here in 2.0", which read as
+  // planned and named no fix: the docs-reliability and docs-conventions ports)
+  need(metal || !isObj(face.capacitance) || face.capacitance.zeroCharge === undefined, `${path}.capacitance.zeroCharge: a zero charge is a conductor's (V − φ at its edge where it holds none), and neither side here is one. Between two materials with φ the displacement through a capacitor is −C·(Δφ − dipole), Δφ its drop right minus left, so it holds no charge where Δφ is the face's dipole: leave zeroCharge out, and give dipole (V) for a zero charge at another drop`);
   const out = capacitor(g, path, { zeroChargeNeeded: metal && 'beside a metal give capacitance: { C, zeroCharge }, its zero charge an electrode potential against a named couple, { E, vs: { equation, at } }, or a number (V − φ at the edge, the model\'s own gauge)' });
   if (out.phi === 'uncharged') out.phi = 'neutral';
   else if (out.phi?.type === 'uncharged') out.phi = { ...out.phi, type: 'neutral' };
@@ -813,7 +841,7 @@ export function editDefinition(def, patch) {
     need(segs[0] !== 'grid' && !(segs[0] === 'regions' && segs[2] === 'grid'), `${at}: that is a regrid, which keeps every physical quantity: dev.regrid(grid)`);
     need(!((segs[0] === 'contacts' || segs[0] === 'ports') && segs.length === 3 && ['V', 'I', 'R'].includes(segs[2])), `${at}: a terminal's drive is a control of the call (dev.solve({ from, ${segs[2]}: { ${segs[1]}: … } })), not hardware`);
     need(!(segs[0] === 'regions' && segs[2] === 'c0'), `${at}: a new c0 is a cold start's (a carried state keeps its own composition): compile the edited definition and solve it cold (compile(def).solve())`);
-    need(segs[0] !== 'library', `${at}: the library is merged into species and materials: edit those ('materials/Si/epsr')`);
+    need(segs[0] !== 'library', `${at}: the library is merged into species and materials: edit those ('materials/Si/epsr', or a piece's material whole, 'materials/Si': semiconductor('Si', { T: 350 }).materials.Si)`);
     if (segs[0] === 'interfaces' && segs.length > 1 && out.interfaces === undefined) out.interfaces = {};
     let container = out;
     for (let k = 0; k < segs.length; k++) {

@@ -167,10 +167,9 @@ solutions: 25 and 38 mV against the observed 44 and 59 (F, G). Hodgkin and Katz 
 active membrane not reaching its full sodium permeability in those solutions. A peak isn't a
 steady state, so this row is a test of their picture of excitation, not of a resting membrane.
 
-Read by Cl⁻ instead (`reference: 'Cl-'` on both baths, the same physics), the cold solve stalls in
-solutions A and I and in the refractory case, "Newton stalled", its worst row φ at the membrane's
-plane, where read by `'phi'` every one converges: a limit of 2.0's cold start
-([how far to trust it](reliability.md#known-limits)).
+Read by Cl⁻ instead (`reference: 'Cl-'` on both baths, the same physics), every one converges to
+the same state, the refractory case and a graded grid too (test2/review-dec4a.test.js holds A and I
+to the φ-read state).
 
 ## The conduction velocity of the squid axon
 
