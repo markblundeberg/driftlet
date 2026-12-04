@@ -81,7 +81,7 @@ const { families: stressFamilies, rng, hash, T } = await import(`${TREE}/bench2/
 
 const checking = argv.includes('--check'), saved = checking ? JSON.parse(readFileSync(flag('against') ?? new URL('./promise.json', import.meta.url), 'utf8')) : null;
 const N = +flag('n', checking ? saved.n : 40), save = argv.includes('--save');
-const positional = argv.filter((a, k) => !a.startsWith('--') && !(k > 0 && VALUED.includes(argv[k - 1])));
+const positional = argv.filter((a, k) => !a.startsWith('--') && !(k > 0 && (VALUED.includes(argv[k - 1]) || (argv[k - 1] === '--richardson' && a === 'all'))));
 const [onlyFamily, onlyCase] = [positional[0], positional[1] === undefined ? undefined : +positional[1]];
 const richMode = argv.includes('--richardson') ? (argv[argv.indexOf('--richardson') + 1] === 'all' ? 'all' : 'breaches') : null;
 
@@ -538,7 +538,9 @@ function runCase(family, k, verbose = false) {
     // (a step's work: from the start's state, or a cold start's own at a call of no length)
     const sized = start ?? dev.advance({ by: 0 });
     if (!sized.ok) return { verdict: 'refused', note: `the cold start: ${first(sized.reason)}` };
-    const unit = 800 + sized.state.u.length ** 2 / dev.x.length, P_ATTEMPTS = Math.round(P_WORK / unit), REF_STEPS = Math.round(REF_WORK / unit);
+    // (a seed is a fixed case: run as written, never shortened, on ten times the budgets)
+    const unit = 800 + sized.state.u.length ** 2 / dev.x.length, roomy = made.fixed ? 10 : 1;
+    const P_ATTEMPTS = Math.round((roomy * P_WORK) / unit), REF_STEPS = Math.round((roomy * REF_WORK) / unit);
     out.size = { unknowns: sized.state.u.length, nodes: dev.x.length };
     out.factorizations = 0;
     // (a rest: the start's own controls held. Its truth is the start, within solve's own bound of the
@@ -556,7 +558,7 @@ function runCase(family, k, verbose = false) {
       // REF_STEPS, less where it must be, GAP_LEAST at least)
       gap = !p.ok ? 0 : resting ? GAP : Math.min(GAP, (REF_STEPS / Math.max(1, p.accepted)) ** 2, rtol / REF_FLOOR);
       if (gap >= GAP_LEAST) break;
-      if (shortened === SHORTENINGS) return spent ? { verdict: 'refused', note: first(p.reason) } : { verdict: 'unjudged', note: `reference too costly: P took ${p.accepted} steps, a reference at rtol/${GAP_LEAST} about ${Math.round(p.accepted * Math.sqrt(GAP_LEAST))} (the budget ${REF_STEPS} steps of ${out.size.unknowns} unknowns on ${out.size.nodes} nodes)` };
+      if (shortened === SHORTENINGS || made.fixed) return spent ? { verdict: 'refused', note: first(p.reason) } : { verdict: 'unjudged', note: `reference too costly: P took ${p.accepted} steps, a reference at rtol/${GAP_LEAST} about ${Math.round(p.accepted * Math.sqrt(GAP_LEAST))} (the budget ${REF_STEPS} steps of ${out.size.unknowns} unknowns on ${out.size.nodes} nodes)` };
       scenario = faster(scenario, SHORTER);
       out.shortened = shortened + 1; out.to = scenario.calls.at(-1).to;
     }
