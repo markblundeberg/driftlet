@@ -114,3 +114,65 @@ test('F2: a library add-on whose Debye–Hückel model differs from the base\'s 
   assert.equal(compile(def([base(null), addOn([dh(['K+', 'H+', 'Cl-'])])])).definition.materials.water.statistics.length, 1);
   assert.ok(compile(def([base([{ type: 'ideal', species: ['H+', 'Cl-'] }]), addOn([dh(['K+'])])])).solve().ok);
 });
+
+// F3: a source-read terminal (behind R, or at a held current) splits its current by its charge's
+// Ramo weight λ_Q. On a cell blocking at both ends the reading form's electrolyte floats between the
+// device's two ends, λ_Q isn't found, and the split read NaN with no word while its ledger had it.
+// Where the terminal's conduction is its supplies' rates alone (a capacitor plate: none; a port's plate
+// with its reactions) the split is now read by its charge balance; where it isn't (a contact holding
+// an ion beside its plate, whose held box stores), the NaN is said: advance.split-unread.
+test('F3: a plate behind R on a cell blocking at both ends reads conduction 0 and displacement = dQ/dt (it read NaN, no warning), a port with a reaction there reads its split too, and a split that can\'t be read is warned of', () => {
+  const { aqueous, metal, ohmic } = kit;
+  const run = (def, opts, by, name) => {
+    const dev = compile(def), rest = dev.solve();
+    assert.ok(rest.ok, rest.reason);
+    // (dQ/dt by central difference, d = 1e-4 of the time: its quotient's noise ~1e-5 of I, review-dec4a)
+    const d = 1e-4 * by, r = dev.advance({ from: rest, by, ...opts, rtol: 1e-8 }), before = dev.advance({ from: rest, by: by - d, ...opts, rtol: 1e-8 });
+    assert.ok(r.ok && before.ok, r.reason ?? before.reason);
+    const later = dev.advance({ from: r, by: d, ...opts, rtol: 1e-8 });
+    assert.ok(later.ok, later.reason);
+    return { r, T: r.terminals[name], dQdt: (later.terminals[name].charge - before.terminals[name].charge) / (2 * d) };
+  };
+  // Pt | KCl (ε 78.4) | a capacitor plate, its source 50 mV behind R
+  const plate = { T: 298.15, library: [aqueous(['K+', 'Cl-'], { epsr: 78.4 }), metal('Pt')],
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'sol', material: 'water', length: 1e-5, c0: { 'K+': 100, 'Cl-': 100 }, grid: { hmin: 2e-10, hmax: 5e-7 } }],
+    interfaces: { 'Pt|sol': { capacitance: { C: 0.2, zeroCharge: 0 } } },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: { V: 0, capacitance: { C: 0.05, zeroCharge: 0 } } } };
+  for (const R of [1e-3, 1]) {
+    const { r, T, dQdt } = run(plate, { V: { right: 0.05 }, R: { right: R } }, 1e-7, 'right');
+    assert.ok(Math.abs(T.current) > 1e-3, `${T.current} A/m²`);
+    assert.equal(T.conduction, 0);
+    assert.equal(T.displacement, T.current);
+    assert.ok(Math.abs(T.displacement - dQdt) <= 1e-4 * Math.abs(T.current), `R ${R}: displacement ${T.displacement} against dQ/dt ${dQdt}`);
+    assert.ok(!r.warnings.some((w) => w.code === 'advance.split-unread'), JSON.stringify(r.warnings.map((w) => w.code)));
+  }
+  // Pt | a strictly neutral electrolyte on its analytic layer | a sealed end, and a port in it with a
+  // plate and M⁺ + e⁻ = M(s): its conduction a real share (k0 2e-3), at a held current and behind R
+  const L = 1e-5;
+  const port = { T: 300, species: [{ name: 'K+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }, { name: 'M+', z: 1, cRef: 1000 }, { name: 'e-', z: -1, cRef: 1000 }],
+    materials: { water: { epsr: 0, species: { 'K+': { D: 1.96e-9, mu0: -283000 }, 'Cl-': { D: 2.03e-9, mu0: -131000 }, 'M+': { D: 1e-9, mu0: 70000 } } }, Pt: { conductor: { species: 'e-', conductivity: 1e7 } } },
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'sol', material: 'water', length: L, c0: { 'K+': 50, 'M+': 50, 'Cl-': 100 }, grid: { hmin: 4e-7, hmax: 1e-6 } }],
+    interfaces: { 'Pt|sol': { capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.4 } } },
+    contacts: { left: { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium' } }, right: { phi: 'uncharged' } },
+    ports: { el: { region: 'sol', window: [1e-6 + 0.4 * L, 1e-6 + 0.6 * L], terminal: 'e-', I: 0, area: 4e4, capacitance: { C: 0.3, zeroCharge: 0 }, reactions: [{ equation: 'M+ + e- = M(s)', fixed: { 'M(s)': 0 }, k0: 2e-3, alpha: 0.5 }] } } };
+  for (const opts of [{ I: { el: 1 } }, { V: { el: 0.05 }, R: { el: 1e-2 } }]) {
+    const { r, T, dQdt } = run(port, opts, 1e-4, 'el');
+    assert.ok(Number.isFinite(T.conduction) && Number.isFinite(T.displacement), `${JSON.stringify(opts)}: conduction ${T.conduction}, displacement ${T.displacement}`);
+    assert.ok(Math.abs(T.conduction) > 0.05 * Math.abs(T.current), `a real share: conduction ${T.conduction} of ${T.current}`);
+    assert.equal(T.conduction + T.displacement, T.current);
+    assert.ok(Math.abs(T.displacement - dQdt) <= 1e-4 * Math.abs(T.current), `${JSON.stringify(opts)}: displacement ${T.displacement} against dQ/dt ${dQdt}`);
+    assert.ok(!r.warnings.some((w) => w.code === 'advance.split-unread'));
+  }
+  // a contact holding Cl⁻ beside its plate, behind R: its held box stores, so its conduction isn't its
+  // supplies' rates alone, and the split stays unread: NaN, said, the current and the ledger standing
+  const held = { ...plate, contacts: { ...plate.contacts, right: { V: 0, terminal: 'Cl-', species: { 'Cl-': 'equilibrium' }, capacitance: { C: 0.05, zeroCharge: 0 } } } };
+  const dev = compile(held), rest = dev.solve();
+  assert.ok(rest.ok, rest.reason);
+  const r = dev.advance({ from: rest, by: 1e-7, V: { right: 0.05 }, R: { right: 1e-3 }, rtol: 1e-6 });
+  assert.ok(r.ok, r.reason);
+  const T = r.terminals.right, w = r.warnings.find((x) => x.code === 'advance.split-unread');
+  assert.ok(Number.isFinite(T.current) && Number.isNaN(T.conduction) && Number.isNaN(T.displacement));
+  assert.ok(w, JSON.stringify(r.warnings.map((x) => x.code)));
+  assert.equal(w.terminal, 'right');
+  assert.match(w.message, /^right's conduction and displacement at t=1e-7 aren't read .* its current, [\d.e-]+ A\/m², is its source's and stands, and r\.terminals\.right\.ledger has the last step's split/);
+});

@@ -53,6 +53,8 @@
 // (steps that fell back from Gauss's first form onto the ordinary rows' rounding), 'advance.current-resolution'
 // (a current whose error is over 3·(rtol·|I| + currentAtol) and over its resolution, within the promise only
 // through the resolution its scale adds: the terminal, the error, the resolution; good to about the error),
+// 'advance.split-unread' (a source's terminal whose conduction and displacement are NaN beside its current: its
+// charge's Ramo weight not found, its conduction not its supplies' rates alone),
 // 'branch.budget' (a branch budgetMs stopped short of to: the V reached, and how to continue),
 // 'advance.past-waveform' (a waveform that ends no later than the call's start, held at its last value),
 // 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table

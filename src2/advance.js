@@ -297,7 +297,8 @@
 //   storage-difference reading, {current, conduction, displacement, resolution}, which closes the
 //   charge ledger over that step exactly. A terminal whose V is an unknown reads its source (the
 //   drive's I, or (V_app − V)/R), its split its charge's rate (displacement, by its own Ramo weight)
-//   and the rest (conduction; NaN where that weight can't be found, never a placeholder: D11), and
+//   and the rest (conduction; where that weight can't be found, its supplies' rates where they are its
+//   conduction alone, else NaN, warned as advance.split-unread, never a placeholder: D11), and
 //   also returns voltageError (volts). Where the step's matrix at
 //   h = 0 is singular, each row the trajectory solves as a rate is read as one (a conductor's node
 //   that stores nothing, a terminal's row with a conductor's folded in, a closed charge cluster's
@@ -2890,6 +2891,14 @@ function attemptRun(model, state, drive, options, control, leases) {
     const c = resolutionCarried;
     warnings.push({ code: 'advance.current-resolution', terminal: c.terminal, time: c.time, error: c.error, current: c.current, resolution: c.resolution, ratio: c.ratio, ...(c.landing && { landing: true }),
       message: `${c.terminal}'s current at t=${c.time}${c.landing ? ' (a landing of the trace)' : ''}: its estimated error ${Math.abs(c.error).toPrecision(3)} A/m² is ${c.ratio.toPrecision(3)}× rtol·|I| + currentAtol and over its resolution, ${c.resolution.toPrecision(3)} A/m² (the rounding the last step's equation leaves in the reading), which alone brings it within the promise: the current is good to about ${Math.abs(c.error).toPrecision(2)} A/m², not to rtol` });
+  }
+  // (a terminal whose split couldn't be read beside a finite current: said, never a bare NaN. A source's
+  // terminal whose charge's Ramo weight wasn't found and whose conduction isn't its supplies' rates
+  // alone, state-current.js; review-dec4a F3)
+  for (const [name, T] of Object.entries(terminals)) {
+    if (!Number.isFinite(T.current) || (!Number.isNaN(T.conduction) && !Number.isNaN(T.displacement))) continue;
+    warnings.push({ code: 'advance.split-unread', terminal: name, time,
+      message: `${name}'s conduction and displacement at t=${time} aren't read (its charge's Shockley–Ramo weight wasn't found there, and its conduction isn't its supplies' rates alone), so they are NaN; its current, ${T.current} A/m², is its source's and stands${T.ledger ? `, and r.terminals.${name}.ledger has the last step's split, averaged over that step (conduction ${T.ledger.conduction}, displacement ${T.ledger.displacement} A/m²)` : ''}` });
   }
   if (diagnostics.changeFloor) warnings.push({ code: 'advance.change-floor', steps: diagnostics.changeFloor, message: `${diagnostics.changeFloor} of its ${diagnostics.accepted} steps had their amounts' error set by the step Newton's resolution (64·levelTol of each amount), not by rtol of their change (errorScale 'change'): the accuracy there is that floor's` });
   const held = cold ? chargedAtRest(model) : [];
