@@ -159,7 +159,7 @@ test('an advance handed a waveform wholly in its past warns advance.past-wavefor
   const said = b.warnings.filter((w) => w.code === 'advance.past-waveform');
   assert.equal(said.length, 1, JSON.stringify(b.warnings));
   assert.equal(said[0].where, 'V.right');
-  assert.match(said[0].message, /^V\.right: the waveform ends at t=2\.20*3?e-9 s, no later than this call's start at t=3e-9 s on the state's clock, so it holds its last value, 0, throughout: the clock is absolute, and shift\(wave, r\) starts a wave at r's time$/);
+  assert.match(said[0].message, /^V\.right: the waveform ends at t=2\.20*3?e-9 s, no later than this call's start at t=3e-9 s on the state's clock, so it holds its last value, 0, throughout: the clock is absolute, so if you meant it to start now, shift\(wave, r\) starts a wave at r's time \(said once along a chain of calls: frames of one drive, each handed the whole wave, lose nothing\)$/);
   // the fix it names says nothing; a repeating wave and a held number never warn
   for (const opts of [{ V: { right: shift(p, a) } }, { V: { right: { ...triangle({ from: 0, to: 0.01, period: 1e-9 }), repeat: true } } }, { V: { right: 0.1 } }, { V: { right: { t: [0, 1e-9], values: [0.2, 0.2] } } }]) {
     const c = dev.advance({ from: a, by: 3e-9, ...opts });

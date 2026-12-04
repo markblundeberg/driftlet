@@ -176,3 +176,46 @@ test('F3: a plate behind R on a cell blocking at both ends reads conduction 0 an
   assert.equal(w.terminal, 'right');
   assert.match(w.message, /^right's conduction and displacement at t=1e-7 aren't read .* its current, [\d.e-]+ A\/m², is its source's and stands, and r\.terminals\.right\.ledger has the last step's split/);
 });
+
+// F5: advance.past-waveform fired on every frame of a paced loop once the wave had ended (each frame
+// handed the whole wave, as a demo's loop does), and on the frame starting exactly on its last edge,
+// which that frame itself applies. A frame loop can't be told from the mistake the warning is for (a
+// second call handed the first one's pulse), so it is said once along a chain of calls, and a wave
+// ending at the call's start is past only where the state already holds its last value.
+test('F5: a paced loop handed one pulse warns advance.past-waveform once, on the first frame wholly past it (it warned every frame, and on the frame applying its falling edge)', async () => {
+  const { units } = await import('../src2/index.js');
+  const { ohmic, semiconductor, pulse } = kit;
+  const dev = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }], grid: { hmin: 4e-9, hmax: 80e-9 } });
+  const rest = dev.solve(), p = pulse({ start: 1e-9, width: 1e-9, amplitude: 0.3, rise: 0.2e-9 });
+  // frames of 1.1 ns: the wave ends at 2.2000000000000003e-9 s, so its last sliver is frame 3's
+  const said = [];
+  let from = rest;
+  for (let k = 1; k <= 5; k++) {
+    const r = dev.advance({ from: k % 2 ? from : from.state, to: k * 1.1e-9, V: { right: p }, promise: false });
+    assert.ok(r.ok, r.reason);
+    said.push(r.warnings.filter((w) => w.code === 'advance.past-waveform').length);
+    from = r;
+  }
+  // frame 4 is the first wholly past it, and said; frame 5, continuing that chain, not again
+  assert.deepEqual(said, [0, 0, 0, 1, 0]);
+  // a wave ending exactly at the call's start whose last value the state doesn't hold: its edge is
+  // this call's, not past (the review's frame 3, a step at 2 µs)
+  const step = { t: [0, 1e-9, 1e-9], values: [0, 0.2, 0] };
+  const upTo = dev.advance({ from: rest, to: 1e-9, V: { right: step }, promise: false });
+  assert.ok(upTo.ok && Math.abs(upTo.terminals.right.V - 0.2) < 1e-12, `${upTo.terminals.right.V}`);
+  const edge = dev.advance({ from: upTo, by: 1e-9, V: { right: step }, promise: false });
+  assert.ok(edge.ok, edge.reason);
+  assert.equal(edge.warnings.some((w) => w.code === 'advance.past-waveform'), false, JSON.stringify(edge.warnings.map((w) => w.code)));
+  assert.equal(edge.terminals.right.V, 0);
+  // and one ending at the call's start whose last value the state holds is past
+  const flat = dev.advance({ from: rest, to: 1e-9, V: { right: 0 }, promise: false });
+  const late = dev.advance({ from: flat, by: 1e-9, V: { right: step }, promise: false });
+  assert.equal(late.warnings.filter((w) => w.code === 'advance.past-waveform').length, 1);
+  // a new chain handed the past wave is told again, and the message says what to do if it meant now
+  const other = dev.advance({ from: rest, by: 3e-9, V: { right: 0.1 }, promise: false });
+  const again = dev.advance({ from: other, by: 1e-9, V: { right: p }, promise: false });
+  const w = again.warnings.find((x) => x.code === 'advance.past-waveform');
+  assert.ok(w);
+  assert.match(w.message, /so if you meant it to start now, shift\(wave, r\) starts a wave at r's time \(said once along a chain of calls: frames of one drive, each handed the whole wave, lose nothing\)$/);
+});

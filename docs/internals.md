@@ -1481,7 +1481,8 @@ the error, the resolution and the time; the current is good to about its error, 
 terminal whose conduction and displacement aren't read beside its current (`advance.split-unread`: the
 terminal and the time; its ledger's split is the last step's), a waveform that
 ends no later than its call's start, held at its last value throughout (`advance.past-waveform`, at
-`V.name` or `I.name`: the clock is absolute, so it's said, not moved), a branch event
+`V.name` or `I.name`: the clock is absolute, so it's said, not moved; once along a chain of calls, and
+a wave ending at the call's start only where the state already holds its last value), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
 impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`), and a stability
 verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression

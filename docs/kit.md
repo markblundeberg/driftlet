@@ -374,7 +374,8 @@ terminal's `V` or `I` in `advance()`'s controls. A step is two points at one tim
 - **`shift(wave, by)`** moves a waveform later by `by` seconds, or starts it at a result's time:
   `shift(pulse({ start: 1e-3, … }), r)` is 1 ms after `r`. The clock is absolute and the state
   carries it, so a second `advance` handed the same `pulse` finds it in the past, and reads its
-  last value throughout (with the warning `advance.past-waveform`); `shift` is the spelling for
+  last value throughout (with the warning `advance.past-waveform`, said once along a chain of calls,
+  so a paced loop that hands every frame the whole wave hears it once); `shift` is the spelling for
   "from now". Late on the clock a short
   segment can't be placed: at $`t = 10^9`$ s the clock's resolution is 0.12 µs, so a 10 ns ramp
   would round to a step, and `shift` refuses any segment it would move by more than $`10^{-3}`$ of
