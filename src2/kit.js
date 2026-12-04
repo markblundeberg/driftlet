@@ -58,7 +58,7 @@
 // - level(r, half | electrode, { standard = false }) → an array, per node of r, of the electron
 //   voltage −μ̄_e/F at which the couple is in equilibrium with the local composition (its redox level):
 //   Σ ν μ̄ = 0 solved for μ̄_e from r.mu and fixed; with standard, each species at its reference
-//   concentration (μ° + zFφ, from r.Vstd), a neutral one refused (its μ° isn't on a result). NaN where
+//   concentration (μ° + zFφ, from r.Vstd; a neutral one's μ° from r.muStd). NaN where
 //   a participant is absent. A kit electrode ({ ion, offset }: AgAgCl, SHE) reads r.V[ion] − offset.
 //   r is a 2.0 result (its mu, V, Vstd); a participant's charge is its device's (the result knows its
 //   device), or for a copy of a result read from it (V = μ̄/(zF)), refused if its μ̄ is 0 exactly at
@@ -525,7 +525,7 @@ function deviceCharges(r) {
  * The electron voltage −μ̄_e/F per node at which a couple is in equilibrium with the local
  * composition (its redox level); with standard, each species at its reference concentration. NaN
  * where a participant is absent.
- * @param {Pick<Readouts, 'x' | 'mu' | 'V' | 'Vstd'>} r a result (or a copy of one)
+ * @param {Pick<Readouts, 'x' | 'mu' | 'V' | 'Vstd'> & Partial<Pick<Readouts, 'muStd'>>} r a result (or a copy of one; a neutral's standard level reads its muStd)
  * @param {Half | Electrode} reaction
  * @param {{ standard?: boolean }} [opts]
  * @returns {number[]}

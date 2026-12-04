@@ -192,8 +192,8 @@ and a space (`2 e-`); names may start with digits (`3He`).
   voltage: where an electrode exchanging electrons by that couple would sit in equilibrium with
   the local composition. It's the couple's redox level (`NaN` where a participant is absent; see
   [reading level diagrams](visualization.md)). With `{ standard: true }` every species is at its
-  reference concentration instead; a neutral species among them is refused there, so give its
-  μ° in `fixed`.
+  reference concentration instead, at its standard level $`\mu^\circ + zF\phi`$ (`r.muStd`; a
+  neutral species' $`\mu^\circ`$ alone).
 - **`SHE`** and **`AgAgCl`** are the kit's reference electrodes, each `{ equation, fixed, ion,
   offset }`: the couple with its solids' and gas's μ, the ion it exchanges, and that ion's level
   above the wire's electrons. `SHE` is

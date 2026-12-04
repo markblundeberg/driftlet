@@ -53,3 +53,27 @@ test('the kit\'s electrodes are in the device\'s grammar with their solids\' and
   assert.throws(() => read({ E: 0.2, vs: { ion: 'Br-', offset: 0.1, at: { 'Br-': 1 } } }), /zeroCharge\.vs\.ion: 'Br-' is not a charged species of the device/);
   assert.throws(() => read({ E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 500, 'K+': 1 } } }), /zeroCharge\.vs\.at\.K\+: not one of the electrode's ion/);
 });
+
+test('level(r, half, { standard: true }) reads a neutral participant\'s μ° from r.muStd, which the result carries (it refused, saying a result doesn\'t)', async () => {
+  const { compile } = await import('../src2/index.js');
+  const { FARADAY: F } = await import('../src2/constants.js');
+  const { aqueous, bath, half, level } = kit;
+  const lib = aqueous(['H+', 'Cl-'], { epsr: 0 });
+  lib.species.push({ name: 'H2', z: 0, cRef: 1 });
+  lib.materials.water.species.H2 = { D: 5e-9, mu0: 17.6e3 };
+  const r = compile({ T: 298.15, library: [lib], regions: [{ name: 'w', material: 'water', length: 1e-5 }],
+    contacts: { left: bath({ 'H+': 100, 'Cl-': 100, H2: 0.5 }, { reference: 'Cl-', V: 0 }) }, grid: { hmin: 1e-6, hmax: 1e-6 } }).solve();
+  assert.ok(r.ok, r.reason);
+  // 2H⁺ + 2e⁻ = H₂ with each at its reference: V_e = (μ°_H⁺ + Fφ)/F − μ°_H₂/(2F), by hand from Vstd
+  const g = 3, std = level(r, half('2 H+ + 2 e- = H2'), { standard: true })[g];
+  const hand = r.Vstd['H+'][g] - 17.6e3 / (2 * F);
+  assert.ok(Math.abs(std - hand) <= 1e-12, `${std} against ${hand}`);
+  // (and against the local level, apart by Nernst's RT/2F·ln(c_H2/c_ref) − RT/F·ln(c_H+/c_ref): not the same number)
+  assert.ok(Math.abs(level(r, half('2 H+ + 2 e- = H2'))[g] - std) > 1e-3);
+  // the same with its μ° given in fixed, as the old refusal said
+  assert.ok(Math.abs(level(r, half('2 H+ + 2 e- = H2', { H2: 17.6e3 }), { standard: true })[g] - std) <= 1e-12);
+  // a copy of a result without muStd is still refused, naming the fix
+  const { muStd, ...copy } = JSON.parse(JSON.stringify(r));
+  assert.ok(muStd.H2);
+  kitError(() => level(copy, half('2 H+ + 2 e- = H2'), { standard: true }), /'H2' is neutral, its μ° read from the result's muStd, which this copy of a result lacks: pass the result itself, or give its μ° in the half-reaction's fixed/);
+});
