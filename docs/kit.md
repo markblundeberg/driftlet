@@ -132,7 +132,9 @@ both pieces give (`epsr`, `T`, `mu0T`, `statistics`, …) must be equal, and one
 is the first piece's. What the merge would leave wrong is refused by name: a species added to a
 material with `maxwellStefan` unless the add-on gives its pairs (`maxwellStefan: { D: { 'H2|H2O':
 … } }`, merged in), and an ion added beside non-ideal `statistics` unless the add-on gives its
-statistics (a model like the first piece's, with the new ion, joins it). A conductor is given once.
+statistics (a model like the first piece's, with the new ion, joins it; a Debye–Hückel model that
+differs from the first piece's in any field is refused, naming it, since a solution has one ionic
+strength). A conductor is given once.
 
 - **`semiconductor(name, { T, material })`**, **`aqueous(names, { epsr, T, material, D })`** and
   **`metal(name, { material })`** write pieces from the [data library](data.md), whose tables are

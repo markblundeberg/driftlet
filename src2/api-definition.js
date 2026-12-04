@@ -188,6 +188,10 @@ function plainData(v, path, seen = new Set()) {
 // charged species added to one carrying non-ideal statistics (Debye–Hückel's κ, or a lattice's sites,
 // would leave the ion out, treating it as ideal beside them) unless the add-on states statistics for
 // it (a model equal to one of the base's but for its species joins it; any other is added). A
+// Debye–Hückel model is the solution's one ionic strength (definition.js takes one a material), so an
+// add-on's joins the base's or is refused, naming the field that differs (ε_r 78.4000001 against 78.4
+// made two models, two κ, and moved the concentrations 6–10% in silence: review-dec4a F2); and one
+// brought to a base without one would leave the base's ions out of κ unless the base states them. A
 // conductor's material is given whole.
 const canon = (v) => JSON.stringify(v, (_, x) => (isObj(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
 const sameValue = (a, b) => canon(a) === canon(b);
@@ -231,6 +235,22 @@ function mergeMaterial(base, add, { name, at, first, species }) {
       merged[k] = ms[k];
     }
     out.maxwellStefan = merged;
+  }
+  // Debye–Hückel: one model a solution, so the add-on's joins the base's (equal but for its species)
+  // or is refused by the field that differs; onto a base with none it would leave the base's
+  // ions out of κ, unless the base states statistics for them (ideal is then meant)
+  const dhOf = (list) => (Array.isArray(list) ? list : []).filter((m) => isObj(m) && m.type === 'debye-huckel');
+  const strip = (m) => { const { species: _s, ...r } = m; return r; };
+  const [baseDH] = dhOf(base.statistics);
+  for (const m of dhOf(add.statistics)) {
+    if (baseDH) {
+      const p = strip(baseDH), q = strip(m), keys = [...new Set([...Object.keys(p), ...Object.keys(q)])].filter((k) => !sameValue(p[k], q[k]));
+      need(!keys.length, `${at}: ${whole}, whose Debye–Hückel models differ in ${keys.map((k) => `${k} (${p[k] === undefined ? 'left out, the material\'s' : canon(p[k])} in ${first}, ${q[k] === undefined ? 'left out, the material\'s' : canon(q[k])} here)`).join(' and ')}: a solution has one ionic strength, so one model covers its ions (two would part Debye–Hückel's κ). Give the add-on's model equal to the base's but for its species (it joins it), or leave ${keys.length > 1 ? 'them' : 'it'} out of both`);
+    } else {
+      const stated = new Set(dhOf(add.statistics).concat(Array.isArray(base.statistics) ? base.statistics : []).flatMap((q) => (isObj(q) && Array.isArray(q.species) ? q.species : [])));
+      const left = Object.keys(a).filter((n) => z(n) !== 0 && !stated.has(n));
+      need(!left.length, `${at}: ${whole}, and the add-on brings Debye–Hückel statistics that would leave the base's ion${left.length > 1 ? 's' : ''} ${left.map((n) => `'${n}'`).join(', ')} out of its κ (treated as ideal beside it): a solution has one ionic strength, so name ${left.length > 1 ? 'them' : 'it'} in the add-on's model (species: [${[...m.species ?? [], ...left].map((n) => `'${n}'`).join(', ')}]), or state ${left.length > 1 ? 'them' : 'it'} in the base's statistics ({ type: 'ideal', species: [${left.map((n) => `'${n}'`).join(', ')}] }) where ideal is meant`);
+    }
   }
   // statistics: a charged species added beside non-ideal models would be left ideal, out of κ
   if (base.statistics !== undefined) {

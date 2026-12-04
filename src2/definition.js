@@ -1074,6 +1074,10 @@ function statisticsOf(list, path, { present, cRef, epsr, species, speciesIndex, 
       add(idx, [KIND.redlichKister, 1, cMax, cRef[idx[0]], A.length, ...A]);
     } else {
       for (const i of idx) need(species[i].z !== 0, `${sp}.species: '${species[i].name}' is neutral; Debye–Hückel's activity coefficients are an ion's`);
+      // (one model a solution: its κ is over the model's ions, and a solution has one ionic strength;
+      // two models made two κ and the answer moved 6–10% on a digit of ε_r, review-dec4a F2)
+      const k0 = list.findIndex((q) => isObject(q) && q.type === 'debye-huckel');
+      need(k0 === k, `${sp}: '${name}' has Debye–Hückel statistics already (${path}[${k0}]): a solution has one ionic strength, so one model covers its ions in Debye–Hückel's κ (two would part it): list them in one model`);
       const er = sm.epsr === undefined ? epsr : positive(sm.epsr, `${sp}.epsr (the solvent's)`);
       need(er > 0, `${sp}.epsr: '${name}' is strictly neutral (ε = 0); give the solvent's ε_r for Debye–Hückel's theory`);
       const a = sm.a === undefined ? 0 : nonNegative(sm.a, `${sp}.a (m, the distance of closest approach)`);
