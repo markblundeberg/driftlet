@@ -62,10 +62,12 @@
     volume per membrane area of a cell 20 µm across. The fluid outside is held at a fixed composition, like
     the blood; the cytoplasm is closed, so what's in it is set by what crosses the membrane. Both solutions
     are strictly neutral. Inside are 142 mM of anions that can't cross (proteins, phosphates, A⁻).</p>
-  <p>The membrane is a capacitor (1 µF/cm²) that K⁺, Na⁺ and Cl⁻ cross through channels, each by
+  <p>The membrane is a capacitor (1 µF/cm²), its charge's countercharge in a diffuse layer on each side
+    (a millivolt or so of the potential), that K⁺, Na⁺ and Cl⁻ cross through channels, each by
     electrodiffusion in the field across the membrane, with a permeability P (Goldman–Hodgkin–Katz). The
-    Na⁺/K⁺-ATPase moves 3 Na⁺ out and 2 K⁺ in per ATP, at a rate that saturates in each (half-saturated at
-    10 mM Na⁺ inside and 1.5 mM K⁺ outside) and falls to zero as the work it does approaches the free energy
+    Na⁺/K⁺-ATPase moves 3 Na⁺ out and 2 K⁺ in per ATP, at a rate that saturates as they bind (a reversible
+    two-state law, Haldane's: half its v<sub>max</sub> where ([Na]<sub>i</sub>/25.8 mM)³([K]<sub>o</sub>/1.5
+    mM)² = 1) and falls to zero as the work it does approaches the free energy
     of the ATP: its static head, 3Δμ̄<sub>Na</sub> − 2Δμ̄<sub>K</sub> = ΔG<sub>ATP</sub>. In steady state no
     ion accumulates, so the Na⁺ and K⁺ leaks stand in the pump's 3 : 2 ratio, which gives the Mullins–Noda
     equation, V<sub>m</sub> = V<sub>T</sub> ln((r P<sub>K</sub>[K]<sub>o</sub> + P<sub>Na</sub>[Na]<sub>o</sub>)/(r
@@ -82,15 +84,15 @@
     A real cell also takes in water as it goes (here the volume is fixed) and would swell; the pump is what
     keeps it from bursting.</p>
   <p>Concentrations are typical of a mammalian neuron (Hille, <i>Ion Channels of Excitable Membranes</i>, 3rd
-    ed.), P<sub>K</sub> = 10⁻⁸ m/s, and the pump's v<sub>max</sub> is 5 × 10⁻⁷ mol/(m²·s), about 3000 pumps per
+    ed.), P<sub>K</sub> = 10⁻⁸ m/s, and the pump's v<sub>max</sub> is 1.4 × 10⁻⁷ mol/(m²·s), about 840 pumps per
     µm² at 100 cycles a second.</p>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { build, layer, bath, aqueous, live, traces, recorder, check, speciesRole } from '../src/kit.js';
-import { levelChart, themeColor } from '../src/plot.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { bath, aqueous, live, traces, check, speciesRole } from '../src2/kit.js';
+import { levelChart, themeColor } from '../src2/plot.js';
 import { chart, colors } from './plot.js';
-import { showCode, fromQuery, pauser, jumpTo, jumpPending, fitted, sliceNotation } from './common.js';
+import { showCode, fromQuery, pauser, jumpTo, jumpPending, fitted, sliceNotation } from './common2.js';
 
 const T = 310.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 const IONS = ['Na+', 'K+', 'Cl-'];
@@ -98,37 +100,37 @@ const PK = 1e-8, A_IN = 142, A_OUT = 40; // m/s; mM of anions that don't cross
 const START = { 'Na+': 12, 'K+': 140, 'Cl-': 10, 'A-': A_IN }; // the cytoplasm as it starts (A⁻ stays)
 const outside = (Ko) => ({ 'Na+': 145, 'K+': Ko, 'Cl-': 145 + Ko - A_OUT, 'A-': A_OUT });
 
-// Strictly neutral salt water, at body temperature, with the impermeant anions.
-const water = aqueous(IONS, { epsr: 0 });
+// Strictly neutral salt water at body temperature (the kit moves its data there: each D by T/η, 1.34×
+// 25 °C's; the μ° are 25 °C's, the same on both sides of the membrane), with the impermeant anions.
+const water = aqueous(IONS, { epsr: 0, T });
 water.species.push({ name: 'A-', z: -1, cRef: 1000 });
 water.materials.water.species['A-'] = { D: 0.5e-9, mu0: 0 };
-// Its data are 25 °C's, taken as 37 °C's: only the D count here (no reactions, and each ion's μ°
-// the same on both sides of the membrane), and scaled to 37 °C (D ∝ T/η, 1.34×) they move
-// nothing shown by a digit, the pump's steady state or the run-down after it stops.
-water.materials.water.T = T;
+const EPSR = aqueous(['K+'], { T }).materials.water.epsr; // water's at 37 °C, 74.1
 
-const pump = (dG) => ({ equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP', fixed: { ATP: dG, ADP: 0 }, vmax: 5e-7, K: { 'Na+': 10, 'K+': 1.5 } });
-const cell = ({ Ko, rNa, dG, pumping = true, inside = START }) =>
-  build({
-    T,
-    library: [water],
-    stack: [
-      bath(outside(Ko), 'Cl-'), // the extracellular fluid, held
-      layer('water', 1e-6, { name: 'outside', c0: outside(Ko) }),
-      {
-        phi: { type: 'capacitive', C: 0.01 }, // the membrane, 1 µF/cm²
-        species: { 'K+': { type: 'permeability', P: PK }, 'Na+': { type: 'permeability', P: rNa * PK }, 'Cl-': { type: 'permeability', P: 0.45 * PK }, 'A-': 'blocked' },
-        reactions: pumping ? [pump(dG)] : [],
-      },
-      layer('water', 3.3e-6, { name: 'cytoplasm', c0: inside }),
-      { species: { 'Na+': 'blocked', 'K+': 'blocked', 'Cl-': 'blocked', 'A-': 'blocked' }, phi: 'neutral' }, // the cell's far side
-    ],
-    grid: { hmin: 50e-9, hmax: 200e-9 },
-  });
-
-const Ko = document.getElementById('Ko'), rNa = document.getElementById('rNa'), dG = document.getElementById('dG'), pace = document.getElementById('pace');
-for (const el of [Ko, rNa, dG, pace]) fromQuery(el);
-const params = () => ({ Ko: 10 ** +Ko.value, rNa: 10 ** +rNa.value, dG: 1000 * +dG.value });
+// The Na⁺/K⁺ pump: 3 Na⁺ out and 2 K⁺ in per ATP, saturating as both bind (a reversible two-state law,
+// Haldane's: half its vmax where (Na⁺ inside/25.8 mM)³ (K⁺ outside/1.5 mM)² = 1), and zero where the
+// work it does is the ATP's free energy dG.
+const face = 'outside|cytoplasm';
+const pump = (dG) => ({ equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP', fixed: { ATP: dG, ADP: 0 }, saturating: { vmax: 1.4e-7, K: { 'Na+': 25.8, 'K+': 1.5 } } });
+const leaks = (rNa) => ({ 'K+': { type: 'permeability', P: PK }, 'Na+': { type: 'permeability', P: rNa * PK }, 'Cl-': { type: 'permeability', P: 0.45 * PK }, 'A-': 'blocked' });
+const cell = ({ Ko, rNa, dG, pumping = true, inside = START }) => ({
+  T,
+  library: [water],
+  regions: [
+    { name: 'outside', material: 'water', length: 1e-6, c0: outside(Ko) },
+    { name: 'cytoplasm', material: 'water', length: 3.3e-6, c0: inside },
+  ],
+  interfaces: {
+    // the membrane, 1 µF/cm², its charge's countercharge in a diffuse layer on each side
+    [face]: { capacitance: { C: 0.01 }, diffuse: { epsr: EPSR }, species: leaks(rNa), reactions: pumping ? [pump(dG)] : [] },
+  },
+  contacts: { left: bath(outside(Ko), { reference: 'Cl-' }) }, // the extracellular fluid, held; the cell's far side sealed (no contact)
+  grid: { hmin: 50e-9, hmax: 200e-9 },
+});
+// The sliders' changes to a running cell, as an edit (its state carried): the fluid outside, the Na⁺
+// leak, the ATP. (A new c0 is a cold start's, so the outside region's own c0 stays as it started: at
+// steady state the bath sets it.)
+const changes = ({ Ko, rNa, dG }) => ({ 'contacts/left/bath/c': outside(Ko), [`interfaces/${face}/species/Na+/P`]: rNa * PK, [`interfaces/${face}/reactions/0/fixed/ATP`]: dG });
 
 // Reading a solution: φ and the concentrations in each solution (its far ends), V_m = φ_in − φ_out.
 const read = (sol) => {
@@ -143,6 +145,26 @@ const donnan = (o, A) => {
   const r = (A + Math.sqrt(A * A + 4 * (o['K+'] + o['Na+']) * o['Cl-'])) / (2 * (o['K+'] + o['Na+']));
   return { r, Vm: -VT * Math.log(r), i: { 'Na+': r * o['Na+'], 'K+': r * o['K+'], 'Cl-': o['Cl-'] / r } };
 };
+
+// The pump stopped: from the steady state, a transient over hours (each step's own accuracy at rtol
+// 1e-4, as an animation runs: promise: false), recorded every minute: φ at both ends, and each ion in
+// the cytoplasm.
+const HOURS = 8, end = HOURS * 3600, minutes = Array.from({ length: HOURS * 60 }, (_, k) => 60 * (k + 1));
+function stopPump(p) {
+  const dev = compile(cell(p)), steady = dev.solve(), stopped = dev.edit({ [`interfaces/${face}/reactions`]: [] }); // the pump stops (the cell keeps what it holds)
+  const g = steady.x.length - 1, probes = [{ x: 0, quantity: 'phi' }, { x: steady.x[g], quantity: 'phi' }, ...IONS.map((s) => ({ x: steady.x[g], species: s }))];
+  return { steady, dev: stopped, state: stopped.carry(steady), probes };
+}
+const rundown = (run, to, budgetMs) => {
+  const times = minutes.filter((t) => t > run.state.time && t <= to);
+  return run.dev.advance({ from: run.state, to, budgetMs, promise: false, rtol: 1e-4, ...(times.length && { record: { times, probes: run.probes } }) });
+};
+
+// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
+
+const Ko = document.getElementById('Ko'), rNa = document.getElementById('rNa'), dG = document.getElementById('dG'), pace = document.getElementById('pace');
+for (const el of [Ko, rNa, dG, pace]) fromQuery(el);
+const params = () => ({ Ko: 10 ** +Ko.value, rNa: 10 ** +rNa.value, dG: 1000 * +dG.value });
 
 // The level diagram: each ion's V_i and φ against their values outside, so the steps at the
 // membrane are V_m − E_i (and V_m for φ).
@@ -162,22 +184,37 @@ function showControls() {
   document.getElementById('rNaOut').textContent = `${p.rNa.toPrecision(2)} : 1`;
   document.getElementById('dGOut').textContent = `${dG.value} kJ/mol`;
 }
+// (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+function noAnswer(e) {
+  document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+}
 
-// Pump running: a live device, solved to steady state as the sliders move.
+// Pump running: a live device, solved to steady state as the sliders move (each move an edit of the
+// cell, solved warm from the last state; moves made while one solves are taken together).
 let run = null, latest;
-const dev = live(cell(params()), { onsolution: (sol) => ((latest = sol), run || draw(sol)) });
+const dev = live(cell(params()), { onresult: (sol) => ((latest = sol), run || tryDraw(sol)) });
+const say = ({ info }) => info.failed && noAnswer(new Error(info.reason ?? info.error?.message));
+dev.ready.then(say);
 const update = () => {
   showControls();
   stopRun();
-  dev.set(cell(params()));
+  dev.edit(changes(params())).then(say);
 };
 for (const el of [Ko, rNa, dG]) el.addEventListener('input', update);
-for (const el of [Ko, rNa, dG]) el.addEventListener('change', () => latest && audit());
+for (const el of [Ko, rNa, dG]) el.addEventListener('change', () => latest && dev.edit(changes(params())).then(() => audit(latest)));
 showControls();
 
+const tryDraw = (sol) => {
+  try {
+    draw(sol);
+  } catch (e) {
+    noAnswer(e);
+  }
+};
 function draw(sol) {
   const p = params(), { Vm, o, i } = read(sol), mn = mullinsNoda(p, o, i);
-  const rate = sol.interfaces[0].rates[0], perUm2 = rate * 6.02214076e23 * 1e-12;
+  const rate = sol.interfaces[face].rates[0].rate, perUm2 = rate * 6.02214076e23 * 1e-12;
   const E = Object.fromEntries(IONS.map((s) => [s, nernst(s, o, i)]));
   document.getElementById('status').textContent =
     `V_m ${mV(Vm)} (Mullins–Noda ${mV(mn)}) · E_K ${mV(E['K+'])}, E_Na ${mV(E['Na+'])}, E_Cl ${mV(E['Cl-'])} · inside Na⁺ ${i['Na+'].toFixed(1)}, K⁺ ${i['K+'].toFixed(1)} mM · pump ${perUm2.toFixed(0)} cycles per µm² per s`;
@@ -186,27 +223,28 @@ function draw(sol) {
 }
 
 // The kit's checks on the steady state: each ion's ledger in each compartment (in the cytoplasm,
-// Na⁺ leaks in as fast as it's pumped out) and the same cell on a grid twice as fine.
-function audit() {
-  const d = new Device(cell(params())), sol = d.solve(), report = check(d, sol), el = document.getElementById('checks');
+// Na⁺ leaks in as fast as it's pumped out), the power the ATP brings against what's dissipated, and
+// the same cell on a grid twice as fine.
+function audit(sol) {
+  const report = check(sol), el = document.getElementById('checks');
   el.querySelector('summary').textContent = `checks on the steady state: ${report.ok ? 'all pass' : 'something to look at'}`;
   el.querySelector('pre').textContent = report.text;
 }
-audit();
+dev.ready.then(({ result }) => result && audit(result));
 
 // Pump stopped: from the steady state, a transient over hours, recorded.
-const HOURS = 8, end = HOURS * 3600;
 function startRun() {
   const stopAt = jumpTo() * 60; // ?t=… minutes: straight there
-  const p = params(), d = new Device(cell(p)), steady = d.solve();
-  d.set(cell({ ...p, pumping: false })); // the pump stops (the cell keeps what it holds)
-  const g = steady.x.length - 1;
-  const rec = recorder(d, { every: 60, probes: [{ x: 0, quantity: 'phi' }, { x: steady.x[g], quantity: 'phi' }, ...IONS.map((s) => ({ x: steady.x[g], species: s }))] });
-  run = { p, d, rec, o: read(steady).o, A: read(steady).i['A-'], last: undefined };
-  document.getElementById('stop').textContent = 'restart the pump';
-  if (stopAt) {
-    rec.advance(Math.min(stopAt, end), { tol: 1e-4 });
-    return showRun();
+  try {
+    const p = params(), r = stopPump(p), { o, i } = read(r.steady);
+    run = { p, ...r, o, A: i['A-'], trace: { t: [], probes: r.probes.map(() => []) }, last: undefined };
+    document.getElementById('stop').textContent = 'restart the pump';
+    if (stopAt) {
+      take(rundown(run, Math.min(stopAt, end)));
+      return showRun();
+    }
+  } catch (e) {
+    return noAnswer(e);
   }
   more = true;
   if (!looping && !pause.paused) {
@@ -214,20 +252,37 @@ function startRun() {
     requestAnimationFrame(frame);
   }
 }
+// A call's minutes onto the run's trace (its row 0 is where the last call stopped, off the minutes).
+function take(sol) {
+  if (sol.time > run.state.time && minutes.some((t) => t > run.state.time && t <= sol.time)) {
+    const { t, probes } = sol.trace;
+    t.forEach((tk, k) => {
+      if (k === 0 && run.trace.t.length) return;
+      run.trace.t.push(tk);
+      probes.forEach((pr, j) => run.trace.probes[j].push(pr[k]));
+    });
+  }
+  run.state = sol;
+}
 function stopRun() {
   run = null;
   document.getElementById('stop').textContent = 'stop the pump';
 }
-document.getElementById('stop').addEventListener('click', () => (run ? (stopRun(), draw(latest)) : startRun()));
+document.getElementById('stop').addEventListener('click', () => (run ? (stopRun(), latest && tryDraw(latest)) : startRun()));
 
 function frame(now) {
   if (!run) return (looping = false);
-  const wall = Math.min(0.1, (now - (run.last ?? now)) / 1000);
-  run.last = now;
-  const t = run.d.solver.time, perSecond = +pace.value;
-  const sol = run.rec.advance(Math.min(end, perSecond > 0 ? t + wall * perSecond : end), { budgetMs: 12, tol: 1e-4 });
-  showRun();
-  more = sol.converged && run.d.solver.time < end;
+  try {
+    const wall = Math.min(0.1, (now - (run.last ?? now)) / 1000);
+    run.last = now;
+    const t = run.state.time, perSecond = +pace.value;
+    take(rundown(run, Math.min(end, perSecond > 0 ? t + wall * perSecond : end), 12));
+    showRun();
+  } catch (e) {
+    noAnswer(e);
+    return (looping = false);
+  }
+  more = run.state.time < end;
   if (more && !pause.paused) requestAnimationFrame(frame);
   else looping = false;
 }
@@ -240,11 +295,11 @@ const pause = pauser(document.getElementById('controls'), () => {
   requestAnimationFrame(frame);
 });
 function showRun() {
-  const { o, A } = run, t = run.d.solver.time;
-  const { Vm, i } = read(run.d.solution()), dn = donnan(o, A);
+  const { o, A } = run, t = run.state.time;
+  const { Vm, i } = read(run.state), dn = donnan(o, A);
   document.getElementById('status').textContent =
     `pump stopped ${(t / 60).toFixed(0)} min ago · V_m ${mV(Vm)} · inside Na⁺ ${i['Na+'].toFixed(1)}, K⁺ ${i['K+'].toFixed(1)}, Cl⁻ ${i['Cl-'].toFixed(1)} mM · Donnan: ${mV(dn.Vm)}, Na⁺ ${dn.i['Na+'].toFixed(0)}, K⁺ ${dn.i['K+'].toFixed(1)}, Cl⁻ ${dn.i['Cl-'].toFixed(0)} mM`;
-  drawLevels(run.d.solution(), `species voltages, ${(t / 60).toFixed(0)} min after the pump stopped: V_m = ${mV(Vm)}`);
+  drawLevels(run.state, `species voltages, ${(t / 60).toFixed(0)} min after the pump stopped: V_m = ${mV(Vm)}`);
   drawTime();
 }
 
@@ -256,10 +311,10 @@ function drawTime() {
     chart(ct, { xlabel: 'hours after the pump stops', ylabel: 'inside (mM)', xlim: [0, HOURS], ylim: [0, 200], series: [] });
     return;
   }
-  const { t, probes } = run.rec.trace, h = t.map((s) => s / 3600), [pOut, pIn, ...cIn] = probes, o = run.o, dn = donnan(o, run.A);
+  const { t, probes } = run.trace, h = t.map((s) => s / 3600), [pOut, pIn, ...cIn] = probes, o = run.o, dn = donnan(o, run.A);
   const ci = Object.fromEntries(IONS.map((s, k) => [s, cIn[k]]));
   // Each ion in its colour from the level diagram.
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches, sol = run.d.solution();
+  const dark = globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false, sol = run.state;
   const col = (s) => { const { role, slot } = speciesRole(sol, s); return themeColor(role, slot, { dark }); };
   const E = (s) => ci[s].map((c) => 1000 * (s === 'Cl-' ? -1 : 1) * VT * Math.log(o[s] / c));
   chart(vt, {
@@ -283,7 +338,7 @@ function drawTime() {
 }
 
 if (jumpPending()) dev.ready.then(startRun);
-document.getElementById('slice').textContent = sliceNotation(cell(params()), { bath: 'extracellular fluid', outside: 'fluid', closed: 'no flux (the far side)' }, (f) => (f.phi?.type === 'capacitive' ? 'membrane (leaks, pump)' : undefined));
+document.getElementById('slice').textContent = sliceNotation(cell(params()), { bath: 'extracellular fluid', outside: 'fluid', closed: 'no flux (the far side)' }, (f) => (f.capacitance ? 'membrane (leaks, pump)' : undefined));
 showCode();
 </script>
 </body>

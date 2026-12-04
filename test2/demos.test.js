@@ -674,3 +674,31 @@ test('demos/hydrogen.html: the three routes against their steady theory, the Taf
     assert.ok(Cface === 1e-7 && Math.abs(rest.electrodes[face].charge) < 1e-20 && Math.abs(psi) < 2e-8 && Math.abs(psi) > 1e-9, `${mech}: ${rest.electrodes[face].charge} C/m² at rest, ψ ${psi} V at −0.4 V`);
   }
 });
+
+test('demos/cell.html: Mullins–Noda and Cl⁻ at Nernst at the sliders\' corners, the pump below its static head, and the run-down to Donnan, as the page says', async () => {
+  const { compile } = await import('../src2/index.js');
+  const { check } = await import('../src2/kit.js');
+  const { cell, read, nernst, mullinsNoda, donnan, stopPump, rundown, face, pump, VT } = await pageTheory(text('cell.html'), ['cell', 'read', 'nernst', 'mullinsNoda', 'donnan', 'stopPump', 'rundown', 'face', 'pump', 'VT']);
+  const at = (Ko, rNa, dG) => ({ Ko: 10 ** Ko, rNa: 10 ** rNa, dG: 1000 * dG });
+  const states = [at(0.7, -1.4, 50), at(0, -1.4, 50), at(1.3, -1.4, 50), at(0.7, -2.5, 50), at(0.7, 0, 50), at(0.7, -1.4, 30), at(0.7, -1.4, 60), at(0, 0, 30), at(1.3, -2.5, 60)];
+  for (const p of states) {
+    const s = compile(cell(p)).solve(), { Vm, o, i } = read(s);
+    // "the Mullins–Noda equation ... whatever the pump's kinetics"; "Cl⁻ ... sits at its Nernst potential"
+    assert.ok(s.ok && Math.abs(Vm - mullinsNoda(p, o, i)) < 1e-9 && Math.abs(Vm - nernst('Cl-', o, i)) < 1e-9, `${JSON.stringify(p)}: V_m ${Vm}, Mullins–Noda ${mullinsNoda(p, o, i)}, E_Cl ${nernst('Cl-', o, i)}`);
+    // the pump runs forward, below its static head: the work per cycle, 3Δμ̄_Na − 2Δμ̄_K, under ΔG_ATP
+    const g = s.x.length - 1, work = 3 * (s.mu['Na+'][0] - s.mu['Na+'][g]) - 2 * (s.mu['K+'][0] - s.mu['K+'][g]);
+    assert.ok(s.interfaces[face].rates[0].rate > 0 && work > 0 && work < p.dG, `${JSON.stringify(p)}: ${work} J/mol of ${p.dG}`);
+  }
+  // "the pump's vmax is 1.4 × 10⁻⁷ mol/(m²·s), about 840 pumps per µm² at 100 cycles a second"
+  assert.ok(pump(50e3).saturating.vmax === 1.4e-7 && Math.abs((1.4e-7 * 6.02214076e23 * 1e-12) / 100 - 843) < 1);
+  // the kit's checks on the steady state pass: the ledgers, the power the ATP brings, the finer grid
+  const rest = compile(cell(states[0])).solve(), report = check(rest);
+  assert.ok(report.ok && ['balance', 'power', 'grid'].every((n) => report.items.find((it) => it.name === n)?.ok === true), report.text);
+  // the pump stopped: "it slides, over hours ... toward Donnan equilibrium", the dashed line: still 24 mV
+  // from it at an hour, within 0.1 mV by the chart's 8 h, and there, every permeant ion's step zero
+  const run = stopPump(states[0]), { o, i: i0 } = read(run.steady), dn = donnan(o, i0['A-']);
+  const hour = read((run.state = rundown(run, 3600))).Vm, eight = read((run.state = rundown(run, 8 * 3600))).Vm;
+  assert.ok(Math.abs(hour - dn.Vm) > 0.02 && Math.abs(eight - dn.Vm) < 1e-4, `${hour}, ${eight} V; Donnan ${dn.Vm}`);
+  const end = rundown(run, 72 * 3600), { Vm, i } = read(end);
+  assert.ok(Math.abs(Vm - dn.Vm) < 1e-5 && ['Na+', 'K+', 'Cl-'].every((s) => Math.abs(i[s] / dn.i[s] - 1) < 1e-4) && Math.abs(-VT * Math.log(dn.r) - dn.Vm) < 1e-15, `${Vm} V against ${dn.Vm}; ${JSON.stringify(i)} against ${JSON.stringify(dn.i)}`);
+});
