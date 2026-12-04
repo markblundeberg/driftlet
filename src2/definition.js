@@ -336,22 +336,50 @@ function donnanFace(idef, path, f, matL, matR, regions, species, speciesIndex) {
 // reference (zeroChargeOf). With an inner plane on its electrolyte's side (inner: { side: { C,
 // adsorbates } }, innerPlane), k = 3: planes metal, edge-inner (its adsorbate on it) and edge, the
 // Stern gap C between the metal and the inner plane (its dipole as above: zeroCharge is then
-// V_F − φ_inner at zero charge), C_i onward. Refused: two conductors, a 'neutral' face beside one
-// (planned), an alignment (a conductor has no φ to align), the cross-section spelt out, an inner
-// plane on the metal's side (planned).
+// V_F − φ_inner at zero charge), C_i onward. Refused: two conductors, an alignment (a conductor
+// has no φ to align), the cross-section spelt out, an inner plane on the metal's side (planned).
+//
+// Or uncharged (phi: 'neutral', the public 'uncharged'; 1.x's bare face): the C → 0 limit, no double
+// layer. The face holds no charge (σ_M = 0) and no displacement passes it (D = 0 at the electrolyte's
+// edge: beside a resolved electrolyte, ε > 0, a Neumann condition on its Gauss law; beside a strictly
+// neutral one, ε = 0, its edge node's neutrality), and V_F − φ_edge is free: no row ties the metal's
+// level to the electrolyte's φ but its reactions. The charge each reaction carries is booked on both
+// sides at once (charge-balanced, Σν·z = 0): the metal's carrier at the metal's edge node, the ions
+// at the electrolyte's, so the electronic current into the face is the ionic current out of it at
+// every instant. No capacitive free energy, no zeroCharge (so no reference to shift: gauge-free),
+// its only dissipation its reactions' r·A ≥ 0, and at rest each reaction's affinity 0: Nernst exact,
+// the edge's concentrations unscreened. Planes metal and edge, three gaps, the middle one's step free
+// ({ dipole: null, C: null }, as a Donnan face's one gap). It needs a reaction: with none it passes
+// nothing and holds nothing, its metal disconnected from the solution, and is refused saying so (a
+// blocking electrode is a double layer's). Refused beside it, each by name: zeroCharge, diffuse,
+// phi.C, an inner plane (its adsorbate's charge needs the metal's countercharge) and a surface
+// (planned). The default is neither: an omitted phi beside a conductor is refused, naming both laws,
+// since they differ in what a user sees (a charging current, impedance's C_dl arc, and beside a
+// strictly neutral electrolyte the diffuse layer's Frumkin effect), and a zero charge isn't defaulted
+// either (1.x's default beside an ε = 0 electrolyte was the bare face).
 function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex, RT) {
-  need(!(matL.conductor && matR.conductor), `${path}: a face between two conductors (neutral) is planned, not built`);
+  need(!(matL.conductor && matR.conductor), `${path}: a face between two conductors (phi: 'neutral') is planned, not built`);
   for (const k of ['dipole', 'step']) need(idef[k] === undefined, `${path}.${k}: a conductor has no φ, so its face takes no alignment (zeroCharge sets its capacitor)`);
-  need(idef.planes === undefined && idef.gaps === undefined, `${path}: a conductor's face is spelt phi: { type: 'capacitive', C } with zeroCharge`);
+  need(idef.planes === undefined && idef.gaps === undefined, `${path}: a conductor's face is spelt phi: 'neutral' or { type: 'capacitive', C } with zeroCharge`);
   need(idef.sheetCharge === undefined, `${path}.sheetCharge: a metal's face holds its own charge, its capacitance's C·(V − zeroCharge − φ); a fixed charge in front of it is a plane of its own, an inner plane's adsorbate (inner) or a thin layer's fixedCharge`);
   fields(idef, path, ['phi', 'zeroCharge', 'species', 'reactions', 'diffuse', 'inner', 'surface'], ['gates']);
-  const phi = idef.phi === undefined ? { type: 'neutral' } : typeof idef.phi === 'string' ? { type: idef.phi } : idef.phi;
-  need(isObject(phi) && (phi.type === 'capacitive' || phi.type === 'neutral'), `${path}.phi: beside a conductor, 'neutral' or { type: 'capacitive', C } (a pinned φ is a contact's)`);
-  // (and, beside a strictly neutral electrolyte, the diffuse layer it will ask for next: one refusal, not two
+  // (and, beside a strictly neutral electrolyte, the diffuse layer a double layer asks for: one refusal, not two
   // in turn, the docs-statistics port's item 2)
   const neutralSide = (matL.conductor ? matR : matL).epsr === 0;
-  need(phi.type === 'capacitive', `${path}.phi: a neutral face beside a conductor is planned, not built; give { type: 'capacitive', C } with zeroCharge${neutralSide ? ', and diffuse: { epsr } (78.3 for water): the electrolyte is strictly neutral (ε = 0), so the countercharge sits in a diffuse layer' : ''}`);
-  fields(phi, `${path}.phi`, ['type', 'C']);
+  need(idef.phi !== undefined, `${path}.phi: beside a conductor, choose its face's law: phi: 'neutral' (no double layer: no charge on the face, its reactions carrying the whole current) or a double layer, { type: 'capacitive', C } with zeroCharge${neutralSide ? ', and diffuse: { epsr } (78.3 for water): the electrolyte is strictly neutral (ε = 0), so the countercharge sits in a diffuse layer' : ''}`);
+  const phi = typeof idef.phi === 'string' ? { type: idef.phi } : idef.phi;
+  need(isObject(phi) && (phi.type === 'capacitive' || phi.type === 'neutral'), `${path}.phi: beside a conductor, phi: 'neutral' or { type: 'capacitive', C } with zeroCharge (a pinned φ is a contact's)`);
+  const uncharged = phi.type === 'neutral';
+  if (uncharged) {
+    const none = "an uncharged face (phi: 'neutral') holds no charge", dl = "a double layer is { type: 'capacitive', C } with zeroCharge";
+    need(phi.C === undefined, `${path}.phi.C: ${none}, the C → 0 limit, so it takes no capacitance (${dl})`);
+    fields(phi, `${path}.phi`, ['type']);
+    need(idef.zeroCharge === undefined, `${path}.zeroCharge: ${none}, so it has no zero charge to set: give none (${dl})`);
+    need(idef.diffuse === undefined, `${path}.diffuse: ${none}, so there is no countercharge for a diffuse layer to hold: give none (${dl}${neutralSide ? ', and diffuse: { epsr }' : ''})`);
+    need(idef.inner === undefined, `${path}.inner: ${none}, and an inner plane's adsorbate holds charge whose countercharge is the metal's, a double layer's (${dl})`);
+    need(idef.surface === undefined, `${path}.surface: an electrode's surface on an uncharged face (phi: 'neutral') is planned, not built; on a double layer it is (${dl})`);
+    need(idef.reactions !== undefined && !(Array.isArray(idef.reactions) && idef.reactions.length === 0), `${path}: ${none} and, with no reaction, passes nothing, so its metal is disconnected from the solution (V_F − φ free, no current at any V): give it a reaction, or make it a blocking electrode with a double layer (${dl})`);
+  } else fields(phi, `${path}.phi`, ['type', 'C']);
   const metal = matL.conductor ? 'left' : 'right', side = metal === 'left' ? 'right' : 'left';
   // an inner plane on the electrolyte's side (an IHP between the metal and the outer plane), its
   // adsorbate on it (innerPlane): the face's C then the metal's gap to it, inner.C its gap onward
@@ -363,25 +391,28 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
     if (idef.inner[side] !== undefined) innerBy[side === 'left' ? 0 : 1] = innerPlane(idef.inner[side], `${path}.inner.${side}`, metal === 'left' ? matR : matL, side, species, speciesIndex);
   }
   const inner = innerBy[side === 'left' ? 0 : 1];
-  const C = positive(phi.C, `${path}.phi.C (F/m²)`);
+  const C = uncharged ? null : positive(phi.C, `${path}.phi.C (F/m²)`);
   need(idef.species === undefined, `${path}.species: nothing crosses a conductor's face but by a reaction`);
   // beside a strictly neutral (ε = 0) electrolyte, its countercharge in a diffuse layer on the
   // electrolyte's plane (an isotherm, src2/diffuse.js), the plane then a φ of its own beside the edge
   // node; beside a resolved one (ε > 0), the edge node is the plane and the layer its own cells
   const electrolyte = metal === 'left' ? matR : matL;
   let diffuse = null;
-  if (electrolyte.epsr === 0) {
+  if (uncharged) {
+    // (none: refused above)
+  } else if (electrolyte.epsr === 0) {
     need(idef.diffuse !== undefined, `${path}: its electrolyte is strictly neutral (ε = 0), so its countercharge needs a diffuse layer: give diffuse: { epsr } (78.3 for water)`);
     need(isObject(idef.diffuse), `${path}.diffuse must be { epsr }`);
     fields(idef.diffuse, `${path}.diffuse`, ['epsr']);
     diffuse = { epsr: positive(idef.diffuse.epsr, `${path}.diffuse.epsr`) };
     layerIsIdeal(electrolyte, `${path}.diffuse`, species);
   } else need(idef.diffuse === undefined, `${path}.diffuse: a diffuse layer is a strictly neutral (ε = 0) electrolyte's; '${electrolyte.name}' (ε > 0) resolves its own in its cells`);
-  const zeroCharge = zeroChargeOf(idef.zeroCharge, `${path}.zeroCharge`, electrolyte, metal === 'left' ? matL : matR, species, speciesIndex, RT, { inner, epsr: diffuse ? diffuse.epsr : electrolyte.epsr });
+  const zeroCharge = uncharged ? null : zeroChargeOf(idef.zeroCharge, `${path}.zeroCharge`, electrolyte, metal === 'left' ? matL : matR, species, speciesIndex, RT, { inner, epsr: diffuse ? diffuse.epsr : electrolyte.epsr });
   const edge = { name: 'edge', charge: 0, ...(diffuse && { diffuse }) };
   const ihp = inner && { name: 'edge-inner', charge: 0, adsorbate: species[inner.species].name };
   const planes = metal === 'left' ? [{ name: 'metal', charge: 0 }, ...(ihp ? [ihp] : []), edge] : [edge, ...(ihp ? [ihp] : []), { name: 'metal', charge: 0 }];
-  const stern = { dipole: metal === 'left' ? -zeroCharge : zeroCharge, C }, onward = inner && { dipole: 0, C: inner.C };
+  // (uncharged: the middle gap's step free, as a Donnan face's one gap)
+  const stern = uncharged ? { dipole: null, C: null } : { dipole: metal === 'left' ? -zeroCharge : zeroCharge, C }, onward = inner && { dipole: 0, C: inner.C };
   const gaps = [{ dipole: 0, C: null }, ...(metal === 'left' ? [stern, ...(onward ? [onward] : [])] : [...(onward ? [onward] : []), stern]), { dipole: 0, C: null }];
   const n = matL.present.length, links = Array.from({ length: n }, () => 'blocked');
   const metalMat = metal === 'left' ? matL : matR, other = metal === 'left' ? matR : matL;
