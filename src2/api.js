@@ -48,7 +48,9 @@
 // 'advance.budget' (a call budgetMs stopped short of to: the time reached, and a promise over 3× there),
 // 'advance.state-error' (a returned state's carried error over 3× its scale after its reruns, or carried in:
 // where, its ratio, error and scale; floored where concentrationAtol held its level), 'advance.gauss-fallback'
-// (steps that fell back from Gauss's first form onto the ordinary rows' rounding),
+// (steps that fell back from Gauss's first form onto the ordinary rows' rounding), 'advance.current-resolution'
+// (a current whose error is over 3·(rtol·|I| + currentAtol) and over its resolution, within the promise only
+// through the resolution its scale adds: the terminal, the error, the resolution; good to about the error),
 // 'branch.budget' (a branch budgetMs stopped short of to: the V reached, and how to continue),
 // 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
 // covering under half its region, on every result of the device: a profile is in device x), 'carry.charge' (a held voltage's stored

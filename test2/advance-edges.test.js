@@ -190,3 +190,18 @@ test('retime: impulses move with the state; an unrepresentable history and wrong
   // (a steady state, which carries no time, takes the new one)
   assert.equal(retime(rest, 7).time, 7);
 });
+
+// advance.current-resolution (Neon's note on finding 2's broader form): an error over 3·(rtol·|I| +
+// currentAtol) and over its resolution, within the promise only through the resolution the scale adds, is
+// said (advance-promise.test.js, "R named at the call": 7.2% off at rtol 1e-3, ok at 2.89×). Not near
+// I ≈ 0, where the resolution is large and the error under it: the diode at rest, its current
+// −7e-10 A/m² of rounding, read to 3.1e-9, its estimate 9e-12, at rtol 1e-3 and 1e-8.
+test('advance.current-resolution is not said near I ≈ 0, where the resolution is large and the error under it', () => {
+  const m = compileModel(diode()), s0 = { ...ran(solve(m, null, { V: { left: 0 } }), 'at rest').state, time: 0 };
+  for (const rtol of [1e-3, 1e-8]) {
+    const r = ran(advance(m, s0, { V: { left: 0 } }, { t1: 1e-9, rtol }), `at rest, rtol ${rtol}`);
+    const y = r.state.terminals.left;
+    assert.ok(y.currentResolution > 100 * Math.abs(y.currentError) && Math.abs(y.current) < 1e-8, `I ${y.current}, its error ${y.currentError}, resolution ${y.currentResolution}`);
+    assert.deepEqual(r.warnings.map((w) => w.code), []);
+  }
+});

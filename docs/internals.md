@@ -1454,7 +1454,10 @@ followed (`advance.unstable-rest`: the mode's growth rate and period, the step t
 state's carried error over 3× its scale after its reruns or carried in (`advance.state-error`: the row or
 store in `where`, its ratio, error, scale and what was carried in, and `floored` where `concentrationAtol`
 held its level, which a lower floor holds and a tighter rtol doesn't), steps that fell back from Gauss's
-first form onto the ordinary rows' rounding (`advance.gauss-fallback`: how many), a branch event
+first form onto the ordinary rows' rounding (`advance.gauss-fallback`: how many), a current at the end or a
+landing whose estimated error is over $`3(\mathrm{rtol}\,|I| + \mathtt{currentAtol})`$ and over its resolution,
+within the promise only through the resolution its scale adds (`advance.current-resolution`: the terminal,
+the error, the resolution and the time; the current is good to about its error, not to rtol), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
 impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`), and a stability
 verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression

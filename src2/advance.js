@@ -1,7 +1,8 @@
 // advance(model, state, drive, options) integrates to t1 and returns {ok, state, diagnostics,
 // warnings} (warnings, { code, message, where? }: what the model can't describe at its final state,
 // conditions.js cautions; steps on errorScale 'change''s floor; a cold start's conserved amounts; a
-// held current past an electrode's limiting current, advance.runaway) or {ok: false, reason, diagnostics}. A null state is projected at t0, except where a terminal holds
+// held current past an electrode's limiting current, advance.runaway; a current within the promise only
+// through its resolution, advance.current-resolution) or {ok: false, reason, diagnostics}. A null state is projected at t0, except where a terminal holds
 // a current or (with a c0) drives through a resistance. Where the definition writes a region's c0
 // (a number or a profile, definition.js c0Given), the null state is its seeds, projected as at a held
 // voltage, each terminal whose V is an unknown (a held current's, a source's behind R) pinned at its
@@ -150,6 +151,14 @@
 //   a capacitor's charge, is also held within the potentials' tolerance across its capacity, (rtol + atol)
 //   RT of it, as its voltage is: a charge from rest has no amount of its own to be rtol of.)
 // - every regular terminal current within rtol of itself + currentAtol + its reported currentResolution.
+//   Where the error is over 3·(rtol·|I| + currentAtol) and over the resolution too, so that the resolution
+//   alone brings it within, it is said (advance.current-resolution): the current is good to about its
+//   error. Measured on the instrumented suites (2.0/advance-edges): of test2's verdicts, 599 logged within
+//   only through the resolution, 41 of them with the error over it too, in 8 files, all but three at
+//   rtol 1e-12 (the reverse diode behind R, 8.2% off; a conductor's 0.49%; the cable's 3e-5 at rtol 1e-5);
+//   stress2's 44 distinct, every one a consistency reference at rtol 1e-12; the fuzzer's --check (146
+//   cases, three runs and twins each), 9 verdicts at 4 rtols, one a current 23% off at rtol 5.6e-4
+//   (3.5e-7 A/m², its estimate 8.2e-8, its resolution 5.5e-8), ok at 1.48× and silent before.
 // How: each step's local error is held to κ·rtol, κ = √rtol (its currents' to rtol). Each held current
 // is judged at the end and at each landing of a trace by its carried error, with its reruns, and each
 // floating V the same (below). The returned state is judged at the end: its carried error, the worst
@@ -1935,10 +1944,20 @@ function attemptRun(model, state, drive, options, control, leases) {
   // each landing's worst ratio to the promise's scale, and the terminals it couldn't estimate
   let worstLanding = null;
   const landingUnestimated = new Set();
+  // (the worst current, at the end or a landing, whose estimated error is over 3·(rtol·|I| + currentAtol) and
+  // over its resolution, and within the promise only through the resolution the scale adds: the warning
+  // advance.current-resolution, at the end below)
+  let resolutionCarried = null;
+  function carriedByResolution(k, r, scale, at, landing) {
+    const e = Math.abs(r.error[k]), bare = scaleOf(r.current[k], k, 0);
+    if (!(e > 3 * bare && e > r.resolution[k] && e <= 3 * scale)) return;
+    if (!resolutionCarried || e / bare > resolutionCarried.ratio) resolutionCarried = { terminal: model.terminals[k].name, ratio: e / bare, error: r.error[k], current: r.current[k], resolution: r.resolution[k], time: at, ...(landing && { landing: true }) };
+  }
   function judgeLanding(r) {
     for (let k = 0; k < nT; k++) {
       const scale = scaleOf(r.current[k], k, r.resolution[k]), ratio = Math.abs(r.error[k]) / scale;
       if (!Number.isFinite(ratio)) { landingUnestimated.add(model.terminals[k].name); continue; }
+      carriedByResolution(k, r, scale, time, true);
       if (!worstLanding || ratio > worstLanding.ratio) worstLanding = { terminal: model.terminals[k].name, ratio, error: r.error[k], current: r.current[k], scale, time, landing: true };
     }
   }
@@ -2733,6 +2752,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     for (let k = 0; k < nT; k++) {
       const scale = reading ? scaleOf(reading.current[k], k, reading.resolution[k]) : NaN, ratio = reading ? Math.abs(reading.error[k]) / scale : NaN;
       if (!Number.isFinite(ratio)) { unestimated.add(model.terminals[k].name); continue; }
+      carriedByResolution(k, reading, scale, time, false);
       if (ratio > worst.ratio || !worst.terminal) worst = { terminal: model.terminals[k].name, ratio, error: reading.error[k], current: reading.current[k], scale, time };
     }
     if (worstLanding && worstLanding.ratio > worst.ratio) worst = { ...worstLanding, end: worst.ratio };
@@ -2760,6 +2780,17 @@ function attemptRun(model, state, drive, options, control, leases) {
   // carried error doesn't see, truncation's alone: cell 8, its first form planted to miss at every other
   // solve, 3.5e-6 RT off at rtol 1e-7, its state read 0.002: solveStep, above)
   if (promised && !fixed && opts.errorControl === 'global' && diagnostics.gaussFirstFallbacks) warnings.push({ code: 'advance.gauss-fallback', steps: diagnostics.gaussFirstFallbacks, message: `${diagnostics.gaussFirstFallbacks} of its ${diagnostics.accepted} steps fell back from Gauss's rows as their change over the step onto the ordinary rows, taken to their rounding (ε of a box's charge, below the dielectric time ε/σ several 1e-7 RT in φ and each level), which the carried error doesn't see: the state may be past rtol there by that much` });
+  // (a current whose error the resolution alone carried into the promise: 2.0/advance-edges, Neon's note.
+  // The scale adds the reading's resolution, the rounding the last step's equation leaves in it, so an error
+  // over rtol that the resolution covers passes; where the error is over the resolution too, it isn't that
+  // rounding, and the current is good to about its error, not to rtol. The reverse diode behind R with a
+  // coarse call's error carried in, ok at 2.89×, its current 7.2% off at rtol 1e-3, the resolution 27×
+  // rtol·|I|. Not near I ≈ 0, where the resolution is large and the error under it)
+  if (promised && !fixed && opts.errorControl === 'global' && resolutionCarried) {
+    const c = resolutionCarried;
+    warnings.push({ code: 'advance.current-resolution', terminal: c.terminal, time: c.time, error: c.error, current: c.current, resolution: c.resolution, ratio: c.ratio, ...(c.landing && { landing: true }),
+      message: `${c.terminal}'s current at t=${c.time}${c.landing ? ' (a landing of the trace)' : ''}: its estimated error ${Math.abs(c.error).toPrecision(3)} A/m² is ${c.ratio.toPrecision(3)}× rtol·|I| + currentAtol and over its resolution, ${c.resolution.toPrecision(3)} A/m² (the rounding the last step's equation leaves in the reading), which alone brings it within the promise: the current is good to about ${Math.abs(c.error).toPrecision(2)} A/m², not to rtol` });
+  }
   if (diagnostics.changeFloor) warnings.push({ code: 'advance.change-floor', steps: diagnostics.changeFloor, message: `${diagnostics.changeFloor} of its ${diagnostics.accepted} steps had their amounts' error set by the step Newton's resolution (64·levelTol of each amount), not by rtol of their change (errorScale 'change'): the accuracy there is that floor's` });
   const held = cold ? chargedAtRest(model) : [];
   if (held.length) warnings.push(coldCharge(held));
