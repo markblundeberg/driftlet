@@ -452,6 +452,11 @@
 // >5× across that window), against 106–117 with growth ≤ 0.5× in all 5 doomed stalls. (Those five, cell 8
 // and junctions 18, 23, 32 and 39, were Gauss's rounding, not their steps: each step there a coin flip
 // on Newton's floor or a cut's audit, at 1e-17–2e-5 of ε/σ; with the Gauss retry above they pass.)
+// When maxAttempts is exhausted after an estimated step, the refusal gives the latest trial's size,
+// acceptance, local error ratio, and the quantity with the largest ratio. In promise2's MOS 17 after
+// a 3.55 V gate step, the local error kept its BDF2 target near 0.422 for changing electron amounts.
+// Halving a trial at the same state cut the ratio to 0.089. The 100,000 trials ran out during that
+// transient, and the startup rejection's ratio (1.60) no longer described its progress.
 //
 // A returned state includes each terminal's current (above: the state's reading, currentError,
 // currentResolution and the last step's ledger), and (state.ties, in the face list's order: ties.js sharedEntries) each shared face tie's flux or
@@ -1485,6 +1490,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   }
 
   let currentLimited = false, floorLimited = false, coarseFactor = null, predictFor = null, predictorCloser = false;
+  // null if the latest trial has no estimate, empty if no quantity set its ratio.
+  let errorWhere = null;
   const byChange = opts.errorScale === 'change';
   // each step's local tolerance, κ·rtol: κ = √rtol makes the error at the end proportional to rtol (the head);
   // (A rerun for a floating V, advanceRun, steps as at rtol·control.tolerance, its promise still rtol's.)
@@ -1497,6 +1504,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // the norm's state part between two samples, b against a (potentials in thermal units, each stored
   // amount against its own scale; byChange's change is c's since the step's start)
   function statesError(a, b, c) {
+    errorWhere = '';
     floorLimited = false;
     changes(a, b, dStore, dPlate);
     let error = 0;
@@ -1506,7 +1514,9 @@ function attemptRun(model, state, drive, options, control, leases) {
       // reference of a chemical level or of the voltage gauge (its weight, above: a level's concentrationAtol,
       // a potential's excursion since the promise began, b's own included)
       const gap = (b.u[r] - a.u[r]) + (b.uLo[r] - a.uLo[r]);
-      error = Math.max(error, Math.abs(gap) / (kappa * (opts.atol + stepRtol) * weightOf(r, b) || Number.MIN_VALUE));
+      const ratio = Math.abs(gap) / (kappa * (opts.atol + stepRtol) * weightOf(r, b) || Number.MIN_VALUE);
+      if (ratio > error) errorWhere = L.keys[r];
+      error = Math.max(error, ratio);
     }
     for (const st of L.stores) {
       if (st.row < 0 && st.terminal < 0) continue;
@@ -1519,7 +1529,11 @@ function attemptRun(model, state, drive, options, control, leases) {
       const byRtol = Math.max(byChange ? stepRtol * Math.abs(c.ws.amount[j] - old.ws.amount[j]) : rtolL * size, kappa * (opts.atol + stepRtol) * capacity[j]);
       const floor = byChange ? 64 * opts.levelTol * size : 0;
       const ratio = Math.abs(dStore[j]) / (atolOf[j] + amountOwn[j] + amountFloor[j] + Math.max(byRtol, floor) || Number.MIN_VALUE);
-      if (ratio > error) { error = ratio; floorLimited = floor > byRtol; }
+      if (ratio > error) {
+        error = ratio;
+        errorWhere = st.id ?? L.keys[st.row] ?? '';
+        floorLimited = floor > byRtol;
+      }
     }
     return error;
   }
@@ -1540,6 +1554,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       const ratio = gap / (currentAtol[k] + stepRtol * size + coarseFloor + eqn.currentFloor || Number.MIN_VALUE);
       if (ratio > error) {
         error = ratio;
+        errorWhere = model.terminals[k].name;
         currentLimited = true;
         floorLimited = false;
       }
@@ -1752,7 +1767,12 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (plain stepRtol, not κ·stepRtol: dividing the O(h³) charge gap by h makes this check O(h²), so
       // plain rtol scales h ∝ rtol^(1/2) while storageGap keeps κ·rtol on the accumulating stores)
       const ratio = gap / (h * (currentAtol[k] + stepRtol * Math.abs(coarseI[k])) + floor || Number.MIN_VALUE);
-      if (ratio > error) { error = ratio; currentLimited = true; floorLimited = false; }
+      if (ratio > error) {
+        error = ratio;
+        errorWhere = model.terminals[k].name;
+        currentLimited = true;
+        floorLimited = false;
+      }
     }
     diagnostics.milne++;
     return factor * error;
@@ -2274,7 +2294,14 @@ function attemptRun(model, state, drive, options, control, leases) {
       const elapsed = wallClock() - control.budget.start;
       if (elapsed > control.budget.ms) { budgetStop = { elapsed, time }; break; }
     }
-    if (attempts >= opts.maxAttempts) return stepFail(`step budget exhausted at t=${time}${lastRejection()}`);
+    if (attempts >= opts.maxAttempts) {
+      const reason = `step budget exhausted at t=${time}`;
+      if (errorWhere === null) return stepFail(reason + lastRejection());
+      const size = lastTried.toPrecision(3), ratio = diagnostics.lastError.toPrecision(3);
+      const outcome = diagnostics.lastError <= 1 ? 'accepted' : 'rejected';
+      const quantity = currentLimited ? `the current at terminal '${errorWhere}'` : errorWhere;
+      return stepFail(`${reason} (last ${outcome} step of ${size} s: local error ratio ${ratio}${quantity ? ` for ${quantity}` : ''})`);
+    }
     // (a record time before the next edge or t1 is a landing: the step ends on it, as on an edge,
     // but it is no breakpoint: the history and the step control carry on through it)
     // (promise: false: a record time inside the step is read from its interpolant, denseTrace, and the
@@ -2346,7 +2373,10 @@ function attemptRun(model, state, drive, options, control, leases) {
       diagnostics.rejected++;
       const problem = why ?? `local error ratio ${error.toPrecision(3)}`;
       diagnostics.lastRejection = problem;
-      if (why) lastWhy = why;
+      if (why) {
+        errorWhere = null;
+        lastWhy = why;
+      }
       if (fixed || h / 2 < opts.minStep) return stepFail(`the step ending at t=${end}: ${problem}`);
       const stalled = recordStall(attempts, !!why, why ? -h : 0);
       if (stalled) return stalled;
