@@ -1,3 +1,4 @@
+<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 # How far to trust it
 
 A drift–diffusion solver is quick to start and slow to finish. The first version solves a pn
@@ -8,99 +9,159 @@ junction; the trouble comes after, with what real devices ask of it:
 - double layers a millionth of the device's length, resolved or not;
 - species whose amount is fixed rather than their level (a blocked ion, a floating base, a
   closed cell's salt), which makes the steady equations singular;
-- populations held only by couplings of 1e-17 (an inversion layer fed by ~1e3 minority
-  carriers per cm³), which a factorisation loses to round-off;
+- populations held only by couplings far below double precision, which a factorisation loses to
+  round-off;
 - terminals driven by a current, which may be beyond what the device can pass;
-- small-signal currents read from sums whose terms are 1e17 times bigger.
+- currents read from sums whose terms are 1e17 times bigger.
 
-Each of these makes a plain Newton solver fail, or worse, converge to the wrong answer. driftlet
-has met them, mostly through the two kinds of testing below, and its numerics are built around
-them ([numerics](numerics.md)). This page says what that testing covers and what it found, and
-what is known not to work.
+Each of these makes a plain Newton solver fail, or worse, converge to the wrong answer. This page
+says what tests driftlet 2.0, what that testing found, and what is known not to work. Every number
+on it was measured on 2.0 (the `next` branch, 3–4 December 2026), with the run it came from; where
+an instrument of 1.x's has no 2.0 counterpart yet, it says so.
 
 ## Correct: the validation suite
 
-Every physics feature is checked against an analytic result, or an independent code where
-there isn't one: `npm test`, over 300 tests, each a worked device with its closed form. They include
-Shockley's diode equation, depletion and MOS charge, collection theory under Beer–Lambert light,
-Gouy–Chapman and Kilic–Bazant–Ajdari double layers, Donnan and Teorell–Meyer–Sievers
-partitions, Goldman–Hodgkin–Katz, Hodgkin and Huxley's action potential and its conduction
-velocity, the limiting current and Butler–Volmer kinetics, the
-Macdonald and finite-length Warburg impedances, Cottrell and spherical diffusion, and the
-second law (the free energy in through the terminals equals what's dissipated, every term
-non-negative). Against other codes: IonMonger's perovskite J–V hysteresis (finite elements,
-Octave), and liquid-junction potentials against JPCalc, LJPcalc and JLJP. The
-[table below](#the-validation-table) lists each with its tolerance. Against measurements, and
-where the model's physics stops matching an experiment's, see [against experiment](experiments.md).
+Every physics feature is checked against an analytic result, or an independent code where there
+isn't one: test2/, 1,226 tests (a full run on 3 December, at bdc6032: 1,222 pass, none fail, 3
+skipped, 1 todo, 15 minutes), each a worked device with its closed form. They include Shockley's
+diode and Sah–Noyce–Shockley's depletion recombination, Haynes and Shockley's drifting packet,
+collection under Beer–Lambert light, Gouy–Chapman–Stern double layers, Donnan and
+Teorell–Meyer–Sievers partitions, Goldman–Hodgkin–Katz and Mullins–Noda, Hodgkin and Huxley's
+gates and cable theory, the limiting current, Butler–Volmer and Marcus–Hush–Chidsey kinetics,
+Laviron's voltammogram, the Macdonald and finite-length Warburg impedances, de Levie's porous
+electrode, Cottrell and spherical diffusion, and the second law (what comes in through the
+terminals equals what is dissipated). Against other codes: liquid-junction potentials against
+JPCalc's published values and the stationary Nernst–Planck codes LJPcalc and JLJP, the
+Marcus–Hush–Chidsey integral and Fermi–Dirac integrals against mpmath, and a degenerate diode
+against an independent boundary-value solve. The [table below](#the-validation-table) lists each
+with its tolerance. Against measurements, and where the model's physics stops matching an
+experiment's, see [against experiment](experiments.md).
 
-Each solution can check itself too: `check()` from `driftlet/kit` balances every species'
-ledger (what comes in through each terminal, is made or destroyed), the conservation
-bookkeeping of a transient, and the grid (the device solved again on a grid twice as fine).
+Each result can check itself too: `check(r)` from `driftlet/kit` balances every species' ledger,
+the second law's book (which sees a state that isn't steady inside, where the ledgers'
+transport telescopes away), the conserved amounts of a transient, and the grid (the device
+regridded twice as fine) and the species' order ([checking a result](kit.md#checking-a-result)).
 
 ### The validation table
 
-Each check, with the tolerance it's held to. The tests are worked setups, so they double as
-recipes.
+Each check, with the tolerance its test holds it to (relative unless a unit is given; several
+numbers are the clauses' in order). The tests are worked setups, so they double as recipes: the
+last column names the file in test2/.
 
-| What | Checked against | Tolerance |
-|---|---|---|
-| Equilibrium of any device | μ̄ of every species flat; zero current | 1e-9 RT or better |
-| Gouy–Chapman double layer | analytic charge and full nonlinear profile | 2e-3 |
-| Debye screening (linear limit) | gate in series with `ε/λ_D` | 1e-3 |
-| Donnan potential | analytic partition, between floating layers and real baths | 1e-8 |
-| Heterointerfaces with unequal dipoles (A \| B \| A) | per-face analytic double-layer split | 3e-3 |
-| Floating island | Gauss's law; conserved amounts through gate sweeps | 1e-12 |
-| pn junction | exact built-in potential; depletion charge; short-diode J–V | 1e-12; 1%; 2e-3 |
-| Long pn diode with recombination | Shockley J–V incl. depletion recombination | 2e-3 |
-| Haynes–Shockley pulse | an injected hole packet's drift, spread and decay at the ambipolar μ*, D*, 1/τ*; nothing lost while it goes in | 2e-4; 1e-2; 2e-3 |
-| A packet laid down as a `c0` profile | the same rates from a Gaussian at t = 0: μ*E t, σ₀² + 2D*t, e^(−t/τ*) | 3e-4; 1e-2; 1e-3 |
-| Beer–Lambert photogeneration in an n⁺p cell | J_sc = qΦ∫αe^(−αx)η(x)dx with the emitter's, depletion layer's and base's collection, α from 1e3 to 1e7 /m on one coarse grid | 5e-4 (3e-3 in the emitter) |
-| Organic bilayer: excitons | J_sc from excitons diffusing to the donor/acceptor interface (Beer–Lambert, a blocking anode, the splitting reaction's finite velocity); V_oc from charge-transfer detailed balance | 5e-4; 1e-6 V |
-| SRH recombination | bulk: G = R_SRH(n, p) with n = N_D + p, midgap and shallow traps, low to high injection; at a face: zero in the dark, the law between the two edge nodes, every pair collected or recombined | 1e-6; 1e-9 |
-| Perovskite J–V hysteresis, against IonMonger | an independent code (finite elements, Octave): mobile iodide vacancies, interface SRH, scans from 1 mV/s to 1 kV/s — hysteresis index, P_max, V_oc, the whole loop (as current where it's gentle, as a voltage offset near V_oc, where it falls at up to 1100 mA/cm² per volt) | 1.5e-3; 0.05 mW/cm²; 2 mV; 0.03 mA/cm² and 1 mV (0.010 and 0.31 mV found) |
-| Illuminated long pn diode | `J_sc = qG(L_n + L_p + W)` from a cold start; superposition at low injection | 5e-3; 1e-2 |
-| A silicon cell's V_oc against temperature (`semiconductor('Si', { T })`) | Green's dV_oc/dT = −(E_g0/q − V_oc + γkT/q)/T for 1.5 ≤ γ ≤ 3 (−2.12 to −2.25 mV/K); the γ it implies against its two parts of J₀, 1.66; n_i's growth, 8.3%/K, against 3/2T + E_g0/2kT² | within the band (−2.14 found); ±0.1 (1.67 found); 1e-4 |
-| Schottky barrier (metal region \| n-Si) | surface density from the alignment; depletion charge | 5e-3; 2% |
-| Surface velocity at a contact | minority electrons through a base to a contact of velocity S, n₀(e^(V/V_T) − 1)/(W/D + 1/S), S from 10 to 1e5 m/s; a Schottky diode's thermionic emission, short of A*T²e^(−φ_B/V_T)(e^(V/V_T) − 1) by its depletion region in series, the same swept as built cold | 1e-5; 3–7%; 1e-6 |
-| Charged pore or nanochannel (resolved Donnan layers at each mouth) | conductance against salt, down to its plateau, as Teorell–Meyer–Sievers in a long pore (short ones short by end layers ∝ 1/L); the zero-current voltage across a salt gradient; a symmetric pore's I–V odd, rectification with charge on one side or bipolar | 1%; 5e-3 to 1e-4; 1e-9 |
-| Cell membrane (a capacitive face with permeabilities) | GHK resting potential (neutral or resolved solutions) and current–voltage curve; the same as a resolved 5 nm lipid layer; charging at I/C; with the Na⁺/K⁺ pump in a closed cell, Mullins–Noda, the static head 3Δμ̄_Na − 2Δμ̄_K = ΔG_ATP, and Donnan with the pump off | 1e-5 V; 3e-3; 2e-5 V; 1%; 1e-9 |
-| Voltage-gated channels (Hodgkin–Huxley gates on a membrane face) | each gate at α/(α + β) under a voltage clamp, and relaxing at α + β after a step; HH's voltage clamp with their linear channels between baths, the K⁺ current g_K n∞⁴ (V − E_K); a squid axon's action potential against the space-clamped HH equations with GHK currents; its impedance at rest (inductive, resonant) against the linearised equations | 1e-12; 2e-4; 2e-3; 1 mV; 5e-4 |
-| A propagating action potential (a squid axon along x: gated membrane port, ions drifting in the axoplasm) | rest at HH's −65 mV and gate values; conduction velocity against the cable equation solved directly, and HH's 18.8 m/s; a myelinated axon's saltatory conduction, node by node, against a compartmental cable | 0.01 mV, 1e-4; 2e-3; 1%; 1 µs of ~25 per node |
-| Liquid junctions in mixtures | Henderson's formula against JPCalc's published values; driftlet's steady junction against Planck by shooting and the stationary Nernst–Planck codes LJPcalc and JLJP, a patch pipette's K-gluconate among them; a free-diffusion junction constant in time, between the two for the mixtures tested | 0.015 mV; 2e-4 and 0.02 mV; 5e-3 mV |
-| Liquid junction, open circuit | cell EMF 2t₊(RT/F) ln(c₁/c₂); Planck diffusion potential | 1e-4 |
-| Salt diffusion mode from a `c0` profile | c̄ + a·sin(πx/2L) decaying at π²D/4L², D = 2D₊D₋/(D₊ + D₋) | 2e-5 |
-| Concentration polarization | `i = i_lim tanh(V/4V_T)`, incl. galvanostatic and load modes | 2e-4 |
-| Butler–Volmer electrode | Nernst equilibrium; mixed kinetic/diffusion closed form | 5e-4 |
-| Marcus–Hush–Chidsey electrode | its integral against mpmath at 30 digits, exact identities (mirror about a = λ, slope ½, saturation √(4πλ)) and limits (Marcus's parabola, a single level, Zeng et al.'s closed form within 12% up to λ = 0.5 eV, 26% at 1 eV); Nernst equilibrium; mixed kinetic/diffusion closed form, saturating below the limiting current | 1e-12, 1e-13; 5e-4 |
-| Surface species at a face | a tethered couple's Nernst coverages and kept total; its relaxation after a potential step against e^{−kt} (Butler–Volmer and Marcus–Hush–Chidsey); Laviron's voltammogram (peak F²νΓ/4RT, 90.6 mV wide) and adsorption impedance; a Langmuir electrosorption isotherm; hydrogen evolution's steady state through H(ads) (Tafel slopes 118, 39.5, 29.7 mV/dec) | 1e-9; 1e-4; 2e-3, 5e-3; 1e-3; 1e-10; 4e-6 |
-| Redox couple between inert electrodes | Nernst level of Fe³⁺/Fe²⁺; the couple's total conserved at equilibrium and under current | 1e-9; 1e-10 |
-| Interface conductance and ion transfer | series 1/G; BV rate law at the interface state | 1e-4; 1e-8 |
-| Mass action | `c(H⁺)c(OH⁻) = K_w` from standard potentials; moiety conservation | 1e-9 |
-| Second law | free energy in through the terminals (Σ N μ̄ over every species) equals the dissipation, every term ≥ 0: a pn diode, an open-circuit junction running on chemical input alone, electrodes with a bipolar plate, a port and a contact behind conductances | 1e-10 |
-| Transients | RC charging of a gated island; water relaxation rate | 1%; 2e-3 |
-| Time integration | BE first order, BDF2 second order; adaptive error control | ratios 2, 4 |
-| Advection and eddy mixing | exact convection–diffusion profile; `D + D_mix`; a binary salt's junction EMF unchanged by mixing, ideal and crowded (a mixture's from Planck's to Henderson's against an independent BVP); crowded mixing −D_mix Δc (a neutral species on a lattice, second order; ions, lattice and Debye–Hückel, on 20 cells) | 1e-12; 1e-12; 1e-5, 3e-7 V; ratios 4, 1e-4 |
-| Metal regions | ohmic; Schottky face and MOS gate equal their contact forms; Ag \| AgNO₃ \| Ag with metal electrodes; bipolar electrode at V/2 | 1e-12; 1e-9; 1e-9; 1e-9 |
-| Internal ports | transmission line σV tanh(L/λ)/λ (O(h²)); a window's exchange and electrode exactly `to − from` on any grid; held level; MOS low-frequency C–V with a grounded channel, and without one the same equilibrium, and a gate step filling the inversion layer to it | 1e-4; 1e-9; 1e-9; 2e-3; 1e-6; 1e-3 |
-| Cross-sections (spherical, cylindrical, any A(x)) | steady diffusion to a sphere and a cylinder (exact on any grid); Cottrell with the spherical term; uptake by a sphere filling from its surface; Debye–Hückel around a charged sphere, potential and charge | 1e-10; 3e-4; 2e-4; 1e-3, 3e-4 |
-| A capacitance through a port | a thin-film transistor against the charge-sheet model (below threshold to saturation, second order); de Levie impedance; gate impedance against dQ/dV | 5e-4; 1e-3; 1e-6 |
-| Electrode surfaces (coverage) | Langmuir isotherm against potential; the charge to fill a surface; the active–passive curve, blocking exactly (1 − θ) | 1e-9; 1e-3; 1e-9 |
-| Electrodes spread through a port | transmission line with the reaction's linear kinetics as the conductance (O(h²)), rates along it; Wagner–Traud mixed potential of two Butler–Volmer couples, floating | 1e-4, 2e-3; 1e-6 V |
-| Impedance | Macdonald blocking-electrode spectrum, 100 Hz–1 GHz; finite-length Warburg (Ag \| AgNO₃ \| Ag); DC limit = differential resistance; a p⁺n⁺ junction without recombination, Re Y → dI/dV and C = dQ/dV; a redox electrode against a bath at its open circuit, Re Y → dI/dV; a MOS capacitor with a metal gate and a channel port, C = dQ/dV at the gate, passive at the back | 3e-4; 3e-5; 1e-6; 1e-4, 1e-6; 1e-4; 1e-3 |
-| Conservation | per step, and against time-integrated contact fluxes | 1e-11 relative |
-| Strictly neutral limit (ε = 0) | Planck EMF; polarization with no overlimiting; Donnan at neutral faces; an ion exchanger between baths (Donnan at the contacts, Teorell–Meyer–Sievers salt flux); a capacitive face's edge cell as a diffuse layer in series | 1e-5; 1e-4; 1e-9; 1e-9, 1e-6; 2e-3 |
-| Fermi–Dirac statistics | `𝓕_{±1/2}` vs quadrature; degenerate bulk; accumulation charge via `𝓕_{3/2}` | 1e-13; 1e-12; 1e-3 |
-| Crowded double layer (lattice gas) | Kilic–Bazant–Ajdari charge, up to `ψ = 40 V_T`; custom function reproduces it | 5e-4; 1e-10 |
-| Non-ideal transport | steady flux −(D/L)ΔP of the grand potential (lattice exact, Redlich–Kister O(h²)) | 1e-12; 1e-4 |
-| Debye–Hückel | junction EMF 2t₊(RT/F) ln(a₁/a₂) with activities | 1e-6 |
-| Data library | ion μ° against the electrochemical series and `K_w`; D against limiting conductivities; band data against `n_i` | 10 mV; 0.5%; 15% |
-| Intercalation host (OCV) | composition vs table and isotherm; chemical diffusion flux and relaxation rate | 1e-12; 1e-5; 1e-4 |
+| What | Checked against | Tolerance | test2/ |
+|---|---|---|---|
+| Equilibrium of a pn diode | every μ̄ flat; the built-in potential V_T ln(n_n p_p/n_i²), exact at neutral contacts | 1e-12 RT; 1e-12 | slice-devices |
+| pn diode | built-in voltage; Shockley's short-diode I–V; Y(0) against dI/dV of two solves; C at −1 V against ε/w | 1e-4; 2e-3; 2e-5; 1e-3 | api-examples |
+| Long diode with SRH, on three grids | Shockley's J₀ outside the depletion region; Sah–Noyce–Shockley's depletion recombination within its order; reverse generation, dJ/dW = −qn_i/2τ | 8e-3; ×0.9–1.35; 2e-2 | recombination |
+| Haynes–Shockley pulse | an injected hole packet's drift, spread and decay at the ambipolar μ*, D*, 1/τ*; nothing lost while it goes in | 2e-4; 1e-2; 2e-3; 2e-3 | haynes-shockley |
+| A packet laid down as a `c0` profile | the same rates from a Gaussian at t = 0 | 3e-4; 1e-2; 1e-3 | haynes-shockley |
+| Light | Beer–Lambert generation Φ(1 − e^(−αd)) on any grid, through a sphere or a cylinder too; a lit slab's J_sc against qGL·tanh(d/L), its J₀, and V_oc = V_T ln(J_sc/J₀ + 1) | 1e-12; 1e-3; 1e-3; 1e-3 V_T | light |
+| Organic bilayer: excitons | J_sc from excitons diffusing to the donor/acceptor face and splitting there; V_oc from charge-transfer recombination | 5e-4; 1e-6 V | face-reactions |
+| SRH recombination | a slab's decay at SRH's rate: stability's leading mode, and BDF2 extrapolated; at a face, zero in the dark, the law at its two edge nodes, every pair collected or recombined | 1e-12; 2e-8; 1e-9 | recombination, face-reactions |
+| Silicon's band data | n_i(T) against Green's Table I, 150–500 K; E_g; n p = n_i² in a device | 1%; 0.5 meV; 1e-9 | graded |
+| Contacts with a velocity | minority electrons through a base to a contact of velocity S, n₀(e^(V/V_T) − 1)/(W/D + 1/S); a Schottky diode's thermionic emission, short of A*T²e^(−φ_B/V_T) by its depletion region in series (J/J_TE 0.93–0.97), swept as built cold | 1e-9; 1e-6 | contact-links |
+| Fermi–Dirac statistics | 𝓕_(±1/2) against mpmath; a degenerate n⁺/n junction's V_bi, on any grid; a degenerate n⁺p diode against an independent BVP | 2e-14; 1e-12; 1e-4 | statistics |
+| Charged pore | conductance against salt as Teorell–Meyer–Sievers, down to its plateau; the zero-current potential across a salt gradient; a symmetric pore's I–V odd | 1e-2; 5e-3 to 1e-4; 1e-9 | pore |
+| Cell membrane | between resolved layers, the chord resting potential, its own drop at C_eff/C_m, its RC impedance; GHK permeabilities at Goldman's voltage; with the Na⁺/K⁺ pump in a closed cell, Mullins–Noda and Cl⁻ at Nernst; the pump's static head 3Δμ̄_Na − 2Δμ̄_K = ΔG_ATP | 0.3 µV; 1e-4; 1e-4 of \|Z\|; 0.3 µV; 1e-9; 1e-9 | membrane, face-reactions |
+| Hodgkin–Huxley gates | each gate at α/(α + β) of the membrane's drop; a space-clamped axon's rest and modes against HH's ODE; the axon fitted bath to bath at rest; its impedance at rest (Cole's inductive axon) as the grid resolves | 1e-12; 3 µV, 1e-4–3e-4; 0.01 mV; 3e-4 | hh, api-examples, axon |
+| Cable | input impedance coth(L/λ)·λ/κ, second order in the grid; a subthreshold step spreading as the sealed cable's transient; a myelinated axon's spike, node by node, against a compartmental cable | ratio 4; 3e-3; 0.2 µs | cable, saltatory |
+| Liquid junctions | one salt: Henderson, Planck and the steady junction agree; mixtures: Henderson against JPCalc's published values, the steady junction against Planck by shooting, Planck against LJPcalc and JLJP; a free-diffusion junction constant in time, between the two | 1e-6; 0.015 mV; 2e-4 mV; 0.02 mV; 5e-3 mV | junction |
+| Concentration polarization | i = i_lim tanh(V/4V_T), and its inverse at a held current; the anion a conserved spectator | 2e-4 of i_lim; 1e-4 V_T; 1e-12 | silver-cell |
+| Butler–Volmer electrode | its closed form and Tafel slopes; Nernst at rest, each face's affinity zero | 2e-3; 5e-3; 1e-9 | electrode |
+| Marcus–Hush–Chidsey electrode | its integral and slope against mpmath at 30 digits; mixed kinetic/diffusion control, saturating below the limiting current | 1e-13; 5e-4 | marcus |
+| Surface species at a face or port | a tethered couple's Nernst coverages and kept total; Laviron's voltammogram (peak F²νΓ/4RT, 90.6 mV wide) and adsorption impedance; a Langmuir electrosorption isotherm; hydrogen evolution's Volmer–Heyrovsky coverage, its bare fraction down to 5e-14 | 1e-9, 1e-12; 2e-3, 5e-3; 1e-3; 1e-10; 1e-11 | surface, port-surface |
+| A floating electrode | a redox couple's rest potential read through its wire, on any grid | 1e-12 V | wire |
+| Ion transfer, permeation | Butler–Volmer ion transfer at a pinned face; a neutral species' permeability, N = Δc/(L/D + 1/P), exact on any grid | 1e-8; 1e-10 | face-reactions, contact-links |
+| Mass action | c(H⁺)c(OH⁻) = K_w with H₂O fixed; its relaxation in time; iron's Wagner–Traud mixed potential | 1e-9; 2e-6; 1e-6 V | fixed-participants |
+| Second law | what comes in equal to what is dissipated, every term ≥ 0: a forward diode (its input all electrical), a junction at open circuit on chemical input alone, silver electrodes with a bipolar plate, a port behind a conductance | 1e-10 | secondlaw |
+| Time integration | BE first order and BDF2 second on a diode ramp; closed isomers relaxing analytically; a blocking cell's RC time | ratios 2, 4 (±0.25); 9e-6; 4% | advance |
+| Advection and eddy mixing | the exact convection–diffusion profile, any Péclet number; D + D_mix; a binary salt's junction EMF unchanged by mixing; a mixture's from Planck's toward Henderson's against an independent BVP | 1e-10; 1e-10; 1e-5 V; 3e-7 V | flow |
+| Internal ports | de Levie's porous electrode against its closed form, second order; a window's electrode area exact on any grid, its DC capacitance; a well held through a window | 4e-6; 1e-13, 1e-5; second order | ports, port-links |
+| A thin-film transistor | the charge-sheet current, below threshold to saturation; the gate's impedance against dQ/dV | 5e-4; 1e-6 | tft |
+| Cross-sections | steady diffusion to a sphere and a cylinder, exact on any grid; Cottrell with the spherical term; a sphere filling from its surface; Debye–Hückel around a charged sphere, potential and charge | 1e-10; 3e-4; 2e-4; 1e-3, 3e-4 | geometry |
+| Impedance | passive: Re Y the dissipation, Y's Hermitian part semidefinite; Z(0) = 1/(dI/dV), C(∞) geometric; Macdonald's blocking cell (Bazant–Thornton–Ajdari's numbers); the finite-length Warburg of Ag \| AgNO₃ \| Ag; a MOS capacitor in inversion, C = dQ/dV; a junction whose current is 1e-17 of its contacts' terms | 1e-12; 1e-8, 1e-7; 1e-5; 3e-5; 1e-6; 1e-4 | impedance, impedance-devices, silver-cell, impedance-islands |
+| Non-ideal statistics | the generalised Einstein relation, N = (D/L)∫c dζ: the lattice gas exact, the others second order; Debye–Hückel's concentration-cell EMF | 1e-13; 1e-6 | statistics |
+| Intercalation host | a host slab's finite-space Warburg against its exact form; a galvanostatic charge adding I·t/F, the OCV at μ(θ), its slope | 2e-4; 1e-10, 1e-8 V, 1e-4 | host |
+| MOS oxide charge | every state shifted by −Q/C_ox in gate voltage, exactly | 1e-12 | sheet-charge |
+
+1.x's table had four rows 2.0's suite doesn't have yet: perovskite J–V hysteresis against
+IonMonger (the kit's `perovskiteCell` is planned for 2.0.0, [migration](migration.md)), a silicon
+cell's dV_oc/dT against Green's formula, the Kilic–Bazant–Ajdari crowded double layer (2.0
+refuses statistics in an analytic diffuse layer, and no test resolves a crowded one), and an
+unmyelinated axon's conduction velocity against the cable equation, which
+[against experiment](experiments.md#the-conduction-velocity-of-the-squid-axon) measures instead,
+0.4% below Hodgkin and Huxley's 18.8 m/s.
+
+## Accurate in time: advance's promise
+
+A transient's accuracy is a promise of `advance`'s, stated at its head (src2/advance.js) and
+summarised in [device](device.md#advance): at the time a call returns, each terminal current
+within `rtol` of itself, each stored amount within `rtol` of itself, each potential within
+(`rtol` + atol) RT (or, once it has moved over 40 RT, `rtol`/40 of its largest excursion), each
+held to 3×. A current or floating voltage past it refuses the call; a state past it comes back
+with the warning `advance.state-error`. The steps hold the error locally, so the promise is
+measured, not proved, and it holds where the flow forgets its errors (a decay, a relaxation, a
+response that follows its drive). Each result says how far it thinks it is off, and checking that
+on your own device is one more call:
+
+```js
+import { compile, units } from 'driftlet';
+import { ohmic, semiconductor } from 'driftlet/kit';
+
+// A silicon diode switched from 0 to 0.5 V, read 20 ps later: at the default rtol, and 100× tighter
+const dev = compile({
+  T: 300,
+  library: [semiconductor('Si')],
+  regions: [
+    { name: 'n', material: 'Si', length: units.um(1), donors: units.perCm3(1e17) },
+    { name: 'p', material: 'Si', length: units.um(1), acceptors: units.perCm3(1e16) },
+  ],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
+  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
+  grid: { hmin: units.nm(5), hmax: units.nm(50) },
+});
+const rest = dev.solve();
+const at = (rtol) => dev.advance({ from: rest, by: 2e-11, V: { right: 0.5 }, rtol });
+const r = at(1e-3), ref = at(1e-5);
+const { current, currentError } = r.terminals.right, I = ref.terminals.right.current;
+console.log(`${current.toPrecision(5)} A/m², its own error estimate ${currentError.toFixed(1)}`); // => 1.5612e+6, -23.3
+console.log(`off rtol 1e-5's by ${(current - I).toFixed(1)}, ${(Math.abs(current - I) / (1e-3 * Math.abs(I))).toFixed(3)} of rtol`); // => -23.0, 0.015
+```
+
+What's been measured:
+
+- **Fifteen devices against fixed-step references** (bench2's adaptive advances, an SRH slab and
+  two strictly neutral salt cells, each against fixed-step BDF2 on a doubling grid,
+  Richardson-extrapolated): the worst error over currents, voltages, potentials and amounts at four
+  times a run, over its promised scale, is 1.50 at `rtol` 1e-3, 1.00 at 1e-4 and 1.49 at 1e-6, each
+  a current, every potential and amount under 0.2 (the head's figures, from
+  ~/.cache/driftlet-claude/2.0/advance-accuracy and its reruns).
+- **A fuzzer of the promise**, `npm run promise2` (bench2/promise.js), in CI: random devices from
+  stress2's families and a closed autocatalytic film, under jumps, ramps, sines, staircases, held
+  currents, chains of calls, regrids, series resistances, ports and `rtol` from 1e-8 to 1e-3, each
+  judged against two tighter references whose steps are capped (so that they can disagree), against
+  twin starts a rounding apart, and, at rest, against the start itself, an exact answer. At its CI
+  size (20 cases a family and six seeds, at bdc6032, 243 s): of 166 cases, 139 kept, 6 said (a
+  warning names what is past the promise), none breached, 21 not judged (20 refused by advance, one
+  without a reference). The worst kept: a potential at 1.80× its scale, a current at 1.32×. A long
+  run (150 a family) earlier that day found one silent breach, a start from a solve's state read
+  within a few dielectric times at `rtol` under 1e-5, off by rounding up to 90×; it is fixed
+  (40c8e9f), and is now one of the fuzzer's seeds.
+- **Where it doesn't hold.** On a limit cycle the phase error grows with time (the Brusselator's
+  cycle ran fast by 8e-5 of t at the default `rtol`; the state's carried error says so,
+  `advance.state-error`, once past 3×). A growing mode started near its unstable steady state can
+  be stepped over and damped (the Brusselator past its Hopf, started 1e-4 off, came back at its
+  steady state, ok); a call whose steps followed an oscillation into its end state warns
+  (`advance.unstable-rest`), and `stability()` on a rest state says whether a mode grows there.
+- **`promise: false`** is per-step control at `rtol`, 1.x's, with no claim beyond each step:
+  for a page's animation. On the Fe³⁺/Fe²⁺ CV it ran within 1.0e-3 of the promised trace's peak, on
+  the axon's spike within 2.5 mV (test2/advance-promise-off.test.js).
 
 ## Robust: random devices
 
-The validation suite shows driftlet is right where it converges. Whether it converges, on
-devices nobody tuned it for, is what `npm run stress` tests. It builds random but plausible
-devices in six families:
+The validation suite shows driftlet is right where it converges. Whether it converges, on devices
+nobody tuned it for, is what `npm run stress2` (bench2/stress.js) tests. It builds random but
+plausible devices in six families, case k the same draws as 1.x's stress case k:
 
 | Family | What's drawn |
 |---|---|
@@ -108,177 +169,122 @@ devices in six families:
 | MOS capacitors | Si, Ge or GaAs, doped 1e15–1e18 cm⁻³; oxide 1–20 nm; Au, Al or Pt gate at any flat-band offset; with or without generation |
 | Electrolyte cells | one to three salts from the data library's ions, 0.1 mM–1 M, 1 µm–1 mm; double layers resolved or strictly neutral; bath, reversible or blocking electrodes |
 | Electrodes | Ag, Cu or Zn deposition, or Fe³⁺/Fe²⁺ on platinum, with Butler–Volmer kinetics over four decades of k₀; with or without a supporting salt; against a second electrode or a bath |
-| Reacting solutions | complexations (Na⁺ + A⁻ = NaA, B + A⁻ = BA⁻, …) in 2–3 regions whose faces block some species, so conserved combinations overlap; against a bath, another bath, closed or a K⁺ electrode; sometimes an electrode at no current reducing a closed M⁺ |
+| Reacting solutions | complexations in 2–3 regions whose faces block some species, so conserved combinations overlap; against a bath, another bath, closed or a K⁺ electrode |
 | Liquid junctions | two mixed solutions, 1 µM–1 M, sharp or graded, at open circuit |
 
-Each device goes through what a user would do with it: a cold solve at no bias, and one at a
-bias; a warm sweep to that bias; open circuit, where it's lit; a current drive (a fraction of
-what passes at 1 V); a MOS capacitor's back contact moved under its biased gate; a transient
-after a voltage step; and the impedance about equilibrium, from far below its slowest relaxation
-to 1 GHz. Every result is judged by `check()`, and by what must hold whatever the device:
-levels flat at equilibrium with no current, warm and cold solves agreeing, the current driven
-being the one passed, the impedance passive (to 1e-3 of |Z|) and, at low frequency, equal to
-the steady dI/dV where it says it's resolved (`relError` under 1%), a MOS capacitance never above its oxide's, and its gate charge with the back
-contact moved what it is with the gate moved the other way. Each case is seeded from its family and index, so
-any failure reruns alone (`npm run stress -- semi 79`).
+Each device goes through what a user would do with it: a cold solve at no bias and at a bias; the
+same device on a grid twice as fine and with its species listed in reverse; a warm sweep to that
+bias; open circuit where it's lit or its electrodes differ, a current drive (a fraction of what
+passes at 1 V), a MOS capacitor's back contact moved under its biased gate; a transient after a
+step; and the impedance about equilibrium, from 1 µHz to 1 GHz. Every result is judged by a second
+route, never by its own say-so: `check(r)`; levels flat with no current at equilibrium; warm and
+cold solves agreeing; the current driven being the one passed; the impedance passive (to 1e-3 of
+|Z|) and a MOS capacitance never above its oxide's; and the four drivers against each other at
+the biased state (below). Each case is seeded from its family and index, so any failure reruns
+alone (`npm run stress2 -- semi 4`).
 
-At 500 devices per family (about five minutes on a desktop), 16,379 of 16,381 scenarios pass:
+At CI's 40 cases a family (bench2/stress.json, saved on 3 December on Node 22; the run takes
+about 4½ minutes on two workers), 1,942 of 1,997 scenarios pass:
 
-| Family | Cold at 0 V | Cold at bias | Species reversed | Warm sweep | Open circuit, current or back contact | Transient | Impedance |
-|---|---|---|---|---|---|---|---|
-| Semiconductor stacks | 500/500 | 500/500 | 500/500 | 499/500 | 105/105 | 500/500 | 395/395 |
-| MOS capacitors | 500/500 | 500/500 | 500/500 | 500/500 | 500/500 | 500/500 | 500/500 |
-| Electrolyte cells | 500/500 | 500/500 | 500/500 | 500/500 |  | 500/500 | 381/381 |
-| Electrodes | 500/500 | 500/500 | 500/500 | 500/500 | 500/500 | 500/500 | 500/500 |
-| Reacting solutions | 500/500 | 500/500 | 500/500 | 500/500 |  | 500/500 |  |
-| Liquid junctions |  |  |  |  | 500/500 | 499/500 |  |
+| Family | Cold at 0 V | Cold at bias | Grid (1%) | Species reversed | Warm sweep | Open circuit, current or back contact | Transient | Impedance | Drivers agree |
+|---|---|---|---|---|---|---|---|---|---|
+| Semiconductor stacks | 40/40 | 40/40 | 37/40 | 40/40 | 40/40 | 11/11 | 40/40 | 29/29 | 80/80 |
+| MOS capacitors | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 80/80 |
+| Electrolyte cells | 39/39 | 39/39 | 38/39 | 39/39 | 39/39 | 7/8 | 39/39 | 29/29 | 86/86 |
+| Electrodes | 28/33 | 28/33 | 18/28 | 28/28 | 28/33 | 28/43 | 28/33 | 28/33 | 81/81 |
+| Reacting solutions | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 15/15 | 40/40 |  | 120/120 |
+| Liquid junctions | 40/40 |  |  |  |  |  | 40/40 |  | 80/80 |
 
-(Impedance only where the device has an equilibrium to linearise about; open circuit only for
-lit cells.) The MOS back contact came last: before steady solves held a group of reacting
-carriers flat where it reaches one contact alone, 43 of the 500 failed it, 5 of them silently
-(a gate charge up to 2× off). Of the two that fail, one is among the known limits below, a junction on a grid far too
-coarse for its double layers; the other is a diode whose current, a small difference of large fluxes, a warm sweep
-reaches to 1.8e-6 of what a cold solve does, against the 1e-6 the check asks: Newton's tolerance, not the physics
-(its own current varies 2.8e-6 along the device, its balances converged).
-`bench/stress.json` keeps the summary, and CI runs `npm run stress -- --check` against it: any
-scenario failing that passes there fails the build.
+(A case whose open circuit fails goes no further, so a family can count under 40; impedance only
+where there's an equilibrium to linearise about. 167 of the passes are unsure, a check with nothing
+to decide: a mode the terminal can't see, a grid change under its floor.) Every failure is a
+refusal that says why, or the grid check finding a result off by more than 1%:
 
-Most of what driftlet's numerics do differently began as a failure here: the impedance's
-current read across the quietest cut of the device rather than at the contact, GMRES judged by
-its true residual, blocked species held flat in steady solves, continuations for a current drive
-and for light, and Newton refining its solves where a factorisation loses a mode, with an exact
-$`J \cdot v`$.
+- **14 grid checks**: on a grid twice as fine, a current or a charge moves by 1–32% (3 stacks, 1
+  cell, 10 electrodes). The result was right for its grid, and its grid too coarse; `check(r)` is
+  how you find that.
+- **10 electrode devices** are refused somewhere because a face's analytic diffuse layer needs an
+  edge cell wider than its exclusion at the state reached (5 from cold, 3 at a biased state, 2 at
+  open circuit): 2.0 states that mesh condition and refuses a grid that breaks it, where 1.x
+  answered on these grids. The refusal names the face, the width it has and the width it needs.
+- **6 open circuits**: a Newton stall in a cell and in four electrode devices, and a singular
+  system in one.
 
-## Conserved: the law sweep
+1.x's stress test ran 500 cases a family (16,379 of 16,381 passing); 2.0's hasn't been run at that
+size. Its CI runs `npm run stress2 -- --check`: any scenario failing that passes in the summary
+fails the build.
 
-A steady solve replaces one redundant equation per conserved combination with the combination's
-amount (see [numerics](numerics.md#the-steady-system)). A combination left out, or weighed wrongly,
-gives a state that converges and is steady but holds the wrong amounts, which only a transient
-from the same start shows. `npm run lawsweep` builds 978 small devices in three families. The first, 810, combine the features at the
-edges of that bookkeeping: a floating, resistive or held electrode, with or without a
-capacitance, with adsorbates or an immobile species that adsorbs; a second floating electrode
-or a membrane capacitor; a capacitive or ion-passing contact at no current; a face that blocks
-an ion or makes an immobile species. Each is solved directly and run as a transient for 1e6 s,
-and where the transient converged, finished and moves no further over 100× as long, the two
-must agree on every species' amount, every surface's sites and every floating terminal's
-voltage. The second, 60, put an immobile S⁺ beside what carries it (a face that passes it, a port
-at I = 0 that links it, an electrode it adsorbs on) with a capacitive contact passing K⁺ (at
-I = 0 or behind a resistance) and K⁺'s complex with a closed L⁻, each where a cold review of
-`src/laws.js` found a law kept wrongly. The third, 108, are round 11's F5 and its relatives: a
-floating metal whose fast couple runs at what a slow couple and a slow transfer into the pool
-beside it allow, far below the fast couple's round-off (at I = 0, a set current or behind a
-resistance, in either listing), run as transients to 1e16 s, since they settle over ~1e15.
+## Consistent: the laws and the drivers
 
-Every reaction starts at its equilibrium. On 1.2.1, 675 devices are built (135 combinations
-repeat others); 579 agree, and 83 transients fail to converge. In the other 13 the transient
-is the one that's off: it loses a conserved K⁺ total in proportion to its tolerance (3e-5 of it
-at tol 1e-9) when a capacitive contact, a membrane capacitor and a held electrode share the
-device, where the steady solve keeps it to round-off. The sweep found its first law the day it
-was written (an immobile species adsorbing on an electrode over part of its region); Gemini 4
-Argon's review found nine more by hand (one through a device it suggested), and a cold review
-of `src/laws.js` against its contract alone five more (an immobile species linked across a face,
-or by a port; two node-by-node laws sharing a row; a capacitive contact's charge in a second law,
-and in a time step's reading of its current), none of them in the sweep's devices. Each is now in
-`test/laws.test.js`. On the code before those fixes the second family has 14 devices that
-disagree (a port's voltage at 0 for −1.42 V, θ 0.05 for 0.015, a contact 24 mV off); after, none,
-26 agree and 34 transients fail (see the roadmap). The first family's laws come out unchanged by
-the fixes, device by device, so its results above stand. On 1.2.2 the whole sweep, 870 devices,
-gives the same: 605 agree, 117 transients fail, and 13 differ, each a capacitive contact beside a
-membrane capacitor where the transient loses K⁺. Since a face out of equilibrium in `c0` starts
-in it (1.2.3), 607 agree and 115 fail, the same 13 differing. Those 13 were a missing derivative:
-a contact's current, read from its end box, didn't take the membrane port's voltage that reaches
-it (a cold review of `src/boundaries.js`), so Newton stopped short in a way the tolerance set. With
-it in (1.2.7), the transient settles on the steady state to 1e-14 V, in a third of the steps, and
-648 agree, 87 transients fail, none differ. Those that failed were the sweep's own devices asking
-too much: their capacitors started uncharged 1.4 V from where their links hold them, which a
-transient can't follow (it says so, and `solve()` first works). With each capacitor's zero
-charge measured from the bath's φ, so that it starts near its steady state (and a transient that
-can't keep tol 1e-9, from a floating double layer's rattle at short steps, run at 1e-7), all 735
-agree, none fail, none differ (2 Nov 2026). Of the third family, 20 settled off (up to 80 mV)
-before a metal's and a reaction-fed pool's balances were summed to their rates; with them, all 843
-agree.
+**The laws.** 2.0 differentiates every law by dual numbers, so a Jacobian entry is the law's own
+derivative rather than a hand-written one. src2/probe.js holds each compiled model to what its
+physics requires, at random admissible states: each law's slopes against its duals and against
+central differences, and the assembled $`J \cdot v`$ against central differences of the residual;
+the second law per kind (every dissipative channel's rate the sign of its affinity, coupled
+channels' Onsager matrix symmetric and semidefinite); both gauges (a shift of every potential, and
+a shift of a reference that no reaction sees, change nothing); every store's amount rising with its
+own level; and each transport law exact for drift–diffusion where it claims to be. Every feature's
+test passes its devices through them, and test2/slice-probes.test.js shows each probe failing on a
+record broken on purpose.
 
-## Consistent: the derivatives
+**The drivers.** test2/consistency.js asks four of the five verbs the same question at one steady
+state: the DC admittance from `impedance` against fresh solves and against `branch`'s slope; the
+leading mode's rate from `stability` against `advance` carrying a kick along it, projected with
+the mode's left vector; and the conserved amounts held along `branch` and `advance`. It runs on
+the suite's devices (test2/consistency.test.js) and, in stress2, at every biased state: 527 of 527
+scenarios agree.
 
-A Jacobian entry that's wrong still converges to the right answer, its residual being right, so
-no test of answers sees it: it shows only as Newton taking longer, or failing on a harder device.
-`test/jacobian.test.js` compares the whole Newton system, column by column, with central
-differences of its own residual, on ten devices that between them write every law's row (flat
-stretches, affinities, amounts kept in balance rows and in circuit rows with an electrode's or a
-contact's charge, node-by-node laws with a surface, metals' charges), crowded statistics, face
-and port reactions and floating terminals. It checks inside a real `solve()` and a real
-`advance()`, at their second assembly, each in the unknowns Newton solves for there (a time step's
-charge rows included). It came from a cold review of `src/lawRows.js`, which found a node-by-node
-law's row keeping a port reaction's ∂/∂V (an extra Newton iteration, the answer the same); broken
-once each way (that entry back, a storage term 0.1% off in either time-step path), it fails.
+## Measured cost: bench2
 
-## Measured: how much the tests see
+`npm run bench2 -- --check`, in CI on every push, runs 80 cases on 15 devices (cold and warm
+solves, adaptive and fixed-step `advance`, `impedance`, `stability` and `branch`) and compares
+their deterministic counters (factorizations, Newton iterations, steps) with bench2/baseline.json.
+A counter more than 2% worse fails; one that improves is re-saved in the same commit as the change.
 
-A mutation run makes one small slip at a time in a module (an operator flipped, a comparison
-loosened, a statement dropped, a 0 for a 1), runs the tests on it, and counts the slips no test
-fails. On 18 Oct 2026, 120 of them, sampled from `src/laws.js` and `src/lawRows.js`'s 1420: 69
-failed a test, and 51 got through. Each of the 51 was then looked at:
-- In `src/laws.js` (29): 20 change no law on any of the law sweep's 735 devices, 2 only a
-  workspace's size, and 6 change laws on 12 to 635 of them while every answer stays right (the
-  islands', which Newton seldom needs; a λ read only by long steps). One changed the answers: it
-  held a capacitive contact's charge in the wrong law, and 85 of the sweep's devices came out
-  wrong, with all 470 tests passing. Its device is now in `test/laws.test.js`.
-- In `src/lawRows.js` (22): the Jacobian test had never seen islands' rows, a long step that
-  reads a law by its change, or a law with a surface or a capacitive electrode in a time step.
-  With them in (a charged pore, three of the sweep's devices), 6 more fail. Of the 16 left, 6
-  change nothing (a bound the loop never reaches), 1 only a heuristic's estimate, 2 the pivoting
-  of the small dense solve (robustness only), and 7 are narrow paths no device here takes: two
-  floating electrodes whose law counts the other's charge, an equilibrium face inside a flat
-  stretch, a contact's law read by its change.
-
-A slip that gives the right answer by another route isn't a gap; what the run found that was,
-was one wrong answer the sweep sees and the suite didn't, and a test that had never looked at
-two of the paths it claimed.
-
-## Hard cases
-
-`npm run hard` keeps a corpus of named cases that were hard once (sharp 3 M | 1 µM junctions on
-short steps, an inversion layer filling over minutes, a solar cell's open circuit on a 0.25 nm
-grid, corroding drops), with their step and factorisation counts against a committed baseline,
-so a change that makes one worse shows.
+1.x had three more instruments that 2.0 hasn't rebuilt: a law sweep (transients against steady
+solves on ~1,000 devices, for each conservation law's amount), a mutation run over its law modules,
+and a corpus of once-hard cases. They ran against 1.x's solver, and their findings are 1.x's.
 
 ## Known limits
 
-- **A population held only through couplings far below double precision** is solved in steady
-  state by refining Newton's solves, as far as its own equations resolve it: a bipolar stack's
-  floating base at bias (a p⁺ base whose holes are held ~1e14 more weakly than they move within
-  it) is, and a closed Fe³⁺/Fe²⁺ cell driven by a current near its limit, where Fe³⁺ falls 20
-  orders below Fe²⁺, is found as the held voltage that passes it. Where a solve fails, its warning
-  says where it lost its digits (a transient gets there). A region held only through its faces (by
-  conductances 1e-24 of its own, or by neighbours conducting 1e20 times less) is solved directly
-  through its balance summed over it, where its own fluxes cancel exactly
-  ([islands](numerics.md#steady-state)): its current comes out right to ~1e-15, where it was
-  up to 16× off. A region with reactions in it is summed with their rates, and one behind further layers (a
-  base with a fourth layer beyond it) through them; a population held that weakly
-  within a region isn't covered, and its solve can still converge to the wrong level; the terminal currents then
-  don't add up, which is the thing to check. A species fed only at rates (a port's channels, a
-  contact's conductance: no equilibrium link anywhere to hold its level) is checked as a whole: a
-  converged steady state takes in none of it on balance, to 1e-6 thermal units of what its links
-  respond with, and a root that doesn't is refused, the solve going on to its next stage (a
-  myelinated axon's Na⁺, sealed in by its channels' h gates at +0.42 V, had converged cold at
-  2e10 mol/m³, 35 thermal units from where they balance, its terminal currents off by only 6e-8
-  of the largest).
-- **The impedance is resolved to about 1e-4 of |Z|** where its solves are hardest: the real
-  part of a nearly ideal capacitor (a closed redox cell with almost none of one partner), 1e-7 of
-  |Z|, can come out slightly negative. Its DC limit matches the steady dI/dV in every stress case.
-- **Strictly neutral regions on very short steps** lose digits at a neutral face between very
-  different solutions (3 M against 1 µM at steps of 1e-11 s).
-- **An unresolved double layer** (a cell coarser than the Debye length) gives a charge that
-  depends on the grid, and in a sharp junction between very different solutions can stop a
-  transient; the solution warns. So does a steep profile on too coarse a cell.
-- **A surface covered to a bare fraction below ~1e-10** barely affects anything any more, and
-  far below that the solver struggles with it (a fill transient stalls near 1e-40); the solution
-  warns, and suggests a less stable film.
-- **Currents below ~0.1 nA/m²** (a GaAs junction's leakage without recombination) aren't resolved
-  between solves; such a current is zero for any practical purpose.
-- **A failed solve says so:** `converged: false`, with a warning naming where the system lost
-  its digits, or which current no voltage reaches. In these tests, every steady state and
-  transient reported converged has passed `check()` and the invariants above.
+These are measured on 2.0, each with how.
+
+- **A grid too coarse for an analytic diffuse layer is refused.** The edge cell beside a face's
+  layer must be wider than the layer's exclusion, about λ_D(1 − sech(zs/2)) at a drop s in thermal
+  units; at 10 mM and 135 mV a 5 nm edge cell is refused. In stress2 it refuses 10 of 40 electrode
+  devices somewhere. The message names the face and the width needed: give the region a larger
+  `hmin` there.
+- **A grid too coarse elsewhere** gives a result right for its grid. A resolved double layer on
+  cells wider than its 1% law is warned (`grid.debye`), a pn junction on 100 nm cells too (its
+  current 2–4% off: test2/grid-layers.test.js); `check(r)`'s grid item measures the rest. 14 of
+  stress2's 187 grid checks move by more than 1%.
+- **A cold solve can stall where the same physics spelled another way converges.** The squid
+  membrane of [against experiment](experiments.md#the-resting-potential-of-the-squid-axon), with
+  each bath read by Cl⁻ instead of by φ, stalls cold in two of nine solutions and with Na⁺ blocked,
+  "Newton stalled", its worst row φ at the membrane's plane; read by Cl⁻ on a graded grid (hmin
+  50 nm, hmax 200 nm) it stalls even at rest in sea water, which read by φ converges on either
+  grid. In stress2, 6 of 44 open circuits fail this way or singular. What to try: another reference for a bath, a uniform grid, or
+  a warm start from an easier device (solve it, `dev.edit` the change, `carry` the state).
+- **A MOS gate step of volts can be refused under the promise.** stress2's MOS 17 (Ge, on 35 nodes,
+  stepped from +0.98 to −2.57 V) is refused at the default `rtol`, "their currents have no error
+  estimate (the left solve for left's Ramo weight: stalled)", on 71 nodes too; at
+  `rtol` 5e-8 it spends advance's step budget, 99,981 steps, before 1e-13 s (test2/messages.test.js
+  holds that message). Under `promise: false` it runs, in 1,348 steps. Measured on 4 December, on
+  24a1a3c.
+- **Limit cycles and growing modes** (above, under the promise): the phase drifts in proportion to
+  `rtol`, and a growing mode near its steady state can be damped by long steps.
+- **A surface's bare fraction keeps its digits.** 1.x's limit here (a bare fraction under 1e-10
+  warned of, and a fill transient stalling near 1e-40) is gone: hydrogen's bare fraction is held to 5e-14 within 1e-11 of the
+  closed form (test2/port-surface.test.js), and a tethered couple 1 − 1e-15 covered keeps its total
+  (test2/polarization.test.js).
+- **A failed call says so.** A call that can't answer returns `ok: false` with its `reason`, and
+  reading a failed result's state or readouts throws that reason (`ResultError`), so a script that
+  never tests `ok` stops at its first read. A converged steady state whose distance from the root
+  couldn't be bounded warns (`solve.unbounded`); a transient state past its promise warns
+  (`advance.state-error`); `stability` answers `undecided` where it can't decide; each impedance
+  point carries its own `ok` and `roundoff`. In stress2 at CI's size, every result reported ok
+  passed `check(r)`'s ledgers and second law and the invariants above; the 14 grid checks are the
+  only failures among them.
 - What driftlet doesn't model at all (more than one dimension, cross-diffusion, heat, optics,
-  field-dependent mobility, impact ionisation, tunnelling, ballistic transport) is in the [README](../README.md#what-it-doesnt-do), and open
-  numerical work in the [roadmap](../ROADMAP.md).
+  field-dependent mobility, impact ionisation, tunnelling, ballistic transport) is in the
+  [README](../README.md#what-it-doesnt-do), and open numerical work in the [roadmap](../ROADMAP.md).
