@@ -52,6 +52,11 @@ test('every verb through the worker is the device here, to the last bit: solve, 
     assert.equal(a2.start, 'from');
     same(await there.solve({ from: a2.state, I: { right: a2.terminals.right.current } }), here.solve({ from: b2.state, I: { right: b2.terminals.right.current } }), 'a held current from a state');
     same(await there.impedance({ from: a2, f: [1e3, 1e6] }), here.impedance({ from: b2, f: [1e3, 1e6] }), 'impedance');
+    // (its profiles, each point's response inside the device: plain typed arrays, and r.profiles's rename armed again)
+    const zp = await there.impedance({ from: a2, f: [1e3], profiles: true });
+    same(zp, here.impedance({ from: b2, f: [1e3], profiles: true }), 'impedance with profiles');
+    assert.ok(zp.points[0].profile.c['e-'].re instanceof Float64Array);
+    assert.throws(() => zp.profiles, (e) => e instanceof ResultError && /r\.points\[k\]\.profile/.test(e.message));
     same(await there.stability({ from: a2, modes: 2 }), here.stability({ from: b2, modes: 2 }), 'stability');
     same(await there.branch({ from: a2, terminal: 'right', to: 0.5 }), here.branch({ from: b2, terminal: 'right', to: 0.5 }), 'branch');
     const adv = { by: 1e-9, V: { right: 0.45 }, record: { every: 2.5e-10 }, promise: false };

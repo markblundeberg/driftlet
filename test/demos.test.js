@@ -642,27 +642,6 @@ test('the sitemap lists every demo page', () => {
   assert.deepEqual(listed.sort(), readdirSync(demos).filter((f) => f.endsWith('.html')).sort());
 });
 
-test('demos/double-layer-starter.html: its checks hold, as the page says', async () => {
-  const html = readFileSync(join(demos, 'double-layer-starter.html'), 'utf8');
-  const script = /<script type="module">([\s\S]*?)<\/script>/.exec(html)[1];
-  const at = (path) => pathToFileURL(join(root, path)).href;
-  const head = script.slice(0, script.indexOf('// The page:')).replaceAll("'../src/", `'${at('src/')}`);
-  assert.ok(head.length > 1000 && !/document\./.test(head), 'the page-free part of its script');
-  const { devices, solveAt, gouyChapman, kilicBazantAjdari } = await import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { devices, solveAt, gouyChapman, kilicBazantAjdari };`).toString('base64')}`);
-  // "At ψ = 0.1 V ... 0.1272 C/m², Gouy–Chapman's ... to 0.04%; with crowding, 0.1063 C/m², ... to 0.05%"
-  const ideal = solveAt(devices.ideal, 0.1), crowded = solveAt(devices.crowded, 0.1);
-  assert.ok(ideal.converged && crowded.converged);
-  assert.equal(ideal.contacts.left.D.toFixed(4), '0.1272');
-  assert.equal(crowded.contacts.left.D.toFixed(4), '0.1063');
-  assert.ok(Math.abs(ideal.contacts.left.D / gouyChapman(0.1) - 1) < 5e-4);
-  assert.ok(Math.abs(crowded.contacts.left.D / kilicBazantAjdari(0.1) - 1) < 6e-4);
-  // "positive ψ charges the electrode positive and draws Cl⁻"; "4.9 M of counter-ions at the wall at 0.1 V"; "capped at 4.8 M"
-  assert.ok(ideal.c['Cl-'][0] > ideal.c['Na+'][0]);
-  assert.equal((ideal.c['Cl-'][0] / 1000).toFixed(1), '4.9');
-  const full = solveAt(devices.crowded, 0.3);
-  assert.ok(full.c['Cl-'][0] / 1000 < 4.85 && full.c['Cl-'][0] / 1000 > 4.8);
-});
-
 test('demos/charging-starter.html: its checks hold, as the page says', async () => {
   const html = readFileSync(join(demos, 'charging-starter.html'), 'utf8');
   const script = /<script type="module">([\s\S]*?)<\/script>/.exec(html)[1];

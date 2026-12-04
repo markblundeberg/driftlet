@@ -71,7 +71,7 @@ test('a failed result (D4): its reason; a readout it lacks throws with the reaso
   assert.match(bad.reason, /^Newton did not converge in 1 iterations/);
   for (const k of ['terminals', 'phi', 'c', 'interfaces', 'time']) assert.throws(() => bad[k], (e) => e.name === 'ResultError' && e.message === `solve failed, so it has no ${k}: ${bad.reason}`);
   const posted = JSON.parse(JSON.stringify(bad));
-  assert.deepEqual(Object.keys(posted).sort(), ['diagnostics', 'kind', 'ok', 'reason', 'start', 'warnings']);
+  assert.deepEqual(Object.keys(posted).sort(), ['diagnostics', 'kind', 'ok', 'reason', 'species', 'start', 'warnings']);
   assert.equal({ ...bad }.reason, bad.reason);
   structuredClone({ ...bad });
   const on = dev.solve({ V: { right: 0.3 } });

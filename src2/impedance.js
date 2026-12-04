@@ -138,7 +138,17 @@
 // currentTol (1e-6); stateRtol (1e-11) and stateAtolRT (1e-13), the steady state's check (Newton's
 // own), each at most 1e-6.
 //
-// Hooks, for profiles and tests: options.response({ q, omega, terminal, x, xLo, correction, pins })
+// Profiles (options.profiles, one driven terminal): each ok point carries profile, its response in
+// the result's own readouts (mode-shapes.js impedanceShapes: phi, mu, c per node, terminals,
+// interfaces, electrodes, ports, as a stability mode's profile), per volt of the driven terminal's
+// δV at that ω (a held voltage's column as solved, per δV̂ = 1 over V_T; a held current's column
+// divided by the δV it makes, so both are one response: the current reads Y per volt either way, and
+// per unit current a profile is profile·Z), or behind a resistance per volt of its source, as Y is
+// (the terminal's own δV then 1 − R·Y). Each terminal's charge where it has one: a current-held
+// terminal's from its row's storage, a voltage-held one's (its plate's) from the readback's Mq
+// stencils. A failed point has none (its reason says why).
+//
+// Hooks, for tests: options.response({ q, omega, terminal, x, xLo, correction, pins })
 // after each column's solve (x + xLo the response per unit δV̂ of that terminal: the first n
 // entries the layout's slots, then each terminal's δV̂ from index pins, then each island's level;
 // views of the call's own work arrays, valid only inside the hook); options.trace({ q, omega,
@@ -160,9 +170,10 @@ import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
 import { pairResolution, lendFlow } from './row-floor.js';
 import { islandsOf, islandBorder, factorPencil, steadyLinearization } from './linear-analysis.js';
+import { slotReadouts, impedanceShapes } from './mode-shapes.js';
 
 const OPTIONS = {
-  terminals: ['right'], laws: true, probe: true, rtol: 1e-13, xtol: 1e-12, maxSteps: 8, currentTol: 1e-6,
+  terminals: ['right'], profiles: false, laws: true, probe: true, rtol: 1e-13, xtol: 1e-12, maxSteps: 8, currentTol: 1e-6,
   islands: true, islandRatio: 1e-8, maxExchanges: 4,
   // the steady state's check: Newton's own row test (steady.js)
   stateRtol: 1e-11, stateAtolRT: 1e-13,
@@ -351,6 +362,8 @@ function impedanceRun(model, state, options = {}) {
   if (!Number.isSafeInteger(opts.maxExchanges) || opts.maxExchanges < 0) return refuse('impedance: maxExchanges must be an integer ≥ 0');
   for (const key of ['stateRtol', 'stateAtolRT']) if (!(opts[key] >= 0 && opts[key] <= 1e-6)) return refuse(`impedance: ${key} must be in [0, 1e-6] (the steady state's check)`);
   if (!(opts.islandRatio > 0 && opts.islandRatio < 1)) return refuse('impedance: islandRatio must be in (0, 1)');
+  if (typeof opts.profiles !== 'boolean') return refuse('impedance: profiles is true or false');
+  if (opts.profiles && k !== 1) return refuse('impedance: profiles are per volt of one driven terminal: drive one');
 
   // --- the steady state
   const { ws, drive, reason } = steadyLinearization(model, state, opts);
@@ -624,6 +637,55 @@ function impedanceRun(model, state, options = {}) {
   let smallestM = Infinity;
   for (const c of coefM) if (c !== 0 && Math.abs(c) < smallestM) smallestM = Math.abs(c);
   for (let j = 0; j < T; j++) if (tIm[j] && tCoef[j] !== 0 && Math.abs(tCoef[j]) < smallestM) smallestM = Math.abs(tCoef[j]); // (a reading's iω part: ω multiplies its sum before F/V_T)
+  // The response at this ω per volt of the driven terminal b's δV (a held current's slot sl ≥ 0 holds
+  // the δV̂ its column makes; a held voltage's pin is 1), in the readouts: the slots and the pins
+  // scaled by 1/(V_T·δV̂), each store's amount with its drive part, and the storage Mx (the pencil's
+  // own M and MV stencils, drive parts on the pins) that a current-held terminal's charge reads.
+  const profileAt = (b, sl) => {
+    const dr = sl >= 0 ? x.re[sl] + xLo.re[sl] : 1, di = sl >= 0 ? x.im[sl] + xLo.im[sl] : 0;
+    if (dr === 0 && di === 0) return undefined; // (refused below: the voltage doesn't move)
+    cdiv(1, 0, model.VT * dr, model.VT * di, zq);
+    const sr = zq[0], si = zq[1];
+    const scaled = (len, at) => {
+      const re = new Float64Array(len), im = new Float64Array(len);
+      for (let i = 0; i < len; i++) { const a = at(i, 're'), c = at(i, 'im'); re[i] = a * sr - c * si; im[i] = a * si + c * sr; }
+      return { re, im };
+    };
+    const slots = scaled(n, (i, p) => x[p][i]), lo = scaled(n, (i, p) => xLo[p][i]);
+    const pins = scaled(nt, (t, p) => x[p][n + t] + xLo[p][n + t]);
+    const { phi, mu, c, amounts } = slotReadouts(model, ws, slots, lo, pins);
+    const storage = { re: new Float64Array(n), im: new Float64Array(n) };
+    for (const [list, coef] of [[S.M, ws.coefM], [S.MV, ws.coefMV]]) {
+      list.forEach((st, j) => {
+        let vr = 0, vi = 0;
+        const f = st.form, d = st.drive;
+        if (f) for (let q = 0; q < f.slots.length; q++) { const r = f.slots[q]; vr += f.weights[q] * (slots.re[r] + lo.re[r]); vi += f.weights[q] * (slots.im[r] + lo.im[r]); }
+        if (d) for (let q = 0; q < d.slots.length; q++) { vr += d.weights[q] * pins.re[d.slots[q]]; vi += d.weights[q] * pins.im[d.slots[q]]; }
+        for (let q = 0; q < st.scatter.slots.length; q++) {
+          const r = st.scatter.slots[q];
+          if (r < n) { storage.re[r] += coef[j] * st.scatter.weights[q] * vr; storage.im[r] += coef[j] * st.scatter.weights[q] * vi; }
+        }
+      });
+    }
+    // a terminal held at a voltage has no row of its own: its charge (its plate's) is the readback's,
+    // Q from the Mq and MqV stencils, the iω·δQ every reading of its current carries
+    const charges = model.terminals.map(() => null);
+    for (const [list, coef] of [[S.Mq, ws.coefMq], [S.MqV, ws.coefMqV]]) {
+      list.forEach((st, j) => {
+        let vr = 0, vi = 0;
+        const f = st.form, d = st.drive;
+        if (f) for (let q = 0; q < f.slots.length; q++) { const r = f.slots[q]; vr += f.weights[q] * (slots.re[r] + lo.re[r]); vi += f.weights[q] * (slots.im[r] + lo.im[r]); }
+        if (d) for (let q = 0; q < d.slots.length; q++) { vr += d.weights[q] * pins.re[d.slots[q]]; vi += d.weights[q] * pins.im[d.slots[q]]; }
+        for (let q = 0; q < st.scatter.slots.length; q++) {
+          const a = st.scatter.slots[q];
+          if (L.terminalSlot[a] >= 0) continue;
+          charges[a] ??= { re: 0, im: 0 };
+          charges[a].re += FARADAY * coef[j] * st.scatter.weights[q] * vr; charges[a].im += FARADAY * coef[j] * st.scatter.weights[q] * vi;
+        }
+      });
+    }
+    return impedanceShapes(model, { phi, mu, c, slots, lo, amounts, storage, pins }, b, kinds[b], charges);
+  };
   const zq = new Float64Array(2);
   for (let q = 0; q < m; q++) {
     const w = omega[q], sr = rateRe?.[q] ?? 0, sAbs = rateRe ? Math.hypot(sr, w) : w;
@@ -690,6 +752,7 @@ function impedanceRun(model, state, options = {}) {
       // zero current: no product underflowed to make it)
       let silent = true;
       for (let i = 0; i < n && silent; i++) if (x.re[i] !== 0 || x.im[i] !== 0 || xLo.re[i] !== 0 || xLo.im[i] !== 0) silent = false; // (the device's slots: the driven pin is 1)
+      if (opts.profiles) point.profile = profileAt(b, held[col]);
       if (opts.response) opts.response({ q, omega: w, ...(s && { s }), terminal: model.terminals[b].name, x, xLo, correction: dx, pins: n });
       if (opts.trace) opts.trace({ q, omega: w, ...(s && { s }), terminal: model.terminals[b].name, readings: readings.map((R, r) => ({ at: R.at, re: R.sign * value[4 * r], im: R.sign * value[4 * r + 2], roundoff: resolution[r] })) });
       // the readback at every terminal (the twin a Kirchhoff check reads)
@@ -789,6 +852,7 @@ function impedanceRun(model, state, options = {}) {
     point.solve = worst;
     if (why) {
       point.reason = why;
+      delete point.profile;
       for (let a = 0; a < nt; a++) {
         for (let col = 0; col < k; col++) {
           const o = (q * nt + a) * k + col;
@@ -818,6 +882,7 @@ function impedanceRun(model, state, options = {}) {
           // (Y is right, and kept; its reciprocal is beyond the double range)
           point.ok = false;
           point.reason = `Z = 1/Y overflows at ${at} (|Y| = ${Math.hypot(yr, yi).toExponential(3)} S/m²): read Y`;
+          delete point.profile;
         }
       }
     }

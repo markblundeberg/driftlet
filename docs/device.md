@@ -310,8 +310,8 @@ interfaces: {
 | Key | Meaning |
 |---|---|
 | `dipole`, `step` | the alignment between two materials: exactly one, never defaulted |
-| `phi` | the electrostatic law where it isn't a capacitor: `'pinned'` (the default) or `'uncharged'` |
-| `capacitance` | `{ C, zeroCharge }`: a capacitor across the face (a membrane, a Helmholtz layer, a metal's face) |
+| `phi` | the electrostatic law where it isn't a capacitor: `'pinned'` (the default) or `'uncharged'` (beside a metal, no default: `'uncharged'` or a `capacitance`) |
+| `capacitance` | `{ C, zeroCharge }`: a capacitor across the face (a membrane, a Helmholtz layer, a metal's double layer) |
 | `diffuse` | `{ epsr }`: an analytic Gouy–Chapman layer on each strictly neutral side |
 | `inner` | an inner Helmholtz plane on a side, and what adsorbs on it |
 | `sheetCharge` | fixed charge on the face, C/m² |
@@ -717,13 +717,28 @@ permeability matches a conductance $`g`$ at one voltage only.
 
 ### Faces next to a conductor
 
-A conductor has no $`\phi`$, so a face beside it takes no `dipole` or `step`. It is a capacitor,
+A conductor has no $`\phi`$, so a face beside it takes no `dipole` or `step`. It has one of two
+laws, and there's no default (leaving it out is refused, naming both): a double layer, or none.
 
 ```js nocheck
-'Pt|sol': { capacitance: { C: 0.2, zeroCharge }, diffuse: { epsr: 78.4 }, reactions: [/* … */] }
+'Pt|sol': { capacitance: { C: 0.2, zeroCharge }, diffuse: { epsr: 78.4 }, reactions: [/* … */] } // a double layer
+'Pt|sol': { phi: 'uncharged', reactions: [/* … */] }                                             // none
 ```
 
-with the other side's $`\phi`$ tied to the conductor's level $`V_F`$ (the carrier's $`\bar\mu`$ as a
+**Uncharged** (`phi: 'uncharged'`) is the limit $`C \to 0`$: the face holds no charge and no
+displacement passes it ($`D = 0`$ at the electrolyte's edge, a zero-field condition on its Gauss law,
+or beside a strictly neutral one its edge's neutrality), and $`V_F - \phi_{\mathrm{edge}}`$ is free.
+Its reactions are its only law: what they take from the metal they give the solution at the same
+instant, so there is no charging current, its impedance has no $`C_{dl}`$ arc (Randles' circuit
+with $`C_{dl} = 0`$), it reads the edge's concentrations with no Frumkin correction, and at rest it
+sits at each couple's Nernst level exactly. It needs at least one reaction (with none its metal
+would be disconnected from the solution: a blocking electrode is a double layer's), and takes no
+`zeroCharge`, `diffuse`, `inner` or `surface`. It's the textbook simulation's electrode, the one
+voltammetry and the Levich line are worked out for. Beside a resolved electrolyte (ε > 0) carrying a
+current, the zero field at the wall where the bulk has one leaves a Debye-thin space charge there,
+which moves the rate's prefactor by a part in $`\lambda_D \cdot c'/c`$.
+
+**A double layer** (`capacitance: { C, zeroCharge }`) ties the other side's $`\phi`$ tied to the conductor's level $`V_F`$ (the carrier's $`\bar\mu`$ as a
 voltage): the displacement toward the other side is
 $`C \cdot (V_F - \mathtt{zeroCharge} - \phi_{\mathrm{plane}})`$, which is the conductor's surface
 charge (`electrodes['A|B'].charge`). Beside a strictly neutral electrolyte it needs `diffuse` for the
@@ -731,7 +746,9 @@ countercharge. `zeroCharge` is where the capacitor holds no charge, and it is ne
 
 - **an electrode potential against a named couple**, the form a measured potential of zero charge
   comes in: `{ E, vs: { equation, at, fixed } }`, E volts against a reference electrode of that
-  couple in the solution beside the face at the composition `at`. Against Ag/AgCl in 1 M chloride:
+  couple in the solution beside the face at the composition `at` (any of that solution's species, so
+  the bulk's composition can be given whole; it must name the couple's, every species of a statistics
+  model they're in, and with an adsorbate every ion). Against Ag/AgCl in 1 M chloride:
   `{ E: 0.2, vs: { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: -109.789e3, Ag: 0 }, at: { 'Cl-': 1000 } } }`,
   or with the kit's electrode, `{ E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 1000 } } }` (read through
   its ion and offset, as a bath's reference is; spread with its `fixed` or `equation` edited, so that
@@ -745,9 +762,7 @@ An electrode is a conductor region with `reactions` at its face, the metal's ele
 part on its side at its Fermi level, behind a contact that holds the electrons
 (`ohmic({ carriers: ['e-'], V })`). Nothing crosses a metal's face but by a reaction.
 
-Not built in 2.0 (each refused by name; 1.x had them): a face beside a conductor that holds no
-charge (1.x's `'neutral'`, its default beside a strictly neutral material), a face between two
-conductors, and a conductor's carrier continuing across its face as a species (e⁻ into a
+Not built in 2.0 (each refused by name; 1.x had them): a face between two conductors, and a conductor's carrier continuing across its face as a species (e⁻ into a
 semiconductor). A metal against a semiconductor is a [contact](#contacts): a pinned barrier, or
 `ohmic()`.
 
@@ -1469,7 +1484,7 @@ Every verb takes one options object and returns one **result**:
 - **`numerics`** holds each verb's solver internals by name; an unknown one is refused with the
   list. The knobs that are the call's own (`rtol`, `maxStep`, `budgetMs`) are at the top level.
 
-For example, a silver nitrate cell between silver electrodes: its impedance spectrum, then the
+For example, a silver nitrate cell between silver electrodes: its impedance spectrum and the salt's swing inside, then the
 current transient after a voltage step.
 
 ```js
@@ -1491,6 +1506,9 @@ const rest = dev.solve();
 
 const z = dev.impedance({ from: rest, f: [0.01, 1e4] });
 console.log(z.f.map((f, k) => `${f} Hz: ${z.Z.re[k].toExponential(3)} ${z.Z.im[k].toExponential(3)}i Ω·m²`).join('; ')); // => 3.228e-4 -2.051e-7i, 1.521e-4 -2.044e-6i
+// inside, per volt: the salt's swing at the right electrode, spanning the cell at 10 mHz, a thin skin at 10 kHz
+const zp = dev.impedance({ from: rest, f: [0.01, 1e4], profiles: true });
+console.log(zp.points.map(({ profile: p }) => `${Math.hypot(p.c['Ag+'].re.at(-1), p.c['Ag+'].im.at(-1)).toFixed(3)} mM/V`).join(', ')); // => 97.304 mM/V, 3.452 mM/V
 
 const run = dev.advance({ from: rest, by: 1, V: { right: 0.05 }, record: { times: [0.01, 1] } }); // one second, adaptively
 console.log(run.trace.terminals.right.current.slice(1).map((I) => I.toFixed(1)).join(', ')); // => 200.7, 143.7 (A/m², at 0.01 s and 1 s; row 0 is the start)
@@ -1617,13 +1635,14 @@ state given, $`Z = \delta V/\delta I`$ at one terminal, with I into the device.
 | `from` | required | a steady state (a solve's, a branch's point) |
 | `terminal` | `'right'` | the terminal excited and measured |
 | `f`, `omega` or `rates` | required, one of them | frequencies in Hz, angular frequencies in rad/s, or Laplace rates s (1/s, numbers or `{ re, im }`); a number or a list |
+| `profiles` | `false` | `true`: each point carries its `profile`, the response inside the device |
 
 | result field | what it holds |
 |---|---|
 | `f`, `omega` | the frequencies, Hz and rad/s |
 | `Z`, `Y` | `{ re, im }` over the frequencies (`Z.re[k]`), Ω·m² and S/m² |
 | `currents[name]` | every terminal's current (into the device) per volt at the excited one, S/m²: the transadmittances (a transistor's $`g_m`$ is `currents.right` with its base excited); `currents[terminal]` is `Y` |
-| `points[k]` | each frequency's own account: `ok`, its `roundoff`, where its current was read |
+| `points[k]` | each frequency's own account: `ok`, its `roundoff`, where its current was read; with `profiles: true`, its `profile` |
 
 Notes:
 
@@ -1639,6 +1658,17 @@ Notes:
   well inside its Debye length.
 - **A strictly neutral bulk has no displacement current of its own.** Above the frequency where
   it would set in (`r.neutralBulk` reads it), a warning says so, code `impedance.neutral-bulk`.
+- **The response inside, `profiles: true`.** Each point's `profile` holds the complex small
+  signal $`\delta X(x)`$ of every readout, the oscillation being $`\mathrm{Re}[\delta X(x)\,e^{i\omega t}]`$:
+  `phi` (V), `mu` (J/mol) and `c` (mol/m³) per node, each `{ re, im }`, the terminals' `V` and
+  `charge` (where a terminal has one: a plate's, a current-held terminal's), and what the device stores by name (a face's `diffuse` excesses,
+  `gates`, `theta`; an electrode's `charge`; a port's), in the shape of a
+  [stability mode's `profile`](#stability), so one reader draws both. It is **per volt of the
+  excited terminal's $`\delta V`$**, whether a voltage or a current drives it (that terminal's `V`
+  reads 1): the profile, `Y` and `currents` are one response in one unit, and per A/m² of a
+  current drive (galvanostatic) it is the profile times `Z`. Behind a series resistance it is per
+  volt of the source, as `Y` is, the terminal's own `V` then $`1 - RY`$. A species' voltage rail is `mu[name]` over $`z_i F`$.
+  A failed point has none. The silver nitrate cell under [Using a device](#using-a-device) reads one.
 
 ### stability
 
@@ -1819,6 +1849,7 @@ nodes at one x.
 | Field | Contents |
 |---|---|
 | `kind`, `ok`, `reason`, `warnings`, `diagnostics` | the verb, the test, why not, the caveats, the solver's own numbers (`diagnostics.iterations`; `.accepted`, `.rejected`) |
+| `species` | the device's species, `[{ name, z }]` in the definition's order (every result, plain data: a page typesets a name and reads its charge from it) |
 | `state`, `start`, `done`, `time` | the state (`status`, `time`, `controls`), `'cold'` or `'from'`, whether a budget stopped it, the state's clock (s) |
 | `x`, `region` | node positions (m) and each node's region index |
 | `phi` | bookkeeping $`\phi`$, V (`NaN` where undefined: a conductor, a material of neutral species) |

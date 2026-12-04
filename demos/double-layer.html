@@ -64,32 +64,36 @@
     Each ion is drawn with an offset (⌇), Na⁺ above and Cl⁻ below.</p>
 </main>
 <script type="module">
-import { Device, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
-import { build, layer, bath, aqueous, WATER_EPSR } from '../src/kit.js';
+import { compile, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src2/index.js';
+import { aqueous, WATER_EPSR } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation } from './common2.js';
 
-const RT = GAS_CONSTANT * 298.15, eps = WATER_EPSR * EPS0;
-const psi = document.getElementById('psi'), size = document.getElementById('a'), salt = document.getElementById('c');
-for (const el of [psi, size, salt]) fromQuery(el);
-const c0 = () => 1000 * 10 ** +salt.value; // mol/m³ of NaCl, at most 0.32 M: both ions must fit on the lattice
+const T = 298.15, RT = GAS_CONSTANT * T, eps = WATER_EPSR * EPS0;
 const debye = (c) => Math.sqrt((eps * RT) / (2 * FARADAY * FARADAY * c));
+const sites = (a) => 1 / (a ** 3 * AVOGADRO); // c_max: one ion per a³ (mol/m³)
 
-// Water with Na⁺ and Cl⁻, with given statistics: none (ideal), or a lattice gas (crowding). The
-// grid reaches λ/10⁶ at the wall, fine enough for even the ideal layer's sliver at half a volt.
-const def = (c, statistics) => {
+// Water with Na⁺ and Cl⁻ at c (mol/m³), ideal or on a lattice of cMax sites (crowding), against a
+// blocking electrode. The bulk holds each ion at its level there, μ° + RT ζ, with φ = 0, so the
+// electrode's V is ψ, its φ above the bulk's: ζ = ln(c/c_ref), less on a lattice ln(1 − 2c/c_max),
+// the sites the ions leave free. (The kit's bath() writes its levels through ideal statistics only,
+// so far.) The grid reaches λ/10⁶ at the wall, fine enough for even the ideal layer's sliver at half a volt.
+const def = (c, cMax) => {
   const water = aqueous(['Na+', 'Cl-']);
-  water.materials.water.statistics = statistics;
+  if (cMax) water.materials.water.statistics = [{ type: 'lattice', species: ['Na+', 'Cl-'], cMax }];
+  const free = cMax ? -Math.log(1 - (2 * c) / cMax) : 0;
+  const held = ({ name, z, cRef }) => [name, { type: 'equilibrium', offset: (water.materials.water.species[name].mu0 + RT * (Math.log(c / cRef) + free)) / (z * FARADAY) }];
   const lam = debye(c);
-  return build({
+  return {
+    T,
     library: [water],
-    stack: [
-      { V: 0, phi: 'pinned', zeroCharge: 0 }, // the electrode: φ at its face is V − zeroCharge, blocking every ion
-      layer('water', 30 * lam),
-      bath({ 'Na+': c, 'Cl-': c }, 'Cl-'), // the bulk solution
-    ],
+    regions: [{ name: 'water', material: 'water', length: 30 * lam }],
+    contacts: {
+      left: { V: 0, phi: { type: 'pinned', zeroCharge: 0 } }, // the electrode: φ at its face is V, blocking every ion
+      right: { V: 0, terminal: 'Cl-', species: Object.fromEntries(water.species.map(held)), phi: 'bulk' }, // the bulk solution
+    },
     grid: { hmin: lam / 1e6, hmax: lam / 3, ratio: 1.08 },
-  });
+  };
 };
 
 // Theory: Gouy–Chapman, and Kilic–Bazant–Ajdari with packing ν = 2c/c_max.
@@ -99,40 +103,41 @@ const kba = (v, c, cMax) => {
   return Math.sign(v) * 2 * FARADAY * c * debye(c) * Math.sqrt((2 / nu) * Math.log(1 + 2 * nu * Math.sinh((FARADAY * v) / (2 * RT)) ** 2));
 };
 
-// The electrode's charge per area: minus the diffuse layer's.
-const charge = (sol) => {
-  let q = 0;
-  for (let k = 0; k + 1 < sol.x.length; k++) {
-    const h = sol.x[k + 1] - sol.x[k];
-    q += 0.5 * h * FARADAY * (sol.c['Na+'][k] - sol.c['Cl-'][k] + sol.c['Na+'][k + 1] - sol.c['Cl-'][k + 1]);
-  }
-  return -q;
+// The two layers at one salt and ion size: each device and its charge curve, the electrode's charge
+// (its plate's, C/m²) at each ψ, each solve warm from the last, from the rest at ψ = 0.
+const layers = (c, cMax) => {
+  const one = (m) => {
+    const dev = compile(def(c, m)), x = [], y = [], states = [];
+    let s = dev.solve();
+    for (let v = -0.5; v <= 0.5001; v += 0.025) {
+      s = dev.solve({ from: s, V: { left: v } });
+      x.push(v);
+      y.push(s.terminals.left.charge);
+      states.push(s.state);
+    }
+    return { dev, states, curve: { x, y } };
+  };
+  return { ideal: one(0), crowded: one(cMax) };
 };
+// A layer at any ψ, solved from the curve's nearest point.
+const at = (layer, v) => layer.dev.solve({ from: layer.states[Math.max(0, Math.min(40, Math.round((v + 0.5) / 0.025)))], V: { left: v } });
 
-// Each device holds the electrode ψ above its own bulk φ. (The bulks differ: at the same
-// composition, crowded ions have a different activity, so a different φ against the same reference.)
-let ideal, crowded, cMax, curves;
-const at = (d, v) => (d.set({ contacts: { left: { V: d.phiBulk + v } } }), d.solve());
-const device = (statistics) => {
-  const d = new Device(def(c0(), statistics));
-  d.phiBulk = d.solve().phi.at(-1);
-  return d;
-};
-const sweep = (d) => {
-  const x = [], y = [];
-  for (let v = -0.5; v <= 0.5001; v += 0.025) {
-    x.push(v);
-    y.push(charge(at(d, v)));
-  }
-  return { x, y };
-};
+// (All above runs without a page: test2/demos.test.js checks these layers against their theory.)
+const psi = document.getElementById('psi'), size = document.getElementById('a'), salt = document.getElementById('c');
+for (const el of [psi, size, salt]) fromQuery(el);
+const c0 = () => 1000 * 10 ** +salt.value; // mol/m³ of NaCl, at most 0.32 M: both ions must fit on the lattice
+let now;
 function rebuild() {
-  cMax = 1 / ((+size.value * 1e-9) ** 3 * AVOGADRO); // one ion per a³
-  ideal = device([]);
-  document.getElementById('slice').textContent = sliceNotation(def(c0(), []), { left: 'electrode', water: 'NaCl', bath: 'bulk' });
-  crowded = device([{ type: 'lattice', species: ['Na+', 'Cl-'], cMax }]);
-  curves = { ideal: sweep(ideal), crowded: sweep(crowded) };
-  update();
+  const c = c0(), cMax = sites(+size.value * 1e-9);
+  document.getElementById('slice').textContent = sliceNotation(def(c, 0), { left: 'electrode', water: 'NaCl', right: 'bulk' });
+  try {
+    now = { c, cMax, ...layers(c, cMax) };
+    update();
+  } catch (e) {
+    // (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+    document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+    console.error(e);
+  }
 }
 const labels = () => {
   document.getElementById('psiOut').textContent = `${(+psi.value).toFixed(2)} V`;
@@ -141,28 +146,38 @@ const labels = () => {
 };
 function update() {
   labels();
-  const v = +psi.value, c = c0(), lam = debye(c);
+  if (!now) return;
+  try {
+    draw(+psi.value);
+  } catch (e) {
+    document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+    console.error(e);
+  }
+}
+function draw(v) {
+  const { c, cMax, ideal, crowded } = now, lam = debye(c);
   const [si, sc] = [at(ideal, v), at(crowded, v)];
   document.getElementById('status').textContent =
     `Debye length ${(lam * 1e9).toPrecision(2)} nm · lattice ${(cMax / 1000).toFixed(1)} M · at the wall: ideal ${(si.c[v > 0 ? 'Cl-' : 'Na+'][0] / 1000).toPrecision(2)} M, crowded ${(sc.c[v > 0 ? 'Cl-' : 'Na+'][0] / 1000).toPrecision(2)} M counter-ions`;
-  const qmax = 1.5 * Math.max(...curves.crowded.y.map(Math.abs));
-  const vs = curves.ideal.x;
+  const qmax = 1.5 * Math.max(...crowded.curve.y.map(Math.abs));
+  const vs = ideal.curve.x;
   chart(document.getElementById('charge'), {
     xlabel: 'ψ (V)', ylabel: 'electrode charge (C/m²)', ylim: [-qmax, qmax],
     series: [
       { x: vs, y: vs.map((w) => gouyChapman(w, c)), color: colors[0], width: 1.2, label: 'Gouy–Chapman theory' },
       { x: vs, y: vs.map((w) => kba(w, c, cMax)), color: colors[2], width: 1.2, label: 'Kilic–Bazant–Ajdari theory' },
-      { ...curves.ideal, color: colors[0], marker: true, width: 0, label: 'ideal ions, simulated' },
-      { ...curves.crowded, color: colors[2], marker: true, width: 0, label: 'crowded ions, simulated' },
-      { x: [v, v], y: [charge(si), charge(sc)], color: colors[3], width: 0, marker: true, label: 'now' },
+      { ...ideal.curve, color: colors[0], marker: true, width: 0, label: 'ideal ions, simulated' },
+      { ...crowded.curve, color: colors[2], marker: true, width: 0, label: 'crowded ions, simulated' },
+      { x: [v, v], y: [si.terminals.left.charge, sc.terminals.left.charge], color: colors[3], width: 0, marker: true, label: 'now' },
     ],
   });
   // The crowded layer's ionic view, Na⁺ drawn 0.3 V above the bulk and Cl⁻ 0.3 V below, so apart. The window: a few
   // Debye lengths, plus the width of the saturated layer, which holds the charge at c_max.
-  const xlim = [0, Math.min(30 * lam, 6 * lam + (2 * Math.abs(charge(sc))) / (FARADAY * cMax))];
+  const xlim = [0, Math.min(30 * lam, 6 * lam + (2 * Math.abs(sc.terminals.left.charge)) / (FARADAY * cMax))];
+  const apart = (name, to) => Math.round((to - sc.V[name].at(-1)) * 100) / 100;
   levels(document.getElementById('levels'), sc, {
     title: `the crowded layer: species voltages and standard levels, ψ = ${v.toFixed(2)} V`,
-    shifts: { 'Na+': Math.round((0.3 - sc.V['Na+'].at(-1)) * 100) / 100, 'Cl-': -0.3 },
+    shifts: { 'Na+': apart('Na+', 0.3), 'Cl-': apart('Cl-', -0.3) },
     xlim, range: [-0.95, 0.95],
     ylabel: 'voltage (V)',
   });

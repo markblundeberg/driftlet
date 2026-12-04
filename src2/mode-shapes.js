@@ -1,4 +1,4 @@
-// A stability mode's shapes in the result's own readouts (the facade's, src2/api.js): its right
+// A stability mode's shapes, and an impedance response's, in the result's own readouts (the facade's, src2/api.js): a mode's right
 // profile, what each readout does per unit of the mode's amplitude, and its left vector, the mode's
 // amplitude per unit of each stored readout added, both by the names a result reads.
 //
@@ -23,9 +23,101 @@
 // that no readout names would break the sum: then left is null and unmapped names it, never a
 // left that sums short. constrained (stability.js): a dual defined only on perturbations that hold
 // the conserved amounts fixed (an unresolved zero beside a conserved direction).
+//
+// impedanceShapes(model, raw, driven, kind, charges) → profile: the same profile for impedance's
+// response at one frequency (impedance.js, profiles: true), raw its slots scaled to one volt of the
+// driven terminal's δV (behind a resistance, of its source's), with the drive's pins:
+// terminals[name].V reads every held voltage's δV too (the driven one's exactly 1 + 0i, the others'
+// 0, at AC ground), a current-held or resistance-driven terminal's its slot's, and each terminal's
+// charge where it has one (a voltage-held one's from charges, the readback's). No left: a response
+// has no dual.
 import { FARADAY } from './constants.js';
+import { addTerm } from './kernels/sum.js';
+import { vector } from './kernels/arnoldi.js';
 
 const cplx = () => ({ re: 0, im: 0 });
+
+// A complex response of the layout's slots, (slots + lo), as r.phi, r.mu and r.c read a state, and
+// each store's change of amount: slotReadouts(model, ws, slots, lo, pins) → { phi, mu, c, amounts }.
+// pins: null where every terminal's drive is held (a stability mode), or { re, im } per terminal,
+// the drive's own part of every input (the pencil's border: a held voltage's δV̂, a held current's
+// δ(I/F)), as impedance's pencil reads it, so a held box's store and a hold's level move with it.
+// φ and μ as r.phi and r.mu read them (readout.js solution): a face's own plane (beside a diffuse
+// layer, an inner one) is no node's, a shared tie's removed side reads its kept one's (its offset a
+// constant), and a held box its hold's level. (Read as a node's, the plane's φ beside the salt cell's
+// layer was its edge's δφ: 77×.) Each store's change of amount (amounts.re[store.index]; NaN for a
+// charge's, which has no row of its own): c is the node's own material store's, amount@g:i, as r.c
+// reads it: a face's beside it (an analytic layer's excess, a conductor's surface charge, an
+// adsorbate's) books on the same row but is no concentration (read as one, the salt cell's edge node
+// read the layer's excess, −1e-8 for 9.97 mol/m³).
+export function slotReadouts(model, ws, slots, lo, pins = null) {
+  const L = model.layout, { species, grid } = model.spec;
+  const phi = vector(grid.nNodes, true);
+  const speciesArrays = () => Object.fromEntries(species.map(({ name }) => [name, vector(grid.nNodes, true)]));
+  const mu = speciesArrays(), c = speciesArrays();
+  for (const v of [phi, ...Object.values(mu), ...Object.values(c)]) { v.re.fill(NaN); v.im.fill(NaN); }
+  const sum = new Float64Array(2);
+  // (an input's drive part, [terminal, weight] pairs, on the pins: 0 where they are held)
+  const driven = (drive, part) => { let v = 0; if (pins) for (const [t, w] of drive) v += w * pins[part][t]; return v; };
+  const planes = new Set(L.faces.flatMap((fc) => fc.unknowns.filter((e) => (e.kind === 'phi' || e.kind === 'level') && e.tie === undefined).map((e) => e.slot)));
+  const put = (kind, sp, node, re, im) => {
+    // (a port's surface species, an index past the device's, has no profile here)
+    const out = kind === 'phi' ? phi : sp < species.length ? mu[species[sp].name] : null;
+    if (!out) return;
+    const unit = kind === 'phi' ? model.VT : model.RT;
+    out.re[node] = unit * re; out.im[node] = unit * im;
+  };
+  for (let r = 0; r < L.n; r++) {
+    if (planes.has(r) || (L.kind[r] !== 'phi' && L.kind[r] !== 'level')) continue;
+    put(L.kind[r], L.species[r], L.node[r], slots.re[r] + lo.re[r], slots.im[r] + lo.im[r]);
+  }
+  for (const fc of L.faces) for (const e of fc.unknowns) {
+    if (e.tie !== 'shared' || e.aliasNode === null) continue;
+    put(e.kind, e.species, e.aliasNode, slots.re[e.slot] + lo.re[e.slot], slots.im[e.slot] + lo.im[e.slot]);
+  }
+  for (const h of L.holds) {
+    if (h.neutral) continue;
+    const rb = L.readbacks[h.readback], f = h.level.form;
+    let re = driven(h.level.drive, 're'), im = driven(h.level.drive, 'im');
+    for (let j = 0; j < f.slots.length; j++) { re += f.weights[j] * (slots.re[f.slots[j]] + lo.re[f.slots[j]]); im += f.weights[j] * (slots.im[f.slots[j]] + lo.im[f.slots[j]]); }
+    put(h.kind, rb.species, rb.node, re, im);
+  }
+  const amounts = vector(L.stores.length, true);
+  amounts.re.fill(NaN); amounts.im.fill(NaN);
+  for (const store of L.stores) {
+    if (store.row < 0) continue;
+    for (const part of ['re', 'im']) {
+      sum[0] = sum[1] = 0;
+      for (let k = 0; k < store.inputs.length; k++) {
+        const { form: f, drive } = store.inputs[k], slope = ws.slopes[store.offset + k];
+        for (let j = 0; j < f.slots.length; j++) {
+          const r = f.slots[j];
+          addTerm(sum, f.weights[j] * slope, slots[part][r], lo[part][r]);
+        }
+        if (pins && drive.length) addTerm(sum, slope, driven(drive, part), 0);
+      }
+      amounts[part][store.index] = sum[0] + sum[1];
+    }
+    // (a state's store, a gate's, profiles no species; nor does a port's surface species, past the device's)
+    if (store.of !== 'species' || !(store.species < species.length) || store.isotherm || !(store.measure > 0) || !/^amount@\d+:\d+$/.test(store.id)) continue;
+    const out = c[species[store.species].name];
+    out.re[store.box] = amounts.re[store.index] / store.measure; out.im[store.box] = amounts.im[store.index] / store.measure;
+  }
+  return { phi, mu, c, amounts };
+}
+
+export function impedanceShapes(model, raw, driven, kind, charges) {
+  const { profile } = modeShapes(model, { profile: raw, left: null });
+  model.terminals.forEach((t, k) => {
+    if (model.layout.terminalSlot[k] >= 0) return;
+    profile.terminals[t.name].V = { re: model.VT * raw.pins.re[k], im: model.VT * raw.pins.im[k] };
+    if (charges[k]) profile.terminals[t.name].charge = charges[k];
+  });
+  // (the unit itself: held at a voltage or a current, the driven terminal's δV; behind a resistance
+  // the unit is its source's, and its own δV, 1 − R·Y, is its slot's, read above)
+  if (kind !== 'R') profile.terminals[model.terminals[driven].name].V = { re: 1, im: 0 };
+  return profile;
+}
 const vec = (n, fill) => ({ re: new Float64Array(n).fill(fill), im: new Float64Array(n).fill(fill) });
 
 export function modeShapes(model, mode) {

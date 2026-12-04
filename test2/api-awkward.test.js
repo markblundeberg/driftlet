@@ -52,7 +52,12 @@ test('the kit\'s electrodes are in the device\'s grammar with their solids\' and
   // its refusals in the user's names
   assert.throws(() => read({ E: 0.2, vs: { ...AgAgCl } }), /zeroCharge\.vs\.at must give the electrode's ion its concentration \(mol\/m³\): at: \{ 'Cl-': c \}/);
   assert.throws(() => read({ E: 0.2, vs: { ion: 'Br-', offset: 0.1, at: { 'Br-': 1 } } }), /zeroCharge\.vs\.ion: 'Br-' is not a charged species of the device/);
-  assert.throws(() => read({ E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 500, 'K+': 1 } } }), /zeroCharge\.vs\.at\.K\+: not one of the electrode's ion/);
+  // (at takes the solution's other species, read for nothing here: one rule for at, the uncharged-face piece's item 3;
+  // an absent or unknown one is still refused, so a typo is caught)
+  const whole = read({ E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 500, 'K+': 100, 'Fe3+': 1 } } });
+  assert.equal(q(whole), q(b), 'the bulk given whole: the same charge');
+  assert.throws(() => read({ E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 500, 'e-': 1 } } }), /zeroCharge\.vs\.at\.e-: 'e-' is absent from 'water', the solution beside the face \(it holds Fe3\+, Fe2\+, K\+, Cl-, H\+\)/);
+  assert.throws(() => read({ E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 500, 'CL-': 1 } } }), /zeroCharge\.vs\.at\.CL-: not a species of the device/);
 });
 
 test('level(r, half, { standard: true }) reads a neutral participant\'s μ° from r.muStd, which the result carries (it refused, saying a result doesn\'t)', async () => {
@@ -301,4 +306,21 @@ test('dev.terminals lists left and right for a device with no contacts (walls), 
   assert.deepEqual(dev.terminals, ['left', 'right']);
   assert.throws(() => dev.solve({ V: { left: 0.1 } }), (e) => { assert.equal(e.name, 'CallError'); assert.match(e.message, /^solve: V\.left: nothing passes it/); return true; });
   assert.equal(dev.solve().terminals.left.current, 0);
+});
+
+test('a result names its species, each { name, z } in the definition\'s order, as plain data: a posted copy keeps them, a failed result has them too', async () => {
+  const { compile } = await import('../src2/index.js');
+  const { plating } = await import('./uncharged-fixtures.js');
+  const dev = compile(plating()), r = dev.solve({ I: { left: 0 } });
+  const want = [{ name: 'Ag+', z: 1 }, { name: 'NO3-', z: -1 }, { name: 'e-', z: -1 }];
+  assert.deepEqual(r.species, want);
+  assert.deepEqual(structuredClone(r).species, want, 'it survives a postMessage');
+  // (on every verb's result: a failed one, an impedance)
+  const failed = dev.solve({ from: r, V: { left: 3 }, newtonOnly: true, numerics: { maxIterations: 1 } });
+  assert.equal(failed.ok, false);
+  assert.deepEqual(failed.species, want);
+  assert.deepEqual(dev.impedance({ from: r, terminal: 'left', f: [1] }).species, want);
+  // (a copy is the result's, not the device's: editing it changes neither)
+  r.species[0].z = 7;
+  assert.equal(dev.solve({ I: { left: 0 } }).species[0].z, 1);
 });

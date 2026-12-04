@@ -142,11 +142,13 @@ test('messages the docs ports found, each saying what its user can do: \'bulk\' 
   assert.throws(() => compile({ T: 298.15, library: [water], regions: [{ name: 'w', material: 'water', length: 1e-5 }], contacts: { left: salty },
     ports: { p: { region: 'w', terminal: 'Cl-', V: 0, area, capacitance: { C: 0.2, zeroCharge: 0 } } } }),
   (e) => defError(/^ports\.p\.area: an area varying along the window \(a profile\) is planned for 2\.x, not built yet: give one number, m² of electrode per m³ of the window, got a profile \{ x, values \} of 61 points$/)(e) && e.message.length < 200);
-  // a metal face beside ε = 0 water: both needs at once (it asked for the capacitor, then the layer)
+  // a metal face beside ε = 0 water: both laws named, and a double layer's both needs at once (it asked for the
+  // capacitor, then the layer; since the uncharged face, it names that too: the uncharged-face piece)
   const fe = (face) => compile({ T: 298.15, library: [aqueous(['Fe3+', 'Fe2+', 'Cl-', 'K+'], { epsr: 0 }), metal('Pt')], regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: 1e-5 }],
     interfaces: { 'Pt|water': face }, contacts: { left: ohmic({ carriers: ['e-'] }), right: bath({ 'K+': 100, 'Cl-': 105, 'Fe3+': 1, 'Fe2+': 1 }, { reference: AgAgCl, V: 0 }) } });
   const rx = [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-5 }];
-  assert.throws(() => fe({ reactions: rx }), defError(/give capacitance: \{ C, zeroCharge \}, and diffuse: \{ epsr \} \(78\.3 for water\): the electrolyte is strictly neutral/));
+  assert.throws(() => fe({ reactions: rx }), defError(/choose its face's law: phi: 'uncharged' \(no double layer.*\) or a double layer, capacitance: \{ C, zeroCharge \}, and diffuse: \{ epsr \} \(78\.3 for water\): the electrolyte is strictly neutral/));
+  assert.ok(fe({ phi: 'uncharged', reactions: rx }).solve().ok);
   assert.ok(fe({ capacitance: { C: 0.2, zeroCharge: 0 }, diffuse: { epsr: 78.3 }, reactions: rx }).solve().ok);
   // a temperature edit: the refusal names the edit that works (it named only the kit call), and it does
   const si = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }], contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) } });

@@ -841,9 +841,12 @@ function conductorFace(spec, f) {
   // dipole the zeroCharge), the inner plane's gap C_i onward
   const out = metal === 'left' ? face.planes : [...face.planes].reverse(), gout = metal === 'left' ? face.gaps : [...face.gaps].reverse();
   const k = out.length;
+  // (uncharged, definition.js conductorFace: two planes, the gap between them free, { dipole: null, C:
+  // null }, and no layer on the edge's: no store, the face's only rows its reactions')
+  const uncharged = k === 2 && gout.length === 3 && gout[1].C === null && gout[1].dipole === null;
   if (!metal || (k !== 2 && !(k === 3 && out[1].name === 'edge-inner')) || out.some((p) => p.charge !== 0) || gout.length !== k + 1
-    || gout[0].C !== null || gout[k].C !== null || gout.slice(1, k).some((g) => !(g.C > 0)) || gout.slice(2, k).some((g) => g.dipole !== 0)) {
-    throw new RangeError(`face ${face.name}: no builder for this conductor face's stack (uncharged planes, the metal's outermost, an inner plane between or none, capacitive gaps between them)`);
+    || gout[0].C !== null || gout[k].C !== null || (uncharged ? out[1].diffuse || gout[0].dipole !== 0 || gout[2].dipole !== 0 : gout.slice(1, k).some((g) => !(g.C > 0)) || gout.slice(2, k).some((g) => g.dipole !== 0))) {
+    throw new RangeError(`face ${face.name}: no builder for this conductor face's stack (uncharged planes, the metal's outermost, an inner plane between or none, capacitive gaps between them; or uncharged, its middle gap free and no layer)`);
   }
   const g1 = gout[1], drop = gout.reduce((t, g) => t + g.dipole, 0), zeroCharge = metal === 'left' ? -drop : drop;
   const eside = metal === 'left' ? 'right' : 'left', ihp = face.inner?.[eside === 'left' ? 0 : 1];
@@ -858,7 +861,9 @@ function conductorFace(spec, f) {
   // an inner plane between: its φ̂ Q, its gap C_i to P, its adsorbate (innerSide, as a membrane's),
   // the metal's surface charge then facing Q across the Stern gap (the triple layer)
   const S = ihp ? innerSide(spec, f, eside, E, elec, ihp, ihp.C, P, block, { unknowns, list, stores, channels, adsorbates }, 'edge-inner') : P;
-  stores.push({
+  // the metal's surface charge (none on an uncharged face: σ_M = 0, so nothing in the edge's Gauss row
+  // from the face, D = 0 there, and V_F − φ_edge free)
+  if (!uncharged) stores.push({
     // (seed 0: a conductor no contact holds, a floating electrode, starts uncharged)
     id: `surface@${f}`, of: 'species', row: key.eta(M, i), gauss: S, box: M, measure: Af, law: linear, params: [(g1.C * Af * VT) / (z * z * FARADAY)], seed: 0,
     inputs: [affine([[key.eta(M, i), 1], [S, -z]], (-z * zeroCharge) / VT, [], [[i, -1]])],

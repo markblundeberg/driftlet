@@ -131,6 +131,60 @@ test('demos/randles.html: the Randles circuit, from the physics, is the simulate
   assert.ok(Math.abs(dip.re / (th.Rs + th.Rct) - 1.11) < 0.02 && Math.abs(peak / formula - 1) < 0.02 && peak > 800 && peak < 1500 && Math.abs(fRC - 37) < 1, `${dip.re / (th.Rs + th.Rct)}, ${peak} against ${formula}, ${fRC}`);
 });
 
+test('demos/impedance.html: the spectrum is the finite-length Warburg, and the response inside is what the page says', async () => {
+  const { dev, warburg, freqs, spectrum, responseAt, L, c0, Dsalt, Dp, Dm, Rb, F, RT } = await pageTheory(text('impedance.html'), ['dev', 'warburg', 'freqs', 'spectrum', 'responseAt', 'L', 'c0', 'Dsalt', 'Dp', 'Dm', 'Rb', 'F', 'RT']);
+  const cx = {
+    mul: (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]],
+    div: (a, b) => { const m = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / m, (a[1] * b[0] - a[0] * b[1]) / m]; },
+    sinh: ([a, b]) => [Math.sinh(a) * Math.cos(b), Math.cosh(a) * Math.sin(b)],
+    cosh: ([a, b]) => [Math.cosh(a) * Math.cos(b), Math.sinh(a) * Math.sin(b)],
+    abs: (a) => Math.hypot(a[0], a[1]), sub: (a, b) => [a[0] - b[0], a[1] - b[1]],
+  };
+  // "R_b + R_d tanh√(iωτ)/√(iωτ) ... dashed": within 4.2e-4 of |Z| on the page's grid (measured)
+  freqs.forEach((f, k) => { const w = warburg(f); assert.ok(cx.abs(cx.sub([spectrum.re[k], spectrum.im[k]], [w.re, w.im])) < 1e-3 * cx.abs([w.re, w.im]), `${f} Hz: ${spectrum.re[k]} ${spectrum.im[k]} vs ${w.re} ${w.im}`); });
+  const x = dev.x, N = x.length, tMinus = Dm / (Dp + Dm), at = (a, g) => [a.re[g], a.im[g]];
+  const Vi = (p, name, z, g) => [p.mu[name].re[g] / (z * F), p.mu[name].im[g] / (z * F)];
+  for (const f of [...freqs, 1e5]) {
+    const { z, p } = responseAt(f);
+    // "δV_Ag⁺ is 0 at the left and the excitation at the right" (per volt)
+    assert.ok(cx.abs(Vi(p, 'Ag+', 1, 0)) < 1e-12 && cx.abs(cx.sub(Vi(p, 'Ag+', 1, N - 1), [1, 0])) < 1e-12, `${f} Hz: δV_Ag⁺ at the electrodes ${Vi(p, 'Ag+', 1, 0)}, ${Vi(p, 'Ag+', 1, N - 1)}`);
+    // the salt "piles up and drains only within a diffusion length √(D/ω) of each electrode": salt
+    // diffusion in the symmetric cell, δc(x) = δc(0)·sinh(k(L/2 − x))/sinh(kL/2), k = √(iω/D_s), its
+    // size from the current at the left electrode, where nitrate is blocked: −D_s δc'(0) = −t₋·δi/F
+    // (δi into the right electrode). Within 7.9e-3 of δc(0) (measured, at 100 kHz: the grid's, where
+    // √(D/ω) = 53 nm spans five of the page's 10 nm cells at the electrode; 1.8e-7 at 10 mHz)
+    const w = 2 * Math.PI * f, k = [Math.sqrt(w / (2 * Dsalt)), Math.sqrt(w / (2 * Dsalt))], kh = [k[0] * L / 2, k[1] * L / 2];
+    const Y = cx.div([1, 0], [z.re, z.im]), c = p.c['Ag+'];
+    const want0 = cx.mul([-tMinus / (F * Dsalt), 0], cx.div(cx.mul(Y, cx.div(cx.sinh(kh), cx.cosh(kh))), k));
+    let worst = 0;
+    x.forEach((xx, g) => { const want = cx.mul(want0, cx.div(cx.sinh([k[0] * (L / 2 - xx), k[1] * (L / 2 - xx)]), cx.sinh(kh))); worst = Math.max(worst, cx.abs(cx.sub(at(c, g), want)) / cx.abs(want0)); });
+    assert.ok(worst < 1e-2, `${f} Hz: δc off salt diffusion's closed form by ${worst} of δc(0)`);
+    // the two panels are one response: the salt's chemical potential is its concentration's, node by
+    // node, δμ̄(Ag⁺) + δμ̄(NO₃⁻) = 2RT·δc/c0 (φ cancels; measured within 5e-14 of the largest)
+    const salt = (g) => cx.sub([p.mu['Ag+'].re[g] + p.mu['NO3-'].re[g], p.mu['Ag+'].im[g] + p.mu['NO3-'].im[g]], cx.mul([(2 * RT) / c0, 0], at(c, g)));
+    const big = Math.max(...x.map((_, g) => cx.abs(at(c, g)))) * ((2 * RT) / c0);
+    x.forEach((_, g) => assert.ok(cx.abs(salt(g)) < 1e-11 * big, `${f} Hz, node ${g}: δμ̄₊ + δμ̄₋ − 2RT·δc/c0 = ${salt(g)}`));
+  }
+  // "At high frequency ... both ions' voltages slope straight across the cell like the potential in a
+  // resistor ... and the impedance is just the bulk resistance R_b": at 100 kHz, the middle half's slopes
+  // agree (measured to the last bit: δc there is e^−94 of δc(0)), straight, and Z within 0.5% of R_b (0.43%)
+  {
+    const { z, p } = responseAt(1e5), g1 = x.findIndex((v) => v >= L / 4), g2 = x.findIndex((v) => v >= (3 * L) / 4);
+    const slope = (name, zi, a, b) => cx.div(cx.sub(Vi(p, name, zi, b), Vi(p, name, zi, a)), [x[b] - x[a], 0]);
+    const sAg = slope('Ag+', 1, g1, g2), sNO = slope('NO3-', -1, g1, g2);
+    assert.ok(cx.abs(cx.sub(sAg, sNO)) < 1e-5 * cx.abs(sAg), `100 kHz: slopes ${sAg} vs ${sNO}`);
+    const mid = x.findIndex((v) => v >= L / 2);
+    assert.ok(cx.abs(cx.sub(slope('Ag+', 1, g1, mid), slope('Ag+', 1, mid, g2))) < 1e-5 * cx.abs(sAg), '100 kHz: straight');
+    assert.ok(Math.abs(z.re / Rb - 1) < 5e-3, `100 kHz: Z ${z.re} vs R_b ${Rb}`);
+  }
+  // "At low frequency ... nitrate's own voltage flattens ... and Ag⁺ carries all the current": at
+  // 10 mHz nitrate's swings 5.5e-4 of the drive across the cell (measured)
+  {
+    const { p } = responseAt(0.01);
+    assert.ok(cx.abs(cx.sub(Vi(p, 'NO3-', -1, N - 1), Vi(p, 'NO3-', -1, 0))) < 1e-3, '10 mHz: nitrate\'s voltage flat');
+  }
+});
+
 test('demos/rde.html: the Koutecký–Levich and Tafel analysis gives back k⁰ and α, as the page says', async () => {
   const { sweep, theory, kinetic, rpms, Es, E0, Do, Dr, nu } = await pageTheory(text('rde.html'), ['sweep', 'theory', 'kinetic', 'rpms', 'Es', 'E0', 'Do', 'Dr', 'nu']);
   for (const k0 of [1e-4, 1e-2, 0.3]) {
@@ -142,10 +196,9 @@ test('demos/rde.html: the Koutecký–Levich and Tafel analysis gives back k⁰ 
     }));
     // "less migration, which the supporting salt keeps to 0.1%"; "k⁰ and α come back within 0.05%"
     assert.ok(worst < 1e-3, `k⁰ ${k0}: the currents within ${worst} of the theory`);
-    // "next to no double layer ... the kinetics read the whole of the potential": the diffuse layer's drop at
-    // the slowest disk, over the sweep, under 10 nV (2.0 has no bare face: a capacitance of 1e-8 F/m²)
-    const psi = Math.max(...run.first.map((s) => Math.abs(s.interfaces['Pt|Levich layer'].diffuse.right.psi)));
-    assert.ok(psi < 1e-8, `k⁰ ${k0}: the diffuse drop reaches ${psi} V`);
+    // "no double layer ... the kinetics read the whole of the potential": the face uncharged over the sweep, no
+    // diffuse layer beside it (before the uncharged face, 2.0 held 1e-8 F/m² there, its drop under 10 nV)
+    assert.ok(run.first.every((s) => s.electrodes['Pt|Levich layer'].charge === 0 && Object.keys(s.interfaces['Pt|Levich layer'].diffuse).length === 0), `k⁰ ${k0}: the face holds a charge or a layer`);
     assert.ok(run.used.length >= 3 && Math.abs(run.back.k0 / k0 - 1) < 5e-4 && Math.abs(run.back.alpha / 0.5 - 1) < 5e-4, `k⁰ ${k0}: back ${JSON.stringify(run.back)} from ${run.used.length}`);
   }
   // "too fast for the disk, by the ×10 rule"; "the simulation's intercepts stay within 0.06% of the true kinetic
@@ -250,14 +303,14 @@ test('demos/redox.html: each cycle against the same experiment worked out apart 
     const top = Math.max(...th.I.map(Math.abs));
     return { worst: Math.max(...sim.t.map((t, j) => Math.abs(sim.I[j] - at(t)) / top)), sim: peaks(sim), th: peaks(th) };
   };
-  // ("no double layer, so no charging current"): 2.0 writes a metal's face as a capacitor; the page's holds
-  // next to no charge, uncharged at rest (zero charge stated against the couple there, which is E° with
-  // equal iron), so the sweep stays the Butler–Volmer and diffusion the theory works out (a real 0.2 F/m²
-  // layer is ten times the theory's current at k0 1e-6: Frumkin's effect, Fe³⁺ being 3+)
+  // ("no double layer, so no charging current"): the page's face is uncharged (phi: 'uncharged', no double
+  // layer), so the sweep is the Butler–Volmer and diffusion the theory works out, and at rest it sits at E°
+  // with equal iron, holding no charge (a real 0.2 F/m² layer is ten times the theory's current at k0 1e-6:
+  // Frumkin's effect, Fe³⁺ being 3+). Before, 2.0 had no such face, and the page held C = 1e-4 F/m².
   const { compile, FARADAY } = await import('../src2/index.js'), { IONS } = await import('../src2/kit.js');
   const rest = atRest(compile(electrode(1e-3, 10 ** 1.25 * 1e-6)));
   const charge = rest.electrodes['Pt|stagnant layer'].charge, E0 = (IONS['Fe3+'].mu0 - IONS['Fe2+'].mu0) / FARADAY;
-  assert.ok(Math.abs(charge) < 1e-12 && Math.abs(rest.terminals.left.V - E0) < 1e-12, `at rest: the face's charge ${charge} C/m², E ${rest.terminals.left.V} against E° ${E0}`);
+  assert.ok(charge === 0 && Math.abs(rest.terminals.left.V - E0) < 1e-12, `at rest: the face's charge ${charge} C/m², E ${rest.terminals.left.V} against E° ${E0}`);
   // within 1% of the peak current, at the controls' corners and the review's worst setting (the rest is migration)
   for (const [v, L, k0] of [[1e-3, 10 ** 0.5, 1e-6], [0.1, 1000, 10], [10, 10 ** 1.25, 1e-3], [10, 1000, 10], [0.1, 10 ** 1.25, 1e-3], [1e-2, 10 ** 2.25, 10]]) {
     const g = gap(v, k0, L * 1e-6);
@@ -283,4 +336,82 @@ test('demos/redox.html: each cycle against the same experiment worked out apart 
   assert.equal(peaks(cvTheory({ v: 0.1, k0: 1e-3, L: 10 ** 1.25 * 1e-6 })).shape, 'level');
   assert.equal(peaks(cvTheory({ v: 0.1, k0: 1e-6, L: 10 ** 0.5 * 1e-6 })).shape, 'rising');
   assert.equal(still.th.shape, 'peaks');
+});
+
+test('demos/double-layer.html: both layers against Gouy–Chapman and Kilic–Bazant–Ajdari, as the page says', async () => {
+  const { layers, at, sites, gouyChapman, kba } = await pageTheory(text('double-layer.html'), ['layers', 'at', 'sites', 'gouyChapman', 'kba']);
+  // the slider's corners (salt 1 mM to 0.32 M, ions 0.2 to 1.2 nm) and its start
+  for (const [c, a] of [[100, 0.7], [1, 0.2], [1, 1.2], [10 ** 2.5, 0.2], [10 ** 2.5, 1.2]]) {
+    const cMax = sites(a * 1e-9), { ideal, crowded } = layers(c, cMax);
+    // "Both simulations (points) are drawn against their closed-form theory (lines)": each point to 0.1%
+    const worst = (layer, th) => Math.max(...layer.curve.x.map((v, k) => Math.abs(layer.curve.y[k] - th(v)) / Math.max(Math.abs(th(v)), 1e-3 * Math.abs(th(0.5)))));
+    assert.ok(worst(ideal, (v) => gouyChapman(v, c)) < 1e-3, `${c} mM, ${a} nm: Gouy–Chapman to ${worst(ideal, (v) => gouyChapman(v, c))}`);
+    assert.ok(worst(crowded, (v) => kba(v, c, cMax)) < 1e-3, `${c} mM, ${a} nm: Kilic–Bazant–Ajdari to ${worst(crowded, (v) => kba(v, c, cMax))}`);
+    // (the port's own statement: each bulk holds its ions at their levels with φ = 0, so the electrode's V
+    // is ψ with no probe solve, the crowded bulk's activity in its offsets: φ at the far end is 0)
+    for (const layer of [ideal, crowded]) assert.ok(Math.abs(at(layer, 0).phi.at(-1)) < 1e-12, `${c} mM, ${a} nm: the bulk's φ ${at(layer, 0).phi.at(-1)} V`);
+    // "by half a volt the counter-ions at the wall would be packed 10⁸ times denser than in the bulk";
+    // "on a lattice ... the counter-ions saturate at one per a³ instead"
+    const wall = at(ideal, 0.5).c['Cl-'][0] / c;
+    assert.ok(wall > 1e8 && wall < 1e9, `${c} mM: ${wall} times the bulk at the wall`);
+    for (const [v, ion] of [[0.5, 'Cl-'], [-0.5, 'Na+']]) {
+      const full = at(crowded, v).c[ion][0] / cMax;
+      assert.ok(full > 0.99 && full < 1, `${c} mM, ${a} nm, ψ ${v}: ${ion} at ${full} of the lattice at the wall`);
+    }
+  }
+});
+
+test('demos/double-layer-starter.html: its checks hold, as the page says', async () => {
+  const script = /<script type="module">\n([\s\S]*?)<\/script>/.exec(text('double-layer-starter.html').split('</main>')[1])[1];
+  const head = script.slice(0, script.indexOf('// The page:')).replaceAll("'../src2/", `'${pathToFileURL(join(root, 'src2')).href}/`);
+  assert.ok(head.length > 1000 && !/document\./.test(head), 'the page-free part of its script');
+  const { devices, solveAt, gouyChapman, kilicBazantAjdari } = await import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { devices, solveAt, gouyChapman, kilicBazantAjdari };`).toString('base64')}`);
+  // "At ψ = 0.1 V ... 0.1272 C/m², Gouy–Chapman's ... to 0.04%; with crowding, 0.1063 C/m², ... to 0.05%"
+  const ideal = solveAt(devices.ideal, 0.1), crowded = solveAt(devices.crowded, 0.1);
+  assert.ok(ideal.ok && crowded.ok);
+  const [qi, qc] = [ideal.terminals.left.charge, crowded.terminals.left.charge];
+  assert.equal(qi.toFixed(4), '0.1272');
+  assert.equal(qc.toFixed(4), '0.1063');
+  assert.ok(Math.abs(qi / gouyChapman(0.1) - 1) < 5e-4);
+  assert.ok(Math.abs(qc / kilicBazantAjdari(0.1) - 1) < 5e-4);
+  // (ψ is the electrode's V, "measured from the solution's own potential": φ at the bulk's end is 0, crowded too)
+  for (const r of [ideal, crowded]) assert.ok(Math.abs(r.phi.at(-1)) < 1e-12, `the bulk's φ ${r.phi.at(-1)} V`);
+  // "positive ψ charges the electrode positive and draws Cl⁻"; "4.9 M of counter-ions at the wall at 0.1 V"; "capped at 4.8 M"
+  assert.ok(ideal.c['Cl-'][0] > ideal.c['Na+'][0]);
+  assert.equal((ideal.c['Cl-'][0] / 1000).toFixed(1), '4.9');
+  const full = solveAt(devices.crowded, 0.3);
+  assert.ok(full.c['Cl-'][0] / 1000 < 4.85 && full.c['Cl-'][0] / 1000 > 4.8);
+});
+
+test('demos/channel.html: the conductance against Teorell–Meyer–Sievers, selectivity and rectification, as the page says', async () => {
+  const { compile, FARADAY, GAS_CONSTANT } = await import('../src2/index.js');
+  const { cell, ivSweep, gcSweep, tmsG, AREA, D } = await pageTheory(text('channel.html'), ['cell', 'ivSweep', 'gcSweep', 'tmsG', 'AREA', 'D']);
+  const RT = GAS_CONSTANT * 298.15, VT = RT / FARADAY, X = 10 ** 1.5; // the page's wall charge, 32 mM
+  const G = (p) => compile(cell({ pattern: 'uniform', ...p, drive: { V: 1e-4 } })).solve().terminals.right.current / 1e-4; // S/m², small bias
+  // "in a 20 nm channel at 1 mM ... conducts at 0.74 of TMS (0.57 at 10 nm, 0.88 at 50 nm)", at 30 mM of wall charge
+  for (const [L, want] of [[20e-9, 0.74], [10e-9, 0.57], [50e-9, 0.88]]) {
+    const got = G({ cl: 1, cr: 1, X: 30, L }) / tmsG(1, 30, L);
+    assert.ok(Math.abs(got - want) < 0.005, `${L * 1e9} nm: ${got} of TMS`);
+  }
+  // "6.7 GΩ in 1 mM KCl, against the default channel's own 1.5 GΩ": 1/(κd) for d = 10 nm, and the page's start
+  const own = 1 / (G({ cl: 1, cr: 1, X, L: 10 ** 1.3 * 1e-9 }) * AREA), kappa = ((FARADAY * FARADAY) / RT) * (D['K+'] + D['Cl-']) * 1;
+  assert.equal((own / 1e9).toFixed(1), '1.5');
+  assert.equal((1 / (kappa * 10e-9) / 1e9).toFixed(1), '6.7');
+  // "long channels are checked against the Teorell–Meyer–Sievers theory": at 500 nm, within 4% from 0.1 mM to 1 M
+  const gc = gcSweep({ X, L: 10 ** 2.7 * 1e-9, pattern: 'uniform' });
+  for (const [k, g] of gc.G.entries()) assert.ok(Math.abs(10 ** (g - gc.tms[k]) - 1) < 0.04, `500 nm at 10^${gc.c[k]} mM: ${10 ** (g - gc.tms[k])} of TMS`);
+  // "goes on conducting when the salt is diluted a thousandfold": from 100 mM to 0.1 mM it falls less than 30×, the
+  // uncharged channel 1000×
+  const k100 = gc.c.findIndex((e) => Math.abs(e - 2) < 1e-9);
+  assert.ok(10 ** (gc.G[k100] - gc.G[0]) < 30 && Math.abs(10 ** (gc.bulk[k100] - gc.bulk[0]) - 1000) < 1e-6);
+  // "K⁺'s level is flat through a strongly charged channel ... approaches 2V_T ln(c₁/c₂)" at zero current
+  const open = compile(cell({ cl: 1, cr: 10, X: 10 ** 2.5, L: 10 ** 1.3 * 1e-9, pattern: 'uniform', drive: { I: 0 } })).solve();
+  const Voc = open.terminals.right.V - open.terminals.left.V, ideal = 2 * VT * Math.log(1 / 10);
+  assert.ok(Math.abs(Voc - ideal) < 1e-3 * Math.abs(ideal), `${Voc} V against ${ideal}`);
+  const K = open.V['K+'], inside = open.region.map((g, n) => (g === 1 || g === 2 ? K[n] : NaN)).filter(Number.isFinite);
+  assert.ok(Math.max(...inside) - Math.min(...inside) < 2e-3, `K⁺'s level through the channel spans ${Math.max(...inside) - Math.min(...inside)} V`);
+  // "Charge on one half only, or − on one half and + on the other, makes the current depend on its direction"
+  const iv = (pattern) => ivSweep({ cl: 1, cr: 1, X, L: 10 ** 1.3 * 1e-9, pattern });
+  const ratio = (s) => -s.I[0] / s.I.at(-1); // |I(−200 mV)| / I(+200 mV)
+  assert.ok(Math.abs(ratio(iv('uniform')) - 1) < 1e-6 && ratio(iv('half')) > 1.1 && ratio(iv('bipolar')) > 30, `${ratio(iv('half'))}, ${ratio(iv('bipolar'))}`);
 });

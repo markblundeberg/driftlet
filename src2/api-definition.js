@@ -618,7 +618,9 @@ function faceOf(face0, path, def, f, left, right, renamed = []) {
   const metal = [left, right].some((r) => r && def.materials?.[r.material]?.conductor !== undefined);
   // a Donnan face (no charge on it, a free jump): 'uncharged', as at a contact (1.x's 'neutral')
   const phiType = typeof face.phi === 'string' ? face.phi : face.phi?.type;
-  need(phiType !== 'neutral', `${path}.phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the default)`);
+  need(phiType !== 'neutral', metal
+    ? `${path}.phi: 'neutral' became 'uncharged' in 2.0 (beside a metal, 1.x's bare face: no double layer, no charge on it and no displacement through it, its reactions carrying the whole current)`
+    : `${path}.phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the default)`);
   // (a capacitor between two materials with φ holds no charge where its drop is the face's dipole: the
   // displacement through it is −C·(Δφ − dipole). zeroCharge there was refused as "not taken here in 2.0", which read as
   // planned and named no fix: the docs-reliability and docs-conventions ports)

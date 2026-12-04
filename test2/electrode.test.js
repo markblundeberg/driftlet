@@ -104,10 +104,12 @@ test('a conductor\'s face: capacitive with zeroCharge, no alignment, no other la
   const d = cellDef(0.01);
   const face = (x) => ({ ...d, interfaces: [x, d.interfaces[1]] });
   refuses(face({ phi: { type: 'capacitive', C: 0.2 }, zeroCharge: 0, dipole: 0.1 }), /interfaces\[0\]\.dipole: a conductor has no φ, so its face takes no alignment/);
-  refuses(face({ phi: 'neutral' }), /interfaces\[0\]\.phi: a neutral face beside a conductor is planned/);
-  refuses(face({ phi: 'pinned', zeroCharge: 0 }), /interfaces\[0\]\.phi: beside a conductor, 'neutral' or \{ type: 'capacitive', C \}/);
+  // (an uncharged face, phi: 'neutral', is test2/electrode-uncharged.test.js's: with no reaction its metal is disconnected)
+  refuses(face({ phi: 'neutral' }), /interfaces\[0\]: an uncharged face \(phi: 'neutral'\) holds no charge and, with no reaction, passes nothing/);
+  refuses(face({}), /interfaces\[0\]\.phi: beside a conductor, choose its face's law/);
+  refuses(face({ phi: 'pinned', zeroCharge: 0 }), /interfaces\[0\]\.phi: beside a conductor, phi: 'neutral' or \{ type: 'capacitive', C \} with zeroCharge/);
   refuses(face({ phi: { type: 'capacitive', C: 0.2 } }), /interfaces\[0\]\.zeroCharge \(V_F − φ_edge at zero charge, V\) must be a finite number/);
-  refuses({ ...d, regions: [d.regions[0], { material: 'Pt', length: 1e-6 }], interfaces: [{}], contacts: { left: held(), right: held({ I: 1 }) } }, /interfaces\[0\]: a face between two conductors \(neutral\) is planned/);
+  refuses({ ...d, regions: [d.regions[0], { material: 'Pt', length: 1e-6 }], interfaces: [{}], contacts: { left: held(), right: held({ I: 1 }) } }, /interfaces\[0\]: a face between two conductors \(phi: 'neutral'\) is planned/);
   const m = compile(d);
   assert.deepEqual(m.spec.faces[0].planes.map((p) => p.name), ['metal', 'edge']);
   assert.deepEqual(m.spec.faces[1].planes.map((p) => p.name), ['edge', 'metal'], 'the metal on the right: the stack the other way');

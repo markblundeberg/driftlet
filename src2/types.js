@@ -292,9 +292,10 @@
 
 /**
  * impedance() about a steady state: one of f (Hz), omega (rad/s) or rates (Laplace s, 1/s), a
- * number or a list; terminal 'right' by default.
+ * number or a list; terminal 'right' by default; profiles true for each point's response inside
+ * the device (points[k].profile).
  * @typedef {{ from: From, terminal?: string, f?: number | ArrayLike<number>, omega?: number | ArrayLike<number>,
- *   rates?: number | ArrayLike<number | { re: number, im: number }>, numerics?: Numerics }} ImpedanceOptions
+ *   rates?: number | ArrayLike<number | { re: number, im: number }>, profiles?: boolean, numerics?: Numerics }} ImpedanceOptions
  */
 
 /**
@@ -312,10 +313,11 @@
 /**
  * What every result carries. ok false: reason says why, and each readout it lacks (and its state)
  * throws a ResultError naming the reason when read. diagnostics are the solver's own numbers by name
- * (each verb's; the ones named here are stable). 1.x's readouts (r.current, r.converged,
+ * (each verb's; the ones named here are stable). species: the device's, { name, z } in the definition's
+ * order (1.x's r.species). 1.x's readouts (r.current, r.converged,
  * r.terminalVoltage, r.contacts, …) throw their 2.0 rename.
  * @template {string} K
- * @typedef {{ kind: K, ok: boolean, reason?: string, warnings: Warning[], diagnostics: Diagnostics }} Envelope
+ * @typedef {{ kind: K, ok: boolean, reason?: string, warnings: Warning[], diagnostics: Diagnostics, species: { name: string, z: number }[] }} Envelope
  */
 
 /**
@@ -472,8 +474,11 @@
  */
 
 /**
- * Each frequency's own account: ok, and how its solve went.
- * @typedef {{ omega?: number, s?: { re: number, im: number }, ok: boolean, reason?: string, [detail: string]: unknown }} ImpedancePoint
+ * Each frequency's own account: ok, and how its solve went; with profiles: true, its profile, the
+ * response inside the device per volt of the excited terminal's δV (a ModeProfile's shape: the
+ * excited terminal's V is 1, another held at a voltage 0), whether a voltage or a current drives it
+ * (behind a series R, per volt of its source: its own V is 1 − R·Y); each terminal's charge where it has one.
+ * @typedef {{ omega?: number, s?: { re: number, im: number }, ok: boolean, reason?: string, profile?: ModeProfile, [detail: string]: unknown }} ImpedancePoint
  */
 
 /**
@@ -503,7 +508,8 @@
 /**
  * A stability mode's right vector in the result's readouts, each one's change per unit of the
  * mode's amplitude (normalised to its largest φ or level, 1 in V_T or RT): phi (V), mu (J/mol) and
- * c (mol/m³) per node, each terminal's V (0 where held at a voltage), and what it stores.
+ * c (mol/m³) per node, each terminal's V (0 where held at a voltage), and what it stores. An
+ * impedance point's profile has the same shape, per volt of its excited terminal's δV.
  * @typedef {ModeStores & { phi: ComplexArray, mu: Record<string, ComplexArray>, c: Record<string, ComplexArray>,
  *   terminals: Record<string, { V: Complex, charge?: Complex }> }} ModeProfile
  */
