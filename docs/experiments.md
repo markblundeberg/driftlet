@@ -1,3 +1,4 @@
+<!-- driftlet 2.0: its examples run against src2/ until the cutover (tools/trees.js) -->
 # Against experiment
 
 The validation suite holds driftlet to analytic limits: Cottrell, Debye, Shockley, cable theory. This
@@ -28,19 +29,21 @@ water's viscosity). Molality becomes concentration with pure water's density, 99
 neglects the salt's own volume, a few tenths of a percent at 0.1 mol/kg.
 
 ```js
-import { Device } from 'driftlet';
-import { aqueous } from 'driftlet/kit';
+import { compile } from 'driftlet';
+import { aqueous, bath } from 'driftlet/kit';
 
 // κ (µS/cm) from Wu, Koch and Pratt's table 5, for 0.01 and 0.1 mol/kg
 const nist = { 0: [772.921, 7116.85], 25: [1408.23, 12824.6], 50: [2123.43, 19180.9] };
 const L = 1e-3, M = 0.0745513; // the cell (m), KCl's molar mass (kg/mol)
 const kappa = (tC, m) => {
-  const T = 273.15 + tC, c = (m * 997.05) / (1 + m * M), bath = { c: { 'K+': c, 'Cl-': c }, reference: 'Cl-' };
-  const I = (V) => new Device({
-    T, ...aqueous(['K+', 'Cl-'], { T }),
-    regions: [{ material: 'water', length: L, c0: { 'K+': c, 'Cl-': c } }],
-    contacts: { left: { V: 0, bath }, right: { V, bath } },
-  }).solve().terminals.right.current;
+  const T = 273.15 + tC, c = (m * 997.05) / (1 + m * M), salt = { 'K+': c, 'Cl-': c };
+  const dev = compile({
+    T,
+    library: [aqueous(['K+', 'Cl-'], { T })],
+    regions: [{ name: 'cell', material: 'water', length: L, c0: salt }],
+    contacts: { left: bath(salt, { reference: 'Cl-', V: 0 }), right: bath(salt, { reference: 'Cl-' }) },
+  });
+  const I = (V) => dev.solve({ V: { right: V } }).terminals.right.current;
   return (Math.abs(I(1e-3) - I(-1e-3)) / 2e-3) * L; // S/m
 };
 const ratio = (tC, k) => kappa(tC, [0.01, 0.1][k]) / (nist[tC][k] * 1e-4);
@@ -79,16 +82,18 @@ P_K : P_Na : P_Cl = 1 : 0.04 : 0.45, and inside 345 mM K⁺, 72 mM Na⁺ and 61 
 ratios physiology texts still quote, and this is where they come from: Hodgkin and Katz found them
 "by trial and error" to fit this table.
 
-The model: the membrane as a face with a permeability for each ion (driftlet's `permeability` link,
-which is Goldman's flux), between 1 µm of each solution and a bath of it. The inside is held at no
-current, as a cell is, and the impermeant ions that make each solution neutral are blocked. The
-potential is read outside minus inside, the paper's sign. The table and its text don't give the
-calculation's temperature (the experiments ran at 19–24 °C, table 3); 18.5 °C reproduces their 59 mV
-at rest.
+The model: the membrane as a face with a permeability for each ion (the `permeability` link,
+Goldman's flux: [membranes](device.md#membranes)), between 1 µm of each solution and a bath of it.
+The solutions are strictly neutral, so the membrane's charge is held on each side by an analytic
+diffuse layer (`diffuse`, Gouy–Chapman's). The inside is held at no current, as a cell is, and the
+impermeant ions that make each solution neutral are blocked. Each bath is read by
+`reference: 'phi'`, so the difference of the two terminal voltages is the potential bath to bath,
+read outside minus inside, the paper's sign. The table and its text don't give the calculation's
+temperature (the experiments ran at 19–24 °C, table 3); 18.5 °C reproduces their 59 mV at rest.
 
 ```js
-import { Device } from 'driftlet';
-import { build, layer, bath, aqueous } from 'driftlet/kit';
+import { compile } from 'driftlet';
+import { aqueous, bath } from 'driftlet/kit';
 
 const T = 273.15 + 18.5, IONS = ['K+', 'Na+', 'Cl-'];
 const inside = { 'K+': 345, 'Na+': 72, 'Cl-': 61 }; // their internal concentrations (mM)
@@ -108,37 +113,48 @@ const solution = (c) => {
 // The membrane potential, outside − inside (mV), for permeabilities P_K : P_Na : P_Cl
 const membrane = (outside, [pK, pNa, pCl]) => {
   const o = solution(outside), i = solution(inside), link = (P) => (P > 0 ? { type: 'permeability', P: P * 1e-8 } : 'blocked');
-  const s = new Device(build({
+  const r = compile({
     T, library: [water],
-    stack: [
-      bath(o, 'Cl-'), layer('water', 1e-6, { c0: o }),
-      { phi: { type: 'capacitive', C: 0.01 }, species: { 'K+': link(pK), 'Na+': link(pNa), 'Cl-': link(pCl), 'A-': 'blocked', 'M+': 'blocked' } },
-      layer('water', 1e-6, { c0: i }), bath(i, 'Cl-', { I: 0 }),
-    ],
-    grid: { hmin: 50e-9, hmax: 200e-9 },
-  })).solve();
-  return (s.phi[0] - s.phi.at(-1)) * 1000;
+    regions: [{ name: 'out', material: 'water', length: 1e-6, c0: o }, { name: 'in', material: 'water', length: 1e-6, c0: i }],
+    interfaces: {
+      'out|in': { capacitance: { C: 0.01 }, diffuse: { epsr: 78.3 }, species: { 'K+': link(pK), 'Na+': link(pNa), 'Cl-': link(pCl), 'A-': 'blocked', 'M+': 'blocked' } },
+    },
+    contacts: { left: bath(o, { reference: 'phi', V: 0 }), right: bath(i, { reference: 'phi', I: 0 }) },
+    grid: { hmin: 50e-9, hmax: 50e-9 },
+  }).solve();
+  return (r.terminals.left.V - r.terminals.right.V) * 1000;
 };
 const rest = [1, 0.04, 0.45], active = [1, 20, 0.45], refractory = [1.8, 0, 0.45];
 // In sea water: at rest, at the peak of the spike, and in the refractory positive phase
 console.log([rest, active, refractory].map((P) => membrane(seaWater, P).toFixed(1)).join(', ')); // => 59.4, -37.8, 74.0
 const change = (P) => Object.entries(tests).map(([k, [K, Na, Cl]]) => membrane({ 'K+': K, 'Na+': Na, 'Cl-': Cl }, P) - membrane('ABC'.includes(k) ? artificial : seaWater, P));
-console.log(change(rest).map((x) => x.toFixed(1)).join(', ')); // => 4.8, -2.1, -4.0, 0.8, 1.6, 2.5, 3.1, 0.1, 0.2
-console.log(change(active).map((x) => x.toFixed(1)).join(', ')); // => -0.5, 0.3, 0.5, 7.6, 15.8, 25.3, 37.6, -5.1, -9.8
+console.log(change(rest).map((x) => x.toFixed(1)).join(', ')); // => 4.8, -2.1, -4.0, 0.9, 1.6, 2.6, 3.3, 0.1, 0.2
+console.log(change(active).map((x) => x.toFixed(1)).join(', ')); // => -0.5, 0.3, 0.5, 7.6, 15.9, 25.3, 37.6, -5.1, -9.8
 ```
 
 **driftlet reproduces their calculation.** In sea water they give +59, −38 and +74 mV, and
-driftlet 59.4, −37.8 and 74.0: Goldman's equation by hand gives the same to 0.01 mV, and the
-unstirred micrometre beside the membrane moves it by microvolts. Of their eighteen calculated
-changes at rest and at the peak, driftlet's round to theirs in seventeen. The other, F at rest, is
-2.53 against their +2, from 18.5 to 21 °C alike: we can't account for it.
+driftlet 59.4, −37.8 and 74.0. Of the eighteen changes at rest and at the peak, fourteen are 1.x's
+to the tenth of a millivolt, and the other four move by 0.1–0.2 mV (D, F and G at rest, E at the
+peak), none of them across a millivolt; 1.x's page found seventeen of its eighteen round to Hodgkin
+and Katz's calculated values, all but F at rest, 2.6 here against their +2. (Their calculated column
+is taken from that page, not reopened for this one.)
+
+The decimals that moved are the diffuse layers'. Goldman's equation by hand, on the bulk
+concentrations, gives the changes at rest as 4.76, −2.08, −4.00, 0.85, 1.57, 2.53, 3.04, 0.12 and
+0.23 mV. driftlet's are within 0.015 mV of those in A–D, H and I, and 0.04 to 0.28 mV above them in
+the dilutions E–G. The membrane's charge, about 6e-4 C/m² at rest, is held on each side by a
+Gouy–Chapman layer whose drop, under a millivolt, grows as the solution is diluted, and Goldman's
+flux reads the ions at the layers' planes rather than in the bulk. Made stiff (their `epsr` raised
+1000-fold), the layers drop out: G's change comes to 3.05 mV and sea water's rest to 59.376 mV, as
+by hand. 1.x held the membrane's charge in the edge cell instead, a capacitance set by the mesh;
+2.0 doesn't offer that, and refuses a strictly neutral side without `diffuse`.
 
 **Against the measurement, at rest:**
 
 | | A | B | C | D | E | F | G | H | I |
 |---|---|---|---|---|---|---|---|---|---|
 | observed (mV) | +3 | −2 | −4 | 0 | +2 | +2 | +4 | +1 | −2 |
-| driftlet | +4.8 | −2.1 | −4.0 | +0.8 | +1.6 | +2.5 | +3.1 | +0.1 | +0.2 |
+| driftlet | +4.8 | −2.1 | −4.0 | +0.9 | +1.6 | +2.6 | +3.3 | +0.1 | +0.2 |
 
 Seven of the nine are within a millivolt; the two potassium-free and salt-added cases (A, I) are 2 mV
 off. That is the constant-field membrane's accuracy, Hodgkin and Katz's "reasonable agreement", and
@@ -151,6 +167,11 @@ solutions: 25 and 38 mV against the observed 44 and 59 (F, G). Hodgkin and Katz 
 active membrane not reaching its full sodium permeability in those solutions. A peak isn't a
 steady state, so this row is a test of their picture of excitation, not of a resting membrane.
 
+Read by Cl⁻ instead (`reference: 'Cl-'` on both baths, the same physics), the cold solve stalls in
+solutions A and I and in the refractory case, "Newton stalled", its worst row φ at the membrane's
+plane, where read by `'phi'` every one converges: a limit of 2.0's cold start
+([how far to trust it](reliability.md#known-limits)).
+
 ## The conduction velocity of the squid axon
 
 The measurement: A. L. Hodgkin and A. F. Huxley, "A quantitative description of membrane current and
@@ -160,15 +181,17 @@ potential travelled at 21.2 m/s. Their equations, solved for a travelling wave, 
 
 The model: the axon as a region of strictly neutral axoplasm whose ions drift along it, and the
 membrane as a port along the whole region, with the kit's `hodgkinHuxley` channels and the sea water
-as the port's bath. Nothing of cable theory is put in. The small ions share one D, chosen so the
-axoplasm has their 35.4 Ω·cm.
+as the port's bath ([a membrane through a window](device.md#a-membrane-through-a-window-gated-channels)).
+Nothing of cable theory is put in. The small ions share one D, chosen so the axoplasm has their
+35.4 Ω·cm. An electrode in the axoplasm at x = 0 holds −65 mV while the membrane settles, then
+passes a 0.2 ms pulse of current; the far end is sealed.
 
 ```js
-import { Device, FARADAY, GAS_CONSTANT } from 'driftlet';
-import { hodgkinHuxley, injector, pulse } from 'driftlet/kit';
+import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
+import { bath, hodgkinHuxley, pulse, shift } from 'driftlet/kit';
 
 // Hodgkin and Huxley's fibre: radius 238 µm, axoplasm 35.4 Ω·cm, 1 µF/cm², 18.5 °C
-const T = 273.15 + 18.5, RT = GAS_CONSTANT * T, a = 238e-6, am = 2 / a, L = 0.06, h = 2e-4;
+const T = 273.15 + 18.5, RT = GAS_CONSTANT * T, area = 2 / 238e-6, L = 0.06, h = 2e-4;
 const z = { 'Na+': 1, 'K+': 1, 'Cl-': -1, 'A-': -1 };
 const IN = { 'Na+': 50, 'K+': 400, 'Cl-': 52.5, 'A-': 397.5 };
 // outside, set by their reversal potentials (rest at −65 mV; the leak carried by Cl⁻)
@@ -176,31 +199,42 @@ const E = { 'Na+': 0.05, 'K+': -0.077, 'Cl-': -0.054387 };
 const OUT = Object.fromEntries(['Na+', 'K+', 'Cl-'].map((s) => [s, IN[s] * Math.exp((z[s] * E[s] * FARADAY) / RT)]));
 // the small ions share one D, set so the axoplasm's resistivity is 35.4 Ω·cm
 const DA = 1e-11, D = (1 / 0.354 / ((FARADAY * FARADAY) / RT) - DA * IN['A-']) / (IN['Na+'] + IN['K+'] + IN['Cl-']);
-const hh = hodgkinHuxley({ T, area: am });
+const hh = hodgkinHuxley({ T });
 const ion = (Dv) => ({ D: Dv, mu0: 0, cRef: 1000 });
-const sealed = { species: { 'Na+': 'blocked', 'K+': 'blocked', 'Cl-': 'blocked', 'A-': 'blocked' }, phi: 'neutral' };
-const axon = new Device({
+const dev = compile({
   T,
   species: Object.entries(z).map(([name, zz]) => ({ name, z: zz })),
   materials: { axoplasm: { epsr: 0, species: { 'Na+': ion(D), 'K+': ion(D), 'Cl-': ion(D), 'A-': ion(DA) } } },
   regions: [{ name: 'axon', material: 'axoplasm', length: L, c0: IN }],
-  contacts: { left: sealed, right: sealed },
-  ports: [
-    { name: 'membrane', region: 'axon', V: 0, area: am, capacitance: { C: 0.01, zeroCharge: 0 }, gates: hh.gates, species: hh.species, bath: { c: OUT } },
-    injector({ name: 'stim', region: 'axon', from: 0, to: 1e-3, species: 'K+', I: pulse({ start: 30e-3, width: 0.2e-3, amplitude: 30 }) }),
-  ],
+  ports: {
+    membrane: {
+      region: 'axon', V: 0, area,
+      capacitance: { C: 0.01, zeroCharge: 0 },
+      bath: { c: OUT, reference: 'phi' },
+      gates: hh.gates,
+      species: Object.fromEntries(Object.entries(hh.species).map(([s, link]) => [s, { ...link, G: link.G * area }])),
+    },
+  },
+  contacts: { left: bath(IN, { reference: 'phi', V: -0.065 }) }, // an electrode in the axoplasm; the far end sealed
   grid: { hmin: h, hmax: h },
 });
-axon.advance(30e-3, { tol: 1e-4 }); // to rest
-const run = axon.advance(34e-3, { tol: 1e-4, dtMax: 5e-6, probes: [{ x: 0.02, quantity: 'phi' }, { x: 0.04, quantity: 'phi' }] });
-const { t, probes } = run.trace;
+const rest = dev.advance({ by: 0.03, promise: false }); // cold: the membrane settling to rest
+const stim = shift(pulse({ start: 1e-4, width: 0.2e-3, amplitude: 30 }), rest); // A/m², into the axoplasm
+const probes = [{ x: 0.02, quantity: 'phi' }, { x: 0.04, quantity: 'phi' }];
+const run = dev.advance({ from: rest, by: 4e-3, I: { left: stim }, promise: false, record: { every: 5e-6, probes } });
+const { t, probes: [at2, at4] } = run.trace;
 const cross = (v) => { for (let i = 1; i < t.length; i++) if (v[i - 1] < 0 && v[i] >= 0) return t[i - 1] + ((t[i] - t[i - 1]) * -v[i - 1]) / (v[i] - v[i - 1]); };
-const v = 0.02 / (cross(probes[1]) - cross(probes[0])); // between 2 and 4 cm
+const v = 0.02 / (cross(at4) - cross(at2)); // between 2 and 4 cm, where φ crosses 0 on the upstroke
 console.log(`${v.toFixed(1)} m/s: ${(v / 18.8).toFixed(3)} of their computed 18.8, ${(v / 21.2).toFixed(3)} of the measured 21.2`); // => 18.7, 0.996, 0.883
 ```
 
 **driftlet lands on their model, 0.4% below its 18.8 m/s, and 12% below the measurement.** The
-first is a check of driftlet: the cable equation comes out of ions drifting along the axon, and
-test/cable.test.js holds it to an independent integration of the cable equation, to 0.2%. The
+first is a check of driftlet: the cable equation comes out of ions drifting along the axon. The
 second is Hodgkin and Huxley's model against their own fibre, a gap they reported beside the
-computed value.
+computed value. The runs are under `promise: false`, per-step control at the default rtol, so the
+page runs in seconds. With the promise on (the second call without `promise: false`) the velocity
+is 18.727 m/s against 18.729, in 2,107 steps against 859 (measured 4 Dec 2026). 1.x held this
+axon's velocity to an independent integration of the cable equation, to 0.2%. 2.0's suite holds
+the cable below threshold to cable theory (test2/cable.test.js) and a myelinated axon's spike to a
+compartmental cable, node by node (test2/saltatory.test.js), but not yet this velocity: this page
+is its check for now.
