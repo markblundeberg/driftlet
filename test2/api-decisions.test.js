@@ -276,15 +276,19 @@ test('D7: r.amounts lists what the device conserves, labelled in the definition\
   const amounts = (hmax) => compile({ T: 300, library: [t.library],
     regions: [{ name: 'n', material: 'Si', length: 1e-6, donors: ND, c0: trapC0(t, { donors: ND }) }, { name: 'p', material: 'Si', length: 0.5e-6, acceptors: NA, c0: trapC0(t, { acceptors: NA }) }],
     contacts: { left: ohmic({ V: 0, phi: plate }), right: ohmic({ V: 0.3, phi: plate }) }, bulkReactions: t.bulkReactions, grid: { hmin: 1e-9, hmax } }).solve().amounts;
+  const labels = [];
   for (const hmax of [20e-9, 10e-9]) {
     const a = amounts(hmax);
+    labels.push(a.map((e) => e.label));
     // two entries, one a region: the trap's states, each node's own total summed (not one per node)
     assert.equal(a.length, 2, JSON.stringify(a.map((e) => e.label)));
-    const [n, p] = ['n', 'p'].map((reg) => a.find((e) => new RegExp(`in region '${reg}' \\(each node's own, summed over its \\d+ nodes\\)$`).test(e.label)));
+    const [n, p] = ['n', 'p'].map((reg) => a.find((e) => new RegExp(`in region '${reg}' \\(each node's own, summed\\)$`).test(e.label)));
     assert.ok(n && p && /^X0 \+ X- in region 'n'/.test(n.label), JSON.stringify(a));
     assert.ok(n.closed && p.closed);
     assert.ok(Math.abs(n.amount / (Nt * 1e-6) - 1) < 1e-9 && Math.abs(p.amount / (Nt * 0.5e-6) - 1) < 1e-9, `hmax ${hmax}: ${n.amount}, ${p.amount} against N_t·L ${Nt * 1e-6}, ${Nt * 0.5e-6}`);
   }
+  // (the labels are the grid's no more than the amounts are: they named the node count, Neon)
+  assert.deepEqual(labels[0], labels[1]);
   // a plate charged by a held current: its charge is moved by the current, closed false
   const { aqueous, bath, AgAgCl } = kit;
   const cell = compile({ T: 298.15, library: [aqueous(['Na+', 'Cl-'], { epsr: 0 })], regions: [{ name: 'film', material: 'water', length: 1e-3 }],
@@ -295,5 +299,5 @@ test('D7: r.amounts lists what the device conserves, labelled in the definition\
   assert.deepEqual(still.amounts, []);
   const moved = held.amounts.filter((e) => !e.closed);
   assert.equal(moved.length, 1, JSON.stringify(held.amounts));
-  assert.match(moved[0].label, /the charge on port 'plate'/);
+  assert.match(moved[0].label, /Q\/F on port 'plate'$/);
 });

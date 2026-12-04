@@ -671,7 +671,7 @@ function reactionRates(model, ws) {
 // kept by every free process), { label, amount (mol/m², or mol through a cross-section: Σ w·amount),
 // closed }, closed false where a held current moves it (at Σ w·I/F: a plate charging). The label is in
 // the definition's words (names.js): each term's species and the regions its stretch spans, a
-// terminal's charge by its contact or port. A combination of one node's immobile stores (a trap's
+// terminal's charge by its contact or port, as Q/F (mol/m², the amounts' unit). A combination of one node's immobile stores (a trap's
 // states, one per node) is summed with the others of its label, by region: one entry for the trap's
 // states in a region, not one per node (a trapped bar of 55 nodes listed 112). The stretches' own
 // totals, transport-connected and grid-dependent (an open bar's e⁻ stretch excludes its held end
@@ -701,7 +701,9 @@ function conservedAmounts(model, state, amounts) {
       const t = terms.map(([x, name]) => { const c = coef(x, first); first = false; return `${c}${name}`; }).join('');
       return `${t} in ${rs.map((r) => w.region(r)).join(' and ')}`;
     });
-    const label0 = parts.join('') + charges.map(([x, name]) => { const c = coef(x, first); first = false; return `${c}the charge on ${w.terminal(name)}`; }).join('');
+    // (a terminal's charge counted as Q/F, mol/m² beside the amounts: r.terminals[name].charge is Q in
+    // C/m², and a label reading "the charge on" sent a hand check 96,485× off: Neon, of D7)
+    const label0 = parts.join('') + charges.map(([x, name]) => { const c = coef(x, first); first = false; return `${c}Q/F on ${w.terminal(name)}`; }).join('');
     // (one node's immobile stores, the same label on each node: summed by region)
     const single = nodes.size === 1 && !charges.length && [...groups.values()].every(({ rs }) => rs.length === 1);
     const closed = !drive.prescribed[k]?.length;
@@ -709,7 +711,8 @@ function conservedAmounts(model, state, amounts) {
     const e = out.get(key);
     if (e) { e.amount += amount; e.nodes++; } else out.set(key, { label: label0, amount, closed, nodes: 1, single });
   });
-  return [...out.values()].map(({ label, amount, closed, nodes, single }) => ({ label: single && nodes > 1 ? `${label} (each node's own, summed over its ${nodes} nodes)` : label, amount, closed }));
+  // (the label grid-invariant: it named the node count, so a regrid changed it, Neon of D7)
+  return [...out.values()].map(({ label, amount, closed, nodes, single }) => ({ label: single && nodes > 1 ? `${label} (each node's own, summed)` : label, amount, closed }));
 }
 
 // A node's transport, read from the model: the mixture's L (N = −L·∇η, its species' own Nernst–Planck
