@@ -831,7 +831,13 @@ function attemptRun(model, state, drive, options, control, leases) {
     return ` (the floating gate ${names} has no reaction and floats over a strictly neutral window, whose charging time C/g is ${note.tau.toPrecision(2)} s here: a step far shorter sets its voltage only through h × the window's ionic current, and loses it. Advance by longer, so the steps start longer)`;
   };
   // (in an opening that read no better shorter, its account leads, and what stopped it follows: openingSaid)
-  const stepFail = (reason) => fail(`${((said) => (said ? `${said} (where it stopped: ${reason})` : reason))(openingSaid())}${gateHint(reason)}${cold && !/ V diverges under its held current/.test(reason) ? STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold'] : ''}`);
+  // (the cold hint only where the cold start is the cause: driftlet's own guess, no c0 written, and a failure
+  // in its first instants, within 1e-3 of the call. From a c0 the relaxation is the definition's composition,
+  // the question asked, and a solve at the drive would discard it; and a failure late in the call is past any
+  // relaxation of its start: junctions 18 and 93 of the promise fuzzer, free junctions from their c0, were told
+  // to solve first, 93 at 9.8 ms after 99,989 accepted steps: 2.0/refusal-audit's A4)
+  const coldCause = () => cold && !prepared && time - t0 <= 1e-3 * (t1 - t0);
+  const stepFail = (reason) => fail(`${((said) => (said ? `${said} (where it stopped: ${reason})` : reason))(openingSaid())}${gateHint(reason)}${coldCause() && !/ V diverges under its held current/.test(reason) ? STEPS_HINT[diagnostics.start === 'rest' ? 'rest' : 'cold'] : ''}`);
   // (under a rerun's e-fold cap, an underflow says the cap set the steps, and what the caller can change)
   const underflowFail = (reason) => stepFail(`${reason}${cappedLast ? ' (the steps were set by the rerun\'s e-fold cap, which follows each current\'s scale rtol·|I| + currentAtol: a larger currentAtol, or rtol, loosens it)' : ''}${jumpHint(time)}`);
   const invalid = optionsProblem(opts);
@@ -2406,6 +2412,23 @@ function attemptRun(model, state, drive, options, control, leases) {
     const remedy = byMax ? 'a larger maxStep, or a looser rtol' : `a looser rtol${currentLimited ? `${ended ? ' or' : ','} a currentAtol over the current's rounding` : ''}${ended ? '' : `, or a numerics.initialStep over ${o.top.toPrecision(3)} s`}`;
     return `${o.accepted ? 'the steps' : 'no first step'} from t=${o.from}${o.accepted ? '' : ' passed'}: a shorter step read no better (local error ratio ${read(a)}, then ${read(b)}), so what it read was no truncation error, which falls with the step, and ${tried}${taken}: ${remedy}`;
   }
+  // What a spent budget had done, and what would do (2.0/refusal-audit's B1, B3: "exhausted" read as stuck
+  // where every step had passed, mos 49's rerun spending it unsaid, and semi 11's 672,701 steps at rtol 1.1e-8
+  // were a larger maxAttempts away): the attempts accepted and rejected, the pace of the budget's second half
+  // (time a step, at which the rest of the call would take about so many attempts more, an estimate, the
+  // steps still growing or not), and where a current's rerun spent it, that it was the rerun and what set it off.
+  const budgetHalf = Math.floor(opts.maxAttempts / 2);
+  let halfway = { time: t0, accepted: 0 };
+  function budgetSaid() {
+    const { accepted: acc, rejected: rej } = diagnostics, n = opts.maxAttempts;
+    const counts = `; of the ${n} attempts (numerics.maxAttempts), ${acc} were accepted steps and ${rej} rejected, to t=${time} of to=${t1}`;
+    const run = control.rerunOf;
+    const rerun = run ? `, in the call's rerun: its first run reached to in ${run.accepted} steps with ${run.terminal}'s current ${run.ratio.toPrecision(3)}× its scale (${run.scale.toPrecision(3)} A/m², rtol·|I| + currentAtol + its resolution) at t=${run.time}, and the rerun's steps were capped to that current's e-fold time, which follows its scale` : '';
+    if (!(acc > rej)) return `${counts}${rerun}: most attempts were rejected, so the steps there were failing, not just many${run ? ': a larger currentAtol, or rtol, loosens the rerun\'s cap' : ''}`;
+    const span = time - halfway.time, k = n - budgetHalf, more = span > 0 && time > halfway.time ? Math.ceil(((t1 - time) / span) * k) : 0;
+    const pace = more > 0 ? `; at the pace of the budget's second half the rest would take about ${more.toPrecision(2).replace(/e\+?/, 'e')} attempts more` : '';
+    return `${counts}${rerun}: the steps were being accepted, and the budget, not a failing step, stopped the call${pace}: ${run ? 'a larger currentAtol, or rtol, loosens the rerun\'s cap; or ' : ''}a larger numerics.maxAttempts reaches to, or a looser rtol, the steps going about as rtol^(−1/2)`;
+  }
   let jumpedOnly = false;
   if (switched && !(time < t1)) {
     const failed = jumpHere(0);
@@ -2417,13 +2440,14 @@ function attemptRun(model, state, drive, options, control, leases) {
       const elapsed = wallClock() - control.budget.start;
       if (elapsed > control.budget.ms) { budgetStop = { elapsed, time }; break; }
     }
+    if (attempts === budgetHalf) halfway = { time, accepted: diagnostics.accepted };
     if (attempts >= opts.maxAttempts) {
       const reason = `step budget exhausted at t=${time}`;
-      if (errorWhere === null) return stepFail(reason + lastRejection());
+      if (errorWhere === null) return stepFail(reason + lastRejection() + budgetSaid());
       const size = lastTried.toPrecision(3), ratio = diagnostics.lastError.toPrecision(3);
       const outcome = diagnostics.lastError <= 1 ? 'accepted' : 'rejected';
       const quantity = currentLimited ? `the current at terminal '${errorWhere}'` : errorWhere;
-      return stepFail(`${reason} (last ${outcome} step of ${size} s: local error ratio ${ratio}${quantity ? ` for ${quantity}` : ''})`);
+      return stepFail(`${reason} (last ${outcome} step of ${size} s: local error ratio ${ratio}${quantity ? ` for ${quantity}` : ''})${budgetSaid()}`);
     }
     // (a record time before the next edge or t1 is a landing: the step ends on it, as on an edge,
     // but it is no breakpoint: the history and the step control carry on through it)
@@ -3124,7 +3148,8 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
   // the rerun: the whole call again, its steps capped to the current's e-fold time (tightened by the
   // ratio where the first run was capped already)
   const tighten = capped ? 0.9 * Math.sqrt(2 / promise.ratio) : 1;
-  let second = attempt(model, state, drive, options, { cap: true, tighten, tolerance, budget }), runs = [first];
+  const rerunOf = { ...promise, accepted: first.diagnostics.accepted };
+  let second = attempt(model, state, drive, options, { cap: true, tighten, tolerance, budget, rerunOf }), runs = [first];
   // (where the cap didn't bring it in, the error isn't one decaying mode's: a second rerun caps every
   // step too, at √(1/ratio) of the capped run's largest, BDF2's end error going as h². The resolved
   // axon's 1 µV clamp step ran 35 steps at every rtol from 1e-3 to 1e-6, 1.6% off each time, the
@@ -3138,7 +3163,7 @@ function currentRun(model, state, drive, options, tolerance, budget = null) {
     runs.push(second);
     // (aimed at 1× its scale, not 2×: a c0 cell landed at 2.85× and 3.06× of a promised 3 aimed at 2)
     const maxStep = Math.min(options.maxStep ?? Infinity, 0.9 * Math.sqrt(1 / again.ratio) * second.diagnostics.largestStep);
-    second = attempt(model, state, drive, { ...options, maxStep, minStep: Math.min(options.minStep ?? 0, maxStep) }, { cap: true, tighten, tolerance, budget });
+    second = attempt(model, state, drive, { ...options, maxStep, minStep: Math.min(options.minStep ?? 0, maxStep) }, { cap: true, tighten, tolerance, budget, rerunOf });
   }
   const d = second.diagnostics;
   d.rerun = {

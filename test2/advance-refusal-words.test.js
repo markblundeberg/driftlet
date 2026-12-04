@@ -62,3 +62,42 @@ test('a chain carries in its error on the scale the promise passed it at: each c
   }
 });
 
+test('a step failure from a null state names the cold start only where it is the cause: not from a c0, the composition the question asks about', () => {
+  // junction 93, a free junction from its c0 at rtol 1.9e-8, its budget spent at 9.8 ms after 99,989 accepted
+  // steps (here a budget of 400): no "solve(model, null) at the drive"
+  const c = chain('junction 93', { maxAttempts: 400 }, 1);
+  assert.equal(c.ok, false);
+  assert.match(c.r.reason, /^step budget exhausted/);
+  assert.doesNotMatch(c.r.reason, /from a null state|solve\(/);
+  // a cold start with no c0, failing in its first instants, still names it (mos 49's device, from null)
+  const rec = drawn['mos 49'];
+  assert.ok(rec.def.regions.every((x) => x.c0 === undefined));
+  const r = compile(rec.def).advance({ to: 1e-3, V: { right: 0 }, rtol: rec.rtol, numerics: { maxAttempts: 2 } });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /\(from a null state, its first steps follow the cold guess's relaxation: dev\.solve\(\{ V: … \}\) at the drive and advance from its result\)$/);
+});
+
+test('a spent budget says its steps were being accepted, how far they got, and what reaches to: and that does', () => {
+  const rec = drawn['react 72'], dev = compile(rec.def), call = { to: rec.scenario.calls[0].to, rtol: rec.rtol };
+  const r = dev.advance({ ...call, numerics: { maxAttempts: 120 } });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^step budget exhausted at t=\S+ \(last accepted step of .* s: local error ratio .*\); of the 120 attempts \(numerics\.maxAttempts\), (\d+) were accepted steps and (\d+) rejected, to t=\S+ of to=0\.204403: the steps were being accepted, and the budget, not a failing step, stopped the call; at the pace of the budget's second half the rest would take about (\S+) attempts more: a larger numerics\.maxAttempts reaches to, or a looser rtol, the steps going about as rtol\^\(−1\/2\)$/);
+  const [, acc, rej, more] = r.reason.match(/(\d+) were accepted steps and (\d+) rejected.* about (\S+) attempts more/);
+  assert.equal(+acc + +rej, 120);
+  assert.equal(+acc, r.diagnostics.accepted);
+  // (the estimate's pace is the second half's, the steps still growing: a budget of 120 + that reaches to)
+  const enough = dev.advance({ ...call, numerics: { maxAttempts: 120 + Math.ceil(+more) } });
+  assert.ok(enough.ok, enough.reason);
+});
+
+test('a budget spent in a current\'s rerun says it was the rerun, what set it off, and that currentAtol loosens its cap', () => {
+  // mos 49: its first run reaches to in 14,229 steps with its current 67× its scale (currentAtol's) at a record
+  // time; the rerun, its steps capped to that current's e-fold time, spent 99,986 steps to a fifth of the way.
+  // currentAtol 1e-8 A/m² runs with no rerun (2.0/refusal-audit's B1). Here a budget of 20,000.
+  const c = chain('mos 49', { maxAttempts: 20000 });
+  assert.equal(c.ok, false);
+  assert.match(c.r.reason, /^step budget exhausted at t=.*, in the call's rerun: its first run reached to in \d+ steps with (left|right)'s current .*× its scale .* and the rerun's steps were capped to that current's e-fold time, which follows its scale: .*a larger currentAtol, or rtol, loosens the rerun's cap/);
+  const fixed = chain('mos 49', { maxAttempts: 20000, currentAtol: 1e-8 });
+  assert.ok(fixed.ok, fixed.r?.reason);
+});
+
