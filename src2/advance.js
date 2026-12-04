@@ -418,7 +418,10 @@
 // closes over a chain of calls as over one (to 1e-15 of the plates' charge). A time within
 // a few ulps of an interior breakpoint is that breakpoint, reported once, on its left at a jump.
 // Exact breakpoints and the call's end each keep their own reading. A positive record.every that
-// cannot advance the starting clock is refused.
+// cannot advance the starting clock is refused. A step ending within 4ε·|t| of a breakpoint or the end
+// ends on it (the clock's rounding where drive samples and trace times live), so late on the clock a
+// segment that short is one step; a rejected step that halving can't bring out of that window refuses at
+// once, naming the clock and retime() (2.0/review-dec3d's F5).
 // (Recording by chunks restarted the step at every call: the Stage 3 draft's Fe CV took 40,598
 // steps for a point a millivolt, recorded here in 1,708, against 1,145 unrecorded.)
 //
@@ -830,15 +833,20 @@ function attemptRun(model, state, drive, options, control, leases) {
   // before a jump, 'right' after); one that ignores its second argument gave the same value on both,
   // and the steps took the jump for a transient: 199.9 s and 99,759 rejected steps before "step budget
   // exhausted" (the groundwork review's finding 9). Refused at the start, naming it; and an underflow
-  // near an undeclared jump says to declare it.
+  // near an undeclared jump says to declare it. (δ stays within a quarter of room, the way to the next
+  // breakpoint, so the probes don't cross a knot: a ramp under 2δ, 128 resolutions of the clock at t = 1e6 s,
+  // read its other end as a jump, refused "the drive jumps … without saying so by side": 2.0/review-dec3d's
+  // F5. Its two differences are compared per the probes' own spacings, which round at a resolution's δ.)
   const probeV = new Float64Array(model.terminals.length), probeW = new Float64Array(probeV.length), probeX = new Float64Array(probeV.length);
-  function jumpsAt(t, dir, side) {
+  function jumpsAt(t, dir, side, room = Infinity) {
     if (typeof drive !== 'function') return false;
-    const d = dir * Math.max(1e-9 * (t1 - t0), 64 * Number.EPSILON * Math.abs(t));
-    setDrive(probeV, drive(t, side)); setDrive(probeW, drive(t + d, side)); setDrive(probeX, drive(t + 2 * d, side));
+    const d = dir * Math.min(Math.max(1e-9 * (t1 - t0), 64 * Number.EPSILON * Math.abs(t)), room / 4);
+    const tw = t + d, tx = t + 2 * d, w1 = Math.abs(tw - t), w2 = Math.abs(tx - tw);
+    if (!(w1 > 0 && w2 > 0)) return false;
+    setDrive(probeV, drive(t, side)); setDrive(probeW, drive(tw, side)); setDrive(probeX, drive(tx, side));
     for (let k = 0; k < probeV.length; k++) {
       const d1 = Math.abs(probeW[k] - probeV[k]), d2 = Math.abs(probeX[k] - probeW[k]), size = Math.max(Math.abs(probeV[k]), Math.abs(probeW[k]), Math.abs(probeX[k]));
-      if (d1 > 1e-9 * size && d1 > 1e3 * d2) return true;
+      if (d1 > 1e-9 * size && d1 * w2 > 1e3 * d2 * w1) return true;
     }
     return false;
   }
@@ -879,8 +887,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     return null;
   }
   try {
-    for (const e of edges) {
-      const right = e < t1 && jumpsAt(e, 1, 'right'), left = e > t0 && jumpsAt(e, -1, 'left');
+    for (const [i, e] of edges.entries()) {
+      const right = e < t1 && jumpsAt(e, 1, 'right', (edges[i + 1] ?? t1) - e), left = e > t0 && jumpsAt(e, -1, 'left', e - (i > 0 ? edges[i - 1] : t0));
       if (right || left) {
         return fail(`the drive jumps ${right ? 'just after' : 'just before'} its breakpoint at t=${e} without saying so by side: drive(t, side) at a breakpoint gives the value before a jump for 'left' and after it for 'right', and ${right ? `its 'right' value at t=${e} is not the one just after` : `its 'left' value at t=${e} is not the one just before`} (write it (t, side) => …, side 'right' taking the jump's new value at t; read without its side, the jump falls inside a step, which takes it for a transient, at thousands of rejected steps)`);
       }
@@ -2374,6 +2382,14 @@ function attemptRun(model, state, drive, options, control, leases) {
       // one ulp of t on the host drained past its capacity, test2/host.test.js)
       const mid = tau + h / 2;
       if (!(mid > tau && mid < endTau)) return underflowFail(underflow(`step size underflows at t=${time}${lastRejection()}`));
+      // (a step whose half would end within the clock's rounding window of its breakpoint or end, and so on
+      // it, can't be shortened: late on the clock a segment that short is one step. Proposed again at full
+      // length, a 3-resolution segment at t = 1e6 s was rejected until the step budget ran out, 100,000
+      // trials and "step budget exhausted": 2.0/review-dec3d's F5)
+      if (endTau === limit && mid >= limit - rounding) {
+        const res = clockResolution(limitAbs);
+        return stepFail(`the step from t=${time} to t=${limitAbs} (${h.toPrecision(3)} s, ${(h / res).toPrecision(3)} of the clock's resolution there, ${res} s) was rejected (${problem}) and can't be shortened: a step ending within 4ε·|t| (${rounding.toPrecision(3)} s) of a breakpoint or the call's end ends on it, so where the clock reads ${limitAbs} s a segment that short is taken whole. Shift the clock so the segment begins near zero (retime(state, t) moves a state's clock, its history with it; shift the drive's breakpoints and record times by the same amount), where the steps resolve it`);
+      }
       step = h / 2;
       continue;
     }

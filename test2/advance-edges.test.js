@@ -39,6 +39,41 @@ function cell8() {
 // At 10⁶ s the clock lies in [2¹⁹, 2²⁰): its resolution is 2⁻³³ s, and 4ε·|t| is 7.6 of them.
 const late = 1e6, res = 2 ** -33;
 
+// F5. Late on the clock a step ending within 4ε·|t| of a breakpoint or the end ends on it, so a segment
+// shorter than that is one step; rejected, it was proposed again at full length, 100,000 times, then "step
+// budget exhausted" (cell 8 at 1e6 s mid-transient, breakpoints 3, 7 or 9 resolutions apart: 269 steps,
+// then 331 rejections of 600 at the same length). Now the first rejection that halving can't bring out
+// of the window refuses, naming the clock and retime.
+test('a segment late on the clock too short to cut: refused at its first rejection, naming the clock', () => {
+  const { dV, rest } = cell8(), model = ownerOf(rest).model, from = { ...rest.state, time: late }, e = late + 4096 * res;
+  for (const n of [3, 9]) {
+    const r = advance(model, from, { V: { right: dV } }, { t1: e + 4096 * res, rtol: 1e-6, breakpoints: [e, e + n * res], maxAttempts: 600 });
+    assert.equal(r.ok, false);
+    assert.match(r.reason, new RegExp(`^the step from t=1000000\\.0000004768 to t=\\S+ \\(\\S+ s, ${n}\\.00 of the clock's resolution there, ${res} s\\) was rejected \\(local error ratio \\S+\\) and can't be shortened: .*retime\\(state, t\\)`));
+    assert.ok(r.diagnostics.rejected < 20, `${n} resolutions: ${r.diagnostics.rejected} rejections`);
+  }
+});
+
+// F5's by-catch: a ramp under 2δ, the jump probe's spacing (128 resolutions at 1e6 s, 1e-9 of the span near
+// zero), read its other knot as a jump and was refused "the drive jumps … without saying so by side". The
+// probe now stays within the segment. The ramp over 3 resolutions at 1e6 s is then one step: a 1 nV ramp
+// passes; cell 8's 62 mV, whose step is rejected, is refused for the clock; and retimed near zero, where
+// the clock resolves it, the same ramp runs (the refusal's remedy, followed).
+test('a ramp of a few clock resolutions is no undeclared jump: taken whole, refused for the clock, or run after retime', () => {
+  const { dV, dev, rest } = cell8(), from = { ...rest.state, time: late }, e = late + 4096 * res, to = e + 4096 * res;
+  const ramp = (amp, t = e) => ({ V: { right: { t: [t, t + 3 * res], values: [0, amp] } } });
+  const small = dev.advance({ from, to, ...ramp(1e-9), rtol: 1e-6 });
+  assert.ok(small.ok, small.reason);
+  assert.equal(small.terminals.right.V, 1e-9);
+  const big = dev.advance({ from, to, ...ramp(dV), rtol: 1e-6 });
+  assert.equal(big.ok, false);
+  assert.doesNotMatch(big.reason, /without saying so by side/);
+  assert.match(big.reason, /3\.00 of the clock's resolution there.*can't be shortened/);
+  const near = retime(rest, 0), shift = -late;
+  const moved = ran(dev.advance({ from: near, to: to + shift, ...ramp(dV, e + shift), rtol: 1e-6 }), 'the same ramp, retimed near zero');
+  assert.equal(moved.terminals.right.V, dV);
+});
+
 // F3. The clock-span refusal said "use a local clock near zero for the state", and following it led to two
 // more refusals: { ...state, time: 0 } is "the previous sample time does not match the transient history",
 // and with its history dropped, "step size underflows at t=0: a terminal current overflows"; with
