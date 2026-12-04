@@ -5,7 +5,20 @@
 //   (doubled interface nodes) draw as vertical steps. Labels mark subscripts as driftlet/plot's
 //   do: `C_ox`, `c_{Zn²⁺}`.
 
-import { labelParts } from '../src/plot.js';
+// (Its own copy of driftlet/plot's labelParts, the same in 1.x and 2.0, so that this file loads
+// neither: a page loads one driftlet, its own. test2/demos.test.js holds the copy to both.)
+export function labelParts(label) {
+  const out = [];
+  const re = /_(?:\{([^}]*)\}|([\p{L}\p{N}⁺⁻]+))/gu;
+  let at = 0;
+  for (const m of String(label).matchAll(re)) {
+    if (m.index > at) out.push({ text: label.slice(at, m.index), sub: false });
+    out.push({ text: m[1] ?? m[2], sub: true });
+    at = m.index + m[0].length;
+  }
+  if (at < label.length) out.push({ text: label.slice(at), sub: false });
+  return out;
+}
 
 // The same categorical palette as driftlet/plot (style.css defines --c1 … --c8, light and dark).
 export const colors = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)', 'var(--c6)', 'var(--c7)', 'var(--c8)'];
