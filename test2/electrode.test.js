@@ -509,12 +509,16 @@ test('a face far from its zero charge: the cold solve refused is reached by a ho
     }
     assert.ok(distance(m, r.state, s) <= 2 * stepTol, `${what}: ${distance(m, r.state, s)} RT from the ladder's`);
   }
-  // k0 1e-30: the faces all but block, Kirchhoff can't be judged with or without the offsets, and
-  // the refusal says so at each; at zc 0 there is nothing to scale, and the reason is the policy's
+  // k0 1e-30: the faces all but block, the electrolyte between them an island whose level they
+  // set, and the stretches' balance refuses with or without the offsets, saying so at each. (Kirchhoff
+  // can't judge it: its terminals' currents, 6.5e-21 A/m², are under what the state knows them to,
+  // 1.9e-18, its metal supplies 2.4e11 A/m² one way at levels of 19 RT; Kirchhoff refused here
+  // first until it admitted that rounding, refusal-round2.)
+  // At zc 0 there is nothing to scale, and the reason is the policy's
   const coarse = { k0: 1e-30, grid: { hmin: 1e-10, hmax: 4e-9, ratio: 1.2 } };
   const r = solve(compile(thinCell(-0.5, { ...coarse, zc: 0.3 })), null), r0 = solve(compile(thinCell(-0.5, coarse)), null);
   assert.equal(r.ok, false);
-  assert.match(r.reason, /^Kirchhoff fails.*; and a homotopy in the faces' zero-charge offsets: at λ = 0 \(no offset\): Kirchhoff fails/);
+  assert.match(r.reason, /^the stretch of the level of Fe3\+ .* doesn't balance at the converged rows.*; and a homotopy in the faces' zero-charge offsets: at λ = 0 \(no offset\): the stretch of the level of Fe3\+ .* doesn't balance/);
   assert.equal(r0.ok, false);
   assert.equal(r0.diagnostics.homotopy, undefined);
   assert.doesNotMatch(r0.reason, /homotopy/);

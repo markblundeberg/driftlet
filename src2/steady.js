@@ -35,7 +35,8 @@
 // disagree by exactly the rows' summed residuals), each stretch's balance (then each process's own
 // combinations, then every set of processes slower than some conductance on the combinations the
 // faster ones conserve: slowGroups), and one flux along each stretch between its sources, each
-// against what the last correction would still move it by and its rates' level reach. All
+// against what the last correction would still move it by and its rates' level reach (Kirchhoff:
+// and what the state's own rounding leaves unknown in each supply's rate). All
 // three are judged and reported (diagnostics.identities); the first that fails is the reason
 // (options.identities: false returns the state anyway, diagnostics.unchecked naming it: for a test
 // that a check is reached, never for a solution). maxStalls steps in a row at the smallest damping
@@ -563,13 +564,19 @@ function finite(ws) {
 
 // Kirchhoff at a steady state, the charge-weighted sum of every balance: the terminals' currents
 // add to zero, to kirchhoffTol of their sizes plus ten times what the last Newton correction would
-// still move them by (an a posteriori estimate of how well they're known: about their own size
-// where they're round-off at an equilibrium, tiny where they're converged, and blind, like the
-// factorization, to the mode an island's level lives in, which is what this check is for). Each row can pass its own test while a part of the
-// device whose level only leaks set (an island: a floating base behind minority-carrier layers,
-// its leaks 1e-24 of its own conductance) sits wherever the start left it; then the sum doesn't,
-// and the solve says so. (The bordered row that solves such a part, 1.x's islands round, is not
-// in the slice.) A reason, or null.
+// still move them by (an a posteriori estimate of how well they're known: tiny where they're
+// converged, and blind, like the factorization, to the mode an island's level lives in, which is
+// what this check is for), plus what the state itself leaves unknown in each supply's rate (its
+// rounding, below). Each row can pass its own test while a part of the device whose level only
+// leaks set (an island: a floating base behind minority-carrier layers, its leaks 1e-24 of its own
+// conductance) sits wherever the start left it; then the sum doesn't, and the solve says so.
+// (The rounding term: a cell at rest, its one held terminal's supply 0.32 mol/(m²·s) one way at
+// levels of 174 RT, read 4.04e-28 A/m² and was refused on it while its last correction moved
+// nothing, 5e-35. Its rounding there is 2.2e-25 A/m². A floor of ε of each supply's one-way rate,
+// 7.6e-12 there, would have blinded the islands this check exists for: the charged well at B = 52
+// refuses on 1.17e-17 A/m² beside supplies of 1e6 A/m² one way, whose rounding is 1.5e-24. Where an
+// island's leaks are under it, as the electrode review's thin cell's at k0 1e-30 are, 6.5e-21 against
+// 1.9e-18, the stretches' balance sees it instead.) A reason, or null.
 function kirchhoff(model, u, ws, delta, opts) {
   const F = 96485.33212331001, I = new Float64Array(model.terminals.length), dI = new Float64Array(I.length);
   const L = model.layout;
@@ -584,11 +591,43 @@ function kirchhoff(model, u, ws, delta, opts) {
       if (rb.kind === 'supply' && rb.gauge !== 0) dI[rb.terminal] += F * Math.abs(rb.gauge * nu) * drift(c, ws, delta);
     }
   }
+  // and what the state leaves unknown in each supply's rate: its rounding
+  let round = 0;
+  for (const c of L.channels) {
+    for (const { h, nu } of c.readback) {
+      const rb = L.readbacks[h];
+      if (rb.kind === 'supply' && rb.gauge !== 0) round += F * Math.abs(rb.gauge * nu) * rounding(c, u, ws);
+    }
+  }
   let sum = 0, size = 0, floor = 0;
   for (let t = 0; t < I.length; t++) { sum += I[t]; size += Math.abs(I[t]); floor += Math.abs(dI[t]); }
-  if (Math.abs(sum) <= opts.kirchhoffTol * size + 10 * floor) return null;
-  return `Kirchhoff fails at the converged rows: the terminal currents ${Array.from(I, (v) => v.toExponential(4)).join(', ')} ${U(model).current} add to ${sum.toExponential(3)}. ` +
-    'A part of the device whose level only weak leaks set (an island) is beyond what each row\'s test can see, and beyond the slice';
+  if (Math.abs(sum) <= opts.kirchhoffTol * size + 10 * floor + round) return null;
+  return `Kirchhoff fails at the converged rows: the terminal currents ${Array.from(I, (v) => v.toExponential(4)).join(', ')} ${U(model).current} add to ${sum.toExponential(3)}, ` +
+    `where the state knows them to ${(opts.kirchhoffTol * size + 10 * floor + round).toExponential(1)}. ${ISLAND_ADVICE}`;
+}
+
+// What a refusal of a part only leaks reach can tell its user (Kirchhoff's and the cuts')
+const ISLAND_ADVICE = 'A part of the device whose level only weak leaks set (an island: a floating region, a well behind barriers, ' +
+  'a face that all but blocks) sits where the start left it, and no row\'s own test can see it. Solve toward this drive from a ' +
+  'solved state nearby (solve({ from, V })), in smaller steps, or give that part a path that sets its level';
+
+// What a channel's rate is known to at the state it was evaluated at, the state taken as exact:
+// its inputs are summed from the state's two words, each product and partial sum keeping its rounding
+// (kernels/sum.js addTerm), so each input is good to about ε² of the terms it sums, and the rate moves
+// by its slope times that; and the law's own arithmetic rounds the rate to a few ε of itself. A
+// multiplier (a slot) is the state itself. (Drive terms aren't counted: a held drop is of the size
+// of the levels it holds apart, inside the 4.)
+function rounding(c, u, ws) {
+  const eps2 = Number.EPSILON * Number.EPSILON;
+  if (c.slot >= 0) return 4 * eps2 * Math.abs(u[c.slot]);
+  let d = 0;
+  for (let k = 0; k < c.inputs.length; k++) {
+    const x = c.inputs[k];
+    let terms = Math.abs(x.constant);
+    for (let j = 0; j < x.form.slots.length; j++) terms += Math.abs(x.form.weights[j] * u[x.form.slots[j]]);
+    d += Math.abs(ws.slopes[c.offset + k]) * terms;
+  }
+  return 4 * eps2 * d + 4 * Number.EPSILON * Math.abs(ws.rate[c.index]);
 }
 
 // How much the last correction δ would still move a channel's rate: its slot's change, or its
@@ -750,7 +789,7 @@ function cuts(model, u, ws, delta, opts) {
     for (let k = 1; k < m; k++) if (res[k] < res[best]) best = k;
     if (!Number.isFinite(res[best])) continue;
     const fail = (what) => `the flux of ${L.keys[chain.rows[0]]}'s stretch isn't one flux at the converged rows: ${N[best].toExponential(3)} ${U(model).flux} at its best-resolved cut, ${what}. ` +
-      'A part of the device only leaks reach (an island, a dead end behind a barrier) sits wherever the start left it; solving it is not in the slice';
+      ISLAND_ADVICE;
     // (k < best: the sources on rows k+1 … best, each k's sum from its own first row; k > best: rows
     // best+1 … k, one sum grown a row at a time, the same additions in the same order as each summed
     // anew, which made the check quadratic in the chain's length)
