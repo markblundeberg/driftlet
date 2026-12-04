@@ -884,6 +884,8 @@ capacitive plate stores and Gauss readbacks contribute displacement current.
 
 A drive callback returns `{ V: { left, right } }` with voltages in volts. Give each kink and jump
 in `breakpoints` and use `drive(t, 'left')` and `drive(t, 'right')` for the two limits of a jump.
+Sampling the starting state's exact displayed V preserves its thermal sample when the conversion
+through volts would otherwise change it. Other voltages still use the ordinary drive conversion.
 The method restarts at an edge. At a voltage jump, the driver projects Gauss at fixed independent
 particle inventories before taking a step. Each Gauss row it keeps is read as its change from the
 sample before, the sample's residual carried, and the steps after it take that stable form (below)

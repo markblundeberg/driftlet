@@ -20,7 +20,9 @@
 // as each terminal's definition takes it (model.driveSample); drive(time, side) samples it
 // ('left' on arrival at a breakpoint, 'right' otherwise). A terminal driven by a current, or
 // through a resistance, keeps its storage across a jump (it passes no impulse): its voltage moves
-// with the algebraic rows.
+// with the algebraic rows. A held V equal to the starting state's displayed voltage keeps its
+// thermal sample when converting that display back to thermal units would round to another sample.
+// The comparison is in volts, so a distinguishable new voltage still takes the jump path.
 //
 // method: 'bdf2' (default) or 'be'. BDF2 starts with BE and uses ratios up to 2. With step
 // supplied the driver takes fixed, clipped steps. A stalled solve or a failed species cut retries
@@ -471,6 +473,7 @@
 // 4 Dec: the Fe CV's ten paced 2 mV frames took 70 factorizations reading it, 60 now). A kink in the drive
 // at the joint is then not in row 0 (its C·ΔV̇ shows from the first step on); a start no step produced (a
 // solve's, a cold start's, a carry's) or a jump at t0 still reads it, so the jump is drawn as it was. It
+// can show roundoff amplified by a metal contact: dropping the floating V's low word on I → V gave 5.43 µA/m² on the Fe/Pt rest. It
 // isn't judged as a landing: its error is the state's, carried in, and
 // a call continuing a carried-in state doesn't refuse at t0 before it steps (the end and the landings
 // are judged as ever). record.at still takes times after t0 only (t0 is row 0 anyway). A chain of calls
@@ -917,6 +920,17 @@ function attemptRun(model, state, drive, options, control, leases) {
       diagnostics.start = 'rest';
     }
   }
+  // A carried voltage can have a thermal sample that does not round-trip through volts.
+  // Retain it for the exact displayed value, including subsequent samples of a hold or waveform.
+  const roundedVoltages = [];
+  if (state?.driveSample instanceof Float64Array) {
+    for (const [k, terminal] of model.terminals.entries()) {
+      const scaled = state.driveSample[k];
+      if (terminal.drive !== 'V' || !Number.isFinite(scaled) || (scaled * model.VT) / model.VT === scaled) continue;
+      const volts = unscaled(scaled, model.VT);
+      if (volts / model.VT !== scaled) roundedVoltages.push({ k, terminal, volts, scaled });
+    }
+  }
   const sampleDrive = (V, time, side) => setDrive(V, typeof drive === 'function' ? drive(time, side) : drive);
   // each sample of the drive: a held voltage's V̂, a source's behind its resistance, a held current's
   // I/F (model.driveSample)
@@ -924,6 +938,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!controls || typeof controls !== 'object') throw new RangeError('advance: each drive sample must be a control object');
     model.drive(controls);
     V.set(model.driveSample(controls));
+    for (const { k, terminal, volts, scaled } of roundedVoltages) {
+      if ((controls.V?.[terminal.name] ?? terminal.V) === volts) V[k] = scaled;
+    }
   }
   // Where a drive function jumps: sampled at t, t ± δ and t ± 2δ (δ ~1e-9 of the span, at least the
   // clock's resolution), a change across the first δ beyond 1e-9 of the values and 1e3 times the next
