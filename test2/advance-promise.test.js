@@ -73,6 +73,11 @@ test('a drive-kind switch keeps the carried error: carried V → I → V, or R n
     assert.ok(Math.abs(wrong) > 3e-3, `the coarse start's error is in the current: ${wrong}`);
     assert.ok(y.currentError / wrong > 0.8 && y.currentError / wrong < 1.25, `R named at the call: estimate ${y.currentError} A/m² against the true error ${wrong}`);
     assert.ok(R.diagnostics.currentPromise.ratio <= 3, 'ok within its 3×');
+    // (within it only through the resolution, 27× rtol·|I|, and the error over that resolution: said,
+    // advance.current-resolution, the current good to about its error: 2.0/advance-edges)
+    const w = R.warnings.find((x) => x.code === 'advance.current-resolution');
+    assert.ok(w && w.ratio > 3 && Math.abs(w.error) > w.resolution, `said: ${JSON.stringify(R.warnings.map((x) => x.code))}`);
+    assert.match(w.message, /good to about 0\.007\d* A\/m², not to rtol/);
   }
 });
 

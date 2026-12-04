@@ -1,7 +1,8 @@
 // advance(model, state, drive, options) integrates to t1 and returns {ok, state, diagnostics,
 // warnings} (warnings, { code, message, where? }: what the model can't describe at its final state,
 // conditions.js cautions; steps on errorScale 'change''s floor; a cold start's conserved amounts; a
-// held current past an electrode's limiting current, advance.runaway) or {ok: false, reason, diagnostics}. A null state is projected at t0, except where a terminal holds
+// held current past an electrode's limiting current, advance.runaway; a current within the promise only
+// through its resolution, advance.current-resolution) or {ok: false, reason, diagnostics}. A null state is projected at t0, except where a terminal holds
 // a current or (with a c0) drives through a resistance. Where the definition writes a region's c0
 // (a number or a profile, definition.js c0Given), the null state is its seeds, projected as at a held
 // voltage, each terminal whose V is an unknown (a held current's, a source's behind R) pinned at its
@@ -151,6 +152,14 @@
 //   a capacitor's charge, is also held within the potentials' tolerance across its capacity, (rtol + atol)
 //   RT of it, as its voltage is: a charge from rest has no amount of its own to be rtol of.)
 // - every regular terminal current within rtol of itself + currentAtol + its reported currentResolution.
+//   Where the error is over 3·(rtol·|I| + currentAtol) and over the resolution too, so that the resolution
+//   alone brings it within, it is said (advance.current-resolution): the current is good to about its
+//   error. Measured on the instrumented suites (2.0/advance-edges): of test2's verdicts, 599 logged within
+//   only through the resolution, 41 of them with the error over it too, in 8 files, all but three at
+//   rtol 1e-12 (the reverse diode behind R, 8.2% off; a conductor's 0.49%; the cable's 3e-5 at rtol 1e-5);
+//   stress2's 44 distinct, every one a consistency reference at rtol 1e-12; the fuzzer's --check (146
+//   cases, three runs and twins each), 9 verdicts at 4 rtols, one a current 23% off at rtol 5.6e-4
+//   (3.5e-7 A/m², its estimate 8.2e-8, its resolution 5.5e-8), ok at 1.48× and silent before.
 // How: each step's local error is held to κ·rtol, κ = √rtol (its currents' to rtol). Each held current
 // is judged at the end and at each landing of a trace by its carried error, with its reruns, and each
 // floating V the same (below). The returned state is judged at the end: its carried error, the worst
@@ -439,7 +448,13 @@
 // closes over a chain of calls as over one (to 1e-15 of the plates' charge). A time within
 // a few ulps of an interior breakpoint is that breakpoint, reported once, on its left at a jump.
 // Exact breakpoints and the call's end each keep their own reading. A positive record.every that
-// cannot advance the starting clock is refused.
+// cannot advance the starting clock is refused. A breakpoint less than half a step before the end or a
+// landing has its reading judged as a landing's too, the end or landing keeping its own: the reading after
+// it follows a sliver step, whose resolution, counted in the promise's scale, is far coarser than its
+// readings scatter, so a carried error hid in it (2.0/review-dec3d's F2, at the loop). A step ending
+// within 4ε·|t| of a breakpoint or the end ends on it (the clock's rounding where drive samples and
+// trace times live), so late on the clock a segment that short is one step; a rejected step that halving
+// can't bring out of that window refuses at once, naming the clock and retime() (F5).
 // (Recording by chunks restarted the step at every call: the Stage 3 draft's Fe CV took 40,598
 // steps for a point a millivolt, recorded here in 1,708, against 1,145 unrecorded.)
 //
@@ -484,12 +499,19 @@
 // call's, and its change is a jump.
 //
 // The facade checks positive by before stepping: the clock must advance, and (t0 + by) − t0 must
-// be within 0.1% of by. At t0 = 1e6 s, a request for 0.6 ulp rounds 67% long; on cell 8 that
-// change in duration alone moves φ by 344× its (rtol + atol) RT scale at rtol 1e-8. At this end of
-// the relaxation φ crosses one scale at about 0.12% span error. The cutoff catches gross clock
-// rounding, independently of integration tolerance. For accepted calls the promise is at the
-// reported time: e.g. by 1e-3 s rounds 4.75e-8 relative at t0 = 1e6 s and goes through. For to
-// and record's explicit times the caller passes absolute numbers, already rounded by JavaScript.
+// be within 0.1% of by. The cutoff guards the duration a pulse takes, not accuracy, and is rtol's
+// equal at any rtol. What rounding does to a state is set by the absolute rounding δT, not by by: on
+// cell 8 just after a jump the bulk's drop decays as dV·e^(−t/RC), RC = (L/σ)·C = 2.978e-6 s, so δT
+// moves φ by (dV/V_T)·δT/RC, one (rtol + atol) RT scale at rtol 1e-8 at δT = 1.4e-13 s. At t0 = 1e6 s
+// a request for 0.6 ulp rounds 67% long, δT = 4.66e-11 s: 341 scales by that formula, 344 simulated
+// (2.0/review-dec3d, recomputed); by 1e-3 s rounds 4.75e-8 relative there, δT = 4.75e-11 s, and goes
+// through, and its state would have moved 348 scales had it still been moving at that rate at its
+// end. So an accepted call's promise is at the time it reports, the represented t0 + by; what 0.1%
+// refuses is a pulse whose length is no longer the one asked (its fluence, a charge it passes).
+// Under ~500 ulps the verdict turns on the request's low bits: by 1e-12 s at t0 = 100 s rounds
+// 0.524% and is refused, 3e-12 s 0.050% and passes. The refusal points at retime() (api.js), which
+// moves a state's clock near zero, its history with it, where a short duration is represented. For
+// to and record's explicit times the caller passes absolute numbers, already rounded by JavaScript.
 // Each interval owns its work arrays.
 import { told, namedError, named, nodeWords } from './names.js';
 import { optionsProblem as unknownOption } from './options.js';
@@ -664,7 +686,7 @@ export function clockSpanProblem(t0, t1, by) {
   if (!(by > 0 && Number.isFinite(t0) && Number.isFinite(t1))) return null;
   const span = t1 - t0, relative = Math.abs(span - by) / by;
   if (relative <= 1e-3 && span > 0) return null;
-  return `by: requested ${by} s at t=${t0} s, which rounds to ${span} s (${(100 * relative).toPrecision(3)}% duration error, clock resolution ${clockResolution(t0)} s). Use a larger by or choose a later representable to. To keep the duration of a fast pulse, use a local clock near zero for the state, waveform and record times, and track the absolute time separately`;
+  return `by: requested ${by} s at t=${t0} s, which rounds to ${span} s (${(100 * relative).toPrecision(3)}% duration error, clock resolution ${clockResolution(t0)} s). Past 0.1% the pulse is no longer the length asked (the cutoff guards a duration; a call's accuracy is promised at the time it reports either way). Use a larger by or a representable to; or, to keep a fast pulse's length, move the state's clock near zero with retime(r, 0), which shifts its history with it, shift its waveforms and record times by the same amount (the kit's shift(wave, -r.time)), and track the absolute time separately`;
 }
 
 // The times options.record asks a trace at: { every: Δt } (t0 + kΔt for k = 1, 2, … to t1, t1 itself
@@ -681,7 +703,7 @@ function recordTimes(record, t0, t1, edges) {
   if (record.every !== undefined) {
     const dt = record.every;
     if (!(typeof dt === 'number' && Number.isFinite(dt) && dt > 0)) return `record.every must be a positive spacing in s, got ${dt}`;
-    if (t1 > t0 && t0 + dt === t0) return `record.every: ${dt} s at t=${t0} s cannot advance the clock (clock resolution ${clockResolution(t0)} s). Use a larger spacing or record explicit times on a local clock near zero`;
+    if (t1 > t0 && t0 + dt === t0) return `record.every: ${dt} s at t=${t0} s cannot advance the clock (clock resolution ${clockResolution(t0)} s). Use a larger spacing, or move the state's clock near zero (retime(state, 0)) and record there`;
     // Count at the clock's resolution, without bringing in extra grid points when Δt is small
     // ((t1 − t0)/Δt at t0 = 12.5 s and Δt = 3e-7 s came to 9.99999999 and dropped the last point).
     const clock = 64 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(t1));
@@ -852,15 +874,20 @@ function attemptRun(model, state, drive, options, control, leases) {
   // before a jump, 'right' after); one that ignores its second argument gave the same value on both,
   // and the steps took the jump for a transient: 199.9 s and 99,759 rejected steps before "step budget
   // exhausted" (the groundwork review's finding 9). Refused at the start, naming it; and an underflow
-  // near an undeclared jump says to declare it.
+  // near an undeclared jump says to declare it. (δ stays within a quarter of room, the way to the next
+  // breakpoint, so the probes don't cross a knot: a ramp under 2δ, 128 resolutions of the clock at t = 1e6 s,
+  // read its other end as a jump, refused "the drive jumps … without saying so by side": 2.0/review-dec3d's
+  // F5. Its two differences are compared per the probes' own spacings, which round at a resolution's δ.)
   const probeV = new Float64Array(model.terminals.length), probeW = new Float64Array(probeV.length), probeX = new Float64Array(probeV.length);
-  function jumpsAt(t, dir, side) {
+  function jumpsAt(t, dir, side, room = Infinity) {
     if (typeof drive !== 'function') return false;
-    const d = dir * Math.max(1e-9 * (t1 - t0), 64 * Number.EPSILON * Math.abs(t));
-    setDrive(probeV, drive(t, side)); setDrive(probeW, drive(t + d, side)); setDrive(probeX, drive(t + 2 * d, side));
+    const d = dir * Math.min(Math.max(1e-9 * (t1 - t0), 64 * Number.EPSILON * Math.abs(t)), room / 4);
+    const tw = t + d, tx = t + 2 * d, w1 = Math.abs(tw - t), w2 = Math.abs(tx - tw);
+    if (!(w1 > 0 && w2 > 0)) return false;
+    setDrive(probeV, drive(t, side)); setDrive(probeW, drive(tw, side)); setDrive(probeX, drive(tx, side));
     for (let k = 0; k < probeV.length; k++) {
       const d1 = Math.abs(probeW[k] - probeV[k]), d2 = Math.abs(probeX[k] - probeW[k]), size = Math.max(Math.abs(probeV[k]), Math.abs(probeW[k]), Math.abs(probeX[k]));
-      if (d1 > 1e-9 * size && d1 > 1e3 * d2) return true;
+      if (d1 > 1e-9 * size && d1 * w2 > 1e3 * d2 * w1) return true;
     }
     return false;
   }
@@ -901,8 +928,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     return null;
   }
   try {
-    for (const e of edges) {
-      const right = e < t1 && jumpsAt(e, 1, 'right'), left = e > t0 && jumpsAt(e, -1, 'left');
+    for (const [i, e] of edges.entries()) {
+      const right = e < t1 && jumpsAt(e, 1, 'right', (edges[i + 1] ?? t1) - e), left = e > t0 && jumpsAt(e, -1, 'left', e - (i > 0 ? edges[i - 1] : t0));
       if (right || left) {
         return fail(`the drive jumps ${right ? 'just after' : 'just before'} its breakpoint at t=${e} without saying so by side: drive(t, side) at a breakpoint gives the value before a jump for 'left' and after it for 'right', and ${right ? `its 'right' value at t=${e} is not the one just after` : `its 'left' value at t=${e} is not the one just before`} (write it (t, side) => …, side 'right' taking the jump's new value at t; read without its side, the jump falls inside a step, which takes it for a transient, at thousands of rejected steps)`);
       }
@@ -1949,10 +1976,20 @@ function attemptRun(model, state, drive, options, control, leases) {
   // each landing's worst ratio to the promise's scale, and the terminals it couldn't estimate
   let worstLanding = null;
   const landingUnestimated = new Set();
+  // (the worst current, at the end or a landing, whose estimated error is over 3·(rtol·|I| + currentAtol) and
+  // over its resolution, and within the promise only through the resolution the scale adds: the warning
+  // advance.current-resolution, at the end below)
+  let resolutionCarried = null;
+  function carriedByResolution(k, r, scale, at, landing) {
+    const e = Math.abs(r.error[k]), bare = scaleOf(r.current[k], k, 0);
+    if (!(e > 3 * bare && e > r.resolution[k] && e <= 3 * scale)) return;
+    if (!resolutionCarried || e / bare > resolutionCarried.ratio) resolutionCarried = { terminal: model.terminals[k].name, ratio: e / bare, error: r.error[k], current: r.current[k], resolution: r.resolution[k], time: at, ...(landing && { landing: true }) };
+  }
   function judgeLanding(r) {
     for (let k = 0; k < nT; k++) {
       const scale = scaleOf(r.current[k], k, r.resolution[k]), ratio = Math.abs(r.error[k]) / scale;
       if (!Number.isFinite(ratio)) { landingUnestimated.add(model.terminals[k].name); continue; }
+      carriedByResolution(k, r, scale, time, true);
       if (!worstLanding || ratio > worstLanding.ratio) worstLanding = { terminal: model.terminals[k].name, ratio, error: r.error[k], current: r.current[k], scale, time, landing: true };
     }
   }
@@ -2399,6 +2436,14 @@ function attemptRun(model, state, drive, options, control, leases) {
       // one ulp of t on the host drained past its capacity, test2/host.test.js)
       const mid = tau + h / 2;
       if (!(mid > tau && mid < endTau)) return underflowFail(underflow(`step size underflows at t=${time}${lastRejection()}`));
+      // (a step whose half would end within the clock's rounding window of its breakpoint or end, and so on
+      // it, can't be shortened: late on the clock a segment that short is one step. Proposed again at full
+      // length, a 3-resolution segment at t = 1e6 s was rejected until the step budget ran out, 100,000
+      // trials and "step budget exhausted": 2.0/review-dec3d's F5)
+      if (endTau === limit && mid >= limit - rounding) {
+        const res = clockResolution(limitAbs);
+        return stepFail(`the step from t=${time} to t=${limitAbs} (${h.toPrecision(3)} s, ${(h / res).toPrecision(3)} of the clock's resolution there, ${res} s) was rejected (${problem}) and can't be shortened: a step ending within 4ε·|t| (${rounding.toPrecision(3)} s) of a breakpoint or the call's end ends on it, so where the clock reads ${limitAbs} s a segment that short is taken whole. Shift the clock so the segment begins near zero (retime(state, t) moves a state's clock, its history with it; shift the drive's breakpoints and record times by the same amount), where the steps resolve it`);
+      }
       step = h / 2;
       continue;
     }
@@ -2514,8 +2559,37 @@ function attemptRun(model, state, drive, options, control, leases) {
     // next step ended where this one did: 56 of 65 clocks refused, the groundwork review's finding 2)
     if (!(fixed && landed && Math.abs(endTau - proposal) > rounding)) stepIndex++;
     if (stepWatch.ends) stepWatch.ends.push(end);
+    const readsBefore = diagnostics.landingReadings ?? 0;
     if (recorded) record(h, qStep, denseTrace, hBefore);
     bookCharge(h, qStep);
+    // (a breakpoint a hair before the call's end or a landing: the reading there follows a sliver step, and
+    // its resolution, which the promise counts in the scale, is that sliver's, far coarser than a step's
+    // and far coarser than the readings really scatter (from one state, single steps of 1e-26 to 1e-24 s
+    // read the reverse diode's current within 1e-12 A/m² of each other, each saying 0.19). The reading at
+    // the breakpoint, the end of a real step, is judged as a landing's, and the end keeps its own verdict:
+    // what the sliver moves, its estimate carries (the forward diode at rest, a last step of 1e-14 s: the
+    // reading moved 3e-8 A/m², the estimate 7.5e-8). Judged on the sliver alone, the reverse diode behind R with a coarse
+    // call's error carried in, a breakpoint 1 resolution or 1e-6 of t1 before t1, passed 34% off where the
+    // plain call refuses at 5.97×, once with the wrong sign: 2.0/review-dec3d's F2)
+    if (hitEdge && promised && !fixed && (diagnostics.landingReadings ?? 0) === readsBefore) {
+      const ahead = (recorded && trace.next < recorded.length ? recorded[trace.next] : t1) - time;
+      if (ahead > 0 && ahead < Math.max(h, intended) / 2) {
+        const r = finalReading(true);
+        if (r) {
+          judgeLanding(r);
+          diagnostics.edgeReadings = (diagnostics.edgeReadings ?? 0) + 1;
+          // (the last such reading's worst current, its ratio and scale: diagnostics.edgeReading)
+          let w = null;
+          for (let k = 0; k < nT; k++) {
+            const scale = scaleOf(r.current[k], k, r.resolution[k]), ratio = Math.abs(r.error[k]) / scale;
+            if (Number.isFinite(ratio) && (!w || ratio > w.ratio)) w = { terminal: model.terminals[k].name, ratio, scale };
+          }
+          if (w) diagnostics.edgeReading = { ...w, time };
+          // (the step loop's last reading, re-read on the λ refreshed here, as after a landing's)
+          if (readable) sc.read(old, readLast, driveRate(older.V, old.V, h));
+        }
+      }
+    }
     if (hitEdge) {
       edge++;
       turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0;
@@ -2717,6 +2791,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     for (let k = 0; k < nT; k++) {
       const scale = reading ? scaleOf(reading.current[k], k, reading.resolution[k]) : NaN, ratio = reading ? Math.abs(reading.error[k]) / scale : NaN;
       if (!Number.isFinite(ratio)) { unestimated.add(model.terminals[k].name); continue; }
+      carriedByResolution(k, reading, scale, time, false);
       if (ratio > worst.ratio || !worst.terminal) worst = { terminal: model.terminals[k].name, ratio, error: reading.error[k], current: reading.current[k], scale, time };
     }
     if (worstLanding && worstLanding.ratio > worst.ratio) worst = { ...worstLanding, end: worst.ratio };
@@ -2744,6 +2819,17 @@ function attemptRun(model, state, drive, options, control, leases) {
   // carried error doesn't see, truncation's alone: cell 8, its first form planted to miss at every other
   // solve, 3.5e-6 RT off at rtol 1e-7, its state read 0.002: solveStep, above)
   if (promised && !fixed && opts.errorControl === 'global' && diagnostics.gaussFirstFallbacks) warnings.push({ code: 'advance.gauss-fallback', steps: diagnostics.gaussFirstFallbacks, message: `${diagnostics.gaussFirstFallbacks} of its ${diagnostics.accepted} steps fell back from Gauss's rows as their change over the step onto the ordinary rows, taken to their rounding (ε of a box's charge, below the dielectric time ε/σ several 1e-7 RT in φ and each level), which the carried error doesn't see: the state may be past rtol there by that much` });
+  // (a current whose error the resolution alone carried into the promise: 2.0/advance-edges, Neon's note.
+  // The scale adds the reading's resolution, the rounding the last step's equation leaves in it, so an error
+  // over rtol that the resolution covers passes; where the error is over the resolution too, it isn't that
+  // rounding, and the current is good to about its error, not to rtol. The reverse diode behind R with a
+  // coarse call's error carried in, ok at 2.89×, its current 7.2% off at rtol 1e-3, the resolution 27×
+  // rtol·|I|. Not near I ≈ 0, where the resolution is large and the error under it)
+  if (promised && !fixed && opts.errorControl === 'global' && resolutionCarried) {
+    const c = resolutionCarried;
+    warnings.push({ code: 'advance.current-resolution', terminal: c.terminal, time: c.time, error: c.error, current: c.current, resolution: c.resolution, ratio: c.ratio, ...(c.landing && { landing: true }),
+      message: `${c.terminal}'s current at t=${c.time}${c.landing ? ' (a landing of the trace)' : ''}: its estimated error ${Math.abs(c.error).toPrecision(3)} A/m² is ${c.ratio.toPrecision(3)}× rtol·|I| + currentAtol and over its resolution, ${c.resolution.toPrecision(3)} A/m² (the rounding the last step's equation leaves in the reading), which alone brings it within the promise: the current is good to about ${Math.abs(c.error).toPrecision(2)} A/m², not to rtol` });
+  }
   if (diagnostics.changeFloor) warnings.push({ code: 'advance.change-floor', steps: diagnostics.changeFloor, message: `${diagnostics.changeFloor} of its ${diagnostics.accepted} steps had their amounts' error set by the step Newton's resolution (64·levelTol of each amount), not by rtol of their change (errorScale 'change'): the accuracy there is that floor's` });
   const held = cold ? chargedAtRest(model) : [];
   if (held.length) warnings.push(coldCharge(held));

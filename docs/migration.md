@@ -240,9 +240,13 @@ second `advance` handed the same `pulse` finds it in the past; the kit's `shift(
 waveform at a result's time. `by: 0` and `to: r.time` apply a drive jump at the same time as
 the starting state. A positive `by`, unlike 1.x's absolute `advance(tEnd)`, lets the solver check
 the intended duration before adding it to the clock. 2.0 refuses the call if the clock stays put
-or the represented duration differs by more than 0.1%. Smaller changes are accepted, with the
-accuracy promise at the reported time. For a fast pulse late in a run, express the protocol on a
-local clock near zero and track the absolute time separately.
+or the represented duration differs by more than 0.1%: the cutoff guards a pulse's length, not
+accuracy, and smaller changes are accepted, with the accuracy promise at the reported time. For a
+fast pulse late in a run, `retime(r, 0)` (exported beside `compile`) moves the state's clock near
+zero, its transient history with it, so the next `advance` continues it as on the old clock; shift
+the waveforms (`shift(wave, -r.time)`) and record times by the same amount, and track the absolute
+time separately. Late on a clock a segment between breakpoints shorter than about eight of its
+resolutions is one step; where that step is rejected the call refuses, naming the clock and retime.
 
 ### 5. Answers that move without an error
 

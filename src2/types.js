@@ -270,7 +270,8 @@
 /**
  * advance() takes by (a duration, s) or to (a time on the state's clock, s), one of them. record
  * gives a trace at every Δt or at the listed times, with probes. A positive duration by that
- * cannot advance the clock or is rounded by more than 0.1% of itself is refused. rtol is the
+ * cannot advance the clock or is rounded by more than 0.1% of itself is refused (a pulse's length;
+ * retime(state, 0) moves a state near zero, where a short duration is represented). rtol is the
  * integration accuracy at the reported time (1e-3): each current within rtol of itself, each stored
  * amount within rtol of itself (+
  * numerics.concentrationAtol's floor, where set), each potential within (rtol + atol) RT (past 40 RT of

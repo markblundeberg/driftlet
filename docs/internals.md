@@ -1065,8 +1065,15 @@ stable form in `history: { gaussFirst: true }`, so by 0 then on is the one call;
 duration from such a state hands it on again, so by 0, by 0 again, then on is the one call too. The facade refuses
 a positive `by` that cannot move the clock or whose represented duration, $`(t_0 + \mathtt{by}) - t_0`$,
 differs from the request by more than 0.1%. The refusal gives the requested and represented durations,
-the clock's resolution at the start and a remedy. The accuracy promise for an accepted call is at
-its reported time.
+the clock's resolution at the start and a remedy, `retime(state, t)`, which moves every time a state
+carries (its BDF2 history's from its steps, which it keeps exactly) so that a continuation on the new
+clock steps as on the old. The cutoff guards a pulse's length, not accuracy: what rounding does to a
+state is set by the absolute rounding, the same for an accepted long `by` late on the clock, and the
+accuracy promise for an accepted call is at its reported time. Step ends within $`4\varepsilon|t|`$ of a
+breakpoint or the end land on it, so late on the clock a segment that short is one step, and a
+rejection of it that halving can't shorten refuses at once, naming the clock. A breakpoint less than
+half a step before the end or a landing has its own reading judged as a landing's, since the reading
+after the sliver to the end carries the sliver's resolution, far coarser than the readings scatter.
 
 Asked for (`chordFinish: true`, off by default), a point that passes its rows after a full step is confirmed by the chord
 correction, the last factor's, where that is below 1e-3 of `stepTol` and a quarter of the step before
@@ -1465,7 +1472,10 @@ followed (`advance.unstable-rest`: the mode's growth rate and period, the step t
 state's carried error over 3× its scale after its reruns or carried in (`advance.state-error`: the row or
 store in `where`, its ratio, error, scale and what was carried in, and `floored` where `concentrationAtol`
 held its level, which a lower floor holds and a tighter rtol doesn't), steps that fell back from Gauss's
-first form onto the ordinary rows' rounding (`advance.gauss-fallback`: how many), a branch event
+first form onto the ordinary rows' rounding (`advance.gauss-fallback`: how many), a current at the end or a
+landing whose estimated error is over $`3(\mathrm{rtol}\,|I| + \mathtt{currentAtol})`$ and over its resolution,
+within the promise only through the resolution its scale adds (`advance.current-resolution`: the terminal,
+the error, the resolution and the time; the current is good to about its error, not to rtol), a branch event
 found and not located or a stability mismatch (`branch.unlocated`, `branch.mismatch`), and an
 impedance past a tenth of an ε = 0 bulk's onset (`impedance.neutral-bulk`), and a stability
 verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression

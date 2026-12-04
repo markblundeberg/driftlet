@@ -328,6 +328,10 @@ export function usage({ driftlet, kit, plot }) {
   readouts(moved, 'carry');
   if (moved.restarted !== undefined) bool(moved.restarted, 'carry.restarted');
   solved(fine.solve({ from: moved }), 'solve from a carry');
+  // (retime: the same state on a clock that reads t now, a State)
+  const later = driftlet.retime(run, 5);
+  state(later, 'retime');
+  need(later.time === 5, 'retime: its time');
   const lit = compile({ ...diodeDef, light: { sun: { material: 'Si', flux: 1e-3, alpha: 1e5, toward: '+x' } } }).solve();
   solved(lit, 'a lit diode');
   const thick = diode.edit({ 'regions/n/length': units.um(2) });
