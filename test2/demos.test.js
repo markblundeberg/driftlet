@@ -382,3 +382,36 @@ test('demos/double-layer-starter.html: its checks hold, as the page says', async
   const full = solveAt(devices.crowded, 0.3);
   assert.ok(full.c['Cl-'][0] / 1000 < 4.85 && full.c['Cl-'][0] / 1000 > 4.8);
 });
+
+test('demos/channel.html: the conductance against Teorell–Meyer–Sievers, selectivity and rectification, as the page says', async () => {
+  const { compile, FARADAY, GAS_CONSTANT } = await import('../src2/index.js');
+  const { cell, ivSweep, gcSweep, tmsG, AREA, D } = await pageTheory(text('channel.html'), ['cell', 'ivSweep', 'gcSweep', 'tmsG', 'AREA', 'D']);
+  const RT = GAS_CONSTANT * 298.15, VT = RT / FARADAY, X = 10 ** 1.5; // the page's wall charge, 32 mM
+  const G = (p) => compile(cell({ pattern: 'uniform', ...p, drive: { V: 1e-4 } })).solve().terminals.right.current / 1e-4; // S/m², small bias
+  // "in a 20 nm channel at 1 mM ... conducts at 0.74 of TMS (0.57 at 10 nm, 0.88 at 50 nm)", at 30 mM of wall charge
+  for (const [L, want] of [[20e-9, 0.74], [10e-9, 0.57], [50e-9, 0.88]]) {
+    const got = G({ cl: 1, cr: 1, X: 30, L }) / tmsG(1, 30, L);
+    assert.ok(Math.abs(got - want) < 0.005, `${L * 1e9} nm: ${got} of TMS`);
+  }
+  // "6.7 GΩ in 1 mM KCl, against the default channel's own 1.5 GΩ": 1/(κd) for d = 10 nm, and the page's start
+  const own = 1 / (G({ cl: 1, cr: 1, X, L: 10 ** 1.3 * 1e-9 }) * AREA), kappa = ((FARADAY * FARADAY) / RT) * (D['K+'] + D['Cl-']) * 1;
+  assert.equal((own / 1e9).toFixed(1), '1.5');
+  assert.equal((1 / (kappa * 10e-9) / 1e9).toFixed(1), '6.7');
+  // "long channels are checked against the Teorell–Meyer–Sievers theory": at 500 nm, within 4% from 0.1 mM to 1 M
+  const gc = gcSweep({ X, L: 10 ** 2.7 * 1e-9, pattern: 'uniform' });
+  for (const [k, g] of gc.G.entries()) assert.ok(Math.abs(10 ** (g - gc.tms[k]) - 1) < 0.04, `500 nm at 10^${gc.c[k]} mM: ${10 ** (g - gc.tms[k])} of TMS`);
+  // "goes on conducting when the salt is diluted a thousandfold": from 100 mM to 0.1 mM it falls less than 30×, the
+  // uncharged channel 1000×
+  const k100 = gc.c.findIndex((e) => Math.abs(e - 2) < 1e-9);
+  assert.ok(10 ** (gc.G[k100] - gc.G[0]) < 30 && Math.abs(10 ** (gc.bulk[k100] - gc.bulk[0]) - 1000) < 1e-6);
+  // "K⁺'s level is flat through a strongly charged channel ... approaches 2V_T ln(c₁/c₂)" at zero current
+  const open = compile(cell({ cl: 1, cr: 10, X: 10 ** 2.5, L: 10 ** 1.3 * 1e-9, pattern: 'uniform', drive: { I: 0 } })).solve();
+  const Voc = open.terminals.right.V - open.terminals.left.V, ideal = 2 * VT * Math.log(1 / 10);
+  assert.ok(Math.abs(Voc - ideal) < 1e-3 * Math.abs(ideal), `${Voc} V against ${ideal}`);
+  const K = open.V['K+'], inside = open.region.map((g, n) => (g === 1 || g === 2 ? K[n] : NaN)).filter(Number.isFinite);
+  assert.ok(Math.max(...inside) - Math.min(...inside) < 2e-3, `K⁺'s level through the channel spans ${Math.max(...inside) - Math.min(...inside)} V`);
+  // "Charge on one half only, or − on one half and + on the other, makes the current depend on its direction"
+  const iv = (pattern) => ivSweep({ cl: 1, cr: 1, X, L: 10 ** 1.3 * 1e-9, pattern });
+  const ratio = (s) => -s.I[0] / s.I.at(-1); // |I(−200 mV)| / I(+200 mV)
+  assert.ok(Math.abs(ratio(iv('uniform')) - 1) < 1e-6 && ratio(iv('half')) > 1.1 && ratio(iv('bipolar')) > 30, `${ratio(iv('half'))}, ${ratio(iv('bipolar'))}`);
+});

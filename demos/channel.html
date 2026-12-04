@@ -124,10 +124,10 @@
     continuum of concentrations and a single permittivity are rough approximations.</p>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { build, layer, bath, aqueous, live, check } from '../src/kit.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { bath, aqueous, live, check } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, sliceNotation } from './common2.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 const AREA = Math.PI * 5e-9 * 5e-9; // a channel 10 nm across, for currents per channel
@@ -144,33 +144,26 @@ const salt = (c) => ({ 'K+': c, 'Cl-': c });
 const access = (c) => Math.max(10e-9, (8 * 0.304e-9) / Math.sqrt(c / 1000)); // eight Debye lengths of solution
 // The channel in two halves, each with its own fixed charge (X mol/m³ of negative charge, or positive).
 const halves = (X, pattern) => (pattern === 'uniform' ? [X, X] : pattern === 'half' ? [X, 0] : [X, -X]);
+// An Ag/AgCl electrode in each reservoir (each bath's V is Cl⁻'s level); drive is the right one's,
+// { V } or { I }, against the left at 0 V.
 const cell = ({ cl, cr, X, L, pattern, drive }) => {
   const [X1, X2] = halves(X, pattern);
-  return build({
+  return {
+    T,
     library: [library],
-    stack: [
-      bath(salt(cl), 'Cl-'), // an Ag/AgCl electrode in each reservoir
-      layer('water', access(cl), { name: 'left' }),
-      { dipole: 0 }, // the same solvent: φ continuous
-      layer('pore', L / 2, { name: 'channel', fixedCharge: -X1 * FARADAY }),
-      layer('pore', L / 2, { name: 'channel', fixedCharge: -X2 * FARADAY }),
-      { dipole: 0 },
-      layer('water', access(cr), { name: 'right' }),
-      bath(salt(cr), 'Cl-', drive),
+    regions: [
+      { name: 'left', material: 'water', length: access(cl) },
+      { name: 'left half', material: 'pore', length: L / 2, fixedCharge: -X1 * FARADAY },
+      { name: 'right half', material: 'pore', length: L / 2, fixedCharge: -X2 * FARADAY },
+      { name: 'right', material: 'water', length: access(cr) },
     ],
+    interfaces: { 'left|left half': { dipole: 0 }, 'right half|right': { dipole: 0 } }, // the same solvent: φ continuous
+    contacts: { left: bath(salt(cl), { reference: 'Cl-', V: 0 }), right: bath(salt(cr), { reference: 'Cl-', ...drive }) },
     grid: { hmin: 0.02e-9, hmax: 2e-9, ratio: 1.1 },
-  });
+  };
 };
-
-const el = (id) => document.getElementById(id);
-const inputs = ['cl', 'cr', 'X', 'L', 'pattern', 'V', 'open'].map(el);
-for (const i of inputs) fromQuery(i);
-el('open').checked = new URLSearchParams(location.search).has('open');
-const params = () => ({
-  cl: 10 ** +el('cl').value, cr: 10 ** +el('cr').value, X: 10 ** +el('X').value, L: 1e-9 * 10 ** +el('L').value, pattern: el('pattern').value,
-  drive: el('open').checked ? { I: 0 } : +el('V').value / 1000,
-});
-const mM = (c) => (c >= 1000 ? `${(c / 1000).toPrecision(2)} M` : `${c.toPrecision(2)} mM`);
+// The current through the channel, pA, right to left (+ for + V): into the device at the right.
+const pA = (r) => (r.terminals.right.current * AREA) / 1e-12;
 
 // The Teorell–Meyer–Sievers channel: Donnan equilibrium at each mouth, so inside K⁺ = (X + √(X² + 4c²))/2
 // and Cl⁻ = K⁺ − X; its conductance per area at small bias; and the same channel uncharged.
@@ -179,32 +172,73 @@ const tmsG = (c, X, L) => {
   return ((FARADAY * FARADAY) / (RT * L)) * (D['K+'] * k + D['Cl-'] * (k - X));
 };
 
-// Sweeps for the present channel: its I–V curve, and its conductance against the salt.
-let sweeps;
-function sweep() {
-  const p = params(), iv = { V: [], I: [] }, gc = { c: [], G: [], tms: [], bulk: [] };
-  const dev = new Device(cell({ ...p, drive: -0.2 }));
+// Sweeps for a channel: its I–V curve, one device solved warm from −200 mV up; and its conductance
+// against the salt, the same on both sides (so it doesn't depend on cl and cr), a device per salt.
+const ivSweep = (p) => {
+  const dev = compile(cell({ ...p, drive: { V: -0.2 } })), iv = { V: [], I: [] };
+  let r = dev.solve();
   for (let v = -200; v <= 200; v += 10) {
-    dev.set({ contacts: { right: { V: v / 1000 } } });
+    r = dev.solve({ from: r, V: { right: v / 1000 } });
     iv.V.push(v);
-    iv.I.push((-dev.solve().current * AREA) / 1e-12); // pA through the channel, into the left (+ for + V)
+    iv.I.push(pA(r));
   }
+  return iv;
+};
+const gcSweep = (p) => {
+  const gc = { c: [], G: [], tms: [], bulk: [] };
   for (let e = -1; e <= 3.001; e += 0.25) {
-    const c = 10 ** e, s = new Device(cell({ ...p, cl: c, cr: c, drive: 1e-4 })).solve();
+    const c = 10 ** e, r = compile(cell({ ...p, cl: c, cr: c, drive: { V: 1e-4 } })).solve();
     gc.c.push(e);
-    gc.G.push(Math.log10((-s.current / 1e-4) * AREA * 1e9)); // nS per channel, log
+    gc.G.push(Math.log10((r.terminals.right.current / 1e-4) * AREA * 1e9)); // nS per channel, log
     gc.tms.push(Math.log10(tmsG(c, p.X, p.L) * AREA * 1e9));
     gc.bulk.push(Math.log10(tmsG(c, 0, p.L) * AREA * 1e9));
   }
-  sweeps = { iv, gc };
+  return gc;
+};
+
+// (All above runs without a page: test2/demos.test.js checks the channel against the numbers the text gives.)
+const els = {}, el = (id) => (els[id] ??= document.getElementById(id));
+const inputs = ['cl', 'cr', 'X', 'L', 'pattern', 'V', 'open'].map(el);
+for (const i of inputs) fromQuery(i);
+el('open').checked = new URLSearchParams(location.search).has('open');
+const params = () => ({
+  cl: 10 ** +el('cl').value, cr: 10 ** +el('cr').value, X: 10 ** +el('X').value, L: 1e-9 * 10 ** +el('L').value, pattern: el('pattern').value,
+  drive: el('open').checked ? { I: 0 } : { V: +el('V').value / 1000 },
+});
+const mM = (c) => (c >= 1000 ? `${(c / 1000).toPrecision(2)} M` : `${c.toPrecision(2)} mM`);
+
+// The sweeps for the present channel; the conductance's kept while only the salt on each side moves.
+let sweeps, gcKey;
+function sweep() {
+  const p = params(), key = JSON.stringify([p.X, p.L, p.pattern]);
+  sweeps = { iv: ivSweep(p), gc: key === gcKey ? sweeps.gc : gcSweep(p) };
+  gcKey = key;
 }
 
-const dev = live(cell(params()), { onsolution: draw });
-const showSlice = () => (document.getElementById('slice').textContent = sliceNotation(cell(params()), { left: 'KCl', right: 'KCl' }));
-const update = () => (dev.set(cell(params())), showSlice());
+// The live channel: the voltage, or no current, is a drive (a warm solve); the rest is a new channel,
+// one at a time (each solved cold), the latest one next while one is solving.
+const dev = live(cell(params()), { onresult: draw });
+let defining = null, again = false, defined = JSON.stringify(params());
+const redefine = () => {
+  if (defining) return void (again = true);
+  if (JSON.stringify(params()) === defined) return;
+  defined = JSON.stringify(params());
+  defining = dev.define(cell(params())).then(({ info }) => {
+    if (info.failed) say(info.reason);
+    defining = null;
+    if (again) (again = false), redefine();
+  });
+};
+const drive = () => dev.set(el('open').checked ? { I: { right: 0 } } : { V: { right: +el('V').value / 1000 } }).then(({ info }) => info.failed && say(info.reason));
+// (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+const say = (reason) => {
+  el('status').textContent = `no answer at this state: ${reason}`;
+  console.error(new Error(reason));
+};
+const showSlice = () => (el('slice').textContent = sliceNotation(cell(params()), { left: 'KCl', 'left half': 'channel', 'right half': 'channel', right: 'KCl' }));
 showSlice();
-for (const i of inputs) i.addEventListener('input', update);
-for (const i of inputs) i.addEventListener('change', () => (i.id === 'V' || i.id === 'open' ? null : (sweep(), update())));
+for (const i of inputs) i.addEventListener('input', () => (i.id === 'V' || i.id === 'open' ? drive() : (redefine(), showSlice())));
+for (const i of inputs) i.addEventListener('change', () => (i.id === 'V' || i.id === 'open' ? null : (sweep(), redefine())));
 sweep();
 
 function draw(sol) {
@@ -216,12 +250,12 @@ function draw(sol) {
   el('VOut').textContent = `${el('V').value} mV`;
   el('V').disabled = el('open').checked;
   // Which ion carries the current: each one's flux through the channel (it's the same all along).
-  const f = sol.interfaces[0].N, IK = FARADAY * f['K+'], ICl = -FARADAY * f['Cl-'], I = IK + ICl;
-  const V = sol.terminalVoltage;
+  const f = sol.interfaces['left|left half'].flux, IK = FARADAY * f['K+'], ICl = -FARADAY * f['Cl-'], I = IK + ICl;
+  const V = sol.terminals.right.V - sol.terminals.left.V;
   el('status').textContent = el('open').checked
     ? `zero-current voltage ${(1000 * V).toFixed(1)} mV between Ag/AgCl electrodes · a perfectly K⁺-selective channel: ${(2000 * VT * Math.log(p.cl / p.cr)).toFixed(1)} mV, an uncharged one (a liquid junction, 2t₊V_T ln(c₁/c₂)): ${((2000 * VT * Math.log(p.cl / p.cr) * D['K+']) / (D['K+'] + D['Cl-'])).toFixed(1)} mV`
     : `${(1000 * V).toFixed(0)} mV · ${((-I * AREA) / 1e-12).toFixed(2)} pA through the channel: K⁺ carries ${((-IK * AREA) / 1e-12).toFixed(2).replace('-', '−')} pA, Cl⁻ ${((-ICl * AREA) / 1e-12).toFixed(2).replace('-', '−')} pA`;
-  const x0 = sol.regions[1].x0, x1 = sol.regions[2].x1, pad = Math.max(10e-9, 0.25 * (x1 - x0)), xlim = [x0 - pad, x1 + pad];
+  const x0 = access(p.cl), x1 = x0 + p.L, pad = Math.max(10e-9, 0.25 * (x1 - x0)), xlim = [x0 - pad, x1 + pad];
   const signed = (x) => (x === 0 ? '0' : `${x > 0 ? '−' : '+'}${mM(Math.abs(x))}`); // X is negative charge
   const charges = X1 === X2 ? `${signed(X1)} of wall charge` : `${signed(X1)} | ${signed(X2)} of wall charge`;
   levels(el('levels'), sol, { title: `species voltages and standard levels through the channel (${charges})`, shifts: { 'K+': 4.35 }, xlim });
@@ -249,15 +283,17 @@ function draw(sol) {
   audit(sol);
 }
 
-// The kit's checks, once the sliders settle: each ion's ledger, and a grid twice as fine.
+// The kit's checks, once the sliders settle: each ion's ledger, the second law's book, and a grid
+// twice as fine, on the state drawn.
 let audited;
-function audit() {
+function audit(sol) {
   const key = JSON.stringify(params());
   if (key === audited) return;
   audited = key;
+  const box = el('checks');
   setTimeout(() => {
     if (key !== JSON.stringify(params())) return;
-    const d = new Device(cell(params())), s = d.solve(), report = check(d, s), box = el('checks');
+    const report = check(sol);
     box.querySelector('summary').textContent = `checks on this state: ${report.ok ? 'all pass' : 'something to look at'}`;
     box.querySelector('pre').textContent = report.text;
   }, 400);
