@@ -54,6 +54,17 @@ test('check(): the ledger of a lit cell is J = F(G − R), term by term, and an 
   assert.ok(item(eq, 'grid').ok, 'round-off currents are not compared');
 });
 
+test('check(): the power book of a lit cell on a sub-nm grid is read, not called an equilibrium', () => {
+  // On a 0.5 nm grid the degenerate emitter's one-way transport rates (c·D/h) lift the round-off
+  // floor past the 146 W/m² the light brings, and the item said "nothing is dissipated (equilibrium)"
+  // for a cell passing 180 A/m², its book balanced to 1e-16 (2.0/docs-kit). An equilibrium's powers
+  // are round-off, their residual as large as they are; a book that closes to 1e-6 of itself isn't one.
+  const r = compile(solar(0.5, { hmin: units.nm(0.5) })).solve(), power = item(check(r, { refine: false }), 'power');
+  assert.ok(r.ok, r.reason);
+  assert.match(power.summary, /is what is dissipated, 56\.1 W\/m²/, power.summary);
+  assert.equal(power.ok, true);
+});
+
 test('check(): balance and power each fail a state that is not steady (a planted wrong answer)', () => {
   // The lit cell's electrons pushed up one thermal unit at one node of the p side: its recombination
   // there jumps, so the e⁻ ledger no longer sums.
