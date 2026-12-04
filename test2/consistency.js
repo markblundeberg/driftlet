@@ -10,8 +10,8 @@
 //                         pencil, shift or eigen-solve. Each step count's rate gives back the λ BDF2's
 //                         recurrence on y' = λy would have produced on those steps (bdf2Lambda); the
 //                         two counts' λ̂ must agree within their measured noise, and each must match λ
-//                         within that noise, their disagreement or stability's bar. The check's `agreement` field:
-//                         { pass, lambdas, difference, tol, sigma }.
+//                         within that noise or stability's bar. The check's `agreement` field:
+//                         { pass, lambdas, difference, tol, sigma, runs, student, draws, kick }.
 //   pole of Y             at held voltage a terminal-coupled mode is a pole of Y, a zero of Z(s): Re Z
 //                         changes sign across λ(1 ± δ) on the real axis (δ the larger of 1e-4 and four
 //                         of the mode's bars). A mode the terminal can't see (a symmetric one under an
@@ -24,8 +24,9 @@
 //   amounts               every conserved amount (the state's targets) unchanged along advance's run
 //                         and at branch's points.
 //
-// checkConsistency(model, state, { terminal = 'right', drivers, twin, plant }) → { ok, checks } (plant: a
-// fraction the leading λ is moved by before the decay and pole checks read it, for a test that they see it). Each check is
+// checkConsistency(model, state, { terminal = 'right', drivers, twin, plant, kicks }) → { ok, checks } (plant: a
+// fraction the leading λ is moved by before the decay and pole checks read it, for a test that they see it;
+// kicks: the decay check's ladder of kicks in place of KICKS, for a test that draws its rounding again). Each check is
 // { name, value, reference, error, tol, pass, note }; pass is true, false, or null (skipped, with
 // the note saying why). ok is false if any check failed; a skip never passes silently, it is listed.
 // The tolerances are the routes' own: a difference quotient's Richardson spread, advance's measured
@@ -167,21 +168,25 @@ const STEP = { method: 'bdf2', stepTol: 1e-13, rtol: 1e-12, atol: 1e-12 }, LOOSE
 // came to rest ±(0–7)e-13 off along the mode (the unkicked one too: −4.0e-13 on Node 22, +3.3e-13 on
 // Node 24), the ± pair's odd part 2e-8 to 2e-6 of the kick at kicks 1e-8 to 7e-6, erratic in sign and
 // node; that offset is the step counts' whole disagreement there, 1.25e-6 of λ, 3e-7 on earlier trees, and
-// the twin, one draw of it, under-read it (2.0/semi17). It isn't 1/ε noise the twin can scale. So where a run
+// the twin at a tenth of the kick the check then had, one draw of it, under-read it (2.0/semi17). So where a run
 // enters the form mid-run, the kicks are run again from the solve's state warmed into it (warmStart,
 // below): each run then carries from its first step its own start's residual, the warmed state's plus
 // the kick's (zero to first order: on Gauss's rows Jx = −λMx = 0), the same for ±ε; semi 17's
-// counts then agree to 4.7e-11 of λ and read it to 1e-10. Where a run still enters it mid-run (a twin, or
-// a fallback from the form), the step counts' disagreement stands in for the noise, unjudged, as at
+// counts then agree to 4.7e-11 of λ and read it to 1e-10. Where a run still enters it mid-run (a redraw,
+// or a fallback from the form), the step counts' disagreement stands in for the noise, unjudged, as at
 // Newton's floor. The ladder from the solve's own state is judged as well, as it was before the warming
-// (its twin's σ for the noise, the entries not excusing it), and the check fails where either fails:
+// (its redraws for the noise, their entries not excusing it), and the check fails where either fails:
 // from the warmed state every step is in the form, so a defect on the ordinary rows' steps alone is
-// never run there (review-dec3c F3: BDF2's b off by 1e-3 on those steps alone read semi 17's counts
-// 1.10e-5 of λ apart from the solve's state, allowed 5.3e-6, and 8.6e-11 warmed); b off by 1e-5 on
-// every step, 3.5e-7 warmed against 1e-7, passes from the solve's (2.0e-6 against 3.8e-6).
+// never run there (review-dec3c F3, on its tree and the one twin's σ: BDF2's b off by 1e-3 on those steps
+// alone read semi 17's counts 1.10e-5 of λ apart from the solve's state, allowed 5.3e-6, and 8.6e-11
+// warmed); b off by 1e-5 on every step, 3.5e-7 warmed against 1e-7, passed from the solve's (2.0e-6
+// against 3.8e-6).
 // (Since 2.0/rest-start a run from a state no step produced, the solve's kicked, takes the form from its first
 // step, as from the warmed state, so semi 17's own ladder reads 4.7e-11 of λ and nothing is warmed: the warming
-// runs only where a run falls back from the form, or its device has no ordinary Gauss rows to read so.)
+// runs only where a run falls back from the form, or its device has no ordinary Gauss rows to read so. A
+// plant on the ordinary rows' steps alone is then on steps no run from a solve's state takes where the
+// form can be had: on 256b792, b off by 1e-3 there passes 76 of stress2's 219 decay checks, 38 of its 39
+// semis among them (semi 17 too), and fails the other 143, the same under the one twin as under the redraws.)
 
 // The rates against the recurrence they come from. On a linear mode, the left vector y turns
 // advance's step equation into a scalar one: yᵀ applied to a·ΔS − b·ΔS_prev = h·F(u), with
@@ -197,32 +202,66 @@ const STEP = { method: 'bdf2', stepTol: 1e-13, rtol: 1e-12, atol: 1e-12 }, LOOSE
 //              BDF2 on these steps reads a λ̂ that moves with h: every step BE 3% of λ, BDF2's
 //              coefficients moved off second order by δ = 1e-4 (b(1 + δ), a = 1 + b/q: consistent,
 //              first order) 3.5e-6, the step ratio taken from the wrong step (q = last/dt) 2.5e-2.
-//   λ          each λ̂ against stability's λ, within three of the noise or three of stability's bar.
-// The noise is measured: each step count run again at a tenth of the kick, whose rounding is ten times
-// the run's (it goes as 1/ε, the kick's), the two rates' difference over ten that rate's noise σ_n;
-// dλ̂/d(rate) is 0.9 to 1 at these steps, so σ_n bounds λ̂'s noise too. (One twin at the coarse size,
-// scaled to the finer, read the slow GaAs decay's noise 7× low: each count gets its own.) Beside it,
-// the agreement has a floor, AGREE_FLOOR of λ, for rounding that doesn't go as 1/ε: the projection
+//   λ          each λ̂ against stability's λ, within its noise or three of stability's bar.
+// The noise is measured by drawing it again: each step count is run again at kicks 1/64, 2/64, … smaller
+// (redraw: the same start, the same size of kick). A kick moved by a part in 64 moves every unknown the
+// mode reaches by 1e-7 of the mode there, far past its last bits, so every rounding along the run is
+// drawn afresh; nothing else moves (the rounding goes as 1/ε, a part in 64 apart; the kick's third order,
+// 1e-10, by twice that). Each count's λ̂ is the mean of its runs and its noise their standard error, s/√M,
+// taken at Student's t for a false alarm in 1e4 (STUDENT: with two runs 6366 standard errors, with four
+// 28, with eight 7.9; the spread of a few draws is itself a draw, and 3 of it isn't three sigma). Two runs
+// to begin with, as one twin cost; where t standard errors of either count is more than the floor λ̂ is
+// judged at (three of stability's bar, or LAMBDA_FLOOR), or t of the two together more than the agreement's
+// floor, four, and then eight (RUNS): of stress2's 219 decay checks 110 take two, 89 four and 19 eight
+// (Node 22). A redraw advance refuses, or one off the
+// recurrence's steps, is passed over for the next smaller kick; where a round can't be filled, the runs
+// of the round before it are judged, at their own t.
+// What that replaced (2.0/decay-twins): one twin at a tenth of the kick, the two rates' difference over
+// ten as σ_n (rounding at 1/ε, so ten times the run's), and three of it. One difference is under a third
+// of its draws' scatter one time in four, so where a device sits at its rounding the bar was a lottery:
+// stress2's semi 38 (a 52 fs mode, 590 unknowns; over 200 redraws its λ̂ scatters 1.2e-7 of λ at n = 8 and
+// 6.3e-8 at 16, their means within 8e-9 of λ, the same before 2.0/rest-start as after) failed 6 of 41
+// redraws on Node 22 and 4 of 41 on Node 24 (7 of 41 before rest-start), and its own draw failed on Node
+// 24: 1.27e-7 off, σ₈ read 4.6e-9. semi 13's n = 8 count sat 1.57e-7 off against a σ of 2.3e-8 on both
+// (its scatter 5.7e-8: a 2.7σ draw). A twin of the start instead (its low words moved 1e-16 RT, as the
+// promise fuzzer twins) doesn't draw the rounding again: on Node 24, 24 of them sat −9.6e-8 ± 5.0e-8 and
+// −1.04e-7 ± 2.9e-8 of λ off, sharing the offset a tolerance must see; moved 1e-14 they add a scatter of
+// their own (3e-7 at n = 8, tails to 1.4e-6), and at 1e-13 advance refuses them.
+// Beside the noise, the agreement has a floor, AGREE_FLOOR of λ, for rounding the redraws don't draw: the projection
 // reads the kick to 1e-10 of itself at any ε (consistency.test.js), and a rate is the log of two
-// readings. The diode behind 1 nΩ (consistency.test.js) read its counts' λ̂ 2.6e-12, 1.1e-10, 1.2e-10,
-// 3.3e-10 apart at kicks of 2e-5, 1e-5, 5e-6, 2.5e-6, erratic in sign, where the twins' σ said 1e-11;
-// the slow GaAs (advance-kicks.test.js, its steps on island retries) 8.9e-9 against σ 1.5e-9, the
-// largest beyond its noise of every decay check in test2 and stress2 on node 22. On node 24 (CI's
-// stress2) semi 26, a 30 fs mode whose own stability bar is 1e-5 of λ, read 4.2e-8 against σ 4e-9 (on
-// node 22, within its σ): the floor is 1e-7, 2.4× that, and still 3.5× under what δ = 1e-5 moves (3.5e-7;
-// that plant still fails 14 of 16 consistency.test.js tests at 1e-7). With no floor, stress2's largest
-// beyond 3σ: semi 26 4.2e-8 and semi 2 8.9e-9 on node 24, junction 25 6.4e-10 on node 22.
+// readings. (Its history, each σ there one twin's at a tenth of the kick, so a low draw as likely as a
+// floor's worth of anything: the diode behind 1 nΩ (consistency.test.js) read its counts' λ̂ 2.6e-12,
+// 1.1e-10, 1.2e-10, 3.3e-10 apart at kicks of 2e-5, 1e-5, 5e-6, 2.5e-6, erratic in sign, where the twins'
+// σ said 1e-11; the slow GaAs (advance-kicks.test.js, its steps on island retries) 8.9e-9 against σ
+// 1.5e-9; on node 24 semi 26, a 30 fs mode whose own stability bar is 1e-5 of λ, 4.2e-8 against σ 4e-9.)
+// The floor is 1e-7, still 3.5× under what δ = 1e-5 moves (3.5e-7; that plant fails 14 of 16
+// consistency.test.js tests at 1e-7).
 // What the scalar recurrence rests on, and what guards it: the mode linear over the run (the ± kicks
-// cancel the even orders; the third is ε²|x|², 1e-10 at 1e-5, and a kick-dependent rate shows in the
-// twin), each step solved to its rounding (stepTol 1e-13 RT, Newton's floor under it: STEP), y a left
-// eigenvector (stability's left residual; without one the δn projection lets neighbours in, and the
-// recurrence isn't exact: judged loosely, below), and the steps the ones modelled (advance's counts per
-// leg: N/A otherwise). Where the noise can't be measured as 1/ε (a twin refused, or steps accepted at
-// Newton's floor, whose stops are erratic, not 1/ε), the step counts' disagreement stands in for it and
-// agreement isn't asserted.
-const NS = [8, 16], TWIN = 0.1, AGREE_FLOOR = 1e-7;
+// cancel the even orders; the third is ε²|x|², 1e-10 at 1e-5: an error every redraw shares, which their
+// scatter doesn't excuse), each step solved to its rounding (stepTol 1e-13 RT, Newton's floor under it:
+// STEP), y a left eigenvector (stability's left residual; without one the δn projection lets neighbours
+// in, and the recurrence isn't exact: judged loosely, below), and the steps the ones modelled (advance's
+// counts per leg: N/A otherwise). Where the noise can't be drawn so (the first redraw refused, steps
+// accepted at Newton's floor, runs entering the Gauss retry's form mid-run), the step counts'
+// disagreement stands in for it and agreement isn't asserted.
+// What a redraw can't see is what its runs share: the start's own state, the mode's two vectors,
+// stability's λ, the kick's nonlinearity. Those are the errors the check is for, or its floors'. One
+// more is the instrument's: a reading that is off by the same amount at every kick near ε and by ten
+// times that at a tenth of it (stress2's semi 1 and 3, whose left vector is 1e34 on unknowns the mode
+// barely moves). The one twin read that as noise, whatever it was. Now, where the redraws' judgement
+// fails, the counts are run again at a tenth of the kick, and three tenths of how far each mean moved is
+// allowed beside its noise, and said (judgeDecay, below).
+// How the standard errors were checked: the same check on Node 22 and on Node 24 is a redraw the runs
+// didn't make (V8's Math.exp differs in its last bit). Of stress2's 219, 65 differ at all between them;
+// their means sit apart by at most 2.3 of their joint standard errors at four runs (36 counts, median
+// 0.49) and 1.6 at eight (18 counts, median 0.46).
+const NS = [8, 16], RUNS = [2, 4, 8], TRIES = 2, KICK_STEP = 1 / 64, TENTH = 0.1, AGREE_FLOOR = 1e-7;
+// Student's t, two-sided, at a false alarm in 1e4: P(|T| > t) = 1e-4 at RUNS − 1 degrees of freedom
+// (consistency.test.js integrates the density)
+const STUDENT = { 1: 6366.198, 3: 28.0001, 7: 7.8846 };
+export const DECAY = { runs: RUNS, student: STUDENT, alarm: 1e-4, kickStep: KICK_STEP };
 // LAMBDA_FLOOR: each λ̂ against λ, at least this of |λ|. advance's reading has a floor that doesn't go as
-// 1/ε, which the twin misses: the Fe³⁺/Fe²⁺ cell near its fold (test2/electrode-draw.test.js) read λ
+// 1/ε, which a twin at a tenth of the kick missed: the Fe³⁺/Fe²⁺ cell near its fold (test2/electrode-draw.test.js) read λ
 // 1.5e-9 of it low in both counts at the kick 1e-5, erratically across kicks (n = 16: −1.5e-9, −1.6e-9,
 // −3.1e-9 at 1e-5, 3e-6, 1e-6), σ 1.6e-10; λ is the same to 16 digits at a state re-converged to
 // stepTol 1e-13, and a third route, −wᵀδF/wᵀδS by central differences of the residual and storage
@@ -263,48 +302,113 @@ export function bdf2Lambda(rate, t1, t2, n, legTwoBE = false) {
 
 // The judgement (bdf2Rate, above): rates at NS's step counts, each one's leg two restarted with BE
 // (pattern: true/false, or why the steps aren't the recurrence's), λ and its bar (stability's), t1,
-// t2, each count's rate at a tenth of the kick (twin(n): { rate, retries } or { fail }), and how the run was
-// made ({ loose: δn projection, floored: steps accepted at Newton's floor, retried: runs that entered the
-// Gauss retry's form mid-run, under STEP's head; a twin's { retries } the same }) →
-// { pass, reference, error, tol, agreement: { pass, lambdas, difference, tol, sigma }, note }.
-export function judgeDecay(rates, pattern, lam, bar, t1, t2, twin, { loose = false, floored = 0, retried = 0 } = {}) {
+// t2, each count's run drawn again (redraw(n, j), j = 1, 2, …: the run at a kick j/64 smaller,
+// { rate, be, retries } or { fail }; be its own leg-two pattern, the first run's if it gives none), and how
+// the run was made ({ loose: δn projection, floored: steps accepted at Newton's floor, retried: runs that
+// entered the Gauss retry's form mid-run, under STEP's head; a redraw's { retries } the same }) →
+// { pass, reference, error, tol, agreement: { pass, lambdas, difference, tol, sigma, runs, student, draws }, note }:
+// lambdas each count's mean over its runs, sigma their standard errors, student the t they are taken at.
+export function judgeDecay(rates, pattern, lam, bar, t1, t2, redraw, { loose = false, floored = 0, retried = 0 } = {}) {
   const odd = pattern.find((p) => typeof p === 'string');
   if (odd) return { pass: null, note: `advance's steps aren't the recurrence's (${odd}): rates ${rates.map((r) => r.toPrecision(6)).join(', ')}` };
-  const lams = rates.map((r, i) => bdf2Lambda(r, t1, t2, NS[i], pattern[i]));
+  const first = rates.map((r, i) => bdf2Lambda(r, t1, t2, NS[i], pattern[i]));
   const shown = (l) => l.map((x) => x.toPrecision(10)).join(', ');
-  if (!lams.every(Number.isFinite)) {
-    return { pass: false, reference: lams.at(-1), agreement: { pass: false, lambdas: lams }, note: `no λ within a factor 2 of the rates ${shown(rates)} gives them under BDF2 on these steps` };
+  if (!first.every(Number.isFinite)) {
+    return { pass: false, reference: first.at(-1), agreement: { pass: false, lambdas: first }, note: `no λ within a factor 2 of the rates ${shown(rates)} gives them under BDF2 on these steps` };
   }
-  const difference = Math.abs(lams[0] - lams[1]), scale = Math.abs(lam);
-  let sigma = null, why = floored ? `${floored} steps accepted at Newton's floor, short of stepTol`
+  const scale = Math.abs(lam);
+  let why = floored ? `${floored} steps accepted at Newton's floor, short of stepTol`
     : retried ? `${retried} runs entered the Gauss retry's form mid-run, each carrying the residual its own entry froze` : null;
-  if (!why) {
-    sigma = [];
-    for (let i = 0; i < NS.length; i++) {
-      const t = twin(NS[i]);
-      if (t.fail) { why = `the run at a tenth of the kick was refused (${t.fail.slice(0, 100)})`; sigma = null; break; }
-      if (t.retries) { why = `a run at a tenth of the kick entered the Gauss retry's form mid-run, carrying the residual its entry froze`; sigma = null; break; }
-      sigma.push(Math.max(Math.abs(t.rate - rates[i]) * TWIN, 64 * Number.EPSILON * scale));
+  // the noise, drawn: each count's runs, their mean and its standard error, more runs while t of them could
+  // matter beside the floor each λ̂ is judged at; a redraw that can't be used ends the drawing (why), and
+  // the runs of the last whole round are judged
+  const floor = loose ? Math.max(bar, 1e-7 * scale) : Math.max(3 * bar, LAMBDA_FLOOR * scale);
+  const mean = (v) => v.reduce((x, y) => x + y, 0) / v.length;
+  // one redraw's λ̂, or why it can't be used
+  const drawn = (i, j, tenth) => {
+    const r = redraw(NS[i], j, tenth), be = r.be ?? pattern[i], at = `the run at a kick ${j}/64 smaller${tenth ? ', a tenth of it,' : ''}`;
+    if (r.fail) return { skip: true, why: `${at} was refused (${r.fail.slice(0, 100)})` };
+    if (r.retries) return { why: `${at} entered the Gauss retry's form mid-run, carrying the residual its entry froze` };
+    if (typeof be === 'string') return { skip: true, why: `${at} didn't take the recurrence's steps (${be})` };
+    const l = bdf2Lambda(r.rate, t1, t2, NS[i], be);
+    return Number.isFinite(l) ? { l } : { skip: true, why: `${at} gave a rate (${r.rate}) no λ within a factor 2 of it gives` };
+  };
+  // a count's runs filled to m: a redraw that can't be used (refused, off the recurrence's steps) is passed
+  // over for the next smaller kick, TRIES of them a run at most (semi 2's kick of 1e-5 runs, and 63/64 of it
+  // runs out of Newton's iterations); one that entered the form mid-run ends the drawing, as the one twin's did
+  const fill = (into, i, m, tenth, next) => {
+    let j = next[i], last = null;
+    while (into[i].length < m && j < TRIES * m) {
+      const d = drawn(i, j++, tenth);
+      if (d.l !== undefined) into[i].push(d.l);
+      else if (d.skip) last = d.why;
+      else { next[i] = j; return d.why; }
+    }
+    next[i] = j;
+    return into[i].length < m ? `${last}: of the ${TRIES * m - 1} kicks beside it too few ran for ${m} runs` : null;
+  };
+  const draws = first.map((l) => [l]), next = first.map(() => 1);
+  let lams = first, sigma = null, student = null, runs = 1;
+  for (const m of why ? [] : RUNS) {
+    for (let i = 0; i < NS.length && !why; i++) why = fill(draws, i, m, false, next);
+    if (why) break;
+    runs = m; student = STUDENT[m - 1];
+    lams = draws.map(mean);
+    sigma = draws.map((v, i) => Math.max(Math.sqrt(v.reduce((x, y) => x + (y - lams[i]) * (y - lams[i]), 0) / (m - 1) / m), 64 * Number.EPSILON * scale));
+    // (enough runs: t standard errors under each λ̂'s floor, and under the agreement's where it is judged)
+    if (student * Math.max(...sigma) <= floor && (loose || student * Math.hypot(sigma[0], sigma[1]) <= AGREE_FLOOR * scale)) break;
+  }
+  const difference = Math.abs(lams[0] - lams[1]);
+  // the noise: t standard errors where it was drawn; else the counts' disagreement stands in, and isn't judged
+  const noise = sigma ? sigma.map((x) => student * x) : lams.map(() => 3 * difference);
+  // (each λ̂ against λ: its own noise, or stability's bar; where the disagreement stands in for the noise,
+  // three of it. Until 2.0/decay-twins the counts' disagreement was added to a measured noise too, as error a
+  // count could carry beyond its own σ: semi 13's n = 8 count 1.5e-7 off with σ 2.4e-8, echem 13's 1.45e-9
+  // with 3.7e-10. Those σ were one draw; on the means no stress2 check's counts sit beyond their joint
+  // noise, and the term let BDF2's b off by 1e-5 pass semi 38, 19 standard errors off at n = 8.
+  // moved: how far each count's reading moves with the kick, below; three of it beside the noise)
+  const judged = (movedA, movedL) => {
+    const tolA = sigma ? Math.max(student * Math.hypot(sigma[0], sigma[1]) + (movedA ? 3 * (movedA[0] + movedA[1]) : 0), AGREE_FLOOR * scale) : null;
+    const tols = noise.map((x, i) => {
+      const n = x + (movedL ? 3 * movedL[i] : 0);
+      return loose ? Math.max(10 * n, 10 * difference, 10 * bar, 1e-6 * scale) : Math.max(n, 3 * bar, LAMBDA_FLOOR * scale);
+    });
+    const ratios = lams.map((l, i) => Math.abs(l - lam) / tols[i]), w = ratios[0] > ratios[1] ? 0 : 1;
+    const agree = loose || !sigma ? null : difference <= tolA, close = ratios.every((r) => r <= 1);
+    return { tolA, tol: tols[w], error: Math.abs(lams[w] - lam), agree, close, pass: close && agree !== false };
+  };
+  let j0 = judged(null, null), kick = null, kickNote = '';
+  // A reading that moves with the kick. The redraws are all of one size of kick, and what they share they
+  // can't show: an error of the reading that is the same at every kick near ε and goes as 1/ε across a
+  // decade. stress2's semi 1 (824 unknowns, λ −5.6e9 s⁻¹; its left vector 1e34 on unknowns the mode moves
+  // 1e-8 RT a unit kick, which the runs leave an ulp either way) reads λ 5.5e-4 of it low at the kick 1e-5 in
+  // both counts and every redraw (standard errors 1.3e-5), 4.5e-3 high at 1e-6, 8e-2 high at 1e-7, the
+  // same before 2.0/rest-start, at any stepTol from 1e-11 to 1e-14; twins of the start share it at 1e-16
+  // RT and lose it at 1e-14. (semi 3 the same, 3.6e-4 at 1e-5.) So where the redraws' judgement fails,
+  // each count is run again at a tenth of the kick (as many runs), and a tenth of how far its mean moved,
+  // taken three times, is allowed beside the noise in the judgement that failed (λ's, the agreement's, or
+  // both): the old twin's σ, on the means. An error of λ or of the scheme is the same at any kick, moves
+  // nothing, and still fails; the tenth's own noise, ten times the kick's, adds about a standard error.
+  if (!j0.pass && sigma) {
+    const tenth = first.map(() => []), from = first.map(() => 0);
+    let no = null;
+    for (let i = 0; i < NS.length && !no; i++) no = fill(tenth, i, runs, true, from);
+    if (no) kickNote = `; the reading at a tenth of the kick not had (${no})`;
+    else {
+      const at = tenth.map(mean), moved = at.map((l, i) => Math.abs(l - lams[i]) / 10);
+      kick = { lambdas: at, moved };
+      j0 = judged(j0.agree === false ? moved : null, j0.close ? null : moved);
+      kickNote = `; the redraws' judgement failed, and at a tenth of the kick the counts read ${shown(at)}: a tenth of the move/|λ| ${moved.map((x) => (x / scale).toExponential(1)).join(', ')}, three of it allowed beside the noise`;
     }
   }
-  // the noise: measured where it is 1/ε; else the counts' disagreement stands in, and isn't judged
-  const noise = sigma ?? lams.map(() => difference);
-  const tolA = sigma ? Math.max(3 * (sigma[0] + sigma[1]), AGREE_FLOOR * scale) : null;
-  const agreement = { pass: loose || !sigma ? null : difference <= tolA, lambdas: lams, difference, tol: tolA, sigma };
-  // (each λ̂ against λ: its own noise plus the counts' disagreement, which the agreement accepts up to
-  // 3(σ₈ + σ₁₆) and so is error a count can carry beyond its own σ (where the disagreement stands in for
-  // the noise, three of it), or stability's bar. Semi 13's
-  // n = 8 count sat 1.5e-7 of λ off with σ 2.4e-8, its counts 1.7e-7 apart; echem 13's 1.45e-9 off,
-  // σ 3.7e-10, 1.4e-9 apart: unseen while stability's bar was 1e4 times its resolution)
-  const tols = noise.map((s) => (loose ? Math.max(30 * s, 10 * difference, 10 * bar, 1e-6 * scale) : Math.max(3 * s + (sigma ? difference : 0), 3 * bar, LAMBDA_FLOOR * scale)));
-  const ratios = lams.map((l, i) => Math.abs(l - lam) / tols[i]), w = ratios[0] > ratios[1] ? 0 : 1;
-  const close = ratios.every((r) => r <= 1);
-  const noiseNote = sigma ? `σ/|λ| ${sigma.map((s) => (s / scale).toExponential(1)).join(', ')} from a tenth of the kick` : `noise not measured as 1/ε: ${why}; the counts' disagreement stands in`;
+  const agreement = { pass: j0.agree, lambdas: lams, difference, tol: j0.tolA, sigma, runs, student, draws: draws.map((v) => v.slice(0, runs)), ...(kick && { kick }) };
+  const noiseNote = sigma ? `standard errors/|λ| ${sigma.map((x) => (x / scale).toExponential(1)).join(', ')}, taken ${student.toPrecision(3)}-fold (Student's t at 1 in 1e4)${why ? `; no more runs: ${why}` : ''}`
+    : `noise not measured: ${why}; the counts' disagreement stands in`;
   const agreeNote = agreement.pass === null ? `agreement not judged (${loose ? 'no left vector: the recurrence isn\'t exact' : 'no measured noise'})`
     : agreement.pass ? 'the step counts agree' : 'the step counts DISAGREE: not BDF2 on these steps';
   return {
-    pass: close && agreement.pass !== false, reference: lams.at(-1), error: Math.abs(lams[w] - lam), tol: tols[w], agreement,
-    note: `λ from BDF2's recurrence at n = ${NS.join(', ')} steps a leg: ${shown(lams)} (|Δ|/|λ| ${(difference / scale).toExponential(1)}${tolA === null ? '' : ` against ${(tolA / scale).toExponential(1)}`}; ${noiseNote}); ${agreeNote}`,
+    pass: j0.pass, reference: lams.at(-1), error: j0.error, tol: j0.tol, agreement,
+    note: `λ from BDF2's recurrence at n = ${NS.join(', ')} steps a leg${sigma ? `, each the mean of ${runs} runs at kicks 1/64 apart` : ''}: ${shown(lams)} (|Δ|/|λ| ${(difference / scale).toExponential(1)}${j0.tolA === null ? '' : ` against ${(j0.tolA / scale).toExponential(1)}`}; ${noiseNote}${kickNote}); ${agreeNote}`,
   };
 }
 
@@ -367,7 +471,7 @@ function warmStart(model, state, t1, step) {
   return w.ok && w.state.history?.gaussFirst === true ? w.state : null;
 }
 
-function modeChecks(model, state, terminal, checks, twin, plant = 0) {
+function modeChecks(model, state, terminal, checks, twin, plant = 0, kicks = KICKS) {
   const st = stability(model, state, { modes: 2 });
   if (!st.ok) { checks.push({ name: 'leading mode', pass: null, note: `stability refused: ${st.reason}` }); return; }
   const mode = st.modes.find((m) => m.lambda.im === 0);
@@ -430,7 +534,7 @@ function modeChecks(model, state, terminal, checks, twin, plant = 0) {
     const ladder = () => {
       refusals = [];
       for (step of [STEP, LOOSE]) {
-        for (kick of KICKS) {
+        for (kick of kicks) {
           run(kick, step);
           if (!fail) return;
           refusals.push(`at ${kick.toExponential(0)}${step === LOOSE ? ' at its floor' : ''}: ${fail.slice(0, 100)}`);
@@ -440,7 +544,7 @@ function modeChecks(model, state, terminal, checks, twin, plant = 0) {
     ladder();
     // (the solve's own ladder, kept where its runs entered the form mid-run: its steps before the entry are
     // the ordinary rows', which the warmed ladder never runs, so it is judged too, as it was before the
-    // warming, its twin's σ standing for the noise (review-dec3c F3: BDF2's b planted off by 1e-3 on the
+    // warming, its redraws standing for the noise (review-dec3c F3: BDF2's b planted off by 1e-3 on the
     // ordinary rows' steps alone read 1.10e-5 of λ apart against 5.3e-6 there, and 8.6e-11 warmed, passed).
     // A warmed ladder refused falls back to it alone)
     let first = null, fellBack = false;
@@ -460,15 +564,16 @@ function modeChecks(model, state, terminal, checks, twin, plant = 0) {
     } else if (!rates.every(Number.isFinite)) {
       checks.push({ name: 'decay vs advance', value: lam, pass: null, note: `the projected kick doesn't resolve a decay (rates ${rates.map((r) => r.toPrecision(3)).join(', ')}): the mode is below the projection's rounding` });
     } else {
-      // (judged as before the warming: a run's or its twin's entries into the form not excusing the noise)
-      const asBefore = (n, k, st, start) => ({ ...rateAt(n, k * TWIN, false, st, start), retries: 0 });
-      const d = fellBack ? judgeDecay(rates, pattern, lam, mode.error, t1, t2, (n) => asBefore(n, kick, step, solved), { loose: !y, floored })
-        : judgeDecay(rates, pattern, lam, mode.error, t1, t2, (n) => rateAt(n, kick * TWIN, false, step), { loose: !y, floored, retried });
+      // (judged as before the warming: a run's or its redraws' entries into the form not excusing the noise)
+      const redrawn = (k, j, tenth) => k * (tenth ? TENTH : 1) * (1 - j * KICK_STEP);
+      const asBefore = (n, j, tenth, k, st, start) => ({ ...rateAt(n, redrawn(k, j, tenth), false, st, start), retries: 0 });
+      const d = fellBack ? judgeDecay(rates, pattern, lam, mode.error, t1, t2, (n, j, tenth) => asBefore(n, j, tenth, kick, step, solved), { loose: !y, floored })
+        : judgeDecay(rates, pattern, lam, mode.error, t1, t2, (n, j, tenth) => rateAt(n, redrawn(kick, j, tenth), false, step), { loose: !y, floored, retried });
       const start = at.warmed ? `; from the state warmed into the Gauss retry's form (${WARM} unkicked steps of t₁/16), a run from the solve's having entered it mid-run`
         : fellBack ? `; from the solve's own state, its runs entering the Gauss retry's form mid-run and judged as before the warming, advance having refused the warmed state's` : '';
-      // (the solve's own ladder, its runs' entries into the form not excusing its noise, nor its twin's)
+      // (the solve's own ladder, its runs' entries into the form not excusing its noise, nor its redraws')
       const d1 = first && (first.rates.every(Number.isFinite)
-        ? judgeDecay(first.rates, first.pattern, lam, mode.error, t1, t2, (n) => asBefore(n, first.kick, first.step, solved), { loose: !y, floored: first.floored })
+        ? judgeDecay(first.rates, first.pattern, lam, mode.error, t1, t2, (n, j, tenth) => asBefore(n, j, tenth, first.kick, first.step, solved), { loose: !y, floored: first.floored })
         : { pass: null, note: `the projected kick doesn't resolve a decay (rates ${first.rates.map((r) => r.toPrecision(3)).join(', ')})` });
       const both = !d1 ? d.pass : d.pass === false || d1.pass === false ? false : d.pass === true || d1.pass === true ? true : null;
       const line1 = d1 ? `; and from the solve's own state (the kick ${first.kick.toExponential(0)}, its runs entering the form mid-run, judged as before the warming): ${d1.pass === true ? 'passed' : d1.pass === false ? 'FAILED' : 'not judged'}, ${d1.note}` : '';
@@ -545,11 +650,11 @@ function zOmegaCheck(model, state, terminal, checks, twin) {
 // require: the names of checks this device must run and pass. A required check that is skipped, or
 // never reached, fails (a skip is otherwise listed, not failed: the galvanostatic EIS of a blocking
 // cell was refused at every ω with a false reason, and passed as "some check ran").
-export function checkConsistency(model, state, { terminal = 'right', drivers = {}, twin, require = [], zeros, plant } = {}) {
+export function checkConsistency(model, state, { terminal = 'right', drivers = {}, twin, require = [], zeros, plant, kicks } = {}) {
   const checks = [];
   yZeroChecks(model, state, terminal, checks, drivers);
   if (twin && kindOf(model, terminal) === 'I' && drivers.impedance !== false) zOmegaCheck(model, state, terminal, checks, twin);
-  if (drivers.stability !== false) modeChecks(model, state, terminal, checks, twin, plant);
+  if (drivers.stability !== false) modeChecks(model, state, terminal, checks, twin, plant, kicks);
   if (twin && zeros && kindOf(model, terminal) === 'I' && drivers.stability !== false) zeroChecks(model, state, terminal, checks, twin, zeros);
   for (const name of require) {
     const c = checks.find((x) => x.name === name);
