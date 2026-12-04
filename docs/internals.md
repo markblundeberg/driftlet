@@ -939,6 +939,9 @@ scale (subtracted from the gap, the ratio jumped from 0 to several times the sca
 2 in $`h`$ where the floor is about the scale, and the step control chattered on it).
 The default starting step is bounded by the interval and the continuity Jacobian's rate scale.
 Use `maxStep` to resolve narrow features of smooth drives that could fall between samples.
+If the call runs out of `numerics.maxAttempts` after an adaptive trial with an error estimate,
+the refusal gives the trial's size, whether it was accepted, its local error ratio, and the
+potential, stored amount, or terminal current with the largest ratio.
 
 Each terminal's current at the returned time is read from the state, not from the last step's
 storage difference (`src2/state-current.js`): with $`K^\mathsf{T}\lambda = \partial T/\partial x`$, $`K`$ the step's

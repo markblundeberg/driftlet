@@ -6,10 +6,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src2/compile.js';
 import { solve } from '../src2/steady.js';
+import { compile as compileDevice } from '../src2/index.js';
 import { advance } from '../src2/advance.js';
 import { FARADAY as F } from '../src2/constants.js';
 import * as fx from './slice-fixtures.js';
 import { cvCell, D, c } from './cv-fixtures.js';
+import { families, hash, rng } from '../bench2/families.js';
 
 test('a held current past the limiting current says so, naming what the electrode has exhausted, not a fold with another leg', () => {
   const L = 50e-6, limit = (F * D['Fe2+'] * c) / L, def = cvCell({ L });
@@ -63,4 +65,32 @@ test('a step-size ceiling stall refuses once steps stop growing, naming convergi
   assert.ok(r.diagnostics.accepted + r.diagnostics.rejected < 400, `expected early stall stop, got ${r.diagnostics.accepted}+${r.diagnostics.rejected}`);
   const ok = advance(m, s.state, { V: { left: 0.32 } }, { t1: 1e-7 });
   assert.ok(ok.ok, ok.reason);
+});
+
+// promise2's MOS 17 on its 35-node grid, after a 3.55 V gate step. The first BE trial's state defect
+// is quadratic in h. Later the controller keeps taking valid steps to resolve changing electron
+// inventories. A reduced budget exercises both situations.
+test('a MOS gate step that spends its attempt budget names the latest local error and its step size', () => {
+  const { def, params } = families.mos(rng(hash('mos') + 17));
+  def.grid = { hmin: 2e-9, hmax: params.L / 12, ratio: 1.6 };
+  def.regions[1].grid = { hmin: params.tox / 3, hmax: params.tox / 2 };
+  const dev = compileDevice(def), start = dev.solve({ V: { right: 0.976474 } });
+  assert.ok(start.ok, start.reason);
+  const options = { from: start, V: { right: -2.57034 }, to: 1e-9, rtol: 5.3010656639345485e-8 };
+  const trial = (h) => dev.advance({ ...options, numerics: { initialStep: h, maxAttempts: 1 } });
+  const coarse = trial(1.48e-22), fine = trial(7.4e-23);
+  for (const r of [coarse, fine]) {
+    assert.equal(r.ok, false);
+    assert.equal(r.diagnostics.rejected, 1);
+    assert.ok(r.reason.includes(`local error ratio ${r.diagnostics.lastError.toPrecision(3)}`), r.reason);
+    assert.match(r.reason, /^step budget exhausted at t=0 \(last rejected step of .* s: local error ratio .* for the level of e- at .*region 'gate'\)/);
+  }
+  const ratio = coarse.diagnostics.lastError / fine.diagnostics.lastError;
+  assert.ok(ratio > 3.9 && ratio < 4.1, `halving the BE step divides its error by four: ${ratio}`);
+
+  const r = dev.advance({ ...options, numerics: { maxAttempts: 3200 } });
+  assert.equal(r.ok, false);
+  assert.ok(r.diagnostics.accepted > 3100 && r.diagnostics.lastError < 1, 'the latest trial was accepted');
+  assert.ok(r.reason.includes(`local error ratio ${r.diagnostics.lastError.toPrecision(3)}`), r.reason);
+  assert.match(r.reason, /^step budget exhausted at t=[^ ]+ \(last accepted step of .* s: local error ratio .* for the amount of e- at .*region 'bulk'\)/);
 });
