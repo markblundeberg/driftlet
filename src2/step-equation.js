@@ -112,7 +112,7 @@ function symbolicPart(model) {
   // alone, so as h falls below the cluster's own charging time the step's matrix goes singular
   // (fixed steps under ~1e-12 s on the analytic axon and the uncharged salt cell, every adaptive step
   // at a held current there, refused). In such a step one of its Gauss rows becomes its charge
-  // continuity, Σ z·F over its sources' rows less (b/h)·ΔQ_old, a row of order one at every h: its J
+  // continuity, Σ z·F over its sources' rows (with a history term for I or R), a row of order one at every h: its J
   // terms copies of its sources' rates' stencils weighted by z, read without h; the Gauss row's own
   // go. Exact as Gauss is, but it leaves the cluster's neutrality to its balance rows' floors, which
   // a slowly decaying state's stretch cut checks are finer than (a leaky adsorbing cell's decay,
@@ -356,7 +356,6 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   const lease = symbolicLease(model);
   const { blockingGates, balance, terminalRows, clusters, gaussForm, continuityForm, reading, cutTerminals, rowShapes, motionTerms, gaussIncrement, anchorRows, ties } = lease.symbolic;
   let active = gaussForm;
-  const clusterOld = new Float64Array(clusters.length);
   const F = new Float64Array(n), scale = new Float64Array(n), sensitivity = new Float64Array(n);
   const amount = new Float64Array(L.stores.length), previousAmount = new Float64Array(amount.length);
   const plate = new Float64Array(D.nt), previousPlate = new Float64Array(D.nt);
@@ -375,6 +374,7 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
   let currentFloor = 0, currentResolution = 0, chargeNoise = 0;
   const supplyGross = new Float64Array(D.nt);
   const conserved = drive.conserved, kinds = drive.terminalKinds ?? drive.kinds;
+  const clusterOld = kinds.some((kind) => kind !== 'V') ? new Float64Array(clusters.length) : null;
   const processes = [];
   for (const g of drive.groups) {
     for (let k = 0; k < g.combinations.length; k++) {
@@ -481,12 +481,12 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       F[ts] = acc[0]; compensation[ts] = acc[1];
       for (const pair of storing) { const j = pair[0], w = pair[1]; sensitivity[ts] += a * Math.abs(ws.coefM[j] * w); }
     }
-    // each closed cluster's continuity row: its sources' rates, z-weighted, less the history term
+    // The previous charge increment is zero in the voltage-driven constraint.
     if (active === continuityForm) clusters.forEach((c, k) => {
       acc[0] = 0; acc[1] = 0;
       let gross = 0, sens = 0;
       for (const pair of c.sources) { const r = pair[0], z = pair[1]; addTerm(acc, z, ws.Fhi[r], ws.Flo[r]); gross += Math.abs(z) * ws.scale[r]; sens += Math.abs(z) * ws.rowJ[r]; }
-      if (b !== 0) { addTerm(acc, -b / h, clusterOld[k], 0); gross += Math.abs((b / h) * clusterOld[k]); }
+      if (b !== 0 && clusterOld) { addTerm(acc, -b / h, clusterOld[k], 0); gross += Math.abs((b / h) * clusterOld[k]); }
       F[c.row] = acc[0]; compensation[c.row] = acc[1]; scale[c.row] = gross; sensitivity[c.row] = sens;
     });
     for (let r = 0; r < n; r++) F[r] += compensation[r];
@@ -972,11 +972,15 @@ export function stepEquation(model, drive, changes, opts, diagnostics) {
       b = q * (q / (1 + q));
       if (older) changes(older, old, previousAmount, previousPlate);
       else { previousAmount.fill(0); previousPlate.fill(0); }
-      // each cluster's charge change over the previous step, ΔQ_old (its history term), and the form
-      // this step takes: continuity where some cluster's transport pins its potential by less than
+      // The step uses continuity where some cluster's transport pins its potential by less than
       // 1e-4 of its storage over the step, h·g < 1e-4·a·C (a neutral box's: by less than its storage,
       // h·g < a·C), read at the step's start
-      clusters.forEach((c, k) => { let q = 0; for (const st of c.stores) q += st.charge * previousAmount[st.index]; for (const t of c.plates) q += previousPlate[t]; clusterOld[k] = q; });
+      if (clusterOld && b !== 0) clusters.forEach((c, k) => {
+        let q = 0;
+        for (const st of c.stores) q += st.charge * previousAmount[st.index];
+        for (const t of c.plates) q += previousPlate[t];
+        clusterOld[k] = q;
+      });
       active = continuityForm && clusters.some((c) => {
         let g = 0, cap = 0;
         for (const [r, z] of c.sources) g += Math.abs(z) * before.ws.rowJ[r];
