@@ -310,8 +310,8 @@ interfaces: {
 | Key | Meaning |
 |---|---|
 | `dipole`, `step` | the alignment between two materials: exactly one, never defaulted |
-| `phi` | the electrostatic law where it isn't a capacitor: `'pinned'` (the default) or `'uncharged'` |
-| `capacitance` | `{ C, zeroCharge }`: a capacitor across the face (a membrane, a Helmholtz layer, a metal's face) |
+| `phi` | the electrostatic law where it isn't a capacitor: `'pinned'` (the default) or `'uncharged'` (beside a metal, no default: `'uncharged'` or a `capacitance`) |
+| `capacitance` | `{ C, zeroCharge }`: a capacitor across the face (a membrane, a Helmholtz layer, a metal's double layer) |
 | `diffuse` | `{ epsr }`: an analytic Gouy–Chapman layer on each strictly neutral side |
 | `inner` | an inner Helmholtz plane on a side, and what adsorbs on it |
 | `sheetCharge` | fixed charge on the face, C/m² |
@@ -717,13 +717,28 @@ permeability matches a conductance $`g`$ at one voltage only.
 
 ### Faces next to a conductor
 
-A conductor has no $`\phi`$, so a face beside it takes no `dipole` or `step`. It is a capacitor,
+A conductor has no $`\phi`$, so a face beside it takes no `dipole` or `step`. It has one of two
+laws, and there's no default (leaving it out is refused, naming both): a double layer, or none.
 
 ```js nocheck
-'Pt|sol': { capacitance: { C: 0.2, zeroCharge }, diffuse: { epsr: 78.4 }, reactions: [/* … */] }
+'Pt|sol': { capacitance: { C: 0.2, zeroCharge }, diffuse: { epsr: 78.4 }, reactions: [/* … */] } // a double layer
+'Pt|sol': { phi: 'uncharged', reactions: [/* … */] }                                             // none
 ```
 
-with the other side's $`\phi`$ tied to the conductor's level $`V_F`$ (the carrier's $`\bar\mu`$ as a
+**Uncharged** (`phi: 'uncharged'`) is the limit $`C \to 0`$: the face holds no charge and no
+displacement passes it ($`D = 0`$ at the electrolyte's edge, a zero-field condition on its Gauss law,
+or beside a strictly neutral one its edge's neutrality), and $`V_F - \phi_{\mathrm{edge}}`$ is free.
+Its reactions are its only law: what they take from the metal they give the solution at the same
+instant, so there is no charging current, its impedance has no $`C_{dl}`$ arc (Randles' circuit
+with $`C_{dl} = 0`$), it reads the edge's concentrations with no Frumkin correction, and at rest it
+sits at each couple's Nernst level exactly. It needs at least one reaction (with none its metal
+would be disconnected from the solution: a blocking electrode is a double layer's), and takes no
+`zeroCharge`, `diffuse`, `inner` or `surface`. It's the textbook simulation's electrode, the one
+voltammetry and the Levich line are worked out for. Beside a resolved electrolyte (ε > 0) carrying a
+current, the zero field at the wall where the bulk has one leaves a Debye-thin space charge there,
+which moves the rate's prefactor by a part in $`\lambda_D \cdot c'/c`$.
+
+**A double layer** (`capacitance: { C, zeroCharge }`) ties the other side's $`\phi`$ tied to the conductor's level $`V_F`$ (the carrier's $`\bar\mu`$ as a
 voltage): the displacement toward the other side is
 $`C \cdot (V_F - \mathtt{zeroCharge} - \phi_{\mathrm{plane}})`$, which is the conductor's surface
 charge (`electrodes['A|B'].charge`). Beside a strictly neutral electrolyte it needs `diffuse` for the
@@ -745,9 +760,7 @@ An electrode is a conductor region with `reactions` at its face, the metal's ele
 part on its side at its Fermi level, behind a contact that holds the electrons
 (`ohmic({ carriers: ['e-'], V })`). Nothing crosses a metal's face but by a reaction.
 
-Not built in 2.0 (each refused by name; 1.x had them): a face beside a conductor that holds no
-charge (1.x's `'neutral'`, its default beside a strictly neutral material), a face between two
-conductors, and a conductor's carrier continuing across its face as a species (e⁻ into a
+Not built in 2.0 (each refused by name; 1.x had them): a face between two conductors, and a conductor's carrier continuing across its face as a species (e⁻ into a
 semiconductor). A metal against a semiconductor is a [contact](#contacts): a pinned barrier, or
 `ohmic()`.
 
