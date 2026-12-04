@@ -93,7 +93,7 @@ import { FARADAY, EPS0 } from './constants.js';
 import { crossSection } from './grid.js';
 import { dhMargin, dhState, KIND } from './statistics.js';
 import { fermiHalf } from './fermi.js';
-import { named, nodeWords } from './names.js';
+import { named, nodeWords, wording } from './names.js';
 import { gradedAt, profileAt } from './definition.js';
 
 // the worst of each kind and record over several states' cautions (branch's points)
@@ -454,7 +454,14 @@ export function admissible(model, u, uLo, Vhat) {
     // (a z:z salt's closed form beside the check's own width: the same number, two routes)
     const zz = c.length === 2 && z[0] === -z[1] && Math.abs(c[0] - c[1]) <= 1e-12 * c[0] ? Math.abs(z[0]) : 0;
     const form = zz ? `; for this ${zz}:${zz} salt λ_D(1 − sech(zs/2)) = ${(lambda * (1 - 1 / Math.cosh((zz * s) / 2))).toExponential(3)} m` : '; a z:z salt\'s h/2 > λ_D(1 − sech(zs/2))';
-    return `face ${name}'s diffuse layer on its ${layer.side} side is not a stable store at this state: its edge half-cell is ${w.toExponential(3)} m, and at a diffuse drop of ${(s * model.VT * 1e3).toFixed(2)} mV (λ_D ${lambda.toExponential(3)} m) it needs more than ${hi.toExponential(3)} m (docs/internals.md, "Diffuse layers on the slice"${form}): give that face's edge cell at least ${(2 * hi).toExponential(3)} m (its edge's ions at ${(c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2).toPrecision(3)} mol/m³ of charge each way: a held current can thin them, the layers taking the bulk's ions)`;
+    // (the grid option that sets that cell: the end at the face of the region on the layer's side,
+    // its first cell hLeft or its last hRight, which taperedCells caps at hmax and length/minCells
+    // and then scales with the rest to fit)
+    const k = layer.side === 'left' ? layer.face : layer.face + 1, key = layer.side === 'left' ? 'hRight' : 'hLeft', reg = model.spec.regions[k];
+    const want = (2 * hi).toExponential(3), regrid = reg?.name ? `, or dev.regrid({ regions: { ${JSON.stringify(reg.name)}: { ${reg.grid ? '…its grid, ' : ''}${key}: ${want} } } })` : '';
+    return `face ${name}'s diffuse layer on its ${layer.side} side is not a stable store at this state: its edge half-cell is ${w.toExponential(3)} m, and at a diffuse drop of ${(s * model.VT * 1e3).toFixed(2)} mV (λ_D ${lambda.toExponential(3)} m) it needs more than ${hi.toExponential(3)} m (for the edge's store and the layer's together to be convex${form}): give that face's edge cell at least ${want} m, with a margin, ` +
+      `as ${key} of ${wording(model.spec).region(k)}, whose ${layer.side === 'left' ? 'right' : 'left'} end is at the face (regions[${k}].grid: { ${key} }${regrid}; it is capped at the region's hmax and length/minCells, and the cells are scaled to fit) ` +
+      `(its edge's ions at ${(c.reduce((x, v, j) => x + Math.abs(z[j]) * v, 0) / 2).toPrecision(3)} mol/m³ of charge each way: a held current can thin them, the layers taking the bulk's ions)`;
   }
   return null;
 }
