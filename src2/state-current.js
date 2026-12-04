@@ -148,8 +148,8 @@ export function stateCurrent(model, eqn) {
           if (!nonzero(c)) continue;
           solveOptions.atol = solveRtol * largest(c);
           const report = op.solveT(c, into, solveOptions);
-          if (!report.ok) return failed(`the left solve for ${model.terminals[t].name}'s Ramo weight: ${report.reason}`, true);
-          if (!into.every(Number.isFinite)) return failed(`the left solve for ${model.terminals[t].name}'s Ramo weight is not finite`, true);
+          if (!report.ok) return failed(`the solve for ${model.terminals[t].name}'s Ramo weight (how its current reads the state): ${report.reason}`, true);
+          if (!into.every(Number.isFinite)) return failed(`the solve for ${model.terminals[t].name}'s Ramo weight (how its current reads the state) is not finite`, true);
         }
         for (let k = 0; k < n; k++) lambda[t][k] = lambdaBox[t][k] + lambdaQ[t][k];
       }

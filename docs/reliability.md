@@ -267,7 +267,7 @@ These are measured on 2.0, each with how.
   a warm start from an easier device (solve it, `dev.edit` the change, `carry` the state).
 - **A MOS gate step of volts can be refused under the promise.** stress2's MOS 17 (Ge, on 35 nodes,
   stepped from +0.98 to −2.57 V) is refused at the default `rtol`, "their currents have no error
-  estimate (the left solve for left's Ramo weight: stalled)", on 71 nodes too; at
+  estimate (the solve for left's Ramo weight (how its current reads the state): stalled)", on 71 nodes too; at
   `rtol` 5e-8 it spends advance's step budget, 99,981 steps, before 1e-13 s (test2/messages.test.js
   holds that message). Under `promise: false` it runs, in 1,348 steps. Measured on 4 December, on
   24a1a3c.

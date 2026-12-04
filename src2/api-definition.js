@@ -595,6 +595,10 @@ function faceOf(face0, path, def, f, left, right, renamed = []) {
   // a Donnan face (no charge on it, a free jump): 'uncharged', as at a contact (1.x's 'neutral')
   const phiType = typeof face.phi === 'string' ? face.phi : face.phi?.type;
   need(phiType !== 'neutral', `${path}.phi: 'neutral' became 'uncharged' in 2.0 (a Donnan face: no charge on it and no displacement through it, φ jumping freely; between two strictly neutral (ε = 0) sides it is the default)`);
+  // (a capacitor between two materials with φ holds no charge where its drop is the face's dipole: the
+  // displacement through it is −C·(Δφ − dipole). zeroCharge there was refused as "not taken here in 2.0", which read as
+  // planned and named no fix: the docs-reliability and docs-conventions ports)
+  need(metal || !isObj(face.capacitance) || face.capacitance.zeroCharge === undefined, `${path}.capacitance.zeroCharge: a zero charge is a conductor's (V − φ at its edge where it holds none), and neither side here is one. Between two materials with φ the displacement through a capacitor is −C·(Δφ − dipole), Δφ its drop right minus left, so it holds no charge where Δφ is the face's dipole: leave zeroCharge out, and give dipole (V) for a zero charge at another drop`);
   const out = capacitor(g, path, { zeroChargeNeeded: metal && 'beside a metal give capacitance: { C, zeroCharge }, its zero charge an electrode potential against a named couple, { E, vs: { equation, at } }, or a number (V − φ at the edge, the model\'s own gauge)' });
   if (out.phi === 'uncharged') out.phi = 'neutral';
   else if (out.phi?.type === 'uncharged') out.phi = { ...out.phi, type: 'neutral' };
@@ -813,7 +817,7 @@ export function editDefinition(def, patch) {
     need(segs[0] !== 'grid' && !(segs[0] === 'regions' && segs[2] === 'grid'), `${at}: that is a regrid, which keeps every physical quantity: dev.regrid(grid)`);
     need(!((segs[0] === 'contacts' || segs[0] === 'ports') && segs.length === 3 && ['V', 'I', 'R'].includes(segs[2])), `${at}: a terminal's drive is a control of the call (dev.solve({ from, ${segs[2]}: { ${segs[1]}: … } })), not hardware`);
     need(!(segs[0] === 'regions' && segs[2] === 'c0'), `${at}: a new c0 is a cold start's (a carried state keeps its own composition): compile the edited definition and solve it cold (compile(def).solve())`);
-    need(segs[0] !== 'library', `${at}: the library is merged into species and materials: edit those ('materials/Si/epsr')`);
+    need(segs[0] !== 'library', `${at}: the library is merged into species and materials: edit those ('materials/Si/epsr', or a piece's material whole, 'materials/Si': semiconductor('Si', { T: 350 }).materials.Si)`);
     if (segs[0] === 'interfaces' && segs.length > 1 && out.interfaces === undefined) out.interfaces = {};
     let container = out;
     for (let k = 0; k < segs.length; k++) {

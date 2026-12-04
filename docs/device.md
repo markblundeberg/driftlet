@@ -101,7 +101,9 @@ materials: {
 Per species present: `D` (m²/s, the coefficient in the flux $`N = -(D c/RT)\nabla\bar\mu`$; 0 for
 an immobile one), `mu0` (standard chemical potential, J/mol) and `cRef` (the concentration that
 `mu0` refers to; it falls back to the species' `cRef`, and must exist one way or the other).
-Species not listed are absent.
+A band carrier may say so, `band: 'conduction'` (z = −1) or `'valence'` (z = +1), its `cRef` the
+band's effective density of states, as `semiconductor()` marks e⁻ and h⁺: the degeneracy warning
+reads it ([statistics](statistics.md)). Species not listed are absent.
 
 A material may say what temperature its numbers are for, `T` (K); the kit's data stamp it. A
 device at another temperature is then refused, naming how to make the material at the device's
@@ -1550,7 +1552,7 @@ promise?, numerics? })`: adaptive, variable-step BDF2 from the state given (cold
 | `trace` field | what it holds, per recorded time |
 |---|---|
 | `t` | the time (s): landed on by a step (under `promise: false`, read inside a step from its interpolant) |
-| `terminals[name]` | `{ V, current, passed }` arrays for every terminal: current into the device, and the charge it has passed since the call began (C/m²); with the promise on, `currentError` and `currentScale` beside them |
+| `terminals[name]` | `{ V, current, passed }` arrays for every terminal: current into the device, and the charge it has passed since the call began (C/m²); with the promise on, `currentError` (signed as the current less the true one) and `currentScale` beside them |
 | `total[name]` | what each terminal passed over the whole call |
 | `impulses` | a jump's charge: what a step in a held voltage moved in an instant, by terminal |
 | `probes[j]` | probe j's readings |
@@ -1819,7 +1821,7 @@ nodes at one x.
 | `c[name]`, `mu[name]`, `muStd[name]` | concentration (mol/m³), $`\bar\mu`$ and the standard level $`\mu^\circ + zF\phi`$ (J/mol); `NaN` where the species is absent |
 | `V[name]`, `Vstd[name]` | species voltage $`\bar\mu/(zF)`$ and standard level as a voltage (charged species) |
 | `flux[name]` | flux toward +x across each segment, between nodes `g` and `g + 1` (a face's across its pair of nodes), mol/(m²·s) |
-| `terminals[name]` | `{ V, current, charge, supply, links }`: voltage, current into the device (A/m²), the charge its plate stores (C/m²), each species it supplies (mol/(m²·s), into the device), and a contact's link types. A stepped state adds its current's parts and their estimated error (`conduction`, `displacement`, `currentError`) |
+| `terminals[name]` | `{ V, current, charge, supply, links }`: voltage, current into the device (A/m²), the charge its plate stores (C/m²), each species it supplies (mol/(m²·s), into the device), and a contact's link types. A stepped state adds its current's parts and their estimated error (`conduction`, `displacement`, `currentError`, signed as the current less the true one) |
 | `interfaces['A\|B']` | `{ flux, displacement, links, rates, made, oneWay, gates, planes, adsorbates, diffuse, sheetCharge, theta, bare, V, dipole }`: each linked species' flux left to right, the displacement through it (C/m², `null` where none passes), how each species crosses, each reaction's rate (`{ equation, rate, total }`), what the reactions make on each side (`made.left`, `.right`, `.surface`; negative for what they take), a permeability's one-way fluxes, and what the face has of the rest. `V` (a membrane's) and `dipole` throw saying why where the face has none |
 | `ports[name]` | what a port does along its window ([above](#what-a-result-reports)) |
 | `bulkReactions[k]` | `{ path, equation, rate, total, regions }`: the net forward rate at every node (mol/(m³·s)), and its total through the cross-section |

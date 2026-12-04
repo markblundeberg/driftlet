@@ -207,7 +207,7 @@ test('Frumkin\'s isotherm for every g > −4 against a 50-digit reference (fixtu
 test('inner planes: their spelling, and what is refused by name', () => {
   const d = (a, extra = {}) => saltCell({ V: 0.1, inner: { right: { C: 0.8, adsorbates: { 'Cl-': { mu0: -6000, sites: 1e-6, k: 1e-3, ...a } }, ...extra } } });
   refuses(d({ g: -4 }), /g: a Frumkin attraction g ≤ −4 splits the isotherm into two phases \(planned\)/);
-  refuses(d({ charge: { inner: 0.5 } }), /adsorbates\.Cl-\.charge: not taken here in 2\.0/);
+  refuses(d({ charge: { inner: 0.5 } }), /adsorbates\.Cl-\.charge: not taken by this kind of face, side or contact/);
   refuses(d({ theta0: 1 }), /theta0 must be a coverage in \(0, 1\)/);
   refuses(d({ sites: 0 }), /sites \(mol\/m²\) must be a positive number/);
   refuses(saltCell({ V: 0.1, inner: { right: { C: 0.8, adsorbates: { 'Cl-': { mu0: 0, sites: 1e-6, k: 1 }, 'Na+': { mu0: 0, sites: 1e-6, k: 1 } } } } }), /several adsorbates sharing a plane's sites are planned/);
@@ -215,5 +215,5 @@ test('inner planes: their spelling, and what is refused by name', () => {
   // an inner plane where no capacitive face between electrolytes is: a pinned face's, a conductor's
   const pinned = saltCell({ V: 0.1, analytic: false });
   pinned.interfaces[0] = { inner: { right: { C: 0.8, adsorbates: {} } } };
-  refuses(pinned, /interfaces\[0\]\.inner: not taken here in 2\.0/);
+  refuses(pinned, /interfaces\[0\]\.inner: not taken by this kind of face, side or contact/);
 });
