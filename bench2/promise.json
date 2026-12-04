@@ -461,7 +461,7 @@
   },
   "breaches": [
     "seed 5 · potential: breach, eta@34:1 89.6× its scale (error 0.00000985 of 1.10e-7 RT; P's twin 2 -0.000009851591876961052, A 0, B 0; A the start itself, sure to 0.182× by solve's bound; 204 such over P and 1 twin) [rest, 1 call to 1.00e-12 s, rtol 1.00e-8]",
-    "seed 5 · potential: twins, eta@34:1 83.2× its scale (error 0.00000916 of 1.10e-7 RT; P's twin 2 -0.000009851591876961052, A -6.947823251971054e-7, B -6.947823251971054e-7; A the start itself, sure to 0.00× by solve's bound; 96 such over P and 1 twin) [rest, 1 call to 1.00e-12 s, rtol 1.00e-8]"
+    "seed 5 · potential: twins, eta@34:1 83.2× its scale (error 0.00000916 of 1.10e-7 RT; P's twin 2 -0.000009851591876961052, P itself -6.947823251971054e-7; 96 such over P and 1 twin) [rest, 1 call to 1.00e-12 s, rtol 1.00e-8]"
   ],
   "unresolved": []
 }
