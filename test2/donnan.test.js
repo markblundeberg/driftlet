@@ -115,9 +115,11 @@ test('a voltage jump across a strictly neutral Donnan face: Ohm\'s law at t = 0�
   const a = dev.advance({ from: rest, by: 1e-9, V: { right: V }, rtol: 1e-8, record: { times: [1e-15, 1e-13, 1e-9] } });
   assert.equal(a.ok, true, a.reason);
   const I = a.trace.terminals.right.current;
-  near(I[0], ohm, 1e-9, 'the current at 1 fs');
-  near(I[1], ohm, 1e-7, 'at 100 fs');
-  assert.ok(I[2] < ohm * (1 - 1e-6), `polarization lowers it by 1 ns: ${I[2] / ohm - 1}`);
+  // (row 0, the call's start after the jump's projection, t = 0⁺: Ohm's law itself)
+  near(I[0], ohm, 1e-9, 'the current at 0⁺');
+  near(I[1], ohm, 1e-9, 'the current at 1 fs');
+  near(I[2], ohm, 1e-7, 'at 100 fs');
+  assert.ok(I[3] < ohm * (1 - 1e-6), `polarization lowers it by 1 ns: ${I[3] / ohm - 1}`);
 });
 
 // 1.x's contacts.test: a strictly neutral cation exchanger (fixed charge −X, Na⁺ partitioning by

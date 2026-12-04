@@ -38,7 +38,7 @@ test('the kit\'s electrodes are in the device\'s grammar with their solids\' and
   const [a, b, c] = [hand, kitVs, number].map(read);
   for (const r of [a, b, c]) assert.ok(r.ok, r.reason);
   // (the same device three ways: the metal's charge, −9.57 mC/m², to round-off)
-  const q = (r) => r.electrodes[0].charge;
+  const q = (r) => r.electrodes['Pt|sol'].charge;
   assert.ok(Math.abs(q(a)) > 1e-3, `a charged electrode: ${q(a)} C/m²`);
   for (const r of [b, c]) assert.ok(Math.abs(q(r) - q(a)) <= 1e-9 * Math.abs(q(a)), `${q(r)} against ${q(a)}`);
   // (and a planted wrong offset, 50 mV, is seen: about C·50 mV of charge, the layer's in series)
@@ -78,18 +78,20 @@ test('level(r, half, { standard: true }) reads a neutral participant\'s μ° fro
   kitError(() => level(copy, half('2 H+ + 2 e- = H2'), { standard: true }), /'H2' is neutral, its μ° read from the result's muStd, which this copy of a result lacks: pass the result itself, or give its μ° in the half-reaction's fixed/);
 });
 
-test('a material given by two library pieces is refused saying how to add a species to it, where it said only to rename one', async () => {
+// (two pieces of one material now merge where their species are disjoint and their fields agree:
+// api-decisions' K6; refused by name where they don't)
+test('a material given by two library pieces that disagree is refused by name, where it said only to rename one', async () => {
   const { compile } = await import('../src2/index.js');
   const { aqueous, bath } = kit;
   const extra = { species: [{ name: 'H2', z: 0, cRef: 1 }], materials: { water: { epsr: 0, species: { H2: { D: 5e-9, mu0: 17.6e3 } } } } };
   const def = (library, materials) => ({ T: 298.15, library, ...(materials && { materials }), regions: [{ name: 'w', material: 'water', length: 1e-5 }], contacts: { left: bath({ 'H+': 100, 'Cl-': 100, H2: 0.5 }, { reference: 'Cl-', V: 0 }) } });
   assert.throws(() => compile(def([aqueous(['H+', 'Cl-']), extra])), (e) => {
     assert.equal(e.name, 'DefinitionError');
-    assert.match(e.message, /^library\[1\]: material 'water' is given twice \(first in library\[0\]\): a piece gives a material whole, so to add a species to it, add it to that piece \(piece\.materials\['water'\]\.species\.H2 = \{ D, mu0 \}, with \{ name: 'H2', z: 0, cRef \} in piece\.species\); for two different materials, rename one/);
+    assert.match(e.message, /^library\[1\]: material 'water' is given by two pieces \(first in library\[0\]\) that differ in epsr \(78\.\d+ in library\[0\], 0 here\): one material has one epsr, so give them equal, or leave it out of the add-on/);
     return true;
   });
   // (the definition's own materials named as the first)
-  assert.throws(() => compile(def([extra], { water: extra.materials.water })), /material 'water' is given twice \(first in materials\)/);
+  assert.throws(() => compile(def([extra], { water: extra.materials.water })), /material 'water' is given by two pieces \(first in materials\) that both give 'H2'/);
   // and the fix it names runs
   const lib = aqueous(['H+', 'Cl-']);
   lib.materials.water.species.H2 = { D: 5e-9, mu0: 17.6e3 };
@@ -187,7 +189,7 @@ test('an electrode\'s draw names each reaction by its index on the face and its 
     interfaces: { 'Pt|sol': { capacitance: { C: 0.2, zeroCharge: { E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 1000 } } } }, diffuse: { epsr: 78.4 }, reactions: [{ equation: 'Fe3+ + e- = Fe2+', k0: 1e-4, alpha: 0.5 }] } },
     contacts: { left: ohmic({ carriers: ['e-'], V: 0.3 }), right: bath({ 'Fe3+': 1, 'Fe2+': 1, 'K+': 100, 'Cl-': 105 }, { reference: AgAgCl, V: 0 }) } }).solve();
   assert.ok(r.ok, r.reason);
-  const draw = r.electrodes[0].draw;
+  const draw = r.electrodes['Pt|sol'].draw;
   assert.deepEqual(draw.map((d) => [d.reaction, d.equation, d.species]), [[0, 'Fe3+ + e- = Fe2+', 'Fe3+'], [0, 'Fe3+ + e- = Fe2+', 'Fe2+']]);
   assert.equal(r.interfaces['Pt|sol'].rates[draw[0].reaction].equation, draw[0].equation);
 });

@@ -2027,7 +2027,7 @@ function bulkContacts(ends, { species, reactions, light, ports, grid }) {
     // (a pinned plate at the neutral end's alignment first, where that alignment is determined: the
     // remedy that keeps 'bulk''s answers at every steady state its held species fix)
     const { why } = neutralPlan({ side, reg, mat, links }, { species, reactions, ports, grid });
-    const pinned = "a metal plate, an electrode: phi: { type: 'pinned' } with zeroCharge 'neutral' (aligned once, at compile, where this end is neutral at equilibrium: what 'bulk' is with every species held)";
+    const pinned = "a metal plate, an electrode: phi: { type: 'pinned' } with zeroCharge 'neutral' (aligned once, at compile, where this end is neutral at equilibrium: what 'bulk' is with every species held; in the kit, ohmic({ V, phi: { type: 'pinned' } with zeroCharge 'neutral' }))";
     const others = "phi: 'neutral' where the material continues past the contact (no displacement passes it: zero field there)";
     const plates = "phi: { type: 'pinned' } with zeroCharge (a number), or a capacitive φ law, { type: 'capacitive', C } with zeroCharge";
     need(false, `${path}.phi: 'bulk' holds the end of '${reg.name}' (ε > 0) neutral in place of its Gauss law, which stays passive only while every charged species there is held in equilibrium (φ there then follows V), but ${loose.map(how).join(' and ')}: φ at the end would float with ${loose.length > 1 ? 'them' : 'it'} and the contact would do work it doesn't book. ` +

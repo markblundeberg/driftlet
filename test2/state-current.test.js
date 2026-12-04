@@ -72,6 +72,8 @@ test('the Fe cell at a held current: the held-V terminal\'s weight is zero, read
   const drive = (t) => ({ I: { right: -1e7 * t } }), D = 1e-8;
   const b = ran(advance(m, { ...s.state, time: 0 }, drive, { t1: 1e-6 }), 'a ramp to −10 A/m²').state;
   const p = ran(advance(m, { ...b, carried: undefined }, drive, { t1: 1e-6 + D, maxStep: D / 64, record: { at: [1e-6 + D / 2, 1e-6 + D] } }), 'the span');
-  const c = p.trace.terminals.left.current, S = (b.terminals.left.current + 4 * c[0] + c[1]) / 6, P = p.trace.terminals.left.passed[1] / D;
+  // (row 0 is the call's start, its reading the state's: b's own, the same instant)
+  const c = p.trace.terminals.left.current, S = (c[0] + 4 * c[1] + c[2]) / 6, P = p.trace.terminals.left.passed[2] / D;
+  assert.ok(Math.abs(c[0] - b.terminals.left.current) <= 1e-9 * Math.abs(b.terminals.left.current), `row 0 ${c[0]} against the state's ${b.terminals.left.current}`);
   assert.ok(Math.abs(S - P) <= 1e-12 * Math.abs(S), `the readings integrate to ${S}, the charge passed through the left ${P}`);
 });

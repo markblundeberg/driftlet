@@ -757,6 +757,9 @@ function landingQuantities(traces, rtols, P, w, areas = null) {
   const list = [], [tP, ...tOthers] = traces;
   if (!tP) return list;
   tP.t.forEach((time, j) => {
+    // (row 0 is the call's start, t0⁺, not a landing: its error is the state's, carried in, and advance
+    // doesn't judge it; the call before judged that state at its end)
+    if (j === 0) return;
     P.terminals.forEach((t, it) => {
       const of = (tr) => tr.terminals[t.name], size = Math.abs(of(tOthers[0]).current[j]), atol = CURRENT_ATOL * (areas?.[it] ?? 1);
       const own = rtols.map((x, i) => x * size + atol + (of(traces[i]).currentResolution?.[j] ?? 0));

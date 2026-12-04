@@ -77,7 +77,7 @@ const throws = (f, name, at) => {
 const ENVELOPE = { kind: 1, ok: 1, reason: 0, warnings: 1, diagnostics: 1 };
 /** @type {KeyPlan<Readouts>} */
 const READOUTS = {
-  x: 1, phi: 1, mu: 1, c: 1, V: 1, Vstd: 1, muStd: 1, flux: 1, region: 1, terminals: 1, interfaces: 1, ports: 1, bulkReactions: 1, amounts: 1,
+  x: 1, phi: 1, mu: 1, c: 1, V: 1, Vstd: 1, muStd: 1, flux: 1, region: 1, terminals: 1, interfaces: 1, ports: 1, bulkReactions: 1, light: 1, amounts: 1,
   electrodes: 1, resolution: 1, layers: 1, neutralBulk: 1, gridLayers: 1, electrolytes: 1, mixtures: 1, time: 1,
 };
 
@@ -111,7 +111,8 @@ function readouts(r, at) {
   arr(r.phi, `${at}.phi`);
   arr(r.region, `${at}.region`);
   for (const k of /** @type {const} */ (['mu', 'c', 'V', 'Vstd', 'muStd', 'flux'])) arrs(r[k], `${at}.${k}`);
-  f64(r.amounts, `${at}.amounts`);
+  for (const a of r.amounts) { keys(a, { label: 1, amount: 1, closed: 1 }, `${at}.amounts[]`); str(a.label, `${at}.amounts[].label`); num(a.amount, `${at}.amounts[].amount`); bool(a.closed, `${at}.amounts[].closed`); }
+  for (const [name, l] of Object.entries(r.light)) { keys(l, { rate: 1, total: 1 }, `${at}.light.${name}`); arr(l.rate, `${at}.light.${name}.rate`); num(l.total, `${at}.light.${name}.total`); }
   num(r.time, `${at}.time`);
   for (const [name, t] of Object.entries(r.terminals)) {
     const tp = `${at}.terminals.${name}`;
@@ -170,7 +171,7 @@ function readouts(r, at) {
     num(b.total, `${at}.bulkReactions[].total`);
     strs(b.regions, `${at}.bulkReactions[].regions`);
   }
-  for (const e of r.electrodes) {
+  for (const e of Object.values(r.electrodes)) {
     keys(e, { face: 1, name: 1, charge: 1, edgeCell: 1, debye: 1, resolution: 1, diffuse: 0, draw: 0 }, `${at}.electrodes[]`);
     num(e.charge, `${at}.electrodes[].charge`);
     for (const d of e.draw ?? []) { keys(d, { reaction: 1, equation: 1, species: 1, theta: 1, drawn: 1, shift: 1 }, `${at}.electrodes[].draw[]`); num(d.reaction, 'draw[].reaction'); if (d.equation !== null) str(d.equation, 'draw[].equation'); }
@@ -390,7 +391,8 @@ export function usage({ driftlet, kit, plot }) {
   keys(cellBath.bath, { c: 1, reference: 1, offset: 0, material: 0, sealed: 0 }, 'bath.bath');
   const lead = ohmic({ carriers: ['e-'] });
   keys(lead, { terminal: 1, phi: 1, species: 1, V: 0, I: 0, R: 0 }, 'ohmic');
-  oneOf(lead.phi, ['bulk'], 'ohmic.phi');
+  oneOf(typeof lead.phi === 'string' ? lead.phi : 'a plate', ['bulk'], 'ohmic.phi');
+  need(typeof ohmic({ V: 0, phi: { type: 'pinned', zeroCharge: 'neutral' } }).phi === 'object', 'ohmic({ phi }) keeps the plate');
   for (const link of Object.values(lead.species)) { oneOf(link.type, ['equilibrium'], 'ohmic.species[].type'); num(link.offset, 'ohmic.species[].offset'); }
   /** @type {Definition} */
   const feDef = {
@@ -403,7 +405,7 @@ export function usage({ driftlet, kit, plot }) {
   const cell = compile(feDef);
   const rest = cell.solve({ V: { left: 0.3 } });
   solved(rest, 'the Fe cell');
-  need(rest.interfaces['Pt|water'].rates.length === 1 && rest.electrodes.length === 1 && rest.layers.length === 1, 'the Fe cell reads its face');
+  need(rest.interfaces['Pt|water'].rates.length === 1 && Object.keys(rest.electrodes).length === 1 && rest.electrodes['Pt|water'].charge !== undefined && rest.layers.length === 1, 'the Fe cell reads its face');
   const cv = cell.advance({ from: rest, by: 0.1, V: { left: kit.triangle({ from: 0.3, to: 0.4, period: 0.2 }) }, record: { every: 0.05 }, promise: false, rtol: 1e-3, maxStep: 0.05 });
   need(cv.ok, cv.reason ?? '');
   arr(cv.trace.terminals.left.current, 'cv.trace.terminals.left.current');

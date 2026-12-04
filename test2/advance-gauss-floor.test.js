@@ -112,7 +112,7 @@ test('clock trace: absolute to and record times can only distinguish representab
   assert.match(sameTime.reason, /record\.times.*after the call's start/);
   const nextTime = dev.advance({ from, to: next, record: { times: [next] } });
   assert.ok(nextTime.ok, nextTime.reason);
-  assert.deepEqual(nextTime.trace.t, [next]);
+  assert.deepEqual(nextTime.trace.t, [lateTime, next]); // (row 0, the call's start)
 });
 
 test('clock trace: every refuses spacing lost to the clock but keeps distinct grid points near the end', () => {
@@ -123,7 +123,7 @@ test('clock trace: every refuses spacing lost to the clock but keeps distinct gr
   assert.match(tooFine.reason, /record\.every.*1e-11 s.*t=1000000 s.*clock resolution/);
   const r = dev.advance({ from, to, record: { every: clockUlp } });
   assert.ok(r.ok, r.reason);
-  assert.deepEqual(r.trace.t, [lateTime + clockUlp, lateTime + 2 * clockUlp, to]);
+  assert.deepEqual(r.trace.t, [lateTime, lateTime + clockUlp, lateTime + 2 * clockUlp, to]);
 });
 
 test('clock trace: near-edge requests coalesce on the left of the jump, and the end keeps its own reading', () => {
@@ -134,8 +134,8 @@ test('clock trace: near-edge requests coalesce on the left of the jump, and the 
     record: { times: [edge - clockUlp, edge, edge + clockUlp] } });
   assert.ok(r.ok, r.reason);
   assert.equal(r.state.time, to);
-  assert.deepEqual(r.trace.t, [edge, to]);
-  assert.deepEqual(r.trace.terminals.right.V, [0, dV]);
+  assert.deepEqual(r.trace.t, [lateTime, edge, to]);
+  assert.deepEqual(r.trace.terminals.right.V, [0, 0, dV]);
   assert.deepEqual(r.impulses.map((p) => p.time), [edge]);
 });
 

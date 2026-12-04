@@ -275,8 +275,8 @@ test('stability: a terminal held at its current stores its charge on its own row
 function againstReadouts(model, state, mode, what, eps = 1e-5) {
   const { profile } = modeShapes(model, mode), x = mode.profile.slots, lo = mode.profile.lo;
   const read = (sgn) => {
-    const r = readoutsOf(solution(model, { ...state, u: Float64Array.from(state.u, (v, i) => v + sgn * eps * (x.re[i] + lo.re[i])) }), (model.spec.ports ?? []).map((p) => p.name));
-    return { ...r, electrodes: Object.fromEntries((r.electrodes ?? []).map((e) => [e.name, e])) };
+    // (electrodes keyed by face name in the readouts, as in the mode's: 4b)
+    return readoutsOf(solution(model, { ...state, u: Float64Array.from(state.u, (v, i) => v + sgn * eps * (x.re[i] + lo.re[i])) }), (model.spec.ports ?? []).map((p) => p.name));
   };
   const up = read(1), dn = read(-1), base = read(0);
   let leaves = 0;

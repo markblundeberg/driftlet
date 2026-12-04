@@ -112,7 +112,9 @@ test('a reactant that dips and then refills under the same held current converge
     record: { times: [0.00028], probes: [{ x: 1e-6, region: 'solution', species: 'X' }] },
   });
   assert.ok(run.ok, run.reason);
-  assert.ok(run.trace.probes[0][0] < 1e-3, `X at the dip: ${run.trace.probes[0][0]}`);
+  // (row 0 the cold start, X at its initial 1; row 1 the dip)
+  assert.ok(Math.abs(run.trace.probes[0][0] - 1) < 1e-12, `X at the start: ${run.trace.probes[0][0]}`);
+  assert.ok(run.trace.probes[0][1] < 1e-3, `X at the dip: ${run.trace.probes[0][1]}`);
   assert.ok(run.warnings.every((w) => w.code !== 'advance.runaway'));
   const g = run.x.lastIndexOf(1e-6);
   near(run.c.X[g], c - Math.abs(I) * length / (F * D), 1e-4);

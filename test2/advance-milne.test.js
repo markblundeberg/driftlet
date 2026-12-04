@@ -111,7 +111,7 @@ test('the Fe³⁺/Fe²⁺ CV recorded every millivolt under Milne\'s estimate: e
   const ref = JSON.parse(readFileSync(new URL('./fixtures/cv-ref.json', import.meta.url), 'utf8'));
   const nu = 0.1, rtol = 1e-3, m = compile(cvCell()), sw = sweep(nu), start = ran(solve(m, null, { V: { left: sw.from } }), 'the start');
   const cv = ran(advance(m, start.state, sw.drive, { t1: sw.period, breakpoints: sw.breakpoints, record: { every: 1e-3 / nu }, rtol, ...MILNE }), 'the sweep');
-  const d = cv.diagnostics, I = cv.trace.terminals.left.current, peak = Math.max(...ref.I.map(Math.abs));
+  const d = cv.diagnostics, I = cv.trace.terminals.left.current.slice(1), peak = Math.max(...ref.I.map(Math.abs));
   assert.equal(I.length, ref.I.length);
   assert.ok(d.milne > 0.9 * d.accepted && d.rejected < 0.02 * d.accepted, `Milne's on ${d.milne} of ${d.accepted} steps, ${d.rejected} rejected`);
   assert.equal(d.restCheck, undefined, 'a sweep never rests: no stability() check (advance.unstable-rest\'s)');
@@ -132,7 +132,7 @@ test('the Fe³⁺/Fe²⁺ CV recorded every millivolt under Milne\'s estimate: e
   // (within 3× its scale as the call judged it, currentScale: near a zero rtol of its passage's size, 7.3 A/m²
   // here, advance.js's head. Against rtol·|I| the default read 1.1× at κ = √rtol and 14× under the try at κ = 1 it
   // had (since removed), a timing error of 1.5e-5 s, which the promise no longer asks of a zero)
-  const scale = cv.trace.terminals.left.currentScale[z];
+  const scale = cv.trace.terminals.left.currentScale[z + 1]; // (row 0 the call's start)
   assert.ok(Math.abs(I[z] - ref.I[z]) <= 3 * scale, `at the zero crossing, t=${ref.t[z]}: ${(Math.abs(I[z] - ref.I[z]) / scale).toFixed(2)}× its scale (${ratioAt(z).toFixed(2)}× rtol·|I|), ${I[z]} against ${ref.I[z]}`);
 });
 
@@ -146,12 +146,12 @@ test('step doubling\'s current check on the Fe³⁺/Fe²⁺ CV recorded every mi
   const ref = JSON.parse(readFileSync(new URL('./fixtures/cv-ref.json', import.meta.url), 'utf8'));
   const nu = 0.1, rtol = 1e-4, m = compile(cvCell()), sw = sweep(nu), start = ran(solve(m, null, { V: { left: sw.from } }), 'the start');
   const cv = ran(advance(m, start.state, sw.drive, { t1: sw.period / 4, record: { every: 1e-3 / nu }, rtol, errorEstimate: 'halves' }), 'the first quarter');
-  const d = cv.diagnostics, I = cv.trace.terminals.left.current, peak = Math.max(...ref.I.map(Math.abs));
+  const d = cv.diagnostics, I = cv.trace.terminals.left.current.slice(1), peak = Math.max(...ref.I.map(Math.abs));
   assert.equal(d.milne, undefined);
   assert.ok(d.rejected <= 0.03 * d.accepted, `${d.rejected} rejected of ${d.accepted + d.rejected} trials`);
   let far = { ratio: 0 };
   I.forEach((x, k) => {
-    near(cv.trace.t[k], ref.t[k], 1e-12, `landing ${k}`);
+    near(cv.trace.t[k + 1], ref.t[k], 1e-12, `landing ${k}`); // (row 0 the call's start)
     const r = ref.I[k], ratio = Math.abs(x - r) / (rtol * Math.abs(r) + 1e-10);
     if (Math.abs(r) > 0.01 * peak && ratio > far.ratio) far = { ratio, t: ref.t[k], x, r };
   });
@@ -202,7 +202,7 @@ test('the Fe³⁺/Fe²⁺ CV at rtol 1e-5 through its zero crossing: within its 
   // the current check stopped over-stepping the unrecorded sweep at 2,869 steps)
   const s0 = { ...ran(advance(m, start.state, sw.drive, { t1: 8.4, breakpoints: sw.breakpoints, rtol: 1e-4 }), 'to 8.4 s').state };
   delete s0.carried;
-  const at = [8.47, 8.49, 8.5], k = 1;
+  const at = [8.47, 8.49, 8.5], k = 2; // (8.49 s: row 0 is the call's start)
   const window = (o) => ran(advance(m, s0, sw.drive, { t1: 8.5, breakpoints: sw.breakpoints, record: { at }, ...o }), JSON.stringify(o));
   const w = window({ rtol }), [c, f] = [4e-4, 2e-4].map((step) => window({ step }).trace.terminals.left.current[k]);
   // (its scale as the call judged it, currentScale: the passage its state carries in from the descent after the

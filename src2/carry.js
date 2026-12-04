@@ -52,7 +52,9 @@
 //   4. Clock kept. Its laws' targets are its own amounts' (each conserved combination of the new
 //      drive), its controls and drive sample the old ones by terminal name. The BDF2 history, the
 //      last step's terminal currents and tie fluxes are not carried: the next advance starts with a
-//      backward-Euler step, and a carried state with history says so (warning 'carry.restart'). Its
+//      backward-Euler step, and a carried state with history says so (warning 'carry.restart'; not
+//      for a switch of a drive's kind that a call names, atCall, below, where the restart is the
+//      call's own and the promise holds across it). Its
 //      terminal currents are its own on the new device: the step's Shockley–Ramo reading at it
 //      (state-current.js, the drive held still), which solution() reports and rule 5 holds (read as
 //      a steady state's, it was its contact boxes' supplies, 0.394 A/m² for a regridded diode passing
@@ -243,7 +245,10 @@ export function atCall(model, state, controls = {}, verb = 'solve') {
       const c = carryBetween(m2, m, s);
       if (!c.ok) return { reason: `${verb ? `${verb}: ` : ''}switching ${Object.keys(want).join(', ')}'s drive: ${c.reason}` };
       s = c.state;
-      warned = c.warnings;
+      // (a switch the call itself names restarts the steps with backward Euler, numerically, and the
+      // promise holds across it: not said, as it is for a carry onto a new device, D15. A V→I switch is
+      // the ordinary way to start a current pulse from a held rest, and read as if a carry happened)
+      warned = c.warnings.filter((w) => w.code !== 'carry.restart');
     }
     m = m2;
   }

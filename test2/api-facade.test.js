@@ -152,15 +152,16 @@ test('advance: by or to on the state\'s clock; a waveform\'s knots landed on; re
   callError(() => dev.advance({ from: rest, by: 1e-6, to: 2e-6 }), /^advance: give by \(a duration, s\) or to \(a time on the state's clock, s\), one of them/);
   const a = dev.advance({ from: rest, by: 2e-6, V: { left: square({ high: 0.01, low: 0, period: 1e-6 }) }, record: { times: [0.5e-6, 1e-6, 1.5e-6] } });
   assert.equal(a.ok, true, a.reason);
-  assert.deepEqual(a.trace.t, [0.5e-6, 1e-6, 1.5e-6, 2e-6]);
-  // each half period's level, landed on at its knots (the square's left side at 1 µs is its low)
-  assert.deepEqual(a.trace.terminals.left.V, [0.01, 0, 0.01, 0]);
+  assert.deepEqual(a.trace.t, [0, 0.5e-6, 1e-6, 1.5e-6, 2e-6]);
+  // each half period's level, landed on at its knots (the square's left side at 1 µs is its low); row 0
+  // the start after its jump to the square's high
+  assert.deepEqual(a.trace.terminals.left.V, [0.01, 0.01, 0, 0.01, 0]);
   assert.equal(a.time, 2e-6);
   callError(() => dev.advance({ from: a, to: 1e-6 }), /^advance: to is a time on the state's clock, no earlier than its 0\.000002 s|^advance: to is a time on the state's clock, no earlier than its 2e-6 s/);
   const b = dev.advance({ from: a, to: 3e-6, V: { left: pulse({ start: 2.5e-6, width: 0.25e-6, amplitude: 0.02 }) }, record: { every: 0.25e-6 } });
   assert.equal(b.ok, true, b.reason);
   // (a time at a jump is its left side: 0 arriving at the pulse's start, 0.02 at its end)
-  assert.deepEqual(b.trace.terminals.left.V.map((v) => Math.round(v * 1e6) / 1e6), [0, 0, 0.02, 0]);
+  assert.deepEqual(b.trace.terminals.left.V.map((v) => Math.round(v * 1e6) / 1e6), [0, 0, 0, 0.02, 0]);
   // the charge passed over a call from rest is the plate's stored charge's change
   const dq = a.terminals.left.charge - rest.terminals.left.charge;
   assert.ok(Math.abs(a.trace.total.left - dq) <= 1e-10 * Math.abs(dq), `passed ${a.trace.total.left} against the plate's ${dq} C/m²`);
@@ -179,7 +180,7 @@ test('a pulse\'s end, a step at the waveform\'s last point: its left side is the
   assert.deepEqual(p.t.slice(-2), [1e-6, 1e-6], 'two points at one time');
   const a = dev.advance({ from: rest, by: 2e-6, V: { left: p }, record: { times: [1e-6, 1.5e-6] } });
   assert.equal(a.ok, true, a.reason);
-  assert.deepEqual(a.trace.terminals.left.V.map((v) => Math.round(v * 1e6) / 1e6), [0.02, 0, 0]);
+  assert.deepEqual(a.trace.terminals.left.V.map((v) => Math.round(v * 1e6) / 1e6), [0, 0.02, 0, 0]);
   const b = dev.advance({ from: rest, to: 1e-6, V: { left: p } });
   assert.equal(b.ok, true, b.reason);
   assert.equal(b.terminals.left.V, 0.02, 'the call ending at the pulse\'s end ends on its top');
@@ -189,7 +190,7 @@ test('a pulse\'s end, a step at the waveform\'s last point: its left side is the
   const d = diode(), on = d.solve({ V: { right: 0.3 } });
   const held = d.advance({ from: on, by: 4e-9, I: { right: pulse({ start: 1e-9, width: 1e-9, amplitude: 10, base: on.terminals.right.current }) }, record: { times: [1e-9, 2e-9, 3e-9] } });
   assert.equal(held.ok, true, held.reason);
-  const I = held.trace.terminals.right.current, I0 = on.terminals.right.current;
+  const I = held.trace.terminals.right.current.slice(1), I0 = on.terminals.right.current; // (row 0 the call's start)
   assert.ok(Math.abs(I[1] - (I0 + 10)) <= 1e-6 * Math.abs(I0 + 10) && Math.abs(I[2] - I0) <= 1e-6 * Math.abs(I0) + 1e-9, `the held current at 2 ns (the pulse's end) and 3 ns: ${I[1]}, ${I[2]} against ${I0 + 10}, ${I0}`);
 });
 

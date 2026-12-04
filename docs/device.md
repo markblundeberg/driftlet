@@ -369,7 +369,7 @@ the layer's resistance to it, $`K_i = \int (c_i/c_i(x) - 1)\,dx`$: a reactant th
 repels can run out at the plane, so its current rises and then falls as the electrode is driven
 harder (Frumkin's dip). Each result reports the layer as `interfaces['A|B'].diffuse.left` and
 `.right`: `psi` (V), `charge` (C/m²), `excess` (mol/m²) and `plane` (each ion's concentration
-there), and what a reaction draws across it in `electrodes[k].draw`.
+there), and what a reaction draws across it in `electrodes['A|B'].draw`.
 
 What it asks of the grid, and refuses by name otherwise:
 - **An edge cell wider than the layer's exclusion.** The layer is a store at the edge node's box,
@@ -390,8 +390,9 @@ layer spreads into the solution; ions of different sizes, and the field's loweri
 plane. [Internals](internals.md#diffuse-layers-on-the-slice) has the layer's construction and
 what each limit was measured to.
 
-**Inner plane** `inner: { right: { C, adsorbates } }` (or `left`): an inner Helmholtz plane on
-that side of a membrane or on a metal's electrolyte side, `C` its gap to the side's outer plane
+**Inner plane** `inner: { right: { C, adsorbates } }` (or `left`; or the side's region name,
+`inner: { sol: … }` on `'Pt|sol'`): an inner Helmholtz plane on that side of a membrane or on a
+metal's electrolyte side, `C` its gap to the side's outer plane
 (F/m²), and the ions that adsorb on it specifically, `adsorbates: { 'Cl-': { mu0, sites, g, k,
 theta0 } }`: `sites` in mol/m², a Frumkin interaction `g` (0 is Langmuir), an adsorption rate `k`
 (mol/(m²·s)). Each result reports the planes' $`\phi`$ as `interfaces['A|B'].planes` and each
@@ -723,7 +724,7 @@ A conductor has no $`\phi`$, so a face beside it takes no `dipole` or `step`. It
 with the other side's $`\phi`$ tied to the conductor's level $`V_F`$ (the carrier's $`\bar\mu`$ as a
 voltage): the displacement toward the other side is
 $`C \cdot (V_F - \mathtt{zeroCharge} - \phi_{\mathrm{plane}})`$, which is the conductor's surface
-charge (`electrodes[k].charge`). Beside a strictly neutral electrolyte it needs `diffuse` for the
+charge (`electrodes['A|B'].charge`). Beside a strictly neutral electrolyte it needs `diffuse` for the
 countercharge. `zeroCharge` is where the capacitor holds no charge, and it is never defaulted:
 
 - **an electrode potential against a named couple**, the form a measured potential of zero charge
@@ -837,6 +838,10 @@ are transparent to it, and what isn't absorbed leaves the device. Each node take
 deposited in its box, so the total generated is $`\Phi(1 - e^{-\alpha d})`$ on any grid. `from` and
 `to` (device x, m) bound either kind. A beam absorbed by several materials is one source per
 material.
+
+Each result reports `light[name]`: `{ rate, total }`, the events it makes at every node
+(mol/(m³·s), each making `makes`; `NaN` outside its material) and their total through the
+cross-section (mol/(m²·s)), read as `bulkReactions` are.
 
 It is a driven source, not a reservoir: its rate doesn't depend on the quasi-Fermi splitting, so
 there is no stimulated emission in it, and detailed balance with the light (Shockley–Queisser's)
@@ -1485,7 +1490,7 @@ const z = dev.impedance({ from: rest, f: [0.01, 1e4] });
 console.log(z.f.map((f, k) => `${f} Hz: ${z.Z.re[k].toExponential(3)} ${z.Z.im[k].toExponential(3)}i Ω·m²`).join('; ')); // => 3.228e-4 -2.051e-7i, 1.521e-4 -2.044e-6i
 
 const run = dev.advance({ from: rest, by: 1, V: { right: 0.05 }, record: { times: [0.01, 1] } }); // one second, adaptively
-console.log(run.trace.terminals.right.current.map((I) => I.toFixed(1)).join(', ')); // => 200.7, 143.7 (A/m², at 0.01 s and 1 s)
+console.log(run.trace.terminals.right.current.slice(1).map((I) => I.toFixed(1)).join(', ')); // => 200.7, 143.7 (A/m², at 0.01 s and 1 s; row 0 is the start)
 ```
 
 ### solve
@@ -1574,6 +1579,13 @@ Notes:
   `ok: true`, `done: false`, the state reached and its trace to there, with the warning
   `advance.budget`. The next frame is `advance({ from: r, to, budgetMs })` with the same `to`; a
   chain of them steps as the straight call does.
+- **A trace's row 0 is the call's start**, always (as 1.x's recorder kept the start frame): t0,
+  the state just after a jump there (V the new drive's, `passed[0]` the jump's impulse whole), its
+  current that state's reading (also under `promise: false`), with no resolution (no step yet) and
+  not judged against the promise (its error is the state's, carried in). The times asked follow
+  it. So a chain of calls repeats each joint's time: one call's last row and the next call's row 0,
+  the same state unless the joint jumps, where the two rows draw the jump. Joining traces into one
+  curve, drop each later call's row 0 (or keep it where the joint jumps, a vertical step).
 - **A trace's charge is `passed`, not a sum of its currents.** Each `passed` is a running total
   of what the terminal has passed into the device since the call began, integrated as the steps
   integrate a stored charge; the difference between two times is what passed between them. A
@@ -1585,8 +1597,9 @@ Notes:
   the side); `{ x, quantity: 'phi' }` the potential there; `{ interface: 'A|B', flux: 'K+' }` a
   species' flux through a face (mol/(m²·s), toward +x); `{ interface: 'A|B', gate: 'm' }` a
   gate's fraction open.
-- **A switch of a drive's kind** (a held voltage to a current) restarts the step history, with
-  the warning `carry.restart`: the next step is backward Euler.
+- **A switch of a drive's kind** (a held voltage to a current) restarts the step history: the
+  next step is backward Euler. That is the call's own doing, and the promise holds across it, so
+  nothing is said (the warning `carry.restart` is for a carry onto a new device).
 
 ### impedance
 
@@ -1810,8 +1823,9 @@ nodes at one x.
 | `interfaces['A\|B']` | `{ flux, displacement, links, rates, made, oneWay, gates, planes, adsorbates, diffuse, sheetCharge, theta, bare, V, dipole }`: each linked species' flux left to right, the displacement through it (C/m², `null` where none passes), how each species crosses, each reaction's rate (`{ equation, rate, total }`), what the reactions make on each side (`made.left`, `.right`, `.surface`; negative for what they take), a permeability's one-way fluxes, and what the face has of the rest. `V` (a membrane's) and `dipole` throw saying why where the face has none |
 | `ports[name]` | what a port does along its window ([above](#what-a-result-reports)) |
 | `bulkReactions[k]` | `{ path, equation, rate, total, regions }`: the net forward rate at every node (mol/(m³·s)), and its total through the cross-section |
-| `amounts` | each closed stretch's total (mol/m²), an array in the solver's own order: compare one result's with another's |
-| `electrodes[k]` | each conductor's face: the metal's `charge` (C/m²), its edge cell against the Debye length, and what its reactions `draw` across an analytic layer (each entry a reaction, by its index on the face and its `equation`, and a `species`) |
+| `light[name]` | `{ rate, total }`: what each light source generates, its events per node (mol/(m³·s); `NaN` outside its material) and their total through the cross-section, as `bulkReactions` read |
+| `amounts` | what the device conserves at its drive, each `{ label, amount, closed }`: the label in the definition's words (Ag \| AgNO₃ \| Ag's `"NO3- in region 'cell'"`; a trap's per-node states summed by region, on a 1 µm bar `"X0 + X- in region 'n' (each node's own, summed over its 75 nodes)"`), the amount (mol/m²), and `closed`, false where a held current moves it (a plate charging). Compare one result's with another's, or let `check(r)` do it |
+| `electrodes['A\|B']` | each conductor's face, by its name: the metal's `charge` (C/m²), its edge cell against the Debye length, and what its reactions `draw` across an analytic layer (each entry a reaction, by its index on the face and its `equation`, and a `species`) |
 | `electrolytes[k]` | each region of one cation and one anion: per node, the salt's `c`, `t0plus`, `conductivity` (S/m) and `thermodynamicFactor` |
 | `gridLayers`, `resolution`, `layers`, `neutralBulk`, `mixtures` | indicators: each charged layer's cell against its Debye length and estimated error; each analytic layer's reach; a neutral bulk's onset frequency; a Maxwell–Stefan region's velocity |
 | `trace`, `impulses` | an advance's, with `record` ([above](#advance)) |

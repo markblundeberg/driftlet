@@ -109,7 +109,7 @@ test('vacuum helpers check their inputs, naming the fix', () => {
   kitError(() => vacuumZeroCharge(def, NaN, { material: 'A', anchor: 'e-', offset: 1 }), /workFunction/);
   kitError(() => vacuumLevel(def, { material: 'A', anchor: 'e-', ofset: 1 }), /"ofset" is not an option \(material, anchor, offset\)/);
   kitError(() => vacuumLevel({ library: [hetero(), metal('Au')] }, { material: 'Au', anchor: 'e-', offset: 5 }), /conductor, with no φ/);
-  kitError(() => vacuumLevel({ library: [hetero(), hetero()] }, { material: 'A', anchor: 'e-', offset: 5 }), /^vacuumLevel: library\[1\]: material 'A' is given twice/);
+  kitError(() => vacuumLevel({ library: [hetero(), hetero()] }, { material: 'A', anchor: 'e-', offset: 5 }), /^vacuumLevel: library\[1\]: material 'A' is given by two pieces \(first in library\[0\]\) that both give/);
 });
 
 // --- unit slips (1.x's describe.test, on 2.0 definitions)

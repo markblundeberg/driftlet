@@ -58,8 +58,9 @@ test('plain data: a function is refused, naming the kit\'s tabulate(), and tabul
   refused(() => compile({ ...def, materials: { water: { ...def.library[0].materials.water, statistics: [{ type: 'custom', evaluate: () => 0 }] } }, library: undefined, species: def.library[0].species }), /statistics\[0\]\.evaluate: a function isn't data .*compile\(def, \{ extensions \}\)/);
 });
 
-test('library: pieces merged by name; a species twice differently, or a material twice, refused', () => {
-  refused(() => compile(pn({ library: [semiconductor('Si'), semiconductor('Si')] })), /^library\[1\]: material 'Si' is given twice \(first in library\[0\]\): a piece gives a material whole, .*for two different materials, rename one/);
+// (a material given by two pieces merges where their species are disjoint: api-decisions' K6)
+test('library: pieces merged by name; a species twice differently, or a material twice with the same species, refused', () => {
+  refused(() => compile(pn({ library: [semiconductor('Si'), semiconductor('Si')] })), /^library\[1\]: material 'Si' is given by two pieces \(first in library\[0\]\) that both give 'e-', 'h\+': merged pieces give disjoint species .*for two different materials, rename one/);
   refused(() => compile(pn({ library: [semiconductor('Si'), { species: [{ name: 'e-', z: 1 }] }] })), /^library\[1\]: species 'e-' is given twice, differently/);
   const dev = compile(pn());
   assert.equal(dev.definition.library, undefined);

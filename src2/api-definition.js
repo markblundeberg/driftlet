@@ -15,7 +15,8 @@
 //   terminal is refused as a control of advance();
 // - version: 2 or absent; 1 (or anything else) refused, naming the migration table;
 // - T required (K), no default; library: [pieces], each { species, materials }, merged by name (a
-//   species given twice differently, or a material twice, refused);
+//   species given twice differently refused; a material given by two pieces merged where their
+//   species are disjoint and their other fields agree, else refused by name: mergeMaterial, K6);
 // - regions: name required (a string with no '|' or '/', the separators of faces and edit paths),
 //   donors/acceptors (mol/m³, each a number or a profile { x, values } in device x) → fixedCharge =
 //   F·(N_D − N_A) (C/m³; tables on the union of their knots), one or the other; grade: {
@@ -176,6 +177,82 @@ function plainData(v, path, seen = new Set()) {
   seen.delete(v);
 }
 
+// Two pieces of one material, merged (K6): aqueous(['H+', 'Cl-']) and a piece adding H₂ to 'water' are
+// one water. Their species must be disjoint; every other field present on both must be equal (epsr, T,
+// mu0T, data, and each statistics model and maxwellStefan's closure and frame where both state them),
+// else refused by name; a field the add-on leaves out is the base's. Refused by name, too, what the
+// merge would leave wrong in silence: a species added to a material that carries maxwellStefan (its
+// pairs would leave the new species out) unless the add-on states its maxwellStefan with the new
+// pairs (merged into the base's D, equal where both give a pair; its closure's volumes likewise); a
+// charged species added to one carrying non-ideal statistics (Debye–Hückel's κ, or a lattice's sites,
+// would leave the ion out, treating it as ideal beside them) unless the add-on states statistics for
+// it (a model equal to one of the base's but for its species joins it; any other is added). A
+// conductor's material is given whole.
+const canon = (v) => JSON.stringify(v, (_, x) => (isObj(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
+const sameValue = (a, b) => canon(a) === canon(b);
+function mergeMaterial(base, add, { name, at, first, species }) {
+  const whole = `material '${name}' is given by two pieces (first in ${first})`;
+  need(isObj(base) && isObj(add), `${at}: ${whole}; each must be an object`);
+  need(base.conductor === undefined && add.conductor === undefined, `${at}: ${whole}, and a conductor's material is given whole: give it once, or rename one (metal('Pt', { material: 'Pt2' }))`);
+  const a = isObj(base.species) ? base.species : {}, b = isObj(add.species) ? add.species : {};
+  const both = Object.keys(b).filter((n) => n in a);
+  need(!both.length, `${at}: ${whole} that both give ${both.map((n) => `'${n}'`).join(', ')}: merged pieces give disjoint species (leave ${both.length > 1 ? 'them' : 'it'} out of one); for two different materials, rename one (aqueous([…], { material: '${name}2' }), semiconductor('Si', { material: 'Si2' }))`);
+  const added = Object.keys(b), z = (n) => species.find((sp) => sp.name === n)?.z ?? 0;
+  const out = { ...base, species: { ...a, ...b } };
+  for (const [key, v] of Object.entries(add)) {
+    if (key === 'species' || v === undefined) continue;
+    if (base[key] === undefined) { out[key] = v; continue; }
+    if (key === 'maxwellStefan' || key === 'statistics') continue;
+    need(sameValue(base[key], v), `${at}: ${whole} that differ in ${key} (${canon(base[key])} in ${first}, ${canon(v)} here): one material has one ${key}, so give them equal, or leave it out of the add-on (it is then the base's)`);
+  }
+  // Maxwell–Stefan: every pair of the mixture's species has its Đ, so new species need theirs
+  if (base.maxwellStefan !== undefined && (added.length || add.maxwellStefan !== undefined)) {
+    const ms = add.maxwellStefan;
+    need(ms !== undefined || !added.length, `${at}: ${whole}, and '${name}' carries maxwellStefan, whose pairs would leave ${added.map((n) => `'${n}'`).join(', ')} out: give the add-on maxwellStefan: { D: { '${added[0]}|${Object.keys(a)[0] ?? 'B'}': Đ, … } } with each new pair (and its closure's volume, where the closure gives volumes)`);
+    need(isObj(ms) && isObj(base.maxwellStefan), `${at}.materials.${name}.maxwellStefan must be { closure, D }`);
+    const merged = { ...base.maxwellStefan, D: { ...(base.maxwellStefan.D ?? {}) } };
+    const pair = (key) => key.split('|').sort().join('|');
+    const had = new Map(Object.entries(merged.D).map(([key, v]) => [pair(key), [key, v]]));
+    for (const [key, v] of Object.entries(ms.D ?? {})) {
+      const h = had.get(pair(key));
+      need(!h || h[1] === v, `${at}: ${whole} that give Đ for '${key}' differently (${h?.[1]} in ${first}, ${v} here): give it once`);
+      if (!h) merged.D[key] = v;
+    }
+    for (const k of Object.keys(ms)) {
+      if (k === 'D') continue;
+      if (k === 'closure' && isObj(ms.closure) && isObj(merged.closure) && isObj(ms.closure.volumes) && isObj(merged.closure.volumes)) {
+        const { volumes: va, ...ra } = merged.closure, { volumes: vb, ...rb } = ms.closure;
+        need(sameValue(ra, rb) && Object.keys(vb).every((n) => !(n in va) || va[n] === vb[n]), `${at}: ${whole} whose maxwellStefan closures differ (${canon(merged.closure)} in ${first}, ${canon(ms.closure)} here): give the new species' volumes alone`);
+        merged.closure = { ...merged.closure, volumes: { ...va, ...vb } };
+        continue;
+      }
+      need(merged[k] === undefined || sameValue(merged[k], ms[k]), `${at}: ${whole} whose maxwellStefan differ in ${k} (${canon(merged[k])} in ${first}, ${canon(ms[k])} here): give them equal, or leave it out of the add-on`);
+      merged[k] = ms[k];
+    }
+    out.maxwellStefan = merged;
+  }
+  // statistics: a charged species added beside non-ideal models would be left ideal, out of κ
+  if (base.statistics !== undefined) {
+    const nonIdeal = (Array.isArray(base.statistics) ? base.statistics : []).filter((m) => isObj(m) && m.type !== 'ideal');
+    const ions = added.filter((n) => z(n) !== 0);
+    const stated = new Set((Array.isArray(add.statistics) ? add.statistics : []).flatMap((m) => (isObj(m) && Array.isArray(m.species) ? m.species : [])));
+    const left = ions.filter((n) => !stated.has(n));
+    need(!nonIdeal.length || !left.length, `${at}: ${whole}, and '${name}' carries ${nonIdeal.map((m) => `${m.type} statistics`).join(' and ')}, which would leave the ion${left.length > 1 ? 's' : ''} ${left.map((n) => `'${n}'`).join(', ')} out (${nonIdeal.some((m) => m.type === 'debye-huckel') ? 'out of Debye–Hückel\'s κ, ' : ''}treated as ideal beside them): give the add-on statistics for ${left.length > 1 ? 'them' : 'it'}, a model like the base's with species: [${left.map((n) => `'${n}'`).join(', ')}] (it joins that model), or { type: 'ideal', species: [${left.map((n) => `'${n}'`).join(', ')}] } where ideal is meant`);
+    if (add.statistics !== undefined) {
+      need(Array.isArray(base.statistics) && Array.isArray(add.statistics), `${at}.materials.${name}.statistics must be a list of models ({ type, species, … })`);
+      const models = base.statistics.map((m) => (isObj(m) ? { ...m, ...(Array.isArray(m.species) && { species: [...m.species] }) } : m));
+      for (const m of add.statistics) {
+        const { species: sp, ...rest } = isObj(m) ? m : {};
+        const twin = models.find((q) => isObj(q) && (() => { const { species: _s, ...r } = q; return sameValue(r, rest); })());
+        if (twin && Array.isArray(twin.species) && Array.isArray(sp)) for (const n of sp) twin.species.push(n);
+        else models.push(m);
+      }
+      out.statistics = models;
+    }
+  } else if (add.statistics !== undefined) out.statistics = add.statistics;
+  return out;
+}
+
 // the library's pieces merged into species and materials, by name
 export function mergeLibrary(def) {
   if (def.library === undefined) return def;
@@ -192,10 +269,10 @@ export function mergeLibrary(def) {
     }
     for (const [name, m] of Object.entries(piece.materials ?? {})) {
       // (two pieces of one material is most often a species added to it, which a rename wouldn't do:
-      // the docs-kit port's item 6)
-      need(!materials[name], `library[${k}]: material '${name}' is given twice (first in ${from[name]}): a piece gives a material whole, so to add a species to it, add it to that piece (piece.materials['${name}'].species.H2 = { D, mu0 }, with { name: 'H2', z: 0, cRef } in piece.species); for two different materials, rename one (aqueous([…], { material: '${name}2' }), semiconductor('Si', { material: 'Si2' }))`);
-      materials[name] = m;
-      from[name] = `library[${k}]`;
+      // the docs-kit port's item 6; merged where they can be, K6)
+      if (materials[name]) materials[name] = mergeMaterial(materials[name], m, { name, at: `library[${k}]`, first: from[name], species });
+      else materials[name] = m;
+      from[name] ??= `library[${k}]`;
     }
   });
   const { library, ...rest } = def;
@@ -477,6 +554,8 @@ function contactOf(c, path, def, side) {
   }
   const phiType = typeof c.phi === 'string' ? c.phi : c.phi?.type;
   need(phiType !== 'neutral', `${path}.phi: 'neutral' became 'uncharged' in 2.0 (no displacement passes the contact; 'bulk' is the charge-neutral end)`);
+  // (in the API's own words: the internal law's list says 'neutral' and 'capacitive')
+  need(c.phi === undefined || ['bulk', 'uncharged', 'pinned'].includes(phiType), `${path}.phi: a contact's φ law is 'bulk' (the default: its end neutral), 'uncharged' (the material continuing past the contact), or a plate, phi: { type: 'pinned', zeroCharge } (a number, V, or 'neutral': aligned where the end is neutral at equilibrium); a capacitor is capacitance: { C, zeroCharge }. Got ${JSON.stringify(c.phi)}`);
   if (c.bath !== undefined) return bathContact(c, path, def, side);
   const out = capacitor(c, path, { zeroChargeNeeded: 'give capacitance: { C, zeroCharge } (V − φ at the edge where the plate holds no charge, V)' });
   if (out.phi === 'uncharged') out.phi = 'neutral';
@@ -484,8 +563,31 @@ function contactOf(c, path, def, side) {
   return out;
 }
 
-function faceOf(face, path, def, f, left, right) {
-  need(isObj(face), `${path} must be an object (a face: {} for one material, or its capacitance, alignment, links, reactions, gates)`);
+// A face's inner planes keyed by side: 'left' and 'right', or the side's region name (inner: { sol: … }:
+// D13, what a reader tries, as gating.inside and reaction labels name regions). Each region name is
+// read as its side's, and the side's messages say it back as written (renamed, for respell); a key
+// that names neither side, a side named twice, or a region named 'left' or 'right' on the other side
+// (which then can't be read either way) is refused by name.
+function innerSides(face, path, left, right) {
+  if (!isObj(face.inner) || !left || !right) return { face, renamed: [] };
+  const names = { left: left.name, right: right.name }, out = {}, renamed = [], from = {};
+  for (const [k, v] of Object.entries(face.inner)) {
+    const bySide = k === 'left' || k === 'right' ? k : null, byName = k === names.left ? 'left' : k === names.right ? 'right' : null;
+    need(!(bySide && byName && bySide !== byName), `${path}.inner.${k}: '${k}' is a side and also the region on the ${byName} ('${names[byName]}'), so it can't be read; rename the region`);
+    const side = bySide ?? byName;
+    need(side !== null, `${path}.inner.${k}: an inner plane is keyed by its side, '${names.left}' or 'left' (the region on the left), '${names.right}' or 'right'`);
+    need(from[side] === undefined, `${path}.inner: names the ${side} side twice, as '${from[side]}' and '${k}'`);
+    from[side] = k;
+    out[side] = v;
+    if (k !== side) renamed.push({ at: `${path}.inner.${side}`, as: `${path}.inner.${k}` });
+  }
+  return { face: { ...face, inner: out }, renamed };
+}
+
+function faceOf(face0, path, def, f, left, right, renamed = []) {
+  need(isObj(face0), `${path} must be an object (a face: {} for one material, or its capacitance, alignment, links, reactions, gates)`);
+  const { face, renamed: mine } = innerSides(face0, path, left, right);
+  for (const r of mine) renamed.push(r);
   capacitive1x(face, path);
   keysOf(face, path, FACE, {}, { zeroCharge: 'in 2.0 a zero charge sits inside what it belongs to: capacitance: { C, zeroCharge }' });
   const { face: g, info } = left && right ? gating(face, path, def, f, left, right) : { face, info: null };
@@ -544,12 +646,12 @@ export function translate(input) {
     }
     return rest;
   });
-  const gatingOut = {};
+  const gatingOut = {}, innerNames = [];
   if (def.interfaces !== undefined) {
     const faces = def.interfaces;
     if (Array.isArray(faces)) {
       out.interfaces = faces.map((fdef, f) => {
-        const { face, info } = faceOf(fdef, `interfaces[${f}]`, def, f, def.regions[f], def.regions[f + 1]);
+        const { face, info } = faceOf(fdef, `interfaces[${f}]`, def, f, def.regions[f], def.regions[f + 1], innerNames);
         if (info) gatingOut[`${def.regions[f].name}|${def.regions[f + 1].name}`] = info;
         return face;
       });
@@ -564,7 +666,7 @@ export function translate(input) {
           need(!faces.includes(`${b}|${a}`), `interfaces[${shown(key)}]: names the face '${b}|${a}' in the wrong order: a face is named left to right, '${b}|${a}'`);
           need(false, `interfaces[${shown(key)}]: names no face: ${faces.length ? `the faces are ${faces.map((x) => `'${x}'`).join(', ')} (each 'A|B' by the regions on its two sides, left to right)` : `a device of one region has no faces (a face is between two regions, 'A|B')`}`);
         }
-        const { face, info } = faceOf(fdef, `interfaces[${shown(key)}]`, def, f, f >= 0 ? def.regions[f] : null, f >= 0 ? def.regions[f + 1] : null);
+        const { face, info } = faceOf(fdef, `interfaces[${shown(key)}]`, def, f, f >= 0 ? def.regions[f] : null, f >= 0 ? def.regions[f + 1] : null, innerNames);
         if (info) gatingOut[`${a}|${b}`] = info;
         out.interfaces[key] = face;
       }
@@ -605,7 +707,7 @@ export function translate(input) {
       return { name, ...l };
     });
   }
-  return { def1: out, merged: def, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def), warnings: profileWarnings(def) };
+  return { def1: out, merged: def, gating: gatingOut, ports: (out.ports ?? []).map((p) => p.name), light: (out.light ?? []).map((l) => l.name), capacitors: capacitorPaths(def), inner: innerNames, warnings: profileWarnings(def) };
 }
 
 // the paths whose capacitance src2 reads as phi.C and zeroCharge (for respell)
@@ -625,6 +727,7 @@ export function respell(text, meta) {
   if (meta) {
     meta.ports.forEach((name, k) => { out = out.replace(new RegExp(`\\bports\\[${k}\\]`, 'g'), `ports.${name}`); });
     meta.light.forEach((name, k) => { out = out.replace(new RegExp(`\\blight\\[${k}\\]`, 'g'), `light.${name}`); });
+    for (const { at, as } of meta.inner ?? []) out = out.replace(new RegExp(`${escape(at)}\\b`, 'g'), as);
     for (const p of meta.capacitors) {
       out = out.replace(new RegExp(`${escape(p)}\\.phi\\.C\\b`, 'g'), `${p}.capacitance.C`).replace(new RegExp(`${escape(p)}\\.zeroCharge\\b`, 'g'), `${p}.capacitance.zeroCharge`);
     }

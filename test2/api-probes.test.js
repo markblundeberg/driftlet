@@ -26,7 +26,7 @@ test('record.probes: the salt\'s decaying mode at the sealed end is c̄ + a·e^{
   const r = dev.advance({ to: 2 * tau, rtol: 1e-6, record: { every: tau / 16, probes } });
   assert.equal(r.ok, true, r.reason);
   const { t, probes: [wall, cl, phi, mu, V] } = r.trace;
-  assert.equal(t.length, 32);
+  assert.equal(t.length, 33); // (row 0 the cold start, t = 0: the mode at its full amplitude)
   for (const p of r.trace.probes) assert.equal(p.length, t.length);
   // the mode: within 1e-3 of its excess at every landing (1.x's bound; the grid's own error in the mode's
   // rate is (πh/2L)²/12 ≈ 8e-5, 2e-4 of e^{−t/τ} at 2τ)
@@ -59,8 +59,10 @@ test('record.probes on the axon: φ at the two baths is each terminal\'s V, and 
   // membrane's voltage within ~0.1 mV of it (test2/api-examples.test.js), so the gates within a few
   // thousandths
   const ode = hhOde({ I: (s) => (s >= 1e-3 && s < 2e-3 ? 20 : 0), V0: (rest.terminals.right.V - rest.terminals.left.V) * 1e3, tEnd: 6e-3, every });
-  assert.equal(ode.m.length, t.length);
-  const worst = (a, b) => Math.max(...a.map((v, k) => Math.abs(v - b[k])));
+  // (row 0 the call's start, rest's own gates; the ODE's samples begin a spacing later)
+  assert.equal(ode.m.length, t.length - 1);
+  assert.ok(Math.abs(m[0] - rest.interfaces['out|in'].gates.m) < 1e-12 && Math.abs(h[0] - rest.interfaces['out|in'].gates.h) < 1e-12, `row 0: m ${m[0]}, h ${h[0]}`);
+  const worst = (a, b) => Math.max(...a.slice(1).map((v, k) => Math.abs(v - b[k])));
   assert.ok(Math.max(...m) > 0.9, `m peaks at ${Math.max(...m)}: the spike fired`);
   assert.ok(worst(m, ode.m) < 5e-3, `m: the largest gap from HH's ODE is ${worst(m, ode.m)}`);
   assert.ok(worst(h, ode.h) < 5e-3, `h: the largest gap from HH's ODE is ${worst(h, ode.h)}`);
@@ -85,7 +87,7 @@ test('record.probes at an open face: a species\' flux through it, toward +x, is 
   const r = diode.advance({ from: rest, by: 1e-5, V: { right: 0.5 }, record: { times: [1e-9, 1e-7, 1e-5], probes: [{ interface: 'n|p', flux: 'e-' }, { interface: 'n|p', flux: 'h+' }] } });
   assert.equal(r.ok, true, r.reason);
   const [e, h] = r.trace.probes;
-  assert.equal(e.length, 3);
+  assert.equal(e.length, 4);
   assert.equal(e.at(-1), r.interfaces['n|p'].flux['e-']);
   assert.equal(h.at(-1), r.interfaces['n|p'].flux['h+']);
   const I = r.terminals.right.current, through = FARADAY * (h.at(-1) - e.at(-1));

@@ -25,8 +25,10 @@ const atRest = (m, controls = {}) => ({ ...ran(solve(m, null, controls), 'at res
 function againstPassed(m, state, drive, D) {
   const t0 = state.time, p = ran(advance(m, { ...state, carried: undefined }, drive, { t1: t0 + D, maxStep: D / 64, record: { at: [t0 + D / 2, t0 + D] } }), 'the span');
   return Object.fromEntries(m.terminals.map(({ name: k }) => {
-    const c = p.trace.terminals[k].current, S = (state.terminals[k].current + 4 * c[0] + c[1]) / 6;
-    return [k, { S, P: p.trace.terminals[k].passed[1] / D }];
+    // (row 0 the call's start: the state's own reading there)
+    const c = p.trace.terminals[k].current, S = (c[0] + 4 * c[1] + c[2]) / 6;
+    assert.ok(Math.abs(c[0] - state.terminals[k].current) <= 1e-9 * Math.abs(state.terminals[k].current), `${k}: row 0 ${c[0]} against the state's ${state.terminals[k].current}`);
+    return [k, { S, P: p.trace.terminals[k].passed[2] / D }];
   }));
 }
 // every terminal read: no reading's diagnostic, no unestimated warning or terminal, each estimate a number
@@ -170,6 +172,8 @@ test('a gate held at a current over half a strictly neutral region: its window a
     // 2.1e-7 A/m², at rtol 1e-3 and 1e-5 alike, the identical steps; the readings were these before,
     // unestimated)
     const T = r.trace.terminals.left;
-    assert.ok(T.current.every((c, k) => Math.abs(c + held) <= T.currentResolution[k]), `I ${held}: the bath passes ${JSON.stringify(T.current)}, resolved to ${JSON.stringify(T.currentResolution)}`);
+    // (row 0, the cold start's reading, has no step and so no resolution: each landing after it)
+    assert.ok(T.current.every((c, k) => k === 0 || Math.abs(c + held) <= T.currentResolution[k]), `I ${held}: the bath passes ${JSON.stringify(T.current)}, resolved to ${JSON.stringify(T.currentResolution)}`);
+    assert.ok(Number.isNaN(T.currentResolution[0]) && Number.isFinite(T.current[0]), `I ${held}: row 0 ${T.current[0]}, resolution ${T.currentResolution[0]}`);
   }
 });

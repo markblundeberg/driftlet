@@ -10,10 +10,14 @@
 // - units: SI from the units people type (perCm3, um, nm, eV → J/mol, mV, uAperCm2, uFperCm2,
 //   mSperCm2, molar, millimolar, cm2PerS, cm3PerS, cm6PerS) and back (toPerCm3, toUm, toNm, toEV,
 //   toMolar, toCm2PerS); 1.x's members, with the draft's.
-// - ohmic({ carriers = ['e-', 'h+'], V | I | R }) → a contact holding each carrier in equilibrium
-//   with a metal at the terminal's V, the terminal its electrons (or the first carrier), φ 'bulk',
-//   every offset 0 (e⁻ + h⁺ = 0 at the metal makes V_h = V_e exact). 1.x's ohmic(V, species) is
-//   refused, naming the options object.
+// - ohmic({ carriers = ['e-', 'h+'], V | I | R, phi = 'bulk' }) → a contact holding each carrier in
+//   equilibrium with a metal at the terminal's V, the terminal its electrons (or the first carrier),
+//   every offset 0 (e⁻ + h⁺ = 0 at the metal makes V_h = V_e exact), its φ law phi as given (compile
+//   reads it: 'bulk', 'uncharged', or a plate, phi: { type: 'pinned', zeroCharge: 'neutral' } where
+//   'bulk' can't hold an end: beside traps, or carriers leaving one out). The kit never picks the
+//   plate itself: it is another boundary condition (it holds the field's charge under bias, where
+//   'bulk' holds the end neutral), so compile refuses 'bulk' there and names this spelling. 1.x's
+//   ohmic(V, species) is refused, naming the options object.
 // - bath(c, { reference, V | I | R, offset, sealed, material }) → a contact holding the composition c (mol/m³
 //   by species) at its level, read by reference: a species of c ('Cl-': that ion's own electrode), a
 //   kit electrode (AgAgCl, SHE) or 'phi' (the bath's φ, where it is exact). Each species that moves in
@@ -135,6 +139,7 @@ export { KitError };
 /** @typedef {import('./types.js').SpeciesDef} SpeciesDef */
 /** @typedef {import('./types.js').MaterialDef} MaterialDef */
 /** @typedef {import('./types.js').BathDef} BathDef */
+/** @typedef {NonNullable<import('./types.js').ContactDef['phi']>} PhiLaw */
 /** @typedef {import('./types.js').BulkReactionDef} BulkReactionDef */
 /** @typedef {import('./types.js').GateRate} GateRate */
 /** @typedef {import('./types.js').Waveform} Waveform */
@@ -210,22 +215,24 @@ export const units = Object.freeze(/** @satisfies {Record<string, (x: number) =>
 
 /**
  * A contact holding each carrier in equilibrium with a metal at the terminal's V (every offset 0),
- * φ 'bulk', its terminal the electrons (or the first carrier). Beside ε > 0 a 'bulk' end holds every
- * charged species there that can move or react: with traps beside it (or carriers leaving one out
- * that a recombination there ties to the other), give it a plate at the neutral end's alignment,
- * { ...ohmic({ … }), phi: { type: 'pinned', zeroCharge: 'neutral' } }, which gives 'bulk''s answers
- * where 'bulk' is admitted; or phi: 'uncharged' where the material continues past the contact.
+ * its terminal the electrons (or the first carrier), its φ law phi ('bulk' by default). Beside ε > 0 a
+ * 'bulk' end holds every charged species there that can move or react: with traps beside it (or
+ * carriers leaving one out that a recombination there ties to the other), give it a plate at the
+ * neutral end's alignment, ohmic({ V, phi: { type: 'pinned', zeroCharge: 'neutral' } }), which gives
+ * 'bulk''s answers where 'bulk' is admitted; or phi: 'uncharged' where the material continues past
+ * the contact. compile reads phi as a contact's, and refuses one it doesn't take by name.
  * @overload
- * @param {{ carriers?: string[] } & Drive} [opts] carriers ['e-', 'h+'] by default
- * @returns {Drive & { terminal: string, phi: 'bulk', species: Record<string, { type: 'equilibrium', offset: number }> }}
+ * @param {{ carriers?: string[], phi?: PhiLaw } & Drive} [opts] carriers ['e-', 'h+'] by default
+ * @returns {Drive & { terminal: string, phi: PhiLaw, species: Record<string, { type: 'equilibrium', offset: number }> }}
  */
 /** @param {any} [opts] */
 export function ohmic(opts = {}) {
   need(arguments.length <= 1 && isObj(opts), "ohmic takes an options object in 2.0: ohmic({ carriers: ['e-'], V }) (1.x's ohmic(V, species) was positional)");
-  options('ohmic', opts, ['carriers', 'V', 'I', 'R']);
-  const { carriers = ['e-', 'h+'] } = opts;
+  options('ohmic', opts, ['carriers', 'V', 'I', 'R', 'phi']);
+  const { carriers = ['e-', 'h+'], phi = 'bulk' } = opts;
   need(Array.isArray(carriers) && carriers.length > 0 && carriers.every((s) => typeof s === 'string'), "ohmic: carriers is a list of species names, e.g. ['e-', 'h+'] or ['e-'] (a metal's electrons)");
-  return { ...drive('ohmic', opts), terminal: carriers.includes('e-') ? 'e-' : carriers[0], phi: 'bulk', species: Object.fromEntries(carriers.map((s) => [s, { type: 'equilibrium', offset: 0 }])) };
+  need(typeof phi === 'string' || isObj(phi), "ohmic: phi is the contact's φ law: 'bulk' (the default), 'uncharged', or a plate, { type: 'pinned', zeroCharge: 'neutral' } (at the neutral end's alignment) or { type: 'pinned', zeroCharge } (a number, V)");
+  return { ...drive('ohmic', opts), terminal: carriers.includes('e-') ? 'e-' : carriers[0], phi: isObj(phi) ? { ...phi } : phi, species: Object.fromEntries(carriers.map((s) => [s, { type: 'equilibrium', offset: 0 }])) };
 }
 
 /**

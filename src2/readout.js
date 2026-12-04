@@ -10,8 +10,8 @@
 // { x, region, phi (V), mu: { species: J/mol per node, NaN where absent }, c, V, Vstd (per species
 // and node: speciesProfiles, below), terminals: { name: { V, current, charge, supply: { species:
 // mol/(m²·s) into the device, its held boxes' supplies of it } } }, supply, amounts, faces,
-// electrodes, resolution, neutralBulk, ports, bulkReactions, faceReactions (each reaction's rates:
-// reactionRates, below), gridLayers (each layer on the grid, its kind, nodes, resolution and
+// electrodes, resolution, neutralBulk, ports, bulkReactions, faceReactions and light (each reaction's
+// and each light's rates: reactionRates, below), gridLayers (each layer on the grid, its kind, nodes, resolution and
 // estimated error: conditions.js layerResolution), muStd (μ° + zFφ per species and node: standardLevels,
 // below), flux (each species' flux toward +x across each segment: fluxAlongX), faceReadouts (each
 // face's flux, displacement, made, oneWay, V, dipole and diffuse layers: faceReadouts), warnings,
@@ -83,6 +83,7 @@ import { FARADAY, EPS0 } from './constants.js';
 import { unscaled } from './unscale.js';
 import { evaluateState, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
+import { wording } from './names.js';
 import { tieReadback, sharedEntries } from './ties.js';
 import { isDrawn, drawReport } from './draw.js';
 import { layerReach, cautions, layerResolution } from './conditions.js';
@@ -107,8 +108,8 @@ export function faceEntryKind(e) {
 export function solution(model, state) {
   const p = solutionParts(model, state);
   return {
-    x: p.x, region: p.region, phi: p.phi, mu: p.mu, c: p.c, V: p.V, Vstd: p.Vstd, muStd: p.muStd, flux: p.flux, terminals: p.terminals, supply: p.supply, faces: p.faces, faceReadouts: p.faceReadouts, electrodes: p.electrodes, resolution: p.resolution, neutralBulk: p.neutralBulk, ports: p.ports, electrolytes: p.electrolytes, mixtures: p.mixtures, bulkReactions: p.bulkReactions, faceReactions: p.faceReactions,
-    layers: p.layers, gridLayers: p.gridLayers, warnings: p.warnings, amounts: p.amounts, workspace: p.workspace,
+    x: p.x, region: p.region, phi: p.phi, mu: p.mu, c: p.c, V: p.V, Vstd: p.Vstd, muStd: p.muStd, flux: p.flux, terminals: p.terminals, supply: p.supply, faces: p.faces, faceReadouts: p.faceReadouts, electrodes: p.electrodes, resolution: p.resolution, neutralBulk: p.neutralBulk, ports: p.ports, electrolytes: p.electrolytes, mixtures: p.mixtures, bulkReactions: p.bulkReactions, faceReactions: p.faceReactions, light: p.light,
+    layers: p.layers, gridLayers: p.gridLayers, warnings: p.warnings, amounts: p.amounts, conserved: p.conserved, workspace: p.workspace,
   };
 }
 
@@ -411,9 +412,10 @@ export function solutionParts(model, state) {
     c: () => profiles().c, V: () => profiles().V, Vstd: () => profiles().Vstd, muStd: () => standardLevels(model, levels().phi),
     flux: () => fluxAlongX(model, wsOf(), faceOutOf()), terminals: terminalsOf, supply: () => currents().supply, faces: facesOf, faceReadouts: faceOutOf,
     electrodes: () => electrodesOf().electrodes, resolution: () => electrodesOf().resolution, neutralBulk: neutralOf, ports: portsOf, electrolytes: electrolytesOf, mixtures: mixturesOf,
-    bulkReactions: () => rates().bulkReactions, faceReactions: () => rates().faceReactions,
+    bulkReactions: () => rates().bulkReactions, faceReactions: () => rates().faceReactions, light: () => rates().light,
     layers: () => layerReach(model, state.u, state.uLo, Vhat), gridLayers: () => layerResolution(model, state.u, state.uLo, Vhat), warnings: () => cautions(model, state.u, state.uLo, Vhat),
     amounts: () => stateFacts(L, model.facts, wsOf()).amounts.slice(0, model.facts.ns), workspace: wsOf,
+    conserved: () => conservedAmounts(model, state, stateFacts(L, model.facts, wsOf()).amounts),
   });
 }
 
@@ -625,12 +627,27 @@ function fluxAlongX(model, ws, faceOut) {
 // volume; NaN where it doesn't run), total (Σ over its boxes: mol/(m²·s), or mol/s through a
 // cross-section), regions (their names) }; faceReactions, each face's: { face, name, reaction (its
 // index on the face), equation, rate (mol/(m²·s), per area of face), total (rate × the face's
-// cross-section) }.
+// cross-section) }; light, each source's by name (D8, read as bulkReactions are): { rate (per node,
+// mol/(m³·s): the events its photons make in a box over its volume, each making its species by their
+// ν; 0 where it deposits nothing, NaN outside its material), total (Σ over its boxes: mol/(m²·s), or
+// mol/s through a cross-section) }.
 function reactionRates(model, ws) {
   const { spec, layout: L } = model, { grid } = spec;
   const bulkReactions = spec.reactions.map((rx) => ({ path: rx.path, equation: rx.equation ?? null, rate: new Array(grid.nNodes).fill(NaN), total: 0, regions: [] }));
   const faceReactions = [];
+  const light = Object.fromEntries((spec.light ?? []).map((lt) => {
+    const rate = new Array(grid.nNodes).fill(NaN);
+    spec.regions.forEach((reg, r) => { if (reg.material === lt.material) for (let g = grid.regionStart[r]; g <= grid.regionEnd[r]; g++) rate[g] = 0; });
+    return [lt.name, { rate, total: 0 }];
+  }));
   for (const c of L.channels) {
+    const lit = /^light@(.*):(\d+)$/.exec(c.id);
+    if (lit && light[lit[1]]) {
+      const out = light[lit[1]], g = +lit[2], r = ws.rate[c.index] * c.scale;
+      out.rate[g] += r / grid.vol[g];
+      out.total += r;
+      continue;
+    }
     let m = /^rx(\d+)@(\d+)$/.exec(c.id);
     if (m && /^reaction:/.test(c.record)) {
       const out = bulkReactions[+m[1]], g = +m[2], r = ws.rate[c.index] * c.scale;
@@ -646,7 +663,53 @@ function reactionRates(model, ws) {
       faceReactions.push({ face: f, name: fc.name, reaction: k, equation: fc.reactions[k]?.equation ?? null, rate: ws.rate[c.index], total: ws.rate[c.index] * c.scale });
     }
   }
-  return { bulkReactions, faceReactions };
+  return { bulkReactions, faceReactions, light };
+}
+
+// What the device conserves at the state's drive (D7: the public r.amounts): each conserved combination
+// of the drive's facts (facts.js driveFacts: over the stretches' totals and the terminals' charges, each
+// kept by every free process), { label, amount (mol/m², or mol through a cross-section: Σ w·amount),
+// closed }, closed false where a held current moves it (at Σ w·I/F: a plate charging). The label is in
+// the definition's words (names.js): each term's species and the regions its stretch spans, a
+// terminal's charge by its contact or port. A combination of one node's immobile stores (a trap's
+// states, one per node) is summed with the others of its label, by region: one entry for the trap's
+// states in a region, not one per node (a trapped bar of 55 nodes listed 112). The stretches' own
+// totals, transport-connected and grid-dependent (an open bar's e⁻ stretch excludes its held end
+// boxes), stay solution().amounts, internal, for the tests and the conservation check (check.js).
+function conservedAmounts(model, state, amounts) {
+  const { spec, layout: L, facts: D } = model, { grid } = spec, w = wording(spec);
+  let drive;
+  try { drive = model.drive(state.controls ?? {}); } catch { return []; }
+  const regionsOf = (s) => [...new Set((D.stretches.lists?.[s] ?? []).map((row) => grid.nodeRegion[L.node[row]]))].sort((a, b) => a - b);
+  const nodesOf = (s) => new Set((D.stretches.lists?.[s] ?? []).map((row) => L.node[row]));
+  const coef = (x, first) => `${x < 0 ? (first ? '−' : ' − ') : first ? '' : ' + '}${Math.abs(x) === 1 ? '' : `${Math.abs(x)}·`}`;
+  const out = new Map();
+  drive.conserved.forEach((wt, k) => {
+    let amount = 0;
+    const groups = new Map(), charges = [], nodes = new Set();
+    for (const [s, x] of wt) {
+      if (!x) continue;
+      amount += x * amounts[s];
+      if (s >= D.ns) { charges.push([x, model.terminals[s - D.ns].name]); continue; }
+      const rs = regionsOf(s), key = rs.join(',');
+      if (!groups.has(key)) groups.set(key, { rs, terms: [] });
+      groups.get(key).terms.push([x, w.sp(L.species[D.stretches.lists[s][0]])]);
+      for (const g of nodesOf(s)) nodes.add(g);
+    }
+    let first = true;
+    const parts = [...groups.values()].map(({ rs, terms }) => {
+      const t = terms.map(([x, name]) => { const c = coef(x, first); first = false; return `${c}${name}`; }).join('');
+      return `${t} in ${rs.map((r) => w.region(r)).join(' and ')}`;
+    });
+    const label0 = parts.join('') + charges.map(([x, name]) => { const c = coef(x, first); first = false; return `${c}the charge on ${w.terminal(name)}`; }).join('');
+    // (one node's immobile stores, the same label on each node: summed by region)
+    const single = nodes.size === 1 && !charges.length && [...groups.values()].every(({ rs }) => rs.length === 1);
+    const closed = !drive.prescribed[k]?.length;
+    const key = `${single ? 'node:' : 'whole:'}${label0}:${closed}`;
+    const e = out.get(key);
+    if (e) { e.amount += amount; e.nodes++; } else out.set(key, { label: label0, amount, closed, nodes: 1, single });
+  });
+  return [...out.values()].map(({ label, amount, closed, nodes, single }) => ({ label: single && nodes > 1 ? `${label} (each node's own, summed over its ${nodes} nodes)` : label, amount, closed }));
 }
 
 // A node's transport, read from the model: the mixture's L (N = −L·∇η, its species' own Nernst–Planck

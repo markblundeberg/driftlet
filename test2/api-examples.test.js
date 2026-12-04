@@ -81,7 +81,7 @@ test('the Fe²⁺ CV: its peak against Randles–Ševčík, E½ and the peak sep
   assert.equal(start.ok, true, start.reason);
   const cv = cell.advance({ from: start, by: period, V: { left: triangle({ from, to, period }) }, record: { every: 1e-3 / nu } });
   assert.equal(cv.ok, true, cv.reason);
-  assert.equal(cv.trace.t.length, 1200);
+  assert.equal(cv.trace.t.length, 1201); // (the start, then 1,200 landings)
   const E = cv.trace.terminals.left.V.map((v, k) => v - cv.trace.terminals.right.V[k]);
   const I = cv.trace.terminals.left.current;
   const ka = I.indexOf(Math.max(...I)), kc = I.indexOf(Math.min(...I));
@@ -112,7 +112,9 @@ test('the axon: rest and a spike against Hodgkin and Huxley\'s ODE, the gates fi
       // (a waveform is on the state's clock: from a later state, shift(pulse(…), r) starts it at r.time)
       const ap = axon.advance({ from: rest, by: 15e-3, rtol: 1e-4, I: { [R]: pulse({ start: 1e-3, width: 1e-3, amplitude: units.uAperCm2(uA) }) }, record: { every: 0.05e-3 } });
       assert.equal(ap.ok, true, ap.reason);
-      const v = ap.trace.terminals[R].V.map((x, k) => (x - ap.trace.terminals[L].V[k]) * 1e3);
+      // (row 0 the call's start, rest's own V_m; the ODE's samples begin a spacing later)
+      const v0 = ap.trace.terminals[R].V.map((x, k) => (x - ap.trace.terminals[L].V[k]) * 1e3), v = v0.slice(1);
+      assert.ok(Math.abs(v0[0] - Vm(rest, R, L) * 1e3) < 1e-9, `row 0 ${v0[0]} mV against rest's ${Vm(rest, R, L) * 1e3}`);
       const ode = hhOde({ I: (t) => (t >= 1e-3 && t < 2e-3 ? uA : 0), V0: odeRest, tEnd: 15e-3, every: 0.05e-3 });
       assert.equal(v.length, ode.v.length);
       const worst = Math.max(...v.map((x, q) => Math.abs(x - ode.v[q])));
@@ -133,8 +135,9 @@ test('a chained session: solve, advance with record, regrid, carry, advance, sol
   // a step to 0.45 V at 1 µs, recorded; the right terminal not named keeps on's drive before it
   const run = diode.advance({ from: on, by: 5e-6, V: { right: { t: [1e-6, 1e-6], values: [0.4, 0.45] } }, record: { every: 0.5e-6 } });
   assert.equal(run.ok, true, run.reason);
-  assert.equal(run.trace.t.length, 10);
-  close(run.trace.terminals.right.current[0], on.terminals.right.current, 1e-3, 'before the step, the trace holds on\'s current');
+  assert.equal(run.trace.t.length, 11);
+  close(run.trace.terminals.right.current[0], on.terminals.right.current, 1e-9, 'row 0, the call\'s start, is on\'s state: its current');
+  close(run.trace.terminals.right.current[1], on.terminals.right.current, 1e-3, 'before the step, the trace holds on\'s current');
   assert.equal(run.trace.terminals.right.V.at(-1), 0.45);
   // a finer grid: the state carried onto it keeps its clock and its drive
   const fine = diode.regrid({ hmin: units.nm(0.5), hmax: units.nm(10) });

@@ -214,7 +214,7 @@ grid) thins the cations at the reaction plane, Fe²⁺ to a tenth of its concent
 node. Butler–Volmer reads the plane (the Frumkin correction), so the current needs a larger step
 than the node's composition would ask. The diagram doesn't draw the layer, but the step it shows
 is the whole of it, since the ions' $`\bar\mu`$ are all but level across the layer (what the
-reaction draws through it moves the couple's level there by under 0.02 mV, `r.electrodes[k].draw`).
+reaction draws through it moves the couple's level there by under 0.02 mV, `r.electrodes['A|B'].draw`).
 Where the zero charge sits is the model's assumption, and it moves this step: put platinum's at
 0.3 V vs SHE instead (`zeroCharge: 0.3`, volts above $`\phi`$ at the plane, which is vs SHE with
 the library's data) and the face holds more charge, its layer is at 76 mV, and the step is 473 mV.
