@@ -1413,9 +1413,9 @@ function borderWords(model, laws, op, solved) {
 }
 
 function noSteadyState(model, drive, Vhat) {
-  for (const [j, list] of drive.prescribed.entries()) {
+  for (const list of drive.prescribed) {
     const rate = list.reduce((a, [t, w]) => a + w * Vhat[t], 0);
-    if (rate !== 0) return `the held current${list.length > 1 ? 's' : ''} at ${list.map(([t]) => model.terminals[t].name).join(' and ')} change${list.length > 1 ? '' : 's'} a conserved amount (combination ${j}) at ${(rate * FARADAY).toExponential(3)} ${U(model).current} of charge: there is no steady state (advance it)`;
+    if (rate !== 0) return `the held current${list.length > 1 ? 's' : ''} at ${list.map(([t]) => model.terminals[t].name).join(' and ')} change${list.length > 1 ? '' : 's'} a conserved amount at ${(rate * FARADAY).toExponential(3)} ${U(model).current} of charge (what passes in has no way out: a plate or a sealed store charging): there is no steady state (advance it)`;
   }
   return null;
 }

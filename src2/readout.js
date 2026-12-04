@@ -42,7 +42,7 @@
 // (the local Debye length at the electrolyte's edge node, from its stored concentrations, m),
 // resolution: edgeCell/debye; on an analytic layer, an ε = 0 electrolyte's, debye at the layer's ε,
 // resolution 0 and diffuse: true: no cell resolves it, and draw: each reaction's electrolyte
-// participants, { reaction, species, theta (N·K/(D·c), the draw's deficit at the plane), drawn (K > 0),
+// participants, { reaction (its index on the face), equation, species, theta (N·K/(D·c), the draw's deficit at the plane), drawn (K > 0),
 // shift (the layer drop's change, V_T, its draw would make: draw.js drawReport) } }. layers, each
 // analytic diffuse layer: { face, name, side, debye (m), span (its bulk d, m), reach (2e^{−2d/λ_D}:
 // conditions.js) }. A charged face's reaction current goes as a Frumkin factor of its
@@ -80,6 +80,7 @@
 // A state of one of model's drive variants is read on that variant; one of another device throws,
 // naming carry (carry.js): read through another layout, its unknowns would be misread silently.
 import { FARADAY, EPS0 } from './constants.js';
+import { unscaled } from './unscale.js';
 import { evaluateState, workspace, affine } from './assemble.js';
 import { stateFacts } from './facts.js';
 import { tieReadback, sharedEntries } from './ties.js';
@@ -179,7 +180,8 @@ export function solutionParts(model, state) {
     if (state.status === 'steady' && model.terminals.length === 2 && sourced[0] + sourced[1] === 1) current[sourced[0] ? 1 : 0] = -current[sourced[0] ? 0 : 1];
     return { current, supply };
   });
-  const Vof = (k) => (L.terminalSlot[k] >= 0 ? (state.u[L.terminalSlot[k]] + state.uLo[L.terminalSlot[k]]) : Vhat[k]) * model.VT;
+  // (a held voltage reads as the value it was given, the shortest that scales to its sample: unscale.js)
+  const Vof = (k) => (L.terminalSlot[k] >= 0 ? (state.u[L.terminalSlot[k]] + state.uLo[L.terminalSlot[k]]) * model.VT : unscaled(Vhat[k], model.VT));
   const terminalsOf = once(() => {
     const ws = wsOf(), { current, supply } = currents();
     const terminals = Object.fromEntries(model.terminals.map((t, k) => [t.name, { V: Vof(k), current: current[k], ...state.terminals?.[t.name], charge: FARADAY * ws.Q[k] }]));
@@ -271,10 +273,12 @@ export function solutionParts(model, state) {
         if (layer) {
           for (const c of L.channels) {
             if (!isDrawn(c.law) || !c.id.endsWith(`@${f}`)) continue;
-            const x = c.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), rx = fc.reactions[+c.id.slice(2, c.id.indexOf('@'))];
+            const k = +c.id.slice(2, c.id.indexOf('@')), x = c.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), rx = fc.reactions[k];
             const free = rx.nu.filter((t) => t.plane === 'edge');
-            // (a surface species, a participant after the electrolyte's, is undrawn: not listed)
-            for (const e of drawReport(c.params, x, ws.rate[c.index], c.law)) if (e.k < free.length) draw.push({ reaction: c.id, species: species[free[e.k].i].name, theta: e.theta, drawn: e.drawn, shift: e.shift });
+            // (a surface species, a participant after the electrolyte's, is undrawn: not listed. The
+            // reaction by its index on the face and its equation, as faceReactions name it: it was the
+            // solver's key, 'bv0@0', the docs-device port's item 5)
+            for (const e of drawReport(c.params, x, ws.rate[c.index], c.law)) if (e.k < free.length) draw.push({ reaction: k, equation: rx.equation ?? null, species: species[free[e.k].i].name, theta: e.theta, drawn: e.drawn, shift: e.shift });
           }
         }
         electrodes.push({ face: f, name: fc.name, charge, ...r, ...(layer && { resolution: 0, diffuse: true, draw }) });
