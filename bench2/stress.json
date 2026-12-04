@@ -167,9 +167,9 @@
       "unsure": 0
     },
     "echem: grid": {
-      "ok": 18,
+      "ok": 17,
       "of": 28,
-      "unsure": 8
+      "unsure": 4
     },
     "echem: species order": {
       "ok": 28,
@@ -309,6 +309,7 @@
     "echem 14 · open circuit: not ok: Newton stalled at iteration 17: no step down to 1.5e-20 of the full one shrinks the correction (θ 0.463); worst row the level of e- at x = 1 µm (node 1, the right end of region 'metal'), residual -1.0",
     "echem 15 · grid: on a grid twice as fine (119 → 232 nodes), the largest change is right current, 0.59751 → 0.53464 A/m² (0.11, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "echem 16 · grid: on a grid twice as fine (173 → 340 nodes), the largest change is Cu2+: Cu2+ + 2 e- = Cu(s) at face 'cell|counter', -2.9433e-5 → -2.9124e-5 mol/(m²·s) (0.01, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
+    "echem 17 · grid: on a grid twice as fine (146 → 285 nodes), the largest change is left current, 51.584 → 52.592 A/m² (0.019, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "echem 18 · open circuit: not ok: Newton stalled at iteration 130: no step down to 9.8e-4 of the full one shrinks the correction (θ 1.00); worst row φ at the plane of face 'metal|cell' on its right side (region 'cell'), residual 2.435",
     "echem 19 · grid: on a grid twice as fine (119 → 235 nodes), the largest change is e-: Fe3+ + e- = Fe2+ at face 'metal|cell', -9.2551e-7 → -9.0513e-7 mol/(m²·s) (0.022, over 0.01: refine the grid (dev.regrid: hmin, hmax), most likely where profiles are steepest)",
     "echem 20 · cold at 0 V: not ok: face metal|cell's diffuse layer on its right side is not a stable store at this state: its edge half-cell is 1.269e-8 m, and at a diffuse drop of 144.02 mV (λ_D 1.456e-8 m) it needs more than 1.964e-8",
