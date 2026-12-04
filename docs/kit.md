@@ -194,14 +194,17 @@ and a space (`2 e-`); names may start with digits (`3He`).
   [reading level diagrams](visualization.md)). With `{ standard: true }` every species is at its
   reference concentration instead; a neutral species among them is refused there, so give its
   μ° in `fixed`.
-- **`SHE`** and **`AgAgCl`** are the kit's reference electrodes, each `{ equation, ion, offset }`:
-  the ion it exchanges, and that ion's level above the wire's electrons. `SHE` is
+- **`SHE`** and **`AgAgCl`** are the kit's reference electrodes, each `{ equation, fixed, ion,
+  offset }`: the couple with its solids' and gas's μ, the ion it exchanges, and that ion's level
+  above the wire's electrons. `SHE` is
   2 H⁺ + 2 e⁻ ⇌ H₂ with $`\mu_{\mathrm{H_2}} = 0`$, so its level is the proton's,
   `r.V['H+']`, and its standard level $`\phi + \mu^\circ_{\mathrm{H}^+}/F`$. `AgAgCl` is
   AgCl + e⁻ ⇌ Ag + Cl⁻ with $`\mu^\circ_{\mathrm{AgCl}}`$ = −109.789 kJ/mol (see [data](data.md)),
   so its level is `r.V['Cl-']` − 1.13788 V. `level(r, AgAgCl)` is where a silver–silver chloride
   wire would sit at each node, and `bath(c, { reference: AgAgCl })` a bath read by one. They're
-  read through their ion, not as reactions: for kinetics, write the couple with `half()`.
+  read through their ion; the equation and `fixed` are in the device's grammar, so
+  `{ ...half(SHE.equation, SHE.fixed), k0 }` is the couple as a face reaction, and
+  `zeroCharge: { E, vs: { ...AgAgCl, at: { 'Cl-': 1000 } } }` a zero charge measured against one.
 
 ```js
 import { compile } from 'driftlet';

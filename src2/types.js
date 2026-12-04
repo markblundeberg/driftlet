@@ -99,9 +99,10 @@
 
 /**
  * Where a metal's face holds zero charge: an electrode potential E (V) against a named couple
- * ({ equation, at: its participants' concentrations }), or a number, V − φ_edge at zero charge in
- * the model's own gauge (at a contact or a port, the only form).
- * @typedef {number | { E: number, vs: { equation?: string, nu?: Record<string, number>, at: Record<string, number>, fixed?: Record<string, number> } }} ZeroCharge
+ * ({ equation, at: its participants' concentrations }) or a kit electrode ({ ...AgAgCl, at: { 'Cl-':
+ * c } }: its ion, offset), or a number, V − φ_edge at zero charge in the model's own gauge (at a
+ * contact or a port, the only form).
+ * @typedef {number | { E: number, vs: { equation?: string, nu?: Record<string, number>, at: Record<string, number>, fixed?: Record<string, number>, ion?: string, offset?: number } }} ZeroCharge
  */
 
 /**

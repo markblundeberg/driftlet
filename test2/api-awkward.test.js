@@ -16,3 +16,40 @@ test('the kit\'s 1.x perovskite cell imports, and each name throws a KitError sa
   assert.doesNotThrow(() => String(Object.keys(kit)));
   assert.equal(typeof (await import('node:util')).inspect(kit), 'string');
 });
+
+test('the kit\'s electrodes are in the device\'s grammar with their solids\' and gas\'s μ: half(SHE.equation, SHE.fixed) is SHE, and a zero charge reads vs: { ...AgAgCl, at } as the hand-written couple', async () => {
+  const { compile } = await import('../src2/index.js');
+  const { aqueous, metal, ohmic, bath, half, level, AgAgCl, SHE } = kit;
+  // (SHE's '0.5 H2' wasn't in the grammar: half(SHE.equation) threw)
+  assert.deepEqual(half(SHE.equation, SHE.fixed), { equation: '2 H+ + 2 e- = H2', fixed: { H2: 0 } });
+  assert.deepEqual(half(AgAgCl.equation, AgAgCl.fixed), { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: -109.789e3, Ag: 0 } });
+  const cell = (zeroCharge, cl = 106) => ({ T: 298.15, library: [aqueous(['Fe3+', 'Fe2+', 'K+', 'Cl-', 'H+'], { epsr: 0 }), metal('Pt')],
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'sol', material: 'water', length: 1e-4, grid: { hmin: 5e-9, hmax: 5e-6 } }],
+    interfaces: { 'Pt|sol': { capacitance: { C: 0.2, zeroCharge }, diffuse: { epsr: 78.4 } } },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0.1 }), right: bath({ 'Fe3+': 1, 'Fe2+': 1, 'K+': 100, 'H+': 1, 'Cl-': cl }, { reference: AgAgCl, V: 0 }) } });
+  // by hand, from the tables: the couple with its solids at their μ (the form that worked), and the
+  // number it stands for, zeroCharge = E + (μ°(Cl⁻) + RT ln(c/c_ref))/(−F) − offset (an ideal solution)
+  const hand = { E: 0.2, vs: { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: -109.789e3, Ag: 0 }, at: { 'Cl-': 500 } } };
+  const kitVs = { E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 500 } } };
+  const { FARADAY: F, GAS_CONSTANT: R } = await import('../src2/constants.js');
+  const water = { mu0: aqueous(['Cl-']).materials.water.species['Cl-'].mu0, cRef: aqueous(['Cl-']).species[0].cRef };
+  const number = 0.2 + (water.mu0 + R * 298.15 * Math.log(500 / water.cRef)) / -F - AgAgCl.offset;
+  const read = (zc) => compile(cell(zc)).solve();
+  const [a, b, c] = [hand, kitVs, number].map(read);
+  for (const r of [a, b, c]) assert.ok(r.ok, r.reason);
+  // (the same device three ways: the metal's charge, −9.57 mC/m², to round-off)
+  const q = (r) => r.electrodes[0].charge;
+  assert.ok(Math.abs(q(a)) > 1e-3, `a charged electrode: ${q(a)} C/m²`);
+  for (const r of [b, c]) assert.ok(Math.abs(q(r) - q(a)) <= 1e-9 * Math.abs(q(a)), `${q(r)} against ${q(a)}`);
+  // (and a planted wrong offset, 50 mV, is seen: about C·50 mV of charge, the layer's in series)
+  const off = read({ E: 0.2, vs: { ...AgAgCl, offset: AgAgCl.offset + 0.05, at: { 'Cl-': 500 } } });
+  assert.ok(Math.abs(q(off) - q(a)) > 1e-3, `an offset 50 mV off moves the charge: ${q(off)} against ${q(a)}`);
+  // SHE's level read through its new equation and fixed, against its { ion, offset } reading
+  const r = compile(cell(number)).solve();
+  const g = r.x.length - 3, viaHalf = level(r, half(SHE.equation, SHE.fixed))[g], viaIon = level(r, SHE)[g];
+  assert.ok(Math.abs(viaHalf - viaIon) <= 1e-12, `${viaHalf} against ${viaIon}`);
+  // its refusals in the user's names
+  assert.throws(() => read({ E: 0.2, vs: { ...AgAgCl } }), /zeroCharge\.vs\.at must give the electrode's ion its concentration \(mol\/m³\): at: \{ 'Cl-': c \}/);
+  assert.throws(() => read({ E: 0.2, vs: { ion: 'Br-', offset: 0.1, at: { 'Br-': 1 } } }), /zeroCharge\.vs\.ion: 'Br-' is not a charged species of the device/);
+  assert.throws(() => read({ E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 500, 'K+': 1 } } }), /zeroCharge\.vs\.at\.K\+: not one of the electrode's ion/);
+});

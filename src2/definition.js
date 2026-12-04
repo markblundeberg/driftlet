@@ -466,7 +466,8 @@ function surfaceOf(sdef, sp, speciesIndex) {
 // A conductor's face's zeroCharge: a number, 1.x's V_F − φ at the metal's facing plane at zero charge
 // (V: the edge's, or with an inner plane the inner plane's, the Stern gap's dipole); or
 // { E, vs: { equation, at } }, the potential of zero charge E (V) measured against a reference
-// electrode: the couple `equation` (as a face's reaction, the metal's carrier one participant) in
+// electrode (or vs a kit electrode { ion, offset, at }, AgAgCl spread: its wire at V_ion − offset, as a
+// bath's reference reads it): the couple `equation` (as a face's reaction, the metal's carrier one participant) in
 // equilibrium in the solution beside the face at the composition `at` (mol/m³ of each of the
 // couple's dissolved species), E = V_F − V_F,ref between two like metals. The couple's electrons sit
 // at ν_e·μ̄_e = −Σ_j ν_j μ̄_j, μ̄_j = μ°_j + RT·ln(c_j/c_ref,j) + z_jFφ with the solution's μ° and
@@ -491,11 +492,15 @@ function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT, laye
   fields(zc, path, ['E', 'vs']);
   const E = finite(zc.E, `${path}.E (V, the potential of zero charge against vs)`), vp = `${path}.vs`;
   need(isObject(zc.vs), `${vp} must be { equation, at }: the reference couple and the solution it's in`);
-  fields(zc.vs, vp, ['equation', 'nu', 'at', 'fixed']);
-  const where = zc.vs.equation === undefined ? `${vp}.nu` : `${vp}.equation`;
+  fields(zc.vs, vp, ['equation', 'nu', 'at', 'fixed', 'ion', 'offset']);
+  // (a kit electrode, { ion, offset } as a bath's reference reads it: AgAgCl, SHE, spread with its
+  // at; its equation and fixed, which it also carries, describe it and aren't read again)
+  const electrode = zc.vs.ion !== undefined || zc.vs.offset !== undefined;
+  const where = electrode ? `${vp}.ion` : zc.vs.equation === undefined ? `${vp}.nu` : `${vp}.equation`;
+  if (electrode) need(typeof zc.vs.ion === 'string' && typeof zc.vs.offset === 'number' && Number.isFinite(zc.vs.offset), `${vp}: a kit electrode is { ion, offset } (AgAgCl, SHE: its ion's level offset V above its wire's electrons), with at its ion's concentration: vs: { ...AgAgCl, at: { 'Cl-': 1000 } }`);
   // (a solid's, a gas's: fixed at its μ, as in a reaction, its share Σν·μ in the couple's sum)
-  const { terms, fixedA } = fixedOf(zc.vs, stoichiometry(zc.vs, vp), vp, where, RT, (name) => speciesIndex.has(name));
-  need(isObject(zc.vs.at), `${vp}.at must map each of the couple's dissolved species to its concentration (mol/m³)`);
+  const { terms, fixedA } = electrode ? { terms: [], fixedA: 0 } : fixedOf(zc.vs, stoichiometry(zc.vs, vp), vp, where, RT, (name) => speciesIndex.has(name));
+  need(isObject(zc.vs.at), electrode ? `${vp}.at must give the electrode's ion its concentration (mol/m³): at: { '${zc.vs.ion}': c }` : `${vp}.at must map each of the couple's dissolved species to its concentration (mol/m³)`);
   const e = metal.conductor.species;
   let nuE = 0, sum = -fixedA * RT, charge = 0;
   // (a couple's species under a model: the model's every species named in at, its excess there)
@@ -518,12 +523,24 @@ function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, RT, laye
     const c = positive(zc.vs.at[t.name], `${vp}.at.${t.name} (mol/m³)`);
     sum += t.nu * (solution.mu0[i] + RT * (Math.log(c / solution.cRef[i]) + excess(i)));
   }
-  need(nuE !== 0, `${where}: the metal's carrier '${species[e].name}' takes no part: not a reference couple`);
-  need(charge === 0, `${where}: charge doesn't balance`);
-  const flat = E - sum / (nuE * species[e].z * FARADAY);
+  let flat;
+  if (electrode) {
+    // its wire at V_ion − offset, V_ion − φ = (μ°_ion + RT·(ln(c/c_ref) + ex))/(z_ion·F) at the named
+    // composition: zeroCharge = E + V_wire − φ (charge balance is the electrode's own)
+    const i = speciesIndex.get(zc.vs.ion);
+    need(i !== undefined && species[i].z !== 0, `${where}: '${zc.vs.ion}' is not a charged species of the device, so the electrode can't be read in '${solution.name}'`);
+    need(solution.present[i], `${where}: '${zc.vs.ion}' is absent from '${solution.name}', the solution beside the face`);
+    const c = positive(zc.vs.at[zc.vs.ion], `${vp}.at.${zc.vs.ion} (mol/m³)`);
+    terms.push({ name: zc.vs.ion });
+    flat = E + (solution.mu0[i] + RT * (Math.log(c / solution.cRef[i]) + excess(i))) / (species[i].z * FARADAY) - zc.vs.offset;
+  } else {
+    need(nuE !== 0, `${where}: the metal's carrier '${species[e].name}' takes no part: not a reference couple`);
+    need(charge === 0, `${where}: charge doesn't balance`);
+    flat = E - sum / (nuE * species[e].z * FARADAY);
+  }
   const a = layer.inner;
   if (!a) {
-    for (const name of Object.keys(zc.vs.at)) need((terms.some((t) => t.name === name) && speciesIndex.get(name) !== e) || modelled.has(speciesIndex.get(name)), `${vp}.at.${name}: not one of the couple's dissolved species${modelled.size ? ' or of their statistics model' : ''}`);
+    for (const name of Object.keys(zc.vs.at)) need((terms.some((t) => t.name === name) && speciesIndex.get(name) !== e) || modelled.has(speciesIndex.get(name)), `${vp}.at.${name}: not one of the ${electrode ? 'electrode\'s ion' : 'couple\'s dissolved species'}${modelled.size ? ' or of their statistics model' : ''}`);
     return flat;
   }
   // (the triple layer below is Gouy–Chapman's of ideal ions, and the adsorbate's isotherm reads c/c_ref)

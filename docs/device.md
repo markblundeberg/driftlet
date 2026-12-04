@@ -726,8 +726,10 @@ countercharge. `zeroCharge` is where the capacitor holds no charge, and it is ne
 - **an electrode potential against a named couple**, the form a measured potential of zero charge
   comes in: `{ E, vs: { equation, at, fixed } }`, E volts against a reference electrode of that
   couple in the solution beside the face at the composition `at`. Against Ag/AgCl in 1 M chloride:
-  `{ E: 0.2, vs: { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: -109.789e3, Ag: 0 }, at: { 'Cl-': 1000 } } }`.
-  It doesn't depend on how the solution's $`\mu^\circ`$ are anchored.
+  `{ E: 0.2, vs: { equation: 'AgCl + e- = Ag + Cl-', fixed: { AgCl: -109.789e3, Ag: 0 }, at: { 'Cl-': 1000 } } }`,
+  or with the kit's electrode, `{ E: 0.2, vs: { ...AgAgCl, at: { 'Cl-': 1000 } } }` (read through
+  its ion and offset, as a bath's reference is). It doesn't depend on how the solution's
+  $`\mu^\circ`$ are anchored.
 - **a number**: $`V_F - \phi_{\mathrm{plane}}`$ at zero charge, in the model's own gauge
   ($`\bar\mu = \mu^\circ + RT\ln(c/c_{\mathrm{ref}}) + zF\phi`$). `vacuumZeroCharge` in `driftlet/kit`
   estimates one from a work function ([alignment guide](alignment.md)).

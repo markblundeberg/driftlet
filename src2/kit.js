@@ -23,9 +23,11 @@
 //   neutral alone, its levels set at the end through a Donnan step. compile translates it
 //   (api-definition.js). 1.x's bath(c, reference, drive) is refused.
 // - AgAgCl: AgCl + e⁻ = Ag + Cl⁻ at unit activities, Cl⁻'s level 1.13788 V above the wire's electrons
-//   (−μ°(AgCl)/F, μ°(AgCl) = −109.789 kJ/mol, Wagman et al. 1982, as 1.x's kit); SHE: H⁺ + e⁻ = ½H₂ at
+//   (−μ°(AgCl)/F, μ°(AgCl) = −109.789 kJ/mol, Wagman et al. 1982, as 1.x's kit); SHE: 2H⁺ + 2e⁻ = H₂ at
 //   1 bar, H⁺'s level at the wire's (μ°(H⁺) = μ°(H₂) = 0, the tables' convention). Each { equation,
-//   ion, offset }: offset = V_ion − V_wire.
+//   fixed, ion, offset }: offset = V_ion − V_wire; equation and fixed (the solids' and the gas's μ) in
+//   the device's grammar, so half(SHE.equation, SHE.fixed) is the same electrode as a half-reaction,
+//   and either spreads into a zero charge's vs: { ...AgAgCl, at: { 'Cl-': 1000 } }.
 // - waveforms, plain { t, values, repeat? } (piecewise linear; a step two points at one time; repeat:
 //   true repeats it with period t.at(−1) − t[0]), on the state's clock: pulse({ start, width,
 //   amplitude, rise = 0, base = 0 }), square({ high, low, period, duty = 0.5 }), triangle({ from, to,
@@ -147,9 +149,9 @@ export { KitError };
 /** @typedef {import('./live.js').LiveInfo} LiveInfo */
 /** @typedef {import('./live.js').LiveAnswer} LiveAnswer */
 /**
- * A kit electrode: its equation, the ion it exchanges, and the ion's level above the wire's electrons
- * (V): AgAgCl, SHE.
- * @typedef {{ readonly equation: string, readonly ion: string, readonly offset: number }} Electrode
+ * A kit electrode: its equation (the solids' and the gas's μ in fixed, J/mol), the ion it exchanges,
+ * and the ion's level above the wire's electrons (V): AgAgCl, SHE.
+ * @typedef {{ readonly equation: string, readonly fixed: Readonly<Record<string, number>>, readonly ion: string, readonly offset: number }} Electrode
  */
 /**
  * A half-reaction as half() writes it: electrons on one side, fixed participants at their μ (J/mol).
@@ -246,9 +248,9 @@ export function bath(c, opts) {
 }
 
 /** AgCl + e⁻ = Ag + Cl⁻: Cl⁻'s level 1.13788 V above the wire's electrons. @type {Electrode} */
-export const AgAgCl = Object.freeze({ equation: 'AgCl + e- = Ag + Cl-', ion: 'Cl-', offset: 109.789e3 / FARADAY });
-/** H⁺ + e⁻ = ½H₂ at 1 bar: H⁺'s level at the wire's. @type {Electrode} */
-export const SHE = Object.freeze({ equation: 'H+ + e- = 0.5 H2', ion: 'H+', offset: 0 });
+export const AgAgCl = Object.freeze({ equation: 'AgCl + e- = Ag + Cl-', fixed: Object.freeze({ AgCl: -109.789e3, Ag: 0 }), ion: 'Cl-', offset: 109.789e3 / FARADAY });
+/** 2H⁺ + 2e⁻ = H₂ at 1 bar: H⁺'s level at the wire's. @type {Electrode} */
+export const SHE = Object.freeze({ equation: '2 H+ + 2 e- = H2', fixed: Object.freeze({ H2: 0 }), ion: 'H+', offset: 0 });
 
 /**
  * A pulse on the state's clock: base, rising over rise to base + amplitude at start, held for width.
