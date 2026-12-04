@@ -203,3 +203,23 @@ test('polarization() at a port names each reaction by its equation, as at a face
   const p = polarization(r, { port: 'iron', x: 5e-4 }, [-0.6, -0.5]);
   assert.deepEqual(p.reactions.map((q) => q.equation), ['Fe2+ + 2 e- = Fe(s)', 'O2 + 2 H2O + 4 e- = 4 OH-']);
 });
+
+test('a c0 that isn\'t neutral in a strictly neutral region is refused at compile, naming the region, the charge and a balancing c0 (it compiled, and its cold advance failed on a current\'s error)', async () => {
+  const { compile } = await import('../src2/index.js');
+  const { FARADAY: F } = await import('../src2/constants.js');
+  const { aqueous, bath, tabulate } = kit;
+  const cell = (c0, region = {}) => { const k = region.fixedCharge ? 20 : 10; return { T: 298.15, library: [aqueous(['K+', 'Cl-'], { epsr: 0 })], regions: [{ name: 's', material: 'water', length: 1e-4, c0, ...region }],
+    contacts: { left: bath({ 'K+': k, 'Cl-': 10 }, { reference: 'Cl-', V: 0 }), right: bath({ 'K+': k, 'Cl-': 10 }, { reference: 'Cl-', V: 0 }) } }; };
+  const refused = (def, re) => assert.throws(() => compile(def), (e) => { assert.equal(e.name, 'DefinitionError'); assert.match(e.message, re); return true; });
+  refused(cell({ 'K+': 10, 'Cl-': 11 }), /^regions\[0\]\.c0: at x = 0 m its charge, Σ z·c0, is -1\.000 mol\/m³, but 'water' is strictly neutral \(ε = 0\) and every charged species there has a c0, so a cold start would begin off neutrality: make it neutral \(Cl- at 10 mol\/m³ there would balance it\), or leave one charged species' c0 out/);
+  // a profile off neutrality only in its middle: named where (the node nearest 5e-5)
+  const bump = tabulate((x) => 10 + 5 * Math.exp(-(((x - 5e-5) / 1e-5) * ((x - 5e-5) / 1e-5))), { x0: 0, x1: 1e-4, n: 101 });
+  refused(cell({ 'K+': bump, 'Cl-': 10 }, { grid: { hmax: 2e-6 } }), /^regions\[0\]\.c0: at x = [0-9.e-]+ m its charge/);
+  // a fixed charge counts: 10 mM of fixed anions balance K+ 10 alone
+  refused(cell({ 'K+': 10, 'Cl-': 10 }, { fixedCharge: -F * 10 }), /Σ z·c0 with the fixed charge, is -10\.00 mol\/m³, .*make it neutral \(balance it\)/);
+  // what stays: neutral (as a profile too, counter-ion matched), a fixed charge balanced, a counter-ion left out
+  for (const def of [cell({ 'K+': 10, 'Cl-': 10 }), cell({ 'K+': bump, 'Cl-': bump }, { grid: { hmax: 2e-6 } }), cell({ 'K+': 20, 'Cl-': 10 }, { fixedCharge: -F * 10 }), cell({ 'K+': bump }, { grid: { hmax: 2e-6 } })]) {
+    const dev = compile(def), a = dev.advance({ by: 1e-6 });
+    assert.ok(a.ok, a.reason);
+  }
+});

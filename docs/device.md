@@ -193,8 +193,10 @@ regions: [
     start is the profile sampled at the nodes, something else, and nothing warns: give the
     region a grid that resolves it.
   - **In a strictly neutral region, write a neutral `c0`** ($`\sum z\,c_0`$ plus the fixed charge
-    zero at every node). One that isn't neutral isn't refused, and what its cold `advance()`
-    answers isn't the device meant.
+    zero at every node, to $`10^{-9}`$ of its size), or leave one charged species' `c0` out to
+    have it follow neutrality. Where every charged species has a `c0` and they don't balance,
+    compile refuses, naming the node and a `c0` that would (a port's window holding a plate or an
+    electrode is exempt: what it holds balances it).
 - `velocity`: imposed flow toward +x, m/s (default 0). It carries every mobile species
   ($`D > 0`$) along with the fluid. It's uniform within the region: in strict 1D, incompressible
   flow is the same everywhere. A step in velocity at a face means solvent enters or leaves
