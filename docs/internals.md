@@ -1245,6 +1245,15 @@ to its store's own leaf. A storing row no readout names makes every `left` null 
 can't check (scaled by $`k`$, left scales by $`k`$ and profile by $`1/k`$), so the tests hold each
 profile leaf to its readout's derivative along the mode (`test2/api-linear-readouts.test.js`).
 
+Impedance's `profiles: true` reads its response through the same builder (`slotReadouts`, then
+`impedanceShapes`): each column's solution scaled to one volt of the driven terminal's δV (a held
+current's column divided by the δV̂ in its slot), its pins (each terminal's border unknown: a held
+voltage's δV̂, a held current's δ(I/F)) read as every input's drive part, so a held box's store and a
+hold's level move with the drive, and $`Mx`$ from the pencil's own `M` and `MV` stencils for a
+current-held terminal's charge. No left: a response has no dual. Its tests hold it to finite-length
+diffusion's closed form, to the current the point reports (the face's flux, a blocking plate's
+$`i\omega\,\delta Q`$) and to 1.x's profiles (`test2/impedance-profiles.test.js`).
+
 The physical pencil is $`-Jv = \lambda Mv`$. Each conserved direction from
 the drive's incidence matrix supplies an amount row $`w^\mathsf{T} M v=0`$.
 The weak-island row sum is shared with impedance and applies to both parts of the
