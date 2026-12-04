@@ -1047,8 +1047,15 @@ that projection, the state just after the jump with its impulse whole, and hands
 stable form in `history: { gaussFirst: true }`, so by 0 then on is the one call. The facade refuses
 a positive `by` that cannot move the clock or whose represented duration, $`(t_0 + \mathtt{by}) - t_0`$,
 differs from the request by more than 0.1%. The refusal gives the requested and represented durations,
-the clock's resolution at the start and a remedy. The accuracy promise for an accepted call is at
-its reported time.
+the clock's resolution at the start and a remedy, `retime(state, t)`, which moves every time a state
+carries (its BDF2 history's from its steps, which it keeps exactly) so that a continuation on the new
+clock steps as on the old. The cutoff guards a pulse's length, not accuracy: what rounding does to a
+state is set by the absolute rounding, the same for an accepted long `by` late on the clock, and the
+accuracy promise for an accepted call is at its reported time. Step ends within $`4\varepsilon|t|`$ of a
+breakpoint or the end land on it, so late on the clock a segment that short is one step, and a
+rejection of it that halving can't shorten refuses at once, naming the clock. A breakpoint less than
+half a step before the end or a landing has its own reading judged as a landing's, since the reading
+after the sliver to the end carries the sliver's resolution, far coarser than the readings scatter.
 
 Asked for (`chordFinish: true`, off by default), a point that passes its rows after a full step is confirmed by the chord
 correction, the last factor's, where that is below 1e-3 of `stepTol` and a quarter of the step before

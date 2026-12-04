@@ -39,6 +39,55 @@ function cell8() {
 // At 10⁶ s the clock lies in [2¹⁹, 2²⁰): its resolution is 2⁻³³ s, and 4ε·|t| is 7.6 of them.
 const late = 1e6, res = 2 ** -33;
 
+// F2. A breakpoint a hair before the end: the last step is a sliver (1.3e-26 s after steps of 3e-15 s),
+// and the end's currentResolution, which the promise counts in its scale, is that sliver's, 0.199 A/m²
+// against the plain call's 0.0057. The reverse diode behind 1e-12 Ω·m², a coarse fixed-step call's error
+// carried in (−1 → −1.1 V, steps of 2e-12 s to 5e-11 s), read at t1 = 1e-7/1024 s: plain, refused at 5.97×;
+// with the breakpoint 1 resolution or 1e-6 of t1 before t1, ok at 0.18× and 0.85×, the current
+// −0.0651 A/m² where the truth is −0.0991637 (test2/advance-promise.test.js), 34% off. (From steps of
+// 5e-12 s, +0.265, the wrong sign, at 2.2×.) The readings after a sliver scatter far less than that
+// resolution says: from one state at the breakpoint, single steps of 1e-26 to 1e-24 s read the current
+// within 1e-12 A/m² of each other, each saying 0.194. So the breakpoint's own reading, the end of a real
+// step, is judged as a landing's: refused now, at the breakpoint's time.
+test('a breakpoint a hair before the end: the end\'s current is judged on the real step before the sliver (rtol 1e-3)', () => {
+  const m = compileModel(diode({ Va: -1 })), s = ran(solve(m, null, { V: { left: -1 } }), 'steady'), t1 = 1e-7 / 1024, truth = -0.0991637;
+  const coarse = ran(advance(m, { ...s.state, time: 0 }, { V: { left: -1.1 } }, { t1: 5e-11, step: 2e-12 }), 'the coarse first call');
+  // (one resolution before t1, the code's own example of a breakpoint and an end apart in the last bit, 12/2 s
+  // and 600 × 0.01 s; 1e-6 of t1 before it, the same, below at nothing carried in)
+  const edge = up(t1, -1);
+  const r = advance(m, coarse.state, { V: { left: -1.1 }, R: { left: 1e-12 } }, { t1, rtol: 1e-3, breakpoints: [edge] });
+  if (r.ok) {
+    // (within 3× of rtol·|I| and a real step's resolution, the plain call's 0.0057 A/m²)
+    const I = r.state.terminals.left.current;
+    assert.ok(Math.abs(I - truth) <= 3 * (1e-3 * Math.abs(truth) + 1e-10 + 0.006), `ok with I = ${I} A/m², the truth ${truth}`);
+  } else assert.match(r.reason, new RegExp(`left's current: its estimated error .* at t=${String(edge).replace('.', '\\.')} is .*× its scale`));
+});
+
+// The same judgment at rtol 1e-3 and 1e-6 on a run with nothing carried in: the forward diode held at
+// 0.3 V, steps capped at 1e-9 s, a breakpoint 1 resolution or 1e-12 of t1 = 1e-8 s before it (a last step of
+// 1.7e-24 or 1e-20 s, its resolution 1.3e-6 A/m², 1000× a step's 1.3e-9). The end keeps its own verdict,
+// and the breakpoint's reading is judged on its real step's resolution: here it is the worse of the two,
+// so the call's verdict (currentPromise) is the breakpoint's, the end's beside it. Before, the end alone
+// on the sliver's scale, 7.3× the real step's at rtol 1e-6. (At 1e-6 of t1 before it, a last step of
+// 1e-14 s, the sliver moved the reading by 3e-8 A/m² and its estimate saw 7.5e-8: the end's own verdict
+// is the worse there, and stays.)
+test('a breakpoint a hair before the end: its reading is judged on its real step\'s resolution (rtol 1e-3 and 1e-6)', () => {
+  const m = compileModel(diode()), s0 = { ...ran(solve(m, null, { V: { left: 0.3 } }), 'steady').state, time: 0 }, t1 = 1e-8;
+  for (const rtol of [1e-3, 1e-6]) {
+    const plain = ran(advance(m, s0, { V: { left: 0.3 } }, { t1, rtol, maxStep: 1e-9, initialStep: 1e-9 }), `plain at rtol ${rtol}`);
+    for (const edge of [up(t1, -1), t1 * (1 - 1e-12)]) {
+      const r = ran(advance(m, s0, { V: { left: 0.3 } }, { t1, rtol, maxStep: 1e-9, initialStep: 1e-9, breakpoints: [edge] }), `with the breakpoint at rtol ${rtol}`);
+      const cp = r.diagnostics.currentPromise, end = r.state.terminals.left.currentResolution, real = plain.state.terminals.left.currentResolution;
+      assert.ok(r.state.lastStep < 1e-19, `the last step a sliver: ${r.state.lastStep} s`);
+      assert.ok(end > 300 * real, `the sliver's resolution ${end} against a step's ${real} A/m²`);
+      assert.equal(r.diagnostics.edgeReadings, 1, `rtol ${rtol}: the breakpoint's reading taken`);
+      assert.equal(cp.time, edge, `rtol ${rtol}: the verdict is the breakpoint's`);
+      assert.ok(cp.landing && cp.end >= 0 && cp.scale < 1.1 * plain.diagnostics.currentPromise.scale, `rtol ${rtol}: judged on scale ${cp.scale} against the plain call's ${plain.diagnostics.currentPromise.scale}`);
+      assert.ok(cp.ratio <= 1, `rtol ${rtol}: within its scale, ${cp.ratio}`);
+    }
+  }
+});
+
 // F5. Late on the clock a step ending within 4ε·|t| of a breakpoint or the end ends on it, so a segment
 // shorter than that is one step; rejected, it was proposed again at full length, 100,000 times, then "step
 // budget exhausted" (cell 8 at 1e6 s mid-transient, breakpoints 3, 7 or 9 resolutions apart: 269 steps,

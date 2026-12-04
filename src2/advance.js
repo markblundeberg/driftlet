@@ -418,10 +418,13 @@
 // closes over a chain of calls as over one (to 1e-15 of the plates' charge). A time within
 // a few ulps of an interior breakpoint is that breakpoint, reported once, on its left at a jump.
 // Exact breakpoints and the call's end each keep their own reading. A positive record.every that
-// cannot advance the starting clock is refused. A step ending within 4ε·|t| of a breakpoint or the end
-// ends on it (the clock's rounding where drive samples and trace times live), so late on the clock a
-// segment that short is one step; a rejected step that halving can't bring out of that window refuses at
-// once, naming the clock and retime() (2.0/review-dec3d's F5).
+// cannot advance the starting clock is refused. A breakpoint less than half a step before the end or a
+// landing has its reading judged as a landing's too, the end or landing keeping its own: the reading after
+// it follows a sliver step, whose resolution, counted in the promise's scale, is far coarser than its
+// readings scatter, so a carried error hid in it (2.0/review-dec3d's F2, at the loop). A step ending
+// within 4ε·|t| of a breakpoint or the end ends on it (the clock's rounding where drive samples and
+// trace times live), so late on the clock a segment that short is one step; a rejected step that halving
+// can't bring out of that window refuses at once, naming the clock and retime() (F5).
 // (Recording by chunks restarted the step at every call: the Stage 3 draft's Fe CV took 40,598
 // steps for a point a millivolt, recorded here in 1,708, against 1,145 unrecorded.)
 //
@@ -2505,8 +2508,30 @@ function attemptRun(model, state, drive, options, control, leases) {
     // next step ended where this one did: 56 of 65 clocks refused, the groundwork review's finding 2)
     if (!(fixed && landed && Math.abs(endTau - proposal) > rounding)) stepIndex++;
     if (stepWatch.ends) stepWatch.ends.push(end);
+    const readsBefore = diagnostics.landingReadings ?? 0;
     if (recorded) record(h, qStep, denseTrace, hBefore);
     bookCharge(h, qStep);
+    // (a breakpoint a hair before the call's end or a landing: the reading there follows a sliver step, and
+    // its resolution, which the promise counts in the scale, is that sliver's, far coarser than a step's
+    // and far coarser than the readings really scatter (from one state, single steps of 1e-26 to 1e-24 s
+    // read the reverse diode's current within 1e-12 A/m² of each other, each saying 0.19). The reading at
+    // the breakpoint, the end of a real step, is judged as a landing's, and the end keeps its own verdict:
+    // what the sliver moves, its estimate carries (the forward diode at rest, a last step of 1e-14 s: the
+    // reading moved 3e-8 A/m², the estimate 7.5e-8). Judged on the sliver alone, the reverse diode behind R with a coarse
+    // call's error carried in, a breakpoint 1 resolution or 1e-6 of t1 before t1, passed 34% off where the
+    // plain call refuses at 5.97×, once with the wrong sign: 2.0/review-dec3d's F2)
+    if (hitEdge && promised && !fixed && (diagnostics.landingReadings ?? 0) === readsBefore) {
+      const ahead = (recorded && trace.next < recorded.length ? recorded[trace.next] : t1) - time;
+      if (ahead > 0 && ahead < Math.max(h, intended) / 2) {
+        const r = finalReading(true);
+        if (r) {
+          judgeLanding(r);
+          diagnostics.edgeReadings = (diagnostics.edgeReadings ?? 0) + 1;
+          // (the step loop's last reading, re-read on the λ refreshed here, as after a landing's)
+          if (readable) sc.read(old, readLast, driveRate(older.V, old.V, h));
+        }
+      }
+    }
     if (hitEdge) {
       edge++;
       turns = []; turnSign = 0; sinceTurn = 0; lastFlip = -Infinity; period = 0;
