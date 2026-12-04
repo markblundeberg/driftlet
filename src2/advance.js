@@ -1667,17 +1667,19 @@ function attemptRun(model, state, drive, options, control, leases) {
   const newtonFloor = Math.min(1e-6, 1e-2 * kappa * (opts.atol + stepRtol));
   // the norm's state part between two samples, b against a (potentials in thermal units, each stored
   // amount against its own scale; byChange's change is c's since the step's start)
-  function statesError(a, b, c) {
+  // (e: b's own error, a = b − e, read to first order: each potential's gap e itself, each store's change
+  // S_x(b)·e from b's slopes, linearChanges below, and no evaluation of a; Milne's storageGap)
+  function statesError(a, b, c, e = null) {
     errorWhere = '';
     floorLimited = false;
-    changes(a, b, dStore, dPlate);
+    if (e) linearChanges(b, e, dStore); else changes(a, b, dStore, dPlate);
     let error = 0;
     for (let r = 0; r < L.n; r++) {
       if (!potRow[r]) continue;
       // Potential error in thermal units; keep the comparison independent of the absolute
       // reference of a chemical level or of the voltage gauge (its weight, above: a level's concentrationAtol,
       // a potential's excursion since the promise began, b's own included)
-      const gap = (b.u[r] - a.u[r]) + (b.uLo[r] - a.uLo[r]);
+      const gap = e ? e[r] : (b.u[r] - a.u[r]) + (b.uLo[r] - a.uLo[r]);
       const ratio = Math.abs(gap) / (kappa * (opts.atol + stepRtol) * weightOf(r, b) || Number.MIN_VALUE);
       if (ratio > error) errorWhere = L.keys[r];
       error = Math.max(error, ratio);
@@ -1685,7 +1687,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     for (const st of L.stores) {
       if (st.row < 0 && st.terminal < 0) continue;
       const j = st.index;
-      const size = Math.max(Math.abs(a.ws.amount[j]), Math.abs(b.ws.amount[j]));
+      const size = Math.max(Math.abs(e ? b.ws.amount[j] - dStore[j] : a.ws.amount[j]), Math.abs(b.ws.amount[j]));
       // (errorScale 'change': rtol of the amount's change over the step, at least the step Newton's
       // resolution of it, 64·levelTol of the amount)
       // ('change' sums over the steps to rtol of each amount's change over the run, a bound at the end
@@ -1700,6 +1702,22 @@ function attemptRun(model, state, drive, options, control, leases) {
       }
     }
     return error;
+  }
+  // each store's change under a small change v of the unknowns, to first order at an evaluated point: its
+  // slopes (∂S/∂input) times each input's form along v (the drive held)
+  function linearChanges(point, v, into) {
+    const slopes = point.ws.slopes;
+    for (const st of L.stores) {
+      let d = 0;
+      for (let k = 0; k < st.inputs.length; k++) {
+        const { slots, weights } = st.inputs[k].form;
+        let w = 0;
+        for (let q = 0; q < slots.length; q++) w += weights[q] * v[slots[q]];
+        d += slopes[st.offset + k] * w;
+      }
+      into[st.index] = d;
+    }
+    return into;
   }
   function estimate() {
     currentLimited = false;
@@ -1743,7 +1761,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   // through the step's own factor, e = J⁻¹·a·(the gap's rows) (step-equation.js storageRows, one
   // substitution), which gives the potentials theirs and leaves a stiff or algebraic row only the error
   // its coupling gives it (Shampine's filter); its norm is statesError between the trial and the trial
-  // less e. (The predictor through the unknowns read their third derivative, a level's ln-amount's,
+  // less e, read to first order from the trial's own evaluation (each potential's gap e, each store's change
+  // S_x·e), the trial less e never evaluated: an evaluation a step less (2.0/speed-build). (The predictor through the unknowns read their third derivative, a level's ln-amount's,
   // not the amounts': u‴ = S‴/S − 3S′S″/S² + 2(S′/S)³, and where an amount swings tenfold, on the
   // Brusselator's cycle, the gap had the wrong sign on its slow limb.) The gap reads g·S‴: the
   // predictor's own error h·H·HH/6 (H = h + h₁, HH = H + h₂) plus its history's, the step's committed
@@ -1795,6 +1814,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   // rtol 1e-3 and 7.3e-6 at 1e-4, as rtol (step doubling 7.1e-5 at 1e-3).
   const milne = !fixed && method === 'bdf2' && opts.errorEstimate === 'milne';
   const oldest = milne ? sample(model) : null, pred = milne ? sample(model) : null, filtered = milne ? sample(model) : null;
+  // (Milne's e at the last estimate: filtered, the trial less e, is read from it, never evaluated)
+  const milneE = milne ? new Float64Array(L.n) : null, gradStep = milne ? new Float64Array(L.n) : null;
   // (ΔP of the last two accepted steps, and their charge floors)
   const passed = milne ? [new Float64Array(nextV.length), new Float64Array(nextV.length)] : null, passedFloor = [0, 0];
   // (each store's change and each terminal charge's over the last two accepted steps, the predictor's
@@ -1881,7 +1902,13 @@ function attemptRun(model, state, drive, options, control, leases) {
     // (an estimate wants two digits: the factor's first substitution, no refinement)
     try { op.solve(B.rhs, B.sol, { rtol: 1e-6, atol: 0, xtol: Infinity, maxSteps: 0, allowRefactor: false }); } catch { return NaN; }
     for (let k = 0; k < L.n; k++) if (!Number.isFinite(B.sol[k])) return NaN;
-    return statesError(perturbed(filtered, candidate, B.sol, -1), candidate, candidate);
+    // (the trial less e, read to first order from the trial's own evaluation: its potentials' gaps are e, its
+    // stores' changes S_x·e, statesError's linear form. Evaluated instead, it was an evaluation a step, 9% of
+    // the axon's under promise: false, for an estimate that wants two digits, where e is κ·rtol of a thermal
+    // unit and the second order is that much of the first: 2.0/speed-build. The step's current check reads
+    // its current there the same way, the step loop's, milneE)
+    for (let k = 0; k < L.n; k++) milneE[k] = B.sol[k];
+    return statesError(null, candidate, candidate, milneE);
   }
   // Milne's quadratic predictor through the last three accepted states at the step's end, into (u, uLo),
   // as a pair: old + l₁·(older − old) + l₀·(oldest − old), the weights summing to one, each difference
@@ -2738,7 +2765,10 @@ function attemptRun(model, state, drive, options, control, leases) {
       sc.read(candidate, readNow, rate);
       // (the check against: the half steps' end, or Milne's predictor)
       const check = fixed ? null : lastInfo.milne ? milneCheck : fine;
-      if (check) sc.read(check, readFine, rate);
+      // (Milne's filtered check, the trial less e, unevaluated: its reading to first order, I − ∇I·e, for the
+      // terminals that get that far, below)
+      const linearCheck = check !== null && check === filtered;
+      if (check && !linearCheck) sc.read(check, readFine, rate);
       for (let t = 0; t < nT; t++) passage(t, h, end);
       for (let t = 0; t < nT; t++) {
         const r = readNow[t] / readLast[t], size = Math.abs(readNow[t]);
@@ -2754,6 +2784,12 @@ function attemptRun(model, state, drive, options, control, leases) {
         if (olderValid) {
           const d1 = (readNow[t] - readLast[t]) / h, d0 = (readLast[t] - readOlder[t]) / hOlder, kappa = (readNow[t] * 2 * (d1 - d0)) / ((h + hOlder) * d1 * d1);
           if (!(kappa > 0.5)) continue;
+        }
+        if (linearCheck) {
+          sc.gradient(candidate, t, gradStep);
+          let d = 0;
+          for (let k = 0; k < L.n; k++) d += gradStep[k] * milneE[k];
+          readFine[t] = readNow[t] - d;
         }
         if (!check || Math.abs(readNow[t] - readFine[t]) < 0.1 * z * size) { zetaOf[t] = z; rhoOf[t] = opts.rtol + currentAtol[t] / size; zeta = Math.max(zeta, z); }
       }
