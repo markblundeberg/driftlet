@@ -82,9 +82,10 @@ test('a left solve that fails is named, never read as a zero: refused under the 
     const landed = warned(advance(m, s0, c, { t1: 1e-6, errorControl: 'local', record }), 'at a landing, \'local\'');
     for (const n of names) {
       const tr = landed.trace.terminals[n];
-      assert.ok(Number.isNaN(tr.currentError[0]) && Number.isFinite(tr.currentError[1]) && Number.isFinite(landed.state.terminals[n].currentError), `${n}: ${tr.currentError}`);
+      // (row 0 the call's start, read before any refresh the plant reaches: its estimate the carried one's)
+      assert.ok(Number.isFinite(tr.currentError[0]) && Number.isNaN(tr.currentError[1]) && Number.isFinite(tr.currentError[2]) && Number.isFinite(landed.state.terminals[n].currentError), `${n}: ${tr.currentError}`);
     }
-    assert.ok(Math.abs(landed.trace.terminals.electrode.current[0]) > 1e3, `the landing's current, the ledger's: ${landed.trace.terminals.electrode.current[0]}`);
+    assert.ok(Math.abs(landed.trace.terminals.electrode.current[1]) > 1e3, `the landing's current, the ledger's: ${landed.trace.terminals.electrode.current[1]}`);
   } finally {
     p.restore();
   }

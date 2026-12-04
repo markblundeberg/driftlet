@@ -72,24 +72,24 @@ test('the Fe cell stepped from 10 to 2 mV above rest: its decay judged against i
   assert.ok(s1.ok, s1.reason);
   const r = advance(m, { ...s1.state, time: 0 }, { V: { left: E + 0.002 } }, { t1: 40, record: { every: 1 } });
   assert.ok(r.ok, r.reason);
-  const T = r.trace.terminals.left;
+  const T = r.trace.terminals.left; // (row n at t = n s: row 0 the call's start)
   for (const [ts, I] of Object.entries(STEP_REF)) {
-    const n = Number(ts) - 1, err = T.current[n] - I;
+    const n = Number(ts), err = T.current[n] - I;
     assert.ok(Math.abs(err) <= 3 * T.currentScale[n], `t ${ts}: ${T.current[n]} against ${I}, ${(Math.abs(err) / T.currentScale[n]).toFixed(3)}× its scale`);
     if (Math.abs(err) > 0.1 * T.currentScale[n]) assert.ok(Math.abs(T.currentError[n] / err - 1) < 0.15, `t ${ts}: currentError ${T.currentError[n]} against ${err}`);
   }
   // the decay, to 17 s: a decay opens no passage, rtol·|I| (it approaches zero, but as I·Ï/İ² ≥ 1/2)
-  for (const t of [1, 10, 17]) assert.ok(Math.abs(T.currentScale[t - 1] / own(T, t - 1) - 1) < 1e-9, `t ${t}: ${T.currentScale[t - 1]} against rtol·|I| ${own(T, t - 1)}`);
+  for (const t of [1, 10, 17]) assert.ok(Math.abs(T.currentScale[t] / own(T, t) - 1) < 1e-9, `t ${t}: ${T.currentScale[t]} against rtol·|I| ${own(T, t)}`);
   // its approach as a line from about 17 s, through the zero at 24 s (1.9e-7 A/m², 5.5e-9 off: 27× rtol·|I|), and
   // L/|İ_z| ≈ 10 s past it: judged against its own passage, the current where the approach became a line,
   // ~1.8e-5 A/m², not the 3.2e-3 it decayed from
   for (const t of [18, 23, 24, 25, 33]) {
-    const L = passage(T, t - 1);
+    const L = passage(T, t);
     assert.ok(L > 1.6e-5 && L < 2.0e-5, `t ${t}: the passage ${L} A/m²`);
   }
-  assert.ok(Math.abs(T.current[23] - STEP_REF[24]) > 3 * own(T, 23), 'at the zero rtol·|I| alone would not hold it');
+  assert.ok(Math.abs(T.current[24] - STEP_REF[24]) > 3 * own(T, 24), 'at the zero rtol·|I| alone would not hold it');
   // and after it, rtol·|I| again
-  for (const t of [34, 40]) assert.ok(Math.abs(T.currentScale[t - 1] / own(T, t - 1) - 1) < 1e-9, `t ${t}: past the passage`);
+  for (const t of [34, 40]) assert.ok(Math.abs(T.currentScale[t] / own(T, t) - 1) < 1e-9, `t ${t}: past the passage`);
 });
 
 test('a turn-on from zero (A1\'s diode ramped from 0 V) and the fall after its peak: each landing\'s scale rtol·|I| of its own size', () => {
@@ -102,6 +102,8 @@ test('a turn-on from zero (A1\'s diode ramped from 0 V) and the fall after its p
   const r = dev.advance({ from: dev.solve(), by: 1e-6, V: { right: ramp({ from: 0, to: 0.5, duration: 0.5e-6 }) }, record: { every: 0.25e-6 } });
   assert.ok(r.ok, r.reason);
   const T = r.trace.terminals.right;
-  assert.ok(Math.abs(T.current[1]) > 1400 && Math.abs(T.current[3]) < 900, `${T.current}`);
-  T.current.forEach((_, n) => assert.ok(Math.abs(T.currentScale[n] / own(T, n) - 1) < 1e-9, `t ${r.trace.t[n]}: ${T.currentScale[n]} against rtol·|I| ${own(T, n)}`));
+  assert.ok(Math.abs(T.current[2]) > 1400 && Math.abs(T.current[4]) < 900, `${T.current}`); // (row 0 the call's start)
+  // (row 0, the call's start, has no step and so no resolution: its scale rtol·|I| + atol alone)
+  assert.ok(Number.isNaN(T.currentResolution[0]) && Math.abs(T.currentScale[0] / (rtol * Math.abs(T.current[0]) + atol) - 1) < 1e-9, `row 0: ${T.currentScale[0]}`);
+  T.current.forEach((_, n) => assert.ok(n === 0 || Math.abs(T.currentScale[n] / own(T, n) - 1) < 1e-9, `t ${r.trace.t[n]}: ${T.currentScale[n]} against rtol·|I| ${own(T, n)}`));
 });

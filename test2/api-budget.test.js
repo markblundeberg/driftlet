@@ -143,7 +143,7 @@ test('advance budgetMs under the promise: a chain of frames ends within the prom
     assert.equal(r.ok, true, r.reason);
     if (r.done) break;
     r = dev.advance({ from: r, to: T, budgetMs: 3, record: { times: [T / 4, T / 2, T].filter((s) => s > r.time) } });
-    if (r.trace) times.push(...r.trace.t);
+    if (r.trace) times.push(...r.trace.t.slice(1)); // (row 0 each frame's start, the frame before's end)
     frames++;
   }
   assert.ok(frames > 3, `${frames} frames`);

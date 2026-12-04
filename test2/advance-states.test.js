@@ -35,8 +35,9 @@ test('the diode ramped to 0.5 V: its state\'s carried error read at the end, wit
   // the right contact's current at each landing against the same call at rtol 1e-7 (54,199 steps; the rtol-1e-6
   // run within 7e-7 A/m² of it): within 3·(rtol·|I| + currentAtol + its resolution)
   const ref = [396.076454364552, 1440.9817479123838, 858.714753336908, 858.7147533368831], T = r.trace.terminals.right;
-  assert.deepEqual(r.trace.t, [0.25e-6, 0.5e-6, 0.75e-6, 1e-6]);
-  ref.forEach((I, n) => {
+  assert.deepEqual(r.trace.t, [0, 0.25e-6, 0.5e-6, 0.75e-6, 1e-6]); // (row 0 the call's start: the landings are rows 1–4)
+  ref.forEach((I, k) => {
+    const n = k + 1;
     const err = T.current[n] - I, scale = 1e-3 * Math.abs(I) + 1e-10 + T.currentResolution[n];
     assert.ok(Math.abs(err) <= 3 * scale, `t ${r.trace.t[n]}: ${T.current[n]} against ${I}, ${(Math.abs(err) / scale).toFixed(3)}× its scale`);
     // and its own estimate, where the error is 100 times the reference's own (7e-7 A/m²): at 0.25 µs and at the
@@ -46,7 +47,7 @@ test('the diode ramped to 0.5 V: its state\'s carried error read at the end, wit
     // under κ = √rtol it never is: review-dec3b's F6)
     if (Math.abs(err) > 7e-5) assert.ok(T.currentError[n] / err > 0.5 && T.currentError[n] / err < 1.25, `t ${r.trace.t[n]}: currentError ${T.currentError[n]} against the error ${err}`);
   });
-  assert.ok(ref.filter((I, n) => Math.abs(T.current[n] - I) > 7e-5).length === 2, 'two landings judged');
+  assert.ok(ref.filter((I, k) => Math.abs(T.current[k + 1] - I) > 7e-5).length === 2, 'two landings judged');
 });
 
 // The CsF | NaCl free-diffusion junction (C1's, 2.0/perf-traces finding 1) on 100 cells of 4 µm: Cs⁺ and F⁻ at

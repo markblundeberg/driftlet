@@ -166,7 +166,9 @@ test('a conductor with three terminals: each current read from the state, Kirchh
   assert.ok(Math.abs(sum) <= all.reduce((p, t) => p + t.currentResolution, 0) + 1e-12 * Math.abs(T.wire.current), `the currents sum to ${sum}`);
   const D = 1e-7, p = ran(advance(m, { ...a.state, carried: undefined }, drive, { t1: 1e-5 + D, maxStep: D / 64, record: { at: [1e-5 + D / 2, 1e-5 + D] } }), 'the span');
   for (const k of ['left', 'wire']) {
-    const c = p.trace.terminals[k].current, S = (T[k].current + 4 * c[0] + c[1]) / 6, P = p.trace.terminals[k].passed[1] / D;
+    // (row 0 the call's start: the state's own reading there, T's)
+    const c = p.trace.terminals[k].current, S = (c[0] + 4 * c[1] + c[2]) / 6, P = p.trace.terminals[k].passed[2] / D;
+    assert.ok(Math.abs(c[0] - T[k].current) <= 1e-9 * Math.abs(T[k].current), `${k}: row 0 ${c[0]} against the state's ${T[k].current}`);
     assert.ok(Math.abs(S - P) <= 1e-10 * Math.abs(S), `${k}: the readings integrate to ${S}, the charge passed ${P}`);
   }
 });

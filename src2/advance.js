@@ -431,8 +431,22 @@
 //
 // options.record, { every: Δt } or { at: [t, …] } (times on the state's clock, t0 < t ≤ t1; t1 is
 // always the last), asks a trace: result.trace = { t, terminals: { name: { V, current, passed } },
-// total: { name: passed over the call }, impulses }, at each time. A refused call returns the trace
-// to where it stopped.
+// total: { name: passed over the call }, impulses }, at the call's start and at each time. A refused
+// call returns the trace to where it stopped.
+// Row 0 is the call's start, always (K3; 1.x's recorder kept the start frame): t0, the state at t0⁺,
+// after a jump's projection where the call starts on one: V the new drive's, passed[0] the jump's
+// impulse whole, so a chain of traces draws the jump between the last call's end and this row. Its
+// current is the state's reading there (never 0, also under promise: false, where no step ledger exists
+// yet; NaN where the reading can't be made), with the carried error's reading as its currentError and
+// no resolution (NaN: no step). It isn't judged as a landing: its error is the state's, carried in, and
+// a call continuing a carried-in state doesn't refuse at t0 before it steps (the end and the landings
+// are judged as ever). record.at still takes times after t0 only (t0 is row 0 anyway). A chain of calls
+// therefore repeats each joint's time: the last row of one call (t_k, its end, its current read from
+// the left) and the first of the next (t_k⁺, the same state where no jump is there, the same reading
+// but for a kink in the drive, whose displacement C·ΔV̇ it shows). To join traces into one curve,
+// drop each later call's row 0, or keep it where the joint jumps (its V or current differs): the
+// jump is then drawn as a vertical step, which is what happened. (A difference quotient across the
+// joint divides by zero time: that is the jump, not a sample.)
 // Each is landed on within the one call, the step that would cross it cut to end there (and one
 // less than two steps away reached in two even steps); no breakpoint: the BDF2 history and the step
 // control carry on through it, a cut step's successor the step the control had proposed. V is the
@@ -1941,6 +1955,48 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
   }
 
+  // The trace's first row, the call's start t0⁺ (recordStart, K3): the state there after a jump's
+  // projection, every call, as 1.x's recorder kept the start frame. V the drive's (the new drive's after a
+  // jump) or the unknown; current the state's reading there, readLast where the promise read it (at the
+  // start, or after its jump), else read now (promise: false, where no step ledger exists yet; one
+  // factorization, on the reading form's own plan, so the steps are the unrecorded call's to the bit);
+  // NaN where it can't be read, never 0 or a guess; its currentError the carried error's reading there
+  // (λ at the state, as errorsAt reads it), its resolution NaN (no step), its scale the promise's; passed
+  // the jump's impulse whole (0 without one). Not judged as a landing: the carried error is the state's,
+  // and a call continuing a carried-in state mustn't refuse at t0 before it steps.
+  let startRecorded = false;
+  function recordStart() {
+    startRecorded = true;
+    const current = new Float64Array(nT).fill(NaN), error = new Float64Array(nT).fill(NaN);
+    if (promised) {
+      if (readable) { current.set(readLast); errorsAt(old, error, rateAfter(time)); }
+    } else {
+      // (on a step equation and a reader of its own, as carry.js reads a carried state: refreshed on the
+      // call's own, the reading form's binding left the call's later steps other than the unrecorded
+      // call's, 569 against 493 on the Fe CV, diverging at its 22nd step)
+      const own = stepEquation(model, model.drive(), storagePlan(model), opts, { iterations: 0, factorizations: 0 });
+      try {
+        const reader = stateCurrent(model, own), usable = reader.refresh(old).usable;
+        if (reader.state.factored) diagnostics.factorizations++;
+        if (usable) reader.read(old, current, rateAfter(time));
+      } finally {
+        own.release();
+      }
+    }
+    trace.t.push(time);
+    for (let k = 0; k < nt; k++) {
+      trace.V[k].push((L.terminalSlot[k] >= 0 ? old.u[L.terminalSlot[k]] + old.uLo[L.terminalSlot[k]] : old.V[k]) * model.VT);
+      trace.current[k].push(current[k]);
+      if (promised) {
+        trace.currentError[k].push(error[k]);
+        trace.currentResolution[k].push(NaN);
+        trace.currentScale[k].push(scaleOf(current[k], k));
+      }
+      trace.passed[k].push(trace.passedNow[k]);
+    }
+    if (trace.probe) trace.samples.push(trace.probe({ modelKey: model.key, u: old.u, uLo: old.uLo, driveSample: old.V, time, status: dtLast > 0 || impulses.length ? 'stepped' : state?.status ?? 'initial' }));
+  }
+
   // A record time inside a step (promise: false: dense, above), read from the step's own interpolant,
   // the polynomial of its formula's order, rather than landed on. A BDF2 step's: each terminal's passed
   // charge the quadratic through the last two steps' charges, P(t_{n−1}) = −ΔQ_prev, P(t_n) = 0,
@@ -2334,6 +2390,8 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (failed) return failed;
     jumpedOnly = true;
   }
+  // (the trace's row at t0⁺: here where no step follows, else after the first pass's jump, below)
+  if (trace && !(time < t1)) recordStart();
   for (let attempts = 0; time < t1; attempts++) {
     if (control.budget && diagnostics.accepted > 0) {
       const elapsed = wallClock() - control.budget.start;
@@ -2357,6 +2415,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       const failed = jumpHere(limit - tau);
       if (failed) return failed;
     }
+    if (trace && !startRecorded) recordStart();
     // (approaching a record time less than two steps away, two even steps reach it, not a step and a
     // sliver: the sliver's ratio to the step after it passed BDF2's bound of 2, and that step fell
     // back to BE and was rejected, 423 times in the Fe CV recorded every mV, against 11 unrecorded)
