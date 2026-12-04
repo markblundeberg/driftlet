@@ -24,23 +24,30 @@ const ironLib = () => {
   return lib;
 };
 const reactions = [{ equation: 'Fe2+ + 2 e- = Fe(s)', fixed: { 'Fe(s)': 0 }, k0: 5e-6, alpha: 0.5 }];
-const iron = (rx, c, zeroCharge) => ({
-  T: 298.15, library: [ironLib()],
-  regions: [{ name: 'film', material: 'water', length: 1e-3, c0: { 'Na+': 500, 'Cl-': 500 + 2 * c, 'Fe2+': c } }],
-  ports: { iron: { region: 'film', terminal: 'e-', V: 0, area: 1e3, capacitance: { C: 0.2, zeroCharge }, reactions: rx } },
-  grid: { hmin: 2e-5, hmax: 2e-5 },
-});
+// (split: the film in two regions, the port in the first, so the face between them is a row two
+// half-boxes share, as at the drop template's rings)
+const iron = (rx, c, zeroCharge, split = false) => {
+  const c0 = { 'Na+': 500, 'Cl-': 500 + 2 * c, 'Fe2+': c };
+  return {
+    T: 298.15, library: [ironLib()],
+    regions: split ? [{ name: 'film', material: 'water', length: 5e-4, c0 }, { name: 'far', material: 'water', length: 5e-4, c0 }] : [{ name: 'film', material: 'water', length: 1e-3, c0 }],
+    ports: { iron: { region: 'film', terminal: 'e-', V: 0, area: 1e3, capacitance: { C: 0.2, zeroCharge }, reactions: rx } },
+    grid: { hmin: 2e-5, hmax: 2e-5 },
+  };
+};
 
 test('a trace species beside a port\'s reaction starts cold: the run is the one from the same state carried in from the reactionless device', () => {
-  for (const [c, zeroCharge] of [[1e-6, -0.4], [1e-6, 0]]) {
-    const cold = ran(compile(iron(reactions, c, zeroCharge)).advance({ by: 0.1 }), `cold, Fe2+ ${c}, zeroCharge ${zeroCharge}`);
+  for (const [c, zeroCharge, split] of [[1e-6, -0.4], [1e-6, 0], [1e-6, -0.4, true]]) {
+    const cold = ran(compile(iron(reactions, c, zeroCharge, split)).advance({ by: 0.1 }), `cold, Fe2+ ${c}, zeroCharge ${zeroCharge}${split ? ', split' : ''}`);
     // (the second route, the template's workaround: the reactionless device's cold solve, which holds
     // every seed, carried into the device with the reaction)
-    const idle = compile(iron([], c, zeroCharge)), dev = idle.edit({ 'ports/iron/reactions': reactions });
+    const idle = compile(iron([], c, zeroCharge, split)), dev = idle.edit({ 'ports/iron/reactions': reactions });
     const warm = ran(dev.advance({ from: dev.carry(idle.solve()), by: 0.1 }), 'carried');
     for (const s of ['Fe2+', 'Na+', 'Cl-']) {
       const e = most(cold.c[s], warm.c[s]) / Math.max(...warm.c[s]);
-      assert.ok(e < 1e-9, `${s} at zeroCharge ${zeroCharge}: the cold run is ${e.toExponential(2)} of its peak from the carried one`);
+      // (one root: a different one would differ at order one. The two runs' steps may differ, by their
+      // first: the split film's are 1.9e-9 of the peak apart, the single film's identical)
+      assert.ok(e < 1e-6, `${s} at zeroCharge ${zeroCharge}: the cold run is ${e.toExponential(2)} of its peak from the carried one`);
     }
     assert.ok(Math.max(...cold.c['Fe2+']) > 10 * c, 'and the iron dissolved: Fe2+ above its seed');
   }

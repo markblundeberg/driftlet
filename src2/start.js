@@ -405,16 +405,24 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
     for (const st of stores) {
       if (!(st.row >= 0 && st.row < n) || !(st.seed > 0) || !st.law.inverse || st.inputs.length !== 1 || st.charge === 0 || st.isotherm) continue;
       if (closedFree.has(st.row) || held(st.row) || (chargeBox.get(st.gauss) ?? []).some((o) => o.isotherm)) continue;
-      chargedSeed.set(st.row, chargedSeed.has(st.row) ? null : st); // (a row two stores share keeps tier 3's level)
+      if (!chargedSeed.has(st.row)) chargedSeed.set(st.row, []);
+      chargedSeed.get(st.row).push(st);
     }
   }
+  // (a row two stores share, the half-boxes either side of a face between two regions, at the level
+  // that holds their seeds' total, which is what the projection keeps there: declined, the drop
+  // template's rings left every Fe²⁺, OH⁻ and H⁺ stretch, which runs through their faces, at zero affinity)
   const chargedLevel = (r) => {
-    const st = chargedSeed.get(r), f = st.inputs[0].form, j = Array.from(f.slots).indexOf(r);
+    const own = chargedSeed.get(r), st = own[0], f = st.inputs[0].form, j = Array.from(f.slots).indexOf(r);
     if (j < 0) return false;
     u[r] = 0;
+    uLo[r] = 0;
     const rest = affine(st.inputs[0], u, uLo, Vhat, acc);
     u[r] = (st.law.inverse(st.params, st.seed) - rest) / f.weights[j];
-    uLo[r] = 0;
+    if (own.length > 1) {
+      const total = own.reduce((t, o) => t + o.seed, 0);
+      u[r] = bisect((eta) => { u[r] = eta; return total - own.reduce((t, o) => t + storeAmount(o), 0); }, u[r]);
+    }
     return Number.isFinite(u[r]);
   };
   for (let changed = true; changed;) {
@@ -424,7 +432,7 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
       const open = Array.from(c.rows).filter((r) => !known[r]);
       if (open.length !== 1) continue;
       const r = open[0], j = c.rows.indexOf(r), members = D.stretches.lists[D.stretches.id[r]];
-      if (seeds && members.every((m) => chargedSeed.get(m)) && members.every(chargedLevel)) {
+      if (seeds && members.every((m) => chargedSeed.has(m)) && members.every(chargedLevel)) {
         for (const m of members) known[m] = 1;
         changed = true;
         continue;
