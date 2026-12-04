@@ -620,3 +620,57 @@ test("demos/frumkin.html: its theory is the simulation's, as the page says", asy
     assert.ok(Math.abs(far - 1) < 1e-4 * (1 - u0), `${E} V: the plane's level ${u0}, and back out ${far}`);
   }
 });
+
+test('demos/hydrogen.html: the three routes against their steady theory, the Tafel slopes and the volcano, as the page says', async () => {
+  const { FARADAY } = await import('../src2/index.js');
+  const { steady, sweep, volcano, exchange, Es, dGs, MECHS, electrode, Cface, face } = await pageTheory(text('hydrogen.html'), ['steady', 'sweep', 'volcano', 'exchange', 'Es', 'dGs', 'MECHS', 'electrode', 'Cface', 'face']);
+  // the simulated currents and coverages against the theory: 4e-6 (the most at 4.6 A/cm², 4.002e-6 there:
+  // 1.x's 3.75e-6, and 2.5e-7 the face's 20 nV, the double layer 2.0 needs under a surface)
+  for (const mech of ['volmer', 'heyrovsky', 'tafel']) {
+    for (const dG of [-0.2, 0.1, 0.3]) {
+      sweep(dG, mech).forEach((s, j) => {
+        const th = steady(Es[j], dG, mech);
+        assert.ok(Math.abs(s.i - th.i) < 4.05e-6 * Math.max(Math.abs(th.i), 1e-6) && Math.abs(s.theta / th.theta - 1) < 4e-6, `${mech} ${dG} ${Es[j]}: ${s.i} vs ${th.i}`);
+      });
+    }
+  }
+  // the volcano's points: 1e-7
+  for (const mech of ['volmer', 'heyrovsky', 'tafel']) {
+    volcano(mech).forEach((v, j) => {
+      const th = exchange(dGs[j], mech);
+      assert.ok(Math.abs(v / th - 1) < 1e-7, `${mech} ${dGs[j]}: ${v} vs ${th}`);
+    });
+  }
+  // the Tafel slopes (mV per decade, from ±2 mV): a slow Volmer step 118 on a weak binder and 40 on a strong
+  // one (θ near 1), the mirror image of a slow Heyrovsky step's 40 on a weak binder, which bends up through
+  // 118 as the surface fills; a slow Tafel step 29.7, then its limit on a full surface, 2F k_T e^{ΔG/kT}
+  const slope = (E, dG, mech) => 4 / Math.log10(steady(E - 0.002, dG, mech).i / steady(E + 0.002, dG, mech).i);
+  assert.ok(Math.abs(slope(-0.25, 0.2, 'volmer') - 118.3) < 0.2);
+  assert.ok(Math.abs(slope(-0.1, -0.2, 'volmer') - 40) < 1 && steady(-0.1, -0.2, 'volmer').theta > 0.9);
+  assert.ok(Math.abs(slope(-0.075, 0.2, 'heyrovsky') - 39.5) < 0.3 && steady(-0.075, 0.2, 'heyrovsky').theta < 0.01);
+  assert.ok(Math.abs(slope(-0.29, 0.2, 'heyrovsky') - 118) < 6);
+  assert.ok(Math.abs(slope(-0.4, 0.2, 'heyrovsky') - 139) < 1 && Math.abs(steady(-0.4, 0.2, 'heyrovsky').x - 0.9) < 0.01); // (the acid's supply)
+  // the mirror: the Volmer route at −ΔG the Heyrovsky route at +ΔG, the same current, covered and bare swapped
+  for (const E of [0.05, -0.1, -0.2, -0.3, -0.4]) {
+    const a = steady(E, -0.2, 'volmer'), b = steady(E, 0.2, 'heyrovsky');
+    assert.ok(Math.abs(a.i / b.i - 1) < 1e-9 && Math.abs(a.theta + b.theta - 1) < 1e-9, `mirror at ${E}`);
+  }
+  // the Tafel route's limit, i₀(1 + e^{ΔG/kT})²: 1.06 i₀ at platinum's −0.09 eV (i₀ from ±1 mV, so 1e-3)
+  for (const dG of [-0.09, 0, 0.1]) assert.ok(Math.abs(steady(-1, dG, 'tafel').i / exchange(dG, 'tafel') / (1 + Math.exp((dG * FARADAY) / (8.314462618 * 298.15))) ** 2 - 1) < 1e-3, `tafel limit ${dG}`);
+  assert.ok(Math.abs(slope(-0.075, 0.2, 'tafel') - 29.7) < 0.3);
+  const lim = 2 * FARADAY * MECHS.tafel.T * Math.exp((-0.2 * FARADAY) / (8.314462618 * 298.15));
+  assert.ok(Math.abs(steady(-0.6, -0.2, 'tafel').i / lim - 1) < 1e-3 && steady(-0.6, -0.2, 'tafel').theta > 0.99);
+  // the volcano: exactly symmetric about 0 for every route, its legs a decade per 118 meV (per 59 for the Tafel route)
+  for (const mech of ['volmer', 'heyrovsky', 'tafel']) for (const d of [0.05, 0.15, 0.25]) assert.ok(Math.abs(exchange(d, mech) / exchange(-d, mech) - 1) < 1e-6, `${mech} ±${d}`);
+  const leg = (mech) => 100 / Math.log10(exchange(0.2, mech) / exchange(0.3, mech)); // meV per decade
+  assert.ok(Math.abs(leg('heyrovsky') - 118.3) < 1.5 && Math.abs(leg('volmer') - 118.3) < 1.5 && Math.abs(leg('tafel') - 59.2) < 1, `${leg('heyrovsky')} ${leg('tafel')}`);
+  // the face, next to no capacitance (driftlet holds a surface only on a double layer): uncharged at
+  // equilibrium (its zero charge at E = 0, the acid's φ 0 there), and its diffuse layer at −0.4 V taking
+  // "no more than 20 nV of the potential from the steps", on every route
+  const { compile } = await import('../src2/index.js');
+  for (const mech of ['volmer', 'heyrovsky', 'tafel']) {
+    const dev = compile(electrode(0.1, mech)), rest = dev.solve({ V: { left: 0 } }), hard = dev.solve({ from: rest, V: { left: -0.4 } });
+    const psi = hard.interfaces[face].diffuse.right.psi;
+    assert.ok(Cface === 1e-7 && Math.abs(rest.electrodes[face].charge) < 1e-20 && Math.abs(psi) < 2e-8 && Math.abs(psi) > 1e-9, `${mech}: ${rest.electrodes[face].charge} C/m² at rest, ψ ${psi} V at −0.4 V`);
+  }
+});
