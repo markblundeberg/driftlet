@@ -104,7 +104,9 @@ jobs:
   stress2:
     # 2.0's random devices (src2, bench2/families.js) against bench2/stress.json, each result judged
     # by check(r) and test2/consistency.js, in a persistent chunk-1 LPT pool of four processes.
-    # Node 24: bench2/stress.json is saved on 22, and every verdict is the same under both.
+    # Node 24: bench2/stress.json is saved on 22, and every verdict is the same under both, but for
+    # semi 38's decay check, listed from 24: it reads λ to about 1e-7, the platforms' spread, under a
+    # tolerance its twin sizes smaller (2.0/rest-start).
     needs: changes
     if: needs.changes.outputs.has_v2 == 'true'
     runs-on: ubuntu-latest
