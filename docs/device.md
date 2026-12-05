@@ -1848,7 +1848,9 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   the regions on its two sides, a gate or a surface species by its name, a terminal by its name;
   closed amounts are kept in moles. What has no match starts cold, said in the warning
   `carry.restart` (`r.restarted`); a held voltage's stored charge that the carry moved is said in
-  `carry.charge`. The state keeps its drive and its clock.
+  `carry.charge`. The state keeps its drive and its clock: each terminal its kind and value (held at
+  a voltage, at a current, or at a source behind R), so a solve from it that names nothing solves
+  the new device at the state's own drive, as `solve({ from })` does on its own device.
   ([Internals](internals.md#carry-regrid-and-edit-on-the-slice) has the rules.)
 
 A change of temperature comes with its materials, as one edit:

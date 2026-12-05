@@ -1062,11 +1062,10 @@ test("demos/solar.html: check() at open circuit books every pair and the light's
 });
 
 // "the same cell on a grid twice as fine, whose currents and charges must agree to 1%": at open
-// circuit the finer grid's state is solved from the coarse one carried there, and carry() loses the
-// terminal's current drive (it holds the carried V), so the left current comes out ~8e-3 A/m² where
-// it is 0 (repro: a state held at I, carried to dev.regrid() or dev.edit() and solved with no controls,
-// is held at its V). Reported 5 Dec 2026 with the solar port; a todo until carry keeps the drive.
-test('demos/solar.html: check() at open circuit passes its grid item', { todo: 'carry() drops a current drive (the solar port\'s report)' }, async () => {
+// circuit the finer grid's state is solved from the coarse one carried there, held at I = 0 as the
+// coarse one is. (Until 5 Dec 2026 carry() lost the current drive and held the carried V, so the left
+// current came out ~8e-3 A/m² where it is 0, read as a change of 1: a false FAIL, the solar port's report.)
+test('demos/solar.html: check() at open circuit passes its grid item', async () => {
   const { curve, operating, NA } = await pageTheory(text('solar.html'), ['curve', 'operating', 'NA']);
   const { check } = await import('../src2/kit.js');
   const kf = 1 / (10 ** -6.2 * NA), report = check(operating(600, 1, kf, curve(400, 0, kf).J).oc);

@@ -20,7 +20,11 @@
 //
 // carry(model, state, { from }?) → { ok, state, warnings, carried } or { ok: false, reason, warnings }:
 // the state of another device (from, or found among the devices model was made from by regrid, edit
-// or a drive variant) mapped onto model. A state of model itself comes back as it is. The rules:
+// or a drive variant) mapped onto model. A state of model itself comes back as it is. Onto another
+// device each terminal keeps the kind of drive the state's device held it at (V, I, or V behind R with
+// its R), as a call that names nothing keeps it (atCall): the state lands on the variant of model's
+// family that drives it so, unless model is itself a variant that switched that terminal (keptDrive).
+// The rules:
 //   1. Every unknown of model is matched by what it means, never by its index: a node's (φ̂, a
 //      species' level, a port's gate, surface level or coverage) by its region's name, its fraction
 //      along that region and its species, port, gate or surface species by name, linear between the
@@ -380,11 +384,25 @@ export function carry(model, state, { from } = {}) {
     if (own) return said(carryBetween(model, own, state));
     const old = from ? stateModel(from, state) : origin(model, state);
     if (!old) return told(model.spec, { ok: false, reason: `carry: the state's device (its key ${state.modelKey}) is not one this device was made from by regrid, edit or a drive's variant: pass it, carry(model, state, { from: itsModel })` });
-    return said(carryBetween(model, old, state));
+    return said(carryBetween(keptDrive(model, old), old, state));
   } catch (error) {
     if (error instanceof CarryError) return told(model?.spec, { ok: false, reason: `carry: ${error.message}` });
     throw namedError(model?.spec, error);
   }
+}
+
+// Onto another device, each terminal keeps the kind of drive the state's device held it at (I; V
+// behind R, its R), as a call that names nothing keeps it: the variant of model's family that holds it
+// so. A terminal model itself switched (a variant given by hand) keeps model's kind. (Onto model's root
+// kind, a state held at I came back held at its V: I = 0.99936 after a regrid, the solar port's report
+// of 5 Dec 2026, and kit check()'s grid item read a false FAIL at every open circuit.)
+function keptDrive(model, old) {
+  const root = familyOf(model).root, kinds = {};
+  model.terminals.forEach((t, k) => {
+    const ot = old.terminals.find((q) => q.name === t.name);
+    if (ot && sameKind(kindOf(t), kindOf(root.terminals[k])) && !sameKind(kindOf(ot), kindOf(t))) kinds[t.name] = kindOf(ot);
+  });
+  return Object.keys(kinds).length ? variant(model, kinds) : model;
 }
 
 // A state of old onto model (the contract's rules). Kinds alone (old and model one family's, the

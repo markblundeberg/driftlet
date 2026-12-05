@@ -1583,7 +1583,10 @@ each value replacing what's there whole; the grid, a terminal's drive and a regi
 as other verbs' jobs (regrid; a control of the call; a cold start).
 
 `carry(model, state)` maps a state of the device model was made from (found through regrid's, edit's
-and the variants' lineage, or `{ from }`):
+and the variants' lineage, or `{ from }`). Onto another device it keeps each terminal's kind of drive,
+landing on the variant of model's family that holds it as the state's device did (unless model is a
+variant that switched that terminal itself), so a solve that names nothing keeps the state's drive;
+`dev.carry(state)` of a state of its own family returns it as it is:
 
 | What changed | What carry keeps | How |
 | --- | --- | --- |
