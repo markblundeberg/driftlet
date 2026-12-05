@@ -203,7 +203,11 @@ and a space (`2 e-`); names may start with digits (`3He`).
   its kinetics: `{ ...half('Fe3+ + e- = Fe2+'), k0, alpha }`.
 - **`level(r, half)`** is the electronic level the couple implies at each node, as an electron
   voltage: where an electrode exchanging electrons by that couple would sit in equilibrium with
-  the local composition. It's the couple's redox level (`NaN` where a participant is absent; see
+  the local composition. It's the couple's redox level (`NaN` where a participant is absent, and
+  refused, naming it, where one is absent at every node: inside an insertion host Li⁰ is the species
+  and Li⁺ none, so `half('Li+ + e- = Li')` has no electron level there, and the refusal writes out
+  Li⁺'s own level in equilibrium with the host's lithium and electrons,
+  $`V_{\mathrm{Li}^+} = (\mu_\mathrm{Li} - \bar\mu_{e^-})/F`$, with its code; see
   [reading level diagrams](visualization.md)). With `{ standard: true }` every species is at its
   reference concentration instead, at its standard level $`\mu^\circ + zF\phi`$ (`r.muStd`; a
   neutral species' $`\mu^\circ`$ alone).
@@ -481,7 +485,8 @@ level diagram:
   - Each line has a colour `role` (`'electron'` for e⁻, `'cation'` (holes too), `'anion'`,
     `'redox'`, `'phi'`) and a `slot` within it, so a colour follows its species whichever lines
     are shown (`speciesRole(r, name)`, or `speciesRole(dev.definition, name)`, gives a species'
-    own). A couple is its equation and its `fixed`, so one equation at two fixed μ is two levels,
+    own; a neutral's is `'neutral'`, the muted ink: it has no line of its own here, but its
+    concentration drawn beside the diagram takes it). A couple is its equation and its `fixed`, so one equation at two fixed μ is two levels,
     labelled with them.
   - Undefined values are `NaN` (break the line there), and doubled interface nodes share an x, so
     steps draw as vertical lines. The arrays are copies, free to edit in place.
@@ -699,7 +704,9 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
   `{ ms, failed, start, reason?, error?, warnings? }`: how long it took, where it started
   (`'from'` warm, `'carried'`, `'cold'`, `'stepped'`), the call's reason when it failed, and
   `error` for a wrong change, which is refused alone. `ready` is the first solve's promise, and
-  `onresult(result, info)` is called with each new result.
+  `onresult(result, info)` is called after every step: with each new result, and on a failure with
+  the last good one and `info.failed` and `info.reason`, so a page that listens only there sees a
+  failure (one that ignores `info.failed` redraws what it had; `result` is `null` before any).
 - Changes run one at a time. Queued `set()` and `edit()` calls run together, with edits in order
   and controls merged. For consecutive queued `define()` calls, only the latest definition is
   compiled and solved, and all those callers receive that answer. The initial solve, drive and

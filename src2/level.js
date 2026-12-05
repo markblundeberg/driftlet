@@ -84,6 +84,10 @@ export function levelOf(r, reaction, standard, zOf) {
     }
   }
   need(nuE !== 0, `level: ${JSON.stringify(equation)} has no electrons`);
+  // (a participant at no node: the level is NaN everywhere, refused by name; asked before the charge
+  // balance, which can't read an absent species' charge off the result)
+  const nowhere = terms.filter((t) => t.name !== 'e-' && fixed[t.name] === undefined && !r.mu[t.name].some(Number.isFinite));
+  if (nowhere.length) throw new KitError(absentEverywhere(r, equation, terms, fixed, nowhere, zOf));
   // (unbalanced, its level wouldn't move with φ as a level must)
   need(charge === 0, `level: ${JSON.stringify(equation)} isn't charge-balanced (Σ ν z = ${charge} across it)`);
   for (let g = 0; g < n; g++) {
@@ -92,5 +96,35 @@ export function levelOf(r, reaction, standard, zOf) {
     for (const p of parts) s += p.nu * p.mu[g];
     out[g] = s / (nuE * FARADAY);
   }
+  // (each participant somewhere, but never all at one node: NaN everywhere, said)
+  need(out.some((v) => !Number.isNaN(v)), `level: no node of this result holds every participant of ${JSON.stringify(equation)} together (${terms.filter((t) => t.name !== 'e-' && fixed[t.name] === undefined).map((t) => `'${t.name}'`).join(', ')}, each somewhere), so its electron level is NaN everywhere`);
   return out;
+}
+
+// The refusal of a couple one of whose species is at no node of the result (an insertion host's
+// 'Li+ + e- = Li': Li⁰ is the species there, Li⁺ is none). level() is an electron's level, −μ̄_e/F,
+// which needs every participant's μ̄ locally, so none is made up. Where one species alone is missing,
+// its own level in equilibrium with the rest is what was likely meant (the host's ion level,
+// V_Li⁺ = (μ_Li − μ̄_e⁻)/F): written out, with the code that reads it off the result.
+function absentEverywhere(r, equation, terms, fixed, nowhere, zOf) {
+  const names = nowhere.map((t) => `'${t.name}'`).join(', ');
+  const head = `level: ${names} ${nowhere.length > 1 ? 'are' : 'is'} at no node of this result, so the electron level of ${JSON.stringify(equation)} (−μ̄_e/F where the couple is in equilibrium with the local composition) is NaN everywhere`;
+  if (nowhere.length > 1) return head;
+  // μ̄_X = −(Σ_{j≠X} ν_j μ̄_j + Σ fixed)/ν_X; an ion's voltage V_X = μ̄_X/(z_X F)
+  const X = nowhere[0], z = zOf?.(X.name), ion = Number.isInteger(z) && z !== 0, scale = ion ? X.nu * z : X.nu;
+  const others = terms.filter((t) => t !== X), fixedSum = others.reduce((q, t) => q + (fixed[t.name] !== undefined ? t.nu * fixed[t.name] : 0), 0);
+  const sym = (t) => (t.name === 'e-' || (zOf?.(t.name) ?? 1) !== 0 ? `μ̄_${t.name}` : `μ_${t.name}`);
+  const coef = (c) => (Math.abs(c) === 1 ? '' : `${Number(Math.abs(c).toPrecision(6))} `);
+  let text = '', code = '';
+  // (the positive terms first: (μ_Li − μ̄_e⁻)/F)
+  const species = others.filter((t) => fixed[t.name] === undefined).map((t) => ({ t, c: -t.nu / scale })).sort((a, b) => (b.c > 0) - (a.c > 0));
+  for (const { t, c } of species) {
+    text += `${text ? (c < 0 ? ' − ' : ' + ') : c < 0 ? '−' : ''}${coef(c)}${sym(t)}`;
+    code += `${code ? (c < 0 ? ' - ' : ' + ') : c < 0 ? '-' : ''}${Math.abs(c) === 1 ? '' : `${Number(Math.abs(c).toPrecision(6))} * `}r.mu[${JSON.stringify(t.name).replaceAll('"', "'")}][k]`;
+  }
+  const k0 = -fixedSum / scale;
+  if (k0 !== 0) { text += ` ${k0 < 0 ? '−' : '+'} ${Number(Math.abs(k0).toPrecision(6))} J/mol`; code += ` ${k0 < 0 ? '-' : '+'} ${Number(Math.abs(k0).toPrecision(6))}`; }
+  const what = ion ? `V_${X.name} = (${text})/F` : `μ̄_${X.name} = ${text}`;
+  const read = ion ? `r.x.map((_, k) => (${code}) / FARADAY)` : `r.x.map((_, k) => ${code})`;
+  return `${head}. ${ion ? `${X.name}'s own level` : `${X.name}'s own μ̄`} where the rest are, in equilibrium with them (an insertion host's ion level, where the neutral is the species), is ${what}: ${read}`;
 }

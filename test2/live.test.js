@@ -80,6 +80,38 @@ test('a change the warm solve fails is solved cold; an invalid one keeps the las
   dev.close();
 });
 
+// A failure reaches the one callback a copied recipe uses: onresult is called on a failed change too,
+// with the last good result and info { failed: true, reason }, so a page that listens only on onresult
+// sees it (it redraws the last good result, and says why where it reads info.failed). Until 5 Dec 2026
+// onresult was skipped on a failure, and a slider page that read only onresult showed nothing at all,
+// not even in the console: AGENTS.md's second-worst failure, one that never reaches the page.
+test('a failed change calls onresult with the last good result and info { failed: true, reason }', async (t) => {
+  const seen = [];
+  const dev = live(diode(), { onresult: (r, info) => seen.push([r, info]) });
+  const good = await within(dev.ready);
+  assert.equal(seen.length, 1);
+  // both the warm solve and the cold one fail: the last good result, failed, with both reasons
+  failing(t, 2);
+  const lost = await within(dev.set({ V: { right: 0.55 } }));
+  assert.ok(lost.info.failed, JSON.stringify(lost.info));
+  assert.equal(seen.length, 2, 'onresult was called on the failure');
+  const [r, info] = seen[1];
+  assert.equal(r, good.result, 'with the last good result');
+  assert.equal(info.failed, true);
+  assert.match(info.reason, /made to fail; and from cold: made to fail/);
+  t.mock.restoreAll();
+  // a change refused alone (no solve made): its error is the reason too
+  const bad = await within(dev.set({ V: { right: 'high' } }));
+  assert.ok(bad.info.failed);
+  assert.equal(seen.length, 3);
+  assert.equal(seen[2][0], good.result);
+  assert.ok(seen[2][1].failed && /V\.right is a number/.test(seen[2][1].reason), JSON.stringify(seen[2][1]));
+  // and the next good change, as before
+  const ok = await within(dev.set({ V: { right: 0.2 } }));
+  assert.ok(!ok.info.failed && seen.length === 4 && seen[3][0] === ok.result && seen[3][1].failed === false);
+  dev.close();
+});
+
 test('an invalid definition reports its error instead of a result', async () => {
   for (const worker of [false, nodeWorker]) {
     const dev = live({ ...diode(), T: undefined }, { worker });
@@ -183,15 +215,15 @@ test("an onresult that throws is reported and doesn't stop the device; set() cop
   dev.close();
 });
 
-test('when nothing has converged, ready and onresult get no result, not the failed try', async (t) => {
+test('when nothing has converged, ready and onresult get no result, not the failed try (onresult with null, failed, its reason)', async (t) => {
   failing(t, Infinity);
   const seen = [];
-  const dev = live(diode(), { onresult: (r) => seen.push(r) });
+  const dev = live(diode(), { onresult: (r, info) => seen.push([r, info.failed, info.reason]) });
   const r = await within(dev.ready);
   assert.equal(r.result, null);
   assert.ok(r.info.failed && r.info.reason === 'made to fail', JSON.stringify(r.info));
   assert.equal(dev.result, null);
-  assert.deepEqual(seen, []);
+  assert.deepEqual(seen, [[null, true, 'made to fail']]);
   // and a set() after it is solved cold (there is no last state to start from)
   t.mock.restoreAll();
   const s = await within(dev.set({ V: { right: 0.1 } }));

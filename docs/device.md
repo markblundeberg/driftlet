@@ -865,7 +865,8 @@ It is a driven source, not a reservoir: its rate doesn't depend on the quasi-Fer
 there is no stimulated emission in it, and detailed balance with the light (Shockley–Queisser's)
 appears only if you add radiative recombination yourself. A light's flux is the definition's:
 to change it, `dev.edit({ 'light/sun/flux': 2e-3 })`, and [carry](#regrid-edit-and-carry) the
-state over. ([Internals](internals.md#light-on-the-slice) has the second-law book that counts what
+state over. A flux or rate of 0 is dark: the device is the one without the source, to the last bit,
+and its `light[name]` reads 0, so a light slider reaches 0 and an edit darkens a device. ([Internals](internals.md#light-on-the-slice) has the second-law book that counts what
 the light brings in, and its reciprocity with the dark device's response.)
 
 ## Contacts
@@ -1848,7 +1849,9 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   the regions on its two sides, a gate or a surface species by its name, a terminal by its name;
   closed amounts are kept in moles. What has no match starts cold, said in the warning
   `carry.restart` (`r.restarted`); a held voltage's stored charge that the carry moved is said in
-  `carry.charge`. The state keeps its drive and its clock.
+  `carry.charge`. The state keeps its drive and its clock: each terminal its kind and value (held at
+  a voltage, at a current, or at a source behind R), so a solve from it that names nothing solves
+  the new device at the state's own drive, as `solve({ from })` does on its own device.
   ([Internals](internals.md#carry-regrid-and-edit-on-the-slice) has the rules.)
 
 A change of temperature comes with its materials, as one edit:
@@ -1875,7 +1878,7 @@ nodes at one x.
 | `ports[name]` | what a port does along its window ([above](#what-a-result-reports)) |
 | `bulkReactions[k]` | `{ path, equation, rate, total, regions }`: the net forward rate at every node (mol/(m³·s)), and its total through the cross-section |
 | `light[name]` | `{ rate, total }`: what each light source generates, its events per node (mol/(m³·s); `NaN` outside its material) and their total through the cross-section, as `bulkReactions` read |
-| `amounts` | what the device conserves at its drive, each `{ label, amount, closed }`: the label in the definition's words (Ag \| AgNO₃ \| Ag's `"NO3- in region 'cell'"`; a trap's per-node states summed by region, on a 1 µm bar `"X0 + X- in region 'n' (each node's own, summed)"`; a terminal's charge as `"Q/F on port 'plate'"`, its charge over F, so mol/m² beside the rest, where `r.terminals.plate.charge` is Q in C/m²), the amount (mol/m²), and `closed`, false where a held current moves it (a plate charging). Compare one result's with another's, or let `check(r)` do it |
+| `amounts` | what the device conserves at its drive, each `{ label, amount, closed }`: the label in the definition's words (Ag \| AgNO₃ \| Ag's `"NO3- in region 'cell'"`; a trap's per-node states summed by region, on a 1 µm bar `"X0 + X- in region 'n' (each node's own, summed)"`; a terminal's charge as `"Q/F on port 'plate'"`, its charge over F, so mol/m² beside the rest, where `r.terminals.plate.charge` is Q in C/m²), the amount (mol/m²), and `closed`, false where a held current moves it (a plate charging). It follows the drive, not the verb: `[]` where the drive conserves nothing (every species' stretch open to a terminal held at a voltage: an insertion host at a held cell voltage), for a solve and an advance alike; hold a terminal at a current and what it exchanges is kept. Compare one result's with another's, or let `check(r)` do it |
 | `electrodes['A\|B']` | each conductor's face, by its name: the metal's `charge` (C/m²), its edge cell against the Debye length, and what its reactions `draw` across an analytic layer (each entry a reaction, by its index on the face and its `equation`, and a `species`) |
 | `electrolytes[k]` | each region of one cation and one anion: per node, the salt's `c`, `t0plus`, `conductivity` (S/m) and `thermodynamicFactor` |
 | `gridLayers`, `resolution`, `layers`, `neutralBulk`, `mixtures` | indicators: each charged layer's cell against its Debye length and estimated error; each analytic layer's reach; a neutral bulk's onset frequency; a Maxwell–Stefan region's velocity |

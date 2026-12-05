@@ -2386,13 +2386,15 @@ function lightOf(def, species, speciesIndex, materials, materialIndex, grid, geo
     need(to > from, `${path}: [from, to] = [${from}, ${to}] holds nothing`);
     const toward = ldef.toward === undefined ? '+x' : ldef.toward;
     need(toward === '+x' || toward === '-x', `${path}.toward must be '+x' or '-x'`);
+    // (0 is dark: a box that takes no light has no channel, features.js light, so a source at 0 is the
+    // no-light device's, channel for channel; a light slider reaches 0 and an edit darkens a device)
     let kind, flux = 0, alpha = 0, rate = 0;
     if (ldef.rate !== undefined) {
       need(ldef.flux === undefined && ldef.alpha === undefined, `${path}: give a uniform rate, or Beer–Lambert's flux and alpha, not both`);
       need(ldef.toward === undefined, `${path}.toward: a uniform rate has no direction`);
-      kind = 'uniform'; rate = positive(ldef.rate, `${path}.rate (mol/(m³·s))`);
+      kind = 'uniform'; rate = nonNegative(ldef.rate, `${path}.rate (mol/(m³·s), 0 is dark)`);
     } else {
-      kind = 'beer'; flux = positive(ldef.flux, `${path}.flux (photons, mol/(m²·s))`); alpha = positive(ldef.alpha, `${path}.alpha (1/m)`);
+      kind = 'beer'; flux = nonNegative(ldef.flux, `${path}.flux (photons, mol/(m²·s), 0 is dark)`); alpha = positive(ldef.alpha, `${path}.alpha (1/m)`);
     }
     // (through a cross-section a beam's flux is per area at the face it enters by: none enters a point)
     if (kind === 'beer' && geometry.type !== 'planar') need(crossSection(geometry).at(toward === '+x' ? from : to) > 0, `${path}: the light enters at x = ${toward === '+x' ? from : to} m, where the cross-section is 0 (a sphere's centre): no photons enter there`);

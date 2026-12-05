@@ -66,7 +66,9 @@
 //   voltage −μ̄_e/F at which the couple is in equilibrium with the local composition (its redox level):
 //   Σ ν μ̄ = 0 solved for μ̄_e from r.mu and fixed; with standard, each species at its reference
 //   concentration (μ° + zFφ, from r.Vstd; a neutral one's μ° from r.muStd). NaN where
-//   a participant is absent. A kit electrode ({ ion, offset }: AgAgCl, SHE) reads r.V[ion] − offset.
+//   a participant is absent; refused, naming it, where one is at no node (an insertion host's Li⁺:
+//   the refusal writes out its own level in equilibrium with the rest, (μ_Li − μ̄_e⁻)/F, and its code),
+//   or where none holds them all together. A kit electrode ({ ion, offset }: AgAgCl, SHE) reads r.V[ion] − offset.
 //   r is a 2.0 result (its mu, V, Vstd); a participant's charge is its device's (the result knows its
 //   device), or for a copy of a result read from it (V = μ̄/(zF)), refused if its μ̄ is 0 exactly at
 //   every node (no charge shows: an equilibrium cell's ion at a wire at 0 V); the equation refused if

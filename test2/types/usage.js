@@ -538,7 +538,7 @@ export function usage({ driftlet, kit, plot }) {
   // --- live (its answers are promises, which test2/live.test.js holds; here its shape, and the info's type)
   /** @param {import('driftlet/kit').LiveInfo} info */
   const told = (info) => { num(info.ms, 'LiveInfo.ms'); bool(info.failed, 'LiveInfo.failed'); };
-  const lv = kit.live(diodeDef, { budgetMs: 12, promise: false, onresult: (r, info) => { told(info); need(r.ok, 'onresult gets a result'); } });
+  const lv = kit.live(diodeDef, { budgetMs: 12, promise: false, onresult: (r, info) => { told(info); need(info.failed || (r !== null && r.ok), 'onresult gets a result, or on a failure the last good one (null before any)'); } });
   keys(lv, { set: 1, edit: 1, define: 1, advance: 1, ready: 1, result: 1, device: 1, close: 1 }, 'live');
   need(lv.ready instanceof Promise && lv.result === null, 'live: ready a promise, no result yet');
   /** @type {Promise<import('driftlet/kit').LiveAnswer>[]} */

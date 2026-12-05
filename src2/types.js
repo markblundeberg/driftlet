@@ -321,9 +321,11 @@
  */
 
 /**
- * The solver's numbers: solve's iterations, advance's accepted and rejected steps, a budget's
- * account; the rest by name, unknown here.
- * @typedef {{ iterations?: number, accepted?: number, rejected?: number, factorizations?: number,
+ * The solver's numbers: the work the call did, its Newton iterations and factorizations summed over
+ * every run (a solve's warm attempt, cold retries, drive ramp, light or charge homotopy stages and
+ * refinement, runs counting them; an advance's over its steps), advance's accepted and rejected steps,
+ * a budget's account; the rest by name, unknown here.
+ * @typedef {{ iterations?: number, accepted?: number, rejected?: number, factorizations?: number, runs?: number,
  *   budget?: { budgetMs: number, elapsed: number, stopped?: boolean, spent?: boolean, [detail: string]: unknown },
  *   promise?: string, [detail: string]: unknown }} Diagnostics
  */
@@ -431,7 +433,8 @@
  * terminals, interfaces and ports by name; bulkReactions; light by source name, each { rate (per node,
  * mol/(m³·s): its events, NaN outside its material), total (mol/(m²·s)) }; amounts, what the device
  * conserves at its drive, each { label (in the definition's words), amount (mol/m²), closed (false
- * where a held current moves it) }; the indicators (electrodes by face name 'A|B'); time (s).
+ * where a held current moves it), [] where the drive conserves nothing (every stretch open to a terminal
+ * held at a voltage), a solve's and an advance's alike at one drive }; the indicators (electrodes by face name 'A|B'); time (s).
  * @typedef {{ x: number[], phi: number[], mu: Record<string, number[]>, c: Record<string, number[]>, V: Record<string, number[]>,
  *   Vstd: Record<string, number[]>, muStd: Record<string, number[]>, flux: Record<string, number[]>, region: number[],
  *   terminals: Record<string, TerminalReadout>, interfaces: Record<string, InterfaceReadout>, ports: Record<string, PortReadout>,

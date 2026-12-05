@@ -945,7 +945,10 @@ export class CompiledDevice {
     }
     need(isObj(s) && s.u instanceof Float64Array && s.modelKey !== undefined, 'carry: give a state (r.state) or a result (r)');
     let raw;
-    if (stateModel(this.#model, s)) raw = calling('carry', this.#meta, () => carry2(this.#model, s));
+    // (a state of this device's own family comes back as it is, at its own drive: carried onto the
+    // definition's drive kind, a state held at I came back held at its V)
+    const own = stateModel(this.#model, s);
+    if (own) raw = calling('carry', this.#meta, () => carry2(own, s));
     else {
       const from = this.#ancestors.find((m) => stateModel(m, s));
       need(from, "carry: the state is of a device this one wasn't made from (carry maps a state onto a regrid or an edit of its own device, keeping its physical quantities): compile this device's definition and solve it cold");

@@ -27,8 +27,10 @@
 // and all their promises resolve with its answer. The initial solve, set()/edit() batches and each
 // advance() keep their places in order. ready is the first solve's promise (cold, the definition's own drive); result the last good result; device the device
 // (a CompiledDevice, or with worker a WorkerDevice: its results are rebuilt here and take every helper).
-// onresult(result, info) is called with each new result (not on a failure), and a throw in it is
-// reported (reportError, or console.error) without stopping the device. close() stops the worker; every
+// onresult(result, info) is called after every step: with each new result, and on a failure with the
+// last good one (null before any) and info { failed: true, reason }, so a page that listens only there
+// sees the failure (one that ignores info.failed redraws what it had). A throw in it is reported
+// (reportError, or console.error) without stopping the device. close() stops the worker; every
 // promise owed, and every call after, resolves failed.
 // Without a worker, each step waits a macrotask first (setTimeout 0), so the page paints and takes
 // input between solves. budgetMs bounds an advance frame; a solve runs to its answer (in a worker it
@@ -78,7 +80,7 @@ const callControls = (drive) => Object.fromEntries(KINDS.filter((k) => Object.ke
  * @property {number} ms the step's wall time
  * @property {boolean} failed true where the change wasn't answered: the result is the last good one
  * @property {'from' | 'carried' | 'cold' | 'stepped'} [start] how the answer was reached
- * @property {string} [reason] the call's reason, where it failed
+ * @property {string} [reason] why, where it failed (the call's reason, or a change's error)
  * @property {string} [error] a wrong change, refused alone
  * @property {import('./types.js').Warning[]} [warnings] the answer's warnings
  * @property {boolean} [done] an advance frame's: false where its budget stopped it short of to
@@ -104,7 +106,8 @@ const callControls = (drive) => Object.fromEntries(KINDS.filter((k) => Object.ke
  * together. With worker (true, a Worker-like object or a function returning one) the device runs in a
  * Web Worker (driftlet/worker).
  * @param {import('./types.js').Definition} def
- * @param {{ worker?: any, onresult?: (result: LiveResult, info: LiveInfo) => void, budgetMs?: number, promise?: boolean }} [opts]
+ * @param {{ worker?: any, onresult?: (result: LiveResult | null, info: LiveInfo) => void, budgetMs?: number, promise?: boolean }} [opts]
+ *   onresult: called after every step, on a failure too (the last good result, null before any; info.failed, info.reason)
  * @returns {Live}
  */
 export function live(def, opts) {
@@ -186,16 +189,20 @@ export function live(def, opts) {
         const info = { ms: now() - t0, ...out.info, failed: !out.result };
         if (out.result) api.result = out.result;
         if (!out.result) {
-          if (out.reason) info.reason = out.reason;
+          // (reason always, on a failure: the call's, or a change refused alone's error)
+          if (out.reason ?? out.error) info.reason = out.reason ?? out.error;
           if (out.error) info.error = out.error;
         }
         batch.forEach((j, k) => {
           const own = out.errors?.[k];
           j.resolve({ result: api.result, info: own ? { ...info, failed: true, error: own } : info });
         });
-        if (out.result && onresult) {
+        // (on a failure too, with the last good result: a page that listens only here sees it, and one
+        // that ignores info.failed redraws what it had. Skipped on a failure, a slider page reading only
+        // onresult showed nothing, not even in the console: the live port's report, 5 Dec 2026)
+        if (onresult) {
           try {
-            onresult(out.result, info);
+            onresult(out.result ?? api.result, info);
           } catch (error) {
             // (the page's own error: reported as an uncaught one would be, without stopping the device)
             if (typeof globalThis.reportError === 'function') globalThis.reportError(error);

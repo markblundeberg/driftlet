@@ -109,19 +109,22 @@ function deviceOf(fn, r, definition) {
 function roleIn(fn, species, name) {
   const sp = species.find((s) => s.name === name);
   need(sp, `${fn}: no species '${name}' in the device (${species.map((s) => `'${s.name}'`).join(', ')})`);
-  need(sp.z !== 0, `${fn}: '${name}' is neutral, with no role in level diagrams (draw it muted, or in a colour of your own)`);
-  const role = (s) => (s.name === 'e-' ? 'electron' : s.z > 0 ? 'cation' : 'anion');
+  // (a neutral has no species voltage, so no line in a level diagram, but its concentration or μ
+  // drawn beside them takes the muted ink, its slot its place among the device's neutrals: asked by
+  // the insertion port, 5 Dec 2026, to draw an inserted Li⁰ by name)
+  const role = (s) => (s.z === 0 ? 'neutral' : s.name === 'e-' ? 'electron' : s.z > 0 ? 'cation' : 'anion');
   const mine = role(sp);
-  return { role: mine, slot: species.filter((s) => s.z !== 0 && role(s) === mine).findIndex((s) => s.name === name) };
+  return { role: mine, slot: species.filter((s) => role(s) === mine).findIndex((s) => s.name === name) };
 }
 
 /**
- * A charged species' colour role and slot in level diagrams: electrons (`e-`), cations (holes
- * too), or anions, and its place among the device's charged species of that role.
+ * A species' colour role and slot in level diagrams: electrons (`e-`), cations (holes too), anions,
+ * or neutrals (the muted ink: no line of their own in a level diagram, but a profile beside one),
+ * and its place among the device's species of that role.
  * @overload
  * @param {object} source a result (which knows its device) or a definition (dev.definition)
  * @param {string} name
- * @returns {{ role: 'electron' | 'cation' | 'anion', slot: number }}
+ * @returns {{ role: 'electron' | 'cation' | 'anion' | 'neutral', slot: number }}
  */
 /** @param {any} source @param {any} name */
 export function speciesRole(source, name) {
