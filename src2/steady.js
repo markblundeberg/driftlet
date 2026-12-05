@@ -1060,11 +1060,14 @@ function newtonRun(model, start, controls = {}, options = {}) {
 
 function runNewton(model, start, controls, options, flags) {
   const held = [];
+  let out;
   try {
-    return leasedNewton(model, start, controls, options, flags, held);
+    return (out = leasedNewton(model, start, controls, options, flags, held));
   } finally {
     for (const entry of held) entry.busy = false;
     if (options?.budget) options.budget.rounds++;
+    // (solve's account of every run, solveRun: a run cut short by the budget is counted by its rounds)
+    if (options?.tally && out) { options.tally.runs++; options.tally.iterations += out.diagnostics?.iterations ?? 0; options.tally.factorizations += out.diagnostics?.factorizations ?? 0; }
   }
 }
 function leasedNewton(model, start, controls, options, { useIslands = false, probeIslands = false, correctionTol } = {}, held) {
@@ -1356,6 +1359,13 @@ export function solve(model, state, controls, options) {
   }
 }
 
+// (diagnostics.iterations and .factorizations count the work the call did, every Newton run of its
+// policy summed: a warm attempt, a cold start's retries, a drive ramp's steps, a light's or a charge
+// homotopy's stages, the refinement; runs, how many. Each run's own count was the last run's alone: the
+// solar starter's dim open circuit fell back to a 15-stage light ramp, 76 iterations over 17 runs, and said 5,
+// the solar port's report of 5 Dec 2026. Newton's own per-run account stays newton()'s.)
+const counted = (result, tally) => (tally.runs > 0 && result?.diagnostics
+  ? { ...result, diagnostics: { ...result.diagnostics, iterations: tally.iterations, factorizations: tally.factorizations, runs: tally.runs } } : result);
 function solveRun(model, state, controls = {}, options = {}) {
   const unknown = optionsProblem('solve', options, SOLVE_KEYS);
   if (unknown) return { ok: false, reason: unknown, diagnostics: {} };
@@ -1363,15 +1373,16 @@ function solveRun(model, state, controls = {}, options = {}) {
   if (bad) return { ok: false, reason: bad, diagnostics: {} };
   const ms = options.budgetMs;
   if (ms !== undefined && !(typeof ms === 'number' && ms >= 0)) return { ok: false, reason: `budgetMs is a wall-time budget in ms, a number ≥ 0 (Infinity for none), got ${ms}`, diagnostics: {} };
-  if (!Number.isFinite(ms ?? Infinity)) return policy(model, state, controls, options);
+  const tally = { runs: 0, iterations: 0, factorizations: 0 };
+  if (!Number.isFinite(ms ?? Infinity)) return counted(policy(model, state, controls, { ...options, tally }), tally);
   const budget = solveBudget(ms);
   try {
-    return policy(model, state, controls, { ...options, budget });
+    return counted(policy(model, state, controls, { ...options, budget, tally }), tally);
   } catch (error) {
     if (error !== BUDGET_SPENT) throw error;
     const elapsed = Number(budget.elapsed.toPrecision(3));
-    return { ok: false, reason: `budget spent, not refused: ${elapsed} ms (budgetMs ${ms}) before the solve converged (after ${budget.rounds} Newton round${budget.rounds === 1 ? '' : 's'}); it may converge given more time: a larger budgetMs, or none`,
-      diagnostics: { budget: { budgetMs: ms, elapsed: budget.elapsed, rounds: budget.rounds, spent: true } } };
+    return counted({ ok: false, reason: `budget spent, not refused: ${elapsed} ms (budgetMs ${ms}) before the solve converged (after ${budget.rounds} Newton round${budget.rounds === 1 ? '' : 's'}); it may converge given more time: a larger budgetMs, or none`,
+      diagnostics: { budget: { budgetMs: ms, elapsed: budget.elapsed, rounds: budget.rounds, spent: true } } }, tally);
   }
 }
 function policy(model, state, controls, options) {
