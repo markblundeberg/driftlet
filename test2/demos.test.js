@@ -1224,7 +1224,7 @@ test('demos/saturation.html: the cell against the steady current and the ohmic b
 });
 
 test('demos/bistable.html: its folds are where the load line is tangent, and the marks are as the page says', async () => {
-  const { electrode, traceJob, tangents, E0, E1, U1 } = await pageTheory(text('bistable.html'), ['electrode', 'traceJob', 'tangents', 'E0', 'E1', 'U1']);
+  const { electrode, traceJob, tangents, E0, E1, U1, C } = await pageTheory(text('bistable.html'), ['electrode', 'traceJob', 'tangents', 'E0', 'E1', 'U1', 'C']);
   // "under a potentiostat (R → 0) none is [unstable]": every state traced is certified stable.
   const held = traceJob(electrode, 0, E0, E1);
   assert.ok(held.end.startsWith('reached') && held.points.length > 10, held.end);
@@ -1251,7 +1251,7 @@ test('demos/bistable.html: its folds are where the load line is tangent, and the
     const outside = t.points.filter((p, k) => (k < hopf[0].between[0] && p.U > hopf[0].U + 1e-3) || k > last);
     assert.ok(outside.length > 20 && outside.every((p) => p.mark !== 'unstable'), `R ${R}: outside the S`);
     // "The double layer charges through R (RC is 17 ms at 0.1 Ω·m²)"
-    if (R === 0.1) assert.equal(Math.round(R * 0.17 * 1000), 17);
+    if (R === 0.1) assert.equal(Math.round(R * C * 1000), 17);
     // One Hopf on the busy branch just before its fold; at the smaller R, a second on the idle
     // branch a fraction of a millivolt before its own, "about 9 rad/s at 0.05 Ω·m²".
     const busy = hopf.filter((e) => e.i > 8), idle = hopf.filter((e) => !(e.i > 8));
