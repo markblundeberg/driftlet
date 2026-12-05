@@ -1512,7 +1512,8 @@ a held current, to 0 (`cold.sealed`; a sealed stretch's amount is the c0 it gave
 (`solve.unbounded`), steps on errorScale 'change''s floor (`advance.change-floor`), a held current
 past what an electrode's reaction can be supplied with, its reactant under 1% of its most at the
 reaction's node while the terminal's $`|dV/dt|`$ grows (`advance.runaway`: the species, the grid's
-limiting current where steady's ramp stalls, which moves with the grid, V's rate; the run-away is the model's transient and is returned), a call
+limiting current where steady's ramp stalls, which moves with the grid, or `limitUnread: 'budget'` where a
+budgeted call's leftover didn't reach it, V's rate; the run-away is the model's transient and is returned), a call
 that ends at a steady state stability() finds unstable after steps long against an oscillation it
 followed (`advance.unstable-rest`: the mode's growth rate and period, the step that damped it), a call
 `budgetMs` stopped short of its end (`advance.budget`: the time reached, and where it is, a promise over
@@ -1691,7 +1692,10 @@ first attempt runs whole. At expiry the call returns `ok: true, done: false`, th
 to there, and the warning `advance.budget`. A rejection's next trial and opening search travel
 with the state, even when the clock has stayed put. A projected jump and its impulse are returned
 once. At a frame boundary, an accepted interval or a proposed retry after a rejection whose
-timestamp would be unchanged refuses with clock underflow. No rerun starts after a budget's stop (a rerun is the whole
+timestamp would be unchanged refuses with clock underflow. The solves a call takes after its steps (the
+runaway's limit, the rest check's state, a refusal's divergence diagnosis) take what's left, through
+steady's `budgetStrict` (no Newton round whole: past the budget by one iteration at most), and none
+starts with nothing left; a finding cut short is said unread. No rerun starts after a budget's stop (a rerun is the whole
 call again), so a frame's promise is judged at the state reached and, over 3×, said in that warning
 instead of rerun or refused; the call that reaches `to` is judged as ever. The stopped state carries
 the step its control proposed next and its call's step cap (`history.next`, `history.cap`: a drive

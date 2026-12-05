@@ -1614,7 +1614,10 @@ Notes:
   If no step passed, the clock stays put and the next trial travels with the state. Resume with
   `advance({ from: r, to, budgetMs })`. If an accepted step or the next trial after a rejection
   falls below the absolute clock's resolution and leaves its timestamp unchanged, the call
-  refuses with the step size, time and the last rejection where available.
+  refuses with the step size, time and the last rejection where available. The solves a call
+  takes after its steps (`advance.runaway`'s limiting current, a divergence's diagnosis in a
+  refusal) take what's left of the budget and stop with it; a finding cut short is said unread
+  (`advance.runaway` without its limit, `limitUnread: 'budget'`), never guessed.
 - **A trace's row 0 is the call's start**, always (as 1.x's recorder kept the start frame): t0,
   the state just after a jump there (V the new drive's, `passed[0]` the jump's impulse whole), its
   current that state's reading, with no resolution (no step yet) and not judged against the promise
