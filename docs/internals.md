@@ -117,10 +117,13 @@ diode's default grid against a reverse current of 1e-6. So steady Newton reads t
 (steady.js `terminalCuts`): it adds z times every balance row on the terminal's side of the cut of
 least conductance, a row operation whose internal transfers cancel exactly, with the terminal's
 voltage a border unknown as an island's level is. Advance's steps (the step's storage changes in
-the sum) and branch's bordered system read it at a cut the same way (`terminal-cuts.js`). A conductor's rows behind the contact are folded into the row in layout as well
-(`terminalRows`, below), and the cut keeps them. solution() and branch report a driven terminal's
-current as its source's (I, or (V_app − V)/R), and the other terminal's as minus that at a steady
-state.
+the sum) and branch's bordered system read it at a cut the same way (`terminal-cuts.js`). A
+conductor's rows behind the contact are folded into the row in layout (`terminalRows`, below).
+When the folded terminal has no storage, a transient step uses its electrode balance directly.
+A remote cut would add electrolyte storage rounding to a row that already reads the reaction
+rates at the electrode. `solution()`
+and branch report a driven terminal's current as its source's (I, or (V_app − V)/R), and the other
+terminal's as minus that at a steady state.
 
 The source is a declared channel. A current source is `driven` (the circuit's work: its rate is
 the applied I/F). A series resistance is `dissipative`, r = (V̂_applied − V̂)·V_T/(R·F), its
