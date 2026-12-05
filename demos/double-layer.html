@@ -76,8 +76,8 @@ const sites = (a) => 1 / (a ** 3 * AVOGADRO); // c_max: one ion per a³ (mol/m³
 // Water with Na⁺ and Cl⁻ at c (mol/m³), ideal or on a lattice of cMax sites (crowding), against a
 // blocking electrode. The bulk holds each ion at its level there, μ° + RT ζ, with φ = 0, so the
 // electrode's V is ψ, its φ above the bulk's: ζ = ln(c/c_ref), less on a lattice ln(1 − 2c/c_max),
-// the sites the ions leave free. (The kit's bath() writes its levels through ideal statistics only,
-// so far.) The grid reaches λ/10⁶ at the wall, fine enough for even the ideal layer's sliver at half a volt.
+// the sites the ions leave free. The explicit offsets set that gauge directly. The grid reaches
+// λ/10⁶ at the wall, fine enough for even the ideal layer's sliver at half a volt.
 const def = (c, cMax) => {
   const water = aqueous(['Na+', 'Cl-']);
   if (cMax) water.materials.water.statistics = [{ type: 'lattice', species: ['Na+', 'Cl-'], cMax }];

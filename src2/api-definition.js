@@ -39,14 +39,15 @@
 //   alignment, computed at compile; a bath takes that one too); 'uncharged' → src2's 'neutral' (1.x's 'neutral'
 //   refused, naming the rename), at a contact and at a face (a Donnan face: no charge, a free jump); a
 //   bath: { c, reference, offset?, material?, sealed? } → each species of c held at its level μ° +
-//   RT·ln(c/c_ref) (in a strictly neutral liquid under a closure of volumes, plus RT·v̄·(1/v̄_S − c_T): its
+//   RT·(ln(c/c_ref) + ex(c)), using the bath material's statistics (in a strictly neutral liquid
+//   under a closure of volumes, plus RT·v̄·(1/v̄_S − c_T): its
 //   full potential at the ambient pressure, the solvent S's pure liquid's: bathVolume; the end's grade there; with material, the bath's own material's, c neutral
 //   alone and a species the end lacks unlinked: a solution outside, a Donnan step at the end node),
 //   relative to the reference's: a species ('Cl-'), a kit electrode
 //   ({ ion, offset }: AgAgCl puts Cl⁻ 1.13788 V above the wire), or 'phi' (the bath's φ), allowed
 //   only where it is exact (every bath of the device read so, in one material with no statistics
 //   model: D6); 1.x's guards ported: its composition neutral (to 1e-9 of its ionic sum, with the end
-//   region's fixed charge), each species present in the end material and above 0, ideal statistics,
+//   region's fixed charge), each species present in the bath material and above 0,
 //   no φ law or capacitor beside it, no species links or terminal beside it; and each species that
 //   moves in the end material listed in c (a trace for one it holds none of) or named in sealed, held
 //   back there (blocked): a bath that left one out sealed it in silently;
@@ -73,7 +74,7 @@
 // name: options } replaces those regions' own.
 import { FARADAY, GAS_CONSTANT, EPS0 } from './constants.js';
 import { nearest } from './options.js';
-import { electrodeDisagrees } from './definition.js';
+import { bathExcesses, electrodeDisagrees } from './definition.js';
 
 /** compile()'s refusal of a definition: its message starts with the path of the offending field and names the fix. */
 export class DefinitionError extends Error {
@@ -393,7 +394,6 @@ function bathContact(c, path, def, side) {
     need(bm.conductor === undefined && isObj(bm.species) && Object.keys(bm.species).some((n) => (def.species ?? []).find((sp) => sp.name === n)?.z), `${path}.bath.material: '${bath.material}' holds no ions for a bath (a solution's material, with charged species)`);
   }
   const bm = own ? def.materials[bath.material] : mat, bmName = own ? bath.material : reg.material;
-  need(!bm.statistics?.length, `${path}.bath: '${bmName}' has a statistics model, and a bath's levels through it are planned, not built yet (give species links with offsets)`);
   const RT = GAS_CONSTANT * def.T, byName = new Map((def.species ?? []).map((s) => [s.name, s]));
   // A bath is a reservoir: a species it holds none of is held there at ~0, a trace, not walled in. One
   // it leaves out was blocked (sealed in): HCl | KCl, each bath written without the other's cation,
@@ -438,21 +438,33 @@ function bathContact(c, path, def, side) {
   // (the end's grade at the end, when the bath is the end's material: its μ° and cRef there. Read
   // from the material's, a graded end's bath held Na⁺ 3 kJ/mol off, the current at 10 mV 2.3× low)
   const graded = (name, k) => (!own && reg.grade?.species?.[name]?.[k] !== undefined ? valueAt(reg.grade.species[name][k], end) : undefined);
+  const cRefOf = (name) => graded(name, 'cRef') ?? bm.species[name]?.cRef ?? byName.get(name).cRef;
   // (a Maxwell–Stefan bath: its composition fills the material's volume, and in a strictly neutral liquid
   // its levels carry the closure's pressure at the ambient one: bathVolume, after each species is known)
   for (const [name, v] of Object.entries(bath.c)) {
     need(byName.get(name), `${path}.bath.c.${name}: no species '${name}' (the device has ${[...byName.keys()].join(', ')})`);
     need(bm.species[name], `${path}.bath.c.${name}: '${name}' is absent from ${own ? 'the bath\'s' : 'the end'} material '${bmName}'`);
     need(typeof v === 'number' && v > 0 && Number.isFinite(v), `${path}.bath.c.${name}: a bath holds each species it lists at its level, so give a concentration > 0 (mol/m³; a species the bath barely holds is a trace, 1e-6 of the rest or so), got ${shown(v)}`);
+    const cRef = cRefOf(name);
+    need(typeof cRef === 'number' && cRef > 0, `${path}.bath.c.${name}: '${name}' has no cRef in '${bmName}' (give it on the species or the material)`);
   }
   const liquid = isObj(bm.maxwellStefan?.closure) ? bathVolume(bath, sealed, bm, bmName, byName, path) : null;
+  let excess;
+  if (bm.statistics !== undefined) {
+    try {
+      excess = bathExcesses(bm, bmName, def.species, cRefOf, bath.c, RT, `${path}.bath.c`);
+    } catch (error) {
+      if (error?.name === 'SliceError') throw new DefinitionError(error.message);
+      throw error;
+    }
+  }
   for (const [name, v] of Object.entries(bath.c)) {
     const sp = byName.get(name), m = bm.species[name];
     charge += sp.z * v;
     scale += Math.abs(sp.z) * v;
-    const cRef = graded(name, 'cRef') ?? m.cRef ?? sp.cRef;
-    need(typeof cRef === 'number' && cRef > 0, `${path}.bath.c.${name}: '${name}' has no cRef in '${bmName}' (give it on the species or the material)`);
-    const mu = (graded(name, 'mu0') ?? m.mu0 ?? 0) + RT * (Math.log(v / cRef) + (liquid?.pressured ? liquid.vbar(name) * (liquid.ambient - liquid.cT) : 0));
+    const zeta = Math.log(v / cRefOf(name)) + (excess?.get(name) ?? 0);
+    const pressure = liquid?.pressured ? liquid.vbar(name) * (liquid.ambient - liquid.cT) : 0;
+    const mu = (graded(name, 'mu0') ?? m.mu0 ?? 0) + RT * (zeta + pressure);
     level[name] = sp.z === 0 ? { mu } : { V: mu / (sp.z * FARADAY), z: sp.z };
   }
   const net = `net ${charge} mol/m³ of charge`;

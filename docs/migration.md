@@ -430,6 +430,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | a bulk reaction's `kf` as a profile | — | **2.x** |
 | a contact's `bath: { c }` with no reference | `bath: { c, reference }`; `reference: 'phi'` where it is exact (every bath an ideal solution of one material, each read so: kit.md) | `DefinitionError: contacts.left.bath.reference: give the bath's reference…` |
 | a contact's `bath` of another material than its end's (a Donnan step there) | the same, `bath(c, { reference, material, V })` (a reference, as every bath) | — |
+| a contact's `bath` under a statistics model | `bath(c, { reference, V })` includes the bath material's excess chemical potentials at `c`, also with `material` at a Donnan step | use a species or kit electrode as the reference, since `reference: 'phi'` is reserved for ideal baths |
 | contact links `conductance`, `exchange`, `velocity` (surface recombination, thermionic emission) | the same; at a metal's contact a conductance is the drive's series resistance, `R = 1/G` | `DefinitionError: contacts.right.species.e-: 'Cu' is a conductor, whose carrier passes its contact in equilibrium: a contact resistance is a series resistance behind the terminal's V, R = 1/G (Ω·m²), the drive's R` |
 | a terminal's `V: { t, values }` (or `pulse(…)`) | a control of `advance` | change 4 |
 | `ports: [{ name, … }]` | `ports: { name: { … } }` | `DefinitionError: ports: in 2.0 ports are an object keyed by name, like contacts…` |

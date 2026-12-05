@@ -925,8 +925,15 @@ e⁻ both held in a silver halide, its electron and hole densities follow from t
 neutrality, not from `c0`. Read them from the result.
 
 **`bath`** (instead of `species` and `terminal`): the outside phase is a composition `c` read by
-a `reference`. Every species of `c` is held in equilibrium at the level its composition implies,
-$`\mu^\circ + RT\ln(c/c_{\mathrm{ref}})`$, and the terminal's V is what the reference reads:
+a `reference`. The chemical potential of each species in the bath is
+$`\mu_i = \mu_i^\circ + RT\ln(c_i/c_{\mathrm{ref},i}) + RT\,\mathrm{ex}_i(c)`$.
+The [statistics model](statistics.md) supplies the dimensionless excess $`\mathrm{ex}_i(c)`$ at the
+bath's composition, for example $`\ln\gamma_i`$ for Debye–Hückel or
+$`-\ln(1-\sum_j c_j/c_{\max})`$ on a shared lattice. Ideal species have zero excess. The model
+uses the material's standard levels and reference concentrations, with the excess measured
+relative to the ideal law at the same concentration. The contact holds each linked species'
+electrochemical potential in equilibrium with the bath, and the terminal's V is what the reference
+reads:
 
 - **a species of `c`** (`'Cl-'`): an electrode reversible to that ion; V is the ion's own level.
 - **a kit electrode** (`AgAgCl`, `SHE`): a real reference electrode's wire, a constant from its
@@ -943,7 +950,10 @@ or named in `sealed`, held back by the bath. A bath's φ law is `'bulk'`; a bath
 charged species beside a material of $`\varepsilon > 0`$ takes `phi: 'uncharged'` instead (the
 refusal names the choices). `material` names the bath's own material where it is another than
 the end's (a solution against an ion exchanger or a gel): its composition is then neutral by
-itself, and the end node takes its levels through a Donnan step.
+itself, and the end node takes its levels through a Donnan step. The excess is evaluated in the
+bath's own material in that case, using its whole listed composition, including species absent
+from the end. Otherwise it is evaluated in the end material with its grade at the contact.
+A species omitted from `c` contributes zero to the bath's occupancy or ionic strength.
 
 **`phi`**, required whenever any species connects at the contact:
 - `'bulk'`: the end node is plain bulk, locally neutral, with no double layer at the contact

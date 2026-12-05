@@ -27,8 +27,9 @@
 //                κ² = (F²/(εRT))·Σ z_i² c_i, the sum over the model's species; κ solves its fixed
 //                point on the dilute branch (the least root). K_ab = c_a δ_ab + c_a z_a² f′ ∂κ/∂ζ_b,
 //                ∂κ/∂ζ_b = Q z_b² c_b/Δ, Δ = 2κ − Q f′ Σ z_i⁴ c_i, Q = F²/(εRT): positive definite
-//                while Δ > 0, the branch's fold at Δ = 0 (dhMargin reads Δ/2κ; conditions.js refuses a
-//                state below its margin, DH_MARGIN, and reports one past the law's range, dhState). M = [5, m, Q, ℓ_B, a, c_ref,1 … , z_1 …].
+//                while Δ > 0, the branch's fold at Δ = 0 (dhMargin reads Δ/2κ at ζ, dhMarginAt
+//                directly at c; states and bath compositions below DH_MARGIN are refused, and
+//                conditions.js reports states past the law's range, dhState). M = [5, m, Q, ℓ_B, a, c_ref,1 … , z_1 …].
 // The laws (constitutive.js's form; their duals first order, from the analytic gradient):
 //   statStore   a species' amount measure·c_a(ζ_1 … ζ_m) on its balance row: inputs the model's ζ
 //               at its node from its own (input q species (a + q) mod m's), p = [measure, a, …M]; slopes measure·K_ab, jointly symmetric over the
@@ -47,6 +48,7 @@ import { bernoulli, bernoulliDerivative } from './kernels/bernoulli.js';
 import { pathChange } from './kernels/path.js';
 
 export const KIND = Object.freeze({ fermiHalf: 1, fermiZero: 2, lattice: 3, redlichKister: 4, debyeHuckel: 5 });
+export const DH_MARGIN = 1e-6;
 const MAX = 16; // species per model (a scratch bound)
 const sig = (y) => (y >= 0 ? 1 / (1 + Math.exp(-y)) : Math.exp(y) / (1 + Math.exp(y)));
 
@@ -264,6 +266,22 @@ export function dhMargin(M, zeta) {
   let s4 = 0;
   for (let i = 0; i < m; i++) { const z2 = M[5 + m + i] * M[5 + m + i]; s4 += z2 * z2 * M[5 + i] * Math.exp(zeta[i] + z2 * f); }
   return (2 * k - M[2] * fp * s4) / (2 * k);
+}
+
+// At given concentrations a negative margin puts the composition on the other side of the fold.
+// Checking the inverse at ζ would instead report the margin of the least-root composition.
+export function dhMarginAt(M, c) {
+  const m = M[1], Q = M[2], lB = M[3], a = M[4];
+  let s2 = 0, s4 = 0;
+  for (let i = 0; i < m; i++) {
+    const z = M[5 + m + i], z2 = z * z;
+    s2 += z2 * c[i];
+    s4 += z2 * z2 * c[i];
+  }
+  const k = Math.sqrt(Q * s2);
+  if (k === 0) return 1;
+  const size = 1 + k * a;
+  return 1 - (Q * lB * s4) / (4 * k * size * size);
 }
 
 /** Debye–Hückel at ζ: { kappa (1/m), ionic (I = ½Σz²c, mol/m³), lnGamma (the largest |ln γ_i|), kappaA }, NaN past its fold (conditions.js's range). */

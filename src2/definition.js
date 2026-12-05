@@ -44,7 +44,7 @@
 //
 // Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
 import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
-import { KIND, rkConvex, excessAt } from './statistics.js';
+import { KIND, rkConvex, excessAt, dhMarginAt, DH_MARGIN } from './statistics.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { buildGrid, applyGeometry, crossSection, defaultSpacing, gridGiven } from './grid.js';
 import { ocvTable } from './ocv.js';
@@ -1139,6 +1139,34 @@ function statisticsOf(list, path, { present, cRef, epsr, species, speciesIndex, 
     }
   });
   return { models, modelOf, slotOf };
+}
+
+// A contact bath's dimensionless excesses in its own phase. It gives no level to an omitted
+// species, and that species contributes zero to the reservoir's occupancy or ionic strength.
+export function bathExcesses(mat, name, species, cRefOf, c, RT, path) {
+  const mp = `materials.${name}`;
+  const epsr = nonNegative(mat.epsr, `${mp}.epsr`);
+  const present = species.map((s) => Object.hasOwn(mat.species, s.name));
+  const speciesIndex = new Map(species.map((s, i) => [s.name, i]));
+  const cRef = species.map((s, i) => present[i] ? cRefOf(s.name) : undefined);
+  const { models } = statisticsOf(mat.statistics, `${mp}.statistics`, { present, cRef, epsr, species, speciesIndex, RT, name });
+  const excess = new Map();
+  for (const md of models) {
+    if (!md.M) continue;
+    const names = md.species.map((i) => species[i].name);
+    const cc = names.map((n) => Object.hasOwn(c, n) ? c[n] : 0);
+    if (!cc.some((v) => v > 0)) continue;
+    if (md.type === 'debye-huckel') {
+      need(dhMarginAt(md.M, cc) >= DH_MARGIN, `${path}: '${name}'s Debye–Hückel composition is at or beyond the dilute branch's fold: lower the ionic strength or use a model for concentrated solutions`);
+    }
+    for (const [a, n] of names.entries()) {
+      if (!Object.hasOwn(c, n)) continue;
+      const x = excessAt(md.M, a, cc);
+      need(Number.isFinite(x), `${path}: no composition of '${name}'s ${md.type} statistics at ${names.map((n, i) => `${n}: ${cc[i]}`).join(', ')} mol/m³`);
+      excess.set(n, x);
+    }
+  }
+  return excess;
 }
 
 // A terminal's drive (a contact's or a port's): held at V (the default), driven by a current I

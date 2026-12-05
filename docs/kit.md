@@ -61,7 +61,8 @@ console.log(`I = ${r.terminals.right.current.toFixed(1)} A/m²`); // => I = 2198
   bias where `'bulk'` holds the end neutral.
 - **`bath(c, { reference, V | I | R, offset, sealed, material })`** holds a composition `c`
   (mol/m³ by species, each above 0, neutral together) at its level, and reads its voltage through
-  a named `reference`. There is no default reference:
+  a named `reference`. Its material's statistics supply the [excess at that composition](device.md#contacts).
+  There is no default reference:
   - a species of the bath (`'Cl-'`): the terminal's voltage is that ion's level. That's an
     electrode reversible to the ion whose other participants are elements in their standard
     states (for Cl⁻ a chlorine electrode), which is all one needs between two alike.

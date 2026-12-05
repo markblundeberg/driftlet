@@ -221,8 +221,8 @@ electrons.
   Cl⁻), a kit electrode, or `'phi'` where that's exact. A reference electrode is one more rung of
   the ladder: an Ag/AgCl wire sits a constant offset from its ion
   ($`-\mu^\circ_{\mathrm{AgCl}}/F`$ = 1.138 V below Cl⁻), and `bath(c, { reference: AgAgCl, V })`
-  makes V that wire's voltage. (2.0 writes a bath's levels under ideal statistics; a bath into a
-  material with a statistics model is refused for now.)
+  makes V that wire's voltage. A contact bath includes its material's [excess chemical potentials](device.md#contacts)
+  at the bath composition.
 - **Gates and Stern layers** are a capacitor to a conductor at the terminal voltage,
   `capacitance: { C, zeroCharge }`. Its `zeroCharge` is the value of $`V - \phi_{\mathrm{edge}}`$
   at which the plate is uncharged. For an electrode in a solution with table $`\mu^\circ`$ (where

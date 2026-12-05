@@ -1684,10 +1684,11 @@ The translation: `T` required; `library` pieces merged by name; regions named (n
 `donors`/`acceptors` as fixed charge; faces keyed `'A|B'`; `capacitance: { C, zeroCharge }` as src2's
 capacitive φ law; `'uncharged'` as src2's `'neutral'`; ports and light keyed by name, a port's
 `window` in device x; a contact's `bath: { c, reference }` as src2's links, each species' offset from
-its level μ° + RT ln(c/c_ref) against the reference's (a species, a kit electrode `{ ion, offset }`
+its level μ° + RT·(ln(c/c_ref) + ex(c)) against the reference's (a species, a kit electrode `{ ion, offset }`
 such as AgAgCl's 1.13788 V, or `'phi'`, allowed only where every bath, the contacts' and the
-ports', is read so in one ideal material), with 1.x's guards (neutral with the end's fixed charge to 1e-9, present, above 0, ideal,
-nothing beside it). A port's `bath: { c, reference, offset? }` likewise needs its reference (D6),
+ports', is read so in one ideal material). The excess comes from the bath material's compiled
+statistics at its composition. A contact bath is neutral to 1e-9 with the end's fixed charge, or
+neutral alone when it names its own material. A port's `bath: { c, reference, offset? }` likewise needs its reference (D6),
 passed to src2's port bath, which reads the port's V as that electrode in the outside. Gates need `gating: { inside, voltage }`: an inside on the left flips each rate's
 midpoint and scale (src2's gates read φ_right − φ_left), and `voltage: 'bath-to-bath'` scales them by
 k = 1 − C·(λ_L/ε + λ_R/ε) and C by 1/k, λ from each side's bath or c0 in the face's ε, so Hodgkin and
@@ -1698,8 +1699,8 @@ src2's own refusals pass through `respell`, which writes its paths (`ports[0]`, 
 and call hints (`solve(model, null)`, `carry(model, state)`) in the public spelling.
 
 What it can't do yet, each refused by name ("planned, not built yet"): light as a control of the call;
-`until` and `record: 'steps'`; extensions (`compile(def, { extensions })`);
-a bath of its own material or under a statistics model. test2/api-*.test.js hold it: the three worked
+`until` and `record: 'steps'`; extensions (`compile(def, { extensions })`).
+test2/api-*.test.js hold it: the three worked
 examples through the facade alone (the diode against Shockley's short diode and ε/w, the Fe²⁺ CV
 against Randles–Ševčík and 1.x's template, 22.66 A/m², E½ + 28.76 mV, 58.0 mV, and the axon against
 Hodgkin and Huxley's ODE to 0.07 mV over a spike at rtol 1e-4, mirrored too) and a chained session,
