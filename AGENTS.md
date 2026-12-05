@@ -32,6 +32,15 @@ fork of driftlet for its own use.
   `npm run stress -- --check`, and `npm run combos -- --n 8` (bench/combos: random devices whose
   features combine, through properties that compare two routes to one answer). A CDN pin in the README and llms.txt follows `version` in
   package.json, and a test checks it: leave both to the release.
+- **Why driftlet exists:** someone asks their AI to explain a device (a solar cell, a battery, a
+  nerve), and the AI answers with a live simulator that works the first time. The code is written
+  by an AI, cold and in one shot, often without a console in view, and it's watched by a learner
+  who can't check it. Honest thermodynamics is what lets that learner trust a surprise: when a
+  curve dips or rings, it's the physics, not the solver. So the worst failure is a curve that
+  looks plausible and teaches the wrong physics; next come an API an agent misreads on first
+  contact, a failure that never reaches the page, and a slider that lags. Research numerics isn't the job (that isn't done in JS, and
+  1D isn't enough for it). A corner case matters when it would mislead a learner, not when it
+  would bother a referee, and a release that teaches well today beats a perfect one next month.
 - **Background:** driftlet spins off the owner's ESBD web book (https://marklundeberg.com/esbd/,
   "electrochemical species band diagrams"), whose central idea is the species voltage `V_i =
   μ̄_i/(z_i F)`. driftlet doesn't require V_i (it's a display of μ̄_i, which also covers neutral
