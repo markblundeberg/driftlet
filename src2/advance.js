@@ -583,7 +583,7 @@ import { evaluate, evaluateState, rememberEvaluation } from './assemble.js';
 import { sample, stepNewton } from './step-newton.js';
 import { projectStart, conductorLink, chargelessTerminal } from './step-start.js';
 import { storagePlan } from './storage.js';
-import { stepEquation } from './step-equation.js';
+import { stepEquation, carriedGaussRows } from './step-equation.js';
 import { stateFacts } from './facts.js';
 import { addTerm } from './kernels/sum.js';
 import { FARADAY } from './constants.js';
@@ -987,6 +987,27 @@ function attemptRun(model, state, drive, options, control, leases) {
   let changes, eqn, dtLast = 0, lastStep = 0, time = t0, switched = false, lastTried = Infinity;
   let open = null, opening = null; // (the opening, and the last one's once a step was accepted below where it began: openingNext, below)
   let coarseFloor = 0, coarseNoise = 0, currentResolution = 0;
+  // Each carried Gauss row's allowance (state.gaussAllowance, per row, 0 elsewhere): the largest floor,
+  // rowTol·gross + levelTol·sensitivity, the row has had at a state of this trajectory since its residual
+  // was last set absolutely. A step carries that residual unrepaired (step-equation.js, its head), so it
+  // is a rounding of the row where it was set, not where the state is now; a restart held it to the
+  // floor at the state itself, and where the row's terms pass through zero, an interface at its point of
+  // zero charge, that floor falls under the residual the steps carried there: bistable's electrode behind
+  // R, its plane's residual −3.7e-21 mol/m² against a floor fallen 300× to 3.65e-21 (gross 3.6e-6 →
+  // 3.3e-8), call 202 of a chain of one-step frames refused the state call 201 returned ok, "algebraically
+  // inconsistent at φ at the plane". The allowance grows at every accepted state (and the start's, and a
+  // jump's projection), and the state a call returns is qualified against it before it is returned, so
+  // a state advance returns ok is one advance accepts; a residual past it is a drift the steps made, named
+  // in the call that made it. A state without one (a solve's, a carry's, a cold start's) brings none.
+  // test2/advance-carried-gauss.test.js
+  const carried = new Uint8Array(L.n);
+  for (const r of carriedGaussRows(model)) carried[r] = 1;
+  const allowance = new Float64Array(L.n);
+  function allow(ws) {
+    for (let r = 0; r < L.n; r++) {
+      if (carried[r]) allowance[r] = Math.max(allowance[r], opts.rowTol * ws.scale[r] + opts.levelTol * ws.rowJ[r]);
+    }
+  }
   function qualify(point) {
     // (a state a call just returned is remembered evaluated: rememberEvaluation, at the end below)
     evaluateState(model, point.u, point.uLo, point.V, point.ws);
@@ -997,7 +1018,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (inadmissible) return inadmissible;
     for (let r = 0; r < L.n; r++) {
       if (L.rowKind[r] !== 'balance' && L.rowKind[r] !== 'terminal' && L.rowKind[r] !== 'state' && Math.abs(ws.F[r]) >
-        opts.rowTol * ws.scale[r] + opts.levelTol * ws.rowJ[r] + Number.MIN_VALUE) {
+        Math.max(opts.rowTol * ws.scale[r] + opts.levelTol * ws.rowJ[r], allowance[r]) + Number.MIN_VALUE) {
         return `is algebraically inconsistent at ${L.keys[r]}`;
       }
     }
@@ -1021,6 +1042,8 @@ function attemptRun(model, state, drive, options, control, leases) {
       // (a diffuse layer's mesh condition at the start it projected: conditions.js)
       const coldInadmissible = admissible(model, old.u, old.uLo, old.V);
       if (coldInadmissible) return fail(`the Gauss-consistent start: ${coldInadmissible}`);
+      evaluateState(model, old.u, old.uLo, old.V, old.ws);
+      allow(old.ws);
     } else {
       if (state.driveSample !== undefined) {
         if (!(state.driveSample instanceof Float64Array) || state.driveSample.length !== nextV.length ||
@@ -1029,8 +1052,14 @@ function attemptRun(model, state, drive, options, control, leases) {
       } else setDrive(old.V, state.controls ?? {});
       old.u.set(state.u);
       old.uLo.set(state.uLo);
+      if (state.gaussAllowance !== undefined) {
+        const a = state.gaussAllowance;
+        if (!(a instanceof Float64Array) || a.length !== L.n || !a.every((x, r) => x >= 0 && Number.isFinite(x) && (x === 0 || carried[r]))) return fail('invalid Gauss allowance');
+        allowance.set(a);
+      }
       const invalidStart = qualify(old);
       if (invalidStart) return fail(`the starting state ${invalidStart}`);
+      allow(old.ws);
       switched = !sameV(old.V, nextV);
       // (a history of Gauss's mode alone, { gaussFirst: true }, no step behind it: a call of no duration's
       // jump, whose state has no BDF2 history but whose steps would have begun in the form, below)
@@ -1050,6 +1079,7 @@ function attemptRun(model, state, drive, options, control, leases) {
           older.time = previous.time ?? t0 - step;
           const invalidHistory = qualify(older);
           if (invalidHistory) return fail(`the previous state ${invalidHistory}`);
+          allow(older.ws);
         }
       }
     }
@@ -1556,6 +1586,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     stepChargeValid = false;
     const spare = old;
     old = candidate; candidate = spare;
+    allow(old.ws);
     dtLast = 0;
     switched = false;
     // (the projected state is the steps' start: its excursion counts, and its levels' weights)
@@ -2889,6 +2920,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     }
     const spare = older;
     older = old; old = candidate; candidate = spare;
+    allow(old.ws);
     // (each potential's largest excursion, and the levels' weights from the next step's start)
     excursionTo(old); levelWeights(old);
     if (heldI.some(Boolean)) {
@@ -3199,11 +3231,21 @@ function attemptRun(model, state, drive, options, control, leases) {
   // (each sample's ws is its evaluation: the next call from this state qualifies it, and its readouts
   // read it, by copy)
   if (accepted) { rememberEvaluation(model, old.u, old.uLo, old.V, old.ws); if (dtLast > 0) rememberEvaluation(model, older.u, older.uLo, older.V, older.ws); }
+  // (the state returned, and the sample before it that its history carries, are ones the next call
+  // accepts: qualified as its start will be, against the allowance it carries (above, allow). Past it,
+  // a carried Gauss residual grew beyond any floor its row has had: a drift the steps made, said here)
+  const unqualified = qualify(old);
+  if (unqualified) return fail(`the state reached at t=${time} ${unqualified}, past the largest floor its row has had since the call's start (a carried Gauss residual that drifted)`);
+  if (dtLast > 0) {
+    const olderUnqualified = qualify(older);
+    if (olderUnqualified) return fail(`the state before the last step, at t=${older.time}, ${olderUnqualified}, past the largest floor its row has had since the call's start (a carried Gauss residual that drifted)`);
+  }
   return {
     ok: true, diagnostics, warnings,
     ...(trace && { trace: traceOut() }),
     state: {
       modelKey: model.key, u: old.u, uLo: old.uLo, time, controls, driveSample: old.V, targets,
+      ...(carried.includes(1) && { gaussAllowance: Float64Array.from(allowance) }),
       atBreakpoint, status: accepted || jumpedOnly ? 'stepped' : state?.status ?? 'initial',
       ...(accepted ? { terminals, lastStep } : jumpedOnly ? jumpReading && { terminals } : state?.terminals && {
         terminals: Object.fromEntries(Object.entries(state.terminals).map(([name, value]) => [name, { ...value }])),

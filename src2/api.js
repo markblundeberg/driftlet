@@ -868,7 +868,12 @@ export class CompiledDevice {
     const out = { ...raw, warnings: [...(raw.warnings ?? [])] }, nulls = (raw.modes ?? []).filter((m) => !m.left).length;
     if (unmapped.size) out.warnings.push({ code: 'stability.left', message: `every mode's left is null: the device stores on rows no readout names (${[...unmapped].join(', ')}), so a left in the readouts would pair with its profile short of 1` });
     else if (nulls) out.warnings.push({ code: 'stability.left', message: `${nulls} mode${nulls > 1 ? 's have' : ' has'} a null left: normalised against its profile (left·profile = 1), it isn't representable in doubles` });
-    return this.#result('stability', out, { verdict: raw.verdict ?? 'undecided', modes, window: raw.window ?? null });
+    const r = this.#result('stability', out, { verdict: raw.verdict ?? 'undecided', modes, window: raw.window ?? null });
+    // (an ok result keeps its reason too: an undecided verdict's, each certificate tried and why it
+    // failed, or a decided verdict's word on a mode list it left unresolved (stability.js, its head).
+    // Dropped, bistable's page drew its outer branches undecided behind R with no word why)
+    if (raw.ok && raw.reason) r.reason = respell(raw.reason, this.#meta);
+    return r;
   }
 
   /**

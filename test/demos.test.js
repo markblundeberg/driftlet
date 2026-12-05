@@ -122,35 +122,7 @@ async function pageTheory(page, names) {
   return import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { ${names.join(', ')} };`).toString('base64')}`);
 }
 
-test('demos/bistable.html: its folds are where the load line is tangent, and the marks are as the page says', async () => {
-  const { electrode, traceJob, tangents, E0, E1, U1 } = await pageTheory('bistable.html', ['electrode', 'traceJob', 'tangents', 'E0', 'E1', 'U1']);
-  // The electrode alone, under a potentiostat: stable at every state traced.
-  const held = traceJob(electrode(E0, 0), E1);
-  assert.ok(held.end.startsWith('reached') && held.points.length > 10, held.end);
-  assert.deepEqual([...new Set(held.points.map((p) => p.mark))], ['no growing mode found']);
-  // Behind R: an S with two folds at the load line's tangents, unstable between them, and a Hopf
-  // point on the busy branch just before its fold.
-  const bare = traceJob(electrode(E0, 0), E1, { step: 0.005, stability: false });
-  for (const R of [0.05, 0.1]) {
-    const t = traceJob(electrode(E0, R), U1);
-    const folds = t.events.filter((e) => e.kind === 'fold'), hopf = t.events.filter((e) => e.kind === 'hopf');
-    const want = tangents(bare, R);
-    assert.equal(folds.length, 2, `R ${R}: ${t.events.map((e) => e.kind).join(' ')}`);
-    assert.equal(want.length, 2);
-    for (const [k, f] of folds.entries()) assert.ok(Math.abs(f.U - want[k].U) < 1e-3, `R ${R}: fold at ${f.U}, tangent at ${want[k].U}`);
-    const [hi, lo] = [folds[0].U, folds[1].U];
-    const between = t.points.slice(folds[0].between[1], folds[1].between[0] + 1);
-    assert.ok(between.length > 3 && between.every((p) => p.mark === 'unstable' && !(p.im > 0)), `R ${R}: the middle branch`);
-    // One Hopf on the busy branch just before its fold; at the smaller R, a second on the idle
-    // branch a fraction of a millivolt before its own (checked by a solve()/stability() walk).
-    const busy = hopf.filter((e) => e.i > 8), idle = hopf.filter((e) => !(e.i > 8));
-    assert.equal(busy.length, 1, `R ${R}: one Hopf on the busy branch`);
-    assert.ok(busy[0].U > hi && busy[0].U - hi < 0.03, `R ${R}: Hopf at ${busy[0].U} V, ${busy[0].i} A/m²`);
-    assert.equal(idle.length, R === 0.05 ? 1 : 0, `R ${R}: Hopf on the idle branch`);
-    for (const e of idle) assert.ok(e.U < lo && lo - e.U < 1e-3 && e.i < 2, `R ${R}: idle Hopf at ${e.U} V, ${e.i} A/m²`);
-  }
-});
-
+// (demos/bistable.html runs on 2.0: its theory test is test2/demos.test.js's)
 // (demos/frumkin.html runs on 2.0: its theory test is test2/demos.test.js's)
 test("demos/steps.html: Cottrell's and Sand's theory is the simulation's, as the page says", async () => {
   const { Device } = await import('../src/index.js');
@@ -299,35 +271,8 @@ test('demos/axon.html: the spike against the space-clamped Hodgkin–Huxley equa
   }
 });
 
-test("demos/hbt.html: the base transit time is Kroemer's, as the page says", async () => {
-  const { Device } = await import('../src/index.js');
-  const { sweep, hbt, transit, Dn, NA, tauN } = await pageTheory('hbt.html', ['sweep', 'hbt', 'transit', 'Dn', 'NA', 'tauN']);
-  for (const VBE of [0.95, 1.1, 1.25]) {
-    const pts = sweep(VBE);
-    for (const p of pts) {
-      // "within 0.4% across the whole range, slowed down as well as sped up, at every V_BE"
-      assert.ok(Math.abs(p.tau / p.theory - 1) < 0.004, `V_BE ${VBE}, grading ${p.g}: τ ${p.tau} vs Kroemer ${p.theory}`);
-      // "the base current is mostly the electrons recombining on the way across, Q/τ_n: from half
-      // of it … to 90%" (in the neutral base R = n/τ_n, so its share of J_B is β τ_B/τ_n)
-      const share = (p.beta * p.tau) / tauN;
-      assert.ok(share > 0.48 && share < 0.93, `V_BE ${VBE}, grading ${p.g}: recombination's share ${share}`);
-    }
-    assert.ok(pts.every((p, k) => k === 0 || (p.tau < pts[k - 1].tau && p.beta > pts[k - 1].beta)), 'τ falls and β rises with the grading');
-    // "the width … comes out 3 nm wider than the neutral base"
-    const flat = transit(new Device(hbt(0, VBE)).solve()), W = Math.sqrt(2 * Dn * flat.tau);
-    assert.ok(W - flat.width > 2e-9 && W - flat.width < 4e-9, `V_BE ${VBE}: fitted ${W}, neutral ${flat.width}`);
-  }
-  // "a slope of up to 1.2 meV/nm", and "about a Debye length (4 nm here)"
-  const sol = new Device(hbt(0.12, 1.1)).solve(), t = transit(sol);
-  const Ec = (x) => {
-    const g = sol.x.findIndex((v) => v >= x);
-    return -sol.Vstd['e-'][g];
-  };
-  const slope = (Ec(t.from + 10e-9) - Ec(t.to - 10e-9)) / (t.to - t.from - 20e-9) * 1e-9;
-  assert.ok(Math.abs(slope - 1.2e-3) < 0.1e-3, `E_c's slope ${slope} eV/nm`);
-  const LD = Math.sqrt((13.1 * 8.854e-12 * 0.025852) / (1.602e-19 * NA * 6.022e23));
-  assert.ok(Math.abs(LD - 4.2e-9) < 0.3e-9, `Debye length ${LD}`);
-});
+// (demos/hbt.html runs on 2.0: its theory test is test2/demos.test.js's)
+// (demos/mos.html and demos/saturation.html run on 2.0: their theory tests are test2/demos.test.js's)
 
 // The site's sitemap (sitemap.xml, served at marklundeberg.com/driftlet/) lists every demo page.
 test('the sitemap lists every demo page', () => {

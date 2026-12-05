@@ -1789,16 +1789,35 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   // the controls
   // (in volts and A/m², as the controls are given)
   const kinds = model.drive().terminalKinds, v0 = kinds.findIndex((k) => k !== 'I');
-  const value = Array.from(Vhat, (v, k) => v * (kinds[k] === 'I' ? FARADAY : model.VT)), eq = value.map((v, k) => (kinds[k] === 'I' ? 0 : value[v0]));
-  if (value.every((v, k) => v === eq[k])) return result;
+  const value = Array.from(Vhat, (v, k) => v * (kinds[k] === 'I' ? FARADAY : model.VT));
+  // (and, where that start fails, from the definition's own drive, no terminal holding a current: equal
+  // voltages are no rest for an electrode driven far from its couple's equilibrium, and there the
+  // start is the target's hard problem again. bistable's mercury, peroxodisulfate reduced 2.2 V from
+  // its couple's E° (1.94 V, from the μ° given): cold at −0.3 V and below, held, every start refused, the product's level at 2e-5
+  // mol/m³ in the bath corrected by −3.5e5 RT from the flat cold guess and no damping finding descent
+  // (θ 1.000 down to λ 1e-23), and so from equal voltages; at the definition's 0 V the cold start
+  // converges in 12 iterations, and the ramp from there reaches −0.3 to −1.2 V, as 1.x's continuation
+  // from its last solved voltages did)
+  const own = kinds.includes('I') ? null : Array.from(model.driveSample({}), (v) => v * model.VT);
+  const level = value.map((v, k) => (kinds[k] === 'I' ? 0 : value[v0]));
+  const starts = [level, ...(own && !own.every((v, k) => v === level[k]) ? [own] : [])].filter((s) => !value.every((v, k) => v === s[k]));
+  if (!starts.length) return result;
+  let eq = starts[0];
   const at = (f) => {
     const c = { V: {} };
     model.terminals.forEach((t, k) => { const x = eq[k] + f * (value[k] - eq[k]); if (kinds[k] === 'I') (c.I ??= {})[t.name] = x; else c.V[t.name] = x; });
     return c;
   };
-  const first = at(0);
-  let base = attempt(vhat(model, first), first, options);
-  if (!base.ok) return { ...result, reason: `${result.reason}; and from equilibrium: ${base.reason}` };
+  let first, base;
+  const refused = [];
+  for (const s of starts) {
+    eq = s;
+    first = at(0);
+    base = attempt(vhat(model, first), first, options);
+    if (base.ok) break;
+    refused.push(`${s === level ? 'from equilibrium' : `from the definition's own drive (${model.terminals.map((t, k) => `${t.name} at ${s[k]} V`).join(', ')})`}: ${base.reason}`);
+  }
+  if (!base.ok) return { ...result, reason: `${result.reason}; and ${refused.join('; and ')}` };
   const rest = base.state;
   let f = 0, step = 0.125, steps = 0, retryAt = 0, firstRefusal;
   // (a ramp in a held current: each accepted point's fraction and the terminal's voltage, for the

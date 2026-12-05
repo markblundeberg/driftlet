@@ -1094,3 +1094,187 @@ test('demos/solar-starter.html: its checks hold, as the page says', async () => 
     assert.ok(J.every(Number.isFinite) && J[0] > 0 && Number.isFinite(voltageAt(c, 0)), `G ${G}`);
   }
 });
+
+test("demos/hbt.html: the base transit time is Kroemer's, as the page says", async () => {
+  const { sweep, solved, transit, Dn, NA, tauN, hbt, grades, layers, gradings } = await pageTheory(text('hbt.html'), ['sweep', 'solved', 'transit', 'Dn', 'NA', 'tauN', 'hbt', 'grades', 'layers', 'gradings']);
+  for (const VBE of [0.95, 1.1, 1.25]) {
+    const pts = sweep(VBE).points;
+    // (the sweep's warm chain of edits lands on the cold solves' steady states)
+    for (const k of [0, 12]) assert.ok(Math.abs(pts[k].tau / transit(solved(gradings[k], VBE)).tau - 1) < 1e-10, `V_BE ${VBE}, grading ${gradings[k]}: warm against cold`);
+    for (const p of pts) {
+      // "within 0.4% across the whole range, slowed down as well as sped up, at every V_BE"
+      assert.ok(Math.abs(p.tau / p.theory - 1) < 0.004, `V_BE ${VBE}, grading ${p.g}: τ ${p.tau} vs Kroemer ${p.theory}`);
+      // "the base current is mostly the electrons recombining on the way across, Q/τ_n: from half
+      // of it … to 90%" (in the neutral base R = n/τ_n, so its share of J_B is β τ_B/τ_n)
+      const share = (p.beta * p.tau) / tauN;
+      assert.ok(share > 0.48 && share < 0.93, `V_BE ${VBE}, grading ${p.g}: recombination's share ${share}`);
+    }
+    assert.ok(pts.every((p, k) => k === 0 || (p.tau < pts[k - 1].tau && p.beta > pts[k - 1].beta)), 'τ falls and β rises with the grading');
+    // "the width … comes out 3 nm wider than the neutral base"
+    const flat = transit(solved(0, VBE)), W = Math.sqrt(2 * Dn * flat.tau);
+    assert.ok(W - flat.width > 2e-9 && W - flat.width < 4e-9, `V_BE ${VBE}: fitted ${W}, neutral ${flat.width}`);
+  }
+  // "a slope of up to 1.2 meV/nm", and "about a Debye length (4 nm here)"
+  const sol = solved(0.12, 1.1), t = transit(sol);
+  const Ec = (x) => -sol.Vstd['e-'][sol.x.findIndex((v) => v >= x)];
+  const slope = ((Ec(t.from + 10e-9) - Ec(t.to - 10e-9)) / (t.to - t.from - 20e-9)) * 1e-9;
+  assert.ok(Math.abs(slope - 1.2e-3) < 0.1e-3, `E_c's slope ${slope} eV/nm`);
+  const LD = Math.sqrt((13.1 * 8.854e-12 * 0.025852) / (1.602e-19 * NA * 6.022e23));
+  assert.ok(Math.abs(LD - 4.2e-9) < 0.3e-9, `Debye length ${LD}`);
+  // The grading slider is an edit of the alloy layers' grades: the edited device, from the state
+  // carried to it, is the one the definition at that grading compiles to (the same transit time).
+  const { compile } = await import(pathToFileURL(join(root, 'src2/index.js')).href);
+  const dev = compile(hbt(0.08, 1.1)), edited = dev.edit(Object.fromEntries(Object.entries(grades(-0.12)).map(([name, g]) => [`regions/${name}/grade`, g])));
+  const warm = edited.solve({ from: edited.carry(dev.solve()) });
+  assert.ok(warm.ok, warm.reason);
+  assert.ok(Math.abs(transit(warm).tau / transit(solved(-0.12, 1.1)).tau - 1) < 1e-6, 'an edited grading is the same device as one defined at it');
+  assert.deepEqual(layers.map((l) => l[0]), compile(hbt(0, 1)).definition.regions.map((r) => r.name));
+  // "The emitter's electrons are not (… 0.66 of Al0.3GaAs's effective density of states, and the
+  // subcollector's 0.64 of GaAs's), and the simulation says so: there Boltzmann's density is 1.2 times
+  // Fermi–Dirac's. The base … is within them."
+  const said = solved(0.08, 1.1).warnings.filter((w) => w.code === 'statistics.degenerate');
+  assert.deepEqual(said.map((w) => /region '([^']+)'/.exec(w.message)[1]), ['emitter', 'emitter grade', 'subcollector']);
+  assert.deepEqual(said.filter((w) => /'(emitter|subcollector)':/.test(w.message)).map((w) => [/reaches ([\d.]+)/.exec(w.message)[1], /is ([\d.]+) times/.exec(w.message)[1]]), [['0.662', '1.21'], ['0.638', '1.20']]);
+});
+
+test('demos/mos.html: the C–V curves against the ideal ones, where the inversion layer stops keeping up, and the anchoring of φ, as the page says', async () => {
+  const { mos, sweep, corner, at, VS, Cox, units, FARADAY } = await pageTheory(text('mos.html'), ['mos', 'sweep', 'corner', 'at', 'VS', 'Cox', 'units', 'FARADAY']);
+  const { compile } = await import(pathToFileURL(join(root, 'src2/index.js')).href);
+  const { semiconductor } = await import(pathToFileURL(join(root, 'src2/kit.js')).href);
+  const NA = units.perCm3(1e17), table = sweep(NA, 1e-6);
+  // "V_FB = −0.88 V at 10¹⁷ cm⁻³" (Green's silicon: 1.x's band data gave −0.90 V)
+  assert.equal(table.theory.VFB.toFixed(2), '-0.88');
+  // "Slow enough, it follows the ideal low-frequency C–V curve … to 6 × 10⁻⁴ of C_ox at the slowest"
+  const slowest = Math.max(...VS.map((V, j) => Math.abs(table.C[j][0] - at(table.theory.V, table.theory.low, V))));
+  assert.ok(slowest < 6e-4, `the slowest, against the ideal low-frequency curve: ${slowest}`);
+  // "which raises the capacitance a few percent above that [high-frequency] ideal", in inversion
+  for (const V of [0.5, 1, 2]) {
+    const j = VS.findIndex((v) => Math.abs(v - V) < 1e-9), above = table.C[j].at(-1) / at(table.theory.V, table.theory.high, V) - 1;
+    assert.ok(above > 0.01 && above < 0.06, `${V} V, 1 MHz: ${above} above the frozen ideal`);
+  }
+  // "(at τ = 1 µs, ~0.02 Hz just past threshold against ~0.016 Hz at 1 V …)"
+  const past = corner(table, table.theory.Vth + 0.1), strong = corner(table, 1);
+  assert.equal(past.toPrecision(1), '0.02');
+  assert.ok(strong > 0.014 && strong < 0.018 && past > strong, `just past threshold ${past} Hz, at 1 V ${strong} Hz`);
+  // "Shorter lifetimes move it up, about tenfold per decade of τ; with no generation at all (the
+  // slider's top end) … it falls to a few millihertz"
+  const fast = corner(sweep(NA, 1e-8), 1), mid = corner(sweep(NA, 1e-7), 1), none = corner(sweep(NA, 0), 1);
+  assert.ok(fast / mid > 8 && fast / mid < 12 && mid / strong > 4, `τ 10 ns: ${fast} Hz, 100 ns: ${mid} Hz, 1 µs: ${strong} Hz`);
+  assert.ok(none > 1e-3 && none < 1e-2, `no generation: ${none} Hz`);
+  // "Any choice gives the same physics, once the gate's zeroCharge … changes to match: the
+  // capacitance comes out the same to every digit" (the library's anchoring: φ on the band edge, no
+  // step into the oxide, and a zeroCharge of 0.1 V)
+  const a = mos(NA, 1e-6), b = { ...mos(NA, 1e-6), library: [semiconductor('Si'), a.library[1]], interfaces: { 'p-Si|SiO2': { dipole: 0 }, 'SiO2|Al': { capacitance: { C: 100, zeroCharge: 0.1 } } } };
+  const da = compile(a), db = compile(b);
+  let ra = da.solve(), rb = db.solve();
+  for (const V of [-2, 0, 1, 2]) {
+    ra = da.solve({ from: ra, V: { right: V } });
+    rb = db.solve({ from: rb, V: { right: V } });
+    const za = da.impedance({ from: ra, f: [1e-3, 1, 1e3] }).Z.im, zb = db.impedance({ from: rb, f: [1e-3, 1, 1e3] }).Z.im;
+    za.forEach((z, k) => assert.ok(Math.abs(z / zb[k] - 1) < 1e-12, `${V} V: Z″ ${z} against ${zb[k]}`));
+  }
+  // "In inversion at low frequency the electrons take it all within a few nanometres of the surface;
+  // at high frequency the holes take it at the depletion edge, ~100 nm down"
+  const d = compile(mos(NA, 1e-6)), r = d.solve({ V: { right: 1 } }), top = r.x.findLastIndex((_, g) => r.region[g] === 0);
+  for (const f of [1e-5, 1e6]) {
+    const p = d.impedance({ from: r, f: [f], profiles: true }).points[0].profile, rows = [];
+    let qe = 0, qh = 0;
+    for (let g = top; g > 0; g--) {
+      const dx = r.x[g] - r.x[g - 1], avg = (q) => (q.re[g] + q.re[g - 1]) / 2;
+      qe += (FARADAY * avg(p.c['e-']) * dx) / Cox;
+      qh -= (FARADAY * avg(p.c['h+']) * dx) / Cox;
+      rows.push({ depth: r.x[top] - r.x[g - 1], qe, qh });
+    }
+    const reach = (key, share) => rows.find((row) => row[key] >= share * rows.at(-1)[key]).depth;
+    if (f < 1) assert.ok(qe > 0.99 * (qe + qh) && reach('qe', 0.9) < 5e-9, `${f} Hz: electrons ${qe} of ${qe + qh}, 90% within ${reach('qe', 0.9)} m`);
+    else assert.ok(qh > 0.99 * (qe + qh) && reach('qh', 0.5) > 60e-9 && reach('qh', 0.5) < 200e-9, `${f} Hz: holes ${qh} of ${qe + qh}, half within ${reach('qh', 0.5)} m`);
+  }
+});
+
+test('demos/saturation.html: the cell against the steady current and the ohmic burst, and the transistor against the charge-sheet model, as the page says', async () => {
+  const { cell, stretch, steady, Rb, Dp, Dm, L, RT, F, outputCurve, chargeSheet, VDs } = await pageTheory(text('saturation.html'), ['cell', 'stretch', 'steady', 'Rb', 'Dp', 'Dm', 'L', 'RT', 'F', 'outputCurve', 'chargeSheet', 'VDs']);
+  // "Half-periods shorter than the diffusion time, (L/2)²/D ≈ 60 ms here (D the salt's ambipolar
+  // diffusivity)", and "Below about 4RT/F ≈ 0.1 V it rises in proportion to the voltage"
+  assert.equal(((L / 2) ** 2 / ((2 * Dp * Dm) / (Dp + Dm))).toFixed(2), '0.06');
+  assert.equal(((4 * RT) / F).toFixed(1), '0.1');
+  const rest = cell.solve();
+  assert.ok(rest.ok, rest.reason);
+  for (const [V, h] of [[0.01, 1], [0.2, 1], [0.1, 0.001], [0.2, 0.001]]) {
+    const n = h < 0.01 ? 40 : 3, r = stretch(rest, V, h, n * h, { span: h });
+    assert.ok(r.ok, r.reason);
+    const I = r.trace.terminals.right.current, sign = Math.sign(I.at(-1)), ohmic = V / Rb, run = I.slice(1).map((i) => (i * sign) / ohmic);
+    if (h === 1) {
+      // "the current sags toward its steady value, (4FD₊c/L) tanh(FV/4RT) (dashed)": a half-period
+      // of 1 s is many diffusion times
+      assert.ok(Math.abs((I.at(-1) * sign) / steady(V) - 1) < 2e-3, `${V} V, half-period ${h} s: ${I.at(-1)} against ${steady(V)} A/m²`);
+    } else {
+      // "reverse the salt before it has piled up, and the current stays near ohmic"
+      assert.ok(run.every((x) => x > 0.8 && x < 1.2), `${V} V, half-period ${h} s: from ${Math.min(...run)} to ${Math.max(...run)} of V/R_b`);
+    }
+    // "each reversal starts with a burst of current limited only by the solution's resistance": within
+    // the chart's ±2.2 V/R_b
+    assert.ok(Math.max(...run) < 2, `${V} V, half-period ${h} s: a burst of ${Math.max(...run)} V/R_b`);
+  }
+  // "The dashed curve is the charge-sheet model's current … it's exact for this model, from below
+  // threshold to saturation": at the gate slider's ends and between, to 1e-3 of the largest current
+  for (const Vg of [0, 1, 2, 3]) {
+    const sim = outputCurve(Vg), theory = VDs.map((Vd) => chargeSheet(Vg, Vd)), top = Math.max(...theory);
+    sim.forEach((I, k) => assert.ok(Math.abs(I - theory[k]) < 1e-3 * top, `V_G ${Vg} V, V_D ${VDs[k]} V: ${I} against ${theory[k]} µA/µm`));
+  }
+});
+
+test('demos/bistable.html: its folds are where the load line is tangent, and the marks are as the page says', async () => {
+  const { electrode, traceJob, tangents, E0, E1, U1, C } = await pageTheory(text('bistable.html'), ['electrode', 'traceJob', 'tangents', 'E0', 'E1', 'U1', 'C']);
+  // "under a potentiostat (R → 0) none is [unstable]": every state traced is certified stable.
+  const held = traceJob(electrode, 0, E0, E1);
+  assert.ok(held.end.startsWith('reached') && held.points.length > 10, held.end);
+  assert.deepEqual([...new Set(held.points.map((p) => p.mark))], ['stable']);
+  // "Between −0.2 and −0.7 V … the current falls by a factor of eighty"
+  const bare = traceJob(electrode, 0, E0, E1, { step: 0.003, stability: false }), is = bare.points.map((p) => p.i);
+  assert.equal(Math.round(Math.max(...is) / Math.min(...bare.points.filter((p) => p.E > -0.9).map((p) => p.i)) / 10), 8);
+  // Behind R: an S with two folds at the load line's tangents, unstable between them, and a Hopf
+  // point on the busy branch just before its fold.
+  for (const R of [0.05, 0.1]) {
+    const t = traceJob(electrode, R, E0, U1);
+    const folds = t.events.filter((e) => e.kind === 'fold'), hopf = t.events.filter((e) => e.kind === 'hopf');
+    const want = tangents(bare, R);
+    assert.equal(folds.length, 2, `R ${R}: ${t.events.map((e) => e.kind).join(' ')}`);
+    assert.equal(want.length, 2);
+    for (const [k, f] of folds.entries()) assert.ok(Math.abs(f.U - want[k].U) < 2e-5, `R ${R}: fold at ${f.U}, tangent at ${want[k].U}`);
+    const [hi, lo] = [folds[0].U, folds[1].U];
+    // (within two points of a fold, where the real mode crosses zero, 2.0 can say undecided)
+    const between = t.points.slice(folds[0].between[1] + 2, folds[1].between[0] - 1);
+    assert.ok(between.length > 3 && between.every((p) => p.mark === 'unstable' && !(p.im > 0)), `R ${R}: the middle branch, ${between.map((p) => p.mark).join(' ')}`);
+    // Outside the S and its Hopf stretch, nothing grows (2.0 certifies these 'stable' under a
+    // potentiostat, and behind R so far says 'undecided': the todo test below).
+    const last = Math.max(...t.events.map((e) => e.between[1]));
+    const outside = t.points.filter((p, k) => (k < hopf[0].between[0] && p.U > hopf[0].U + 1e-3) || k > last);
+    assert.ok(outside.length > 20 && outside.every((p) => p.mark !== 'unstable'), `R ${R}: outside the S`);
+    // "The double layer charges through R (RC is 17 ms at 0.1 Ω·m²)"
+    if (R === 0.1) assert.equal(Math.round(R * C * 1000), 17);
+    // One Hopf on the busy branch just before its fold; at the smaller R, a second on the idle
+    // branch a fraction of a millivolt before its own, "about 9 rad/s at 0.05 Ω·m²".
+    const busy = hopf.filter((e) => e.i > 8), idle = hopf.filter((e) => !(e.i > 8));
+    assert.equal(busy.length, 1, `R ${R}: one Hopf on the busy branch`);
+    assert.ok(busy[0].U > hi && busy[0].U - hi < 0.03, `R ${R}: Hopf at ${busy[0].U} V, ${busy[0].i} A/m²`);
+    assert.equal(idle.length, R === 0.05 ? 1 : 0, `R ${R}: Hopf on the idle branch`);
+    for (const e of idle) assert.ok(e.U < lo && lo - e.U < 1e-3 && e.i < 2 && Math.round(e.omega) === 9, `R ${R}: idle Hopf at ${e.U} V, ${e.i} A/m², ω ${e.omega}`);
+  }
+});
+
+// 1.x marked the outer branches behind R 'no growing mode found'. 2.0's stability() finds their modes all
+// decaying but certifies neither a complete count (its bound is 174 rows with storage, its basis at most
+// 128; the finite modes number 130) nor the dissipation form (the drive behind R isn't passive), so it
+// says 'undecided', with that reason, and the page draws them thin and grey and shows why
+// (test2/stability-reason.test.js; 2.0/bistable-src2's report).
+test('demos/bistable.html: behind R the outer branches are undecided, every mode found decaying, and the page says why', async () => {
+  const { electrode, traceJob, E0, U1 } = await pageTheory(text('bistable.html'), ['electrode', 'traceJob', 'E0', 'U1']);
+  const t = traceJob(electrode, 0.1, E0, U1), first = t.events.find((e) => e.kind === 'hopf');
+  // (the busy branch before its Hopf point: the trace's first stretch, from E0 down; the middle branch
+  // comes back up through the same U, unstable)
+  const busy = t.points.filter((p, k) => k < first.between[0] && p.U > first.U + 1e-3);
+  assert.ok(busy.length > 5);
+  assert.deepEqual([...new Set(busy.map((p) => p.mark))], ['undecided']);
+  assert.ok(busy.every((p) => p.re < 0), 'every leading mode decays');
+  assert.match(t.undecided ?? '', /Not decided: the mode count is incomplete .*; the dissipation certificate failed/);
+});

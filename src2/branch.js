@@ -89,7 +89,8 @@
 // stability()'s result at its state, summarised: real and pairs, the counts of real modes and of
 // modes in complex pairs with Re λ above kBar times their whole uncertainty (iteration + entries +
 // the state's tolerance: near a fold the last two dominate), growing their sum; or null
-// (undecided, reason kept) where a returned mode lies within kBar bars of zero, every returned
+// (undecided, reason kept; a count decided while stability()'s verdict stays 'undecided' keeps that
+// verdict's reason) where a returned mode lies within kBar bars of zero, every returned
 // mode grows, any shift's disk carries a reason (a shift that failed: at a fold the shift at 0
 // fails on the zero mode, and the modes left can be every other one), or stability refuses.
 // Events in a step, each located on the arc from A (Illinois' false position, each sample a point
@@ -101,9 +102,12 @@
 //   - hopf: a matched complex pair (|Im λ| above kBar bars) whose real part changes sign beyond
 //     its bars at the two ends; located to |Re λ| within its bar; omega its Im λ (rad/s) there,
 //     direction +1 if it grows past it;
-//   - mismatch: between two decided marks the growing real modes changed by other than the folds'
-//     directions (a fold of unknown direction ±1, by parity), or the growing pairs' modes by other
-//     than the Hopf points' 2·direction (folds never explain a pair). Before it is reported the
+//   - mismatch: between two decided marks the growing modes changed by other than the folds'
+//     directions (a fold of unknown direction ±1, by parity) and the Hopf points' 2·direction. Real
+//     modes and pairs are counted apart, and two growing reals that meet and leave the axis as a
+//     pair (or a pair that splits on it) trade two between the counts at no event, their sum kept:
+//     accepted where every fold's direction is known and the sum's change is the events' exactly
+//     (folds of unknown direction, credited by parity, never explain a pair). Before it is reported the
 //     trace returns to the last decided point and retakes the stretch with a quarter of the step,
 //     up to maxRefine times. A mismatch makes ok false, with it as the reason;
 //   - end: why the trace stopped.
@@ -667,7 +671,9 @@ function branchRun(model, state, options = {}) {
     else if (lost) undecided = `the shift at ${JSON.stringify(lost.shift)} s⁻¹ failed: ${lost.reason}`;
     else if (modes.length && modes.at(-1).re > 0) undecided = 'every returned mode grows: the count may go on';
     else if (!modes.length) undecided = 'no finite mode returned';
-    return { ok: modesResolved, verdict: r.verdict, growing: undecided ? null : real + pairs, ...(!undecided && { real, pairs }), ...(undecided && { reason: undecided }), modes };
+    // (a count decided here whose verdict stability() left undecided keeps stability's reason: what it
+    // tried and why each failed; without it bistable's page drew its outer branches grey unsaid)
+    return { ok: modesResolved, verdict: r.verdict, growing: undecided ? null : real + pairs, ...(!undecided && { real, pairs }), ...(undecided ? { reason: undecided } : r.verdict === 'undecided' && r.reason && { reason: r.reason }), modes };
   }
 
   // --- a point: certified state, tangent, currents, mark
@@ -1002,16 +1008,14 @@ function branchRun(model, state, options = {}) {
     // The Morse-index accounting, between decided marks, real modes and complex pairs apart: a fold
     // moves one real mode through 0 (its direction, +1 if it grows past it), a Hopf point a pair
     // (±2). The growing real modes change by the folds' directions, the growing pairs' modes by the
-    // Hopf points' 2·direction; no event, no change. A fold whose direction is unknown (a mark
+    // Hopf points' 2·direction; no event, no change, but for two modes traded between the counts as
+    // a pair meets the real axis (accounted(), at the end). A fold whose direction is unknown (a mark
     // within its bar beside it) is credited ±1 by parity alone, and never a pair's change.
     if (stabilityOptions && Q.mark && Q.mark.growing !== null && lastDecided >= 0) {
       const ref = points[lastDecided];
       const all = [...events.filter((e) => e.between[0] >= lastDecided && (e.kind === 'fold' || e.kind === 'hopf')), ...found];
       const fl = all.filter((e) => e.kind === 'fold'), hopfs = all.filter((e) => e.kind === 'hopf');
-      const known = fl.filter((e) => e.direction !== 0), unknown = fl.length - known.length;
-      const dReal = Q.mark.real - ref.mark.real - known.reduce((q, e) => q + e.direction, 0);
-      const dPairs = Q.mark.pairs - ref.mark.pairs - hopfs.reduce((q, e) => q + 2 * e.direction, 0);
-      const explained = all.every((e) => e.located) && dPairs === 0 && Math.abs(dReal) <= unknown && Math.abs(dReal - unknown) % 2 === 0;
+      const explained = accounted(ref.mark, Q.mark, all);
       if (!explained) {
         const why = `the growing modes went ${ref.mark.real} real + ${ref.mark.pairs} in pairs → ${Q.mark.real} + ${Q.mark.pairs}, with ${fl.length} fold(s) (directions ${fl.map((e) => e.direction).join(', ') || 'none'}) and ${hopfs.length} Hopf point(s) located (${all.filter((e) => !e.located).length} unlocated)`;
         if (refinements < opts.maxRefine && ds > 4 * dsMin) {
@@ -1103,4 +1107,23 @@ function branchRun(model, state, options = {}) {
   result.coverage = { step: stepCap * unit, marks: !!stabilityOptions, note: `features narrower than ${(stepCap * unit).toPrecision(3)} ${unitName} in the drive can fall between points${stabilityOptions ? '' : '; without marks a fold pair whose legs differ by up to about 0.4 thermal units can be stepped over at any width'}` };
   result.certified = { fixedDrive: points.filter((P) => (P.state.certified ?? 'fixed drive') === 'fixed drive').length, arclength: points.filter((P) => P.state.certified === 'arclength').length, inconclusive: points.filter((P) => P.inconclusive).length };
   return result;
+}
+
+// The Morse-index accounting between two decided marks a and b (each { real, pairs }: its growing
+// modes, real and in complex pairs) over the events between them (each { kind: 'fold' | 'hopf',
+// direction, located }): a fold moves one real mode through 0 (direction +1 if it grows past it, 0
+// unknown, credited ±1 by parity alone), a Hopf point a pair (2·direction). Two growing reals that
+// meet on the real axis and leave it as a pair, or a pair that lands on it and splits, trade two
+// modes between the counts at no event, their sum kept: on bistable's middle branch behind R, past
+// its lower fold, 5.14 and 4.95 s⁻¹ growing became 5.03 ± 0.09i, a 'mismatch' that made the trace's
+// ok false. A trade is accepted where every fold's direction is known and the sum's change is the
+// events' exactly: folds of unknown direction never explain a pair, traded or not (two of them and a
+// growing pair: the Hopf 10 nV from its folds, test2/branch.test.js). Exported for its unit test.
+export function accounted(a, b, events) {
+  const fl = events.filter((e) => e.kind === 'fold'), hopfs = events.filter((e) => e.kind === 'hopf');
+  const known = fl.filter((e) => e.direction !== 0), unknown = fl.length - known.length;
+  const dReal = b.real - a.real - known.reduce((q, e) => q + e.direction, 0);
+  const dPairs = b.pairs - a.pairs - hopfs.reduce((q, e) => q + 2 * e.direction, 0);
+  const traded = dPairs !== 0 && unknown === 0 && dReal + dPairs === 0;
+  return events.every((e) => e.located) && (traded || dPairs === 0 && Math.abs(dReal) <= unknown && Math.abs(dReal - unknown) % 2 === 0);
 }

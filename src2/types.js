@@ -534,7 +534,9 @@
  */
 
 /**
- * stability(): its verdict, the modes it verified, and the window it searched (null where none).
+ * stability(): its verdict, the modes it verified, and the window it searched (null where none). An
+ * ok result has a reason too where its verdict is 'undecided' (each certificate tried and why it
+ * failed) or where a certificate decided it while the mode list stayed unresolved.
  * @typedef {Envelope<'stability'> & { verdict: 'stable' | 'unstable' | 'undecided', modes: StabilityMode[],
  *   window: { complete: boolean, [detail: string]: unknown } | null }} StabilityResult
  */
