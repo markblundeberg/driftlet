@@ -541,6 +541,11 @@ function carryRun(model, old, state) {
     ...(steady && state.certified && { certified: state.certified }), ...(terminals && { terminals }),
     // (rule 4: Gauss's stable form, where the state's steps were in it)
     ...(!steady && state.history?.gaussFirst === true && { history: { gaussFirst: true } }),
+    // (a switch moves nothing, so each carried Gauss row keeps the allowance its residual came with,
+    // advance.js state.gaussAllowance, by key; a projection sets the rows absolutely, and brings none:
+    // dropped, a switch at bistable's point of zero charge refused the state it was handed)
+    ...(switchOnly && state.gaussAllowance instanceof Float64Array && state.gaussAllowance.length === OL.n && {
+      gaussAllowance: Float64Array.from(L.keys, (k) => (OL.slotOf.has(k) ? state.gaussAllowance[OL.slotOf.get(k)] : 0)) }),
     ...(E ? { carried: { E, efolds: was.efolds ?? 0, ...(was2 && !colOf.includes(-1) && { excursion: { from: exFrom, refs: exRefs, most: exMost } }), ...(was.capped && { capped: true }) } } : was?.lost ? { carried: { lost: was.lost } } : was?.unpromised && { carried: { unpromised: true } }),
   };
   return { ok: true, state: next, warnings, carried: { exact: switchOnly || exact, switched: switchOnly, ...(Object.keys(charges).length && { charges }) } };

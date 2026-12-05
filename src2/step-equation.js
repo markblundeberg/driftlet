@@ -355,6 +355,21 @@ function symbolicLease(model) {
   return entry;
 }
 
+// The Gauss rows a step carries (beside a conductor, or a closed cluster's: gaussIncrement, the head),
+// as row indices (once per model). Their absolute residual is the start's, carried, never repaired: a
+// rounding of the row's terms where it was last set absolutely, not where the state is now. advance's
+// restart holds each to the allowance its state brings (advance.js, state.gaussAllowance)
+const carriedRows = new WeakMap();
+export function carriedGaussRows(model) {
+  let rows = carriedRows.get(model);
+  if (!rows) {
+    const lease = symbolicLease(model);
+    try { rows = Int32Array.from(lease.symbolic.gaussIncrement ?? [], (g) => g.row); } finally { lease.release(); }
+    carriedRows.set(model, rows);
+  }
+  return rows;
+}
+
 export function stepEquation(model, drive, changes, opts, diagnostics) {
   const L = model.layout, D = model.facts;
   const { n, nRows, stencils: S } = L;
