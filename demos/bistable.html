@@ -144,19 +144,20 @@ const electrode = {
 
 const E0 = 0.3, E1 = -1.4, U1 = -1.6; // the range traced, V vs SHE (the electrode's, and the source's)
 
-// A steady state at source U behind R: from another, or from the top of the range. A cold start far
-// from 0.3 V, or one solve from there straight to U behind R, can refuse, so it's walked: held at
-// 0.3 V (cold), then at U, and R put in there; failing that (on the busy branch, where R moves the
-// electrode far from U), R put in at 0.3 V and the source moved to U behind it.
+// A steady state at source U behind R: from another, or from the top of the range, where the
+// electrode is busy. A cold start far from 0.3 V, or one solve from there straight across the S, can
+// refuse, so it's walked: held at 0.3 V (cold), R put in there and the source moved to U behind it
+// (on the busy branch, as far as it goes); failing that (below the busy branch's fold), held at U
+// and R put in there (the idle branch).
 const settle = (dev, from, U, R) => {
   if (from) return dev.solve({ from, V: { left: U }, R: { left: R } });
   const top = dev.solve({ V: { left: E0 }, R: { left: 0 } });
   if (!top.ok) return top;
-  const held = dev.solve({ from: top, V: { left: U }, R: { left: 0 } });
-  const s = held.ok ? dev.solve({ from: held, V: { left: U }, R: { left: R } }) : held;
-  if (s.ok || !(R > 0)) return s;
   const behind = dev.solve({ from: top, V: { left: E0 }, R: { left: R } });
-  return behind.ok ? dev.solve({ from: behind, V: { left: U }, R: { left: R } }) : behind;
+  const busy = behind.ok ? dev.solve({ from: behind, V: { left: U }, R: { left: R } }) : behind;
+  if (busy.ok && -busy.terminals.left.current > 4) return busy;
+  const held = dev.solve({ from: top, V: { left: U }, R: { left: 0 } });
+  return held.ok ? dev.solve({ from: held, V: { left: U }, R: { left: R } }) : held;
 };
 // A trace by branch() from source U0 down to U1, behind R: each point's source U, electrode E,
 // reduction current i and mark (with its leading mode's growth rate and frequency), and the folds and
