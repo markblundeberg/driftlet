@@ -40,7 +40,8 @@ const MUTED = { light: '#52514e', dark: '#c3c2b7' }; // (φ's, and lines of no s
  * The colour of a trace's role and slot (a CSS colour), for drawing other charts in the same
  * colours as the level diagrams.
  * @overload
- * @param {'electron' | 'cation' | 'anion' | 'redox' | 'phi'} role
+ * @param {'electron' | 'cation' | 'anion' | 'redox' | 'phi' | 'neutral'} role ('neutral': a neutral
+ *   species' profile, in the muted ink, as φ)
  * @param {number} slot
  * @param {{ dark?: boolean }} [opts]
  * @returns {string}
@@ -50,8 +51,9 @@ export function themeColor(role, slot, { dark = false } = {}) {
   options('themeColor', arguments[2], ['dark']);
   need(typeof dark === 'boolean', `themeColor: dark is true or false, got ${dark}`);
   if (role === 'phi') return MUTED[dark ? 'dark' : 'light'];
-  need(ROLES.includes(role), `themeColor: no role '${role}' (${[...ROLES, 'phi'].join(', ')})`);
+  need(ROLES.includes(role) || role === 'neutral', `themeColor: no role '${role}' (${[...ROLES, 'phi', 'neutral'].join(', ')})`);
   need(Number.isInteger(slot) && slot >= 0, `themeColor: slot must be a whole number ≥ 0, got ${slot}`);
+  if (role === 'neutral') return MUTED[dark ? 'dark' : 'light'];
   const list = THEME[dark ? 'dark' : 'light'][role];
   return list[slot % list.length];
 }
@@ -284,7 +286,7 @@ export function levelChart(tr, opts) {
   out.push(`<clipPath id="${id}-clip"><rect x="${pad.l}" y="${pad.t}" width="${pw}" height="${ph}"/></clipPath>`);
   out.push(`<g clip-path="url(#${id}-clip)" fill="none" stroke-linejoin="round">`);
   const colour = (s) => {
-    if (s.role === 'phi' || !s.role) return 'var(--driftlet-muted)';
+    if (s.role === 'phi' || s.role === 'neutral' || !s.role) return 'var(--driftlet-muted)';
     if (s.role === 'electron') return 'var(--driftlet-electron)';
     return `var(--driftlet-${s.role}-${(s.slot % THEME.light[s.role].length) + 1})`;
   };

@@ -152,7 +152,9 @@ test("themeColor() covers every role traces() gives, φ too, and refuses others;
       for (const dark of [false, true]) assert.match(themeColor(s.role, s.slot, { dark }), /^#[0-9a-f]{6}$/, `${s.id}: ${s.role} ${s.slot}`);
     }
   }
-  assert.throws(() => themeColor('neutral', 0), (e) => e instanceof KitError && /no role 'neutral'/.test(e.message));
+  assert.equal(themeColor('neutral', 3), themeColor('phi', 0), 'a neutral in the muted ink, as φ');
+  assert.equal(themeColor('neutral', 0, { dark: true }), themeColor('phi', 0, { dark: true }));
+  assert.throws(() => themeColor('solvent', 0), (e) => e instanceof KitError && /no role 'solvent'/.test(e.message));
   assert.throws(() => themeColor('anion', -1), (e) => e instanceof KitError && /slot/.test(e.message));
   assert.throws(() => themeColor('anion', 0, { night: true }), (e) => e instanceof KitError && /"night" is not an option/.test(e.message));
   assert.throws(() => speciesRole(r, 'Na+'), (e) => e instanceof KitError && /no species 'Na\+'/.test(e.message));
@@ -174,7 +176,7 @@ test('faces crowding a diagram (under 6 px apart) are ticks along its bottom, no
   assert.equal((few.match(/stroke-dasharray="2 3"/g) ?? []).length, 2);
 });
 
-test('a neutral species has no line and no role: it is left out by default, and refused by name', () => {
+test('a neutral species has no line: it is left out by default and refused by name as a line, and its role is the muted ink, for a profile beside one', () => {
   // KCl with glucose, a neutral solute: its μ̄ is a level of its own, with no species voltage.
   const salt = (c, drive) => bath({ 'K+': c, 'Cl-': c, Glc: 5 }, { reference: 'Cl-', ...drive });
   const def = {
@@ -189,6 +191,9 @@ test('a neutral species has no line and no role: it is left out by default, and 
   assert.deepEqual(traces(r).series.map((s) => s.id), ['V:K+', 'Vstd:K+', 'V:Cl-', 'Vstd:Cl-']);
   // (Glc sits between the ions in the list, and takes no slot from them)
   assert.deepEqual([speciesRole(r, 'K+'), speciesRole(r, 'Cl-')], [{ role: 'cation', slot: 0 }, { role: 'anion', slot: 0 }]);
-  for (const source of [r, dev.definition]) assert.throws(() => speciesRole(source, 'Glc'), (e) => e instanceof KitError && /'Glc' is neutral, with no role in level diagrams/.test(e.message));
+  // (until 5 Dec 2026 refused, so a profile couldn't draw an inserted Li⁰ by name: the insertion port)
+  for (const source of [r, dev.definition]) assert.deepEqual(speciesRole(source, 'Glc'), { role: 'neutral', slot: 0 });
+  const svg = levelChart({ x: r.x, regions: traces(r).regions, faces: [], series: [{ id: 'c:Glc', label: 'c_{Glc}', kind: 'level', ...speciesRole(r, 'Glc'), y: Array.from(r.c.Glc) }] }, { width: 400, range: [0, 10] });
+  assert.match(svg, /<path [^>]*stroke="var\(--driftlet-muted\)"/, 'drawn in the muted ink');
   assert.throws(() => traces(r, { species: ['Glc'] }), (e) => e instanceof KitError && /no charged species 'Glc'/.test(e.message));
 });

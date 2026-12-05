@@ -485,7 +485,8 @@ level diagram:
   - Each line has a colour `role` (`'electron'` for e⁻, `'cation'` (holes too), `'anion'`,
     `'redox'`, `'phi'`) and a `slot` within it, so a colour follows its species whichever lines
     are shown (`speciesRole(r, name)`, or `speciesRole(dev.definition, name)`, gives a species'
-    own). A couple is its equation and its `fixed`, so one equation at two fixed μ is two levels,
+    own; a neutral's is `'neutral'`, the muted ink: it has no line of its own here, but its
+    concentration drawn beside the diagram takes it). A couple is its equation and its `fixed`, so one equation at two fixed μ is two levels,
     labelled with them.
   - Undefined values are `NaN` (break the line there), and doubled interface nodes share an x, so
     steps draw as vertical lines. The arrays are copies, free to edit in place.
