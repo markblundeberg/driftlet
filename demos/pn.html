@@ -167,6 +167,7 @@ sweep();
 // change it can't answer keeps the last good result, and says why.
 const dev = live(diode(kf()), {
   onresult(r, info) {
+    if (!r) return say(new Error(info.reason ?? info.error)); // (a failure before any result)
     try {
       draw(r, info);
       carriers(r);

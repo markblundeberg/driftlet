@@ -229,7 +229,8 @@ recompute();
 // live() solves each change warm from the last, merging slider moves made during a solve; a change
 // it can't answer keeps the last good result, and says why.
 const dev = live(cell(+V.value, +lambda.value, +light.value, kf()), {
-  onresult(r) {
+  onresult(r, info) {
+    if (!r) return say(new Error(info.reason ?? info.error)); // (a failure before any result)
     try { draw(r); } catch (e) { say(e); }
   },
 });

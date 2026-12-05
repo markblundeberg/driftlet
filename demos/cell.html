@@ -193,7 +193,7 @@ function noAnswer(e) {
 // Pump running: a live device, solved to steady state as the sliders move (each move an edit of the
 // cell, solved warm from the last state; moves made while one solves are taken together).
 let run = null, latest;
-const dev = live(cell(params()), { onresult: (sol) => ((latest = sol), run || tryDraw(sol)) });
+const dev = live(cell(params()), { onresult: (sol) => sol && ((latest = sol), run || tryDraw(sol)) }); // (null: a failure before any result, which ready says)
 const say = ({ info }) => info.failed && noAnswer(new Error(info.reason ?? info.error?.message));
 dev.ready.then(say);
 const update = () => {
