@@ -112,9 +112,9 @@ const cell = (c2, X, Lw) => ({
   T: 298.15,
   library: [water, membrane],
   regions: [
-    { name: 'unstirred, 0.1 M side', material: 'water', length: Lw },
+    { name: 'unstirred, 0.1 M', material: 'water', length: Lw },
     { name: 'membrane', material: 'membrane', length: 50e-6, fixedCharge: -X * FARADAY }, // X mol/m³ of fixed anions
-    { name: 'unstirred, dilute side', material: 'water', length: Lw },
+    { name: 'unstirred, dilute', material: 'water', length: Lw },
   ],
   contacts: {
     left: bath(salt(c1), { reference: 'Cl-' }), // the reference: a Ag/AgCl electrode in the stirred left solution
@@ -180,7 +180,7 @@ const say = (reason) => {
   document.getElementById('Em').textContent = `no answer at this state: ${reason}`;
   console.error(new Error(reason));
 };
-const showSlice = () => (document.getElementById('slice').textContent = sliceNotation(cell(c2(), X(), Lw()), { left: 'stirred NaCl', right: 'stirred NaCl', 'unstirred, 0.1 M side': 'unstirred', 'unstirred, dilute side': 'unstirred' }));
+const showSlice = () => (document.getElementById('slice').textContent = sliceNotation(cell(c2(), X(), Lw()), { left: 'stirred NaCl', right: 'stirred NaCl', 'unstirred, 0.1 M': 'unstirred', 'unstirred, dilute': 'unstirred' }));
 showSlice();
 for (const el of [c2s, Xs, Ls]) el.addEventListener('input', update);
 for (const el of [Xs, Ls])

@@ -337,7 +337,7 @@ function drawFree() {
 let sweep = { key: null };
 function bridge() {
   const c = 10 ** +cs.value, X = 10 ** +Xf.value - 1; // mM, 0 … 99 mM of charge
-  el('csOut').textContent = c >= 1 ? `${c.toPrecision(2)} mM` : `${(1000 * c).toPrecision(2)} µM`;
+  el('csOut').textContent = c >= 1 ? `${+c.toPrecision(2)} mM` : `${+(1000 * c).toPrecision(2)} µM`; // (+: 100, not 1.0e+2)
   el('XfOut').textContent = X < 0.05 ? 'none' : `${X.toPrecision(2)} mM`;
   const s = compile(bridgeCell(c, X)).solve(), ions = ionsAt(T0);
   if (!s.ok) {
@@ -345,7 +345,7 @@ function bridge() {
     return console.error(s.reason);
   }
   const E = s.phi.at(-1) - s.phi[0], H = henderson({ 'K+': BRIDGE, 'Cl-': BRIDGE }, { 'Na+': c, 'Cl-': c }, ions);
-  el('status').textContent = `junction potential ${mV(E)} · Henderson's formula ${mV(H)} · sample ${c.toPrecision(2)} mM NaCl against 3 M KCl`;
+  el('status').textContent = `junction potential ${mV(E)} · Henderson's formula ${mV(H)} · sample ${+c.toPrecision(2)} mM NaCl against 3 M KCl`;
   const xlim = [0, s.x.at(-1)];
   profiles(el('conc'), s, { species: ['K+', 'Na+', 'Cl-'], title: 'concentrations: bridge | frit | sample', ylabel: 'concentration (mM)', log: true, range: [-3, 4], xlim });
   profiles(el('phi'), s, { species: [{ c: s.phi.map((v) => 1000 * (v - s.phi[0])), label: 'φ − φ_bridge (mV)', kind: 'level' }], title: 'potential through the bridge', ylabel: 'mV', xlim });
