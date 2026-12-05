@@ -103,8 +103,7 @@ test('record: at a list of times, with fixed steps (each landing off the grid on
   // refused by name, before any step
   for (const [record, pattern] of [
     [{ every: 0 }, /^record\.every must be a positive spacing in s, got 0/],
-    [{ at: [0] }, /^record\.at: each time is after the call's start and no later than its end \(0 < t ≤ 1e-9 s\), got 0/],
-    [{ at: [2e-9] }, /got 2e-9/],
+    [{ at: [NaN] }, /^record\.at: each time is a finite number \(s, on the state's clock\), got NaN/],
     [{ every: 1e-10, at: [1e-10] }, /^record takes one of every .* or at .*, got "every", "at"/],
     [{ times: [1e-10] }, /got "times"/],
     [[1e-10], /^record must be \{ every: Δt \} or \{ at: \[t, …\] \}/],
@@ -114,6 +113,33 @@ test('record: at a list of times, with fixed steps (each landing off the grid on
   }
   // no record, no trace
   assert.equal(g.trace, undefined);
+});
+
+test('record times outside a call\'s span are skipped, not refused: a frame loop passes one grid every frame, and a point at the clock\'s rounding of an end is that end', () => {
+  // (refused before, and the facade's refusal read "advance failed, so it has no trace"; migration.md tells
+  // pages to keep one grid across frames, and steps.html's 1e-5·1e5^(40/200) = 1.0000000000000003e-4
+  // against to: 1e-4 failed its frame: demo-f7's finding 6)
+  const m = compile(fx.salt({ V: 0 })), rest = solve(m, null), drive = { V: { right: 0.01 } };
+  const one = advance(m, rest.state, drive, { t1: 1e-9, record: { at: [-1, 0, 5e-10, 2e-9, 1e-9, 3e-10] } });
+  assert.ok(one.ok, one.reason);
+  assert.deepEqual(one.trace.t, [0, 3e-10, 5e-10, 1e-9], 'the start, the times in (0, 1e-9], sorted; −1, 0 and 2e-9 skipped');
+  // a frame loop on one log grid, each frame given all of it, its ends off the grid but for rounding
+  const grid = Array.from({ length: 201 }, (_, k) => 1e-5 * 1e5 ** (k / 200)), ends = [1e-4, 1.5e-4, 1e-3];
+  let from = { ...rest.state, time: 1e-5 };
+  const rows = [];
+  for (const to of ends) {
+    const r = advance(m, from, drive, { t1: to, record: { at: grid } });
+    assert.ok(r.ok, `to ${to}: ${r.reason}`);
+    rows.push(...r.trace.t.slice(1));
+    // (no landing within the clock's rounding of the frame's start: 1.0000000000000003e-4 in the second
+    // frame, which would be a step of 2 ulps)
+    assert.ok(r.trace.t.slice(1).every((t) => t - from.time > 4 * Number.EPSILON * from.time), `to ${to}: ${r.trace.t.slice(0, 3)}`);
+    from = r.state;
+  }
+  // every grid point in (1e-5, 1e-3] once, at itself or at the frame's end it rounds to, and each end
+  const want = [...new Set([...grid.filter((t) => t > 1e-5 && t <= 1e-3).map((t) => ends.find((e) => Math.abs(t - e) <= 4 * Number.EPSILON * e) ?? t), ...ends])].sort((a, b) => a - b);
+  assert.deepEqual(rows, want);
+  assert.ok(rows.includes(1e-4) && !rows.includes(grid[40]), `${grid[40]} lands on the frame's end, 1e-4`);
 });
 
 test('fixed steps recorded on their own grid from clocks that aren\'t 0, and past a breakpoint: each the unrecorded call\'s steps, every point landed', () => {

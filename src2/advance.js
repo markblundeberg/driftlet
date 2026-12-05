@@ -476,7 +476,7 @@
 // can show roundoff amplified by a metal contact: dropping the floating V's low word on I → V gave 5.43 µA/m² on the Fe/Pt rest. It
 // isn't judged as a landing: its error is the state's, carried in, and
 // a call continuing a carried-in state doesn't refuse at t0 before it steps (the end and the landings
-// are judged as ever). record.at still takes times after t0 only (t0 is row 0 anyway). A chain of calls
+// are judged as ever). record.at records only its times after t0 (t0 is row 0 anyway), skipping the rest. A chain of calls
 // therefore repeats each joint's time: the last row of one call (t_k, its end, its current read from
 // the left) and the first of the next (t_k⁺, the same state where no jump is there, the same reading
 // but for a kink in the drive, whose displacement C·ΔV̇ it shows under the promise). To join traces into one curve,
@@ -750,7 +750,11 @@ export function clockSpanProblem(t0, t1, by) {
 }
 
 // The times options.record asks a trace at: { every: Δt } (t0 + kΔt for k = 1, 2, … to t1, t1 itself
-// where the last falls within rounding of it) or { at: [t, …] } (each in (t0, t1], sorted, each once).
+// where the last falls within rounding of it) or { at: [t, …] } (those in (t0, t1], sorted, each once;
+// the rest skipped, so a page passes its whole grid every frame; one within the clock's rounding of an
+// end, 4ε·max(|t0|, |t1|), is that end: t1, or t0's row 0. Refused before, a grid point 3e-20 past to,
+// 1e-5·1e5^(40/200) against to: 1e-4, failed the call, and skipped it would have come back in the next
+// frame as a landing 2 ulps after its start: demo-f7's finding 6).
 // → null (no trace), the times, or a reason. (A cap of 1e7 times: each holds a sample per terminal.)
 function recordTimes(record, t0, t1, edges) {
   if (record === undefined) return null;
@@ -778,8 +782,13 @@ function recordTimes(record, t0, t1, edges) {
   } else {
     if (!(Array.isArray(record.at) || ArrayBuffer.isView(record.at))) return 'record.at must be a list of times (s, on the state\'s clock)';
     if (record.at.length > 1e7) return `record.at: ${record.at.length} times (at most 1e7)`;
-    for (const t of record.at) if (!(typeof t === 'number' && t > t0 && t <= t1)) return `record.at: each time is after the call's start and no later than its end (${t0} < t ≤ ${t1} s), got ${t}`;
-    times = Array.from(record.at);
+    const near = 4 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(t1));
+    times = [];
+    for (const t of record.at) {
+      if (!(typeof t === 'number' && Number.isFinite(t))) return `record.at: each time is a finite number (s, on the state's clock), got ${t}`;
+      if (Math.abs(t - t1) <= near) times.push(t1);
+      else if (t > t0 + near && t < t1) times.push(t);
+    }
   }
   // Land near an interior breakpoint on its left (600 × 0.01 s and a sweep's turn at 12/2 s differ in
   // the last bit, and the sliver step between them underflowed). Keep the nearest one if their rounding

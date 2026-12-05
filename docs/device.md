@@ -1571,7 +1571,7 @@ promise?, numerics? })`: adaptive, variable-step BDF2 from the state given (cold
 |---|---|---|
 | `by` or `to` | required, one of them | a duration (s), or a time on the state's clock (s) |
 | `V`, `I`, `R` | the state's drive | controls; a `V` or `I` may be a [waveform](#terminals) on the state's clock |
-| `record` | none | `{ every: Δt }` or `{ times: [t, …] }`, with `probes` beside either: what `trace` holds |
+| `record` | none | `{ every: Δt }` or `{ times: [t, …] }`, with `probes` beside either: what `trace` holds. `times` records those in the call's span, after its start to its end (one within the clock's rounding of the end is the end), and skips the rest, so a frame loop passes one grid every frame |
 | `rtol` | 1e-3 | the accuracy promised at the time reported (below) |
 | `maxStep` | none | the longest step, s |
 | `method` | `'bdf2'` | or `'be'`, backward Euler |
