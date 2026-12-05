@@ -1,10 +1,11 @@
 // A light can be off: flux 0 (Beer–Lambert's) or rate 0 (a uniform one) is the dark device, so a dark
 // curve keeps the definition's shape, a light slider reaches 0, and dev.edit({ 'light/sun/flux': 0 })
 // darkens a device. Asked 5 Dec 2026 by the solar port (demo-f5), when 0 was refused as "must be a
-// positive number". Nothing in the model makes 0 different from a small positive value: a source's
-// channels are its boxes' deposits, and a box that takes none has none already (features.js light,
-// `rate > 0`), as one outside its material or past exp's underflow does; so at 0 the compiled device
-// is the no-light one's, channel for channel, and its results agree to the last bit.
+// positive number". A source's channels are its boxes' deposits, and a box that takes none has none
+// already (features.js light, `rate > 0`), as one outside its material or past exp's underflow does; so
+// at 0 the compiled device is the no-light one's, channel for channel, and its results agree to the last
+// bit. Where 0 and a small light part is physics, not the model: a sealed species the light makes and
+// nothing takes has a steady state only in the dark (the last test).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, units } from '../src2/index.js';
@@ -58,4 +59,27 @@ test('a negative light is still refused, saying 0 is dark', () => {
   assert.throws(() => cell({ sun: { material: 'Si', flux: -1e-3, alpha: 1e5 } }), /light\.sun\.flux \(photons, mol\/\(m²·s\), 0 is dark\) must be a number ≥ 0, got -0\.001/);
   assert.throws(() => cell({ sun: { material: 'Si', rate: -1 } }), /light\.sun\.rate \(mol\/\(m³·s\), 0 is dark\) must be a number ≥ 0/);
   assert.throws(() => cell({ sun: { material: 'Si', flux: 1e-3, alpha: 0 } }), /light\.sun\.alpha .*must be a positive number/);
+});
+
+// Where 0 and a small light part: a neutral X the light makes and nothing takes, sealed in (both
+// contacts pass only carriers). Dark, X's amount is conserved and the device has a steady state; at any
+// positive rate X piles up without end and it has none (at 1e-9 mol/(m³·s) the solve is refused, its
+// border singular in X's level). So 0 is not the limit of small lights for the steady problem, and is
+// exactly the dark one: its conserved amounts are the no-light device's, X among them.
+// (The absorber of light.test.js, strictly neutral, with X added.)
+test('a light at 0 conserves what the dark device conserves: a sealed species it would make keeps its amount', () => {
+  const T = 298.15, F = 96485.33212, RT = 8.314462618 * T, NA = 1e-2, D = 1e-3, k = 1 / (1e-6 * NA), d = 50e-6;
+  const def = (light) => ({
+    T, species: [{ name: 'e-', z: -1, cRef: 1 }, { name: 'h+', z: 1, cRef: 1 }, { name: 'X', z: 0, cRef: 1 }],
+    materials: { abs: { epsr: 0, species: { 'e-': { D, mu0: 0 }, 'h+': { D, mu0: 20 * RT }, X: { D, mu0: 0 } } } },
+    regions: [{ name: 'abs', material: 'abs', length: d, fixedCharge: -F * NA, c0: { 'e-': 1e-6, 'h+': NA, X: 1 } }],
+    bulkReactions: [{ equation: 'e- + h+ = 0', kf: { abs: k } }],
+    contacts: { left: { V: 0, terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'bulk' }, right: { V: 0, terminal: 'h+', species: { 'h+': 'equilibrium' }, phi: 'bulk' } },
+    ...(light && { light }), grid: { hmin: d / 400, hmax: d / 40, ratio: 1.1 },
+  });
+  const dark = compile(def(null)).solve(), off = compile(def({ sun: { material: 'abs', rate: 0, makes: { X: 1 } } })).solve();
+  assert.ok(dark.ok && off.ok, dark.reason ?? off.reason);
+  assert.deepEqual(off.amounts, dark.amounts);
+  assert.deepEqual(off.amounts.map((a) => [a.label, a.closed]), [["X in region 'abs'", true]]);
+  same(off.c.X, dark.c.X, 'c(X)');
 });
