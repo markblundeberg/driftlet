@@ -94,11 +94,11 @@
   </section>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { build, layer, bath, aqueous, live, speciesRole, particles, IONS } from '../src/kit.js';
-import { themeColor } from '../src/plot.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { bath, aqueous, live, speciesRole, particles, traces, IONS } from '../src2/kit.js';
+import { themeColor } from '../src2/plot.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, onScreen, fitted, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, onScreen, fitted, sliceNotation } from './common2.js';
 
 // Solution and membrane, both strictly neutral (macroscopic). The membrane is the same water,
 // with its ions ten times slower and a fixed charge.
@@ -108,24 +108,20 @@ for (const sp of Object.values(membrane.materials.membrane.species)) sp.D /= 10;
 
 const c1 = 100; // mol/m³: 0.1 M on the left
 const salt = (c) => ({ 'Na+': c, 'Cl-': c });
-const cell = (c2, X, Lw) =>
-  build({
-    library: [water, membrane],
-    stack: [
-      bath(salt(c1), 'Cl-'), // the reference: a Ag/AgCl electrode in the stirred left solution
-      layer('water', Lw, { name: 'unstirred' }),
-      layer('membrane', 50e-6, { fixedCharge: -X * FARADAY }), // X mol/m³ of fixed anions
-      layer('water', Lw, { name: 'unstirred' }),
-      bath(salt(c2), 'Cl-', { I: 0 }), // the same kind of electrode on the right, drawing no current
-    ],
-    grid: { hmin: 20e-9, hmax: 1e-6 },
-  });
-
-const c2s = document.getElementById('c2'), Xs = document.getElementById('X'), Ls = document.getElementById('Lw');
-for (const el of [c2s, Xs, Ls]) fromQuery(el);
-const c2 = () => 1000 * 10 ** +c2s.value; // mol/m³
-const X = () => 1000 * 10 ** +Xs.value;
-const Lw = () => 1e-6 * 10 ** +Ls.value; // m
+const cell = (c2, X, Lw) => ({
+  T: 298.15,
+  library: [water, membrane],
+  regions: [
+    { name: 'unstirred, 0.1 M side', material: 'water', length: Lw },
+    { name: 'membrane', material: 'membrane', length: 50e-6, fixedCharge: -X * FARADAY }, // X mol/m³ of fixed anions
+    { name: 'unstirred, dilute side', material: 'water', length: Lw },
+  ],
+  contacts: {
+    left: bath(salt(c1), { reference: 'Cl-' }), // the reference: a Ag/AgCl electrode in the stirred left solution
+    right: bath(salt(c2), { reference: 'Cl-', I: 0 }), // the same kind of electrode on the right, drawing no current
+  },
+  grid: { hmin: 20e-9, hmax: 1e-6 },
+});
 
 // What's measured: the voltage between the two Ag/AgCl electrodes, V_right − V_left (each the
 // voltage of Cl⁻ at its bath, the cell's terminal voltage). It's 2t₊V_T ln(c₁/c₂), defining the
@@ -141,21 +137,50 @@ const tms = (c2, X) => {
   return VT * (diffusion - Math.log(s2 / s1));
 };
 
-let sweep;
-function curve() {
-  const dev = new Device(cell(c1 / 10, X(), Lw()));
-  sweep = { r: [], E: [], tms: [] };
+// The cell voltage against the dilute side's concentration, one cell a point (each compiled and solved
+// cold: a new bath is new hardware).
+const sweepOf = (X, Lw) => {
+  const out = { r: [], E: [], tms: [] };
   for (let e = -3; e <= -0.99; e += 0.1) {
-    dev.set({ contacts: { right: bath(salt(1000 * 10 ** e), 'Cl-', { I: 0 }) } });
-    sweep.r.push(Math.log10(c1 / (1000 * 10 ** e)));
-    sweep.E.push(1000 * dev.solve().terminalVoltage);
-    sweep.tms.push(1000 * tms(1000 * 10 ** e, X()));
+    const s = compile(cell(1000 * 10 ** e, X, Lw)).solve();
+    out.r.push(Math.log10(c1 / (1000 * 10 ** e)));
+    out.E.push(s.ok ? 1000 * (s.terminals.right.V - s.terminals.left.V) : NaN);
+    out.tms.push(1000 * tms(1000 * 10 ** e, X));
   }
-}
+  return out;
+};
 
-const dev = live(cell(c2(), X(), Lw()), { onsolution: draw });
-const showSlice = () => (document.getElementById('slice').textContent = sliceNotation(cell(c2(), X(), Lw()), { left: 'stirred NaCl', right: 'stirred NaCl' }));
-const update = () => (dev.set(cell(c2(), X(), Lw())), showSlice());
+// (All above runs without a page: test2/demos.test.js checks it against the numbers the page gives.)
+
+const c2s = document.getElementById('c2'), Xs = document.getElementById('X'), Ls = document.getElementById('Lw');
+for (const el of [c2s, Xs, Ls]) fromQuery(el);
+const c2 = () => 1000 * 10 ** +c2s.value; // mol/m³
+const X = () => 1000 * 10 ** +Xs.value;
+const Lw = () => 1e-6 * 10 ** +Ls.value; // m
+let sweep;
+const curve = () => (sweep = sweepOf(X(), Lw()));
+
+// The live cell: each slider's move is a new cell (solved cold), one at a time, the latest one next
+// while one is solving.
+const dev = live(cell(c2(), X(), Lw()), { onresult: draw });
+const params = () => [c2(), X(), Lw()];
+let defining = null, again = false, defined = JSON.stringify(params());
+const update = () => {
+  showSlice();
+  if (defining) return void (again = true);
+  if (JSON.stringify(params()) === defined) return;
+  defined = JSON.stringify(params());
+  defining = dev.define(cell(...params())).then(() => {
+    defining = null;
+    if (again) (again = false), update();
+  });
+};
+// (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+const say = (reason) => {
+  document.getElementById('Em').textContent = `no answer at this state: ${reason}`;
+  console.error(new Error(reason));
+};
+const showSlice = () => (document.getElementById('slice').textContent = sliceNotation(cell(c2(), X(), Lw()), { left: 'stirred NaCl', right: 'stirred NaCl', 'unstirred, 0.1 M side': 'unstirred', 'unstirred, dilute side': 'unstirred' }));
 showSlice();
 for (const el of [c2s, Xs, Ls]) el.addEventListener('input', update);
 for (const el of [Xs, Ls])
@@ -165,11 +190,13 @@ for (const el of [Xs, Ls])
   });
 curve();
 
-function draw(sol) {
+function draw(sol, info) {
+  if (info?.failed) say(info.reason);
+  if (!sol) return;
   document.getElementById('c2Out').textContent = `${(c2() / 1000).toPrecision(2)} M`;
   document.getElementById('XOut').textContent = `${(X() / 1000).toPrecision(2)} M`;
   document.getElementById('LwOut').textContent = `${+(Lw() * 1e6).toPrecision(2)} µm`;
-  const Em = sol.terminalVoltage, ideal = 2 * VT * Math.log(c1 / c2());
+  const Em = sol.terminals.right.V - sol.terminals.left.V, ideal = 2 * VT * Math.log(c1 / c2());
   document.getElementById('Em').textContent =
     `cell voltage ${(1000 * Em).toFixed(1)} mV · TMS ${(1000 * tms(c2(), X())).toFixed(1)} mV · ideal membrane ${(1000 * ideal).toFixed(1)} mV · ${Math.abs(ideal) < 1e-6 ? 'equal solutions: no apparent t₊' : `apparent t₊ = ${(Em / ideal).toFixed(3)}`}`;
   chart(document.getElementById('sweep'), {
@@ -194,9 +221,10 @@ function draw(sol) {
 // A dot is a decade of mol/m², chosen so that Cl⁻ just inside the membrane's 0.1 M face comes 2 to
 // 20 to a cell; denser than 20 a cell is a sea.
 const CELLS = 90, CAP = 20, LANES = ['Na+', 'Cl-'];
-let swarm = null, weight = 0, current = null;
+let swarm = null, weight = 0, current = null, regions = null;
 function ions(sol) {
   current = sol;
+  regions = traces(sol).regions; // each region's x0, x1
   const h = (sol.x.at(-1) - sol.x[0]) / CELLS, inside = sol.region.indexOf(1);
   const w = 10 ** Math.floor(Math.log10((sol.c['Cl-'][inside] * h) / 2));
   if (!swarm || w !== weight) {
@@ -232,7 +260,7 @@ function paint() {
   const px = (v) => pad.l + ((v - x0) / (x1 - x0)) * (Wc - pad.l - pad.r);
   const top = 10, laneH = (Hc - top - 30) / 2, dark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
   // the membrane, its fixed anions a pattern of −
-  const m = sol.regions[1];
+  const m = regions[1];
   ctx.fillStyle = css('--grid');
   ctx.fillRect(px(m.x0), top, px(m.x1) - px(m.x0), 2 * laneH);
   ctx.fillStyle = css('--muted');
@@ -249,7 +277,7 @@ function paint() {
     ['membrane (fixed anions −)', 'membrane (−)', 'membrane'],
     ['unstirred water, dilute side', 'unstirred, dilute', 'dilute'],
   ];
-  sol.regions.forEach((r, k) => {
+  regions.forEach((r, k) => {
     const span = px(r.x1) - px(r.x0), text = where[k].find((t) => ctx.measureText(t).width < span - 6) ?? where[k].at(-1);
     ctx.fillText(text, (px(r.x0) + px(r.x1)) / 2, Hc - 9);
   });

@@ -452,6 +452,46 @@ test('demos/junction.html: the junctions against the numbers the page gives', as
   }
 });
 
+test('demos/membrane.html: the cell against Teorell–Meyer–Sievers at the sliders\' corners, and the numbers the page gives', async () => {
+  const { compile } = await import('../src2/index.js');
+  const { cell, sweepOf, tms, c1, VT, Dp, Dm } = await pageTheory(text('membrane.html'), ['cell', 'sweepOf', 'tms', 'c1', 'VT', 'Dp', 'Dm']);
+  // "its free-solution value, D₊/(D₊ + D₋) = 0.40"
+  assert.equal((Dp / (Dp + Dm)).toFixed(2), '0.40');
+  const tPlus = (E, c2) => E / (2 * VT * Math.log(c1 / c2));
+  const at = (c2, X, Lw) => {
+    const r = compile(cell(c2, X, Lw)).solve();
+    assert.ok(r.ok, r.reason);
+    return r;
+  };
+  const E = (r) => r.terminals.right.V - r.terminals.left.V;
+  // TMS is "the limit of thin unstirred layers": at the thinnest the slider gives (1 µm), the strongest
+  // fixed charge within 1% of it at every dilution; the weakest, whose salt leaks through faster and
+  // polarises the layers more, 3.4% below it at c₂ 1 mM, and within 0.1% at 10 nm
+  const off = (s) => s.E.map((e, k) => (s.r[k] > 0.05 ? e / s.tms[k] - 1 : 0)); // (not at equal solutions, where both are 0)
+  {
+    const strong = off(sweepOf(10 ** 0.5 * 1000, 1e-6)), weak = off(sweepOf(10, 1e-6)), limit = off(sweepOf(10, 1e-8));
+    assert.ok(Math.max(...strong.map(Math.abs)) < 0.01, `3.2 M of charge, 1 µm layers: ${strong}`);
+    assert.ok(weak.every((d) => d <= 1e-9) && Math.min(...weak) < -0.03, `10 mM of charge, 1 µm layers: ${weak}`);
+    assert.ok(Math.max(...limit.map(Math.abs)) < 1e-3, `10 mM of charge, 10 nm layers: ${limit}`);
+  }
+  // "t₊ → 1 for an ideal membrane"; "With less fixed charge, chloride gets in and t₊ falls toward its
+  // free-solution value": 0.999 at 3.2 M of charge, 0.42 at 10 mM (c₂ 79 mM)
+  const strong = tPlus(E(at(79, 10 ** 0.5 * 1000, 1e-6)), 79), weak = tPlus(E(at(79, 10, 1e-6)), 79);
+  assert.ok(strong > 0.995 && weak > 0.4 && weak < 0.45, `t₊ ${strong} at 3.2 M of charge, ${weak} at 10 mM, c₂ 79 mM`);
+  // "Thicker ones polarise ... so the membrane sees less of the difference": at 100 µm, below TMS
+  {
+    const thick = E(at(10, 1000, 1e-4)), thin = E(at(10, 1000, 1e-6)), th = tms(10, 1000);
+    assert.ok(thick < 0.95 * th && thin > 0.99 * th, `c₂ 10 mM, 1 M of charge: ${thick} V at 100 µm, ${thin} at 1 µm, TMS ${th}`);
+  }
+  // the dots: "A strongly charged membrane keeps [Cl⁻] out, far thinner inside than in either solution
+  // and thinnest at the dilute side"
+  {
+    const r = at(10, 10 ** 0.5 * 1000, 10 ** 1.25 * 1e-6), inside = r.region.map((g, k) => (g === 1 ? k : -1)).filter((k) => k >= 0);
+    const cl = inside.map((k) => r.c['Cl-'][k]);
+    assert.ok(Math.max(...cl) < 0.5 * 10 && cl.at(-1) === Math.min(...cl), `Cl⁻ inside from ${cl[0]} to ${cl.at(-1)} mol/m³`);
+  }
+});
+
 test('demos/double-layer.html: both layers against Gouy–Chapman and Kilic–Bazant–Ajdari, as the page says', async () => {
   const { layers, at, sites, gouyChapman, kba } = await pageTheory(text('double-layer.html'), ['layers', 'at', 'sites', 'gouyChapman', 'kba']);
   // the slider's corners (salt 1 mM to 0.32 M, ions 0.2 to 1.2 nm) and its start
