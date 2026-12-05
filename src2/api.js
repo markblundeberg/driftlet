@@ -76,10 +76,11 @@
 // named apart: the call's accuracy knobs at the top (advance's rtol, maxStep, method, step), solver
 // internals under numerics, checked by name.
 // budgetMs (solve and advance; ms ≥ 0, Infinity or none for no budget, the clock then never read):
-// advance stops between steps once the budget is spent after an accepted step, and returns ok: true,
-// done: false, the state reached and its trace to there, with the warning 'advance.budget' ("budget
-// spent, not refused"); the next frame is advance({ from: r, to, budgetMs }), and a chain of them steps
-// as the straight call does. solve's first Newton round is whole; a budget spent after it returns ok:
+// advance checks a finite budget between attempts. A spent frame returns ok: true, done: false,
+// its state and trace, and warning 'advance.budget'. The clock stays put when no attempt was
+// accepted, and the next trial is carried by the state. Resume with advance({ from: r, to, budgetMs }).
+// Steps below the absolute clock's resolution can refuse for underflow. solve's first Newton round
+// is whole, and a budget spent after it returns ok:
 // false, done: false, its reason "budget spent, not refused" and no state (a solve's work before it
 // converges is no state). branch stops between steps, at a point a continuation can start from (its
 // stability mark decided, certified at fixed drive): ok: true, done: false, its points so far, the
@@ -571,6 +572,7 @@ export function retime(from, t) {
     if (isObj(h.passage) && Array.isArray(h.passage.until)) history.passage = { ...h.passage, until: h.passage.until.map(by) };
     out.history = history;
   }
+  if (s.stepRetry?.open) out.stepRetry = { ...s.stepRetry, open: { ...s.stepRetry.open, from: t } };
   if (Array.isArray(s.impulses)) out.impulses = s.impulses.map((p) => ({ ...p, time: p.time === was ? t : by(p.time) }));
   return out;
 }

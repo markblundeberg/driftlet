@@ -11,7 +11,10 @@
 // weighted storage increments and the net channel rates, cancelling internal transfers
 // before multiplying by the step length. A current- or resistance-driven terminal's row is read at
 // a cut the same way (terminal-cuts.js: cutEquation, its cut chosen at the first step's state;
-// at the contact box a 1% step of a reverse diode's held current stalled at a 100 s step). The
+// at the contact box a 1% step of a reverse diode's held current stalled at a 100 s step). A
+// folded metal terminal with no storage already reads its electrode rates directly. Keep it in Newton:
+// moving it to a remote cut adds electrolyte storage, whose rounding can exceed the original
+// row's tolerance on a short step even when the cut and all its constituent rows pass. The
 // final audit still uses the physical rows.
 // Beside a conductor, each Gauss row is read as its change over the step (each displacement's and
 // store's a stable difference, storage.js): its round-off is ε of what the step changes, not of the
@@ -333,7 +336,9 @@ function symbolicPart(model) {
   // under the continuity form its row would be the cluster's continuity while the cut's residual reads
   // the terminal's balance: by finite differences on react 1's cut row at h = 1e-12 s, J −0.348 against
   // −2.3e-5, consistent at 1e-3 s, Gauss's form. The react family's review, L1)
-  return { blockingGates, balance, terminalRows, clusters, gaussForm, continuityForm, reading, cutTerminals: terminalCuts(model), rowShapes: new Map(), motionTerms,
+  const localTerminalRows = new Set(terminalRows.filter(({ t, storing }) => L.terminalFold[t].length && storing.length === 0).map(({ ts }) => ts));
+  const cutTerminals = terminalCuts(model, localTerminalRows);
+  return { blockingGates, balance, terminalRows, clusters, gaussForm, continuityForm, reading, cutTerminals, rowShapes: new Map(), motionTerms,
     gaussIncrement, anchorRows, ties: tieReader(model) };
 }
 // Each model's symbolic part, leased (stability.js's pencil cache, the same rule): the kept one when no

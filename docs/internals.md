@@ -117,10 +117,13 @@ diode's default grid against a reverse current of 1e-6. So steady Newton reads t
 (steady.js `terminalCuts`): it adds z times every balance row on the terminal's side of the cut of
 least conductance, a row operation whose internal transfers cancel exactly, with the terminal's
 voltage a border unknown as an island's level is. Advance's steps (the step's storage changes in
-the sum) and branch's bordered system read it at a cut the same way (`terminal-cuts.js`). A conductor's rows behind the contact are folded into the row in layout as well
-(`terminalRows`, below), and the cut keeps them. solution() and branch report a driven terminal's
-current as its source's (I, or (V_app − V)/R), and the other terminal's as minus that at a steady
-state.
+the sum) and branch's bordered system read it at a cut the same way (`terminal-cuts.js`). A
+conductor's rows behind the contact are folded into the row in layout (`terminalRows`, below).
+When the folded terminal has no storage, a transient step uses its electrode balance directly.
+A remote cut would add electrolyte storage rounding to a row that already reads the reaction
+rates at the electrode. `solution()`
+and branch report a driven terminal's current as its source's (I, or (V_app − V)/R), and the other
+terminal's as minus that at a steady state.
 
 The source is a declared channel. A current source is `driven` (the circuit's work: its rate is
 the applied I/F). A series resistance is `dissipative`, r = (V̂_applied − V̂)·V_T/(R·F), its
@@ -1653,10 +1656,12 @@ there is the next call's). Options that collide are named apart: the call's accu
 checked against the verb's own option list (each src2 verb exports it).
 
 `budgetMs`, a call's wall-time budget (an animation frame's), reads the clock (`performance.now()`)
-only when finite: without one a call is as it was, fought to the end. advance checks it between steps,
-once one is accepted, so a chain of frames always moves; spent, the call returns `ok: true`,
-`done: false`, the state it reached and its trace to there, and the warning `advance.budget`, "budget
-spent, not refused", with the time reached. No rerun starts after a budget's stop (a rerun is the whole
+only when finite. Advance checks a finite budget between attempts, including rejections. The
+first attempt runs whole. At expiry the call returns `ok: true, done: false`, the state and trace
+to there, and the warning `advance.budget`. A rejection's next trial and opening search travel
+with the state, even when the clock has stayed put. A projected jump and its impulse are returned
+once. At a frame boundary, an accepted interval or a proposed retry after a rejection whose
+timestamp would be unchanged refuses with clock underflow. No rerun starts after a budget's stop (a rerun is the whole
 call again), so a frame's promise is judged at the state reached and, over 3×, said in that warning
 instead of rerun or refused; the call that reaches `to` is judged as ever. The stopped state carries
 the step its control proposed next and its call's step cap (`history.next`, `history.cap`: a drive

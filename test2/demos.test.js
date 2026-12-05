@@ -702,3 +702,42 @@ test('demos/cell.html: Mullins–Noda and Cl⁻ at Nernst at the sliders\' corne
   const end = rundown(run, 72 * 3600), { Vm, i } = read(end);
   assert.ok(Math.abs(Vm - dn.Vm) < 1e-5 && ['Na+', 'K+', 'Cl-'].every((s) => Math.abs(i[s] / dn.i[s] - 1) < 1e-4) && Math.abs(-VT * Math.log(dn.r) - dn.Vm) < 1e-15, `${Vm} V against ${dn.Vm}; ${JSON.stringify(i)} against ${JSON.stringify(dn.i)}`);
 });
+
+test('demos/daniell.html: the bridged cell against the numbers the page gives', async () => {
+  const { compile, FARADAY } = await import('../src2/index.js');
+  const { henderson, IONS } = await import('../src2/kit.js');
+  const { cell, begin, discharge, copperLeft, capacity, emf0, zincV, anolyte, catholyte, bridge, arm, span } = await pageTheory(text('daniell.html'), ['cell', 'begin', 'discharge', 'copperLeft', 'capacity', 'emf0', 'zincV', 'anolyte', 'catholyte', 'bridge', 'arm', 'span']);
+  // "1.10 V apart"; "in this tube the bridge holds 15 times the salt of each solution"
+  assert.ok(Math.abs(emf0 - 1.10) < 0.005 && Math.abs((bridge['K+'] * span) / (anolyte['Zn2+'] * arm) - 15) < 1e-12, `${emf0}`);
+  const dev = compile(cell('bridge')), names = dev.definition.regions.map((r) => r.name);
+  const node = (r, name, end) => (end === 'first' ? r.region.indexOf(names.indexOf(name)) : r.region.lastIndexOf(names.indexOf(name)));
+  const start = begin(dev);
+  // the start: the zinc held at its couple's level on the SHE scale, so the anolyte's φ starts near 0, not
+  // 0.79 V off (−84 mV after the first µs: the zinc's overpotential as it dissolves to plate the trace of Cu²⁺
+  // at once), the zinc's face holding no double layer
+  assert.ok(start.ok && start.terminals.left.V === zincV && Math.abs(start.phi[node(start, 'anolyte', 'last')]) < 0.1 && start.electrodes['Zn|anolyte'].charge === 0, `φ ${start.phi[node(start, 'anolyte', 'last')]} V`);
+  // "at open circuit, as the junctions form, φ steps by +1.05 mV at the zinc side's junction and −0.89 mV at
+  // the copper side's (Henderson's formula gives +0.98 and −1.00 mV for these solutions)" (1.x's, measured
+  // the same way: +1.052 and −0.888 mV)
+  const zincSide = start.phi[node(start, 'salt bridge', 'first')] - start.phi[node(start, 'anolyte', 'last')];
+  const copperSide = start.phi[node(start, 'catholyte', 'first')] - start.phi[node(start, 'salt bridge', 'last')];
+  assert.ok(Math.abs(zincSide - 1.05e-3) < 5e-6 && Math.abs(copperSide + 0.89e-3) < 5e-6, `${zincSide}, ${copperSide}`);
+  assert.deepEqual([henderson(anolyte, bridge, IONS), henderson(bridge, catholyte, IONS)].map((v) => (1e3 * v).toFixed(2)), ['0.98', '-1.00']); // (+0.9849: the page said 0.99 on 1.x)
+  // "within the hour it has flooded both with about 0.2 M KCl", at the page's load
+  const hour = discharge(dev, start, 3600, 10 ** -1.5), mid = (r, name) => r.c['K+'][(node(r, name, 'first') + node(r, name, 'last')) >> 1];
+  assert.ok([mid(hour, 'anolyte'), mid(hour, 'catholyte')].every((c) => c > 180 && c < 240), `${mid(hour, 'anolyte')}, ${mid(hour, 'catholyte')} mM`);
+  // "under a heavy load the voltage rises at first": at the slider's heaviest, 36 mV at 10 s, 67 mV at an hour
+  const heavy = discharge(dev, start, 3600, 1e-3), Vh = heavy.trace.terminals.right.V.map((V, k) => V - heavy.trace.terminals.left.V[k]);
+  const at10 = Vh[heavy.trace.t.findIndex((t) => t >= 10 - 1e-9)];
+  assert.ok(Math.abs(at10 - 0.036) < 0.002 && Math.abs(Vh.at(-1) - 0.067) < 0.002, `${at10} V at 10 s, ${Vh.at(-1)} V at an hour`);
+  // "at the lightest load here, over ten days, the bridged cell loses about a fifth of its charge this way"
+  // (to Cu²⁺ plating onto the zinc): 0.185 of the capacity, flat by day 7 (1.x's 0.1848)
+  const cu0 = copperLeft(start);
+  let s = start, q = 0;
+  for (let d = 1; d <= 10; d++) {
+    s = discharge(dev, s, d * 86400, 1);
+    q -= s.trace.total.right;
+  }
+  const plated = 2 * FARADAY * (cu0 - copperLeft(s)) - q;
+  assert.ok(Math.abs(plated / capacity - 0.185) < 0.003 && s.terminals.right.V - s.terminals.left.V < 1e-3, `${plated / capacity} of the capacity plated, ${q / capacity} delivered`);
+});

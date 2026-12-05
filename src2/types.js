@@ -466,9 +466,10 @@
  */
 
 /**
- * advance(): the state it stepped to and its readouts. done is false where budgetMs stopped it short
- * of to (ok true, the state reached); trace throws a ResultError where record wasn't given; impulses
- * where a jump moved a held voltage's stored charge.
+ * advance(): the state reached and its readouts. done is false where budgetMs stopped it short of
+ * to (ok true). If the frame stopped after a rejected attempt, its next trial is carried by state
+ * and can be resumed even if time stayed the same. trace throws a ResultError where record wasn't
+ * given. impulses gives the charge passed by any drive jump in the call.
  * @typedef {Envelope<'advance'> & Readouts & { state: State, start: 'cold' | 'from', done?: boolean, trace: AdvanceTrace,
  *   impulses?: Impulse[] }} AdvanceResult
  */

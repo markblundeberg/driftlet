@@ -1,18 +1,16 @@
 // budgetMs, a call's wall-time budget (1.x's #73 and #77): an animation frame's work, or a cap on a
-// call a page can't wait for. advance: once the budget is spent (after at least one accepted step, so
-// a chain of frames always moves), it returns ok: true, done: false, the state it reached and its
-// trace to there, and a warning 'advance.budget' that says so: budget spent, not refused. The next
-// frame is advance({ from: r, to, budgetMs }), and a chain of them follows the straight run's steps
-// (the stop state carries the step the control proposed next). solve: a solve's work before it
+// call a page can't wait for. Advance checks finite budgets after each attempt. A spent budget
+// returns ok: true, done: false, its state and trace, and a warning 'advance.budget'. The next
+// frame follows the straight run's step control, including a trial that was rejected. solve: a solve's work before it
 // converges is no state (a ramp's or a homotopy's is at another drive or another device), so a spent
 // budget is ok: false and done: false, its reason "budget spent, not refused", as 1.x's budgetSpent.
 // With no budget the clock is never read and nothing changes: fight to the death. The clock is
 // performance.now(), mocked here as in 1.x's test/steady-budget.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compile } from '../src2/index.js';
+import { compile, retime } from '../src2/index.js';
 import { semiconductor, ohmic, units, pulse, triangle } from '../src2/kit.js';
-import { advance } from '../src2/advance.js';
+import { advance, stepWatch } from '../src2/advance.js';
 import { waveAt, knots, internalsOf } from '../src2/api.js';
 import { saltDef, saltTau as tau } from './api-fixtures.js';
 
@@ -42,7 +40,7 @@ test('advance budgetMs: a spent budget returns the state reached, done false, an
   assert.equal(clock.reads, 0, 'with no budget the clock is never read');
   assert.equal(dev.advance({ to: T, ...opts, budgetMs: Infinity }).done, true);
   assert.equal(clock.reads, 0, 'nor with an infinite one');
-  // budgetMs 0: one accepted step, then the budget stops it, short of to
+  // budgetMs 0: this first attempt is accepted, then the budget stops it, short of to
   const first = dev.advance({ to: T, ...opts, budgetMs: 0 });
   assert.equal(first.ok, true, first.reason);
   assert.equal(first.done, false);
@@ -74,7 +72,7 @@ test('advance budgetMs: a spent budget returns the state reached, done false, an
   assert.equal(r.warnings.some((w) => w.code === 'advance.budget'), false, 'the last frame, done, says nothing of a budget');
 });
 
-test('advance budgetMs under a drive function: a chain of one-step frames keeps its first call\'s step cap, and is the straight run\'s steps', (t) => {
+test('advance budgetMs under a drive function: a chain of single-attempt frames keeps its first call\'s step cap, and is the straight run\'s steps', (t) => {
   // (a drive function's call caps its step at its span/32, so a feature between samples can't alias; a
   // frame's own span shrinks as the chain nears to, and its cap with it: the axon's 15 ms pulse took
   // 1,354 frames of shrinking steps to the clock's resolution short of to, refused there. The stopped
@@ -89,10 +87,16 @@ test('advance budgetMs under a drive function: a chain of one-step frames keeps 
   assert.equal(straight.ok, true, straight.reason);
   // (the cap sets steps here: the straight run's longest is span/32)
   assert.ok(Math.abs(straight.diagnostics.largestStep - to / 32) <= 1e-12 * to, `largest step ${straight.diagnostics.largestStep} against span/32 ${to / 32}`);
-  let r = advance(model, rest, drive, { ...opts, budgetMs: 0 }), frames = 1;
-  while (r.ok && r.diagnostics.budget?.stopped && frames < 10000) { r = advance(model, r.state, drive, { ...opts, budgetMs: 0 }); frames++; }
+  let r = advance(model, rest, drive, { ...opts, budgetMs: 0 }), frames = 1, accepted = r.diagnostics.accepted;
+  while (r.ok && r.diagnostics.budget?.stopped && frames < 10000) {
+    r = advance(model, r.state, drive, { ...opts, budgetMs: 0 });
+    frames++;
+    accepted += r.diagnostics.accepted;
+  }
   assert.equal(r.ok && !r.diagnostics.budget?.stopped, true, r.reason);
-  assert.equal(frames, straight.diagnostics.accepted, `${frames} frames against ${straight.diagnostics.accepted} steps`);
+  assert.equal(accepted, straight.diagnostics.accepted);
+  assert.ok(frames > accepted, 'rejected attempts can use a frame of their own');
+
   // (the state to rounding; its current, back at rest, ~1e-10 A/m², is the step ledger's, at its floor)
   const x = (s) => Array.from(s.u, (v, k) => v + s.uLo[k]), a = x(r.state), b = x(straight.state);
   a.forEach((v, k) => assert.ok(Math.abs(v - b[k]) <= 1e-10 * Math.max(1, Math.abs(b[k])), `unknown ${k}: ${v} against ${b[k]}`));
@@ -189,4 +193,91 @@ test('solve budgetMs: one Newton round at least; a spent budget is ok: false, do
   const warm = dev.solve({ from: plain, budgetMs: 0 });
   assert.equal(warm.ok, true, warm.reason);
   for (const bad of [-1, NaN, '12']) assert.throws(() => dev.solve({ budgetMs: bad }), (e) => e.name === 'CallError' && /^solve: budgetMs is a wall-time budget in ms, a number ≥ 0 \(Infinity for none\)/.test(e.message), String(bad));
+});
+
+test('a budgeted rejection returns a resumable frame at the same time, even at zero budget', (t) => {
+  const dev = compile(saltDef()), to = tau;
+  const clock = ticking(t);
+  const opts = { to, rtol: 1e-5, promise: false, numerics: { initialStep: to } };
+  for (const budgetMs of [0, 0.5]) {
+    const frame = dev.advance({ ...opts, budgetMs, record: { times: [to] } });
+    assert.equal(frame.ok && !frame.done, true, frame.reason);
+    assert.equal(frame.time, 0);
+    assert.equal(frame.diagnostics.rejected, 1);
+    assert.equal(frame.diagnostics.accepted, 0);
+    assert.ok(frame.warnings.some(({ message }) => /budget spent, not refused.*No step was accepted.*local error ratio/.test(message)));
+    assert.deepEqual(frame.trace.t, [0]);
+  }
+  assert.equal(clock.reads, 4);
+  // Keep passing initialStep, as a caller who reuses the same options would. Each retry has to
+  // continue from the previous proposal, including across structured-clone (Worker) boundaries.
+  let r = dev.advance({ ...opts, budgetMs: 0.5 }), rejected = r.diagnostics.rejected;
+  while (r.ok && r.time === 0 && rejected < 25) {
+    r = dev.advance({ ...opts, from: structuredClone(r.state), budgetMs: 0.5 });
+    rejected += r.diagnostics.rejected;
+  }
+  assert.ok(r.ok && r.time > 0, r.reason ?? 'the frame chain repeated its first trial');
+  const ends = [];
+  stepWatch.ends = ends;
+  try {
+    const full = dev.advance(opts);
+    assert.ok(full.ok && full.time === to, full.reason);
+    assert.ok(Math.abs(r.time - ends[0]) < 1e-14 * to, `first accepted step ${r.time} vs ${ends[0]}`);
+  } finally {
+    stepWatch.ends = null;
+  }
+});
+
+test('a rejected frame carries a voltage jump and books its impulse once', (t) => {
+  const dev = compile(diodeDef()), rest = dev.solve(), to = 1e-7;
+  assert.ok(rest.ok, rest.reason);
+  ticking(t);
+  const opts = { to, budgetMs: 0, V: { left: 0.3 }, rtol: 1e-5, promise: false, numerics: { initialStep: to },
+    record: { times: [to] } };
+  const first = dev.advance({ ...opts, from: rest });
+  assert.ok(first.ok && !first.done && first.time === 0, first.reason);
+  assert.equal(first.state.status, 'stepped');
+  assert.equal(first.terminals.left.V, 0.3);
+  assert.equal(first.trace.impulses.length, 1);
+  const impulse = first.trace.impulses[0].terminals.left.charge;
+  assert.ok(Math.abs(impulse) > 1e-6);
+  assert.equal(first.trace.total.left, impulse);
+  const second = dev.advance({ ...opts, from: structuredClone(first.state) });
+  assert.ok(second.ok && !second.done && second.time === 0, second.reason);
+  assert.equal(second.terminals.left.V, 0.3);
+  assert.deepEqual(second.trace.impulses, []);
+  assert.equal(second.trace.total.left, 0);
+});
+
+test('a chain of rejected budgeted attempts ends with the clock underflow and the last rejection', (t) => {
+  const dev = compile(saltDef()), late = 1e6, initialStep = 8 * 2 ** -33;
+  const state = retime(dev.advance({ to: 0 }), late);
+  ticking(t);
+  const opts = { to: late + 1, budgetMs: 0.5, rtol: 1e-22, maxStep: initialStep, promise: false,
+    numerics: { initialStep, atol: 0 } };
+  let r = dev.advance({ ...opts, from: state }), frames = 1;
+  while (r.ok && frames < 12) {
+    assert.equal(r.done, false);
+    assert.equal(r.time, late);
+    assert.equal(r.diagnostics.rejected, 1);
+    r = dev.advance({ ...opts, from: structuredClone(r.state) });
+    frames++;
+  }
+  assert.equal(r.ok, false);
+  assert.ok(frames > 1, 'a wall budget alone does not refuse the first frame');
+  assert.match(r.reason, /step size underflows at t=1000000: the next trial .*leaves the clock unchanged .*local error ratio/);
+});
+
+test('advance refuses a budget stop whose step is below the absolute clock resolution', (t) => {
+  const dev = compile(saltDef()), late = 1e6, step = 1e-12;
+  const rest = dev.solve();
+  assert.ok(rest.ok, rest.reason);
+  const from = { ...rest.state, time: late };
+  ticking(t);
+  const r = dev.advance({ from, to: late + 1, step, promise: false, budgetMs: 0 });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^step size underflows at t=1000000: the accepted step of 1.00e-12 s leaves the clock unchanged .*retime/);
+  assert.equal(r.diagnostics.lastTime, late);
+  const moved = dev.advance({ from: rest, to: 1, step, promise: false, budgetMs: 0 });
+  assert.ok(moved.ok && moved.time === step, moved.reason);
 });

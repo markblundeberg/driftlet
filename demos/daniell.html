@@ -86,7 +86,7 @@
     negligible and grows only as copper seeps across. Each end of the bridge starts as a thin zone where the two
     solutions are pre-mixed, as at a frit (a perfectly sharp start is harder for the solver, and no real
     junction is sharp).</p>
-  <p>The first diagram is the electrons' view, in volts. Each metal's Fermi level is the voltage of its
+  <p>The first diagram is the electrons' view, in volts against the standard hydrogen electrode. Each metal's Fermi level is the voltage of its
     electrons. Each couple (Zn²⁺/Zn, Cu²⁺/Cu) has a redox level: the electron voltage at which the local
     solution and metal would be in equilibrium, so a metal sitting at its couple's level exchanges no net
     current. At open circuit the two Fermi levels sit at their couples' levels, 1.10 V apart. Under load each
@@ -104,8 +104,8 @@
     V<sub>i</sub> would be at the reference concentration; the gap between them is the concentration term. The
     ions' levels sit volts apart, so each is drawn with a display offset (⌇) to share one plot.</p>
   <p>The bridge is where a textbook says "assume the liquid junction potentials are negligible". Here they're
-    simulated: at open circuit, φ steps by +0.97 mV at the zinc side's junction and −0.97 mV at the copper
-    side's (Henderson's formula gives +0.99 and −1.00 mV for these solutions), nearly cancelling, because K⁺
+    simulated: at open circuit, as the junctions form, φ steps by +1.05 mV at the zinc side's junction and
+    −0.89 mV at the copper side's (Henderson's formula gives +0.98 and −1.00 mV for these solutions), nearly cancelling, because K⁺
     and Cl⁻ move at nearly the same speed. Meanwhile every ion's own voltage changes by tens of mV across each
     junction, and that drives the leak: KCl spreads out into the solutions, and Zn²⁺, Cu²⁺ and SO₄²⁻ into the
     bridge. Over hours the leaked KCl makes the solutions more conductive, so under a heavy load the voltage
@@ -123,11 +123,12 @@
     bridged cell loses about a fifth of its charge this way and the potted one about a twentieth.</p>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { build, layer, ohmic, half, level, aqueous, metal, IONS } from '../src/kit.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { ohmic, half, level, aqueous, metal, IONS } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation } from './common2.js';
 
+const T = 298.15;
 const zinc = half('Zn2+ + 2 e- = Zn(s)', { 'Zn(s)': 0 });
 const copper = half('Cu2+ + 2 e- = Cu(s)', { 'Cu(s)': 0 });
 const kinetics = (couple) => ({ ...couple, k0: 1e-3, alpha: 0.5 }); // Butler–Volmer
@@ -140,90 +141,62 @@ const bridge = { 'K+': 3000, 'Cl-': 3000 + 2 * trace, 'Zn2+': trace, 'Cu2+': tra
 const arm = 0.04, span = 0.02; // m: each solution, and the bridge
 
 // Each end of the bridge starts as a 0.1 mm zone where the two solutions are pre-mixed, as at a
-// frit: layers mixing one into the other in log-spaced fractions (neutral, since it's linear).
+// frit: layers mixing one into the other in log-spaced fractions (neutral, since it's linear),
+// each a region of its own name ('frit 1', 'frit 2', …).
 const fractions = [1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.1, 0.5, 0.9, 0.99, 0.999, 0.9999, 0.99999, 0.999999];
 const mix = (a, b, s) => Object.fromEntries(ions.map((n) => [n, (1 - s) * a[n] + s * b[n]]));
-const frit = (a, b) => fractions.map((s) => layer('water', 1e-4 / fractions.length, { name: 'frit', c0: mix(a, b, s) }));
+const frit = (a, b, first) => fractions.map((s, k) => ({ name: `frit ${first + k}`, material: 'water', length: 1e-4 / fractions.length, c0: mix(a, b, s) }));
 // A stirred solution: eddy mixing evens it out within seconds (it carries no current), on a grid
 // as coarse as a uniform solution allows.
-const stirred = (name, c0) => layer('water', arm, { name, c0, mixing: 1e-4, grid: { hmin: arm / 100, hmax: arm / 20 } });
+const stirred = (name, c0) => ({ name, material: 'water', length: arm, c0, mixing: 1e-4, grid: { hmin: arm / 100, hmax: arm / 20 } });
 
 // Daniell's porous pot: a wall of earthenware, where ions diffuse (and conduct) ten times slower than
 // in free solution, starting soaked with the zinc side's solution.
-const water = aqueous(ions, { epsr: 0 }), pot = aqueous(ions, { epsr: 0, material: 'pot' });
+const water = aqueous(ions, { epsr: 0, T }), pot = aqueous(ions, { epsr: 0, T, material: 'pot' });
 for (const sp of Object.values(pot.materials.pot.species)) sp.D /= 10;
 const wall = 5e-3; // m
 const separator = (kind) =>
   kind === 'pot'
-    ? [layer('pot', wall, { name: 'porous pot', c0: anolyte }), frit(anolyte, catholyte)]
-    : [frit(anolyte, bridge), layer('water', span, { name: 'salt bridge', c0: bridge }), frit(bridge, catholyte)];
+    ? [{ name: 'porous pot', material: 'pot', length: wall, c0: anolyte }, ...frit(anolyte, catholyte, 1)]
+    : [...frit(anolyte, bridge, 1), { name: 'salt bridge', material: 'water', length: span, c0: bridge }, ...frit(bridge, catholyte, 1 + fractions.length)];
 
-const cell = (right, kind) =>
-  build({
-    library: [water, pot, metal('Zn'), metal('Cu')], // strictly neutral solutions
-    stack: [
-      ohmic(0, ['e-']),
-      layer('Zn', 1e-3), // a metal is one cell whatever its length: this just shows on the diagram
-      // Zinc dissolving, and any Cu²⁺ that reaches the zinc plating straight onto it.
-      { reactions: [kinetics(zinc), kinetics(copper)] },
-      stirred('anolyte', anolyte),
-      separator(kind),
-      stirred('catholyte', catholyte),
-      { reactions: [kinetics(copper)] },
-      layer('Cu', 1e-3),
-      ohmic(right, ['e-']),
-    ],
-    grid: { hmin: 1e-6, hmax: span / 100 },
-  });
+// The metals' faces hold no double layer (phi: 'uncharged'): their reactions carry the whole current.
+const cell = (kind) => ({
+  T,
+  library: [water, pot, metal('Zn'), metal('Cu')], // strictly neutral solutions
+  regions: [
+    { name: 'Zn', material: 'Zn', length: 1e-3 }, // a metal is one cell whatever its length: this just shows on the diagram
+    stirred('anolyte', anolyte),
+    ...separator(kind),
+    stirred('catholyte', catholyte),
+    { name: 'Cu', material: 'Cu', length: 1e-3 },
+  ],
+  interfaces: {
+    // Zinc dissolving, and any Cu²⁺ that reaches the zinc plating straight onto it.
+    'Zn|anolyte': { phi: 'uncharged', reactions: [kinetics(zinc), kinetics(copper)] },
+    'catholyte|Cu': { phi: 'uncharged', reactions: [kinetics(copper)] },
+  },
+  contacts: { left: ohmic({ carriers: ['e-'], V: zincV }), right: ohmic({ carriers: ['e-'] }) },
+  grid: { hmin: 1e-6, hmax: span / 100 },
+});
 const capacity = 2 * FARADAY * catholyte['Cu2+'] * arm; // C/m²: all the Cu²⁺ plated
 // The open-circuit voltage at the start: the two couples' levels, equal concentrations.
 const emf0 = (IONS['Cu2+'].mu0 - IONS['Zn2+'].mu0) / (2 * FARADAY);
+// The zinc's electrons are held on the SHE scale, at its couple's level in the anolyte as it starts
+// (−0.792 V), so the solutions' φ starts near 0, where the cold start begins (held at 0 V, φ would
+// start 0.79 V from where it settles, too far for the cold start's first solve).
+const zincV = (IONS['Zn2+'].mu0 + GAS_CONSTANT * T * Math.log(anolyte['Zn2+'] / 1000)) / (2 * FARADAY);
 
-// The faces' edge nodes, where the overpotentials are read, and the zinc-side junction.
-const sep = document.getElementById('sep');
-fromQuery(sep);
-let gZn, gCu;
-function locate() {
-  const probe = new Device(cell(emf0, sep.value));
-  const region = (name) => probe.model.regions.findIndex((r) => r.name === name);
-  [gZn, gCu] = [probe.grid.regionStart[region('anolyte')], probe.grid.regionEnd[region('catholyte')]];
-}
+// Where the voltage goes: the overpotentials, read at each face's edge node in the solution.
 const ledger = (sol) => {
+  const regions = sol.region, kA = 1, kC = regions.at(-1) - 1; // (the anolyte, the second region; the catholyte, the next to last)
+  const gZn = regions.indexOf(kA), gCu = regions.lastIndexOf(kC);
   const Vzn = sol.V['e-'][0], Vcu = sol.V['e-'].at(-1);
   const Lzn = level(sol, zinc)[gZn], Lcu = level(sol, copper)[gCu];
   // V = (V_Cu − L_Cu) + (L_Cu − L_Zn) + (L_Zn − V_Zn): each metal's departure from its couple's
   // level at its face (an overpotential, negative on discharge), and the couples' levels between.
   return { V: Vcu - Vzn, etaZn: Lzn - Vzn, etaCu: Vcu - Lcu, couples: Lcu - Lzn };
 };
-
-const Rslider = document.getElementById('R'), pace = document.getElementById('pace');
-fromQuery(Rslider);
-fromQuery(pace);
-const R = () => 10 ** +Rslider.value; // Ω·m²
-const show = () => (document.getElementById('Rout').textContent = `${+(R() * 1e4).toPrecision(2)} Ω·cm²`);
-Rslider.addEventListener('input', show);
-show();
-
-let dev, run, running = false;
-function start() {
-  // The copper held at the open-circuit voltage for a microsecond while the junctions form, in one
-  // backward-Euler step (the trace of Cu²⁺ at the zinc plates out at once: a stiff start that a
-  // single implicit step takes in its stride), then the load: I = (0 − V)/R.
-  locate();
-  const def = cell(emf0, sep.value);
-  dev = new Device(def);
-  for (const g of document.querySelectorAll('.sketch [data-sep]')) g.style.display = g.dataset.sep === sep.value ? '' : 'none';
-  document.getElementById('slice').textContent = sliceNotation(def, { anolyte: 'ZnSO₄', catholyte: 'CuSO₄', frit: sep.value === 'pot' ? 'premixed' : 'frit' });
-  dev.step(1e-6);
-  dev.set({ contacts: { right: { V: 0, R: R() } } });
-  run = { t0: dev.solver.time, t: [], V: [], q: [0], energy: 0, I: 0, plated: 0, copper: copperLeft(dev.solution()), stop: jumpTo() || Infinity };
-  // ?t=… runs ahead to that time (for sharing a state, or a screenshot).
-  if (run.stop < Infinity) record(dev.advance(run.stop, { budgetMs: 60000 }));
-  lastFrame = undefined;
-  if (!running) requestAnimationFrame(frame);
-  running = true;
-}
-
 // The Cu²⁺ in the cell, mol/m².
 const copperLeft = (sol) => {
   let m = 0;
@@ -233,38 +206,98 @@ const copperLeft = (sol) => {
   }
   return m;
 };
+// The start: the copper held at the open-circuit voltage for a microsecond while the junctions form,
+// in one backward-Euler step (the trace of Cu²⁺ at the zinc plates out at once: a stiff start that a
+// single implicit step takes in its stride).
+const begin = (dev) => dev.advance({ by: 1e-6, step: 1e-6, method: 'be', V: { right: zincV + emf0 } });
+// Then the load: the copper's terminal through R to the zinc's, I = (V_Zn − V_Cu)/R, on from a state
+// to t (each step's own accuracy, as an animation runs: promise: false), recorded at times on one grid
+// across the calls: through the first ten seconds, as the current settles from the start, then every
+// minute for thirty days.
+const times = [...[1e-5, 1e-4, 1e-3, 0.01, 0.1, 1, 10].map((t) => 1e-6 + t), ...Array.from({ length: 43200 }, (_, k) => 60 * (k + 1))];
+const discharge = (dev, from, t, R, budgetMs) =>
+  dev.advance({ from, to: t, V: { right: zincV }, R: { right: R }, promise: false, budgetMs, record: { times: times.filter((tk) => tk > from.time && tk <= t) } });
 
-// Charge and energy through the load, by the trapezoid rule; and the charge lost to Cu²⁺ plating
-// straight onto the zinc: the copper that's gone without passing through the load.
+// (All above runs without a page: test2/demos.test.js checks the numbers the page gives.)
+
+const sep = document.getElementById('sep');
+fromQuery(sep);
+const Rslider = document.getElementById('R'), pace = document.getElementById('pace');
+fromQuery(Rslider);
+fromQuery(pace);
+const R = () => 10 ** +Rslider.value; // Ω·m²
+const show = () => (document.getElementById('Rout').textContent = `${+(R() * 1e4).toPrecision(2)} Ω·cm²`);
+Rslider.addEventListener('input', show);
+show();
+
+// (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+function noAnswer(e) {
+  document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+  more = false;
+  running = false;
+}
+
+let dev, state, run, running = false;
+function start() {
+  const def = cell(sep.value);
+  for (const g of document.querySelectorAll('.sketch [data-sep]')) g.style.display = g.dataset.sep === sep.value ? '' : 'none';
+  const names = Object.fromEntries(def.regions.filter((r) => r.name.startsWith('frit')).map((r) => [r.name, sep.value === 'pot' ? 'premixed' : 'frit']));
+  document.getElementById('slice').textContent = sliceNotation(def, { anolyte: 'ZnSO₄', catholyte: 'CuSO₄', ...names });
+  try {
+    dev = compile(def);
+    state = begin(dev);
+    run = { t0: state.time, t: [], V: [], I: [], q: [], passed: 0, energy: 0, plated: 0, copper: copperLeft(state), R: R(), stop: jumpTo() || Infinity };
+    // ?t=… runs ahead to that time (for sharing a state, or a screenshot).
+    if (run.stop < Infinity) state = record(discharge(dev, state, run.stop, run.R, 60000));
+  } catch (e) {
+    return noAnswer(e);
+  }
+  lastFrame = undefined;
+  more = true;
+  if (!running) requestAnimationFrame(frame);
+  running = true;
+}
+
+// Charge and energy through the load: the charge each call passed (C/m², out of the cell at the
+// copper), and the energy by the trapezoid rule over the times recorded and the state each call
+// reached; and the charge lost to Cu²⁺ plating straight onto the zinc: the copper that's gone
+// without passing through the load.
 function record(sol) {
-  sol.trace.t.forEach((t, k) => {
-    const I = sol.trace.current[k], V = sol.trace.voltage[k]; // through the load, and across it
-    // (from when the load went on, at the first step's current: its charge and energy counted too)
-    if (!run.t.length) [run.t, run.V, run.I] = [[run.t0], [V], I];
-    if (run.t.length) {
-      const dt = t - run.t.at(-1);
-      run.q.push(run.q.at(-1) + (dt * (run.I + I)) / 2);
-      run.energy += (dt * (run.I * run.V.at(-1) + I * V)) / 2;
-    }
-    run.I = I;
-    run.t.push(t);
+  const { t, terminals, total } = sol.trace, q0 = run.passed;
+  const rows = t.map((tk, k) => [tk, terminals.right.V[k] - terminals.left.V[k], -terminals.right.current[k], q0 - terminals.right.passed[k]]); // across the load, through it, and delivered
+  rows.push([sol.time, sol.terminals.right.V - sol.terminals.left.V, -sol.terminals.right.current, q0 - total.right]); // (and where the call stopped)
+  run.passed = q0 - total.right;
+  for (const [tk, V, I, q] of rows) {
+    if (run.t.length && tk <= run.t.at(-1)) continue; // (a call's row 0 is the last one's end)
+    if (run.t.length) run.energy += ((tk - run.t.at(-1)) * (run.I.at(-1) * run.V.at(-1) + I * V)) / 2;
+    run.t.push(tk);
     run.V.push(V);
-  });
-  run.plated = 2 * FARADAY * (run.copper - copperLeft(sol)) - run.q.at(-1);
+    run.I.push(I);
+    run.q.push(q);
+  }
+  run.plated = 2 * FARADAY * (run.copper - copperLeft(sol)) - run.passed;
   return sol;
 }
 
 // Playback in cell-hours per wall-clock second, or as far as 12 ms of computing reaches.
 let lastFrame;
 function frame(now = performance.now()) {
+  try {
+    step(now);
+  } catch (e) {
+    noAnswer(e);
+  }
+}
+function step(now) {
   const wall = lastFrame === undefined ? 1 / 60 : Math.min(0.1, (now - lastFrame) / 1000); // (a first frame moves too)
   lastFrame = now;
-  const hoursPerSecond = +pace.value, t = dev.solver.time;
+  const hoursPerSecond = +pace.value, t = state.time;
   const target = run.stop < Infinity ? t : hoursPerSecond > 0 ? t + wall * hoursPerSecond * 3600 : t + 86400;
-  const sol = record(dev.advance(target, { budgetMs: 12 }));
-  const flat = run.q.at(-1) + run.plated > 0.999 * capacity || (run.t.length > 1 && run.V.at(-1) < 1e-3);
-  draw(sol, flat);
-  more = run.stop === Infinity && sol.converged && !flat;
+  if (target > t) state = record(discharge(dev, state, target, run.R, 12));
+  const flat = run.passed + run.plated > 0.999 * capacity || (run.t.length > 1 && run.V.at(-1) < 1e-3);
+  draw(state, flat);
+  more = run.stop === Infinity && !flat;
   if (more && !pause.paused) requestAnimationFrame(frame);
   else running = false;
 }
@@ -280,8 +313,8 @@ const pause = pauser(document.getElementById('controls'), () => {
 function draw(sol, flat) {
   const L = ledger(sol), hours = sol.time / 3600;
   document.getElementById('status').textContent =
-    `${hours < 10 ? hours.toFixed(2) : hours.toFixed(1)} h · I = ${(sol.current / 10).toFixed(3)} mA/cm² · ` +
-    `delivered ${(run.q.at(-1) / 1e4).toFixed(2)} C/cm², ${(run.energy / 1e4).toFixed(2)} J/cm² · plated onto the zinc ${(run.plated / 1e4).toFixed(2)} C/cm²` + (flat ? ' · flat' : '');
+    `${hours < 10 ? hours.toFixed(2) : hours.toFixed(1)} h · I = ${(run.I.at(-1) / 10).toFixed(3)} mA/cm² · ` +
+    `delivered ${(run.passed / 1e4).toFixed(2)} C/cm², ${(run.energy / 1e4).toFixed(2)} J/cm² · plated onto the zinc ${(run.plated / 1e4).toFixed(2)} C/cm²` + (flat ? ' · flat' : '');
   const tMax = Math.max(1, 1.1 * hours);
   chart(document.getElementById('vt'), {
     xlabel: 'time (h)', ylabel: 'cell voltage (V)', xlim: [0, tMax], ylim: [0, 1.2],
@@ -297,8 +330,8 @@ function draw(sol, flat) {
       { x: run.q.map((v) => v / 1e4), y: run.V, color: colors[2], label: 'discharge curve' },
     ],
   });
-  // Electronic levels: the Fermi levels, each couple's redox level and standard level, and the
-  // SHE's standard level, which with table μ° (μ°_H⁺ = 0, μ_H₂ = 0) is φ itself.
+  // Electronic levels, on the SHE scale: the Fermi levels, each couple's redox level and standard
+  // level, and the SHE's standard level, which with table μ° (μ°_H⁺ = 0, μ_H₂ = 0) is φ itself.
   levels(document.getElementById('levels'), sol, {
     title: `electronic levels: cell voltage ${L.V.toFixed(3)} V`,
     species: ['e-'],
@@ -310,8 +343,8 @@ function draw(sol, flat) {
       { half: copper, label: 'Cu²⁺/Cu level' },
       { half: copper, standard: true, label: 'V°_{e⁻}(Cu²⁺/Cu)' },
     ],
-    range: [-0.2, 1.3],
-    ylabel: 'electron voltage (V)',
+    range: [-1, 0.5],
+    ylabel: 'electron voltage (V vs SHE)',
   });
   profiles(document.getElementById('conc'), sol, {
     species: ['K+', 'Cl-', 'Zn2+', 'Cu2+', 'SO42-'],
@@ -323,7 +356,7 @@ function draw(sol, flat) {
     title: 'species voltages and standard levels, ion by ion',
     species: ['e-', 'Zn2+', 'Cu2+', 'K+', 'Cl-', 'SO42-'],
     shifts: { 'K+': 2.6, 'Cl-': -1.6, 'SO42-': -3.9 },
-    range: [-0.4, 1.4],
+    range: [-1.2, 0.6],
     ylabel: 'voltage (V)',
   });
   // Where the voltage goes: exact, as differences of levels at the two faces.
