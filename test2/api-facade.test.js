@@ -214,7 +214,7 @@ test('regrid, edit and carry (D8, D9): a new device each, its paths by name, oth
   callError(() => dev.regrid({ V: 1 }), /^regrid: "V" is no grid option .*a drive is a control of the call/);
   callError(() => dev.set({ V: 1 }), /^set\(\) became three verbs in 2\.0/);
   // a state of an unrelated device
-  callError(() => diode({ grid: { hmin: 3e-9, hmax: 40e-9 } }).carry(on), /^carry: the state is of a device this one wasn't made from/);
+  callError(() => diode({ grid: { hmin: 3e-9, hmax: 40e-9 } }).carry(on), /^carry: the state is of a device from another compile\(\), and carry maps a state between the devices one compile\(\) and its regrids and edits made/);
   // a carry onto a regrid of an edit: the lineage reaches back
   const fine = thick.regrid({ hmin: 1e-9, hmax: 20e-9 });
   assert.equal(fine.carry(on).ok, true);

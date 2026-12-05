@@ -1598,7 +1598,19 @@ each value replacing what's there whole; the grid, a terminal's drive and a regi
 as other verbs' jobs (regrid; a control of the call; a cold start).
 
 `carry(model, state)` maps a state of the device model was made from (found through regrid's, edit's
-and the variants' lineage, or `{ from }`). Onto another device it keeps each terminal's kind of drive,
+and the variants' lineage, or `{ from }`). That lineage is weak: each model holds its parent through a
+`WeakRef`, so a chain of edits keeps no model it came from once the job that made it ends (a state
+holds only its model's key). The facade's `dev.carry` passes `{ from }` always: each state a device
+returns keeps that device's model (a `WeakMap` from the state, and from its `u` and `uLo`, so a spread
+copy counts, to the model, live while the state is), and
+each model knows its lineage, a token one `compile()` shares with every regrid and edit of it, so a
+state carries between any two devices of one lineage, either way, and is refused from another. (Not
+`WeakRef`s there: a `WeakRef` keeps its target until the job that made or read it ends, so a
+synchronous sweep of edits would hold every model until it returned. In a Worker, a state arrives as
+a copy, which no device returned: worker-thread.js finds its device by key among those it holds in
+the same lineage, and `live()` releases each worker device an edit replaced, rather than waiting for
+the page's `FinalizationRegistry`, which a page that allocates little may not run for many ticks:
+without it, 30 ticks held 159 MiB in the worker.) Onto another device it keeps each terminal's kind of drive,
 landing on the variant of model's family that holds it as the state's device did (unless model is a
 variant that switched that terminal itself), so a solve that names nothing keeps the state's drive;
 `dev.carry(state)` of a state of its own family returns it as it is:

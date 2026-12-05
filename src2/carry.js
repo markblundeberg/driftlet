@@ -126,7 +126,9 @@ const need = (ok, message) => { if (!ok) throw new CarryError(message); };
 
 // --- the devices a state can come from: each model's family (its drive variants) and lineage
 const families = new WeakMap(); // model → { root, byKinds, byKey }
-const parents = new WeakMap(); // model → the model regrid or edit made it from
+// model → a WeakRef to the model regrid or edit made it from: a chain of edits holds no model it came
+// from (a state holds only its model's key), so one no longer held is gone from the chain
+const parents = new WeakMap();
 function familyOf(model) {
   let f = families.get(model);
   if (!f) {
@@ -139,6 +141,9 @@ const kindOf = (t) => (t.drive === 'R' ? ['R', t.R] : t.drive);
 function kindsKey(model, kinds) {
   return JSON.stringify(model.terminals.map((t) => kinds[t.name] ?? kindOf(t)));
 }
+// whether model's family (it and the drive variants compiled of it so far) has a model of this key:
+// compiling none
+export const familyHas = (model, key) => model.key === key || (families.get(model)?.byKey.has(key) ?? false);
 const sameKind = (a, b) => (Array.isArray(a) ? Array.isArray(b) && a[1] === b[1] : a === b);
 
 // the definition with each named terminal driven as kinds says (a contact by its side, a port by
@@ -208,7 +213,7 @@ export function stateModel(model, state) {
 
 // the model in model's lineage (it and its parents, each with its family) that made the state
 function origin(model, state) {
-  for (let m = model; m; m = parents.get(familyOf(m).root) ?? parents.get(m)) {
+  for (let m = model; m; m = (parents.get(familyOf(m).root) ?? parents.get(m))?.deref()) {
     const found = stateModel(m, state);
     if (found) return found;
   }
@@ -383,7 +388,7 @@ export function carry(model, state, { from } = {}) {
     const said = (r) => told(model.spec, r.ok ? r : { ...r, reason: `carry: ${r.reason}` });
     if (own) return said(carryBetween(model, own, state));
     const old = from ? stateModel(from, state) : origin(model, state);
-    if (!old) return told(model.spec, { ok: false, reason: `carry: the state's device (its key ${state.modelKey}) is not one this device was made from by regrid, edit or a drive's variant: pass it, carry(model, state, { from: itsModel })` });
+    if (!old) return told(model.spec, { ok: false, reason: `carry: the state's device (its key ${state.modelKey}) is not one this device was made from by regrid, edit or a drive's variant (or is one no longer held): pass it, carry(model, state, { from: itsModel })` });
     return said(carryBetween(keptDrive(model, old), old, state));
   } catch (error) {
     if (error instanceof CarryError) return told(model?.spec, { ok: false, reason: `carry: ${error.message}` });
@@ -764,7 +769,7 @@ export function regrid(model, grid) {
       }
     }
     const out = compile(def, model.options);
-    parents.set(out, model);
+    parents.set(out, new WeakRef(model));
     return out;
   } catch (error) {
     throw namedError(model?.spec, error);
@@ -827,7 +832,7 @@ export function edit(model, patch) {
       }
     }
     const out = compile(def, model.options);
-    parents.set(out, model);
+    parents.set(out, new WeakRef(model));
     return out;
   } catch (error) {
     throw namedError(model?.spec, error);

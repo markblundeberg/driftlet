@@ -215,20 +215,21 @@ function theoryFrom(flat) {
   };
 }
 // The sweep at V_BE: the ungraded transistor solved cold, then each grading outward from it, each
-// an edit of its neighbour with the neighbour's state carried to it (the same steady states as cold
-// solves, to 1e-14 in τ, at a third of the time). Its points, and the theory.
+// an edit of the ungraded one with its neighbour's state carried to it (a sibling's: carry maps a
+// state between any of one compile()'s edits; the same steady states as cold solves, to 1e-14 in τ,
+// at a third of the time). Its points, and the theory.
 const gradings = Array.from({ length: 13 }, (_, k) => -0.12 + 0.02 * k);
 function sweep(VBE) {
   const k0 = gradings.findIndex((g) => Math.abs(g) < 1e-9), dev0 = compile(hbt(0, VBE)), flat = dev0.solve();
   if (!flat.ok) throw new Error(`the ungraded transistor at V_BE ${VBE} V: ${flat.reason}`);
-  const th = theoryFrom(transit(flat)), at = { [k0]: { dev: dev0, r: flat } };
+  const th = theoryFrom(transit(flat)), at = { [k0]: flat };
   for (const step of [-1, 1]) for (let k = k0 + step; k >= 0 && k < gradings.length; k += step) {
-    const near = at[k - step], dev = regraded(near.dev, gradings[k]), r = dev.solve({ from: dev.carry(near.r) });
+    const dev = regraded(dev0, gradings[k]), r = dev.solve({ from: dev.carry(at[k - step]) });
     if (!r.ok) throw new Error(`grading ${gradings[k]} eV at V_BE ${VBE} V: ${r.reason}`);
-    at[k] = { dev, r };
+    at[k] = r;
   }
   const points = gradings.map((g, k) => {
-    const { r } = at[k], t = transit(r);
+    const r = at[k], t = transit(r);
     return { g, tau: t.tau, theory: th(g, t.width), beta: r.terminals.right.current / r.terminals.base.current };
   });
   return { points, theory: th };

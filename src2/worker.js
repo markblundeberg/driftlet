@@ -14,7 +14,8 @@
 // renames throw theirs). A wrong call rejects with the CallError (or ResultError) compile(def)'s device
 // throws, the same message; a value postMessage can't clone (a function) rejects with a CallError
 // saying so. regrid(grid) and edit(patch) resolve with a WorkerDevice in the same Worker, whose carry
-// takes this one's states.
+// takes the states of every device of its lineage (this one, its regrids and edits, theirs) that the
+// Worker still holds: a state posted there is a copy, found by its key among them.
 // States cross both ways: from takes a state or a result of this device, or of compile(def) on the
 // page's thread (a state belongs to its model, by key, whichever thread computed it), and a result
 // of this device is from for a page's own compile(def) of the same definition.
@@ -97,6 +98,20 @@ function startWorker() {
 }
 
 const registry = typeof FinalizationRegistry === 'function' ? new FinalizationRegistry(({ link, device }) => link.release(device)) : null;
+// (each WorkerDevice's link and id, for releaseInWorker)
+const handles = new WeakMap();
+/**
+ * (internal, for live(): a device it replaced, released in its worker now rather than when this side
+ * collects it; its calls after reject, as for a device never compiled)
+ * @param {WorkerDevice} dev
+ */
+export function releaseInWorker(dev) {
+  const h = handles.get(dev);
+  if (!h) return;
+  handles.delete(dev);
+  registry?.unregister(dev);
+  h.link.release(h.device);
+}
 
 // a call's options as posted: from as a state (a result's, refused as the device would refuse it)
 function posted(verb, opts) {
@@ -114,7 +129,8 @@ export class WorkerDevice {
   constructor(link, info) {
     this.#link = link;
     this.#info = info;
-    registry?.register(this, { link, device: info.device });
+    registry?.register(this, { link, device: info.device }, this);
+    handles.set(this, { link, device: info.device });
     Object.freeze(this);
   }
   /** A copy of the definition, its library merged into species and materials. @type {import('./types.js').Definition} */
@@ -160,7 +176,7 @@ export class WorkerDevice {
   branch(opts) { return this.#verb('branch', arguments.length ? [opts] : []); }
   /** @param {import('./types.js').From} state @returns {Promise<import('./types.js').CarryResult>} */
   carry(state) {
-    if (arguments.length !== 1 || state === undefined || state === null) return Promise.reject(new CallError('carry takes one state: dev.carry(r.state) (or a result r), a state of the device this one was made from by regrid or edit'));
+    if (arguments.length !== 1 || state === undefined || state === null) return Promise.reject(new CallError('carry takes one state: dev.carry(r.state) (or a result r), a state of a device this one was made from by regrid or edit, or made with it from one'));
     if (isResultValue(state) && !state.ok) return Promise.reject(new ResultError(`carry: the result is a failed ${state.kind}, which has no state: ${state.reason}`));
     return this.#verb('carry', [state]);
   }

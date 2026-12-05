@@ -175,6 +175,8 @@ test('a change the device refuses is refused alone, and the device carries on', 
   assert.ok(patch.info.failed && /live\.set takes controls in 2\.0 .*live\.edit\(patch\)/.test(patch.info.error), JSON.stringify(patch.info));
   assert.ok(!good.info.failed && good.result.terminals.right.V === 0.3, JSON.stringify(good.info));
   for (const r of [bad, nowhere, patch]) assert.equal(r.result, good.result);
+  // (each says its reason as every failure does, its own error, though the batch's solve succeeded)
+  for (const r of [bad, nowhere, patch]) assert.equal(r.info.reason, r.info.error, JSON.stringify(r.info));
   near(good.result.terminals.right.current, compile(diode(0.3)).solve().terminals.right.current, 1e-9, 'the valid change, solved as if alone');
   dev.close();
 });
@@ -263,6 +265,8 @@ test('close() settles every promise owed, and a set() after it', async () => {
   for (const r of [r0, r1]) assert.ok(r.info.failed && r.result === null, JSON.stringify(r.info));
   const after = await within(dev.set({ V: { right: 0.2 } }), 2000);
   assert.ok(after.info.failed && /closed/.test(after.info.error), JSON.stringify(after.info));
+  // (each says its reason as every failure does: one under way at close(), one queued, one after)
+  for (const r of [r0, r1, after]) assert.equal(r.info.reason, 'the live device was closed', JSON.stringify(r.info));
 });
 
 test('advance frames under a budget continue from the last, promise: false as asked, and reach the straight run', async () => {

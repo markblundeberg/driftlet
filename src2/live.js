@@ -19,14 +19,15 @@
 //   live device's budgetMs and promise unless opts gives its own: done: false where the budget stopped
 //   it, and the next frame continues from there (advance({ to, … }) again).
 // Each returns a promise of { result, info }: result the last good result (null before any), info {
-// ms, failed, start ('from' warm, 'carried', 'cold', 'stepped'), reason? (the call's, when it failed),
-// error? (a wrong change, refused alone: an invalid set() or edit() among valid ones made with it),
-// warnings? }. Changes made while one runs are queued; when it ends, every queued set() and edit()
+// ms, failed, start ('from' warm, 'carried', 'cold', 'stepped'), reason? (whenever it failed: the
+// call's, a change's error, or the closing), error? (a wrong change, refused alone: an invalid set()
+// or edit() among valid ones made with it; or the closing, the same words), warnings? }. Changes made while one runs are queued; when it ends, every queued set() and edit()
 // is taken together (edits in order, controls merged) and solved once, and all their promises resolve
 // with that answer. Consecutive queued define() calls compile and solve only the latest definition,
 // and all their promises resolve with its answer. The initial solve, set()/edit() batches and each
 // advance() keep their places in order. ready is the first solve's promise (cold, the definition's own drive); result the last good result; device the device
-// (a CompiledDevice, or with worker a WorkerDevice: its results are rebuilt here and take every helper).
+// (a CompiledDevice, or with worker a WorkerDevice: its results are rebuilt here and take every helper;
+// one an edit replaced is released in its worker, so its own calls then reject).
 // onresult(result, info) is called after every step: with each new result, and on a failure with the
 // last good one (null before any) and info { failed: true, reason }, so a page that listens only there
 // sees the failure (one that ignores info.failed redraws what it had). A throw in it is reported
@@ -36,13 +37,15 @@
 // input between solves. budgetMs bounds an advance frame; a solve runs to its answer (in a worker it
 // never blocks the page).
 import { compile } from './api.js';
-import { startInWorker } from './worker.js';
+import { startInWorker, releaseInWorker } from './worker.js';
 import { need, isObj, options } from './kit-error.js';
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 const KINDS = ['V', 'I', 'R'];
 const isChange = (kind) => kind === 'set' || kind === 'edit';
+// (a failure's info has its reason always, a change refused alone its error too: the same words)
+const CLOSED = () => ({ ms: 0, failed: true, reason: 'the live device was closed', error: 'the live device was closed' });
 
 // one set()'s controls, checked alone (a refusal names the fix): { V, I, R } by a terminal of the device,
 // each value a finite number. (The solve checks the rest: a terminal nothing passes, a light.)
@@ -136,7 +139,7 @@ export function live(def, opts) {
       starting?.close();
       const owed = queue;
       queue = [];
-      for (const j of owed) j.resolve({ result: api.result, info: { ms: 0, failed: true, error: 'the live device was closed' } });
+      for (const j of owed) j.resolve({ result: api.result, info: CLOSED() });
     },
     ready: /** @type {any} */ (null),
   });
@@ -146,7 +149,7 @@ export function live(def, opts) {
   }
   function enqueue(kind, arg) {
     return new Promise((resolve) => {
-      if (closed) return resolve({ result: api.result, info: { ms: 0, failed: true, error: 'the live device was closed' } });
+      if (closed) return resolve({ result: api.result, info: CLOSED() });
       queue.push({ kind, arg, resolve });
       if (!busy) pump();
     });
@@ -183,7 +186,7 @@ export function live(def, opts) {
           out = { failed: true, error: `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}` };
         }
         if (closed) {
-          for (const j of batch) j.resolve({ result: api.result, info: { ms: 0, failed: true, error: 'the live device was closed' } });
+          for (const j of batch) j.resolve({ result: api.result, info: CLOSED() });
           break;
         }
         const info = { ms: now() - t0, ...out.info, failed: !out.result };
@@ -195,7 +198,7 @@ export function live(def, opts) {
         }
         batch.forEach((j, k) => {
           const own = out.errors?.[k];
-          j.resolve({ result: api.result, info: own ? { ...info, failed: true, error: own } : info });
+          j.resolve({ result: api.result, info: own ? { ...info, failed: true, reason: own, error: own } : info });
         });
         // (on a failure too, with the last good result: a page that listens only here sees it, and one
         // that ignores info.failed redraws what it had. Skipped on a failure, a slider page reading only
@@ -244,6 +247,10 @@ export function live(def, opts) {
     if (!device) return { error: compileError ? `${compileError.name ?? 'Error'}: ${compileError.message}` : 'the live device has no device' };
     const errors = batch.map(() => undefined);
     let next = device, nextDrive = drive, edited = false;
+    // (an edited device no longer wanted, released in its worker at once rather than when the page's
+    // side collects it: a FinalizationRegistry may wait for a major collection, which a page that
+    // allocates little seldom runs, while each device in the worker holds its compiled model)
+    const drop = (d) => { if (!local && d !== device) releaseInWorker(d); };
     for (const [k, j] of batch.entries()) {
       if (j.kind === 'set') {
         const why = controlsError(j.arg, next.terminals);
@@ -251,14 +258,16 @@ export function live(def, opts) {
         else nextDrive = merged(nextDrive, j.arg);
       } else {
         try {
+          const was = next;
           next = await next.edit(j.arg);
+          drop(was);
           edited = true;
         } catch (error) {
           errors[k] = `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}`;
         }
       }
     }
-    if (errors.every(Boolean)) return { errors, error: errors[0] };
+    if (errors.every(Boolean)) { drop(next); return { errors, error: errors[0] }; }
     const ctl = callControls(nextDrive), good = api.result, said = (error) => `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}`;
     let r = null, start = 'cold';
     try {
@@ -283,13 +292,16 @@ export function live(def, opts) {
         const warm = r;
         r = await next.solve(ctl);
         start = 'cold';
-        if (!r.ok) return { errors, reason: warm ? `${warm.reason}; and from cold: ${r.reason}` : r.reason };
+        if (!r.ok) { drop(next); return { errors, reason: warm ? `${warm.reason}; and from cold: ${r.reason}` : r.reason }; }
       }
     } catch (error) {
       // (a wrong drive: the solve's own refusal, a CallError naming the fix)
+      drop(next);
       return { errors, error: said(error) };
     }
+    const was = device;
     device = next;
+    if (!local && was !== next) releaseInWorker(was);
     drive = nextDrive;
     return { errors, result: r, info: infoOf(r, start) };
   }
