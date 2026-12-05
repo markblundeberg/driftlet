@@ -104,7 +104,9 @@
     80 nm in under a picosecond, only a few times its momentum relaxation time (about 0.08 ps), so part of its trip is ballistic, and it leaves the
     base at a saturated velocity rather than one set by its mobility. Real HBT bases are also doped well
     past 10¹⁹ cm⁻³, where the holes are degenerate; 10¹⁸ keeps them within the Boltzmann statistics used
-    here.</p>
+    here. The emitter's electrons are not (5×10¹⁷ cm⁻³ is 0.66 of Al<sub>0.3</sub>GaAs's effective density
+    of states, and the subcollector's 0.64 of GaAs's), and the simulation says so: there Boltzmann's
+    density is 1.2 times Fermi–Dirac's. The base, where the transit time is measured, is within them.</p>
 </main>
 <script type="module">
 import { compile, units, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src2/index.js';
@@ -201,23 +203,35 @@ const solved = (g, VBE) => {
   if (!r.ok) throw new Error(`grading ${g} eV at V_BE ${VBE} V: ${r.reason}`);
   return r;
 };
-// The theory at V_BE: the width fitted on the ungraded transistor (τ₀ = W²/2D), then for each
-// grading scaled with its own neutral width.
-function theory(VBE) {
-  const flat = transit(solved(0, VBE));
+// A grading as an edit of a device's alloy layers (the rest of the transistor as it is).
+const regraded = (dev, g) => dev.edit(Object.fromEntries(Object.entries(grades(g)).map(([name, grade]) => [`regions/${name}/grade`, grade])));
+// The theory at V_BE from the ungraded transistor's state: the width fitted on it (τ₀ = W²/2D), then
+// for each grading scaled with its own neutral width.
+function theoryFrom(flat) {
   const W0 = Math.sqrt(2 * Dn * flat.tau);
   return (g, width) => {
     const W = W0 * ((width ?? flat.width) / flat.width);
     return kroemer(W, eta(g, W));
   };
 }
+// The sweep at V_BE: the ungraded transistor solved cold, then each grading outward from it, each
+// an edit of its neighbour with the neighbour's state carried to it (the same steady states as cold
+// solves, to 1e-14 in τ, at a third of the time). Its points, and the theory.
 const gradings = Array.from({ length: 13 }, (_, k) => -0.12 + 0.02 * k);
 function sweep(VBE) {
-  const th = theory(VBE);
-  return gradings.map((g) => {
-    const sol = solved(g, VBE), t = transit(sol);
-    return { g, tau: t.tau, theory: th(g, t.width), beta: sol.terminals.right.current / sol.terminals.base.current };
+  const k0 = gradings.findIndex((g) => Math.abs(g) < 1e-9), dev0 = compile(hbt(0, VBE)), flat = dev0.solve();
+  if (!flat.ok) throw new Error(`the ungraded transistor at V_BE ${VBE} V: ${flat.reason}`);
+  const th = theoryFrom(transit(flat)), at = { [k0]: { dev: dev0, r: flat } };
+  for (const step of [-1, 1]) for (let k = k0 + step; k >= 0 && k < gradings.length; k += step) {
+    const near = at[k - step], dev = regraded(near.dev, gradings[k]), r = dev.solve({ from: dev.carry(near.r) });
+    if (!r.ok) throw new Error(`grading ${gradings[k]} eV at V_BE ${VBE} V: ${r.reason}`);
+    at[k] = { dev, r };
+  }
+  const points = gradings.map((g, k) => {
+    const { r } = at[k], t = transit(r);
+    return { g, tau: t.tau, theory: th(g, t.width), beta: r.terminals.right.current / r.terminals.base.current };
   });
+  return { points, theory: th };
 }
 // (All above runs without a page: the demos test runs it against what the page says.)
 
@@ -232,8 +246,7 @@ const say = (e) => {
 let points, th;
 function resweep() {
   try {
-    points = sweep(+vbe.value);
-    th = theory(+vbe.value);
+    ({ points, theory: th } = sweep(+vbe.value));
   } catch (e) { say(e); }
 }
 resweep();
@@ -247,7 +260,7 @@ const dev = live(hbt(+grade.value, +vbe.value), {
     try { draw(r, info); } catch (e) { say(e); }
   },
 });
-const regrade = () => dev.edit(Object.fromEntries(Object.entries(grades(+grade.value)).map(([name, g]) => [`regions/${name}/grade`, g])));
+const regrade = () => dev.edit(Object.fromEntries(Object.entries(grades(+grade.value)).map(([name, g]) => [`regions/${name}/grade`, g]))); // (regraded()'s patch)
 const drive = () => dev.set({ V: { base: +vbe.value } });
 grade.addEventListener('input', regrade);
 vbe.addEventListener('input', drive);

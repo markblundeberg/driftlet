@@ -1096,9 +1096,11 @@ test('demos/solar-starter.html: its checks hold, as the page says', async () => 
 });
 
 test("demos/hbt.html: the base transit time is Kroemer's, as the page says", async () => {
-  const { sweep, solved, transit, Dn, NA, tauN, hbt, grades, layers } = await pageTheory(text('hbt.html'), ['sweep', 'solved', 'transit', 'Dn', 'NA', 'tauN', 'hbt', 'grades', 'layers']);
+  const { sweep, solved, transit, Dn, NA, tauN, hbt, grades, layers, gradings } = await pageTheory(text('hbt.html'), ['sweep', 'solved', 'transit', 'Dn', 'NA', 'tauN', 'hbt', 'grades', 'layers', 'gradings']);
   for (const VBE of [0.95, 1.1, 1.25]) {
-    const pts = sweep(VBE);
+    const pts = sweep(VBE).points;
+    // (the sweep's warm chain of edits lands on the cold solves' steady states)
+    for (const k of [0, 12]) assert.ok(Math.abs(pts[k].tau / transit(solved(gradings[k], VBE)).tau - 1) < 1e-10, `V_BE ${VBE}, grading ${gradings[k]}: warm against cold`);
     for (const p of pts) {
       // "within 0.4% across the whole range, slowed down as well as sped up, at every V_BE"
       assert.ok(Math.abs(p.tau / p.theory - 1) < 0.004, `V_BE ${VBE}, grading ${p.g}: τ ${p.tau} vs Kroemer ${p.theory}`);
@@ -1127,6 +1129,12 @@ test("demos/hbt.html: the base transit time is Kroemer's, as the page says", asy
   assert.ok(warm.ok, warm.reason);
   assert.ok(Math.abs(transit(warm).tau / transit(solved(-0.12, 1.1)).tau - 1) < 1e-6, 'an edited grading is the same device as one defined at it');
   assert.deepEqual(layers.map((l) => l[0]), compile(hbt(0, 1)).definition.regions.map((r) => r.name));
+  // "The emitter's electrons are not (… 0.66 of Al0.3GaAs's effective density of states, and the
+  // subcollector's 0.64 of GaAs's), and the simulation says so: there Boltzmann's density is 1.2 times
+  // Fermi–Dirac's. The base … is within them."
+  const said = solved(0.08, 1.1).warnings.filter((w) => w.code === 'statistics.degenerate');
+  assert.deepEqual(said.map((w) => /region '([^']+)'/.exec(w.message)[1]), ['emitter', 'emitter grade', 'subcollector']);
+  assert.deepEqual(said.filter((w) => /'(emitter|subcollector)':/.test(w.message)).map((w) => [/reaches ([\d.]+)/.exec(w.message)[1], /is ([\d.]+) times/.exec(w.message)[1]]), [['0.662', '1.21'], ['0.638', '1.20']]);
 });
 
 test('demos/mos.html: the C–V curves against the ideal ones, where the inversion layer stops keeping up, and the anchoring of φ, as the page says', async () => {
