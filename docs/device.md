@@ -865,7 +865,8 @@ It is a driven source, not a reservoir: its rate doesn't depend on the quasi-Fer
 there is no stimulated emission in it, and detailed balance with the light (Shockley–Queisser's)
 appears only if you add radiative recombination yourself. A light's flux is the definition's:
 to change it, `dev.edit({ 'light/sun/flux': 2e-3 })`, and [carry](#regrid-edit-and-carry) the
-state over. ([Internals](internals.md#light-on-the-slice) has the second-law book that counts what
+state over. A flux or rate of 0 is dark: the device is the one without the source, to the last bit,
+and its `light[name]` reads 0, so a light slider reaches 0 and an edit darkens a device. ([Internals](internals.md#light-on-the-slice) has the second-law book that counts what
 the light brings in, and its reciprocity with the dark device's response.)
 
 ## Contacts
