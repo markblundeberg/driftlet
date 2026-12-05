@@ -741,3 +741,233 @@ test('demos/daniell.html: the bridged cell against the numbers the page gives', 
   const plated = 2 * FARADAY * (cu0 - copperLeft(s)) - q;
   assert.ok(Math.abs(plated / capacity - 0.185) < 0.003 && s.terminals.right.V - s.terminals.left.V < 1e-3, `${plated / capacity} of the capacity plated, ${q / capacity} delivered`);
 });
+
+test('demos/charging-starter.html: its checks hold, as the page says', async () => {
+  const script = /<script type="module">\n([\s\S]*?)<\/script>/.exec(text('charging-starter.html').split('</main>')[1])[1];
+  const head = script.slice(0, script.indexOf('// The page:')).replaceAll("'../src2/", `'${pathToFileURL(join(root, 'src2')).href}/`);
+  assert.ok(head.length > 1000 && !/document\./.test(head), 'the page-free part of its script');
+  const { device, rest, stepTo, tau, debye, bulk, gouyChapman, RT } = await import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { device, rest, stepTo, tau, debye, bulk, gouyChapman, RT };`).toString('base64')}`);
+  const F = 96485.33212;
+  // The page's clock: 0.01 τ to 1000 τ, 25 points a decade, each advance as the page's (its options
+  // read from the script, the budget aside). Returns the charge's fraction of its final value at each.
+  const opts = /device\.advance\(\{ from: state, to: step\.t0 \+ times\[k\], V: \{ left: step\.V \}, budgetMs: 12, (.*) \}\);/.exec(script)[1];
+  assert.equal(opts, 'promise: false');
+  const play = (psi, until = 1000, look = () => {}) => {
+    const step = stepTo(psi), pts = [];
+    let state = rest;
+    for (let k = 0; k < 126 && 10 ** (-2 + k / 25) <= until * 1.0001; k++) {
+      const sol = (state = device.advance({ from: state, to: step.t0 + tau * 10 ** (-2 + k / 25), V: { left: step.V }, promise: false }));
+      assert.ok(sol.ok && sol.done, `ψ ${psi}: ${sol.reason} at step ${k}`);
+      pts.push([(sol.time - step.t0) / tau, (sol.terminals.left.charge - step.D0) / step.Q]);
+      look(sol, pts.at(-1)[0]);
+    }
+    return { step, pts };
+  };
+  // (at rest the electrode is uncharged at the bulk's φ, which the bath's level puts at 0)
+  assert.ok(Math.abs(bulk) < 1e-9 && Math.abs(rest.terminals.left.charge) < 1e-12, `${bulk} V, ${rest.terminals.left.charge} C/m²`);
+  const reach = (pts, u) => {
+    const k = pts.findIndex(([, q]) => q >= u), [t0, q0] = pts[k - 1], [t1, q1] = pts[k];
+    return t0 + ((u - q0) / (q1 - q0)) * (t1 - t0);
+  };
+  // "After a 5 mV step, the charge still to come falls as e^(−t/τ) from τ to 3 τ, with τ within 0.2% of λL/D̄ = 16 ns"
+  assert.equal((tau * 1e9).toFixed(0), '16');
+  let early;
+  const small = play(0.005, 1000, (sol) => { if (!early) early = sol; });
+  const left = (t) => 1 - small.pts[small.pts.findIndex(([s]) => s >= t)][1], when = (t) => small.pts[small.pts.findIndex(([s]) => s >= t)][0];
+  const fitted = (when(3) - when(1)) / Math.log(left(1) / left(3));
+  assert.ok(Math.abs(fitted - 1) < 2e-3, `τ fitted ${fitted} of λL/D̄`);
+  // "Every step settles on the steady state, whose charge is Gouy–Chapman's to 0.04%"
+  for (const psi of [0.005, 0.1, 0.2]) assert.ok(Math.abs(stepTo(psi).Q / gouyChapman(psi) - 1) < 5e-4, `ψ ${psi}`);
+  assert.ok(Math.abs(small.pts.at(-1)[1] - 1) < 1e-4, 'settled by 1000 τ');
+  // "φ halfway across is still 0.49 ψ at 0.01 τ"
+  const mid = early.x.findIndex((x) => x >= 15 * debye);
+  assert.equal(((early.phi[mid] - bulk) / 0.005).toFixed(2), '0.49');
+  // "63% of the charge comes at 2.6 τ for 0.1 V and 32 τ for 0.2 V"; "cosh(Fψ/2RT), 25-fold at 0.2 V"
+  const t1 = reach(play(0.1).pts, 1 - Math.exp(-1));
+  assert.equal(t1.toFixed(1), '2.6', `0.1 V: 63% at ${t1} τ`);
+  let salt;
+  const big = play(0.2, 1000, (sol, t) => {
+    if (salt === undefined && t >= 10 * (1 - 1e-9)) {
+      const k = sol.x.findIndex((x) => x >= 5 * debye);
+      salt = (sol.c['Na+'][k] + sol.c['Cl-'][k]) / 200;
+    }
+  });
+  const t2 = reach(big.pts, 1 - Math.exp(-1));
+  assert.equal(t2.toFixed(0), '32', `0.2 V: 63% at ${t2} τ`);
+  assert.equal(Math.cosh((F * 0.2) / (2 * RT)).toFixed(0), '25');
+  // "at 0.2 V the salt five Debye lengths out is down to 43% of the bulk's at 10 τ"
+  assert.equal(salt.toFixed(2), '0.43');
+});
+
+test('demos/lithium.html: Marcus–Hush–Chidsey plating against its closed form, and the numbers the page gives', async () => {
+  const { compile, FARADAY, GAS_CONSTANT } = await import('../src2/index.js');
+  const { mhcIntegral } = await import('../src2/kernels/marcus.js');
+  const { kinetic, steady, sweep, etas, limit, ceiling, states, mhcI, c, DLi, marcusHush, electrode } = await pageTheory(text('lithium.html'), ['kinetic', 'steady', 'sweep', 'etas', 'limit', 'ceiling', 'states', 'mhcI', 'c', 'DLi', 'marcusHush', 'electrode']);
+  const RT = GAS_CONSTANT * 298.15, VT = RT / FARADAY, kT = (lam) => (lam * FARADAY) / RT;
+  // its own integral (Simpson) is the library's
+  for (const [lam, a] of [[8.56, 0], [8.56, 9.7], [8.56, -9.7], [19.5, 30], [39, -20]]) assert.ok(Math.abs(mhcI(lam, a) / mhcIntegral(lam, a).I - 1) < 1e-12, `I(${lam}, ${a})`);
+  // the simulated currents follow the full line: 3e-5 at the defaults, 3e-4 across the controls
+  for (const [lam, r, tol] of [[0.22, 5e-6, 3e-5], [0.22, 1e-6, 5e-4], [0.22, 25e-6, 5e-4], [0.5, 5e-6, 5e-4], [0.5, 25e-6, 5e-4], [1, 1e-6, 5e-4], [1, 25e-6, 5e-4], [0.1, 25e-6, 5e-4]]) {
+    const { I, states: at } = sweep(lam, r);
+    I.forEach((i, k) => {
+      const th = steady(etas[k], lam, r);
+      assert.ok(Math.abs(i - th) < tol * Math.max(Math.abs(th), 1e-2), `λ ${lam} eV, r ${r} m, η ${etas[k]}: ${i} vs ${th}`);
+    });
+    // (the page draws each η's levels from the sweep's own state, each solved from the last, where 1.x
+    // solved a new device cold: the steady state is the one, to 1e-9 of its current)
+    for (const k of [0, 14, 22, 36]) {
+      const cold = compile(electrode(etas[k], lam, r)).solve();
+      assert.ok(cold.ok && Math.abs(cold.terminals.right.current / at[k].terminals.right.current - 1) < 1e-9, `λ ${lam} eV, r ${r} m, η ${etas[k]}: cold ${cold.terminals.right.current}, swept ${at[k].terminals.right.current}`);
+    }
+  }
+  const mA = (j) => j / 10, r = 5e-6;
+  // the two fits, Marcus–Hush (0.34 eV, 8.8) and MHC (0.22 eV, 8.6), within 8% over the measured ±0.25 V;
+  // past it MHC levels off and Marcus–Hush turns down
+  for (let eta = -0.25; eta <= 0.25001; eta += 0.01) {
+    if (Math.abs(eta) < 1e-9) continue;
+    assert.ok(Math.abs(marcusHush(eta) / kinetic(eta, 0.22, c) - 1) < 0.08, `η ${eta}: ${marcusHush(eta) / kinetic(eta, 0.22, c)}`);
+  }
+  assert.ok(marcusHush(-0.6) < marcusHush(-0.45) && kinetic(-0.6, 0.22, c) > kinetic(-0.45, 0.22, c));
+  // the ceiling: roughly 300 mA/cm², a quarter more or less for ±0.02 eV in λ, nearer 350 with the exact integral's pair
+  assert.ok(Math.abs(ceiling(0.24) / ceiling(0.22) - 1.25) < 0.03 && Math.abs(ceiling(0.22) / ceiling(0.2) - 1.25) < 0.03, `${ceiling(0.24) / ceiling(0.22)}`);
+  assert.ok(Math.abs((1.034 * ceiling(0.2326)) / 10 / 350 - 1) < 0.02, `${(1.034 * ceiling(0.2326)) / 10}`);
+  // by 0.25 V, Butler–Volmer six times the kinetic current
+  assert.ok(Math.abs(kinetic(-0.25, 0.22, c, 'bv') / kinetic(-0.25, 0.22, c) / 6.3 - 1) < 0.02);
+  // the kinetic ceiling, 295 mA/cm²; a third of a 5 µm sphere's limit; Butler–Volmer three times the current at −0.25 V; the plateau 225
+  assert.equal(Math.round(mA(ceiling(0.22))), 295);
+  assert.ok(Math.abs(ceiling(0.22) / limit(r) - 1 / 3) < 0.03, `${ceiling(0.22) / limit(r)}`);
+  const bv = steady(-0.25, 0.22, r, 'bv') / steady(-0.25, 0.22, r);
+  assert.ok(bv > 2.9 && bv < 3.1, `Butler–Volmer ×${bv}`);
+  // past the data: Marcus–Hush–Chidsey levels off below its ceiling, Butler–Volmer runs on to the limit
+  const plateau = steady(-0.6, 0.22, r);
+  assert.ok(Math.round(mA(plateau)) === 225 && Math.abs(steady(-0.55, 0.22, r) / plateau - 1) < 0.01, `plateau ${plateau}`);
+  assert.ok(steady(-0.6, 0.22, r, 'bv') / limit(r) > 0.98);
+  // on 25 µm, transport caps the current below the ceiling; λ = 0.5 eV moves the plateau up
+  assert.ok(limit(25e-6) < ceiling(0.22));
+  assert.ok(steady(-0.6, 0.5, r) > 3 * plateau);
+  // α = ½ at η = 0, and the local slope ½ − |η|F/4λ while |η| ≪ λ
+  // (the forward rate's slope, d ln I/da at a = −η/kT, by the page's own integral)
+  const slope = (eta, lam) => (Math.log(mhcI(kT(lam), -eta / VT + 1e-3)) - Math.log(mhcI(kT(lam), -eta / VT - 1e-3))) / 2e-3;
+  assert.ok(Math.abs(slope(0, 0.22) - 0.5) < 1e-6, `${slope(0, 0.22)}`);
+  assert.ok(Math.abs(kinetic(-1e-3, 0.22, c) / ((86 * 1e-3) / VT) - 1) < 1e-3, 'the exchange current, from the slope at η = 0');
+  // (falling 30% slower than Marcus's ½ − F|η|/2λ at first)
+  const fall = (slope(0.001, 0.22) - slope(-0.001, 0.22)) / 0.002 / (1 / (2 * 0.22)); // dα/dη in units of F/2λ
+  assert.ok(Math.abs(fall - 0.7) < 0.01, `${fall}`);
+  // Gerischer's overlaps are the forward and backward rates: their areas, against the integral
+  for (const [eta, lam, cs] of [[-0.25, 0.22, 800], [0.1, 0.22, 1200], [-0.5, 0.6, 500]]) {
+    const s = states(eta, lam, cs), dE = s.E[1] - s.E[0], area = (v) => v.reduce((t, x) => t + x, 0) * dE;
+    const a0 = -eta / VT + Math.log(cs / c);
+    const fwd = (cs / c) * mhcI(kT(lam), a0), back = mhcI(kT(lam), -a0);
+    assert.ok(Math.abs(area(s.plating) / area(s.stripping) / (fwd / back) - 1) < 1e-3, `η ${eta}: ${area(s.plating) / area(s.stripping)} vs ${fwd / back}`);
+    assert.ok(Math.abs((area(s.plating) * Math.sqrt(4 * Math.PI * kT(lam))) / fwd - 1) < 1e-3, `the area is the rate: ${(area(s.plating) * Math.sqrt(4 * Math.PI * kT(lam))) / fwd}`);
+  }
+  // Zeng et al.'s closed form at λ = 0.22 eV: 4% low at η = 0, 4.5% high at 0.25 V; the exact integral
+  // puts the same curve at λ = 0.23 (to 0.24) eV with an exchange current 3% higher (within 5%)
+  const erfc = (x) => {
+    const z = Math.abs(x), t = 1 / (1 + 0.5 * z);
+    const v = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+    return x >= 0 ? v : 2 - v;
+  };
+  const zeng = (l, a) => (Math.sqrt(Math.PI * l) / (1 + Math.exp(-a))) * erfc((l - Math.sqrt(1 + Math.sqrt(l) + a * a)) / (2 * Math.sqrt(l)));
+  const L = kT(0.22), I = (l, a) => mhcIntegral(l, a).I;
+  assert.ok(Math.abs(zeng(L, 0) / I(L, 0) - 1 + 0.04) < 0.005 && Math.abs(zeng(L, 0.25 / VT) / I(L, 0.25 / VT) - 1.045) < 0.005);
+  const ev = Array.from({ length: 50 }, (_, k) => -0.25 + 0.01 * k + (k >= 25 ? 0.01 : 0));
+  const net = (f, l, e) => (f(l, e / VT) - f(l, -e / VT)) / f(l, 0);
+  let best = null;
+  for (let lam = 0.2; lam <= 0.26; lam += 0.0005) {
+    const d = ev.map((e) => Math.log(net(I, kT(lam), e) / net(zeng, L, e))), m = d.reduce((s, x) => s + x, 0) / d.length;
+    const rms = Math.sqrt(d.reduce((s, x) => s + (x - m) * (x - m), 0) / d.length);
+    if (!best || rms < best.rms) best = { lam, rms, i0: Math.exp(-m) };
+  }
+  assert.ok(Math.abs(best.lam - 0.233) < 0.001 && Math.abs(best.i0 - 1.034) < 0.005 && best.rms < 0.012, JSON.stringify(best));
+  // weighed on the currents themselves instead: 0.226 eV and 6% higher, its ceiling 335 mA/cm² (the page: 0.226 to 0.233, 3 to 6%, 335 to 350)
+  let abs = null;
+  for (let lam = 0.2; lam <= 0.26; lam += 0.0005) {
+    const e = ev.map((x) => net(I, kT(lam), x)), z = ev.map((x) => net(zeng, L, x));
+    const sc = z.reduce((t, v, k) => t + v * e[k], 0) / e.reduce((t, v) => t + v * v, 0), res = e.reduce((t, v, k) => t + (sc * v - z[k]) * (sc * v - z[k]), 0);
+    if (!abs || res < abs.res) abs = { lam, res, i0: sc };
+  }
+  assert.ok(Math.abs(abs.lam - 0.2265) < 0.001 && Math.abs(abs.i0 - 1.056) < 0.006, JSON.stringify(abs));
+  assert.ok(Math.abs((abs.i0 * ceiling(abs.lam)) / 10 - 335) < 3 && Math.abs((best.i0 * ceiling(best.lam)) / 10 - 350) < 4, `${(abs.i0 * ceiling(abs.lam)) / 10}`);
+  // the ideal conductivity, Nernst–Einstein's: 2.4 S/m
+  const kappa = (FARADAY * FARADAY * c * (DLi + (DLi * 0.62) / 0.38)) / RT;
+  assert.ok(Math.abs(kappa - 2.4) < 0.05, `${kappa}`);
+});
+
+test('demos/insertion.html: the cycle against the regular solution, its diffusivity and the lithium counted, as the page says', async () => {
+  const { compile, FARADAY } = await import('../src2/index.js');
+  const { polarization } = await import('../src2/kit.js');
+  const { cycler, host, E, volts, liLevel, Q, cMax, RT, L } = await pageTheory(text('insertion.html'), ['cycler', 'host', 'E', 'volts', 'liLevel', 'Q', 'cMax', 'RT', 'L']);
+  const turns = (C, OmRT, n) => {
+    const run = cycler(OmRT * RT, C), at = [];
+    while (run.halves < n) {
+      const s = run.slice(Infinity, Infinity);
+      assert.ok(s.ok, `${C} C, Ω/RT ${OmRT}: ${s.reason}`);
+      if (run.halves > at.length) at.push(run.q / Q);
+    }
+    return { run, at };
+  };
+  // The lithium counted from the current is the lithium in the host, and at rest the voltage is the
+  // regular solution's at that filling, as is V_e⁻ − V_Li⁺ at every depth (the levels' separation)
+  const { run } = turns(2, 1.2, 3), s = run.state;
+  let stored = 0;
+  for (let k = 1; k < s.x.length; k++) stored += ((s.c.Li[k] + s.c.Li[k - 1]) / 2) * (s.x[k] - s.x[k - 1]);
+  assert.ok(Math.abs(stored / (cMax * L) - run.q / Q) < 1e-6, `${stored / (cMax * L)} stored, ${run.q / Q} counted`);
+  const rest = run.dev.solve({ from: s, I: { right: 0 } }), ocv = E(run.q / Q, 1.2 * RT);
+  assert.ok(rest.ok && Math.abs(volts(rest) - ocv) < 1e-6, `${volts(rest)} V at rest, the OCV ${ocv}`);
+  const sep = liLevel(rest).map((v, k) => rest.V['e-'][k] - v);
+  assert.ok(sep.every((v) => Math.abs(v - ocv) < 1e-6), `V_e⁻ − V_Li⁺ from ${Math.min(...sep)} to ${Math.max(...sep)} V`);
+  // "Slowly, ... the host fills and empties almost completely": at 0.1 C, past 94% and back below 6%
+  const slow = turns(0.1, 1.2, 2).at;
+  assert.ok(slow[0] > 0.94 && slow[1] < 0.06, `${slow}`);
+  // "Faster, ... a cutoff arrives early": at 10 C the first fill turns below 10%
+  const fast = turns(10, 1.2, 1).at;
+  assert.ok(fast[0] < 0.1, `${fast}`);
+  // "from empty, at high rates, each cycle stores a little more than it gives back, and the mean filling
+  // ratchets up over many cycles toward half full, where the loop settles": at 2 C each turn above the
+  // last of its kind; at 0.5 C, the page's default (diffusion's time L²/D is 1.1 hours), settled about 0.5 by
+  // the third cycle
+  const up = turns(2, 1.2, 8).at;
+  for (let k = 2; k < up.length; k++) assert.ok(up[k] > up[k - 2] && up[k] < 0.5, `${up}`);
+  assert.equal(text('insertion.html').match(/id="rate"[^>]*value="([^"]*)"/)[1], String(Math.log10(0.5).toFixed(1)), 'the default rate is 0.5 C');
+  const half = turns(0.5, 1.2, 8).at;
+  assert.ok(Math.abs((half[6] + half[7]) / 2 - 0.5) < 0.005 && Math.abs(half[7] - half[5]) < 0.005, `${half}`);
+  // "its chemical diffusivity is D(1 − 2x(1 − x)Ω/RT) ... the same filling as emptying": the host's
+  // impedance at rest at x, at 0.01 Hz × D_chem/D (a diffusion length √(D_chem/ω) of L/16), against the finite-length
+  // Warburg of that diffusivity, Z_W = (−dE/dx)/(F c_max √(iω D_chem))·coth(ℓ√(iω/D_chem)), blocked at the
+  // back, to 0.5% at x and 1 − x alike. In parallel with it is the port's window, the surface's first
+  // ℓ₀ = 4.9 nm held at the electrolyte's level by the fast reaction, a chemical capacitance
+  // F²c_max ℓ₀ (dθ/dζ)/RT (5.5% of Re Z at Ω = 0; 0.25% of the capacity, nothing to the cycle), and the
+  // diffusion runs over ℓ = L − ℓ₀.
+  const D = 1e-15;
+  const coth = (s) => { // coth(s(1 + i)), as [re, im]
+    const den = Math.cosh(2 * s) - Math.cos(2 * s);
+    return [Math.sinh(2 * s) / den, -Math.sin(2 * s) / den];
+  };
+  for (const OmRT of [0, 1.2, 1.9]) {
+    for (const x of [0.2, 0.5, 0.8]) {
+      const def = host(OmRT * RT);
+      def.regions[0].c0 = { Li: x * cMax };
+      def.contacts.right.V = E(x, OmRT * RT);
+      const g = -2 * OmRT, Dchem = D * (1 + g * x * (1 - x)), w = 2 * Math.PI * 0.01 * (Dchem / D);
+      const dev = compile(def), r = dev.solve(), z = dev.impedance({ from: r, terminal: 'right', omega: [w] });
+      assert.ok(r.ok && z.ok);
+      const slope = (RT / FARADAY) * (1 / (x * (1 - x)) + g);
+      const l0 = r.ports.electrolyte.x.at(-1), [cr, ci] = coth(Math.sqrt(w / Dchem) * (L - l0) / Math.SQRT2);
+      const a = slope / (FARADAY * cMax * Math.sqrt(2 * w * Dchem)), zr = a * (cr + ci), zi = a * (ci - cr); // 1/√(iωD) = (1 − i)/√(2ωD)
+      const B = (w * FARADAY * FARADAY * cMax * l0 * x * (1 - x)) / ((1 + g * x * (1 - x)) * RT);
+      const m = zr * zr + zi * zi, yr = zr / m, yi = -zi / m + B, n = yr * yr + yi * yi;
+      const [re, im] = [z.Z.re[0], z.Z.im[0]];
+      assert.ok(Math.abs(re / (yr / n) - 1) < 5e-3 && Math.abs(im / (-yi / n) - 1) < 5e-3, `Ω/RT ${OmRT}, x ${x}: Z ${re} ${im}i against ${yr / n} ${-yi / n}i`);
+    }
+  }
+  // "through a reaction at the surface fast enough not to matter here": at the cutoffs' 1% and 99% and
+  // the strongest Ω, 10 C (10.7 A/m²) moves the port's level by less than 0.2 mV
+  for (const x of [0.01, 0.99]) {
+    const def = host(1.9 * RT);
+    def.regions[0].c0 = { Li: x * cMax };
+    def.contacts.right.V = E(x, 1.9 * RT);
+    const r = compile(def).solve(), p = polarization(r, { port: 'electrolyte', x: 0 }, [-2e-4, 2e-4]);
+    assert.ok(Math.min(...p.current.map(Math.abs)) > (10 * Q) / 3600, `x ${x}: ${p.current} A/m² at ±0.2 mV`);
+  }
+});

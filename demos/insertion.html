@@ -41,7 +41,7 @@
     the open-circuit curve, and lithium piling up and draining inside it. Vary the rate (C-rate) and the
     interaction Ω that flattens the open-circuit curve. (More about the model below.)</p>
   <div class="controls" id="controls">
-    <label>C-rate <input id="rate" type="range" min="-1" max="1" step="0.1" value="0.3"><output id="rateOut"></output></label>
+    <label>C-rate <input id="rate" type="range" min="-1" max="1" step="0.1" value="-0.3"><output id="rateOut"></output></label>
     <label>Ω/RT <input id="omega" type="range" min="0" max="1.9" step="0.1" value="1.2"><output id="omegaOut"></output></label>
     <label>playback <select id="pace">
       <option value="20">slow (20 s a full charge)</option>
@@ -57,35 +57,104 @@
     <div class="levels wide" id="profile"></div>
   </div>
   <h2>About this simulation</h2>
-  <p>A 2 µm host layer (strictly neutral, with Li⁺ + e⁻ as one neutral combination) takes Li⁺ from the
-    electrolyte on the left and electrons from a current collector on the right. Its open-circuit voltage is a
-    regular solution with interaction Ω, which flattens the curve as Ω/RT nears 2, where the host would split
-    into two phases. It's filled until the collector falls to the lower cutoff, then emptied until it reaches
-    the upper one, and so on. Slowly, the curves hug the OCV and the host fills and empties almost completely.
-    Faster, lithium piles up at the surface (or drains from it) while the inside lags, the voltage leaves the
-    OCV by more, and a cutoff arrives early. Emptying is the harder direction: lithium diffuses faster through
-    a fuller host (here its chemical diffusivity is D(1/(1−x) − 2xΩ/RT)), so at high rates the surface runs dry
-    long before the host does. Then the mean filling ratchets over several cycles before the loop settles.</p>
+  <p>A 2 µm host layer takes Li⁺ from the electrolyte on the left and electrons from a current collector
+    on the right. Inside, the electrons move freely and lithium sits on a lattice of sites as neutral Li
+    (Li⁺ with its electron, the only combination with a potential of its own in the solid); it enters
+    through a reaction at the surface fast enough not to matter here. Its open-circuit voltage is a
+    regular solution with interaction Ω, which flattens the curve as Ω/RT nears 2, where the host would
+    split into two phases. It's filled until the collector falls to the lower cutoff, then emptied until
+    it reaches the upper one, and so on. Slowly, the curves hug the OCV and the host fills and empties
+    almost completely. Faster, lithium piles up at the surface (or drains from it) while the inside lags,
+    the voltage leaves the OCV by more, and a cutoff arrives early. Lithium hops between neighbouring
+    sites, onto free ones only, so its chemical diffusivity is D(1 − 2x(1 − x)Ω/RT): slowest half full,
+    where the attraction Ω holds it back most, and the same filling as emptying. So from empty, at high
+    rates, each cycle stores a little more than it gives back, and the mean filling ratchets up over many
+    cycles toward half full, where the loop settles.</p>
   <p>The level diagram uses the <a
     href="https://github.com/markblundeberg/driftlet/blob/master/docs/visualization.md">species voltage</a>
     V<sub>i</sub> = μ̄<sub>i</sub>/(z<sub>i</sub>F): a species' electrochemical potential per unit charge, in
     volts, so electrons and ions share one axis. Each species moves down its own μ̄<sub>i</sub>, so its
     current flows down slopes in its own V<sub>i</sub> (so the electrons themselves move uphill). Here they're
     the host's electrons (V<sub>e⁻</sub>, its Fermi level, level since they move easily) and its Li⁺
-    (V<sub>Li⁺</sub>, sloped wherever lithium diffuses). Their separation at each depth is the local
+    (V<sub>Li⁺</sub> = V<sub>e⁻</sub> + μ<sub>Li</sub>/F, where Li⁺ would sit beside the host's lithium and
+    electrons, sloped wherever lithium diffuses). Their separation at each depth is the local
     open-circuit voltage, E(x) = V<sub>e⁻</sub> − V<sub>Li⁺</sub>, larger where the host is emptier. Li⁺ is
     drawn shifted (⌇) to sit beside the electrons. φ has no meaning inside this neutral host, so neither do
     standard levels.</p>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { build, layer, traces } from '../src/kit.js';
-import { levelChart } from '../src/plot.js';
+import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { traces, speciesRole } from '../src2/kit.js';
+import { levelChart } from '../src2/plot.js';
 import { chart, colors } from './plot.js';
-import { profiles, showCode, fromQuery, pauser, fitted, sliceNotation } from './common.js';
+import { profiles, showCode, fromQuery, pauser, fitted, sliceNotation, jumpTo } from './common2.js';
 
-const RT = GAS_CONSTANT * 298.15, cMax = 20000, L = 2e-6, mu0 = -293.3e3, x0 = 0.03;
+const T = 298.15, RT = GAS_CONSTANT * T, cMax = 20000, L = 2e-6, mu0 = -293.3e3, x0 = 0.03;
 const Q = FARADAY * cMax * L; // capacity, C/m²
+// OCV against Li metal (μ_Li = 0), a regular solution: Frumkin's isotherm with g = −2Ω/RT (docs/statistics.md).
+const E = (x, Om) => -(mu0 + RT * Math.log(x / (1 - x)) - 2 * Om * x) / FARADAY;
+// The host: a conductor (its electrons ohmic, no φ inside) holding neutral Li⁰ = Li⁺ + e⁻ on cMax sites
+// per volume. Li⁺ comes in from the electrolyte (a port on the host's first 5 nm, the electrolyte's Li
+// held at 0 V vs Li) through a reaction fast enough not to matter here; the electrons come and go
+// through the current collector on the right.
+const skin = 5e-9;
+const host = (Om) => ({
+  T,
+  species: [{ name: 'Li', z: 0 }, { name: 'e-', z: -1 }, { name: 'Li+', z: 1 }],
+  materials: { host: { conductor: { species: 'e-', conductivity: 100 }, inserted: { Li: { D: 1e-15, mu0, cMax, g: (-2 * Om) / RT } } } },
+  regions: [{ name: 'host', material: 'host', length: L, c0: { Li: x0 * cMax } }],
+  contacts: { right: { terminal: 'e-', species: { 'e-': 'equilibrium' }, V: E(x0, Om) } }, // the current collector
+  ports: { electrolyte: { region: 'host', window: [0, skin], terminal: 'Li+', area: 1 / skin, V: 0, reactions: [{ equation: 'Li+ + e- = Li', k0: 1 }] } },
+  grid: { hmin: 5e-9, hmax: 40e-9, ratio: 1.1 },
+});
+// The voltage against Li: the collector's V less the electrolyte's Li reference.
+const volts = (r) => r.terminals.right.V - r.terminals.electrolyte.V;
+// Li⁺'s species voltage in the host, where only the neutral Li = Li⁺ + e⁻ has a potential of its own:
+// V_Li⁺ = (μ_Li − μ̄_e⁻)/F, where Li⁺ would sit in equilibrium with the host's lithium and electrons.
+const liLevel = (r) => r.mu.Li.map((mu, k) => (mu - r.mu['e-'][k]) / FARADAY);
+
+// One run: the device at Ω, from rest at x0; a slice moves it on by at most dt (s), recording the
+// curve and reversing at a cutoff (the OCV at 1% and 99% full). Filling first: a terminal's I is the
+// current into the device there, so −I at the collector (electrons in), with Li⁺ coming in from the
+// electrolyte.
+function cycler(Om, C) {
+  const dev = compile(host(Om)), I = (C * Q) / 3600;
+  const run = { dev, I, sign: -1, cutoffs: [E(0.99, Om), E(0.01, Om)], x: [], V: [], q: x0 * Q, turns: [0], halves: 0, state: dev.solve() };
+  if (!run.state.ok) throw new Error(run.state.reason);
+  run.slice = (dt, budgetMs) => {
+    // Short enough to catch a cutoff: the voltage diverges as the surface fills or runs dry, so a
+    // slice moves it by at most about 5 mV, judging by the last one. (Each step's own accuracy, as an
+    // animation runs: promise: false.)
+    const s0 = run.state, t0 = s0.time;
+    const s = dev.advance({ from: s0, to: t0 + Math.min(Q / I / 150, run.dtE ?? Infinity, dt), I: { right: run.sign * I }, promise: false, budgetMs });
+    if (!s.ok) return s;
+    run.state = s;
+    run.q -= run.sign * I * (s.time - t0); // the charge in: Li⁺ in from the electrolyte while filling
+    run.x.push(run.q / Q);
+    run.V.push(volts(s));
+    const Ev = volts(s), [low, high] = run.cutoffs;
+    if (s.time > t0) run.dtE = Math.abs(Ev - (run.E ?? Ev)) > 0 ? (0.005 * (s.time - t0)) / Math.abs(Ev - run.E) : Infinity;
+    run.E = Ev;
+    if ((run.sign < 0 && Ev <= low) || (run.sign > 0 && Ev >= high)) {
+      run.sign = -run.sign;
+      run.halves++;
+      run.turns.push(run.x.length);
+      run.dtE = Infinity;
+      // Keep the last three cycles (six half-cycles).
+      if (run.turns.length > 7) {
+        const drop = run.turns[run.turns.length - 7];
+        run.x.splice(0, drop);
+        run.V.splice(0, drop);
+        run.turns = run.turns.slice(-7).map((k) => k - drop);
+      }
+    }
+    return s;
+  };
+  return run;
+}
+
+// (All above runs without a page: test2/demos.test.js checks this theory against the simulation.)
+
 const rate = document.getElementById('rate'), omega = document.getElementById('omega');
 fromQuery(rate);
 fromQuery(omega);
@@ -98,50 +167,36 @@ rate.addEventListener('input', labels);
 omega.addEventListener('input', labels);
 labels();
 
-// OCV against Li metal (μ_Li = 0), dilute-referenced regular solution: see docs/statistics.md.
-const E = (x, Om) => -(mu0 + RT * Math.log(x / (1 - x)) - 2 * Om * x) / FARADAY;
-
-let dev, run, running = false, held = true; // held: the first start honours ?t
+let run, running = false, ocv = [], range;
+const status = document.getElementById('status');
+// A call that can't answer says why, on the page and on the console.
+const failed = (reason) => {
+  status.textContent = `no answer here: ${reason}`;
+  console.error(reason);
+};
 function start() {
-  const Om = +omega.value * RT, I = (C() * Q) / 3600;
-  const def = build({
-    species: [{ name: 'Li+', z: 1 }, { name: 'e-', z: -1 }],
-    materials: {
-      // A strictly neutral host whose Li⁺ and e⁻ are one neutral combination, Li, with a
-      // regular-solution OCV (interaction Ω): φ is undefined inside.
-      host: {
-        epsr: 0,
-        species: { 'Li+': { D: 1e-15, mu0, cRef: cMax }, 'e-': { D: 1e-6, mu0: 0, cRef: cMax } },
-        statistics: [{ type: 'insertion', species: ['Li+', 'e-'], cMax, A: [Om] }],
-      },
-    },
-    stack: [
-      { V: 0, terminal: 'Li+', species: { 'Li+': 'equilibrium' }, phi: 'bulk' }, // the electrolyte: Li⁺ at 0 V vs Li
-      layer('host', L),
-      { V: E(x0, Om), terminal: 'e-', species: { 'e-': 'equilibrium' }, phi: 'bulk' }, // the current collector
-    ],
-    grid: { hmin: 5e-9, hmax: 40e-9, ratio: 1.1 },
-  });
-  dev = new Device(def);
-  document.getElementById('slice').textContent = sliceNotation(def, { left: 'electrolyte', host: 'host', right: 'current collector' });
-  dev.solve();
-  // Filling first: a terminal's I is the current into the device there, so −I at the collector
-  // (electrons in), with Li⁺ coming in from the left.
-  dev.set({ contacts: { right: { V: undefined, I: -I } } });
-  // The cutoffs: the OCV at 1% and 99% full.
-  run = { I, sign: -1, cutoffs: [E(0.99, Om), E(0.01, Om)], ocv: [], x: [], V: [], q: x0 * Q, turns: [0], halves: 0, range: [Infinity, -Infinity] };
-  for (let k = 1; k < 100; k++) run.ocv.push([k / 100, E(k / 100, Om)]);
+  const Om = +omega.value * RT;
+  document.getElementById('slice').textContent = sliceNotation(host(Om), { left: 'electrolyte', host: 'host', right: 'current collector' });
+  try {
+    run = cycler(Om, C());
+  } catch (e) {
+    run = undefined;
+    return failed(e.message);
+  }
+  ocv = Array.from({ length: 99 }, (_, k) => [(k + 1) / 100, E((k + 1) / 100, Om)]);
+  range = [Infinity, -Infinity];
   // ?t=… runs to that time and stops there (for sharing a state, or a screenshot); restart
   // plays on from the start.
-  const ahead = held ? +new URLSearchParams(location.search).get('t') : 0;
-  held = false;
+  const ahead = jumpTo();
   if (ahead > 0) {
     let s;
-    while (ahead > dev.solver.time && (s = slice(ahead - dev.solver.time, Infinity)).converged);
-    if (s) draw(s);
+    while (ahead > run.state.time && (s = run.slice(ahead - run.state.time, Infinity)).ok);
+    if (s && !s.ok) return failed(s.reason);
+    draw();
     return;
   }
   lastFrame = undefined;
+  more = true;
   if (!running) requestAnimationFrame(frame);
   running = true;
 }
@@ -155,81 +210,49 @@ function frame(now = performance.now()) {
   const wall = Math.min(0.1, (now - (lastFrame ?? now)) / 1000);
   lastFrame = now;
   const perCharge = +pace.value; // wall-clock seconds to fill the host
-  const s = slice(perCharge > 0 ? (wall * Q) / run.I / perCharge : Infinity, 12);
-  draw(s);
-  more = s.converged;
+  const s = run.slice(perCharge > 0 ? (wall * Q) / run.I / perCharge : Infinity, 12);
+  more = s.ok;
+  if (s.ok) draw();
+  else failed(s.reason);
   if (more && !pause.paused) requestAnimationFrame(frame);
   else running = false;
 }
 // Paused by hand, or scrolled away: it stops where it is, and picks up from there.
 let more = true;
 const pause = pauser(document.getElementById('controls'), () => {
-  if (running || !more) return;
+  if (running || !more || !run) return;
   lastFrame = undefined;
   running = true;
   requestAnimationFrame(frame);
 });
 
-// One slice of the run, at most dt long: record the curve, and reverse at a cutoff.
-function slice(dt, budgetMs) {
-  // Short enough to catch a cutoff: the voltage diverges as the surface fills or runs dry, so a
-  // slice moves it by at most about 5 mV, judging by the last one.
-  const t0 = dev.solver.time;
-  const s = dev.advance(t0 + Math.min(Q / run.I / 150, run.dtE ?? Infinity, dt), { budgetMs });
-  let t = run.t ?? 0;
-  s.trace.t.forEach((tk, k) => {
-    run.q += s.trace.current[k] * (tk - t); // the current toward +x: Li⁺ in from the electrolyte
-    t = tk;
-    run.x.push(run.q / Q);
-    run.V.push(s.trace.voltage[k]);
-  });
-  run.t = t;
-  const Ev = s.terminalVoltage, [low, high] = run.cutoffs;
-  const rate = Math.abs(Ev - (run.E ?? Ev)) / Math.max(s.time - t0, 1e-12);
-  run.E = Ev;
-  run.dtE = rate > 0 ? 0.005 / rate : Infinity;
-  if ((run.sign < 0 && Ev <= low) || (run.sign > 0 && Ev >= high)) {
-    run.sign = -run.sign;
-    run.halves++;
-    run.turns.push(run.x.length);
-    dev.set({ contacts: { right: { I: run.sign * run.I } } });
-    run.dtE = Infinity;
-    // Keep the last three cycles (six half-cycles).
-    if (run.turns.length > 7) {
-      const drop = run.turns[run.turns.length - 7];
-      run.x.splice(0, drop);
-      run.V.splice(0, drop);
-      run.turns = run.turns.slice(-7).map((k) => k - drop);
-    }
-  }
-  return s;
-}
-
-function draw(s) {
+function draw() {
+  const s = run.state, Ev = volts(s);
   const split = run.turns.length > 2 ? run.turns.at(-3) : 0; // the current cycle: the last two half-cycles
-  document.getElementById('status').textContent =
-    `cycle ${Math.floor(run.halves / 2) + 1}, ${run.sign < 0 ? 'filling' : 'emptying'} · x̄ = ${(run.q / Q).toFixed(3)} · E = ${s.terminalVoltage.toFixed(3)} V`;
+  status.textContent = `cycle ${Math.floor(run.halves / 2) + 1}, ${run.sign < 0 ? 'filling' : 'emptying'} · x̄ = ${(run.q / Q).toFixed(3)} · E = ${Ev.toFixed(3)} V`;
   const [low, high] = run.cutoffs;
   chart(document.getElementById('voltage'), {
     xlabel: 'mean filling x̄', ylabel: 'E vs Li (V)', xlim: [0, 1], ylim: [low - 0.05, high + 0.05],
     series: [
-      { x: run.ocv.map((p) => p[0]), y: run.ocv.map((p) => p[1]), color: colors[0], dash: [6, 4], width: 1.2, label: 'OCV' },
+      { x: ocv.map((p) => p[0]), y: ocv.map((p) => p[1]), color: colors[0], dash: [6, 4], width: 1.2, label: 'OCV' },
       { x: [0, 1, NaN, 0, 1], y: [low, low, NaN, high, high], color: colors[7], dash: [2, 3], width: 1, label: 'cutoffs' },
       { x: run.x.slice(0, split + 1), y: run.V.slice(0, split + 1), color: colors[6], width: 1.2, label: 'earlier cycles' },
       { x: run.x.slice(split), y: run.V.slice(split), color: colors[2], label: 'this cycle' },
-      { x: [run.q / Q], y: [s.terminalVoltage], color: colors[3], marker: true, width: 0, label: 'now' },
+      { x: [run.q / Q], y: [Ev], color: colors[3], marker: true, width: 0, label: 'now' },
     ],
   });
   // The ionic view: Li⁺ shifted up 2.9 V to sit beside the electrons; the range grows to hold what the
   // run has shown.
-  const tr = traces(s, { shifts: { 'Li+': 2.9 }, labels: { 'V:e-': 'V_{e⁻} (the host’s Fermi level)' } });
-  for (const line of tr.series) for (const y of line.y) if (Number.isFinite(y)) run.range = [Math.min(run.range[0], y), Math.max(run.range[1], y)];
-  const span = run.range[1] - run.range[0];
+  const tr = traces(s, { labels: { 'V:e-': 'V_{e⁻} (the host’s Fermi level)' } });
+  const shift = 2.9;
+  tr.series.unshift({ id: 'V:Li+', label: `V_{Li⁺} ⌇+${shift} V`, kind: 'level', ...speciesRole(s, 'Li+'), shift, y: liLevel(s).map((v) => v + shift) });
+  for (const line of tr.series) for (const y of line.y) if (Number.isFinite(y)) range = [Math.min(range[0], y), Math.max(range[1], y)];
+  const span = range[1] - range[0];
   document.getElementById('levels').innerHTML = levelChart(tr, {
-    width: fitted(document.getElementById('levels')), height: 340, range: [run.range[0] - 0.2 * span, run.range[1] + 0.06 * span], // room for the ⌇ note
-    title: `species voltages in the host, E = ${s.terminalVoltage.toFixed(3)} V`,
+    width: fitted(document.getElementById('levels')), height: 340, range: [range[0] - 0.2 * span, range[1] + 0.06 * span], // room for the ⌇ note
+    title: `species voltages in the host, E = ${Ev.toFixed(3)} V`,
   });
-  profiles(document.getElementById('profile'), s, { species: ['Li+'], labels: { 'Li+': 'x = c_{Li⁺} / c_max' }, title: 'filling across the host', ylabel: 'site fraction x', scale: 1 / cMax, range: [0, 1] });
+  profiles(document.getElementById('profile'), s, { species: [{ c: s.c.Li, label: 'x = c_{Li} / c_max', role: speciesRole(s, 'Li+').role }], title: 'filling across the host', ylabel: 'site fraction x', scale: 1 / cMax, range: [0, 1] });
 }
 document.getElementById('run').addEventListener('click', start);
 for (const el of [rate, omega]) el.addEventListener('change', start);

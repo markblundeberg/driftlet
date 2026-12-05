@@ -57,37 +57,39 @@
 &lt;div id="readout"&gt;&lt;/div&gt;
 &lt;div id="figure"&gt;&lt;/div&gt;
 &lt;script type="module"&gt;
-import { Device, EPS0, FARADAY, GAS_CONSTANT } from 'https://cdn.jsdelivr.net/npm/driftlet@1.26.0/src/index.js';
-import { build, layer, bath, aqueous, WATER_EPSR } from 'https://cdn.jsdelivr.net/npm/driftlet@1.26.0/src/kit.js';
+import { compile, EPS0, FARADAY, GAS_CONSTANT } from 'https://cdn.jsdelivr.net/npm/driftlet@1.26.0/src/index.js';
+import { bath, aqueous, WATER_EPSR } from 'https://cdn.jsdelivr.net/npm/driftlet@1.26.0/src/kit.js';
 
 // 0.1 M NaCl between a blocking electrode and the bulk solution 30 Debye lengths away (Poisson with
 // both ions' Nernst–Planck transport). At t = 0 the electrode steps by ψ from the solution's own potential.
-const c = 100; // mol/m³
-const RT = GAS_CONSTANT * 298.15, eps = WATER_EPSR * EPS0;
+const c = 100, T = 298.15; // mol/m³, K
+const RT = GAS_CONSTANT * T, eps = WATER_EPSR * EPS0;
 const debye = Math.sqrt((eps * RT) / (2 * FARADAY * FARADAY * c)); // 0.96 nm
 const L = 30 * debye;
 const water = aqueous(['Na+', 'Cl-']);
 const { 'Na+': na, 'Cl-': cl } = water.materials.water.species;
 const tau = (debye * L) / ((na.D + cl.D) / 2); // the RC time, λL/D̄: the bulk's resistance times the layer's capacitance (16 ns)
-const device = new Device(build({
+// The bath's Cl⁻ level that puts the bulk's φ at 0 (the library's reference concentration is 1 M), so an
+// electrode at V = 0 is at rest, uncharged.
+const referenceV = -(cl.mu0 + RT * Math.log(c / 1000)) / FARADAY;
+const device = compile({
+  T,
   library: [water],
-  stack: [
-    { V: 0, phi: 'pinned', zeroCharge: 0 }, // the electrode: φ at its face is its V, and no ion crosses
-    layer('water', L),
-    bath({ 'Na+': c, 'Cl-': c }, 'Cl-'), // the bulk solution
-  ],
+  regions: [{ name: 'water', material: 'water', length: L }],
+  contacts: {
+    left: { V: 0, phi: { type: 'pinned', zeroCharge: 0 } }, // the electrode: φ at its face is its V, and no ion crosses
+    right: bath({ 'Na+': c, 'Cl-': c }, { reference: 'Cl-', V: referenceV }), // the bulk solution
+  },
   grid: { hmin: debye / 1e4, hmax: debye / 3, ratio: 1.08 },
-}));
-const bulk = device.solve().phi.at(-1); // the solution's own potential, which ψ is measured from
+});
+const rest = device.solve(); // at rest: each step starts from this state
+const bulk = rest.phi.at(-1); // the solution's own potential, which ψ is measured from (0, by the bath's level)
 
-// From rest, step the electrode to ψ: returns the clock's start, the final state and its charge to reach.
+// The step to ψ: the electrode's level, where it ends up (the steady state there) and the charge to reach.
+// The electrode's charge is what its plate stores, C/m².
 function stepTo(psi) {
-  device.set({ contacts: { left: { V: bulk + psi } } });
-  const final = device.solve(); // where it ends up: the steady state at ψ
-  device.set({ contacts: { left: { V: bulk } } });
-  const rest = device.solve(); // back to rest, and then the step
-  device.set({ contacts: { left: { V: bulk + psi } } });
-  return { t0: rest.time, final, Q: final.contacts.left.D - rest.contacts.left.D, D0: rest.contacts.left.D };
+  const V = bulk + psi, final = device.solve({ from: rest, V: { left: V } });
+  return { V, t0: rest.time, final, Q: final.terminals.left.charge - rest.terminals.left.charge, D0: rest.terminals.left.charge };
 }
 const gouyChapman = (psi) =&gt; Math.sqrt(8 * eps * RT * c) * Math.sinh((FARADAY * psi) / (2 * RT));
 
@@ -109,12 +111,15 @@ function plots(sol, step, psi, seen) {
 let playing = 0;
 function play() {
   const run = ++playing, psi = +document.getElementById('psi').value, step = stepTo(psi), seen = [];
-  let k = 0;
+  let k = 0, state = rest;
   const frame = () =&gt; {
     if (run !== playing) return; // a newer step took over
-    const sol = device.advance(step.t0 + times[k], { budgetMs: 12, tol: 1e-5 });
-    if (!sol.converged) return void (document.getElementById('readout').textContent = 'no solution here');
-    const q = (sol.contacts.left.D - step.D0) / step.Q, t = sol.time - step.t0;
+    // On to the next time, as far as 12 ms of computing goes (each step's own accuracy, as an animation
+    // runs: promise: false); the step applied at the start, from rest.
+    const sol = device.advance({ from: state, to: step.t0 + times[k], V: { left: step.V }, budgetMs: 12, promise: false });
+    if (!sol.ok) return void (document.getElementById('readout').textContent = `no solution here: ${sol.reason}`);
+    state = sol;
+    const q = (sol.terminals.left.charge - step.D0) / step.Q, t = sol.time - step.t0;
     if (t &gt; 0) seen.push([t, q]);
     if (sol.done) k++;
     document.getElementById('readout').textContent = `ψ = ${(psi * 1000).toFixed(0)} mV, t = ${t &lt; 100 * tau ? (t / tau).toPrecision(3) : (t / tau).toFixed(0)} τ: electrode charge ${(q * 100).toFixed(1)}% of ${step.Q.toPrecision(4)} C/m² (Gouy–Chapman: ${gouyChapman(psi).toPrecision(4)})`;
@@ -134,37 +139,39 @@ play();
     agents</a> has templates for the rest.</p>
 </main>
 <script type="module">
-import { Device, EPS0, FARADAY, GAS_CONSTANT } from '../src/index.js';
-import { build, layer, bath, aqueous, WATER_EPSR } from '../src/kit.js';
+import { compile, EPS0, FARADAY, GAS_CONSTANT } from '../src2/index.js';
+import { bath, aqueous, WATER_EPSR } from '../src2/kit.js';
 
 // 0.1 M NaCl between a blocking electrode and the bulk solution 30 Debye lengths away (Poisson with
 // both ions' Nernst–Planck transport). At t = 0 the electrode steps by ψ from the solution's own potential.
-const c = 100; // mol/m³
-const RT = GAS_CONSTANT * 298.15, eps = WATER_EPSR * EPS0;
+const c = 100, T = 298.15; // mol/m³, K
+const RT = GAS_CONSTANT * T, eps = WATER_EPSR * EPS0;
 const debye = Math.sqrt((eps * RT) / (2 * FARADAY * FARADAY * c)); // 0.96 nm
 const L = 30 * debye;
 const water = aqueous(['Na+', 'Cl-']);
 const { 'Na+': na, 'Cl-': cl } = water.materials.water.species;
 const tau = (debye * L) / ((na.D + cl.D) / 2); // the RC time, λL/D̄: the bulk's resistance times the layer's capacitance (16 ns)
-const device = new Device(build({
+// The bath's Cl⁻ level that puts the bulk's φ at 0 (the library's reference concentration is 1 M), so an
+// electrode at V = 0 is at rest, uncharged.
+const referenceV = -(cl.mu0 + RT * Math.log(c / 1000)) / FARADAY;
+const device = compile({
+  T,
   library: [water],
-  stack: [
-    { V: 0, phi: 'pinned', zeroCharge: 0 }, // the electrode: φ at its face is its V, and no ion crosses
-    layer('water', L),
-    bath({ 'Na+': c, 'Cl-': c }, 'Cl-'), // the bulk solution
-  ],
+  regions: [{ name: 'water', material: 'water', length: L }],
+  contacts: {
+    left: { V: 0, phi: { type: 'pinned', zeroCharge: 0 } }, // the electrode: φ at its face is its V, and no ion crosses
+    right: bath({ 'Na+': c, 'Cl-': c }, { reference: 'Cl-', V: referenceV }), // the bulk solution
+  },
   grid: { hmin: debye / 1e4, hmax: debye / 3, ratio: 1.08 },
-}));
-const bulk = device.solve().phi.at(-1); // the solution's own potential, which ψ is measured from
+});
+const rest = device.solve(); // at rest: each step starts from this state
+const bulk = rest.phi.at(-1); // the solution's own potential, which ψ is measured from (0, by the bath's level)
 
-// From rest, step the electrode to ψ: returns the clock's start, the final state and its charge to reach.
+// The step to ψ: the electrode's level, where it ends up (the steady state there) and the charge to reach.
+// The electrode's charge is what its plate stores, C/m².
 function stepTo(psi) {
-  device.set({ contacts: { left: { V: bulk + psi } } });
-  const final = device.solve(); // where it ends up: the steady state at ψ
-  device.set({ contacts: { left: { V: bulk } } });
-  const rest = device.solve(); // back to rest, and then the step
-  device.set({ contacts: { left: { V: bulk + psi } } });
-  return { t0: rest.time, final, Q: final.contacts.left.D - rest.contacts.left.D, D0: rest.contacts.left.D };
+  const V = bulk + psi, final = device.solve({ from: rest, V: { left: V } });
+  return { V, t0: rest.time, final, Q: final.terminals.left.charge - rest.terminals.left.charge, D0: rest.terminals.left.charge };
 }
 const gouyChapman = (psi) => Math.sqrt(8 * eps * RT * c) * Math.sinh((FARADAY * psi) / (2 * RT));
 
@@ -186,12 +193,15 @@ function plots(sol, step, psi, seen) {
 let playing = 0;
 function play() {
   const run = ++playing, psi = +document.getElementById('psi').value, step = stepTo(psi), seen = [];
-  let k = 0;
+  let k = 0, state = rest;
   const frame = () => {
     if (run !== playing) return; // a newer step took over
-    const sol = device.advance(step.t0 + times[k], { budgetMs: 12, tol: 1e-5 });
-    if (!sol.converged) return void (document.getElementById('readout').textContent = 'no solution here');
-    const q = (sol.contacts.left.D - step.D0) / step.Q, t = sol.time - step.t0;
+    // On to the next time, as far as 12 ms of computing goes (each step's own accuracy, as an animation
+    // runs: promise: false); the step applied at the start, from rest.
+    const sol = device.advance({ from: state, to: step.t0 + times[k], V: { left: step.V }, budgetMs: 12, promise: false });
+    if (!sol.ok) return void (document.getElementById('readout').textContent = `no solution here: ${sol.reason}`);
+    state = sol;
+    const q = (sol.terminals.left.charge - step.D0) / step.Q, t = sol.time - step.t0;
     if (t > 0) seen.push([t, q]);
     if (sol.done) k++;
     document.getElementById('readout').textContent = `ψ = ${(psi * 1000).toFixed(0)} mV, t = ${t < 100 * tau ? (t / tau).toPrecision(3) : (t / tau).toFixed(0)} τ: electrode charge ${(q * 100).toFixed(1)}% of ${step.Q.toPrecision(4)} C/m² (Gouy–Chapman: ${gouyChapman(psi).toPrecision(4)})`;

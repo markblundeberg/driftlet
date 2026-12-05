@@ -126,10 +126,10 @@
     while plating and piles up while stripping.</p>
 </main>
 <script type="module">
-import { Device, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
-import { build, layer, ohmic, bath } from '../src/kit.js';
+import { compile, FARADAY, GAS_CONSTANT, units } from '../src2/index.js';
+import { ohmic, bath } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, fitted, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, fitted, sliceNotation } from './common2.js';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 // 1 M LiPF₆: a salt diffusivity and Li⁺ transference number typical of LiPF₆ in carbonates
@@ -147,16 +147,16 @@ const library = {
 const salt = { 'Li+': c, 'PF6-': c };
 // A lithium sphere of radius r in the electrolyte out to 100 r, its level held at η against a lithium
 // reference in the bulk (μ° = 0 for both forms puts the couple's level at 0 V there).
-const electrode = (eta, lam, r) => build({
+// The metal's face is bare (phi: 'uncharged': no double layer, the reaction carrying the whole current).
+const electrode = (eta, lam, r) => ({
   T,
   library: [library],
-  stack: [
-    ohmic(eta, ['e-']),
-    layer('Li', 0.5 * r), // (a shell, its inside not modelled: thick enough to see its level)
-    { reactions: [{ equation: 'Li+ + e- = Li(s)', fixed: { 'Li(s)': 0 }, k0, lambda: units.eV(lam) }] },
-    layer('EC:DEC', 99 * r, { c0: salt }),
-    bath(salt, 'Li+'),
+  regions: [
+    { name: 'Li', material: 'Li', length: 0.5 * r }, // (a shell, its inside not modelled: thick enough to see its level)
+    { name: 'EC:DEC', material: 'EC:DEC', length: 99 * r, c0: salt },
   ],
+  interfaces: { 'Li|EC:DEC': { phi: 'uncharged', reactions: [{ equation: 'Li+ + e- = Li(s)', fixed: { 'Li(s)': 0 }, k0, lambda: units.eV(lam) }] } },
+  contacts: { left: ohmic({ carriers: ['e-'], V: eta }), right: bath(salt, { reference: 'Li+' }) },
   geometry: { type: 'spherical', r0: 0.5 * r },
   grid: { hmin: r / 2000, hmax: 3 * r, ratio: 1.15 },
 });
@@ -197,10 +197,16 @@ function steady(eta, lam, r, law = 'mhc') {
 }
 const ceiling = (lam) => (i0 * Math.sqrt((4 * Math.PI * lam * FARADAY) / RT)) / mhcI0((lam * FARADAY) / RT);
 const etas = Array.from({ length: 37 }, (_, k) => Math.round(1000 * (0.3 - 0.025 * k)) / 1000); // +0.3 V down to −0.6 V (0 exactly)
-// The simulated sweep: the plating current density at each η (A/m², from the terminal's total current).
+// The simulated sweep: each η's steady state, each from the last, and the plating current density at
+// each (A/m², from the bath's total current into the device: Li⁺ in, toward the sphere).
 function sweep(lam, r) {
-  const dev = new Device(electrode(etas[0], lam, r)), area = 4 * Math.PI * r * r;
-  return etas.map((eta) => (dev.set({ contacts: { left: { V: eta } } }), -dev.solve().current / area));
+  const dev = compile(electrode(etas[0], lam, r)), area = 4 * Math.PI * r * r, states = [];
+  for (const eta of etas) {
+    const s = dev.solve({ ...(states.length > 0 && { from: states.at(-1) }), V: { left: eta } }); // (the first cold)
+    if (!s.ok) throw new Error(`η ${eta} V: ${s.reason}`);
+    states.push(s);
+  }
+  return { I: states.map((s) => s.terminals.right.current / area), states };
 }
 // Gerischer's picture as numbers, on an energy grid E (eV from the couple's level, electron energy up):
 // the metal's occupancy f, the ion's empty and filled states (each a unit Gaussian, the empty ones scaled
@@ -240,22 +246,31 @@ const Et = Array.from({ length: 181 }, (_, j) => 0.3 - 0.005 * j).filter((e) => 
 function rebuild() {
   const L = lam(), r = radius();
   document.getElementById('slice').textContent = `${sliceNotation(electrode(0, L, r), { 'EC:DEC': 'LiPF₆ in EC:DEC', bath: 'bulk' })} (radially, from a lithium sphere ${+(r * 1e6).toPrecision(2)} µm in radius)`;
-  run = { lam: L, r, I: sweep(L, r), lines: Object.fromEntries(['mhc', 'bv'].map((law) => [law, Et.map((e) => steady(e, L, r, law))])) };
+  try {
+    run = { lam: L, r, ...sweep(L, r), lines: Object.fromEntries(['mhc', 'bv'].map((law) => [law, Et.map((e) => steady(e, L, r, law))])) };
+  } catch (e) {
+    // (a solve that can't answer says why, on the page and on the console)
+    run = undefined;
+    document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+    console.error(e);
+    return;
+  }
   run.alone = Object.fromEntries(['mhc', 'bv'].map((law) => [law, Et.map((e) => kinetic(e, L, c, law))]));
   run.alone.marcus = Et.map(marcusHush);
   update();
 }
 function update() {
   labels();
+  if (!run) return;
   const { lam: L, r, I } = run, il = limit(r), sat = ceiling(L);
   const k = etas.reduce((b, e, j) => (Math.abs(e - eta()) < Math.abs(etas[b] - eta()) ? j : b), 0);
   const i = I[k], bv = etas[k] === 0 ? 0 : run.lines.bv[Et.findIndex((e) => Math.abs(e - etas[k]) < 1e-9)];
   document.getElementById('status').textContent = etas[k] === 0
     ? `at η 0: at equilibrium, no current · kinetic ceiling ${fmt(mA(sat))} mA/cm² · transport limit ${fmt(mA(il))} mA/cm²`
     : `at η ${signed(etas[k], 3)} V: ${i >= 0 ? 'plating' : 'stripping'} ${fmt(mA(i))} mA/cm² (Butler–Volmer, α = ½, with the same transport: ${fmt(mA(bv))}) · kinetic ceiling ${fmt(mA(sat))} mA/cm² · transport limit ${fmt(mA(il))} mA/cm²`;
-  // the energy picture at the surface's own concentration
-  const sol = new Device(electrode(etas[k], L, r)).solve();
-  const cs = sol.c['Li+'][sol.x.findIndex((x, g) => sol.region[g] === 1)];
+  // the energy picture at the surface's own concentration, from the sweep's state at this η
+  const sol = run.states[k];
+  const cs = sol.c['Li+'][sol.region.indexOf(1)];
   document.getElementById('states').innerHTML = statesSvg(etas[k], L, cs, fitted(document.getElementById('states'), 720));
   const line = (law, transport) => (transport ? run.lines : run.alone)[law].map((v) => Math.abs(mA(v)));
   chart(document.getElementById('tafel'), {
