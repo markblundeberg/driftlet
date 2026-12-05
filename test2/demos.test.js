@@ -338,6 +338,73 @@ test('demos/redox.html: each cycle against the same experiment worked out apart 
   assert.equal(still.th.shape, 'peaks');
 });
 
+test("demos/steps.html: Cottrell's and Sand's theory is the simulation's, as the page says", async () => {
+  const { compile } = await import('../src2/index.js');
+  const { electrode, atRest, stepE, stepI, rates, E0, Do, Dr, c } = await pageTheory(text('steps.html'), ['electrode', 'atRest', 'stepE', 'stepI', 'rates', 'E0', 'Do', 'Dr', 'c']);
+  // at rest, E°; with a double layer, it holds no charge there ("uncharged at rest")
+  const bare = compile(electrode()), plain = atRest(bare);
+  assert.ok(Math.abs(plain.rest.terminals.left.V - E0) < 1e-9, `at rest ${plain.rest.terminals.left.V} V, E° ${E0}`);
+  const layered = compile(electrode(true)), dlRest = atRest(layered);
+  const q = dlRest.rest.electrodes['Pt|still solution'].charge;
+  assert.ok(Math.abs(q) < 1e-12 && Math.abs(dlRest.rest.terminals.left.V - E0) < 1e-9, `with a double layer at rest: ${q} C/m² at ${dlRest.rest.terminals.left.V} V`);
+  // "after about 1/H² ... (2 µs at −0.3 V, 5 ms at −0.1 V)"
+  const settle = (eta) => {
+    const { kf, kb } = rates(eta), H = kf / Math.sqrt(Do) + kb / Math.sqrt(Dr);
+    return 1 / (H * H);
+  };
+  assert.ok(Math.abs(settle(-0.3) / 2e-6 - 1) < 0.05 && Math.abs(settle(-0.1) / 5e-3 - 1) < 0.06, `${settle(-0.3)}, ${settle(-0.1)} s`);
+  // "within 5% of the line only after about ten times that"
+  for (const eta of [-0.3, -0.1]) {
+    const { kf, kb } = rates(eta), H = kf / Math.sqrt(Do) + kb / Math.sqrt(Dr), th = stepE(eta), t = 10 / (H * H);
+    assert.ok(Math.abs(th.current(t) / th.cottrell(t) - 0.95) < 0.01, `${eta} V: ${th.current(t) / th.cottrell(t)} at 10/H²`);
+  }
+  // with a double layer, at η = −0.1 V: "1.8 times at 0.1 ms and 1.1 at 10 ms"
+  {
+    const th = stepE(-0.1), r = layered.advance({ from: dlRest.held, to: 1e-2, V: { left: E0 - 0.1 }, record: { times: [1e-4, 1e-2] } });
+    const [r1, r2] = [1, 2].map((k) => -r.trace.terminals.left.current[k] / th.current(r.trace.t[k]));
+    assert.ok(Math.abs(r1 - 1.8) < 0.08 && Math.abs(r2 - 1.12) < 0.04, `${r1}, ${r2}`);
+  }
+  // A potential step: the current, with kinetics, from 10 µs to 1 s ("up to 1.2%" at first, the solution's
+  // resistance; "0.2% from 1 ms on"), and the profiles
+  for (const eta of [-0.5, -0.35, -0.2, -0.1, -0.05, -0.02]) {
+    const th = stepE(eta);
+    let worst = 0, profile = 0, s = plain.held;
+    for (const t of [1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1]) {
+      s = bare.advance({ from: s, to: t, V: { left: E0 + eta } });
+      assert.ok(s.ok, s.reason);
+      const bound = t < 1e-4 ? 1.3e-2 : t < 1e-3 ? 6e-3 : 2e-3;
+      worst = Math.max(worst, Math.abs(-s.terminals.left.current / th.current(t) - 1) / bound);
+      // (the profiles until 0.1 s: by 1 s the semi-infinite theory is 0.4% from the bath's at its edge, 100 µm out)
+      const x0 = s.x[s.region.indexOf(1)];
+      s.x.forEach((x, g) => {
+        if (s.region[g] !== 1 || t > 0.1) return;
+        const off = Math.max(Math.abs(s.c['Fe3+'][g] - th.profile(x - x0, t, Do, -1)), Math.abs(s.c['Fe2+'][g] - th.profile(x - x0, t, Dr, 1)));
+        profile = Math.max(profile, off / (2 * bound * c)); // (the same shift as the current's, near the surface)
+      });
+    }
+    assert.ok(worst < 1 && profile < 1, `η ${eta}: the current at ${worst} of its bound, the profiles at ${profile} of theirs`);
+  }
+  // A current step: the potential until τ, and the transition at τ, where driftlet says why it stops;
+  // with a double layer, read late ("crossing E° − 0.25 V at 1.10τ at 0.2 mA/cm², 1.19τ at 0.5 mA/cm²,
+  // and not by 1.3τ at 2 mA/cm²")
+  for (const [i, late] of [[2, 1.1], [5, 1.19], [20, Infinity]]) {
+    const th = stepI(i), fs = [0.1, 0.3, 0.5, 0.7, 0.9];
+    const run = bare.advance({ from: plain.rest, to: 0.95 * th.tau, I: { left: -i }, record: { times: fs.map((f) => f * th.tau) } });
+    const worst = Math.max(...fs.map((f, k) => Math.abs(run.trace.terminals.left.V[k + 1] - th.potential(f * th.tau))));
+    assert.ok(worst < 1e-3, `${i} A/m²: E within ${worst} V`);
+    const end = bare.advance({ from: run, to: 1.2 * th.tau, promise: false });
+    // (the reason names Fe³⁺ run out at the face; its words vary, a transition time or a fold of I(V))
+    assert.ok(!end.ok && /Fe3\+/.test(end.reason) && Math.abs(end.diagnostics.lastTime / th.tau - 1) < 5e-3, `${i} A/m²: the transition at ${end.diagnostics.lastTime} s, τ ${th.tau}: ${end.reason}`);
+    let s = dlRest.rest, cross = Infinity;
+    for (let k = 1; k <= 520 && cross === Infinity; k++) {
+      s = layered.advance({ from: s, to: (k * 1.3 * th.tau) / 520, I: { left: -i }, promise: false });
+      assert.ok(s.ok, `${i} A/m² with a double layer, at step ${k}: ${s.reason}`);
+      if (s.terminals.left.V < E0 - 0.25) cross = s.time / th.tau;
+    }
+    assert.ok(late === Infinity ? cross === Infinity : Math.abs(cross - late) < 0.01, `${i} A/m² with a double layer: past E° − 0.25 V at ${cross}τ`);
+  }
+});
+
 test('demos/double-layer.html: both layers against Gouy–Chapman and Kilic–Bazant–Ajdari, as the page says', async () => {
   const { layers, at, sites, gouyChapman, kba } = await pageTheory(text('double-layer.html'), ['layers', 'at', 'sites', 'gouyChapman', 'kba']);
   // the slider's corners (salt 1 mM to 0.32 M, ions 0.2 to 1.2 nm) and its start
