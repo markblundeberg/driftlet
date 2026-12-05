@@ -1718,7 +1718,7 @@ console.log(st.verdict, st.modes[0].re.toFixed(1)); // => stable, -9743.4
 | result field | what it holds |
 |---|---|
 | `verdict` | `'stable'`, `'unstable'` or `'undecided'` |
-| `reason` | where `ok` is false: why it couldn't decide (the verdict is then `'undecided'`, with the modes it did verify) |
+| `reason` | where `ok` is false: why it couldn't decide (the verdict is then `'undecided'`, with the modes it did verify); with `ok` true, where the verdict is `'undecided'` (each certificate it tried and why it failed) or a certificate decided it while the mode list stayed unresolved |
 | `modes` | the verified modes, rightmost first: `re` (1/s), `im` (rad/s), `error` (1/s), and its shapes, `profile` and `left` |
 | `window` | what the search covered: `complete`, and `modesResolved` (whether `modes` is the leading list with no gap) |
 
@@ -1729,7 +1729,9 @@ Notes:
   unresolved; `reason` then says so after the verdict.
 - **`'undecided'` is an answer**: the state isn't steady enough for the time-dependent
   equations, a conserved amount couldn't be taken out, or a growing candidate couldn't be
-  verified.
+  verified. It can also come with `ok` true and every mode found decaying: a driven state (behind
+  a resistance, a reaction far from equilibrium) whose modes couldn't all be counted and whose
+  dissipation doesn't bound them; `reason` says which.
 - **A mode's shapes** are in the result's own readouts: `profile` is each readout's change per
   unit of the mode (`phi`, `mu`, `c` per node, `terminals[name].V`, and what the device stores:
   a face's `gates` and `theta`, an electrode's `charge`, a port's `gates`), and `left` is the
@@ -1798,7 +1800,10 @@ Notes:
 - **Events.** A fold is where the drive turns back; a Hopf point is where a complex pair of
   modes crosses into growth. A step whose count of growing modes changes with no event to
   explain it is reported as a `'mismatch'` (and a warning, `branch.mismatch`) rather than
-  passed over in silence; an event found and not located is warned of, `branch.unlocated`.
+  passed over in silence; an event found and not located is warned of, `branch.unlocated`. Two
+  growing real modes that meet and leave the real axis as a pair (or a pair that splits on it)
+  change no count, and are no mismatch. A point whose verdict is `'undecided'` keeps
+  `stability()`'s reason in its mark.
 - **What it can miss.** With `stability: false` there are no counts to check, so an S whose two
   folds are narrower than one step can be stepped over.
 - **Honest stops.** If the curve can't be followed further, the trace stops, and `end` says

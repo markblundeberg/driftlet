@@ -911,6 +911,21 @@ step from the last accepted sample on summed island rows. The sum cancels strong
 transfers before the factorization, leaving the weak fluxes and storage that set the island's
 level. Every original physical row and the cut audit still apply. After a successful retry
 the driver tries the island basis first on later fixed steps at unchanged drive.
+A call qualifies its start: every algebraic row within its floor, `rowTol` of its terms plus
+`levelTol` of its sensitivity. Beside a conductor every Gauss row is stepped as its change, the start's
+residual carried and never repaired, so that residual is a rounding of the row where it was last set
+absolutely, not where the state is now. Where a row's terms pass through zero (an interface at its point
+of zero charge), the floor at the state falls under it: on the bistable page's electrode behind R, the
+plane's residual sat at $`-3.7\times10^{-21}`$ mol/m² while its gross fell from $`3.6\times10^{-6}`$ to
+$`3.3\times10^{-8}`$, and a chain of one-step frames refused, as inconsistent, the state the call before
+had returned. So a state carries each carried row's allowance (`state.gaussAllowance`): the largest floor
+the row has had at a state of its trajectory since its residual was set. A restart holds the row to that,
+the state a call returns is qualified against it before it is returned (a residual past it is a drift the
+steps made, refused in the call that made it), and a switch of a drive's kind keeps it (carry's rule 5); a
+solve's, a cold start's or a projection's state brings none. In DAE terms the steps integrate the
+differentiated constraint and accept its drift-off at rounding; the allowance bounds that drift by the
+trajectory's own floor rather than projecting it away, which would move the mode $`\varepsilon`$ alone
+holds (below).
 When Newton reaches its limit with every row passing for its last four iterations, or a
 converged step fails a storage audit (a species cut, a stretch, a process), ordinary Gauss rows
 can be retried as $`\Delta F`$, the changes in field and stored charge from the step's start $`x_0`$,
