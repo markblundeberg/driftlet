@@ -298,6 +298,15 @@ on a Frumkin lattice, and its port's voltage against the collector is +μ_Li/F, 
 an OCV against Li/Li⁺; 1.x's template read `terminals.wire.V > 3.9` as an OCV (ROADMAP.md, "src2
 hosts", and docs/internals.md, "Insertion hosts on the slice").
 
+**An insertion host's diffusion.** 1.x's host was an ion and its carrier, each at a constant `D`,
+so its chemical diffusivity was $`D\,(1/(1-x) - 2x\Omega/RT)`$ on a regular solution, growing without
+bound as the host fills. 2.0's Li⁰ hops onto free sites only, a lattice gas, so it is
+$`D\,(1 - 2x(1-x)\Omega/RT)`$: $`(1-x)`$ times 1.x's at every filling, and never above `D`. The same `D`
+gives the same diffusion only near empty. To keep a measured $`D_{\mathrm{chem}}`$, scale `D` to it.
+On demos/insertion.html (2 µm, `D` 1e-15 m²/s, Ω/RT 1.2), half full, that is 0.8e-15 m²/s in 1.x and
+0.4e-15 in 2.0 (each measured from the host's Warburg impedance, to 0.2%). Cycled at 2 C, 1.x's loop
+settled near full (x̄ 0.62 to 0.98), and 2.0's is symmetric about half full.
+
 ---
 
 ## Every 1.x spelling
@@ -439,6 +448,7 @@ hosts", and docs/internals.md, "Insertion hosts on the slice").
 | a port's `area` as a profile | — | **2.x** |
 | `photogeneration(…)` in `bulkReactions` | `light: { name: { material, flux, alpha } }` | kit row below |
 | one light through several materials | one source per material | **2.x** |
+| statistics `{ type: 'insertion', species: ['Li+', 'e-'], cMax, A }` (an insertion host: the ion and its carrier, each with its own `D`) | a conductor's `inserted: { Li: { D, mu0, cMax, g } }`, the neutral Li⁰ on a lattice, met by a port's reaction (docs/statistics.md); 1.x's regular-solution `A: [Ω]` is Frumkin's `g = −2Ω/RT`. Its chemical diffusivity is $`(1-x)`$ times 1.x's at the same `D` (change 5): scale `D` to keep a measured one | refused, naming `inserted` |
 | statistics `ocv: { x, E, muRef }` (an insertion host) | a conductor's `inserted` species with `ocv: { x, E, muRef, z }` in place of Frumkin's `g`: E against a reference where its μ is `muRef` (default 0), μ = muRef − zFE, z the ion's charge (default 1); 1.x's interpolant, so 1.x's compositions on one table to 1e-13. Its `mu0` is the reference a reaction's rate reads its activity against | — |
 | custom statistics (`evaluate`, a function) | named by a string through `compile(def, { extensions })` | **2.x** |
 | statistics (a lattice, Debye–Hückel) in a face's analytic diffuse layer | resolve the layer on the grid, or ideal ions there | **dropped**: Gouy–Chapman's isotherm is of ideal ions, and the excesses under statistics have no closed form |

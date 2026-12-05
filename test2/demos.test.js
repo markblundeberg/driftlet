@@ -925,9 +925,11 @@ test('demos/insertion.html: the cycle against the regular solution, its diffusiv
   assert.ok(fast[0] < 0.1, `${fast}`);
   // "from empty, at high rates, each cycle stores a little more than it gives back, and the mean filling
   // ratchets up over many cycles toward half full, where the loop settles": at 2 C each turn above the
-  // last of its kind; at 0.5 C (diffusion's time L²/D is 1.1 hours) settled about 0.5 by the third cycle
+  // last of its kind; at 0.5 C, the page's default (diffusion's time L²/D is 1.1 hours), settled about 0.5 by
+  // the third cycle
   const up = turns(2, 1.2, 8).at;
   for (let k = 2; k < up.length; k++) assert.ok(up[k] > up[k - 2] && up[k] < 0.5, `${up}`);
+  assert.equal(text('insertion.html').match(/id="rate"[^>]*value="([^"]*)"/)[1], String(Math.log10(0.5).toFixed(1)), 'the default rate is 0.5 C');
   const half = turns(0.5, 1.2, 8).at;
   assert.ok(Math.abs((half[6] + half[7]) / 2 - 0.5) < 0.005 && Math.abs(half[7] - half[5]) < 0.005, `${half}`);
   // "its chemical diffusivity is D(1 − 2x(1 − x)Ω/RT) ... the same filling as emptying": the host's
