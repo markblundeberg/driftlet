@@ -250,6 +250,8 @@ function start() {
     run = { t0: state.time, t: [], V: [], I: [], q: [], passed: 0, energy: 0, plated: 0, copper: copperLeft(state), R: R(), stop: jumpTo() || Infinity };
     // ?t=… runs ahead to that time (for sharing a state, or a screenshot).
     if (run.stop < Infinity) state = record(discharge(dev, state, run.stop, run.R, 60000));
+    // Resolve the stiff transient when the load first goes on, before starting budgeted playback.
+    else state = record(discharge(dev, state, 1e-4, run.R));
   } catch (e) {
     return noAnswer(e);
   }
