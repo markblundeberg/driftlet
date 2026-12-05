@@ -1792,8 +1792,8 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   const value = Array.from(Vhat, (v, k) => v * (kinds[k] === 'I' ? FARADAY : model.VT));
   // (and, where that start fails, from the definition's own drive, no terminal holding a current: equal
   // voltages are no rest for an electrode driven far from its couple's equilibrium, and there the
-  // start is the target's hard problem again. bistable's mercury, peroxodisulfate reduced 2.3 V from
-  // its couple's E°: cold at −0.3 V and below, held, every start refused, the product's level at 2e-5
+  // start is the target's hard problem again. bistable's mercury, peroxodisulfate reduced 2.2 V from
+  // its couple's E° (1.94 V, from the μ° given): cold at −0.3 V and below, held, every start refused, the product's level at 2e-5
   // mol/m³ in the bath corrected by −3.5e5 RT from the flat cold guess and no damping finding descent
   // (θ 1.000 down to λ 1e-23), and so from equal voltages; at the definition's 0 V the cold start
   // converges in 12 iterations, and the ramp from there reaches −0.3 to −1.2 V, as 1.x's continuation

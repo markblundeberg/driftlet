@@ -1,5 +1,5 @@
 // A cold solve of an electrode driven far from its couple's equilibrium. bistable's mercury (test2/
-// bistable-fixtures.js) held at −0.3 V and below: peroxodisulfate is reduced 2.3 V past its couple's E°,
+// bistable-fixtures.js) held at −0.3 V and below: peroxodisulfate is reduced 2.2 V past its couple's E°,
 // and from the flat cold guess the product's level (SO₄²⁻, 2e-5 mol/m³ in the bath) took a correction of
 // −3.5e5 RT, no damping finding descent (θ 1.000 down to λ 1e-23). The policy's ramp then started from
 // equal voltages, no rest for such a cell, and refused the same way; the zero-charge homotopy too. 1.x
