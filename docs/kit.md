@@ -704,7 +704,9 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
   `{ ms, failed, start, reason?, error?, warnings? }`: how long it took, where it started
   (`'from'` warm, `'carried'`, `'cold'`, `'stepped'`), the call's reason when it failed, and
   `error` for a wrong change, which is refused alone. `ready` is the first solve's promise, and
-  `onresult(result, info)` is called with each new result.
+  `onresult(result, info)` is called after every step: with each new result, and on a failure with
+  the last good one and `info.failed` and `info.reason`, so a page that listens only there sees a
+  failure (one that ignores `info.failed` redraws what it had; `result` is `null` before any).
 - Changes run one at a time. Queued `set()` and `edit()` calls run together, with edits in order
   and controls merged. For consecutive queued `define()` calls, only the latest definition is
   compiled and solved, and all those callers receive that answer. The initial solve, drive and
