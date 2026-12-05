@@ -167,8 +167,7 @@ const face = 'Hg|stagnant layer';
 // each. (The reactant's deficit builds up within an ångström of the plane, so the cells there must be
 // far finer: from 10⁻¹¹ m, or growing 5%, the dip is 1.5 to 3e-3 off the theory; from 10⁻¹³ m at 4%,
 // under 1e-3.) The stirred bulk at
-// the far end holds each ion at its level with φ = 0 (the kit's bath() writes its levels through
-// ideal statistics only, so far): the electrode's V reads on the SHE scale.
+// the far end holds each ion at its level with φ = 0: the electrode's V reads on the SHE scale.
 const electrode = (salt) => {
   const b = bulkOf(salt);
   return {

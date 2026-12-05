@@ -164,10 +164,9 @@ activity $`\gamma_\pm`$) are measurable. In a strictly neutral ($`\varepsilon = 
 those combinations matter, so that's where this model belongs. With $`\varepsilon > 0`$, the
 resolved double layers depend on the convention.
 
-What an electrolyte under a model can't have yet, each refused by name: a kit `bath()` at its
-contact (a bath reads its levels through ideal statistics; hold each ion with an `'equilibrium'`
-link and an `offset` you compute from γ, as test2/statistics.test.js's concentration cell does),
-a face's analytic diffuse layer beside it, a graded ε under Debye–Hückel, Maxwell–Stefan
+At a [bath contact](device.md#contacts), the material's model gives the excess at the reservoir
+composition. What an electrolyte under a model can't have yet, each refused by name: a port's
+bath through the model, a face's analytic diffuse layer beside it, a graded ε under Debye–Hückel, Maxwell–Stefan
 transport, a flow or eddy mixing, light into a modelled species, and a permeability at a pinned
 face. Only an ideal or Fermi–Dirac species' `cRef` can be graded.
 

@@ -91,7 +91,7 @@ import { affine, evaluateState, workspace } from './assemble.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { FARADAY, EPS0 } from './constants.js';
 import { crossSection } from './grid.js';
-import { dhMargin, dhState, KIND } from './statistics.js';
+import { dhMargin, dhState, DH_MARGIN, KIND } from './statistics.js';
 import { fermiHalf } from './fermi.js';
 import { named, nodeWords, wording } from './names.js';
 import { gradedAt, profileAt } from './definition.js';
@@ -207,7 +207,6 @@ export function layerReach(model, u, uLo, Vhat) {
 }
 
 // --- Debye–Hückel: each model's first store at each node (its inputs the model's ζ in its order), cached
-export const DH_MARGIN = 1e-6;
 const dhCache = new WeakMap();
 function dhStores(model) {
   if (!dhCache.has(model)) {

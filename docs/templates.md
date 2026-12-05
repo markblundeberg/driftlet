@@ -327,14 +327,13 @@ junction's value: $`E = -2t_+ (RT/F)\ln(a_{\pm,2}/a_{\pm,1})`$, the junction's s
 $`(2t_+ - 1)/(2t_+)`$. Activity coefficients go on the water's `statistics`
 ([statistics](statistics.md)).
 
-Between ideal solutions each end is `bath(c, { reference: 'Cl-' })`. A bath reads its levels
-through a statistics model only from 2.x (2.0.0 refuses it), so here each end is written out: Cl⁻
-held at the terminal's level, and H⁺ above it by HCl's chemical potential per charge,
+Each end is a `bath(c, { reference: 'Cl-' })`. Cl⁻ is held at the terminal's level, and H⁺ sits above
+it by HCl's chemical potential per charge, including the excess from the activity model,
 $`(\mu^\circ_{\mathrm{H^+}} + \mu^\circ_{\mathrm{Cl^-}} + 2RT\ln(\gamma_\pm c/c_{\mathrm{ref}}))/F`$.
 
 ```js
 import { compile, FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from 'driftlet';
-import { aqueous, IONS } from 'driftlet/kit';
+import { aqueous, bath, IONS } from 'driftlet/kit';
 
 const T = 298.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
 const tPlus = IONS['H+'].D / (IONS['H+'].D + IONS['Cl-'].D);
@@ -342,15 +341,10 @@ for (const activity of [null, { type: 'debye-huckel', species: ['H+', 'Cl-'], ep
   // strictly neutral water, ε = 0: the junction is 2 mm wide, its double layers nothing to it
   const lib = aqueous(['H+', 'Cl-'], { epsr: 0 });
   if (activity) lib.materials.water.statistics = [activity];
-  const mu0 = (ion) => lib.materials.water.species[ion].mu0; // the table's, J/mol
   // the limiting law's ln γ± = −ℓ_B κ/2 (Bjerrum length, Debye κ) at c mol/m³ of HCl
   const eps = EPS0 * (activity?.epsr ?? 1), lB = FARADAY ** 2 / (4 * Math.PI * eps * RT * AVOGADRO);
   const lnGamma = (c) => (activity ? (-lB * Math.sqrt((2 * FARADAY ** 2 * c) / (eps * RT))) / 2 : 0);
-  // an electrode reversible to Cl⁻ in c mol/m³ of HCl: V is Cl⁻'s level, and H⁺'s sits above it
-  const electrode = (c, drive) => ({
-    ...drive, terminal: 'Cl-', phi: 'bulk',
-    species: { 'Cl-': 'equilibrium', 'H+': { type: 'equilibrium', offset: (mu0('H+') + mu0('Cl-') + 2 * RT * (Math.log(c / 1000) + lnGamma(c))) / FARADAY } },
-  });
+  const electrode = (c, drive) => bath({ 'H+': c, 'Cl-': c }, { reference: 'Cl-', ...drive });
   const s = compile({
     T, library: [lib],
     regions: [
