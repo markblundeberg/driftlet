@@ -74,8 +74,9 @@ test("the starter page is the agent guide's slider template", { skip: !guide && 
 });
 
 // Each recipe page beside the starter (demos/*-starter.html) that runs on 2.0 shows, as a page to
-// copy, exactly the script it runs, imports aside, at the CDN version being released.
-for (const name of readdirSync(join(root, 'demos')).filter((f) => f.endsWith('-starter.html'))) {
+// copy, exactly the script it runs, imports aside, at the CDN version being released; and so does
+// the starter itself while the agent guide, whose template it is, is still 1.x's.
+for (const name of readdirSync(join(root, 'demos')).filter((f) => f.endsWith('-starter.html') || (f === 'starter.html' && !guide))) {
   const page = text(`demos/${name}`), tree = pageTreeOf(page);
   if (tree !== (oneX ? 'src2' : 'src')) continue;
   test(`demos/${name}: its listing is the script it runs, on 2.0`, () => {

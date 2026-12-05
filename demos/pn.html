@@ -87,34 +87,35 @@
       the bias injects, diffusing until they reach a contact or recombine (an amber line across the gap; a
       green one is a pair generated, as goes on in balance with recombination even at equilibrium). A short
       lifetime makes recombination common; a long one sends them to the contacts. The majority carriers'
-      drift is there too, but at far less than their thermal motion (about 10⁻¹⁰ of it at the default bias, and still under 10⁻³ at 0.7 V), no sample of them would show it.</p>
+      drift is there too, but far slower than their thermal motion: J/qN in the p layer, against
+      √(3kT/m) = 1.2×10⁵ m/s, is 3×10⁻⁹ of it at the default bias and still only 1% at 0.7 V, so no
+      sample of them would show it.</p>
     <canvas id="dots"></canvas>
     <p class="note"><label>speed <input id="speed" type="range" min="-1" max="1.5" step="0.1" value="0.7"></label>
       <span id="dotsKey"></span></p>
   </section>
 </main>
 <script type="module">
-import { Device, units, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src/index.js';
-import { build, layer, ohmic, semiconductor, live, particles } from '../src/kit.js';
+import { compile, units, EPS0, FARADAY, GAS_CONSTANT, AVOGADRO } from '../src2/index.js';
+import { ohmic, semiconductor, live, particles } from '../src2/kit.js';
 import { chart, colors } from './plot.js';
-import { levels, profiles, showCode, fromQuery, onScreen, fitted, sliceNotation } from './common.js';
+import { levels, profiles, showCode, fromQuery, onScreen, fitted, sliceNotation } from './common2.js';
 
 const Si = semiconductor('Si'), W = units.um(1.5), ND = units.perCm3(1e17), NA = units.perCm3(1e16);
-const recombination = (kf) => [{ equation: 'e- + h+ = 0', kf: { Si: kf } }]; // band to band
-// The device, as it's drawn: a contact, n-type silicon, p-type silicon, a contact.
-const diode = (kf) =>
-  build({
-    T: 300, // the library's silicon data (Sze) are for 300 K
-    library: [Si],
-    stack: [
-      ohmic(0), // e⁻ and h⁺ in equilibrium with the metal
-      layer('Si', W, { name: 'n', donors: ND }),
-      layer('Si', W, { name: 'p', acceptors: NA }),
-      ohmic(0), // its voltage is the bias
-    ],
-    bulkReactions: recombination(kf),
-    grid: { hmin: units.nm(0.5), hmax: units.nm(15) },
-  });
+// The device, as it's drawn: a contact, n-type silicon, p-type silicon, a contact. kf is the
+// band-to-band recombination's rate constant.
+const diode = (kf) => ({
+  T: 300, // the library's silicon data (Green 1990) are for 300 K
+  library: [Si],
+  regions: [
+    { name: 'n', material: 'Si', length: W, donors: ND },
+    { name: 'p', material: 'Si', length: W, acceptors: NA },
+  ],
+  // e⁻ and h⁺ in equilibrium with each metal; the right one's voltage is the bias
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
+  bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: kf } }],
+  grid: { hmin: units.nm(0.5), hmax: units.nm(15) },
+});
 
 // Shockley's law, for any diffusion length, plus band-to-band recombination in the depletion layer
 // (where np = n_i² e^{V/V_T} too). n_i² = N_c N_v e^{−E_g/kT} from the library's data.
@@ -129,42 +130,57 @@ const shockley = (V, kf) => {
   return J0 * (Math.exp(V / VT) - 1);
 };
 
+// The I–V curve: the device swept in bias, each solve warm from the last. The current into the
+// right contact, the p side's, is forward current: positive under forward bias.
+function ivCurve(kf) {
+  const dev = compile(diode(kf));
+  const iv = { V: [], J: [], theory: [] };
+  let state = dev.solve();
+  for (let V = -0.99; V <= 0.701; V += 0.02) { // off V = 0, where |J| vanishes on the log axis
+    const r = dev.solve({ from: state, V: { right: V } });
+    if (!r.ok) throw new Error(`the I–V curve at ${V.toFixed(2)} V: ${r.reason}`);
+    state = r;
+    iv.V.push(V);
+    iv.J.push(Math.abs(r.terminals.right.current) / 1e4); // A/cm²
+    iv.theory.push(Math.abs(shockley(V, kf)) / 1e4);
+  }
+  return iv;
+}
+// (All above runs without a page: test2/demos.test.js checks it against the theory.)
+
 const bias = document.getElementById('V'), life = document.getElementById('tau');
 fromQuery(bias);
 fromQuery(life);
 // The slider is the p side's minority lifetime τₙ = 1/(kf·N_A), on a log scale.
 const kf = () => 1 / (10 ** +life.value * NA); // m³/(mol·s)
-
-// The I–V curve: a plain Device swept in bias, each solve warm from the last. The current flows
-// toward −x under forward bias (from the p side's contact to the n side's).
+const say = (e) => {
+  document.getElementById('I').textContent = `no answer at this state: ${e.message}`;
+  console.error(e);
+};
 let iv;
-function sweep() {
-  const dev = new Device(diode(kf()));
-  iv = { V: [], J: [], theory: [] };
-  for (let V = -0.99; V <= 0.701; V += 0.02) { // off V = 0, where |J| vanishes on the log axis
-    dev.set({ contacts: { right: { V } } });
-    iv.V.push(V);
-    iv.J.push(Math.abs(dev.solve().current) / 1e4); // A/cm²
-    iv.theory.push(Math.abs(shockley(V, kf())) / 1e4);
-  }
-}
+const sweep = () => {
+  try { iv = ivCurve(kf()); } catch (e) { say(e); }
+};
 sweep();
 
-// live() solves each change warm from the last, merging slider moves made during a solve.
+// live() solves each change warm from the last, merging slider moves made during a solve. A
+// change it can't answer keeps the last good result, and says why.
 const dev = live(diode(kf()), {
-  onsolution(sol, info) {
-    draw(sol, info);
-    carriers(sol);
+  onresult(r, info) {
+    try {
+      draw(r, info);
+      carriers(r);
+    } catch (e) { say(e); }
   },
 });
-const update = () => dev.set({ contacts: { right: { V: +bias.value } }, bulkReactions: recombination(kf()) });
-bias.addEventListener('input', update);
+const answered = ({ info }) => info.failed && say(new Error(info.reason ?? info.error?.message));
+bias.addEventListener('input', () => dev.set({ V: { right: +bias.value } }).then(answered));
 life.addEventListener('change', () => {
   sweep();
-  update();
+  dev.edit({ 'bulkReactions/0/kf/Si': kf() }).then(answered);
 });
 life.addEventListener('input', labels); // (its readout while dragging; the solve on release)
-update();
+dev.set({ V: { right: +bias.value } }).then(answered);
 
 function labels() {
   const tau = 1 / (kf() * NA), Ln = Math.sqrt(el.D * tau);
@@ -178,14 +194,13 @@ function draw(sol, info) {
   document.getElementById('Vout').textContent = `${V.toFixed(2)} V`;
   labels();
   document.getElementById('I').textContent =
-    `J = ${signed(-sol.current / 1e4)} A/cm², forward positive · Shockley ${signed(shockley(V, kf()) / 1e4)} · solved in ${info.ms.toFixed(1)} ms` +
-    (info.failed ? ' · (no solution here)' : '');
+    `J = ${signed(sol.terminals.right.current / 1e4)} A/cm², forward positive · Shockley ${signed(shockley(V, kf()) / 1e4)} · solved in ${info.ms.toFixed(1)} ms`;
   chart(document.getElementById('iv'), {
     xlabel: 'bias V (V)', ylabel: '|J| (A/cm²)', logy: true, xlim: [-1, 0.7],
     series: [
       { x: iv.V, y: iv.J, color: colors[2], label: 'simulated' },
       { x: iv.V, y: iv.theory, color: colors[0], dash: [6, 4], width: 1.5, label: 'Shockley + depletion-layer recombination' },
-      { x: [V], y: [Math.abs(sol.current) / 1e4], color: colors[3], marker: true, width: 0, label: 'now' },
+      { x: [V], y: [Math.abs(sol.terminals.right.current) / 1e4], color: colors[3], marker: true, width: 0, label: 'now' },
     ],
   });
   levels(document.getElementById('levels'), sol, { energy: true, title: `bands and quasi-Fermi levels at V = ${V.toFixed(2)} V` });

@@ -34,12 +34,13 @@
 <div id="figure"></div>
   </div>
   <h2>Checks before you build on it</h2>
-  <p>At 0 V the potential step across the junction, <code>sol.phi[0] - sol.phi.at(-1)</code>, is 0.795 V.
+  <p>At 0 V the potential step across the junction, <code>r.phi[0] - r.phi.at(-1)</code>, is 0.770 V.
     That is the textbook (kT/q)·ln(N<sub>A</sub>N<sub>D</sub>/n<sub>i</sub>²), with
-    n<sub>i</sub> = √(N<sub>c</sub>N<sub>v</sub>)·e<sup>−E<sub>g</sub>/2kT</sup> = 6.7×10⁹ cm⁻³ from the same
-    band data. (The often-quoted n<sub>i</sub> = 1×10¹⁰ cm⁻³ would give 0.774 V.) <code>sol.current</code>
-    is along +x, and here n is on the left, so forward current, p to n, comes out negative: the readout
-    flips its sign. A failed solve keeps the last good solution and sets <code>info.failed</code>.</p>
+    n<sub>i</sub> = √(N<sub>c</sub>N<sub>v</sub>)·e<sup>−E<sub>g</sub>/2kT</sup> = 1.07×10¹⁰ cm⁻³ from the same
+    band data (Green's, 1990). <code>r.terminals.right.current</code> is the current into the device at
+    the right contact, the p side's, so forward current, p to n, is positive. A change that can't be
+    solved keeps the last good result, and the promise <code>set()</code> returns says why
+    (<code>info.failed</code>, <code>info.reason</code>).</p>
   <h2>The whole page</h2>
   <pre class="recipe" id="recipe"><code>&lt;!doctype html&gt;
 &lt;meta charset="utf-8"&gt;
@@ -49,24 +50,31 @@
 &lt;div id="figure"&gt;&lt;/div&gt;
 &lt;script type="module"&gt;
 import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@1.26.0/src/index.js';
-import { build, layer, ohmic, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@1.26.0/src/kit.js';
+import { ohmic, semiconductor, live } from 'https://cdn.jsdelivr.net/npm/driftlet@1.26.0/src/kit.js';
 import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@1.26.0/src/plot.js';
 
-const def = build({
+const def = {
   T: 300,
   library: [semiconductor('Si')],
-  stack: [ohmic(0), layer('Si', 1e-6, { donors: units.perCm3(1e17) }), layer('Si', 1e-6, { acceptors: units.perCm3(1e16) }), ohmic(0)],
+  regions: [
+    { name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) },
+    { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) },
+  ],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
   bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
   grid: { hmin: 1e-9, hmax: 20e-9 },
-});
-const slider = document.getElementById('V');
+};
+const slider = document.getElementById('V'), readout = document.getElementById('readout');
 const dev = live(def, {
-  onsolution(sol, info) {
-    document.getElementById('figure').innerHTML = bandDiagram(sol, { energy: true, range: [-1.2, 1.7], title: `V = ${sol.terminals.right.V.toFixed(2)} V` });
-    document.getElementById('readout').textContent = info.failed ? 'no solution here' : `I = ${(-sol.current).toExponential(2)} A/m², p to n`; // sol.current is along +x, and n is on the left
+  onresult(r) {
+    document.getElementById('figure').innerHTML = bandDiagram(r, { energy: true, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
+    readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n`; // into the right contact, the p side's
   },
 });
-slider.addEventListener('input', () =&gt; dev.set({ contacts: { right: { V: +slider.value } } }));
+slider.addEventListener('input', async () =&gt; {
+  const { info } = await dev.set({ V: { right: +slider.value } });
+  if (info.failed) readout.textContent = `no solution at ${slider.value} V: ${info.reason}`;
+});
 &lt;/script&gt;
 </code></pre>
   <p>Next: <a href="https://github.com/markblundeberg/driftlet/blob/master/llms.txt">the guide for coding
@@ -76,25 +84,32 @@ slider.addEventListener('input', () =&gt; dev.set({ contacts: { right: { V: +sli
     has every option.</p>
 </main>
 <script type="module">
-import { units } from '../src/index.js';
-import { build, layer, ohmic, semiconductor, live } from '../src/kit.js';
-import { bandDiagram } from '../src/plot.js';
+import { units } from '../src2/index.js';
+import { ohmic, semiconductor, live } from '../src2/kit.js';
+import { bandDiagram } from '../src2/plot.js';
 
-const def = build({
+const def = {
   T: 300,
   library: [semiconductor('Si')],
-  stack: [ohmic(0), layer('Si', 1e-6, { donors: units.perCm3(1e17) }), layer('Si', 1e-6, { acceptors: units.perCm3(1e16) }), ohmic(0)],
+  regions: [
+    { name: 'n', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) },
+    { name: 'p', material: 'Si', length: 1e-6, acceptors: units.perCm3(1e16) },
+  ],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },
   bulkReactions: [{ equation: 'e- + h+ = 0', kf: { Si: 1e8 } }],
   grid: { hmin: 1e-9, hmax: 20e-9 },
-});
-const slider = document.getElementById('V');
+};
+const slider = document.getElementById('V'), readout = document.getElementById('readout');
 const dev = live(def, {
-  onsolution(sol, info) {
-    document.getElementById('figure').innerHTML = bandDiagram(sol, { energy: true, range: [-1.2, 1.7], title: `V = ${sol.terminals.right.V.toFixed(2)} V` });
-    document.getElementById('readout').textContent = info.failed ? 'no solution here' : `I = ${(-sol.current).toExponential(2)} A/m², p to n`; // sol.current is along +x, and n is on the left
+  onresult(r) {
+    document.getElementById('figure').innerHTML = bandDiagram(r, { energy: true, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
+    readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n`; // into the right contact, the p side's
   },
 });
-slider.addEventListener('input', () => dev.set({ contacts: { right: { V: +slider.value } } }));
+slider.addEventListener('input', async () => {
+  const { info } = await dev.set({ V: { right: +slider.value } });
+  if (info.failed) readout.textContent = `no solution at ${slider.value} V: ${info.reason}`;
+});
 </script>
 </body>
 </html>
