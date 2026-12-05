@@ -44,7 +44,7 @@
 //
 // Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
 import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
-import { KIND, rkConvex, excessAt, dhMarginAt, DH_MARGIN } from './statistics.js';
+import { KIND, rkConvex, excessAt, dhCompositionAdmissible } from './statistics.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { buildGrid, applyGeometry, crossSection, defaultSpacing, gridGiven } from './grid.js';
 import { ocvTable } from './ocv.js';
@@ -1157,7 +1157,7 @@ export function bathExcesses(mat, name, species, cRefOf, c, RT, path) {
     const cc = names.map((n) => Object.hasOwn(c, n) ? c[n] : 0);
     if (!cc.some((v) => v > 0)) continue;
     if (md.type === 'debye-huckel') {
-      need(dhMarginAt(md.M, cc) >= DH_MARGIN, `${path}: '${name}'s Debye–Hückel composition is at or beyond the dilute branch's fold: lower the ionic strength or use a model for concentrated solutions`);
+      need(dhCompositionAdmissible(md.M, cc), `${path}: '${name}'s Debye–Hückel composition is at or beyond the dilute branch's fold: lower the ionic strength or use a model for concentrated solutions`);
     }
     for (const [a, n] of names.entries()) {
       if (!Object.hasOwn(c, n)) continue;

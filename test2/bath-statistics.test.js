@@ -135,4 +135,9 @@ test('a Debye–Hückel bath refuses a composition beyond the dilute branch', ()
   const fold = (4 / bjerrum) ** 2 * eps * RT / (2 * FARADAY ** 2);
   assert.doesNotThrow(() => compile(def(0.9 * fold)));
   assert.throws(() => compile(def(1.1 * fold)), /contacts\.left\.bath\.c:.*Debye–Hückel.*fold/);
+  // For a = ℓ_B/24 and κa = 8, Δ/(2κ) = 1 − 6·8/9² > 0 again, but the activity
+  // κ² exp(−ℓ_B κ/(2(1 + κa))) is below its first maximum and has a more dilute root.
+  const a = bjerrum / 24, dense = (8 / a) ** 2 * eps * RT / (2 * FARADAY ** 2);
+  lib.materials.water.statistics[0].a = a;
+  assert.throws(() => compile(def(dense)), /contacts\.left\.bath\.c:.*Debye–Hückel.*fold/);
 });

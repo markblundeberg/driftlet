@@ -931,7 +931,8 @@ The [statistics model](statistics.md) supplies the dimensionless excess $`\mathr
 bath's composition, for example $`\ln\gamma_i`$ for Debye–Hückel or
 $`-\ln(1-\sum_j c_j/c_{\max})`$ on a shared lattice. Ideal species have zero excess. The model
 uses the material's standard levels and reference concentrations, with the excess measured
-relative to the ideal law at the same concentration. The contact holds each linked species'
+relative to the ideal law at the same concentration. The composition must fit the model, leaving
+vacant sites on a lattice and lying on Debye–Hückel's dilute branch. The contact holds each linked species'
 electrochemical potential in equilibrium with the bath, and the terminal's V is what the reference
 reads:
 
