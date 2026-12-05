@@ -13,8 +13,10 @@
 //      plate's point of zero charge;
 //   2c. with { mixed: true } (steady's retry where Newton from this start stalls), a stretch held at
 //      two or more places at different concentrations, which no reaction touches and whose boxes hold no
-//      fixed charge (a junction's ions between two baths), at concentrations mixed linearly in x
-//      between its holds' (Henderson's profile), at tier 2's φ̂; then φ̂ again where it moved;
+//      fixed charge unless strictly neutral (a junction's ions between two baths, or through a charged
+//      frit), at concentrations mixed linearly in x between its holds' (Henderson's profile), at tier
+//      2's φ̂; then φ̂ again by neutrality in every box it moved, both sides of a Donnan face (in a
+//      charged neutral box, the Donnan equilibrium with the mix: Teorell–Meyer–Sievers' local picture);
 //   3. levels a reaction fixes: a species channel with one participant left unknown takes it at
 //      zero affinity (its compiled affinity, a held participant at its hold's level), or, with
 //      reactionSeeds (steady's retry), a neutral store the definition seeds (c0) at its seed's level;
@@ -309,8 +311,8 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
   }
 
   // 2c. stretches between holds: a stretch fed by holds at two or more places at different levels,
-  // which no reaction touches and whose boxes hold no fixed charge (a junction between baths: each
-  // ion's), with mixed (steady's retry where Newton from this start stalls) takes concentrations
+  // which no reaction touches and whose boxes hold no fixed charge unless every store in them is a
+  // strictly neutral (ε = 0) region's (a junction between baths: each ion's), with mixed (steady's retry where Newton from this start stalls) takes concentrations
   // mixed linearly in x between its holds', Henderson's profile, each node's level its store's
   // inverse at tier 2's φ̂; then φ̂ again by neutrality in the boxes it moved. (Tier 1's levels, linear,
   // mix the holds' concentrations geometrically: C1's CaCl₂ + MgCl₂ | LiCl junction put its 1 nM Li⁺
@@ -318,7 +320,15 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
   // Newton's linearized flux there, D·c·∇δη, asked 9e5 RT of the level to carry the right bath's
   // Li⁺ through it: damped to 3e-6 and stalled. Not first: tier 1 is the start every converging cold
   // solve was written against, and for carriers whose levels differ by a bias, not a composition, it
-  // is the better guess.) Returned: mixable, [{ species, decades }] (the holds' concentrations' span
+  // is the better guess.) (A charged frit's, junction.html's salt bridge: a doped box under Poisson
+  // keeps tier 1's levels, since a linear mix across a depletion region is no guess at it; a strictly
+  // neutral box re-solves its φ̂ by neutrality with the fixed charge, a Donnan equilibrium with the mix.
+  // Refused before, 3 M KCl | 9 mM of fixed anions | 10 mM NaCl, each bath's absent ions at 1e-6,
+  // started Na⁺ 59 µm into the frit at 4.2e-6 against the steady state's 0.84 mol/m³, 12 RT under, and
+  // Newton's corrections there grew 12-fold an iteration to 1e18 RT, θ 1.00 at every damping; the
+  // retry never ran, the stretch skipped for its fixed charge, and in the page's bridge | frit | sample
+  // for its level shared across the two Donnan faces, a store each side at that side's φ̂.)
+  // Returned: mixable, [{ species, decades }] (the holds' concentrations' span
   // in decades at this start), which a stalled cold solve retries with, and names if that stalls too.
   const reacting = new Set(), mixable = [], moved = new Set();
   for (const { col, terminals } of D.columns) if (!terminals.length) for (const s of col.keys()) if (s < D.ns) reacting.add(s);
@@ -335,11 +345,19 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
       else ownStore.set(st.row, null);
     }
   }
-  const fixedBox = (st) => st.gauss >= 0 && (chargeBox.get(st.gauss) ?? []).some((o) => o.row < 0 && o.params[0] !== 0);
+  const strictRegion = (o) => { const k = /^region:(\d+)$/.exec(o.record)?.[1]; return k !== undefined && model.spec.materials[model.spec.regions[+k].material].epsr === 0; };
+  // (every store on a level's row: at a Donnan face between two materials, a store each side, at
+  // the sides' own φ̂)
+  const rowStores = new Map();
+  for (const st of stores) if (st.row >= 0 && st.row < n && !st.isotherm) { if (!rowStores.has(st.row)) rowStores.set(st.row, []); rowStores.get(st.row).push(st); }
+  const fixedBox = (st) => {
+    const box = st.gauss >= 0 ? chargeBox.get(st.gauss) ?? [] : [];
+    return box.some((o) => o.row < 0 && o.params[0] !== 0) && !box.every(strictRegion);
+  };
   for (const [s, list] of points) {
     if (list.length < 2 || reacting.has(s)) continue;
-    const members = D.stretches.lists[s], own = members.map((r) => ownStore.get(r));
-    if (own.some((st) => !st || !st.law.inverse || st.inputs.length !== 1 || !(st.measure > 0) || fixedBox(st))) continue;
+    const members = D.stretches.lists[s], each = members.map((r) => rowStores.get(r) ?? []), own = each.map((list) => list[0]);
+    if (each.some((list) => !list.length || list.some((st) => !st.law.inverse || st.inputs.length !== 1 || !(st.measure > 0) || fixedBox(st)))) continue;
     // A bath endpoint has its own store at its own φ̂. For an external hold
     // without a store, estimate its concentration in the nearest member.
     const conc = list.map(([xk, value, row]) => {
@@ -363,8 +381,7 @@ export function coldStart(model, Vhat, { seeds = false, reactionSeeds = false, m
       u[r] = 0; uLo[r] = 0;
       const rest = affine(st.inputs[0], u, uLo, Vhat, acc);
       u[r] = (st.law.inverse(st.params, interpolate(mix, at(r)) * st.measure) - rest) / f.weights[j];
-      if (st.gauss >= 0) moved.add(st.gauss);
-      if (shared.has(r)) moved.add(shared.get(r).gauss);
+      for (const o of each[k]) if (o.gauss >= 0) moved.add(o.gauss);
     });
   }
   if (moved.size) for (let g = 0; g < n; g++) if (L.kind[g] === 'phi' && moved.has(neutralBox.get(g) ?? g)) phiAt(g);
