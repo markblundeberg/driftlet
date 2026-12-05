@@ -1133,7 +1133,7 @@ function runStability(model, state, options, cache) {
   // (undecided: each certificate tried and why it failed, and what's left to try)
   if (!decided) {
     const d = diagnostics.dissipation, tried = [];
-    if (!window.complete) tried.push(`the mode count is incomplete (${verified.length} of at most ${p.rankBound} finite modes verified)`);
+    if (!window.complete) tried.push(`the mode count is incomplete (${verified.length} of at most ${p.rankBound} finite modes verified${p.rankBound > 128 ? '; counting them all would take a basis that size, past the 128 a search holds' : ''})`);
     if (d && !d.ok) tried.push(`the dissipation certificate failed: ${d.reason}`);
     if (!opts.contour) tried.push('contour: true would count the growing modes directly');
     if (tried.length) reason = `${reason.replace(/\.$/, '')}. Not decided: ${tried.join('; ')}.`;

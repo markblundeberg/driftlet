@@ -13,21 +13,8 @@
 // floor the row has had since its residual was set absolutely, and the restart holds the row to that.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compile, FARADAY, GAS_CONSTANT } from '../src2/index.js';
-import { ohmic, bath, half, WATER_EPSR } from '../src2/kit.js';
 import { internalsOf } from '../src2/api.js';
-
-const T = 298.15, RT = GAS_CONSTANT * T;
-const ions = { 'Na+': [1, 1.334e-9, -261905], 'F-': [-1, 1.475e-9, -278790], 'S2O82-': [-2, 1.145e-9, -1114900], 'SO42-': [-2, 1.065e-9, -744530] };
-const names = Object.keys(ions), bulk = { 'Na+': 3.00004, 'F-': 1, 'S2O82-': 1, 'SO42-': 2e-5 }, L = 20e-6;
-const electrode = () => compile({
-  T,
-  library: [{ species: [{ name: 'e-', z: -1 }, ...names.map((n) => ({ name: n, z: ions[n][0], cRef: 1000 }))], materials: { Hg: { conductor: { species: 'e-', conductivity: 1.04e6 } }, water: { epsr: 0, species: Object.fromEntries(names.map((n) => [n, { D: ions[n][1], mu0: ions[n][2] }])) } } }],
-  regions: [{ name: 'Hg', material: 'Hg', length: 1e-6 }, { name: 'stagnant layer', material: 'water', length: L, c0: bulk }],
-  interfaces: { 'Hg|stagnant layer': { capacitance: { C: 0.17, zeroCharge: -0.19 }, diffuse: { epsr: WATER_EPSR }, reactions: [{ ...half('S2O82- + 2 e- = 2 SO42-'), k0: 2.5e-9, alpha: 0.125 }] } },
-  contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: bath(bulk, { reference: 'F-', V: 0, offset: -(ions['F-'][2] + RT * Math.log(1e-3)) / FARADAY }) },
-  grid: { hmin: 100e-9, hmax: L / 30, ratio: 1.2 },
-});
+import { electrode } from './bistable-fixtures.js';
 
 function start(dev) {
   const s = dev.solve({ V: { left: 0.1 }, R: { left: 0 } });
