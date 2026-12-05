@@ -150,7 +150,7 @@ export function pauser(controls, resume, { watch } = {}) {
 export function sliceNotation(def, names = {}, face = () => undefined) {
   const parts = [];
   const materials = Object.assign({}, ...(def.library ?? []).map((piece) => piece.materials), def.materials);
-  const metal = (m) => materials[m]?.conductor !== undefined;
+  const metal = (m) => materials[m]?.conductor !== undefined && materials[m]?.inserted === undefined; // (an insertion host is a conductor with a thickness)
   const faceAt = (i) => (Array.isArray(def.interfaces) ? def.interfaces[i] : def.interfaces?.[`${def.regions[i].name}|${def.regions[i + 1].name}`]);
   def.regions.forEach((r, i) => {
     const f = i > 0 ? face(faceAt(i - 1) ?? {}) : undefined;

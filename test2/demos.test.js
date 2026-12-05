@@ -893,3 +893,79 @@ test('demos/lithium.html: Marcus–Hush–Chidsey plating against its closed for
   const kappa = (FARADAY * FARADAY * c * (DLi + (DLi * 0.62) / 0.38)) / RT;
   assert.ok(Math.abs(kappa - 2.4) < 0.05, `${kappa}`);
 });
+
+test('demos/insertion.html: the cycle against the regular solution, its diffusivity and the lithium counted, as the page says', async () => {
+  const { compile, FARADAY } = await import('../src2/index.js');
+  const { polarization } = await import('../src2/kit.js');
+  const { cycler, host, E, volts, liLevel, Q, cMax, RT, L } = await pageTheory(text('insertion.html'), ['cycler', 'host', 'E', 'volts', 'liLevel', 'Q', 'cMax', 'RT', 'L']);
+  const turns = (C, OmRT, n) => {
+    const run = cycler(OmRT * RT, C), at = [];
+    while (run.halves < n) {
+      const s = run.slice(Infinity, Infinity);
+      assert.ok(s.ok, `${C} C, Ω/RT ${OmRT}: ${s.reason}`);
+      if (run.halves > at.length) at.push(run.q / Q);
+    }
+    return { run, at };
+  };
+  // The lithium counted from the current is the lithium in the host, and at rest the voltage is the
+  // regular solution's at that filling, as is V_e⁻ − V_Li⁺ at every depth (the levels' separation)
+  const { run } = turns(2, 1.2, 3), s = run.state;
+  let stored = 0;
+  for (let k = 1; k < s.x.length; k++) stored += ((s.c.Li[k] + s.c.Li[k - 1]) / 2) * (s.x[k] - s.x[k - 1]);
+  assert.ok(Math.abs(stored / (cMax * L) - run.q / Q) < 1e-6, `${stored / (cMax * L)} stored, ${run.q / Q} counted`);
+  const rest = run.dev.solve({ from: s, I: { right: 0 } }), ocv = E(run.q / Q, 1.2 * RT);
+  assert.ok(rest.ok && Math.abs(volts(rest) - ocv) < 1e-6, `${volts(rest)} V at rest, the OCV ${ocv}`);
+  const sep = liLevel(rest).map((v, k) => rest.V['e-'][k] - v);
+  assert.ok(sep.every((v) => Math.abs(v - ocv) < 1e-6), `V_e⁻ − V_Li⁺ from ${Math.min(...sep)} to ${Math.max(...sep)} V`);
+  // "Slowly, ... the host fills and empties almost completely": at 0.1 C, past 94% and back below 6%
+  const slow = turns(0.1, 1.2, 2).at;
+  assert.ok(slow[0] > 0.94 && slow[1] < 0.06, `${slow}`);
+  // "Faster, ... a cutoff arrives early": at 10 C the first fill turns below 10%
+  const fast = turns(10, 1.2, 1).at;
+  assert.ok(fast[0] < 0.1, `${fast}`);
+  // "from empty, at high rates, each cycle stores a little more than it gives back, and the mean filling
+  // ratchets up over many cycles toward half full, where the loop settles": at 2 C each turn above the
+  // last of its kind; at 0.5 C (diffusion's time L²/D is 1.1 hours) settled about 0.5 by the third cycle
+  const up = turns(2, 1.2, 8).at;
+  for (let k = 2; k < up.length; k++) assert.ok(up[k] > up[k - 2] && up[k] < 0.5, `${up}`);
+  const half = turns(0.5, 1.2, 8).at;
+  assert.ok(Math.abs((half[6] + half[7]) / 2 - 0.5) < 0.005 && Math.abs(half[7] - half[5]) < 0.005, `${half}`);
+  // "its chemical diffusivity is D(1 − 2x(1 − x)Ω/RT) ... the same filling as emptying": the host's
+  // impedance at rest at x, at 0.01 Hz × D_chem/D (a diffusion length √(D_chem/ω) of L/16), against the finite-length
+  // Warburg of that diffusivity, Z_W = (−dE/dx)/(F c_max √(iω D_chem))·coth(ℓ√(iω/D_chem)), blocked at the
+  // back, to 0.5% at x and 1 − x alike. In parallel with it is the port's window, the surface's first
+  // ℓ₀ = 4.9 nm held at the electrolyte's level by the fast reaction, a chemical capacitance
+  // F²c_max ℓ₀ (dθ/dζ)/RT (5.5% of Re Z at Ω = 0; 0.25% of the capacity, nothing to the cycle), and the
+  // diffusion runs over ℓ = L − ℓ₀.
+  const D = 1e-15;
+  const coth = (s) => { // coth(s(1 + i)), as [re, im]
+    const den = Math.cosh(2 * s) - Math.cos(2 * s);
+    return [Math.sinh(2 * s) / den, -Math.sin(2 * s) / den];
+  };
+  for (const OmRT of [0, 1.2, 1.9]) {
+    for (const x of [0.2, 0.5, 0.8]) {
+      const def = host(OmRT * RT);
+      def.regions[0].c0 = { Li: x * cMax };
+      def.contacts.right.V = E(x, OmRT * RT);
+      const g = -2 * OmRT, Dchem = D * (1 + g * x * (1 - x)), w = 2 * Math.PI * 0.01 * (Dchem / D);
+      const dev = compile(def), r = dev.solve(), z = dev.impedance({ from: r, terminal: 'right', omega: [w] });
+      assert.ok(r.ok && z.ok);
+      const slope = (RT / FARADAY) * (1 / (x * (1 - x)) + g);
+      const l0 = r.ports.electrolyte.x.at(-1), [cr, ci] = coth(Math.sqrt(w / Dchem) * (L - l0) / Math.SQRT2);
+      const a = slope / (FARADAY * cMax * Math.sqrt(2 * w * Dchem)), zr = a * (cr + ci), zi = a * (ci - cr); // 1/√(iωD) = (1 − i)/√(2ωD)
+      const B = (w * FARADAY * FARADAY * cMax * l0 * x * (1 - x)) / ((1 + g * x * (1 - x)) * RT);
+      const m = zr * zr + zi * zi, yr = zr / m, yi = -zi / m + B, n = yr * yr + yi * yi;
+      const [re, im] = [z.Z.re[0], z.Z.im[0]];
+      assert.ok(Math.abs(re / (yr / n) - 1) < 5e-3 && Math.abs(im / (-yi / n) - 1) < 5e-3, `Ω/RT ${OmRT}, x ${x}: Z ${re} ${im}i against ${yr / n} ${-yi / n}i`);
+    }
+  }
+  // "through a reaction at the surface fast enough not to matter here": at the cutoffs' 1% and 99% and
+  // the strongest Ω, 10 C (10.7 A/m²) moves the port's level by less than 0.2 mV
+  for (const x of [0.01, 0.99]) {
+    const def = host(1.9 * RT);
+    def.regions[0].c0 = { Li: x * cMax };
+    def.contacts.right.V = E(x, 1.9 * RT);
+    const r = compile(def).solve(), p = polarization(r, { port: 'electrolyte', x: 0 }, [-2e-4, 2e-4]);
+    assert.ok(Math.min(...p.current.map(Math.abs)) > (10 * Q) / 3600, `x ${x}: ${p.current} A/m² at ±0.2 mV`);
+  }
+});
